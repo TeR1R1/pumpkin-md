@@ -3,7 +3,7 @@ name: Stitch Auto Merge
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    branches: [main]
+    branches: [main, test]
 
 permissions:
   contents: write
