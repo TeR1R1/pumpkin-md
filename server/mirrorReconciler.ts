@@ -56,6 +56,14 @@ function sha256(content: string): string {
   return createHash('sha256').update(content, 'utf8').digest('hex');
 }
 
+function getErrnoCode(err: unknown): string | undefined {
+  return (err as NodeJS.ErrnoException | null)?.code;
+}
+
+function getErrorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
 const EMPTY_CONTENT_HASH = sha256('');
 
 interface LegacyMirrorFileRecord {
@@ -152,6 +160,7 @@ export function createMirrorReconciler(
   let mirrorSaveDirty = false;
   let mirrorSaveSeq = 0;
   let fsWatcher: fsSync.FSWatcher | null = null;
+  let loggedRecursiveWatchFallback = false;
   let reconcilePollInterval: ReturnType<typeof setInterval> | null = null;
   let isClosed = false;
 
@@ -198,7 +207,8 @@ export function createMirrorReconciler(
     });
 
     const currentTail: Promise<void> = previous
-      .catch(() => {})
+      // 预期延续：前序任务异常已通过其自身的 rejectResult 透传给调用方，队列链需继续推进后续任务
+      .catch(() => undefined)
       .then(async () => {
         try {
           const result = await task();
@@ -289,11 +299,23 @@ export function createMirrorReconciler(
         await fs.mkdir(dir, { recursive: true });
         await fs.writeFile(tempPath, payload, 'utf-8');
         await fs.rename(tempPath, config.mirrorStatePath);
-      } catch {
+      } catch (err) {
+        console.warn('[mirrorReconciler] 写入镜像临时状态文件失败:', {
+          targetPath: config.mirrorStatePath,
+          tempPath,
+          code: getErrnoCode(err),
+          error: getErrorMessage(err),
+        });
         try {
           await fs.unlink(tempPath);
-        } catch {
-          // ignore cleanup errors
+        } catch (unlinkErr) {
+          if (getErrnoCode(unlinkErr) !== 'ENOENT') {
+            console.warn('[mirrorReconciler] 清理镜像临时文件失败:', {
+              tempPath,
+              code: getErrnoCode(unlinkErr),
+              error: getErrorMessage(unlinkErr),
+            });
+          }
         }
       }
     }
@@ -376,8 +398,12 @@ export function createMirrorReconciler(
           }
         }
       }
-    } catch {
-      // ignore corrupt tmp state
+    } catch (err) {
+      console.warn('[mirrorReconciler] 读取或解析镜像临时状态文件失败，将从空状态重建:', {
+        path: config.mirrorStatePath,
+        code: getErrnoCode(err),
+        error: getErrorMessage(err),
+      });
     }
   };
 
@@ -545,7 +571,14 @@ export function createMirrorReconciler(
           let st: fsSync.Stats;
           try {
             st = await fs.stat(fullPath);
-          } catch {
+          } catch (err) {
+            if (getErrnoCode(err) !== 'ENOENT') {
+              console.warn('[mirrorReconciler] 读取文件元信息失败，已跳过:', {
+                path: fullPath,
+                code: getErrnoCode(err),
+                error: getErrorMessage(err),
+              });
+            }
             continue;
           }
 
@@ -622,8 +655,12 @@ export function createMirrorReconciler(
                         mtimeMs: restoredStat.mtimeMs,
                         size: restoredStat.size,
                       });
-                    } catch {
-                      // ignore
+                    } catch (err) {
+                      console.warn('[mirrorReconciler] 恢复防覆盖文件后读取 stat 失败:', {
+                        path: vPath,
+                        code: getErrnoCode(err),
+                        error: getErrorMessage(err),
+                      });
                     }
                   } else {
                     // Genuinely new content written by Gemini Agent on the server side!
@@ -645,8 +682,14 @@ export function createMirrorReconciler(
                   }
                 }
               }
-            } catch {
-              // ignore transient read/reconcile errors for this file
+            } catch (err) {
+              if (getErrnoCode(err) !== 'ENOENT') {
+                console.warn('[mirrorReconciler] 单文件镜像对账失败，已跳过:', {
+                  path: virtualPath,
+                  code: getErrnoCode(err),
+                  error: getErrorMessage(err),
+                });
+              }
             }
 
             nodes.push({
@@ -691,8 +734,12 @@ export function createMirrorReconciler(
               };
               fileStatCache.set(vPath, statInfo);
               insertRestoredFileNode(homeNodes, vPath, statInfo);
-            } catch {
-              // ignore
+            } catch (err) {
+              console.warn('[mirrorReconciler] 恢复被删用户文件后读取 stat 失败:', {
+                path: vPath,
+                code: getErrnoCode(err),
+                error: getErrorMessage(err),
+              });
             }
           }
         }
@@ -703,8 +750,12 @@ export function createMirrorReconciler(
       }
 
       return homeNodes;
-    } catch {
-      // ignore transient errors
+    } catch (err) {
+      console.error('[mirrorReconciler] 镜像目录对账流程异常:', {
+        homeDirPath: config.homeDirPath,
+        code: getErrnoCode(err),
+        error: getErrorMessage(err),
+      });
       return null;
     }
   };
@@ -797,8 +848,12 @@ export function createMirrorReconciler(
     if (fsWatcher) {
       try {
         fsWatcher.close();
-      } catch {
-        // ignore watcher close errors
+      } catch (err) {
+        console.warn('[mirrorReconciler] 关闭目录监听器失败:', {
+          homeDirPath: config.homeDirPath,
+          code: getErrnoCode(err),
+          error: getErrorMessage(err),
+        });
       }
       fsWatcher = null;
     }
@@ -817,8 +872,16 @@ export function createMirrorReconciler(
       fsWatcher = fsSync.watch(config.homeDirPath, { recursive: true }, () => {
         scheduleReconcile(config.reconcileDebounceMs);
       });
-    } catch {
-      // ignore if recursive watch unsupported
+    } catch (err) {
+      // 预期降级：部分 Linux/容器环境不支持 fs.watch({ recursive: true })，由下方低频轮询兜底
+      if (!loggedRecursiveWatchFallback) {
+        loggedRecursiveWatchFallback = true;
+        console.warn('[mirrorReconciler] 当前平台不支持递归 fs.watch，已降级为低频轮询监听:', {
+          homeDirPath: config.homeDirPath,
+          code: getErrnoCode(err),
+          error: getErrorMessage(err),
+        });
+      }
     }
 
     reconcilePollInterval = setInterval(() => {
@@ -834,7 +897,13 @@ export function createMirrorReconciler(
       reconcilePendingTimer = null;
     }
     if (activeReconcilePromise) {
-      await activeReconcilePromise.catch(() => {});
+      await activeReconcilePromise.catch((err) => {
+        console.warn('[mirrorReconciler] 关闭时等待进行中的对账任务异常:', {
+          homeDirPath: config.homeDirPath,
+          code: getErrnoCode(err),
+          error: getErrorMessage(err),
+        });
+      });
     }
     if (pathWriteQueues.size > 0) {
       await Promise.allSettled(Array.from(pathWriteQueues.values()));

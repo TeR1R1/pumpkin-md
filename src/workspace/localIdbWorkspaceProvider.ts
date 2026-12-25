@@ -54,8 +54,11 @@ export async function createVirtualWorkspaceFromFileList(
         mtimeMs: file.lastModified || Date.now(),
         size: file.size || content.length,
       };
-    } catch {
-      // Skip unreadable file
+    } catch (err) {
+      console.warn('[LocalIdbWorkspaceProvider] 导入目录时读取文件失败，已跳过:', {
+        path: fullPath,
+        error: err,
+      });
     }
   }
 

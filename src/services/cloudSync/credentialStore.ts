@@ -43,7 +43,10 @@ async function getOrCreateEncryptionKey(): Promise<CryptoKey | null> {
     );
     await setSecureKv(CRYPTO_KEY_KV_NAME, key);
     return key;
-  } catch {
+  } catch (err) {
+    console.warn('[credentialStore] 生成或存储本地加密密钥失败:', {
+      errName: err instanceof Error ? err.name : 'UnknownError',
+    });
     return null;
   }
 }
@@ -60,7 +63,10 @@ async function encryptSecrets(secrets: CloudSyncSecrets): Promise<EncryptedBlob 
       iv: Array.from(iv),
       ciphertext: Array.from(new Uint8Array(cipherBuf)),
     };
-  } catch {
+  } catch (err) {
+    console.warn('[credentialStore] 加密云同步凭据失败:', {
+      errName: err instanceof Error ? err.name : 'UnknownError',
+    });
     return null;
   }
 }
@@ -82,7 +88,10 @@ async function decryptSecrets(blob: EncryptedBlob): Promise<CloudSyncSecrets | n
       webdavPassword: typeof parsed.webdavPassword === 'string' ? parsed.webdavPassword : '',
       githubToken: typeof parsed.githubToken === 'string' ? parsed.githubToken : '',
     };
-  } catch {
+  } catch (err) {
+    console.warn('[credentialStore] 解密云同步凭据失败:', {
+      errName: err instanceof Error ? err.name : 'UnknownError',
+    });
     return null;
   }
 }

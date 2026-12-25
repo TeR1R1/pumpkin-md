@@ -256,7 +256,8 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
       window.setTimeout(() => {
         setCopiedId((prev) => (prev === id ? null : prev));
       }, 1800);
-    } catch {
+    } catch (err) {
+      console.warn('[useHubAndDocumentAnalysis] 复制到剪贴板失败:', err);
       showToast('复制失败');
     }
   };
@@ -413,7 +414,11 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
       const snippet = `## ${block.title}\n${block.answer}`;
       await provider.appendFile(archiveTargetFile, snippet);
       showToast(`已归档至 ${archiveTargetFile.split('/').pop()}`);
-    } catch {
+    } catch (err) {
+      console.warn('[useHubAndDocumentAnalysis] 归档联动卡片失败:', {
+        targetFile: archiveTargetFile,
+        error: err,
+      });
       showToast('归档失败');
     }
   };
@@ -563,7 +568,11 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
       await fetchTree(false);
       void cloudSync.recordLocalChange(node.path, 'delete');
       showToast(`已删除 ${node.name}`);
-    } catch {
+    } catch (err) {
+      console.warn('[useHubAndDocumentAnalysis] 删除文件或目录失败:', {
+        path: node.path,
+        error: err,
+      });
       showToast('删除失败');
     }
   };
@@ -830,7 +839,8 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
       const nextContent = currentDoc.content.replace(rx, replacement);
       applyEditorEdit(nextContent, 0, 0);
       showToast(`已全部替换 ${count} 处`);
-    } catch {
+    } catch (err) {
+      console.warn('[useHubAndDocumentAnalysis] 正则全文替换失败:', err);
       showToast('正则替换失败');
     }
   };

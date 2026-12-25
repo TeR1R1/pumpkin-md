@@ -9,6 +9,7 @@ import {
   putSyncBaseline,
 } from '../utils/idbDocStore';
 import { writeDocCache } from '../utils/docCache';
+import { safeGetJSON, safeSetJSON } from '../utils/safeStorage';
 import {
   clearCloudSecrets,
   CloudSyncConfig,
@@ -31,38 +32,29 @@ import {
 const CLOUD_SYNC_CONFIG_KEY = 'teriri_cloud_sync_config_v1';
 
 function loadStoredConfig(): CloudSyncConfig {
-  try {
-    const raw = localStorage.getItem(CLOUD_SYNC_CONFIG_KEY);
-    if (!raw) return DEFAULT_CLOUD_SYNC_CONFIG;
-    const parsed = JSON.parse(raw) as Partial<CloudSyncConfig>;
-    return {
-      ...DEFAULT_CLOUD_SYNC_CONFIG,
-      ...parsed,
-      webdav: {
-        ...DEFAULT_CLOUD_SYNC_CONFIG.webdav,
-        ...(parsed.webdav || {}),
-      },
-      github: {
-        ...DEFAULT_CLOUD_SYNC_CONFIG.github,
-        ...(parsed.github || {}),
-      },
-      ignorePatterns: Array.isArray(parsed.ignorePatterns)
-        ? parsed.ignorePatterns
-        : [...DEFAULT_CLOUD_SYNC_CONFIG.ignorePatterns],
-      includeGeminiHub: Boolean(parsed.includeGeminiHub),
-    };
-  } catch {
-    return DEFAULT_CLOUD_SYNC_CONFIG;
-  }
+  const parsed = safeGetJSON<Partial<CloudSyncConfig> | null>(CLOUD_SYNC_CONFIG_KEY, null);
+  if (!parsed || typeof parsed !== 'object') return DEFAULT_CLOUD_SYNC_CONFIG;
+  return {
+    ...DEFAULT_CLOUD_SYNC_CONFIG,
+    ...parsed,
+    webdav: {
+      ...DEFAULT_CLOUD_SYNC_CONFIG.webdav,
+      ...(parsed.webdav || {}),
+    },
+    github: {
+      ...DEFAULT_CLOUD_SYNC_CONFIG.github,
+      ...(parsed.github || {}),
+    },
+    ignorePatterns: Array.isArray(parsed.ignorePatterns)
+      ? parsed.ignorePatterns
+      : [...DEFAULT_CLOUD_SYNC_CONFIG.ignorePatterns],
+    includeGeminiHub: Boolean(parsed.includeGeminiHub),
+  };
 }
 
 function saveStoredConfig(config: CloudSyncConfig): void {
-  try {
-    // Only non-secret configuration is stored in localStorage
-    localStorage.setItem(CLOUD_SYNC_CONFIG_KEY, JSON.stringify(config));
-  } catch {
-    // ignore
-  }
+  // Only non-secret configuration is stored in localStorage
+  safeSetJSON(CLOUD_SYNC_CONFIG_KEY, config);
 }
 
 function collectHomeFiles(nodes: FileNode[], out: LocalFileDescriptor[] = []): LocalFileDescriptor[] {

@@ -142,8 +142,15 @@ export class ServerWorkspaceProvider implements WorkspaceProvider {
         handler({ type: 'disconnected' });
       };
       es.onmessage = (event) => {
+        let payload: any;
         try {
-          const payload = JSON.parse(event.data);
+          payload = JSON.parse(event.data);
+        } catch (err) {
+          console.warn('[ServerWorkspaceProvider] 解析 SSE 消息 JSON 失败:', err);
+          return;
+        }
+
+        try {
           if (payload.type === 'connected') {
             handler({ type: 'connected' });
             return;
@@ -160,11 +167,16 @@ export class ServerWorkspaceProvider implements WorkspaceProvider {
               mtimeMs: typeof payload.mtimeMs === 'number' ? payload.mtimeMs : Date.now(),
             });
           }
-        } catch {
-          // ignore malformed SSE payloads
+        } catch (err) {
+          console.warn('[ServerWorkspaceProvider] 处理 SSE 热重载事件失败:', {
+            type: payload?.type,
+            path: payload?.path,
+            error: err,
+          });
         }
       };
-    } catch {
+    } catch (err) {
+      console.warn('[ServerWorkspaceProvider] 建立 SSE 热重载连接失败:', err);
       handler({ type: 'disconnected' });
     }
     return () => {

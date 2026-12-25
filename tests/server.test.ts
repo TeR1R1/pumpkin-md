@@ -536,4 +536,27 @@ describe('Anti-overwrite mirror reconciler (SHA-256 & recovery)', () => {
       await ctx.cleanup();
     }
   });
+
+  it('logs structured module, path, and error context when mirror state file is corrupted', async () => {
+    const ctx = await createIsolatedTestServer();
+    const originalWarn = console.warn;
+    const warnCalls: unknown[][] = [];
+    console.warn = (...args: unknown[]) => {
+      warnCalls.push(args);
+    };
+
+    try {
+      await fs.writeFile(ctx.mirrorStatePath, '{corrupted-json', 'utf-8');
+      ctx.instance.mirror.loadMirrorStateFromTmp();
+
+      assert.equal(warnCalls.length, 1);
+      assert.match(String(warnCalls[0][0]), /\[mirrorReconciler\]/);
+      const meta = warnCalls[0][1] as { path?: string; error?: string };
+      assert.equal(meta.path, ctx.mirrorStatePath);
+      assert.ok(typeof meta.error === 'string' && meta.error.length > 0);
+    } finally {
+      console.warn = originalWarn;
+      await ctx.cleanup();
+    }
+  });
 });

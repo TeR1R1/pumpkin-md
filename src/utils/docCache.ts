@@ -6,6 +6,12 @@ import {
   removeIdbDocCachePrefix,
   writeIdbDocCache,
 } from './idbDocStore';
+import {
+  safeGetItem,
+  safeGetStorageKeys,
+  safeRemoveItem,
+  safeSetItem,
+} from './safeStorage';
 
 export const DOC_CACHE_PREFIX = 'teriri_doc_cache:';
 export const DEFAULT_SERVER_WORKSPACE_ID = 'server:default';
@@ -80,11 +86,7 @@ export function parseDocCacheRaw(raw: string | null): ParsedDocCache | null {
 }
 
 export function readDocCache(filePath: string, workspaceId?: string): ParsedDocCache | null {
-  try {
-    return parseDocCacheRaw(localStorage.getItem(getDocCacheKey(filePath, workspaceId)));
-  } catch {
-    return null;
-  }
+  return parseDocCacheRaw(safeGetItem(getDocCacheKey(filePath, workspaceId)));
 }
 
 export async function readDocCacheAsync(
@@ -119,11 +121,7 @@ export async function readDocCacheAsync(
 }
 
 function removeLegacyLocalStorageCache(filePath: string, workspaceId?: string): void {
-  try {
-    localStorage.removeItem(getDocCacheKey(filePath, workspaceId));
-  } catch {
-    // Ignore storage access errors
-  }
+  safeRemoveItem(getDocCacheKey(filePath, workspaceId));
 }
 
 export function removeDocCache(filePath: string, workspaceId?: string): void {
@@ -144,17 +142,12 @@ export async function migrateDocCachePrefix(
   newPath: string,
   workspaceId?: string
 ): Promise<void> {
-  try {
-    const exactKey = getDocCacheKey(oldPath, workspaceId);
-    const prefixKey = `${exactKey}/`;
-    for (let i = localStorage.length - 1; i >= 0; i--) {
-      const k = localStorage.key(i);
-      if (k && (k === exactKey || k.startsWith(prefixKey))) {
-        localStorage.removeItem(k);
-      }
+  const exactKey = getDocCacheKey(oldPath, workspaceId);
+  const prefixKey = `${exactKey}/`;
+  for (const k of safeGetStorageKeys(exactKey)) {
+    if (k === exactKey || k.startsWith(prefixKey)) {
+      safeRemoveItem(k);
     }
-  } catch {
-    // ignore
   }
   await migrateIdbDocCachePrefix(oldPath, newPath, workspaceId);
 }
@@ -173,25 +166,19 @@ export async function listCachedDocsAsync(
   // Merge any legacy localStorage docs that haven't migrated yet
   const nsPrefix = getDocCacheNamespacePrefix(workspaceId);
   const isDefaultWorkspace = !workspaceId || workspaceId === DEFAULT_SERVER_WORKSPACE_ID;
-  try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i);
-      if (!key || !key.startsWith(nsPrefix)) continue;
-      if (isDefaultWorkspace && key.startsWith(`${DOC_CACHE_PREFIX}:`)) continue;
-      const docPath = key.slice(nsPrefix.length);
-      if (byPath.has(docPath)) continue;
-      const parsed = parseDocCacheRaw(localStorage.getItem(key));
-      if (parsed) {
-        byPath.set(docPath, {
-          path: docPath,
-          content: parsed.content,
-          dirty: parsed.dirty,
-          updatedAt: parsed.updatedAt,
-        });
-      }
+  for (const key of safeGetStorageKeys(nsPrefix)) {
+    if (isDefaultWorkspace && key.startsWith(`${DOC_CACHE_PREFIX}:`)) continue;
+    const docPath = key.slice(nsPrefix.length);
+    if (byPath.has(docPath)) continue;
+    const parsed = parseDocCacheRaw(safeGetItem(key));
+    if (parsed) {
+      byPath.set(docPath, {
+        path: docPath,
+        content: parsed.content,
+        dirty: parsed.dirty,
+        updatedAt: parsed.updatedAt,
+      });
     }
-  } catch {
-    // ignore
   }
   return Array.from(byPath.values());
 }
@@ -232,15 +219,11 @@ export function writeDocCache(
       dirty,
       updatedAt,
     };
-    try {
-      localStorage.setItem(getDocCacheKey(filePath, workspaceId), JSON.stringify(record));
-      return true;
-    } catch {
-      if (!dirty) {
-        removeLegacyLocalStorageCache(filePath, workspaceId);
-      }
-      return false;
+    const ok = safeSetItem(getDocCacheKey(filePath, workspaceId), JSON.stringify(record));
+    if (!ok && !dirty) {
+      removeLegacyLocalStorageCache(filePath, workspaceId);
     }
+    return ok;
   }
 
   return true;
@@ -252,55 +235,38 @@ export function migrateDocCachePath(
   workspaceId?: string
 ): void {
   void migrateIdbDocCachePrefix(oldPath, newPath, workspaceId);
-  try {
-    const exactOldKey = getDocCacheKey(oldPath, workspaceId);
-    const exactNewKey = getDocCacheKey(newPath, workspaceId);
-    const folderPrefix = `${exactOldKey}/`;
-    const toMigrate: { oldKey: string; newKey: string; val: string }[] = [];
+  const exactOldKey = getDocCacheKey(oldPath, workspaceId);
+  const exactNewKey = getDocCacheKey(newPath, workspaceId);
+  const folderPrefix = `${exactOldKey}/`;
+  const toMigrate: { oldKey: string; newKey: string; val: string }[] = [];
 
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      if (!k) continue;
-      if (k === exactOldKey) {
-        const v = localStorage.getItem(k);
-        if (v !== null) toMigrate.push({ oldKey: k, newKey: exactNewKey, val: v });
-      } else if (k.startsWith(folderPrefix)) {
-        const v = localStorage.getItem(k);
-        if (v !== null) {
-          const suffix = k.slice(exactOldKey.length);
-          toMigrate.push({ oldKey: k, newKey: `${exactNewKey}${suffix}`, val: v });
-        }
+  for (const k of safeGetStorageKeys(exactOldKey)) {
+    if (k === exactOldKey) {
+      const v = safeGetItem(k);
+      if (v !== null) toMigrate.push({ oldKey: k, newKey: exactNewKey, val: v });
+    } else if (k.startsWith(folderPrefix)) {
+      const v = safeGetItem(k);
+      if (v !== null) {
+        const suffix = k.slice(exactOldKey.length);
+        toMigrate.push({ oldKey: k, newKey: `${exactNewKey}${suffix}`, val: v });
       }
     }
+  }
 
-    for (const m of toMigrate) {
-      try {
-        localStorage.removeItem(m.oldKey);
-        localStorage.setItem(m.newKey, m.val);
-      } catch {
-        // ignore quota error after removing oldKey
-      }
-    }
-  } catch {
-    // ignore storage errors
+  for (const m of toMigrate) {
+    safeRemoveItem(m.oldKey);
+    safeSetItem(m.newKey, m.val);
   }
 }
 
 export function removeDocCacheTree(targetPath: string, workspaceId?: string): void {
   void removeIdbDocCachePrefix(targetPath, workspaceId);
-  try {
-    const exactKey = getDocCacheKey(targetPath, workspaceId);
-    const folderPrefix = `${exactKey}/`;
-    const keysToRemove: string[] = [];
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      if (k && (k === exactKey || k.startsWith(folderPrefix))) {
-        keysToRemove.push(k);
-      }
+  const exactKey = getDocCacheKey(targetPath, workspaceId);
+  const folderPrefix = `${exactKey}/`;
+  for (const k of safeGetStorageKeys(exactKey)) {
+    if (k === exactKey || k.startsWith(folderPrefix)) {
+      safeRemoveItem(k);
     }
-    keysToRemove.forEach((k) => localStorage.removeItem(k));
-  } catch {
-    // ignore storage errors
   }
 }
 

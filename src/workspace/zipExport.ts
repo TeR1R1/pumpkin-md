@@ -79,8 +79,11 @@ export async function buildWorkspaceZipBlob(
     try {
       const readRes = await provider.readFile(file.fullPath);
       entries[file.relPath] = strToU8(readRes.content);
-    } catch {
-      // Skip unreadable files instead of failing the entire archive
+    } catch (err) {
+      console.warn('[zipExport] 导出 ZIP 时读取文件失败，已跳过:', {
+        path: file.fullPath,
+        error: err,
+      });
     }
   }
 

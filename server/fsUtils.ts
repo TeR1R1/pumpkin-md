@@ -61,6 +61,14 @@ export function isPathWithin(targetPath: string, rootPath: string): boolean {
   return targetPath.startsWith(prefix);
 }
 
+function getErrnoCode(err: unknown): string | undefined {
+  return (err as NodeJS.ErrnoException | null)?.code;
+}
+
+function getErrorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
 export function normalizeVirtualPath(relOrAbsPath: string): string {
   const posixInput = relOrAbsPath.replace(/\\/g, '/');
   const normalized = path.posix.normalize(`/${posixInput}`);
@@ -142,8 +150,14 @@ export async function scanDirectory(
           size: stat.size,
         });
       }
-    } catch {
-      // Ignore transient stat errors
+    } catch (err) {
+      if (getErrnoCode(err) !== 'ENOENT') {
+        console.warn('[fsUtils] 扫描目录项失败，已跳过:', {
+          path: fullPath,
+          code: getErrnoCode(err),
+          error: getErrorMessage(err),
+        });
+      }
     }
   }
 
@@ -174,8 +188,14 @@ export function createFsUtils(config: ServerConfig): FsUtils {
         if (isPathWithin(resolvedAbs, realRoot)) {
           baseRoot = realRoot;
         }
-      } catch {
-        // fallback to activeWorkspaceRoot
+      } catch (err) {
+        if (getErrnoCode(err) !== 'ENOENT') {
+          console.warn('[fsUtils] 解析工作区真实路径失败，已回退配置路径:', {
+            path: config.activeWorkspaceRoot,
+            code: getErrnoCode(err),
+            error: getErrorMessage(err),
+          });
+        }
       }
     }
     const rel = path.relative(baseRoot, resolvedAbs);
@@ -262,6 +282,25 @@ export function createFsUtils(config: ServerConfig): FsUtils {
     }
   };
 
+  const resolveRealPathIfExists = async (
+    targetPath: string,
+    label: string
+  ): Promise<string | null> => {
+    try {
+      return await fs.realpath(targetPath);
+    } catch (err) {
+      if (getErrnoCode(err) !== 'ENOENT') {
+        console.warn('[fsUtils] 解析受保护路径 realpath 失败:', {
+          label,
+          path: targetPath,
+          code: getErrnoCode(err),
+          error: getErrorMessage(err),
+        });
+      }
+      return null;
+    }
+  };
+
   const isProtectedPath = async (absPath: string): Promise<boolean> => {
     const normalized = path.resolve(absPath);
     const confinementRoot = config.confinementRoot;
@@ -272,36 +311,32 @@ export function createFsUtils(config: ServerConfig): FsUtils {
       confinementRoot,
     ]);
 
-    try {
-      const realWorkspace = await fs.realpath(config.activeWorkspaceRoot);
+    const realWorkspace = await resolveRealPathIfExists(
+      config.activeWorkspaceRoot,
+      'activeWorkspaceRoot'
+    );
+    if (realWorkspace) {
       const realHomeFromWorkspace = path.join(realWorkspace, config.homeDirName);
       protectedPaths.add(realWorkspace);
       protectedPaths.add(realHomeFromWorkspace);
       protectedPaths.add(path.join(realHomeFromWorkspace, config.geminiHubFilename));
-    } catch {
-      // ignore if workspace root cannot be resolved
     }
 
-    try {
-      const realHome = await fs.realpath(config.homeDirPath);
+    const realHome = await resolveRealPathIfExists(config.homeDirPath, 'homeDirPath');
+    if (realHome) {
       protectedPaths.add(realHome);
       protectedPaths.add(path.join(realHome, config.geminiHubFilename));
-    } catch {
-      // ignore if home directory cannot be resolved
     }
 
-    try {
-      const realHub = await fs.realpath(config.geminiHubPath);
+    // 生产模式下 geminiHubPath 可能不存在，ENOENT 属于预期分支
+    const realHub = await resolveRealPathIfExists(config.geminiHubPath, 'geminiHubPath');
+    if (realHub) {
       protectedPaths.add(realHub);
-    } catch {
-      // ignore if hub file does not exist (e.g. production mode)
     }
 
-    try {
-      const realConfinement = await fs.realpath(confinementRoot);
+    const realConfinement = await resolveRealPathIfExists(confinementRoot, 'confinementRoot');
+    if (realConfinement) {
       protectedPaths.add(realConfinement);
-    } catch {
-      // ignore
     }
 
     return protectedPaths.has(normalized);

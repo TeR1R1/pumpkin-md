@@ -2,6 +2,12 @@ import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMe
 import { motion, AnimatePresence, Reorder } from 'motion/react';
 import { usePrefersReducedMotion } from '../contexts/MotionConfigContext';
 import {
+  safeGetItem,
+  safeGetJSON,
+  safeGetStorageItem,
+  safeSetStorageItem,
+} from '../utils/safeStorage';
+import {
   Folder,
   FolderOpen,
   FileText,
@@ -179,25 +185,25 @@ export function useEditorStateAndPrefs() {
 
   // Dedicated "联动 Gemini" Studio Mode state (Persisted across turns!)
   const [isGeminiHubMode, setIsGeminiHubMode] = useState<boolean>(() => {
-    return localStorage.getItem('teriri_is_gemini_hub') === 'true';
+    return safeGetItem('teriri_is_gemini_hub') === 'true';
   });
   const [hubSubView, setHubSubView] = useState<HubSubView>(() => {
-    return (localStorage.getItem('teriri_hub_sub_view') as HubSubView) || 'cards';
+    return (safeGetItem('teriri_hub_sub_view') as HubSubView) || 'cards';
   });
   const [hubTab, setHubTab] = useState<OpenFileTab | null>(null);
   const [quickQuestionInput, setQuickQuestionInput] = useState<string>(() => {
-    return localStorage.getItem('teriri_quick_q_draft') || '';
+    return safeGetItem('teriri_quick_q_draft') || '';
   });
   const [quickModeType, setQuickModeType] = useState<'qa' | 'task' | 'debate'>(() => {
-    return (localStorage.getItem('teriri_quick_mode') as 'qa' | 'task' | 'debate') || 'qa';
+    return (safeGetItem('teriri_quick_mode') as 'qa' | 'task' | 'debate') || 'qa';
   });
   const [targetTaskFile, setTargetTaskFile] = useState<string>(() => {
-    return localStorage.getItem('teriri_target_task_file') || "/TeRiRi's Home/notes-1.txt";
+    return safeGetItem('teriri_target_task_file') || "/TeRiRi's Home/notes-1.txt";
   });
   const [followUpBlockId, setFollowUpBlockId] = useState<string | null>(null);
   const [followUpText, setFollowUpText] = useState<string>('');
   const [archiveTargetFile, setArchiveTargetFile] = useState<string>(() => {
-    return localStorage.getItem('teriri_target_task_file') || "/TeRiRi's Home/notes-1.txt";
+    return safeGetItem('teriri_target_task_file') || "/TeRiRi's Home/notes-1.txt";
   });
   const [hubConfigOpen, setHubConfigOpen] = useState<boolean>(false);
   const [editingAnswerBlockId, setEditingAnswerBlockId] = useState<string | null>(null);
@@ -209,74 +215,66 @@ export function useEditorStateAndPrefs() {
 
   // Persisted visual & editor preferences
   const [liveMarkdown, setLiveMarkdown] = useState<boolean>(() => {
-    const v = localStorage.getItem('teriri_live_md');
+    const v = safeGetItem('teriri_live_md');
     return v ? v === 'true' : true;
   });
   const [readableMdMode, setReadableMdMode] = useState<boolean>(() => {
-    return localStorage.getItem('teriri_readable_md') === 'true';
+    return safeGetItem('teriri_readable_md') === 'true';
   });
   const [fontSize, setFontSize] = useState<number>(() => {
-    const v = localStorage.getItem('teriri_font_size');
+    const v = safeGetItem('teriri_font_size');
     return v ? Number(v) : 19;
   });
   const [lineHeight, setLineHeight] = useState<number>(() => {
-    const v = localStorage.getItem('teriri_line_height');
+    const v = safeGetItem('teriri_line_height');
     return v ? Number(v) : 1.8;
   });
   const [codeBlockLineHeight, setCodeBlockLineHeight] = useState<number>(() => {
-    const v = localStorage.getItem('teriri_code_line_height');
+    const v = safeGetItem('teriri_code_line_height');
     return v ? Number(v) : 1.5;
   });
   const [fontStyle, setFontStyle] = useState<FontStyleId>(() => {
-    return (localStorage.getItem('teriri_font_style') as FontStyleId) || 'sans';
+    return (safeGetItem('teriri_font_style') as FontStyleId) || 'sans';
   });
   const [colorPreset, setColorPreset] = useState<ColorPresetId>(() => {
-    return (localStorage.getItem('teriri_color_preset') as ColorPresetId) || 'aistudio';
+    return (safeGetItem('teriri_color_preset') as ColorPresetId) || 'aistudio';
   });
   const [showLineNumbers, setShowLineNumbers] = useState<boolean>(() => {
-    return localStorage.getItem('teriri_show_lines') === 'true';
+    return safeGetItem('teriri_show_lines') === 'true';
   });
   const [zenWidth, setZenWidth] = useState<boolean>(() => {
-    const v = localStorage.getItem('teriri_zen_width');
+    const v = safeGetItem('teriri_zen_width');
     return v ? v === 'true' : true;
   });
   const [showOutlineRail, setShowOutlineRail] = useState<boolean>(() => {
-    const v = localStorage.getItem('teriri_outline_rail');
+    const v = safeGetItem('teriri_outline_rail');
     return v ? v === 'true' : true;
   });
   const [outlinePinned, setOutlinePinned] = useState<boolean>(() => {
-    return localStorage.getItem('teriri_outline_pinned') === 'true';
+    return safeGetItem('teriri_outline_pinned') === 'true';
   });
   const [outlineHovered, setOutlineHovered] = useState<boolean>(false);
   const [wordWrap, setWordWrap] = useState<boolean>(true);
   const [tabSize, setTabSize] = useState<number>(2);
   const [autoPair, setAutoPair] = useState<boolean>(() => {
-    const v = localStorage.getItem('teriri_auto_pair');
+    const v = safeGetItem('teriri_auto_pair');
     return v ? v === 'true' : true;
   });
   const [autoPairRules, setAutoPairRules] = useState<Record<string, boolean>>(() => {
-    try {
-      const saved = localStorage.getItem('teriri_auto_pair_rules');
-      if (saved) {
-        return { ...DEFAULT_AUTO_PAIR_RULES, ...JSON.parse(saved) };
-      }
-    } catch {
-      // ignore
+    const saved = safeGetJSON<Record<string, boolean> | null>('teriri_auto_pair_rules', null);
+    if (saved && typeof saved === 'object') {
+      return { ...DEFAULT_AUTO_PAIR_RULES, ...saved };
     }
     return { ...DEFAULT_AUTO_PAIR_RULES };
   });
   const [themeMode, setThemeModeState] = useState<ThemeMode>(() => {
-    try {
-      const savedMode = localStorage.getItem('teriri_theme_mode');
-      if (savedMode === 'dark' || savedMode === 'light' || savedMode === 'system') {
-        return savedMode;
-      }
-      const legacyDark = localStorage.getItem('teriri_dark_mode');
-      if (legacyDark !== null) {
-        return legacyDark === 'true' ? 'dark' : 'light';
-      }
-    } catch {
-      // ignore storage access errors
+    const savedMode = safeGetItem('teriri_theme_mode');
+    if (savedMode === 'dark' || savedMode === 'light' || savedMode === 'system') {
+      return savedMode;
+    }
+    const legacyDark = safeGetItem('teriri_dark_mode');
+    if (legacyDark !== null) {
+      return legacyDark === 'true' ? 'dark' : 'light';
     }
     return 'dark';
   });
@@ -375,105 +373,105 @@ export function useEditorStateAndPrefs() {
 
   // Comprehensive Animation Engine Settings
   const [animPreset, setAnimPreset] = useState<AnimPresetId>(() => {
-    return (localStorage.getItem('teriri_anim_preset') as AnimPresetId) || 'spring';
+    return (safeGetItem('teriri_anim_preset') as AnimPresetId) || 'spring';
   });
   const [animStiffness, setAnimStiffness] = useState<number>(() => {
-    const v = localStorage.getItem('teriri_anim_stiffness');
+    const v = safeGetItem('teriri_anim_stiffness');
     return v ? Number(v) : 860;
   });
   const [animDamping, setAnimDamping] = useState<number>(() => {
-    const v = localStorage.getItem('teriri_anim_damping');
+    const v = safeGetItem('teriri_anim_damping');
     return v ? Number(v) : 46;
   });
   const [animDurationScale, setAnimDurationScale] = useState<number>(() => {
-    const v = localStorage.getItem('teriri_anim_duration_scale');
+    const v = safeGetItem('teriri_anim_duration_scale');
     return v ? Number(v) : 1.0;
   });
   const [pageTransitionStyle, setPageTransitionStyle] = useState<PageTransitionStyleId>(() => {
-    return (localStorage.getItem('teriri_page_trans_style') as PageTransitionStyleId) || 'slide';
+    return (safeGetItem('teriri_page_trans_style') as PageTransitionStyleId) || 'slide';
   });
   const [mdCollapseStyle, setMdCollapseStyle] = useState<MdCollapseStyleId>(() => {
-    return (localStorage.getItem('teriri_md_collapse_style') as MdCollapseStyleId) || 'scale';
+    return (safeGetItem('teriri_md_collapse_style') as MdCollapseStyleId) || 'scale';
   });
   const [tableVisualStyle, setTableVisualStyle] = useState<TableVisualStyleId>(() => {
-    return (localStorage.getItem('teriri_table_visual_style') as TableVisualStyleId) || 'minimal';
+    return (safeGetItem('teriri_table_visual_style') as TableVisualStyleId) || 'minimal';
   });
   const [codeBlockStyle, setCodeBlockStyle] = useState<CodeBlockStyleId>(() => {
-    return (localStorage.getItem('teriri_code_block_style') as CodeBlockStyleId) || 'card';
+    return (safeGetItem('teriri_code_block_style') as CodeBlockStyleId) || 'card';
   });
   const [codeBlockIndent, setCodeBlockIndent] = useState<number>(() => {
-    const v = localStorage.getItem('teriri_code_block_indent');
+    const v = safeGetItem('teriri_code_block_indent');
     return v !== null ? Number(v) : 1;
   });
   const [quoteBlockStyle, setQuoteBlockStyle] = useState<QuoteBlockStyleId>(() => {
-    return (localStorage.getItem('teriri_quote_block_style') as QuoteBlockStyleId) || 'accent-bar';
+    return (safeGetItem('teriri_quote_block_style') as QuoteBlockStyleId) || 'accent-bar';
   });
 
   // Graduated Editor & Sound Features (Moved from Lab to Main Settings)
   const [expTypewriterScroll, setExpTypewriterScroll] = useState<boolean>(() => {
-    return localStorage.getItem('teriri_exp_typewriter') === 'true';
+    return safeGetItem('teriri_exp_typewriter') === 'true';
   });
   const [expFocusDimming, setExpFocusDimming] = useState<boolean>(() => {
-    return localStorage.getItem('teriri_exp_focus_dim') === 'true';
+    return safeGetItem('teriri_exp_focus_dim') === 'true';
   });
   const [expKeySound, setExpKeySound] = useState<boolean>(() => {
-    return localStorage.getItem('teriri_exp_key_sound') === 'true';
+    return safeGetItem('teriri_exp_key_sound') === 'true';
   });
   const [keySoundProfile, setKeySoundProfile] = useState<KeySoundProfileId>(() => {
-    return (localStorage.getItem('teriri_key_sound_profile') as KeySoundProfileId) || 'thock';
+    return (safeGetItem('teriri_key_sound_profile') as KeySoundProfileId) || 'thock';
   });
   const [keySoundVolume, setKeySoundVolume] = useState<number>(() => {
-    const v = localStorage.getItem('teriri_key_sound_volume');
+    const v = safeGetItem('teriri_key_sound_volume');
     return v ? Number(v) : 1.0;
   });
 
   // Experimental Lab Options ("实验选项")
   const [expSelectionBar, setExpSelectionBar] = useState<boolean>(() => {
-    const v = localStorage.getItem('teriri_exp_selection_bar');
+    const v = safeGetItem('teriri_exp_selection_bar');
     return v === null ? true : v === 'true';
   });
   const [expSmartPaste, setExpSmartPaste] = useState<boolean>(() => {
-    return localStorage.getItem('teriri_exp_smart_paste') === 'true';
+    return safeGetItem('teriri_exp_smart_paste') === 'true';
   });
   const [expSplitView, setExpSplitView] = useState<boolean>(() => {
-    return localStorage.getItem('teriri_exp_split_view') === 'true';
+    return safeGetItem('teriri_exp_split_view') === 'true';
   });
   const [expPushAnim, setExpPushAnim] = useState<boolean>(() => {
-    const v = localStorage.getItem('teriri_exp_push_anim');
+    const v = safeGetItem('teriri_exp_push_anim');
     return v === null ? true : v === 'true';
   });
   const [pushAnimTyping, setPushAnimTyping] = useState<boolean>(() => {
-    const v = localStorage.getItem('teriri_push_anim_typing');
+    const v = safeGetItem('teriri_push_anim_typing');
     return v === null ? true : v === 'true';
   });
   const [pushAnimDelete, setPushAnimDelete] = useState<boolean>(() => {
-    const v = localStorage.getItem('teriri_push_anim_delete');
+    const v = safeGetItem('teriri_push_anim_delete');
     return v === null ? true : v === 'true';
   });
   const [pushAnimVertical, setPushAnimVertical] = useState<boolean>(() => {
-    const v = localStorage.getItem('teriri_push_anim_vertical');
+    const v = safeGetItem('teriri_push_anim_vertical');
     return v === null ? true : v === 'true';
   });
   const [pushAnimIndent, setPushAnimIndent] = useState<boolean>(() => {
-    const v = localStorage.getItem('teriri_push_anim_indent');
+    const v = safeGetItem('teriri_push_anim_indent');
     return v === null ? true : v === 'true';
   });
   const [pushAnimScale, setPushAnimScale] = useState<number>(() => {
-    const v = localStorage.getItem('teriri_push_anim_scale');
+    const v = safeGetItem('teriri_push_anim_scale');
     return v ? Number(v) : 1.0;
   });
   const [pushAnimBounce, setPushAnimBounce] = useState<boolean>(() => {
-    return localStorage.getItem('teriri_push_anim_bounce') === 'true';
+    return safeGetItem('teriri_push_anim_bounce') === 'true';
   });
   const [splitViewPath, setSplitViewPath] = useState<string>(() => {
-    return localStorage.getItem('teriri_split_view_path') || GEMINI_HUB_PATH;
+    return safeGetItem('teriri_split_view_path') || GEMINI_HUB_PATH;
   });
   const [splitViewMode, setSplitViewMode] = useState<SplitViewMode>(() => {
-    const v = localStorage.getItem('teriri_split_view_mode');
+    const v = safeGetItem('teriri_split_view_mode');
     return v === 'reference' ? 'reference' : 'live-preview';
   });
   const [splitViewWidthPct, setSplitViewWidthPct] = useState<number>(() => {
-    const raw = Number(localStorage.getItem('teriri_split_view_width_pct'));
+    const raw = Number(safeGetItem('teriri_split_view_width_pct'));
     if (Number.isFinite(raw) && raw >= 25 && raw <= 65) return raw;
     return 44;
   });
@@ -485,76 +483,65 @@ export function useEditorStateAndPrefs() {
   const [activeTagFilter, setActiveTagFilter] = useState<string | null>(null);
   const [lightboxImage, setLightboxImage] = useState<LightboxImageState | null>(null);
   const [expCleanCopy, setExpCleanCopy] = useState<boolean>(() => {
-    return localStorage.getItem('teriri_exp_clean_copy') === 'true';
+    return safeGetItem('teriri_exp_clean_copy') === 'true';
   });
   const [expSlashCommand, setExpSlashCommand] = useState<boolean>(() => {
-    const v = localStorage.getItem('teriri_exp_slash_cmd');
+    const v = safeGetItem('teriri_exp_slash_cmd');
     return v === null ? true : v === 'true';
   });
   const [expInlineMath, setExpInlineMath] = useState<boolean>(() => {
-    const v = localStorage.getItem('teriri_exp_inline_math');
+    const v = safeGetItem('teriri_exp_inline_math');
     return v === null ? true : v === 'true';
   });
   const [expWordHighlight, setExpWordHighlight] = useState<boolean>(() => {
-    const v = localStorage.getItem('teriri_exp_word_highlight');
+    const v = safeGetItem('teriri_exp_word_highlight');
     return v === null ? true : v === 'true';
   });
   const [expUrlQuickOpen, setExpUrlQuickOpen] = useState<boolean>(() => {
-    const v = localStorage.getItem('teriri_exp_url_open');
+    const v = safeGetItem('teriri_exp_url_open');
     return v === null ? true : v === 'true';
   });
   const [expTableAlign, setExpTableAlign] = useState<boolean>(() => {
-    const v = localStorage.getItem('teriri_exp_table_align');
+    const v = safeGetItem('teriri_exp_table_align');
     return v === null ? true : v === 'true';
   });
   const [expCnToEnPunctuation, setExpCnToEnPunctuation] = useState<boolean>(() => {
-    return localStorage.getItem('teriri_exp_cn_to_en_punct') === 'true';
+    return safeGetItem('teriri_exp_cn_to_en_punct') === 'true';
   });
   const [cnPunctuationRules, setCnPunctuationRules] = useState<Record<string, boolean>>(() => {
-    try {
-      const saved = localStorage.getItem('teriri_cn_punct_rules');
-      if (saved) {
-        return { ...DEFAULT_CN_PUNCT_RULES, ...JSON.parse(saved) };
-      }
-    } catch {
-      // ignore
+    const saved = safeGetJSON<Record<string, boolean> | null>('teriri_cn_punct_rules', null);
+    if (saved && typeof saved === 'object') {
+      return { ...DEFAULT_CN_PUNCT_RULES, ...saved };
     }
     return { ...DEFAULT_CN_PUNCT_RULES };
   });
   const [expSmoothCaret, setExpSmoothCaret] = useState<boolean>(() => {
-    const v = localStorage.getItem('teriri_exp_smooth_caret');
+    const v = safeGetItem('teriri_exp_smooth_caret');
     return v === null ? true : v === 'true';
   });
   const [caretStyle, setCaretStyle] = useState<CaretStyleId>(() => {
-    return (localStorage.getItem('teriri_caret_style') as CaretStyleId) || 'bar';
+    return (safeGetItem('teriri_caret_style') as CaretStyleId) || 'bar';
   });
   const [expCaretTrail, setExpCaretTrail] = useState<boolean>(() => {
-    const v = localStorage.getItem('teriri_exp_caret_trail');
+    const v = safeGetItem('teriri_exp_caret_trail');
     return v === null ? true : v === 'true';
   });
   const [expCaretBeacon, setExpCaretBeacon] = useState<boolean>(() => {
-    const v = localStorage.getItem('teriri_exp_caret_beacon');
+    const v = safeGetItem('teriri_exp_caret_beacon');
     return v === null ? true : v === 'true';
   });
 
   // Popover & Maximized Settings states
   const [explorerPopoverOpen, setExplorerPopoverOpen] = useState<boolean>(false);
   const [explorerPinned, setExplorerPinned] = useState<boolean>(() => {
-    return localStorage.getItem('teriri_explorer_pinned') === 'true';
+    return safeGetItem('teriri_explorer_pinned') === 'true';
   });
   const [controlCenterOpen, setControlCenterOpen] = useState<boolean>(false);
   const [settingsMaximized, setSettingsMaximized] = useState<boolean>(false);
   const [pinnedQuickSettingIds, setPinnedQuickSettingIds] = useState<string[]>(() => {
-    try {
-      const saved = localStorage.getItem('teriri_pinned_quick_settings_v1');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed;
-        }
-      }
-    } catch {
-      // ignore
+    const parsed = safeGetJSON<unknown>('teriri_pinned_quick_settings_v1', null);
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      return parsed;
     }
     return [
       'card:font-family',
@@ -570,15 +557,8 @@ export function useEditorStateAndPrefs() {
   const [commandPaletteOpen, setCommandPaletteOpen] = useState<boolean>(false);
   const [commandPaletteMode, setCommandPaletteMode] = useState<CommandPaletteMode>('files');
   const [recentFilePaths, setRecentFilePaths] = useState<string[]>(() => {
-    try {
-      const saved = localStorage.getItem('teriri_recent_files_v1');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) return parsed.filter((x) => typeof x === 'string');
-      }
-    } catch {
-      // ignore
-    }
+    const parsed = safeGetJSON<unknown>('teriri_recent_files_v1', []);
+    if (Array.isArray(parsed)) return parsed.filter((x) => typeof x === 'string');
     return [];
   });
   const [pendingLocationJump, setPendingLocationJump] = useState<PendingLocationJump | null>(null);
@@ -1005,7 +985,7 @@ export function useEditorStateAndPrefs() {
         delete (ta as any)._valueTracker;
       }
     } catch {
-      // ignore
+      // 预期降级：React 内部 _valueTracker 属性在不同版本/引擎下可能不可删除，后续 Object.defineProperties 会覆盖它
     }
 
     Object.defineProperties(ta, {
@@ -1277,22 +1257,7 @@ export function useEditorStateAndPrefs() {
     }
   }, [regularFilesList, targetTaskFile]);
 
-  const safeSetStorageItem = useCallback((key: string, value: string): boolean => {
-    try {
-      localStorage.setItem(key, value);
-      return true;
-    } catch {
-      return false;
-    }
-  }, []);
-
-  const safeGetStorageItem = useCallback((key: string): string | null => {
-    try {
-      return localStorage.getItem(key);
-    } catch {
-      return null;
-    }
-  }, []);
+  // Storage helpers are imported from shared ../utils/safeStorage (safeGetStorageItem / safeSetStorageItem)
 
   // On-demand Noto Serif SC stylesheet injection (PR #20)
   useEffect(() => {
