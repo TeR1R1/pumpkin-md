@@ -821,10 +821,10 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
               transition={uiPopoverTransition}
               className="flex-1 flex flex-col items-center justify-center p-8 text-center"
             >
-              <p className="text-sm text-[#8E918F] mb-4">未打开文档</p>
+              <p className="text-sm text-[var(--text-muted)] mb-4">未打开文档</p>
               <button
                 onClick={() => setExplorerPopoverOpen(true)}
-                className="px-4 py-2 text-xs font-medium rounded-full bg-[#A8C7FA] text-[#062E6F]"
+                className="px-4 py-2 text-xs font-medium rounded-full bg-[var(--accent-primary)] text-[var(--accent-on-primary)] cursor-pointer"
               >
                 选择或新建文档
               </button>

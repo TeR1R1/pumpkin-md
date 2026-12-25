@@ -172,7 +172,7 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
-                  className="p-0.5 rounded-full hover:bg-white/10 text-[#8E918F] cursor-pointer"
+                  className="p-0.5 rounded-full hover:bg-[var(--surface-hover)] text-[var(--text-muted)] cursor-pointer"
                 >
                   <X className="w-3 h-3" />
                 </button>

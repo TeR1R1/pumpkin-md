@@ -89,14 +89,14 @@ export const EditorTopBar = React.memo(function EditorTopBar({
             }`}
           >
             {activeWorkspace.kind === 'server' ? (
-              <Folder className="w-3.5 h-3.5 text-[#FDD663] shrink-0" />
+              <Folder className="w-3.5 h-3.5 text-[var(--accent-warning)] shrink-0" />
             ) : (
               <WorkspaceKindIcon kind={activeWorkspace.kind} className="w-3.5 h-3.5 shrink-0" />
             )}
             <span className="max-w-[140px] truncate">{activeWorkspace.name}</span>
             {pendingPermissionWorkspace && (
               <span
-                className="w-1.5 h-1.5 rounded-full bg-[#FDD663] shrink-0"
+                className="w-1.5 h-1.5 rounded-full bg-[var(--accent-warning)] shrink-0"
                 title="有待恢复读写权限的本地目录"
               />
             )}
@@ -174,7 +174,7 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                   <span
                     title={isDirty ? '有未保存修改（移开焦点或按 Ctrl+S 保存）' : undefined}
                     className={`relative z-10 w-1.5 h-1.5 rounded-full transition-opacity duration-100 ${
-                      isDirty ? 'bg-[#FDD663] opacity-100' : 'opacity-0'
+                      isDirty ? 'bg-[var(--accent-warning)] opacity-100' : 'opacity-0'
                     }`}
                   />
                   {tabs.length > 1 && (
@@ -269,7 +269,7 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                     : 'bg-amber-100 hover:bg-amber-200 text-amber-800'
                 }`}
               >
-                <span className="w-1.5 h-1.5 rounded-full bg-[#FDD663]" />
+                <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent-warning)]" />
                 <span>保存</span>
               </motion.button>
             )}
@@ -308,7 +308,7 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                     copyToClipboard(prompt, 'sel-pill');
                   }
                 }}
-                className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full text-xs font-medium leading-none bg-[#A8C7FA] text-[#062E6F] shadow-sm whitespace-nowrap cursor-pointer"
+                className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full text-xs font-medium leading-none bg-[var(--accent-primary)] text-[var(--accent-on-primary)] shadow-sm whitespace-nowrap cursor-pointer"
               >
                 <CornerDownRight className="w-3.5 h-3.5 shrink-0" />
                 <span className="font-editorial-mono">
@@ -361,7 +361,7 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                     ? 'bg-[#1E1F20] text-[#8E918F] hover:text-[#C4C7C5]'
                     : 'bg-black/[0.04] text-[#747775] hover:text-[#444746]'
                   : isGeminiHubMode
-                  ? 'bg-[#A8C7FA] text-[#062E6F]'
+                  ? 'bg-[var(--accent-primary)] text-[var(--accent-on-primary)]'
                   : darkMode
                   ? 'bg-[#1E1F20] hover:bg-[#282A2C] text-[#A8C7FA]'
                   : 'bg-[#E8F0FE] hover:bg-[#D3E3FD] text-[#0B57D0]'
@@ -372,8 +372,10 @@ export const EditorTopBar = React.memo(function EditorTopBar({
               <span
                 className={`inline-flex items-center justify-center h-4 min-w-[18px] px-1 rounded-full text-[10px] leading-none font-editorial-mono transition-colors duration-150 ${
                   isGeminiHubMode
-                    ? 'bg-[#062E6F]/15 text-[#062E6F]'
-                    : 'bg-[#A8C7FA]/15 text-[#A8C7FA]'
+                    ? darkMode
+                      ? 'bg-[#062E6F]/15 text-[#062E6F]'
+                      : 'bg-white/20 text-white'
+                    : 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
                 }`}
               >
                 {pendingHubCount}
@@ -391,7 +393,9 @@ export const EditorTopBar = React.memo(function EditorTopBar({
               title="快捷复制指令栏"
               className={`inline-flex items-center justify-center h-8 px-2 rounded-r-full text-xs leading-none transition-colors duration-150 cursor-pointer box-border ${
                 isGeminiHubMode
-                  ? 'bg-[#98BCF6] text-[#062E6F] hover:bg-[#BBD4FB]'
+                  ? darkMode
+                    ? 'bg-[#98BCF6] text-[#062E6F] hover:bg-[#BBD4FB]'
+                    : 'bg-[#0947AD] text-white hover:bg-[#0B57D0]'
                   : darkMode
                   ? 'bg-[#252628] hover:bg-[#2E3033] text-[#A8C7FA]'
                   : 'bg-[#DCE8FC] hover:bg-[#D3E3FD] text-[#0B57D0]'

@@ -35,12 +35,12 @@ export function WorkspaceKindIcon({
   className?: string;
 }) {
   if (kind === 'local-fs') {
-    return <HardDrive className={`${className} text-[#81C995]`} />;
+    return <HardDrive className={`${className} text-[var(--accent-success)]`} />;
   }
   if (kind === 'local-idb') {
-    return <Archive className={`${className} text-[#FDD663]`} />;
+    return <Archive className={`${className} text-[var(--accent-warning)]`} />;
   }
-  return <Cloud className={`${className} text-[#A8C7FA]`} />;
+  return <Cloud className={`${className} text-[var(--accent-primary)]`} />;
 }
 
 export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
@@ -129,7 +129,7 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
         <span className="truncate">{activeWorkspace.name}</span>
         {pendingPermissionWorkspace && (
           <span
-            className="w-1.5 h-1.5 rounded-full bg-[#FDD663] shrink-0"
+            className="w-1.5 h-1.5 rounded-full bg-[var(--accent-warning)] shrink-0"
             title="有待恢复权限的本地目录"
           />
         )}
@@ -172,7 +172,7 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
                 className={itemCls}
               >
                 <span className="flex items-center gap-2 min-w-0">
-                  <Cloud className="w-3.5 h-3.5 text-[#A8C7FA] shrink-0" />
+                  <Cloud className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
                   <span className="flex flex-col items-start min-w-0">
                     <span className="truncate font-medium">AI Studio 服务端</span>
                     <span

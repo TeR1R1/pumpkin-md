@@ -59,10 +59,10 @@ export const GeminiQuickMenuPopover = React.memo(function GeminiQuickMenuPopover
             className={`fixed top-14 right-24 z-40 w-84 rounded-3xl p-4 ${getSurfaceClass('panel', darkMode)}`}
           >
             <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-medium text-[#A8C7FA]">
+              <span className="text-xs font-medium text-[var(--accent-primary)]">
                 快捷复制指令栏（原联动菜单）
               </span>
-              <span className="text-[11px] text-[#8E918F] font-editorial-mono">
+              <span className="text-[11px] text-[var(--text-muted)] font-editorial-mono">
                 {currentDoc.name}
               </span>
             </div>
@@ -118,7 +118,7 @@ export const GeminiQuickMenuPopover = React.memo(function GeminiQuickMenuPopover
                   }}
                   className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer ${
                     item.id === 'g-hub-trigger'
-                      ? 'bg-[#A8C7FA]/15 text-[#A8C7FA] hover:bg-[#A8C7FA]/25'
+                      ? 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft-hover)]'
                       : darkMode
                       ? 'bg-white/[0.04] hover:bg-white/[0.09] text-[#E3E3E3]'
                       : 'bg-black/[0.03] hover:bg-black/[0.07] text-[#1F1F1F]'
@@ -130,7 +130,7 @@ export const GeminiQuickMenuPopover = React.memo(function GeminiQuickMenuPopover
               ))}
             </div>
 
-            <div className="mt-3 pt-3 border-t border-white/[0.06] flex gap-1.5">
+            <div className="mt-3 pt-3 border-t border-[var(--border-divider)] flex gap-1.5">
               <input
                 type="text"
                 value={customInstructionInput}

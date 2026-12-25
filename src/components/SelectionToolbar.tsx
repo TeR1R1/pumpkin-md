@@ -241,7 +241,7 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
                 title="重点高亮 (==文本==)"
                 className={toolBtnClass}
               >
-                <span className="w-1.5 h-1.5 rounded-full bg-[#FDD663]" />
+                <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent-warning)]" />
                 <span>高亮</span>
               </button>
               <button
@@ -249,7 +249,7 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
                 title="行内代码 (`代码`)"
                 className={toolBtnClass}
               >
-                <Code2 className="w-3 h-3 text-[#FFB4AB]" />
+                <Code2 className="w-3 h-3 text-[var(--accent-code)]" />
                 <span>代码</span>
               </button>
             </div>
@@ -261,7 +261,7 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
                 title="切换标题层级 (## / ### / # / 正文)"
                 className={toolBtnClass}
               >
-                <Heading2 className="w-3 h-3 text-[#A8C7FA]" />
+                <Heading2 className="w-3 h-3 text-[var(--accent-primary)]" />
                 <span>标题</span>
               </button>
               <button
@@ -269,7 +269,7 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
                 title="切换待办清单 (- [ ] / - [x])"
                 className={toolBtnClass}
               >
-                <CheckSquare className="w-3 h-3 text-[#81C995]" />
+                <CheckSquare className="w-3 h-3 text-[var(--accent-success)]" />
                 <span>待办</span>
               </button>
               <button
@@ -277,7 +277,7 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
                 title="切换引用段落 (> )"
                 className={toolBtnClass}
               >
-                <Quote className="w-3 h-3 text-[#78D9EC]" />
+                <Quote className="w-3 h-3 text-[var(--accent-info)]" />
                 <span>引用</span>
               </button>
               <button

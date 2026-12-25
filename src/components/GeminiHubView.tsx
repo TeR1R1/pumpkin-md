@@ -166,7 +166,7 @@ export const GeminiHubView = React.memo(function GeminiHubView({
                         <button
                           onClick={() => setHubConfigOpen(true)}
                           title="点击打开 Agent 枢钮切换解答风格与视图"
-                          className="flex items-center gap-2 text-xs text-[#8E918F] hover:text-[#C4C7C5] transition-colors duration-100 cursor-pointer truncate"
+                          className="flex items-center gap-2 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors duration-100 cursor-pointer truncate"
                         >
                           <span style={{ color: activePalette.bracket }} className="shrink-0">
                             📌 全局约定：
@@ -176,7 +176,7 @@ export const GeminiHubView = React.memo(function GeminiHubView({
 
                         <button
                           onClick={() => setHubSubView('canvas')}
-                          className="text-xs text-[#8E918F] hover:text-[#A8C7FA] transition-colors duration-100 shrink-0 cursor-pointer"
+                          className="text-xs text-[var(--text-muted)] hover:text-[var(--accent-primary)] transition-colors duration-100 shrink-0 cursor-pointer"
                         >
                           自由画布
                         </button>
@@ -225,7 +225,7 @@ export const GeminiHubView = React.memo(function GeminiHubView({
                                     onClick={() => handleToggleBlockStatus(block)}
                                     title="点击切换状态"
                                     style={{
-                                      color: isPending ? '#FDD663' : '#81C995',
+                                      color: isPending ? 'var(--accent-warning)' : 'var(--accent-success)',
                                     }}
                                     className="shrink-0 font-editorial-mono text-[0.88em] cursor-pointer hover:opacity-80 transition-opacity duration-100 select-none"
                                   >
@@ -256,7 +256,7 @@ export const GeminiHubView = React.memo(function GeminiHubView({
                                 </div>
 
                                 {/* Whisper-Quiet Hover Actions (Unboxed Text, Zero Layout Shift) */}
-                                <div className="opacity-0 group-hover:opacity-100 flex items-center gap-3 text-xs text-[#8E918F] shrink-0 transition-opacity duration-100 select-none font-editorial-sans">
+                                <div className="opacity-0 group-hover:opacity-100 flex items-center gap-3 text-xs text-[var(--text-muted)] shrink-0 transition-opacity duration-100 select-none font-editorial-sans">
                                   <button
                                     onClick={() =>
                                       setEditingAnswerBlockId(
@@ -265,8 +265,8 @@ export const GeminiHubView = React.memo(function GeminiHubView({
                                     }
                                     className={`transition-colors cursor-pointer ${
                                       editingAnswerBlockId === block.id
-                                        ? 'text-[#A8C7FA]'
-                                        : 'hover:text-[#A8C7FA]'
+                                        ? 'text-[var(--accent-primary)]'
+                                        : 'hover:text-[var(--accent-primary)]'
                                     }`}
                                   >
                                     {editingAnswerBlockId === block.id ? '完成' : '源码'}
@@ -277,26 +277,26 @@ export const GeminiHubView = React.memo(function GeminiHubView({
                                         followUpBlockId === block.id ? null : block.id
                                       )
                                     }
-                                    className="hover:text-[#A8C7FA] transition-colors cursor-pointer"
+                                    className="hover:text-[var(--accent-primary)] transition-colors cursor-pointer"
                                   >
                                     追问
                                   </button>
                                   <button
                                     onClick={() => handleArchiveBlockToNote(block)}
                                     title={`归档追加至 ${archiveTargetFile.split('/').pop()}`}
-                                    className="hover:text-[#A8C7FA] transition-colors cursor-pointer"
+                                    className="hover:text-[var(--accent-primary)] transition-colors cursor-pointer"
                                   >
                                     归档
                                   </button>
                                   <button
                                     onClick={() => handleLineJump(block.startLine)}
-                                    className="hover:text-[#E3E3E3] transition-colors cursor-pointer"
+                                    className="hover:text-[var(--text-primary)] transition-colors cursor-pointer"
                                   >
                                     定位
                                   </button>
                                   <button
                                     onClick={() => handleDeleteHubBlock(block)}
-                                    className="hover:text-[#F28B82] transition-colors cursor-pointer"
+                                    className="hover:text-[var(--accent-danger)] transition-colors cursor-pointer"
                                   >
                                     移除
                                   </button>
@@ -358,7 +358,7 @@ export const GeminiHubView = React.memo(function GeminiHubView({
                                         color: activePalette.text,
                                         caretColor: darkMode ? '#A8C7FA' : '#0B57D0',
                                       }}
-                                      className={`w-full resize-none bg-white/[0.025] rounded-2xl px-4 py-2.5 outline-none ring-1 ring-[#A8C7FA]/35 ${fontClass}`}
+                                      className={`w-full resize-none bg-[var(--surface-input-subtle)] rounded-2xl px-4 py-2.5 outline-none ring-1 ring-[var(--accent-primary-ring)] ${fontClass}`}
                                     />
                                   </motion.div>
                                 ) : (
@@ -414,7 +414,7 @@ export const GeminiHubView = React.memo(function GeminiHubView({
                                     transition={uiPopoverTransition}
                                     className="mt-2.5 flex items-center gap-2 select-none"
                                   >
-                                    <CornerDownRight className="w-3.5 h-3.5 text-[#A8C7FA] shrink-0" />
+                                    <CornerDownRight className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
                                     <input
                                       autoFocus
                                       type="text"
@@ -441,7 +441,7 @@ export const GeminiHubView = React.memo(function GeminiHubView({
                                     />
                                     <button
                                       onClick={() => handleInsertFollowUp(block)}
-                                      className="text-xs text-[#A8C7FA] hover:opacity-80 shrink-0 cursor-pointer px-1"
+                                      className="text-xs text-[var(--accent-primary)] hover:opacity-80 shrink-0 cursor-pointer px-1"
                                     >
                                       插入
                                     </button>
@@ -824,7 +824,7 @@ export const GeminiHubView = React.memo(function GeminiHubView({
                         ) : (
                           <span
                             className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                              pendingHubCount > 0 ? 'bg-[#FDD663]' : 'bg-[#A8C7FA]'
+                              pendingHubCount > 0 ? 'bg-[var(--accent-warning)]' : 'bg-[var(--accent-primary)]'
                             }`}
                           />
                         )}

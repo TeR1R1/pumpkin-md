@@ -934,7 +934,7 @@ export const CommandPalette = React.memo(function CommandPalette({
               <div
                 className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl border transition-colors ${
                   mergedSearchResult.error
-                    ? 'border-[#F28B82] ring-1 ring-[#F28B82]/40'
+                    ? 'border-[var(--accent-danger)] ring-1 ring-[var(--accent-danger-ring)]'
                     : darkMode
                     ? 'bg-black/25 border-white/[0.08] focus-within:border-[#A8C7FA]/70'
                     : 'bg-black/[0.03] border-black/[0.08] focus-within:border-[#0B57D0]/60'
@@ -1110,7 +1110,7 @@ export const CommandPalette = React.memo(function CommandPalette({
                               {file.isDirty && (
                                 <span
                                   title="有未保存修改"
-                                  className="w-1.5 h-1.5 rounded-full bg-[#FDD663] shrink-0"
+                                  className="w-1.5 h-1.5 rounded-full bg-[var(--accent-warning)] shrink-0"
                                 />
                               )}
                             </div>

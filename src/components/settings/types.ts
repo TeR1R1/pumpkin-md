@@ -214,12 +214,12 @@ export const CATEGORY_META: {
   icon: React.ComponentType<{ className?: string }>;
   accent: string;
 }[] = [
-  { id: 'all', label: '全部', sub: '总览', icon: SlidersHorizontal, accent: 'text-[#A8C7FA]' },
-  { id: 'typography', label: '字体排版', sub: '字族与行距', icon: Type, accent: 'text-[#A8C7FA]' },
-  { id: 'appearance', label: '色彩样式', sub: '分色与组件', icon: Palette, accent: 'text-[#FDD663]' },
-  { id: 'animation', label: '动画', sub: '曲线与过渡', icon: Wand2, accent: 'text-[#78D9EC]' },
-  { id: 'cursor-motion', label: '光标动效', sub: '形态与脉冲', icon: MousePointerClick, accent: 'text-[#81C995]' },
-  { id: 'smart-editing', label: '智能编辑', sub: '标点与指令', icon: Cpu, accent: 'text-[#A8C7FA]' },
-  { id: 'workspace', label: '工作区', sub: '视图、同步与音效', icon: Volume2, accent: 'text-[#FDD663]' },
-  { id: 'experimental', label: '实验选项', sub: '测试功能', icon: Sparkles, accent: 'text-[#D7AEFB]' },
+  { id: 'all', label: '全部', sub: '总览', icon: SlidersHorizontal, accent: 'text-[var(--accent-primary)]' },
+  { id: 'typography', label: '字体排版', sub: '字族与行距', icon: Type, accent: 'text-[var(--accent-primary)]' },
+  { id: 'appearance', label: '色彩样式', sub: '分色与组件', icon: Palette, accent: 'text-[var(--accent-warning)]' },
+  { id: 'animation', label: '动画', sub: '曲线与过渡', icon: Wand2, accent: 'text-[var(--accent-info)]' },
+  { id: 'cursor-motion', label: '光标动效', sub: '形态与脉冲', icon: MousePointerClick, accent: 'text-[var(--accent-success)]' },
+  { id: 'smart-editing', label: '智能编辑', sub: '标点与指令', icon: Cpu, accent: 'text-[var(--accent-primary)]' },
+  { id: 'workspace', label: '工作区', sub: '视图、同步与音效', icon: Volume2, accent: 'text-[var(--accent-warning)]' },
+  { id: 'experimental', label: '实验选项', sub: '测试功能', icon: Sparkles, accent: 'text-[var(--accent-purple)]' },
 ];

@@ -398,7 +398,7 @@ export function CloudSyncCard({
       <div className="space-y-1.5 pt-1">
         <div className="flex items-center justify-between">
           <span className={`inline-flex items-center gap-1 text-[11px] font-medium ${darkMode ? 'text-[#C4C7C5]' : 'text-[#444746]'}`}>
-            <ShieldCheck className="w-3.5 h-3.5 text-[#81C995]" />
+            <ShieldCheck className="w-3.5 h-3.5 text-[var(--accent-success)]" />
             <span>凭据安全策略</span>
           </span>
           <button
@@ -485,7 +485,7 @@ export function CloudSyncCard({
             onChange={(e) =>
               updateConfig((prev) => ({ ...prev, includeGeminiHub: e.target.checked }))
             }
-            className="accent-[#0B57D0] dark:accent-[#A8C7FA] cursor-pointer"
+            className="accent-[var(--accent-primary)] cursor-pointer"
           />
         </label>
       </div>
@@ -575,7 +575,7 @@ export function CloudSyncCard({
                 setConfirmPullOverwrite(false);
                 void pullOverwriteLocal();
               }}
-              className="inline-flex items-center h-8 px-3 rounded-full text-xs font-medium bg-[#F28B82] text-[#3B0A08] hover:opacity-90 cursor-pointer"
+              className="inline-flex items-center h-8 px-3 rounded-full text-xs font-medium bg-[var(--accent-danger)] text-[var(--accent-on-danger)] hover:opacity-90 cursor-pointer"
             >
               确认拉取覆盖
             </button>

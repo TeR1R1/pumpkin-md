@@ -169,7 +169,13 @@
   --surface-scrim: rgba(19, 19, 20, 0.7);
   --surface-hover: rgba(255, 255, 255, 0.09);
   --surface-kbd: rgba(0, 0, 0, 0.3);
+  --surface-input: #131314;
+  --surface-input-subtle: rgba(255, 255, 255, 0.025);
+  --surface-control: rgba(255, 255, 255, 0.06);
+  --surface-control-hover: rgba(255, 255, 255, 0.12);
+  --surface-track: rgba(255, 255, 255, 0.1);
   --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-divider: rgba(255, 255, 255, 0.06);
   --border-popover: rgba(255, 255, 255, 0.1);
   --border-pill: rgba(255, 255, 255, 0.09);
   --shadow-surface-panel: 0 18px 40px -12px rgba(0, 0, 0, 0.56), 0 4px 12px -2px rgba(0, 0, 0, 0.38);
@@ -180,9 +186,21 @@
   --text-muted: #8E918F;
   --accent-primary: #A8C7FA;
   --accent-primary-soft: rgba(168, 199, 250, 0.15);
+  --accent-primary-soft-hover: rgba(168, 199, 250, 0.25);
+  --accent-primary-ring: rgba(168, 199, 250, 0.35);
+  --accent-on-primary: #062E6F;
   --accent-warning: #FDD663;
   --accent-success: #81C995;
+  --accent-success-soft: rgba(129, 201, 149, 0.2);
+  --accent-success-soft-hover: rgba(129, 201, 149, 0.3);
   --accent-danger: #F28B82;
+  --accent-danger-soft: rgba(242, 139, 130, 0.15);
+  --accent-danger-soft-hover: rgba(242, 139, 130, 0.22);
+  --accent-danger-ring: rgba(242, 139, 130, 0.45);
+  --accent-on-danger: #3B0A08;
+  --accent-info: #78D9EC;
+  --accent-purple: #D7AEFB;
+  --accent-code: #FFB4AB;
 }
 
 .light-mode {
@@ -193,7 +211,13 @@
   --surface-scrim: rgba(0, 0, 0, 0.3);
   --surface-hover: rgba(0, 0, 0, 0.06);
   --surface-kbd: rgba(15, 23, 42, 0.06);
+  --surface-input: #FFFFFF;
+  --surface-input-subtle: rgba(15, 23, 42, 0.035);
+  --surface-control: rgba(15, 23, 42, 0.05);
+  --surface-control-hover: rgba(15, 23, 42, 0.1);
+  --surface-track: rgba(15, 23, 42, 0.14);
   --border-subtle: rgba(0, 0, 0, 0.09);
+  --border-divider: rgba(0, 0, 0, 0.07);
   --border-popover: rgba(0, 0, 0, 0.09);
   --border-pill: rgba(0, 0, 0, 0.08);
   --shadow-surface-panel: 0 12px 28px -10px rgba(15, 23, 42, 0.12), 0 2px 6px -1px rgba(15, 23, 42, 0.06);
@@ -204,9 +228,21 @@
   --text-muted: #5F6368;
   --accent-primary: #0B57D0;
   --accent-primary-soft: rgba(11, 87, 208, 0.12);
+  --accent-primary-soft-hover: rgba(11, 87, 208, 0.2);
+  --accent-primary-ring: rgba(11, 87, 208, 0.35);
+  --accent-on-primary: #FFFFFF;
   --accent-warning: #B45309;
   --accent-success: #15803D;
+  --accent-success-soft: rgba(21, 128, 61, 0.12);
+  --accent-success-soft-hover: rgba(21, 128, 61, 0.2);
   --accent-danger: #C5221F;
+  --accent-danger-soft: rgba(197, 34, 31, 0.1);
+  --accent-danger-soft-hover: rgba(197, 34, 31, 0.16);
+  --accent-danger-ring: rgba(197, 34, 31, 0.45);
+  --accent-on-danger: #FFFFFF;
+  --accent-info: #0369A1;
+  --accent-purple: #7E22CE;
+  --accent-code: #BE123C;
 }
 
 /* Restrained, paper-crisp layered elevation utilities for floating surfaces */
