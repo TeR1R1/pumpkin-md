@@ -166,7 +166,7 @@ export function buildSmartEditingItems({
                               [item.id]: !(prev[item.id] !== false),
                             }))
                           }
-                          className={`h-6 px-1 rounded-lg font-editorial-mono text-[10px] flex items-center justify-center gap-0.5 transition-all cursor-pointer select-none ${
+                          className={`h-6 px-1 rounded-lg font-editorial-mono text-[10px] flex items-center justify-center gap-0.5 transition-colors cursor-pointer select-none ${
                             enabled
                               ? darkMode
                                 ? 'bg-[#A8C7FA]/20 text-[#E3E3E3] ring-1 ring-[#A8C7FA]/45'

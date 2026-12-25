@@ -1,0 +1,180 @@
+import {
+  SERVER_WORKSPACE_DESCRIPTOR,
+  WorkspaceChangeEvent,
+  WorkspaceDescriptor,
+  WorkspaceFileReadResult,
+  WorkspaceFileWriteResult,
+  WorkspaceProvider,
+  WorkspaceProviderError,
+  WorkspaceTreeResult,
+} from './types';
+import { buildWorkspaceZipBlob } from './zipExport';
+
+async function readApiErrorMessage(res: Response): Promise<string | null> {
+  try {
+    const data = await res.json();
+    if (data && typeof data.error === 'string' && data.error.trim()) {
+      return data.error.trim();
+    }
+  } catch {
+    // ignore non-JSON errors
+  }
+  return null;
+}
+
+export class ServerWorkspaceProvider implements WorkspaceProvider {
+  readonly descriptor: WorkspaceDescriptor = { ...SERVER_WORKSPACE_DESCRIPTOR };
+
+  async listTree(): Promise<WorkspaceTreeResult> {
+    const res = await fetch(`/api/files?t=${Date.now()}`, { cache: 'no-store' });
+    if (!res.ok) {
+      const msg = await readApiErrorMessage(res);
+      throw new WorkspaceProviderError(msg || '读取工作区目录失败', 'IO_ERROR', res.status);
+    }
+    const data = await res.json();
+    return {
+      tree: Array.isArray(data.tree) ? data.tree : [],
+      mtimes: data.mtimes || {},
+      isProduction: Boolean(data.isProduction),
+    };
+  }
+
+  async readFile(filePath: string): Promise<WorkspaceFileReadResult> {
+    const res = await fetch(`/api/file?path=${encodeURIComponent(filePath)}`);
+    if (!res.ok) {
+      const msg = await readApiErrorMessage(res);
+      throw new WorkspaceProviderError(
+        msg || '读取文件失败',
+        res.status === 404 ? 'NOT_FOUND' : 'IO_ERROR',
+        res.status
+      );
+    }
+    const data = await res.json();
+    const content = typeof data.content === 'string' ? data.content : '';
+    return {
+      path: data.path || filePath,
+      content,
+      mtimeMs: typeof data.mtimeMs === 'number' ? data.mtimeMs : Date.now(),
+      size: typeof data.size === 'number' ? data.size : content.length,
+    };
+  }
+
+  async writeFile(filePath: string, content: string): Promise<WorkspaceFileWriteResult> {
+    const res = await fetch('/api/file', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: filePath, content }),
+    });
+    if (!res.ok) {
+      const msg = await readApiErrorMessage(res);
+      throw new WorkspaceProviderError(msg || '保存失败', 'IO_ERROR', res.status);
+    }
+    const data = await res.json();
+    return {
+      path: data.path || filePath,
+      mtimeMs: typeof data.mtimeMs === 'number' ? data.mtimeMs : Date.now(),
+      size: typeof data.size === 'number' ? data.size : content.length,
+    };
+  }
+
+  async createFolder(folderPath: string): Promise<void> {
+    const res = await fetch('/api/folder', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: folderPath }),
+    });
+    if (!res.ok) {
+      const msg = await readApiErrorMessage(res);
+      throw new WorkspaceProviderError(
+        msg || '创建文件夹失败',
+        res.status === 409 ? 'CONFLICT' : 'IO_ERROR',
+        res.status
+      );
+    }
+  }
+
+  async renameItem(oldPath: string, newPath: string): Promise<void> {
+    const res = await fetch('/api/rename', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ oldPath, newPath }),
+    });
+    if (!res.ok) {
+      const msg = await readApiErrorMessage(res);
+      throw new WorkspaceProviderError(
+        msg || '重命名失败',
+        res.status === 409 ? 'CONFLICT' : 'IO_ERROR',
+        res.status
+      );
+    }
+  }
+
+  async deleteItem(targetPath: string): Promise<void> {
+    const res = await fetch(`/api/file?path=${encodeURIComponent(targetPath)}`, {
+      method: 'DELETE',
+    });
+    if (!res.ok) {
+      const msg = await readApiErrorMessage(res);
+      throw new WorkspaceProviderError(msg || '删除失败', 'IO_ERROR', res.status);
+    }
+  }
+
+  async appendFile(filePath: string, snippet: string): Promise<void> {
+    const res = await fetch('/api/append', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: filePath, snippet }),
+    });
+    if (!res.ok) {
+      const msg = await readApiErrorMessage(res);
+      throw new WorkspaceProviderError(msg || '追加失败', 'IO_ERROR', res.status);
+    }
+  }
+
+  subscribeChanges(handler: (event: WorkspaceChangeEvent) => void): () => void {
+    let es: EventSource | null = null;
+    try {
+      es = new EventSource('/api/hot-reload');
+      es.onopen = () => {
+        handler({ type: 'connected' });
+      };
+      es.onerror = () => {
+        handler({ type: 'disconnected' });
+      };
+      es.onmessage = (event) => {
+        try {
+          const payload = JSON.parse(event.data);
+          if (payload.type === 'connected') {
+            handler({ type: 'connected' });
+            return;
+          }
+          if (
+            payload.type === 'file-updated' ||
+            payload.event === 'file-updated' ||
+            payload.type === 'change'
+          ) {
+            handler({
+              type: 'file-updated',
+              path: payload.path,
+              content: typeof payload.content === 'string' ? payload.content : undefined,
+              mtimeMs: typeof payload.mtimeMs === 'number' ? payload.mtimeMs : Date.now(),
+            });
+          }
+        } catch {
+          // ignore malformed SSE payloads
+        }
+      };
+    } catch {
+      handler({ type: 'disconnected' });
+    }
+    return () => {
+      handler({ type: 'disconnected' });
+      es?.close();
+    };
+  }
+
+  async exportArchive(targetPath?: string): Promise<{ blob: Blob; filename: string }> {
+    const { blob, filename } = await buildWorkspaceZipBlob(this, targetPath);
+    return { blob, filename };
+  }
+}

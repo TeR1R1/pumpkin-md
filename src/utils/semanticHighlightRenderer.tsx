@@ -1,4 +1,5 @@
 import React from 'react';
+import { ChevronDown, ChevronRight } from 'lucide-react';
 import {
   SemanticPalette,
   TableVisualStyleId,
@@ -29,6 +30,13 @@ import {
   TableRowBackdrop,
   QuoteLineBackdrop,
 } from './editorLineBlocks';
+import {
+  computeCalloutMap,
+  computeHeadingSections,
+  computeHiddenLineSet,
+  type CalloutLineMeta,
+  type HeadingSectionRange,
+} from './richBlockHelpers';
 
 const CODE_TOKEN_PATTERN =
   /([├└│─┌┐┘┤┬┴┼▶▼→←]+|──+>|->|=>)|([\w\u4e00-\u9fa5'.-]+\/)|(\b[\w-]+\.(?:tsx|ts|jsx|js|css|json|md|txt|html)\b)|("[^"\n]*"|'[^'\n]*'|`[^`\n]*`|“[^”\n]*”|「[^」\n]*」|『[^』\n]*』)|(【[^】\n]*】|\[[^\]\n]*\])|(（[^）\n]*）|\([^)\n]*\))|(\b(?:export|import|from|function|return|const|let|var|interface|type|async|await|if|else|true|false|null|undefined)\b)|(\b\d+(?:\.\d+)?%?\b)/;
@@ -422,6 +430,42 @@ export function renderInlineTokens(
         );
         break;
       }
+      case 'image':
+        // Markdown image ![alt](url) — zero metric shift coloring
+        parts.push(
+          <span key={k}>
+            <span style={{ color: palette.headingMarker, opacity: 0.72 }}>![</span>
+            <span
+              style={{
+                color: palette.url,
+                textDecoration: 'underline',
+                textUnderlineOffset: '3px',
+              }}
+            >
+              {token.imageAlt || ''}
+            </span>
+            <span style={{ color: palette.aside, opacity: 0.75 }}>
+              ]({token.imageUrl || ''})
+            </span>
+          </span>
+        );
+        break;
+      case 'displayMath':
+      case 'inlineMath':
+        // Inline or single-line block math $...$ / $$...$$ — zero metric shift coloring
+        parts.push(
+          <span
+            key={k}
+            style={{
+              color: palette.code,
+              backgroundColor: palette.codeBg,
+              borderRadius: '4px',
+            }}
+          >
+            {highlightWordInPlainSegment(full, highlightWord, k, tokenAnchor)}
+          </span>
+        );
+        break;
       case 'bold':
       case 'highlight':
       case 'strikethrough': {
@@ -562,13 +606,38 @@ export function renderInlineTokens(
           </span>
         );
         break;
-      case 'tag':
-        parts.push(
-          <span key={k} style={{ color: palette.label }}>
-            {full}
-          </span>
-        );
+      case 'tag': {
+        const leadingWs = full.match(/^\s*/)?.[0] || '';
+        const tokenBody = full.slice(leadingWs.length);
+        const isHashTag =
+          tokenBody.startsWith('#') &&
+          !/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(tokenBody);
+        if (isHashTag) {
+          parts.push(
+            <React.Fragment key={k}>
+              {leadingWs}
+              <span
+                data-rich-tag={tokenBody}
+                style={{
+                  color: palette.label,
+                  textDecoration: 'underline',
+                  textDecorationStyle: 'dotted',
+                  textUnderlineOffset: '3px',
+                }}
+              >
+                {tokenBody}
+              </span>
+            </React.Fragment>
+          );
+        } else {
+          parts.push(
+            <span key={k} style={{ color: palette.label }}>
+              {full}
+            </span>
+          );
+        }
         break;
+      }
       case 'number':
         parts.push(
           <span key={k} style={{ color: palette.number }}>
@@ -684,6 +753,9 @@ interface EditorLineProps {
   quoteLineRole: 'single' | 'start' | 'middle' | 'end' | null;
   quoteIndentCols: number;
   quoteBlockStyle: QuoteBlockStyleId;
+  calloutMeta?: CalloutLineMeta | null;
+  headingSection?: HeadingSectionRange | null;
+  isHeadingCollapsed?: boolean;
   tableMeta: TableLineMeta | null;
   pushAnchorCol?: number;
 }
@@ -709,6 +781,9 @@ const MemoizedEditorLine = React.memo(
     quoteLineRole,
     quoteIndentCols,
     quoteBlockStyle,
+    calloutMeta = null,
+    headingSection = null,
+    isHeadingCollapsed = false,
     tableMeta,
     pushAnchorCol = -1,
   }: EditorLineProps) {
@@ -726,6 +801,8 @@ const MemoizedEditorLine = React.memo(
       codeLineRole,
       quoteLineRole,
       quoteBlockStyle,
+      calloutMeta,
+      darkMode,
       tableMeta,
       effectiveAnchorCol,
       callbacks: EDITOR_LINE_CALLBACKS,
@@ -830,7 +907,46 @@ const MemoizedEditorLine = React.memo(
             isLineActive={isLineActive}
             borderColor={borderColor}
             palette={palette}
+            calloutMeta={calloutMeta}
           />
+        )}
+
+        {/* Heading Section Collapse Trigger in Left Gutter (Zero Glyph Shift!) */}
+        {headingSection && headingSection.hiddenCount > 0 && (
+          <span
+            data-heading-collapse-line={lineIdx}
+            title={isHeadingCollapsed ? '展开章节' : '折叠章节'}
+            className={`pointer-events-auto cursor-pointer select-none absolute -left-6 top-1/2 -translate-y-1/2 inline-flex items-center justify-center w-5 h-5 rounded-full transition-colors z-20 ${
+              isHeadingCollapsed
+                ? darkMode
+                  ? 'bg-[#A8C7FA]/15 text-[#A8C7FA]'
+                  : 'bg-[#D3E3FD] text-[#0B57D0]'
+                : darkMode
+                ? 'text-[#8E918F]/55 hover:text-[#E3E3E3] hover:bg-white/[0.08]'
+                : 'text-[#747775]/55 hover:text-[#1F1F1F] hover:bg-black/[0.06]'
+            }`}
+          >
+            {isHeadingCollapsed ? (
+              <ChevronRight className="w-3.5 h-3.5" />
+            ) : (
+              <ChevronDown className="w-3.5 h-3.5" />
+            )}
+          </span>
+        )}
+
+        {/* Collapsed Section Line Count Badge (Absolute Right, Zero Glyph Shift!) */}
+        {headingSection && isHeadingCollapsed && headingSection.hiddenCount > 0 && (
+          <span
+            data-heading-collapse-line={lineIdx}
+            title="点击展开已折叠章节"
+            className={`pointer-events-auto cursor-pointer select-none absolute right-0 top-1/2 -translate-y-1/2 inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] leading-none font-editorial-mono tabular-nums z-20 transition-colors ${
+              darkMode
+                ? 'bg-[#1E1F20] border border-white/[0.08] text-[#A8C7FA] hover:bg-[#282A2C]'
+                : 'bg-white border border-black/[0.08] text-[#0B57D0] hover:bg-[#E8F0FE]'
+            }`}
+          >
+            已折叠 {headingSection.hiddenCount} 行
+          </span>
         )}
 
         {/* 1:1 Invisible Raw Text Strut: Placed absolute so it never forces an extra blank line when collapsed! */}
@@ -877,6 +993,10 @@ const MemoizedEditorLine = React.memo(
     prev.quoteLineRole === next.quoteLineRole &&
     prev.quoteIndentCols === next.quoteIndentCols &&
     prev.quoteBlockStyle === next.quoteBlockStyle &&
+    (prev.calloutMeta?.type || '') === (next.calloutMeta?.type || '') &&
+    Boolean(prev.calloutMeta?.isHeader) === Boolean(next.calloutMeta?.isHeader) &&
+    (prev.headingSection?.hiddenCount || 0) === (next.headingSection?.hiddenCount || 0) &&
+    Boolean(prev.isHeadingCollapsed) === Boolean(next.isHeadingCollapsed) &&
     (prev.tableMeta?.metaKey || '') === (next.tableMeta?.metaKey || '') &&
     (prev.pushAnchorCol ?? -1) === (next.pushAnchorCol ?? -1)
 );
@@ -917,6 +1037,8 @@ export interface DocumentBlockMeta {
     { role: 'start' | 'inner' | 'end'; lang: string; lineCount: number; startLine: number }
   >;
   tableMetaMap: Map<number, TableLineMeta>;
+  calloutMap: Map<number, CalloutLineMeta>;
+  headingSections: Map<number, HeadingSectionRange>;
 }
 
 export function computeDocumentBlockMeta(
@@ -1170,12 +1292,17 @@ export function computeDocumentBlockMeta(
     }
   }
 
+  const calloutMap = computeCalloutMap(lines, isFenceLineFlags, inCodeFlags);
+  const headingSections = computeHeadingSections(lines, isFenceLineFlags, inCodeFlags);
+
   return {
     isFenceLineFlags,
     inCodeFlags,
     hasAnyTaskLine,
     codeBlockMetaMap,
     tableMetaMap,
+    calloutMap,
+    headingSections,
   };
 }
 
@@ -1202,15 +1329,28 @@ export function renderSemanticHighlightedDocument(
   bottomSpacerHeightPx = 0,
   activeCursorCol0 = -1,
   exactCodeLineHeightPx?: number,
-  codeBlockIndent = 1
+  codeBlockIndent = 1,
+  collapsedHeadingLines?: Set<number>
 ) {
   const lines = precomputedLines || content.split('\n');
   const totalLines = lines.length;
   if (totalLines === 0) return null;
 
-  const { isFenceLineFlags, inCodeFlags, codeBlockMetaMap, tableMetaMap } =
+  const {
+    isFenceLineFlags,
+    inCodeFlags,
+    codeBlockMetaMap,
+    tableMetaMap,
+    calloutMap,
+    headingSections,
+  } =
     precomputedBlockMeta ||
     computeDocumentBlockMeta(lines, expTableAlign, zenWidth, fontSize, tableVisualStyle);
+
+  const hiddenLineSet =
+    collapsedHeadingLines && collapsedHeadingLines.size > 0
+      ? computeHiddenLineSet(headingSections, collapsedHeadingLines)
+      : null;
 
   const isQuoteAt = (idx: number) => {
     if (idx < 0 || idx >= totalLines) return false;
@@ -1237,6 +1377,9 @@ export function renderSemanticHighlightedDocument(
   }
 
   for (let lineIdx = vStart; lineIdx <= vEnd; lineIdx++) {
+    if (hiddenLineSet?.has(lineIdx)) {
+      continue;
+    }
     const line = lines[lineIdx];
     const lineNum = lineIdx + 1;
     const isLineFocused = lineNum >= activeStartLine && lineNum <= activeEndLine;
@@ -1297,6 +1440,9 @@ export function renderSemanticHighlightedDocument(
         quoteLineRole={quoteLineRole}
         quoteIndentCols={quoteIndentCols}
         quoteBlockStyle={quoteBlockStyle}
+        calloutMeta={calloutMap.get(lineIdx) || null}
+        headingSection={headingSections.get(lineIdx) || null}
+        isHeadingCollapsed={Boolean(collapsedHeadingLines?.has(lineIdx))}
         tableMeta={tableMeta}
         pushAnchorCol={pushAnchorCol}
       />

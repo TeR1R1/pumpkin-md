@@ -1,0 +1,398 @@
+import React, { useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import {
+  AlertTriangle,
+  ExternalLink,
+  ImageOff,
+  Maximize2,
+  Sigma,
+  X,
+} from 'lucide-react';
+import {
+  getCachedKatexRender,
+  renderKatexFormula,
+  type KatexRenderResult,
+} from '../utils/katexLoader';
+import {
+  isSafeImageUrl,
+  resolveSafeImageUrl,
+  type LineRichPreviewItem,
+} from '../utils/richBlockHelpers';
+
+export interface LightboxImageState {
+  src: string;
+  rawUrl: string;
+  alt: string;
+}
+
+export const LazyMathRenderer = React.memo(function LazyMathRenderer({
+  expr,
+  displayMode = false,
+  darkMode = true,
+  onDoubleClick,
+}: {
+  expr: string;
+  displayMode?: boolean;
+  darkMode?: boolean;
+  onDoubleClick?: () => void;
+}) {
+  const [result, setResult] = useState<KatexRenderResult | null>(() =>
+    getCachedKatexRender(expr.trim(), displayMode) ?? null
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    const cached = getCachedKatexRender(expr.trim(), displayMode);
+    if (cached) {
+      setResult(cached);
+      return;
+    }
+    renderKatexFormula(expr, displayMode).then((res) => {
+      if (!cancelled) setResult(res);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [expr, displayMode]);
+
+  if (result?.html) {
+    if (displayMode) {
+      return (
+        <div
+          onDoubleClick={onDoubleClick}
+          data-katex-block="true"
+          className={`my-3 px-4 py-3 rounded-2xl overflow-x-auto text-center border ${
+            darkMode
+              ? 'bg-white/[0.02] border-white/[0.06] text-[#E3E3E3]'
+              : 'bg-black/[0.02] border-black/[0.06] text-[#1F1F1F]'
+          }`}
+          dangerouslySetInnerHTML={{ __html: result.html }}
+        />
+      );
+    }
+    return (
+      <span
+        data-katex-inline="true"
+        className="inline-block align-baseline mx-0.5"
+        dangerouslySetInnerHTML={{ __html: result.html }}
+      />
+    );
+  }
+
+  if (result?.error) {
+    if (displayMode) {
+      return (
+        <div
+          onDoubleClick={onDoubleClick}
+          data-katex-error="true"
+          className={`my-3 px-4 py-3 rounded-2xl border font-editorial-mono text-xs space-y-1.5 ${
+            darkMode
+              ? 'bg-[#F28B82]/[0.07] border-[#F28B82]/25 text-[#F28B82]'
+              : 'bg-[#C5221F]/[0.05] border-[#C5221F]/20 text-[#C5221F]'
+          }`}
+        >
+          <div className="flex items-center gap-1.5 font-medium">
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+            <span>公式解析失败：{result.error}</span>
+          </div>
+          <pre
+            className={`m-0 whitespace-pre-wrap break-all opacity-80 ${
+              darkMode ? 'text-[#E3E3E3]' : 'text-[#1F1F1F]'
+            }`}
+          >
+            {`$$\n${expr}\n$$`}
+          </pre>
+        </div>
+      );
+    }
+    return (
+      <span
+        data-katex-error="true"
+        title={`公式解析失败：${result.error}`}
+        className={`inline-flex items-center gap-1 px-1.5 py-0.5 mx-0.5 rounded-md font-editorial-mono text-[0.86em] border ${
+          darkMode
+            ? 'bg-[#F28B82]/10 border-[#F28B82]/30 text-[#F28B82]'
+            : 'bg-[#C5221F]/8 border-[#C5221F]/25 text-[#C5221F]'
+        }`}
+      >
+        <AlertTriangle className="w-3 h-3 shrink-0" />
+        <span>${expr}$</span>
+      </span>
+    );
+  }
+
+  // Loading placeholder
+  if (displayMode) {
+    return (
+      <div
+        onDoubleClick={onDoubleClick}
+        className={`my-3 px-4 py-3 rounded-2xl font-editorial-mono text-xs opacity-65 border ${
+          darkMode
+            ? 'bg-white/[0.02] border-white/[0.06]'
+            : 'bg-black/[0.02] border-black/[0.06]'
+        }`}
+      >
+        {`$$ ${expr} $$`}
+      </div>
+    );
+  }
+  return (
+    <span className="font-editorial-mono text-[0.9em] opacity-70 mx-0.5">
+      ${expr}$
+    </span>
+  );
+});
+
+export const SafeImagePreview = React.memo(function SafeImagePreview({
+  alt,
+  rawUrl,
+  docPath,
+  darkMode = true,
+  compact = false,
+  onOpenLightbox,
+}: {
+  alt: string;
+  rawUrl: string;
+  docPath?: string;
+  darkMode?: boolean;
+  compact?: boolean;
+  onOpenLightbox?: (img: LightboxImageState) => void;
+}) {
+  const [failed, setFailed] = useState(false);
+  const safe = isSafeImageUrl(rawUrl);
+  const resolvedSrc = safe ? resolveSafeImageUrl(rawUrl, docPath) : null;
+
+  useEffect(() => {
+    setFailed(false);
+  }, [rawUrl, docPath]);
+
+  if (!safe || !resolvedSrc) {
+    return (
+      <span
+        data-unsafe-image-blocked="true"
+        className={`inline-flex items-center gap-1.5 px-2.5 py-1 my-1 rounded-xl text-xs font-editorial-mono border ${
+          darkMode
+            ? 'bg-[#F28B82]/10 border-[#F28B82]/25 text-[#F28B82]'
+            : 'bg-[#C5221F]/8 border-[#C5221F]/20 text-[#C5221F]'
+        }`}
+      >
+        <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+        <span>已拦截不安全图片协议：{alt || rawUrl.slice(0, 40)}</span>
+      </span>
+    );
+  }
+
+  if (failed) {
+    return (
+      <span
+        data-image-fallback="true"
+        className={`inline-flex items-center gap-2 px-3 py-2 my-1.5 rounded-2xl text-xs border ${
+          darkMode
+            ? 'bg-[#1E1F20] border-white/[0.08] text-[#C4C7C5]'
+            : 'bg-white border-black/[0.08] text-[#444746]'
+        }`}
+      >
+        <ImageOff className="w-4 h-4 shrink-0 opacity-65" />
+        <span className="truncate max-w-[260px]">
+          图片加载失败：{alt || rawUrl}
+        </span>
+      </span>
+    );
+  }
+
+  return (
+    <span className={`group relative inline-block ${compact ? 'my-1' : 'my-2.5'} max-w-full align-middle`}>
+      <img
+        src={resolvedSrc}
+        alt={alt}
+        loading="lazy"
+        onError={() => setFailed(true)}
+        onClick={(e) => {
+          e.stopPropagation();
+          onOpenLightbox?.({ src: resolvedSrc, rawUrl, alt });
+        }}
+        className={`rounded-2xl border object-contain cursor-zoom-in transition-transform duration-150 ${
+          compact ? 'max-h-36 max-w-xs' : 'max-h-[420px] max-w-full'
+        } ${
+          darkMode
+            ? 'border-white/[0.08] bg-[#1E1F20]/60'
+            : 'border-black/[0.08] bg-white/80'
+        }`}
+      />
+      {onOpenLightbox && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpenLightbox({ src: resolvedSrc, rawUrl, alt });
+          }}
+          title="放大查看图片"
+          className={`absolute top-2 right-2 p-1.5 rounded-full opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer border ${
+            darkMode
+              ? 'bg-[#1E1F20]/90 border-white/[0.1] text-[#E3E3E3]'
+              : 'bg-white/90 border-black/[0.1] text-[#1F1F1F]'
+          }`}
+        >
+          <Maximize2 className="w-3.5 h-3.5" />
+        </button>
+      )}
+      {alt && !compact && (
+        <span
+          className={`block mt-1.5 text-center text-xs ${
+            darkMode ? 'text-[#8E918F]' : 'text-[#747775]'
+          }`}
+        >
+          {alt}
+        </span>
+      )}
+    </span>
+  );
+});
+
+export function ImageLightboxModal({
+  image,
+  onClose,
+  darkMode,
+  uiPopoverTransition,
+}: {
+  image: LightboxImageState | null;
+  onClose: () => void;
+  darkMode: boolean;
+  uiPopoverTransition: any;
+}) {
+  return (
+    <AnimatePresence>
+      {image && (
+        <motion.div
+          data-testid="image-lightbox-modal"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.12 }}
+          onClick={onClose}
+          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-6"
+        >
+          <motion.div
+            initial={{ opacity: 0, scale: 0.94, y: 8 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.95, y: 6 }}
+            transition={uiPopoverTransition}
+            onClick={(e) => e.stopPropagation()}
+            className={`relative max-w-[90vw] max-h-[88vh] flex flex-col rounded-3xl border p-4 shadow-2xl ${
+              darkMode
+                ? 'bg-[#1E1F20] border-white/[0.08] text-[#E3E3E3]'
+                : 'bg-white border-black/[0.08] text-[#1F1F1F]'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-4 pb-3 px-1">
+              <span className="text-xs font-medium truncate max-w-[60vw]">
+                {image.alt || image.rawUrl}
+              </span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {/^https?:\/\//i.test(image.rawUrl) && (
+                  <a
+                    href={image.rawUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="在新标签页打开原图"
+                    className={`p-1.5 rounded-full transition-colors ${
+                      darkMode
+                        ? 'text-[#C4C7C5] hover:bg-white/10 hover:text-[#E3E3E3]'
+                        : 'text-[#444746] hover:bg-black/5 hover:text-[#1F1F1F]'
+                    }`}
+                  >
+                    <ExternalLink className="w-4 h-4" />
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={onClose}
+                  title="关闭预览 (Esc)"
+                  className={`p-1.5 rounded-full transition-colors cursor-pointer ${
+                    darkMode
+                      ? 'text-[#C4C7C5] hover:bg-white/10 hover:text-[#E3E3E3]'
+                      : 'text-[#444746] hover:bg-black/5 hover:text-[#1F1F1F]'
+                  }`}
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <div className="flex-1 min-h-0 flex items-center justify-center overflow-auto">
+              <img
+                src={image.src}
+                alt={image.alt}
+                className="max-w-full max-h-[75vh] object-contain rounded-2xl"
+              />
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
+/**
+ * Non-intrusive attached preview dock for Dual-Layer Editor when cursor is on a line
+ * containing KaTeX math ($...$ / $$...$$) or Markdown image (![alt](url)).
+ * Rendered outside <pre> so data-line-strut & data-line-visual remain 1:1 aligned.
+ */
+export const EditorRichPreviewDock = React.memo(function EditorRichPreviewDock({
+  items,
+  docPath,
+  darkMode,
+  uiPopoverTransition,
+  onOpenLightbox,
+}: {
+  items: LineRichPreviewItem[];
+  docPath?: string;
+  darkMode: boolean;
+  uiPopoverTransition: any;
+  onOpenLightbox?: (img: LightboxImageState) => void;
+}) {
+  return (
+    <AnimatePresence>
+      {items.length > 0 && (
+        <motion.div
+          key="editor-rich-preview-dock"
+          initial={{ opacity: 0, y: 10, scale: 0.96 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: 8, scale: 0.96 }}
+          transition={uiPopoverTransition}
+          className={`fixed bottom-12 left-6 z-30 max-w-md max-h-[42vh] overflow-auto rounded-2xl border p-3.5 shadow-2xl ${
+            darkMode
+              ? 'bg-[#1E1F20] border-white/[0.08] text-[#E3E3E3]'
+              : 'bg-white border-black/[0.08] text-[#1F1F1F]'
+          }`}
+        >
+          <div className="flex items-center gap-1.5 text-[11px] font-medium mb-2 opacity-65 select-none">
+            <Sigma className="w-3.5 h-3.5 shrink-0" />
+            <span>当前行富块实时预览</span>
+          </div>
+          <div className="space-y-2">
+            {items.map((item, idx) =>
+              item.kind === 'math' && item.expr ? (
+                <LazyMathRenderer
+                  key={`dock-math-${idx}`}
+                  expr={item.expr}
+                  displayMode={Boolean(item.displayMode)}
+                  darkMode={darkMode}
+                />
+              ) : item.kind === 'image' && item.url ? (
+                <SafeImagePreview
+                  key={`dock-img-${idx}`}
+                  alt={item.alt || ''}
+                  rawUrl={item.url}
+                  docPath={docPath}
+                  darkMode={darkMode}
+                  compact
+                  onOpenLightbox={onOpenLightbox}
+                />
+              ) : null
+            )}
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+});

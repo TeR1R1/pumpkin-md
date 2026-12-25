@@ -66,7 +66,6 @@ import {
 } from '../constants/themes';
 import { getActivePalette, getFontClass } from '../theme';
 import { playKeySound, resetKeySoundTimer } from '../utils/soundEngine';
-import { migrateDocCachePrefix, removeDocCachePrefix } from '../utils/docCache';
 import {
   stripMarkdownSyntax,
   applyChineseToEnglishPunctuationOnDiff,
@@ -82,6 +81,7 @@ import {
   insertTableColumn,
   deleteTableColumn,
   parseHubBlocks,
+  updateHubBlockTitle,
 } from '../utils/textHelpers';
 import {
   renderSemanticHighlightedDocument,
@@ -89,6 +89,7 @@ import {
   computeDocumentBlockMeta,
   MacSwitch,
 } from '../utils/markdownRenderer';
+import { analyzeWordCountAndTags } from '../utils/richBlockHelpers';
 import { ShortcutsModal, ZapIcon } from '../components/ShortcutsModal';
 import { GeminiQuickMenuPopover } from '../components/GeminiQuickMenuPopover';
 import { SettingsPopover } from '../components/SettingsPopover';
@@ -97,6 +98,12 @@ import { SelectionToolbar, SelectionBoxRect } from '../components/SelectionToolb
 import { ContextMenuPopover } from '../components/ContextMenuPopover';
 import { SlashCommandMenu, LineHelperChip } from '../components/SlashAndLineHelperPopovers';
 import { TableFloatingToolbar } from '../components/TableFloatingToolbar';
+import { migrateDocCachePath, removeDocCacheTree } from '../utils/docCache';
+import {
+  WorkspaceProviderError,
+  readWorkspaceJson,
+  writeWorkspaceJson,
+} from '../workspace';
 
 const NATIVE_TA_VALUE =
   typeof HTMLTextAreaElement !== 'undefined'
@@ -212,6 +219,9 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
     docBlockMeta,
     docLayoutHeights,
     docLayoutHeightsRef,
+    currentCollapsedHeadingSet,
+    setCollapsedHeadingsByDoc,
+    updateReadingProgress,
     getLineDomElement,
     activePalette,
     showToast,
@@ -224,6 +234,14 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
     syncViewportLineRange,
     localStorageDebounceTimerRef,
     cloudSync,
+    activeWorkspace,
+    workspaceProviderRef,
+    activeWorkspaceIdRef,
+    pendingLocationJump,
+    setPendingLocationJump,
+    settingsMaximized,
+    docLoadingInfo,
+    commandPaletteOpen,
   } = state;
 
   const copyToClipboard = async (
@@ -335,17 +353,7 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
 
   const handleUpdateBlockTitle = (block: HubBlock, newTitle: string) => {
     if (!hubTab) return;
-    const rawLines = block.rawBlock.split('\n');
-    const icon = block.type === 'task' ? '🤖' : block.type === 'debate' ? '⚖️' : '❓';
-    const pendingTag =
-      block.type === 'task'
-        ? '[待执行]'
-        : block.type === 'debate'
-        ? '[待推演]'
-        : '[待解答]';
-    rawLines[0] = `## ${icon} ${pendingTag} ${newTitle}`;
-    const updatedBlock = rawLines.join('\n');
-    const next = hubTab.content.replace(block.rawBlock, updatedBlock);
+    const next = updateHubBlockTitle(hubTab.content, block, newTitle);
     applyEditorEdit(next, undefined, undefined, false);
   };
 
@@ -396,16 +404,15 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
   };
 
   const handleArchiveBlockToNote = async (block: HubBlock) => {
+    const provider = workspaceProviderRef.current;
+    if (!provider.appendFile) {
+      showToast('归档功能仅限 AI Studio 服务端工作区使用');
+      return;
+    }
     try {
       const snippet = `## ${block.title}\n${block.answer}`;
-      const res = await fetch('/api/append', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ path: archiveTargetFile, snippet }),
-      });
-      if (res.ok) {
-        showToast(`已归档至 ${archiveTargetFile.split('/').pop()}`);
-      }
+      await provider.appendFile(archiveTargetFile, snippet);
+      showToast(`已归档至 ${archiveTargetFile.split('/').pop()}`);
     } catch {
       showToast('归档失败');
     }
@@ -420,58 +427,50 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
     return parsedHub.blocks.filter((b) => b.status === 'pending').length;
   }, [parsedHub.blocks]);
 
-  // File tree actions
+  // File tree actions (decoupled via WorkspaceProvider)
+  const activeWorkspaceRootPath = tree[0]?.path || activeWorkspace.rootPath;
+
   const handleConfirmCreate = async () => {
     if (!creatingItem || !creatingItem.name.trim()) {
       setCreatingItem(null);
       return;
     }
+    const provider = workspaceProviderRef.current;
+    const wsId = activeWorkspaceIdRef.current;
     const cleanName = creatingItem.name.trim();
     const fullPath = `${creatingItem.parentPath}/${cleanName}`;
     try {
       if (creatingItem.type === 'file') {
-        const finalPath = cleanName.includes('.') ? fullPath : `${fullPath}.txt`;
-        const res = await fetch('/api/file', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ path: finalPath, content: '' }),
-        });
-        if (!res.ok) {
-          const errMsg = await readApiErrorMessage(res);
-          showToast(errMsg ? `创建失败：${errMsg}` : '创建失败');
-          return;
-        }
-        try {
-          const rawDel = localStorage.getItem('teriri_deleted_paths');
-          if (rawDel) {
-            const parsed: string[] = JSON.parse(rawDel);
-            localStorage.setItem(
-              'teriri_deleted_paths',
-              JSON.stringify(parsed.filter((p) => p !== finalPath))
-            );
-          }
-        } catch {
-          // ignore
+        const defaultExt = provider.descriptor.kind === 'server' ? '.txt' : '.md';
+        const finalPath = cleanName.includes('.') ? fullPath : `${fullPath}${defaultExt}`;
+        await provider.writeFile(finalPath, '');
+        const deleted = readWorkspaceJson<string[]>(wsId, 'deleted_paths', []);
+        if (deleted.includes(finalPath)) {
+          writeWorkspaceJson(
+            wsId,
+            'deleted_paths',
+            deleted.filter((p) => p !== finalPath)
+          );
         }
         await fetchTree(false);
         openFile(finalPath);
         showToast(`已创建 ${cleanName}`);
       } else {
-        const res = await fetch('/api/folder', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ path: fullPath }),
-        });
-        if (!res.ok) {
-          const errMsg = await readApiErrorMessage(res);
-          showToast(errMsg ? `创建文件夹失败：${errMsg}` : '创建文件夹失败');
-          return;
-        }
+        await provider.createFolder(fullPath);
         setExpandedDirs((prev) => ({ ...prev, [fullPath]: true }));
         await fetchTree(false);
       }
-    } catch {
-      showToast('创建失败');
+    } catch (err: any) {
+      const errMsg = err instanceof WorkspaceProviderError ? err.message : null;
+      showToast(
+        creatingItem.type === 'directory'
+          ? errMsg
+            ? `创建文件夹失败：${errMsg}`
+            : '创建文件夹失败'
+          : errMsg
+          ? `创建失败：${errMsg}`
+          : '创建失败'
+      );
     } finally {
       setCreatingItem(null);
     }
@@ -482,6 +481,8 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
       setRenamingItem(null);
       return;
     }
+    const provider = workspaceProviderRef.current;
+    const wsId = activeWorkspaceIdRef.current;
     const oldPath = renamingItem.oldPath;
     const parentDir = oldPath.slice(0, oldPath.lastIndexOf('/'));
     const newName = renamingItem.name.trim();
@@ -491,34 +492,16 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
       return;
     }
     try {
-      const res = await fetch('/api/rename', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ oldPath, newPath }),
-      });
-      if (!res.ok) {
-        if (res.status === 409) {
-          showToast(`重命名失败：目标「${newName}」已存在`);
-        } else {
-          const errMsg = await readApiErrorMessage(res);
-          showToast(errMsg ? `重命名失败：${errMsg}` : '重命名失败');
-        }
-        return;
-      }
+      await provider.renameItem(oldPath, newPath);
       if (localStorageDebounceTimerRef.current) {
         window.clearTimeout(localStorageDebounceTimerRef.current);
         localStorageDebounceTimerRef.current = null;
       }
-      try {
-        await migrateDocCachePrefix(oldPath, newPath);
-        const rawDel = localStorage.getItem('teriri_deleted_paths');
-        const parsedDel: string[] = rawDel ? JSON.parse(rawDel) : [];
-        const nextDel = parsedDel.filter((p) => p !== newPath && !p.startsWith(`${newPath}/`));
-        if (!nextDel.includes(oldPath)) nextDel.push(oldPath);
-        localStorage.setItem('teriri_deleted_paths', JSON.stringify(nextDel));
-      } catch {
-        // ignore
-      }
+      migrateDocCachePath(oldPath, newPath, wsId);
+      const parsedDel = readWorkspaceJson<string[]>(wsId, 'deleted_paths', []);
+      const nextDel = parsedDel.filter((p) => p !== newPath && !p.startsWith(`${newPath}/`));
+      if (!nextDel.includes(oldPath)) nextDel.push(oldPath);
+      writeWorkspaceJson(wsId, 'deleted_paths', nextDel);
       setTabs((prev) =>
         prev.map((t) => {
           if (t.path === oldPath) {
@@ -538,8 +521,13 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
       await fetchTree(false);
       void cloudSync.recordLocalChange(oldPath, 'rename', newPath);
       showToast(`已重命名为 ${newName}`);
-    } catch {
-      showToast('重命名失败');
+    } catch (err: any) {
+      if (err instanceof WorkspaceProviderError && err.code === 'CONFLICT') {
+        showToast(`重命名失败：目标「${newName}」已存在`);
+      } else {
+        const errMsg = err instanceof WorkspaceProviderError ? err.message : null;
+        showToast(errMsg ? `重命名失败：${errMsg}` : '重命名失败');
+      }
     } finally {
       setRenamingItem(null);
     }
@@ -547,45 +535,47 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
 
   const handleDeleteNode = async (node: FileNode, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (node.path === "/TeRiRi's Home" || node.path === GEMINI_HUB_PATH) return;
+    const provider = workspaceProviderRef.current;
+    const wsId = activeWorkspaceIdRef.current;
+    if (
+      node.path === activeWorkspaceRootPath ||
+      (provider.descriptor.supportsGeminiHub && node.path === GEMINI_HUB_PATH)
+    ) {
+      return;
+    }
     try {
-      const res = await fetch(`/api/file?path=${encodeURIComponent(node.path)}`, {
-        method: 'DELETE',
-      });
-      if (res.ok) {
-        try {
-          await removeDocCachePrefix(node.path);
-          const rawDel = localStorage.getItem('teriri_deleted_paths');
-          const parsed: string[] = rawDel ? JSON.parse(rawDel) : [];
-          if (!parsed.includes(node.path)) {
-            parsed.push(node.path);
-            localStorage.setItem('teriri_deleted_paths', JSON.stringify(parsed));
-          }
-        } catch {
-          // ignore
-        }
-        setTabs((prev) => {
-          const remaining = prev.filter((t) => !t.path.startsWith(node.path));
-          if (activeTabPath.startsWith(node.path)) {
-            setActiveTabPath(remaining[remaining.length - 1]?.path || '');
-          }
-          return remaining;
-        });
-        await fetchTree(false);
-        void cloudSync.recordLocalChange(node.path, 'delete');
-        showToast(`已删除 ${node.name}`);
+      await provider.deleteItem(node.path);
+      removeDocCacheTree(node.path, wsId);
+      const parsed = readWorkspaceJson<string[]>(wsId, 'deleted_paths', []);
+      if (!parsed.includes(node.path)) {
+        parsed.push(node.path);
+        writeWorkspaceJson(wsId, 'deleted_paths', parsed);
       }
+      setTabs((prev) => {
+        const remaining = prev.filter(
+          (t) => t.path !== node.path && !t.path.startsWith(`${node.path}/`)
+        );
+        if (activeTabPath === node.path || activeTabPath.startsWith(`${node.path}/`)) {
+          setActiveTabPath(remaining[remaining.length - 1]?.path || '');
+        }
+        return remaining;
+      });
+      await fetchTree(false);
+      void cloudSync.recordLocalChange(node.path, 'delete');
+      showToast(`已删除 ${node.name}`);
     } catch {
       showToast('删除失败');
     }
   };
 
   const handleMoveNode = async (sourcePath: string, targetDirPath: string) => {
+    const provider = workspaceProviderRef.current;
+    const wsId = activeWorkspaceIdRef.current;
     if (
       !sourcePath ||
       !targetDirPath ||
-      sourcePath === "/TeRiRi's Home" ||
-      sourcePath === GEMINI_HUB_PATH
+      sourcePath === activeWorkspaceRootPath ||
+      (provider.descriptor.supportsGeminiHub && sourcePath === GEMINI_HUB_PATH)
     ) {
       return;
     }
@@ -603,36 +593,18 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
     if (newPath === sourcePath) return;
 
     try {
-      const res = await fetch('/api/rename', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ oldPath: sourcePath, newPath }),
-      });
-      if (!res.ok) {
-        if (res.status === 409) {
-          showToast(`移动失败：目标文件夹中已存在「${baseName}」`);
-        } else {
-          const errMsg = await readApiErrorMessage(res);
-          showToast(errMsg ? `移动失败：${errMsg}` : '移动失败');
-        }
-        return;
-      }
+      await provider.renameItem(sourcePath, newPath);
 
       if (localStorageDebounceTimerRef.current) {
         window.clearTimeout(localStorageDebounceTimerRef.current);
         localStorageDebounceTimerRef.current = null;
       }
 
-      try {
-        await migrateDocCachePrefix(sourcePath, newPath);
-        const rawDel = localStorage.getItem('teriri_deleted_paths');
-        const parsedDel: string[] = rawDel ? JSON.parse(rawDel) : [];
-        const nextDel = parsedDel.filter((p) => p !== newPath && !p.startsWith(`${newPath}/`));
-        if (!nextDel.includes(sourcePath)) nextDel.push(sourcePath);
-        localStorage.setItem('teriri_deleted_paths', JSON.stringify(nextDel));
-      } catch {
-        // ignore
-      }
+      migrateDocCachePath(sourcePath, newPath, wsId);
+      const parsedDel = readWorkspaceJson<string[]>(wsId, 'deleted_paths', []);
+      const nextDel = parsedDel.filter((p) => p !== newPath && !p.startsWith(`${newPath}/`));
+      if (!nextDel.includes(sourcePath)) nextDel.push(sourcePath);
+      writeWorkspaceJson(wsId, 'deleted_paths', nextDel);
 
       setTabs((prev) =>
         prev.map((t) => {
@@ -655,42 +627,44 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
       void cloudSync.recordLocalChange(sourcePath, 'rename', newPath);
       const targetFolderName = targetDirPath.split('/').pop() || targetDirPath;
       showToast(`已移动至「${targetFolderName}」`);
-    } catch {
-      showToast('移动失败');
+    } catch (err: any) {
+      if (err instanceof WorkspaceProviderError && err.code === 'CONFLICT') {
+        showToast(`移动失败：目标文件夹中已存在「${baseName}」`);
+      } else {
+        const errMsg = err instanceof WorkspaceProviderError ? err.message : null;
+        showToast(errMsg ? `移动失败：${errMsg}` : '移动失败');
+      }
     }
   };
 
   const handleDuplicateFile = async (node: FileNode) => {
-    if (node.type !== 'file' || node.path === GEMINI_HUB_PATH) return;
+    const provider = workspaceProviderRef.current;
+    if (
+      node.type !== 'file' ||
+      (provider.descriptor.supportsGeminiHub && node.path === GEMINI_HUB_PATH)
+    ) {
+      return;
+    }
     try {
-      const res = await fetch(`/api/file?path=${encodeURIComponent(node.path)}`);
-      if (!res.ok) {
-        const errMsg = await readApiErrorMessage(res);
-        showToast(errMsg ? `创建副本失败：${errMsg}` : '创建副本失败');
-        return;
-      }
-      const data = await res.json();
+      const data = await provider.readFile(node.path);
       const parentDir = node.path.slice(0, node.path.lastIndexOf('/'));
       const dotIdx = node.name.lastIndexOf('.');
       const stem = dotIdx > 0 ? node.name.slice(0, dotIdx) : node.name;
-      const ext = dotIdx > 0 ? node.name.slice(dotIdx) : '.txt';
+      const ext =
+        dotIdx > 0
+          ? node.name.slice(dotIdx)
+          : provider.descriptor.kind === 'server'
+          ? '.txt'
+          : '.md';
       const copyName = `${stem} - 副本${ext}`;
       const copyPath = `${parentDir}/${copyName}`;
-      const writeRes = await fetch('/api/file', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ path: copyPath, content: data.content || '' }),
-      });
-      if (!writeRes.ok) {
-        const errMsg = await readApiErrorMessage(writeRes);
-        showToast(errMsg ? `创建副本失败：${errMsg}` : '创建副本失败');
-        return;
-      }
+      await provider.writeFile(copyPath, data.content || '');
       await fetchTree(false);
       openFile(copyPath);
       showToast(`已创建副本 ${copyName}`);
-    } catch {
-      showToast('创建副本失败');
+    } catch (err: any) {
+      const errMsg = err instanceof WorkspaceProviderError ? err.message : null;
+      showToast(errMsg ? `创建副本失败：${errMsg}` : '创建副本失败');
     }
   };
 
@@ -757,6 +731,48 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
     return nextIdx !== -1 ? nextIdx : 0;
   }, [findMatches, selectionRange.start]);
 
+  const toggleHeadingCollapse = useCallback(
+    (headingLineIdx: number) => {
+      if (!currentDoc?.path) return;
+      const docPath = currentDoc.path;
+      setCollapsedHeadingsByDoc((prev) => {
+        const list = prev[docPath] || [];
+        const exists = list.includes(headingLineIdx);
+        const nextList = exists
+          ? list.filter((x) => x !== headingLineIdx)
+          : [...list, headingLineIdx];
+        return { ...prev, [docPath]: nextList };
+      });
+    },
+    [currentDoc?.path, setCollapsedHeadingsByDoc]
+  );
+
+  const expandHeadingContainingLine = useCallback(
+    (lineIdx: number) => {
+      if (!currentDoc?.path || currentCollapsedHeadingSet.size === 0) return;
+      const toExpand: number[] = [];
+      currentCollapsedHeadingSet.forEach((hLineIdx) => {
+        const sec = docBlockMeta.headingSections.get(hLineIdx);
+        if (sec && lineIdx > sec.lineIdx && lineIdx <= sec.endLineIdx) {
+          toExpand.push(hLineIdx);
+        }
+      });
+      if (toExpand.length === 0) return;
+      const expandSet = new Set(toExpand);
+      const docPath = currentDoc.path;
+      setCollapsedHeadingsByDoc((prev) => ({
+        ...prev,
+        [docPath]: (prev[docPath] || []).filter((x) => !expandSet.has(x)),
+      }));
+    },
+    [
+      currentDoc?.path,
+      currentCollapsedHeadingSet,
+      docBlockMeta.headingSections,
+      setCollapsedHeadingsByDoc,
+    ]
+  );
+
   const jumpToMatch = (direction: 'next' | 'prev') => {
     if (!findMatches.length || !textareaRef.current) return;
     const ta = textareaRef.current;
@@ -769,6 +785,7 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
       const prev = [...findMatches].reverse().find((m) => m.index < currentPos);
       targetMatch = prev !== undefined ? prev : findMatches[findMatches.length - 1];
     }
+    expandHeadingContainingLine(Math.max(0, targetMatch.line - 1));
     ta.focus({ preventScroll: true });
     ta.setSelectionRange(targetMatch.index, targetMatch.index + targetMatch.length);
     updateCursorAndSelectionMetrics(ta, true);
@@ -895,13 +912,21 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
       }
     }
 
+    const enhanced = analyzeWordCountAndTags(lines);
+
     return {
       nonSpaceChars,
       headings,
+      wordCount: enhanced.wordCount,
+      cjkChars: enhanced.cjkChars,
+      enWords: enhanced.enWords,
+      readingTimeMinutes: enhanced.readingTimeMinutes,
+      tagMap: enhanced.tagMap,
+      tagList: enhanced.tagList,
     };
   }, [effectiveAnalysisContent]);
 
-  // Document metrics & Smart Outline Parser (O(1) instant line/char count + debounced outline/non-space count)
+  // Document metrics & Smart Outline Parser (O(1) instant line/char count + debounced outline/non-space/word/tag analysis)
   const docMetrics = useMemo(() => {
     const content = currentDoc?.content || '';
     const lines = docLineIndex.lines;
@@ -911,8 +936,30 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
       chars: content.length,
       nonSpaceChars: deferredHeavyMetrics.nonSpaceChars,
       headings: deferredHeavyMetrics.headings,
+      wordCount: deferredHeavyMetrics.wordCount,
+      cjkChars: deferredHeavyMetrics.cjkChars,
+      enWords: deferredHeavyMetrics.enWords,
+      readingTimeMinutes: deferredHeavyMetrics.readingTimeMinutes,
+      tagMap: deferredHeavyMetrics.tagMap,
+      tagList: deferredHeavyMetrics.tagList,
     };
   }, [currentDoc?.content, docLineIndex.lines, deferredHeavyMetrics]);
+
+  // Auto-expand collapsed heading section if cursor enters a hidden line
+  useEffect(() => {
+    if (cursorLine > 0) {
+      expandHeadingContainingLine(cursorLine - 1);
+    }
+  }, [cursorLine, expandHeadingContainingLine]);
+
+  // Refresh reading progress bar when document or view mode changes
+  useEffect(() => {
+    const rafId = requestAnimationFrame(() => {
+      const el = readableMdMode ? readableScrollRef.current : editorScrollRef.current;
+      updateReadingProgress(el);
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [currentDoc?.path, currentDoc?.content.length, readableMdMode, updateReadingProgress]);
 
   const activeHeadingLine = useMemo(() => {
     if (!docMetrics.headings.length) return -1;
@@ -1027,7 +1074,8 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
       bottomSpacerPx,
       activeCursorCol0,
       exactCodeLineHeightPx,
-      codeBlockIndent
+      codeBlockIndent,
+      currentCollapsedHeadingSet
     );
   }, [
     currentDoc?.content,
@@ -1048,6 +1096,7 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
     quoteBlockStyle,
     docLineIndex.lines,
     docBlockMeta,
+    currentCollapsedHeadingSet,
     viewportLineRange.start,
     viewportLineRange.end,
     docLayoutHeights,
@@ -1508,6 +1557,7 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
     if (!currentDoc) return;
     const lines = docLineIndex.lines;
     const targetIdx = Math.max(0, Math.min(lines.length - 1, lineNumber - 1));
+    expandHeadingContainingLine(targetIdx);
     const startOffset = docLineIndex.lineStartOffsets[targetIdx] ?? 0;
     const endOffset = startOffset + (lines[targetIdx]?.length || 0);
 
@@ -1605,6 +1655,74 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
 
   const outlineExpanded = outlinePinned || outlineHovered;
 
+  // Apply pending cross-document jump (e.g. from Command Palette full-text search) once target doc & viewport are ready
+  useEffect(() => {
+    if (!pendingLocationJump) return;
+    if (commandPaletteOpen || settingsMaximized || docLoadingInfo?.active || readableMdMode) return;
+    if (!currentDoc || currentDoc.path !== pendingLocationJump.path) return;
+
+    const target = pendingLocationJump;
+    const contentLen = currentDoc.content.length;
+    const start = Math.max(0, Math.min(contentLen, target.offset));
+    const end = Math.max(start, Math.min(contentLen, start + Math.max(0, target.length)));
+    const lines = docLineIndex.lines;
+    const targetIdx = Math.max(0, Math.min(Math.max(0, lines.length - 1), target.line - 1));
+
+    if (lines.length > 260) {
+      setViewportLineRange({
+        start: Math.max(0, targetIdx - 55),
+        end: Math.min(lines.length - 1, targetIdx + 85),
+      });
+    }
+
+    let cancelled = false;
+    let raf1 = 0;
+    let raf2 = 0;
+
+    raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        if (cancelled) return;
+        const ta = textareaRef.current;
+        if (ta) {
+          ta.focus({ preventScroll: true });
+          ta.setSelectionRange(start, end);
+          updateCursorAndSelectionMetrics(ta, true);
+          // Also ensure scroll container centers the target line cleanly
+          const scrollEl = editorScrollRef.current;
+          if (scrollEl) {
+            const lineTop =
+              docLayoutHeightsRef.current.lineTopOffsets[targetIdx] ??
+              targetIdx * exactLineHeightPx;
+            const desiredTop = Math.max(0, lineTop - scrollEl.clientHeight * 0.35);
+            scrollEl.scrollTo({ top: desiredTop, behavior: 'smooth' });
+          }
+        }
+        setPendingLocationJump(null);
+      });
+    });
+
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf1);
+      cancelAnimationFrame(raf2);
+    };
+  }, [
+    pendingLocationJump,
+    commandPaletteOpen,
+    settingsMaximized,
+    docLoadingInfo?.active,
+    readableMdMode,
+    currentDoc,
+    docLineIndex.lines,
+    exactLineHeightPx,
+    textareaRef,
+    editorScrollRef,
+    docLayoutHeightsRef,
+    setViewportLineRange,
+    updateCursorAndSelectionMetrics,
+    setPendingLocationJump,
+  ]);
+
   return {
     ...state,
     copyToClipboard,
@@ -1650,6 +1768,8 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
     handleLineJumpInner,
     fontClass,
     handleToggleDocTaskLine,
+    toggleHeadingCollapse,
+    expandHeadingContainingLine,
     zenWrapperPaddingStyle,
     outlineExpanded
   };

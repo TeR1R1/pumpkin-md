@@ -858,6 +858,48 @@ export function deleteTableColumn(
 }
 
 // Parse Gemini 联动.txt into interactive Q&A / Agent Task cards
+export function getHubBlockStatusTag(
+  type: HubBlock['type'],
+  status: HubBlock['status']
+): string {
+  if (type === 'task') {
+    return status === 'done' ? '[已完成]' : '[待执行]';
+  }
+  if (type === 'debate') {
+    return status === 'done' ? '[已推演]' : '[待推演]';
+  }
+  return status === 'done' ? '[已解答]' : '[待解答]';
+}
+
+export function updateHubBlockTitle(
+  content: string,
+  block: HubBlock,
+  newTitle: string
+): string {
+  const icon = block.type === 'task' ? '🤖' : block.type === 'debate' ? '⚖️' : '❓';
+  const statusTag = getHubBlockStatusTag(block.type, block.status);
+  const nextHeaderLine = `## ${icon} ${statusTag} ${newTitle}`;
+
+  const lines = content.split('\n');
+  const targetIdx = block.startLine - 1;
+  const rawFirstLine = block.rawBlock.split('\n')[0];
+
+  if (targetIdx >= 0 && targetIdx < lines.length) {
+    const hasTrailingCR = lines[targetIdx].endsWith('\r');
+    const currentLineClean = hasTrailingCR ? lines[targetIdx].slice(0, -1) : lines[targetIdx];
+    const rawFirstClean = rawFirstLine.endsWith('\r') ? rawFirstLine.slice(0, -1) : rawFirstLine;
+    if (currentLineClean === rawFirstClean) {
+      lines[targetIdx] = hasTrailingCR ? `${nextHeaderLine}\r` : nextHeaderLine;
+      return lines.join('\n');
+    }
+  }
+
+  const rawLines = block.rawBlock.split('\n');
+  rawLines[0] = rawFirstLine.endsWith('\r') ? `${nextHeaderLine}\r` : nextHeaderLine;
+  const updatedBlock = rawLines.join('\n');
+  return content.replace(block.rawBlock, updatedBlock);
+}
+
 export function parseHubBlocks(content: string): {
   globalRule: string;
   blocks: HubBlock[];
@@ -866,6 +908,7 @@ export function parseHubBlocks(content: string): {
   let globalRule = '回答请保持简洁直接、逻辑清晰。';
   const blocks: HubBlock[] = [];
 
+  let activeFence: { char: '`' | '~'; length: number } | null = null;
   let currentBlock: {
     id: string;
     type: 'qa' | 'task' | 'debate';
@@ -878,6 +921,38 @@ export function parseHubBlocks(content: string): {
 
   lines.forEach((line, idx) => {
     const trimmed = line.trim();
+
+    if (activeFence) {
+      const closeFenceMatch = trimmed.match(/^(`{3,}|~{3,})$/);
+      if (
+        closeFenceMatch &&
+        closeFenceMatch[1][0] === activeFence.char &&
+        closeFenceMatch[1].length >= activeFence.length
+      ) {
+        activeFence = null;
+      }
+      if (currentBlock) {
+        currentBlock.rawLines.push(line);
+        currentBlock.answerLines.push(line);
+      }
+      return;
+    }
+
+    const openFenceMatch = trimmed.match(/^(`{3,}|~{3,})(.*)$/);
+    if (openFenceMatch) {
+      const fenceChar = openFenceMatch[1][0] as '`' | '~';
+      const infoString = openFenceMatch[2];
+      // CommonMark: backtick fence info strings cannot contain backticks (avoids inline code spans)
+      if (fenceChar === '~' || !infoString.includes('`')) {
+        activeFence = { char: fenceChar, length: openFenceMatch[1].length };
+        if (currentBlock) {
+          currentBlock.rawLines.push(line);
+          currentBlock.answerLines.push(line);
+        }
+        return;
+      }
+    }
+
     if (trimmed.startsWith('📌') || trimmed.startsWith('@全局约定')) {
       globalRule =
         trimmed.replace(/^(?:📌\s*(?:全局约定[：:]\s*)?|@全局约定[：:]\s*)/, '').trim() ||
@@ -885,9 +960,10 @@ export function parseHubBlocks(content: string): {
       return;
     }
 
-    // Match section block header: ## ❓ [待解答] ... or ## @待解答 ...
+    // Match section block header with mandatory explicit status tag:
+    // ## ❓ [待解答] ... or ## @待解答 ...
     const headerMatch = line.match(
-      /^#{1,3}\s*(?:(❓|🤖|⚖️)\s*)?(\[(?:待解答|已解答|待执行|已完成|待推演|已推演)\]|@(?:待解答|已解答|待执行|已完成|待推演|已推演))?\s*(.+)$/
+      /^#{1,3}\s*(?:(❓|🤖|⚖️)\s*)?(\[(?:待解答|已解答|待执行|已完成|待推演|已推演)\]|@(?:待解答|已解答|待执行|已完成|待推演|已推演))\s*(.*)$/
     );
     if (headerMatch && !trimmed.startsWith('# Gemini')) {
       if (currentBlock) {
@@ -902,10 +978,10 @@ export function parseHubBlocks(content: string): {
         });
       }
       const icon = headerMatch[1] || '❓';
-      const statusTag = headerMatch[2] || '[待解答]';
+      const statusTag = headerMatch[2];
       const titleText = headerMatch[3].trim();
       const type: 'qa' | 'task' | 'debate' =
-        icon === '🤖' || statusTag.includes('执行')
+        icon === '🤖' || statusTag.includes('执行') || statusTag.includes('完成')
           ? 'task'
           : icon === '⚖️' || statusTag.includes('推演')
           ? 'debate'

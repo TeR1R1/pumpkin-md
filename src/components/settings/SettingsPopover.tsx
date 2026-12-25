@@ -5,6 +5,7 @@ import {
   Search,
   Keyboard,
   Download,
+  FolderArchive,
   PinOff,
   GripVertical,
 } from 'lucide-react';
@@ -36,6 +37,8 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
     setFindOpen,
     setShortcutsOpen,
     currentDoc,
+    activeWorkspaceName,
+    exportWorkspaceZip,
   } = props;
 
   const darkMode = prefs.appearance.darkMode;
@@ -80,11 +83,11 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.95, y: -6 }}
         transition={uiPopoverTransition}
-        style={{ transformOrigin: 'top right' }}
-        className={`fixed top-14 right-6 z-40 w-96 max-h-[84vh] flex flex-col rounded-3xl p-4 shadow-2xl backdrop-blur-2xl ${
+        style={{ transformOrigin: 'top right', contain: 'layout paint' }}
+        className={`fixed top-14 right-6 z-40 w-96 max-h-[84vh] flex flex-col rounded-3xl p-4 shadow-2xl ${
           darkMode
-            ? 'bg-[#1E1F20]/96 text-[#E3E3E3]'
-            : 'bg-white/96 text-[#1F1F1F]'
+            ? 'bg-[#1E1F20]/98 text-[#E3E3E3]'
+            : 'bg-white/98 text-[#1F1F1F]'
         }`}
       >
               {/* Header (Maximizing happens via the top-bar Settings button) */}
@@ -311,6 +314,26 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
                       title="导出当前文档"
                     >
                       <Download className="w-3.5 h-3.5" />
+                    </motion.button>
+                  )}
+                  {exportWorkspaceZip && (
+                    <motion.button
+                      whileTap={{ scale: 0.96 }}
+                      type="button"
+                      onClick={() => {
+                        setControlCenterOpen(false);
+                        void exportWorkspaceZip();
+                      }}
+                      data-testid="settings-export-workspace-zip-btn"
+                      className={`py-2 px-3 rounded-xl text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer ${
+                        darkMode
+                          ? 'bg-white/[0.05] hover:bg-white/[0.1] text-[#A8C7FA]'
+                          : 'bg-black/[0.04] hover:bg-black/[0.08] text-[#0B57D0]'
+                      }`}
+                      title={`导出整个工作区「${activeWorkspaceName || '工作区'}」为 ZIP`}
+                    >
+                      <FolderArchive className="w-3.5 h-3.5" />
+                      <span>ZIP</span>
                     </motion.button>
                   )}
                 </div>

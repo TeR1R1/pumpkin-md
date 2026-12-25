@@ -107,13 +107,27 @@ async function runStoreRequest<T>(
 
 // ============================================================================
 // Document Cache (No 120,000-character limit — supports multi-MB documents)
+// Scoped by workspaceId so server / local-fs / local-idb workspaces stay isolated
 // ============================================================================
 
-export async function readIdbDocCache(path: string): Promise<IdbDocCacheRecord | null> {
+const DEFAULT_SERVER_WORKSPACE_ID = 'server:default';
+
+function getIdbDocCacheKey(path: string, workspaceId?: string): string {
+  if (!workspaceId || workspaceId === DEFAULT_SERVER_WORKSPACE_ID) {
+    return path;
+  }
+  return `ws::${workspaceId}::${path}`;
+}
+
+export async function readIdbDocCache(
+  path: string,
+  workspaceId?: string
+): Promise<IdbDocCacheRecord | null> {
+  const scopedKey = getIdbDocCacheKey(path, workspaceId);
   const result = await runStoreRequest<IdbDocCacheRecord>(
     STORE_DOC_CACHE,
     'readonly',
-    (store) => store.get(path)
+    (store) => store.get(scopedKey)
   );
   if (
     result &&
@@ -122,7 +136,10 @@ export async function readIdbDocCache(path: string): Promise<IdbDocCacheRecord |
     typeof result.dirty === 'boolean' &&
     typeof result.updatedAt === 'number'
   ) {
-    return result;
+    return {
+      ...result,
+      path,
+    };
   }
   return null;
 }
@@ -130,10 +147,11 @@ export async function readIdbDocCache(path: string): Promise<IdbDocCacheRecord |
 export async function writeIdbDocCache(
   path: string,
   content: string,
-  options: { dirty: boolean; updatedAt?: number }
+  options: { dirty: boolean; updatedAt?: number },
+  workspaceId?: string
 ): Promise<boolean> {
   const record: IdbDocCacheRecord = {
-    path,
+    path: getIdbDocCacheKey(path, workspaceId),
     content,
     dirty: options.dirty,
     updatedAt: options.updatedAt ?? Date.now(),
@@ -144,25 +162,45 @@ export async function writeIdbDocCache(
   return res !== null;
 }
 
-export async function removeIdbDocCache(path: string): Promise<void> {
-  await runStoreRequest(STORE_DOC_CACHE, 'readwrite', (store) => store.delete(path));
+export async function removeIdbDocCache(path: string, workspaceId?: string): Promise<void> {
+  const scopedKey = getIdbDocCacheKey(path, workspaceId);
+  await runStoreRequest(STORE_DOC_CACHE, 'readwrite', (store) => store.delete(scopedKey));
 }
 
-export async function listAllIdbDocCache(): Promise<IdbDocCacheRecord[]> {
+export async function listAllIdbDocCache(workspaceId?: string): Promise<IdbDocCacheRecord[]> {
   const res = await runStoreRequest<IdbDocCacheRecord[]>(
     STORE_DOC_CACHE,
     'readonly',
     (store) => store.getAll()
   );
-  return Array.isArray(res) ? res : [];
+  const all = Array.isArray(res) ? res : [];
+  if (!workspaceId || workspaceId === DEFAULT_SERVER_WORKSPACE_ID) {
+    return all.filter((item) => !item.path.startsWith('ws::'));
+  }
+  const prefix = `ws::${workspaceId}::`;
+  return all
+    .filter((item) => item.path.startsWith(prefix))
+    .map((item) => ({
+      ...item,
+      path: item.path.slice(prefix.length),
+    }));
 }
 
-export async function removeIdbDocCachePrefix(pathPrefix: string): Promise<void> {
-  const all = await listAllIdbDocCache();
+export async function removeIdbDocCachePrefix(
+  pathPrefix: string,
+  workspaceId?: string
+): Promise<void> {
+  const res = await runStoreRequest<IdbDocCacheRecord[]>(
+    STORE_DOC_CACHE,
+    'readonly',
+    (store) => store.getAll()
+  );
+  const all = Array.isArray(res) ? res : [];
   const db = await openWorkspaceDb();
   if (!db) return;
+  const scopedPrefix = getIdbDocCacheKey(pathPrefix, workspaceId);
   const targets = all.filter(
-    (item) => item.path === pathPrefix || item.path.startsWith(`${pathPrefix}/`)
+    (item) => item.path === scopedPrefix || item.path.startsWith(`${scopedPrefix}/`)
   );
   if (targets.length === 0) return;
   await new Promise<void>((resolve) => {
@@ -182,13 +220,21 @@ export async function removeIdbDocCachePrefix(pathPrefix: string): Promise<void>
 
 export async function migrateIdbDocCachePrefix(
   oldPath: string,
-  newPath: string
+  newPath: string,
+  workspaceId?: string
 ): Promise<void> {
-  const all = await listAllIdbDocCache();
+  const res = await runStoreRequest<IdbDocCacheRecord[]>(
+    STORE_DOC_CACHE,
+    'readonly',
+    (store) => store.getAll()
+  );
+  const all = Array.isArray(res) ? res : [];
   const db = await openWorkspaceDb();
   if (!db) return;
+  const scopedOld = getIdbDocCacheKey(oldPath, workspaceId);
+  const scopedNew = getIdbDocCacheKey(newPath, workspaceId);
   const matches = all.filter(
-    (item) => item.path === oldPath || item.path.startsWith(`${oldPath}/`)
+    (item) => item.path === scopedOld || item.path.startsWith(`${scopedOld}/`)
   );
   if (matches.length === 0) return;
   await new Promise<void>((resolve) => {
@@ -197,9 +243,9 @@ export async function migrateIdbDocCachePrefix(
       const store = tx.objectStore(STORE_DOC_CACHE);
       for (const item of matches) {
         const targetPath =
-          item.path === oldPath
-            ? newPath
-            : `${newPath}${item.path.slice(oldPath.length)}`;
+          item.path === scopedOld
+            ? scopedNew
+            : `${scopedNew}${item.path.slice(scopedOld.length)}`;
         store.delete(item.path);
         store.put({
           ...item,

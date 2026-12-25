@@ -19,10 +19,12 @@ import {
   Cloud,
   CloudOff,
   AlertTriangle,
+  Download,
 } from 'lucide-react';
 import { FileNode } from '../types/editor';
 import { GEMINI_HUB_PATH } from '../constants/themes';
 import type { ExplorerSlice } from '../hooks/useAppSlices';
+import { WorkspaceSwitcher, WorkspaceStatusBanner } from './WorkspaceSwitcher';
 
 interface ExplorerContextMenuState {
   x: number;
@@ -59,7 +61,35 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
     setSplitViewPath,
     cloudSync,
     openCloudSyncSettings,
+    activeWorkspace,
+    importLocalDirectoryFallback,
+    exportWorkspaceZip,
   } = slice;
+
+  const activeRootPath = tree[0]?.path || activeWorkspace.rootPath;
+  const fallbackInputRef = useRef<HTMLInputElement | null>(null);
+
+  const triggerFallbackImport = () => {
+    fallbackInputRef.current?.click();
+  };
+
+  const renderFallbackDirInput = () => (
+    <input
+      ref={fallbackInputRef}
+      type="file"
+      multiple
+      webkitdirectory=""
+      className="hidden"
+      data-testid="compat-directory-input"
+      onChange={(e) => {
+        const files = e.target.files;
+        if (files && files.length > 0) {
+          void importLocalDirectoryFallback(files);
+        }
+        e.target.value = '';
+      }}
+    />
+  );
 
   const [draggedPath, setDraggedPath] = useState<string | null>(null);
   const [dragOverDirPath, setDragOverDirPath] = useState<string | null>(null);
@@ -70,7 +100,7 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
   const handleManualRefresh = async () => {
     setIsRefreshing(true);
     try {
-      await fetchTree(false);
+      await fetchTree(false, activeWorkspace.kind === 'local-fs');
       showToast('已同步工作区目录');
     } finally {
       window.setTimeout(() => setIsRefreshing(false), 360);
@@ -109,7 +139,7 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
   };
 
   const expandOrCollapseAll = (expand: boolean) => {
-    const next: Record<string, boolean> = { "/TeRiRi's Home": true };
+    const next: Record<string, boolean> = { [activeRootPath]: true };
     if (expand) {
       const walk = (nodes: FileNode[]) => {
         for (const n of nodes) {
@@ -127,8 +157,8 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
   const renderFileTree = (nodes: FileNode[], depth = 0) => {
     return nodes.map((node) => {
       const isDir = node.type === 'directory';
-      const isHubFile = node.path === GEMINI_HUB_PATH;
-      const isRootHome = node.path === "/TeRiRi's Home";
+      const isHubFile = activeWorkspace.supportsGeminiHub && node.path === GEMINI_HUB_PATH;
+      const isRootHome = node.path === activeRootPath;
       const isExpanded = !!expandedDirs[node.path];
       const isActive = isHubFile
         ? isGeminiHubMode
@@ -137,11 +167,11 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
       const canDrag = !isRootHome && !isHubFile && !isRenaming;
       const targetDirForDrop = isDir
         ? node.path
-        : node.path.slice(0, node.path.lastIndexOf('/')) || "/TeRiRi's Home";
+        : node.path.slice(0, node.path.lastIndexOf('/')) || activeRootPath;
       const isDropTarget = isDir && dragOverDirPath === node.path && draggedPath !== node.path;
 
       return (
-        <motion.div key={node.path} layout="position" transition={uiSpring}>
+        <div key={node.path}>
           <div
             draggable={canDrag}
             onDragStart={(e) => {
@@ -217,7 +247,7 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
               }
             }}
             style={{ paddingLeft: `${depth * 14 + 12}px` }}
-            className={`group relative flex items-center justify-between pr-2.5 py-1.5 rounded-xl text-xs cursor-pointer transition-all duration-100 ${
+            className={`group relative flex items-center justify-between pr-2.5 py-1.5 rounded-xl text-xs cursor-pointer transition-colors duration-100 ${
               isDropTarget
                 ? darkMode
                   ? 'ring-1 ring-[#A8C7FA]/75 bg-[#A8C7FA]/16 text-[#E3E3E3]'
@@ -365,12 +395,12 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
           <AnimatePresence initial={false}>
             {isDir && creatingItem && creatingItem.parentPath === node.path && (
               <motion.div
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: 'auto' }}
-                exit={{ opacity: 0, height: 0 }}
-                transition={uiSpring}
+                initial={{ opacity: 0, y: -4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={uiPopoverTransition}
                 style={{ paddingLeft: `${(depth + 1) * 14 + 16}px` }}
-                className="pr-2 py-1 flex items-center gap-2 overflow-hidden"
+                className="pr-2 py-1 flex items-center gap-2"
               >
                 {creatingItem.type === 'file' ? (
                   <FileText className="w-3.5 h-3.5 text-[#A8C7FA] shrink-0" />
@@ -400,17 +430,16 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
           <AnimatePresence initial={false}>
             {isDir && isExpanded && node.children && (
               <motion.div
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: 'auto' }}
-                exit={{ opacity: 0, height: 0 }}
-                transition={uiSpring}
-                className="overflow-hidden"
+                initial={{ opacity: 0, y: -4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={uiPopoverTransition}
               >
                 {renderFileTree(node.children, depth + 1)}
               </motion.div>
             )}
           </AnimatePresence>
-        </motion.div>
+        </div>
       );
     });
   };
@@ -419,13 +448,13 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
     if (!ctxMenu) return null;
     const node = ctxMenu.node;
     const isDir = node?.type === 'directory';
-    const isHubFile = node?.path === GEMINI_HUB_PATH;
-    const isRootHome = node?.path === "/TeRiRi's Home";
+    const isHubFile = activeWorkspace.supportsGeminiHub && node?.path === GEMINI_HUB_PATH;
+    const isRootHome = node?.path === activeRootPath;
     const parentDir = node
       ? isDir
         ? node.path
-        : node.path.slice(0, node.path.lastIndexOf('/')) || "/TeRiRi's Home"
-      : "/TeRiRi's Home";
+        : node.path.slice(0, node.path.lastIndexOf('/')) || activeRootPath
+      : activeRootPath;
 
     const itemCls = `w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-xs transition-colors cursor-pointer ${
       darkMode
@@ -443,11 +472,11 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
           transition={uiPopoverTransition}
           onMouseDown={(e) => e.stopPropagation()}
           onContextMenu={(e) => e.preventDefault()}
-          style={{ left: `${ctxMenu.x}px`, top: `${ctxMenu.y}px` }}
-          className={`fixed z-[120] w-52 p-1.5 rounded-2xl shadow-2xl backdrop-blur-2xl border select-none ${
+          style={{ left: `${ctxMenu.x}px`, top: `${ctxMenu.y}px`, contain: 'layout paint' }}
+          className={`fixed z-[120] w-52 p-1.5 rounded-2xl shadow-2xl border select-none ${
             darkMode
-              ? 'bg-[#1E1F20]/96 border-white/[0.09] text-[#E3E3E3]'
-              : 'bg-white/96 border-black/[0.09] text-[#1F1F1F]'
+              ? 'bg-[#1E1F20]/98 border-white/[0.09] text-[#E3E3E3]'
+              : 'bg-white/98 border-black/[0.09] text-[#1F1F1F]'
           }`}
         >
           {node && (
@@ -582,11 +611,26 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
             </button>
           )}
 
+          {node && isDir && (
+            <button
+              onClick={() => {
+                void exportWorkspaceZip(node.path);
+                setCtxMenu(null);
+              }}
+              className={itemCls}
+            >
+              <span className="flex items-center gap-2">
+                <Download className="w-3.5 h-3.5 text-[#81C995]" />
+                <span>{isRootHome ? '导出整个工作区 (.zip)' : '导出此目录 (.zip)'}</span>
+              </span>
+            </button>
+          )}
+
           {!node && (
             <>
               <button
                 onClick={() => {
-                  fetchTree(false);
+                  fetchTree(false, activeWorkspace.kind === 'local-fs');
                   showToast('已同步工作区目录');
                   setCtxMenu(null);
                 }}
@@ -607,6 +651,18 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
                 <span className="flex items-center gap-2">
                   <FolderOpen className="w-3.5 h-3.5 text-[#8E918F]" />
                   <span>全部展开子目录</span>
+                </span>
+              </button>
+              <button
+                onClick={() => {
+                  void exportWorkspaceZip();
+                  setCtxMenu(null);
+                }}
+                className={itemCls}
+              >
+                <span className="flex items-center gap-2">
+                  <Download className="w-3.5 h-3.5 text-[#81C995]" />
+                  <span>导出整个工作区 (.zip)</span>
                 </span>
               </button>
             </>
@@ -725,6 +781,9 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
   };
 
   return {
+    activeRootPath,
+    triggerFallbackImport,
+    renderFallbackDirInput,
     renderFileTree,
     renderExplorerContextMenu,
     openExplorerContextMenu,
@@ -759,6 +818,9 @@ export const FloatingExplorerPopover = React.memo(function FloatingExplorerPopov
   } = slice;
 
   const {
+    activeRootPath,
+    triggerFallbackImport,
+    renderFallbackDirInput,
     renderFileTree,
     renderExplorerContextMenu,
     openExplorerContextMenu,
@@ -770,6 +832,12 @@ export const FloatingExplorerPopover = React.memo(function FloatingExplorerPopov
     handleManualRefresh,
     renderCloudSyncBadge,
   } = useExplorerTreeRenderer(slice);
+
+  const iconBtnCls = `p-1.5 rounded-xl cursor-pointer transition-colors ${
+    darkMode
+      ? 'hover:bg-white/10 text-[#C4C7C5]'
+      : 'hover:bg-black/[0.06] text-[#444746]'
+  }`;
 
   return (
     <AnimatePresence>
@@ -788,52 +856,53 @@ export const FloatingExplorerPopover = React.memo(function FloatingExplorerPopov
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: -6 }}
             transition={uiPopoverTransition}
-            style={{ transformOrigin: 'top left' }}
+            style={{ transformOrigin: 'top left', contain: 'layout paint' }}
             onContextMenu={(e) => openExplorerContextMenu(e, null)}
-            className={`fixed top-14 left-6 z-40 w-72 max-h-[75vh] flex flex-col rounded-3xl p-3.5 shadow-2xl backdrop-blur-2xl border ${
+            className={`fixed top-14 left-6 z-40 w-72 max-h-[75vh] flex flex-col rounded-3xl p-3.5 shadow-2xl border ${
               darkMode
-                ? 'bg-[#1E1F20]/94 border-white/[0.08] text-[#E3E3E3]'
-                : 'bg-white/94 border-black/[0.08] text-[#1F1F1F]'
+                ? 'bg-[#1E1F20]/98 border-white/[0.08] text-[#E3E3E3]'
+                : 'bg-white/98 border-black/[0.08] text-[#1F1F1F]'
             }`}
           >
-            <div className="flex items-center justify-between gap-1 px-2 pb-2 mb-1">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <span className="text-xs font-medium text-[#8E918F] truncate">工作区文件</span>
-                {renderCloudSyncBadge(true)}
-              </div>
+            {renderFallbackDirInput()}
+            <div className="flex items-center justify-between gap-1.5 px-1 pb-2 mb-1">
+              <WorkspaceSwitcher
+                slice={slice}
+                onTriggerFallbackImport={triggerFallbackImport}
+              />
               <div className="flex items-center gap-0.5 shrink-0">
                 <button
                   title="新建文档"
                   onClick={() => {
-                    setExpandedDirs((prev) => ({ ...prev, "/TeRiRi's Home": true }));
+                    setExpandedDirs((prev) => ({ ...prev, [activeRootPath]: true }));
                     setCreatingItem({
                       type: 'file',
-                      parentPath: "/TeRiRi's Home",
+                      parentPath: activeRootPath,
                       name: '',
                     });
                   }}
-                  className="p-1.5 rounded-xl hover:bg-white/10 text-[#C4C7C5] cursor-pointer"
+                  className={iconBtnCls}
                 >
                   <FilePlus className="w-3.5 h-3.5" />
                 </button>
                 <button
                   title="新建文件夹"
                   onClick={() => {
-                    setExpandedDirs((prev) => ({ ...prev, "/TeRiRi's Home": true }));
+                    setExpandedDirs((prev) => ({ ...prev, [activeRootPath]: true }));
                     setCreatingItem({
                       type: 'directory',
-                      parentPath: "/TeRiRi's Home",
+                      parentPath: activeRootPath,
                       name: '',
                     });
                   }}
-                  className="p-1.5 rounded-xl hover:bg-white/10 text-[#C4C7C5] cursor-pointer"
+                  className={iconBtnCls}
                 >
                   <FolderPlus className="w-3.5 h-3.5" />
                 </button>
                 <button
                   title="刷新目录"
                   onClick={handleManualRefresh}
-                  className="p-1.5 rounded-xl hover:bg-white/10 text-[#C4C7C5] cursor-pointer"
+                  className={iconBtnCls}
                 >
                   <RefreshCw className={`w-3.5 h-3.5 transition-transform duration-300 ${isRefreshing ? 'animate-spin text-[#A8C7FA]' : ''}`} />
                 </button>
@@ -843,24 +912,29 @@ export const FloatingExplorerPopover = React.memo(function FloatingExplorerPopov
                     setExplorerPinned(true);
                     setExplorerPopoverOpen(false);
                   }}
-                  className="p-1.5 rounded-xl hover:bg-white/10 text-[#C4C7C5]"
+                  className={iconBtnCls}
                 >
                   <Pin className="w-3.5 h-3.5" />
                 </button>
               </div>
             </div>
+            <div className="flex items-center justify-between gap-1.5 px-1.5 pb-1.5 mb-0.5">
+              <span className="text-[10px] font-medium text-[#8E918F]">云端同步</span>
+              {renderCloudSyncBadge(true)}
+            </div>
+            <WorkspaceStatusBanner slice={slice} />
             <div
               onDragOver={(e) => {
                 if (!draggedPath) return;
                 e.preventDefault();
-                setDragOverDirPath("/TeRiRi's Home");
+                setDragOverDirPath(activeRootPath);
               }}
               onDrop={(e) => {
                 e.preventDefault();
                 const src = draggedPath || e.dataTransfer.getData('text/plain');
                 setDraggedPath(null);
                 setDragOverDirPath(null);
-                if (src) handleMoveNode(src, "/TeRiRi's Home");
+                if (src) handleMoveNode(src, activeRootPath);
               }}
               className="flex-1 overflow-y-auto space-y-0.5 min-h-[120px]"
             >
@@ -886,10 +960,14 @@ export const PinnedExplorerSidebar = React.memo(function PinnedExplorerSidebar({
     explorerPinned,
     setExplorerPinned,
     setCreatingItem,
+    focusMode,
     uiSpring,
   } = slice;
 
   const {
+    activeRootPath,
+    triggerFallbackImport,
+    renderFallbackDirInput,
     renderFileTree,
     renderExplorerContextMenu,
     openExplorerContextMenu,
@@ -902,85 +980,112 @@ export const PinnedExplorerSidebar = React.memo(function PinnedExplorerSidebar({
     renderCloudSyncBadge,
   } = useExplorerTreeRenderer(slice);
 
+  const pinnedIconBtnCls = `p-1 rounded-lg cursor-pointer transition-colors ${
+    darkMode
+      ? 'hover:bg-white/10 text-[#8E918F] hover:text-[#E3E3E3]'
+      : 'hover:bg-black/[0.06] text-[#747775] hover:text-[#1F1F1F]'
+  }`;
+
   return (
     <AnimatePresence initial={false}>
-      {explorerPinned && (
+      {explorerPinned && !focusMode && (
         <motion.aside
-          initial={{ width: 0, opacity: 0 }}
-          animate={{ width: 256, opacity: 1 }}
-          exit={{ width: 0, opacity: 0 }}
+          key="pinned-explorer-sidebar"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
           transition={uiSpring}
           onContextMenu={(e) => openExplorerContextMenu(e, null)}
-          className="shrink-0 h-full flex flex-col px-3 pb-4 overflow-hidden select-none"
+          style={{ contain: 'layout paint' }}
+          className="w-[264px] shrink-0 h-full overflow-hidden select-none"
         >
-          <div className="flex items-center justify-between gap-1 px-2 pt-2 pb-2 mb-1">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <span className="text-xs font-medium text-[#8E918F] truncate">工作区文件</span>
+          <motion.div
+            initial={{ x: -264, opacity: 0 }}
+            animate={{ x: 0, opacity: 1 }}
+            exit={{ x: -264, opacity: 0 }}
+            transition={uiSpring}
+            style={{ willChange: 'transform, opacity' }}
+            className="w-[264px] h-full flex flex-col px-3 pb-4"
+          >
+            {renderFallbackDirInput()}
+            <div className="flex items-center justify-between gap-1.5 px-1 pt-2 pb-2 mb-1">
+              <WorkspaceSwitcher
+                slice={slice}
+                onTriggerFallbackImport={triggerFallbackImport}
+              />
+              <div className="flex items-center gap-0.5 shrink-0">
+                <button
+                  title="新建文档"
+                  onClick={() => {
+                    setExpandedDirs((prev) => ({ ...prev, [activeRootPath]: true }));
+                    setCreatingItem({
+                      type: 'file',
+                      parentPath: activeRootPath,
+                      name: '',
+                    });
+                  }}
+                  className={pinnedIconBtnCls}
+                >
+                  <FilePlus className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  title="新建文件夹"
+                  onClick={() => {
+                    setExpandedDirs((prev) => ({ ...prev, [activeRootPath]: true }));
+                    setCreatingItem({
+                      type: 'directory',
+                      parentPath: activeRootPath,
+                      name: '',
+                    });
+                  }}
+                  className={pinnedIconBtnCls}
+                >
+                  <FolderPlus className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  title="刷新目录"
+                  onClick={handleManualRefresh}
+                  className={pinnedIconBtnCls}
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 transition-transform duration-300 ${isRefreshing ? 'animate-spin text-[#A8C7FA]' : ''}`} />
+                </button>
+                <button
+                  title="取消固定，隐藏为悬浮窗"
+                  onClick={() => setExplorerPinned(false)}
+                  className={`p-1 rounded-lg cursor-pointer transition-colors ${
+                    darkMode
+                      ? 'hover:bg-white/10 text-[#A8C7FA]'
+                      : 'hover:bg-black/[0.06] text-[#0B57D0]'
+                  }`}
+                >
+                  <PinOff className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+            <div className="flex items-center justify-between gap-1.5 px-1.5 pb-1.5 mb-0.5">
+              <span className="text-[10px] font-medium text-[#8E918F]">云端同步</span>
               {renderCloudSyncBadge(true)}
             </div>
-            <div className="flex items-center gap-0.5 shrink-0">
-              <button
-                title="新建文档"
-                onClick={() => {
-                  setExpandedDirs((prev) => ({ ...prev, "/TeRiRi's Home": true }));
-                  setCreatingItem({
-                    type: 'file',
-                    parentPath: "/TeRiRi's Home",
-                    name: '',
-                  });
-                }}
-                className="p-1 rounded-lg hover:bg-white/10 text-[#8E918F] hover:text-[#E3E3E3] cursor-pointer"
-              >
-                <FilePlus className="w-3.5 h-3.5" />
-              </button>
-              <button
-                title="新建文件夹"
-                onClick={() => {
-                  setExpandedDirs((prev) => ({ ...prev, "/TeRiRi's Home": true }));
-                  setCreatingItem({
-                    type: 'directory',
-                    parentPath: "/TeRiRi's Home",
-                    name: '',
-                  });
-                }}
-                className="p-1 rounded-lg hover:bg-white/10 text-[#8E918F] hover:text-[#E3E3E3] cursor-pointer"
-              >
-                <FolderPlus className="w-3.5 h-3.5" />
-              </button>
-              <button
-                title="刷新目录"
-                onClick={handleManualRefresh}
-                className="p-1 rounded-lg hover:bg-white/10 text-[#8E918F] hover:text-[#E3E3E3] cursor-pointer"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 transition-transform duration-300 ${isRefreshing ? 'animate-spin text-[#A8C7FA]' : ''}`} />
-              </button>
-              <button
-                title="取消固定，隐藏为悬浮窗"
-                onClick={() => setExplorerPinned(false)}
-                className="p-1 rounded-lg hover:bg-white/10 text-[#A8C7FA] cursor-pointer"
-              >
-                <PinOff className="w-3.5 h-3.5" />
-              </button>
+            <WorkspaceStatusBanner slice={slice} />
+            <div
+              onDragOver={(e) => {
+                if (!draggedPath) return;
+                e.preventDefault();
+                setDragOverDirPath(activeRootPath);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                const src = draggedPath || e.dataTransfer.getData('text/plain');
+                setDraggedPath(null);
+                setDragOverDirPath(null);
+                if (src) handleMoveNode(src, activeRootPath);
+              }}
+              className="flex-1 overflow-y-auto space-y-0.5"
+            >
+              {renderFileTree(tree)}
             </div>
-          </div>
-          <div
-            onDragOver={(e) => {
-              if (!draggedPath) return;
-              e.preventDefault();
-              setDragOverDirPath("/TeRiRi's Home");
-            }}
-            onDrop={(e) => {
-              e.preventDefault();
-              const src = draggedPath || e.dataTransfer.getData('text/plain');
-              setDraggedPath(null);
-              setDragOverDirPath(null);
-              if (src) handleMoveNode(src, "/TeRiRi's Home");
-            }}
-            className="flex-1 overflow-y-auto space-y-0.5"
-          >
-            {renderFileTree(tree)}
-          </div>
-          {renderExplorerContextMenu()}
+            {renderExplorerContextMenu()}
+          </motion.div>
         </motion.aside>
       )}
     </AnimatePresence>

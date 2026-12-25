@@ -173,7 +173,8 @@ export function useDualLayerMetrics(state: WorkspaceSyncState) {
     docBlockMetaRef,
     docLayoutHeightsRef,
     getLineDomElement,
-    pendingTypingCaretSyncRef
+    pendingTypingCaretSyncRef,
+    activeWorkspaceIdRef,
   } = state;
 
   const getLineScreenAnchor = useCallback(
@@ -854,7 +855,7 @@ export function useDualLayerMetrics(state: WorkspaceSyncState) {
           return;
         }
         const isStillDirty = latestDoc ? latestDoc.content !== latestDoc.savedContent : true;
-        writeDocCache(targetPath, newContent, { dirty: isStillDirty });
+        writeDocCache(targetPath, newContent, { dirty: isStillDirty }, activeWorkspaceIdRef.current);
       }, 380);
 
       const now = performance.now();

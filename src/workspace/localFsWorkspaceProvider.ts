@@ -1,0 +1,319 @@
+import type { FileNode } from '../types/editor';
+import {
+  FsaDirectoryHandle,
+  FsaFileHandle,
+  FsaPermissionState,
+  WorkspaceChangeEvent,
+  WorkspaceDescriptor,
+  WorkspaceFileReadResult,
+  WorkspaceFileWriteResult,
+  WorkspaceProvider,
+  WorkspaceProviderError,
+  WorkspaceTreeResult,
+  isIgnoredEntryName,
+  isSupportedTextFileName,
+  normalizeVirtualPath,
+  sortFileNodes,
+} from './types';
+import { buildWorkspaceZipBlob } from './zipExport';
+
+export async function queryDirectoryReadWritePermission(
+  handle: FsaDirectoryHandle
+): Promise<FsaPermissionState> {
+  try {
+    if (typeof handle.queryPermission === 'function') {
+      return await handle.queryPermission({ mode: 'readwrite' });
+    }
+    return 'granted';
+  } catch {
+    return 'prompt';
+  }
+}
+
+export async function requestDirectoryReadWritePermission(
+  handle: FsaDirectoryHandle
+): Promise<FsaPermissionState> {
+  try {
+    if (typeof handle.requestPermission === 'function') {
+      return await handle.requestPermission({ mode: 'readwrite' });
+    }
+    return 'granted';
+  } catch {
+    return 'denied';
+  }
+}
+
+export class LocalFsWorkspaceProvider implements WorkspaceProvider {
+  readonly descriptor: WorkspaceDescriptor;
+  readonly rootHandle: FsaDirectoryHandle;
+
+  constructor(handle: FsaDirectoryHandle, workspaceId?: string) {
+    const rootName = handle.name || 'Local Folder';
+    const rootPath = `/${rootName}`;
+    this.rootHandle = handle;
+    this.descriptor = {
+      id: workspaceId || `local-fs:${rootName}:${Date.now().toString(36)}`,
+      kind: 'local-fs',
+      name: rootName,
+      rootPath,
+      supportsGeminiHub: false,
+      supportsLiveReload: false,
+      lastOpenedAt: Date.now(),
+    };
+  }
+
+  private getRelativeSegments(virtualPath: string): string[] {
+    const normalized = normalizeVirtualPath(virtualPath);
+    const root = normalizeVirtualPath(this.descriptor.rootPath);
+    if (normalized === root) return [];
+    const prefix = `${root}/`;
+    const relative = normalized.startsWith(prefix)
+      ? normalized.slice(prefix.length)
+      : normalized.replace(/^\/+/, '');
+    return relative.split('/').filter(Boolean);
+  }
+
+  private async ensurePermission(): Promise<void> {
+    const perm = await queryDirectoryReadWritePermission(this.rootHandle);
+    if (perm === 'granted') return;
+    throw new WorkspaceProviderError('需要重新授权本地文件夹读写权限', 'PERMISSION_DENIED');
+  }
+
+  private async resolveParentDir(
+    segments: string[],
+    createMissing = false
+  ): Promise<{ parent: FsaDirectoryHandle; leafName: string }> {
+    if (segments.length === 0) {
+      throw new WorkspaceProviderError('无效的目标路径', 'IO_ERROR');
+    }
+    let dir = this.rootHandle;
+    for (let i = 0; i < segments.length - 1; i++) {
+      dir = await dir.getDirectoryHandle(segments[i], { create: createMissing });
+    }
+    return { parent: dir, leafName: segments[segments.length - 1] };
+  }
+
+  private async entryExists(parent: FsaDirectoryHandle, name: string): Promise<boolean> {
+    try {
+      await parent.getFileHandle(name);
+      return true;
+    } catch {
+      // not a file
+    }
+    try {
+      await parent.getDirectoryHandle(name);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private async copyDirectoryRecursive(
+    srcDir: FsaDirectoryHandle,
+    destDir: FsaDirectoryHandle
+  ): Promise<void> {
+    for await (const [entryName, entryHandle] of srcDir.entries()) {
+      if (entryHandle.kind === 'directory') {
+        const nextDest = await destDir.getDirectoryHandle(entryName, { create: true });
+        await this.copyDirectoryRecursive(entryHandle, nextDest);
+      } else {
+        const srcFile = await entryHandle.getFile();
+        const destFileHandle = await destDir.getFileHandle(entryName, { create: true });
+        const writable = await destFileHandle.createWritable();
+        await writable.write(await srcFile.arrayBuffer());
+        await writable.close();
+      }
+    }
+  }
+
+  async listTree(): Promise<WorkspaceTreeResult> {
+    await this.ensurePermission();
+    const mtimes: Record<string, { mtimeMs: number; size: number }> = {};
+
+    const walk = async (
+      dirHandle: FsaDirectoryHandle,
+      currentPath: string
+    ): Promise<FileNode[]> => {
+      const nodes: FileNode[] = [];
+      for await (const [entryName, entryHandle] of dirHandle.entries()) {
+        if (isIgnoredEntryName(entryName)) continue;
+        const entryPath = `${currentPath}/${entryName}`;
+        if (entryHandle.kind === 'directory') {
+          const children = await walk(entryHandle, entryPath);
+          nodes.push({
+            name: entryName,
+            path: entryPath,
+            type: 'directory',
+            mtimeMs: 0,
+            size: 0,
+            children,
+          });
+        } else {
+          try {
+            const file = await entryHandle.getFile();
+            if (!isSupportedTextFileName(entryName, file.size)) continue;
+            mtimes[entryPath] = { mtimeMs: file.lastModified, size: file.size };
+            nodes.push({
+              name: entryName,
+              path: entryPath,
+              type: 'file',
+              mtimeMs: file.lastModified,
+              size: file.size,
+            });
+          } catch {
+            // Skip unreadable entry
+          }
+        }
+      }
+      return sortFileNodes(nodes);
+    };
+
+    const children = await walk(this.rootHandle, this.descriptor.rootPath);
+    const rootNode: FileNode = {
+      name: this.descriptor.name,
+      path: this.descriptor.rootPath,
+      type: 'directory',
+      mtimeMs: Date.now(),
+      size: 0,
+      children,
+    };
+
+    return {
+      tree: [rootNode],
+      mtimes,
+      isProduction: false,
+    };
+  }
+
+  async readFile(filePath: string): Promise<WorkspaceFileReadResult> {
+    await this.ensurePermission();
+    const segments = this.getRelativeSegments(filePath);
+    const { parent, leafName } = await this.resolveParentDir(segments, false);
+    try {
+      const fileHandle = await parent.getFileHandle(leafName);
+      const file = await fileHandle.getFile();
+      const content = await file.text();
+      return {
+        path: normalizeVirtualPath(filePath),
+        content,
+        mtimeMs: file.lastModified || Date.now(),
+        size: file.size,
+      };
+    } catch (err: any) {
+      throw new WorkspaceProviderError(
+        err?.message || '读取本地文件失败',
+        err?.name === 'NotFoundError' ? 'NOT_FOUND' : 'IO_ERROR'
+      );
+    }
+  }
+
+  async writeFile(filePath: string, content: string): Promise<WorkspaceFileWriteResult> {
+    await this.ensurePermission();
+    const segments = this.getRelativeSegments(filePath);
+    const { parent, leafName } = await this.resolveParentDir(segments, true);
+    const fileHandle = await parent.getFileHandle(leafName, { create: true });
+    const writable = await fileHandle.createWritable();
+    try {
+      await writable.write(content);
+      await writable.close();
+    } catch (err) {
+      try {
+        await writable.close();
+      } catch {
+        // ignore close error
+      }
+      throw new WorkspaceProviderError(
+        err instanceof Error ? err.message : '写入本地文件失败',
+        'IO_ERROR'
+      );
+    }
+    const updatedFile = await fileHandle.getFile();
+    return {
+      path: normalizeVirtualPath(filePath),
+      mtimeMs: updatedFile.lastModified || Date.now(),
+      size: updatedFile.size,
+    };
+  }
+
+  async createFolder(folderPath: string): Promise<void> {
+    await this.ensurePermission();
+    const segments = this.getRelativeSegments(folderPath);
+    const { parent, leafName } = await this.resolveParentDir(segments, true);
+    await parent.getDirectoryHandle(leafName, { create: true });
+  }
+
+  async renameItem(oldPath: string, newPath: string): Promise<void> {
+    await this.ensurePermission();
+    const oldSegments = this.getRelativeSegments(oldPath);
+    const newSegments = this.getRelativeSegments(newPath);
+    const { parent: oldParent, leafName: oldName } = await this.resolveParentDir(
+      oldSegments,
+      false
+    );
+    const { parent: newParent, leafName: newName } = await this.resolveParentDir(
+      newSegments,
+      true
+    );
+
+    if (await this.entryExists(newParent, newName)) {
+      throw new WorkspaceProviderError(`目标「${newName}」已存在`, 'CONFLICT', 409);
+    }
+
+    // Try as file first
+    let fileHandle: FsaFileHandle | null = null;
+    try {
+      fileHandle = await oldParent.getFileHandle(oldName);
+    } catch {
+      fileHandle = null;
+    }
+
+    if (fileHandle) {
+      if (typeof fileHandle.move === 'function') {
+        try {
+          await fileHandle.move(newParent, newName);
+          return;
+        } catch {
+          // Fall back to copy-then-delete when native move is unavailable or unsupported
+        }
+      }
+      const srcFile = await fileHandle.getFile();
+      const destFileHandle = await newParent.getFileHandle(newName, { create: true });
+      const writable = await destFileHandle.createWritable();
+      await writable.write(await srcFile.arrayBuffer());
+      await writable.close();
+      await oldParent.removeEntry(oldName);
+      return;
+    }
+
+    // Otherwise handle as directory
+    const srcDirHandle = await oldParent.getDirectoryHandle(oldName);
+    if (typeof srcDirHandle.move === 'function') {
+      try {
+        await srcDirHandle.move(newParent, newName);
+        return;
+      } catch {
+        // Fall back to recursive copy-then-delete
+      }
+    }
+    const destDirHandle = await newParent.getDirectoryHandle(newName, { create: true });
+    await this.copyDirectoryRecursive(srcDirHandle, destDirHandle);
+    await oldParent.removeEntry(oldName, { recursive: true });
+  }
+
+  async deleteItem(targetPath: string): Promise<void> {
+    await this.ensurePermission();
+    const segments = this.getRelativeSegments(targetPath);
+    const { parent, leafName } = await this.resolveParentDir(segments, false);
+    await parent.removeEntry(leafName, { recursive: true });
+  }
+
+  subscribeChanges(_handler: (event: WorkspaceChangeEvent) => void): () => void {
+    // Local FS changes are synced on window focus / visibilitychange and manual refresh.
+    return () => {};
+  }
+
+  async exportArchive(targetPath?: string): Promise<{ blob: Blob; filename: string }> {
+    const { blob, filename } = await buildWorkspaceZipBlob(this, targetPath);
+    return { blob, filename };
+  }
+}
