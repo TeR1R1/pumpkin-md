@@ -36,6 +36,8 @@ import {
   Send,
   Compass,
   Maximize2,
+  Columns2,
+  Focus,
 } from 'lucide-react';
 
 import {
@@ -132,6 +134,10 @@ export const EditorTopBar = React.memo(function EditorTopBar({
     setIsGeminiHubMode,
     readableMdMode,
     setReadableMdMode,
+    expSplitView,
+    setExpSplitView,
+    focusMode,
+    toggleFocusMode,
     darkMode,
     explorerPopoverOpen,
     setExplorerPopoverOpen,
@@ -473,6 +479,69 @@ export const EditorTopBar = React.memo(function EditorTopBar({
               </motion.span>
             </motion.button>
           </motion.div>
+
+          {/* Split Screen Toggle Button (Live M Preview / Reference) */}
+          <motion.button
+            layout="position"
+            whileHover={{ scale: 1.08 }}
+            whileTap={{ scale: 0.92 }}
+            transition={uiSpring}
+            onClick={() => {
+              setExpSplitView((prev) => {
+                const next = !prev;
+                if (next && readableMdMode) {
+                  setReadableMdMode(false);
+                }
+                showToast(
+                  next ? '已开启实时分屏（支持拖拽调宽与双向同步滚动）' : '已关闭分屏视图'
+                );
+                return next;
+              });
+            }}
+            data-testid="topbar-split-toggle"
+            title={
+              expSplitView
+                ? '关闭实时分屏 (Ctrl + \\)'
+                : '开启实时分屏（右侧实时 M 预览 / 跨文档对照，Ctrl + \\）'
+            }
+            className={`inline-flex items-center justify-center h-8 w-8 rounded-full cursor-pointer select-none transition-colors duration-150 ${
+              expSplitView
+                ? darkMode
+                  ? 'bg-[#A8C7FA]/15 text-[#A8C7FA]'
+                  : 'bg-[#D3E3FD] text-[#0B57D0]'
+                : darkMode
+                ? 'text-[#8E918F] hover:text-[#E3E3E3] hover:bg-white/[0.06]'
+                : 'text-[#747775] hover:text-[#1F1F1F] hover:bg-black/[0.05]'
+            }`}
+          >
+            <Columns2 className="w-[16px] h-[16px]" />
+          </motion.button>
+
+          {/* Immersive Focus Mode Toggle Button */}
+          <motion.button
+            layout="position"
+            whileHover={{ scale: 1.08 }}
+            whileTap={{ scale: 0.92 }}
+            transition={uiSpring}
+            onClick={() => toggleFocusMode()}
+            data-testid="topbar-focus-toggle"
+            title={
+              focusMode
+                ? '退出沉浸专注模式 (Esc)'
+                : '进入沉浸专注模式（隐藏顶栏与大纲，Ctrl + Alt + F）'
+            }
+            className={`inline-flex items-center justify-center h-8 w-8 rounded-full cursor-pointer select-none transition-colors duration-150 ${
+              focusMode
+                ? darkMode
+                  ? 'bg-[#A8C7FA] text-[#062E6F]'
+                  : 'bg-[#0B57D0] text-white'
+                : darkMode
+                ? 'text-[#8E918F] hover:text-[#E3E3E3] hover:bg-white/[0.06]'
+                : 'text-[#747775] hover:text-[#1F1F1F] hover:bg-black/[0.05]'
+            }`}
+          >
+            <Focus className="w-[16px] h-[16px]" />
+          </motion.button>
 
           {/* Borderless Animated SVG "M" Button — Toggles Enhanced Readable Markdown Typography */}
           <motion.button

@@ -1,0 +1,149 @@
+import React from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { Hash, X } from 'lucide-react';
+import type { TagGroupInfo } from '../utils/richBlockHelpers';
+
+export const TagAggregationPopover = React.memo(function TagAggregationPopover({
+  activeTag,
+  tagList,
+  darkMode,
+  uiPopoverTransition,
+  onSelectTag,
+  onJumpToLine,
+  onClose,
+}: {
+  activeTag: string | null;
+  tagList: TagGroupInfo[];
+  darkMode: boolean;
+  uiPopoverTransition: any;
+  onSelectTag: (tag: string) => void;
+  onJumpToLine: (line: number) => void;
+  onClose: () => void;
+}) {
+  const activeGroup = activeTag
+    ? tagList.find((g) => g.tag === activeTag) || null
+    : null;
+
+  return (
+    <AnimatePresence>
+      {activeTag && (
+        <motion.div
+          key="tag-aggregation-popover"
+          data-testid="tag-aggregation-popover"
+          initial={{ opacity: 0, y: 10, scale: 0.96 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: 6, scale: 0.96 }}
+          transition={uiPopoverTransition}
+          className={`fixed top-16 right-6 z-40 w-80 max-h-[68vh] flex flex-col rounded-2xl border p-3.5 shadow-2xl ${
+            darkMode
+              ? 'bg-[#1E1F20] border-white/[0.08] text-[#E3E3E3]'
+              : 'bg-white border-black/[0.08] text-[#1F1F1F]'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2 pb-2.5">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <Hash
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  darkMode ? 'text-[#A8C7FA]' : 'text-[#0B57D0]'
+                }`}
+              />
+              <span className="text-xs font-semibold truncate">
+                {activeTag.replace(/^#/, '')}
+              </span>
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-editorial-mono tabular-nums ${
+                  darkMode
+                    ? 'bg-[#A8C7FA]/15 text-[#A8C7FA]'
+                    : 'bg-[#D3E3FD] text-[#0B57D0]'
+                }`}
+              >
+                {activeGroup?.count ?? 0} 处
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              title="关闭标签筛选 (Esc)"
+              className={`p-1 rounded-full transition-colors cursor-pointer ${
+                darkMode
+                  ? 'text-[#8E918F] hover:text-[#E3E3E3] hover:bg-white/10'
+                  : 'text-[#747775] hover:text-[#1F1F1F] hover:bg-black/5'
+              }`}
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          {tagList.length > 1 && (
+            <div className="flex items-center gap-1.5 flex-wrap pb-2.5 mb-2">
+              {tagList.slice(0, 16).map((item) => {
+                const isSelected = item.tag === activeTag;
+                return (
+                  <button
+                    key={item.tag}
+                    type="button"
+                    onClick={() => onSelectTag(item.tag)}
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] transition-colors cursor-pointer ${
+                      isSelected
+                        ? darkMode
+                          ? 'bg-[#A8C7FA] text-[#062E6F] font-medium'
+                          : 'bg-[#0B57D0] text-white font-medium'
+                        : darkMode
+                        ? 'bg-white/[0.06] text-[#C4C7C5] hover:bg-white/[0.12]'
+                        : 'bg-black/[0.05] text-[#444746] hover:bg-black/[0.09]'
+                    }`}
+                  >
+                    <span>{item.tag}</span>
+                    <span className="font-editorial-mono tabular-nums opacity-70">
+                      {item.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          <div className="flex-1 overflow-y-auto space-y-1 pr-0.5">
+            {activeGroup && activeGroup.occurrences.length > 0 ? (
+              activeGroup.occurrences.map((occ, idx) => (
+                <button
+                  key={`${occ.line}-${idx}`}
+                  type="button"
+                  onClick={() => {
+                    onJumpToLine(occ.line);
+                  }}
+                  className={`w-full text-left px-2.5 py-2 rounded-xl text-xs transition-colors cursor-pointer flex items-start justify-between gap-2.5 ${
+                    darkMode
+                      ? 'hover:bg-white/[0.06] text-[#C4C7C5] hover:text-[#E3E3E3]'
+                      : 'hover:bg-black/[0.05] text-[#444746] hover:text-[#1F1F1F]'
+                  }`}
+                >
+                  <span className="line-clamp-2 break-words flex-1 leading-relaxed">
+                    {occ.snippet}
+                  </span>
+                  <span
+                    className={`shrink-0 font-editorial-mono tabular-nums text-[10px] px-1.5 py-0.5 rounded-full ${
+                      darkMode
+                        ? 'bg-white/[0.06] text-[#A8C7FA]'
+                        : 'bg-black/[0.05] text-[#0B57D0]'
+                    }`}
+                  >
+                    L{occ.line}
+                  </span>
+                </button>
+              ))
+            ) : (
+              <div
+                className={`py-6 text-center text-xs ${
+                  darkMode ? 'text-[#8E918F]' : 'text-[#747775]'
+                }`}
+              >
+                当前文档中未找到该标签
+              </div>
+            )}
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+});

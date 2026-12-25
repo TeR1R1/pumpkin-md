@@ -117,6 +117,11 @@ export function useAppSlices(ctx: AppControllerState) {
       // Workspace & Explorer actions
       showToast: (...args: Parameters<AppControllerState['showToast']>) =>
         latestRef.current.showToast(...args),
+      toggleFocusMode: (...args: Parameters<AppControllerState['toggleFocusMode']>) =>
+        latestRef.current.toggleFocusMode(...args),
+      toggleHeadingCollapse: (
+        ...args: Parameters<AppControllerState['toggleHeadingCollapse']>
+      ) => latestRef.current.toggleHeadingCollapse(...args),
       runWithDocLoadingTransition: (
         ...args: Parameters<AppControllerState['runWithDocLoadingTransition']>
       ) => latestRef.current.runWithDocLoadingTransition(...args),
@@ -277,6 +282,11 @@ export function useAppSlices(ctx: AppControllerState) {
       cursorLine: ctx.cursorLine,
       liveMarkdown: ctx.liveMarkdown,
       saveDocScrollPosition: actions.saveDocScrollPosition,
+      docBlockMeta: ctx.docBlockMeta,
+      currentCollapsedHeadingSet: ctx.currentCollapsedHeadingSet,
+      toggleHeadingCollapse: actions.toggleHeadingCollapse,
+      setActiveTagFilter: ctx.setActiveTagFilter,
+      setLightboxImage: ctx.setLightboxImage,
       settingsMaximized: ctx.settingsMaximized,
       isGeminiHubMode: ctx.isGeminiHubMode,
     }),
@@ -344,6 +354,10 @@ export function useAppSlices(ctx: AppControllerState) {
       ctx.zenWrapperPaddingStyle,
       ctx.cursorLine,
       ctx.liveMarkdown,
+      ctx.docBlockMeta,
+      ctx.currentCollapsedHeadingSet,
+      ctx.setActiveTagFilter,
+      ctx.setLightboxImage,
       ctx.settingsMaximized,
       ctx.isGeminiHubMode,
       actions,
@@ -562,6 +576,10 @@ export function useAppSlices(ctx: AppControllerState) {
       setIsGeminiHubMode: ctx.setIsGeminiHubMode,
       readableMdMode: ctx.readableMdMode,
       setReadableMdMode: ctx.setReadableMdMode,
+      expSplitView: ctx.expSplitView,
+      setExpSplitView: ctx.setExpSplitView,
+      focusMode: ctx.focusMode,
+      toggleFocusMode: actions.toggleFocusMode,
       darkMode: ctx.darkMode,
       explorerPopoverOpen: ctx.explorerPopoverOpen,
       setExplorerPopoverOpen: ctx.setExplorerPopoverOpen,
@@ -601,6 +619,9 @@ export function useAppSlices(ctx: AppControllerState) {
       ctx.setIsGeminiHubMode,
       ctx.readableMdMode,
       ctx.setReadableMdMode,
+      ctx.expSplitView,
+      ctx.setExpSplitView,
+      ctx.focusMode,
       ctx.darkMode,
       ctx.explorerPopoverOpen,
       ctx.setExplorerPopoverOpen,
@@ -641,6 +662,7 @@ export function useAppSlices(ctx: AppControllerState) {
       setExplorerPopoverOpen: ctx.setExplorerPopoverOpen,
       explorerPinned: ctx.explorerPinned,
       setExplorerPinned: ctx.setExplorerPinned,
+      focusMode: ctx.focusMode,
       creatingItem: ctx.creatingItem,
       setCreatingItem: ctx.setCreatingItem,
       renamingItem: ctx.renamingItem,
@@ -670,6 +692,7 @@ export function useAppSlices(ctx: AppControllerState) {
       ctx.setExplorerPopoverOpen,
       ctx.explorerPinned,
       ctx.setExplorerPinned,
+      ctx.focusMode,
       ctx.creatingItem,
       ctx.setCreatingItem,
       ctx.renamingItem,
@@ -682,13 +705,16 @@ export function useAppSlices(ctx: AppControllerState) {
     ]
   );
 
-  // 5. SplitReferenceSidebar slice (preserves PR #3 fine-grained content check & closed-state isolation)
-  const splitRefDoc =
-    ctx.splitViewPath === GEMINI_HUB_PATH
-      ? ctx.hubTab ?? undefined
-      : ctx.tabs.find((t) => t.path === ctx.splitViewPath);
+  // 5. SplitReferenceSidebar slice (preserves fine-grained content check & closed-state isolation)
+  const isSplitLivePreview = ctx.splitViewMode === 'live-preview';
+  const splitRefDoc = isSplitLivePreview
+    ? ctx.currentDoc ?? undefined
+    : ctx.splitViewPath === GEMINI_HUB_PATH
+    ? ctx.hubTab ?? undefined
+    : ctx.tabs.find((t) => t.path === ctx.splitViewPath);
   const splitHasRefDoc = Boolean(splitRefDoc);
   const splitRefDocContent = splitRefDoc?.content;
+  const splitRefDocPath = splitRefDoc?.path;
 
   const splitRefSlice = useMemo(
     () => ({
@@ -696,39 +722,74 @@ export function useAppSlices(ctx: AppControllerState) {
       setExpSplitView: ctx.setExpSplitView,
       splitViewPath: ctx.splitViewPath,
       setSplitViewPath: ctx.setSplitViewPath,
+      splitViewMode: ctx.splitViewMode,
+      setSplitViewMode: ctx.setSplitViewMode,
+      splitViewWidthPct: ctx.splitViewWidthPct,
+      setSplitViewWidthPct: ctx.setSplitViewWidthPct,
       hasRefDoc: splitHasRefDoc,
       refDocContent: splitRefDocContent,
+      refDocPath: splitRefDocPath,
+      docLineIndex: ctx.docLineIndex,
+      docBlockMeta: ctx.docBlockMeta,
+      docLayoutHeightsRef: ctx.docLayoutHeightsRef,
+      exactLineHeightPx: ctx.exactLineHeightPx,
       liveMarkdown: ctx.liveMarkdown,
+      readableMdMode: ctx.readableMdMode,
       fontSize: ctx.fontSize,
       lineHeight: ctx.lineHeight,
       darkMode: ctx.darkMode,
       tableVisualStyle: ctx.tableVisualStyle,
       codeBlockStyle: ctx.codeBlockStyle,
       quoteBlockStyle: ctx.quoteBlockStyle,
+      editorScrollRef: ctx.editorScrollRef,
+      splitScrollRef: ctx.splitScrollRef,
+      scrollSyncLockRef: ctx.scrollSyncLockRef,
       uiSpring: ctx.uiSpring,
       activePalette: ctx.activePalette,
       regularFilesList: ctx.regularFilesList,
       openFile: actions.openFile,
       fontClass: ctx.fontClass,
+      handleToggleDocTaskLine: actions.handleToggleDocTaskLine,
+      handleLineJumpInner: actions.handleLineJumpInner,
+      currentCollapsedHeadingSet: ctx.currentCollapsedHeadingSet,
+      toggleHeadingCollapse: actions.toggleHeadingCollapse,
+      setActiveTagFilter: ctx.setActiveTagFilter,
+      setLightboxImage: ctx.setLightboxImage,
     }),
     [
       ctx.expSplitView,
       ctx.setExpSplitView,
       ctx.splitViewPath,
       ctx.setSplitViewPath,
+      ctx.splitViewMode,
+      ctx.setSplitViewMode,
+      ctx.splitViewWidthPct,
+      ctx.setSplitViewWidthPct,
       splitHasRefDoc,
       splitRefDocContent,
+      splitRefDocPath,
+      ctx.docLineIndex,
+      ctx.docBlockMeta,
+      ctx.docLayoutHeightsRef,
+      ctx.exactLineHeightPx,
       ctx.liveMarkdown,
+      ctx.readableMdMode,
       ctx.fontSize,
       ctx.lineHeight,
       ctx.darkMode,
       ctx.tableVisualStyle,
       ctx.codeBlockStyle,
       ctx.quoteBlockStyle,
+      ctx.editorScrollRef,
+      ctx.splitScrollRef,
+      ctx.scrollSyncLockRef,
       ctx.uiSpring,
       ctx.activePalette,
       ctx.regularFilesList,
       ctx.fontClass,
+      ctx.currentCollapsedHeadingSet,
+      ctx.setActiveTagFilter,
+      ctx.setLightboxImage,
       actions,
     ]
   );
@@ -738,6 +799,7 @@ export function useAppSlices(ctx: AppControllerState) {
   const outlineSlice = useMemo(
     () => ({
       showOutlineRail: ctx.showOutlineRail,
+      focusMode: ctx.focusMode,
       outlinePinned: ctx.outlinePinned,
       setOutlinePinned: ctx.setOutlinePinned,
       outlineHovered: ctx.outlineHovered,
@@ -753,6 +815,7 @@ export function useAppSlices(ctx: AppControllerState) {
     }),
     [
       ctx.showOutlineRail,
+      ctx.focusMode,
       ctx.outlinePinned,
       ctx.setOutlinePinned,
       ctx.outlineHovered,
@@ -777,7 +840,15 @@ export function useAppSlices(ctx: AppControllerState) {
       cursorLine: ctx.cursorLine,
       cursorCol: ctx.cursorCol,
       nonSpaceChars: ctx.docMetrics.nonSpaceChars,
+      cjkChars: ctx.docMetrics.cjkChars,
+      enWords: ctx.docMetrics.enWords,
+      wordCount: ctx.docMetrics.wordCount,
+      readingTimeMinutes: ctx.docMetrics.readingTimeMinutes,
       fontSize: ctx.fontSize,
+      darkMode: ctx.darkMode,
+      focusMode: ctx.focusMode,
+      toggleFocusMode: actions.toggleFocusMode,
+      readingProgressFillRef: ctx.readingProgressFillRef,
       saveCurrentDocNow: actions.saveCurrentDocNow,
       setControlCenterOpen: ctx.setControlCenterOpen,
     }),
@@ -788,7 +859,14 @@ export function useAppSlices(ctx: AppControllerState) {
       ctx.cursorLine,
       ctx.cursorCol,
       ctx.docMetrics.nonSpaceChars,
+      ctx.docMetrics.cjkChars,
+      ctx.docMetrics.enWords,
+      ctx.docMetrics.wordCount,
+      ctx.docMetrics.readingTimeMinutes,
       ctx.fontSize,
+      ctx.darkMode,
+      ctx.focusMode,
+      ctx.readingProgressFillRef,
       ctx.setControlCenterOpen,
       actions,
     ]

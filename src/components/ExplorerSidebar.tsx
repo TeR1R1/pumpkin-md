@@ -802,6 +802,7 @@ export const PinnedExplorerSidebar = React.memo(function PinnedExplorerSidebar({
     explorerPinned,
     setExplorerPinned,
     setCreatingItem,
+    focusMode,
     uiSpring,
   } = slice;
 
@@ -819,7 +820,7 @@ export const PinnedExplorerSidebar = React.memo(function PinnedExplorerSidebar({
 
   return (
     <AnimatePresence initial={false}>
-      {explorerPinned && (
+      {explorerPinned && !focusMode && (
         <motion.aside
           key="pinned-explorer-sidebar"
           initial={{ opacity: 0 }}

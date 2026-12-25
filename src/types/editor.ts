@@ -51,6 +51,7 @@ export type CodeBlockStyleId = 'card' | 'minimal' | 'terminal';
 export type QuoteBlockStyleId = 'accent-bar' | 'card' | 'editorial';
 export type TableColumnAlign = 'left' | 'center' | 'right';
 export type CaretStyleId = 'bar' | 'block' | 'underline';
+export type SplitViewMode = 'live-preview' | 'reference';
 
 export interface SemanticPalette {
   name: string;

@@ -44,7 +44,7 @@ export const INNER_NESTED_BOLD_REGEX = /^\*\*[^*\n]+\*\*$/;
  * consume via `tokenizeInlineMarkdown()` to avoid cross-call/recursive `lastIndex` leaks).
  */
 export const INLINE_TOKEN_PATTERN =
-  /(\[(?:待解答|待执行|待推演)\])|(\[(?:已解答|已完成|已推演)\])|(`[^`\n]+`)|(\*\*(?:[^*\n]|\*(?!\*))+\*\*)|(==(?:[^=\n]|=(?!=))+==)|(~~(?:[^~\n]|~(?!~))+~~)|(\*[^*\s][^*\n]*\*)|(\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\))|(“[^”\n]*”|"[^"\n]*"|「[^」\n]*」|『[^』\n]*』)|(《[^》\n]*》|【[^】\n]*】|\[[^\]\n]*\])|(（[^）\n]*）|\([^)\n]*\))|(https?:\/\/[^\s)]+)|((?:^|\s)[#@][\u4e00-\u9fa5A-Za-z0-9_-]+)|(\b\d+(?:\.\d+)?%?\b)/;
+  /(\[(?:待解答|待执行|待推演)\])|(\[(?:已解答|已完成|已推演)\])|(`[^`\n]+`)|(!\[([^\]\n]*)\]\(([^)\n]+)\))|(\$\$([^\n$]+?)\$\$)|((?<!\$)\$(?!\s)([^$\n]+?)(?<!\s)\$(?!\$))|(\*\*(?:[^*\n]|\*(?!\*))+\*\*)|(==(?:[^=\n]|=(?!=))+==)|(~~(?:[^~\n]|~(?!~))+~~)|(\*[^*\s][^*\n]*\*)|(\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\))|(“[^”\n]*”|"[^"\n]*"|「[^」\n]*」|『[^』\n]*』)|(《[^》\n]*》|【[^】\n]*】|\[[^\]\n]*\])|(（[^）\n]*）|\([^)\n]*\))|(https?:\/\/[^\s)]+)|((?:^|\s)[#@][\u4e00-\u9fa5A-Za-z0-9_-]+)|(\b\d+(?:\.\d+)?%?\b)/;
 
 export function createInlineTokenRegex(): RegExp {
   return new RegExp(INLINE_TOKEN_PATTERN.source, 'g');
@@ -54,6 +54,9 @@ export type InlineMarkdownTokenType =
   | 'pendingStatus'
   | 'doneStatus'
   | 'code'
+  | 'image'
+  | 'displayMath'
+  | 'inlineMath'
   | 'bold'
   | 'highlight'
   | 'strikethrough'
@@ -73,10 +76,13 @@ export interface InlineMarkdownToken {
   endIndex: number;
   linkLabel?: string;
   linkUrl?: string;
+  imageAlt?: string;
+  imageUrl?: string;
+  mathExpr?: string;
 }
 
 /**
- * Pure, recursion-safe tokenizer for the 14-branch inline Markdown grammar.
+ * Pure, recursion-safe tokenizer for the inline Markdown grammar.
  * Allocates a local `RegExp` instance per call so recursive or concurrent
  * invocations never share mutable `lastIndex` state.
  */
@@ -99,33 +105,58 @@ export function tokenizeInlineMarkdown(text: string): InlineMarkdownToken[] {
     } else if (match[3]) {
       tokens.push({ type: 'code', raw, index, endIndex });
     } else if (match[4]) {
-      tokens.push({ type: 'bold', raw, index, endIndex });
-    } else if (match[5]) {
-      tokens.push({ type: 'highlight', raw, index, endIndex });
-    } else if (match[6]) {
-      tokens.push({ type: 'strikethrough', raw, index, endIndex });
+      tokens.push({
+        type: 'image',
+        raw,
+        index,
+        endIndex,
+        imageAlt: match[5] || '',
+        imageUrl: match[6] || '',
+      });
     } else if (match[7]) {
+      tokens.push({
+        type: 'displayMath',
+        raw,
+        index,
+        endIndex,
+        mathExpr: match[8] || '',
+      });
+    } else if (match[9]) {
+      tokens.push({
+        type: 'inlineMath',
+        raw,
+        index,
+        endIndex,
+        mathExpr: match[10] || '',
+      });
+    } else if (match[11]) {
+      tokens.push({ type: 'bold', raw, index, endIndex });
+    } else if (match[12]) {
+      tokens.push({ type: 'highlight', raw, index, endIndex });
+    } else if (match[13]) {
+      tokens.push({ type: 'strikethrough', raw, index, endIndex });
+    } else if (match[14]) {
       tokens.push({ type: 'italic', raw, index, endIndex });
-    } else if (match[8]) {
+    } else if (match[15]) {
       tokens.push({
         type: 'link',
         raw,
         index,
         endIndex,
-        linkLabel: match[9],
-        linkUrl: match[10],
+        linkLabel: match[16],
+        linkUrl: match[17],
       });
-    } else if (match[11]) {
+    } else if (match[18]) {
       tokens.push({ type: 'dialogue', raw, index, endIndex });
-    } else if (match[12]) {
+    } else if (match[19]) {
       tokens.push({ type: 'bracket', raw, index, endIndex });
-    } else if (match[13]) {
+    } else if (match[20]) {
       tokens.push({ type: 'aside', raw, index, endIndex });
-    } else if (match[14]) {
+    } else if (match[21]) {
       tokens.push({ type: 'url', raw, index, endIndex });
-    } else if (match[15]) {
+    } else if (match[22]) {
       tokens.push({ type: 'tag', raw, index, endIndex });
-    } else if (match[16]) {
+    } else if (match[23]) {
       tokens.push({ type: 'number', raw, index, endIndex });
     }
   }
