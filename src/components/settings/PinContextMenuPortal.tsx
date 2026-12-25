@@ -1,0 +1,162 @@
+import React from 'react';
+import { createPortal } from 'react-dom';
+import { motion, AnimatePresence } from 'motion/react';
+import { Pin, PinOff, RotateCcw, Check, LayoutTemplate } from 'lucide-react';
+import { DEFAULT_PINNED_QUICK_SETTING_IDS, PinContextMenuState } from './types';
+
+export interface PinContextMenuPortalProps {
+  mode: 'quick' | 'maximized';
+  ctxMenu: PinContextMenuState | null;
+  onClose: () => void;
+  darkMode: boolean;
+  uiPopoverTransition: any;
+  pinnedQuickSettingIds: string[];
+  setPinnedQuickSettingIds: React.Dispatch<React.SetStateAction<string[]>>;
+  togglePinQuickSetting: (settingId: string) => void;
+  showToast: (msg: string) => void;
+}
+
+export function PinContextMenuPortal({
+  mode,
+  ctxMenu,
+  onClose,
+  darkMode,
+  uiPopoverTransition,
+  pinnedQuickSettingIds,
+  setPinnedQuickSettingIds,
+  togglePinQuickSetting,
+  showToast,
+}: PinContextMenuPortalProps) {
+  if (typeof document === 'undefined') return null;
+
+  const isQuick = mode === 'quick';
+  const menuKey = isQuick ? 'quick-settings-ctx-menu' : 'maximized-settings-ctx-menu';
+  const widthClass = isQuick ? 'w-52' : 'w-60';
+
+  return createPortal(
+    <AnimatePresence>
+      {ctxMenu && (
+        <motion.div
+          key={menuKey}
+          initial={{ opacity: 0, scale: 0.94, y: -4 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={{ opacity: 0, scale: 0.94, y: -4 }}
+          transition={uiPopoverTransition}
+          onMouseDown={(e) => e.stopPropagation()}
+          onContextMenu={(e) => e.preventDefault()}
+          style={{ left: `${ctxMenu.x}px`, top: `${ctxMenu.y}px` }}
+          className={`fixed z-[130] ${widthClass} p-1.5 rounded-2xl shadow-2xl backdrop-blur-2xl select-none ${
+            darkMode
+              ? 'bg-[#1E1F20]/96 text-[#E3E3E3]'
+              : 'bg-white/96 text-[#1F1F1F]'
+          }`}
+        >
+          <div className="px-2.5 py-1 text-[10px] font-editorial-mono text-[#8E918F] truncate mb-0.5">
+            {ctxMenu.targetLabel}
+          </div>
+
+          {isQuick ? (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  togglePinQuickSetting(ctxMenu.targetId);
+                  showToast(`已移除「${ctxMenu.targetLabel}」`);
+                  onClose();
+                }}
+                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs text-[#F28B82] hover:bg-[#F28B82]/15 cursor-pointer"
+              >
+                <PinOff className="w-3.5 h-3.5" />
+                <span>取消固定</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPinnedQuickSettingIds([...DEFAULT_PINNED_QUICK_SETTING_IDS]);
+                  showToast('已恢复默认快捷项');
+                  onClose();
+                }}
+                className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs cursor-pointer ${
+                  darkMode ? 'hover:bg-white/[0.08]' : 'hover:bg-black/[0.06]'
+                }`}
+              >
+                <RotateCcw className="w-3.5 h-3.5 text-[#8E918F]" />
+                <span>重置默认固定</span>
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  const currentlyPinned = pinnedQuickSettingIds.includes(ctxMenu.targetId);
+                  togglePinQuickSetting(ctxMenu.targetId);
+                  showToast(
+                    currentlyPinned
+                      ? `已移除「${ctxMenu.targetLabel}」`
+                      : `已固定「${ctxMenu.targetLabel}」`
+                  );
+                  onClose();
+                }}
+                className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-xs transition-colors cursor-pointer ${
+                  darkMode ? 'hover:bg-white/[0.08]' : 'hover:bg-black/[0.06]'
+                }`}
+              >
+                <span className="flex items-center gap-2 truncate">
+                  {pinnedQuickSettingIds.includes(ctxMenu.targetId) ? (
+                    <PinOff className="w-3.5 h-3.5 text-[#F28B82] shrink-0" />
+                  ) : (
+                    <Pin className="w-3.5 h-3.5 text-[#A8C7FA] shrink-0" />
+                  )}
+                  <span className="truncate">
+                    {pinnedQuickSettingIds.includes(ctxMenu.targetId)
+                      ? `取消固定「${ctxMenu.targetLabel}」`
+                      : `固定「${ctxMenu.targetLabel}」`}
+                  </span>
+                </span>
+                {pinnedQuickSettingIds.includes(ctxMenu.targetId) && (
+                  <Check className="w-3 h-3 text-[#A8C7FA] shrink-0" />
+                )}
+              </button>
+
+              {ctxMenu.parentCardId && ctxMenu.parentCardLabel && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const cardId = ctxMenu.parentCardId!;
+                    const cardLabel = ctxMenu.parentCardLabel!;
+                    const currentlyPinned = pinnedQuickSettingIds.includes(cardId);
+                    togglePinQuickSetting(cardId);
+                    showToast(
+                      currentlyPinned
+                        ? `已移除「${cardLabel}」卡片`
+                        : `已固定「${cardLabel}」卡片`
+                    );
+                    onClose();
+                  }}
+                  className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-xs transition-colors cursor-pointer mt-0.5 ${
+                    darkMode ? 'hover:bg-white/[0.08]' : 'hover:bg-black/[0.06]'
+                  }`}
+                >
+                  <span className="flex items-center gap-2 truncate">
+                    {pinnedQuickSettingIds.includes(ctxMenu.parentCardId) ? (
+                      <PinOff className="w-3.5 h-3.5 text-[#F28B82] shrink-0" />
+                    ) : (
+                      <LayoutTemplate className="w-3.5 h-3.5 text-[#81C995] shrink-0" />
+                    )}
+                    <span className="truncate">
+                      {pinnedQuickSettingIds.includes(ctxMenu.parentCardId)
+                        ? `取消固定「${ctxMenu.parentCardLabel}」卡片`
+                        : `固定「${ctxMenu.parentCardLabel}」卡片`}
+                    </span>
+                  </span>
+                </button>
+              )}
+            </>
+          )}
+        </motion.div>
+      )}
+    </AnimatePresence>,
+    document.body
+  );
+}

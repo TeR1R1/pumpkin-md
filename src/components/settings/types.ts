@@ -1,0 +1,214 @@
+import React from 'react';
+import {
+  SlidersHorizontal,
+  Type,
+  Palette,
+  Wand2,
+  MousePointerClick,
+  Cpu,
+  Volume2,
+  Sparkles,
+} from 'lucide-react';
+import {
+  FontStyleId,
+  ColorPresetId,
+  AnimPresetId,
+  PageTransitionStyleId,
+  MdCollapseStyleId,
+  KeySoundProfileId,
+  TableVisualStyleId,
+  CodeBlockStyleId,
+  QuoteBlockStyleId,
+  CaretStyleId,
+  SemanticPalette,
+  OpenFileTab,
+} from '../../types/editor';
+
+export const DEFAULT_PINNED_QUICK_SETTING_IDS = [
+  'card:font-family',
+  'card:typography-scale',
+  'card:color-preset',
+  'card:component-styles',
+];
+
+export type SettingsCategoryId =
+  | 'all'
+  | 'typography'
+  | 'appearance'
+  | 'animation'
+  | 'cursor-motion'
+  | 'smart-editing'
+  | 'workspace'
+  | 'experimental';
+
+export interface TypographyPrefs {
+  fontStyle: FontStyleId;
+  fontSize: number;
+  lineHeight: number;
+  codeBlockLineHeight: number;
+}
+
+export interface AppearancePrefs {
+  darkMode: boolean;
+  colorPreset: ColorPresetId;
+  tableVisualStyle: TableVisualStyleId;
+  codeBlockStyle: CodeBlockStyleId;
+  codeBlockIndent: number;
+  quoteBlockStyle: QuoteBlockStyleId;
+  mdCollapseStyle: MdCollapseStyleId;
+}
+
+export interface AnimationPrefs {
+  animPreset: AnimPresetId;
+  animStiffness: number;
+  animDamping: number;
+  animDurationScale: number;
+  pageTransitionStyle: PageTransitionStyleId;
+}
+
+export interface CursorMotionPrefs {
+  expSmoothCaret: boolean;
+  caretStyle: CaretStyleId;
+  expCaretTrail: boolean;
+  expCaretBeacon: boolean;
+}
+
+export interface SmartEditingPrefs {
+  expCnToEnPunctuation: boolean;
+  cnPunctuationRules: Record<string, boolean>;
+  expSlashCommand: boolean;
+  expInlineMath: boolean;
+  expUrlQuickOpen: boolean;
+  expSelectionBar: boolean;
+  expTableAlign: boolean;
+  expWordHighlight: boolean;
+  expSmartPaste: boolean;
+  expCleanCopy: boolean;
+}
+
+export interface WorkspacePrefs {
+  liveMarkdown: boolean;
+  expTypewriterScroll: boolean;
+  expFocusDimming: boolean;
+  showOutlineRail: boolean;
+  zenWidth: boolean;
+  showLineNumbers: boolean;
+  autoPair: boolean;
+  autoPairRules: Record<string, boolean>;
+  expKeySound: boolean;
+  keySoundProfile: KeySoundProfileId;
+  keySoundVolume: number;
+}
+
+export interface ExperimentalPrefs {
+  expPushAnim: boolean;
+  pushAnimTyping: boolean;
+  pushAnimDelete: boolean;
+  pushAnimVertical: boolean;
+  pushAnimIndent: boolean;
+  pushAnimScale: number;
+  pushAnimBounce: boolean;
+  expSplitView: boolean;
+}
+
+export interface EditorSettingsPrefs {
+  typography: TypographyPrefs;
+  appearance: AppearancePrefs;
+  animation: AnimationPrefs;
+  cursorMotion: CursorMotionPrefs;
+  smartEditing: SmartEditingPrefs;
+  workspace: WorkspacePrefs;
+  experimental: ExperimentalPrefs;
+}
+
+export type SettingsPrefGroup = keyof EditorSettingsPrefs;
+
+export type UpdatePrefFn = <
+  G extends SettingsPrefGroup,
+  K extends keyof EditorSettingsPrefs[G]
+>(
+  group: G,
+  key: K,
+  value: React.SetStateAction<EditorSettingsPrefs[G][K]>
+) => void;
+
+export interface SettingsSharedProps {
+  prefs: EditorSettingsPrefs;
+  updatePref: UpdatePrefFn;
+  activePalette: SemanticPalette;
+  controlCenterOpen: boolean;
+  setControlCenterOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  settingsMaximized: boolean;
+  setSettingsMaximized: React.Dispatch<React.SetStateAction<boolean>>;
+  pinnedQuickSettingIds: string[];
+  setPinnedQuickSettingIds: React.Dispatch<React.SetStateAction<string[]>>;
+  togglePinQuickSetting: (settingId: string) => void;
+  showToast: (msg: string) => void;
+  pageTransitionVariants?: any;
+  uiPopoverTransition: any;
+  uiSpring: any;
+  setFindOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  setShortcutsOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  currentDoc: OpenFileTab | null;
+}
+
+export interface PinContextMenuState {
+  x: number;
+  y: number;
+  targetId: string;
+  targetLabel: string;
+  parentCardId?: string;
+  parentCardLabel?: string;
+}
+
+export interface SettingItemDescriptor {
+  id: string;
+  cardId: string;
+  cardTitle: string;
+  category: Exclude<SettingsCategoryId, 'all'>;
+  label: string;
+  desc: string;
+  keywords: string;
+  checked: boolean;
+  onToggle: () => void;
+  renderExtra?: (scopePrefix: string) => React.ReactNode;
+}
+
+export type RenderToggleItemRowFn = (
+  itemId: string,
+  scopePrefix: string,
+  onItemContextMenu?: (e: React.MouseEvent, item: SettingItemDescriptor) => void
+) => React.ReactNode;
+
+export interface SettingCardDescriptor {
+  id: string;
+  category: Exclude<SettingsCategoryId, 'all'>;
+  title: string;
+  subtitle: string;
+  keywords: string;
+  icon: React.ReactNode;
+  accentColor: string;
+  isExperimental?: boolean;
+  itemIds?: string[];
+  renderCardBody: (
+    scopePrefix: string,
+    onItemContextMenu?: (e: React.MouseEvent, item: SettingItemDescriptor) => void
+  ) => React.ReactNode;
+}
+
+export const CATEGORY_META: {
+  id: SettingsCategoryId;
+  label: string;
+  sub: string;
+  icon: React.ComponentType<{ className?: string }>;
+  accent: string;
+}[] = [
+  { id: 'all', label: '全部', sub: '总览', icon: SlidersHorizontal, accent: 'text-[#A8C7FA]' },
+  { id: 'typography', label: '字体排版', sub: '字族与行距', icon: Type, accent: 'text-[#A8C7FA]' },
+  { id: 'appearance', label: '色彩样式', sub: '分色与组件', icon: Palette, accent: 'text-[#FDD663]' },
+  { id: 'animation', label: '动画', sub: '曲线与过渡', icon: Wand2, accent: 'text-[#78D9EC]' },
+  { id: 'cursor-motion', label: '光标动效', sub: '形态与脉冲', icon: MousePointerClick, accent: 'text-[#81C995]' },
+  { id: 'smart-editing', label: '智能编辑', sub: '标点与指令', icon: Cpu, accent: 'text-[#A8C7FA]' },
+  { id: 'workspace', label: '工作区', sub: '视图与音效', icon: Volume2, accent: 'text-[#FDD663]' },
+  { id: 'experimental', label: '实验选项', sub: '测试功能', icon: Sparkles, accent: 'text-[#D7AEFB]' },
+];

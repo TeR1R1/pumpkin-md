@@ -92,7 +92,12 @@ import {
 } from '../utils/markdownRenderer';
 import { ShortcutsModal, ZapIcon } from '../components/ShortcutsModal';
 import { GeminiQuickMenuPopover } from '../components/GeminiQuickMenuPopover';
-import { SettingsPopover } from '../components/SettingsPopover';
+import {
+  SettingsPopover,
+  type EditorSettingsPrefs,
+  type SettingsPrefGroup,
+  type UpdatePrefFn,
+} from '../components/SettingsPopover';
 import { FindReplaceBar } from '../components/FindReplaceBar';
 import { SelectionToolbar, SelectionBoxRect } from '../components/SelectionToolbar';
 import { ContextMenuPopover } from '../components/ContextMenuPopover';
@@ -1433,7 +1438,252 @@ export function useEditorStateAndPrefs() {
   }, [isGeminiHubMode]);
 
 
+  const typographyPrefs = useMemo(
+    () => ({
+      fontStyle,
+      fontSize,
+      lineHeight,
+      codeBlockLineHeight,
+    }),
+    [fontStyle, fontSize, lineHeight, codeBlockLineHeight]
+  );
+
+  const appearancePrefs = useMemo(
+    () => ({
+      darkMode,
+      colorPreset,
+      tableVisualStyle,
+      codeBlockStyle,
+      codeBlockIndent,
+      quoteBlockStyle,
+      mdCollapseStyle,
+    }),
+    [
+      darkMode,
+      colorPreset,
+      tableVisualStyle,
+      codeBlockStyle,
+      codeBlockIndent,
+      quoteBlockStyle,
+      mdCollapseStyle,
+    ]
+  );
+
+  const animationPrefs = useMemo(
+    () => ({
+      animPreset,
+      animStiffness,
+      animDamping,
+      animDurationScale,
+      pageTransitionStyle,
+    }),
+    [
+      animPreset,
+      animStiffness,
+      animDamping,
+      animDurationScale,
+      pageTransitionStyle,
+    ]
+  );
+
+  const cursorMotionPrefs = useMemo(
+    () => ({
+      expSmoothCaret,
+      caretStyle,
+      expCaretTrail,
+      expCaretBeacon,
+    }),
+    [expSmoothCaret, caretStyle, expCaretTrail, expCaretBeacon]
+  );
+
+  const smartEditingPrefs = useMemo(
+    () => ({
+      expCnToEnPunctuation,
+      cnPunctuationRules,
+      expSlashCommand,
+      expInlineMath,
+      expUrlQuickOpen,
+      expSelectionBar,
+      expTableAlign,
+      expWordHighlight,
+      expSmartPaste,
+      expCleanCopy,
+    }),
+    [
+      expCnToEnPunctuation,
+      cnPunctuationRules,
+      expSlashCommand,
+      expInlineMath,
+      expUrlQuickOpen,
+      expSelectionBar,
+      expTableAlign,
+      expWordHighlight,
+      expSmartPaste,
+      expCleanCopy,
+    ]
+  );
+
+  const workspacePrefs = useMemo(
+    () => ({
+      liveMarkdown,
+      expTypewriterScroll,
+      expFocusDimming,
+      showOutlineRail,
+      zenWidth,
+      showLineNumbers,
+      autoPair,
+      autoPairRules,
+      expKeySound,
+      keySoundProfile,
+      keySoundVolume,
+    }),
+    [
+      liveMarkdown,
+      expTypewriterScroll,
+      expFocusDimming,
+      showOutlineRail,
+      zenWidth,
+      showLineNumbers,
+      autoPair,
+      autoPairRules,
+      expKeySound,
+      keySoundProfile,
+      keySoundVolume,
+    ]
+  );
+
+  const experimentalPrefs = useMemo(
+    () => ({
+      expPushAnim,
+      pushAnimTyping,
+      pushAnimDelete,
+      pushAnimVertical,
+      pushAnimIndent,
+      pushAnimScale,
+      pushAnimBounce,
+      expSplitView,
+    }),
+    [
+      expPushAnim,
+      pushAnimTyping,
+      pushAnimDelete,
+      pushAnimVertical,
+      pushAnimIndent,
+      pushAnimScale,
+      pushAnimBounce,
+      expSplitView,
+    ]
+  );
+
+  const settingsPrefs: EditorSettingsPrefs = useMemo(
+    () => ({
+      typography: typographyPrefs,
+      appearance: appearancePrefs,
+      animation: animationPrefs,
+      cursorMotion: cursorMotionPrefs,
+      smartEditing: smartEditingPrefs,
+      workspace: workspacePrefs,
+      experimental: experimentalPrefs,
+    }),
+    [
+      typographyPrefs,
+      appearancePrefs,
+      animationPrefs,
+      cursorMotionPrefs,
+      smartEditingPrefs,
+      workspacePrefs,
+      experimentalPrefs,
+    ]
+  );
+
+  const updatePref: UpdatePrefFn = useCallback(
+    <G extends SettingsPrefGroup, K extends keyof EditorSettingsPrefs[G]>(
+      group: G,
+      key: K,
+      value: React.SetStateAction<EditorSettingsPrefs[G][K]>
+    ) => {
+      const setters: {
+        [Group in SettingsPrefGroup]: {
+          [Key in keyof EditorSettingsPrefs[Group]]: React.Dispatch<
+            React.SetStateAction<EditorSettingsPrefs[Group][Key]>
+          >;
+        };
+      } = {
+        typography: {
+          fontStyle: setFontStyle,
+          fontSize: setFontSize,
+          lineHeight: setLineHeight,
+          codeBlockLineHeight: setCodeBlockLineHeight,
+        },
+        appearance: {
+          darkMode: setDarkMode,
+          colorPreset: setColorPreset,
+          tableVisualStyle: setTableVisualStyle,
+          codeBlockStyle: setCodeBlockStyle,
+          codeBlockIndent: setCodeBlockIndent,
+          quoteBlockStyle: setQuoteBlockStyle,
+          mdCollapseStyle: setMdCollapseStyle,
+        },
+        animation: {
+          animPreset: setAnimPreset,
+          animStiffness: setAnimStiffness,
+          animDamping: setAnimDamping,
+          animDurationScale: setAnimDurationScale,
+          pageTransitionStyle: setPageTransitionStyle,
+        },
+        cursorMotion: {
+          expSmoothCaret: setExpSmoothCaret,
+          caretStyle: setCaretStyle,
+          expCaretTrail: setExpCaretTrail,
+          expCaretBeacon: setExpCaretBeacon,
+        },
+        smartEditing: {
+          expCnToEnPunctuation: setExpCnToEnPunctuation,
+          cnPunctuationRules: setCnPunctuationRules,
+          expSlashCommand: setExpSlashCommand,
+          expInlineMath: setExpInlineMath,
+          expUrlQuickOpen: setExpUrlQuickOpen,
+          expSelectionBar: setExpSelectionBar,
+          expTableAlign: setExpTableAlign,
+          expWordHighlight: setExpWordHighlight,
+          expSmartPaste: setExpSmartPaste,
+          expCleanCopy: setExpCleanCopy,
+        },
+        workspace: {
+          liveMarkdown: setLiveMarkdown,
+          expTypewriterScroll: setExpTypewriterScroll,
+          expFocusDimming: setExpFocusDimming,
+          showOutlineRail: setShowOutlineRail,
+          zenWidth: setZenWidth,
+          showLineNumbers: setShowLineNumbers,
+          autoPair: setAutoPair,
+          autoPairRules: setAutoPairRules,
+          expKeySound: setExpKeySound,
+          keySoundProfile: setKeySoundProfile,
+          keySoundVolume: setKeySoundVolume,
+        },
+        experimental: {
+          expPushAnim: setExpPushAnim,
+          pushAnimTyping: setPushAnimTyping,
+          pushAnimDelete: setPushAnimDelete,
+          pushAnimVertical: setPushAnimVertical,
+          pushAnimIndent: setPushAnimIndent,
+          pushAnimScale: setPushAnimScale,
+          pushAnimBounce: setPushAnimBounce,
+          expSplitView: setExpSplitView,
+        },
+      };
+      const setter = setters[group][key] as React.Dispatch<
+        React.SetStateAction<EditorSettingsPrefs[G][K]>
+      >;
+      setter(value);
+    },
+    []
+  );
+
   return {
+    settingsPrefs,
+    updatePref,
     tree,
     setTree,
     expandedDirs,
