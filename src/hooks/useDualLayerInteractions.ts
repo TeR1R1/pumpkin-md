@@ -199,7 +199,8 @@ export function useDualLayerInteractions(state: DualLayerMetricsState) {
     getRawOffsetFromVisualPoint,
     saveDocScrollPosition,
     lastPushActionRef,
-    pendingTypingCaretSyncRef
+    pendingTypingCaretSyncRef,
+    activeWorkspaceIdRef,
   } = state;
 
   const handleEditorMouseDown = useCallback(
@@ -781,9 +782,14 @@ export function useDualLayerInteractions(state: DualLayerMetricsState) {
     if (!currentDoc || currentDoc.historyIndex <= 0) return;
     const nextIdx = currentDoc.historyIndex - 1;
     const entry = currentDoc.history[nextIdx];
-    writeDocCache(currentDoc.path, entry.content, {
-      dirty: entry.content !== currentDoc.savedContent,
-    });
+    writeDocCache(
+      currentDoc.path,
+      entry.content,
+      {
+        dirty: entry.content !== currentDoc.savedContent,
+      },
+      activeWorkspaceIdRef.current
+    );
     if (isGeminiHubMode) {
       setHubTab((prev) =>
         prev ? { ...prev, content: entry.content, historyIndex: nextIdx } : prev
@@ -804,9 +810,14 @@ export function useDualLayerInteractions(state: DualLayerMetricsState) {
     if (!currentDoc || currentDoc.historyIndex >= currentDoc.history.length - 1) return;
     const nextIdx = currentDoc.historyIndex + 1;
     const entry = currentDoc.history[nextIdx];
-    writeDocCache(currentDoc.path, entry.content, {
-      dirty: entry.content !== currentDoc.savedContent,
-    });
+    writeDocCache(
+      currentDoc.path,
+      entry.content,
+      {
+        dirty: entry.content !== currentDoc.savedContent,
+      },
+      activeWorkspaceIdRef.current
+    );
     if (isGeminiHubMode) {
       setHubTab((prev) =>
         prev ? { ...prev, content: entry.content, historyIndex: nextIdx } : prev

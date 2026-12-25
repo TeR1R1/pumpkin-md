@@ -103,6 +103,20 @@ import { SelectionToolbar, SelectionBoxRect } from '../components/SelectionToolb
 import { ContextMenuPopover } from '../components/ContextMenuPopover';
 import { SlashCommandMenu, LineHelperChip } from '../components/SlashAndLineHelperPopovers';
 import { TableFloatingToolbar } from '../components/TableFloatingToolbar';
+import {
+  DEFAULT_SERVER_ROOT_PATH,
+  DEFAULT_SERVER_WORKSPACE_ID,
+  PendingPermissionWorkspace,
+  SERVER_WORKSPACE_DESCRIPTOR,
+  ServerWorkspaceProvider,
+  WorkspaceDescriptor,
+  WorkspaceProvider,
+  loadRecentWorkspaces,
+  readWorkspaceJson,
+  readWorkspaceString,
+  writeWorkspaceJson,
+  writeWorkspaceString,
+} from '../workspace';
 
 const NATIVE_TA_VALUE =
   typeof HTMLTextAreaElement !== 'undefined'
@@ -123,19 +137,33 @@ const NATIVE_TA_SET_SEL_RANGE =
 
 
 export function useEditorStateAndPrefs() {
+  // Unified Workspace Provider state (defaults to AI Studio Server Workspace)
+  const [activeWorkspace, setActiveWorkspace] = useState<WorkspaceDescriptor>(() => ({
+    ...SERVER_WORKSPACE_DESCRIPTOR,
+  }));
+  const [recentWorkspaces, setRecentWorkspaces] = useState<WorkspaceDescriptor[]>(() =>
+    loadRecentWorkspaces()
+  );
+  const [pendingPermissionWorkspace, setPendingPermissionWorkspace] =
+    useState<PendingPermissionWorkspace | null>(null);
+  const [isWorkspaceSwitching, setIsWorkspaceSwitching] = useState<boolean>(false);
+  const workspaceProviderRef = useRef<WorkspaceProvider>(new ServerWorkspaceProvider());
+  const activeWorkspaceIdRef = useRef<string>(DEFAULT_SERVER_WORKSPACE_ID);
+  activeWorkspaceIdRef.current = activeWorkspace.id;
+  const hydratedWorkspaceIdRef = useRef<string>(DEFAULT_SERVER_WORKSPACE_ID);
+
   // Workspace file state (Restored from localStorage so preview never resets on chat turns!)
   const [tree, setTree] = useState<FileNode[]>([]);
   const [expandedDirs, setExpandedDirs] = useState<Record<string, boolean>>(() => {
-    try {
-      const saved = localStorage.getItem('teriri_expanded_dirs');
-      return saved ? JSON.parse(saved) : { "/TeRiRi's Home": true };
-    } catch {
-      return { "/TeRiRi's Home": true };
-    }
+    return readWorkspaceJson<Record<string, boolean>>(
+      DEFAULT_SERVER_WORKSPACE_ID,
+      'expanded_dirs',
+      { [DEFAULT_SERVER_ROOT_PATH]: true }
+    );
   });
   const [tabs, setTabs] = useState<OpenFileTab[]>([]);
   const [activeTabPath, setActiveTabPath] = useState<string>(() => {
-    return localStorage.getItem('teriri_active_tab_path') || '';
+    return readWorkspaceString(DEFAULT_SERVER_WORKSPACE_ID, 'active_tab_path', '');
   });
   const [saveState, setSaveState] = useState<'saved' | 'saving' | 'unsaved' | 'synced'>('saved');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -565,18 +593,32 @@ export function useEditorStateAndPrefs() {
   const hubTabRef = useRef<OpenFileTab | null>(hubTab);
   hubTabRef.current = hubTab;
 
-  // Per-document scroll position memory (persisted across tab switches, mode toggles, and page reloads)
+  // Per-document scroll position memory (persisted per workspace across tab switches, mode toggles, and page reloads)
   const docScrollPositionsRef = useRef<Record<string, { editor: number; readable: number }>>(
-    (() => {
-      try {
-        const raw = localStorage.getItem('teriri_doc_scroll_positions');
-        return raw ? JSON.parse(raw) : {};
-      } catch {
-        return {};
-      }
-    })()
+    readWorkspaceJson<Record<string, { editor: number; readable: number }>>(
+      DEFAULT_SERVER_WORKSPACE_ID,
+      'doc_scroll_positions',
+      {}
+    )
   );
   const scrollPosSaveTimerRef = useRef<number | null>(null);
+  const flushScrollPositionsToStorage = useCallback((workspaceId?: string) => {
+    const targetWsId = workspaceId || activeWorkspaceIdRef.current;
+    if (scrollPosSaveTimerRef.current) {
+      window.clearTimeout(scrollPosSaveTimerRef.current);
+      scrollPosSaveTimerRef.current = null;
+    }
+    writeWorkspaceJson(targetWsId, 'doc_scroll_positions', docScrollPositionsRef.current);
+  }, []);
+  const reloadScrollPositionsForWorkspace = useCallback((workspaceId: string) => {
+    if (scrollPosSaveTimerRef.current) {
+      window.clearTimeout(scrollPosSaveTimerRef.current);
+      scrollPosSaveTimerRef.current = null;
+    }
+    docScrollPositionsRef.current = readWorkspaceJson<
+      Record<string, { editor: number; readable: number }>
+    >(workspaceId, 'doc_scroll_positions', {});
+  }, []);
   const saveDocScrollPosition = useCallback(
     (docPath: string | undefined, mode: 'editor' | 'readable', scrollTop: number) => {
       if (!docPath) return;
@@ -587,19 +629,13 @@ export function useEditorStateAndPrefs() {
         ...existing,
         [mode]: clamped,
       };
+      const wsIdForSave = activeWorkspaceIdRef.current;
       if (scrollPosSaveTimerRef.current) {
         window.clearTimeout(scrollPosSaveTimerRef.current);
       }
       scrollPosSaveTimerRef.current = window.setTimeout(() => {
         scrollPosSaveTimerRef.current = null;
-        try {
-          localStorage.setItem(
-            'teriri_doc_scroll_positions',
-            JSON.stringify(docScrollPositionsRef.current)
-          );
-        } catch {
-          // ignore
-        }
+        writeWorkspaceJson(wsIdForSave, 'doc_scroll_positions', docScrollPositionsRef.current);
       }, 280);
     },
     []
@@ -1090,20 +1126,25 @@ export function useEditorStateAndPrefs() {
     localStorage.setItem('teriri_hub_sub_view', hubSubView);
   }, [hubSubView]);
   useEffect(() => {
-    if (activeTabPath) localStorage.setItem('teriri_active_tab_path', activeTabPath);
-  }, [activeTabPath]);
+    if (hydratedWorkspaceIdRef.current !== activeWorkspace.id) return;
+    if (activeTabPath) {
+      writeWorkspaceString(activeWorkspace.id, 'active_tab_path', activeTabPath);
+    }
+  }, [activeTabPath, activeWorkspace.id]);
   const openTabPathsSig = useMemo(
     () => (tabs.length > 0 ? JSON.stringify(tabs.map((t) => t.path)) : ''),
     [tabs]
   );
   useEffect(() => {
+    if (hydratedWorkspaceIdRef.current !== activeWorkspace.id) return;
     if (openTabPathsSig) {
-      localStorage.setItem('teriri_open_tab_paths', openTabPathsSig);
+      writeWorkspaceString(activeWorkspace.id, 'open_tab_paths', openTabPathsSig);
     }
-  }, [openTabPathsSig]);
+  }, [openTabPathsSig, activeWorkspace.id]);
   useEffect(() => {
-    localStorage.setItem('teriri_expanded_dirs', JSON.stringify(expandedDirs));
-  }, [expandedDirs]);
+    if (hydratedWorkspaceIdRef.current !== activeWorkspace.id) return;
+    writeWorkspaceJson(activeWorkspace.id, 'expanded_dirs', expandedDirs);
+  }, [expandedDirs, activeWorkspace.id]);
   useEffect(() => {
     localStorage.setItem('teriri_quick_q_draft', quickQuestionInput);
   }, [quickQuestionInput]);
@@ -1959,8 +2000,21 @@ export function useEditorStateAndPrefs() {
     openTabPathsSig,
     docScrollPositionsRef,
     saveDocScrollPosition,
+    flushScrollPositionsToStorage,
+    reloadScrollPositionsForWorkspace,
     lastPushActionRef,
-    pendingTypingCaretSyncRef
+    pendingTypingCaretSyncRef,
+    activeWorkspace,
+    setActiveWorkspace,
+    recentWorkspaces,
+    setRecentWorkspaces,
+    pendingPermissionWorkspace,
+    setPendingPermissionWorkspace,
+    isWorkspaceSwitching,
+    setIsWorkspaceSwitching,
+    workspaceProviderRef,
+    activeWorkspaceIdRef,
+    hydratedWorkspaceIdRef,
   };
 }
 

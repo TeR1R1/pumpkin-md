@@ -150,6 +150,8 @@ export interface SettingsSharedProps {
   setFindOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setShortcutsOpen: React.Dispatch<React.SetStateAction<boolean>>;
   currentDoc: OpenFileTab | null;
+  activeWorkspaceName?: string;
+  exportWorkspaceZip?: (targetPath?: string) => Promise<void>;
 }
 
 export interface PinContextMenuState {

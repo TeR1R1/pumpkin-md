@@ -123,7 +123,9 @@ export default function App() {
     handleReplaceSingle,
     handleReplaceAll,
     handleDeleteMatchedLines,
-    activeTableInfo
+    activeTableInfo,
+    activeWorkspace,
+    exportWorkspaceZip,
   } = ctx;
 
   const settingsSharedProps = {
@@ -144,6 +146,8 @@ export default function App() {
     setFindOpen,
     setShortcutsOpen,
     currentDoc,
+    activeWorkspaceName: activeWorkspace.name,
+    exportWorkspaceZip,
   };
 
   return (
