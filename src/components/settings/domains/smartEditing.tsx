@@ -1,5 +1,5 @@
 import React from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, type Transition } from 'motion/react';
 import { Cpu, Compass } from 'lucide-react';
 import {
   CN_PUNCTUATION_ITEMS,
@@ -31,7 +31,7 @@ const SELECTION_TABLE_ITEM_IDS = [
 export interface SmartEditingDomainParams {
   smartEditing: SmartEditingPrefs;
   darkMode: boolean;
-  uiSpring: any;
+  uiSpring: Transition;
   updatePref: UpdatePrefFn;
   punctDrawerOpen: boolean;
   setPunctDrawerOpen: React.Dispatch<React.SetStateAction<boolean>>;

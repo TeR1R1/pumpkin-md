@@ -9,6 +9,7 @@ import {
   writeDocCache,
 } from '../utils/docCache';
 import { safeGetItem, safeSetItem, safeSetJSON } from '../utils/safeStorage';
+import { getErrorName } from '../utils/errorHelpers';
 import {
   DEFAULT_SERVER_WORKSPACE_ID,
   FsaDirectoryHandle,
@@ -150,10 +151,24 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     saveDocScrollPosition,
   ]);
 
+  const toastTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = null;
+      }
+    };
+  }, []);
+
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
-    window.clearTimeout((window as any).__teririToastTimer);
-    (window as any).__teririToastTimer = window.setTimeout(() => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      toastTimerRef.current = null;
       setToastMessage(null);
     }, 2400);
   }, [setToastMessage]);
@@ -1247,8 +1262,8 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
       return await mountWorkspaceProvider(provider, {
         toastMessage: `已挂载本地文件夹「${provider.descriptor.name}」`,
       });
-    } catch (err: any) {
-      if (err?.name === 'AbortError') return false;
+    } catch (err: unknown) {
+      if (getErrorName(err) === 'AbortError') return false;
       showToast('打开本地文件夹失败，请检查浏览器目录权限');
       return false;
     }

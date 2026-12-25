@@ -18,7 +18,7 @@ export interface FsaHandleBase {
   readonly name: string;
   queryPermission?: (descriptor?: FsaPermissionDescriptor) => Promise<FsaPermissionState>;
   requestPermission?: (descriptor?: FsaPermissionDescriptor) => Promise<FsaPermissionState>;
-  move?: (...args: any[]) => Promise<void>;
+  move?: (destination: FsaDirectoryHandle | string, newName?: string) => Promise<void>;
 }
 
 export interface FsaFileHandle extends FsaHandleBase {

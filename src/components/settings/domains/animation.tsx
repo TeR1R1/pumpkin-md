@@ -1,3 +1,4 @@
+import type { Transition } from 'motion/react';
 import { Wand2 } from 'lucide-react';
 import { AnimPresetId, PageTransitionStyleId } from '../../../types/editor';
 import { SegmentedControl, SegmentedOption } from '../SegmentedControl';
@@ -27,7 +28,7 @@ const ANIM_SPEED_OPTIONS: readonly SegmentedOption<number>[] = [
 export interface AnimationDomainParams {
   animation: AnimationPrefs;
   darkMode: boolean;
-  uiSpring: any;
+  uiSpring: Transition;
   updatePref: UpdatePrefFn;
 }
 

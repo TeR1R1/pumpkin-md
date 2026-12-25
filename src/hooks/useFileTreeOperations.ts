@@ -73,7 +73,7 @@ export function useFileTreeOperations({
         setExpandedDirs((prev) => ({ ...prev, [fullPath]: true }));
         await fetchTree(false);
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       const errMsg = err instanceof WorkspaceProviderError ? err.message : null;
       showToast(
         creatingItem.type === 'directory'
@@ -134,7 +134,7 @@ export function useFileTreeOperations({
       await fetchTree(false);
       void cloudSync.recordLocalChange(oldPath, 'rename', newPath);
       showToast(`已重命名为 ${newName}`);
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (err instanceof WorkspaceProviderError && err.code === 'CONFLICT') {
         showToast(`重命名失败：目标「${newName}」已存在`);
       } else {
@@ -244,7 +244,7 @@ export function useFileTreeOperations({
       void cloudSync.recordLocalChange(sourcePath, 'rename', newPath);
       const targetFolderName = targetDirPath.split('/').pop() || targetDirPath;
       showToast(`已移动至「${targetFolderName}」`);
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (err instanceof WorkspaceProviderError && err.code === 'CONFLICT') {
         showToast(`移动失败：目标文件夹中已存在「${baseName}」`);
       } else {
@@ -279,7 +279,7 @@ export function useFileTreeOperations({
       await fetchTree(false);
       openFile(copyPath);
       showToast(`已创建副本 ${copyName}`);
-    } catch (err: any) {
+    } catch (err: unknown) {
       const errMsg = err instanceof WorkspaceProviderError ? err.message : null;
       showToast(errMsg ? `创建副本失败：${errMsg}` : '创建副本失败');
     }

@@ -239,8 +239,9 @@ export function createFsUtils(config: ServerConfig): FsUtils {
         let realCurrent: string;
         try {
           realCurrent = await fs.realpath(current);
-        } catch (err: any) {
-          if (lstat.isSymbolicLink() || err?.code === 'ELOOP' || err?.code === 'ENOENT') {
+        } catch (err: unknown) {
+          const code = getErrnoCode(err);
+          if (lstat.isSymbolicLink() || code === 'ELOOP' || code === 'ENOENT') {
             throw new PathSecurityError(
               'Symbolic link target is invalid or outside workspace',
               403
@@ -264,11 +265,11 @@ export function createFsUtils(config: ServerConfig): FsUtils {
         }
         assertSegmentsAllowed(realConfinementRoot, finalRealPath);
         return finalRealPath;
-      } catch (err: any) {
+      } catch (err: unknown) {
         if (err instanceof PathSecurityError) {
           throw err;
         }
-        if (err?.code === 'ENOENT') {
+        if (getErrnoCode(err) === 'ENOENT') {
           const parent = path.dirname(current);
           if (parent === current) {
             throw new PathSecurityError('Invalid path outside workspace', 403);

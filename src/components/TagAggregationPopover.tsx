@@ -1,5 +1,5 @@
 import React from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, motion, type Transition } from 'motion/react';
 import { Hash, X } from 'lucide-react';
 import type { TagGroupInfo } from '../utils/richBlockHelpers';
 
@@ -15,7 +15,7 @@ export const TagAggregationPopover = React.memo(function TagAggregationPopover({
   activeTag: string | null;
   tagList: TagGroupInfo[];
   darkMode: boolean;
-  uiPopoverTransition: any;
+  uiPopoverTransition: Transition;
   onSelectTag: (tag: string) => void;
   onJumpToLine: (line: number) => void;
   onClose: () => void;

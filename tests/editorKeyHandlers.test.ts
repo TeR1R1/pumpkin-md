@@ -9,6 +9,7 @@ import {
   type SlashMenuStateSnapshot,
 } from '../src/hooks/editorKeyHandlers';
 import { DEFAULT_AUTO_PAIR_RULES } from '../src/utils/textHelpers';
+import type { PushActionSnapshot } from '../src/types/editor';
 
 function buildLineIndex(content: string) {
   const lines = content.split('\n');
@@ -77,6 +78,7 @@ function createKeyHarness(opts: HarnessOptions) {
   let findQuery = '';
 
   const ta: EditorTextareaLike = {
+    value: opts.val,
     selectionStart: opts.start,
     selectionEnd: opts.end ?? opts.start,
     selectionDirection: opts.selectionDirection ?? 'none',
@@ -100,7 +102,7 @@ function createKeyHarness(opts: HarnessOptions) {
   };
 
   const desiredCaretXRef = { current: 42 as number | null };
-  const lastPushActionRef = { current: null as any };
+  const lastPushActionRef: { current: PushActionSnapshot | null } = { current: null };
 
   const ctx: EditorKeyHandlerContext<{ id: string }> = {
     e,

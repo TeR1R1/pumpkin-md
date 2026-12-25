@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, motion, type Transition } from 'motion/react';
 import {
   AlertTriangle,
   ExternalLink,
@@ -258,7 +258,7 @@ export function ImageLightboxModal({
   image: LightboxImageState | null;
   onClose: () => void;
   darkMode: boolean;
-  uiPopoverTransition: any;
+  uiPopoverTransition: Transition;
 }) {
   return (
     <AnimatePresence>
@@ -347,7 +347,7 @@ export const EditorRichPreviewDock = React.memo(function EditorRichPreviewDock({
   items: LineRichPreviewItem[];
   docPath?: string;
   darkMode: boolean;
-  uiPopoverTransition: any;
+  uiPopoverTransition: Transition;
   onOpenLightbox?: (img: LightboxImageState) => void;
 }) {
   return (

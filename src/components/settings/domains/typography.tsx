@@ -1,4 +1,4 @@
-import { motion } from 'motion/react';
+import { motion, type Transition } from 'motion/react';
 import { Type, SlidersHorizontal, Minus, Plus } from 'lucide-react';
 import { FontStyleId } from '../../../types/editor';
 import {
@@ -24,7 +24,7 @@ const LINE_HEIGHT_OPTIONS: readonly SegmentedOption<number>[] = [
 export interface TypographyDomainParams {
   typography: TypographyPrefs;
   darkMode: boolean;
-  uiSpring: any;
+  uiSpring: Transition;
   updatePref: UpdatePrefFn;
 }
 

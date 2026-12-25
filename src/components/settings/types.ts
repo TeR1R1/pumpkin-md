@@ -1,4 +1,5 @@
 import React from 'react';
+import type { Transition } from 'motion/react';
 import {
   SlidersHorizontal,
   Type,
@@ -23,6 +24,7 @@ import {
   CaretStyleId,
   SemanticPalette,
   OpenFileTab,
+  PageTransitionVariants,
 } from '../../types/editor';
 import type { CloudSyncController } from '../../hooks/useCloudSync';
 
@@ -148,9 +150,9 @@ export interface SettingsSharedProps {
   setPinnedQuickSettingIds: React.Dispatch<React.SetStateAction<string[]>>;
   togglePinQuickSetting: (settingId: string) => void;
   showToast: (msg: string) => void;
-  pageTransitionVariants?: any;
-  uiPopoverTransition: any;
-  uiSpring: any;
+  pageTransitionVariants?: PageTransitionVariants;
+  uiPopoverTransition: Transition;
+  uiSpring: Transition;
   setFindOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setShortcutsOpen: React.Dispatch<React.SetStateAction<boolean>>;
   currentDoc: OpenFileTab | null;

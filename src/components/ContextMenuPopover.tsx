@@ -1,22 +1,15 @@
 import React from 'react';
-import { motion, AnimatePresence } from 'motion/react';
-import { OpenFileTab, HubSubView } from '../types/editor';
+import { motion, AnimatePresence, type Transition } from 'motion/react';
+import { ContextMenuState, OpenFileTab, HubSubView } from '../types/editor';
 import { stripMarkdownSyntax } from '../utils/textHelpers';
 import { shallowEqualProps } from '../utils/memoHelpers';
-
-interface ContextMenuState {
-  x: number;
-  y: number;
-  hasSelection: boolean;
-  selectedText: string;
-}
 
 interface ContextMenuPopoverProps {
   contextMenu: ContextMenuState | null;
   setContextMenu: React.Dispatch<React.SetStateAction<ContextMenuState | null>>;
   currentDoc: OpenFileTab | null;
   darkMode: boolean;
-  uiPopoverTransition: any;
+  uiPopoverTransition: Transition;
   textareaRef: React.RefObject<HTMLTextAreaElement | null>;
   cursorLine: number;
   wrapEditorSelection: (prefix: string, suffix?: string) => void;

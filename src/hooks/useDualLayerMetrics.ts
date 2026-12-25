@@ -3,6 +3,7 @@ import React, { useEffect, useCallback } from 'react';
 import { GEMINI_HUB_PATH } from '../constants/themes';
 import type { SelectionBoxRect } from '../components/SelectionToolbar';
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
+import type { EditorTextareaLike } from './editorKeyHandlers';
 
 export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
   const {
@@ -387,7 +388,7 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
 
   const updateCursorAndSelectionMetrics = useCallback(
     (
-      ta: HTMLTextAreaElement,
+      ta: EditorTextareaLike,
       isTypingEvent = false,
       shouldEnsureCaretVisible = false
     ) => {

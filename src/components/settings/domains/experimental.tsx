@@ -1,4 +1,4 @@
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, type Transition } from 'motion/react';
 import { Sparkles } from 'lucide-react';
 import { SegmentedControl, SegmentedOption } from '../SegmentedControl';
 import {
@@ -25,7 +25,7 @@ const EXPERIMENTAL_ITEM_IDS = ['item:push-anim', 'item:split-view'];
 export interface ExperimentalDomainParams {
   experimental: ExperimentalPrefs;
   darkMode: boolean;
-  uiSpring: any;
+  uiSpring: Transition;
   updatePref: UpdatePrefFn;
 }
 

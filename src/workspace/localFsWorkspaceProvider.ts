@@ -1,4 +1,5 @@
 import type { FileNode } from '../types/editor';
+import { getErrorMessage, getErrorName } from '../utils/errorHelpers';
 import {
   FsaDirectoryHandle,
   FsaFileHandle,
@@ -204,10 +205,10 @@ export class LocalFsWorkspaceProvider implements WorkspaceProvider {
         mtimeMs: file.lastModified || Date.now(),
         size: file.size,
       };
-    } catch (err: any) {
+    } catch (err: unknown) {
       throw new WorkspaceProviderError(
-        err?.message || '读取本地文件失败',
-        err?.name === 'NotFoundError' ? 'NOT_FOUND' : 'IO_ERROR'
+        getErrorMessage(err, '读取本地文件失败'),
+        getErrorName(err) === 'NotFoundError' ? 'NOT_FOUND' : 'IO_ERROR'
       );
     }
   }

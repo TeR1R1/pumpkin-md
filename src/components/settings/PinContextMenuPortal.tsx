@@ -1,6 +1,6 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, type Transition } from 'motion/react';
 import { Pin, PinOff, RotateCcw, Check, LayoutTemplate } from 'lucide-react';
 import { DEFAULT_PINNED_QUICK_SETTING_IDS, PinContextMenuState } from './types';
 
@@ -9,7 +9,7 @@ export interface PinContextMenuPortalProps {
   ctxMenu: PinContextMenuState | null;
   onClose: () => void;
   darkMode: boolean;
-  uiPopoverTransition: any;
+  uiPopoverTransition: Transition;
   pinnedQuickSettingIds: string[];
   setPinnedQuickSettingIds: React.Dispatch<React.SetStateAction<string[]>>;
   togglePinQuickSetting: (settingId: string) => void;

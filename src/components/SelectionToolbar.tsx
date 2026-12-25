@@ -1,5 +1,5 @@
 import React, { useRef, useState, useLayoutEffect } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, type Transition } from 'motion/react';
 import {
   CheckSquare,
   Copy,
@@ -10,7 +10,7 @@ import {
   Heading2,
   Quote,
 } from 'lucide-react';
-import { OpenFileTab, HubSubView } from '../types/editor';
+import { ContextMenuState, OpenFileTab, HubSubView } from '../types/editor';
 import { stripMarkdownSyntax } from '../utils/textHelpers';
 import { useMotionConfig } from '../contexts/MotionConfigContext';
 import { shallowEqualProps } from '../utils/memoHelpers';
@@ -34,15 +34,10 @@ interface SelectionToolbarProps {
   };
   selectionPopupPos: SelectionBoxRect | null;
   setSelectionPopupPos: React.Dispatch<React.SetStateAction<SelectionBoxRect | null>>;
-  contextMenu: {
-    x: number;
-    y: number;
-    hasSelection: boolean;
-    selectedText: string;
-  } | null;
+  contextMenu: ContextMenuState | null;
   currentDoc: OpenFileTab | null;
   darkMode: boolean;
-  uiPopoverTransition: any;
+  uiPopoverTransition: Transition;
   wrapEditorSelection: (prefix: string, suffix?: string) => void;
   cycleLineHeading: () => void;
   toggleLineTaskList: () => void;

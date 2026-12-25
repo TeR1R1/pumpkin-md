@@ -1,5 +1,5 @@
 import React from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, type Transition } from 'motion/react';
 import {
   AlignLeft,
   AlignCenter,
@@ -19,7 +19,7 @@ interface TableFloatingToolbarProps {
   anchorPos: { top: number; left: number } | null;
   tableInfo: ActiveTableInfo | null;
   darkMode: boolean;
-  uiPopoverTransition?: any;
+  uiPopoverTransition?: Transition;
   tableVisualStyle: TableVisualStyleId;
   setTableVisualStyle: React.Dispatch<React.SetStateAction<TableVisualStyleId>>;
   onSetColumnAlign: (align: TableColumnAlign) => void;

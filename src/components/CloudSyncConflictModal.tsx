@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, motion, type Transition } from 'motion/react';
 import {
   AlertTriangle,
   X,
@@ -19,7 +19,7 @@ interface CloudSyncConflictModalProps {
   conflicts: SyncConflictItem[];
   onResolve: (conflictId: string, resolution: SyncConflictResolution) => Promise<void>;
   darkMode: boolean;
-  uiPopoverTransition: any;
+  uiPopoverTransition: Transition;
 }
 
 interface DiffSummary {

@@ -1,3 +1,4 @@
+import type { Transition } from 'motion/react';
 import { Palette, LayoutTemplate } from 'lucide-react';
 import {
   ColorPresetId,
@@ -56,7 +57,7 @@ export interface AppearanceDomainParams {
   appearance: AppearancePrefs;
   codeBlockLineHeight: number;
   activePalette: SemanticPalette;
-  uiSpring: any;
+  uiSpring: Transition;
   updatePref: UpdatePrefFn;
 }
 

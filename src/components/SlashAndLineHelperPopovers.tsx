@@ -1,6 +1,6 @@
 import React from 'react';
-import { motion, AnimatePresence } from 'motion/react';
-import { OpenFileTab } from '../types/editor';
+import { motion, AnimatePresence, type Transition } from 'motion/react';
+import { ContextMenuState, OpenFileTab } from '../types/editor';
 import { shallowEqualProps } from '../utils/memoHelpers';
 
 export interface SlashCommandItem {
@@ -38,7 +38,7 @@ interface SlashCommandMenuProps {
   filteredSlashItems: SlashCommandItem[];
   currentDoc: OpenFileTab | null;
   darkMode: boolean;
-  uiPopoverTransition: any;
+  uiPopoverTransition: Transition;
   executeSlashCommand: (item: SlashCommandItem) => void;
 }
 
@@ -126,10 +126,10 @@ interface LineHelperChipProps {
   editorFocused: boolean;
   currentLineHelperAction: LineHelperAction | null;
   selectionRangeText: string;
-  contextMenu: any;
+  contextMenu: ContextMenuState | null;
   currentDoc: OpenFileTab | null;
   darkMode: boolean;
-  uiPopoverTransition: any;
+  uiPopoverTransition: Transition;
   textareaRef: React.RefObject<HTMLTextAreaElement | null>;
   applyEditorEdit: (
     nextContent: string,

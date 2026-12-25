@@ -127,10 +127,10 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
 
   return (
     <motion.main
-      variants={pageTransitionVariants}
-      initial="initial"
-      animate="animate"
-      exit="exit"
+      initial={pageTransitionVariants?.initial}
+      animate={pageTransitionVariants?.animate}
+      exit={pageTransitionVariants?.exit}
+      transition={pageTransitionVariants?.transition}
       className="flex-1 h-full flex flex-col min-w-0 overflow-hidden select-none px-6 pb-4"
     >
       <div

@@ -1,4 +1,5 @@
 import type React from 'react';
+import type { PushActionSnapshot } from '../../types/editor';
 
 export interface EditorKeyEventLike {
   key: string;
@@ -12,6 +13,7 @@ export interface EditorKeyEventLike {
 }
 
 export interface EditorTextareaLike {
+  value: string;
   selectionStart: number;
   selectionEnd: number;
   selectionDirection: 'forward' | 'backward' | 'none' | null;
@@ -75,7 +77,7 @@ export interface EditorKeyHandlerContext<TSlashItem = unknown> {
 
   // Refs
   desiredCaretXRef: React.MutableRefObject<number | null>;
-  lastPushActionRef: React.MutableRefObject<any>;
+  lastPushActionRef: React.MutableRefObject<PushActionSnapshot | null>;
   editorScrollRef: React.MutableRefObject<{
     clientHeight: number;
     scrollTop: number;
@@ -90,7 +92,7 @@ export interface EditorKeyHandlerContext<TSlashItem = unknown> {
     immediateCursorRestore?: boolean
   ) => void;
   updateCursorAndSelectionMetrics: (
-    ta: any,
+    ta: EditorTextareaLike,
     updatePopup?: boolean,
     triggerActivity?: boolean
   ) => void;
