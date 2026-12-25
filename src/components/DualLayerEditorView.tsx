@@ -884,6 +884,17 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
           );
 });
 
+const SPLIT_SIDEBAR_VIRTUAL_THRESHOLD = 260;
+const SPLIT_SIDEBAR_VIRTUAL_OVERSCAN = 55;
+
+function resolveSplitReferenceDoc(
+  ctx: Pick<AppControllerState, 'splitViewPath' | 'hubTab' | 'tabs'>
+): OpenFileTab | undefined {
+  return ctx.splitViewPath === GEMINI_HUB_PATH
+    ? ctx.hubTab ?? undefined
+    : ctx.tabs.find((t) => t.path === ctx.splitViewPath);
+}
+
 export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
   ctx,
 }: {
@@ -910,6 +921,197 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
     fontClass
   } = ctx;
 
+  const sidebarFontSize = Math.max(13, fontSize - 2);
+  const estimatedLineHeightPx = Math.max(1, sidebarFontSize * lineHeight);
+
+  const refDoc = useMemo(
+    () => resolveSplitReferenceDoc({ splitViewPath, hubTab, tabs }),
+    [splitViewPath, hubTab, tabs]
+  );
+  const refDocContent = refDoc?.content;
+
+  const refLines = useMemo(
+    () => (refDocContent !== undefined ? refDocContent.split('\n') : []),
+    [refDocContent]
+  );
+
+  const refBlockMeta = useMemo(
+    () => (refLines.length > 0 ? computeDocumentBlockMeta(refLines, false) : undefined),
+    [refLines]
+  );
+
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const scrollRafRef = useRef<number | null>(null);
+  const prevSplitResetKeyRef = useRef<string>('');
+  const [viewportRange, setViewportRange] = useState<{ start: number; end: number }>({
+    start: 0,
+    end: 200,
+  });
+
+  const syncViewportRange = useCallback(
+    (forceReset = false) => {
+      const totalLines = refLines.length;
+      if (totalLines === 0) return;
+
+      if (totalLines <= SPLIT_SIDEBAR_VIRTUAL_THRESHOLD) {
+        setViewportRange((prev) =>
+          prev.start === 0 && prev.end >= totalLines - 1
+            ? prev
+            : { start: 0, end: Math.max(200, totalLines - 1) }
+        );
+        return;
+      }
+
+      const scrollEl = scrollContainerRef.current;
+      const scrollTop = forceReset
+        ? 0
+        : Math.max(0, (scrollEl?.scrollTop ?? 0) - 12);
+      const viewportH =
+        scrollEl?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 800);
+
+      const visStart = Math.max(
+        0,
+        Math.min(totalLines - 1, Math.floor(scrollTop / estimatedLineHeightPx))
+      );
+      const visEnd = Math.min(
+        totalLines - 1,
+        Math.max(visStart + 15, Math.ceil((scrollTop + viewportH) / estimatedLineHeightPx))
+      );
+
+      const nextStart = Math.max(0, visStart - SPLIT_SIDEBAR_VIRTUAL_OVERSCAN);
+      const nextEnd = Math.min(totalLines - 1, visEnd + SPLIT_SIDEBAR_VIRTUAL_OVERSCAN);
+
+      setViewportRange((prev) => {
+        if (
+          !forceReset &&
+          visStart >= prev.start + 16 &&
+          visEnd <= prev.end - 16 &&
+          Math.abs(prev.start - nextStart) < 28 &&
+          Math.abs(prev.end - nextEnd) < 28
+        ) {
+          return prev;
+        }
+        if (prev.start === nextStart && prev.end === nextEnd) {
+          return prev;
+        }
+        return { start: nextStart, end: nextEnd };
+      });
+    },
+    [refLines.length, estimatedLineHeightPx]
+  );
+
+  const handleSidebarScroll = useCallback(() => {
+    if (scrollRafRef.current === null) {
+      scrollRafRef.current = requestAnimationFrame(() => {
+        scrollRafRef.current = null;
+        syncViewportRange(false);
+      });
+    }
+  }, [syncViewportRange]);
+
+  useEffect(() => {
+    return () => {
+      if (scrollRafRef.current !== null) {
+        cancelAnimationFrame(scrollRafRef.current);
+        scrollRafRef.current = null;
+      }
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!expSplitView) {
+      prevSplitResetKeyRef.current = '';
+      return;
+    }
+    const shouldReset = prevSplitResetKeyRef.current !== splitViewPath;
+    prevSplitResetKeyRef.current = splitViewPath;
+    if (shouldReset && scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTop = 0;
+    }
+    syncViewportRange(shouldReset);
+  }, [expSplitView, splitViewPath, syncViewportRange]);
+
+  const renderedRefContent = useMemo(() => {
+    if (!expSplitView || refDocContent === undefined) {
+      return null;
+    }
+    const totalLines = refLines.length;
+    const isVirtualized = totalLines > SPLIT_SIDEBAR_VIRTUAL_THRESHOLD;
+    let vStart = isVirtualized
+      ? Math.max(0, Math.min(totalLines - 1, viewportRange.start))
+      : 0;
+    const vEnd = isVirtualized
+      ? Math.max(vStart, Math.min(totalLines - 1, viewportRange.end))
+      : totalLines - 1;
+
+    if (liveMarkdown && isVirtualized && refBlockMeta) {
+      const startCodeMeta = refBlockMeta.codeBlockMetaMap.get(vStart);
+      if (startCodeMeta && startCodeMeta.startLine < vStart) {
+        vStart = startCodeMeta.startLine;
+      }
+    }
+
+    const topSpacerPx = isVirtualized ? vStart * estimatedLineHeightPx : 0;
+    const bottomSpacerPx = isVirtualized
+      ? Math.max(0, (totalLines - 1 - vEnd) * estimatedLineHeightPx)
+      : 0;
+
+    return liveMarkdown
+      ? renderRichLiveMarkdown(
+          refDocContent,
+          activePalette,
+          darkMode,
+          undefined,
+          false,
+          undefined,
+          tableVisualStyle,
+          codeBlockStyle,
+          quoteBlockStyle,
+          refLines,
+          vStart,
+          vEnd,
+          topSpacerPx,
+          bottomSpacerPx
+        )
+      : renderSemanticHighlightedDocument(
+          refDocContent,
+          activePalette,
+          -1,
+          -1,
+          false,
+          false,
+          undefined,
+          darkMode,
+          false,
+          false,
+          sidebarFontSize,
+          tableVisualStyle,
+          codeBlockStyle,
+          quoteBlockStyle,
+          refLines,
+          refBlockMeta,
+          vStart,
+          vEnd,
+          topSpacerPx,
+          bottomSpacerPx
+        );
+  }, [
+    expSplitView,
+    refDocContent,
+    refLines,
+    refBlockMeta,
+    liveMarkdown,
+    activePalette,
+    darkMode,
+    sidebarFontSize,
+    estimatedLineHeightPx,
+    tableVisualStyle,
+    codeBlockStyle,
+    quoteBlockStyle,
+    viewportRange.start,
+    viewportRange.end,
+  ]);
+
   return (
         <AnimatePresence initial={false}>
           {expSplitView && (
@@ -932,10 +1134,7 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
                     onChange={(e) => {
                       const nextP = e.target.value;
                       setSplitViewPath(nextP);
-                      if (
-                        nextP !== GEMINI_HUB_PATH &&
-                        !tabs.some((t) => t.path === nextP)
-                      ) {
+                      if (nextP !== GEMINI_HUB_PATH) {
                         openFile(nextP, false);
                       }
                     }}
@@ -962,47 +1161,21 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
                 </button>
               </div>
               <div
+                ref={scrollContainerRef}
+                onScroll={handleSidebarScroll}
                 style={{
-                  fontSize: `${Math.max(13, fontSize - 2)}px`,
+                  fontSize: `${sidebarFontSize}px`,
                   lineHeight: lineHeight,
                 }}
                 className={`flex-1 overflow-y-auto px-6 pt-3 pb-24 select-text whitespace-pre-wrap break-words ${fontClass}`}
               >
-                {(() => {
-                  const refDoc =
-                    splitViewPath === GEMINI_HUB_PATH
-                      ? hubTab
-                      : tabs.find((t) => t.path === splitViewPath);
-                  if (!refDoc) {
-                    return (
-                      <div className="text-xs text-[#8E918F]">
-                        正在读取对照文档...
-                      </div>
-                    );
-                  }
-                  return liveMarkdown
-                    ? renderRichLiveMarkdown(
-                        refDoc.content,
-                        activePalette,
-                        darkMode,
-                        undefined,
-                        false,
-                        undefined,
-                        tableVisualStyle,
-                        codeBlockStyle,
-                        quoteBlockStyle
-                      )
-                    : renderSemanticHighlightedDocument(
-                        refDoc.content,
-                        activePalette,
-                        -1,
-                        -1,
-                        false,
-                        false,
-                        undefined,
-                        darkMode
-                      );
-                })()}
+                {!refDoc ? (
+                  <div className="text-xs text-[#8E918F]">
+                    正在读取对照文档...
+                  </div>
+                ) : (
+                  renderedRefContent
+                )}
               </div>
             </motion.aside>
           )}
@@ -1011,20 +1184,31 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
 }, (prev, next) => {
   const a = prev.ctx;
   const b = next.ctx;
-  return (
-    a.expSplitView === b.expSplitView &&
-    a.splitViewPath === b.splitViewPath &&
-    a.regularFilesList === b.regularFilesList &&
-    a.tabs === b.tabs &&
-    a.darkMode === b.darkMode &&
-    a.fontSize === b.fontSize &&
-    a.lineHeight === b.lineHeight &&
-    a.fontClass === b.fontClass &&
-    a.activePalette === b.activePalette &&
-    a.tableVisualStyle === b.tableVisualStyle &&
-    a.codeBlockStyle === b.codeBlockStyle &&
-    a.quoteBlockStyle === b.quoteBlockStyle
-  );
+  if (!a.expSplitView && !b.expSplitView) {
+    return true;
+  }
+  if (
+    a.expSplitView !== b.expSplitView ||
+    a.splitViewPath !== b.splitViewPath ||
+    a.liveMarkdown !== b.liveMarkdown ||
+    a.regularFilesList !== b.regularFilesList ||
+    a.darkMode !== b.darkMode ||
+    a.fontSize !== b.fontSize ||
+    a.lineHeight !== b.lineHeight ||
+    a.fontClass !== b.fontClass ||
+    a.activePalette !== b.activePalette ||
+    a.tableVisualStyle !== b.tableVisualStyle ||
+    a.codeBlockStyle !== b.codeBlockStyle ||
+    a.quoteBlockStyle !== b.quoteBlockStyle
+  ) {
+    return false;
+  }
+  const aDoc = resolveSplitReferenceDoc(a);
+  const bDoc = resolveSplitReferenceDoc(b);
+  if (Boolean(aDoc) !== Boolean(bDoc)) {
+    return false;
+  }
+  return aDoc?.content === bDoc?.content;
 });
 
 export const DocumentLoadingOverlay = React.memo(function DocumentLoadingOverlay({
