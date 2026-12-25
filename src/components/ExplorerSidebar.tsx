@@ -813,8 +813,6 @@ export const FloatingExplorerPopover = React.memo(function FloatingExplorerPopov
     setExplorerPinned,
     setCreatingItem,
     uiPopoverTransition,
-    showToast,
-    fetchTree,
   } = slice;
 
   const {

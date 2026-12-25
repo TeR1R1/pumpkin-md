@@ -1,4 +1,3 @@
-import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { MousePointerClick } from 'lucide-react';
 import { CaretStyleId } from '../../../types/editor';

@@ -1,119 +1,23 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { motion, AnimatePresence, Reorder } from 'motion/react';
-import {
-  Folder,
-  FolderOpen,
-  FileText,
-  FilePlus,
-  FolderPlus,
-  Trash2,
-  Edit3,
-  Copy,
-  Check,
-  Search,
-  ChevronRight,
-  ChevronDown,
-  RefreshCw,
-  Download,
-  Keyboard,
-  X,
-  Plus,
-  Minus,
-  SlidersHorizontal,
-  Sparkles,
-  Pin,
-  PinOff,
-  Palette,
-  Type,
-  MessageSquarePlus,
-  Bot,
-  CornerDownRight,
-  Archive,
-  CheckCircle2,
-  Clock,
-  Layers,
-  Wand2,
-  Send,
-  Compass,
-} from 'lucide-react';
+import React, { useEffect, useRef, useCallback, useMemo } from 'react';
 
-import {
-  FileNode,
-  HistoryEntry,
-  OpenFileTab,
-  OutlineItem,
-  HubBlock,
-  FontStyleId,
-  ColorPresetId,
-  HubSubView,
-  AnimPresetId,
-  PageTransitionStyleId,
-  MdCollapseStyleId,
-  KeySoundProfileId,
-  TableVisualStyleId,
-  CodeBlockStyleId,
-  QuoteBlockStyleId,
-  TableColumnAlign,
-  CaretStyleId,
-  SemanticPalette,
-} from '../types/editor';
-import {
-  GEMINI_HUB_PATH,
-  MAC_SPRING,
-  MAC_POPOVER_TRANSITION,
-  AGENT_PERSONAS,
-  PAIR_MAP,
-} from '../constants/themes';
-import { getActivePalette, getFontClass } from '../theme';
-import { playKeySound, resetKeySoundTimer } from '../utils/soundEngine';
+import type { HistoryEntry } from '../types/editor';
+import { GEMINI_HUB_PATH, PAIR_MAP } from '../constants/themes';
+import { playKeySound } from '../utils/soundEngine';
 import { writeDocCache } from '../utils/docCache';
 import {
   stripMarkdownSyntax,
   isAutoPairCharEnabled,
   convertChinesePunctuationToEnglish,
   evaluateInlineMathExpression,
-  applySmartTabIndentation,
-  resequenceOrderedListAroundLine,
-  isMarkdownTableLine,
-  navigateAndFormatMarkdownTable,
-  getActiveTableInfo,
-  setTableColumnAlignment,
-  insertTableRow,
-  deleteTableRow,
-  insertTableColumn,
-  deleteTableColumn,
-  parseHubBlocks,
 } from '../utils/textHelpers';
-import {
-  renderSemanticHighlightedDocument,
-  renderRichLiveMarkdown,
-  computeDocumentBlockMeta,
-  MacSwitch,
-} from '../utils/markdownRenderer';
-import { ShortcutsModal, ZapIcon } from '../components/ShortcutsModal';
-import { GeminiQuickMenuPopover } from '../components/GeminiQuickMenuPopover';
-import { SettingsPopover } from '../components/SettingsPopover';
-import { FindReplaceBar } from '../components/FindReplaceBar';
-import { SelectionToolbar, SelectionBoxRect } from '../components/SelectionToolbar';
-import { ContextMenuPopover } from '../components/ContextMenuPopover';
-import { SlashCommandMenu, LineHelperChip } from '../components/SlashAndLineHelperPopovers';
-import { TableFloatingToolbar } from '../components/TableFloatingToolbar';
 
 const NATIVE_TA_VALUE =
   typeof HTMLTextAreaElement !== 'undefined'
     ? Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')
     : undefined;
-const NATIVE_TA_SEL_START =
-  typeof HTMLTextAreaElement !== 'undefined'
-    ? Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'selectionStart')
-    : undefined;
 const NATIVE_TA_SEL_END =
   typeof HTMLTextAreaElement !== 'undefined'
     ? Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'selectionEnd')
-    : undefined;
-const NATIVE_TA_SET_SEL_RANGE =
-  typeof HTMLTextAreaElement !== 'undefined'
-    ? HTMLTextAreaElement.prototype.setSelectionRange
     : undefined;
 
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
@@ -158,7 +62,6 @@ export function useDualLayerInteractions({
     expCnToEnPunctuation,
     cnPunctuationRules,
     setExplorerPopoverOpen,
-    setControlCenterOpen,
     setFindOpen,
     setReplaceOpen,
     cursorLine,
@@ -174,9 +77,7 @@ export function useDualLayerInteractions({
     setContextMenu,
     slashMenuState,
     setSlashMenuState,
-    hoveringCheckbox,
     setHoveringCheckbox,
-    hoveringCodeCopy,
     setHoveringCodeCopy,
     visualCaretRect,
     setFindQuery,
@@ -230,8 +131,6 @@ export function useDualLayerInteractions({
     measureSingleLineCaretRect,
     updateCursorAndSelectionMetrics,
     findHoverTargetsAtClientPoint,
-    findTaskLineAtMouseEvent,
-    findCodeCopyBlockAtMouseEvent,
     getRawOffsetFromVisualPoint,
   } = metrics;
 
@@ -911,7 +810,6 @@ export function useDualLayerInteractions({
           startLastNl = i;
         }
       }
-      const startCol = selStart - startLastNl;
 
       let endLine = startLine;
       let endLastNl = startLastNl;

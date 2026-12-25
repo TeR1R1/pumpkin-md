@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { MotionConfigProvider } from './contexts/MotionConfigContext';
 import {

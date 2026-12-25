@@ -79,7 +79,6 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     localStorageDebounceTimerRef,
     tabsRef,
     hubTabRef,
-    expSplitView,
     setExpSplitView,
     focusMode,
     setFocusMode,

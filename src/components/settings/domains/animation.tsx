@@ -1,4 +1,3 @@
-import React from 'react';
 import { Wand2 } from 'lucide-react';
 import { AnimPresetId, PageTransitionStyleId } from '../../../types/editor';
 import { SegmentedControl, SegmentedOption } from '../SegmentedControl';
