@@ -9,7 +9,11 @@ import {
   PORT,
   WORKSPACE_ROOT,
 } from './server/config';
-import { ensureHomeDirectory, startMirrorWatcher } from './server/mirrorReconciler';
+import {
+  ensureHomeDirectory,
+  flushMirrorStateToTmp,
+  startMirrorWatcher,
+} from './server/mirrorReconciler';
 import {
   apiErrorMiddleware,
   apiNotFoundMiddleware,
@@ -62,8 +66,29 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const httpServer = app.listen(PORT, '0.0.0.0', () => {
     console.log(`Workspace Text Editor running at http://0.0.0.0:${PORT}`);
+  });
+
+  let shuttingDown = false;
+  const handleShutdown = async () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    httpServer.close();
+    try {
+      await flushMirrorStateToTmp();
+    } catch {
+      // ignore shutdown flush errors
+    } finally {
+      process.exit(0);
+    }
+  };
+
+  process.once('SIGINT', () => {
+    void handleShutdown();
+  });
+  process.once('SIGTERM', () => {
+    void handleShutdown();
   });
 }
 

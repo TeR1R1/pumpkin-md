@@ -166,6 +166,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     caretTrail,
     caretBeaconPulses,
     visualSelectionRects,
+    undoSpotlight,
     isScrolling,
     viewportLineRange,
     textareaRef,
@@ -840,6 +841,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
                     visualCaretRect={visualCaretRect}
                     caretBeaconPulses={caretBeaconPulses}
                     caretTrail={caretTrail}
+                    undoSpotlight={undoSpotlight}
                     darkMode={darkMode}
                     expCaretBeacon={expCaretBeacon}
                     expCaretTrail={expCaretTrail}

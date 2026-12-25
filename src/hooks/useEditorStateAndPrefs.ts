@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { motion, AnimatePresence, Reorder } from 'motion/react';
+import { usePrefersReducedMotion } from '../contexts/MotionConfigContext';
 import {
   Folder,
   FolderOpen,
@@ -56,6 +57,8 @@ import {
   TableColumnAlign,
   CaretStyleId,
   SemanticPalette,
+  CommandPaletteMode,
+  PendingLocationJump,
 } from '../types/editor';
 import {
   GEMINI_HUB_PATH,
@@ -411,6 +414,21 @@ export function useEditorStateAndPrefs() {
   const [findOpen, setFindOpen] = useState<boolean>(false);
   const [replaceOpen, setReplaceOpen] = useState<boolean>(false);
   const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState<boolean>(false);
+  const [commandPaletteMode, setCommandPaletteMode] = useState<CommandPaletteMode>('files');
+  const [recentFilePaths, setRecentFilePaths] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('teriri_recent_files_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed.filter((x) => typeof x === 'string');
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  });
+  const [pendingLocationJump, setPendingLocationJump] = useState<PendingLocationJump | null>(null);
 
   // Cursor & Selection metrics
   const [cursorLine, setCursorLine] = useState<number>(1);
@@ -460,6 +478,11 @@ export function useEditorStateAndPrefs() {
   const [tableToolbarAnchor, setTableToolbarAnchor] = useState<{
     left: number;
     top: number;
+  } | null>(null);
+  const [undoSpotlight, setUndoSpotlight] = useState<{
+    id: number;
+    top: number;
+    height: number;
   } | null>(null);
 
   // Find / Replace inputs
@@ -620,9 +643,12 @@ export function useEditorStateAndPrefs() {
   } | null>(null);
   const pendingTypingCaretSyncRef = useRef<boolean>(false);
 
-  // Dynamic Framer Motion transition objects derived from user settings
+  const prefersReducedMotion = usePrefersReducedMotion();
+  const reducedMotion = animPreset === 'minimal' || prefersReducedMotion;
+
+  // Dynamic Framer Motion transition objects derived from user settings & OS reduced-motion preference
   const uiSpring = useMemo(() => {
-    if (animPreset === 'minimal') {
+    if (reducedMotion) {
       return { type: 'tween' as const, duration: 0.01 };
     }
     if (animPreset === 'smooth') {
@@ -646,10 +672,10 @@ export function useEditorStateAndPrefs() {
       damping: animDamping,
       mass: Number((0.4 * animDurationScale).toFixed(2)),
     };
-  }, [animPreset, animStiffness, animDamping, animDurationScale]);
+  }, [reducedMotion, animPreset, animStiffness, animDamping, animDurationScale]);
 
   const uiPopoverTransition = useMemo(() => {
-    if (animPreset === 'minimal') {
+    if (reducedMotion) {
       return { type: 'tween' as const, duration: 0.01 };
     }
     return {
@@ -657,15 +683,23 @@ export function useEditorStateAndPrefs() {
       ease: [0.16, 1, 0.3, 1] as [number, number, number, number],
       duration: Number((0.12 * animDurationScale).toFixed(3)),
     };
-  }, [animPreset, animDurationScale]);
+  }, [reducedMotion, animDurationScale]);
 
   const pageTransitionVariants = useMemo(() => {
-    const dur = animPreset === 'minimal' ? 0.01 : Number((0.16 * animDurationScale).toFixed(3));
+    const dur = reducedMotion ? 0.01 : Number((0.16 * animDurationScale).toFixed(3));
     const trans =
-      animPreset === 'spring'
+      !reducedMotion && animPreset === 'spring'
         ? { type: 'spring' as const, stiffness: animStiffness, damping: animDamping, mass: 0.42 }
         : { type: 'tween' as const, duration: dur, ease: [0.22, 1, 0.36, 1] as [number, number, number, number] };
 
+    if (reducedMotion) {
+      return {
+        initial: { opacity: 0, scale: 1, y: 0, filter: 'blur(0px)' },
+        animate: { opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' },
+        exit: { opacity: 0, scale: 1, y: 0, filter: 'blur(0px)' },
+        transition: trans,
+      };
+    }
     if (pageTransitionStyle === 'scale') {
       return {
         initial: { opacity: 0, scale: 0.965, y: 0, filter: 'blur(0px)' },
@@ -697,13 +731,12 @@ export function useEditorStateAndPrefs() {
       exit: { opacity: 0, y: -6, scale: 0.995, filter: 'blur(0px)' },
       transition: trans,
     };
-  }, [animPreset, animStiffness, animDamping, animDurationScale, pageTransitionStyle]);
+  }, [reducedMotion, animPreset, animStiffness, animDamping, animDurationScale, pageTransitionStyle]);
 
   // Sync CSS custom properties for Live Markdown syntax collapse animation
   useEffect(() => {
     const root = document.documentElement;
-    const morphMs =
-      animPreset === 'minimal' ? 0 : Math.round(160 * animDurationScale);
+    const morphMs = reducedMotion ? 0 : Math.round(160 * animDurationScale);
     root.style.setProperty('--md-morph-ms', `${morphMs}ms`);
     root.style.setProperty(
       '--md-morph-ease',
@@ -713,7 +746,7 @@ export function useEditorStateAndPrefs() {
       '--md-collapse-scale',
       mdCollapseStyle === 'scale' ? '0' : '0.88'
     );
-  }, [animPreset, animDurationScale, mdCollapseStyle]);
+  }, [reducedMotion, animDurationScale, mdCollapseStyle]);
 
   // Currently active document (either the special Gemini Hub file when in Hub mode, or the active note tab)
   const currentDoc = useMemo(() => {
@@ -1064,6 +1097,18 @@ export function useEditorStateAndPrefs() {
   }, [codeBlockLineHeight]);
   useEffect(() => {
     localStorage.setItem('teriri_font_style', fontStyle);
+    if (
+      fontStyle === 'serif' &&
+      typeof document !== 'undefined' &&
+      !document.getElementById('teriri-noto-serif-sc-font')
+    ) {
+      const link = document.createElement('link');
+      link.id = 'teriri-noto-serif-sc-font';
+      link.rel = 'stylesheet';
+      link.href =
+        'https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;500;600&display=swap';
+      document.head.appendChild(link);
+    }
   }, [fontStyle]);
   useEffect(() => {
     localStorage.setItem('teriri_color_preset', colorPreset);
@@ -1853,6 +1898,14 @@ export function useEditorStateAndPrefs() {
     setReplaceOpen,
     shortcutsOpen,
     setShortcutsOpen,
+    commandPaletteOpen,
+    setCommandPaletteOpen,
+    commandPaletteMode,
+    setCommandPaletteMode,
+    recentFilePaths,
+    setRecentFilePaths,
+    pendingLocationJump,
+    setPendingLocationJump,
     cursorLine,
     setCursorLine,
     cursorCol,
@@ -1881,6 +1934,9 @@ export function useEditorStateAndPrefs() {
     setVisualSelectionRects,
     tableToolbarAnchor,
     setTableToolbarAnchor,
+    undoSpotlight,
+    setUndoSpotlight,
+    reducedMotion,
     findQuery,
     setFindQuery,
     replaceQuery,
