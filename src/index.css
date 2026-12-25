@@ -451,6 +451,25 @@
   animation: editorCaretBeaconRing 420ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+@keyframes editorUndoSpotlightPulse {
+  0% {
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.editor-undo-spotlight {
+  pointer-events: none;
+  user-select: none;
+  will-change: opacity;
+  animation: editorUndoSpotlightPulse 760ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 /* Horizontal divider (--- / ***) draws a full-width subtle hairline inside the per-line overlay */
 .md-hr-token {
   transition: color var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1));

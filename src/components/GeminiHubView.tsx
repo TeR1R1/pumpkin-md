@@ -221,7 +221,8 @@ export const GeminiHubView = React.memo(function GeminiHubView({
     highlightedNodes,
     handleLineJump,
     fontClass,
-    zenWrapperPaddingStyle
+    zenWrapperPaddingStyle,
+    undoSpotlight
   } = ctx;
 
   if (!hubTab) return null;
@@ -586,6 +587,7 @@ export const GeminiHubView = React.memo(function GeminiHubView({
                     visualCaretRect={visualCaretRect}
                     caretBeaconPulses={caretBeaconPulses}
                     caretTrail={caretTrail}
+                    undoSpotlight={undoSpotlight}
                     darkMode={darkMode}
                     expCaretBeacon={expCaretBeacon}
                     expCaretTrail={expCaretTrail}

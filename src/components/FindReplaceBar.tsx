@@ -13,7 +13,7 @@ import {
   Regex,
 } from 'lucide-react';
 import { OpenFileTab } from '../types/editor';
-import { MAC_SPRING, MAC_POPOVER_TRANSITION } from '../constants/themes';
+import { useMotionConfig } from '../contexts/MotionConfigContext';
 
 interface FindReplaceBarProps {
   findOpen: boolean;
@@ -66,6 +66,8 @@ export function FindReplaceBar({
   handleReplaceAll,
   handleDeleteMatchedLines,
 }: FindReplaceBarProps) {
+  const { uiSpring, uiPopoverTransition, reducedMotion } = useMotionConfig();
+
   const pillGroupClass = darkMode
     ? 'bg-white/[0.045] border border-white/[0.06]'
     : 'bg-black/[0.035] border border-black/[0.06]';
@@ -96,10 +98,10 @@ export function FindReplaceBar({
     <AnimatePresence>
       {findOpen && currentDoc && (
         <motion.div
-          initial={{ opacity: 0, scale: 0.95, y: -8 }}
+          initial={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: -8 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.95, y: -8 }}
-          transition={MAC_POPOVER_TRANSITION}
+          exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: -8 }}
+          transition={uiPopoverTransition}
           className={`absolute top-2.5 right-8 z-30 w-[356px] rounded-2xl p-2.5 shadow-2xl backdrop-blur-2xl border select-none ${
             darkMode
               ? 'bg-[#1E1F20]/96 border-white/[0.09] text-[#E3E3E3]'
@@ -124,7 +126,7 @@ export function FindReplaceBar({
             >
               <motion.div
                 animate={{ rotate: replaceOpen ? 90 : 0 }}
-                transition={MAC_SPRING}
+                transition={uiSpring}
               >
                 <ChevronRight className="w-3.5 h-3.5" />
               </motion.div>
@@ -279,7 +281,7 @@ export function FindReplaceBar({
                 initial={{ opacity: 0, height: 0 }}
                 animate={{ opacity: 1, height: 'auto' }}
                 exit={{ opacity: 0, height: 0 }}
-                transition={MAC_SPRING}
+                transition={uiSpring}
                 className="overflow-hidden"
               >
                 <div className="pt-2 pb-1 px-0.5 space-y-2 border-t border-white/[0.06] mt-2">
