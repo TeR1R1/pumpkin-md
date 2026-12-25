@@ -707,6 +707,12 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
   );
 
   const readableTotalLines = docLineIndex.lines.length;
+  const isMinimalAnimPreset =
+    typeof uiPopoverTransition === 'object' &&
+    uiPopoverTransition !== null &&
+    'duration' in uiPopoverTransition &&
+    Number((uiPopoverTransition as { duration?: number }).duration) <= 0.02;
+  const disableInlineMorph = isMinimalAnimPreset || readableTotalLines > 260;
   const readableIsVirtualized = readableTotalLines > 260;
   const readableVStart = readableIsVirtualized
     ? Math.max(0, Math.min(readableTotalLines - 1, viewportLineRange.start))
@@ -825,6 +831,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
                     fontClass={fontClass}
                     showLineNumbers={showLineNumbers}
                     wordWrap={wordWrap}
+                    disableInlineMorph={disableInlineMorph}
                     highlightedNodes={highlightedNodes}
                     editorFocused={editorFocused}
                     hasContextMenu={hasContextMenu}
@@ -1113,67 +1120,78 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
         <AnimatePresence initial={false}>
           {expSplitView && (
             <motion.aside
-              initial={{ width: 0, opacity: 0 }}
-              animate={{ width: '42%', opacity: 1 }}
-              exit={{ width: 0, opacity: 0 }}
+              key="split-reference-sidebar"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
               transition={uiSpring}
-              className={`shrink-0 h-full flex flex-col overflow-hidden ${
-                darkMode ? 'bg-[#17181A]' : 'bg-[#F2F5FA]'
-              }`}
+              style={{ contain: 'layout paint' }}
+              className="w-[42%] shrink-0 h-full overflow-hidden"
             >
-              <div className="flex items-center justify-between gap-2 px-5 pt-3 pb-2 shrink-0">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="text-xs font-medium text-[#8E918F] shrink-0">
-                    对照视图
-                  </span>
-                  <select
-                    value={splitViewPath}
-                    onChange={(e) => {
-                      const nextP = e.target.value;
-                      setSplitViewPath(nextP);
-                      if (nextP !== GEMINI_HUB_PATH) {
-                        openFile(nextP, false);
-                      }
-                    }}
-                    className={`px-2.5 py-1 rounded-lg text-xs outline-none cursor-pointer ${
-                      darkMode
-                        ? 'bg-[#1E1F20] text-[#A8C7FA]'
-                        : 'bg-[#E8F0FE] text-[#0B57D0]'
-                    }`}
-                  >
-                    <option value={GEMINI_HUB_PATH}>Gemini 联动.txt</option>
-                    {regularFilesList.map((fp) => (
-                      <option key={fp} value={fp}>
-                        {fp.split('/').pop()}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <button
-                  onClick={() => setExpSplitView(false)}
-                  title="关闭双栏对照"
-                  className="p-1 rounded-lg text-[#8E918F] hover:text-[#E3E3E3] cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-              <div
-                ref={scrollContainerRef}
-                onScroll={handleSidebarScroll}
-                style={{
-                  fontSize: `${sidebarFontSize}px`,
-                  lineHeight: lineHeight,
-                }}
-                className={`flex-1 overflow-y-auto px-6 pt-3 pb-24 select-text whitespace-pre-wrap break-words ${fontClass}`}
+              <motion.div
+                initial={{ x: '100%', opacity: 0 }}
+                animate={{ x: 0, opacity: 1 }}
+                exit={{ x: '100%', opacity: 0 }}
+                transition={uiSpring}
+                style={{ willChange: 'transform, opacity' }}
+                className={`w-full h-full flex flex-col ${
+                  darkMode ? 'bg-[#17181A]' : 'bg-[#F2F5FA]'
+                }`}
               >
-                {!hasRefDoc ? (
-                  <div className="text-xs text-[#8E918F]">
-                    正在读取对照文档...
+                <div className="flex items-center justify-between gap-2 px-5 pt-3 pb-2 shrink-0">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-xs font-medium text-[#8E918F] shrink-0">
+                      对照视图
+                    </span>
+                    <select
+                      value={splitViewPath}
+                      onChange={(e) => {
+                        const nextP = e.target.value;
+                        setSplitViewPath(nextP);
+                        if (nextP !== GEMINI_HUB_PATH) {
+                          openFile(nextP, false);
+                        }
+                      }}
+                      className={`px-2.5 py-1 rounded-lg text-xs outline-none cursor-pointer ${
+                        darkMode
+                          ? 'bg-[#1E1F20] text-[#A8C7FA]'
+                          : 'bg-[#E8F0FE] text-[#0B57D0]'
+                      }`}
+                    >
+                      <option value={GEMINI_HUB_PATH}>Gemini 联动.txt</option>
+                      {regularFilesList.map((fp) => (
+                        <option key={fp} value={fp}>
+                          {fp.split('/').pop()}
+                        </option>
+                      ))}
+                    </select>
                   </div>
-                ) : (
-                  renderedRefContent
-                )}
-              </div>
+                  <button
+                    onClick={() => setExpSplitView(false)}
+                    title="关闭双栏对照"
+                    className="p-1 rounded-lg text-[#8E918F] hover:text-[#E3E3E3] cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <div
+                  ref={scrollContainerRef}
+                  onScroll={handleSidebarScroll}
+                  style={{
+                    fontSize: `${sidebarFontSize}px`,
+                    lineHeight: lineHeight,
+                  }}
+                  className={`flex-1 overflow-y-auto px-6 pt-3 pb-24 select-text whitespace-pre-wrap break-words ${fontClass}`}
+                >
+                  {!hasRefDoc ? (
+                    <div className="text-xs text-[#8E918F]">
+                      正在读取对照文档...
+                    </div>
+                  ) : (
+                    renderedRefContent
+                  )}
+                </div>
+              </motion.div>
             </motion.aside>
           )}
         </AnimatePresence>

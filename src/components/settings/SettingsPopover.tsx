@@ -80,11 +80,11 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.95, y: -6 }}
         transition={uiPopoverTransition}
-        style={{ transformOrigin: 'top right' }}
-        className={`fixed top-14 right-6 z-40 w-96 max-h-[84vh] flex flex-col rounded-3xl p-4 shadow-2xl backdrop-blur-2xl ${
+        style={{ transformOrigin: 'top right', contain: 'layout paint' }}
+        className={`fixed top-14 right-6 z-40 w-96 max-h-[84vh] flex flex-col rounded-3xl p-4 shadow-2xl ${
           darkMode
-            ? 'bg-[#1E1F20]/96 text-[#E3E3E3]'
-            : 'bg-white/96 text-[#1F1F1F]'
+            ? 'bg-[#1E1F20]/98 text-[#E3E3E3]'
+            : 'bg-white/98 text-[#1F1F1F]'
         }`}
       >
               {/* Header (Maximizing happens via the top-bar Settings button) */}
