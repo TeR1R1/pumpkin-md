@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import fs from 'fs/promises';
 import fsSync from 'fs';
 import path from 'path';
@@ -9,6 +10,8 @@ import {
   HOME_DIR_NAME,
   HOME_DIR_PATH,
   IS_PROD,
+  MAX_STALE_HASHES,
+  MIRROR_SAVE_DEBOUNCE_MS,
   MIRROR_STATE_PATH,
   RECONCILE_DEBOUNCE_MS,
   RECONCILE_POLL_INTERVAL_MS,
@@ -16,21 +19,29 @@ import {
 import {
   normalizeVirtualPath,
   resolveSafePath,
+  sortFileNodes,
   toCanonicalVirtualPath,
+  type FileNode,
   type FileStatInfo,
 } from './fsUtils';
 import { broadcastHotReload } from './sseHub';
 
 export interface MirrorFileRecord {
   currentContent: string;
-  baselineContent: string;
-  staleSnapshots: string[];
+  baselineHash: string;
+  staleHashes: string[];
   updatedByUserAt: number;
 }
 
 export interface MirrorState {
   files: Record<string, MirrorFileRecord>;
 }
+
+function sha256(content: string): string {
+  return createHash('sha256').update(content, 'utf8').digest('hex');
+}
+
+const EMPTY_CONTENT_HASH = sha256('');
 
 const mirrorState: MirrorState = {
   files: {},
@@ -40,9 +51,13 @@ const mirrorState: MirrorState = {
 const fileStatCache = new Map<string, FileStatInfo>();
 
 let activeInternalWriteCount = 0;
-let isReconciling = false;
+let activeReconcilePromise: Promise<FileNode[] | null> | null = null;
 let reconcileDeferredByInternalWrite = false;
+let reconcilePendingAfterCurrent = false;
 let reconcilePendingTimer: ReturnType<typeof setTimeout> | null = null;
+let mirrorSaveTimer: ReturnType<typeof setTimeout> | null = null;
+let mirrorSaveInFlight: Promise<void> | null = null;
+let mirrorSaveDirty = false;
 let mirrorSaveSeq = 0;
 
 // Per-canonical-path async write queue to serialize mutations on the same path
@@ -158,6 +173,74 @@ export function enqueuePathsTask<T>(
   return runAt(0);
 }
 
+interface LegacyMirrorFileRecord {
+  currentContent?: unknown;
+  baselineHash?: unknown;
+  baselineContent?: unknown;
+  staleHashes?: unknown;
+  staleSnapshots?: unknown;
+  updatedByUserAt?: unknown;
+}
+
+function normalizeMirrorRecord(
+  raw: unknown
+): { record: MirrorFileRecord; migrated: boolean } | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const candidate = raw as LegacyMirrorFileRecord;
+  if (typeof candidate.currentContent !== 'string') return null;
+
+  const currentContent = candidate.currentContent;
+  const currentHash = sha256(currentContent);
+  let migrated = false;
+
+  let baselineHash: string;
+  if (typeof candidate.baselineHash === 'string' && candidate.baselineHash.length > 0) {
+    baselineHash = candidate.baselineHash;
+  } else if (typeof candidate.baselineContent === 'string') {
+    baselineHash = sha256(candidate.baselineContent);
+    migrated = true;
+  } else {
+    baselineHash = currentHash;
+    migrated = true;
+  }
+
+  const staleSet = new Set<string>();
+  if (Array.isArray(candidate.staleHashes)) {
+    for (const item of candidate.staleHashes) {
+      if (typeof item === 'string' && item.length > 0) {
+        staleSet.add(item);
+      } else {
+        migrated = true;
+      }
+    }
+  }
+  if (Array.isArray(candidate.staleSnapshots)) {
+    migrated = true;
+    for (const snapshot of candidate.staleSnapshots) {
+      if (typeof snapshot === 'string') {
+        staleSet.add(sha256(snapshot));
+      }
+    }
+  }
+  if ('baselineContent' in candidate || 'staleSnapshots' in candidate) {
+    migrated = true;
+  }
+  staleSet.delete(currentHash);
+
+  const staleHashes = Array.from(staleSet).slice(-MAX_STALE_HASHES);
+  const updatedByUserAt = Number(candidate.updatedByUserAt) || 0;
+
+  return {
+    record: {
+      currentContent,
+      baselineHash,
+      staleHashes,
+      updatedByUserAt,
+    },
+    migrated,
+  };
+}
+
 export function loadMirrorStateFromTmp(): void {
   if (IS_PROD) return;
   try {
@@ -167,9 +250,16 @@ export function loadMirrorStateFromTmp(): void {
       if (parsed && typeof parsed.files === 'object' && parsed.files !== null) {
         const normalizedFiles: Record<string, MirrorFileRecord> = {};
         let needsMigrationSave = false;
-        for (const [rawKey, record] of Object.entries(parsed.files)) {
-          if (!record || typeof record !== 'object') continue;
-          const typedRecord = record as MirrorFileRecord;
+        for (const [rawKey, rawRecord] of Object.entries(parsed.files)) {
+          const normalized = normalizeMirrorRecord(rawRecord);
+          if (!normalized) {
+            needsMigrationSave = true;
+            continue;
+          }
+          if (normalized.migrated) {
+            needsMigrationSave = true;
+          }
+          const typedRecord = normalized.record;
           const canonicalKey = normalizeVirtualPath(rawKey);
           if (canonicalKey !== rawKey) {
             needsMigrationSave = true;
@@ -200,25 +290,64 @@ export function loadMirrorStateFromTmp(): void {
   }
 }
 
-export function saveMirrorStateToTmp(): void {
-  if (IS_PROD) return;
-  const dir = path.dirname(MIRROR_STATE_PATH);
-  const base = path.basename(MIRROR_STATE_PATH);
-  mirrorSaveSeq += 1;
-  const tempPath = path.join(dir, `.${base}.${process.pid}.${mirrorSaveSeq}.tmp`);
-  try {
-    fsSync.mkdirSync(dir, { recursive: true });
-    fsSync.writeFileSync(tempPath, JSON.stringify(mirrorState), 'utf-8');
-    fsSync.renameSync(tempPath, MIRROR_STATE_PATH);
-  } catch {
+async function runMirrorSaveLoop(): Promise<void> {
+  while (mirrorSaveDirty) {
+    if (mirrorSaveTimer) {
+      clearTimeout(mirrorSaveTimer);
+      mirrorSaveTimer = null;
+    }
+    mirrorSaveDirty = false;
+
+    const payload = JSON.stringify(mirrorState);
+    const dir = path.dirname(MIRROR_STATE_PATH);
+    const base = path.basename(MIRROR_STATE_PATH);
+    mirrorSaveSeq += 1;
+    const tempPath = path.join(dir, `.${base}.${process.pid}.${mirrorSaveSeq}.tmp`);
+
     try {
-      if (fsSync.existsSync(tempPath)) {
-        fsSync.unlinkSync(tempPath);
-      }
+      await fs.mkdir(dir, { recursive: true });
+      await fs.writeFile(tempPath, payload, 'utf-8');
+      await fs.rename(tempPath, MIRROR_STATE_PATH);
     } catch {
-      // ignore cleanup errors
+      try {
+        await fs.unlink(tempPath);
+      } catch {
+        // ignore cleanup errors
+      }
     }
   }
+}
+
+export async function flushMirrorStateToTmp(): Promise<void> {
+  if (IS_PROD) return;
+  if (mirrorSaveTimer) {
+    clearTimeout(mirrorSaveTimer);
+    mirrorSaveTimer = null;
+  }
+  if (!mirrorSaveDirty && !mirrorSaveInFlight) {
+    return;
+  }
+  if (!mirrorSaveInFlight) {
+    mirrorSaveInFlight = runMirrorSaveLoop().finally(() => {
+      mirrorSaveInFlight = null;
+    });
+  }
+  await mirrorSaveInFlight;
+  if (mirrorSaveDirty) {
+    await flushMirrorStateToTmp();
+  }
+}
+
+export function saveMirrorStateToTmp(): void {
+  if (IS_PROD) return;
+  mirrorSaveDirty = true;
+  if (mirrorSaveTimer) {
+    clearTimeout(mirrorSaveTimer);
+  }
+  mirrorSaveTimer = setTimeout(() => {
+    mirrorSaveTimer = null;
+    void flushMirrorStateToTmp();
+  }, MIRROR_SAVE_DEBOUNCE_MS);
 }
 
 export function recordUserWrite(
@@ -229,24 +358,26 @@ export function recordUserWrite(
   if (IS_PROD) return;
   const vPath = normalizeVirtualPath(virtualPath);
   const existing = mirrorState.files[vPath];
-  const staleSet = new Set<string>(existing?.staleSnapshots || ['']);
+  const newHash = sha256(newContent);
+  const staleSet = new Set<string>(existing?.staleHashes ?? [EMPTY_CONTENT_HASH]);
 
   if (existing) {
-    if (existing.baselineContent !== newContent) {
-      staleSet.add(existing.baselineContent);
+    if (existing.baselineHash !== newHash) {
+      staleSet.add(existing.baselineHash);
     }
-    if (existing.currentContent !== newContent) {
-      staleSet.add(existing.currentContent);
+    const prevCurrentHash = sha256(existing.currentContent);
+    if (prevCurrentHash !== newHash) {
+      staleSet.add(prevCurrentHash);
     }
   } else {
-    staleSet.add('');
+    staleSet.add(EMPTY_CONTENT_HASH);
   }
-  staleSet.delete(newContent);
+  staleSet.delete(newHash);
 
   mirrorState.files[vPath] = {
     currentContent: newContent,
-    baselineContent: existing ? existing.baselineContent : newContent,
-    staleSnapshots: Array.from(staleSet).slice(-12),
+    baselineHash: existing ? existing.baselineHash : newHash,
+    staleHashes: Array.from(staleSet).slice(-MAX_STALE_HASHES),
     updatedByUserAt: Date.now(),
   };
   if (stat) {
@@ -295,145 +426,240 @@ export function recordUserRename(oldVirtualPath: string, newVirtualPath: string)
   }
 }
 
-// Reconcile disk files in TeRiRi's Home with our persistent mirror:
-// - Uses `fileStatCache` (mtimeMs + size) to skip `fs.readFile` when a file has not changed on disk.
-// - If control-plane-api overwrites a user-edited file with an older stale snapshot (or empty string)
-//   when the user sends a chat prompt, restore `currentContent` to disk immediately.
-// - If the Agent (Gemini) writes a genuinely new version to disk, adopt it as the new baseline & currentContent
-//   and immediately push an SSE hot-reload event to the browser!
-export async function reconcileHomeDirectoryWithMirror(): Promise<void> {
-  if (IS_PROD) return;
-  if (activeInternalWriteCount > 0) {
-    reconcileDeferredByInternalWrite = true;
-    return;
+function insertRestoredFileNode(
+  rootChildren: FileNode[],
+  vPath: string,
+  stat: FileStatInfo
+): void {
+  const homePrefix = `/${HOME_DIR_NAME}/`;
+  if (!vPath.startsWith(homePrefix)) return;
+
+  const relParts = vPath.slice(homePrefix.length).split('/').filter(Boolean);
+  if (relParts.length === 0) return;
+
+  let currentNodes = rootChildren;
+  let currentVirtualPrefix = `/${HOME_DIR_NAME}`;
+
+  for (let i = 0; i < relParts.length - 1; i++) {
+    const dirName = relParts[i];
+    const dirVPath = `${currentVirtualPrefix}/${dirName}`;
+    let dirNode = currentNodes.find(
+      (node) => node.type === 'directory' && node.name === dirName
+    );
+    if (!dirNode) {
+      const children: FileNode[] = [];
+      dirNode = {
+        name: dirName,
+        path: dirVPath,
+        type: 'directory',
+        updatedAt: stat.mtimeMs,
+        mtimeMs: stat.mtimeMs,
+        size: 0,
+        children,
+      };
+      currentNodes.push(dirNode);
+      sortFileNodes(currentNodes);
+      currentNodes = children;
+    } else {
+      if (!dirNode.children) {
+        dirNode.children = [];
+      }
+      currentNodes = dirNode.children;
+    }
+    currentVirtualPrefix = dirVPath;
   }
-  if (isReconciling) return;
-  isReconciling = true;
+
+  const fileName = relParts[relParts.length - 1];
+  const existingIdx = currentNodes.findIndex(
+    (node) => node.type === 'file' && node.name === fileName
+  );
+  const fileNode: FileNode = {
+    name: fileName,
+    path: vPath,
+    type: 'file',
+    updatedAt: stat.mtimeMs,
+    mtimeMs: stat.mtimeMs,
+    size: stat.size,
+  };
+  if (existingIdx >= 0) {
+    currentNodes[existingIdx] = fileNode;
+  } else {
+    currentNodes.push(fileNode);
+  }
+  sortFileNodes(currentNodes);
+}
+
+async function runReconcilePass(): Promise<FileNode[] | null> {
   try {
     await fs.mkdir(HOME_DIR_PATH, { recursive: true });
 
-    // 1. Scan all current files on disk inside TeRiRi's Home
-    const scanDiskFiles = async (dirAbs: string, vPrefix: string): Promise<string[]> => {
-      const entries = await fs.readdir(dirAbs, { withFileTypes: true });
-      const found: string[] = [];
-      for (const e of entries) {
-        if (e.name.startsWith('.')) continue;
-        const full = path.join(dirAbs, e.name);
-        const vPath = `${vPrefix}/${e.name}`;
-        if (e.isDirectory()) {
-          const sub = await scanDiskFiles(full, vPath);
-          found.push(...sub);
-        } else if (e.isFile()) {
-          found.push(vPath);
-        }
-      }
-      return found;
-    };
-
-    const diskFilePaths = await scanDiskFiles(HOME_DIR_PATH, `/${HOME_DIR_NAME}`);
     const diskSet = new Set<string>();
     let stateChanged = false;
+    let interruptedByInternalWrite = false;
 
-    // 2. Check files on disk against mirror using fast stat (mtimeMs + size) check first
-    for (const rawVPath of diskFilePaths) {
-      const absPath = await resolveSafePath(rawVPath);
-      const vPath = toCanonicalVirtualPath(absPath);
-      diskSet.add(vPath);
-      let statMtime = 0;
-      let statSize = 0;
-      try {
-        const st = await fs.stat(absPath);
-        statMtime = st.mtimeMs;
-        statSize = st.size;
-      } catch {
-        continue;
-      }
+    // Single-pass recursive traversal: reconcile files against mirror while building sorted FileNode[] tree
+    const traverseAndReconcile = async (
+      dirAbs: string,
+      vPrefix: string
+    ): Promise<FileNode[]> => {
+      const entries = await fs.readdir(dirAbs, { withFileTypes: true });
+      const nodes: FileNode[] = [];
 
-      const rec = mirrorState.files[vPath];
-      const cachedStat = fileStatCache.get(vPath);
+      for (const entry of entries) {
+        if (entry.name.startsWith('.')) continue;
 
-      // Fast path: if we already have this file in mirror AND its mtimeMs & byte size haven't changed, skip reading disk!
-      if (
-        rec &&
-        cachedStat &&
-        cachedStat.mtimeMs === statMtime &&
-        cachedStat.size === statSize
-      ) {
-        continue;
-      }
+        const fullPath = path.join(dirAbs, entry.name);
+        const virtualPath = `${vPrefix}/${entry.name}`;
 
-      let diskContent = '';
-      try {
-        diskContent = await fs.readFile(absPath, 'utf-8');
-      } catch {
-        continue;
-      }
-
-      if (!rec) {
-        // First time seeing this file on disk
-        mirrorState.files[vPath] = {
-          currentContent: diskContent,
-          baselineContent: diskContent,
-          staleSnapshots: diskContent === '' ? [] : [''],
-          updatedByUserAt: 0,
-        };
-        fileStatCache.set(vPath, { mtimeMs: statMtime, size: statSize });
-        stateChanged = true;
-        broadcastHotReload(vPath, diskContent, statMtime);
-        continue;
-      }
-
-      if (diskContent === rec.currentContent) {
-        fileStatCache.set(vPath, { mtimeMs: statMtime, size: statSize });
-        continue;
-      }
-
-      // Disk content differs from rec.currentContent!
-      // Was it reverted to a known stale snapshot (or empty string when user had non-empty content)?
-      const isRevertedToStale =
-        rec.staleSnapshots.includes(diskContent) ||
-        (diskContent === '' && rec.currentContent.length > 0 && rec.updatedByUserAt > 0);
-
-      if (isRevertedToStale) {
-        // AI Studio control-plane overwrote the file with a stale browser snapshot!
-        // Immediately restore the user's latest content back to disk.
-        await fs.writeFile(absPath, rec.currentContent, 'utf-8');
+        let st: fsSync.Stats;
         try {
-          const restoredStat = await fs.stat(absPath);
-          fileStatCache.set(vPath, { mtimeMs: restoredStat.mtimeMs, size: restoredStat.size });
+          st = await fs.stat(fullPath);
         } catch {
-          // ignore
+          continue;
         }
-      } else {
-        // Genuinely new content written by Gemini Agent on the server side!
-        const staleSet = new Set<string>(rec.staleSnapshots);
-        if (rec.baselineContent !== diskContent) staleSet.add(rec.baselineContent);
-        if (rec.currentContent !== diskContent) staleSet.add(rec.currentContent);
-        staleSet.delete(diskContent);
 
-        mirrorState.files[vPath] = {
-          currentContent: diskContent,
-          baselineContent: diskContent,
-          staleSnapshots: Array.from(staleSet).slice(-12),
-          updatedByUserAt: rec.updatedByUserAt,
-        };
-        fileStatCache.set(vPath, { mtimeMs: statMtime, size: statSize });
-        stateChanged = true;
-        broadcastHotReload(vPath, diskContent, statMtime);
+        if (entry.isDirectory()) {
+          const children = await traverseAndReconcile(fullPath, virtualPath);
+          nodes.push({
+            name: entry.name,
+            path: virtualPath,
+            type: 'directory',
+            updatedAt: st.mtimeMs,
+            mtimeMs: st.mtimeMs,
+            size: 0,
+            children,
+          });
+        } else if (entry.isFile()) {
+          let finalMtimeMs = st.mtimeMs;
+          let finalSize = st.size;
+
+          try {
+            const absPath = await resolveSafePath(virtualPath);
+            const vPath = toCanonicalVirtualPath(absPath);
+            diskSet.add(vPath);
+
+            const rec = mirrorState.files[vPath];
+            const cachedStat = fileStatCache.get(vPath);
+
+            // Fast path: if we already have this file in mirror AND its mtimeMs & byte size haven't changed, skip reading disk!
+            if (
+              !(
+                rec &&
+                cachedStat &&
+                cachedStat.mtimeMs === st.mtimeMs &&
+                cachedStat.size === st.size
+              )
+            ) {
+              const diskContent = await fs.readFile(absPath, 'utf-8');
+
+              if (!rec) {
+                // First time seeing this file on disk
+                const diskHash = sha256(diskContent);
+                mirrorState.files[vPath] = {
+                  currentContent: diskContent,
+                  baselineHash: diskHash,
+                  staleHashes: diskContent === '' ? [] : [EMPTY_CONTENT_HASH],
+                  updatedByUserAt: 0,
+                };
+                fileStatCache.set(vPath, { mtimeMs: st.mtimeMs, size: st.size });
+                stateChanged = true;
+                broadcastHotReload(vPath, diskContent, st.mtimeMs);
+              } else if (diskContent === rec.currentContent) {
+                fileStatCache.set(vPath, { mtimeMs: st.mtimeMs, size: st.size });
+              } else if (activeInternalWriteCount > 0) {
+                interruptedByInternalWrite = true;
+                reconcileDeferredByInternalWrite = true;
+              } else {
+                // Disk content differs from rec.currentContent!
+                // Was it reverted to a known stale snapshot hash (or empty string when user had non-empty content)?
+                const diskHash = sha256(diskContent);
+                const isRevertedToStale =
+                  rec.staleHashes.includes(diskHash) ||
+                  (diskContent === '' &&
+                    rec.currentContent.length > 0 &&
+                    rec.updatedByUserAt > 0);
+
+                if (isRevertedToStale) {
+                  // AI Studio control-plane overwrote the file with a stale browser snapshot!
+                  // Immediately restore the user's latest content back to disk.
+                  await fs.writeFile(absPath, rec.currentContent, 'utf-8');
+                  try {
+                    const restoredStat = await fs.stat(absPath);
+                    finalMtimeMs = restoredStat.mtimeMs;
+                    finalSize = restoredStat.size;
+                    fileStatCache.set(vPath, {
+                      mtimeMs: restoredStat.mtimeMs,
+                      size: restoredStat.size,
+                    });
+                  } catch {
+                    // ignore
+                  }
+                } else {
+                  // Genuinely new content written by Gemini Agent on the server side!
+                  const staleSet = new Set<string>(rec.staleHashes);
+                  const prevCurrentHash = sha256(rec.currentContent);
+                  if (rec.baselineHash !== diskHash) staleSet.add(rec.baselineHash);
+                  if (prevCurrentHash !== diskHash) staleSet.add(prevCurrentHash);
+                  staleSet.delete(diskHash);
+
+                  mirrorState.files[vPath] = {
+                    currentContent: diskContent,
+                    baselineHash: diskHash,
+                    staleHashes: Array.from(staleSet).slice(-MAX_STALE_HASHES),
+                    updatedByUserAt: rec.updatedByUserAt,
+                  };
+                  fileStatCache.set(vPath, { mtimeMs: st.mtimeMs, size: st.size });
+                  stateChanged = true;
+                  broadcastHotReload(vPath, diskContent, st.mtimeMs);
+                }
+              }
+            }
+          } catch {
+            // ignore transient read/reconcile errors for this file
+          }
+
+          nodes.push({
+            name: entry.name,
+            path: virtualPath,
+            type: 'file',
+            updatedAt: finalMtimeMs,
+            mtimeMs: finalMtimeMs,
+            size: finalSize,
+          });
+        }
       }
-    }
 
-    // 3. Check if any user-created file in mirror was removed by control-plane sync
-    for (const [vPath, rec] of Object.entries(mirrorState.files)) {
-      if (vPath.startsWith(`/${HOME_DIR_NAME}/`) && !diskSet.has(vPath) && rec.updatedByUserAt > 0) {
-        const absPath = await resolveSafePath(vPath);
-        await fs.mkdir(path.dirname(absPath), { recursive: true });
-        await fs.writeFile(absPath, rec.currentContent, 'utf-8');
-        try {
-          const restoredStat = await fs.stat(absPath);
-          fileStatCache.set(vPath, { mtimeMs: restoredStat.mtimeMs, size: restoredStat.size });
-        } catch {
-          // ignore
+      return sortFileNodes(nodes);
+    };
+
+    const homeNodes = await traverseAndReconcile(HOME_DIR_PATH, `/${HOME_DIR_NAME}`);
+
+    // Check if any user-created file in mirror was removed by control-plane sync
+    if (!interruptedByInternalWrite) {
+      for (const [vPath, rec] of Object.entries(mirrorState.files)) {
+        if (activeInternalWriteCount > 0) {
+          reconcileDeferredByInternalWrite = true;
+          break;
+        }
+        if (
+          vPath.startsWith(`/${HOME_DIR_NAME}/`) &&
+          !diskSet.has(vPath) &&
+          rec.updatedByUserAt > 0
+        ) {
+          const absPath = await resolveSafePath(vPath);
+          await fs.mkdir(path.dirname(absPath), { recursive: true });
+          await fs.writeFile(absPath, rec.currentContent, 'utf-8');
+          try {
+            const restoredStat = await fs.stat(absPath);
+            const statInfo: FileStatInfo = {
+              mtimeMs: restoredStat.mtimeMs,
+              size: restoredStat.size,
+            };
+            fileStatCache.set(vPath, statInfo);
+            insertRestoredFileNode(homeNodes, vPath, statInfo);
+          } catch {
+            // ignore
+          }
         }
       }
     }
@@ -441,11 +667,38 @@ export async function reconcileHomeDirectoryWithMirror(): Promise<void> {
     if (stateChanged) {
       saveMirrorStateToTmp();
     }
+
+    return homeNodes;
   } catch {
     // ignore transient errors
-  } finally {
-    isReconciling = false;
+    return null;
   }
+}
+
+// Reconcile disk files in TeRiRi's Home with our persistent mirror in a single pass,
+// returning the sorted FileNode[] tree for TeRiRi's Home (or null when skipped/unavailable):
+// - Uses `fileStatCache` (mtimeMs + size) to skip `fs.readFile` when a file has not changed on disk.
+// - If control-plane-api overwrites a user-edited file with an older stale snapshot (or empty string)
+//   when the user sends a chat prompt, restore `currentContent` to disk immediately.
+// - If the Agent (Gemini) writes a genuinely new version to disk, adopt it as the new baseline & currentContent
+//   and immediately push an SSE hot-reload event to the browser!
+export async function reconcileHomeDirectoryWithMirror(): Promise<FileNode[] | null> {
+  if (IS_PROD) return null;
+  if (activeInternalWriteCount > 0) {
+    reconcileDeferredByInternalWrite = true;
+    return null;
+  }
+  if (activeReconcilePromise) {
+    return activeReconcilePromise;
+  }
+  activeReconcilePromise = runReconcilePass().finally(() => {
+    activeReconcilePromise = null;
+    if (reconcilePendingAfterCurrent && activeInternalWriteCount === 0) {
+      reconcilePendingAfterCurrent = false;
+      scheduleReconcile(RECONCILE_DEBOUNCE_MS);
+    }
+  });
+  return activeReconcilePromise;
 }
 
 export function scheduleReconcile(delayMs = 25): void {
@@ -455,6 +708,14 @@ export function scheduleReconcile(delayMs = 25): void {
   }
   reconcilePendingTimer = setTimeout(() => {
     reconcilePendingTimer = null;
+    if (activeInternalWriteCount > 0) {
+      reconcileDeferredByInternalWrite = true;
+      return;
+    }
+    if (activeReconcilePromise) {
+      reconcilePendingAfterCurrent = true;
+      return;
+    }
     void reconcileHomeDirectoryWithMirror();
   }, delayMs);
 }

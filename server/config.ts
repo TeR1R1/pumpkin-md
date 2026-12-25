@@ -20,6 +20,8 @@ export const JSON_BODY_LIMIT = '10mb';
 export const SSE_HEARTBEAT_INTERVAL_MS = 15000;
 export const RECONCILE_POLL_INTERVAL_MS = 5000;
 export const RECONCILE_DEBOUNCE_MS = 20;
+export const MIRROR_SAVE_DEBOUNCE_MS = 150;
+export const MAX_STALE_HASHES = 32;
 
 export const SYSTEM_IGNORED = new Set([
   'node_modules',
