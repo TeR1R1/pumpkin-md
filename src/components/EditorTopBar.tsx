@@ -36,6 +36,9 @@ import {
   Send,
   Compass,
   Maximize2,
+  Cloud,
+  CloudOff,
+  AlertTriangle,
   Columns2,
   Focus,
 } from 'lucide-react';
@@ -162,6 +165,8 @@ export const EditorTopBar = React.memo(function EditorTopBar({
     applyEditorEdit,
     copyToClipboard,
     pendingHubCount,
+    cloudSync,
+    openCloudSyncSettings,
     activeWorkspace,
     pendingPermissionWorkspace,
   } = slice;
@@ -504,6 +509,84 @@ export const EditorTopBar = React.memo(function EditorTopBar({
               </motion.span>
             </motion.button>
           </motion.div>
+
+          {/* Cloud Sync Status & Manual Sync Pill */}
+          <motion.button
+            layout="position"
+            whileHover={{ scale: 1.02 }}
+            whileTap={{ scale: 0.96 }}
+            transition={uiSpring}
+            onClick={() => {
+              if (!cloudSync.isConfigured) {
+                openCloudSyncSettings();
+                return;
+              }
+              if (cloudSync.conflicts.length > 0) {
+                cloudSync.setConflictModalOpen(true);
+                return;
+              }
+              void cloudSync.syncNow(false);
+            }}
+            title={
+              !cloudSync.isConfigured
+                ? '配置 WebDAV / GitHub 云端同步'
+                : cloudSync.status === 'conflict'
+                ? `检测到 ${cloudSync.conflicts.length} 个文件冲突，点击对比处理`
+                : cloudSync.status === 'offline-pending'
+                ? `有 ${cloudSync.pendingCount} 项本地变更待推送，点击立即同步`
+                : cloudSync.status === 'error'
+                ? `同步异常：${cloudSync.lastError || '点击重试'}`
+                : '点击立即执行云端增量同步'
+            }
+            className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-xs font-medium leading-none transition-colors duration-150 whitespace-nowrap cursor-pointer shrink-0 tabular-nums ${
+              cloudSync.status === 'syncing'
+                ? darkMode
+                  ? 'bg-[#A8C7FA]/20 text-[#A8C7FA]'
+                  : 'bg-[#D3E3FD] text-[#0B57D0]'
+                : cloudSync.status === 'conflict'
+                ? darkMode
+                  ? 'bg-[#F28B82]/18 text-[#F28B82] hover:bg-[#F28B82]/28'
+                  : 'bg-red-100 text-red-700 hover:bg-red-200'
+                : cloudSync.status === 'offline-pending'
+                ? darkMode
+                  ? 'bg-[#FDD663]/16 text-[#FDD663] hover:bg-[#FDD663]/24'
+                  : 'bg-amber-100 text-amber-800 hover:bg-amber-200'
+                : cloudSync.status === 'synced'
+                ? darkMode
+                  ? 'bg-[#81C995]/14 text-[#81C995] hover:bg-[#81C995]/22'
+                  : 'bg-emerald-100/80 text-emerald-800 hover:bg-emerald-200/80'
+                : cloudSync.status === 'error'
+                ? darkMode
+                  ? 'bg-[#F28B82]/18 text-[#F28B82] hover:bg-[#F28B82]/28'
+                  : 'bg-red-100 text-red-700 hover:bg-red-200'
+                : darkMode
+                ? 'bg-[#1E1F20] hover:bg-[#282A2C] text-[#C4C7C5] hover:text-[#E3E3E3]'
+                : 'bg-black/[0.05] hover:bg-black/[0.09] text-[#444746]'
+            }`}
+          >
+            {cloudSync.status === 'syncing' ? (
+              <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+            ) : cloudSync.status === 'conflict' ? (
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+            ) : cloudSync.status === 'error' ? (
+              <CloudOff className="w-3.5 h-3.5 shrink-0" />
+            ) : (
+              <Cloud className="w-3.5 h-3.5 shrink-0" />
+            )}
+            <span>
+              {cloudSync.status === 'syncing'
+                ? '同步中'
+                : cloudSync.status === 'conflict'
+                ? `冲突 (${cloudSync.conflicts.length})`
+                : cloudSync.status === 'offline-pending'
+                ? `待同步 (${cloudSync.pendingCount})`
+                : cloudSync.status === 'synced'
+                ? '已同步'
+                : cloudSync.status === 'error'
+                ? '同步异常'
+                : '云同步'}
+            </span>
+          </motion.button>
 
           {/* Split Screen Toggle Button (Live M Preview / Reference) */}
           <motion.button

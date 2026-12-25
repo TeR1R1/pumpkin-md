@@ -233,6 +233,7 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
     applyEditorEdit,
     syncViewportLineRange,
     localStorageDebounceTimerRef,
+    cloudSync,
     activeWorkspace,
     workspaceProviderRef,
     activeWorkspaceIdRef,
@@ -501,7 +502,6 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
       const nextDel = parsedDel.filter((p) => p !== newPath && !p.startsWith(`${newPath}/`));
       if (!nextDel.includes(oldPath)) nextDel.push(oldPath);
       writeWorkspaceJson(wsId, 'deleted_paths', nextDel);
-
       setTabs((prev) =>
         prev.map((t) => {
           if (t.path === oldPath) {
@@ -519,6 +519,7 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
         setActiveTabPath(`${newPath}${activeTabPath.slice(oldPath.length)}`);
       }
       await fetchTree(false);
+      void cloudSync.recordLocalChange(oldPath, 'rename', newPath);
       showToast(`已重命名为 ${newName}`);
     } catch (err: any) {
       if (err instanceof WorkspaceProviderError && err.code === 'CONFLICT') {
@@ -560,6 +561,7 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
         return remaining;
       });
       await fetchTree(false);
+      void cloudSync.recordLocalChange(node.path, 'delete');
       showToast(`已删除 ${node.name}`);
     } catch {
       showToast('删除失败');
@@ -622,6 +624,7 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
       }
       setExpandedDirs((prev) => ({ ...prev, [targetDirPath]: true }));
       await fetchTree(false);
+      void cloudSync.recordLocalChange(sourcePath, 'rename', newPath);
       const targetFolderName = targetDirPath.split('/').pop() || targetDirPath;
       showToast(`已移动至「${targetFolderName}」`);
     } catch (err: any) {

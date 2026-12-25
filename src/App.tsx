@@ -81,6 +81,11 @@ const TableFloatingToolbar = lazy(() =>
 const GeminiHubView = lazy(() =>
   import('./components/GeminiHubView').then((m) => ({ default: m.GeminiHubView }))
 );
+const CloudSyncConflictModal = lazy(() =>
+  import('./components/CloudSyncConflictModal').then((m) => ({
+    default: m.CloudSyncConflictModal,
+  }))
+);
 
 /**
  * Latches to `true` once `active` becomes truthy so lazy-loaded popovers/modals
@@ -168,6 +173,7 @@ export default function App() {
     regexError,
     activeMatchOrdinal,
     activeTableInfo,
+    cloudSync,
     focusMode,
     focusTopBarRevealed,
     setFocusTopBarRevealed,
@@ -293,6 +299,7 @@ export default function App() {
   );
   const shortcutsModalMounted = useHasActivated(shortcutsOpen);
   const commandPaletteMounted = useHasActivated(ctx.commandPaletteOpen);
+  const cloudSyncConflictMounted = useHasActivated(cloudSync.conflictModalOpen);
 
   return (
     <MotionConfigProvider
@@ -596,6 +603,19 @@ export default function App() {
         darkMode={darkMode}
         uiPopoverTransition={uiPopoverTransition}
       />
+      {/* Cloud Sync Conflict Comparison & Resolution Modal */}
+      {cloudSyncConflictMounted && (
+        <Suspense fallback={null}>
+          <CloudSyncConflictModal
+            open={cloudSync.conflictModalOpen}
+            onClose={() => cloudSync.setConflictModalOpen(false)}
+            conflicts={cloudSync.conflicts}
+            onResolve={cloudSync.resolveConflict}
+            darkMode={darkMode}
+            uiPopoverTransition={uiPopoverTransition}
+          />
+        </Suspense>
+      )}
       </div>
     </MotionConfigProvider>
   );

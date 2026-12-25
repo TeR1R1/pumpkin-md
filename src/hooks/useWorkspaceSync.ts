@@ -1,10 +1,10 @@
-import { useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { FileNode, OpenFileTab } from '../types/editor';
 import { GEMINI_HUB_PATH } from '../constants/themes';
 import {
   DEFAULT_CLEAN_CACHE_MAX_LENGTH,
-  getDocCacheNamespacePrefix,
-  readDocCache,
+  listCachedDocsAsync,
+  readDocCacheAsync,
   resolveServerFirstContent,
   writeDocCache,
 } from '../utils/docCache';
@@ -35,6 +35,8 @@ import {
   triggerBlobDownload,
   upsertRecentWorkspace,
 } from '../workspace';
+import { useCloudSync } from './useCloudSync';
+import type { SettingsCategoryId } from '../components/settings/types';
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
 
 export interface FlushDirtyResult {
@@ -105,6 +107,11 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
   } = state;
 
   const saveSeqByPathRef = useRef<Map<string, number>>(new Map());
+  const cloudSyncRecordRef = useRef<
+    ((path: string, op?: 'upsert' | 'delete' | 'rename', newPath?: string) => Promise<void>) | null
+  >(null);
+  const [initialSettingsCategory, setInitialSettingsCategory] =
+    useState<SettingsCategoryId>('all');
   const isLocalSyncingRef = useRef<boolean>(false);
   const pollInFlightRef = useRef<boolean>(false);
 
@@ -189,7 +196,7 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
       const data = await provider.readFile(GEMINI_HUB_PATH);
       if (activeWorkspaceIdRef.current !== wsId) return;
       const serverContent = typeof data.content === 'string' ? data.content : '';
-      const cached = readDocCache(data.path, wsId);
+      const cached = await readDocCacheAsync(data.path, wsId);
       const { content: contentToUse, shouldWriteBackToServer } = resolveServerFirstContent(
         serverContent,
         data.mtimeMs,
@@ -310,6 +317,7 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
             },
             wsId
           );
+          void cloudSyncRecordRef.current?.(filePath, 'upsert');
           setSaveState('saved');
           if (showConfirm) {
             showToast(`已保存 ${filePath.split('/').pop() || filePath}`);
@@ -502,7 +510,7 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
           return;
         }
         const serverContent = typeof data.content === 'string' ? data.content : '';
-        const cached = readDocCache(data.path, wsId);
+        const cached = await readDocCacheAsync(data.path, wsId);
         const { content: contentToUse, shouldWriteBackToServer } = resolveServerFirstContent(
           serverContent,
           data.mtimeMs,
@@ -738,22 +746,20 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
         if (activeWorkspaceIdRef.current !== wsId) return;
         let mtimesMap = data.mtimes || {};
 
-        // Automatic localStorage -> Server recovery ONLY on initial server session boot
+        // Automatic IndexedDB/localStorage -> Server recovery ONLY on initial server session boot
         if (restoreSavedSession && provider.descriptor.kind === 'server') {
           const deletedPaths = readWorkspaceJson<string[]>(wsId, 'deleted_paths', []);
           const deletedSet = new Set(deletedPaths);
-          const nsPrefix = getDocCacheNamespacePrefix(wsId);
-          const cachePrefix = `${nsPrefix}${provider.descriptor.rootPath}/`;
+          const homePrefix = `${provider.descriptor.rootPath}/`;
           let recoveredAnyFile = false;
 
           try {
-            for (let i = 0; i < localStorage.length; i++) {
-              const key = localStorage.key(i);
-              if (!key || !key.startsWith(cachePrefix)) continue;
-              const cachedPath = key.slice(nsPrefix.length);
+            const cachedDocs = await listCachedDocsAsync(wsId);
+            for (const cachedEntry of cachedDocs) {
+              const cachedPath = cachedEntry.path;
+              if (!cachedPath.startsWith(homePrefix)) continue;
               if (cachedPath === GEMINI_HUB_PATH || deletedSet.has(cachedPath)) continue;
-              const cachedEntry = readDocCache(cachedPath, wsId);
-              const cachedContent = cachedEntry?.content ?? '';
+              const cachedContent = cachedEntry.content ?? '';
               if (!cachedContent || cachedContent.trim().length === 0) continue;
 
               const diskMeta = mtimesMap[cachedPath];
@@ -851,7 +857,7 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
                     return null;
                   }
                   const serverContent = typeof fData.content === 'string' ? fData.content : '';
-                  const cached = readDocCache(fData.path, wsId);
+                  const cached = await readDocCacheAsync(fData.path, wsId);
                   const { content: contentToUse, shouldWriteBackToServer } =
                     resolveServerFirstContent(serverContent, fData.mtimeMs, cached);
 
@@ -1772,6 +1778,30 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     setExplorerPopoverOpen,
   ]);
 
+  const cloudSync = useCloudSync({
+    fetchTree,
+    setTabs,
+    tabsRef,
+    showToast,
+    flushDirtyDocs,
+  });
+  cloudSyncRecordRef.current = cloudSync.recordLocalChange;
+
+  const openCloudSyncSettings = useCallback(() => {
+    void flushDirtyDocs(false);
+    setInitialSettingsCategory('workspace');
+    setControlCenterOpen(false);
+    setExplorerPopoverOpen(false);
+    setGeminiMenuOpen(false);
+    setSettingsMaximized(true);
+  }, [
+    flushDirtyDocs,
+    setControlCenterOpen,
+    setExplorerPopoverOpen,
+    setGeminiMenuOpen,
+    setSettingsMaximized,
+  ]);
+
   return {
     ...state,
     showToast,
@@ -1784,6 +1814,10 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     saveFileToDisk,
     flushDirtyDocs,
     snapshotCurrentDocScroll,
+    cloudSync,
+    initialSettingsCategory,
+    setInitialSettingsCategory,
+    openCloudSyncSettings,
     switchToServerWorkspace,
     openLocalDirectoryPicker,
     importLocalDirectoryFallback,

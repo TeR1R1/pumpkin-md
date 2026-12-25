@@ -1,6 +1,15 @@
+import {
+  listAllIdbDocCache,
+  migrateIdbDocCachePrefix,
+  readIdbDocCache,
+  removeIdbDocCache,
+  removeIdbDocCachePrefix,
+  writeIdbDocCache,
+} from './idbDocStore';
+
 export const DOC_CACHE_PREFIX = 'teriri_doc_cache:';
 export const DEFAULT_SERVER_WORKSPACE_ID = 'server:default';
-export const DEFAULT_CLEAN_CACHE_MAX_LENGTH = 120000;
+export const DEFAULT_CLEAN_CACHE_MAX_LENGTH = Number.POSITIVE_INFINITY;
 
 interface SerializedDocCacheRecord {
   __teririDocCache: 1;
@@ -78,7 +87,38 @@ export function readDocCache(filePath: string, workspaceId?: string): ParsedDocC
   }
 }
 
-export function removeDocCache(filePath: string, workspaceId?: string): void {
+export async function readDocCacheAsync(
+  filePath: string,
+  workspaceId?: string
+): Promise<ParsedDocCache | null> {
+  const idbRecord = await readIdbDocCache(filePath, workspaceId);
+  if (idbRecord) {
+    return {
+      content: idbRecord.content,
+      dirty: idbRecord.dirty,
+      updatedAt: idbRecord.updatedAt,
+      isLegacy: false,
+    };
+  }
+  // One-time fallback to legacy localStorage cache if present
+  const legacy = readDocCache(filePath, workspaceId);
+  if (legacy) {
+    void writeIdbDocCache(
+      filePath,
+      legacy.content,
+      {
+        dirty: legacy.dirty,
+        updatedAt: legacy.updatedAt,
+      },
+      workspaceId
+    ).then((ok) => {
+      if (ok) removeLegacyLocalStorageCache(filePath, workspaceId);
+    });
+  }
+  return legacy;
+}
+
+function removeLegacyLocalStorageCache(filePath: string, workspaceId?: string): void {
   try {
     localStorage.removeItem(getDocCacheKey(filePath, workspaceId));
   } catch {
@@ -86,6 +126,81 @@ export function removeDocCache(filePath: string, workspaceId?: string): void {
   }
 }
 
+export function removeDocCache(filePath: string, workspaceId?: string): void {
+  removeLegacyLocalStorageCache(filePath, workspaceId);
+  void removeIdbDocCache(filePath, workspaceId);
+}
+
+export async function removeDocCachePrefix(
+  pathPrefix: string,
+  workspaceId?: string
+): Promise<void> {
+  removeDocCacheTree(pathPrefix, workspaceId);
+  await removeIdbDocCachePrefix(pathPrefix, workspaceId);
+}
+
+export async function migrateDocCachePrefix(
+  oldPath: string,
+  newPath: string,
+  workspaceId?: string
+): Promise<void> {
+  try {
+    const exactKey = getDocCacheKey(oldPath, workspaceId);
+    const prefixKey = `${exactKey}/`;
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (k && (k === exactKey || k.startsWith(prefixKey))) {
+        localStorage.removeItem(k);
+      }
+    }
+  } catch {
+    // ignore
+  }
+  await migrateIdbDocCachePrefix(oldPath, newPath, workspaceId);
+}
+
+export async function listCachedDocsAsync(
+  workspaceId?: string
+): Promise<Array<{ path: string; content: string; dirty: boolean; updatedAt: number }>> {
+  const idbDocs = await listAllIdbDocCache(workspaceId);
+  const byPath = new Map<
+    string,
+    { path: string; content: string; dirty: boolean; updatedAt: number }
+  >();
+  for (const item of idbDocs) {
+    byPath.set(item.path, item);
+  }
+  // Merge any legacy localStorage docs that haven't migrated yet
+  const nsPrefix = getDocCacheNamespacePrefix(workspaceId);
+  const isDefaultWorkspace = !workspaceId || workspaceId === DEFAULT_SERVER_WORKSPACE_ID;
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key || !key.startsWith(nsPrefix)) continue;
+      if (isDefaultWorkspace && key.startsWith(`${DOC_CACHE_PREFIX}:`)) continue;
+      const docPath = key.slice(nsPrefix.length);
+      if (byPath.has(docPath)) continue;
+      const parsed = parseDocCacheRaw(localStorage.getItem(key));
+      if (parsed) {
+        byPath.set(docPath, {
+          path: docPath,
+          content: parsed.content,
+          dirty: parsed.dirty,
+          updatedAt: parsed.updatedAt,
+        });
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return Array.from(byPath.values());
+}
+
+/**
+ * Persists full-length document cache (including >120,000-char documents) into IndexedDB,
+ * isolated by workspaceId. Removes any legacy localStorage document blob so localStorage
+ * remains lightweight.
+ */
 export function writeDocCache(
   filePath: string,
   content: string,
@@ -94,7 +209,7 @@ export function writeDocCache(
 ): boolean {
   const { dirty, updatedAt = Date.now(), maxLength } = options;
 
-  if (maxLength !== undefined && content.length > maxLength) {
+  if (maxLength !== undefined && Number.isFinite(maxLength) && content.length > maxLength) {
     // Never leave a stale dirty draft cached when syncing/saving an oversized clean document.
     if (!dirty) {
       removeDocCache(filePath, workspaceId);
@@ -102,24 +217,33 @@ export function writeDocCache(
     return false;
   }
 
-  const record: SerializedDocCacheRecord = {
-    __teririDocCache: 1,
-    content,
-    dirty,
-    updatedAt,
-  };
-
-  try {
-    localStorage.setItem(getDocCacheKey(filePath, workspaceId), JSON.stringify(record));
-    return true;
-  } catch {
-    // Gracefully degrade on QuotaExceededError / SecurityError without interrupting sync or save.
-    // When marking a document clean, clear any stale cached draft so it cannot resurrect later.
-    if (!dirty) {
-      removeDocCache(filePath, workspaceId);
+  // Always write full-length document to IndexedDB asynchronously (no 120k truncation)
+  void writeIdbDocCache(filePath, content, { dirty, updatedAt }, workspaceId).then((ok) => {
+    if (ok) {
+      removeLegacyLocalStorageCache(filePath, workspaceId);
     }
-    return false;
+  });
+
+  // If IndexedDB is unavailable (e.g. non-browser test env), fall back gracefully
+  if (typeof indexedDB === 'undefined') {
+    const record: SerializedDocCacheRecord = {
+      __teririDocCache: 1,
+      content,
+      dirty,
+      updatedAt,
+    };
+    try {
+      localStorage.setItem(getDocCacheKey(filePath, workspaceId), JSON.stringify(record));
+      return true;
+    } catch {
+      if (!dirty) {
+        removeLegacyLocalStorageCache(filePath, workspaceId);
+      }
+      return false;
+    }
   }
+
+  return true;
 }
 
 export function migrateDocCachePath(
@@ -127,6 +251,7 @@ export function migrateDocCachePath(
   newPath: string,
   workspaceId?: string
 ): void {
+  void migrateIdbDocCachePrefix(oldPath, newPath, workspaceId);
   try {
     const exactOldKey = getDocCacheKey(oldPath, workspaceId);
     const exactNewKey = getDocCacheKey(newPath, workspaceId);
@@ -162,6 +287,7 @@ export function migrateDocCachePath(
 }
 
 export function removeDocCacheTree(targetPath: string, workspaceId?: string): void {
+  void removeIdbDocCachePrefix(targetPath, workspaceId);
   try {
     const exactKey = getDocCacheKey(targetPath, workspaceId);
     const folderPrefix = `${exactKey}/`;
@@ -180,7 +306,7 @@ export function removeDocCacheTree(targetPath: string, workspaceId?: string): vo
 
 /**
  * Server-first recovery policy:
- * Prefer server content by default. Only recover from localStorage cache when the cache
+ * Prefer server content by default. Only recover from local cache when the cache
  * explicitly carries an unsaved dirty draft that differs from server content AND either:
  *   1. The server returned empty content while the local dirty draft has non-empty content, OR
  *   2. The local dirty draft's updatedAt timestamp is newer than the server's mtimeMs.

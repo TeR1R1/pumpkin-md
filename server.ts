@@ -5,6 +5,7 @@ import type { AddressInfo } from 'net';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import type { ViteDevServer } from 'vite';
+import { createWebDavProxyHandler } from './server/webdavProxy';
 import {
   createServerConfig,
   type ServerConfig,
@@ -63,6 +64,9 @@ export async function createServerInstance(
 
   // Server-Sent Events (SSE) stream for instant text hot-reload (<30ms, zero page refresh)
   app.get(['/api/fs/watch', '/api/hot-reload'], sseHub.registerClient);
+
+  // Controlled anti-CORS WebDAV proxy with SSRF protection (credentials forwarded in-memory only)
+  app.post('/api/sync/webdav-proxy', createWebDavProxyHandler(config.isProd));
 
   // Prevent unknown /api/* routes from falling through to Vite's SPA HTML fallback
   app.use('/api', apiNotFoundMiddleware);

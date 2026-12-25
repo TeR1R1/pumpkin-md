@@ -212,6 +212,11 @@ export function useAppSlices(ctx: AppControllerState) {
           latestRef.current.saveFileToDisk(doc.path, doc.content, true);
         }
       },
+
+      // Cloud sync actions
+      openCloudSyncSettings: (
+        ...args: Parameters<AppControllerState['openCloudSyncSettings']>
+      ) => latestRef.current.openCloudSyncSettings(...args),
     };
   }, []);
 
@@ -630,6 +635,8 @@ export function useAppSlices(ctx: AppControllerState) {
       applyEditorEdit: actions.applyEditorEdit,
       copyToClipboard: actions.copyToClipboard,
       pendingHubCount: ctx.pendingHubCount,
+      cloudSync: ctx.cloudSync,
+      openCloudSyncSettings: actions.openCloudSyncSettings,
       activeWorkspace: ctx.activeWorkspace,
       pendingPermissionWorkspace: ctx.pendingPermissionWorkspace,
     }),
@@ -668,6 +675,7 @@ export function useAppSlices(ctx: AppControllerState) {
       ctx.copiedId,
       ctx.activePalette,
       ctx.pendingHubCount,
+      ctx.cloudSync,
       ctx.activeWorkspace,
       ctx.pendingPermissionWorkspace,
       actions,
@@ -705,6 +713,8 @@ export function useAppSlices(ctx: AppControllerState) {
       handleDuplicateFile: actions.handleDuplicateFile,
       setExpSplitView: ctx.setExpSplitView,
       setSplitViewPath: ctx.setSplitViewPath,
+      cloudSync: ctx.cloudSync,
+      openCloudSyncSettings: actions.openCloudSyncSettings,
       activeWorkspace: ctx.activeWorkspace,
       recentWorkspaces: ctx.recentWorkspaces,
       pendingPermissionWorkspace: ctx.pendingPermissionWorkspace,
@@ -737,6 +747,7 @@ export function useAppSlices(ctx: AppControllerState) {
       ctx.uiPopoverTransition,
       ctx.setExpSplitView,
       ctx.setSplitViewPath,
+      ctx.cloudSync,
       ctx.activeWorkspace,
       ctx.recentWorkspaces,
       ctx.pendingPermissionWorkspace,
@@ -954,6 +965,8 @@ export function useAppSlices(ctx: AppControllerState) {
       setFindOpen: ctx.setFindOpen,
       setShortcutsOpen: ctx.setShortcutsOpen,
       currentDoc: ctx.currentDoc,
+      cloudSync: ctx.cloudSync,
+      initialSettingsCategory: ctx.initialSettingsCategory,
       activeWorkspaceName: ctx.activeWorkspace.name,
       exportWorkspaceZip: actions.exportWorkspaceZip,
     }),
@@ -975,6 +988,8 @@ export function useAppSlices(ctx: AppControllerState) {
       ctx.setFindOpen,
       ctx.setShortcutsOpen,
       ctx.currentDoc,
+      ctx.cloudSync,
+      ctx.initialSettingsCategory,
       ctx.activeWorkspace.name,
       actions,
     ]

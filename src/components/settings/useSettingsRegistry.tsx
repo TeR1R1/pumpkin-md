@@ -134,7 +134,11 @@ export function useSettingsRegistry(
       ...buildAnimationCards({ animation, darkMode, uiSpring, updatePref }),
       ...buildCursorMotionCards(renderToggleItemRow),
       ...buildSmartEditingCards(renderToggleItemRow),
-      ...buildWorkspaceCards(renderToggleItemRow),
+      ...buildWorkspaceCards(renderToggleItemRow, {
+        cloudSync: props.cloudSync,
+        darkMode,
+        uiSpring,
+      }),
       ...buildExperimentalCards(renderToggleItemRow),
     ],
     [
@@ -146,6 +150,7 @@ export function useSettingsRegistry(
       uiSpring,
       updatePref,
       renderToggleItemRow,
+      props.cloudSync,
     ]
   );
 
