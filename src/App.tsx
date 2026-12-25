@@ -46,109 +46,19 @@ export default function App() {
   const ctx = useHubAndDocumentAnalysis(s4);
 
   const {
+    settingsPrefs,
+    updatePref,
     isGeminiHubMode,
     setIsGeminiHubMode,
     setHubSubView,
     hubTab,
     editorFocused,
-    liveMarkdown,
-    setLiveMarkdown,
-    fontSize,
-    setFontSize,
-    lineHeight,
-    setLineHeight,
-    codeBlockLineHeight,
-    setCodeBlockLineHeight,
-    fontStyle,
-    setFontStyle,
-    colorPreset,
-    setColorPreset,
-    showLineNumbers,
-    setShowLineNumbers,
-    zenWidth,
-    setZenWidth,
-    showOutlineRail,
-    setShowOutlineRail,
-    autoPair,
-    setAutoPair,
-    autoPairRules,
-    setAutoPairRules,
     darkMode,
-    setDarkMode,
-    animPreset,
-    setAnimPreset,
-    animStiffness,
-    setAnimStiffness,
-    animDamping,
-    setAnimDamping,
-    animDurationScale,
-    setAnimDurationScale,
-    pageTransitionStyle,
-    setPageTransitionStyle,
-    mdCollapseStyle,
-    setMdCollapseStyle,
     tableVisualStyle,
     setTableVisualStyle,
-    codeBlockStyle,
-    setCodeBlockStyle,
-    codeBlockIndent,
-    setCodeBlockIndent,
-    quoteBlockStyle,
-    setQuoteBlockStyle,
-    expTypewriterScroll,
-    setExpTypewriterScroll,
-    expFocusDimming,
-    setExpFocusDimming,
-    expKeySound,
-    setExpKeySound,
-    keySoundProfile,
-    setKeySoundProfile,
-    keySoundVolume,
-    setKeySoundVolume,
     expSelectionBar,
-    setExpSelectionBar,
-    expSmartPaste,
-    setExpSmartPaste,
-    expSplitView,
-    setExpSplitView,
-    expPushAnim,
-    setExpPushAnim,
-    pushAnimTyping,
-    setPushAnimTyping,
-    pushAnimDelete,
-    setPushAnimDelete,
-    pushAnimVertical,
-    setPushAnimVertical,
-    pushAnimIndent,
-    setPushAnimIndent,
-    pushAnimScale,
-    setPushAnimScale,
-    pushAnimBounce,
-    setPushAnimBounce,
     expCleanCopy,
-    setExpCleanCopy,
     expSlashCommand,
-    setExpSlashCommand,
-    expInlineMath,
-    setExpInlineMath,
-    expWordHighlight,
-    setExpWordHighlight,
-    expUrlQuickOpen,
-    setExpUrlQuickOpen,
-    expTableAlign,
-    setExpTableAlign,
-    expCnToEnPunctuation,
-    setExpCnToEnPunctuation,
-    cnPunctuationRules,
-    setCnPunctuationRules,
-    expSmoothCaret,
-    setExpSmoothCaret,
-    caretStyle,
-    setCaretStyle,
-    expCaretTrail,
-    setExpCaretTrail,
-    expCaretBeacon,
-    setExpCaretBeacon,
     controlCenterOpen,
     setControlCenterOpen,
     settingsMaximized,
@@ -216,6 +126,26 @@ export default function App() {
     activeTableInfo
   } = ctx;
 
+  const settingsSharedProps = {
+    prefs: settingsPrefs,
+    updatePref,
+    activePalette,
+    controlCenterOpen,
+    setControlCenterOpen,
+    settingsMaximized,
+    setSettingsMaximized,
+    pinnedQuickSettingIds,
+    setPinnedQuickSettingIds,
+    togglePinQuickSetting,
+    showToast,
+    pageTransitionVariants,
+    uiPopoverTransition,
+    uiSpring,
+    setFindOpen,
+    setShortcutsOpen,
+    currentDoc,
+  };
+
   return (
     <div
       className={`h-screen w-screen flex flex-col overflow-hidden transition-colors duration-150 ${
@@ -244,121 +174,7 @@ export default function App() {
       />
 
       {/* Animated Quick Settings Popover ("快捷设置") */}
-      <SettingsPopover
-        controlCenterOpen={controlCenterOpen}
-        setControlCenterOpen={setControlCenterOpen}
-        settingsMaximized={settingsMaximized}
-        setSettingsMaximized={setSettingsMaximized}
-        pinnedQuickSettingIds={pinnedQuickSettingIds}
-        setPinnedQuickSettingIds={setPinnedQuickSettingIds}
-        togglePinQuickSetting={togglePinQuickSetting}
-        showToast={showToast}
-        pageTransitionVariants={pageTransitionVariants}
-        darkMode={darkMode}
-        setDarkMode={setDarkMode}
-        uiPopoverTransition={uiPopoverTransition}
-        uiSpring={uiSpring}
-        fontStyle={fontStyle}
-        setFontStyle={setFontStyle}
-        fontSize={fontSize}
-        setFontSize={setFontSize}
-        lineHeight={lineHeight}
-        setLineHeight={setLineHeight}
-        codeBlockLineHeight={codeBlockLineHeight}
-        setCodeBlockLineHeight={setCodeBlockLineHeight}
-        colorPreset={colorPreset}
-        setColorPreset={setColorPreset}
-        activePalette={activePalette}
-        animPreset={animPreset}
-        setAnimPreset={setAnimPreset}
-        animStiffness={animStiffness}
-        setAnimStiffness={setAnimStiffness}
-        animDamping={animDamping}
-        setAnimDamping={setAnimDamping}
-        animDurationScale={animDurationScale}
-        setAnimDurationScale={setAnimDurationScale}
-        pageTransitionStyle={pageTransitionStyle}
-        setPageTransitionStyle={setPageTransitionStyle}
-        mdCollapseStyle={mdCollapseStyle}
-        setMdCollapseStyle={setMdCollapseStyle}
-        tableVisualStyle={tableVisualStyle}
-        setTableVisualStyle={setTableVisualStyle}
-        codeBlockStyle={codeBlockStyle}
-        setCodeBlockStyle={setCodeBlockStyle}
-        codeBlockIndent={codeBlockIndent}
-        setCodeBlockIndent={setCodeBlockIndent}
-        quoteBlockStyle={quoteBlockStyle}
-        setQuoteBlockStyle={setQuoteBlockStyle}
-        liveMarkdown={liveMarkdown}
-        setLiveMarkdown={setLiveMarkdown}
-        expTypewriterScroll={expTypewriterScroll}
-        setExpTypewriterScroll={setExpTypewriterScroll}
-        expFocusDimming={expFocusDimming}
-        setExpFocusDimming={setExpFocusDimming}
-        expKeySound={expKeySound}
-        setExpKeySound={setExpKeySound}
-        keySoundProfile={keySoundProfile}
-        setKeySoundProfile={setKeySoundProfile}
-        keySoundVolume={keySoundVolume}
-        setKeySoundVolume={setKeySoundVolume}
-        showOutlineRail={showOutlineRail}
-        setShowOutlineRail={setShowOutlineRail}
-        zenWidth={zenWidth}
-        setZenWidth={setZenWidth}
-        showLineNumbers={showLineNumbers}
-        setShowLineNumbers={setShowLineNumbers}
-        autoPair={autoPair}
-        setAutoPair={setAutoPair}
-        autoPairRules={autoPairRules}
-        setAutoPairRules={setAutoPairRules}
-        expSelectionBar={expSelectionBar}
-        setExpSelectionBar={setExpSelectionBar}
-        expSlashCommand={expSlashCommand}
-        setExpSlashCommand={setExpSlashCommand}
-        expInlineMath={expInlineMath}
-        setExpInlineMath={setExpInlineMath}
-        expWordHighlight={expWordHighlight}
-        setExpWordHighlight={setExpWordHighlight}
-        expUrlQuickOpen={expUrlQuickOpen}
-        setExpUrlQuickOpen={setExpUrlQuickOpen}
-        expSmartPaste={expSmartPaste}
-        setExpSmartPaste={setExpSmartPaste}
-        expSplitView={expSplitView}
-        setExpSplitView={setExpSplitView}
-        expPushAnim={expPushAnim}
-        setExpPushAnim={setExpPushAnim}
-        pushAnimTyping={pushAnimTyping}
-        setPushAnimTyping={setPushAnimTyping}
-        pushAnimDelete={pushAnimDelete}
-        setPushAnimDelete={setPushAnimDelete}
-        pushAnimVertical={pushAnimVertical}
-        setPushAnimVertical={setPushAnimVertical}
-        pushAnimIndent={pushAnimIndent}
-        setPushAnimIndent={setPushAnimIndent}
-        pushAnimScale={pushAnimScale}
-        setPushAnimScale={setPushAnimScale}
-        pushAnimBounce={pushAnimBounce}
-        setPushAnimBounce={setPushAnimBounce}
-        expCleanCopy={expCleanCopy}
-        setExpCleanCopy={setExpCleanCopy}
-        expTableAlign={expTableAlign}
-        setExpTableAlign={setExpTableAlign}
-        expCnToEnPunctuation={expCnToEnPunctuation}
-        setExpCnToEnPunctuation={setExpCnToEnPunctuation}
-        cnPunctuationRules={cnPunctuationRules}
-        setCnPunctuationRules={setCnPunctuationRules}
-        expSmoothCaret={expSmoothCaret}
-        setExpSmoothCaret={setExpSmoothCaret}
-        caretStyle={caretStyle}
-        setCaretStyle={setCaretStyle}
-        expCaretTrail={expCaretTrail}
-        setExpCaretTrail={setExpCaretTrail}
-        expCaretBeacon={expCaretBeacon}
-        setExpCaretBeacon={setExpCaretBeacon}
-        setFindOpen={setFindOpen}
-        setShortcutsOpen={setShortcutsOpen}
-        currentDoc={currentDoc}
-      />
+      <SettingsPopover {...settingsSharedProps} />
 
 
       {/* Main Content Area: Seamless Canvas */}
@@ -399,119 +215,7 @@ export default function App() {
           {settingsMaximized ? (
             <MaximizedSettingsView
               key="view-maximized-settings"
-              controlCenterOpen={controlCenterOpen}
-              setControlCenterOpen={setControlCenterOpen}
-              settingsMaximized={settingsMaximized}
-              setSettingsMaximized={setSettingsMaximized}
-              pinnedQuickSettingIds={pinnedQuickSettingIds}
-              setPinnedQuickSettingIds={setPinnedQuickSettingIds}
-              togglePinQuickSetting={togglePinQuickSetting}
-              showToast={showToast}
-              pageTransitionVariants={pageTransitionVariants}
-              darkMode={darkMode}
-              setDarkMode={setDarkMode}
-              uiPopoverTransition={uiPopoverTransition}
-              uiSpring={uiSpring}
-              fontStyle={fontStyle}
-              setFontStyle={setFontStyle}
-              fontSize={fontSize}
-              setFontSize={setFontSize}
-              lineHeight={lineHeight}
-              setLineHeight={setLineHeight}
-              codeBlockLineHeight={codeBlockLineHeight}
-              setCodeBlockLineHeight={setCodeBlockLineHeight}
-              colorPreset={colorPreset}
-              setColorPreset={setColorPreset}
-              activePalette={activePalette}
-              animPreset={animPreset}
-              setAnimPreset={setAnimPreset}
-              animStiffness={animStiffness}
-              setAnimStiffness={setAnimStiffness}
-              animDamping={animDamping}
-              setAnimDamping={setAnimDamping}
-              animDurationScale={animDurationScale}
-              setAnimDurationScale={setAnimDurationScale}
-              pageTransitionStyle={pageTransitionStyle}
-              setPageTransitionStyle={setPageTransitionStyle}
-              mdCollapseStyle={mdCollapseStyle}
-              setMdCollapseStyle={setMdCollapseStyle}
-              tableVisualStyle={tableVisualStyle}
-              setTableVisualStyle={setTableVisualStyle}
-              codeBlockStyle={codeBlockStyle}
-              setCodeBlockStyle={setCodeBlockStyle}
-              codeBlockIndent={codeBlockIndent}
-              setCodeBlockIndent={setCodeBlockIndent}
-              quoteBlockStyle={quoteBlockStyle}
-              setQuoteBlockStyle={setQuoteBlockStyle}
-              liveMarkdown={liveMarkdown}
-              setLiveMarkdown={setLiveMarkdown}
-              expTypewriterScroll={expTypewriterScroll}
-              setExpTypewriterScroll={setExpTypewriterScroll}
-              expFocusDimming={expFocusDimming}
-              setExpFocusDimming={setExpFocusDimming}
-              expKeySound={expKeySound}
-              setExpKeySound={setExpKeySound}
-              keySoundProfile={keySoundProfile}
-              setKeySoundProfile={setKeySoundProfile}
-              keySoundVolume={keySoundVolume}
-              setKeySoundVolume={setKeySoundVolume}
-              showOutlineRail={showOutlineRail}
-              setShowOutlineRail={setShowOutlineRail}
-              zenWidth={zenWidth}
-              setZenWidth={setZenWidth}
-              showLineNumbers={showLineNumbers}
-              setShowLineNumbers={setShowLineNumbers}
-              autoPair={autoPair}
-              setAutoPair={setAutoPair}
-              autoPairRules={autoPairRules}
-              setAutoPairRules={setAutoPairRules}
-              expSelectionBar={expSelectionBar}
-              setExpSelectionBar={setExpSelectionBar}
-              expSlashCommand={expSlashCommand}
-              setExpSlashCommand={setExpSlashCommand}
-              expInlineMath={expInlineMath}
-              setExpInlineMath={setExpInlineMath}
-              expWordHighlight={expWordHighlight}
-              setExpWordHighlight={setExpWordHighlight}
-              expUrlQuickOpen={expUrlQuickOpen}
-              setExpUrlQuickOpen={setExpUrlQuickOpen}
-              expSmartPaste={expSmartPaste}
-              setExpSmartPaste={setExpSmartPaste}
-              expSplitView={expSplitView}
-              setExpSplitView={setExpSplitView}
-              expPushAnim={expPushAnim}
-              setExpPushAnim={setExpPushAnim}
-              pushAnimTyping={pushAnimTyping}
-              setPushAnimTyping={setPushAnimTyping}
-              pushAnimDelete={pushAnimDelete}
-              setPushAnimDelete={setPushAnimDelete}
-              pushAnimVertical={pushAnimVertical}
-              setPushAnimVertical={setPushAnimVertical}
-              pushAnimIndent={pushAnimIndent}
-              setPushAnimIndent={setPushAnimIndent}
-              pushAnimScale={pushAnimScale}
-              setPushAnimScale={setPushAnimScale}
-              pushAnimBounce={pushAnimBounce}
-              setPushAnimBounce={setPushAnimBounce}
-              expCleanCopy={expCleanCopy}
-              setExpCleanCopy={setExpCleanCopy}
-              expTableAlign={expTableAlign}
-              setExpTableAlign={setExpTableAlign}
-              expCnToEnPunctuation={expCnToEnPunctuation}
-              setExpCnToEnPunctuation={setExpCnToEnPunctuation}
-              cnPunctuationRules={cnPunctuationRules}
-              setCnPunctuationRules={setCnPunctuationRules}
-              expSmoothCaret={expSmoothCaret}
-              setExpSmoothCaret={setExpSmoothCaret}
-              caretStyle={caretStyle}
-              setCaretStyle={setCaretStyle}
-              expCaretTrail={expCaretTrail}
-              setExpCaretTrail={setExpCaretTrail}
-              expCaretBeacon={expCaretBeacon}
-              setExpCaretBeacon={setExpCaretBeacon}
-              setFindOpen={setFindOpen}
-              setShortcutsOpen={setShortcutsOpen}
-              currentDoc={currentDoc}
+              {...settingsSharedProps}
             />
           ) : isGeminiHubMode && hubTab ? (
             <GeminiHubView key="view-gemini-hub" ctx={ctx} />

@@ -1,0 +1,421 @@
+import React from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import { LayoutTemplate, Volume2 } from 'lucide-react';
+import { KeySoundProfileId } from '../../../types/editor';
+import { playKeySound, resetKeySoundTimer } from '../../../utils/soundEngine';
+import {
+  AUTO_PAIR_ITEMS,
+  DEFAULT_AUTO_PAIR_RULES,
+} from '../../../utils/textHelpers';
+import { SegmentedControl, SegmentedOption } from '../SegmentedControl';
+import {
+  RenderToggleItemRowFn,
+  SettingCardDescriptor,
+  SettingItemDescriptor,
+  UpdatePrefFn,
+  WorkspacePrefs,
+} from '../types';
+
+const KEY_SOUND_PROFILE_OPTIONS: readonly SegmentedOption<KeySoundProfileId>[] = [
+  { value: 'thock', label: '麻将音' },
+  { value: 'cream', label: '奶油轴' },
+  { value: 'water', label: '水滴音' },
+  { value: 'wood', label: '木质音' },
+  { value: 'scissor', label: '轻触音' },
+];
+
+const CORE_WORKSPACE_ITEM_IDS = [
+  'item:live-markdown',
+  'item:typewriter-scroll',
+  'item:focus-dimming',
+  'item:outline-rail',
+  'item:zen-width',
+  'item:line-numbers',
+  'item:auto-pair',
+  'item:dark-mode',
+];
+
+export interface WorkspaceDomainParams {
+  workspace: WorkspacePrefs;
+  darkMode: boolean;
+  uiSpring: any;
+  updatePref: UpdatePrefFn;
+  autoPairDrawerOpen: boolean;
+  setAutoPairDrawerOpen: React.Dispatch<React.SetStateAction<boolean>>;
+}
+
+export function buildWorkspaceItems({
+  workspace,
+  darkMode,
+  uiSpring,
+  updatePref,
+  autoPairDrawerOpen,
+  setAutoPairDrawerOpen,
+}: WorkspaceDomainParams): SettingItemDescriptor[] {
+  const {
+    liveMarkdown,
+    expTypewriterScroll,
+    expFocusDimming,
+    showOutlineRail,
+    zenWidth,
+    showLineNumbers,
+    autoPair,
+    autoPairRules,
+    expKeySound,
+    keySoundProfile,
+    keySoundVolume,
+  } = workspace;
+
+  const enabledAutoPairCount = AUTO_PAIR_ITEMS.filter(
+    (item) => autoPairRules[item.id] !== false
+  ).length;
+
+  return [
+    {
+      id: 'item:live-markdown',
+      cardId: 'card:core-workspace',
+      cardTitle: '阅读与视图',
+      category: 'workspace',
+      label: '即时渲染',
+      desc: '自动渲染样式并隐藏非活动行语法符',
+      keywords: '即时 markdown 渲染 live',
+      checked: liveMarkdown,
+      onToggle: () => updatePref('workspace', 'liveMarkdown', (v) => !v),
+    },
+    {
+      id: 'item:typewriter-scroll',
+      cardId: 'card:core-workspace',
+      cardTitle: '阅读与视图',
+      category: 'workspace',
+      label: '打字机滚动',
+      desc: '打字时保持当前行居中',
+      keywords: '打字机 居中 滚动 typewriter scroll',
+      checked: expTypewriterScroll,
+      onToggle: () => updatePref('workspace', 'expTypewriterScroll', (v) => !v),
+    },
+    {
+      id: 'item:focus-dimming',
+      cardId: 'card:core-workspace',
+      cardTitle: '阅读与视图',
+      category: 'workspace',
+      label: '当前行聚焦',
+      desc: '压暗非活动段落',
+      keywords: '当前行 专注 高亮 focus dimming',
+      checked: expFocusDimming,
+      onToggle: () => updatePref('workspace', 'expFocusDimming', (v) => !v),
+    },
+    {
+      id: 'item:outline-rail',
+      cardId: 'card:core-workspace',
+      cardTitle: '阅读与视图',
+      category: 'workspace',
+      label: '右侧大纲',
+      desc: '右侧显示章节刻度，悬停展开大纲',
+      keywords: '大纲 导览 章节 outline rail',
+      checked: showOutlineRail,
+      onToggle: () => updatePref('workspace', 'showOutlineRail', (v) => !v),
+    },
+    {
+      id: 'item:zen-width',
+      cardId: 'card:core-workspace',
+      cardTitle: '阅读与视图',
+      category: 'workspace',
+      label: '居中页宽',
+      desc: '限制正文最大阅读列宽',
+      keywords: '居中 页宽 阅读 zen width',
+      checked: zenWidth,
+      onToggle: () => updatePref('workspace', 'zenWidth', (v) => !v),
+    },
+    {
+      id: 'item:line-numbers',
+      cardId: 'card:core-workspace',
+      cardTitle: '阅读与视图',
+      category: 'workspace',
+      label: '显示行号',
+      desc: '左侧显示行号',
+      keywords: '行号 line numbers',
+      checked: showLineNumbers,
+      onToggle: () => updatePref('workspace', 'showLineNumbers', (v) => !v),
+    },
+    {
+      id: 'item:auto-pair',
+      cardId: 'card:core-workspace',
+      cardTitle: '阅读与视图',
+      category: 'workspace',
+      label: '括号与标点配对',
+      desc: '自动补全右半边符号，支持选区包裹',
+      keywords: '括号 标点 自动配对 auto pair',
+      checked: autoPair,
+      onToggle: () => updatePref('workspace', 'autoPair', (v) => !v),
+      renderExtra: () => (
+        <div className="pt-1">
+          <div className="flex items-center justify-between">
+            <button
+              type="button"
+              onClick={() => setAutoPairDrawerOpen((v) => !v)}
+              className={`px-2 py-0.5 rounded-md font-editorial-mono text-[10px] transition-colors cursor-pointer ${
+                autoPairDrawerOpen
+                  ? darkMode
+                    ? 'bg-[#A8C7FA]/25 text-[#A8C7FA]'
+                    : 'bg-blue-100 text-blue-800'
+                  : darkMode
+                  ? 'bg-white/[0.06] text-[#8E918F] hover:text-[#E3E3E3]'
+                  : 'bg-black/[0.05] text-[#5F6368] hover:text-[#1F1F1F]'
+              }`}
+            >
+              规则 {enabledAutoPairCount}/{AUTO_PAIR_ITEMS.length}
+            </button>
+          </div>
+          <AnimatePresence initial={false}>
+            {autoPairDrawerOpen && (
+              <motion.div
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: 'auto' }}
+                exit={{ opacity: 0, height: 0 }}
+                transition={uiSpring}
+                className="overflow-hidden"
+              >
+                <div
+                  className={`p-2 rounded-xl space-y-1.5 mt-1.5 ${
+                    darkMode ? 'bg-[#131314]/75' : 'bg-black/[0.04]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between px-0.5">
+                    <span className="text-[10px] text-[#8E918F]">
+                      点击符号开关配对
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updatePref('workspace', 'autoPairRules', {
+                            ...DEFAULT_AUTO_PAIR_RULES,
+                          })
+                        }
+                        className="px-1.5 py-0.5 rounded text-[10px] text-[#8E918F] hover:text-[#A8C7FA] hover:bg-white/[0.06] cursor-pointer"
+                      >
+                        全选
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const enOnly: Record<string, boolean> = {};
+                          for (const item of AUTO_PAIR_ITEMS) {
+                            enOnly[item.id] = item.category === 'en';
+                          }
+                          updatePref('workspace', 'autoPairRules', enOnly);
+                        }}
+                        className="px-1.5 py-0.5 rounded text-[10px] text-[#8E918F] hover:text-[#A8C7FA] hover:bg-white/[0.06] cursor-pointer"
+                      >
+                        仅英文
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const none: Record<string, boolean> = {};
+                          for (const item of AUTO_PAIR_ITEMS) {
+                            none[item.id] = false;
+                          }
+                          updatePref('workspace', 'autoPairRules', none);
+                        }}
+                        className="px-1.5 py-0.5 rounded text-[10px] text-[#8E918F] hover:text-[#F28B82] hover:bg-white/[0.06] cursor-pointer"
+                      >
+                        清空
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-5 gap-1">
+                    {AUTO_PAIR_ITEMS.map((item) => {
+                      const enabled = autoPairRules[item.id] !== false;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          title={item.title}
+                          onClick={() =>
+                            updatePref('workspace', 'autoPairRules', (prev) => ({
+                              ...prev,
+                              [item.id]: !(prev[item.id] !== false),
+                            }))
+                          }
+                          className={`h-6 px-1 rounded-lg font-editorial-mono text-[10px] flex items-center justify-center transition-all cursor-pointer select-none ${
+                            enabled
+                              ? darkMode
+                                ? 'bg-[#A8C7FA]/20 text-[#E3E3E3]'
+                                : 'bg-[#0B57D0] text-white'
+                              : darkMode
+                              ? 'bg-white/[0.03] text-[#8E918F]/45 hover:text-[#8E918F]'
+                              : 'bg-black/[0.03] text-black/30 hover:text-black/60'
+                          }`}
+                        >
+                          <span>{item.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+      ),
+    },
+    {
+      id: 'item:dark-mode',
+      cardId: 'card:core-workspace',
+      cardTitle: '阅读与视图',
+      category: 'workspace',
+      label: '深色外观',
+      desc: '切换深色与浅色主题',
+      keywords: '深色 浅色 外观 主题 dark mode theme',
+      checked: darkMode,
+      onToggle: () => updatePref('appearance', 'darkMode', (v) => !v),
+    },
+    {
+      id: 'item:key-sound',
+      cardId: 'card:key-sound',
+      cardTitle: '按键音效',
+      category: 'workspace',
+      label: '按键音效',
+      desc: '5 款音效，支持 1%~500% 音量调节',
+      keywords: '按键 音效 机械键盘 麻将音 奶油轴 水滴音 sound',
+      checked: expKeySound,
+      onToggle: () => {
+        updatePref('workspace', 'expKeySound', (v) => {
+          if (!v) {
+            resetKeySoundTimer();
+            playKeySound('KeyA', keySoundProfile, keySoundVolume);
+          }
+          return !v;
+        });
+      },
+      renderExtra: (scopePrefix: string) => (
+        <AnimatePresence initial={false}>
+          {expKeySound && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={uiSpring}
+              className="overflow-hidden"
+            >
+              <div
+                className={`p-2.5 rounded-xl space-y-2.5 mt-1.5 ${
+                  darkMode ? 'bg-[#131314]/70' : 'bg-black/[0.04]'
+                }`}
+              >
+                <SegmentedControl
+                  options={KEY_SOUND_PROFILE_OPTIONS}
+                  value={keySoundProfile}
+                  onChange={(spId) => {
+                    updatePref('workspace', 'keySoundProfile', spId);
+                    resetKeySoundTimer();
+                    playKeySound('KeyA', spId, keySoundVolume);
+                  }}
+                  layoutId={`${scopePrefix}-keySoundProfilePill`}
+                  transition={uiSpring}
+                  darkMode={darkMode}
+                  columns={5}
+                  containerClassName="grid grid-cols-5 gap-1"
+                  buttonClassName="py-1.5 rounded-lg text-[11px] font-medium text-center transition-colors"
+                />
+
+                <div className="flex items-center justify-between gap-2.5 text-[11px]">
+                  <span className="text-[#8E918F] shrink-0">音量</span>
+                  <input
+                    type="range"
+                    min={0.1}
+                    max={3.0}
+                    step={0.05}
+                    value={Math.min(3.0, keySoundVolume)}
+                    onChange={(e) => {
+                      const nextVol = Number(e.target.value);
+                      updatePref('workspace', 'keySoundVolume', nextVol);
+                      resetKeySoundTimer();
+                      playKeySound('KeyA', keySoundProfile, nextVol);
+                    }}
+                    className="flex-1 h-1.5 rounded-lg appearance-none bg-white/10 accent-[#A8C7FA] cursor-pointer"
+                  />
+                  <div
+                    className={`flex items-center rounded-md px-1.5 py-0.5 ${
+                      darkMode ? 'bg-black/35' : 'bg-white/80'
+                    }`}
+                  >
+                    <input
+                      type="number"
+                      min={1}
+                      max={500}
+                      value={Math.round(keySoundVolume * 100)}
+                      onChange={(e) => {
+                        const raw = Number(e.target.value);
+                        if (Number.isNaN(raw)) return;
+                        const clamped = Math.max(1, Math.min(500, raw));
+                        const nextVol = Number((clamped / 100).toFixed(2));
+                        updatePref('workspace', 'keySoundVolume', nextVol);
+                      }}
+                      onBlur={() => {
+                        resetKeySoundTimer();
+                        playKeySound('KeyA', keySoundProfile, keySoundVolume);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.currentTarget.blur();
+                        }
+                      }}
+                      title="输入 1 ~ 500 音量百分比"
+                      className="no-spin w-9 bg-transparent font-editorial-mono text-[11px] text-[#A8C7FA] text-right outline-none"
+                    />
+                    <span className="font-editorial-mono text-[10px] text-[#8E918F] ml-0.5 select-none">
+                      %
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      ),
+    },
+  ];
+}
+
+export function buildWorkspaceCards(
+  renderToggleItemRow: RenderToggleItemRowFn
+): SettingCardDescriptor[] {
+  return [
+    // Card 9: Core Workspace View ("阅读与视图")
+    {
+      id: 'card:core-workspace',
+      category: 'workspace',
+      title: '阅读与视图',
+      subtitle: '渲染、滚动、大纲与配对',
+      keywords: '即时渲染 打字机 专注 大纲 页宽 行号 自动配对 深色外观',
+      icon: <LayoutTemplate className="w-3.5 h-3.5 text-[#FDD663]" />,
+      accentColor: 'text-[#FDD663]',
+      itemIds: CORE_WORKSPACE_ITEM_IDS,
+      renderCardBody: (scopePrefix, onItemContextMenu) => (
+        <div className="space-y-1">
+          {CORE_WORKSPACE_ITEM_IDS.map((itemId) =>
+            renderToggleItemRow(itemId, scopePrefix, onItemContextMenu)
+          )}
+        </div>
+      ),
+    },
+
+    // Card 10: Key Sound ("按键音效")
+    {
+      id: 'card:key-sound',
+      category: 'workspace',
+      title: '按键音效',
+      subtitle: '音色与音量',
+      keywords: '按键音效 机械键盘 麻将音 奶油轴 水滴音 木质音 音量',
+      icon: <Volume2 className="w-3.5 h-3.5 text-[#FDD663]" />,
+      accentColor: 'text-[#FDD663]',
+      itemIds: ['item:key-sound'],
+      renderCardBody: (scopePrefix, onItemContextMenu) => (
+        <div>{renderToggleItemRow('item:key-sound', scopePrefix, onItemContextMenu)}</div>
+      ),
+    },
+  ];
+}
