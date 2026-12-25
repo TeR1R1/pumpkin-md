@@ -41,7 +41,9 @@ export function MaximizedSettingsView(props: SettingsSharedProps) {
 
   const darkMode = prefs.appearance.darkMode;
 
-  const [activeCategory, setActiveCategory] = useState<SettingsCategoryId>('all');
+  const [activeCategory, setActiveCategory] = useState<SettingsCategoryId>(
+    props.initialSettingsCategory || 'all'
+  );
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [punctDrawerOpen, setPunctDrawerOpen] = useState<boolean>(false);
   const [autoPairDrawerOpen, setAutoPairDrawerOpen] = useState<boolean>(false);

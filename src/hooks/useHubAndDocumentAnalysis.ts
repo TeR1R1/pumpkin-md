@@ -66,6 +66,7 @@ import {
 } from '../constants/themes';
 import { getActivePalette, getFontClass } from '../theme';
 import { playKeySound, resetKeySoundTimer } from '../utils/soundEngine';
+import { migrateDocCachePrefix, removeDocCachePrefix } from '../utils/docCache';
 import {
   stripMarkdownSyntax,
   applyChineseToEnglishPunctuationOnDiff,
@@ -219,7 +220,8 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
     updateCursorAndSelectionMetrics,
     applyEditorEdit,
     syncViewportLineRange,
-    localStorageDebounceTimerRef
+    localStorageDebounceTimerRef,
+    cloudSync,
   } = state;
 
   const copyToClipboard = async (
@@ -506,31 +508,7 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
         localStorageDebounceTimerRef.current = null;
       }
       try {
-        const cachePrefix = `teriri_doc_cache:${oldPath}/`;
-        const exactKey = `teriri_doc_cache:${oldPath}`;
-        const toMigrate: { oldKey: string; newKey: string; val: string }[] = [];
-        for (let i = 0; i < localStorage.length; i++) {
-          const k = localStorage.key(i);
-          if (!k) continue;
-          if (k === exactKey) {
-            const v = localStorage.getItem(k);
-            if (v !== null) toMigrate.push({ oldKey: k, newKey: `teriri_doc_cache:${newPath}`, val: v });
-          } else if (k.startsWith(cachePrefix)) {
-            const v = localStorage.getItem(k);
-            if (v !== null) {
-              const suffix = k.slice(`teriri_doc_cache:${oldPath}`.length);
-              toMigrate.push({ oldKey: k, newKey: `teriri_doc_cache:${newPath}${suffix}`, val: v });
-            }
-          }
-        }
-        for (const m of toMigrate) {
-          try {
-            localStorage.removeItem(m.oldKey);
-            localStorage.setItem(m.newKey, m.val);
-          } catch {
-            // ignore quota error after removing oldKey
-          }
-        }
+        await migrateDocCachePrefix(oldPath, newPath);
         const rawDel = localStorage.getItem('teriri_deleted_paths');
         const parsedDel: string[] = rawDel ? JSON.parse(rawDel) : [];
         const nextDel = parsedDel.filter((p) => p !== newPath && !p.startsWith(`${newPath}/`));
@@ -556,6 +534,7 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
         setActiveTabPath(`${newPath}${activeTabPath.slice(oldPath.length)}`);
       }
       await fetchTree(false);
+      void cloudSync.recordLocalChange(oldPath, 'rename', newPath);
       showToast(`已重命名为 ${newName}`);
     } catch {
       showToast('重命名失败');
@@ -573,18 +552,7 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
       });
       if (res.ok) {
         try {
-          const keysToRemove: string[] = [];
-          for (let i = 0; i < localStorage.length; i++) {
-            const k = localStorage.key(i);
-            if (
-              k &&
-              (k === `teriri_doc_cache:${node.path}` ||
-                k.startsWith(`teriri_doc_cache:${node.path}/`))
-            ) {
-              keysToRemove.push(k);
-            }
-          }
-          keysToRemove.forEach((k) => localStorage.removeItem(k));
+          await removeDocCachePrefix(node.path);
           const rawDel = localStorage.getItem('teriri_deleted_paths');
           const parsed: string[] = rawDel ? JSON.parse(rawDel) : [];
           if (!parsed.includes(node.path)) {
@@ -602,6 +570,7 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
           return remaining;
         });
         await fetchTree(false);
+        void cloudSync.recordLocalChange(node.path, 'delete');
         showToast(`已删除 ${node.name}`);
       }
     } catch {
@@ -653,31 +622,7 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
       }
 
       try {
-        const cachePrefix = `teriri_doc_cache:${sourcePath}/`;
-        const exactKey = `teriri_doc_cache:${sourcePath}`;
-        const toMigrate: { oldKey: string; newKey: string; val: string }[] = [];
-        for (let i = 0; i < localStorage.length; i++) {
-          const k = localStorage.key(i);
-          if (!k) continue;
-          if (k === exactKey) {
-            const v = localStorage.getItem(k);
-            if (v !== null) toMigrate.push({ oldKey: k, newKey: `teriri_doc_cache:${newPath}`, val: v });
-          } else if (k.startsWith(cachePrefix)) {
-            const v = localStorage.getItem(k);
-            if (v !== null) {
-              const suffix = k.slice(`teriri_doc_cache:${sourcePath}`.length);
-              toMigrate.push({ oldKey: k, newKey: `teriri_doc_cache:${newPath}${suffix}`, val: v });
-            }
-          }
-        }
-        for (const m of toMigrate) {
-          try {
-            localStorage.removeItem(m.oldKey);
-            localStorage.setItem(m.newKey, m.val);
-          } catch {
-            // ignore quota error after removing oldKey
-          }
-        }
+        await migrateDocCachePrefix(sourcePath, newPath);
         const rawDel = localStorage.getItem('teriri_deleted_paths');
         const parsedDel: string[] = rawDel ? JSON.parse(rawDel) : [];
         const nextDel = parsedDel.filter((p) => p !== newPath && !p.startsWith(`${newPath}/`));
@@ -705,6 +650,7 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
       }
       setExpandedDirs((prev) => ({ ...prev, [targetDirPath]: true }));
       await fetchTree(false);
+      void cloudSync.recordLocalChange(sourcePath, 'rename', newPath);
       const targetFolderName = targetDirPath.split('/').pop() || targetDirPath;
       showToast(`已移动至「${targetFolderName}」`);
     } catch {

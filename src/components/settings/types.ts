@@ -23,6 +23,7 @@ import {
   SemanticPalette,
   OpenFileTab,
 } from '../../types/editor';
+import type { CloudSyncController } from '../../hooks/useCloudSync';
 
 export const DEFAULT_PINNED_QUICK_SETTING_IDS = [
   'card:font-family',
@@ -150,6 +151,8 @@ export interface SettingsSharedProps {
   setFindOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setShortcutsOpen: React.Dispatch<React.SetStateAction<boolean>>;
   currentDoc: OpenFileTab | null;
+  cloudSync?: CloudSyncController;
+  initialSettingsCategory?: SettingsCategoryId;
 }
 
 export interface PinContextMenuState {
@@ -209,6 +212,6 @@ export const CATEGORY_META: {
   { id: 'animation', label: '动画', sub: '曲线与过渡', icon: Wand2, accent: 'text-[#78D9EC]' },
   { id: 'cursor-motion', label: '光标动效', sub: '形态与脉冲', icon: MousePointerClick, accent: 'text-[#81C995]' },
   { id: 'smart-editing', label: '智能编辑', sub: '标点与指令', icon: Cpu, accent: 'text-[#A8C7FA]' },
-  { id: 'workspace', label: '工作区', sub: '视图与音效', icon: Volume2, accent: 'text-[#FDD663]' },
+  { id: 'workspace', label: '工作区', sub: '视图、同步与音效', icon: Volume2, accent: 'text-[#FDD663]' },
   { id: 'experimental', label: '实验选项', sub: '测试功能', icon: Sparkles, accent: 'text-[#D7AEFB]' },
 ];

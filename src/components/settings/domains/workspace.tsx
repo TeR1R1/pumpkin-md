@@ -1,6 +1,8 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { LayoutTemplate, Volume2 } from 'lucide-react';
+import { Cloud, LayoutTemplate, Volume2 } from 'lucide-react';
+import type { CloudSyncController } from '../../../hooks/useCloudSync';
+import { CloudSyncCard } from '../CloudSyncCard';
 import { KeySoundProfileId } from '../../../types/editor';
 import { playKeySound, resetKeySoundTimer } from '../../../utils/soundEngine';
 import {
@@ -381,9 +383,38 @@ export function buildWorkspaceItems({
 }
 
 export function buildWorkspaceCards(
-  renderToggleItemRow: RenderToggleItemRowFn
+  renderToggleItemRow: RenderToggleItemRowFn,
+  options?: {
+    cloudSync?: CloudSyncController;
+    darkMode: boolean;
+    uiSpring: any;
+  }
 ): SettingCardDescriptor[] {
-  return [
+  const cards: SettingCardDescriptor[] = [];
+
+  if (options?.cloudSync) {
+    const cloudSync = options.cloudSync;
+    cards.push({
+      id: 'card:cloud-sync',
+      category: 'workspace',
+      title: '云端同步',
+      subtitle: 'WebDAV 云盘与 GitHub 仓库双向增量同步',
+      keywords:
+        '云端 同步 webdav github 坚果云 nextcloud alist infinicloud pat 冲突 离线',
+      icon: <Cloud className="w-3.5 h-3.5 text-[#A8C7FA]" />,
+      accentColor: 'text-[#A8C7FA]',
+      renderCardBody: (scopePrefix) => (
+        <CloudSyncCard
+          cloudSync={cloudSync}
+          darkMode={options.darkMode}
+          uiSpring={options.uiSpring}
+          scopePrefix={scopePrefix}
+        />
+      ),
+    });
+  }
+
+  cards.push(
     // Card 9: Core Workspace View ("阅读与视图")
     {
       id: 'card:core-workspace',
@@ -416,6 +447,8 @@ export function buildWorkspaceCards(
       renderCardBody: (scopePrefix, onItemContextMenu) => (
         <div>{renderToggleItemRow('item:key-sound', scopePrefix, onItemContextMenu)}</div>
       ),
-    },
-  ];
+    }
+  );
+
+  return cards;
 }

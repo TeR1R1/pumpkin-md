@@ -16,6 +16,9 @@ import {
   Pin,
   PinOff,
   Layers,
+  Cloud,
+  CloudOff,
+  AlertTriangle,
 } from 'lucide-react';
 import { FileNode } from '../types/editor';
 import { GEMINI_HUB_PATH } from '../constants/themes';
@@ -38,7 +41,11 @@ function areExplorerPropsEqual(
     a.creatingItem === b.creatingItem &&
     a.renamingItem === b.renamingItem &&
     a.uiPopoverTransition === b.uiPopoverTransition &&
-    a.uiSpring === b.uiSpring
+    a.uiSpring === b.uiSpring &&
+    a.cloudSync.status === b.cloudSync.status &&
+    a.cloudSync.conflicts.length === b.cloudSync.conflicts.length &&
+    a.cloudSync.pendingCount === b.cloudSync.pendingCount &&
+    a.cloudSync.isConfigured === b.cloudSync.isConfigured
   );
 }
 
@@ -75,6 +82,8 @@ function useExplorerTreeRenderer(ctx: AppControllerState) {
     handleDuplicateFile,
     setExpSplitView,
     setSplitViewPath,
+    cloudSync,
+    openCloudSyncSettings,
   } = ctx;
 
   const [draggedPath, setDraggedPath] = useState<string | null>(null);
@@ -667,6 +676,79 @@ function useExplorerTreeRenderer(ctx: AppControllerState) {
     );
   };
 
+  const handleCloudSyncClick = () => {
+    if (!cloudSync.isConfigured) {
+      setExplorerPopoverOpen(false);
+      openCloudSyncSettings();
+      return;
+    }
+    if (cloudSync.conflicts.length > 0) {
+      cloudSync.setConflictModalOpen(true);
+      return;
+    }
+    void cloudSync.syncNow(false);
+  };
+
+  const renderCloudSyncBadge = (compact = false) => {
+    const st = cloudSync.status;
+    let label = '云同步';
+    let colorCls = darkMode
+      ? 'text-[#8E918F] hover:text-[#E3E3E3] hover:bg-white/10'
+      : 'text-[#747775] hover:text-[#1F1F1F] hover:bg-black/[0.06]';
+    let IconComp: React.ComponentType<{ className?: string }> = Cloud;
+
+    if (st === 'syncing') {
+      label = '同步中';
+      colorCls = darkMode
+        ? 'text-[#A8C7FA] bg-[#A8C7FA]/15'
+        : 'text-[#0B57D0] bg-[#D3E3FD]';
+    } else if (st === 'conflict') {
+      label = `冲突 ${cloudSync.conflicts.length}`;
+      colorCls = darkMode
+        ? 'text-[#F28B82] bg-[#F28B82]/15 hover:bg-[#F28B82]/25'
+        : 'text-red-700 bg-red-100 hover:bg-red-200';
+      IconComp = AlertTriangle;
+    } else if (st === 'offline-pending') {
+      label = `待推 ${cloudSync.pendingCount}`;
+      colorCls = darkMode
+        ? 'text-[#FDD663] bg-[#FDD663]/15 hover:bg-[#FDD663]/25'
+        : 'text-amber-800 bg-amber-100 hover:bg-amber-200';
+    } else if (st === 'synced') {
+      label = '已同步';
+      colorCls = darkMode
+        ? 'text-[#81C995] bg-[#81C995]/12 hover:bg-[#81C995]/20'
+        : 'text-emerald-800 bg-emerald-100/80 hover:bg-emerald-200/80';
+    } else if (st === 'error') {
+      label = '异常';
+      colorCls = darkMode
+        ? 'text-[#F28B82] bg-[#F28B82]/15 hover:bg-[#F28B82]/25'
+        : 'text-red-700 bg-red-100 hover:bg-red-200';
+      IconComp = CloudOff;
+    }
+
+    return (
+      <button
+        type="button"
+        onClick={handleCloudSyncClick}
+        title={
+          !cloudSync.isConfigured
+            ? '点击配置 WebDAV / GitHub 云端同步'
+            : st === 'conflict'
+            ? '存在并发冲突，点击打开冲突对比弹窗'
+            : '点击立即触发云端双向增量同步'
+        }
+        className={`inline-flex items-center gap-1 rounded-full font-medium transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
+          compact ? 'px-2 py-0.5 text-[10px]' : 'px-2 py-1 text-[10px]'
+        } ${colorCls}`}
+      >
+        <IconComp
+          className={`w-3 h-3 shrink-0 ${st === 'syncing' ? 'animate-pulse' : ''}`}
+        />
+        <span>{label}</span>
+      </button>
+    );
+  };
+
   return {
     renderFileTree,
     renderExplorerContextMenu,
@@ -678,6 +760,7 @@ function useExplorerTreeRenderer(ctx: AppControllerState) {
     handleMoveNode,
     isRefreshing,
     handleManualRefresh,
+    renderCloudSyncBadge,
   };
 }
 
@@ -710,6 +793,7 @@ export const FloatingExplorerPopover = React.memo(function FloatingExplorerPopov
     handleMoveNode,
     isRefreshing,
     handleManualRefresh,
+    renderCloudSyncBadge,
   } = useExplorerTreeRenderer(ctx);
 
   return (
@@ -737,9 +821,12 @@ export const FloatingExplorerPopover = React.memo(function FloatingExplorerPopov
                 : 'bg-white/94 border-black/[0.08] text-[#1F1F1F]'
             }`}
           >
-            <div className="flex items-center justify-between px-2 pb-2 mb-1">
-              <span className="text-xs font-medium text-[#8E918F]">工作区文件</span>
-              <div className="flex items-center gap-1">
+            <div className="flex items-center justify-between gap-1 px-2 pb-2 mb-1">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="text-xs font-medium text-[#8E918F] truncate">工作区文件</span>
+                {renderCloudSyncBadge(true)}
+              </div>
+              <div className="flex items-center gap-0.5 shrink-0">
                 <button
                   title="新建文档"
                   onClick={() => {
@@ -837,6 +924,7 @@ export const PinnedExplorerSidebar = React.memo(function PinnedExplorerSidebar({
     handleMoveNode,
     isRefreshing,
     handleManualRefresh,
+    renderCloudSyncBadge,
   } = useExplorerTreeRenderer(ctx);
 
   return (
@@ -850,9 +938,12 @@ export const PinnedExplorerSidebar = React.memo(function PinnedExplorerSidebar({
           onContextMenu={(e) => openExplorerContextMenu(e, null)}
           className="shrink-0 h-full flex flex-col px-3 pb-4 overflow-hidden select-none"
         >
-          <div className="flex items-center justify-between px-2 pt-2 pb-2 mb-1">
-            <span className="text-xs font-medium text-[#8E918F]">工作区文件</span>
-            <div className="flex items-center gap-1">
+          <div className="flex items-center justify-between gap-1 px-2 pt-2 pb-2 mb-1">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="text-xs font-medium text-[#8E918F] truncate">工作区文件</span>
+              {renderCloudSyncBadge(true)}
+            </div>
+            <div className="flex items-center gap-0.5 shrink-0">
               <button
                 title="新建文档"
                 onClick={() => {

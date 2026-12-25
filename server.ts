@@ -3,6 +3,7 @@ import fs from 'fs/promises';
 import fsSync from 'fs';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
+import { createWebDavProxyHandler } from './server/webdavProxy';
 
 const WORKSPACE_ROOT = path.resolve(process.cwd());
 const IS_PROD = process.env.NODE_ENV === 'production';
@@ -1007,6 +1008,9 @@ async function startServer() {
       clearInterval(heartbeat);
     });
   });
+
+  // Controlled anti-CORS WebDAV proxy with SSRF protection (credentials forwarded in-memory only)
+  app.post('/api/sync/webdav-proxy', createWebDavProxyHandler(IS_PROD));
 
   // Prevent unknown /api/* routes from falling through to Vite's SPA HTML fallback
   app.use('/api', (req, res) => {

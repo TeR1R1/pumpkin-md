@@ -67,8 +67,8 @@ import {
 import { getActivePalette, getFontClass } from '../theme';
 import { playKeySound, resetKeySoundTimer } from '../utils/soundEngine';
 import {
-  DEFAULT_CLEAN_CACHE_MAX_LENGTH,
-  readDocCache,
+  listCachedDocsAsync,
+  readDocCacheAsync,
   resolveServerFirstContent,
   writeDocCache,
 } from '../utils/docCache';
@@ -102,6 +102,8 @@ import { SelectionToolbar, SelectionBoxRect } from '../components/SelectionToolb
 import { ContextMenuPopover } from '../components/ContextMenuPopover';
 import { SlashCommandMenu, LineHelperChip } from '../components/SlashAndLineHelperPopovers';
 import { TableFloatingToolbar } from '../components/TableFloatingToolbar';
+import { useCloudSync } from './useCloudSync';
+import type { SettingsCategoryId } from '../components/settings/types';
 
 const NATIVE_TA_VALUE =
   typeof HTMLTextAreaElement !== 'undefined'
@@ -149,6 +151,11 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
   } = state;
 
   const saveSeqByPathRef = useRef<Map<string, number>>(new Map());
+  const cloudSyncRecordRef = useRef<
+    ((path: string, op?: 'upsert' | 'delete' | 'rename', newPath?: string) => Promise<void>) | null
+  >(null);
+  const [initialSettingsCategory, setInitialSettingsCategory] =
+    useState<SettingsCategoryId>('all');
 
   // Snapshot the currently mounted scroll container's scrollTop for the active document before any tab/page switch or auto-save
   const snapshotCurrentDocScroll = useCallback(() => {
@@ -225,7 +232,7 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
       if (!res.ok) return;
       const data = await res.json();
       const serverContent = typeof data.content === 'string' ? data.content : '';
-      const cached = readDocCache(data.path);
+      const cached = await readDocCacheAsync(data.path);
       const { content: contentToUse, shouldWriteBackToServer } = resolveServerFirstContent(
         serverContent,
         data.mtimeMs,
@@ -246,7 +253,6 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
               writeDocCache(data.path, contentToUse, {
                 dirty: false,
                 updatedAt: postData?.mtimeMs ?? Date.now(),
-                maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
               });
             }
           })
@@ -255,7 +261,6 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
         writeDocCache(data.path, serverContent, {
           dirty: false,
           updatedAt: data.mtimeMs ?? Date.now(),
-          maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
         });
       }
 
@@ -334,8 +339,8 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
           writeDocCache(filePath, finalContent, {
             dirty: false,
             updatedAt: data.mtimeMs ?? Date.now(),
-            maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
           });
+          void cloudSyncRecordRef.current?.(filePath, 'upsert');
           setSaveState('saved');
           if (showConfirm) {
             showToast(`已保存 ${filePath.split('/').pop() || filePath}`);
@@ -415,7 +420,7 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
         }
         const data = await res.json();
         const serverContent = typeof data.content === 'string' ? data.content : '';
-        const cached = readDocCache(data.path);
+        const cached = await readDocCacheAsync(data.path);
         const { content: contentToUse, shouldWriteBackToServer } = resolveServerFirstContent(
           serverContent,
           data.mtimeMs,
@@ -436,7 +441,6 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
                 writeDocCache(data.path, contentToUse, {
                   dirty: false,
                   updatedAt: postData?.mtimeMs ?? Date.now(),
-                  maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
                 });
               }
             })
@@ -445,7 +449,6 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
           writeDocCache(data.path, serverContent, {
             dirty: false,
             updatedAt: data.mtimeMs ?? Date.now(),
-            maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
           });
         }
 
@@ -523,16 +526,15 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
             // ignore
           }
           const deletedSet = new Set(deletedPaths);
-          const cachePrefix = "teriri_doc_cache:/TeRiRi's Home/";
+          const homePrefix = "/TeRiRi's Home/";
           let recoveredAnyFile = false;
+          const cachedDocs = await listCachedDocsAsync();
 
-          for (let i = 0; i < localStorage.length; i++) {
-            const key = localStorage.key(i);
-            if (!key || !key.startsWith(cachePrefix)) continue;
-            const cachedPath = key.slice('teriri_doc_cache:'.length);
+          for (const cachedEntry of cachedDocs) {
+            const cachedPath = cachedEntry.path;
+            if (!cachedPath.startsWith(homePrefix)) continue;
             if (cachedPath === GEMINI_HUB_PATH || deletedSet.has(cachedPath)) continue;
-            const cachedEntry = readDocCache(cachedPath);
-            const cachedContent = cachedEntry?.content ?? '';
+            const cachedContent = cachedEntry.content ?? '';
             if (!cachedContent || cachedContent.trim().length === 0) continue;
 
             const diskMeta = mtimesMap[cachedPath];
@@ -554,7 +556,6 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
                   writeDocCache(cachedPath, cachedContent, {
                     dirty: false,
                     updatedAt: postData?.mtimeMs ?? Date.now(),
-                    maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
                   });
                   if (isIssuesFirstRecovery) {
                     localStorage.setItem('teriri_issues_recovered_v1', '1');
@@ -616,7 +617,7 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
                 if (fRes.ok) {
                   const fData = await fRes.json();
                   const serverContent = typeof fData.content === 'string' ? fData.content : '';
-                  const cached = readDocCache(fData.path);
+                  const cached = await readDocCacheAsync(fData.path);
                   const { content: contentToUse, shouldWriteBackToServer } =
                     resolveServerFirstContent(serverContent, fData.mtimeMs, cached);
 
@@ -634,7 +635,6 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
                           writeDocCache(fData.path, contentToUse, {
                             dirty: false,
                             updatedAt: postData?.mtimeMs ?? Date.now(),
-                            maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
                           });
                         }
                       })
@@ -643,7 +643,6 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
                     writeDocCache(fData.path, serverContent, {
                       dirty: false,
                       updatedAt: fData.mtimeMs ?? Date.now(),
-                      maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
                     });
                   }
 
@@ -742,7 +741,6 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
                 writeDocCache(GEMINI_HUB_PATH, updatedContent, {
                   dirty: false,
                   updatedAt: updatedMtime,
-                  maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
                 });
                 setHubTab((prev) =>
                   prev && prev.content === prev.savedContent
@@ -776,7 +774,6 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
                 writeDocCache(updatedPath, updatedContent, {
                   dirty: false,
                   updatedAt: updatedMtime,
-                  maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
                 });
                 setTabs((prev) =>
                   prev.map((t) =>
@@ -845,7 +842,6 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
               writeDocCache(GEMINI_HUB_PATH, hubData.content, {
                 dirty: false,
                 updatedAt: hubData.mtimeMs ?? Date.now(),
-                maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
               });
               setHubTab((prev) =>
                 prev && prev.content === prev.savedContent
@@ -887,7 +883,6 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
                 writeDocCache(tab.path, fileData.content, {
                   dirty: false,
                   updatedAt: fileData.mtimeMs ?? Date.now(),
-                  maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
                 });
                 setTabs((prev) =>
                   prev.map((t) =>
@@ -955,6 +950,24 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     };
   }, [flushDirtyDocs, isGeminiHubMode, activeTabPath, saveFileToDisk]);
 
+  const cloudSync = useCloudSync({
+    fetchTree,
+    setTabs,
+    tabsRef,
+    showToast,
+    flushDirtyDocs,
+  });
+  cloudSyncRecordRef.current = cloudSync.recordLocalChange;
+
+  const openCloudSyncSettings = useCallback(() => {
+    flushDirtyDocs(false);
+    setInitialSettingsCategory('workspace');
+    state.setControlCenterOpen(false);
+    state.setExplorerPopoverOpen(false);
+    state.setGeminiMenuOpen(false);
+    setSettingsMaximized(true);
+  }, [flushDirtyDocs, setSettingsMaximized, state]);
+
   // Compute line screen coordinates from our zero-drift per-line DOM node inside <pre> (supports virtualized window!)
 
   return {
@@ -966,7 +979,11 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     fetchTree,
     saveFileToDisk,
     flushDirtyDocs,
-    snapshotCurrentDocScroll
+    snapshotCurrentDocScroll,
+    cloudSync,
+    initialSettingsCategory,
+    setInitialSettingsCategory,
+    openCloudSyncSettings,
   };
 }
 

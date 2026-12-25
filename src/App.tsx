@@ -12,6 +12,7 @@ import {
   deleteTableColumn,
 } from './utils/textHelpers';
 import { ShortcutsModal } from './components/ShortcutsModal';
+import { CloudSyncConflictModal } from './components/CloudSyncConflictModal';
 import { GeminiQuickMenuPopover } from './components/GeminiQuickMenuPopover';
 import { SettingsPopover, MaximizedSettingsView } from './components/SettingsPopover';
 import { FindReplaceBar } from './components/FindReplaceBar';
@@ -123,7 +124,9 @@ export default function App() {
     handleReplaceSingle,
     handleReplaceAll,
     handleDeleteMatchedLines,
-    activeTableInfo
+    activeTableInfo,
+    cloudSync,
+    initialSettingsCategory,
   } = ctx;
 
   const settingsSharedProps = {
@@ -144,6 +147,8 @@ export default function App() {
     setFindOpen,
     setShortcutsOpen,
     currentDoc,
+    cloudSync,
+    initialSettingsCategory,
   };
 
   return (
@@ -412,6 +417,16 @@ export default function App() {
       <ShortcutsModal
         shortcutsOpen={shortcutsOpen}
         setShortcutsOpen={setShortcutsOpen}
+        darkMode={darkMode}
+        uiPopoverTransition={uiPopoverTransition}
+      />
+
+      {/* Cloud Sync Conflict Comparison & Resolution Modal */}
+      <CloudSyncConflictModal
+        open={cloudSync.conflictModalOpen}
+        onClose={() => cloudSync.setConflictModalOpen(false)}
+        conflicts={cloudSync.conflicts}
+        onResolve={cloudSync.resolveConflict}
         darkMode={darkMode}
         uiPopoverTransition={uiPopoverTransition}
       />
