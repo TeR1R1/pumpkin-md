@@ -1097,6 +1097,18 @@ export function useEditorStateAndPrefs() {
   }, [codeBlockLineHeight]);
   useEffect(() => {
     localStorage.setItem('teriri_font_style', fontStyle);
+    if (
+      fontStyle === 'serif' &&
+      typeof document !== 'undefined' &&
+      !document.getElementById('teriri-noto-serif-sc-font')
+    ) {
+      const link = document.createElement('link');
+      link.id = 'teriri-noto-serif-sc-font';
+      link.rel = 'stylesheet';
+      link.href =
+        'https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;500;600&display=swap';
+      document.head.appendChild(link);
+    }
   }, [fontStyle]);
   useEffect(() => {
     localStorage.setItem('teriri_color_preset', colorPreset);
