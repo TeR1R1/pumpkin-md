@@ -69,7 +69,7 @@ export function buildAnimationCards({
                 updatePref('animation', 'pageTransitionStyle', 'slide');
                 updatePref('appearance', 'mdCollapseStyle', 'scale');
               }}
-              className="text-[10px] text-[var(--text-muted)] hover:text-[var(--accent-primary)] cursor-pointer"
+              className="text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-primary)] cursor-pointer"
             >
               重置
             </button>

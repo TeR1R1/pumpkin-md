@@ -71,7 +71,7 @@ export const SlashCommandMenu = React.memo(function SlashCommandMenu({
             }}
             className={`fixed ${Z_CLASS.contextMenu} w-56 rounded-2xl p-1.5 select-none ${getSurfaceClass('popover', darkMode)}`}
           >
-            <div className="px-2.5 py-1 text-[10px] font-medium text-[#8E918F] flex items-center justify-between">
+            <div className="px-2.5 py-1 text-[11px] font-medium text-[var(--text-muted)] flex items-center justify-between">
               <span>快捷插入 (↑↓选择 · 回车确认)</span>
               <span className="font-editorial-mono">/{slashMenuState.query}</span>
             </div>
@@ -83,16 +83,16 @@ export const SlashCommandMenu = React.memo(function SlashCommandMenu({
                     key={item.id}
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => executeSlashCommand(item)}
-                    className={`w-full px-2.5 py-1.5 rounded-xl text-xs flex items-center justify-between transition-colors cursor-pointer ${
+                    className={`w-full px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between transition-colors cursor-pointer ${
                       isSelected
                         ? darkMode
                           ? 'bg-[#A8C7FA]/20 text-[#A8C7FA]'
                           : 'bg-[#D3E3FD] text-[#0B57D0]'
-                        : 'hover:bg-white/10'
+                        : 'hover:bg-[var(--surface-hover)]'
                     }`}
                   >
                     <span className="font-medium">{item.label}</span>
-                    <code className="text-[10px] font-editorial-mono opacity-65">
+                    <code className="text-[11px] font-editorial-mono text-[var(--text-muted)]">
                       {item.hint}
                     </code>
                   </button>

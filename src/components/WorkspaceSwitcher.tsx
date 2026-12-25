@@ -156,8 +156,8 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
               className={`fixed ${Z_CLASS.popoverSubmenu} w-[264px] p-1.5 rounded-2xl select-none ${getSurfaceClass('popover', darkMode)}`}
             >
               <div
-                className={`px-2.5 pt-1 pb-1.5 text-[10px] font-medium tracking-wide ${
-                  darkMode ? 'text-[#8E918F]' : 'text-[#747775]'
+                className={`px-2.5 pt-1 pb-1.5 text-[11px] font-medium tracking-wide ${
+                  darkMode ? 'text-[#8E918F]' : 'text-[#5F6368]'
                 }`}
               >
                 切换工作区
@@ -177,8 +177,8 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
                   <span className="flex flex-col items-start min-w-0">
                     <span className="truncate font-medium">AI Studio 服务端</span>
                     <span
-                      className={`text-[10px] truncate ${
-                        darkMode ? 'text-[#8E918F]' : 'text-[#747775]'
+                      className={`text-[11px] truncate ${
+                        darkMode ? 'text-[#8E918F]' : 'text-[#5F6368]'
                       }`}
                     >
                       {SERVER_WORKSPACE_DESCRIPTOR.name} · 支持联动
@@ -221,8 +221,8 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
               {recentWorkspaces.length > 0 && (
                 <div className="mt-1.5 pt-1.5 space-y-0.5">
                   <div
-                    className={`px-2.5 pb-1 text-[10px] font-medium tracking-wide ${
-                      darkMode ? 'text-[#8E918F]' : 'text-[#747775]'
+                    className={`px-2.5 pb-1 text-[11px] font-medium tracking-wide ${
+                      darkMode ? 'text-[#8E918F]' : 'text-[#5F6368]'
                     }`}
                   >
                     最近本地工作区
@@ -248,10 +248,10 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
                             <WorkspaceKindIcon kind={ws.kind} className="w-3.5 h-3.5 shrink-0" />
                             <span className="truncate">{ws.name}</span>
                             <span
-                              className={`text-[10px] px-1.5 py-0.5 rounded-full shrink-0 ${
+                              className={`text-[11px] px-1.5 py-0.5 rounded-full shrink-0 ${
                                 darkMode
                                   ? 'bg-white/[0.06] text-[#8E918F]'
-                                  : 'bg-black/[0.05] text-[#747775]'
+                                  : 'bg-black/[0.05] text-[#5F6368]'
                               }`}
                             >
                               {ws.kind === 'local-fs' ? '直连' : '兼容'}
@@ -395,7 +395,7 @@ export const WorkspaceStatusBanner: React.FC<{ slice: ExplorerSlice }> = ({ slic
         <button
           type="button"
           onClick={() => void exportWorkspaceZip()}
-          className={`shrink-0 px-2 py-0.5 rounded-full text-[10px] font-medium cursor-pointer transition-colors ${
+          className={`shrink-0 px-2 py-0.5 rounded-lg text-[11px] font-medium cursor-pointer transition-colors ${
             darkMode
               ? 'bg-[#A8C7FA]/15 text-[#A8C7FA] hover:bg-[#A8C7FA]/25'
               : 'bg-[#D3E3FD] text-[#0B57D0] hover:bg-[#BDD5FC]'

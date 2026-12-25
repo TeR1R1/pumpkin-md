@@ -814,12 +814,12 @@ export const CommandPalette = React.memo(function CommandPalette({
             exit={{ opacity: 0, scale: 0.96, y: -8 }}
             transition={uiPopoverTransition}
             onClick={(e) => e.stopPropagation()}
-            className={`w-full max-w-[640px] rounded-3xl overflow-hidden flex flex-col max-h-[72vh] ${getSurfaceClass('panel', darkMode)}`}
+            className={`w-full max-w-[640px] rounded-2xl overflow-hidden flex flex-col max-h-[72vh] ${getSurfaceClass('panel', darkMode)}`}
           >
             {/* Header: Mode Switcher Capsules + Close */}
             <div className="flex items-center justify-between gap-3 px-4 pt-3.5 pb-2">
               <div
-                className={`inline-flex items-center gap-0.5 p-1 rounded-full border ${
+                className={`inline-flex items-center gap-0.5 p-1 rounded-xl border ${
                   darkMode
                     ? 'bg-white/[0.04] border-white/[0.06]'
                     : 'bg-black/[0.035] border-black/[0.06]'
@@ -832,7 +832,7 @@ export const CommandPalette = React.memo(function CommandPalette({
                       key={tab.id}
                       type="button"
                       onClick={() => setCommandPaletteMode(tab.id)}
-                      className={`relative inline-flex items-center gap-1.5 h-7 px-3 rounded-full text-xs font-medium transition-colors cursor-pointer select-none ${
+                      className={`relative inline-flex items-center gap-1.5 h-7 px-3 rounded-lg text-xs font-medium transition-colors cursor-pointer select-none ${
                         isActive
                           ? darkMode
                             ? 'text-[#062E6F]'
@@ -846,7 +846,7 @@ export const CommandPalette = React.memo(function CommandPalette({
                         <motion.div
                           layoutId="commandPaletteModePill"
                           transition={uiSpring}
-                          className={`absolute inset-0 rounded-full ${
+                          className={`absolute inset-0 rounded-lg ${
                             darkMode ? 'bg-[#A8C7FA]' : 'bg-[#D3E3FD]'
                           }`}
                         />
@@ -856,7 +856,7 @@ export const CommandPalette = React.memo(function CommandPalette({
                         <span>{tab.label}</span>
                         {tab.prefix && (
                           <span
-                            className={`text-[10px] font-editorial-mono opacity-70 ${
+                            className={`text-[11px] font-editorial-mono opacity-80 ${
                               isActive ? '' : ''
                             }`}
                           >
@@ -872,7 +872,7 @@ export const CommandPalette = React.memo(function CommandPalette({
               <div className="flex items-center gap-2">
                 {commandPaletteMode === 'search' && (
                   <div
-                    className={`inline-flex items-center gap-0.5 p-0.5 rounded-full border ${
+                    className={`inline-flex items-center gap-0.5 p-0.5 rounded-xl border ${
                       darkMode
                         ? 'bg-white/[0.04] border-white/[0.06]'
                         : 'bg-black/[0.035] border-black/[0.06]'
@@ -882,7 +882,7 @@ export const CommandPalette = React.memo(function CommandPalette({
                       type="button"
                       onClick={() => setSearchCaseSensitive((v) => !v)}
                       title="区分大小写"
-                      className={`h-6 px-2 rounded-full text-[11px] font-medium inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                      className={`h-6 px-2 rounded-lg text-[11px] font-medium inline-flex items-center gap-1 transition-colors cursor-pointer ${
                         searchCaseSensitive
                           ? darkMode
                             ? 'bg-[#A8C7FA] text-[#062E6F]'
@@ -899,7 +899,7 @@ export const CommandPalette = React.memo(function CommandPalette({
                       type="button"
                       onClick={() => setSearchUseRegex((v) => !v)}
                       title="启用正则表达式"
-                      className={`h-6 px-2 rounded-full text-[11px] font-medium inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                      className={`h-6 px-2 rounded-lg text-[11px] font-medium inline-flex items-center gap-1 transition-colors cursor-pointer ${
                         searchUseRegex
                           ? darkMode
                             ? 'bg-[#A8C7FA] text-[#062E6F]'
@@ -919,7 +919,7 @@ export const CommandPalette = React.memo(function CommandPalette({
                   type="button"
                   onClick={() => closePalette(true)}
                   title="关闭 (Esc)"
-                  className={`h-7 w-7 rounded-full inline-flex items-center justify-center transition-colors cursor-pointer ${
+                  className={`h-7 w-7 rounded-lg inline-flex items-center justify-center transition-colors cursor-pointer ${
                     darkMode
                       ? 'text-[#8E918F] hover:bg-white/10 hover:text-[#E3E3E3]'
                       : 'text-[#747775] hover:bg-black/[0.06] hover:text-[#1F1F1F]'
@@ -933,7 +933,7 @@ export const CommandPalette = React.memo(function CommandPalette({
             {/* Unified Search Input */}
             <div className="px-4 pb-3">
               <div
-                className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl border transition-colors ${
+                className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border transition-colors ${
                   mergedSearchResult.error
                     ? 'border-[var(--accent-danger)] ring-1 ring-[var(--accent-danger-ring)]'
                     : darkMode
@@ -999,7 +999,7 @@ export const CommandPalette = React.memo(function CommandPalette({
                       inputRef.current?.focus();
                     }}
                     title="清空输入"
-                    className={`p-1 rounded-full transition-colors cursor-pointer ${
+                    className={`p-1 rounded-lg transition-colors cursor-pointer ${
                       darkMode
                         ? 'text-[#8E918F] hover:text-[#E3E3E3] hover:bg-white/10'
                         : 'text-[#747775] hover:text-[#1F1F1F] hover:bg-black/[0.06]'
@@ -1046,7 +1046,7 @@ export const CommandPalette = React.memo(function CommandPalette({
                     </span>
                     {mergedSearchResult.truncated && (
                       <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-medium ${
+                        className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${
                           darkMode
                             ? 'bg-[#FDD663]/15 text-[#FDD663]'
                             : 'bg-amber-100 text-amber-800'
@@ -1076,13 +1076,13 @@ export const CommandPalette = React.memo(function CommandPalette({
                         data-palette-idx={idx}
                         onMouseEnter={() => setSelectedIndex(idx)}
                         onClick={() => executeActiveItem(idx)}
-                        className="relative w-full text-left px-3 py-2.5 rounded-2xl flex items-center justify-between gap-3 cursor-pointer select-none transition-colors"
+                        className="relative w-full text-left px-3 py-2.5 rounded-xl flex items-center justify-between gap-3 cursor-pointer select-none transition-colors"
                       >
                         {isSelected && (
                           <motion.div
                             layoutId="commandPaletteActiveRow"
                             transition={uiSpring}
-                            className={`absolute inset-0 rounded-2xl ${
+                            className={`absolute inset-0 rounded-xl ${
                               darkMode ? 'bg-white/[0.08]' : 'bg-[#D3E3FD]/55'
                             }`}
                           />
@@ -1128,7 +1128,7 @@ export const CommandPalette = React.memo(function CommandPalette({
                         <div className="relative z-10 flex items-center gap-1.5 shrink-0">
                           {file.isCurrent ? (
                             <span
-                              className={`px-2 py-0.5 rounded-full text-[10px] font-medium ${
+                              className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${
                                 darkMode
                                   ? 'bg-[#A8C7FA]/18 text-[#A8C7FA]'
                                   : 'bg-[#0B57D0]/12 text-[#0B57D0]'
@@ -1138,7 +1138,7 @@ export const CommandPalette = React.memo(function CommandPalette({
                             </span>
                           ) : file.isOpen ? (
                             <span
-                              className={`px-2 py-0.5 rounded-full text-[10px] font-medium ${
+                              className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${
                                 darkMode
                                   ? 'bg-white/[0.07] text-[#C4C7C5]'
                                   : 'bg-black/[0.06] text-[#444746]'
@@ -1175,13 +1175,13 @@ export const CommandPalette = React.memo(function CommandPalette({
                         data-palette-idx={idx}
                         onMouseEnter={() => setSelectedIndex(idx)}
                         onClick={() => executeActiveItem(idx)}
-                        className="relative w-full text-left px-3 py-2.5 rounded-2xl flex items-center justify-between gap-3 cursor-pointer select-none"
+                        className="relative w-full text-left px-3 py-2.5 rounded-xl flex items-center justify-between gap-3 cursor-pointer select-none"
                       >
                         {isSelected && (
                           <motion.div
                             layoutId="commandPaletteActiveRow"
                             transition={uiSpring}
-                            className={`absolute inset-0 rounded-2xl ${
+                            className={`absolute inset-0 rounded-xl ${
                               darkMode ? 'bg-white/[0.08]' : 'bg-[#D3E3FD]/55'
                             }`}
                           />
@@ -1217,7 +1217,7 @@ export const CommandPalette = React.memo(function CommandPalette({
                         <div className="relative z-10 flex items-center gap-1.5 shrink-0">
                           {cmd.badge && (
                             <span
-                              className={`px-2 py-0.5 rounded-full text-[10px] font-medium ${
+                              className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${
                                 darkMode
                                   ? 'bg-white/[0.07] text-[#C4C7C5]'
                                   : 'bg-black/[0.06] text-[#444746]'
@@ -1228,7 +1228,7 @@ export const CommandPalette = React.memo(function CommandPalette({
                           )}
                           {cmd.shortcut && (
                             <kbd
-                              className={`px-2 py-0.5 rounded-lg text-[10px] font-editorial-mono ${
+                              className={`px-2 py-0.5 rounded-lg text-[11px] font-editorial-mono ${
                                 darkMode
                                   ? 'bg-black/35 text-[#A8C7FA] border border-white/[0.06]'
                                   : 'bg-black/[0.05] text-[#0B57D0] border border-black/[0.06]'
@@ -1295,7 +1295,7 @@ export const CommandPalette = React.memo(function CommandPalette({
                             <div className="flex items-center gap-1.5 shrink-0">
                               {group.isDirtyOverlay && (
                                 <span
-                                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-medium ${
+                                  className={`px-1.5 py-0.5 rounded-full text-[11px] font-medium ${
                                     darkMode
                                       ? 'bg-[#FDD663]/15 text-[#FDD663]'
                                       : 'bg-amber-100 text-amber-800'
@@ -1305,7 +1305,7 @@ export const CommandPalette = React.memo(function CommandPalette({
                                 </span>
                               )}
                               <span
-                                className={`text-[10px] font-editorial-mono tabular-nums ${
+                                className={`text-[11px] font-editorial-mono tabular-nums ${
                                   darkMode ? 'text-[#8E918F]' : 'text-[#747775]'
                                 }`}
                               >
@@ -1336,7 +1336,7 @@ export const CommandPalette = React.memo(function CommandPalette({
                                   />
                                 )}
                                 <span
-                                  className={`relative z-10 px-1.5 py-0.5 rounded-md text-[10px] font-editorial-mono tabular-nums shrink-0 ${
+                                  className={`relative z-10 px-1.5 py-0.5 rounded-lg text-[11px] font-editorial-mono tabular-nums shrink-0 ${
                                     darkMode
                                       ? 'bg-white/[0.06] text-[#A8C7FA]'
                                       : 'bg-black/[0.05] text-[#0B57D0]'
@@ -1393,7 +1393,7 @@ export const CommandPalette = React.memo(function CommandPalette({
                   <kbd className="font-editorial-mono">Esc</kbd> 关闭
                 </span>
               </div>
-              <div className="flex items-center gap-2 font-editorial-mono text-[10px] opacity-80">
+              <div className="flex items-center gap-2 font-editorial-mono text-[11px]">
                 <span>&gt; 指令</span>
                 <span>·</span>
                 <span>? 全库搜索</span>

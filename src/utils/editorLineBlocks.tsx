@@ -639,7 +639,7 @@ export function CodeBlockLineBackdrop({
           {!isLineActive && (
             <span
               style={{ color: palette.aside }}
-              className="font-editorial-mono text-[10px] tracking-wider uppercase opacity-45"
+              className="font-editorial-mono text-[11px] leading-none tracking-wider uppercase opacity-70"
             >
               {currentFenceLang || 'code'}
             </span>
@@ -647,8 +647,8 @@ export function CodeBlockLineBackdrop({
         </div>
 
         <div
-          className={`flex items-center gap-2 font-editorial-mono text-[10px] transition-opacity duration-150 ${
-            isLineActive ? 'opacity-45' : 'opacity-70'
+          className={`flex items-center gap-2 font-editorial-mono text-[11px] leading-none transition-opacity duration-150 ${
+            isLineActive ? 'opacity-60' : 'opacity-80'
           }`}
         >
           {isLineActive && currentFenceLang && (
@@ -662,7 +662,7 @@ export function CodeBlockLineBackdrop({
           <span
             data-code-copy-start={codeBlockStartLine}
             style={{ color: palette.heading }}
-            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] border transition-colors ${
+            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg text-[11px] leading-none border transition-colors ${
               darkMode
                 ? 'bg-white/[0.04] border-white/[0.07]'
                 : 'bg-black/[0.035] border-black/[0.07]'
@@ -720,8 +720,8 @@ export function CodeBlockLineBackdrop({
     >
       <span
         style={{ color: palette.comment }}
-        className={`font-editorial-mono text-[9px] tracking-widest uppercase transition-opacity duration-150 ${
-          isLineActive ? 'opacity-20' : 'opacity-35'
+        className={`font-editorial-mono text-[11px] leading-none tracking-widest uppercase transition-opacity duration-150 ${
+          isLineActive ? 'opacity-30' : 'opacity-55'
         }`}
       >
         END · {currentFenceLang || 'CODE'}

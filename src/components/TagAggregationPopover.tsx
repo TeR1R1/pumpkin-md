@@ -49,7 +49,7 @@ export const TagAggregationPopover = React.memo(function TagAggregationPopover({
                 {activeTag.replace(/^#/, '')}
               </span>
               <span
-                className={`px-1.5 py-0.5 rounded-full text-[10px] font-editorial-mono tabular-nums ${
+                className={`px-1.5 py-0.5 rounded-full text-[11px] font-editorial-mono tabular-nums ${
                   darkMode
                     ? 'bg-[#A8C7FA]/15 text-[#A8C7FA]'
                     : 'bg-[#D3E3FD] text-[#0B57D0]'
@@ -62,7 +62,7 @@ export const TagAggregationPopover = React.memo(function TagAggregationPopover({
               type="button"
               onClick={onClose}
               title="关闭标签筛选 (Esc)"
-              className={`p-1 rounded-full transition-colors cursor-pointer ${
+              className={`p-1 rounded-lg transition-colors cursor-pointer ${
                 darkMode
                   ? 'text-[#8E918F] hover:text-[#E3E3E3] hover:bg-white/10'
                   : 'text-[#747775] hover:text-[#1F1F1F] hover:bg-black/5'
@@ -120,7 +120,7 @@ export const TagAggregationPopover = React.memo(function TagAggregationPopover({
                     {occ.snippet}
                   </span>
                   <span
-                    className={`shrink-0 font-editorial-mono tabular-nums text-[10px] px-1.5 py-0.5 rounded-full ${
+                    className={`shrink-0 font-editorial-mono tabular-nums text-[11px] px-1.5 py-0.5 rounded-full ${
                       darkMode
                         ? 'bg-white/[0.06] text-[#A8C7FA]'
                         : 'bg-black/[0.05] text-[#0B57D0]'

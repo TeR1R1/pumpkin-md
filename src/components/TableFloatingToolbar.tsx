@@ -78,7 +78,7 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
     : 'bg-black/[0.035] border border-black/[0.06]';
 
   const getCapsuleClass = (active = false, danger = false, usesLayoutPill = false) =>
-    `relative h-6 px-2 rounded-full text-[11px] font-medium flex items-center justify-center gap-1 shrink-0 whitespace-nowrap transition-[color,background-color,transform] duration-100 cursor-pointer select-none ${
+    `relative h-6 px-2 rounded-lg text-[11px] font-medium flex items-center justify-center gap-1 shrink-0 whitespace-nowrap transition-[color,background-color,transform] duration-100 cursor-pointer select-none ${
       active
         ? usesLayoutPill
           ? darkMode
@@ -148,7 +148,7 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
         >
           {/* Active Column Badge */}
           <div
-            className={`flex items-center gap-1 px-2 h-6 rounded-full text-[10px] font-editorial-mono shrink-0 ${
+            className={`flex items-center gap-1 px-2 h-6 rounded-full text-[11px] font-editorial-mono tabular-nums shrink-0 ${
               darkMode ? 'text-[#A8C7FA] bg-[#A8C7FA]/12' : 'text-[#0B57D0] bg-[#D3E3FD]/70'
             }`}
           >
@@ -156,8 +156,8 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
             <span>第 {tableInfo.activeColIdx + 1} 列</span>
           </div>
 
-          {/* Group 1: Column Alignment Capsules */}
-          <div className={`flex items-center gap-0.5 p-0.5 rounded-full shrink-0 ${pillGroupClass}`}>
+          {/* Group 1: Column Alignment Controls */}
+          <div className={`flex items-center gap-0.5 p-0.5 rounded-xl shrink-0 ${pillGroupClass}`}>
             {ALIGN_OPTIONS.map(({ id, label, title, Icon }) => {
               const isActive = currentColAlign === id;
               return (
@@ -172,7 +172,7 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
                     <motion.div
                       layoutId={reducedMotion ? undefined : 'tableToolbarAlignPill'}
                       transition={uiSpring}
-                      className={`absolute inset-0 rounded-full shadow-2xs pointer-events-none ${
+                      className={`absolute inset-0 rounded-lg shadow-2xs pointer-events-none ${
                         darkMode ? 'bg-[#A8C7FA]' : 'bg-[#0B57D0]'
                       }`}
                     />
@@ -184,8 +184,8 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
             })}
           </div>
 
-          {/* Group 2: Table Visual Style Capsules */}
-          <div className={`flex items-center gap-0.5 p-0.5 rounded-full shrink-0 ${pillGroupClass}`}>
+          {/* Group 2: Table Visual Style Controls */}
+          <div className={`flex items-center gap-0.5 p-0.5 rounded-xl shrink-0 ${pillGroupClass}`}>
             {STYLE_OPTIONS.map((st) => {
               const isActive = tableVisualStyle === st.id;
               return (
@@ -200,7 +200,7 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
                     <motion.div
                       layoutId={reducedMotion ? undefined : 'tableToolbarStylePill'}
                       transition={uiSpring}
-                      className={`absolute inset-0 rounded-full shadow-2xs pointer-events-none ${
+                      className={`absolute inset-0 rounded-lg shadow-2xs pointer-events-none ${
                         darkMode ? 'bg-[#A8C7FA]' : 'bg-[#0B57D0]'
                       }`}
                     />
@@ -212,7 +212,7 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
           </div>
 
           {/* Group 3: Quick Row & Column Operations + Format */}
-          <div className={`flex items-center gap-0.5 p-0.5 rounded-full shrink-0 ${pillGroupClass}`}>
+          <div className={`flex items-center gap-0.5 p-0.5 rounded-xl shrink-0 ${pillGroupClass}`}>
             <button
               type="button"
               onClick={onInsertRow}

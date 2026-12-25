@@ -20,3 +20,10 @@ export {
   getSurfaceClass,
 } from './surfaces';
 export type { SurfaceTier, SurfaceVariant } from './surfaces';
+
+export {
+  UI_TYPOGRAPHY_SCALE,
+  UI_TYPOGRAPHY_CLASSES,
+  UI_RADIUS_CLASSES,
+} from './typography';
+export type { UiTypographyTier, UiRadiusTier } from './typography';

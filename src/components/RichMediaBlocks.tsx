@@ -276,7 +276,7 @@ export function ImageLightboxModal({
             exit={{ opacity: 0, scale: 0.95, y: 6 }}
             transition={uiPopoverTransition}
             onClick={(e) => e.stopPropagation()}
-            className={`relative max-w-[90vw] max-h-[88vh] flex flex-col rounded-3xl p-4 ${getSurfaceClass('panel', darkMode)}`}
+            className={`relative max-w-[90vw] max-h-[88vh] flex flex-col rounded-2xl p-4 ${getSurfaceClass('panel', darkMode)}`}
           >
             <div className="flex items-center justify-between gap-4 pb-3 px-1">
               <span className="text-xs font-medium truncate max-w-[60vw]">
@@ -289,7 +289,7 @@ export function ImageLightboxModal({
                     target="_blank"
                     rel="noopener noreferrer"
                     title="在新标签页打开原图"
-                    className={`p-1.5 rounded-full transition-colors ${
+                    className={`p-1.5 rounded-lg transition-colors ${
                       darkMode
                         ? 'text-[#C4C7C5] hover:bg-white/10 hover:text-[#E3E3E3]'
                         : 'text-[#444746] hover:bg-black/5 hover:text-[#1F1F1F]'
@@ -302,7 +302,7 @@ export function ImageLightboxModal({
                   type="button"
                   onClick={onClose}
                   title="关闭预览 (Esc)"
-                  className={`p-1.5 rounded-full transition-colors cursor-pointer ${
+                  className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
                     darkMode
                       ? 'text-[#C4C7C5] hover:bg-white/10 hover:text-[#E3E3E3]'
                       : 'text-[#444746] hover:bg-black/5 hover:text-[#1F1F1F]'

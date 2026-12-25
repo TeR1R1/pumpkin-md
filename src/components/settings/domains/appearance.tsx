@@ -124,7 +124,7 @@ export function buildAppearanceCards({
                   <div className="relative z-10 text-xs font-medium text-[var(--text-primary)]">
                     {p.name}
                   </div>
-                  <div className="relative z-10 text-[10px] text-[var(--text-muted)] truncate mt-0.5">
+                  <div className="relative z-10 text-[11px] text-[var(--text-muted)] truncate mt-0.5">
                     {p.desc}
                   </div>
                   <div className="relative z-10 flex items-center gap-1 mt-1.5">
@@ -182,7 +182,7 @@ export function buildAppearanceCards({
                 updatePref('appearance', 'quoteBlockStyle', 'accent-bar');
                 updatePref('appearance', 'mdCollapseStyle', 'scale');
               }}
-              className="text-[10px] text-[var(--text-muted)] hover:text-[var(--accent-primary)] cursor-pointer"
+              className="text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-primary)] cursor-pointer"
             >
               重置
             </button>

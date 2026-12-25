@@ -50,7 +50,7 @@ export function SettingToggleRow({
             {isPinned && (
               <span
                 title="已独立固定到右上角快捷设置"
-                className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[9px] font-medium ${
+                className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[11px] leading-none font-medium ${
                   darkMode
                     ? 'bg-[#A8C7FA]/15 text-[#A8C7FA]'
                     : 'bg-[#D3E3FD] text-[#0B57D0]'
@@ -62,7 +62,7 @@ export function SettingToggleRow({
             )}
           </div>
           {item.desc && (
-            <div className="text-[10px] text-[#8E918F] leading-relaxed mt-0.5">
+            <div className="text-[11px] text-[var(--text-muted)] leading-relaxed mt-0.5">
               {item.desc}
             </div>
           )}

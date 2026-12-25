@@ -49,7 +49,7 @@ export function PinContextMenuPortal({
           style={{ left: `${ctxMenu.x}px`, top: `${ctxMenu.y}px`, contain: 'layout paint' }}
           className={`fixed ${Z_CLASS.portalContextMenu} ${widthClass} p-1.5 rounded-2xl select-none ${getSurfaceClass('popover', darkMode)}`}
         >
-          <div className="px-2.5 py-1 text-[10px] font-editorial-mono text-[var(--text-muted)] truncate mb-0.5">
+          <div className="px-2.5 py-1 text-[11px] font-editorial-mono text-[var(--text-muted)] truncate mb-0.5">
             {ctxMenu.targetLabel}
           </div>
 
@@ -62,7 +62,7 @@ export function PinContextMenuPortal({
                   showToast(`已移除「${ctxMenu.targetLabel}」`);
                   onClose();
                 }}
-                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs text-[var(--accent-danger)] hover:bg-[var(--accent-danger-soft)] cursor-pointer"
+                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[var(--accent-danger)] hover:bg-[var(--accent-danger-soft)] cursor-pointer"
               >
                 <PinOff className="w-3.5 h-3.5" />
                 <span>取消固定</span>
@@ -74,11 +74,11 @@ export function PinContextMenuPortal({
                   showToast('已恢复默认快捷项');
                   onClose();
                 }}
-                className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs cursor-pointer ${
+                className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs cursor-pointer ${
                   darkMode ? 'hover:bg-white/[0.08]' : 'hover:bg-black/[0.06]'
                 }`}
               >
-                <RotateCcw className="w-3.5 h-3.5 text-[#8E918F]" />
+                <RotateCcw className="w-3.5 h-3.5 text-[var(--text-muted)]" />
                 <span>重置默认固定</span>
               </button>
             </>
@@ -96,7 +96,7 @@ export function PinContextMenuPortal({
                   );
                   onClose();
                 }}
-                className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-xs transition-colors cursor-pointer ${
+                className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
                   darkMode ? 'hover:bg-white/[0.08]' : 'hover:bg-black/[0.06]'
                 }`}
               >

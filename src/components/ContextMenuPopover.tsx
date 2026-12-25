@@ -135,14 +135,14 @@ export const ContextMenuPopover = React.memo(function ContextMenuPopover({
                   }
                   setContextMenu(null);
                 }}
-                className={`w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between transition-colors ${
+                className={`w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between transition-colors ${
                   contextMenu.hasSelection
                     ? 'hover:bg-[var(--surface-hover)] cursor-pointer'
                     : 'opacity-35 cursor-not-allowed'
                 }`}
               >
                 <span>剪切</span>
-                <span className="text-[10px] font-editorial-mono text-[var(--text-muted)]">Ctrl+X</span>
+                <span className="text-[11px] font-editorial-mono text-[var(--text-muted)]">Ctrl+X</span>
               </button>
 
               <button
@@ -157,10 +157,10 @@ export const ContextMenuPopover = React.memo(function ContextMenuPopover({
                   showToast(contextMenu.hasSelection ? '已复制选中文本' : '已复制当前整行');
                   setContextMenu(null);
                 }}
-                className="w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+                className="w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
               >
                 <span>{contextMenu.hasSelection ? '复制' : '复制当前行'}</span>
-                <span className="text-[10px] font-editorial-mono text-[var(--text-muted)]">Ctrl+C</span>
+                <span className="text-[11px] font-editorial-mono text-[var(--text-muted)]">Ctrl+C</span>
               </button>
 
               {contextMenu.hasSelection && (
@@ -174,10 +174,10 @@ export const ContextMenuPopover = React.memo(function ContextMenuPopover({
                     showToast('已复制去语法纯文本');
                     setContextMenu(null);
                   }}
-                  className="w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+                  className="w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
                 >
                   <span>纯文本复制 (去除语法符)</span>
-                  <span className="text-[10px] font-editorial-mono text-[var(--accent-success)]">Clean</span>
+                  <span className="text-[11px] font-editorial-mono text-[var(--accent-success)]">Clean</span>
                 </button>
               )}
 
@@ -201,10 +201,10 @@ export const ContextMenuPopover = React.memo(function ContextMenuPopover({
                     showToast('浏览器限制读取剪贴板，请按 Ctrl+V 粘贴');
                   }
                 }}
-                className="w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+                className="w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
               >
                 <span>粘贴</span>
-                <span className="text-[10px] font-editorial-mono text-[var(--text-muted)]">Ctrl+V</span>
+                <span className="text-[11px] font-editorial-mono text-[var(--text-muted)]">Ctrl+V</span>
               </button>
             </div>
 
@@ -218,10 +218,10 @@ export const ContextMenuPopover = React.memo(function ContextMenuPopover({
                   toggleLineTaskList();
                   setContextMenu(null);
                 }}
-                className="w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+                className="w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
               >
                 <span>切换待办可选项</span>
-                <span className="text-[10px] font-editorial-mono text-[var(--accent-primary)]">- [ ]</span>
+                <span className="text-[11px] font-editorial-mono text-[var(--accent-primary)]">- [ ]</span>
               </button>
 
               <button
@@ -230,10 +230,10 @@ export const ContextMenuPopover = React.memo(function ContextMenuPopover({
                   cycleLineHeading();
                   setContextMenu(null);
                 }}
-                className="w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+                className="w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
               >
                 <span>切换标题级别</span>
-                <span className="text-[10px] font-editorial-mono text-[var(--text-muted)]"># / ## / ###</span>
+                <span className="text-[11px] font-editorial-mono text-[var(--text-muted)]"># / ## / ###</span>
               </button>
 
               <button
@@ -242,10 +242,10 @@ export const ContextMenuPopover = React.memo(function ContextMenuPopover({
                   toggleLineQuote();
                   setContextMenu(null);
                 }}
-                className="w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+                className="w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
               >
                 <span>切换引用块</span>
-                <span className="text-[10px] font-editorial-mono text-[var(--text-muted)]">Ctrl+/</span>
+                <span className="text-[11px] font-editorial-mono text-[var(--text-muted)]">Ctrl+/</span>
               </button>
 
               <button
@@ -254,10 +254,10 @@ export const ContextMenuPopover = React.memo(function ContextMenuPopover({
                   clearSelectionFormatting();
                   setContextMenu(null);
                 }}
-                className="w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+                className="w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
               >
                 <span>{contextMenu.hasSelection ? '清除选区格式符号' : '清除当前行格式符号'}</span>
-                <span className="text-[10px] font-editorial-mono text-[var(--text-muted)]">去符号</span>
+                <span className="text-[11px] font-editorial-mono text-[var(--text-muted)]">去符号</span>
               </button>
 
               <button
@@ -266,10 +266,10 @@ export const ContextMenuPopover = React.memo(function ContextMenuPopover({
                   duplicateCurrentLine();
                   setContextMenu(null);
                 }}
-                className="w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+                className="w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
               >
                 <span>向下复制当前行</span>
-                <span className="text-[10px] font-editorial-mono text-[var(--text-muted)]">Shift+Alt+↓</span>
+                <span className="text-[11px] font-editorial-mono text-[var(--text-muted)]">Shift+Alt+↓</span>
               </button>
 
               <button
@@ -278,10 +278,10 @@ export const ContextMenuPopover = React.memo(function ContextMenuPopover({
                   deleteCurrentLine();
                   setContextMenu(null);
                 }}
-                className="w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between hover:bg-[var(--surface-hover)] text-[var(--accent-danger)] transition-colors cursor-pointer"
+                className="w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between hover:bg-[var(--surface-hover)] text-[var(--accent-danger)] transition-colors cursor-pointer"
               >
                 <span>删除当前行</span>
-                <span className="text-[10px] font-editorial-mono opacity-75">Ctrl+Shift+K</span>
+                <span className="text-[11px] font-editorial-mono opacity-80">Ctrl+Shift+K</span>
               </button>
             </div>
 
@@ -301,10 +301,10 @@ export const ContextMenuPopover = React.memo(function ContextMenuPopover({
                   applyEditorEdit(nextVal, s + stamp.length, s + stamp.length, true);
                   setContextMenu(null);
                 }}
-                className="w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+                className="w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
               >
                 <span>插入当前时间</span>
-                <span className="text-[10px] font-editorial-mono text-[var(--text-muted)]">/time</span>
+                <span className="text-[11px] font-editorial-mono text-[var(--text-muted)]">/time</span>
               </button>
 
               {contextMenu.hasSelection && (
@@ -317,10 +317,10 @@ export const ContextMenuPopover = React.memo(function ContextMenuPopover({
                     setIsGeminiHubMode(true);
                     setHubSubView('cards');
                   }}
-                  className="w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between hover:bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] transition-colors cursor-pointer"
+                  className="w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between hover:bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] transition-colors cursor-pointer"
                 >
                   <span>转入联动空间提问</span>
-                  <span className="text-[10px] font-editorial-mono">Gemini</span>
+                  <span className="text-[11px] font-editorial-mono">Gemini</span>
                 </button>
               )}
 
@@ -335,7 +335,7 @@ export const ContextMenuPopover = React.memo(function ContextMenuPopover({
                     updateCursorAndSelectionMetrics(ta);
                     setContextMenu(null);
                   }}
-                  className="px-2.5 py-1.5 rounded-xl text-center hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+                  className="px-2.5 py-1.5 rounded-lg text-center hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
                 >
                   全选文档
                 </button>

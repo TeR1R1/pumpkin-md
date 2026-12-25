@@ -121,7 +121,7 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
     ? 'bg-white/[0.045] border border-white/[0.05]'
     : 'bg-black/[0.035] border border-black/[0.05]';
 
-  const toolBtnClass = `h-6 px-2 rounded-full text-[11px] font-medium flex items-center justify-center gap-1 transition-[color,background-color,transform] duration-100 cursor-pointer ${
+  const toolBtnClass = `h-6 px-2 rounded-lg text-[11px] font-medium flex items-center justify-center gap-1 transition-[color,background-color,transform] duration-100 cursor-pointer ${
     darkMode
       ? 'text-[#C4C7C5] hover:bg-white/[0.11] hover:text-[#E3E3E3] active:scale-95'
       : 'text-[#444746] hover:bg-white hover:text-[#1F1F1F] hover:shadow-2xs active:scale-95'
@@ -215,7 +215,7 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
           {/* Row 1: Segmented Typography & Structure Capsules */}
           <div className="flex items-center gap-1.5">
             {/* Capsule Group 1: Inline Text Styling */}
-            <div className={`flex items-center gap-0.5 p-0.5 rounded-full ${pillGroupClass}`}>
+            <div className={`flex items-center gap-0.5 p-0.5 rounded-xl ${pillGroupClass}`}>
               <button
                 onClick={() => wrapEditorSelection('**')}
                 title="加粗 / 取消加粗 (**文本**)"
@@ -256,7 +256,7 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
             </div>
 
             {/* Capsule Group 2: Block Structure & Clean */}
-            <div className={`flex items-center gap-0.5 p-0.5 rounded-full ${pillGroupClass}`}>
+            <div className={`flex items-center gap-0.5 p-0.5 rounded-xl ${pillGroupClass}`}>
               <button
                 onClick={cycleLineHeading}
                 title="切换标题层级 (## / ### / # / 正文)"
@@ -296,10 +296,10 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
           <div className="flex items-center justify-between gap-2 px-0.5">
             {/* Left Info Pill: Line Range & Character Count */}
             <div
-              className={`inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full text-[10px] font-editorial-mono tracking-tight ${
+              className={`inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full text-[11px] font-editorial-mono tabular-nums tracking-tight ${
                 darkMode
                   ? 'bg-white/[0.04] text-[#8E918F]'
-                  : 'bg-black/[0.04] text-[#747775]'
+                  : 'bg-black/[0.04] text-[#5F6368]'
               }`}
             >
               <span className={darkMode ? 'text-[#A8C7FA]' : 'text-[#0B57D0]'}>
@@ -324,7 +324,7 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
                   setSelectionPopupPos(null);
                 }}
                 title="复制选中内容"
-                className={`h-6 px-2.5 rounded-full text-[11px] font-medium flex items-center gap-1 transition-[color,background-color,transform] duration-100 cursor-pointer active:scale-95 ${
+                className={`h-6 px-2.5 rounded-lg text-[11px] font-medium flex items-center gap-1 transition-[color,background-color,transform] duration-100 cursor-pointer active:scale-95 ${
                   darkMode
                     ? 'bg-white/[0.06] hover:bg-white/[0.12] text-[#C4C7C5] hover:text-[#E3E3E3]'
                     : 'bg-black/[0.05] hover:bg-black/[0.09] text-[#444746] hover:text-[#1F1F1F]'
@@ -345,7 +345,7 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
                   setSelectionPopupPos(null);
                 }}
                 title="生成针对该行号范围的精准修改指令"
-                className={`h-6 px-2.5 rounded-full text-[11px] font-medium flex items-center gap-1 transition-[color,background-color,transform] duration-100 cursor-pointer active:scale-95 ${
+                className={`h-6 px-2.5 rounded-lg text-[11px] font-medium flex items-center gap-1 transition-[color,background-color,transform] duration-100 cursor-pointer active:scale-95 ${
                   darkMode
                     ? 'bg-[#FDD663]/14 hover:bg-[#FDD663]/24 text-[#FDD663]'
                     : 'bg-amber-100 hover:bg-amber-200 text-amber-800'
@@ -368,7 +368,7 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
                   setHubSubView('cards');
                 }}
                 title="将选中段落一键送入「联动 Gemini」问答流"
-                className={`h-6 px-3 rounded-full text-[11px] font-medium flex items-center gap-1 transition-[color,background-color,transform] duration-100 cursor-pointer active:scale-95 shadow-2xs ${
+                className={`h-6 px-3 rounded-lg text-[11px] font-medium flex items-center gap-1 transition-[color,background-color,transform] duration-100 cursor-pointer active:scale-95 shadow-2xs ${
                   darkMode
                     ? 'bg-[#A8C7FA] hover:bg-[#BBD4FB] text-[#062E6F]'
                     : 'bg-[#0B57D0] hover:bg-[#0842A0] text-white'
