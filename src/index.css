@@ -255,6 +255,22 @@
   transform: scale(1);
 }
 
+/* Zero-layout-jitter degradation for minimal animation preset, large documents, or reduced motion */
+[data-md-instant-morph="true"] .md-syntax-token,
+[data-md-instant-morph="true"] .md-heading-hash,
+[data-md-instant-morph="true"] .md-task-svg-wrap {
+  transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .md-syntax-token,
+  .md-heading-hash,
+  .md-task-svg-wrap,
+  .editor-custom-caret.is-smooth {
+    transition: none !important;
+  }
+}
+
 .md-task-svg {
   width: 1em;
   height: 1em;
@@ -436,7 +452,9 @@
 }
 
 .editor-custom-caret.is-smooth {
-  transition: transform 72ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition:
+    transform 72ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 72ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .editor-caret-beacon-ring {

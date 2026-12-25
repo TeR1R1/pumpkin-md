@@ -44,11 +44,11 @@ export function PinContextMenuPortal({
           transition={uiPopoverTransition}
           onMouseDown={(e) => e.stopPropagation()}
           onContextMenu={(e) => e.preventDefault()}
-          style={{ left: `${ctxMenu.x}px`, top: `${ctxMenu.y}px` }}
-          className={`fixed z-[130] ${widthClass} p-1.5 rounded-2xl shadow-2xl backdrop-blur-2xl select-none ${
+          style={{ left: `${ctxMenu.x}px`, top: `${ctxMenu.y}px`, contain: 'layout paint' }}
+          className={`fixed z-[130] ${widthClass} p-1.5 rounded-2xl shadow-2xl select-none ${
             darkMode
-              ? 'bg-[#1E1F20]/96 text-[#E3E3E3]'
-              : 'bg-white/96 text-[#1F1F1F]'
+              ? 'bg-[#1E1F20]/98 text-[#E3E3E3]'
+              : 'bg-white/98 text-[#1F1F1F]'
           }`}
         >
           <div className="px-2.5 py-1 text-[10px] font-editorial-mono text-[#8E918F] truncate mb-0.5">

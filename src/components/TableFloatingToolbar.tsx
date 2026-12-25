@@ -49,7 +49,7 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
     : 'bg-black/[0.035] border border-black/[0.06]';
 
   const getCapsuleClass = (active = false, danger = false) =>
-    `h-6 px-2 rounded-full text-[11px] font-medium flex items-center justify-center gap-1 shrink-0 whitespace-nowrap transition-all duration-100 cursor-pointer select-none ${
+    `h-6 px-2 rounded-full text-[11px] font-medium flex items-center justify-center gap-1 shrink-0 whitespace-nowrap transition-[color,background-color,transform] duration-100 cursor-pointer select-none ${
       active
         ? darkMode
           ? 'bg-[#A8C7FA] text-[#062E6F] shadow-2xs'
@@ -82,11 +82,12 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
             top: `${anchorPos.top}px`,
             left: `${anchorPos.left}px`,
             transformOrigin: 'bottom left',
+            contain: 'layout paint',
           }}
-          className={`fixed z-30 flex items-center gap-1.5 rounded-2xl px-2 py-1.5 shadow-2xl backdrop-blur-2xl border select-none ${
+          className={`fixed z-30 flex items-center gap-1.5 rounded-2xl px-2 py-1.5 shadow-2xl border select-none ${
             darkMode
-              ? 'bg-[#1E1F20]/96 border-white/[0.09] text-[#E3E3E3]'
-              : 'bg-white/96 border-black/[0.09] text-[#1F1F1F]'
+              ? 'bg-[#1E1F20]/98 border-white/[0.09] text-[#E3E3E3]'
+              : 'bg-white/98 border-black/[0.09] text-[#1F1F1F]'
           }`}
         >
           {/* Active Column Badge */}

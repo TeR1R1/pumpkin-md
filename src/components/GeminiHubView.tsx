@@ -237,7 +237,6 @@ export const GeminiHubView = React.memo(function GeminiHubView({
             >
               <motion.div
                 key={`gemini-hub-${hubSubView}`}
-                layout
                 initial={{ opacity: 0, y: 4 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -4 }}
@@ -304,7 +303,6 @@ export const GeminiHubView = React.memo(function GeminiHubView({
                           return (
                             <motion.div
                               key={block.id}
-                              layout="position"
                               initial={{ opacity: 0, y: 6 }}
                               animate={{ opacity: 1, y: 0 }}
                               exit={{ opacity: 0, scale: 0.98 }}
@@ -507,11 +505,11 @@ export const GeminiHubView = React.memo(function GeminiHubView({
                               <AnimatePresence initial={false}>
                                 {followUpBlockId === block.id && (
                                   <motion.div
-                                    initial={{ opacity: 0, height: 0 }}
-                                    animate={{ opacity: 1, height: 'auto' }}
-                                    exit={{ opacity: 0, height: 0 }}
-                                    transition={uiSpring}
-                                    className="mt-2.5 flex items-center gap-2 overflow-hidden select-none"
+                                    initial={{ opacity: 0, y: -4 }}
+                                    animate={{ opacity: 1, y: 0 }}
+                                    exit={{ opacity: 0, y: -4 }}
+                                    transition={uiPopoverTransition}
+                                    className="mt-2.5 flex items-center gap-2 select-none"
                                   >
                                     <CornerDownRight className="w-3.5 h-3.5 text-[#A8C7FA] shrink-0" />
                                     <input
@@ -632,11 +630,11 @@ export const GeminiHubView = React.memo(function GeminiHubView({
                       animate={{ opacity: 1, scale: 1, y: 0 }}
                       exit={{ opacity: 0, scale: 0.95, y: 8 }}
                       transition={uiPopoverTransition}
-                      style={{ transformOrigin: 'bottom center' }}
-                      className={`fixed bottom-16 left-1/2 -translate-x-1/2 z-40 w-88 rounded-3xl p-4 shadow-2xl backdrop-blur-2xl border space-y-3.5 select-none ${
+                      style={{ transformOrigin: 'bottom center', contain: 'layout paint' }}
+                      className={`fixed bottom-16 left-1/2 -translate-x-1/2 z-40 w-88 rounded-3xl p-4 shadow-2xl border space-y-3.5 select-none ${
                         darkMode
-                          ? 'bg-[#1E1F20]/96 border-white/[0.08] text-[#E3E3E3]'
-                          : 'bg-white/96 border-black/[0.08] text-[#1F1F1F]'
+                          ? 'bg-[#1E1F20]/98 border-white/[0.08] text-[#E3E3E3]'
+                          : 'bg-white/98 border-black/[0.08] text-[#1F1F1F]'
                       }`}
                     >
                       {/* 1. View Switcher: 问答流 vs 自由画布 */}
@@ -835,7 +833,8 @@ export const GeminiHubView = React.memo(function GeminiHubView({
                     }`}
                   >
                     <div
-                      className={`flex items-center gap-1.5 p-1.5 rounded-full shadow-2xl backdrop-blur-2xl border ${
+                      style={{ contain: 'layout paint' }}
+                      className={`flex items-center gap-1.5 p-1.5 rounded-full shadow-2xl border ${
                         darkMode
                           ? 'bg-[#1E1F20] border-white/[0.09]'
                           : 'bg-white border-black/[0.09]'

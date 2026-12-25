@@ -160,11 +160,11 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                     animate={{ opacity: 1, scale: 1, x: 0 }}
                     exit={{ opacity: 0, scale: 0.94, x: 10 }}
                     transition={uiPopoverTransition}
-                    style={{ transformOrigin: 'center right' }}
-                    className={`mr-2 w-56 max-h-[60vh] flex flex-col rounded-2xl p-3 shadow-2xl backdrop-blur-2xl border ${
+                    style={{ transformOrigin: 'center right', contain: 'layout paint' }}
+                    className={`mr-2 w-56 max-h-[60vh] flex flex-col rounded-2xl p-3 shadow-2xl border ${
                       darkMode
-                        ? 'bg-[#1E1F20]/92 border-white/[0.07] text-[#E3E3E3]'
-                        : 'bg-white/92 border-black/[0.07] text-[#1F1F1F]'
+                        ? 'bg-[#1E1F20]/98 border-white/[0.08] text-[#E3E3E3]'
+                        : 'bg-white/98 border-black/[0.08] text-[#1F1F1F]'
                     }`}
                   >
                     <div className="flex items-center justify-between px-2 pb-2 mb-1">
@@ -234,18 +234,22 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                         });
                   return sampled.map((h, i) => {
                     const isCurrentSection = h.line === activeHeadingLine;
-                    const widthClass =
-                      h.level === 1 ? 'w-4' : h.level === 2 ? 'w-3' : 'w-2';
+                    const scaleClass =
+                      h.level === 1
+                        ? 'scale-x-[0.8]'
+                        : h.level === 2
+                        ? 'scale-x-[0.6]'
+                        : 'scale-x-[0.4]';
                     return (
                       <div
                         key={`tick-${h.line}-${i}`}
                         onClick={() => handleLineJump(h.line)}
-                        className={`h-[2px] rounded-full transition-all duration-100 ${
+                        className={`h-[2px] w-5 origin-right rounded-full transition-[transform,background-color] duration-100 ${
                           isCurrentSection
                             ? darkMode
-                              ? 'bg-[#A8C7FA] w-5'
-                              : 'bg-[#0B57D0] w-5'
-                            : `${widthClass} ${
+                              ? 'bg-[#A8C7FA] scale-x-100'
+                              : 'bg-[#0B57D0] scale-x-100'
+                            : `${scaleClass} ${
                                 darkMode
                                   ? 'bg-white/25 hover:bg-white/60'
                                   : 'bg-black/25 hover:bg-black/60'
