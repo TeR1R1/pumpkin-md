@@ -24,6 +24,7 @@ import {
 import { FileNode } from '../types/editor';
 import { GEMINI_HUB_PATH } from '../constants/themes';
 import { getSurfaceClass } from '../theme';
+import { Z_CLASS } from '../constants/zIndex';
 import type { ExplorerSlice } from '../hooks/useAppSlices';
 import { WorkspaceSwitcher, WorkspaceStatusBanner } from './WorkspaceSwitcher';
 
@@ -474,7 +475,7 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
           onMouseDown={(e) => e.stopPropagation()}
           onContextMenu={(e) => e.preventDefault()}
           style={{ left: `${ctxMenu.x}px`, top: `${ctxMenu.y}px`, contain: 'layout paint' }}
-          className={`fixed z-[120] w-52 p-1.5 rounded-2xl select-none ${getSurfaceClass('popover', darkMode)}`}
+          className={`fixed ${Z_CLASS.portalContextMenu} w-52 p-1.5 rounded-2xl select-none ${getSurfaceClass('popover', darkMode)}`}
         >
           {node && (
             <div
@@ -808,6 +809,7 @@ export const FloatingExplorerPopover = React.memo(function FloatingExplorerPopov
     setExplorerPopoverOpen,
     explorerPinned,
     setExplorerPinned,
+    settingsMaximized,
     setCreatingItem,
     uiPopoverTransition,
   } = slice;
@@ -839,11 +841,18 @@ export const FloatingExplorerPopover = React.memo(function FloatingExplorerPopov
       {explorerPopoverOpen && !explorerPinned && (
         <>
           <motion.div
+            data-testid="explorer-popover-backdrop"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.09 }}
-            className="fixed inset-0 z-30"
+            className={`fixed inset-x-0 top-12 bottom-0 ${Z_CLASS.popoverBackdrop} ${
+              settingsMaximized
+                ? darkMode
+                  ? 'bg-[#131314]/45'
+                  : 'bg-black/15'
+                : ''
+            }`}
             onClick={() => setExplorerPopoverOpen(false)}
           />
           <motion.div
@@ -853,7 +862,7 @@ export const FloatingExplorerPopover = React.memo(function FloatingExplorerPopov
             transition={uiPopoverTransition}
             style={{ transformOrigin: 'top left', contain: 'layout paint' }}
             onContextMenu={(e) => openExplorerContextMenu(e, null)}
-            className={`fixed top-14 left-6 z-40 w-72 max-h-[75vh] flex flex-col rounded-3xl p-3.5 ${getSurfaceClass('panel', darkMode)}`}
+            className={`fixed top-14 left-6 ${Z_CLASS.topBarPopover} w-72 max-h-[75vh] flex flex-col rounded-3xl p-3.5 ${getSurfaceClass('panel', darkMode)}`}
           >
             {renderFallbackDirInput()}
             <div className="flex items-center justify-between gap-1.5 px-1 pb-2 mb-1">

@@ -16,6 +16,7 @@ import { OpenFileTab } from '../types/editor';
 import { useMotionConfig } from '../contexts/MotionConfigContext';
 import { shallowEqualProps } from '../utils/memoHelpers';
 import { getSurfaceClass } from '../theme';
+import { Z_CLASS } from '../constants/zIndex';
 
 interface FindReplaceBarProps {
   findOpen: boolean;
@@ -105,7 +106,7 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
           exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: -8 }}
           transition={uiPopoverTransition}
           style={{ contain: 'layout paint' }}
-          className={`absolute top-2.5 right-8 z-30 w-[356px] rounded-2xl p-2.5 select-none ${getSurfaceClass('popover', darkMode)}`}
+          className={`absolute top-2.5 right-8 ${Z_CLASS.editorToolbar} w-[356px] rounded-2xl p-2.5 select-none ${getSurfaceClass('popover', darkMode)}`}
         >
           {/* Row 1: Expand Toggle + Search Input (with inline Line Badge) + Close */}
           <div className="flex items-center gap-1.5 px-0.5 py-0.5">

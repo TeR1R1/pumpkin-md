@@ -61,9 +61,14 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     setHubTab,
     setSettingsMaximized,
     settingsMaximized,
+    controlCenterOpen,
     setControlCenterOpen,
+    geminiMenuOpen,
     setGeminiMenuOpen,
+    explorerPopoverOpen,
     setExplorerPopoverOpen,
+    creatingItem,
+    renamingItem,
     readableMdMode,
     setReadableMdMode,
     commandPaletteOpen,
@@ -90,6 +95,7 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     setLightboxImage,
     findOpen,
     shortcutsOpen,
+    setShortcutsOpen,
     editorScrollRef,
     readableScrollRef,
     saveDocScrollPosition,
@@ -1746,9 +1752,29 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
           setLightboxImage(null);
           return;
         }
+        if (shortcutsOpen) {
+          e.preventDefault();
+          setShortcutsOpen(false);
+          return;
+        }
         if (activeTagFilter) {
           e.preventDefault();
           setActiveTagFilter(null);
+          return;
+        }
+        if (explorerPopoverOpen && !creatingItem && !renamingItem) {
+          e.preventDefault();
+          setExplorerPopoverOpen(false);
+          return;
+        }
+        if (controlCenterOpen) {
+          e.preventDefault();
+          setControlCenterOpen(false);
+          return;
+        }
+        if (geminiMenuOpen) {
+          e.preventDefault();
+          setGeminiMenuOpen(false);
           return;
         }
         if (focusMode && !findOpen && !shortcutsOpen && !commandPaletteOpen) {
@@ -1876,6 +1902,12 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     focusMode,
     findOpen,
     shortcutsOpen,
+    setShortcutsOpen,
+    explorerPopoverOpen,
+    controlCenterOpen,
+    geminiMenuOpen,
+    creatingItem,
+    renamingItem,
     commandPaletteOpen,
     commandPaletteMode,
     settingsMaximized,

@@ -722,6 +722,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       setExplorerPopoverOpen: editorState.setExplorerPopoverOpen,
       explorerPinned: editorState.explorerPinned,
       setExplorerPinned: editorState.setExplorerPinned,
+      settingsMaximized: editorState.settingsMaximized,
       focusMode: editorState.focusMode,
       creatingItem: editorState.creatingItem,
       setCreatingItem: editorState.setCreatingItem,
@@ -765,6 +766,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       editorState.setExplorerPopoverOpen,
       editorState.explorerPinned,
       editorState.setExplorerPinned,
+      editorState.settingsMaximized,
       editorState.focusMode,
       editorState.creatingItem,
       editorState.setCreatingItem,
@@ -876,8 +878,11 @@ export function useAppSlices(domains: AppDomainBundle) {
 
   // 6. OutlineRailView slice
   const hasCurrentDoc = Boolean(editorState.currentDoc);
+  const isDocumentEditorView =
+    !editorState.settingsMaximized && !(editorState.isGeminiHubMode && editorState.hubTab);
   const outlineSlice = useMemo(
     () => ({
+      isDocumentEditorView,
       showOutlineRail: editorState.showOutlineRail,
       focusMode: editorState.focusMode,
       outlinePinned: editorState.outlinePinned,
@@ -894,6 +899,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       outlineExpanded: hubAnalysis.outlineExpanded,
     }),
     [
+      isDocumentEditorView,
       editorState.showOutlineRail,
       editorState.focusMode,
       editorState.outlinePinned,
@@ -914,6 +920,7 @@ export function useAppSlices(domains: AppDomainBundle) {
   // 7. StatusBarMetadata slice
   const statusBarSlice = useMemo(
     () => ({
+      isDocumentEditorView,
       hasCurrentDoc,
       isDirty: currentDocIsDirty,
       saveState: editorState.saveState,
@@ -933,6 +940,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       setControlCenterOpen: editorState.setControlCenterOpen,
     }),
     [
+      isDocumentEditorView,
       hasCurrentDoc,
       currentDocIsDirty,
       editorState.saveState,

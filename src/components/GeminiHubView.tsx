@@ -18,6 +18,7 @@ import {
 import { DualLayerCanvas } from './DualLayerCanvas';
 import type { GeminiHubSlice } from '../hooks/useAppSlices';
 import { getSurfaceClass } from '../theme';
+import { Z_CLASS } from '../constants/zIndex';
 
 
 export const GeminiHubView = React.memo(function GeminiHubView({
@@ -526,7 +527,7 @@ export const GeminiHubView = React.memo(function GeminiHubView({
                       animate={{ opacity: 1 }}
                       exit={{ opacity: 0 }}
                       transition={{ duration: 0.09 }}
-                      className="fixed inset-0 z-30"
+                      className={`fixed inset-0 ${Z_CLASS.popoverBackdrop}`}
                       onClick={() => setHubConfigOpen(false)}
                     />
                     <motion.div
@@ -535,7 +536,7 @@ export const GeminiHubView = React.memo(function GeminiHubView({
                       exit={{ opacity: 0, scale: 0.95, y: 8 }}
                       transition={uiPopoverTransition}
                       style={{ transformOrigin: 'bottom center', contain: 'layout paint' }}
-                      className={`fixed bottom-16 left-1/2 -translate-x-1/2 z-40 w-88 rounded-3xl p-4 space-y-3.5 select-none ${getSurfaceClass('panel', darkMode)}`}
+                      className={`fixed bottom-16 left-1/2 -translate-x-1/2 ${Z_CLASS.topBarPopover} w-88 rounded-3xl p-4 space-y-3.5 select-none ${getSurfaceClass('panel', darkMode)}`}
                     >
                       {/* 1. View Switcher: 问答流 vs 自由画布 */}
                       <div
@@ -728,7 +729,7 @@ export const GeminiHubView = React.memo(function GeminiHubView({
                     }
                     transition={uiSpring}
                     onMouseEnter={() => setIsMouseNearBottom(true)}
-                    className={`fixed bottom-4 left-1/2 -translate-x-1/2 z-30 w-full max-w-xl px-4 select-none ${
+                    className={`fixed bottom-4 left-1/2 -translate-x-1/2 ${Z_CLASS.editorToolbar} w-full max-w-xl px-4 select-none ${
                       capsuleVisible ? 'pointer-events-auto' : 'pointer-events-none'
                     }`}
                   >

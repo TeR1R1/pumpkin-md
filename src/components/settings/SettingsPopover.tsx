@@ -18,6 +18,7 @@ import { usePinContextMenu } from './usePinContextMenu';
 import { PinContextMenuPortal } from './PinContextMenuPortal';
 import { shallowEqualProps } from '../../utils/memoHelpers';
 import { getSurfaceClass } from '../../theme';
+import { Z_CLASS, Z_INDEX } from '../../constants/zIndex';
 
 /**
  * Internal body of Quick Settings Popover.
@@ -76,7 +77,7 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         transition={{ duration: 0.09 }}
-        className="fixed inset-x-0 top-12 bottom-0 z-30"
+        className={`fixed inset-x-0 top-12 bottom-0 ${Z_CLASS.popoverBackdrop}`}
         onClick={() => setControlCenterOpen(false)}
       />
       <motion.div
@@ -85,7 +86,7 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
         exit={{ opacity: 0, scale: 0.95, y: -6 }}
         transition={uiPopoverTransition}
         style={{ transformOrigin: 'top right', contain: 'layout paint' }}
-        className={`fixed top-14 right-6 z-40 w-96 max-h-[84vh] flex flex-col rounded-3xl p-4 ${getSurfaceClass('panel', darkMode)}`}
+        className={`fixed top-14 right-6 ${Z_CLASS.topBarPopover} w-96 max-h-[84vh] flex flex-col rounded-3xl p-4 ${getSurfaceClass('panel', darkMode)}`}
       >
               {/* Header (Maximizing happens via the top-bar Settings button) */}
               <div className="flex items-center justify-between px-1 pb-2.5 shrink-0">
@@ -151,7 +152,7 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
                             transition={uiSpring}
                             whileDrag={{
                               scale: 1.02,
-                              zIndex: 30,
+                              zIndex: Z_INDEX.editorToolbar,
                               boxShadow: '0 14px 32px rgba(0, 0, 0, 0.35)',
                             }}
                             onContextMenu={(e) =>
@@ -207,7 +208,7 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
                             transition={uiSpring}
                             whileDrag={{
                               scale: 1.02,
-                              zIndex: 30,
+                              zIndex: Z_INDEX.editorToolbar,
                               boxShadow: '0 14px 32px rgba(0, 0, 0, 0.35)',
                             }}
                             onContextMenu={(e) =>

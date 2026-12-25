@@ -19,6 +19,7 @@ import {
 
 import type { TopBarSlice } from '../hooks/useAppSlices';
 import { WorkspaceKindIcon } from './WorkspaceSwitcher';
+import { Z_CLASS, Z_INDEX } from '../constants/zIndex';
 export const EditorTopBar = React.memo(function EditorTopBar({
   slice,
 }: {
@@ -69,7 +70,7 @@ export const EditorTopBar = React.memo(function EditorTopBar({
   } = slice;
 
   return (
-      <header className="flex items-center justify-between gap-6 px-6 pt-3 pb-2 shrink-0 z-40">
+      <header className={`flex items-center justify-between gap-6 px-6 pt-3 pb-2 shrink-0 ${Z_CLASS.topBar}`}>
         {/* Zone 1: File Switcher & Seamless Sliding Tabs */}
         <div className="flex items-center gap-2 min-w-0">
           <motion.button
@@ -129,7 +130,7 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                   transition={uiSpring}
                   whileDrag={{
                     scale: 1.04,
-                    zIndex: 40,
+                    zIndex: Z_INDEX.topBar,
                     boxShadow: '0 8px 24px rgba(0, 0, 0, 0.35)',
                   }}
                   onDragStart={() => {

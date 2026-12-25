@@ -3,6 +3,7 @@ import { motion, AnimatePresence, type Transition } from 'motion/react';
 import { X } from 'lucide-react';
 import { shallowEqualProps } from '../utils/memoHelpers';
 import { getSurfaceClass } from '../theme';
+import { Z_CLASS } from '../constants/zIndex';
 
 interface ShortcutsModalProps {
   shortcutsOpen: boolean;
@@ -65,7 +66,7 @@ export const ShortcutsModal = React.memo(function ShortcutsModal({
           exit={{ opacity: 0 }}
           transition={{ duration: 0.09 }}
           onClick={() => setShortcutsOpen(false)}
-          className={`fixed inset-0 z-50 flex items-center justify-center p-4 ${getSurfaceClass('scrim', darkMode)}`}
+          className={`fixed inset-0 ${Z_CLASS.modal} flex items-center justify-center p-4 ${getSurfaceClass('scrim', darkMode)}`}
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.94, y: 8 }}

@@ -409,7 +409,7 @@ export function useEditorStateAndPrefs() {
   const [collapsedHeadingsByDoc, setCollapsedHeadingsByDoc] = useState<Record<string, number[]>>(
     {}
   );
-  const [activeTagFilter, setActiveTagFilter] = useState<string | null>(null);
+  const [activeTagFilter, setActiveTagFilterRaw] = useState<string | null>(null);
   const [lightboxImage, setLightboxImage] = useState<LightboxImageState | null>(null);
   const [expCleanCopy, setExpCleanCopy] = useState<boolean>(() => {
     return safeGetItem('teriri_exp_clean_copy') === 'true';
@@ -460,13 +460,13 @@ export function useEditorStateAndPrefs() {
     return v === null ? true : v === 'true';
   });
 
-  // Popover & Maximized Settings states
-  const [explorerPopoverOpen, setExplorerPopoverOpen] = useState<boolean>(false);
+  // Popover & Maximized Settings states (raw setters coordinated below for mutual exclusion)
+  const [explorerPopoverOpen, setExplorerPopoverOpenRaw] = useState<boolean>(false);
   const [explorerPinned, setExplorerPinned] = useState<boolean>(() => {
     return safeGetItem('teriri_explorer_pinned') === 'true';
   });
-  const [controlCenterOpen, setControlCenterOpen] = useState<boolean>(false);
-  const [settingsMaximized, setSettingsMaximized] = useState<boolean>(false);
+  const [controlCenterOpen, setControlCenterOpenRaw] = useState<boolean>(false);
+  const [settingsMaximized, setSettingsMaximizedRaw] = useState<boolean>(false);
   const [pinnedQuickSettingIds, setPinnedQuickSettingIds] = useState<string[]>(() => {
     const parsed = safeGetJSON<unknown>('teriri_pinned_quick_settings_v1', null);
     if (Array.isArray(parsed) && parsed.length > 0) {
@@ -479,11 +479,11 @@ export function useEditorStateAndPrefs() {
       'card:component-styles',
     ];
   });
-  const [geminiMenuOpen, setGeminiMenuOpen] = useState<boolean>(false);
+  const [geminiMenuOpen, setGeminiMenuOpenRaw] = useState<boolean>(false);
   const [findOpen, setFindOpen] = useState<boolean>(false);
   const [replaceOpen, setReplaceOpen] = useState<boolean>(false);
-  const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
-  const [commandPaletteOpen, setCommandPaletteOpen] = useState<boolean>(false);
+  const [shortcutsOpen, setShortcutsOpenRaw] = useState<boolean>(false);
+  const [commandPaletteOpen, setCommandPaletteOpenRaw] = useState<boolean>(false);
   const [commandPaletteMode, setCommandPaletteMode] = useState<CommandPaletteMode>('files');
   const [recentFilePaths, setRecentFilePaths] = useState<string[]>(() => {
     const parsed = safeGetJSON<unknown>('teriri_recent_files_v1', []);
@@ -514,6 +514,137 @@ export function useEditorStateAndPrefs() {
     query: string;
     selectedIndex: number;
   } | null>(null);
+
+  // Coordinated refs & setters: opening any top-bar overlay or entering maximized settings
+  // automatically closes mutually exclusive overlays without invoking sibling setState inside updaters.
+  const explorerPopoverOpenRef = useRef(explorerPopoverOpen);
+  explorerPopoverOpenRef.current = explorerPopoverOpen;
+  const controlCenterOpenRef = useRef(controlCenterOpen);
+  controlCenterOpenRef.current = controlCenterOpen;
+  const geminiMenuOpenRef = useRef(geminiMenuOpen);
+  geminiMenuOpenRef.current = geminiMenuOpen;
+  const shortcutsOpenRef = useRef(shortcutsOpen);
+  shortcutsOpenRef.current = shortcutsOpen;
+  const commandPaletteOpenRef = useRef(commandPaletteOpen);
+  commandPaletteOpenRef.current = commandPaletteOpen;
+  const settingsMaximizedRef = useRef(settingsMaximized);
+  settingsMaximizedRef.current = settingsMaximized;
+  const activeTagFilterRef = useRef(activeTagFilter);
+  activeTagFilterRef.current = activeTagFilter;
+
+  const closeOtherTopBarOverlays = useCallback(
+    (
+      keep:
+        | 'explorer'
+        | 'controlCenter'
+        | 'geminiMenu'
+        | 'shortcuts'
+        | 'commandPalette'
+        | 'tagFilter'
+        | 'none'
+    ) => {
+      if (keep !== 'explorer') {
+        explorerPopoverOpenRef.current = false;
+        setExplorerPopoverOpenRaw(false);
+      }
+      if (keep !== 'controlCenter') {
+        controlCenterOpenRef.current = false;
+        setControlCenterOpenRaw(false);
+      }
+      if (keep !== 'geminiMenu') {
+        geminiMenuOpenRef.current = false;
+        setGeminiMenuOpenRaw(false);
+      }
+      if (keep !== 'shortcuts') {
+        shortcutsOpenRef.current = false;
+        setShortcutsOpenRaw(false);
+      }
+      if (keep !== 'commandPalette') {
+        commandPaletteOpenRef.current = false;
+        setCommandPaletteOpenRaw(false);
+      }
+      if (keep !== 'tagFilter') {
+        activeTagFilterRef.current = null;
+        setActiveTagFilterRaw(null);
+      }
+      setContextMenu(null);
+    },
+    []
+  );
+
+  const setExplorerPopoverOpen = useCallback<React.Dispatch<React.SetStateAction<boolean>>>(
+    (action) => {
+      const next = typeof action === 'function' ? action(explorerPopoverOpenRef.current) : action;
+      explorerPopoverOpenRef.current = next;
+      setExplorerPopoverOpenRaw(next);
+      if (next) closeOtherTopBarOverlays('explorer');
+    },
+    [closeOtherTopBarOverlays]
+  );
+
+  const setControlCenterOpen = useCallback<React.Dispatch<React.SetStateAction<boolean>>>(
+    (action) => {
+      const next = typeof action === 'function' ? action(controlCenterOpenRef.current) : action;
+      controlCenterOpenRef.current = next;
+      setControlCenterOpenRaw(next);
+      if (next) closeOtherTopBarOverlays('controlCenter');
+    },
+    [closeOtherTopBarOverlays]
+  );
+
+  const setGeminiMenuOpen = useCallback<React.Dispatch<React.SetStateAction<boolean>>>(
+    (action) => {
+      const next = typeof action === 'function' ? action(geminiMenuOpenRef.current) : action;
+      geminiMenuOpenRef.current = next;
+      setGeminiMenuOpenRaw(next);
+      if (next) closeOtherTopBarOverlays('geminiMenu');
+    },
+    [closeOtherTopBarOverlays]
+  );
+
+  const setShortcutsOpen = useCallback<React.Dispatch<React.SetStateAction<boolean>>>(
+    (action) => {
+      const next = typeof action === 'function' ? action(shortcutsOpenRef.current) : action;
+      shortcutsOpenRef.current = next;
+      setShortcutsOpenRaw(next);
+      if (next) closeOtherTopBarOverlays('shortcuts');
+    },
+    [closeOtherTopBarOverlays]
+  );
+
+  const setCommandPaletteOpen = useCallback<React.Dispatch<React.SetStateAction<boolean>>>(
+    (action) => {
+      const next = typeof action === 'function' ? action(commandPaletteOpenRef.current) : action;
+      commandPaletteOpenRef.current = next;
+      setCommandPaletteOpenRaw(next);
+      if (next) closeOtherTopBarOverlays('commandPalette');
+    },
+    [closeOtherTopBarOverlays]
+  );
+
+  const setActiveTagFilter = useCallback<React.Dispatch<React.SetStateAction<string | null>>>(
+    (action) => {
+      const next = typeof action === 'function' ? action(activeTagFilterRef.current) : action;
+      activeTagFilterRef.current = next;
+      setActiveTagFilterRaw(next);
+      if (next !== null) closeOtherTopBarOverlays('tagFilter');
+    },
+    [closeOtherTopBarOverlays]
+  );
+
+  const setSettingsMaximized = useCallback<React.Dispatch<React.SetStateAction<boolean>>>(
+    (action) => {
+      const next = typeof action === 'function' ? action(settingsMaximizedRef.current) : action;
+      settingsMaximizedRef.current = next;
+      setSettingsMaximizedRaw(next);
+      if (next) {
+        closeOtherTopBarOverlays('none');
+        setFindOpen(false);
+        setSlashMenuState(null);
+      }
+    },
+    [closeOtherTopBarOverlays]
+  );
   const [hoveringCheckbox, setHoveringCheckbox] = useState<boolean>(false);
   const [hoveringCodeCopy, setHoveringCodeCopy] = useState<boolean>(false);
   const [visualCaretRect, setVisualCaretRect] = useState<{

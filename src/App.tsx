@@ -34,6 +34,7 @@ import {
 } from './components/OutlineAndStatusBar';
 import { TagAggregationPopover } from './components/TagAggregationPopover';
 import { ImageLightboxModal } from './components/RichMediaBlocks';
+import { Z_CLASS } from './constants/zIndex';
 
 const ShortcutsModal = lazy(() =>
   import('./components/ShortcutsModal').then((m) => ({ default: m.ShortcutsModal }))
@@ -286,14 +287,21 @@ export default function App() {
     }
   }, [textareaRef, actions]);
 
+  const isDocumentEditorView = !settingsMaximized && !(isGeminiHubMode && hubTab);
+
   const geminiQuickMenuMounted = useHasActivated(Boolean(geminiMenuOpen && currentDoc));
   const settingsPopoverMounted = useHasActivated(settingsSharedProps.controlCenterOpen);
-  const findReplaceMounted = useHasActivated(Boolean(findOpen && currentDoc));
-  const tableToolbarVisible = Boolean(activeTableInfo && tableToolbarAnchor && !contextMenu);
+  const findReplaceMounted = useHasActivated(
+    Boolean(isDocumentEditorView && findOpen && currentDoc)
+  );
+  const tableToolbarVisible = Boolean(
+    isDocumentEditorView && activeTableInfo && tableToolbarAnchor && !contextMenu
+  );
   const tableToolbarMounted = useHasActivated(tableToolbarVisible);
   const selectionToolbarMounted = useHasActivated(
     Boolean(
-      expSelectionBar &&
+      isDocumentEditorView &&
+        expSelectionBar &&
         editorFocused &&
         selectionRange.text.trim().length > 0 &&
         selectionPopupPos !== null &&
@@ -301,10 +309,13 @@ export default function App() {
         currentDoc !== null
     )
   );
-  const contextMenuMounted = useHasActivated(Boolean(contextMenu && currentDoc));
+  const contextMenuMounted = useHasActivated(
+    Boolean(isDocumentEditorView && contextMenu && currentDoc)
+  );
   const slashMenuMounted = useHasActivated(
     Boolean(
-      expSlashCommand &&
+      isDocumentEditorView &&
+        expSlashCommand &&
         slashMenuState?.open &&
         filteredSlashItems.length > 0 &&
         currentDoc
@@ -312,7 +323,8 @@ export default function App() {
   );
   const lineHelperMounted = useHasActivated(
     Boolean(
-      editorFocused &&
+      isDocumentEditorView &&
+        editorFocused &&
         currentLineHelperAction &&
         !selectionRange.text &&
         !contextMenu &&
@@ -343,7 +355,7 @@ export default function App() {
           <div
             data-testid="focus-top-hover-zone"
             onMouseEnter={() => setFocusTopBarRevealed(true)}
-            className="fixed top-0 inset-x-0 h-3 z-40"
+            className={`fixed top-0 inset-x-0 h-3 ${Z_CLASS.topBar}`}
           />
           <AnimatePresence>
             {focusTopBarRevealed && (
@@ -355,7 +367,7 @@ export default function App() {
                 exit={{ opacity: 0, y: -16 }}
                 transition={uiSpring}
                 onMouseLeave={() => setFocusTopBarRevealed(false)}
-                className={`fixed top-0 inset-x-0 z-40 border-b shadow-lg ${
+                className={`fixed top-0 inset-x-0 ${Z_CLASS.topBar} border-b shadow-lg ${
                   darkMode
                     ? 'bg-[#131314] border-white/[0.08]'
                     : 'bg-[#F8FAFD] border-black/[0.08]'
@@ -407,7 +419,7 @@ export default function App() {
         {findReplaceMounted && (
           <Suspense fallback={null}>
             <FindReplaceBar
-              findOpen={findOpen}
+              findOpen={isDocumentEditorView && findOpen}
               setFindOpen={setFindOpen}
               currentDoc={currentDoc}
               darkMode={darkMode}
@@ -485,12 +497,12 @@ export default function App() {
           <Suspense fallback={null}>
             <SelectionToolbar
               expSelectionBar={expSelectionBar}
-              editorFocused={editorFocused}
+              editorFocused={isDocumentEditorView && editorFocused}
               selectionRange={selectionRange}
               selectionPopupPos={selectionPopupPos}
               setSelectionPopupPos={setSelectionPopupPos}
               contextMenu={contextMenu}
-              currentDoc={currentDoc}
+              currentDoc={isDocumentEditorView ? currentDoc : null}
               darkMode={darkMode}
               uiPopoverTransition={uiPopoverTransition}
               wrapEditorSelection={actions.wrapEditorSelection}
@@ -513,9 +525,9 @@ export default function App() {
         {contextMenuMounted && (
           <Suspense fallback={null}>
             <ContextMenuPopover
-              contextMenu={contextMenu}
+              contextMenu={isDocumentEditorView ? contextMenu : null}
               setContextMenu={setContextMenu}
-              currentDoc={currentDoc}
+              currentDoc={isDocumentEditorView ? currentDoc : null}
               darkMode={darkMode}
               uiPopoverTransition={uiPopoverTransition}
               textareaRef={textareaRef}
@@ -545,9 +557,9 @@ export default function App() {
           <Suspense fallback={null}>
             <SlashCommandMenu
               expSlashCommand={expSlashCommand}
-              slashMenuState={slashMenuState}
+              slashMenuState={isDocumentEditorView ? slashMenuState : null}
               filteredSlashItems={filteredSlashItems}
-              currentDoc={currentDoc}
+              currentDoc={isDocumentEditorView ? currentDoc : null}
               darkMode={darkMode}
               uiPopoverTransition={uiPopoverTransition}
               executeSlashCommand={actions.executeSlashCommand}
@@ -561,11 +573,11 @@ export default function App() {
         {lineHelperMounted && (
           <Suspense fallback={null}>
             <LineHelperChip
-              editorFocused={editorFocused}
-              currentLineHelperAction={currentLineHelperAction}
+              editorFocused={isDocumentEditorView && editorFocused}
+              currentLineHelperAction={isDocumentEditorView ? currentLineHelperAction : null}
               selectionRangeText={selectionRange.text}
               contextMenu={contextMenu}
-              currentDoc={currentDoc}
+              currentDoc={isDocumentEditorView ? currentDoc : null}
               darkMode={darkMode}
               uiPopoverTransition={uiPopoverTransition}
               textareaRef={textareaRef}
@@ -609,7 +621,7 @@ export default function App() {
       )}
       {/* Interactive #Tag Aggregation Filter Popover */}
       <TagAggregationPopover
-        activeTag={activeTagFilter}
+        activeTag={isDocumentEditorView ? activeTagFilter : null}
         tagList={docMetrics.tagList}
         darkMode={darkMode}
         uiPopoverTransition={uiPopoverTransition}
