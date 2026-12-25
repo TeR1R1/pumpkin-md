@@ -1,0 +1,295 @@
+import React from 'react';
+import { motion } from 'motion/react';
+import type { Transition } from 'motion/react';
+import type { CaretStyleId } from '../types/editor';
+import {
+  CustomCaretOverlay,
+  type VisualCaretRect,
+  type VisualSelectionRect,
+  type CaretTrailPoint,
+  type CaretBeaconPulse,
+} from './CustomCaretOverlay';
+
+export interface DualLayerCanvasProps {
+  // Unified Single-Scroll-Container (editorScrollRef)
+  editorScrollRef: React.RefObject<HTMLDivElement | null>;
+  onScroll: React.UIEventHandler<HTMLDivElement>;
+  isScrolling: boolean;
+  animateContainer?: boolean;
+  containerTransition?: Transition;
+  docPath?: string;
+
+  // Zen mode padding & mouse interaction layer
+  zenWrapperPaddingStyle: React.CSSProperties;
+  onMouseDown: React.MouseEventHandler<HTMLDivElement>;
+  onMouseMove: React.MouseEventHandler<HTMLDivElement>;
+  onMouseUp: React.MouseEventHandler<HTMLDivElement>;
+  onContextMenu: React.MouseEventHandler<HTMLDivElement>;
+  hoveringCheckbox: boolean;
+  hoveringCodeCopy: boolean;
+
+  // Optional empty-document placeholder
+  isEmpty?: boolean;
+  emptyPlaceholder?: string;
+
+  // Syntax-highlighted <pre> layer
+  highlightPreRef: React.RefObject<HTMLPreElement | null>;
+  fontSize: number;
+  exactLineHeightPx: number;
+  tabSize: number;
+  expTypewriterScroll: boolean;
+  nonTypewriterBottomPadding?: string;
+  fontClass: string;
+  showLineNumbers: boolean;
+  wordWrap: boolean;
+  highlightedNodes: React.ReactNode;
+
+  // Custom caret & selection overlay
+  editorFocused: boolean;
+  hasContextMenu: boolean;
+  selectionStart: number;
+  selectionEnd: number;
+  visualSelectionRects: VisualSelectionRect[];
+  visualCaretRect: VisualCaretRect | null;
+  caretBeaconPulses: CaretBeaconPulse[];
+  caretTrail: CaretTrailPoint[];
+  darkMode: boolean;
+  expCaretBeacon: boolean;
+  expCaretTrail: boolean;
+  expSmoothCaret: boolean;
+  caretStyle: CaretStyleId;
+  isCaretMoving: boolean;
+
+  // Hidden proxy <textarea> input layer
+  bindProxyTextarea: (el: HTMLTextAreaElement | null) => void;
+  setEditorFocused: (focused: boolean) => void;
+  updateCursorAndSelectionMetrics: (
+    ta: HTMLTextAreaElement,
+    isTypingEvent?: boolean,
+    shouldEnsureCaretVisible?: boolean
+  ) => void;
+  onBlur: React.FocusEventHandler<HTMLTextAreaElement>;
+  onChange: React.ChangeEventHandler<HTMLTextAreaElement>;
+  onPaste: React.ClipboardEventHandler<HTMLTextAreaElement>;
+  onCopy: React.ClipboardEventHandler<HTMLTextAreaElement>;
+  onCut: React.ClipboardEventHandler<HTMLTextAreaElement>;
+  onKeyDown: React.KeyboardEventHandler<HTMLTextAreaElement>;
+  onCompositionStart: React.CompositionEventHandler<HTMLTextAreaElement>;
+  onCompositionEnd: React.CompositionEventHandler<HTMLTextAreaElement>;
+  isComposingRef: React.RefObject<boolean>;
+  imeAnchorRectRef: React.RefObject<VisualCaretRect | null>;
+}
+
+/**
+ * Shared Dual-Layer 1:1 Live Editor Canvas.
+ * Strictly preserves a single scroll container (editorScrollRef) keeping <pre>,
+ * CustomCaretOverlay, and the hidden proxy <textarea> locked in the exact same coordinate space.
+ */
+export const DualLayerCanvas = React.memo(function DualLayerCanvas({
+  editorScrollRef,
+  onScroll,
+  isScrolling,
+  animateContainer = false,
+  containerTransition,
+  docPath,
+  zenWrapperPaddingStyle,
+  onMouseDown,
+  onMouseMove,
+  onMouseUp,
+  onContextMenu,
+  hoveringCheckbox,
+  hoveringCodeCopy,
+  isEmpty = false,
+  emptyPlaceholder,
+  highlightPreRef,
+  fontSize,
+  exactLineHeightPx,
+  tabSize,
+  expTypewriterScroll,
+  nonTypewriterBottomPadding = '7rem',
+  fontClass,
+  showLineNumbers,
+  wordWrap,
+  highlightedNodes,
+  editorFocused,
+  hasContextMenu,
+  selectionStart,
+  selectionEnd,
+  visualSelectionRects,
+  visualCaretRect,
+  caretBeaconPulses,
+  caretTrail,
+  darkMode,
+  expCaretBeacon,
+  expCaretTrail,
+  expSmoothCaret,
+  caretStyle,
+  isCaretMoving,
+  bindProxyTextarea,
+  setEditorFocused,
+  updateCursorAndSelectionMetrics,
+  onBlur,
+  onChange,
+  onPaste,
+  onCopy,
+  onCut,
+  onKeyDown,
+  onCompositionStart,
+  onCompositionEnd,
+  isComposingRef,
+  imeAnchorRectRef,
+}: DualLayerCanvasProps) {
+  const scrollContainerClassName = `flex-1 h-full w-full overflow-y-scroll overscroll-contain relative ${
+    isScrolling ? 'is-scrolling' : ''
+  }`;
+
+  const canvasInner = (
+    <div
+      style={zenWrapperPaddingStyle}
+      className="editor-zen-wrapper flex min-h-full w-full relative items-stretch"
+    >
+      <div
+        onMouseDown={onMouseDown}
+        onMouseMove={onMouseMove}
+        onMouseUp={onMouseUp}
+        onContextMenu={onContextMenu}
+        className={`flex-1 relative min-h-full min-w-0 select-none ${
+          hoveringCheckbox || hoveringCodeCopy ? 'cursor-pointer' : 'cursor-text'
+        }`}
+      >
+        {emptyPlaceholder && isEmpty && (
+          <div
+            aria-hidden="true"
+            style={{
+              fontSize: `${fontSize}px`,
+              lineHeight: `${exactLineHeightPx}px`,
+            }}
+            className={`pointer-events-none absolute top-6 left-8 select-none ${fontClass} ${
+              darkMode ? 'text-[#444746]' : 'text-[#C4C7C5]'
+            }`}
+          >
+            {emptyPlaceholder}
+          </div>
+        )}
+        <pre
+          ref={highlightPreRef}
+          aria-hidden="true"
+          style={{
+            fontSize: `${fontSize}px`,
+            lineHeight: `${exactLineHeightPx}px`,
+            tabSize: tabSize,
+            paddingBottom: expTypewriterScroll ? '58vh' : nonTypewriterBottomPadding,
+          }}
+          className={`editor-sync-layer pointer-events-none relative m-0 min-h-full w-full px-8 pt-6 ${fontClass} ${
+            showLineNumbers ? 'has-line-numbers' : ''
+          } ${
+            wordWrap
+              ? 'whitespace-pre-wrap break-words overflow-x-hidden'
+              : 'whitespace-pre overflow-x-auto'
+          }`}
+        >
+          {highlightedNodes}
+        </pre>
+
+        <CustomCaretOverlay
+          editorFocused={editorFocused}
+          hasContextMenu={hasContextMenu}
+          selectionStart={selectionStart}
+          selectionEnd={selectionEnd}
+          visualSelectionRects={visualSelectionRects}
+          visualCaretRect={visualCaretRect}
+          caretBeaconPulses={caretBeaconPulses}
+          caretTrail={caretTrail}
+          darkMode={darkMode}
+          expCaretBeacon={expCaretBeacon}
+          expCaretTrail={expCaretTrail}
+          expSmoothCaret={expSmoothCaret}
+          caretStyle={caretStyle}
+          isCaretMoving={isCaretMoving}
+        />
+
+        <textarea
+          ref={bindProxyTextarea}
+          onFocus={(e) => {
+            setEditorFocused(true);
+            updateCursorAndSelectionMetrics(e.currentTarget);
+          }}
+          onBlur={onBlur}
+          onChange={onChange}
+          onPaste={onPaste}
+          onCopy={onCopy}
+          onCut={onCut}
+          onKeyDown={onKeyDown}
+          onSelect={(e) => {
+            if (!isComposingRef.current) {
+              updateCursorAndSelectionMetrics(e.currentTarget);
+            }
+          }}
+          onKeyUp={(e) => {
+            if (isComposingRef.current) return;
+            const isNavKey =
+              e.key.startsWith('Arrow') ||
+              e.key === 'Home' ||
+              e.key === 'End' ||
+              e.key === 'PageUp' ||
+              e.key === 'PageDown';
+            if (isNavKey) {
+              updateCursorAndSelectionMetrics(e.currentTarget, false, true);
+            }
+          }}
+          onCompositionStart={onCompositionStart}
+          onCompositionEnd={onCompositionEnd}
+          spellCheck={false}
+          autoCapitalize="off"
+          autoComplete="off"
+          style={{
+            left: `${Math.max(
+              0,
+              (imeAnchorRectRef.current ?? visualCaretRect)?.left ?? 32
+            )}px`,
+            top: `${Math.max(
+              0,
+              (imeAnchorRectRef.current ?? visualCaretRect)?.top ?? 24
+            )}px`,
+            width: '280px',
+            maxWidth: 'calc(100% - 32px)',
+            height: `${exactLineHeightPx}px`,
+            fontSize: `${fontSize}px`,
+            lineHeight: `${exactLineHeightPx}px`,
+            color: 'transparent',
+            caretColor: 'transparent',
+          }}
+          className="pointer-events-none absolute opacity-0 overflow-hidden whitespace-pre resize-none outline-none border-0 p-0 m-0 z-0"
+        />
+      </div>
+    </div>
+  );
+
+  if (animateContainer) {
+    return (
+      <motion.div
+        ref={editorScrollRef}
+        data-doc-path={docPath}
+        onScroll={onScroll}
+        initial={{ opacity: 0, y: 4 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, y: -4 }}
+        transition={containerTransition}
+        className={scrollContainerClassName}
+      >
+        {canvasInner}
+      </motion.div>
+    );
+  }
+
+  return (
+    <div
+      ref={editorScrollRef}
+      data-doc-path={docPath}
+      onScroll={onScroll}
+      className={scrollContainerClassName}
+    >
+      {canvasInner}
+    </div>
+  );
+});
