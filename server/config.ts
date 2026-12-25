@@ -1,5 +1,46 @@
 import path from 'path';
 
+export interface ServerConfigOptions {
+  workspaceRoot?: string;
+  activeWorkspaceRoot?: string;
+  mirrorStatePath?: string;
+  isProd?: boolean;
+  port?: number;
+  host?: string;
+  homeDirName?: string;
+  geminiHubFilename?: string;
+  jsonBodyLimit?: string;
+  sseHeartbeatIntervalMs?: number;
+  reconcilePollIntervalMs?: number;
+  reconcileDebounceMs?: number;
+  mirrorSaveDebounceMs?: number;
+  maxStaleHashes?: number;
+  enableVite?: boolean;
+  enableWatchers?: boolean;
+}
+
+export interface ServerConfig {
+  workspaceRoot: string;
+  isProd: boolean;
+  activeWorkspaceRoot: string;
+  homeDirName: string;
+  homeDirPath: string;
+  geminiHubFilename: string;
+  geminiHubPath: string;
+  mirrorStatePath: string;
+  port: number;
+  host: string;
+  jsonBodyLimit: string;
+  sseHeartbeatIntervalMs: number;
+  reconcilePollIntervalMs: number;
+  reconcileDebounceMs: number;
+  mirrorSaveDebounceMs: number;
+  maxStaleHashes: number;
+  enableVite: boolean;
+  enableWatchers: boolean;
+  confinementRoot: string;
+}
+
 export const WORKSPACE_ROOT = path.resolve(process.cwd());
 export const IS_PROD = process.env.NODE_ENV === 'production';
 export const ACTIVE_WORKSPACE_ROOT = IS_PROD
@@ -16,12 +57,58 @@ export const GEMINI_HUB_PATH = path.join(HOME_DIR_PATH, GEMINI_HUB_FILENAME);
 export const MIRROR_STATE_PATH = '/tmp/teriri_workspace_mirror_v1.json';
 
 export const PORT = Number(process.env.PORT) || 3000;
+export const DEFAULT_HOST = '0.0.0.0';
 export const JSON_BODY_LIMIT = '10mb';
 export const SSE_HEARTBEAT_INTERVAL_MS = 15000;
 export const RECONCILE_POLL_INTERVAL_MS = 5000;
 export const RECONCILE_DEBOUNCE_MS = 20;
 export const MIRROR_SAVE_DEBOUNCE_MS = 150;
 export const MAX_STALE_HASHES = 32;
+
+export function createServerConfig(options: ServerConfigOptions = {}): ServerConfig {
+  const isProd = options.isProd ?? process.env.NODE_ENV === 'production';
+  const workspaceRoot = options.workspaceRoot
+    ? path.resolve(options.workspaceRoot)
+    : path.resolve(process.cwd());
+
+  const activeWorkspaceRoot = options.activeWorkspaceRoot
+    ? path.resolve(options.activeWorkspaceRoot)
+    : options.workspaceRoot
+      ? workspaceRoot
+      : isProd
+        ? path.resolve('/tmp/teriri_prod_workspace')
+        : workspaceRoot;
+
+  const homeDirName = options.homeDirName ?? HOME_DIR_NAME;
+  const homeDirPath = path.join(activeWorkspaceRoot, homeDirName);
+  const geminiHubFilename = options.geminiHubFilename ?? GEMINI_HUB_FILENAME;
+  const geminiHubPath = path.join(homeDirPath, geminiHubFilename);
+  const mirrorStatePath = options.mirrorStatePath
+    ? path.resolve(options.mirrorStatePath)
+    : MIRROR_STATE_PATH;
+
+  return {
+    workspaceRoot,
+    isProd,
+    activeWorkspaceRoot,
+    homeDirName,
+    homeDirPath,
+    geminiHubFilename,
+    geminiHubPath,
+    mirrorStatePath,
+    port: options.port ?? (Number(process.env.PORT) || 3000),
+    host: options.host ?? DEFAULT_HOST,
+    jsonBodyLimit: options.jsonBodyLimit ?? JSON_BODY_LIMIT,
+    sseHeartbeatIntervalMs: options.sseHeartbeatIntervalMs ?? SSE_HEARTBEAT_INTERVAL_MS,
+    reconcilePollIntervalMs: options.reconcilePollIntervalMs ?? RECONCILE_POLL_INTERVAL_MS,
+    reconcileDebounceMs: options.reconcileDebounceMs ?? RECONCILE_DEBOUNCE_MS,
+    mirrorSaveDebounceMs: options.mirrorSaveDebounceMs ?? MIRROR_SAVE_DEBOUNCE_MS,
+    maxStaleHashes: options.maxStaleHashes ?? MAX_STALE_HASHES,
+    enableVite: options.enableVite ?? true,
+    enableWatchers: options.enableWatchers ?? true,
+    confinementRoot: isProd ? homeDirPath : activeWorkspaceRoot,
+  };
+}
 
 export const SYSTEM_IGNORED = new Set([
   'node_modules',
