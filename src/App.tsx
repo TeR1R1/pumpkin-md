@@ -34,6 +34,9 @@ import {
 const ShortcutsModal = lazy(() =>
   import('./components/ShortcutsModal').then((m) => ({ default: m.ShortcutsModal }))
 );
+const CommandPalette = lazy(() =>
+  import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette }))
+);
 const GeminiQuickMenuPopover = lazy(() =>
   import('./components/GeminiQuickMenuPopover').then((m) => ({
     default: m.GeminiQuickMenuPopover,
@@ -279,6 +282,7 @@ export default function App() {
     )
   );
   const shortcutsModalMounted = useHasActivated(shortcutsOpen);
+  const commandPaletteMounted = useHasActivated(ctx.commandPaletteOpen);
 
   return (
     <MotionConfigProvider
@@ -515,6 +519,13 @@ export default function App() {
 
       {/* Animated Floating Toast (Memoized) */}
       <FloatingToast slice={toastSlice} />
+
+      {/* Global Frosted-Glass Command Palette & Full-Text Search */}
+      {commandPaletteMounted && (
+        <Suspense fallback={null}>
+          <CommandPalette ctx={ctx} />
+        </Suspense>
+      )}
 
       {/* Animated Shortcuts Modal */}
       {shortcutsModalMounted && (
