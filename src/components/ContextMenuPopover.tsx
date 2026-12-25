@@ -1,0 +1,360 @@
+import React from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import { OpenFileTab, HubSubView } from '../types/editor';
+import { stripMarkdownSyntax } from '../utils/textHelpers';
+
+interface ContextMenuState {
+  x: number;
+  y: number;
+  hasSelection: boolean;
+  selectedText: string;
+}
+
+interface ContextMenuPopoverProps {
+  contextMenu: ContextMenuState | null;
+  setContextMenu: React.Dispatch<React.SetStateAction<ContextMenuState | null>>;
+  currentDoc: OpenFileTab | null;
+  darkMode: boolean;
+  uiPopoverTransition: any;
+  textareaRef: React.RefObject<HTMLTextAreaElement | null>;
+  cursorLine: number;
+  wrapEditorSelection: (prefix: string, suffix?: string) => void;
+  applyEditorEdit: (
+    nextContent: string,
+    nextSelStart: number,
+    nextSelEnd?: number,
+    keepFocus?: boolean
+  ) => void;
+  showToast: (msg: string) => void;
+  toggleLineTaskList: () => void;
+  cycleLineHeading: () => void;
+  toggleLineQuote: () => void;
+  clearSelectionFormatting: () => void;
+  duplicateCurrentLine: () => void;
+  deleteCurrentLine: () => void;
+  handleAddHubItem: (type: 'qa' | 'task' | 'debate', customTitle?: string) => Promise<void>;
+  setIsGeminiHubMode: React.Dispatch<React.SetStateAction<boolean>>;
+  setHubSubView: React.Dispatch<React.SetStateAction<HubSubView>>;
+  updateCursorAndSelectionMetrics: (
+    ta: HTMLTextAreaElement,
+    isTypingEvent?: boolean
+  ) => void;
+  saveFileToDisk: (path: string, content: string, manualToast?: boolean) => Promise<void>;
+}
+
+export function ContextMenuPopover({
+  contextMenu,
+  setContextMenu,
+  currentDoc,
+  darkMode,
+  uiPopoverTransition,
+  textareaRef,
+  cursorLine,
+  wrapEditorSelection,
+  applyEditorEdit,
+  showToast,
+  toggleLineTaskList,
+  cycleLineHeading,
+  toggleLineQuote,
+  clearSelectionFormatting,
+  duplicateCurrentLine,
+  deleteCurrentLine,
+  handleAddHubItem,
+  setIsGeminiHubMode,
+  setHubSubView,
+  updateCursorAndSelectionMetrics,
+  saveFileToDisk,
+}: ContextMenuPopoverProps) {
+  return (
+    <AnimatePresence>
+      {contextMenu && currentDoc && (
+        <>
+          <div
+            className="fixed inset-0 z-40"
+            onMouseDown={() => setContextMenu(null)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setContextMenu(null);
+            }}
+          />
+          <motion.div
+            initial={{ opacity: 0, scale: 0.94, y: 4 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.95, y: 2 }}
+            transition={uiPopoverTransition}
+            style={{
+              left: `${contextMenu.x}px`,
+              top: `${contextMenu.y}px`,
+              transformOrigin: 'top left',
+            }}
+            className={`fixed z-50 w-60 rounded-2xl p-1.5 shadow-2xl backdrop-blur-2xl border select-none text-xs ${
+              darkMode
+                ? 'bg-[#1E1F20]/98 border-white/[0.1] text-[#E3E3E3]'
+                : 'bg-white/98 border-black/[0.1] text-[#1F1F1F]'
+            }`}
+          >
+            {/* Row 1: Quick Inline Formatting Strip */}
+            <div
+              className={`grid grid-cols-5 gap-0.5 p-1 mb-1 rounded-xl ${
+                darkMode ? 'bg-white/[0.04]' : 'bg-black/[0.04]'
+              }`}
+            >
+              {[
+                { label: '加粗', action: () => wrapEditorSelection('**') },
+                { label: '斜体', action: () => wrapEditorSelection('*') },
+                { label: '高亮', action: () => wrapEditorSelection('==') },
+                { label: '代码', action: () => wrapEditorSelection('`') },
+                { label: '删除', action: () => wrapEditorSelection('~~') },
+              ].map((item) => (
+                <button
+                  key={item.label}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    item.action();
+                    setContextMenu(null);
+                  }}
+                  className="py-1 rounded-lg text-[11px] font-medium hover:bg-white/10 transition-colors cursor-pointer text-center"
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Group 2: Clipboard Operations (剪切 / 复制 / 粘贴) */}
+            <div className="space-y-0.5">
+              <button
+                disabled={!contextMenu.hasSelection}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={async () => {
+                  if (!textareaRef.current) return;
+                  const ta = textareaRef.current;
+                  const s = ta.selectionStart;
+                  const endIdx = ta.selectionEnd;
+                  if (s !== endIdx) {
+                    const cutText = currentDoc.content.slice(s, endIdx);
+                    await navigator.clipboard.writeText(cutText).catch(() => {});
+                    const nextVal =
+                      currentDoc.content.slice(0, s) + currentDoc.content.slice(endIdx);
+                    applyEditorEdit(nextVal, s, s, true);
+                    showToast('已剪切选中内容');
+                  }
+                  setContextMenu(null);
+                }}
+                className={`w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between transition-colors ${
+                  contextMenu.hasSelection
+                    ? 'hover:bg-white/10 cursor-pointer'
+                    : 'opacity-35 cursor-not-allowed'
+                }`}
+              >
+                <span>剪切</span>
+                <span className="text-[10px] font-editorial-mono text-[#8E918F]">Ctrl+X</span>
+              </button>
+
+              <button
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={async () => {
+                  const textToCopy = contextMenu.hasSelection
+                    ? contextMenu.selectedText
+                    : currentDoc.content.split('\n')[cursorLine - 1] || '';
+                  await navigator.clipboard.writeText(textToCopy).catch(() => {});
+                  showToast(contextMenu.hasSelection ? '已复制选中文本' : '已复制当前整行');
+                  setContextMenu(null);
+                }}
+                className="w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between hover:bg-white/10 transition-colors cursor-pointer"
+              >
+                <span>{contextMenu.hasSelection ? '复制' : '复制当前行'}</span>
+                <span className="text-[10px] font-editorial-mono text-[#8E918F]">Ctrl+C</span>
+              </button>
+
+              {contextMenu.hasSelection && (
+                <button
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={async () => {
+                    const clean = stripMarkdownSyntax(contextMenu.selectedText);
+                    await navigator.clipboard.writeText(clean).catch(() => {});
+                    showToast('已复制去语法纯文本');
+                    setContextMenu(null);
+                  }}
+                  className="w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between hover:bg-white/10 transition-colors cursor-pointer"
+                >
+                  <span>纯文本复制 (去除语法符)</span>
+                  <span className="text-[10px] font-editorial-mono text-[#81C995]">Clean</span>
+                </button>
+              )}
+
+              <button
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={async () => {
+                  setContextMenu(null);
+                  try {
+                    const clipText = await navigator.clipboard.readText();
+                    if (!clipText || !textareaRef.current) return;
+                    const ta = textareaRef.current;
+                    const s = ta.selectionStart;
+                    const endIdx = ta.selectionEnd;
+                    const nextVal =
+                      currentDoc.content.slice(0, s) +
+                      clipText +
+                      currentDoc.content.slice(endIdx);
+                    const pos = s + clipText.length;
+                    applyEditorEdit(nextVal, pos, pos, true);
+                  } catch {
+                    showToast('浏览器限制读取剪贴板，请按 Ctrl+V 粘贴');
+                  }
+                }}
+                className="w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between hover:bg-white/10 transition-colors cursor-pointer"
+              >
+                <span>粘贴</span>
+                <span className="text-[10px] font-editorial-mono text-[#8E918F]">Ctrl+V</span>
+              </button>
+            </div>
+
+            <div className="my-1 h-[1px] bg-white/[0.07]" />
+
+            {/* Group 3: Line & Block Operations */}
+            <div className="space-y-0.5">
+              <button
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  toggleLineTaskList();
+                  setContextMenu(null);
+                }}
+                className="w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between hover:bg-white/10 transition-colors cursor-pointer"
+              >
+                <span>切换待办可选项</span>
+                <span className="text-[10px] font-editorial-mono text-[#A8C7FA]">- [ ]</span>
+              </button>
+
+              <button
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  cycleLineHeading();
+                  setContextMenu(null);
+                }}
+                className="w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between hover:bg-white/10 transition-colors cursor-pointer"
+              >
+                <span>切换标题级别</span>
+                <span className="text-[10px] font-editorial-mono text-[#8E918F]"># / ## / ###</span>
+              </button>
+
+              <button
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  toggleLineQuote();
+                  setContextMenu(null);
+                }}
+                className="w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between hover:bg-white/10 transition-colors cursor-pointer"
+              >
+                <span>切换引用块</span>
+                <span className="text-[10px] font-editorial-mono text-[#8E918F]">Ctrl+/</span>
+              </button>
+
+              <button
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  clearSelectionFormatting();
+                  setContextMenu(null);
+                }}
+                className="w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between hover:bg-white/10 transition-colors cursor-pointer"
+              >
+                <span>{contextMenu.hasSelection ? '清除选区格式符号' : '清除当前行格式符号'}</span>
+                <span className="text-[10px] font-editorial-mono text-[#8E918F]">去符号</span>
+              </button>
+
+              <button
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  duplicateCurrentLine();
+                  setContextMenu(null);
+                }}
+                className="w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between hover:bg-white/10 transition-colors cursor-pointer"
+              >
+                <span>向下复制当前行</span>
+                <span className="text-[10px] font-editorial-mono text-[#8E918F]">Shift+Alt+↓</span>
+              </button>
+
+              <button
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  deleteCurrentLine();
+                  setContextMenu(null);
+                }}
+                className="w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between hover:bg-white/10 text-[#F28B82] transition-colors cursor-pointer"
+              >
+                <span>删除当前行</span>
+                <span className="text-[10px] font-editorial-mono opacity-75">Ctrl+Shift+K</span>
+              </button>
+            </div>
+
+            <div className="my-1 h-[1px] bg-white/[0.07]" />
+
+            {/* Group 4: Quick Insert & Document Actions */}
+            <div className="space-y-0.5">
+              <button
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  if (!textareaRef.current) return;
+                  const ta = textareaRef.current;
+                  const s = ta.selectionStart;
+                  const stamp = `${new Date().toLocaleDateString('zh-CN')} ${new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })} `;
+                  const nextVal =
+                    currentDoc.content.slice(0, s) + stamp + currentDoc.content.slice(s);
+                  applyEditorEdit(nextVal, s + stamp.length, s + stamp.length, true);
+                  setContextMenu(null);
+                }}
+                className="w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between hover:bg-white/10 transition-colors cursor-pointer"
+              >
+                <span>插入当前时间</span>
+                <span className="text-[10px] font-editorial-mono text-[#8E918F]">/time</span>
+              </button>
+
+              {contextMenu.hasSelection && (
+                <button
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={async () => {
+                    const q = `关于「${contextMenu.selectedText.slice(0, 60).replace(/\n/g, ' ')}」：请帮我解答或处理`;
+                    setContextMenu(null);
+                    await handleAddHubItem('qa', q);
+                    setIsGeminiHubMode(true);
+                    setHubSubView('cards');
+                  }}
+                  className="w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between hover:bg-[#A8C7FA]/15 text-[#A8C7FA] transition-colors cursor-pointer"
+                >
+                  <span>转入联动空间提问</span>
+                  <span className="text-[10px] font-editorial-mono">Gemini</span>
+                </button>
+              )}
+
+              <div className="grid grid-cols-2 gap-1 pt-0.5">
+                <button
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    if (!textareaRef.current) return;
+                    const ta = textareaRef.current;
+                    ta.focus();
+                    ta.setSelectionRange(0, currentDoc.content.length);
+                    updateCursorAndSelectionMetrics(ta);
+                    setContextMenu(null);
+                  }}
+                  className="px-2.5 py-1.5 rounded-xl text-center hover:bg-white/10 transition-colors cursor-pointer"
+                >
+                  全选文档
+                </button>
+                <button
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    saveFileToDisk(currentDoc.path, currentDoc.content, true);
+                    setContextMenu(null);
+                  }}
+                  className="px-2.5 py-1.5 rounded-xl text-center text-[#A8C7FA] hover:bg-[#A8C7FA]/15 transition-colors cursor-pointer"
+                >
+                  立即保存
+                </button>
+              </div>
+            </div>
+          </motion.div>
+        </>
+      )}
+    </AnimatePresence>
+  );
+}

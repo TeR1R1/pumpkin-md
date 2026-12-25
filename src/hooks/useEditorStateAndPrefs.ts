@@ -1,0 +1,1717 @@
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { motion, AnimatePresence, Reorder } from 'motion/react';
+import {
+  Folder,
+  FolderOpen,
+  FileText,
+  FilePlus,
+  FolderPlus,
+  Trash2,
+  Edit3,
+  Copy,
+  Check,
+  Search,
+  ChevronRight,
+  ChevronDown,
+  RefreshCw,
+  Download,
+  Keyboard,
+  X,
+  Plus,
+  Minus,
+  SlidersHorizontal,
+  Sparkles,
+  Pin,
+  PinOff,
+  Palette,
+  Type,
+  MessageSquarePlus,
+  Bot,
+  CornerDownRight,
+  Archive,
+  CheckCircle2,
+  Clock,
+  Layers,
+  Wand2,
+  Send,
+  Compass,
+} from 'lucide-react';
+
+import {
+  FileNode,
+  HistoryEntry,
+  OpenFileTab,
+  OutlineItem,
+  HubBlock,
+  FontStyleId,
+  ColorPresetId,
+  HubSubView,
+  AnimPresetId,
+  PageTransitionStyleId,
+  MdCollapseStyleId,
+  KeySoundProfileId,
+  TableVisualStyleId,
+  CodeBlockStyleId,
+  QuoteBlockStyleId,
+  TableColumnAlign,
+  CaretStyleId,
+  SemanticPalette,
+} from '../types/editor';
+import {
+  GEMINI_HUB_PATH,
+  MAC_SPRING,
+  MAC_POPOVER_TRANSITION,
+  AGENT_PERSONAS,
+  PAIR_MAP,
+} from '../constants/themes';
+import { getActivePalette, getFontClass } from '../theme';
+import { playKeySound, resetKeySoundTimer } from '../utils/soundEngine';
+import {
+  stripMarkdownSyntax,
+  DEFAULT_CN_PUNCT_RULES,
+  DEFAULT_AUTO_PAIR_RULES,
+  applyChineseToEnglishPunctuationOnDiff,
+  evaluateInlineMathExpression,
+  applySmartTabIndentation,
+  resequenceOrderedListAroundLine,
+  isMarkdownTableLine,
+  navigateAndFormatMarkdownTable,
+  getActiveTableInfo,
+  setTableColumnAlignment,
+  insertTableRow,
+  deleteTableRow,
+  insertTableColumn,
+  deleteTableColumn,
+  parseHubBlocks,
+} from '../utils/textHelpers';
+import {
+  renderSemanticHighlightedDocument,
+  renderRichLiveMarkdown,
+  computeDocumentBlockMeta,
+  MacSwitch,
+} from '../utils/markdownRenderer';
+import { ShortcutsModal, ZapIcon } from '../components/ShortcutsModal';
+import { GeminiQuickMenuPopover } from '../components/GeminiQuickMenuPopover';
+import { SettingsPopover } from '../components/SettingsPopover';
+import { FindReplaceBar } from '../components/FindReplaceBar';
+import { SelectionToolbar, SelectionBoxRect } from '../components/SelectionToolbar';
+import { ContextMenuPopover } from '../components/ContextMenuPopover';
+import { SlashCommandMenu, LineHelperChip } from '../components/SlashAndLineHelperPopovers';
+import { TableFloatingToolbar } from '../components/TableFloatingToolbar';
+
+const NATIVE_TA_VALUE =
+  typeof HTMLTextAreaElement !== 'undefined'
+    ? Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')
+    : undefined;
+const NATIVE_TA_SEL_START =
+  typeof HTMLTextAreaElement !== 'undefined'
+    ? Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'selectionStart')
+    : undefined;
+const NATIVE_TA_SEL_END =
+  typeof HTMLTextAreaElement !== 'undefined'
+    ? Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'selectionEnd')
+    : undefined;
+const NATIVE_TA_SET_SEL_RANGE =
+  typeof HTMLTextAreaElement !== 'undefined'
+    ? HTMLTextAreaElement.prototype.setSelectionRange
+    : undefined;
+
+
+export function useEditorStateAndPrefs() {
+  // Workspace file state (Restored from localStorage so preview never resets on chat turns!)
+  const [tree, setTree] = useState<FileNode[]>([]);
+  const [expandedDirs, setExpandedDirs] = useState<Record<string, boolean>>(() => {
+    try {
+      const saved = localStorage.getItem('teriri_expanded_dirs');
+      return saved ? JSON.parse(saved) : { "/TeRiRi's Home": true };
+    } catch {
+      return { "/TeRiRi's Home": true };
+    }
+  });
+  const [tabs, setTabs] = useState<OpenFileTab[]>([]);
+  const [activeTabPath, setActiveTabPath] = useState<string>(() => {
+    return localStorage.getItem('teriri_active_tab_path') || '';
+  });
+  const [saveState, setSaveState] = useState<'saved' | 'saving' | 'unsaved' | 'synced'>('saved');
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  // Dedicated "联动 Gemini" Studio Mode state (Persisted across turns!)
+  const [isGeminiHubMode, setIsGeminiHubMode] = useState<boolean>(() => {
+    return localStorage.getItem('teriri_is_gemini_hub') === 'true';
+  });
+  const [hubSubView, setHubSubView] = useState<HubSubView>(() => {
+    return (localStorage.getItem('teriri_hub_sub_view') as HubSubView) || 'cards';
+  });
+  const [hubTab, setHubTab] = useState<OpenFileTab | null>(null);
+  const [quickQuestionInput, setQuickQuestionInput] = useState<string>(() => {
+    return localStorage.getItem('teriri_quick_q_draft') || '';
+  });
+  const [quickModeType, setQuickModeType] = useState<'qa' | 'task' | 'debate'>(() => {
+    return (localStorage.getItem('teriri_quick_mode') as 'qa' | 'task' | 'debate') || 'qa';
+  });
+  const [targetTaskFile, setTargetTaskFile] = useState<string>(() => {
+    return localStorage.getItem('teriri_target_task_file') || "/TeRiRi's Home/notes-1.txt";
+  });
+  const [followUpBlockId, setFollowUpBlockId] = useState<string | null>(null);
+  const [followUpText, setFollowUpText] = useState<string>('');
+  const [archiveTargetFile, setArchiveTargetFile] = useState<string>(() => {
+    return localStorage.getItem('teriri_target_task_file') || "/TeRiRi's Home/notes-1.txt";
+  });
+  const [hubConfigOpen, setHubConfigOpen] = useState<boolean>(false);
+  const [editingAnswerBlockId, setEditingAnswerBlockId] = useState<string | null>(null);
+  const [editorFocused, setEditorFocused] = useState<boolean>(false);
+
+  // Bottom Q&A Capsule Auto-Hide State (Slides down when mouse is away & input is unfocused)
+  const [isMouseNearBottom, setIsMouseNearBottom] = useState<boolean>(false);
+  const [quickAskFocused, setQuickAskFocused] = useState<boolean>(false);
+
+  // Persisted visual & editor preferences
+  const [liveMarkdown, setLiveMarkdown] = useState<boolean>(() => {
+    const v = localStorage.getItem('teriri_live_md');
+    return v ? v === 'true' : true;
+  });
+  const [readableMdMode, setReadableMdMode] = useState<boolean>(() => {
+    return localStorage.getItem('teriri_readable_md') === 'true';
+  });
+  const [fontSize, setFontSize] = useState<number>(() => {
+    const v = localStorage.getItem('teriri_font_size');
+    return v ? Number(v) : 19;
+  });
+  const [lineHeight, setLineHeight] = useState<number>(() => {
+    const v = localStorage.getItem('teriri_line_height');
+    return v ? Number(v) : 1.8;
+  });
+  const [codeBlockLineHeight, setCodeBlockLineHeight] = useState<number>(() => {
+    const v = localStorage.getItem('teriri_code_line_height');
+    return v ? Number(v) : 1.5;
+  });
+  const [fontStyle, setFontStyle] = useState<FontStyleId>(() => {
+    return (localStorage.getItem('teriri_font_style') as FontStyleId) || 'sans';
+  });
+  const [colorPreset, setColorPreset] = useState<ColorPresetId>(() => {
+    return (localStorage.getItem('teriri_color_preset') as ColorPresetId) || 'aistudio';
+  });
+  const [showLineNumbers, setShowLineNumbers] = useState<boolean>(() => {
+    return localStorage.getItem('teriri_show_lines') === 'true';
+  });
+  const [zenWidth, setZenWidth] = useState<boolean>(() => {
+    const v = localStorage.getItem('teriri_zen_width');
+    return v ? v === 'true' : true;
+  });
+  const [showOutlineRail, setShowOutlineRail] = useState<boolean>(() => {
+    const v = localStorage.getItem('teriri_outline_rail');
+    return v ? v === 'true' : true;
+  });
+  const [outlinePinned, setOutlinePinned] = useState<boolean>(() => {
+    return localStorage.getItem('teriri_outline_pinned') === 'true';
+  });
+  const [outlineHovered, setOutlineHovered] = useState<boolean>(false);
+  const [wordWrap, setWordWrap] = useState<boolean>(true);
+  const [tabSize, setTabSize] = useState<number>(2);
+  const [autoPair, setAutoPair] = useState<boolean>(() => {
+    const v = localStorage.getItem('teriri_auto_pair');
+    return v ? v === 'true' : true;
+  });
+  const [autoPairRules, setAutoPairRules] = useState<Record<string, boolean>>(() => {
+    try {
+      const saved = localStorage.getItem('teriri_auto_pair_rules');
+      if (saved) {
+        return { ...DEFAULT_AUTO_PAIR_RULES, ...JSON.parse(saved) };
+      }
+    } catch {
+      // ignore
+    }
+    return { ...DEFAULT_AUTO_PAIR_RULES };
+  });
+  const [darkMode, setDarkMode] = useState<boolean>(() => {
+    const v = localStorage.getItem('teriri_dark_mode');
+    return v ? v === 'true' : true;
+  });
+
+  // Comprehensive Animation Engine Settings
+  const [animPreset, setAnimPreset] = useState<AnimPresetId>(() => {
+    return (localStorage.getItem('teriri_anim_preset') as AnimPresetId) || 'spring';
+  });
+  const [animStiffness, setAnimStiffness] = useState<number>(() => {
+    const v = localStorage.getItem('teriri_anim_stiffness');
+    return v ? Number(v) : 860;
+  });
+  const [animDamping, setAnimDamping] = useState<number>(() => {
+    const v = localStorage.getItem('teriri_anim_damping');
+    return v ? Number(v) : 46;
+  });
+  const [animDurationScale, setAnimDurationScale] = useState<number>(() => {
+    const v = localStorage.getItem('teriri_anim_duration_scale');
+    return v ? Number(v) : 1.0;
+  });
+  const [pageTransitionStyle, setPageTransitionStyle] = useState<PageTransitionStyleId>(() => {
+    return (localStorage.getItem('teriri_page_trans_style') as PageTransitionStyleId) || 'slide';
+  });
+  const [mdCollapseStyle, setMdCollapseStyle] = useState<MdCollapseStyleId>(() => {
+    return (localStorage.getItem('teriri_md_collapse_style') as MdCollapseStyleId) || 'scale';
+  });
+  const [tableVisualStyle, setTableVisualStyle] = useState<TableVisualStyleId>(() => {
+    return (localStorage.getItem('teriri_table_visual_style') as TableVisualStyleId) || 'minimal';
+  });
+  const [codeBlockStyle, setCodeBlockStyle] = useState<CodeBlockStyleId>(() => {
+    return (localStorage.getItem('teriri_code_block_style') as CodeBlockStyleId) || 'card';
+  });
+  const [codeBlockIndent, setCodeBlockIndent] = useState<number>(() => {
+    const v = localStorage.getItem('teriri_code_block_indent');
+    return v !== null ? Number(v) : 1;
+  });
+  const [quoteBlockStyle, setQuoteBlockStyle] = useState<QuoteBlockStyleId>(() => {
+    return (localStorage.getItem('teriri_quote_block_style') as QuoteBlockStyleId) || 'accent-bar';
+  });
+
+  // Graduated Editor & Sound Features (Moved from Lab to Main Settings)
+  const [expTypewriterScroll, setExpTypewriterScroll] = useState<boolean>(() => {
+    return localStorage.getItem('teriri_exp_typewriter') === 'true';
+  });
+  const [expFocusDimming, setExpFocusDimming] = useState<boolean>(() => {
+    return localStorage.getItem('teriri_exp_focus_dim') === 'true';
+  });
+  const [expKeySound, setExpKeySound] = useState<boolean>(() => {
+    return localStorage.getItem('teriri_exp_key_sound') === 'true';
+  });
+  const [keySoundProfile, setKeySoundProfile] = useState<KeySoundProfileId>(() => {
+    return (localStorage.getItem('teriri_key_sound_profile') as KeySoundProfileId) || 'thock';
+  });
+  const [keySoundVolume, setKeySoundVolume] = useState<number>(() => {
+    const v = localStorage.getItem('teriri_key_sound_volume');
+    return v ? Number(v) : 1.0;
+  });
+
+  // Experimental Lab Options ("实验选项")
+  const [expSelectionBar, setExpSelectionBar] = useState<boolean>(() => {
+    const v = localStorage.getItem('teriri_exp_selection_bar');
+    return v === null ? true : v === 'true';
+  });
+  const [expSmartPaste, setExpSmartPaste] = useState<boolean>(() => {
+    return localStorage.getItem('teriri_exp_smart_paste') === 'true';
+  });
+  const [expSplitView, setExpSplitView] = useState<boolean>(() => {
+    return localStorage.getItem('teriri_exp_split_view') === 'true';
+  });
+  const [expPushAnim, setExpPushAnim] = useState<boolean>(() => {
+    const v = localStorage.getItem('teriri_exp_push_anim');
+    return v === null ? true : v === 'true';
+  });
+  const [pushAnimTyping, setPushAnimTyping] = useState<boolean>(() => {
+    const v = localStorage.getItem('teriri_push_anim_typing');
+    return v === null ? true : v === 'true';
+  });
+  const [pushAnimDelete, setPushAnimDelete] = useState<boolean>(() => {
+    const v = localStorage.getItem('teriri_push_anim_delete');
+    return v === null ? true : v === 'true';
+  });
+  const [pushAnimVertical, setPushAnimVertical] = useState<boolean>(() => {
+    const v = localStorage.getItem('teriri_push_anim_vertical');
+    return v === null ? true : v === 'true';
+  });
+  const [pushAnimIndent, setPushAnimIndent] = useState<boolean>(() => {
+    const v = localStorage.getItem('teriri_push_anim_indent');
+    return v === null ? true : v === 'true';
+  });
+  const [pushAnimScale, setPushAnimScale] = useState<number>(() => {
+    const v = localStorage.getItem('teriri_push_anim_scale');
+    return v ? Number(v) : 1.0;
+  });
+  const [pushAnimBounce, setPushAnimBounce] = useState<boolean>(() => {
+    return localStorage.getItem('teriri_push_anim_bounce') === 'true';
+  });
+  const [splitViewPath, setSplitViewPath] = useState<string>(() => {
+    return localStorage.getItem('teriri_split_view_path') || GEMINI_HUB_PATH;
+  });
+  const [expCleanCopy, setExpCleanCopy] = useState<boolean>(() => {
+    return localStorage.getItem('teriri_exp_clean_copy') === 'true';
+  });
+  const [expSlashCommand, setExpSlashCommand] = useState<boolean>(() => {
+    const v = localStorage.getItem('teriri_exp_slash_cmd');
+    return v === null ? true : v === 'true';
+  });
+  const [expInlineMath, setExpInlineMath] = useState<boolean>(() => {
+    const v = localStorage.getItem('teriri_exp_inline_math');
+    return v === null ? true : v === 'true';
+  });
+  const [expWordHighlight, setExpWordHighlight] = useState<boolean>(() => {
+    const v = localStorage.getItem('teriri_exp_word_highlight');
+    return v === null ? true : v === 'true';
+  });
+  const [expUrlQuickOpen, setExpUrlQuickOpen] = useState<boolean>(() => {
+    const v = localStorage.getItem('teriri_exp_url_open');
+    return v === null ? true : v === 'true';
+  });
+  const [expTableAlign, setExpTableAlign] = useState<boolean>(() => {
+    const v = localStorage.getItem('teriri_exp_table_align');
+    return v === null ? true : v === 'true';
+  });
+  const [expCnToEnPunctuation, setExpCnToEnPunctuation] = useState<boolean>(() => {
+    return localStorage.getItem('teriri_exp_cn_to_en_punct') === 'true';
+  });
+  const [cnPunctuationRules, setCnPunctuationRules] = useState<Record<string, boolean>>(() => {
+    try {
+      const saved = localStorage.getItem('teriri_cn_punct_rules');
+      if (saved) {
+        return { ...DEFAULT_CN_PUNCT_RULES, ...JSON.parse(saved) };
+      }
+    } catch {
+      // ignore
+    }
+    return { ...DEFAULT_CN_PUNCT_RULES };
+  });
+  const [expSmoothCaret, setExpSmoothCaret] = useState<boolean>(() => {
+    const v = localStorage.getItem('teriri_exp_smooth_caret');
+    return v === null ? true : v === 'true';
+  });
+  const [caretStyle, setCaretStyle] = useState<CaretStyleId>(() => {
+    return (localStorage.getItem('teriri_caret_style') as CaretStyleId) || 'bar';
+  });
+  const [expCaretTrail, setExpCaretTrail] = useState<boolean>(() => {
+    const v = localStorage.getItem('teriri_exp_caret_trail');
+    return v === null ? true : v === 'true';
+  });
+  const [expCaretBeacon, setExpCaretBeacon] = useState<boolean>(() => {
+    const v = localStorage.getItem('teriri_exp_caret_beacon');
+    return v === null ? true : v === 'true';
+  });
+
+  // Popover & Maximized Settings states
+  const [explorerPopoverOpen, setExplorerPopoverOpen] = useState<boolean>(false);
+  const [explorerPinned, setExplorerPinned] = useState<boolean>(() => {
+    return localStorage.getItem('teriri_explorer_pinned') === 'true';
+  });
+  const [controlCenterOpen, setControlCenterOpen] = useState<boolean>(false);
+  const [settingsMaximized, setSettingsMaximized] = useState<boolean>(false);
+  const [pinnedQuickSettingIds, setPinnedQuickSettingIds] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('teriri_pinned_quick_settings_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed;
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return [
+      'card:font-family',
+      'card:typography-scale',
+      'card:color-preset',
+      'card:component-styles',
+    ];
+  });
+  const [geminiMenuOpen, setGeminiMenuOpen] = useState<boolean>(false);
+  const [findOpen, setFindOpen] = useState<boolean>(false);
+  const [replaceOpen, setReplaceOpen] = useState<boolean>(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
+
+  // Cursor & Selection metrics
+  const [cursorLine, setCursorLine] = useState<number>(1);
+  const [cursorCol, setCursorCol] = useState<number>(1);
+  const [selectionRange, setSelectionRange] = useState<{
+    start: number;
+    end: number;
+    startLine: number;
+    endLine: number;
+    text: string;
+  }>({ start: 0, end: 0, startLine: 1, endLine: 1, text: '' });
+
+  // Bounding-box-positioned Selection Bar, Custom Context Menu, Slash Command Menu, and Checkbox Hover
+  const [selectionPopupPos, setSelectionPopupPos] = useState<SelectionBoxRect | null>(null);
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    hasSelection: boolean;
+    selectedText: string;
+  } | null>(null);
+  const [slashMenuState, setSlashMenuState] = useState<{
+    open: boolean;
+    x: number;
+    y: number;
+    triggerIndex: number;
+    query: string;
+    selectedIndex: number;
+  } | null>(null);
+  const [hoveringCheckbox, setHoveringCheckbox] = useState<boolean>(false);
+  const [hoveringCodeCopy, setHoveringCodeCopy] = useState<boolean>(false);
+  const [visualCaretRect, setVisualCaretRect] = useState<{
+    left: number;
+    top: number;
+    height: number;
+    charWidth: number;
+  } | null>(null);
+  const [isCaretMoving, setIsCaretMoving] = useState<boolean>(false);
+  const [caretTrail, setCaretTrail] = useState<
+    { id: number; left: number; top: number; height: number; width: number }[]
+  >([]);
+  const [caretBeaconPulses, setCaretBeaconPulses] = useState<
+    { id: number; left: number; top: number; size: number }[]
+  >([]);
+  const [visualSelectionRects, setVisualSelectionRects] = useState<
+    { left: number; top: number; width: number; height: number }[]
+  >([]);
+  const [tableToolbarAnchor, setTableToolbarAnchor] = useState<{
+    left: number;
+    top: number;
+  } | null>(null);
+
+  // Find / Replace inputs
+  const [findQuery, setFindQuery] = useState<string>('');
+  const [replaceQuery, setReplaceQuery] = useState<string>('');
+  const [caseSensitive, setCaseSensitive] = useState<boolean>(false);
+  const [wholeWord, setWholeWord] = useState<boolean>(false);
+  const [useRegex, setUseRegex] = useState<boolean>(false);
+
+  // File creation / rename states
+  const [creatingItem, setCreatingItem] = useState<{
+    type: 'file' | 'directory';
+    parentPath: string;
+    name: string;
+  } | null>(null);
+  const [renamingItem, setRenamingItem] = useState<{
+    oldPath: string;
+    name: string;
+  } | null>(null);
+  const [customInstructionInput, setCustomInstructionInput] = useState<string>('');
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [isScrolling, setIsScrolling] = useState<boolean>(false);
+  const [viewportLineRange, setViewportLineRange] = useState<{ start: number; end: number }>({
+    start: 0,
+    end: 150,
+  });
+  const [docLoadingInfo, setDocLoadingInfo] = useState<{
+    active: boolean;
+    title: string;
+    subtitle: string;
+  } | null>(null);
+
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const highlightPreRef = useRef<HTMLPreElement | null>(null);
+  const gutterRef = useRef<HTMLDivElement | null>(null);
+  const editorScrollRef = useRef<HTMLDivElement | null>(null);
+  const readableScrollRef = useRef<HTMLDivElement | null>(null);
+  const hubStreamScrollRef = useRef<HTMLDivElement | null>(null);
+  const saveTimerRef = useRef<number | null>(null);
+  const scrollTimerRef = useRef<number | null>(null);
+  const viewportScrollRafRef = useRef<number | null>(null);
+  const typewriterScrollRafRef = useRef<number | null>(null);
+  const docLoadingTimerRef = useRef<number | null>(null);
+  const mouseMoveRafRef = useRef<number | null>(null);
+  const lastMouseMoveEventRef = useRef<{ clientX: number; clientY: number } | null>(null);
+  const selectionScrollRestoreTimerRef = useRef<number | null>(null);
+  const sseConnectedRef = useRef<boolean>(false);
+  const lastTreeSigRef = useRef<string>('');
+  const localStorageDebounceTimerRef = useRef<number | null>(null);
+  const lastHistoryPushTimeRef = useRef<number>(0);
+  const lastMetricsTicketRef = useRef<string>('');
+  const isComposingRef = useRef<boolean>(false);
+  const preCompositionValueRef = useRef<string>('');
+  const compositionSessionRef = useRef<{
+    baseContent: string;
+    replaceStart: number;
+    replaceEnd: number;
+  } | null>(null);
+  const imeAnchorRectRef = useRef<{
+    left: number;
+    top: number;
+    height: number;
+    charWidth: number;
+  } | null>(null);
+  const virtualTaRef = useRef<{
+    value: string;
+    start: number;
+    end: number;
+    direction: 'forward' | 'backward' | 'none';
+  }>({
+    value: '',
+    start: 0,
+    end: 0,
+    direction: 'none',
+  });
+  const desiredCaretXRef = useRef<number | null>(null);
+  const caretMoveTimerRef = useRef<number | null>(null);
+  const lastCaretPosRef = useRef<{
+    left: number;
+    top: number;
+    height: number;
+    line: number;
+  } | null>(null);
+  const trailIdCounterRef = useRef<number>(0);
+  const isDraggingTabRef = useRef<boolean>(false);
+  const isMouseSelectingRef = useRef<boolean>(false);
+  const lastMouseDownPosRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const mouseDragStateRef = useRef<{
+    active: boolean;
+    hasDragged: boolean;
+    isShiftSelection: boolean;
+    anchorOffset: number;
+  }>({
+    active: false,
+    hasDragged: false,
+    isShiftSelection: false,
+    anchorOffset: 0,
+  });
+  const exactLineHeightPx = Number((fontSize * lineHeight).toFixed(2));
+  const exactCodeLineHeightPx = Number((fontSize * codeBlockLineHeight).toFixed(2));
+  const tabsRef = useRef<OpenFileTab[]>(tabs);
+  tabsRef.current = tabs;
+  const hubTabRef = useRef<OpenFileTab | null>(hubTab);
+  hubTabRef.current = hubTab;
+
+  // Per-document scroll position memory (persisted across tab switches, mode toggles, and page reloads)
+  const docScrollPositionsRef = useRef<Record<string, { editor: number; readable: number }>>(
+    (() => {
+      try {
+        const raw = localStorage.getItem('teriri_doc_scroll_positions');
+        return raw ? JSON.parse(raw) : {};
+      } catch {
+        return {};
+      }
+    })()
+  );
+  const scrollPosSaveTimerRef = useRef<number | null>(null);
+  const saveDocScrollPosition = useCallback(
+    (docPath: string | undefined, mode: 'editor' | 'readable', scrollTop: number) => {
+      if (!docPath) return;
+      const clamped = Math.max(0, Math.round(scrollTop));
+      const existing = docScrollPositionsRef.current[docPath] || { editor: 0, readable: 0 };
+      if (existing[mode] === clamped) return;
+      docScrollPositionsRef.current[docPath] = {
+        ...existing,
+        [mode]: clamped,
+      };
+      if (scrollPosSaveTimerRef.current) {
+        window.clearTimeout(scrollPosSaveTimerRef.current);
+      }
+      scrollPosSaveTimerRef.current = window.setTimeout(() => {
+        scrollPosSaveTimerRef.current = null;
+        try {
+          localStorage.setItem(
+            'teriri_doc_scroll_positions',
+            JSON.stringify(docScrollPositionsRef.current)
+          );
+        } catch {
+          // ignore
+        }
+      }, 280);
+    },
+    []
+  );
+
+  // Transient text-movement action ref for typing, Space, Backspace/Delete, Enter/merge, and Tab smooth glide animations
+  const lastPushActionRef = useRef<{
+    type: 'inline' | 'vertical-lines' | 'tab-lines';
+    subKind?: 'typing' | 'space' | 'delete';
+    lineIdx: number;
+    endLineIdx?: number;
+    colIdx?: number;
+    deltaCols?: number;
+    deltaPx?: number;
+    linesAdded?: number;
+    inlineMergedPx?: number;
+    timestamp: number;
+  } | null>(null);
+  const pendingTypingCaretSyncRef = useRef<boolean>(false);
+
+  // Dynamic Framer Motion transition objects derived from user settings
+  const uiSpring = useMemo(() => {
+    if (animPreset === 'minimal') {
+      return { type: 'tween' as const, duration: 0.01 };
+    }
+    if (animPreset === 'smooth') {
+      return {
+        type: 'tween' as const,
+        ease: [0.22, 1, 0.36, 1] as [number, number, number, number],
+        duration: Number((0.18 * animDurationScale).toFixed(3)),
+      };
+    }
+    if (animPreset === 'snappy') {
+      return {
+        type: 'spring' as const,
+        stiffness: Math.round(animStiffness * 1.25),
+        damping: Math.round(animDamping * 1.15),
+        mass: 0.32,
+      };
+    }
+    return {
+      type: 'spring' as const,
+      stiffness: animStiffness,
+      damping: animDamping,
+      mass: Number((0.4 * animDurationScale).toFixed(2)),
+    };
+  }, [animPreset, animStiffness, animDamping, animDurationScale]);
+
+  const uiPopoverTransition = useMemo(() => {
+    if (animPreset === 'minimal') {
+      return { type: 'tween' as const, duration: 0.01 };
+    }
+    return {
+      type: 'tween' as const,
+      ease: [0.16, 1, 0.3, 1] as [number, number, number, number],
+      duration: Number((0.12 * animDurationScale).toFixed(3)),
+    };
+  }, [animPreset, animDurationScale]);
+
+  const pageTransitionVariants = useMemo(() => {
+    const dur = animPreset === 'minimal' ? 0.01 : Number((0.16 * animDurationScale).toFixed(3));
+    const trans =
+      animPreset === 'spring'
+        ? { type: 'spring' as const, stiffness: animStiffness, damping: animDamping, mass: 0.42 }
+        : { type: 'tween' as const, duration: dur, ease: [0.22, 1, 0.36, 1] as [number, number, number, number] };
+
+    if (pageTransitionStyle === 'scale') {
+      return {
+        initial: { opacity: 0, scale: 0.965, y: 0, filter: 'blur(0px)' },
+        animate: { opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' },
+        exit: { opacity: 0, scale: 0.975, y: 0, filter: 'blur(0px)' },
+        transition: trans,
+      };
+    }
+    if (pageTransitionStyle === 'blur') {
+      return {
+        initial: { opacity: 0, scale: 0.99, y: 4, filter: 'blur(5px)' },
+        animate: { opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' },
+        exit: { opacity: 0, scale: 0.99, y: -4, filter: 'blur(4px)' },
+        transition: trans,
+      };
+    }
+    if (pageTransitionStyle === 'fade') {
+      return {
+        initial: { opacity: 0, scale: 1, y: 0, filter: 'blur(0px)' },
+        animate: { opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' },
+        exit: { opacity: 0, scale: 1, y: 0, filter: 'blur(0px)' },
+        transition: trans,
+      };
+    }
+    // default 'slide'
+    return {
+      initial: { opacity: 0, y: 8, scale: 0.994, filter: 'blur(0px)' },
+      animate: { opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' },
+      exit: { opacity: 0, y: -6, scale: 0.995, filter: 'blur(0px)' },
+      transition: trans,
+    };
+  }, [animPreset, animStiffness, animDamping, animDurationScale, pageTransitionStyle]);
+
+  // Sync CSS custom properties for Live Markdown syntax collapse animation
+  useEffect(() => {
+    const root = document.documentElement;
+    const morphMs =
+      animPreset === 'minimal' ? 0 : Math.round(160 * animDurationScale);
+    root.style.setProperty('--md-morph-ms', `${morphMs}ms`);
+    root.style.setProperty(
+      '--md-morph-ease',
+      'cubic-bezier(0.22, 1, 0.36, 1)'
+    );
+    root.style.setProperty(
+      '--md-collapse-scale',
+      mdCollapseStyle === 'scale' ? '0' : '0.88'
+    );
+  }, [animPreset, animDurationScale, mdCollapseStyle]);
+
+  // Currently active document (either the special Gemini Hub file when in Hub mode, or the active note tab)
+  const currentDoc = useMemo(() => {
+    if (isGeminiHubMode && hubTab) return hubTab;
+    return tabs.find((t) => t.path === activeTabPath) || null;
+  }, [isGeminiHubMode, hubTab, tabs, activeTabPath]);
+
+  // Shared O(1)/O(log N) Line & Offset Index:
+  // Splits `currentDoc.content` ONLY ONCE per text edit (never on cursor move!)
+  // and provides binary search offset->(line, col) conversion in ~13 integer comparisons.
+  const docLineIndex = useMemo(() => {
+    const content = currentDoc?.content || '';
+    const lines = content.split('\n');
+    const lineStartOffsets = new Int32Array(lines.length);
+    let acc = 0;
+    for (let i = 0; i < lines.length; i++) {
+      lineStartOffsets[i] = acc;
+      acc += lines[i].length + 1;
+    }
+    const getLineAndColFromOffset = (
+      offset: number
+    ): { lineIdx: number; colIdx: number; lineNum: number; colNum: number } => {
+      const clamped = Math.max(0, Math.min(content.length, offset));
+      let lo = 0;
+      let hi = lineStartOffsets.length - 1;
+      let best = 0;
+      while (lo <= hi) {
+        const mid = (lo + hi) >>> 1;
+        if (lineStartOffsets[mid] <= clamped) {
+          best = mid;
+          lo = mid + 1;
+        } else {
+          hi = mid - 1;
+        }
+      }
+      const colIdx = clamped - lineStartOffsets[best];
+      return {
+        lineIdx: best,
+        colIdx,
+        lineNum: best + 1,
+        colNum: colIdx + 1,
+      };
+    };
+    return {
+      content,
+      lines,
+      lineStartOffsets,
+      getLineAndColFromOffset,
+    };
+  }, [currentDoc?.content]);
+  const docLineIndexRef = useRef(docLineIndex);
+  docLineIndexRef.current = docLineIndex;
+  virtualTaRef.current.value = docLineIndex.content;
+  if (virtualTaRef.current.start > docLineIndex.content.length) {
+    virtualTaRef.current.start = docLineIndex.content.length;
+  }
+  if (virtualTaRef.current.end > docLineIndex.content.length) {
+    virtualTaRef.current.end = docLineIndex.content.length;
+  }
+
+  // Bind a lightweight O(1) virtual proxy onto the hidden <textarea> DOM element:
+  // - All callers of `ta.value`, `ta.selectionStart`, `ta.selectionEnd`, `ta.selectionDirection`, `ta.setSelectionRange`
+  //   read/write `virtualTaRef.current` in O(1) without forcing Chromium to layout 500,000+ characters inside <textarea>.
+  // - Meanwhile, the native DOM <textarea> ONLY contains a single line ("" when idle, " " when a selection is active,
+  //   or the active Chinese IME composition string), keeping its internal caret permanently on Line 0 (y = 0, scrollTop = 0)
+  //   so the OS Chinese IME candidate window NEVER teleports to the bottom of the editor!
+  const bindProxyTextarea = useCallback((ta: HTMLTextAreaElement | null) => {
+    textareaRef.current = ta;
+    if (!ta || (ta as any).__teririProxyBound) return;
+    (ta as any).__teririProxyBound = true;
+
+    // Disable React's internal _valueTracker so `updateValueIfChanged(ta)` never compares
+    // `ta.value` (which returns pre-input virtualTaRef.current.value) against lastValue
+    // and never swallows `onChange` when typing `-[空格]` or consecutive characters!
+    try {
+      if ((ta as any)._valueTracker) {
+        (ta as any)._valueTracker.stopTracking?.();
+        delete (ta as any)._valueTracker;
+      }
+    } catch {
+      // ignore
+    }
+
+    Object.defineProperties(ta, {
+      _valueTracker: {
+        configurable: true,
+        get() {
+          return undefined;
+        },
+        set() {
+          // no-op: keep _valueTracker permanently disabled on virtual proxy textarea
+        },
+      },
+      value: {
+        configurable: true,
+        get() {
+          return virtualTaRef.current.value;
+        },
+        set(nextVal: string) {
+          virtualTaRef.current.value = String(nextVal ?? '');
+          if (!isComposingRef.current && NATIVE_TA_VALUE) {
+            const hasSel = virtualTaRef.current.start !== virtualTaRef.current.end;
+            const targetNative = hasSel ? ' ' : '';
+            if (NATIVE_TA_VALUE.get?.call(ta) !== targetNative) {
+              NATIVE_TA_VALUE.set?.call(ta, targetNative);
+              if (hasSel && NATIVE_TA_SET_SEL_RANGE) {
+                NATIVE_TA_SET_SEL_RANGE.call(ta, 0, 1, 'forward');
+              }
+            }
+          }
+        },
+      },
+      selectionStart: {
+        configurable: true,
+        get() {
+          return virtualTaRef.current.start;
+        },
+        set(v: number) {
+          ta.setSelectionRange(
+            v,
+            Math.max(v, virtualTaRef.current.end),
+            virtualTaRef.current.direction
+          );
+        },
+      },
+      selectionEnd: {
+        configurable: true,
+        get() {
+          return virtualTaRef.current.end;
+        },
+        set(v: number) {
+          ta.setSelectionRange(
+            virtualTaRef.current.start,
+            v,
+            virtualTaRef.current.direction
+          );
+        },
+      },
+      selectionDirection: {
+        configurable: true,
+        get() {
+          return virtualTaRef.current.direction;
+        },
+        set(v: 'forward' | 'backward' | 'none') {
+          virtualTaRef.current.direction = v || 'none';
+        },
+      },
+      setSelectionRange: {
+        configurable: true,
+        value(
+          start: number,
+          end: number,
+          direction?: 'forward' | 'backward' | 'none'
+        ) {
+          const maxLen = virtualTaRef.current.value.length;
+          const s = Math.max(0, Math.min(maxLen, start ?? 0));
+          const e = Math.max(s, Math.min(maxLen, end ?? s));
+          const d = direction || 'none';
+          virtualTaRef.current.start = s;
+          virtualTaRef.current.end = e;
+          virtualTaRef.current.direction = d;
+
+          if (!isComposingRef.current && NATIVE_TA_VALUE && NATIVE_TA_SET_SEL_RANGE) {
+            const curNative = NATIVE_TA_VALUE.get?.call(ta) ?? '';
+            if (s === e) {
+              if (curNative !== '') {
+                NATIVE_TA_VALUE.set?.call(ta, '');
+              }
+            } else {
+              if (
+                curNative !== ' ' ||
+                NATIVE_TA_SEL_START?.get?.call(ta) !== 0 ||
+                NATIVE_TA_SEL_END?.get?.call(ta) !== 1
+              ) {
+                NATIVE_TA_VALUE.set?.call(ta, ' ');
+                NATIVE_TA_SET_SEL_RANGE.call(ta, 0, 1, 'forward');
+              }
+            }
+          }
+        },
+      },
+    });
+  }, []);
+
+  // Memoized Code Block & Table Column Width Metadata (Only recomputes when text or table settings change, never on cursor move!)
+  const docBlockMeta = useMemo(() => {
+    return computeDocumentBlockMeta(
+      docLineIndex.lines,
+      expTableAlign,
+      zenWidth,
+      fontSize,
+      tableVisualStyle
+    );
+  }, [docLineIndex.lines, expTableAlign, zenWidth, fontSize, tableVisualStyle]);
+  const docBlockMetaRef = useRef(docBlockMeta);
+  docBlockMetaRef.current = docBlockMeta;
+
+  // Precomputed O(1)/O(log N) Vertical Line Height & Cumulative Y-Offset Index (Float32Array / Float64Array):
+  // Enables true DOM windowing (~160 lines in <pre> with exact top/bottom spacers) and zero-DOM-read scroll mapping!
+  const docLayoutHeights = useMemo(() => {
+    const lines = docLineIndex.lines;
+    const count = lines.length;
+    const lineHeights = new Float32Array(count);
+    const lineTopOffsets = new Float64Array(count + 1);
+    const viewportW = typeof window !== 'undefined' ? window.innerWidth : 1280;
+    const colWidthPx = zenWidth
+      ? Math.max(320, Math.min(viewportW - 64, 896) - 64)
+      : Math.max(360, viewportW - 96);
+    const lineEmCapacity = Math.max(18, colWidthPx / Math.max(12, fontSize));
+
+    let yAcc = 0;
+    for (let i = 0; i < count; i++) {
+      lineTopOffsets[i] = yAcc;
+      const s = lines[i];
+      let rows = 1;
+      if (wordWrap && s.length > lineEmCapacity) {
+        let em = 0;
+        for (let k = 0; k < s.length; k++) {
+          em += s.charCodeAt(k) > 255 ? 1.0 : 0.56;
+        }
+        rows = Math.max(1, Math.ceil(em / lineEmCapacity));
+      }
+      const isCodeLine =
+        docBlockMeta.isFenceLineFlags[i] || docBlockMeta.inCodeFlags[i];
+      const baseLineH = isCodeLine ? exactCodeLineHeightPx : exactLineHeightPx;
+      const h = rows * baseLineH;
+      lineHeights[i] = h;
+      yAcc += h;
+    }
+    lineTopOffsets[count] = yAcc;
+
+    const getLineAtY = (yPx: number): number => {
+      if (count === 0 || yPx <= 0) return 0;
+      if (yPx >= yAcc) return count - 1;
+      let lo = 0;
+      let hi = count - 1;
+      let best = 0;
+      while (lo <= hi) {
+        const mid = (lo + hi) >>> 1;
+        if (lineTopOffsets[mid] <= yPx) {
+          best = mid;
+          lo = mid + 1;
+        } else {
+          hi = mid - 1;
+        }
+      }
+      return best;
+    };
+
+    return {
+      lineHeights,
+      lineTopOffsets,
+      totalHeight: yAcc,
+      totalHeightPx: yAcc,
+      getLineAtY,
+    };
+  }, [
+    docLineIndex.lines,
+    docBlockMeta.isFenceLineFlags,
+    docBlockMeta.inCodeFlags,
+    exactLineHeightPx,
+    exactCodeLineHeightPx,
+    fontSize,
+    wordWrap,
+    zenWidth,
+  ]);
+  const docLayoutHeightsRef = useRef(docLayoutHeights);
+  docLayoutHeightsRef.current = docLayoutHeights;
+
+  // O(1) lookup for a rendered line's DOM node inside <pre>, accounting for optional top virtual spacer
+  const getLineDomElement = useCallback(
+    (pre: HTMLPreElement | null, lineIdx: number): HTMLElement | null => {
+      if (!pre || pre.children.length === 0 || lineIdx < 0) return null;
+      const firstEl = pre.firstElementChild as HTMLElement | null;
+      if (!firstEl) return null;
+      if (firstEl.getAttribute('data-virtual-spacer') === 'top') {
+        const startLine = Number(firstEl.getAttribute('data-start-line') || 0);
+        const domIdx = 1 + (lineIdx - startLine);
+        if (domIdx < 1 || domIdx >= pre.children.length) return null;
+        const candidate = pre.children[domIdx] as HTMLElement | undefined;
+        if (candidate && Number(candidate.getAttribute('data-line-idx')) === lineIdx) {
+          return candidate;
+        }
+        return null;
+      }
+      if (lineIdx < pre.children.length) {
+        const candidate = pre.children[lineIdx] as HTMLElement | undefined;
+        if (candidate && Number(candidate.getAttribute('data-line-idx')) === lineIdx) {
+          return candidate;
+        }
+      }
+      return null;
+    },
+    []
+  );
+
+  // Zero-React-Render macOS scrollbar thumb visibility helper
+  const markScrollContainerActive = useCallback((el: HTMLElement | null) => {
+    if (!el) return;
+    if (!el.classList.contains('is-scrolling')) {
+      el.classList.add('is-scrolling');
+    }
+    if (scrollTimerRef.current) {
+      window.clearTimeout(scrollTimerRef.current);
+    }
+    scrollTimerRef.current = window.setTimeout(() => {
+      el.classList.remove('is-scrolling');
+    }, 600);
+  }, []);
+
+  const activePalette = useMemo(
+    () => getActivePalette(darkMode, colorPreset),
+    [darkMode, colorPreset]
+  );
+
+  // All regular note files in TeRiRi's Home (excluding Gemini 联动.txt)
+  const regularFilesList = useMemo(() => {
+    const list: string[] = [];
+    const walk = (nodes: FileNode[]) => {
+      for (const n of nodes) {
+        if (n.type === 'file' && n.path !== GEMINI_HUB_PATH) {
+          list.push(n.path);
+        } else if (n.children) {
+          walk(n.children);
+        }
+      }
+    };
+    walk(tree);
+    return list;
+  }, [tree]);
+
+  useEffect(() => {
+    if (regularFilesList.length > 0 && !regularFilesList.includes(targetTaskFile)) {
+      setTargetTaskFile(regularFilesList[0]);
+      setArchiveTargetFile(regularFilesList[0]);
+    }
+  }, [regularFilesList, targetTaskFile]);
+
+  // Persist all preferences & workspace state to localStorage so preview never resets!
+  useEffect(() => {
+    localStorage.setItem('teriri_font_size', String(fontSize));
+  }, [fontSize]);
+  useEffect(() => {
+    localStorage.setItem('teriri_line_height', String(lineHeight));
+  }, [lineHeight]);
+  useEffect(() => {
+    localStorage.setItem('teriri_code_line_height', String(codeBlockLineHeight));
+  }, [codeBlockLineHeight]);
+  useEffect(() => {
+    localStorage.setItem('teriri_font_style', fontStyle);
+  }, [fontStyle]);
+  useEffect(() => {
+    localStorage.setItem('teriri_color_preset', colorPreset);
+  }, [colorPreset]);
+  useEffect(() => {
+    localStorage.setItem('teriri_show_lines', String(showLineNumbers));
+  }, [showLineNumbers]);
+  useEffect(() => {
+    localStorage.setItem('teriri_zen_width', String(zenWidth));
+  }, [zenWidth]);
+  useEffect(() => {
+    localStorage.setItem('teriri_outline_rail', String(showOutlineRail));
+  }, [showOutlineRail]);
+  useEffect(() => {
+    localStorage.setItem('teriri_live_md', String(liveMarkdown));
+  }, [liveMarkdown]);
+  useEffect(() => {
+    localStorage.setItem('teriri_readable_md', String(readableMdMode));
+  }, [readableMdMode]);
+  useEffect(() => {
+    localStorage.setItem('teriri_is_gemini_hub', String(isGeminiHubMode));
+  }, [isGeminiHubMode]);
+  useEffect(() => {
+    localStorage.setItem('teriri_hub_sub_view', hubSubView);
+  }, [hubSubView]);
+  useEffect(() => {
+    if (activeTabPath) localStorage.setItem('teriri_active_tab_path', activeTabPath);
+  }, [activeTabPath]);
+  const openTabPathsSig = useMemo(
+    () => (tabs.length > 0 ? JSON.stringify(tabs.map((t) => t.path)) : ''),
+    [tabs]
+  );
+  useEffect(() => {
+    if (openTabPathsSig) {
+      localStorage.setItem('teriri_open_tab_paths', openTabPathsSig);
+    }
+  }, [openTabPathsSig]);
+  useEffect(() => {
+    localStorage.setItem('teriri_expanded_dirs', JSON.stringify(expandedDirs));
+  }, [expandedDirs]);
+  useEffect(() => {
+    localStorage.setItem('teriri_quick_q_draft', quickQuestionInput);
+  }, [quickQuestionInput]);
+  useEffect(() => {
+    localStorage.setItem('teriri_quick_mode', quickModeType);
+  }, [quickModeType]);
+  useEffect(() => {
+    localStorage.setItem('teriri_target_task_file', targetTaskFile);
+  }, [targetTaskFile]);
+  useEffect(() => {
+    localStorage.setItem('teriri_explorer_pinned', String(explorerPinned));
+  }, [explorerPinned]);
+  useEffect(() => {
+    localStorage.setItem('teriri_outline_pinned', String(outlinePinned));
+  }, [outlinePinned]);
+  useEffect(() => {
+    localStorage.setItem('teriri_auto_pair', String(autoPair));
+  }, [autoPair]);
+  useEffect(() => {
+    localStorage.setItem('teriri_auto_pair_rules', JSON.stringify(autoPairRules));
+  }, [autoPairRules]);
+  useEffect(() => {
+    localStorage.setItem('teriri_dark_mode', String(darkMode));
+  }, [darkMode]);
+  useEffect(() => {
+    localStorage.setItem('teriri_anim_preset', animPreset);
+  }, [animPreset]);
+  useEffect(() => {
+    localStorage.setItem('teriri_anim_stiffness', String(animStiffness));
+  }, [animStiffness]);
+  useEffect(() => {
+    localStorage.setItem('teriri_anim_damping', String(animDamping));
+  }, [animDamping]);
+  useEffect(() => {
+    localStorage.setItem('teriri_anim_duration_scale', String(animDurationScale));
+  }, [animDurationScale]);
+  useEffect(() => {
+    localStorage.setItem('teriri_page_trans_style', pageTransitionStyle);
+  }, [pageTransitionStyle]);
+  useEffect(() => {
+    localStorage.setItem('teriri_md_collapse_style', mdCollapseStyle);
+  }, [mdCollapseStyle]);
+  useEffect(() => {
+    localStorage.setItem('teriri_table_visual_style', tableVisualStyle);
+  }, [tableVisualStyle]);
+  useEffect(() => {
+    localStorage.setItem('teriri_code_block_style', codeBlockStyle);
+  }, [codeBlockStyle]);
+  useEffect(() => {
+    localStorage.setItem('teriri_code_block_indent', String(codeBlockIndent));
+  }, [codeBlockIndent]);
+  useEffect(() => {
+    localStorage.setItem('teriri_quote_block_style', quoteBlockStyle);
+  }, [quoteBlockStyle]);
+  useEffect(() => {
+    localStorage.setItem('teriri_exp_typewriter', String(expTypewriterScroll));
+  }, [expTypewriterScroll]);
+  useEffect(() => {
+    localStorage.setItem('teriri_exp_focus_dim', String(expFocusDimming));
+  }, [expFocusDimming]);
+  useEffect(() => {
+    localStorage.setItem('teriri_exp_key_sound', String(expKeySound));
+  }, [expKeySound]);
+  useEffect(() => {
+    localStorage.setItem('teriri_key_sound_profile', keySoundProfile);
+  }, [keySoundProfile]);
+  useEffect(() => {
+    localStorage.setItem('teriri_key_sound_volume', String(keySoundVolume));
+  }, [keySoundVolume]);
+  useEffect(() => {
+    localStorage.setItem('teriri_exp_selection_bar', String(expSelectionBar));
+  }, [expSelectionBar]);
+  useEffect(() => {
+    localStorage.setItem('teriri_exp_smart_paste', String(expSmartPaste));
+  }, [expSmartPaste]);
+  useEffect(() => {
+    localStorage.setItem('teriri_exp_split_view', String(expSplitView));
+  }, [expSplitView]);
+  useEffect(() => {
+    localStorage.setItem('teriri_exp_push_anim', String(expPushAnim));
+  }, [expPushAnim]);
+  useEffect(() => {
+    localStorage.setItem('teriri_push_anim_typing', String(pushAnimTyping));
+  }, [pushAnimTyping]);
+  useEffect(() => {
+    localStorage.setItem('teriri_push_anim_delete', String(pushAnimDelete));
+  }, [pushAnimDelete]);
+  useEffect(() => {
+    localStorage.setItem('teriri_push_anim_vertical', String(pushAnimVertical));
+  }, [pushAnimVertical]);
+  useEffect(() => {
+    localStorage.setItem('teriri_push_anim_indent', String(pushAnimIndent));
+  }, [pushAnimIndent]);
+  useEffect(() => {
+    localStorage.setItem('teriri_push_anim_scale', String(pushAnimScale));
+  }, [pushAnimScale]);
+  useEffect(() => {
+    localStorage.setItem('teriri_push_anim_bounce', String(pushAnimBounce));
+  }, [pushAnimBounce]);
+  useEffect(() => {
+    localStorage.setItem('teriri_split_view_path', splitViewPath);
+  }, [splitViewPath]);
+  useEffect(() => {
+    localStorage.setItem('teriri_exp_clean_copy', String(expCleanCopy));
+  }, [expCleanCopy]);
+  useEffect(() => {
+    localStorage.setItem('teriri_exp_slash_cmd', String(expSlashCommand));
+  }, [expSlashCommand]);
+  useEffect(() => {
+    localStorage.setItem('teriri_exp_inline_math', String(expInlineMath));
+  }, [expInlineMath]);
+  useEffect(() => {
+    localStorage.setItem('teriri_exp_word_highlight', String(expWordHighlight));
+  }, [expWordHighlight]);
+  useEffect(() => {
+    localStorage.setItem('teriri_exp_url_open', String(expUrlQuickOpen));
+  }, [expUrlQuickOpen]);
+  useEffect(() => {
+    localStorage.setItem('teriri_exp_table_align', String(expTableAlign));
+  }, [expTableAlign]);
+  useEffect(() => {
+    localStorage.setItem('teriri_exp_cn_to_en_punct', String(expCnToEnPunctuation));
+  }, [expCnToEnPunctuation]);
+  useEffect(() => {
+    localStorage.setItem('teriri_cn_punct_rules', JSON.stringify(cnPunctuationRules));
+  }, [cnPunctuationRules]);
+  useEffect(() => {
+    localStorage.setItem('teriri_exp_smooth_caret', String(expSmoothCaret));
+  }, [expSmoothCaret]);
+  useEffect(() => {
+    localStorage.setItem('teriri_caret_style', caretStyle);
+  }, [caretStyle]);
+  useEffect(() => {
+    localStorage.setItem('teriri_exp_caret_trail', String(expCaretTrail));
+  }, [expCaretTrail]);
+  useEffect(() => {
+    localStorage.setItem('teriri_exp_caret_beacon', String(expCaretBeacon));
+  }, [expCaretBeacon]);
+  useEffect(() => {
+    localStorage.setItem(
+      'teriri_pinned_quick_settings_v1',
+      JSON.stringify(pinnedQuickSettingIds)
+    );
+  }, [pinnedQuickSettingIds]);
+
+  const togglePinQuickSetting = useCallback((settingId: string) => {
+    setPinnedQuickSettingIds((prev) =>
+      prev.includes(settingId)
+        ? prev.filter((id) => id !== settingId)
+        : [...prev, settingId]
+    );
+  }, []);
+
+  // Prevent mouse wheel / trackpad overscroll from ever chaining out and scrolling the outer project/iframe!
+  useEffect(() => {
+    const handleGlobalWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) return;
+      const targetNode = e.target as Node | null;
+
+      // Fast path for main editor / readable scroll containers: zero getComputedStyle() or child DOM queries!
+      const fastScrollEl =
+        editorScrollRef.current && targetNode && editorScrollRef.current.contains(targetNode)
+          ? editorScrollRef.current
+          : readableScrollRef.current && targetNode && readableScrollRef.current.contains(targetNode)
+          ? readableScrollRef.current
+          : null;
+
+      if (fastScrollEl) {
+        if (Math.abs(e.deltaY) >= Math.abs(e.deltaX)) {
+          const atTop = fastScrollEl.scrollTop <= 0 && e.deltaY < 0;
+          const atBottom =
+            fastScrollEl.scrollTop + fastScrollEl.clientHeight >=
+              fastScrollEl.scrollHeight - 1 && e.deltaY > 0;
+          if (atTop || atBottom) {
+            e.preventDefault();
+          }
+          return;
+        }
+      }
+
+      let el = e.target as HTMLElement | null;
+      while (el && el !== document.body && el !== document.documentElement) {
+        if (el.tagName === 'PRE' || el.tagName === 'TEXTAREA') {
+          el = el.parentElement;
+          continue;
+        }
+        const style = window.getComputedStyle(el);
+        const overflowY = style.overflowY;
+        const overflowX = style.overflowX;
+        const canScrollY =
+          (overflowY === 'auto' || overflowY === 'scroll') &&
+          el.scrollHeight > el.clientHeight;
+        const canScrollX =
+          (overflowX === 'auto' || overflowX === 'scroll') &&
+          el.scrollWidth > el.clientWidth;
+
+        if (canScrollY && Math.abs(e.deltaY) >= Math.abs(e.deltaX)) {
+          const atTop = el.scrollTop <= 0 && e.deltaY < 0;
+          const atBottom =
+            el.scrollTop + el.clientHeight >= el.scrollHeight - 1 && e.deltaY > 0;
+          if (atTop || atBottom) {
+            e.preventDefault();
+          }
+          return;
+        }
+        if (canScrollX && Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+          const atLeft = el.scrollLeft <= 0 && e.deltaX < 0;
+          const atRight =
+            el.scrollLeft + el.clientWidth >= el.scrollWidth - 1 && e.deltaX > 0;
+          if (atLeft || atRight) {
+            e.preventDefault();
+          }
+          return;
+        }
+        el = el.parentElement;
+      }
+      // Target has no scrollable ancestor -> prevent scrolling the outer iframe/project
+      e.preventDefault();
+    };
+    window.addEventListener('wheel', handleGlobalWheel, { passive: false });
+    return () => {
+      window.removeEventListener('wheel', handleGlobalWheel);
+    };
+  }, []);
+
+  // Global Key Sound Engine supporting BOTH English AND Chinese IME composition!
+  useEffect(() => {
+    if (!expKeySound) return;
+
+    const NON_TYPING_KEYS = new Set([
+      'Shift',
+      'Control',
+      'Alt',
+      'Meta',
+      'CapsLock',
+      'Escape',
+      'ArrowUp',
+      'ArrowDown',
+      'ArrowLeft',
+      'ArrowRight',
+      'Home',
+      'End',
+      'PageUp',
+      'PageDown',
+      'ContextMenu',
+      'F1',
+      'F2',
+      'F3',
+      'F4',
+      'F5',
+      'F6',
+      'F7',
+      'F8',
+      'F9',
+      'F10',
+      'F11',
+      'F12',
+    ]);
+
+    let lastTypingKeyDownMs = 0;
+
+    const handleGlobalTypingKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      const tag = target.tagName;
+      if (tag !== 'TEXTAREA' && tag !== 'INPUT') return;
+      if (tag === 'INPUT' && (target as HTMLInputElement).type === 'range') return;
+
+      // During Chinese IME input, e.key is often 'Process' (keyCode 229),
+      // while e.code still accurately reports 'KeyA'..'KeyZ', 'Space', 'Digit1', 'Backspace', 'Enter'
+      if (NON_TYPING_KEYS.has(e.key)) return;
+      if (
+        e.code.startsWith('Shift') ||
+        e.code.startsWith('Control') ||
+        e.code.startsWith('Alt') ||
+        e.code.startsWith('Meta') ||
+        e.code.startsWith('Arrow')
+      ) {
+        return;
+      }
+
+      lastTypingKeyDownMs = performance.now();
+      playKeySound(e.code || e.key, keySoundProfile, keySoundVolume);
+    };
+
+    const handleGlobalCompositionEnd = (e: CompositionEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      const tag = target.tagName;
+      if (tag !== 'TEXTAREA' && tag !== 'INPUT') return;
+      if (e.data && e.data.length > 0) {
+        // Bug 2 Fix: Only play a confirm sound if the IME candidate was committed by mouse click
+        // or after a pause (no physical keydown within the last 140ms), preventing double sound on multi-char commit!
+        if (performance.now() - lastTypingKeyDownMs >= 140) {
+          playKeySound('Space', keySoundProfile, keySoundVolume);
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleGlobalTypingKeyDown, { capture: true });
+    window.addEventListener('compositionend', handleGlobalCompositionEnd, { capture: true });
+    return () => {
+      window.removeEventListener('keydown', handleGlobalTypingKeyDown, { capture: true });
+      window.removeEventListener('compositionend', handleGlobalCompositionEnd, { capture: true });
+    };
+  }, [expKeySound, keySoundProfile, keySoundVolume]);
+
+  // Track mouse proximity near the bottom of the viewport ONLY when Gemini Hub mode is active
+  useEffect(() => {
+    if (!isGeminiHubMode) {
+      setIsMouseNearBottom((prev) => (prev ? false : prev));
+      return;
+    }
+    const handleMouseMove = (e: MouseEvent) => {
+      const distFromBottom = window.innerHeight - e.clientY;
+      if (distFromBottom <= 104) {
+        setIsMouseNearBottom((prev) => (prev ? prev : true));
+      } else if (distFromBottom > 130) {
+        setIsMouseNearBottom((prev) => (prev ? false : prev));
+      }
+    };
+    const handleMouseLeave = () => {
+      setIsMouseNearBottom((prev) => (prev ? false : prev));
+    };
+    window.addEventListener('mousemove', handleMouseMove, { passive: true });
+    document.addEventListener('mouseleave', handleMouseLeave);
+    return () => {
+      window.removeEventListener('mousemove', handleMouseMove);
+      document.removeEventListener('mouseleave', handleMouseLeave);
+    };
+  }, [isGeminiHubMode]);
+
+
+  return {
+    tree,
+    setTree,
+    expandedDirs,
+    setExpandedDirs,
+    tabs,
+    setTabs,
+    activeTabPath,
+    setActiveTabPath,
+    saveState,
+    setSaveState,
+    toastMessage,
+    setToastMessage,
+    isGeminiHubMode,
+    setIsGeminiHubMode,
+    hubSubView,
+    setHubSubView,
+    hubTab,
+    setHubTab,
+    quickQuestionInput,
+    setQuickQuestionInput,
+    quickModeType,
+    setQuickModeType,
+    targetTaskFile,
+    setTargetTaskFile,
+    followUpBlockId,
+    setFollowUpBlockId,
+    followUpText,
+    setFollowUpText,
+    archiveTargetFile,
+    setArchiveTargetFile,
+    hubConfigOpen,
+    setHubConfigOpen,
+    editingAnswerBlockId,
+    setEditingAnswerBlockId,
+    editorFocused,
+    setEditorFocused,
+    isMouseNearBottom,
+    setIsMouseNearBottom,
+    quickAskFocused,
+    setQuickAskFocused,
+    liveMarkdown,
+    setLiveMarkdown,
+    readableMdMode,
+    setReadableMdMode,
+    fontSize,
+    setFontSize,
+    lineHeight,
+    setLineHeight,
+    codeBlockLineHeight,
+    setCodeBlockLineHeight,
+    fontStyle,
+    setFontStyle,
+    colorPreset,
+    setColorPreset,
+    showLineNumbers,
+    setShowLineNumbers,
+    zenWidth,
+    setZenWidth,
+    showOutlineRail,
+    setShowOutlineRail,
+    outlinePinned,
+    setOutlinePinned,
+    outlineHovered,
+    setOutlineHovered,
+    wordWrap,
+    setWordWrap,
+    tabSize,
+    setTabSize,
+    autoPair,
+    setAutoPair,
+    autoPairRules,
+    setAutoPairRules,
+    darkMode,
+    setDarkMode,
+    animPreset,
+    setAnimPreset,
+    animStiffness,
+    setAnimStiffness,
+    animDamping,
+    setAnimDamping,
+    animDurationScale,
+    setAnimDurationScale,
+    pageTransitionStyle,
+    setPageTransitionStyle,
+    mdCollapseStyle,
+    setMdCollapseStyle,
+    tableVisualStyle,
+    setTableVisualStyle,
+    codeBlockStyle,
+    setCodeBlockStyle,
+    codeBlockIndent,
+    setCodeBlockIndent,
+    quoteBlockStyle,
+    setQuoteBlockStyle,
+    expTypewriterScroll,
+    setExpTypewriterScroll,
+    expFocusDimming,
+    setExpFocusDimming,
+    expKeySound,
+    setExpKeySound,
+    keySoundProfile,
+    setKeySoundProfile,
+    keySoundVolume,
+    setKeySoundVolume,
+    expSelectionBar,
+    setExpSelectionBar,
+    expSmartPaste,
+    setExpSmartPaste,
+    expSplitView,
+    setExpSplitView,
+    expPushAnim,
+    setExpPushAnim,
+    pushAnimTyping,
+    setPushAnimTyping,
+    pushAnimDelete,
+    setPushAnimDelete,
+    pushAnimVertical,
+    setPushAnimVertical,
+    pushAnimIndent,
+    setPushAnimIndent,
+    pushAnimScale,
+    setPushAnimScale,
+    pushAnimBounce,
+    setPushAnimBounce,
+    splitViewPath,
+    setSplitViewPath,
+    expCleanCopy,
+    setExpCleanCopy,
+    expSlashCommand,
+    setExpSlashCommand,
+    expInlineMath,
+    setExpInlineMath,
+    expWordHighlight,
+    setExpWordHighlight,
+    expUrlQuickOpen,
+    setExpUrlQuickOpen,
+    expTableAlign,
+    setExpTableAlign,
+    expCnToEnPunctuation,
+    setExpCnToEnPunctuation,
+    cnPunctuationRules,
+    setCnPunctuationRules,
+    expSmoothCaret,
+    setExpSmoothCaret,
+    caretStyle,
+    setCaretStyle,
+    expCaretTrail,
+    setExpCaretTrail,
+    expCaretBeacon,
+    setExpCaretBeacon,
+    explorerPopoverOpen,
+    setExplorerPopoverOpen,
+    explorerPinned,
+    setExplorerPinned,
+    controlCenterOpen,
+    setControlCenterOpen,
+    settingsMaximized,
+    setSettingsMaximized,
+    pinnedQuickSettingIds,
+    setPinnedQuickSettingIds,
+    togglePinQuickSetting,
+    geminiMenuOpen,
+    setGeminiMenuOpen,
+    findOpen,
+    setFindOpen,
+    replaceOpen,
+    setReplaceOpen,
+    shortcutsOpen,
+    setShortcutsOpen,
+    cursorLine,
+    setCursorLine,
+    cursorCol,
+    setCursorCol,
+    selectionRange,
+    setSelectionRange,
+    selectionPopupPos,
+    setSelectionPopupPos,
+    contextMenu,
+    setContextMenu,
+    slashMenuState,
+    setSlashMenuState,
+    hoveringCheckbox,
+    setHoveringCheckbox,
+    hoveringCodeCopy,
+    setHoveringCodeCopy,
+    visualCaretRect,
+    setVisualCaretRect,
+    isCaretMoving,
+    setIsCaretMoving,
+    caretTrail,
+    setCaretTrail,
+    caretBeaconPulses,
+    setCaretBeaconPulses,
+    visualSelectionRects,
+    setVisualSelectionRects,
+    tableToolbarAnchor,
+    setTableToolbarAnchor,
+    findQuery,
+    setFindQuery,
+    replaceQuery,
+    setReplaceQuery,
+    caseSensitive,
+    setCaseSensitive,
+    wholeWord,
+    setWholeWord,
+    useRegex,
+    setUseRegex,
+    creatingItem,
+    setCreatingItem,
+    renamingItem,
+    setRenamingItem,
+    customInstructionInput,
+    setCustomInstructionInput,
+    copiedId,
+    setCopiedId,
+    isScrolling,
+    setIsScrolling,
+    viewportLineRange,
+    setViewportLineRange,
+    docLoadingInfo,
+    setDocLoadingInfo,
+    textareaRef,
+    highlightPreRef,
+    gutterRef,
+    editorScrollRef,
+    readableScrollRef,
+    hubStreamScrollRef,
+    saveTimerRef,
+    scrollTimerRef,
+    viewportScrollRafRef,
+    typewriterScrollRafRef,
+    docLoadingTimerRef,
+    mouseMoveRafRef,
+    lastMouseMoveEventRef,
+    selectionScrollRestoreTimerRef,
+    sseConnectedRef,
+    lastTreeSigRef,
+    localStorageDebounceTimerRef,
+    lastHistoryPushTimeRef,
+    lastMetricsTicketRef,
+    isComposingRef,
+    preCompositionValueRef,
+    compositionSessionRef,
+    imeAnchorRectRef,
+    virtualTaRef,
+    desiredCaretXRef,
+    caretMoveTimerRef,
+    lastCaretPosRef,
+    trailIdCounterRef,
+    isDraggingTabRef,
+    isMouseSelectingRef,
+    lastMouseDownPosRef,
+    mouseDragStateRef,
+    exactLineHeightPx,
+    exactCodeLineHeightPx,
+    tabsRef,
+    hubTabRef,
+    uiSpring,
+    uiPopoverTransition,
+    pageTransitionVariants,
+    currentDoc,
+    docLineIndex,
+    docLineIndexRef,
+    bindProxyTextarea,
+    docBlockMeta,
+    docBlockMetaRef,
+    docLayoutHeights,
+    docLayoutHeightsRef,
+    getLineDomElement,
+    markScrollContainerActive,
+    activePalette,
+    regularFilesList,
+    openTabPathsSig,
+    docScrollPositionsRef,
+    saveDocScrollPosition,
+    lastPushActionRef,
+    pendingTypingCaretSyncRef
+  };
+}
+
+export type EditorStateAndPrefs = ReturnType<typeof useEditorStateAndPrefs>;

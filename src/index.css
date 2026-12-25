@@ -1,0 +1,514 @@
+@import "tailwindcss";
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden !important;
+    overscroll-behavior: none !important;
+  }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Plus Jakarta Sans', 'Noto Sans SC', sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  .font-editorial-sans {
+    font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Plus Jakarta Sans', 'Noto Sans SC', sans-serif;
+  }
+
+  .font-editorial-serif {
+    font-family: 'Songti SC', 'STSong', 'Noto Serif SC', Georgia, serif;
+  }
+
+  .font-editorial-mono {
+    font-family: 'JetBrains Mono', 'SF Mono', 'PingFang SC', 'Noto Sans SC', monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Zero-footprint macOS overlay scrollbars: 100% invisible at rest, subtle only while scrolling */
+::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 9999px;
+  transition: background-color 120ms ease;
+}
+
+.is-scrolling::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.light-mode .is-scrolling::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.14);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.26);
+}
+
+.light-mode ::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 0, 0, 0.24);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Keep exact 4px scrollbar geometry on the highlight backdrop while always invisible */
+.highlight-backdrop::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+.highlight-backdrop::-webkit-scrollbar-thumb,
+.highlight-backdrop::-webkit-scrollbar-track {
+  background: transparent !important;
+}
+
+/* ============================================================================
+   Zero-Drift Live Markdown Morphing & SVG Checkbox Transition System
+   - Active/selected lines use pure `display: inline; font-size: 1em; transition: none;`
+     guaranteeing 100.00% bit-for-bit identical glyph coordinates with <textarea>.
+   - Inactive lines smoothly collapse syntax width via `font-size: 0px` inside a
+     per-line raw-text strut container so vertical height never drifts by even 0.1px.
+   ============================================================================ */
+/* Strict 1:1 Typography & Wrapping Lock between <textarea> and <pre> overlay
+   Includes synchronized CSS transitions for line-height and font-size so adjusting
+   line spacing or font size animates smoothly in 100% lockstep! */
+.editor-sync-layer {
+  font-kerning: none !important;
+  font-variant-ligatures: none !important;
+  font-feature-settings: "liga" 0, "calt" 0 !important;
+  letter-spacing: 0px !important;
+  word-spacing: 0px !important;
+  overflow-wrap: break-word !important;
+  word-break: normal !important;
+  box-sizing: border-box !important;
+  -webkit-text-size-adjust: 100%;
+  transition:
+    line-height var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    font-size var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.editor-sync-layer[data-push-no-morph="true"] *,
+.editor-sync-layer[data-push-no-morph="true"] *::before,
+.editor-sync-layer[data-push-no-morph="true"] *::after,
+.editor-sync-layer [data-line-wrap-morph="true"] *,
+.editor-sync-layer [data-line-wrap-morph="true"] *::before,
+.editor-sync-layer [data-line-wrap-morph="true"] *::after,
+.editor-sync-layer [data-snap-measure="true"] *,
+.editor-sync-layer [data-snap-measure="true"] *::before,
+.editor-sync-layer [data-snap-measure="true"] *::after {
+  transition: none !important;
+}
+
+/* Allow runs of 2+ consecutive fullwidth punctuation (e.g. ！！！！) to wrap cleanly at the right edge
+   while keeping standard English words intact (word-break: normal + overflow-wrap: break-word) */
+.md-cjk-punct-run {
+  line-break: anywhere;
+  word-break: break-all;
+}
+
+.editor-gutter-sync {
+  transition:
+    line-height var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    font-size var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    height var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.editor-zen-wrapper {
+  transition:
+    padding-left var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    padding-right var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.editor-code-line-sync {
+  transition:
+    line-height var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    opacity var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.editor-code-indent-sync {
+  transition:
+    padding-left var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.editor-code-card-sync {
+  transition:
+    left var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    background-color 150ms ease;
+}
+
+:root {
+  --md-morph-ms: 160ms;
+  --md-morph-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --md-collapse-scale: 0;
+}
+
+/* Zero-width 1em strut inside [data-line-visual="true"] so empty lines and collapsed fences
+   always maintain at least 1 line height while remaining invisible to DOM TextNode TreeWalkers */
+[data-line-visual="true"]::after {
+  content: '\200B';
+  display: inline;
+  font-size: 1em;
+  line-height: inherit;
+  pointer-events: none;
+  user-select: none;
+}
+
+.md-syntax-token {
+  display: inline;
+  padding: 0;
+  margin: 0;
+  transition:
+    font-size var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    opacity var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    color var(--md-morph-ms, 160ms) ease;
+}
+
+.md-syntax-active {
+  font-size: 1em;
+  opacity: 0.56;
+  letter-spacing: 0px;
+}
+
+.md-syntax-hidden {
+  font-size: 0px;
+  opacity: 0;
+  letter-spacing: 0px;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* Synthetic bold that increases perceived stroke weight without vertical or horizontal jump */
+.md-synthetic-bold {
+  text-shadow: 0 0 0.55px currentColor, 0 0 0.2px currentColor;
+}
+
+/* Heading hash (#, ##, ###) zero-drift inline collapse & expand */
+.md-heading-hash {
+  display: inline;
+  padding: 0;
+  margin: 0;
+  transition:
+    font-size var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    opacity var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.md-heading-hash-active {
+  font-size: 1em;
+  opacity: 0.58;
+  letter-spacing: 0px;
+}
+.md-heading-hash-inactive {
+  font-size: 0px;
+  opacity: 0;
+  letter-spacing: 0px;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* SVG Live Checkbox (- [ ] / - [x]) bracket-to-box bidirectional transition */
+.md-task-svg-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: -0.14em;
+  overflow: hidden;
+  transform-origin: left center;
+  transition:
+    width var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    height var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    margin-right var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    opacity var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    transform var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.md-task-svg-collapsed {
+  width: 0px;
+  height: 0px;
+  margin-right: 0px;
+  opacity: 0;
+  transform: scale(0.72);
+  pointer-events: none;
+}
+.md-task-svg-expanded {
+  width: 1.05em;
+  height: 1.05em;
+  margin-right: 0.42em;
+  opacity: 1;
+  transform: scale(1);
+}
+
+.md-task-svg {
+  width: 1em;
+  height: 1em;
+  overflow: visible;
+  flex-shrink: 0;
+}
+.md-task-box-left,
+.md-task-box-right {
+  stroke: var(--task-accent, #FDD663);
+  transition:
+    transform var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    stroke var(--md-morph-ms, 160ms) ease;
+}
+.md-task-svg-collapsed .md-task-box-left {
+  transform: translateX(-2.2px) scaleY(0.92);
+}
+.md-task-svg-collapsed .md-task-box-right {
+  transform: translateX(2.2px) scaleY(0.92);
+}
+.md-task-svg-expanded .md-task-box-left,
+.md-task-svg-expanded .md-task-svg-box-right,
+.md-task-svg-expanded .md-task-box-right {
+  transform: translateX(0px) scaleY(1);
+}
+
+.md-task-box-fill {
+  fill: var(--task-accent, #81C995);
+  opacity: 0;
+  transform: scale(0.6);
+  transform-origin: center;
+  transition:
+    opacity var(--md-morph-ms, 160ms) ease,
+    transform var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.md-task-svg.is-done .md-task-box-fill {
+  opacity: 0.22;
+  transform: scale(1);
+}
+
+.md-task-check {
+  stroke: var(--task-accent, #81C995);
+  stroke-dasharray: 16;
+  stroke-dashoffset: 16;
+  transition: stroke-dashoffset var(--md-morph-ms, 170ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.md-task-svg.is-done .md-task-check {
+  stroke-dashoffset: 0;
+}
+
+/* Bullet hyphen (- / *) morphs into a centered circular dot on inactive lines with bidirectional transition */
+.md-bullet-token {
+  position: relative;
+  display: inline;
+  transition: color var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.md-bullet-token::after {
+  content: '•';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  opacity: 0;
+  transform: translateY(-50%) scale(0.45);
+  color: var(--bullet-color, #FDD663);
+  line-height: 1;
+  pointer-events: none;
+  transition:
+    opacity var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    transform var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.md-bullet-inactive {
+  color: transparent !important;
+}
+.md-bullet-inactive::after {
+  opacity: 1;
+  transform: translateY(-50%) scale(1.18);
+}
+
+/* Blockquote '>' morphs into a sleek, unbroken full-height vertical accent bar across consecutive quote lines */
+.md-quote-token {
+  display: inline;
+  transition:
+    color var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    opacity var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.md-quote-inactive {
+  color: transparent !important;
+}
+
+/* Animated Table Column Alignment Cell & Spacer (Experimental Table Auto-Align) */
+.md-table-cell-align {
+  display: inline-block;
+  vertical-align: top;
+  box-sizing: border-box;
+  overflow-wrap: break-word;
+  word-break: break-word;
+  transition:
+    width var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    min-width var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    max-width var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.md-table-pad-spacer {
+  display: inline-block;
+  vertical-align: baseline;
+  pointer-events: none;
+  user-select: none;
+  overflow: hidden;
+  transition:
+    width var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    opacity var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+/* CSS-Native Zero-Drift Line Numbers:
+   Automatically shares each line's exact wrapped/collapsed height with 0 extra DOM nodes */
+.has-line-numbers > div[data-line-idx]::before {
+  content: attr(data-line-num);
+  position: absolute;
+  left: -3.6rem;
+  top: 0;
+  width: 2.8rem;
+  text-align: right;
+  font-family: 'JetBrains Mono', 'SF Mono', 'PingFang SC', 'Noto Sans SC', monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.82em;
+  color: rgba(142, 145, 143, 0.42);
+  pointer-events: none;
+  user-select: none;
+  transition: color 120ms ease;
+}
+
+.light-mode .has-line-numbers > div[data-line-idx]::before {
+  color: rgba(116, 119, 117, 0.48);
+}
+
+.has-line-numbers > div[data-line-focused="true"]::before {
+  color: #A8C7FA !important;
+  font-weight: 500;
+}
+
+.light-mode .has-line-numbers > div[data-line-focused="true"]::before {
+  color: #0B57D0 !important;
+  font-weight: 500;
+}
+
+/* Custom Visual Caret Blink, Smooth Glide & Beacon Pulse Animation */
+@keyframes editorCaretBlink {
+  0%, 48% {
+    opacity: 1;
+  }
+  54%, 94% {
+    opacity: 0.08;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes editorCaretBeaconRing {
+  0% {
+    transform: translate(-50%, -50%) scale(0.35);
+    opacity: 0.78;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(2.35);
+    opacity: 0;
+  }
+}
+
+.editor-custom-caret {
+  animation: editorCaretBlink 1.08s infinite;
+  pointer-events: none;
+  user-select: none;
+  will-change: left, top, height, width;
+}
+
+.editor-custom-caret.is-moving {
+  animation: none !important;
+  opacity: 1 !important;
+}
+
+.editor-custom-caret.is-smooth {
+  transition:
+    left 72ms cubic-bezier(0.22, 1, 0.36, 1),
+    top 72ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 72ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 72ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.editor-caret-beacon-ring {
+  position: absolute;
+  border-radius: 9999px;
+  pointer-events: none;
+  user-select: none;
+  animation: editorCaretBeaconRing 420ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Horizontal divider (--- / ***) draws a full-width subtle hairline inside the per-line overlay */
+.md-hr-token {
+  transition: color var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.md-hr-inactive {
+  color: transparent !important;
+}
+.md-hr-line-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1px;
+  pointer-events: none;
+  transform-origin: left center;
+  transition:
+    opacity var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    transform var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1));
+  background: linear-gradient(90deg, rgba(168, 199, 250, 0.34), rgba(255, 255, 255, 0.08) 70%, transparent);
+}
+.light-mode .md-hr-line-bar {
+  background: linear-gradient(90deg, rgba(11, 87, 208, 0.28), rgba(0, 0, 0, 0.08) 70%, transparent);
+}
+
+/* Code Block Fence & Line Surface in Live Editor */
+.md-code-fence-badge {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition:
+    opacity var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    transform var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+/* Focus Dimming (Spotlight Mode) */
+.md-focus-line {
+  transition: opacity var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.md-focus-dimmed {
+  opacity: 0.28;
+}
+
+/* Hide default number input spinners for compact percentage input */
+.no-spin::-webkit-outer-spin-button,
+.no-spin::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.no-spin {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+
+
+

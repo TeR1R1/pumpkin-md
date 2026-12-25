@@ -1,0 +1,857 @@
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { motion, AnimatePresence, Reorder } from 'motion/react';
+import {
+  Folder,
+  FolderOpen,
+  FileText,
+  FilePlus,
+  FolderPlus,
+  Trash2,
+  Edit3,
+  Copy,
+  Check,
+  Search,
+  ChevronRight,
+  ChevronDown,
+  RefreshCw,
+  Download,
+  Keyboard,
+  X,
+  Plus,
+  Minus,
+  SlidersHorizontal,
+  Sparkles,
+  Pin,
+  PinOff,
+  Palette,
+  Type,
+  MessageSquarePlus,
+  Bot,
+  CornerDownRight,
+  Archive,
+  CheckCircle2,
+  Clock,
+  Layers,
+  Wand2,
+  Send,
+  Compass,
+} from 'lucide-react';
+
+import {
+  FileNode,
+  HistoryEntry,
+  OpenFileTab,
+  OutlineItem,
+  HubBlock,
+  FontStyleId,
+  ColorPresetId,
+  HubSubView,
+  AnimPresetId,
+  PageTransitionStyleId,
+  MdCollapseStyleId,
+  KeySoundProfileId,
+  TableVisualStyleId,
+  CodeBlockStyleId,
+  QuoteBlockStyleId,
+  TableColumnAlign,
+  CaretStyleId,
+  SemanticPalette,
+} from '../types/editor';
+import {
+  GEMINI_HUB_PATH,
+  MAC_SPRING,
+  MAC_POPOVER_TRANSITION,
+  AGENT_PERSONAS,
+  PAIR_MAP,
+} from '../constants/themes';
+import { getActivePalette, getFontClass } from '../theme';
+import { playKeySound, resetKeySoundTimer } from '../utils/soundEngine';
+import {
+  stripMarkdownSyntax,
+  applyChineseToEnglishPunctuationOnDiff,
+  evaluateInlineMathExpression,
+  applySmartTabIndentation,
+  resequenceOrderedListAroundLine,
+  isMarkdownTableLine,
+  navigateAndFormatMarkdownTable,
+  getActiveTableInfo,
+  setTableColumnAlignment,
+  insertTableRow,
+  deleteTableRow,
+  insertTableColumn,
+  deleteTableColumn,
+  parseHubBlocks,
+} from '../utils/textHelpers';
+import {
+  renderSemanticHighlightedDocument,
+  renderRichLiveMarkdown,
+  computeDocumentBlockMeta,
+  MacSwitch,
+} from '../utils/markdownRenderer';
+import { ShortcutsModal, ZapIcon } from '../components/ShortcutsModal';
+import { GeminiQuickMenuPopover } from '../components/GeminiQuickMenuPopover';
+import { SettingsPopover } from '../components/SettingsPopover';
+import { FindReplaceBar } from '../components/FindReplaceBar';
+import { SelectionToolbar, SelectionBoxRect } from '../components/SelectionToolbar';
+import { ContextMenuPopover } from '../components/ContextMenuPopover';
+import { SlashCommandMenu, LineHelperChip } from '../components/SlashAndLineHelperPopovers';
+import { TableFloatingToolbar } from '../components/TableFloatingToolbar';
+
+const NATIVE_TA_VALUE =
+  typeof HTMLTextAreaElement !== 'undefined'
+    ? Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')
+    : undefined;
+const NATIVE_TA_SEL_START =
+  typeof HTMLTextAreaElement !== 'undefined'
+    ? Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'selectionStart')
+    : undefined;
+const NATIVE_TA_SEL_END =
+  typeof HTMLTextAreaElement !== 'undefined'
+    ? Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'selectionEnd')
+    : undefined;
+const NATIVE_TA_SET_SEL_RANGE =
+  typeof HTMLTextAreaElement !== 'undefined'
+    ? HTMLTextAreaElement.prototype.setSelectionRange
+    : undefined;
+
+import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
+
+export function useWorkspaceSync(state: EditorStateAndPrefs) {
+  const {
+    tree,
+    setTree,
+    tabs,
+    setTabs,
+    activeTabPath,
+    setActiveTabPath,
+    setSaveState,
+    setToastMessage,
+    isGeminiHubMode,
+    setIsGeminiHubMode,
+    setHubTab,
+    setSettingsMaximized,
+    setDocLoadingInfo,
+    docLoadingTimerRef,
+    sseConnectedRef,
+    lastTreeSigRef,
+    tabsRef,
+    hubTabRef,
+    readableMdMode,
+    editorScrollRef,
+    readableScrollRef,
+    saveDocScrollPosition
+  } = state;
+
+  // Snapshot the currently mounted scroll container's scrollTop for the active document before any tab/page switch or auto-save
+  const snapshotCurrentDocScroll = useCallback(() => {
+    const activePath = isGeminiHubMode ? GEMINI_HUB_PATH : activeTabPath;
+    if (!activePath) return;
+    if (readableMdMode) {
+      const el = readableScrollRef.current;
+      if (
+        el &&
+        el.getAttribute('data-restoring-scroll') !== 'true' &&
+        (!el.getAttribute('data-doc-path') || el.getAttribute('data-doc-path') === activePath)
+      ) {
+        saveDocScrollPosition(activePath, 'readable', el.scrollTop);
+      }
+    } else {
+      const el = editorScrollRef.current;
+      if (
+        el &&
+        el.getAttribute('data-restoring-scroll') !== 'true' &&
+        (!el.getAttribute('data-doc-path') || el.getAttribute('data-doc-path') === activePath)
+      ) {
+        saveDocScrollPosition(activePath, 'editor', el.scrollTop);
+      }
+    }
+  }, [
+    isGeminiHubMode,
+    activeTabPath,
+    readableMdMode,
+    readableScrollRef,
+    editorScrollRef,
+    saveDocScrollPosition,
+  ]);
+
+  const showToast = useCallback((msg: string) => {
+    setToastMessage(msg);
+    window.clearTimeout((window as any).__teririToastTimer);
+    (window as any).__teririToastTimer = window.setTimeout(() => {
+      setToastMessage(null);
+    }, 2200);
+  }, []);
+
+  // Smooth transition overlay helper when opening or switching to ultra-long documents (>18,000 chars)
+  const runWithDocLoadingTransition = useCallback(
+    (docName: string, charCount: number, action: () => void) => {
+      if (charCount < 18000) {
+        action();
+        return;
+      }
+      if (docLoadingTimerRef.current) {
+        window.clearTimeout(docLoadingTimerRef.current);
+      }
+      const approxWan = (charCount / 10000).toFixed(1);
+      setDocLoadingInfo({
+        active: true,
+        title: `正在装载「${docName}」`,
+        subtitle: `约 ${approxWan} 万字长文档 · 正在构建视口虚拟索引`,
+      });
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          action();
+          docLoadingTimerRef.current = window.setTimeout(() => {
+            setDocLoadingInfo(null);
+          }, 160);
+        });
+      });
+    },
+    []
+  );
+
+  // Load the dedicated Gemini 联动.txt hub file
+  const loadHubFile = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/file?path=${encodeURIComponent(GEMINI_HUB_PATH)}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      const cached = localStorage.getItem(`teriri_doc_cache:${data.path}`);
+      const contentToUse =
+        !data.content && cached && cached.trim().length > 0 ? cached : data.content;
+
+      if (contentToUse !== data.content) {
+        fetch('/api/file', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: data.path, content: contentToUse }),
+        }).catch(() => {});
+      }
+
+      setHubTab({
+        path: data.path,
+        name: 'Gemini 联动.txt',
+        content: contentToUse,
+        savedContent: contentToUse,
+        mtimeMs: data.mtimeMs,
+        history: [{ content: contentToUse, selectionStart: 0, selectionEnd: 0 }],
+        historyIndex: 0,
+      });
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const saveFileToDisk = useCallback(
+    async (filePath: string, contentToSave: string, showConfirm = false) => {
+      try {
+        setSaveState('saving');
+        const finalContent = contentToSave;
+        localStorage.setItem(`teriri_doc_cache:${filePath}`, finalContent);
+        const res = await fetch('/api/file', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: filePath, content: finalContent }),
+        });
+        if (!res.ok) throw new Error('Save failed');
+        const data = await res.json();
+
+        if (filePath === GEMINI_HUB_PATH) {
+          setHubTab((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  content: finalContent,
+                  savedContent: finalContent,
+                  mtimeMs: data.mtimeMs,
+                }
+              : prev
+          );
+        } else {
+          setTabs((prev) =>
+            prev.map((t) =>
+              t.path === filePath
+                ? {
+                    ...t,
+                    content: finalContent,
+                    savedContent: finalContent,
+                    mtimeMs: data.mtimeMs,
+                  }
+                : t
+            )
+          );
+        }
+        setSaveState('saved');
+        if (showConfirm) {
+          showToast(`已保存 ${filePath.split('/').pop() || filePath}`);
+        }
+      } catch {
+        setSaveState('unsaved');
+        showToast('保存失败');
+      }
+    },
+    [showToast]
+  );
+
+  // Flush any dirty open documents when leaving focus or switching pages/tabs
+  const flushDirtyDocs = useCallback(
+    (showConfirm = false) => {
+      snapshotCurrentDocScroll();
+      const hub = hubTabRef.current;
+      if (hub && hub.content !== hub.savedContent) {
+        saveFileToDisk(GEMINI_HUB_PATH, hub.content, showConfirm);
+      }
+      for (const tab of tabsRef.current) {
+        if (tab.content !== tab.savedContent) {
+          saveFileToDisk(tab.path, tab.content, showConfirm);
+        }
+      }
+    },
+    [saveFileToDisk, snapshotCurrentDocScroll]
+  );
+
+  const openFile = useCallback(
+    async (filePath: string, switchMode = true) => {
+      if (switchMode) {
+        flushDirtyDocs(false);
+      }
+      if (filePath === GEMINI_HUB_PATH) {
+        await loadHubFile();
+        if (switchMode) {
+          setSettingsMaximized(false);
+          setIsGeminiHubMode(true);
+        }
+        return;
+      }
+      const existing = tabsRef.current.find((t) => t.path === filePath);
+      if (existing) {
+        if (switchMode) {
+          setSettingsMaximized(false);
+          runWithDocLoadingTransition(existing.name, existing.content.length, () => {
+            setIsGeminiHubMode(false);
+            setActiveTabPath(filePath);
+          });
+        }
+        return;
+      }
+
+      const fileName = filePath.split('/').pop() || filePath;
+      let loadingShown = false;
+      const slowFetchTimer = switchMode
+        ? window.setTimeout(() => {
+            loadingShown = true;
+            setDocLoadingInfo({
+              active: true,
+              title: `正在读取「${fileName}」`,
+              subtitle: '正在同步本地工作区文档与排版引擎...',
+            });
+          }, 45)
+        : null;
+
+      try {
+        const res = await fetch(`/api/file?path=${encodeURIComponent(filePath)}`);
+        if (slowFetchTimer) window.clearTimeout(slowFetchTimer);
+        if (!res.ok) {
+          if (loadingShown) setDocLoadingInfo(null);
+          return;
+        }
+        const data = await res.json();
+        const cached = localStorage.getItem(`teriri_doc_cache:${data.path}`);
+        const shouldPreferCache =
+          cached !== null &&
+          cached.trim().length > 0 &&
+          (!data.content || cached.length > data.content.length);
+        const contentToUse = shouldPreferCache ? cached : data.content;
+
+        if (contentToUse !== data.content) {
+          fetch('/api/file', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ path: data.path, content: contentToUse }),
+          }).catch(() => {});
+        } else if (data.content && data.content.length <= 120000) {
+          try {
+            localStorage.setItem(`teriri_doc_cache:${data.path}`, data.content);
+          } catch {
+            // ignore quota errors on massive files
+          }
+        }
+
+        const newTab: OpenFileTab = {
+          path: data.path,
+          name: fileName,
+          content: contentToUse,
+          savedContent: contentToUse,
+          mtimeMs: data.mtimeMs,
+          history: [{ content: contentToUse, selectionStart: 0, selectionEnd: 0 }],
+          historyIndex: 0,
+        };
+
+        const commitOpen = () => {
+          setTabs((prev) => {
+            if (prev.some((t) => t.path === data.path)) return prev;
+            return [...prev, newTab];
+          });
+          if (switchMode) {
+            setSettingsMaximized(false);
+            setIsGeminiHubMode(false);
+            setActiveTabPath(data.path);
+          }
+        };
+
+        if (switchMode && (contentToUse.length >= 18000 || loadingShown)) {
+          const approxWan = (contentToUse.length / 10000).toFixed(1);
+          setDocLoadingInfo({
+            active: true,
+            title: `正在装载「${fileName}」`,
+            subtitle:
+              contentToUse.length >= 18000
+                ? `约 ${approxWan} 万字长文档 · 正在构建视口虚拟索引`
+                : '正在准备文档画布...',
+          });
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+              commitOpen();
+              if (docLoadingTimerRef.current) {
+                window.clearTimeout(docLoadingTimerRef.current);
+              }
+              docLoadingTimerRef.current = window.setTimeout(() => {
+                setDocLoadingInfo(null);
+              }, 160);
+            });
+          });
+        } else {
+          commitOpen();
+        }
+      } catch {
+        if (slowFetchTimer) window.clearTimeout(slowFetchTimer);
+        setDocLoadingInfo(null);
+        showToast('读取文件失败');
+      }
+    },
+    [loadHubFile, showToast, runWithDocLoadingTransition, flushDirtyDocs]
+  );
+
+  const fetchTree = useCallback(
+    async (restoreSavedSession = false) => {
+      try {
+        const res = await fetch(`/api/files?t=${Date.now()}`, { cache: 'no-store' });
+        if (!res.ok) return;
+        let data = await res.json();
+        let mtimesMap: Record<string, { mtimeMs: number; size: number }> = data.mtimes || {};
+
+        // Automatic localStorage -> Server recovery ONLY on initial session boot (restoreSavedSession === true)
+        // so moved/renamed files are never resurrected from stale localStorage keys during routine refreshes!
+        if (restoreSavedSession) {
+          let deletedPaths: string[] = [];
+          try {
+            const rawDel = localStorage.getItem('teriri_deleted_paths');
+            if (rawDel) deletedPaths = JSON.parse(rawDel);
+          } catch {
+            // ignore
+          }
+          const deletedSet = new Set(deletedPaths);
+          const cachePrefix = "teriri_doc_cache:/TeRiRi's Home/";
+          let recoveredAnyFile = false;
+
+          for (let i = 0; i < localStorage.length; i++) {
+            const key = localStorage.key(i);
+            if (!key || !key.startsWith(cachePrefix)) continue;
+            const cachedPath = key.slice('teriri_doc_cache:'.length);
+            if (cachedPath === GEMINI_HUB_PATH || deletedSet.has(cachedPath)) continue;
+            const cachedContent = localStorage.getItem(key);
+            if (!cachedContent || cachedContent.trim().length === 0) continue;
+
+            const diskMeta = mtimesMap[cachedPath];
+            const isIssuesFirstRecovery =
+              !data.isProduction &&
+              cachedPath === "/TeRiRi's Home/issues.txt" &&
+              !localStorage.getItem('teriri_issues_recovered_v1');
+
+            if (!diskMeta || isIssuesFirstRecovery) {
+              try {
+                const postRes = await fetch('/api/file', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ path: cachedPath, content: cachedContent }),
+                });
+                if (postRes.ok) {
+                  recoveredAnyFile = true;
+                  if (isIssuesFirstRecovery) {
+                    localStorage.setItem('teriri_issues_recovered_v1', '1');
+                  }
+                }
+              } catch {
+                // ignore
+              }
+            }
+          }
+
+          if (recoveredAnyFile) {
+            const refreshed = await fetch(`/api/files?t=${Date.now()}`, { cache: 'no-store' });
+            if (refreshed.ok) {
+              data = await refreshed.json();
+              mtimesMap = data.mtimes || {};
+            }
+          }
+        }
+
+        lastTreeSigRef.current = JSON.stringify(mtimesMap);
+        setTree(data.tree || []);
+
+        if (restoreSavedSession) {
+          if (!data.isProduction || mtimesMap[GEMINI_HUB_PATH]) {
+            loadHubFile();
+          } else {
+            setIsGeminiHubMode(false);
+          }
+        }
+
+        if (restoreSavedSession && data.tree?.length > 0) {
+          let savedPaths: string[] = [];
+          try {
+            const raw = localStorage.getItem('teriri_open_tab_paths');
+            if (raw) savedPaths = JSON.parse(raw);
+          } catch {
+            // ignore
+          }
+          const validSavedPaths = savedPaths.filter(
+            (p) => p !== GEMINI_HUB_PATH && mtimesMap[p]
+          );
+
+          if (validSavedPaths.length > 0) {
+            const savedActive = localStorage.getItem('teriri_active_tab_path');
+            const activeMeta = savedActive ? mtimesMap[savedActive] : mtimesMap[validSavedPaths[0]];
+            if (activeMeta && activeMeta.size >= 24000) {
+              const activeName = (savedActive || validSavedPaths[0]).split('/').pop() || '文档';
+              setDocLoadingInfo({
+                active: true,
+                title: `正在装载「${activeName}」`,
+                subtitle: '正在构建长文档视口虚拟索引...',
+              });
+            }
+            const loadedTabs: OpenFileTab[] = [];
+            for (const p of validSavedPaths) {
+              try {
+                const fRes = await fetch(`/api/file?path=${encodeURIComponent(p)}`);
+                if (fRes.ok) {
+                  const fData = await fRes.json();
+                  const cached = localStorage.getItem(`teriri_doc_cache:${fData.path}`);
+                  const shouldPreferCache =
+                    cached !== null &&
+                    cached.trim().length > 0 &&
+                    (!fData.content || cached.length > fData.content.length);
+                  const contentToUse = shouldPreferCache ? cached : fData.content;
+
+                  if (contentToUse !== fData.content) {
+                    fetch('/api/file', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ path: fData.path, content: contentToUse }),
+                    }).catch(() => {});
+                  } else if (fData.content && fData.content.length <= 120000) {
+                    try {
+                      localStorage.setItem(`teriri_doc_cache:${fData.path}`, fData.content);
+                    } catch {
+                      // ignore quota
+                    }
+                  }
+
+                  loadedTabs.push({
+                    path: fData.path,
+                    name: fData.path.split('/').pop() || fData.path,
+                    content: contentToUse,
+                    savedContent: contentToUse,
+                    mtimeMs: fData.mtimeMs,
+                    history: [{ content: contentToUse, selectionStart: 0, selectionEnd: 0 }],
+                    historyIndex: 0,
+                  });
+                }
+              } catch {
+                // ignore
+              }
+            }
+            if (loadedTabs.length > 0) {
+              setTabs(loadedTabs);
+              if (savedActive && loadedTabs.some((t) => t.path === savedActive)) {
+                setActiveTabPath(savedActive);
+              } else {
+                setActiveTabPath(loadedTabs[0].path);
+              }
+              window.setTimeout(() => {
+                setDocLoadingInfo(null);
+              }, 160);
+              return;
+            }
+            setDocLoadingInfo(null);
+          }
+
+          const homeNode = data.tree[0];
+          const firstNormalFile =
+            homeNode.children?.find(
+              (c: FileNode) => c.type === 'file' && c.path !== GEMINI_HUB_PATH
+            ) || data.tree.find((c: FileNode) => c.type === 'file');
+          if (firstNormalFile) {
+            openFile(
+              firstNormalFile.path,
+              Boolean(data.isProduction) || !localStorage.getItem('teriri_is_gemini_hub')
+            );
+          }
+        }
+      } catch {
+        setDocLoadingInfo(null);
+      }
+    },
+    [openFile, loadHubFile, setIsGeminiHubMode]
+  );
+
+  useEffect(() => {
+    fetchTree(true);
+  }, [fetchTree]);
+
+  // Real-time <30ms Server-Sent Events (SSE) Hot-Reload for text-only tasks!
+  useEffect(() => {
+    let es: EventSource | null = null;
+    try {
+      es = new EventSource('/api/hot-reload');
+      es.onopen = () => {
+        sseConnectedRef.current = true;
+      };
+      es.onerror = () => {
+        sseConnectedRef.current = false;
+      };
+      es.onmessage = (event) => {
+        try {
+          const payload = JSON.parse(event.data);
+          if (payload.type === 'connected') {
+            sseConnectedRef.current = true;
+            return;
+          }
+          if (
+            payload.type !== 'file-updated' &&
+            payload.event !== 'file-updated' &&
+            payload.type !== 'change'
+          ) {
+            return;
+          }
+          sseConnectedRef.current = true;
+          const updatedPath: string = payload.path;
+          const updatedContent: string = payload.content;
+          const updatedMtime: number = payload.mtimeMs || Date.now();
+
+          if (updatedPath === GEMINI_HUB_PATH) {
+            const currentHub = hubTabRef.current;
+            if (currentHub && updatedContent && updatedContent !== currentHub.content) {
+              localStorage.setItem(`teriri_doc_cache:${GEMINI_HUB_PATH}`, updatedContent);
+              setHubTab((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      content: updatedContent,
+                      savedContent: updatedContent,
+                      mtimeMs: updatedMtime,
+                      history: [
+                        ...prev.history.slice(0, prev.historyIndex + 1),
+                        { content: updatedContent, selectionStart: 0, selectionEnd: 0 },
+                      ],
+                      historyIndex: prev.historyIndex + 1,
+                    }
+                  : prev
+              );
+              setSaveState('synced');
+              showToast('⚡ 热重载：Gemini 已在联动空间写入新回答');
+            }
+          } else {
+            const targetTab = tabsRef.current.find((t) => t.path === updatedPath);
+            if (targetTab && updatedContent && updatedContent !== targetTab.content) {
+              localStorage.setItem(`teriri_doc_cache:${updatedPath}`, updatedContent);
+              setTabs((prev) =>
+                prev.map((t) =>
+                  t.path === updatedPath
+                    ? {
+                        ...t,
+                        content: updatedContent,
+                        savedContent: updatedContent,
+                        mtimeMs: updatedMtime,
+                        history: [
+                          ...t.history.slice(0, t.historyIndex + 1),
+                          { content: updatedContent, selectionStart: 0, selectionEnd: 0 },
+                        ],
+                        historyIndex: t.historyIndex + 1,
+                      }
+                    : t
+                )
+              );
+              setSaveState('synced');
+              showToast(`⚡ 热重载：已实时同步 ${targetTab.name}`);
+            }
+            fetchTree(false);
+          }
+        } catch {
+          // ignore malformed SSE
+        }
+      };
+    } catch {
+      sseConnectedRef.current = false;
+    }
+    return () => {
+      sseConnectedRef.current = false;
+      es?.close();
+    };
+  }, [fetchTree, showToast]);
+
+  // Fallback background sync polling (Paused automatically when SSE hot-reload stream is active!)
+  useEffect(() => {
+    const interval = window.setInterval(async () => {
+      if (sseConnectedRef.current) return;
+      try {
+        const res = await fetch('/api/files');
+        if (!res.ok) return;
+        const data = await res.json();
+        const mtimes: Record<string, { mtimeMs: number; size: number }> = data.mtimes || {};
+        const treeSig = JSON.stringify(mtimes);
+        if (treeSig !== lastTreeSigRef.current) {
+          lastTreeSigRef.current = treeSig;
+          setTree(data.tree || []);
+        }
+
+        // 1. Check special Gemini Hub file
+        const currentHub = hubTabRef.current;
+        const hubDiskMeta = mtimes[GEMINI_HUB_PATH];
+        if (
+          currentHub &&
+          hubDiskMeta &&
+          hubDiskMeta.mtimeMs > currentHub.mtimeMs + 150 &&
+          currentHub.content === currentHub.savedContent
+        ) {
+          const hubRes = await fetch(`/api/file?path=${encodeURIComponent(GEMINI_HUB_PATH)}`);
+          if (hubRes.ok) {
+            const hubData = await hubRes.json();
+            if (hubData.content && hubData.content !== currentHub.content) {
+              localStorage.setItem(`teriri_doc_cache:${GEMINI_HUB_PATH}`, hubData.content);
+              setHubTab((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      content: hubData.content,
+                      savedContent: hubData.content,
+                      mtimeMs: hubData.mtimeMs,
+                      history: [
+                        ...prev.history.slice(0, prev.historyIndex + 1),
+                        {
+                          content: hubData.content,
+                          selectionStart: 0,
+                          selectionEnd: 0,
+                        },
+                      ],
+                      historyIndex: prev.historyIndex + 1,
+                    }
+                  : prev
+              );
+              setSaveState('synced');
+              showToast('⚡ 热重载：Gemini 已在联动空间写入新回答');
+            }
+          }
+        }
+
+        // 2. Check regular open tabs
+        for (const tab of tabsRef.current) {
+          const diskMeta = mtimes[tab.path];
+          if (
+            diskMeta &&
+            diskMeta.mtimeMs > tab.mtimeMs + 150 &&
+            tab.content === tab.savedContent
+          ) {
+            const fileRes = await fetch(`/api/file?path=${encodeURIComponent(tab.path)}`);
+            if (fileRes.ok) {
+              const fileData = await fileRes.json();
+              if (!fileData.content && tab.content.trim().length > 0) {
+                fetch('/api/file', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ path: tab.path, content: tab.content }),
+                }).catch(() => {});
+              } else if (fileData.content !== tab.content) {
+                localStorage.setItem(`teriri_doc_cache:${tab.path}`, fileData.content);
+                setTabs((prev) =>
+                  prev.map((t) =>
+                    t.path === tab.path
+                      ? {
+                          ...t,
+                          content: fileData.content,
+                          savedContent: fileData.content,
+                          mtimeMs: fileData.mtimeMs,
+                          history: [
+                            ...t.history.slice(0, t.historyIndex + 1),
+                            {
+                              content: fileData.content,
+                              selectionStart: 0,
+                              selectionEnd: 0,
+                            },
+                          ],
+                          historyIndex: t.historyIndex + 1,
+                        }
+                      : t
+                  )
+                );
+                setSaveState('synced');
+                showToast(`⚡ 热重载：已实时同步 ${tab.name}`);
+              } else {
+                setTabs((prev) =>
+                  prev.map((t) =>
+                    t.path === tab.path ? { ...t, mtimeMs: fileData.mtimeMs } : t
+                  )
+                );
+              }
+            }
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }, 1200);
+    return () => window.clearInterval(interval);
+  }, [showToast]);
+
+  // Global save-on-window-blur and global Ctrl/Cmd+S manual save handler
+  useEffect(() => {
+    const handleWindowBlur = () => {
+      flushDirtyDocs(false);
+    };
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        if (isGeminiHubMode && hubTabRef.current) {
+          saveFileToDisk(GEMINI_HUB_PATH, hubTabRef.current.content, true);
+        } else {
+          const active = tabsRef.current.find((t) => t.path === activeTabPath);
+          if (active) {
+            saveFileToDisk(active.path, active.content, true);
+          }
+        }
+      }
+    };
+    window.addEventListener('blur', handleWindowBlur);
+    window.addEventListener('keydown', handleGlobalKeyDown);
+    return () => {
+      window.removeEventListener('blur', handleWindowBlur);
+      window.removeEventListener('keydown', handleGlobalKeyDown);
+    };
+  }, [flushDirtyDocs, isGeminiHubMode, activeTabPath, saveFileToDisk]);
+
+  // Compute line screen coordinates from our zero-drift per-line DOM node inside <pre> (supports virtualized window!)
+
+  return {
+    ...state,
+    showToast,
+    runWithDocLoadingTransition,
+    loadHubFile,
+    openFile,
+    fetchTree,
+    saveFileToDisk,
+    flushDirtyDocs,
+    snapshotCurrentDocScroll
+  };
+}
+
+export type WorkspaceSyncState = ReturnType<typeof useWorkspaceSync>;

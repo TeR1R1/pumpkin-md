@@ -1,0 +1,75 @@
+export interface FileNode {
+  name: string;
+  path: string;
+  type: 'file' | 'directory';
+  mtimeMs: number;
+  size: number;
+  children?: FileNode[];
+}
+
+export interface HistoryEntry {
+  content: string;
+  selectionStart: number;
+  selectionEnd: number;
+}
+
+export interface OpenFileTab {
+  path: string;
+  name: string;
+  content: string;
+  savedContent: string;
+  mtimeMs: number;
+  history: HistoryEntry[];
+  historyIndex: number;
+}
+
+export interface OutlineItem {
+  line: number;
+  level: number;
+  text: string;
+}
+
+export interface HubBlock {
+  id: string;
+  type: 'qa' | 'task' | 'debate';
+  status: 'pending' | 'done';
+  title: string;
+  answer: string;
+  rawBlock: string;
+  startLine: number;
+}
+
+export type FontStyleId = 'sans' | 'serif' | 'mono';
+export type ColorPresetId = 'aistudio' | 'aurora' | 'editorial' | 'mono';
+export type HubSubView = 'canvas' | 'cards';
+export type AnimPresetId = 'spring' | 'smooth' | 'snappy' | 'minimal';
+export type PageTransitionStyleId = 'slide' | 'scale' | 'blur' | 'fade';
+export type MdCollapseStyleId = 'scale' | 'fade';
+export type KeySoundProfileId = 'thock' | 'cream' | 'water' | 'wood' | 'scissor';
+export type TableVisualStyleId = 'minimal' | 'bordered' | 'striped';
+export type CodeBlockStyleId = 'card' | 'minimal' | 'terminal';
+export type QuoteBlockStyleId = 'accent-bar' | 'card' | 'editorial';
+export type TableColumnAlign = 'left' | 'center' | 'right';
+export type CaretStyleId = 'bar' | 'block' | 'underline';
+
+export interface SemanticPalette {
+  name: string;
+  desc: string;
+  text: string;
+  heading: string;
+  headingMarker: string;
+  listMarker: string;
+  quote: string;
+  dialogue: string;
+  bracket: string;
+  label: string;
+  emphasis: string;
+  emphasisBg: string;
+  code: string;
+  codeBg: string;
+  aside: string;
+  comment: string;
+  number: string;
+  url: string;
+  doneTask: string;
+}
