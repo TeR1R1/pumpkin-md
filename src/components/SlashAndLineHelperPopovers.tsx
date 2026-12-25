@@ -1,6 +1,7 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { OpenFileTab } from '../types/editor';
+import { shallowEqualProps } from '../utils/memoHelpers';
 
 export interface SlashCommandItem {
   id: string;
@@ -41,7 +42,7 @@ interface SlashCommandMenuProps {
   executeSlashCommand: (item: SlashCommandItem) => void;
 }
 
-export function SlashCommandMenu({
+export const SlashCommandMenu = React.memo(function SlashCommandMenu({
   expSlashCommand,
   slashMenuState,
   filteredSlashItems,
@@ -103,7 +104,22 @@ export function SlashCommandMenu({
         )}
     </AnimatePresence>
   );
-}
+}, (prev, next) => {
+  const prevVisible = Boolean(
+    prev.expSlashCommand &&
+      prev.slashMenuState?.open &&
+      prev.filteredSlashItems.length > 0 &&
+      prev.currentDoc
+  );
+  const nextVisible = Boolean(
+    next.expSlashCommand &&
+      next.slashMenuState?.open &&
+      next.filteredSlashItems.length > 0 &&
+      next.currentDoc
+  );
+  if (!prevVisible && !nextVisible) return true;
+  return shallowEqualProps(prev, next);
+});
 
 interface LineHelperChipProps {
   editorFocused: boolean;
@@ -123,7 +139,7 @@ interface LineHelperChipProps {
   copyToClipboard: (text: string, id: string, msg?: string) => Promise<void>;
 }
 
-export function LineHelperChip({
+export const LineHelperChip = React.memo(function LineHelperChip({
   editorFocused,
   currentLineHelperAction,
   selectionRangeText,
@@ -216,4 +232,21 @@ export function LineHelperChip({
         )}
     </AnimatePresence>
   );
-}
+}, (prev, next) => {
+  const prevVisible = Boolean(
+    prev.editorFocused &&
+      prev.currentLineHelperAction &&
+      !prev.selectionRangeText &&
+      !prev.contextMenu &&
+      prev.currentDoc
+  );
+  const nextVisible = Boolean(
+    next.editorFocused &&
+      next.currentLineHelperAction &&
+      !next.selectionRangeText &&
+      !next.contextMenu &&
+      next.currentDoc
+  );
+  if (!prevVisible && !nextVisible) return true;
+  return shallowEqualProps(prev, next);
+});

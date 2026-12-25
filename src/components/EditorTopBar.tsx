@@ -115,44 +115,13 @@ const NATIVE_TA_SET_SEL_RANGE =
     ? HTMLTextAreaElement.prototype.setSelectionRange
     : undefined;
 
-import type { AppControllerState } from '../hooks/useHubAndDocumentAnalysis';
+import type { TopBarSlice } from '../hooks/useAppSlices';
 
-
-function areTopBarPropsEqual(
-  prev: { ctx: AppControllerState },
-  next: { ctx: AppControllerState }
-): boolean {
-  const a = prev.ctx;
-  const b = next.ctx;
-  const aDirty = Boolean(a.currentDoc && a.currentDoc.content !== a.currentDoc.savedContent);
-  const bDirty = Boolean(b.currentDoc && b.currentDoc.content !== b.currentDoc.savedContent);
-  return (
-    a.tabs === b.tabs &&
-    a.activeTabPath === b.activeTabPath &&
-    a.currentDoc?.path === b.currentDoc?.path &&
-    aDirty === bDirty &&
-    a.saveState === b.saveState &&
-    a.selectionRange.text === b.selectionRange.text &&
-    a.isGeminiHubMode === b.isGeminiHubMode &&
-    a.pendingHubCount === b.pendingHubCount &&
-    a.readableMdMode === b.readableMdMode &&
-    a.controlCenterOpen === b.controlCenterOpen &&
-    a.settingsMaximized === b.settingsMaximized &&
-    a.geminiMenuOpen === b.geminiMenuOpen &&
-    a.explorerPopoverOpen === b.explorerPopoverOpen &&
-    a.explorerPinned === b.explorerPinned &&
-    a.commandPaletteOpen === b.commandPaletteOpen &&
-    a.darkMode === b.darkMode &&
-    a.copiedId === b.copiedId &&
-    a.activePalette === b.activePalette &&
-    a.uiSpring === b.uiSpring
-  );
-}
 
 export const EditorTopBar = React.memo(function EditorTopBar({
-  ctx,
+  slice,
 }: {
-  ctx: AppControllerState;
+  slice: TopBarSlice;
 }) {
   const {
     tabs,
@@ -180,6 +149,7 @@ export const EditorTopBar = React.memo(function EditorTopBar({
     isDraggingTabRef,
     uiSpring,
     currentDoc,
+    hasHubTab,
     showToast,
     runWithDocLoadingTransition,
     saveFileToDisk,
@@ -187,7 +157,7 @@ export const EditorTopBar = React.memo(function EditorTopBar({
     applyEditorEdit,
     copyToClipboard,
     pendingHubCount
-  } = ctx;
+  } = slice;
 
   return (
       <header className="flex items-center justify-between gap-6 px-6 pt-3 pb-2 shrink-0 z-40">
@@ -442,9 +412,9 @@ export const EditorTopBar = React.memo(function EditorTopBar({
               whileTap={{ scale: 0.97 }}
               transition={uiSpring}
               onClick={() => {
-                if (!ctx.hubTab) {
+                if (!hasHubTab) {
                   setGeminiMenuOpen(false);
-                  ctx.showToast('当前为纯净文档模式');
+                  showToast('当前为纯净文档模式');
                   return;
                 }
                 flushDirtyDocs(false);
@@ -687,4 +657,4 @@ export const EditorTopBar = React.memo(function EditorTopBar({
         </motion.div>
       </header>
   );
-}, areTopBarPropsEqual);
+});

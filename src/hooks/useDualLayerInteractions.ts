@@ -194,6 +194,7 @@ export function useDualLayerInteractions(state: DualLayerMetricsState) {
     wrapEditorSelection,
     toggleLineQuote,
     deleteCurrentLine,
+    findHoverTargetsAtClientPoint,
     findTaskLineAtMouseEvent,
     findCodeCopyBlockAtMouseEvent,
     getRawOffsetFromVisualPoint,
@@ -202,9 +203,25 @@ export function useDualLayerInteractions(state: DualLayerMetricsState) {
     pendingTypingCaretSyncRef
   } = state;
 
+  const hoverMoveRafRef = useRef<number | null>(null);
+  const lastHoverPointRef = useRef<{ clientX: number; clientY: number } | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (hoverMoveRafRef.current !== null) {
+        cancelAnimationFrame(hoverMoveRafRef.current);
+        hoverMoveRafRef.current = null;
+      }
+    };
+  }, []);
+
   const handleEditorMouseDown = useCallback(
     (e: React.MouseEvent<HTMLElement>) => {
       if (e.button !== 0) return;
+      if (hoverMoveRafRef.current !== null) {
+        cancelAnimationFrame(hoverMoveRafRef.current);
+        hoverMoveRafRef.current = null;
+      }
       const ta = textareaRef.current;
       if (!ta) return;
       const containerRect = e.currentTarget.getBoundingClientRect();
@@ -217,8 +234,9 @@ export function useDualLayerInteractions(state: DualLayerMetricsState) {
       isMouseSelectingRef.current = true;
       lastMouseDownPosRef.current = { x: e.clientX, y: e.clientY };
 
-      // 1. Check if clicking directly on a rendered SVG task checkbox
-      const hitLineIdx = findTaskLineAtMouseEvent(e);
+      // 1. Single binary-search hit-test for SVG task checkbox & code block top-right "复制" badge
+      const { taskLineIdx: hitLineIdx, codeCopyStartIdx: hitCodeStartIdx } =
+        findHoverTargetsAtClientPoint(e.clientX, e.clientY);
       if (hitLineIdx !== null && currentDoc) {
         e.preventDefault();
         isMouseSelectingRef.current = false;
@@ -237,7 +255,6 @@ export function useDualLayerInteractions(state: DualLayerMetricsState) {
       }
 
       // 1b. Check if clicking on a code block's top-right subtle "复制" badge
-      const hitCodeStartIdx = findCodeCopyBlockAtMouseEvent(e);
       if (hitCodeStartIdx !== null && currentDoc) {
         e.preventDefault();
         isMouseSelectingRef.current = false;
@@ -339,8 +356,7 @@ export function useDualLayerInteractions(state: DualLayerMetricsState) {
       updateCursorAndSelectionMetrics(ta, false);
     },
     [
-      findTaskLineAtMouseEvent,
-      findCodeCopyBlockAtMouseEvent,
+      findHoverTargetsAtClientPoint,
       getRawOffsetFromVisualPoint,
       currentDoc,
       applyEditorEdit,
@@ -476,27 +492,34 @@ export function useDualLayerInteractions(state: DualLayerMetricsState) {
         mouseDragStateRef.current.active ||
         (!meta.hasAnyTaskLine && meta.codeBlockMetaMap.size === 0)
       ) {
-        if (hoveringCheckbox) setHoveringCheckbox(false);
-        if (hoveringCodeCopy) setHoveringCodeCopy(false);
+        if (hoverMoveRafRef.current !== null) {
+          cancelAnimationFrame(hoverMoveRafRef.current);
+          hoverMoveRafRef.current = null;
+        }
+        setHoveringCheckbox((prev) => (prev ? false : prev));
+        setHoveringCodeCopy((prev) => (prev ? false : prev));
         return;
       }
-      const hitCheckbox = meta.hasAnyTaskLine && findTaskLineAtMouseEvent(e) !== null;
-      if (hitCheckbox !== hoveringCheckbox) {
-        setHoveringCheckbox(hitCheckbox);
-      }
-      const hitCopy =
-        meta.codeBlockMetaMap.size > 0 && findCodeCopyBlockAtMouseEvent(e) !== null;
-      if (hitCopy !== hoveringCodeCopy) {
-        setHoveringCodeCopy(hitCopy);
+
+      lastHoverPointRef.current = { clientX: e.clientX, clientY: e.clientY };
+      if (hoverMoveRafRef.current === null) {
+        hoverMoveRafRef.current = requestAnimationFrame(() => {
+          hoverMoveRafRef.current = null;
+          if (mouseDragStateRef.current.active) return;
+          const pt = lastHoverPointRef.current;
+          if (!pt) return;
+          const { taskLineIdx, codeCopyStartIdx } = findHoverTargetsAtClientPoint(
+            pt.clientX,
+            pt.clientY
+          );
+          const hitCheckbox = taskLineIdx !== null;
+          const hitCopy = codeCopyStartIdx !== null;
+          setHoveringCheckbox((prev) => (prev === hitCheckbox ? prev : hitCheckbox));
+          setHoveringCodeCopy((prev) => (prev === hitCopy ? prev : hitCopy));
+        });
       }
     },
-    [
-      liveMarkdown,
-      findTaskLineAtMouseEvent,
-      findCodeCopyBlockAtMouseEvent,
-      hoveringCheckbox,
-      hoveringCodeCopy,
-    ]
+    [liveMarkdown, findHoverTargetsAtClientPoint]
   );
 
   const handleEditorMouseUp = useCallback(() => {

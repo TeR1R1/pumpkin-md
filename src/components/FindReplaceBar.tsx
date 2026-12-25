@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { OpenFileTab } from '../types/editor';
 import { MAC_SPRING, MAC_POPOVER_TRANSITION } from '../constants/themes';
+import { shallowEqualProps } from '../utils/memoHelpers';
 
 interface FindReplaceBarProps {
   findOpen: boolean;
@@ -41,7 +42,7 @@ interface FindReplaceBarProps {
   handleDeleteMatchedLines: () => void;
 }
 
-export function FindReplaceBar({
+export const FindReplaceBar = React.memo(function FindReplaceBar({
   findOpen,
   setFindOpen,
   currentDoc,
@@ -379,4 +380,9 @@ export function FindReplaceBar({
       )}
     </AnimatePresence>
   );
-}
+}, (prev, next) => {
+  const prevVisible = Boolean(prev.findOpen && prev.currentDoc);
+  const nextVisible = Boolean(next.findOpen && next.currentDoc);
+  if (!prevVisible && !nextVisible) return true;
+  return shallowEqualProps(prev, next);
+});

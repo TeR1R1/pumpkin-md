@@ -26,7 +26,9 @@ import { PinContextMenuPortal } from './PinContextMenuPortal';
  * - Borderless tonal layout per 约束.md
  * - Entrance and exit animations on right-click context menu
  */
-export function MaximizedSettingsView(props: SettingsSharedProps) {
+export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
+  props: SettingsSharedProps
+) {
   const {
     prefs,
     setSettingsMaximized,
@@ -385,4 +387,4 @@ export function MaximizedSettingsView(props: SettingsSharedProps) {
       />
     </motion.main>
   );
-}
+});

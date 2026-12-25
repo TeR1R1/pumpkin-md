@@ -1,0 +1,826 @@
+import React from 'react';
+import { Copy } from 'lucide-react';
+import {
+  SemanticPalette,
+  TableVisualStyleId,
+  CodeBlockStyleId,
+  QuoteBlockStyleId,
+  TableColumnAlign,
+} from '../types/editor';
+import {
+  HR_LINE_REGEX,
+  HEADING_LINE_REGEX,
+  COMMENT_LINE_REGEX,
+  BLOCKQUOTE_LINE_REGEX,
+  TASK_LIST_LINE_REGEX,
+  UNORDERED_LIST_LINE_REGEX,
+  EDITOR_ORDERED_OR_DOT_LIST_REGEX,
+  parseRawMarkdownTableRow,
+} from './markdownGrammar';
+
+export interface TableLineMeta {
+  isHeader: boolean;
+  isSeparator: boolean;
+  isLastRow: boolean;
+  rowIndexInTable: number;
+  isWrappedRow: boolean;
+  colTargetEm: number[];
+  colAlignments: TableColumnAlign[];
+  tableVisualStyle: TableVisualStyleId;
+  metaKey: string;
+}
+
+export interface EditorLineRenderCallbacks {
+  renderInline: (
+    text: string,
+    palette: SemanticPalette,
+    keyPrefix: string,
+    isLineActive?: boolean,
+    liveMarkdown?: boolean,
+    highlightWord?: string,
+    skipLabelPrefix?: boolean,
+    pushAnchorOffset?: number
+  ) => React.ReactNode;
+  renderCodeLine: (
+    line: string,
+    palette: SemanticPalette,
+    keyPrefix: string,
+    highlightWord?: string,
+    pushAnchorCol?: number
+  ) => React.ReactNode;
+  highlightPlain: (
+    segment: string,
+    highlightWord: string | undefined,
+    keyPrefix: string,
+    anchorLocalCol?: number
+  ) => React.ReactNode;
+}
+
+export interface EditorLineVisualParams {
+  line: string;
+  keyPrefix: string;
+  isLineActive: boolean;
+  liveMarkdown: boolean;
+  palette: SemanticPalette;
+  highlightWord?: string;
+  codeLineRole: 'start' | 'inner' | 'end' | null;
+  quoteLineRole: 'single' | 'start' | 'middle' | 'end' | null;
+  quoteBlockStyle: QuoteBlockStyleId;
+  tableMeta: TableLineMeta | null;
+  effectiveAnchorCol: number;
+  callbacks: EditorLineRenderCallbacks;
+}
+
+function computeBodyAnchor(effectiveAnchorCol: number, prefixLength: number): number {
+  if (effectiveAnchorCol >= prefixLength) {
+    return effectiveAnchorCol - prefixLength;
+  }
+  return effectiveAnchorCol > 0 ? 0 : -1;
+}
+
+function renderCodeLineVisual(params: EditorLineVisualParams): React.ReactNode {
+  const { line, keyPrefix, isLineActive, palette, highlightWord, codeLineRole, effectiveAnchorCol, callbacks } =
+    params;
+
+  if (codeLineRole === 'start' || codeLineRole === 'end') {
+    return (
+      <span
+        style={{ color: palette.code }}
+        className={`md-syntax-token ${
+          isLineActive ? 'md-syntax-active' : 'md-syntax-hidden'
+        }`}
+      >
+        {callbacks.highlightPlain(line, undefined, keyPrefix, effectiveAnchorCol)}
+      </span>
+    );
+  }
+
+  return (
+    <span style={{ color: palette.text }}>
+      {callbacks.renderCodeLine(line, palette, keyPrefix, highlightWord, effectiveAnchorCol)}
+    </span>
+  );
+}
+
+function renderTableLineVisual(
+  line: string,
+  keyPrefix: string,
+  tableMeta: TableLineMeta,
+  isLineActive: boolean,
+  liveMarkdown: boolean,
+  palette: SemanticPalette,
+  highlightWord: string | undefined,
+  callbacks: EditorLineRenderCallbacks
+): React.ReactNode {
+  const { leadingIndent, trailingSpace, rawCells } = parseRawMarkdownTableRow(line);
+  const pipeOpacity =
+    tableMeta.tableVisualStyle === 'bordered'
+      ? isLineActive
+        ? 0.78
+        : 0.55
+      : isLineActive
+      ? 0.68
+      : 0.32;
+
+  const cellNodes: React.ReactNode[] = rawCells.map((rawCell, cIdx) => {
+    const targetColEm = tableMeta.colTargetEm[cIdx] || 4.0;
+    const colAlign: TableColumnAlign = tableMeta.colAlignments[cIdx] || 'left';
+
+    return (
+      <React.Fragment key={`${keyPrefix}-tc-${cIdx}`}>
+        <span
+          className={`md-table-cell-align ${
+            tableMeta.isHeader ? 'md-synthetic-bold' : ''
+          }`}
+          style={{
+            display: 'inline-block',
+            verticalAlign: 'top',
+            width: `${targetColEm.toFixed(2)}em`,
+            minWidth: `${targetColEm.toFixed(2)}em`,
+            maxWidth: `${targetColEm.toFixed(2)}em`,
+            paddingLeft: '0.28em',
+            paddingRight: '0.62em',
+            whiteSpace: 'pre-wrap',
+            overflowWrap: 'break-word',
+            wordBreak: 'break-word',
+            textAlign: tableMeta.isSeparator ? 'center' : colAlign,
+            color: tableMeta.isSeparator
+              ? palette.comment
+              : tableMeta.isHeader
+              ? palette.heading
+              : palette.text,
+            opacity: tableMeta.isSeparator && !isLineActive ? 0.42 : 1,
+          }}
+        >
+          {tableMeta.isSeparator
+            ? rawCell
+            : callbacks.renderInline(
+                rawCell,
+                palette,
+                `${keyPrefix}-tc-${cIdx}`,
+                isLineActive,
+                liveMarkdown,
+                highlightWord,
+                true
+              )}
+        </span>
+        <span style={{ color: palette.headingMarker, opacity: pipeOpacity }}>|</span>
+      </React.Fragment>
+    );
+  });
+
+  return (
+    <span
+      style={{
+        whiteSpace: 'nowrap',
+        display: 'inline-block',
+      }}
+    >
+      <span style={{ whiteSpace: 'pre' }}>{leadingIndent}</span>
+      <span style={{ color: palette.headingMarker, opacity: pipeOpacity }}>|</span>
+      {cellNodes}
+      <span style={{ whiteSpace: 'pre' }}>{trailingSpace}</span>
+    </span>
+  );
+}
+
+function renderQuoteLineVisual(
+  quoteMatch: RegExpMatchArray,
+  keyPrefix: string,
+  isLineActive: boolean,
+  liveMarkdown: boolean,
+  palette: SemanticPalette,
+  highlightWord: string | undefined,
+  quoteBlockStyle: QuoteBlockStyleId,
+  effectiveAnchorCol: number,
+  callbacks: EditorLineRenderCallbacks
+): React.ReactNode {
+  const pfxLen = quoteMatch[1].length + quoteMatch[2].length + quoteMatch[3].length;
+  const bodyAnchor = computeBodyAnchor(effectiveAnchorCol, pfxLen);
+
+  return (
+    <>
+      <span>{quoteMatch[1]}</span>
+      <span
+        style={
+          {
+            color: palette.quote,
+            '--quote-color': palette.quote,
+          } as React.CSSProperties
+        }
+        className={`md-quote-token ${!isLineActive ? 'md-quote-inactive' : ''}`}
+      >
+        {quoteMatch[2]}
+      </span>
+      <span>{quoteMatch[3]}</span>
+      <span
+        style={{
+          color: palette.quote,
+          fontStyle: quoteBlockStyle === 'editorial' && !isLineActive ? 'italic' : undefined,
+        }}
+      >
+        {callbacks.renderInline(
+          quoteMatch[4],
+          palette,
+          keyPrefix,
+          isLineActive,
+          liveMarkdown,
+          highlightWord,
+          false,
+          bodyAnchor
+        )}
+      </span>
+    </>
+  );
+}
+
+function renderTaskListLineVisual(
+  taskMatch: RegExpMatchArray,
+  keyPrefix: string,
+  isLineActive: boolean,
+  liveMarkdown: boolean,
+  palette: SemanticPalette,
+  highlightWord: string | undefined,
+  effectiveAnchorCol: number,
+  callbacks: EditorLineRenderCallbacks
+): React.ReactNode {
+  const indent = taskMatch[1];
+  const rawMarker = taskMatch[2];
+  const isDone = taskMatch[3].toLowerCase() === 'x';
+  const taskText = taskMatch[4];
+  const accentColor = isDone ? palette.dialogue : palette.listMarker;
+  const bodyAnchor = computeBodyAnchor(effectiveAnchorCol, indent.length + rawMarker.length);
+
+  return (
+    <>
+      <span>{indent}</span>
+      {/* SVG Checkbox that smoothly morphs open from [ ] when inactive and folds away when active */}
+      <span
+        className={`md-task-svg-wrap ${
+          isLineActive ? 'md-task-svg-collapsed' : 'md-task-svg-expanded'
+        }`}
+      >
+        <svg
+          viewBox="0 0 18 18"
+          className={`md-task-svg ${isDone ? 'is-done' : 'is-pending'}`}
+          style={{ '--task-accent': accentColor } as React.CSSProperties}
+        >
+          {/* Left bracket '[' morphing into left half of rounded checkbox */}
+          <path
+            className="md-task-box-left"
+            d="M 9 2.5 H 5.5 A 3 3 0 0 0 2.5 5.5 V 12.5 A 3 3 0 0 0 5.5 15.5 H 9"
+            fill="none"
+            strokeWidth="1.65"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          {/* Right bracket ']' morphing into right half of rounded checkbox */}
+          <path
+            className="md-task-box-right"
+            d="M 9 2.5 H 12.5 A 3 3 0 0 1 15.5 5.5 V 12.5 A 3 3 0 0 1 12.5 15.5 H 9"
+            fill="none"
+            strokeWidth="1.65"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          {/* Inner glow fill when checked */}
+          <rect
+            className="md-task-box-fill"
+            x="2.5"
+            y="2.5"
+            width="13"
+            height="13"
+            rx="3"
+          />
+          {/* Animated SVG checkmark path */}
+          <path
+            className="md-task-check"
+            d="M 5.3 9.2 L 7.8 11.7 L 12.8 6.3"
+            fill="none"
+            strokeWidth="1.95"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      </span>
+      {/* Raw '- [ ] ' text: 1:1 full width when editing line, smoothly collapses to 0px when rendered */}
+      <span
+        style={{ color: accentColor }}
+        className={`md-syntax-token ${
+          isLineActive ? 'md-syntax-active' : 'md-syntax-hidden'
+        }`}
+      >
+        {rawMarker}
+      </span>
+      <span
+        style={{
+          color: isDone ? palette.doneTask : palette.text,
+          textDecoration: isDone ? 'line-through' : undefined,
+        }}
+      >
+        {isDone
+          ? callbacks.highlightPlain(taskText, highlightWord, keyPrefix, bodyAnchor)
+          : callbacks.renderInline(
+              taskText,
+              palette,
+              keyPrefix,
+              isLineActive,
+              liveMarkdown,
+              highlightWord,
+              false,
+              bodyAnchor
+            )}
+      </span>
+    </>
+  );
+}
+
+/**
+ * Dispatches visual content rendering for a single editor line by block type,
+ * preserving the exact original precedence order.
+ */
+export function renderEditorLineVisual(params: EditorLineVisualParams): React.ReactNode {
+  const {
+    line,
+    keyPrefix,
+    isLineActive,
+    liveMarkdown,
+    palette,
+    highlightWord,
+    codeLineRole,
+    quoteLineRole,
+    quoteBlockStyle,
+    tableMeta,
+    effectiveAnchorCol,
+    callbacks,
+  } = params;
+
+  // 0. Fenced Code Block Delimiter or Inner Line
+  if (codeLineRole) {
+    return renderCodeLineVisual(params);
+  }
+
+  // 1. Horizontal Rule: --- or ***
+  if (HR_LINE_REGEX.test(line)) {
+    return (
+      <>
+        <span
+          style={{ color: palette.headingMarker }}
+          className={`md-hr-token ${!isLineActive ? 'md-hr-inactive' : ''}`}
+        >
+          {line}
+        </span>
+        <span
+          className={`md-hr-line-bar ${
+            !isLineActive ? 'opacity-100 scale-x-100' : 'opacity-0 scale-x-95'
+          }`}
+        />
+      </>
+    );
+  }
+
+  // 2. Special Global Rule pin line: 📌
+  if (line.trimStart().startsWith('📌')) {
+    return (
+      <span style={{ color: palette.bracket }}>
+        {callbacks.renderInline(
+          line,
+          palette,
+          keyPrefix,
+          isLineActive,
+          liveMarkdown,
+          highlightWord,
+          false,
+          effectiveAnchorCol
+        )}
+      </span>
+    );
+  }
+
+  // 3. Heading: # , ## , ###
+  const headingMatch = line.match(HEADING_LINE_REGEX);
+  if (headingMatch) {
+    const bodyAnchor = computeBodyAnchor(effectiveAnchorCol, headingMatch[1].length);
+    return (
+      <>
+        <span
+          style={{ color: palette.headingMarker }}
+          className={`md-heading-hash ${
+            isLineActive ? 'md-heading-hash-active' : 'md-heading-hash-inactive'
+          }`}
+        >
+          {headingMatch[1]}
+        </span>
+        <span style={{ color: palette.heading }} className="md-synthetic-bold">
+          {callbacks.renderInline(
+            headingMatch[3],
+            palette,
+            keyPrefix,
+            isLineActive,
+            liveMarkdown,
+            highlightWord,
+            false,
+            bodyAnchor
+          )}
+        </span>
+      </>
+    );
+  }
+
+  // 4. Comment line: // or ＃
+  if (COMMENT_LINE_REGEX.test(line)) {
+    return <span style={{ color: palette.comment }}>{line}</span>;
+  }
+
+  // 4b. Auto-Aligned Markdown Table Line: | col1 | col2 |
+  if (tableMeta) {
+    return renderTableLineVisual(
+      line,
+      keyPrefix,
+      tableMeta,
+      isLineActive,
+      liveMarkdown,
+      palette,
+      highlightWord,
+      callbacks
+    );
+  }
+
+  // 5. Blockquote: > ...
+  if (quoteLineRole) {
+    const quoteMatch = line.match(BLOCKQUOTE_LINE_REGEX)!;
+    return renderQuoteLineVisual(
+      quoteMatch,
+      keyPrefix,
+      isLineActive,
+      liveMarkdown,
+      palette,
+      highlightWord,
+      quoteBlockStyle,
+      effectiveAnchorCol,
+      callbacks
+    );
+  }
+
+  // 6. Interactive Checklist: - [ ] or - [x]
+  const taskMatch = line.match(TASK_LIST_LINE_REGEX);
+  if (taskMatch) {
+    return renderTaskListLineVisual(
+      taskMatch,
+      keyPrefix,
+      isLineActive,
+      liveMarkdown,
+      palette,
+      highlightWord,
+      effectiveAnchorCol,
+      callbacks
+    );
+  }
+
+  // 7. Unordered Bullet List: - , * , +
+  const bulletListMatch = line.match(UNORDERED_LIST_LINE_REGEX);
+  if (bulletListMatch) {
+    const pfxLen =
+      bulletListMatch[1].length + bulletListMatch[2].length + bulletListMatch[3].length;
+    const bodyAnchor = computeBodyAnchor(effectiveAnchorCol, pfxLen);
+    return (
+      <>
+        <span>{bulletListMatch[1]}</span>
+        <span
+          style={
+            {
+              color: palette.listMarker,
+              '--bullet-color': palette.listMarker,
+            } as React.CSSProperties
+          }
+          className={`md-bullet-token ${!isLineActive ? 'md-bullet-inactive' : ''}`}
+        >
+          {bulletListMatch[2]}
+        </span>
+        <span>{bulletListMatch[3]}</span>
+        <span style={{ color: palette.text }}>
+          {callbacks.renderInline(
+            bulletListMatch[4],
+            palette,
+            keyPrefix,
+            isLineActive,
+            liveMarkdown,
+            highlightWord,
+            false,
+            bodyAnchor
+          )}
+        </span>
+      </>
+    );
+  }
+
+  // 8. Ordered or • List: 1. , 1) , 1、, •
+  const listMatch = line.match(EDITOR_ORDERED_OR_DOT_LIST_REGEX);
+  if (listMatch) {
+    const bodyAnchor = computeBodyAnchor(effectiveAnchorCol, listMatch[1].length);
+    return (
+      <>
+        <span style={{ color: palette.listMarker }}>{listMatch[1]}</span>
+        <span style={{ color: palette.text }}>
+          {callbacks.renderInline(
+            listMatch[2],
+            palette,
+            keyPrefix,
+            isLineActive,
+            liveMarkdown,
+            highlightWord,
+            false,
+            bodyAnchor
+          )}
+        </span>
+      </>
+    );
+  }
+
+  // 9. Standard Paragraph Line
+  return (
+    <span style={{ color: palette.text }}>
+      {callbacks.renderInline(
+        line,
+        palette,
+        keyPrefix,
+        isLineActive,
+        liveMarkdown,
+        highlightWord,
+        false,
+        effectiveAnchorCol
+      )}
+    </span>
+  );
+}
+
+// ============================================================================
+// Block Backdrop Sub-Components (Code Fence Card, Table Row, Blockquote Bar)
+// ============================================================================
+export function CodeBlockLineBackdrop({
+  codeLineRole,
+  codeBlockStyle,
+  codeCardLeft,
+  codeBgColor,
+  borderColor,
+  darkMode,
+  isLineActive,
+  isLineFocused,
+  currentFenceLang,
+  codeBlockLineCount,
+  codeBlockStartLine,
+  palette,
+}: {
+  codeLineRole: 'start' | 'inner' | 'end';
+  codeBlockStyle: CodeBlockStyleId;
+  codeCardLeft: string;
+  codeBgColor: string;
+  borderColor: string;
+  darkMode: boolean;
+  isLineActive: boolean;
+  isLineFocused: boolean;
+  currentFenceLang: string;
+  codeBlockLineCount: number;
+  codeBlockStartLine: number;
+  palette: SemanticPalette;
+}) {
+  if (codeLineRole === 'start') {
+    return (
+      <div
+        aria-hidden="true"
+        style={{
+          left: codeCardLeft,
+          right: '-14px',
+          top: '2px',
+          bottom: '0px',
+          backgroundColor: codeBgColor,
+          borderTop: `1px solid ${borderColor}`,
+          borderLeft: codeBlockStyle === 'minimal' ? 'none' : `1px solid ${borderColor}`,
+          borderRight: codeBlockStyle === 'minimal' ? 'none' : `1px solid ${borderColor}`,
+          borderBottom: `1px dashed ${
+            darkMode ? 'rgba(255, 255, 255, 0.04)' : 'rgba(15, 23, 42, 0.045)'
+          }`,
+        }}
+        className={`pointer-events-none select-none absolute editor-code-card-sync ${
+          codeBlockStyle === 'minimal' ? '' : 'rounded-t-xl'
+        } flex items-center justify-between px-3.5 overflow-hidden`}
+      >
+        <div className="flex items-center gap-1.5">
+          {codeBlockStyle === 'terminal' && !isLineActive && (
+            <div className="flex items-center gap-1 mr-1">
+              <span className="w-2 h-2 rounded-full bg-[#F28B82]/45" />
+              <span className="w-2 h-2 rounded-full bg-[#FDD663]/45" />
+              <span className="w-2 h-2 rounded-full bg-[#81C995]/45" />
+            </div>
+          )}
+          {!isLineActive && (
+            <span
+              style={{ color: palette.aside }}
+              className="font-editorial-mono text-[10px] tracking-wider uppercase opacity-45"
+            >
+              {currentFenceLang || 'code'}
+            </span>
+          )}
+        </div>
+
+        <div
+          className={`flex items-center gap-2 font-editorial-mono text-[10px] transition-opacity duration-150 ${
+            isLineActive ? 'opacity-45' : 'opacity-70'
+          }`}
+        >
+          {isLineActive && currentFenceLang && (
+            <span style={{ color: palette.aside }} className="tracking-wider uppercase">
+              {currentFenceLang}
+            </span>
+          )}
+          <span style={{ color: palette.comment }} className="tabular-nums">
+            {codeBlockLineCount} 行
+          </span>
+          <span
+            data-code-copy-start={codeBlockStartLine}
+            style={{ color: palette.heading }}
+            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] border transition-colors ${
+              darkMode
+                ? 'bg-white/[0.04] border-white/[0.07]'
+                : 'bg-black/[0.035] border-black/[0.07]'
+            }`}
+          >
+            <Copy className="w-2.5 h-2.5" />
+            <span>复制</span>
+          </span>
+        </div>
+      </div>
+    );
+  }
+
+  if (codeLineRole === 'inner') {
+    return (
+      <div
+        aria-hidden="true"
+        style={{
+          left: codeCardLeft,
+          right: '-14px',
+          top: '0px',
+          bottom: '0px',
+          backgroundColor: isLineFocused
+            ? darkMode
+              ? 'rgba(168, 199, 250, 0.065)'
+              : 'rgba(11, 87, 208, 0.05)'
+            : codeBgColor,
+          borderLeft: codeBlockStyle === 'minimal' ? 'none' : `1px solid ${borderColor}`,
+          borderRight: codeBlockStyle === 'minimal' ? 'none' : `1px solid ${borderColor}`,
+        }}
+        className="pointer-events-none select-none absolute editor-code-card-sync"
+      />
+    );
+  }
+
+  return (
+    <div
+      aria-hidden="true"
+      style={{
+        left: codeCardLeft,
+        right: '-14px',
+        top: '0px',
+        bottom: '2px',
+        backgroundColor: codeBgColor,
+        borderTop: `1px dashed ${
+          darkMode ? 'rgba(255, 255, 255, 0.035)' : 'rgba(15, 23, 42, 0.04)'
+        }`,
+        borderBottom: `1px solid ${borderColor}`,
+        borderLeft: codeBlockStyle === 'minimal' ? 'none' : `1px solid ${borderColor}`,
+        borderRight: codeBlockStyle === 'minimal' ? 'none' : `1px solid ${borderColor}`,
+      }}
+      className={`pointer-events-none select-none absolute editor-code-card-sync ${
+        codeBlockStyle === 'minimal' ? '' : 'rounded-b-xl'
+      } flex items-center justify-end px-3.5 overflow-hidden`}
+    >
+      <span
+        style={{ color: palette.comment }}
+        className={`font-editorial-mono text-[9px] tracking-widest uppercase transition-opacity duration-150 ${
+          isLineActive ? 'opacity-20' : 'opacity-35'
+        }`}
+      >
+        END · {currentFenceLang || 'CODE'}
+      </span>
+    </div>
+  );
+}
+
+export function TableRowBackdrop({
+  tableMeta,
+  darkMode,
+  borderColor,
+}: {
+  tableMeta: TableLineMeta;
+  darkMode: boolean;
+  borderColor: string;
+}) {
+  return (
+    <div
+      aria-hidden="true"
+      style={{
+        left: '-10px',
+        right: '-10px',
+        top: '0px',
+        bottom: '0px',
+        backgroundColor: tableMeta.isHeader
+          ? tableMeta.tableVisualStyle === 'minimal'
+            ? 'transparent'
+            : darkMode
+            ? 'rgba(255, 255, 255, 0.035)'
+            : 'rgba(15, 23, 42, 0.03)'
+          : tableMeta.tableVisualStyle === 'striped' &&
+            !tableMeta.isSeparator &&
+            tableMeta.rowIndexInTable % 2 === 1
+          ? darkMode
+            ? 'rgba(255, 255, 255, 0.022)'
+            : 'rgba(15, 23, 42, 0.02)'
+          : 'transparent',
+        borderTop:
+          tableMeta.tableVisualStyle === 'bordered' && tableMeta.isHeader
+            ? `1px solid ${borderColor}`
+            : undefined,
+        borderBottom:
+          tableMeta.tableVisualStyle === 'bordered' || tableMeta.isHeader
+            ? `1px solid ${borderColor}`
+            : undefined,
+        borderLeft:
+          tableMeta.tableVisualStyle === 'bordered' ? `1px solid ${borderColor}` : undefined,
+        borderRight:
+          tableMeta.tableVisualStyle === 'bordered' ? `1px solid ${borderColor}` : undefined,
+      }}
+      className={`pointer-events-none select-none absolute ${
+        tableMeta.tableVisualStyle === 'bordered' && tableMeta.isHeader ? 'rounded-t-lg' : ''
+      } ${
+        tableMeta.tableVisualStyle === 'bordered' && tableMeta.isLastRow ? 'rounded-b-lg' : ''
+      }`}
+    />
+  );
+}
+
+export function QuoteLineBackdrop({
+  quoteLineRole,
+  quoteIndentCols,
+  quoteBlockStyle,
+  darkMode,
+  isLineActive,
+  borderColor,
+  palette,
+}: {
+  quoteLineRole: 'single' | 'start' | 'middle' | 'end';
+  quoteIndentCols: number;
+  quoteBlockStyle: QuoteBlockStyleId;
+  darkMode: boolean;
+  isLineActive: boolean;
+  borderColor: string;
+  palette: SemanticPalette;
+}) {
+  return (
+    <div
+      aria-hidden="true"
+      style={{
+        left: `calc(${(quoteIndentCols * 0.55).toFixed(2)}em - 6px)`,
+        right: '-12px',
+        top: quoteLineRole === 'start' || quoteLineRole === 'single' ? '2px' : '0px',
+        bottom: quoteLineRole === 'end' || quoteLineRole === 'single' ? '2px' : '0px',
+        backgroundColor:
+          quoteBlockStyle === 'editorial'
+            ? 'transparent'
+            : quoteBlockStyle === 'card'
+            ? darkMode
+              ? 'rgba(120, 217, 236, 0.055)'
+              : 'rgba(0, 99, 155, 0.045)'
+            : darkMode
+            ? 'rgba(120, 217, 236, 0.035)'
+            : 'rgba(0, 99, 155, 0.03)',
+        boxShadow:
+          quoteBlockStyle === 'editorial'
+            ? `inset 2px 0 0 0 ${palette.quote}`
+            : `inset 3px 0 0 0 ${palette.quote}`,
+        borderTop:
+          quoteBlockStyle === 'card' &&
+          (quoteLineRole === 'start' || quoteLineRole === 'single')
+            ? `1px solid ${borderColor}`
+            : undefined,
+        borderBottom:
+          quoteBlockStyle === 'card' &&
+          (quoteLineRole === 'end' || quoteLineRole === 'single')
+            ? `1px solid ${borderColor}`
+            : undefined,
+        borderRight: quoteBlockStyle === 'card' ? `1px solid ${borderColor}` : undefined,
+      }}
+      className={`pointer-events-none select-none absolute transition-opacity duration-150 ${
+        isLineActive ? 'opacity-45' : 'opacity-100'
+      } ${
+        quoteLineRole === 'single'
+          ? 'rounded-r-lg rounded-l-[2px]'
+          : quoteLineRole === 'start'
+          ? 'rounded-tr-lg rounded-tl-[2px]'
+          : quoteLineRole === 'end'
+          ? 'rounded-br-lg rounded-bl-[2px]'
+          : ''
+      }`}
+    />
+  );
+}
