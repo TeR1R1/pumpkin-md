@@ -73,3 +73,38 @@ export interface SemanticPalette {
   url: string;
   doneTask: string;
 }
+
+export type CommandPaletteMode = 'files' | 'commands' | 'search';
+
+export interface FullTextSearchMatch {
+  line: number;
+  column: number;
+  offset: number;
+  length: number;
+  snippet: string;
+  matchStartInSnippet: number;
+  matchLengthInSnippet: number;
+}
+
+export interface FullTextSearchFileGroup {
+  path: string;
+  name: string;
+  matches: FullTextSearchMatch[];
+  isDirtyOverlay?: boolean;
+}
+
+export interface FullTextSearchResponse {
+  query: string;
+  totalMatches: number;
+  fileCount: number;
+  truncated: boolean;
+  groups: FullTextSearchFileGroup[];
+}
+
+export interface PendingLocationJump {
+  path: string;
+  line: number;
+  offset: number;
+  length: number;
+  nonce: number;
+}

@@ -136,6 +136,18 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     setIsGeminiHubMode,
     setHubTab,
     setSettingsMaximized,
+    settingsMaximized,
+    setControlCenterOpen,
+    setGeminiMenuOpen,
+    setExplorerPopoverOpen,
+    setReadableMdMode,
+    commandPaletteOpen,
+    setCommandPaletteOpen,
+    commandPaletteMode,
+    setCommandPaletteMode,
+    setRecentFilePaths,
+    setPendingLocationJump,
+    isComposingRef,
     setDocLoadingInfo,
     docLoadingTimerRef,
     sseConnectedRef,
@@ -502,6 +514,37 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
       }
     },
     [loadHubFile, showToast, runWithDocLoadingTransition, flushDirtyDocs]
+  );
+
+  // Track recently visited files (persisted in localStorage) for Command Palette priority sorting
+  useEffect(() => {
+    const currentPath = isGeminiHubMode ? GEMINI_HUB_PATH : activeTabPath;
+    if (!currentPath) return;
+    setRecentFilePaths((prev) => {
+      if (prev[0] === currentPath) return prev;
+      const next = [currentPath, ...prev.filter((p) => p !== currentPath)].slice(0, 30);
+      try {
+        localStorage.setItem('teriri_recent_files_v1', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, [activeTabPath, isGeminiHubMode, setRecentFilePaths]);
+
+  const openFileAtLocation = useCallback(
+    async (filePath: string, line: number, offset: number, length: number) => {
+      setReadableMdMode(false);
+      setPendingLocationJump({
+        path: filePath,
+        line,
+        offset,
+        length,
+        nonce: Date.now() + Math.random(),
+      });
+      await openFile(filePath, true);
+    },
+    [openFile, setPendingLocationJump, setReadableMdMode]
   );
 
   const fetchTree = useCallback(
@@ -929,13 +972,18 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     return () => window.clearInterval(interval);
   }, [showToast]);
 
-  // Global save-on-window-blur and global Ctrl/Cmd+S manual save handler
+  // Global save-on-window-blur and global window keyboard shortcuts (decoupled from editor textarea focus)
   useEffect(() => {
     const handleWindowBlur = () => {
       flushDirtyDocs(false);
     };
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+      if (e.isComposing || e.keyCode === 229 || isComposingRef.current) return;
+      const isMod = e.ctrlKey || e.metaKey;
+      if (!isMod) return;
+      const key = e.key.toLowerCase();
+
+      if (key === 's' && !e.shiftKey && !e.altKey) {
         e.preventDefault();
         if (isGeminiHubMode && hubTabRef.current) {
           saveFileToDisk(GEMINI_HUB_PATH, hubTabRef.current.content, true);
@@ -945,6 +993,60 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
             saveFileToDisk(active.path, active.content, true);
           }
         }
+        return;
+      }
+
+      if (key === 'k' && !e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        setGeminiMenuOpen(false);
+        setControlCenterOpen(false);
+        setExplorerPopoverOpen(false);
+        if (commandPaletteOpen && commandPaletteMode === 'files') {
+          setCommandPaletteOpen(false);
+        } else {
+          setCommandPaletteMode('files');
+          setCommandPaletteOpen(true);
+        }
+        return;
+      }
+
+      if (key === 'p' && !e.altKey) {
+        e.preventDefault();
+        setGeminiMenuOpen(false);
+        setControlCenterOpen(false);
+        setExplorerPopoverOpen(false);
+        const targetMode = e.shiftKey ? 'commands' : 'files';
+        if (commandPaletteOpen && commandPaletteMode === targetMode) {
+          setCommandPaletteOpen(false);
+        } else {
+          setCommandPaletteMode(targetMode);
+          setCommandPaletteOpen(true);
+        }
+        return;
+      }
+
+      if (key === 'f' && e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        setGeminiMenuOpen(false);
+        setControlCenterOpen(false);
+        setExplorerPopoverOpen(false);
+        setCommandPaletteMode('search');
+        setCommandPaletteOpen(true);
+        return;
+      }
+
+      if (e.key === ',' && !e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        setCommandPaletteOpen(false);
+        setGeminiMenuOpen(false);
+        setExplorerPopoverOpen(false);
+        if (settingsMaximized) {
+          setSettingsMaximized(false);
+          setControlCenterOpen(false);
+        } else {
+          setControlCenterOpen((v) => !v);
+        }
+        return;
       }
     };
     window.addEventListener('blur', handleWindowBlur);
@@ -953,7 +1055,22 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
       window.removeEventListener('blur', handleWindowBlur);
       window.removeEventListener('keydown', handleGlobalKeyDown);
     };
-  }, [flushDirtyDocs, isGeminiHubMode, activeTabPath, saveFileToDisk]);
+  }, [
+    flushDirtyDocs,
+    isGeminiHubMode,
+    activeTabPath,
+    saveFileToDisk,
+    commandPaletteOpen,
+    commandPaletteMode,
+    settingsMaximized,
+    isComposingRef,
+    setCommandPaletteOpen,
+    setCommandPaletteMode,
+    setControlCenterOpen,
+    setSettingsMaximized,
+    setGeminiMenuOpen,
+    setExplorerPopoverOpen,
+  ]);
 
   // Compute line screen coordinates from our zero-drift per-line DOM node inside <pre> (supports virtualized window!)
 
@@ -963,6 +1080,7 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     runWithDocLoadingTransition,
     loadHubFile,
     openFile,
+    openFileAtLocation,
     fetchTree,
     saveFileToDisk,
     flushDirtyDocs,

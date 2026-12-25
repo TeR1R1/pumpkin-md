@@ -56,6 +56,8 @@ import {
   TableColumnAlign,
   CaretStyleId,
   SemanticPalette,
+  CommandPaletteMode,
+  PendingLocationJump,
 } from '../types/editor';
 import {
   GEMINI_HUB_PATH,
@@ -411,6 +413,21 @@ export function useEditorStateAndPrefs() {
   const [findOpen, setFindOpen] = useState<boolean>(false);
   const [replaceOpen, setReplaceOpen] = useState<boolean>(false);
   const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState<boolean>(false);
+  const [commandPaletteMode, setCommandPaletteMode] = useState<CommandPaletteMode>('files');
+  const [recentFilePaths, setRecentFilePaths] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('teriri_recent_files_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed.filter((x) => typeof x === 'string');
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  });
+  const [pendingLocationJump, setPendingLocationJump] = useState<PendingLocationJump | null>(null);
 
   // Cursor & Selection metrics
   const [cursorLine, setCursorLine] = useState<number>(1);
@@ -1853,6 +1870,14 @@ export function useEditorStateAndPrefs() {
     setReplaceOpen,
     shortcutsOpen,
     setShortcutsOpen,
+    commandPaletteOpen,
+    setCommandPaletteOpen,
+    commandPaletteMode,
+    setCommandPaletteMode,
+    recentFilePaths,
+    setRecentFilePaths,
+    pendingLocationJump,
+    setPendingLocationJump,
     cursorLine,
     setCursorLine,
     cursorCol,
