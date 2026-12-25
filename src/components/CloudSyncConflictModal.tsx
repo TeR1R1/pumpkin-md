@@ -13,6 +13,7 @@ import type {
   SyncConflictResolution,
 } from '../services/cloudSync';
 import { getSurfaceClass } from '../theme';
+import { Z_CLASS } from '../constants/zIndex';
 
 interface CloudSyncConflictModalProps {
   open: boolean;
@@ -92,7 +93,7 @@ export function CloudSyncConflictModal({
   return (
     <AnimatePresence>
       {open && activeConflict && (
-        <div className="fixed inset-0 z-[130] flex items-center justify-center p-4">
+        <div className={`fixed inset-0 ${Z_CLASS.modal} flex items-center justify-center p-4`}>
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}

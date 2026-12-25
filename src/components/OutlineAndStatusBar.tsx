@@ -10,6 +10,7 @@ import {
 
 import { useMotionConfig } from '../contexts/MotionConfigContext';
 import { getSurfaceClass, SURFACE_VAR_CLASSES } from '../theme';
+import { Z_CLASS } from '../constants/zIndex';
 import type {
   OutlineSlice,
   StatusBarSlice,
@@ -23,6 +24,7 @@ export const OutlineRailView = React.memo(function OutlineRailView({
   slice: OutlineSlice;
 }) {
   const {
+    isDocumentEditorView,
     showOutlineRail,
     focusMode,
     outlinePinned,
@@ -39,7 +41,11 @@ export const OutlineRailView = React.memo(function OutlineRailView({
 
   return (
         <AnimatePresence>
-          {!focusMode && showOutlineRail && headings.length > 0 && hasCurrentDoc && (
+          {isDocumentEditorView &&
+            !focusMode &&
+            showOutlineRail &&
+            headings.length > 0 &&
+            hasCurrentDoc && (
             <motion.div
               onMouseEnter={() => setOutlineHovered(true)}
               onMouseLeave={() => setOutlineHovered(false)}
@@ -47,7 +53,7 @@ export const OutlineRailView = React.memo(function OutlineRailView({
               animate={{ opacity: 1, x: 0 }}
               exit={{ opacity: 0, x: 16 }}
               transition={uiSpring}
-              className="fixed right-5 top-1/2 -translate-y-1/2 z-20 flex items-center"
+              className={`fixed right-5 top-1/2 -translate-y-1/2 ${Z_CLASS.ambientOverlay} flex items-center`}
             >
               <AnimatePresence>
                 {outlineExpanded && (
@@ -185,6 +191,7 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
   slice: StatusBarSlice;
 }) {
   const {
+    isDocumentEditorView,
     hasCurrentDoc,
     isDirty,
     saveCurrentDocNow,
@@ -206,11 +213,11 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
 
   return (
     <>
-        {hasCurrentDoc && (
+        {isDocumentEditorView && hasCurrentDoc && (
           <>
             <div
               data-testid="status-bar-metadata"
-              className={`fixed bottom-4 right-6 z-20 flex items-center gap-2.5 text-xs font-editorial-mono tabular-nums transition-colors duration-150 select-none ${
+              className={`fixed bottom-4 right-6 ${Z_CLASS.ambientOverlay} flex items-center gap-2.5 text-xs font-editorial-mono tabular-nums transition-colors duration-150 select-none ${
                 focusMode
                   ? 'text-[var(--text-muted)]'
                   : darkMode
@@ -282,7 +289,7 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
             <div
               aria-hidden="true"
               data-testid="reading-progress-bar"
-              className={`fixed bottom-0 inset-x-0 h-[2px] z-30 pointer-events-none overflow-hidden ${
+              className={`fixed bottom-0 inset-x-0 h-[2px] ${Z_CLASS.readingProgress} pointer-events-none overflow-hidden ${
                 darkMode ? 'bg-white/[0.04]' : 'bg-black/[0.05]'
               }`}
             >
@@ -315,7 +322,7 @@ export const FloatingToast = React.memo(function FloatingToast({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 6, scale: 0.95 }}
             transition={uiSpring}
-            className={`fixed bottom-12 right-6 z-50 px-4 py-2 rounded-full text-xs font-medium flex items-center gap-2 ${SURFACE_VAR_CLASSES.pill} !text-[var(--accent-primary)]`}
+            className={`fixed bottom-12 right-6 ${Z_CLASS.toast} px-4 py-2 rounded-full text-xs font-medium flex items-center gap-2 ${SURFACE_VAR_CLASSES.pill} !text-[var(--accent-primary)]`}
           >
             <Check className="w-3.5 h-3.5 shrink-0" />
             <span>{toastMessage}</span>

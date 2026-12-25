@@ -21,6 +21,7 @@ import {
 import { useSettingsRegistry } from './useSettingsRegistry';
 import { usePinContextMenu } from './usePinContextMenu';
 import { PinContextMenuPortal } from './PinContextMenuPortal';
+import { Z_CLASS } from '../../constants/zIndex';
 
 /**
  * Full-Canvas Maximized Settings View ("设置中心")
@@ -131,7 +132,7 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
       animate={pageTransitionVariants?.animate}
       exit={pageTransitionVariants?.exit}
       transition={pageTransitionVariants?.transition}
-      className="flex-1 h-full flex flex-col min-w-0 overflow-hidden select-none px-6 pb-4"
+      className={`relative ${Z_CLASS.maximizedSettings} flex-1 h-full flex flex-col min-w-0 overflow-hidden select-none px-6 pb-4`}
     >
       <div
         className={`flex-1 flex flex-col min-h-0 rounded-3xl overflow-hidden ${

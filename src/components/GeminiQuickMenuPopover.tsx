@@ -4,6 +4,7 @@ import { Copy } from 'lucide-react';
 import { OpenFileTab } from '../types/editor';
 import { shallowEqualProps } from '../utils/memoHelpers';
 import { getSurfaceClass } from '../theme';
+import { Z_CLASS } from '../constants/zIndex';
 
 interface GeminiQuickMenuPopoverProps {
   geminiMenuOpen: boolean;
@@ -47,7 +48,7 @@ export const GeminiQuickMenuPopover = React.memo(function GeminiQuickMenuPopover
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.09 }}
-            className="fixed inset-0 z-30"
+            className={`fixed inset-x-0 top-12 bottom-0 ${Z_CLASS.popoverBackdrop}`}
             onClick={() => setGeminiMenuOpen(false)}
           />
           <motion.div
@@ -56,7 +57,7 @@ export const GeminiQuickMenuPopover = React.memo(function GeminiQuickMenuPopover
             exit={{ opacity: 0, scale: 0.95, y: -6 }}
             transition={uiPopoverTransition}
             style={{ transformOrigin: 'top right', contain: 'layout paint' }}
-            className={`fixed top-14 right-24 z-40 w-84 rounded-3xl p-4 ${getSurfaceClass('panel', darkMode)}`}
+            className={`fixed top-14 right-24 ${Z_CLASS.topBarPopover} w-84 rounded-3xl p-4 ${getSurfaceClass('panel', darkMode)}`}
           >
             <div className="flex items-center justify-between mb-2">
               <span className="text-xs font-medium text-[var(--accent-primary)]">

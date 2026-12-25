@@ -19,6 +19,7 @@ import {
   type LineRichPreviewItem,
 } from '../utils/richBlockHelpers';
 import { getSurfaceClass } from '../theme';
+import { Z_CLASS } from '../constants/zIndex';
 
 export interface LightboxImageState {
   src: string;
@@ -267,7 +268,7 @@ export function ImageLightboxModal({
           exit={{ opacity: 0 }}
           transition={{ duration: 0.12 }}
           onClick={onClose}
-          className={`fixed inset-0 z-50 flex items-center justify-center p-6 ${getSurfaceClass('scrim', darkMode)}`}
+          className={`fixed inset-0 ${Z_CLASS.modal} flex items-center justify-center p-6 ${getSurfaceClass('scrim', darkMode)}`}
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.94, y: 8 }}
@@ -352,7 +353,7 @@ export const EditorRichPreviewDock = React.memo(function EditorRichPreviewDock({
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: 8, scale: 0.96 }}
           transition={uiPopoverTransition}
-          className={`fixed bottom-12 left-6 z-30 max-w-md max-h-[42vh] overflow-auto rounded-2xl p-3.5 ${getSurfaceClass('popover', darkMode)}`}
+          className={`fixed bottom-12 left-6 ${Z_CLASS.editorToolbar} max-w-md max-h-[42vh] overflow-auto rounded-2xl p-3.5 ${getSurfaceClass('popover', darkMode)}`}
         >
           <div className="flex items-center gap-1.5 text-[11px] font-medium mb-2 opacity-65 select-none">
             <Sigma className="w-3.5 h-3.5 shrink-0" />

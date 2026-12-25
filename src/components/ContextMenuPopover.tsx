@@ -4,6 +4,7 @@ import { ContextMenuState, OpenFileTab, HubSubView } from '../types/editor';
 import { stripMarkdownSyntax } from '../utils/textHelpers';
 import { shallowEqualProps } from '../utils/memoHelpers';
 import { getSurfaceClass } from '../theme';
+import { Z_CLASS } from '../constants/zIndex';
 
 interface ContextMenuPopoverProps {
   contextMenu: ContextMenuState | null;
@@ -65,7 +66,7 @@ export const ContextMenuPopover = React.memo(function ContextMenuPopover({
       {contextMenu && currentDoc && (
         <>
           <div
-            className="fixed inset-0 z-40"
+            className={`fixed inset-0 ${Z_CLASS.contextMenuBackdrop}`}
             onMouseDown={() => setContextMenu(null)}
             onContextMenu={(e) => {
               e.preventDefault();
@@ -83,7 +84,7 @@ export const ContextMenuPopover = React.memo(function ContextMenuPopover({
               transformOrigin: 'top left',
               contain: 'layout paint',
             }}
-            className={`fixed z-50 w-60 rounded-2xl p-1.5 select-none text-xs ${getSurfaceClass('popover', darkMode)}`}
+            className={`fixed ${Z_CLASS.contextMenu} w-60 rounded-2xl p-1.5 select-none text-xs ${getSurfaceClass('popover', darkMode)}`}
           >
             {/* Row 1: Quick Inline Formatting Strip */}
             <div

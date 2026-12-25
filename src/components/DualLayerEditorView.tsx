@@ -12,6 +12,7 @@ import { DualLayerCanvas } from './DualLayerCanvas';
 import { EditorRichPreviewDock } from './RichMediaBlocks';
 import { extractLineRichPreviewItems } from '../utils/richBlockHelpers';
 import { getSurfaceClass } from '../theme';
+import { Z_CLASS } from '../constants/zIndex';
 import type {
   EditorViewSlice,
   SplitRefSlice,
@@ -1239,7 +1240,7 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
                 data-testid="split-resize-handle"
                 onPointerDown={handleResizePointerDown}
                 title="左右拖拽调节分屏宽度 (25%–65%)"
-                className="group absolute left-0 top-0 bottom-0 w-2 -ml-1 z-30 cursor-col-resize flex items-center justify-center select-none"
+                className={`group absolute left-0 top-0 bottom-0 w-2 -ml-1 ${Z_CLASS.editorToolbar} cursor-col-resize flex items-center justify-center select-none`}
               >
                 <div
                   className={`w-[2px] h-12 rounded-full transition-all duration-150 ${
@@ -1394,7 +1395,7 @@ export const DocumentLoadingOverlay = React.memo(function DocumentLoadingOverlay
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.14 }}
-              className={`absolute inset-0 z-30 flex items-center justify-center select-none ${getSurfaceClass('scrim', darkMode)}`}
+              className={`absolute inset-0 ${Z_CLASS.viewLoadingOverlay} flex items-center justify-center select-none ${getSurfaceClass('scrim', darkMode)}`}
             >
               <motion.div
                 initial={{ opacity: 0, scale: 0.96, y: 6 }}

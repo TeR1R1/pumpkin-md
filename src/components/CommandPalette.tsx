@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import { motion, AnimatePresence } from 'motion/react';
 import { getErrorMessage, getErrorName } from '../utils/errorHelpers';
 import { getSurfaceClass } from '../theme';
+import { Z_CLASS } from '../constants/zIndex';
 import {
   Search,
   FileText,
@@ -802,7 +803,7 @@ export const CommandPalette = React.memo(function CommandPalette({
           exit={{ opacity: 0 }}
           transition={{ duration: 0.12 }}
           onClick={() => closePalette(true)}
-          className={`fixed inset-0 z-50 flex items-start justify-center pt-[11vh] px-4 ${getSurfaceClass('scrim', darkMode)}`}
+          className={`fixed inset-0 ${Z_CLASS.modal} flex items-start justify-center pt-[11vh] px-4 ${getSurfaceClass('scrim', darkMode)}`}
         >
           <motion.div
             role="dialog"

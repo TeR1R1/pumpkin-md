@@ -14,6 +14,7 @@ import { ActiveTableInfo } from '../utils/textHelpers';
 import { useMotionConfig } from '../contexts/MotionConfigContext';
 import { shallowEqualProps } from '../utils/memoHelpers';
 import { getSurfaceClass } from '../theme';
+import { Z_CLASS } from '../constants/zIndex';
 
 interface TableFloatingToolbarProps {
   visible: boolean;
@@ -143,7 +144,7 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
             transformOrigin: 'bottom left',
             contain: 'layout paint',
           }}
-          className={`fixed z-30 flex items-center gap-1.5 rounded-2xl px-2 py-1.5 select-none will-change-transform ${getSurfaceClass('popover', darkMode)}`}
+          className={`fixed ${Z_CLASS.editorToolbar} flex items-center gap-1.5 rounded-2xl px-2 py-1.5 select-none will-change-transform ${getSurfaceClass('popover', darkMode)}`}
         >
           {/* Active Column Badge */}
           <div

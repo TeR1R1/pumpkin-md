@@ -4,6 +4,7 @@ import { motion, AnimatePresence, type Transition } from 'motion/react';
 import { Pin, PinOff, RotateCcw, Check, LayoutTemplate } from 'lucide-react';
 import { DEFAULT_PINNED_QUICK_SETTING_IDS, PinContextMenuState } from './types';
 import { getSurfaceClass } from '../../theme';
+import { Z_CLASS } from '../../constants/zIndex';
 
 export interface PinContextMenuPortalProps {
   mode: 'quick' | 'maximized';
@@ -46,7 +47,7 @@ export function PinContextMenuPortal({
           onMouseDown={(e) => e.stopPropagation()}
           onContextMenu={(e) => e.preventDefault()}
           style={{ left: `${ctxMenu.x}px`, top: `${ctxMenu.y}px`, contain: 'layout paint' }}
-          className={`fixed z-[130] ${widthClass} p-1.5 rounded-2xl select-none ${getSurfaceClass('popover', darkMode)}`}
+          className={`fixed ${Z_CLASS.portalContextMenu} ${widthClass} p-1.5 rounded-2xl select-none ${getSurfaceClass('popover', darkMode)}`}
         >
           <div className="px-2.5 py-1 text-[10px] font-editorial-mono text-[var(--text-muted)] truncate mb-0.5">
             {ctxMenu.targetLabel}

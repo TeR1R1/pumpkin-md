@@ -15,6 +15,7 @@ import { stripMarkdownSyntax } from '../utils/textHelpers';
 import { useMotionConfig } from '../contexts/MotionConfigContext';
 import { shallowEqualProps } from '../utils/memoHelpers';
 import { getSurfaceClass } from '../theme';
+import { Z_CLASS } from '../constants/zIndex';
 
 export interface SelectionBoxRect {
   left: number;
@@ -209,7 +210,7 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
             // Prevent losing textarea selection when clicking toolbar buttons
             e.preventDefault();
           }}
-          className={`fixed z-40 flex flex-col gap-1.5 p-1.5 rounded-2xl select-none will-change-transform ${getSurfaceClass('popover', darkMode)}`}
+          className={`fixed ${Z_CLASS.contextMenu} flex flex-col gap-1.5 p-1.5 rounded-2xl select-none will-change-transform ${getSurfaceClass('popover', darkMode)}`}
         >
           {/* Row 1: Segmented Typography & Structure Capsules */}
           <div className="flex items-center gap-1.5">
