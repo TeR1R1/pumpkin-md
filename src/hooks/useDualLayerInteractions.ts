@@ -214,9 +214,10 @@ export function useDualLayerInteractions(state: DualLayerMetricsState) {
     saveDocScrollPosition,
     lastPushActionRef,
     pendingTypingCaretSyncRef,
+    activeWorkspaceIdRef,
     localStorageDebounceTimerRef,
     hubTabRef,
-    tabsRef
+    tabsRef,
   } = state;
 
   const hoverMoveRafRef = useRef<number | null>(null);
@@ -909,12 +910,14 @@ export function useDualLayerInteractions(state: DualLayerMetricsState) {
       const startLineIdx = Math.max(0, startLine - 1);
 
       const targetPath = currentDoc.path;
+      const targetWsId = activeWorkspaceIdRef.current;
       const fallbackDirty = content !== currentDoc.savedContent;
       if (localStorageDebounceTimerRef.current) {
         window.clearTimeout(localStorageDebounceTimerRef.current);
       }
       localStorageDebounceTimerRef.current = window.setTimeout(() => {
         localStorageDebounceTimerRef.current = null;
+        if (activeWorkspaceIdRef.current !== targetWsId) return;
         const latestDoc =
           targetPath === GEMINI_HUB_PATH
             ? hubTabRef.current
@@ -925,7 +928,7 @@ export function useDualLayerInteractions(state: DualLayerMetricsState) {
         const isStillDirty = latestDoc
           ? latestDoc.content !== latestDoc.savedContent
           : fallbackDirty;
-        writeDocCache(targetPath, content, { dirty: isStillDirty });
+        writeDocCache(targetPath, content, { dirty: isStillDirty }, targetWsId);
       }, 380);
 
       if (isGeminiHubMode) {
@@ -1068,6 +1071,7 @@ export function useDualLayerInteractions(state: DualLayerMetricsState) {
       setUndoSpotlight,
       updateCursorAndSelectionMetrics,
       localStorageDebounceTimerRef,
+      activeWorkspaceIdRef,
       hubTabRef,
       tabsRef,
     ]

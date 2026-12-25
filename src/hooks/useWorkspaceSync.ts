@@ -1,132 +1,51 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { motion, AnimatePresence, Reorder } from 'motion/react';
-import {
-  Folder,
-  FolderOpen,
-  FileText,
-  FilePlus,
-  FolderPlus,
-  Trash2,
-  Edit3,
-  Copy,
-  Check,
-  Search,
-  ChevronRight,
-  ChevronDown,
-  RefreshCw,
-  Download,
-  Keyboard,
-  X,
-  Plus,
-  Minus,
-  SlidersHorizontal,
-  Sparkles,
-  Pin,
-  PinOff,
-  Palette,
-  Type,
-  MessageSquarePlus,
-  Bot,
-  CornerDownRight,
-  Archive,
-  CheckCircle2,
-  Clock,
-  Layers,
-  Wand2,
-  Send,
-  Compass,
-} from 'lucide-react';
-
-import {
-  FileNode,
-  HistoryEntry,
-  OpenFileTab,
-  OutlineItem,
-  HubBlock,
-  FontStyleId,
-  ColorPresetId,
-  HubSubView,
-  AnimPresetId,
-  PageTransitionStyleId,
-  MdCollapseStyleId,
-  KeySoundProfileId,
-  TableVisualStyleId,
-  CodeBlockStyleId,
-  QuoteBlockStyleId,
-  TableColumnAlign,
-  CaretStyleId,
-  SemanticPalette,
-} from '../types/editor';
-import {
-  GEMINI_HUB_PATH,
-  MAC_SPRING,
-  MAC_POPOVER_TRANSITION,
-  AGENT_PERSONAS,
-  PAIR_MAP,
-} from '../constants/themes';
-import { getActivePalette, getFontClass } from '../theme';
-import { playKeySound, resetKeySoundTimer } from '../utils/soundEngine';
+import { useEffect, useRef, useCallback } from 'react';
+import { FileNode, OpenFileTab } from '../types/editor';
+import { GEMINI_HUB_PATH } from '../constants/themes';
 import {
   DEFAULT_CLEAN_CACHE_MAX_LENGTH,
+  getDocCacheNamespacePrefix,
   readDocCache,
   resolveServerFirstContent,
   writeDocCache,
 } from '../utils/docCache';
 import {
-  stripMarkdownSyntax,
-  applyChineseToEnglishPunctuationOnDiff,
-  evaluateInlineMathExpression,
-  applySmartTabIndentation,
-  resequenceOrderedListAroundLine,
-  isMarkdownTableLine,
-  navigateAndFormatMarkdownTable,
-  getActiveTableInfo,
-  setTableColumnAlignment,
-  insertTableRow,
-  deleteTableRow,
-  insertTableColumn,
-  deleteTableColumn,
-  parseHubBlocks,
-} from '../utils/textHelpers';
-import {
-  renderSemanticHighlightedDocument,
-  renderRichLiveMarkdown,
-  computeDocumentBlockMeta,
-  MacSwitch,
-} from '../utils/markdownRenderer';
-import { ShortcutsModal, ZapIcon } from '../components/ShortcutsModal';
-import { GeminiQuickMenuPopover } from '../components/GeminiQuickMenuPopover';
-import { SettingsPopover } from '../components/SettingsPopover';
-import { FindReplaceBar } from '../components/FindReplaceBar';
-import { SelectionToolbar, SelectionBoxRect } from '../components/SelectionToolbar';
-import { ContextMenuPopover } from '../components/ContextMenuPopover';
-import { SlashCommandMenu, LineHelperChip } from '../components/SlashAndLineHelperPopovers';
-import { TableFloatingToolbar } from '../components/TableFloatingToolbar';
-
-const NATIVE_TA_VALUE =
-  typeof HTMLTextAreaElement !== 'undefined'
-    ? Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')
-    : undefined;
-const NATIVE_TA_SEL_START =
-  typeof HTMLTextAreaElement !== 'undefined'
-    ? Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'selectionStart')
-    : undefined;
-const NATIVE_TA_SEL_END =
-  typeof HTMLTextAreaElement !== 'undefined'
-    ? Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'selectionEnd')
-    : undefined;
-const NATIVE_TA_SET_SEL_RANGE =
-  typeof HTMLTextAreaElement !== 'undefined'
-    ? HTMLTextAreaElement.prototype.setSelectionRange
-    : undefined;
-
+  DEFAULT_SERVER_WORKSPACE_ID,
+  FsaDirectoryHandle,
+  LocalFsWorkspaceProvider,
+  LocalIdbWorkspaceProvider,
+  SERVER_WORKSPACE_DESCRIPTOR,
+  ServerWorkspaceProvider,
+  WorkspaceDescriptor,
+  WorkspaceProvider,
+  clearWorkspaceSessionStorage,
+  createVirtualWorkspaceFromFileList,
+  deleteFsDirectoryHandle,
+  deleteVirtualWorkspaceRecord,
+  getFsDirectoryHandle,
+  getSavedActiveWorkspaceId,
+  getVirtualWorkspaceRecord,
+  isFileSystemAccessSupported,
+  queryDirectoryReadWritePermission,
+  readWorkspaceJson,
+  readWorkspaceString,
+  requestDirectoryReadWritePermission,
+  saveActiveWorkspaceId,
+  saveFsDirectoryHandle,
+  saveRecentWorkspaces,
+  triggerBlobDownload,
+  upsertRecentWorkspace,
+} from '../workspace';
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
+
+export interface FlushDirtyResult {
+  ok: boolean;
+  failedPaths: string[];
+}
 
 export function useWorkspaceSync(state: EditorStateAndPrefs) {
   const {
-    tree,
     setTree,
-    tabs,
+    setExpandedDirs,
     setTabs,
     activeTabPath,
     setActiveTabPath,
@@ -153,6 +72,7 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     docLoadingTimerRef,
     sseConnectedRef,
     lastTreeSigRef,
+    localStorageDebounceTimerRef,
     tabsRef,
     hubTabRef,
     expSplitView,
@@ -169,10 +89,23 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     editorScrollRef,
     readableScrollRef,
     saveDocScrollPosition,
-    localStorageDebounceTimerRef
+    flushScrollPositionsToStorage,
+    reloadScrollPositionsForWorkspace,
+    activeWorkspace,
+    setActiveWorkspace,
+    recentWorkspaces,
+    setRecentWorkspaces,
+    pendingPermissionWorkspace,
+    setPendingPermissionWorkspace,
+    isWorkspaceSwitching,
+    setIsWorkspaceSwitching,
+    workspaceProviderRef,
+    activeWorkspaceIdRef,
+    hydratedWorkspaceIdRef,
   } = state;
 
   const saveSeqByPathRef = useRef<Map<string, number>>(new Map());
+  const isLocalSyncingRef = useRef<boolean>(false);
   const pollInFlightRef = useRef<boolean>(false);
 
   // Snapshot the currently mounted scroll container's scrollTop for the active document before any tab/page switch or auto-save
@@ -212,8 +145,8 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     window.clearTimeout((window as any).__teririToastTimer);
     (window as any).__teririToastTimer = window.setTimeout(() => {
       setToastMessage(null);
-    }, 2200);
-  }, []);
+    }, 2400);
+  }, [setToastMessage]);
 
   // Smooth transition overlay helper when opening or switching to ultra-long documents (>18,000 chars)
   const runWithDocLoadingTransition = useCallback(
@@ -240,17 +173,23 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
         });
       });
     },
-    []
+    [docLoadingTimerRef, setDocLoadingInfo]
   );
 
-  // Load the dedicated Gemini 联动.txt hub file
+  // Load the dedicated Gemini 联动.txt hub file (Server workspace only)
   const loadHubFile = useCallback(async () => {
+    const provider = workspaceProviderRef.current;
+    if (!provider.descriptor.supportsGeminiHub) {
+      setHubTab(null);
+      setIsGeminiHubMode(false);
+      return;
+    }
+    const wsId = provider.descriptor.id;
     try {
-      const res = await fetch(`/api/file?path=${encodeURIComponent(GEMINI_HUB_PATH)}`);
-      if (!res.ok) return;
-      const data = await res.json();
+      const data = await provider.readFile(GEMINI_HUB_PATH);
+      if (activeWorkspaceIdRef.current !== wsId) return;
       const serverContent = typeof data.content === 'string' ? data.content : '';
-      const cached = readDocCache(data.path);
+      const cached = readDocCache(data.path, wsId);
       const { content: contentToUse, shouldWriteBackToServer } = resolveServerFirstContent(
         serverContent,
         data.mtimeMs,
@@ -258,30 +197,36 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
       );
 
       if (shouldWriteBackToServer) {
-        fetch('/api/file', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ path: data.path, content: contentToUse }),
-        })
-          .then(async (postRes) => {
-            if (!postRes.ok) return;
-            const postData = await postRes.json().catch(() => null);
+        provider
+          .writeFile(data.path, contentToUse)
+          .then((postData) => {
+            if (activeWorkspaceIdRef.current !== wsId) return;
             const latestHub = hubTabRef.current;
             if (!latestHub || latestHub.content === contentToUse) {
-              writeDocCache(data.path, contentToUse, {
-                dirty: false,
-                updatedAt: postData?.mtimeMs ?? Date.now(),
-                maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
-              });
+              writeDocCache(
+                data.path,
+                contentToUse,
+                {
+                  dirty: false,
+                  updatedAt: postData.mtimeMs ?? Date.now(),
+                  maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
+                },
+                wsId
+              );
             }
           })
           .catch(() => {});
       } else {
-        writeDocCache(data.path, serverContent, {
-          dirty: false,
-          updatedAt: data.mtimeMs ?? Date.now(),
-          maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
-        });
+        writeDocCache(
+          data.path,
+          serverContent,
+          {
+            dirty: false,
+            updatedAt: data.mtimeMs ?? Date.now(),
+            maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
+          },
+          wsId
+        );
       }
 
       setHubTab({
@@ -294,35 +239,34 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
         historyIndex: 0,
       });
     } catch {
-      // ignore
+      // ignore if hub file is unavailable
     }
-  }, []);
+  }, [workspaceProviderRef, activeWorkspaceIdRef, hubTabRef, setHubTab, setIsGeminiHubMode]);
 
   const saveFileToDisk = useCallback(
-    async (filePath: string, contentToSave: string, showConfirm = false) => {
-      const nextSeq = (saveSeqByPathRef.current.get(filePath) ?? 0) + 1;
-      saveSeqByPathRef.current.set(filePath, nextSeq);
+    async (filePath: string, contentToSave: string, showConfirm = false): Promise<boolean> => {
+      const provider = workspaceProviderRef.current;
+      const wsId = provider.descriptor.id;
+      const seqKey = `${wsId}::${filePath}`;
+      const nextSeq = (saveSeqByPathRef.current.get(seqKey) ?? 0) + 1;
+      saveSeqByPathRef.current.set(seqKey, nextSeq);
 
       const finalContent = contentToSave;
       setSaveState('saving');
-      // Decoupled quota-safe draft write: storage errors never block POST /api/file
-      writeDocCache(filePath, finalContent, { dirty: true });
+      writeDocCache(filePath, finalContent, { dirty: true }, wsId);
 
       try {
-        const res = await fetch('/api/file', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ path: filePath, content: finalContent }),
-        });
-        if (!res.ok) throw new Error('Save failed');
-        const data = await res.json();
+        const data = await provider.writeFile(filePath, finalContent);
 
-        // Ignore stale responses superseded by a newer save request for the same path
-        if (saveSeqByPathRef.current.get(filePath) !== nextSeq) {
-          return;
+        // Ignore stale responses superseded by a newer save request or workspace switch
+        if (
+          saveSeqByPathRef.current.get(seqKey) !== nextSeq ||
+          activeWorkspaceIdRef.current !== wsId
+        ) {
+          return true;
         }
 
-        if (filePath === GEMINI_HUB_PATH) {
+        if (provider.descriptor.supportsGeminiHub && filePath === GEMINI_HUB_PATH) {
           setHubTab((prev) =>
             prev
               ? {
@@ -347,36 +291,55 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
         }
 
         const latestDoc =
-          filePath === GEMINI_HUB_PATH
+          provider.descriptor.supportsGeminiHub && filePath === GEMINI_HUB_PATH
             ? hubTabRef.current
             : tabsRef.current.find((t) => t.path === filePath);
         const hasNewerEdits = latestDoc ? latestDoc.content !== finalContent : false;
 
         if (hasNewerEdits && latestDoc) {
-          writeDocCache(filePath, latestDoc.content, { dirty: true });
+          writeDocCache(filePath, latestDoc.content, { dirty: true }, wsId);
           setSaveState('unsaved');
         } else {
-          writeDocCache(filePath, finalContent, {
-            dirty: false,
-            updatedAt: data.mtimeMs ?? Date.now(),
-            maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
-          });
+          writeDocCache(
+            filePath,
+            finalContent,
+            {
+              dirty: false,
+              updatedAt: data.mtimeMs ?? Date.now(),
+              maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
+            },
+            wsId
+          );
           setSaveState('saved');
           if (showConfirm) {
             showToast(`已保存 ${filePath.split('/').pop() || filePath}`);
           }
         }
+        return true;
       } catch {
-        if (saveSeqByPathRef.current.get(filePath) === nextSeq) {
+        if (
+          saveSeqByPathRef.current.get(seqKey) === nextSeq &&
+          activeWorkspaceIdRef.current === wsId
+        ) {
           setSaveState('unsaved');
-          showToast('保存失败');
+          showToast(`保存失败：${filePath.split('/').pop() || filePath}`);
         }
+        return false;
       }
     },
-    [showToast]
+    [
+      workspaceProviderRef,
+      activeWorkspaceIdRef,
+      hubTabRef,
+      tabsRef,
+      setHubTab,
+      setTabs,
+      setSaveState,
+      showToast,
+    ]
   );
 
-  // Synchronously flush any pending debounced doc cache writes (e.g. on pagehide or before tab switch)
+  // Synchronously flush any pending debounced doc cache writes (e.g. on pagehide or before tab/workspace switch)
   const flushPendingDocCache = useCallback(
     (skipDirtyDocs = false) => {
       const hadPendingDebounce = localStorageDebounceTimerRef.current !== null;
@@ -385,19 +348,27 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
         localStorageDebounceTimerRef.current = null;
       }
 
+      const provider = workspaceProviderRef.current;
+      const wsId = activeWorkspaceIdRef.current;
+
       const hub = hubTabRef.current;
-      if (hub) {
+      if (provider.descriptor.supportsGeminiHub && hub) {
         const isHubDirty = hub.content !== hub.savedContent;
         if (isHubDirty) {
           if (!skipDirtyDocs) {
-            writeDocCache(GEMINI_HUB_PATH, hub.content, { dirty: true });
+            writeDocCache(GEMINI_HUB_PATH, hub.content, { dirty: true }, wsId);
           }
         } else if (hadPendingDebounce && isGeminiHubMode) {
-          writeDocCache(GEMINI_HUB_PATH, hub.content, {
-            dirty: false,
-            updatedAt: hub.mtimeMs ?? Date.now(),
-            maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
-          });
+          writeDocCache(
+            GEMINI_HUB_PATH,
+            hub.content,
+            {
+              dirty: false,
+              updatedAt: hub.mtimeMs ?? Date.now(),
+              maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
+            },
+            wsId
+          );
         }
       }
 
@@ -405,46 +376,92 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
         const isTabDirty = tab.content !== tab.savedContent;
         if (isTabDirty) {
           if (!skipDirtyDocs) {
-            writeDocCache(tab.path, tab.content, { dirty: true });
+            writeDocCache(tab.path, tab.content, { dirty: true }, wsId);
           }
         } else if (hadPendingDebounce && !isGeminiHubMode && tab.path === activeTabPath) {
-          writeDocCache(tab.path, tab.content, {
-            dirty: false,
-            updatedAt: tab.mtimeMs ?? Date.now(),
-            maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
-          });
+          writeDocCache(
+            tab.path,
+            tab.content,
+            {
+              dirty: false,
+              updatedAt: tab.mtimeMs ?? Date.now(),
+              maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
+            },
+            wsId
+          );
         }
       }
     },
-    [activeTabPath, hubTabRef, isGeminiHubMode, localStorageDebounceTimerRef, tabsRef]
+    [
+      activeTabPath,
+      activeWorkspaceIdRef,
+      hubTabRef,
+      isGeminiHubMode,
+      localStorageDebounceTimerRef,
+      tabsRef,
+      workspaceProviderRef,
+    ]
   );
 
-  // Flush any dirty open documents when leaving focus or switching pages/tabs
+  // Flush any dirty open documents when leaving focus or switching pages/tabs/workspaces
   const flushDirtyDocs = useCallback(
-    (showConfirm = false) => {
+    async (showConfirm = false): Promise<FlushDirtyResult> => {
       snapshotCurrentDocScroll();
       // Cancel any pending debounced doc cache timer and flush clean active doc if needed;
       // dirty docs are persisted immediately by saveFileToDisk below.
       flushPendingDocCache(true);
+      const provider = workspaceProviderRef.current;
+      const tasks: { path: string; promise: Promise<boolean> }[] = [];
       const hub = hubTabRef.current;
-      if (hub && hub.content !== hub.savedContent) {
-        saveFileToDisk(GEMINI_HUB_PATH, hub.content, showConfirm);
+      if (
+        provider.descriptor.supportsGeminiHub &&
+        hub &&
+        hub.content !== hub.savedContent
+      ) {
+        tasks.push({
+          path: GEMINI_HUB_PATH,
+          promise: saveFileToDisk(GEMINI_HUB_PATH, hub.content, showConfirm),
+        });
       }
       for (const tab of tabsRef.current) {
         if (tab.content !== tab.savedContent) {
-          saveFileToDisk(tab.path, tab.content, showConfirm);
+          tasks.push({
+            path: tab.path,
+            promise: saveFileToDisk(tab.path, tab.content, showConfirm),
+          });
         }
       }
+
+      if (tasks.length === 0) {
+        return { ok: true, failedPaths: [] };
+      }
+
+      const results = await Promise.all(tasks.map((t) => t.promise));
+      const failedPaths: string[] = [];
+      results.forEach((ok, idx) => {
+        if (!ok) failedPaths.push(tasks[idx].path);
+      });
+      return { ok: failedPaths.length === 0, failedPaths };
     },
-    [flushPendingDocCache, saveFileToDisk, snapshotCurrentDocScroll]
+    [
+      flushPendingDocCache,
+      saveFileToDisk,
+      snapshotCurrentDocScroll,
+      workspaceProviderRef,
+      hubTabRef,
+      tabsRef,
+    ]
   );
 
   const openFile = useCallback(
     async (filePath: string, switchMode = true) => {
+      const provider = workspaceProviderRef.current;
+      const wsId = provider.descriptor.id;
+
       if (switchMode) {
-        flushDirtyDocs(false);
+        void flushDirtyDocs(false);
       }
-      if (filePath === GEMINI_HUB_PATH) {
+      if (provider.descriptor.supportsGeminiHub && filePath === GEMINI_HUB_PATH) {
         await loadHubFile();
         if (switchMode) {
           setSettingsMaximized(false);
@@ -472,21 +489,20 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
             setDocLoadingInfo({
               active: true,
               title: `正在读取「${fileName}」`,
-              subtitle: '正在同步本地工作区文档与排版引擎...',
+              subtitle: '正在同步工作区文档与排版引擎...',
             });
           }, 45)
         : null;
 
       try {
-        const res = await fetch(`/api/file?path=${encodeURIComponent(filePath)}`);
+        const data = await provider.readFile(filePath);
         if (slowFetchTimer) window.clearTimeout(slowFetchTimer);
-        if (!res.ok) {
+        if (activeWorkspaceIdRef.current !== wsId) {
           if (loadingShown) setDocLoadingInfo(null);
           return;
         }
-        const data = await res.json();
         const serverContent = typeof data.content === 'string' ? data.content : '';
-        const cached = readDocCache(data.path);
+        const cached = readDocCache(data.path, wsId);
         const { content: contentToUse, shouldWriteBackToServer } = resolveServerFirstContent(
           serverContent,
           data.mtimeMs,
@@ -494,30 +510,36 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
         );
 
         if (shouldWriteBackToServer) {
-          fetch('/api/file', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ path: data.path, content: contentToUse }),
-          })
-            .then(async (postRes) => {
-              if (!postRes.ok) return;
-              const postData = await postRes.json().catch(() => null);
+          provider
+            .writeFile(data.path, contentToUse)
+            .then((postData) => {
+              if (activeWorkspaceIdRef.current !== wsId) return;
               const latestTab = tabsRef.current.find((t) => t.path === data.path);
               if (!latestTab || latestTab.content === contentToUse) {
-                writeDocCache(data.path, contentToUse, {
-                  dirty: false,
-                  updatedAt: postData?.mtimeMs ?? Date.now(),
-                  maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
-                });
+                writeDocCache(
+                  data.path,
+                  contentToUse,
+                  {
+                    dirty: false,
+                    updatedAt: postData.mtimeMs ?? Date.now(),
+                    maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
+                  },
+                  wsId
+                );
               }
             })
             .catch(() => {});
         } else {
-          writeDocCache(data.path, serverContent, {
-            dirty: false,
-            updatedAt: data.mtimeMs ?? Date.now(),
-            maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
-          });
+          writeDocCache(
+            data.path,
+            serverContent,
+            {
+              dirty: false,
+              updatedAt: data.mtimeMs ?? Date.now(),
+              maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
+            },
+            wsId
+          );
         }
 
         const newTab: OpenFileTab = {
@@ -572,7 +594,108 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
         showToast('读取文件失败');
       }
     },
-    [loadHubFile, showToast, runWithDocLoadingTransition, flushDirtyDocs]
+    [
+      workspaceProviderRef,
+      activeWorkspaceIdRef,
+      tabsRef,
+      loadHubFile,
+      showToast,
+      runWithDocLoadingTransition,
+      flushDirtyDocs,
+      setSettingsMaximized,
+      setIsGeminiHubMode,
+      setActiveTabPath,
+      setDocLoadingInfo,
+      setTabs,
+      docLoadingTimerRef,
+    ]
+  );
+
+  // Helper to find the first regular file in a FileNode tree recursively
+  const findFirstFileInTree = useCallback(
+    (nodes: FileNode[], skipHub: boolean): FileNode | null => {
+      for (const n of nodes) {
+        if (n.type === 'file' && (!skipHub || n.path !== GEMINI_HUB_PATH)) {
+          return n;
+        }
+      }
+      for (const n of nodes) {
+        if (n.type === 'directory' && n.children?.length) {
+          const found = findFirstFileInTree(n.children, skipHub);
+          if (found) return found;
+        }
+      }
+      return null;
+    },
+    []
+  );
+
+  const syncOpenCleanTabsWithMtimes = useCallback(
+    async (
+      provider: WorkspaceProvider,
+      mtimes: Record<string, { mtimeMs: number; size: number }>
+    ) => {
+      const wsId = provider.descriptor.id;
+      for (const tab of tabsRef.current) {
+        if (activeWorkspaceIdRef.current !== wsId) return;
+        const diskMeta = mtimes[tab.path];
+        if (!diskMeta || diskMeta.mtimeMs <= tab.mtimeMs + 150) continue;
+
+        if (tab.content !== tab.savedContent) {
+          showToast(`⚠️ 外部已更新 ${tab.name}，当前保留未保存编辑`);
+          continue;
+        }
+
+        try {
+          const fileData = await provider.readFile(tab.path);
+          if (activeWorkspaceIdRef.current !== wsId) return;
+          if (typeof fileData.content === 'string' && fileData.content !== tab.content) {
+            writeDocCache(
+              tab.path,
+              fileData.content,
+              {
+                dirty: false,
+                updatedAt: fileData.mtimeMs ?? Date.now(),
+                maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
+              },
+              wsId
+            );
+            setTabs((prev) =>
+              prev.map((t) =>
+                t.path === tab.path && t.content === t.savedContent
+                  ? {
+                      ...t,
+                      content: fileData.content,
+                      savedContent: fileData.content,
+                      mtimeMs: fileData.mtimeMs,
+                      history: [
+                        ...t.history.slice(0, t.historyIndex + 1),
+                        {
+                          content: fileData.content,
+                          selectionStart: 0,
+                          selectionEnd: 0,
+                        },
+                      ],
+                      historyIndex: t.historyIndex + 1,
+                    }
+                  : t
+              )
+            );
+            setSaveState('synced');
+            showToast(`⚡ 已同步外部更改：${tab.name}`);
+          } else {
+            setTabs((prev) =>
+              prev.map((t) =>
+                t.path === tab.path ? { ...t, mtimeMs: fileData.mtimeMs } : t
+              )
+            );
+          }
+        } catch {
+          // ignore read error for deleted/moved file
+        }
+      }
+    },
+    [tabsRef, activeWorkspaceIdRef, setTabs, setSaveState, showToast]
   );
 
   // Track recently visited files (persisted in localStorage) for Command Palette priority sorting
@@ -607,34 +730,29 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
   );
 
   const fetchTree = useCallback(
-    async (restoreSavedSession = false) => {
+    async (restoreSavedSession = false, syncOpenCleanTabs = false) => {
+      const provider = workspaceProviderRef.current;
+      const wsId = provider.descriptor.id;
       try {
-        const res = await fetch(`/api/files?t=${Date.now()}`, { cache: 'no-store' });
-        if (!res.ok) return;
-        let data = await res.json();
-        let mtimesMap: Record<string, { mtimeMs: number; size: number }> = data.mtimes || {};
+        let data = await provider.listTree();
+        if (activeWorkspaceIdRef.current !== wsId) return;
+        let mtimesMap = data.mtimes || {};
 
-        // Automatic localStorage -> Server recovery ONLY on initial session boot (restoreSavedSession === true)
-        // so moved/renamed files are never resurrected from stale localStorage keys during routine refreshes!
-        if (restoreSavedSession) {
-          let deletedPaths: string[] = [];
-          try {
-            const rawDel = localStorage.getItem('teriri_deleted_paths');
-            if (rawDel) deletedPaths = JSON.parse(rawDel);
-          } catch {
-            // ignore
-          }
+        // Automatic localStorage -> Server recovery ONLY on initial server session boot
+        if (restoreSavedSession && provider.descriptor.kind === 'server') {
+          const deletedPaths = readWorkspaceJson<string[]>(wsId, 'deleted_paths', []);
           const deletedSet = new Set(deletedPaths);
-          const cachePrefix = "teriri_doc_cache:/TeRiRi's Home/";
+          const nsPrefix = getDocCacheNamespacePrefix(wsId);
+          const cachePrefix = `${nsPrefix}${provider.descriptor.rootPath}/`;
           let recoveredAnyFile = false;
 
           try {
             for (let i = 0; i < localStorage.length; i++) {
               const key = localStorage.key(i);
               if (!key || !key.startsWith(cachePrefix)) continue;
-              const cachedPath = key.slice('teriri_doc_cache:'.length);
+              const cachedPath = key.slice(nsPrefix.length);
               if (cachedPath === GEMINI_HUB_PATH || deletedSet.has(cachedPath)) continue;
-              const cachedEntry = readDocCache(cachedPath);
+              const cachedEntry = readDocCache(cachedPath, wsId);
               const cachedContent = cachedEntry?.content ?? '';
               if (!cachedContent || cachedContent.trim().length === 0) continue;
 
@@ -652,25 +770,23 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
 
               if (!diskMeta || isIssuesFirstRecovery) {
                 try {
-                  const postRes = await fetch('/api/file', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ path: cachedPath, content: cachedContent }),
-                  });
-                  if (postRes.ok) {
-                    recoveredAnyFile = true;
-                    const postData = await postRes.json().catch(() => null);
-                    writeDocCache(cachedPath, cachedContent, {
+                  const postData = await provider.writeFile(cachedPath, cachedContent);
+                  recoveredAnyFile = true;
+                  writeDocCache(
+                    cachedPath,
+                    cachedContent,
+                    {
                       dirty: false,
-                      updatedAt: postData?.mtimeMs ?? Date.now(),
+                      updatedAt: postData.mtimeMs ?? Date.now(),
                       maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
-                    });
-                    if (isIssuesFirstRecovery) {
-                      try {
-                        localStorage.setItem('teriri_issues_recovered_v1', '1');
-                      } catch {
-                        // ignore
-                      }
+                    },
+                    wsId
+                  );
+                  if (isIssuesFirstRecovery) {
+                    try {
+                      localStorage.setItem('teriri_issues_recovered_v1', '1');
+                    } catch {
+                      // ignore
                     }
                   }
                 } catch {
@@ -683,44 +799,41 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
           }
 
           if (recoveredAnyFile) {
-            const refreshed = await fetch(`/api/files?t=${Date.now()}`, { cache: 'no-store' });
-            if (refreshed.ok) {
-              data = await refreshed.json();
-              mtimesMap = data.mtimes || {};
-            }
+            data = await provider.listTree();
+            if (activeWorkspaceIdRef.current !== wsId) return;
+            mtimesMap = data.mtimes || {};
           }
         }
 
         lastTreeSigRef.current = JSON.stringify(mtimesMap);
         setTree(data.tree || []);
 
+        if (syncOpenCleanTabs) {
+          await syncOpenCleanTabsWithMtimes(provider, mtimesMap);
+        }
+
         if (restoreSavedSession) {
-          if (!data.isProduction || mtimesMap[GEMINI_HUB_PATH]) {
+          if (
+            provider.descriptor.supportsGeminiHub &&
+            (!data.isProduction || mtimesMap[GEMINI_HUB_PATH])
+          ) {
             loadHubFile();
           } else {
+            setHubTab(null);
             setIsGeminiHubMode(false);
           }
         }
 
         if (restoreSavedSession && data.tree?.length > 0) {
-          let savedPaths: string[] = [];
-          try {
-            const raw = localStorage.getItem('teriri_open_tab_paths');
-            if (raw) savedPaths = JSON.parse(raw);
-          } catch {
-            // ignore
-          }
+          const savedPaths = readWorkspaceJson<string[]>(wsId, 'open_tab_paths', []);
           const validSavedPaths = savedPaths.filter(
-            (p) => p !== GEMINI_HUB_PATH && mtimesMap[p]
+            (p) =>
+              (!provider.descriptor.supportsGeminiHub || p !== GEMINI_HUB_PATH) &&
+              Boolean(mtimesMap[p])
           );
 
           if (validSavedPaths.length > 0) {
-            let savedActive: string | null = null;
-            try {
-              savedActive = localStorage.getItem('teriri_active_tab_path');
-            } catch {
-              // ignore
-            }
+            const savedActive = readWorkspaceString(wsId, 'active_tab_path', '');
             const activeMeta = savedActive ? mtimesMap[savedActive] : mtimesMap[validSavedPaths[0]];
             if (activeMeta && activeMeta.size >= 24000) {
               const activeName = (savedActive || validSavedPaths[0]).split('/').pop() || '文档';
@@ -733,39 +846,46 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
             const tabResults = await Promise.all(
               validSavedPaths.map(async (p): Promise<OpenFileTab | null> => {
                 try {
-                  const fRes = await fetch(`/api/file?path=${encodeURIComponent(p)}`);
-                  if (!fRes.ok) return null;
-                  const fData = await fRes.json();
+                  const fData = await provider.readFile(p);
+                  if (activeWorkspaceIdRef.current !== wsId) {
+                    return null;
+                  }
                   const serverContent = typeof fData.content === 'string' ? fData.content : '';
-                  const cached = readDocCache(fData.path);
+                  const cached = readDocCache(fData.path, wsId);
                   const { content: contentToUse, shouldWriteBackToServer } =
                     resolveServerFirstContent(serverContent, fData.mtimeMs, cached);
 
                   if (shouldWriteBackToServer) {
-                    fetch('/api/file', {
-                      method: 'POST',
-                      headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({ path: fData.path, content: contentToUse }),
-                    })
-                      .then(async (postRes) => {
-                        if (!postRes.ok) return;
-                        const postData = await postRes.json().catch(() => null);
+                    provider
+                      .writeFile(fData.path, contentToUse)
+                      .then((postData) => {
+                        if (activeWorkspaceIdRef.current !== wsId) return;
                         const latestTab = tabsRef.current.find((t) => t.path === fData.path);
                         if (!latestTab || latestTab.content === contentToUse) {
-                          writeDocCache(fData.path, contentToUse, {
-                            dirty: false,
-                            updatedAt: postData?.mtimeMs ?? Date.now(),
-                            maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
-                          });
+                          writeDocCache(
+                            fData.path,
+                            contentToUse,
+                            {
+                              dirty: false,
+                              updatedAt: postData.mtimeMs ?? Date.now(),
+                              maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
+                            },
+                            wsId
+                          );
                         }
                       })
                       .catch(() => {});
                   } else {
-                    writeDocCache(fData.path, serverContent, {
-                      dirty: false,
-                      updatedAt: fData.mtimeMs ?? Date.now(),
-                      maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
-                    });
+                    writeDocCache(
+                      fData.path,
+                      serverContent,
+                      {
+                        dirty: false,
+                        updatedAt: fData.mtimeMs ?? Date.now(),
+                        maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
+                      },
+                      wsId
+                    );
                   }
 
                   return {
@@ -782,6 +902,10 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
                 }
               })
             );
+            if (activeWorkspaceIdRef.current !== wsId) {
+              setDocLoadingInfo(null);
+              return;
+            }
             const loadedTabs = tabResults.filter((tab): tab is OpenFileTab => tab !== null);
             if (loadedTabs.length > 0) {
               setTabs(loadedTabs);
@@ -790,6 +914,7 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
               } else {
                 setActiveTabPath(loadedTabs[0].path);
               }
+              hydratedWorkspaceIdRef.current = wsId;
               window.setTimeout(() => {
                 setDocLoadingInfo(null);
               }, 160);
@@ -798,11 +923,11 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
             setDocLoadingInfo(null);
           }
 
-          const homeNode = data.tree[0];
-          const firstNormalFile =
-            homeNode.children?.find(
-              (c: FileNode) => c.type === 'file' && c.path !== GEMINI_HUB_PATH
-            ) || data.tree.find((c: FileNode) => c.type === 'file');
+          const firstNormalFile = findFirstFileInTree(
+            data.tree,
+            provider.descriptor.supportsGeminiHub
+          );
+          hydratedWorkspaceIdRef.current = wsId;
           if (firstNormalFile) {
             let isGeminiHubStored: string | null = null;
             try {
@@ -810,26 +935,373 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
             } catch {
               // ignore
             }
-            openFile(
-              firstNormalFile.path,
-              Boolean(data.isProduction) || !isGeminiHubStored
-            );
+            const shouldSwitch =
+              !provider.descriptor.supportsGeminiHub ||
+              Boolean(data.isProduction) ||
+              isGeminiHubStored !== 'true';
+            openFile(firstNormalFile.path, shouldSwitch);
+          } else {
+            setTabs([]);
+            setActiveTabPath('');
           }
+        } else if (restoreSavedSession) {
+          hydratedWorkspaceIdRef.current = wsId;
         }
       } catch {
         setDocLoadingInfo(null);
+        if (restoreSavedSession) {
+          hydratedWorkspaceIdRef.current = wsId;
+        }
       }
     },
-    [openFile, loadHubFile, setIsGeminiHubMode]
+    [
+      workspaceProviderRef,
+      activeWorkspaceIdRef,
+      hydratedWorkspaceIdRef,
+      lastTreeSigRef,
+      tabsRef,
+      setTree,
+      setHubTab,
+      setIsGeminiHubMode,
+      setDocLoadingInfo,
+      setTabs,
+      setActiveTabPath,
+      loadHubFile,
+      openFile,
+      findFirstFileInTree,
+      syncOpenCleanTabsWithMtimes,
+    ]
   );
 
-  useEffect(() => {
-    fetchTree(true);
-  }, [fetchTree]);
+  // Unified workspace mount & switch routine
+  const mountWorkspaceProvider = useCallback(
+    async (
+      nextProvider: WorkspaceProvider,
+      options?: { skipFlush?: boolean; toastMessage?: string }
+    ): Promise<boolean> => {
+      if (isWorkspaceSwitching) return false;
+      setIsWorkspaceSwitching(true);
 
-  // Real-time <30ms Server-Sent Events (SSE) Hot-Reload for text-only tasks!
+      try {
+        const prevWsId = activeWorkspaceIdRef.current;
+
+        if (!options?.skipFlush) {
+          const flushResult = await flushDirtyDocs(false);
+          if (!flushResult.ok) {
+            showToast(
+              `切换已中止：${flushResult.failedPaths
+                .map((p) => p.split('/').pop() || p)
+                .join('、')} 保存失败`
+            );
+            return false;
+          }
+          flushScrollPositionsToStorage(prevWsId);
+        }
+
+        if (localStorageDebounceTimerRef.current) {
+          window.clearTimeout(localStorageDebounceTimerRef.current);
+          localStorageDebounceTimerRef.current = null;
+        }
+
+        const nextDescriptor = nextProvider.descriptor;
+        const nextWsId = nextDescriptor.id;
+
+        // Pause persistence effects until the new workspace is hydrated
+        hydratedWorkspaceIdRef.current = '';
+        workspaceProviderRef.current = nextProvider;
+        activeWorkspaceIdRef.current = nextWsId;
+        saveActiveWorkspaceId(nextWsId);
+
+        setTabs([]);
+        setActiveTabPath('');
+        setTree([]);
+        lastTreeSigRef.current = '';
+        setSaveState('saved');
+
+        if (!nextDescriptor.supportsGeminiHub) {
+          setHubTab(null);
+          setIsGeminiHubMode(false);
+        }
+
+        const restoredExpanded = readWorkspaceJson<Record<string, boolean>>(
+          nextWsId,
+          'expanded_dirs',
+          { [nextDescriptor.rootPath]: true }
+        );
+        setExpandedDirs({ ...restoredExpanded, [nextDescriptor.rootPath]: true });
+        reloadScrollPositionsForWorkspace(nextWsId);
+
+        setActiveWorkspace(nextDescriptor);
+        if (nextDescriptor.id !== DEFAULT_SERVER_WORKSPACE_ID) {
+          setRecentWorkspaces((prev) => upsertRecentWorkspace(prev, nextDescriptor));
+        }
+        setPendingPermissionWorkspace((prev) =>
+          prev && prev.descriptor.id === nextWsId ? null : prev
+        );
+
+        await fetchTree(true);
+        if (options?.toastMessage) {
+          showToast(options.toastMessage);
+        }
+        return true;
+      } catch {
+        showToast('切换工作区失败');
+        return false;
+      } finally {
+        setIsWorkspaceSwitching(false);
+      }
+    },
+    [
+      isWorkspaceSwitching,
+      setIsWorkspaceSwitching,
+      activeWorkspaceIdRef,
+      hydratedWorkspaceIdRef,
+      workspaceProviderRef,
+      localStorageDebounceTimerRef,
+      lastTreeSigRef,
+      flushDirtyDocs,
+      flushScrollPositionsToStorage,
+      reloadScrollPositionsForWorkspace,
+      setTabs,
+      setActiveTabPath,
+      setTree,
+      setSaveState,
+      setHubTab,
+      setIsGeminiHubMode,
+      setExpandedDirs,
+      setActiveWorkspace,
+      setRecentWorkspaces,
+      setPendingPermissionWorkspace,
+      fetchTree,
+      showToast,
+    ]
+  );
+
+  // Initial boot: restore last active workspace (Server, FSA Local with permission check, or IDB Compatibility)
+  const bootInitializedRef = useRef(false);
   useEffect(() => {
-    let es: EventSource | null = null;
+    if (bootInitializedRef.current) return;
+    bootInitializedRef.current = true;
+
+    const boot = async () => {
+      const savedId = getSavedActiveWorkspaceId();
+      if (!savedId || savedId === DEFAULT_SERVER_WORKSPACE_ID) {
+        await fetchTree(true);
+        return;
+      }
+
+      if (savedId.startsWith('local-fs:')) {
+        const stored = await getFsDirectoryHandle(savedId);
+        if (stored && stored.handle) {
+          const perm = await queryDirectoryReadWritePermission(stored.handle);
+          const provider = new LocalFsWorkspaceProvider(stored.handle, stored.id);
+          if (perm === 'granted') {
+            await mountWorkspaceProvider(provider, { skipFlush: true });
+            return;
+          }
+          // Keep pending permission banner ready while loading default server workspace cleanly
+          setPendingPermissionWorkspace({
+            descriptor: provider.descriptor,
+            handle: stored.handle,
+            permissionState: perm,
+          });
+        }
+        await fetchTree(true);
+        return;
+      }
+
+      if (savedId.startsWith('local-idb:')) {
+        const stored = await getVirtualWorkspaceRecord(savedId);
+        if (stored) {
+          const provider = new LocalIdbWorkspaceProvider(stored);
+          await mountWorkspaceProvider(provider, { skipFlush: true });
+          return;
+        }
+      }
+
+      saveActiveWorkspaceId(DEFAULT_SERVER_WORKSPACE_ID);
+      await fetchTree(true);
+    };
+
+    void boot();
+  }, [fetchTree, mountWorkspaceProvider, setPendingPermissionWorkspace]);
+
+  const switchToServerWorkspace = useCallback(async () => {
+    if (activeWorkspaceIdRef.current === DEFAULT_SERVER_WORKSPACE_ID) return true;
+    const provider = new ServerWorkspaceProvider();
+    return mountWorkspaceProvider(provider, {
+      toastMessage: `已切换至 AI Studio 服务端工作区（${SERVER_WORKSPACE_DESCRIPTOR.name}）`,
+    });
+  }, [activeWorkspaceIdRef, mountWorkspaceProvider]);
+
+  const openLocalDirectoryPicker = useCallback(async () => {
+    if (!isFileSystemAccessSupported()) {
+      showToast('当前浏览器不支持原生目录直连，请使用兼容模式导入');
+      return false;
+    }
+    try {
+      const picker = (
+        window as unknown as {
+          showDirectoryPicker: (opts?: { mode?: 'read' | 'readwrite' }) => Promise<FsaDirectoryHandle>;
+        }
+      ).showDirectoryPicker;
+      const handle = await picker({ mode: 'readwrite' });
+      const existing = recentWorkspaces.find(
+        (w) => w.kind === 'local-fs' && w.name === handle.name
+      );
+      const provider = new LocalFsWorkspaceProvider(handle, existing?.id);
+      await saveFsDirectoryHandle({
+        id: provider.descriptor.id,
+        name: provider.descriptor.name,
+        handle,
+        lastOpenedAt: Date.now(),
+      });
+      return await mountWorkspaceProvider(provider, {
+        toastMessage: `已挂载本地文件夹「${provider.descriptor.name}」`,
+      });
+    } catch (err: any) {
+      if (err?.name === 'AbortError') return false;
+      showToast('打开本地文件夹失败，请检查浏览器目录权限');
+      return false;
+    }
+  }, [recentWorkspaces, mountWorkspaceProvider, showToast]);
+
+  const importLocalDirectoryFallback = useCallback(
+    async (files: FileList | null) => {
+      if (!files || files.length === 0) return false;
+      try {
+        const record = await createVirtualWorkspaceFromFileList(files);
+        const fileCount = Object.keys(record.files).length;
+        if (fileCount === 0) {
+          showToast('所选目录中未发现可编辑的 Markdown 或文本文件');
+          return false;
+        }
+        const provider = new LocalIdbWorkspaceProvider(record);
+        return await mountWorkspaceProvider(provider, {
+          toastMessage: `已导入「${record.name}」（共 ${fileCount} 个文档 · 兼容模式）`,
+        });
+      } catch {
+        showToast('导入本地目录失败');
+        return false;
+      }
+    },
+    [mountWorkspaceProvider, showToast]
+  );
+
+  const switchToRecentWorkspace = useCallback(
+    async (descriptor: WorkspaceDescriptor) => {
+      if (descriptor.id === activeWorkspaceIdRef.current) return true;
+
+      if (descriptor.kind === 'server') {
+        return switchToServerWorkspace();
+      }
+
+      if (descriptor.kind === 'local-fs') {
+        const stored = await getFsDirectoryHandle(descriptor.id);
+        if (!stored?.handle) {
+          showToast('未找到该本地目录句柄，请重新打开本地文件夹');
+          return false;
+        }
+        let perm = await queryDirectoryReadWritePermission(stored.handle);
+        if (perm !== 'granted') {
+          perm = await requestDirectoryReadWritePermission(stored.handle);
+        }
+        if (perm !== 'granted') {
+          showToast('未获得本地文件夹读写权限');
+          return false;
+        }
+        const provider = new LocalFsWorkspaceProvider(stored.handle, stored.id);
+        return mountWorkspaceProvider(provider, {
+          toastMessage: `已切换至本地文件夹「${provider.descriptor.name}」`,
+        });
+      }
+
+      if (descriptor.kind === 'local-idb') {
+        const stored = await getVirtualWorkspaceRecord(descriptor.id);
+        if (!stored) {
+          showToast('未找到该兼容模式工作区数据');
+          return false;
+        }
+        const provider = new LocalIdbWorkspaceProvider(stored);
+        return mountWorkspaceProvider(provider, {
+          toastMessage: `已切换至「${provider.descriptor.name}」（兼容模式）`,
+        });
+      }
+
+      return false;
+    },
+    [activeWorkspaceIdRef, switchToServerWorkspace, mountWorkspaceProvider, showToast]
+  );
+
+  const resumePendingLocalWorkspace = useCallback(async () => {
+    if (!pendingPermissionWorkspace) return false;
+    const perm = await requestDirectoryReadWritePermission(pendingPermissionWorkspace.handle);
+    if (perm !== 'granted') {
+      showToast('本地目录读写权限未授予');
+      return false;
+    }
+    const provider = new LocalFsWorkspaceProvider(
+      pendingPermissionWorkspace.handle,
+      pendingPermissionWorkspace.descriptor.id
+    );
+    return mountWorkspaceProvider(provider, {
+      toastMessage: `已恢复本地文件夹「${provider.descriptor.name}」读写权限`,
+    });
+  }, [pendingPermissionWorkspace, mountWorkspaceProvider, showToast]);
+
+  const removeRecentWorkspace = useCallback(
+    async (workspaceId: string) => {
+      if (workspaceId === DEFAULT_SERVER_WORKSPACE_ID) return;
+      if (activeWorkspaceIdRef.current === workspaceId) {
+        const switched = await switchToServerWorkspace();
+        if (!switched) return;
+      }
+      setRecentWorkspaces((prev) => {
+        const next = prev.filter((w) => w.id !== workspaceId);
+        saveRecentWorkspaces(next);
+        return next;
+      });
+      setPendingPermissionWorkspace((prev) =>
+        prev && prev.descriptor.id === workspaceId ? null : prev
+      );
+      await deleteFsDirectoryHandle(workspaceId);
+      await deleteVirtualWorkspaceRecord(workspaceId);
+      clearWorkspaceSessionStorage(workspaceId);
+      showToast('已从最近工作区移除');
+    },
+    [
+      activeWorkspaceIdRef,
+      switchToServerWorkspace,
+      setRecentWorkspaces,
+      setPendingPermissionWorkspace,
+      showToast,
+    ]
+  );
+
+  const exportWorkspaceZip = useCallback(
+    async (targetPath?: string) => {
+      try {
+        await flushDirtyDocs(false);
+        const provider = workspaceProviderRef.current;
+        showToast('正在打包 ZIP 压缩包...');
+        const { blob, filename } = await provider.exportArchive(targetPath);
+        triggerBlobDownload(blob, filename);
+        showToast(`已导出 ${filename}`);
+      } catch {
+        showToast('导出 ZIP 失败');
+      }
+    },
+    [flushDirtyDocs, workspaceProviderRef, showToast]
+  );
+
+  // Real-time Server-Sent Events (SSE) Hot-Reload (only active when provider supports live reload!)
+  useEffect(() => {
+    const provider = workspaceProviderRef.current;
+    if (!activeWorkspace.supportsLiveReload || provider.descriptor.id !== activeWorkspace.id) {
+      sseConnectedRef.current = false;
+      return;
+    }
+    const wsId = activeWorkspace.id;
     let sseTreeRefreshTimer: number | null = null;
     const scheduleTreeRefresh = () => {
       if (sseTreeRefreshTimer !== null) {
@@ -840,132 +1312,152 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
         fetchTree(false);
       }, 1000);
     };
-    try {
-      es = new EventSource('/api/hot-reload');
-      es.onopen = () => {
-        sseConnectedRef.current = true;
-      };
-      es.onerror = () => {
-        sseConnectedRef.current = false;
-      };
-      es.onmessage = (event) => {
-        try {
-          const payload = JSON.parse(event.data);
-          if (payload.type === 'connected') {
-            sseConnectedRef.current = true;
-            return;
-          }
-          if (
-            payload.type !== 'file-updated' &&
-            payload.event !== 'file-updated' &&
-            payload.type !== 'change'
-          ) {
-            return;
-          }
-          sseConnectedRef.current = true;
-          const updatedPath: string = payload.path;
-          const updatedContent: unknown = payload.content;
-          const updatedMtime: number = payload.mtimeMs || Date.now();
 
-          if (updatedPath === GEMINI_HUB_PATH) {
-            const currentHub = hubTabRef.current;
-            if (
-              currentHub &&
-              typeof updatedContent === 'string' &&
-              updatedContent !== currentHub.content
-            ) {
-              if (currentHub.content !== currentHub.savedContent) {
-                showToast('⚠️ 外部已更新 Gemini 联动.txt，当前保留未保存编辑');
-              } else {
-                writeDocCache(GEMINI_HUB_PATH, updatedContent, {
-                  dirty: false,
-                  updatedAt: updatedMtime,
-                  maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
-                });
-                setHubTab((prev) =>
-                  prev && prev.content === prev.savedContent
-                    ? {
-                        ...prev,
-                        content: updatedContent,
-                        savedContent: updatedContent,
-                        mtimeMs: updatedMtime,
-                        history: [
-                          ...prev.history.slice(0, prev.historyIndex + 1),
-                          { content: updatedContent, selectionStart: 0, selectionEnd: 0 },
-                        ],
-                        historyIndex: prev.historyIndex + 1,
-                      }
-                    : prev
-                );
-                setSaveState('synced');
-                showToast('⚡ 热重载：Gemini 已在联动空间写入新回答');
-              }
-            }
+    const unsubscribe = provider.subscribeChanges((event) => {
+      if (activeWorkspaceIdRef.current !== wsId) return;
+      if (event.type === 'connected') {
+        sseConnectedRef.current = true;
+        return;
+      }
+      if (event.type === 'disconnected') {
+        sseConnectedRef.current = false;
+        return;
+      }
+      if (event.type !== 'file-updated' || !event.path) return;
+
+      sseConnectedRef.current = true;
+      const updatedPath = event.path;
+      const updatedContent = event.content;
+      const updatedMtime = event.mtimeMs || Date.now();
+
+      if (activeWorkspace.supportsGeminiHub && updatedPath === GEMINI_HUB_PATH) {
+        const currentHub = hubTabRef.current;
+        if (
+          currentHub &&
+          typeof updatedContent === 'string' &&
+          updatedContent !== currentHub.content
+        ) {
+          if (currentHub.content !== currentHub.savedContent) {
+            showToast('⚠️ 外部已更新 Gemini 联动.txt，当前保留未保存编辑');
           } else {
-            const targetTab = tabsRef.current.find((t) => t.path === updatedPath);
-            if (
-              targetTab &&
-              typeof updatedContent === 'string' &&
-              updatedContent !== targetTab.content
-            ) {
-              if (targetTab.content !== targetTab.savedContent) {
-                showToast(`⚠️ 外部已更新 ${targetTab.name}，当前保留未保存编辑`);
-              } else {
-                writeDocCache(updatedPath, updatedContent, {
-                  dirty: false,
-                  updatedAt: updatedMtime,
-                  maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
-                });
-                setTabs((prev) =>
-                  prev.map((t) =>
-                    t.path === updatedPath && t.content === t.savedContent
-                      ? {
-                          ...t,
-                          content: updatedContent,
-                          savedContent: updatedContent,
-                          mtimeMs: updatedMtime,
-                          history: [
-                            ...t.history.slice(0, t.historyIndex + 1),
-                            { content: updatedContent, selectionStart: 0, selectionEnd: 0 },
-                          ],
-                          historyIndex: t.historyIndex + 1,
-                        }
-                      : t
-                  )
-                );
-                setSaveState('synced');
-                showToast(`⚡ 热重载：已实时同步 ${targetTab.name}`);
-              }
-            }
-            scheduleTreeRefresh();
+            writeDocCache(
+              GEMINI_HUB_PATH,
+              updatedContent,
+              {
+                dirty: false,
+                updatedAt: updatedMtime,
+                maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
+              },
+              wsId
+            );
+            setHubTab((prev) =>
+              prev && prev.content === prev.savedContent
+                ? {
+                    ...prev,
+                    content: updatedContent,
+                    savedContent: updatedContent,
+                    mtimeMs: updatedMtime,
+                    history: [
+                      ...prev.history.slice(0, prev.historyIndex + 1),
+                      { content: updatedContent, selectionStart: 0, selectionEnd: 0 },
+                    ],
+                    historyIndex: prev.historyIndex + 1,
+                  }
+                : prev
+            );
+            setSaveState('synced');
+            showToast('⚡ 热重载：Gemini 已在联动空间写入新回答');
           }
-        } catch {
-          // ignore malformed SSE
         }
-      };
-    } catch {
-      sseConnectedRef.current = false;
-    }
+      } else {
+        const targetTab = tabsRef.current.find((t) => t.path === updatedPath);
+        if (
+          targetTab &&
+          typeof updatedContent === 'string' &&
+          updatedContent !== targetTab.content
+        ) {
+          if (targetTab.content !== targetTab.savedContent) {
+            showToast(`⚠️ 外部已更新 ${targetTab.name}，当前保留未保存编辑`);
+          } else {
+            writeDocCache(
+              updatedPath,
+              updatedContent,
+              {
+                dirty: false,
+                updatedAt: updatedMtime,
+                maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
+              },
+              wsId
+            );
+            setTabs((prev) =>
+              prev.map((t) =>
+                t.path === updatedPath && t.content === t.savedContent
+                  ? {
+                      ...t,
+                      content: updatedContent,
+                      savedContent: updatedContent,
+                      mtimeMs: updatedMtime,
+                      history: [
+                        ...t.history.slice(0, t.historyIndex + 1),
+                        { content: updatedContent, selectionStart: 0, selectionEnd: 0 },
+                      ],
+                      historyIndex: t.historyIndex + 1,
+                    }
+                  : t
+              )
+            );
+            setSaveState('synced');
+            showToast(`⚡ 热重载：已实时同步 ${targetTab.name}`);
+          }
+        }
+        scheduleTreeRefresh();
+      }
+    });
+
     return () => {
       if (sseTreeRefreshTimer !== null) {
         window.clearTimeout(sseTreeRefreshTimer);
         sseTreeRefreshTimer = null;
       }
       sseConnectedRef.current = false;
-      es?.close();
+      unsubscribe();
     };
-  }, [fetchTree, showToast]);
+  }, [
+    activeWorkspace.id,
+    activeWorkspace.supportsLiveReload,
+    activeWorkspace.supportsGeminiHub,
+    workspaceProviderRef,
+    activeWorkspaceIdRef,
+    sseConnectedRef,
+    hubTabRef,
+    tabsRef,
+    setHubTab,
+    setTabs,
+    setSaveState,
+    fetchTree,
+    showToast,
+  ]);
 
-  // Fallback background sync polling (Paused automatically when SSE hot-reload stream is active or page is hidden!)
+  // Fallback background sync polling for server workspace (Paused when SSE is active or page is hidden)
   useEffect(() => {
+    if (activeWorkspace.kind !== 'server') return;
+    const wsId = activeWorkspace.id;
+
     const runFallbackPoll = async () => {
-      if (sseConnectedRef.current || document.hidden || pollInFlightRef.current) return;
+      if (
+        sseConnectedRef.current ||
+        document.hidden ||
+        pollInFlightRef.current ||
+        activeWorkspaceIdRef.current !== wsId
+      ) {
+        return;
+      }
       pollInFlightRef.current = true;
+      const provider = workspaceProviderRef.current;
       try {
-        const res = await fetch('/api/files');
-        if (!res.ok) return;
-        const data = await res.json();
-        const mtimes: Record<string, { mtimeMs: number; size: number }> = data.mtimes || {};
+        const data = await provider.listTree();
+        if (activeWorkspaceIdRef.current !== wsId) return;
+        const mtimes = data.mtimes || {};
         const treeSig = JSON.stringify(mtimes);
         if (treeSig !== lastTreeSigRef.current) {
           lastTreeSigRef.current = treeSig;
@@ -976,20 +1468,29 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
         const currentHub = hubTabRef.current;
         const hubDiskMeta = mtimes[GEMINI_HUB_PATH];
         if (
+          provider.descriptor.supportsGeminiHub &&
           currentHub &&
           hubDiskMeta &&
           hubDiskMeta.mtimeMs > currentHub.mtimeMs + 150 &&
           currentHub.content === currentHub.savedContent
         ) {
-          const hubRes = await fetch(`/api/file?path=${encodeURIComponent(GEMINI_HUB_PATH)}`);
-          if (hubRes.ok) {
-            const hubData = await hubRes.json();
-            if (typeof hubData.content === 'string' && hubData.content !== currentHub.content) {
-              writeDocCache(GEMINI_HUB_PATH, hubData.content, {
-                dirty: false,
-                updatedAt: hubData.mtimeMs ?? Date.now(),
-                maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
-              });
+          try {
+            const hubData = await provider.readFile(GEMINI_HUB_PATH);
+            if (
+              activeWorkspaceIdRef.current === wsId &&
+              typeof hubData.content === 'string' &&
+              hubData.content !== currentHub.content
+            ) {
+              writeDocCache(
+                GEMINI_HUB_PATH,
+                hubData.content,
+                {
+                  dirty: false,
+                  updatedAt: hubData.mtimeMs ?? Date.now(),
+                  maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
+                },
+                wsId
+              );
               setHubTab((prev) =>
                 prev && prev.content === prev.savedContent
                   ? {
@@ -1012,59 +1513,13 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
               setSaveState('synced');
               showToast('⚡ 热重载：Gemini 已在联动空间写入新回答');
             }
+          } catch {
+            // ignore
           }
         }
 
         // 2. Check regular open tabs
-        for (const tab of tabsRef.current) {
-          const diskMeta = mtimes[tab.path];
-          if (
-            diskMeta &&
-            diskMeta.mtimeMs > tab.mtimeMs + 150 &&
-            tab.content === tab.savedContent
-          ) {
-            const fileRes = await fetch(`/api/file?path=${encodeURIComponent(tab.path)}`);
-            if (fileRes.ok) {
-              const fileData = await fileRes.json();
-              if (typeof fileData.content === 'string' && fileData.content !== tab.content) {
-                writeDocCache(tab.path, fileData.content, {
-                  dirty: false,
-                  updatedAt: fileData.mtimeMs ?? Date.now(),
-                  maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
-                });
-                setTabs((prev) =>
-                  prev.map((t) =>
-                    t.path === tab.path && t.content === t.savedContent
-                      ? {
-                          ...t,
-                          content: fileData.content,
-                          savedContent: fileData.content,
-                          mtimeMs: fileData.mtimeMs,
-                          history: [
-                            ...t.history.slice(0, t.historyIndex + 1),
-                            {
-                              content: fileData.content,
-                              selectionStart: 0,
-                              selectionEnd: 0,
-                            },
-                          ],
-                          historyIndex: t.historyIndex + 1,
-                        }
-                      : t
-                  )
-                );
-                setSaveState('synced');
-                showToast(`⚡ 热重载：已实时同步 ${tab.name}`);
-              } else {
-                setTabs((prev) =>
-                  prev.map((t) =>
-                    t.path === tab.path ? { ...t, mtimeMs: fileData.mtimeMs } : t
-                  )
-                );
-              }
-            }
-          }
-        }
+        await syncOpenCleanTabsWithMtimes(provider, mtimes);
       } catch {
         // ignore
       } finally {
@@ -1086,7 +1541,48 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
       window.clearInterval(interval);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [showToast]);
+  }, [
+    activeWorkspace.id,
+    activeWorkspace.kind,
+    workspaceProviderRef,
+    activeWorkspaceIdRef,
+    sseConnectedRef,
+    lastTreeSigRef,
+    hubTabRef,
+    setTree,
+    setHubTab,
+    setSaveState,
+    showToast,
+    syncOpenCleanTabsWithMtimes,
+  ]);
+
+  // Local FS workspace sync on window focus / visibilitychange
+  useEffect(() => {
+    if (activeWorkspace.kind !== 'local-fs') return;
+    const syncLocal = async () => {
+      if (isLocalSyncingRef.current) return;
+      isLocalSyncingRef.current = true;
+      try {
+        await fetchTree(false, true);
+      } finally {
+        isLocalSyncingRef.current = false;
+      }
+    };
+    const handleFocus = () => {
+      void syncLocal();
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void syncLocal();
+      }
+    };
+    window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [activeWorkspace.kind, fetchTree]);
 
   const toggleFocusMode = useCallback(
     (force?: boolean) => {
@@ -1119,7 +1615,7 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
   // Global save-on-window-blur, pagehide cache flush, and global window keyboard shortcuts (decoupled from editor textarea focus)
   useEffect(() => {
     const handleWindowBlur = () => {
-      flushDirtyDocs(false);
+      void flushDirtyDocs(false);
     };
     const handlePageHide = () => {
       snapshotCurrentDocScroll();
@@ -1153,11 +1649,11 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
       if (key === 's' && !e.shiftKey && !e.altKey) {
         e.preventDefault();
         if (isGeminiHubMode && hubTabRef.current) {
-          saveFileToDisk(GEMINI_HUB_PATH, hubTabRef.current.content, true);
+          void saveFileToDisk(GEMINI_HUB_PATH, hubTabRef.current.content, true);
         } else {
           const active = tabsRef.current.find((t) => t.path === activeTabPath);
           if (active) {
-            saveFileToDisk(active.path, active.content, true);
+            void saveFileToDisk(active.path, active.content, true);
           }
         }
         return;
@@ -1250,6 +1746,8 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     isGeminiHubMode,
     activeTabPath,
     saveFileToDisk,
+    hubTabRef,
+    tabsRef,
     toggleFocusMode,
     setExpSplitView,
     readableMdMode,
@@ -1274,8 +1772,6 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     setExplorerPopoverOpen,
   ]);
 
-  // Compute line screen coordinates from our zero-drift per-line DOM node inside <pre> (supports virtualized window!)
-
   return {
     ...state,
     showToast,
@@ -1287,7 +1783,14 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     fetchTree,
     saveFileToDisk,
     flushDirtyDocs,
-    snapshotCurrentDocScroll
+    snapshotCurrentDocScroll,
+    switchToServerWorkspace,
+    openLocalDirectoryPicker,
+    importLocalDirectoryFallback,
+    switchToRecentWorkspace,
+    resumePendingLocalWorkspace,
+    removeRecentWorkspace,
+    exportWorkspaceZip,
   };
 }
 

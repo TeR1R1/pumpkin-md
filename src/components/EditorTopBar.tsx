@@ -118,8 +118,7 @@ const NATIVE_TA_SET_SEL_RANGE =
     : undefined;
 
 import type { TopBarSlice } from '../hooks/useAppSlices';
-
-
+import { WorkspaceKindIcon } from './WorkspaceSwitcher';
 export const EditorTopBar = React.memo(function EditorTopBar({
   slice,
 }: {
@@ -162,7 +161,9 @@ export const EditorTopBar = React.memo(function EditorTopBar({
     flushDirtyDocs,
     applyEditorEdit,
     copyToClipboard,
-    pendingHubCount
+    pendingHubCount,
+    activeWorkspace,
+    pendingPermissionWorkspace,
   } = slice;
 
   return (
@@ -185,8 +186,18 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                 : 'text-[#444746] hover:bg-black/[0.05] hover:text-[#1F1F1F]'
             }`}
           >
-            <Folder className="w-3.5 h-3.5 text-[#FDD663] shrink-0" />
-            <span>TeRiRi's Home</span>
+            {activeWorkspace.kind === 'server' ? (
+              <Folder className="w-3.5 h-3.5 text-[#FDD663] shrink-0" />
+            ) : (
+              <WorkspaceKindIcon kind={activeWorkspace.kind} className="w-3.5 h-3.5 shrink-0" />
+            )}
+            <span className="max-w-[140px] truncate">{activeWorkspace.name}</span>
+            {pendingPermissionWorkspace && (
+              <span
+                className="w-1.5 h-1.5 rounded-full bg-[#FDD663] shrink-0"
+                title="有待恢复读写权限的本地目录"
+              />
+            )}
             <motion.span
               animate={{ rotate: explorerPopoverOpen ? 180 : 0 }}
               transition={uiSpring}
@@ -418,6 +429,11 @@ export const EditorTopBar = React.memo(function EditorTopBar({
               whileTap={{ scale: 0.97 }}
               transition={uiSpring}
               onClick={() => {
+                if (!activeWorkspace.supportsGeminiHub) {
+                  setGeminiMenuOpen(false);
+                  showToast('Gemini 联动仅限 AI Studio 服务端工作区使用');
+                  return;
+                }
                 if (!hasHubTab) {
                   setGeminiMenuOpen(false);
                   showToast('当前为纯净文档模式');
@@ -432,8 +448,17 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                 }
                 setGeminiMenuOpen(false);
               }}
+              title={
+                activeWorkspace.supportsGeminiHub
+                  ? '打开 Gemini 联动空间'
+                  : 'Gemini 联动仅限 AI Studio 服务端工作区使用'
+              }
               className={`relative inline-flex items-center gap-1.5 h-8 pl-3.5 pr-2.5 rounded-l-full text-xs font-medium leading-none transition-colors duration-150 whitespace-nowrap cursor-pointer box-border ${
-                isGeminiHubMode
+                !activeWorkspace.supportsGeminiHub
+                  ? darkMode
+                    ? 'bg-[#1E1F20] text-[#8E918F] hover:text-[#C4C7C5]'
+                    : 'bg-black/[0.04] text-[#747775] hover:text-[#444746]'
+                  : isGeminiHubMode
                   ? 'bg-[#A8C7FA] text-[#062E6F]'
                   : darkMode
                   ? 'bg-[#1E1F20] hover:bg-[#282A2C] text-[#A8C7FA]'

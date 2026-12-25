@@ -977,6 +977,7 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
     regularFilesList,
     openFile,
     fontClass,
+    supportsGeminiHub,
     handleToggleDocTaskLine,
     handleLineJumpInner,
     currentCollapsedHeadingSet,
@@ -1416,7 +1417,9 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
                           : 'bg-[#E8F0FE] text-[#0B57D0]'
                       }`}
                     >
-                      <option value={GEMINI_HUB_PATH}>Gemini 联动.txt</option>
+                      {supportsGeminiHub && (
+                        <option value={GEMINI_HUB_PATH}>Gemini 联动.txt</option>
+                      )}
                       {regularFilesList.map((fp) => (
                         <option key={fp} value={fp}>
                           {fp.split('/').pop()}

@@ -40,7 +40,7 @@ interface ContextMenuPopoverProps {
     ta: HTMLTextAreaElement,
     isTypingEvent?: boolean
   ) => void;
-  saveFileToDisk: (path: string, content: string, manualToast?: boolean) => Promise<void>;
+  saveFileToDisk: (path: string, content: string, manualToast?: boolean) => Promise<boolean | void>;
 }
 
 export const ContextMenuPopover = React.memo(function ContextMenuPopover({

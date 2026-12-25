@@ -147,6 +147,27 @@ export function useAppSlices(ctx: AppControllerState) {
       handleDuplicateFile: (
         ...args: Parameters<AppControllerState['handleDuplicateFile']>
       ) => latestRef.current.handleDuplicateFile(...args),
+      switchToServerWorkspace: (
+        ...args: Parameters<AppControllerState['switchToServerWorkspace']>
+      ) => latestRef.current.switchToServerWorkspace(...args),
+      openLocalDirectoryPicker: (
+        ...args: Parameters<AppControllerState['openLocalDirectoryPicker']>
+      ) => latestRef.current.openLocalDirectoryPicker(...args),
+      importLocalDirectoryFallback: (
+        ...args: Parameters<AppControllerState['importLocalDirectoryFallback']>
+      ) => latestRef.current.importLocalDirectoryFallback(...args),
+      switchToRecentWorkspace: (
+        ...args: Parameters<AppControllerState['switchToRecentWorkspace']>
+      ) => latestRef.current.switchToRecentWorkspace(...args),
+      resumePendingLocalWorkspace: (
+        ...args: Parameters<AppControllerState['resumePendingLocalWorkspace']>
+      ) => latestRef.current.resumePendingLocalWorkspace(...args),
+      removeRecentWorkspace: (
+        ...args: Parameters<AppControllerState['removeRecentWorkspace']>
+      ) => latestRef.current.removeRecentWorkspace(...args),
+      exportWorkspaceZip: (
+        ...args: Parameters<AppControllerState['exportWorkspaceZip']>
+      ) => latestRef.current.exportWorkspaceZip(...args),
 
       // Hub actions
       handleAddHubItem: (
@@ -609,6 +630,8 @@ export function useAppSlices(ctx: AppControllerState) {
       applyEditorEdit: actions.applyEditorEdit,
       copyToClipboard: actions.copyToClipboard,
       pendingHubCount: ctx.pendingHubCount,
+      activeWorkspace: ctx.activeWorkspace,
+      pendingPermissionWorkspace: ctx.pendingPermissionWorkspace,
     }),
     [
       ctx.tabs,
@@ -645,6 +668,8 @@ export function useAppSlices(ctx: AppControllerState) {
       ctx.copiedId,
       ctx.activePalette,
       ctx.pendingHubCount,
+      ctx.activeWorkspace,
+      ctx.pendingPermissionWorkspace,
       actions,
     ]
   );
@@ -680,6 +705,17 @@ export function useAppSlices(ctx: AppControllerState) {
       handleDuplicateFile: actions.handleDuplicateFile,
       setExpSplitView: ctx.setExpSplitView,
       setSplitViewPath: ctx.setSplitViewPath,
+      activeWorkspace: ctx.activeWorkspace,
+      recentWorkspaces: ctx.recentWorkspaces,
+      pendingPermissionWorkspace: ctx.pendingPermissionWorkspace,
+      isWorkspaceSwitching: ctx.isWorkspaceSwitching,
+      switchToServerWorkspace: actions.switchToServerWorkspace,
+      openLocalDirectoryPicker: actions.openLocalDirectoryPicker,
+      importLocalDirectoryFallback: actions.importLocalDirectoryFallback,
+      switchToRecentWorkspace: actions.switchToRecentWorkspace,
+      resumePendingLocalWorkspace: actions.resumePendingLocalWorkspace,
+      removeRecentWorkspace: actions.removeRecentWorkspace,
+      exportWorkspaceZip: actions.exportWorkspaceZip,
     }),
     [
       ctx.tree,
@@ -701,6 +737,10 @@ export function useAppSlices(ctx: AppControllerState) {
       ctx.uiPopoverTransition,
       ctx.setExpSplitView,
       ctx.setSplitViewPath,
+      ctx.activeWorkspace,
+      ctx.recentWorkspaces,
+      ctx.pendingPermissionWorkspace,
+      ctx.isWorkspaceSwitching,
       actions,
     ]
   );
@@ -749,6 +789,7 @@ export function useAppSlices(ctx: AppControllerState) {
       regularFilesList: ctx.regularFilesList,
       openFile: actions.openFile,
       fontClass: ctx.fontClass,
+      supportsGeminiHub: ctx.activeWorkspace.supportsGeminiHub,
       handleToggleDocTaskLine: actions.handleToggleDocTaskLine,
       handleLineJumpInner: actions.handleLineJumpInner,
       currentCollapsedHeadingSet: ctx.currentCollapsedHeadingSet,
@@ -787,6 +828,7 @@ export function useAppSlices(ctx: AppControllerState) {
       ctx.activePalette,
       ctx.regularFilesList,
       ctx.fontClass,
+      ctx.activeWorkspace.supportsGeminiHub,
       ctx.currentCollapsedHeadingSet,
       ctx.setActiveTagFilter,
       ctx.setLightboxImage,
@@ -912,6 +954,8 @@ export function useAppSlices(ctx: AppControllerState) {
       setFindOpen: ctx.setFindOpen,
       setShortcutsOpen: ctx.setShortcutsOpen,
       currentDoc: ctx.currentDoc,
+      activeWorkspaceName: ctx.activeWorkspace.name,
+      exportWorkspaceZip: actions.exportWorkspaceZip,
     }),
     [
       ctx.settingsPrefs,
@@ -931,6 +975,7 @@ export function useAppSlices(ctx: AppControllerState) {
       ctx.setFindOpen,
       ctx.setShortcutsOpen,
       ctx.currentDoc,
+      ctx.activeWorkspace.name,
       actions,
     ]
   );

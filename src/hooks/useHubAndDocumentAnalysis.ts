@@ -98,6 +98,12 @@ import { SelectionToolbar, SelectionBoxRect } from '../components/SelectionToolb
 import { ContextMenuPopover } from '../components/ContextMenuPopover';
 import { SlashCommandMenu, LineHelperChip } from '../components/SlashAndLineHelperPopovers';
 import { TableFloatingToolbar } from '../components/TableFloatingToolbar';
+import { migrateDocCachePath, removeDocCacheTree } from '../utils/docCache';
+import {
+  WorkspaceProviderError,
+  readWorkspaceJson,
+  writeWorkspaceJson,
+} from '../workspace';
 
 const NATIVE_TA_VALUE =
   typeof HTMLTextAreaElement !== 'undefined'
@@ -227,6 +233,9 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
     applyEditorEdit,
     syncViewportLineRange,
     localStorageDebounceTimerRef,
+    activeWorkspace,
+    workspaceProviderRef,
+    activeWorkspaceIdRef,
     pendingLocationJump,
     setPendingLocationJump,
     settingsMaximized,
@@ -394,16 +403,15 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
   };
 
   const handleArchiveBlockToNote = async (block: HubBlock) => {
+    const provider = workspaceProviderRef.current;
+    if (!provider.appendFile) {
+      showToast('归档功能仅限 AI Studio 服务端工作区使用');
+      return;
+    }
     try {
       const snippet = `## ${block.title}\n${block.answer}`;
-      const res = await fetch('/api/append', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ path: archiveTargetFile, snippet }),
-      });
-      if (res.ok) {
-        showToast(`已归档至 ${archiveTargetFile.split('/').pop()}`);
-      }
+      await provider.appendFile(archiveTargetFile, snippet);
+      showToast(`已归档至 ${archiveTargetFile.split('/').pop()}`);
     } catch {
       showToast('归档失败');
     }
@@ -418,58 +426,50 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
     return parsedHub.blocks.filter((b) => b.status === 'pending').length;
   }, [parsedHub.blocks]);
 
-  // File tree actions
+  // File tree actions (decoupled via WorkspaceProvider)
+  const activeWorkspaceRootPath = tree[0]?.path || activeWorkspace.rootPath;
+
   const handleConfirmCreate = async () => {
     if (!creatingItem || !creatingItem.name.trim()) {
       setCreatingItem(null);
       return;
     }
+    const provider = workspaceProviderRef.current;
+    const wsId = activeWorkspaceIdRef.current;
     const cleanName = creatingItem.name.trim();
     const fullPath = `${creatingItem.parentPath}/${cleanName}`;
     try {
       if (creatingItem.type === 'file') {
-        const finalPath = cleanName.includes('.') ? fullPath : `${fullPath}.txt`;
-        const res = await fetch('/api/file', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ path: finalPath, content: '' }),
-        });
-        if (!res.ok) {
-          const errMsg = await readApiErrorMessage(res);
-          showToast(errMsg ? `创建失败：${errMsg}` : '创建失败');
-          return;
-        }
-        try {
-          const rawDel = localStorage.getItem('teriri_deleted_paths');
-          if (rawDel) {
-            const parsed: string[] = JSON.parse(rawDel);
-            localStorage.setItem(
-              'teriri_deleted_paths',
-              JSON.stringify(parsed.filter((p) => p !== finalPath))
-            );
-          }
-        } catch {
-          // ignore
+        const defaultExt = provider.descriptor.kind === 'server' ? '.txt' : '.md';
+        const finalPath = cleanName.includes('.') ? fullPath : `${fullPath}${defaultExt}`;
+        await provider.writeFile(finalPath, '');
+        const deleted = readWorkspaceJson<string[]>(wsId, 'deleted_paths', []);
+        if (deleted.includes(finalPath)) {
+          writeWorkspaceJson(
+            wsId,
+            'deleted_paths',
+            deleted.filter((p) => p !== finalPath)
+          );
         }
         await fetchTree(false);
         openFile(finalPath);
         showToast(`已创建 ${cleanName}`);
       } else {
-        const res = await fetch('/api/folder', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ path: fullPath }),
-        });
-        if (!res.ok) {
-          const errMsg = await readApiErrorMessage(res);
-          showToast(errMsg ? `创建文件夹失败：${errMsg}` : '创建文件夹失败');
-          return;
-        }
+        await provider.createFolder(fullPath);
         setExpandedDirs((prev) => ({ ...prev, [fullPath]: true }));
         await fetchTree(false);
       }
-    } catch {
-      showToast('创建失败');
+    } catch (err: any) {
+      const errMsg = err instanceof WorkspaceProviderError ? err.message : null;
+      showToast(
+        creatingItem.type === 'directory'
+          ? errMsg
+            ? `创建文件夹失败：${errMsg}`
+            : '创建文件夹失败'
+          : errMsg
+          ? `创建失败：${errMsg}`
+          : '创建失败'
+      );
     } finally {
       setCreatingItem(null);
     }
@@ -480,6 +480,8 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
       setRenamingItem(null);
       return;
     }
+    const provider = workspaceProviderRef.current;
+    const wsId = activeWorkspaceIdRef.current;
     const oldPath = renamingItem.oldPath;
     const parentDir = oldPath.slice(0, oldPath.lastIndexOf('/'));
     const newName = renamingItem.name.trim();
@@ -489,58 +491,17 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
       return;
     }
     try {
-      const res = await fetch('/api/rename', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ oldPath, newPath }),
-      });
-      if (!res.ok) {
-        if (res.status === 409) {
-          showToast(`重命名失败：目标「${newName}」已存在`);
-        } else {
-          const errMsg = await readApiErrorMessage(res);
-          showToast(errMsg ? `重命名失败：${errMsg}` : '重命名失败');
-        }
-        return;
-      }
+      await provider.renameItem(oldPath, newPath);
       if (localStorageDebounceTimerRef.current) {
         window.clearTimeout(localStorageDebounceTimerRef.current);
         localStorageDebounceTimerRef.current = null;
       }
-      try {
-        const cachePrefix = `teriri_doc_cache:${oldPath}/`;
-        const exactKey = `teriri_doc_cache:${oldPath}`;
-        const toMigrate: { oldKey: string; newKey: string; val: string }[] = [];
-        for (let i = 0; i < localStorage.length; i++) {
-          const k = localStorage.key(i);
-          if (!k) continue;
-          if (k === exactKey) {
-            const v = localStorage.getItem(k);
-            if (v !== null) toMigrate.push({ oldKey: k, newKey: `teriri_doc_cache:${newPath}`, val: v });
-          } else if (k.startsWith(cachePrefix)) {
-            const v = localStorage.getItem(k);
-            if (v !== null) {
-              const suffix = k.slice(`teriri_doc_cache:${oldPath}`.length);
-              toMigrate.push({ oldKey: k, newKey: `teriri_doc_cache:${newPath}${suffix}`, val: v });
-            }
-          }
-        }
-        for (const m of toMigrate) {
-          try {
-            localStorage.removeItem(m.oldKey);
-            localStorage.setItem(m.newKey, m.val);
-          } catch {
-            // ignore quota error after removing oldKey
-          }
-        }
-        const rawDel = localStorage.getItem('teriri_deleted_paths');
-        const parsedDel: string[] = rawDel ? JSON.parse(rawDel) : [];
-        const nextDel = parsedDel.filter((p) => p !== newPath && !p.startsWith(`${newPath}/`));
-        if (!nextDel.includes(oldPath)) nextDel.push(oldPath);
-        localStorage.setItem('teriri_deleted_paths', JSON.stringify(nextDel));
-      } catch {
-        // ignore
-      }
+      migrateDocCachePath(oldPath, newPath, wsId);
+      const parsedDel = readWorkspaceJson<string[]>(wsId, 'deleted_paths', []);
+      const nextDel = parsedDel.filter((p) => p !== newPath && !p.startsWith(`${newPath}/`));
+      if (!nextDel.includes(oldPath)) nextDel.push(oldPath);
+      writeWorkspaceJson(wsId, 'deleted_paths', nextDel);
+
       setTabs((prev) =>
         prev.map((t) => {
           if (t.path === oldPath) {
@@ -559,8 +520,13 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
       }
       await fetchTree(false);
       showToast(`已重命名为 ${newName}`);
-    } catch {
-      showToast('重命名失败');
+    } catch (err: any) {
+      if (err instanceof WorkspaceProviderError && err.code === 'CONFLICT') {
+        showToast(`重命名失败：目标「${newName}」已存在`);
+      } else {
+        const errMsg = err instanceof WorkspaceProviderError ? err.message : null;
+        showToast(errMsg ? `重命名失败：${errMsg}` : '重命名失败');
+      }
     } finally {
       setRenamingItem(null);
     }
@@ -568,55 +534,46 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
 
   const handleDeleteNode = async (node: FileNode, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (node.path === "/TeRiRi's Home" || node.path === GEMINI_HUB_PATH) return;
+    const provider = workspaceProviderRef.current;
+    const wsId = activeWorkspaceIdRef.current;
+    if (
+      node.path === activeWorkspaceRootPath ||
+      (provider.descriptor.supportsGeminiHub && node.path === GEMINI_HUB_PATH)
+    ) {
+      return;
+    }
     try {
-      const res = await fetch(`/api/file?path=${encodeURIComponent(node.path)}`, {
-        method: 'DELETE',
-      });
-      if (res.ok) {
-        try {
-          const keysToRemove: string[] = [];
-          for (let i = 0; i < localStorage.length; i++) {
-            const k = localStorage.key(i);
-            if (
-              k &&
-              (k === `teriri_doc_cache:${node.path}` ||
-                k.startsWith(`teriri_doc_cache:${node.path}/`))
-            ) {
-              keysToRemove.push(k);
-            }
-          }
-          keysToRemove.forEach((k) => localStorage.removeItem(k));
-          const rawDel = localStorage.getItem('teriri_deleted_paths');
-          const parsed: string[] = rawDel ? JSON.parse(rawDel) : [];
-          if (!parsed.includes(node.path)) {
-            parsed.push(node.path);
-            localStorage.setItem('teriri_deleted_paths', JSON.stringify(parsed));
-          }
-        } catch {
-          // ignore
-        }
-        setTabs((prev) => {
-          const remaining = prev.filter((t) => !t.path.startsWith(node.path));
-          if (activeTabPath.startsWith(node.path)) {
-            setActiveTabPath(remaining[remaining.length - 1]?.path || '');
-          }
-          return remaining;
-        });
-        await fetchTree(false);
-        showToast(`已删除 ${node.name}`);
+      await provider.deleteItem(node.path);
+      removeDocCacheTree(node.path, wsId);
+      const parsed = readWorkspaceJson<string[]>(wsId, 'deleted_paths', []);
+      if (!parsed.includes(node.path)) {
+        parsed.push(node.path);
+        writeWorkspaceJson(wsId, 'deleted_paths', parsed);
       }
+      setTabs((prev) => {
+        const remaining = prev.filter(
+          (t) => t.path !== node.path && !t.path.startsWith(`${node.path}/`)
+        );
+        if (activeTabPath === node.path || activeTabPath.startsWith(`${node.path}/`)) {
+          setActiveTabPath(remaining[remaining.length - 1]?.path || '');
+        }
+        return remaining;
+      });
+      await fetchTree(false);
+      showToast(`已删除 ${node.name}`);
     } catch {
       showToast('删除失败');
     }
   };
 
   const handleMoveNode = async (sourcePath: string, targetDirPath: string) => {
+    const provider = workspaceProviderRef.current;
+    const wsId = activeWorkspaceIdRef.current;
     if (
       !sourcePath ||
       !targetDirPath ||
-      sourcePath === "/TeRiRi's Home" ||
-      sourcePath === GEMINI_HUB_PATH
+      sourcePath === activeWorkspaceRootPath ||
+      (provider.descriptor.supportsGeminiHub && sourcePath === GEMINI_HUB_PATH)
     ) {
       return;
     }
@@ -634,60 +591,18 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
     if (newPath === sourcePath) return;
 
     try {
-      const res = await fetch('/api/rename', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ oldPath: sourcePath, newPath }),
-      });
-      if (!res.ok) {
-        if (res.status === 409) {
-          showToast(`移动失败：目标文件夹中已存在「${baseName}」`);
-        } else {
-          const errMsg = await readApiErrorMessage(res);
-          showToast(errMsg ? `移动失败：${errMsg}` : '移动失败');
-        }
-        return;
-      }
+      await provider.renameItem(sourcePath, newPath);
 
       if (localStorageDebounceTimerRef.current) {
         window.clearTimeout(localStorageDebounceTimerRef.current);
         localStorageDebounceTimerRef.current = null;
       }
 
-      try {
-        const cachePrefix = `teriri_doc_cache:${sourcePath}/`;
-        const exactKey = `teriri_doc_cache:${sourcePath}`;
-        const toMigrate: { oldKey: string; newKey: string; val: string }[] = [];
-        for (let i = 0; i < localStorage.length; i++) {
-          const k = localStorage.key(i);
-          if (!k) continue;
-          if (k === exactKey) {
-            const v = localStorage.getItem(k);
-            if (v !== null) toMigrate.push({ oldKey: k, newKey: `teriri_doc_cache:${newPath}`, val: v });
-          } else if (k.startsWith(cachePrefix)) {
-            const v = localStorage.getItem(k);
-            if (v !== null) {
-              const suffix = k.slice(`teriri_doc_cache:${sourcePath}`.length);
-              toMigrate.push({ oldKey: k, newKey: `teriri_doc_cache:${newPath}${suffix}`, val: v });
-            }
-          }
-        }
-        for (const m of toMigrate) {
-          try {
-            localStorage.removeItem(m.oldKey);
-            localStorage.setItem(m.newKey, m.val);
-          } catch {
-            // ignore quota error after removing oldKey
-          }
-        }
-        const rawDel = localStorage.getItem('teriri_deleted_paths');
-        const parsedDel: string[] = rawDel ? JSON.parse(rawDel) : [];
-        const nextDel = parsedDel.filter((p) => p !== newPath && !p.startsWith(`${newPath}/`));
-        if (!nextDel.includes(sourcePath)) nextDel.push(sourcePath);
-        localStorage.setItem('teriri_deleted_paths', JSON.stringify(nextDel));
-      } catch {
-        // ignore
-      }
+      migrateDocCachePath(sourcePath, newPath, wsId);
+      const parsedDel = readWorkspaceJson<string[]>(wsId, 'deleted_paths', []);
+      const nextDel = parsedDel.filter((p) => p !== newPath && !p.startsWith(`${newPath}/`));
+      if (!nextDel.includes(sourcePath)) nextDel.push(sourcePath);
+      writeWorkspaceJson(wsId, 'deleted_paths', nextDel);
 
       setTabs((prev) =>
         prev.map((t) => {
@@ -709,42 +624,44 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
       await fetchTree(false);
       const targetFolderName = targetDirPath.split('/').pop() || targetDirPath;
       showToast(`已移动至「${targetFolderName}」`);
-    } catch {
-      showToast('移动失败');
+    } catch (err: any) {
+      if (err instanceof WorkspaceProviderError && err.code === 'CONFLICT') {
+        showToast(`移动失败：目标文件夹中已存在「${baseName}」`);
+      } else {
+        const errMsg = err instanceof WorkspaceProviderError ? err.message : null;
+        showToast(errMsg ? `移动失败：${errMsg}` : '移动失败');
+      }
     }
   };
 
   const handleDuplicateFile = async (node: FileNode) => {
-    if (node.type !== 'file' || node.path === GEMINI_HUB_PATH) return;
+    const provider = workspaceProviderRef.current;
+    if (
+      node.type !== 'file' ||
+      (provider.descriptor.supportsGeminiHub && node.path === GEMINI_HUB_PATH)
+    ) {
+      return;
+    }
     try {
-      const res = await fetch(`/api/file?path=${encodeURIComponent(node.path)}`);
-      if (!res.ok) {
-        const errMsg = await readApiErrorMessage(res);
-        showToast(errMsg ? `创建副本失败：${errMsg}` : '创建副本失败');
-        return;
-      }
-      const data = await res.json();
+      const data = await provider.readFile(node.path);
       const parentDir = node.path.slice(0, node.path.lastIndexOf('/'));
       const dotIdx = node.name.lastIndexOf('.');
       const stem = dotIdx > 0 ? node.name.slice(0, dotIdx) : node.name;
-      const ext = dotIdx > 0 ? node.name.slice(dotIdx) : '.txt';
+      const ext =
+        dotIdx > 0
+          ? node.name.slice(dotIdx)
+          : provider.descriptor.kind === 'server'
+          ? '.txt'
+          : '.md';
       const copyName = `${stem} - 副本${ext}`;
       const copyPath = `${parentDir}/${copyName}`;
-      const writeRes = await fetch('/api/file', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ path: copyPath, content: data.content || '' }),
-      });
-      if (!writeRes.ok) {
-        const errMsg = await readApiErrorMessage(writeRes);
-        showToast(errMsg ? `创建副本失败：${errMsg}` : '创建副本失败');
-        return;
-      }
+      await provider.writeFile(copyPath, data.content || '');
       await fetchTree(false);
       openFile(copyPath);
       showToast(`已创建副本 ${copyName}`);
-    } catch {
-      showToast('创建副本失败');
+    } catch (err: any) {
+      const errMsg = err instanceof WorkspaceProviderError ? err.message : null;
+      showToast(errMsg ? `创建副本失败：${errMsg}` : '创建副本失败');
     }
   };
 
