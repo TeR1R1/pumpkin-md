@@ -566,38 +566,100 @@ export interface ActiveTableInfo {
   rowCount: number;
 }
 
+export interface ActiveTableLineIndex {
+  lines: string[];
+  lineStartOffsets: ArrayLike<number>;
+  focusLineIdx: number;
+}
+
 export function getActiveTableInfo(
   val: string,
-  cursorOffset: number
+  cursorOffset: number,
+  precomputedLineIndex?: ActiveTableLineIndex
 ): ActiveTableInfo | null {
-  const lines = val.split('\n');
-  const focusLineIdx = val.slice(0, cursorOffset).split('\n').length - 1;
-  if (focusLineIdx < 0 || focusLineIdx >= lines.length) return null;
-  if (!isMarkdownTableLine(lines[focusLineIdx] || '')) return null;
-
-  let blockStart = focusLineIdx;
-  while (blockStart > 0 && isMarkdownTableLine(lines[blockStart - 1])) {
-    blockStart--;
-  }
-  let blockEnd = focusLineIdx;
-  while (blockEnd < lines.length - 1 && isMarkdownTableLine(lines[blockEnd + 1])) {
-    blockEnd++;
-  }
-
+  let blockStart = 0;
+  let blockEnd = 0;
   let focusLineStartOffset = 0;
-  for (let i = 0; i < focusLineIdx; i++) {
-    focusLineStartOffset += lines[i].length + 1;
+  let rawFocusLine = '';
+  let tableLines: string[] | null = null;
+  let allLines: string[] | null = null;
+
+  if (precomputedLineIndex) {
+    const { lines, lineStartOffsets, focusLineIdx } = precomputedLineIndex;
+    if (focusLineIdx < 0 || focusLineIdx >= lines.length) return null;
+    rawFocusLine = lines[focusLineIdx] || '';
+    if (!isMarkdownTableLine(rawFocusLine)) return null;
+
+    blockStart = focusLineIdx;
+    while (blockStart > 0 && isMarkdownTableLine(lines[blockStart - 1])) {
+      blockStart--;
+    }
+    blockEnd = focusLineIdx;
+    while (blockEnd < lines.length - 1 && isMarkdownTableLine(lines[blockEnd + 1])) {
+      blockEnd++;
+    }
+    focusLineStartOffset = lineStartOffsets[focusLineIdx] ?? 0;
+    allLines = lines;
+  } else {
+    const clampedCursor = Math.max(0, Math.min(val.length, cursorOffset));
+    const prevNl = clampedCursor > 0 ? val.lastIndexOf('\n', clampedCursor - 1) : -1;
+    focusLineStartOffset = prevNl + 1;
+    const nextNl = val.indexOf('\n', focusLineStartOffset);
+    const focusLineEndOffset = nextNl === -1 ? val.length : nextNl;
+    rawFocusLine = val.slice(focusLineStartOffset, focusLineEndOffset);
+    if (!isMarkdownTableLine(rawFocusLine)) return null;
+
+    const beforeLines: string[] = [];
+    let scanLineStart = focusLineStartOffset;
+    while (scanLineStart > 0) {
+      const prevEnd = scanLineStart - 1;
+      const prevPrevNl = prevEnd > 0 ? val.lastIndexOf('\n', prevEnd - 1) : -1;
+      const prevStart = prevPrevNl + 1;
+      const prevLine = val.slice(prevStart, prevEnd);
+      if (!isMarkdownTableLine(prevLine)) break;
+      beforeLines.push(prevLine);
+      scanLineStart = prevStart;
+    }
+
+    const afterLines: string[] = [];
+    let scanLineEnd = focusLineEndOffset;
+    while (scanLineEnd < val.length) {
+      const nextStart = scanLineEnd + 1;
+      const nextEndNl = val.indexOf('\n', nextStart);
+      const nextEnd = nextEndNl === -1 ? val.length : nextEndNl;
+      const nextLine = val.slice(nextStart, nextEnd);
+      if (!isMarkdownTableLine(nextLine)) break;
+      afterLines.push(nextLine);
+      scanLineEnd = nextEnd;
+    }
+
+    let nlPos = val.indexOf('\n');
+    while (nlPos !== -1 && nlPos < scanLineStart) {
+      blockStart++;
+      nlPos = val.indexOf('\n', nlPos + 1);
+    }
+
+    beforeLines.reverse();
+    tableLines = [...beforeLines, rawFocusLine, ...afterLines];
+    blockEnd = blockStart + tableLines.length - 1;
   }
+
   const colInLine = Math.max(0, cursorOffset - focusLineStartOffset);
-  const rawFocusLine = lines[focusLineIdx] || '';
-  const pipesBeforeCursor = (rawFocusLine.slice(0, colInLine).match(/\|/g) || []).length;
+  const scanLimit = Math.min(colInLine, rawFocusLine.length);
+  let pipesBeforeCursor = 0;
+  for (let i = 0; i < scanLimit; i++) {
+    if (rawFocusLine.charCodeAt(i) === 124) {
+      pipesBeforeCursor++;
+    }
+  }
 
   let maxCols = 0;
   let separatorLineIdx = -1;
   let alignments: TableColumnAlign[] = [];
 
   for (let i = blockStart; i <= blockEnd; i++) {
-    const trimmed = lines[i].trim();
+    const lineText = allLines ? allLines[i] : tableLines![i - blockStart];
+    const trimmed = lineText.trim();
     const cells = trimmed
       .slice(1, -1)
       .split('|')
