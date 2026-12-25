@@ -1357,12 +1357,7 @@ export function useDualLayerInteractions(state: DualLayerMetricsState) {
         return;
       }
     }
-    if (isMod && e.key.toLowerCase() === 'k' && !e.shiftKey) {
-      e.preventDefault();
-      setControlCenterOpen((v) => !v);
-      return;
-    }
-    if (isMod && e.key.toLowerCase() === 'f') {
+    if (isMod && !e.shiftKey && e.key.toLowerCase() === 'f') {
       e.preventDefault();
       setFindOpen(true);
       if (start !== end) setFindQuery(val.slice(start, end));

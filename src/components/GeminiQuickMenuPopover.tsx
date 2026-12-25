@@ -54,11 +54,11 @@ export const GeminiQuickMenuPopover = React.memo(function GeminiQuickMenuPopover
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: -6 }}
             transition={uiPopoverTransition}
-            style={{ transformOrigin: 'top right' }}
-            className={`fixed top-14 right-24 z-40 w-84 rounded-3xl p-4 shadow-2xl backdrop-blur-2xl border ${
+            style={{ transformOrigin: 'top right', contain: 'layout paint' }}
+            className={`fixed top-14 right-24 z-40 w-84 rounded-3xl p-4 shadow-2xl border ${
               darkMode
-                ? 'bg-[#1E1F20]/94 border-white/[0.08] text-[#E3E3E3]'
-                : 'bg-white/94 border-black/[0.08] text-[#1F1F1F]'
+                ? 'bg-[#1E1F20]/98 border-white/[0.08] text-[#E3E3E3]'
+                : 'bg-white/98 border-black/[0.08] text-[#1F1F1F]'
             }`}
           >
             <div className="flex items-center justify-between mb-2">
@@ -148,7 +148,7 @@ export const GeminiQuickMenuPopover = React.memo(function GeminiQuickMenuPopover
                   }
                 }}
                 placeholder="输入要求，回车生成带路径指令..."
-                className={`flex-1 min-w-0 px-3 py-1.5 text-xs rounded-xl outline-none transition-all ${
+                className={`flex-1 min-w-0 px-3 py-1.5 text-xs rounded-xl outline-none transition-colors ${
                   darkMode
                     ? 'bg-[#131314] text-[#E3E3E3] placeholder:text-[#5E6060] focus:ring-1 focus:ring-[#A8C7FA]'
                     : 'bg-[#F0F4F9] text-[#1F1F1F] placeholder:text-[#747775]'

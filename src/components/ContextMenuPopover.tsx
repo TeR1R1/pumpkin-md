@@ -87,6 +87,7 @@ export const ContextMenuPopover = React.memo(function ContextMenuPopover({
               left: `${contextMenu.x}px`,
               top: `${contextMenu.y}px`,
               transformOrigin: 'top left',
+              contain: 'layout paint',
             }}
             className="fixed z-50 w-60 rounded-2xl p-1.5 shadow-2xl border select-none text-xs bg-[var(--surface-elevated)] border-[var(--border-subtle)] text-[var(--text-primary)]"
           >

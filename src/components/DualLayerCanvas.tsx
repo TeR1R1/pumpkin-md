@@ -42,6 +42,7 @@ export interface DualLayerCanvasProps {
   fontClass: string;
   showLineNumbers: boolean;
   wordWrap: boolean;
+  disableInlineMorph?: boolean;
   highlightedNodes: React.ReactNode;
 
   // Custom caret & selection overlay
@@ -111,6 +112,7 @@ export const DualLayerCanvas = React.memo(function DualLayerCanvas({
   fontClass,
   showLineNumbers,
   wordWrap,
+  disableInlineMorph = false,
   highlightedNodes,
   editorFocused,
   hasContextMenu,
@@ -176,6 +178,7 @@ export const DualLayerCanvas = React.memo(function DualLayerCanvas({
         <pre
           ref={highlightPreRef}
           aria-hidden="true"
+          data-md-instant-morph={disableInlineMorph ? 'true' : undefined}
           style={{
             fontSize: `${fontSize}px`,
             lineHeight: `${exactLineHeightPx}px`,

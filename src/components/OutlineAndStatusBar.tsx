@@ -160,11 +160,11 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                     animate={{ opacity: 1, scale: 1, x: 0 }}
                     exit={{ opacity: 0, scale: 0.94, x: 10 }}
                     transition={uiPopoverTransition}
-                    style={{ transformOrigin: 'center right' }}
-                    className={`mr-2 w-56 max-h-[60vh] flex flex-col rounded-2xl p-3 shadow-2xl backdrop-blur-2xl border ${
+                    style={{ transformOrigin: 'center right', contain: 'layout paint' }}
+                    className={`mr-2 w-56 max-h-[60vh] flex flex-col rounded-2xl p-3 shadow-2xl border ${
                       darkMode
-                        ? 'bg-[#1E1F20]/92 border-white/[0.07] text-[#E3E3E3]'
-                        : 'bg-white/92 border-black/[0.07] text-[#1F1F1F]'
+                        ? 'bg-[#1E1F20]/98 border-white/[0.08] text-[#E3E3E3]'
+                        : 'bg-white/98 border-black/[0.08] text-[#1F1F1F]'
                     }`}
                   >
                     <div className="flex items-center justify-between px-2 pb-2 mb-1">

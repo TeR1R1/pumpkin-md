@@ -81,6 +81,7 @@ import {
   insertTableColumn,
   deleteTableColumn,
   parseHubBlocks,
+  updateHubBlockTitle,
 } from '../utils/textHelpers';
 import {
   renderSemanticHighlightedDocument,
@@ -221,7 +222,12 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
     updateCursorAndSelectionMetrics,
     applyEditorEdit,
     syncViewportLineRange,
-    localStorageDebounceTimerRef
+    localStorageDebounceTimerRef,
+    pendingLocationJump,
+    setPendingLocationJump,
+    settingsMaximized,
+    docLoadingInfo,
+    commandPaletteOpen,
   } = state;
 
   const copyToClipboard = async (
@@ -333,17 +339,7 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
 
   const handleUpdateBlockTitle = (block: HubBlock, newTitle: string) => {
     if (!hubTab) return;
-    const rawLines = block.rawBlock.split('\n');
-    const icon = block.type === 'task' ? '🤖' : block.type === 'debate' ? '⚖️' : '❓';
-    const pendingTag =
-      block.type === 'task'
-        ? '[待执行]'
-        : block.type === 'debate'
-        ? '[待推演]'
-        : '[待解答]';
-    rawLines[0] = `## ${icon} ${pendingTag} ${newTitle}`;
-    const updatedBlock = rawLines.join('\n');
-    const next = hubTab.content.replace(block.rawBlock, updatedBlock);
+    const next = updateHubBlockTitle(hubTab.content, block, newTitle);
     applyEditorEdit(next, undefined, undefined, false);
   };
 
@@ -1658,6 +1654,74 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
   }, [zenWidth]);
 
   const outlineExpanded = outlinePinned || outlineHovered;
+
+  // Apply pending cross-document jump (e.g. from Command Palette full-text search) once target doc & viewport are ready
+  useEffect(() => {
+    if (!pendingLocationJump) return;
+    if (commandPaletteOpen || settingsMaximized || docLoadingInfo?.active || readableMdMode) return;
+    if (!currentDoc || currentDoc.path !== pendingLocationJump.path) return;
+
+    const target = pendingLocationJump;
+    const contentLen = currentDoc.content.length;
+    const start = Math.max(0, Math.min(contentLen, target.offset));
+    const end = Math.max(start, Math.min(contentLen, start + Math.max(0, target.length)));
+    const lines = docLineIndex.lines;
+    const targetIdx = Math.max(0, Math.min(Math.max(0, lines.length - 1), target.line - 1));
+
+    if (lines.length > 260) {
+      setViewportLineRange({
+        start: Math.max(0, targetIdx - 55),
+        end: Math.min(lines.length - 1, targetIdx + 85),
+      });
+    }
+
+    let cancelled = false;
+    let raf1 = 0;
+    let raf2 = 0;
+
+    raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        if (cancelled) return;
+        const ta = textareaRef.current;
+        if (ta) {
+          ta.focus({ preventScroll: true });
+          ta.setSelectionRange(start, end);
+          updateCursorAndSelectionMetrics(ta, true);
+          // Also ensure scroll container centers the target line cleanly
+          const scrollEl = editorScrollRef.current;
+          if (scrollEl) {
+            const lineTop =
+              docLayoutHeightsRef.current.lineTopOffsets[targetIdx] ??
+              targetIdx * exactLineHeightPx;
+            const desiredTop = Math.max(0, lineTop - scrollEl.clientHeight * 0.35);
+            scrollEl.scrollTo({ top: desiredTop, behavior: 'smooth' });
+          }
+        }
+        setPendingLocationJump(null);
+      });
+    });
+
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf1);
+      cancelAnimationFrame(raf2);
+    };
+  }, [
+    pendingLocationJump,
+    commandPaletteOpen,
+    settingsMaximized,
+    docLoadingInfo?.active,
+    readableMdMode,
+    currentDoc,
+    docLineIndex.lines,
+    exactLineHeightPx,
+    textareaRef,
+    editorScrollRef,
+    docLayoutHeightsRef,
+    setViewportLineRange,
+    updateCursorAndSelectionMetrics,
+    setPendingLocationJump,
+  ]);
 
   return {
     ...state,

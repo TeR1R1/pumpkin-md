@@ -58,6 +58,8 @@ import {
   TableColumnAlign,
   CaretStyleId,
   SemanticPalette,
+  CommandPaletteMode,
+  PendingLocationJump,
 } from '../types/editor';
 import {
   GEMINI_HUB_PATH,
@@ -513,6 +515,21 @@ export function useEditorStateAndPrefs() {
   const [findOpen, setFindOpen] = useState<boolean>(false);
   const [replaceOpen, setReplaceOpen] = useState<boolean>(false);
   const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState<boolean>(false);
+  const [commandPaletteMode, setCommandPaletteMode] = useState<CommandPaletteMode>('files');
+  const [recentFilePaths, setRecentFilePaths] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('teriri_recent_files_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed.filter((x) => typeof x === 'string');
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  });
+  const [pendingLocationJump, setPendingLocationJump] = useState<PendingLocationJump | null>(null);
 
   // Cursor & Selection metrics
   const [cursorLine, setCursorLine] = useState<number>(1);
@@ -1181,6 +1198,18 @@ export function useEditorStateAndPrefs() {
   }, [codeBlockLineHeight]);
   useEffect(() => {
     localStorage.setItem('teriri_font_style', fontStyle);
+    if (
+      fontStyle === 'serif' &&
+      typeof document !== 'undefined' &&
+      !document.getElementById('teriri-noto-serif-sc-font')
+    ) {
+      const link = document.createElement('link');
+      link.id = 'teriri-noto-serif-sc-font';
+      link.rel = 'stylesheet';
+      link.href =
+        'https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;500;600&display=swap';
+      document.head.appendChild(link);
+    }
   }, [fontStyle]);
   useEffect(() => {
     localStorage.setItem('teriri_color_preset', colorPreset);
@@ -1979,6 +2008,14 @@ export function useEditorStateAndPrefs() {
     setReplaceOpen,
     shortcutsOpen,
     setShortcutsOpen,
+    commandPaletteOpen,
+    setCommandPaletteOpen,
+    commandPaletteMode,
+    setCommandPaletteMode,
+    recentFilePaths,
+    setRecentFilePaths,
+    pendingLocationJump,
+    setPendingLocationJump,
     cursorLine,
     setCursorLine,
     cursorCol,
