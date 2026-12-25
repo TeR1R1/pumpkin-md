@@ -370,8 +370,13 @@ export class GitHubStorageProvider implements RemoteStorageProvider {
       try {
         const meta = await this.readFile(relPath);
         sha = meta.version;
-      } catch {
-        return; // Already absent
+      } catch (err) {
+        // 预期分支：远端文件若已不存在则无需删除；记录非 404 诊断信息便于排障
+        console.warn('[GitHubProvider] 删除前读取远端文件 SHA 失败，按已不存在跳过:', {
+          relPath,
+          error: err instanceof Error ? err.message : String(err),
+        });
+        return;
       }
     }
 

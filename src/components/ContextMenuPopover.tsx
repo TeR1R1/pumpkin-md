@@ -130,7 +130,9 @@ export const ContextMenuPopover = React.memo(function ContextMenuPopover({
                   const endIdx = ta.selectionEnd;
                   if (s !== endIdx) {
                     const cutText = currentDoc.content.slice(s, endIdx);
-                    await navigator.clipboard.writeText(cutText).catch(() => {});
+                    await navigator.clipboard.writeText(cutText).catch((err) => {
+                      console.warn('[ContextMenuPopover] 剪切写入剪贴板失败:', err);
+                    });
                     const nextVal =
                       currentDoc.content.slice(0, s) + currentDoc.content.slice(endIdx);
                     applyEditorEdit(nextVal, s, s, true);
@@ -154,7 +156,9 @@ export const ContextMenuPopover = React.memo(function ContextMenuPopover({
                   const textToCopy = contextMenu.hasSelection
                     ? contextMenu.selectedText
                     : currentDoc.content.split('\n')[cursorLine - 1] || '';
-                  await navigator.clipboard.writeText(textToCopy).catch(() => {});
+                  await navigator.clipboard.writeText(textToCopy).catch((err) => {
+                    console.warn('[ContextMenuPopover] 复制写入剪贴板失败:', err);
+                  });
                   showToast(contextMenu.hasSelection ? '已复制选中文本' : '已复制当前整行');
                   setContextMenu(null);
                 }}
@@ -169,7 +173,9 @@ export const ContextMenuPopover = React.memo(function ContextMenuPopover({
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={async () => {
                     const clean = stripMarkdownSyntax(contextMenu.selectedText);
-                    await navigator.clipboard.writeText(clean).catch(() => {});
+                    await navigator.clipboard.writeText(clean).catch((err) => {
+                      console.warn('[ContextMenuPopover] 纯文本复制写入剪贴板失败:', err);
+                    });
                     showToast('已复制去语法纯文本');
                     setContextMenu(null);
                   }}

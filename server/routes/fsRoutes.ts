@@ -375,7 +375,15 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
         try {
           absPath = await resolveSafePath(fileNode.path);
           vPath = toCanonicalVirtualPath(absPath);
-        } catch {
+        } catch (err) {
+          const code = (err as NodeJS.ErrnoException | null)?.code;
+          if (!(err instanceof PathSecurityError) && code !== 'ENOENT') {
+            console.warn('[fsRoutes] 全文搜索解析路径失败，已跳过:', {
+              path: fileNode.path,
+              code,
+              error: err instanceof Error ? err.message : String(err),
+            });
+          }
           continue;
         }
 
@@ -400,7 +408,15 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
             }
             if (hasNull) continue;
             content = buf.toString('utf-8');
-          } catch {
+          } catch (err) {
+            const code = (err as NodeJS.ErrnoException | null)?.code;
+            if (code !== 'ENOENT') {
+              console.warn('[fsRoutes] 全文搜索读取文件失败，已跳过:', {
+                path: vPath,
+                code,
+                error: err instanceof Error ? err.message : String(err),
+              });
+            }
             continue;
           }
         }
@@ -537,8 +553,18 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
           if (existing === undefined) {
             try {
               existing = await fs.readFile(absPath, 'utf-8');
-            } catch {
-              existing = '';
+            } catch (err) {
+              const code = (err as NodeJS.ErrnoException | null)?.code;
+              if (code === 'ENOENT') {
+                existing = '';
+              } else {
+                console.warn('[fsRoutes] /api/append 读取目标文件失败:', {
+                  path: vPath,
+                  code,
+                  error: err instanceof Error ? err.message : String(err),
+                });
+                throw err;
+              }
             }
           }
 
@@ -639,8 +665,15 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
                 const content = await fs.readFile(absNew, 'utf-8');
                 recordUserWrite(newV, content, { mtimeMs: st.mtimeMs, size: st.size });
               }
-            } catch {
-              // ignore
+            } catch (err) {
+              const code = (err as NodeJS.ErrnoException | null)?.code;
+              if (code !== 'ENOENT') {
+                console.warn('[fsRoutes] 重命名后同步镜像缓存失败:', {
+                  path: newV,
+                  code,
+                  error: err instanceof Error ? err.message : String(err),
+                });
+              }
             }
           });
           return { status: 200 as const };

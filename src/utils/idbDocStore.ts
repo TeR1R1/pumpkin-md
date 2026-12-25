@@ -76,7 +76,8 @@ export function openWorkspaceDb(): Promise<IDBDatabase | null> {
       request.onblocked = () => {
         resolve(null);
       };
-    } catch {
+    } catch (err) {
+      console.warn('[idbDocStore] 打开 IndexedDB 工作区数据库失败:', err);
       dbPromise = null;
       resolve(null);
     }
@@ -99,7 +100,8 @@ async function runStoreRequest<T>(
       const req = executor(store);
       req.onsuccess = () => resolve(req.result ?? null);
       req.onerror = () => resolve(null);
-    } catch {
+    } catch (err) {
+      console.warn('[idbDocStore] 执行 IndexedDB 事务失败:', { storeName, mode, error: err });
       resolve(null);
     }
   });
@@ -212,7 +214,8 @@ export async function removeIdbDocCachePrefix(
       }
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
-    } catch {
+    } catch (err) {
+      console.warn('[idbDocStore] 批量删除 IndexedDB 文档缓存失败:', { pathPrefix, error: err });
       resolve();
     }
   });
@@ -254,7 +257,12 @@ export async function migrateIdbDocCachePrefix(
       }
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
-    } catch {
+    } catch (err) {
+      console.warn('[idbDocStore] 迁移 IndexedDB 文档缓存前缀失败:', {
+        oldPath,
+        newPath,
+        error: err,
+      });
       resolve();
     }
   });

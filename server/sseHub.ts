@@ -32,9 +32,14 @@ export function createSseHub(heartbeatIntervalMs = SSE_HEARTBEAT_INTERVAL_MS): S
     sseClients.add(res);
 
     const heartbeat = setInterval(() => {
+      if (res.writableEnded || res.destroyed) {
+        removeClient(res);
+        return;
+      }
       try {
         res.write(': ping\n\n');
       } catch {
+        // 预期分支：SSE 客户端已断开连接，写入心跳失败后立即移除连接并清理定时器
         removeClient(res);
       }
     }, heartbeatIntervalMs);
@@ -56,9 +61,14 @@ export function createSseHub(heartbeatIntervalMs = SSE_HEARTBEAT_INTERVAL_MS): S
       timestamp: Date.now(),
     });
     for (const client of sseClients) {
+      if (client.writableEnded || client.destroyed) {
+        removeClient(client);
+        continue;
+      }
       try {
         client.write(`data: ${payload}\n\n`);
       } catch {
+        // 预期分支：SSE 客户端连接已失效，移除失效连接以免影响其他客户端广播
         removeClient(client);
       }
     }
@@ -67,10 +77,11 @@ export function createSseHub(heartbeatIntervalMs = SSE_HEARTBEAT_INTERVAL_MS): S
   const close = (): void => {
     for (const client of Array.from(sseClients)) {
       removeClient(client);
+      if (client.writableEnded || client.destroyed) continue;
       try {
         client.end();
       } catch {
-        // ignore stream close errors
+        // 预期分支：服务关闭时忽略已断开流的二次关闭异常
       }
     }
   };

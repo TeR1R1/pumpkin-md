@@ -8,6 +8,7 @@ import {
   resolveServerFirstContent,
   writeDocCache,
 } from '../utils/docCache';
+import { safeGetItem, safeSetItem, safeSetJSON } from '../utils/safeStorage';
 import {
   DEFAULT_SERVER_WORKSPACE_ID,
   FsaDirectoryHandle,
@@ -17,6 +18,7 @@ import {
   ServerWorkspaceProvider,
   WorkspaceDescriptor,
   WorkspaceProvider,
+  WorkspaceProviderError,
   clearWorkspaceSessionStorage,
   createVirtualWorkspaceFromFileList,
   deleteFsDirectoryHandle,
@@ -114,6 +116,8 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     useState<SettingsCategoryId>('all');
   const isLocalSyncingRef = useRef<boolean>(false);
   const pollInFlightRef = useRef<boolean>(false);
+  const errorToastCooldownRef = useRef<Map<string, number>>(new Map());
+  const pollWarnCooldownRef = useRef<number>(0);
 
   // Snapshot the currently mounted scroll container's scrollTop for the active document before any tab/page switch or auto-save
   const snapshotCurrentDocScroll = useCallback(() => {
@@ -154,6 +158,17 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
       setToastMessage(null);
     }, 2400);
   }, [setToastMessage]);
+
+  const showThrottledErrorToast = useCallback(
+    (throttleKey: string, msg: string, cooldownMs = 6000) => {
+      const now = Date.now();
+      const prev = errorToastCooldownRef.current.get(throttleKey);
+      if (prev !== undefined && now - prev < cooldownMs) return;
+      errorToastCooldownRef.current.set(throttleKey, now);
+      showToast(msg);
+    },
+    [showToast]
+  );
 
   // Smooth transition overlay helper when opening or switching to ultra-long documents (>18,000 chars)
   const runWithDocLoadingTransition = useCallback(
@@ -222,7 +237,17 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
               );
             }
           })
-          .catch(() => {});
+          .catch((err) => {
+            console.warn('[useWorkspaceSync] 联动文件后台回写失败:', {
+              path: data.path,
+              workspaceId: wsId,
+              error: err,
+            });
+            showThrottledErrorToast(
+              `writeback:${data.path}`,
+              '同步回写 Gemini 联动.txt 失败，请检查网络连接'
+            );
+          });
       } else {
         writeDocCache(
           data.path,
@@ -245,10 +270,27 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
         history: [{ content: contentToUse, selectionStart: 0, selectionEnd: 0 }],
         historyIndex: 0,
       });
-    } catch {
-      // ignore if hub file is unavailable
+    } catch (err) {
+      console.warn('[useWorkspaceSync] 加载 Gemini 联动.txt 失败:', {
+        path: GEMINI_HUB_PATH,
+        workspaceId: wsId,
+        error: err,
+      });
+      if (!(err instanceof WorkspaceProviderError && err.code === 'NOT_FOUND')) {
+        showThrottledErrorToast(
+          'loadHubFile',
+          '加载 Gemini 联动.txt 失败，请检查服务连接'
+        );
+      }
     }
-  }, [workspaceProviderRef, activeWorkspaceIdRef, hubTabRef, setHubTab, setIsGeminiHubMode]);
+  }, [
+    workspaceProviderRef,
+    activeWorkspaceIdRef,
+    hubTabRef,
+    setHubTab,
+    setIsGeminiHubMode,
+    showThrottledErrorToast,
+  ]);
 
   const saveFileToDisk = useCallback(
     async (filePath: string, contentToSave: string, showConfirm = false): Promise<boolean> => {
@@ -324,7 +366,12 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
           }
         }
         return true;
-      } catch {
+      } catch (err) {
+        console.warn('[useWorkspaceSync] 保存文件失败:', {
+          path: filePath,
+          workspaceId: wsId,
+          error: err,
+        });
         if (
           saveSeqByPathRef.current.get(seqKey) === nextSeq &&
           activeWorkspaceIdRef.current === wsId
@@ -536,7 +583,17 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
                 );
               }
             })
-            .catch(() => {});
+            .catch((err) => {
+              console.warn('[useWorkspaceSync] 打开文件后后台回写失败:', {
+                path: data.path,
+                workspaceId: wsId,
+                error: err,
+              });
+              showThrottledErrorToast(
+                `writeback:${data.path}`,
+                `后台回写 ${fileName} 失败，请稍后手动保存`
+              );
+            });
         } else {
           writeDocCache(
             data.path,
@@ -596,7 +653,12 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
         } else {
           commitOpen();
         }
-      } catch {
+      } catch (err) {
+        console.warn('[useWorkspaceSync] 读取文件失败:', {
+          path: filePath,
+          workspaceId: wsId,
+          error: err,
+        });
         if (slowFetchTimer) window.clearTimeout(slowFetchTimer);
         setDocLoadingInfo(null);
         showToast('读取文件失败');
@@ -608,6 +670,7 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
       tabsRef,
       loadHubFile,
       showToast,
+      showThrottledErrorToast,
       runWithDocLoadingTransition,
       flushDirtyDocs,
       setSettingsMaximized,
@@ -698,8 +761,12 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
               )
             );
           }
-        } catch {
-          // ignore read error for deleted/moved file
+        } catch (err) {
+          console.warn('[useWorkspaceSync] 同步外部更改读取文件失败:', {
+            path: tab.path,
+            workspaceId: wsId,
+            error: err,
+          });
         }
       }
     },
@@ -713,11 +780,7 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     setRecentFilePaths((prev) => {
       if (prev[0] === currentPath) return prev;
       const next = [currentPath, ...prev.filter((p) => p !== currentPath)].slice(0, 30);
-      try {
-        localStorage.setItem('teriri_recent_files_v1', JSON.stringify(next));
-      } catch {
-        // ignore
-      }
+      safeSetJSON('teriri_recent_files_v1', next);
       return next;
     });
   }, [activeTabPath, isGeminiHubMode, setRecentFilePaths]);
@@ -763,12 +826,9 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
               if (!cachedContent || cachedContent.trim().length === 0) continue;
 
               const diskMeta = mtimesMap[cachedPath];
-              let hasIssuesRecoveredFlag = false;
-              try {
-                hasIssuesRecoveredFlag = Boolean(localStorage.getItem('teriri_issues_recovered_v1'));
-              } catch {
-                // ignore
-              }
+              const hasIssuesRecoveredFlag = Boolean(
+                safeGetItem('teriri_issues_recovered_v1')
+              );
               const isIssuesFirstRecovery =
                 !data.isProduction &&
                 cachedPath === "/TeRiRi's Home/issues.txt" &&
@@ -789,19 +849,22 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
                     wsId
                   );
                   if (isIssuesFirstRecovery) {
-                    try {
-                      localStorage.setItem('teriri_issues_recovered_v1', '1');
-                    } catch {
-                      // ignore
-                    }
+                    safeSetItem('teriri_issues_recovered_v1', '1');
                   }
-                } catch {
-                  // ignore
+                } catch (err) {
+                  console.warn('[useWorkspaceSync] 启动阶段从本地缓存恢复文件到服务端失败:', {
+                    path: cachedPath,
+                    workspaceId: wsId,
+                    error: err,
+                  });
                 }
               }
             }
-          } catch {
-            // ignore storage access errors in restricted/privacy modes
+          } catch (err) {
+            console.warn('[useWorkspaceSync] 读取本地缓存列表失败:', {
+              workspaceId: wsId,
+              error: err,
+            });
           }
 
           if (recoveredAnyFile) {
@@ -880,7 +943,17 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
                           );
                         }
                       })
-                      .catch(() => {});
+                      .catch((err) => {
+                        console.warn('[useWorkspaceSync] 恢复标签页时后台回写失败:', {
+                          path: fData.path,
+                          workspaceId: wsId,
+                          error: err,
+                        });
+                        showThrottledErrorToast(
+                          `writeback:${fData.path}`,
+                          `后台回写 ${fData.path.split('/').pop() || fData.path} 失败，请稍后手动保存`
+                        );
+                      });
                   } else {
                     writeDocCache(
                       fData.path,
@@ -903,7 +976,12 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
                     history: [{ content: contentToUse, selectionStart: 0, selectionEnd: 0 }],
                     historyIndex: 0,
                   };
-                } catch {
+                } catch (err) {
+                  console.warn('[useWorkspaceSync] 恢复已打开标签页失败:', {
+                    path: p,
+                    workspaceId: wsId,
+                    error: err,
+                  });
                   return null;
                 }
               })
@@ -935,12 +1013,7 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
           );
           hydratedWorkspaceIdRef.current = wsId;
           if (firstNormalFile) {
-            let isGeminiHubStored: string | null = null;
-            try {
-              isGeminiHubStored = localStorage.getItem('teriri_is_gemini_hub');
-            } catch {
-              // ignore
-            }
+            const isGeminiHubStored = safeGetItem('teriri_is_gemini_hub');
             const shouldSwitch =
               !provider.descriptor.supportsGeminiHub ||
               Boolean(data.isProduction) ||
@@ -953,7 +1026,12 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
         } else if (restoreSavedSession) {
           hydratedWorkspaceIdRef.current = wsId;
         }
-      } catch {
+      } catch (err) {
+        console.warn('[useWorkspaceSync] 获取工作区目录树失败:', {
+          workspaceId: wsId,
+          restoreSavedSession,
+          error: err,
+        });
         setDocLoadingInfo(null);
         if (restoreSavedSession) {
           hydratedWorkspaceIdRef.current = wsId;
@@ -976,6 +1054,7 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
       openFile,
       findFirstFileInTree,
       syncOpenCleanTabsWithMtimes,
+      showThrottledErrorToast,
     ]
   );
 
@@ -1050,7 +1129,11 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
           showToast(options.toastMessage);
         }
         return true;
-      } catch {
+      } catch (err) {
+        console.warn('[useWorkspaceSync] 切换工作区失败:', {
+          targetWorkspaceId: nextProvider.descriptor.id,
+          error: err,
+        });
         showToast('切换工作区失败');
         return false;
       } finally {
@@ -1186,7 +1269,8 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
         return await mountWorkspaceProvider(provider, {
           toastMessage: `已导入「${record.name}」（共 ${fileCount} 个文档 · 兼容模式）`,
         });
-      } catch {
+      } catch (err) {
+        console.warn('[useWorkspaceSync] 导入本地目录失败:', err);
         showToast('导入本地目录失败');
         return false;
       }
@@ -1293,7 +1377,8 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
         const { blob, filename } = await provider.exportArchive(targetPath);
         triggerBlobDownload(blob, filename);
         showToast(`已导出 ${filename}`);
-      } catch {
+      } catch (err) {
+        console.warn('[useWorkspaceSync] 导出工作区 ZIP 失败:', { targetPath, error: err });
         showToast('导出 ZIP 失败');
       }
     },
@@ -1519,15 +1604,26 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
               setSaveState('synced');
               showToast('⚡ 热重载：Gemini 已在联动空间写入新回答');
             }
-          } catch {
-            // ignore
+          } catch (err) {
+            console.warn('[useWorkspaceSync] 降级轮询读取联动文件失败:', {
+              path: GEMINI_HUB_PATH,
+              workspaceId: wsId,
+              error: err,
+            });
           }
         }
 
         // 2. Check regular open tabs
         await syncOpenCleanTabsWithMtimes(provider, mtimes);
-      } catch {
-        // ignore
+      } catch (err) {
+        const now = Date.now();
+        if (now - pollWarnCooldownRef.current >= 15_000) {
+          pollWarnCooldownRef.current = now;
+          console.warn('[useWorkspaceSync] 降级轮询同步失败:', {
+            workspaceId: wsId,
+            error: err,
+          });
+        }
       } finally {
         pollInFlightRef.current = false;
       }

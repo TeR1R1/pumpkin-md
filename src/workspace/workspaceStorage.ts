@@ -3,6 +3,14 @@ import {
   FsaDirectoryHandle,
   WorkspaceDescriptor,
 } from './types';
+import {
+  safeGetItem,
+  safeGetJSON,
+  safeGetStorageKeys,
+  safeRemoveItem,
+  safeSetItem,
+  safeSetJSON,
+} from '../utils/safeStorage';
 
 const IDB_NAME = 'teriri_workspaces_db';
 const IDB_VERSION = 1;
@@ -88,7 +96,8 @@ export async function getFsDirectoryHandle(
         reject(req.error);
       };
     });
-  } catch {
+  } catch (err) {
+    console.warn('[workspaceStorage] 读取本地目录句柄失败:', { workspaceId, error: err });
     return null;
   }
 }
@@ -108,8 +117,8 @@ export async function deleteFsDirectoryHandle(workspaceId: string): Promise<void
         reject(tx.error);
       };
     });
-  } catch {
-    // ignore
+  } catch (err) {
+    console.warn('[workspaceStorage] 删除本地目录句柄失败:', { workspaceId, error: err });
   }
 }
 
@@ -148,7 +157,8 @@ export async function getVirtualWorkspaceRecord(
         reject(req.error);
       };
     });
-  } catch {
+  } catch (err) {
+    console.warn('[workspaceStorage] 读取兼容模式工作区数据失败:', { workspaceId, error: err });
     return null;
   }
 }
@@ -168,55 +178,37 @@ export async function deleteVirtualWorkspaceRecord(workspaceId: string): Promise
         reject(tx.error);
       };
     });
-  } catch {
-    // ignore
+  } catch (err) {
+    console.warn('[workspaceStorage] 删除兼容模式工作区数据失败:', { workspaceId, error: err });
   }
 }
 
 export function getSavedActiveWorkspaceId(): string {
-  try {
-    return localStorage.getItem(LS_ACTIVE_WORKSPACE_ID) || DEFAULT_SERVER_WORKSPACE_ID;
-  } catch {
-    return DEFAULT_SERVER_WORKSPACE_ID;
-  }
+  return safeGetItem(LS_ACTIVE_WORKSPACE_ID) || DEFAULT_SERVER_WORKSPACE_ID;
 }
 
 export function saveActiveWorkspaceId(workspaceId: string): void {
-  try {
-    localStorage.setItem(LS_ACTIVE_WORKSPACE_ID, workspaceId);
-  } catch {
-    // ignore
-  }
+  safeSetItem(LS_ACTIVE_WORKSPACE_ID, workspaceId);
 }
 
 export function loadRecentWorkspaces(): WorkspaceDescriptor[] {
-  try {
-    const raw = localStorage.getItem(LS_RECENT_WORKSPACES);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (item): item is WorkspaceDescriptor =>
-        Boolean(item) &&
-        typeof item.id === 'string' &&
-        typeof item.name === 'string' &&
-        typeof item.rootPath === 'string' &&
-        item.id !== DEFAULT_SERVER_WORKSPACE_ID
-    );
-  } catch {
-    return [];
-  }
+  const parsed = safeGetJSON<unknown>(LS_RECENT_WORKSPACES, []);
+  if (!Array.isArray(parsed)) return [];
+  return parsed.filter(
+    (item): item is WorkspaceDescriptor =>
+      Boolean(item) &&
+      typeof item.id === 'string' &&
+      typeof item.name === 'string' &&
+      typeof item.rootPath === 'string' &&
+      item.id !== DEFAULT_SERVER_WORKSPACE_ID
+  );
 }
 
 export function saveRecentWorkspaces(list: WorkspaceDescriptor[]): void {
-  try {
-    const deduped = list
-      .filter((w) => w.id !== DEFAULT_SERVER_WORKSPACE_ID)
-      .slice(0, 12);
-    localStorage.setItem(LS_RECENT_WORKSPACES, JSON.stringify(deduped));
-  } catch {
-    // ignore
-  }
+  const deduped = list
+    .filter((w) => w.id !== DEFAULT_SERVER_WORKSPACE_ID)
+    .slice(0, 12);
+  safeSetJSON(LS_RECENT_WORKSPACES, deduped);
 }
 
 export function upsertRecentWorkspace(
@@ -253,12 +245,7 @@ export function readWorkspaceJson<T>(
   kind: WorkspaceSessionKeyKind,
   fallback: T
 ): T {
-  try {
-    const raw = localStorage.getItem(getWorkspaceSessionStorageKey(workspaceId, kind));
-    return raw ? (JSON.parse(raw) as T) : fallback;
-  } catch {
-    return fallback;
-  }
+  return safeGetJSON<T>(getWorkspaceSessionStorageKey(workspaceId, kind), fallback);
 }
 
 export function writeWorkspaceJson(
@@ -266,14 +253,7 @@ export function writeWorkspaceJson(
   kind: WorkspaceSessionKeyKind,
   value: unknown
 ): void {
-  try {
-    localStorage.setItem(
-      getWorkspaceSessionStorageKey(workspaceId, kind),
-      JSON.stringify(value)
-    );
-  } catch {
-    // ignore
-  }
+  safeSetJSON(getWorkspaceSessionStorageKey(workspaceId, kind), value);
 }
 
 export function readWorkspaceString(
@@ -281,11 +261,7 @@ export function readWorkspaceString(
   kind: WorkspaceSessionKeyKind,
   fallback = ''
 ): string {
-  try {
-    return localStorage.getItem(getWorkspaceSessionStorageKey(workspaceId, kind)) || fallback;
-  } catch {
-    return fallback;
-  }
+  return safeGetItem(getWorkspaceSessionStorageKey(workspaceId, kind)) || fallback;
 }
 
 export function writeWorkspaceString(
@@ -293,11 +269,7 @@ export function writeWorkspaceString(
   kind: WorkspaceSessionKeyKind,
   value: string
 ): void {
-  try {
-    localStorage.setItem(getWorkspaceSessionStorageKey(workspaceId, kind), value);
-  } catch {
-    // ignore
-  }
+  safeSetItem(getWorkspaceSessionStorageKey(workspaceId, kind), value);
 }
 
 export function clearWorkspaceSessionStorage(workspaceId: string): void {
@@ -309,20 +281,11 @@ export function clearWorkspaceSessionStorage(workspaceId: string): void {
     'expanded_dirs',
     'doc_scroll_positions',
   ];
-  try {
-    for (const kind of kinds) {
-      localStorage.removeItem(getWorkspaceSessionStorageKey(workspaceId, kind));
-    }
-    const cachePrefix = `teriri_doc_cache::${workspaceId}::`;
-    const toRemove: string[] = [];
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      if (k && k.startsWith(cachePrefix)) {
-        toRemove.push(k);
-      }
-    }
-    toRemove.forEach((k) => localStorage.removeItem(k));
-  } catch {
-    // ignore
+  for (const kind of kinds) {
+    safeRemoveItem(getWorkspaceSessionStorageKey(workspaceId, kind));
+  }
+  const cachePrefix = `teriri_doc_cache::${workspaceId}::`;
+  for (const k of safeGetStorageKeys(cachePrefix)) {
+    safeRemoveItem(k);
   }
 }

@@ -190,8 +190,8 @@ export async function startServer(
     shuttingDown = true;
     try {
       await instance.close();
-    } catch {
-      // ignore shutdown flush errors
+    } catch (err) {
+      console.error('[server] 关闭服务实例时发生异常:', err);
     } finally {
       process.exit(0);
     }
@@ -215,6 +215,7 @@ function isMainModule(): boolean {
     const entryFile = fsSync.realpathSync(path.resolve(entry));
     return currentFile === entryFile;
   } catch {
+    // 预期降级：当 process.argv[1] 为虚拟路径或符号链接不可解析时，回退至 path.resolve 比较
     return path.resolve(entry) === path.resolve(fileURLToPath(import.meta.url));
   }
 }

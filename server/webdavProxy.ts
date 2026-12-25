@@ -299,7 +299,12 @@ export function createWebDavProxyHandler(isProd: boolean): express.RequestHandle
         res.status(504).json({ error: '连接 WebDAV 服务器超时，请检查网络或服务状态' });
         return;
       }
-      // Never log or expose request headers/credentials in errors
+      // Never log or expose request headers, Authorization, query params, or credentials
+      const errCode = (err as NodeJS.ErrnoException | null)?.code;
+      console.warn('[webdavProxy] 代理请求上游 WebDAV 服务失败:', {
+        errName: errName || 'UnknownError',
+        code: errCode,
+      });
       res.status(502).json({
         error: '无法连接目标 WebDAV 服务器，请检查地址与网络连通性',
       });

@@ -519,8 +519,11 @@ export class WebDavStorageProvider implements RemoteStorageProvider {
             if (parsed[0].mtimeMs) mtimeMs = parsed[0].mtimeMs;
           }
         }
-      } catch {
-        // fallback below
+      } catch (err) {
+        console.warn('[WebDavProvider] PUT 后补充 PROPFIND 元数据失败，已回退本地时间戳:', {
+          relPath,
+          errName: err instanceof Error ? err.name : 'UnknownError',
+        });
       }
     }
 

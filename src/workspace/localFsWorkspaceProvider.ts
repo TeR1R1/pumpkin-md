@@ -25,7 +25,8 @@ export async function queryDirectoryReadWritePermission(
       return await handle.queryPermission({ mode: 'readwrite' });
     }
     return 'granted';
-  } catch {
+  } catch (err) {
+    console.warn('[LocalFsWorkspaceProvider] 查询本地目录权限失败，已回退 prompt 状态:', err);
     return 'prompt';
   }
 }
@@ -38,7 +39,8 @@ export async function requestDirectoryReadWritePermission(
       return await handle.requestPermission({ mode: 'readwrite' });
     }
     return 'granted';
-  } catch {
+  } catch (err) {
+    console.warn('[LocalFsWorkspaceProvider] 请求本地目录权限失败:', err);
     return 'denied';
   }
 }
@@ -160,8 +162,11 @@ export class LocalFsWorkspaceProvider implements WorkspaceProvider {
               mtimeMs: file.lastModified,
               size: file.size,
             });
-          } catch {
-            // Skip unreadable entry
+          } catch (err) {
+            console.warn('[LocalFsWorkspaceProvider] 读取本地文件元信息失败，已跳过:', {
+              path: entryPath,
+              error: err,
+            });
           }
         }
       }
@@ -219,8 +224,11 @@ export class LocalFsWorkspaceProvider implements WorkspaceProvider {
     } catch (err) {
       try {
         await writable.close();
-      } catch {
-        // ignore close error
+      } catch (closeErr) {
+        console.warn('[LocalFsWorkspaceProvider] 写入失败后关闭文件流异常:', {
+          path: filePath,
+          error: closeErr,
+        });
       }
       throw new WorkspaceProviderError(
         err instanceof Error ? err.message : '写入本地文件失败',
