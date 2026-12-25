@@ -210,8 +210,12 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
           <>
             <div
               data-testid="status-bar-metadata"
-              className={`fixed bottom-4 right-6 z-20 flex items-center gap-2.5 text-xs font-editorial-mono tabular-nums text-[var(--text-muted)] transition-opacity duration-150 select-none ${
-                focusMode ? 'opacity-35 hover:opacity-100' : 'opacity-55 hover:opacity-100'
+              className={`fixed bottom-4 right-6 z-20 flex items-center gap-2.5 text-xs font-editorial-mono tabular-nums transition-colors duration-150 select-none ${
+                focusMode
+                  ? 'text-[var(--text-muted)]'
+                  : darkMode
+                  ? 'text-[#9AA0A6]'
+                  : 'text-[#5F6368]'
               }`}
             >
               <button
