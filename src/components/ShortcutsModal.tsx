@@ -41,6 +41,8 @@ const SHORTCUT_GROUPS: { title: string; items: [string, string][] }[] = [
   {
     title: '视图与排版',
     items: [
+      ['Ctrl / Cmd + \\', '开启 / 关闭实时分屏视图'],
+      ['Ctrl / Cmd + Alt + F', '开启 / 退出沉浸专注模式 (Esc 退出)'],
       ['Ctrl / Cmd + = / -', '无级放大 / 缩小正文与代码字号'],
       ['Ctrl / Cmd + 0', '恢复默认正文阅读字号'],
     ],
@@ -87,7 +89,6 @@ export const ShortcutsModal = React.memo(function ShortcutsModal({
                 <X className="w-4 h-4" />
               </button>
             </div>
-
             <div className="overflow-y-auto pr-1 space-y-5">
               {SHORTCUT_GROUPS.map((group) => (
                 <section key={group.title}>

@@ -57,10 +57,13 @@ import {
   QuoteBlockStyleId,
   TableColumnAlign,
   CaretStyleId,
+  SplitViewMode,
   SemanticPalette,
   CommandPaletteMode,
   PendingLocationJump,
 } from '../types/editor';
+import { computeHiddenLineSet } from '../utils/richBlockHelpers';
+import type { LightboxImageState } from '../components/RichMediaBlocks';
 import {
   GEMINI_HUB_PATH,
   MAC_SPRING,
@@ -234,13 +237,17 @@ export function useEditorStateAndPrefs() {
     return { ...DEFAULT_AUTO_PAIR_RULES };
   });
   const [themeMode, setThemeModeState] = useState<ThemeMode>(() => {
-    const savedMode = localStorage.getItem('teriri_theme_mode');
-    if (savedMode === 'dark' || savedMode === 'light' || savedMode === 'system') {
-      return savedMode;
-    }
-    const legacyDark = localStorage.getItem('teriri_dark_mode');
-    if (legacyDark !== null) {
-      return legacyDark === 'true' ? 'dark' : 'light';
+    try {
+      const savedMode = localStorage.getItem('teriri_theme_mode');
+      if (savedMode === 'dark' || savedMode === 'light' || savedMode === 'system') {
+        return savedMode;
+      }
+      const legacyDark = localStorage.getItem('teriri_dark_mode');
+      if (legacyDark !== null) {
+        return legacyDark === 'true' ? 'dark' : 'light';
+      }
+    } catch {
+      // ignore storage access errors
     }
     return 'dark';
   });
@@ -432,6 +439,22 @@ export function useEditorStateAndPrefs() {
   const [splitViewPath, setSplitViewPath] = useState<string>(() => {
     return localStorage.getItem('teriri_split_view_path') || GEMINI_HUB_PATH;
   });
+  const [splitViewMode, setSplitViewMode] = useState<SplitViewMode>(() => {
+    const v = localStorage.getItem('teriri_split_view_mode');
+    return v === 'reference' ? 'reference' : 'live-preview';
+  });
+  const [splitViewWidthPct, setSplitViewWidthPct] = useState<number>(() => {
+    const raw = Number(localStorage.getItem('teriri_split_view_width_pct'));
+    if (Number.isFinite(raw) && raw >= 25 && raw <= 65) return raw;
+    return 44;
+  });
+  const [focusMode, setFocusMode] = useState<boolean>(false);
+  const [focusTopBarRevealed, setFocusTopBarRevealed] = useState<boolean>(false);
+  const [collapsedHeadingsByDoc, setCollapsedHeadingsByDoc] = useState<Record<string, number[]>>(
+    {}
+  );
+  const [activeTagFilter, setActiveTagFilter] = useState<string | null>(null);
+  const [lightboxImage, setLightboxImage] = useState<LightboxImageState | null>(null);
   const [expCleanCopy, setExpCleanCopy] = useState<boolean>(() => {
     return localStorage.getItem('teriri_exp_clean_copy') === 'true';
   });
@@ -621,6 +644,23 @@ export function useEditorStateAndPrefs() {
   const gutterRef = useRef<HTMLDivElement | null>(null);
   const editorScrollRef = useRef<HTMLDivElement | null>(null);
   const readableScrollRef = useRef<HTMLDivElement | null>(null);
+  const splitScrollRef = useRef<HTMLDivElement | null>(null);
+  const scrollSyncLockRef = useRef<{ source: 'editor' | 'split' | null; timer: number | null }>({
+    source: null,
+    timer: null,
+  });
+  const readingProgressFillRef = useRef<HTMLDivElement | null>(null);
+  const updateReadingProgress = useCallback((scrollEl: HTMLElement | null) => {
+    const fillEl = readingProgressFillRef.current;
+    if (!fillEl) return;
+    if (!scrollEl) {
+      fillEl.style.transform = 'scaleX(0)';
+      return;
+    }
+    const maxScroll = scrollEl.scrollHeight - scrollEl.clientHeight;
+    const ratio = maxScroll <= 2 ? 1 : Math.max(0, Math.min(1, scrollEl.scrollTop / maxScroll));
+    fillEl.style.transform = `scaleX(${ratio.toFixed(4)})`;
+  }, []);
   const hubStreamScrollRef = useRef<HTMLDivElement | null>(null);
   const saveTimerRef = useRef<number | null>(null);
   const scrollTimerRef = useRef<number | null>(null);
@@ -1045,6 +1085,16 @@ export function useEditorStateAndPrefs() {
   const docBlockMetaRef = useRef(docBlockMeta);
   docBlockMetaRef.current = docBlockMeta;
 
+  const currentCollapsedHeadingSet = useMemo(() => {
+    const list = currentDoc?.path ? collapsedHeadingsByDoc[currentDoc.path] : undefined;
+    return new Set<number>(list || []);
+  }, [currentDoc?.path, collapsedHeadingsByDoc]);
+
+  const currentHiddenLineSet = useMemo(
+    () => computeHiddenLineSet(docBlockMeta.headingSections, currentCollapsedHeadingSet),
+    [docBlockMeta.headingSections, currentCollapsedHeadingSet]
+  );
+
   // Precomputed O(1)/O(log N) Vertical Line Height & Cumulative Y-Offset Index (Float32Array / Float64Array):
   // Enables true DOM windowing (~160 lines in <pre> with exact top/bottom spacers) and zero-DOM-read scroll mapping!
   const docLayoutHeights = useMemo(() => {
@@ -1061,6 +1111,10 @@ export function useEditorStateAndPrefs() {
     let yAcc = 0;
     for (let i = 0; i < count; i++) {
       lineTopOffsets[i] = yAcc;
+      if (currentHiddenLineSet.has(i)) {
+        lineHeights[i] = 0;
+        continue;
+      }
       const s = lines[i];
       let rows = 1;
       if (wordWrap && s.length > lineEmCapacity) {
@@ -1108,6 +1162,7 @@ export function useEditorStateAndPrefs() {
     docLineIndex.lines,
     docBlockMeta.isFenceLineFlags,
     docBlockMeta.inCodeFlags,
+    currentHiddenLineSet,
     exactLineHeightPx,
     exactCodeLineHeightPx,
     fontSize,
@@ -1117,7 +1172,7 @@ export function useEditorStateAndPrefs() {
   const docLayoutHeightsRef = useRef(docLayoutHeights);
   docLayoutHeightsRef.current = docLayoutHeights;
 
-  // O(1) lookup for a rendered line's DOM node inside <pre>, accounting for optional top virtual spacer
+  // O(1) lookup for a rendered line's DOM node inside <pre>, accounting for optional top virtual spacer & collapsed sections
   const getLineDomElement = useCallback(
     (pre: HTMLPreElement | null, lineIdx: number): HTMLElement | null => {
       if (!pre || pre.children.length === 0 || lineIdx < 0) return null;
@@ -1126,20 +1181,19 @@ export function useEditorStateAndPrefs() {
       if (firstEl.getAttribute('data-virtual-spacer') === 'top') {
         const startLine = Number(firstEl.getAttribute('data-start-line') || 0);
         const domIdx = 1 + (lineIdx - startLine);
-        if (domIdx < 1 || domIdx >= pre.children.length) return null;
-        const candidate = pre.children[domIdx] as HTMLElement | undefined;
-        if (candidate && Number(candidate.getAttribute('data-line-idx')) === lineIdx) {
-          return candidate;
+        if (domIdx >= 1 && domIdx < pre.children.length) {
+          const candidate = pre.children[domIdx] as HTMLElement | undefined;
+          if (candidate && Number(candidate.getAttribute('data-line-idx')) === lineIdx) {
+            return candidate;
+          }
         }
-        return null;
-      }
-      if (lineIdx < pre.children.length) {
+      } else if (lineIdx < pre.children.length) {
         const candidate = pre.children[lineIdx] as HTMLElement | undefined;
         if (candidate && Number(candidate.getAttribute('data-line-idx')) === lineIdx) {
           return candidate;
         }
       }
-      return null;
+      return pre.querySelector<HTMLElement>(`[data-line-idx="${lineIdx}"]`);
     },
     []
   );
@@ -1251,6 +1305,8 @@ export function useEditorStateAndPrefs() {
       ['teriri_auto_pair_rules', JSON.stringify(autoPairRules)],
       ['teriri_theme_mode', themeMode],
       ['teriri_dark_mode', String(darkMode)],
+      ['teriri_split_view_mode', splitViewMode],
+      ['teriri_split_view_width_pct', String(Math.round(splitViewWidthPct))],
       ['teriri_anim_preset', animPreset],
       ['teriri_anim_stiffness', String(animStiffness)],
       ['teriri_anim_damping', String(animDamping)],
@@ -1348,6 +1404,8 @@ export function useEditorStateAndPrefs() {
     autoPairRules,
     themeMode,
     darkMode,
+    splitViewMode,
+    splitViewWidthPct,
     animPreset,
     animStiffness,
     animDamping,
@@ -2002,6 +2060,22 @@ export function useEditorStateAndPrefs() {
     setPushAnimBounce,
     splitViewPath,
     setSplitViewPath,
+    splitViewMode,
+    setSplitViewMode,
+    splitViewWidthPct,
+    setSplitViewWidthPct,
+    focusMode,
+    setFocusMode,
+    focusTopBarRevealed,
+    setFocusTopBarRevealed,
+    collapsedHeadingsByDoc,
+    setCollapsedHeadingsByDoc,
+    currentCollapsedHeadingSet,
+    currentHiddenLineSet,
+    activeTagFilter,
+    setActiveTagFilter,
+    lightboxImage,
+    setLightboxImage,
     expCleanCopy,
     setExpCleanCopy,
     expSlashCommand,
@@ -2113,6 +2187,10 @@ export function useEditorStateAndPrefs() {
     gutterRef,
     editorScrollRef,
     readableScrollRef,
+    splitScrollRef,
+    scrollSyncLockRef,
+    readingProgressFillRef,
+    updateReadingProgress,
     hubStreamScrollRef,
     saveTimerRef,
     scrollTimerRef,
