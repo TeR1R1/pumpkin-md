@@ -1,0 +1,297 @@
+import type React from 'react';
+import { GEMINI_HUB_PATH } from '../constants/themes';
+import type { FileNode } from '../types/editor';
+import { migrateDocCachePath, removeDocCacheTree } from '../utils/docCache';
+import {
+  WorkspaceProviderError,
+  readWorkspaceJson,
+  writeWorkspaceJson,
+} from '../workspace';
+import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
+import type { WorkspaceSyncState } from './useWorkspaceSync';
+
+export interface FileTreeOperationsDeps {
+  editorState: EditorStateAndPrefs;
+  workspaceSync: WorkspaceSyncState;
+}
+
+/**
+ * Dedicated workspace file-tree CRUD domain hook (create, rename, delete, move, duplicate).
+ * Extracted from `useHubAndDocumentAnalysis` so file-tree mutations live alongside workspace sync.
+ */
+export function useFileTreeOperations({
+  editorState,
+  workspaceSync,
+}: FileTreeOperationsDeps) {
+  const {
+    tree,
+    setExpandedDirs,
+    setTabs,
+    activeTabPath,
+    setActiveTabPath,
+    creatingItem,
+    setCreatingItem,
+    renamingItem,
+    setRenamingItem,
+    localStorageDebounceTimerRef,
+    activeWorkspace,
+    workspaceProviderRef,
+    activeWorkspaceIdRef,
+  } = editorState;
+
+  const { showToast, openFile, fetchTree, cloudSync } = workspaceSync;
+
+  const activeWorkspaceRootPath = tree[0]?.path || activeWorkspace.rootPath;
+
+  const handleConfirmCreate = async () => {
+    if (!creatingItem || !creatingItem.name.trim()) {
+      setCreatingItem(null);
+      return;
+    }
+    const provider = workspaceProviderRef.current;
+    const wsId = activeWorkspaceIdRef.current;
+    const cleanName = creatingItem.name.trim();
+    const fullPath = `${creatingItem.parentPath}/${cleanName}`;
+    try {
+      if (creatingItem.type === 'file') {
+        const defaultExt = provider.descriptor.kind === 'server' ? '.txt' : '.md';
+        const finalPath = cleanName.includes('.') ? fullPath : `${fullPath}${defaultExt}`;
+        await provider.writeFile(finalPath, '');
+        const deleted = readWorkspaceJson<string[]>(wsId, 'deleted_paths', []);
+        if (deleted.includes(finalPath)) {
+          writeWorkspaceJson(
+            wsId,
+            'deleted_paths',
+            deleted.filter((p) => p !== finalPath)
+          );
+        }
+        await fetchTree(false);
+        openFile(finalPath);
+        showToast(`已创建 ${cleanName}`);
+      } else {
+        await provider.createFolder(fullPath);
+        setExpandedDirs((prev) => ({ ...prev, [fullPath]: true }));
+        await fetchTree(false);
+      }
+    } catch (err: any) {
+      const errMsg = err instanceof WorkspaceProviderError ? err.message : null;
+      showToast(
+        creatingItem.type === 'directory'
+          ? errMsg
+            ? `创建文件夹失败：${errMsg}`
+            : '创建文件夹失败'
+          : errMsg
+          ? `创建失败：${errMsg}`
+          : '创建失败'
+      );
+    } finally {
+      setCreatingItem(null);
+    }
+  };
+
+  const handleConfirmRename = async () => {
+    if (!renamingItem || !renamingItem.name.trim()) {
+      setRenamingItem(null);
+      return;
+    }
+    const provider = workspaceProviderRef.current;
+    const wsId = activeWorkspaceIdRef.current;
+    const oldPath = renamingItem.oldPath;
+    const parentDir = oldPath.slice(0, oldPath.lastIndexOf('/'));
+    const newName = renamingItem.name.trim();
+    const newPath = `${parentDir}/${newName}`;
+    if (newPath === oldPath) {
+      setRenamingItem(null);
+      return;
+    }
+    try {
+      await provider.renameItem(oldPath, newPath);
+      if (localStorageDebounceTimerRef.current) {
+        window.clearTimeout(localStorageDebounceTimerRef.current);
+        localStorageDebounceTimerRef.current = null;
+      }
+      migrateDocCachePath(oldPath, newPath, wsId);
+      const parsedDel = readWorkspaceJson<string[]>(wsId, 'deleted_paths', []);
+      const nextDel = parsedDel.filter((p) => p !== newPath && !p.startsWith(`${newPath}/`));
+      if (!nextDel.includes(oldPath)) nextDel.push(oldPath);
+      writeWorkspaceJson(wsId, 'deleted_paths', nextDel);
+      setTabs((prev) =>
+        prev.map((t) => {
+          if (t.path === oldPath) {
+            return { ...t, path: newPath, name: newName };
+          }
+          if (t.path.startsWith(`${oldPath}/`)) {
+            return { ...t, path: `${newPath}${t.path.slice(oldPath.length)}` };
+          }
+          return t;
+        })
+      );
+      if (activeTabPath === oldPath) {
+        setActiveTabPath(newPath);
+      } else if (activeTabPath.startsWith(`${oldPath}/`)) {
+        setActiveTabPath(`${newPath}${activeTabPath.slice(oldPath.length)}`);
+      }
+      await fetchTree(false);
+      void cloudSync.recordLocalChange(oldPath, 'rename', newPath);
+      showToast(`已重命名为 ${newName}`);
+    } catch (err: any) {
+      if (err instanceof WorkspaceProviderError && err.code === 'CONFLICT') {
+        showToast(`重命名失败：目标「${newName}」已存在`);
+      } else {
+        const errMsg = err instanceof WorkspaceProviderError ? err.message : null;
+        showToast(errMsg ? `重命名失败：${errMsg}` : '重命名失败');
+      }
+    } finally {
+      setRenamingItem(null);
+    }
+  };
+
+  const handleDeleteNode = async (node: FileNode, e: React.MouseEvent) => {
+    e.stopPropagation();
+    const provider = workspaceProviderRef.current;
+    const wsId = activeWorkspaceIdRef.current;
+    if (
+      node.path === activeWorkspaceRootPath ||
+      (provider.descriptor.supportsGeminiHub && node.path === GEMINI_HUB_PATH)
+    ) {
+      return;
+    }
+    try {
+      await provider.deleteItem(node.path);
+      removeDocCacheTree(node.path, wsId);
+      const parsed = readWorkspaceJson<string[]>(wsId, 'deleted_paths', []);
+      if (!parsed.includes(node.path)) {
+        parsed.push(node.path);
+        writeWorkspaceJson(wsId, 'deleted_paths', parsed);
+      }
+      setTabs((prev) => {
+        const remaining = prev.filter(
+          (t) => t.path !== node.path && !t.path.startsWith(`${node.path}/`)
+        );
+        if (activeTabPath === node.path || activeTabPath.startsWith(`${node.path}/`)) {
+          setActiveTabPath(remaining[remaining.length - 1]?.path || '');
+        }
+        return remaining;
+      });
+      await fetchTree(false);
+      void cloudSync.recordLocalChange(node.path, 'delete');
+      showToast(`已删除 ${node.name}`);
+    } catch (err) {
+      console.warn('[useFileTreeOperations] 删除文件或目录失败:', {
+        path: node.path,
+        error: err,
+      });
+      showToast('删除失败');
+    }
+  };
+
+  const handleMoveNode = async (sourcePath: string, targetDirPath: string) => {
+    const provider = workspaceProviderRef.current;
+    const wsId = activeWorkspaceIdRef.current;
+    if (
+      !sourcePath ||
+      !targetDirPath ||
+      sourcePath === activeWorkspaceRootPath ||
+      (provider.descriptor.supportsGeminiHub && sourcePath === GEMINI_HUB_PATH)
+    ) {
+      return;
+    }
+    const baseName = sourcePath.split('/').pop() || '';
+    const currentParentDir = sourcePath.slice(0, sourcePath.lastIndexOf('/'));
+    if (!baseName || currentParentDir === targetDirPath) {
+      return;
+    }
+    // Prevent moving a folder into itself or its own descendant
+    if (targetDirPath === sourcePath || targetDirPath.startsWith(`${sourcePath}/`)) {
+      showToast('无法将文件夹移动到其自身内部');
+      return;
+    }
+    const newPath = `${targetDirPath}/${baseName}`;
+    if (newPath === sourcePath) return;
+
+    try {
+      await provider.renameItem(sourcePath, newPath);
+
+      if (localStorageDebounceTimerRef.current) {
+        window.clearTimeout(localStorageDebounceTimerRef.current);
+        localStorageDebounceTimerRef.current = null;
+      }
+
+      migrateDocCachePath(sourcePath, newPath, wsId);
+      const parsedDel = readWorkspaceJson<string[]>(wsId, 'deleted_paths', []);
+      const nextDel = parsedDel.filter((p) => p !== newPath && !p.startsWith(`${newPath}/`));
+      if (!nextDel.includes(sourcePath)) nextDel.push(sourcePath);
+      writeWorkspaceJson(wsId, 'deleted_paths', nextDel);
+
+      setTabs((prev) =>
+        prev.map((t) => {
+          if (t.path === sourcePath) {
+            return { ...t, path: newPath };
+          }
+          if (t.path.startsWith(`${sourcePath}/`)) {
+            return { ...t, path: `${newPath}${t.path.slice(sourcePath.length)}` };
+          }
+          return t;
+        })
+      );
+      if (activeTabPath === sourcePath) {
+        setActiveTabPath(newPath);
+      } else if (activeTabPath.startsWith(`${sourcePath}/`)) {
+        setActiveTabPath(`${newPath}${activeTabPath.slice(sourcePath.length)}`);
+      }
+      setExpandedDirs((prev) => ({ ...prev, [targetDirPath]: true }));
+      await fetchTree(false);
+      void cloudSync.recordLocalChange(sourcePath, 'rename', newPath);
+      const targetFolderName = targetDirPath.split('/').pop() || targetDirPath;
+      showToast(`已移动至「${targetFolderName}」`);
+    } catch (err: any) {
+      if (err instanceof WorkspaceProviderError && err.code === 'CONFLICT') {
+        showToast(`移动失败：目标文件夹中已存在「${baseName}」`);
+      } else {
+        const errMsg = err instanceof WorkspaceProviderError ? err.message : null;
+        showToast(errMsg ? `移动失败：${errMsg}` : '移动失败');
+      }
+    }
+  };
+
+  const handleDuplicateFile = async (node: FileNode) => {
+    const provider = workspaceProviderRef.current;
+    if (
+      node.type !== 'file' ||
+      (provider.descriptor.supportsGeminiHub && node.path === GEMINI_HUB_PATH)
+    ) {
+      return;
+    }
+    try {
+      const data = await provider.readFile(node.path);
+      const parentDir = node.path.slice(0, node.path.lastIndexOf('/'));
+      const dotIdx = node.name.lastIndexOf('.');
+      const stem = dotIdx > 0 ? node.name.slice(0, dotIdx) : node.name;
+      const ext =
+        dotIdx > 0
+          ? node.name.slice(dotIdx)
+          : provider.descriptor.kind === 'server'
+          ? '.txt'
+          : '.md';
+      const copyName = `${stem} - 副本${ext}`;
+      const copyPath = `${parentDir}/${copyName}`;
+      await provider.writeFile(copyPath, data.content || '');
+      await fetchTree(false);
+      openFile(copyPath);
+      showToast(`已创建副本 ${copyName}`);
+    } catch (err: any) {
+      const errMsg = err instanceof WorkspaceProviderError ? err.message : null;
+      showToast(errMsg ? `创建副本失败：${errMsg}` : '创建副本失败');
+    }
+  };
+
+  return {
+    handleConfirmCreate,
+    handleConfirmRename,
+    handleDeleteNode,
+    handleMoveNode,
+    handleDuplicateFile,
+  };
+}
+
+export type FileTreeOperationsState = ReturnType<typeof useFileTreeOperations>;

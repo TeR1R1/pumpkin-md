@@ -1,0 +1,87 @@
+import {
+  handleSelectAllKey,
+  handleSlashMenuKey,
+  handleEditorShortcutKey,
+} from './slashAndShortcutHandlers';
+import { handleTabKey } from './tabAndTableHandlers';
+import { handleEnterKey } from './enterAndListHandlers';
+import {
+  handleAutoPairKey,
+  handleVirtualDeleteKey,
+} from './autoPairAndDeleteHandlers';
+import {
+  handleHorizontalNavKey,
+  handleHomeEndNavKey,
+  handlePageNavKey,
+  handleVerticalVisualNavKey,
+} from './navigationHandlers';
+import type { EditorKeyHandlerContext } from './types';
+
+export type {
+  EditorKeyEventLike,
+  EditorTextareaLike,
+  SlashMenuStateSnapshot,
+  DocLineIndexSnapshot,
+  CaretRectSnapshot,
+  EditorKeyHandlerContext,
+  EditorKeySubHandler,
+} from './types';
+
+export {
+  handleSelectAllKey,
+  handleSlashMenuKey,
+  handleEditorShortcutKey,
+  handleTabKey,
+  handleEnterKey,
+  handleAutoPairKey,
+  handleVirtualDeleteKey,
+  handleHorizontalNavKey,
+  handleHomeEndNavKey,
+  handlePageNavKey,
+  handleVerticalVisualNavKey,
+};
+
+/**
+ * Orchestrates all editor keydown sub-handlers in strict priority order:
+ * 1. Select All (Mod+A)
+ * 2. Slash Command Menu navigation (when open)
+ * 3. Editor Shortcuts (Save, Bold/Explorer, Italic, Find/Replace, Zoom, Undo/Redo, Line ops)
+ * 4. Tab / Shift+Tab (Markdown table nav, inline math, smart indentation)
+ * 5. Enter (Table align newline, bracket expansion, list/task/ordered continuation)
+ * 6. Auto-pair insertion & paired Backspace deletion
+ * 7. Vertical goal-column reset on horizontal movement / edit keys
+ * 8. Virtual Backspace & Delete (with word deletion & surrogate pairs)
+ * 9. Cursor Navigation (ArrowLeft/Right, Home/End, PageUp/Down, visual ArrowUp/Down)
+ */
+export function dispatchEditorKeyDown<TSlashItem>(
+  ctx: EditorKeyHandlerContext<TSlashItem>
+): boolean {
+  if (handleSelectAllKey(ctx)) return true;
+  if (handleSlashMenuKey(ctx)) return true;
+  if (handleEditorShortcutKey(ctx)) return true;
+  if (handleTabKey(ctx)) return true;
+  if (handleEnterKey(ctx)) return true;
+  if (handleAutoPairKey(ctx)) return true;
+
+  // Reset vertical goal column memory on any horizontal cursor movement or edit key
+  const { e, desiredCaretXRef } = ctx;
+  if (
+    e.key === 'ArrowLeft' ||
+    e.key === 'ArrowRight' ||
+    e.key === 'Home' ||
+    e.key === 'End' ||
+    e.key === 'Backspace' ||
+    e.key === 'Delete' ||
+    e.key.length === 1
+  ) {
+    desiredCaretXRef.current = null;
+  }
+
+  if (handleVirtualDeleteKey(ctx)) return true;
+  if (handleHorizontalNavKey(ctx)) return true;
+  if (handleHomeEndNavKey(ctx)) return true;
+  if (handlePageNavKey(ctx)) return true;
+  if (handleVerticalVisualNavKey(ctx)) return true;
+
+  return false;
+}
