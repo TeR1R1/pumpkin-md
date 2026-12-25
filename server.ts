@@ -579,8 +579,19 @@ function handleRouteError(
     res.status(err.statusCode).json({ error: err.message });
     return;
   }
+  const errCode = (err as NodeJS.ErrnoException | null)?.code;
+  let statusCode = fallbackStatus;
+  if (errCode === 'ENOENT') {
+    statusCode = 404;
+  } else if (errCode === 'EISDIR' || errCode === 'ENOTDIR') {
+    statusCode = 400;
+  } else if (errCode === 'EACCES' || errCode === 'EPERM') {
+    statusCode = 403;
+  } else if (errCode === 'EEXIST') {
+    statusCode = 409;
+  }
   const message = err instanceof Error ? err.message : fallbackMessage;
-  res.status(fallbackStatus).json({ error: message || fallbackMessage });
+  res.status(statusCode).json({ error: message || fallbackMessage });
 }
 
 export interface FileNode {
@@ -680,6 +691,32 @@ async function startServer() {
 
   const app = express();
   app.use(express.json({ limit: '10mb' }));
+  app.use(
+    (
+      err: unknown,
+      _req: express.Request,
+      res: express.Response,
+      next: express.NextFunction
+    ) => {
+      if (res.headersSent) {
+        next(err);
+        return;
+      }
+      const bodyErr = err as { type?: string } | null;
+      if (bodyErr?.type === 'entity.too.large') {
+        res.status(413).json({ error: 'Request payload too large' });
+        return;
+      }
+      if (
+        (err instanceof SyntaxError && ('body' in err || bodyErr?.type === 'entity.parse.failed')) ||
+        bodyErr?.type === 'entity.parse.failed'
+      ) {
+        res.status(400).json({ error: 'Invalid JSON payload' });
+        return;
+      }
+      next(err);
+    }
+  );
 
   app.get(['/api/fs/tree', '/api/files'], async (_req, res) => {
     try {
@@ -716,8 +753,8 @@ async function startServer() {
         hubPath: IS_PROD ? null : `/${HOME_DIR_NAME}/${GEMINI_HUB_FILENAME}`,
         isProduction: IS_PROD,
       });
-    } catch (err: any) {
-      res.status(500).json({ error: err.message || 'Failed to list files' });
+    } catch (err: unknown) {
+      handleRouteError(res, err, 500, 'Failed to list files');
     }
   });
 
@@ -732,6 +769,10 @@ async function startServer() {
       const absPath = await resolveSafePath(targetPath);
       const vPath = normalizeVirtualPath(targetPath);
       const stat = await fs.stat(absPath);
+      if (!stat.isFile()) {
+        res.status(400).json({ error: 'Target path is not a file' });
+        return;
+      }
       const mirrorContent = !IS_PROD ? mirrorState.files[vPath]?.currentContent : undefined;
       const finalContent =
         mirrorContent !== undefined ? mirrorContent : await fs.readFile(absPath, 'utf-8');
@@ -744,13 +785,13 @@ async function startServer() {
         size: Buffer.byteLength(finalContent, 'utf-8'),
       });
     } catch (err: unknown) {
-      handleRouteError(res, err, 404, 'File not found');
+      handleRouteError(res, err, 500, 'Failed to read file');
     }
   });
 
   app.post(['/api/fs/file', '/api/file'], async (req, res) => {
     try {
-      const { path: targetPath, content } = req.body;
+      const { path: targetPath, content } = req.body ?? {};
       if (!targetPath || typeof targetPath !== 'string') {
         res.status(400).json({ error: 'Missing file path' });
         return;
@@ -785,7 +826,7 @@ async function startServer() {
 
   app.post('/api/append', async (req, res) => {
     try {
-      const { path: targetPath, snippet } = req.body;
+      const { path: targetPath, snippet } = req.body ?? {};
       if (!targetPath || typeof snippet !== 'string') {
         res.status(400).json({ error: 'Missing path or snippet' });
         return;
@@ -836,7 +877,7 @@ async function startServer() {
 
   app.post(['/api/fs/mkdir', '/api/folder'], async (req, res) => {
     try {
-      const { path: targetPath } = req.body;
+      const { path: targetPath } = req.body ?? {};
       if (!targetPath || typeof targetPath !== 'string') {
         res.status(400).json({ error: 'Missing folder path' });
         return;
@@ -851,7 +892,7 @@ async function startServer() {
 
   app.post(['/api/fs/rename', '/api/rename'], async (req, res) => {
     try {
-      const { oldPath, newPath } = req.body;
+      const { oldPath, newPath } = req.body ?? {};
       if (
         !oldPath ||
         !newPath ||
@@ -871,7 +912,26 @@ async function startServer() {
         res.status(400).json({ error: 'Cannot move a directory into itself' });
         return;
       }
+      await fs.lstat(absOld);
+      const oldV = normalizeVirtualPath(oldPath);
       const newV = normalizeVirtualPath(newPath);
+      if (absOld === absNew) {
+        res.json({
+          oldPath: oldV,
+          newPath: newV,
+        });
+        return;
+      }
+      try {
+        await fs.lstat(absNew);
+        res.status(409).json({ error: 'Target path already exists' });
+        return;
+      } catch (err: unknown) {
+        const errCode = (err as NodeJS.ErrnoException | null)?.code;
+        if (errCode !== 'ENOENT') {
+          throw err;
+        }
+      }
       isWritingDiskInternally = true;
       try {
         await fs.mkdir(path.dirname(absNew), { recursive: true });
@@ -890,7 +950,7 @@ async function startServer() {
         isWritingDiskInternally = false;
       }
       res.json({
-        oldPath: normalizeVirtualPath(oldPath),
+        oldPath: oldV,
         newPath: newV,
       });
     } catch (err: unknown) {
@@ -952,6 +1012,23 @@ async function startServer() {
   app.use('/api', (req, res) => {
     res.status(404).json({ error: `API route not found: ${req.method} ${req.originalUrl}` });
   });
+
+  // Catch-all JSON error handler for /api/* to avoid Express HTML error responses
+  app.use(
+    '/api',
+    (
+      err: unknown,
+      _req: express.Request,
+      res: express.Response,
+      next: express.NextFunction
+    ) => {
+      if (res.headersSent) {
+        next(err);
+        return;
+      }
+      handleRouteError(res, err, 500, 'Internal server error');
+    }
+  );
 
   const isProdBuild =
     IS_PROD && fsSync.existsSync(path.join(WORKSPACE_ROOT, 'dist'));
