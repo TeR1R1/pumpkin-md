@@ -12,6 +12,7 @@ import {
 import { TableColumnAlign, TableVisualStyleId } from '../types/editor';
 import { ActiveTableInfo } from '../utils/textHelpers';
 import { useMotionConfig } from '../contexts/MotionConfigContext';
+import { shallowEqualProps } from '../utils/memoHelpers';
 
 interface TableFloatingToolbarProps {
   visible: boolean;
@@ -46,7 +47,7 @@ const STYLE_OPTIONS: { id: TableVisualStyleId; label: string }[] = [
   { id: 'striped', label: '斑马纹' },
 ];
 
-export function TableFloatingToolbar({
+export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
   visible,
   anchorPos,
   tableInfo,
@@ -266,4 +267,9 @@ export function TableFloatingToolbar({
       )}
     </AnimatePresence>
   );
-}
+}, (prev, next) => {
+  const prevVisible = Boolean(prev.visible && prev.anchorPos && prev.tableInfo);
+  const nextVisible = Boolean(next.visible && next.anchorPos && next.tableInfo);
+  if (!prevVisible && !nextVisible) return true;
+  return shallowEqualProps(prev, next);
+});

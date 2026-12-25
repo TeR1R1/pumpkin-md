@@ -80,8 +80,9 @@ export const CustomCaretOverlay = React.memo(function CustomCaretOverlay({
         <div
           key={i}
           style={{
-            left: `${sr.left}px`,
-            top: `${sr.top}px`,
+            left: 0,
+            top: 0,
+            transform: `translate3d(${sr.left}px, ${sr.top}px, 0)`,
             width: `${sr.width}px`,
             height: `${sr.height}px`,
           }}
@@ -97,8 +98,11 @@ export const CustomCaretOverlay = React.memo(function CustomCaretOverlay({
           {expCaretBeacon && (
             <div
               style={{
-                left: `${visualCaretRect.left - 54}px`,
-                top: `${visualCaretRect.top + visualCaretRect.height * 0.5 - 24}px`,
+                left: 0,
+                top: 0,
+                transform: `translate3d(${visualCaretRect.left - 54}px, ${
+                  visualCaretRect.top + visualCaretRect.height * 0.5 - 24
+                }px, 0)`,
                 width: '112px',
                 height: '48px',
                 background: darkMode
@@ -140,8 +144,11 @@ export const CustomCaretOverlay = React.memo(function CustomCaretOverlay({
                 <div
                   key={pt.id}
                   style={{
-                    left: `${pt.left}px`,
-                    top: `${pt.top + pt.height * (1 - ratio) * 0.25}px`,
+                    left: 0,
+                    top: 0,
+                    transform: `translate3d(${pt.left}px, ${
+                      pt.top + pt.height * (1 - ratio) * 0.25
+                    }px, 0)`,
                     width: `${pt.width}px`,
                     height: `${pt.height * (0.55 + ratio * 0.45)}px`,
                     opacity: ratio * 0.45,
@@ -158,8 +165,9 @@ export const CustomCaretOverlay = React.memo(function CustomCaretOverlay({
             style={
               expSmoothCaret && caretStyle === 'block'
                 ? {
-                    left: `${visualCaretRect.left}px`,
-                    top: `${visualCaretRect.top}px`,
+                    left: 0,
+                    top: 0,
+                    transform: `translate3d(${visualCaretRect.left}px, ${visualCaretRect.top}px, 0)`,
                     width: `${visualCaretRect.charWidth}px`,
                     height: `${visualCaretRect.height}px`,
                     backgroundColor: darkMode
@@ -171,8 +179,11 @@ export const CustomCaretOverlay = React.memo(function CustomCaretOverlay({
                   }
                 : expSmoothCaret && caretStyle === 'underline'
                 ? {
-                    left: `${visualCaretRect.left}px`,
-                    top: `${visualCaretRect.top + visualCaretRect.height - 3}px`,
+                    left: 0,
+                    top: 0,
+                    transform: `translate3d(${visualCaretRect.left}px, ${
+                      visualCaretRect.top + visualCaretRect.height - 3
+                    }px, 0)`,
                     width: `${visualCaretRect.charWidth}px`,
                     height: '2.6px',
                     backgroundColor: darkMode ? '#A8C7FA' : '#0B57D0',
@@ -181,8 +192,9 @@ export const CustomCaretOverlay = React.memo(function CustomCaretOverlay({
                       : '0 0 6px rgba(11, 87, 208, 0.45)',
                   }
                 : {
-                    left: `${visualCaretRect.left}px`,
-                    top: `${visualCaretRect.top}px`,
+                    left: 0,
+                    top: 0,
+                    transform: `translate3d(${visualCaretRect.left}px, ${visualCaretRect.top}px, 0)`,
                     width: '2.2px',
                     height: `${visualCaretRect.height}px`,
                     backgroundColor: darkMode ? '#A8C7FA' : '#0B57D0',
