@@ -146,9 +146,14 @@ export function useDualLayerInteractions(state: DualLayerMetricsState) {
     setFindOpen,
     setReplaceOpen,
     cursorLine,
+    setCursorLine,
+    setCursorCol,
     setSelectionRange,
     selectionPopupPos,
     setSelectionPopupPos,
+    setUndoSpotlight,
+    reducedMotion,
+    getLineDomElement,
     contextMenu,
     setContextMenu,
     slashMenuState,
@@ -194,6 +199,7 @@ export function useDualLayerInteractions(state: DualLayerMetricsState) {
     wrapEditorSelection,
     toggleLineQuote,
     deleteCurrentLine,
+    findHoverTargetsAtClientPoint,
     findTaskLineAtMouseEvent,
     findCodeCopyBlockAtMouseEvent,
     getRawOffsetFromVisualPoint,
@@ -202,9 +208,25 @@ export function useDualLayerInteractions(state: DualLayerMetricsState) {
     pendingTypingCaretSyncRef
   } = state;
 
+  const hoverMoveRafRef = useRef<number | null>(null);
+  const lastHoverPointRef = useRef<{ clientX: number; clientY: number } | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (hoverMoveRafRef.current !== null) {
+        cancelAnimationFrame(hoverMoveRafRef.current);
+        hoverMoveRafRef.current = null;
+      }
+    };
+  }, []);
+
   const handleEditorMouseDown = useCallback(
     (e: React.MouseEvent<HTMLElement>) => {
       if (e.button !== 0) return;
+      if (hoverMoveRafRef.current !== null) {
+        cancelAnimationFrame(hoverMoveRafRef.current);
+        hoverMoveRafRef.current = null;
+      }
       const ta = textareaRef.current;
       if (!ta) return;
       const containerRect = e.currentTarget.getBoundingClientRect();
@@ -217,8 +239,9 @@ export function useDualLayerInteractions(state: DualLayerMetricsState) {
       isMouseSelectingRef.current = true;
       lastMouseDownPosRef.current = { x: e.clientX, y: e.clientY };
 
-      // 1. Check if clicking directly on a rendered SVG task checkbox
-      const hitLineIdx = findTaskLineAtMouseEvent(e);
+      // 1. Single binary-search hit-test for SVG task checkbox & code block top-right "复制" badge
+      const { taskLineIdx: hitLineIdx, codeCopyStartIdx: hitCodeStartIdx } =
+        findHoverTargetsAtClientPoint(e.clientX, e.clientY);
       if (hitLineIdx !== null && currentDoc) {
         e.preventDefault();
         isMouseSelectingRef.current = false;
@@ -237,7 +260,6 @@ export function useDualLayerInteractions(state: DualLayerMetricsState) {
       }
 
       // 1b. Check if clicking on a code block's top-right subtle "复制" badge
-      const hitCodeStartIdx = findCodeCopyBlockAtMouseEvent(e);
       if (hitCodeStartIdx !== null && currentDoc) {
         e.preventDefault();
         isMouseSelectingRef.current = false;
@@ -339,8 +361,7 @@ export function useDualLayerInteractions(state: DualLayerMetricsState) {
       updateCursorAndSelectionMetrics(ta, false);
     },
     [
-      findTaskLineAtMouseEvent,
-      findCodeCopyBlockAtMouseEvent,
+      findHoverTargetsAtClientPoint,
       getRawOffsetFromVisualPoint,
       currentDoc,
       applyEditorEdit,
@@ -476,27 +497,34 @@ export function useDualLayerInteractions(state: DualLayerMetricsState) {
         mouseDragStateRef.current.active ||
         (!meta.hasAnyTaskLine && meta.codeBlockMetaMap.size === 0)
       ) {
-        if (hoveringCheckbox) setHoveringCheckbox(false);
-        if (hoveringCodeCopy) setHoveringCodeCopy(false);
+        if (hoverMoveRafRef.current !== null) {
+          cancelAnimationFrame(hoverMoveRafRef.current);
+          hoverMoveRafRef.current = null;
+        }
+        setHoveringCheckbox((prev) => (prev ? false : prev));
+        setHoveringCodeCopy((prev) => (prev ? false : prev));
         return;
       }
-      const hitCheckbox = meta.hasAnyTaskLine && findTaskLineAtMouseEvent(e) !== null;
-      if (hitCheckbox !== hoveringCheckbox) {
-        setHoveringCheckbox(hitCheckbox);
-      }
-      const hitCopy =
-        meta.codeBlockMetaMap.size > 0 && findCodeCopyBlockAtMouseEvent(e) !== null;
-      if (hitCopy !== hoveringCodeCopy) {
-        setHoveringCodeCopy(hitCopy);
+
+      lastHoverPointRef.current = { clientX: e.clientX, clientY: e.clientY };
+      if (hoverMoveRafRef.current === null) {
+        hoverMoveRafRef.current = requestAnimationFrame(() => {
+          hoverMoveRafRef.current = null;
+          if (mouseDragStateRef.current.active) return;
+          const pt = lastHoverPointRef.current;
+          if (!pt) return;
+          const { taskLineIdx, codeCopyStartIdx } = findHoverTargetsAtClientPoint(
+            pt.clientX,
+            pt.clientY
+          );
+          const hitCheckbox = taskLineIdx !== null;
+          const hitCopy = codeCopyStartIdx !== null;
+          setHoveringCheckbox((prev) => (prev === hitCheckbox ? prev : hitCheckbox));
+          setHoveringCodeCopy((prev) => (prev === hitCopy ? prev : hitCopy));
+        });
       }
     },
-    [
-      liveMarkdown,
-      findTaskLineAtMouseEvent,
-      findCodeCopyBlockAtMouseEvent,
-      hoveringCheckbox,
-      hoveringCodeCopy,
-    ]
+    [liveMarkdown, findHoverTargetsAtClientPoint]
   );
 
   const handleEditorMouseUp = useCallback(() => {
@@ -777,51 +805,216 @@ export function useDualLayerInteractions(state: DualLayerMetricsState) {
     ]
   );
 
+  const undoRestoreRafRef = useRef<number | null>(null);
+  const undoSpotlightTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (undoRestoreRafRef.current !== null) {
+        cancelAnimationFrame(undoRestoreRafRef.current);
+      }
+      if (undoSpotlightTimerRef.current !== null) {
+        window.clearTimeout(undoSpotlightTimerRef.current);
+      }
+    };
+  }, []);
+
+  const restoreHistoryEntry = useCallback(
+    (entry: HistoryEntry, nextIdx: number) => {
+      if (!currentDoc) return;
+
+      const content = entry.content;
+      const selStart = Math.max(0, Math.min(content.length, entry.selectionStart ?? 0));
+      const selEnd = Math.max(selStart, Math.min(content.length, entry.selectionEnd ?? selStart));
+
+      // Compute 1-based line & column metrics for restored selection
+      let startLine = 1;
+      let startLastNl = -1;
+      for (let i = 0; i < selStart; i++) {
+        if (content.charCodeAt(i) === 10) {
+          startLine++;
+          startLastNl = i;
+        }
+      }
+      const startCol = selStart - startLastNl;
+
+      let endLine = startLine;
+      let endLastNl = startLastNl;
+      for (let i = selStart; i < selEnd; i++) {
+        if (content.charCodeAt(i) === 10) {
+          endLine++;
+          endLastNl = i;
+        }
+      }
+      const endCol = selEnd - endLastNl;
+
+      let totalLines = endLine;
+      for (let i = selEnd; i < content.length; i++) {
+        if (content.charCodeAt(i) === 10) totalLines++;
+      }
+
+      const targetLineIdx = Math.max(0, endLine - 1);
+      const startLineIdx = Math.max(0, startLine - 1);
+
+      writeDocCache(currentDoc.path, content, {
+        dirty: content !== currentDoc.savedContent,
+      });
+
+      if (isGeminiHubMode) {
+        setHubTab((prev) =>
+          prev ? { ...prev, content, historyIndex: nextIdx } : prev
+        );
+      } else {
+        setTabs((prev) =>
+          prev.map((t) =>
+            t.path === currentDoc.path
+              ? { ...t, content, historyIndex: nextIdx }
+              : t
+          )
+        );
+      }
+      setSaveState('unsaved');
+
+      // Immediately sync virtual textarea & cursor/selection metrics so UI never shows stale caret
+      virtualTaRef.current.value = content;
+      virtualTaRef.current.start = selStart;
+      virtualTaRef.current.end = selEnd;
+      virtualTaRef.current.direction = 'none';
+      lastMetricsTicketRef.current = '';
+      pendingTypingCaretSyncRef.current = true;
+
+      setSelectionPopupPos(null);
+      setCursorLine(endLine);
+      setCursorCol(endCol);
+      setSelectionRange({
+        start: selStart,
+        end: selEnd,
+        startLine,
+        endLine,
+        text: selStart !== selEnd ? content.slice(selStart, selEnd) : '',
+      });
+
+      // Ensure virtualized window covers the restored region on long documents
+      if (totalLines > 260) {
+        setViewportLineRange({
+          start: Math.max(0, startLineIdx - 55),
+          end: Math.min(totalLines - 1, targetLineIdx + 85),
+        });
+      }
+
+      if (undoRestoreRafRef.current !== null) {
+        cancelAnimationFrame(undoRestoreRafRef.current);
+      }
+      if (undoSpotlightTimerRef.current !== null) {
+        window.clearTimeout(undoSpotlightTimerRef.current);
+        undoSpotlightTimerRef.current = null;
+      }
+
+      // Restore native textarea selection, scroll target line into view, and trigger local spotlight pulse
+      undoRestoreRafRef.current = requestAnimationFrame(() => {
+        undoRestoreRafRef.current = null;
+
+        const ta = textareaRef.current;
+        if (ta && !readableMdMode) {
+          ta.focus({ preventScroll: true });
+          ta.setSelectionRange(selStart, selEnd);
+          updateCursorAndSelectionMetrics(ta, false, false);
+        }
+
+        const preEl = highlightPreRef.current;
+        const startLineEl = preEl ? getLineDomElement(preEl, startLineIdx) : null;
+        const endLineEl =
+          preEl && targetLineIdx !== startLineIdx
+            ? getLineDomElement(preEl, targetLineIdx)
+            : startLineEl;
+
+        const fallbackTop =
+          (docLayoutHeightsRef.current.lineTopOffsets[startLineIdx] ??
+            startLineIdx * exactLineHeightPx) + 24;
+        const measuredTop = startLineEl ? startLineEl.offsetTop : fallbackTop;
+        const measuredBottom = endLineEl
+          ? endLineEl.offsetTop + endLineEl.offsetHeight
+          : measuredTop + Math.max(1, endLine - startLine + 1) * exactLineHeightPx;
+        const measuredHeight = Math.max(exactLineHeightPx, measuredBottom - measuredTop);
+
+        const scrollEl = readableMdMode
+          ? readableScrollRef.current
+          : editorScrollRef.current;
+        if (scrollEl) {
+          const viewportH = scrollEl.clientHeight || window.innerHeight;
+          const visibleTop = scrollEl.scrollTop + viewportH * 0.16;
+          const visibleBottom = scrollEl.scrollTop + viewportH * 0.84;
+          const needsScroll =
+            measuredTop < visibleTop || measuredBottom > visibleBottom;
+
+          if (needsScroll) {
+            const targetScrollTop = Math.max(0, measuredTop - viewportH * 0.42);
+            if (reducedMotion) {
+              scrollEl.scrollTop = targetScrollTop;
+            } else {
+              const dist = Math.abs(scrollEl.scrollTop - targetScrollTop);
+              if (dist > 1400) {
+                const approachOffset = targetScrollTop > scrollEl.scrollTop ? -110 : 110;
+                scrollEl.scrollTop = Math.max(0, targetScrollTop + approachOffset);
+                requestAnimationFrame(() => {
+                  scrollEl.scrollTo({ top: targetScrollTop, behavior: 'smooth' });
+                });
+              } else {
+                scrollEl.scrollTo({ top: targetScrollTop, behavior: 'smooth' });
+              }
+            }
+          }
+        }
+
+        if (reducedMotion || readableMdMode) {
+          setUndoSpotlight(null);
+        } else {
+          const spotId = Date.now() + Math.random();
+          setUndoSpotlight({
+            id: spotId,
+            top: measuredTop,
+            height: measuredHeight,
+          });
+          undoSpotlightTimerRef.current = window.setTimeout(() => {
+            setUndoSpotlight((prev) => (prev && prev.id === spotId ? null : prev));
+            undoSpotlightTimerRef.current = null;
+          }, 780);
+        }
+      });
+    },
+    [
+      currentDoc,
+      isGeminiHubMode,
+      readableMdMode,
+      reducedMotion,
+      exactLineHeightPx,
+      getLineDomElement,
+      setHubTab,
+      setTabs,
+      setSaveState,
+      setSelectionPopupPos,
+      setCursorLine,
+      setCursorCol,
+      setSelectionRange,
+      setViewportLineRange,
+      setUndoSpotlight,
+      updateCursorAndSelectionMetrics,
+    ]
+  );
+
   const handleUndo = useCallback(() => {
     if (!currentDoc || currentDoc.historyIndex <= 0) return;
     const nextIdx = currentDoc.historyIndex - 1;
     const entry = currentDoc.history[nextIdx];
-    writeDocCache(currentDoc.path, entry.content, {
-      dirty: entry.content !== currentDoc.savedContent,
-    });
-    if (isGeminiHubMode) {
-      setHubTab((prev) =>
-        prev ? { ...prev, content: entry.content, historyIndex: nextIdx } : prev
-      );
-    } else {
-      setTabs((prev) =>
-        prev.map((t) =>
-          t.path === currentDoc.path
-            ? { ...t, content: entry.content, historyIndex: nextIdx }
-            : t
-        )
-      );
-    }
-    setSaveState('unsaved');
-  }, [currentDoc, isGeminiHubMode]);
+    restoreHistoryEntry(entry, nextIdx);
+  }, [currentDoc, restoreHistoryEntry]);
 
   const handleRedo = useCallback(() => {
     if (!currentDoc || currentDoc.historyIndex >= currentDoc.history.length - 1) return;
     const nextIdx = currentDoc.historyIndex + 1;
     const entry = currentDoc.history[nextIdx];
-    writeDocCache(currentDoc.path, entry.content, {
-      dirty: entry.content !== currentDoc.savedContent,
-    });
-    if (isGeminiHubMode) {
-      setHubTab((prev) =>
-        prev ? { ...prev, content: entry.content, historyIndex: nextIdx } : prev
-      );
-    } else {
-      setTabs((prev) =>
-        prev.map((t) =>
-          t.path === currentDoc.path
-            ? { ...t, content: entry.content, historyIndex: nextIdx }
-            : t
-        )
-      );
-    }
-    setSaveState('unsaved');
-  }, [currentDoc, isGeminiHubMode]);
+    restoreHistoryEntry(entry, nextIdx);
+  }, [currentDoc, restoreHistoryEntry]);
 
   // Recomputes the visible line range + overscan buffer using O(log N) in-memory height table (zero forced DOM reflow!)
   const syncViewportLineRange = useCallback((overrideEl?: HTMLElement | null) => {

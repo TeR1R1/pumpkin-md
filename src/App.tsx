@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, useCallback, useRef, useState } from 'react';
 import { AnimatePresence } from 'motion/react';
+import { MotionConfigProvider } from './contexts/MotionConfigContext';
 import {
   TableColumnAlign,
 } from './types/editor';
@@ -151,6 +152,8 @@ export default function App() {
     customInstructionInput,
     setCustomInstructionInput,
     textareaRef,
+    animPreset,
+    reducedMotion,
     uiSpring,
     uiPopoverTransition,
     currentDoc,
@@ -278,11 +281,17 @@ export default function App() {
   const shortcutsModalMounted = useHasActivated(shortcutsOpen);
 
   return (
-    <div
-      className={`h-screen w-screen flex flex-col overflow-hidden transition-colors duration-150 ${
-        darkMode ? 'bg-[#131314] text-[#E3E3E3]' : 'bg-[#F8FAFD] text-[#1F1F1F]'
-      }`}
+    <MotionConfigProvider
+      animPreset={animPreset}
+      uiSpring={uiSpring}
+      uiPopoverTransition={uiPopoverTransition}
+      reducedMotion={reducedMotion}
     >
+      <div
+        className={`h-screen w-screen flex flex-col overflow-hidden transition-colors duration-150 ${
+          darkMode ? 'bg-[#131314] text-[#E3E3E3]' : 'bg-[#F8FAFD] text-[#1F1F1F]'
+        }`}
+      >
       {/* Borderless Airy Top Bar (Memoized) */}
       <EditorTopBar slice={topBarSlice} />
 
@@ -518,6 +527,7 @@ export default function App() {
           />
         </Suspense>
       )}
-    </div>
+      </div>
+    </MotionConfigProvider>
   );
 }

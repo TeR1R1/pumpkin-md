@@ -53,6 +53,7 @@ export interface DualLayerCanvasProps {
   visualCaretRect: VisualCaretRect | null;
   caretBeaconPulses: CaretBeaconPulse[];
   caretTrail: CaretTrailPoint[];
+  undoSpotlight?: { id: number; top: number; height: number } | null;
   darkMode: boolean;
   expCaretBeacon: boolean;
   expCaretTrail: boolean;
@@ -119,6 +120,7 @@ export const DualLayerCanvas = React.memo(function DualLayerCanvas({
   visualCaretRect,
   caretBeaconPulses,
   caretTrail,
+  undoSpotlight = null,
   darkMode,
   expCaretBeacon,
   expCaretTrail,
@@ -190,6 +192,25 @@ export const DualLayerCanvas = React.memo(function DualLayerCanvas({
         >
           {highlightedNodes}
         </pre>
+
+        {undoSpotlight && (
+          <div
+            key={undoSpotlight.id}
+            aria-hidden="true"
+            data-undo-spotlight="true"
+            style={{
+              top: `${Math.max(0, undoSpotlight.top - 2)}px`,
+              height: `${undoSpotlight.height + 4}px`,
+              background: darkMode
+                ? 'linear-gradient(90deg, rgba(168, 199, 250, 0.20) 0%, rgba(168, 199, 250, 0.09) 65%, transparent 100%)'
+                : 'linear-gradient(90deg, rgba(11, 87, 208, 0.14) 0%, rgba(11, 87, 208, 0.06) 65%, transparent 100%)',
+              borderLeft: darkMode
+                ? '2px solid rgba(168, 199, 250, 0.72)'
+                : '2px solid rgba(11, 87, 208, 0.65)',
+            }}
+            className="editor-undo-spotlight absolute left-5 right-5 rounded-xl z-[5]"
+          />
+        )}
 
         <CustomCaretOverlay
           editorFocused={editorFocused}

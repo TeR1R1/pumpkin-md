@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { TableColumnAlign, TableVisualStyleId } from '../types/editor';
 import { ActiveTableInfo } from '../utils/textHelpers';
+import { useMotionConfig } from '../contexts/MotionConfigContext';
 import { shallowEqualProps } from '../utils/memoHelpers';
 
 interface TableFloatingToolbarProps {
@@ -18,7 +19,7 @@ interface TableFloatingToolbarProps {
   anchorPos: { top: number; left: number } | null;
   tableInfo: ActiveTableInfo | null;
   darkMode: boolean;
-  uiPopoverTransition: any;
+  uiPopoverTransition?: any;
   tableVisualStyle: TableVisualStyleId;
   setTableVisualStyle: React.Dispatch<React.SetStateAction<TableVisualStyleId>>;
   onSetColumnAlign: (align: TableColumnAlign) => void;
@@ -29,12 +30,29 @@ interface TableFloatingToolbarProps {
   onFormatTable: () => void;
 }
 
+const ALIGN_OPTIONS: {
+  id: TableColumnAlign;
+  label: string;
+  title: string;
+  Icon: typeof AlignLeft;
+}[] = [
+  { id: 'left', label: '左', title: '当前列左对齐 (:---)', Icon: AlignLeft },
+  { id: 'center', label: '中', title: '当前列居中 (:---:)', Icon: AlignCenter },
+  { id: 'right', label: '右', title: '当前列右对齐 (---:)', Icon: AlignRight },
+];
+
+const STYLE_OPTIONS: { id: TableVisualStyleId; label: string }[] = [
+  { id: 'minimal', label: '极简' },
+  { id: 'bordered', label: '线框' },
+  { id: 'striped', label: '斑马纹' },
+];
+
 export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
   visible,
   anchorPos,
   tableInfo,
   darkMode,
-  uiPopoverTransition,
+  uiPopoverTransition: uiPopoverTransitionProp,
   tableVisualStyle,
   setTableVisualStyle,
   onSetColumnAlign,
@@ -44,14 +62,27 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
   onDeleteCol,
   onFormatTable,
 }: TableFloatingToolbarProps) {
+  const {
+    uiSpring,
+    uiPopoverTransition: ctxPopoverTransition,
+    reducedMotion,
+  } = useMotionConfig();
+  const popoverTransition = reducedMotion
+    ? ctxPopoverTransition
+    : uiPopoverTransitionProp ?? ctxPopoverTransition;
+
   const pillGroupClass = darkMode
     ? 'bg-white/[0.045] border border-white/[0.06]'
     : 'bg-black/[0.035] border border-black/[0.06]';
 
-  const getCapsuleClass = (active = false, danger = false) =>
-    `h-6 px-2 rounded-full text-[11px] font-medium flex items-center justify-center gap-1 shrink-0 whitespace-nowrap transition-all duration-100 cursor-pointer select-none ${
+  const getCapsuleClass = (active = false, danger = false, usesLayoutPill = false) =>
+    `relative h-6 px-2 rounded-full text-[11px] font-medium flex items-center justify-center gap-1 shrink-0 whitespace-nowrap transition-colors duration-100 cursor-pointer select-none ${
       active
-        ? darkMode
+        ? usesLayoutPill
+          ? darkMode
+            ? 'text-[#062E6F]'
+            : 'text-white'
+          : darkMode
           ? 'bg-[#A8C7FA] text-[#062E6F] shadow-2xs'
           : 'bg-[#0B57D0] text-white shadow-2xs'
         : danger
@@ -66,24 +97,51 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
   const currentColAlign: TableColumnAlign =
     tableInfo?.alignments[tableInfo.activeColIdx] || 'left';
 
+  const targetX = anchorPos ? Math.round(anchorPos.left) : 0;
+  const targetY = anchorPos ? Math.round(anchorPos.top) : 0;
+  const coordinateTransition = reducedMotion
+    ? popoverTransition
+    : {
+        opacity: popoverTransition,
+        scale: popoverTransition,
+        x: uiSpring,
+        y: uiSpring,
+      };
+
   return (
     <AnimatePresence>
       {visible && anchorPos && tableInfo && (
         <motion.div
-          initial={{ opacity: 0, scale: 0.94, y: 6 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.94, y: 6 }}
-          transition={uiPopoverTransition}
+          key="table-floating-toolbar"
+          initial={{
+            opacity: 0,
+            scale: reducedMotion ? 1 : 0.94,
+            x: targetX,
+            y: reducedMotion ? targetY : targetY + 6,
+          }}
+          animate={{
+            opacity: 1,
+            scale: 1,
+            x: targetX,
+            y: targetY,
+          }}
+          exit={{
+            opacity: 0,
+            scale: reducedMotion ? 1 : 0.94,
+            x: targetX,
+            y: reducedMotion ? targetY : targetY + 6,
+          }}
+          transition={coordinateTransition}
           onMouseDown={(e) => {
             // Keep textarea focused and cursor inside table when clicking toolbar controls
             e.preventDefault();
           }}
           style={{
-            top: `${anchorPos.top}px`,
-            left: `${anchorPos.left}px`,
+            top: 0,
+            left: 0,
             transformOrigin: 'bottom left',
           }}
-          className={`fixed z-30 flex items-center gap-1.5 rounded-2xl px-2 py-1.5 shadow-2xl backdrop-blur-2xl border select-none ${
+          className={`fixed z-30 flex items-center gap-1.5 rounded-2xl px-2 py-1.5 shadow-2xl backdrop-blur-2xl border select-none will-change-transform ${
             darkMode
               ? 'bg-[#1E1F20]/96 border-white/[0.09] text-[#E3E3E3]'
               : 'bg-white/96 border-black/[0.09] text-[#1F1F1F]'
@@ -101,52 +159,57 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
 
           {/* Group 1: Column Alignment Capsules */}
           <div className={`flex items-center gap-0.5 p-0.5 rounded-full shrink-0 ${pillGroupClass}`}>
-            <button
-              type="button"
-              onClick={() => onSetColumnAlign('left')}
-              title="当前列左对齐 (:---)"
-              className={getCapsuleClass(currentColAlign === 'left')}
-            >
-              <AlignLeft className="w-3 h-3" />
-              <span>左</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onSetColumnAlign('center')}
-              title="当前列居中 (:---:)"
-              className={getCapsuleClass(currentColAlign === 'center')}
-            >
-              <AlignCenter className="w-3 h-3" />
-              <span>中</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onSetColumnAlign('right')}
-              title="当前列右对齐 (---:)"
-              className={getCapsuleClass(currentColAlign === 'right')}
-            >
-              <AlignRight className="w-3 h-3" />
-              <span>右</span>
-            </button>
+            {ALIGN_OPTIONS.map(({ id, label, title, Icon }) => {
+              const isActive = currentColAlign === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => onSetColumnAlign(id)}
+                  title={title}
+                  className={getCapsuleClass(isActive, false, true)}
+                >
+                  {isActive && (
+                    <motion.div
+                      layoutId={reducedMotion ? undefined : 'tableToolbarAlignPill'}
+                      transition={uiSpring}
+                      className={`absolute inset-0 rounded-full shadow-2xs pointer-events-none ${
+                        darkMode ? 'bg-[#A8C7FA]' : 'bg-[#0B57D0]'
+                      }`}
+                    />
+                  )}
+                  <Icon className="w-3 h-3 relative z-10" />
+                  <span className="relative z-10">{label}</span>
+                </button>
+              );
+            })}
           </div>
 
           {/* Group 2: Table Visual Style Capsules */}
           <div className={`flex items-center gap-0.5 p-0.5 rounded-full shrink-0 ${pillGroupClass}`}>
-            {[
-              { id: 'minimal' as TableVisualStyleId, label: '极简' },
-              { id: 'bordered' as TableVisualStyleId, label: '线框' },
-              { id: 'striped' as TableVisualStyleId, label: '斑马纹' },
-            ].map((st) => (
-              <button
-                key={st.id}
-                type="button"
-                onClick={() => setTableVisualStyle(st.id)}
-                title={`切换表格样式：${st.label}`}
-                className={getCapsuleClass(tableVisualStyle === st.id)}
-              >
-                <span>{st.label}</span>
-              </button>
-            ))}
+            {STYLE_OPTIONS.map((st) => {
+              const isActive = tableVisualStyle === st.id;
+              return (
+                <button
+                  key={st.id}
+                  type="button"
+                  onClick={() => setTableVisualStyle(st.id)}
+                  title={`切换表格样式：${st.label}`}
+                  className={getCapsuleClass(isActive, false, true)}
+                >
+                  {isActive && (
+                    <motion.div
+                      layoutId={reducedMotion ? undefined : 'tableToolbarStylePill'}
+                      transition={uiSpring}
+                      className={`absolute inset-0 rounded-full shadow-2xs pointer-events-none ${
+                        darkMode ? 'bg-[#A8C7FA]' : 'bg-[#0B57D0]'
+                      }`}
+                    />
+                  )}
+                  <span className="relative z-10">{st.label}</span>
+                </button>
+              );
+            })}
           </div>
 
           {/* Group 3: Quick Row & Column Operations + Format */}
