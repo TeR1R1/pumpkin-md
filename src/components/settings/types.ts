@@ -12,6 +12,7 @@ import {
 import {
   FontStyleId,
   ColorPresetId,
+  ThemeMode,
   AnimPresetId,
   PageTransitionStyleId,
   MdCollapseStyleId,
@@ -50,6 +51,7 @@ export interface TypographyPrefs {
 
 export interface AppearancePrefs {
   darkMode: boolean;
+  themeMode: ThemeMode;
   colorPreset: ColorPresetId;
   tableVisualStyle: TableVisualStyleId;
   codeBlockStyle: CodeBlockStyleId;
@@ -135,6 +137,7 @@ export type UpdatePrefFn = <
 export interface SettingsSharedProps {
   prefs: EditorSettingsPrefs;
   updatePref: UpdatePrefFn;
+  onChangeThemeMode?: (mode: ThemeMode, origin?: { x: number; y: number }) => void;
   activePalette: SemanticPalette;
   controlCenterOpen: boolean;
   setControlCenterOpen: React.Dispatch<React.SetStateAction<boolean>>;
@@ -171,6 +174,7 @@ export interface SettingItemDescriptor {
   keywords: string;
   checked: boolean;
   onToggle: () => void;
+  renderControl?: (scopePrefix: string) => React.ReactNode;
   renderExtra?: (scopePrefix: string) => React.ReactNode;
 }
 

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react';
 import { motion, AnimatePresence, Reorder } from 'motion/react';
 import { usePrefersReducedMotion } from '../contexts/MotionConfigContext';
 import {
@@ -46,6 +46,7 @@ import {
   HubBlock,
   FontStyleId,
   ColorPresetId,
+  ThemeMode,
   HubSubView,
   AnimPresetId,
   PageTransitionStyleId,
@@ -71,6 +72,7 @@ import {
   PAIR_MAP,
 } from '../constants/themes';
 import { getActivePalette, getFontClass } from '../theme';
+import { runThemeTransition, type ThemeTransitionOrigin } from '../utils/themeTransition';
 import { playKeySound, resetKeySoundTimer } from '../utils/soundEngine';
 import {
   stripMarkdownSyntax,
@@ -234,10 +236,113 @@ export function useEditorStateAndPrefs() {
     }
     return { ...DEFAULT_AUTO_PAIR_RULES };
   });
-  const [darkMode, setDarkMode] = useState<boolean>(() => {
-    const v = localStorage.getItem('teriri_dark_mode');
-    return v ? v === 'true' : true;
+  const [themeMode, setThemeModeState] = useState<ThemeMode>(() => {
+    try {
+      const savedMode = localStorage.getItem('teriri_theme_mode');
+      if (savedMode === 'dark' || savedMode === 'light' || savedMode === 'system') {
+        return savedMode;
+      }
+      const legacyDark = localStorage.getItem('teriri_dark_mode');
+      if (legacyDark !== null) {
+        return legacyDark === 'true' ? 'dark' : 'light';
+      }
+    } catch {
+      // ignore storage access errors
+    }
+    return 'dark';
   });
+  const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(() => {
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      return window.matchMedia('(prefers-color-scheme: dark)').matches;
+    }
+    return true;
+  });
+  const darkMode = themeMode === 'system' ? systemPrefersDark : themeMode === 'dark';
+  const themeModeRef = useRef<ThemeMode>(themeMode);
+  themeModeRef.current = themeMode;
+  const darkModeRef = useRef<boolean>(darkMode);
+  darkModeRef.current = darkMode;
+  const systemPrefersDarkRef = useRef<boolean>(systemPrefersDark);
+  systemPrefersDarkRef.current = systemPrefersDark;
+
+  const syncDocumentThemeClass = useCallback((isDark: boolean) => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.classList.toggle('light-mode', !isDark);
+    document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
+  }, []);
+
+  useLayoutEffect(() => {
+    syncDocumentThemeClass(darkMode);
+  }, [darkMode, syncDocumentThemeClass]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return;
+    }
+    const mql = window.matchMedia('(prefers-color-scheme: dark)');
+    let rafId: number | null = null;
+    const handleSystemThemeChange = (e: MediaQueryListEvent) => {
+      const nextSystemDark = e.matches;
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      if (themeModeRef.current === 'system' && nextSystemDark !== darkModeRef.current) {
+        rafId = window.requestAnimationFrame(() => {
+          rafId = null;
+          runThemeTransition(() => {
+            setSystemPrefersDark(nextSystemDark);
+            syncDocumentThemeClass(nextSystemDark);
+          });
+        });
+      } else {
+        setSystemPrefersDark(nextSystemDark);
+      }
+    };
+    const cleanup = () => {
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+    };
+    if (typeof mql.addEventListener === 'function') {
+      mql.addEventListener('change', handleSystemThemeChange);
+      return () => {
+        cleanup();
+        mql.removeEventListener('change', handleSystemThemeChange);
+      };
+    }
+    mql.addListener(handleSystemThemeChange);
+    return () => {
+      cleanup();
+      mql.removeListener(handleSystemThemeChange);
+    };
+  }, [syncDocumentThemeClass]);
+
+  const handleThemeModeChange = useCallback(
+    (nextMode: ThemeMode, origin?: ThemeTransitionOrigin) => {
+      const nextEffectiveDark =
+        nextMode === 'system' ? systemPrefersDarkRef.current : nextMode === 'dark';
+      if (nextEffectiveDark === darkModeRef.current) {
+        setThemeModeState(nextMode);
+        return;
+      }
+      runThemeTransition(() => {
+        setThemeModeState(nextMode);
+        syncDocumentThemeClass(nextEffectiveDark);
+      }, origin);
+    },
+    [syncDocumentThemeClass]
+  );
+
+  const setDarkMode: React.Dispatch<React.SetStateAction<boolean>> = useCallback(
+    (value) => {
+      const nextDark =
+        typeof value === 'function' ? value(darkModeRef.current) : value;
+      handleThemeModeChange(nextDark ? 'dark' : 'light');
+    },
+    [handleThemeModeChange]
+  );
 
   // Comprehensive Animation Engine Settings
   const [animPreset, setAnimPreset] = useState<AnimPresetId>(() => {
@@ -1198,6 +1303,7 @@ export function useEditorStateAndPrefs() {
       ['teriri_outline_pinned', String(outlinePinned)],
       ['teriri_auto_pair', String(autoPair)],
       ['teriri_auto_pair_rules', JSON.stringify(autoPairRules)],
+      ['teriri_theme_mode', themeMode],
       ['teriri_dark_mode', String(darkMode)],
       ['teriri_split_view_mode', splitViewMode],
       ['teriri_split_view_width_pct', String(Math.round(splitViewWidthPct))],
@@ -1252,6 +1358,12 @@ export function useEditorStateAndPrefs() {
     const cache = lastPersistedPrefsRef.current;
     if (!hasInitializedPrefsRef.current) {
       hasInitializedPrefsRef.current = true;
+      if (
+        safeGetStorageItem('teriri_theme_mode') === null &&
+        safeGetStorageItem('teriri_dark_mode') !== null
+      ) {
+        safeSetStorageItem('teriri_theme_mode', themeMode);
+      }
       for (const [key, value] of entries) {
         cache.set(key, value);
       }
@@ -1290,6 +1402,7 @@ export function useEditorStateAndPrefs() {
     outlinePinned,
     autoPair,
     autoPairRules,
+    themeMode,
     darkMode,
     splitViewMode,
     splitViewWidthPct,
@@ -1582,6 +1695,7 @@ export function useEditorStateAndPrefs() {
   const appearancePrefs = useMemo(
     () => ({
       darkMode,
+      themeMode,
       colorPreset,
       tableVisualStyle,
       codeBlockStyle,
@@ -1591,6 +1705,7 @@ export function useEditorStateAndPrefs() {
     }),
     [
       darkMode,
+      themeMode,
       colorPreset,
       tableVisualStyle,
       codeBlockStyle,
@@ -1748,6 +1863,7 @@ export function useEditorStateAndPrefs() {
         },
         appearance: {
           darkMode: setDarkMode,
+          themeMode: setThemeModeState,
           colorPreset: setColorPreset,
           tableVisualStyle: setTableVisualStyle,
           codeBlockStyle: setCodeBlockStyle,
@@ -1889,6 +2005,9 @@ export function useEditorStateAndPrefs() {
     setAutoPairRules,
     darkMode,
     setDarkMode,
+    themeMode,
+    setThemeMode: setThemeModeState,
+    handleThemeModeChange,
     animPreset,
     setAnimPreset,
     animStiffness,

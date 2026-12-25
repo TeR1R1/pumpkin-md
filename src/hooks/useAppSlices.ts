@@ -896,6 +896,7 @@ export function useAppSlices(ctx: AppControllerState) {
     () => ({
       prefs: ctx.settingsPrefs,
       updatePref: ctx.updatePref,
+      onChangeThemeMode: ctx.handleThemeModeChange,
       activePalette: ctx.activePalette,
       controlCenterOpen: ctx.controlCenterOpen,
       setControlCenterOpen: ctx.setControlCenterOpen,
@@ -915,6 +916,7 @@ export function useAppSlices(ctx: AppControllerState) {
     [
       ctx.settingsPrefs,
       ctx.updatePref,
+      ctx.handleThemeModeChange,
       ctx.activePalette,
       ctx.controlCenterOpen,
       ctx.setControlCenterOpen,

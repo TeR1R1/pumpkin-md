@@ -221,7 +221,7 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
               title="在下方新增一行"
               className={getCapsuleClass(false)}
             >
-              <Plus className="w-3 h-3 text-[#81C995]" />
+              <Plus className="w-3 h-3 text-[var(--accent-success)]" />
               <span>行</span>
             </button>
             <button
@@ -233,14 +233,14 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
               <Minus className="w-3 h-3" />
               <span>行</span>
             </button>
-            <span className="w-px h-3 bg-white/10 mx-0.5" />
+            <span className="w-px h-3 bg-[var(--border-subtle)] mx-0.5" />
             <button
               type="button"
               onClick={onInsertCol}
               title="在当前列右侧新增一列"
               className={getCapsuleClass(false)}
             >
-              <Plus className="w-3 h-3 text-[#81C995]" />
+              <Plus className="w-3 h-3 text-[var(--accent-success)]" />
               <span>列</span>
             </button>
             <button
@@ -253,14 +253,14 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
               <Minus className="w-3 h-3" />
               <span>列</span>
             </button>
-            <span className="w-px h-3 bg-white/10 mx-0.5" />
+            <span className="w-px h-3 bg-[var(--border-subtle)] mx-0.5" />
             <button
               type="button"
               onClick={onFormatTable}
               title="一键规范化当前表格竖线与空格"
               className={getCapsuleClass(false)}
             >
-              <Wand2 className="w-3 h-3 text-[#A8C7FA]" />
+              <Wand2 className="w-3 h-3 text-[var(--accent-primary)]" />
               <span>对齐</span>
             </button>
           </div>

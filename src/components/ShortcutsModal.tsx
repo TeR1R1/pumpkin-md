@@ -72,31 +72,19 @@ export const ShortcutsModal = React.memo(function ShortcutsModal({
             exit={{ opacity: 0, scale: 0.95, y: 6 }}
             transition={uiPopoverTransition}
             onClick={(e) => e.stopPropagation()}
-            className={`w-full max-w-lg max-h-[80vh] flex flex-col rounded-3xl border p-6 shadow-2xl ${
-              darkMode
-                ? 'bg-[#1E1F20] border-white/[0.08] text-[#E3E3E3]'
-                : 'bg-white border-black/[0.08] text-[#1F1F1F]'
-            }`}
+            className="w-full max-w-lg max-h-[80vh] flex flex-col rounded-3xl border p-6 shadow-2xl bg-[var(--surface-elevated)] border-[var(--border-subtle)] text-[var(--text-primary)]"
           >
             <div className="flex items-center justify-between mb-4 shrink-0">
               <div>
                 <h2 className="text-sm font-semibold">快捷键速查</h2>
-                <p
-                  className={`text-[11px] mt-0.5 ${
-                    darkMode ? 'text-[#8E918F]' : 'text-[#747775]'
-                  }`}
-                >
+                <p className="text-[11px] mt-0.5 text-[var(--text-muted)]">
                   键盘优先导航、全库检索与高频编辑指令
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setShortcutsOpen(false)}
-                className={`p-1.5 rounded-full transition-colors cursor-pointer ${
-                  darkMode
-                    ? 'hover:bg-white/10 text-[#8E918F] hover:text-[#E3E3E3]'
-                    : 'hover:bg-black/[0.06] text-[#747775] hover:text-[#1F1F1F]'
-                }`}
+                className="p-1.5 rounded-full hover:bg-[var(--surface-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -104,11 +92,7 @@ export const ShortcutsModal = React.memo(function ShortcutsModal({
             <div className="overflow-y-auto pr-1 space-y-5">
               {SHORTCUT_GROUPS.map((group) => (
                 <section key={group.title}>
-                  <h3
-                    className={`text-[11px] font-semibold tracking-wide mb-2 ${
-                      darkMode ? 'text-[#8E918F]' : 'text-[#747775]'
-                    }`}
-                  >
+                  <h3 className="text-[11px] font-semibold tracking-wide mb-2 text-[var(--text-muted)]">
                     {group.title}
                   </h3>
                   <div className="space-y-1.5 text-xs">
@@ -117,20 +101,10 @@ export const ShortcutsModal = React.memo(function ShortcutsModal({
                         key={k}
                         className="flex items-center justify-between gap-4 py-1"
                       >
-                        <code
-                          className={`px-2 py-0.5 rounded-lg font-editorial-mono text-[11px] shrink-0 ${
-                            darkMode
-                              ? 'bg-black/35 text-[#A8C7FA] border border-white/[0.06]'
-                              : 'bg-[#E8F0FE] text-[#0B57D0] border border-[#0B57D0]/15'
-                          }`}
-                        >
+                        <code className="px-2 py-0.5 rounded-lg bg-[var(--surface-kbd)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-editorial-mono text-[11px] shrink-0">
                           {k}
                         </code>
-                        <span
-                          className={`text-right ${
-                            darkMode ? 'text-[#C4C7C5]' : 'text-[#444746]'
-                          }`}
-                        >
+                        <span className="text-[var(--text-secondary)] text-right">
                           {d}
                         </span>
                       </div>

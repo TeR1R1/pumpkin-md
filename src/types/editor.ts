@@ -41,6 +41,7 @@ export interface HubBlock {
 
 export type FontStyleId = 'sans' | 'serif' | 'mono';
 export type ColorPresetId = 'aistudio' | 'aurora' | 'editorial' | 'mono';
+export type ThemeMode = 'dark' | 'light' | 'system';
 export type HubSubView = 'canvas' | 'cards';
 export type AnimPresetId = 'spring' | 'smooth' | 'snappy' | 'minimal';
 export type PageTransitionStyleId = 'slide' | 'scale' | 'blur' | 'fade';

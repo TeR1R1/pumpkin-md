@@ -171,7 +171,7 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                     }`}
                   >
                     <div className="flex items-center justify-between px-2 pb-2 mb-1">
-                      <span className="text-[11px] font-medium text-[#8E918F]">
+                      <span className="text-[11px] font-medium text-[var(--text-muted)]">
                         章节大纲 ({headings.length})
                       </span>
                       <button
@@ -179,8 +179,8 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                         title={outlinePinned ? '取消常驻展开' : '固定展开大纲'}
                         className={`p-1 rounded-lg transition-colors cursor-pointer ${
                           outlinePinned
-                            ? 'text-[#A8C7FA] bg-[#A8C7FA]/15'
-                            : 'text-[#8E918F] hover:text-[#E3E3E3] hover:bg-white/10'
+                            ? 'text-[var(--accent-primary)] bg-[var(--accent-primary-soft)]'
+                            : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
                         }`}
                       >
                         {outlinePinned ? (
@@ -321,9 +321,9 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
           <>
             <div
               data-testid="status-bar-metadata"
-              className={`fixed bottom-4 right-6 z-20 flex items-center gap-2.5 text-xs font-editorial-mono tabular-nums transition-opacity duration-150 select-none ${
-                focusMode ? 'opacity-35 hover:opacity-100' : 'opacity-50 hover:opacity-100'
-              } ${darkMode ? 'text-[#8E918F]' : 'text-[#747775]'}`}
+              className={`fixed bottom-4 right-6 z-20 flex items-center gap-2.5 text-xs font-editorial-mono tabular-nums text-[var(--text-muted)] transition-opacity duration-150 select-none ${
+                focusMode ? 'opacity-35 hover:opacity-100' : 'opacity-55 hover:opacity-100'
+              }`}
             >
               <button
                 onMouseDown={(e) => e.preventDefault()}
@@ -331,12 +331,8 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
                 title="点击立即保存 (Ctrl + S)"
                 className={`cursor-pointer transition-colors ${
                   isDirty
-                    ? darkMode
-                      ? 'text-[#FDD663] hover:underline'
-                      : 'text-[#B06000] hover:underline'
-                    : darkMode
-                    ? 'hover:text-[#A8C7FA]'
-                    : 'hover:text-[#0B57D0]'
+                    ? 'text-[var(--accent-warning)] hover:underline'
+                    : 'hover:text-[var(--accent-primary)]'
                 }`}
               >
                 {saveState === 'saving'
@@ -349,9 +345,7 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
               <button
                 onClick={() => setControlCenterOpen(true)}
                 title={`点击打开设置面板（中文 ${cjkChars} 字 · 英文 ${enWords} 词 · 非空字符 ${nonSpaceChars}）`}
-                className={`flex items-center gap-2.5 cursor-pointer transition-colors ${
-                  darkMode ? 'hover:text-[#E3E3E3]' : 'hover:text-[#1F1F1F]'
-                }`}
+                className="flex items-center gap-2.5 cursor-pointer hover:text-[var(--text-primary)] transition-colors"
               >
                 <span>
                   行 {cursorLine}:{cursorCol}
@@ -373,12 +367,8 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
                 title={focusMode ? '退出沉浸专注模式 (Esc)' : '进入沉浸专注模式 (Ctrl + Alt + F)'}
                 className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full transition-colors cursor-pointer ${
                   focusMode
-                    ? darkMode
-                      ? 'bg-[#A8C7FA]/20 text-[#A8C7FA]'
-                      : 'bg-[#D3E3FD] text-[#0B57D0]'
-                    : darkMode
-                    ? 'hover:bg-white/[0.08] hover:text-[#E3E3E3]'
-                    : 'hover:bg-black/[0.06] hover:text-[#1F1F1F]'
+                    ? 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
+                    : 'hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 {focusMode ? (
@@ -432,7 +422,7 @@ export const FloatingToast = React.memo(function FloatingToast({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 6, scale: 0.95 }}
             transition={uiSpring}
-            className="fixed bottom-12 right-6 z-50 px-4 py-2 rounded-full bg-[#1E1F20]/95 backdrop-blur-xl border border-white/10 text-[#A8C7FA] text-xs font-medium shadow-2xl flex items-center gap-2"
+            className="fixed bottom-12 right-6 z-50 px-4 py-2 rounded-full bg-[var(--surface-elevated)] border border-[var(--border-subtle)] text-[var(--accent-primary)] text-xs font-medium shadow-2xl flex items-center gap-2"
           >
             <Check className="w-3.5 h-3.5 shrink-0" />
             <span>{toastMessage}</span>
