@@ -602,7 +602,15 @@ export function useDualLayerMetrics(state: WorkspaceSyncState) {
           activeCursorCol - 1
         );
         if (syncRect) {
-          setVisualCaretRect(syncRect);
+          setVisualCaretRect((prev) =>
+            prev &&
+            Math.abs(prev.left - syncRect.left) < 0.25 &&
+            Math.abs(prev.top - syncRect.top) < 0.25 &&
+            Math.abs(prev.height - syncRect.height) < 0.25 &&
+            Math.abs(prev.charWidth - syncRect.charWidth) < 0.25
+              ? prev
+              : syncRect
+          );
           if (!isComposingRef.current) {
             imeAnchorRectRef.current = syncRect;
           }
@@ -1413,85 +1421,101 @@ export function useDualLayerMetrics(state: WorkspaceSyncState) {
     []
   );
 
+  // Unified single-binary-search hover/click hit-tester for task checkboxes & code block copy badges!
+  // Executes at most ONE findLineIdxAtClientY binary search and ONE getLineDomElement lookup per frame.
+  const findHoverTargetsAtClientPoint = useCallback(
+    (
+      clientX: number,
+      clientY: number
+    ): { taskLineIdx: number | null; codeCopyStartIdx: number | null } => {
+      if (!liveMarkdown || !currentDoc || !highlightPreRef.current) {
+        return { taskLineIdx: null, codeCopyStartIdx: null };
+      }
+      const meta = docBlockMetaRef.current;
+      const checkTask = meta.hasAnyTaskLine;
+      const checkCode = meta.codeBlockMetaMap.size > 0;
+      if (!checkTask && !checkCode) {
+        return { taskLineIdx: null, codeCopyStartIdx: null };
+      }
+
+      const pre = highlightPreRef.current;
+      const hit = findLineIdxAtClientY(pre, clientY);
+      if (!hit || hit.isPastBottom) {
+        return { taskLineIdx: null, codeCopyStartIdx: null };
+      }
+
+      const lineIdx = hit.lineIdx;
+      const mayHaveTask =
+        checkTask &&
+        /^(\s*)([-*+]\s+\[[ xX]\]\s+)/.test(docLineIndexRef.current.lines[lineIdx] || '');
+      const mayHaveCodeCopy =
+        checkCode && meta.codeBlockMetaMap.get(lineIdx)?.role === 'start';
+
+      if (!mayHaveTask && !mayHaveCodeCopy) {
+        return { taskLineIdx: null, codeCopyStartIdx: null };
+      }
+
+      const lineDiv = getLineDomElement(pre, lineIdx);
+      if (!lineDiv) {
+        return { taskLineIdx: null, codeCopyStartIdx: null };
+      }
+
+      let taskLineIdx: number | null = null;
+      if (mayHaveTask) {
+        const svgWrap = lineDiv.querySelector('.md-task-svg-wrap') as HTMLElement | null;
+        if (svgWrap) {
+          const svgRect = svgWrap.getBoundingClientRect();
+          if (
+            svgRect.width > 2 &&
+            clientX >= svgRect.left - 6 &&
+            clientX <= svgRect.right + 8 &&
+            clientY >= svgRect.top - 6 &&
+            clientY <= svgRect.bottom + 6
+          ) {
+            taskLineIdx = lineIdx;
+          }
+        }
+      }
+
+      let codeCopyStartIdx: number | null = null;
+      if (mayHaveCodeCopy) {
+        const badge = lineDiv.querySelector('[data-code-copy-start]') as HTMLElement | null;
+        if (badge) {
+          const r = badge.getBoundingClientRect();
+          if (
+            r.width > 2 &&
+            clientX >= r.left - 4 &&
+            clientX <= r.right + 4 &&
+            clientY >= r.top - 4 &&
+            clientY <= r.bottom + 4
+          ) {
+            const startAttr = badge.getAttribute('data-code-copy-start');
+            if (startAttr !== null) {
+              codeCopyStartIdx = Number(startAttr);
+            }
+          }
+        }
+      }
+
+      return { taskLineIdx, codeCopyStartIdx };
+    },
+    [liveMarkdown, currentDoc, findLineIdxAtClientY, getLineDomElement]
+  );
+
   // Direct click-to-toggle on rendered SVG checkboxes (- [ ] / - [x]) inside the editor! (O(1) bailout + O(log N) hit-test)
   const findTaskLineAtMouseEvent = useCallback(
     (e: React.MouseEvent<HTMLElement>): number | null => {
-      if (
-        !liveMarkdown ||
-        !currentDoc ||
-        !highlightPreRef.current ||
-        !docBlockMetaRef.current.hasAnyTaskLine
-      ) {
-        return null;
-      }
-      const pre = highlightPreRef.current;
-      const hit = findLineIdxAtClientY(pre, e.clientY);
-      if (!hit || hit.isPastBottom) return null;
-
-      const lineIdx = hit.lineIdx;
-      const lineText = docLineIndexRef.current.lines[lineIdx] || '';
-      if (!/^(\s*)([-*+]\s+\[[ xX]\]\s+)/.test(lineText)) return null;
-
-      const lineDiv = getLineDomElement(pre, lineIdx);
-      if (!lineDiv) return null;
-      const svgWrap = lineDiv.querySelector('.md-task-svg-wrap') as HTMLElement | null;
-      if (svgWrap) {
-        const svgRect = svgWrap.getBoundingClientRect();
-        const clientX = e.clientX;
-        const clientY = e.clientY;
-        if (
-          svgRect.width > 2 &&
-          clientX >= svgRect.left - 6 &&
-          clientX <= svgRect.right + 8 &&
-          clientY >= svgRect.top - 6 &&
-          clientY <= svgRect.bottom + 6
-        ) {
-          return lineIdx;
-        }
-      }
-      return null;
+      return findHoverTargetsAtClientPoint(e.clientX, e.clientY).taskLineIdx;
     },
-    [liveMarkdown, currentDoc, findLineIdxAtClientY, getLineDomElement]
+    [findHoverTargetsAtClientPoint]
   );
 
   // Direct click on subtle code block top-right "复制" badge in Edit Mode! (O(1) bailout + O(log N) single-line inspection)
   const findCodeCopyBlockAtMouseEvent = useCallback(
     (e: React.MouseEvent<HTMLElement>): number | null => {
-      if (
-        !liveMarkdown ||
-        !currentDoc ||
-        !highlightPreRef.current ||
-        docBlockMetaRef.current.codeBlockMetaMap.size === 0
-      ) {
-        return null;
-      }
-      const pre = highlightPreRef.current;
-      const hit = findLineIdxAtClientY(pre, e.clientY);
-      if (!hit || hit.isPastBottom) return null;
-
-      const lineDiv = getLineDomElement(pre, hit.lineIdx);
-      if (!lineDiv) return null;
-      const badge = lineDiv.querySelector('[data-code-copy-start]') as HTMLElement | null;
-      if (!badge) return null;
-
-      const r = badge.getBoundingClientRect();
-      const clientX = e.clientX;
-      const clientY = e.clientY;
-      if (
-        r.width > 2 &&
-        clientX >= r.left - 4 &&
-        clientX <= r.right + 4 &&
-        clientY >= r.top - 4 &&
-        clientY <= r.bottom + 4
-      ) {
-        const startAttr = badge.getAttribute('data-code-copy-start');
-        if (startAttr !== null) {
-          return Number(startAttr);
-        }
-      }
-      return null;
+      return findHoverTargetsAtClientPoint(e.clientX, e.clientY).codeCopyStartIdx;
     },
-    [liveMarkdown, currentDoc, findLineIdxAtClientY, getLineDomElement]
+    [findHoverTargetsAtClientPoint]
   );
 
   // Maps any visual screen coordinate (clientX, clientY) directly to the exact raw character index in <textarea>,
@@ -1776,6 +1800,7 @@ export function useDualLayerMetrics(state: WorkspaceSyncState) {
     duplicateCurrentLine,
     deleteCurrentLine,
     findLineIdxAtClientY,
+    findHoverTargetsAtClientPoint,
     findTaskLineAtMouseEvent,
     findCodeCopyBlockAtMouseEvent,
     getRawOffsetFromVisualPoint

@@ -1140,7 +1140,10 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
     selectionRange.start,
   ]);
 
-  // O(1) Custom Visual Caret & Zero-Scroll-Delay Viewport Selection Overlay + Table Header Anchor
+  // Track typography/layout config signature so bounded transition tracking only triggers on real layout config changes
+  const prevGeometryLayoutSigRef = useRef<string>('');
+
+  // Event-Driven O(1) Custom Visual Caret & Zero-Scroll-Delay Viewport Selection Overlay + Table Header Anchor
   useEffect(() => {
     const pre = highlightPreRef.current;
     if (
@@ -1156,17 +1159,37 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
       return;
     }
 
-    const computeCaretAndSelection = () => {
+    const layoutSig = `${fontSize}:${lineHeight}:${zenWidth}:${showLineNumbers}:${codeBlockLineHeight}:${codeBlockIndent}:${liveMarkdown}`;
+    const layoutConfigChanged =
+      prevGeometryLayoutSigRef.current !== '' &&
+      prevGeometryLayoutSigRef.current !== layoutSig;
+    prevGeometryLayoutSigRef.current = layoutSig;
+
+    type GeometrySnapshot = {
+      caret: { left: number; top: number; height: number; charWidth: number } | null;
+      table: { left: number; top: number } | null;
+    };
+
+    const computeCaretAndSelection = (): GeometrySnapshot => {
       const preEl = highlightPreRef.current;
-      if (!preEl) return;
+      if (!preEl) return { caret: null, table: null };
       const lines = docLineIndex.lines;
       const lineOffsets = docLineIndex.lineStartOffsets;
+
+      let measuredTable: { left: number; top: number } | null = null;
+      let measuredCaret: {
+        left: number;
+        top: number;
+        height: number;
+        charWidth: number;
+      } | null = null;
 
       // 1. Update Table Floating Toolbar Anchor (Top-left of table header line)
       if (activeTableInfo) {
         const headerLineDiv = getLineDomElement(preEl, activeTableInfo.startLineIdx);
         if (headerLineDiv) {
           const hRect = headerLineDiv.getBoundingClientRect();
+          measuredTable = { left: hRect.left, top: hRect.top };
           setTableToolbarAnchor((prev) =>
             prev &&
             Math.abs(prev.left - hRect.left) < 0.5 &&
@@ -1185,7 +1208,7 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
       const lineIdx = Math.max(0, Math.min(lines.length - 1, cursorLine - 1));
       const targetCol = Math.max(0, cursorCol - 1);
       if (selectionRange.start === selectionRange.end) {
-        const measuredCaret = measureSingleLineCaretRect(
+        measuredCaret = measureSingleLineCaretRect(
           preEl,
           lines,
           lineIdx,
@@ -1195,14 +1218,15 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
           if (!isComposingRef.current) {
             imeAnchorRectRef.current = measuredCaret;
           }
+          const nextCaret = measuredCaret;
           setVisualCaretRect((prev) =>
             prev &&
-            Math.abs(prev.left - measuredCaret.left) < 0.25 &&
-            Math.abs(prev.top - measuredCaret.top) < 0.25 &&
-            Math.abs(prev.height - measuredCaret.height) < 0.25 &&
-            Math.abs(prev.charWidth - measuredCaret.charWidth) < 0.25
+            Math.abs(prev.left - nextCaret.left) < 0.25 &&
+            Math.abs(prev.top - nextCaret.top) < 0.25 &&
+            Math.abs(prev.height - nextCaret.height) < 0.25 &&
+            Math.abs(prev.charWidth - nextCaret.charWidth) < 0.25
               ? prev
-              : measuredCaret
+              : nextCaret
           );
         }
       }
@@ -1220,7 +1244,7 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
 
         if (loopStart > loopEnd) {
           setVisualSelectionRects((prev) => (prev.length === 0 ? prev : []));
-          return;
+          return { caret: measuredCaret, table: measuredTable };
         }
 
         const preRect = preEl.getBoundingClientRect();
@@ -1342,28 +1366,154 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
           return selRects;
         });
       }
+
+      return { caret: measuredCaret, table: measuredTable };
     };
 
-    // Track geometry across CSS syntax-collapse / line-height transitions (e.g. when leaving a wrapped line)
-    let rafId = 0;
-    const startTs = performance.now();
-    const trackWindowMs = Math.max(180, Math.min(340, Math.round(230 * animDurationScale)));
-    const tickGeometry = (now: number) => {
-      computeCaretAndSelection();
-      if (now - startTs < trackWindowMs) {
-        rafId = requestAnimationFrame(tickGeometry);
+    const isSnapshotWithinThreshold = (
+      a: GeometrySnapshot | null,
+      b: GeometrySnapshot
+    ): boolean => {
+      if (!a) return false;
+      const caretSame =
+        a.caret === null && b.caret === null
+          ? true
+          : a.caret !== null &&
+            b.caret !== null &&
+            Math.abs(a.caret.left - b.caret.left) < 0.25 &&
+            Math.abs(a.caret.top - b.caret.top) < 0.25 &&
+            Math.abs(a.caret.height - b.caret.height) < 0.25 &&
+            Math.abs(a.caret.charWidth - b.caret.charWidth) < 0.25;
+      const tableSame =
+        a.table === null && b.table === null
+          ? true
+          : a.table !== null &&
+            b.table !== null &&
+            Math.abs(a.table.left - b.table.left) < 0.25 &&
+            Math.abs(a.table.top - b.table.top) < 0.25;
+      return caretSame && tableSame;
+    };
+
+    const LAYOUT_TRANSITION_PROPS = new Set([
+      'font-size',
+      'line-height',
+      'width',
+      'min-width',
+      'max-width',
+      'padding-left',
+      'padding-right',
+      'margin-right',
+      'height',
+    ]);
+
+    let disposed = false;
+    let singleRafId = 0;
+    let trackRafId = 0;
+    let trackStartTs = 0;
+    let stableFrames = 0;
+    let prevSnapshot: GeometrySnapshot | null = null;
+    const maxTrackWindowMs = Math.max(
+      180,
+      Math.min(340, Math.round(230 * animDurationScale))
+    );
+
+    const stopBoundedTracking = () => {
+      if (trackRafId) {
+        cancelAnimationFrame(trackRafId);
+        trackRafId = 0;
+      }
+      stableFrames = 0;
+    };
+
+    const startBoundedTracking = () => {
+      if (disposed) return;
+      trackStartTs = performance.now();
+      stableFrames = 0;
+      if (trackRafId) return;
+
+      const step = (now: number) => {
+        trackRafId = 0;
+        if (disposed) return;
+        const snap = computeCaretAndSelection();
+        if (isSnapshotWithinThreshold(prevSnapshot, snap)) {
+          stableFrames += 1;
+        } else {
+          stableFrames = 0;
+        }
+        prevSnapshot = snap;
+        // Stop immediately once geometry stabilizes for 2 consecutive frames (<0.25px) or reaches bounded cap
+        if (stableFrames < 2 && now - trackStartTs < maxTrackWindowMs) {
+          trackRafId = requestAnimationFrame(step);
+        }
+      };
+
+      trackRafId = requestAnimationFrame(step);
+    };
+
+    const scheduleSingleMeasure = () => {
+      if (disposed || singleRafId) return;
+      singleRafId = requestAnimationFrame(() => {
+        singleRafId = 0;
+        if (disposed) return;
+        prevSnapshot = computeCaretAndSelection();
+      });
+    };
+
+    // Initial post-commit single-frame measurement (no unconditional 180-340ms polling loop!)
+    scheduleSingleMeasure();
+
+    // Only initiate bounded tracking immediately when typography settings changed or active line is in a table
+    if (layoutConfigChanged || Boolean(activeTableInfo)) {
+      startBoundedTracking();
+    }
+
+    const handleTransitionStart = (e: TransitionEvent) => {
+      if (LAYOUT_TRANSITION_PROPS.has(e.propertyName)) {
+        startBoundedTracking();
       }
     };
-    rafId = requestAnimationFrame(tickGeometry);
 
-    const handleTransitionEnd = () => {
-      computeCaretAndSelection();
+    const handleTransitionEnd = (e: TransitionEvent) => {
+      if (LAYOUT_TRANSITION_PROPS.has(e.propertyName)) {
+        scheduleSingleMeasure();
+      }
     };
+
+    pre.addEventListener('transitionstart', handleTransitionStart);
     pre.addEventListener('transitionend', handleTransitionEnd);
 
+    let resizeObserver: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      let isInitialResize = true;
+      resizeObserver = new ResizeObserver(() => {
+        if (isInitialResize) {
+          isInitialResize = false;
+          return;
+        }
+        scheduleSingleMeasure();
+      });
+      resizeObserver.observe(pre);
+    }
+
+    if (
+      typeof document !== 'undefined' &&
+      document.fonts &&
+      document.fonts.status !== 'loaded'
+    ) {
+      document.fonts.ready.then(() => {
+        if (!disposed) {
+          scheduleSingleMeasure();
+        }
+      });
+    }
+
     return () => {
-      cancelAnimationFrame(rafId);
+      disposed = true;
+      if (singleRafId) cancelAnimationFrame(singleRafId);
+      stopBoundedTracking();
+      pre.removeEventListener('transitionstart', handleTransitionStart);
       pre.removeEventListener('transitionend', handleTransitionEnd);
+      resizeObserver?.disconnect();
     };
   }, [
     editorFocused,
