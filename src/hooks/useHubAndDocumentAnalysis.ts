@@ -81,6 +81,7 @@ import {
   insertTableColumn,
   deleteTableColumn,
   parseHubBlocks,
+  updateHubBlockTitle,
 } from '../utils/textHelpers';
 import {
   renderSemanticHighlightedDocument,
@@ -338,17 +339,7 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
 
   const handleUpdateBlockTitle = (block: HubBlock, newTitle: string) => {
     if (!hubTab) return;
-    const rawLines = block.rawBlock.split('\n');
-    const icon = block.type === 'task' ? '🤖' : block.type === 'debate' ? '⚖️' : '❓';
-    const pendingTag =
-      block.type === 'task'
-        ? '[待执行]'
-        : block.type === 'debate'
-        ? '[待推演]'
-        : '[待解答]';
-    rawLines[0] = `## ${icon} ${pendingTag} ${newTitle}`;
-    const updatedBlock = rawLines.join('\n');
-    const next = hubTab.content.replace(block.rawBlock, updatedBlock);
+    const next = updateHubBlockTitle(hubTab.content, block, newTitle);
     applyEditorEdit(next, undefined, undefined, false);
   };
 
