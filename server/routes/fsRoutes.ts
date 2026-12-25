@@ -1,34 +1,15 @@
 import type express from 'express';
 import fs from 'fs/promises';
 import path from 'path';
-import {
-  ACTIVE_WORKSPACE_ROOT,
-  GEMINI_HUB_FILENAME,
-  HOME_DIR_NAME,
-  HOME_DIR_PATH,
-  IS_PROD,
-} from '../config';
-import {
-  PathSecurityError,
-  assertNotProtectedPaths,
-  collectFileMtimes,
-  resolveSafePath,
-  scanDirectory,
-  toCanonicalVirtualPath,
-  writeFileWithStat,
-  type FileNode,
-} from '../fsUtils';
-import {
-  enqueuePathTask,
-  enqueuePathsTask,
-  getMirrorFileContent,
-  hasMirrorFile,
-  reconcileHomeDirectoryWithMirror,
-  recordUserDelete,
-  recordUserRename,
-  recordUserWrite,
-  withInternalWriteGuard,
-} from '../mirrorReconciler';
+import type { ServerConfig } from '../config';
+import { PathSecurityError, type FileNode, type FsUtils } from '../fsUtils';
+import type { MirrorReconciler } from '../mirrorReconciler';
+
+export interface FsRoutesDeps {
+  config: ServerConfig;
+  fsUtils: FsUtils;
+  mirror: MirrorReconciler;
+}
 
 export function handleRouteError(
   res: express.Response,
@@ -97,9 +78,36 @@ export function apiErrorMiddleware(
   handleRouteError(res, err, 500, 'Internal server error');
 }
 
-const ROOT_SCAN_EXCLUDED = new Set([HOME_DIR_NAME]);
+export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void {
+  const { config, fsUtils, mirror } = deps;
+  const {
+    activeWorkspaceRoot: ACTIVE_WORKSPACE_ROOT,
+    geminiHubFilename: GEMINI_HUB_FILENAME,
+    homeDirName: HOME_DIR_NAME,
+    homeDirPath: HOME_DIR_PATH,
+    isProd: IS_PROD,
+  } = config;
+  const {
+    assertNotProtectedPaths,
+    collectFileMtimes,
+    resolveSafePath,
+    scanDirectory,
+    toCanonicalVirtualPath,
+    writeFileWithStat,
+  } = fsUtils;
+  const {
+    enqueuePathTask,
+    enqueuePathsTask,
+    getMirrorFileContent,
+    hasMirrorFile,
+    reconcileHomeDirectoryWithMirror,
+    recordUserDelete,
+    recordUserRename,
+    recordUserWrite,
+    withInternalWriteGuard,
+  } = mirror;
 
-export function registerFsRoutes(app: express.Express): void {
+  const ROOT_SCAN_EXCLUDED = new Set([HOME_DIR_NAME]);
   app.get(['/api/fs/tree', '/api/files'], async (_req, res) => {
     try {
       const reconciledChildren = await reconcileHomeDirectoryWithMirror();
