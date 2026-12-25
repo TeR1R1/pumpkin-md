@@ -196,7 +196,7 @@ async function reconcileHomeDirectoryWithMirror() {
 
     // 2. Check files on disk against mirror using fast stat (mtimeMs + size) check first
     for (const vPath of diskFilePaths) {
-      const absPath = resolveSafePath(vPath);
+      const absPath = await resolveSafePath(vPath);
       let statMtime = 0;
       let statSize = 0;
       try {
@@ -284,7 +284,7 @@ async function reconcileHomeDirectoryWithMirror() {
     // 3. Check if any user-created file in mirror was removed by control-plane sync
     for (const [vPath, rec] of Object.entries(mirrorState.files)) {
       if (vPath.startsWith(`/${HOME_DIR_NAME}/`) && !diskSet.has(vPath) && rec.updatedByUserAt > 0) {
-        const absPath = resolveSafePath(vPath);
+        const absPath = await resolveSafePath(vPath);
         await fs.mkdir(path.dirname(absPath), { recursive: true });
         await fs.writeFile(absPath, rec.currentContent, 'utf-8');
         try {
@@ -428,27 +428,170 @@ async function ensureHomeDirectory() {
   }
 }
 
-function resolveSafePath(relativePath: string): string {
+class PathSecurityError extends Error {
+  statusCode: number;
+
+  constructor(message: string, statusCode: number) {
+    super(message);
+    this.name = 'PathSecurityError';
+    this.statusCode = statusCode;
+  }
+}
+
+function getConfinementRoot(): string {
+  return IS_PROD ? HOME_DIR_PATH : ACTIVE_WORKSPACE_ROOT;
+}
+
+function isPathWithin(targetPath: string, rootPath: string): boolean {
+  if (targetPath === rootPath) return true;
+  const prefix = rootPath.endsWith(path.sep) ? rootPath : rootPath + path.sep;
+  return targetPath.startsWith(prefix);
+}
+
+function assertSegmentsAllowed(rootPath: string, targetPath: string): void {
+  if (targetPath === rootPath) return;
+  const relFromRoot = path.relative(rootPath, targetPath);
+  const segments = relFromRoot.split(path.sep).filter(Boolean);
+  for (const segment of segments) {
+    if (segment.startsWith('.')) {
+      throw new PathSecurityError('Access to hidden file denied', 403);
+    }
+  }
+  if (!IS_PROD && segments.length > 0 && SYSTEM_IGNORED.has(segments[0])) {
+    throw new PathSecurityError('Access to system file denied', 403);
+  }
+}
+
+async function resolveSafePath(relativePath: string): Promise<string> {
   if (typeof relativePath !== 'string' || relativePath.includes('\0')) {
-    throw new Error('Invalid file path');
+    throw new PathSecurityError('Invalid file path', 400);
   }
   const cleaned = relativePath.replace(/^\/+/, '');
   const resolved = path.resolve(ACTIVE_WORKSPACE_ROOT, cleaned);
-  const confinementRoot = IS_PROD ? HOME_DIR_PATH : ACTIVE_WORKSPACE_ROOT;
-  if (
-    resolved !== confinementRoot &&
-    !resolved.startsWith(confinementRoot + path.sep)
-  ) {
-    throw new Error('Invalid path outside workspace');
+  const confinementRoot = getConfinementRoot();
+  if (!isPathWithin(resolved, confinementRoot)) {
+    throw new PathSecurityError('Invalid path outside workspace', 403);
   }
-  if (!IS_PROD && resolved !== ACTIVE_WORKSPACE_ROOT) {
-    const relFromRoot = path.relative(ACTIVE_WORKSPACE_ROOT, resolved);
-    const topSegment = relFromRoot.split(path.sep)[0];
-    if (topSegment.startsWith('.') || SYSTEM_IGNORED.has(topSegment)) {
-      throw new Error('Access to system file denied');
+  assertSegmentsAllowed(confinementRoot, resolved);
+
+  const realConfinementRoot = await fs.realpath(confinementRoot);
+
+  let current = resolved;
+  const trailingSegments: string[] = [];
+  while (true) {
+    try {
+      const lstat = await fs.lstat(current);
+      let realCurrent: string;
+      try {
+        realCurrent = await fs.realpath(current);
+      } catch (err: any) {
+        if (lstat.isSymbolicLink() || err?.code === 'ELOOP' || err?.code === 'ENOENT') {
+          throw new PathSecurityError('Symbolic link target is invalid or outside workspace', 403);
+        }
+        throw err;
+      }
+
+      if (!isPathWithin(realCurrent, realConfinementRoot)) {
+        throw new PathSecurityError('Invalid path outside workspace', 403);
+      }
+      assertSegmentsAllowed(realConfinementRoot, realCurrent);
+
+      const finalRealPath =
+        trailingSegments.length > 0
+          ? path.resolve(realCurrent, ...trailingSegments)
+          : realCurrent;
+
+      if (!isPathWithin(finalRealPath, realConfinementRoot)) {
+        throw new PathSecurityError('Invalid path outside workspace', 403);
+      }
+      assertSegmentsAllowed(realConfinementRoot, finalRealPath);
+      return finalRealPath;
+    } catch (err: any) {
+      if (err instanceof PathSecurityError) {
+        throw err;
+      }
+      if (err?.code === 'ENOENT') {
+        const parent = path.dirname(current);
+        if (parent === current) {
+          throw new PathSecurityError('Invalid path outside workspace', 403);
+        }
+        trailingSegments.unshift(path.basename(current));
+        current = parent;
+        continue;
+      }
+      throw err;
     }
   }
-  return resolved;
+}
+
+async function isProtectedPath(absPath: string): Promise<boolean> {
+  const normalized = path.resolve(absPath);
+  const confinementRoot = getConfinementRoot();
+  const protectedPaths = new Set<string>([
+    ACTIVE_WORKSPACE_ROOT,
+    HOME_DIR_PATH,
+    GEMINI_HUB_PATH,
+    confinementRoot,
+  ]);
+
+  try {
+    const realWorkspace = await fs.realpath(ACTIVE_WORKSPACE_ROOT);
+    const realHomeFromWorkspace = path.join(realWorkspace, HOME_DIR_NAME);
+    protectedPaths.add(realWorkspace);
+    protectedPaths.add(realHomeFromWorkspace);
+    protectedPaths.add(path.join(realHomeFromWorkspace, GEMINI_HUB_FILENAME));
+  } catch {
+    // ignore if workspace root cannot be resolved
+  }
+
+  try {
+    const realHome = await fs.realpath(HOME_DIR_PATH);
+    protectedPaths.add(realHome);
+    protectedPaths.add(path.join(realHome, GEMINI_HUB_FILENAME));
+  } catch {
+    // ignore if home directory cannot be resolved
+  }
+
+  try {
+    const realHub = await fs.realpath(GEMINI_HUB_PATH);
+    protectedPaths.add(realHub);
+  } catch {
+    // ignore if hub file does not exist (e.g. production mode)
+  }
+
+  try {
+    const realConfinement = await fs.realpath(confinementRoot);
+    protectedPaths.add(realConfinement);
+  } catch {
+    // ignore
+  }
+
+  return protectedPaths.has(normalized);
+}
+
+function handleRouteError(
+  res: express.Response,
+  err: unknown,
+  fallbackStatus: number,
+  fallbackMessage: string
+) {
+  if (err instanceof PathSecurityError) {
+    res.status(err.statusCode).json({ error: err.message });
+    return;
+  }
+  const errCode = (err as NodeJS.ErrnoException | null)?.code;
+  let statusCode = fallbackStatus;
+  if (errCode === 'ENOENT') {
+    statusCode = 404;
+  } else if (errCode === 'EISDIR' || errCode === 'ENOTDIR') {
+    statusCode = 400;
+  } else if (errCode === 'EACCES' || errCode === 'EPERM') {
+    statusCode = 403;
+  } else if (errCode === 'EEXIST') {
+    statusCode = 409;
+  }
+  const message = err instanceof Error ? err.message : fallbackMessage;
+  res.status(statusCode).json({ error: message || fallbackMessage });
 }
 
 export interface FileNode {
@@ -548,6 +691,32 @@ async function startServer() {
 
   const app = express();
   app.use(express.json({ limit: '10mb' }));
+  app.use(
+    (
+      err: unknown,
+      _req: express.Request,
+      res: express.Response,
+      next: express.NextFunction
+    ) => {
+      if (res.headersSent) {
+        next(err);
+        return;
+      }
+      const bodyErr = err as { type?: string } | null;
+      if (bodyErr?.type === 'entity.too.large') {
+        res.status(413).json({ error: 'Request payload too large' });
+        return;
+      }
+      if (
+        (err instanceof SyntaxError && ('body' in err || bodyErr?.type === 'entity.parse.failed')) ||
+        bodyErr?.type === 'entity.parse.failed'
+      ) {
+        res.status(400).json({ error: 'Invalid JSON payload' });
+        return;
+      }
+      next(err);
+    }
+  );
 
   app.get(['/api/fs/tree', '/api/files'], async (_req, res) => {
     try {
@@ -584,8 +753,8 @@ async function startServer() {
         hubPath: IS_PROD ? null : `/${HOME_DIR_NAME}/${GEMINI_HUB_FILENAME}`,
         isProduction: IS_PROD,
       });
-    } catch (err: any) {
-      res.status(500).json({ error: err.message || 'Failed to list files' });
+    } catch (err: unknown) {
+      handleRouteError(res, err, 500, 'Failed to list files');
     }
   });
 
@@ -597,9 +766,13 @@ async function startServer() {
         res.status(400).json({ error: 'Missing path parameter' });
         return;
       }
-      const absPath = resolveSafePath(targetPath);
+      const absPath = await resolveSafePath(targetPath);
       const vPath = normalizeVirtualPath(targetPath);
       const stat = await fs.stat(absPath);
+      if (!stat.isFile()) {
+        res.status(400).json({ error: 'Target path is not a file' });
+        return;
+      }
       const mirrorContent = !IS_PROD ? mirrorState.files[vPath]?.currentContent : undefined;
       const finalContent =
         mirrorContent !== undefined ? mirrorContent : await fs.readFile(absPath, 'utf-8');
@@ -611,20 +784,20 @@ async function startServer() {
         mtimeMs: stat.mtimeMs,
         size: Buffer.byteLength(finalContent, 'utf-8'),
       });
-    } catch (err: any) {
-      res.status(404).json({ error: err.message || 'File not found' });
+    } catch (err: unknown) {
+      handleRouteError(res, err, 500, 'Failed to read file');
     }
   });
 
   app.post(['/api/fs/file', '/api/file'], async (req, res) => {
     try {
-      const { path: targetPath, content } = req.body;
+      const { path: targetPath, content } = req.body ?? {};
       if (!targetPath || typeof targetPath !== 'string') {
         res.status(400).json({ error: 'Missing file path' });
         return;
       }
       const safeContent = typeof content === 'string' ? content : '';
-      const absPath = resolveSafePath(targetPath);
+      const absPath = await resolveSafePath(targetPath);
       const vPath = normalizeVirtualPath(targetPath);
 
       let stat: { mtimeMs: number; size: number };
@@ -646,19 +819,19 @@ async function startServer() {
         mtimeMs: stat.mtimeMs,
         size: stat.size,
       });
-    } catch (err: any) {
-      res.status(500).json({ error: err.message || 'Failed to write file' });
+    } catch (err: unknown) {
+      handleRouteError(res, err, 500, 'Failed to write file');
     }
   });
 
   app.post('/api/append', async (req, res) => {
     try {
-      const { path: targetPath, snippet } = req.body;
+      const { path: targetPath, snippet } = req.body ?? {};
       if (!targetPath || typeof snippet !== 'string') {
         res.status(400).json({ error: 'Missing path or snippet' });
         return;
       }
-      const absPath = resolveSafePath(targetPath);
+      const absPath = await resolveSafePath(targetPath);
       const vPath = normalizeVirtualPath(targetPath);
 
       let existing = mirrorState.files[vPath]?.currentContent;
@@ -697,29 +870,29 @@ async function startServer() {
         mtimeMs: stat.mtimeMs,
         size: stat.size,
       });
-    } catch (err: any) {
-      res.status(500).json({ error: err.message || 'Failed to append' });
+    } catch (err: unknown) {
+      handleRouteError(res, err, 500, 'Failed to append');
     }
   });
 
   app.post(['/api/fs/mkdir', '/api/folder'], async (req, res) => {
     try {
-      const { path: targetPath } = req.body;
+      const { path: targetPath } = req.body ?? {};
       if (!targetPath || typeof targetPath !== 'string') {
         res.status(400).json({ error: 'Missing folder path' });
         return;
       }
-      const absPath = resolveSafePath(targetPath);
+      const absPath = await resolveSafePath(targetPath);
       await fs.mkdir(absPath, { recursive: true });
       res.json({ path: normalizeVirtualPath(targetPath) });
-    } catch (err: any) {
-      res.status(500).json({ error: err.message || 'Failed to create folder' });
+    } catch (err: unknown) {
+      handleRouteError(res, err, 500, 'Failed to create folder');
     }
   });
 
   app.post(['/api/fs/rename', '/api/rename'], async (req, res) => {
     try {
-      const { oldPath, newPath } = req.body;
+      const { oldPath, newPath } = req.body ?? {};
       if (
         !oldPath ||
         !newPath ||
@@ -729,13 +902,36 @@ async function startServer() {
         res.status(400).json({ error: 'Missing oldPath or newPath' });
         return;
       }
-      const absOld = resolveSafePath(oldPath);
-      const absNew = resolveSafePath(newPath);
-      if (absOld === HOME_DIR_PATH || absOld === GEMINI_HUB_PATH) {
-        res.status(400).json({ error: 'Cannot rename system hub file' });
+      const absOld = await resolveSafePath(oldPath);
+      const absNew = await resolveSafePath(newPath);
+      if ((await isProtectedPath(absOld)) || (await isProtectedPath(absNew))) {
+        res.status(403).json({ error: 'Cannot rename or overwrite protected path' });
         return;
       }
+      if (absNew.startsWith(absOld + path.sep)) {
+        res.status(400).json({ error: 'Cannot move a directory into itself' });
+        return;
+      }
+      await fs.lstat(absOld);
+      const oldV = normalizeVirtualPath(oldPath);
       const newV = normalizeVirtualPath(newPath);
+      if (absOld === absNew) {
+        res.json({
+          oldPath: oldV,
+          newPath: newV,
+        });
+        return;
+      }
+      try {
+        await fs.lstat(absNew);
+        res.status(409).json({ error: 'Target path already exists' });
+        return;
+      } catch (err: unknown) {
+        const errCode = (err as NodeJS.ErrnoException | null)?.code;
+        if (errCode !== 'ENOENT') {
+          throw err;
+        }
+      }
       isWritingDiskInternally = true;
       try {
         await fs.mkdir(path.dirname(absNew), { recursive: true });
@@ -754,11 +950,11 @@ async function startServer() {
         isWritingDiskInternally = false;
       }
       res.json({
-        oldPath: normalizeVirtualPath(oldPath),
+        oldPath: oldV,
         newPath: newV,
       });
-    } catch (err: any) {
-      res.status(500).json({ error: err.message || 'Failed to rename' });
+    } catch (err: unknown) {
+      handleRouteError(res, err, 500, 'Failed to rename');
     }
   });
 
@@ -769,9 +965,9 @@ async function startServer() {
         res.status(400).json({ error: 'Missing path parameter' });
         return;
       }
-      const absPath = resolveSafePath(targetPath);
-      if (absPath === HOME_DIR_PATH || absPath === GEMINI_HUB_PATH) {
-        res.status(400).json({ error: 'Cannot delete system hub file' });
+      const absPath = await resolveSafePath(targetPath);
+      if (await isProtectedPath(absPath)) {
+        res.status(403).json({ error: 'Cannot delete protected path' });
         return;
       }
       isWritingDiskInternally = true;
@@ -782,8 +978,8 @@ async function startServer() {
         isWritingDiskInternally = false;
       }
       res.json({ deleted: targetPath });
-    } catch (err: any) {
-      res.status(500).json({ error: err.message || 'Failed to delete' });
+    } catch (err: unknown) {
+      handleRouteError(res, err, 500, 'Failed to delete');
     }
   });
 
@@ -816,6 +1012,23 @@ async function startServer() {
   app.use('/api', (req, res) => {
     res.status(404).json({ error: `API route not found: ${req.method} ${req.originalUrl}` });
   });
+
+  // Catch-all JSON error handler for /api/* to avoid Express HTML error responses
+  app.use(
+    '/api',
+    (
+      err: unknown,
+      _req: express.Request,
+      res: express.Response,
+      next: express.NextFunction
+    ) => {
+      if (res.headersSent) {
+        next(err);
+        return;
+      }
+      handleRouteError(res, err, 500, 'Internal server error');
+    }
+  );
 
   const isProdBuild =
     IS_PROD && fsSync.existsSync(path.join(WORKSPACE_ROOT, 'dist'));
