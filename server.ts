@@ -36,8 +36,137 @@ const mirrorState: MirrorState = {
 // In-memory stat cache (mtimeMs + size) so reconciliation never re-reads unchanged multi-MB files
 const fileStatCache = new Map<string, { mtimeMs: number; size: number }>();
 
-let isWritingDiskInternally = false;
+let activeInternalWriteCount = 0;
+let isReconciling = false;
+let reconcileDeferredByInternalWrite = false;
 let reconcilePendingTimer: ReturnType<typeof setTimeout> | null = null;
+let mirrorSaveSeq = 0;
+
+// Per-canonical-path async write queue to serialize mutations on the same path
+// while preserving full concurrency across unrelated files.
+const pathWriteQueues = new Map<string, Promise<void>>();
+
+function normalizeVirtualPath(relOrAbsPath: string): string {
+  const posixInput = relOrAbsPath.replace(/\\/g, '/');
+  const normalized = path.posix.normalize(`/${posixInput}`);
+  if (normalized.length > 1 && normalized.endsWith('/')) {
+    return normalized.slice(0, -1);
+  }
+  return normalized;
+}
+
+function toCanonicalVirtualPath(absPath: string): string {
+  const resolvedAbs = path.resolve(absPath);
+  let baseRoot = ACTIVE_WORKSPACE_ROOT;
+  if (!isPathWithin(resolvedAbs, baseRoot)) {
+    try {
+      const realRoot = fsSync.realpathSync(ACTIVE_WORKSPACE_ROOT);
+      if (isPathWithin(resolvedAbs, realRoot)) {
+        baseRoot = realRoot;
+      }
+    } catch {
+      // fallback to ACTIVE_WORKSPACE_ROOT
+    }
+  }
+  const rel = path.relative(baseRoot, resolvedAbs);
+  const posixRel = rel.split(path.sep).join('/').replace(/^\/+/, '');
+  return posixRel ? `/${posixRel}` : '/';
+}
+
+async function withInternalWriteGuard<T>(fn: () => Promise<T>): Promise<T> {
+  activeInternalWriteCount += 1;
+  try {
+    return await fn();
+  } finally {
+    activeInternalWriteCount = Math.max(0, activeInternalWriteCount - 1);
+    if (activeInternalWriteCount === 0 && reconcileDeferredByInternalWrite) {
+      reconcileDeferredByInternalWrite = false;
+      scheduleReconcile(20);
+    }
+  }
+}
+
+function enqueuePathTask<T>(canonicalPath: string, task: () => Promise<T>): Promise<T> {
+  const key = normalizeVirtualPath(canonicalPath);
+  const previous = pathWriteQueues.get(key) ?? Promise.resolve();
+
+  let resolveResult!: (value: T | PromiseLike<T>) => void;
+  let rejectResult!: (reason?: unknown) => void;
+  const resultPromise = new Promise<T>((resolve, reject) => {
+    resolveResult = resolve;
+    rejectResult = reject;
+  });
+
+  const currentTail: Promise<void> = previous
+    .catch(() => {})
+    .then(async () => {
+      try {
+        const result = await task();
+        resolveResult(result);
+      } catch (err) {
+        rejectResult(err);
+      }
+    })
+    .finally(() => {
+      if (pathWriteQueues.get(key) === currentTail) {
+        pathWriteQueues.delete(key);
+      }
+    });
+
+  pathWriteQueues.set(key, currentTail);
+  return resultPromise;
+}
+
+async function drainSubtreeQueues(dirCanonicalPath: string): Promise<void> {
+  const normalizedDir = normalizeVirtualPath(dirCanonicalPath);
+  const prefix = normalizedDir === '/' ? '/' : `${normalizedDir}/`;
+
+  while (true) {
+    const activeChildren: Promise<void>[] = [];
+    for (const [key, tail] of pathWriteQueues.entries()) {
+      if (key !== normalizedDir && key.startsWith(prefix)) {
+        activeChildren.push(tail);
+      }
+    }
+    if (activeChildren.length === 0) {
+      return;
+    }
+    await Promise.allSettled(activeChildren);
+  }
+}
+
+function enqueuePathsTask<T>(
+  canonicalPaths: string[],
+  task: () => Promise<T>,
+  options?: { drainPrefixPaths?: string[] }
+): Promise<T> {
+  const sortedKeys = Array.from(
+    new Set(canonicalPaths.map((p) => normalizeVirtualPath(p)))
+  ).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+
+  const drainSet = new Set(
+    (options?.drainPrefixPaths ?? []).map((p) => normalizeVirtualPath(p))
+  );
+
+  if (sortedKeys.length === 0) {
+    return task();
+  }
+
+  const runAt = (index: number): Promise<T> => {
+    if (index >= sortedKeys.length) {
+      return task();
+    }
+    const currentKey = sortedKeys[index];
+    return enqueuePathTask(currentKey, async () => {
+      if (drainSet.has(currentKey)) {
+        await drainSubtreeQueues(currentKey);
+      }
+      return runAt(index + 1);
+    });
+  };
+
+  return runAt(0);
+}
 
 function loadMirrorStateFromTmp() {
   if (IS_PROD) return;
@@ -45,8 +174,35 @@ function loadMirrorStateFromTmp() {
     if (fsSync.existsSync(MIRROR_STATE_PATH)) {
       const raw = fsSync.readFileSync(MIRROR_STATE_PATH, 'utf-8');
       const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed.files === 'object') {
-        mirrorState.files = parsed.files;
+      if (parsed && typeof parsed.files === 'object' && parsed.files !== null) {
+        const normalizedFiles: Record<string, MirrorFileRecord> = {};
+        let needsMigrationSave = false;
+        for (const [rawKey, record] of Object.entries(parsed.files)) {
+          if (!record || typeof record !== 'object') continue;
+          const typedRecord = record as MirrorFileRecord;
+          const canonicalKey = normalizeVirtualPath(rawKey);
+          if (canonicalKey !== rawKey) {
+            needsMigrationSave = true;
+          }
+          const existing = normalizedFiles[canonicalKey];
+          if (!existing) {
+            normalizedFiles[canonicalKey] = typedRecord;
+          } else {
+            needsMigrationSave = true;
+            const incomingUpdated = Number(typedRecord.updatedByUserAt) || 0;
+            const existingUpdated = Number(existing.updatedByUserAt) || 0;
+            if (
+              incomingUpdated > existingUpdated ||
+              (incomingUpdated === existingUpdated && rawKey === canonicalKey)
+            ) {
+              normalizedFiles[canonicalKey] = typedRecord;
+            }
+          }
+        }
+        mirrorState.files = normalizedFiles;
+        if (needsMigrationSave) {
+          saveMirrorStateToTmp();
+        }
       }
     }
   } catch {
@@ -56,16 +212,23 @@ function loadMirrorStateFromTmp() {
 
 function saveMirrorStateToTmp() {
   if (IS_PROD) return;
+  const dir = path.dirname(MIRROR_STATE_PATH);
+  const base = path.basename(MIRROR_STATE_PATH);
+  mirrorSaveSeq += 1;
+  const tempPath = path.join(dir, `.${base}.${process.pid}.${mirrorSaveSeq}.tmp`);
   try {
-    fsSync.writeFileSync(MIRROR_STATE_PATH, JSON.stringify(mirrorState), 'utf-8');
+    fsSync.mkdirSync(dir, { recursive: true });
+    fsSync.writeFileSync(tempPath, JSON.stringify(mirrorState), 'utf-8');
+    fsSync.renameSync(tempPath, MIRROR_STATE_PATH);
   } catch {
-    // ignore
+    try {
+      if (fsSync.existsSync(tempPath)) {
+        fsSync.unlinkSync(tempPath);
+      }
+    } catch {
+      // ignore cleanup errors
+    }
   }
-}
-
-function normalizeVirtualPath(relOrAbsPath: string): string {
-  const cleaned = relOrAbsPath.replace(/^\/+/, '');
-  return `/${cleaned}`;
 }
 
 function recordUserWrite(virtualPath: string, newContent: string, stat?: { mtimeMs: number; size: number }) {
@@ -167,8 +330,13 @@ function broadcastHotReload(vPath: string, content: string, mtimeMs: number) {
 // - If the Agent (Gemini) writes a genuinely new version to disk, adopt it as the new baseline & currentContent
 //   and immediately push an SSE hot-reload event to the browser!
 async function reconcileHomeDirectoryWithMirror() {
-  if (IS_PROD || isWritingDiskInternally) return;
-  isWritingDiskInternally = true;
+  if (IS_PROD) return;
+  if (activeInternalWriteCount > 0) {
+    reconcileDeferredByInternalWrite = true;
+    return;
+  }
+  if (isReconciling) return;
+  isReconciling = true;
   try {
     await fs.mkdir(HOME_DIR_PATH, { recursive: true });
 
@@ -191,12 +359,14 @@ async function reconcileHomeDirectoryWithMirror() {
     };
 
     const diskFilePaths = await scanDiskFiles(HOME_DIR_PATH, `/${HOME_DIR_NAME}`);
-    const diskSet = new Set(diskFilePaths);
+    const diskSet = new Set<string>();
     let stateChanged = false;
 
     // 2. Check files on disk against mirror using fast stat (mtimeMs + size) check first
-    for (const vPath of diskFilePaths) {
-      const absPath = await resolveSafePath(vPath);
+    for (const rawVPath of diskFilePaths) {
+      const absPath = await resolveSafePath(rawVPath);
+      const vPath = toCanonicalVirtualPath(absPath);
+      diskSet.add(vPath);
       let statMtime = 0;
       let statSize = 0;
       try {
@@ -302,17 +472,18 @@ async function reconcileHomeDirectoryWithMirror() {
   } catch {
     // ignore transient errors
   } finally {
-    isWritingDiskInternally = false;
+    isReconciling = false;
   }
 }
 
 function scheduleReconcile(delayMs = 25) {
+  if (IS_PROD) return;
   if (reconcilePendingTimer) {
     clearTimeout(reconcilePendingTimer);
   }
   reconcilePendingTimer = setTimeout(() => {
     reconcilePendingTimer = null;
-    reconcileHomeDirectoryWithMirror();
+    void reconcileHomeDirectoryWithMirror();
   }, delayMs);
 }
 
@@ -767,7 +938,7 @@ async function startServer() {
         return;
       }
       const absPath = await resolveSafePath(targetPath);
-      const vPath = normalizeVirtualPath(targetPath);
+      const vPath = toCanonicalVirtualPath(absPath);
       const stat = await fs.stat(absPath);
       if (!stat.isFile()) {
         res.status(400).json({ error: 'Target path is not a file' });
@@ -798,19 +969,18 @@ async function startServer() {
       }
       const safeContent = typeof content === 'string' ? content : '';
       const absPath = await resolveSafePath(targetPath);
-      const vPath = normalizeVirtualPath(targetPath);
+      const vPath = toCanonicalVirtualPath(absPath);
 
-      let stat: { mtimeMs: number; size: number };
-      isWritingDiskInternally = true;
-      try {
-        await fs.mkdir(path.dirname(absPath), { recursive: true });
-        await fs.writeFile(absPath, safeContent, 'utf-8');
-        const st = await fs.stat(absPath);
-        stat = { mtimeMs: st.mtimeMs, size: st.size };
-        recordUserWrite(vPath, safeContent, stat);
-      } finally {
-        isWritingDiskInternally = false;
-      }
+      const stat = await enqueuePathTask(vPath, async () => {
+        return withInternalWriteGuard(async () => {
+          await fs.mkdir(path.dirname(absPath), { recursive: true });
+          await fs.writeFile(absPath, safeContent, 'utf-8');
+          const st = await fs.stat(absPath);
+          const fileStat = { mtimeMs: st.mtimeMs, size: st.size };
+          recordUserWrite(vPath, safeContent, fileStat);
+          return fileStat;
+        });
+      });
 
       res.json({
         path: vPath,
@@ -832,36 +1002,35 @@ async function startServer() {
         return;
       }
       const absPath = await resolveSafePath(targetPath);
-      const vPath = normalizeVirtualPath(targetPath);
+      const vPath = toCanonicalVirtualPath(absPath);
 
-      let existing = mirrorState.files[vPath]?.currentContent;
-      if (existing === undefined) {
-        try {
-          existing = await fs.readFile(absPath, 'utf-8');
-        } catch {
-          existing = '';
-        }
-      }
+      const stat = await enqueuePathTask(vPath, async () => {
+        return withInternalWriteGuard(async () => {
+          let existing = !IS_PROD ? mirrorState.files[vPath]?.currentContent : undefined;
+          if (existing === undefined) {
+            try {
+              existing = await fs.readFile(absPath, 'utf-8');
+            } catch {
+              existing = '';
+            }
+          }
 
-      const sep =
-        existing && !existing.endsWith('\n\n')
-          ? existing.endsWith('\n')
-            ? '\n'
-            : '\n\n'
-          : '';
-      const updated = `${existing}${sep}${snippet}\n`;
+          const sep =
+            existing && !existing.endsWith('\n\n')
+              ? existing.endsWith('\n')
+                ? '\n'
+                : '\n\n'
+              : '';
+          const updated = `${existing}${sep}${snippet}\n`;
 
-      let stat: { mtimeMs: number; size: number };
-      isWritingDiskInternally = true;
-      try {
-        await fs.mkdir(path.dirname(absPath), { recursive: true });
-        await fs.writeFile(absPath, updated, 'utf-8');
-        const st = await fs.stat(absPath);
-        stat = { mtimeMs: st.mtimeMs, size: st.size };
-        recordUserWrite(vPath, updated, stat);
-      } finally {
-        isWritingDiskInternally = false;
-      }
+          await fs.mkdir(path.dirname(absPath), { recursive: true });
+          await fs.writeFile(absPath, updated, 'utf-8');
+          const st = await fs.stat(absPath);
+          const fileStat = { mtimeMs: st.mtimeMs, size: st.size };
+          recordUserWrite(vPath, updated, fileStat);
+          return fileStat;
+        });
+      });
 
       res.json({
         path: vPath,
@@ -883,8 +1052,13 @@ async function startServer() {
         return;
       }
       const absPath = await resolveSafePath(targetPath);
-      await fs.mkdir(absPath, { recursive: true });
-      res.json({ path: normalizeVirtualPath(targetPath) });
+      const vPath = toCanonicalVirtualPath(absPath);
+      await enqueuePathTask(vPath, async () => {
+        await withInternalWriteGuard(async () => {
+          await fs.mkdir(absPath, { recursive: true });
+        });
+      });
+      res.json({ path: vPath });
     } catch (err: unknown) {
       handleRouteError(res, err, 500, 'Failed to create folder');
     }
@@ -912,42 +1086,47 @@ async function startServer() {
         res.status(400).json({ error: 'Cannot move a directory into itself' });
         return;
       }
-      await fs.lstat(absOld);
-      const oldV = normalizeVirtualPath(oldPath);
-      const newV = normalizeVirtualPath(newPath);
-      if (absOld === absNew) {
-        res.json({
-          oldPath: oldV,
-          newPath: newV,
-        });
-        return;
-      }
-      try {
-        await fs.lstat(absNew);
+      const oldV = toCanonicalVirtualPath(absOld);
+      const newV = toCanonicalVirtualPath(absNew);
+
+      const renameResult = await enqueuePathsTask(
+        [oldV, newV],
+        async () => {
+          await fs.lstat(absOld);
+          if (absOld === absNew) {
+            return { status: 200 as const };
+          }
+          try {
+            await fs.lstat(absNew);
+            return { status: 409 as const };
+          } catch (err: unknown) {
+            const errCode = (err as NodeJS.ErrnoException | null)?.code;
+            if (errCode !== 'ENOENT') {
+              throw err;
+            }
+          }
+          await withInternalWriteGuard(async () => {
+            await fs.mkdir(path.dirname(absNew), { recursive: true });
+            await fs.rename(absOld, absNew);
+            recordUserRename(oldV, newV);
+            try {
+              const st = await fs.stat(absNew);
+              if (st.isFile() && !mirrorState.files[newV]) {
+                const content = await fs.readFile(absNew, 'utf-8');
+                recordUserWrite(newV, content, { mtimeMs: st.mtimeMs, size: st.size });
+              }
+            } catch {
+              // ignore
+            }
+          });
+          return { status: 200 as const };
+        },
+        { drainPrefixPaths: [oldV] }
+      );
+
+      if (renameResult.status === 409) {
         res.status(409).json({ error: 'Target path already exists' });
         return;
-      } catch (err: unknown) {
-        const errCode = (err as NodeJS.ErrnoException | null)?.code;
-        if (errCode !== 'ENOENT') {
-          throw err;
-        }
-      }
-      isWritingDiskInternally = true;
-      try {
-        await fs.mkdir(path.dirname(absNew), { recursive: true });
-        await fs.rename(absOld, absNew);
-        recordUserRename(oldPath, newPath);
-        try {
-          const st = await fs.stat(absNew);
-          if (st.isFile() && !mirrorState.files[newV]) {
-            const content = await fs.readFile(absNew, 'utf-8');
-            recordUserWrite(newV, content, { mtimeMs: st.mtimeMs, size: st.size });
-          }
-        } catch {
-          // ignore
-        }
-      } finally {
-        isWritingDiskInternally = false;
       }
       res.json({
         oldPath: oldV,
@@ -970,14 +1149,18 @@ async function startServer() {
         res.status(403).json({ error: 'Cannot delete protected path' });
         return;
       }
-      isWritingDiskInternally = true;
-      try {
-        await fs.rm(absPath, { recursive: true, force: true });
-        recordUserDelete(targetPath);
-      } finally {
-        isWritingDiskInternally = false;
-      }
-      res.json({ deleted: targetPath });
+      const vPath = toCanonicalVirtualPath(absPath);
+      await enqueuePathsTask(
+        [vPath],
+        async () => {
+          await withInternalWriteGuard(async () => {
+            await fs.rm(absPath, { recursive: true, force: true });
+            recordUserDelete(vPath);
+          });
+        },
+        { drainPrefixPaths: [vPath] }
+      );
+      res.json({ deleted: vPath });
     } catch (err: unknown) {
       handleRouteError(res, err, 500, 'Failed to delete');
     }
