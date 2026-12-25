@@ -1076,7 +1076,11 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
     if (!isMarkdownTableLine(activeLineText)) {
       return null;
     }
-    return getActiveTableInfo(currentDoc.content, selectionRange.start);
+    return getActiveTableInfo(currentDoc.content, selectionRange.start, {
+      lines: docLineIndex.lines,
+      lineStartOffsets: docLineIndex.lineStartOffsets,
+      focusLineIdx: cursorLine - 1,
+    });
   }, [
     editorFocused,
     currentDoc,
@@ -1085,6 +1089,7 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
     hubSubView,
     cursorLine,
     docLineIndex.lines,
+    docLineIndex.lineStartOffsets,
     selectionRange.start,
   ]);
 
