@@ -2,6 +2,7 @@ import React from 'react';
 import { AnimatePresence, motion, type Transition } from 'motion/react';
 import { Hash, X } from 'lucide-react';
 import type { TagGroupInfo } from '../utils/richBlockHelpers';
+import { getSurfaceClass } from '../theme';
 
 export const TagAggregationPopover = React.memo(function TagAggregationPopover({
   activeTag,
@@ -34,11 +35,7 @@ export const TagAggregationPopover = React.memo(function TagAggregationPopover({
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: 6, scale: 0.96 }}
           transition={uiPopoverTransition}
-          className={`fixed top-16 right-6 z-40 w-80 max-h-[68vh] flex flex-col rounded-2xl border p-3.5 shadow-2xl ${
-            darkMode
-              ? 'bg-[#1E1F20] border-white/[0.08] text-[#E3E3E3]'
-              : 'bg-white border-black/[0.08] text-[#1F1F1F]'
-          }`}
+          className={`fixed top-16 right-6 z-40 w-80 max-h-[68vh] flex flex-col rounded-2xl p-3.5 ${getSurfaceClass('popover', darkMode)}`}
         >
           <div className="flex items-center justify-between gap-2 pb-2.5">
             <div className="flex items-center gap-1.5 min-w-0">

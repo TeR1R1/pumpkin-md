@@ -17,6 +17,7 @@ import {
 } from '../utils/markdownRenderer';
 import { DualLayerCanvas } from './DualLayerCanvas';
 import type { GeminiHubSlice } from '../hooks/useAppSlices';
+import { getSurfaceClass } from '../theme';
 
 
 export const GeminiHubView = React.memo(function GeminiHubView({
@@ -534,11 +535,7 @@ export const GeminiHubView = React.memo(function GeminiHubView({
                       exit={{ opacity: 0, scale: 0.95, y: 8 }}
                       transition={uiPopoverTransition}
                       style={{ transformOrigin: 'bottom center', contain: 'layout paint' }}
-                      className={`fixed bottom-16 left-1/2 -translate-x-1/2 z-40 w-88 rounded-3xl p-4 shadow-2xl border space-y-3.5 select-none ${
-                        darkMode
-                          ? 'bg-[#1E1F20]/98 border-white/[0.08] text-[#E3E3E3]'
-                          : 'bg-white/98 border-black/[0.08] text-[#1F1F1F]'
-                      }`}
+                      className={`fixed bottom-16 left-1/2 -translate-x-1/2 z-40 w-88 rounded-3xl p-4 space-y-3.5 select-none ${getSurfaceClass('panel', darkMode)}`}
                     >
                       {/* 1. View Switcher: 问答流 vs 自由画布 */}
                       <div
@@ -737,11 +734,7 @@ export const GeminiHubView = React.memo(function GeminiHubView({
                   >
                     <div
                       style={{ contain: 'layout paint' }}
-                      className={`flex items-center gap-1.5 p-1.5 rounded-full shadow-2xl border ${
-                        darkMode
-                          ? 'bg-[#1E1F20] border-white/[0.09]'
-                          : 'bg-white border-black/[0.09]'
-                      }`}
+                      className={`flex items-center gap-1.5 p-1.5 rounded-full ${getSurfaceClass('pill', darkMode)}`}
                     >
                       {/* Left Fixed-Width Pill: Opens Dedicated Agent Hub Popover */}
                       <motion.button

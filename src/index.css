@@ -164,9 +164,17 @@
   /* Unified Semantic Theme Variables (Dark Mode Defaults) */
   --surface-base: #131314;
   --surface-elevated: #1E1F20;
+  --surface-popover: #232426;
+  --surface-pill: #232426;
+  --surface-scrim: rgba(19, 19, 20, 0.7);
   --surface-hover: rgba(255, 255, 255, 0.09);
   --surface-kbd: rgba(0, 0, 0, 0.3);
   --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-popover: rgba(255, 255, 255, 0.1);
+  --border-pill: rgba(255, 255, 255, 0.09);
+  --shadow-surface-panel: 0 18px 40px -12px rgba(0, 0, 0, 0.56), 0 4px 12px -2px rgba(0, 0, 0, 0.38);
+  --shadow-surface-popover: 0 12px 28px -8px rgba(0, 0, 0, 0.5), 0 2px 8px -2px rgba(0, 0, 0, 0.34);
+  --shadow-surface-pill: 0 8px 20px -6px rgba(0, 0, 0, 0.44), 0 2px 6px -1px rgba(0, 0, 0, 0.28);
   --text-primary: #E3E3E3;
   --text-secondary: #C4C7C5;
   --text-muted: #8E918F;
@@ -180,9 +188,17 @@
 .light-mode {
   --surface-base: #F8FAFD;
   --surface-elevated: #FFFFFF;
+  --surface-popover: #FFFFFF;
+  --surface-pill: #FFFFFF;
+  --surface-scrim: rgba(0, 0, 0, 0.3);
   --surface-hover: rgba(0, 0, 0, 0.06);
   --surface-kbd: rgba(15, 23, 42, 0.06);
   --border-subtle: rgba(0, 0, 0, 0.09);
+  --border-popover: rgba(0, 0, 0, 0.09);
+  --border-pill: rgba(0, 0, 0, 0.08);
+  --shadow-surface-panel: 0 12px 28px -10px rgba(15, 23, 42, 0.12), 0 2px 6px -1px rgba(15, 23, 42, 0.06);
+  --shadow-surface-popover: 0 8px 20px -8px rgba(15, 23, 42, 0.11), 0 1px 4px -1px rgba(15, 23, 42, 0.05);
+  --shadow-surface-pill: 0 4px 14px -4px rgba(15, 23, 42, 0.1), 0 1px 3px -1px rgba(15, 23, 42, 0.05);
   --text-primary: #1F1F1F;
   --text-secondary: #444746;
   --text-muted: #5F6368;
@@ -191,6 +207,19 @@
   --accent-warning: #B45309;
   --accent-success: #15803D;
   --accent-danger: #C5221F;
+}
+
+/* Restrained, paper-crisp layered elevation utilities for floating surfaces */
+.surface-shadow-panel {
+  box-shadow: var(--shadow-surface-panel);
+}
+
+.surface-shadow-popover {
+  box-shadow: var(--shadow-surface-popover);
+}
+
+.surface-shadow-pill {
+  box-shadow: var(--shadow-surface-pill);
 }
 
 /* View Transitions circular reveal: disable default crossfade to avoid ghosting */

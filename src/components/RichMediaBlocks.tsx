@@ -18,6 +18,7 @@ import {
   resolveSafeImageUrl,
   type LineRichPreviewItem,
 } from '../utils/richBlockHelpers';
+import { getSurfaceClass } from '../theme';
 
 export interface LightboxImageState {
   src: string;
@@ -227,11 +228,7 @@ export const SafeImagePreview = React.memo(function SafeImagePreview({
             onOpenLightbox({ src: resolvedSrc, rawUrl, alt });
           }}
           title="放大查看图片"
-          className={`absolute top-2 right-2 p-1.5 rounded-full opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer border ${
-            darkMode
-              ? 'bg-[#1E1F20]/90 border-white/[0.1] text-[#E3E3E3]'
-              : 'bg-white/90 border-black/[0.1] text-[#1F1F1F]'
-          }`}
+          className={`absolute top-2 right-2 p-1.5 rounded-full opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer ${getSurfaceClass('pill', darkMode)}`}
         >
           <Maximize2 className="w-3.5 h-3.5" />
         </button>
@@ -270,7 +267,7 @@ export function ImageLightboxModal({
           exit={{ opacity: 0 }}
           transition={{ duration: 0.12 }}
           onClick={onClose}
-          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-6"
+          className={`fixed inset-0 z-50 flex items-center justify-center p-6 ${getSurfaceClass('scrim', darkMode)}`}
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.94, y: 8 }}
@@ -278,11 +275,7 @@ export function ImageLightboxModal({
             exit={{ opacity: 0, scale: 0.95, y: 6 }}
             transition={uiPopoverTransition}
             onClick={(e) => e.stopPropagation()}
-            className={`relative max-w-[90vw] max-h-[88vh] flex flex-col rounded-3xl border p-4 shadow-2xl ${
-              darkMode
-                ? 'bg-[#1E1F20] border-white/[0.08] text-[#E3E3E3]'
-                : 'bg-white border-black/[0.08] text-[#1F1F1F]'
-            }`}
+            className={`relative max-w-[90vw] max-h-[88vh] flex flex-col rounded-3xl p-4 ${getSurfaceClass('panel', darkMode)}`}
           >
             <div className="flex items-center justify-between gap-4 pb-3 px-1">
               <span className="text-xs font-medium truncate max-w-[60vw]">
@@ -359,11 +352,7 @@ export const EditorRichPreviewDock = React.memo(function EditorRichPreviewDock({
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: 8, scale: 0.96 }}
           transition={uiPopoverTransition}
-          className={`fixed bottom-12 left-6 z-30 max-w-md max-h-[42vh] overflow-auto rounded-2xl border p-3.5 shadow-2xl ${
-            darkMode
-              ? 'bg-[#1E1F20] border-white/[0.08] text-[#E3E3E3]'
-              : 'bg-white border-black/[0.08] text-[#1F1F1F]'
-          }`}
+          className={`fixed bottom-12 left-6 z-30 max-w-md max-h-[42vh] overflow-auto rounded-2xl p-3.5 ${getSurfaceClass('popover', darkMode)}`}
         >
           <div className="flex items-center gap-1.5 text-[11px] font-medium mb-2 opacity-65 select-none">
             <Sigma className="w-3.5 h-3.5 shrink-0" />

@@ -17,6 +17,7 @@ import { useSettingsRegistry } from './useSettingsRegistry';
 import { usePinContextMenu } from './usePinContextMenu';
 import { PinContextMenuPortal } from './PinContextMenuPortal';
 import { shallowEqualProps } from '../../utils/memoHelpers';
+import { getSurfaceClass } from '../../theme';
 
 /**
  * Internal body of Quick Settings Popover.
@@ -84,11 +85,7 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
         exit={{ opacity: 0, scale: 0.95, y: -6 }}
         transition={uiPopoverTransition}
         style={{ transformOrigin: 'top right', contain: 'layout paint' }}
-        className={`fixed top-14 right-6 z-40 w-96 max-h-[84vh] flex flex-col rounded-3xl p-4 shadow-2xl ${
-          darkMode
-            ? 'bg-[#1E1F20]/98 text-[#E3E3E3]'
-            : 'bg-white/98 text-[#1F1F1F]'
-        }`}
+        className={`fixed top-14 right-6 z-40 w-96 max-h-[84vh] flex flex-col rounded-3xl p-4 ${getSurfaceClass('panel', darkMode)}`}
       >
               {/* Header (Maximizing happens via the top-bar Settings button) */}
               <div className="flex items-center justify-between px-1 pb-2.5 shrink-0">

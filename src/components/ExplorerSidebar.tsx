@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { FileNode } from '../types/editor';
 import { GEMINI_HUB_PATH } from '../constants/themes';
+import { getSurfaceClass } from '../theme';
 import type { ExplorerSlice } from '../hooks/useAppSlices';
 import { WorkspaceSwitcher, WorkspaceStatusBanner } from './WorkspaceSwitcher';
 
@@ -473,11 +474,7 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
           onMouseDown={(e) => e.stopPropagation()}
           onContextMenu={(e) => e.preventDefault()}
           style={{ left: `${ctxMenu.x}px`, top: `${ctxMenu.y}px`, contain: 'layout paint' }}
-          className={`fixed z-[120] w-52 p-1.5 rounded-2xl shadow-2xl border select-none ${
-            darkMode
-              ? 'bg-[#1E1F20]/98 border-white/[0.09] text-[#E3E3E3]'
-              : 'bg-white/98 border-black/[0.09] text-[#1F1F1F]'
-          }`}
+          className={`fixed z-[120] w-52 p-1.5 rounded-2xl select-none ${getSurfaceClass('popover', darkMode)}`}
         >
           {node && (
             <div
@@ -856,11 +853,7 @@ export const FloatingExplorerPopover = React.memo(function FloatingExplorerPopov
             transition={uiPopoverTransition}
             style={{ transformOrigin: 'top left', contain: 'layout paint' }}
             onContextMenu={(e) => openExplorerContextMenu(e, null)}
-            className={`fixed top-14 left-6 z-40 w-72 max-h-[75vh] flex flex-col rounded-3xl p-3.5 shadow-2xl border ${
-              darkMode
-                ? 'bg-[#1E1F20]/98 border-white/[0.08] text-[#E3E3E3]'
-                : 'bg-white/98 border-black/[0.08] text-[#1F1F1F]'
-            }`}
+            className={`fixed top-14 left-6 z-40 w-72 max-h-[75vh] flex flex-col rounded-3xl p-3.5 ${getSurfaceClass('panel', darkMode)}`}
           >
             {renderFallbackDirInput()}
             <div className="flex items-center justify-between gap-1.5 px-1 pb-2 mb-1">

@@ -12,3 +12,10 @@ export {
   getFontClass,
 } from './fonts';
 export type { FontStylePreset } from './fonts';
+
+export {
+  SURFACE_CLASSES,
+  SURFACE_VAR_CLASSES,
+  getSurfaceClass,
+} from './surfaces';
+export type { SurfaceTier, SurfaceVariant } from './surfaces';

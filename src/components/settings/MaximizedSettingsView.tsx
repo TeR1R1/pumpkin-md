@@ -135,7 +135,7 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
     >
       <div
         className={`flex-1 flex flex-col min-h-0 rounded-3xl overflow-hidden ${
-          darkMode ? 'bg-[#17181A]' : 'bg-white/90 shadow-xs'
+          darkMode ? 'bg-[#17181A]' : 'bg-white shadow-xs'
         }`}
       >
         {/* Top Search & Action Header (Borderless tonal header) */}

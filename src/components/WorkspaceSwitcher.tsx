@@ -20,6 +20,7 @@ import {
   isFileSystemAccessSupported,
 } from '../workspace';
 import type { ExplorerSlice } from '../hooks/useAppSlices';
+import { getSurfaceClass } from '../theme';
 
 interface WorkspaceSwitcherProps {
   slice: ExplorerSlice;
@@ -151,11 +152,7 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
               onMouseDown={(e) => e.stopPropagation()}
               style={{ left: `${menuPos.left}px`, top: `${menuPos.top}px` }}
               data-testid="workspace-switcher-menu"
-              className={`fixed z-[130] w-[264px] p-1.5 rounded-2xl shadow-2xl border select-none ${
-                darkMode
-                  ? 'bg-[#1E1F20] border-white/[0.08] text-[#E3E3E3]'
-                  : 'bg-[#FFFFFF] border-black/[0.08] text-[#1F1F1F]'
-              }`}
+              className={`fixed z-[130] w-[264px] p-1.5 rounded-2xl select-none ${getSurfaceClass('popover', darkMode)}`}
             >
               <div
                 className={`px-2.5 pt-1 pb-1.5 text-[10px] font-medium tracking-wide ${
