@@ -97,6 +97,8 @@ import { ContextMenuPopover } from '../components/ContextMenuPopover';
 import { SlashCommandMenu, LineHelperChip } from '../components/SlashAndLineHelperPopovers';
 import { TableFloatingToolbar } from '../components/TableFloatingToolbar';
 import { DualLayerCanvas } from './DualLayerCanvas';
+import { EditorRichPreviewDock } from './RichMediaBlocks';
+import { extractLineRichPreviewItems } from '../utils/richBlockHelpers';
 
 const NATIVE_TA_VALUE =
   typeof HTMLTextAreaElement !== 'undefined'
@@ -166,6 +168,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     caretTrail,
     caretBeaconPulses,
     visualSelectionRects,
+    undoSpotlight,
     isScrolling,
     viewportLineRange,
     textareaRef,
@@ -210,9 +213,19 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     cursorLine,
     liveMarkdown,
     saveDocScrollPosition,
+    docBlockMeta,
+    currentCollapsedHeadingSet,
+    toggleHeadingCollapse,
+    setActiveTagFilter,
+    setLightboxImage,
     settingsMaximized,
     isGeminiHubMode,
   } = slice;
+
+  const activeLineRichPreviewItems = useMemo(() => {
+    if (!currentDoc || readableMdMode || !editorFocused) return [];
+    return extractLineRichPreviewItems(docLineIndex.lines, Math.max(0, cursorLine - 1));
+  }, [currentDoc, readableMdMode, editorFocused, docLineIndex.lines, cursorLine]);
 
   // Lock this DualLayerEditorView instance to the document path it mounted with so exiting views
   // (during AnimatePresence mode="wait") never overwrite the outgoing or incoming document's scroll memory!
@@ -706,6 +719,12 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
   );
 
   const readableTotalLines = docLineIndex.lines.length;
+  const isMinimalAnimPreset =
+    typeof uiPopoverTransition === 'object' &&
+    uiPopoverTransition !== null &&
+    'duration' in uiPopoverTransition &&
+    Number((uiPopoverTransition as { duration?: number }).duration) <= 0.02;
+  const disableInlineMorph = isMinimalAnimPreset || readableTotalLines > 260;
   const readableIsVirtualized = readableTotalLines > 260;
   const readableVStart = readableIsVirtualized
     ? Math.max(0, Math.min(readableTotalLines - 1, viewportLineRange.start))
@@ -741,11 +760,20 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
       readableVStart,
       readableVEnd,
       readableTopSpacerPx,
-      readableBottomSpacerPx
+      readableBottomSpacerPx,
+      {
+        docPath: currentDoc.path,
+        collapsedHeadingLines: currentCollapsedHeadingSet,
+        headingSections: docBlockMeta.headingSections,
+        onToggleHeadingCollapse: toggleHeadingCollapse,
+        onTagClick: (tag) => setActiveTagFilter(tag),
+        onImageClick: (img) => setLightboxImage(img),
+      }
     );
   }, [
     readableMdMode,
     currentDoc?.content,
+    currentDoc?.path,
     activePalette,
     darkMode,
     handleToggleDocTaskLine,
@@ -758,6 +786,11 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     readableVEnd,
     readableTopSpacerPx,
     readableBottomSpacerPx,
+    currentCollapsedHeadingSet,
+    docBlockMeta.headingSections,
+    toggleHeadingCollapse,
+    setActiveTagFilter,
+    setLightboxImage,
   ]);
 
   return currentDoc ? (
@@ -824,6 +857,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
                     fontClass={fontClass}
                     showLineNumbers={showLineNumbers}
                     wordWrap={wordWrap}
+                    disableInlineMorph={disableInlineMorph}
                     highlightedNodes={highlightedNodes}
                     editorFocused={editorFocused}
                     hasContextMenu={hasContextMenu}
@@ -833,6 +867,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
                     visualCaretRect={visualCaretRect}
                     caretBeaconPulses={caretBeaconPulses}
                     caretTrail={caretTrail}
+                    undoSpotlight={undoSpotlight}
                     darkMode={darkMode}
                     expCaretBeacon={expCaretBeacon}
                     expCaretTrail={expCaretTrail}
@@ -872,6 +907,15 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
                   />
                 )}
               </AnimatePresence>
+              {!readableMdMode && (
+                <EditorRichPreviewDock
+                  items={activeLineRichPreviewItems}
+                  docPath={currentDoc.path}
+                  darkMode={darkMode}
+                  uiPopoverTransition={uiPopoverTransition}
+                  onOpenLightbox={(img) => setLightboxImage(img)}
+                />
+              )}
             </motion.div>
           ) : (
             <motion.div
@@ -904,7 +948,13 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
   const {
     hasRefDoc,
     refDocContent,
+    refDocPath,
+    docLineIndex,
+    docBlockMeta,
+    docLayoutHeightsRef,
+    exactLineHeightPx,
     liveMarkdown,
+    readableMdMode,
     fontSize,
     lineHeight,
     darkMode,
@@ -915,34 +965,97 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
     setExpSplitView,
     splitViewPath,
     setSplitViewPath,
+    splitViewMode,
+    setSplitViewMode,
+    splitViewWidthPct,
+    setSplitViewWidthPct,
+    editorScrollRef,
+    splitScrollRef,
+    scrollSyncLockRef,
     uiSpring,
     activePalette,
     regularFilesList,
     openFile,
     fontClass,
     supportsGeminiHub,
+    handleToggleDocTaskLine,
+    handleLineJumpInner,
+    currentCollapsedHeadingSet,
+    toggleHeadingCollapse,
+    setActiveTagFilter,
+    setLightboxImage,
   } = slice;
 
-  const sidebarFontSize = Math.max(13, fontSize - 2);
+  const isLivePreview = splitViewMode === 'live-preview';
+  const sidebarFontSize = Math.max(13, fontSize - (isLivePreview ? 1 : 2));
   const estimatedLineHeightPx = Math.max(1, sidebarFontSize * lineHeight);
 
   const refLines = useMemo(
-    () => (refDocContent !== undefined ? refDocContent.split('\n') : []),
-    [refDocContent]
+    () =>
+      isLivePreview && hasRefDoc
+        ? docLineIndex.lines
+        : refDocContent !== undefined
+        ? refDocContent.split('\n')
+        : [],
+    [isLivePreview, hasRefDoc, docLineIndex.lines, refDocContent]
   );
 
   const refBlockMeta = useMemo(
-    () => (refLines.length > 0 ? computeDocumentBlockMeta(refLines, false) : undefined),
-    [refLines]
+    () =>
+      isLivePreview && hasRefDoc
+        ? docBlockMeta
+        : refLines.length > 0
+        ? computeDocumentBlockMeta(refLines, false)
+        : undefined,
+    [isLivePreview, hasRefDoc, docBlockMeta, refLines]
   );
 
+  const asideRef = useRef<HTMLElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const scrollRafRef = useRef<number | null>(null);
   const prevSplitResetKeyRef = useRef<string>('');
+  const [isResizing, setIsResizing] = useState<boolean>(false);
   const [viewportRange, setViewportRange] = useState<{ start: number; end: number }>({
     start: 0,
     end: 200,
   });
+
+  const bindSplitScrollRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      scrollContainerRef.current = node;
+      splitScrollRef.current = node;
+    },
+    [splitScrollRef]
+  );
+
+  const handleResizePointerDown = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const parentEl = asideRef.current?.parentElement;
+      if (!parentEl) return;
+      const parentRect = parentEl.getBoundingClientRect();
+      if (parentRect.width <= 0) return;
+
+      setIsResizing(true);
+      const onPointerMove = (moveEvent: PointerEvent) => {
+        const rightWidthPx = parentRect.right - moveEvent.clientX;
+        const rawPct = (rightWidthPx / parentRect.width) * 100;
+        const clampedPct = Math.max(25, Math.min(65, Number(rawPct.toFixed(1))));
+        setSplitViewWidthPct(clampedPct);
+      };
+      const onPointerUp = () => {
+        setIsResizing(false);
+        window.removeEventListener('pointermove', onPointerMove);
+        window.removeEventListener('pointerup', onPointerUp);
+        window.removeEventListener('pointercancel', onPointerUp);
+      };
+      window.addEventListener('pointermove', onPointerMove);
+      window.addEventListener('pointerup', onPointerUp);
+      window.addEventListener('pointercancel', onPointerUp);
+    },
+    [setSplitViewWidthPct]
+  );
 
   const syncViewportRange = useCallback(
     (forceReset = false) => {
@@ -1001,9 +1114,63 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
       scrollRafRef.current = requestAnimationFrame(() => {
         scrollRafRef.current = null;
         syncViewportRange(false);
+
+        // Bidirectional line-ratio sync: Right Live Preview -> Left Editor
+        if (
+          isLivePreview &&
+          !readableMdMode &&
+          scrollContainerRef.current &&
+          editorScrollRef.current &&
+          scrollSyncLockRef.current.source !== 'editor'
+        ) {
+          const rightEl = scrollContainerRef.current;
+          const leftEl = editorScrollRef.current;
+          const maxRight = Math.max(1, rightEl.scrollHeight - rightEl.clientHeight);
+          const maxLeft = Math.max(0, leftEl.scrollHeight - leftEl.clientHeight);
+          if (maxLeft > 1) {
+            const ratio = Math.max(0, Math.min(1, rightEl.scrollTop / maxRight));
+            let targetLeftTop = ratio * maxLeft;
+            if (ratio > 0.002 && ratio < 0.998) {
+              const layout = docLayoutHeightsRef.current;
+              const maxTopLine = Math.max(1, layout.getLineAtY(Math.max(1, maxLeft - 24)));
+              const targetLineFloat = ratio * maxTopLine;
+              const lineFloor = Math.min(
+                Math.max(0, layout.lineTopOffsets.length - 2),
+                Math.floor(targetLineFloat)
+              );
+              const lineFrac = targetLineFloat - lineFloor;
+              const lineH = layout.lineHeights[lineFloor] || exactLineHeightPx;
+              targetLeftTop = Math.max(
+                0,
+                Math.min(maxLeft, layout.lineTopOffsets[lineFloor] + lineFrac * lineH + 24)
+              );
+            }
+            if (Math.abs(leftEl.scrollTop - targetLeftTop) > 1.5) {
+              scrollSyncLockRef.current.source = 'split';
+              if (scrollSyncLockRef.current.timer !== null) {
+                window.clearTimeout(scrollSyncLockRef.current.timer);
+              }
+              leftEl.scrollTop = targetLeftTop;
+              scrollSyncLockRef.current.timer = window.setTimeout(() => {
+                if (scrollSyncLockRef.current.source === 'split') {
+                  scrollSyncLockRef.current.source = null;
+                }
+                scrollSyncLockRef.current.timer = null;
+              }, 90);
+            }
+          }
+        }
       });
     }
-  }, [syncViewportRange]);
+  }, [
+    syncViewportRange,
+    isLivePreview,
+    readableMdMode,
+    editorScrollRef,
+    scrollSyncLockRef,
+    docLayoutHeightsRef,
+    exactLineHeightPx,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -1014,18 +1181,22 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
     };
   }, []);
 
+  const splitResetKey = isLivePreview
+    ? `live:${refDocPath || ''}`
+    : `ref:${splitViewPath}`;
+
   useLayoutEffect(() => {
     if (!expSplitView) {
       prevSplitResetKeyRef.current = '';
       return;
     }
-    const shouldReset = prevSplitResetKeyRef.current !== splitViewPath;
-    prevSplitResetKeyRef.current = splitViewPath;
+    const shouldReset = prevSplitResetKeyRef.current !== splitResetKey;
+    prevSplitResetKeyRef.current = splitResetKey;
     if (shouldReset && scrollContainerRef.current) {
       scrollContainerRef.current.scrollTop = 0;
     }
     syncViewportRange(shouldReset);
-  }, [expSplitView, splitViewPath, syncViewportRange]);
+  }, [expSplitView, splitResetKey, syncViewportRange]);
 
   const renderedRefContent = useMemo(() => {
     if (!expSplitView || refDocContent === undefined) {
@@ -1040,7 +1211,7 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
       ? Math.max(vStart, Math.min(totalLines - 1, viewportRange.end))
       : totalLines - 1;
 
-    if (liveMarkdown && isVirtualized && refBlockMeta) {
+    if ((isLivePreview || liveMarkdown) && isVirtualized && refBlockMeta) {
       const startCodeMeta = refBlockMeta.codeBlockMetaMap.get(vStart);
       if (startCodeMeta && startCodeMeta.startLine < vStart) {
         vStart = startCodeMeta.startLine;
@@ -1051,6 +1222,33 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
     const bottomSpacerPx = isVirtualized
       ? Math.max(0, (totalLines - 1 - vEnd) * estimatedLineHeightPx)
       : 0;
+
+    if (isLivePreview) {
+      return renderRichLiveMarkdown(
+        refDocContent,
+        activePalette,
+        darkMode,
+        handleToggleDocTaskLine,
+        true,
+        (lineNum) => handleLineJumpInner(lineNum),
+        tableVisualStyle,
+        codeBlockStyle,
+        quoteBlockStyle,
+        refLines,
+        vStart,
+        vEnd,
+        topSpacerPx,
+        bottomSpacerPx,
+        {
+          docPath: refDocPath,
+          collapsedHeadingLines: currentCollapsedHeadingSet,
+          headingSections: refBlockMeta?.headingSections,
+          onToggleHeadingCollapse: toggleHeadingCollapse,
+          onTagClick: (tag) => setActiveTagFilter(tag),
+          onImageClick: (img) => setLightboxImage(img),
+        }
+      );
+    }
 
     return liveMarkdown
       ? renderRichLiveMarkdown(
@@ -1067,7 +1265,11 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
           vStart,
           vEnd,
           topSpacerPx,
-          bottomSpacerPx
+          bottomSpacerPx,
+          {
+            docPath: refDocPath,
+            onImageClick: (img) => setLightboxImage(img),
+          }
         )
       : renderSemanticHighlightedDocument(
           refDocContent,
@@ -1093,7 +1295,9 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
         );
   }, [
     expSplitView,
+    isLivePreview,
     refDocContent,
+    refDocPath,
     refLines,
     refBlockMeta,
     liveMarkdown,
@@ -1106,70 +1310,159 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
     quoteBlockStyle,
     viewportRange.start,
     viewportRange.end,
+    handleToggleDocTaskLine,
+    handleLineJumpInner,
+    currentCollapsedHeadingSet,
+    toggleHeadingCollapse,
+    setActiveTagFilter,
+    setLightboxImage,
   ]);
 
   return (
         <AnimatePresence initial={false}>
           {expSplitView && (
             <motion.aside
+              key="split-reference-sidebar"
+              ref={asideRef}
+              data-testid="split-sidebar"
               initial={{ width: 0, opacity: 0 }}
-              animate={{ width: '42%', opacity: 1 }}
+              animate={{ width: `${splitViewWidthPct}%`, opacity: 1 }}
               exit={{ width: 0, opacity: 0 }}
-              transition={uiSpring}
-              className={`shrink-0 h-full flex flex-col overflow-hidden ${
-                darkMode ? 'bg-[#17181A]' : 'bg-[#F2F5FA]'
+              transition={isResizing ? { duration: 0 } : uiSpring}
+              style={{ contain: 'layout paint' }}
+              className={`relative shrink-0 h-full flex flex-col overflow-hidden border-l ${
+                darkMode
+                  ? 'bg-[#131314] border-white/[0.06]'
+                  : 'bg-[#F8FAFD] border-black/[0.06]'
               }`}
             >
+              {/* Drag-Resize Handle (25%–65%) */}
+              <div
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="拖拽调节分屏宽度"
+                data-testid="split-resize-handle"
+                onPointerDown={handleResizePointerDown}
+                title="左右拖拽调节分屏宽度 (25%–65%)"
+                className="group absolute left-0 top-0 bottom-0 w-2 -ml-1 z-30 cursor-col-resize flex items-center justify-center select-none"
+              >
+                <div
+                  className={`w-[2px] h-12 rounded-full transition-all duration-150 ${
+                    isResizing
+                      ? darkMode
+                        ? 'bg-[#A8C7FA] h-24'
+                        : 'bg-[#0B57D0] h-24'
+                      : darkMode
+                      ? 'bg-white/10 group-hover:bg-[#A8C7FA]/80 group-hover:h-20'
+                      : 'bg-black/10 group-hover:bg-[#0B57D0]/80 group-hover:h-20'
+                  }`}
+                />
+              </div>
+
               <div className="flex items-center justify-between gap-2 px-5 pt-3 pb-2 shrink-0">
                 <div className="flex items-center gap-2 min-w-0">
-                  <span className="text-xs font-medium text-[#8E918F] shrink-0">
-                    对照视图
-                  </span>
-                  <select
-                    value={splitViewPath}
-                    onChange={(e) => {
-                      const nextP = e.target.value;
-                      setSplitViewPath(nextP);
-                      if (nextP !== GEMINI_HUB_PATH) {
-                        openFile(nextP, false);
-                      }
-                    }}
-                    className={`px-2.5 py-1 rounded-lg text-xs outline-none cursor-pointer ${
-                      darkMode
-                        ? 'bg-[#1E1F20] text-[#A8C7FA]'
-                        : 'bg-[#E8F0FE] text-[#0B57D0]'
+                  {/* Segmented Mode Switcher: Live M Preview vs Reference */}
+                  <div
+                    className={`inline-flex items-center p-0.5 rounded-full text-[11px] font-medium shrink-0 ${
+                      darkMode ? 'bg-white/[0.05]' : 'bg-black/[0.05]'
                     }`}
                   >
-                    {supportsGeminiHub && (
-                      <option value={GEMINI_HUB_PATH}>Gemini 联动.txt</option>
-                    )}
-                    {regularFilesList.map((fp) => (
-                      <option key={fp} value={fp}>
-                        {fp.split('/').pop()}
-                      </option>
-                    ))}
-                  </select>
+                    <button
+                      type="button"
+                      data-testid="split-mode-live"
+                      onClick={() => setSplitViewMode('live-preview')}
+                      className={`px-2.5 py-1 rounded-full transition-colors cursor-pointer ${
+                        isLivePreview
+                          ? darkMode
+                            ? 'bg-[#A8C7FA] text-[#062E6F]'
+                            : 'bg-[#0B57D0] text-white'
+                          : darkMode
+                          ? 'text-[#C4C7C5] hover:text-[#E3E3E3]'
+                          : 'text-[#444746] hover:text-[#1F1F1F]'
+                      }`}
+                    >
+                      实时预览
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="split-mode-reference"
+                      onClick={() => setSplitViewMode('reference')}
+                      className={`px-2.5 py-1 rounded-full transition-colors cursor-pointer ${
+                        !isLivePreview
+                          ? darkMode
+                            ? 'bg-[#A8C7FA] text-[#062E6F]'
+                            : 'bg-[#0B57D0] text-white'
+                          : darkMode
+                          ? 'text-[#C4C7C5] hover:text-[#E3E3E3]'
+                          : 'text-[#444746] hover:text-[#1F1F1F]'
+                      }`}
+                    >
+                      跨文档对照
+                    </button>
+                  </div>
+
+                  {!isLivePreview ? (
+                    <select
+                      value={splitViewPath}
+                      onChange={(e) => {
+                        const nextP = e.target.value;
+                        setSplitViewPath(nextP);
+                        if (nextP !== GEMINI_HUB_PATH) {
+                          openFile(nextP, false);
+                        }
+                      }}
+                      className={`px-2.5 py-1 rounded-full text-xs outline-none cursor-pointer truncate max-w-[160px] ${
+                        darkMode
+                          ? 'bg-[#1E1F20] text-[#A8C7FA]'
+                          : 'bg-[#E8F0FE] text-[#0B57D0]'
+                      }`}
+                    >
+                      {supportsGeminiHub && (
+                        <option value={GEMINI_HUB_PATH}>Gemini 联动.txt</option>
+                      )}
+                      {regularFilesList.map((fp) => (
+                        <option key={fp} value={fp}>
+                          {fp.split('/').pop()}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <span
+                      className={`text-[11px] font-editorial-mono tabular-nums truncate ${
+                        darkMode ? 'text-[#8E918F]' : 'text-[#747775]'
+                      }`}
+                    >
+                      {Math.round(splitViewWidthPct)}% · 双击回跳
+                    </span>
+                  )}
                 </div>
+
                 <button
+                  type="button"
                   onClick={() => setExpSplitView(false)}
-                  title="关闭双栏对照"
-                  className="p-1 rounded-lg text-[#8E918F] hover:text-[#E3E3E3] cursor-pointer"
+                  title="关闭分屏视图 (Ctrl + \\)"
+                  className={`p-1 rounded-full transition-colors cursor-pointer ${
+                    darkMode
+                      ? 'text-[#8E918F] hover:text-[#E3E3E3] hover:bg-white/[0.06]'
+                      : 'text-[#747775] hover:text-[#1F1F1F] hover:bg-black/[0.05]'
+                  }`}
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
               </div>
               <div
-                ref={scrollContainerRef}
+                ref={bindSplitScrollRef}
+                data-testid="split-scroll-container"
                 onScroll={handleSidebarScroll}
                 style={{
                   fontSize: `${sidebarFontSize}px`,
                   lineHeight: lineHeight,
                 }}
-                className={`flex-1 overflow-y-auto px-6 pt-3 pb-24 select-text whitespace-pre-wrap break-words ${fontClass}`}
+                className={`flex-1 overflow-y-auto px-6 pt-3 pb-28 select-text whitespace-pre-wrap break-words ${fontClass}`}
               >
                 {!hasRefDoc ? (
                   <div className="text-xs text-[#8E918F]">
-                    正在读取对照文档...
+                    {isLivePreview ? '请先打开一篇文档...' : '正在读取对照文档...'}
                   </div>
                 ) : (
                   renderedRefContent

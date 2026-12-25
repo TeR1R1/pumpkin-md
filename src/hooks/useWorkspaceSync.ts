@@ -55,6 +55,19 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     setIsGeminiHubMode,
     setHubTab,
     setSettingsMaximized,
+    settingsMaximized,
+    setControlCenterOpen,
+    setGeminiMenuOpen,
+    setExplorerPopoverOpen,
+    readableMdMode,
+    setReadableMdMode,
+    commandPaletteOpen,
+    setCommandPaletteOpen,
+    commandPaletteMode,
+    setCommandPaletteMode,
+    setRecentFilePaths,
+    setPendingLocationJump,
+    isComposingRef,
     setDocLoadingInfo,
     docLoadingTimerRef,
     sseConnectedRef,
@@ -62,7 +75,17 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     localStorageDebounceTimerRef,
     tabsRef,
     hubTabRef,
-    readableMdMode,
+    expSplitView,
+    setExpSplitView,
+    focusMode,
+    setFocusMode,
+    setFocusTopBarRevealed,
+    activeTagFilter,
+    setActiveTagFilter,
+    lightboxImage,
+    setLightboxImage,
+    findOpen,
+    shortcutsOpen,
     editorScrollRef,
     readableScrollRef,
     saveDocScrollPosition,
@@ -83,6 +106,7 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
 
   const saveSeqByPathRef = useRef<Map<string, number>>(new Map());
   const isLocalSyncingRef = useRef<boolean>(false);
+  const pollInFlightRef = useRef<boolean>(false);
 
   // Snapshot the currently mounted scroll container's scrollTop for the active document before any tab/page switch or auto-save
   const snapshotCurrentDocScroll = useCallback(() => {
@@ -315,13 +339,79 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     ]
   );
 
+  // Synchronously flush any pending debounced doc cache writes (e.g. on pagehide or before tab/workspace switch)
+  const flushPendingDocCache = useCallback(
+    (skipDirtyDocs = false) => {
+      const hadPendingDebounce = localStorageDebounceTimerRef.current !== null;
+      if (localStorageDebounceTimerRef.current !== null) {
+        window.clearTimeout(localStorageDebounceTimerRef.current);
+        localStorageDebounceTimerRef.current = null;
+      }
+
+      const provider = workspaceProviderRef.current;
+      const wsId = activeWorkspaceIdRef.current;
+
+      const hub = hubTabRef.current;
+      if (provider.descriptor.supportsGeminiHub && hub) {
+        const isHubDirty = hub.content !== hub.savedContent;
+        if (isHubDirty) {
+          if (!skipDirtyDocs) {
+            writeDocCache(GEMINI_HUB_PATH, hub.content, { dirty: true }, wsId);
+          }
+        } else if (hadPendingDebounce && isGeminiHubMode) {
+          writeDocCache(
+            GEMINI_HUB_PATH,
+            hub.content,
+            {
+              dirty: false,
+              updatedAt: hub.mtimeMs ?? Date.now(),
+              maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
+            },
+            wsId
+          );
+        }
+      }
+
+      for (const tab of tabsRef.current) {
+        const isTabDirty = tab.content !== tab.savedContent;
+        if (isTabDirty) {
+          if (!skipDirtyDocs) {
+            writeDocCache(tab.path, tab.content, { dirty: true }, wsId);
+          }
+        } else if (hadPendingDebounce && !isGeminiHubMode && tab.path === activeTabPath) {
+          writeDocCache(
+            tab.path,
+            tab.content,
+            {
+              dirty: false,
+              updatedAt: tab.mtimeMs ?? Date.now(),
+              maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
+            },
+            wsId
+          );
+        }
+      }
+    },
+    [
+      activeTabPath,
+      activeWorkspaceIdRef,
+      hubTabRef,
+      isGeminiHubMode,
+      localStorageDebounceTimerRef,
+      tabsRef,
+      workspaceProviderRef,
+    ]
+  );
+
   // Flush any dirty open documents when leaving focus or switching pages/tabs/workspaces
   const flushDirtyDocs = useCallback(
     async (showConfirm = false): Promise<FlushDirtyResult> => {
       snapshotCurrentDocScroll();
+      // Cancel any pending debounced doc cache timer and flush clean active doc if needed;
+      // dirty docs are persisted immediately by saveFileToDisk below.
+      flushPendingDocCache(true);
       const provider = workspaceProviderRef.current;
       const tasks: { path: string; promise: Promise<boolean> }[] = [];
-
       const hub = hubTabRef.current;
       if (
         provider.descriptor.supportsGeminiHub &&
@@ -353,7 +443,14 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
       });
       return { ok: failedPaths.length === 0, failedPaths };
     },
-    [saveFileToDisk, snapshotCurrentDocScroll, workspaceProviderRef, hubTabRef, tabsRef]
+    [
+      flushPendingDocCache,
+      saveFileToDisk,
+      snapshotCurrentDocScroll,
+      workspaceProviderRef,
+      hubTabRef,
+      tabsRef,
+    ]
   );
 
   const openFile = useCallback(
@@ -601,6 +698,37 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     [tabsRef, activeWorkspaceIdRef, setTabs, setSaveState, showToast]
   );
 
+  // Track recently visited files (persisted in localStorage) for Command Palette priority sorting
+  useEffect(() => {
+    const currentPath = isGeminiHubMode ? GEMINI_HUB_PATH : activeTabPath;
+    if (!currentPath) return;
+    setRecentFilePaths((prev) => {
+      if (prev[0] === currentPath) return prev;
+      const next = [currentPath, ...prev.filter((p) => p !== currentPath)].slice(0, 30);
+      try {
+        localStorage.setItem('teriri_recent_files_v1', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, [activeTabPath, isGeminiHubMode, setRecentFilePaths]);
+
+  const openFileAtLocation = useCallback(
+    async (filePath: string, line: number, offset: number, length: number) => {
+      setReadableMdMode(false);
+      setPendingLocationJump({
+        path: filePath,
+        line,
+        offset,
+        length,
+        nonce: Date.now() + Math.random(),
+      });
+      await openFile(filePath, true);
+    },
+    [openFile, setPendingLocationJump, setReadableMdMode]
+  );
+
   const fetchTree = useCallback(
     async (restoreSavedSession = false, syncOpenCleanTabs = false) => {
       const provider = workspaceProviderRef.current;
@@ -618,42 +746,56 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
           const cachePrefix = `${nsPrefix}${provider.descriptor.rootPath}/`;
           let recoveredAnyFile = false;
 
-          for (let i = 0; i < localStorage.length; i++) {
-            const key = localStorage.key(i);
-            if (!key || !key.startsWith(cachePrefix)) continue;
-            const cachedPath = key.slice(nsPrefix.length);
-            if (cachedPath === GEMINI_HUB_PATH || deletedSet.has(cachedPath)) continue;
-            const cachedEntry = readDocCache(cachedPath, wsId);
-            const cachedContent = cachedEntry?.content ?? '';
-            if (!cachedContent || cachedContent.trim().length === 0) continue;
+          try {
+            for (let i = 0; i < localStorage.length; i++) {
+              const key = localStorage.key(i);
+              if (!key || !key.startsWith(cachePrefix)) continue;
+              const cachedPath = key.slice(nsPrefix.length);
+              if (cachedPath === GEMINI_HUB_PATH || deletedSet.has(cachedPath)) continue;
+              const cachedEntry = readDocCache(cachedPath, wsId);
+              const cachedContent = cachedEntry?.content ?? '';
+              if (!cachedContent || cachedContent.trim().length === 0) continue;
 
-            const diskMeta = mtimesMap[cachedPath];
-            const isIssuesFirstRecovery =
-              !data.isProduction &&
-              cachedPath === "/TeRiRi's Home/issues.txt" &&
-              !localStorage.getItem('teriri_issues_recovered_v1');
-
-            if (!diskMeta || isIssuesFirstRecovery) {
+              const diskMeta = mtimesMap[cachedPath];
+              let hasIssuesRecoveredFlag = false;
               try {
-                const postData = await provider.writeFile(cachedPath, cachedContent);
-                recoveredAnyFile = true;
-                writeDocCache(
-                  cachedPath,
-                  cachedContent,
-                  {
-                    dirty: false,
-                    updatedAt: postData.mtimeMs ?? Date.now(),
-                    maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
-                  },
-                  wsId
-                );
-                if (isIssuesFirstRecovery) {
-                  localStorage.setItem('teriri_issues_recovered_v1', '1');
-                }
+                hasIssuesRecoveredFlag = Boolean(localStorage.getItem('teriri_issues_recovered_v1'));
               } catch {
                 // ignore
               }
+              const isIssuesFirstRecovery =
+                !data.isProduction &&
+                cachedPath === "/TeRiRi's Home/issues.txt" &&
+                !hasIssuesRecoveredFlag;
+
+              if (!diskMeta || isIssuesFirstRecovery) {
+                try {
+                  const postData = await provider.writeFile(cachedPath, cachedContent);
+                  recoveredAnyFile = true;
+                  writeDocCache(
+                    cachedPath,
+                    cachedContent,
+                    {
+                      dirty: false,
+                      updatedAt: postData.mtimeMs ?? Date.now(),
+                      maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
+                    },
+                    wsId
+                  );
+                  if (isIssuesFirstRecovery) {
+                    try {
+                      localStorage.setItem('teriri_issues_recovered_v1', '1');
+                    } catch {
+                      // ignore
+                    }
+                  }
+                } catch {
+                  // ignore
+                }
+              }
             }
+          } catch {
+            // ignore storage access errors in restricted/privacy modes
           }
 
           if (recoveredAnyFile) {
@@ -701,66 +843,70 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
                 subtitle: '正在构建长文档视口虚拟索引...',
               });
             }
-            const loadedTabs: OpenFileTab[] = [];
-            for (const p of validSavedPaths) {
-              try {
-                const fData = await provider.readFile(p);
-                if (activeWorkspaceIdRef.current !== wsId) {
-                  setDocLoadingInfo(null);
-                  return;
-                }
-                const serverContent = typeof fData.content === 'string' ? fData.content : '';
-                const cached = readDocCache(fData.path, wsId);
-                const { content: contentToUse, shouldWriteBackToServer } =
-                  resolveServerFirstContent(serverContent, fData.mtimeMs, cached);
+            const tabResults = await Promise.all(
+              validSavedPaths.map(async (p): Promise<OpenFileTab | null> => {
+                try {
+                  const fData = await provider.readFile(p);
+                  if (activeWorkspaceIdRef.current !== wsId) {
+                    return null;
+                  }
+                  const serverContent = typeof fData.content === 'string' ? fData.content : '';
+                  const cached = readDocCache(fData.path, wsId);
+                  const { content: contentToUse, shouldWriteBackToServer } =
+                    resolveServerFirstContent(serverContent, fData.mtimeMs, cached);
 
-                if (shouldWriteBackToServer) {
-                  provider
-                    .writeFile(fData.path, contentToUse)
-                    .then((postData) => {
-                      if (activeWorkspaceIdRef.current !== wsId) return;
-                      const latestTab = tabsRef.current.find((t) => t.path === fData.path);
-                      if (!latestTab || latestTab.content === contentToUse) {
-                        writeDocCache(
-                          fData.path,
-                          contentToUse,
-                          {
-                            dirty: false,
-                            updatedAt: postData.mtimeMs ?? Date.now(),
-                            maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
-                          },
-                          wsId
-                        );
-                      }
-                    })
-                    .catch(() => {});
-                } else {
-                  writeDocCache(
-                    fData.path,
-                    serverContent,
-                    {
-                      dirty: false,
-                      updatedAt: fData.mtimeMs ?? Date.now(),
-                      maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
-                    },
-                    wsId
-                  );
-                }
+                  if (shouldWriteBackToServer) {
+                    provider
+                      .writeFile(fData.path, contentToUse)
+                      .then((postData) => {
+                        if (activeWorkspaceIdRef.current !== wsId) return;
+                        const latestTab = tabsRef.current.find((t) => t.path === fData.path);
+                        if (!latestTab || latestTab.content === contentToUse) {
+                          writeDocCache(
+                            fData.path,
+                            contentToUse,
+                            {
+                              dirty: false,
+                              updatedAt: postData.mtimeMs ?? Date.now(),
+                              maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
+                            },
+                            wsId
+                          );
+                        }
+                      })
+                      .catch(() => {});
+                  } else {
+                    writeDocCache(
+                      fData.path,
+                      serverContent,
+                      {
+                        dirty: false,
+                        updatedAt: fData.mtimeMs ?? Date.now(),
+                        maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
+                      },
+                      wsId
+                    );
+                  }
 
-                loadedTabs.push({
-                  path: fData.path,
-                  name: fData.path.split('/').pop() || fData.path,
-                  content: contentToUse,
-                  savedContent: contentToUse,
-                  mtimeMs: fData.mtimeMs,
-                  history: [{ content: contentToUse, selectionStart: 0, selectionEnd: 0 }],
-                  historyIndex: 0,
-                });
-              } catch {
-                // ignore unreadable saved tab
-              }
+                  return {
+                    path: fData.path,
+                    name: fData.path.split('/').pop() || fData.path,
+                    content: contentToUse,
+                    savedContent: contentToUse,
+                    mtimeMs: fData.mtimeMs,
+                    history: [{ content: contentToUse, selectionStart: 0, selectionEnd: 0 }],
+                    historyIndex: 0,
+                  };
+                } catch {
+                  return null;
+                }
+              })
+            );
+            if (activeWorkspaceIdRef.current !== wsId) {
+              setDocLoadingInfo(null);
+              return;
             }
-
+            const loadedTabs = tabResults.filter((tab): tab is OpenFileTab => tab !== null);
             if (loadedTabs.length > 0) {
               setTabs(loadedTabs);
               if (savedActive && loadedTabs.some((t) => t.path === savedActive)) {
@@ -783,10 +929,16 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
           );
           hydratedWorkspaceIdRef.current = wsId;
           if (firstNormalFile) {
+            let isGeminiHubStored: string | null = null;
+            try {
+              isGeminiHubStored = localStorage.getItem('teriri_is_gemini_hub');
+            } catch {
+              // ignore
+            }
             const shouldSwitch =
               !provider.descriptor.supportsGeminiHub ||
               Boolean(data.isProduction) ||
-              localStorage.getItem('teriri_is_gemini_hub') !== 'true';
+              isGeminiHubStored !== 'true';
             openFile(firstNormalFile.path, shouldSwitch);
           } else {
             setTabs([]);
@@ -1150,6 +1302,16 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
       return;
     }
     const wsId = activeWorkspace.id;
+    let sseTreeRefreshTimer: number | null = null;
+    const scheduleTreeRefresh = () => {
+      if (sseTreeRefreshTimer !== null) {
+        window.clearTimeout(sseTreeRefreshTimer);
+      }
+      sseTreeRefreshTimer = window.setTimeout(() => {
+        sseTreeRefreshTimer = null;
+        fetchTree(false);
+      }, 1000);
+    };
 
     const unsubscribe = provider.subscribeChanges((event) => {
       if (activeWorkspaceIdRef.current !== wsId) return;
@@ -1248,11 +1410,15 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
             showToast(`⚡ 热重载：已实时同步 ${targetTab.name}`);
           }
         }
-        fetchTree(false);
+        scheduleTreeRefresh();
       }
     });
 
     return () => {
+      if (sseTreeRefreshTimer !== null) {
+        window.clearTimeout(sseTreeRefreshTimer);
+        sseTreeRefreshTimer = null;
+      }
       sseConnectedRef.current = false;
       unsubscribe();
     };
@@ -1272,13 +1438,21 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     showToast,
   ]);
 
-  // Fallback background sync polling for server workspace (Paused when SSE is active)
+  // Fallback background sync polling for server workspace (Paused when SSE is active or page is hidden)
   useEffect(() => {
     if (activeWorkspace.kind !== 'server') return;
     const wsId = activeWorkspace.id;
 
-    const interval = window.setInterval(async () => {
-      if (sseConnectedRef.current || activeWorkspaceIdRef.current !== wsId) return;
+    const runFallbackPoll = async () => {
+      if (
+        sseConnectedRef.current ||
+        document.hidden ||
+        pollInFlightRef.current ||
+        activeWorkspaceIdRef.current !== wsId
+      ) {
+        return;
+      }
+      pollInFlightRef.current = true;
       const provider = workspaceProviderRef.current;
       try {
         const data = await provider.listTree();
@@ -1348,9 +1522,25 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
         await syncOpenCleanTabsWithMtimes(provider, mtimes);
       } catch {
         // ignore
+      } finally {
+        pollInFlightRef.current = false;
       }
+    };
+
+    const handleVisibilityChange = () => {
+      if (!document.hidden && !sseConnectedRef.current) {
+        void runFallbackPoll();
+      }
+    };
+
+    const interval = window.setInterval(() => {
+      void runFallbackPoll();
     }, 1200);
-    return () => window.clearInterval(interval);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
   }, [
     activeWorkspace.id,
     activeWorkspace.kind,
@@ -1394,13 +1584,69 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     };
   }, [activeWorkspace.kind, fetchTree]);
 
-  // Global save-on-window-blur and global Ctrl/Cmd+S manual save handler
+  const toggleFocusMode = useCallback(
+    (force?: boolean) => {
+      setFocusMode((prev) => {
+        const next = typeof force === 'boolean' ? force : !prev;
+        if (next === prev) return prev;
+        if (next) {
+          setFocusTopBarRevealed(false);
+          setExplorerPopoverOpen(false);
+          setControlCenterOpen(false);
+          setGeminiMenuOpen(false);
+          showToast('已进入沉浸专注模式（移至顶部唤出顶栏 · 按 Esc 退出）');
+        } else {
+          setFocusTopBarRevealed(false);
+          showToast('已退出沉浸专注模式');
+        }
+        return next;
+      });
+    },
+    [
+      setFocusMode,
+      setFocusTopBarRevealed,
+      setExplorerPopoverOpen,
+      setControlCenterOpen,
+      setGeminiMenuOpen,
+      showToast,
+    ]
+  );
+
+  // Global save-on-window-blur, pagehide cache flush, and global window keyboard shortcuts (decoupled from editor textarea focus)
   useEffect(() => {
     const handleWindowBlur = () => {
       void flushDirtyDocs(false);
     };
+    const handlePageHide = () => {
+      snapshotCurrentDocScroll();
+      flushPendingDocCache(false);
+    };
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+      if (e.isComposing || e.keyCode === 229 || isComposingRef.current) return;
+
+      if (e.key === 'Escape') {
+        if (lightboxImage) {
+          e.preventDefault();
+          setLightboxImage(null);
+          return;
+        }
+        if (activeTagFilter) {
+          e.preventDefault();
+          setActiveTagFilter(null);
+          return;
+        }
+        if (focusMode && !findOpen && !shortcutsOpen && !commandPaletteOpen) {
+          e.preventDefault();
+          toggleFocusMode(false);
+          return;
+        }
+      }
+
+      const isMod = e.ctrlKey || e.metaKey;
+      if (!isMod) return;
+      const key = e.key.toLowerCase();
+
+      if (key === 's' && !e.shiftKey && !e.altKey) {
         e.preventDefault();
         if (isGeminiHubMode && hubTabRef.current) {
           void saveFileToDisk(GEMINI_HUB_PATH, hubTabRef.current.content, true);
@@ -1410,22 +1656,130 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
             void saveFileToDisk(active.path, active.content, true);
           }
         }
+        return;
+      }
+
+      if (key === 'f' && e.altKey && !e.shiftKey) {
+        e.preventDefault();
+        toggleFocusMode();
+        return;
+      }
+
+      if (e.key === '\\' && !e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        setExpSplitView((prev) => {
+          const next = !prev;
+          if (next && readableMdMode) {
+            setReadableMdMode(false);
+          }
+          showToast(next ? '已开启实时分屏视图' : '已关闭分屏视图');
+          return next;
+        });
+        return;
+      }
+
+      if (key === 'k' && !e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        setGeminiMenuOpen(false);
+        setControlCenterOpen(false);
+        setExplorerPopoverOpen(false);
+        if (commandPaletteOpen && commandPaletteMode === 'files') {
+          setCommandPaletteOpen(false);
+        } else {
+          setCommandPaletteMode('files');
+          setCommandPaletteOpen(true);
+        }
+        return;
+      }
+
+      if (key === 'p' && !e.altKey) {
+        e.preventDefault();
+        setGeminiMenuOpen(false);
+        setControlCenterOpen(false);
+        setExplorerPopoverOpen(false);
+        const targetMode = e.shiftKey ? 'commands' : 'files';
+        if (commandPaletteOpen && commandPaletteMode === targetMode) {
+          setCommandPaletteOpen(false);
+        } else {
+          setCommandPaletteMode(targetMode);
+          setCommandPaletteOpen(true);
+        }
+        return;
+      }
+
+      if (key === 'f' && e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        setGeminiMenuOpen(false);
+        setControlCenterOpen(false);
+        setExplorerPopoverOpen(false);
+        setCommandPaletteMode('search');
+        setCommandPaletteOpen(true);
+        return;
+      }
+
+      if (e.key === ',' && !e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        setCommandPaletteOpen(false);
+        setGeminiMenuOpen(false);
+        setExplorerPopoverOpen(false);
+        if (settingsMaximized) {
+          setSettingsMaximized(false);
+          setControlCenterOpen(false);
+        } else {
+          setControlCenterOpen((v) => !v);
+        }
+        return;
       }
     };
     window.addEventListener('blur', handleWindowBlur);
+    window.addEventListener('pagehide', handlePageHide);
     window.addEventListener('keydown', handleGlobalKeyDown);
     return () => {
       window.removeEventListener('blur', handleWindowBlur);
+      window.removeEventListener('pagehide', handlePageHide);
       window.removeEventListener('keydown', handleGlobalKeyDown);
     };
-  }, [flushDirtyDocs, isGeminiHubMode, activeTabPath, saveFileToDisk, hubTabRef, tabsRef]);
+  }, [
+    flushDirtyDocs,
+    flushPendingDocCache,
+    snapshotCurrentDocScroll,
+    isGeminiHubMode,
+    activeTabPath,
+    saveFileToDisk,
+    hubTabRef,
+    tabsRef,
+    toggleFocusMode,
+    setExpSplitView,
+    readableMdMode,
+    setReadableMdMode,
+    showToast,
+    lightboxImage,
+    setLightboxImage,
+    activeTagFilter,
+    setActiveTagFilter,
+    focusMode,
+    findOpen,
+    shortcutsOpen,
+    commandPaletteOpen,
+    commandPaletteMode,
+    settingsMaximized,
+    isComposingRef,
+    setCommandPaletteOpen,
+    setCommandPaletteMode,
+    setControlCenterOpen,
+    setSettingsMaximized,
+    setGeminiMenuOpen,
+    setExplorerPopoverOpen,
+  ]);
 
   return {
     ...state,
     showToast,
+    toggleFocusMode,
     runWithDocLoadingTransition,
     loadHubFile,
     openFile,
+    openFileAtLocation,
     fetchTree,
     saveFileToDisk,
     flushDirtyDocs,

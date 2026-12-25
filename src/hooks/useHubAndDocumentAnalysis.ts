@@ -81,6 +81,7 @@ import {
   insertTableColumn,
   deleteTableColumn,
   parseHubBlocks,
+  updateHubBlockTitle,
 } from '../utils/textHelpers';
 import {
   renderSemanticHighlightedDocument,
@@ -88,6 +89,7 @@ import {
   computeDocumentBlockMeta,
   MacSwitch,
 } from '../utils/markdownRenderer';
+import { analyzeWordCountAndTags } from '../utils/richBlockHelpers';
 import { ShortcutsModal, ZapIcon } from '../components/ShortcutsModal';
 import { GeminiQuickMenuPopover } from '../components/GeminiQuickMenuPopover';
 import { SettingsPopover } from '../components/SettingsPopover';
@@ -217,6 +219,9 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
     docBlockMeta,
     docLayoutHeights,
     docLayoutHeightsRef,
+    currentCollapsedHeadingSet,
+    setCollapsedHeadingsByDoc,
+    updateReadingProgress,
     getLineDomElement,
     activePalette,
     showToast,
@@ -231,6 +236,11 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
     activeWorkspace,
     workspaceProviderRef,
     activeWorkspaceIdRef,
+    pendingLocationJump,
+    setPendingLocationJump,
+    settingsMaximized,
+    docLoadingInfo,
+    commandPaletteOpen,
   } = state;
 
   const copyToClipboard = async (
@@ -342,17 +352,7 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
 
   const handleUpdateBlockTitle = (block: HubBlock, newTitle: string) => {
     if (!hubTab) return;
-    const rawLines = block.rawBlock.split('\n');
-    const icon = block.type === 'task' ? '🤖' : block.type === 'debate' ? '⚖️' : '❓';
-    const pendingTag =
-      block.type === 'task'
-        ? '[待执行]'
-        : block.type === 'debate'
-        ? '[待推演]'
-        : '[待解答]';
-    rawLines[0] = `## ${icon} ${pendingTag} ${newTitle}`;
-    const updatedBlock = rawLines.join('\n');
-    const next = hubTab.content.replace(block.rawBlock, updatedBlock);
+    const next = updateHubBlockTitle(hubTab.content, block, newTitle);
     applyEditorEdit(next, undefined, undefined, false);
   };
 
@@ -728,6 +728,48 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
     return nextIdx !== -1 ? nextIdx : 0;
   }, [findMatches, selectionRange.start]);
 
+  const toggleHeadingCollapse = useCallback(
+    (headingLineIdx: number) => {
+      if (!currentDoc?.path) return;
+      const docPath = currentDoc.path;
+      setCollapsedHeadingsByDoc((prev) => {
+        const list = prev[docPath] || [];
+        const exists = list.includes(headingLineIdx);
+        const nextList = exists
+          ? list.filter((x) => x !== headingLineIdx)
+          : [...list, headingLineIdx];
+        return { ...prev, [docPath]: nextList };
+      });
+    },
+    [currentDoc?.path, setCollapsedHeadingsByDoc]
+  );
+
+  const expandHeadingContainingLine = useCallback(
+    (lineIdx: number) => {
+      if (!currentDoc?.path || currentCollapsedHeadingSet.size === 0) return;
+      const toExpand: number[] = [];
+      currentCollapsedHeadingSet.forEach((hLineIdx) => {
+        const sec = docBlockMeta.headingSections.get(hLineIdx);
+        if (sec && lineIdx > sec.lineIdx && lineIdx <= sec.endLineIdx) {
+          toExpand.push(hLineIdx);
+        }
+      });
+      if (toExpand.length === 0) return;
+      const expandSet = new Set(toExpand);
+      const docPath = currentDoc.path;
+      setCollapsedHeadingsByDoc((prev) => ({
+        ...prev,
+        [docPath]: (prev[docPath] || []).filter((x) => !expandSet.has(x)),
+      }));
+    },
+    [
+      currentDoc?.path,
+      currentCollapsedHeadingSet,
+      docBlockMeta.headingSections,
+      setCollapsedHeadingsByDoc,
+    ]
+  );
+
   const jumpToMatch = (direction: 'next' | 'prev') => {
     if (!findMatches.length || !textareaRef.current) return;
     const ta = textareaRef.current;
@@ -740,6 +782,7 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
       const prev = [...findMatches].reverse().find((m) => m.index < currentPos);
       targetMatch = prev !== undefined ? prev : findMatches[findMatches.length - 1];
     }
+    expandHeadingContainingLine(Math.max(0, targetMatch.line - 1));
     ta.focus({ preventScroll: true });
     ta.setSelectionRange(targetMatch.index, targetMatch.index + targetMatch.length);
     updateCursorAndSelectionMetrics(ta, true);
@@ -866,13 +909,21 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
       }
     }
 
+    const enhanced = analyzeWordCountAndTags(lines);
+
     return {
       nonSpaceChars,
       headings,
+      wordCount: enhanced.wordCount,
+      cjkChars: enhanced.cjkChars,
+      enWords: enhanced.enWords,
+      readingTimeMinutes: enhanced.readingTimeMinutes,
+      tagMap: enhanced.tagMap,
+      tagList: enhanced.tagList,
     };
   }, [effectiveAnalysisContent]);
 
-  // Document metrics & Smart Outline Parser (O(1) instant line/char count + debounced outline/non-space count)
+  // Document metrics & Smart Outline Parser (O(1) instant line/char count + debounced outline/non-space/word/tag analysis)
   const docMetrics = useMemo(() => {
     const content = currentDoc?.content || '';
     const lines = docLineIndex.lines;
@@ -882,8 +933,30 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
       chars: content.length,
       nonSpaceChars: deferredHeavyMetrics.nonSpaceChars,
       headings: deferredHeavyMetrics.headings,
+      wordCount: deferredHeavyMetrics.wordCount,
+      cjkChars: deferredHeavyMetrics.cjkChars,
+      enWords: deferredHeavyMetrics.enWords,
+      readingTimeMinutes: deferredHeavyMetrics.readingTimeMinutes,
+      tagMap: deferredHeavyMetrics.tagMap,
+      tagList: deferredHeavyMetrics.tagList,
     };
   }, [currentDoc?.content, docLineIndex.lines, deferredHeavyMetrics]);
+
+  // Auto-expand collapsed heading section if cursor enters a hidden line
+  useEffect(() => {
+    if (cursorLine > 0) {
+      expandHeadingContainingLine(cursorLine - 1);
+    }
+  }, [cursorLine, expandHeadingContainingLine]);
+
+  // Refresh reading progress bar when document or view mode changes
+  useEffect(() => {
+    const rafId = requestAnimationFrame(() => {
+      const el = readableMdMode ? readableScrollRef.current : editorScrollRef.current;
+      updateReadingProgress(el);
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [currentDoc?.path, currentDoc?.content.length, readableMdMode, updateReadingProgress]);
 
   const activeHeadingLine = useMemo(() => {
     if (!docMetrics.headings.length) return -1;
@@ -998,7 +1071,8 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
       bottomSpacerPx,
       activeCursorCol0,
       exactCodeLineHeightPx,
-      codeBlockIndent
+      codeBlockIndent,
+      currentCollapsedHeadingSet
     );
   }, [
     currentDoc?.content,
@@ -1019,6 +1093,7 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
     quoteBlockStyle,
     docLineIndex.lines,
     docBlockMeta,
+    currentCollapsedHeadingSet,
     viewportLineRange.start,
     viewportLineRange.end,
     docLayoutHeights,
@@ -1479,6 +1554,7 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
     if (!currentDoc) return;
     const lines = docLineIndex.lines;
     const targetIdx = Math.max(0, Math.min(lines.length - 1, lineNumber - 1));
+    expandHeadingContainingLine(targetIdx);
     const startOffset = docLineIndex.lineStartOffsets[targetIdx] ?? 0;
     const endOffset = startOffset + (lines[targetIdx]?.length || 0);
 
@@ -1576,6 +1652,74 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
 
   const outlineExpanded = outlinePinned || outlineHovered;
 
+  // Apply pending cross-document jump (e.g. from Command Palette full-text search) once target doc & viewport are ready
+  useEffect(() => {
+    if (!pendingLocationJump) return;
+    if (commandPaletteOpen || settingsMaximized || docLoadingInfo?.active || readableMdMode) return;
+    if (!currentDoc || currentDoc.path !== pendingLocationJump.path) return;
+
+    const target = pendingLocationJump;
+    const contentLen = currentDoc.content.length;
+    const start = Math.max(0, Math.min(contentLen, target.offset));
+    const end = Math.max(start, Math.min(contentLen, start + Math.max(0, target.length)));
+    const lines = docLineIndex.lines;
+    const targetIdx = Math.max(0, Math.min(Math.max(0, lines.length - 1), target.line - 1));
+
+    if (lines.length > 260) {
+      setViewportLineRange({
+        start: Math.max(0, targetIdx - 55),
+        end: Math.min(lines.length - 1, targetIdx + 85),
+      });
+    }
+
+    let cancelled = false;
+    let raf1 = 0;
+    let raf2 = 0;
+
+    raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        if (cancelled) return;
+        const ta = textareaRef.current;
+        if (ta) {
+          ta.focus({ preventScroll: true });
+          ta.setSelectionRange(start, end);
+          updateCursorAndSelectionMetrics(ta, true);
+          // Also ensure scroll container centers the target line cleanly
+          const scrollEl = editorScrollRef.current;
+          if (scrollEl) {
+            const lineTop =
+              docLayoutHeightsRef.current.lineTopOffsets[targetIdx] ??
+              targetIdx * exactLineHeightPx;
+            const desiredTop = Math.max(0, lineTop - scrollEl.clientHeight * 0.35);
+            scrollEl.scrollTo({ top: desiredTop, behavior: 'smooth' });
+          }
+        }
+        setPendingLocationJump(null);
+      });
+    });
+
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf1);
+      cancelAnimationFrame(raf2);
+    };
+  }, [
+    pendingLocationJump,
+    commandPaletteOpen,
+    settingsMaximized,
+    docLoadingInfo?.active,
+    readableMdMode,
+    currentDoc,
+    docLineIndex.lines,
+    exactLineHeightPx,
+    textareaRef,
+    editorScrollRef,
+    docLayoutHeightsRef,
+    setViewportLineRange,
+    updateCursorAndSelectionMetrics,
+    setPendingLocationJump,
+  ]);
+
   return {
     ...state,
     copyToClipboard,
@@ -1621,6 +1765,8 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
     handleLineJumpInner,
     fontClass,
     handleToggleDocTaskLine,
+    toggleHeadingCollapse,
+    expandHeadingContainingLine,
     zenWrapperPaddingStyle,
     outlineExpanded
   };

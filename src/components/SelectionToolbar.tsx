@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { OpenFileTab, HubSubView } from '../types/editor';
 import { stripMarkdownSyntax } from '../utils/textHelpers';
+import { useMotionConfig } from '../contexts/MotionConfigContext';
 import { shallowEqualProps } from '../utils/memoHelpers';
 
 export interface SelectionBoxRect {
@@ -63,7 +64,7 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
   contextMenu,
   currentDoc,
   darkMode,
-  uiPopoverTransition,
+  uiPopoverTransition: uiPopoverTransitionProp,
   wrapEditorSelection,
   cycleLineHeading,
   toggleLineTaskList,
@@ -75,6 +76,15 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
   setIsGeminiHubMode,
   setHubSubView,
 }: SelectionToolbarProps) {
+  const {
+    uiSpring,
+    uiPopoverTransition: ctxPopoverTransition,
+    reducedMotion,
+  } = useMotionConfig();
+  const popoverTransition = reducedMotion
+    ? ctxPopoverTransition
+    : uiPopoverTransitionProp ?? ctxPopoverTransition;
+
   const toolbarRef = useRef<HTMLDivElement | null>(null);
   const [toolbarSize, setToolbarSize] = useState<{ width: number; height: number }>({
     width: 392,
@@ -91,14 +101,16 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
 
   useLayoutEffect(() => {
     if (!isVisible || !toolbarRef.current) return;
-    const rect = toolbarRef.current.getBoundingClientRect();
+    const el = toolbarRef.current;
+    const measuredW = el.offsetWidth || el.getBoundingClientRect().width;
+    const measuredH = el.offsetHeight || el.getBoundingClientRect().height;
     if (
-      rect.width > 0 &&
-      rect.height > 0 &&
-      (Math.abs(rect.width - toolbarSize.width) > 1 ||
-        Math.abs(rect.height - toolbarSize.height) > 1)
+      measuredW > 0 &&
+      measuredH > 0 &&
+      (Math.abs(measuredW - toolbarSize.width) > 1 ||
+        Math.abs(measuredH - toolbarSize.height) > 1)
     ) {
-      setToolbarSize({ width: rect.width, height: rect.height });
+      setToolbarSize({ width: measuredW, height: measuredH });
     }
   }, [isVisible, selectionPopupPos, selectionRange.text, toolbarSize.width, toolbarSize.height]);
 
@@ -112,7 +124,7 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
     ? 'bg-white/[0.045] border border-white/[0.05]'
     : 'bg-black/[0.035] border border-black/[0.05]';
 
-  const toolBtnClass = `h-6 px-2 rounded-full text-[11px] font-medium flex items-center justify-center gap-1 transition-all duration-100 cursor-pointer ${
+  const toolBtnClass = `h-6 px-2 rounded-full text-[11px] font-medium flex items-center justify-center gap-1 transition-[color,background-color,transform] duration-100 cursor-pointer ${
     darkMode
       ? 'text-[#C4C7C5] hover:bg-white/[0.11] hover:text-[#E3E3E3] active:scale-95'
       : 'text-[#444746] hover:bg-white hover:text-[#1F1F1F] hover:shadow-2xs active:scale-95'
@@ -155,6 +167,17 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
     }
   }
 
+  const targetX = Math.round(computedLeft);
+  const targetY = Math.round(computedTop);
+  const coordinateTransition = reducedMotion
+    ? popoverTransition
+    : {
+        opacity: popoverTransition,
+        scale: popoverTransition,
+        x: uiSpring,
+        y: uiSpring,
+      };
+
   return (
     <AnimatePresence>
       {isVisible && currentDoc && (
@@ -163,29 +186,37 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
           key="deep-selection-toolbar"
           initial={{
             opacity: 0,
-            y: placement === 'above' ? 6 : -6,
-            scale: 0.94,
+            x: targetX,
+            y: targetY + (reducedMotion ? 0 : placement === 'above' ? 6 : -6),
+            scale: reducedMotion ? 1 : 0.94,
           }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
+          animate={{
+            opacity: 1,
+            x: targetX,
+            y: targetY,
+            scale: 1,
+          }}
           exit={{
             opacity: 0,
-            y: placement === 'above' ? 5 : -5,
-            scale: 0.95,
+            x: targetX,
+            y: targetY + (reducedMotion ? 0 : placement === 'above' ? 5 : -5),
+            scale: reducedMotion ? 1 : 0.95,
           }}
-          transition={uiPopoverTransition}
+          transition={coordinateTransition}
           style={{
-            left: `${Math.round(computedLeft)}px`,
-            top: `${Math.round(computedTop)}px`,
+            left: 0,
+            top: 0,
             transformOrigin: placement === 'above' ? 'bottom right' : 'top right',
+            contain: 'layout paint',
           }}
           onMouseDown={(e) => {
             // Prevent losing textarea selection when clicking toolbar buttons
             e.preventDefault();
           }}
-          className={`fixed z-40 flex flex-col gap-1.5 p-1.5 rounded-2xl shadow-2xl backdrop-blur-2xl border select-none ${
+          className={`fixed z-40 flex flex-col gap-1.5 p-1.5 rounded-2xl shadow-2xl border select-none will-change-transform ${
             darkMode
-              ? 'bg-[#1E1F20]/96 border-white/[0.09] text-[#E3E3E3]'
-              : 'bg-white/96 border-black/[0.09] text-[#1F1F1F]'
+              ? 'bg-[#1E1F20]/98 border-white/[0.09] text-[#E3E3E3]'
+              : 'bg-white/98 border-black/[0.09] text-[#1F1F1F]'
           }`}
         >
           {/* Row 1: Segmented Typography & Structure Capsules */}
@@ -300,7 +331,7 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
                   setSelectionPopupPos(null);
                 }}
                 title="复制选中内容"
-                className={`h-6 px-2.5 rounded-full text-[11px] font-medium flex items-center gap-1 transition-all duration-100 cursor-pointer active:scale-95 ${
+                className={`h-6 px-2.5 rounded-full text-[11px] font-medium flex items-center gap-1 transition-[color,background-color,transform] duration-100 cursor-pointer active:scale-95 ${
                   darkMode
                     ? 'bg-white/[0.06] hover:bg-white/[0.12] text-[#C4C7C5] hover:text-[#E3E3E3]'
                     : 'bg-black/[0.05] hover:bg-black/[0.09] text-[#444746] hover:text-[#1F1F1F]'
@@ -321,7 +352,7 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
                   setSelectionPopupPos(null);
                 }}
                 title="生成针对该行号范围的精准修改指令"
-                className={`h-6 px-2.5 rounded-full text-[11px] font-medium flex items-center gap-1 transition-all duration-100 cursor-pointer active:scale-95 ${
+                className={`h-6 px-2.5 rounded-full text-[11px] font-medium flex items-center gap-1 transition-[color,background-color,transform] duration-100 cursor-pointer active:scale-95 ${
                   darkMode
                     ? 'bg-[#FDD663]/14 hover:bg-[#FDD663]/24 text-[#FDD663]'
                     : 'bg-amber-100 hover:bg-amber-200 text-amber-800'
@@ -344,7 +375,7 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
                   setHubSubView('cards');
                 }}
                 title="将选中段落一键送入「联动 Gemini」问答流"
-                className={`h-6 px-3 rounded-full text-[11px] font-medium flex items-center gap-1 transition-all duration-100 cursor-pointer active:scale-95 shadow-2xs ${
+                className={`h-6 px-3 rounded-full text-[11px] font-medium flex items-center gap-1 transition-[color,background-color,transform] duration-100 cursor-pointer active:scale-95 shadow-2xs ${
                   darkMode
                     ? 'bg-[#A8C7FA] hover:bg-[#BBD4FB] text-[#062E6F]'
                     : 'bg-[#0B57D0] hover:bg-[#0842A0] text-white'

@@ -36,6 +36,7 @@ export function useSettingsRegistry(
   const {
     prefs,
     updatePref,
+    onChangeThemeMode,
     activePalette,
     uiSpring,
     pinnedQuickSettingIds,
@@ -52,6 +53,7 @@ export function useSettingsRegistry(
   } = prefs;
 
   const darkMode = appearance.darkMode;
+  const themeMode = appearance.themeMode;
 
   // 1. Individual Toggle Items Registry (23 items across cursor-motion, smart-editing, workspace, experimental)
   const itemsMap = useMemo(() => {
@@ -68,6 +70,8 @@ export function useSettingsRegistry(
       ...buildWorkspaceItems({
         workspace,
         darkMode,
+        themeMode,
+        onChangeThemeMode,
         uiSpring,
         updatePref,
         autoPairDrawerOpen,
@@ -87,6 +91,8 @@ export function useSettingsRegistry(
     workspace,
     experimental,
     darkMode,
+    themeMode,
+    onChangeThemeMode,
     uiSpring,
     updatePref,
     punctDrawerOpen,

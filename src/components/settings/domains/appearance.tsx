@@ -8,7 +8,7 @@ import {
   MdCollapseStyleId,
   SemanticPalette,
 } from '../../../types/editor';
-import { DARK_PALETTES } from '../../../theme';
+import { DARK_PALETTES, LIGHT_PALETTES } from '../../../theme';
 import {
   SegmentedControl,
   SegmentedOption,
@@ -16,12 +16,12 @@ import {
 } from '../SegmentedControl';
 import { AppearancePrefs, SettingCardDescriptor, UpdatePrefFn } from '../types';
 
-const COLOR_PRESET_OPTIONS: readonly SegmentedOption<ColorPresetId>[] = (
-  Object.keys(DARK_PALETTES) as ColorPresetId[]
-).map((pid) => ({
-  value: pid,
-  label: DARK_PALETTES[pid].name,
-}));
+const COLOR_PRESET_IDS: readonly ColorPresetId[] = [
+  'aistudio',
+  'aurora',
+  'editorial',
+  'mono',
+];
 
 const CODE_BLOCK_STYLE_OPTIONS: readonly SegmentedOption<CodeBlockStyleId>[] = [
   { value: 'card', label: '卡片' },
@@ -78,6 +78,14 @@ export function buildAppearanceCards({
     mdCollapseStyle,
   } = appearance;
 
+  const activePalettes = darkMode ? DARK_PALETTES : LIGHT_PALETTES;
+  const colorPresetOptions: readonly SegmentedOption<ColorPresetId>[] = COLOR_PRESET_IDS.map(
+    (pid) => ({
+      value: pid,
+      label: activePalettes[pid].name,
+    })
+  );
+
   return [
     // Card 3: Functional Text Coloring Presets (Default Quick Setting #3)
     {
@@ -85,13 +93,13 @@ export function buildAppearanceCards({
       category: 'appearance',
       title: '文本分色',
       subtitle: '语义自动赋色',
-      keywords: '颜色 分色 调色盘 主题 对话 标题 color palette preset',
-      icon: <Palette className="w-3.5 h-3.5 text-[#FDD663]" />,
-      accentColor: 'text-[#FDD663]',
+      keywords: '颜色 分色 调色盘 主题 对话 标题 晴空微蓝 晨雾极光 暖纸手稿 墨韵素白 color palette preset',
+      icon: <Palette className="w-3.5 h-3.5 text-[var(--accent-warning)]" />,
+      accentColor: 'text-[var(--accent-warning)]',
       renderCardBody: (scopePrefix: string) => (
         <div>
           <SegmentedControl
-            options={COLOR_PRESET_OPTIONS}
+            options={colorPresetOptions}
             value={colorPreset}
             onChange={(val) => updatePref('appearance', 'colorPreset', val)}
             layoutId={`${scopePrefix}-colorPresetCard`}
@@ -99,7 +107,9 @@ export function buildAppearanceCards({
             darkMode={darkMode}
             columns={2}
             containerClassName="grid grid-cols-2 gap-1.5 mb-3"
-            buttonClassName="p-2.5 rounded-xl text-left transition-colors"
+            buttonClassName={`p-2.5 rounded-xl text-left transition-colors ${
+              darkMode ? 'hover:bg-white/[0.04]' : 'hover:bg-black/[0.03]'
+            }`}
             activeTextClassName=""
             inactiveTextClassName=""
             pillClassName={`rounded-xl ${
@@ -108,10 +118,15 @@ export function buildAppearanceCards({
                 : 'bg-[#D3E3FD] ring-1 ring-[#0B57D0]'
             }`}
             renderOption={(opt) => {
-              const p = DARK_PALETTES[opt.value];
+              const p = activePalettes[opt.value];
               return (
                 <>
-                  <div className="relative z-10 text-xs font-medium">{p.name}</div>
+                  <div className="relative z-10 text-xs font-medium text-[var(--text-primary)]">
+                    {p.name}
+                  </div>
+                  <div className="relative z-10 text-[10px] text-[var(--text-muted)] truncate mt-0.5">
+                    {p.desc}
+                  </div>
                   <div className="relative z-10 flex items-center gap-1 mt-1.5">
                     {[
                       p.heading,

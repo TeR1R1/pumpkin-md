@@ -17,6 +17,7 @@ import {
   EDITOR_ORDERED_OR_DOT_LIST_REGEX,
   parseRawMarkdownTableRow,
 } from './markdownGrammar';
+import { CALLOUT_THEMES, type CalloutLineMeta } from './richBlockHelpers';
 
 export interface TableLineMeta {
   isHeader: boolean;
@@ -66,6 +67,8 @@ export interface EditorLineVisualParams {
   codeLineRole: 'start' | 'inner' | 'end' | null;
   quoteLineRole: 'single' | 'start' | 'middle' | 'end' | null;
   quoteBlockStyle: QuoteBlockStyleId;
+  calloutMeta?: CalloutLineMeta | null;
+  darkMode?: boolean;
   tableMeta: TableLineMeta | null;
   effectiveAnchorCol: number;
   callbacks: EditorLineRenderCallbacks;
@@ -193,10 +196,18 @@ function renderQuoteLineVisual(
   highlightWord: string | undefined,
   quoteBlockStyle: QuoteBlockStyleId,
   effectiveAnchorCol: number,
-  callbacks: EditorLineRenderCallbacks
+  callbacks: EditorLineRenderCallbacks,
+  calloutMeta?: CalloutLineMeta | null,
+  darkMode = true
 ): React.ReactNode {
   const pfxLen = quoteMatch[1].length + quoteMatch[2].length + quoteMatch[3].length;
   const bodyAnchor = computeBodyAnchor(effectiveAnchorCol, pfxLen);
+  const calloutTheme = calloutMeta ? CALLOUT_THEMES[calloutMeta.type] : null;
+  const calloutAccent = calloutTheme
+    ? darkMode
+      ? calloutTheme.accentDark
+      : calloutTheme.accentLight
+    : palette.quote;
 
   return (
     <>
@@ -204,8 +215,8 @@ function renderQuoteLineVisual(
       <span
         style={
           {
-            color: palette.quote,
-            '--quote-color': palette.quote,
+            color: calloutAccent,
+            '--quote-color': calloutAccent,
           } as React.CSSProperties
         }
         className={`md-quote-token ${!isLineActive ? 'md-quote-inactive' : ''}`}
@@ -214,9 +225,17 @@ function renderQuoteLineVisual(
       </span>
       <span>{quoteMatch[3]}</span>
       <span
+        className={calloutMeta?.isHeader ? 'md-synthetic-bold' : undefined}
         style={{
-          color: palette.quote,
-          fontStyle: quoteBlockStyle === 'editorial' && !isLineActive ? 'italic' : undefined,
+          color: calloutMeta?.isHeader
+            ? calloutAccent
+            : calloutMeta
+            ? palette.text
+            : palette.quote,
+          fontStyle:
+            !calloutMeta && quoteBlockStyle === 'editorial' && !isLineActive
+              ? 'italic'
+              : undefined,
         }}
       >
         {callbacks.renderInline(
@@ -350,6 +369,8 @@ export function renderEditorLineVisual(params: EditorLineVisualParams): React.Re
     codeLineRole,
     quoteLineRole,
     quoteBlockStyle,
+    calloutMeta,
+    darkMode = true,
     tableMeta,
     effectiveAnchorCol,
     callbacks,
@@ -446,7 +467,7 @@ export function renderEditorLineVisual(params: EditorLineVisualParams): React.Re
     );
   }
 
-  // 5. Blockquote: > ...
+  // 5. Blockquote / Callout: > ...
   if (quoteLineRole) {
     const quoteMatch = line.match(BLOCKQUOTE_LINE_REGEX)!;
     return renderQuoteLineVisual(
@@ -458,7 +479,9 @@ export function renderEditorLineVisual(params: EditorLineVisualParams): React.Re
       highlightWord,
       quoteBlockStyle,
       effectiveAnchorCol,
-      callbacks
+      callbacks,
+      calloutMeta,
+      darkMode
     );
   }
 
@@ -767,6 +790,7 @@ export function QuoteLineBackdrop({
   isLineActive,
   borderColor,
   palette,
+  calloutMeta,
 }: {
   quoteLineRole: 'single' | 'start' | 'middle' | 'end';
   quoteIndentCols: number;
@@ -775,40 +799,63 @@ export function QuoteLineBackdrop({
   isLineActive: boolean;
   borderColor: string;
   palette: SemanticPalette;
+  calloutMeta?: CalloutLineMeta | null;
 }) {
+  const calloutTheme = calloutMeta ? CALLOUT_THEMES[calloutMeta.type] : null;
+  const accentColor = calloutTheme
+    ? darkMode
+      ? calloutTheme.accentDark
+      : calloutTheme.accentLight
+    : palette.quote;
+  const calloutBg = calloutTheme
+    ? darkMode
+      ? calloutTheme.bgDark
+      : calloutTheme.bgLight
+    : null;
+  const calloutBorder = calloutTheme
+    ? darkMode
+      ? calloutTheme.borderDark
+      : calloutTheme.borderLight
+    : null;
+
   return (
     <div
       aria-hidden="true"
+      data-editor-callout={calloutMeta?.type}
       style={{
         left: `calc(${(quoteIndentCols * 0.55).toFixed(2)}em - 6px)`,
         right: '-12px',
         top: quoteLineRole === 'start' || quoteLineRole === 'single' ? '2px' : '0px',
         bottom: quoteLineRole === 'end' || quoteLineRole === 'single' ? '2px' : '0px',
-        backgroundColor:
-          quoteBlockStyle === 'editorial'
-            ? 'transparent'
-            : quoteBlockStyle === 'card'
-            ? darkMode
-              ? 'rgba(120, 217, 236, 0.055)'
-              : 'rgba(0, 99, 155, 0.045)'
-            : darkMode
-            ? 'rgba(120, 217, 236, 0.035)'
-            : 'rgba(0, 99, 155, 0.03)',
+        backgroundColor: calloutBg
+          ? calloutBg
+          : quoteBlockStyle === 'editorial'
+          ? 'transparent'
+          : quoteBlockStyle === 'card'
+          ? darkMode
+            ? 'rgba(120, 217, 236, 0.055)'
+            : 'rgba(0, 99, 155, 0.045)'
+          : darkMode
+          ? 'rgba(120, 217, 236, 0.035)'
+          : 'rgba(0, 99, 155, 0.03)',
         boxShadow:
-          quoteBlockStyle === 'editorial'
-            ? `inset 2px 0 0 0 ${palette.quote}`
-            : `inset 3px 0 0 0 ${palette.quote}`,
+          !calloutTheme && quoteBlockStyle === 'editorial'
+            ? `inset 2px 0 0 0 ${accentColor}`
+            : `inset 3px 0 0 0 ${accentColor}`,
         borderTop:
-          quoteBlockStyle === 'card' &&
+          (calloutBorder || quoteBlockStyle === 'card') &&
           (quoteLineRole === 'start' || quoteLineRole === 'single')
-            ? `1px solid ${borderColor}`
+            ? `1px solid ${calloutBorder || borderColor}`
             : undefined,
         borderBottom:
-          quoteBlockStyle === 'card' &&
+          (calloutBorder || quoteBlockStyle === 'card') &&
           (quoteLineRole === 'end' || quoteLineRole === 'single')
-            ? `1px solid ${borderColor}`
+            ? `1px solid ${calloutBorder || borderColor}`
             : undefined,
-        borderRight: quoteBlockStyle === 'card' ? `1px solid ${borderColor}` : undefined,
+        borderRight:
+          calloutBorder || quoteBlockStyle === 'card'
+            ? `1px solid ${calloutBorder || borderColor}`
+            : undefined,
       }}
       className={`pointer-events-none select-none absolute transition-opacity duration-150 ${
         isLineActive ? 'opacity-45' : 'opacity-100'

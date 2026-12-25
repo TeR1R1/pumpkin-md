@@ -1,34 +1,15 @@
 import type express from 'express';
 import fs from 'fs/promises';
 import path from 'path';
-import {
-  ACTIVE_WORKSPACE_ROOT,
-  GEMINI_HUB_FILENAME,
-  HOME_DIR_NAME,
-  HOME_DIR_PATH,
-  IS_PROD,
-} from '../config';
-import {
-  PathSecurityError,
-  assertNotProtectedPaths,
-  collectFileMtimes,
-  resolveSafePath,
-  scanDirectory,
-  toCanonicalVirtualPath,
-  writeFileWithStat,
-  type FileNode,
-} from '../fsUtils';
-import {
-  enqueuePathTask,
-  enqueuePathsTask,
-  getMirrorFileContent,
-  hasMirrorFile,
-  reconcileHomeDirectoryWithMirror,
-  recordUserDelete,
-  recordUserRename,
-  recordUserWrite,
-  withInternalWriteGuard,
-} from '../mirrorReconciler';
+import type { ServerConfig } from '../config';
+import { PathSecurityError, type FileNode, type FsUtils } from '../fsUtils';
+import type { MirrorReconciler } from '../mirrorReconciler';
+
+export interface FsRoutesDeps {
+  config: ServerConfig;
+  fsUtils: FsUtils;
+  mirror: MirrorReconciler;
+}
 
 export function handleRouteError(
   res: express.Response,
@@ -97,11 +78,42 @@ export function apiErrorMiddleware(
   handleRouteError(res, err, 500, 'Internal server error');
 }
 
-export function registerFsRoutes(app: express.Express): void {
+export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void {
+  const { config, fsUtils, mirror } = deps;
+  const {
+    activeWorkspaceRoot: ACTIVE_WORKSPACE_ROOT,
+    geminiHubFilename: GEMINI_HUB_FILENAME,
+    homeDirName: HOME_DIR_NAME,
+    homeDirPath: HOME_DIR_PATH,
+    isProd: IS_PROD,
+  } = config;
+  const {
+    assertNotProtectedPaths,
+    collectFileMtimes,
+    resolveSafePath,
+    scanDirectory,
+    toCanonicalVirtualPath,
+    writeFileWithStat,
+  } = fsUtils;
+  const {
+    enqueuePathTask,
+    enqueuePathsTask,
+    getMirrorFileContent,
+    hasMirrorFile,
+    reconcileHomeDirectoryWithMirror,
+    recordUserDelete,
+    recordUserRename,
+    recordUserWrite,
+    withInternalWriteGuard,
+  } = mirror;
+
+  const ROOT_SCAN_EXCLUDED = new Set([HOME_DIR_NAME]);
   app.get(['/api/fs/tree', '/api/files'], async (_req, res) => {
     try {
-      await reconcileHomeDirectoryWithMirror();
-      const homeChildren = await scanDirectory(HOME_DIR_PATH, `/${HOME_DIR_NAME}`, false);
+      const reconciledChildren = await reconcileHomeDirectoryWithMirror();
+      const homeChildren =
+        reconciledChildren ??
+        (await scanDirectory(HOME_DIR_PATH, `/${HOME_DIR_NAME}`, false));
       const homeStat = await fs.stat(HOME_DIR_PATH);
 
       const rootTree: FileNode[] = [
@@ -117,12 +129,13 @@ export function registerFsRoutes(app: express.Express): void {
       ];
 
       if (!IS_PROD) {
-        const rootEntries = await scanDirectory(ACTIVE_WORKSPACE_ROOT, '', true);
-        for (const node of rootEntries) {
-          if (node.name !== HOME_DIR_NAME) {
-            rootTree.push(node);
-          }
-        }
+        const rootEntries = await scanDirectory(
+          ACTIVE_WORKSPACE_ROOT,
+          '',
+          true,
+          ROOT_SCAN_EXCLUDED
+        );
+        rootTree.push(...rootEntries);
       }
 
       const mtimes = await collectFileMtimes(rootTree);
@@ -135,6 +148,43 @@ export function registerFsRoutes(app: express.Express): void {
       });
     } catch (err: unknown) {
       handleRouteError(res, err, 500, 'Failed to list files');
+    }
+  });
+
+  app.get('/api/fs/asset', async (req, res) => {
+    try {
+      const targetPath = String(req.query.path || '');
+      if (!targetPath) {
+        res.status(400).json({ error: 'Missing path parameter' });
+        return;
+      }
+      const ext = path.extname(targetPath).toLowerCase();
+      const allowedImageExts = new Set([
+        '.png',
+        '.jpg',
+        '.jpeg',
+        '.gif',
+        '.webp',
+        '.svg',
+        '.bmp',
+        '.ico',
+      ]);
+      if (!allowedImageExts.has(ext)) {
+        res.status(403).json({ error: 'Unsupported asset file type' });
+        return;
+      }
+      const absPath = await resolveSafePath(targetPath);
+      const stat = await fs.stat(absPath);
+      if (!stat.isFile()) {
+        res.status(404).json({ error: 'Asset not found' });
+        return;
+      }
+      if (ext === '.svg') {
+        res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+      }
+      res.sendFile(absPath);
+    } catch (err: unknown) {
+      handleRouteError(res, err, 404, 'Failed to load asset');
     }
   });
 
@@ -166,6 +216,277 @@ export function registerFsRoutes(app: express.Express): void {
       });
     } catch (err: unknown) {
       handleRouteError(res, err, 500, 'Failed to read file');
+    }
+  });
+
+  const MAX_SEARCH_FILE_BYTES = 2 * 1024 * 1024; // 2MB
+  const BINARY_EXTENSIONS = new Set([
+    '.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.ico', '.svg',
+    '.pdf', '.zip', '.tar', '.gz', '.7z', '.rar',
+    '.mp3', '.wav', '.ogg', '.mp4', '.webm', '.mov',
+    '.woff', '.woff2', '.ttf', '.eot', '.otf',
+    '.exe', '.dll', '.so', '.dylib', '.bin', '.wasm', '.pyc', '.sqlite', '.db',
+  ]);
+
+  app.get('/api/fs/search', async (req, res) => {
+    try {
+      const rawQuery = typeof req.query.q === 'string' ? req.query.q : '';
+      if (!rawQuery.trim()) {
+        res.json({
+          query: rawQuery,
+          totalMatches: 0,
+          fileCount: 0,
+          truncated: false,
+          groups: [],
+        });
+        return;
+      }
+
+      const caseSensitive =
+        req.query.caseSensitive === 'true' || req.query.caseSensitive === '1';
+      const useRegex = req.query.regex === 'true' || req.query.regex === '1';
+      const parsedLimit = Number(req.query.limit);
+      const maxTotalMatches = Number.isFinite(parsedLimit)
+        ? Math.max(1, Math.min(500, Math.floor(parsedLimit)))
+        : 200;
+      const parsedPerFile = Number(req.query.perFileLimit);
+      const maxPerFileMatches = Number.isFinite(parsedPerFile)
+        ? Math.max(1, Math.min(50, Math.floor(parsedPerFile)))
+        : 20;
+
+      const flags = caseSensitive ? 'g' : 'gi';
+      const patternSource = useRegex
+        ? rawQuery
+        : rawQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+      let searchRegex: RegExp;
+      try {
+        searchRegex = new RegExp(patternSource, flags);
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : '请检查语法';
+        res.status(400).json({
+          error: `正则表达式语法无效：${message}`,
+          code: 'INVALID_REGEX',
+        });
+        return;
+      }
+
+      await reconcileHomeDirectoryWithMirror();
+
+      const homeChildren = await scanDirectory(HOME_DIR_PATH, `/${HOME_DIR_NAME}`, false);
+      const rootNodes: FileNode[] = [
+        {
+          name: HOME_DIR_NAME,
+          path: `/${HOME_DIR_NAME}`,
+          type: 'directory',
+          updatedAt: 0,
+          mtimeMs: 0,
+          size: 0,
+          children: homeChildren,
+        },
+      ];
+
+      if (!IS_PROD) {
+        const rootEntries = await scanDirectory(ACTIVE_WORKSPACE_ROOT, '', true);
+        for (const node of rootEntries) {
+          if (node.name !== HOME_DIR_NAME) {
+            rootNodes.push(node);
+          }
+        }
+      }
+
+      const candidateFiles: FileNode[] = [];
+      const collectFiles = (nodes: FileNode[]) => {
+        for (const node of nodes) {
+          if (node.name.startsWith('.')) continue;
+          if (node.type === 'directory') {
+            if (node.children) collectFiles(node.children);
+          } else if (node.type === 'file') {
+            const ext = path.extname(node.name).toLowerCase();
+            if (BINARY_EXTENSIONS.has(ext)) continue;
+            if (node.size > MAX_SEARCH_FILE_BYTES) continue;
+            candidateFiles.push(node);
+          }
+        }
+      };
+      collectFiles(rootNodes);
+
+      interface ServerSearchMatch {
+        line: number;
+        column: number;
+        offset: number;
+        length: number;
+        snippet: string;
+        matchStartInSnippet: number;
+        matchLengthInSnippet: number;
+      }
+
+      interface ServerSearchGroup {
+        path: string;
+        name: string;
+        matches: ServerSearchMatch[];
+      }
+
+      const groups: ServerSearchGroup[] = [];
+      let totalMatches = 0;
+      let truncated = false;
+
+      const buildSnippet = (
+        lineText: string,
+        colIdx: number,
+        matchLen: number
+      ): { snippet: string; matchStartInSnippet: number; matchLengthInSnippet: number } => {
+        const maxLen = 140;
+        const clampedMatchLen = Math.max(1, Math.min(matchLen, lineText.length - colIdx));
+        if (lineText.length <= maxLen) {
+          return {
+            snippet: lineText,
+            matchStartInSnippet: colIdx,
+            matchLengthInSnippet: clampedMatchLen,
+          };
+        }
+        const contextBefore = 42;
+        const sliceStart = Math.max(0, colIdx - contextBefore);
+        const sliceEnd = Math.min(lineText.length, sliceStart + maxLen);
+        const prefix = sliceStart > 0 ? '…' : '';
+        const suffix = sliceEnd < lineText.length ? '…' : '';
+        const body = lineText.slice(sliceStart, sliceEnd);
+        const startInSnippet = prefix.length + (colIdx - sliceStart);
+        const lenInSnippet = Math.min(clampedMatchLen, body.length - (colIdx - sliceStart));
+        return {
+          snippet: `${prefix}${body}${suffix}`,
+          matchStartInSnippet: startInSnippet,
+          matchLengthInSnippet: Math.max(1, lenInSnippet),
+        };
+      };
+
+      for (let fIdx = 0; fIdx < candidateFiles.length; fIdx++) {
+        if (totalMatches >= maxTotalMatches) {
+          truncated = true;
+          break;
+        }
+        if (fIdx > 0 && fIdx % 12 === 0) {
+          await new Promise<void>((resolve) => setImmediate(resolve));
+        }
+
+        const fileNode = candidateFiles[fIdx];
+        let absPath: string;
+        let vPath: string;
+        try {
+          absPath = await resolveSafePath(fileNode.path);
+          vPath = toCanonicalVirtualPath(absPath);
+        } catch {
+          continue;
+        }
+
+        let content: string;
+        const mirrorContent = getMirrorFileContent(vPath);
+        if (mirrorContent !== undefined) {
+          if (Buffer.byteLength(mirrorContent, 'utf-8') > MAX_SEARCH_FILE_BYTES) continue;
+          if (mirrorContent.slice(0, 8192).includes('\0')) continue;
+          content = mirrorContent;
+        } else {
+          try {
+            const st = await fs.stat(absPath);
+            if (!st.isFile() || st.size > MAX_SEARCH_FILE_BYTES) continue;
+            const buf = await fs.readFile(absPath);
+            const probeLen = Math.min(buf.length, 8192);
+            let hasNull = false;
+            for (let i = 0; i < probeLen; i++) {
+              if (buf[i] === 0) {
+                hasNull = true;
+                break;
+              }
+            }
+            if (hasNull) continue;
+            content = buf.toString('utf-8');
+          } catch {
+            continue;
+          }
+        }
+
+        searchRegex.lastIndex = 0;
+        const fileMatches: ServerSearchMatch[] = [];
+        let lineNum = 1;
+        let lineStartOffset = 0;
+        let m: RegExpExecArray | null;
+
+        while ((m = searchRegex.exec(content)) !== null) {
+          if (m[0].length === 0) {
+            searchRegex.lastIndex += 1;
+            if (searchRegex.lastIndex > content.length) break;
+            continue;
+          }
+
+          const matchOffset = m.index;
+          while (lineStartOffset < matchOffset) {
+            const nextNl = content.indexOf('\n', lineStartOffset);
+            if (nextNl !== -1 && nextNl < matchOffset) {
+              lineNum += 1;
+              lineStartOffset = nextNl + 1;
+            } else {
+              break;
+            }
+          }
+
+          const lineEndIdx = content.indexOf('\n', lineStartOffset);
+          const rawLine =
+            lineEndIdx === -1
+              ? content.slice(lineStartOffset)
+              : content.slice(lineStartOffset, lineEndIdx);
+          const cleanLine = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
+          const colIdx = Math.max(0, matchOffset - lineStartOffset);
+          const firstLineMatchLen = m[0].includes('\n')
+            ? m[0].indexOf('\n')
+            : m[0].length;
+          const { snippet, matchStartInSnippet, matchLengthInSnippet } = buildSnippet(
+            cleanLine,
+            colIdx,
+            firstLineMatchLen
+          );
+
+          fileMatches.push({
+            line: lineNum,
+            column: colIdx + 1,
+            offset: matchOffset,
+            length: m[0].length,
+            snippet,
+            matchStartInSnippet,
+            matchLengthInSnippet,
+          });
+          totalMatches += 1;
+
+          if (fileMatches.length >= maxPerFileMatches) {
+            if (searchRegex.exec(content) !== null) {
+              truncated = true;
+            }
+            break;
+          }
+          if (totalMatches >= maxTotalMatches) {
+            truncated = true;
+            break;
+          }
+        }
+
+        if (fileMatches.length > 0) {
+          groups.push({
+            path: vPath,
+            name: fileNode.name,
+            matches: fileMatches,
+          });
+        }
+      }
+
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+      res.json({
+        query: rawQuery,
+        totalMatches,
+        fileCount: groups.length,
+        truncated,
+        groups,
+      });
+    } catch (err: unknown) {
+      handleRouteError(res, err, 500, 'Full-text search failed');
     }
   });
 

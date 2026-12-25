@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react';
 import { motion, AnimatePresence, Reorder } from 'motion/react';
+import { usePrefersReducedMotion } from '../contexts/MotionConfigContext';
 import {
   Folder,
   FolderOpen,
@@ -45,6 +46,7 @@ import {
   HubBlock,
   FontStyleId,
   ColorPresetId,
+  ThemeMode,
   HubSubView,
   AnimPresetId,
   PageTransitionStyleId,
@@ -55,8 +57,13 @@ import {
   QuoteBlockStyleId,
   TableColumnAlign,
   CaretStyleId,
+  SplitViewMode,
   SemanticPalette,
+  CommandPaletteMode,
+  PendingLocationJump,
 } from '../types/editor';
+import { computeHiddenLineSet } from '../utils/richBlockHelpers';
+import type { LightboxImageState } from '../components/RichMediaBlocks';
 import {
   GEMINI_HUB_PATH,
   MAC_SPRING,
@@ -65,6 +72,7 @@ import {
   PAIR_MAP,
 } from '../constants/themes';
 import { getActivePalette, getFontClass } from '../theme';
+import { runThemeTransition, type ThemeTransitionOrigin } from '../utils/themeTransition';
 import { playKeySound, resetKeySoundTimer } from '../utils/soundEngine';
 import {
   stripMarkdownSyntax,
@@ -111,6 +119,7 @@ import {
   ServerWorkspaceProvider,
   WorkspaceDescriptor,
   WorkspaceProvider,
+  getWorkspaceSessionStorageKey,
   loadRecentWorkspaces,
   readWorkspaceJson,
   readWorkspaceString,
@@ -256,10 +265,113 @@ export function useEditorStateAndPrefs() {
     }
     return { ...DEFAULT_AUTO_PAIR_RULES };
   });
-  const [darkMode, setDarkMode] = useState<boolean>(() => {
-    const v = localStorage.getItem('teriri_dark_mode');
-    return v ? v === 'true' : true;
+  const [themeMode, setThemeModeState] = useState<ThemeMode>(() => {
+    try {
+      const savedMode = localStorage.getItem('teriri_theme_mode');
+      if (savedMode === 'dark' || savedMode === 'light' || savedMode === 'system') {
+        return savedMode;
+      }
+      const legacyDark = localStorage.getItem('teriri_dark_mode');
+      if (legacyDark !== null) {
+        return legacyDark === 'true' ? 'dark' : 'light';
+      }
+    } catch {
+      // ignore storage access errors
+    }
+    return 'dark';
   });
+  const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(() => {
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      return window.matchMedia('(prefers-color-scheme: dark)').matches;
+    }
+    return true;
+  });
+  const darkMode = themeMode === 'system' ? systemPrefersDark : themeMode === 'dark';
+  const themeModeRef = useRef<ThemeMode>(themeMode);
+  themeModeRef.current = themeMode;
+  const darkModeRef = useRef<boolean>(darkMode);
+  darkModeRef.current = darkMode;
+  const systemPrefersDarkRef = useRef<boolean>(systemPrefersDark);
+  systemPrefersDarkRef.current = systemPrefersDark;
+
+  const syncDocumentThemeClass = useCallback((isDark: boolean) => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.classList.toggle('light-mode', !isDark);
+    document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
+  }, []);
+
+  useLayoutEffect(() => {
+    syncDocumentThemeClass(darkMode);
+  }, [darkMode, syncDocumentThemeClass]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return;
+    }
+    const mql = window.matchMedia('(prefers-color-scheme: dark)');
+    let rafId: number | null = null;
+    const handleSystemThemeChange = (e: MediaQueryListEvent) => {
+      const nextSystemDark = e.matches;
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      if (themeModeRef.current === 'system' && nextSystemDark !== darkModeRef.current) {
+        rafId = window.requestAnimationFrame(() => {
+          rafId = null;
+          runThemeTransition(() => {
+            setSystemPrefersDark(nextSystemDark);
+            syncDocumentThemeClass(nextSystemDark);
+          });
+        });
+      } else {
+        setSystemPrefersDark(nextSystemDark);
+      }
+    };
+    const cleanup = () => {
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+    };
+    if (typeof mql.addEventListener === 'function') {
+      mql.addEventListener('change', handleSystemThemeChange);
+      return () => {
+        cleanup();
+        mql.removeEventListener('change', handleSystemThemeChange);
+      };
+    }
+    mql.addListener(handleSystemThemeChange);
+    return () => {
+      cleanup();
+      mql.removeListener(handleSystemThemeChange);
+    };
+  }, [syncDocumentThemeClass]);
+
+  const handleThemeModeChange = useCallback(
+    (nextMode: ThemeMode, origin?: ThemeTransitionOrigin) => {
+      const nextEffectiveDark =
+        nextMode === 'system' ? systemPrefersDarkRef.current : nextMode === 'dark';
+      if (nextEffectiveDark === darkModeRef.current) {
+        setThemeModeState(nextMode);
+        return;
+      }
+      runThemeTransition(() => {
+        setThemeModeState(nextMode);
+        syncDocumentThemeClass(nextEffectiveDark);
+      }, origin);
+    },
+    [syncDocumentThemeClass]
+  );
+
+  const setDarkMode: React.Dispatch<React.SetStateAction<boolean>> = useCallback(
+    (value) => {
+      const nextDark =
+        typeof value === 'function' ? value(darkModeRef.current) : value;
+      handleThemeModeChange(nextDark ? 'dark' : 'light');
+    },
+    [handleThemeModeChange]
+  );
 
   // Comprehensive Animation Engine Settings
   const [animPreset, setAnimPreset] = useState<AnimPresetId>(() => {
@@ -356,6 +468,22 @@ export function useEditorStateAndPrefs() {
   const [splitViewPath, setSplitViewPath] = useState<string>(() => {
     return localStorage.getItem('teriri_split_view_path') || GEMINI_HUB_PATH;
   });
+  const [splitViewMode, setSplitViewMode] = useState<SplitViewMode>(() => {
+    const v = localStorage.getItem('teriri_split_view_mode');
+    return v === 'reference' ? 'reference' : 'live-preview';
+  });
+  const [splitViewWidthPct, setSplitViewWidthPct] = useState<number>(() => {
+    const raw = Number(localStorage.getItem('teriri_split_view_width_pct'));
+    if (Number.isFinite(raw) && raw >= 25 && raw <= 65) return raw;
+    return 44;
+  });
+  const [focusMode, setFocusMode] = useState<boolean>(false);
+  const [focusTopBarRevealed, setFocusTopBarRevealed] = useState<boolean>(false);
+  const [collapsedHeadingsByDoc, setCollapsedHeadingsByDoc] = useState<Record<string, number[]>>(
+    {}
+  );
+  const [activeTagFilter, setActiveTagFilter] = useState<string | null>(null);
+  const [lightboxImage, setLightboxImage] = useState<LightboxImageState | null>(null);
   const [expCleanCopy, setExpCleanCopy] = useState<boolean>(() => {
     return localStorage.getItem('teriri_exp_clean_copy') === 'true';
   });
@@ -439,6 +567,21 @@ export function useEditorStateAndPrefs() {
   const [findOpen, setFindOpen] = useState<boolean>(false);
   const [replaceOpen, setReplaceOpen] = useState<boolean>(false);
   const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState<boolean>(false);
+  const [commandPaletteMode, setCommandPaletteMode] = useState<CommandPaletteMode>('files');
+  const [recentFilePaths, setRecentFilePaths] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('teriri_recent_files_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed.filter((x) => typeof x === 'string');
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  });
+  const [pendingLocationJump, setPendingLocationJump] = useState<PendingLocationJump | null>(null);
 
   // Cursor & Selection metrics
   const [cursorLine, setCursorLine] = useState<number>(1);
@@ -489,6 +632,11 @@ export function useEditorStateAndPrefs() {
     left: number;
     top: number;
   } | null>(null);
+  const [undoSpotlight, setUndoSpotlight] = useState<{
+    id: number;
+    top: number;
+    height: number;
+  } | null>(null);
 
   // Find / Replace inputs
   const [findQuery, setFindQuery] = useState<string>('');
@@ -525,6 +673,23 @@ export function useEditorStateAndPrefs() {
   const gutterRef = useRef<HTMLDivElement | null>(null);
   const editorScrollRef = useRef<HTMLDivElement | null>(null);
   const readableScrollRef = useRef<HTMLDivElement | null>(null);
+  const splitScrollRef = useRef<HTMLDivElement | null>(null);
+  const scrollSyncLockRef = useRef<{ source: 'editor' | 'split' | null; timer: number | null }>({
+    source: null,
+    timer: null,
+  });
+  const readingProgressFillRef = useRef<HTMLDivElement | null>(null);
+  const updateReadingProgress = useCallback((scrollEl: HTMLElement | null) => {
+    const fillEl = readingProgressFillRef.current;
+    if (!fillEl) return;
+    if (!scrollEl) {
+      fillEl.style.transform = 'scaleX(0)';
+      return;
+    }
+    const maxScroll = scrollEl.scrollHeight - scrollEl.clientHeight;
+    const ratio = maxScroll <= 2 ? 1 : Math.max(0, Math.min(1, scrollEl.scrollTop / maxScroll));
+    fillEl.style.transform = `scaleX(${ratio.toFixed(4)})`;
+  }, []);
   const hubStreamScrollRef = useRef<HTMLDivElement | null>(null);
   const saveTimerRef = useRef<number | null>(null);
   const scrollTimerRef = useRef<number | null>(null);
@@ -656,9 +821,12 @@ export function useEditorStateAndPrefs() {
   } | null>(null);
   const pendingTypingCaretSyncRef = useRef<boolean>(false);
 
-  // Dynamic Framer Motion transition objects derived from user settings
+  const prefersReducedMotion = usePrefersReducedMotion();
+  const reducedMotion = animPreset === 'minimal' || prefersReducedMotion;
+
+  // Dynamic Framer Motion transition objects derived from user settings & OS reduced-motion preference
   const uiSpring = useMemo(() => {
-    if (animPreset === 'minimal') {
+    if (reducedMotion) {
       return { type: 'tween' as const, duration: 0.01 };
     }
     if (animPreset === 'smooth') {
@@ -682,10 +850,10 @@ export function useEditorStateAndPrefs() {
       damping: animDamping,
       mass: Number((0.4 * animDurationScale).toFixed(2)),
     };
-  }, [animPreset, animStiffness, animDamping, animDurationScale]);
+  }, [reducedMotion, animPreset, animStiffness, animDamping, animDurationScale]);
 
   const uiPopoverTransition = useMemo(() => {
-    if (animPreset === 'minimal') {
+    if (reducedMotion) {
       return { type: 'tween' as const, duration: 0.01 };
     }
     return {
@@ -693,15 +861,23 @@ export function useEditorStateAndPrefs() {
       ease: [0.16, 1, 0.3, 1] as [number, number, number, number],
       duration: Number((0.12 * animDurationScale).toFixed(3)),
     };
-  }, [animPreset, animDurationScale]);
+  }, [reducedMotion, animDurationScale]);
 
   const pageTransitionVariants = useMemo(() => {
-    const dur = animPreset === 'minimal' ? 0.01 : Number((0.16 * animDurationScale).toFixed(3));
+    const dur = reducedMotion ? 0.01 : Number((0.16 * animDurationScale).toFixed(3));
     const trans =
-      animPreset === 'spring'
+      !reducedMotion && animPreset === 'spring'
         ? { type: 'spring' as const, stiffness: animStiffness, damping: animDamping, mass: 0.42 }
         : { type: 'tween' as const, duration: dur, ease: [0.22, 1, 0.36, 1] as [number, number, number, number] };
 
+    if (reducedMotion) {
+      return {
+        initial: { opacity: 0, scale: 1, y: 0, filter: 'blur(0px)' },
+        animate: { opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' },
+        exit: { opacity: 0, scale: 1, y: 0, filter: 'blur(0px)' },
+        transition: trans,
+      };
+    }
     if (pageTransitionStyle === 'scale') {
       return {
         initial: { opacity: 0, scale: 0.965, y: 0, filter: 'blur(0px)' },
@@ -733,13 +909,12 @@ export function useEditorStateAndPrefs() {
       exit: { opacity: 0, y: -6, scale: 0.995, filter: 'blur(0px)' },
       transition: trans,
     };
-  }, [animPreset, animStiffness, animDamping, animDurationScale, pageTransitionStyle]);
+  }, [reducedMotion, animPreset, animStiffness, animDamping, animDurationScale, pageTransitionStyle]);
 
   // Sync CSS custom properties for Live Markdown syntax collapse animation
   useEffect(() => {
     const root = document.documentElement;
-    const morphMs =
-      animPreset === 'minimal' ? 0 : Math.round(160 * animDurationScale);
+    const morphMs = reducedMotion ? 0 : Math.round(160 * animDurationScale);
     root.style.setProperty('--md-morph-ms', `${morphMs}ms`);
     root.style.setProperty(
       '--md-morph-ease',
@@ -749,7 +924,7 @@ export function useEditorStateAndPrefs() {
       '--md-collapse-scale',
       mdCollapseStyle === 'scale' ? '0' : '0.88'
     );
-  }, [animPreset, animDurationScale, mdCollapseStyle]);
+  }, [reducedMotion, animDurationScale, mdCollapseStyle]);
 
   // Currently active document (either the special Gemini Hub file when in Hub mode, or the active note tab)
   const currentDoc = useMemo(() => {
@@ -947,6 +1122,16 @@ export function useEditorStateAndPrefs() {
   const docBlockMetaRef = useRef(docBlockMeta);
   docBlockMetaRef.current = docBlockMeta;
 
+  const currentCollapsedHeadingSet = useMemo(() => {
+    const list = currentDoc?.path ? collapsedHeadingsByDoc[currentDoc.path] : undefined;
+    return new Set<number>(list || []);
+  }, [currentDoc?.path, collapsedHeadingsByDoc]);
+
+  const currentHiddenLineSet = useMemo(
+    () => computeHiddenLineSet(docBlockMeta.headingSections, currentCollapsedHeadingSet),
+    [docBlockMeta.headingSections, currentCollapsedHeadingSet]
+  );
+
   // Precomputed O(1)/O(log N) Vertical Line Height & Cumulative Y-Offset Index (Float32Array / Float64Array):
   // Enables true DOM windowing (~160 lines in <pre> with exact top/bottom spacers) and zero-DOM-read scroll mapping!
   const docLayoutHeights = useMemo(() => {
@@ -963,6 +1148,10 @@ export function useEditorStateAndPrefs() {
     let yAcc = 0;
     for (let i = 0; i < count; i++) {
       lineTopOffsets[i] = yAcc;
+      if (currentHiddenLineSet.has(i)) {
+        lineHeights[i] = 0;
+        continue;
+      }
       const s = lines[i];
       let rows = 1;
       if (wordWrap && s.length > lineEmCapacity) {
@@ -1010,6 +1199,7 @@ export function useEditorStateAndPrefs() {
     docLineIndex.lines,
     docBlockMeta.isFenceLineFlags,
     docBlockMeta.inCodeFlags,
+    currentHiddenLineSet,
     exactLineHeightPx,
     exactCodeLineHeightPx,
     fontSize,
@@ -1019,7 +1209,7 @@ export function useEditorStateAndPrefs() {
   const docLayoutHeightsRef = useRef(docLayoutHeights);
   docLayoutHeightsRef.current = docLayoutHeights;
 
-  // O(1) lookup for a rendered line's DOM node inside <pre>, accounting for optional top virtual spacer
+  // O(1) lookup for a rendered line's DOM node inside <pre>, accounting for optional top virtual spacer & collapsed sections
   const getLineDomElement = useCallback(
     (pre: HTMLPreElement | null, lineIdx: number): HTMLElement | null => {
       if (!pre || pre.children.length === 0 || lineIdx < 0) return null;
@@ -1028,20 +1218,19 @@ export function useEditorStateAndPrefs() {
       if (firstEl.getAttribute('data-virtual-spacer') === 'top') {
         const startLine = Number(firstEl.getAttribute('data-start-line') || 0);
         const domIdx = 1 + (lineIdx - startLine);
-        if (domIdx < 1 || domIdx >= pre.children.length) return null;
-        const candidate = pre.children[domIdx] as HTMLElement | undefined;
-        if (candidate && Number(candidate.getAttribute('data-line-idx')) === lineIdx) {
-          return candidate;
+        if (domIdx >= 1 && domIdx < pre.children.length) {
+          const candidate = pre.children[domIdx] as HTMLElement | undefined;
+          if (candidate && Number(candidate.getAttribute('data-line-idx')) === lineIdx) {
+            return candidate;
+          }
         }
-        return null;
-      }
-      if (lineIdx < pre.children.length) {
+      } else if (lineIdx < pre.children.length) {
         const candidate = pre.children[lineIdx] as HTMLElement | undefined;
         if (candidate && Number(candidate.getAttribute('data-line-idx')) === lineIdx) {
           return candidate;
         }
       }
-      return null;
+      return pre.querySelector<HTMLElement>(`[data-line-idx="${lineIdx}"]`);
     },
     []
   );
@@ -1088,207 +1277,269 @@ export function useEditorStateAndPrefs() {
     }
   }, [regularFilesList, targetTaskFile]);
 
-  // Persist all preferences & workspace state to localStorage so preview never resets!
-  useEffect(() => {
-    localStorage.setItem('teriri_font_size', String(fontSize));
-  }, [fontSize]);
-  useEffect(() => {
-    localStorage.setItem('teriri_line_height', String(lineHeight));
-  }, [lineHeight]);
-  useEffect(() => {
-    localStorage.setItem('teriri_code_line_height', String(codeBlockLineHeight));
-  }, [codeBlockLineHeight]);
-  useEffect(() => {
-    localStorage.setItem('teriri_font_style', fontStyle);
-  }, [fontStyle]);
-  useEffect(() => {
-    localStorage.setItem('teriri_color_preset', colorPreset);
-  }, [colorPreset]);
-  useEffect(() => {
-    localStorage.setItem('teriri_show_lines', String(showLineNumbers));
-  }, [showLineNumbers]);
-  useEffect(() => {
-    localStorage.setItem('teriri_zen_width', String(zenWidth));
-  }, [zenWidth]);
-  useEffect(() => {
-    localStorage.setItem('teriri_outline_rail', String(showOutlineRail));
-  }, [showOutlineRail]);
-  useEffect(() => {
-    localStorage.setItem('teriri_live_md', String(liveMarkdown));
-  }, [liveMarkdown]);
-  useEffect(() => {
-    localStorage.setItem('teriri_readable_md', String(readableMdMode));
-  }, [readableMdMode]);
-  useEffect(() => {
-    localStorage.setItem('teriri_is_gemini_hub', String(isGeminiHubMode));
-  }, [isGeminiHubMode]);
-  useEffect(() => {
-    localStorage.setItem('teriri_hub_sub_view', hubSubView);
-  }, [hubSubView]);
-  useEffect(() => {
-    if (hydratedWorkspaceIdRef.current !== activeWorkspace.id) return;
-    if (activeTabPath) {
-      writeWorkspaceString(activeWorkspace.id, 'active_tab_path', activeTabPath);
+  const safeSetStorageItem = useCallback((key: string, value: string): boolean => {
+    try {
+      localStorage.setItem(key, value);
+      return true;
+    } catch {
+      return false;
     }
-  }, [activeTabPath, activeWorkspace.id]);
+  }, []);
+
+  const safeGetStorageItem = useCallback((key: string): string | null => {
+    try {
+      return localStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  }, []);
+
+  // On-demand Noto Serif SC stylesheet injection (PR #20)
+  useEffect(() => {
+    if (
+      fontStyle === 'serif' &&
+      typeof document !== 'undefined' &&
+      !document.getElementById('teriri-noto-serif-sc-font')
+    ) {
+      const link = document.createElement('link');
+      link.id = 'teriri-noto-serif-sc-font';
+      link.rel = 'stylesheet';
+      link.href =
+        'https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;500;600&display=swap';
+      document.head.appendChild(link);
+    }
+  }, [fontStyle]);
+
   const openTabPathsSig = useMemo(
     () => (tabs.length > 0 ? JSON.stringify(tabs.map((t) => t.path)) : ''),
     [tabs]
   );
+
+  // Centralized diff-based persistence for all preferences & workspace state (skips redundant mount writes + quota-safe)
+  const lastPersistedPrefsRef = useRef<Map<string, string>>(new Map());
+  const hasInitializedPrefsRef = useRef<boolean>(false);
+
   useEffect(() => {
-    if (hydratedWorkspaceIdRef.current !== activeWorkspace.id) return;
-    if (openTabPathsSig) {
-      writeWorkspaceString(activeWorkspace.id, 'open_tab_paths', openTabPathsSig);
+    const entries: Array<[string, string]> = [
+      ['teriri_font_size', String(fontSize)],
+      ['teriri_line_height', String(lineHeight)],
+      ['teriri_code_line_height', String(codeBlockLineHeight)],
+      ['teriri_font_style', fontStyle],
+      ['teriri_color_preset', colorPreset],
+      ['teriri_show_lines', String(showLineNumbers)],
+      ['teriri_zen_width', String(zenWidth)],
+      ['teriri_outline_rail', String(showOutlineRail)],
+      ['teriri_live_md', String(liveMarkdown)],
+      ['teriri_readable_md', String(readableMdMode)],
+      ['teriri_is_gemini_hub', String(isGeminiHubMode)],
+      ['teriri_hub_sub_view', hubSubView],
+      ['teriri_quick_mode', quickModeType],
+      ['teriri_target_task_file', targetTaskFile],
+      ['teriri_explorer_pinned', String(explorerPinned)],
+      ['teriri_outline_pinned', String(outlinePinned)],
+      ['teriri_auto_pair', String(autoPair)],
+      ['teriri_auto_pair_rules', JSON.stringify(autoPairRules)],
+      ['teriri_theme_mode', themeMode],
+      ['teriri_dark_mode', String(darkMode)],
+      ['teriri_split_view_mode', splitViewMode],
+      ['teriri_split_view_width_pct', String(Math.round(splitViewWidthPct))],
+      ['teriri_anim_preset', animPreset],
+      ['teriri_anim_stiffness', String(animStiffness)],
+      ['teriri_anim_damping', String(animDamping)],
+      ['teriri_anim_duration_scale', String(animDurationScale)],
+      ['teriri_page_trans_style', pageTransitionStyle],
+      ['teriri_md_collapse_style', mdCollapseStyle],
+      ['teriri_table_visual_style', tableVisualStyle],
+      ['teriri_code_block_style', codeBlockStyle],
+      ['teriri_code_block_indent', String(codeBlockIndent)],
+      ['teriri_quote_block_style', quoteBlockStyle],
+      ['teriri_exp_typewriter', String(expTypewriterScroll)],
+      ['teriri_exp_focus_dim', String(expFocusDimming)],
+      ['teriri_exp_key_sound', String(expKeySound)],
+      ['teriri_key_sound_profile', keySoundProfile],
+      ['teriri_key_sound_volume', String(keySoundVolume)],
+      ['teriri_exp_selection_bar', String(expSelectionBar)],
+      ['teriri_exp_smart_paste', String(expSmartPaste)],
+      ['teriri_exp_split_view', String(expSplitView)],
+      ['teriri_exp_push_anim', String(expPushAnim)],
+      ['teriri_push_anim_typing', String(pushAnimTyping)],
+      ['teriri_push_anim_delete', String(pushAnimDelete)],
+      ['teriri_push_anim_vertical', String(pushAnimVertical)],
+      ['teriri_push_anim_indent', String(pushAnimIndent)],
+      ['teriri_push_anim_scale', String(pushAnimScale)],
+      ['teriri_push_anim_bounce', String(pushAnimBounce)],
+      ['teriri_split_view_path', splitViewPath],
+      ['teriri_exp_clean_copy', String(expCleanCopy)],
+      ['teriri_exp_slash_cmd', String(expSlashCommand)],
+      ['teriri_exp_inline_math', String(expInlineMath)],
+      ['teriri_exp_word_highlight', String(expWordHighlight)],
+      ['teriri_exp_url_open', String(expUrlQuickOpen)],
+      ['teriri_exp_table_align', String(expTableAlign)],
+      ['teriri_exp_cn_to_en_punct', String(expCnToEnPunctuation)],
+      ['teriri_cn_punct_rules', JSON.stringify(cnPunctuationRules)],
+      ['teriri_exp_smooth_caret', String(expSmoothCaret)],
+      ['teriri_caret_style', caretStyle],
+      ['teriri_exp_caret_trail', String(expCaretTrail)],
+      ['teriri_exp_caret_beacon', String(expCaretBeacon)],
+      ['teriri_pinned_quick_settings_v1', JSON.stringify(pinnedQuickSettingIds)],
+    ];
+
+    if (hydratedWorkspaceIdRef.current === activeWorkspace.id) {
+      entries.push([
+        getWorkspaceSessionStorageKey(activeWorkspace.id, 'expanded_dirs'),
+        JSON.stringify(expandedDirs),
+      ]);
+      if (activeTabPath) {
+        entries.push([
+          getWorkspaceSessionStorageKey(activeWorkspace.id, 'active_tab_path'),
+          activeTabPath,
+        ]);
+      }
+      if (openTabPathsSig) {
+        entries.push([
+          getWorkspaceSessionStorageKey(activeWorkspace.id, 'open_tab_paths'),
+          openTabPathsSig,
+        ]);
+      }
     }
-  }, [openTabPathsSig, activeWorkspace.id]);
+
+    const cache = lastPersistedPrefsRef.current;
+    if (!hasInitializedPrefsRef.current) {
+      hasInitializedPrefsRef.current = true;
+      if (
+        safeGetStorageItem('teriri_theme_mode') === null &&
+        safeGetStorageItem('teriri_dark_mode') !== null
+      ) {
+        safeSetStorageItem('teriri_theme_mode', themeMode);
+      }
+      for (const [key, value] of entries) {
+        cache.set(key, value);
+      }
+      return;
+    }
+
+    for (const [key, value] of entries) {
+      const prev = cache.get(key);
+      if (prev === value) continue;
+      if (prev === undefined && safeGetStorageItem(key) === value) {
+        cache.set(key, value);
+        continue;
+      }
+      safeSetStorageItem(key, value);
+      cache.set(key, value);
+    }
+  }, [
+    fontSize,
+    lineHeight,
+    codeBlockLineHeight,
+    fontStyle,
+    colorPreset,
+    showLineNumbers,
+    zenWidth,
+    showOutlineRail,
+    liveMarkdown,
+    readableMdMode,
+    isGeminiHubMode,
+    hubSubView,
+    activeWorkspace.id,
+    activeTabPath,
+    openTabPathsSig,
+    expandedDirs,
+    quickModeType,
+    targetTaskFile,
+    explorerPinned,
+    outlinePinned,
+    autoPair,
+    autoPairRules,
+    themeMode,
+    darkMode,
+    splitViewMode,
+    splitViewWidthPct,
+    animPreset,
+    animStiffness,
+    animDamping,
+    animDurationScale,
+    pageTransitionStyle,
+    mdCollapseStyle,
+    tableVisualStyle,
+    codeBlockStyle,
+    codeBlockIndent,
+    quoteBlockStyle,
+    expTypewriterScroll,
+    expFocusDimming,
+    expKeySound,
+    keySoundProfile,
+    keySoundVolume,
+    expSelectionBar,
+    expSmartPaste,
+    expSplitView,
+    expPushAnim,
+    pushAnimTyping,
+    pushAnimDelete,
+    pushAnimVertical,
+    pushAnimIndent,
+    pushAnimScale,
+    pushAnimBounce,
+    splitViewPath,
+    expCleanCopy,
+    expSlashCommand,
+    expInlineMath,
+    expWordHighlight,
+    expUrlQuickOpen,
+    expTableAlign,
+    expCnToEnPunctuation,
+    cnPunctuationRules,
+    expSmoothCaret,
+    caretStyle,
+    expCaretTrail,
+    expCaretBeacon,
+    pinnedQuickSettingIds,
+    safeGetStorageItem,
+    safeSetStorageItem,
+  ]);
+
+  // Debounced (~300ms) persistence for quickQuestionInput with unmount & pagehide flush
+  const quickQuestionDraftRef = useRef<string>(quickQuestionInput);
+  const lastPersistedQuickDraftRef = useRef<string>(quickQuestionInput);
+  const quickQuestionTimerRef = useRef<number | null>(null);
+
+  const flushQuickQuestionDraft = useCallback(() => {
+    if (quickQuestionTimerRef.current !== null) {
+      window.clearTimeout(quickQuestionTimerRef.current);
+      quickQuestionTimerRef.current = null;
+    }
+    const latest = quickQuestionDraftRef.current;
+    if (latest !== lastPersistedQuickDraftRef.current) {
+      safeSetStorageItem('teriri_quick_q_draft', latest);
+      lastPersistedQuickDraftRef.current = latest;
+    }
+  }, [safeSetStorageItem]);
+
   useEffect(() => {
-    if (hydratedWorkspaceIdRef.current !== activeWorkspace.id) return;
-    writeWorkspaceJson(activeWorkspace.id, 'expanded_dirs', expandedDirs);
-  }, [expandedDirs, activeWorkspace.id]);
+    quickQuestionDraftRef.current = quickQuestionInput;
+    if (quickQuestionInput === lastPersistedQuickDraftRef.current) return;
+    if (quickQuestionTimerRef.current !== null) {
+      window.clearTimeout(quickQuestionTimerRef.current);
+    }
+    quickQuestionTimerRef.current = window.setTimeout(() => {
+      quickQuestionTimerRef.current = null;
+      const latest = quickQuestionDraftRef.current;
+      if (latest !== lastPersistedQuickDraftRef.current) {
+        safeSetStorageItem('teriri_quick_q_draft', latest);
+        lastPersistedQuickDraftRef.current = latest;
+      }
+    }, 300);
+  }, [quickQuestionInput, safeSetStorageItem]);
   useEffect(() => {
-    localStorage.setItem('teriri_quick_q_draft', quickQuestionInput);
-  }, [quickQuestionInput]);
-  useEffect(() => {
-    localStorage.setItem('teriri_quick_mode', quickModeType);
-  }, [quickModeType]);
-  useEffect(() => {
-    localStorage.setItem('teriri_target_task_file', targetTaskFile);
-  }, [targetTaskFile]);
-  useEffect(() => {
-    localStorage.setItem('teriri_explorer_pinned', String(explorerPinned));
-  }, [explorerPinned]);
-  useEffect(() => {
-    localStorage.setItem('teriri_outline_pinned', String(outlinePinned));
-  }, [outlinePinned]);
-  useEffect(() => {
-    localStorage.setItem('teriri_auto_pair', String(autoPair));
-  }, [autoPair]);
-  useEffect(() => {
-    localStorage.setItem('teriri_auto_pair_rules', JSON.stringify(autoPairRules));
-  }, [autoPairRules]);
-  useEffect(() => {
-    localStorage.setItem('teriri_dark_mode', String(darkMode));
-  }, [darkMode]);
-  useEffect(() => {
-    localStorage.setItem('teriri_anim_preset', animPreset);
-  }, [animPreset]);
-  useEffect(() => {
-    localStorage.setItem('teriri_anim_stiffness', String(animStiffness));
-  }, [animStiffness]);
-  useEffect(() => {
-    localStorage.setItem('teriri_anim_damping', String(animDamping));
-  }, [animDamping]);
-  useEffect(() => {
-    localStorage.setItem('teriri_anim_duration_scale', String(animDurationScale));
-  }, [animDurationScale]);
-  useEffect(() => {
-    localStorage.setItem('teriri_page_trans_style', pageTransitionStyle);
-  }, [pageTransitionStyle]);
-  useEffect(() => {
-    localStorage.setItem('teriri_md_collapse_style', mdCollapseStyle);
-  }, [mdCollapseStyle]);
-  useEffect(() => {
-    localStorage.setItem('teriri_table_visual_style', tableVisualStyle);
-  }, [tableVisualStyle]);
-  useEffect(() => {
-    localStorage.setItem('teriri_code_block_style', codeBlockStyle);
-  }, [codeBlockStyle]);
-  useEffect(() => {
-    localStorage.setItem('teriri_code_block_indent', String(codeBlockIndent));
-  }, [codeBlockIndent]);
-  useEffect(() => {
-    localStorage.setItem('teriri_quote_block_style', quoteBlockStyle);
-  }, [quoteBlockStyle]);
-  useEffect(() => {
-    localStorage.setItem('teriri_exp_typewriter', String(expTypewriterScroll));
-  }, [expTypewriterScroll]);
-  useEffect(() => {
-    localStorage.setItem('teriri_exp_focus_dim', String(expFocusDimming));
-  }, [expFocusDimming]);
-  useEffect(() => {
-    localStorage.setItem('teriri_exp_key_sound', String(expKeySound));
-  }, [expKeySound]);
-  useEffect(() => {
-    localStorage.setItem('teriri_key_sound_profile', keySoundProfile);
-  }, [keySoundProfile]);
-  useEffect(() => {
-    localStorage.setItem('teriri_key_sound_volume', String(keySoundVolume));
-  }, [keySoundVolume]);
-  useEffect(() => {
-    localStorage.setItem('teriri_exp_selection_bar', String(expSelectionBar));
-  }, [expSelectionBar]);
-  useEffect(() => {
-    localStorage.setItem('teriri_exp_smart_paste', String(expSmartPaste));
-  }, [expSmartPaste]);
-  useEffect(() => {
-    localStorage.setItem('teriri_exp_split_view', String(expSplitView));
-  }, [expSplitView]);
-  useEffect(() => {
-    localStorage.setItem('teriri_exp_push_anim', String(expPushAnim));
-  }, [expPushAnim]);
-  useEffect(() => {
-    localStorage.setItem('teriri_push_anim_typing', String(pushAnimTyping));
-  }, [pushAnimTyping]);
-  useEffect(() => {
-    localStorage.setItem('teriri_push_anim_delete', String(pushAnimDelete));
-  }, [pushAnimDelete]);
-  useEffect(() => {
-    localStorage.setItem('teriri_push_anim_vertical', String(pushAnimVertical));
-  }, [pushAnimVertical]);
-  useEffect(() => {
-    localStorage.setItem('teriri_push_anim_indent', String(pushAnimIndent));
-  }, [pushAnimIndent]);
-  useEffect(() => {
-    localStorage.setItem('teriri_push_anim_scale', String(pushAnimScale));
-  }, [pushAnimScale]);
-  useEffect(() => {
-    localStorage.setItem('teriri_push_anim_bounce', String(pushAnimBounce));
-  }, [pushAnimBounce]);
-  useEffect(() => {
-    localStorage.setItem('teriri_split_view_path', splitViewPath);
-  }, [splitViewPath]);
-  useEffect(() => {
-    localStorage.setItem('teriri_exp_clean_copy', String(expCleanCopy));
-  }, [expCleanCopy]);
-  useEffect(() => {
-    localStorage.setItem('teriri_exp_slash_cmd', String(expSlashCommand));
-  }, [expSlashCommand]);
-  useEffect(() => {
-    localStorage.setItem('teriri_exp_inline_math', String(expInlineMath));
-  }, [expInlineMath]);
-  useEffect(() => {
-    localStorage.setItem('teriri_exp_word_highlight', String(expWordHighlight));
-  }, [expWordHighlight]);
-  useEffect(() => {
-    localStorage.setItem('teriri_exp_url_open', String(expUrlQuickOpen));
-  }, [expUrlQuickOpen]);
-  useEffect(() => {
-    localStorage.setItem('teriri_exp_table_align', String(expTableAlign));
-  }, [expTableAlign]);
-  useEffect(() => {
-    localStorage.setItem('teriri_exp_cn_to_en_punct', String(expCnToEnPunctuation));
-  }, [expCnToEnPunctuation]);
-  useEffect(() => {
-    localStorage.setItem('teriri_cn_punct_rules', JSON.stringify(cnPunctuationRules));
-  }, [cnPunctuationRules]);
-  useEffect(() => {
-    localStorage.setItem('teriri_exp_smooth_caret', String(expSmoothCaret));
-  }, [expSmoothCaret]);
-  useEffect(() => {
-    localStorage.setItem('teriri_caret_style', caretStyle);
-  }, [caretStyle]);
-  useEffect(() => {
-    localStorage.setItem('teriri_exp_caret_trail', String(expCaretTrail));
-  }, [expCaretTrail]);
-  useEffect(() => {
-    localStorage.setItem('teriri_exp_caret_beacon', String(expCaretBeacon));
-  }, [expCaretBeacon]);
-  useEffect(() => {
-    localStorage.setItem(
-      'teriri_pinned_quick_settings_v1',
-      JSON.stringify(pinnedQuickSettingIds)
-    );
-  }, [pinnedQuickSettingIds]);
+    const handlePageHide = () => {
+      flushQuickQuestionDraft();
+    };
+    window.addEventListener('pagehide', handlePageHide);
+    return () => {
+      window.removeEventListener('pagehide', handlePageHide);
+      flushQuickQuestionDraft();
+    };
+  }, [flushQuickQuestionDraft]);
 
   const togglePinQuickSetting = useCallback((settingId: string) => {
     setPinnedQuickSettingIds((prev) =>
@@ -1492,6 +1743,7 @@ export function useEditorStateAndPrefs() {
   const appearancePrefs = useMemo(
     () => ({
       darkMode,
+      themeMode,
       colorPreset,
       tableVisualStyle,
       codeBlockStyle,
@@ -1501,6 +1753,7 @@ export function useEditorStateAndPrefs() {
     }),
     [
       darkMode,
+      themeMode,
       colorPreset,
       tableVisualStyle,
       codeBlockStyle,
@@ -1658,6 +1911,7 @@ export function useEditorStateAndPrefs() {
         },
         appearance: {
           darkMode: setDarkMode,
+          themeMode: setThemeModeState,
           colorPreset: setColorPreset,
           tableVisualStyle: setTableVisualStyle,
           codeBlockStyle: setCodeBlockStyle,
@@ -1799,6 +2053,9 @@ export function useEditorStateAndPrefs() {
     setAutoPairRules,
     darkMode,
     setDarkMode,
+    themeMode,
+    setThemeMode: setThemeModeState,
+    handleThemeModeChange,
     animPreset,
     setAnimPreset,
     animStiffness,
@@ -1851,6 +2108,22 @@ export function useEditorStateAndPrefs() {
     setPushAnimBounce,
     splitViewPath,
     setSplitViewPath,
+    splitViewMode,
+    setSplitViewMode,
+    splitViewWidthPct,
+    setSplitViewWidthPct,
+    focusMode,
+    setFocusMode,
+    focusTopBarRevealed,
+    setFocusTopBarRevealed,
+    collapsedHeadingsByDoc,
+    setCollapsedHeadingsByDoc,
+    currentCollapsedHeadingSet,
+    currentHiddenLineSet,
+    activeTagFilter,
+    setActiveTagFilter,
+    lightboxImage,
+    setLightboxImage,
     expCleanCopy,
     setExpCleanCopy,
     expSlashCommand,
@@ -1894,6 +2167,14 @@ export function useEditorStateAndPrefs() {
     setReplaceOpen,
     shortcutsOpen,
     setShortcutsOpen,
+    commandPaletteOpen,
+    setCommandPaletteOpen,
+    commandPaletteMode,
+    setCommandPaletteMode,
+    recentFilePaths,
+    setRecentFilePaths,
+    pendingLocationJump,
+    setPendingLocationJump,
     cursorLine,
     setCursorLine,
     cursorCol,
@@ -1922,6 +2203,9 @@ export function useEditorStateAndPrefs() {
     setVisualSelectionRects,
     tableToolbarAnchor,
     setTableToolbarAnchor,
+    undoSpotlight,
+    setUndoSpotlight,
+    reducedMotion,
     findQuery,
     setFindQuery,
     replaceQuery,
@@ -1951,6 +2235,10 @@ export function useEditorStateAndPrefs() {
     gutterRef,
     editorScrollRef,
     readableScrollRef,
+    splitScrollRef,
+    scrollSyncLockRef,
+    readingProgressFillRef,
+    updateReadingProgress,
     hubStreamScrollRef,
     saveTimerRef,
     scrollTimerRef,

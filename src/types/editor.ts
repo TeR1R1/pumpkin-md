@@ -41,6 +41,7 @@ export interface HubBlock {
 
 export type FontStyleId = 'sans' | 'serif' | 'mono';
 export type ColorPresetId = 'aistudio' | 'aurora' | 'editorial' | 'mono';
+export type ThemeMode = 'dark' | 'light' | 'system';
 export type HubSubView = 'canvas' | 'cards';
 export type AnimPresetId = 'spring' | 'smooth' | 'snappy' | 'minimal';
 export type PageTransitionStyleId = 'slide' | 'scale' | 'blur' | 'fade';
@@ -51,6 +52,7 @@ export type CodeBlockStyleId = 'card' | 'minimal' | 'terminal';
 export type QuoteBlockStyleId = 'accent-bar' | 'card' | 'editorial';
 export type TableColumnAlign = 'left' | 'center' | 'right';
 export type CaretStyleId = 'bar' | 'block' | 'underline';
+export type SplitViewMode = 'live-preview' | 'reference';
 
 export interface SemanticPalette {
   name: string;
@@ -72,4 +74,39 @@ export interface SemanticPalette {
   number: string;
   url: string;
   doneTask: string;
+}
+
+export type CommandPaletteMode = 'files' | 'commands' | 'search';
+
+export interface FullTextSearchMatch {
+  line: number;
+  column: number;
+  offset: number;
+  length: number;
+  snippet: string;
+  matchStartInSnippet: number;
+  matchLengthInSnippet: number;
+}
+
+export interface FullTextSearchFileGroup {
+  path: string;
+  name: string;
+  matches: FullTextSearchMatch[];
+  isDirtyOverlay?: boolean;
+}
+
+export interface FullTextSearchResponse {
+  query: string;
+  totalMatches: number;
+  fileCount: number;
+  truncated: boolean;
+  groups: FullTextSearchFileGroup[];
+}
+
+export interface PendingLocationJump {
+  path: string;
+  line: number;
+  offset: number;
+  length: number;
+  nonce: number;
 }

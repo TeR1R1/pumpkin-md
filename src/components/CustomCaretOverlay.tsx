@@ -74,6 +74,7 @@ export const CustomCaretOverlay = React.memo(function CustomCaretOverlay({
   return (
     <div
       aria-hidden="true"
+      style={{ contain: 'layout paint' }}
       className="pointer-events-none absolute inset-0 overflow-hidden z-10"
     >
       {visualSelectionRects.map((sr, i) => (
@@ -136,24 +137,27 @@ export const CustomCaretOverlay = React.memo(function CustomCaretOverlay({
               />
             ))}
 
-          {/* Comet Ghost Trail */}
+          {/* Comet Ghost Trail (Compositor-only translate3d + scale & soft radial gradient, zero filter blur) */}
           {expCaretTrail &&
             caretTrail.map((pt, idx) => {
               const ratio = (idx + 1) / (caretTrail.length + 1);
+              const scaleX = Number((0.72 + ratio * 0.28).toFixed(3));
+              const scaleY = Number((0.55 + ratio * 0.45).toFixed(3));
               return (
                 <div
                   key={pt.id}
                   style={{
                     left: 0,
                     top: 0,
-                    transform: `translate3d(${pt.left}px, ${
-                      pt.top + pt.height * (1 - ratio) * 0.25
-                    }px, 0)`,
-                    width: `${pt.width}px`,
-                    height: `${pt.height * (0.55 + ratio * 0.45)}px`,
-                    opacity: ratio * 0.45,
-                    backgroundColor: darkMode ? '#D7AEFB' : '#0B57D0',
-                    filter: 'blur(0.6px)',
+                    transform: `translate3d(${pt.left}px, ${pt.top}px, 0) scale(${scaleX}, ${scaleY})`,
+                    transformOrigin: 'center center',
+                    width: `${Math.max(2.6, pt.width)}px`,
+                    height: `${pt.height}px`,
+                    opacity: Number((ratio * ratio * 0.56).toFixed(3)),
+                    background: darkMode
+                      ? 'radial-gradient(ellipse at center, rgba(215, 174, 251, 0.92) 0%, rgba(168, 199, 250, 0.52) 56%, rgba(215, 174, 251, 0) 100%)'
+                      : 'radial-gradient(ellipse at center, rgba(11, 87, 208, 0.85) 0%, rgba(11, 87, 208, 0.4) 56%, rgba(11, 87, 208, 0) 100%)',
+                    willChange: 'transform, opacity',
                   }}
                   className="absolute rounded-full pointer-events-none"
                 />

@@ -65,11 +65,12 @@ export const SlashCommandMenu = React.memo(function SlashCommandMenu({
             style={{
               left: `${slashMenuState.x}px`,
               top: `${slashMenuState.y}px`,
+              contain: 'layout paint',
             }}
-            className={`fixed z-50 w-56 rounded-2xl p-1.5 shadow-2xl backdrop-blur-2xl border select-none ${
+            className={`fixed z-50 w-56 rounded-2xl p-1.5 shadow-2xl border select-none ${
               darkMode
-                ? 'bg-[#1E1F20]/96 border-white/[0.1] text-[#E3E3E3]'
-                : 'bg-white/96 border-black/[0.1] text-[#1F1F1F]'
+                ? 'bg-[#1E1F20]/98 border-white/[0.1] text-[#E3E3E3]'
+                : 'bg-white/98 border-black/[0.1] text-[#1F1F1F]'
             }`}
           >
             <div className="px-2.5 py-1 text-[10px] font-medium text-[#8E918F] flex items-center justify-between">
