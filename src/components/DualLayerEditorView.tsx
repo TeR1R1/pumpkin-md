@@ -115,13 +115,17 @@ const NATIVE_TA_SET_SEL_RANGE =
     ? HTMLTextAreaElement.prototype.setSelectionRange
     : undefined;
 
-import type { AppControllerState } from '../hooks/useHubAndDocumentAnalysis';
+import type {
+  EditorViewSlice,
+  SplitRefSlice,
+  DocLoadingSlice,
+} from '../hooks/useAppSlices';
 
 
 export const DualLayerEditorView = React.memo(function DualLayerEditorView({
-  ctx,
+  slice,
 }: {
-  ctx: AppControllerState;
+  slice: EditorViewSlice;
 }) {
   const {
     editorFocused,
@@ -153,7 +157,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     setExplorerPopoverOpen,
     selectionRange,
     setSelectionPopupPos,
-    contextMenu,
+    hasContextMenu,
     setSlashMenuState,
     hoveringCheckbox,
     hoveringCodeCopy,
@@ -205,16 +209,18 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     zenWrapperPaddingStyle,
     cursorLine,
     liveMarkdown,
-    saveDocScrollPosition
-  } = ctx;
+    saveDocScrollPosition,
+    settingsMaximized,
+    isGeminiHubMode,
+  } = slice;
 
   // Lock this DualLayerEditorView instance to the document path it mounted with so exiting views
   // (during AnimatePresence mode="wait") never overwrite the outgoing or incoming document's scroll memory!
   const mountedDocPathRef = useRef<string | undefined>(currentDoc?.path);
   const isExitingView = Boolean(
     mountedDocPathRef.current &&
-      (ctx.settingsMaximized ||
-        ctx.isGeminiHubMode ||
+      (settingsMaximized ||
+        isGeminiHubMode ||
         currentDoc?.path !== mountedDocPathRef.current)
   );
   const prevLineHeightsRef = useRef<{ path: string; heights: Map<number, number> }>({
@@ -514,6 +520,69 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     updateCursorAndSelectionMetrics,
   ]);
 
+  const handleReadableLineClick = useCallback(
+    (lineNum: number) => {
+      setReadableMdMode(false);
+      window.setTimeout(() => handleLineJumpInner(lineNum), 60);
+    },
+    [setReadableMdMode, handleLineJumpInner]
+  );
+
+  const readableTotalLines = docLineIndex.lines.length;
+  const readableIsVirtualized = readableTotalLines > 260;
+  const readableVStart = readableIsVirtualized
+    ? Math.max(0, Math.min(readableTotalLines - 1, viewportLineRange.start))
+    : 0;
+  const readableVEnd = readableIsVirtualized
+    ? Math.max(readableVStart, Math.min(readableTotalLines - 1, viewportLineRange.end))
+    : readableTotalLines - 1;
+  const readableTopSpacerPx = readableIsVirtualized
+    ? docLayoutHeights.lineTopOffsets[readableVStart] || 0
+    : 0;
+  const readableBottomSpacerPx = readableIsVirtualized
+    ? Math.max(
+        0,
+        docLayoutHeights.totalHeight -
+          (docLayoutHeights.lineTopOffsets[readableVEnd + 1] ||
+            docLayoutHeights.totalHeight)
+      )
+    : 0;
+
+  const renderedReadableMarkdown = useMemo(() => {
+    if (!readableMdMode || !currentDoc) return null;
+    return renderRichLiveMarkdown(
+      currentDoc.content,
+      activePalette,
+      darkMode,
+      handleToggleDocTaskLine,
+      true,
+      handleReadableLineClick,
+      tableVisualStyle,
+      codeBlockStyle,
+      quoteBlockStyle,
+      docLineIndex.lines,
+      readableVStart,
+      readableVEnd,
+      readableTopSpacerPx,
+      readableBottomSpacerPx
+    );
+  }, [
+    readableMdMode,
+    currentDoc?.content,
+    activePalette,
+    darkMode,
+    handleToggleDocTaskLine,
+    handleReadableLineClick,
+    tableVisualStyle,
+    codeBlockStyle,
+    quoteBlockStyle,
+    docLineIndex.lines,
+    readableVStart,
+    readableVEnd,
+    readableTopSpacerPx,
+    readableBottomSpacerPx,
+  ]);
+
   return currentDoc ? (
             <motion.div
               key={`doc-tab-${currentDoc.path}`}
@@ -545,46 +614,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
                     }`}
                   >
                     <div className={zenWidth ? 'max-w-4xl mx-auto w-full' : 'w-full'}>
-                      {(() => {
-                        const totalLines = docLineIndex.lines.length;
-                        const isVirtualized = totalLines > 260;
-                        const vStart = isVirtualized
-                          ? Math.max(0, Math.min(totalLines - 1, viewportLineRange.start))
-                          : 0;
-                        const vEnd = isVirtualized
-                          ? Math.max(vStart, Math.min(totalLines - 1, viewportLineRange.end))
-                          : totalLines - 1;
-                        const topSpacerPx = isVirtualized
-                          ? docLayoutHeights.lineTopOffsets[vStart] || 0
-                          : 0;
-                        const bottomSpacerPx = isVirtualized
-                          ? Math.max(
-                              0,
-                              docLayoutHeights.totalHeight -
-                                (docLayoutHeights.lineTopOffsets[vEnd + 1] ||
-                                  docLayoutHeights.totalHeight)
-                            )
-                          : 0;
-                        return renderRichLiveMarkdown(
-                          currentDoc.content,
-                          activePalette,
-                          darkMode,
-                          handleToggleDocTaskLine,
-                          true,
-                          (lineNum) => {
-                            setReadableMdMode(false);
-                            window.setTimeout(() => handleLineJumpInner(lineNum), 60);
-                          },
-                          tableVisualStyle,
-                          codeBlockStyle,
-                          quoteBlockStyle,
-                          docLineIndex.lines,
-                          vStart,
-                          vEnd,
-                          topSpacerPx,
-                          bottomSpacerPx
-                        );
-                      })()}
+                      {renderedReadableMarkdown}
                     </div>
                   </motion.div>
                 ) : (
@@ -619,7 +649,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
                     wordWrap={wordWrap}
                     highlightedNodes={highlightedNodes}
                     editorFocused={editorFocused}
-                    hasContextMenu={Boolean(contextMenu)}
+                    hasContextMenu={hasContextMenu}
                     selectionStart={selectionRange.start}
                     selectionEnd={selectionRange.end}
                     visualSelectionRects={visualSelectionRects}
@@ -689,22 +719,14 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
 const SPLIT_SIDEBAR_VIRTUAL_THRESHOLD = 260;
 const SPLIT_SIDEBAR_VIRTUAL_OVERSCAN = 55;
 
-function resolveSplitReferenceDoc(
-  ctx: Pick<AppControllerState, 'splitViewPath' | 'hubTab' | 'tabs'>
-): OpenFileTab | undefined {
-  return ctx.splitViewPath === GEMINI_HUB_PATH
-    ? ctx.hubTab ?? undefined
-    : ctx.tabs.find((t) => t.path === ctx.splitViewPath);
-}
-
 export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
-  ctx,
+  slice,
 }: {
-  ctx: AppControllerState;
+  slice: SplitRefSlice;
 }) {
   const {
-    tabs,
-    hubTab,
+    hasRefDoc,
+    refDocContent,
     liveMarkdown,
     fontSize,
     lineHeight,
@@ -721,16 +743,10 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
     regularFilesList,
     openFile,
     fontClass
-  } = ctx;
+  } = slice;
 
   const sidebarFontSize = Math.max(13, fontSize - 2);
   const estimatedLineHeightPx = Math.max(1, sidebarFontSize * lineHeight);
-
-  const refDoc = useMemo(
-    () => resolveSplitReferenceDoc({ splitViewPath, hubTab, tabs }),
-    [splitViewPath, hubTab, tabs]
-  );
-  const refDocContent = refDoc?.content;
 
   const refLines = useMemo(
     () => (refDocContent !== undefined ? refDocContent.split('\n') : []),
@@ -971,7 +987,7 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
                 }}
                 className={`flex-1 overflow-y-auto px-6 pt-3 pb-24 select-text whitespace-pre-wrap break-words ${fontClass}`}
               >
-                {!refDoc ? (
+                {!hasRefDoc ? (
                   <div className="text-xs text-[#8E918F]">
                     正在读取对照文档...
                   </div>
@@ -984,45 +1000,22 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
         </AnimatePresence>
   );
 }, (prev, next) => {
-  const a = prev.ctx;
-  const b = next.ctx;
-  if (!a.expSplitView && !b.expSplitView) {
+  if (!prev.slice.expSplitView && !next.slice.expSplitView) {
     return true;
   }
-  if (
-    a.expSplitView !== b.expSplitView ||
-    a.splitViewPath !== b.splitViewPath ||
-    a.liveMarkdown !== b.liveMarkdown ||
-    a.regularFilesList !== b.regularFilesList ||
-    a.darkMode !== b.darkMode ||
-    a.fontSize !== b.fontSize ||
-    a.lineHeight !== b.lineHeight ||
-    a.fontClass !== b.fontClass ||
-    a.activePalette !== b.activePalette ||
-    a.tableVisualStyle !== b.tableVisualStyle ||
-    a.codeBlockStyle !== b.codeBlockStyle ||
-    a.quoteBlockStyle !== b.quoteBlockStyle
-  ) {
-    return false;
-  }
-  const aDoc = resolveSplitReferenceDoc(a);
-  const bDoc = resolveSplitReferenceDoc(b);
-  if (Boolean(aDoc) !== Boolean(bDoc)) {
-    return false;
-  }
-  return aDoc?.content === bDoc?.content;
+  return prev.slice === next.slice;
 });
 
 export const DocumentLoadingOverlay = React.memo(function DocumentLoadingOverlay({
-  ctx,
+  slice,
 }: {
-  ctx: AppControllerState;
+  slice: DocLoadingSlice;
 }) {
   const {
     docLoadingInfo,
     darkMode,
     uiPopoverTransition
-  } = ctx;
+  } = slice;
 
   return (
         <AnimatePresence>
@@ -1073,7 +1066,4 @@ export const DocumentLoadingOverlay = React.memo(function DocumentLoadingOverlay
           )}
         </AnimatePresence>
   );
-}, (prev, next) =>
-  prev.ctx.docLoadingInfo === next.ctx.docLoadingInfo &&
-  prev.ctx.darkMode === next.ctx.darkMode
-);
+});
