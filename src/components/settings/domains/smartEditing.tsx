@@ -79,7 +79,7 @@ export function buildSmartEditingItems({
             <button
               type="button"
               onClick={() => setPunctDrawerOpen((v) => !v)}
-              className={`px-2 py-0.5 rounded-md font-editorial-mono text-[10px] transition-colors cursor-pointer ${
+              className={`px-2 py-0.5 rounded-lg font-editorial-mono text-[11px] transition-colors cursor-pointer ${
                 punctDrawerOpen
                   ? darkMode
                     ? 'bg-[#A8C7FA]/25 text-[#A8C7FA]'
@@ -107,7 +107,7 @@ export function buildSmartEditingItems({
                   }`}
                 >
                   <div className="flex items-center justify-between px-0.5">
-                    <span className="text-[10px] text-[#8E918F]">
+                    <span className="text-[11px] text-[var(--text-muted)]">
                       点击符号开关转换
                     </span>
                     <div className="flex items-center gap-1">
@@ -118,7 +118,7 @@ export function buildSmartEditingItems({
                             ...DEFAULT_CN_PUNCT_RULES,
                           })
                         }
-                        className="px-1.5 py-0.5 rounded text-[10px] text-[var(--text-muted)] hover:text-[var(--accent-primary)] hover:bg-[var(--surface-hover)] cursor-pointer"
+                        className="px-1.5 py-0.5 rounded-lg text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-primary)] hover:bg-[var(--surface-hover)] cursor-pointer"
                       >
                         全选
                       </button>
@@ -132,7 +132,7 @@ export function buildSmartEditingItems({
                           updatePref('smartEditing', 'cnPunctuationRules', syntaxOnly);
                         }}
                         title="仅转换括号、反引号、波浪号、竖线等 Markdown 语法标点，保留中文逗号句号"
-                        className="px-1.5 py-0.5 rounded text-[10px] text-[var(--text-muted)] hover:text-[var(--accent-primary)] hover:bg-[var(--surface-hover)] cursor-pointer"
+                        className="px-1.5 py-0.5 rounded-lg text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-primary)] hover:bg-[var(--surface-hover)] cursor-pointer"
                       >
                         仅语法符
                       </button>
@@ -145,7 +145,7 @@ export function buildSmartEditingItems({
                           }
                           updatePref('smartEditing', 'cnPunctuationRules', none);
                         }}
-                        className="px-1.5 py-0.5 rounded text-[10px] text-[var(--text-muted)] hover:text-[var(--accent-danger)] hover:bg-[var(--surface-hover)] cursor-pointer"
+                        className="px-1.5 py-0.5 rounded-lg text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-danger)] hover:bg-[var(--surface-hover)] cursor-pointer"
                       >
                         清空
                       </button>
@@ -166,18 +166,18 @@ export function buildSmartEditingItems({
                               [item.id]: !(prev[item.id] !== false),
                             }))
                           }
-                          className={`h-6 px-1 rounded-lg font-editorial-mono text-[10px] flex items-center justify-center gap-0.5 transition-colors cursor-pointer select-none ${
+                          className={`h-6 px-1 rounded-lg font-editorial-mono text-[11px] flex items-center justify-center gap-0.5 transition-colors cursor-pointer select-none ${
                             enabled
                               ? darkMode
                                 ? 'bg-[#A8C7FA]/20 text-[#E3E3E3] ring-1 ring-[#A8C7FA]/45'
                                 : 'bg-[#0B57D0] text-white'
                               : darkMode
-                              ? 'bg-white/[0.03] text-[#8E918F]/45 hover:text-[#8E918F]'
-                              : 'bg-black/[0.03] text-black/30 hover:text-black/60'
+                              ? 'bg-white/[0.03] text-[#8E918F]/70 hover:text-[#C4C7C5]'
+                              : 'bg-black/[0.03] text-[#5F6368]/70 hover:text-[#1F1F1F]'
                           }`}
                         >
                           <span>{item.cnLabel}</span>
-                          <span className="opacity-45 text-[8px]">→</span>
+                          <span className="opacity-70 text-[11px]">→</span>
                           <span
                             className={
                               enabled

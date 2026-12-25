@@ -536,11 +536,11 @@ export const GeminiHubView = React.memo(function GeminiHubView({
                       exit={{ opacity: 0, scale: 0.95, y: 8 }}
                       transition={uiPopoverTransition}
                       style={{ transformOrigin: 'bottom center', contain: 'layout paint' }}
-                      className={`fixed bottom-16 left-1/2 -translate-x-1/2 ${Z_CLASS.topBarPopover} w-88 rounded-3xl p-4 space-y-3.5 select-none ${getSurfaceClass('panel', darkMode)}`}
+                      className={`fixed bottom-16 left-1/2 -translate-x-1/2 ${Z_CLASS.topBarPopover} w-88 rounded-2xl p-4 space-y-3.5 select-none ${getSurfaceClass('panel', darkMode)}`}
                     >
                       {/* 1. View Switcher: 问答流 vs 自由画布 */}
                       <div
-                        className={`p-3 rounded-2xl ${
+                        className={`p-3 rounded-xl ${
                           darkMode ? 'bg-white/[0.04]' : 'bg-black/[0.03]'
                         }`}
                       >

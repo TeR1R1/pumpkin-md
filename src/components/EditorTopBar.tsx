@@ -238,7 +238,7 @@ export const EditorTopBar = React.memo(function EditorTopBar({
             <Search className="w-3.5 h-3.5 shrink-0" />
             <span className="hidden sm:inline">搜索</span>
             <kbd
-              className={`hidden md:inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-editorial-mono leading-none ${
+              className={`hidden md:inline-flex items-center px-1.5 py-0.5 rounded-lg text-[11px] font-editorial-mono leading-none ${
                 darkMode
                   ? 'bg-white/[0.06] text-[#C4C7C5]'
                   : 'bg-black/[0.06] text-[#444746]'
@@ -371,7 +371,7 @@ export const EditorTopBar = React.memo(function EditorTopBar({
               <Sparkles className="w-3.5 h-3.5 shrink-0" />
               <span>联动 Gemini</span>
               <span
-                className={`inline-flex items-center justify-center h-4 min-w-[18px] px-1 rounded-full text-[10px] leading-none font-editorial-mono transition-colors duration-150 ${
+                className={`inline-flex items-center justify-center h-4 min-w-[18px] px-1 rounded-full text-[11px] leading-none font-editorial-mono tabular-nums transition-colors duration-150 ${
                   isGeminiHubMode
                     ? darkMode
                       ? 'bg-[#062E6F]/15 text-[#062E6F]'

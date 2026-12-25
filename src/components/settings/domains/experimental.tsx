@@ -108,14 +108,14 @@ export function buildExperimentalItems({
                       key={sub.id}
                       type="button"
                       onClick={sub.toggle}
-                      className={`px-2 py-1 rounded-lg text-[10px] font-medium flex items-center justify-between transition-colors cursor-pointer ${
+                      className={`px-2 py-1 rounded-lg text-[11px] font-medium flex items-center justify-between transition-colors cursor-pointer ${
                         sub.active
                           ? darkMode
                             ? 'bg-[#D7AEFB]/20 text-[#E3E3E3]'
                             : 'bg-[#0B57D0]/12 text-[#0B57D0]'
                           : darkMode
-                          ? 'bg-white/[0.03] text-[#8E918F]/60 hover:text-[#8E918F]'
-                          : 'bg-black/[0.03] text-black/40 hover:text-black/65'
+                          ? 'bg-white/[0.03] text-[#8E918F]/75 hover:text-[#C4C7C5]'
+                          : 'bg-black/[0.03] text-[#5F6368]/75 hover:text-[#1F1F1F]'
                       }`}
                     >
                       <span>{sub.label}</span>
@@ -133,8 +133,8 @@ export function buildExperimentalItems({
                 </div>
 
                 {/* Amplitude scale selector */}
-                <div className="flex items-center justify-between text-[10px]">
-                  <span className="text-[#8E918F]">幅度</span>
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-[var(--text-muted)]">幅度</span>
                   <SegmentedControl
                     options={PUSH_ANIM_SCALE_OPTIONS}
                     value={pushAnimScale}
@@ -145,20 +145,20 @@ export function buildExperimentalItems({
                     transition={uiSpring}
                     darkMode={darkMode}
                     columns={3}
-                    containerClassName={`grid grid-cols-3 p-0.5 rounded-lg w-36 ${
+                    containerClassName={`grid grid-cols-3 p-0.5 rounded-xl w-36 ${
                       darkMode ? 'bg-black/40' : 'bg-black/[0.05]'
                     }`}
-                    buttonClassName="py-0.5 rounded-md font-editorial-mono text-center"
+                    buttonClassName="py-0.5 rounded-lg font-editorial-mono text-center"
                     activeTextClassName={darkMode ? 'text-[#2D0946]' : 'text-white'}
-                    pillClassName={`rounded-md ${
+                    pillClassName={`rounded-lg ${
                       darkMode ? 'bg-[#D7AEFB]' : 'bg-[#0B57D0]'
                     }`}
                   />
                 </div>
 
                 {/* Curve style selector */}
-                <div className="flex items-center justify-between text-[10px]">
-                  <span className="text-[#8E918F]">曲线</span>
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-[var(--text-muted)]">曲线</span>
                   <SegmentedControl
                     options={PUSH_ANIM_CURVE_OPTIONS}
                     value={pushAnimBounce}
@@ -169,12 +169,12 @@ export function buildExperimentalItems({
                     transition={uiSpring}
                     darkMode={darkMode}
                     columns={2}
-                    containerClassName={`grid grid-cols-2 p-0.5 rounded-lg w-36 ${
+                    containerClassName={`grid grid-cols-2 p-0.5 rounded-xl w-36 ${
                       darkMode ? 'bg-black/40' : 'bg-black/[0.05]'
                     }`}
-                    buttonClassName="py-0.5 rounded-md font-medium text-center"
+                    buttonClassName="py-0.5 rounded-lg font-medium text-center"
                     activeTextClassName={darkMode ? 'text-[#2D0946]' : 'text-white'}
-                    pillClassName={`rounded-md ${
+                    pillClassName={`rounded-lg ${
                       darkMode ? 'bg-[#D7AEFB]' : 'bg-[#0B57D0]'
                     }`}
                   />

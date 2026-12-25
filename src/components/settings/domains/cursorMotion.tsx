@@ -69,7 +69,7 @@ export function buildCursorMotionItems({
                 containerClassName={`grid grid-cols-3 p-0.5 rounded-xl mt-1.5 ${
                   darkMode ? 'bg-[#131314]/80' : 'bg-black/[0.05]'
                 }`}
-                buttonClassName="py-1 rounded-lg text-[10px] font-medium text-center transition-colors"
+                buttonClassName="py-1 rounded-lg text-[11px] font-medium text-center transition-colors"
                 pillClassName={`rounded-lg ${
                   darkMode ? 'bg-[#81C995]' : 'bg-[#0B57D0]'
                 }`}

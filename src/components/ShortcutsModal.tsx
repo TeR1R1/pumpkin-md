@@ -74,7 +74,7 @@ export const ShortcutsModal = React.memo(function ShortcutsModal({
             exit={{ opacity: 0, scale: 0.95, y: 6 }}
             transition={uiPopoverTransition}
             onClick={(e) => e.stopPropagation()}
-            className={`w-full max-w-lg max-h-[80vh] flex flex-col rounded-3xl p-6 ${getSurfaceClass('panel', darkMode)}`}
+            className={`w-full max-w-lg max-h-[80vh] flex flex-col rounded-2xl p-6 ${getSurfaceClass('panel', darkMode)}`}
           >
             <div className="flex items-center justify-between mb-4 shrink-0">
               <div>
@@ -86,7 +86,7 @@ export const ShortcutsModal = React.memo(function ShortcutsModal({
               <button
                 type="button"
                 onClick={() => setShortcutsOpen(false)}
-                className="p-1.5 rounded-full hover:bg-[var(--surface-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+                className="p-1.5 rounded-lg hover:bg-[var(--surface-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>

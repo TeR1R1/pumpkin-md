@@ -201,6 +201,19 @@
   --accent-info: #78D9EC;
   --accent-purple: #D7AEFB;
   --accent-code: #FFB4AB;
+
+  /* Desktop UI Three-Tier Typography Scale (strict 11px floor) */
+  --text-ui-micro: 11px;
+  --text-ui-secondary: 12px;
+  --text-ui-body: 13px;
+  --text-ui-heading: 14px;
+  --text-ui-title: 15px;
+
+  /* Four-Tier Semantic Border Radius Scale */
+  --radius-overlay: 1rem;     /* rounded-2xl: top-level popovers, modals, dialogs */
+  --radius-card: 0.75rem;     /* rounded-xl: cards, grouped sections, inputs */
+  --radius-control: 0.5rem;   /* rounded-lg: secondary buttons, segmented controls, keycaps, badges */
+  --radius-pill: 9999px;      /* rounded-full: status dots/badges, counters, switches, topbar nav pills */
 }
 
 .light-mode {

@@ -479,7 +479,7 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
         >
           {node && (
             <div
-              className={`px-2.5 py-1 mb-1 text-[10px] font-editorial-mono truncate border-b ${
+              className={`px-2.5 py-1 mb-1 text-[11px] font-editorial-mono truncate border-b ${
                 darkMode
                   ? 'text-[#8E918F] border-white/[0.06]'
                   : 'text-[#5F6368] border-black/[0.06]'
@@ -767,7 +767,7 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
             : '点击立即触发云端双向增量同步'
         }
         className={`inline-flex items-center gap-1 rounded-full font-medium transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
-          compact ? 'px-2 py-0.5 text-[10px]' : 'px-2 py-1 text-[10px]'
+          compact ? 'px-2 py-0.5 text-[11px]' : 'px-2 py-1 text-[11px]'
         } ${colorCls}`}
       >
         <IconComp
@@ -830,7 +830,7 @@ export const FloatingExplorerPopover = React.memo(function FloatingExplorerPopov
     renderCloudSyncBadge,
   } = useExplorerTreeRenderer(slice);
 
-  const iconBtnCls = `p-1.5 rounded-xl cursor-pointer transition-colors ${
+  const iconBtnCls = `p-1.5 rounded-lg cursor-pointer transition-colors ${
     darkMode
       ? 'hover:bg-white/10 text-[#C4C7C5]'
       : 'hover:bg-black/[0.06] text-[#444746]'
@@ -862,7 +862,7 @@ export const FloatingExplorerPopover = React.memo(function FloatingExplorerPopov
             transition={uiPopoverTransition}
             style={{ transformOrigin: 'top left', contain: 'layout paint' }}
             onContextMenu={(e) => openExplorerContextMenu(e, null)}
-            className={`fixed top-14 left-6 ${Z_CLASS.topBarPopover} w-72 max-h-[75vh] flex flex-col rounded-3xl p-3.5 ${getSurfaceClass('panel', darkMode)}`}
+            className={`fixed top-14 left-6 ${Z_CLASS.topBarPopover} w-72 max-h-[75vh] flex flex-col rounded-2xl p-3.5 ${getSurfaceClass('panel', darkMode)}`}
           >
             {renderFallbackDirInput()}
             <div className="flex items-center justify-between gap-1.5 px-1 pb-2 mb-1">
@@ -919,7 +919,7 @@ export const FloatingExplorerPopover = React.memo(function FloatingExplorerPopov
               </div>
             </div>
             <div className="flex items-center justify-between gap-1.5 px-1.5 pb-1.5 mb-0.5">
-              <span className="text-[10px] font-medium text-[#8E918F]">云端同步</span>
+              <span className="text-[11px] font-medium text-[var(--text-muted)]">云端同步</span>
               {renderCloudSyncBadge(true)}
             </div>
             <WorkspaceStatusBanner slice={slice} />
@@ -1063,7 +1063,7 @@ export const PinnedExplorerSidebar = React.memo(function PinnedExplorerSidebar({
               </div>
             </div>
             <div className="flex items-center justify-between gap-1.5 px-1.5 pb-1.5 mb-0.5">
-              <span className="text-[10px] font-medium text-[#8E918F]">云端同步</span>
+              <span className="text-[11px] font-medium text-[var(--text-muted)]">云端同步</span>
               {renderCloudSyncBadge(true)}
             </div>
             <WorkspaceStatusBanner slice={slice} />

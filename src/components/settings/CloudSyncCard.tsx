@@ -179,7 +179,7 @@ export function CloudSyncCard({
           <div className="flex items-center gap-2">
             <span className="font-medium">启用云端双向同步</span>
             <span
-              className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium tabular-nums ${statusMeta.badgeCls}`}
+              className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium tabular-nums ${statusMeta.badgeCls}`}
             >
               {statusMeta.label}
             </span>
@@ -207,7 +207,7 @@ export function CloudSyncCard({
           darkMode={darkMode}
           columns={2}
           containerClassName="grid grid-cols-2 gap-1"
-          buttonClassName="py-1.5 rounded-full text-xs font-medium text-center transition-colors"
+          buttonClassName="py-1.5 rounded-lg text-xs font-medium text-center transition-colors"
         />
       </div>
 
@@ -223,7 +223,7 @@ export function CloudSyncCard({
                   key={preset.id}
                   type="button"
                   onClick={() => handleSelectWebDavPreset(preset.id)}
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
                     active
                       ? darkMode
                         ? 'bg-[#A8C7FA] text-[#062E6F]'
@@ -238,7 +238,7 @@ export function CloudSyncCard({
               );
             })}
           </div>
-          <p className={`text-[10px] leading-relaxed ${mutedTextClass}`}>
+          <p className={`text-[11px] leading-relaxed ${mutedTextClass}`}>
             <HardDrive className="w-3 h-3 inline mr-1 -mt-0.5" />
             {activeWebDavPreset.hint}
           </p>
@@ -316,7 +316,7 @@ export function CloudSyncCard({
         </div>
       ) : (
         <div className="space-y-2.5">
-          <p className={`text-[10px] leading-relaxed ${mutedTextClass}`}>
+          <p className={`text-[11px] leading-relaxed ${mutedTextClass}`}>
             <GitBranch className="w-3 h-3 inline mr-1 -mt-0.5" />
             使用 GitHub Trees 与 Contents API 按 SHA 指纹增量同步，每次变更自动生成简洁中文提交记录
           </p>
@@ -404,7 +404,7 @@ export function CloudSyncCard({
           <button
             type="button"
             onClick={() => void clearCredentials()}
-            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium transition-colors cursor-pointer ${
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
               darkMode
                 ? 'text-[#F28B82] hover:bg-[#F28B82]/15'
                 : 'text-red-600 hover:bg-red-50'
@@ -423,7 +423,7 @@ export function CloudSyncCard({
           darkMode={darkMode}
           columns={2}
           containerClassName="grid grid-cols-2 gap-1"
-          buttonClassName="py-1 rounded-full text-[11px] font-medium text-center transition-colors"
+          buttonClassName="py-1 rounded-lg text-[11px] font-medium text-center transition-colors"
         />
       </div>
 
@@ -442,7 +442,7 @@ export function CloudSyncCard({
             darkMode={darkMode}
             columns={4}
             containerClassName="grid grid-cols-4 gap-1"
-            buttonClassName="py-1 rounded-full text-[11px] font-medium text-center transition-colors tabular-nums"
+            buttonClassName="py-1 rounded-lg text-[11px] font-medium text-center transition-colors tabular-nums"
           />
         </div>
 
@@ -459,7 +459,7 @@ export function CloudSyncCard({
             darkMode={darkMode}
             columns={4}
             containerClassName="grid grid-cols-4 gap-1"
-            buttonClassName="py-1 rounded-full text-[11px] font-medium text-center transition-colors"
+            buttonClassName="py-1 rounded-lg text-[11px] font-medium text-center transition-colors"
           />
         </div>
 
@@ -529,7 +529,7 @@ export function CloudSyncCard({
           type="button"
           disabled={isTestingConnection}
           onClick={() => void testConnection()}
-          className={`inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full text-xs font-medium transition-colors cursor-pointer disabled:opacity-50 ${
+          className={`inline-flex items-center gap-1.5 h-8 px-3.5 rounded-lg text-xs font-medium transition-colors cursor-pointer disabled:opacity-50 ${
             darkMode
               ? 'bg-white/[0.08] hover:bg-white/[0.14] text-[#E3E3E3]'
               : 'bg-black/[0.06] hover:bg-black/[0.11] text-[#1F1F1F]'
@@ -543,7 +543,7 @@ export function CloudSyncCard({
           type="button"
           disabled={status === 'syncing' || !config.enabled}
           onClick={() => void syncNow(false)}
-          className={`inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full text-xs font-medium transition-colors cursor-pointer disabled:opacity-45 ${
+          className={`inline-flex items-center gap-1.5 h-8 px-3.5 rounded-lg text-xs font-medium transition-colors cursor-pointer disabled:opacity-45 ${
             darkMode
               ? 'bg-[#A8C7FA] text-[#062E6F] hover:bg-[#BBD4FB]'
               : 'bg-[#0B57D0] text-white hover:bg-[#0842A0]'
@@ -558,7 +558,7 @@ export function CloudSyncCard({
             type="button"
             disabled={status === 'syncing' || !config.enabled}
             onClick={() => setConfirmPullOverwrite(true)}
-            className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-xs font-medium transition-colors cursor-pointer disabled:opacity-45 ${
+            className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-medium transition-colors cursor-pointer disabled:opacity-45 ${
               darkMode
                 ? 'bg-white/[0.06] hover:bg-white/[0.12] text-[#C4C7C5]'
                 : 'bg-black/[0.05] hover:bg-black/[0.09] text-[#444746]'
@@ -575,14 +575,14 @@ export function CloudSyncCard({
                 setConfirmPullOverwrite(false);
                 void pullOverwriteLocal();
               }}
-              className="inline-flex items-center h-8 px-3 rounded-full text-xs font-medium bg-[var(--accent-danger)] text-[var(--accent-on-danger)] hover:opacity-90 cursor-pointer"
+              className="inline-flex items-center h-8 px-3 rounded-lg text-xs font-medium bg-[var(--accent-danger)] text-[var(--accent-on-danger)] hover:opacity-90 cursor-pointer"
             >
               确认拉取覆盖
             </button>
             <button
               type="button"
               onClick={() => setConfirmPullOverwrite(false)}
-              className={`inline-flex items-center h-8 px-2.5 rounded-full text-xs cursor-pointer ${mutedTextClass}`}
+              className={`inline-flex items-center h-8 px-2.5 rounded-lg text-xs cursor-pointer ${mutedTextClass}`}
             >
               取消
             </button>
@@ -593,7 +593,7 @@ export function CloudSyncCard({
           <button
             type="button"
             onClick={() => setConflictModalOpen(true)}
-            className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-xs font-medium cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-medium cursor-pointer ${
               darkMode
                 ? 'bg-[#F28B82]/20 text-[#F28B82] hover:bg-[#F28B82]/30'
                 : 'bg-red-100 text-red-700 hover:bg-red-200'
@@ -606,7 +606,7 @@ export function CloudSyncCard({
       </div>
 
       {lastSyncedAt && (
-        <div className={`text-[10px] font-editorial-mono tabular-nums ${mutedTextClass}`}>
+        <div className={`text-[11px] font-editorial-mono tabular-nums ${mutedTextClass}`}>
           上次同步：{new Date(lastSyncedAt).toLocaleString('zh-CN')}
         </div>
       )}

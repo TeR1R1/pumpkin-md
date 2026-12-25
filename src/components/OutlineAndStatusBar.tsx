@@ -114,7 +114,7 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                               />
                             )}
                             <span className="relative z-10 truncate">{h.text}</span>
-                            <span className="relative z-10 text-[10px] font-editorial-mono opacity-50 shrink-0">
+                            <span className="relative z-10 text-[11px] font-editorial-mono tabular-nums text-[var(--text-muted)] shrink-0">
                               {h.line}
                             </span>
                           </button>

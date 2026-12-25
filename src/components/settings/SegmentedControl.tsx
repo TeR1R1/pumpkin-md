@@ -39,7 +39,7 @@ export function SegmentedControl<T extends string | number | boolean>({
   darkMode,
   columns,
   containerClassName,
-  buttonClassName = 'py-1 rounded-lg text-[10px] font-medium text-center',
+  buttonClassName = 'py-1 rounded-lg text-[11px] font-medium text-center',
   activeTextClassName,
   inactiveTextClassName,
   pillClassName,
@@ -88,7 +88,7 @@ export function SegmentedControl<T extends string | number | boolean>({
             ) : opt.subLabel ? (
               <>
                 <div className="relative z-10 text-xs">{opt.label}</div>
-                <div className="relative z-10 text-[10px] opacity-75 mt-0.5">
+                <div className="relative z-10 text-[11px] opacity-80 mt-0.5">
                   {opt.subLabel}
                 </div>
               </>
@@ -126,8 +126,8 @@ export function CodeBlockLineHeightControl({
   layoutId,
   transition,
   darkMode,
-  labelClassName = 'text-[11px] text-[#8E918F]',
-  buttonClassName = 'py-1 rounded-lg text-[10px] font-editorial-mono font-medium text-center',
+  labelClassName = 'text-[11px] text-[var(--text-muted)]',
+  buttonClassName = 'py-1 rounded-lg text-[11px] font-editorial-mono font-medium text-center',
   pillClassName,
 }: CodeBlockLineHeightControlProps) {
   return (

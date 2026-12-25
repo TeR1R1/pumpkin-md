@@ -7,7 +7,6 @@ import {
   Pin,
   PinOff,
   RotateCcw,
-  ArrowLeft,
   X,
 } from 'lucide-react';
 import {
@@ -33,7 +32,6 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
 ) {
   const {
     prefs,
-    setSettingsMaximized,
     pinnedQuickSettingIds,
     setPinnedQuickSettingIds,
     togglePinQuickSetting,
@@ -135,7 +133,7 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
       className={`relative ${Z_CLASS.maximizedSettings} flex-1 h-full flex flex-col min-w-0 overflow-hidden select-none px-6 pb-4`}
     >
       <div
-        className={`flex-1 flex flex-col min-h-0 rounded-3xl overflow-hidden ${
+        className={`flex-1 flex flex-col min-h-0 rounded-2xl overflow-hidden ${
           darkMode ? 'bg-[#17181A]' : 'bg-white shadow-xs'
         }`}
       >
@@ -186,27 +184,14 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
                 setPinnedQuickSettingIds([...DEFAULT_PINNED_QUICK_SETTING_IDS]);
                 showToast('已重置默认快捷项');
               }}
-              className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
                 darkMode
-                  ? 'bg-white/[0.05] hover:bg-white/[0.1] text-[#C4C7C5]'
+                  ? 'bg-white/[0.06] hover:bg-white/[0.11] text-[#C4C7C5]'
                   : 'bg-black/[0.04] hover:bg-black/[0.08] text-[#444746]'
               }`}
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>重置固定</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setSettingsMaximized(false)}
-              className={`inline-flex items-center gap-1.5 h-8 px-3.5 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
-                darkMode
-                  ? 'bg-[#A8C7FA] text-[#062E6F] hover:bg-[#BBD4FB]'
-                  : 'bg-[#0B57D0] text-white hover:bg-[#0842A0]'
-              }`}
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>返回</span>
             </button>
           </div>
         </div>
@@ -232,7 +217,7 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
                     key={cat.id}
                     type="button"
                     onClick={() => setActiveCategory(cat.id)}
-                    className={`relative w-full flex items-center justify-between px-3 py-2 rounded-xl text-left transition-colors cursor-pointer ${
+                    className={`relative w-full flex items-center justify-between px-3 py-2 rounded-lg text-left transition-colors cursor-pointer ${
                       active
                         ? darkMode
                           ? 'text-[#E3E3E3]'
@@ -246,7 +231,7 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
                       <motion.div
                         layoutId={reducedMotion ? undefined : 'maximizedSettingsCategoryPill'}
                         transition={uiSpring}
-                        className={`absolute inset-0 rounded-xl ${
+                        className={`absolute inset-0 rounded-lg ${
                           darkMode ? 'bg-white/[0.08]' : 'bg-white shadow-2xs'
                         }`}
                       />
@@ -257,12 +242,12 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
                         <div className="text-xs font-medium truncate">
                           {cat.label}
                         </div>
-                        <div className="text-[10px] opacity-60 truncate">
+                        <div className="text-[11px] text-[var(--text-muted)] truncate">
                           {cat.sub}
                         </div>
                       </div>
                     </div>
-                    <span className="relative z-10 text-[10px] font-editorial-mono opacity-55">
+                    <span className="relative z-10 text-[11px] font-editorial-mono tabular-nums text-[var(--text-muted)]">
                       {count}
                     </span>
                   </button>
@@ -272,7 +257,7 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
 
             {/* Concise Bottom Tip */}
             <div
-              className={`p-2.5 rounded-xl text-[10px] leading-relaxed ${
+              className={`p-2.5 rounded-xl text-[11px] leading-relaxed ${
                 darkMode
                   ? 'bg-white/[0.025] text-[#8E918F]'
                   : 'bg-black/[0.025] text-[#5F6368]'
@@ -304,7 +289,7 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
                       setSearchQuery('');
                       setActiveCategory('all');
                     }}
-                    className={`px-3 py-1 rounded-xl text-xs cursor-pointer transition-colors ${
+                    className={`px-3 py-1 rounded-lg text-xs cursor-pointer transition-colors ${
                       darkMode
                         ? 'bg-white/[0.06] hover:bg-white/[0.12] text-[#A8C7FA]'
                         : 'bg-black/[0.05] hover:bg-black/[0.09] text-[#0B57D0]'
@@ -361,7 +346,7 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
                                 },
                           }}
                           onContextMenu={(e) => handleCardContextMenu(e, card)}
-                          className={`break-inside-avoid rounded-2xl p-4 transition-colors will-change-transform ${
+                          className={`break-inside-avoid rounded-xl p-4 transition-colors will-change-transform ${
                             card.isExperimental
                               ? darkMode
                                 ? 'bg-[#D7AEFB]/[0.05] hover:bg-[#D7AEFB]/[0.07]'
@@ -376,12 +361,12 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
                             <div className="min-w-0">
                               <div className="flex items-center gap-2">
                                 {card.icon}
-                                <span className="text-xs font-semibold tracking-wide">
+                                <span className="text-[13px] font-semibold tracking-wide">
                                   {card.title}
                                 </span>
                                 {isCardPinned && (
                                   <span
-                                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-medium ${
+                                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[11px] leading-none font-medium ${
                                       darkMode
                                         ? 'bg-[#A8C7FA]/15 text-[#A8C7FA]'
                                         : 'bg-[#D3E3FD] text-[#0B57D0]'
@@ -392,7 +377,7 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
                                   </span>
                                 )}
                               </div>
-                              <div className="text-[10px] text-[#8E918F] mt-0.5">
+                              <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
                                 {card.subtitle}
                               </div>
                             </div>
@@ -409,7 +394,7 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
                                 );
                               }}
                               title={isCardPinned ? '取消固定卡片' : '固定卡片至快捷设置'}
-                              className={`p-1.5 rounded-xl text-[10px] transition-colors cursor-pointer shrink-0 ${
+                              className={`p-1.5 rounded-lg text-[11px] transition-colors cursor-pointer shrink-0 ${
                                 isCardPinned
                                   ? darkMode
                                     ? 'bg-[#A8C7FA]/20 text-[#A8C7FA]'

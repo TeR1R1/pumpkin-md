@@ -57,7 +57,7 @@ export const GeminiQuickMenuPopover = React.memo(function GeminiQuickMenuPopover
             exit={{ opacity: 0, scale: 0.95, y: -6 }}
             transition={uiPopoverTransition}
             style={{ transformOrigin: 'top right', contain: 'layout paint' }}
-            className={`fixed top-14 right-24 ${Z_CLASS.topBarPopover} w-84 rounded-3xl p-4 ${getSurfaceClass('panel', darkMode)}`}
+            className={`fixed top-14 right-24 ${Z_CLASS.topBarPopover} w-84 rounded-2xl p-4 ${getSurfaceClass('panel', darkMode)}`}
           >
             <div className="flex items-center justify-between mb-2">
               <span className="text-xs font-medium text-[var(--accent-primary)]">

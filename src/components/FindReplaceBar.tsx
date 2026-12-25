@@ -76,7 +76,7 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
     : 'bg-black/[0.035] border border-black/[0.06]';
 
   const getOptionCapsuleClass = (active: boolean) =>
-    `h-6 px-2 rounded-full text-[11px] font-medium flex items-center justify-center gap-1 shrink-0 whitespace-nowrap transition-[color,background-color,transform] duration-100 cursor-pointer select-none ${
+    `h-6 px-2 rounded-lg text-[11px] font-medium flex items-center justify-center gap-1 shrink-0 whitespace-nowrap transition-[color,background-color,transform] duration-100 cursor-pointer select-none ${
       active
         ? darkMode
           ? 'bg-[#A8C7FA] text-[#062E6F] shadow-2xs'
@@ -86,7 +86,7 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
         : 'text-[#444746] hover:bg-white hover:text-[#1F1F1F] active:scale-95'
     }`;
 
-  const navBtnClass = `h-6 w-6 rounded-full text-[11px] font-medium flex items-center justify-center shrink-0 transition-[color,background-color,transform] duration-100 cursor-pointer ${
+  const navBtnClass = `h-6 w-6 rounded-lg text-[11px] font-medium flex items-center justify-center shrink-0 transition-[color,background-color,transform] duration-100 cursor-pointer ${
     darkMode
       ? 'text-[#C4C7C5] hover:bg-white/[0.11] hover:text-[#E3E3E3] active:scale-90'
       : 'text-[#444746] hover:bg-white hover:text-[#1F1F1F] active:scale-90'
@@ -114,7 +114,7 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
               type="button"
               onClick={() => setReplaceOpen((v) => !v)}
               title={replaceOpen ? '收起替换栏' : '向下展开替换与批处理栏 (Ctrl + H)'}
-              className={`h-7 w-7 rounded-full flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
+              className={`h-7 w-7 rounded-lg flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
                 replaceOpen
                   ? darkMode
                     ? 'bg-[#A8C7FA]/18 text-[#A8C7FA]'
@@ -160,10 +160,10 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
                   {activeMatch && (
                     <span
                       title={`当前匹配位于第 ${activeMatch.line} 行`}
-                      className={`px-1.5 py-0.5 rounded-md text-[10px] font-editorial-mono tabular-nums pointer-events-none ${
+                      className={`px-1.5 py-0.5 rounded-lg text-[11px] font-editorial-mono tabular-nums pointer-events-none ${
                         darkMode
                           ? 'bg-white/[0.06] text-[#8E918F]'
-                          : 'bg-black/[0.05] text-[#747775]'
+                          : 'bg-black/[0.05] text-[#5F6368]'
                       }`}
                     >
                       L{activeMatch.line}
@@ -185,7 +185,7 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
               type="button"
               onClick={() => setFindOpen(false)}
               title="关闭查找 (Esc)"
-              className={`h-7 w-7 rounded-full flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
+              className={`h-7 w-7 rounded-lg flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
                 darkMode
                   ? 'hover:bg-white/10 text-[#8E918F] hover:text-[#E3E3E3]'
                   : 'hover:bg-black/5 text-[#747775] hover:text-[#1F1F1F]'
@@ -199,7 +199,7 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
           <div className="flex items-center justify-between gap-1.5 mt-1.5 px-0.5">
             {/* Left Capsule Group: Case Sensitive, Whole Word, Regex (Locked shrink-0 so never squeezed) */}
             <div
-              className={`flex items-center gap-0.5 p-0.5 rounded-full shrink-0 whitespace-nowrap ${pillGroupClass}`}
+              className={`flex items-center gap-0.5 p-0.5 rounded-xl shrink-0 whitespace-nowrap ${pillGroupClass}`}
             >
               <button
                 type="button"
@@ -232,9 +232,9 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
 
             {/* Right Capsule Group: Stable Tabular Match Counter + Up/Down Navigation */}
             <div
-              className={`flex items-center gap-0.5 p-0.5 pl-2.5 rounded-full shrink-0 ${pillGroupClass}`}
+              className={`flex items-center gap-0.5 p-0.5 pl-2.5 rounded-xl shrink-0 ${pillGroupClass}`}
             >
-              <span className="min-w-[44px] text-center text-[10px] font-editorial-mono tabular-nums tracking-tight mr-0.5 whitespace-nowrap">
+              <span className="min-w-[44px] text-center text-[11px] font-editorial-mono tabular-nums tracking-tight mr-0.5 whitespace-nowrap">
                 {regexError ? (
                   <span className="text-[var(--accent-danger)]">语法错</span>
                 ) : findQuery ? (
@@ -323,13 +323,13 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
                   {/* Row 4: Replace & Batch Action Capsules (Matching SelectionToolbar Style) */}
                   <div className="flex items-center justify-between gap-1.5">
                     {/* Left Batch Capsule: Delete Matched Lines */}
-                    <div className={`flex items-center p-0.5 rounded-full ${pillGroupClass}`}>
+                    <div className={`flex items-center p-0.5 rounded-xl ${pillGroupClass}`}>
                       <button
                         type="button"
                         onClick={handleDeleteMatchedLines}
                         disabled={findMatches.length === 0}
                         title="一键删除包含当前查找词的所有行"
-                        className={`h-6 px-2.5 rounded-full text-[11px] font-medium flex items-center gap-1 transition-[color,background-color,transform,opacity] duration-100 cursor-pointer disabled:opacity-35 disabled:pointer-events-none ${
+                        className={`h-6 px-2.5 rounded-lg text-[11px] font-medium flex items-center gap-1 transition-[color,background-color,transform,opacity] duration-100 cursor-pointer disabled:opacity-35 disabled:pointer-events-none ${
                           darkMode
                             ? 'text-[#F28B82] hover:bg-[#F28B82]/15 active:scale-95'
                             : 'text-red-600 hover:bg-red-50 active:scale-95'
@@ -347,7 +347,7 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
                         onClick={handleReplaceSingle}
                         disabled={findMatches.length === 0}
                         title="替换当前选中匹配项并跳至下一处 (Enter)"
-                        className={`h-6 px-2.5 rounded-full text-[11px] font-medium flex items-center gap-1 transition-[color,background-color,transform,opacity] duration-100 cursor-pointer active:scale-95 disabled:opacity-35 disabled:pointer-events-none ${
+                        className={`h-6 px-2.5 rounded-lg text-[11px] font-medium flex items-center gap-1 transition-[color,background-color,transform,opacity] duration-100 cursor-pointer active:scale-95 disabled:opacity-35 disabled:pointer-events-none ${
                           darkMode
                             ? 'bg-white/[0.07] hover:bg-white/[0.13] text-[#E3E3E3]'
                             : 'bg-black/[0.06] hover:bg-black/[0.11] text-[#1F1F1F]'
@@ -362,7 +362,7 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
                         onClick={handleReplaceAll}
                         disabled={findMatches.length === 0}
                         title="一次性替换全文所有匹配项 (Ctrl + Enter)"
-                        className={`h-6 px-3 rounded-full text-[11px] font-medium flex items-center gap-1 transition-[color,background-color,transform,opacity] duration-100 cursor-pointer active:scale-95 shadow-2xs disabled:opacity-35 disabled:pointer-events-none ${
+                        className={`h-6 px-3 rounded-lg text-[11px] font-medium flex items-center gap-1 transition-[color,background-color,transform,opacity] duration-100 cursor-pointer active:scale-95 shadow-2xs disabled:opacity-35 disabled:pointer-events-none ${
                           darkMode
                             ? 'bg-[#A8C7FA] hover:bg-[#BBD4FB] text-[#062E6F]'
                             : 'bg-[#0B57D0] hover:bg-[#0842A0] text-white'

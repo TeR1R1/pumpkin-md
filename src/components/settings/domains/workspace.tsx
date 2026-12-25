@@ -165,7 +165,7 @@ export function buildWorkspaceItems({
             <button
               type="button"
               onClick={() => setAutoPairDrawerOpen((v) => !v)}
-              className={`px-2 py-0.5 rounded-md font-editorial-mono text-[10px] transition-colors cursor-pointer ${
+              className={`px-2 py-0.5 rounded-lg font-editorial-mono text-[11px] transition-colors cursor-pointer ${
                 autoPairDrawerOpen
                   ? darkMode
                     ? 'bg-[#A8C7FA]/25 text-[#A8C7FA]'
@@ -193,7 +193,7 @@ export function buildWorkspaceItems({
                   }`}
                 >
                   <div className="flex items-center justify-between px-0.5">
-                    <span className="text-[10px] text-[#8E918F]">
+                    <span className="text-[11px] text-[var(--text-muted)]">
                       点击符号开关配对
                     </span>
                     <div className="flex items-center gap-1">
@@ -204,7 +204,7 @@ export function buildWorkspaceItems({
                             ...DEFAULT_AUTO_PAIR_RULES,
                           })
                         }
-                        className="px-1.5 py-0.5 rounded text-[10px] text-[var(--text-muted)] hover:text-[var(--accent-primary)] hover:bg-[var(--surface-hover)] cursor-pointer"
+                        className="px-1.5 py-0.5 rounded-lg text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-primary)] hover:bg-[var(--surface-hover)] cursor-pointer"
                       >
                         全选
                       </button>
@@ -217,7 +217,7 @@ export function buildWorkspaceItems({
                           }
                           updatePref('workspace', 'autoPairRules', enOnly);
                         }}
-                        className="px-1.5 py-0.5 rounded text-[10px] text-[var(--text-muted)] hover:text-[var(--accent-primary)] hover:bg-[var(--surface-hover)] cursor-pointer"
+                        className="px-1.5 py-0.5 rounded-lg text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-primary)] hover:bg-[var(--surface-hover)] cursor-pointer"
                       >
                         仅英文
                       </button>
@@ -230,7 +230,7 @@ export function buildWorkspaceItems({
                           }
                           updatePref('workspace', 'autoPairRules', none);
                         }}
-                        className="px-1.5 py-0.5 rounded text-[10px] text-[var(--text-muted)] hover:text-[var(--accent-danger)] hover:bg-[var(--surface-hover)] cursor-pointer"
+                        className="px-1.5 py-0.5 rounded-lg text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-danger)] hover:bg-[var(--surface-hover)] cursor-pointer"
                       >
                         清空
                       </button>
@@ -251,14 +251,14 @@ export function buildWorkspaceItems({
                               [item.id]: !(prev[item.id] !== false),
                             }))
                           }
-                          className={`h-6 px-1 rounded-lg font-editorial-mono text-[10px] flex items-center justify-center transition-colors cursor-pointer select-none ${
+                          className={`h-6 px-1 rounded-lg font-editorial-mono text-[11px] flex items-center justify-center transition-colors cursor-pointer select-none ${
                             enabled
                               ? darkMode
                                 ? 'bg-[#A8C7FA]/20 text-[#E3E3E3]'
                                 : 'bg-[#0B57D0] text-white'
                               : darkMode
-                              ? 'bg-white/[0.03] text-[#8E918F]/45 hover:text-[#8E918F]'
-                              : 'bg-black/[0.03] text-black/30 hover:text-black/60'
+                              ? 'bg-white/[0.03] text-[#8E918F]/70 hover:text-[#C4C7C5]'
+                              : 'bg-black/[0.03] text-[#5F6368]/70 hover:text-[#1F1F1F]'
                           }`}
                         >
                           <span>{item.label}</span>
@@ -309,11 +309,11 @@ export function buildWorkspaceItems({
           transition={uiSpring}
           darkMode={darkMode}
           columns={3}
-          containerClassName={`grid grid-cols-3 p-0.5 rounded-full w-44 shrink-0 ${
+          containerClassName={`grid grid-cols-3 p-0.5 rounded-xl w-44 shrink-0 ${
             darkMode ? 'bg-[#131314]/80' : 'bg-black/[0.05]'
           }`}
-          buttonClassName="py-1 px-1.5 rounded-full text-[10px] font-medium text-center whitespace-nowrap transition-colors"
-          pillClassName={`rounded-full ${
+          buttonClassName="py-1 px-1.5 rounded-lg text-[11px] font-medium text-center whitespace-nowrap transition-colors"
+          pillClassName={`rounded-lg ${
             darkMode ? 'bg-[#A8C7FA]' : 'bg-[#0B57D0]'
           }`}
         />
@@ -413,7 +413,7 @@ export function buildWorkspaceItems({
                       title="输入 1 ~ 500 音量百分比"
                       className="no-spin w-9 bg-transparent font-editorial-mono text-[11px] text-[var(--accent-primary)] text-right outline-none"
                     />
-                    <span className="font-editorial-mono text-[10px] text-[#8E918F] ml-0.5 select-none">
+                    <span className="font-editorial-mono text-[11px] text-[var(--text-muted)] ml-0.5 select-none">
                       %
                     </span>
                   </div>

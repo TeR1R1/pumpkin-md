@@ -549,12 +549,12 @@ export function renderRichLiveMarkdown(
               <span
                 className={`${
                   codeBlockStyle === 'terminal' ? 'ml-1.5' : ''
-                } text-[10px] uppercase tracking-widest opacity-45`}
+                } text-[11px] uppercase tracking-widest text-[var(--text-muted)]`}
               >
                 {lang || 'diagram / code'}
               </span>
             </div>
-            <span className="text-[10px] font-editorial-mono opacity-40 tabular-nums">
+            <span className="text-[11px] font-editorial-mono text-[var(--text-muted)] tabular-nums">
               {codeLines.length} 行
             </span>
           </div>
