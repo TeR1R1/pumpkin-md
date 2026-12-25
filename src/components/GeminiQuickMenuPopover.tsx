@@ -2,6 +2,7 @@ import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Copy } from 'lucide-react';
 import { OpenFileTab } from '../types/editor';
+import { shallowEqualProps } from '../utils/memoHelpers';
 
 interface GeminiQuickMenuPopoverProps {
   geminiMenuOpen: boolean;
@@ -23,7 +24,7 @@ interface GeminiQuickMenuPopoverProps {
   copyToClipboard: (text: string, id: string, msg?: string) => Promise<void>;
 }
 
-export function GeminiQuickMenuPopover({
+export const GeminiQuickMenuPopover = React.memo(function GeminiQuickMenuPopover({
   geminiMenuOpen,
   setGeminiMenuOpen,
   currentDoc,
@@ -159,4 +160,9 @@ export function GeminiQuickMenuPopover({
       )}
     </AnimatePresence>
   );
-}
+}, (prev, next) => {
+  const prevVisible = Boolean(prev.geminiMenuOpen && prev.currentDoc);
+  const nextVisible = Boolean(next.geminiMenuOpen && next.currentDoc);
+  if (!prevVisible && !nextVisible) return true;
+  return shallowEqualProps(prev, next);
+});

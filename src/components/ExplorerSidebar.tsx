@@ -22,32 +22,7 @@ import {
 } from 'lucide-react';
 import { FileNode } from '../types/editor';
 import { GEMINI_HUB_PATH } from '../constants/themes';
-import type { AppControllerState } from '../hooks/useHubAndDocumentAnalysis';
-
-function areExplorerPropsEqual(
-  prev: { ctx: AppControllerState },
-  next: { ctx: AppControllerState }
-): boolean {
-  const a = prev.ctx;
-  const b = next.ctx;
-  return (
-    a.explorerPopoverOpen === b.explorerPopoverOpen &&
-    a.explorerPinned === b.explorerPinned &&
-    a.darkMode === b.darkMode &&
-    a.tree === b.tree &&
-    a.expandedDirs === b.expandedDirs &&
-    a.activeTabPath === b.activeTabPath &&
-    a.isGeminiHubMode === b.isGeminiHubMode &&
-    a.creatingItem === b.creatingItem &&
-    a.renamingItem === b.renamingItem &&
-    a.uiPopoverTransition === b.uiPopoverTransition &&
-    a.uiSpring === b.uiSpring &&
-    a.cloudSync.status === b.cloudSync.status &&
-    a.cloudSync.conflicts.length === b.cloudSync.conflicts.length &&
-    a.cloudSync.pendingCount === b.cloudSync.pendingCount &&
-    a.cloudSync.isConfigured === b.cloudSync.isConfigured
-  );
-}
+import type { ExplorerSlice } from '../hooks/useAppSlices';
 
 interface ExplorerContextMenuState {
   x: number;
@@ -55,7 +30,7 @@ interface ExplorerContextMenuState {
   node: FileNode | null;
 }
 
-function useExplorerTreeRenderer(ctx: AppControllerState) {
+function useExplorerTreeRenderer(slice: ExplorerSlice) {
   const {
     tree,
     expandedDirs,
@@ -84,7 +59,7 @@ function useExplorerTreeRenderer(ctx: AppControllerState) {
     setSplitViewPath,
     cloudSync,
     openCloudSyncSettings,
-  } = ctx;
+  } = slice;
 
   const [draggedPath, setDraggedPath] = useState<string | null>(null);
   const [dragOverDirPath, setDragOverDirPath] = useState<string | null>(null);
@@ -765,9 +740,9 @@ function useExplorerTreeRenderer(ctx: AppControllerState) {
 }
 
 export const FloatingExplorerPopover = React.memo(function FloatingExplorerPopover({
-  ctx,
+  slice,
 }: {
-  ctx: AppControllerState;
+  slice: ExplorerSlice;
 }) {
   const {
     tree,
@@ -781,7 +756,7 @@ export const FloatingExplorerPopover = React.memo(function FloatingExplorerPopov
     uiPopoverTransition,
     showToast,
     fetchTree,
-  } = ctx;
+  } = slice;
 
   const {
     renderFileTree,
@@ -794,7 +769,7 @@ export const FloatingExplorerPopover = React.memo(function FloatingExplorerPopov
     isRefreshing,
     handleManualRefresh,
     renderCloudSyncBadge,
-  } = useExplorerTreeRenderer(ctx);
+  } = useExplorerTreeRenderer(slice);
 
   return (
     <AnimatePresence>
@@ -897,12 +872,12 @@ export const FloatingExplorerPopover = React.memo(function FloatingExplorerPopov
       )}
     </AnimatePresence>
   );
-}, areExplorerPropsEqual);
+});
 
 export const PinnedExplorerSidebar = React.memo(function PinnedExplorerSidebar({
-  ctx,
+  slice,
 }: {
-  ctx: AppControllerState;
+  slice: ExplorerSlice;
 }) {
   const {
     tree,
@@ -912,7 +887,7 @@ export const PinnedExplorerSidebar = React.memo(function PinnedExplorerSidebar({
     setExplorerPinned,
     setCreatingItem,
     uiSpring,
-  } = ctx;
+  } = slice;
 
   const {
     renderFileTree,
@@ -925,7 +900,7 @@ export const PinnedExplorerSidebar = React.memo(function PinnedExplorerSidebar({
     isRefreshing,
     handleManualRefresh,
     renderCloudSyncBadge,
-  } = useExplorerTreeRenderer(ctx);
+  } = useExplorerTreeRenderer(slice);
 
   return (
     <AnimatePresence initial={false}>
@@ -1010,4 +985,4 @@ export const PinnedExplorerSidebar = React.memo(function PinnedExplorerSidebar({
       )}
     </AnimatePresence>
   );
-}, areExplorerPropsEqual);
+});
