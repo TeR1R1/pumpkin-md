@@ -13,6 +13,7 @@ import {
   deleteTableColumn,
 } from './utils/textHelpers';
 import { ShortcutsModal } from './components/ShortcutsModal';
+import { CommandPalette } from './components/CommandPalette';
 import { GeminiQuickMenuPopover } from './components/GeminiQuickMenuPopover';
 import { SettingsPopover, MaximizedSettingsView } from './components/SettingsPopover';
 import { FindReplaceBar } from './components/FindReplaceBar';
@@ -397,6 +398,9 @@ export default function App() {
 
       {/* Animated Floating Toast (Memoized) */}
       <FloatingToast slice={toastSlice} />
+
+      {/* Global Frosted-Glass Command Palette & Full-Text Search */}
+      <CommandPalette ctx={ctx} />
 
       {/* Animated Shortcuts Modal */}
       <ShortcutsModal
