@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 
 import { useMotionConfig } from '../contexts/MotionConfigContext';
+import { getSurfaceClass, SURFACE_VAR_CLASSES } from '../theme';
 import type {
   OutlineSlice,
   StatusBarSlice,
@@ -56,11 +57,7 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                     exit={{ opacity: 0, scale: 0.94, x: 10 }}
                     transition={uiPopoverTransition}
                     style={{ transformOrigin: 'center right', contain: 'layout paint' }}
-                    className={`mr-2 w-56 max-h-[60vh] flex flex-col rounded-2xl p-3 shadow-2xl border ${
-                      darkMode
-                        ? 'bg-[#1E1F20]/98 border-white/[0.08] text-[#E3E3E3]'
-                        : 'bg-white/98 border-black/[0.08] text-[#1F1F1F]'
-                    }`}
+                    className={`mr-2 w-56 max-h-[60vh] flex flex-col rounded-2xl p-3 ${getSurfaceClass('popover', darkMode)}`}
                   >
                     <div className="flex items-center justify-between px-2 pb-2 mb-1">
                       <span className="text-[11px] font-medium text-[var(--text-muted)]">
@@ -314,7 +311,7 @@ export const FloatingToast = React.memo(function FloatingToast({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 6, scale: 0.95 }}
             transition={uiSpring}
-            className="fixed bottom-12 right-6 z-50 px-4 py-2 rounded-full bg-[var(--surface-elevated)] border border-[var(--border-subtle)] text-[var(--accent-primary)] text-xs font-medium shadow-2xl flex items-center gap-2"
+            className={`fixed bottom-12 right-6 z-50 px-4 py-2 rounded-full text-xs font-medium flex items-center gap-2 ${SURFACE_VAR_CLASSES.pill} !text-[var(--accent-primary)]`}
           >
             <Check className="w-3.5 h-3.5 shrink-0" />
             <span>{toastMessage}</span>

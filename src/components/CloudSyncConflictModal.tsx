@@ -12,6 +12,7 @@ import type {
   SyncConflictItem,
   SyncConflictResolution,
 } from '../services/cloudSync';
+import { getSurfaceClass } from '../theme';
 
 interface CloudSyncConflictModalProps {
   open: boolean;
@@ -98,7 +99,7 @@ export function CloudSyncConflictModal({
             exit={{ opacity: 0 }}
             transition={{ duration: 0.12 }}
             onClick={onClose}
-            className="fixed inset-0 bg-black/50"
+            className={`fixed inset-0 ${getSurfaceClass('scrim', darkMode)}`}
           />
 
           <motion.div
@@ -106,11 +107,7 @@ export function CloudSyncConflictModal({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: 8 }}
             transition={uiPopoverTransition}
-            className={`relative z-10 w-full max-w-3xl max-h-[86vh] flex flex-col rounded-3xl overflow-hidden border shadow-2xl ${
-              darkMode
-                ? 'bg-[#1E1F20] border-white/[0.08] text-[#E3E3E3]'
-                : 'bg-[#FFFFFF] border-black/[0.08] text-[#1F1F1F]'
-            }`}
+            className={`relative z-10 w-full max-w-3xl max-h-[86vh] flex flex-col rounded-3xl overflow-hidden ${getSurfaceClass('panel', darkMode)}`}
           >
             {/* Modal Header */}
             <div className="flex items-center justify-between gap-3 px-6 pt-5 pb-3 shrink-0">

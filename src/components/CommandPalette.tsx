@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { getErrorMessage, getErrorName } from '../utils/errorHelpers';
+import { getSurfaceClass } from '../theme';
 import {
   Search,
   FileText,
@@ -801,7 +802,7 @@ export const CommandPalette = React.memo(function CommandPalette({
           exit={{ opacity: 0 }}
           transition={{ duration: 0.12 }}
           onClick={() => closePalette(true)}
-          className="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-start justify-center pt-[11vh] px-4"
+          className={`fixed inset-0 z-50 flex items-start justify-center pt-[11vh] px-4 ${getSurfaceClass('scrim', darkMode)}`}
         >
           <motion.div
             role="dialog"
@@ -812,11 +813,7 @@ export const CommandPalette = React.memo(function CommandPalette({
             exit={{ opacity: 0, scale: 0.96, y: -8 }}
             transition={uiPopoverTransition}
             onClick={(e) => e.stopPropagation()}
-            className={`w-full max-w-[640px] rounded-3xl border shadow-2xl backdrop-blur-2xl overflow-hidden flex flex-col max-h-[72vh] ${
-              darkMode
-                ? 'bg-[#1E1F20]/94 border-white/[0.08] text-[#E3E3E3]'
-                : 'bg-white/94 border-black/[0.08] text-[#1F1F1F]'
-            }`}
+            className={`w-full max-w-[640px] rounded-3xl overflow-hidden flex flex-col max-h-[72vh] ${getSurfaceClass('panel', darkMode)}`}
           >
             {/* Header: Mode Switcher Capsules + Close */}
             <div className="flex items-center justify-between gap-3 px-4 pt-3.5 pb-2">

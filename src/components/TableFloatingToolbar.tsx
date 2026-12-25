@@ -13,6 +13,7 @@ import { TableColumnAlign, TableVisualStyleId } from '../types/editor';
 import { ActiveTableInfo } from '../utils/textHelpers';
 import { useMotionConfig } from '../contexts/MotionConfigContext';
 import { shallowEqualProps } from '../utils/memoHelpers';
+import { getSurfaceClass } from '../theme';
 
 interface TableFloatingToolbarProps {
   visible: boolean;
@@ -142,11 +143,7 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
             transformOrigin: 'bottom left',
             contain: 'layout paint',
           }}
-          className={`fixed z-30 flex items-center gap-1.5 rounded-2xl px-2 py-1.5 shadow-2xl border select-none will-change-transform ${
-            darkMode
-              ? 'bg-[#1E1F20]/98 border-white/[0.09] text-[#E3E3E3]'
-              : 'bg-white/98 border-black/[0.09] text-[#1F1F1F]'
-          }`}
+          className={`fixed z-30 flex items-center gap-1.5 rounded-2xl px-2 py-1.5 select-none will-change-transform ${getSurfaceClass('popover', darkMode)}`}
         >
           {/* Active Column Badge */}
           <div

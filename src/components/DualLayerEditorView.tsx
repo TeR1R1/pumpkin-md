@@ -11,6 +11,7 @@ import {
 import { DualLayerCanvas } from './DualLayerCanvas';
 import { EditorRichPreviewDock } from './RichMediaBlocks';
 import { extractLineRichPreviewItems } from '../utils/richBlockHelpers';
+import { getSurfaceClass } from '../theme';
 import type {
   EditorViewSlice,
   SplitRefSlice,
@@ -1393,20 +1394,14 @@ export const DocumentLoadingOverlay = React.memo(function DocumentLoadingOverlay
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.14 }}
-              className={`absolute inset-0 z-30 flex items-center justify-center backdrop-blur-md select-none ${
-                darkMode ? 'bg-[#131314]/75' : 'bg-[#F8FAFD]/75'
-              }`}
+              className={`absolute inset-0 z-30 flex items-center justify-center select-none ${getSurfaceClass('scrim', darkMode)}`}
             >
               <motion.div
                 initial={{ opacity: 0, scale: 0.96, y: 6 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 exit={{ opacity: 0, scale: 0.96, y: 4 }}
                 transition={uiPopoverTransition}
-                className={`flex flex-col items-center gap-3 px-7 py-5 rounded-3xl shadow-2xl border ${
-                  darkMode
-                    ? 'bg-[#1E1F20]/95 border-white/[0.08] text-[#E3E3E3]'
-                    : 'bg-white/95 border-black/[0.08] text-[#1F1F1F]'
-                }`}
+                className={`flex flex-col items-center gap-3 px-7 py-5 rounded-3xl ${getSurfaceClass('panel', darkMode)}`}
               >
                 <div className="relative flex items-center justify-center w-9 h-9">
                   <span

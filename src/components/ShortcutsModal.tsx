@@ -2,6 +2,7 @@ import React from 'react';
 import { motion, AnimatePresence, type Transition } from 'motion/react';
 import { X } from 'lucide-react';
 import { shallowEqualProps } from '../utils/memoHelpers';
+import { getSurfaceClass } from '../theme';
 
 interface ShortcutsModalProps {
   shortcutsOpen: boolean;
@@ -52,6 +53,7 @@ const SHORTCUT_GROUPS: { title: string; items: [string, string][] }[] = [
 export const ShortcutsModal = React.memo(function ShortcutsModal({
   shortcutsOpen,
   setShortcutsOpen,
+  darkMode,
   uiPopoverTransition,
 }: ShortcutsModalProps) {
   return (
@@ -63,7 +65,7 @@ export const ShortcutsModal = React.memo(function ShortcutsModal({
           exit={{ opacity: 0 }}
           transition={{ duration: 0.09 }}
           onClick={() => setShortcutsOpen(false)}
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+          className={`fixed inset-0 z-50 flex items-center justify-center p-4 ${getSurfaceClass('scrim', darkMode)}`}
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.94, y: 8 }}
@@ -71,7 +73,7 @@ export const ShortcutsModal = React.memo(function ShortcutsModal({
             exit={{ opacity: 0, scale: 0.95, y: 6 }}
             transition={uiPopoverTransition}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg max-h-[80vh] flex flex-col rounded-3xl border p-6 shadow-2xl bg-[var(--surface-elevated)] border-[var(--border-subtle)] text-[var(--text-primary)]"
+            className={`w-full max-w-lg max-h-[80vh] flex flex-col rounded-3xl p-6 ${getSurfaceClass('panel', darkMode)}`}
           >
             <div className="flex items-center justify-between mb-4 shrink-0">
               <div>

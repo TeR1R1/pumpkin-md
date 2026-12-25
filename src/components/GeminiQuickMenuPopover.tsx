@@ -3,6 +3,7 @@ import { motion, AnimatePresence, type Transition } from 'motion/react';
 import { Copy } from 'lucide-react';
 import { OpenFileTab } from '../types/editor';
 import { shallowEqualProps } from '../utils/memoHelpers';
+import { getSurfaceClass } from '../theme';
 
 interface GeminiQuickMenuPopoverProps {
   geminiMenuOpen: boolean;
@@ -55,11 +56,7 @@ export const GeminiQuickMenuPopover = React.memo(function GeminiQuickMenuPopover
             exit={{ opacity: 0, scale: 0.95, y: -6 }}
             transition={uiPopoverTransition}
             style={{ transformOrigin: 'top right', contain: 'layout paint' }}
-            className={`fixed top-14 right-24 z-40 w-84 rounded-3xl p-4 shadow-2xl border ${
-              darkMode
-                ? 'bg-[#1E1F20]/98 border-white/[0.08] text-[#E3E3E3]'
-                : 'bg-white/98 border-black/[0.08] text-[#1F1F1F]'
-            }`}
+            className={`fixed top-14 right-24 z-40 w-84 rounded-3xl p-4 ${getSurfaceClass('panel', darkMode)}`}
           >
             <div className="flex items-center justify-between mb-2">
               <span className="text-xs font-medium text-[#A8C7FA]">

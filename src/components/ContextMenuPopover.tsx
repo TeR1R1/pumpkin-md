@@ -3,6 +3,7 @@ import { motion, AnimatePresence, type Transition } from 'motion/react';
 import { ContextMenuState, OpenFileTab, HubSubView } from '../types/editor';
 import { stripMarkdownSyntax } from '../utils/textHelpers';
 import { shallowEqualProps } from '../utils/memoHelpers';
+import { getSurfaceClass } from '../theme';
 
 interface ContextMenuPopoverProps {
   contextMenu: ContextMenuState | null;
@@ -82,7 +83,7 @@ export const ContextMenuPopover = React.memo(function ContextMenuPopover({
               transformOrigin: 'top left',
               contain: 'layout paint',
             }}
-            className="fixed z-50 w-60 rounded-2xl p-1.5 shadow-2xl border select-none text-xs bg-[var(--surface-elevated)] border-[var(--border-subtle)] text-[var(--text-primary)]"
+            className={`fixed z-50 w-60 rounded-2xl p-1.5 select-none text-xs ${getSurfaceClass('popover', darkMode)}`}
           >
             {/* Row 1: Quick Inline Formatting Strip */}
             <div

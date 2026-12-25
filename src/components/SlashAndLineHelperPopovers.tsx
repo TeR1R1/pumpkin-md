@@ -2,6 +2,7 @@ import React from 'react';
 import { motion, AnimatePresence, type Transition } from 'motion/react';
 import { ContextMenuState, OpenFileTab } from '../types/editor';
 import { shallowEqualProps } from '../utils/memoHelpers';
+import { getSurfaceClass } from '../theme';
 
 export interface SlashCommandItem {
   id: string;
@@ -67,11 +68,7 @@ export const SlashCommandMenu = React.memo(function SlashCommandMenu({
               top: `${slashMenuState.y}px`,
               contain: 'layout paint',
             }}
-            className={`fixed z-50 w-56 rounded-2xl p-1.5 shadow-2xl border select-none ${
-              darkMode
-                ? 'bg-[#1E1F20]/98 border-white/[0.1] text-[#E3E3E3]'
-                : 'bg-white/98 border-black/[0.1] text-[#1F1F1F]'
-            }`}
+            className={`fixed z-50 w-56 rounded-2xl p-1.5 select-none ${getSurfaceClass('popover', darkMode)}`}
           >
             <div className="px-2.5 py-1 text-[10px] font-medium text-[#8E918F] flex items-center justify-between">
               <span>快捷插入 (↑↓选择 · 回车确认)</span>
@@ -164,11 +161,7 @@ export const LineHelperChip = React.memo(function LineHelperChip({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 6, scale: 0.95 }}
             transition={uiPopoverTransition}
-            className={`fixed bottom-12 left-6 z-30 px-3 py-1.5 rounded-full shadow-xl backdrop-blur-xl border text-xs flex items-center gap-2 select-none ${
-              darkMode
-                ? 'bg-[#1E1F20]/95 border-white/[0.04] text-[#E3E3E3]'
-                : 'bg-white/95 border-black/[0.04] text-[#1F1F1F]'
-            }`}
+            className={`fixed bottom-12 left-6 z-30 px-3 py-1.5 rounded-full text-xs flex items-center gap-2 select-none ${getSurfaceClass('pill', darkMode)}`}
           >
             {currentLineHelperAction.type === 'math' ? (
               <>
