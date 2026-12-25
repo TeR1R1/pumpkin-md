@@ -1,5 +1,6 @@
 import React, { useCallback, useRef } from 'react';
 import { AnimatePresence } from 'motion/react';
+import { MotionConfigProvider } from './contexts/MotionConfigContext';
 import {
   TableColumnAlign,
 } from './types/editor';
@@ -101,6 +102,8 @@ export default function App() {
     customInstructionInput,
     setCustomInstructionInput,
     textareaRef,
+    animPreset,
+    reducedMotion,
     uiSpring,
     uiPopoverTransition,
     currentDoc,
@@ -193,11 +196,17 @@ export default function App() {
   }, [textareaRef, actions]);
 
   return (
-    <div
-      className={`app-theme-root h-screen w-screen flex flex-col overflow-hidden bg-[var(--surface-base)] text-[var(--text-primary)] ${
-        darkMode ? '' : 'light-mode'
-      }`}
+    <MotionConfigProvider
+      animPreset={animPreset}
+      uiSpring={uiSpring}
+      uiPopoverTransition={uiPopoverTransition}
+      reducedMotion={reducedMotion}
     >
+      <div
+        className={`app-theme-root h-screen w-screen flex flex-col overflow-hidden bg-[var(--surface-base)] text-[var(--text-primary)] ${
+          darkMode ? '' : 'light-mode'
+        }`}
+      >
       {/* Borderless Airy Top Bar (Memoized) */}
       <EditorTopBar slice={topBarSlice} />
 
@@ -396,6 +405,7 @@ export default function App() {
         darkMode={darkMode}
         uiPopoverTransition={uiPopoverTransition}
       />
-    </div>
+      </div>
+    </MotionConfigProvider>
   );
 }
