@@ -128,6 +128,8 @@ async function readApiErrorMessage(res: Response): Promise<string | null> {
   return null;
 }
 
+const EMPTY_FIND_MATCHES: { index: number; length: number; line: number }[] = [];
+
 export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
   const {
     tree,
@@ -748,9 +750,9 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
 
   // Enhanced Find & Replace Engine (Supports Case Sensitive, Whole Word, Regex, Line Numbers, and Batch Delete Lines)
   const { findMatches, regexError } = useMemo(() => {
-    if (!findQuery || !currentDoc) {
+    if (!findOpen || !findQuery || !currentDoc) {
       return {
-        findMatches: [] as { index: number; length: number; line: number }[],
+        findMatches: EMPTY_FIND_MATCHES,
         regexError: null as string | null,
       };
     }
@@ -795,11 +797,11 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
       return { findMatches: results, regexError: null };
     } catch (err: any) {
       return {
-        findMatches: [] as { index: number; length: number; line: number }[],
+        findMatches: EMPTY_FIND_MATCHES,
         regexError: err?.message || '无效正则表达式',
       };
     }
-  }, [findQuery, currentDoc, caseSensitive, wholeWord, useRegex]);
+  }, [findOpen, findQuery, currentDoc, caseSensitive, wholeWord, useRegex]);
 
   const activeMatchOrdinal = useMemo(() => {
     if (!findMatches.length) return -1;
@@ -890,24 +892,30 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
     return () => cancelAnimationFrame(rafId);
   }, [readableMdMode, isGeminiHubMode, hubSubView, syncViewportLineRange]);
 
-  // Debounce heavy full-document analysis (non-whitespace regex & outline scan) for large documents (>12k chars)
+  // Debounce heavy full-document analysis (non-whitespace regex & outline scan) for large documents (>12k chars).
+  // For short documents (<=12k chars), compute synchronously from currentDoc.content without calling setState in useEffect,
+  // avoiding a redundant second React commit on every keystroke.
+  const rawAnalysisContent = currentDoc?.content || '';
+  const isShortDocForAnalysis = rawAnalysisContent.length <= 12000;
   const [debouncedAnalysisContent, setDebouncedAnalysisContent] = useState<string>(
-    currentDoc?.content || ''
+    rawAnalysisContent
   );
   useEffect(() => {
-    const raw = currentDoc?.content || '';
-    if (raw.length <= 12000) {
-      setDebouncedAnalysisContent(raw);
+    if (isShortDocForAnalysis) {
       return;
     }
     const timer = window.setTimeout(() => {
-      setDebouncedAnalysisContent(raw);
+      setDebouncedAnalysisContent(rawAnalysisContent);
     }, 320);
     return () => window.clearTimeout(timer);
-  }, [currentDoc?.content]);
+  }, [rawAnalysisContent, isShortDocForAnalysis]);
+
+  const effectiveAnalysisContent = isShortDocForAnalysis
+    ? rawAnalysisContent
+    : debouncedAnalysisContent;
 
   const deferredHeavyMetrics = useMemo(() => {
-    const content = debouncedAnalysisContent;
+    const content = effectiveAnalysisContent;
     const lines = content ? content.split('\n') : [''];
     const nonSpaceChars = content.replace(/\s/g, '').length;
     const headings: OutlineItem[] = [];
@@ -945,7 +953,7 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
       nonSpaceChars,
       headings,
     };
-  }, [debouncedAnalysisContent]);
+  }, [effectiveAnalysisContent]);
 
   // Document metrics & Smart Outline Parser (O(1) instant line/char count + debounced outline/non-space count)
   const docMetrics = useMemo(() => {
@@ -1020,6 +1028,15 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
     findQuery,
   ]);
 
+  const hasRecentPushAction = Boolean(
+    lastPushActionRef.current &&
+      performance.now() - lastPushActionRef.current.timestamp < 220
+  );
+  const activeCursorCol0 =
+    expPushAnim && editorFocused && !hasEditorSelection && hasRecentPushAction
+      ? Math.max(0, cursorCol - 1)
+      : -1;
+
   const highlightedNodes = useMemo(() => {
     if (!currentDoc) return null;
     const totalLines = docLineIndex.lines.length;
@@ -1040,15 +1057,6 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
     const bottomSpacerPx = useWindowing
       ? Math.max(0, docLayoutHeights.totalHeightPx - endBottomPx)
       : 0;
-
-    const hasRecentPushAction = Boolean(
-      lastPushActionRef.current &&
-        performance.now() - lastPushActionRef.current.timestamp < 220
-    );
-    const activeCursorCol0 =
-      expPushAnim && editorFocused && !hasEditorSelection && hasRecentPushAction
-        ? Math.max(0, cursorCol - 1)
-        : -1;
 
     return renderSemanticHighlightedDocument(
       currentDoc.content,
@@ -1085,10 +1093,7 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
     expFocusDimming,
     darkMode,
     expTableAlign,
-    expPushAnim,
-    editorFocused,
-    hasEditorSelection,
-    cursorCol,
+    activeCursorCol0,
     zenWidth,
     fontSize,
     tableVisualStyle,
@@ -1102,7 +1107,6 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
     docLayoutHeights,
     exactLineHeightPx,
     exactCodeLineHeightPx,
-    lastPushActionRef,
   ]);
 
   // Active Markdown Table Detection for Floating Header Toolbar (Optimization 2: O(1) pre-check before table parse)
