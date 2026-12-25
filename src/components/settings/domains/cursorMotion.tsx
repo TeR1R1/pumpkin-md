@@ -115,8 +115,8 @@ export function buildCursorMotionCards(
       title: '光标动效',
       subtitle: '形态、拖尾与脉冲',
       keywords: '丝滑 物理 光标 形态 彗星 残影 聚光灯 脉冲 caret cursor',
-      icon: <MousePointerClick className="w-3.5 h-3.5 text-[#81C995]" />,
-      accentColor: 'text-[#81C995]',
+      icon: <MousePointerClick className="w-3.5 h-3.5 text-[var(--accent-success)]" />,
+      accentColor: 'text-[var(--accent-success)]',
       itemIds: CARET_ENGINE_ITEM_IDS,
       renderCardBody: (scopePrefix, onItemContextMenu) => (
         <div className="space-y-1.5">

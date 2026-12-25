@@ -204,7 +204,7 @@ export function buildWorkspaceItems({
                             ...DEFAULT_AUTO_PAIR_RULES,
                           })
                         }
-                        className="px-1.5 py-0.5 rounded text-[10px] text-[#8E918F] hover:text-[#A8C7FA] hover:bg-white/[0.06] cursor-pointer"
+                        className="px-1.5 py-0.5 rounded text-[10px] text-[var(--text-muted)] hover:text-[var(--accent-primary)] hover:bg-[var(--surface-hover)] cursor-pointer"
                       >
                         全选
                       </button>
@@ -217,7 +217,7 @@ export function buildWorkspaceItems({
                           }
                           updatePref('workspace', 'autoPairRules', enOnly);
                         }}
-                        className="px-1.5 py-0.5 rounded text-[10px] text-[#8E918F] hover:text-[#A8C7FA] hover:bg-white/[0.06] cursor-pointer"
+                        className="px-1.5 py-0.5 rounded text-[10px] text-[var(--text-muted)] hover:text-[var(--accent-primary)] hover:bg-[var(--surface-hover)] cursor-pointer"
                       >
                         仅英文
                       </button>
@@ -230,7 +230,7 @@ export function buildWorkspaceItems({
                           }
                           updatePref('workspace', 'autoPairRules', none);
                         }}
-                        className="px-1.5 py-0.5 rounded text-[10px] text-[#8E918F] hover:text-[#F28B82] hover:bg-white/[0.06] cursor-pointer"
+                        className="px-1.5 py-0.5 rounded text-[10px] text-[var(--text-muted)] hover:text-[var(--accent-danger)] hover:bg-[var(--surface-hover)] cursor-pointer"
                       >
                         清空
                       </button>
@@ -382,7 +382,7 @@ export function buildWorkspaceItems({
                       resetKeySoundTimer();
                       playKeySound('KeyA', keySoundProfile, nextVol);
                     }}
-                    className="flex-1 h-1.5 rounded-lg appearance-none bg-white/10 accent-[#A8C7FA] cursor-pointer"
+                    className="flex-1 h-1.5 rounded-lg appearance-none bg-[var(--surface-track)] accent-[var(--accent-primary)] cursor-pointer"
                   />
                   <div
                     className={`flex items-center rounded-md px-1.5 py-0.5 ${
@@ -411,7 +411,7 @@ export function buildWorkspaceItems({
                         }
                       }}
                       title="输入 1 ~ 500 音量百分比"
-                      className="no-spin w-9 bg-transparent font-editorial-mono text-[11px] text-[#A8C7FA] text-right outline-none"
+                      className="no-spin w-9 bg-transparent font-editorial-mono text-[11px] text-[var(--accent-primary)] text-right outline-none"
                     />
                     <span className="font-editorial-mono text-[10px] text-[#8E918F] ml-0.5 select-none">
                       %
@@ -446,8 +446,8 @@ export function buildWorkspaceCards(
       subtitle: 'WebDAV 云盘与 GitHub 仓库双向增量同步',
       keywords:
         '云端 同步 webdav github 坚果云 nextcloud alist infinicloud pat 冲突 离线',
-      icon: <Cloud className="w-3.5 h-3.5 text-[#A8C7FA]" />,
-      accentColor: 'text-[#A8C7FA]',
+      icon: <Cloud className="w-3.5 h-3.5 text-[var(--accent-primary)]" />,
+      accentColor: 'text-[var(--accent-primary)]',
       renderCardBody: (scopePrefix) => (
         <CloudSyncCard
           cloudSync={cloudSync}
@@ -467,8 +467,8 @@ export function buildWorkspaceCards(
       title: '阅读与视图',
       subtitle: '渲染、滚动、大纲与配对',
       keywords: '即时渲染 打字机 专注 大纲 页宽 行号 自动配对 深色外观',
-      icon: <LayoutTemplate className="w-3.5 h-3.5 text-[#FDD663]" />,
-      accentColor: 'text-[#FDD663]',
+      icon: <LayoutTemplate className="w-3.5 h-3.5 text-[var(--accent-warning)]" />,
+      accentColor: 'text-[var(--accent-warning)]',
       itemIds: CORE_WORKSPACE_ITEM_IDS,
       renderCardBody: (scopePrefix, onItemContextMenu) => (
         <div className="space-y-1">
@@ -486,8 +486,8 @@ export function buildWorkspaceCards(
       title: '按键音效',
       subtitle: '音色与音量',
       keywords: '按键音效 机械键盘 麻将音 奶油轴 水滴音 木质音 音量',
-      icon: <Volume2 className="w-3.5 h-3.5 text-[#FDD663]" />,
-      accentColor: 'text-[#FDD663]',
+      icon: <Volume2 className="w-3.5 h-3.5 text-[var(--accent-warning)]" />,
+      accentColor: 'text-[var(--accent-warning)]',
       itemIds: ['item:key-sound'],
       renderCardBody: (scopePrefix, onItemContextMenu) => (
         <div>{renderToggleItemRow('item:key-sound', scopePrefix, onItemContextMenu)}</div>

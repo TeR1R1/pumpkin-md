@@ -125,7 +125,7 @@ export function buildExperimentalItems({
                             ? darkMode
                               ? 'bg-[#D7AEFB]'
                               : 'bg-[#0B57D0]'
-                            : 'bg-white/15'
+                            : 'bg-[var(--surface-track)]'
                         }`}
                       />
                     </button>
@@ -210,8 +210,8 @@ export function buildExperimentalCards(
       title: '实验选项',
       subtitle: '动效与对照视图',
       keywords: '实验 撑开 顶开 文字 动画 双栏 对照 参考 split view push experimental',
-      icon: <Sparkles className="w-3.5 h-3.5 text-[#D7AEFB]" />,
-      accentColor: 'text-[#D7AEFB]',
+      icon: <Sparkles className="w-3.5 h-3.5 text-[var(--accent-purple)]" />,
+      accentColor: 'text-[var(--accent-purple)]',
       isExperimental: true,
       itemIds: EXPERIMENTAL_ITEM_IDS,
       renderCardBody: (scopePrefix, onItemContextMenu) => (

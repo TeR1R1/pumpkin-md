@@ -54,8 +54,8 @@ export function buildAnimationCards({
       title: '动画',
       subtitle: '曲线与速度',
       keywords: '动画 弹簧 弹性 平滑 快速 刚度 阻尼 页面切换 速度 animation spring',
-      icon: <Wand2 className="w-3.5 h-3.5 text-[#78D9EC]" />,
-      accentColor: 'text-[#78D9EC]',
+      icon: <Wand2 className="w-3.5 h-3.5 text-[var(--accent-info)]" />,
+      accentColor: 'text-[var(--accent-info)]',
       renderCardBody: (scopePrefix: string) => (
         <div className="space-y-3">
           <div className="flex items-center justify-end -mt-1">
@@ -69,7 +69,7 @@ export function buildAnimationCards({
                 updatePref('animation', 'pageTransitionStyle', 'slide');
                 updatePref('appearance', 'mdCollapseStyle', 'scale');
               }}
-              className="text-[10px] text-[#8E918F] hover:text-[#A8C7FA] cursor-pointer"
+              className="text-[10px] text-[var(--text-muted)] hover:text-[var(--accent-primary)] cursor-pointer"
             >
               重置
             </button>
@@ -114,8 +114,8 @@ export function buildAnimationCards({
             <div className="space-y-2 pt-1">
               <div>
                 <div className="flex items-center justify-between text-[11px] mb-1">
-                  <span className="text-[#8E918F]">刚度</span>
-                  <span className="font-editorial-mono text-[#A8C7FA]">
+                  <span className="text-[var(--text-muted)]">刚度</span>
+                  <span className="font-editorial-mono text-[var(--accent-primary)]">
                     {animStiffness}
                   </span>
                 </div>
@@ -128,13 +128,13 @@ export function buildAnimationCards({
                   onChange={(e) =>
                     updatePref('animation', 'animStiffness', Number(e.target.value))
                   }
-                  className="w-full h-1.5 rounded-lg appearance-none bg-white/10 accent-[#A8C7FA] cursor-pointer"
+                  className="w-full h-1.5 rounded-lg appearance-none bg-[var(--surface-track)] accent-[var(--accent-primary)] cursor-pointer"
                 />
               </div>
               <div>
                 <div className="flex items-center justify-between text-[11px] mb-1">
-                  <span className="text-[#8E918F]">阻尼</span>
-                  <span className="font-editorial-mono text-[#A8C7FA]">
+                  <span className="text-[var(--text-muted)]">阻尼</span>
+                  <span className="font-editorial-mono text-[var(--accent-primary)]">
                     {animDamping}
                   </span>
                 </div>
@@ -147,7 +147,7 @@ export function buildAnimationCards({
                   onChange={(e) =>
                     updatePref('animation', 'animDamping', Number(e.target.value))
                   }
-                  className="w-full h-1.5 rounded-lg appearance-none bg-white/10 accent-[#A8C7FA] cursor-pointer"
+                  className="w-full h-1.5 rounded-lg appearance-none bg-[var(--surface-track)] accent-[var(--accent-primary)] cursor-pointer"
                 />
               </div>
             </div>

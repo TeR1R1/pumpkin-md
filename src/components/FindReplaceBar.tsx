@@ -148,7 +148,7 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
                   findQuery && activeMatch ? 'pr-14' : 'pr-7'
                 } py-1.5 text-xs rounded-xl outline-none transition-colors border ${
                   regexError
-                    ? 'border-[#F28B82] ring-1 ring-[#F28B82]/50'
+                    ? 'border-[var(--accent-danger)] ring-1 ring-[var(--accent-danger-ring)]'
                     : darkMode
                     ? 'bg-black/30 border-white/[0.08] focus:border-[#A8C7FA] focus:ring-1 focus:ring-[#A8C7FA]/55 text-[#E3E3E3] placeholder:text-[#6E7275]'
                     : 'bg-black/[0.035] border-black/[0.08] focus:border-[#0B57D0] focus:ring-1 focus:ring-[#0B57D0]/45 text-[#1F1F1F] placeholder:text-[#8E918F]'

@@ -118,7 +118,7 @@ export function buildSmartEditingItems({
                             ...DEFAULT_CN_PUNCT_RULES,
                           })
                         }
-                        className="px-1.5 py-0.5 rounded text-[10px] text-[#8E918F] hover:text-[#A8C7FA] hover:bg-white/[0.06] cursor-pointer"
+                        className="px-1.5 py-0.5 rounded text-[10px] text-[var(--text-muted)] hover:text-[var(--accent-primary)] hover:bg-[var(--surface-hover)] cursor-pointer"
                       >
                         全选
                       </button>
@@ -132,7 +132,7 @@ export function buildSmartEditingItems({
                           updatePref('smartEditing', 'cnPunctuationRules', syntaxOnly);
                         }}
                         title="仅转换括号、反引号、波浪号、竖线等 Markdown 语法标点，保留中文逗号句号"
-                        className="px-1.5 py-0.5 rounded text-[10px] text-[#8E918F] hover:text-[#A8C7FA] hover:bg-white/[0.06] cursor-pointer"
+                        className="px-1.5 py-0.5 rounded text-[10px] text-[var(--text-muted)] hover:text-[var(--accent-primary)] hover:bg-[var(--surface-hover)] cursor-pointer"
                       >
                         仅语法符
                       </button>
@@ -145,7 +145,7 @@ export function buildSmartEditingItems({
                           }
                           updatePref('smartEditing', 'cnPunctuationRules', none);
                         }}
-                        className="px-1.5 py-0.5 rounded text-[10px] text-[#8E918F] hover:text-[#F28B82] hover:bg-white/[0.06] cursor-pointer"
+                        className="px-1.5 py-0.5 rounded text-[10px] text-[var(--text-muted)] hover:text-[var(--accent-danger)] hover:bg-[var(--surface-hover)] cursor-pointer"
                       >
                         清空
                       </button>
@@ -302,8 +302,8 @@ export function buildSmartEditingCards(
       title: '标点与指令',
       subtitle: '标点转换、斜杠菜单与算式',
       keywords: '中文标点 英文标点 斜杠 菜单 算式 计算 网址 快捷操作',
-      icon: <Cpu className="w-3.5 h-3.5 text-[#A8C7FA]" />,
-      accentColor: 'text-[#A8C7FA]',
+      icon: <Cpu className="w-3.5 h-3.5 text-[var(--accent-primary)]" />,
+      accentColor: 'text-[var(--accent-primary)]',
       itemIds: SMART_INPUT_ITEM_IDS,
       renderCardBody: (scopePrefix, onItemContextMenu) => (
         <div className="space-y-1.5">
@@ -321,8 +321,8 @@ export function buildSmartEditingCards(
       title: '选区与表格',
       subtitle: '跟随工具栏、表格对齐与粘贴',
       keywords: '选中 鼠标跟随 工具栏 表格对齐 词汇高亮 智能粘贴 复制剥离',
-      icon: <Compass className="w-3.5 h-3.5 text-[#78D9EC]" />,
-      accentColor: 'text-[#78D9EC]',
+      icon: <Compass className="w-3.5 h-3.5 text-[var(--accent-info)]" />,
+      accentColor: 'text-[var(--accent-info)]',
       itemIds: SELECTION_TABLE_ITEM_IDS,
       renderCardBody: (scopePrefix, onItemContextMenu) => (
         <div className="space-y-1.5">

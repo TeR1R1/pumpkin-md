@@ -90,7 +90,7 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
               {/* Header (Maximizing happens via the top-bar Settings button) */}
               <div className="flex items-center justify-between px-1 pb-2.5 shrink-0">
                 <div className="flex items-center gap-2">
-                  <SlidersHorizontal className="w-3.5 h-3.5 text-[#A8C7FA]" />
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
                   <span className="text-xs font-semibold tracking-wide">
                     快捷设置
                   </span>
@@ -118,7 +118,7 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
                           ]);
                           showToast('已恢复默认固定项');
                         }}
-                        className="px-2.5 py-1 rounded-xl text-xs bg-white/[0.08] hover:bg-white/[0.14] cursor-pointer"
+                        className="px-2.5 py-1 rounded-xl text-xs bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] cursor-pointer"
                       >
                         恢复默认
                       </button>
@@ -128,7 +128,7 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
                           setControlCenterOpen(false);
                           setSettingsMaximized(true);
                         }}
-                        className="px-2.5 py-1 rounded-xl text-xs bg-[#A8C7FA] text-[#062E6F] font-medium cursor-pointer"
+                        className="px-2.5 py-1 rounded-xl text-xs bg-[var(--accent-primary)] text-[var(--accent-on-primary)] font-medium cursor-pointer"
                       >
                         打开设置中心
                       </button>
@@ -181,7 +181,7 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
                                     togglePinQuickSetting(card.id);
                                     showToast(`已移除「${card.title}」`);
                                   }}
-                                  className="opacity-0 group-hover/qcard:opacity-100 p-1 rounded-lg hover:bg-white/10 text-[#8E918F] hover:text-[#F28B82] transition-opacity cursor-pointer"
+                                  className="opacity-0 group-hover/qcard:opacity-100 p-1 rounded-lg hover:bg-[var(--surface-hover)] text-[var(--text-muted)] hover:text-[var(--accent-danger)] transition-opacity cursor-pointer"
                                 >
                                   <PinOff className="w-3 h-3" />
                                 </button>
@@ -230,7 +230,7 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
                                     togglePinQuickSetting(singleItem.id);
                                     showToast(`已移除「${singleItem.label}」`);
                                   }}
-                                  className="opacity-0 group-hover/qitem:opacity-100 p-1 rounded-lg hover:bg-white/10 text-[#8E918F] hover:text-[#F28B82] transition-opacity cursor-pointer"
+                                  className="opacity-0 group-hover/qitem:opacity-100 p-1 rounded-lg hover:bg-[var(--surface-hover)] text-[var(--text-muted)] hover:text-[var(--accent-danger)] transition-opacity cursor-pointer"
                                 >
                                   <PinOff className="w-3 h-3" />
                                 </button>

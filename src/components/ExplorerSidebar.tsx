@@ -284,16 +284,16 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
               ) : null}
               {isDir ? (
                 isExpanded ? (
-                  <FolderOpen className="w-4 h-4 shrink-0 text-[#FDD663]" />
+                  <FolderOpen className="w-4 h-4 shrink-0 text-[var(--accent-warning)]" />
                 ) : (
-                  <Folder className="w-4 h-4 shrink-0 text-[#FDD663]" />
+                  <Folder className="w-4 h-4 shrink-0 text-[var(--accent-warning)]" />
                 )
               ) : isHubFile ? (
-                <Sparkles className="w-4 h-4 shrink-0 text-[#A8C7FA]" />
+                <Sparkles className="w-4 h-4 shrink-0 text-[var(--accent-primary)]" />
               ) : (
                 <FileText
                   className={`w-4 h-4 shrink-0 ${
-                    isActive ? 'text-[#A8C7FA]' : 'text-[#8E918F]'
+                    isActive ? 'text-[var(--accent-primary)]' : 'text-[var(--text-muted)]'
                   }`}
                 />
               )}
@@ -311,7 +311,7 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
                   }}
                   onBlur={handleConfirmRename}
                   onClick={(e) => e.stopPropagation()}
-                  className="w-full px-2 py-0.5 text-xs rounded-md bg-[#131314] text-[#E3E3E3] outline-none ring-1 ring-[#A8C7FA]"
+                  className="w-full px-2 py-0.5 text-xs rounded-md bg-[var(--surface-input)] text-[var(--text-primary)] outline-none ring-1 ring-[var(--accent-primary)]"
                 />
               ) : (
                 <span className="truncate">{node.name}</span>
@@ -330,7 +330,7 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
                       `已复制 ${node.name} 的引用指令`
                     );
                   }}
-                  className="p-1 rounded-lg hover:bg-white/10 text-[#8E918F] hover:text-[#A8C7FA]"
+                  className="p-1 rounded-lg hover:bg-[var(--surface-hover)] text-[var(--text-muted)] hover:text-[var(--accent-primary)]"
                 >
                   <Copy className="w-3.5 h-3.5" />
                 </button>
@@ -348,7 +348,7 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
                         name: '',
                       });
                     }}
-                    className="p-1 rounded-lg hover:bg-white/10 text-[#8E918F] hover:text-[#E3E3E3]"
+                    className="p-1 rounded-lg hover:bg-[var(--surface-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                   >
                     <FilePlus className="w-3.5 h-3.5" />
                   </button>
@@ -363,7 +363,7 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
                         name: '',
                       });
                     }}
-                    className="p-1 rounded-lg hover:bg-white/10 text-[#8E918F] hover:text-[#E3E3E3]"
+                    className="p-1 rounded-lg hover:bg-[var(--surface-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                   >
                     <FolderPlus className="w-3.5 h-3.5" />
                   </button>
@@ -377,14 +377,14 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
                       e.stopPropagation();
                       setRenamingItem({ oldPath: node.path, name: node.name });
                     }}
-                    className="p-1 rounded-lg hover:bg-white/10 text-[#8E918F] hover:text-[#E3E3E3]"
+                    className="p-1 rounded-lg hover:bg-[var(--surface-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                   >
                     <Edit3 className="w-3.5 h-3.5" />
                   </button>
                   <button
                     title="删除"
                     onClick={(e) => handleDeleteNode(node, e)}
-                    className="p-1 rounded-lg hover:bg-[#F28B82]/20 text-[#8E918F] hover:text-[#F28B82]"
+                    className="p-1 rounded-lg hover:bg-[var(--accent-danger-soft-hover)] text-[var(--text-muted)] hover:text-[var(--accent-danger)]"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -404,9 +404,9 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
                 className="pr-2 py-1 flex items-center gap-2"
               >
                 {creatingItem.type === 'file' ? (
-                  <FileText className="w-3.5 h-3.5 text-[#A8C7FA] shrink-0" />
+                  <FileText className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
                 ) : (
-                  <Folder className="w-3.5 h-3.5 text-[#FDD663] shrink-0" />
+                  <Folder className="w-3.5 h-3.5 text-[var(--accent-warning)] shrink-0" />
                 )}
                 <input
                   autoFocus
@@ -422,7 +422,7 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
                     if (e.key === 'Escape') setCreatingItem(null);
                   }}
                   onBlur={handleConfirmCreate}
-                  className="w-full px-2 py-1 text-xs rounded-lg bg-[#131314] text-[#E3E3E3] outline-none ring-1 ring-[#A8C7FA]"
+                  className="w-full px-2 py-1 text-xs rounded-lg bg-[var(--surface-input)] text-[var(--text-primary)] outline-none ring-1 ring-[var(--accent-primary)]"
                 />
               </motion.div>
             )}
@@ -499,7 +499,7 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
                 className={itemCls}
               >
                 <span className="flex items-center gap-2">
-                  <FileText className="w-3.5 h-3.5 text-[#A8C7FA]" />
+                  <FileText className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
                   <span>打开文档</span>
                 </span>
               </button>
@@ -514,7 +514,7 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
                   className={itemCls}
                 >
                   <span className="flex items-center gap-2">
-                    <Layers className="w-3.5 h-3.5 text-[#D7AEFB]" />
+                    <Layers className="w-3.5 h-3.5 text-[var(--accent-purple)]" />
                     <span>在双栏对照中打开</span>
                   </span>
                 </button>
@@ -528,7 +528,7 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
                   className={itemCls}
                 >
                   <span className="flex items-center gap-2">
-                    <Copy className="w-3.5 h-3.5 text-[#81C995]" />
+                    <Copy className="w-3.5 h-3.5 text-[var(--accent-success)]" />
                     <span>创建文档副本</span>
                   </span>
                 </button>
@@ -545,7 +545,7 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
               className={itemCls}
             >
               <span className="flex items-center gap-2">
-                <FolderOpen className="w-3.5 h-3.5 text-[#FDD663]" />
+                <FolderOpen className="w-3.5 h-3.5 text-[var(--accent-warning)]" />
                 <span>{expandedDirs[node.path] ? '折叠此目录' : '展开此目录'}</span>
               </span>
             </button>
@@ -564,7 +564,7 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
             className={itemCls}
           >
             <span className="flex items-center gap-2">
-              <FilePlus className="w-3.5 h-3.5 text-[#A8C7FA]" />
+              <FilePlus className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
               <span>{isDir ? '在此新建文档' : '在同级新建文档'}</span>
             </span>
           </button>
@@ -582,7 +582,7 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
             className={itemCls}
           >
             <span className="flex items-center gap-2">
-              <FolderPlus className="w-3.5 h-3.5 text-[#FDD663]" />
+              <FolderPlus className="w-3.5 h-3.5 text-[var(--accent-warning)]" />
               <span>{isDir ? '在此新建文件夹' : '在同级新建文件夹'}</span>
             </span>
           </button>
@@ -617,7 +617,7 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
               className={itemCls}
             >
               <span className="flex items-center gap-2">
-                <Download className="w-3.5 h-3.5 text-[#81C995]" />
+                <Download className="w-3.5 h-3.5 text-[var(--accent-success)]" />
                 <span>{isRootHome ? '导出整个工作区 (.zip)' : '导出此目录 (.zip)'}</span>
               </span>
             </button>
@@ -658,7 +658,7 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
                 className={itemCls}
               >
                 <span className="flex items-center gap-2">
-                  <Download className="w-3.5 h-3.5 text-[#81C995]" />
+                  <Download className="w-3.5 h-3.5 text-[var(--accent-success)]" />
                   <span>导出整个工作区 (.zip)</span>
                 </span>
               </button>
@@ -680,7 +680,7 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
                 className={itemCls}
               >
                 <span className="flex items-center gap-2">
-                  <Edit3 className="w-3.5 h-3.5 text-[#C4C7C5]" />
+                  <Edit3 className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
                   <span>重命名</span>
                 </span>
               </button>
@@ -689,7 +689,7 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
                   handleDeleteNode(node, e);
                   setCtxMenu(null);
                 }}
-                className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-xs transition-colors cursor-pointer text-[#F28B82] hover:bg-[#F28B82]/15`}
+                className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-xs transition-colors cursor-pointer text-[var(--accent-danger)] hover:bg-[var(--accent-danger-soft)]"
               >
                 <span className="flex items-center gap-2">
                   <Trash2 className="w-3.5 h-3.5" />
@@ -895,7 +895,7 @@ export const FloatingExplorerPopover = React.memo(function FloatingExplorerPopov
                   onClick={handleManualRefresh}
                   className={iconBtnCls}
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 transition-transform duration-300 ${isRefreshing ? 'animate-spin text-[#A8C7FA]' : ''}`} />
+                  <RefreshCw className={`w-3.5 h-3.5 transition-transform duration-300 ${isRefreshing ? 'animate-spin text-[var(--accent-primary)]' : ''}`} />
                 </button>
                 <button
                   title="固定在页面左侧"
@@ -1038,7 +1038,7 @@ export const PinnedExplorerSidebar = React.memo(function PinnedExplorerSidebar({
                   onClick={handleManualRefresh}
                   className={pinnedIconBtnCls}
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 transition-transform duration-300 ${isRefreshing ? 'animate-spin text-[#A8C7FA]' : ''}`} />
+                  <RefreshCw className={`w-3.5 h-3.5 transition-transform duration-300 ${isRefreshing ? 'animate-spin text-[var(--accent-primary)]' : ''}`} />
                 </button>
                 <button
                   title="取消固定，隐藏为悬浮窗"

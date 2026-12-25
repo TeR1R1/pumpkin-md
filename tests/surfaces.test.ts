@@ -1,8 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   SURFACE_CLASSES,
   SURFACE_VAR_CLASSES,
+  UI_TOKEN_CLASSES,
   getSurfaceClass,
   type SurfaceTier,
 } from '../src/theme/surfaces';
@@ -51,5 +54,62 @@ describe('surface tokens (non-glassmorphic)', () => {
     assert.ok(lightScrim.includes('bg-'));
     assert.doesNotMatch(darkScrim, /\bborder\b/);
     assert.doesNotMatch(lightScrim, /\bborder\b/);
+  });
+
+  it('defines matching semantic UI CSS variables in both :root and .light-mode', () => {
+    const cssPath = path.resolve(process.cwd(), 'src/index.css');
+    const css = fs.readFileSync(cssPath, 'utf-8');
+    const rootBlock = css.match(/:root\s*\{([\s\S]*?)\n\}/)?.[1] ?? '';
+    const lightBlock = css.match(/\.light-mode\s*\{([\s\S]*?)\n\}/)?.[1] ?? '';
+
+    const requiredVars = [
+      '--surface-base',
+      '--surface-elevated',
+      '--surface-popover',
+      '--surface-pill',
+      '--surface-scrim',
+      '--surface-hover',
+      '--surface-kbd',
+      '--surface-input',
+      '--surface-input-subtle',
+      '--surface-control',
+      '--surface-control-hover',
+      '--surface-track',
+      '--border-subtle',
+      '--border-divider',
+      '--border-popover',
+      '--border-pill',
+      '--text-primary',
+      '--text-secondary',
+      '--text-muted',
+      '--accent-primary',
+      '--accent-primary-soft',
+      '--accent-primary-soft-hover',
+      '--accent-primary-ring',
+      '--accent-on-primary',
+      '--accent-warning',
+      '--accent-success',
+      '--accent-success-soft',
+      '--accent-success-soft-hover',
+      '--accent-danger',
+      '--accent-danger-soft',
+      '--accent-danger-soft-hover',
+      '--accent-danger-ring',
+      '--accent-on-danger',
+      '--accent-info',
+      '--accent-purple',
+      '--accent-code',
+    ];
+
+    for (const varName of requiredVars) {
+      assert.ok(rootBlock.includes(`${varName}:`), `Missing ${varName} in :root`);
+      assert.ok(lightBlock.includes(`${varName}:`), `Missing ${varName} in .light-mode`);
+    }
+
+    for (const cls of Object.values(UI_TOKEN_CLASSES)) {
+      assert.match(cls, /var\(--/);
+      assert.doesNotMatch(cls, /backdrop-blur/);
+      assert.doesNotMatch(cls, /shadow-2xl/);
+    }
   });
 });

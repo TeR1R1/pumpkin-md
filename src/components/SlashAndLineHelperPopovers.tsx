@@ -165,7 +165,7 @@ export const LineHelperChip = React.memo(function LineHelperChip({
           >
             {currentLineHelperAction.type === 'math' ? (
               <>
-                <span className="font-editorial-mono text-[#81C995]">
+                <span className="font-editorial-mono text-[var(--accent-success)]">
                   {currentLineHelperAction.expression} = {currentLineHelperAction.result}
                 </span>
                 <button
@@ -188,14 +188,14 @@ export const LineHelperChip = React.memo(function LineHelperChip({
                     const pos = lineEnd + appendStr.length;
                     applyEditorEdit(nextVal, pos, pos, true);
                   }}
-                  className="px-2 py-0.5 rounded-full bg-[#81C995]/20 text-[#81C995] text-[11px] font-medium hover:bg-[#81C995]/30 cursor-pointer"
+                  className="px-2 py-0.5 rounded-full bg-[var(--accent-success-soft)] text-[var(--accent-success)] text-[11px] font-medium hover:bg-[var(--accent-success-soft-hover)] cursor-pointer"
                 >
                   按 Tab 填入结果
                 </button>
               </>
             ) : (
               <>
-                <span className="font-editorial-mono text-[#A8C7FA] max-w-48 truncate">
+                <span className="font-editorial-mono text-[var(--accent-primary)] max-w-48 truncate">
                   {currentLineHelperAction.url}
                 </span>
                 <button
@@ -207,7 +207,7 @@ export const LineHelperChip = React.memo(function LineHelperChip({
                       '已复制该行网址'
                     );
                   }}
-                  className="px-2 py-0.5 rounded-full bg-white/10 hover:bg-white/15 text-[11px] cursor-pointer"
+                  className="px-2 py-0.5 rounded-full bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] text-[11px] cursor-pointer"
                 >
                   复制网址
                 </button>
@@ -216,7 +216,7 @@ export const LineHelperChip = React.memo(function LineHelperChip({
                   target="_blank"
                   rel="noopener noreferrer"
                   onMouseDown={(e) => e.stopPropagation()}
-                  className="px-2 py-0.5 rounded-full bg-[#A8C7FA]/20 text-[#A8C7FA] hover:bg-[#A8C7FA]/30 text-[11px] font-medium cursor-pointer"
+                  className="px-2 py-0.5 rounded-full bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft-hover)] text-[11px] font-medium cursor-pointer"
                 >
                   打开链接 ↗
                 </a>

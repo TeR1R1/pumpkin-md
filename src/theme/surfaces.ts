@@ -52,3 +52,23 @@ export const SURFACE_VAR_CLASSES: Record<SurfaceTier, string> = {
 export function getSurfaceClass(tier: SurfaceTier, darkMode: boolean): string {
   return darkMode ? SURFACE_CLASSES[tier].dark : SURFACE_CLASSES[tier].light;
 }
+
+/**
+ * Semantic UI control & interactive token classes backed by `:root` / `.light-mode`
+ * CSS custom properties in `src/index.css`. Automatically adapt to dark and light themes
+ * without needing per-component `darkMode ? ... : ...` boilerplate.
+ */
+export const UI_TOKEN_CLASSES = {
+  inlineInput:
+    'bg-[var(--surface-input)] text-[var(--text-primary)] outline-none ring-1 ring-[var(--accent-primary)]',
+  controlButton:
+    'bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] text-[var(--text-primary)]',
+  primaryButton:
+    'bg-[var(--accent-primary)] text-[var(--accent-on-primary)]',
+  dangerButton:
+    'bg-[var(--accent-danger)] text-[var(--accent-on-danger)]',
+  sliderTrack:
+    'bg-[var(--surface-track)] accent-[var(--accent-primary)]',
+  dividerTop:
+    'border-t border-[var(--border-divider)]',
+} as const;

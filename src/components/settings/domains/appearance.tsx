@@ -167,8 +167,8 @@ export function buildAppearanceCards({
       title: '组件样式',
       subtitle: '代码、表格与引用',
       keywords: '排版 组件 代码块 表格 引用块 语法符 隐藏 斑马纹 终端',
-      icon: <LayoutTemplate className="w-3.5 h-3.5 text-[#81C995]" />,
-      accentColor: 'text-[#81C995]',
+      icon: <LayoutTemplate className="w-3.5 h-3.5 text-[var(--accent-success)]" />,
+      accentColor: 'text-[var(--accent-success)]',
       renderCardBody: (scopePrefix: string) => (
         <div className="space-y-3">
           <div className="flex items-center justify-end -mt-1">
@@ -182,7 +182,7 @@ export function buildAppearanceCards({
                 updatePref('appearance', 'quoteBlockStyle', 'accent-bar');
                 updatePref('appearance', 'mdCollapseStyle', 'scale');
               }}
-              className="text-[10px] text-[#8E918F] hover:text-[#A8C7FA] cursor-pointer"
+              className="text-[10px] text-[var(--text-muted)] hover:text-[var(--accent-primary)] cursor-pointer"
             >
               重置
             </button>

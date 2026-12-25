@@ -44,8 +44,8 @@ export function buildTypographyCards({
       title: '字体',
       subtitle: '正文字族',
       keywords: '字体 苹方 雅黑 宋体 等宽 JetBrains font family',
-      icon: <Type className="w-3.5 h-3.5 text-[#A8C7FA]" />,
-      accentColor: 'text-[#A8C7FA]',
+      icon: <Type className="w-3.5 h-3.5 text-[var(--accent-primary)]" />,
+      accentColor: 'text-[var(--accent-primary)]',
       renderCardBody: (scopePrefix: string) => (
         <SegmentedControl
           options={FONT_FAMILY_OPTIONS}
@@ -75,12 +75,12 @@ export function buildTypographyCards({
       title: '字号与行距',
       subtitle: '字号与行高',
       keywords: '文字 大小 字号 行距 font size line height',
-      icon: <SlidersHorizontal className="w-3.5 h-3.5 text-[#A8C7FA]" />,
-      accentColor: 'text-[#A8C7FA]',
+      icon: <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--accent-primary)]" />,
+      accentColor: 'text-[var(--accent-primary)]',
       renderCardBody: (scopePrefix: string) => (
         <div className="space-y-3">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-[#8E918F]">字号</span>
+            <span className="text-xs font-medium text-[var(--text-muted)]">字号</span>
             <div className="flex items-center gap-1.5">
               <motion.button
                 whileTap={{ scale: 0.9 }}
@@ -88,7 +88,7 @@ export function buildTypographyCards({
                 onClick={() =>
                   updatePref('typography', 'fontSize', (s) => Math.max(12, s - 1))
                 }
-                className="p-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] cursor-pointer"
+                className="p-1.5 rounded-lg bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] cursor-pointer"
               >
                 <Minus className="w-3.5 h-3.5" />
               </motion.button>
@@ -101,7 +101,7 @@ export function buildTypographyCards({
                 onClick={() =>
                   updatePref('typography', 'fontSize', (s) => Math.min(36, s + 1))
                 }
-                className="p-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] cursor-pointer"
+                className="p-1.5 rounded-lg bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
               </motion.button>
