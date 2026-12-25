@@ -758,6 +758,43 @@ async function startServer() {
     }
   });
 
+  app.get('/api/fs/asset', async (req, res) => {
+    try {
+      const targetPath = String(req.query.path || '');
+      if (!targetPath) {
+        res.status(400).json({ error: 'Missing path parameter' });
+        return;
+      }
+      const ext = path.extname(targetPath).toLowerCase();
+      const allowedImageExts = new Set([
+        '.png',
+        '.jpg',
+        '.jpeg',
+        '.gif',
+        '.webp',
+        '.svg',
+        '.bmp',
+        '.ico',
+      ]);
+      if (!allowedImageExts.has(ext)) {
+        res.status(403).json({ error: 'Unsupported asset file type' });
+        return;
+      }
+      const absPath = await resolveSafePath(targetPath);
+      const stat = await fs.stat(absPath);
+      if (!stat.isFile()) {
+        res.status(404).json({ error: 'Asset not found' });
+        return;
+      }
+      if (ext === '.svg') {
+        res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+      }
+      res.sendFile(absPath);
+    } catch (err: unknown) {
+      handleRouteError(res, err, 404, 'Failed to load asset');
+    }
+  });
+
   app.get(['/api/fs/file', '/api/file'], async (req, res) => {
     try {
       await reconcileHomeDirectoryWithMirror();

@@ -143,6 +143,21 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     tabsRef,
     hubTabRef,
     readableMdMode,
+    setReadableMdMode,
+    expSplitView,
+    setExpSplitView,
+    focusMode,
+    setFocusMode,
+    setFocusTopBarRevealed,
+    activeTagFilter,
+    setActiveTagFilter,
+    lightboxImage,
+    setLightboxImage,
+    setExplorerPopoverOpen,
+    setControlCenterOpen,
+    setGeminiMenuOpen,
+    findOpen,
+    shortcutsOpen,
     editorScrollRef,
     readableScrollRef,
     saveDocScrollPosition
@@ -929,7 +944,35 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     return () => window.clearInterval(interval);
   }, [showToast]);
 
-  // Global save-on-window-blur and global Ctrl/Cmd+S manual save handler
+  const toggleFocusMode = useCallback(
+    (force?: boolean) => {
+      setFocusMode((prev) => {
+        const next = typeof force === 'boolean' ? force : !prev;
+        if (next === prev) return prev;
+        if (next) {
+          setFocusTopBarRevealed(false);
+          setExplorerPopoverOpen(false);
+          setControlCenterOpen(false);
+          setGeminiMenuOpen(false);
+          showToast('已进入沉浸专注模式（移至顶部唤出顶栏 · 按 Esc 退出）');
+        } else {
+          setFocusTopBarRevealed(false);
+          showToast('已退出沉浸专注模式');
+        }
+        return next;
+      });
+    },
+    [
+      setFocusMode,
+      setFocusTopBarRevealed,
+      setExplorerPopoverOpen,
+      setControlCenterOpen,
+      setGeminiMenuOpen,
+      showToast,
+    ]
+  );
+
+  // Global save-on-window-blur and global shortcuts (Ctrl/Cmd+S, Ctrl/Cmd+Shift+F, Ctrl/Cmd+\, Esc)
   useEffect(() => {
     const handleWindowBlur = () => {
       flushDirtyDocs(false);
@@ -945,6 +988,43 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
             saveFileToDisk(active.path, active.content, true);
           }
         }
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        toggleFocusMode();
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.key === '\\') {
+        e.preventDefault();
+        setExpSplitView((prev) => {
+          const next = !prev;
+          if (next && readableMdMode) {
+            setReadableMdMode(false);
+          }
+          showToast(next ? '已开启实时分屏视图' : '已关闭分屏视图');
+          return next;
+        });
+        return;
+      }
+
+      if (e.key === 'Escape') {
+        if (lightboxImage) {
+          e.preventDefault();
+          setLightboxImage(null);
+          return;
+        }
+        if (activeTagFilter) {
+          e.preventDefault();
+          setActiveTagFilter(null);
+          return;
+        }
+        if (focusMode && !findOpen && !shortcutsOpen) {
+          e.preventDefault();
+          toggleFocusMode(false);
+        }
       }
     };
     window.addEventListener('blur', handleWindowBlur);
@@ -953,13 +1033,31 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
       window.removeEventListener('blur', handleWindowBlur);
       window.removeEventListener('keydown', handleGlobalKeyDown);
     };
-  }, [flushDirtyDocs, isGeminiHubMode, activeTabPath, saveFileToDisk]);
+  }, [
+    flushDirtyDocs,
+    isGeminiHubMode,
+    activeTabPath,
+    saveFileToDisk,
+    toggleFocusMode,
+    setExpSplitView,
+    readableMdMode,
+    setReadableMdMode,
+    showToast,
+    lightboxImage,
+    setLightboxImage,
+    activeTagFilter,
+    setActiveTagFilter,
+    focusMode,
+    findOpen,
+    shortcutsOpen,
+  ]);
 
   // Compute line screen coordinates from our zero-drift per-line DOM node inside <pre> (supports virtualized window!)
 
   return {
     ...state,
     showToast,
+    toggleFocusMode,
     runWithDocLoadingTransition,
     loadHubFile,
     openFile,

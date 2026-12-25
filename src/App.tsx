@@ -1,5 +1,5 @@
 import React from 'react';
-import { AnimatePresence } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   TableColumnAlign,
 } from './types/editor';
@@ -37,6 +37,8 @@ import {
   StatusBarMetadata,
   FloatingToast,
 } from './components/OutlineAndStatusBar';
+import { TagAggregationPopover } from './components/TagAggregationPopover';
+import { ImageLightboxModal } from './components/RichMediaBlocks';
 
 export default function App() {
   const s1 = useEditorStateAndPrefs();
@@ -123,7 +125,16 @@ export default function App() {
     handleReplaceSingle,
     handleReplaceAll,
     handleDeleteMatchedLines,
-    activeTableInfo
+    activeTableInfo,
+    focusMode,
+    focusTopBarRevealed,
+    setFocusTopBarRevealed,
+    activeTagFilter,
+    setActiveTagFilter,
+    docMetrics,
+    handleLineJump,
+    lightboxImage,
+    setLightboxImage,
   } = ctx;
 
   const settingsSharedProps = {
@@ -152,8 +163,38 @@ export default function App() {
         darkMode ? 'bg-[#131314] text-[#E3E3E3]' : 'bg-[#F8FAFD] text-[#1F1F1F]'
       }`}
     >
-      {/* Borderless Airy Top Bar (Memoized) */}
-      <EditorTopBar ctx={ctx} />
+      {/* Borderless Airy Top Bar (Smoothly hidden in Focus Mode, auto-reveals on top-edge hover) */}
+      {!focusMode ? (
+        <EditorTopBar ctx={ctx} />
+      ) : (
+        <>
+          <div
+            data-testid="focus-top-hover-zone"
+            onMouseEnter={() => setFocusTopBarRevealed(true)}
+            className="fixed top-0 inset-x-0 h-3 z-40"
+          />
+          <AnimatePresence>
+            {focusTopBarRevealed && (
+              <motion.div
+                key="focus-floating-topbar"
+                data-testid="focus-floating-topbar"
+                initial={{ opacity: 0, y: -16 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -16 }}
+                transition={uiSpring}
+                onMouseLeave={() => setFocusTopBarRevealed(false)}
+                className={`fixed top-0 inset-x-0 z-40 border-b shadow-lg ${
+                  darkMode
+                    ? 'bg-[#131314] border-white/[0.08]'
+                    : 'bg-[#F8FAFD] border-black/[0.08]'
+                }`}
+              >
+                <EditorTopBar ctx={ctx} />
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </>
+      )}
 
       {/* Animated Floating File Explorer Popover (Memoized) */}
       <FloatingExplorerPopover ctx={ctx} />
@@ -412,6 +453,25 @@ export default function App() {
       <ShortcutsModal
         shortcutsOpen={shortcutsOpen}
         setShortcutsOpen={setShortcutsOpen}
+        darkMode={darkMode}
+        uiPopoverTransition={uiPopoverTransition}
+      />
+
+      {/* Interactive #Tag Aggregation Filter Popover */}
+      <TagAggregationPopover
+        activeTag={activeTagFilter}
+        tagList={docMetrics.tagList}
+        darkMode={darkMode}
+        uiPopoverTransition={uiPopoverTransition}
+        onSelectTag={(tag) => setActiveTagFilter(tag)}
+        onJumpToLine={(line) => handleLineJump(line)}
+        onClose={() => setActiveTagFilter(null)}
+      />
+
+      {/* Image Preview Lightbox Modal */}
+      <ImageLightboxModal
+        image={lightboxImage}
+        onClose={() => setLightboxImage(null)}
         darkMode={darkMode}
         uiPopoverTransition={uiPopoverTransition}
       />

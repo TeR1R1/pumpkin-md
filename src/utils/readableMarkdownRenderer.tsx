@@ -1,6 +1,16 @@
 import React from 'react';
 import { motion } from 'motion/react';
-import { Check, Copy } from 'lucide-react';
+import {
+  AlertTriangle,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  Info,
+  Lightbulb,
+  OctagonAlert,
+  Sparkles,
+} from 'lucide-react';
 import {
   SemanticPalette,
   TableVisualStyleId,
@@ -15,6 +25,51 @@ import {
   parseTableAlignmentCell,
 } from './textHelpers';
 import { renderCodeBlockLineTokens } from './semanticHighlightRenderer';
+import {
+  CALLOUT_THEMES,
+  computeHeadingSections,
+  computeHiddenLineSet,
+  parseCalloutHeaderText,
+  type CalloutType,
+  type HeadingSectionRange,
+} from './richBlockHelpers';
+import {
+  LazyMathRenderer,
+  SafeImagePreview,
+  type LightboxImageState,
+} from '../components/RichMediaBlocks';
+
+export interface RichInlineContext {
+  darkMode?: boolean;
+  docPath?: string;
+  onTagClick?: (tag: string) => void;
+  onImageClick?: (img: LightboxImageState) => void;
+}
+
+export interface RichMarkdownRenderOptions {
+  docPath?: string;
+  collapsedHeadingLines?: Set<number>;
+  headingSections?: Map<number, HeadingSectionRange>;
+  onToggleHeadingCollapse?: (lineIdx: number) => void;
+  onTagClick?: (tag: string) => void;
+  onImageClick?: (img: LightboxImageState) => void;
+}
+
+function renderCalloutIcon(type: CalloutType, color: string) {
+  const cls = 'w-4 h-4 shrink-0';
+  switch (type) {
+    case 'NOTE':
+      return <Info className={cls} style={{ color }} />;
+    case 'TIP':
+      return <Lightbulb className={cls} style={{ color }} />;
+    case 'WARNING':
+      return <AlertTriangle className={cls} style={{ color }} />;
+    case 'IMPORTANT':
+      return <Sparkles className={cls} style={{ color }} />;
+    case 'CAUTION':
+      return <OctagonAlert className={cls} style={{ color }} />;
+  }
+}
 
 // ============================================================================
 // Rich Editorial Live Markdown Renderer (For "联动 Gemini" & "M" Readable Mode)
@@ -25,7 +80,8 @@ export function renderRichInlineTokens(
   text: string,
   palette: SemanticPalette,
   keyPrefix: string,
-  skipLabelPrefix = false
+  skipLabelPrefix = false,
+  inlineCtx?: RichInlineContext
 ): React.ReactNode {
   if (!text) return null;
 
@@ -76,7 +132,7 @@ export function renderRichInlineTokens(
   }
 
   const richTokenRegex =
-    /(\[(?:待解答|待执行|待推演)\])|(\[(?:已解答|已完成|已推演)\])|(`[^`\n]+`)|(\*\*(?:[^*\n]|\*(?!\*))+\*\*)|(==(?:[^=\n]|=(?!=))+==)|(~~(?:[^~\n]|~(?!~))+~~)|(\*[^*\s][^*\n]*\*)|(\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\))|(“[^”\n]*”|"[^"\n]*"|「[^」\n]*」|『[^』\n]*』)|(《[^》\n]*》|【[^】\n]*】|\[[^\]\n]*\])|(（[^）\n]*）|\([^)\n]*\))|(https?:\/\/[^\s)]+)|((?:^|\s)[#@][\u4e00-\u9fa5A-Za-z0-9_-]+)|(\b\d+(?:\.\d+)?%?\b)/g;
+    /(\[(?:待解答|待执行|待推演)\])|(\[(?:已解答|已完成|已推演)\])|(`[^`\n]+`)|(!\[([^\]\n]*)\]\(([^)\n]+)\))|(\$\$([^\n$]+?)\$\$)|((?<!\$)\$(?!\s)([^$\n]+?)(?<!\s)\$(?!\$))|(\*\*(?:[^*\n]|\*(?!\*))+\*\*)|(==(?:[^=\n]|=(?!=))+==)|(~~(?:[^~\n]|~(?!~))+~~)|(\*[^*\s][^*\n]*\*)|(\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\))|(“[^”\n]*”|"[^"\n]*"|「[^」\n]*」|『[^』\n]*』)|(《[^》\n]*》|【[^】\n]*】|\[[^\]\n]*\])|(（[^）\n]*）|\([^)\n]*\))|(https?:\/\/[^\s)]+)|((?:^|\s)[#@][\u4e00-\u9fa5A-Za-z0-9_-]+)|(\b\d+(?:\.\d+)?%?\b)/g;
 
   const parts: React.ReactNode[] = [];
   if (prefixNode) parts.push(prefixNode);
@@ -138,6 +194,40 @@ export function renderRichInlineTokens(
         </code>
       );
     } else if (match[4]) {
+      // Markdown image ![alt](url)
+      const imgAlt = match[5] || '';
+      const imgUrl = match[6] || '';
+      parts.push(
+        <SafeImagePreview
+          key={k}
+          alt={imgAlt}
+          rawUrl={imgUrl}
+          docPath={inlineCtx?.docPath}
+          darkMode={inlineCtx?.darkMode ?? true}
+          onOpenLightbox={inlineCtx?.onImageClick}
+        />
+      );
+    } else if (match[7]) {
+      // Single-line display math $$expr$$
+      parts.push(
+        <LazyMathRenderer
+          key={k}
+          expr={match[8]}
+          displayMode
+          darkMode={inlineCtx?.darkMode ?? true}
+        />
+      );
+    } else if (match[9]) {
+      // Inline math $expr$
+      parts.push(
+        <LazyMathRenderer
+          key={k}
+          expr={match[10]}
+          displayMode={false}
+          darkMode={inlineCtx?.darkMode ?? true}
+        />
+      );
+    } else if (match[11]) {
       // Bold **text** -> clean luminous bold pill without asterisks (supports nested `code`!)
       const boldInner = full.slice(2, -2);
       const wrapsPureCode = /^`[^`\n]+`$/.test(boldInner.trim());
@@ -158,10 +248,10 @@ export function renderRichInlineTokens(
                 }
           }
         >
-          {renderRichInlineTokens(boldInner, palette, `${k}-in`, true)}
+          {renderRichInlineTokens(boldInner, palette, `${k}-in`, true, inlineCtx)}
         </span>
       );
-    } else if (match[5]) {
+    } else if (match[12]) {
       // Highlight ==text== -> warm highlight badge without ==
       const hlInner = full.slice(2, -2);
       parts.push(
@@ -174,10 +264,10 @@ export function renderRichInlineTokens(
             boxShadow: `inset 0 -1.5px 0 0 ${palette.emphasis}`,
           }}
         >
-          {renderRichInlineTokens(hlInner, palette, `${k}-hl`, true)}
+          {renderRichInlineTokens(hlInner, palette, `${k}-hl`, true, inlineCtx)}
         </span>
       );
-    } else if (match[6]) {
+    } else if (match[13]) {
       // Strikethrough ~~text~~
       const stInner = full.slice(2, -2);
       parts.push(
@@ -186,21 +276,21 @@ export function renderRichInlineTokens(
           className="line-through opacity-75"
           style={{ color: palette.doneTask }}
         >
-          {renderRichInlineTokens(stInner, palette, `${k}-st`, true)}
+          {renderRichInlineTokens(stInner, palette, `${k}-st`, true, inlineCtx)}
         </span>
       );
-    } else if (match[7]) {
+    } else if (match[14]) {
       // Italic *text*
       const itInner = full.slice(1, -1);
       parts.push(
         <span key={k} className="italic" style={{ color: palette.quote }}>
-          {renderRichInlineTokens(itInner, palette, `${k}-it`, true)}
+          {renderRichInlineTokens(itInner, palette, `${k}-it`, true, inlineCtx)}
         </span>
       );
-    } else if (match[8]) {
+    } else if (match[15]) {
       // Markdown link [label](url)
-      const linkLabel = match[9];
-      const linkUrl = match[10];
+      const linkLabel = match[16];
+      const linkUrl = match[17];
       parts.push(
         <a
           key={k}
@@ -210,28 +300,28 @@ export function renderRichInlineTokens(
           style={{ color: palette.url }}
           className="underline underline-offset-4 hover:opacity-80 transition-opacity"
         >
-          {renderRichInlineTokens(linkLabel, palette, `${k}-lnk`, true)}
+          {renderRichInlineTokens(linkLabel, palette, `${k}-lnk`, true, inlineCtx)}
         </a>
       );
-    } else if (match[11]) {
+    } else if (match[18]) {
       parts.push(
         <span key={k} style={{ color: palette.dialogue }}>
           {full}
         </span>
       );
-    } else if (match[12]) {
+    } else if (match[19]) {
       parts.push(
         <span key={k} style={{ color: palette.bracket }}>
           {full}
         </span>
       );
-    } else if (match[13]) {
+    } else if (match[20]) {
       parts.push(
         <span key={k} style={{ color: palette.aside }}>
           {full}
         </span>
       );
-    } else if (match[14]) {
+    } else if (match[21]) {
       parts.push(
         <a
           key={k}
@@ -244,13 +334,42 @@ export function renderRichInlineTokens(
           {full}
         </a>
       );
-    } else if (match[15]) {
-      parts.push(
-        <span key={k} style={{ color: palette.label }}>
-          {full}
-        </span>
-      );
-    } else if (match[16]) {
+    } else if (match[22]) {
+      const leadingWs = full.match(/^\s*/)?.[0] || '';
+      const tokenBody = full.slice(leadingWs.length);
+      const isInteractiveHashTag =
+        tokenBody.startsWith('#') &&
+        !/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(tokenBody);
+      if (isInteractiveHashTag && inlineCtx?.onTagClick) {
+        parts.push(
+          <React.Fragment key={k}>
+            {leadingWs}
+            <button
+              type="button"
+              data-rich-tag={tokenBody}
+              onClick={(e) => {
+                e.stopPropagation();
+                inlineCtx.onTagClick?.(tokenBody);
+              }}
+              style={{ color: palette.label }}
+              className={`inline-flex items-center px-2 py-0.5 rounded-full text-[0.78em] leading-snug font-medium align-baseline transition-colors cursor-pointer ${
+                inlineCtx.darkMode !== false
+                  ? 'bg-white/[0.06] hover:bg-[#A8C7FA]/20'
+                  : 'bg-black/[0.05] hover:bg-[#D3E3FD]'
+              }`}
+            >
+              {tokenBody}
+            </button>
+          </React.Fragment>
+        );
+      } else {
+        parts.push(
+          <span key={k} style={{ color: palette.label }}>
+            {full}
+          </span>
+        );
+      }
+    } else if (match[23]) {
       parts.push(
         <span key={k} style={{ color: palette.number }}>
           {full}
@@ -284,13 +403,28 @@ export function renderRichLiveMarkdown(
   viewportStartLine = 0,
   viewportEndLine = Number.MAX_SAFE_INTEGER,
   topSpacerHeightPx = 0,
-  bottomSpacerHeightPx = 0
+  bottomSpacerHeightPx = 0,
+  options?: RichMarkdownRenderOptions
 ): React.ReactNode {
   const lines = precomputedLines || content.split('\n');
   const totalLines = lines.length;
   const vStart = Math.max(0, Math.min(totalLines - 1, viewportStartLine));
   const vEnd = Math.max(vStart, Math.min(totalLines - 1, viewportEndLine));
   const elements: React.ReactNode[] = [];
+  const inlineCtx: RichInlineContext = {
+    darkMode,
+    docPath: options?.docPath,
+    onTagClick: options?.onTagClick,
+    onImageClick: options?.onImageClick,
+  };
+  const collapsedSet = options?.collapsedHeadingLines;
+  const headingSections =
+    options?.headingSections ||
+    (options?.onToggleHeadingCollapse ? computeHeadingSections(lines) : undefined);
+  const hiddenLineSet =
+    collapsedSet && collapsedSet.size > 0 && headingSections
+      ? computeHiddenLineSet(headingSections, collapsedSet)
+      : null;
 
   if (vStart > 0 && topSpacerHeightPx > 0) {
     elements.push(
@@ -306,10 +440,52 @@ export function renderRichLiveMarkdown(
   let i = vStart;
 
   while (i <= vEnd) {
+    if (hiddenLineSet?.has(i)) {
+      i++;
+      continue;
+    }
     const line = lines[i];
     const trimmed = line.trim();
     const startLineNum = i + 1;
     const key = `rmd-${i}`;
+
+    // 0. Block Math $$ ... $$ (Multi-line or single-line)
+    if (trimmed === '$$') {
+      const mathLines: string[] = [];
+      let j = i + 1;
+      while (j < lines.length && lines[j].trim() !== '$$') {
+        mathLines.push(lines[j]);
+        j++;
+      }
+      if (j < lines.length && lines[j].trim() === '$$') {
+        elements.push(
+          <LazyMathRenderer
+            key={key}
+            expr={mathLines.join('\n')}
+            displayMode
+            darkMode={darkMode}
+            onDoubleClick={() => onDoubleClickLine?.(startLineNum)}
+          />
+        );
+        i = j + 1;
+        continue;
+      }
+    } else if (/^\$\$(.+)\$\$$/.test(trimmed)) {
+      const expr = trimmed.slice(2, -2).trim();
+      if (expr) {
+        elements.push(
+          <LazyMathRenderer
+            key={key}
+            expr={expr}
+            displayMode
+            darkMode={darkMode}
+            onDoubleClick={() => onDoubleClickLine?.(startLineNum)}
+          />
+        );
+        i++;
+        continue;
+      }
+    }
 
     // 1. Fenced Code Block ```lang ... ``` (True Monospace & ASCII Tree Diagram Alignment!)
     const fenceMatch = trimmed.match(/^```([\w-]*)$/);
@@ -452,7 +628,7 @@ export function renderRichLiveMarkdown(
                           : ''
                       }`}
                     >
-                      {renderRichInlineTokens(hCell, palette, `${key}-th-${cIdx}`, true)}
+                      {renderRichInlineTokens(hCell, palette, `${key}-th-${cIdx}`, true, inlineCtx)}
                     </th>
                   ))}
                 </tr>
@@ -492,7 +668,8 @@ export function renderRichLiveMarkdown(
                           bCell,
                           palette,
                           `${key}-td-${rIdx}-${cIdx}`,
-                          true
+                          true,
+                          inlineCtx
                         )}
                       </td>
                     ))}
@@ -529,10 +706,16 @@ export function renderRichLiveMarkdown(
       continue;
     }
 
-    // 4. Heading: # , ## , ### , ####
+    // 4. Heading: # , ## , ### , #### (With Optional Section Collapse Toggle)
     const headingMatch = line.match(/^\s*(#{1,6})\s+(.+)$/);
     if (headingMatch) {
+      const headingLineIdx = i;
       const level = headingMatch[1].length;
+      const sectionInfo = headingSections?.get(headingLineIdx);
+      const canCollapse = Boolean(
+        options?.onToggleHeadingCollapse && sectionInfo && sectionInfo.hiddenCount > 0
+      );
+      const isCollapsed = Boolean(canCollapse && collapsedSet?.has(headingLineIdx));
       const scale = readableTypography
         ? level === 1
           ? '1.62em'
@@ -552,42 +735,138 @@ export function renderRichLiveMarkdown(
       elements.push(
         <div
           key={key}
+          data-rmd-line={startLineNum}
           onDoubleClick={() => onDoubleClickLine?.(startLineNum)}
           style={{ color: palette.heading, fontSize: scale }}
-          className={`font-semibold tracking-tight ${
+          className={`group flex items-center gap-2 font-semibold tracking-tight ${
             readableTypography
               ? level === 1
                 ? `mt-6 mb-3 pb-2.5 border-b ${
                     darkMode ? 'border-white/[0.08]' : 'border-black/[0.08]'
                   }`
                 : level === 2
-                ? 'mt-5 mb-2.5 flex items-center gap-2.5'
+                ? 'mt-5 mb-2.5'
                 : 'mt-4 mb-1.5'
               : 'mt-3 mb-1.5'
           }`}
         >
-          {readableTypography && level === 2 && (
+          {canCollapse && (
+            <button
+              type="button"
+              data-heading-collapse-btn={headingLineIdx}
+              onClick={(e) => {
+                e.stopPropagation();
+                options?.onToggleHeadingCollapse?.(headingLineIdx);
+              }}
+              title={isCollapsed ? '展开章节' : '折叠章节'}
+              className={`inline-flex items-center justify-center w-5 h-5 rounded-full shrink-0 cursor-pointer transition-colors ${
+                isCollapsed
+                  ? darkMode
+                    ? 'bg-[#A8C7FA]/15 text-[#A8C7FA]'
+                    : 'bg-[#D3E3FD] text-[#0B57D0]'
+                  : darkMode
+                  ? 'text-[#8E918F] opacity-55 group-hover:opacity-100 hover:bg-white/[0.08]'
+                  : 'text-[#747775] opacity-55 group-hover:opacity-100 hover:bg-black/[0.06]'
+              }`}
+            >
+              {isCollapsed ? (
+                <ChevronRight className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5" />
+              )}
+            </button>
+          )}
+          {readableTypography && level === 2 && !canCollapse && (
             <span
               style={{ backgroundColor: palette.heading }}
               className="w-1 h-[0.95em] rounded-full shrink-0 opacity-80"
             />
           )}
-          <span>{renderRichInlineTokens(headingMatch[2], palette, key, true)}</span>
+          <span className="min-w-0">
+            {renderRichInlineTokens(headingMatch[2], palette, key, true, inlineCtx)}
+          </span>
+          {isCollapsed && sectionInfo && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                options?.onToggleHeadingCollapse?.(headingLineIdx);
+              }}
+              className={`ml-1.5 inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-normal font-editorial-mono tabular-nums shrink-0 cursor-pointer transition-colors ${
+                darkMode
+                  ? 'bg-white/[0.06] text-[#A8C7FA] hover:bg-white/[0.12]'
+                  : 'bg-[#E8F0FE] text-[#0B57D0] hover:bg-[#D3E3FD]'
+              }`}
+            >
+              已折叠 {sectionInfo.hiddenCount} 行
+            </button>
+          )}
         </div>
       );
       i++;
       continue;
     }
 
-    // 5. Blockquote: > ... (Group consecutive blockquote lines into a single connected quote block!)
+    // 5. Blockquote / Callout: > ... (Detects > [!NOTE|TIP|WARNING|IMPORTANT|CAUTION] Callout cards!)
     const quoteMatch = line.match(/^\s*>\s?(.*)$/);
     if (quoteMatch) {
       const quoteLines: { text: string; lineNum: number }[] = [];
-      while (i <= vEnd && /^\s*>\s?(.*)$/.test(lines[i])) {
+      while (i <= vEnd && !hiddenLineSet?.has(i) && /^\s*>\s?(.*)$/.test(lines[i])) {
         const qm = lines[i].match(/^\s*>\s?(.*)$/)!;
         quoteLines.push({ text: qm[1], lineNum: i + 1 });
         i++;
       }
+      const calloutHeader = quoteLines.length > 0 ? parseCalloutHeaderText(quoteLines[0].text) : null;
+      if (calloutHeader) {
+        const theme = CALLOUT_THEMES[calloutHeader.type];
+        const accent = darkMode ? theme.accentDark : theme.accentLight;
+        const bg = darkMode ? theme.bgDark : theme.bgLight;
+        const border = darkMode ? theme.borderDark : theme.borderLight;
+        const bodyLines = quoteLines.slice(1);
+        elements.push(
+          <div
+            key={key}
+            data-callout-type={calloutHeader.type}
+            style={{
+              backgroundColor: bg,
+              borderColor: border,
+              borderLeftColor: accent,
+            }}
+            className={`border border-l-[3px] rounded-2xl ${
+              readableTypography ? 'px-4 py-3 my-3.5' : 'px-3.5 py-2.5 my-2.5'
+            }`}
+          >
+            <div
+              onDoubleClick={() => onDoubleClickLine?.(quoteLines[0].lineNum)}
+              style={{ color: accent }}
+              className="flex items-center gap-2 text-[0.92em] font-semibold mb-1.5 select-none"
+            >
+              {renderCalloutIcon(calloutHeader.type, accent)}
+              <span>{calloutHeader.title}</span>
+            </div>
+            {bodyLines.length > 0 && (
+              <div
+                style={{ color: palette.text }}
+                className="space-y-1 text-[0.96em] opacity-95"
+              >
+                {bodyLines.map((ql, qIdx) => (
+                  <div
+                    key={`${key}-cl-${qIdx}`}
+                    onDoubleClick={() => onDoubleClickLine?.(ql.lineNum)}
+                    className="min-h-[1.4em] break-words"
+                  >
+                    {ql.text
+                      ? renderRichInlineTokens(ql.text, palette, `${key}-cl-${qIdx}`, false, inlineCtx)
+                      : ' '}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+        continue;
+      }
+
       elements.push(
         <div
           key={key}
@@ -625,7 +904,9 @@ export function renderRichLiveMarkdown(
               onDoubleClick={() => onDoubleClickLine?.(ql.lineNum)}
               className="min-h-[1.4em]"
             >
-              {ql.text ? renderRichInlineTokens(ql.text, palette, `${key}-ql-${qIdx}`) : ' '}
+              {ql.text
+                ? renderRichInlineTokens(ql.text, palette, `${key}-ql-${qIdx}`, false, inlineCtx)
+                : ' '}
             </div>
           ))}
         </div>
@@ -666,7 +947,7 @@ export function renderRichLiveMarkdown(
             }}
             className="flex-1 min-w-0 break-words"
           >
-            {isDone ? taskMatch[3] : renderRichInlineTokens(taskMatch[3], palette, key)}
+            {isDone ? taskMatch[3] : renderRichInlineTokens(taskMatch[3], palette, key, false, inlineCtx)}
           </div>
         </div>
       );
@@ -694,7 +975,7 @@ export function renderRichLiveMarkdown(
             {indentLevel === 0 ? '•' : indentLevel === 1 ? '◦' : '▪'}
           </span>
           <div style={{ color: palette.text }} className="flex-1 min-w-0 break-words">
-            {renderRichInlineTokens(bulletMatch[2], palette, key)}
+            {renderRichInlineTokens(bulletMatch[2], palette, key, false, inlineCtx)}
           </div>
         </div>
       );
@@ -722,7 +1003,7 @@ export function renderRichLiveMarkdown(
             {orderedMatch[2]}
           </span>
           <div style={{ color: palette.text }} className="flex-1 min-w-0 break-words">
-            {renderRichInlineTokens(orderedMatch[3], palette, key)}
+            {renderRichInlineTokens(orderedMatch[3], palette, key, false, inlineCtx)}
           </div>
         </div>
       );
@@ -738,7 +1019,7 @@ export function renderRichLiveMarkdown(
         style={{ color: palette.text }}
         className={`${readableTypography ? 'my-2 leading-[1.85]' : 'my-1'} break-words`}
       >
-        {renderRichInlineTokens(line, palette, key)}
+        {renderRichInlineTokens(line, palette, key, false, inlineCtx)}
       </div>
     );
     i++;

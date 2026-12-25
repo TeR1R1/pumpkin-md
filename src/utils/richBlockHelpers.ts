@@ -1,0 +1,432 @@
+export type CalloutType = 'NOTE' | 'TIP' | 'WARNING' | 'IMPORTANT' | 'CAUTION';
+
+export interface CalloutTheme {
+  type: CalloutType;
+  label: string;
+  accentDark: string;
+  accentLight: string;
+  bgDark: string;
+  bgLight: string;
+  borderDark: string;
+  borderLight: string;
+}
+
+export const CALLOUT_THEMES: Record<CalloutType, CalloutTheme> = {
+  NOTE: {
+    type: 'NOTE',
+    label: '说明',
+    accentDark: '#A8C7FA',
+    accentLight: '#0B57D0',
+    bgDark: 'rgba(168, 199, 250, 0.08)',
+    bgLight: 'rgba(11, 87, 208, 0.055)',
+    borderDark: 'rgba(168, 199, 250, 0.22)',
+    borderLight: 'rgba(11, 87, 208, 0.18)',
+  },
+  TIP: {
+    type: 'TIP',
+    label: '技巧',
+    accentDark: '#81C995',
+    accentLight: '#137333',
+    bgDark: 'rgba(129, 201, 149, 0.08)',
+    bgLight: 'rgba(19, 115, 51, 0.055)',
+    borderDark: 'rgba(129, 201, 149, 0.22)',
+    borderLight: 'rgba(19, 115, 51, 0.18)',
+  },
+  WARNING: {
+    type: 'WARNING',
+    label: '警告',
+    accentDark: '#FDD663',
+    accentLight: '#B06000',
+    bgDark: 'rgba(253, 214, 99, 0.08)',
+    bgLight: 'rgba(176, 96, 0, 0.06)',
+    borderDark: 'rgba(253, 214, 99, 0.24)',
+    borderLight: 'rgba(176, 96, 0, 0.2)',
+  },
+  IMPORTANT: {
+    type: 'IMPORTANT',
+    label: '重要',
+    accentDark: '#D7AEFB',
+    accentLight: '#7627BB',
+    bgDark: 'rgba(215, 174, 251, 0.08)',
+    bgLight: 'rgba(118, 39, 187, 0.055)',
+    borderDark: 'rgba(215, 174, 251, 0.24)',
+    borderLight: 'rgba(118, 39, 187, 0.18)',
+  },
+  CAUTION: {
+    type: 'CAUTION',
+    label: '注意',
+    accentDark: '#F28B82',
+    accentLight: '#C5221F',
+    bgDark: 'rgba(242, 139, 130, 0.08)',
+    bgLight: 'rgba(197, 34, 31, 0.055)',
+    borderDark: 'rgba(242, 139, 130, 0.24)',
+    borderLight: 'rgba(197, 34, 31, 0.18)',
+  },
+};
+
+export interface CalloutLineMeta {
+  type: CalloutType;
+  isHeader: boolean;
+  title: string;
+}
+
+const CALLOUT_HEADER_RE = /^\s*\[!(NOTE|TIP|WARNING|IMPORTANT|CAUTION)\](?:\s+(.*))?$/i;
+
+export function parseCalloutHeaderText(
+  quoteBodyText: string
+): { type: CalloutType; title: string } | null {
+  const m = quoteBodyText.match(CALLOUT_HEADER_RE);
+  if (!m) return null;
+  const type = m[1].toUpperCase() as CalloutType;
+  const customTitle = (m[2] || '').trim();
+  return {
+    type,
+    title: customTitle || CALLOUT_THEMES[type].label,
+  };
+}
+
+export function computeCalloutMap(
+  lines: string[],
+  isFenceLineFlags?: boolean[],
+  inCodeFlags?: boolean[]
+): Map<number, CalloutLineMeta> {
+  const map = new Map<number, CalloutLineMeta>();
+  let activeCallout: { type: CalloutType; title: string } | null = null;
+
+  for (let i = 0; i < lines.length; i++) {
+    if (isFenceLineFlags?.[i] || inCodeFlags?.[i]) {
+      activeCallout = null;
+      continue;
+    }
+    const line = lines[i];
+    const qm = line.match(/^\s*>\s?(.*)$/);
+    if (!qm) {
+      activeCallout = null;
+      continue;
+    }
+    const body = qm[1];
+    if (!activeCallout) {
+      const parsed = parseCalloutHeaderText(body);
+      if (parsed) {
+        activeCallout = parsed;
+        map.set(i, {
+          type: parsed.type,
+          isHeader: true,
+          title: parsed.title,
+        });
+      }
+    } else {
+      map.set(i, {
+        type: activeCallout.type,
+        isHeader: false,
+        title: activeCallout.title,
+      });
+    }
+  }
+
+  return map;
+}
+
+export interface HeadingSectionRange {
+  lineIdx: number;
+  level: number;
+  endLineIdx: number;
+  hiddenCount: number;
+}
+
+export function computeHeadingSections(
+  lines: string[],
+  isFenceLineFlags?: boolean[],
+  inCodeFlags?: boolean[]
+): Map<number, HeadingSectionRange> {
+  const headings: { lineIdx: number; level: number }[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (isFenceLineFlags?.[i] || inCodeFlags?.[i]) continue;
+    const m = lines[i].match(/^\s*(#{1,6})\s+(.+)$/);
+    if (m) {
+      headings.push({ lineIdx: i, level: m[1].length });
+    }
+  }
+
+  const sectionMap = new Map<number, HeadingSectionRange>();
+  const lastLineIdx = Math.max(0, lines.length - 1);
+
+  for (let h = 0; h < headings.length; h++) {
+    const cur = headings[h];
+    let endLineIdx = lastLineIdx;
+    for (let next = h + 1; next < headings.length; next++) {
+      if (headings[next].level <= cur.level) {
+        endLineIdx = headings[next].lineIdx - 1;
+        break;
+      }
+    }
+    const hiddenCount = Math.max(0, endLineIdx - cur.lineIdx);
+    sectionMap.set(cur.lineIdx, {
+      lineIdx: cur.lineIdx,
+      level: cur.level,
+      endLineIdx,
+      hiddenCount,
+    });
+  }
+
+  return sectionMap;
+}
+
+export function computeHiddenLineSet(
+  sectionMap: Map<number, HeadingSectionRange>,
+  collapsedHeadingLines: Set<number>
+): Set<number> {
+  const hidden = new Set<number>();
+  if (collapsedHeadingLines.size === 0 || sectionMap.size === 0) return hidden;
+
+  collapsedHeadingLines.forEach((headingLineIdx) => {
+    const sec = sectionMap.get(headingLineIdx);
+    if (!sec || sec.hiddenCount <= 0) return;
+    for (let i = sec.lineIdx + 1; i <= sec.endLineIdx; i++) {
+      hidden.add(i);
+    }
+  });
+
+  return hidden;
+}
+
+export interface TagOccurrence {
+  line: number;
+  snippet: string;
+}
+
+export interface TagGroupInfo {
+  tag: string;
+  count: number;
+  occurrences: TagOccurrence[];
+}
+
+export interface EnhancedDocStats {
+  wordCount: number;
+  cjkChars: number;
+  enWords: number;
+  readingTimeMinutes: number;
+  tagMap: Map<string, TagGroupInfo>;
+  tagList: TagGroupInfo[];
+}
+
+const CJK_CHAR_RE = /[\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff]/g;
+const LATIN_WORD_RE = /[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*/g;
+const DOC_TAG_RE = /(?:^|[\s(（\[【])(#[\u4e00-\u9fa5A-Za-z0-9_-]{1,32})/g;
+
+export function analyzeWordCountAndTags(lines: string[]): EnhancedDocStats {
+  let cjkChars = 0;
+  let enWords = 0;
+  let inCodeFence = false;
+  const tagMap = new Map<string, TagGroupInfo>();
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const trimmed = line.trim();
+    if (/^```/.test(trimmed)) {
+      inCodeFence = !inCodeFence;
+      continue;
+    }
+
+    const cjkMatches = line.match(CJK_CHAR_RE);
+    if (cjkMatches) cjkChars += cjkMatches.length;
+
+    const enMatches = line.match(LATIN_WORD_RE);
+    if (enMatches) enWords += enMatches.length;
+
+    if (!inCodeFence && line.includes('#')) {
+      // Skip markdown headings starting with "# "
+      DOC_TAG_RE.lastIndex = 0;
+      let tm: RegExpExecArray | null;
+      const seenOnLine = new Set<string>();
+      while ((tm = DOC_TAG_RE.exec(line)) !== null) {
+        const tag = tm[1];
+        if (!tag || seenOnLine.has(tag)) continue;
+        // Skip hex colors like #131314 or #FFFFFF
+        if (/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(tag)) {
+          continue;
+        }
+        seenOnLine.add(tag);
+        let group = tagMap.get(tag);
+        if (!group) {
+          group = { tag, count: 0, occurrences: [] };
+          tagMap.set(tag, group);
+        }
+        group.count += 1;
+        group.occurrences.push({
+          line: i + 1,
+          snippet: trimmed.slice(0, 110),
+        });
+      }
+    }
+  }
+
+  const wordCount = cjkChars + enWords;
+  const readingTimeMinutes =
+    wordCount === 0 ? 0 : Math.max(1, Math.ceil(cjkChars / 350 + enWords / 200));
+
+  const tagList = Array.from(tagMap.values()).sort(
+    (a, b) => b.count - a.count || a.tag.localeCompare(b.tag)
+  );
+
+  return {
+    wordCount,
+    cjkChars,
+    enWords,
+    readingTimeMinutes,
+    tagMap,
+    tagList,
+  };
+}
+
+export function isSafeImageUrl(rawUrl: string): boolean {
+  const url = (rawUrl || '').trim();
+  if (!url) return false;
+  if (/[\x00-\x1f\x7f]/.test(url)) return false;
+
+  // Explicitly block dangerous schemes
+  if (/^(?:javascript|vbscript|data|file|blob):/i.test(url)) {
+    return false;
+  }
+
+  // Allow http: and https:
+  if (/^https?:\/\//i.test(url)) {
+    try {
+      const parsed = new URL(url);
+      return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+    } catch {
+      return false;
+    }
+  }
+
+  // Reject protocol-relative //evil.com or unknown schemes like custom:foo
+  if (url.startsWith('//') || /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(url)) {
+    return false;
+  }
+
+  // Allow controlled local relative paths without parent traversal out of workspace
+  return true;
+}
+
+export function resolveSafeImageUrl(rawUrl: string, currentDocPath?: string): string | null {
+  const url = (rawUrl || '').trim();
+  if (!isSafeImageUrl(url)) return null;
+  if (/^https?:\/\//i.test(url)) {
+    return url;
+  }
+
+  // Resolve relative to currentDocPath directory under workspace
+  let resolvedPath = url;
+  if (!url.startsWith('/')) {
+    const baseDir = currentDocPath
+      ? currentDocPath.slice(0, Math.max(0, currentDocPath.lastIndexOf('/')))
+      : "/TeRiRi's Home";
+    const segments = `${baseDir}/${url}`.split('/');
+    const normalized: string[] = [];
+    for (const seg of segments) {
+      if (!seg || seg === '.') continue;
+      if (seg === '..') {
+        normalized.pop();
+      } else {
+        normalized.push(seg);
+      }
+    }
+    resolvedPath = `/${normalized.join('/')}`;
+  }
+
+  return `/api/fs/asset?path=${encodeURIComponent(resolvedPath)}`;
+}
+
+export interface LineRichPreviewItem {
+  kind: 'math' | 'image';
+  displayMode?: boolean;
+  expr?: string;
+  alt?: string;
+  url?: string;
+}
+
+export function extractLineRichPreviewItems(
+  lines: string[],
+  lineIdx: number
+): LineRichPreviewItem[] {
+  const line = lines[lineIdx];
+  if (!line) return [];
+  const items: LineRichPreviewItem[] = [];
+
+  // 1. Check multi-line $$ ... $$ block around lineIdx
+  const trimmed = line.trim();
+  if (trimmed === '$$') {
+    // Search downward for closing $$
+    let endIdx = -1;
+    for (let j = lineIdx + 1; j < Math.min(lines.length, lineIdx + 40); j++) {
+      if (lines[j].trim() === '$$') {
+        endIdx = j;
+        break;
+      }
+    }
+    if (endIdx > lineIdx + 1) {
+      items.push({
+        kind: 'math',
+        displayMode: true,
+        expr: lines.slice(lineIdx + 1, endIdx).join('\n').trim(),
+      });
+      return items;
+    }
+  } else {
+    // Check if inside an enclosing $$ ... $$ block
+    let startIdx = -1;
+    for (let j = lineIdx - 1; j >= Math.max(0, lineIdx - 30); j--) {
+      if (lines[j].trim() === '$$') {
+        startIdx = j;
+        break;
+      }
+      if (/^```/.test(lines[j].trim())) break;
+    }
+    if (startIdx !== -1) {
+      // Count $$ above startIdx to ensure it's an opening fence
+      let endIdx = -1;
+      for (let j = lineIdx + 1; j < Math.min(lines.length, lineIdx + 30); j++) {
+        if (lines[j].trim() === '$$') {
+          endIdx = j;
+          break;
+        }
+        if (/^```/.test(lines[j].trim())) break;
+      }
+      if (endIdx !== -1) {
+        const expr = lines.slice(startIdx + 1, endIdx).join('\n').trim();
+        if (expr) {
+          items.push({ kind: 'math', displayMode: true, expr });
+          return items;
+        }
+      }
+    }
+  }
+
+  // 2. Single-line block math $$expr$$
+  const blockMathRe = /\$\$([^\n$]+?)\$\$/g;
+  let m: RegExpExecArray | null;
+  while ((m = blockMathRe.exec(line)) !== null) {
+    const expr = m[1].trim();
+    if (expr) items.push({ kind: 'math', displayMode: true, expr });
+  }
+
+  // 3. Inline math $expr$ (avoid $$ and currency like $100 followed by space)
+  const strippedBlock = line.replace(/\$\$[^\n$]+?\$\$/g, '');
+  const inlineMathRe = /(?<!\$)\$(?!\s)([^$\n]+?)(?<!\s)\$(?!\$)/g;
+  while ((m = inlineMathRe.exec(strippedBlock)) !== null) {
+    const expr = m[1].trim();
+    if (expr) items.push({ kind: 'math', displayMode: false, expr });
+  }
+
+  // 4. Markdown images ![alt](url)
+  const imgRe = /!\[([^\]\n]*)\]\(([^)\n]+)\)/g;
+  while ((m = imgRe.exec(line)) !== null) {
+    items.push({
+      kind: 'image',
+      alt: m[1] || '图片预览',
+      url: m[2].trim(),
+    });
+  }
+
+  return items;
+}

@@ -164,6 +164,14 @@ export function useDualLayerInteractions(state: DualLayerMetricsState) {
     highlightPreRef,
     editorScrollRef,
     readableScrollRef,
+    splitScrollRef,
+    scrollSyncLockRef,
+    updateReadingProgress,
+    expSplitView,
+    splitViewMode,
+    editorFocused,
+    setCollapsedHeadingsByDoc,
+    setActiveTagFilter,
     viewportScrollRafRef,
     mouseMoveRafRef,
     lastMouseMoveEventRef,
@@ -216,6 +224,43 @@ export function useDualLayerInteractions(state: DualLayerMetricsState) {
       desiredCaretXRef.current = null;
       isMouseSelectingRef.current = true;
       lastMouseDownPosRef.current = { x: e.clientX, y: e.clientY };
+
+      // 0. Check if clicking on a heading section collapse trigger or collapsed badge
+      const targetEl = e.target as HTMLElement | null;
+      const collapseTrigger = targetEl?.closest?.('[data-heading-collapse-line]') as HTMLElement | null;
+      if (collapseTrigger && currentDoc) {
+        const collapseLineIdx = Number(collapseTrigger.getAttribute('data-heading-collapse-line'));
+        if (Number.isFinite(collapseLineIdx)) {
+          e.preventDefault();
+          e.stopPropagation();
+          isMouseSelectingRef.current = false;
+          setCollapsedHeadingsByDoc((prev) => {
+            const list = prev[currentDoc.path] || [];
+            const exists = list.includes(collapseLineIdx);
+            const nextList = exists
+              ? list.filter((x) => x !== collapseLineIdx)
+              : [...list, collapseLineIdx];
+            return { ...prev, [currentDoc.path]: nextList };
+          });
+          return;
+        }
+      }
+
+      // 0b. Check if clicking on an interactive #tag token (opens tag aggregation popover on inactive line or Ctrl/Cmd+Click)
+      const tagTrigger = targetEl?.closest?.('[data-rich-tag]') as HTMLElement | null;
+      if (tagTrigger && currentDoc) {
+        const tagValue = tagTrigger.getAttribute('data-rich-tag');
+        const lineContainer = tagTrigger.closest?.('[data-line-idx]') as HTMLElement | null;
+        const clickedLineIdx = lineContainer ? Number(lineContainer.getAttribute('data-line-idx')) : -1;
+        const isLineCurrentlyEditing = editorFocused && clickedLineIdx === cursorLine - 1;
+        if (tagValue && (!isLineCurrentlyEditing || e.ctrlKey || e.metaKey)) {
+          e.preventDefault();
+          e.stopPropagation();
+          isMouseSelectingRef.current = false;
+          setActiveTagFilter(tagValue);
+          return;
+        }
+      }
 
       // 1. Check if clicking directly on a rendered SVG task checkbox
       const hitLineIdx = findTaskLineAtMouseEvent(e);
@@ -349,6 +394,10 @@ export function useDualLayerInteractions(state: DualLayerMetricsState) {
       keySoundVolume,
       updateCursorAndSelectionMetrics,
       showToast,
+      editorFocused,
+      cursorLine,
+      setCollapsedHeadingsByDoc,
+      setActiveTagFilter,
     ]
   );
 
@@ -883,11 +932,57 @@ export function useDualLayerInteractions(state: DualLayerMetricsState) {
       }
     }
     markScrollContainerActive(scrollEl);
+    updateReadingProgress(scrollEl);
 
     if (viewportScrollRafRef.current === null) {
       viewportScrollRafRef.current = requestAnimationFrame(() => {
         viewportScrollRafRef.current = null;
         syncViewportLineRange();
+
+        // Bidirectional line-ratio sync: Left Editor -> Right Live Preview
+        if (
+          scrollEl &&
+          expSplitView &&
+          splitViewMode === 'live-preview' &&
+          !readableMdMode &&
+          splitScrollRef.current &&
+          scrollSyncLockRef.current.source !== 'split'
+        ) {
+          const rightEl = splitScrollRef.current;
+          const maxLeft = Math.max(1, scrollEl.scrollHeight - scrollEl.clientHeight);
+          const maxRight = Math.max(0, rightEl.scrollHeight - rightEl.clientHeight);
+          if (maxRight > 1) {
+            let ratio = 0;
+            if (scrollEl.scrollTop <= 2) {
+              ratio = 0;
+            } else if (scrollEl.scrollTop >= maxLeft - 2) {
+              ratio = 1;
+            } else {
+              const layout = docLayoutHeightsRef.current;
+              const topY = Math.max(0, scrollEl.scrollTop - 24);
+              const maxTopY = Math.max(1, maxLeft - 24);
+              const lineIdx = layout.getLineAtY(topY);
+              const lineH = Math.max(1, layout.lineHeights[lineIdx] || exactLineHeightPx);
+              const fracLine = lineIdx + Math.max(0, (topY - layout.lineTopOffsets[lineIdx]) / lineH);
+              const maxTopLine = Math.max(1, layout.getLineAtY(maxTopY));
+              ratio = Math.max(0, Math.min(1, fracLine / maxTopLine));
+            }
+            const targetRightTop = ratio * maxRight;
+            if (Math.abs(rightEl.scrollTop - targetRightTop) > 1.5) {
+              scrollSyncLockRef.current.source = 'editor';
+              if (scrollSyncLockRef.current.timer !== null) {
+                window.clearTimeout(scrollSyncLockRef.current.timer);
+              }
+              rightEl.scrollTop = targetRightTop;
+              scrollSyncLockRef.current.timer = window.setTimeout(() => {
+                if (scrollSyncLockRef.current.source === 'editor') {
+                  scrollSyncLockRef.current.source = null;
+                }
+                scrollSyncLockRef.current.timer = null;
+              }, 90);
+            }
+          }
+        }
       });
     }
 
@@ -934,6 +1029,7 @@ export function useDualLayerInteractions(state: DualLayerMetricsState) {
       }
     }
     markScrollContainerActive(scrollEl);
+    updateReadingProgress(scrollEl);
     if (viewportScrollRafRef.current === null) {
       viewportScrollRafRef.current = requestAnimationFrame(() => {
         viewportScrollRafRef.current = null;

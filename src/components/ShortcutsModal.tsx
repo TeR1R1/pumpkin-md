@@ -55,16 +55,30 @@ export function ShortcutsModal({
                 ['Shift + Alt + ↑ / ↓', '向上 / 向下复制当前行'],
                 ['Ctrl + Shift + K', '删除当前整行'],
                 ['Ctrl + /', '切换引用前缀 (> )'],
+                ['Ctrl + \\', '开启 / 关闭实时分屏视图'],
+                ['Ctrl + Shift + F', '开启 / 退出沉浸专注模式 (Esc 退出)'],
                 ['Ctrl + B', '呼出工作区文件菜单'],
                 ['Ctrl + K', '呼出右上角设置面板'],
                 ['Ctrl + F / Ctrl + H', '查找与替换'],
                 ['Ctrl + = / -', '无级放大 / 缩小字号'],
               ].map(([k, d]) => (
                 <div key={k} className="flex items-center justify-between gap-4 py-1">
-                  <code className="px-2 py-0.5 rounded-lg bg-black/30 text-[#A8C7FA] font-editorial-mono shrink-0">
+                  <code
+                    className={`px-2 py-0.5 rounded-lg font-editorial-mono shrink-0 ${
+                      darkMode
+                        ? 'bg-white/[0.07] text-[#A8C7FA]'
+                        : 'bg-[#E8F0FE] text-[#0B57D0]'
+                    }`}
+                  >
                     {k}
                   </code>
-                  <span className="text-[#C4C7C5] text-right">{d}</span>
+                  <span
+                    className={`text-right ${
+                      darkMode ? 'text-[#C4C7C5]' : 'text-[#444746]'
+                    }`}
+                  >
+                    {d}
+                  </span>
                 </div>
               ))}
             </div>

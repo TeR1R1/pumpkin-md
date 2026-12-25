@@ -35,6 +35,8 @@ import {
   Wand2,
   Send,
   Compass,
+  Focus,
+  Minimize2,
 } from 'lucide-react';
 
 import {
@@ -124,6 +126,7 @@ export const OutlineRailView = React.memo(function OutlineRailView({
 }) {
   const {
     showOutlineRail,
+    focusMode,
     outlinePinned,
     setOutlinePinned,
     outlineHovered,
@@ -140,7 +143,7 @@ export const OutlineRailView = React.memo(function OutlineRailView({
 
   return (
         <AnimatePresence>
-          {showOutlineRail && docMetrics.headings.length > 0 && currentDoc && (
+          {!focusMode && showOutlineRail && docMetrics.headings.length > 0 && currentDoc && (
             <motion.div
               onMouseEnter={() => setOutlineHovered(true)}
               onMouseLeave={() => setOutlineHovered(false)}
@@ -262,6 +265,7 @@ export const OutlineRailView = React.memo(function OutlineRailView({
   const b = next.ctx;
   return (
     a.showOutlineRail === b.showOutlineRail &&
+    a.focusMode === b.focusMode &&
     a.outlinePinned === b.outlinePinned &&
     a.outlineHovered === b.outlineHovered &&
     a.docMetrics.headings === b.docMetrics.headings &&
@@ -285,46 +289,113 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
     cursorLine,
     cursorCol,
     docMetrics,
-    fontSize
+    fontSize,
+    darkMode,
+    focusMode,
+    toggleFocusMode,
+    readingProgressFillRef,
   } = ctx;
 
   return (
     <>
         {currentDoc && (
-          <div className="fixed bottom-4 right-6 z-20 flex items-center gap-2.5 text-xs font-editorial-mono text-[#8E918F] opacity-45 hover:opacity-100 transition-opacity duration-100 select-none">
-            <button
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() =>
-                saveFileToDisk(currentDoc.path, currentDoc.content, true)
-              }
-              title="点击立即保存 (Ctrl + S)"
-              className={`cursor-pointer transition-colors ${
-                currentDoc.content !== currentDoc.savedContent
-                  ? 'text-[#FDD663] hover:underline'
-                  : 'hover:text-[#A8C7FA]'
+          <>
+            <div
+              data-testid="status-bar-metadata"
+              className={`fixed bottom-4 right-6 z-20 flex items-center gap-2.5 text-xs font-editorial-mono tabular-nums transition-opacity duration-150 select-none ${
+                focusMode ? 'opacity-35 hover:opacity-100' : 'opacity-50 hover:opacity-100'
+              } ${darkMode ? 'text-[#8E918F]' : 'text-[#747775]'}`}
+            >
+              <button
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() =>
+                  saveFileToDisk(currentDoc.path, currentDoc.content, true)
+                }
+                title="点击立即保存 (Ctrl + S)"
+                className={`cursor-pointer transition-colors ${
+                  currentDoc.content !== currentDoc.savedContent
+                    ? darkMode
+                      ? 'text-[#FDD663] hover:underline'
+                      : 'text-[#B06000] hover:underline'
+                    : darkMode
+                    ? 'hover:text-[#A8C7FA]'
+                    : 'hover:text-[#0B57D0]'
+                }`}
+              >
+                {saveState === 'saving'
+                  ? '保存中'
+                  : currentDoc.content !== currentDoc.savedContent
+                  ? '未保存 · 点击保存'
+                  : '已同步'}
+              </button>
+              <span aria-hidden="true">·</span>
+              <button
+                onClick={() => setControlCenterOpen(true)}
+                title={`点击打开设置面板（中文 ${docMetrics.cjkChars} 字 · 英文 ${docMetrics.enWords} 词 · 非空字符 ${docMetrics.nonSpaceChars}）`}
+                className={`flex items-center gap-2.5 cursor-pointer transition-colors ${
+                  darkMode ? 'hover:text-[#E3E3E3]' : 'hover:text-[#1F1F1F]'
+                }`}
+              >
+                <span>
+                  行 {cursorLine}:{cursorCol}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span data-testid="status-word-count">{docMetrics.wordCount} 词</span>
+                <span aria-hidden="true">·</span>
+                <span data-testid="status-reading-time">
+                  约 {docMetrics.readingTimeMinutes} 分钟
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>{fontSize}px</span>
+              </button>
+              <span aria-hidden="true">·</span>
+              <button
+                type="button"
+                data-testid="statusbar-focus-toggle"
+                onClick={() => toggleFocusMode()}
+                title={focusMode ? '退出沉浸专注模式 (Esc)' : '进入沉浸专注模式 (Ctrl + Shift + F)'}
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full transition-colors cursor-pointer ${
+                  focusMode
+                    ? darkMode
+                      ? 'bg-[#A8C7FA]/20 text-[#A8C7FA]'
+                      : 'bg-[#D3E3FD] text-[#0B57D0]'
+                    : darkMode
+                    ? 'hover:bg-white/[0.08] hover:text-[#E3E3E3]'
+                    : 'hover:bg-black/[0.06] hover:text-[#1F1F1F]'
+                }`}
+              >
+                {focusMode ? (
+                  <>
+                    <Minimize2 className="w-3 h-3" />
+                    <span>退出专注</span>
+                  </>
+                ) : (
+                  <>
+                    <Focus className="w-3 h-3" />
+                    <span>专注</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            {/* Subtle Bottom-Edge Reading Progress Bar */}
+            <div
+              aria-hidden="true"
+              data-testid="reading-progress-bar"
+              className={`fixed bottom-0 inset-x-0 h-[2px] z-30 pointer-events-none overflow-hidden ${
+                darkMode ? 'bg-white/[0.04]' : 'bg-black/[0.05]'
               }`}
             >
-              {saveState === 'saving'
-                ? '保存中'
-                : currentDoc.content !== currentDoc.savedContent
-                ? '未保存 · 点击保存'
-                : '已同步'}
-            </button>
-            <span aria-hidden="true">·</span>
-            <button
-              onClick={() => setControlCenterOpen(true)}
-              title="点击打开设置面板"
-              className="flex items-center gap-2.5 cursor-pointer hover:text-[#E3E3E3] transition-colors"
-            >
-              <span>
-                行 {cursorLine}:{cursorCol}
-              </span>
-              <span aria-hidden="true">·</span>
-              <span>{docMetrics.nonSpaceChars} 字</span>
-              <span aria-hidden="true">·</span>
-              <span>{fontSize}px</span>
-            </button>
-          </div>
+              <div
+                ref={readingProgressFillRef}
+                data-testid="reading-progress-fill"
+                style={{ transform: 'scaleX(0)' }}
+                className={`h-full w-full origin-left transition-transform duration-75 ease-out ${
+                  darkMode ? 'bg-[#A8C7FA]/80' : 'bg-[#0B57D0]/75'
+                }`}
+              />
+            </div>
+          </>
         )}
     </>
   );
@@ -340,7 +411,11 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
     a.cursorLine === b.cursorLine &&
     a.cursorCol === b.cursorCol &&
     a.docMetrics.nonSpaceChars === b.docMetrics.nonSpaceChars &&
-    a.fontSize === b.fontSize
+    a.docMetrics.wordCount === b.docMetrics.wordCount &&
+    a.docMetrics.readingTimeMinutes === b.docMetrics.readingTimeMinutes &&
+    a.fontSize === b.fontSize &&
+    a.focusMode === b.focusMode &&
+    a.darkMode === b.darkMode
   );
 });
 

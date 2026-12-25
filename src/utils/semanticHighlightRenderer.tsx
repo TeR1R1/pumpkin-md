@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion } from 'motion/react';
-import { Check, Copy } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Copy } from 'lucide-react';
 import {
   SemanticPalette,
   TableVisualStyleId,
@@ -15,6 +15,14 @@ import {
   isMarkdownTableSeparatorCells,
   parseTableAlignmentCell,
 } from './textHelpers';
+import {
+  CALLOUT_THEMES,
+  computeCalloutMap,
+  computeHeadingSections,
+  computeHiddenLineSet,
+  type CalloutLineMeta,
+  type HeadingSectionRange,
+} from './richBlockHelpers';
 
 export function wrapCjkPunctRuns(text: string, keyPrefix: string): React.ReactNode {
   if (!text || !/[！？。，、；：]{2}/.test(text)) return text;
@@ -315,7 +323,7 @@ export function renderInlineTokens(
   }
 
   const tokenRegex =
-    /(\[(?:待解答|待执行|待推演)\])|(\[(?:已解答|已完成|已推演)\])|(`[^`\n]+`)|(\*\*(?:[^*\n]|\*(?!\*))+\*\*|==(?:[^=\n]|=(?!=))+==|~~(?:[^~\n]|~(?!~))+~~)|(\*[^*\s][^*\n]*\*)|(\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\))|(“[^”\n]*”|"[^"\n]*"|「[^」\n]*」|『[^』\n]*』)|(《[^》\n]*》|【[^】\n]*】|\[[^\]\n]*\])|(（[^）\n]*）|\([^)\n]*\))|(https?:\/\/[^\s)]+)|((?:^|\s)[#@][\u4e00-\u9fa5A-Za-z0-9_-]+)|(\b\d+(?:\.\d+)?%?\b)/g;
+    /(\[(?:待解答|待执行|待推演)\])|(\[(?:已解答|已完成|已推演)\])|(`[^`\n]+`)|(!\[([^\]\n]*)\]\(([^)\n]+)\))|(\$\$[^\n$]+?\$\$)|((?<!\$)\$(?!\s)[^$\n]+?(?<!\s)\$(?!\$))|(\*\*(?:[^*\n]|\*(?!\*))+\*\*|==(?:[^=\n]|=(?!=))+==|~~(?:[^~\n]|~(?!~))+~~)|(\*[^*\s][^*\n]*\*)|(\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\))|(“[^”\n]*”|"[^"\n]*"|「[^」\n]*」|『[^』\n]*』)|(《[^》\n]*》|【[^】\n]*】|\[[^\]\n]*\])|(（[^）\n]*）|\([^)\n]*\))|(https?:\/\/[^\s)]+)|((?:^|\s)[#@][\u4e00-\u9fa5A-Za-z0-9_-]+)|(\b\d+(?:\.\d+)?%?\b)/g;
 
   const parts: React.ReactNode[] = [];
   if (prefixNode) parts.push(prefixNode);
@@ -404,6 +412,33 @@ export function renderInlineTokens(
         </span>
       );
     } else if (match[4]) {
+      // Markdown image ![alt](url) — zero metric shift coloring
+      const imgAlt = match[5] || '';
+      const imgUrl = match[6] || '';
+      parts.push(
+        <span key={k}>
+          <span style={{ color: palette.headingMarker, opacity: 0.72 }}>![</span>
+          <span style={{ color: palette.url, textDecoration: 'underline', textUnderlineOffset: '3px' }}>
+            {imgAlt}
+          </span>
+          <span style={{ color: palette.aside, opacity: 0.75 }}>]({imgUrl})</span>
+        </span>
+      );
+    } else if (match[7] || match[8]) {
+      // Inline or single-line block math $...$ / $$...$$ — zero metric shift coloring
+      parts.push(
+        <span
+          key={k}
+          style={{
+            color: palette.code,
+            backgroundColor: palette.codeBg,
+            borderRadius: '4px',
+          }}
+        >
+          {highlightWordInPlainSegment(full, highlightWord, k, tokenAnchor)}
+        </span>
+      );
+    } else if (match[9]) {
       // Bold **...**, Highlight ==...==, or Strikethrough ~~...~~ — recursive inline morph!
       // Supports nested tokens like **`types/editor.ts`** seamlessly!
       const delim = full.slice(0, 2);
@@ -448,7 +483,7 @@ export function renderInlineTokens(
           </span>
         </span>
       );
-    } else if (match[5]) {
+    } else if (match[10]) {
       // Italic *...* (with recursive nested inline support)
       const innerItalic = full.slice(1, -1);
       parts.push(
@@ -472,10 +507,10 @@ export function renderInlineTokens(
           </span>
         </span>
       );
-    } else if (match[6]) {
+    } else if (match[11]) {
       // Markdown link [label](url) (with recursive nested inline support in label)
-      const linkLabel = match[7];
-      const linkUrl = match[8];
+      const linkLabel = match[12];
+      const linkUrl = match[13];
       parts.push(
         <span key={k}>
           <span className={delimClass} style={{ color: palette.bracket }}>
@@ -503,25 +538,25 @@ export function renderInlineTokens(
           </span>
         </span>
       );
-    } else if (match[9]) {
+    } else if (match[14]) {
       parts.push(
         <span key={k} style={{ color: palette.dialogue }}>
           {highlightWordInPlainSegment(full, highlightWord, k, tokenAnchor)}
         </span>
       );
-    } else if (match[10]) {
+    } else if (match[15]) {
       parts.push(
         <span key={k} style={{ color: palette.bracket }}>
           {highlightWordInPlainSegment(full, highlightWord, k, tokenAnchor)}
         </span>
       );
-    } else if (match[11]) {
+    } else if (match[16]) {
       parts.push(
         <span key={k} style={{ color: palette.aside }}>
           {highlightWordInPlainSegment(full, highlightWord, k, tokenAnchor)}
         </span>
       );
-    } else if (match[12]) {
+    } else if (match[17]) {
       parts.push(
         <span
           key={k}
@@ -534,13 +569,37 @@ export function renderInlineTokens(
           {full}
         </span>
       );
-    } else if (match[13]) {
-      parts.push(
-        <span key={k} style={{ color: palette.label }}>
-          {full}
-        </span>
-      );
-    } else if (match[14]) {
+    } else if (match[18]) {
+      const leadingWs = full.match(/^\s*/)?.[0] || '';
+      const tokenBody = full.slice(leadingWs.length);
+      const isHashTag =
+        tokenBody.startsWith('#') &&
+        !/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(tokenBody);
+      if (isHashTag) {
+        parts.push(
+          <React.Fragment key={k}>
+            {leadingWs}
+            <span
+              data-rich-tag={tokenBody}
+              style={{
+                color: palette.label,
+                textDecoration: 'underline',
+                textDecorationStyle: 'dotted',
+                textUnderlineOffset: '3px',
+              }}
+            >
+              {tokenBody}
+            </span>
+          </React.Fragment>
+        );
+      } else {
+        parts.push(
+          <span key={k} style={{ color: palette.label }}>
+            {full}
+          </span>
+        );
+      }
+    } else if (match[19]) {
       parts.push(
         <span key={k} style={{ color: palette.number }}>
           {full}
@@ -667,6 +726,9 @@ interface EditorLineProps {
   quoteLineRole: 'single' | 'start' | 'middle' | 'end' | null;
   quoteIndentCols: number;
   quoteBlockStyle: QuoteBlockStyleId;
+  calloutMeta?: CalloutLineMeta | null;
+  headingSection?: HeadingSectionRange | null;
+  isHeadingCollapsed?: boolean;
   tableMeta: TableLineMeta | null;
   pushAnchorCol?: number;
 }
@@ -692,6 +754,9 @@ const MemoizedEditorLine = React.memo(
     quoteLineRole,
     quoteIndentCols,
     quoteBlockStyle,
+    calloutMeta = null,
+    headingSection = null,
+    isHeadingCollapsed = false,
     tableMeta,
     pushAnchorCol = -1,
   }: EditorLineProps) {
@@ -903,7 +968,7 @@ const MemoizedEditorLine = React.memo(
         </span>
       );
     }
-    // 5. Blockquote: > ... (Continuous full-height connected vertical bar across consecutive quote lines)
+    // 5. Blockquote / Callout: > ... (Continuous full-height connected vertical bar across consecutive quote lines)
     else if (quoteLineRole) {
       const quoteMatch = line.match(/^(\s*)(>)(\s?)(.*)$/)!;
       const pfxLen = quoteMatch[1].length + quoteMatch[2].length + quoteMatch[3].length;
@@ -913,14 +978,20 @@ const MemoizedEditorLine = React.memo(
           : effectiveAnchorCol > 0
           ? 0
           : -1;
+      const calloutTheme = calloutMeta ? CALLOUT_THEMES[calloutMeta.type] : null;
+      const calloutAccent = calloutTheme
+        ? darkMode
+          ? calloutTheme.accentDark
+          : calloutTheme.accentLight
+        : palette.quote;
       visualNode = (
         <>
           <span>{quoteMatch[1]}</span>
           <span
             style={
               {
-                color: palette.quote,
-                '--quote-color': palette.quote,
+                color: calloutAccent,
+                '--quote-color': calloutAccent,
               } as React.CSSProperties
             }
             className={`md-quote-token ${!isLineActive ? 'md-quote-inactive' : ''}`}
@@ -929,9 +1000,13 @@ const MemoizedEditorLine = React.memo(
           </span>
           <span>{quoteMatch[3]}</span>
           <span
+            className={calloutMeta?.isHeader ? 'md-synthetic-bold' : undefined}
             style={{
-              color: palette.quote,
-              fontStyle: quoteBlockStyle === 'editorial' && !isLineActive ? 'italic' : undefined,
+              color: calloutMeta?.isHeader ? calloutAccent : calloutMeta ? palette.text : palette.quote,
+              fontStyle:
+                !calloutMeta && quoteBlockStyle === 'editorial' && !isLineActive
+                  ? 'italic'
+                  : undefined,
             }}
           >
             {renderInlineTokens(
@@ -1379,60 +1454,116 @@ const MemoizedEditorLine = React.memo(
           />
         )}
 
-        {/* Continuous Full-Height Blockquote Vertical Line & Surface */}
-        {quoteLineRole && (
-          <div
-            aria-hidden="true"
-            style={{
-              left: `calc(${(quoteIndentCols * 0.55).toFixed(2)}em - 6px)`,
-              right: '-12px',
-              top:
-                quoteLineRole === 'start' || quoteLineRole === 'single'
-                  ? '2px'
-                  : '0px',
-              bottom:
-                quoteLineRole === 'end' || quoteLineRole === 'single'
-                  ? '2px'
-                  : '0px',
-              backgroundColor:
-                quoteBlockStyle === 'editorial'
-                  ? 'transparent'
-                  : quoteBlockStyle === 'card'
-                  ? darkMode
-                    ? 'rgba(120, 217, 236, 0.055)'
-                    : 'rgba(0, 99, 155, 0.045)'
-                  : darkMode
-                  ? 'rgba(120, 217, 236, 0.035)'
-                  : 'rgba(0, 99, 155, 0.03)',
-              boxShadow:
-                quoteBlockStyle === 'editorial'
-                  ? `inset 2px 0 0 0 ${palette.quote}`
-                  : `inset 3px 0 0 0 ${palette.quote}`,
-              borderTop:
-                quoteBlockStyle === 'card' &&
-                (quoteLineRole === 'start' || quoteLineRole === 'single')
-                  ? `1px solid ${borderColor}`
-                  : undefined,
-              borderBottom:
-                quoteBlockStyle === 'card' &&
-                (quoteLineRole === 'end' || quoteLineRole === 'single')
-                  ? `1px solid ${borderColor}`
-                  : undefined,
-              borderRight:
-                quoteBlockStyle === 'card' ? `1px solid ${borderColor}` : undefined,
-            }}
-            className={`pointer-events-none select-none absolute transition-opacity duration-150 ${
-              isLineActive ? 'opacity-45' : 'opacity-100'
-            } ${
-              quoteLineRole === 'single'
-                ? 'rounded-r-lg rounded-l-[2px]'
-                : quoteLineRole === 'start'
-                ? 'rounded-tr-lg rounded-tl-[2px]'
-                : quoteLineRole === 'end'
-                ? 'rounded-br-lg rounded-bl-[2px]'
-                : ''
+        {/* Continuous Full-Height Blockquote / Callout Vertical Line & Surface */}
+        {quoteLineRole && (() => {
+          const calloutTheme = calloutMeta ? CALLOUT_THEMES[calloutMeta.type] : null;
+          const accentColor = calloutTheme
+            ? darkMode
+              ? calloutTheme.accentDark
+              : calloutTheme.accentLight
+            : palette.quote;
+          const surfaceBg = calloutTheme
+            ? darkMode
+              ? calloutTheme.bgDark
+              : calloutTheme.bgLight
+            : quoteBlockStyle === 'editorial'
+            ? 'transparent'
+            : quoteBlockStyle === 'card'
+            ? darkMode
+              ? 'rgba(120, 217, 236, 0.055)'
+              : 'rgba(0, 99, 155, 0.045)'
+            : darkMode
+            ? 'rgba(120, 217, 236, 0.035)'
+            : 'rgba(0, 99, 155, 0.03)';
+          const calloutBorder = calloutTheme
+            ? darkMode
+              ? calloutTheme.borderDark
+              : calloutTheme.borderLight
+            : borderColor;
+          const useBoxBorders = Boolean(calloutTheme) || quoteBlockStyle === 'card';
+          return (
+            <div
+              aria-hidden="true"
+              data-editor-callout={calloutMeta?.type}
+              style={{
+                left: `calc(${(quoteIndentCols * 0.55).toFixed(2)}em - 6px)`,
+                right: '-12px',
+                top:
+                  quoteLineRole === 'start' || quoteLineRole === 'single'
+                    ? '2px'
+                    : '0px',
+                bottom:
+                  quoteLineRole === 'end' || quoteLineRole === 'single'
+                    ? '2px'
+                    : '0px',
+                backgroundColor: surfaceBg,
+                boxShadow:
+                  !calloutTheme && quoteBlockStyle === 'editorial'
+                    ? `inset 2px 0 0 0 ${accentColor}`
+                    : `inset 3px 0 0 0 ${accentColor}`,
+                borderTop:
+                  useBoxBorders &&
+                  (quoteLineRole === 'start' || quoteLineRole === 'single')
+                    ? `1px solid ${calloutBorder}`
+                    : undefined,
+                borderBottom:
+                  useBoxBorders &&
+                  (quoteLineRole === 'end' || quoteLineRole === 'single')
+                    ? `1px solid ${calloutBorder}`
+                    : undefined,
+                borderRight: useBoxBorders ? `1px solid ${calloutBorder}` : undefined,
+              }}
+              className={`pointer-events-none select-none absolute transition-opacity duration-150 ${
+                isLineActive ? 'opacity-60' : 'opacity-100'
+              } ${
+                quoteLineRole === 'single'
+                  ? 'rounded-r-lg rounded-l-[2px]'
+                  : quoteLineRole === 'start'
+                  ? 'rounded-tr-lg rounded-tl-[2px]'
+                  : quoteLineRole === 'end'
+                  ? 'rounded-br-lg rounded-bl-[2px]'
+                  : ''
+              }`}
+            />
+          );
+        })()}
+
+        {/* Heading Section Collapse Trigger in Left Gutter (Zero Glyph Shift!) */}
+        {headingSection && headingSection.hiddenCount > 0 && (
+          <span
+            data-heading-collapse-line={lineIdx}
+            title={isHeadingCollapsed ? '展开章节' : '折叠章节'}
+            className={`pointer-events-auto cursor-pointer select-none absolute -left-6 top-1/2 -translate-y-1/2 inline-flex items-center justify-center w-5 h-5 rounded-full transition-colors z-20 ${
+              isHeadingCollapsed
+                ? darkMode
+                  ? 'bg-[#A8C7FA]/15 text-[#A8C7FA]'
+                  : 'bg-[#D3E3FD] text-[#0B57D0]'
+                : darkMode
+                ? 'text-[#8E918F]/55 hover:text-[#E3E3E3] hover:bg-white/[0.08]'
+                : 'text-[#747775]/55 hover:text-[#1F1F1F] hover:bg-black/[0.06]'
             }`}
-          />
+          >
+            {isHeadingCollapsed ? (
+              <ChevronRight className="w-3.5 h-3.5" />
+            ) : (
+              <ChevronDown className="w-3.5 h-3.5" />
+            )}
+          </span>
+        )}
+
+        {/* Collapsed Section Line Count Badge (Absolute Right, Zero Glyph Shift!) */}
+        {headingSection && isHeadingCollapsed && headingSection.hiddenCount > 0 && (
+          <span
+            data-heading-collapse-line={lineIdx}
+            title="点击展开已折叠章节"
+            className={`pointer-events-auto cursor-pointer select-none absolute right-0 top-1/2 -translate-y-1/2 inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] leading-none font-editorial-mono tabular-nums z-20 transition-colors ${
+              darkMode
+                ? 'bg-[#1E1F20] border border-white/[0.08] text-[#A8C7FA] hover:bg-[#282A2C]'
+                : 'bg-white border border-black/[0.08] text-[#0B57D0] hover:bg-[#E8F0FE]'
+            }`}
+          >
+            已折叠 {headingSection.hiddenCount} 行
+          </span>
         )}
 
         {/* 1:1 Invisible Raw Text Strut: Placed absolute so it never forces an extra blank line when collapsed! */}
@@ -1479,6 +1610,10 @@ const MemoizedEditorLine = React.memo(
     prev.quoteLineRole === next.quoteLineRole &&
     prev.quoteIndentCols === next.quoteIndentCols &&
     prev.quoteBlockStyle === next.quoteBlockStyle &&
+    (prev.calloutMeta?.type || '') === (next.calloutMeta?.type || '') &&
+    Boolean(prev.calloutMeta?.isHeader) === Boolean(next.calloutMeta?.isHeader) &&
+    (prev.headingSection?.hiddenCount || 0) === (next.headingSection?.hiddenCount || 0) &&
+    Boolean(prev.isHeadingCollapsed) === Boolean(next.isHeadingCollapsed) &&
     (prev.tableMeta?.metaKey || '') === (next.tableMeta?.metaKey || '') &&
     (prev.pushAnchorCol ?? -1) === (next.pushAnchorCol ?? -1)
 );
@@ -1519,6 +1654,8 @@ export interface DocumentBlockMeta {
     { role: 'start' | 'inner' | 'end'; lang: string; lineCount: number; startLine: number }
   >;
   tableMetaMap: Map<number, TableLineMeta>;
+  calloutMap: Map<number, CalloutLineMeta>;
+  headingSections: Map<number, HeadingSectionRange>;
 }
 
 export function computeDocumentBlockMeta(
@@ -1776,12 +1913,17 @@ export function computeDocumentBlockMeta(
     }
   }
 
+  const calloutMap = computeCalloutMap(lines, isFenceLineFlags, inCodeFlags);
+  const headingSections = computeHeadingSections(lines, isFenceLineFlags, inCodeFlags);
+
   return {
     isFenceLineFlags,
     inCodeFlags,
     hasAnyTaskLine,
     codeBlockMetaMap,
     tableMetaMap,
+    calloutMap,
+    headingSections,
   };
 }
 
@@ -1808,15 +1950,28 @@ export function renderSemanticHighlightedDocument(
   bottomSpacerHeightPx = 0,
   activeCursorCol0 = -1,
   exactCodeLineHeightPx?: number,
-  codeBlockIndent = 1
+  codeBlockIndent = 1,
+  collapsedHeadingLines?: Set<number>
 ) {
   const lines = precomputedLines || content.split('\n');
   const totalLines = lines.length;
   if (totalLines === 0) return null;
 
-  const { isFenceLineFlags, inCodeFlags, codeBlockMetaMap, tableMetaMap } =
+  const {
+    isFenceLineFlags,
+    inCodeFlags,
+    codeBlockMetaMap,
+    tableMetaMap,
+    calloutMap,
+    headingSections,
+  } =
     precomputedBlockMeta ||
     computeDocumentBlockMeta(lines, expTableAlign, zenWidth, fontSize, tableVisualStyle);
+
+  const hiddenLineSet =
+    collapsedHeadingLines && collapsedHeadingLines.size > 0
+      ? computeHiddenLineSet(headingSections, collapsedHeadingLines)
+      : null;
 
   const isQuoteAt = (idx: number) => {
     if (idx < 0 || idx >= totalLines) return false;
@@ -1843,6 +1998,9 @@ export function renderSemanticHighlightedDocument(
   }
 
   for (let lineIdx = vStart; lineIdx <= vEnd; lineIdx++) {
+    if (hiddenLineSet?.has(lineIdx)) {
+      continue;
+    }
     const line = lines[lineIdx];
     const lineNum = lineIdx + 1;
     const isLineFocused = lineNum >= activeStartLine && lineNum <= activeEndLine;
@@ -1903,6 +2061,9 @@ export function renderSemanticHighlightedDocument(
         quoteLineRole={quoteLineRole}
         quoteIndentCols={quoteIndentCols}
         quoteBlockStyle={quoteBlockStyle}
+        calloutMeta={calloutMap.get(lineIdx) || null}
+        headingSection={headingSections.get(lineIdx) || null}
+        isHeadingCollapsed={Boolean(collapsedHeadingLines?.has(lineIdx))}
         tableMeta={tableMeta}
         pushAnchorCol={pushAnchorCol}
       />
