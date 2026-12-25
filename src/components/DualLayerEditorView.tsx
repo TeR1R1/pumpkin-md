@@ -96,6 +96,7 @@ import { SelectionToolbar, SelectionBoxRect } from '../components/SelectionToolb
 import { ContextMenuPopover } from '../components/ContextMenuPopover';
 import { SlashCommandMenu, LineHelperChip } from '../components/SlashAndLineHelperPopovers';
 import { TableFloatingToolbar } from '../components/TableFloatingToolbar';
+import { DualLayerCanvas } from './DualLayerCanvas';
 
 const NATIVE_TA_VALUE =
   typeof HTMLTextAreaElement !== 'undefined'
@@ -590,277 +591,78 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
                   /* DUAL-LAYER 1:1 LIVE EDITOR CANVAS
                      Unified Single-Scroll-Container (editorScrollRef) keeps <pre>, custom caret/selection, and gutter
                      100.00% locked as one rigid DOM layer, with 58vh bottom headroom in Typewriter Mode! */
-                  <motion.div
+                  <DualLayerCanvas
                     key="doc-dual-layer-editor"
-                    ref={editorScrollRef}
-                    data-doc-path={mountedDocPathRef.current || currentDoc.path}
+                    editorScrollRef={editorScrollRef}
                     onScroll={handleEditorContainerScroll}
-                    initial={{ opacity: 0, y: 4 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -4 }}
-                    transition={uiPopoverTransition}
-                    className={`flex-1 h-full w-full overflow-y-scroll overscroll-contain relative ${
-                      isScrolling ? 'is-scrolling' : ''
-                    }`}
-                  >
-                    <div
-                      style={zenWrapperPaddingStyle}
-                      className="editor-zen-wrapper flex min-h-full w-full relative items-stretch"
-                    >
-                      <div
-                        onMouseDown={handleEditorMouseDown}
-                        onMouseMove={handleEditorMouseMove}
-                        onMouseUp={handleEditorMouseUp}
-                        onContextMenu={handleEditorContextMenu}
-                        className={`flex-1 relative min-h-full min-w-0 select-none ${
-                          hoveringCheckbox || hoveringCodeCopy ? 'cursor-pointer' : 'cursor-text'
-                        }`}
-                      >
-                        {currentDoc.content.length === 0 && (
-                          <div
-                            aria-hidden="true"
-                            style={{
-                              fontSize: `${fontSize}px`,
-                              lineHeight: `${exactLineHeightPx}px`,
-                            }}
-                            className={`pointer-events-none absolute top-6 left-8 select-none ${fontClass} ${
-                              darkMode ? 'text-[#444746]' : 'text-[#C4C7C5]'
-                            }`}
-                          >
-                            直接开始书写...
-                          </div>
-                        )}
-                        <pre
-                          ref={highlightPreRef}
-                          aria-hidden="true"
-                          style={{
-                            fontSize: `${fontSize}px`,
-                            lineHeight: `${exactLineHeightPx}px`,
-                            tabSize: tabSize,
-                            paddingBottom: expTypewriterScroll ? '58vh' : '7rem',
-                          }}
-                          className={`editor-sync-layer pointer-events-none relative m-0 min-h-full w-full px-8 pt-6 ${fontClass} ${
-                            showLineNumbers ? 'has-line-numbers' : ''
-                          } ${
-                            wordWrap
-                              ? 'whitespace-pre-wrap break-words overflow-x-hidden'
-                              : 'whitespace-pre overflow-x-auto'
-                          }`}
-                        >
-                          {highlightedNodes}
-                        </pre>
-
-                        {/* O(1) Zero-Drift Visual Caret, Comet Trail, Beacon Spotlight & Full Selection Overlay */}
-                        {(editorFocused || Boolean(contextMenu)) && (
-                          <div
-                            aria-hidden="true"
-                            className="pointer-events-none absolute inset-0 overflow-hidden z-10"
-                          >
-                            {visualSelectionRects.map((sr, i) => (
-                              <div
-                                key={i}
-                                style={{
-                                  left: `${sr.left}px`,
-                                  top: `${sr.top}px`,
-                                  width: `${sr.width}px`,
-                                  height: `${sr.height}px`,
-                                }}
-                                className={`absolute rounded-[3px] ${
-                                  darkMode ? 'bg-[#A8C7FA]/25' : 'bg-[#0B57D0]/20'
-                                }`}
-                              />
-                            ))}
-
-                            {editorFocused &&
-                              selectionRange.start === selectionRange.end &&
-                              visualCaretRect && (
-                                <>
-                                  {/* Ambient Caret Spotlight Halo */}
-                                  {expCaretBeacon && (
-                                    <div
-                                      style={{
-                                        left: `${visualCaretRect.left - 54}px`,
-                                        top: `${visualCaretRect.top + visualCaretRect.height * 0.5 - 24}px`,
-                                        width: '112px',
-                                        height: '48px',
-                                        background: darkMode
-                                          ? 'radial-gradient(ellipse at center, rgba(168, 199, 250, 0.14) 0%, rgba(215, 174, 251, 0.05) 46%, transparent 74%)'
-                                          : 'radial-gradient(ellipse at center, rgba(11, 87, 208, 0.11) 0%, rgba(11, 87, 208, 0.03) 48%, transparent 74%)',
-                                      }}
-                                      className={`absolute pointer-events-none rounded-full ${
-                                        expSmoothCaret ? 'editor-custom-caret is-smooth is-moving' : ''
-                                      }`}
-                                    />
-                                  )}
-
-                                  {/* Cross-Line Sonar Beacon Pulses */}
-                                  {expCaretBeacon &&
-                                    caretBeaconPulses.map((bp) => (
-                                      <div
-                                        key={bp.id}
-                                        style={{
-                                          left: `${bp.left}px`,
-                                          top: `${bp.top}px`,
-                                          width: `${bp.size}px`,
-                                          height: `${bp.size}px`,
-                                          border: darkMode
-                                            ? '1.5px solid rgba(168, 199, 250, 0.65)'
-                                            : '1.5px solid rgba(11, 87, 208, 0.55)',
-                                          boxShadow: darkMode
-                                            ? '0 0 12px rgba(215, 174, 251, 0.35)'
-                                            : '0 0 10px rgba(11, 87, 208, 0.25)',
-                                        }}
-                                        className="editor-caret-beacon-ring"
-                                      />
-                                    ))}
-
-                                  {/* Comet Ghost Trail */}
-                                  {expCaretTrail &&
-                                    caretTrail.map((pt, idx) => {
-                                      const ratio = (idx + 1) / (caretTrail.length + 1);
-                                      return (
-                                        <div
-                                          key={pt.id}
-                                          style={{
-                                            left: `${pt.left}px`,
-                                            top: `${pt.top + pt.height * (1 - ratio) * 0.25}px`,
-                                            width: `${pt.width}px`,
-                                            height: `${pt.height * (0.55 + ratio * 0.45)}px`,
-                                            opacity: ratio * 0.45,
-                                            backgroundColor: darkMode ? '#D7AEFB' : '#0B57D0',
-                                            filter: 'blur(0.6px)',
-                                          }}
-                                          className="absolute rounded-full pointer-events-none"
-                                        />
-                                      );
-                                    })}
-
-                                  {/* Main Custom Caret (Bar / Block / Underline) */}
-                                  <div
-                                    style={
-                                      expSmoothCaret && caretStyle === 'block'
-                                        ? {
-                                            left: `${visualCaretRect.left}px`,
-                                            top: `${visualCaretRect.top}px`,
-                                            width: `${visualCaretRect.charWidth}px`,
-                                            height: `${visualCaretRect.height}px`,
-                                            backgroundColor: darkMode
-                                              ? 'rgba(168, 199, 250, 0.32)'
-                                              : 'rgba(11, 87, 208, 0.22)',
-                                            boxShadow: darkMode
-                                              ? 'inset 0 0 0 1.5px #A8C7FA, 0 0 10px rgba(168, 199, 250, 0.35)'
-                                              : 'inset 0 0 0 1.5px #0B57D0',
-                                          }
-                                        : expSmoothCaret && caretStyle === 'underline'
-                                        ? {
-                                            left: `${visualCaretRect.left}px`,
-                                            top: `${visualCaretRect.top + visualCaretRect.height - 3}px`,
-                                            width: `${visualCaretRect.charWidth}px`,
-                                            height: '2.6px',
-                                            backgroundColor: darkMode ? '#A8C7FA' : '#0B57D0',
-                                            boxShadow: darkMode
-                                              ? '0 0 8px rgba(168, 199, 250, 0.75)'
-                                              : '0 0 6px rgba(11, 87, 208, 0.45)',
-                                          }
-                                        : {
-                                            left: `${visualCaretRect.left}px`,
-                                            top: `${visualCaretRect.top}px`,
-                                            width: '2.2px',
-                                            height: `${visualCaretRect.height}px`,
-                                            backgroundColor: darkMode ? '#A8C7FA' : '#0B57D0',
-                                            boxShadow: expSmoothCaret
-                                              ? darkMode
-                                                ? '0 0 8px rgba(168, 199, 250, 0.7)'
-                                                : '0 0 6px rgba(11, 87, 208, 0.45)'
-                                              : undefined,
-                                          }
-                                    }
-                                    className={`editor-custom-caret absolute ${
-                                      expSmoothCaret && caretStyle === 'block'
-                                        ? 'rounded-[4px]'
-                                        : 'rounded-full'
-                                    } ${isCaretMoving ? 'is-moving' : ''} ${
-                                      expSmoothCaret ? 'is-smooth' : ''
-                                    }`}
-                                  />
-                                </>
-                              )}
-                          </div>
-                        )}
-
-                        <textarea
-                          ref={bindProxyTextarea}
-                          onFocus={(e) => {
-                            setEditorFocused(true);
-                            updateCursorAndSelectionMetrics(e.currentTarget);
-                          }}
-                          onBlur={() => {
-                            const scrollEl = editorScrollRef.current;
-                            const docPath = mountedDocPathRef.current || currentDoc.path;
-                            if (
-                              scrollEl &&
-                              docPath &&
-                              scrollEl.getAttribute('data-restoring-scroll') !== 'true' &&
-                              scrollEl.getAttribute('data-doc-path') === docPath
-                            ) {
-                              saveDocScrollPosition(docPath, 'editor', scrollEl.scrollTop);
-                            }
-                            setEditorFocused(false);
-                            setSelectionPopupPos(null);
-                            setSlashMenuState(null);
-                            if (currentDoc.content !== currentDoc.savedContent) {
-                              saveFileToDisk(currentDoc.path, currentDoc.content, false);
-                            }
-                          }}
-                          onChange={handleEditorChange}
-                          onPaste={handleEditorPaste}
-                          onCopy={handleEditorCopy}
-                          onCut={handleEditorCut}
-                          onKeyDown={handleEditorKeyDown}
-                          onSelect={(e) => {
-                            if (!isComposingRef.current) {
-                              updateCursorAndSelectionMetrics(e.currentTarget);
-                            }
-                          }}
-                          onKeyUp={(e) => {
-                            if (isComposingRef.current) return;
-                            const isNavKey =
-                              e.key.startsWith('Arrow') ||
-                              e.key === 'Home' ||
-                              e.key === 'End' ||
-                              e.key === 'PageUp' ||
-                              e.key === 'PageDown';
-                            if (isNavKey) {
-                              updateCursorAndSelectionMetrics(e.currentTarget, false, true);
-                            }
-                          }}
-                          onCompositionStart={handleEditorCompositionStart}
-                          onCompositionEnd={handleEditorCompositionEnd}
-                          spellCheck={false}
-                          autoCapitalize="off"
-                          autoComplete="off"
-                          style={{
-                            left: `${Math.max(
-                              0,
-                              (imeAnchorRectRef.current ?? visualCaretRect)?.left ?? 32
-                            )}px`,
-                            top: `${Math.max(
-                              0,
-                              (imeAnchorRectRef.current ?? visualCaretRect)?.top ?? 24
-                            )}px`,
-                            width: '280px',
-                            maxWidth: 'calc(100% - 32px)',
-                            height: `${exactLineHeightPx}px`,
-                            fontSize: `${fontSize}px`,
-                            lineHeight: `${exactLineHeightPx}px`,
-                            color: 'transparent',
-                            caretColor: 'transparent',
-                          }}
-                          className="pointer-events-none absolute opacity-0 overflow-hidden whitespace-pre resize-none outline-none border-0 p-0 m-0 z-0"
-                        />
-                      </div>
-                    </div>
-                  </motion.div>
+                    isScrolling={isScrolling}
+                    animateContainer
+                    containerTransition={uiPopoverTransition}
+                    docPath={mountedDocPathRef.current || currentDoc.path}
+                    zenWrapperPaddingStyle={zenWrapperPaddingStyle}
+                    onMouseDown={handleEditorMouseDown}
+                    onMouseMove={handleEditorMouseMove}
+                    onMouseUp={handleEditorMouseUp}
+                    onContextMenu={handleEditorContextMenu}
+                    hoveringCheckbox={hoveringCheckbox}
+                    hoveringCodeCopy={hoveringCodeCopy}
+                    isEmpty={currentDoc.content.length === 0}
+                    emptyPlaceholder="直接开始书写..."
+                    highlightPreRef={highlightPreRef}
+                    fontSize={fontSize}
+                    exactLineHeightPx={exactLineHeightPx}
+                    tabSize={tabSize}
+                    expTypewriterScroll={expTypewriterScroll}
+                    nonTypewriterBottomPadding="7rem"
+                    fontClass={fontClass}
+                    showLineNumbers={showLineNumbers}
+                    wordWrap={wordWrap}
+                    highlightedNodes={highlightedNodes}
+                    editorFocused={editorFocused}
+                    hasContextMenu={Boolean(contextMenu)}
+                    selectionStart={selectionRange.start}
+                    selectionEnd={selectionRange.end}
+                    visualSelectionRects={visualSelectionRects}
+                    visualCaretRect={visualCaretRect}
+                    caretBeaconPulses={caretBeaconPulses}
+                    caretTrail={caretTrail}
+                    darkMode={darkMode}
+                    expCaretBeacon={expCaretBeacon}
+                    expCaretTrail={expCaretTrail}
+                    expSmoothCaret={expSmoothCaret}
+                    caretStyle={caretStyle}
+                    isCaretMoving={isCaretMoving}
+                    bindProxyTextarea={bindProxyTextarea}
+                    setEditorFocused={setEditorFocused}
+                    updateCursorAndSelectionMetrics={updateCursorAndSelectionMetrics}
+                    onBlur={() => {
+                      const scrollEl = editorScrollRef.current;
+                      const docPath = mountedDocPathRef.current || currentDoc.path;
+                      if (
+                        scrollEl &&
+                        docPath &&
+                        scrollEl.getAttribute('data-restoring-scroll') !== 'true' &&
+                        scrollEl.getAttribute('data-doc-path') === docPath
+                      ) {
+                        saveDocScrollPosition(docPath, 'editor', scrollEl.scrollTop);
+                      }
+                      setEditorFocused(false);
+                      setSelectionPopupPos(null);
+                      setSlashMenuState(null);
+                      if (currentDoc.content !== currentDoc.savedContent) {
+                        saveFileToDisk(currentDoc.path, currentDoc.content, false);
+                      }
+                    }}
+                    onChange={handleEditorChange}
+                    onPaste={handleEditorPaste}
+                    onCopy={handleEditorCopy}
+                    onCut={handleEditorCut}
+                    onKeyDown={handleEditorKeyDown}
+                    onCompositionStart={handleEditorCompositionStart}
+                    onCompositionEnd={handleEditorCompositionEnd}
+                    isComposingRef={isComposingRef}
+                    imeAnchorRectRef={imeAnchorRectRef}
+                  />
                 )}
               </AnimatePresence>
             </motion.div>
@@ -883,6 +685,17 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
             </motion.div>
           );
 });
+
+const SPLIT_SIDEBAR_VIRTUAL_THRESHOLD = 260;
+const SPLIT_SIDEBAR_VIRTUAL_OVERSCAN = 55;
+
+function resolveSplitReferenceDoc(
+  ctx: Pick<AppControllerState, 'splitViewPath' | 'hubTab' | 'tabs'>
+): OpenFileTab | undefined {
+  return ctx.splitViewPath === GEMINI_HUB_PATH
+    ? ctx.hubTab ?? undefined
+    : ctx.tabs.find((t) => t.path === ctx.splitViewPath);
+}
 
 export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
   ctx,
@@ -910,6 +723,197 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
     fontClass
   } = ctx;
 
+  const sidebarFontSize = Math.max(13, fontSize - 2);
+  const estimatedLineHeightPx = Math.max(1, sidebarFontSize * lineHeight);
+
+  const refDoc = useMemo(
+    () => resolveSplitReferenceDoc({ splitViewPath, hubTab, tabs }),
+    [splitViewPath, hubTab, tabs]
+  );
+  const refDocContent = refDoc?.content;
+
+  const refLines = useMemo(
+    () => (refDocContent !== undefined ? refDocContent.split('\n') : []),
+    [refDocContent]
+  );
+
+  const refBlockMeta = useMemo(
+    () => (refLines.length > 0 ? computeDocumentBlockMeta(refLines, false) : undefined),
+    [refLines]
+  );
+
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const scrollRafRef = useRef<number | null>(null);
+  const prevSplitResetKeyRef = useRef<string>('');
+  const [viewportRange, setViewportRange] = useState<{ start: number; end: number }>({
+    start: 0,
+    end: 200,
+  });
+
+  const syncViewportRange = useCallback(
+    (forceReset = false) => {
+      const totalLines = refLines.length;
+      if (totalLines === 0) return;
+
+      if (totalLines <= SPLIT_SIDEBAR_VIRTUAL_THRESHOLD) {
+        setViewportRange((prev) =>
+          prev.start === 0 && prev.end >= totalLines - 1
+            ? prev
+            : { start: 0, end: Math.max(200, totalLines - 1) }
+        );
+        return;
+      }
+
+      const scrollEl = scrollContainerRef.current;
+      const scrollTop = forceReset
+        ? 0
+        : Math.max(0, (scrollEl?.scrollTop ?? 0) - 12);
+      const viewportH =
+        scrollEl?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 800);
+
+      const visStart = Math.max(
+        0,
+        Math.min(totalLines - 1, Math.floor(scrollTop / estimatedLineHeightPx))
+      );
+      const visEnd = Math.min(
+        totalLines - 1,
+        Math.max(visStart + 15, Math.ceil((scrollTop + viewportH) / estimatedLineHeightPx))
+      );
+
+      const nextStart = Math.max(0, visStart - SPLIT_SIDEBAR_VIRTUAL_OVERSCAN);
+      const nextEnd = Math.min(totalLines - 1, visEnd + SPLIT_SIDEBAR_VIRTUAL_OVERSCAN);
+
+      setViewportRange((prev) => {
+        if (
+          !forceReset &&
+          visStart >= prev.start + 16 &&
+          visEnd <= prev.end - 16 &&
+          Math.abs(prev.start - nextStart) < 28 &&
+          Math.abs(prev.end - nextEnd) < 28
+        ) {
+          return prev;
+        }
+        if (prev.start === nextStart && prev.end === nextEnd) {
+          return prev;
+        }
+        return { start: nextStart, end: nextEnd };
+      });
+    },
+    [refLines.length, estimatedLineHeightPx]
+  );
+
+  const handleSidebarScroll = useCallback(() => {
+    if (scrollRafRef.current === null) {
+      scrollRafRef.current = requestAnimationFrame(() => {
+        scrollRafRef.current = null;
+        syncViewportRange(false);
+      });
+    }
+  }, [syncViewportRange]);
+
+  useEffect(() => {
+    return () => {
+      if (scrollRafRef.current !== null) {
+        cancelAnimationFrame(scrollRafRef.current);
+        scrollRafRef.current = null;
+      }
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!expSplitView) {
+      prevSplitResetKeyRef.current = '';
+      return;
+    }
+    const shouldReset = prevSplitResetKeyRef.current !== splitViewPath;
+    prevSplitResetKeyRef.current = splitViewPath;
+    if (shouldReset && scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTop = 0;
+    }
+    syncViewportRange(shouldReset);
+  }, [expSplitView, splitViewPath, syncViewportRange]);
+
+  const renderedRefContent = useMemo(() => {
+    if (!expSplitView || refDocContent === undefined) {
+      return null;
+    }
+    const totalLines = refLines.length;
+    const isVirtualized = totalLines > SPLIT_SIDEBAR_VIRTUAL_THRESHOLD;
+    let vStart = isVirtualized
+      ? Math.max(0, Math.min(totalLines - 1, viewportRange.start))
+      : 0;
+    const vEnd = isVirtualized
+      ? Math.max(vStart, Math.min(totalLines - 1, viewportRange.end))
+      : totalLines - 1;
+
+    if (liveMarkdown && isVirtualized && refBlockMeta) {
+      const startCodeMeta = refBlockMeta.codeBlockMetaMap.get(vStart);
+      if (startCodeMeta && startCodeMeta.startLine < vStart) {
+        vStart = startCodeMeta.startLine;
+      }
+    }
+
+    const topSpacerPx = isVirtualized ? vStart * estimatedLineHeightPx : 0;
+    const bottomSpacerPx = isVirtualized
+      ? Math.max(0, (totalLines - 1 - vEnd) * estimatedLineHeightPx)
+      : 0;
+
+    return liveMarkdown
+      ? renderRichLiveMarkdown(
+          refDocContent,
+          activePalette,
+          darkMode,
+          undefined,
+          false,
+          undefined,
+          tableVisualStyle,
+          codeBlockStyle,
+          quoteBlockStyle,
+          refLines,
+          vStart,
+          vEnd,
+          topSpacerPx,
+          bottomSpacerPx
+        )
+      : renderSemanticHighlightedDocument(
+          refDocContent,
+          activePalette,
+          -1,
+          -1,
+          false,
+          false,
+          undefined,
+          darkMode,
+          false,
+          false,
+          sidebarFontSize,
+          tableVisualStyle,
+          codeBlockStyle,
+          quoteBlockStyle,
+          refLines,
+          refBlockMeta,
+          vStart,
+          vEnd,
+          topSpacerPx,
+          bottomSpacerPx
+        );
+  }, [
+    expSplitView,
+    refDocContent,
+    refLines,
+    refBlockMeta,
+    liveMarkdown,
+    activePalette,
+    darkMode,
+    sidebarFontSize,
+    estimatedLineHeightPx,
+    tableVisualStyle,
+    codeBlockStyle,
+    quoteBlockStyle,
+    viewportRange.start,
+    viewportRange.end,
+  ]);
+
   return (
         <AnimatePresence initial={false}>
           {expSplitView && (
@@ -932,10 +936,7 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
                     onChange={(e) => {
                       const nextP = e.target.value;
                       setSplitViewPath(nextP);
-                      if (
-                        nextP !== GEMINI_HUB_PATH &&
-                        !tabs.some((t) => t.path === nextP)
-                      ) {
+                      if (nextP !== GEMINI_HUB_PATH) {
                         openFile(nextP, false);
                       }
                     }}
@@ -962,47 +963,21 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
                 </button>
               </div>
               <div
+                ref={scrollContainerRef}
+                onScroll={handleSidebarScroll}
                 style={{
-                  fontSize: `${Math.max(13, fontSize - 2)}px`,
+                  fontSize: `${sidebarFontSize}px`,
                   lineHeight: lineHeight,
                 }}
                 className={`flex-1 overflow-y-auto px-6 pt-3 pb-24 select-text whitespace-pre-wrap break-words ${fontClass}`}
               >
-                {(() => {
-                  const refDoc =
-                    splitViewPath === GEMINI_HUB_PATH
-                      ? hubTab
-                      : tabs.find((t) => t.path === splitViewPath);
-                  if (!refDoc) {
-                    return (
-                      <div className="text-xs text-[#8E918F]">
-                        正在读取对照文档...
-                      </div>
-                    );
-                  }
-                  return liveMarkdown
-                    ? renderRichLiveMarkdown(
-                        refDoc.content,
-                        activePalette,
-                        darkMode,
-                        undefined,
-                        false,
-                        undefined,
-                        tableVisualStyle,
-                        codeBlockStyle,
-                        quoteBlockStyle
-                      )
-                    : renderSemanticHighlightedDocument(
-                        refDoc.content,
-                        activePalette,
-                        -1,
-                        -1,
-                        false,
-                        false,
-                        undefined,
-                        darkMode
-                      );
-                })()}
+                {!refDoc ? (
+                  <div className="text-xs text-[#8E918F]">
+                    正在读取对照文档...
+                  </div>
+                ) : (
+                  renderedRefContent
+                )}
               </div>
             </motion.aside>
           )}
@@ -1011,20 +986,31 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
 }, (prev, next) => {
   const a = prev.ctx;
   const b = next.ctx;
-  return (
-    a.expSplitView === b.expSplitView &&
-    a.splitViewPath === b.splitViewPath &&
-    a.regularFilesList === b.regularFilesList &&
-    a.tabs === b.tabs &&
-    a.darkMode === b.darkMode &&
-    a.fontSize === b.fontSize &&
-    a.lineHeight === b.lineHeight &&
-    a.fontClass === b.fontClass &&
-    a.activePalette === b.activePalette &&
-    a.tableVisualStyle === b.tableVisualStyle &&
-    a.codeBlockStyle === b.codeBlockStyle &&
-    a.quoteBlockStyle === b.quoteBlockStyle
-  );
+  if (!a.expSplitView && !b.expSplitView) {
+    return true;
+  }
+  if (
+    a.expSplitView !== b.expSplitView ||
+    a.splitViewPath !== b.splitViewPath ||
+    a.liveMarkdown !== b.liveMarkdown ||
+    a.regularFilesList !== b.regularFilesList ||
+    a.darkMode !== b.darkMode ||
+    a.fontSize !== b.fontSize ||
+    a.lineHeight !== b.lineHeight ||
+    a.fontClass !== b.fontClass ||
+    a.activePalette !== b.activePalette ||
+    a.tableVisualStyle !== b.tableVisualStyle ||
+    a.codeBlockStyle !== b.codeBlockStyle ||
+    a.quoteBlockStyle !== b.quoteBlockStyle
+  ) {
+    return false;
+  }
+  const aDoc = resolveSplitReferenceDoc(a);
+  const bDoc = resolveSplitReferenceDoc(b);
+  if (Boolean(aDoc) !== Boolean(bDoc)) {
+    return false;
+  }
+  return aDoc?.content === bDoc?.content;
 });
 
 export const DocumentLoadingOverlay = React.memo(function DocumentLoadingOverlay({

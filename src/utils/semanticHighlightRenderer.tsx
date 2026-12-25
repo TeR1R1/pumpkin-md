@@ -8,7 +8,7 @@ import {
 } from '../types/editor';
 import {
   STATUS_BADGE_STYLES,
-  CJK_CHAR_REGEX,
+  isCjkCharCode,
   PLAIN_LABEL_PREFIX_REGEX,
   INNER_PURE_CODE_REGEX,
   INNER_NESTED_BOLD_REGEX,
@@ -598,6 +598,29 @@ export function renderInlineTokens(
   return parts;
 }
 
+const ASCII_EM_WIDTH_TABLE = (() => {
+  const table = new Float64Array(128);
+  table.fill(0.56);
+  // Uppercase A-Z
+  for (let c = 65; c <= 90; c++) {
+    table[c] = 0.65;
+  }
+  // Hyphen '-'
+  table[45] = 0.42;
+  // Narrow symbols [.,:;!|Iilj'()] (note: 'I' overrides A-Z to match original precedence)
+  const narrowChars = ".,:;!|Iilj'()";
+  for (let i = 0; i < narrowChars.length; i++) {
+    table[narrowChars.charCodeAt(i)] = 0.36;
+  }
+  // Space ' '
+  table[32] = 0.33;
+  return table;
+})();
+
+const PIPE_EM_WIDTH = ASCII_EM_WIDTH_TABLE[124];
+const TABLE_BLOCK_META_CACHE_MAX = 256;
+const tableBlockMetaCache = new Map<string, TableLineMeta[]>();
+
 /**
  * Computes accurate visual width in `em` units for proportional & CJK fonts.
  * Optionally strips collapsible inline Markdown markers (**, ==, ~~, `, [label](url)).
@@ -613,18 +636,21 @@ function measureVisibleEmWidth(str: string, stripLiveMd: boolean): number {
     : str;
 
   let em = 0;
-  for (const ch of text) {
-    if (CJK_CHAR_REGEX.test(ch)) {
+  const len = text.length;
+  for (let i = 0; i < len; i++) {
+    const code = text.charCodeAt(i);
+    if (code < 128) {
+      em += ASCII_EM_WIDTH_TABLE[code];
+    } else if (isCjkCharCode(code)) {
       em += 1.0;
-    } else if (ch === ' ') {
-      em += 0.33;
-    } else if (/[.,:;!|Iilj'()]/.test(ch)) {
-      em += 0.36;
-    } else if (ch === '-') {
-      em += 0.42;
-    } else if (/[A-Z]/.test(ch)) {
-      em += 0.65;
     } else {
+      // Skip low surrogate of a valid UTF-16 surrogate pair so astral chars count once as 0.56
+      if (code >= 0xd800 && code <= 0xdbff && i + 1 < len) {
+        const next = text.charCodeAt(i + 1);
+        if (next >= 0xdc00 && next <= 0xdfff) {
+          i++;
+        }
+      }
       em += 0.56;
     }
   }
@@ -1008,38 +1034,66 @@ export function computeDocumentBlockMeta(
           idx++;
         }
         const endIdx = idx - 1;
-        const rowCellsList: { rawCells: string[]; isSep: boolean; rawLineEm: number }[] = [];
+        let blockCacheKey = `${safeLineEmBudget}\0${tableVisualStyle}`;
+        for (let r = startIdx; r <= endIdx; r++) {
+          blockCacheKey += '\n' + lines[r];
+        }
+
+        const cachedBlockRows = tableBlockMetaCache.get(blockCacheKey);
+        if (cachedBlockRows) {
+          // Refresh LRU order
+          tableBlockMetaCache.delete(blockCacheKey);
+          tableBlockMetaCache.set(blockCacheKey, cachedBlockRows);
+          for (let offset = 0; offset < cachedBlockRows.length; offset++) {
+            tableMetaMap.set(startIdx + offset, cachedBlockRows[offset]);
+          }
+          continue;
+        }
+
+        const rowMetaList: { isSep: boolean; rawLineEm: number }[] = [];
         let maxCols = 0;
         let colAlignments: TableColumnAlign[] = [];
+        const colTargetEm: number[] = [];
 
         for (let r = startIdx; r <= endIdx; r++) {
           const lineStr = lines[r];
-          const { rawCells } = parseRawMarkdownTableRow(lineStr);
+          const { leadingIndent, trailingSpace, rawCells } = parseRawMarkdownTableRow(lineStr);
           const trimmedCells = rawCells.map((c) => c.trim());
           const isSep = isMarkdownTableSeparatorCells(trimmedCells);
           if (isSep && colAlignments.length === 0) {
             colAlignments = trimmedCells.map(parseTableAlignmentCell);
           }
-          maxCols = Math.max(maxCols, rawCells.length);
-          const rawLineEm = measureVisibleEmWidth(lineStr, false);
-          rowCellsList.push({ rawCells, isSep, rawLineEm });
+          if (rawCells.length > maxCols) {
+            maxCols = rawCells.length;
+            while (colTargetEm.length < maxCols) {
+              colTargetEm.push(3.6);
+            }
+          }
+
+          let rawLineEm: number;
+          if (isSep || rawCells.length === 0) {
+            rawLineEm = measureVisibleEmWidth(lineStr, false);
+          } else {
+            let cellsEm = 0;
+            for (let cIdx = 0; cIdx < rawCells.length; cIdx++) {
+              const cellEm = measureVisibleEmWidth(rawCells[cIdx], false);
+              cellsEm += cellEm;
+              const target = Number((cellEm * 1.04 + 1.15).toFixed(2));
+              if (target > colTargetEm[cIdx]) {
+                colTargetEm[cIdx] = target;
+              }
+            }
+            const prefixEm =
+              leadingIndent.length > 0 ? measureVisibleEmWidth(leadingIndent, false) : 0;
+            const suffixEm =
+              trailingSpace.length > 0 ? measureVisibleEmWidth(trailingSpace, false) : 0;
+            rawLineEm = prefixEm + (rawCells.length + 1) * PIPE_EM_WIDTH + cellsEm + suffixEm;
+          }
+          rowMetaList.push({ isSep, rawLineEm });
         }
 
         while (colAlignments.length < maxCols) {
           colAlignments.push('left');
-        }
-
-        const colTargetEm = new Array<number>(maxCols).fill(3.6);
-        for (const rObj of rowCellsList) {
-          if (!rObj.isSep) {
-            rObj.rawCells.forEach((rawCell, cIdx) => {
-              const cellEm = measureVisibleEmWidth(rawCell, false);
-              colTargetEm[cIdx] = Math.max(
-                colTargetEm[cIdx],
-                Number((cellEm * 1.04 + 1.15).toFixed(2))
-              );
-            });
-          }
         }
 
         const pipesEm = (maxCols + 1) * 0.55;
@@ -1075,16 +1129,17 @@ export function computeDocumentBlockMeta(
         const widthsSig = colTargetEm.map((w) => w.toFixed(2)).join(',');
         const alignsSig = colAlignments.join(',');
         let bodyRowCounter = 0;
+        const blockRowsMeta: TableLineMeta[] = new Array(rowMetaList.length);
 
         for (let r = startIdx; r <= endIdx; r++) {
           const offset = r - startIdx;
-          const rObj = rowCellsList[offset];
+          const rObj = rowMetaList[offset];
           const isHeader = offset === 0 && endIdx > startIdx;
           const isLastRow = r === endIdx;
           const isWrappedRow = rObj.rawLineEm > safeLineEmBudget + 0.8;
           const rowIndexInTable = !isHeader && !rObj.isSep ? bodyRowCounter++ : 0;
 
-          tableMetaMap.set(r, {
+          const rowMeta: TableLineMeta = {
             isHeader,
             isSeparator: rObj.isSep,
             isLastRow,
@@ -1096,8 +1151,18 @@ export function computeDocumentBlockMeta(
             metaKey: `${isHeader ? 'H' : rObj.isSep ? 'S' : `B${rowIndexInTable}`}:${
               isLastRow ? 'L' : 'M'
             }:${tableVisualStyle}:${widthsSig}:${alignsSig}`,
-          });
+          };
+          blockRowsMeta[offset] = rowMeta;
+          tableMetaMap.set(r, rowMeta);
         }
+
+        if (tableBlockMetaCache.size >= TABLE_BLOCK_META_CACHE_MAX) {
+          const oldestKey = tableBlockMetaCache.keys().next().value;
+          if (oldestKey !== undefined) {
+            tableBlockMetaCache.delete(oldestKey);
+          }
+        }
+        tableBlockMetaCache.set(blockCacheKey, blockRowsMeta);
       } else {
         idx++;
       }

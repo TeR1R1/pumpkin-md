@@ -116,6 +116,18 @@ const NATIVE_TA_SET_SEL_RANGE =
 
 import type { DualLayerInteractionsState } from './useDualLayerInteractions';
 
+async function readApiErrorMessage(res: Response): Promise<string | null> {
+  try {
+    const data = await res.json();
+    if (data && typeof data.error === 'string' && data.error.trim()) {
+      return data.error.trim();
+    }
+  } catch {
+    // Fallback for non-JSON error responses (e.g. proxy or gateway errors)
+  }
+  return null;
+}
+
 export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
   const {
     tree,
@@ -415,6 +427,16 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
     try {
       if (creatingItem.type === 'file') {
         const finalPath = cleanName.includes('.') ? fullPath : `${fullPath}.txt`;
+        const res = await fetch('/api/file', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: finalPath, content: '' }),
+        });
+        if (!res.ok) {
+          const errMsg = await readApiErrorMessage(res);
+          showToast(errMsg ? `创建失败：${errMsg}` : '创建失败');
+          return;
+        }
         try {
           const rawDel = localStorage.getItem('teriri_deleted_paths');
           if (rawDel) {
@@ -427,20 +449,20 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
         } catch {
           // ignore
         }
-        await fetch('/api/file', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ path: finalPath, content: '' }),
-        });
         await fetchTree(false);
         openFile(finalPath);
         showToast(`已创建 ${cleanName}`);
       } else {
-        await fetch('/api/folder', {
+        const res = await fetch('/api/folder', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ path: fullPath }),
         });
+        if (!res.ok) {
+          const errMsg = await readApiErrorMessage(res);
+          showToast(errMsg ? `创建文件夹失败：${errMsg}` : '创建文件夹失败');
+          return;
+        }
         setExpandedDirs((prev) => ({ ...prev, [fullPath]: true }));
         await fetchTree(false);
       }
@@ -470,64 +492,71 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ oldPath, newPath }),
       });
-      if (res.ok) {
-        if (localStorageDebounceTimerRef.current) {
-          window.clearTimeout(localStorageDebounceTimerRef.current);
-          localStorageDebounceTimerRef.current = null;
+      if (!res.ok) {
+        if (res.status === 409) {
+          showToast(`重命名失败：目标「${newName}」已存在`);
+        } else {
+          const errMsg = await readApiErrorMessage(res);
+          showToast(errMsg ? `重命名失败：${errMsg}` : '重命名失败');
         }
-        try {
-          const cachePrefix = `teriri_doc_cache:${oldPath}/`;
-          const exactKey = `teriri_doc_cache:${oldPath}`;
-          const toMigrate: { oldKey: string; newKey: string; val: string }[] = [];
-          for (let i = 0; i < localStorage.length; i++) {
-            const k = localStorage.key(i);
-            if (!k) continue;
-            if (k === exactKey) {
-              const v = localStorage.getItem(k);
-              if (v !== null) toMigrate.push({ oldKey: k, newKey: `teriri_doc_cache:${newPath}`, val: v });
-            } else if (k.startsWith(cachePrefix)) {
-              const v = localStorage.getItem(k);
-              if (v !== null) {
-                const suffix = k.slice(`teriri_doc_cache:${oldPath}`.length);
-                toMigrate.push({ oldKey: k, newKey: `teriri_doc_cache:${newPath}${suffix}`, val: v });
-              }
-            }
-          }
-          for (const m of toMigrate) {
-            try {
-              localStorage.removeItem(m.oldKey);
-              localStorage.setItem(m.newKey, m.val);
-            } catch {
-              // ignore quota error after removing oldKey
-            }
-          }
-          const rawDel = localStorage.getItem('teriri_deleted_paths');
-          const parsedDel: string[] = rawDel ? JSON.parse(rawDel) : [];
-          const nextDel = parsedDel.filter((p) => p !== newPath && !p.startsWith(`${newPath}/`));
-          if (!nextDel.includes(oldPath)) nextDel.push(oldPath);
-          localStorage.setItem('teriri_deleted_paths', JSON.stringify(nextDel));
-        } catch {
-          // ignore
-        }
-        setTabs((prev) =>
-          prev.map((t) => {
-            if (t.path === oldPath) {
-              return { ...t, path: newPath, name: newName };
-            }
-            if (t.path.startsWith(`${oldPath}/`)) {
-              return { ...t, path: `${newPath}${t.path.slice(oldPath.length)}` };
-            }
-            return t;
-          })
-        );
-        if (activeTabPath === oldPath) {
-          setActiveTabPath(newPath);
-        } else if (activeTabPath.startsWith(`${oldPath}/`)) {
-          setActiveTabPath(`${newPath}${activeTabPath.slice(oldPath.length)}`);
-        }
-        await fetchTree(false);
-        showToast(`已重命名为 ${newName}`);
+        return;
       }
+      if (localStorageDebounceTimerRef.current) {
+        window.clearTimeout(localStorageDebounceTimerRef.current);
+        localStorageDebounceTimerRef.current = null;
+      }
+      try {
+        const cachePrefix = `teriri_doc_cache:${oldPath}/`;
+        const exactKey = `teriri_doc_cache:${oldPath}`;
+        const toMigrate: { oldKey: string; newKey: string; val: string }[] = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (!k) continue;
+          if (k === exactKey) {
+            const v = localStorage.getItem(k);
+            if (v !== null) toMigrate.push({ oldKey: k, newKey: `teriri_doc_cache:${newPath}`, val: v });
+          } else if (k.startsWith(cachePrefix)) {
+            const v = localStorage.getItem(k);
+            if (v !== null) {
+              const suffix = k.slice(`teriri_doc_cache:${oldPath}`.length);
+              toMigrate.push({ oldKey: k, newKey: `teriri_doc_cache:${newPath}${suffix}`, val: v });
+            }
+          }
+        }
+        for (const m of toMigrate) {
+          try {
+            localStorage.removeItem(m.oldKey);
+            localStorage.setItem(m.newKey, m.val);
+          } catch {
+            // ignore quota error after removing oldKey
+          }
+        }
+        const rawDel = localStorage.getItem('teriri_deleted_paths');
+        const parsedDel: string[] = rawDel ? JSON.parse(rawDel) : [];
+        const nextDel = parsedDel.filter((p) => p !== newPath && !p.startsWith(`${newPath}/`));
+        if (!nextDel.includes(oldPath)) nextDel.push(oldPath);
+        localStorage.setItem('teriri_deleted_paths', JSON.stringify(nextDel));
+      } catch {
+        // ignore
+      }
+      setTabs((prev) =>
+        prev.map((t) => {
+          if (t.path === oldPath) {
+            return { ...t, path: newPath, name: newName };
+          }
+          if (t.path.startsWith(`${oldPath}/`)) {
+            return { ...t, path: `${newPath}${t.path.slice(oldPath.length)}` };
+          }
+          return t;
+        })
+      );
+      if (activeTabPath === oldPath) {
+        setActiveTabPath(newPath);
+      } else if (activeTabPath.startsWith(`${oldPath}/`)) {
+        setActiveTabPath(`${newPath}${activeTabPath.slice(oldPath.length)}`);
+      }
+      await fetchTree(false);
+      showToast(`已重命名为 ${newName}`);
     } catch {
       showToast('重命名失败');
     } finally {
@@ -609,7 +638,12 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
         body: JSON.stringify({ oldPath: sourcePath, newPath }),
       });
       if (!res.ok) {
-        showToast('移动失败');
+        if (res.status === 409) {
+          showToast(`移动失败：目标文件夹中已存在「${baseName}」`);
+        } else {
+          const errMsg = await readApiErrorMessage(res);
+          showToast(errMsg ? `移动失败：${errMsg}` : '移动失败');
+        }
         return;
       }
 
@@ -682,7 +716,11 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
     if (node.type !== 'file' || node.path === GEMINI_HUB_PATH) return;
     try {
       const res = await fetch(`/api/file?path=${encodeURIComponent(node.path)}`);
-      if (!res.ok) return;
+      if (!res.ok) {
+        const errMsg = await readApiErrorMessage(res);
+        showToast(errMsg ? `创建副本失败：${errMsg}` : '创建副本失败');
+        return;
+      }
       const data = await res.json();
       const parentDir = node.path.slice(0, node.path.lastIndexOf('/'));
       const dotIdx = node.name.lastIndexOf('.');
@@ -690,11 +728,16 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
       const ext = dotIdx > 0 ? node.name.slice(dotIdx) : '.txt';
       const copyName = `${stem} - 副本${ext}`;
       const copyPath = `${parentDir}/${copyName}`;
-      await fetch('/api/file', {
+      const writeRes = await fetch('/api/file', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ path: copyPath, content: data.content || '' }),
       });
+      if (!writeRes.ok) {
+        const errMsg = await readApiErrorMessage(writeRes);
+        showToast(errMsg ? `创建副本失败：${errMsg}` : '创建副本失败');
+        return;
+      }
       await fetchTree(false);
       openFile(copyPath);
       showToast(`已创建副本 ${copyName}`);
@@ -1076,7 +1119,11 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
     if (!isMarkdownTableLine(activeLineText)) {
       return null;
     }
-    return getActiveTableInfo(currentDoc.content, selectionRange.start);
+    return getActiveTableInfo(currentDoc.content, selectionRange.start, {
+      lines: docLineIndex.lines,
+      lineStartOffsets: docLineIndex.lineStartOffsets,
+      focusLineIdx: cursorLine - 1,
+    });
   }, [
     editorFocused,
     currentDoc,
@@ -1085,6 +1132,7 @@ export function useHubAndDocumentAnalysis(state: DualLayerInteractionsState) {
     hubSubView,
     cursorLine,
     docLineIndex.lines,
+    docLineIndex.lineStartOffsets,
     selectionRange.start,
   ]);
 

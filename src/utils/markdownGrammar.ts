@@ -19,6 +19,15 @@ export const STATUS_BADGE_STYLES = {
 // ============================================================================
 export const CJK_CHAR_REGEX = /[\u2E80-\u9FFF\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFFEF]/;
 
+export function isCjkCharCode(code: number): boolean {
+  return (
+    (code >= 0x2e80 && code <= 0x9fff) ||
+    (code >= 0xf900 && code <= 0xfaff) ||
+    (code >= 0xfe30 && code <= 0xfe4f) ||
+    (code >= 0xff00 && code <= 0xffef)
+  );
+}
+
 export const BOLD_LABEL_PREFIX_REGEX =
   /^(\s*\*\*([\u4e00-\u9fa5A-Za-z0-9_ /·.`-]{1,36})\*\*[：:])(.*)$/;
 

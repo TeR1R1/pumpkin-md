@@ -1,0 +1,208 @@
+import React from 'react';
+import type { CaretStyleId } from '../types/editor';
+
+export interface VisualCaretRect {
+  left: number;
+  top: number;
+  height: number;
+  charWidth: number;
+}
+
+export interface VisualSelectionRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+export interface CaretTrailPoint {
+  id: number;
+  left: number;
+  top: number;
+  height: number;
+  width: number;
+}
+
+export interface CaretBeaconPulse {
+  id: number;
+  left: number;
+  top: number;
+  size: number;
+}
+
+export interface CustomCaretOverlayProps {
+  editorFocused: boolean;
+  hasContextMenu: boolean;
+  selectionStart: number;
+  selectionEnd: number;
+  visualSelectionRects: VisualSelectionRect[];
+  visualCaretRect: VisualCaretRect | null;
+  caretBeaconPulses: CaretBeaconPulse[];
+  caretTrail: CaretTrailPoint[];
+  darkMode: boolean;
+  expCaretBeacon: boolean;
+  expCaretTrail: boolean;
+  expSmoothCaret: boolean;
+  caretStyle: CaretStyleId;
+  isCaretMoving: boolean;
+}
+
+/**
+ * O(1) Zero-Drift Visual Caret, Comet Trail, Beacon Spotlight & Full Selection Overlay.
+ * Shared across DualLayerEditorView and GeminiHubView so caret styling and alignment stay in lockstep.
+ */
+export const CustomCaretOverlay = React.memo(function CustomCaretOverlay({
+  editorFocused,
+  hasContextMenu,
+  selectionStart,
+  selectionEnd,
+  visualSelectionRects,
+  visualCaretRect,
+  caretBeaconPulses,
+  caretTrail,
+  darkMode,
+  expCaretBeacon,
+  expCaretTrail,
+  expSmoothCaret,
+  caretStyle,
+  isCaretMoving,
+}: CustomCaretOverlayProps) {
+  if (!(editorFocused || hasContextMenu)) {
+    return null;
+  }
+
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0 overflow-hidden z-10"
+    >
+      {visualSelectionRects.map((sr, i) => (
+        <div
+          key={i}
+          style={{
+            left: `${sr.left}px`,
+            top: `${sr.top}px`,
+            width: `${sr.width}px`,
+            height: `${sr.height}px`,
+          }}
+          className={`absolute rounded-[3px] ${
+            darkMode ? 'bg-[#A8C7FA]/25' : 'bg-[#0B57D0]/20'
+          }`}
+        />
+      ))}
+
+      {editorFocused && selectionStart === selectionEnd && visualCaretRect && (
+        <>
+          {/* Ambient Caret Spotlight Halo */}
+          {expCaretBeacon && (
+            <div
+              style={{
+                left: `${visualCaretRect.left - 54}px`,
+                top: `${visualCaretRect.top + visualCaretRect.height * 0.5 - 24}px`,
+                width: '112px',
+                height: '48px',
+                background: darkMode
+                  ? 'radial-gradient(ellipse at center, rgba(168, 199, 250, 0.14) 0%, rgba(215, 174, 251, 0.05) 46%, transparent 74%)'
+                  : 'radial-gradient(ellipse at center, rgba(11, 87, 208, 0.11) 0%, rgba(11, 87, 208, 0.03) 48%, transparent 74%)',
+              }}
+              className={`absolute pointer-events-none rounded-full ${
+                expSmoothCaret ? 'editor-custom-caret is-smooth is-moving' : ''
+              }`}
+            />
+          )}
+
+          {/* Cross-Line Sonar Beacon Pulses */}
+          {expCaretBeacon &&
+            caretBeaconPulses.map((bp) => (
+              <div
+                key={bp.id}
+                style={{
+                  left: `${bp.left}px`,
+                  top: `${bp.top}px`,
+                  width: `${bp.size}px`,
+                  height: `${bp.size}px`,
+                  border: darkMode
+                    ? '1.5px solid rgba(168, 199, 250, 0.65)'
+                    : '1.5px solid rgba(11, 87, 208, 0.55)',
+                  boxShadow: darkMode
+                    ? '0 0 12px rgba(215, 174, 251, 0.35)'
+                    : '0 0 10px rgba(11, 87, 208, 0.25)',
+                }}
+                className="editor-caret-beacon-ring"
+              />
+            ))}
+
+          {/* Comet Ghost Trail */}
+          {expCaretTrail &&
+            caretTrail.map((pt, idx) => {
+              const ratio = (idx + 1) / (caretTrail.length + 1);
+              return (
+                <div
+                  key={pt.id}
+                  style={{
+                    left: `${pt.left}px`,
+                    top: `${pt.top + pt.height * (1 - ratio) * 0.25}px`,
+                    width: `${pt.width}px`,
+                    height: `${pt.height * (0.55 + ratio * 0.45)}px`,
+                    opacity: ratio * 0.45,
+                    backgroundColor: darkMode ? '#D7AEFB' : '#0B57D0',
+                    filter: 'blur(0.6px)',
+                  }}
+                  className="absolute rounded-full pointer-events-none"
+                />
+              );
+            })}
+
+          {/* Main Custom Caret (Bar / Block / Underline) */}
+          <div
+            style={
+              expSmoothCaret && caretStyle === 'block'
+                ? {
+                    left: `${visualCaretRect.left}px`,
+                    top: `${visualCaretRect.top}px`,
+                    width: `${visualCaretRect.charWidth}px`,
+                    height: `${visualCaretRect.height}px`,
+                    backgroundColor: darkMode
+                      ? 'rgba(168, 199, 250, 0.32)'
+                      : 'rgba(11, 87, 208, 0.22)',
+                    boxShadow: darkMode
+                      ? 'inset 0 0 0 1.5px #A8C7FA, 0 0 10px rgba(168, 199, 250, 0.35)'
+                      : 'inset 0 0 0 1.5px #0B57D0',
+                  }
+                : expSmoothCaret && caretStyle === 'underline'
+                ? {
+                    left: `${visualCaretRect.left}px`,
+                    top: `${visualCaretRect.top + visualCaretRect.height - 3}px`,
+                    width: `${visualCaretRect.charWidth}px`,
+                    height: '2.6px',
+                    backgroundColor: darkMode ? '#A8C7FA' : '#0B57D0',
+                    boxShadow: darkMode
+                      ? '0 0 8px rgba(168, 199, 250, 0.75)'
+                      : '0 0 6px rgba(11, 87, 208, 0.45)',
+                  }
+                : {
+                    left: `${visualCaretRect.left}px`,
+                    top: `${visualCaretRect.top}px`,
+                    width: '2.2px',
+                    height: `${visualCaretRect.height}px`,
+                    backgroundColor: darkMode ? '#A8C7FA' : '#0B57D0',
+                    boxShadow: expSmoothCaret
+                      ? darkMode
+                        ? '0 0 8px rgba(168, 199, 250, 0.7)'
+                        : '0 0 6px rgba(11, 87, 208, 0.45)'
+                      : undefined,
+                  }
+            }
+            className={`editor-custom-caret absolute ${
+              expSmoothCaret && caretStyle === 'block'
+                ? 'rounded-[4px]'
+                : 'rounded-full'
+            } ${isCaretMoving ? 'is-moving' : ''} ${
+              expSmoothCaret ? 'is-smooth' : ''
+            }`}
+          />
+        </>
+      )}
+    </div>
+  );
+});

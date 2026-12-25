@@ -66,6 +66,7 @@ import {
 } from '../constants/themes';
 import { getActivePalette, getFontClass } from '../theme';
 import { playKeySound, resetKeySoundTimer } from '../utils/soundEngine';
+import { writeDocCache } from '../utils/docCache';
 import {
   stripMarkdownSyntax,
   applyChineseToEnglishPunctuationOnDiff,
@@ -837,11 +838,15 @@ export function useDualLayerMetrics(state: WorkspaceSyncState) {
         window.clearTimeout(localStorageDebounceTimerRef.current);
       }
       localStorageDebounceTimerRef.current = window.setTimeout(() => {
-        try {
-          localStorage.setItem(`teriri_doc_cache:${targetPath}`, newContent);
-        } catch {
-          // ignore quota error
+        const latestDoc =
+          targetPath === GEMINI_HUB_PATH
+            ? hubTabRef.current
+            : tabsRef.current.find((t) => t.path === targetPath);
+        if (latestDoc && latestDoc.content !== newContent) {
+          return;
         }
+        const isStillDirty = latestDoc ? latestDoc.content !== latestDoc.savedContent : true;
+        writeDocCache(targetPath, newContent, { dirty: isStillDirty });
       }, 380);
 
       const now = performance.now();

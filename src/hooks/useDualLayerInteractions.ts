@@ -66,10 +66,11 @@ import {
 } from '../constants/themes';
 import { getActivePalette, getFontClass } from '../theme';
 import { playKeySound, resetKeySoundTimer } from '../utils/soundEngine';
+import { writeDocCache } from '../utils/docCache';
 import {
   stripMarkdownSyntax,
   isAutoPairCharEnabled,
-  applyChineseToEnglishPunctuationOnDiff,
+  convertChinesePunctuationToEnglish,
   evaluateInlineMathExpression,
   applySmartTabIndentation,
   resequenceOrderedListAroundLine,
@@ -649,21 +650,12 @@ export function useDualLayerInteractions(state: DualLayerMetricsState) {
       const baseVal = currentDoc?.content ?? virtualTaRef.current.value;
       const repStart = virtualTaRef.current.start;
       const repEnd = virtualTaRef.current.end;
-      let nextFull = baseVal.slice(0, repStart) + nativeChunk + baseVal.slice(repEnd);
-      let nextCursor = repStart + nativeChunk.length;
-
-      if (expCnToEnPunctuation && currentDoc) {
-        const converted = applyChineseToEnglishPunctuationOnDiff(
-          baseVal,
-          nextFull,
-          nextCursor,
-          cnPunctuationRules
-        );
-        if (converted) {
-          nextFull = converted.content;
-          nextCursor = converted.cursor;
-        }
-      }
+      const effectiveChunk =
+        expCnToEnPunctuation && currentDoc
+          ? convertChinesePunctuationToEnglish(nativeChunk, cnPunctuationRules)
+          : nativeChunk;
+      let nextFull = baseVal.slice(0, repStart) + effectiveChunk + baseVal.slice(repEnd);
+      let nextCursor = repStart + effectiveChunk.length;
 
       // Auto-pair single opening Chinese/converted bracket or quote when typed via IME or direct input
       if (autoPair && repStart === repEnd) {
@@ -741,24 +733,15 @@ export function useDualLayerInteractions(state: DualLayerMetricsState) {
       }
 
       if (!sess) return;
+      const effectiveChunk =
+        expCnToEnPunctuation && currentDoc && finalChunk
+          ? convertChinesePunctuationToEnglish(finalChunk, cnPunctuationRules)
+          : finalChunk;
       let nextFull =
         sess.baseContent.slice(0, sess.replaceStart) +
-        finalChunk +
+        effectiveChunk +
         sess.baseContent.slice(sess.replaceEnd);
-      let nextCursor = sess.replaceStart + finalChunk.length;
-
-      if (expCnToEnPunctuation && currentDoc) {
-        const converted = applyChineseToEnglishPunctuationOnDiff(
-          sess.baseContent,
-          nextFull,
-          nextCursor,
-          cnPunctuationRules
-        );
-        if (converted) {
-          nextFull = converted.content;
-          nextCursor = converted.cursor;
-        }
-      }
+      let nextCursor = sess.replaceStart + effectiveChunk.length;
 
       if (autoPair && sess.replaceStart === sess.replaceEnd) {
         const insertedSlice = nextFull.slice(sess.replaceStart, nextCursor);
@@ -798,7 +781,9 @@ export function useDualLayerInteractions(state: DualLayerMetricsState) {
     if (!currentDoc || currentDoc.historyIndex <= 0) return;
     const nextIdx = currentDoc.historyIndex - 1;
     const entry = currentDoc.history[nextIdx];
-    localStorage.setItem(`teriri_doc_cache:${currentDoc.path}`, entry.content);
+    writeDocCache(currentDoc.path, entry.content, {
+      dirty: entry.content !== currentDoc.savedContent,
+    });
     if (isGeminiHubMode) {
       setHubTab((prev) =>
         prev ? { ...prev, content: entry.content, historyIndex: nextIdx } : prev
@@ -819,7 +804,9 @@ export function useDualLayerInteractions(state: DualLayerMetricsState) {
     if (!currentDoc || currentDoc.historyIndex >= currentDoc.history.length - 1) return;
     const nextIdx = currentDoc.historyIndex + 1;
     const entry = currentDoc.history[nextIdx];
-    localStorage.setItem(`teriri_doc_cache:${currentDoc.path}`, entry.content);
+    writeDocCache(currentDoc.path, entry.content, {
+      dirty: entry.content !== currentDoc.savedContent,
+    });
     if (isGeminiHubMode) {
       setHubTab((prev) =>
         prev ? { ...prev, content: entry.content, historyIndex: nextIdx } : prev
