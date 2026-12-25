@@ -114,6 +114,7 @@ const NATIVE_TA_SET_SEL_RANGE =
     ? HTMLTextAreaElement.prototype.setSelectionRange
     : undefined;
 
+import { useMotionConfig } from '../contexts/MotionConfigContext';
 import type {
   OutlineSlice,
   StatusBarSlice,
@@ -132,14 +133,13 @@ export const OutlineRailView = React.memo(function OutlineRailView({
     setOutlinePinned,
     setOutlineHovered,
     darkMode,
-    uiSpring,
-    uiPopoverTransition,
     hasCurrentDoc,
     headings,
     activeHeadingLine,
     handleLineJump,
-    outlineExpanded
+    outlineExpanded,
   } = slice;
+  const { uiSpring, uiPopoverTransition, reducedMotion } = useMotionConfig();
 
   return (
         <AnimatePresence>
@@ -199,13 +199,22 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                             className={`relative w-full text-left pr-2.5 py-1.5 rounded-xl text-xs transition-colors duration-100 cursor-pointer flex items-center justify-between gap-2 ${
                               isCurrentSection
                                 ? darkMode
-                                  ? 'text-[#A8C7FA] bg-[#A8C7FA]/14 font-medium'
-                                  : 'text-[#0B57D0] bg-[#D3E3FD]/70 font-medium'
+                                  ? 'text-[#A8C7FA] font-medium'
+                                  : 'text-[#0B57D0] font-medium'
                                 : darkMode
                                 ? 'text-[#9AA0A6] hover:text-[#E3E3E3] hover:bg-white/[0.04]'
                                 : 'text-[#747775] hover:text-[#1F1F1F] hover:bg-black/[0.04]'
                             }`}
                           >
+                            {isCurrentSection && (
+                              <motion.div
+                                layoutId={reducedMotion ? undefined : 'activeOutlineHeadingPill'}
+                                transition={uiSpring}
+                                className={`absolute inset-0 rounded-xl pointer-events-none ${
+                                  darkMode ? 'bg-[#A8C7FA]/14' : 'bg-[#D3E3FD]/70'
+                                }`}
+                              />
+                            )}
                             <span className="relative z-10 truncate">{h.text}</span>
                             <span className="relative z-10 text-[10px] font-editorial-mono opacity-50 shrink-0">
                               {h.line}
@@ -232,26 +241,42 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                           );
                           return allHeadings[targetIdx];
                         });
+                  let activeTickIdx = sampled.findIndex((h) => h.line === activeHeadingLine);
+                  if (activeTickIdx === -1 && activeHeadingLine !== null && sampled.length > 0) {
+                    for (let idx = sampled.length - 1; idx >= 0; idx--) {
+                      if (sampled[idx].line <= activeHeadingLine) {
+                        activeTickIdx = idx;
+                        break;
+                      }
+                    }
+                  }
                   return sampled.map((h, i) => {
-                    const isCurrentSection = h.line === activeHeadingLine;
+                    const isCurrentSection = i === activeTickIdx;
                     const widthClass =
                       h.level === 1 ? 'w-4' : h.level === 2 ? 'w-3' : 'w-2';
                     return (
                       <div
                         key={`tick-${h.line}-${i}`}
                         onClick={() => handleLineJump(h.line)}
-                        className={`h-[2px] rounded-full transition-all duration-100 ${
-                          isCurrentSection
-                            ? darkMode
-                              ? 'bg-[#A8C7FA] w-5'
-                              : 'bg-[#0B57D0] w-5'
-                            : `${widthClass} ${
-                                darkMode
-                                  ? 'bg-white/25 hover:bg-white/60'
-                                  : 'bg-black/25 hover:bg-black/60'
-                              }`
-                        }`}
-                      />
+                        className="relative h-[2px] w-5 flex items-center justify-end"
+                      >
+                        <div
+                          className={`h-[2px] rounded-full transition-colors duration-100 ${widthClass} ${
+                            darkMode
+                              ? 'bg-white/25 hover:bg-white/60'
+                              : 'bg-black/25 hover:bg-black/60'
+                          }`}
+                        />
+                        {isCurrentSection && (
+                          <motion.div
+                            layoutId={reducedMotion ? undefined : 'activeOutlineRailTick'}
+                            transition={uiSpring}
+                            className={`absolute right-0 top-0 h-[2px] w-5 rounded-full pointer-events-none ${
+                              darkMode ? 'bg-[#A8C7FA]' : 'bg-[#0B57D0]'
+                            }`}
+                          />
+                        )}
+                      </div>
                     );
                   });
                 })()}
