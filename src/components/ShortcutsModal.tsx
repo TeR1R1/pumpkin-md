@@ -1,6 +1,7 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { X } from 'lucide-react';
+import { shallowEqualProps } from '../utils/memoHelpers';
 
 interface ShortcutsModalProps {
   shortcutsOpen: boolean;
@@ -9,7 +10,7 @@ interface ShortcutsModalProps {
   uiPopoverTransition: any;
 }
 
-export function ShortcutsModal({
+export const ShortcutsModal = React.memo(function ShortcutsModal({
   shortcutsOpen,
   setShortcutsOpen,
   darkMode,
@@ -73,7 +74,10 @@ export function ShortcutsModal({
       )}
     </AnimatePresence>
   );
-}
+}, (prev, next) => {
+  if (!prev.shortcutsOpen && !next.shortcutsOpen) return true;
+  return shallowEqualProps(prev, next);
+});
 
 export function ZapIcon({ className }: { className?: string }) {
   return (

@@ -16,14 +16,16 @@ import {
 import { useSettingsRegistry } from './useSettingsRegistry';
 import { usePinContextMenu } from './usePinContextMenu';
 import { PinContextMenuPortal } from './PinContextMenuPortal';
+import { shallowEqualProps } from '../../utils/memoHelpers';
 
 /**
- * Right-Top Compact Quick Settings Popover ("快捷设置")
+ * Internal body of Quick Settings Popover.
+ * Mounted conditionally inside AnimatePresence only when `controlCenterOpen` is true
+ * so `useSettingsRegistry` never runs while the popover is closed.
  */
-export function SettingsPopover(props: SettingsSharedProps) {
+function SettingsPopoverBody(props: SettingsSharedProps) {
   const {
     prefs,
-    controlCenterOpen,
     setControlCenterOpen,
     setSettingsMaximized,
     pinnedQuickSettingIds,
@@ -68,29 +70,26 @@ export function SettingsPopover(props: SettingsSharedProps) {
 
   return (
     <>
-      <AnimatePresence>
-        {controlCenterOpen && (
-          <>
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.09 }}
-              className="fixed inset-x-0 top-12 bottom-0 z-30"
-              onClick={() => setControlCenterOpen(false)}
-            />
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: -6 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: -6 }}
-              transition={uiPopoverTransition}
-              style={{ transformOrigin: 'top right' }}
-              className={`fixed top-14 right-6 z-40 w-96 max-h-[84vh] flex flex-col rounded-3xl p-4 shadow-2xl backdrop-blur-2xl ${
-                darkMode
-                  ? 'bg-[#1E1F20]/96 text-[#E3E3E3]'
-                  : 'bg-white/96 text-[#1F1F1F]'
-              }`}
-            >
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={{ duration: 0.09 }}
+        className="fixed inset-x-0 top-12 bottom-0 z-30"
+        onClick={() => setControlCenterOpen(false)}
+      />
+      <motion.div
+        initial={{ opacity: 0, scale: 0.95, y: -6 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.95, y: -6 }}
+        transition={uiPopoverTransition}
+        style={{ transformOrigin: 'top right' }}
+        className={`fixed top-14 right-6 z-40 w-96 max-h-[84vh] flex flex-col rounded-3xl p-4 shadow-2xl backdrop-blur-2xl ${
+          darkMode
+            ? 'bg-[#1E1F20]/96 text-[#E3E3E3]'
+            : 'bg-white/96 text-[#1F1F1F]'
+        }`}
+      >
               {/* Header (Maximizing happens via the top-bar Settings button) */}
               <div className="flex items-center justify-between px-1 pb-2.5 shrink-0">
                 <div className="flex items-center gap-2">
@@ -339,10 +338,7 @@ export function SettingsPopover(props: SettingsSharedProps) {
                   )}
                 </div>
               </div>
-            </motion.div>
-          </>
-        )}
-      </AnimatePresence>
+      </motion.div>
 
       {/* Portal Right-Click Menu for Quick Settings with Entrance & Exit Animation */}
       <PinContextMenuPortal
@@ -359,3 +355,26 @@ export function SettingsPopover(props: SettingsSharedProps) {
     </>
   );
 }
+
+/**
+ * Right-Top Compact Quick Settings Popover ("快捷设置")
+ * Lightweight memoized shell that skips re-renders while closed and only mounts
+ * `SettingsPopoverBody` (and its `useSettingsRegistry`) when `controlCenterOpen` is true.
+ */
+export const SettingsPopover = React.memo(
+  function SettingsPopover(props: SettingsSharedProps) {
+    return (
+      <AnimatePresence>
+        {props.controlCenterOpen && (
+          <SettingsPopoverBody key="settings-popover-body" {...props} />
+        )}
+      </AnimatePresence>
+    );
+  },
+  (prev, next) => {
+    if (!prev.controlCenterOpen && !next.controlCenterOpen) {
+      return true;
+    }
+    return shallowEqualProps(prev, next);
+  }
+);

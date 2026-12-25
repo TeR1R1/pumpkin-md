@@ -20,33 +20,8 @@ import {
 } from 'lucide-react';
 import { FileNode } from '../types/editor';
 import { GEMINI_HUB_PATH } from '../constants/themes';
-import type { AppControllerState } from '../hooks/useHubAndDocumentAnalysis';
+import type { ExplorerSlice } from '../hooks/useAppSlices';
 import { WorkspaceSwitcher, WorkspaceStatusBanner } from './WorkspaceSwitcher';
-
-function areExplorerPropsEqual(
-  prev: { ctx: AppControllerState },
-  next: { ctx: AppControllerState }
-): boolean {
-  const a = prev.ctx;
-  const b = next.ctx;
-  return (
-    a.explorerPopoverOpen === b.explorerPopoverOpen &&
-    a.explorerPinned === b.explorerPinned &&
-    a.darkMode === b.darkMode &&
-    a.tree === b.tree &&
-    a.expandedDirs === b.expandedDirs &&
-    a.activeTabPath === b.activeTabPath &&
-    a.isGeminiHubMode === b.isGeminiHubMode &&
-    a.creatingItem === b.creatingItem &&
-    a.renamingItem === b.renamingItem &&
-    a.activeWorkspace === b.activeWorkspace &&
-    a.recentWorkspaces === b.recentWorkspaces &&
-    a.pendingPermissionWorkspace === b.pendingPermissionWorkspace &&
-    a.isWorkspaceSwitching === b.isWorkspaceSwitching &&
-    a.uiPopoverTransition === b.uiPopoverTransition &&
-    a.uiSpring === b.uiSpring
-  );
-}
 
 interface ExplorerContextMenuState {
   x: number;
@@ -54,7 +29,7 @@ interface ExplorerContextMenuState {
   node: FileNode | null;
 }
 
-function useExplorerTreeRenderer(ctx: AppControllerState) {
+function useExplorerTreeRenderer(slice: ExplorerSlice) {
   const {
     tree,
     expandedDirs,
@@ -84,7 +59,7 @@ function useExplorerTreeRenderer(ctx: AppControllerState) {
     activeWorkspace,
     importLocalDirectoryFallback,
     exportWorkspaceZip,
-  } = ctx;
+  } = slice;
 
   const activeRootPath = tree[0]?.path || activeWorkspace.rootPath;
   const fallbackInputRef = useRef<HTMLInputElement | null>(null);
@@ -746,9 +721,9 @@ function useExplorerTreeRenderer(ctx: AppControllerState) {
 }
 
 export const FloatingExplorerPopover = React.memo(function FloatingExplorerPopover({
-  ctx,
+  slice,
 }: {
-  ctx: AppControllerState;
+  slice: ExplorerSlice;
 }) {
   const {
     tree,
@@ -762,7 +737,7 @@ export const FloatingExplorerPopover = React.memo(function FloatingExplorerPopov
     uiPopoverTransition,
     showToast,
     fetchTree,
-  } = ctx;
+  } = slice;
 
   const {
     activeRootPath,
@@ -777,7 +752,7 @@ export const FloatingExplorerPopover = React.memo(function FloatingExplorerPopov
     handleMoveNode,
     isRefreshing,
     handleManualRefresh,
-  } = useExplorerTreeRenderer(ctx);
+  } = useExplorerTreeRenderer(slice);
 
   const iconBtnCls = `p-1.5 rounded-xl cursor-pointer transition-colors ${
     darkMode
@@ -813,7 +788,7 @@ export const FloatingExplorerPopover = React.memo(function FloatingExplorerPopov
             {renderFallbackDirInput()}
             <div className="flex items-center justify-between gap-1.5 px-1 pb-2 mb-1">
               <WorkspaceSwitcher
-                ctx={ctx}
+                slice={slice}
                 onTriggerFallbackImport={triggerFallbackImport}
               />
               <div className="flex items-center gap-0.5 shrink-0">
@@ -864,7 +839,7 @@ export const FloatingExplorerPopover = React.memo(function FloatingExplorerPopov
                 </button>
               </div>
             </div>
-            <WorkspaceStatusBanner ctx={ctx} />
+            <WorkspaceStatusBanner slice={slice} />
             <div
               onDragOver={(e) => {
                 if (!draggedPath) return;
@@ -888,12 +863,12 @@ export const FloatingExplorerPopover = React.memo(function FloatingExplorerPopov
       )}
     </AnimatePresence>
   );
-}, areExplorerPropsEqual);
+});
 
 export const PinnedExplorerSidebar = React.memo(function PinnedExplorerSidebar({
-  ctx,
+  slice,
 }: {
-  ctx: AppControllerState;
+  slice: ExplorerSlice;
 }) {
   const {
     tree,
@@ -903,7 +878,7 @@ export const PinnedExplorerSidebar = React.memo(function PinnedExplorerSidebar({
     setExplorerPinned,
     setCreatingItem,
     uiSpring,
-  } = ctx;
+  } = slice;
 
   const {
     activeRootPath,
@@ -918,7 +893,7 @@ export const PinnedExplorerSidebar = React.memo(function PinnedExplorerSidebar({
     handleMoveNode,
     isRefreshing,
     handleManualRefresh,
-  } = useExplorerTreeRenderer(ctx);
+  } = useExplorerTreeRenderer(slice);
 
   const pinnedIconBtnCls = `p-1 rounded-lg cursor-pointer transition-colors ${
     darkMode
@@ -940,7 +915,7 @@ export const PinnedExplorerSidebar = React.memo(function PinnedExplorerSidebar({
           {renderFallbackDirInput()}
           <div className="flex items-center justify-between gap-1.5 px-1 pt-2 pb-2 mb-1">
             <WorkspaceSwitcher
-              ctx={ctx}
+              slice={slice}
               onTriggerFallbackImport={triggerFallbackImport}
             />
             <div className="flex items-center gap-0.5 shrink-0">
@@ -992,7 +967,7 @@ export const PinnedExplorerSidebar = React.memo(function PinnedExplorerSidebar({
               </button>
             </div>
           </div>
-          <WorkspaceStatusBanner ctx={ctx} />
+          <WorkspaceStatusBanner slice={slice} />
           <div
             onDragOver={(e) => {
               if (!draggedPath) return;
@@ -1015,4 +990,4 @@ export const PinnedExplorerSidebar = React.memo(function PinnedExplorerSidebar({
       )}
     </AnimatePresence>
   );
-}, areExplorerPropsEqual);
+});

@@ -19,10 +19,10 @@ import {
   WorkspaceDescriptor,
   isFileSystemAccessSupported,
 } from '../workspace';
-import type { AppControllerState } from '../hooks/useHubAndDocumentAnalysis';
+import type { ExplorerSlice } from '../hooks/useAppSlices';
 
 interface WorkspaceSwitcherProps {
-  ctx: AppControllerState;
+  slice: ExplorerSlice;
   onTriggerFallbackImport: () => void;
 }
 
@@ -43,7 +43,7 @@ export function WorkspaceKindIcon({
 }
 
 export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
-  ctx,
+  slice,
   onTriggerFallbackImport,
 }) => {
   const {
@@ -60,7 +60,7 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
     resumePendingLocalWorkspace,
     removeRecentWorkspace,
     exportWorkspaceZip,
-  } = ctx;
+  } = slice;
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuPos, setMenuPos] = useState<{ left: number; top: number }>({ left: 16, top: 64 });
@@ -354,14 +354,14 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
   );
 };
 
-export const WorkspaceStatusBanner: React.FC<{ ctx: AppControllerState }> = ({ ctx }) => {
+export const WorkspaceStatusBanner: React.FC<{ slice: ExplorerSlice }> = ({ slice }) => {
   const {
     activeWorkspace,
     pendingPermissionWorkspace,
     darkMode,
     resumePendingLocalWorkspace,
     exportWorkspaceZip,
-  } = ctx;
+  } = slice;
 
   if (pendingPermissionWorkspace) {
     return (

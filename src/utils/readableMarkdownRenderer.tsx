@@ -1,6 +1,5 @@
 import React from 'react';
-import { motion } from 'motion/react';
-import { Check, Copy } from 'lucide-react';
+import { Check } from 'lucide-react';
 import {
   SemanticPalette,
   TableVisualStyleId,
@@ -8,13 +7,28 @@ import {
   QuoteBlockStyleId,
   TableColumnAlign,
 } from '../types/editor';
-import { MAC_SPRING } from '../constants/themes';
 import {
+  STATUS_BADGE_STYLES,
+  BOLD_LABEL_PREFIX_REGEX,
+  PLAIN_LABEL_PREFIX_REGEX,
+  INNER_PURE_CODE_REGEX,
+  INNER_NESTED_BOLD_REGEX,
+  CODE_FENCE_LINE_REGEX,
+  HR_LINE_REGEX,
+  HEADING_LINE_REGEX,
+  BLOCKQUOTE_LINE_REGEX,
+  TASK_LIST_LINE_REGEX,
+  READABLE_BULLET_LIST_LINE_REGEX,
+  ORDERED_LIST_LINE_REGEX,
+  tokenizeInlineMarkdown,
   isMarkdownTableLine,
   isMarkdownTableSeparatorCells,
   parseTableAlignmentCell,
-} from './textHelpers';
+  parseMarkdownTableRow,
+} from './markdownGrammar';
 import { renderCodeBlockLineTokens } from './semanticHighlightRenderer';
+
+export { MacSwitch } from '../components/MacSwitch';
 
 // ============================================================================
 // Rich Editorial Live Markdown Renderer (For "联动 Gemini" & "M" Readable Mode)
@@ -34,16 +48,12 @@ export function renderRichInlineTokens(
 
   if (!skipLabelPrefix) {
     // Match either **标签**： (including **`code`**：) or plain 标签： at the start of a line/bullet
-    const boldLabelMatch = text.match(
-      /^(\s*\*\*([\u4e00-\u9fa5A-Za-z0-9_ /·.`-]{1,36})\*\*[：:])(.*)$/
-    );
-    const plainLabelMatch = !boldLabelMatch
-      ? text.match(/^(\s*[\u4e00-\u9fa5A-Za-z0-9_ -]{1,14}[：:])(.*)$/)
-      : null;
+    const boldLabelMatch = text.match(BOLD_LABEL_PREFIX_REGEX);
+    const plainLabelMatch = !boldLabelMatch ? text.match(PLAIN_LABEL_PREFIX_REGEX) : null;
 
     if (boldLabelMatch) {
       const innerLabel = boldLabelMatch[2];
-      const wrapsPureCode = /^`[^`\n]+`$/.test(innerLabel.trim());
+      const wrapsPureCode = INNER_PURE_CODE_REGEX.test(innerLabel.trim());
       prefixNode = (
         <span key={`${keyPrefix}-blbl`} className="mr-0.5">
           <span
@@ -75,192 +85,199 @@ export function renderRichInlineTokens(
     }
   }
 
-  const richTokenRegex =
-    /(\[(?:待解答|待执行|待推演)\])|(\[(?:已解答|已完成|已推演)\])|(`[^`\n]+`)|(\*\*(?:[^*\n]|\*(?!\*))+\*\*)|(==(?:[^=\n]|=(?!=))+==)|(~~(?:[^~\n]|~(?!~))+~~)|(\*[^*\s][^*\n]*\*)|(\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\))|(“[^”\n]*”|"[^"\n]*"|「[^」\n]*」|『[^』\n]*』)|(《[^》\n]*》|【[^】\n]*】|\[[^\]\n]*\])|(（[^）\n]*）|\([^)\n]*\))|(https?:\/\/[^\s)]+)|((?:^|\s)[#@][\u4e00-\u9fa5A-Za-z0-9_-]+)|(\b\d+(?:\.\d+)?%?\b)/g;
-
+  const tokens = tokenizeInlineMarkdown(remaining);
   const parts: React.ReactNode[] = [];
   if (prefixNode) parts.push(prefixNode);
 
   let lastIndex = 0;
-  let match: RegExpExecArray | null;
-  let idx = 0;
 
-  while ((match = richTokenRegex.exec(remaining)) !== null) {
-    if (match.index > lastIndex) {
-      parts.push(remaining.slice(lastIndex, match.index));
+  for (let idx = 0; idx < tokens.length; idx++) {
+    const token = tokens[idx];
+    if (token.index > lastIndex) {
+      parts.push(remaining.slice(lastIndex, token.index));
     }
-    const full = match[0];
-    const k = `${keyPrefix}-rt-${idx++}`;
+    const full = token.raw;
+    const k = `${keyPrefix}-rt-${idx}`;
 
-    if (match[1]) {
-      parts.push(
-        <span
-          key={k}
-          className="px-1.5 py-0.5 rounded-md font-editorial-mono text-[0.88em]"
-          style={{
-            color: '#FDD663',
-            backgroundColor: 'rgba(253, 214, 99, 0.16)',
-          }}
-        >
-          {full}
-        </span>
-      );
-    } else if (match[2]) {
-      parts.push(
-        <span
-          key={k}
-          className="px-1.5 py-0.5 rounded-md font-editorial-mono text-[0.88em]"
-          style={{
-            color: '#81C995',
-            backgroundColor: 'rgba(129, 201, 149, 0.15)',
-          }}
-        >
-          {full}
-        </span>
-      );
-    } else if (match[3]) {
-      // Inline code `code` -> clean pill without backticks (also strips inner ** if any)
-      const rawCodeInner = full.slice(1, -1);
-      const isBoldCode = /^\*\*[^*\n]+\*\*$/.test(rawCodeInner);
-      const codeInner = isBoldCode ? rawCodeInner.slice(2, -2) : rawCodeInner;
-      parts.push(
-        <code
-          key={k}
-          className={`font-editorial-mono text-[0.9em] px-1.5 py-0.5 mx-0.5 rounded-md ${
-            isBoldCode ? 'font-semibold' : ''
-          }`}
-          style={{
-            color: palette.code,
-            backgroundColor: palette.codeBg,
-          }}
-        >
-          {codeInner}
-        </code>
-      );
-    } else if (match[4]) {
-      // Bold **text** -> clean luminous bold pill without asterisks (supports nested `code`!)
-      const boldInner = full.slice(2, -2);
-      const wrapsPureCode = /^`[^`\n]+`$/.test(boldInner.trim());
-      parts.push(
-        <span
-          key={k}
-          className={
-            wrapsPureCode
-              ? 'font-semibold'
-              : 'font-semibold px-1.5 py-0.5 mx-0.5 rounded-md'
-          }
-          style={
-            wrapsPureCode
-              ? undefined
-              : {
-                  color: palette.emphasis,
-                  backgroundColor: palette.emphasisBg,
-                }
-          }
-        >
-          {renderRichInlineTokens(boldInner, palette, `${k}-in`, true)}
-        </span>
-      );
-    } else if (match[5]) {
-      // Highlight ==text== -> warm highlight badge without ==
-      const hlInner = full.slice(2, -2);
-      parts.push(
-        <span
-          key={k}
-          className="font-medium px-1.5 py-0.5 mx-0.5 rounded-md"
-          style={{
-            color: palette.emphasis,
-            backgroundColor: palette.emphasisBg,
-            boxShadow: `inset 0 -1.5px 0 0 ${palette.emphasis}`,
-          }}
-        >
-          {renderRichInlineTokens(hlInner, palette, `${k}-hl`, true)}
-        </span>
-      );
-    } else if (match[6]) {
-      // Strikethrough ~~text~~
-      const stInner = full.slice(2, -2);
-      parts.push(
-        <span
-          key={k}
-          className="line-through opacity-75"
-          style={{ color: palette.doneTask }}
-        >
-          {renderRichInlineTokens(stInner, palette, `${k}-st`, true)}
-        </span>
-      );
-    } else if (match[7]) {
-      // Italic *text*
-      const itInner = full.slice(1, -1);
-      parts.push(
-        <span key={k} className="italic" style={{ color: palette.quote }}>
-          {renderRichInlineTokens(itInner, palette, `${k}-it`, true)}
-        </span>
-      );
-    } else if (match[8]) {
-      // Markdown link [label](url)
-      const linkLabel = match[9];
-      const linkUrl = match[10];
-      parts.push(
-        <a
-          key={k}
-          href={linkUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          style={{ color: palette.url }}
-          className="underline underline-offset-4 hover:opacity-80 transition-opacity"
-        >
-          {renderRichInlineTokens(linkLabel, palette, `${k}-lnk`, true)}
-        </a>
-      );
-    } else if (match[11]) {
-      parts.push(
-        <span key={k} style={{ color: palette.dialogue }}>
-          {full}
-        </span>
-      );
-    } else if (match[12]) {
-      parts.push(
-        <span key={k} style={{ color: palette.bracket }}>
-          {full}
-        </span>
-      );
-    } else if (match[13]) {
-      parts.push(
-        <span key={k} style={{ color: palette.aside }}>
-          {full}
-        </span>
-      );
-    } else if (match[14]) {
-      parts.push(
-        <a
-          key={k}
-          href={full}
-          target="_blank"
-          rel="noopener noreferrer"
-          style={{ color: palette.url }}
-          className="underline underline-offset-4 hover:opacity-80"
-        >
-          {full}
-        </a>
-      );
-    } else if (match[15]) {
-      parts.push(
-        <span key={k} style={{ color: palette.label }}>
-          {full}
-        </span>
-      );
-    } else if (match[16]) {
-      parts.push(
-        <span key={k} style={{ color: palette.number }}>
-          {full}
-        </span>
-      );
-    } else {
-      parts.push(full);
+    switch (token.type) {
+      case 'pendingStatus':
+        parts.push(
+          <span
+            key={k}
+            className="px-1.5 py-0.5 rounded-md font-editorial-mono text-[0.88em]"
+            style={STATUS_BADGE_STYLES.pending}
+          >
+            {full}
+          </span>
+        );
+        break;
+      case 'doneStatus':
+        parts.push(
+          <span
+            key={k}
+            className="px-1.5 py-0.5 rounded-md font-editorial-mono text-[0.88em]"
+            style={STATUS_BADGE_STYLES.done}
+          >
+            {full}
+          </span>
+        );
+        break;
+      case 'code': {
+        // Inline code `code` -> clean pill without backticks (also strips inner ** if any)
+        const rawCodeInner = full.slice(1, -1);
+        const isBoldCode = INNER_NESTED_BOLD_REGEX.test(rawCodeInner);
+        const codeInner = isBoldCode ? rawCodeInner.slice(2, -2) : rawCodeInner;
+        parts.push(
+          <code
+            key={k}
+            className={`font-editorial-mono text-[0.9em] px-1.5 py-0.5 mx-0.5 rounded-md ${
+              isBoldCode ? 'font-semibold' : ''
+            }`}
+            style={{
+              color: palette.code,
+              backgroundColor: palette.codeBg,
+            }}
+          >
+            {codeInner}
+          </code>
+        );
+        break;
+      }
+      case 'bold': {
+        // Bold **text** -> clean luminous bold pill without asterisks (supports nested `code`!)
+        const boldInner = full.slice(2, -2);
+        const wrapsPureCode = INNER_PURE_CODE_REGEX.test(boldInner.trim());
+        parts.push(
+          <span
+            key={k}
+            className={
+              wrapsPureCode
+                ? 'font-semibold'
+                : 'font-semibold px-1.5 py-0.5 mx-0.5 rounded-md'
+            }
+            style={
+              wrapsPureCode
+                ? undefined
+                : {
+                    color: palette.emphasis,
+                    backgroundColor: palette.emphasisBg,
+                  }
+            }
+          >
+            {renderRichInlineTokens(boldInner, palette, `${k}-in`, true)}
+          </span>
+        );
+        break;
+      }
+      case 'highlight': {
+        // Highlight ==text== -> warm highlight badge without ==
+        const hlInner = full.slice(2, -2);
+        parts.push(
+          <span
+            key={k}
+            className="font-medium px-1.5 py-0.5 mx-0.5 rounded-md"
+            style={{
+              color: palette.emphasis,
+              backgroundColor: palette.emphasisBg,
+              boxShadow: `inset 0 -1.5px 0 0 ${palette.emphasis}`,
+            }}
+          >
+            {renderRichInlineTokens(hlInner, palette, `${k}-hl`, true)}
+          </span>
+        );
+        break;
+      }
+      case 'strikethrough': {
+        // Strikethrough ~~text~~
+        const stInner = full.slice(2, -2);
+        parts.push(
+          <span
+            key={k}
+            className="line-through opacity-75"
+            style={{ color: palette.doneTask }}
+          >
+            {renderRichInlineTokens(stInner, palette, `${k}-st`, true)}
+          </span>
+        );
+        break;
+      }
+      case 'italic': {
+        // Italic *text*
+        const itInner = full.slice(1, -1);
+        parts.push(
+          <span key={k} className="italic" style={{ color: palette.quote }}>
+            {renderRichInlineTokens(itInner, palette, `${k}-it`, true)}
+          </span>
+        );
+        break;
+      }
+      case 'link':
+        // Markdown link [label](url)
+        parts.push(
+          <a
+            key={k}
+            href={token.linkUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{ color: palette.url }}
+            className="underline underline-offset-4 hover:opacity-80 transition-opacity"
+          >
+            {renderRichInlineTokens(token.linkLabel || '', palette, `${k}-lnk`, true)}
+          </a>
+        );
+        break;
+      case 'dialogue':
+        parts.push(
+          <span key={k} style={{ color: palette.dialogue }}>
+            {full}
+          </span>
+        );
+        break;
+      case 'bracket':
+        parts.push(
+          <span key={k} style={{ color: palette.bracket }}>
+            {full}
+          </span>
+        );
+        break;
+      case 'aside':
+        parts.push(
+          <span key={k} style={{ color: palette.aside }}>
+            {full}
+          </span>
+        );
+        break;
+      case 'url':
+        parts.push(
+          <a
+            key={k}
+            href={full}
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{ color: palette.url }}
+            className="underline underline-offset-4 hover:opacity-80"
+          >
+            {full}
+          </a>
+        );
+        break;
+      case 'tag':
+        parts.push(
+          <span key={k} style={{ color: palette.label }}>
+            {full}
+          </span>
+        );
+        break;
+      case 'number':
+        parts.push(
+          <span key={k} style={{ color: palette.number }}>
+            {full}
+          </span>
+        );
+        break;
     }
 
-    lastIndex = richTokenRegex.lastIndex;
+    lastIndex = token.endIndex;
   }
 
   if (lastIndex < remaining.length) {
@@ -312,9 +329,9 @@ export function renderRichLiveMarkdown(
     const key = `rmd-${i}`;
 
     // 1. Fenced Code Block ```lang ... ``` (True Monospace & ASCII Tree Diagram Alignment!)
-    const fenceMatch = trimmed.match(/^```([\w-]*)$/);
+    const fenceMatch = trimmed.match(CODE_FENCE_LINE_REGEX);
     if (fenceMatch) {
-      const lang = fenceMatch[1] || '';
+      const lang = fenceMatch[2] || '';
       const codeLines: string[] = [];
       i++;
       while (i < lines.length && !lines[i].trim().startsWith('```')) {
@@ -383,9 +400,9 @@ export function renderRichLiveMarkdown(
     }
 
     // 1b. Markdown Table Block: | col1 | col2 |
-    if (/^\|.+\|$/.test(trimmed)) {
+    if (isMarkdownTableLine(trimmed)) {
       const tableLines: string[] = [];
-      while (i <= vEnd && /^\|.+\|$/.test(lines[i].trim())) {
+      while (i <= vEnd && isMarkdownTableLine(lines[i])) {
         tableLines.push(lines[i].trim());
         i++;
       }
@@ -394,10 +411,7 @@ export function renderRichLiveMarkdown(
       const rows: string[][] = [];
 
       for (const tl of tableLines) {
-        const rawCells = tl
-          .slice(1, -1)
-          .split('|')
-          .map((cell) => cell.trim());
+        const { cells: rawCells } = parseMarkdownTableRow(tl);
         if (isMarkdownTableSeparatorCells(rawCells)) {
           if (colAligns.length === 0) {
             colAligns = rawCells.map(parseTableAlignmentCell);
@@ -514,7 +528,7 @@ export function renderRichLiveMarkdown(
     }
 
     // 3. Horizontal Rule: --- or ***
-    if (/^(?:---+|___+|\*\*\*+)$/.test(trimmed)) {
+    if (HR_LINE_REGEX.test(trimmed)) {
       elements.push(
         <div
           key={key}
@@ -530,9 +544,9 @@ export function renderRichLiveMarkdown(
     }
 
     // 4. Heading: # , ## , ### , ####
-    const headingMatch = line.match(/^\s*(#{1,6})\s+(.+)$/);
-    if (headingMatch) {
-      const level = headingMatch[1].length;
+    const headingMatch = line.match(HEADING_LINE_REGEX);
+    if (headingMatch && headingMatch[3].length > 0) {
+      const level = headingMatch[2].length;
       const scale = readableTypography
         ? level === 1
           ? '1.62em'
@@ -572,7 +586,7 @@ export function renderRichLiveMarkdown(
               className="w-1 h-[0.95em] rounded-full shrink-0 opacity-80"
             />
           )}
-          <span>{renderRichInlineTokens(headingMatch[2], palette, key, true)}</span>
+          <span>{renderRichInlineTokens(headingMatch[3], palette, key, true)}</span>
         </div>
       );
       i++;
@@ -580,12 +594,12 @@ export function renderRichLiveMarkdown(
     }
 
     // 5. Blockquote: > ... (Group consecutive blockquote lines into a single connected quote block!)
-    const quoteMatch = line.match(/^\s*>\s?(.*)$/);
+    const quoteMatch = line.match(BLOCKQUOTE_LINE_REGEX);
     if (quoteMatch) {
       const quoteLines: { text: string; lineNum: number }[] = [];
-      while (i <= vEnd && /^\s*>\s?(.*)$/.test(lines[i])) {
-        const qm = lines[i].match(/^\s*>\s?(.*)$/)!;
-        quoteLines.push({ text: qm[1], lineNum: i + 1 });
+      while (i <= vEnd && BLOCKQUOTE_LINE_REGEX.test(lines[i])) {
+        const qm = lines[i].match(BLOCKQUOTE_LINE_REGEX)!;
+        quoteLines.push({ text: qm[4], lineNum: i + 1 });
         i++;
       }
       elements.push(
@@ -634,10 +648,10 @@ export function renderRichLiveMarkdown(
     }
 
     // 6. Interactive Checklist: - [ ] or - [x]
-    const taskMatch = line.match(/^(\s*)[-*+]\s+\[([ xX])\]\s+(.*)$/);
+    const taskMatch = line.match(TASK_LIST_LINE_REGEX);
     if (taskMatch) {
       const indentLevel = Math.floor(taskMatch[1].length / 2);
-      const isDone = taskMatch[2].toLowerCase() === 'x';
+      const isDone = taskMatch[3].toLowerCase() === 'x';
       const lineIndexCopy = i;
       elements.push(
         <div
@@ -666,7 +680,7 @@ export function renderRichLiveMarkdown(
             }}
             className="flex-1 min-w-0 break-words"
           >
-            {isDone ? taskMatch[3] : renderRichInlineTokens(taskMatch[3], palette, key)}
+            {isDone ? taskMatch[4] : renderRichInlineTokens(taskMatch[4], palette, key)}
           </div>
         </div>
       );
@@ -675,7 +689,7 @@ export function renderRichLiveMarkdown(
     }
 
     // 7. Unordered Bullet List: - , * , + , • (True Hanging Indent!)
-    const bulletMatch = line.match(/^(\s*)(?:[-*+•])\s+(.*)$/);
+    const bulletMatch = line.match(READABLE_BULLET_LIST_LINE_REGEX);
     if (bulletMatch) {
       const indentLevel = Math.floor(bulletMatch[1].length / 2);
       elements.push(
@@ -703,7 +717,7 @@ export function renderRichLiveMarkdown(
     }
 
     // 8. Ordered List: 1. , 2) , 1、 (True Hanging Indent!)
-    const orderedMatch = line.match(/^(\s*)(\d+(?:\.|\)|、))\s+(.*)$/);
+    const orderedMatch = line.match(ORDERED_LIST_LINE_REGEX);
     if (orderedMatch) {
       const indentLevel = Math.floor(orderedMatch[1].length / 2);
       elements.push(
@@ -722,7 +736,7 @@ export function renderRichLiveMarkdown(
             {orderedMatch[2]}
           </span>
           <div style={{ color: palette.text }} className="flex-1 min-w-0 break-words">
-            {renderRichInlineTokens(orderedMatch[3], palette, key)}
+            {renderRichInlineTokens(orderedMatch[4], palette, key)}
           </div>
         </div>
       );
@@ -756,46 +770,4 @@ export function renderRichLiveMarkdown(
   }
 
   return elements;
-}
-
-export function MacSwitch({
-  checked,
-  onChange,
-  darkMode,
-  transition = MAC_SPRING,
-}: {
-  checked: boolean;
-  onChange: () => void;
-  darkMode: boolean;
-  transition?: any;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      onClick={onChange}
-      className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full p-0.5 transition-colors duration-100 ${
-        checked
-          ? darkMode
-            ? 'bg-[#A8C7FA]'
-            : 'bg-[#0B57D0]'
-          : darkMode
-          ? 'bg-white/15'
-          : 'bg-black/15'
-      }`}
-    >
-      <motion.span
-        layout
-        transition={transition}
-        className={`h-4 w-4 rounded-full shadow-xs ${
-          checked
-            ? darkMode
-              ? 'ml-auto bg-[#062E6F]'
-              : 'ml-auto bg-white'
-            : 'ml-0 bg-white'
-        }`}
-      />
-    </button>
-  );
 }
