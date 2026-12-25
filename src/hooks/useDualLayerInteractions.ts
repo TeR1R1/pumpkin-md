@@ -66,6 +66,7 @@ import {
 } from '../constants/themes';
 import { getActivePalette, getFontClass } from '../theme';
 import { playKeySound, resetKeySoundTimer } from '../utils/soundEngine';
+import { writeDocCache } from '../utils/docCache';
 import {
   stripMarkdownSyntax,
   isAutoPairCharEnabled,
@@ -798,7 +799,9 @@ export function useDualLayerInteractions(state: DualLayerMetricsState) {
     if (!currentDoc || currentDoc.historyIndex <= 0) return;
     const nextIdx = currentDoc.historyIndex - 1;
     const entry = currentDoc.history[nextIdx];
-    localStorage.setItem(`teriri_doc_cache:${currentDoc.path}`, entry.content);
+    writeDocCache(currentDoc.path, entry.content, {
+      dirty: entry.content !== currentDoc.savedContent,
+    });
     if (isGeminiHubMode) {
       setHubTab((prev) =>
         prev ? { ...prev, content: entry.content, historyIndex: nextIdx } : prev
@@ -819,7 +822,9 @@ export function useDualLayerInteractions(state: DualLayerMetricsState) {
     if (!currentDoc || currentDoc.historyIndex >= currentDoc.history.length - 1) return;
     const nextIdx = currentDoc.historyIndex + 1;
     const entry = currentDoc.history[nextIdx];
-    localStorage.setItem(`teriri_doc_cache:${currentDoc.path}`, entry.content);
+    writeDocCache(currentDoc.path, entry.content, {
+      dirty: entry.content !== currentDoc.savedContent,
+    });
     if (isGeminiHubMode) {
       setHubTab((prev) =>
         prev ? { ...prev, content: entry.content, historyIndex: nextIdx } : prev

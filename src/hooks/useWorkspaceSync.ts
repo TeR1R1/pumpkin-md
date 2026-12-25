@@ -67,6 +67,12 @@ import {
 import { getActivePalette, getFontClass } from '../theme';
 import { playKeySound, resetKeySoundTimer } from '../utils/soundEngine';
 import {
+  DEFAULT_CLEAN_CACHE_MAX_LENGTH,
+  readDocCache,
+  resolveServerFirstContent,
+  writeDocCache,
+} from '../utils/docCache';
+import {
   stripMarkdownSyntax,
   applyChineseToEnglishPunctuationOnDiff,
   evaluateInlineMathExpression,
@@ -142,6 +148,8 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     saveDocScrollPosition
   } = state;
 
+  const saveSeqByPathRef = useRef<Map<string, number>>(new Map());
+
   // Snapshot the currently mounted scroll container's scrollTop for the active document before any tab/page switch or auto-save
   const snapshotCurrentDocScroll = useCallback(() => {
     const activePath = isGeminiHubMode ? GEMINI_HUB_PATH : activeTabPath;
@@ -216,16 +224,39 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
       const res = await fetch(`/api/file?path=${encodeURIComponent(GEMINI_HUB_PATH)}`);
       if (!res.ok) return;
       const data = await res.json();
-      const cached = localStorage.getItem(`teriri_doc_cache:${data.path}`);
-      const contentToUse =
-        !data.content && cached && cached.trim().length > 0 ? cached : data.content;
+      const serverContent = typeof data.content === 'string' ? data.content : '';
+      const cached = readDocCache(data.path);
+      const { content: contentToUse, shouldWriteBackToServer } = resolveServerFirstContent(
+        serverContent,
+        data.mtimeMs,
+        cached
+      );
 
-      if (contentToUse !== data.content) {
+      if (shouldWriteBackToServer) {
         fetch('/api/file', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ path: data.path, content: contentToUse }),
-        }).catch(() => {});
+        })
+          .then(async (postRes) => {
+            if (!postRes.ok) return;
+            const postData = await postRes.json().catch(() => null);
+            const latestHub = hubTabRef.current;
+            if (!latestHub || latestHub.content === contentToUse) {
+              writeDocCache(data.path, contentToUse, {
+                dirty: false,
+                updatedAt: postData?.mtimeMs ?? Date.now(),
+                maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
+              });
+            }
+          })
+          .catch(() => {});
+      } else {
+        writeDocCache(data.path, serverContent, {
+          dirty: false,
+          updatedAt: data.mtimeMs ?? Date.now(),
+          maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
+        });
       }
 
       setHubTab({
@@ -244,10 +275,15 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
 
   const saveFileToDisk = useCallback(
     async (filePath: string, contentToSave: string, showConfirm = false) => {
+      const nextSeq = (saveSeqByPathRef.current.get(filePath) ?? 0) + 1;
+      saveSeqByPathRef.current.set(filePath, nextSeq);
+
+      const finalContent = contentToSave;
+      setSaveState('saving');
+      // Decoupled quota-safe draft write: storage errors never block POST /api/file
+      writeDocCache(filePath, finalContent, { dirty: true });
+
       try {
-        setSaveState('saving');
-        const finalContent = contentToSave;
-        localStorage.setItem(`teriri_doc_cache:${filePath}`, finalContent);
         const res = await fetch('/api/file', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -256,12 +292,16 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
         if (!res.ok) throw new Error('Save failed');
         const data = await res.json();
 
+        // Ignore stale responses superseded by a newer save request for the same path
+        if (saveSeqByPathRef.current.get(filePath) !== nextSeq) {
+          return;
+        }
+
         if (filePath === GEMINI_HUB_PATH) {
           setHubTab((prev) =>
             prev
               ? {
                   ...prev,
-                  content: finalContent,
                   savedContent: finalContent,
                   mtimeMs: data.mtimeMs,
                 }
@@ -273,7 +313,6 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
               t.path === filePath
                 ? {
                     ...t,
-                    content: finalContent,
                     savedContent: finalContent,
                     mtimeMs: data.mtimeMs,
                   }
@@ -281,13 +320,32 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
             )
           );
         }
-        setSaveState('saved');
-        if (showConfirm) {
-          showToast(`已保存 ${filePath.split('/').pop() || filePath}`);
+
+        const latestDoc =
+          filePath === GEMINI_HUB_PATH
+            ? hubTabRef.current
+            : tabsRef.current.find((t) => t.path === filePath);
+        const hasNewerEdits = latestDoc ? latestDoc.content !== finalContent : false;
+
+        if (hasNewerEdits && latestDoc) {
+          writeDocCache(filePath, latestDoc.content, { dirty: true });
+          setSaveState('unsaved');
+        } else {
+          writeDocCache(filePath, finalContent, {
+            dirty: false,
+            updatedAt: data.mtimeMs ?? Date.now(),
+            maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
+          });
+          setSaveState('saved');
+          if (showConfirm) {
+            showToast(`已保存 ${filePath.split('/').pop() || filePath}`);
+          }
         }
       } catch {
-        setSaveState('unsaved');
-        showToast('保存失败');
+        if (saveSeqByPathRef.current.get(filePath) === nextSeq) {
+          setSaveState('unsaved');
+          showToast('保存失败');
+        }
       }
     },
     [showToast]
@@ -356,25 +414,39 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
           return;
         }
         const data = await res.json();
-        const cached = localStorage.getItem(`teriri_doc_cache:${data.path}`);
-        const shouldPreferCache =
-          cached !== null &&
-          cached.trim().length > 0 &&
-          (!data.content || cached.length > data.content.length);
-        const contentToUse = shouldPreferCache ? cached : data.content;
+        const serverContent = typeof data.content === 'string' ? data.content : '';
+        const cached = readDocCache(data.path);
+        const { content: contentToUse, shouldWriteBackToServer } = resolveServerFirstContent(
+          serverContent,
+          data.mtimeMs,
+          cached
+        );
 
-        if (contentToUse !== data.content) {
+        if (shouldWriteBackToServer) {
           fetch('/api/file', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ path: data.path, content: contentToUse }),
-          }).catch(() => {});
-        } else if (data.content && data.content.length <= 120000) {
-          try {
-            localStorage.setItem(`teriri_doc_cache:${data.path}`, data.content);
-          } catch {
-            // ignore quota errors on massive files
-          }
+          })
+            .then(async (postRes) => {
+              if (!postRes.ok) return;
+              const postData = await postRes.json().catch(() => null);
+              const latestTab = tabsRef.current.find((t) => t.path === data.path);
+              if (!latestTab || latestTab.content === contentToUse) {
+                writeDocCache(data.path, contentToUse, {
+                  dirty: false,
+                  updatedAt: postData?.mtimeMs ?? Date.now(),
+                  maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
+                });
+              }
+            })
+            .catch(() => {});
+        } else {
+          writeDocCache(data.path, serverContent, {
+            dirty: false,
+            updatedAt: data.mtimeMs ?? Date.now(),
+            maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
+          });
         }
 
         const newTab: OpenFileTab = {
@@ -459,7 +531,8 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
             if (!key || !key.startsWith(cachePrefix)) continue;
             const cachedPath = key.slice('teriri_doc_cache:'.length);
             if (cachedPath === GEMINI_HUB_PATH || deletedSet.has(cachedPath)) continue;
-            const cachedContent = localStorage.getItem(key);
+            const cachedEntry = readDocCache(cachedPath);
+            const cachedContent = cachedEntry?.content ?? '';
             if (!cachedContent || cachedContent.trim().length === 0) continue;
 
             const diskMeta = mtimesMap[cachedPath];
@@ -477,6 +550,12 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
                 });
                 if (postRes.ok) {
                   recoveredAnyFile = true;
+                  const postData = await postRes.json().catch(() => null);
+                  writeDocCache(cachedPath, cachedContent, {
+                    dirty: false,
+                    updatedAt: postData?.mtimeMs ?? Date.now(),
+                    maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
+                  });
                   if (isIssuesFirstRecovery) {
                     localStorage.setItem('teriri_issues_recovered_v1', '1');
                   }
@@ -536,25 +615,36 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
                 const fRes = await fetch(`/api/file?path=${encodeURIComponent(p)}`);
                 if (fRes.ok) {
                   const fData = await fRes.json();
-                  const cached = localStorage.getItem(`teriri_doc_cache:${fData.path}`);
-                  const shouldPreferCache =
-                    cached !== null &&
-                    cached.trim().length > 0 &&
-                    (!fData.content || cached.length > fData.content.length);
-                  const contentToUse = shouldPreferCache ? cached : fData.content;
+                  const serverContent = typeof fData.content === 'string' ? fData.content : '';
+                  const cached = readDocCache(fData.path);
+                  const { content: contentToUse, shouldWriteBackToServer } =
+                    resolveServerFirstContent(serverContent, fData.mtimeMs, cached);
 
-                  if (contentToUse !== fData.content) {
+                  if (shouldWriteBackToServer) {
                     fetch('/api/file', {
                       method: 'POST',
                       headers: { 'Content-Type': 'application/json' },
                       body: JSON.stringify({ path: fData.path, content: contentToUse }),
-                    }).catch(() => {});
-                  } else if (fData.content && fData.content.length <= 120000) {
-                    try {
-                      localStorage.setItem(`teriri_doc_cache:${fData.path}`, fData.content);
-                    } catch {
-                      // ignore quota
-                    }
+                    })
+                      .then(async (postRes) => {
+                        if (!postRes.ok) return;
+                        const postData = await postRes.json().catch(() => null);
+                        const latestTab = tabsRef.current.find((t) => t.path === fData.path);
+                        if (!latestTab || latestTab.content === contentToUse) {
+                          writeDocCache(fData.path, contentToUse, {
+                            dirty: false,
+                            updatedAt: postData?.mtimeMs ?? Date.now(),
+                            maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
+                          });
+                        }
+                      })
+                      .catch(() => {});
+                  } else {
+                    writeDocCache(fData.path, serverContent, {
+                      dirty: false,
+                      updatedAt: fData.mtimeMs ?? Date.now(),
+                      maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
+                    });
                   }
 
                   loadedTabs.push({
@@ -636,54 +726,78 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
           }
           sseConnectedRef.current = true;
           const updatedPath: string = payload.path;
-          const updatedContent: string = payload.content;
+          const updatedContent: unknown = payload.content;
           const updatedMtime: number = payload.mtimeMs || Date.now();
 
           if (updatedPath === GEMINI_HUB_PATH) {
             const currentHub = hubTabRef.current;
-            if (currentHub && updatedContent && updatedContent !== currentHub.content) {
-              localStorage.setItem(`teriri_doc_cache:${GEMINI_HUB_PATH}`, updatedContent);
-              setHubTab((prev) =>
-                prev
-                  ? {
-                      ...prev,
-                      content: updatedContent,
-                      savedContent: updatedContent,
-                      mtimeMs: updatedMtime,
-                      history: [
-                        ...prev.history.slice(0, prev.historyIndex + 1),
-                        { content: updatedContent, selectionStart: 0, selectionEnd: 0 },
-                      ],
-                      historyIndex: prev.historyIndex + 1,
-                    }
-                  : prev
-              );
-              setSaveState('synced');
-              showToast('⚡ 热重载：Gemini 已在联动空间写入新回答');
-            }
-          } else {
-            const targetTab = tabsRef.current.find((t) => t.path === updatedPath);
-            if (targetTab && updatedContent && updatedContent !== targetTab.content) {
-              localStorage.setItem(`teriri_doc_cache:${updatedPath}`, updatedContent);
-              setTabs((prev) =>
-                prev.map((t) =>
-                  t.path === updatedPath
+            if (
+              currentHub &&
+              typeof updatedContent === 'string' &&
+              updatedContent !== currentHub.content
+            ) {
+              if (currentHub.content !== currentHub.savedContent) {
+                showToast('⚠️ 外部已更新 Gemini 联动.txt，当前保留未保存编辑');
+              } else {
+                writeDocCache(GEMINI_HUB_PATH, updatedContent, {
+                  dirty: false,
+                  updatedAt: updatedMtime,
+                  maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
+                });
+                setHubTab((prev) =>
+                  prev && prev.content === prev.savedContent
                     ? {
-                        ...t,
+                        ...prev,
                         content: updatedContent,
                         savedContent: updatedContent,
                         mtimeMs: updatedMtime,
                         history: [
-                          ...t.history.slice(0, t.historyIndex + 1),
+                          ...prev.history.slice(0, prev.historyIndex + 1),
                           { content: updatedContent, selectionStart: 0, selectionEnd: 0 },
                         ],
-                        historyIndex: t.historyIndex + 1,
+                        historyIndex: prev.historyIndex + 1,
                       }
-                    : t
-                )
-              );
-              setSaveState('synced');
-              showToast(`⚡ 热重载：已实时同步 ${targetTab.name}`);
+                    : prev
+                );
+                setSaveState('synced');
+                showToast('⚡ 热重载：Gemini 已在联动空间写入新回答');
+              }
+            }
+          } else {
+            const targetTab = tabsRef.current.find((t) => t.path === updatedPath);
+            if (
+              targetTab &&
+              typeof updatedContent === 'string' &&
+              updatedContent !== targetTab.content
+            ) {
+              if (targetTab.content !== targetTab.savedContent) {
+                showToast(`⚠️ 外部已更新 ${targetTab.name}，当前保留未保存编辑`);
+              } else {
+                writeDocCache(updatedPath, updatedContent, {
+                  dirty: false,
+                  updatedAt: updatedMtime,
+                  maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
+                });
+                setTabs((prev) =>
+                  prev.map((t) =>
+                    t.path === updatedPath && t.content === t.savedContent
+                      ? {
+                          ...t,
+                          content: updatedContent,
+                          savedContent: updatedContent,
+                          mtimeMs: updatedMtime,
+                          history: [
+                            ...t.history.slice(0, t.historyIndex + 1),
+                            { content: updatedContent, selectionStart: 0, selectionEnd: 0 },
+                          ],
+                          historyIndex: t.historyIndex + 1,
+                        }
+                      : t
+                  )
+                );
+                setSaveState('synced');
+                showToast(`⚡ 热重载：已实时同步 ${targetTab.name}`);
+              }
             }
             fetchTree(false);
           }
@@ -727,10 +841,14 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
           const hubRes = await fetch(`/api/file?path=${encodeURIComponent(GEMINI_HUB_PATH)}`);
           if (hubRes.ok) {
             const hubData = await hubRes.json();
-            if (hubData.content && hubData.content !== currentHub.content) {
-              localStorage.setItem(`teriri_doc_cache:${GEMINI_HUB_PATH}`, hubData.content);
+            if (typeof hubData.content === 'string' && hubData.content !== currentHub.content) {
+              writeDocCache(GEMINI_HUB_PATH, hubData.content, {
+                dirty: false,
+                updatedAt: hubData.mtimeMs ?? Date.now(),
+                maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
+              });
               setHubTab((prev) =>
-                prev
+                prev && prev.content === prev.savedContent
                   ? {
                       ...prev,
                       content: hubData.content,
@@ -765,17 +883,15 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
             const fileRes = await fetch(`/api/file?path=${encodeURIComponent(tab.path)}`);
             if (fileRes.ok) {
               const fileData = await fileRes.json();
-              if (!fileData.content && tab.content.trim().length > 0) {
-                fetch('/api/file', {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ path: tab.path, content: tab.content }),
-                }).catch(() => {});
-              } else if (fileData.content !== tab.content) {
-                localStorage.setItem(`teriri_doc_cache:${tab.path}`, fileData.content);
+              if (typeof fileData.content === 'string' && fileData.content !== tab.content) {
+                writeDocCache(tab.path, fileData.content, {
+                  dirty: false,
+                  updatedAt: fileData.mtimeMs ?? Date.now(),
+                  maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
+                });
                 setTabs((prev) =>
                   prev.map((t) =>
-                    t.path === tab.path
+                    t.path === tab.path && t.content === t.savedContent
                       ? {
                           ...t,
                           content: fileData.content,
