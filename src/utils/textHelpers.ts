@@ -1,4 +1,19 @@
 import { HubBlock, TableColumnAlign } from '../types/editor';
+import {
+  CJK_CHAR_REGEX,
+  isMarkdownTableLine,
+  isMarkdownTableSeparatorCells,
+  parseTableAlignmentCell,
+  formatTableSeparatorCell,
+  parseMarkdownTableRow,
+  formatMarkdownTableRow,
+} from './markdownGrammar';
+
+export {
+  isMarkdownTableLine,
+  isMarkdownTableSeparatorCells,
+  parseTableAlignmentCell,
+};
 
 // Helper: Strip Markdown syntax symbols for clean plain-text copy
 export function stripMarkdownSyntax(rawText: string): string {
@@ -377,22 +392,13 @@ export function applySmartTabIndentation(
 export function getVisualStringWidth(str: string): number {
   let width = 0;
   for (const ch of str) {
-    if (/[\u2E80-\u9FFF\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFFEF]/.test(ch)) {
+    if (CJK_CHAR_REGEX.test(ch)) {
       width += 2;
     } else {
       width += 1;
     }
   }
   return width;
-}
-
-export function isMarkdownTableLine(line: string): boolean {
-  const trimmed = line.trim();
-  return trimmed.startsWith('|') && trimmed.endsWith('|') && trimmed.length >= 3;
-}
-
-export function isMarkdownTableSeparatorCells(cells: string[]): boolean {
-  return cells.length > 0 && cells.every((c) => /^\s*:?-{2,}:?\s*$/.test(c));
 }
 
 /**
@@ -433,11 +439,7 @@ export function navigateAndFormatMarkdownTable(
   let maxCols = 0;
 
   for (let i = blockStart; i <= blockEnd; i++) {
-    const raw = lines[i];
-    const indent = raw.match(/^\s*/)?.[0] || '';
-    const trimmed = raw.trim();
-    const inner = trimmed.slice(1, -1);
-    const cells = inner.split('|').map((c) => c.trim());
+    const { indent, cells } = parseMarkdownTableRow(lines[i]);
     const isSeparator = isMarkdownTableSeparatorCells(cells);
     maxCols = Math.max(maxCols, cells.length);
     parsedRows.push({ indent, cells, isSeparator });
@@ -502,24 +504,29 @@ export function navigateAndFormatMarkdownTable(
   let targetSelEndInRow = 0;
 
   parsedRows.forEach((row, rIdx) => {
-    let lineBuilder = `${row.indent}|`;
-    row.cells.forEach((cell, cIdx) => {
-      if (row.isSeparator) {
+    if (row.isSeparator) {
+      const sepCells = row.cells.map((cell) => {
         const leftColon = cell.startsWith(':');
         const rightColon = cell.endsWith(':');
-        const sepStr = `${leftColon ? ':' : ''}---${rightColon ? ':' : ''}`;
-        lineBuilder += ` ${sepStr} |`;
-      } else {
-        const cellContentStart = lineBuilder.length + 1;
-        const cellContentEnd = cellContentStart + cell.length;
-        if (rIdx === targetRowInBlock && cIdx === targetCellIdx) {
-          targetSelStartInRow = cellContentStart;
-          targetSelEndInRow = cellContentEnd;
+        return `${leftColon ? ':' : ''}---${rightColon ? ':' : ''}`;
+      });
+      formattedBlockLines.push(formatMarkdownTableRow(sepCells, row.indent));
+      return;
+    }
+
+    if (rIdx === targetRowInBlock) {
+      let colOffset = row.indent.length + 2;
+      for (let cIdx = 0; cIdx < row.cells.length; cIdx++) {
+        const cell = row.cells[cIdx];
+        if (cIdx === targetCellIdx) {
+          targetSelStartInRow = colOffset;
+          targetSelEndInRow = colOffset + cell.length;
+          break;
         }
-        lineBuilder += ` ${cell} |`;
+        colOffset += cell.length + 3;
       }
-    });
-    formattedBlockLines.push(lineBuilder);
+    }
+    formattedBlockLines.push(formatMarkdownTableRow(row.cells, row.indent));
   });
 
   const nextLines = [
@@ -545,15 +552,6 @@ export function navigateAndFormatMarkdownTable(
     selectionStart: mode === 'format-only' ? selEnd : selStart,
     selectionEnd: selEnd,
   };
-}
-
-export function parseTableAlignmentCell(cell: string): TableColumnAlign {
-  const trimmed = cell.trim();
-  const left = trimmed.startsWith(':');
-  const right = trimmed.endsWith(':');
-  if (left && right) return 'center';
-  if (right) return 'right';
-  return 'left';
 }
 
 export interface ActiveTableInfo {
@@ -659,11 +657,7 @@ export function getActiveTableInfo(
 
   for (let i = blockStart; i <= blockEnd; i++) {
     const lineText = allLines ? allLines[i] : tableLines![i - blockStart];
-    const trimmed = lineText.trim();
-    const cells = trimmed
-      .slice(1, -1)
-      .split('|')
-      .map((c) => c.trim());
+    const { cells } = parseMarkdownTableRow(lineText);
     maxCols = Math.max(maxCols, cells.length);
     if (separatorLineIdx === -1 && isMarkdownTableSeparatorCells(cells)) {
       separatorLineIdx = i;
@@ -698,30 +692,21 @@ export function setTableColumnAlignment(
   if (!info) return null;
 
   const lines = val.split('\n');
-  const formatSepCell = (a: TableColumnAlign) =>
-    a === 'center' ? ':---:' : a === 'right' ? '---:' : ':---';
 
   if (info.separatorLineIdx !== -1) {
-    const sepRaw = lines[info.separatorLineIdx];
-    const indent = sepRaw.match(/^\s*/)?.[0] || '';
-    const cells = sepRaw
-      .trim()
-      .slice(1, -1)
-      .split('|')
-      .map((c) => c.trim());
+    const { indent, cells } = parseMarkdownTableRow(lines[info.separatorLineIdx]);
     while (cells.length < info.colCount) {
       cells.push('---');
     }
-    cells[colIdx] = formatSepCell(align);
-    lines[info.separatorLineIdx] = `${indent}| ${cells.join(' | ')} |`;
+    cells[colIdx] = formatTableSeparatorCell(align);
+    lines[info.separatorLineIdx] = formatMarkdownTableRow(cells, indent);
   } else {
     // Insert a separator line right below header (startLineIdx)
-    const headerRaw = lines[info.startLineIdx];
-    const indent = headerRaw.match(/^\s*/)?.[0] || '';
+    const { indent } = parseMarkdownTableRow(lines[info.startLineIdx]);
     const sepCells = new Array<string>(info.colCount)
       .fill('---')
-      .map((c, idx) => (idx === colIdx ? formatSepCell(align) : c));
-    lines.splice(info.startLineIdx + 1, 0, `${indent}| ${sepCells.join(' | ')} |`);
+      .map((c, idx) => (idx === colIdx ? formatTableSeparatorCell(align) : c));
+    lines.splice(info.startLineIdx + 1, 0, formatMarkdownTableRow(sepCells, indent));
   }
 
   const nextContent = lines.join('\n');
@@ -744,7 +729,7 @@ export function insertTableRow(
   const lines = val.split('\n');
   const focusLineIdx = val.slice(0, cursorOffset).split('\n').length - 1;
   const indent = lines[focusLineIdx].match(/^\s*/)?.[0] || '';
-  const emptyRow = `${indent}| ${new Array<string>(info.colCount).fill('').join(' | ')} |`;
+  const emptyRow = formatMarkdownTableRow(new Array<string>(info.colCount).fill(''), indent);
 
   let insertIdx = where === 'above' ? focusLineIdx : focusLineIdx + 1;
   // Never insert between header and separator line
@@ -786,7 +771,10 @@ export function deleteTableRow(
   if (info.rowCount <= 2 && info.separatorLineIdx !== -1) {
     // Replace row content with empty cells instead of breaking table
     const indent = lines[targetDeleteIdx].match(/^\s*/)?.[0] || '';
-    lines[targetDeleteIdx] = `${indent}| ${new Array<string>(info.colCount).fill('').join(' | ')} |`;
+    lines[targetDeleteIdx] = formatMarkdownTableRow(
+      new Array<string>(info.colCount).fill(''),
+      indent
+    );
   } else {
     lines.splice(targetDeleteIdx, 1);
   }
@@ -817,13 +805,7 @@ export function insertTableColumn(
   const insertAfterCol = colIdx ?? info.activeColIdx;
 
   for (let i = info.startLineIdx; i <= info.endLineIdx; i++) {
-    const raw = lines[i];
-    const indent = raw.match(/^\s*/)?.[0] || '';
-    const cells = raw
-      .trim()
-      .slice(1, -1)
-      .split('|')
-      .map((c) => c.trim());
+    const { indent, cells } = parseMarkdownTableRow(lines[i]);
     while (cells.length < info.colCount) {
       cells.push(i === info.separatorLineIdx ? '---' : '');
     }
@@ -834,7 +816,7 @@ export function insertTableColumn(
         ? `列 ${insertAfterCol + 2}`
         : '';
     cells.splice(insertAfterCol + 1, 0, newCell);
-    lines[i] = `${indent}| ${cells.join(' | ')} |`;
+    lines[i] = formatMarkdownTableRow(cells, indent);
   }
 
   const nextContent = lines.join('\n');
@@ -858,18 +840,12 @@ export function deleteTableColumn(
   const targetCol = colIdx ?? info.activeColIdx;
 
   for (let i = info.startLineIdx; i <= info.endLineIdx; i++) {
-    const raw = lines[i];
-    const indent = raw.match(/^\s*/)?.[0] || '';
-    const cells = raw
-      .trim()
-      .slice(1, -1)
-      .split('|')
-      .map((c) => c.trim());
+    const { indent, cells } = parseMarkdownTableRow(lines[i]);
     while (cells.length < info.colCount) {
       cells.push(i === info.separatorLineIdx ? '---' : '');
     }
     cells.splice(targetCol, 1);
-    lines[i] = `${indent}| ${cells.join(' | ')} |`;
+    lines[i] = formatMarkdownTableRow(cells, indent);
   }
 
   const nextContent = lines.join('\n');
