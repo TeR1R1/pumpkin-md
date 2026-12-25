@@ -160,6 +160,63 @@
   --md-morph-ms: 160ms;
   --md-morph-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --md-collapse-scale: 0;
+
+  /* Unified Semantic Theme Variables (Dark Mode Defaults) */
+  --surface-base: #131314;
+  --surface-elevated: #1E1F20;
+  --surface-hover: rgba(255, 255, 255, 0.09);
+  --surface-kbd: rgba(0, 0, 0, 0.3);
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --text-primary: #E3E3E3;
+  --text-secondary: #C4C7C5;
+  --text-muted: #8E918F;
+  --accent-primary: #A8C7FA;
+  --accent-primary-soft: rgba(168, 199, 250, 0.15);
+  --accent-warning: #FDD663;
+  --accent-success: #81C995;
+  --accent-danger: #F28B82;
+}
+
+.light-mode {
+  --surface-base: #F8FAFD;
+  --surface-elevated: #FFFFFF;
+  --surface-hover: rgba(0, 0, 0, 0.06);
+  --surface-kbd: rgba(15, 23, 42, 0.06);
+  --border-subtle: rgba(0, 0, 0, 0.09);
+  --text-primary: #1F1F1F;
+  --text-secondary: #444746;
+  --text-muted: #5F6368;
+  --accent-primary: #0B57D0;
+  --accent-primary-soft: rgba(11, 87, 208, 0.12);
+  --accent-warning: #B45309;
+  --accent-success: #15803D;
+  --accent-danger: #C5221F;
+}
+
+/* View Transitions circular reveal: disable default crossfade to avoid ghosting */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 9999;
+}
+
+/* Suppress root color transition during View Transitions snapshot capture & animation */
+.theme-view-transitioning,
+.theme-view-transitioning .app-theme-root {
+  transition: none !important;
+}
+
+/* Graceful 200ms crossfade fallback when View Transitions API is unsupported */
+.theme-fallback-transition .app-theme-root {
+  transition: background-color 200ms ease, color 200ms ease;
 }
 
 /* Zero-width 1em strut inside [data-line-visual="true"] so empty lines and collapsed fences

@@ -54,6 +54,7 @@ export default function App() {
     hubTab,
     editorFocused,
     darkMode,
+    handleThemeModeChange,
     tableVisualStyle,
     setTableVisualStyle,
     expSelectionBar,
@@ -129,6 +130,7 @@ export default function App() {
   const settingsSharedProps = {
     prefs: settingsPrefs,
     updatePref,
+    onChangeThemeMode: handleThemeModeChange,
     activePalette,
     controlCenterOpen,
     setControlCenterOpen,
@@ -148,8 +150,8 @@ export default function App() {
 
   return (
     <div
-      className={`h-screen w-screen flex flex-col overflow-hidden transition-colors duration-150 ${
-        darkMode ? 'bg-[#131314] text-[#E3E3E3]' : 'bg-[#F8FAFD] text-[#1F1F1F]'
+      className={`app-theme-root h-screen w-screen flex flex-col overflow-hidden bg-[var(--surface-base)] text-[var(--text-primary)] ${
+        darkMode ? '' : 'light-mode'
       }`}
     >
       {/* Borderless Airy Top Bar (Memoized) */}

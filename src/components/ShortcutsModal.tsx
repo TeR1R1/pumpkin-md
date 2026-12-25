@@ -32,17 +32,13 @@ export function ShortcutsModal({
             exit={{ opacity: 0, scale: 0.95, y: 6 }}
             transition={uiPopoverTransition}
             onClick={(e) => e.stopPropagation()}
-            className={`w-full max-w-md rounded-3xl border p-6 shadow-2xl ${
-              darkMode
-                ? 'bg-[#1E1F20] border-white/[0.08] text-[#E3E3E3]'
-                : 'bg-white border-black/[0.08] text-[#1F1F1F]'
-            }`}
+            className="w-full max-w-md rounded-3xl border p-6 shadow-2xl bg-[var(--surface-elevated)] border-[var(--border-subtle)] text-[var(--text-primary)]"
           >
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-sm font-semibold">快捷键速查</h2>
               <button
                 onClick={() => setShortcutsOpen(false)}
-                className="p-1 rounded-full hover:bg-white/10 text-[#8E918F]"
+                className="p-1 rounded-full hover:bg-[var(--surface-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -61,10 +57,10 @@ export function ShortcutsModal({
                 ['Ctrl + = / -', '无级放大 / 缩小字号'],
               ].map(([k, d]) => (
                 <div key={k} className="flex items-center justify-between gap-4 py-1">
-                  <code className="px-2 py-0.5 rounded-lg bg-black/30 text-[#A8C7FA] font-editorial-mono shrink-0">
+                  <code className="px-2 py-0.5 rounded-lg bg-[var(--surface-kbd)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-editorial-mono shrink-0">
                     {k}
                   </code>
-                  <span className="text-[#C4C7C5] text-right">{d}</span>
+                  <span className="text-[var(--text-secondary)] text-right">{d}</span>
                 </div>
               ))}
             </div>

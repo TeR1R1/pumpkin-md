@@ -1,7 +1,7 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { LayoutTemplate, Volume2 } from 'lucide-react';
-import { KeySoundProfileId } from '../../../types/editor';
+import { KeySoundProfileId, ThemeMode } from '../../../types/editor';
 import { playKeySound, resetKeySoundTimer } from '../../../utils/soundEngine';
 import {
   AUTO_PAIR_ITEMS,
@@ -15,6 +15,12 @@ import {
   UpdatePrefFn,
   WorkspacePrefs,
 } from '../types';
+
+const THEME_MODE_OPTIONS: readonly SegmentedOption<ThemeMode>[] = [
+  { value: 'dark', label: '深色' },
+  { value: 'light', label: '浅色' },
+  { value: 'system', label: '跟随系统' },
+];
 
 const KEY_SOUND_PROFILE_OPTIONS: readonly SegmentedOption<KeySoundProfileId>[] = [
   { value: 'thock', label: '麻将音' },
@@ -38,6 +44,8 @@ const CORE_WORKSPACE_ITEM_IDS = [
 export interface WorkspaceDomainParams {
   workspace: WorkspacePrefs;
   darkMode: boolean;
+  themeMode: ThemeMode;
+  onChangeThemeMode?: (mode: ThemeMode, origin?: { x: number; y: number }) => void;
   uiSpring: any;
   updatePref: UpdatePrefFn;
   autoPairDrawerOpen: boolean;
@@ -47,6 +55,8 @@ export interface WorkspaceDomainParams {
 export function buildWorkspaceItems({
   workspace,
   darkMode,
+  themeMode,
+  onChangeThemeMode,
   uiSpring,
   updatePref,
   autoPairDrawerOpen,
@@ -266,11 +276,46 @@ export function buildWorkspaceItems({
       cardId: 'card:core-workspace',
       cardTitle: '阅读与视图',
       category: 'workspace',
-      label: '深色外观',
-      desc: '切换深色与浅色主题',
-      keywords: '深色 浅色 外观 主题 dark mode theme',
+      label: '外观主题',
+      desc: '深色、浅色或跟随系统外观',
+      keywords: '深色 浅色 跟随系统 外观 主题 dark light system mode theme',
       checked: darkMode,
-      onToggle: () => updatePref('appearance', 'darkMode', (v) => !v),
+      onToggle: () => {
+        const nextMode: ThemeMode = darkMode ? 'light' : 'dark';
+        if (onChangeThemeMode) {
+          onChangeThemeMode(nextMode);
+        } else {
+          updatePref('appearance', 'themeMode', nextMode);
+        }
+      },
+      renderControl: (scopePrefix: string) => (
+        <SegmentedControl
+          options={THEME_MODE_OPTIONS}
+          value={themeMode}
+          onChange={(nextMode, e) => {
+            const origin =
+              e && (e.clientX !== 0 || e.clientY !== 0)
+                ? { x: e.clientX, y: e.clientY }
+                : undefined;
+            if (onChangeThemeMode) {
+              onChangeThemeMode(nextMode, origin);
+            } else {
+              updatePref('appearance', 'themeMode', nextMode);
+            }
+          }}
+          layoutId={`${scopePrefix}-themeModePill`}
+          transition={uiSpring}
+          darkMode={darkMode}
+          columns={3}
+          containerClassName={`grid grid-cols-3 p-0.5 rounded-full w-44 shrink-0 ${
+            darkMode ? 'bg-[#131314]/80' : 'bg-black/[0.05]'
+          }`}
+          buttonClassName="py-1 px-1.5 rounded-full text-[10px] font-medium text-center whitespace-nowrap transition-colors"
+          pillClassName={`rounded-full ${
+            darkMode ? 'bg-[#A8C7FA]' : 'bg-[#0B57D0]'
+          }`}
+        />
+      ),
     },
     {
       id: 'item:key-sound',

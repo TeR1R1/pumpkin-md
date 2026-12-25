@@ -171,7 +171,7 @@ export function FindReplaceBar({
                     type="button"
                     onClick={() => setFindQuery('')}
                     title="清空查找词"
-                    className="p-0.5 rounded-full text-[#8E918F] hover:text-[#E3E3E3] cursor-pointer"
+                    className="p-0.5 rounded-full text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
                   >
                     <X className="w-3 h-3" />
                   </button>
@@ -234,20 +234,20 @@ export function FindReplaceBar({
             >
               <span className="min-w-[44px] text-center text-[10px] font-editorial-mono tabular-nums tracking-tight mr-0.5 whitespace-nowrap">
                 {regexError ? (
-                  <span className="text-[#F28B82]">语法错</span>
+                  <span className="text-[var(--accent-danger)]">语法错</span>
                 ) : findQuery ? (
                   findMatches.length > 0 ? (
                     <>
-                      <span className={darkMode ? 'text-[#A8C7FA]' : 'text-[#0B57D0]'}>
+                      <span className="text-[var(--accent-primary)]">
                         {activeMatchOrdinal >= 0 ? activeMatchOrdinal + 1 : 1}
                       </span>
-                      <span className="text-[#8E918F]">/{findMatches.length}</span>
+                      <span className="text-[var(--text-muted)]">/{findMatches.length}</span>
                     </>
                   ) : (
-                    <span className="text-[#F28B82]/90">无匹配</span>
+                    <span className="text-[var(--accent-danger)]">无匹配</span>
                   )
                 ) : (
-                  <span className="text-[#8E918F]">0/0</span>
+                  <span className="text-[var(--text-muted)]">0/0</span>
                 )}
               </span>
               <button
@@ -282,7 +282,7 @@ export function FindReplaceBar({
                 transition={MAC_SPRING}
                 className="overflow-hidden"
               >
-                <div className="pt-2 pb-1 px-0.5 space-y-2 border-t border-white/[0.06] mt-2">
+                <div className="pt-2 pb-1 px-0.5 space-y-2 border-t border-[var(--border-subtle)] mt-2">
                   {/* Row 3: Replace Input (Full Unclipped Border & Focus Ring) */}
                   <div className="relative flex items-center">
                     <input
@@ -311,7 +311,7 @@ export function FindReplaceBar({
                         type="button"
                         onClick={() => setReplaceQuery('')}
                         title="清空替换词"
-                        className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded-full text-[#8E918F] hover:text-[#E3E3E3] cursor-pointer"
+                        className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded-full text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
                       >
                         <X className="w-3 h-3" />
                       </button>
@@ -351,7 +351,7 @@ export function FindReplaceBar({
                             : 'bg-black/[0.06] hover:bg-black/[0.11] text-[#1F1F1F]'
                         }`}
                       >
-                        <Replace className="w-3 h-3 text-[#A8C7FA]" />
+                        <Replace className="w-3 h-3 text-[var(--accent-primary)]" />
                         <span>替换</span>
                       </button>
 

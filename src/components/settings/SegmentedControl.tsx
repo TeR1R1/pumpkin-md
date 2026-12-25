@@ -17,7 +17,7 @@ const GRID_COLS_CLASS: Record<2 | 3 | 4 | 5, string> = {
 export interface SegmentedControlProps<T> {
   options: readonly SegmentedOption<T>[];
   value: T;
-  onChange: (value: T) => void;
+  onChange: (value: T, event?: React.MouseEvent<HTMLButtonElement>) => void;
   layoutId: string;
   transition: any;
   darkMode: boolean;
@@ -41,7 +41,7 @@ export function SegmentedControl<T extends string | number | boolean>({
   containerClassName,
   buttonClassName = 'py-1 rounded-lg text-[10px] font-medium text-center',
   activeTextClassName,
-  inactiveTextClassName = 'text-[#8E918F] hover:text-[#E3E3E3]',
+  inactiveTextClassName,
   pillClassName,
   renderOption,
 }: SegmentedControlProps<T>) {
@@ -54,6 +54,12 @@ export function SegmentedControl<T extends string | number | boolean>({
   const resolvedActiveText =
     activeTextClassName ?? (darkMode ? 'text-[#062E6F]' : 'text-white');
 
+  const resolvedInactiveText =
+    inactiveTextClassName ??
+    (darkMode
+      ? 'text-[#8E918F] hover:text-[#E3E3E3]'
+      : 'text-[#5F6368] hover:text-[#1F1F1F]');
+
   const resolvedPillClass =
     pillClassName ?? `rounded-lg ${darkMode ? 'bg-[#A8C7FA]' : 'bg-[#0B57D0]'}`;
 
@@ -65,9 +71,9 @@ export function SegmentedControl<T extends string | number | boolean>({
           <button
             key={String(opt.value)}
             type="button"
-            onClick={() => onChange(opt.value)}
+            onClick={(e) => onChange(opt.value, e)}
             className={`relative cursor-pointer ${buttonClassName} ${
-              active ? resolvedActiveText : inactiveTextClassName
+              active ? resolvedActiveText : resolvedInactiveText
             }`}
           >
             {active && (

@@ -66,12 +66,16 @@ export function SettingToggleRow({
             </div>
           )}
         </div>
-        <MacSwitch
-          checked={item.checked}
-          onChange={item.onToggle}
-          darkMode={darkMode}
-          transition={uiSpring}
-        />
+        {item.renderControl ? (
+          item.renderControl(scopePrefix)
+        ) : (
+          <MacSwitch
+            checked={item.checked}
+            onChange={item.onToggle}
+            darkMode={darkMode}
+            transition={uiSpring}
+          />
+        )}
       </div>
       {item.renderExtra && item.renderExtra(scopePrefix)}
     </div>

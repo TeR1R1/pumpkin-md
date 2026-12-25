@@ -1,5 +1,6 @@
 export {
   DARK_PALETTES,
+  LIGHT_PALETTES,
   LIGHT_PALETTE,
   COLOR_PRESET_META,
   getActivePalette,
