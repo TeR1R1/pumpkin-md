@@ -719,6 +719,12 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
   );
 
   const readableTotalLines = docLineIndex.lines.length;
+  const isMinimalAnimPreset =
+    typeof uiPopoverTransition === 'object' &&
+    uiPopoverTransition !== null &&
+    'duration' in uiPopoverTransition &&
+    Number((uiPopoverTransition as { duration?: number }).duration) <= 0.02;
+  const disableInlineMorph = isMinimalAnimPreset || readableTotalLines > 260;
   const readableIsVirtualized = readableTotalLines > 260;
   const readableVStart = readableIsVirtualized
     ? Math.max(0, Math.min(readableTotalLines - 1, viewportLineRange.start))
@@ -851,6 +857,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
                     fontClass={fontClass}
                     showLineNumbers={showLineNumbers}
                     wordWrap={wordWrap}
+                    disableInlineMorph={disableInlineMorph}
                     highlightedNodes={highlightedNodes}
                     editorFocused={editorFocused}
                     hasContextMenu={hasContextMenu}
@@ -1314,12 +1321,14 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
         <AnimatePresence initial={false}>
           {expSplitView && (
             <motion.aside
+              key="split-reference-sidebar"
               ref={asideRef}
               data-testid="split-sidebar"
               initial={{ width: 0, opacity: 0 }}
               animate={{ width: `${splitViewWidthPct}%`, opacity: 1 }}
               exit={{ width: 0, opacity: 0 }}
               transition={isResizing ? { duration: 0 } : uiSpring}
+              style={{ contain: 'layout paint' }}
               className={`relative shrink-0 h-full flex flex-col overflow-hidden border-l ${
                 darkMode
                   ? 'bg-[#131314] border-white/[0.06]'

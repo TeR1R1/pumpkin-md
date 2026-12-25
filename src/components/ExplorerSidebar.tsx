@@ -136,7 +136,7 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
       const isDropTarget = isDir && dragOverDirPath === node.path && draggedPath !== node.path;
 
       return (
-        <motion.div key={node.path} layout="position" transition={uiSpring}>
+        <div key={node.path}>
           <div
             draggable={canDrag}
             onDragStart={(e) => {
@@ -212,7 +212,7 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
               }
             }}
             style={{ paddingLeft: `${depth * 14 + 12}px` }}
-            className={`group relative flex items-center justify-between pr-2.5 py-1.5 rounded-xl text-xs cursor-pointer transition-all duration-100 ${
+            className={`group relative flex items-center justify-between pr-2.5 py-1.5 rounded-xl text-xs cursor-pointer transition-colors duration-100 ${
               isDropTarget
                 ? darkMode
                   ? 'ring-1 ring-[#A8C7FA]/75 bg-[#A8C7FA]/16 text-[#E3E3E3]'
@@ -360,12 +360,12 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
           <AnimatePresence initial={false}>
             {isDir && creatingItem && creatingItem.parentPath === node.path && (
               <motion.div
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: 'auto' }}
-                exit={{ opacity: 0, height: 0 }}
-                transition={uiSpring}
+                initial={{ opacity: 0, y: -4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={uiPopoverTransition}
                 style={{ paddingLeft: `${(depth + 1) * 14 + 16}px` }}
-                className="pr-2 py-1 flex items-center gap-2 overflow-hidden"
+                className="pr-2 py-1 flex items-center gap-2"
               >
                 {creatingItem.type === 'file' ? (
                   <FileText className="w-3.5 h-3.5 text-[#A8C7FA] shrink-0" />
@@ -395,17 +395,16 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
           <AnimatePresence initial={false}>
             {isDir && isExpanded && node.children && (
               <motion.div
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: 'auto' }}
-                exit={{ opacity: 0, height: 0 }}
-                transition={uiSpring}
-                className="overflow-hidden"
+                initial={{ opacity: 0, y: -4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={uiPopoverTransition}
               >
                 {renderFileTree(node.children, depth + 1)}
               </motion.div>
             )}
           </AnimatePresence>
-        </motion.div>
+        </div>
       );
     });
   };
@@ -438,11 +437,11 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
           transition={uiPopoverTransition}
           onMouseDown={(e) => e.stopPropagation()}
           onContextMenu={(e) => e.preventDefault()}
-          style={{ left: `${ctxMenu.x}px`, top: `${ctxMenu.y}px` }}
-          className={`fixed z-[120] w-52 p-1.5 rounded-2xl shadow-2xl backdrop-blur-2xl border select-none ${
+          style={{ left: `${ctxMenu.x}px`, top: `${ctxMenu.y}px`, contain: 'layout paint' }}
+          className={`fixed z-[120] w-52 p-1.5 rounded-2xl shadow-2xl border select-none ${
             darkMode
-              ? 'bg-[#1E1F20]/96 border-white/[0.09] text-[#E3E3E3]'
-              : 'bg-white/96 border-black/[0.09] text-[#1F1F1F]'
+              ? 'bg-[#1E1F20]/98 border-white/[0.09] text-[#E3E3E3]'
+              : 'bg-white/98 border-black/[0.09] text-[#1F1F1F]'
           }`}
         >
           {node && (
@@ -708,12 +707,12 @@ export const FloatingExplorerPopover = React.memo(function FloatingExplorerPopov
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: -6 }}
             transition={uiPopoverTransition}
-            style={{ transformOrigin: 'top left' }}
+            style={{ transformOrigin: 'top left', contain: 'layout paint' }}
             onContextMenu={(e) => openExplorerContextMenu(e, null)}
-            className={`fixed top-14 left-6 z-40 w-72 max-h-[75vh] flex flex-col rounded-3xl p-3.5 shadow-2xl backdrop-blur-2xl border ${
+            className={`fixed top-14 left-6 z-40 w-72 max-h-[75vh] flex flex-col rounded-3xl p-3.5 shadow-2xl border ${
               darkMode
-                ? 'bg-[#1E1F20]/94 border-white/[0.08] text-[#E3E3E3]'
-                : 'bg-white/94 border-black/[0.08] text-[#1F1F1F]'
+                ? 'bg-[#1E1F20]/98 border-white/[0.08] text-[#E3E3E3]'
+                : 'bg-white/98 border-black/[0.08] text-[#1F1F1F]'
             }`}
           >
             <div className="flex items-center justify-between px-2 pb-2 mb-1">
@@ -823,78 +822,89 @@ export const PinnedExplorerSidebar = React.memo(function PinnedExplorerSidebar({
     <AnimatePresence initial={false}>
       {explorerPinned && !focusMode && (
         <motion.aside
-          initial={{ width: 0, opacity: 0 }}
-          animate={{ width: 256, opacity: 1 }}
-          exit={{ width: 0, opacity: 0 }}
+          key="pinned-explorer-sidebar"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
           transition={uiSpring}
           onContextMenu={(e) => openExplorerContextMenu(e, null)}
-          className="shrink-0 h-full flex flex-col px-3 pb-4 overflow-hidden select-none"
+          style={{ contain: 'layout paint' }}
+          className="w-[256px] shrink-0 h-full overflow-hidden select-none"
         >
-          <div className="flex items-center justify-between px-2 pt-2 pb-2 mb-1">
-            <span className="text-xs font-medium text-[#8E918F]">工作区文件</span>
-            <div className="flex items-center gap-1">
-              <button
-                title="新建文档"
-                onClick={() => {
-                  setExpandedDirs((prev) => ({ ...prev, "/TeRiRi's Home": true }));
-                  setCreatingItem({
-                    type: 'file',
-                    parentPath: "/TeRiRi's Home",
-                    name: '',
-                  });
-                }}
-                className="p-1 rounded-lg hover:bg-white/10 text-[#8E918F] hover:text-[#E3E3E3] cursor-pointer"
-              >
-                <FilePlus className="w-3.5 h-3.5" />
-              </button>
-              <button
-                title="新建文件夹"
-                onClick={() => {
-                  setExpandedDirs((prev) => ({ ...prev, "/TeRiRi's Home": true }));
-                  setCreatingItem({
-                    type: 'directory',
-                    parentPath: "/TeRiRi's Home",
-                    name: '',
-                  });
-                }}
-                className="p-1 rounded-lg hover:bg-white/10 text-[#8E918F] hover:text-[#E3E3E3] cursor-pointer"
-              >
-                <FolderPlus className="w-3.5 h-3.5" />
-              </button>
-              <button
-                title="刷新目录"
-                onClick={handleManualRefresh}
-                className="p-1 rounded-lg hover:bg-white/10 text-[#8E918F] hover:text-[#E3E3E3] cursor-pointer"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 transition-transform duration-300 ${isRefreshing ? 'animate-spin text-[#A8C7FA]' : ''}`} />
-              </button>
-              <button
-                title="取消固定，隐藏为悬浮窗"
-                onClick={() => setExplorerPinned(false)}
-                className="p-1 rounded-lg hover:bg-white/10 text-[#A8C7FA] cursor-pointer"
-              >
-                <PinOff className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
-          <div
-            onDragOver={(e) => {
-              if (!draggedPath) return;
-              e.preventDefault();
-              setDragOverDirPath("/TeRiRi's Home");
-            }}
-            onDrop={(e) => {
-              e.preventDefault();
-              const src = draggedPath || e.dataTransfer.getData('text/plain');
-              setDraggedPath(null);
-              setDragOverDirPath(null);
-              if (src) handleMoveNode(src, "/TeRiRi's Home");
-            }}
-            className="flex-1 overflow-y-auto space-y-0.5"
+          <motion.div
+            initial={{ x: -256, opacity: 0 }}
+            animate={{ x: 0, opacity: 1 }}
+            exit={{ x: -256, opacity: 0 }}
+            transition={uiSpring}
+            style={{ willChange: 'transform, opacity' }}
+            className="w-[256px] h-full flex flex-col px-3 pb-4"
           >
-            {renderFileTree(tree)}
-          </div>
-          {renderExplorerContextMenu()}
+            <div className="flex items-center justify-between px-2 pt-2 pb-2 mb-1">
+              <span className="text-xs font-medium text-[#8E918F]">工作区文件</span>
+              <div className="flex items-center gap-1">
+                <button
+                  title="新建文档"
+                  onClick={() => {
+                    setExpandedDirs((prev) => ({ ...prev, "/TeRiRi's Home": true }));
+                    setCreatingItem({
+                      type: 'file',
+                      parentPath: "/TeRiRi's Home",
+                      name: '',
+                    });
+                  }}
+                  className="p-1 rounded-lg hover:bg-white/10 text-[#8E918F] hover:text-[#E3E3E3] cursor-pointer"
+                >
+                  <FilePlus className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  title="新建文件夹"
+                  onClick={() => {
+                    setExpandedDirs((prev) => ({ ...prev, "/TeRiRi's Home": true }));
+                    setCreatingItem({
+                      type: 'directory',
+                      parentPath: "/TeRiRi's Home",
+                      name: '',
+                    });
+                  }}
+                  className="p-1 rounded-lg hover:bg-white/10 text-[#8E918F] hover:text-[#E3E3E3] cursor-pointer"
+                >
+                  <FolderPlus className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  title="刷新目录"
+                  onClick={handleManualRefresh}
+                  className="p-1 rounded-lg hover:bg-white/10 text-[#8E918F] hover:text-[#E3E3E3] cursor-pointer"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 transition-transform duration-300 ${isRefreshing ? 'animate-spin text-[#A8C7FA]' : ''}`} />
+                </button>
+                <button
+                  title="取消固定，隐藏为悬浮窗"
+                  onClick={() => setExplorerPinned(false)}
+                  className="p-1 rounded-lg hover:bg-white/10 text-[#A8C7FA] cursor-pointer"
+                >
+                  <PinOff className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+            <div
+              onDragOver={(e) => {
+                if (!draggedPath) return;
+                e.preventDefault();
+                setDragOverDirPath("/TeRiRi's Home");
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                const src = draggedPath || e.dataTransfer.getData('text/plain');
+                setDraggedPath(null);
+                setDragOverDirPath(null);
+                if (src) handleMoveNode(src, "/TeRiRi's Home");
+              }}
+              className="flex-1 overflow-y-auto space-y-0.5"
+            >
+              {renderFileTree(tree)}
+            </div>
+            {renderExplorerContextMenu()}
+          </motion.div>
         </motion.aside>
       )}
     </AnimatePresence>

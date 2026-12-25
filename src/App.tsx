@@ -1,4 +1,4 @@
-import React, { useCallback, useRef } from 'react';
+import React, { Suspense, lazy, useCallback, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { MotionConfigProvider } from './contexts/MotionConfigContext';
 import {
@@ -12,15 +12,6 @@ import {
   insertTableColumn,
   deleteTableColumn,
 } from './utils/textHelpers';
-import { ShortcutsModal } from './components/ShortcutsModal';
-import { CommandPalette } from './components/CommandPalette';
-import { GeminiQuickMenuPopover } from './components/GeminiQuickMenuPopover';
-import { SettingsPopover, MaximizedSettingsView } from './components/SettingsPopover';
-import { FindReplaceBar } from './components/FindReplaceBar';
-import { SelectionToolbar } from './components/SelectionToolbar';
-import { ContextMenuPopover } from './components/ContextMenuPopover';
-import { SlashCommandMenu, LineHelperChip } from './components/SlashAndLineHelperPopovers';
-import { TableFloatingToolbar } from './components/TableFloatingToolbar';
 import { useEditorStateAndPrefs } from './hooks/useEditorStateAndPrefs';
 import { useWorkspaceSync } from './hooks/useWorkspaceSync';
 import { useDualLayerMetrics } from './hooks/useDualLayerMetrics';
@@ -29,7 +20,6 @@ import { useHubAndDocumentAnalysis } from './hooks/useHubAndDocumentAnalysis';
 import { useAppSlices } from './hooks/useAppSlices';
 import { FloatingExplorerPopover, PinnedExplorerSidebar } from './components/ExplorerSidebar';
 import { EditorTopBar } from './components/EditorTopBar';
-import { GeminiHubView } from './components/GeminiHubView';
 import {
   DualLayerEditorView,
   SplitReferenceSidebar,
@@ -42,6 +32,68 @@ import {
 } from './components/OutlineAndStatusBar';
 import { TagAggregationPopover } from './components/TagAggregationPopover';
 import { ImageLightboxModal } from './components/RichMediaBlocks';
+
+const ShortcutsModal = lazy(() =>
+  import('./components/ShortcutsModal').then((m) => ({ default: m.ShortcutsModal }))
+);
+const CommandPalette = lazy(() =>
+  import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette }))
+);
+const GeminiQuickMenuPopover = lazy(() =>
+  import('./components/GeminiQuickMenuPopover').then((m) => ({
+    default: m.GeminiQuickMenuPopover,
+  }))
+);
+const SettingsPopover = lazy(() =>
+  import('./components/settings/SettingsPopover').then((m) => ({
+    default: m.SettingsPopover,
+  }))
+);
+const MaximizedSettingsView = lazy(() =>
+  import('./components/settings/MaximizedSettingsView').then((m) => ({
+    default: m.MaximizedSettingsView,
+  }))
+);
+const FindReplaceBar = lazy(() =>
+  import('./components/FindReplaceBar').then((m) => ({ default: m.FindReplaceBar }))
+);
+const SelectionToolbar = lazy(() =>
+  import('./components/SelectionToolbar').then((m) => ({ default: m.SelectionToolbar }))
+);
+const ContextMenuPopover = lazy(() =>
+  import('./components/ContextMenuPopover').then((m) => ({ default: m.ContextMenuPopover }))
+);
+const SlashCommandMenu = lazy(() =>
+  import('./components/SlashAndLineHelperPopovers').then((m) => ({
+    default: m.SlashCommandMenu,
+  }))
+);
+const LineHelperChip = lazy(() =>
+  import('./components/SlashAndLineHelperPopovers').then((m) => ({
+    default: m.LineHelperChip,
+  }))
+);
+const TableFloatingToolbar = lazy(() =>
+  import('./components/TableFloatingToolbar').then((m) => ({
+    default: m.TableFloatingToolbar,
+  }))
+);
+const GeminiHubView = lazy(() =>
+  import('./components/GeminiHubView').then((m) => ({ default: m.GeminiHubView }))
+);
+
+/**
+ * Latches to `true` once `active` becomes truthy so lazy-loaded popovers/modals
+ * are not fetched on cold start, while remaining mounted afterwards to preserve
+ * internal `AnimatePresence` exit animations.
+ */
+function useHasActivated(active: boolean): boolean {
+  const [activated, setActivated] = useState(active);
+  if (active && !activated) {
+    setActivated(true);
+  }
+  return active || activated;
+}
 
 export default function App() {
   const s1 = useEditorStateAndPrefs();
@@ -206,6 +258,42 @@ export default function App() {
     }
   }, [textareaRef, actions]);
 
+  const geminiQuickMenuMounted = useHasActivated(Boolean(geminiMenuOpen && currentDoc));
+  const settingsPopoverMounted = useHasActivated(settingsSharedProps.controlCenterOpen);
+  const findReplaceMounted = useHasActivated(Boolean(findOpen && currentDoc));
+  const tableToolbarVisible = Boolean(activeTableInfo && tableToolbarAnchor && !contextMenu);
+  const tableToolbarMounted = useHasActivated(tableToolbarVisible);
+  const selectionToolbarMounted = useHasActivated(
+    Boolean(
+      expSelectionBar &&
+        editorFocused &&
+        selectionRange.text.trim().length > 0 &&
+        selectionPopupPos !== null &&
+        !contextMenu &&
+        currentDoc !== null
+    )
+  );
+  const contextMenuMounted = useHasActivated(Boolean(contextMenu && currentDoc));
+  const slashMenuMounted = useHasActivated(
+    Boolean(
+      expSlashCommand &&
+        slashMenuState?.open &&
+        filteredSlashItems.length > 0 &&
+        currentDoc
+    )
+  );
+  const lineHelperMounted = useHasActivated(
+    Boolean(
+      editorFocused &&
+        currentLineHelperAction &&
+        !selectionRange.text &&
+        !contextMenu &&
+        currentDoc
+    )
+  );
+  const shortcutsModalMounted = useHasActivated(shortcutsOpen);
+  const commandPaletteMounted = useHasActivated(ctx.commandPaletteOpen);
+
   return (
     <MotionConfigProvider
       animPreset={animPreset}
@@ -255,22 +343,30 @@ export default function App() {
       <FloatingExplorerPopover slice={explorerSlice} />
 
       {/* Dropdown Chevron Menu: Houses the Original Quick-Copy Features */}
-      <GeminiQuickMenuPopover
-        geminiMenuOpen={geminiMenuOpen}
-        setGeminiMenuOpen={setGeminiMenuOpen}
-        currentDoc={currentDoc}
-        darkMode={darkMode}
-        uiPopoverTransition={uiPopoverTransition}
-        uiSpring={uiSpring}
-        selectionRange={selectionRange}
-        cursorLine={cursorLine}
-        customInstructionInput={customInstructionInput}
-        setCustomInstructionInput={setCustomInstructionInput}
-        copyToClipboard={actions.copyToClipboard}
-      />
+      {geminiQuickMenuMounted && (
+        <Suspense fallback={null}>
+          <GeminiQuickMenuPopover
+            geminiMenuOpen={geminiMenuOpen}
+            setGeminiMenuOpen={setGeminiMenuOpen}
+            currentDoc={currentDoc}
+            darkMode={darkMode}
+            uiPopoverTransition={uiPopoverTransition}
+            uiSpring={uiSpring}
+            selectionRange={selectionRange}
+            cursorLine={cursorLine}
+            customInstructionInput={customInstructionInput}
+            setCustomInstructionInput={setCustomInstructionInput}
+            copyToClipboard={actions.copyToClipboard}
+          />
+        </Suspense>
+      )}
 
       {/* Animated Quick Settings Popover ("快捷设置") */}
-      <SettingsPopover {...settingsSharedProps} />
+      {settingsPopoverMounted && (
+        <Suspense fallback={null}>
+          <SettingsPopover {...settingsSharedProps} />
+        </Suspense>
+      )}
 
 
       {/* Main Content Area: Seamless Canvas */}
@@ -279,42 +375,47 @@ export default function App() {
         <PinnedExplorerSidebar slice={explorerSlice} />
 
         {/* Animated Floating Find & Replace Spotlight Pill */}
-        <FindReplaceBar
-          findOpen={findOpen}
-          setFindOpen={setFindOpen}
-          currentDoc={currentDoc}
-          darkMode={darkMode}
-          replaceOpen={replaceOpen}
-          setReplaceOpen={setReplaceOpen}
-          findQuery={findQuery}
-          setFindQuery={setFindQuery}
-          replaceQuery={replaceQuery}
-          setReplaceQuery={setReplaceQuery}
-          caseSensitive={caseSensitive}
-          setCaseSensitive={setCaseSensitive}
-          wholeWord={wholeWord}
-          setWholeWord={setWholeWord}
-          useRegex={useRegex}
-          setUseRegex={setUseRegex}
-          regexError={regexError}
-          findMatches={findMatches}
-          activeMatchOrdinal={activeMatchOrdinal}
-          jumpToMatch={actions.jumpToMatch}
-          handleReplaceSingle={actions.handleReplaceSingle}
-          handleReplaceAll={actions.handleReplaceAll}
-          handleDeleteMatchedLines={actions.handleDeleteMatchedLines}
-        />
+        {findReplaceMounted && (
+          <Suspense fallback={null}>
+            <FindReplaceBar
+              findOpen={findOpen}
+              setFindOpen={setFindOpen}
+              currentDoc={currentDoc}
+              darkMode={darkMode}
+              replaceOpen={replaceOpen}
+              setReplaceOpen={setReplaceOpen}
+              findQuery={findQuery}
+              setFindQuery={setFindQuery}
+              replaceQuery={replaceQuery}
+              setReplaceQuery={setReplaceQuery}
+              caseSensitive={caseSensitive}
+              setCaseSensitive={setCaseSensitive}
+              wholeWord={wholeWord}
+              setWholeWord={setWholeWord}
+              useRegex={useRegex}
+              setUseRegex={setUseRegex}
+              regexError={regexError}
+              findMatches={findMatches}
+              activeMatchOrdinal={activeMatchOrdinal}
+              jumpToMatch={actions.jumpToMatch}
+              handleReplaceSingle={actions.handleReplaceSingle}
+              handleReplaceAll={actions.handleReplaceAll}
+              handleDeleteMatchedLines={actions.handleDeleteMatchedLines}
+            />
+          </Suspense>
+        )}
 
 
         {/* Smooth Page / Tab / Maximized Settings Transition Wrapper */}
         <AnimatePresence mode="wait" initial={false}>
           {settingsMaximized ? (
-            <MaximizedSettingsView
-              key="view-maximized-settings"
-              {...settingsSharedProps}
-            />
+            <Suspense key="view-maximized-settings" fallback={null}>
+              <MaximizedSettingsView {...settingsSharedProps} />
+            </Suspense>
           ) : isGeminiHubMode && hubTab ? (
-            <GeminiHubView key="view-gemini-hub" slice={geminiHubSlice} />
+            <Suspense key="view-gemini-hub" fallback={null}>
+              <GeminiHubView slice={geminiHubSlice} />
+            </Suspense>
           ) : (
             <DualLayerEditorView key={currentDoc ? `doc-tab-${currentDoc.path}` : 'empty-workspace'} slice={editorViewSlice} />
           )}
@@ -327,103 +428,123 @@ export default function App() {
             FLOATING TABLE HEADER TOOLBAR (表格左上悬浮工具栏)
             Appears directly above the top-left corner of the table header when cursor is in a table!
            ==================================================================== */}
-        <TableFloatingToolbar
-          visible={Boolean(activeTableInfo && tableToolbarAnchor && !contextMenu)}
-          anchorPos={tableToolbarAnchor}
-          tableInfo={activeTableInfo}
-          darkMode={darkMode}
-          uiPopoverTransition={uiPopoverTransition}
-          tableVisualStyle={tableVisualStyle}
-          setTableVisualStyle={setTableVisualStyle}
-          onSetColumnAlign={handleSetTableColumnAlign}
-          onInsertRow={handleInsertTableRow}
-          onDeleteRow={handleDeleteTableRow}
-          onInsertCol={handleInsertTableCol}
-          onDeleteCol={handleDeleteTableCol}
-          onFormatTable={handleFormatTable}
-        />
+        {tableToolbarMounted && (
+          <Suspense fallback={null}>
+            <TableFloatingToolbar
+              visible={tableToolbarVisible}
+              anchorPos={tableToolbarAnchor}
+              tableInfo={activeTableInfo}
+              darkMode={darkMode}
+              uiPopoverTransition={uiPopoverTransition}
+              tableVisualStyle={tableVisualStyle}
+              setTableVisualStyle={setTableVisualStyle}
+              onSetColumnAlign={handleSetTableColumnAlign}
+              onInsertRow={handleInsertTableRow}
+              onDeleteRow={handleDeleteTableRow}
+              onInsertCol={handleInsertTableCol}
+              onDeleteCol={handleDeleteTableCol}
+              onFormatTable={handleFormatTable}
+            />
+          </Suspense>
+        )}
 
         {/* ====================================================================
             MOUSE-POSITIONED DEEP SELECTION TOOLBAR (选中文本快捷工具栏)
             Appears directly at the mouse selection position (not bottom!)
            ==================================================================== */}
-        <SelectionToolbar
-          expSelectionBar={expSelectionBar}
-          editorFocused={editorFocused}
-          selectionRange={selectionRange}
-          selectionPopupPos={selectionPopupPos}
-          setSelectionPopupPos={setSelectionPopupPos}
-          contextMenu={contextMenu}
-          currentDoc={currentDoc}
-          darkMode={darkMode}
-          uiPopoverTransition={uiPopoverTransition}
-          wrapEditorSelection={actions.wrapEditorSelection}
-          cycleLineHeading={actions.cycleLineHeading}
-          toggleLineTaskList={actions.toggleLineTaskList}
-          toggleLineQuote={actions.toggleLineQuote}
-          clearSelectionFormatting={actions.clearSelectionFormatting}
-          expCleanCopy={expCleanCopy}
-          copyToClipboard={actions.copyToClipboard}
-          handleAddHubItem={actions.handleAddHubItem}
-          setIsGeminiHubMode={setIsGeminiHubMode}
-          setHubSubView={setHubSubView}
-        />
+        {selectionToolbarMounted && (
+          <Suspense fallback={null}>
+            <SelectionToolbar
+              expSelectionBar={expSelectionBar}
+              editorFocused={editorFocused}
+              selectionRange={selectionRange}
+              selectionPopupPos={selectionPopupPos}
+              setSelectionPopupPos={setSelectionPopupPos}
+              contextMenu={contextMenu}
+              currentDoc={currentDoc}
+              darkMode={darkMode}
+              uiPopoverTransition={uiPopoverTransition}
+              wrapEditorSelection={actions.wrapEditorSelection}
+              cycleLineHeading={actions.cycleLineHeading}
+              toggleLineTaskList={actions.toggleLineTaskList}
+              toggleLineQuote={actions.toggleLineQuote}
+              clearSelectionFormatting={actions.clearSelectionFormatting}
+              expCleanCopy={expCleanCopy}
+              copyToClipboard={actions.copyToClipboard}
+              handleAddHubItem={actions.handleAddHubItem}
+              setIsGeminiHubMode={setIsGeminiHubMode}
+              setHubSubView={setHubSubView}
+            />
+          </Suspense>
+        )}
 
         {/* ====================================================================
             COMPREHENSIVE CUSTOM RIGHT-CLICK CONTEXT MENU (功能完善的右键菜单)
            ==================================================================== */}
-        <ContextMenuPopover
-          contextMenu={contextMenu}
-          setContextMenu={setContextMenu}
-          currentDoc={currentDoc}
-          darkMode={darkMode}
-          uiPopoverTransition={uiPopoverTransition}
-          textareaRef={textareaRef}
-          cursorLine={cursorLine}
-          wrapEditorSelection={actions.wrapEditorSelection}
-          applyEditorEdit={actions.applyEditorEdit}
-          showToast={actions.showToast}
-          toggleLineTaskList={actions.toggleLineTaskList}
-          cycleLineHeading={actions.cycleLineHeading}
-          toggleLineQuote={actions.toggleLineQuote}
-          clearSelectionFormatting={actions.clearSelectionFormatting}
-          duplicateCurrentLine={actions.duplicateCurrentLine}
-          deleteCurrentLine={actions.deleteCurrentLine}
-          handleAddHubItem={actions.handleAddHubItem}
-          setIsGeminiHubMode={setIsGeminiHubMode}
-          setHubSubView={setHubSubView}
-          updateCursorAndSelectionMetrics={actions.updateCursorAndSelectionMetrics}
-          saveFileToDisk={actions.saveFileToDisk}
-        />
+        {contextMenuMounted && (
+          <Suspense fallback={null}>
+            <ContextMenuPopover
+              contextMenu={contextMenu}
+              setContextMenu={setContextMenu}
+              currentDoc={currentDoc}
+              darkMode={darkMode}
+              uiPopoverTransition={uiPopoverTransition}
+              textareaRef={textareaRef}
+              cursorLine={cursorLine}
+              wrapEditorSelection={actions.wrapEditorSelection}
+              applyEditorEdit={actions.applyEditorEdit}
+              showToast={actions.showToast}
+              toggleLineTaskList={actions.toggleLineTaskList}
+              cycleLineHeading={actions.cycleLineHeading}
+              toggleLineQuote={actions.toggleLineQuote}
+              clearSelectionFormatting={actions.clearSelectionFormatting}
+              duplicateCurrentLine={actions.duplicateCurrentLine}
+              deleteCurrentLine={actions.deleteCurrentLine}
+              handleAddHubItem={actions.handleAddHubItem}
+              setIsGeminiHubMode={setIsGeminiHubMode}
+              setHubSubView={setHubSubView}
+              updateCursorAndSelectionMetrics={actions.updateCursorAndSelectionMetrics}
+              saveFileToDisk={actions.saveFileToDisk}
+            />
+          </Suspense>
+        )}
 
         {/* ====================================================================
             EXPERIMENTAL: SLASH COMMAND "/" QUICK INSERT MENU (输入 / 快捷插入菜单)
            ==================================================================== */}
-        <SlashCommandMenu
-          expSlashCommand={expSlashCommand}
-          slashMenuState={slashMenuState}
-          filteredSlashItems={filteredSlashItems}
-          currentDoc={currentDoc}
-          darkMode={darkMode}
-          uiPopoverTransition={uiPopoverTransition}
-          executeSlashCommand={actions.executeSlashCommand}
-        />
+        {slashMenuMounted && (
+          <Suspense fallback={null}>
+            <SlashCommandMenu
+              expSlashCommand={expSlashCommand}
+              slashMenuState={slashMenuState}
+              filteredSlashItems={filteredSlashItems}
+              currentDoc={currentDoc}
+              darkMode={darkMode}
+              uiPopoverTransition={uiPopoverTransition}
+              executeSlashCommand={actions.executeSlashCommand}
+            />
+          </Suspense>
+        )}
 
         {/* ====================================================================
             EXPERIMENTAL: INLINE MATH CALCULATOR & URL QUICK OPEN CHIP
            ==================================================================== */}
-        <LineHelperChip
-          editorFocused={editorFocused}
-          currentLineHelperAction={currentLineHelperAction}
-          selectionRangeText={selectionRange.text}
-          contextMenu={contextMenu}
-          currentDoc={currentDoc}
-          darkMode={darkMode}
-          uiPopoverTransition={uiPopoverTransition}
-          textareaRef={textareaRef}
-          applyEditorEdit={actions.applyEditorEdit}
-          copyToClipboard={actions.copyToClipboard}
-        />
+        {lineHelperMounted && (
+          <Suspense fallback={null}>
+            <LineHelperChip
+              editorFocused={editorFocused}
+              currentLineHelperAction={currentLineHelperAction}
+              selectionRangeText={selectionRange.text}
+              contextMenu={contextMenu}
+              currentDoc={currentDoc}
+              darkMode={darkMode}
+              uiPopoverTransition={uiPopoverTransition}
+              textareaRef={textareaRef}
+              applyEditorEdit={actions.applyEditorEdit}
+              copyToClipboard={actions.copyToClipboard}
+            />
+          </Suspense>
+        )}
 
 
         {/* Ultra-Long Document Loading Transition Overlay (Memoized) */}
@@ -440,15 +561,23 @@ export default function App() {
       <FloatingToast slice={toastSlice} />
 
       {/* Global Frosted-Glass Command Palette & Full-Text Search */}
-      <CommandPalette ctx={ctx} />
+      {commandPaletteMounted && (
+        <Suspense fallback={null}>
+          <CommandPalette ctx={ctx} />
+        </Suspense>
+      )}
 
       {/* Animated Shortcuts Modal */}
-      <ShortcutsModal
-        shortcutsOpen={shortcutsOpen}
-        setShortcutsOpen={setShortcutsOpen}
-        darkMode={darkMode}
-        uiPopoverTransition={uiPopoverTransition}
-      />
+      {shortcutsModalMounted && (
+        <Suspense fallback={null}>
+          <ShortcutsModal
+            shortcutsOpen={shortcutsOpen}
+            setShortcutsOpen={setShortcutsOpen}
+            darkMode={darkMode}
+            uiPopoverTransition={uiPopoverTransition}
+          />
+        </Suspense>
+      )}
       {/* Interactive #Tag Aggregation Filter Popover */}
       <TagAggregationPopover
         activeTag={activeTagFilter}

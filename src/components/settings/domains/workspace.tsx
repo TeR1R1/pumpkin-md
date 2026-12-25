@@ -239,7 +239,7 @@ export function buildWorkspaceItems({
                               [item.id]: !(prev[item.id] !== false),
                             }))
                           }
-                          className={`h-6 px-1 rounded-lg font-editorial-mono text-[10px] flex items-center justify-center transition-all cursor-pointer select-none ${
+                          className={`h-6 px-1 rounded-lg font-editorial-mono text-[10px] flex items-center justify-center transition-colors cursor-pointer select-none ${
                             enabled
                               ? darkMode
                                 ? 'bg-[#A8C7FA]/20 text-[#E3E3E3]'

@@ -215,10 +215,21 @@ export async function writeFileWithStat(
   return fileStat;
 }
 
+export function sortFileNodes(nodes: FileNode[]): FileNode[] {
+  nodes.sort((a, b) => {
+    if (a.type !== b.type) return a.type === 'directory' ? -1 : 1;
+    if (a.name === GEMINI_HUB_FILENAME) return -1;
+    if (b.name === GEMINI_HUB_FILENAME) return 1;
+    return a.name.localeCompare(b.name, 'zh-CN', { numeric: true });
+  });
+  return nodes;
+}
+
 export async function scanDirectory(
   dirAbsPath: string,
   relPrefix: string,
-  filterSystem = false
+  filterSystem = false,
+  excludeNames?: ReadonlySet<string>
 ): Promise<FileNode[]> {
   const entries = await fs.readdir(dirAbsPath, { withFileTypes: true });
   const nodes: FileNode[] = [];
@@ -226,6 +237,7 @@ export async function scanDirectory(
   for (const entry of entries) {
     if (entry.name.startsWith('.')) continue;
     if (filterSystem && SYSTEM_IGNORED.has(entry.name)) continue;
+    if (excludeNames?.has(entry.name)) continue;
 
     const fullPath = path.join(dirAbsPath, entry.name);
     const virtualPath = `${relPrefix}/${entry.name}`;
@@ -257,14 +269,7 @@ export async function scanDirectory(
     }
   }
 
-  nodes.sort((a, b) => {
-    if (a.type !== b.type) return a.type === 'directory' ? -1 : 1;
-    if (a.name === GEMINI_HUB_FILENAME) return -1;
-    if (b.name === GEMINI_HUB_FILENAME) return 1;
-    return a.name.localeCompare(b.name, 'zh-CN', { numeric: true });
-  });
-
-  return nodes;
+  return sortFileNodes(nodes);
 }
 
 export async function collectFileMtimes(

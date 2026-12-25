@@ -1,10 +1,27 @@
 import { KeySoundProfileId } from '../types/editor';
 
 // Zero-latency multi-profile WebAudio acoustic key sound synthesizer with >100% high-gain compressor
+const AUDIO_IDLE_SUSPEND_MS = 30_000;
+
 let sharedAudioCtx: AudioContext | null = null;
 let sharedNoiseBuffer: AudioBuffer | null = null;
 let sharedMasterCompressor: DynamicsCompressorNode | null = null;
 let lastKeySoundTimeMs = 0;
+let idleSuspendTimer: ReturnType<typeof setTimeout> | null = null;
+
+function scheduleAudioIdleSuspend() {
+  if (idleSuspendTimer !== null) {
+    clearTimeout(idleSuspendTimer);
+  }
+  idleSuspendTimer = setTimeout(() => {
+    idleSuspendTimer = null;
+    if (sharedAudioCtx && sharedAudioCtx.state === 'running') {
+      sharedAudioCtx.suspend().catch(() => {
+        // ignore audio context suspend errors
+      });
+    }
+  }, AUDIO_IDLE_SUSPEND_MS);
+}
 
 export function resetKeySoundTimer() {
   lastKeySoundTimeMs = 0;
@@ -20,7 +37,9 @@ export function getAudioContext(): { ctx: AudioContext; destination: AudioNode }
       sharedAudioCtx = new AudioCtx();
     }
     if (sharedAudioCtx.state === 'suspended') {
-      sharedAudioCtx.resume();
+      sharedAudioCtx.resume().catch(() => {
+        // ignore audio context resume restrictions
+      });
     }
     if (!sharedMasterCompressor && sharedAudioCtx) {
       const comp = sharedAudioCtx.createDynamicsCompressor();
@@ -68,6 +87,7 @@ export function playKeySound(
 
     const audio = getAudioContext();
     if (!audio) return;
+    scheduleAudioIdleSuspend();
     const { ctx, destination } = audio;
 
     const now = ctx.currentTime;
