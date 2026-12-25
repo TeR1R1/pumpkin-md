@@ -97,11 +97,15 @@ export function apiErrorMiddleware(
   handleRouteError(res, err, 500, 'Internal server error');
 }
 
+const ROOT_SCAN_EXCLUDED = new Set([HOME_DIR_NAME]);
+
 export function registerFsRoutes(app: express.Express): void {
   app.get(['/api/fs/tree', '/api/files'], async (_req, res) => {
     try {
-      await reconcileHomeDirectoryWithMirror();
-      const homeChildren = await scanDirectory(HOME_DIR_PATH, `/${HOME_DIR_NAME}`, false);
+      const reconciledChildren = await reconcileHomeDirectoryWithMirror();
+      const homeChildren =
+        reconciledChildren ??
+        (await scanDirectory(HOME_DIR_PATH, `/${HOME_DIR_NAME}`, false));
       const homeStat = await fs.stat(HOME_DIR_PATH);
 
       const rootTree: FileNode[] = [
@@ -117,12 +121,13 @@ export function registerFsRoutes(app: express.Express): void {
       ];
 
       if (!IS_PROD) {
-        const rootEntries = await scanDirectory(ACTIVE_WORKSPACE_ROOT, '', true);
-        for (const node of rootEntries) {
-          if (node.name !== HOME_DIR_NAME) {
-            rootTree.push(node);
-          }
-        }
+        const rootEntries = await scanDirectory(
+          ACTIVE_WORKSPACE_ROOT,
+          '',
+          true,
+          ROOT_SCAN_EXCLUDED
+        );
+        rootTree.push(...rootEntries);
       }
 
       const mtimes = await collectFileMtimes(rootTree);
