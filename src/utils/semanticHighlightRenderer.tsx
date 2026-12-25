@@ -1001,33 +1001,6 @@ const MemoizedEditorLine = React.memo(
     (prev.pushAnchorCol ?? -1) === (next.pushAnchorCol ?? -1)
 );
 
-const LightweightEditorLine = React.memo(
-  function LightweightEditorLineInner({
-    line,
-    lineIdx,
-    textColor,
-  }: {
-    line: string;
-    lineIdx: number;
-    textColor: string;
-  }) {
-    return (
-      <div
-        data-line-idx={lineIdx}
-        data-line-num={lineIdx + 1}
-        style={{ color: textColor }}
-        className="relative m-0 p-0"
-      >
-        {line || '\u200B'}
-      </div>
-    );
-  },
-  (prev, next) =>
-    prev.line === next.line &&
-    prev.lineIdx === next.lineIdx &&
-    prev.textColor === next.textColor
-);
-
 export interface DocumentBlockMeta {
   isFenceLineFlags: boolean[];
   inCodeFlags: boolean[];

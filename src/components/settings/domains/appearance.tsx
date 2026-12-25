@@ -1,4 +1,3 @@
-import React from 'react';
 import { Palette, LayoutTemplate } from 'lucide-react';
 import {
   ColorPresetId,

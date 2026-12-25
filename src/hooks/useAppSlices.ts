@@ -32,10 +32,6 @@ export function useAppSlices(domains: AppDomainBundle) {
   const {
     editorState,
     workspaceSync,
-    fileTreeOps,
-    metrics,
-    editorCommands,
-    interactions,
     hubAnalysis,
   } = domains;
 

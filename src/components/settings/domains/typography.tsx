@@ -1,4 +1,3 @@
-import React from 'react';
 import { motion } from 'motion/react';
 import { Type, SlidersHorizontal, Minus, Plus } from 'lucide-react';
 import { FontStyleId } from '../../../types/editor';

@@ -53,7 +53,6 @@ import {
   readWorkspaceJson,
   readWorkspaceString,
   writeWorkspaceJson,
-  writeWorkspaceString,
 } from '../workspace';
 
 const NATIVE_TA_VALUE =
