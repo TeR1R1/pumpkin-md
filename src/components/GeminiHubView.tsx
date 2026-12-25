@@ -115,13 +115,13 @@ const NATIVE_TA_SET_SEL_RANGE =
     ? HTMLTextAreaElement.prototype.setSelectionRange
     : undefined;
 
-import type { AppControllerState } from '../hooks/useHubAndDocumentAnalysis';
+import type { GeminiHubSlice } from '../hooks/useAppSlices';
 
 
 export const GeminiHubView = React.memo(function GeminiHubView({
-  ctx,
+  slice,
 }: {
-  ctx: AppControllerState;
+  slice: GeminiHubSlice;
 }) {
   const {
     hubSubView,
@@ -167,7 +167,7 @@ export const GeminiHubView = React.memo(function GeminiHubView({
     expCaretTrail,
     expCaretBeacon,
     selectionRange,
-    contextMenu,
+    hasContextMenu,
     setSlashMenuState,
     hoveringCheckbox,
     hoveringCodeCopy,
@@ -221,8 +221,9 @@ export const GeminiHubView = React.memo(function GeminiHubView({
     highlightedNodes,
     handleLineJump,
     fontClass,
-    zenWrapperPaddingStyle
-  } = ctx;
+    zenWrapperPaddingStyle,
+    undoSpotlight,
+  } = slice;
 
   if (!hubTab) return null;
 
@@ -579,13 +580,14 @@ export const GeminiHubView = React.memo(function GeminiHubView({
                     wordWrap={wordWrap}
                     highlightedNodes={highlightedNodes}
                     editorFocused={editorFocused}
-                    hasContextMenu={Boolean(contextMenu)}
+                    hasContextMenu={hasContextMenu}
                     selectionStart={selectionRange.start}
                     selectionEnd={selectionRange.end}
                     visualSelectionRects={visualSelectionRects}
                     visualCaretRect={visualCaretRect}
                     caretBeaconPulses={caretBeaconPulses}
                     caretTrail={caretTrail}
+                    undoSpotlight={undoSpotlight}
                     darkMode={darkMode}
                     expCaretBeacon={expCaretBeacon}
                     expCaretTrail={expCaretTrail}

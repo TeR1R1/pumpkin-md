@@ -117,46 +117,13 @@ const NATIVE_TA_SET_SEL_RANGE =
     ? HTMLTextAreaElement.prototype.setSelectionRange
     : undefined;
 
-import type { AppControllerState } from '../hooks/useHubAndDocumentAnalysis';
+import type { TopBarSlice } from '../hooks/useAppSlices';
 
-
-function areTopBarPropsEqual(
-  prev: { ctx: AppControllerState },
-  next: { ctx: AppControllerState }
-): boolean {
-  const a = prev.ctx;
-  const b = next.ctx;
-  const aDirty = Boolean(a.currentDoc && a.currentDoc.content !== a.currentDoc.savedContent);
-  const bDirty = Boolean(b.currentDoc && b.currentDoc.content !== b.currentDoc.savedContent);
-  return (
-    a.tabs === b.tabs &&
-    a.activeTabPath === b.activeTabPath &&
-    a.currentDoc?.path === b.currentDoc?.path &&
-    aDirty === bDirty &&
-    a.saveState === b.saveState &&
-    a.selectionRange.text === b.selectionRange.text &&
-    a.isGeminiHubMode === b.isGeminiHubMode &&
-    a.pendingHubCount === b.pendingHubCount &&
-    a.readableMdMode === b.readableMdMode &&
-    a.expSplitView === b.expSplitView &&
-    a.splitViewMode === b.splitViewMode &&
-    a.focusMode === b.focusMode &&
-    a.controlCenterOpen === b.controlCenterOpen &&
-    a.settingsMaximized === b.settingsMaximized &&
-    a.geminiMenuOpen === b.geminiMenuOpen &&
-    a.explorerPopoverOpen === b.explorerPopoverOpen &&
-    a.explorerPinned === b.explorerPinned &&
-    a.darkMode === b.darkMode &&
-    a.copiedId === b.copiedId &&
-    a.activePalette === b.activePalette &&
-    a.uiSpring === b.uiSpring
-  );
-}
 
 export const EditorTopBar = React.memo(function EditorTopBar({
-  ctx,
+  slice,
 }: {
-  ctx: AppControllerState;
+  slice: TopBarSlice;
 }) {
   const {
     tabs,
@@ -175,6 +142,9 @@ export const EditorTopBar = React.memo(function EditorTopBar({
     explorerPopoverOpen,
     setExplorerPopoverOpen,
     explorerPinned,
+    commandPaletteOpen,
+    setCommandPaletteOpen,
+    setCommandPaletteMode,
     controlCenterOpen,
     setControlCenterOpen,
     settingsMaximized,
@@ -185,6 +155,7 @@ export const EditorTopBar = React.memo(function EditorTopBar({
     isDraggingTabRef,
     uiSpring,
     currentDoc,
+    hasHubTab,
     showToast,
     runWithDocLoadingTransition,
     saveFileToDisk,
@@ -192,7 +163,7 @@ export const EditorTopBar = React.memo(function EditorTopBar({
     applyEditorEdit,
     copyToClipboard,
     pendingHubCount
-  } = ctx;
+  } = slice;
 
   return (
       <header className="flex items-center justify-between gap-6 px-6 pt-3 pb-2 shrink-0 z-40">
@@ -326,6 +297,43 @@ export const EditorTopBar = React.memo(function EditorTopBar({
           transition={uiSpring}
           className="flex items-center gap-2.5 shrink-0"
         >
+          {/* Subtle Global Command Palette / Full-Text Search Trigger */}
+          <motion.button
+            layout="position"
+            whileHover={{ scale: 1.02 }}
+            whileTap={{ scale: 0.96 }}
+            transition={uiSpring}
+            onClick={() => {
+              setGeminiMenuOpen(false);
+              setControlCenterOpen(false);
+              setExplorerPopoverOpen(false);
+              setCommandPaletteMode('files');
+              setCommandPaletteOpen(true);
+            }}
+            title="打开全局命令面板与全库搜索 (Ctrl + K / Ctrl + Shift + F)"
+            className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-full text-xs font-medium leading-none transition-colors duration-150 whitespace-nowrap cursor-pointer shrink-0 ${
+              commandPaletteOpen
+                ? darkMode
+                  ? 'bg-[#A8C7FA]/18 text-[#A8C7FA]'
+                  : 'bg-[#D3E3FD] text-[#0B57D0]'
+                : darkMode
+                ? 'bg-[#1E1F20] hover:bg-[#282A2C] text-[#8E918F] hover:text-[#E3E3E3]'
+                : 'bg-black/[0.045] hover:bg-black/[0.08] text-[#747775] hover:text-[#1F1F1F]'
+            }`}
+          >
+            <Search className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden sm:inline">搜索</span>
+            <kbd
+              className={`hidden md:inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-editorial-mono leading-none ${
+                darkMode
+                  ? 'bg-white/[0.06] text-[#C4C7C5]'
+                  : 'bg-black/[0.06] text-[#444746]'
+              }`}
+            >
+              Ctrl+K
+            </kbd>
+          </motion.button>
+
           {/* Explicit Save Pill when Current Document has Unsaved Changes */}
           <AnimatePresence mode="popLayout">
             {currentDoc && currentDoc.content !== currentDoc.savedContent && (
@@ -410,9 +418,9 @@ export const EditorTopBar = React.memo(function EditorTopBar({
               whileTap={{ scale: 0.97 }}
               transition={uiSpring}
               onClick={() => {
-                if (!ctx.hubTab) {
+                if (!hasHubTab) {
                   setGeminiMenuOpen(false);
-                  ctx.showToast('当前为纯净文档模式');
+                  showToast('当前为纯净文档模式');
                   return;
                 }
                 flushDirtyDocs(false);
@@ -520,7 +528,7 @@ export const EditorTopBar = React.memo(function EditorTopBar({
             title={
               focusMode
                 ? '退出沉浸专注模式 (Esc)'
-                : '进入沉浸专注模式（隐藏顶栏与大纲，Ctrl + Shift + F）'
+                : '进入沉浸专注模式（隐藏顶栏与大纲，Ctrl + Alt + F）'
             }
             className={`inline-flex items-center justify-center h-8 w-8 rounded-full cursor-pointer select-none transition-colors duration-150 ${
               focusMode
@@ -718,4 +726,4 @@ export const EditorTopBar = React.memo(function EditorTopBar({
         </motion.div>
       </header>
   );
-}, areTopBarPropsEqual);
+});

@@ -107,9 +107,9 @@
     font-size var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
-.editor-sync-layer[data-push-no-morph="true"] *,
-.editor-sync-layer[data-push-no-morph="true"] *::before,
-.editor-sync-layer[data-push-no-morph="true"] *::after,
+.editor-sync-layer [data-push-no-morph="true"] *,
+.editor-sync-layer [data-push-no-morph="true"] *::before,
+.editor-sync-layer [data-push-no-morph="true"] *::after,
 .editor-sync-layer [data-line-wrap-morph="true"] *,
 .editor-sync-layer [data-line-wrap-morph="true"] *::before,
 .editor-sync-layer [data-line-wrap-morph="true"] *::after,
@@ -427,7 +427,7 @@
   animation: editorCaretBlink 1.08s infinite;
   pointer-events: none;
   user-select: none;
-  will-change: left, top, height, width;
+  will-change: transform, opacity;
 }
 
 .editor-custom-caret.is-moving {
@@ -436,11 +436,7 @@
 }
 
 .editor-custom-caret.is-smooth {
-  transition:
-    left 72ms cubic-bezier(0.22, 1, 0.36, 1),
-    top 72ms cubic-bezier(0.22, 1, 0.36, 1),
-    height 72ms cubic-bezier(0.22, 1, 0.36, 1),
-    width 72ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 72ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .editor-caret-beacon-ring {
@@ -449,6 +445,25 @@
   pointer-events: none;
   user-select: none;
   animation: editorCaretBeaconRing 420ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes editorUndoSpotlightPulse {
+  0% {
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.editor-undo-spotlight {
+  pointer-events: none;
+  user-select: none;
+  will-change: opacity;
+  animation: editorUndoSpotlightPulse 760ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 /* Horizontal divider (--- / ***) draws a full-width subtle hairline inside the per-line overlay */

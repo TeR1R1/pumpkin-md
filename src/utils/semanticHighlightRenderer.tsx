@@ -1,6 +1,5 @@
 import React from 'react';
-import { motion } from 'motion/react';
-import { Check, ChevronDown, ChevronRight, Copy } from 'lucide-react';
+import { ChevronDown, ChevronRight } from 'lucide-react';
 import {
   SemanticPalette,
   TableVisualStyleId,
@@ -8,21 +7,41 @@ import {
   QuoteBlockStyleId,
   TableColumnAlign,
 } from '../types/editor';
-import { MAC_SPRING } from '../constants/themes';
 import {
-  getVisualStringWidth,
+  STATUS_BADGE_STYLES,
+  isCjkCharCode,
+  PLAIN_LABEL_PREFIX_REGEX,
+  INNER_PURE_CODE_REGEX,
+  INNER_NESTED_BOLD_REGEX,
+  CODE_FENCE_LINE_REGEX,
+  BLOCKQUOTE_LINE_REGEX,
+  TASK_LIST_LINE_REGEX,
+  tokenizeInlineMarkdown,
   isMarkdownTableLine,
   isMarkdownTableSeparatorCells,
   parseTableAlignmentCell,
-} from './textHelpers';
+  parseRawMarkdownTableRow,
+} from './markdownGrammar';
 import {
-  CALLOUT_THEMES,
+  TableLineMeta,
+  EditorLineRenderCallbacks,
+  renderEditorLineVisual,
+  CodeBlockLineBackdrop,
+  TableRowBackdrop,
+  QuoteLineBackdrop,
+} from './editorLineBlocks';
+import {
   computeCalloutMap,
   computeHeadingSections,
   computeHiddenLineSet,
   type CalloutLineMeta,
   type HeadingSectionRange,
 } from './richBlockHelpers';
+
+const CODE_TOKEN_PATTERN =
+  /([├└│─┌┐┘┤┬┴┼▶▼→←]+|──+>|->|=>)|([\w\u4e00-\u9fa5'.-]+\/)|(\b[\w-]+\.(?:tsx|ts|jsx|js|css|json|md|txt|html)\b)|("[^"\n]*"|'[^'\n]*'|`[^`\n]*`|“[^”\n]*”|「[^」\n]*」|『[^』\n]*』)|(【[^】\n]*】|\[[^\]\n]*\])|(（[^）\n]*）|\([^)\n]*\))|(\b(?:export|import|from|function|return|const|let|var|interface|type|async|await|if|else|true|false|null|undefined)\b)|(\b\d+(?:\.\d+)?%?\b)/;
+
+const CODE_COMMENT_PATTERN = /(【[^】\n]+】|\[[^\]\n]+\]|「[^」\n]+」|『[^』\n]+』)/;
 
 export function wrapCjkPunctRuns(text: string, keyPrefix: string): React.ReactNode {
   if (!text || !/[！？。，、；：]{2}/.test(text)) return text;
@@ -76,14 +95,15 @@ export function highlightWordInPlainSegment(
         {beforeStr
           ? highlightWordInPlainSegment(beforeStr, highlightWord, `${keyPrefix}-b`, -1)
           : null}
-        <span
-          key={`${keyPrefix}-push-anchor`}
-          data-push-anchor="true"
-          className="inline pointer-events-none select-none"
-        />
-        {afterStr
-          ? highlightWordInPlainSegment(afterStr, highlightWord, `${keyPrefix}-a`, -1)
-          : null}
+        {afterStr ? (
+          <span
+            key={`${keyPrefix}-push-anchor`}
+            data-push-anchor="true"
+            className="inline"
+          >
+            {highlightWordInPlainSegment(afterStr, highlightWord, `${keyPrefix}-a`, -1)}
+          </span>
+        ) : null}
       </>
     );
   }
@@ -132,8 +152,7 @@ export function renderCodeBlockLineTokens(
   const commentPart = commentMatch ? commentMatch[2] : '';
 
   // Tokenize tree connectors, arrows, directory names, filenames, strings/quotes, brackets, parentheses, keywords, and numbers
-  const codeTokenRegex =
-    /([├└│─┌┐┘┤┬┴┼▶▼→←]+|──+>|->|=>)|([\w\u4e00-\u9fa5'.-]+\/)|(\b[\w-]+\.(?:tsx|ts|jsx|js|css|json|md|txt|html)\b)|("[^"\n]*"|'[^'\n]*'|`[^`\n]*`|“[^”\n]*”|「[^」\n]*」|『[^』\n]*』)|(【[^】\n]*】|\[[^\]\n]*\])|(（[^）\n]*）|\([^)\n]*\))|(\b(?:export|import|from|function|return|const|let|var|interface|type|async|await|if|else|true|false|null|undefined)\b)|(\b\d+(?:\.\d+)?%?\b)/g;
+  const codeTokenRegex = new RegExp(CODE_TOKEN_PATTERN.source, 'g');
 
   const nodes: React.ReactNode[] = [];
   let remAnchor = pushAnchorCol;
@@ -241,7 +260,7 @@ export function renderCodeBlockLineTokens(
 
   if (commentPart) {
     // Highlight 【...】, [...], or 「...」 inside trailing comments for readability
-    const commentRegex = /(【[^】\n]+】|\[[^\]\n]+\]|「[^」\n]+」|『[^』\n]+』)/g;
+    const commentRegex = new RegExp(CODE_COMMENT_PATTERN.source, 'g');
     const cNodes: React.ReactNode[] = [];
     let cLast = 0;
     let cm: RegExpExecArray | null;
@@ -302,7 +321,7 @@ export function renderInlineTokens(
   let remaining = text;
   let remAnchorOffset = pushAnchorOffset;
   if (!skipLabelPrefix) {
-    const labelMatch = text.match(/^(\s*[\u4e00-\u9fa5A-Za-z0-9_ -]{1,14}[：:])(.*)$/);
+    const labelMatch = text.match(PLAIN_LABEL_PREFIX_REGEX);
     if (labelMatch && !text.trimStart().startsWith('http')) {
       const lblLen = labelMatch[1].length;
       const lblAnchor =
@@ -322,29 +341,26 @@ export function renderInlineTokens(
     }
   }
 
-  const tokenRegex =
-    /(\[(?:待解答|待执行|待推演)\])|(\[(?:已解答|已完成|已推演)\])|(`[^`\n]+`)|(!\[([^\]\n]*)\]\(([^)\n]+)\))|(\$\$[^\n$]+?\$\$)|((?<!\$)\$(?!\s)[^$\n]+?(?<!\s)\$(?!\$))|(\*\*(?:[^*\n]|\*(?!\*))+\*\*|==(?:[^=\n]|=(?!=))+==|~~(?:[^~\n]|~(?!~))+~~)|(\*[^*\s][^*\n]*\*)|(\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\))|(“[^”\n]*”|"[^"\n]*"|「[^」\n]*」|『[^』\n]*』)|(《[^》\n]*》|【[^】\n]*】|\[[^\]\n]*\])|(（[^）\n]*）|\([^)\n]*\))|(https?:\/\/[^\s)]+)|((?:^|\s)[#@][\u4e00-\u9fa5A-Za-z0-9_-]+)|(\b\d+(?:\.\d+)?%?\b)/g;
-
+  const tokens = tokenizeInlineMarkdown(remaining);
   const parts: React.ReactNode[] = [];
   if (prefixNode) parts.push(prefixNode);
 
   let lastIndex = 0;
-  let match: RegExpExecArray | null;
-  let idx = 0;
   const delimClass =
     liveMarkdown && !isLineActive
       ? 'md-syntax-token md-syntax-hidden'
       : 'md-syntax-token md-syntax-active';
 
-  while ((match = tokenRegex.exec(remaining)) !== null) {
-    if (match.index > lastIndex) {
+  for (let idx = 0; idx < tokens.length; idx++) {
+    const token = tokens[idx];
+    if (token.index > lastIndex) {
       const segAnchor =
-        remAnchorOffset >= lastIndex && remAnchorOffset <= match.index
+        remAnchorOffset >= lastIndex && remAnchorOffset <= token.index
           ? remAnchorOffset - lastIndex
           : -1;
       parts.push(
         highlightWordInPlainSegment(
-          remaining.slice(lastIndex, match.index),
+          remaining.slice(lastIndex, token.index),
           highlightWord,
           `${keyPrefix}-p-${idx}`,
           segAnchor
@@ -352,264 +368,286 @@ export function renderInlineTokens(
       );
       if (segAnchor !== -1) remAnchorOffset = -1;
     }
-    const full = match[0];
-    const k = `${keyPrefix}-t-${idx++}`;
+    const full = token.raw;
+    const k = `${keyPrefix}-t-${idx}`;
     const tokenAnchor =
-      remAnchorOffset >= match.index && remAnchorOffset <= match.index + full.length
-        ? remAnchorOffset - match.index
+      remAnchorOffset >= token.index && remAnchorOffset <= token.endIndex
+        ? remAnchorOffset - token.index
         : -1;
     if (tokenAnchor !== -1) remAnchorOffset = -1;
 
-    if (match[1]) {
-      parts.push(
-        <span
-          key={k}
-          style={{
-            color: '#FDD663',
-            backgroundColor: 'rgba(253, 214, 99, 0.16)',
-            borderRadius: '4px',
-          }}
-        >
-          {full}
-        </span>
-      );
-    } else if (match[2]) {
-      parts.push(
-        <span
-          key={k}
-          style={{
-            color: '#81C995',
-            backgroundColor: 'rgba(129, 201, 149, 0.15)',
-            borderRadius: '4px',
-          }}
-        >
-          {full}
-        </span>
-      );
-    } else if (match[3]) {
-      // Inline code `...` — zero-padding inline morph (supports nested **bold** inside `code` too!)
-      const innerCode = full.slice(1, -1);
-      const hasNestedBold = /^\*\*[^*\n]+\*\*$/.test(innerCode);
-      const cleanInner = hasNestedBold ? innerCode.slice(2, -2) : innerCode;
-      parts.push(
-        <span key={k}>
-          <span className={delimClass} style={{ color: palette.code }}>
-            {hasNestedBold ? '`**' : '`'}
-          </span>
+    switch (token.type) {
+      case 'pendingStatus':
+        parts.push(
           <span
-            className={hasNestedBold ? 'md-synthetic-bold' : undefined}
+            key={k}
+            style={{
+              ...STATUS_BADGE_STYLES.pending,
+              borderRadius: '4px',
+            }}
+          >
+            {full}
+          </span>
+        );
+        break;
+      case 'doneStatus':
+        parts.push(
+          <span
+            key={k}
+            style={{
+              ...STATUS_BADGE_STYLES.done,
+              borderRadius: '4px',
+            }}
+          >
+            {full}
+          </span>
+        );
+        break;
+      case 'code': {
+        // Inline code `...` — zero-padding inline morph (supports nested **bold** inside `code` too!)
+        const innerCode = full.slice(1, -1);
+        const hasNestedBold = INNER_NESTED_BOLD_REGEX.test(innerCode);
+        const cleanInner = hasNestedBold ? innerCode.slice(2, -2) : innerCode;
+        parts.push(
+          <span key={k}>
+            <span className={delimClass} style={{ color: palette.code }}>
+              {hasNestedBold ? '`**' : '`'}
+            </span>
+            <span
+              className={hasNestedBold ? 'md-synthetic-bold' : undefined}
+              style={{
+                color: palette.code,
+                backgroundColor: palette.codeBg,
+                borderRadius: '4px',
+              }}
+            >
+              {highlightWordInPlainSegment(cleanInner, highlightWord, k)}
+            </span>
+            <span className={delimClass} style={{ color: palette.code }}>
+              {hasNestedBold ? '**`' : '`'}
+            </span>
+          </span>
+        );
+        break;
+      }
+      case 'image':
+        // Markdown image ![alt](url) — zero metric shift coloring
+        parts.push(
+          <span key={k}>
+            <span style={{ color: palette.headingMarker, opacity: 0.72 }}>![</span>
+            <span
+              style={{
+                color: palette.url,
+                textDecoration: 'underline',
+                textUnderlineOffset: '3px',
+              }}
+            >
+              {token.imageAlt || ''}
+            </span>
+            <span style={{ color: palette.aside, opacity: 0.75 }}>
+              ]({token.imageUrl || ''})
+            </span>
+          </span>
+        );
+        break;
+      case 'displayMath':
+      case 'inlineMath':
+        // Inline or single-line block math $...$ / $$...$$ — zero metric shift coloring
+        parts.push(
+          <span
+            key={k}
             style={{
               color: palette.code,
               backgroundColor: palette.codeBg,
               borderRadius: '4px',
             }}
           >
-            {highlightWordInPlainSegment(cleanInner, highlightWord, k)}
+            {highlightWordInPlainSegment(full, highlightWord, k, tokenAnchor)}
           </span>
-          <span className={delimClass} style={{ color: palette.code }}>
-            {hasNestedBold ? '**`' : '`'}
+        );
+        break;
+      case 'bold':
+      case 'highlight':
+      case 'strikethrough': {
+        // Bold **...**, Highlight ==...==, or Strikethrough ~~...~~ — recursive inline morph!
+        // Supports nested tokens like **`types/editor.ts`** seamlessly!
+        const delim = full.slice(0, 2);
+        const innerText = full.slice(2, -2);
+        const isStrike = token.type === 'strikethrough';
+        const isHighlight = token.type === 'highlight';
+        const wrapsPureCode = INNER_PURE_CODE_REGEX.test(innerText.trim());
+        parts.push(
+          <span key={k}>
+            <span
+              className={delimClass}
+              style={{ color: isStrike ? palette.doneTask : palette.emphasis }}
+            >
+              {delim}
+            </span>
+            <span
+              className={isStrike ? undefined : 'md-synthetic-bold'}
+              style={{
+                color: isStrike ? palette.doneTask : palette.emphasis,
+                backgroundColor:
+                  isStrike || wrapsPureCode ? 'transparent' : palette.emphasisBg,
+                textDecoration: isStrike ? 'line-through' : undefined,
+                boxShadow: isHighlight ? `inset 0 -1.5px 0 0 ${palette.emphasis}` : undefined,
+                borderRadius: '4px',
+              }}
+            >
+              {renderInlineTokens(
+                innerText,
+                palette,
+                `${k}-in`,
+                isLineActive,
+                liveMarkdown,
+                highlightWord,
+                true
+              )}
+            </span>
+            <span
+              className={delimClass}
+              style={{ color: isStrike ? palette.doneTask : palette.emphasis }}
+            >
+              {delim}
+            </span>
           </span>
-        </span>
-      );
-    } else if (match[4]) {
-      // Markdown image ![alt](url) — zero metric shift coloring
-      const imgAlt = match[5] || '';
-      const imgUrl = match[6] || '';
-      parts.push(
-        <span key={k}>
-          <span style={{ color: palette.headingMarker, opacity: 0.72 }}>![</span>
-          <span style={{ color: palette.url, textDecoration: 'underline', textUnderlineOffset: '3px' }}>
-            {imgAlt}
+        );
+        break;
+      }
+      case 'italic': {
+        // Italic *...* (with recursive nested inline support)
+        const innerItalic = full.slice(1, -1);
+        parts.push(
+          <span key={k}>
+            <span className={delimClass} style={{ color: palette.quote }}>
+              *
+            </span>
+            <span style={{ color: palette.quote, fontStyle: 'italic' }}>
+              {renderInlineTokens(
+                innerItalic,
+                palette,
+                `${k}-it`,
+                isLineActive,
+                liveMarkdown,
+                highlightWord,
+                true
+              )}
+            </span>
+            <span className={delimClass} style={{ color: palette.quote }}>
+              *
+            </span>
           </span>
-          <span style={{ color: palette.aside, opacity: 0.75 }}>]({imgUrl})</span>
-        </span>
-      );
-    } else if (match[7] || match[8]) {
-      // Inline or single-line block math $...$ / $$...$$ — zero metric shift coloring
-      parts.push(
-        <span
-          key={k}
-          style={{
-            color: palette.code,
-            backgroundColor: palette.codeBg,
-            borderRadius: '4px',
-          }}
-        >
-          {highlightWordInPlainSegment(full, highlightWord, k, tokenAnchor)}
-        </span>
-      );
-    } else if (match[9]) {
-      // Bold **...**, Highlight ==...==, or Strikethrough ~~...~~ — recursive inline morph!
-      // Supports nested tokens like **`types/editor.ts`** seamlessly!
-      const delim = full.slice(0, 2);
-      const innerText = full.slice(2, -2);
-      const isStrike = delim === '~~';
-      const isHighlight = delim === '==';
-      const wrapsPureCode = /^`[^`\n]+`$/.test(innerText.trim());
-      parts.push(
-        <span key={k}>
+        );
+        break;
+      }
+      case 'link':
+        // Markdown link [label](url) (with recursive nested inline support in label)
+        parts.push(
+          <span key={k}>
+            <span className={delimClass} style={{ color: palette.bracket }}>
+              [
+            </span>
+            <span
+              style={{
+                color: palette.url,
+                textDecoration: 'underline',
+                textUnderlineOffset: '3px',
+              }}
+            >
+              {renderInlineTokens(
+                token.linkLabel || '',
+                palette,
+                `${k}-lnk`,
+                isLineActive,
+                liveMarkdown,
+                highlightWord,
+                true
+              )}
+            </span>
+            <span className={delimClass} style={{ color: palette.aside }}>
+              ]({token.linkUrl})
+            </span>
+          </span>
+        );
+        break;
+      case 'dialogue':
+        parts.push(
+          <span key={k} style={{ color: palette.dialogue }}>
+            {highlightWordInPlainSegment(full, highlightWord, k, tokenAnchor)}
+          </span>
+        );
+        break;
+      case 'bracket':
+        parts.push(
+          <span key={k} style={{ color: palette.bracket }}>
+            {highlightWordInPlainSegment(full, highlightWord, k, tokenAnchor)}
+          </span>
+        );
+        break;
+      case 'aside':
+        parts.push(
+          <span key={k} style={{ color: palette.aside }}>
+            {highlightWordInPlainSegment(full, highlightWord, k, tokenAnchor)}
+          </span>
+        );
+        break;
+      case 'url':
+        parts.push(
           <span
-            className={delimClass}
-            style={{ color: isStrike ? palette.doneTask : palette.emphasis }}
-          >
-            {delim}
-          </span>
-          <span
-            className={isStrike ? undefined : 'md-synthetic-bold'}
-            style={{
-              color: isStrike ? palette.doneTask : palette.emphasis,
-              backgroundColor:
-                isStrike || wrapsPureCode ? 'transparent' : palette.emphasisBg,
-              textDecoration: isStrike ? 'line-through' : undefined,
-              boxShadow: isHighlight ? `inset 0 -1.5px 0 0 ${palette.emphasis}` : undefined,
-              borderRadius: '4px',
-            }}
-          >
-            {renderInlineTokens(
-              innerText,
-              palette,
-              `${k}-in`,
-              isLineActive,
-              liveMarkdown,
-              highlightWord,
-              true
-            )}
-          </span>
-          <span
-            className={delimClass}
-            style={{ color: isStrike ? palette.doneTask : palette.emphasis }}
-          >
-            {delim}
-          </span>
-        </span>
-      );
-    } else if (match[10]) {
-      // Italic *...* (with recursive nested inline support)
-      const innerItalic = full.slice(1, -1);
-      parts.push(
-        <span key={k}>
-          <span className={delimClass} style={{ color: palette.quote }}>
-            *
-          </span>
-          <span style={{ color: palette.quote, fontStyle: 'italic' }}>
-            {renderInlineTokens(
-              innerItalic,
-              palette,
-              `${k}-it`,
-              isLineActive,
-              liveMarkdown,
-              highlightWord,
-              true
-            )}
-          </span>
-          <span className={delimClass} style={{ color: palette.quote }}>
-            *
-          </span>
-        </span>
-      );
-    } else if (match[11]) {
-      // Markdown link [label](url) (with recursive nested inline support in label)
-      const linkLabel = match[12];
-      const linkUrl = match[13];
-      parts.push(
-        <span key={k}>
-          <span className={delimClass} style={{ color: palette.bracket }}>
-            [
-          </span>
-          <span
+            key={k}
             style={{
               color: palette.url,
               textDecoration: 'underline',
               textUnderlineOffset: '3px',
             }}
           >
-            {renderInlineTokens(
-              linkLabel,
-              palette,
-              `${k}-lnk`,
-              isLineActive,
-              liveMarkdown,
-              highlightWord,
-              true
-            )}
-          </span>
-          <span className={delimClass} style={{ color: palette.aside }}>
-            ]({linkUrl})
-          </span>
-        </span>
-      );
-    } else if (match[14]) {
-      parts.push(
-        <span key={k} style={{ color: palette.dialogue }}>
-          {highlightWordInPlainSegment(full, highlightWord, k, tokenAnchor)}
-        </span>
-      );
-    } else if (match[15]) {
-      parts.push(
-        <span key={k} style={{ color: palette.bracket }}>
-          {highlightWordInPlainSegment(full, highlightWord, k, tokenAnchor)}
-        </span>
-      );
-    } else if (match[16]) {
-      parts.push(
-        <span key={k} style={{ color: palette.aside }}>
-          {highlightWordInPlainSegment(full, highlightWord, k, tokenAnchor)}
-        </span>
-      );
-    } else if (match[17]) {
-      parts.push(
-        <span
-          key={k}
-          style={{
-            color: palette.url,
-            textDecoration: 'underline',
-            textUnderlineOffset: '3px',
-          }}
-        >
-          {full}
-        </span>
-      );
-    } else if (match[18]) {
-      const leadingWs = full.match(/^\s*/)?.[0] || '';
-      const tokenBody = full.slice(leadingWs.length);
-      const isHashTag =
-        tokenBody.startsWith('#') &&
-        !/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(tokenBody);
-      if (isHashTag) {
-        parts.push(
-          <React.Fragment key={k}>
-            {leadingWs}
-            <span
-              data-rich-tag={tokenBody}
-              style={{
-                color: palette.label,
-                textDecoration: 'underline',
-                textDecorationStyle: 'dotted',
-                textUnderlineOffset: '3px',
-              }}
-            >
-              {tokenBody}
-            </span>
-          </React.Fragment>
-        );
-      } else {
-        parts.push(
-          <span key={k} style={{ color: palette.label }}>
             {full}
           </span>
         );
+        break;
+      case 'tag': {
+        const leadingWs = full.match(/^\s*/)?.[0] || '';
+        const tokenBody = full.slice(leadingWs.length);
+        const isHashTag =
+          tokenBody.startsWith('#') &&
+          !/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(tokenBody);
+        if (isHashTag) {
+          parts.push(
+            <React.Fragment key={k}>
+              {leadingWs}
+              <span
+                data-rich-tag={tokenBody}
+                style={{
+                  color: palette.label,
+                  textDecoration: 'underline',
+                  textDecorationStyle: 'dotted',
+                  textUnderlineOffset: '3px',
+                }}
+              >
+                {tokenBody}
+              </span>
+            </React.Fragment>
+          );
+        } else {
+          parts.push(
+            <span key={k} style={{ color: palette.label }}>
+              {full}
+            </span>
+          );
+        }
+        break;
       }
-    } else if (match[19]) {
-      parts.push(
-        <span key={k} style={{ color: palette.number }}>
-          {full}
-        </span>
-      );
-    } else {
-      parts.push(full);
+      case 'number':
+        parts.push(
+          <span key={k} style={{ color: palette.number }}>
+            {full}
+          </span>
+        );
+        break;
     }
 
-    lastIndex = tokenRegex.lastIndex;
+    lastIndex = token.endIndex;
   }
 
   if (lastIndex < remaining.length) {
@@ -673,12 +711,7 @@ function measureVisibleEmWidth(str: string, stripLiveMd: boolean): number {
     const code = text.charCodeAt(i);
     if (code < 128) {
       em += ASCII_EM_WIDTH_TABLE[code];
-    } else if (
-      (code >= 0x2e80 && code <= 0x9fff) ||
-      (code >= 0xf900 && code <= 0xfaff) ||
-      (code >= 0xfe30 && code <= 0xfe4f) ||
-      (code >= 0xff00 && code <= 0xffef)
-    ) {
+    } else if (isCjkCharCode(code)) {
       em += 1.0;
     } else {
       // Skip low surrogate of a valid UTF-16 surrogate pair so astral chars count once as 0.56
@@ -694,17 +727,11 @@ function measureVisibleEmWidth(str: string, stripLiveMd: boolean): number {
   return em;
 }
 
-interface TableLineMeta {
-  isHeader: boolean;
-  isSeparator: boolean;
-  isLastRow: boolean;
-  rowIndexInTable: number;
-  isWrappedRow: boolean;
-  colTargetEm: number[];
-  colAlignments: TableColumnAlign[];
-  tableVisualStyle: TableVisualStyleId;
-  metaKey: string;
-}
+const EDITOR_LINE_CALLBACKS: EditorLineRenderCallbacks = {
+  renderInline: renderInlineTokens,
+  renderCodeLine: renderCodeBlockLineTokens,
+  highlightPlain: highlightWordInPlainSegment,
+};
 
 interface EditorLineProps {
   line: string;
@@ -763,462 +790,34 @@ const MemoizedEditorLine = React.memo(
     const key = `L${lineIdx}`;
     const dimClass = dimmed ? 'md-focus-line md-focus-dimmed' : 'md-focus-line';
     const effectiveAnchorCol = pushAnchorCol === 0 ? -1 : pushAnchorCol;
-    let visualNode: React.ReactNode;
 
-    // 0. Fenced Code Block Delimiter: ``` or ```lang
-    if (codeLineRole === 'start' || codeLineRole === 'end') {
-      visualNode = (
-        <span
-          style={{ color: palette.code }}
-          className={`md-syntax-token ${
-            isLineActive ? 'md-syntax-active' : 'md-syntax-hidden'
-          }`}
-        >
-          {highlightWordInPlainSegment(line, undefined, key, effectiveAnchorCol)}
-        </span>
-      );
-    }
-    // 0b. Line Inside a Fenced Code Block
-    else if (codeLineRole === 'inner') {
-      visualNode = (
-        <span style={{ color: palette.text }}>
-          {renderCodeBlockLineTokens(
-            line,
-            palette,
-            key,
-            highlightWord,
-            effectiveAnchorCol
-          )}
-        </span>
-      );
-    }
-    // 1. Horizontal Rule: --- or ***
-    else if (/^\s*(?:---+|___+|\*\*\*+)\s*$/.test(line)) {
-      visualNode = (
-        <>
-          <span
-            style={{ color: palette.headingMarker }}
-            className={`md-hr-token ${!isLineActive ? 'md-hr-inactive' : ''}`}
-          >
-            {line}
-          </span>
-          <span
-            className={`md-hr-line-bar ${
-              !isLineActive ? 'opacity-100 scale-x-100' : 'opacity-0 scale-x-95'
-            }`}
-          />
-        </>
-      );
-    }
-    // 2. Special Global Rule pin line: 📌
-    else if (line.trimStart().startsWith('📌')) {
-      visualNode = (
-        <span style={{ color: palette.bracket }}>
-          {renderInlineTokens(
-            line,
-            palette,
-            key,
-            isLineActive,
-            liveMarkdown,
-            highlightWord,
-            false,
-            effectiveAnchorCol
-          )}
-        </span>
-      );
-    }
-    // 3. Heading: # , ## , ###
-    else if (/^(\s*#{1,6}\s+)(.*)$/.test(line)) {
-      const headingMatch = line.match(/^(\s*#{1,6}\s+)(.*)$/)!;
-      const pfxLen = headingMatch[1].length;
-      const bodyAnchor =
-        effectiveAnchorCol >= pfxLen
-          ? effectiveAnchorCol - pfxLen
-          : effectiveAnchorCol > 0
-          ? 0
-          : -1;
-      visualNode = (
-        <>
-          <span
-            style={{ color: palette.headingMarker }}
-            className={`md-heading-hash ${
-              isLineActive ? 'md-heading-hash-active' : 'md-heading-hash-inactive'
-            }`}
-          >
-            {headingMatch[1]}
-          </span>
-          <span style={{ color: palette.heading }} className="md-synthetic-bold">
-            {renderInlineTokens(
-              headingMatch[2],
-              palette,
-              key,
-              isLineActive,
-              liveMarkdown,
-              highlightWord,
-              false,
-              bodyAnchor
-            )}
-          </span>
-        </>
-      );
-    }
-    // 4. Comment line: // or ＃
-    else if (/^\s*(\/\/|＃)/.test(line)) {
-      visualNode = <span style={{ color: palette.comment }}>{line}</span>;
-    }
-    // 4b. Auto-Aligned Markdown Table Line: | col1 | col2 |
-    // Supports per-cell multi-line wrapping without horizontal or vertical overlap,
-    // plus column alignment (:---, :---:, ---:) and visual style presets!
-    else if (tableMeta) {
-      const firstPipeIdx = line.indexOf('|');
-      const lastPipeIdx = line.lastIndexOf('|');
-      const leadingIndent = line.slice(0, firstPipeIdx);
-      const trailingSpace = line.slice(lastPipeIdx + 1);
-      const innerRaw = line.slice(firstPipeIdx + 1, lastPipeIdx);
-      const rawCells = innerRaw.split('|');
-
-      const cellNodes: React.ReactNode[] = [];
-
-      rawCells.forEach((rawCell, cIdx) => {
-        const targetColEm = tableMeta.colTargetEm[cIdx] || 4.0;
-        const colAlign: TableColumnAlign = tableMeta.colAlignments[cIdx] || 'left';
-
-        cellNodes.push(
-          <React.Fragment key={`${key}-tc-${cIdx}`}>
-            <span
-              className={`md-table-cell-align ${
-                tableMeta.isHeader ? 'md-synthetic-bold' : ''
-              }`}
-              style={{
-                display: 'inline-block',
-                verticalAlign: 'top',
-                width: `${targetColEm.toFixed(2)}em`,
-                minWidth: `${targetColEm.toFixed(2)}em`,
-                maxWidth: `${targetColEm.toFixed(2)}em`,
-                paddingLeft: '0.28em',
-                paddingRight: '0.62em',
-                whiteSpace: 'pre-wrap',
-                overflowWrap: 'break-word',
-                wordBreak: 'break-word',
-                textAlign: tableMeta.isSeparator ? 'center' : colAlign,
-                color: tableMeta.isSeparator
-                  ? palette.comment
-                  : tableMeta.isHeader
-                  ? palette.heading
-                  : palette.text,
-                opacity: tableMeta.isSeparator && !isLineActive ? 0.42 : 1,
-              }}
-            >
-              {tableMeta.isSeparator
-                ? rawCell
-                : renderInlineTokens(
-                    rawCell,
-                    palette,
-                    `${key}-tc-${cIdx}`,
-                    isLineActive,
-                    liveMarkdown,
-                    highlightWord,
-                    true
-                  )}
-            </span>
-            <span
-              style={{
-                color: palette.headingMarker,
-                opacity:
-                  tableMeta.tableVisualStyle === 'bordered'
-                    ? isLineActive
-                      ? 0.78
-                      : 0.55
-                    : isLineActive
-                    ? 0.68
-                    : 0.32,
-              }}
-            >
-              |
-            </span>
-          </React.Fragment>
-        );
-      });
-
-      visualNode = (
-        <span
-          style={{
-            whiteSpace: 'nowrap',
-            display: 'inline-block',
-          }}
-        >
-          <span style={{ whiteSpace: 'pre' }}>{leadingIndent}</span>
-          <span
-            style={{
-              color: palette.headingMarker,
-              opacity:
-                tableMeta.tableVisualStyle === 'bordered'
-                  ? isLineActive
-                    ? 0.78
-                    : 0.55
-                  : isLineActive
-                  ? 0.68
-                  : 0.32,
-            }}
-          >
-            |
-          </span>
-          {cellNodes}
-          <span style={{ whiteSpace: 'pre' }}>{trailingSpace}</span>
-        </span>
-      );
-    }
-    // 5. Blockquote / Callout: > ... (Continuous full-height connected vertical bar across consecutive quote lines)
-    else if (quoteLineRole) {
-      const quoteMatch = line.match(/^(\s*)(>)(\s?)(.*)$/)!;
-      const pfxLen = quoteMatch[1].length + quoteMatch[2].length + quoteMatch[3].length;
-      const bodyAnchor =
-        effectiveAnchorCol >= pfxLen
-          ? effectiveAnchorCol - pfxLen
-          : effectiveAnchorCol > 0
-          ? 0
-          : -1;
-      const calloutTheme = calloutMeta ? CALLOUT_THEMES[calloutMeta.type] : null;
-      const calloutAccent = calloutTheme
-        ? darkMode
-          ? calloutTheme.accentDark
-          : calloutTheme.accentLight
-        : palette.quote;
-      visualNode = (
-        <>
-          <span>{quoteMatch[1]}</span>
-          <span
-            style={
-              {
-                color: calloutAccent,
-                '--quote-color': calloutAccent,
-              } as React.CSSProperties
-            }
-            className={`md-quote-token ${!isLineActive ? 'md-quote-inactive' : ''}`}
-          >
-            {quoteMatch[2]}
-          </span>
-          <span>{quoteMatch[3]}</span>
-          <span
-            className={calloutMeta?.isHeader ? 'md-synthetic-bold' : undefined}
-            style={{
-              color: calloutMeta?.isHeader ? calloutAccent : calloutMeta ? palette.text : palette.quote,
-              fontStyle:
-                !calloutMeta && quoteBlockStyle === 'editorial' && !isLineActive
-                  ? 'italic'
-                  : undefined,
-            }}
-          >
-            {renderInlineTokens(
-              quoteMatch[4],
-              palette,
-              key,
-              isLineActive,
-              liveMarkdown,
-              highlightWord,
-              false,
-              bodyAnchor
-            )}
-          </span>
-        </>
-      );
-    }
-    // 6. Interactive Checklist: - [ ] or - [x] with SVG Bracket-to-Checkbox Morph
-    else if (/^(\s*)([-*+]\s+\[([ xX])\]\s+)(.*)$/.test(line)) {
-      const taskMatch = line.match(/^(\s*)([-*+]\s+\[([ xX])\]\s+)(.*)$/)!;
-      const indent = taskMatch[1];
-      const rawMarker = taskMatch[2];
-      const isDone = taskMatch[3].toLowerCase() === 'x';
-      const taskText = taskMatch[4];
-      const accentColor = isDone ? palette.dialogue : palette.listMarker;
-      const pfxLen = indent.length + rawMarker.length;
-      const bodyAnchor =
-        effectiveAnchorCol >= pfxLen
-          ? effectiveAnchorCol - pfxLen
-          : effectiveAnchorCol > 0
-          ? 0
-          : -1;
-
-      visualNode = (
-        <>
-          <span>{indent}</span>
-          {/* SVG Checkbox that smoothly morphs open from [ ] when inactive and folds away when active */}
-          <span
-            className={`md-task-svg-wrap ${
-              isLineActive ? 'md-task-svg-collapsed' : 'md-task-svg-expanded'
-            }`}
-          >
-            <svg
-              viewBox="0 0 18 18"
-              className={`md-task-svg ${isDone ? 'is-done' : 'is-pending'}`}
-              style={{ '--task-accent': accentColor } as React.CSSProperties}
-            >
-              {/* Left bracket '[' morphing into left half of rounded checkbox */}
-              <path
-                className="md-task-box-left"
-                d="M 9 2.5 H 5.5 A 3 3 0 0 0 2.5 5.5 V 12.5 A 3 3 0 0 0 5.5 15.5 H 9"
-                fill="none"
-                strokeWidth="1.65"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-              {/* Right bracket ']' morphing into right half of rounded checkbox */}
-              <path
-                className="md-task-box-right"
-                d="M 9 2.5 H 12.5 A 3 3 0 0 1 15.5 5.5 V 12.5 A 3 3 0 0 1 12.5 15.5 H 9"
-                fill="none"
-                strokeWidth="1.65"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-              {/* Inner glow fill when checked */}
-              <rect
-                className="md-task-box-fill"
-                x="2.5"
-                y="2.5"
-                width="13"
-                height="13"
-                rx="3"
-              />
-              {/* Animated SVG checkmark path */}
-              <path
-                className="md-task-check"
-                d="M 5.3 9.2 L 7.8 11.7 L 12.8 6.3"
-                fill="none"
-                strokeWidth="1.95"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </span>
-          {/* Raw '- [ ] ' text: 1:1 full width when editing line, smoothly collapses to 0px when rendered */}
-          <span
-            style={{ color: accentColor }}
-            className={`md-syntax-token ${
-              isLineActive ? 'md-syntax-active' : 'md-syntax-hidden'
-            }`}
-          >
-            {rawMarker}
-          </span>
-          <span
-            style={{
-              color: isDone ? palette.doneTask : palette.text,
-              textDecoration: isDone ? 'line-through' : undefined,
-            }}
-          >
-            {isDone
-              ? highlightWordInPlainSegment(taskText, highlightWord, key, bodyAnchor)
-              : renderInlineTokens(
-                  taskText,
-                  palette,
-                  key,
-                  isLineActive,
-                  liveMarkdown,
-                  highlightWord,
-                  false,
-                  bodyAnchor
-                )}
-          </span>
-        </>
-      );
-    }
-    // 7. Unordered Bullet List: - , * , +
-    else if (/^(\s*)([-*+])(\s+)(.*)$/.test(line)) {
-      const bulletListMatch = line.match(/^(\s*)([-*+])(\s+)(.*)$/)!;
-      const pfxLen =
-        bulletListMatch[1].length + bulletListMatch[2].length + bulletListMatch[3].length;
-      const bodyAnchor =
-        effectiveAnchorCol >= pfxLen
-          ? effectiveAnchorCol - pfxLen
-          : effectiveAnchorCol > 0
-          ? 0
-          : -1;
-      visualNode = (
-        <>
-          <span>{bulletListMatch[1]}</span>
-          <span
-            style={
-              {
-                color: palette.listMarker,
-                '--bullet-color': palette.listMarker,
-              } as React.CSSProperties
-            }
-            className={`md-bullet-token ${!isLineActive ? 'md-bullet-inactive' : ''}`}
-          >
-            {bulletListMatch[2]}
-          </span>
-          <span>{bulletListMatch[3]}</span>
-          <span style={{ color: palette.text }}>
-            {renderInlineTokens(
-              bulletListMatch[4],
-              palette,
-              key,
-              isLineActive,
-              liveMarkdown,
-              highlightWord,
-              false,
-              bodyAnchor
-            )}
-          </span>
-        </>
-      );
-    }
-    // 8. Ordered or • List: 1. , 1) , 1、, •
-    else if (/^(\s*(?:•|\d+\.|\d+\)|\d+、)\s+)(.*)$/.test(line)) {
-      const listMatch = line.match(/^(\s*(?:•|\d+\.|\d+\)|\d+、)\s+)(.*)$/)!;
-      const pfxLen = listMatch[1].length;
-      const bodyAnchor =
-        effectiveAnchorCol >= pfxLen
-          ? effectiveAnchorCol - pfxLen
-          : effectiveAnchorCol > 0
-          ? 0
-          : -1;
-      visualNode = (
-        <>
-          <span style={{ color: palette.listMarker }}>{listMatch[1]}</span>
-          <span style={{ color: palette.text }}>
-            {renderInlineTokens(
-              listMatch[2],
-              palette,
-              key,
-              isLineActive,
-              liveMarkdown,
-              highlightWord,
-              false,
-              bodyAnchor
-            )}
-          </span>
-        </>
-      );
-    }
-    // 9. Standard Paragraph Line
-    else {
-      visualNode = (
-        <span style={{ color: palette.text }}>
-          {renderInlineTokens(
-            line,
-            palette,
-            key,
-            isLineActive,
-            liveMarkdown,
-            highlightWord,
-            false,
-            effectiveAnchorCol
-          )}
-        </span>
-      );
-    }
+    let visualNode: React.ReactNode = renderEditorLineVisual({
+      line,
+      keyPrefix: key,
+      isLineActive,
+      liveMarkdown,
+      palette,
+      highlightWord,
+      codeLineRole,
+      quoteLineRole,
+      quoteBlockStyle,
+      calloutMeta,
+      darkMode,
+      tableMeta,
+      effectiveAnchorCol,
+      callbacks: EDITOR_LINE_CALLBACKS,
+    });
 
     if (pushAnchorCol === 0 && line.length > 0) {
       visualNode = (
-        <>
-          <span
-            key={`${key}-push-anchor-0`}
-            data-push-anchor="true"
-            className="inline pointer-events-none select-none"
-          />
+        <span
+          key={`${key}-push-anchor-0`}
+          data-push-anchor="true"
+          data-push-anchor-full="true"
+          className="inline"
+        >
           {visualNode}
-        </>
+        </span>
       );
     }
 
@@ -1274,259 +873,43 @@ const MemoizedEditorLine = React.memo(
           codeLineRole ? 'editor-code-line-sync' : ''
         }`}
       >
-        {/* Code Block Top Fence Bar: Subtle language, line count, and interactive Copy button */}
-        {codeLineRole === 'start' && (
-          <div
-            aria-hidden="true"
-            style={{
-              left: codeCardLeft,
-              right: '-14px',
-              top: '2px',
-              bottom: '0px',
-              backgroundColor: codeBgColor,
-              borderTop: `1px solid ${borderColor}`,
-              borderLeft:
-                codeBlockStyle === 'minimal' ? 'none' : `1px solid ${borderColor}`,
-              borderRight:
-                codeBlockStyle === 'minimal' ? 'none' : `1px solid ${borderColor}`,
-              borderBottom: `1px dashed ${
-                darkMode ? 'rgba(255, 255, 255, 0.04)' : 'rgba(15, 23, 42, 0.045)'
-              }`,
-            }}
-            className={`pointer-events-none select-none absolute editor-code-card-sync ${
-              codeBlockStyle === 'minimal' ? '' : 'rounded-t-xl'
-            } flex items-center justify-between px-3.5 overflow-hidden`}
-          >
-            <div className="flex items-center gap-1.5">
-              {codeBlockStyle === 'terminal' && !isLineActive && (
-                <div className="flex items-center gap-1 mr-1">
-                  <span className="w-2 h-2 rounded-full bg-[#F28B82]/45" />
-                  <span className="w-2 h-2 rounded-full bg-[#FDD663]/45" />
-                  <span className="w-2 h-2 rounded-full bg-[#81C995]/45" />
-                </div>
-              )}
-              {!isLineActive && (
-                <span
-                  style={{ color: palette.aside }}
-                  className="font-editorial-mono text-[10px] tracking-wider uppercase opacity-45"
-                >
-                  {currentFenceLang || 'code'}
-                </span>
-              )}
-            </div>
-
-            <div
-              className={`flex items-center gap-2 font-editorial-mono text-[10px] transition-opacity duration-150 ${
-                isLineActive ? 'opacity-45' : 'opacity-70'
-              }`}
-            >
-              {isLineActive && currentFenceLang && (
-                <span
-                  style={{ color: palette.aside }}
-                  className="tracking-wider uppercase"
-                >
-                  {currentFenceLang}
-                </span>
-              )}
-              <span style={{ color: palette.comment }} className="tabular-nums">
-                {codeBlockLineCount} 行
-              </span>
-              <span
-                data-code-copy-start={codeBlockStartLine}
-                style={{ color: palette.heading }}
-                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] border transition-colors ${
-                  darkMode
-                    ? 'bg-white/[0.04] border-white/[0.07]'
-                    : 'bg-black/[0.035] border-black/[0.07]'
-                }`}
-              >
-                <Copy className="w-2.5 h-2.5" />
-                <span>复制</span>
-              </span>
-            </div>
-          </div>
-        )}
-
-        {codeLineRole === 'inner' && (
-          <div
-            aria-hidden="true"
-            style={{
-              left: codeCardLeft,
-              right: '-14px',
-              top: '0px',
-              bottom: '0px',
-              backgroundColor: isLineFocused
-                ? darkMode
-                  ? 'rgba(168, 199, 250, 0.065)'
-                  : 'rgba(11, 87, 208, 0.05)'
-                : codeBgColor,
-              borderLeft:
-                codeBlockStyle === 'minimal' ? 'none' : `1px solid ${borderColor}`,
-              borderRight:
-                codeBlockStyle === 'minimal' ? 'none' : `1px solid ${borderColor}`,
-            }}
-            className="pointer-events-none select-none absolute editor-code-card-sync"
+        {codeLineRole && (
+          <CodeBlockLineBackdrop
+            codeLineRole={codeLineRole}
+            codeBlockStyle={codeBlockStyle}
+            codeCardLeft={codeCardLeft}
+            codeBgColor={codeBgColor}
+            borderColor={borderColor}
+            darkMode={darkMode}
+            isLineActive={isLineActive}
+            isLineFocused={isLineFocused}
+            currentFenceLang={currentFenceLang}
+            codeBlockLineCount={codeBlockLineCount}
+            codeBlockStartLine={codeBlockStartLine}
+            palette={palette}
           />
         )}
 
-        {/* Code Block Bottom Fence Bar: Subtle closing border & corner finish */}
-        {codeLineRole === 'end' && (
-          <div
-            aria-hidden="true"
-            style={{
-              left: codeCardLeft,
-              right: '-14px',
-              top: '0px',
-              bottom: '2px',
-              backgroundColor: codeBgColor,
-              borderTop: `1px dashed ${
-                darkMode ? 'rgba(255, 255, 255, 0.035)' : 'rgba(15, 23, 42, 0.04)'
-              }`,
-              borderBottom: `1px solid ${borderColor}`,
-              borderLeft:
-                codeBlockStyle === 'minimal' ? 'none' : `1px solid ${borderColor}`,
-              borderRight:
-                codeBlockStyle === 'minimal' ? 'none' : `1px solid ${borderColor}`,
-            }}
-            className={`pointer-events-none select-none absolute editor-code-card-sync ${
-              codeBlockStyle === 'minimal' ? '' : 'rounded-b-xl'
-            } flex items-center justify-end px-3.5 overflow-hidden`}
-          >
-            <span
-              style={{ color: palette.comment }}
-              className={`font-editorial-mono text-[9px] tracking-widest uppercase transition-opacity duration-150 ${
-                isLineActive ? 'opacity-20' : 'opacity-35'
-              }`}
-            >
-              END · {currentFenceLang || 'CODE'}
-            </span>
-          </div>
-        )}
-
-        {/* Table Visual Style Row Backdrop (Minimal / Bordered / Striped) */}
         {tableMeta && (
-          <div
-            aria-hidden="true"
-            style={{
-              left: '-10px',
-              right: '-10px',
-              top: '0px',
-              bottom: '0px',
-              backgroundColor: tableMeta.isHeader
-                ? tableMeta.tableVisualStyle === 'minimal'
-                  ? 'transparent'
-                  : darkMode
-                  ? 'rgba(255, 255, 255, 0.035)'
-                  : 'rgba(15, 23, 42, 0.03)'
-                : tableMeta.tableVisualStyle === 'striped' &&
-                  !tableMeta.isSeparator &&
-                  tableMeta.rowIndexInTable % 2 === 1
-                ? darkMode
-                  ? 'rgba(255, 255, 255, 0.022)'
-                  : 'rgba(15, 23, 42, 0.02)'
-                : 'transparent',
-              borderTop:
-                tableMeta.tableVisualStyle === 'bordered' && tableMeta.isHeader
-                  ? `1px solid ${borderColor}`
-                  : undefined,
-              borderBottom:
-                tableMeta.tableVisualStyle === 'bordered' || tableMeta.isHeader
-                  ? `1px solid ${borderColor}`
-                  : undefined,
-              borderLeft:
-                tableMeta.tableVisualStyle === 'bordered'
-                  ? `1px solid ${borderColor}`
-                  : undefined,
-              borderRight:
-                tableMeta.tableVisualStyle === 'bordered'
-                  ? `1px solid ${borderColor}`
-                  : undefined,
-            }}
-            className={`pointer-events-none select-none absolute ${
-              tableMeta.tableVisualStyle === 'bordered' && tableMeta.isHeader
-                ? 'rounded-t-lg'
-                : ''
-            } ${
-              tableMeta.tableVisualStyle === 'bordered' && tableMeta.isLastRow
-                ? 'rounded-b-lg'
-                : ''
-            }`}
+          <TableRowBackdrop
+            tableMeta={tableMeta}
+            darkMode={darkMode}
+            borderColor={borderColor}
           />
         )}
 
-        {/* Continuous Full-Height Blockquote / Callout Vertical Line & Surface */}
-        {quoteLineRole && (() => {
-          const calloutTheme = calloutMeta ? CALLOUT_THEMES[calloutMeta.type] : null;
-          const accentColor = calloutTheme
-            ? darkMode
-              ? calloutTheme.accentDark
-              : calloutTheme.accentLight
-            : palette.quote;
-          const surfaceBg = calloutTheme
-            ? darkMode
-              ? calloutTheme.bgDark
-              : calloutTheme.bgLight
-            : quoteBlockStyle === 'editorial'
-            ? 'transparent'
-            : quoteBlockStyle === 'card'
-            ? darkMode
-              ? 'rgba(120, 217, 236, 0.055)'
-              : 'rgba(0, 99, 155, 0.045)'
-            : darkMode
-            ? 'rgba(120, 217, 236, 0.035)'
-            : 'rgba(0, 99, 155, 0.03)';
-          const calloutBorder = calloutTheme
-            ? darkMode
-              ? calloutTheme.borderDark
-              : calloutTheme.borderLight
-            : borderColor;
-          const useBoxBorders = Boolean(calloutTheme) || quoteBlockStyle === 'card';
-          return (
-            <div
-              aria-hidden="true"
-              data-editor-callout={calloutMeta?.type}
-              style={{
-                left: `calc(${(quoteIndentCols * 0.55).toFixed(2)}em - 6px)`,
-                right: '-12px',
-                top:
-                  quoteLineRole === 'start' || quoteLineRole === 'single'
-                    ? '2px'
-                    : '0px',
-                bottom:
-                  quoteLineRole === 'end' || quoteLineRole === 'single'
-                    ? '2px'
-                    : '0px',
-                backgroundColor: surfaceBg,
-                boxShadow:
-                  !calloutTheme && quoteBlockStyle === 'editorial'
-                    ? `inset 2px 0 0 0 ${accentColor}`
-                    : `inset 3px 0 0 0 ${accentColor}`,
-                borderTop:
-                  useBoxBorders &&
-                  (quoteLineRole === 'start' || quoteLineRole === 'single')
-                    ? `1px solid ${calloutBorder}`
-                    : undefined,
-                borderBottom:
-                  useBoxBorders &&
-                  (quoteLineRole === 'end' || quoteLineRole === 'single')
-                    ? `1px solid ${calloutBorder}`
-                    : undefined,
-                borderRight: useBoxBorders ? `1px solid ${calloutBorder}` : undefined,
-              }}
-              className={`pointer-events-none select-none absolute transition-opacity duration-150 ${
-                isLineActive ? 'opacity-60' : 'opacity-100'
-              } ${
-                quoteLineRole === 'single'
-                  ? 'rounded-r-lg rounded-l-[2px]'
-                  : quoteLineRole === 'start'
-                  ? 'rounded-tr-lg rounded-tl-[2px]'
-                  : quoteLineRole === 'end'
-                  ? 'rounded-br-lg rounded-bl-[2px]'
-                  : ''
-              }`}
-            />
-          );
-        })()}
+        {quoteLineRole && (
+          <QuoteLineBackdrop
+            quoteLineRole={quoteLineRole}
+            quoteIndentCols={quoteIndentCols}
+            quoteBlockStyle={quoteBlockStyle}
+            darkMode={darkMode}
+            isLineActive={isLineActive}
+            borderColor={borderColor}
+            palette={palette}
+            calloutMeta={calloutMeta}
+          />
+        )}
 
         {/* Heading Section Collapse Trigger in Left Gutter (Zero Glyph Shift!) */}
         {headingSection && headingSection.hiddenCount > 0 && (
@@ -1682,12 +1065,12 @@ export function computeDocumentBlockMeta(
     if (
       !hasAnyTaskLine &&
       lineStr.includes('[') &&
-      /^(\s*)([-*+]\s+\[[ xX]\]\s+)/.test(lineStr)
+      TASK_LIST_LINE_REGEX.test(lineStr)
     ) {
       hasAnyTaskLine = true;
     }
     if (lineStr.includes('```')) {
-      const fenceM = lineStr.match(/^(\s*```)([\w-]*)(\s*)$/);
+      const fenceM = lineStr.match(CODE_FENCE_LINE_REGEX);
       if (fenceM) {
         isFenceLineFlags[i] = true;
         if (!scanCode) {
@@ -1797,9 +1180,7 @@ export function computeDocumentBlockMeta(
 
         for (let r = startIdx; r <= endIdx; r++) {
           const lineStr = lines[r];
-          const firstP = lineStr.indexOf('|');
-          const lastP = lineStr.lastIndexOf('|');
-          const rawCells = lineStr.slice(firstP + 1, lastP).split('|');
+          const { leadingIndent, trailingSpace, rawCells } = parseRawMarkdownTableRow(lineStr);
           const trimmedCells = rawCells.map((c) => c.trim());
           const isSep = isMarkdownTableSeparatorCells(trimmedCells);
           if (isSep && colAlignments.length === 0) {
@@ -1813,7 +1194,7 @@ export function computeDocumentBlockMeta(
           }
 
           let rawLineEm: number;
-          if (isSep || firstP >= lastP) {
+          if (isSep || rawCells.length === 0) {
             rawLineEm = measureVisibleEmWidth(lineStr, false);
           } else {
             let cellsEm = 0;
@@ -1826,11 +1207,9 @@ export function computeDocumentBlockMeta(
               }
             }
             const prefixEm =
-              firstP > 0 ? measureVisibleEmWidth(lineStr.slice(0, firstP), false) : 0;
+              leadingIndent.length > 0 ? measureVisibleEmWidth(leadingIndent, false) : 0;
             const suffixEm =
-              lastP + 1 < lineStr.length
-                ? measureVisibleEmWidth(lineStr.slice(lastP + 1), false)
-                : 0;
+              trailingSpace.length > 0 ? measureVisibleEmWidth(trailingSpace, false) : 0;
             rawLineEm = prefixEm + (rawCells.length + 1) * PIPE_EM_WIDTH + cellsEm + suffixEm;
           }
           rowMetaList.push({ isSep, rawLineEm });
@@ -1977,7 +1356,7 @@ export function renderSemanticHighlightedDocument(
     if (idx < 0 || idx >= totalLines) return false;
     if (isFenceLineFlags[idx] || inCodeFlags[idx]) return false;
     const l = lines[idx];
-    return l.includes('>') && /^(\s*)(>)(\s?)(.*)$/.test(l);
+    return l.includes('>') && BLOCKQUOTE_LINE_REGEX.test(l);
   };
 
   const vStart = Math.max(0, Math.min(totalLines - 1, viewportStartLine));

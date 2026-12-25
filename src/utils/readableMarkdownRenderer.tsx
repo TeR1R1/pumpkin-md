@@ -1,11 +1,9 @@
 import React from 'react';
-import { motion } from 'motion/react';
 import {
   AlertTriangle,
   Check,
   ChevronDown,
   ChevronRight,
-  Copy,
   Info,
   Lightbulb,
   OctagonAlert,
@@ -18,12 +16,25 @@ import {
   QuoteBlockStyleId,
   TableColumnAlign,
 } from '../types/editor';
-import { MAC_SPRING } from '../constants/themes';
 import {
+  STATUS_BADGE_STYLES,
+  BOLD_LABEL_PREFIX_REGEX,
+  PLAIN_LABEL_PREFIX_REGEX,
+  INNER_PURE_CODE_REGEX,
+  INNER_NESTED_BOLD_REGEX,
+  CODE_FENCE_LINE_REGEX,
+  HR_LINE_REGEX,
+  HEADING_LINE_REGEX,
+  BLOCKQUOTE_LINE_REGEX,
+  TASK_LIST_LINE_REGEX,
+  READABLE_BULLET_LIST_LINE_REGEX,
+  ORDERED_LIST_LINE_REGEX,
+  tokenizeInlineMarkdown,
   isMarkdownTableLine,
   isMarkdownTableSeparatorCells,
   parseTableAlignmentCell,
-} from './textHelpers';
+  parseMarkdownTableRow,
+} from './markdownGrammar';
 import { renderCodeBlockLineTokens } from './semanticHighlightRenderer';
 import {
   CALLOUT_THEMES,
@@ -71,6 +82,8 @@ function renderCalloutIcon(type: CalloutType, color: string) {
   }
 }
 
+export { MacSwitch } from '../components/MacSwitch';
+
 // ============================================================================
 // Rich Editorial Live Markdown Renderer (For "联动 Gemini" & "M" Readable Mode)
 // Strips raw **, ==, `, #, -, > delimiters and renders true hanging-indent
@@ -90,16 +103,12 @@ export function renderRichInlineTokens(
 
   if (!skipLabelPrefix) {
     // Match either **标签**： (including **`code`**：) or plain 标签： at the start of a line/bullet
-    const boldLabelMatch = text.match(
-      /^(\s*\*\*([\u4e00-\u9fa5A-Za-z0-9_ /·.`-]{1,36})\*\*[：:])(.*)$/
-    );
-    const plainLabelMatch = !boldLabelMatch
-      ? text.match(/^(\s*[\u4e00-\u9fa5A-Za-z0-9_ -]{1,14}[：:])(.*)$/)
-      : null;
+    const boldLabelMatch = text.match(BOLD_LABEL_PREFIX_REGEX);
+    const plainLabelMatch = !boldLabelMatch ? text.match(PLAIN_LABEL_PREFIX_REGEX) : null;
 
     if (boldLabelMatch) {
       const innerLabel = boldLabelMatch[2];
-      const wrapsPureCode = /^`[^`\n]+`$/.test(innerLabel.trim());
+      const wrapsPureCode = INNER_PURE_CODE_REGEX.test(innerLabel.trim());
       prefixNode = (
         <span key={`${keyPrefix}-blbl`} className="mr-0.5">
           <span
@@ -131,255 +140,261 @@ export function renderRichInlineTokens(
     }
   }
 
-  const richTokenRegex =
-    /(\[(?:待解答|待执行|待推演)\])|(\[(?:已解答|已完成|已推演)\])|(`[^`\n]+`)|(!\[([^\]\n]*)\]\(([^)\n]+)\))|(\$\$([^\n$]+?)\$\$)|((?<!\$)\$(?!\s)([^$\n]+?)(?<!\s)\$(?!\$))|(\*\*(?:[^*\n]|\*(?!\*))+\*\*)|(==(?:[^=\n]|=(?!=))+==)|(~~(?:[^~\n]|~(?!~))+~~)|(\*[^*\s][^*\n]*\*)|(\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\))|(“[^”\n]*”|"[^"\n]*"|「[^」\n]*」|『[^』\n]*』)|(《[^》\n]*》|【[^】\n]*】|\[[^\]\n]*\])|(（[^）\n]*）|\([^)\n]*\))|(https?:\/\/[^\s)]+)|((?:^|\s)[#@][\u4e00-\u9fa5A-Za-z0-9_-]+)|(\b\d+(?:\.\d+)?%?\b)/g;
-
+  const tokens = tokenizeInlineMarkdown(remaining);
   const parts: React.ReactNode[] = [];
   if (prefixNode) parts.push(prefixNode);
 
   let lastIndex = 0;
-  let match: RegExpExecArray | null;
-  let idx = 0;
 
-  while ((match = richTokenRegex.exec(remaining)) !== null) {
-    if (match.index > lastIndex) {
-      parts.push(remaining.slice(lastIndex, match.index));
+  for (let idx = 0; idx < tokens.length; idx++) {
+    const token = tokens[idx];
+    if (token.index > lastIndex) {
+      parts.push(remaining.slice(lastIndex, token.index));
     }
-    const full = match[0];
-    const k = `${keyPrefix}-rt-${idx++}`;
+    const full = token.raw;
+    const k = `${keyPrefix}-rt-${idx}`;
 
-    if (match[1]) {
-      parts.push(
-        <span
-          key={k}
-          className="px-1.5 py-0.5 rounded-md font-editorial-mono text-[0.88em]"
-          style={{
-            color: '#FDD663',
-            backgroundColor: 'rgba(253, 214, 99, 0.16)',
-          }}
-        >
-          {full}
-        </span>
-      );
-    } else if (match[2]) {
-      parts.push(
-        <span
-          key={k}
-          className="px-1.5 py-0.5 rounded-md font-editorial-mono text-[0.88em]"
-          style={{
-            color: '#81C995',
-            backgroundColor: 'rgba(129, 201, 149, 0.15)',
-          }}
-        >
-          {full}
-        </span>
-      );
-    } else if (match[3]) {
-      // Inline code `code` -> clean pill without backticks (also strips inner ** if any)
-      const rawCodeInner = full.slice(1, -1);
-      const isBoldCode = /^\*\*[^*\n]+\*\*$/.test(rawCodeInner);
-      const codeInner = isBoldCode ? rawCodeInner.slice(2, -2) : rawCodeInner;
-      parts.push(
-        <code
-          key={k}
-          className={`font-editorial-mono text-[0.9em] px-1.5 py-0.5 mx-0.5 rounded-md ${
-            isBoldCode ? 'font-semibold' : ''
-          }`}
-          style={{
-            color: palette.code,
-            backgroundColor: palette.codeBg,
-          }}
-        >
-          {codeInner}
-        </code>
-      );
-    } else if (match[4]) {
-      // Markdown image ![alt](url)
-      const imgAlt = match[5] || '';
-      const imgUrl = match[6] || '';
-      parts.push(
-        <SafeImagePreview
-          key={k}
-          alt={imgAlt}
-          rawUrl={imgUrl}
-          docPath={inlineCtx?.docPath}
-          darkMode={inlineCtx?.darkMode ?? true}
-          onOpenLightbox={inlineCtx?.onImageClick}
-        />
-      );
-    } else if (match[7]) {
-      // Single-line display math $$expr$$
-      parts.push(
-        <LazyMathRenderer
-          key={k}
-          expr={match[8]}
-          displayMode
-          darkMode={inlineCtx?.darkMode ?? true}
-        />
-      );
-    } else if (match[9]) {
-      // Inline math $expr$
-      parts.push(
-        <LazyMathRenderer
-          key={k}
-          expr={match[10]}
-          displayMode={false}
-          darkMode={inlineCtx?.darkMode ?? true}
-        />
-      );
-    } else if (match[11]) {
-      // Bold **text** -> clean luminous bold pill without asterisks (supports nested `code`!)
-      const boldInner = full.slice(2, -2);
-      const wrapsPureCode = /^`[^`\n]+`$/.test(boldInner.trim());
-      parts.push(
-        <span
-          key={k}
-          className={
-            wrapsPureCode
-              ? 'font-semibold'
-              : 'font-semibold px-1.5 py-0.5 mx-0.5 rounded-md'
-          }
-          style={
-            wrapsPureCode
-              ? undefined
-              : {
-                  color: palette.emphasis,
-                  backgroundColor: palette.emphasisBg,
-                }
-          }
-        >
-          {renderRichInlineTokens(boldInner, palette, `${k}-in`, true, inlineCtx)}
-        </span>
-      );
-    } else if (match[12]) {
-      // Highlight ==text== -> warm highlight badge without ==
-      const hlInner = full.slice(2, -2);
-      parts.push(
-        <span
-          key={k}
-          className="font-medium px-1.5 py-0.5 mx-0.5 rounded-md"
-          style={{
-            color: palette.emphasis,
-            backgroundColor: palette.emphasisBg,
-            boxShadow: `inset 0 -1.5px 0 0 ${palette.emphasis}`,
-          }}
-        >
-          {renderRichInlineTokens(hlInner, palette, `${k}-hl`, true, inlineCtx)}
-        </span>
-      );
-    } else if (match[13]) {
-      // Strikethrough ~~text~~
-      const stInner = full.slice(2, -2);
-      parts.push(
-        <span
-          key={k}
-          className="line-through opacity-75"
-          style={{ color: palette.doneTask }}
-        >
-          {renderRichInlineTokens(stInner, palette, `${k}-st`, true, inlineCtx)}
-        </span>
-      );
-    } else if (match[14]) {
-      // Italic *text*
-      const itInner = full.slice(1, -1);
-      parts.push(
-        <span key={k} className="italic" style={{ color: palette.quote }}>
-          {renderRichInlineTokens(itInner, palette, `${k}-it`, true, inlineCtx)}
-        </span>
-      );
-    } else if (match[15]) {
-      // Markdown link [label](url)
-      const linkLabel = match[16];
-      const linkUrl = match[17];
-      parts.push(
-        <a
-          key={k}
-          href={linkUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          style={{ color: palette.url }}
-          className="underline underline-offset-4 hover:opacity-80 transition-opacity"
-        >
-          {renderRichInlineTokens(linkLabel, palette, `${k}-lnk`, true, inlineCtx)}
-        </a>
-      );
-    } else if (match[18]) {
-      parts.push(
-        <span key={k} style={{ color: palette.dialogue }}>
-          {full}
-        </span>
-      );
-    } else if (match[19]) {
-      parts.push(
-        <span key={k} style={{ color: palette.bracket }}>
-          {full}
-        </span>
-      );
-    } else if (match[20]) {
-      parts.push(
-        <span key={k} style={{ color: palette.aside }}>
-          {full}
-        </span>
-      );
-    } else if (match[21]) {
-      parts.push(
-        <a
-          key={k}
-          href={full}
-          target="_blank"
-          rel="noopener noreferrer"
-          style={{ color: palette.url }}
-          className="underline underline-offset-4 hover:opacity-80"
-        >
-          {full}
-        </a>
-      );
-    } else if (match[22]) {
-      const leadingWs = full.match(/^\s*/)?.[0] || '';
-      const tokenBody = full.slice(leadingWs.length);
-      const isInteractiveHashTag =
-        tokenBody.startsWith('#') &&
-        !/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(tokenBody);
-      if (isInteractiveHashTag && inlineCtx?.onTagClick) {
+    switch (token.type) {
+      case 'pendingStatus':
         parts.push(
-          <React.Fragment key={k}>
-            {leadingWs}
-            <button
-              type="button"
-              data-rich-tag={tokenBody}
-              onClick={(e) => {
-                e.stopPropagation();
-                inlineCtx.onTagClick?.(tokenBody);
-              }}
-              style={{ color: palette.label }}
-              className={`inline-flex items-center px-2 py-0.5 rounded-full text-[0.78em] leading-snug font-medium align-baseline transition-colors cursor-pointer ${
-                inlineCtx.darkMode !== false
-                  ? 'bg-white/[0.06] hover:bg-[#A8C7FA]/20'
-                  : 'bg-black/[0.05] hover:bg-[#D3E3FD]'
-              }`}
-            >
-              {tokenBody}
-            </button>
-          </React.Fragment>
-        );
-      } else {
-        parts.push(
-          <span key={k} style={{ color: palette.label }}>
+          <span
+            key={k}
+            className="px-1.5 py-0.5 rounded-md font-editorial-mono text-[0.88em]"
+            style={STATUS_BADGE_STYLES.pending}
+          >
             {full}
           </span>
         );
+        break;
+      case 'doneStatus':
+        parts.push(
+          <span
+            key={k}
+            className="px-1.5 py-0.5 rounded-md font-editorial-mono text-[0.88em]"
+            style={STATUS_BADGE_STYLES.done}
+          >
+            {full}
+          </span>
+        );
+        break;
+      case 'code': {
+        // Inline code `code` -> clean pill without backticks (also strips inner ** if any)
+        const rawCodeInner = full.slice(1, -1);
+        const isBoldCode = INNER_NESTED_BOLD_REGEX.test(rawCodeInner);
+        const codeInner = isBoldCode ? rawCodeInner.slice(2, -2) : rawCodeInner;
+        parts.push(
+          <code
+            key={k}
+            className={`font-editorial-mono text-[0.9em] px-1.5 py-0.5 mx-0.5 rounded-md ${
+              isBoldCode ? 'font-semibold' : ''
+            }`}
+            style={{
+              color: palette.code,
+              backgroundColor: palette.codeBg,
+            }}
+          >
+            {codeInner}
+          </code>
+        );
+        break;
       }
-    } else if (match[23]) {
-      parts.push(
-        <span key={k} style={{ color: palette.number }}>
-          {full}
-        </span>
-      );
-    } else {
-      parts.push(full);
+      case 'image':
+        parts.push(
+          <SafeImagePreview
+            key={k}
+            alt={token.imageAlt || ''}
+            rawUrl={token.imageUrl || ''}
+            docPath={inlineCtx?.docPath}
+            darkMode={inlineCtx?.darkMode ?? true}
+            onOpenLightbox={inlineCtx?.onImageClick}
+          />
+        );
+        break;
+      case 'displayMath':
+        parts.push(
+          <LazyMathRenderer
+            key={k}
+            expr={token.mathExpr || ''}
+            displayMode
+            darkMode={inlineCtx?.darkMode ?? true}
+          />
+        );
+        break;
+      case 'inlineMath':
+        parts.push(
+          <LazyMathRenderer
+            key={k}
+            expr={token.mathExpr || ''}
+            displayMode={false}
+            darkMode={inlineCtx?.darkMode ?? true}
+          />
+        );
+        break;
+      case 'bold': {
+        // Bold **text** -> clean luminous bold pill without asterisks (supports nested `code`!)
+        const boldInner = full.slice(2, -2);
+        const wrapsPureCode = INNER_PURE_CODE_REGEX.test(boldInner.trim());
+        parts.push(
+          <span
+            key={k}
+            className={
+              wrapsPureCode
+                ? 'font-semibold'
+                : 'font-semibold px-1.5 py-0.5 mx-0.5 rounded-md'
+            }
+            style={
+              wrapsPureCode
+                ? undefined
+                : {
+                    color: palette.emphasis,
+                    backgroundColor: palette.emphasisBg,
+                  }
+            }
+          >
+            {renderRichInlineTokens(boldInner, palette, `${k}-in`, true, inlineCtx)}
+          </span>
+        );
+        break;
+      }
+      case 'highlight': {
+        // Highlight ==text== -> warm highlight badge without ==
+        const hlInner = full.slice(2, -2);
+        parts.push(
+          <span
+            key={k}
+            className="font-medium px-1.5 py-0.5 mx-0.5 rounded-md"
+            style={{
+              color: palette.emphasis,
+              backgroundColor: palette.emphasisBg,
+              boxShadow: `inset 0 -1.5px 0 0 ${palette.emphasis}`,
+            }}
+          >
+            {renderRichInlineTokens(hlInner, palette, `${k}-hl`, true, inlineCtx)}
+          </span>
+        );
+        break;
+      }
+      case 'strikethrough': {
+        // Strikethrough ~~text~~
+        const stInner = full.slice(2, -2);
+        parts.push(
+          <span
+            key={k}
+            className="line-through opacity-75"
+            style={{ color: palette.doneTask }}
+          >
+            {renderRichInlineTokens(stInner, palette, `${k}-st`, true, inlineCtx)}
+          </span>
+        );
+        break;
+      }
+      case 'italic': {
+        // Italic *text*
+        const itInner = full.slice(1, -1);
+        parts.push(
+          <span key={k} className="italic" style={{ color: palette.quote }}>
+            {renderRichInlineTokens(itInner, palette, `${k}-it`, true, inlineCtx)}
+          </span>
+        );
+        break;
+      }
+      case 'link':
+        // Markdown link [label](url)
+        parts.push(
+          <a
+            key={k}
+            href={token.linkUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{ color: palette.url }}
+            className="underline underline-offset-4 hover:opacity-80 transition-opacity"
+          >
+            {renderRichInlineTokens(token.linkLabel || '', palette, `${k}-lnk`, true, inlineCtx)}
+          </a>
+        );
+        break;
+      case 'dialogue':
+        parts.push(
+          <span key={k} style={{ color: palette.dialogue }}>
+            {full}
+          </span>
+        );
+        break;
+      case 'bracket':
+        parts.push(
+          <span key={k} style={{ color: palette.bracket }}>
+            {full}
+          </span>
+        );
+        break;
+      case 'aside':
+        parts.push(
+          <span key={k} style={{ color: palette.aside }}>
+            {full}
+          </span>
+        );
+        break;
+      case 'url':
+        parts.push(
+          <a
+            key={k}
+            href={full}
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{ color: palette.url }}
+            className="underline underline-offset-4 hover:opacity-80"
+          >
+            {full}
+          </a>
+        );
+        break;
+      case 'tag': {
+        const leadingWs = full.match(/^\s*/)?.[0] || '';
+        const tokenBody = full.slice(leadingWs.length);
+        const isInteractiveHashTag =
+          tokenBody.startsWith('#') &&
+          !/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(tokenBody);
+        if (isInteractiveHashTag && inlineCtx?.onTagClick) {
+          parts.push(
+            <React.Fragment key={k}>
+              {leadingWs}
+              <button
+                type="button"
+                data-rich-tag={tokenBody}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  inlineCtx.onTagClick?.(tokenBody);
+                }}
+                style={{ color: palette.label }}
+                className={`inline-flex items-center px-2 py-0.5 rounded-full text-[0.78em] leading-snug font-medium align-baseline transition-colors cursor-pointer ${
+                  inlineCtx.darkMode !== false
+                    ? 'bg-white/[0.06] hover:bg-[#A8C7FA]/20'
+                    : 'bg-black/[0.05] hover:bg-[#D3E3FD]'
+                }`}
+              >
+                {tokenBody}
+              </button>
+            </React.Fragment>
+          );
+        } else {
+          parts.push(
+            <span key={k} style={{ color: palette.label }}>
+              {full}
+            </span>
+          );
+        }
+        break;
+      }
+      case 'number':
+        parts.push(
+          <span key={k} style={{ color: palette.number }}>
+            {full}
+          </span>
+        );
+        break;
     }
 
-    lastIndex = richTokenRegex.lastIndex;
+    lastIndex = token.endIndex;
   }
 
   if (lastIndex < remaining.length) {
@@ -488,9 +503,9 @@ export function renderRichLiveMarkdown(
     }
 
     // 1. Fenced Code Block ```lang ... ``` (True Monospace & ASCII Tree Diagram Alignment!)
-    const fenceMatch = trimmed.match(/^```([\w-]*)$/);
+    const fenceMatch = trimmed.match(CODE_FENCE_LINE_REGEX);
     if (fenceMatch) {
-      const lang = fenceMatch[1] || '';
+      const lang = fenceMatch[2] || '';
       const codeLines: string[] = [];
       i++;
       while (i < lines.length && !lines[i].trim().startsWith('```')) {
@@ -559,9 +574,9 @@ export function renderRichLiveMarkdown(
     }
 
     // 1b. Markdown Table Block: | col1 | col2 |
-    if (/^\|.+\|$/.test(trimmed)) {
+    if (isMarkdownTableLine(trimmed)) {
       const tableLines: string[] = [];
-      while (i <= vEnd && /^\|.+\|$/.test(lines[i].trim())) {
+      while (i <= vEnd && isMarkdownTableLine(lines[i])) {
         tableLines.push(lines[i].trim());
         i++;
       }
@@ -570,10 +585,7 @@ export function renderRichLiveMarkdown(
       const rows: string[][] = [];
 
       for (const tl of tableLines) {
-        const rawCells = tl
-          .slice(1, -1)
-          .split('|')
-          .map((cell) => cell.trim());
+        const { cells: rawCells } = parseMarkdownTableRow(tl);
         if (isMarkdownTableSeparatorCells(rawCells)) {
           if (colAligns.length === 0) {
             colAligns = rawCells.map(parseTableAlignmentCell);
@@ -691,7 +703,7 @@ export function renderRichLiveMarkdown(
     }
 
     // 3. Horizontal Rule: --- or ***
-    if (/^(?:---+|___+|\*\*\*+)$/.test(trimmed)) {
+    if (HR_LINE_REGEX.test(trimmed)) {
       elements.push(
         <div
           key={key}
@@ -707,10 +719,10 @@ export function renderRichLiveMarkdown(
     }
 
     // 4. Heading: # , ## , ### , #### (With Optional Section Collapse Toggle)
-    const headingMatch = line.match(/^\s*(#{1,6})\s+(.+)$/);
-    if (headingMatch) {
+    const headingMatch = line.match(HEADING_LINE_REGEX);
+    if (headingMatch && headingMatch[3].length > 0) {
       const headingLineIdx = i;
-      const level = headingMatch[1].length;
+      const level = headingMatch[2].length;
       const sectionInfo = headingSections?.get(headingLineIdx);
       const canCollapse = Boolean(
         options?.onToggleHeadingCollapse && sectionInfo && sectionInfo.hiddenCount > 0
@@ -783,7 +795,7 @@ export function renderRichLiveMarkdown(
             />
           )}
           <span className="min-w-0">
-            {renderRichInlineTokens(headingMatch[2], palette, key, true, inlineCtx)}
+            {renderRichInlineTokens(headingMatch[3], palette, key, true, inlineCtx)}
           </span>
           {isCollapsed && sectionInfo && (
             <button
@@ -808,12 +820,12 @@ export function renderRichLiveMarkdown(
     }
 
     // 5. Blockquote / Callout: > ... (Detects > [!NOTE|TIP|WARNING|IMPORTANT|CAUTION] Callout cards!)
-    const quoteMatch = line.match(/^\s*>\s?(.*)$/);
+    const quoteMatch = line.match(BLOCKQUOTE_LINE_REGEX);
     if (quoteMatch) {
       const quoteLines: { text: string; lineNum: number }[] = [];
-      while (i <= vEnd && !hiddenLineSet?.has(i) && /^\s*>\s?(.*)$/.test(lines[i])) {
-        const qm = lines[i].match(/^\s*>\s?(.*)$/)!;
-        quoteLines.push({ text: qm[1], lineNum: i + 1 });
+      while (i <= vEnd && !hiddenLineSet?.has(i) && BLOCKQUOTE_LINE_REGEX.test(lines[i])) {
+        const qm = lines[i].match(BLOCKQUOTE_LINE_REGEX)!;
+        quoteLines.push({ text: qm[4], lineNum: i + 1 });
         i++;
       }
       const calloutHeader = quoteLines.length > 0 ? parseCalloutHeaderText(quoteLines[0].text) : null;
@@ -915,10 +927,10 @@ export function renderRichLiveMarkdown(
     }
 
     // 6. Interactive Checklist: - [ ] or - [x]
-    const taskMatch = line.match(/^(\s*)[-*+]\s+\[([ xX])\]\s+(.*)$/);
+    const taskMatch = line.match(TASK_LIST_LINE_REGEX);
     if (taskMatch) {
       const indentLevel = Math.floor(taskMatch[1].length / 2);
-      const isDone = taskMatch[2].toLowerCase() === 'x';
+      const isDone = taskMatch[3].toLowerCase() === 'x';
       const lineIndexCopy = i;
       elements.push(
         <div
@@ -947,7 +959,7 @@ export function renderRichLiveMarkdown(
             }}
             className="flex-1 min-w-0 break-words"
           >
-            {isDone ? taskMatch[3] : renderRichInlineTokens(taskMatch[3], palette, key, false, inlineCtx)}
+            {isDone ? taskMatch[4] : renderRichInlineTokens(taskMatch[4], palette, key, false, inlineCtx)}
           </div>
         </div>
       );
@@ -956,7 +968,7 @@ export function renderRichLiveMarkdown(
     }
 
     // 7. Unordered Bullet List: - , * , + , • (True Hanging Indent!)
-    const bulletMatch = line.match(/^(\s*)(?:[-*+•])\s+(.*)$/);
+    const bulletMatch = line.match(READABLE_BULLET_LIST_LINE_REGEX);
     if (bulletMatch) {
       const indentLevel = Math.floor(bulletMatch[1].length / 2);
       elements.push(
@@ -984,7 +996,7 @@ export function renderRichLiveMarkdown(
     }
 
     // 8. Ordered List: 1. , 2) , 1、 (True Hanging Indent!)
-    const orderedMatch = line.match(/^(\s*)(\d+(?:\.|\)|、))\s+(.*)$/);
+    const orderedMatch = line.match(ORDERED_LIST_LINE_REGEX);
     if (orderedMatch) {
       const indentLevel = Math.floor(orderedMatch[1].length / 2);
       elements.push(
@@ -1003,7 +1015,7 @@ export function renderRichLiveMarkdown(
             {orderedMatch[2]}
           </span>
           <div style={{ color: palette.text }} className="flex-1 min-w-0 break-words">
-            {renderRichInlineTokens(orderedMatch[3], palette, key, false, inlineCtx)}
+            {renderRichInlineTokens(orderedMatch[4], palette, key, false, inlineCtx)}
           </div>
         </div>
       );
@@ -1037,46 +1049,4 @@ export function renderRichLiveMarkdown(
   }
 
   return elements;
-}
-
-export function MacSwitch({
-  checked,
-  onChange,
-  darkMode,
-  transition = MAC_SPRING,
-}: {
-  checked: boolean;
-  onChange: () => void;
-  darkMode: boolean;
-  transition?: any;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      onClick={onChange}
-      className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full p-0.5 transition-colors duration-100 ${
-        checked
-          ? darkMode
-            ? 'bg-[#A8C7FA]'
-            : 'bg-[#0B57D0]'
-          : darkMode
-          ? 'bg-white/15'
-          : 'bg-black/15'
-      }`}
-    >
-      <motion.span
-        layout
-        transition={transition}
-        className={`h-4 w-4 rounded-full shadow-xs ${
-          checked
-            ? darkMode
-              ? 'ml-auto bg-[#062E6F]'
-              : 'ml-auto bg-white'
-            : 'ml-0 bg-white'
-        }`}
-      />
-    </button>
-  );
 }

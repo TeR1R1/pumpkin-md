@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
-import { motion } from 'motion/react';
+import { motion, AnimatePresence } from 'motion/react';
+import { useMotionConfig } from '../../contexts/MotionConfigContext';
 import {
   SlidersHorizontal,
   Search,
@@ -26,7 +27,9 @@ import { PinContextMenuPortal } from './PinContextMenuPortal';
  * - Borderless tonal layout per 约束.md
  * - Entrance and exit animations on right-click context menu
  */
-export function MaximizedSettingsView(props: SettingsSharedProps) {
+export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
+  props: SettingsSharedProps
+) {
   const {
     prefs,
     setSettingsMaximized,
@@ -35,9 +38,18 @@ export function MaximizedSettingsView(props: SettingsSharedProps) {
     togglePinQuickSetting,
     showToast,
     pageTransitionVariants,
-    uiSpring,
-    uiPopoverTransition,
+    uiSpring: uiSpringProp,
+    uiPopoverTransition: uiPopoverTransitionProp,
   } = props;
+  const {
+    uiSpring: ctxUiSpring,
+    uiPopoverTransition: ctxPopoverTransition,
+    reducedMotion,
+  } = useMotionConfig();
+  const uiSpring = reducedMotion ? ctxUiSpring : uiSpringProp ?? ctxUiSpring;
+  const uiPopoverTransition = reducedMotion
+    ? ctxPopoverTransition
+    : uiPopoverTransitionProp ?? ctxPopoverTransition;
 
   const darkMode = prefs.appearance.darkMode;
 
@@ -229,7 +241,7 @@ export function MaximizedSettingsView(props: SettingsSharedProps) {
                   >
                     {active && (
                       <motion.div
-                        layoutId="maximizedSettingsCategoryPill"
+                        layoutId={reducedMotion ? undefined : 'maximizedSettingsCategoryPill'}
                         transition={uiSpring}
                         className={`absolute inset-0 rounded-xl ${
                           darkMode ? 'bg-white/[0.08]' : 'bg-white shadow-2xs'
@@ -269,104 +281,158 @@ export function MaximizedSettingsView(props: SettingsSharedProps) {
 
           {/* Right Multi-Column Waterfall Masonry Grid */}
           <div className="flex-1 overflow-y-auto p-5">
-            {filteredCards.length === 0 ? (
-              <div className="h-64 flex flex-col items-center justify-center text-center space-y-2">
-                <Search className="w-6 h-6 text-[#8E918F]/50" />
-                <div className="text-xs font-medium text-[#8E918F]">
-                  未找到「{searchQuery}」
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchQuery('');
-                    setActiveCategory('all');
-                  }}
-                  className="px-3 py-1 rounded-xl text-xs bg-white/[0.06] hover:bg-white/[0.12] text-[#A8C7FA] cursor-pointer"
+            <AnimatePresence mode="wait" initial={false}>
+              {filteredCards.length === 0 ? (
+                <motion.div
+                  key="settings-empty-state"
+                  initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.98 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -4, scale: 0.98 }}
+                  transition={uiPopoverTransition}
+                  className="h-64 flex flex-col items-center justify-center text-center space-y-2"
                 >
-                  清除筛选
-                </button>
-              </div>
-            ) : (
-              <div className="columns-1 lg:columns-2 2xl:columns-3 gap-4 space-y-4">
-                {filteredCards.map((card) => {
-                  const isCardPinned = pinnedQuickSettingIds.includes(card.id);
-                  return (
-                    <div
-                      key={card.id}
-                      onContextMenu={(e) => handleCardContextMenu(e, card)}
-                      className={`break-inside-avoid rounded-2xl p-4 transition-colors ${
-                        card.isExperimental
-                          ? darkMode
-                            ? 'bg-[#D7AEFB]/[0.05] hover:bg-[#D7AEFB]/[0.07]'
-                            : 'bg-purple-50/70 hover:bg-purple-50'
-                          : darkMode
-                          ? 'bg-white/[0.03] hover:bg-white/[0.045]'
-                          : 'bg-[#F4F7FC] hover:bg-[#EEF3FA]'
-                      }`}
-                    >
-                      {/* Card Header (Borderless) */}
-                      <div className="flex items-start justify-between gap-2 mb-3">
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            {card.icon}
-                            <span className="text-xs font-semibold tracking-wide">
-                              {card.title}
-                            </span>
-                            {isCardPinned && (
-                              <span
-                                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-medium ${
-                                  darkMode
-                                    ? 'bg-[#A8C7FA]/15 text-[#A8C7FA]'
-                                    : 'bg-[#D3E3FD] text-[#0B57D0]'
-                                }`}
-                              >
-                                <Pin className="w-2.5 h-2.5" />
-                                <span>已固定</span>
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-[10px] text-[#8E918F] mt-0.5">
-                            {card.subtitle}
-                          </div>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            togglePinQuickSetting(card.id);
-                            showToast(
-                              isCardPinned
-                                ? `已取消固定「${card.title}」`
-                                : `已固定「${card.title}」`
-                            );
+                  <Search className="w-6 h-6 text-[#8E918F]/50" />
+                  <div className="text-xs font-medium text-[#8E918F]">
+                    未找到「{searchQuery}」
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setActiveCategory('all');
+                    }}
+                    className={`px-3 py-1 rounded-xl text-xs cursor-pointer transition-colors ${
+                      darkMode
+                        ? 'bg-white/[0.06] hover:bg-white/[0.12] text-[#A8C7FA]'
+                        : 'bg-black/[0.05] hover:bg-black/[0.09] text-[#0B57D0]'
+                    }`}
+                  >
+                    清除筛选
+                  </button>
+                </motion.div>
+              ) : (
+                <motion.div
+                  key="settings-masonry-grid"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={uiPopoverTransition}
+                  className="columns-1 lg:columns-2 2xl:columns-3 gap-4 space-y-4"
+                >
+                  <AnimatePresence initial={false}>
+                    {filteredCards.map((card, index) => {
+                      const isCardPinned = pinnedQuickSettingIds.includes(card.id);
+                      const staggerDelay = reducedMotion
+                        ? 0
+                        : Math.min(index, 8) * 0.022;
+                      return (
+                        <motion.div
+                          key={card.id}
+                          initial={
+                            reducedMotion
+                              ? { opacity: 0 }
+                              : { opacity: 0, y: 8, scale: 0.985 }
+                          }
+                          animate={{
+                            opacity: 1,
+                            y: 0,
+                            scale: 1,
+                            transition: reducedMotion
+                              ? uiPopoverTransition
+                              : {
+                                  ...uiPopoverTransition,
+                                  delay: staggerDelay,
+                                },
                           }}
-                          title={isCardPinned ? '取消固定卡片' : '固定卡片至快捷设置'}
-                          className={`p-1.5 rounded-xl text-[10px] transition-colors cursor-pointer shrink-0 ${
-                            isCardPinned
+                          exit={{
+                            opacity: 0,
+                            y: reducedMotion ? 0 : -4,
+                            scale: reducedMotion ? 1 : 0.985,
+                            transition: reducedMotion
+                              ? uiPopoverTransition
+                              : {
+                                  type: 'tween',
+                                  ease: [0.16, 1, 0.3, 1],
+                                  duration: 0.1,
+                                  delay: 0,
+                                },
+                          }}
+                          onContextMenu={(e) => handleCardContextMenu(e, card)}
+                          className={`break-inside-avoid rounded-2xl p-4 transition-colors will-change-transform ${
+                            card.isExperimental
                               ? darkMode
-                                ? 'bg-[#A8C7FA]/20 text-[#A8C7FA]'
-                                : 'bg-[#D3E3FD] text-[#0B57D0]'
+                                ? 'bg-[#D7AEFB]/[0.05] hover:bg-[#D7AEFB]/[0.07]'
+                                : 'bg-purple-50/70 hover:bg-purple-50'
                               : darkMode
-                              ? 'text-[#8E918F] hover:bg-white/[0.08] hover:text-[#E3E3E3]'
-                              : 'text-[#5F6368] hover:bg-black/[0.06] hover:text-[#1F1F1F]'
+                              ? 'bg-white/[0.03] hover:bg-white/[0.045]'
+                              : 'bg-[#F4F7FC] hover:bg-[#EEF3FA]'
                           }`}
                         >
-                          {isCardPinned ? (
-                            <PinOff className="w-3.5 h-3.5" />
-                          ) : (
-                            <Pin className="w-3.5 h-3.5" />
-                          )}
-                        </button>
-                      </div>
+                          {/* Card Header (Borderless) */}
+                          <div className="flex items-start justify-between gap-2 mb-3">
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                {card.icon}
+                                <span className="text-xs font-semibold tracking-wide">
+                                  {card.title}
+                                </span>
+                                {isCardPinned && (
+                                  <span
+                                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-medium ${
+                                      darkMode
+                                        ? 'bg-[#A8C7FA]/15 text-[#A8C7FA]'
+                                        : 'bg-[#D3E3FD] text-[#0B57D0]'
+                                    }`}
+                                  >
+                                    <Pin className="w-2.5 h-2.5" />
+                                    <span>已固定</span>
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[10px] text-[#8E918F] mt-0.5">
+                                {card.subtitle}
+                              </div>
+                            </div>
 
-                      {/* Card Body */}
-                      {card.renderCardBody('maximized', handleItemContextMenu)}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                togglePinQuickSetting(card.id);
+                                showToast(
+                                  isCardPinned
+                                    ? `已取消固定「${card.title}」`
+                                    : `已固定「${card.title}」`
+                                );
+                              }}
+                              title={isCardPinned ? '取消固定卡片' : '固定卡片至快捷设置'}
+                              className={`p-1.5 rounded-xl text-[10px] transition-colors cursor-pointer shrink-0 ${
+                                isCardPinned
+                                  ? darkMode
+                                    ? 'bg-[#A8C7FA]/20 text-[#A8C7FA]'
+                                    : 'bg-[#D3E3FD] text-[#0B57D0]'
+                                  : darkMode
+                                  ? 'text-[#8E918F] hover:bg-white/[0.08] hover:text-[#E3E3E3]'
+                                  : 'text-[#5F6368] hover:bg-black/[0.06] hover:text-[#1F1F1F]'
+                              }`}
+                            >
+                              {isCardPinned ? (
+                                <PinOff className="w-3.5 h-3.5" />
+                              ) : (
+                                <Pin className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          </div>
+
+                          {/* Card Body */}
+                          {card.renderCardBody('maximized', handleItemContextMenu)}
+                        </motion.div>
+                      );
+                    })}
+                  </AnimatePresence>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
         </div>
       </div>
@@ -385,4 +451,4 @@ export function MaximizedSettingsView(props: SettingsSharedProps) {
       />
     </motion.main>
   );
-}
+});
