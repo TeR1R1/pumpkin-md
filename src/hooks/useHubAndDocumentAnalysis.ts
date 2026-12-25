@@ -12,6 +12,7 @@ import {
 } from '../utils/textHelpers';
 import { renderSemanticHighlightedDocument } from '../utils/markdownRenderer';
 import { analyzeWordCountAndTags } from '../utils/richBlockHelpers';
+import { getErrorMessage } from '../utils/errorHelpers';
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
 import type { WorkspaceSyncState } from './useWorkspaceSync';
 import type { DualLayerMetricsState } from './useDualLayerMetrics';
@@ -359,10 +360,10 @@ export function useHubAndDocumentAnalysis({
         if (results.length >= 2500) break;
       }
       return { findMatches: results, regexError: null };
-    } catch (err: any) {
+    } catch (err: unknown) {
       return {
         findMatches: EMPTY_FIND_MATCHES,
-        regexError: err?.message || '无效正则表达式',
+        regexError: getErrorMessage(err, '无效正则表达式'),
       };
     }
   }, [findOpen, findQuery, currentDoc, caseSensitive, wholeWord, useRegex]);

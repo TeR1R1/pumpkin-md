@@ -1,4 +1,5 @@
 import type { FileNode, FullTextSearchMatch } from '../types/editor';
+import { getErrorMessage } from './errorHelpers';
 
 export interface FlattenedFileItem {
   name: string;
@@ -136,11 +137,11 @@ export function searchTextContent(
   let rx: RegExp;
   try {
     rx = new RegExp(patternSource, flags);
-  } catch (err: any) {
+  } catch (err: unknown) {
     return {
       matches: [],
       truncated: false,
-      error: `正则表达式语法无效：${err?.message || '请检查语法'}`,
+      error: `正则表达式语法无效：${getErrorMessage(err, '请检查语法')}`,
     };
   }
 

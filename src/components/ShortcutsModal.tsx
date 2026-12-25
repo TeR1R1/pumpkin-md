@@ -1,5 +1,5 @@
 import React from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, type Transition } from 'motion/react';
 import { X } from 'lucide-react';
 import { shallowEqualProps } from '../utils/memoHelpers';
 
@@ -7,7 +7,7 @@ interface ShortcutsModalProps {
   shortcutsOpen: boolean;
   setShortcutsOpen: React.Dispatch<React.SetStateAction<boolean>>;
   darkMode: boolean;
-  uiPopoverTransition: any;
+  uiPopoverTransition: Transition;
 }
 
 const SHORTCUT_GROUPS: { title: string; items: [string, string][] }[] = [

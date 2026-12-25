@@ -1,4 +1,5 @@
 import React from 'react';
+import type { Transition } from 'motion/react';
 import { Pin } from 'lucide-react';
 import { MacSwitch } from '../../utils/markdownRenderer';
 import { SettingItemDescriptor } from './types';
@@ -7,7 +8,7 @@ export interface SettingToggleRowProps {
   item: SettingItemDescriptor;
   isPinned: boolean;
   darkMode: boolean;
-  uiSpring: any;
+  uiSpring: Transition;
   scopePrefix: string;
   onItemContextMenu?: (e: React.MouseEvent, item: SettingItemDescriptor) => void;
 }

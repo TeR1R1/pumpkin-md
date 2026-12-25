@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { Transition } from 'motion/react';
 import {
   Cloud,
   CheckCircle2,
@@ -49,7 +50,7 @@ const CREDENTIAL_MODE_OPTIONS: readonly SegmentedOption<CredentialStorageMode>[]
 interface CloudSyncCardProps {
   cloudSync: CloudSyncController;
   darkMode: boolean;
-  uiSpring: any;
+  uiSpring: Transition;
   scopePrefix: string;
 }
 

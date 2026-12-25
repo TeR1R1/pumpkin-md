@@ -1,4 +1,4 @@
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, type Transition } from 'motion/react';
 import { MousePointerClick } from 'lucide-react';
 import { CaretStyleId } from '../../../types/editor';
 import { SegmentedControl, SegmentedOption } from '../SegmentedControl';
@@ -25,7 +25,7 @@ const CARET_ENGINE_ITEM_IDS = [
 export interface CursorMotionDomainParams {
   cursorMotion: CursorMotionPrefs;
   darkMode: boolean;
-  uiSpring: any;
+  uiSpring: Transition;
   updatePref: UpdatePrefFn;
 }
 

@@ -142,13 +142,23 @@ export class ServerWorkspaceProvider implements WorkspaceProvider {
         handler({ type: 'disconnected' });
       };
       es.onmessage = (event) => {
-        let payload: any;
+        let parsed: unknown;
         try {
-          payload = JSON.parse(event.data);
+          parsed = JSON.parse(event.data);
         } catch (err) {
           console.warn('[ServerWorkspaceProvider] 解析 SSE 消息 JSON 失败:', err);
           return;
         }
+        if (typeof parsed !== 'object' || parsed === null) {
+          return;
+        }
+        const payload = parsed as {
+          type?: unknown;
+          event?: unknown;
+          path?: unknown;
+          content?: unknown;
+          mtimeMs?: unknown;
+        };
 
         try {
           if (payload.type === 'connected') {
@@ -162,15 +172,15 @@ export class ServerWorkspaceProvider implements WorkspaceProvider {
           ) {
             handler({
               type: 'file-updated',
-              path: payload.path,
+              path: typeof payload.path === 'string' ? payload.path : undefined,
               content: typeof payload.content === 'string' ? payload.content : undefined,
               mtimeMs: typeof payload.mtimeMs === 'number' ? payload.mtimeMs : Date.now(),
             });
           }
         } catch (err) {
           console.warn('[ServerWorkspaceProvider] 处理 SSE 热重载事件失败:', {
-            type: payload?.type,
-            path: payload?.path,
+            type: payload.type,
+            path: payload.path,
             error: err,
           });
         }

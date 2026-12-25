@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
+import { getErrorMessage, getErrorName } from '../utils/errorHelpers';
 import {
   Search,
   FileText,
@@ -502,10 +503,10 @@ export const CommandPalette = React.memo(function CommandPalette({
     if (searchUseRegex) {
       try {
         new RegExp(trimmed, searchCaseSensitive ? 'g' : 'gi');
-      } catch (err: any) {
+      } catch (err: unknown) {
         setServerResponse(null);
         setSearchLoading(false);
-        setSearchError(`正则表达式语法无效：${err?.message || '请检查语法'}`);
+        setSearchError(`正则表达式语法无效：${getErrorMessage(err, '请检查语法')}`);
         return;
       }
     }
@@ -534,8 +535,8 @@ export const CommandPalette = React.memo(function CommandPalette({
         }
         setServerResponse(data as FullTextSearchResponse);
         setSearchError(null);
-      } catch (err: any) {
-        if (err?.name === 'AbortError') return;
+      } catch (err: unknown) {
+        if (getErrorName(err) === 'AbortError') return;
         setSearchError('全库搜索连接异常，请确认本地服务正常运行');
       } finally {
         if (!controller.signal.aborted) {

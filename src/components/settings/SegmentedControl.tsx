@@ -1,5 +1,5 @@
 import React from 'react';
-import { motion } from 'motion/react';
+import { motion, type Transition } from 'motion/react';
 
 export interface SegmentedOption<T> {
   value: T;
@@ -19,7 +19,7 @@ export interface SegmentedControlProps<T> {
   value: T;
   onChange: (value: T, event?: React.MouseEvent<HTMLButtonElement>) => void;
   layoutId: string;
-  transition: any;
+  transition: Transition;
   darkMode: boolean;
   columns: 2 | 3 | 4 | 5;
   containerClassName?: string;
@@ -113,7 +113,7 @@ export interface CodeBlockLineHeightControlProps {
   value: number;
   onChange: (value: number) => void;
   layoutId: string;
-  transition: any;
+  transition: Transition;
   darkMode: boolean;
   labelClassName?: string;
   buttonClassName?: string;

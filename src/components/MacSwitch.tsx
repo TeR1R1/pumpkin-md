@@ -1,4 +1,4 @@
-import { motion } from 'motion/react';
+import { motion, type Transition } from 'motion/react';
 import { MAC_SPRING } from '../constants/themes';
 
 export function MacSwitch({
@@ -10,7 +10,7 @@ export function MacSwitch({
   checked: boolean;
   onChange: () => void;
   darkMode: boolean;
-  transition?: any;
+  transition?: Transition;
 }) {
   return (
     <button

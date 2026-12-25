@@ -1,5 +1,5 @@
 import React from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, type Transition } from 'motion/react';
 import { Copy } from 'lucide-react';
 import { OpenFileTab } from '../types/editor';
 import { shallowEqualProps } from '../utils/memoHelpers';
@@ -9,8 +9,8 @@ interface GeminiQuickMenuPopoverProps {
   setGeminiMenuOpen: React.Dispatch<React.SetStateAction<boolean>>;
   currentDoc: OpenFileTab | null;
   darkMode: boolean;
-  uiPopoverTransition: any;
-  uiSpring: any;
+  uiPopoverTransition: Transition;
+  uiSpring: Transition;
   selectionRange: {
     start: number;
     end: number;

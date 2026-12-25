@@ -25,7 +25,14 @@ import {
   SplitViewMode,
   CommandPaletteMode,
   PendingLocationJump,
+  ContextMenuState,
+  PushActionSnapshot,
 } from '../types/editor';
+
+interface ProxyTextAreaElement extends HTMLTextAreaElement {
+  __teririProxyBound?: boolean;
+  _valueTracker?: { stopTracking?: () => void };
+}
 import { computeHiddenLineSet } from '../utils/richBlockHelpers';
 import type { LightboxImageState } from '../components/RichMediaBlocks';
 import { GEMINI_HUB_PATH } from '../constants/themes';
@@ -498,12 +505,7 @@ export function useEditorStateAndPrefs() {
 
   // Bounding-box-positioned Selection Bar, Custom Context Menu, Slash Command Menu, and Checkbox Hover
   const [selectionPopupPos, setSelectionPopupPos] = useState<SelectionBoxRect | null>(null);
-  const [contextMenu, setContextMenu] = useState<{
-    x: number;
-    y: number;
-    hasSelection: boolean;
-    selectedText: string;
-  } | null>(null);
+  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [slashMenuState, setSlashMenuState] = useState<{
     open: boolean;
     x: number;
@@ -709,18 +711,7 @@ export function useEditorStateAndPrefs() {
   );
 
   // Transient text-movement action ref for typing, Space, Backspace/Delete, Enter/merge, and Tab smooth glide animations
-  const lastPushActionRef = useRef<{
-    type: 'inline' | 'vertical-lines' | 'tab-lines';
-    subKind?: 'typing' | 'space' | 'delete';
-    lineIdx: number;
-    endLineIdx?: number;
-    colIdx?: number;
-    deltaCols?: number;
-    deltaPx?: number;
-    linesAdded?: number;
-    inlineMergedPx?: number;
-    timestamp: number;
-  } | null>(null);
+  const lastPushActionRef = useRef<PushActionSnapshot | null>(null);
   const pendingTypingCaretSyncRef = useRef<boolean>(false);
 
   const prefersReducedMotion = usePrefersReducedMotion();
@@ -895,16 +886,18 @@ export function useEditorStateAndPrefs() {
   //   so the OS Chinese IME candidate window NEVER teleports to the bottom of the editor!
   const bindProxyTextarea = useCallback((ta: HTMLTextAreaElement | null) => {
     textareaRef.current = ta;
-    if (!ta || (ta as any).__teririProxyBound) return;
-    (ta as any).__teririProxyBound = true;
+    if (!ta) return;
+    const proxyTa = ta as ProxyTextAreaElement;
+    if (proxyTa.__teririProxyBound) return;
+    proxyTa.__teririProxyBound = true;
 
     // Disable React's internal _valueTracker so `updateValueIfChanged(ta)` never compares
     // `ta.value` (which returns pre-input virtualTaRef.current.value) against lastValue
     // and never swallows `onChange` when typing `-[空格]` or consecutive characters!
     try {
-      if ((ta as any)._valueTracker) {
-        (ta as any)._valueTracker.stopTracking?.();
-        delete (ta as any)._valueTracker;
+      if (proxyTa._valueTracker) {
+        proxyTa._valueTracker.stopTracking?.();
+        delete proxyTa._valueTracker;
       }
     } catch {
       // 预期降级：React 内部 _valueTracker 属性在不同版本/引擎下可能不可删除，后续 Object.defineProperties 会覆盖它

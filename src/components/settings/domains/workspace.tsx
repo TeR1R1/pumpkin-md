@@ -1,5 +1,5 @@
 import React from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, type Transition } from 'motion/react';
 import { Cloud, LayoutTemplate, Volume2 } from 'lucide-react';
 import type { CloudSyncController } from '../../../hooks/useCloudSync';
 import { CloudSyncCard } from '../CloudSyncCard';
@@ -48,7 +48,7 @@ export interface WorkspaceDomainParams {
   darkMode: boolean;
   themeMode: ThemeMode;
   onChangeThemeMode?: (mode: ThemeMode, origin?: { x: number; y: number }) => void;
-  uiSpring: any;
+  uiSpring: Transition;
   updatePref: UpdatePrefFn;
   autoPairDrawerOpen: boolean;
   setAutoPairDrawerOpen: React.Dispatch<React.SetStateAction<boolean>>;
@@ -432,7 +432,7 @@ export function buildWorkspaceCards(
   options?: {
     cloudSync?: CloudSyncController;
     darkMode: boolean;
-    uiSpring: any;
+    uiSpring: Transition;
   }
 ): SettingCardDescriptor[] {
   const cards: SettingCardDescriptor[] = [];

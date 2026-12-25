@@ -1,3 +1,32 @@
+import type { TargetAndTransition, Transition } from 'motion/react';
+
+export interface ContextMenuState {
+  x: number;
+  y: number;
+  hasSelection: boolean;
+  selectedText: string;
+}
+
+export interface PushActionSnapshot {
+  type: 'inline' | 'vertical-lines' | 'tab-lines';
+  subKind?: 'typing' | 'space' | 'delete';
+  lineIdx: number;
+  endLineIdx?: number;
+  colIdx?: number;
+  deltaCols?: number;
+  deltaPx?: number;
+  linesAdded?: number;
+  inlineMergedPx?: number;
+  timestamp: number;
+}
+
+export interface PageTransitionVariants {
+  initial: TargetAndTransition;
+  animate: TargetAndTransition;
+  exit: TargetAndTransition;
+  transition: Transition;
+}
+
 export interface FileNode {
   name: string;
   path: string;
