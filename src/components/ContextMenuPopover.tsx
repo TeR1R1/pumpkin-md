@@ -2,6 +2,7 @@ import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { OpenFileTab, HubSubView } from '../types/editor';
 import { stripMarkdownSyntax } from '../utils/textHelpers';
+import { shallowEqualProps } from '../utils/memoHelpers';
 
 interface ContextMenuState {
   x: number;
@@ -42,7 +43,7 @@ interface ContextMenuPopoverProps {
   saveFileToDisk: (path: string, content: string, manualToast?: boolean) => Promise<void>;
 }
 
-export function ContextMenuPopover({
+export const ContextMenuPopover = React.memo(function ContextMenuPopover({
   contextMenu,
   setContextMenu,
   currentDoc,
@@ -353,4 +354,9 @@ export function ContextMenuPopover({
       )}
     </AnimatePresence>
   );
-}
+}, (prev, next) => {
+  const prevVisible = Boolean(prev.contextMenu && prev.currentDoc);
+  const nextVisible = Boolean(next.contextMenu && next.currentDoc);
+  if (!prevVisible && !nextVisible) return true;
+  return shallowEqualProps(prev, next);
+});

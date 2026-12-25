@@ -114,33 +114,36 @@ const NATIVE_TA_SET_SEL_RANGE =
     ? HTMLTextAreaElement.prototype.setSelectionRange
     : undefined;
 
-import type { AppControllerState } from '../hooks/useHubAndDocumentAnalysis';
+import type {
+  OutlineSlice,
+  StatusBarSlice,
+  ToastSlice,
+} from '../hooks/useAppSlices';
 
 
 export const OutlineRailView = React.memo(function OutlineRailView({
-  ctx,
+  slice,
 }: {
-  ctx: AppControllerState;
+  slice: OutlineSlice;
 }) {
   const {
     showOutlineRail,
     outlinePinned,
     setOutlinePinned,
-    outlineHovered,
     setOutlineHovered,
     darkMode,
     uiSpring,
     uiPopoverTransition,
-    currentDoc,
-    docMetrics,
+    hasCurrentDoc,
+    headings,
     activeHeadingLine,
     handleLineJump,
     outlineExpanded
-  } = ctx;
+  } = slice;
 
   return (
         <AnimatePresence>
-          {showOutlineRail && docMetrics.headings.length > 0 && currentDoc && (
+          {showOutlineRail && headings.length > 0 && hasCurrentDoc && (
             <motion.div
               onMouseEnter={() => setOutlineHovered(true)}
               onMouseLeave={() => setOutlineHovered(false)}
@@ -166,7 +169,7 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                   >
                     <div className="flex items-center justify-between px-2 pb-2 mb-1">
                       <span className="text-[11px] font-medium text-[var(--text-muted)]">
-                        章节大纲 ({docMetrics.headings.length})
+                        章节大纲 ({headings.length})
                       </span>
                       <button
                         onClick={() => setOutlinePinned((v) => !v)}
@@ -186,7 +189,7 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                     </div>
 
                     <div className="flex-1 overflow-y-auto space-y-0.5 pr-0.5">
-                      {docMetrics.headings.map((h, i) => {
+                      {headings.map((h, i) => {
                         const isCurrentSection = h.line === activeHeadingLine;
                         return (
                           <button
@@ -217,7 +220,7 @@ export const OutlineRailView = React.memo(function OutlineRailView({
 
               <div className="py-3 px-1.5 flex flex-col items-end gap-2 cursor-pointer opacity-45 hover:opacity-100 transition-opacity duration-100">
                 {(() => {
-                  const allHeadings = docMetrics.headings;
+                  const allHeadings = headings;
                   const maxTicks = 44;
                   const sampled =
                     allHeadings.length <= maxTicks
@@ -257,56 +260,42 @@ export const OutlineRailView = React.memo(function OutlineRailView({
           )}
         </AnimatePresence>
   );
-}, (prev, next) => {
-  const a = prev.ctx;
-  const b = next.ctx;
-  return (
-    a.showOutlineRail === b.showOutlineRail &&
-    a.outlinePinned === b.outlinePinned &&
-    a.outlineHovered === b.outlineHovered &&
-    a.docMetrics.headings === b.docMetrics.headings &&
-    a.activeHeadingLine === b.activeHeadingLine &&
-    Boolean(a.currentDoc) === Boolean(b.currentDoc) &&
-    a.darkMode === b.darkMode &&
-    a.uiSpring === b.uiSpring
-  );
 });
 
 export const StatusBarMetadata = React.memo(function StatusBarMetadata({
-  ctx,
+  slice,
 }: {
-  ctx: AppControllerState;
+  slice: StatusBarSlice;
 }) {
   const {
-    currentDoc,
-    saveFileToDisk,
+    hasCurrentDoc,
+    isDirty,
+    saveCurrentDocNow,
     saveState,
     setControlCenterOpen,
     cursorLine,
     cursorCol,
-    docMetrics,
+    nonSpaceChars,
     fontSize
-  } = ctx;
+  } = slice;
 
   return (
     <>
-        {currentDoc && (
+        {hasCurrentDoc && (
           <div className="fixed bottom-4 right-6 z-20 flex items-center gap-2.5 text-xs font-editorial-mono text-[var(--text-muted)] opacity-55 hover:opacity-100 transition-opacity duration-100 select-none">
             <button
               onMouseDown={(e) => e.preventDefault()}
-              onClick={() =>
-                saveFileToDisk(currentDoc.path, currentDoc.content, true)
-              }
+              onClick={saveCurrentDocNow}
               title="点击立即保存 (Ctrl + S)"
               className={`cursor-pointer transition-colors ${
-                currentDoc.content !== currentDoc.savedContent
+                isDirty
                   ? 'text-[var(--accent-warning)] hover:underline'
                   : 'hover:text-[var(--accent-primary)]'
               }`}
             >
               {saveState === 'saving'
                 ? '保存中'
-                : currentDoc.content !== currentDoc.savedContent
+                : isDirty
                 ? '未保存 · 点击保存'
                 : '已同步'}
             </button>
@@ -320,7 +309,7 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
                 行 {cursorLine}:{cursorCol}
               </span>
               <span aria-hidden="true">·</span>
-              <span>{docMetrics.nonSpaceChars} 字</span>
+              <span>{nonSpaceChars} 字</span>
               <span aria-hidden="true">·</span>
               <span>{fontSize}px</span>
             </button>
@@ -328,29 +317,14 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
         )}
     </>
   );
-}, (prev, next) => {
-  const a = prev.ctx;
-  const b = next.ctx;
-  const aDirty = Boolean(a.currentDoc && a.currentDoc.content !== a.currentDoc.savedContent);
-  const bDirty = Boolean(b.currentDoc && b.currentDoc.content !== b.currentDoc.savedContent);
-  return (
-    a.currentDoc?.path === b.currentDoc?.path &&
-    aDirty === bDirty &&
-    a.saveState === b.saveState &&
-    a.cursorLine === b.cursorLine &&
-    a.cursorCol === b.cursorCol &&
-    a.docMetrics.nonSpaceChars === b.docMetrics.nonSpaceChars &&
-    a.fontSize === b.fontSize &&
-    a.darkMode === b.darkMode
-  );
 });
 
 export const FloatingToast = React.memo(function FloatingToast({
-  ctx,
+  slice,
 }: {
-  ctx: AppControllerState;
+  slice: ToastSlice;
 }) {
-  const { toastMessage, uiSpring } = ctx;
+  const { toastMessage, uiSpring } = slice;
   return (
       <AnimatePresence>
         {toastMessage && (
@@ -367,8 +341,4 @@ export const FloatingToast = React.memo(function FloatingToast({
         )}
       </AnimatePresence>
   );
-}, (prev, next) =>
-  prev.ctx.toastMessage === next.ctx.toastMessage &&
-  prev.ctx.darkMode === next.ctx.darkMode &&
-  prev.ctx.uiSpring === next.ctx.uiSpring
-);
+});

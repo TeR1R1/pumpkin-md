@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { OpenFileTab, HubSubView } from '../types/editor';
 import { stripMarkdownSyntax } from '../utils/textHelpers';
+import { shallowEqualProps } from '../utils/memoHelpers';
 
 export interface SelectionBoxRect {
   left: number;
@@ -53,7 +54,7 @@ interface SelectionToolbarProps {
   setHubSubView: React.Dispatch<React.SetStateAction<HubSubView>>;
 }
 
-export function SelectionToolbar({
+export const SelectionToolbar = React.memo(function SelectionToolbar({
   expSelectionBar,
   editorFocused,
   selectionRange,
@@ -358,4 +359,21 @@ export function SelectionToolbar({
       )}
     </AnimatePresence>
   );
-}
+}, (prev, next) => {
+  const prevVisible =
+    prev.expSelectionBar &&
+    prev.editorFocused &&
+    prev.selectionRange.text.trim().length > 0 &&
+    prev.selectionPopupPos !== null &&
+    !prev.contextMenu &&
+    prev.currentDoc !== null;
+  const nextVisible =
+    next.expSelectionBar &&
+    next.editorFocused &&
+    next.selectionRange.text.trim().length > 0 &&
+    next.selectionPopupPos !== null &&
+    !next.contextMenu &&
+    next.currentDoc !== null;
+  if (!prevVisible && !nextVisible) return true;
+  return shallowEqualProps(prev, next);
+});

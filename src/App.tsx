@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useCallback, useRef } from 'react';
 import { AnimatePresence } from 'motion/react';
 import {
   TableColumnAlign,
@@ -24,6 +24,7 @@ import { useWorkspaceSync } from './hooks/useWorkspaceSync';
 import { useDualLayerMetrics } from './hooks/useDualLayerMetrics';
 import { useDualLayerInteractions } from './hooks/useDualLayerInteractions';
 import { useHubAndDocumentAnalysis } from './hooks/useHubAndDocumentAnalysis';
+import { useAppSlices } from './hooks/useAppSlices';
 import { FloatingExplorerPopover, PinnedExplorerSidebar } from './components/ExplorerSidebar';
 import { EditorTopBar } from './components/EditorTopBar';
 import { GeminiHubView } from './components/GeminiHubView';
@@ -44,29 +45,33 @@ export default function App() {
   const s3 = useDualLayerMetrics(s2);
   const s4 = useDualLayerInteractions(s3);
   const ctx = useHubAndDocumentAnalysis(s4);
+  const {
+    actions,
+    editorViewSlice,
+    geminiHubSlice,
+    topBarSlice,
+    explorerSlice,
+    splitRefSlice,
+    outlineSlice,
+    statusBarSlice,
+    toastSlice,
+    docLoadingSlice,
+    settingsSharedProps,
+  } = useAppSlices(ctx);
 
   const {
-    settingsPrefs,
-    updatePref,
     isGeminiHubMode,
     setIsGeminiHubMode,
     setHubSubView,
     hubTab,
     editorFocused,
     darkMode,
-    handleThemeModeChange,
     tableVisualStyle,
     setTableVisualStyle,
     expSelectionBar,
     expCleanCopy,
     expSlashCommand,
-    controlCenterOpen,
-    setControlCenterOpen,
     settingsMaximized,
-    setSettingsMaximized,
-    pinnedQuickSettingIds,
-    setPinnedQuickSettingIds,
-    togglePinQuickSetting,
     geminiMenuOpen,
     setGeminiMenuOpen,
     findOpen,
@@ -98,55 +103,94 @@ export default function App() {
     textareaRef,
     uiSpring,
     uiPopoverTransition,
-    pageTransitionVariants,
     currentDoc,
-    activePalette,
-    showToast,
-    saveFileToDisk,
-    updateCursorAndSelectionMetrics,
-    applyEditorEdit,
-    wrapEditorSelection,
-    toggleLineTaskList,
-    cycleLineHeading,
-    toggleLineQuote,
-    clearSelectionFormatting,
-    duplicateCurrentLine,
-    deleteCurrentLine,
     filteredSlashItems,
-    executeSlashCommand,
     currentLineHelperAction,
-    copyToClipboard,
-    handleAddHubItem,
     findMatches,
     regexError,
     activeMatchOrdinal,
-    jumpToMatch,
-    handleReplaceSingle,
-    handleReplaceAll,
-    handleDeleteMatchedLines,
-    activeTableInfo
+    activeTableInfo,
   } = ctx;
 
-  const settingsSharedProps = {
-    prefs: settingsPrefs,
-    updatePref,
-    onChangeThemeMode: handleThemeModeChange,
-    activePalette,
-    controlCenterOpen,
-    setControlCenterOpen,
-    settingsMaximized,
-    setSettingsMaximized,
-    pinnedQuickSettingIds,
-    setPinnedQuickSettingIds,
-    togglePinQuickSetting,
-    showToast,
-    pageTransitionVariants,
-    uiPopoverTransition,
-    uiSpring,
-    setFindOpen,
-    setShortcutsOpen,
-    currentDoc,
-  };
+  const latestCurrentDocRef = useRef(currentDoc);
+  latestCurrentDocRef.current = currentDoc;
+  const latestActiveTableInfoRef = useRef(activeTableInfo);
+  latestActiveTableInfoRef.current = activeTableInfo;
+
+  const handleSetTableColumnAlign = useCallback(
+    (align: TableColumnAlign) => {
+      const doc = latestCurrentDocRef.current;
+      const tableInfo = latestActiveTableInfoRef.current;
+      if (!doc || !textareaRef.current || !tableInfo) return;
+      const res = setTableColumnAlignment(
+        doc.content,
+        textareaRef.current.selectionStart,
+        tableInfo.activeColIdx,
+        align
+      );
+      if (res) {
+        actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
+        actions.showToast(
+          `已设置当前列为${
+            align === 'center' ? '居中对齐' : align === 'right' ? '右对齐' : '左对齐'
+          }`
+        );
+      }
+    },
+    [textareaRef, actions]
+  );
+
+  const handleInsertTableRow = useCallback(() => {
+    const doc = latestCurrentDocRef.current;
+    if (!doc || !textareaRef.current) return;
+    const res = insertTableRow(doc.content, textareaRef.current.selectionStart);
+    if (res) {
+      actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
+    }
+  }, [textareaRef, actions]);
+
+  const handleDeleteTableRow = useCallback(() => {
+    const doc = latestCurrentDocRef.current;
+    if (!doc || !textareaRef.current) return;
+    const res = deleteTableRow(doc.content, textareaRef.current.selectionStart);
+    if (res) {
+      actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
+      actions.showToast('已删除当前表格行');
+    }
+  }, [textareaRef, actions]);
+
+  const handleInsertTableCol = useCallback(() => {
+    const doc = latestCurrentDocRef.current;
+    if (!doc || !textareaRef.current) return;
+    const res = insertTableColumn(doc.content, textareaRef.current.selectionStart);
+    if (res) {
+      actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
+    }
+  }, [textareaRef, actions]);
+
+  const handleDeleteTableCol = useCallback(() => {
+    const doc = latestCurrentDocRef.current;
+    if (!doc || !textareaRef.current) return;
+    const res = deleteTableColumn(doc.content, textareaRef.current.selectionStart);
+    if (res) {
+      actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
+      actions.showToast('已删除当前表格列');
+    }
+  }, [textareaRef, actions]);
+
+  const handleFormatTable = useCallback(() => {
+    const doc = latestCurrentDocRef.current;
+    if (!doc || !textareaRef.current) return;
+    const res = navigateAndFormatMarkdownTable(
+      doc.content,
+      textareaRef.current.selectionStart,
+      'format-only'
+    );
+    if (res) {
+      actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
+      actions.showToast('已自动对齐表格列宽');
+    }
+  }, [textareaRef, actions]);
 
   return (
     <div
@@ -155,10 +199,10 @@ export default function App() {
       }`}
     >
       {/* Borderless Airy Top Bar (Memoized) */}
-      <EditorTopBar ctx={ctx} />
+      <EditorTopBar slice={topBarSlice} />
 
       {/* Animated Floating File Explorer Popover (Memoized) */}
-      <FloatingExplorerPopover ctx={ctx} />
+      <FloatingExplorerPopover slice={explorerSlice} />
 
       {/* Dropdown Chevron Menu: Houses the Original Quick-Copy Features */}
       <GeminiQuickMenuPopover
@@ -172,7 +216,7 @@ export default function App() {
         cursorLine={cursorLine}
         customInstructionInput={customInstructionInput}
         setCustomInstructionInput={setCustomInstructionInput}
-        copyToClipboard={copyToClipboard}
+        copyToClipboard={actions.copyToClipboard}
       />
 
       {/* Animated Quick Settings Popover ("快捷设置") */}
@@ -182,7 +226,7 @@ export default function App() {
       {/* Main Content Area: Seamless Canvas */}
       <div className="flex-1 flex min-h-0 relative overflow-hidden">
         {/* Optional Pinned Explorer (Memoized) */}
-        <PinnedExplorerSidebar ctx={ctx} />
+        <PinnedExplorerSidebar slice={explorerSlice} />
 
         {/* Animated Floating Find & Replace Spotlight Pill */}
         <FindReplaceBar
@@ -205,10 +249,10 @@ export default function App() {
           regexError={regexError}
           findMatches={findMatches}
           activeMatchOrdinal={activeMatchOrdinal}
-          jumpToMatch={jumpToMatch}
-          handleReplaceSingle={handleReplaceSingle}
-          handleReplaceAll={handleReplaceAll}
-          handleDeleteMatchedLines={handleDeleteMatchedLines}
+          jumpToMatch={actions.jumpToMatch}
+          handleReplaceSingle={actions.handleReplaceSingle}
+          handleReplaceAll={actions.handleReplaceAll}
+          handleDeleteMatchedLines={actions.handleDeleteMatchedLines}
         />
 
 
@@ -220,14 +264,14 @@ export default function App() {
               {...settingsSharedProps}
             />
           ) : isGeminiHubMode && hubTab ? (
-            <GeminiHubView key="view-gemini-hub" ctx={ctx} />
+            <GeminiHubView key="view-gemini-hub" slice={geminiHubSlice} />
           ) : (
-            <DualLayerEditorView key={currentDoc ? `doc-tab-${currentDoc.path}` : 'empty-workspace'} ctx={ctx} />
+            <DualLayerEditorView key={currentDoc ? `doc-tab-${currentDoc.path}` : 'empty-workspace'} slice={editorViewSlice} />
           )}
         </AnimatePresence>
 
         {/* Experimental Option: Side-by-Side Split Reference View (Memoized) */}
-        <SplitReferenceSidebar ctx={ctx} />
+        <SplitReferenceSidebar slice={splitRefSlice} />
 
         {/* ====================================================================
             FLOATING TABLE HEADER TOOLBAR (表格左上悬浮工具栏)
@@ -241,77 +285,12 @@ export default function App() {
           uiPopoverTransition={uiPopoverTransition}
           tableVisualStyle={tableVisualStyle}
           setTableVisualStyle={setTableVisualStyle}
-          onSetColumnAlign={(align: TableColumnAlign) => {
-            if (!currentDoc || !textareaRef.current || !activeTableInfo) return;
-            const res = setTableColumnAlignment(
-              currentDoc.content,
-              textareaRef.current.selectionStart,
-              activeTableInfo.activeColIdx,
-              align
-            );
-            if (res) {
-              applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
-              showToast(
-                `已设置当前列为${
-                  align === 'center' ? '居中对齐' : align === 'right' ? '右对齐' : '左对齐'
-                }`
-              );
-            }
-          }}
-          onInsertRow={() => {
-            if (!currentDoc || !textareaRef.current) return;
-            const res = insertTableRow(
-              currentDoc.content,
-              textareaRef.current.selectionStart
-            );
-            if (res) {
-              applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
-            }
-          }}
-          onDeleteRow={() => {
-            if (!currentDoc || !textareaRef.current) return;
-            const res = deleteTableRow(
-              currentDoc.content,
-              textareaRef.current.selectionStart
-            );
-            if (res) {
-              applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
-              showToast('已删除当前表格行');
-            }
-          }}
-          onInsertCol={() => {
-            if (!currentDoc || !textareaRef.current) return;
-            const res = insertTableColumn(
-              currentDoc.content,
-              textareaRef.current.selectionStart
-            );
-            if (res) {
-              applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
-            }
-          }}
-          onDeleteCol={() => {
-            if (!currentDoc || !textareaRef.current) return;
-            const res = deleteTableColumn(
-              currentDoc.content,
-              textareaRef.current.selectionStart
-            );
-            if (res) {
-              applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
-              showToast('已删除当前表格列');
-            }
-          }}
-          onFormatTable={() => {
-            if (!currentDoc || !textareaRef.current) return;
-            const res = navigateAndFormatMarkdownTable(
-              currentDoc.content,
-              textareaRef.current.selectionStart,
-              'format-only'
-            );
-            if (res) {
-              applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
-              showToast('已自动对齐表格列宽');
-            }
-          }}
+          onSetColumnAlign={handleSetTableColumnAlign}
+          onInsertRow={handleInsertTableRow}
+          onDeleteRow={handleDeleteTableRow}
+          onInsertCol={handleInsertTableCol}
+          onDeleteCol={handleDeleteTableCol}
+          onFormatTable={handleFormatTable}
         />
 
         {/* ====================================================================
@@ -328,14 +307,14 @@ export default function App() {
           currentDoc={currentDoc}
           darkMode={darkMode}
           uiPopoverTransition={uiPopoverTransition}
-          wrapEditorSelection={wrapEditorSelection}
-          cycleLineHeading={cycleLineHeading}
-          toggleLineTaskList={toggleLineTaskList}
-          toggleLineQuote={toggleLineQuote}
-          clearSelectionFormatting={clearSelectionFormatting}
+          wrapEditorSelection={actions.wrapEditorSelection}
+          cycleLineHeading={actions.cycleLineHeading}
+          toggleLineTaskList={actions.toggleLineTaskList}
+          toggleLineQuote={actions.toggleLineQuote}
+          clearSelectionFormatting={actions.clearSelectionFormatting}
           expCleanCopy={expCleanCopy}
-          copyToClipboard={copyToClipboard}
-          handleAddHubItem={handleAddHubItem}
+          copyToClipboard={actions.copyToClipboard}
+          handleAddHubItem={actions.handleAddHubItem}
           setIsGeminiHubMode={setIsGeminiHubMode}
           setHubSubView={setHubSubView}
         />
@@ -351,20 +330,20 @@ export default function App() {
           uiPopoverTransition={uiPopoverTransition}
           textareaRef={textareaRef}
           cursorLine={cursorLine}
-          wrapEditorSelection={wrapEditorSelection}
-          applyEditorEdit={applyEditorEdit}
-          showToast={showToast}
-          toggleLineTaskList={toggleLineTaskList}
-          cycleLineHeading={cycleLineHeading}
-          toggleLineQuote={toggleLineQuote}
-          clearSelectionFormatting={clearSelectionFormatting}
-          duplicateCurrentLine={duplicateCurrentLine}
-          deleteCurrentLine={deleteCurrentLine}
-          handleAddHubItem={handleAddHubItem}
+          wrapEditorSelection={actions.wrapEditorSelection}
+          applyEditorEdit={actions.applyEditorEdit}
+          showToast={actions.showToast}
+          toggleLineTaskList={actions.toggleLineTaskList}
+          cycleLineHeading={actions.cycleLineHeading}
+          toggleLineQuote={actions.toggleLineQuote}
+          clearSelectionFormatting={actions.clearSelectionFormatting}
+          duplicateCurrentLine={actions.duplicateCurrentLine}
+          deleteCurrentLine={actions.deleteCurrentLine}
+          handleAddHubItem={actions.handleAddHubItem}
           setIsGeminiHubMode={setIsGeminiHubMode}
           setHubSubView={setHubSubView}
-          updateCursorAndSelectionMetrics={updateCursorAndSelectionMetrics}
-          saveFileToDisk={saveFileToDisk}
+          updateCursorAndSelectionMetrics={actions.updateCursorAndSelectionMetrics}
+          saveFileToDisk={actions.saveFileToDisk}
         />
 
         {/* ====================================================================
@@ -377,7 +356,7 @@ export default function App() {
           currentDoc={currentDoc}
           darkMode={darkMode}
           uiPopoverTransition={uiPopoverTransition}
-          executeSlashCommand={executeSlashCommand}
+          executeSlashCommand={actions.executeSlashCommand}
         />
 
         {/* ====================================================================
@@ -392,23 +371,23 @@ export default function App() {
           darkMode={darkMode}
           uiPopoverTransition={uiPopoverTransition}
           textareaRef={textareaRef}
-          applyEditorEdit={applyEditorEdit}
-          copyToClipboard={copyToClipboard}
+          applyEditorEdit={actions.applyEditorEdit}
+          copyToClipboard={actions.copyToClipboard}
         />
 
 
         {/* Ultra-Long Document Loading Transition Overlay (Memoized) */}
-        <DocumentLoadingOverlay ctx={ctx} />
+        <DocumentLoadingOverlay slice={docLoadingSlice} />
 
         {/* Ambient Unobtrusive Floating Outline Rail (Memoized) */}
-        <OutlineRailView ctx={ctx} />
+        <OutlineRailView slice={outlineSlice} />
 
         {/* Whisper-Quiet Floating Corner Metadata (Memoized) */}
-        <StatusBarMetadata ctx={ctx} />
+        <StatusBarMetadata slice={statusBarSlice} />
       </div>
 
       {/* Animated Floating Toast (Memoized) */}
-      <FloatingToast ctx={ctx} />
+      <FloatingToast slice={toastSlice} />
 
       {/* Animated Shortcuts Modal */}
       <ShortcutsModal
