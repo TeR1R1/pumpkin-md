@@ -14,7 +14,9 @@ import {
 } from './utils/textHelpers';
 import { useEditorStateAndPrefs } from './hooks/useEditorStateAndPrefs';
 import { useWorkspaceSync } from './hooks/useWorkspaceSync';
+import { useFileTreeOperations } from './hooks/useFileTreeOperations';
 import { useDualLayerMetrics } from './hooks/useDualLayerMetrics';
+import { useEditorCommands } from './hooks/useEditorCommands';
 import { useDualLayerInteractions } from './hooks/useDualLayerInteractions';
 import { useHubAndDocumentAnalysis } from './hooks/useHubAndDocumentAnalysis';
 import { useAppSlices } from './hooks/useAppSlices';
@@ -101,11 +103,24 @@ function useHasActivated(active: boolean): boolean {
 }
 
 export default function App() {
-  const s1 = useEditorStateAndPrefs();
-  const s2 = useWorkspaceSync(s1);
-  const s3 = useDualLayerMetrics(s2);
-  const s4 = useDualLayerInteractions(s3);
-  const ctx = useHubAndDocumentAnalysis(s4);
+  const editorState = useEditorStateAndPrefs();
+  const workspaceSync = useWorkspaceSync(editorState);
+  const fileTreeOps = useFileTreeOperations({ editorState, workspaceSync });
+  const metrics = useDualLayerMetrics(editorState);
+  const editorCommands = useEditorCommands({ editorState, metrics });
+  const interactions = useDualLayerInteractions({
+    editorState,
+    workspaceSync,
+    metrics,
+    editorCommands,
+  });
+  const hubAnalysis = useHubAndDocumentAnalysis({
+    editorState,
+    workspaceSync,
+    metrics,
+    editorCommands,
+    interactions,
+  });
   const {
     actions,
     editorViewSlice,
@@ -118,7 +133,16 @@ export default function App() {
     toastSlice,
     docLoadingSlice,
     settingsSharedProps,
-  } = useAppSlices(ctx);
+    commandPaletteSlice,
+  } = useAppSlices({
+    editorState,
+    workspaceSync,
+    fileTreeOps,
+    metrics,
+    editorCommands,
+    interactions,
+    hubAnalysis,
+  });
 
   const {
     isGeminiHubMode,
@@ -141,6 +165,7 @@ export default function App() {
     setReplaceOpen,
     shortcutsOpen,
     setShortcutsOpen,
+    commandPaletteOpen,
     cursorLine,
     selectionRange,
     selectionPopupPos,
@@ -167,22 +192,19 @@ export default function App() {
     uiSpring,
     uiPopoverTransition,
     currentDoc,
-    filteredSlashItems,
-    currentLineHelperAction,
-    findMatches,
-    regexError,
-    activeMatchOrdinal,
-    activeTableInfo,
-    cloudSync,
     focusMode,
     focusTopBarRevealed,
     setFocusTopBarRevealed,
     activeTagFilter,
     setActiveTagFilter,
-    docMetrics,
     lightboxImage,
     setLightboxImage,
-  } = ctx;
+  } = editorState;
+
+  const { cloudSync } = workspaceSync;
+  const { filteredSlashItems, currentLineHelperAction } = interactions;
+  const { findMatches, regexError, activeMatchOrdinal, activeTableInfo, docMetrics } =
+    hubAnalysis;
 
   const latestCurrentDocRef = useRef(currentDoc);
   latestCurrentDocRef.current = currentDoc;
@@ -298,7 +320,7 @@ export default function App() {
     )
   );
   const shortcutsModalMounted = useHasActivated(shortcutsOpen);
-  const commandPaletteMounted = useHasActivated(ctx.commandPaletteOpen);
+  const commandPaletteMounted = useHasActivated(commandPaletteOpen);
   const cloudSyncConflictMounted = useHasActivated(cloudSync.conflictModalOpen);
 
   return (
@@ -570,7 +592,7 @@ export default function App() {
       {/* Global Frosted-Glass Command Palette & Full-Text Search */}
       {commandPaletteMounted && (
         <Suspense fallback={null}>
-          <CommandPalette ctx={ctx} />
+          <CommandPalette slice={commandPaletteSlice} />
         </Suspense>
       )}
 

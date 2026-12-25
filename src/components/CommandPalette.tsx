@@ -31,7 +31,7 @@ import type {
   FullTextSearchMatch,
   FullTextSearchResponse,
 } from '../types/editor';
-import type { AppControllerState } from '../hooks/useHubAndDocumentAnalysis';
+import type { CommandPaletteSlice } from '../hooks/useAppSlices';
 import { GEMINI_HUB_PATH } from '../constants/themes';
 import {
   flattenFileTree,
@@ -64,9 +64,9 @@ const MODE_TABS: { id: CommandPaletteMode; label: string; prefix: string; icon: 
 ];
 
 export const CommandPalette = React.memo(function CommandPalette({
-  ctx,
+  slice,
 }: {
-  ctx: AppControllerState;
+  slice: CommandPaletteSlice;
 }) {
   const {
     commandPaletteOpen,
@@ -106,7 +106,7 @@ export const CommandPalette = React.memo(function CommandPalette({
     showToast,
     uiSpring,
     uiPopoverTransition,
-  } = ctx;
+  } = slice;
 
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);

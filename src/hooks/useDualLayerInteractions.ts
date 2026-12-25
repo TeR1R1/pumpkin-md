@@ -116,9 +116,25 @@ const NATIVE_TA_SET_SEL_RANGE =
     ? HTMLTextAreaElement.prototype.setSelectionRange
     : undefined;
 
+import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
+import type { WorkspaceSyncState } from './useWorkspaceSync';
 import type { DualLayerMetricsState } from './useDualLayerMetrics';
+import type { EditorCommandsState } from './useEditorCommands';
+import { dispatchEditorKeyDown } from './editorKeyHandlers';
 
-export function useDualLayerInteractions(state: DualLayerMetricsState) {
+export interface DualLayerInteractionsDeps {
+  editorState: EditorStateAndPrefs;
+  workspaceSync: WorkspaceSyncState;
+  metrics: DualLayerMetricsState;
+  editorCommands: EditorCommandsState;
+}
+
+export function useDualLayerInteractions({
+  editorState,
+  workspaceSync,
+  metrics,
+  editorCommands,
+}: DualLayerInteractionsDeps) {
   const {
     setTabs,
     setSaveState,
@@ -198,19 +214,6 @@ export function useDualLayerInteractions(state: DualLayerMetricsState) {
     docBlockMetaRef,
     docLayoutHeightsRef,
     markScrollContainerActive,
-    showToast,
-    saveFileToDisk,
-    getSelectionBoundingBox,
-    measureSingleLineCaretRect,
-    updateCursorAndSelectionMetrics,
-    applyEditorEdit,
-    wrapEditorSelection,
-    toggleLineQuote,
-    deleteCurrentLine,
-    findHoverTargetsAtClientPoint,
-    findTaskLineAtMouseEvent,
-    findCodeCopyBlockAtMouseEvent,
-    getRawOffsetFromVisualPoint,
     saveDocScrollPosition,
     lastPushActionRef,
     pendingTypingCaretSyncRef,
@@ -218,7 +221,26 @@ export function useDualLayerInteractions(state: DualLayerMetricsState) {
     localStorageDebounceTimerRef,
     hubTabRef,
     tabsRef,
-  } = state;
+  } = editorState;
+
+  const { showToast, saveFileToDisk } = workspaceSync;
+
+  const {
+    getSelectionBoundingBox,
+    measureSingleLineCaretRect,
+    updateCursorAndSelectionMetrics,
+    findHoverTargetsAtClientPoint,
+    findTaskLineAtMouseEvent,
+    findCodeCopyBlockAtMouseEvent,
+    getRawOffsetFromVisualPoint,
+  } = metrics;
+
+  const {
+    applyEditorEdit,
+    wrapEditorSelection,
+    toggleLineQuote,
+    deleteCurrentLine,
+  } = editorCommands;
 
   const hoverMoveRafRef = useRef<number | null>(null);
   const lastHoverPointRef = useRef<{ clientX: number; clientY: number } | null>(null);
@@ -1391,7 +1413,7 @@ export function useDualLayerInteractions(state: DualLayerMetricsState) {
     return null;
   }, [currentDoc, docLineIndex.lines, cursorLine, expInlineMath, expUrlQuickOpen]);
 
-  // VS Code-Grade Keyboard Handler
+  // VS Code-Grade Keyboard Handler (modularized under ./editorKeyHandlers)
   const handleEditorKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (
       !currentDoc ||
@@ -1403,790 +1425,53 @@ export function useDualLayerInteractions(state: DualLayerMetricsState) {
       return;
     }
     const ta = e.currentTarget;
-    const val = currentDoc.content;
-    const start = ta.selectionStart;
-    const end = ta.selectionEnd;
-    const indentStr = ' '.repeat(tabSize);
-    const isMod = e.ctrlKey || e.metaKey;
-
-    if (isMod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'a') {
-      e.preventDefault();
-      ta.setSelectionRange(0, val.length, 'forward');
-      updateCursorAndSelectionMetrics(ta, false, false);
-      return;
-    }
-
-    // 0. Slash Command Menu keyboard navigation
-    if (slashMenuState?.open && filteredSlashItems.length > 0) {
-      if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        setSlashMenuState((prev) =>
-          prev
-            ? {
-                ...prev,
-                selectedIndex: (prev.selectedIndex + 1) % filteredSlashItems.length,
-              }
-            : null
-        );
-        return;
-      }
-      if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        setSlashMenuState((prev) =>
-          prev
-            ? {
-                ...prev,
-                selectedIndex:
-                  (prev.selectedIndex - 1 + filteredSlashItems.length) %
-                  filteredSlashItems.length,
-              }
-            : null
-        );
-        return;
-      }
-      if (e.key === 'Enter' || e.key === 'Tab') {
-        e.preventDefault();
-        const chosen =
-          filteredSlashItems[slashMenuState.selectedIndex] || filteredSlashItems[0];
-        if (chosen) executeSlashCommand(chosen);
-        return;
-      }
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        setSlashMenuState(null);
-        return;
-      }
-    }
-
-    if (isMod && e.key.toLowerCase() === 's') {
-      e.preventDefault();
-      saveFileToDisk(currentDoc.path, val, true);
-      return;
-    }
-    if (isMod && e.key.toLowerCase() === 'b') {
-      e.preventDefault();
-      if (start !== end) {
-        wrapEditorSelection('**');
-      } else {
-        setExplorerPopoverOpen((v) => !v);
-      }
-      return;
-    }
-    if (isMod && e.key.toLowerCase() === 'i' && !e.shiftKey) {
-      if (start !== end) {
-        e.preventDefault();
-        wrapEditorSelection('*');
-        return;
-      }
-    }
-    if (isMod && !e.shiftKey && e.key.toLowerCase() === 'f') {
-      e.preventDefault();
-      setFindOpen(true);
-      if (start !== end) setFindQuery(val.slice(start, end));
-      return;
-    }
-    if (isMod && e.key.toLowerCase() === 'h') {
-      e.preventDefault();
-      setFindOpen(true);
-      setReplaceOpen(true);
-      if (start !== end) setFindQuery(val.slice(start, end));
-      return;
-    }
-    if (isMod && (e.key === '=' || e.key === '+')) {
-      e.preventDefault();
-      setFontSize((s) => Math.min(36, s + 2));
-      return;
-    }
-    if (isMod && e.key === '-') {
-      e.preventDefault();
-      setFontSize((s) => Math.max(12, s - 2));
-      return;
-    }
-    if (isMod && e.key === '0') {
-      e.preventDefault();
-      setFontSize(19);
-      return;
-    }
-    if (isMod && e.key.toLowerCase() === 'z') {
-      e.preventDefault();
-      if (e.shiftKey) handleRedo();
-      else handleUndo();
-      return;
-    }
-    if (isMod && e.key.toLowerCase() === 'y') {
-      e.preventDefault();
-      handleRedo();
-      return;
-    }
-
-    if (isMod && e.shiftKey && e.key.toLowerCase() === 'k') {
-      e.preventDefault();
-      deleteCurrentLine();
-      return;
-    }
-
-    if (isMod && e.key === 'Enter') {
-      e.preventDefault();
-      const lineStart = val.lastIndexOf('\n', start - 1) + 1;
-      const lineEndIdx = val.indexOf('\n', start);
-      const lineEnd = lineEndIdx === -1 ? val.length : lineEndIdx;
-      const currentLine = val.slice(lineStart, lineEnd);
-      const leadingIndent = currentLine.match(/^[\t ]*/)?.[0] || '';
-      const curLineIdx = docLineIndex.getLineAndColFromOffset(start).lineIdx;
-
-      if (e.shiftKey) {
-        if (expPushAnim) {
-          lastPushActionRef.current = {
-            type: 'vertical-lines',
-            subKind: 'typing',
-            lineIdx: curLineIdx,
-            linesAdded: 1,
-            timestamp: performance.now(),
-          };
-        }
-        const nextVal = val.slice(0, lineStart) + leadingIndent + '\n' + val.slice(lineStart);
-        const pos = lineStart + leadingIndent.length;
-        applyEditorEdit(nextVal, pos, pos);
-      } else {
-        if (expPushAnim) {
-          lastPushActionRef.current = {
-            type: 'vertical-lines',
-            subKind: 'typing',
-            lineIdx: curLineIdx + 1,
-            linesAdded: 1,
-            timestamp: performance.now(),
-          };
-        }
-        const nextVal = val.slice(0, lineEnd) + '\n' + leadingIndent + val.slice(lineEnd);
-        const pos = lineEnd + 1 + leadingIndent.length;
-        applyEditorEdit(nextVal, pos, pos);
-      }
-      return;
-    }
-
-    if (isMod && e.key === '/') {
-      e.preventDefault();
-      toggleLineQuote();
-      return;
-    }
-
-    if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
-      e.preventDefault();
-      const lines = val.split('\n');
-      const startLineIdx = val.slice(0, start).split('\n').length - 1;
-      const endLineIdx = val.slice(0, end).split('\n').length - 1;
-      const count = endLineIdx - startLineIdx + 1;
-
-      if (e.shiftKey) {
-        const selectedLines = lines.slice(startLineIdx, endLineIdx + 1);
-        lines.splice(endLineIdx + 1, 0, ...selectedLines);
-        const nextVal = lines.join('\n');
-        const delta = selectedLines.join('\n').length + 1;
-        if (e.key === 'ArrowDown') {
-          applyEditorEdit(nextVal, start + delta, end + delta);
-        } else {
-          applyEditorEdit(nextVal, start, end);
-        }
-        return;
-      }
-
-      if (e.key === 'ArrowUp' && startLineIdx > 0) {
-        if (expPushAnim) {
-          lastPushActionRef.current = {
-            type: 'vertical-lines',
-            subKind: 'typing',
-            lineIdx: startLineIdx - 1,
-            linesAdded: -1,
-            timestamp: performance.now(),
-          };
-        }
-        const prevLine = lines[startLineIdx - 1];
-        lines.splice(startLineIdx - 1, 1);
-        lines.splice(startLineIdx - 1 + count, 0, prevLine);
-        const shift = prevLine.length + 1;
-        applyEditorEdit(lines.join('\n'), start - shift, end - shift);
-      } else if (e.key === 'ArrowDown' && endLineIdx < lines.length - 1) {
-        if (expPushAnim) {
-          lastPushActionRef.current = {
-            type: 'vertical-lines',
-            subKind: 'typing',
-            lineIdx: startLineIdx,
-            linesAdded: 1,
-            timestamp: performance.now(),
-          };
-        }
-        const nextLine = lines[endLineIdx + 1];
-        lines.splice(endLineIdx + 1, 1);
-        lines.splice(startLineIdx, 0, nextLine);
-        const shift = nextLine.length + 1;
-        applyEditorEdit(lines.join('\n'), start + shift, end + shift);
-      }
-      return;
-    }
-
-    if (e.key === 'Tab') {
-      e.preventDefault();
-      // Experimental Feature: Markdown Table Cell Navigation & Auto-Alignment on Tab / Shift+Tab
-      if (expTableAlign && start === end) {
-        const tableNav = navigateAndFormatMarkdownTable(
-          val,
-          start,
-          e.shiftKey ? 'tab-prev' : 'tab-next'
-        );
-        if (tableNav) {
-          applyEditorEdit(
-            tableNav.content,
-            tableNav.selectionStart,
-            tableNav.selectionEnd
-          );
-          return;
-        }
-      }
-
-      // Experimental Feature: Inline Math Evaluation on Tab (e.g. `128 * 45 =` + Tab -> `128 * 45 = 5760`)
-      if (expInlineMath && !e.shiftKey && start === end) {
-        const lineStart = val.lastIndexOf('\n', start - 1) + 1;
-        const beforeCursor = val.slice(lineStart, start);
-        const mathRes = evaluateInlineMathExpression(beforeCursor);
-        if (mathRes) {
-          const hasEq = /=\s*$/.test(beforeCursor);
-          const insertion = hasEq
-            ? `${beforeCursor.endsWith(' ') ? '' : ' '}${mathRes.result}`
-            : ` = ${mathRes.result}`;
-          const nextVal = val.slice(0, start) + insertion + val.slice(end);
-          const pos = start + insertion.length;
-          applyEditorEdit(nextVal, pos, pos);
-          showToast(`算式计算：${mathRes.expression} = ${mathRes.result}`);
-          return;
-        }
-      }
-
-      const startLineIdx = docLineIndex.getLineAndColFromOffset(start).lineIdx;
-      const endLineIdx = docLineIndex.getLineAndColFromOffset(end).lineIdx;
-      if (expPushAnim) {
-        lastPushActionRef.current = {
-          type: 'tab-lines',
-          lineIdx: startLineIdx,
-          endLineIdx,
-          deltaCols: e.shiftKey ? -tabSize : tabSize,
-          timestamp: performance.now(),
-        };
-      }
-      const tabResult = applySmartTabIndentation(
-        val,
-        start,
-        end,
-        tabSize,
-        e.shiftKey
-      );
-      applyEditorEdit(
-        tabResult.content,
-        tabResult.selectionStart,
-        tabResult.selectionEnd
-      );
-      return;
-    }
-
-    if (e.key === 'Enter' && !isMod && !e.altKey && !e.shiftKey) {
-      e.preventDefault();
-      const lineStart = val.lastIndexOf('\n', start - 1) + 1;
-      const lineEndIdx = val.indexOf('\n', start);
-      const lineEnd = lineEndIdx === -1 ? val.length : lineEndIdx;
-      const currentFullLine = val.slice(lineStart, lineEnd);
-      const enterBaseLineIdx = docLineIndex.getLineAndColFromOffset(start).lineIdx;
-
-      // Experimental Feature: Auto-align Markdown table when pressing Enter at the end of a table row
-      if (expTableAlign && start === end && isMarkdownTableLine(currentFullLine)) {
-        const formatted = navigateAndFormatMarkdownTable(val, start, 'format-only');
-        if (formatted) {
-          const fmtLines = formatted.content.split('\n');
-          const curLineIdx = val.slice(0, start).split('\n').length - 1;
-          const fmtLine = fmtLines[curLineIdx] || currentFullLine;
-          let fmtLineEndOffset = 0;
-          for (let i = 0; i <= curLineIdx; i++) {
-            fmtLineEndOffset += fmtLines[i].length + (i < curLineIdx ? 1 : 0);
-          }
-          const leading = fmtLine.match(/^\s*/)?.[0] || '';
-          const nextVal =
-            formatted.content.slice(0, fmtLineEndOffset) +
-            `\n${leading}` +
-            formatted.content.slice(fmtLineEndOffset);
-          const pos = fmtLineEndOffset + 1 + leading.length;
-          if (expPushAnim) {
-            lastPushActionRef.current = {
-              type: 'vertical-lines',
-              subKind: 'typing',
-              lineIdx: curLineIdx + 1,
-              linesAdded: 1,
-              timestamp: performance.now(),
-            };
-          }
-          applyEditorEdit(nextVal, pos, pos);
-          return;
-        }
-      }
-
-      const lineBeforeCursor = val.slice(lineStart, start);
-      const charBefore = val[start - 1] || '';
-      const charAfter = val[end] || '';
-      const leadingWhitespace = lineBeforeCursor.match(/^[\t ]*/)?.[0] || '';
-
-      if (
-        (charBefore === '{' && charAfter === '}') ||
-        (charBefore === '[' && charAfter === ']') ||
-        (charBefore === '(' && charAfter === ')')
-      ) {
-        const innerIndent = leadingWhitespace + indentStr;
-        const insertion = `\n${innerIndent}\n${leadingWhitespace}`;
-        const nextVal = val.slice(0, start) + insertion + val.slice(end);
-        const pos = start + 1 + innerIndent.length;
-        if (expPushAnim) {
-          lastPushActionRef.current = {
-            type: 'vertical-lines',
-            subKind: 'typing',
-            lineIdx: enterBaseLineIdx + 1,
-            linesAdded: 2,
-            timestamp: performance.now(),
-          };
-        }
-        applyEditorEdit(nextVal, pos, pos);
-        return;
-      }
-
-      const taskMatch = lineBeforeCursor.match(/^([\t ]*)([-*+]\s+\[[ xX]\]\s+)(.*)$/);
-      if (taskMatch) {
-        const [, indent, marker, rest] = taskMatch;
-        if (!rest.trim()) {
-          const nextVal = val.slice(0, lineStart) + indent + val.slice(end);
-          const pos = lineStart + indent.length;
-          applyEditorEdit(nextVal, pos, pos);
-          return;
-        }
-        const nextMarker = marker.replace(/\[[xX]\]/, '[ ]');
-        const insertion = `\n${indent}${nextMarker}`;
-        const nextVal = val.slice(0, start) + insertion + val.slice(end);
-        const pos = start + insertion.length;
-        if (expPushAnim) {
-          lastPushActionRef.current = {
-            type: 'vertical-lines',
-            subKind: 'typing',
-            lineIdx: enterBaseLineIdx + 1,
-            linesAdded: 1,
-            timestamp: performance.now(),
-          };
-        }
-        applyEditorEdit(nextVal, pos, pos);
-        return;
-      }
-
-      const bulletMatch = lineBeforeCursor.match(/^([\t ]*)([-*+•>]\s+)(.*)$/);
-      if (bulletMatch) {
-        const [, indent, marker, rest] = bulletMatch;
-        if (!rest.trim()) {
-          const nextVal = val.slice(0, lineStart) + indent + val.slice(end);
-          const pos = lineStart + indent.length;
-          applyEditorEdit(nextVal, pos, pos);
-          return;
-        }
-        const insertion = `\n${indent}${marker}`;
-        const nextVal = val.slice(0, start) + insertion + val.slice(end);
-        const pos = start + insertion.length;
-        if (expPushAnim) {
-          lastPushActionRef.current = {
-            type: 'vertical-lines',
-            subKind: 'typing',
-            lineIdx: enterBaseLineIdx + 1,
-            linesAdded: 1,
-            timestamp: performance.now(),
-          };
-        }
-        applyEditorEdit(nextVal, pos, pos);
-        return;
-      }
-
-      const orderedMatch = lineBeforeCursor.match(/^([\t ]*)(\d+)(\.\s+|\)\s+|、\s*)(.*)$/);
-      if (orderedMatch) {
-        const [, indent, numStr, sep, rest] = orderedMatch;
-        const curLineIdx = val.slice(0, start).split('\n').length - 1;
-        if (!rest.trim()) {
-          const nextVal = val.slice(0, lineStart) + indent + val.slice(end);
-          const pos = lineStart + indent.length;
-          const reseq = resequenceOrderedListAroundLine(
-            nextVal.split('\n'),
-            curLineIdx,
-            curLineIdx,
-            pos,
-            pos,
-            tabSize
-          );
-          applyEditorEdit(reseq.content, reseq.selectionStart, reseq.selectionEnd);
-          return;
-        }
-        const insertion = `\n${indent}${Number(numStr) + 1}${sep}`;
-        const nextVal = val.slice(0, start) + insertion + val.slice(end);
-        const pos = start + insertion.length;
-        const reseq = resequenceOrderedListAroundLine(
-          nextVal.split('\n'),
-          curLineIdx + 1,
-          curLineIdx + 1,
-          pos,
-          pos,
-          tabSize
-        );
-        if (expPushAnim) {
-          lastPushActionRef.current = {
-            type: 'vertical-lines',
-            subKind: 'typing',
-            lineIdx: curLineIdx + 1,
-            linesAdded: 1,
-            timestamp: performance.now(),
-          };
-        }
-        applyEditorEdit(reseq.content, reseq.selectionStart, reseq.selectionEnd);
-        return;
-      }
-
-      const trimmedBefore = lineBeforeCursor.trimEnd();
-      const extraIndent =
-        trimmedBefore.endsWith('{') ||
-        trimmedBefore.endsWith('[') ||
-        trimmedBefore.endsWith('(')
-          ? indentStr
-          : '';
-      const insertion = `\n${leadingWhitespace}${extraIndent}`;
-      const nextVal = val.slice(0, start) + insertion + val.slice(end);
-      const pos = start + insertion.length;
-      if (expPushAnim) {
-        lastPushActionRef.current = {
-          type: 'vertical-lines',
-          subKind: 'typing',
-          lineIdx: enterBaseLineIdx + 1,
-          linesAdded: 1,
-          timestamp: performance.now(),
-        };
-      }
-      applyEditorEdit(nextVal, pos, pos);
-      return;
-    }
-
-    if (
-      autoPair &&
-      !isMod &&
-      !e.altKey &&
-      PAIR_MAP[e.key] &&
-      isAutoPairCharEnabled(e.key, autoPairRules)
-    ) {
-      const openChar = e.key;
-      const closeChar = PAIR_MAP[openChar];
-      e.preventDefault();
-      if (start !== end) {
-        const selected = val.slice(start, end);
-        const nextVal = val.slice(0, start) + openChar + selected + closeChar + val.slice(end);
-        applyEditorEdit(nextVal, start + 1, end + 1);
-      } else {
-        const nextVal = val.slice(0, start) + openChar + closeChar + val.slice(end);
-        applyEditorEdit(nextVal, start + 1, start + 1);
-      }
-      return;
-    }
-
-    if (autoPair && e.key === 'Backspace' && start === end && start > 0) {
-      const prevChar = val[start - 1];
-      const nextChar = val[start];
-      if (
-        PAIR_MAP[prevChar] &&
-        PAIR_MAP[prevChar] === nextChar &&
-        isAutoPairCharEnabled(prevChar, autoPairRules)
-      ) {
-        e.preventDefault();
-        const nextVal = val.slice(0, start - 1) + val.slice(start + 1);
-        applyEditorEdit(nextVal, start - 1, start - 1);
-        return;
-      }
-    }
-
-    // Reset vertical goal column memory on any horizontal cursor movement or edit key
-    if (
-      e.key === 'ArrowLeft' ||
-      e.key === 'ArrowRight' ||
-      e.key === 'Home' ||
-      e.key === 'End' ||
-      e.key === 'Backspace' ||
-      e.key === 'Delete' ||
-      e.key.length === 1
-    ) {
-      desiredCaretXRef.current = null;
-    }
-
-    // Handle Backspace & Delete directly on virtual document state (O(1) with zero <textarea> layout overhead)
-    if (e.key === 'Backspace') {
-      e.preventDefault();
-      if (start !== end) {
-        const nextVal = val.slice(0, start) + val.slice(end);
-        applyEditorEdit(nextVal, start, start, true);
-      } else if (start > 0) {
-        if (isMod || e.altKey) {
-          let delStart = start - 1;
-          while (delStart > 0 && /[ \t]/.test(val[delStart])) delStart--;
-          if (delStart > 0 && val[delStart] !== '\n') {
-            const isWord = /[\u4e00-\u9fa5A-Za-z0-9_]/.test(val[delStart]);
-            while (
-              delStart > 0 &&
-              val[delStart - 1] !== '\n' &&
-              /[\u4e00-\u9fa5A-Za-z0-9_]/.test(val[delStart - 1]) === isWord &&
-              !/[ \t]/.test(val[delStart - 1])
-            ) {
-              delStart--;
-            }
-          }
-          const nextVal = val.slice(0, delStart) + val.slice(start);
-          applyEditorEdit(nextVal, delStart, delStart, true);
-        } else {
-          const delCount =
-            start >= 2 &&
-            val.charCodeAt(start - 2) >= 0xd800 &&
-            val.charCodeAt(start - 2) <= 0xdbff &&
-            val.charCodeAt(start - 1) >= 0xdc00 &&
-            val.charCodeAt(start - 1) <= 0xdfff
-              ? 2
-              : 1;
-          const nextPos = start - delCount;
-          const nextVal = val.slice(0, nextPos) + val.slice(start);
-          applyEditorEdit(nextVal, nextPos, nextPos, true);
-        }
-      }
-      return;
-    }
-
-    if (e.key === 'Delete') {
-      e.preventDefault();
-      if (start !== end) {
-        const nextVal = val.slice(0, start) + val.slice(end);
-        applyEditorEdit(nextVal, start, start, true);
-      } else if (start < val.length) {
-        const delCount =
-          start + 1 < val.length &&
-          val.charCodeAt(start) >= 0xd800 &&
-          val.charCodeAt(start) <= 0xdbff &&
-          val.charCodeAt(start + 1) >= 0xdc00 &&
-          val.charCodeAt(start + 1) <= 0xdfff
-            ? 2
-            : 1;
-        const nextVal = val.slice(0, start) + val.slice(start + delCount);
-        applyEditorEdit(nextVal, start, start, true);
-      }
-      return;
-    }
-
-    // Handle ArrowLeft, ArrowRight, Home, End, PageUp, PageDown directly on virtual document state
-    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-      e.preventDefault();
-      const isLeft = e.key === 'ArrowLeft';
-      const isBackward = ta.selectionDirection === 'backward';
-      const anchor = isBackward ? end : start;
-      const active = isBackward ? start : end;
-
-      if (!e.shiftKey && start !== end) {
-        const target = isLeft ? start : end;
-        ta.setSelectionRange(target, target, 'none');
-        updateCursorAndSelectionMetrics(ta, false, true);
-        return;
-      }
-
-      let nextActive = active;
-      if (isLeft) {
-        if (isMod || e.altKey) {
-          let p = Math.max(0, active - 1);
-          while (p > 0 && /[ \t]/.test(val[p])) p--;
-          if (p > 0 && val[p] !== '\n') {
-            const isWord = /[\u4e00-\u9fa5A-Za-z0-9_]/.test(val[p]);
-            while (
-              p > 0 &&
-              val[p - 1] !== '\n' &&
-              /[\u4e00-\u9fa5A-Za-z0-9_]/.test(val[p - 1]) === isWord &&
-              !/[ \t]/.test(val[p - 1])
-            ) {
-              p--;
-            }
-          }
-          nextActive = p;
-        } else if (active > 0) {
-          const step =
-            active >= 2 &&
-            val.charCodeAt(active - 2) >= 0xd800 &&
-            val.charCodeAt(active - 2) <= 0xdbff
-              ? 2
-              : 1;
-          nextActive = active - step;
-        }
-      } else {
-        if (isMod || e.altKey) {
-          let p = Math.min(val.length, active + 1);
-          while (p < val.length && /[ \t]/.test(val[p - 1])) p++;
-          if (p < val.length && val[p] !== '\n') {
-            const isWord = /[\u4e00-\u9fa5A-Za-z0-9_]/.test(val[p]);
-            while (
-              p < val.length &&
-              val[p] !== '\n' &&
-              /[\u4e00-\u9fa5A-Za-z0-9_]/.test(val[p]) === isWord &&
-              !/[ \t]/.test(val[p])
-            ) {
-              p++;
-            }
-          }
-          nextActive = p;
-        } else if (active < val.length) {
-          const step =
-            active + 1 < val.length &&
-            val.charCodeAt(active) >= 0xd800 &&
-            val.charCodeAt(active) <= 0xdbff
-              ? 2
-              : 1;
-          nextActive = active + step;
-        }
-      }
-
-      if (e.shiftKey) {
-        const s = Math.min(anchor, nextActive);
-        const ePos = Math.max(anchor, nextActive);
-        const dir = nextActive < anchor ? 'backward' : 'forward';
-        ta.setSelectionRange(s, ePos, dir);
-      } else {
-        ta.setSelectionRange(nextActive, nextActive, 'none');
-      }
-      updateCursorAndSelectionMetrics(ta, false, true);
-      return;
-    }
-
-    if (e.key === 'Home' || e.key === 'End') {
-      e.preventDefault();
-      const isHome = e.key === 'Home';
-      const isBackward = ta.selectionDirection === 'backward';
-      const anchor = isBackward ? end : start;
-      const active = isBackward ? start : end;
-      let nextActive = active;
-      if (isMod) {
-        nextActive = isHome ? 0 : val.length;
-      } else {
-        if (isHome) {
-          const lineStart = val.lastIndexOf('\n', Math.max(0, active - 1)) + 1;
-          const lineEndIdx = val.indexOf('\n', active);
-          const lineEnd = lineEndIdx === -1 ? val.length : lineEndIdx;
-          const indentLen = val.slice(lineStart, lineEnd).match(/^[\t ]*/)?.[0].length || 0;
-          const firstNonSpace = lineStart + indentLen;
-          nextActive = active === firstNonSpace ? lineStart : firstNonSpace;
-        } else {
-          const lineEndIdx = val.indexOf('\n', active);
-          nextActive = lineEndIdx === -1 ? val.length : lineEndIdx;
-        }
-      }
-      if (e.shiftKey) {
-        const s = Math.min(anchor, nextActive);
-        const ePos = Math.max(anchor, nextActive);
-        const dir = nextActive < anchor ? 'backward' : 'forward';
-        ta.setSelectionRange(s, ePos, dir);
-      } else {
-        ta.setSelectionRange(nextActive, nextActive, 'none');
-      }
-      updateCursorAndSelectionMetrics(ta, false, true);
-      return;
-    }
-
-    if (e.key === 'PageUp' || e.key === 'PageDown') {
-      e.preventDefault();
-      const isUp = e.key === 'PageUp';
-      const isBackward = ta.selectionDirection === 'backward';
-      const anchor = isBackward ? end : start;
-      const active = isBackward ? start : end;
-      const pos = docLineIndex.getLineAndColFromOffset(active);
-      const scrollEl = editorScrollRef.current;
-      const pageLines = scrollEl
-        ? Math.max(8, Math.floor((scrollEl.clientHeight * 0.82) / exactLineHeightPx))
-        : 22;
-      const nextLineIdx = Math.max(
-        0,
-        Math.min(docLineIndex.lines.length - 1, pos.lineIdx + (isUp ? -pageLines : pageLines))
-      );
-      const targetLineStr = docLineIndex.lines[nextLineIdx] || '';
-      const nextCol = Math.min(targetLineStr.length, pos.colIdx);
-      const nextOffset = (docLineIndex.lineStartOffsets[nextLineIdx] ?? 0) + nextCol;
-      if (scrollEl) {
-        scrollEl.scrollTop = Math.max(
-          0,
-          scrollEl.scrollTop + (isUp ? -1 : 1) * pageLines * exactLineHeightPx
-        );
-      }
-      if (e.shiftKey) {
-        const s = Math.min(anchor, nextOffset);
-        const ePos = Math.max(anchor, nextOffset);
-        const dir = nextOffset < anchor ? 'backward' : 'forward';
-        ta.setSelectionRange(s, ePos, dir);
-      } else {
-        ta.setSelectionRange(nextOffset, nextOffset, 'none');
-      }
-      updateCursorAndSelectionMetrics(ta, false, true);
-      return;
-    }
-
-    // Visual-coordinate ArrowUp / ArrowDown navigation across wrapped lines & multi-line table cells!
-    // Uses synchronous DOM caret measurement + desiredCaretXRef goal column + raw strut hit-testing
-    // so arrow keys never misalign during 160ms Markdown syntax collapse/expand transitions!
-    if (
-      (e.key === 'ArrowUp' || e.key === 'ArrowDown') &&
-      !isMod &&
-      !e.altKey &&
-      !slashMenuState?.open &&
-      highlightPreRef.current
-    ) {
-      const preEl = highlightPreRef.current;
-      const preRect = preEl.getBoundingClientRect();
-      const lines = docLineIndex.lines;
-      const isBackward = ta.selectionDirection === 'backward';
-      const activeOffset = isBackward ? start : end;
-      const activePos = docLineIndex.getLineAndColFromOffset(activeOffset);
-      const curLineIdx = Math.max(0, activePos.lineNum - 1);
-      const curColIdx = Math.max(0, activePos.colNum - 1);
-
-      const liveCaret =
-        measureSingleLineCaretRect(preEl, lines, curLineIdx, curColIdx) ||
-        visualCaretRect;
-
-      if (liveCaret) {
-        if (desiredCaretXRef.current === null) {
-          desiredCaretXRef.current = liveCaret.left;
-        }
-        const caretScreenX = preRect.left + desiredCaretXRef.current + 1;
-        const stepY = Math.max(8, (liveCaret.height || exactLineHeightPx) * 0.45);
-        const targetScreenY =
-          e.key === 'ArrowUp'
-            ? preRect.top + liveCaret.top - stepY
-            : preRect.top + liveCaret.top + liveCaret.height + stepY;
-
-        // Pass preferRawStrut = true so the target line is measured in its expanded active coordinate space!
-        const hit = getRawOffsetFromVisualPoint(caretScreenX, targetScreenY, true);
-        if (hit) {
-          e.preventDefault();
-          const targetOffset = Math.max(0, Math.min(val.length, hit.rawOffset));
-          if (e.shiftKey) {
-            const existingAnchor =
-              ta.selectionDirection === 'backward' ? ta.selectionEnd : ta.selectionStart;
-            const selStart = Math.min(existingAnchor, targetOffset);
-            const selEnd = Math.max(existingAnchor, targetOffset);
-            const dir = targetOffset < existingAnchor ? 'backward' : 'forward';
-            ta.setSelectionRange(selStart, selEnd, dir);
-          } else {
-            ta.setSelectionRange(targetOffset, targetOffset, 'none');
-          }
-          updateCursorAndSelectionMetrics(ta, false, true);
-          return;
-        }
-      }
-    }
+    dispatchEditorKeyDown({
+      e,
+      ta,
+      docPath: currentDoc.path,
+      val: currentDoc.content,
+      start: ta.selectionStart,
+      end: ta.selectionEnd,
+      tabSize,
+      indentStr: ' '.repeat(tabSize),
+      isMod: e.ctrlKey || e.metaKey,
+      autoPair,
+      autoPairRules,
+      expPushAnim,
+      expTableAlign,
+      expInlineMath,
+      exactLineHeightPx,
+      slashMenuState,
+      filteredSlashItems,
+      docLineIndex,
+      visualCaretRect,
+      desiredCaretXRef,
+      lastPushActionRef,
+      editorScrollRef,
+      highlightPreRef,
+      applyEditorEdit,
+      updateCursorAndSelectionMetrics,
+      saveFileToDisk,
+      wrapEditorSelection,
+      toggleLineQuote,
+      deleteCurrentLine,
+      handleUndo,
+      handleRedo,
+      executeSlashCommand,
+      showToast,
+      setSlashMenuState,
+      setExplorerPopoverOpen,
+      setFindOpen,
+      setReplaceOpen,
+      setFindQuery,
+      setFontSize,
+      measureSingleLineCaretRect,
+      getRawOffsetFromVisualPoint,
+    });
   };
 
 
   return {
-    ...state,
     handleEditorMouseDown,
     handleEditorMouseMove,
     handleEditorMouseUp,
@@ -2206,7 +1491,7 @@ export function useDualLayerInteractions(state: DualLayerMetricsState) {
     filteredSlashItems,
     executeSlashCommand,
     currentLineHelperAction,
-    handleEditorKeyDown
+    handleEditorKeyDown,
   };
 }
 

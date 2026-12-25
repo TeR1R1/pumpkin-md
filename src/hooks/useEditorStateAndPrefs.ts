@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react';
-import { motion, AnimatePresence, Reorder } from 'motion/react';
 import { usePrefersReducedMotion } from '../contexts/MotionConfigContext';
 import {
   safeGetItem,
@@ -7,49 +6,10 @@ import {
   safeGetStorageItem,
   safeSetStorageItem,
 } from '../utils/safeStorage';
-import {
-  Folder,
-  FolderOpen,
-  FileText,
-  FilePlus,
-  FolderPlus,
-  Trash2,
-  Edit3,
-  Copy,
-  Check,
-  Search,
-  ChevronRight,
-  ChevronDown,
-  RefreshCw,
-  Download,
-  Keyboard,
-  X,
-  Plus,
-  Minus,
-  SlidersHorizontal,
-  Sparkles,
-  Pin,
-  PinOff,
-  Palette,
-  Type,
-  MessageSquarePlus,
-  Bot,
-  CornerDownRight,
-  Archive,
-  CheckCircle2,
-  Clock,
-  Layers,
-  Wand2,
-  Send,
-  Compass,
-} from 'lucide-react';
-
+import { syncPersistedPrefs, type PrefEntry } from './prefsPersistence';
 import {
   FileNode,
-  HistoryEntry,
   OpenFileTab,
-  OutlineItem,
-  HubBlock,
   FontStyleId,
   ColorPresetId,
   ThemeMode,
@@ -61,62 +21,25 @@ import {
   TableVisualStyleId,
   CodeBlockStyleId,
   QuoteBlockStyleId,
-  TableColumnAlign,
   CaretStyleId,
   SplitViewMode,
-  SemanticPalette,
   CommandPaletteMode,
   PendingLocationJump,
 } from '../types/editor';
 import { computeHiddenLineSet } from '../utils/richBlockHelpers';
 import type { LightboxImageState } from '../components/RichMediaBlocks';
-import {
-  GEMINI_HUB_PATH,
-  MAC_SPRING,
-  MAC_POPOVER_TRANSITION,
-  AGENT_PERSONAS,
-  PAIR_MAP,
-} from '../constants/themes';
-import { getActivePalette, getFontClass } from '../theme';
+import { GEMINI_HUB_PATH } from '../constants/themes';
+import { getActivePalette } from '../theme';
 import { runThemeTransition, type ThemeTransitionOrigin } from '../utils/themeTransition';
-import { playKeySound, resetKeySoundTimer } from '../utils/soundEngine';
-import {
-  stripMarkdownSyntax,
-  DEFAULT_CN_PUNCT_RULES,
-  DEFAULT_AUTO_PAIR_RULES,
-  applyChineseToEnglishPunctuationOnDiff,
-  evaluateInlineMathExpression,
-  applySmartTabIndentation,
-  resequenceOrderedListAroundLine,
-  isMarkdownTableLine,
-  navigateAndFormatMarkdownTable,
-  getActiveTableInfo,
-  setTableColumnAlignment,
-  insertTableRow,
-  deleteTableRow,
-  insertTableColumn,
-  deleteTableColumn,
-  parseHubBlocks,
-} from '../utils/textHelpers';
-import {
-  renderSemanticHighlightedDocument,
-  renderRichLiveMarkdown,
-  computeDocumentBlockMeta,
-  MacSwitch,
-} from '../utils/markdownRenderer';
-import { ShortcutsModal, ZapIcon } from '../components/ShortcutsModal';
-import { GeminiQuickMenuPopover } from '../components/GeminiQuickMenuPopover';
-import {
-  SettingsPopover,
-  type EditorSettingsPrefs,
-  type SettingsPrefGroup,
-  type UpdatePrefFn,
+import { playKeySound } from '../utils/soundEngine';
+import { DEFAULT_CN_PUNCT_RULES, DEFAULT_AUTO_PAIR_RULES } from '../utils/textHelpers';
+import { computeDocumentBlockMeta } from '../utils/markdownRenderer';
+import type {
+  EditorSettingsPrefs,
+  SettingsPrefGroup,
+  UpdatePrefFn,
 } from '../components/SettingsPopover';
-import { FindReplaceBar } from '../components/FindReplaceBar';
-import { SelectionToolbar, SelectionBoxRect } from '../components/SelectionToolbar';
-import { ContextMenuPopover } from '../components/ContextMenuPopover';
-import { SlashCommandMenu, LineHelperChip } from '../components/SlashAndLineHelperPopovers';
-import { TableFloatingToolbar } from '../components/TableFloatingToolbar';
+import type { SelectionBoxRect } from '../components/SelectionToolbar';
 import {
   DEFAULT_SERVER_ROOT_PATH,
   DEFAULT_SERVER_WORKSPACE_ID,
@@ -1285,7 +1208,7 @@ export function useEditorStateAndPrefs() {
   const hasInitializedPrefsRef = useRef<boolean>(false);
 
   useEffect(() => {
-    const entries: Array<[string, string]> = [
+    const entries: PrefEntry[] = [
       ['teriri_font_size', String(fontSize)],
       ['teriri_line_height', String(lineHeight)],
       ['teriri_code_line_height', String(codeBlockLineHeight)],
@@ -1368,31 +1291,21 @@ export function useEditorStateAndPrefs() {
       }
     }
 
-    const cache = lastPersistedPrefsRef.current;
-    if (!hasInitializedPrefsRef.current) {
-      hasInitializedPrefsRef.current = true;
-      if (
-        safeGetStorageItem('teriri_theme_mode') === null &&
-        safeGetStorageItem('teriri_dark_mode') !== null
-      ) {
-        safeSetStorageItem('teriri_theme_mode', themeMode);
-      }
-      for (const [key, value] of entries) {
-        cache.set(key, value);
-      }
-      return;
-    }
-
-    for (const [key, value] of entries) {
-      const prev = cache.get(key);
-      if (prev === value) continue;
-      if (prev === undefined && safeGetStorageItem(key) === value) {
-        cache.set(key, value);
-        continue;
-      }
-      safeSetStorageItem(key, value);
-      cache.set(key, value);
-    }
+    const wasInitialized = hasInitializedPrefsRef.current;
+    hasInitializedPrefsRef.current = true;
+    syncPersistedPrefs({
+      entries,
+      cache: lastPersistedPrefsRef.current,
+      hasInitialized: wasInitialized,
+      onInitialSync: (storage) => {
+        if (
+          storage.getItem('teriri_theme_mode') === null &&
+          storage.getItem('teriri_dark_mode') !== null
+        ) {
+          storage.setItem('teriri_theme_mode', themeMode);
+        }
+      },
+    });
   }, [
     fontSize,
     lineHeight,

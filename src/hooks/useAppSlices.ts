@@ -1,290 +1,320 @@
 import { useMemo, useRef } from 'react';
 import { GEMINI_HUB_PATH } from '../constants/themes';
-import type { AppControllerState } from './useHubAndDocumentAnalysis';
+import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
+import type { WorkspaceSyncState } from './useWorkspaceSync';
+import type { FileTreeOperationsState } from './useFileTreeOperations';
+import type { DualLayerMetricsState } from './useDualLayerMetrics';
+import type { EditorCommandsState } from './useEditorCommands';
+import type { DualLayerInteractionsState } from './useDualLayerInteractions';
+import type { HubAndDocumentAnalysisState } from './useHubAndDocumentAnalysis';
 import type { SettingsSharedProps } from '../components/SettingsPopover';
 
+export interface AppDomainBundle {
+  editorState: EditorStateAndPrefs;
+  workspaceSync: WorkspaceSyncState;
+  fileTreeOps: FileTreeOperationsState;
+  metrics: DualLayerMetricsState;
+  editorCommands: EditorCommandsState;
+  interactions: DualLayerInteractionsState;
+  hubAnalysis: HubAndDocumentAnalysisState;
+}
+
 /**
- * Splits the monolithic AppControllerState (`ctx`) into domain-scoped,
- * useMemo-stabilized slices so each memoized core view only re-renders when
- * its own subscribed domain state actually changes.
+ * Composes decoupled domain hooks into `useMemo`-stabilized view slices so each
+ * `React.memo` view (`DualLayerEditorView`, `GeminiHubView`, `CommandPalette`,
+ * `EditorTopBar`, `ExplorerSidebar`, etc.) only re-renders when its own subscribed
+ * domain state actually changes.
  *
  * All action callbacks exposed on slices are backed by `latestRef` so their
- * identities remain 100% stable across renders without stale closures or
- * rewriting the 5 underlying business hooks.
+ * identities remain 100% stable across renders without stale closures.
  */
-export function useAppSlices(ctx: AppControllerState) {
-  const latestRef = useRef(ctx);
-  latestRef.current = ctx;
+export function useAppSlices(domains: AppDomainBundle) {
+  const {
+    editorState,
+    workspaceSync,
+    fileTreeOps,
+    metrics,
+    editorCommands,
+    interactions,
+    hubAnalysis,
+  } = domains;
 
-  // Stable action wrappers (created once, always delegate to latest ctx)
+  const latestRef = useRef(domains);
+  latestRef.current = domains;
+
+  // Stable action wrappers (created once, always delegate to latest domain hooks)
   const actions = useMemo(() => {
     return {
       // Editor & dual-layer actions
       syncViewportLineRange: (
-        ...args: Parameters<AppControllerState['syncViewportLineRange']>
-      ) => latestRef.current.syncViewportLineRange(...args),
+        ...args: Parameters<DualLayerInteractionsState['syncViewportLineRange']>
+      ) => latestRef.current.interactions.syncViewportLineRange(...args),
       bindProxyTextarea: (
-        ...args: Parameters<AppControllerState['bindProxyTextarea']>
-      ) => latestRef.current.bindProxyTextarea(...args),
+        ...args: Parameters<EditorStateAndPrefs['bindProxyTextarea']>
+      ) => latestRef.current.editorState.bindProxyTextarea(...args),
       saveFileToDisk: (
-        ...args: Parameters<AppControllerState['saveFileToDisk']>
-      ) => latestRef.current.saveFileToDisk(...args),
+        ...args: Parameters<WorkspaceSyncState['saveFileToDisk']>
+      ) => latestRef.current.workspaceSync.saveFileToDisk(...args),
       flushDirtyDocs: (
-        ...args: Parameters<AppControllerState['flushDirtyDocs']>
-      ) => latestRef.current.flushDirtyDocs(...args),
+        ...args: Parameters<WorkspaceSyncState['flushDirtyDocs']>
+      ) => latestRef.current.workspaceSync.flushDirtyDocs(...args),
       updateCursorAndSelectionMetrics: (
-        ...args: Parameters<AppControllerState['updateCursorAndSelectionMetrics']>
-      ) => latestRef.current.updateCursorAndSelectionMetrics(...args),
+        ...args: Parameters<DualLayerMetricsState['updateCursorAndSelectionMetrics']>
+      ) => latestRef.current.metrics.updateCursorAndSelectionMetrics(...args),
       handleEditorMouseDown: (
-        ...args: Parameters<AppControllerState['handleEditorMouseDown']>
-      ) => latestRef.current.handleEditorMouseDown(...args),
+        ...args: Parameters<DualLayerInteractionsState['handleEditorMouseDown']>
+      ) => latestRef.current.interactions.handleEditorMouseDown(...args),
       handleEditorMouseMove: (
-        ...args: Parameters<AppControllerState['handleEditorMouseMove']>
-      ) => latestRef.current.handleEditorMouseMove(...args),
+        ...args: Parameters<DualLayerInteractionsState['handleEditorMouseMove']>
+      ) => latestRef.current.interactions.handleEditorMouseMove(...args),
       handleEditorMouseUp: (
-        ...args: Parameters<AppControllerState['handleEditorMouseUp']>
-      ) => latestRef.current.handleEditorMouseUp(...args),
+        ...args: Parameters<DualLayerInteractionsState['handleEditorMouseUp']>
+      ) => latestRef.current.interactions.handleEditorMouseUp(...args),
       handleEditorContextMenu: (
-        ...args: Parameters<AppControllerState['handleEditorContextMenu']>
-      ) => latestRef.current.handleEditorContextMenu(...args),
+        ...args: Parameters<DualLayerInteractionsState['handleEditorContextMenu']>
+      ) => latestRef.current.interactions.handleEditorContextMenu(...args),
       handleEditorPaste: (
-        ...args: Parameters<AppControllerState['handleEditorPaste']>
-      ) => latestRef.current.handleEditorPaste(...args),
+        ...args: Parameters<DualLayerInteractionsState['handleEditorPaste']>
+      ) => latestRef.current.interactions.handleEditorPaste(...args),
       handleEditorCopy: (
-        ...args: Parameters<AppControllerState['handleEditorCopy']>
-      ) => latestRef.current.handleEditorCopy(...args),
+        ...args: Parameters<DualLayerInteractionsState['handleEditorCopy']>
+      ) => latestRef.current.interactions.handleEditorCopy(...args),
       handleEditorCut: (
-        ...args: Parameters<AppControllerState['handleEditorCut']>
-      ) => latestRef.current.handleEditorCut(...args),
+        ...args: Parameters<DualLayerInteractionsState['handleEditorCut']>
+      ) => latestRef.current.interactions.handleEditorCut(...args),
       handleEditorChange: (
-        ...args: Parameters<AppControllerState['handleEditorChange']>
-      ) => latestRef.current.handleEditorChange(...args),
+        ...args: Parameters<DualLayerInteractionsState['handleEditorChange']>
+      ) => latestRef.current.interactions.handleEditorChange(...args),
       handleEditorCompositionStart: (
-        ...args: Parameters<AppControllerState['handleEditorCompositionStart']>
-      ) => latestRef.current.handleEditorCompositionStart(...args),
+        ...args: Parameters<DualLayerInteractionsState['handleEditorCompositionStart']>
+      ) => latestRef.current.interactions.handleEditorCompositionStart(...args),
       handleEditorCompositionEnd: (
-        ...args: Parameters<AppControllerState['handleEditorCompositionEnd']>
-      ) => latestRef.current.handleEditorCompositionEnd(...args),
+        ...args: Parameters<DualLayerInteractionsState['handleEditorCompositionEnd']>
+      ) => latestRef.current.interactions.handleEditorCompositionEnd(...args),
       handleEditorContainerScroll: (
-        ...args: Parameters<AppControllerState['handleEditorContainerScroll']>
-      ) => latestRef.current.handleEditorContainerScroll(...args),
+        ...args: Parameters<DualLayerInteractionsState['handleEditorContainerScroll']>
+      ) => latestRef.current.interactions.handleEditorContainerScroll(...args),
       handleReadableContainerScroll: (
-        ...args: Parameters<AppControllerState['handleReadableContainerScroll']>
-      ) => latestRef.current.handleReadableContainerScroll(...args),
+        ...args: Parameters<DualLayerInteractionsState['handleReadableContainerScroll']>
+      ) => latestRef.current.interactions.handleReadableContainerScroll(...args),
       handleEditorKeyDown: (
-        ...args: Parameters<AppControllerState['handleEditorKeyDown']>
-      ) => latestRef.current.handleEditorKeyDown(...args),
+        ...args: Parameters<DualLayerInteractionsState['handleEditorKeyDown']>
+      ) => latestRef.current.interactions.handleEditorKeyDown(...args),
       handleLineJump: (
-        ...args: Parameters<AppControllerState['handleLineJump']>
-      ) => latestRef.current.handleLineJump(...args),
+        ...args: Parameters<HubAndDocumentAnalysisState['handleLineJump']>
+      ) => latestRef.current.hubAnalysis.handleLineJump(...args),
       handleLineJumpInner: (
-        ...args: Parameters<AppControllerState['handleLineJumpInner']>
-      ) => latestRef.current.handleLineJumpInner(...args),
+        ...args: Parameters<HubAndDocumentAnalysisState['handleLineJumpInner']>
+      ) => latestRef.current.hubAnalysis.handleLineJumpInner(...args),
       handleToggleDocTaskLine: (
-        ...args: Parameters<AppControllerState['handleToggleDocTaskLine']>
-      ) => latestRef.current.handleToggleDocTaskLine(...args),
+        ...args: Parameters<HubAndDocumentAnalysisState['handleToggleDocTaskLine']>
+      ) => latestRef.current.hubAnalysis.handleToggleDocTaskLine(...args),
       saveDocScrollPosition: (
-        ...args: Parameters<AppControllerState['saveDocScrollPosition']>
-      ) => latestRef.current.saveDocScrollPosition(...args),
+        ...args: Parameters<EditorStateAndPrefs['saveDocScrollPosition']>
+      ) => latestRef.current.editorState.saveDocScrollPosition(...args),
       applyEditorEdit: (
-        ...args: Parameters<AppControllerState['applyEditorEdit']>
-      ) => latestRef.current.applyEditorEdit(...args),
+        ...args: Parameters<EditorCommandsState['applyEditorEdit']>
+      ) => latestRef.current.editorCommands.applyEditorEdit(...args),
       wrapEditorSelection: (
-        ...args: Parameters<AppControllerState['wrapEditorSelection']>
-      ) => latestRef.current.wrapEditorSelection(...args),
+        ...args: Parameters<EditorCommandsState['wrapEditorSelection']>
+      ) => latestRef.current.editorCommands.wrapEditorSelection(...args),
       toggleLineTaskList: (
-        ...args: Parameters<AppControllerState['toggleLineTaskList']>
-      ) => latestRef.current.toggleLineTaskList(...args),
+        ...args: Parameters<EditorCommandsState['toggleLineTaskList']>
+      ) => latestRef.current.editorCommands.toggleLineTaskList(...args),
       cycleLineHeading: (
-        ...args: Parameters<AppControllerState['cycleLineHeading']>
-      ) => latestRef.current.cycleLineHeading(...args),
+        ...args: Parameters<EditorCommandsState['cycleLineHeading']>
+      ) => latestRef.current.editorCommands.cycleLineHeading(...args),
       toggleLineQuote: (
-        ...args: Parameters<AppControllerState['toggleLineQuote']>
-      ) => latestRef.current.toggleLineQuote(...args),
+        ...args: Parameters<EditorCommandsState['toggleLineQuote']>
+      ) => latestRef.current.editorCommands.toggleLineQuote(...args),
       clearSelectionFormatting: (
-        ...args: Parameters<AppControllerState['clearSelectionFormatting']>
-      ) => latestRef.current.clearSelectionFormatting(...args),
+        ...args: Parameters<EditorCommandsState['clearSelectionFormatting']>
+      ) => latestRef.current.editorCommands.clearSelectionFormatting(...args),
       duplicateCurrentLine: (
-        ...args: Parameters<AppControllerState['duplicateCurrentLine']>
-      ) => latestRef.current.duplicateCurrentLine(...args),
+        ...args: Parameters<EditorCommandsState['duplicateCurrentLine']>
+      ) => latestRef.current.editorCommands.duplicateCurrentLine(...args),
       deleteCurrentLine: (
-        ...args: Parameters<AppControllerState['deleteCurrentLine']>
-      ) => latestRef.current.deleteCurrentLine(...args),
+        ...args: Parameters<EditorCommandsState['deleteCurrentLine']>
+      ) => latestRef.current.editorCommands.deleteCurrentLine(...args),
       executeSlashCommand: (
-        ...args: Parameters<AppControllerState['executeSlashCommand']>
-      ) => latestRef.current.executeSlashCommand(...args),
+        ...args: Parameters<DualLayerInteractionsState['executeSlashCommand']>
+      ) => latestRef.current.interactions.executeSlashCommand(...args),
 
       // Workspace & Explorer actions
-      showToast: (...args: Parameters<AppControllerState['showToast']>) =>
-        latestRef.current.showToast(...args),
-      toggleFocusMode: (...args: Parameters<AppControllerState['toggleFocusMode']>) =>
-        latestRef.current.toggleFocusMode(...args),
+      showToast: (...args: Parameters<WorkspaceSyncState['showToast']>) =>
+        latestRef.current.workspaceSync.showToast(...args),
+      toggleFocusMode: (...args: Parameters<WorkspaceSyncState['toggleFocusMode']>) =>
+        latestRef.current.workspaceSync.toggleFocusMode(...args),
       toggleHeadingCollapse: (
-        ...args: Parameters<AppControllerState['toggleHeadingCollapse']>
-      ) => latestRef.current.toggleHeadingCollapse(...args),
+        ...args: Parameters<HubAndDocumentAnalysisState['toggleHeadingCollapse']>
+      ) => latestRef.current.hubAnalysis.toggleHeadingCollapse(...args),
       runWithDocLoadingTransition: (
-        ...args: Parameters<AppControllerState['runWithDocLoadingTransition']>
-      ) => latestRef.current.runWithDocLoadingTransition(...args),
-      openFile: (...args: Parameters<AppControllerState['openFile']>) =>
-        latestRef.current.openFile(...args),
-      fetchTree: (...args: Parameters<AppControllerState['fetchTree']>) =>
-        latestRef.current.fetchTree(...args),
+        ...args: Parameters<WorkspaceSyncState['runWithDocLoadingTransition']>
+      ) => latestRef.current.workspaceSync.runWithDocLoadingTransition(...args),
+      openFile: (...args: Parameters<WorkspaceSyncState['openFile']>) =>
+        latestRef.current.workspaceSync.openFile(...args),
+      openFileAtLocation: (
+        ...args: Parameters<WorkspaceSyncState['openFileAtLocation']>
+      ) => latestRef.current.workspaceSync.openFileAtLocation(...args),
+      fetchTree: (...args: Parameters<WorkspaceSyncState['fetchTree']>) =>
+        latestRef.current.workspaceSync.fetchTree(...args),
       copyToClipboard: (
-        ...args: Parameters<AppControllerState['copyToClipboard']>
-      ) => latestRef.current.copyToClipboard(...args),
+        ...args: Parameters<HubAndDocumentAnalysisState['copyToClipboard']>
+      ) => latestRef.current.hubAnalysis.copyToClipboard(...args),
       handleConfirmCreate: (
-        ...args: Parameters<AppControllerState['handleConfirmCreate']>
-      ) => latestRef.current.handleConfirmCreate(...args),
+        ...args: Parameters<FileTreeOperationsState['handleConfirmCreate']>
+      ) => latestRef.current.fileTreeOps.handleConfirmCreate(...args),
       handleConfirmRename: (
-        ...args: Parameters<AppControllerState['handleConfirmRename']>
-      ) => latestRef.current.handleConfirmRename(...args),
+        ...args: Parameters<FileTreeOperationsState['handleConfirmRename']>
+      ) => latestRef.current.fileTreeOps.handleConfirmRename(...args),
       handleDeleteNode: (
-        ...args: Parameters<AppControllerState['handleDeleteNode']>
-      ) => latestRef.current.handleDeleteNode(...args),
+        ...args: Parameters<FileTreeOperationsState['handleDeleteNode']>
+      ) => latestRef.current.fileTreeOps.handleDeleteNode(...args),
       handleMoveNode: (
-        ...args: Parameters<AppControllerState['handleMoveNode']>
-      ) => latestRef.current.handleMoveNode(...args),
+        ...args: Parameters<FileTreeOperationsState['handleMoveNode']>
+      ) => latestRef.current.fileTreeOps.handleMoveNode(...args),
       handleDuplicateFile: (
-        ...args: Parameters<AppControllerState['handleDuplicateFile']>
-      ) => latestRef.current.handleDuplicateFile(...args),
+        ...args: Parameters<FileTreeOperationsState['handleDuplicateFile']>
+      ) => latestRef.current.fileTreeOps.handleDuplicateFile(...args),
       switchToServerWorkspace: (
-        ...args: Parameters<AppControllerState['switchToServerWorkspace']>
-      ) => latestRef.current.switchToServerWorkspace(...args),
+        ...args: Parameters<WorkspaceSyncState['switchToServerWorkspace']>
+      ) => latestRef.current.workspaceSync.switchToServerWorkspace(...args),
       openLocalDirectoryPicker: (
-        ...args: Parameters<AppControllerState['openLocalDirectoryPicker']>
-      ) => latestRef.current.openLocalDirectoryPicker(...args),
+        ...args: Parameters<WorkspaceSyncState['openLocalDirectoryPicker']>
+      ) => latestRef.current.workspaceSync.openLocalDirectoryPicker(...args),
       importLocalDirectoryFallback: (
-        ...args: Parameters<AppControllerState['importLocalDirectoryFallback']>
-      ) => latestRef.current.importLocalDirectoryFallback(...args),
+        ...args: Parameters<WorkspaceSyncState['importLocalDirectoryFallback']>
+      ) => latestRef.current.workspaceSync.importLocalDirectoryFallback(...args),
       switchToRecentWorkspace: (
-        ...args: Parameters<AppControllerState['switchToRecentWorkspace']>
-      ) => latestRef.current.switchToRecentWorkspace(...args),
+        ...args: Parameters<WorkspaceSyncState['switchToRecentWorkspace']>
+      ) => latestRef.current.workspaceSync.switchToRecentWorkspace(...args),
       resumePendingLocalWorkspace: (
-        ...args: Parameters<AppControllerState['resumePendingLocalWorkspace']>
-      ) => latestRef.current.resumePendingLocalWorkspace(...args),
+        ...args: Parameters<WorkspaceSyncState['resumePendingLocalWorkspace']>
+      ) => latestRef.current.workspaceSync.resumePendingLocalWorkspace(...args),
       removeRecentWorkspace: (
-        ...args: Parameters<AppControllerState['removeRecentWorkspace']>
-      ) => latestRef.current.removeRecentWorkspace(...args),
+        ...args: Parameters<WorkspaceSyncState['removeRecentWorkspace']>
+      ) => latestRef.current.workspaceSync.removeRecentWorkspace(...args),
       exportWorkspaceZip: (
-        ...args: Parameters<AppControllerState['exportWorkspaceZip']>
-      ) => latestRef.current.exportWorkspaceZip(...args),
+        ...args: Parameters<WorkspaceSyncState['exportWorkspaceZip']>
+      ) => latestRef.current.workspaceSync.exportWorkspaceZip(...args),
 
       // Hub actions
       handleAddHubItem: (
-        ...args: Parameters<AppControllerState['handleAddHubItem']>
-      ) => latestRef.current.handleAddHubItem(...args),
+        ...args: Parameters<HubAndDocumentAnalysisState['handleAddHubItem']>
+      ) => latestRef.current.hubAnalysis.handleAddHubItem(...args),
       handleSetPersonaRule: (
-        ...args: Parameters<AppControllerState['handleSetPersonaRule']>
-      ) => latestRef.current.handleSetPersonaRule(...args),
+        ...args: Parameters<HubAndDocumentAnalysisState['handleSetPersonaRule']>
+      ) => latestRef.current.hubAnalysis.handleSetPersonaRule(...args),
       handleToggleBlockStatus: (
-        ...args: Parameters<AppControllerState['handleToggleBlockStatus']>
-      ) => latestRef.current.handleToggleBlockStatus(...args),
+        ...args: Parameters<HubAndDocumentAnalysisState['handleToggleBlockStatus']>
+      ) => latestRef.current.hubAnalysis.handleToggleBlockStatus(...args),
       handleUpdateBlockTitle: (
-        ...args: Parameters<AppControllerState['handleUpdateBlockTitle']>
-      ) => latestRef.current.handleUpdateBlockTitle(...args),
+        ...args: Parameters<HubAndDocumentAnalysisState['handleUpdateBlockTitle']>
+      ) => latestRef.current.hubAnalysis.handleUpdateBlockTitle(...args),
       handleUpdateBlockAnswer: (
-        ...args: Parameters<AppControllerState['handleUpdateBlockAnswer']>
-      ) => latestRef.current.handleUpdateBlockAnswer(...args),
+        ...args: Parameters<HubAndDocumentAnalysisState['handleUpdateBlockAnswer']>
+      ) => latestRef.current.hubAnalysis.handleUpdateBlockAnswer(...args),
       handleToggleBlockChecklist: (
-        ...args: Parameters<AppControllerState['handleToggleBlockChecklist']>
-      ) => latestRef.current.handleToggleBlockChecklist(...args),
+        ...args: Parameters<HubAndDocumentAnalysisState['handleToggleBlockChecklist']>
+      ) => latestRef.current.hubAnalysis.handleToggleBlockChecklist(...args),
       handleDeleteHubBlock: (
-        ...args: Parameters<AppControllerState['handleDeleteHubBlock']>
-      ) => latestRef.current.handleDeleteHubBlock(...args),
+        ...args: Parameters<HubAndDocumentAnalysisState['handleDeleteHubBlock']>
+      ) => latestRef.current.hubAnalysis.handleDeleteHubBlock(...args),
       handleInsertFollowUp: (
-        ...args: Parameters<AppControllerState['handleInsertFollowUp']>
-      ) => latestRef.current.handleInsertFollowUp(...args),
+        ...args: Parameters<HubAndDocumentAnalysisState['handleInsertFollowUp']>
+      ) => latestRef.current.hubAnalysis.handleInsertFollowUp(...args),
       handleArchiveBlockToNote: (
-        ...args: Parameters<AppControllerState['handleArchiveBlockToNote']>
-      ) => latestRef.current.handleArchiveBlockToNote(...args),
+        ...args: Parameters<HubAndDocumentAnalysisState['handleArchiveBlockToNote']>
+      ) => latestRef.current.hubAnalysis.handleArchiveBlockToNote(...args),
 
       // Find & Replace actions
-      jumpToMatch: (...args: Parameters<AppControllerState['jumpToMatch']>) =>
-        latestRef.current.jumpToMatch(...args),
-      handleReplaceSingle: () => latestRef.current.handleReplaceSingle(),
-      handleReplaceAll: () => latestRef.current.handleReplaceAll(),
-      handleDeleteMatchedLines: () => latestRef.current.handleDeleteMatchedLines(),
+      jumpToMatch: (...args: Parameters<HubAndDocumentAnalysisState['jumpToMatch']>) =>
+        latestRef.current.hubAnalysis.jumpToMatch(...args),
+      handleReplaceSingle: () => latestRef.current.hubAnalysis.handleReplaceSingle(),
+      handleReplaceAll: () => latestRef.current.hubAnalysis.handleReplaceAll(),
+      handleDeleteMatchedLines: () =>
+        latestRef.current.hubAnalysis.handleDeleteMatchedLines(),
 
       // Manual save current doc helper for StatusBarMetadata
       saveCurrentDocNow: () => {
-        const doc = latestRef.current.currentDoc;
+        const doc = latestRef.current.editorState.currentDoc;
         if (doc) {
-          latestRef.current.saveFileToDisk(doc.path, doc.content, true);
+          latestRef.current.workspaceSync.saveFileToDisk(doc.path, doc.content, true);
         }
       },
 
       // Cloud sync actions
       openCloudSyncSettings: (
-        ...args: Parameters<AppControllerState['openCloudSyncSettings']>
-      ) => latestRef.current.openCloudSyncSettings(...args),
+        ...args: Parameters<WorkspaceSyncState['openCloudSyncSettings']>
+      ) => latestRef.current.workspaceSync.openCloudSyncSettings(...args),
     };
   }, []);
 
-  const hasContextMenu = Boolean(ctx.contextMenu);
+  const hasContextMenu = Boolean(editorState.contextMenu);
 
   // 1. DualLayerEditorView slice (active document & dual-layer viewport)
   const editorViewSlice = useMemo(
     () => ({
-      editorFocused: ctx.editorFocused,
-      setEditorFocused: ctx.setEditorFocused,
-      readableMdMode: ctx.readableMdMode,
-      setReadableMdMode: ctx.setReadableMdMode,
-      fontSize: ctx.fontSize,
-      lineHeight: ctx.lineHeight,
-      showLineNumbers: ctx.showLineNumbers,
-      zenWidth: ctx.zenWidth,
-      wordWrap: ctx.wordWrap,
-      tabSize: ctx.tabSize,
-      darkMode: ctx.darkMode,
-      tableVisualStyle: ctx.tableVisualStyle,
-      codeBlockStyle: ctx.codeBlockStyle,
-      quoteBlockStyle: ctx.quoteBlockStyle,
-      expTypewriterScroll: ctx.expTypewriterScroll,
-      expSmoothCaret: ctx.expSmoothCaret,
-      caretStyle: ctx.caretStyle,
-      expCaretTrail: ctx.expCaretTrail,
-      expCaretBeacon: ctx.expCaretBeacon,
-      expPushAnim: ctx.expPushAnim,
-      pushAnimTyping: ctx.pushAnimTyping,
-      pushAnimDelete: ctx.pushAnimDelete,
-      pushAnimVertical: ctx.pushAnimVertical,
-      pushAnimIndent: ctx.pushAnimIndent,
-      pushAnimScale: ctx.pushAnimScale,
-      pushAnimBounce: ctx.pushAnimBounce,
-      setExplorerPopoverOpen: ctx.setExplorerPopoverOpen,
-      selectionRange: ctx.selectionRange,
-      setSelectionPopupPos: ctx.setSelectionPopupPos,
+      editorFocused: editorState.editorFocused,
+      setEditorFocused: editorState.setEditorFocused,
+      readableMdMode: editorState.readableMdMode,
+      setReadableMdMode: editorState.setReadableMdMode,
+      fontSize: editorState.fontSize,
+      lineHeight: editorState.lineHeight,
+      showLineNumbers: editorState.showLineNumbers,
+      zenWidth: editorState.zenWidth,
+      wordWrap: editorState.wordWrap,
+      tabSize: editorState.tabSize,
+      darkMode: editorState.darkMode,
+      tableVisualStyle: editorState.tableVisualStyle,
+      codeBlockStyle: editorState.codeBlockStyle,
+      quoteBlockStyle: editorState.quoteBlockStyle,
+      expTypewriterScroll: editorState.expTypewriterScroll,
+      expSmoothCaret: editorState.expSmoothCaret,
+      caretStyle: editorState.caretStyle,
+      expCaretTrail: editorState.expCaretTrail,
+      expCaretBeacon: editorState.expCaretBeacon,
+      expPushAnim: editorState.expPushAnim,
+      pushAnimTyping: editorState.pushAnimTyping,
+      pushAnimDelete: editorState.pushAnimDelete,
+      pushAnimVertical: editorState.pushAnimVertical,
+      pushAnimIndent: editorState.pushAnimIndent,
+      pushAnimScale: editorState.pushAnimScale,
+      pushAnimBounce: editorState.pushAnimBounce,
+      setExplorerPopoverOpen: editorState.setExplorerPopoverOpen,
+      selectionRange: editorState.selectionRange,
+      setSelectionPopupPos: editorState.setSelectionPopupPos,
       hasContextMenu,
-      setSlashMenuState: ctx.setSlashMenuState,
-      hoveringCheckbox: ctx.hoveringCheckbox,
-      hoveringCodeCopy: ctx.hoveringCodeCopy,
-      visualCaretRect: ctx.visualCaretRect,
-      isCaretMoving: ctx.isCaretMoving,
-      caretTrail: ctx.caretTrail,
-      caretBeaconPulses: ctx.caretBeaconPulses,
-      visualSelectionRects: ctx.visualSelectionRects,
-      undoSpotlight: ctx.undoSpotlight,
-      isScrolling: ctx.isScrolling,
-      viewportLineRange: ctx.viewportLineRange,
-      textareaRef: ctx.textareaRef,
-      highlightPreRef: ctx.highlightPreRef,
-      editorScrollRef: ctx.editorScrollRef,
-      readableScrollRef: ctx.readableScrollRef,
-      isComposingRef: ctx.isComposingRef,
-      imeAnchorRectRef: ctx.imeAnchorRectRef,
-      exactLineHeightPx: ctx.exactLineHeightPx,
-      animDurationScale: ctx.animDurationScale,
-      docScrollPositionsRef: ctx.docScrollPositionsRef,
-      lastPushActionRef: ctx.lastPushActionRef,
-      pendingTypingCaretSyncRef: ctx.pendingTypingCaretSyncRef,
+      setSlashMenuState: editorState.setSlashMenuState,
+      hoveringCheckbox: editorState.hoveringCheckbox,
+      hoveringCodeCopy: editorState.hoveringCodeCopy,
+      visualCaretRect: editorState.visualCaretRect,
+      isCaretMoving: editorState.isCaretMoving,
+      caretTrail: editorState.caretTrail,
+      caretBeaconPulses: editorState.caretBeaconPulses,
+      visualSelectionRects: editorState.visualSelectionRects,
+      undoSpotlight: editorState.undoSpotlight,
+      isScrolling: editorState.isScrolling,
+      viewportLineRange: editorState.viewportLineRange,
+      textareaRef: editorState.textareaRef,
+      highlightPreRef: editorState.highlightPreRef,
+      editorScrollRef: editorState.editorScrollRef,
+      readableScrollRef: editorState.readableScrollRef,
+      isComposingRef: editorState.isComposingRef,
+      imeAnchorRectRef: editorState.imeAnchorRectRef,
+      exactLineHeightPx: editorState.exactLineHeightPx,
+      animDurationScale: editorState.animDurationScale,
+      docScrollPositionsRef: editorState.docScrollPositionsRef,
+      lastPushActionRef: editorState.lastPushActionRef,
+      pendingTypingCaretSyncRef: editorState.pendingTypingCaretSyncRef,
       syncViewportLineRange: actions.syncViewportLineRange,
-      uiPopoverTransition: ctx.uiPopoverTransition,
-      pageTransitionVariants: ctx.pageTransitionVariants,
-      currentDoc: ctx.currentDoc,
-      docLineIndex: ctx.docLineIndex,
+      uiPopoverTransition: editorState.uiPopoverTransition,
+      pageTransitionVariants: editorState.pageTransitionVariants,
+      currentDoc: editorState.currentDoc,
+      docLineIndex: editorState.docLineIndex,
       bindProxyTextarea: actions.bindProxyTextarea,
-      docLayoutHeights: ctx.docLayoutHeights,
-      activePalette: ctx.activePalette,
+      docLayoutHeights: editorState.docLayoutHeights,
+      activePalette: editorState.activePalette,
       saveFileToDisk: actions.saveFileToDisk,
       updateCursorAndSelectionMetrics: actions.updateCursorAndSelectionMetrics,
       handleEditorMouseDown: actions.handleEditorMouseDown,
@@ -300,92 +330,92 @@ export function useAppSlices(ctx: AppControllerState) {
       handleEditorContainerScroll: actions.handleEditorContainerScroll,
       handleReadableContainerScroll: actions.handleReadableContainerScroll,
       handleEditorKeyDown: actions.handleEditorKeyDown,
-      highlightedNodes: ctx.highlightedNodes,
+      highlightedNodes: hubAnalysis.highlightedNodes,
       handleLineJumpInner: actions.handleLineJumpInner,
-      fontClass: ctx.fontClass,
+      fontClass: hubAnalysis.fontClass,
       handleToggleDocTaskLine: actions.handleToggleDocTaskLine,
-      zenWrapperPaddingStyle: ctx.zenWrapperPaddingStyle,
-      cursorLine: ctx.cursorLine,
-      liveMarkdown: ctx.liveMarkdown,
+      zenWrapperPaddingStyle: hubAnalysis.zenWrapperPaddingStyle,
+      cursorLine: editorState.cursorLine,
+      liveMarkdown: editorState.liveMarkdown,
       saveDocScrollPosition: actions.saveDocScrollPosition,
-      docBlockMeta: ctx.docBlockMeta,
-      currentCollapsedHeadingSet: ctx.currentCollapsedHeadingSet,
+      docBlockMeta: editorState.docBlockMeta,
+      currentCollapsedHeadingSet: editorState.currentCollapsedHeadingSet,
       toggleHeadingCollapse: actions.toggleHeadingCollapse,
-      setActiveTagFilter: ctx.setActiveTagFilter,
-      setLightboxImage: ctx.setLightboxImage,
-      settingsMaximized: ctx.settingsMaximized,
-      isGeminiHubMode: ctx.isGeminiHubMode,
+      setActiveTagFilter: editorState.setActiveTagFilter,
+      setLightboxImage: editorState.setLightboxImage,
+      settingsMaximized: editorState.settingsMaximized,
+      isGeminiHubMode: editorState.isGeminiHubMode,
     }),
     [
-      ctx.editorFocused,
-      ctx.setEditorFocused,
-      ctx.readableMdMode,
-      ctx.setReadableMdMode,
-      ctx.fontSize,
-      ctx.lineHeight,
-      ctx.showLineNumbers,
-      ctx.zenWidth,
-      ctx.wordWrap,
-      ctx.tabSize,
-      ctx.darkMode,
-      ctx.tableVisualStyle,
-      ctx.codeBlockStyle,
-      ctx.quoteBlockStyle,
-      ctx.expTypewriterScroll,
-      ctx.expSmoothCaret,
-      ctx.caretStyle,
-      ctx.expCaretTrail,
-      ctx.expCaretBeacon,
-      ctx.expPushAnim,
-      ctx.pushAnimTyping,
-      ctx.pushAnimDelete,
-      ctx.pushAnimVertical,
-      ctx.pushAnimIndent,
-      ctx.pushAnimScale,
-      ctx.pushAnimBounce,
-      ctx.setExplorerPopoverOpen,
-      ctx.selectionRange,
-      ctx.setSelectionPopupPos,
+      editorState.editorFocused,
+      editorState.setEditorFocused,
+      editorState.readableMdMode,
+      editorState.setReadableMdMode,
+      editorState.fontSize,
+      editorState.lineHeight,
+      editorState.showLineNumbers,
+      editorState.zenWidth,
+      editorState.wordWrap,
+      editorState.tabSize,
+      editorState.darkMode,
+      editorState.tableVisualStyle,
+      editorState.codeBlockStyle,
+      editorState.quoteBlockStyle,
+      editorState.expTypewriterScroll,
+      editorState.expSmoothCaret,
+      editorState.caretStyle,
+      editorState.expCaretTrail,
+      editorState.expCaretBeacon,
+      editorState.expPushAnim,
+      editorState.pushAnimTyping,
+      editorState.pushAnimDelete,
+      editorState.pushAnimVertical,
+      editorState.pushAnimIndent,
+      editorState.pushAnimScale,
+      editorState.pushAnimBounce,
+      editorState.setExplorerPopoverOpen,
+      editorState.selectionRange,
+      editorState.setSelectionPopupPos,
       hasContextMenu,
-      ctx.setSlashMenuState,
-      ctx.hoveringCheckbox,
-      ctx.hoveringCodeCopy,
-      ctx.visualCaretRect,
-      ctx.isCaretMoving,
-      ctx.caretTrail,
-      ctx.caretBeaconPulses,
-      ctx.visualSelectionRects,
-      ctx.undoSpotlight,
-      ctx.isScrolling,
-      ctx.viewportLineRange,
-      ctx.textareaRef,
-      ctx.highlightPreRef,
-      ctx.editorScrollRef,
-      ctx.readableScrollRef,
-      ctx.isComposingRef,
-      ctx.imeAnchorRectRef,
-      ctx.exactLineHeightPx,
-      ctx.animDurationScale,
-      ctx.docScrollPositionsRef,
-      ctx.lastPushActionRef,
-      ctx.pendingTypingCaretSyncRef,
-      ctx.uiPopoverTransition,
-      ctx.pageTransitionVariants,
-      ctx.currentDoc,
-      ctx.docLineIndex,
-      ctx.docLayoutHeights,
-      ctx.activePalette,
-      ctx.highlightedNodes,
-      ctx.fontClass,
-      ctx.zenWrapperPaddingStyle,
-      ctx.cursorLine,
-      ctx.liveMarkdown,
-      ctx.docBlockMeta,
-      ctx.currentCollapsedHeadingSet,
-      ctx.setActiveTagFilter,
-      ctx.setLightboxImage,
-      ctx.settingsMaximized,
-      ctx.isGeminiHubMode,
+      editorState.setSlashMenuState,
+      editorState.hoveringCheckbox,
+      editorState.hoveringCodeCopy,
+      editorState.visualCaretRect,
+      editorState.isCaretMoving,
+      editorState.caretTrail,
+      editorState.caretBeaconPulses,
+      editorState.visualSelectionRects,
+      editorState.undoSpotlight,
+      editorState.isScrolling,
+      editorState.viewportLineRange,
+      editorState.textareaRef,
+      editorState.highlightPreRef,
+      editorState.editorScrollRef,
+      editorState.readableScrollRef,
+      editorState.isComposingRef,
+      editorState.imeAnchorRectRef,
+      editorState.exactLineHeightPx,
+      editorState.animDurationScale,
+      editorState.docScrollPositionsRef,
+      editorState.lastPushActionRef,
+      editorState.pendingTypingCaretSyncRef,
+      editorState.uiPopoverTransition,
+      editorState.pageTransitionVariants,
+      editorState.currentDoc,
+      editorState.docLineIndex,
+      editorState.docLayoutHeights,
+      editorState.activePalette,
+      hubAnalysis.highlightedNodes,
+      hubAnalysis.fontClass,
+      hubAnalysis.zenWrapperPaddingStyle,
+      editorState.cursorLine,
+      editorState.liveMarkdown,
+      editorState.docBlockMeta,
+      editorState.currentCollapsedHeadingSet,
+      editorState.setActiveTagFilter,
+      editorState.setLightboxImage,
+      editorState.settingsMaximized,
+      editorState.isGeminiHubMode,
       actions,
     ]
   );
@@ -393,75 +423,75 @@ export function useAppSlices(ctx: AppControllerState) {
   // 2. GeminiHubView slice
   const geminiHubSlice = useMemo(
     () => ({
-      hubSubView: ctx.hubSubView,
-      setHubSubView: ctx.setHubSubView,
-      hubTab: ctx.hubTab,
-      quickQuestionInput: ctx.quickQuestionInput,
-      setQuickQuestionInput: ctx.setQuickQuestionInput,
-      quickModeType: ctx.quickModeType,
-      setQuickModeType: ctx.setQuickModeType,
-      targetTaskFile: ctx.targetTaskFile,
-      setTargetTaskFile: ctx.setTargetTaskFile,
-      followUpBlockId: ctx.followUpBlockId,
-      setFollowUpBlockId: ctx.setFollowUpBlockId,
-      followUpText: ctx.followUpText,
-      setFollowUpText: ctx.setFollowUpText,
-      archiveTargetFile: ctx.archiveTargetFile,
-      setArchiveTargetFile: ctx.setArchiveTargetFile,
-      hubConfigOpen: ctx.hubConfigOpen,
-      setHubConfigOpen: ctx.setHubConfigOpen,
-      editingAnswerBlockId: ctx.editingAnswerBlockId,
-      setEditingAnswerBlockId: ctx.setEditingAnswerBlockId,
-      editorFocused: ctx.editorFocused,
-      setEditorFocused: ctx.setEditorFocused,
-      isMouseNearBottom: ctx.isMouseNearBottom,
-      setIsMouseNearBottom: ctx.setIsMouseNearBottom,
-      quickAskFocused: ctx.quickAskFocused,
-      setQuickAskFocused: ctx.setQuickAskFocused,
-      liveMarkdown: ctx.liveMarkdown,
-      readableMdMode: ctx.readableMdMode,
-      fontSize: ctx.fontSize,
-      lineHeight: ctx.lineHeight,
-      showLineNumbers: ctx.showLineNumbers,
-      zenWidth: ctx.zenWidth,
-      wordWrap: ctx.wordWrap,
-      tabSize: ctx.tabSize,
-      darkMode: ctx.darkMode,
-      tableVisualStyle: ctx.tableVisualStyle,
-      codeBlockStyle: ctx.codeBlockStyle,
-      quoteBlockStyle: ctx.quoteBlockStyle,
-      expTypewriterScroll: ctx.expTypewriterScroll,
-      expSmoothCaret: ctx.expSmoothCaret,
-      caretStyle: ctx.caretStyle,
-      expCaretTrail: ctx.expCaretTrail,
-      expCaretBeacon: ctx.expCaretBeacon,
-      selectionRange: ctx.selectionRange,
+      hubSubView: editorState.hubSubView,
+      setHubSubView: editorState.setHubSubView,
+      hubTab: editorState.hubTab,
+      quickQuestionInput: editorState.quickQuestionInput,
+      setQuickQuestionInput: editorState.setQuickQuestionInput,
+      quickModeType: editorState.quickModeType,
+      setQuickModeType: editorState.setQuickModeType,
+      targetTaskFile: editorState.targetTaskFile,
+      setTargetTaskFile: editorState.setTargetTaskFile,
+      followUpBlockId: editorState.followUpBlockId,
+      setFollowUpBlockId: editorState.setFollowUpBlockId,
+      followUpText: editorState.followUpText,
+      setFollowUpText: editorState.setFollowUpText,
+      archiveTargetFile: editorState.archiveTargetFile,
+      setArchiveTargetFile: editorState.setArchiveTargetFile,
+      hubConfigOpen: editorState.hubConfigOpen,
+      setHubConfigOpen: editorState.setHubConfigOpen,
+      editingAnswerBlockId: editorState.editingAnswerBlockId,
+      setEditingAnswerBlockId: editorState.setEditingAnswerBlockId,
+      editorFocused: editorState.editorFocused,
+      setEditorFocused: editorState.setEditorFocused,
+      isMouseNearBottom: editorState.isMouseNearBottom,
+      setIsMouseNearBottom: editorState.setIsMouseNearBottom,
+      quickAskFocused: editorState.quickAskFocused,
+      setQuickAskFocused: editorState.setQuickAskFocused,
+      liveMarkdown: editorState.liveMarkdown,
+      readableMdMode: editorState.readableMdMode,
+      fontSize: editorState.fontSize,
+      lineHeight: editorState.lineHeight,
+      showLineNumbers: editorState.showLineNumbers,
+      zenWidth: editorState.zenWidth,
+      wordWrap: editorState.wordWrap,
+      tabSize: editorState.tabSize,
+      darkMode: editorState.darkMode,
+      tableVisualStyle: editorState.tableVisualStyle,
+      codeBlockStyle: editorState.codeBlockStyle,
+      quoteBlockStyle: editorState.quoteBlockStyle,
+      expTypewriterScroll: editorState.expTypewriterScroll,
+      expSmoothCaret: editorState.expSmoothCaret,
+      caretStyle: editorState.caretStyle,
+      expCaretTrail: editorState.expCaretTrail,
+      expCaretBeacon: editorState.expCaretBeacon,
+      selectionRange: editorState.selectionRange,
       hasContextMenu,
-      setSlashMenuState: ctx.setSlashMenuState,
-      hoveringCheckbox: ctx.hoveringCheckbox,
-      hoveringCodeCopy: ctx.hoveringCodeCopy,
-      visualCaretRect: ctx.visualCaretRect,
-      isCaretMoving: ctx.isCaretMoving,
-      caretTrail: ctx.caretTrail,
-      caretBeaconPulses: ctx.caretBeaconPulses,
-      visualSelectionRects: ctx.visualSelectionRects,
-      undoSpotlight: ctx.undoSpotlight,
-      copiedId: ctx.copiedId,
-      isScrolling: ctx.isScrolling,
-      setIsScrolling: ctx.setIsScrolling,
-      highlightPreRef: ctx.highlightPreRef,
-      editorScrollRef: ctx.editorScrollRef,
-      scrollTimerRef: ctx.scrollTimerRef,
-      isComposingRef: ctx.isComposingRef,
-      imeAnchorRectRef: ctx.imeAnchorRectRef,
-      exactLineHeightPx: ctx.exactLineHeightPx,
-      hubTabRef: ctx.hubTabRef,
-      uiSpring: ctx.uiSpring,
-      uiPopoverTransition: ctx.uiPopoverTransition,
-      pageTransitionVariants: ctx.pageTransitionVariants,
+      setSlashMenuState: editorState.setSlashMenuState,
+      hoveringCheckbox: editorState.hoveringCheckbox,
+      hoveringCodeCopy: editorState.hoveringCodeCopy,
+      visualCaretRect: editorState.visualCaretRect,
+      isCaretMoving: editorState.isCaretMoving,
+      caretTrail: editorState.caretTrail,
+      caretBeaconPulses: editorState.caretBeaconPulses,
+      visualSelectionRects: editorState.visualSelectionRects,
+      undoSpotlight: editorState.undoSpotlight,
+      copiedId: editorState.copiedId,
+      isScrolling: editorState.isScrolling,
+      setIsScrolling: editorState.setIsScrolling,
+      highlightPreRef: editorState.highlightPreRef,
+      editorScrollRef: editorState.editorScrollRef,
+      scrollTimerRef: editorState.scrollTimerRef,
+      isComposingRef: editorState.isComposingRef,
+      imeAnchorRectRef: editorState.imeAnchorRectRef,
+      exactLineHeightPx: editorState.exactLineHeightPx,
+      hubTabRef: editorState.hubTabRef,
+      uiSpring: editorState.uiSpring,
+      uiPopoverTransition: editorState.uiPopoverTransition,
+      pageTransitionVariants: editorState.pageTransitionVariants,
       bindProxyTextarea: actions.bindProxyTextarea,
-      activePalette: ctx.activePalette,
-      regularFilesList: ctx.regularFilesList,
+      activePalette: editorState.activePalette,
+      regularFilesList: editorState.regularFilesList,
       saveFileToDisk: actions.saveFileToDisk,
       updateCursorAndSelectionMetrics: actions.updateCursorAndSelectionMetrics,
       handleEditorMouseDown: actions.handleEditorMouseDown,
@@ -486,198 +516,199 @@ export function useAppSlices(ctx: AppControllerState) {
       handleDeleteHubBlock: actions.handleDeleteHubBlock,
       handleInsertFollowUp: actions.handleInsertFollowUp,
       handleArchiveBlockToNote: actions.handleArchiveBlockToNote,
-      parsedHub: ctx.parsedHub,
-      pendingHubCount: ctx.pendingHubCount,
-      highlightedNodes: ctx.highlightedNodes,
+      parsedHub: hubAnalysis.parsedHub,
+      pendingHubCount: hubAnalysis.pendingHubCount,
+      highlightedNodes: hubAnalysis.highlightedNodes,
       handleLineJump: actions.handleLineJump,
-      fontClass: ctx.fontClass,
-      zenWrapperPaddingStyle: ctx.zenWrapperPaddingStyle,
+      fontClass: hubAnalysis.fontClass,
+      zenWrapperPaddingStyle: hubAnalysis.zenWrapperPaddingStyle,
     }),
     [
-      ctx.hubSubView,
-      ctx.setHubSubView,
-      ctx.hubTab,
-      ctx.quickQuestionInput,
-      ctx.setQuickQuestionInput,
-      ctx.quickModeType,
-      ctx.setQuickModeType,
-      ctx.targetTaskFile,
-      ctx.setTargetTaskFile,
-      ctx.followUpBlockId,
-      ctx.setFollowUpBlockId,
-      ctx.followUpText,
-      ctx.setFollowUpText,
-      ctx.archiveTargetFile,
-      ctx.setArchiveTargetFile,
-      ctx.hubConfigOpen,
-      ctx.setHubConfigOpen,
-      ctx.editingAnswerBlockId,
-      ctx.setEditingAnswerBlockId,
-      ctx.editorFocused,
-      ctx.setEditorFocused,
-      ctx.isMouseNearBottom,
-      ctx.setIsMouseNearBottom,
-      ctx.quickAskFocused,
-      ctx.setQuickAskFocused,
-      ctx.liveMarkdown,
-      ctx.readableMdMode,
-      ctx.fontSize,
-      ctx.lineHeight,
-      ctx.showLineNumbers,
-      ctx.zenWidth,
-      ctx.wordWrap,
-      ctx.tabSize,
-      ctx.darkMode,
-      ctx.tableVisualStyle,
-      ctx.codeBlockStyle,
-      ctx.quoteBlockStyle,
-      ctx.expTypewriterScroll,
-      ctx.expSmoothCaret,
-      ctx.caretStyle,
-      ctx.expCaretTrail,
-      ctx.expCaretBeacon,
-      ctx.selectionRange,
+      editorState.hubSubView,
+      editorState.setHubSubView,
+      editorState.hubTab,
+      editorState.quickQuestionInput,
+      editorState.setQuickQuestionInput,
+      editorState.quickModeType,
+      editorState.setQuickModeType,
+      editorState.targetTaskFile,
+      editorState.setTargetTaskFile,
+      editorState.followUpBlockId,
+      editorState.setFollowUpBlockId,
+      editorState.followUpText,
+      editorState.setFollowUpText,
+      editorState.archiveTargetFile,
+      editorState.setArchiveTargetFile,
+      editorState.hubConfigOpen,
+      editorState.setHubConfigOpen,
+      editorState.editingAnswerBlockId,
+      editorState.setEditingAnswerBlockId,
+      editorState.editorFocused,
+      editorState.setEditorFocused,
+      editorState.isMouseNearBottom,
+      editorState.setIsMouseNearBottom,
+      editorState.quickAskFocused,
+      editorState.setQuickAskFocused,
+      editorState.liveMarkdown,
+      editorState.readableMdMode,
+      editorState.fontSize,
+      editorState.lineHeight,
+      editorState.showLineNumbers,
+      editorState.zenWidth,
+      editorState.wordWrap,
+      editorState.tabSize,
+      editorState.darkMode,
+      editorState.tableVisualStyle,
+      editorState.codeBlockStyle,
+      editorState.quoteBlockStyle,
+      editorState.expTypewriterScroll,
+      editorState.expSmoothCaret,
+      editorState.caretStyle,
+      editorState.expCaretTrail,
+      editorState.expCaretBeacon,
+      editorState.selectionRange,
       hasContextMenu,
-      ctx.setSlashMenuState,
-      ctx.hoveringCheckbox,
-      ctx.hoveringCodeCopy,
-      ctx.visualCaretRect,
-      ctx.isCaretMoving,
-      ctx.caretTrail,
-      ctx.caretBeaconPulses,
-      ctx.visualSelectionRects,
-      ctx.undoSpotlight,
-      ctx.copiedId,
-      ctx.isScrolling,
-      ctx.setIsScrolling,
-      ctx.highlightPreRef,
-      ctx.editorScrollRef,
-      ctx.scrollTimerRef,
-      ctx.isComposingRef,
-      ctx.imeAnchorRectRef,
-      ctx.exactLineHeightPx,
-      ctx.hubTabRef,
-      ctx.uiSpring,
-      ctx.uiPopoverTransition,
-      ctx.pageTransitionVariants,
-      ctx.activePalette,
-      ctx.regularFilesList,
-      ctx.parsedHub,
-      ctx.pendingHubCount,
-      ctx.highlightedNodes,
-      ctx.fontClass,
-      ctx.zenWrapperPaddingStyle,
+      editorState.setSlashMenuState,
+      editorState.hoveringCheckbox,
+      editorState.hoveringCodeCopy,
+      editorState.visualCaretRect,
+      editorState.isCaretMoving,
+      editorState.caretTrail,
+      editorState.caretBeaconPulses,
+      editorState.visualSelectionRects,
+      editorState.undoSpotlight,
+      editorState.copiedId,
+      editorState.isScrolling,
+      editorState.setIsScrolling,
+      editorState.highlightPreRef,
+      editorState.editorScrollRef,
+      editorState.scrollTimerRef,
+      editorState.isComposingRef,
+      editorState.imeAnchorRectRef,
+      editorState.exactLineHeightPx,
+      editorState.hubTabRef,
+      editorState.uiSpring,
+      editorState.uiPopoverTransition,
+      editorState.pageTransitionVariants,
+      editorState.activePalette,
+      editorState.regularFilesList,
+      hubAnalysis.parsedHub,
+      hubAnalysis.pendingHubCount,
+      hubAnalysis.highlightedNodes,
+      hubAnalysis.fontClass,
+      hubAnalysis.zenWrapperPaddingStyle,
       actions,
     ]
   );
 
   // 3. EditorTopBar slice
-  const hasSelectionText = Boolean(ctx.selectionRange.text);
+  const hasSelectionText = Boolean(editorState.selectionRange.text);
   const topBarSelection = useMemo(
     () =>
       hasSelectionText
-        ? ctx.selectionRange
+        ? editorState.selectionRange
         : { start: 0, end: 0, startLine: 1, endLine: 1, text: '' },
     [
       hasSelectionText,
-      hasSelectionText ? ctx.selectionRange.start : 0,
-      hasSelectionText ? ctx.selectionRange.end : 0,
-      hasSelectionText ? ctx.selectionRange.startLine : 1,
-      hasSelectionText ? ctx.selectionRange.endLine : 1,
-      hasSelectionText ? ctx.selectionRange.text : '',
+      hasSelectionText ? editorState.selectionRange.start : 0,
+      hasSelectionText ? editorState.selectionRange.end : 0,
+      hasSelectionText ? editorState.selectionRange.startLine : 1,
+      hasSelectionText ? editorState.selectionRange.endLine : 1,
+      hasSelectionText ? editorState.selectionRange.text : '',
     ]
   );
   const currentDocIsDirty = Boolean(
-    ctx.currentDoc && ctx.currentDoc.content !== ctx.currentDoc.savedContent
+    editorState.currentDoc &&
+      editorState.currentDoc.content !== editorState.currentDoc.savedContent
   );
-  const hasHubTab = Boolean(ctx.hubTab);
+  const hasHubTab = Boolean(editorState.hubTab);
 
   const topBarSlice = useMemo(
     () => ({
-      tabs: ctx.tabs,
-      setTabs: ctx.setTabs,
-      activeTabPath: ctx.activeTabPath,
-      setActiveTabPath: ctx.setActiveTabPath,
-      isGeminiHubMode: ctx.isGeminiHubMode,
-      setIsGeminiHubMode: ctx.setIsGeminiHubMode,
-      readableMdMode: ctx.readableMdMode,
-      setReadableMdMode: ctx.setReadableMdMode,
-      expSplitView: ctx.expSplitView,
-      setExpSplitView: ctx.setExpSplitView,
-      focusMode: ctx.focusMode,
+      tabs: editorState.tabs,
+      setTabs: editorState.setTabs,
+      activeTabPath: editorState.activeTabPath,
+      setActiveTabPath: editorState.setActiveTabPath,
+      isGeminiHubMode: editorState.isGeminiHubMode,
+      setIsGeminiHubMode: editorState.setIsGeminiHubMode,
+      readableMdMode: editorState.readableMdMode,
+      setReadableMdMode: editorState.setReadableMdMode,
+      expSplitView: editorState.expSplitView,
+      setExpSplitView: editorState.setExpSplitView,
+      focusMode: editorState.focusMode,
       toggleFocusMode: actions.toggleFocusMode,
-      darkMode: ctx.darkMode,
-      explorerPopoverOpen: ctx.explorerPopoverOpen,
-      setExplorerPopoverOpen: ctx.setExplorerPopoverOpen,
-      explorerPinned: ctx.explorerPinned,
-      commandPaletteOpen: ctx.commandPaletteOpen,
-      setCommandPaletteOpen: ctx.setCommandPaletteOpen,
-      setCommandPaletteMode: ctx.setCommandPaletteMode,
-      controlCenterOpen: ctx.controlCenterOpen,
-      setControlCenterOpen: ctx.setControlCenterOpen,
-      settingsMaximized: ctx.settingsMaximized,
-      setSettingsMaximized: ctx.setSettingsMaximized,
-      geminiMenuOpen: ctx.geminiMenuOpen,
-      setGeminiMenuOpen: ctx.setGeminiMenuOpen,
+      darkMode: editorState.darkMode,
+      explorerPopoverOpen: editorState.explorerPopoverOpen,
+      setExplorerPopoverOpen: editorState.setExplorerPopoverOpen,
+      explorerPinned: editorState.explorerPinned,
+      commandPaletteOpen: editorState.commandPaletteOpen,
+      setCommandPaletteOpen: editorState.setCommandPaletteOpen,
+      setCommandPaletteMode: editorState.setCommandPaletteMode,
+      controlCenterOpen: editorState.controlCenterOpen,
+      setControlCenterOpen: editorState.setControlCenterOpen,
+      settingsMaximized: editorState.settingsMaximized,
+      setSettingsMaximized: editorState.setSettingsMaximized,
+      geminiMenuOpen: editorState.geminiMenuOpen,
+      setGeminiMenuOpen: editorState.setGeminiMenuOpen,
       selectionRange: topBarSelection,
-      isDraggingTabRef: ctx.isDraggingTabRef,
-      uiSpring: ctx.uiSpring,
-      currentDoc: ctx.currentDoc,
+      isDraggingTabRef: editorState.isDraggingTabRef,
+      uiSpring: editorState.uiSpring,
+      currentDoc: editorState.currentDoc,
       currentDocIsDirty,
       hasHubTab,
-      saveState: ctx.saveState,
-      copiedId: ctx.copiedId,
-      activePalette: ctx.activePalette,
+      saveState: editorState.saveState,
+      copiedId: editorState.copiedId,
+      activePalette: editorState.activePalette,
       showToast: actions.showToast,
       runWithDocLoadingTransition: actions.runWithDocLoadingTransition,
       saveFileToDisk: actions.saveFileToDisk,
       flushDirtyDocs: actions.flushDirtyDocs,
       applyEditorEdit: actions.applyEditorEdit,
       copyToClipboard: actions.copyToClipboard,
-      pendingHubCount: ctx.pendingHubCount,
-      cloudSync: ctx.cloudSync,
+      pendingHubCount: hubAnalysis.pendingHubCount,
+      cloudSync: workspaceSync.cloudSync,
       openCloudSyncSettings: actions.openCloudSyncSettings,
-      activeWorkspace: ctx.activeWorkspace,
-      pendingPermissionWorkspace: ctx.pendingPermissionWorkspace,
+      activeWorkspace: editorState.activeWorkspace,
+      pendingPermissionWorkspace: editorState.pendingPermissionWorkspace,
     }),
     [
-      ctx.tabs,
-      ctx.setTabs,
-      ctx.activeTabPath,
-      ctx.setActiveTabPath,
-      ctx.isGeminiHubMode,
-      ctx.setIsGeminiHubMode,
-      ctx.readableMdMode,
-      ctx.setReadableMdMode,
-      ctx.expSplitView,
-      ctx.setExpSplitView,
-      ctx.focusMode,
-      ctx.darkMode,
-      ctx.explorerPopoverOpen,
-      ctx.setExplorerPopoverOpen,
-      ctx.explorerPinned,
-      ctx.commandPaletteOpen,
-      ctx.setCommandPaletteOpen,
-      ctx.setCommandPaletteMode,
-      ctx.controlCenterOpen,
-      ctx.setControlCenterOpen,
-      ctx.settingsMaximized,
-      ctx.setSettingsMaximized,
-      ctx.geminiMenuOpen,
-      ctx.setGeminiMenuOpen,
+      editorState.tabs,
+      editorState.setTabs,
+      editorState.activeTabPath,
+      editorState.setActiveTabPath,
+      editorState.isGeminiHubMode,
+      editorState.setIsGeminiHubMode,
+      editorState.readableMdMode,
+      editorState.setReadableMdMode,
+      editorState.expSplitView,
+      editorState.setExpSplitView,
+      editorState.focusMode,
+      editorState.darkMode,
+      editorState.explorerPopoverOpen,
+      editorState.setExplorerPopoverOpen,
+      editorState.explorerPinned,
+      editorState.commandPaletteOpen,
+      editorState.setCommandPaletteOpen,
+      editorState.setCommandPaletteMode,
+      editorState.controlCenterOpen,
+      editorState.setControlCenterOpen,
+      editorState.settingsMaximized,
+      editorState.setSettingsMaximized,
+      editorState.geminiMenuOpen,
+      editorState.setGeminiMenuOpen,
       topBarSelection,
-      ctx.isDraggingTabRef,
-      ctx.uiSpring,
-      ctx.currentDoc,
+      editorState.isDraggingTabRef,
+      editorState.uiSpring,
+      editorState.currentDoc,
       currentDocIsDirty,
       hasHubTab,
-      ctx.saveState,
-      ctx.copiedId,
-      ctx.activePalette,
-      ctx.pendingHubCount,
-      ctx.cloudSync,
-      ctx.activeWorkspace,
-      ctx.pendingPermissionWorkspace,
+      editorState.saveState,
+      editorState.copiedId,
+      editorState.activePalette,
+      hubAnalysis.pendingHubCount,
+      workspaceSync.cloudSync,
+      editorState.activeWorkspace,
+      editorState.pendingPermissionWorkspace,
       actions,
     ]
   );
@@ -685,23 +716,23 @@ export function useAppSlices(ctx: AppControllerState) {
   // 4. ExplorerSidebar slice (FloatingExplorerPopover & PinnedExplorerSidebar)
   const explorerSlice = useMemo(
     () => ({
-      tree: ctx.tree,
-      expandedDirs: ctx.expandedDirs,
-      setExpandedDirs: ctx.setExpandedDirs,
-      activeTabPath: ctx.activeTabPath,
-      isGeminiHubMode: ctx.isGeminiHubMode,
-      darkMode: ctx.darkMode,
-      explorerPopoverOpen: ctx.explorerPopoverOpen,
-      setExplorerPopoverOpen: ctx.setExplorerPopoverOpen,
-      explorerPinned: ctx.explorerPinned,
-      setExplorerPinned: ctx.setExplorerPinned,
-      focusMode: ctx.focusMode,
-      creatingItem: ctx.creatingItem,
-      setCreatingItem: ctx.setCreatingItem,
-      renamingItem: ctx.renamingItem,
-      setRenamingItem: ctx.setRenamingItem,
-      uiSpring: ctx.uiSpring,
-      uiPopoverTransition: ctx.uiPopoverTransition,
+      tree: editorState.tree,
+      expandedDirs: editorState.expandedDirs,
+      setExpandedDirs: editorState.setExpandedDirs,
+      activeTabPath: editorState.activeTabPath,
+      isGeminiHubMode: editorState.isGeminiHubMode,
+      darkMode: editorState.darkMode,
+      explorerPopoverOpen: editorState.explorerPopoverOpen,
+      setExplorerPopoverOpen: editorState.setExplorerPopoverOpen,
+      explorerPinned: editorState.explorerPinned,
+      setExplorerPinned: editorState.setExplorerPinned,
+      focusMode: editorState.focusMode,
+      creatingItem: editorState.creatingItem,
+      setCreatingItem: editorState.setCreatingItem,
+      renamingItem: editorState.renamingItem,
+      setRenamingItem: editorState.setRenamingItem,
+      uiSpring: editorState.uiSpring,
+      uiPopoverTransition: editorState.uiPopoverTransition,
       showToast: actions.showToast,
       openFile: actions.openFile,
       fetchTree: actions.fetchTree,
@@ -711,14 +742,14 @@ export function useAppSlices(ctx: AppControllerState) {
       handleDeleteNode: actions.handleDeleteNode,
       handleMoveNode: actions.handleMoveNode,
       handleDuplicateFile: actions.handleDuplicateFile,
-      setExpSplitView: ctx.setExpSplitView,
-      setSplitViewPath: ctx.setSplitViewPath,
-      cloudSync: ctx.cloudSync,
+      setExpSplitView: editorState.setExpSplitView,
+      setSplitViewPath: editorState.setSplitViewPath,
+      cloudSync: workspaceSync.cloudSync,
       openCloudSyncSettings: actions.openCloudSyncSettings,
-      activeWorkspace: ctx.activeWorkspace,
-      recentWorkspaces: ctx.recentWorkspaces,
-      pendingPermissionWorkspace: ctx.pendingPermissionWorkspace,
-      isWorkspaceSwitching: ctx.isWorkspaceSwitching,
+      activeWorkspace: editorState.activeWorkspace,
+      recentWorkspaces: editorState.recentWorkspaces,
+      pendingPermissionWorkspace: editorState.pendingPermissionWorkspace,
+      isWorkspaceSwitching: editorState.isWorkspaceSwitching,
       switchToServerWorkspace: actions.switchToServerWorkspace,
       openLocalDirectoryPicker: actions.openLocalDirectoryPicker,
       importLocalDirectoryFallback: actions.importLocalDirectoryFallback,
@@ -728,158 +759,158 @@ export function useAppSlices(ctx: AppControllerState) {
       exportWorkspaceZip: actions.exportWorkspaceZip,
     }),
     [
-      ctx.tree,
-      ctx.expandedDirs,
-      ctx.setExpandedDirs,
-      ctx.activeTabPath,
-      ctx.isGeminiHubMode,
-      ctx.darkMode,
-      ctx.explorerPopoverOpen,
-      ctx.setExplorerPopoverOpen,
-      ctx.explorerPinned,
-      ctx.setExplorerPinned,
-      ctx.focusMode,
-      ctx.creatingItem,
-      ctx.setCreatingItem,
-      ctx.renamingItem,
-      ctx.setRenamingItem,
-      ctx.uiSpring,
-      ctx.uiPopoverTransition,
-      ctx.setExpSplitView,
-      ctx.setSplitViewPath,
-      ctx.cloudSync,
-      ctx.activeWorkspace,
-      ctx.recentWorkspaces,
-      ctx.pendingPermissionWorkspace,
-      ctx.isWorkspaceSwitching,
+      editorState.tree,
+      editorState.expandedDirs,
+      editorState.setExpandedDirs,
+      editorState.activeTabPath,
+      editorState.isGeminiHubMode,
+      editorState.darkMode,
+      editorState.explorerPopoverOpen,
+      editorState.setExplorerPopoverOpen,
+      editorState.explorerPinned,
+      editorState.setExplorerPinned,
+      editorState.focusMode,
+      editorState.creatingItem,
+      editorState.setCreatingItem,
+      editorState.renamingItem,
+      editorState.setRenamingItem,
+      editorState.uiSpring,
+      editorState.uiPopoverTransition,
+      editorState.setExpSplitView,
+      editorState.setSplitViewPath,
+      workspaceSync.cloudSync,
+      editorState.activeWorkspace,
+      editorState.recentWorkspaces,
+      editorState.pendingPermissionWorkspace,
+      editorState.isWorkspaceSwitching,
       actions,
     ]
   );
 
   // 5. SplitReferenceSidebar slice (preserves fine-grained content check & closed-state isolation)
-  const isSplitLivePreview = ctx.splitViewMode === 'live-preview';
+  const isSplitLivePreview = editorState.splitViewMode === 'live-preview';
   const splitRefDoc = isSplitLivePreview
-    ? ctx.currentDoc ?? undefined
-    : ctx.splitViewPath === GEMINI_HUB_PATH
-    ? ctx.hubTab ?? undefined
-    : ctx.tabs.find((t) => t.path === ctx.splitViewPath);
+    ? editorState.currentDoc ?? undefined
+    : editorState.splitViewPath === GEMINI_HUB_PATH
+    ? editorState.hubTab ?? undefined
+    : editorState.tabs.find((t) => t.path === editorState.splitViewPath);
   const splitHasRefDoc = Boolean(splitRefDoc);
   const splitRefDocContent = splitRefDoc?.content;
   const splitRefDocPath = splitRefDoc?.path;
 
   const splitRefSlice = useMemo(
     () => ({
-      expSplitView: ctx.expSplitView,
-      setExpSplitView: ctx.setExpSplitView,
-      splitViewPath: ctx.splitViewPath,
-      setSplitViewPath: ctx.setSplitViewPath,
-      splitViewMode: ctx.splitViewMode,
-      setSplitViewMode: ctx.setSplitViewMode,
-      splitViewWidthPct: ctx.splitViewWidthPct,
-      setSplitViewWidthPct: ctx.setSplitViewWidthPct,
+      expSplitView: editorState.expSplitView,
+      setExpSplitView: editorState.setExpSplitView,
+      splitViewPath: editorState.splitViewPath,
+      setSplitViewPath: editorState.setSplitViewPath,
+      splitViewMode: editorState.splitViewMode,
+      setSplitViewMode: editorState.setSplitViewMode,
+      splitViewWidthPct: editorState.splitViewWidthPct,
+      setSplitViewWidthPct: editorState.setSplitViewWidthPct,
       hasRefDoc: splitHasRefDoc,
       refDocContent: splitRefDocContent,
       refDocPath: splitRefDocPath,
-      docLineIndex: ctx.docLineIndex,
-      docBlockMeta: ctx.docBlockMeta,
-      docLayoutHeightsRef: ctx.docLayoutHeightsRef,
-      exactLineHeightPx: ctx.exactLineHeightPx,
-      liveMarkdown: ctx.liveMarkdown,
-      readableMdMode: ctx.readableMdMode,
-      fontSize: ctx.fontSize,
-      lineHeight: ctx.lineHeight,
-      darkMode: ctx.darkMode,
-      tableVisualStyle: ctx.tableVisualStyle,
-      codeBlockStyle: ctx.codeBlockStyle,
-      quoteBlockStyle: ctx.quoteBlockStyle,
-      editorScrollRef: ctx.editorScrollRef,
-      splitScrollRef: ctx.splitScrollRef,
-      scrollSyncLockRef: ctx.scrollSyncLockRef,
-      uiSpring: ctx.uiSpring,
-      activePalette: ctx.activePalette,
-      regularFilesList: ctx.regularFilesList,
+      docLineIndex: editorState.docLineIndex,
+      docBlockMeta: editorState.docBlockMeta,
+      docLayoutHeightsRef: editorState.docLayoutHeightsRef,
+      exactLineHeightPx: editorState.exactLineHeightPx,
+      liveMarkdown: editorState.liveMarkdown,
+      readableMdMode: editorState.readableMdMode,
+      fontSize: editorState.fontSize,
+      lineHeight: editorState.lineHeight,
+      darkMode: editorState.darkMode,
+      tableVisualStyle: editorState.tableVisualStyle,
+      codeBlockStyle: editorState.codeBlockStyle,
+      quoteBlockStyle: editorState.quoteBlockStyle,
+      editorScrollRef: editorState.editorScrollRef,
+      splitScrollRef: editorState.splitScrollRef,
+      scrollSyncLockRef: editorState.scrollSyncLockRef,
+      uiSpring: editorState.uiSpring,
+      activePalette: editorState.activePalette,
+      regularFilesList: editorState.regularFilesList,
       openFile: actions.openFile,
-      fontClass: ctx.fontClass,
-      supportsGeminiHub: ctx.activeWorkspace.supportsGeminiHub,
+      fontClass: hubAnalysis.fontClass,
+      supportsGeminiHub: editorState.activeWorkspace.supportsGeminiHub,
       handleToggleDocTaskLine: actions.handleToggleDocTaskLine,
       handleLineJumpInner: actions.handleLineJumpInner,
-      currentCollapsedHeadingSet: ctx.currentCollapsedHeadingSet,
+      currentCollapsedHeadingSet: editorState.currentCollapsedHeadingSet,
       toggleHeadingCollapse: actions.toggleHeadingCollapse,
-      setActiveTagFilter: ctx.setActiveTagFilter,
-      setLightboxImage: ctx.setLightboxImage,
+      setActiveTagFilter: editorState.setActiveTagFilter,
+      setLightboxImage: editorState.setLightboxImage,
     }),
     [
-      ctx.expSplitView,
-      ctx.setExpSplitView,
-      ctx.splitViewPath,
-      ctx.setSplitViewPath,
-      ctx.splitViewMode,
-      ctx.setSplitViewMode,
-      ctx.splitViewWidthPct,
-      ctx.setSplitViewWidthPct,
+      editorState.expSplitView,
+      editorState.setExpSplitView,
+      editorState.splitViewPath,
+      editorState.setSplitViewPath,
+      editorState.splitViewMode,
+      editorState.setSplitViewMode,
+      editorState.splitViewWidthPct,
+      editorState.setSplitViewWidthPct,
       splitHasRefDoc,
       splitRefDocContent,
       splitRefDocPath,
-      ctx.docLineIndex,
-      ctx.docBlockMeta,
-      ctx.docLayoutHeightsRef,
-      ctx.exactLineHeightPx,
-      ctx.liveMarkdown,
-      ctx.readableMdMode,
-      ctx.fontSize,
-      ctx.lineHeight,
-      ctx.darkMode,
-      ctx.tableVisualStyle,
-      ctx.codeBlockStyle,
-      ctx.quoteBlockStyle,
-      ctx.editorScrollRef,
-      ctx.splitScrollRef,
-      ctx.scrollSyncLockRef,
-      ctx.uiSpring,
-      ctx.activePalette,
-      ctx.regularFilesList,
-      ctx.fontClass,
-      ctx.activeWorkspace.supportsGeminiHub,
-      ctx.currentCollapsedHeadingSet,
-      ctx.setActiveTagFilter,
-      ctx.setLightboxImage,
+      editorState.docLineIndex,
+      editorState.docBlockMeta,
+      editorState.docLayoutHeightsRef,
+      editorState.exactLineHeightPx,
+      editorState.liveMarkdown,
+      editorState.readableMdMode,
+      editorState.fontSize,
+      editorState.lineHeight,
+      editorState.darkMode,
+      editorState.tableVisualStyle,
+      editorState.codeBlockStyle,
+      editorState.quoteBlockStyle,
+      editorState.editorScrollRef,
+      editorState.splitScrollRef,
+      editorState.scrollSyncLockRef,
+      editorState.uiSpring,
+      editorState.activePalette,
+      editorState.regularFilesList,
+      hubAnalysis.fontClass,
+      editorState.activeWorkspace.supportsGeminiHub,
+      editorState.currentCollapsedHeadingSet,
+      editorState.setActiveTagFilter,
+      editorState.setLightboxImage,
       actions,
     ]
   );
 
   // 6. OutlineRailView slice
-  const hasCurrentDoc = Boolean(ctx.currentDoc);
+  const hasCurrentDoc = Boolean(editorState.currentDoc);
   const outlineSlice = useMemo(
     () => ({
-      showOutlineRail: ctx.showOutlineRail,
-      focusMode: ctx.focusMode,
-      outlinePinned: ctx.outlinePinned,
-      setOutlinePinned: ctx.setOutlinePinned,
-      outlineHovered: ctx.outlineHovered,
-      setOutlineHovered: ctx.setOutlineHovered,
-      darkMode: ctx.darkMode,
-      uiSpring: ctx.uiSpring,
-      uiPopoverTransition: ctx.uiPopoverTransition,
+      showOutlineRail: editorState.showOutlineRail,
+      focusMode: editorState.focusMode,
+      outlinePinned: editorState.outlinePinned,
+      setOutlinePinned: editorState.setOutlinePinned,
+      outlineHovered: editorState.outlineHovered,
+      setOutlineHovered: editorState.setOutlineHovered,
+      darkMode: editorState.darkMode,
+      uiSpring: editorState.uiSpring,
+      uiPopoverTransition: editorState.uiPopoverTransition,
       hasCurrentDoc,
-      headings: ctx.docMetrics.headings,
-      activeHeadingLine: ctx.activeHeadingLine,
+      headings: hubAnalysis.docMetrics.headings,
+      activeHeadingLine: hubAnalysis.activeHeadingLine,
       handleLineJump: actions.handleLineJump,
-      outlineExpanded: ctx.outlineExpanded,
+      outlineExpanded: hubAnalysis.outlineExpanded,
     }),
     [
-      ctx.showOutlineRail,
-      ctx.focusMode,
-      ctx.outlinePinned,
-      ctx.setOutlinePinned,
-      ctx.outlineHovered,
-      ctx.setOutlineHovered,
-      ctx.darkMode,
-      ctx.uiSpring,
-      ctx.uiPopoverTransition,
+      editorState.showOutlineRail,
+      editorState.focusMode,
+      editorState.outlinePinned,
+      editorState.setOutlinePinned,
+      editorState.outlineHovered,
+      editorState.setOutlineHovered,
+      editorState.darkMode,
+      editorState.uiSpring,
+      editorState.uiPopoverTransition,
       hasCurrentDoc,
-      ctx.docMetrics.headings,
-      ctx.activeHeadingLine,
-      ctx.outlineExpanded,
+      hubAnalysis.docMetrics.headings,
+      hubAnalysis.activeHeadingLine,
+      hubAnalysis.outlineExpanded,
       actions,
     ]
   );
@@ -889,38 +920,38 @@ export function useAppSlices(ctx: AppControllerState) {
     () => ({
       hasCurrentDoc,
       isDirty: currentDocIsDirty,
-      saveState: ctx.saveState,
-      cursorLine: ctx.cursorLine,
-      cursorCol: ctx.cursorCol,
-      nonSpaceChars: ctx.docMetrics.nonSpaceChars,
-      cjkChars: ctx.docMetrics.cjkChars,
-      enWords: ctx.docMetrics.enWords,
-      wordCount: ctx.docMetrics.wordCount,
-      readingTimeMinutes: ctx.docMetrics.readingTimeMinutes,
-      fontSize: ctx.fontSize,
-      darkMode: ctx.darkMode,
-      focusMode: ctx.focusMode,
+      saveState: editorState.saveState,
+      cursorLine: editorState.cursorLine,
+      cursorCol: editorState.cursorCol,
+      nonSpaceChars: hubAnalysis.docMetrics.nonSpaceChars,
+      cjkChars: hubAnalysis.docMetrics.cjkChars,
+      enWords: hubAnalysis.docMetrics.enWords,
+      wordCount: hubAnalysis.docMetrics.wordCount,
+      readingTimeMinutes: hubAnalysis.docMetrics.readingTimeMinutes,
+      fontSize: editorState.fontSize,
+      darkMode: editorState.darkMode,
+      focusMode: editorState.focusMode,
       toggleFocusMode: actions.toggleFocusMode,
-      readingProgressFillRef: ctx.readingProgressFillRef,
+      readingProgressFillRef: editorState.readingProgressFillRef,
       saveCurrentDocNow: actions.saveCurrentDocNow,
-      setControlCenterOpen: ctx.setControlCenterOpen,
+      setControlCenterOpen: editorState.setControlCenterOpen,
     }),
     [
       hasCurrentDoc,
       currentDocIsDirty,
-      ctx.saveState,
-      ctx.cursorLine,
-      ctx.cursorCol,
-      ctx.docMetrics.nonSpaceChars,
-      ctx.docMetrics.cjkChars,
-      ctx.docMetrics.enWords,
-      ctx.docMetrics.wordCount,
-      ctx.docMetrics.readingTimeMinutes,
-      ctx.fontSize,
-      ctx.darkMode,
-      ctx.focusMode,
-      ctx.readingProgressFillRef,
-      ctx.setControlCenterOpen,
+      editorState.saveState,
+      editorState.cursorLine,
+      editorState.cursorCol,
+      hubAnalysis.docMetrics.nonSpaceChars,
+      hubAnalysis.docMetrics.cjkChars,
+      hubAnalysis.docMetrics.enWords,
+      hubAnalysis.docMetrics.wordCount,
+      hubAnalysis.docMetrics.readingTimeMinutes,
+      editorState.fontSize,
+      editorState.darkMode,
+      editorState.focusMode,
+      editorState.readingProgressFillRef,
+      editorState.setControlCenterOpen,
       actions,
     ]
   );
@@ -928,69 +959,149 @@ export function useAppSlices(ctx: AppControllerState) {
   // 8. FloatingToast slice
   const toastSlice = useMemo(
     () => ({
-      toastMessage: ctx.toastMessage,
-      uiSpring: ctx.uiSpring,
+      toastMessage: editorState.toastMessage,
+      uiSpring: editorState.uiSpring,
     }),
-    [ctx.toastMessage, ctx.uiSpring]
+    [editorState.toastMessage, editorState.uiSpring]
   );
 
   // 9. DocumentLoadingOverlay slice
   const docLoadingSlice = useMemo(
     () => ({
-      docLoadingInfo: ctx.docLoadingInfo,
-      darkMode: ctx.darkMode,
-      uiPopoverTransition: ctx.uiPopoverTransition,
+      docLoadingInfo: editorState.docLoadingInfo,
+      darkMode: editorState.darkMode,
+      uiPopoverTransition: editorState.uiPopoverTransition,
     }),
-    [ctx.docLoadingInfo, ctx.darkMode, ctx.uiPopoverTransition]
+    [editorState.docLoadingInfo, editorState.darkMode, editorState.uiPopoverTransition]
   );
 
   // 10. SettingsSharedProps (memoized for SettingsPopover & MaximizedSettingsView)
   const settingsSharedProps: SettingsSharedProps = useMemo(
     () => ({
-      prefs: ctx.settingsPrefs,
-      updatePref: ctx.updatePref,
-      onChangeThemeMode: ctx.handleThemeModeChange,
-      activePalette: ctx.activePalette,
-      controlCenterOpen: ctx.controlCenterOpen,
-      setControlCenterOpen: ctx.setControlCenterOpen,
-      settingsMaximized: ctx.settingsMaximized,
-      setSettingsMaximized: ctx.setSettingsMaximized,
-      pinnedQuickSettingIds: ctx.pinnedQuickSettingIds,
-      setPinnedQuickSettingIds: ctx.setPinnedQuickSettingIds,
-      togglePinQuickSetting: ctx.togglePinQuickSetting,
+      prefs: editorState.settingsPrefs,
+      updatePref: editorState.updatePref,
+      onChangeThemeMode: editorState.handleThemeModeChange,
+      activePalette: editorState.activePalette,
+      controlCenterOpen: editorState.controlCenterOpen,
+      setControlCenterOpen: editorState.setControlCenterOpen,
+      settingsMaximized: editorState.settingsMaximized,
+      setSettingsMaximized: editorState.setSettingsMaximized,
+      pinnedQuickSettingIds: editorState.pinnedQuickSettingIds,
+      setPinnedQuickSettingIds: editorState.setPinnedQuickSettingIds,
+      togglePinQuickSetting: editorState.togglePinQuickSetting,
       showToast: actions.showToast,
-      pageTransitionVariants: ctx.pageTransitionVariants,
-      uiPopoverTransition: ctx.uiPopoverTransition,
-      uiSpring: ctx.uiSpring,
-      setFindOpen: ctx.setFindOpen,
-      setShortcutsOpen: ctx.setShortcutsOpen,
-      currentDoc: ctx.currentDoc,
-      cloudSync: ctx.cloudSync,
-      initialSettingsCategory: ctx.initialSettingsCategory,
-      activeWorkspaceName: ctx.activeWorkspace.name,
+      pageTransitionVariants: editorState.pageTransitionVariants,
+      uiPopoverTransition: editorState.uiPopoverTransition,
+      uiSpring: editorState.uiSpring,
+      setFindOpen: editorState.setFindOpen,
+      setShortcutsOpen: editorState.setShortcutsOpen,
+      currentDoc: editorState.currentDoc,
+      cloudSync: workspaceSync.cloudSync,
+      initialSettingsCategory: workspaceSync.initialSettingsCategory,
+      activeWorkspaceName: editorState.activeWorkspace.name,
       exportWorkspaceZip: actions.exportWorkspaceZip,
     }),
     [
-      ctx.settingsPrefs,
-      ctx.updatePref,
-      ctx.handleThemeModeChange,
-      ctx.activePalette,
-      ctx.controlCenterOpen,
-      ctx.setControlCenterOpen,
-      ctx.settingsMaximized,
-      ctx.setSettingsMaximized,
-      ctx.pinnedQuickSettingIds,
-      ctx.setPinnedQuickSettingIds,
-      ctx.togglePinQuickSetting,
-      ctx.pageTransitionVariants,
-      ctx.uiPopoverTransition,
-      ctx.uiSpring,
-      ctx.setFindOpen,
-      ctx.setShortcutsOpen,
-      ctx.currentDoc,
-      ctx.cloudSync,
-      ctx.initialSettingsCategory,
-      ctx.activeWorkspace.name,
+      editorState.settingsPrefs,
+      editorState.updatePref,
+      editorState.handleThemeModeChange,
+      editorState.activePalette,
+      editorState.controlCenterOpen,
+      editorState.setControlCenterOpen,
+      editorState.settingsMaximized,
+      editorState.setSettingsMaximized,
+      editorState.pinnedQuickSettingIds,
+      editorState.setPinnedQuickSettingIds,
+      editorState.togglePinQuickSetting,
+      editorState.pageTransitionVariants,
+      editorState.uiPopoverTransition,
+      editorState.uiSpring,
+      editorState.setFindOpen,
+      editorState.setShortcutsOpen,
+      editorState.currentDoc,
+      workspaceSync.cloudSync,
+      workspaceSync.initialSettingsCategory,
+      editorState.activeWorkspace.name,
+      actions,
+    ]
+  );
+
+  // 11. CommandPalette slice (replaces monolithic ctx pass-through so CommandPalette's React.memo works!)
+  const commandPaletteSlice = useMemo(
+    () => ({
+      commandPaletteOpen: editorState.commandPaletteOpen,
+      setCommandPaletteOpen: editorState.setCommandPaletteOpen,
+      commandPaletteMode: editorState.commandPaletteMode,
+      setCommandPaletteMode: editorState.setCommandPaletteMode,
+      tree: editorState.tree,
+      tabs: editorState.tabs,
+      hubTab: editorState.hubTab,
+      activeTabPath: editorState.activeTabPath,
+      isGeminiHubMode: editorState.isGeminiHubMode,
+      recentFilePaths: editorState.recentFilePaths,
+      darkMode: editorState.darkMode,
+      setDarkMode: editorState.setDarkMode,
+      liveMarkdown: editorState.liveMarkdown,
+      setLiveMarkdown: editorState.setLiveMarkdown,
+      readableMdMode: editorState.readableMdMode,
+      setReadableMdMode: editorState.setReadableMdMode,
+      zenWidth: editorState.zenWidth,
+      setZenWidth: editorState.setZenWidth,
+      explorerPinned: editorState.explorerPinned,
+      setExplorerPinned: editorState.setExplorerPinned,
+      setExplorerPopoverOpen: editorState.setExplorerPopoverOpen,
+      showOutlineRail: editorState.showOutlineRail,
+      setShowOutlineRail: editorState.setShowOutlineRail,
+      expSplitView: editorState.expSplitView,
+      setExpSplitView: editorState.setExpSplitView,
+      setControlCenterOpen: editorState.setControlCenterOpen,
+      setSettingsMaximized: editorState.setSettingsMaximized,
+      setFindOpen: editorState.setFindOpen,
+      setShortcutsOpen: editorState.setShortcutsOpen,
+      setCreatingItem: editorState.setCreatingItem,
+      setExpandedDirs: editorState.setExpandedDirs,
+      setIsGeminiHubMode: editorState.setIsGeminiHubMode,
+      openFile: actions.openFile,
+      openFileAtLocation: actions.openFileAtLocation,
+      showToast: actions.showToast,
+      uiSpring: editorState.uiSpring,
+      uiPopoverTransition: editorState.uiPopoverTransition,
+    }),
+    [
+      editorState.commandPaletteOpen,
+      editorState.setCommandPaletteOpen,
+      editorState.commandPaletteMode,
+      editorState.setCommandPaletteMode,
+      editorState.tree,
+      editorState.tabs,
+      editorState.hubTab,
+      editorState.activeTabPath,
+      editorState.isGeminiHubMode,
+      editorState.recentFilePaths,
+      editorState.darkMode,
+      editorState.setDarkMode,
+      editorState.liveMarkdown,
+      editorState.setLiveMarkdown,
+      editorState.readableMdMode,
+      editorState.setReadableMdMode,
+      editorState.zenWidth,
+      editorState.setZenWidth,
+      editorState.explorerPinned,
+      editorState.setExplorerPinned,
+      editorState.setExplorerPopoverOpen,
+      editorState.showOutlineRail,
+      editorState.setShowOutlineRail,
+      editorState.expSplitView,
+      editorState.setExpSplitView,
+      editorState.setControlCenterOpen,
+      editorState.setSettingsMaximized,
+      editorState.setFindOpen,
+      editorState.setShortcutsOpen,
+      editorState.setCreatingItem,
+      editorState.setExpandedDirs,
+      editorState.setIsGeminiHubMode,
+      editorState.uiSpring,
+      editorState.uiPopoverTransition,
       actions,
     ]
   );
@@ -1007,6 +1118,7 @@ export function useAppSlices(ctx: AppControllerState) {
     toastSlice,
     docLoadingSlice,
     settingsSharedProps,
+    commandPaletteSlice,
   };
 }
 
@@ -1020,3 +1132,4 @@ export type OutlineSlice = AppSlices['outlineSlice'];
 export type StatusBarSlice = AppSlices['statusBarSlice'];
 export type ToastSlice = AppSlices['toastSlice'];
 export type DocLoadingSlice = AppSlices['docLoadingSlice'];
+export type CommandPaletteSlice = AppSlices['commandPaletteSlice'];

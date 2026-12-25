@@ -1899,7 +1899,6 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
   ]);
 
   return {
-    ...state,
     showToast,
     toggleFocusMode,
     runWithDocLoadingTransition,
