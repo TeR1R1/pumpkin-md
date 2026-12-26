@@ -654,6 +654,8 @@ export function useAppSlices(domains: AppDomainBundle) {
       editorState.currentDoc.content !== editorState.currentDoc.savedContent
   );
   const hasHubTab = Boolean(editorState.hubTab);
+  const isDocumentEditorView =
+    !editorState.settingsMaximized && !(editorState.isGeminiHubMode && editorState.hubTab);
 
   const topBarSlice = useMemo(
     () => ({
@@ -663,6 +665,8 @@ export function useAppSlices(domains: AppDomainBundle) {
       setActiveTabPath: editorState.setActiveTabPath,
       isGeminiHubMode: editorState.isGeminiHubMode,
       setIsGeminiHubMode: editorState.setIsGeminiHubMode,
+      isDocumentEditorView,
+      editorFocused: editorState.editorFocused,
       readableMdMode: editorState.readableMdMode,
       setReadableMdMode: editorState.setReadableMdMode,
       expSplitView: editorState.expSplitView,
@@ -710,6 +714,8 @@ export function useAppSlices(domains: AppDomainBundle) {
       editorState.setActiveTabPath,
       editorState.isGeminiHubMode,
       editorState.setIsGeminiHubMode,
+      isDocumentEditorView,
+      editorState.editorFocused,
       editorState.readableMdMode,
       editorState.setReadableMdMode,
       editorState.expSplitView,
@@ -916,11 +922,10 @@ export function useAppSlices(domains: AppDomainBundle) {
 
   // 6. OutlineRailView slice
   const hasCurrentDoc = Boolean(editorState.currentDoc);
-  const isDocumentEditorView =
-    !editorState.settingsMaximized && !(editorState.isGeminiHubMode && editorState.hubTab);
   const outlineSlice = useMemo(
     () => ({
       isDocumentEditorView,
+      editorFocused: editorState.editorFocused,
       showOutlineRail: editorState.showOutlineRail,
       focusMode: editorState.focusMode,
       outlinePinned: editorState.outlinePinned,
@@ -940,6 +945,7 @@ export function useAppSlices(domains: AppDomainBundle) {
     }),
     [
       isDocumentEditorView,
+      editorState.editorFocused,
       editorState.showOutlineRail,
       editorState.focusMode,
       editorState.outlinePinned,
@@ -1118,6 +1124,10 @@ export function useAppSlices(domains: AppDomainBundle) {
       setShowOutlineRail: editorState.setShowOutlineRail,
       expSplitView: editorState.expSplitView,
       setExpSplitView: editorState.setExpSplitView,
+      focusMode: editorState.focusMode,
+      toggleFocusMode: actions.toggleFocusMode,
+      cloudSync: workspaceSync.cloudSync,
+      openCloudSyncSettings: actions.openCloudSyncSettings,
       setControlCenterOpen: editorState.setControlCenterOpen,
       setSettingsMaximized: editorState.setSettingsMaximized,
       setFindOpen: editorState.setFindOpen,
@@ -1157,6 +1167,8 @@ export function useAppSlices(domains: AppDomainBundle) {
       editorState.setShowOutlineRail,
       editorState.expSplitView,
       editorState.setExpSplitView,
+      editorState.focusMode,
+      workspaceSync.cloudSync,
       editorState.setControlCenterOpen,
       editorState.setSettingsMaximized,
       editorState.setFindOpen,

@@ -27,6 +27,8 @@ import {
   CornerDownLeft,
   AlertCircle,
   Loader2,
+  Focus,
+  Cloud,
 } from 'lucide-react';
 import type {
   CommandPaletteMode,
@@ -97,6 +99,10 @@ export const CommandPalette = React.memo(function CommandPalette({
     setShowOutlineRail,
     expSplitView,
     setExpSplitView,
+    focusMode,
+    toggleFocusMode,
+    cloudSync,
+    openCloudSyncSettings,
     setControlCenterOpen,
     setSettingsMaximized,
     setFindOpen,
@@ -364,6 +370,7 @@ export const CommandPalette = React.memo(function CommandPalette({
         title: '切换分屏对照参考视图',
         subtitle: '在右侧并排打开另一篇文档用于对照写作',
         keywords: '分屏 拆分 对照 参考 split view reference',
+        shortcut: 'Ctrl+\\',
         badge: expSplitView ? '已开启' : '已关闭',
         icon: <Columns2 className="w-4 h-4" />,
         run: () => {
@@ -373,6 +380,55 @@ export const CommandPalette = React.memo(function CommandPalette({
             return next;
           });
           closePalette(true);
+        },
+      },
+      {
+        id: 'toggle-focus-mode',
+        title: focusMode ? '退出沉浸专注模式' : '进入沉浸专注模式',
+        subtitle: '隐藏顶栏与大纲轨道，打造零打扰全屏写作画布',
+        keywords: '专注 沉浸 全屏 禅 focus zen distraction free',
+        shortcut: 'Ctrl+Alt+F',
+        badge: focusMode ? '已开启' : '已关闭',
+        icon: <Focus className="w-4 h-4" />,
+        run: () => {
+          toggleFocusMode();
+          closePalette(true);
+        },
+      },
+      {
+        id: 'cloud-sync-action',
+        title: cloudSync.isConfigured ? '立即执行云端增量同步' : '配置云端同步（WebDAV / GitHub）',
+        subtitle: cloudSync.isConfigured
+          ? '与已绑定的云端仓库同步当前工作区变更'
+          : '打开设置中心配置 WebDAV 或 GitHub 云同步',
+        keywords: '云同步 同步 webdav github cloud sync backup',
+        badge: cloudSync.isConfigured
+          ? cloudSync.status === 'synced'
+            ? '已同步'
+            : cloudSync.status === 'syncing'
+            ? '同步中'
+            : cloudSync.status === 'conflict'
+            ? `冲突 (${cloudSync.conflicts.length})`
+            : cloudSync.status === 'offline-pending'
+            ? `待同步 (${cloudSync.pendingCount})`
+            : cloudSync.status === 'error'
+            ? '异常'
+            : '已配置'
+          : '未配置',
+        icon: <Cloud className="w-4 h-4" />,
+        run: () => {
+          if (!cloudSync.isConfigured) {
+            closePalette(false);
+            openCloudSyncSettings();
+            return;
+          }
+          if (cloudSync.conflicts.length > 0) {
+            closePalette(false);
+            cloudSync.setConflictModalOpen(true);
+            return;
+          }
+          closePalette(true);
+          void cloudSync.syncNow(false);
         },
       },
       {
@@ -444,9 +500,13 @@ export const CommandPalette = React.memo(function CommandPalette({
     explorerPinned,
     showOutlineRail,
     expSplitView,
+    focusMode,
+    cloudSync,
     hubTab,
     isGeminiHubMode,
     closePalette,
+    toggleFocusMode,
+    openCloudSyncSettings,
     setSettingsMaximized,
     setControlCenterOpen,
     setDarkMode,
