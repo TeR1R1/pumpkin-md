@@ -962,6 +962,12 @@ export function useAppSlices(domains: AppDomainBundle) {
       expWordGoalVial: editorState.expWordGoalVial,
       wordGoalTarget: editorState.wordGoalTarget,
       setWordGoalTarget: editorState.setWordGoalTarget,
+      expFocusPrism: editorState.expFocusPrism,
+      focusPrismMinutes: editorState.focusPrismMinutes,
+      setFocusPrismMinutes: editorState.setFocusPrismMinutes,
+      expKeySound: editorState.expKeySound,
+      keySoundVolume: editorState.keySoundVolume,
+      showToast: actions.showToast,
     }),
     [
       isDocumentEditorView,
@@ -984,6 +990,11 @@ export function useAppSlices(domains: AppDomainBundle) {
       editorState.expWordGoalVial,
       editorState.wordGoalTarget,
       editorState.setWordGoalTarget,
+      editorState.expFocusPrism,
+      editorState.focusPrismMinutes,
+      editorState.setFocusPrismMinutes,
+      editorState.expKeySound,
+      editorState.keySoundVolume,
       actions,
     ]
   );

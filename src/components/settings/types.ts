@@ -117,6 +117,8 @@ export interface ExperimentalPrefs {
   expSplitView: boolean;
   expWordGoalVial: boolean;
   wordGoalTarget: number;
+  expFocusPrism: boolean;
+  focusPrismMinutes: number;
   expSentenceFocus: boolean;
   sentenceFocusGranularity: FocusGranularity;
 }

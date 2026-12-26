@@ -42,6 +42,10 @@ import { runThemeTransition, type ThemeTransitionOrigin } from '../utils/themeTr
 import { playKeySound } from '../utils/soundEngine';
 import { DEFAULT_CN_PUNCT_RULES, DEFAULT_AUTO_PAIR_RULES } from '../utils/textHelpers';
 import { normalizeWordGoalTarget } from '../utils/focusAndGoalHelpers';
+import {
+  DEFAULT_FOCUS_PRISM_MINUTES,
+  normalizeFocusPrismMinutes,
+} from '../utils/focusPrismHelpers';
 import { computeDocumentBlockMeta } from '../utils/markdownRenderer';
 import type {
   EditorSettingsPrefs,
@@ -373,6 +377,13 @@ export function useEditorStateAndPrefs() {
   const [wordGoalTarget, setWordGoalTarget] = useState<number>(() => {
     const v = safeGetItem('teriri_word_goal_target');
     return v !== null ? normalizeWordGoalTarget(v) : 500;
+  });
+  const [expFocusPrism, setExpFocusPrism] = useState<boolean>(() => {
+    return safeGetItem('teriri_exp_focus_prism') === 'true';
+  });
+  const [focusPrismMinutes, setFocusPrismMinutes] = useState<number>(() => {
+    const v = safeGetItem('teriri_focus_prism_minutes');
+    return v !== null ? normalizeFocusPrismMinutes(v) : DEFAULT_FOCUS_PRISM_MINUTES;
   });
   const [expSentenceFocus, setExpSentenceFocus] = useState<boolean>(() => {
     return safeGetItem('teriri_exp_sentence_focus') === 'true';
@@ -1403,6 +1414,8 @@ export function useEditorStateAndPrefs() {
       ['teriri_exp_split_view', String(expSplitView)],
       ['teriri_exp_word_goal_vial', String(expWordGoalVial)],
       ['teriri_word_goal_target', String(normalizeWordGoalTarget(wordGoalTarget))],
+      ['teriri_exp_focus_prism', String(expFocusPrism)],
+      ['teriri_focus_prism_minutes', String(normalizeFocusPrismMinutes(focusPrismMinutes))],
       ['teriri_exp_sentence_focus', String(expSentenceFocus)],
       ['teriri_sentence_focus_granularity', sentenceFocusGranularity],
       ['teriri_exp_push_anim', String(expPushAnim)],
@@ -1509,6 +1522,8 @@ export function useEditorStateAndPrefs() {
     expSplitView,
     expWordGoalVial,
     wordGoalTarget,
+    expFocusPrism,
+    focusPrismMinutes,
     expSentenceFocus,
     sentenceFocusGranularity,
     expPushAnim,
@@ -1896,6 +1911,8 @@ export function useEditorStateAndPrefs() {
       expSplitView,
       expWordGoalVial,
       wordGoalTarget,
+      expFocusPrism,
+      focusPrismMinutes,
       expSentenceFocus,
       sentenceFocusGranularity,
     }),
@@ -1910,6 +1927,8 @@ export function useEditorStateAndPrefs() {
       expSplitView,
       expWordGoalVial,
       wordGoalTarget,
+      expFocusPrism,
+      focusPrismMinutes,
       expSentenceFocus,
       sentenceFocusGranularity,
     ]
@@ -2014,6 +2033,8 @@ export function useEditorStateAndPrefs() {
           expSplitView: setExpSplitView,
           expWordGoalVial: setExpWordGoalVial,
           wordGoalTarget: setWordGoalTarget,
+          expFocusPrism: setExpFocusPrism,
+          focusPrismMinutes: setFocusPrismMinutes,
           expSentenceFocus: setExpSentenceFocus,
           sentenceFocusGranularity: setSentenceFocusGranularity,
         },
@@ -2146,6 +2167,10 @@ export function useEditorStateAndPrefs() {
     setExpWordGoalVial,
     wordGoalTarget,
     setWordGoalTarget,
+    expFocusPrism,
+    setExpFocusPrism,
+    focusPrismMinutes,
+    setFocusPrismMinutes,
     expSentenceFocus,
     setExpSentenceFocus,
     sentenceFocusGranularity,
