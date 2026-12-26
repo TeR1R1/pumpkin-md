@@ -7,6 +7,7 @@ import {
   QuoteBlockStyleId,
   TableColumnAlign,
   FocusGranularity,
+  HeadingCollapseHintMode,
 } from '../types/editor';
 import {
   STATUS_BADGE_STYLES,
@@ -840,6 +841,7 @@ interface EditorLineProps {
   calloutMeta?: CalloutLineMeta | null;
   headingSection?: HeadingSectionRange | null;
   isHeadingCollapsed?: boolean;
+  headingCollapseHintMode?: HeadingCollapseHintMode;
   tableMeta: TableLineMeta | null;
   pushAnchorCol?: number;
   sentenceFocusStart?: number;
@@ -870,6 +872,7 @@ const MemoizedEditorLine = React.memo(
     calloutMeta = null,
     headingSection = null,
     isHeadingCollapsed = false,
+    headingCollapseHintMode = 'always',
     tableMeta,
     pushAnchorCol = -1,
     sentenceFocusStart = -1,
@@ -1026,10 +1029,14 @@ const MemoizedEditorLine = React.memo(
                 ? darkMode
                   ? 'opacity-100 bg-[#A8C7FA]/15 text-[#A8C7FA]'
                   : 'opacity-100 bg-[#D3E3FD] text-[#0B57D0]'
+                : headingCollapseHintMode === 'always'
+                ? darkMode
+                  ? 'opacity-100 text-[#8E918F] hover:text-[#E3E3E3] hover:bg-white/[0.08]'
+                  : 'opacity-100 text-[#747775] hover:text-[#1F1F1F] hover:bg-black/[0.06]'
                 : isLineActive
                 ? darkMode
-                  ? 'opacity-65 hover:opacity-100 text-[#8E918F] hover:text-[#E3E3E3] hover:bg-white/[0.08]'
-                  : 'opacity-65 hover:opacity-100 text-[#747775] hover:text-[#1F1F1F] hover:bg-black/[0.06]'
+                  ? 'opacity-100 text-[#8E918F] hover:text-[#E3E3E3] hover:bg-white/[0.08]'
+                  : 'opacity-100 text-[#747775] hover:text-[#1F1F1F] hover:bg-black/[0.06]'
                 : darkMode
                 ? 'opacity-0 hover:opacity-100 text-[#8E918F] hover:text-[#E3E3E3] hover:bg-white/[0.08]'
                 : 'opacity-0 hover:opacity-100 text-[#747775] hover:text-[#1F1F1F] hover:bg-black/[0.06]'
@@ -1106,6 +1113,7 @@ const MemoizedEditorLine = React.memo(
     Boolean(prev.calloutMeta?.isHeader) === Boolean(next.calloutMeta?.isHeader) &&
     (prev.headingSection?.hiddenCount || 0) === (next.headingSection?.hiddenCount || 0) &&
     Boolean(prev.isHeadingCollapsed) === Boolean(next.isHeadingCollapsed) &&
+    (prev.headingCollapseHintMode ?? 'always') === (next.headingCollapseHintMode ?? 'always') &&
     (prev.tableMeta?.metaKey || '') === (next.tableMeta?.metaKey || '') &&
     (prev.pushAnchorCol ?? -1) === (next.pushAnchorCol ?? -1) &&
     (prev.sentenceFocusStart ?? -1) === (next.sentenceFocusStart ?? -1) &&
@@ -1416,7 +1424,8 @@ export function renderSemanticHighlightedDocument(
   codeBlockIndent = 1,
   collapsedHeadingLines?: Set<number>,
   focusGranularity: FocusGranularity = 'line',
-  focusCursorCol0 = -1
+  focusCursorCol0 = -1,
+  headingCollapseHintMode: HeadingCollapseHintMode = 'always'
 ) {
   const lines = precomputedLines || content.split('\n');
   const totalLines = lines.length;
@@ -1565,6 +1574,7 @@ export function renderSemanticHighlightedDocument(
         calloutMeta={calloutMap.get(lineIdx) || null}
         headingSection={headingSections.get(lineIdx) || null}
         isHeadingCollapsed={Boolean(collapsedHeadingLines?.has(lineIdx))}
+        headingCollapseHintMode={headingCollapseHintMode}
         tableMeta={tableMeta}
         pushAnchorCol={pushAnchorCol}
         sentenceFocusStart={sentenceFocusStart}

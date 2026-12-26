@@ -83,6 +83,8 @@ export type TableColumnAlign = 'left' | 'center' | 'right';
 export type CaretStyleId = 'bar' | 'block' | 'underline';
 export type SplitViewMode = 'live-preview' | 'reference';
 export type FocusGranularity = 'line' | 'sentence' | 'paragraph';
+export type StatusBarMode = 'full' | 'compact';
+export type HeadingCollapseHintMode = 'always' | 'hover';
 
 export interface SemanticPalette {
   name: string;

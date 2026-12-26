@@ -24,6 +24,8 @@ import {
   CaretStyleId,
   SplitViewMode,
   FocusGranularity,
+  StatusBarMode,
+  HeadingCollapseHintMode,
   CommandPaletteMode,
   PendingLocationJump,
   ContextMenuState,
@@ -189,6 +191,50 @@ export function useEditorStateAndPrefs() {
   });
   const [outlinePinned, setOutlinePinned] = useState<boolean>(() => {
     return safeGetItem('teriri_outline_pinned') === 'true';
+  });
+  const [topBarShowCloudSync, setTopBarShowCloudSync] = useState<boolean>(() => {
+    const v = safeGetItem('teriri_ui_topbar_cloud_sync');
+    return v === null ? true : v === 'true';
+  });
+  const [topBarShowSplitToggle, setTopBarShowSplitToggle] = useState<boolean>(() => {
+    const v = safeGetItem('teriri_ui_topbar_split');
+    return v === null ? true : v === 'true';
+  });
+  const [topBarShowFocusToggle, setTopBarShowFocusToggle] = useState<boolean>(() => {
+    const v = safeGetItem('teriri_ui_topbar_focus');
+    return v === null ? true : v === 'true';
+  });
+  const [statusBarMode, setStatusBarMode] = useState<StatusBarMode>(() => {
+    const v = safeGetItem('teriri_ui_statusbar_mode');
+    return v === 'compact' ? 'compact' : 'full';
+  });
+  const [statusBarShowSaveState, setStatusBarShowSaveState] = useState<boolean>(() => {
+    const v = safeGetItem('teriri_ui_sb_save');
+    return v === null ? true : v === 'true';
+  });
+  const [statusBarShowCursorPos, setStatusBarShowCursorPos] = useState<boolean>(() => {
+    const v = safeGetItem('teriri_ui_sb_cursor');
+    return v === null ? true : v === 'true';
+  });
+  const [statusBarShowWordCount, setStatusBarShowWordCount] = useState<boolean>(() => {
+    const v = safeGetItem('teriri_ui_sb_words');
+    return v === null ? true : v === 'true';
+  });
+  const [statusBarShowReadingTime, setStatusBarShowReadingTime] = useState<boolean>(() => {
+    const v = safeGetItem('teriri_ui_sb_reading_time');
+    return v === null ? true : v === 'true';
+  });
+  const [statusBarShowFontSize, setStatusBarShowFontSize] = useState<boolean>(() => {
+    const v = safeGetItem('teriri_ui_sb_font_size');
+    return v === null ? true : v === 'true';
+  });
+  const [statusBarShowReadingProgress, setStatusBarShowReadingProgress] = useState<boolean>(() => {
+    const v = safeGetItem('teriri_ui_sb_progress');
+    return v === null ? true : v === 'true';
+  });
+  const [headingCollapseHintMode, setHeadingCollapseHintMode] = useState<HeadingCollapseHintMode>(() => {
+    const v = safeGetItem('teriri_ui_heading_collapse_hint');
+    return v === 'hover' ? 'hover' : 'always';
   });
   const [outlineHovered, setOutlineHovered] = useState<boolean>(false);
   const [wordWrap, setWordWrap] = useState<boolean>(true);
@@ -1405,6 +1451,17 @@ export function useEditorStateAndPrefs() {
       ['teriri_show_lines', String(showLineNumbers)],
       ['teriri_zen_width', String(zenWidth)],
       ['teriri_outline_rail', String(showOutlineRail)],
+      ['teriri_ui_topbar_cloud_sync', String(topBarShowCloudSync)],
+      ['teriri_ui_topbar_split', String(topBarShowSplitToggle)],
+      ['teriri_ui_topbar_focus', String(topBarShowFocusToggle)],
+      ['teriri_ui_statusbar_mode', statusBarMode],
+      ['teriri_ui_sb_save', String(statusBarShowSaveState)],
+      ['teriri_ui_sb_cursor', String(statusBarShowCursorPos)],
+      ['teriri_ui_sb_words', String(statusBarShowWordCount)],
+      ['teriri_ui_sb_reading_time', String(statusBarShowReadingTime)],
+      ['teriri_ui_sb_font_size', String(statusBarShowFontSize)],
+      ['teriri_ui_sb_progress', String(statusBarShowReadingProgress)],
+      ['teriri_ui_heading_collapse_hint', headingCollapseHintMode],
       ['teriri_live_md', String(liveMarkdown)],
       ['teriri_readable_md', String(readableMdMode)],
       ['teriri_is_gemini_hub', String(isGeminiHubMode)],
@@ -1510,6 +1567,17 @@ export function useEditorStateAndPrefs() {
     showLineNumbers,
     zenWidth,
     showOutlineRail,
+    topBarShowCloudSync,
+    topBarShowSplitToggle,
+    topBarShowFocusToggle,
+    statusBarMode,
+    statusBarShowSaveState,
+    statusBarShowCursorPos,
+    statusBarShowWordCount,
+    statusBarShowReadingTime,
+    statusBarShowFontSize,
+    statusBarShowReadingProgress,
+    headingCollapseHintMode,
     liveMarkdown,
     readableMdMode,
     isGeminiHubMode,
@@ -1910,6 +1978,17 @@ export function useEditorStateAndPrefs() {
       expKeySound,
       keySoundProfile,
       keySoundVolume,
+      topBarShowCloudSync,
+      topBarShowSplitToggle,
+      topBarShowFocusToggle,
+      statusBarMode,
+      statusBarShowSaveState,
+      statusBarShowCursorPos,
+      statusBarShowWordCount,
+      statusBarShowReadingTime,
+      statusBarShowFontSize,
+      statusBarShowReadingProgress,
+      headingCollapseHintMode,
     }),
     [
       liveMarkdown,
@@ -1923,6 +2002,17 @@ export function useEditorStateAndPrefs() {
       expKeySound,
       keySoundProfile,
       keySoundVolume,
+      topBarShowCloudSync,
+      topBarShowSplitToggle,
+      topBarShowFocusToggle,
+      statusBarMode,
+      statusBarShowSaveState,
+      statusBarShowCursorPos,
+      statusBarShowWordCount,
+      statusBarShowReadingTime,
+      statusBarShowFontSize,
+      statusBarShowReadingProgress,
+      headingCollapseHintMode,
     ]
   );
 
@@ -2050,6 +2140,17 @@ export function useEditorStateAndPrefs() {
           expKeySound: setExpKeySound,
           keySoundProfile: setKeySoundProfile,
           keySoundVolume: setKeySoundVolume,
+          topBarShowCloudSync: setTopBarShowCloudSync,
+          topBarShowSplitToggle: setTopBarShowSplitToggle,
+          topBarShowFocusToggle: setTopBarShowFocusToggle,
+          statusBarMode: setStatusBarMode,
+          statusBarShowSaveState: setStatusBarShowSaveState,
+          statusBarShowCursorPos: setStatusBarShowCursorPos,
+          statusBarShowWordCount: setStatusBarShowWordCount,
+          statusBarShowReadingTime: setStatusBarShowReadingTime,
+          statusBarShowFontSize: setStatusBarShowFontSize,
+          statusBarShowReadingProgress: setStatusBarShowReadingProgress,
+          headingCollapseHintMode: setHeadingCollapseHintMode,
         },
         experimental: {
           expPushAnim: setExpPushAnim,
@@ -2140,6 +2241,28 @@ export function useEditorStateAndPrefs() {
     setZenWidth,
     showOutlineRail,
     setShowOutlineRail,
+    topBarShowCloudSync,
+    setTopBarShowCloudSync,
+    topBarShowSplitToggle,
+    setTopBarShowSplitToggle,
+    topBarShowFocusToggle,
+    setTopBarShowFocusToggle,
+    statusBarMode,
+    setStatusBarMode,
+    statusBarShowSaveState,
+    setStatusBarShowSaveState,
+    statusBarShowCursorPos,
+    setStatusBarShowCursorPos,
+    statusBarShowWordCount,
+    setStatusBarShowWordCount,
+    statusBarShowReadingTime,
+    setStatusBarShowReadingTime,
+    statusBarShowFontSize,
+    setStatusBarShowFontSize,
+    statusBarShowReadingProgress,
+    setStatusBarShowReadingProgress,
+    headingCollapseHintMode,
+    setHeadingCollapseHintMode,
     outlinePinned,
     setOutlinePinned,
     outlineHovered,

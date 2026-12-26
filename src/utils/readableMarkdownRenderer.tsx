@@ -15,6 +15,7 @@ import {
   CodeBlockStyleId,
   QuoteBlockStyleId,
   TableColumnAlign,
+  HeadingCollapseHintMode,
 } from '../types/editor';
 import {
   STATUS_BADGE_STYLES,
@@ -62,6 +63,7 @@ export interface RichMarkdownRenderOptions {
   docPath?: string;
   collapsedHeadingLines?: Set<number>;
   headingSections?: Map<number, HeadingSectionRange>;
+  headingCollapseHintMode?: HeadingCollapseHintMode;
   onToggleHeadingCollapse?: (lineIdx: number) => void;
   onTagClick?: (tag: string) => void;
   onImageClick?: (img: LightboxImageState) => void;
@@ -800,6 +802,10 @@ export function renderRichLiveMarkdown(
                   ? darkMode
                     ? 'opacity-100 bg-[#A8C7FA]/15 text-[#A8C7FA]'
                     : 'opacity-100 bg-[#D3E3FD] text-[#0B57D0]'
+                  : (options?.headingCollapseHintMode ?? 'always') === 'always'
+                  ? darkMode
+                    ? 'opacity-100 text-[#8E918F] hover:text-[#E3E3E3] hover:bg-white/[0.08]'
+                    : 'opacity-100 text-[#747775] hover:text-[#1F1F1F] hover:bg-black/[0.06]'
                   : darkMode
                   ? 'text-[#8E918F] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-white/[0.08]'
                   : 'text-[#747775] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-black/[0.06]'

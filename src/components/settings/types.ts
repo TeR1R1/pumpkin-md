@@ -23,6 +23,8 @@ import {
   QuoteBlockStyleId,
   CaretStyleId,
   FocusGranularity,
+  StatusBarMode,
+  HeadingCollapseHintMode,
   SemanticPalette,
   OpenFileTab,
   PageTransitionVariants,
@@ -104,6 +106,17 @@ export interface WorkspacePrefs {
   expKeySound: boolean;
   keySoundProfile: KeySoundProfileId;
   keySoundVolume: number;
+  topBarShowCloudSync: boolean;
+  topBarShowSplitToggle: boolean;
+  topBarShowFocusToggle: boolean;
+  statusBarMode: StatusBarMode;
+  statusBarShowSaveState: boolean;
+  statusBarShowCursorPos: boolean;
+  statusBarShowWordCount: boolean;
+  statusBarShowReadingTime: boolean;
+  statusBarShowFontSize: boolean;
+  statusBarShowReadingProgress: boolean;
+  headingCollapseHintMode: HeadingCollapseHintMode;
 }
 
 export interface ExperimentalPrefs {
