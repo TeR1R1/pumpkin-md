@@ -56,41 +56,62 @@ describe('Non-persistent desktop optical instruments (WordGoalVial & FocusPrismT
   });
 
   it('uses generous laboratory glass vial geometry, brushed metal tokens, dual waves, bubbles, and reducedMotion degradation', () => {
-    const vialSrc = readSrc('src/components/WordGoalVial.tsx');
+    const vialShellSrc = readSrc('src/components/WordGoalVial.tsx');
+    const vialDialogSrc = readSrc('src/components/optical/WordGoalVialDialog.tsx');
+    const vialSvgSrc = readSrc('src/components/optical/WordGoalVialSvg.tsx');
+
+    // Thin shell lazy-loads the heavy dialog & SVG stage on demand
+    assert.match(vialShellSrc, /lazy\(\(\) =>[\s\S]*import\('\.\/optical\/WordGoalVialDialog'\)/);
+    assert.match(vialShellSrc, /<Suspense fallback=\{null\}>/);
+    assert.doesNotMatch(vialShellSrc, /WordGoalVialSvg/);
 
     // No legacy 76x16 mini bar dimensions
-    assert.doesNotMatch(vialSrc, /VIAL_WIDTH\s*=\s*76/);
-    assert.doesNotMatch(vialSrc, /VIAL_HEIGHT\s*=\s*16/);
+    assert.doesNotMatch(vialSvgSrc, /VIAL_WIDTH\s*=\s*76/);
+    assert.doesNotMatch(vialSvgSrc, /VIAL_HEIGHT\s*=\s*16/);
 
     // Generous vertical desktop laboratory tube height (180-240px)
-    const heightMatch = vialSrc.match(/const\s+SVG_HEIGHT\s*=\s*(\d+)/);
-    assert.ok(heightMatch, 'Expected SVG_HEIGHT constant in WordGoalVial');
+    const heightMatch = vialSvgSrc.match(/const\s+SVG_HEIGHT\s*=\s*(\d+)/);
+    assert.ok(heightMatch, 'Expected SVG_HEIGHT constant in WordGoalVialSvg');
     const height = Number(heightMatch[1]);
     assert.ok(height >= 180 && height <= 240, `Expected SVG_HEIGHT in [180, 240], got ${height}`);
 
-    // Dual sine waves, bubbles, graduation ticks, centralized zIndex & matte surface
-    assert.match(vialSrc, /buildDualWavePaths/);
-    assert.match(vialSrc, /VIAL_BUBBLE_SPECS/);
-    assert.match(vialSrc, /VIAL_GRADUATION_TICKS/);
-    assert.match(vialSrc, /Z_CLASS\.topBarPopover/);
-    assert.match(vialSrc, /getSurfaceClass\('popover',\s*darkMode\)/);
-    assert.match(vialSrc, /reducedMotion/);
+    // Dual sine waves, bubbles, graduation ticks, centralized zIndex, matte surface, centralized fluid spring & reducedMotion
+    assert.match(vialSvgSrc, /buildDualWavePaths/);
+    assert.match(vialSvgSrc, /VIAL_BUBBLE_SPECS/);
+    assert.match(vialSvgSrc, /VIAL_GRADUATION_TICKS/);
+    assert.match(vialDialogSrc, /Z_CLASS\.topBarPopover/);
+    assert.match(vialDialogSrc, /getSurfaceClass\('popover',\s*darkMode\)/);
+    assert.match(vialDialogSrc, /reducedMotion/);
+    assert.match(vialDialogSrc, /VIAL_FLUID_SPRING_PHYSICS/);
+    assert.doesNotMatch(vialDialogSrc, /const\s+springK\s*=/);
+    assert.doesNotMatch(vialDialogSrc, /const\s+dampingC\s*=/);
   });
 
   it('uses polyhedral optical prism stage, pointer-reactive optics, tactile spring buttons, and background countdown persistence', () => {
-    const prismSrc = readSrc('src/components/FocusPrismTimer.tsx');
+    const prismShellSrc = readSrc('src/components/FocusPrismTimer.tsx');
+    const prismDialogSrc = readSrc('src/components/optical/FocusPrismDialog.tsx');
+    const prismSvgSrc = readSrc('src/components/optical/FocusPrismSvg.tsx');
+
+    // Thin shell lazy-loads the heavy optical stage while retaining background countdown interval & status reporting
+    assert.match(prismShellSrc, /lazy\(\(\) =>[\s\S]*import\('\.\/optical\/FocusPrismDialog'\)/);
+    assert.match(prismShellSrc, /<Suspense fallback=\{null\}>/);
+    assert.match(prismShellSrc, /window\.setInterval\(/);
+    assert.match(prismShellSrc, /onStatusChange\?\.\(/);
+    assert.doesNotMatch(prismShellSrc, /FocusPrismSvg/);
 
     // No legacy 76x16 mini bar dimensions
-    assert.doesNotMatch(prismSrc, /PRISM_WIDTH\s*=\s*76/);
-    assert.doesNotMatch(prismSrc, /PRISM_HEIGHT\s*=\s*16/);
+    assert.doesNotMatch(prismSvgSrc, /PRISM_WIDTH\s*=\s*76/);
+    assert.doesNotMatch(prismSvgSrc, /PRISM_HEIGHT\s*=\s*16/);
 
-    // Pointer-reactive optics, centralized zIndex, matte surface, tactile motion buttons, reducedMotion
-    assert.match(prismSrc, /computePrismOptics/);
-    assert.match(prismSrc, /onPointerMove=\{handleStagePointerMove\}/);
-    assert.match(prismSrc, /onStatusChange\?\.\(/);
-    assert.match(prismSrc, /Z_CLASS\.topBarPopover/);
-    assert.match(prismSrc, /getSurfaceClass\('popover',\s*darkMode\)/);
-    assert.match(prismSrc, /whileTap=\{reducedMotion \? undefined :/);
+    // Pointer-reactive optics, centralized zIndex, matte surface, tactile motion buttons, centralized beam spring token & reducedMotion
+    assert.match(prismSvgSrc, /computePrismOptics/);
+    assert.match(prismSvgSrc, /getOpticalBeamTransition\(reducedMotion\)/);
+    assert.doesNotMatch(prismSvgSrc, /stiffness:\s*170/);
+    assert.doesNotMatch(prismDialogSrc, /stiffness:\s*170/);
+    assert.match(prismDialogSrc, /onPointerMove=\{handleStagePointerMove\}/);
+    assert.match(prismDialogSrc, /Z_CLASS\.topBarPopover/);
+    assert.match(prismDialogSrc, /getSurfaceClass\('popover',\s*darkMode\)/);
+    assert.match(prismDialogSrc, /whileTap=\{reducedMotion \? undefined :/);
   });
 
   it('computes valid dual-layer sine-wave SVG paths and handles empty/full/clamped liquid levels', () => {
