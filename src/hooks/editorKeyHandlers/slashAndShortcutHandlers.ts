@@ -327,10 +327,12 @@ export function handleEditorShortcutKey<TSlashItem, TWikilinkItem = unknown>(
     if (e.key === 'ArrowUp' && startLineIdx > 0) {
       if (expPushAnim) {
         lastPushActionRef.current = {
-          type: 'vertical-lines',
+          type: 'swap-lines',
           subKind: 'typing',
           lineIdx: startLineIdx - 1,
-          linesAdded: -1,
+          endLineIdx: endLineIdx - 1,
+          direction: 'up',
+          movedCount: count,
           timestamp: performance.now(),
         };
       }
@@ -342,10 +344,12 @@ export function handleEditorShortcutKey<TSlashItem, TWikilinkItem = unknown>(
     } else if (e.key === 'ArrowDown' && endLineIdx < lines.length - 1) {
       if (expPushAnim) {
         lastPushActionRef.current = {
-          type: 'vertical-lines',
+          type: 'swap-lines',
           subKind: 'typing',
-          lineIdx: startLineIdx,
-          linesAdded: 1,
+          lineIdx: startLineIdx + 1,
+          endLineIdx: endLineIdx + 1,
+          direction: 'down',
+          movedCount: count,
           timestamp: performance.now(),
         };
       }

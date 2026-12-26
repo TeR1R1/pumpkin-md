@@ -8,10 +8,12 @@ export interface ContextMenuState {
 }
 
 export interface PushActionSnapshot {
-  type: 'inline' | 'vertical-lines' | 'tab-lines';
+  type: 'inline' | 'vertical-lines' | 'tab-lines' | 'swap-lines';
   subKind?: 'typing' | 'space' | 'delete';
   lineIdx: number;
   endLineIdx?: number;
+  direction?: 'up' | 'down';
+  movedCount?: number;
   colIdx?: number;
   deltaCols?: number;
   deltaPx?: number;

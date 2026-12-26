@@ -10,6 +10,15 @@ import {
 } from '../src/utils/semanticHighlightRenderer';
 import { renderEditorLineVisual } from '../src/utils/editorLineBlocks';
 import { applySentenceFocusToNode } from '../src/utils/sentenceDimmer';
+import { computeSentenceRange } from '../src/utils/focusAndGoalHelpers';
+import {
+  dispatchEditorKeyDown,
+  type EditorKeyHandlerContext,
+  type EditorTextareaLike,
+} from '../src/hooks/editorKeyHandlers';
+import { computeEnterDeltaLines } from '../src/hooks/editorKeyHandlers/enterAndListHandlers';
+import { DEFAULT_AUTO_PAIR_RULES } from '../src/utils/textHelpers';
+import type { PushActionSnapshot } from '../src/types/editor';
 import { getActivePalette } from '../src/theme';
 
 interface PushAnchorInfo {
@@ -117,11 +126,22 @@ describe('core text animation guards against accidental removal or degradation',
     assert.match(smoothCaretBlock, /width\s+72ms/);
     assert.match(smoothCaretBlock, /height\s+72ms/);
 
-    assert.match(indexCssSrc, /\.editor-sync-layer\[data-push-no-morph="true"\]\s+\*/);
+    assert.doesNotMatch(indexCssSrc, /\.editor-sync-layer\[data-push-no-morph="true"\]/);
+    assert.match(indexCssSrc, /\.editor-sync-layer\s+\[data-push-no-morph="true"\]/);
+    assert.match(indexCssSrc, /\.editor-sync-layer\s+\[data-push-no-morph="true"\]\s+\*/);
+    assert.doesNotMatch(editorViewSrc, /preEl\.setAttribute\('data-push-no-morph'/);
     assert.match(indexCssSrc, /\.editor-sync-layer\[data-snap-measure="true"\]\s+\*/);
     assert.match(indexCssSrc, /\.md-syntax-token\s*\{[\s\S]*?--md-morph-ms/);
     assert.match(indexCssSrc, /\.md-heading-hash\s*\{[\s\S]*?--md-morph-ms/);
     assert.match(indexCssSrc, /\.md-task-svg-wrap\s*\{[\s\S]*?--md-morph-ms/);
+    assert.match(
+      indexCssSrc,
+      /\.md-focus-sentence-active\s*\{[\s\S]*?opacity\s+var\(--md-morph-ms[\s\S]*?var\(--md-morph-ease/
+    );
+    assert.match(
+      indexCssSrc,
+      /\.md-focus-sentence-dim\s*\{[\s\S]*?opacity\s+var\(--md-morph-ms[\s\S]*?var\(--md-morph-ease/
+    );
     assert.match(indexCssSrc, /@media\s*\(prefers-reduced-motion:\s*reduce\)/);
   });
 });
@@ -214,11 +234,14 @@ describe('text motion & block backdrop synchronization (zero misalignment)', () 
     }
   });
 
-  it('targets [data-line-motion="true"] for vertical-lines and quote tab-lines, and avoids horizontal clipping during wrap morph', () => {
+  it('targets [data-line-motion="true"] for vertical-lines, swap-lines, and quote tab-lines, and avoids horizontal clipping during wrap morph', () => {
     assert.match(rendererSrc, /<div data-line-motion="true" className="relative h-full m-0 p-0">/);
     assert.match(editorViewSrc, /div\.querySelector<HTMLElement>\('\[data-line-motion="true"\]'\)/);
     assert.match(editorViewSrc, /\[data-line-backdrop="quote"\]/);
     assert.match(editorViewSrc, /overflowX:\s*'visible',\s*overflowY:\s*'clip'/);
+    assert.doesNotMatch(editorViewSrc, /overflow:\s*'hidden'/);
+    assert.match(editorViewSrc, /action\.type\s*===\s*'swap-lines'/);
+    assert.match(editorViewSrc, /recentAction\.type\s*===\s*'swap-lines'/);
   });
 
   it('preserves active/inactive Markdown syntax expand/collapse morph classes across all core syntax types', async () => {
@@ -321,5 +344,330 @@ describe('text motion & block backdrop synchronization (zero misalignment)', () 
     assert.match(indexCssSrc, /\.md-quote-token\s*\{[\s\S]*?--md-morph-ms/);
     assert.match(indexCssSrc, /\.md-bullet-token\s*\{[\s\S]*?--md-morph-ms/);
     assert.match(indexCssSrc, /\.md-hr-token\s*\{[\s\S]*?--md-morph-ms/);
+  });
+});
+
+interface SentenceSpanMeta {
+  key: string | null;
+  focus: string;
+  className: string;
+  text: string;
+}
+
+function collectSentenceSpans(
+  node: React.ReactNode,
+  out: SentenceSpanMeta[] = []
+): SentenceSpanMeta[] {
+  if (node === null || node === undefined || typeof node === 'boolean') return out;
+  if (typeof node === 'string' || typeof node === 'number') return out;
+  if (Array.isArray(node)) {
+    for (const child of node) collectSentenceSpans(child, out);
+    return out;
+  }
+  if (React.isValidElement<Record<string, unknown>>(node)) {
+    const focus = node.props['data-sentence-focus'];
+    if (typeof focus === 'string') {
+      out.push({
+        key: node.key,
+        focus,
+        className: typeof node.props.className === 'string' ? node.props.className : '',
+        text: extractPlainText(node.props.children as React.ReactNode),
+      });
+    } else if (node.props.children !== undefined && node.props.children !== null) {
+      collectSentenceSpans(node.props.children as React.ReactNode, out);
+    }
+  }
+  return out;
+}
+
+function buildTestLineIndex(content: string) {
+  const lines = content.split('\n');
+  const lineStartOffsets: number[] = [];
+  let offset = 0;
+  for (const line of lines) {
+    lineStartOffsets.push(offset);
+    offset += line.length + 1;
+  }
+  return {
+    lines,
+    lineStartOffsets,
+    getLineAndColFromOffset: (pos: number) => {
+      const clamped = Math.max(0, Math.min(content.length, pos));
+      let lineIdx = 0;
+      for (let i = 0; i < lineStartOffsets.length; i++) {
+        if (lineStartOffsets[i] <= clamped) {
+          lineIdx = i;
+        } else {
+          break;
+        }
+      }
+      const colIdx = clamped - lineStartOffsets[lineIdx];
+      return { lineIdx, colIdx, lineNum: lineIdx + 1, colNum: colIdx + 1 };
+    },
+  };
+}
+
+function runPushKey(opts: {
+  val: string;
+  start: number;
+  end?: number;
+  key: string;
+  altKey?: boolean;
+  shiftKey?: boolean;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+}) {
+  const ta: EditorTextareaLike = {
+    value: opts.val,
+    selectionStart: opts.start,
+    selectionEnd: opts.end ?? opts.start,
+    selectionDirection: 'none',
+    setSelectionRange(s, e, dir = 'none') {
+      this.selectionStart = s ?? 0;
+      this.selectionEnd = e ?? 0;
+      this.selectionDirection = dir;
+    },
+  };
+  const lastPushActionRef: { current: PushActionSnapshot | null } = { current: null };
+  let edited: { content: string; start?: number; end?: number } | null = null;
+  const ctx: EditorKeyHandlerContext<{ id: string }> = {
+    e: {
+      key: opts.key,
+      keyCode: 0,
+      ctrlKey: Boolean(opts.ctrlKey),
+      metaKey: Boolean(opts.metaKey),
+      shiftKey: Boolean(opts.shiftKey),
+      altKey: Boolean(opts.altKey),
+      preventDefault: () => {},
+    },
+    ta,
+    docPath: 'notes/motion.md',
+    val: opts.val,
+    start: ta.selectionStart,
+    end: ta.selectionEnd,
+    tabSize: 2,
+    indentStr: '  ',
+    isMod: Boolean(opts.ctrlKey || opts.metaKey),
+    autoPair: true,
+    autoPairRules: { ...DEFAULT_AUTO_PAIR_RULES },
+    expPushAnim: true,
+    expTableAlign: true,
+    expInlineMath: true,
+    exactLineHeightPx: 28,
+    slashMenuState: null,
+    filteredSlashItems: [],
+    docLineIndex: buildTestLineIndex(opts.val),
+    visualCaretRect: null,
+    desiredCaretXRef: { current: null },
+    lastPushActionRef,
+    editorScrollRef: { current: null },
+    highlightPreRef: { current: null },
+    applyEditorEdit: (content, start, end) => {
+      edited = { content, start, end };
+    },
+    updateCursorAndSelectionMetrics: () => {},
+    saveFileToDisk: () => {},
+    wrapEditorSelection: () => {},
+    toggleLineQuote: () => {},
+    deleteCurrentLine: () => {},
+    handleUndo: () => {},
+    handleRedo: () => {},
+    executeSlashCommand: () => {},
+    showToast: () => {},
+    setSlashMenuState: () => {},
+    setExplorerPopoverOpen: () => {},
+    setFindOpen: () => {},
+    setReplaceOpen: () => {},
+    setFindQuery: () => {},
+    setFontSize: () => {},
+    measureSingleLineCaretRect: () => null,
+    getRawOffsetFromVisualPoint: () => null,
+  };
+  const handled = dispatchEditorKeyDown(ctx);
+  return { handled, pushAction: lastPushActionRef.current, edited };
+}
+
+describe('sentence spotlight key stability, swap-lines, and multi-line Enter deltaLines', () => {
+  it('reuses identical React keys when switching focus between 2 sentences on the same line', () => {
+    const line = '第一句内容。第二句正在输入测试。';
+    const r1 = computeSentenceRange(line, 2);
+    const r2 = computeSentenceRange(line, 10);
+
+    const tree1 = applySentenceFocusToNode(line, r1.start, r1.end, 'L0');
+    const tree2 = applySentenceFocusToNode(line, r2.start, r2.end, 'L0');
+
+    const spans1 = collectSentenceSpans(tree1);
+    const spans2 = collectSentenceSpans(tree2);
+
+    assert.equal(spans1.length, 2);
+    assert.deepEqual(
+      spans1.map((s) => s.key),
+      spans2.map((s) => s.key)
+    );
+    assert.ok(spans1.every((s) => s.key !== null && /^L0-sf-\d+-\d+$/.test(s.key)));
+    assert.ok(spans1.every((s) => !s.key?.includes('-sd-') && !s.key?.includes('-sa-')));
+    assert.deepEqual(
+      spans1.map((s) => s.focus),
+      ['active', 'dim']
+    );
+    assert.deepEqual(
+      spans2.map((s) => s.focus),
+      ['dim', 'active']
+    );
+    assert.equal(extractPlainText(tree1), line);
+    assert.equal(extractPlainText(tree2), line);
+  });
+
+  it('reuses identical React keys across all 3 sentences with nested inline elements and preserves data-push-anchor', () => {
+    const line = '第一句在这里。第二句在这里！第三句在这里？';
+    const r1 = computeSentenceRange(line, 1);
+    const r2 = computeSentenceRange(line, 9);
+    const r3 = computeSentenceRange(line, 16);
+
+    const baseTree = React.createElement(
+      React.Fragment,
+      null,
+      '第一句在这里。',
+      React.createElement('span', { key: 'anchor', 'data-push-anchor': 'true', className: 'inline' }),
+      React.createElement('span', { key: 'bold' }, '第二句'),
+      '在这里！第三句在这里？'
+    );
+
+    const t1 = applySentenceFocusToNode(baseTree, r1.start, r1.end, 'L2');
+    const t2 = applySentenceFocusToNode(baseTree, r2.start, r2.end, 'L2');
+    const t3 = applySentenceFocusToNode(baseTree, r3.start, r3.end, 'L2');
+
+    const s1 = collectSentenceSpans(t1);
+    const s2 = collectSentenceSpans(t2);
+    const s3 = collectSentenceSpans(t3);
+
+    const keys1 = s1.map((s) => s.key);
+    assert.deepEqual(keys1, s2.map((s) => s.key));
+    assert.deepEqual(keys1, s3.map((s) => s.key));
+    assert.deepEqual(
+      s1.map((s) => s.focus),
+      ['active', 'dim', 'dim', 'dim']
+    );
+    assert.deepEqual(
+      s2.map((s) => s.focus),
+      ['dim', 'active', 'active', 'dim']
+    );
+    assert.deepEqual(
+      s3.map((s) => s.focus),
+      ['dim', 'dim', 'dim', 'active']
+    );
+    assert.equal(collectPushAnchors(t2).length, 1);
+    assert.equal(extractPlainText(t1), line);
+    assert.equal(extractPlainText(t2), line);
+    assert.equal(extractPlainText(t3), line);
+  });
+
+  it('emits swap-lines with direction and movedCount for Alt+ArrowUp/Down instead of vertical-lines', () => {
+    const doc = ['行0', '行1', '行2', '行3', '行4'].join('\n');
+    // Move single line 2 up -> new lineIdx=1, endLineIdx=1, direction='up', movedCount=1
+    const line2Start = doc.indexOf('行2');
+    const upSingle = runPushKey({ val: doc, start: line2Start, key: 'ArrowUp', altKey: true });
+    assert.equal(upSingle.handled, true);
+    assert.equal(upSingle.pushAction?.type, 'swap-lines');
+    assert.equal(upSingle.pushAction?.direction, 'up');
+    assert.equal(upSingle.pushAction?.lineIdx, 1);
+    assert.equal(upSingle.pushAction?.endLineIdx, 1);
+    assert.equal(upSingle.pushAction?.movedCount, 1);
+
+    // Move 2-line block [1, 2] down -> new lineIdx=2, endLineIdx=3, direction='down', movedCount=2
+    const line1Start = doc.indexOf('行1');
+    const line2End = line2Start + 2;
+    const downBlock = runPushKey({
+      val: doc,
+      start: line1Start,
+      end: line2End,
+      key: 'ArrowDown',
+      altKey: true,
+    });
+    assert.equal(downBlock.handled, true);
+    assert.equal(downBlock.pushAction?.type, 'swap-lines');
+    assert.equal(downBlock.pushAction?.direction, 'down');
+    assert.equal(downBlock.pushAction?.lineIdx, 2);
+    assert.equal(downBlock.pushAction?.endLineIdx, 3);
+    assert.equal(downBlock.pushAction?.movedCount, 2);
+  });
+
+  it('computes net deltaLines accurately on multi-line selection Enter across plain, bracket, and list paths', () => {
+    // Helper direct assertions
+    assert.equal(computeEnterDeltaLines('a\nb\nc', 1, 3, '\n'), 0);
+    assert.equal(computeEnterDeltaLines('a\nb\nc\nd', 1, 6, '\n'), -2);
+    assert.equal(computeEnterDeltaLines('{}', 1, 1, '\n  \n'), 2);
+
+    // 1. Plain multi-line selection removing 1 newline + inserting 1 newline -> deltaLines === 0 (no push)
+    const plain2 = 'line0\nline1\nline2';
+    const rZero = runPushKey({
+      val: plain2,
+      start: 3,
+      end: plain2.indexOf('line1') + 2,
+      key: 'Enter',
+    });
+    assert.equal(rZero.handled, true);
+    assert.equal(rZero.pushAction, null);
+
+    // 2. Plain multi-line selection removing 3 newlines + inserting 1 newline -> deltaLines === -2 (upward merge)
+    const plain4 = 'L0\nL1\nL2\nL3\nL4';
+    const rNeg = runPushKey({
+      val: plain4,
+      start: 1,
+      end: plain4.indexOf('L3') + 1,
+      key: 'Enter',
+    });
+    assert.equal(rNeg.handled, true);
+    assert.equal(rNeg.pushAction?.type, 'vertical-lines');
+    assert.equal(rNeg.pushAction?.subKind, 'delete');
+    assert.equal(rNeg.pushAction?.linesAdded, -2);
+
+    // 3. Paired bracket block expansion spanning 3 lines (removes 2 newlines, inserts 2) -> deltaLines === 0
+    const bracketDoc = '{\nmid1\nmid2}';
+    const rBracketZero = runPushKey({
+      val: bracketDoc,
+      start: 1,
+      end: bracketDoc.length - 1,
+      key: 'Enter',
+    });
+    assert.equal(rBracketZero.handled, true);
+    assert.equal(rBracketZero.pushAction, null);
+
+    // 4. Task list multi-line selection removing 2 newlines + inserting 1 -> deltaLines === -1
+    const taskDoc = '- [ ] item1\nline2\nline3\nline4';
+    const rTask = runPushKey({
+      val: taskDoc,
+      start: 9,
+      end: taskDoc.indexOf('line3') + 2,
+      key: 'Enter',
+    });
+    assert.equal(rTask.handled, true);
+    assert.equal(rTask.pushAction?.type, 'vertical-lines');
+    assert.equal(rTask.pushAction?.subKind, 'delete');
+    assert.equal(rTask.pushAction?.linesAdded, -1);
+
+    // 5. Unordered bullet multi-line selection removing 1 newline + inserting 1 -> deltaLines === 0
+    const bulletDoc = '- item1\nline2\nline3';
+    const rBullet = runPushKey({
+      val: bulletDoc,
+      start: 5,
+      end: bulletDoc.indexOf('line2') + 2,
+      key: 'Enter',
+    });
+    assert.equal(rBullet.handled, true);
+    assert.equal(rBullet.pushAction, null);
+
+    // 6. Ordered list multi-line selection removing 2 newlines + inserting 1 -> deltaLines === -1
+    const orderedDoc = '1. first\n2. second\n3. third\n4. fourth';
+    const rOrdered = runPushKey({
+      val: orderedDoc,
+      start: 6,
+      end: orderedDoc.indexOf('3. third') + 4,
+      key: 'Enter',
+    });
+    assert.equal(rOrdered.handled, true);
+    assert.equal(rOrdered.pushAction?.type, 'vertical-lines');
+    assert.equal(rOrdered.pushAction?.subKind, 'delete');
+    assert.equal(rOrdered.pushAction?.linesAdded, -1);
   });
 });

@@ -162,6 +162,10 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     path: '',
     heights: new Map(),
   });
+  const prevFocusRangeRef = useRef<{ startIdx: number; endIdx: number }>({
+    startIdx: Math.max(0, Math.min(cursorLine, selectionRange.startLine) - 1),
+    endIdx: Math.max(0, Math.max(cursorLine, selectionRange.endLine) - 1),
+  });
 
   // Restore per-document scroll position on document switch, mode toggle, or initial load
   useLayoutEffect(() => {
@@ -223,6 +227,10 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
   useLayoutEffect(() => {
     if (isExitingView) return;
     const preEl = highlightPreRef.current;
+    const curFocusStartIdx = Math.max(0, Math.min(cursorLine, selectionRange.startLine) - 1);
+    const curFocusEndIdx = Math.max(0, Math.max(cursorLine, selectionRange.endLine) - 1);
+    const prevFocus = prevFocusRangeRef.current;
+    prevFocusRangeRef.current = { startIdx: curFocusStartIdx, endIdx: curFocusEndIdx };
 
     // 1. Measure caret synchronously on untransformed [data-line-strut="true"] before any push or wrap animation begins
     if (pendingTypingCaretSyncRef.current && textareaRef.current) {
@@ -264,7 +272,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
       const recentAction = lastPushActionRef.current;
       const isVerticalPushFrame = Boolean(
         recentAction &&
-          recentAction.type === 'vertical-lines' &&
+          (recentAction.type === 'vertical-lines' || recentAction.type === 'swap-lines') &&
           performance.now() - recentAction.timestamp < 180
       );
 
@@ -300,21 +308,25 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     if (!preEl || typeof Element.prototype.animate !== 'function') return;
 
     // Gate by sub-scenario toggle
-    if (action.type === 'vertical-lines' && !pushAnimVertical) return;
+    if ((action.type === 'vertical-lines' || action.type === 'swap-lines') && !pushAnimVertical) return;
     if (action.type === 'tab-lines' && !pushAnimIndent) return;
     if (action.type === 'inline') {
       if (action.subKind === 'typing' && !pushAnimTyping) return;
       if ((action.subKind === 'delete' || action.subKind === 'space') && !pushAnimDelete) return;
     }
 
-    // Suppress competing CSS transitions (.md-syntax-token, .md-heading-hash, .md-focus-line, etc.) on shifted lines
-    preEl.setAttribute('data-push-no-morph', 'true');
-    let raf2 = 0;
-    const raf1 = requestAnimationFrame(() => {
-      raf2 = requestAnimationFrame(() => {
-        preEl.removeAttribute('data-push-no-morph');
-      });
-    });
+    // Only suppress competing CSS transitions on lines that actually shift vertically
+    // AND are not participating in the current focus transition (preserving smooth focus dimming & syntax morph on old/new cursor lines).
+    const isFocusTransitionLine = (idx: number) =>
+      (idx >= curFocusStartIdx && idx <= curFocusEndIdx) ||
+      (idx >= prevFocus.startIdx && idx <= prevFocus.endIdx);
+    const noMorphDivs: HTMLElement[] = [];
+    const markShiftedNoMorph = (div: HTMLElement, idx: number) => {
+      if (!isFocusTransitionLine(idx)) {
+        div.setAttribute('data-push-no-morph', 'true');
+        noMorphDivs.push(div);
+      }
+    };
 
     const dur = Math.max(85, Math.min(260, Math.round(145 * animDurationScale)));
     const easing = pushAnimBounce
@@ -336,6 +348,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
           const idx = Number(div.getAttribute('data-line-idx'));
           if (idx < action.lineIdx && idx >= Math.max(0, action.lineIdx - 55)) {
             if (div.querySelector('.md-table-cell-align')) return;
+            markShiftedNoMorph(div, idx);
             // Animate [data-line-motion="true"] (wrapping backdrops + heading controls + [data-line-visual="true"])
             // while keeping [data-line-strut="true"] and <div data-line-idx> 100% untransformed!
             const motionLayer =
@@ -360,6 +373,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
           const idx = Number(div.getAttribute('data-line-idx'));
           if (idx >= action.lineIdx && idx <= action.lineIdx + 60) {
             if (div.querySelector('.md-table-cell-align')) return;
+            markShiftedNoMorph(div, idx);
             // Animate [data-line-motion="true"] (wrapping backdrops + heading controls + [data-line-visual="true"])
             // while keeping [data-line-strut="true"] and <div data-line-idx> 100% untransformed!
             const motionLayer =
@@ -393,6 +407,44 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
           );
         }
       }
+    } else if (action.type === 'swap-lines') {
+      const direction = action.direction === 'up' ? 'up' : 'down';
+      const blockStart = action.lineIdx;
+      const blockEnd = action.endLineIdx ?? action.lineIdx;
+      const movedCount = Math.max(1, action.movedCount ?? blockEnd - blockStart + 1);
+      const blockStepY = Math.max(10, Math.round(exactLineHeightPx * scaleMult));
+      const neighborStepY = Math.max(
+        10,
+        Math.round(exactLineHeightPx * Math.min(8, movedCount) * scaleMult)
+      );
+      const blockStartY = direction === 'up' ? blockStepY : -blockStepY;
+      const neighborStartY = direction === 'up' ? -neighborStepY : neighborStepY;
+      const neighborIdx = direction === 'up' ? blockEnd + 1 : blockStart - 1;
+
+      const animateSwapLine = (idx: number, startY: number) => {
+        if (idx < 0) return;
+        const div = preEl.querySelector<HTMLElement>(`[data-line-idx="${idx}"]`);
+        if (!div || div.querySelector('.md-table-cell-align')) return;
+        markShiftedNoMorph(div, idx);
+        const motionLayer =
+          div.querySelector<HTMLElement>('[data-line-motion="true"]') ||
+          div.querySelector<HTMLElement>('[data-line-visual="true"]');
+        if (motionLayer) {
+          motionLayer.getAnimations?.().forEach((a) => a.cancel());
+          motionLayer.animate(
+            [
+              { transform: `translateY(${startY}px)` },
+              { transform: 'translateY(0px)' },
+            ],
+            { duration: dur, easing }
+          );
+        }
+      };
+
+      for (let l = blockStart; l <= blockEnd; l++) {
+        animateSwapLine(l, blockStartY);
+      }
+      animateSwapLine(neighborIdx, neighborStartY);
     } else if (action.type === 'tab-lines') {
       const endLine = action.endLineIdx ?? action.lineIdx;
       const dx = Math.round((action.deltaCols ?? 2) * (fontSize * 0.55) * scaleMult);
@@ -436,11 +488,20 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
       }
     }
 
-    return () => {
-      cancelAnimationFrame(raf1);
-      cancelAnimationFrame(raf2);
-      preEl.removeAttribute('data-push-no-morph');
-    };
+    if (noMorphDivs.length > 0) {
+      let raf2 = 0;
+      const raf1 = requestAnimationFrame(() => {
+        raf2 = requestAnimationFrame(() => {
+          noMorphDivs.forEach((d) => d.removeAttribute('data-push-no-morph'));
+        });
+      });
+
+      return () => {
+        cancelAnimationFrame(raf1);
+        cancelAnimationFrame(raf2);
+        noMorphDivs.forEach((d) => d.removeAttribute('data-push-no-morph'));
+      };
+    }
   }, [
     currentDoc?.content,
     currentDoc?.path,
