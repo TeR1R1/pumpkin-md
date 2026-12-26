@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import { GEMINI_HUB_PATH } from '../constants/themes';
 import { stripMarkdownSyntax } from '../utils/textHelpers';
 import { writeDocCache } from '../utils/docCache';
+import { scheduleCaretIdleReset } from '../utils/caretMotionHelpers';
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
 import type { DualLayerMetricsState } from './useDualLayerMetrics';
 
@@ -307,13 +308,7 @@ export function useEditorCommands({ editorState, metrics }: EditorCommandsDeps) 
           endLine: eLine,
           text: selStart !== selEnd ? newContent.slice(selStart, selEnd) : '',
         });
-        setIsCaretMoving(true);
-        if (caretMoveTimerRef.current) {
-          window.clearTimeout(caretMoveTimerRef.current);
-        }
-        caretMoveTimerRef.current = window.setTimeout(() => {
-          setIsCaretMoving(false);
-        }, 540);
+        scheduleCaretIdleReset(caretMoveTimerRef, setIsCaretMoving);
 
         if (ta) {
           ta.focus({ preventScroll: true });

@@ -4,6 +4,12 @@ import { GEMINI_HUB_PATH } from '../constants/themes';
 import type { SelectionBoxRect } from '../components/SelectionToolbar';
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
 import type { EditorTextareaLike } from './editorKeyHandlers';
+import {
+  CARET_FAR_JUMP_DURATION_MS,
+  CARET_TRAIL_CLEANUP_MS,
+  isCaretFarJumpMove,
+  scheduleCaretIdleReset,
+} from '../utils/caretMotionHelpers';
 
 export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
   const {
@@ -25,6 +31,7 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
     setWikilinkMenuState,
     setVisualCaretRect,
     setIsCaretMoving,
+    setIsCaretFarJump,
     setCaretTrail,
     setCaretBeaconPulses,
     setViewportLineRange,
@@ -38,6 +45,7 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
     virtualTaRef,
     desiredCaretXRef,
     caretMoveTimerRef,
+    caretFarJumpTimerRef,
     lastCaretPosRef,
     trailIdCounterRef,
     isMouseSelectingRef,
@@ -319,13 +327,7 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
       nextLine: number,
       isTypingEvent = false
     ) => {
-      setIsCaretMoving(true);
-      if (caretMoveTimerRef.current) {
-        window.clearTimeout(caretMoveTimerRef.current);
-      }
-      caretMoveTimerRef.current = window.setTimeout(() => {
-        setIsCaretMoving(false);
-      }, 540);
+      scheduleCaretIdleReset(caretMoveTimerRef, setIsCaretMoving);
 
       const prev = lastCaretPosRef.current;
       lastCaretPosRef.current = {
@@ -341,7 +343,23 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
       const dist = Math.hypot(dx, dy);
       if (dist < 2) return;
 
-      if (expCaretTrail && !isTypingEvent && dist >= 4 && dist <= 680) {
+      const farJump = isCaretFarJumpMove(prev.line, nextLine, dist, isTypingEvent);
+      if (farJump) {
+        setIsCaretFarJump(true);
+        if (caretFarJumpTimerRef.current !== null) {
+          window.clearTimeout(caretFarJumpTimerRef.current);
+        }
+        caretFarJumpTimerRef.current = window.setTimeout(() => {
+          caretFarJumpTimerRef.current = null;
+          setIsCaretFarJump(false);
+        }, CARET_FAR_JUMP_DURATION_MS);
+      } else if (caretFarJumpTimerRef.current !== null) {
+        window.clearTimeout(caretFarJumpTimerRef.current);
+        caretFarJumpTimerRef.current = null;
+        setIsCaretFarJump(false);
+      }
+
+      if (expCaretTrail && !isTypingEvent && !farJump && dist >= 4 && dist <= 680) {
         const ghostId = ++trailIdCounterRef.current;
         const steps = Math.min(3, Math.max(1, Math.floor(dist / 24)));
         const newPoints: {
@@ -365,7 +383,7 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
         window.setTimeout(() => {
           const removeIds = new Set(newPoints.map((p) => p.id));
           setCaretTrail((old) => old.filter((p) => !removeIds.has(p.id)));
-        }, 185);
+        }, CARET_TRAIL_CLEANUP_MS);
       }
 
       if (expCaretBeacon && !isTypingEvent && (Math.abs(nextLine - prev.line) >= 1 || dist >= 42)) {

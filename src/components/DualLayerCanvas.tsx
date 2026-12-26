@@ -61,6 +61,8 @@ export interface DualLayerCanvasProps {
   expSmoothCaret: boolean;
   caretStyle: CaretStyleId;
   isCaretMoving: boolean;
+  isCaretFarJump?: boolean;
+  isComposing?: boolean;
 
   // Hidden proxy <textarea> input layer
   bindProxyTextarea: (el: HTMLTextAreaElement | null) => void;
@@ -129,6 +131,8 @@ export const DualLayerCanvas = React.memo(function DualLayerCanvas({
   expSmoothCaret,
   caretStyle,
   isCaretMoving,
+  isCaretFarJump = false,
+  isComposing = false,
   bindProxyTextarea,
   setEditorFocused,
   updateCursorAndSelectionMetrics,
@@ -230,6 +234,8 @@ export const DualLayerCanvas = React.memo(function DualLayerCanvas({
           expSmoothCaret={expSmoothCaret}
           caretStyle={caretStyle}
           isCaretMoving={isCaretMoving}
+          isCaretFarJump={isCaretFarJump}
+          isComposing={isComposing}
         />
 
         <textarea

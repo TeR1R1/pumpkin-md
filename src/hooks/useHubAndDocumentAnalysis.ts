@@ -20,6 +20,7 @@ import {
   type WikilinkOccurrence,
 } from '../utils/wikilinkHelpers';
 import { getErrorMessage } from '../utils/errorHelpers';
+import { shouldPreserveSelectionOverlay } from '../utils/caretMotionHelpers';
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
 import type { WorkspaceSyncState } from './useWorkspaceSync';
 import type { DualLayerMetricsState } from './useDualLayerMetrics';
@@ -57,6 +58,7 @@ export function useHubAndDocumentAnalysis({
     setFollowUpText,
     archiveTargetFile,
     editorFocused,
+    contextMenu,
     liveMarkdown,
     readableMdMode,
     fontSize,
@@ -923,15 +925,18 @@ export function useHubAndDocumentAnalysis({
     selectionRange.start,
   ]);
 
+  const hasContextMenu = Boolean(contextMenu);
+
   // Track typography/layout config signature so bounded transition tracking only triggers on real layout config changes
   const prevGeometryLayoutSigRef = useRef<string>('');
 
   // Event-Driven O(1) Custom Visual Caret & Zero-Scroll-Delay Viewport Selection Overlay + Table Header Anchor
   useEffect(() => {
     const pre = highlightPreRef.current;
+    const shouldKeepOverlay = shouldPreserveSelectionOverlay(editorFocused, hasContextMenu);
     if (
       !pre ||
-      !editorFocused ||
+      !shouldKeepOverlay ||
       !currentDoc ||
       readableMdMode ||
       (isGeminiHubMode && hubSubView === 'cards')
@@ -968,7 +973,7 @@ export function useHubAndDocumentAnalysis({
       } | null = null;
 
       // 1. Update Table Floating Toolbar Anchor (Top-left of table header line)
-      if (activeTableInfo) {
+      if (editorFocused && activeTableInfo) {
         const headerLineDiv = getLineDomElement(preEl, activeTableInfo.startLineIdx);
         if (headerLineDiv) {
           const hRect = headerLineDiv.getBoundingClientRect();
@@ -990,7 +995,9 @@ export function useHubAndDocumentAnalysis({
       // 2. O(1) Single-Line Caret Measurement (Transition-Immune via Strut)
       const lineIdx = Math.max(0, Math.min(lines.length - 1, cursorLine - 1));
       const targetCol = Math.max(0, cursorCol - 1);
-      if (selectionRange.start === selectionRange.end) {
+      if (!editorFocused) {
+        setVisualCaretRect((prev) => (prev === null ? prev : null));
+      } else if (selectionRange.start === selectionRange.end) {
         measuredCaret = measureSingleLineCaretRect(
           preEl,
           lines,
@@ -1300,6 +1307,7 @@ export function useHubAndDocumentAnalysis({
     };
   }, [
     editorFocused,
+    hasContextMenu,
     currentDoc,
     readableMdMode,
     isGeminiHubMode,
