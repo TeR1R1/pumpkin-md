@@ -1,18 +1,20 @@
 import React from 'react';
 import { motion, AnimatePresence, type Transition } from 'motion/react';
+import { FilePlus2, FileText, Link2, X } from 'lucide-react';
 import { ContextMenuState, OpenFileTab } from '../types/editor';
 import { shallowEqualProps } from '../utils/memoHelpers';
 import { getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
+import {
+  SLASH_GROUP_LABELS,
+  SLASH_GROUP_ORDER,
+  resolveSlashCommandHint,
+  type SlashCommandGroup,
+  type SlashCommandItem,
+} from '../utils/slashCommands';
+import type { WikilinkCandidate } from '../utils/wikilinkHelpers';
 
-export interface SlashCommandItem {
-  id: string;
-  label: string;
-  hint: string;
-  keywords: string;
-  insert: string;
-  cursorOffset?: number;
-}
+export type { SlashCommandGroup, SlashCommandItem };
 
 export interface SlashMenuState {
   open: boolean;
@@ -22,6 +24,8 @@ export interface SlashMenuState {
   query: string;
   selectedIndex: number;
 }
+
+export type WikilinkMenuState = SlashMenuState;
 
 export type LineHelperAction =
   | {
@@ -53,6 +57,30 @@ export const SlashCommandMenu = React.memo(function SlashCommandMenu({
   uiPopoverTransition,
   executeSlashCommand,
 }: SlashCommandMenuProps) {
+  const groupedSections = React.useMemo(() => {
+    const groups: Array<{
+      group: SlashCommandGroup;
+      label: string;
+      entries: Array<{ item: SlashCommandItem; flatIndex: number }>;
+    }> = [];
+    for (const group of SLASH_GROUP_ORDER) {
+      const entries: Array<{ item: SlashCommandItem; flatIndex: number }> = [];
+      filteredSlashItems.forEach((item, flatIndex) => {
+        if (item.group === group) {
+          entries.push({ item, flatIndex });
+        }
+      });
+      if (entries.length > 0) {
+        groups.push({
+          group,
+          label: SLASH_GROUP_LABELS[group],
+          entries,
+        });
+      }
+    }
+    return groups;
+  }, [filteredSlashItems]);
+
   return (
     <AnimatePresence>
       {expSlashCommand &&
@@ -60,44 +88,59 @@ export const SlashCommandMenu = React.memo(function SlashCommandMenu({
         filteredSlashItems.length > 0 &&
         currentDoc && (
           <motion.div
+            data-testid="slash-command-menu"
             initial={{ opacity: 0, y: -4, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -4, scale: 0.95 }}
             transition={uiPopoverTransition}
             style={{
               left: `${slashMenuState.x}px`,
-              top: `${slashMenuState.y}px`,
+              top: `${
+                typeof window !== 'undefined'
+                  ? Math.max(12, Math.min(slashMenuState.y, window.innerHeight - 348))
+                  : slashMenuState.y
+              }px`,
               contain: 'layout paint',
             }}
-            className={`fixed ${Z_CLASS.contextMenu} w-56 rounded-2xl p-1.5 select-none ${getSurfaceClass('popover', darkMode)}`}
+            className={`fixed ${Z_CLASS.contextMenu} w-64 rounded-2xl p-1.5 select-none ${getSurfaceClass('popover', darkMode)}`}
           >
             <div className="px-2.5 py-1 text-[11px] font-medium text-[var(--text-muted)] flex items-center justify-between">
               <span>快捷插入 (↑↓选择 · 回车确认)</span>
               <span className="font-editorial-mono">/{slashMenuState.query}</span>
             </div>
-            <div className="max-h-56 overflow-y-auto space-y-0.5">
-              {filteredSlashItems.map((item, idx) => {
-                const isSelected = idx === slashMenuState.selectedIndex;
-                return (
-                  <button
-                    key={item.id}
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => executeSlashCommand(item)}
-                    className={`w-full px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between transition-colors cursor-pointer ${
-                      isSelected
-                        ? darkMode
-                          ? 'bg-[#A8C7FA]/20 text-[#A8C7FA]'
-                          : 'bg-[#D3E3FD] text-[#0B57D0]'
-                        : 'hover:bg-[var(--surface-hover)]'
-                    }`}
-                  >
-                    <span className="font-medium">{item.label}</span>
-                    <code className="text-[11px] font-editorial-mono text-[var(--text-muted)]">
-                      {item.hint}
-                    </code>
-                  </button>
-                );
-              })}
+            <div className="max-h-72 overflow-y-auto space-y-1.5 pb-0.5">
+              {groupedSections.map((section) => (
+                <div key={section.group} className="space-y-0.5">
+                  <div className="px-2.5 pt-1 pb-0.5 text-[11px] font-medium text-[var(--text-muted)]">
+                    {section.label}
+                  </div>
+                  {section.entries.map(({ item, flatIndex }) => {
+                    const isSelected = flatIndex === slashMenuState.selectedIndex;
+                    const hintText = resolveSlashCommandHint(item);
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        data-slash-item={item.id}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => executeSlashCommand(item)}
+                        className={`w-full px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                          isSelected
+                            ? darkMode
+                              ? 'bg-[#A8C7FA]/20 text-[#A8C7FA]'
+                              : 'bg-[#D3E3FD] text-[#0B57D0]'
+                            : 'hover:bg-[var(--surface-hover)]'
+                        }`}
+                      >
+                        <span className="font-medium truncate">{item.label}</span>
+                        <code className="text-[11px] font-editorial-mono tabular-nums text-[var(--text-muted)] shrink-0">
+                          {hintText}
+                        </code>
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
             </div>
           </motion.div>
         )}
@@ -118,6 +161,160 @@ export const SlashCommandMenu = React.memo(function SlashCommandMenu({
   );
   if (!prevVisible && !nextVisible) return true;
   return shallowEqualProps(prev, next);
+});
+
+interface WikilinkSuggestMenuProps {
+  wikilinkMenuState: WikilinkMenuState | null;
+  filteredWikilinkItems: WikilinkCandidate[];
+  currentDoc: OpenFileTab | null;
+  darkMode: boolean;
+  uiPopoverTransition: Transition;
+  executeWikilinkCandidate: (candidate: WikilinkCandidate) => void;
+}
+
+export const WikilinkSuggestMenu = React.memo(function WikilinkSuggestMenu({
+  wikilinkMenuState,
+  filteredWikilinkItems,
+  currentDoc,
+  darkMode,
+  uiPopoverTransition,
+  executeWikilinkCandidate,
+}: WikilinkSuggestMenuProps) {
+  return (
+    <AnimatePresence>
+      {wikilinkMenuState?.open &&
+        filteredWikilinkItems.length > 0 &&
+        currentDoc && (
+          <motion.div
+            data-testid="wikilink-suggest-menu"
+            initial={{ opacity: 0, y: -4, scale: 0.95 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -4, scale: 0.95 }}
+            transition={uiPopoverTransition}
+            style={{
+              left: `${wikilinkMenuState.x}px`,
+              top: `${wikilinkMenuState.y}px`,
+              contain: 'layout paint',
+            }}
+            className={`fixed ${Z_CLASS.contextMenu} w-64 rounded-2xl p-1.5 select-none ${getSurfaceClass('popover', darkMode)}`}
+          >
+            <div className="px-2.5 py-1 text-[11px] font-medium text-[var(--text-muted)] flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1">
+                <Link2 className="w-3 h-3 shrink-0" />
+                <span>双向链接 (↑↓选择)</span>
+              </span>
+              <span className="font-editorial-mono truncate max-w-24">
+                [[{wikilinkMenuState.query}
+              </span>
+            </div>
+            <div className="max-h-60 overflow-y-auto space-y-0.5">
+              {filteredWikilinkItems.map((candidate, idx) => {
+                const isSelected = idx === wikilinkMenuState.selectedIndex;
+                return (
+                  <button
+                    key={candidate.path || `create:${candidate.title}`}
+                    type="button"
+                    data-wikilink-candidate={candidate.title}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => executeWikilinkCandidate(candidate)}
+                    className={`w-full px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                      isSelected
+                        ? darkMode
+                          ? 'bg-[#A8C7FA]/20 text-[#A8C7FA]'
+                          : 'bg-[#D3E3FD] text-[#0B57D0]'
+                        : 'hover:bg-[var(--surface-hover)]'
+                    }`}
+                  >
+                    <span className="flex items-center gap-1.5 min-w-0">
+                      {candidate.isCreateNew ? (
+                        <FilePlus2 className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                      ) : (
+                        <FileText className="w-3.5 h-3.5 shrink-0 opacity-70" />
+                      )}
+                      <span className="font-medium truncate">
+                        {candidate.isCreateNew
+                          ? `链接至「${candidate.title}」`
+                          : candidate.title}
+                      </span>
+                    </span>
+                    {candidate.folderHint && (
+                      <span className="text-[11px] text-[var(--text-muted)] truncate max-w-24 shrink-0">
+                        {candidate.folderHint}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </motion.div>
+        )}
+    </AnimatePresence>
+  );
+}, (prev, next) => {
+  const prevVisible = Boolean(
+    prev.wikilinkMenuState?.open &&
+      prev.filteredWikilinkItems.length > 0 &&
+      prev.currentDoc
+  );
+  const nextVisible = Boolean(
+    next.wikilinkMenuState?.open &&
+      next.filteredWikilinkItems.length > 0 &&
+      next.currentDoc
+  );
+  if (!prevVisible && !nextVisible) return true;
+  return shallowEqualProps(prev, next);
+});
+
+interface MissingWikilinkPromptPillProps {
+  prompt: { target: string } | null;
+  darkMode: boolean;
+  uiPopoverTransition: Transition;
+  onCreateAndOpen: (target: string) => void;
+  onDismiss: () => void;
+}
+
+export const MissingWikilinkPromptPill = React.memo(function MissingWikilinkPromptPill({
+  prompt,
+  darkMode,
+  uiPopoverTransition,
+  onCreateAndOpen,
+  onDismiss,
+}: MissingWikilinkPromptPillProps) {
+  return (
+    <AnimatePresence>
+      {prompt && (
+        <motion.div
+          data-testid="missing-wikilink-prompt"
+          initial={{ opacity: 0, y: 10, scale: 0.95 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: 6, scale: 0.95 }}
+          transition={uiPopoverTransition}
+          className={`fixed bottom-12 left-1/2 -translate-x-1/2 ${Z_CLASS.toast} pl-3.5 pr-2 py-1.5 rounded-full text-xs flex items-center gap-2.5 select-none ${getSurfaceClass('pill', darkMode)}`}
+        >
+          <span className="text-[var(--text-secondary)] max-w-60 truncate">
+            文档「<strong className="font-medium text-[var(--text-primary)]">{prompt.target}</strong>」不存在
+          </span>
+          <button
+            type="button"
+            data-testid="create-missing-wikilink-btn"
+            onClick={() => onCreateAndOpen(prompt.target)}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium cursor-pointer transition-colors bg-[var(--accent-primary)] text-[var(--accent-on-primary)] hover:opacity-90"
+          >
+            <FilePlus2 className="w-3 h-3 shrink-0" />
+            <span>一键新建并打开</span>
+          </button>
+          <button
+            type="button"
+            aria-label="关闭提示"
+            onClick={onDismiss}
+            className="p-1 rounded-full text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] cursor-pointer transition-colors"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
 });
 
 interface LineHelperChipProps {

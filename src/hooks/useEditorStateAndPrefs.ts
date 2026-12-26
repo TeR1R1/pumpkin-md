@@ -514,6 +514,17 @@ export function useEditorStateAndPrefs() {
     query: string;
     selectedIndex: number;
   } | null>(null);
+  const [wikilinkMenuState, setWikilinkMenuState] = useState<{
+    open: boolean;
+    x: number;
+    y: number;
+    triggerIndex: number;
+    query: string;
+    selectedIndex: number;
+  } | null>(null);
+  const [missingWikilinkPrompt, setMissingWikilinkPrompt] = useState<{
+    target: string;
+  } | null>(null);
 
   // Coordinated refs & setters: opening any top-bar overlay or entering maximized settings
   // automatically closes mutually exclusive overlays without invoking sibling setState inside updaters.
@@ -641,6 +652,7 @@ export function useEditorStateAndPrefs() {
         closeOtherTopBarOverlays('none');
         setFindOpen(false);
         setSlashMenuState(null);
+        setWikilinkMenuState(null);
       }
     },
     [closeOtherTopBarOverlays]
@@ -2188,6 +2200,10 @@ export function useEditorStateAndPrefs() {
     setContextMenu,
     slashMenuState,
     setSlashMenuState,
+    wikilinkMenuState,
+    setWikilinkMenuState,
+    missingWikilinkPrompt,
+    setMissingWikilinkPrompt,
     hoveringCheckbox,
     setHoveringCheckbox,
     hoveringCodeCopy,

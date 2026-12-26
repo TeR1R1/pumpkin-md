@@ -22,6 +22,7 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
     setSelectionRange,
     setSelectionPopupPos,
     setSlashMenuState,
+    setWikilinkMenuState,
     setVisualCaretRect,
     setIsCaretMoving,
     setCaretTrail,
@@ -511,35 +512,68 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
         }
       }
 
-      // Check for "/" Slash Command trigger on the current line when typing
-      if (expSlashCommand && isTypingEvent && start === end) {
-        const slashMatch = currentLineBeforeCursor.match(/(?:^|\s)\/([a-zA-Z0-9\u4e00-\u9fa5]*)$/);
-        if (slashMatch) {
-          const query = slashMatch[1] || '';
-          const slashIdx = start - query.length - 1;
+      // Check for "[[" Wikilink autocomplete & "/" Slash Command triggers on the current line when typing
+      if (isTypingEvent && start === end) {
+        const wikilinkMatch = currentLineBeforeCursor.match(/\[\[([^\[\]|\n]*)$/);
+        if (wikilinkMatch) {
+          const query = wikilinkMatch[1] || '';
+          const triggerIdx = start - query.length - 2;
           const rect = getLineScreenAnchor(sLine);
           const xPos = rect
             ? Math.min(
-                window.innerWidth - 240,
+                window.innerWidth - 270,
                 Math.max(32, rect.left + Math.min(360, (sCol - 1) * (fontSize * 0.58)))
               )
             : window.innerWidth / 2;
           const yPos = rect
-            ? Math.min(window.innerHeight - 240, rect.bottom + 6)
+            ? Math.min(window.innerHeight - 260, rect.bottom + 6)
             : window.innerHeight / 2;
-          setSlashMenuState((prev) => ({
+          setSlashMenuState(null);
+          setWikilinkMenuState((prev) => ({
             open: true,
             x: xPos,
             y: yPos,
-            triggerIndex: slashIdx,
+            triggerIndex: triggerIdx,
             query,
-            selectedIndex: prev?.open ? prev.selectedIndex : 0,
+            selectedIndex: prev?.open && prev.query === query ? prev.selectedIndex : 0,
           }));
         } else {
-          setSlashMenuState(null);
+          setWikilinkMenuState(null);
+          if (expSlashCommand) {
+            const slashMatch = currentLineBeforeCursor.match(
+              /(?:^|\s)\/([a-zA-Z0-9\u4e00-\u9fa5]*)$/
+            );
+            if (slashMatch) {
+              const query = slashMatch[1] || '';
+              const slashIdx = start - query.length - 1;
+              const rect = getLineScreenAnchor(sLine);
+              const xPos = rect
+                ? Math.min(
+                    window.innerWidth - 260,
+                    Math.max(32, rect.left + Math.min(360, (sCol - 1) * (fontSize * 0.58)))
+                  )
+                : window.innerWidth / 2;
+              const yPos = rect
+                ? Math.min(window.innerHeight - 280, rect.bottom + 6)
+                : window.innerHeight / 2;
+              setSlashMenuState((prev) => ({
+                open: true,
+                x: xPos,
+                y: yPos,
+                triggerIndex: slashIdx,
+                query,
+                selectedIndex: prev?.open && prev.query === query ? prev.selectedIndex : 0,
+              }));
+            } else {
+              setSlashMenuState(null);
+            }
+          } else {
+            setSlashMenuState(null);
+          }
         }
       } else if (!isTypingEvent && start !== end) {
         setSlashMenuState(null);
+        setWikilinkMenuState(null);
       }
 
       // Unified Scroll Engine: Typewriter Centering Scroll Mode & Caret-Into-View (both typing AND arrow navigation!)
@@ -667,6 +701,7 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
     setSelectionRange({ start: 0, end: 0, startLine: 1, endLine: 1, text: '' });
     setSelectionPopupPos(null);
     setSlashMenuState(null);
+    setWikilinkMenuState(null);
     virtualTaRef.current.start = 0;
     virtualTaRef.current.end = 0;
     virtualTaRef.current.direction = 'none';

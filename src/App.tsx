@@ -71,6 +71,16 @@ const SlashCommandMenu = lazy(() =>
     default: m.SlashCommandMenu,
   }))
 );
+const WikilinkSuggestMenu = lazy(() =>
+  import('./components/SlashAndLineHelperPopovers').then((m) => ({
+    default: m.WikilinkSuggestMenu,
+  }))
+);
+const MissingWikilinkPromptPill = lazy(() =>
+  import('./components/SlashAndLineHelperPopovers').then((m) => ({
+    default: m.MissingWikilinkPromptPill,
+  }))
+);
 const LineHelperChip = lazy(() =>
   import('./components/SlashAndLineHelperPopovers').then((m) => ({
     default: m.LineHelperChip,
@@ -174,6 +184,9 @@ export default function App() {
     contextMenu,
     setContextMenu,
     slashMenuState,
+    wikilinkMenuState,
+    missingWikilinkPrompt,
+    setMissingWikilinkPrompt,
     tableToolbarAnchor,
     findQuery,
     setFindQuery,
@@ -203,7 +216,7 @@ export default function App() {
   } = editorState;
 
   const { cloudSync } = workspaceSync;
-  const { filteredSlashItems, currentLineHelperAction } = interactions;
+  const { filteredSlashItems, filteredWikilinkItems, currentLineHelperAction } = interactions;
   const { findMatches, regexError, activeMatchOrdinal, activeTableInfo, docMetrics } =
     hubAnalysis;
 
@@ -321,6 +334,15 @@ export default function App() {
         currentDoc
     )
   );
+  const wikilinkMenuMounted = useHasActivated(
+    Boolean(
+      isDocumentEditorView &&
+        wikilinkMenuState?.open &&
+        filteredWikilinkItems.length > 0 &&
+        currentDoc
+    )
+  );
+  const missingWikilinkMounted = useHasActivated(Boolean(missingWikilinkPrompt));
   const lineHelperMounted = useHasActivated(
     Boolean(
       isDocumentEditorView &&
@@ -563,6 +585,35 @@ export default function App() {
               darkMode={darkMode}
               uiPopoverTransition={uiPopoverTransition}
               executeSlashCommand={actions.executeSlashCommand}
+            />
+          </Suspense>
+        )}
+
+        {/* WIKILINK "[[" AUTOCOMPLETE POPOVER */}
+        {wikilinkMenuMounted && (
+          <Suspense fallback={null}>
+            <WikilinkSuggestMenu
+              wikilinkMenuState={isDocumentEditorView ? wikilinkMenuState : null}
+              filteredWikilinkItems={filteredWikilinkItems}
+              currentDoc={isDocumentEditorView ? currentDoc : null}
+              darkMode={darkMode}
+              uiPopoverTransition={uiPopoverTransition}
+              executeWikilinkCandidate={actions.executeWikilinkCandidate}
+            />
+          </Suspense>
+        )}
+
+        {/* MISSING WIKILINK TARGET ONE-CLICK CREATE PILL */}
+        {missingWikilinkMounted && (
+          <Suspense fallback={null}>
+            <MissingWikilinkPromptPill
+              prompt={missingWikilinkPrompt}
+              darkMode={darkMode}
+              uiPopoverTransition={uiPopoverTransition}
+              onCreateAndOpen={(target) => {
+                void actions.handleCreateMissingWikilinkDoc(target);
+              }}
+              onDismiss={() => setMissingWikilinkPrompt(null)}
             />
           </Suspense>
         )}

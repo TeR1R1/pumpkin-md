@@ -4,8 +4,8 @@ import type { EditorKeyHandlerContext } from './types';
  * Handles ArrowLeft & ArrowRight directly on virtual document state
  * (supports word-jump with Mod/Alt, Shift selection, and UTF-16 surrogate pairs).
  */
-export function handleHorizontalNavKey<TSlashItem>(
-  ctx: EditorKeyHandlerContext<TSlashItem>
+export function handleHorizontalNavKey<TSlashItem, TWikilinkItem = unknown>(
+  ctx: EditorKeyHandlerContext<TSlashItem, TWikilinkItem>
 ): boolean {
   const { e, ta, val, start, end, isMod, updateCursorAndSelectionMetrics } = ctx;
 
@@ -94,8 +94,8 @@ export function handleHorizontalNavKey<TSlashItem>(
 /**
  * Handles Home & End keys (smart indent toggle on Home, document start/end with Mod).
  */
-export function handleHomeEndNavKey<TSlashItem>(
-  ctx: EditorKeyHandlerContext<TSlashItem>
+export function handleHomeEndNavKey<TSlashItem, TWikilinkItem = unknown>(
+  ctx: EditorKeyHandlerContext<TSlashItem, TWikilinkItem>
 ): boolean {
   const { e, ta, val, start, end, isMod, updateCursorAndSelectionMetrics } = ctx;
 
@@ -139,8 +139,8 @@ export function handleHomeEndNavKey<TSlashItem>(
 /**
  * Handles PageUp & PageDown directly on virtual document state with viewport scrolling.
  */
-export function handlePageNavKey<TSlashItem>(
-  ctx: EditorKeyHandlerContext<TSlashItem>
+export function handlePageNavKey<TSlashItem, TWikilinkItem = unknown>(
+  ctx: EditorKeyHandlerContext<TSlashItem, TWikilinkItem>
 ): boolean {
   const {
     e,
@@ -197,8 +197,8 @@ export function handlePageNavKey<TSlashItem>(
  * Uses synchronous DOM caret measurement + desiredCaretXRef goal column + raw strut hit-testing
  * so arrow keys never misalign during 160ms Markdown syntax collapse/expand transitions.
  */
-export function handleVerticalVisualNavKey<TSlashItem>(
-  ctx: EditorKeyHandlerContext<TSlashItem>
+export function handleVerticalVisualNavKey<TSlashItem, TWikilinkItem = unknown>(
+  ctx: EditorKeyHandlerContext<TSlashItem, TWikilinkItem>
 ): boolean {
   const {
     e,
@@ -208,6 +208,7 @@ export function handleVerticalVisualNavKey<TSlashItem>(
     end,
     isMod,
     slashMenuState,
+    wikilinkMenuState,
     highlightPreRef,
     docLineIndex,
     visualCaretRect,
@@ -223,6 +224,7 @@ export function handleVerticalVisualNavKey<TSlashItem>(
     isMod ||
     e.altKey ||
     slashMenuState?.open ||
+    wikilinkMenuState?.open ||
     !highlightPreRef.current
   ) {
     return false;

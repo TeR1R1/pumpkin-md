@@ -6,8 +6,8 @@ import type { EditorKeyHandlerContext } from './types';
  * Handles auto-pairing of opening brackets/quotes (wrapping selection or inserting pair)
  * and paired deletion on Backspace when cursor sits between a matching pair.
  */
-export function handleAutoPairKey<TSlashItem>(
-  ctx: EditorKeyHandlerContext<TSlashItem>
+export function handleAutoPairKey<TSlashItem, TWikilinkItem = unknown>(
+  ctx: EditorKeyHandlerContext<TSlashItem, TWikilinkItem>
 ): boolean {
   const { e, val, start, end, isMod, autoPair, autoPairRules, applyEditorEdit } = ctx;
 
@@ -54,8 +54,8 @@ export function handleAutoPairKey<TSlashItem>(
  * Handles Backspace & Delete directly on virtual document state
  * (O(1) with zero <textarea> layout overhead, supporting word deletion and surrogate pairs).
  */
-export function handleVirtualDeleteKey<TSlashItem>(
-  ctx: EditorKeyHandlerContext<TSlashItem>
+export function handleVirtualDeleteKey<TSlashItem, TWikilinkItem = unknown>(
+  ctx: EditorKeyHandlerContext<TSlashItem, TWikilinkItem>
 ): boolean {
   const { e, val, start, end, isMod, applyEditorEdit } = ctx;
 

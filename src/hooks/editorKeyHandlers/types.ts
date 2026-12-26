@@ -50,7 +50,7 @@ export interface CaretRectSnapshot {
   height: number;
 }
 
-export interface EditorKeyHandlerContext<TSlashItem = unknown> {
+export interface EditorKeyHandlerContext<TSlashItem = unknown, TWikilinkItem = unknown> {
   e: EditorKeyEventLike;
   ta: EditorTextareaLike;
   docPath: string;
@@ -72,6 +72,8 @@ export interface EditorKeyHandlerContext<TSlashItem = unknown> {
   // Current UI / document snapshots
   slashMenuState: SlashMenuStateSnapshot | null;
   filteredSlashItems: TSlashItem[];
+  wikilinkMenuState?: SlashMenuStateSnapshot | null;
+  filteredWikilinkItems?: TWikilinkItem[];
   docLineIndex: DocLineIndexSnapshot;
   visualCaretRect: CaretRectSnapshot | null;
 
@@ -103,8 +105,10 @@ export interface EditorKeyHandlerContext<TSlashItem = unknown> {
   handleUndo: () => void;
   handleRedo: () => void;
   executeSlashCommand: (item: TSlashItem) => void;
+  executeWikilinkCandidate?: (item: TWikilinkItem) => void;
   showToast: (msg: string) => void;
   setSlashMenuState: React.Dispatch<React.SetStateAction<SlashMenuStateSnapshot | null>>;
+  setWikilinkMenuState?: React.Dispatch<React.SetStateAction<SlashMenuStateSnapshot | null>>;
   setExplorerPopoverOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setFindOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setReplaceOpen: React.Dispatch<React.SetStateAction<boolean>>;
@@ -123,6 +127,6 @@ export interface EditorKeyHandlerContext<TSlashItem = unknown> {
   ) => { rawOffset: number; lineIdx: number } | null;
 }
 
-export type EditorKeySubHandler<TSlashItem = unknown> = (
-  ctx: EditorKeyHandlerContext<TSlashItem>
+export type EditorKeySubHandler<TSlashItem = unknown, TWikilinkItem = unknown> = (
+  ctx: EditorKeyHandlerContext<TSlashItem, TWikilinkItem>
 ) => boolean;

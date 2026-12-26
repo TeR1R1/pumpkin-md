@@ -11,8 +11,8 @@ import type { EditorKeyHandlerContext } from './types';
  * 2. Inline math evaluation (when `expInlineMath` is enabled)
  * 3. Smart single/multi-line & list indentation
  */
-export function handleTabKey<TSlashItem>(
-  ctx: EditorKeyHandlerContext<TSlashItem>
+export function handleTabKey<TSlashItem, TWikilinkItem = unknown>(
+  ctx: EditorKeyHandlerContext<TSlashItem, TWikilinkItem>
 ): boolean {
   const {
     e,

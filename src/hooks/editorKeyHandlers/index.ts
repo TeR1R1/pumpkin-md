@@ -1,5 +1,6 @@
 import {
   handleSelectAllKey,
+  handleWikilinkMenuKey,
   handleSlashMenuKey,
   handleEditorShortcutKey,
 } from './slashAndShortcutHandlers';
@@ -29,6 +30,7 @@ export type {
 
 export {
   handleSelectAllKey,
+  handleWikilinkMenuKey,
   handleSlashMenuKey,
   handleEditorShortcutKey,
   handleTabKey,
@@ -44,7 +46,7 @@ export {
 /**
  * Orchestrates all editor keydown sub-handlers in strict priority order:
  * 1. Select All (Mod+A)
- * 2. Slash Command Menu navigation (when open)
+ * 2. Wikilink Autocomplete & Slash Command Menu navigation (when open)
  * 3. Editor Shortcuts (Save, Bold/Explorer, Italic, Find/Replace, Zoom, Undo/Redo, Line ops)
  * 4. Tab / Shift+Tab (Markdown table nav, inline math, smart indentation)
  * 5. Enter (Table align newline, bracket expansion, list/task/ordered continuation)
@@ -53,10 +55,11 @@ export {
  * 8. Virtual Backspace & Delete (with word deletion & surrogate pairs)
  * 9. Cursor Navigation (ArrowLeft/Right, Home/End, PageUp/Down, visual ArrowUp/Down)
  */
-export function dispatchEditorKeyDown<TSlashItem>(
-  ctx: EditorKeyHandlerContext<TSlashItem>
+export function dispatchEditorKeyDown<TSlashItem, TWikilinkItem = unknown>(
+  ctx: EditorKeyHandlerContext<TSlashItem, TWikilinkItem>
 ): boolean {
   if (handleSelectAllKey(ctx)) return true;
+  if (handleWikilinkMenuKey(ctx)) return true;
   if (handleSlashMenuKey(ctx)) return true;
   if (handleEditorShortcutKey(ctx)) return true;
   if (handleTabKey(ctx)) return true;

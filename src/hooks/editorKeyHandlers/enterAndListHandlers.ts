@@ -14,8 +14,8 @@ import type { EditorKeyHandlerContext } from './types';
  * 5. Ordered list continuation / empty exit + automatic resequencing
  * 6. Standard newline with preserved indentation (and extra indent after opening bracket)
  */
-export function handleEnterKey<TSlashItem>(
-  ctx: EditorKeyHandlerContext<TSlashItem>
+export function handleEnterKey<TSlashItem, TWikilinkItem = unknown>(
+  ctx: EditorKeyHandlerContext<TSlashItem, TWikilinkItem>
 ): boolean {
   const {
     e,
