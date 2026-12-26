@@ -23,6 +23,7 @@ import {
   QuoteBlockStyleId,
   CaretStyleId,
   SplitViewMode,
+  FocusGranularity,
   CommandPaletteMode,
   PendingLocationJump,
   ContextMenuState,
@@ -40,6 +41,7 @@ import { getActivePalette } from '../theme';
 import { runThemeTransition, type ThemeTransitionOrigin } from '../utils/themeTransition';
 import { playKeySound } from '../utils/soundEngine';
 import { DEFAULT_CN_PUNCT_RULES, DEFAULT_AUTO_PAIR_RULES } from '../utils/textHelpers';
+import { normalizeWordGoalTarget } from '../utils/focusAndGoalHelpers';
 import { computeDocumentBlockMeta } from '../utils/markdownRenderer';
 import type {
   EditorSettingsPrefs,
@@ -365,6 +367,21 @@ export function useEditorStateAndPrefs() {
   const [expSplitView, setExpSplitView] = useState<boolean>(() => {
     return safeGetItem('teriri_exp_split_view') === 'true';
   });
+  const [expWordGoalVial, setExpWordGoalVial] = useState<boolean>(() => {
+    return safeGetItem('teriri_exp_word_goal_vial') === 'true';
+  });
+  const [wordGoalTarget, setWordGoalTarget] = useState<number>(() => {
+    const v = safeGetItem('teriri_word_goal_target');
+    return v !== null ? normalizeWordGoalTarget(v) : 500;
+  });
+  const [expSentenceFocus, setExpSentenceFocus] = useState<boolean>(() => {
+    return safeGetItem('teriri_exp_sentence_focus') === 'true';
+  });
+  const [sentenceFocusGranularity, setSentenceFocusGranularity] =
+    useState<FocusGranularity>(() => {
+      const v = safeGetItem('teriri_sentence_focus_granularity');
+      return v === 'line' || v === 'sentence' || v === 'paragraph' ? v : 'sentence';
+    });
   const [expPushAnim, setExpPushAnim] = useState<boolean>(() => {
     const v = safeGetItem('teriri_exp_push_anim');
     return v === null ? true : v === 'true';
@@ -1384,6 +1401,10 @@ export function useEditorStateAndPrefs() {
       ['teriri_exp_selection_bar', String(expSelectionBar)],
       ['teriri_exp_smart_paste', String(expSmartPaste)],
       ['teriri_exp_split_view', String(expSplitView)],
+      ['teriri_exp_word_goal_vial', String(expWordGoalVial)],
+      ['teriri_word_goal_target', String(normalizeWordGoalTarget(wordGoalTarget))],
+      ['teriri_exp_sentence_focus', String(expSentenceFocus)],
+      ['teriri_sentence_focus_granularity', sentenceFocusGranularity],
       ['teriri_exp_push_anim', String(expPushAnim)],
       ['teriri_push_anim_typing', String(pushAnimTyping)],
       ['teriri_push_anim_delete', String(pushAnimDelete)],
@@ -1486,6 +1507,10 @@ export function useEditorStateAndPrefs() {
     expSelectionBar,
     expSmartPaste,
     expSplitView,
+    expWordGoalVial,
+    wordGoalTarget,
+    expSentenceFocus,
+    sentenceFocusGranularity,
     expPushAnim,
     pushAnimTyping,
     pushAnimDelete,
@@ -1869,6 +1894,10 @@ export function useEditorStateAndPrefs() {
       pushAnimScale,
       pushAnimBounce,
       expSplitView,
+      expWordGoalVial,
+      wordGoalTarget,
+      expSentenceFocus,
+      sentenceFocusGranularity,
     }),
     [
       expPushAnim,
@@ -1879,6 +1908,10 @@ export function useEditorStateAndPrefs() {
       pushAnimScale,
       pushAnimBounce,
       expSplitView,
+      expWordGoalVial,
+      wordGoalTarget,
+      expSentenceFocus,
+      sentenceFocusGranularity,
     ]
   );
 
@@ -1979,6 +2012,10 @@ export function useEditorStateAndPrefs() {
           pushAnimScale: setPushAnimScale,
           pushAnimBounce: setPushAnimBounce,
           expSplitView: setExpSplitView,
+          expWordGoalVial: setExpWordGoalVial,
+          wordGoalTarget: setWordGoalTarget,
+          expSentenceFocus: setExpSentenceFocus,
+          sentenceFocusGranularity: setSentenceFocusGranularity,
         },
       };
       const setter = setters[group][key] as React.Dispatch<
@@ -2105,6 +2142,14 @@ export function useEditorStateAndPrefs() {
     setExpSmartPaste,
     expSplitView,
     setExpSplitView,
+    expWordGoalVial,
+    setExpWordGoalVial,
+    wordGoalTarget,
+    setWordGoalTarget,
+    expSentenceFocus,
+    setExpSentenceFocus,
+    sentenceFocusGranularity,
+    setSentenceFocusGranularity,
     expPushAnim,
     setExpPushAnim,
     pushAnimTyping,

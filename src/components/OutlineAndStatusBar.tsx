@@ -12,6 +12,7 @@ import {
 import { useMotionConfig } from '../contexts/MotionConfigContext';
 import { getSurfaceClass, SURFACE_VAR_CLASSES } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
+import { WordGoalVial } from './WordGoalVial';
 import type {
   OutlineSlice,
   StatusBarSlice,
@@ -277,9 +278,13 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
     readingTimeMinutes,
     fontSize,
     darkMode,
+    colorPreset,
     focusMode,
     toggleFocusMode,
     readingProgressFillRef,
+    expWordGoalVial,
+    wordGoalTarget,
+    setWordGoalTarget,
   } = slice;
 
   return (
@@ -330,6 +335,18 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
                 <span aria-hidden="true">·</span>
                 <span>{fontSize}px</span>
               </button>
+              {expWordGoalVial && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <WordGoalVial
+                    wordCount={wordCount}
+                    targetWords={wordGoalTarget}
+                    onChangeTarget={setWordGoalTarget}
+                    darkMode={darkMode}
+                    colorPreset={colorPreset}
+                  />
+                </>
+              )}
               <span aria-hidden="true">·</span>
               <button
                 type="button"
