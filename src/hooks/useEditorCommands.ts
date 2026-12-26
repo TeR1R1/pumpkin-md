@@ -56,7 +56,14 @@ export function useEditorCommands({ editorState, metrics }: EditorCommandsDeps) 
       if (!targetPath) return;
 
       const ta = textareaRef.current;
-      const oldContent = virtualTaRef.current.value;
+      const prevDocContent =
+        targetPath === GEMINI_HUB_PATH
+          ? hubTabRef.current?.content
+          : tabsRef.current.find((t) => t.path === targetPath)?.content;
+      const oldContent =
+        prevDocContent !== undefined && prevDocContent !== newContent
+          ? prevDocContent
+          : virtualTaRef.current.value;
       const selStart = newSelectionStart ?? ta?.selectionStart ?? 0;
       const selEnd = newSelectionEnd ?? newSelectionStart ?? ta?.selectionEnd ?? 0;
 
