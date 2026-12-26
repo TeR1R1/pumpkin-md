@@ -19,7 +19,7 @@ import {
 
 import type { TopBarSlice } from '../hooks/useAppSlices';
 import { WorkspaceKindIcon } from './WorkspaceSwitcher';
-import { SmoothPresence, SmoothSwap } from './MotionPrimitives';
+import { SmoothPresence, SmoothSwap, StableLabelSlot } from './MotionPrimitives';
 import { Z_CLASS, Z_INDEX } from '../constants/zIndex';
 export const EditorTopBar = React.memo(function EditorTopBar({
   slice,
@@ -192,7 +192,7 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                   <span className="relative z-10">{tab.name}</span>
                   <span
                     title={isDirty ? '有未保存修改（移开焦点或按 Ctrl+S 保存）' : undefined}
-                    className={`relative z-10 w-1.5 h-1.5 rounded-full transition-opacity duration-100 ${
+                    className={`relative z-10 w-1.5 h-1.5 shrink-0 rounded-full transition-opacity duration-100 ${
                       isDirty ? 'bg-[var(--accent-warning)] opacity-100' : 'opacity-0'
                     }`}
                   />
@@ -212,7 +212,7 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                           return next;
                         });
                       }}
-                      className="relative z-10 opacity-0 group-hover:opacity-70 hover:!opacity-100 inline-flex items-center justify-center w-4 h-4 rounded-full transition-opacity cursor-pointer"
+                      className="relative z-10 opacity-0 group-hover:opacity-70 hover:!opacity-100 inline-flex items-center justify-center w-4 h-4 shrink-0 rounded-full transition-opacity cursor-pointer"
                     >
                       <X className="w-3 h-3" />
                     </span>
@@ -322,7 +322,10 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                 className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full text-xs font-medium leading-none bg-[var(--accent-primary)] text-[var(--accent-on-primary)] shadow-sm whitespace-nowrap cursor-pointer"
               >
                 <CornerDownRight className="w-3.5 h-3.5 shrink-0" />
-                <span className="font-editorial-mono">
+                <span
+                  data-testid="topbar-selection-lines"
+                  className="inline-block min-w-[108px] text-center font-editorial-mono tabular-nums"
+                >
                   {isGeminiHubMode
                     ? '在选区下方插入原位追问'
                     : `引用第 ${selectionRange.startLine}–${selectionRange.endLine} 行`}
@@ -494,22 +497,24 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                     <Cloud className="w-3.5 h-3.5 shrink-0" />
                   )}
                 </SmoothSwap>
-                <SmoothSwap
-                  swapKey={`${cloudSync.status}-${cloudSync.conflicts.length}-${cloudSync.pendingCount}`}
-                  className="inline-flex items-center"
-                >
-                  {cloudSync.status === 'syncing'
-                    ? '同步中'
-                    : cloudSync.status === 'conflict'
-                    ? `冲突 (${cloudSync.conflicts.length})`
-                    : cloudSync.status === 'offline-pending'
-                    ? `待同步 (${cloudSync.pendingCount})`
-                    : cloudSync.status === 'synced'
-                    ? '已同步'
-                    : cloudSync.status === 'error'
-                    ? '同步异常'
-                    : '云同步'}
-                </SmoothSwap>
+                <StableLabelSlot
+                  activeKey={`${cloudSync.status}-${cloudSync.conflicts.length}-${cloudSync.pendingCount}`}
+                  label={
+                    cloudSync.status === 'syncing'
+                      ? '同步中'
+                      : cloudSync.status === 'conflict'
+                      ? `冲突 (${cloudSync.conflicts.length})`
+                      : cloudSync.status === 'offline-pending'
+                      ? `待同步 (${cloudSync.pendingCount})`
+                      : cloudSync.status === 'synced'
+                      ? '已同步'
+                      : cloudSync.status === 'error'
+                      ? '同步异常'
+                      : '云同步'
+                  }
+                  reserveLabels={['云同步', '同步中', '已同步', '同步异常', '待同步 (99)', '冲突 (99)']}
+                  className="tabular-nums"
+                />
               </motion.button>
             )}
           </AnimatePresence>

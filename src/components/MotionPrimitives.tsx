@@ -77,6 +77,62 @@ export function SmoothCollapse({
   );
 }
 
+interface SmoothHorizontalCollapseProps {
+  open: boolean;
+  children: React.ReactNode;
+  className?: string;
+  contentClassName?: string;
+  as?: 'div' | 'span';
+  transition?: Transition;
+  'data-testid'?: string;
+}
+
+/**
+ * Horizontally expands/collapses conditional inline segments (status bar
+ * metadata groups, badges, action strips) using `width: 0 <-> auto` with
+ * `overflow-hidden` so adjacent elements glide smoothly instead of jumping.
+ * Automatically degrades under `prefers-reduced-motion` or `animPreset === 'minimal'`.
+ */
+export function SmoothHorizontalCollapse({
+  open,
+  children,
+  className = '',
+  contentClassName = '',
+  as = 'div',
+  transition,
+  'data-testid': dataTestId,
+}: SmoothHorizontalCollapseProps) {
+  const { uiPopoverTransition, reducedMotion } = useMotionConfig();
+  const activeTransition = reducedMotion
+    ? INSTANT_TRANSITION
+    : transition ?? uiPopoverTransition;
+  const MotionTag = as === 'span' ? motion.span : motion.div;
+  const InnerTag = as === 'span' ? 'span' : 'div';
+
+  return (
+    <AnimatePresence initial={false}>
+      {open && (
+        <MotionTag
+          data-testid={dataTestId}
+          initial={reducedMotion ? { opacity: 0, width: 'auto' } : { opacity: 0, width: 0 }}
+          animate={{ opacity: 1, width: 'auto' }}
+          exit={{ opacity: 0, width: 0 }}
+          transition={activeTransition}
+          className={`overflow-hidden ${
+            as === 'span' ? 'inline-flex items-center' : 'flex items-center'
+          } whitespace-nowrap ${className}`}
+        >
+          {contentClassName ? (
+            <InnerTag className={contentClassName}>{children}</InnerTag>
+          ) : (
+            children
+          )}
+        </MotionTag>
+      )}
+    </AnimatePresence>
+  );
+}
+
 interface SmoothPresenceProps {
   show: boolean;
   children: React.ReactNode;

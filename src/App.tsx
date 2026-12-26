@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { MotionConfigProvider } from './contexts/MotionConfigContext';
+import { INSTANT_TRANSITION, MotionConfigProvider } from './contexts/MotionConfigContext';
 import {
   TableColumnAlign,
 } from './types/editor';
@@ -425,34 +425,32 @@ export default function App() {
         <EditorTopBar slice={topBarSlice} />
       </SmoothCollapse>
       {focusMode && (
-        <>
-          <div
-            data-testid="focus-top-hover-zone"
-            onMouseEnter={() => setFocusTopBarRevealed(true)}
-            className={`fixed top-0 inset-x-0 h-3 ${Z_CLASS.topBar}`}
-          />
-          <AnimatePresence>
-            {focusTopBarRevealed && (
-              <motion.div
-                key="focus-floating-topbar"
-                data-testid="focus-floating-topbar"
-                initial={{ opacity: 0, y: -16 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -16 }}
-                transition={uiSpring}
-                onMouseLeave={() => setFocusTopBarRevealed(false)}
-                className={`fixed top-0 inset-x-0 ${Z_CLASS.topBar} border-b shadow-lg ${
-                  darkMode
-                    ? 'bg-[#131314] border-white/[0.08]'
-                    : 'bg-[#F8FAFD] border-black/[0.08]'
-                }`}
-              >
-                <EditorTopBar slice={topBarSlice} />
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </>
+        <div
+          data-testid="focus-top-hover-zone"
+          onMouseEnter={() => setFocusTopBarRevealed(true)}
+          className={`fixed top-0 inset-x-0 h-3 ${Z_CLASS.topBar}`}
+        />
       )}
+      <AnimatePresence>
+        {focusMode && focusTopBarRevealed && (
+          <motion.div
+            key="focus-floating-topbar"
+            data-testid="focus-floating-topbar"
+            initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -16 }}
+            transition={reducedMotion ? INSTANT_TRANSITION : uiSpring}
+            onMouseLeave={() => setFocusTopBarRevealed(false)}
+            className={`fixed top-0 inset-x-0 ${Z_CLASS.topBar} border-b shadow-lg ${
+              darkMode
+                ? 'bg-[#131314] border-white/[0.08]'
+                : 'bg-[#F8FAFD] border-black/[0.08]'
+            }`}
+          >
+            <EditorTopBar slice={topBarSlice} />
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Animated Floating File Explorer Popover (Memoized) */}
       <FloatingExplorerPopover slice={explorerSlice} />

@@ -15,7 +15,7 @@ import { getSurfaceClass, SURFACE_VAR_CLASSES } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
 import { WordGoalVial } from './WordGoalVial';
 import { FocusPrismTimer } from './FocusPrismTimer';
-import { SmoothSwap, StableLabelSlot } from './MotionPrimitives';
+import { SmoothHorizontalCollapse, SmoothSwap, StableLabelSlot } from './MotionPrimitives';
 import type {
   OutlineSlice,
   StatusBarSlice,
@@ -391,7 +391,7 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
                 setDetailsExpanded(false);
               }
             }}
-            className={`fixed bottom-4 right-6 ${Z_CLASS.ambientOverlay} flex items-center gap-2 text-xs font-editorial-mono tabular-nums transition-colors duration-150 select-none ${
+            className={`fixed bottom-4 right-6 ${Z_CLASS.ambientOverlay} flex items-center text-xs font-editorial-mono tabular-nums transition-colors duration-150 select-none ${
               focusMode
                 ? 'text-[var(--text-muted)]'
                 : darkMode
@@ -400,219 +400,158 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
             }`}
           >
               {/* Sync / Save Status (always visible in full mode when enabled; surfaces immediately when saving/dirty) */}
-              <AnimatePresence initial={false}>
-                {visibleSaveItem && (
-                  <motion.div
-                    key="status-save-state"
-                    data-testid="status-save-state"
-                    initial={{ opacity: 0, x: 6 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    exit={{ opacity: 0, x: 6 }}
-                    transition={uiPopoverTransition}
-                    className="flex items-center gap-2 whitespace-nowrap"
-                  >
-                    <button
-                      type="button"
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={saveCurrentDocNow}
-                      title="点击立即保存 (Ctrl + S)"
-                      className={`cursor-pointer transition-colors ${
-                        isDirty
-                          ? 'text-[var(--accent-warning)] hover:underline'
-                          : 'hover:text-[var(--accent-primary)]'
-                      }`}
-                    >
-                      <StableLabelSlot
-                        activeKey={saveLabelKey}
-                        label={saveLabelText}
-                        reserveLabels={['保存中', '未保存']}
-                      />
-                    </button>
-                    {(hasSecondaryDetails || visibleWordCountItem) && (
-                      <span aria-hidden="true">·</span>
-                    )}
-                  </motion.div>
+              <SmoothHorizontalCollapse open={visibleSaveItem} data-testid="status-save-state">
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={saveCurrentDocNow}
+                  title="点击立即保存 (Ctrl + S)"
+                  className={`cursor-pointer transition-colors ${
+                    isDirty
+                      ? 'text-[var(--accent-warning)] hover:underline'
+                      : 'hover:text-[var(--accent-primary)]'
+                  }`}
+                >
+                  <StableLabelSlot
+                    activeKey={saveLabelKey}
+                    label={saveLabelText}
+                    reserveLabels={['保存中', '未保存']}
+                  />
+                </button>
+                {(hasSecondaryDetails || visibleWordCountItem) && (
+                  <span aria-hidden="true" className="mx-2">·</span>
                 )}
-              </AnimatePresence>
+              </SmoothHorizontalCollapse>
 
               {/* Secondary Metadata Items & On-Demand Optical Summon Triggers (visible at rest in full mode; smoothly expand on hover/focus in compact mode) */}
-              <AnimatePresence initial={false}>
-                {hasSecondaryDetails && (
-                  <motion.div
-                    key="status-secondary-details"
-                    data-testid="status-secondary-details"
-                    initial={{ opacity: 0, x: 8 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    exit={{ opacity: 0, x: 8 }}
-                    transition={uiPopoverTransition}
-                    className="flex items-center gap-2 whitespace-nowrap"
-                  >
-                    {hasMetaInSecondary && (
-                      <button
-                        type="button"
-                        onClick={() => setControlCenterOpen(true)}
-                        title={`点击打开设置面板（中文 ${cjkChars} 字 · 英文 ${enWords} 词 · 非空字符 ${nonSpaceChars}）`}
-                        className="flex items-center gap-2 cursor-pointer hover:text-[var(--text-primary)] transition-colors"
-                      >
-                        <AnimatePresence initial={false}>
-                          {visibleCursorItem && (
-                            <motion.span
-                              key="status-cursor-pos"
-                              data-testid="status-cursor-pos"
-                              initial={{ opacity: 0, x: 4 }}
-                              animate={{ opacity: 1, x: 0 }}
-                              exit={{ opacity: 0, x: 4 }}
-                              transition={uiPopoverTransition}
-                              className="inline-flex items-center gap-2 tabular-nums"
-                            >
-                              <span>
-                                行 {cursorLine}:{cursorCol}
-                              </span>
-                              {(visibleReadingTimeItem || visibleFontSizeItem) && (
-                                <span aria-hidden="true">·</span>
-                              )}
-                            </motion.span>
-                          )}
-                        </AnimatePresence>
-                        <AnimatePresence initial={false}>
-                          {visibleReadingTimeItem && (
-                            <motion.span
-                              key="status-reading-time"
-                              data-testid="status-reading-time"
-                              initial={{ opacity: 0, x: 4 }}
-                              animate={{ opacity: 1, x: 0 }}
-                              exit={{ opacity: 0, x: 4 }}
-                              transition={uiPopoverTransition}
-                              className="inline-flex items-center gap-2 tabular-nums"
-                            >
-                              <span>约 {readingTimeMinutes} 分钟</span>
-                              {visibleFontSizeItem && <span aria-hidden="true">·</span>}
-                            </motion.span>
-                          )}
-                        </AnimatePresence>
-                        <AnimatePresence initial={false}>
-                          {visibleFontSizeItem && (
-                            <motion.span
-                              key="status-font-size"
-                              data-testid="status-font-size"
-                              initial={{ opacity: 0, x: 4 }}
-                              animate={{ opacity: 1, x: 0 }}
-                              exit={{ opacity: 0, x: 4 }}
-                              transition={uiPopoverTransition}
-                              className="tabular-nums"
-                            >
-                              {fontSize}px
-                            </motion.span>
-                          )}
-                        </AnimatePresence>
-                      </button>
-                    )}
-                    {visibleWordGoalSummon && (
-                      <>
-                        {hasMetaInSecondary && <span aria-hidden="true">·</span>}
-                        <button
-                          type="button"
-                          data-testid="status-summon-word-goal"
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={handleToggleWordGoalShowcase}
-                          title="按需唤出写作目标实体玻璃试管"
-                          className={`inline-flex items-center gap-1 cursor-pointer transition-colors ${
-                            wordGoalShowcaseOpen
-                              ? 'text-[var(--accent-primary)] font-medium'
-                              : 'hover:text-[var(--text-primary)]'
-                          }`}
-                        >
-                          <FlaskConical className="w-3 h-3 shrink-0" />
-                          <span>试管</span>
-                        </button>
-                      </>
-                    )}
-                    {visibleFocusPrismSummon && (
-                      <>
-                        {(hasMetaInSecondary || visibleWordGoalSummon) && (
-                          <span aria-hidden="true">·</span>
-                        )}
-                        <button
-                          type="button"
-                          data-testid="status-summon-focus-prism"
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={handleToggleFocusPrismShowcase}
-                          title={
-                            prismActiveInBackground
-                              ? `点击唤出心流专注棱镜（当前剩余 ${focusPrismLiveSummary.formattedTime}）`
-                              : '按需唤出心流专注光学棱镜'
-                          }
-                          className={`inline-flex items-center gap-1 cursor-pointer transition-colors ${
-                            focusPrismShowcaseOpen || focusPrismLiveSummary.status === 'running'
-                              ? 'text-[var(--accent-primary)] font-medium'
-                              : 'hover:text-[var(--text-primary)]'
-                          }`}
-                        >
-                          <Sparkles className="w-3 h-3 shrink-0" />
-                          <span className="tabular-nums">
-                            {prismActiveInBackground
-                              ? `棱镜 ${focusPrismLiveSummary.formattedTime}`
-                              : '棱镜'}
-                          </span>
-                        </button>
-                      </>
-                    )}
-                    {visibleWordCountItem && <span aria-hidden="true">·</span>}
-                  </motion.div>
-                )}
-              </AnimatePresence>
-
-              {/* Core Anchor: Word Count */}
-              <AnimatePresence initial={false}>
-                {visibleWordCountItem && (
-                  <motion.button
-                    key="status-word-count-btn"
+              <SmoothHorizontalCollapse open={hasSecondaryDetails} data-testid="status-secondary-details">
+                {hasMetaInSecondary && (
+                  <button
                     type="button"
-                    initial={{ opacity: 0, x: 4 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    exit={{ opacity: 0, x: 4 }}
-                    transition={uiPopoverTransition}
                     onClick={() => setControlCenterOpen(true)}
                     title={`点击打开设置面板（中文 ${cjkChars} 字 · 英文 ${enWords} 词 · 非空字符 ${nonSpaceChars}）`}
-                    className="cursor-pointer hover:text-[var(--text-primary)] transition-colors whitespace-nowrap"
+                    className="inline-flex items-center cursor-pointer hover:text-[var(--text-primary)] transition-colors"
                   >
-                    <span
-                      data-testid="status-word-count"
-                      className="inline-block min-w-[48px] text-right tabular-nums"
+                    <SmoothHorizontalCollapse
+                      as="span"
+                      open={visibleCursorItem}
+                      data-testid="status-cursor-pos"
+                      className="tabular-nums"
                     >
-                      {wordCount} 词
-                    </span>
-                  </motion.button>
+                      <span className="inline-block min-w-[56px] text-right tabular-nums">
+                        行 {cursorLine}:{cursorCol}
+                      </span>
+                      {(visibleReadingTimeItem || visibleFontSizeItem) && (
+                        <span aria-hidden="true" className="mx-2">·</span>
+                      )}
+                    </SmoothHorizontalCollapse>
+                    <SmoothHorizontalCollapse
+                      as="span"
+                      open={visibleReadingTimeItem}
+                      data-testid="status-reading-time"
+                      className="tabular-nums"
+                    >
+                      <span className="inline-block min-w-[54px] text-right tabular-nums">
+                        约 {readingTimeMinutes} 分钟
+                      </span>
+                      {visibleFontSizeItem && (
+                        <span aria-hidden="true" className="mx-2">·</span>
+                      )}
+                    </SmoothHorizontalCollapse>
+                    <SmoothHorizontalCollapse
+                      as="span"
+                      open={visibleFontSizeItem}
+                      data-testid="status-font-size"
+                      className="tabular-nums"
+                    >
+                      <span className="inline-block min-w-[30px] text-right tabular-nums">
+                        {fontSize}px
+                      </span>
+                    </SmoothHorizontalCollapse>
+                  </button>
                 )}
-              </AnimatePresence>
+                <SmoothHorizontalCollapse as="span" open={visibleWordGoalSummon}>
+                  {hasMetaInSecondary && <span aria-hidden="true" className="mx-2">·</span>}
+                  <button
+                    type="button"
+                    data-testid="status-summon-word-goal"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={handleToggleWordGoalShowcase}
+                    title="按需唤出写作目标实体玻璃试管"
+                    className={`inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                      wordGoalShowcaseOpen
+                        ? 'text-[var(--accent-primary)] font-medium'
+                        : 'hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <FlaskConical className="w-3 h-3 shrink-0" />
+                    <span>试管</span>
+                  </button>
+                </SmoothHorizontalCollapse>
+                <SmoothHorizontalCollapse as="span" open={visibleFocusPrismSummon}>
+                  {(hasMetaInSecondary || visibleWordGoalSummon) && (
+                    <span aria-hidden="true" className="mx-2">·</span>
+                  )}
+                  <button
+                    type="button"
+                    data-testid="status-summon-focus-prism"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={handleToggleFocusPrismShowcase}
+                    title={
+                      prismActiveInBackground
+                        ? `点击唤出心流专注棱镜（当前剩余 ${focusPrismLiveSummary.formattedTime}）`
+                        : '按需唤出心流专注光学棱镜'
+                    }
+                    className={`inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                      focusPrismShowcaseOpen || focusPrismLiveSummary.status === 'running'
+                        ? 'text-[var(--accent-primary)] font-medium'
+                        : 'hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <Sparkles className="w-3 h-3 shrink-0" />
+                    <span className="tabular-nums">
+                      {prismActiveInBackground
+                        ? `棱镜 ${focusPrismLiveSummary.formattedTime}`
+                        : '棱镜'}
+                    </span>
+                  </button>
+                </SmoothHorizontalCollapse>
+                {visibleWordCountItem && <span aria-hidden="true" className="mx-2">·</span>}
+              </SmoothHorizontalCollapse>
+
+              {/* Core Anchor: Word Count */}
+              <SmoothHorizontalCollapse open={visibleWordCountItem}>
+                <button
+                  type="button"
+                  onClick={() => setControlCenterOpen(true)}
+                  title={`点击打开设置面板（中文 ${cjkChars} 字 · 英文 ${enWords} 词 · 非空字符 ${nonSpaceChars}）`}
+                  className="cursor-pointer hover:text-[var(--text-primary)] transition-colors whitespace-nowrap"
+                >
+                  <span
+                    data-testid="status-word-count"
+                    className="inline-block min-w-[48px] text-right tabular-nums"
+                  >
+                    {wordCount} 词
+                  </span>
+                </button>
+              </SmoothHorizontalCollapse>
 
               {/* Focus Mode Escape Hatch: only surfaced when Focus Mode is active */}
-              <AnimatePresence initial={false}>
-                {focusMode && (
-                  <motion.div
-                    key="status-focus-exit"
-                    initial={{ opacity: 0, x: 6 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    exit={{ opacity: 0, x: 6 }}
-                    transition={uiPopoverTransition}
-                    className="flex items-center gap-2 whitespace-nowrap"
-                  >
-                    {(hasSecondaryBeforeWordCount || visibleWordCountItem) && (
-                      <span aria-hidden="true">·</span>
-                    )}
-                    <button
-                      type="button"
-                      data-testid="statusbar-focus-toggle"
-                      onClick={() => toggleFocusMode()}
-                      title="退出沉浸专注模式 (Esc)"
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] transition-colors cursor-pointer"
-                    >
-                      <Minimize2 className="w-3 h-3" />
-                      <span>退出专注</span>
-                    </button>
-                  </motion.div>
+              <SmoothHorizontalCollapse open={focusMode} data-testid="status-focus-exit">
+                {(hasSecondaryBeforeWordCount || visibleWordCountItem) && (
+                  <span aria-hidden="true" className="mx-2">·</span>
                 )}
-              </AnimatePresence>
+                <button
+                  type="button"
+                  data-testid="statusbar-focus-toggle"
+                  onClick={() => toggleFocusMode()}
+                  title="退出沉浸专注模式 (Esc)"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] transition-colors cursor-pointer"
+                >
+                  <Minimize2 className="w-3 h-3" />
+                  <span>退出专注</span>
+                </button>
+              </SmoothHorizontalCollapse>
             </motion.div>
         )}
       </AnimatePresence>

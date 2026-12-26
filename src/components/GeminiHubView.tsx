@@ -19,7 +19,8 @@ import { DualLayerCanvas } from './DualLayerCanvas';
 import type { GeminiHubSlice } from '../hooks/useAppSlices';
 import { getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
-import { SmoothSwap, StableLabelSlot } from './MotionPrimitives';
+import { SmoothCollapse, SmoothSwap, StableLabelSlot } from './MotionPrimitives';
+import { INSTANT_TRANSITION, useMotionConfig } from '../contexts/MotionConfigContext';
 
 
 export const GeminiHubView = React.memo(function GeminiHubView({
@@ -132,6 +133,10 @@ export const GeminiHubView = React.memo(function GeminiHubView({
     undoSpotlight,
   } = slice;
 
+  const { reducedMotion } = useMotionConfig();
+  const subViewTransition = reducedMotion ? INSTANT_TRANSITION : uiPopoverTransition;
+  const backdropTransition = reducedMotion ? INSTANT_TRANSITION : { duration: 0.09 };
+
   if (!hubTab) return null;
 
   return (
@@ -143,14 +148,15 @@ export const GeminiHubView = React.memo(function GeminiHubView({
               transition={pageTransitionVariants.transition}
               className="flex-1 flex min-h-0 w-full justify-center overflow-hidden relative"
             >
-              <motion.div
-                key={`gemini-hub-${hubSubView}`}
-                initial={{ opacity: 0, y: 4 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -4 }}
-                transition={uiPopoverTransition}
-                className="flex-1 flex min-h-0 h-full w-full relative"
-              >
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div
+                  key={`gemini-hub-${hubSubView}`}
+                  initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                  transition={subViewTransition}
+                  className="flex-1 flex min-h-0 h-full w-full relative"
+                >
                 {hubSubView === 'cards' ? (
                   /* SUB-VIEW 1: Pure Borderless Q&A Stream Directly on the Main Canvas */
                   <div
@@ -416,49 +422,41 @@ export const GeminiHubView = React.memo(function GeminiHubView({
                               </AnimatePresence>
 
                               {/* Minimalist Inline Follow-up Input */}
-                              <AnimatePresence initial={false}>
-                                {followUpBlockId === block.id && (
-                                  <motion.div
-                                    initial={{ opacity: 0, y: -4 }}
-                                    animate={{ opacity: 1, y: 0 }}
-                                    exit={{ opacity: 0, y: -4 }}
-                                    transition={uiPopoverTransition}
-                                    className="mt-2.5 flex items-center gap-2 select-none"
+                              <SmoothCollapse open={followUpBlockId === block.id}>
+                                <div className="pt-2.5 flex items-center gap-2 select-none">
+                                  <CornerDownRight className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
+                                  <input
+                                    autoFocus
+                                    type="text"
+                                    value={followUpText}
+                                    onChange={(e) => setFollowUpText(e.target.value)}
+                                    onBlur={() => {
+                                      if (followUpText.trim()) {
+                                        handleInsertFollowUp(block);
+                                      }
+                                    }}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                                        e.preventDefault();
+                                        handleInsertFollowUp(block);
+                                      }
+                                      if (e.key === 'Escape') setFollowUpBlockId(null);
+                                    }}
+                                    placeholder="顺着此处继续追问，回车或移开焦点即自动插入..."
+                                    className={`flex-1 min-w-0 py-1 text-xs bg-transparent outline-none border-b ${
+                                      darkMode
+                                        ? 'border-white/15 focus:border-[#A8C7FA] text-[#E3E3E3] placeholder:text-[#5E6060]'
+                                        : 'border-black/15 focus:border-[#0B57D0] text-[#1F1F1F] placeholder:text-[#8E918F]'
+                                    }`}
+                                  />
+                                  <button
+                                    onClick={() => handleInsertFollowUp(block)}
+                                    className="text-xs text-[var(--accent-primary)] hover:opacity-80 shrink-0 cursor-pointer px-1"
                                   >
-                                    <CornerDownRight className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
-                                    <input
-                                      autoFocus
-                                      type="text"
-                                      value={followUpText}
-                                      onChange={(e) => setFollowUpText(e.target.value)}
-                                      onBlur={() => {
-                                        if (followUpText.trim()) {
-                                          handleInsertFollowUp(block);
-                                        }
-                                      }}
-                                      onKeyDown={(e) => {
-                                        if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                                          e.preventDefault();
-                                          handleInsertFollowUp(block);
-                                        }
-                                        if (e.key === 'Escape') setFollowUpBlockId(null);
-                                      }}
-                                      placeholder="顺着此处继续追问，回车或移开焦点即自动插入..."
-                                      className={`flex-1 min-w-0 py-1 text-xs bg-transparent outline-none border-b ${
-                                        darkMode
-                                          ? 'border-white/15 focus:border-[#A8C7FA] text-[#E3E3E3] placeholder:text-[#5E6060]'
-                                          : 'border-black/15 focus:border-[#0B57D0] text-[#1F1F1F] placeholder:text-[#8E918F]'
-                                      }`}
-                                    />
-                                    <button
-                                      onClick={() => handleInsertFollowUp(block)}
-                                      className="text-xs text-[var(--accent-primary)] hover:opacity-80 shrink-0 cursor-pointer px-1"
-                                    >
-                                      插入
-                                    </button>
-                                  </motion.div>
-                                )}
-                              </AnimatePresence>
+                                    插入
+                                  </button>
+                                </div>
+                              </SmoothCollapse>
                             </motion.div>
                           );
                         })}
@@ -530,28 +528,32 @@ export const GeminiHubView = React.memo(function GeminiHubView({
                     imeAnchorRectRef={imeAnchorRectRef}
                   />
                 )}
-              </motion.div>
+                </motion.div>
+              </AnimatePresence>
 
               {/* Dedicated Floating Agent Hub Popover ("杂项集中收纳处") */}
               <AnimatePresence>
                 {hubConfigOpen && (
-                  <>
-                    <motion.div
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      exit={{ opacity: 0 }}
-                      transition={{ duration: 0.09 }}
-                      className={`fixed inset-0 ${Z_CLASS.popoverBackdrop}`}
-                      onClick={() => setHubConfigOpen(false)}
-                    />
-                    <motion.div
-                      initial={{ opacity: 0, scale: 0.95, y: 8 }}
-                      animate={{ opacity: 1, scale: 1, y: 0 }}
-                      exit={{ opacity: 0, scale: 0.95, y: 8 }}
-                      transition={uiPopoverTransition}
-                      style={{ transformOrigin: 'bottom center', contain: 'layout paint' }}
-                      className={`fixed bottom-16 left-1/2 -translate-x-1/2 ${Z_CLASS.topBarPopover} w-88 rounded-2xl p-4 space-y-3.5 select-none ${getSurfaceClass('panel', darkMode)}`}
-                    >
+                  <motion.div
+                    key="gemini-hub-config-backdrop"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={backdropTransition}
+                    className={`fixed inset-0 ${Z_CLASS.popoverBackdrop}`}
+                    onClick={() => setHubConfigOpen(false)}
+                  />
+                )}
+                {hubConfigOpen && (
+                  <motion.div
+                    key="gemini-hub-config-panel"
+                    initial={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: 8 }}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: 8 }}
+                    transition={subViewTransition}
+                    style={{ transformOrigin: 'bottom center', contain: 'layout paint' }}
+                    className={`fixed bottom-16 left-1/2 -translate-x-1/2 ${Z_CLASS.topBarPopover} w-88 rounded-2xl p-4 space-y-3.5 select-none ${getSurfaceClass('panel', darkMode)}`}
+                  >
                       {/* 1. View Switcher: 问答流 vs 自由画布 */}
                       <div
                         className={`p-3 rounded-xl ${
@@ -720,7 +722,6 @@ export const GeminiHubView = React.memo(function GeminiHubView({
                         </div>
                       </div>
                     </motion.div>
-                  </>
                 )}
               </AnimatePresence>
 
