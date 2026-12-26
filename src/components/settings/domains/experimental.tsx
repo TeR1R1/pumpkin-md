@@ -44,6 +44,7 @@ const SENTENCE_FOCUS_GRANULARITY_OPTIONS: readonly SegmentedOption<FocusGranular
 const EXPERIMENTAL_ITEM_IDS = [
   'item:push-anim',
   'item:split-view',
+  'item:wikilink-preview',
   'item:word-goal-vial',
   'item:focus-prism',
   'item:sentence-focus',
@@ -77,6 +78,7 @@ export function buildExperimentalItems({
     focusPrismMinutes,
     expSentenceFocus,
     sentenceFocusGranularity,
+    expWikilinkPreview,
   } = experimental;
 
   return [
@@ -228,6 +230,17 @@ export function buildExperimentalItems({
       keywords: '双栏 对照 分屏 参考 split view',
       checked: expSplitView,
       onToggle: () => updatePref('experimental', 'expSplitView', (v) => !v),
+    },
+    {
+      id: 'item:wikilink-preview',
+      cardId: 'card:experimental-lab',
+      cardTitle: '实验选项',
+      category: 'experimental',
+      label: '双链悬停预览卡',
+      desc: '悬停 [[双链]] 时浮现目标文档摘要，支持一键打开与双栏对照',
+      keywords: '双链 悬停 预览 卡片 摘要 双向链接 wikilink hover preview popover',
+      checked: expWikilinkPreview,
+      onToggle: () => updatePref('experimental', 'expWikilinkPreview', (v) => !v),
     },
     {
       id: 'item:word-goal-vial',
@@ -421,7 +434,7 @@ export function buildExperimentalCards(
       title: '实验选项',
       subtitle: '拟物焦点、聚光与对照视图',
       keywords:
-        '实验 撑开 顶开 文字 动画 双栏 对照 参考 液位 写作 目标 棱镜 心流 计时 专注 聚光 句子 段落 split view push vial prism timer sentence focus experimental',
+        '实验 撑开 顶开 文字 动画 双栏 对照 参考 双链 悬停 预览 液位 写作 目标 棱镜 心流 计时 专注 聚光 句子 段落 split view wikilink preview push vial prism timer sentence focus experimental',
       icon: <Sparkles className="w-3.5 h-3.5 text-[var(--accent-purple)]" />,
       accentColor: 'text-[var(--accent-purple)]',
       isExperimental: true,

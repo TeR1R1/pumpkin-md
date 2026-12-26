@@ -121,6 +121,7 @@ export interface ExperimentalPrefs {
   focusPrismMinutes: number;
   expSentenceFocus: boolean;
   sentenceFocusGranularity: FocusGranularity;
+  expWikilinkPreview: boolean;
 }
 
 export interface EditorSettingsPrefs {

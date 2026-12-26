@@ -10,7 +10,14 @@ import {
 } from '../utils/markdownRenderer';
 import { DualLayerCanvas } from './DualLayerCanvas';
 import { EditorRichPreviewDock } from './RichMediaBlocks';
+import {
+  WikilinkPreviewCard,
+  type WikilinkPreviewCardState,
+} from './WikilinkPreviewCard';
 import { extractLineRichPreviewItems } from '../utils/richBlockHelpers';
+import { getDocDisplayTitle, resolveWikilinkPath } from '../utils/wikilinkHelpers';
+import { buildWikilinkPreviewSummary } from '../utils/wikilinkPreviewHelpers';
+import { readDocCacheAsync } from '../utils/docCache';
 import { getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
 import type {
@@ -116,6 +123,18 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     setActiveTagFilter,
     setLightboxImage,
     handleOpenWikilink,
+    handleCreateMissingWikilinkDoc,
+    expWikilinkPreview,
+    tabsRef,
+    hubTabRef,
+    regularFilesList,
+    workspaceProviderRef,
+    activeWorkspaceIdRef,
+    setExpSplitView,
+    setSplitViewPath,
+    setSplitViewMode,
+    openFile,
+    showToast,
     settingsMaximized,
     isGeminiHubMode,
   } = slice;
@@ -616,6 +635,308 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     [setReadableMdMode, handleLineJumpInner]
   );
 
+  // Experimental: Delegated Wikilink Hover Preview Card (zero listeners / zero render when disabled)
+  const [wikilinkPreviewState, setWikilinkPreviewState] =
+    useState<WikilinkPreviewCardState | null>(null);
+  const previewOpenTimerRef = useRef<number | null>(null);
+  const previewCloseTimerRef = useRef<number | null>(null);
+  const previewRequestSeqRef = useRef<number>(0);
+  const previewAnchorElRef = useRef<HTMLElement | null>(null);
+  const previewPointerOverCardRef = useRef<boolean>(false);
+  const previewContentCacheRef = useRef<
+    Map<string, { workspaceId: string; content: string; cachedAt: number }>
+  >(new Map());
+
+  const clearPreviewTimers = useCallback(() => {
+    if (previewOpenTimerRef.current !== null) {
+      window.clearTimeout(previewOpenTimerRef.current);
+      previewOpenTimerRef.current = null;
+    }
+    if (previewCloseTimerRef.current !== null) {
+      window.clearTimeout(previewCloseTimerRef.current);
+      previewCloseTimerRef.current = null;
+    }
+  }, []);
+
+  const dismissWikilinkPreview = useCallback(() => {
+    clearPreviewTimers();
+    previewRequestSeqRef.current += 1;
+    previewAnchorElRef.current = null;
+    previewPointerOverCardRef.current = false;
+    setWikilinkPreviewState(null);
+  }, [clearPreviewTimers]);
+
+  const scheduleWikilinkPreviewClose = useCallback(() => {
+    if (previewOpenTimerRef.current !== null) {
+      window.clearTimeout(previewOpenTimerRef.current);
+      previewOpenTimerRef.current = null;
+    }
+    if (previewCloseTimerRef.current !== null) return;
+    previewCloseTimerRef.current = window.setTimeout(() => {
+      previewCloseTimerRef.current = null;
+      if (!previewPointerOverCardRef.current) {
+        previewRequestSeqRef.current += 1;
+        previewAnchorElRef.current = null;
+        setWikilinkPreviewState(null);
+      }
+    }, 180);
+  }, []);
+
+  const loadAndShowWikilinkPreview = useCallback(
+    async (target: string, anchorEl: HTMLElement) => {
+      if (!anchorEl.isConnected) return;
+      const rect = anchorEl.getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) return;
+
+      const anchorRect = {
+        left: rect.left,
+        top: rect.top,
+        right: rect.right,
+        bottom: rect.bottom,
+        width: rect.width,
+        height: rect.height,
+      };
+      const resolvedPath = resolveWikilinkPath(target, regularFilesList, currentDoc?.path);
+      const seq = ++previewRequestSeqRef.current;
+
+      if (!resolvedPath) {
+        setWikilinkPreviewState({
+          target,
+          resolvedPath: null,
+          anchorRect,
+          loading: false,
+          error: null,
+          summary: null,
+        });
+        return;
+      }
+
+      // 1. Prefer live open tab content (includes unsaved edits)
+      const openTab =
+        (hubTabRef.current?.path === resolvedPath ? hubTabRef.current : null) ??
+        tabsRef.current.find((t) => t.path === resolvedPath) ??
+        null;
+      if (openTab) {
+        setWikilinkPreviewState({
+          target,
+          resolvedPath,
+          anchorRect,
+          loading: false,
+          error: null,
+          summary: buildWikilinkPreviewSummary(openTab.content),
+        });
+        return;
+      }
+
+      // 2. Check lightweight in-memory preview cache (30s TTL)
+      const wsId = activeWorkspaceIdRef.current;
+      const cached = previewContentCacheRef.current.get(resolvedPath);
+      if (cached && cached.workspaceId === wsId && Date.now() - cached.cachedAt < 30_000) {
+        setWikilinkPreviewState({
+          target,
+          resolvedPath,
+          anchorRect,
+          loading: false,
+          error: null,
+          summary: buildWikilinkPreviewSummary(cached.content),
+        });
+        return;
+      }
+
+      // 3. On-demand async read with race-condition cancellation
+      setWikilinkPreviewState({
+        target,
+        resolvedPath,
+        anchorRect,
+        loading: true,
+        error: null,
+        summary: null,
+      });
+
+      try {
+        let content: string | null = null;
+        const idbCached = await readDocCacheAsync(resolvedPath, wsId);
+        if (previewRequestSeqRef.current !== seq) return;
+        if (idbCached?.dirty) {
+          content = idbCached.content;
+        } else {
+          try {
+            const fileRes = await workspaceProviderRef.current.readFile(resolvedPath);
+            if (previewRequestSeqRef.current !== seq) return;
+            content = typeof fileRes.content === 'string' ? fileRes.content : '';
+          } catch {
+            if (previewRequestSeqRef.current !== seq) return;
+            if (idbCached) {
+              content = idbCached.content;
+            } else {
+              throw new Error('read-failed');
+            }
+          }
+        }
+
+        const cache = previewContentCacheRef.current;
+        if (cache.size >= 60) {
+          const oldestKey = cache.keys().next().value;
+          if (oldestKey !== undefined) cache.delete(oldestKey);
+        }
+        cache.set(resolvedPath, {
+          workspaceId: wsId,
+          content: content ?? '',
+          cachedAt: Date.now(),
+        });
+
+        setWikilinkPreviewState({
+          target,
+          resolvedPath,
+          anchorRect,
+          loading: false,
+          error: null,
+          summary: buildWikilinkPreviewSummary(content ?? ''),
+        });
+      } catch {
+        if (previewRequestSeqRef.current !== seq) return;
+        setWikilinkPreviewState({
+          target,
+          resolvedPath,
+          anchorRect,
+          loading: false,
+          error: '暂时无法读取目标文档内容',
+          summary: null,
+        });
+      }
+    },
+    [
+      regularFilesList,
+      currentDoc?.path,
+      hubTabRef,
+      tabsRef,
+      activeWorkspaceIdRef,
+      workspaceProviderRef,
+    ]
+  );
+
+  const handleWikilinkDelegatedMouseOver = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>) => {
+      const targetEl = e.target as HTMLElement | null;
+      const anchorEl = targetEl?.closest?.('[data-wikilink-target]') as HTMLElement | null;
+      if (!anchorEl) return;
+      const target = anchorEl.getAttribute('data-wikilink-target')?.trim();
+      if (!target) return;
+
+      if (previewCloseTimerRef.current !== null) {
+        window.clearTimeout(previewCloseTimerRef.current);
+        previewCloseTimerRef.current = null;
+      }
+
+      if (previewAnchorElRef.current === anchorEl) return;
+      previewAnchorElRef.current = anchorEl;
+
+      if (previewOpenTimerRef.current !== null) {
+        window.clearTimeout(previewOpenTimerRef.current);
+      }
+      previewOpenTimerRef.current = window.setTimeout(() => {
+        previewOpenTimerRef.current = null;
+        if (previewAnchorElRef.current === anchorEl && anchorEl.isConnected) {
+          void loadAndShowWikilinkPreview(target, anchorEl);
+        }
+      }, 260);
+    },
+    [loadAndShowWikilinkPreview]
+  );
+
+  const handleWikilinkDelegatedMouseOut = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>) => {
+      const currentAnchor = previewAnchorElRef.current;
+      if (!currentAnchor) return;
+      const related = e.relatedTarget as Node | null;
+      if (related && currentAnchor.contains(related)) return;
+      const leavingEl = (e.target as HTMLElement | null)?.closest?.('[data-wikilink-target]');
+      if (leavingEl === currentAnchor) {
+        previewAnchorElRef.current = null;
+        scheduleWikilinkPreviewClose();
+      }
+    },
+    [scheduleWikilinkPreviewClose]
+  );
+
+  const handlePreviewCardMouseEnter = useCallback(() => {
+    previewPointerOverCardRef.current = true;
+    if (previewCloseTimerRef.current !== null) {
+      window.clearTimeout(previewCloseTimerRef.current);
+      previewCloseTimerRef.current = null;
+    }
+  }, []);
+
+  const handlePreviewCardMouseLeave = useCallback(() => {
+    previewPointerOverCardRef.current = false;
+    scheduleWikilinkPreviewClose();
+  }, [scheduleWikilinkPreviewClose]);
+
+  const handlePreviewOpenDoc = useCallback(
+    (target: string, resolvedPath: string) => {
+      dismissWikilinkPreview();
+      if (resolvedPath) {
+        void openFile(resolvedPath, true);
+      } else {
+        handleOpenWikilink(target);
+      }
+    },
+    [dismissWikilinkPreview, openFile, handleOpenWikilink]
+  );
+
+  const handlePreviewOpenInSplit = useCallback(
+    (_target: string, resolvedPath: string) => {
+      dismissWikilinkPreview();
+      setSplitViewMode('reference');
+      setSplitViewPath(resolvedPath);
+      setExpSplitView(true);
+      void openFile(resolvedPath, false);
+      showToast(`已在双栏对照打开 ${getDocDisplayTitle(resolvedPath)}`);
+    },
+    [
+      dismissWikilinkPreview,
+      setSplitViewMode,
+      setSplitViewPath,
+      setExpSplitView,
+      openFile,
+      showToast,
+    ]
+  );
+
+  const handlePreviewCreateDoc = useCallback(
+    (target: string) => {
+      dismissWikilinkPreview();
+      void handleCreateMissingWikilinkDoc(target);
+    },
+    [dismissWikilinkPreview, handleCreateMissingWikilinkDoc]
+  );
+
+  // Dismiss preview on Escape (only attaches listener while preview card is visible)
+  useEffect(() => {
+    if (!expWikilinkPreview || !wikilinkPreviewState) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        dismissWikilinkPreview();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [expWikilinkPreview, wikilinkPreviewState, dismissWikilinkPreview]);
+
+  // Dismiss preview cleanly on toggle off, mode switch, document switch, or active scroll
+  useEffect(() => {
+    if (!expWikilinkPreview || isScrolling) {
+      dismissWikilinkPreview();
+    }
+  }, [expWikilinkPreview, isScrolling, readableMdMode, currentDoc?.path, dismissWikilinkPreview]);
+
+  useEffect(() => {
+    return () => {
+      clearPreviewTimers();
+      previewRequestSeqRef.current += 1;
+    };
+  }, [clearPreviewTimers]);
+
   const readableTotalLines = docLineIndex.lines.length;
   const isMinimalAnimPreset =
     typeof uiPopoverTransition === 'object' &&
@@ -700,6 +1021,8 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
               animate={pageTransitionVariants.animate}
               exit={pageTransitionVariants.exit}
               transition={pageTransitionVariants.transition}
+              onMouseOver={expWikilinkPreview ? handleWikilinkDelegatedMouseOver : undefined}
+              onMouseOut={expWikilinkPreview ? handleWikilinkDelegatedMouseOut : undefined}
               className="flex-1 flex min-h-0 w-full justify-center overflow-hidden"
             >
               <AnimatePresence mode="wait" initial={false}>
@@ -815,6 +1138,17 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
                   darkMode={darkMode}
                   uiPopoverTransition={uiPopoverTransition}
                   onOpenLightbox={(img) => setLightboxImage(img)}
+                />
+              )}
+              {expWikilinkPreview && (
+                <WikilinkPreviewCard
+                  state={wikilinkPreviewState}
+                  darkMode={darkMode}
+                  onMouseEnter={handlePreviewCardMouseEnter}
+                  onMouseLeave={handlePreviewCardMouseLeave}
+                  onOpenDoc={handlePreviewOpenDoc}
+                  onOpenInSplit={handlePreviewOpenInSplit}
+                  onCreateDoc={handlePreviewCreateDoc}
                 />
               )}
             </motion.div>

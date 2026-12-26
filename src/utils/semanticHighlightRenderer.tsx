@@ -602,7 +602,7 @@ export function renderInlineTokens(
               backgroundColor: 'var(--accent-primary-soft)',
               borderRadius: '4px',
             }}
-            className="cursor-pointer"
+            className="pointer-events-auto cursor-pointer"
           >
             <span className={delimClass} style={{ color: 'var(--accent-primary)' }}>
               {openDelim}

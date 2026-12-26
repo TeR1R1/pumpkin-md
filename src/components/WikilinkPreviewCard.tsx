@@ -1,0 +1,267 @@
+import React, { useLayoutEffect, useRef, useState } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import { Columns2, FilePlus2, FileText, ArrowUpRight, FolderOpen } from 'lucide-react';
+import { useMotionConfig } from '../contexts/MotionConfigContext';
+import { getSurfaceClass } from '../theme';
+import { Z_CLASS } from '../constants/zIndex';
+import { getDocDisplayTitle } from '../utils/wikilinkHelpers';
+import {
+  computePreviewPopoverPosition,
+  formatPreviewPathBreadcrumb,
+  type PopoverAnchorRect,
+  type WikilinkPreviewSummary,
+} from '../utils/wikilinkPreviewHelpers';
+
+export interface WikilinkPreviewCardState {
+  target: string;
+  resolvedPath: string | null;
+  anchorRect: PopoverAnchorRect;
+  loading: boolean;
+  error: string | null;
+  summary: WikilinkPreviewSummary | null;
+}
+
+export interface WikilinkPreviewCardProps {
+  state: WikilinkPreviewCardState | null;
+  darkMode: boolean;
+  onMouseEnter: () => void;
+  onMouseLeave: () => void;
+  onOpenDoc: (target: string, resolvedPath: string) => void;
+  onOpenInSplit: (target: string, resolvedPath: string) => void;
+  onCreateDoc: (target: string) => void;
+}
+
+const DEFAULT_CARD_WIDTH = 348;
+const ESTIMATED_EXISTING_HEIGHT = 248;
+const ESTIMATED_MISSING_HEIGHT = 152;
+
+export const WikilinkPreviewCard = React.memo(function WikilinkPreviewCard({
+  state,
+  darkMode,
+  onMouseEnter,
+  onMouseLeave,
+  onOpenDoc,
+  onOpenInSplit,
+  onCreateDoc,
+}: WikilinkPreviewCardProps) {
+  const { uiPopoverTransition, reducedMotion } = useMotionConfig();
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const [measuredSize, setMeasuredSize] = useState<{ width: number; height: number } | null>(null);
+
+  useLayoutEffect(() => {
+    if (!state || !cardRef.current) {
+      setMeasuredSize(null);
+      return;
+    }
+    const rect = cardRef.current.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      setMeasuredSize((prev) =>
+        prev &&
+        Math.abs(prev.width - rect.width) < 1 &&
+        Math.abs(prev.height - rect.height) < 1
+          ? prev
+          : { width: rect.width, height: rect.height }
+      );
+    }
+  }, [state]);
+
+  const viewport =
+    typeof window !== 'undefined'
+      ? { width: window.innerWidth, height: window.innerHeight }
+      : { width: 1280, height: 800 };
+
+  const estimatedSize = {
+    width: Math.min(DEFAULT_CARD_WIDTH, Math.max(240, viewport.width - 24)),
+    height:
+      state && state.resolvedPath === null
+        ? ESTIMATED_MISSING_HEIGHT
+        : ESTIMATED_EXISTING_HEIGHT,
+  };
+
+  const position = state
+    ? computePreviewPopoverPosition(
+        state.anchorRect,
+        viewport,
+        measuredSize ?? estimatedSize
+      )
+    : null;
+
+  const isMissing = Boolean(state && state.resolvedPath === null);
+  const displayTitle = state
+    ? state.resolvedPath
+      ? state.summary?.heading || getDocDisplayTitle(state.resolvedPath)
+      : state.target
+    : '';
+  const pathBreadcrumb = state?.resolvedPath
+    ? formatPreviewPathBreadcrumb(state.resolvedPath)
+    : null;
+
+  const slideOffset = reducedMotion ? 0 : position?.placement === 'above' ? 4 : -4;
+
+  return (
+    <AnimatePresence>
+      {state && position && (
+        <motion.div
+          ref={cardRef}
+          key={`wikilink-preview-${state.resolvedPath ?? state.target}`}
+          role="dialog"
+          aria-label="双链文档预览"
+          data-testid="wikilink-preview-card"
+          data-wikilink-preview-placement={position.placement}
+          data-wikilink-preview-missing={isMissing ? 'true' : 'false'}
+          initial={{ opacity: 0, y: slideOffset, scale: reducedMotion ? 1 : 0.97 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: slideOffset, scale: reducedMotion ? 1 : 0.97 }}
+          transition={uiPopoverTransition}
+          onMouseEnter={onMouseEnter}
+          onMouseLeave={onMouseLeave}
+          style={{
+            left: `${position.left}px`,
+            top: `${position.top}px`,
+            contain: 'layout paint',
+          }}
+          className={`fixed ${Z_CLASS.contextMenu} w-[348px] max-w-[calc(100vw-24px)] rounded-2xl p-3.5 select-text ${getSurfaceClass(
+            'popover',
+            darkMode
+          )}`}
+        >
+          {/* Header: Title + Word Count */}
+          <div className="flex items-start justify-between gap-2.5">
+            <div className="flex items-center gap-2 min-w-0">
+              <span
+                className={`w-7 h-7 rounded-xl shrink-0 inline-flex items-center justify-center ${
+                  isMissing
+                    ? 'bg-[var(--surface-control)] text-[var(--accent-warning)]'
+                    : 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
+                }`}
+              >
+                {isMissing ? (
+                  <FilePlus2 className="w-3.5 h-3.5" />
+                ) : (
+                  <FileText className="w-3.5 h-3.5" />
+                )}
+              </span>
+              <div className="min-w-0">
+                <h4 className="text-[14px] font-semibold leading-snug text-[var(--text-primary)] truncate">
+                  {displayTitle}
+                </h4>
+                {pathBreadcrumb ? (
+                  <div className="flex items-center gap-1 mt-0.5 text-[11px] text-[var(--text-muted)] truncate">
+                    <FolderOpen className="w-3 h-3 shrink-0 opacity-75" />
+                    <span className="truncate">{pathBreadcrumb}</span>
+                  </div>
+                ) : (
+                  <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                    未在当前工作区找到对应文档
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {!isMissing && !state.loading && state.summary && (
+              <span className="shrink-0 px-2 py-0.5 rounded-full text-[11px] font-editorial-mono tabular-nums bg-[var(--surface-control)] text-[var(--text-secondary)]">
+                {state.summary.wordCount} 词
+              </span>
+            )}
+          </div>
+
+          {/* Body */}
+          <div className="mt-2.5">
+            {isMissing ? (
+              <div className="rounded-xl px-3 py-2.5 bg-[var(--surface-hover)] text-[12px] leading-relaxed text-[var(--text-secondary)]">
+                <p className="font-medium text-[var(--text-primary)]">尚未创建该笔记</p>
+                <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                  目标「{state.target}」尚未建立，点击下方按钮可立即创建并打开。
+                </p>
+              </div>
+            ) : state.loading ? (
+              <div className="space-y-1.5 py-1" aria-live="polite">
+                <div className="h-3 w-4/5 rounded-full bg-[var(--surface-control)] animate-pulse" />
+                <div className="h-3 w-full rounded-full bg-[var(--surface-control)] animate-pulse" />
+                <div className="h-3 w-2/3 rounded-full bg-[var(--surface-control)] animate-pulse" />
+              </div>
+            ) : state.error ? (
+              <p className="text-[12px] leading-relaxed text-[var(--accent-danger)]">
+                {state.error}
+              </p>
+            ) : state.summary?.isEmpty ? (
+              <p className="text-[12px] leading-relaxed text-[var(--text-muted)] italic">
+                该文档暂无正文内容
+              </p>
+            ) : state.summary ? (
+              <div>
+                {state.summary.excerptLines.length > 0 ? (
+                  <p className="text-[12px] leading-[1.65] text-[var(--text-secondary)] whitespace-pre-line break-words line-clamp-6">
+                    {state.summary.excerptText}
+                  </p>
+                ) : (
+                  <p className="text-[12px] leading-relaxed text-[var(--text-muted)] italic">
+                    仅包含标题，暂无正文摘要
+                  </p>
+                )}
+                {state.summary.truncated && (
+                  <p className="mt-1.5 text-[11px] text-[var(--text-muted)]">
+                    已节选前文摘要…
+                  </p>
+                )}
+              </div>
+            ) : null}
+          </div>
+
+          {/* Footer Action Bar */}
+          <div className="mt-3 pt-2.5 border-t border-[var(--border-divider)] flex items-center justify-between gap-2">
+            {isMissing ? (
+              <button
+                type="button"
+                data-testid="wikilink-preview-create-btn"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onCreateDoc(state.target);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-medium bg-[var(--accent-primary)] text-[var(--accent-on-primary)] hover:opacity-90 transition-opacity cursor-pointer"
+              >
+                <FilePlus2 className="w-3.5 h-3.5" />
+                <span>创建并打开</span>
+              </button>
+            ) : (
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <button
+                  type="button"
+                  data-testid="wikilink-preview-open-btn"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (state.resolvedPath) {
+                      onOpenDoc(state.target, state.resolvedPath);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[12px] font-medium bg-[var(--accent-primary)] text-[var(--accent-on-primary)] hover:opacity-90 transition-opacity cursor-pointer"
+                >
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                  <span>打开文档</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="wikilink-preview-split-btn"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (state.resolvedPath) {
+                      onOpenInSplit(state.target, state.resolvedPath);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[12px] font-medium bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] text-[var(--text-primary)] transition-colors cursor-pointer"
+                >
+                  <Columns2 className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                  <span>双栏对照打开</span>
+                </button>
+              </div>
+            )}
+
+            <span className="text-[11px] font-editorial-mono text-[var(--text-muted)] shrink-0">
+              ESC
+            </span>
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+});
