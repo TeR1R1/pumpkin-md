@@ -1,8 +1,55 @@
 import React from 'react';
+import { extractLineSentenceRanges } from './focusAndGoalHelpers';
 
 interface WalkState {
   offset: number;
-  seq: number;
+}
+
+function collectPlainText(node: React.ReactNode): string {
+  if (node === null || node === undefined || typeof node === 'boolean') {
+    return '';
+  }
+  if (typeof node === 'string') {
+    return node;
+  }
+  if (typeof node === 'number') {
+    return String(node);
+  }
+  if (Array.isArray(node)) {
+    let out = '';
+    for (let i = 0; i < node.length; i++) {
+      out += collectPlainText(node[i]);
+    }
+    return out;
+  }
+  if (React.isValidElement<{ children?: React.ReactNode }>(node)) {
+    if (node.type === 'svg' || node.props.children === undefined || node.props.children === null) {
+      return '';
+    }
+    return collectPlainText(node.props.children);
+  }
+  return '';
+}
+
+function buildSentenceBoundaries(
+  fullText: string,
+  activeStart: number,
+  activeEnd: number
+): number[] {
+  const len = fullText.length;
+  const pointSet = new Set<number>([0, len]);
+  const spans = extractLineSentenceRanges(fullText);
+  for (let i = 0; i < spans.length; i++) {
+    pointSet.add(spans[i].start);
+    pointSet.add(spans[i].end);
+  }
+  if (activeStart >= 0 && activeStart <= len) {
+    pointSet.add(activeStart);
+  }
+  if (activeEnd >= 0 && activeEnd <= len) {
+    pointSet.add(activeEnd);
+  }
+  return Array.from(pointSet).sort((a, b) => a - b);
 }
 
 function wrapTextSlice(
@@ -11,6 +58,7 @@ function wrapTextSlice(
   activeStart: number,
   activeEnd: number,
   keyPrefix: string,
+  boundaries: readonly number[],
   state: WalkState
 ): React.ReactNode {
   const len = text.length;
@@ -19,67 +67,42 @@ function wrapTextSlice(
   const endOffset = startOffset + len;
   state.offset = endOffset;
 
-  // Entirely outside the active sentence -> dim
-  if (endOffset <= activeStart || startOffset >= activeEnd) {
+  const points: number[] = [startOffset];
+  for (let i = 0; i < boundaries.length; i++) {
+    const b = boundaries[i];
+    if (b > startOffset && b < endOffset) {
+      points.push(b);
+    }
+  }
+  points.push(endOffset);
+
+  if (points.length === 2) {
+    const isActive = startOffset >= activeStart && endOffset <= activeEnd;
     return (
       <span
-        key={`${keyPrefix}-sd-${state.seq++}`}
-        data-sentence-focus="dim"
-        className="md-focus-sentence-dim"
+        key={`${keyPrefix}-sf-${startOffset}-${endOffset}`}
+        data-sentence-focus={isActive ? 'active' : 'dim'}
+        className={isActive ? 'md-focus-sentence-active' : 'md-focus-sentence-dim'}
       >
         {text}
       </span>
     );
   }
 
-  // Entirely inside the active sentence -> keep bright
-  if (startOffset >= activeStart && endOffset <= activeEnd) {
-    return (
-      <span
-        key={`${keyPrefix}-sa-${state.seq++}`}
-        data-sentence-focus="active"
-        className="md-focus-sentence-active"
-      >
-        {text}
-      </span>
-    );
-  }
-
-  // Partially overlapping -> split cleanly along exact character offsets (zero layout shift)
+  // Split cleanly along stable sentence & focus character offsets (zero layout shift)
   const parts: React.ReactNode[] = [];
-  const cutA = Math.max(0, Math.min(len, activeStart - startOffset));
-  const cutB = Math.max(cutA, Math.min(len, activeEnd - startOffset));
-
-  if (cutA > 0) {
+  for (let i = 0; i < points.length - 1; i++) {
+    const segStart = points[i];
+    const segEnd = points[i + 1];
+    if (segEnd <= segStart) continue;
+    const isActive = segStart >= activeStart && segEnd <= activeEnd;
     parts.push(
       <span
-        key={`${keyPrefix}-sd-${state.seq++}`}
-        data-sentence-focus="dim"
-        className="md-focus-sentence-dim"
+        key={`${keyPrefix}-sf-${segStart}-${segEnd}`}
+        data-sentence-focus={isActive ? 'active' : 'dim'}
+        className={isActive ? 'md-focus-sentence-active' : 'md-focus-sentence-dim'}
       >
-        {text.slice(0, cutA)}
-      </span>
-    );
-  }
-  if (cutB > cutA) {
-    parts.push(
-      <span
-        key={`${keyPrefix}-sa-${state.seq++}`}
-        data-sentence-focus="active"
-        className="md-focus-sentence-active"
-      >
-        {text.slice(cutA, cutB)}
-      </span>
-    );
-  }
-  if (cutB < len) {
-    parts.push(
-      <span
-        key={`${keyPrefix}-sd-${state.seq++}`}
-        data-sentence-focus="dim"
-        className="md-focus-sentence-dim"
-      >
-        {text.slice(cutB)}
+        {text.slice(segStart - startOffset, segEnd - startOffset)}
       </span>
     );
   }
@@ -92,6 +115,7 @@ function walkNode(
   activeStart: number,
   activeEnd: number,
   keyPrefix: string,
+  boundaries: readonly number[],
   state: WalkState
 ): React.ReactNode {
   if (node === null || node === undefined || typeof node === 'boolean') {
@@ -99,7 +123,7 @@ function walkNode(
   }
 
   if (typeof node === 'string') {
-    return wrapTextSlice(node, state.offset, activeStart, activeEnd, keyPrefix, state);
+    return wrapTextSlice(node, state.offset, activeStart, activeEnd, keyPrefix, boundaries, state);
   }
 
   if (typeof node === 'number') {
@@ -109,18 +133,19 @@ function walkNode(
       activeStart,
       activeEnd,
       keyPrefix,
+      boundaries,
       state
     );
   }
 
   if (Array.isArray(node)) {
     return node.map((child) =>
-      walkNode(child, activeStart, activeEnd, keyPrefix, state)
+      walkNode(child, activeStart, activeEnd, keyPrefix, boundaries, state)
     );
   }
 
   if (React.isValidElement<{ children?: React.ReactNode }>(node)) {
-    // Skip non-text visual ornaments like inline SVG checkboxes
+    // Skip non-text visual ornaments like inline SVG checkboxes or zero-width data-push-anchor spans
     if (node.type === 'svg' || node.props.children === undefined || node.props.children === null) {
       return node;
     }
@@ -129,6 +154,7 @@ function walkNode(
       activeStart,
       activeEnd,
       keyPrefix,
+      boundaries,
       state
     );
     return React.cloneElement(node, undefined, nextChildren);
@@ -141,6 +167,10 @@ function walkNode(
  * Applies sentence-level spotlight dimming to an active line's rendered ReactNode tree
  * without adding any horizontal padding, margin, or glyph shift, preserving 1:1
  * character coordinate alignment with `.editor-sync-layer`.
+ *
+ * Uses stable character-offset keys along sentence boundaries so switching focus between
+ * sentences on the same line reuses existing `<span>` nodes in place and lets CSS opacity
+ * transitions play smoothly.
  */
 export function applySentenceFocusToNode(
   node: React.ReactNode,
@@ -148,6 +178,8 @@ export function applySentenceFocusToNode(
   activeEnd: number,
   keyPrefix: string
 ): React.ReactNode {
-  const state: WalkState = { offset: 0, seq: 0 };
-  return walkNode(node, activeStart, activeEnd, keyPrefix, state);
+  const fullText = collectPlainText(node);
+  const boundaries = buildSentenceBoundaries(fullText, activeStart, activeEnd);
+  const state: WalkState = { offset: 0 };
+  return walkNode(node, activeStart, activeEnd, keyPrefix, boundaries, state);
 }

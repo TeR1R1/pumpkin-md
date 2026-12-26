@@ -5,6 +5,41 @@ import {
 } from '../../utils/textHelpers';
 import type { EditorKeyHandlerContext } from './types';
 
+export function countNewlines(text: string): number {
+  let count = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) === 10) count++;
+  }
+  return count;
+}
+
+export function computeEnterDeltaLines(
+  val: string,
+  start: number,
+  end: number,
+  insertion: string
+): number {
+  const removedLines = end > start ? countNewlines(val.slice(start, end)) : 0;
+  const addedNewlines = countNewlines(insertion);
+  return addedNewlines - removedLines;
+}
+
+function recordVerticalEnterPush<TSlashItem, TWikilinkItem>(
+  expPushAnim: boolean,
+  lastPushActionRef: EditorKeyHandlerContext<TSlashItem, TWikilinkItem>['lastPushActionRef'],
+  lineIdx: number,
+  deltaLines: number
+) {
+  if (!expPushAnim || deltaLines === 0) return;
+  lastPushActionRef.current = {
+    type: 'vertical-lines',
+    subKind: deltaLines > 0 ? 'typing' : 'delete',
+    lineIdx,
+    linesAdded: deltaLines,
+    timestamp: performance.now(),
+  };
+}
+
 /**
  * Handles plain Enter (without Mod/Alt/Shift):
  * 1. Markdown table row auto-alignment + newline
@@ -55,20 +90,13 @@ export function handleEnterKey<TSlashItem, TWikilinkItem = unknown>(
         fmtLineEndOffset += fmtLines[i].length + (i < curLineIdx ? 1 : 0);
       }
       const leading = fmtLine.match(/^\s*/)?.[0] || '';
+      const insertion = `\n${leading}`;
       const nextVal =
         formatted.content.slice(0, fmtLineEndOffset) +
-        `\n${leading}` +
+        insertion +
         formatted.content.slice(fmtLineEndOffset);
-      const pos = fmtLineEndOffset + 1 + leading.length;
-      if (expPushAnim) {
-        lastPushActionRef.current = {
-          type: 'vertical-lines',
-          subKind: 'typing',
-          lineIdx: curLineIdx + 1,
-          linesAdded: 1,
-          timestamp: performance.now(),
-        };
-      }
+      const pos = fmtLineEndOffset + insertion.length;
+      recordVerticalEnterPush(expPushAnim, lastPushActionRef, curLineIdx + 1, countNewlines(insertion));
       applyEditorEdit(nextVal, pos, pos);
       return true;
     }
@@ -88,15 +116,8 @@ export function handleEnterKey<TSlashItem, TWikilinkItem = unknown>(
     const insertion = `\n${innerIndent}\n${leadingWhitespace}`;
     const nextVal = val.slice(0, start) + insertion + val.slice(end);
     const pos = start + 1 + innerIndent.length;
-    if (expPushAnim) {
-      lastPushActionRef.current = {
-        type: 'vertical-lines',
-        subKind: 'typing',
-        lineIdx: enterBaseLineIdx + 1,
-        linesAdded: 2,
-        timestamp: performance.now(),
-      };
-    }
+    const deltaLines = computeEnterDeltaLines(val, start, end, insertion);
+    recordVerticalEnterPush(expPushAnim, lastPushActionRef, enterBaseLineIdx + 1, deltaLines);
     applyEditorEdit(nextVal, pos, pos);
     return true;
   }
@@ -107,6 +128,8 @@ export function handleEnterKey<TSlashItem, TWikilinkItem = unknown>(
     if (!rest.trim()) {
       const nextVal = val.slice(0, lineStart) + indent + val.slice(end);
       const pos = lineStart + indent.length;
+      const deltaLines = computeEnterDeltaLines(val, start, end, '');
+      recordVerticalEnterPush(expPushAnim, lastPushActionRef, enterBaseLineIdx + 1, deltaLines);
       applyEditorEdit(nextVal, pos, pos);
       return true;
     }
@@ -114,15 +137,8 @@ export function handleEnterKey<TSlashItem, TWikilinkItem = unknown>(
     const insertion = `\n${indent}${nextMarker}`;
     const nextVal = val.slice(0, start) + insertion + val.slice(end);
     const pos = start + insertion.length;
-    if (expPushAnim) {
-      lastPushActionRef.current = {
-        type: 'vertical-lines',
-        subKind: 'typing',
-        lineIdx: enterBaseLineIdx + 1,
-        linesAdded: 1,
-        timestamp: performance.now(),
-      };
-    }
+    const deltaLines = computeEnterDeltaLines(val, start, end, insertion);
+    recordVerticalEnterPush(expPushAnim, lastPushActionRef, enterBaseLineIdx + 1, deltaLines);
     applyEditorEdit(nextVal, pos, pos);
     return true;
   }
@@ -133,21 +149,16 @@ export function handleEnterKey<TSlashItem, TWikilinkItem = unknown>(
     if (!rest.trim()) {
       const nextVal = val.slice(0, lineStart) + indent + val.slice(end);
       const pos = lineStart + indent.length;
+      const deltaLines = computeEnterDeltaLines(val, start, end, '');
+      recordVerticalEnterPush(expPushAnim, lastPushActionRef, enterBaseLineIdx + 1, deltaLines);
       applyEditorEdit(nextVal, pos, pos);
       return true;
     }
     const insertion = `\n${indent}${marker}`;
     const nextVal = val.slice(0, start) + insertion + val.slice(end);
     const pos = start + insertion.length;
-    if (expPushAnim) {
-      lastPushActionRef.current = {
-        type: 'vertical-lines',
-        subKind: 'typing',
-        lineIdx: enterBaseLineIdx + 1,
-        linesAdded: 1,
-        timestamp: performance.now(),
-      };
-    }
+    const deltaLines = computeEnterDeltaLines(val, start, end, insertion);
+    recordVerticalEnterPush(expPushAnim, lastPushActionRef, enterBaseLineIdx + 1, deltaLines);
     applyEditorEdit(nextVal, pos, pos);
     return true;
   }
@@ -167,6 +178,8 @@ export function handleEnterKey<TSlashItem, TWikilinkItem = unknown>(
         pos,
         tabSize
       );
+      const deltaLines = computeEnterDeltaLines(val, start, end, '');
+      recordVerticalEnterPush(expPushAnim, lastPushActionRef, curLineIdx + 1, deltaLines);
       applyEditorEdit(reseq.content, reseq.selectionStart, reseq.selectionEnd);
       return true;
     }
@@ -181,15 +194,8 @@ export function handleEnterKey<TSlashItem, TWikilinkItem = unknown>(
       pos,
       tabSize
     );
-    if (expPushAnim) {
-      lastPushActionRef.current = {
-        type: 'vertical-lines',
-        subKind: 'typing',
-        lineIdx: curLineIdx + 1,
-        linesAdded: 1,
-        timestamp: performance.now(),
-      };
-    }
+    const deltaLines = computeEnterDeltaLines(val, start, end, insertion);
+    recordVerticalEnterPush(expPushAnim, lastPushActionRef, curLineIdx + 1, deltaLines);
     applyEditorEdit(reseq.content, reseq.selectionStart, reseq.selectionEnd);
     return true;
   }
@@ -204,15 +210,8 @@ export function handleEnterKey<TSlashItem, TWikilinkItem = unknown>(
   const insertion = `\n${leadingWhitespace}${extraIndent}`;
   const nextVal = val.slice(0, start) + insertion + val.slice(end);
   const pos = start + insertion.length;
-  if (expPushAnim) {
-    lastPushActionRef.current = {
-      type: 'vertical-lines',
-      subKind: 'typing',
-      lineIdx: enterBaseLineIdx + 1,
-      linesAdded: 1,
-      timestamp: performance.now(),
-    };
-  }
+  const deltaLines = computeEnterDeltaLines(val, start, end, insertion);
+  recordVerticalEnterPush(expPushAnim, lastPushActionRef, enterBaseLineIdx + 1, deltaLines);
   applyEditorEdit(nextVal, pos, pos);
   return true;
 }
