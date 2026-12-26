@@ -1,9 +1,14 @@
 import React from 'react';
 import { motion, AnimatePresence, type Transition } from 'motion/react';
-import { Cloud, LayoutTemplate, Volume2 } from 'lucide-react';
+import { Cloud, LayoutTemplate, PanelTop, Volume2 } from 'lucide-react';
 import type { CloudSyncController } from '../../../hooks/useCloudSync';
 import { CloudSyncCard } from '../CloudSyncCard';
-import { KeySoundProfileId, ThemeMode } from '../../../types/editor';
+import {
+  HeadingCollapseHintMode,
+  KeySoundProfileId,
+  StatusBarMode,
+  ThemeMode,
+} from '../../../types/editor';
 import { playKeySound, resetKeySoundTimer } from '../../../utils/soundEngine';
 import {
   AUTO_PAIR_ITEMS,
@@ -30,6 +35,42 @@ const KEY_SOUND_PROFILE_OPTIONS: readonly SegmentedOption<KeySoundProfileId>[] =
   { value: 'water', label: '水滴音' },
   { value: 'wood', label: '木质音' },
   { value: 'scissor', label: '轻触音' },
+];
+
+const STATUS_BAR_MODE_OPTIONS: readonly SegmentedOption<StatusBarMode>[] = [
+  { value: 'full', label: '完整' },
+  { value: 'compact', label: '精简' },
+];
+
+const HEADING_COLLAPSE_HINT_OPTIONS: readonly SegmentedOption<HeadingCollapseHintMode>[] = [
+  { value: 'always', label: '常驻' },
+  { value: 'hover', label: '悬停' },
+];
+
+const STATUS_BAR_ITEM_META: readonly {
+  key:
+    | 'statusBarShowSaveState'
+    | 'statusBarShowCursorPos'
+    | 'statusBarShowWordCount'
+    | 'statusBarShowReadingTime'
+    | 'statusBarShowFontSize'
+    | 'statusBarShowReadingProgress';
+  label: string;
+}[] = [
+  { key: 'statusBarShowSaveState', label: '同步状态' },
+  { key: 'statusBarShowCursorPos', label: '光标行列' },
+  { key: 'statusBarShowWordCount', label: '字数统计' },
+  { key: 'statusBarShowReadingTime', label: '阅读时间' },
+  { key: 'statusBarShowFontSize', label: '当前字号' },
+  { key: 'statusBarShowReadingProgress', label: '阅读进度条' },
+];
+
+const INTERFACE_DISPLAY_ITEM_IDS = [
+  'item:topbar-cloud-sync',
+  'item:topbar-split-toggle',
+  'item:topbar-focus-toggle',
+  'item:statusbar-mode',
+  'item:heading-collapse-hint',
 ];
 
 const CORE_WORKSPACE_ITEM_IDS = [
@@ -76,7 +117,30 @@ export function buildWorkspaceItems({
     expKeySound,
     keySoundProfile,
     keySoundVolume,
+    topBarShowCloudSync,
+    topBarShowSplitToggle,
+    topBarShowFocusToggle,
+    statusBarMode,
+    statusBarShowSaveState,
+    statusBarShowCursorPos,
+    statusBarShowWordCount,
+    statusBarShowReadingTime,
+    statusBarShowFontSize,
+    statusBarShowReadingProgress,
+    headingCollapseHintMode,
   } = workspace;
+
+  const statusBarItemValues = {
+    statusBarShowSaveState,
+    statusBarShowCursorPos,
+    statusBarShowWordCount,
+    statusBarShowReadingTime,
+    statusBarShowFontSize,
+    statusBarShowReadingProgress,
+  };
+  const enabledStatusBarItemCount = STATUS_BAR_ITEM_META.filter(
+    (item) => statusBarItemValues[item.key]
+  ).length;
 
   const enabledAutoPairCount = AUTO_PAIR_ITEMS.filter(
     (item) => autoPairRules[item.id] !== false
@@ -424,6 +488,153 @@ export function buildWorkspaceItems({
         </AnimatePresence>
       ),
     },
+    {
+      id: 'item:topbar-cloud-sync',
+      cardId: 'card:interface-display',
+      cardTitle: '界面与信息展示',
+      category: 'workspace',
+      label: '顶栏云同步入口',
+      desc: '在顶栏常驻显示云同步状态与快捷入口（冲突或异常时始终提示）',
+      keywords: '顶栏 云同步 快捷入口 同步状态 topbar cloud sync',
+      checked: topBarShowCloudSync,
+      onToggle: () => updatePref('workspace', 'topBarShowCloudSync', (v) => !v),
+    },
+    {
+      id: 'item:topbar-split-toggle',
+      cardId: 'card:interface-display',
+      cardTitle: '界面与信息展示',
+      category: 'workspace',
+      label: '顶栏分屏按钮',
+      desc: '在顶栏显示实时分屏快捷切换按钮（Ctrl + \\）',
+      keywords: '顶栏 分屏 视图 按钮 topbar split view',
+      checked: topBarShowSplitToggle,
+      onToggle: () => updatePref('workspace', 'topBarShowSplitToggle', (v) => !v),
+    },
+    {
+      id: 'item:topbar-focus-toggle',
+      cardId: 'card:interface-display',
+      cardTitle: '界面与信息展示',
+      category: 'workspace',
+      label: '顶栏专注按钮',
+      desc: '在顶栏显示沉浸专注模式快捷切换按钮（Ctrl + Alt + F）',
+      keywords: '顶栏 专注 模式 按钮 topbar focus mode',
+      checked: topBarShowFocusToggle,
+      onToggle: () => updatePref('workspace', 'topBarShowFocusToggle', (v) => !v),
+    },
+    {
+      id: 'item:statusbar-mode',
+      cardId: 'card:interface-display',
+      cardTitle: '界面与信息展示',
+      category: 'workspace',
+      label: '底部状态栏显示',
+      desc: '完整模式常驻显示已选信息；精简模式悬停平滑展开详情',
+      keywords: '状态栏 完整 精简 同步状态 光标行列 字数 阅读时间 字号 阅读进度条 status bar',
+      checked: statusBarMode === 'full',
+      onToggle: () =>
+        updatePref('workspace', 'statusBarMode', (m) => (m === 'full' ? 'compact' : 'full')),
+      renderControl: (scopePrefix: string) => (
+        <SegmentedControl
+          options={STATUS_BAR_MODE_OPTIONS}
+          value={statusBarMode}
+          onChange={(val) => updatePref('workspace', 'statusBarMode', val)}
+          layoutId={`${scopePrefix}-statusBarModePill`}
+          transition={uiSpring}
+          darkMode={darkMode}
+          columns={2}
+          containerClassName={`grid grid-cols-2 p-0.5 rounded-xl w-28 shrink-0 ${
+            darkMode ? 'bg-[#131314]/80' : 'bg-black/[0.05]'
+          }`}
+          buttonClassName="py-1 px-2 rounded-lg text-[11px] font-medium text-center whitespace-nowrap transition-colors"
+          pillClassName={`rounded-lg ${
+            darkMode ? 'bg-[#A8C7FA]' : 'bg-[#0B57D0]'
+          }`}
+        />
+      ),
+      renderExtra: () => (
+        <div
+          className={`mt-2 p-2.5 rounded-xl space-y-2 ${
+            darkMode ? 'bg-[#131314]/70' : 'bg-black/[0.04]'
+          }`}
+        >
+          <div className="flex items-center justify-between px-0.5">
+            <span className="text-[11px] text-[var(--text-muted)] tabular-nums">
+              展示内容 ({enabledStatusBarItemCount}/{STATUS_BAR_ITEM_META.length})
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                updatePref('workspace', 'statusBarShowSaveState', true);
+                updatePref('workspace', 'statusBarShowCursorPos', true);
+                updatePref('workspace', 'statusBarShowWordCount', true);
+                updatePref('workspace', 'statusBarShowReadingTime', true);
+                updatePref('workspace', 'statusBarShowFontSize', true);
+                updatePref('workspace', 'statusBarShowReadingProgress', true);
+              }}
+              className="px-1.5 py-0.5 rounded-lg text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-primary)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+            >
+              全部显示
+            </button>
+          </div>
+          <div className="grid grid-cols-3 gap-1.5">
+            {STATUS_BAR_ITEM_META.map((item) => {
+              const enabled = statusBarItemValues[item.key];
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  data-testid={`setting-chip-${item.key}`}
+                  aria-pressed={enabled}
+                  onClick={() => updatePref('workspace', item.key, (v) => !v)}
+                  className={`h-7 px-2 rounded-full text-[11px] font-medium flex items-center justify-center transition-colors cursor-pointer select-none whitespace-nowrap ${
+                    enabled
+                      ? darkMode
+                        ? 'bg-[#A8C7FA]/20 text-[#E3E3E3]'
+                        : 'bg-[#D3E3FD] text-[#0B57D0]'
+                      : darkMode
+                      ? 'bg-white/[0.04] text-[#8E918F] hover:text-[#C4C7C5]'
+                      : 'bg-black/[0.04] text-[#5F6368] hover:text-[#1F1F1F]'
+                  }`}
+                >
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ),
+    },
+    {
+      id: 'item:heading-collapse-hint',
+      cardId: 'card:interface-display',
+      cardTitle: '界面与信息展示',
+      category: 'workspace',
+      label: '标题折叠提示',
+      desc: '控制章节标题左侧折叠箭头的显示时机',
+      keywords: '标题 折叠 提示 箭头 章节 大纲 heading collapse hint',
+      checked: headingCollapseHintMode === 'always',
+      onToggle: () =>
+        updatePref('workspace', 'headingCollapseHintMode', (m) =>
+          m === 'always' ? 'hover' : 'always'
+        ),
+      renderControl: (scopePrefix: string) => (
+        <SegmentedControl
+          options={HEADING_COLLAPSE_HINT_OPTIONS}
+          value={headingCollapseHintMode}
+          onChange={(val) => updatePref('workspace', 'headingCollapseHintMode', val)}
+          layoutId={`${scopePrefix}-headingCollapseHintPill`}
+          transition={uiSpring}
+          darkMode={darkMode}
+          columns={2}
+          containerClassName={`grid grid-cols-2 p-0.5 rounded-xl w-28 shrink-0 ${
+            darkMode ? 'bg-[#131314]/80' : 'bg-black/[0.05]'
+          }`}
+          buttonClassName="py-1 px-2 rounded-lg text-[11px] font-medium text-center whitespace-nowrap transition-colors"
+          pillClassName={`rounded-lg ${
+            darkMode ? 'bg-[#A8C7FA]' : 'bg-[#0B57D0]'
+          }`}
+        />
+      ),
+    },
   ];
 }
 
@@ -479,7 +690,27 @@ export function buildWorkspaceCards(
       ),
     },
 
-    // Card 10: Key Sound ("按键音效")
+    // Card 10: Interface & Status Display ("界面与信息展示")
+    {
+      id: 'card:interface-display',
+      category: 'workspace',
+      title: '界面与信息展示',
+      subtitle: '顶栏快捷入口、状态栏与折叠提示',
+      keywords:
+        '界面 信息展示 顶栏 云同步 分屏 专注 状态栏 完整 精简 同步状态 行列 字数 阅读时间 字号 阅读进度条 标题折叠',
+      icon: <PanelTop className="w-3.5 h-3.5 text-[var(--accent-primary)]" />,
+      accentColor: 'text-[var(--accent-primary)]',
+      itemIds: INTERFACE_DISPLAY_ITEM_IDS,
+      renderCardBody: (scopePrefix, onItemContextMenu) => (
+        <div className="space-y-1">
+          {INTERFACE_DISPLAY_ITEM_IDS.map((itemId) =>
+            renderToggleItemRow(itemId, scopePrefix, onItemContextMenu)
+          )}
+        </div>
+      ),
+    },
+
+    // Card 11: Key Sound ("按键音效")
     {
       id: 'card:key-sound',
       category: 'workspace',

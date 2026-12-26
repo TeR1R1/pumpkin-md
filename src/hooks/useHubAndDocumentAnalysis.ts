@@ -117,6 +117,7 @@ export function useHubAndDocumentAnalysis({
     docLayoutHeights,
     docLayoutHeightsRef,
     currentCollapsedHeadingSet,
+    headingCollapseHintMode,
     setCollapsedHeadingsByDoc,
     updateReadingProgress,
     getLineDomElement,
@@ -858,7 +859,8 @@ export function useHubAndDocumentAnalysis({
       codeBlockIndent,
       currentCollapsedHeadingSet,
       effectiveFocusGranularity,
-      focusCursorCol0
+      focusCursorCol0,
+      headingCollapseHintMode
     );
   }, [
     currentDoc?.content,
@@ -882,6 +884,7 @@ export function useHubAndDocumentAnalysis({
     docLineIndex.lines,
     docBlockMeta,
     currentCollapsedHeadingSet,
+    headingCollapseHintMode,
     viewportLineRange.start,
     viewportLineRange.end,
     docLayoutHeights,

@@ -1137,7 +1137,7 @@ export const PinnedExplorerSidebar = React.memo(function PinnedExplorerSidebar({
                 slice={slice}
                 onTriggerFallbackImport={triggerFallbackImport}
               />
-              <div className="flex items-center gap-0.5 shrink-0 opacity-0 group-hover/sidebar:opacity-100 group-focus-within/sidebar:opacity-100 transition-opacity duration-200">
+              <div className="flex items-center gap-0.5 shrink-0">
                 <button
                   title="新建文档"
                   onClick={() => {

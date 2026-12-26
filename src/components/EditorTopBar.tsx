@@ -33,14 +33,15 @@ export const EditorTopBar = React.memo(function EditorTopBar({
     setActiveTabPath,
     isGeminiHubMode,
     setIsGeminiHubMode,
-    isDocumentEditorView,
-    editorFocused,
     readableMdMode,
     setReadableMdMode,
     expSplitView,
     setExpSplitView,
     focusMode,
     toggleFocusMode,
+    topBarShowCloudSync,
+    topBarShowSplitToggle,
+    topBarShowFocusToggle,
     darkMode,
     explorerPopoverOpen,
     setExplorerPopoverOpen,
@@ -72,31 +73,21 @@ export const EditorTopBar = React.memo(function EditorTopBar({
     pendingPermissionWorkspace,
   } = slice;
 
-  // Soften top bar into an unobtrusive whisper while actively writing in the document editor
-  // (never dims when any top-bar overlay is open, in Focus Mode hover drawer, or while hovering/focusing the header).
-  const isWritingQuiet =
-    editorFocused &&
-    isDocumentEditorView &&
-    !focusMode &&
-    !explorerPopoverOpen &&
-    !controlCenterOpen &&
-    !geminiMenuOpen &&
-    !commandPaletteOpen;
-
-  // Only surface the cloud sync pill in the top bar when there is an active or actionable sync state.
-  const showCloudSyncPill =
+  const isCloudSyncActionable =
     cloudSync.status === 'syncing' ||
     cloudSync.status === 'conflict' ||
     cloudSync.status === 'offline-pending' ||
     cloudSync.status === 'error';
 
+  // Always show cloud sync control when enabled in settings, or when there is an actionable sync state.
+  const showCloudSyncControl = topBarShowCloudSync || isCloudSyncActionable;
+  const showSplitControl = topBarShowSplitToggle || expSplitView;
+  const showFocusControl = topBarShowFocusToggle || focusMode;
+
   return (
       <header
         data-testid="editor-top-bar"
-        data-writing-quiet={isWritingQuiet ? 'true' : 'false'}
-        className={`flex items-center justify-between gap-6 px-6 pt-3 pb-2 shrink-0 ${Z_CLASS.topBar} transition-opacity duration-300 ${
-          isWritingQuiet ? 'opacity-40 hover:opacity-100 focus-within:opacity-100' : 'opacity-100'
-        }`}
+        className={`flex items-center justify-between gap-6 px-6 pt-3 pb-2 shrink-0 ${Z_CLASS.topBar}`}
       >
         {/* Zone 1: File Switcher & Seamless Sliding Tabs */}
         <div className="flex items-center gap-2 min-w-0">
@@ -429,11 +420,12 @@ export const EditorTopBar = React.memo(function EditorTopBar({
             </motion.div>
           )}
 
-          {/* On-Demand Cloud Sync Status Pill: only surfaced during active syncing, conflict, pending push, or error */}
+          {/* Cloud Sync Quick Entry & Live Status (default visible, configurable in Settings) */}
           <AnimatePresence mode="popLayout">
-            {showCloudSyncPill && (
+            {showCloudSyncControl && (
               <motion.button
                 key="topbar-cloud-sync-pill"
+                data-testid="topbar-cloud-sync-toggle"
                 layout="position"
                 initial={{ opacity: 0, scale: 0.9, x: 6 }}
                 animate={{ opacity: 1, scale: 1, x: 0 }}
@@ -453,13 +445,17 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                   void cloudSync.syncNow(false);
                 }}
                 title={
-                  cloudSync.status === 'conflict'
+                  !cloudSync.isConfigured
+                    ? '配置 WebDAV / GitHub 云端同步'
+                    : cloudSync.status === 'conflict'
                     ? `检测到 ${cloudSync.conflicts.length} 个文件冲突，点击对比处理`
                     : cloudSync.status === 'offline-pending'
                     ? `有 ${cloudSync.pendingCount} 项本地变更待推送，点击立即同步`
                     : cloudSync.status === 'error'
                     ? `同步异常：${cloudSync.lastError || '点击重试'}`
-                    : '正在执行云端增量同步'
+                    : cloudSync.status === 'syncing'
+                    ? '正在执行云端增量同步'
+                    : '点击立即执行云端增量同步'
                 }
                 className={`inline-flex items-center justify-center gap-1.5 h-8 min-w-[92px] px-3 rounded-full text-xs font-medium leading-none transition-colors duration-150 whitespace-nowrap cursor-pointer shrink-0 tabular-nums ${
                   cloudSync.status === 'syncing'
@@ -474,9 +470,17 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                     ? darkMode
                       ? 'bg-[#FDD663]/16 text-[#FDD663] hover:bg-[#FDD663]/24'
                       : 'bg-amber-100 text-amber-800 hover:bg-amber-200'
+                    : cloudSync.status === 'synced'
+                    ? darkMode
+                      ? 'text-[#81C995] hover:bg-[#81C995]/14'
+                      : 'text-emerald-700 hover:bg-emerald-100/80'
+                    : cloudSync.status === 'error'
+                    ? darkMode
+                      ? 'bg-[#F28B82]/18 text-[#F28B82] hover:bg-[#F28B82]/28'
+                      : 'bg-red-100 text-red-700 hover:bg-red-200'
                     : darkMode
-                    ? 'bg-[#F28B82]/18 text-[#F28B82] hover:bg-[#F28B82]/28'
-                    : 'bg-red-100 text-red-700 hover:bg-red-200'
+                    ? 'text-[#C4C7C5] hover:text-[#E3E3E3] hover:bg-white/[0.06]'
+                    : 'text-[#444746] hover:text-[#1F1F1F] hover:bg-black/[0.05]'
                 }`}
               >
                 <SmoothSwap swapKey={cloudSync.status} className="inline-flex items-center">
@@ -500,17 +504,21 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                     ? `冲突 (${cloudSync.conflicts.length})`
                     : cloudSync.status === 'offline-pending'
                     ? `待同步 (${cloudSync.pendingCount})`
-                    : '同步异常'}
+                    : cloudSync.status === 'synced'
+                    ? '已同步'
+                    : cloudSync.status === 'error'
+                    ? '同步异常'
+                    : '云同步'}
                 </SmoothSwap>
               </motion.button>
             )}
           </AnimatePresence>
 
-          {/* On-Demand Split Screen Indicator: only surfaced when Split View is active (toggle via Ctrl+\ or Command Palette) */}
+          {/* Split Screen Quick Toggle (default visible, configurable in Settings, shortcut Ctrl+\) */}
           <AnimatePresence mode="popLayout">
-            {expSplitView && (
+            {showSplitControl && (
               <motion.button
-                key="topbar-split-active"
+                key="topbar-split-toggle"
                 layout="position"
                 initial={{ opacity: 0, scale: 0.85 }}
                 animate={{ opacity: 1, scale: 1 }}
@@ -519,15 +527,32 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                 whileTap={{ scale: 0.92 }}
                 transition={uiSpring}
                 onClick={() => {
-                  setExpSplitView(false);
-                  showToast('已关闭分屏视图');
+                  setExpSplitView((prev) => {
+                    const next = !prev;
+                    if (next && readableMdMode) {
+                      setReadableMdMode(false);
+                    }
+                    showToast(
+                      next ? '已开启实时分屏（支持拖拽调宽与双向同步滚动）' : '已关闭分屏视图'
+                    );
+                    return next;
+                  });
                 }}
                 data-testid="topbar-split-toggle"
-                title="关闭实时分屏 (Ctrl + \)"
+                aria-label={expSplitView ? '关闭实时分屏' : '开启实时分屏'}
+                title={
+                  expSplitView
+                    ? '关闭实时分屏 (Ctrl + \\)'
+                    : '开启实时分屏（右侧实时 M 预览 / 跨文档对照，Ctrl + \\）'
+                }
                 className={`inline-flex items-center justify-center h-8 w-8 rounded-full cursor-pointer select-none transition-colors duration-150 ${
-                  darkMode
-                    ? 'bg-[#A8C7FA]/15 text-[#A8C7FA]'
-                    : 'bg-[#D3E3FD] text-[#0B57D0]'
+                  expSplitView
+                    ? darkMode
+                      ? 'bg-[#A8C7FA]/15 text-[#A8C7FA]'
+                      : 'bg-[#D3E3FD] text-[#0B57D0]'
+                    : darkMode
+                    ? 'text-[#C4C7C5] hover:text-[#E3E3E3] hover:bg-white/[0.06]'
+                    : 'text-[#444746] hover:text-[#1F1F1F] hover:bg-black/[0.05]'
                 }`}
               >
                 <Columns2 className="w-[16px] h-[16px]" />
@@ -535,11 +560,11 @@ export const EditorTopBar = React.memo(function EditorTopBar({
             )}
           </AnimatePresence>
 
-          {/* On-Demand Focus Mode Escape Toggle: only surfaced when Focus Mode is active (enter via Ctrl+Alt+F or Command Palette) */}
+          {/* Immersive Focus Mode Quick Toggle (default visible, configurable in Settings, shortcut Ctrl+Alt+F) */}
           <AnimatePresence mode="popLayout">
-            {focusMode && (
+            {showFocusControl && (
               <motion.button
-                key="topbar-focus-active"
+                key="topbar-focus-toggle"
                 layout="position"
                 initial={{ opacity: 0, scale: 0.85 }}
                 animate={{ opacity: 1, scale: 1 }}
@@ -549,11 +574,20 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                 transition={uiSpring}
                 onClick={() => toggleFocusMode()}
                 data-testid="topbar-focus-toggle"
-                title="退出沉浸专注模式 (Esc)"
+                aria-label={focusMode ? '退出沉浸专注模式' : '进入沉浸专注模式'}
+                title={
+                  focusMode
+                    ? '退出沉浸专注模式 (Esc)'
+                    : '进入沉浸专注模式（隐藏顶栏与大纲，Ctrl + Alt + F）'
+                }
                 className={`inline-flex items-center justify-center h-8 w-8 rounded-full cursor-pointer select-none transition-colors duration-150 ${
-                  darkMode
-                    ? 'bg-[#A8C7FA] text-[#062E6F]'
-                    : 'bg-[#0B57D0] text-white'
+                  focusMode
+                    ? darkMode
+                      ? 'bg-[#A8C7FA] text-[#062E6F]'
+                      : 'bg-[#0B57D0] text-white'
+                    : darkMode
+                    ? 'text-[#C4C7C5] hover:text-[#E3E3E3] hover:bg-white/[0.06]'
+                    : 'text-[#444746] hover:text-[#1F1F1F] hover:bg-black/[0.05]'
                 }`}
               >
                 <Focus className="w-[16px] h-[16px]" />
