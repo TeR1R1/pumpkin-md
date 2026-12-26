@@ -249,7 +249,7 @@ export function buildExperimentalItems({
       cardTitle: '实验选项',
       category: 'experimental',
       label: '光学液位写作目标管',
-      desc: '底部状态栏显示精密玻璃液位管，实时反馈写作目标进度',
+      desc: '平时无感隐身，不常驻状态栏；开启后可通过 Ctrl+K 或悬停底栏词数随时唤出实体玻璃试管',
       keywords: '液位 写作 目标 字数 进度 玻璃 试管 拟物 word goal vial',
       checked: expWordGoalVial,
       onToggle: () => updatePref('experimental', 'expWordGoalVial', (v) => !v),
@@ -294,7 +294,7 @@ export function buildExperimentalItems({
                   }`}
                 />
                 <p className="text-[11px] text-[var(--text-muted)]">
-                  点击状态栏玻璃管可随时自定义目标字数
+                  平时完全隐身，按 Ctrl+K 搜索「试管」或悬停底栏词数即可随时唤出把玩
                 </p>
               </div>
             </motion.div>
@@ -308,7 +308,7 @@ export function buildExperimentalItems({
       cardTitle: '实验选项',
       category: 'experimental',
       label: '光学心流计时棱镜',
-      desc: '底部状态栏显示精密光学棱镜倒计时，支持折射流光进度与净增词数统计',
+      desc: '平时无感隐身，不常驻状态栏；开启后可通过 Ctrl+K 或悬停底栏词数唤出多面体光学棱镜台',
       keywords: '棱镜 心流 计时 专注 番茄钟 倒计时 光学 拟物 focus prism timer',
       checked: expFocusPrism,
       onToggle: () => updatePref('experimental', 'expFocusPrism', (v) => !v),
@@ -353,7 +353,7 @@ export function buildExperimentalItems({
                   }`}
                 />
                 <p className="text-[11px] text-[var(--text-muted)]">
-                  点击状态栏棱镜可开始/暂停计时并查看本次净增词数
+                  按 Ctrl+K 搜索「棱镜」或悬停底栏词数随时唤出，计时中收起将在后台静默运行
                 </p>
               </div>
             </motion.div>

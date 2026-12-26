@@ -2,10 +2,12 @@ import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Check,
+  FlaskConical,
   Link2,
   Pin,
   PinOff,
   Minimize2,
+  Sparkles,
 } from 'lucide-react';
 
 import { useMotionConfig } from '../contexts/MotionConfigContext';
@@ -293,9 +295,15 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
     expWordGoalVial,
     wordGoalTarget,
     setWordGoalTarget,
+    wordGoalShowcaseOpen,
+    setWordGoalShowcaseOpen,
     expFocusPrism,
     focusPrismMinutes,
     setFocusPrismMinutes,
+    focusPrismShowcaseOpen,
+    setFocusPrismShowcaseOpen,
+    focusPrismLiveSummary,
+    setFocusPrismLiveSummary,
     expKeySound,
     keySoundVolume,
     showToast,
@@ -305,6 +313,27 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
   const [detailsExpanded, setDetailsExpanded] = React.useState(false);
 
   const showSaveAction = saveState === 'saving' || isDirty;
+  const prismActiveInBackground =
+    focusPrismLiveSummary.status === 'running' ||
+    focusPrismLiveSummary.status === 'paused';
+
+  const handleToggleWordGoalShowcase = React.useCallback(() => {
+    setFocusPrismShowcaseOpen(false);
+    setWordGoalShowcaseOpen((v) => !v);
+  }, [setFocusPrismShowcaseOpen, setWordGoalShowcaseOpen]);
+
+  const handleToggleFocusPrismShowcase = React.useCallback(() => {
+    setWordGoalShowcaseOpen(false);
+    setFocusPrismShowcaseOpen((v) => !v);
+  }, [setWordGoalShowcaseOpen, setFocusPrismShowcaseOpen]);
+
+  const handleCloseWordGoalShowcase = React.useCallback(() => {
+    setWordGoalShowcaseOpen(false);
+  }, [setWordGoalShowcaseOpen]);
+
+  const handleCloseFocusPrismShowcase = React.useCallback(() => {
+    setFocusPrismShowcaseOpen(false);
+  }, [setFocusPrismShowcaseOpen]);
 
   return (
     <>
@@ -375,6 +404,54 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
                       <span aria-hidden="true">·</span>
                       <span>{fontSize}px</span>
                     </button>
+                    {expWordGoalVial && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <button
+                          type="button"
+                          data-testid="status-summon-word-goal"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={handleToggleWordGoalShowcase}
+                          title="按需唤出写作目标实体玻璃试管"
+                          className={`inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                            wordGoalShowcaseOpen
+                              ? 'text-[var(--accent-primary)] font-medium'
+                              : 'hover:text-[var(--text-primary)]'
+                          }`}
+                        >
+                          <FlaskConical className="w-3 h-3 shrink-0" />
+                          <span>试管</span>
+                        </button>
+                      </>
+                    )}
+                    {expFocusPrism && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <button
+                          type="button"
+                          data-testid="status-summon-focus-prism"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={handleToggleFocusPrismShowcase}
+                          title={
+                            prismActiveInBackground
+                              ? `点击唤出心流专注棱镜（当前剩余 ${focusPrismLiveSummary.formattedTime}）`
+                              : '按需唤出心流专注光学棱镜'
+                          }
+                          className={`inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                            focusPrismShowcaseOpen || focusPrismLiveSummary.status === 'running'
+                              ? 'text-[var(--accent-primary)] font-medium'
+                              : 'hover:text-[var(--text-primary)]'
+                          }`}
+                        >
+                          <Sparkles className="w-3 h-3 shrink-0" />
+                          <span className="tabular-nums">
+                            {prismActiveInBackground
+                              ? `棱镜 ${focusPrismLiveSummary.formattedTime}`
+                              : '棱镜'}
+                          </span>
+                        </button>
+                      </>
+                    )}
                     <span aria-hidden="true">·</span>
                   </motion.div>
                 )}
@@ -428,52 +505,6 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
                 </span>
               </button>
 
-              <AnimatePresence initial={false}>
-                {expWordGoalVial && (
-                  <motion.div
-                    key="status-word-goal-vial"
-                    initial={{ opacity: 0, scale: 0.9, x: 4 }}
-                    animate={{ opacity: 1, scale: 1, x: 0 }}
-                    exit={{ opacity: 0, scale: 0.9, x: 4 }}
-                    transition={uiPopoverTransition}
-                    className="flex items-center gap-2"
-                  >
-                    <span aria-hidden="true">·</span>
-                    <WordGoalVial
-                      wordCount={wordCount}
-                      targetWords={wordGoalTarget}
-                      onChangeTarget={setWordGoalTarget}
-                      darkMode={darkMode}
-                      colorPreset={colorPreset}
-                    />
-                  </motion.div>
-                )}
-              </AnimatePresence>
-              <AnimatePresence initial={false}>
-                {expFocusPrism && (
-                  <motion.div
-                    key="status-focus-prism"
-                    initial={{ opacity: 0, scale: 0.9, x: 4 }}
-                    animate={{ opacity: 1, scale: 1, x: 0 }}
-                    exit={{ opacity: 0, scale: 0.9, x: 4 }}
-                    transition={uiPopoverTransition}
-                    className="flex items-center gap-2"
-                  >
-                    <span aria-hidden="true">·</span>
-                    <FocusPrismTimer
-                      wordCount={wordCount}
-                      defaultMinutes={focusPrismMinutes}
-                      onChangeMinutes={setFocusPrismMinutes}
-                      darkMode={darkMode}
-                      colorPreset={colorPreset}
-                      soundEnabled={expKeySound}
-                      soundVolume={keySoundVolume}
-                      onCompleteToast={showToast}
-                    />
-                  </motion.div>
-                )}
-              </AnimatePresence>
-
               {/* Focus Mode Escape Hatch: only surfaced when Focus Mode is active */}
               <AnimatePresence initial={false}>
                 {focusMode && (
@@ -502,6 +533,34 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
             </motion.div>
         )}
       </AnimatePresence>
+
+      {/* On-Demand Non-Persistent Desktop Optical Instruments (invisible at rest; timer persists in background when closed) */}
+      {isDocumentEditorView && hasCurrentDoc && expWordGoalVial && (
+        <WordGoalVial
+          open={wordGoalShowcaseOpen}
+          onClose={handleCloseWordGoalShowcase}
+          wordCount={wordCount}
+          targetWords={wordGoalTarget}
+          onChangeTarget={setWordGoalTarget}
+          darkMode={darkMode}
+          colorPreset={colorPreset}
+        />
+      )}
+      {isDocumentEditorView && hasCurrentDoc && expFocusPrism && (
+        <FocusPrismTimer
+          open={focusPrismShowcaseOpen}
+          onClose={handleCloseFocusPrismShowcase}
+          onStatusChange={setFocusPrismLiveSummary}
+          wordCount={wordCount}
+          defaultMinutes={focusPrismMinutes}
+          onChangeMinutes={setFocusPrismMinutes}
+          darkMode={darkMode}
+          colorPreset={colorPreset}
+          soundEnabled={expKeySound}
+          soundVolume={keySoundVolume}
+          onCompleteToast={showToast}
+        />
+      )}
 
       {/* Subtle Bottom-Edge Reading Progress Hairline (invisible at top of document) */}
       {isDocumentEditorView && hasCurrentDoc && (

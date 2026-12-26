@@ -48,9 +48,9 @@ export interface VialThemeTokens {
   tickColor: string;
   /** Center 50% graduation tick stroke color */
   tickMajorColor: string;
-  /** Fluid gradient start (left / deeper) */
+  /** Fluid gradient start (bottom / deeper) */
   liquidStart: string;
-  /** Fluid gradient end (right / luminous tip) */
+  /** Fluid gradient end (top / luminous meniscus) */
   liquidEnd: string;
   /** Bright meniscus crescent highlight at fluid front */
   meniscusGlow: string;
@@ -62,12 +62,22 @@ export interface VialThemeTokens {
   sweepColor: string;
   /** Status label accent text when goal is reached */
   reachedText: string;
+  /** Anodized brushed metal cap & base gradient stops */
+  metalStart: string;
+  metalMid: string;
+  metalEnd: string;
+  /** Left & right Fresnel glass wall refraction highlights */
+  fresnelLeft: string;
+  fresnelRight: string;
+  /** Etched graduation numeral color */
+  scaleLabel: string;
 }
 
 /**
  * Hand-tuned optical glass & liquid color tokens across all 8 built-in themes
  * (4 dark presets + 4 light presets) ensuring crisp glass reflection, visible ticks,
- * and vibrant fluid contrast against both dark (#131314) and light (#F8FAFD) canvases.
+ * brushed anodized metal caps, and vibrant fluid contrast against both dark (#131314)
+ * and light (#F8FAFD) canvases.
  */
 export const VIAL_THEME_TOKENS: Record<
   'dark' | 'light',
@@ -81,7 +91,7 @@ export const VIAL_THEME_TOKENS: Record<
       specularBottom: 'rgba(255, 255, 255, 0.03)',
       rimReflect: 'rgba(168, 199, 250, 0.24)',
       tickColor: 'rgba(227, 227, 227, 0.32)',
-      tickMajorColor: 'rgba(227, 227, 227, 0.56)',
+      tickMajorColor: 'rgba(227, 227, 227, 0.62)',
       liquidStart: '#3B6FD8',
       liquidEnd: '#A8C7FA',
       meniscusGlow: '#E8F1FF',
@@ -89,6 +99,12 @@ export const VIAL_THEME_TOKENS: Record<
       reachedEnd: '#FDD663',
       sweepColor: 'rgba(255, 244, 204, 0.9)',
       reachedText: '#FDD663',
+      metalStart: '#2B2D33',
+      metalMid: '#555A66',
+      metalEnd: '#1E2025',
+      fresnelLeft: 'rgba(218, 232, 255, 0.56)',
+      fresnelRight: 'rgba(168, 199, 250, 0.30)',
+      scaleLabel: 'rgba(227, 227, 227, 0.62)',
     },
     aurora: {
       glassBorder: 'rgba(225, 230, 227, 0.24)',
@@ -97,7 +113,7 @@ export const VIAL_THEME_TOKENS: Record<
       specularBottom: 'rgba(255, 255, 255, 0.03)',
       rimReflect: 'rgba(129, 201, 149, 0.26)',
       tickColor: 'rgba(225, 230, 227, 0.30)',
-      tickMajorColor: 'rgba(225, 230, 227, 0.54)',
+      tickMajorColor: 'rgba(225, 230, 227, 0.60)',
       liquidStart: '#2D8A68',
       liquidEnd: '#78D9EC',
       meniscusGlow: '#DCFAFF',
@@ -105,6 +121,12 @@ export const VIAL_THEME_TOKENS: Record<
       reachedEnd: '#FDD663',
       sweepColor: 'rgba(232, 255, 240, 0.88)',
       reachedText: '#81C995',
+      metalStart: '#26302D',
+      metalMid: '#4E625B',
+      metalEnd: '#1B2220',
+      fresnelLeft: 'rgba(220, 255, 244, 0.54)',
+      fresnelRight: 'rgba(129, 201, 149, 0.30)',
+      scaleLabel: 'rgba(225, 234, 230, 0.62)',
     },
     editorial: {
       glassBorder: 'rgba(234, 228, 220, 0.25)',
@@ -113,7 +135,7 @@ export const VIAL_THEME_TOKENS: Record<
       specularBottom: 'rgba(255, 255, 255, 0.03)',
       rimReflect: 'rgba(253, 214, 99, 0.24)',
       tickColor: 'rgba(234, 228, 220, 0.32)',
-      tickMajorColor: 'rgba(234, 228, 220, 0.56)',
+      tickMajorColor: 'rgba(234, 228, 220, 0.62)',
       liquidStart: '#C97B36',
       liquidEnd: '#FDD663',
       meniscusGlow: '#FFF4D2',
@@ -121,6 +143,12 @@ export const VIAL_THEME_TOKENS: Record<
       reachedEnd: '#FFE28A',
       sweepColor: 'rgba(255, 246, 214, 0.92)',
       reachedText: '#FDD663',
+      metalStart: '#332C25',
+      metalMid: '#68594A',
+      metalEnd: '#231E19',
+      fresnelLeft: 'rgba(255, 246, 224, 0.52)',
+      fresnelRight: 'rgba(253, 214, 99, 0.28)',
+      scaleLabel: 'rgba(234, 228, 220, 0.64)',
     },
     mono: {
       glassBorder: 'rgba(216, 216, 216, 0.26)',
@@ -129,7 +157,7 @@ export const VIAL_THEME_TOKENS: Record<
       specularBottom: 'rgba(255, 255, 255, 0.03)',
       rimReflect: 'rgba(255, 255, 255, 0.22)',
       tickColor: 'rgba(216, 216, 216, 0.34)',
-      tickMajorColor: 'rgba(255, 255, 255, 0.60)',
+      tickMajorColor: 'rgba(255, 255, 255, 0.64)',
       liquidStart: '#7B828E',
       liquidEnd: '#E6EAF0',
       meniscusGlow: '#FFFFFF',
@@ -137,6 +165,12 @@ export const VIAL_THEME_TOKENS: Record<
       reachedEnd: '#FFFFFF',
       sweepColor: 'rgba(255, 255, 255, 0.92)',
       reachedText: '#FFFFFF',
+      metalStart: '#2A2B2E',
+      metalMid: '#5A5D64',
+      metalEnd: '#1C1D20',
+      fresnelLeft: 'rgba(255, 255, 255, 0.56)',
+      fresnelRight: 'rgba(220, 224, 232, 0.28)',
+      scaleLabel: 'rgba(226, 226, 226, 0.64)',
     },
   },
   light: {
@@ -147,7 +181,7 @@ export const VIAL_THEME_TOKENS: Record<
       specularBottom: 'rgba(255, 255, 255, 0.08)',
       rimReflect: 'rgba(11, 87, 208, 0.18)',
       tickColor: 'rgba(15, 23, 42, 0.26)',
-      tickMajorColor: 'rgba(15, 23, 42, 0.46)',
+      tickMajorColor: 'rgba(15, 23, 42, 0.52)',
       liquidStart: '#0B57D0',
       liquidEnd: '#4B8BF5',
       meniscusGlow: '#D3E3FD',
@@ -155,6 +189,12 @@ export const VIAL_THEME_TOKENS: Record<
       reachedEnd: '#E59A1A',
       sweepColor: 'rgba(255, 250, 230, 0.92)',
       reachedText: '#B45309',
+      metalStart: '#AEB6C2',
+      metalMid: '#E4E8EE',
+      metalEnd: '#8E98A7',
+      fresnelLeft: 'rgba(255, 255, 255, 0.90)',
+      fresnelRight: 'rgba(11, 87, 208, 0.24)',
+      scaleLabel: 'rgba(15, 23, 42, 0.58)',
     },
     aurora: {
       glassBorder: 'rgba(26, 36, 33, 0.22)',
@@ -163,7 +203,7 @@ export const VIAL_THEME_TOKENS: Record<
       specularBottom: 'rgba(255, 255, 255, 0.08)',
       rimReflect: 'rgba(15, 118, 110, 0.18)',
       tickColor: 'rgba(26, 36, 33, 0.26)',
-      tickMajorColor: 'rgba(26, 36, 33, 0.46)',
+      tickMajorColor: 'rgba(26, 36, 33, 0.52)',
       liquidStart: '#0F766E',
       liquidEnd: '#14B8A6',
       meniscusGlow: '#CCFBF1',
@@ -171,6 +211,12 @@ export const VIAL_THEME_TOKENS: Record<
       reachedEnd: '#D97706',
       sweepColor: 'rgba(240, 253, 250, 0.92)',
       reachedText: '#0F766E',
+      metalStart: '#A9B9B4',
+      metalMid: '#E0ECE8',
+      metalEnd: '#869B95',
+      fresnelLeft: 'rgba(255, 255, 255, 0.90)',
+      fresnelRight: 'rgba(15, 118, 110, 0.24)',
+      scaleLabel: 'rgba(26, 36, 33, 0.58)',
     },
     editorial: {
       glassBorder: 'rgba(41, 35, 30, 0.23)',
@@ -179,7 +225,7 @@ export const VIAL_THEME_TOKENS: Record<
       specularBottom: 'rgba(255, 255, 255, 0.08)',
       rimReflect: 'rgba(180, 83, 9, 0.18)',
       tickColor: 'rgba(41, 35, 30, 0.27)',
-      tickMajorColor: 'rgba(41, 35, 30, 0.48)',
+      tickMajorColor: 'rgba(41, 35, 30, 0.54)',
       liquidStart: '#9A3412',
       liquidEnd: '#D97706',
       meniscusGlow: '#FEF3C7',
@@ -187,6 +233,12 @@ export const VIAL_THEME_TOKENS: Record<
       reachedEnd: '#F59E0B',
       sweepColor: 'rgba(255, 251, 235, 0.92)',
       reachedText: '#9A3412',
+      metalStart: '#BDB2A4',
+      metalMid: '#ECE5DC',
+      metalEnd: '#9B8F7F',
+      fresnelLeft: 'rgba(255, 253, 248, 0.88)',
+      fresnelRight: 'rgba(180, 83, 9, 0.22)',
+      scaleLabel: 'rgba(41, 35, 30, 0.60)',
     },
     mono: {
       glassBorder: 'rgba(31, 35, 40, 0.24)',
@@ -195,7 +247,7 @@ export const VIAL_THEME_TOKENS: Record<
       specularBottom: 'rgba(255, 255, 255, 0.08)',
       rimReflect: 'rgba(11, 87, 208, 0.16)',
       tickColor: 'rgba(31, 35, 40, 0.28)',
-      tickMajorColor: 'rgba(31, 35, 40, 0.50)',
+      tickMajorColor: 'rgba(31, 35, 40, 0.56)',
       liquidStart: '#1F2937',
       liquidEnd: '#4B5563',
       meniscusGlow: '#E5E7EB',
@@ -203,9 +255,170 @@ export const VIAL_THEME_TOKENS: Record<
       reachedEnd: '#3B82F6',
       sweepColor: 'rgba(255, 255, 255, 0.92)',
       reachedText: '#0B57D0',
+      metalStart: '#B0B4BA',
+      metalMid: '#E5E7EB',
+      metalEnd: '#8E939B',
+      fresnelLeft: 'rgba(255, 255, 255, 0.92)',
+      fresnelRight: 'rgba(31, 35, 40, 0.20)',
+      scaleLabel: 'rgba(31, 35, 40, 0.60)',
     },
   },
 };
+
+export interface VialBubbleSpec {
+  id: string;
+  /** Horizontal offset ratio inside inner chamber [0.12, 0.88] */
+  xRatio: number;
+  /** Bubble radius in SVG user units */
+  radius: number;
+  /** CSS animation duration in seconds */
+  durationSec: number;
+  /** Negative delay in seconds to stagger bubbles immediately on mount */
+  delaySec: number;
+  /** Peak opacity */
+  opacity: number;
+}
+
+export const VIAL_BUBBLE_SPECS: readonly VialBubbleSpec[] = [
+  { id: 'b1', xRatio: 0.22, radius: 2.3, durationSec: 3.4, delaySec: -0.6, opacity: 0.62 },
+  { id: 'b2', xRatio: 0.44, radius: 1.5, durationSec: 2.7, delaySec: -1.9, opacity: 0.54 },
+  { id: 'b3', xRatio: 0.68, radius: 2.6, durationSec: 4.1, delaySec: -2.8, opacity: 0.58 },
+  { id: 'b4', xRatio: 0.34, radius: 1.2, durationSec: 2.3, delaySec: -0.3, opacity: 0.48 },
+  { id: 'b5', xRatio: 0.78, radius: 1.8, durationSec: 3.1, delaySec: -1.4, opacity: 0.56 },
+  { id: 'b6', xRatio: 0.54, radius: 2.1, durationSec: 3.7, delaySec: -2.2, opacity: 0.60 },
+  { id: 'b7', xRatio: 0.16, radius: 1.3, durationSec: 2.9, delaySec: -1.1, opacity: 0.46 },
+  { id: 'b8', xRatio: 0.61, radius: 1.4, durationSec: 2.5, delaySec: -0.8, opacity: 0.50 },
+  { id: 'b9', xRatio: 0.83, radius: 2.0, durationSec: 3.9, delaySec: -3.1, opacity: 0.52 },
+] as const;
+
+export interface VialGraduationTick {
+  percent: number;
+  isMajor: boolean;
+  isMedium: boolean;
+  label?: string;
+}
+
+export const VIAL_GRADUATION_TICKS: readonly VialGraduationTick[] = Array.from(
+  { length: 21 },
+  (_, idx) => {
+    const percent = idx * 5;
+    const isMajor = percent % 25 === 0;
+    const isMedium = !isMajor && percent % 10 === 0;
+    return {
+      percent,
+      isMajor,
+      isMedium,
+      label: isMajor ? String(percent) : undefined,
+    };
+  }
+);
+
+export interface DualWavePathParams {
+  chamberX: number;
+  chamberY: number;
+  chamberWidth: number;
+  chamberHeight: number;
+  fillPercent: number;
+  phase: number;
+  amplitude: number;
+  tilt?: number;
+  segments?: number;
+}
+
+export interface DualWavePaths {
+  frontPath: string;
+  backPath: string;
+  meniscusPath: string;
+  surfaceY: number;
+  liquidHeight: number;
+}
+
+/**
+ * Generates SVG path data for a physical dual-layer sine-wave liquid surface
+ * inside a vertical laboratory glass tube, plus a luminous meniscus curve.
+ */
+export function buildDualWavePaths({
+  chamberX,
+  chamberY,
+  chamberWidth,
+  chamberHeight,
+  fillPercent,
+  phase,
+  amplitude,
+  tilt = 0,
+  segments = 16,
+}: DualWavePathParams): DualWavePaths {
+  const clampedFill = Number.isFinite(fillPercent)
+    ? Math.max(0, Math.min(100, fillPercent))
+    : 0;
+  const bottomY = chamberY + chamberHeight;
+  const rawHeight = (clampedFill / 100) * chamberHeight;
+  const liquidHeight =
+    clampedFill <= 0 ? 0 : Math.max(6, Math.min(chamberHeight, rawHeight));
+  const surfaceY = bottomY - liquidHeight;
+
+  if (liquidHeight <= 0) {
+    return {
+      frontPath: '',
+      backPath: '',
+      meniscusPath: '',
+      surfaceY: bottomY,
+      liquidHeight: 0,
+    };
+  }
+
+  const safeAmp = Number.isFinite(amplitude)
+    ? Math.max(0, Math.min(8, amplitude))
+    : 0;
+  const safeTilt = Number.isFinite(tilt) ? Math.max(-6, Math.min(6, tilt)) : 0;
+  const steps = Math.max(4, Math.floor(segments));
+
+  const frontPoints: Array<{ x: number; y: number }> = [];
+  const backPoints: Array<{ x: number; y: number }> = [];
+
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const x = chamberX + t * chamberWidth;
+    const centered = t - 0.5;
+    // Capillary concave meniscus curves slightly upward at the glass walls
+    const capillaryLift = -Math.pow(centered * 2, 4) * 1.6;
+    const tiltOffset = centered * safeTilt;
+    const frontWave =
+      Math.sin(t * Math.PI * 2 + phase) * safeAmp +
+      Math.sin(t * Math.PI * 4 - phase * 0.7) * (safeAmp * 0.25);
+    const backWave =
+      Math.sin(t * Math.PI * 2 - phase * 1.15 + 1.4) * (safeAmp * 0.82);
+
+    const fy = Math.max(
+      chamberY - 2,
+      Math.min(bottomY - 2, surfaceY + frontWave + tiltOffset + capillaryLift)
+    );
+    const by = Math.max(
+      chamberY - 2,
+      Math.min(bottomY - 2, surfaceY + backWave - tiltOffset * 0.45 + capillaryLift * 0.7)
+    );
+
+    frontPoints.push({ x, y: fy });
+    backPoints.push({ x, y: by });
+  }
+
+  const toLineSegment = (pts: Array<{ x: number; y: number }>) =>
+    pts
+      .map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x.toFixed(2)} ${p.y.toFixed(2)}`)
+      .join(' ');
+
+  const meniscusPath = toLineSegment(frontPoints);
+  const frontPath = `${meniscusPath} L ${(chamberX + chamberWidth).toFixed(2)} ${(bottomY + 2).toFixed(2)} L ${chamberX.toFixed(2)} ${(bottomY + 2).toFixed(2)} Z`;
+  const backPath = `${toLineSegment(backPoints)} L ${(chamberX + chamberWidth).toFixed(2)} ${(bottomY + 2).toFixed(2)} L ${chamberX.toFixed(2)} ${(bottomY + 2).toFixed(2)} Z`;
+
+  return {
+    frontPath,
+    backPath,
+    meniscusPath,
+    surfaceY,
+    liquidHeight,
+  };
+}
 
 export function getVialThemeTokens(
   darkMode: boolean,
