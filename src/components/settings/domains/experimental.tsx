@@ -2,6 +2,7 @@ import { motion, AnimatePresence, type Transition } from 'motion/react';
 import { Sparkles } from 'lucide-react';
 import type { FocusGranularity } from '../../../types/editor';
 import { WORD_GOAL_PRESETS } from '../../../utils/focusAndGoalHelpers';
+import { FOCUS_PRISM_PRESETS } from '../../../utils/focusPrismHelpers';
 import { SegmentedControl, SegmentedOption } from '../SegmentedControl';
 import {
   ExperimentalPrefs,
@@ -28,6 +29,12 @@ const WORD_GOAL_PRESET_OPTIONS: readonly SegmentedOption<number>[] =
     label: String(target),
   }));
 
+const FOCUS_PRISM_PRESET_OPTIONS: readonly SegmentedOption<number>[] =
+  FOCUS_PRISM_PRESETS.map((minutes) => ({
+    value: minutes,
+    label: `${minutes}m`,
+  }));
+
 const SENTENCE_FOCUS_GRANULARITY_OPTIONS: readonly SegmentedOption<FocusGranularity>[] = [
   { value: 'line', label: '行' },
   { value: 'sentence', label: '句' },
@@ -38,6 +45,7 @@ const EXPERIMENTAL_ITEM_IDS = [
   'item:push-anim',
   'item:split-view',
   'item:word-goal-vial',
+  'item:focus-prism',
   'item:sentence-focus',
 ];
 
@@ -65,6 +73,8 @@ export function buildExperimentalItems({
     expSplitView,
     expWordGoalVial,
     wordGoalTarget,
+    expFocusPrism,
+    focusPrismMinutes,
     expSentenceFocus,
     sentenceFocusGranularity,
   } = experimental;
@@ -279,6 +289,65 @@ export function buildExperimentalItems({
       ),
     },
     {
+      id: 'item:focus-prism',
+      cardId: 'card:experimental-lab',
+      cardTitle: '实验选项',
+      category: 'experimental',
+      label: '光学心流计时棱镜',
+      desc: '底部状态栏显示精密光学棱镜倒计时，支持折射流光进度与净增词数统计',
+      keywords: '棱镜 心流 计时 专注 番茄钟 倒计时 光学 拟物 focus prism timer',
+      checked: expFocusPrism,
+      onToggle: () => updatePref('experimental', 'expFocusPrism', (v) => !v),
+      renderExtra: (scopePrefix: string) => (
+        <AnimatePresence initial={false}>
+          {expFocusPrism && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={uiSpring}
+              className="overflow-hidden"
+            >
+              <div
+                className={`p-2 rounded-xl space-y-1.5 mt-1.5 ${
+                  darkMode ? 'bg-[#131314]/75' : 'bg-black/[0.04]'
+                }`}
+              >
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-[var(--text-muted)]">默认专注时长</span>
+                  <span className="font-editorial-mono tabular-nums text-[var(--text-secondary)]">
+                    {focusPrismMinutes} 分钟
+                  </span>
+                </div>
+                <SegmentedControl
+                  options={FOCUS_PRISM_PRESET_OPTIONS}
+                  value={focusPrismMinutes}
+                  onChange={(val) =>
+                    updatePref('experimental', 'focusPrismMinutes', val)
+                  }
+                  layoutId={`${scopePrefix}-focusPrismMinutesPill`}
+                  transition={uiSpring}
+                  darkMode={darkMode}
+                  columns={4}
+                  containerClassName={`grid grid-cols-4 p-0.5 rounded-xl w-full ${
+                    darkMode ? 'bg-black/40' : 'bg-black/[0.05]'
+                  }`}
+                  buttonClassName="py-1 rounded-lg text-[11px] font-editorial-mono tabular-nums text-center"
+                  activeTextClassName={darkMode ? 'text-[#2D0946]' : 'text-white'}
+                  pillClassName={`rounded-lg ${
+                    darkMode ? 'bg-[#D7AEFB]' : 'bg-[#0B57D0]'
+                  }`}
+                />
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  点击状态栏棱镜可开始/暂停计时并查看本次净增词数
+                </p>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      ),
+    },
+    {
       id: 'item:sentence-focus',
       cardId: 'card:experimental-lab',
       cardTitle: '实验选项',
@@ -352,7 +421,7 @@ export function buildExperimentalCards(
       title: '实验选项',
       subtitle: '拟物焦点、聚光与对照视图',
       keywords:
-        '实验 撑开 顶开 文字 动画 双栏 对照 参考 液位 写作 目标 聚光 句子 段落 split view push vial sentence focus experimental',
+        '实验 撑开 顶开 文字 动画 双栏 对照 参考 液位 写作 目标 棱镜 心流 计时 专注 聚光 句子 段落 split view push vial prism timer sentence focus experimental',
       icon: <Sparkles className="w-3.5 h-3.5 text-[var(--accent-purple)]" />,
       accentColor: 'text-[var(--accent-purple)]',
       isExperimental: true,

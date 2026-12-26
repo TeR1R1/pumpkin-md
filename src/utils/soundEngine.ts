@@ -242,3 +242,42 @@ export function playKeySound(
     // ignore audio context restrictions
   }
 }
+
+/**
+ * Plays a gentle, non-intrusive two-note optical prism chime when a focus timer completes.
+ */
+export function playPrismCompleteChime(volume = 1.0) {
+  try {
+    const audio = getAudioContext();
+    if (!audio) return;
+    scheduleAudioIdleSuspend();
+    const { ctx, destination } = audio;
+
+    const now = ctx.currentTime;
+    const vol = Math.max(0.05, Math.min(1.5, volume)) * 0.14;
+    const notes = [
+      { freq: 523.25, delay: 0, duration: 0.42 }, // C5
+      { freq: 659.25, delay: 0.14, duration: 0.58 }, // E5
+    ];
+
+    for (const note of notes) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const start = now + note.delay;
+
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(note.freq, start);
+
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.linearRampToValueAtTime(vol, start + 0.018);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + note.duration);
+
+      osc.connect(gain);
+      gain.connect(destination);
+      osc.start(start);
+      osc.stop(start + note.duration + 0.02);
+    }
+  } catch {
+    // ignore audio context restrictions
+  }
+}

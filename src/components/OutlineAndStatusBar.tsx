@@ -13,6 +13,7 @@ import { useMotionConfig } from '../contexts/MotionConfigContext';
 import { getSurfaceClass, SURFACE_VAR_CLASSES } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
 import { WordGoalVial } from './WordGoalVial';
+import { FocusPrismTimer } from './FocusPrismTimer';
 import type {
   OutlineSlice,
   StatusBarSlice,
@@ -285,6 +286,12 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
     expWordGoalVial,
     wordGoalTarget,
     setWordGoalTarget,
+    expFocusPrism,
+    focusPrismMinutes,
+    setFocusPrismMinutes,
+    expKeySound,
+    keySoundVolume,
+    showToast,
   } = slice;
 
   return (
@@ -344,6 +351,21 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
                     onChangeTarget={setWordGoalTarget}
                     darkMode={darkMode}
                     colorPreset={colorPreset}
+                  />
+                </>
+              )}
+              {expFocusPrism && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <FocusPrismTimer
+                    wordCount={wordCount}
+                    defaultMinutes={focusPrismMinutes}
+                    onChangeMinutes={setFocusPrismMinutes}
+                    darkMode={darkMode}
+                    colorPreset={colorPreset}
+                    soundEnabled={expKeySound}
+                    soundVolume={keySoundVolume}
+                    onCompleteToast={showToast}
                   />
                 </>
               )}

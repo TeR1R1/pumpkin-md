@@ -1,0 +1,307 @@
+import type { ColorPresetId } from '../types/editor';
+
+export const FOCUS_PRISM_PRESETS = [15, 25, 45, 60] as const;
+export type FocusPrismPresetMinutes = (typeof FOCUS_PRISM_PRESETS)[number];
+
+export const DEFAULT_FOCUS_PRISM_MINUTES = 25;
+export const MIN_FOCUS_PRISM_MINUTES = 1;
+export const MAX_FOCUS_PRISM_MINUTES = 180;
+
+export interface PrismThemeTokens {
+  /** Outer beveled optical prism edge stroke */
+  glassBorder: string;
+  /** Internal crystal chamber backdrop */
+  cavityBg: string;
+  /** Diagonal beveled facet highlight fill */
+  facetHighlight: string;
+  /** Top specular bevel gradient stops */
+  specularTop: string;
+  specularBottom: string;
+  /** Lower refractive rim bounce stroke */
+  rimReflect: string;
+  /** Subtle internal prism facet ridge stroke */
+  facetRidge: string;
+  /** 3-stop refracted spectrum progress light band */
+  beamStart: string;
+  beamMid: string;
+  beamEnd: string;
+  /** Luminous leading-edge refractive dispersion glow */
+  beamGlow: string;
+  /** Soft breathing aura color while timer is actively running */
+  pulseAura: string;
+  /** 3-stop warm gold / emerald completion luster gradient */
+  completedStart: string;
+  completedMid: string;
+  completedEnd: string;
+  /** One-shot completion optical light-sweep shimmer */
+  sweepColor: string;
+  /** WCAG AA accent readout text while running */
+  activeText: string;
+  /** WCAG AA warm gold / emerald readout text when completed */
+  completedText: string;
+  /** Session net word delta pill background */
+  badgeBg: string;
+  /** Session net word delta pill text (WCAG AA) */
+  badgeText: string;
+}
+
+/**
+ * Hand-tuned optical prism refraction & glass bevel tokens across all 8 built-in themes
+ * (4 dark presets + 4 light presets), ensuring crisp crystal facets, smooth spectrum
+ * dispersion, and WCAG AA contrast for all timer readouts and session badges.
+ */
+export const PRISM_THEME_TOKENS: Record<
+  'dark' | 'light',
+  Record<ColorPresetId, PrismThemeTokens>
+> = {
+  dark: {
+    aistudio: {
+      glassBorder: 'rgba(227, 227, 227, 0.26)',
+      cavityBg: 'rgba(10, 11, 15, 0.78)',
+      facetHighlight: 'rgba(255, 255, 255, 0.14)',
+      specularTop: 'rgba(255, 255, 255, 0.46)',
+      specularBottom: 'rgba(255, 255, 255, 0.03)',
+      rimReflect: 'rgba(168, 199, 250, 0.28)',
+      facetRidge: 'rgba(227, 227, 227, 0.22)',
+      beamStart: '#4F7DF0',
+      beamMid: '#78D9EC',
+      beamEnd: '#D7AEFB',
+      beamGlow: '#EDF4FF',
+      pulseAura: 'rgba(168, 199, 250, 0.45)',
+      completedStart: '#D49B2A',
+      completedMid: '#FDD663',
+      completedEnd: '#81C995',
+      sweepColor: 'rgba(255, 246, 212, 0.92)',
+      activeText: '#A8C7FA',
+      completedText: '#FDD663',
+      badgeBg: 'rgba(168, 199, 250, 0.16)',
+      badgeText: '#D3E3FD',
+    },
+    aurora: {
+      glassBorder: 'rgba(225, 232, 229, 0.26)',
+      cavityBg: 'rgba(8, 14, 12, 0.78)',
+      facetHighlight: 'rgba(230, 255, 245, 0.14)',
+      specularTop: 'rgba(240, 255, 248, 0.44)',
+      specularBottom: 'rgba(255, 255, 255, 0.03)',
+      rimReflect: 'rgba(129, 201, 149, 0.28)',
+      facetRidge: 'rgba(225, 232, 229, 0.22)',
+      beamStart: '#2D8A68',
+      beamMid: '#78D9EC',
+      beamEnd: '#A8E6CF',
+      beamGlow: '#E0FFF7',
+      pulseAura: 'rgba(120, 217, 236, 0.45)',
+      completedStart: '#3DA368',
+      completedMid: '#81C995',
+      completedEnd: '#FDD663',
+      sweepColor: 'rgba(232, 255, 242, 0.90)',
+      activeText: '#78D9EC',
+      completedText: '#81C995',
+      badgeBg: 'rgba(129, 201, 149, 0.18)',
+      badgeText: '#C9F2D4',
+    },
+    editorial: {
+      glassBorder: 'rgba(234, 228, 220, 0.26)',
+      cavityBg: 'rgba(16, 13, 10, 0.78)',
+      facetHighlight: 'rgba(255, 246, 228, 0.14)',
+      specularTop: 'rgba(255, 248, 234, 0.42)',
+      specularBottom: 'rgba(255, 255, 255, 0.03)',
+      rimReflect: 'rgba(253, 214, 99, 0.26)',
+      facetRidge: 'rgba(234, 228, 220, 0.22)',
+      beamStart: '#C97B36',
+      beamMid: '#F5B952',
+      beamEnd: '#FDD663',
+      beamGlow: '#FFF5D6',
+      pulseAura: 'rgba(253, 214, 99, 0.42)',
+      completedStart: '#D4942A',
+      completedMid: '#FDD663',
+      completedEnd: '#FFE89E',
+      sweepColor: 'rgba(255, 248, 218, 0.92)',
+      activeText: '#FDD663',
+      completedText: '#FFE28A',
+      badgeBg: 'rgba(253, 214, 99, 0.16)',
+      badgeText: '#FDE7A2',
+    },
+    mono: {
+      glassBorder: 'rgba(220, 220, 222, 0.28)',
+      cavityBg: 'rgba(10, 10, 12, 0.80)',
+      facetHighlight: 'rgba(255, 255, 255, 0.15)',
+      specularTop: 'rgba(255, 255, 255, 0.46)',
+      specularBottom: 'rgba(255, 255, 255, 0.03)',
+      rimReflect: 'rgba(255, 255, 255, 0.24)',
+      facetRidge: 'rgba(220, 220, 222, 0.24)',
+      beamStart: '#7B828E',
+      beamMid: '#C2C8D1',
+      beamEnd: '#F2F4F8',
+      beamGlow: '#FFFFFF',
+      pulseAura: 'rgba(230, 234, 240, 0.42)',
+      completedStart: '#A8C7FA',
+      completedMid: '#E8EEF6',
+      completedEnd: '#FFFFFF',
+      sweepColor: 'rgba(255, 255, 255, 0.94)',
+      activeText: '#E6EAF0',
+      completedText: '#FFFFFF',
+      badgeBg: 'rgba(255, 255, 255, 0.12)',
+      badgeText: '#F2F4F8',
+    },
+  },
+  light: {
+    aistudio: {
+      glassBorder: 'rgba(15, 23, 42, 0.24)',
+      cavityBg: 'rgba(15, 23, 42, 0.07)',
+      facetHighlight: 'rgba(255, 255, 255, 0.56)',
+      specularTop: 'rgba(255, 255, 255, 0.90)',
+      specularBottom: 'rgba(255, 255, 255, 0.10)',
+      rimReflect: 'rgba(11, 87, 208, 0.20)',
+      facetRidge: 'rgba(15, 23, 42, 0.18)',
+      beamStart: '#0B57D0',
+      beamMid: '#0284C7',
+      beamEnd: '#7E22CE',
+      beamGlow: '#D3E3FD',
+      pulseAura: 'rgba(11, 87, 208, 0.34)',
+      completedStart: '#B45309',
+      completedMid: '#D97706',
+      completedEnd: '#15803D',
+      sweepColor: 'rgba(255, 250, 230, 0.94)',
+      activeText: '#0B57D0',
+      completedText: '#B45309',
+      badgeBg: 'rgba(11, 87, 208, 0.10)',
+      badgeText: '#0B57D0',
+    },
+    aurora: {
+      glassBorder: 'rgba(26, 36, 33, 0.24)',
+      cavityBg: 'rgba(15, 118, 110, 0.08)',
+      facetHighlight: 'rgba(255, 255, 255, 0.56)',
+      specularTop: 'rgba(255, 255, 255, 0.90)',
+      specularBottom: 'rgba(255, 255, 255, 0.10)',
+      rimReflect: 'rgba(15, 118, 110, 0.20)',
+      facetRidge: 'rgba(26, 36, 33, 0.18)',
+      beamStart: '#0F766E',
+      beamMid: '#0D9488',
+      beamEnd: '#0284C7',
+      beamGlow: '#CCFBF1',
+      pulseAura: 'rgba(15, 118, 110, 0.34)',
+      completedStart: '#15803D',
+      completedMid: '#0F766E',
+      completedEnd: '#B45309',
+      sweepColor: 'rgba(240, 253, 250, 0.94)',
+      activeText: '#0F766E',
+      completedText: '#15803D',
+      badgeBg: 'rgba(15, 118, 110, 0.11)',
+      badgeText: '#0F766E',
+    },
+    editorial: {
+      glassBorder: 'rgba(41, 35, 30, 0.25)',
+      cavityBg: 'rgba(154, 52, 18, 0.07)',
+      facetHighlight: 'rgba(255, 255, 255, 0.52)',
+      specularTop: 'rgba(255, 255, 255, 0.88)',
+      specularBottom: 'rgba(255, 255, 255, 0.10)',
+      rimReflect: 'rgba(180, 83, 9, 0.20)',
+      facetRidge: 'rgba(41, 35, 30, 0.18)',
+      beamStart: '#9A3412',
+      beamMid: '#C2410C',
+      beamEnd: '#D97706',
+      beamGlow: '#FEF3C7',
+      pulseAura: 'rgba(180, 83, 9, 0.34)',
+      completedStart: '#9A3412',
+      completedMid: '#B45309',
+      completedEnd: '#D97706',
+      sweepColor: 'rgba(255, 251, 235, 0.94)',
+      activeText: '#9A3412',
+      completedText: '#B45309',
+      badgeBg: 'rgba(154, 52, 18, 0.10)',
+      badgeText: '#9A3412',
+    },
+    mono: {
+      glassBorder: 'rgba(31, 35, 40, 0.26)',
+      cavityBg: 'rgba(31, 35, 40, 0.08)',
+      facetHighlight: 'rgba(255, 255, 255, 0.58)',
+      specularTop: 'rgba(255, 255, 255, 0.92)',
+      specularBottom: 'rgba(255, 255, 255, 0.10)',
+      rimReflect: 'rgba(11, 87, 208, 0.18)',
+      facetRidge: 'rgba(31, 35, 40, 0.20)',
+      beamStart: '#1F2937',
+      beamMid: '#374151',
+      beamEnd: '#6B7280',
+      beamGlow: '#E5E7EB',
+      pulseAura: 'rgba(31, 41, 55, 0.30)',
+      completedStart: '#0B57D0',
+      completedMid: '#1D4ED8',
+      completedEnd: '#15803D',
+      sweepColor: 'rgba(255, 255, 255, 0.94)',
+      activeText: '#1F2937',
+      completedText: '#0B57D0',
+      badgeBg: 'rgba(31, 41, 55, 0.09)',
+      badgeText: '#1F2937',
+    },
+  },
+};
+
+export function getPrismThemeTokens(
+  darkMode: boolean,
+  colorPreset: ColorPresetId
+): PrismThemeTokens {
+  const modeMap = darkMode ? PRISM_THEME_TOKENS.dark : PRISM_THEME_TOKENS.light;
+  return modeMap[colorPreset] ?? modeMap.aistudio;
+}
+
+/**
+ * Normalizes a raw focus duration value (in minutes) into [MIN_FOCUS_PRISM_MINUTES, MAX_FOCUS_PRISM_MINUTES].
+ * Falls back to DEFAULT_FOCUS_PRISM_MINUTES (25) when invalid or non-positive.
+ */
+export function normalizeFocusPrismMinutes(val: unknown): number {
+  const n = typeof val === 'number' ? val : Number(val);
+  if (!Number.isFinite(n) || n <= 0) {
+    return DEFAULT_FOCUS_PRISM_MINUTES;
+  }
+  return Math.max(
+    MIN_FOCUS_PRISM_MINUTES,
+    Math.min(MAX_FOCUS_PRISM_MINUTES, Math.round(n))
+  );
+}
+
+/**
+ * Formats a countdown duration in seconds as zero-padded `MM:SS` (e.g. `25:00`, `04:09`, `00:00`).
+ * Clamps negative, NaN, or non-finite inputs safely to `00:00`.
+ */
+export function formatCountdown(remainingSeconds: number): string {
+  const safeSeconds =
+    Number.isFinite(remainingSeconds) && remainingSeconds > 0
+      ? Math.floor(remainingSeconds)
+      : 0;
+  const mins = Math.floor(safeSeconds / 60);
+  const secs = safeSeconds % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+/**
+ * Computes clamped optical prism progress ratio in `[0, 1]`.
+ * Returns `0` when `totalSeconds <= 0` or inputs are non-finite.
+ */
+export function computePrismProgress(
+  elapsedSeconds: number,
+  totalSeconds: number
+): number {
+  if (!Number.isFinite(totalSeconds) || totalSeconds <= 0) {
+    return 0;
+  }
+  if (!Number.isFinite(elapsedSeconds) || elapsedSeconds <= 0) {
+    return 0;
+  }
+  const ratio = elapsedSeconds / totalSeconds;
+  return Math.max(0, Math.min(1, Number(ratio.toFixed(6))));
+}
+
+/**
+ * Computes non-negative net word delta written during a focus session.
+ * Protects against negative counts when text is deleted below the baseline.
+ */
+export function computeSessionWordDelta(
+  currentWords: number,
+  baselineWords: number
+): number {
+  const safeCurrent =
+    Number.isFinite(currentWords) && currentWords > 0 ? Math.floor(currentWords) : 0;
+  const safeBaseline =
+    Number.isFinite(baselineWords) && baselineWords > 0 ? Math.floor(baselineWords) : 0;
+  return Math.max(0, safeCurrent - safeBaseline);
+}
