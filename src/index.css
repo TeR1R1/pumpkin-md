@@ -438,10 +438,18 @@
   .md-heading-hash,
   .md-task-svg-wrap,
   .editor-custom-caret.is-smooth,
+  .editor-custom-caret.is-far-jump,
+  .editor-custom-caret.is-smooth.is-far-jump,
+  .editor-selection-rect,
   .md-focus-sentence-active,
   .md-focus-sentence-dim {
     transition: none !important;
   }
+  .editor-custom-caret.is-composing {
+    animation: none !important;
+    opacity: 1 !important;
+  }
+  .editor-caret-trail-ghost,
   .vial-meniscus-pulse,
   .vial-goal-sweep,
   .prism-running-pulse,
@@ -595,16 +603,38 @@
   font-weight: 500;
 }
 
-/* Custom Visual Caret Blink, Smooth Glide & Beacon Pulse Animation */
+/* Custom Visual Caret Sinusoidal Breathing, Smooth Glide, Far-Jump Convergence, IME Lock & Comet Trail */
 @keyframes editorCaretBlink {
-  0%, 48% {
+  0%, 100% {
     opacity: 1;
   }
-  54%, 94% {
-    opacity: 0.08;
+  30%, 70% {
+    opacity: 0.85;
+  }
+  50% {
+    opacity: 0.16;
+  }
+}
+
+@keyframes editorCaretComposingPulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.82;
+  }
+}
+
+@keyframes editorCaretTrailFade {
+  0% {
+    opacity: var(--trail-opacity, 0.56);
+    transform: translate3d(var(--trail-tx, 0px), var(--trail-ty, 0px), 0)
+      scale(var(--trail-sx, 1), var(--trail-sy, 1));
   }
   100% {
-    opacity: 1;
+    opacity: 0;
+    transform: translate3d(var(--trail-tx, 0px), var(--trail-ty, 0px), 0)
+      scale(calc(var(--trail-sx, 1) * 0.72), calc(var(--trail-sy, 1) * 0.65));
   }
 }
 
@@ -619,11 +649,20 @@
   }
 }
 
+.editor-selection-rect {
+  transition: opacity 110ms ease-out;
+  will-change: opacity;
+}
+
 .editor-custom-caret {
-  animation: editorCaretBlink 1.08s infinite;
+  animation: editorCaretBlink 1.16s ease-in-out infinite;
   pointer-events: none;
   user-select: none;
   will-change: transform, opacity;
+}
+
+.editor-custom-caret.is-composing {
+  animation: editorCaretComposingPulse 1.6s ease-in-out infinite;
 }
 
 .editor-custom-caret.is-moving {
@@ -637,6 +676,21 @@
     width 72ms cubic-bezier(0.22, 1, 0.36, 1),
     height 72ms cubic-bezier(0.22, 1, 0.36, 1),
     opacity 72ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.editor-custom-caret.is-far-jump,
+.editor-custom-caret.is-smooth.is-far-jump {
+  transition:
+    transform 28ms cubic-bezier(0.2, 0, 0, 1),
+    width 28ms cubic-bezier(0.2, 0, 0, 1),
+    height 28ms cubic-bezier(0.2, 0, 0, 1),
+    opacity 28ms ease-out;
+}
+
+.editor-caret-trail-ghost {
+  transform-origin: center center;
+  will-change: transform, opacity;
+  animation: editorCaretTrailFade 180ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .editor-caret-beacon-ring {

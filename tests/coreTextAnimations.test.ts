@@ -20,6 +20,15 @@ import { computeEnterDeltaLines } from '../src/hooks/editorKeyHandlers/enterAndL
 import { DEFAULT_AUTO_PAIR_RULES } from '../src/utils/textHelpers';
 import type { PushActionSnapshot } from '../src/types/editor';
 import { getActivePalette } from '../src/theme';
+import { CustomCaretOverlay } from '../src/components/CustomCaretOverlay';
+import {
+  CARET_IDLE_DEBOUNCE_MS,
+  CARET_TRAIL_CLEANUP_MS,
+  CARET_TRAIL_FADE_MS,
+  isCaretFarJumpMove,
+  scheduleCaretIdleReset,
+  shouldPreserveSelectionOverlay,
+} from '../src/utils/caretMotionHelpers';
 
 interface PushAnchorInfo {
   hasChildren: boolean;
@@ -669,5 +678,157 @@ describe('sentence spotlight key stability, swap-lines, and multi-line Enter del
     assert.equal(rOrdered.pushAction?.type, 'vertical-lines');
     assert.equal(rOrdered.pushAction?.subKind, 'delete');
     assert.equal(rOrdered.pushAction?.linesAdded, -1);
+  });
+});
+
+describe('caret sinusoidal breathing, comet trail fade, far-jump, IME lock & context-menu selection preservation', () => {
+  const indexCssSrc = fs.readFileSync(path.resolve('src/index.css'), 'utf8');
+  const metricsSrc = fs.readFileSync(
+    path.resolve('src/hooks/useDualLayerMetrics.ts'),
+    'utf8'
+  );
+  const commandsSrc = fs.readFileSync(
+    path.resolve('src/hooks/useEditorCommands.ts'),
+    'utf8'
+  );
+  const hubAnalysisSrc = fs.readFileSync(
+    path.resolve('src/hooks/useHubAndDocumentAnalysis.ts'),
+    'utf8'
+  );
+
+  it('uses soft sinusoidal editorCaretBlink, compositor-only trail fade, far-jump, IME composing lock, and selection rect opacity transition in CSS', () => {
+    const blinkMatch = indexCssSrc.match(/@keyframes\s+editorCaretBlink\s*\{[\s\S]*?\n\}/);
+    assert.ok(blinkMatch, '@keyframes editorCaretBlink must exist');
+    const blinkBlock = blinkMatch[0];
+    assert.match(blinkBlock, /0%,\s*100%\s*\{[\s\S]*?opacity:\s*1/);
+    assert.match(blinkBlock, /30%,\s*70%\s*\{[\s\S]*?opacity:\s*0\.85/);
+    assert.match(blinkBlock, /50%\s*\{[\s\S]*?opacity:\s*0\.16/);
+    assert.doesNotMatch(blinkBlock, /48%/);
+    assert.match(indexCssSrc, /\.editor-custom-caret\s*\{[\s\S]*?editorCaretBlink\s+1\.16s\s+ease-in-out\s+infinite/);
+
+    const trailMatch = indexCssSrc.match(/@keyframes\s+editorCaretTrailFade\s*\{[\s\S]*?\n\}/);
+    assert.ok(trailMatch, '@keyframes editorCaretTrailFade must exist');
+    assert.match(trailMatch[0], /--trail-opacity/);
+    assert.match(trailMatch[0], /--trail-tx/);
+    assert.match(trailMatch[0], /--trail-ty/);
+    assert.match(trailMatch[0], /--trail-sx/);
+    assert.match(trailMatch[0], /--trail-sy/);
+    assert.match(trailMatch[0], /opacity:\s*0/);
+    assert.doesNotMatch(trailMatch[0], /filter\s*:/);
+
+    assert.match(
+      indexCssSrc,
+      /\.editor-caret-trail-ghost\s*\{[\s\S]*?editorCaretTrailFade\s+180ms[\s\S]*?forwards/
+    );
+    assert.match(
+      indexCssSrc,
+      /\.editor-custom-caret\.is-far-jump[\s\S]*?transform\s+28ms/
+    );
+    assert.match(
+      indexCssSrc,
+      /\.editor-custom-caret\.is-composing\s*\{[\s\S]*?editorCaretComposingPulse/
+    );
+    assert.match(
+      indexCssSrc,
+      /\.editor-selection-rect\s*\{[\s\S]*?opacity\s+110ms\s+ease-out/
+    );
+  });
+
+  it('unifies caret idle debounce to 280ms and removes duplicated 540ms timers in metrics & commands hooks', async () => {
+    assert.equal(CARET_IDLE_DEBOUNCE_MS, 280);
+    assert.equal(CARET_TRAIL_FADE_MS, 180);
+    assert.equal(CARET_TRAIL_CLEANUP_MS, 200);
+    assert.ok(CARET_TRAIL_CLEANUP_MS >= CARET_TRAIL_FADE_MS);
+
+    assert.match(metricsSrc, /scheduleCaretIdleReset\(/);
+    assert.match(commandsSrc, /scheduleCaretIdleReset\(/);
+    assert.doesNotMatch(metricsSrc, /setIsCaretMoving\(false\);\s*\},\s*540\)/);
+    assert.doesNotMatch(commandsSrc, /setIsCaretMoving\(false\);\s*\},\s*540\)/);
+    assert.match(metricsSrc, /CARET_TRAIL_CLEANUP_MS/);
+
+    const states: boolean[] = [];
+    const timerRef: { current: number | null } = { current: null };
+    scheduleCaretIdleReset(timerRef, (v) => states.push(v), 25);
+    assert.deepEqual(states, [true]);
+    assert.notEqual(timerRef.current, null);
+
+    // Re-scheduling cancels the previous timer before it fires
+    scheduleCaretIdleReset(timerRef, (v) => states.push(v), 25);
+    await new Promise((r) => setTimeout(r, 45));
+    assert.deepEqual(states, [true, true, false]);
+    assert.equal(timerRef.current, null);
+  });
+
+  it('classifies far-jump moves accurately and preserves selection overlay when context menu is open', () => {
+    // Typing events never trigger far-jump convergence
+    assert.equal(isCaretFarJumpMove(1, 10, 400, true), false);
+    // Short/nearby clicks stay on 72ms smooth glide
+    assert.equal(isCaretFarJumpMove(2, 4, 80, false), false);
+    // >= 4 line jump or >= 220px jump triggers crisp far-jump convergence
+    assert.equal(isCaretFarJumpMove(1, 5, 100, false), true);
+    assert.equal(isCaretFarJumpMove(3, 3, 220, false), true);
+
+    // Selection overlay stays alive when focused OR context menu is open
+    assert.equal(shouldPreserveSelectionOverlay(true, false), true);
+    assert.equal(shouldPreserveSelectionOverlay(false, true), true);
+    assert.equal(shouldPreserveSelectionOverlay(false, false), false);
+
+    // Source guard in useHubAndDocumentAnalysis.ts
+    assert.match(hubAnalysisSrc, /const hasContextMenu = Boolean\(contextMenu\);/);
+    assert.match(
+      hubAnalysisSrc,
+      /shouldPreserveSelectionOverlay\(editorFocused,\s*hasContextMenu\)/
+    );
+  });
+
+  it('renders CustomCaretOverlay with trail fade custom props, .is-far-jump, .is-composing, and context-menu .editor-selection-rect', async () => {
+    const { renderToStaticMarkup } = await import('react-dom/server');
+
+    const baseProps = {
+      editorFocused: true,
+      hasContextMenu: false,
+      selectionStart: 5,
+      selectionEnd: 5,
+      visualSelectionRects: [],
+      visualCaretRect: { left: 120, top: 64, height: 24, charWidth: 10 },
+      caretBeaconPulses: [],
+      caretTrail: [{ id: 1, left: 80, top: 64, height: 24, width: 2.5 }],
+      darkMode: true,
+      expCaretBeacon: true,
+      expCaretTrail: true,
+      expSmoothCaret: true,
+      caretStyle: 'bar' as const,
+      isCaretMoving: false,
+      isCaretFarJump: true,
+      isComposing: true,
+    };
+
+    const activeHtml = renderToStaticMarkup(
+      React.createElement(CustomCaretOverlay, baseProps)
+    );
+    assert.match(activeHtml, /editor-caret-trail-ghost/);
+    assert.match(activeHtml, /--trail-tx:80px/);
+    assert.match(activeHtml, /--trail-ty:64px/);
+    assert.match(activeHtml, /--trail-sx:/);
+    assert.match(activeHtml, /--trail-sy:/);
+    assert.match(activeHtml, /--trail-opacity:/);
+    assert.match(activeHtml, /is-composing/);
+    // Both spotlight halo and main caret receive .is-far-jump
+    const farJumpMatches = activeHtml.match(/is-far-jump/g) || [];
+    assert.equal(farJumpMatches.length, 2);
+
+    // Context-menu open while blurred: keeps selection rects with .editor-selection-rect, hides caret
+    const contextMenuHtml = renderToStaticMarkup(
+      React.createElement(CustomCaretOverlay, {
+        ...baseProps,
+        editorFocused: false,
+        hasContextMenu: true,
+        selectionStart: 0,
+        selectionEnd: 10,
+        visualSelectionRects: [{ left: 32, top: 24, width: 120, height: 24 }],
+      })
+    );
+    assert.match(contextMenuHtml, /editor-selection-rect/);
+    assert.doesNotMatch(contextMenuHtml, /editor-custom-caret/);
   });
 });

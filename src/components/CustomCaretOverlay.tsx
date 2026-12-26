@@ -45,7 +45,17 @@ export interface CustomCaretOverlayProps {
   expSmoothCaret: boolean;
   caretStyle: CaretStyleId;
   isCaretMoving: boolean;
+  isCaretFarJump?: boolean;
+  isComposing?: boolean;
 }
+
+type TrailGhostCSSProperties = React.CSSProperties & {
+  '--trail-tx': string;
+  '--trail-ty': string;
+  '--trail-sx': string;
+  '--trail-sy': string;
+  '--trail-opacity': string;
+};
 
 /**
  * O(1) Zero-Drift Visual Caret, Comet Trail, Beacon Spotlight & Full Selection Overlay.
@@ -66,6 +76,8 @@ export const CustomCaretOverlay = React.memo(function CustomCaretOverlay({
   expSmoothCaret,
   caretStyle,
   isCaretMoving,
+  isCaretFarJump = false,
+  isComposing = false,
 }: CustomCaretOverlayProps) {
   if (!(editorFocused || hasContextMenu)) {
     return null;
@@ -86,8 +98,9 @@ export const CustomCaretOverlay = React.memo(function CustomCaretOverlay({
             transform: `translate3d(${sr.left}px, ${sr.top}px, 0)`,
             width: `${sr.width}px`,
             height: `${sr.height}px`,
+            opacity: editorFocused ? 1 : 0.88,
           }}
-          className={`absolute rounded-[3px] ${
+          className={`editor-selection-rect absolute rounded-[3px] ${
             darkMode ? 'bg-[#A8C7FA]/25' : 'bg-[#0B57D0]/20'
           }`}
         />
@@ -112,7 +125,7 @@ export const CustomCaretOverlay = React.memo(function CustomCaretOverlay({
               }}
               className={`absolute pointer-events-none rounded-full ${
                 expSmoothCaret ? 'editor-custom-caret is-smooth is-moving' : ''
-              }`}
+              } ${expSmoothCaret && isCaretFarJump ? 'is-far-jump' : ''}`}
             />
           )}
 
@@ -143,23 +156,26 @@ export const CustomCaretOverlay = React.memo(function CustomCaretOverlay({
               const ratio = (idx + 1) / (caretTrail.length + 1);
               const scaleX = Number((0.72 + ratio * 0.28).toFixed(3));
               const scaleY = Number((0.55 + ratio * 0.45).toFixed(3));
+              const initialOpacity = Number((ratio * ratio * 0.56).toFixed(3));
+              const trailStyle: TrailGhostCSSProperties = {
+                left: 0,
+                top: 0,
+                '--trail-tx': `${pt.left}px`,
+                '--trail-ty': `${pt.top}px`,
+                '--trail-sx': String(scaleX),
+                '--trail-sy': String(scaleY),
+                '--trail-opacity': String(initialOpacity),
+                width: `${Math.max(2.6, pt.width)}px`,
+                height: `${pt.height}px`,
+                background: darkMode
+                  ? 'radial-gradient(ellipse at center, rgba(215, 174, 251, 0.92) 0%, rgba(168, 199, 250, 0.52) 56%, rgba(215, 174, 251, 0) 100%)'
+                  : 'radial-gradient(ellipse at center, rgba(11, 87, 208, 0.85) 0%, rgba(11, 87, 208, 0.4) 56%, rgba(11, 87, 208, 0) 100%)',
+              };
               return (
                 <div
                   key={pt.id}
-                  style={{
-                    left: 0,
-                    top: 0,
-                    transform: `translate3d(${pt.left}px, ${pt.top}px, 0) scale(${scaleX}, ${scaleY})`,
-                    transformOrigin: 'center center',
-                    width: `${Math.max(2.6, pt.width)}px`,
-                    height: `${pt.height}px`,
-                    opacity: Number((ratio * ratio * 0.56).toFixed(3)),
-                    background: darkMode
-                      ? 'radial-gradient(ellipse at center, rgba(215, 174, 251, 0.92) 0%, rgba(168, 199, 250, 0.52) 56%, rgba(215, 174, 251, 0) 100%)'
-                      : 'radial-gradient(ellipse at center, rgba(11, 87, 208, 0.85) 0%, rgba(11, 87, 208, 0.4) 56%, rgba(11, 87, 208, 0) 100%)',
-                    willChange: 'transform, opacity',
-                  }}
-                  className="absolute rounded-full pointer-events-none"
+                  style={trailStyle}
+                  className="editor-caret-trail-ghost absolute rounded-full pointer-events-none"
                 />
               );
             })}
@@ -214,7 +230,9 @@ export const CustomCaretOverlay = React.memo(function CustomCaretOverlay({
                 ? 'rounded-[4px]'
                 : 'rounded-full'
             } ${isCaretMoving ? 'is-moving' : ''} ${
-              expSmoothCaret ? 'is-smooth' : ''
+              isComposing ? 'is-composing' : ''
+            } ${expSmoothCaret ? 'is-smooth' : ''} ${
+              expSmoothCaret && isCaretFarJump ? 'is-far-jump' : ''
             }`}
           />
         </>

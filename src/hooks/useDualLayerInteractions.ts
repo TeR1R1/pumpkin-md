@@ -126,6 +126,7 @@ export function useDualLayerInteractions({
     selectionScrollRestoreTimerRef,
     lastMetricsTicketRef,
     isComposingRef,
+    setIsComposing,
     preCompositionValueRef,
     compositionSessionRef,
     imeAnchorRectRef,
@@ -956,6 +957,7 @@ export function useDualLayerInteractions({
     (e: React.CompositionEvent<HTMLTextAreaElement>) => {
       const ta = e.currentTarget;
       isComposingRef.current = true;
+      setIsComposing(true);
       const baseContent = currentDoc?.content ?? virtualTaRef.current.value;
       const repStart = virtualTaRef.current.start;
       const repEnd = virtualTaRef.current.end;
@@ -980,6 +982,7 @@ export function useDualLayerInteractions({
       const finalChunk = NATIVE_TA_VALUE?.get ? NATIVE_TA_VALUE.get.call(ta) : '';
       const sess = compositionSessionRef.current;
       isComposingRef.current = false;
+      setIsComposing(false);
       compositionSessionRef.current = null;
       imeAnchorRectRef.current = null;
 

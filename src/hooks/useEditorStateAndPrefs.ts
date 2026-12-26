@@ -759,6 +759,8 @@ export function useEditorStateAndPrefs() {
     charWidth: number;
   } | null>(null);
   const [isCaretMoving, setIsCaretMoving] = useState<boolean>(false);
+  const [isCaretFarJump, setIsCaretFarJump] = useState<boolean>(false);
+  const [isComposing, setIsComposing] = useState<boolean>(false);
   const [caretTrail, setCaretTrail] = useState<
     { id: number; left: number; top: number; height: number; width: number }[]
   >([]);
@@ -870,6 +872,7 @@ export function useEditorStateAndPrefs() {
   });
   const desiredCaretXRef = useRef<number | null>(null);
   const caretMoveTimerRef = useRef<number | null>(null);
+  const caretFarJumpTimerRef = useRef<number | null>(null);
   const lastCaretPosRef = useRef<{
     left: number;
     top: number;
@@ -2448,6 +2451,10 @@ export function useEditorStateAndPrefs() {
     setVisualCaretRect,
     isCaretMoving,
     setIsCaretMoving,
+    isCaretFarJump,
+    setIsCaretFarJump,
+    isComposing,
+    setIsComposing,
     caretTrail,
     setCaretTrail,
     caretBeaconPulses,
@@ -2513,6 +2520,7 @@ export function useEditorStateAndPrefs() {
     virtualTaRef,
     desiredCaretXRef,
     caretMoveTimerRef,
+    caretFarJumpTimerRef,
     lastCaretPosRef,
     trailIdCounterRef,
     isDraggingTabRef,
