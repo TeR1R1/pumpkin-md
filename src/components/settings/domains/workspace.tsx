@@ -47,6 +47,11 @@ const HEADING_COLLAPSE_HINT_OPTIONS: readonly SegmentedOption<HeadingCollapseHin
   { value: 'hover', label: '悬停' },
 ];
 
+const TAB_SIZE_OPTIONS: readonly SegmentedOption<number>[] = [
+  { value: 2, label: '2 空格' },
+  { value: 4, label: '4 空格' },
+];
+
 const STATUS_BAR_ITEM_META: readonly {
   key:
     | 'statusBarShowSaveState'
@@ -80,6 +85,8 @@ const CORE_WORKSPACE_ITEM_IDS = [
   'item:outline-rail',
   'item:zen-width',
   'item:line-numbers',
+  'item:word-wrap',
+  'item:tab-size',
   'item:auto-pair',
   'item:dark-mode',
 ];
@@ -112,6 +119,8 @@ export function buildWorkspaceItems({
     showOutlineRail,
     zenWidth,
     showLineNumbers,
+    wordWrap,
+    tabSize,
     autoPair,
     autoPairRules,
     expKeySound,
@@ -212,6 +221,46 @@ export function buildWorkspaceItems({
       keywords: '行号 line numbers',
       checked: showLineNumbers,
       onToggle: () => updatePref('workspace', 'showLineNumbers', (v) => !v),
+    },
+    {
+      id: 'item:word-wrap',
+      cardId: 'card:core-workspace',
+      cardTitle: '阅读与视图',
+      category: 'workspace',
+      label: '自动换行',
+      desc: '超出编辑区宽度时自动折行显示长段落',
+      keywords: '自动换行 折行 换行 长行 word wrap soft wrap',
+      checked: wordWrap,
+      onToggle: () => updatePref('workspace', 'wordWrap', (v) => !v),
+    },
+    {
+      id: 'item:tab-size',
+      cardId: 'card:core-workspace',
+      cardTitle: '阅读与视图',
+      category: 'workspace',
+      label: '缩进宽度',
+      desc: 'Tab 键与列表层级缩进的空格数量',
+      keywords: '缩进 宽度 空格 制表符 tab size indent 2 4',
+      checked: tabSize === 4,
+      onToggle: () => updatePref('workspace', 'tabSize', (v) => (v === 4 ? 2 : 4)),
+      renderControl: (scopePrefix: string) => (
+        <SegmentedControl
+          options={TAB_SIZE_OPTIONS}
+          value={tabSize}
+          onChange={(val) => updatePref('workspace', 'tabSize', val)}
+          layoutId={`${scopePrefix}-tabSizePill`}
+          transition={uiSpring}
+          darkMode={darkMode}
+          columns={2}
+          containerClassName={`grid grid-cols-2 p-0.5 rounded-xl w-32 shrink-0 ${
+            darkMode ? 'bg-[#131314]/80' : 'bg-black/[0.05]'
+          }`}
+          buttonClassName="py-1 px-2 rounded-lg text-[11px] font-editorial-mono font-medium text-center whitespace-nowrap transition-colors"
+          pillClassName={`rounded-lg ${
+            darkMode ? 'bg-[#A8C7FA]' : 'bg-[#0B57D0]'
+          }`}
+        />
+      ),
     },
     {
       id: 'item:auto-pair',
@@ -676,8 +725,8 @@ export function buildWorkspaceCards(
       id: 'card:core-workspace',
       category: 'workspace',
       title: '阅读与视图',
-      subtitle: '渲染、滚动、大纲与配对',
-      keywords: '即时渲染 打字机 专注 大纲 页宽 行号 自动配对 深色外观',
+      subtitle: '渲染、滚动、换行与缩进',
+      keywords: '即时渲染 打字机 专注 大纲 页宽 行号 自动换行 折行 缩进宽度 空格 自动配对 深色外观 word wrap tab size',
       icon: <LayoutTemplate className="w-3.5 h-3.5 text-[var(--accent-warning)]" />,
       accentColor: 'text-[var(--accent-warning)]',
       itemIds: CORE_WORKSPACE_ITEM_IDS,

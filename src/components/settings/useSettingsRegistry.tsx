@@ -126,7 +126,6 @@ export function useSettingsRegistry(
       ...buildTypographyCards({ typography, darkMode, uiSpring, updatePref }),
       ...buildAppearanceCards({
         appearance,
-        codeBlockLineHeight: typography.codeBlockLineHeight,
         activePalette,
         uiSpring,
         updatePref,
