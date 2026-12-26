@@ -564,7 +564,7 @@ export function renderRichLiveMarkdown(
           >
             {codeLines.map((cl, cIdx) => (
               <div key={`${key}-cl-${cIdx}`} className="min-h-[1.4em]">
-                {renderCodeBlockLineTokens(cl, palette, `${key}-cl-${cIdx}`)}
+                {renderCodeBlockLineTokens(cl, palette, `${key}-cl-${cIdx}`, undefined, -1, lang)}
               </div>
             ))}
           </pre>

@@ -308,14 +308,16 @@ export function isSafeImageUrl(rawUrl: string): boolean {
   return true;
 }
 
-export function resolveSafeImageUrl(rawUrl: string, currentDocPath?: string): string | null {
+export function resolveRelativeWorkspacePath(
+  rawUrl: string,
+  currentDocPath?: string
+): string | null {
   const url = (rawUrl || '').trim();
   if (!isSafeImageUrl(url)) return null;
   if (/^https?:\/\//i.test(url)) {
-    return url;
+    return null;
   }
 
-  // Resolve relative to currentDocPath directory under workspace
   let resolvedPath = url;
   if (!url.startsWith('/')) {
     const baseDir = currentDocPath
@@ -333,6 +335,18 @@ export function resolveSafeImageUrl(rawUrl: string, currentDocPath?: string): st
     }
     resolvedPath = `/${normalized.join('/')}`;
   }
+  return resolvedPath;
+}
+
+export function resolveSafeImageUrl(rawUrl: string, currentDocPath?: string): string | null {
+  const url = (rawUrl || '').trim();
+  if (!isSafeImageUrl(url)) return null;
+  if (/^https?:\/\//i.test(url)) {
+    return url;
+  }
+
+  const resolvedPath = resolveRelativeWorkspacePath(url, currentDocPath);
+  if (!resolvedPath) return null;
 
   return `/api/fs/asset?path=${encodeURIComponent(resolvedPath)}`;
 }

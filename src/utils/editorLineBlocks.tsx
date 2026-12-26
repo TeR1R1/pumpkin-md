@@ -47,7 +47,8 @@ export interface EditorLineRenderCallbacks {
     palette: SemanticPalette,
     keyPrefix: string,
     highlightWord?: string,
-    pushAnchorCol?: number
+    pushAnchorCol?: number,
+    lang?: string
   ) => React.ReactNode;
   highlightPlain: (
     segment: string,
@@ -65,6 +66,7 @@ export interface EditorLineVisualParams {
   palette: SemanticPalette;
   highlightWord?: string;
   codeLineRole: 'start' | 'inner' | 'end' | null;
+  codeFenceLang?: string;
   quoteLineRole: 'single' | 'start' | 'middle' | 'end' | null;
   quoteBlockStyle: QuoteBlockStyleId;
   calloutMeta?: CalloutLineMeta | null;
@@ -82,8 +84,17 @@ function computeBodyAnchor(effectiveAnchorCol: number, prefixLength: number): nu
 }
 
 function renderCodeLineVisual(params: EditorLineVisualParams): React.ReactNode {
-  const { line, keyPrefix, isLineActive, palette, highlightWord, codeLineRole, effectiveAnchorCol, callbacks } =
-    params;
+  const {
+    line,
+    keyPrefix,
+    isLineActive,
+    palette,
+    highlightWord,
+    codeLineRole,
+    codeFenceLang,
+    effectiveAnchorCol,
+    callbacks,
+  } = params;
 
   if (codeLineRole === 'start' || codeLineRole === 'end') {
     return (
@@ -100,7 +111,14 @@ function renderCodeLineVisual(params: EditorLineVisualParams): React.ReactNode {
 
   return (
     <span style={{ color: palette.text }}>
-      {callbacks.renderCodeLine(line, palette, keyPrefix, highlightWord, effectiveAnchorCol)}
+      {callbacks.renderCodeLine(
+        line,
+        palette,
+        keyPrefix,
+        highlightWord,
+        effectiveAnchorCol,
+        codeFenceLang
+      )}
     </span>
   );
 }

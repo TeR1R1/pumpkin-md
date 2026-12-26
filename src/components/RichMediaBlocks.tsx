@@ -15,9 +15,14 @@ import {
 } from '../utils/katexLoader';
 import {
   isSafeImageUrl,
+  resolveRelativeWorkspacePath,
   resolveSafeImageUrl,
   type LineRichPreviewItem,
 } from '../utils/richBlockHelpers';
+import {
+  getActiveAssetWorkspaceKind,
+  resolveWorkspaceAssetUrl,
+} from '../workspace/assetUrlRegistry';
 import { getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
 
@@ -162,13 +167,35 @@ export const SafeImagePreview = React.memo(function SafeImagePreview({
 }) {
   const [failed, setFailed] = useState(false);
   const safe = isSafeImageUrl(rawUrl);
-  const resolvedSrc = safe ? resolveSafeImageUrl(rawUrl, docPath) : null;
+  const relativeVirtualPath = safe ? resolveRelativeWorkspacePath(rawUrl, docPath) : null;
+  const syncResolvedSrc = safe ? resolveSafeImageUrl(rawUrl, docPath) : null;
+  const isNonServerRelative =
+    Boolean(relativeVirtualPath) && getActiveAssetWorkspaceKind() !== 'server';
+  const [asyncResolvedSrc, setAsyncResolvedSrc] = useState<string | null>(null);
 
   useEffect(() => {
     setFailed(false);
-  }, [rawUrl, docPath]);
+    if (!isNonServerRelative || !relativeVirtualPath) {
+      setAsyncResolvedSrc(null);
+      return;
+    }
+    let cancelled = false;
+    void resolveWorkspaceAssetUrl(relativeVirtualPath).then((url) => {
+      if (cancelled) return;
+      if (url) {
+        setAsyncResolvedSrc(url);
+      } else {
+        setFailed(true);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [rawUrl, docPath, isNonServerRelative, relativeVirtualPath]);
 
-  if (!safe || !resolvedSrc) {
+  const resolvedSrc = isNonServerRelative ? asyncResolvedSrc : syncResolvedSrc;
+
+  if (!safe || (!isNonServerRelative && !resolvedSrc)) {
     return (
       <span
         data-unsafe-image-blocked="true"
@@ -202,16 +229,30 @@ export const SafeImagePreview = React.memo(function SafeImagePreview({
     );
   }
 
+  if (isNonServerRelative && !resolvedSrc) {
+    return (
+      <span
+        className={`inline-flex items-center gap-2 px-3 py-2 my-1.5 rounded-2xl text-xs border ${
+          darkMode
+            ? 'bg-[#1E1F20] border-white/[0.08] text-[#8E918F]'
+            : 'bg-white border-black/[0.08] text-[#747775]'
+        }`}
+      >
+        <span>正在加载工作区图片…</span>
+      </span>
+    );
+  }
+
   return (
     <span className={`group relative inline-block ${compact ? 'my-1' : 'my-2.5'} max-w-full align-middle`}>
       <img
-        src={resolvedSrc}
+        src={resolvedSrc ?? ''}
         alt={alt}
         loading="lazy"
         onError={() => setFailed(true)}
         onClick={(e) => {
           e.stopPropagation();
-          onOpenLightbox?.({ src: resolvedSrc, rawUrl, alt });
+          if (resolvedSrc) onOpenLightbox?.({ src: resolvedSrc, rawUrl, alt });
         }}
         className={`rounded-2xl border object-contain cursor-zoom-in transition-transform duration-150 ${
           compact ? 'max-h-36 max-w-xs' : 'max-h-[420px] max-w-full'
@@ -221,7 +262,7 @@ export const SafeImagePreview = React.memo(function SafeImagePreview({
             : 'border-black/[0.08] bg-white/80'
         }`}
       />
-      {onOpenLightbox && (
+      {onOpenLightbox && resolvedSrc && (
         <button
           type="button"
           onClick={(e) => {

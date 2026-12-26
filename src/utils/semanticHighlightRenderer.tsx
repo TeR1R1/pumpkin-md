@@ -37,6 +37,11 @@ import {
   type CalloutLineMeta,
   type HeadingSectionRange,
 } from './richBlockHelpers';
+import {
+  getCodeTokenColor,
+  normalizeCodeLanguage,
+  tokenizeCodeLine,
+} from './codeSyntaxTokenizer';
 
 const CODE_TOKEN_PATTERN =
   /([├└│─┌┐┘┤┬┴┼▶▼→←]+|──+>|->|=>)|([\w\u4e00-\u9fa5'.-]+\/)|(\b[\w-]+\.(?:tsx|ts|jsx|js|css|json|md|txt|html)\b)|("[^"\n]*"|'[^'\n]*'|`[^`\n]*`|“[^”\n]*”|「[^」\n]*」|『[^』\n]*』)|(【[^】\n]*】|\[[^\]\n]*\])|(（[^）\n]*）|\([^)\n]*\))|(\b(?:export|import|from|function|return|const|let|var|interface|type|async|await|if|else|true|false|null|undefined)\b)|(\b\d+(?:\.\d+)?%?\b)/;
@@ -142,9 +147,41 @@ export function renderCodeBlockLineTokens(
   palette: SemanticPalette,
   keyPrefix: string,
   highlightWord?: string,
-  pushAnchorCol = -1
+  pushAnchorCol = -1,
+  lang?: string
 ): React.ReactNode {
   if (!line) return null;
+
+  const normalizedLang = normalizeCodeLanguage(lang);
+  if (normalizedLang !== 'plain') {
+    const tokens = tokenizeCodeLine(line, normalizedLang);
+    let offset = 0;
+    let remAnchor = pushAnchorCol;
+    return tokens.map((tok, idx) => {
+      const start = offset;
+      const end = start + tok.text.length;
+      offset = end;
+      const tokAnchor = remAnchor >= start && remAnchor <= end ? remAnchor - start : -1;
+      if (tokAnchor !== -1) remAnchor = -1;
+      const k = `${keyPrefix}-lang-${idx}`;
+      const content = highlightWordInPlainSegment(
+        tok.text,
+        tok.type === 'plain' || tok.type === 'string' || tok.type === 'comment'
+          ? highlightWord
+          : undefined,
+        k,
+        tokAnchor
+      );
+      if (tok.type === 'plain') {
+        return <React.Fragment key={k}>{content}</React.Fragment>;
+      }
+      return (
+        <span key={k} style={{ color: getCodeTokenColor(tok.type, palette) }}>
+          {content}
+        </span>
+      );
+    });
+  }
 
   // Check if line has a trailing comment (# ... or // ...)
   const commentMatch = line.match(/^(.*?)(\s+(?:#|\/\/)\s*.*)$/);
@@ -799,6 +836,7 @@ const MemoizedEditorLine = React.memo(
       palette,
       highlightWord,
       codeLineRole,
+      codeFenceLang: currentFenceLang,
       quoteLineRole,
       quoteBlockStyle,
       calloutMeta,

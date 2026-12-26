@@ -33,11 +33,19 @@ export interface StoredVirtualFile {
   size: number;
 }
 
+export interface StoredVirtualAsset {
+  blob: Blob;
+  mimeType: string;
+  mtimeMs: number;
+  size: number;
+}
+
 export interface StoredVirtualWorkspaceRecord {
   id: string;
   name: string;
   rootPath: string;
   files: Record<string, StoredVirtualFile>;
+  assets?: Record<string, StoredVirtualAsset>;
   folders: string[];
   lastOpenedAt: number;
 }

@@ -172,6 +172,9 @@ export function useAppSlices(domains: AppDomainBundle) {
       handleDuplicateFile: (
         ...args: Parameters<FileTreeOperationsState['handleDuplicateFile']>
       ) => latestRef.current.fileTreeOps.handleDuplicateFile(...args),
+      handleImportExternalFiles: (
+        ...args: Parameters<FileTreeOperationsState['handleImportExternalFiles']>
+      ) => latestRef.current.fileTreeOps.handleImportExternalFiles(...args),
       switchToServerWorkspace: (
         ...args: Parameters<WorkspaceSyncState['switchToServerWorkspace']>
       ) => latestRef.current.workspaceSync.switchToServerWorkspace(...args),
@@ -739,6 +742,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       handleDeleteNode: actions.handleDeleteNode,
       handleMoveNode: actions.handleMoveNode,
       handleDuplicateFile: actions.handleDuplicateFile,
+      handleImportExternalFiles: actions.handleImportExternalFiles,
       setExpSplitView: editorState.setExpSplitView,
       setSplitViewPath: editorState.setSplitViewPath,
       cloudSync: workspaceSync.cloudSync,

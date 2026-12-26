@@ -35,6 +35,7 @@ import {
   saveActiveWorkspaceId,
   saveFsDirectoryHandle,
   saveRecentWorkspaces,
+  setActiveAssetProvider,
   triggerBlobDownload,
   upsertRecentWorkspace,
 } from '../workspace';
@@ -124,6 +125,10 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
   const pollInFlightRef = useRef<boolean>(false);
   const errorToastCooldownRef = useRef<Map<string, number>>(new Map());
   const pollWarnCooldownRef = useRef<number>(0);
+
+  useEffect(() => {
+    setActiveAssetProvider(workspaceProviderRef.current);
+  }, [activeWorkspace.id, workspaceProviderRef]);
 
   // Snapshot the currently mounted scroll container's scrollTop for the active document before any tab/page switch or auto-save
   const snapshotCurrentDocScroll = useCallback(() => {

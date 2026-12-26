@@ -4,6 +4,8 @@ import {
   FsaDirectoryHandle,
   FsaFileHandle,
   FsaPermissionState,
+  WorkspaceBinaryWriteOptions,
+  WorkspaceBinaryWriteResult,
   WorkspaceChangeEvent,
   WorkspaceDescriptor,
   WorkspaceFileReadResult,
@@ -11,6 +13,7 @@ import {
   WorkspaceProvider,
   WorkspaceProviderError,
   WorkspaceTreeResult,
+  appendCollisionSuffix,
   isIgnoredEntryName,
   isSupportedTextFileName,
   normalizeVirtualPath,
@@ -49,6 +52,7 @@ export async function requestDirectoryReadWritePermission(
 export class LocalFsWorkspaceProvider implements WorkspaceProvider {
   readonly descriptor: WorkspaceDescriptor;
   readonly rootHandle: FsaDirectoryHandle;
+  private assetUrlCache = new Map<string, { url: string; mtimeMs: number; size: number }>();
 
   constructor(handle: FsaDirectoryHandle, workspaceId?: string) {
     const rootName = handle.name || 'Local Folder';
@@ -314,6 +318,93 @@ export class LocalFsWorkspaceProvider implements WorkspaceProvider {
     const segments = this.getRelativeSegments(targetPath);
     const { parent, leafName } = await this.resolveParentDir(segments, false);
     await parent.removeEntry(leafName, { recursive: true });
+    const norm = normalizeVirtualPath(targetPath);
+    for (const [key, cached] of this.assetUrlCache.entries()) {
+      if (key === norm || key.startsWith(`${norm}/`)) {
+        URL.revokeObjectURL(cached.url);
+        this.assetUrlCache.delete(key);
+      }
+    }
+  }
+
+  async writeBinaryAsset(
+    assetPath: string,
+    data: Blob | Uint8Array,
+    options?: WorkspaceBinaryWriteOptions
+  ): Promise<WorkspaceBinaryWriteResult> {
+    await this.ensurePermission();
+    let finalPath = normalizeVirtualPath(assetPath);
+    let segments = this.getRelativeSegments(finalPath);
+    let { parent, leafName } = await this.resolveParentDir(segments, true);
+
+    if (options?.avoidCollision) {
+      let suffix = 0;
+      while (suffix < 1000 && (await this.entryExists(parent, leafName))) {
+        suffix += 1;
+        finalPath = appendCollisionSuffix(normalizeVirtualPath(assetPath), suffix);
+        segments = this.getRelativeSegments(finalPath);
+        ({ parent, leafName } = await this.resolveParentDir(segments, true));
+      }
+    }
+
+    const fileHandle = await parent.getFileHandle(leafName, { create: true });
+    const writable = await fileHandle.createWritable();
+    try {
+      const payload: Blob | ArrayBuffer =
+        data instanceof Uint8Array
+          ? data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer
+          : data;
+      await writable.write(payload);
+      await writable.close();
+    } catch (err) {
+      try {
+        await writable.close();
+      } catch {
+        // ignore close error after write failure
+      }
+      throw new WorkspaceProviderError(
+        err instanceof Error ? err.message : '写入本地图片资源失败',
+        'IO_ERROR'
+      );
+    }
+
+    const updatedFile = await fileHandle.getFile();
+    const prev = this.assetUrlCache.get(finalPath);
+    if (prev) URL.revokeObjectURL(prev.url);
+    const previewUrl = URL.createObjectURL(updatedFile);
+    this.assetUrlCache.set(finalPath, {
+      url: previewUrl,
+      mtimeMs: updatedFile.lastModified || Date.now(),
+      size: updatedFile.size,
+    });
+
+    return {
+      path: finalPath,
+      mtimeMs: updatedFile.lastModified || Date.now(),
+      size: updatedFile.size,
+      previewUrl,
+    };
+  }
+
+  async resolveAssetUrl(assetPath: string): Promise<string | null> {
+    try {
+      await this.ensurePermission();
+      const norm = normalizeVirtualPath(assetPath);
+      const segments = this.getRelativeSegments(norm);
+      const { parent, leafName } = await this.resolveParentDir(segments, false);
+      const fileHandle = await parent.getFileHandle(leafName);
+      const file = await fileHandle.getFile();
+      const cached = this.assetUrlCache.get(norm);
+      if (cached && cached.mtimeMs === file.lastModified && cached.size === file.size) {
+        return cached.url;
+      }
+      if (cached) URL.revokeObjectURL(cached.url);
+      const url = URL.createObjectURL(file);
+      this.assetUrlCache.set(norm, { url, mtimeMs: file.lastModified, size: file.size });
+      return url;
+    } catch {
+      return null;
+    }
   }
 
   subscribeChanges(_handler: (event: WorkspaceChangeEvent) => void): () => void {

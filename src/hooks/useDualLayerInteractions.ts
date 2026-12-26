@@ -10,6 +10,11 @@ import {
   convertChinesePunctuationToEnglish,
   evaluateInlineMathExpression,
 } from '../utils/textHelpers';
+import {
+  MAX_ASSET_FILE_BYTES,
+  WorkspaceProviderError,
+  buildTimestampedImageFilename,
+} from '../workspace';
 
 const NATIVE_TA_VALUE =
   typeof HTMLTextAreaElement !== 'undefined'
@@ -118,13 +123,15 @@ export function useDualLayerInteractions({
     saveDocScrollPosition,
     lastPushActionRef,
     pendingTypingCaretSyncRef,
+    activeWorkspace,
+    workspaceProviderRef,
     activeWorkspaceIdRef,
     localStorageDebounceTimerRef,
     hubTabRef,
     tabsRef,
   } = editorState;
 
-  const { showToast, saveFileToDisk } = workspaceSync;
+  const { showToast, saveFileToDisk, fetchTree } = workspaceSync;
 
   const {
     getSelectionBoundingBox,
@@ -530,10 +537,97 @@ export function useDualLayerInteractions({
     [updateCursorAndSelectionMetrics]
   );
 
-  // Paste Handler (Supports both Smart Paste & Standard Paste into our O(1) virtual proxy <textarea>)
+  // Paste Handler (Supports Clipboard Image Paste, Smart Paste & Standard Paste into our O(1) virtual proxy <textarea>)
   const handleEditorPaste = useCallback(
     (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
       if (!currentDoc) return;
+
+      // 1. Prioritize clipboard image/* items (screenshots / copied images)
+      let imageFile: File | null = null;
+      const clipboardItems = e.clipboardData?.items;
+      if (clipboardItems && clipboardItems.length > 0) {
+        for (let i = 0; i < clipboardItems.length; i++) {
+          const item = clipboardItems[i];
+          if (item.kind === 'file' && item.type.startsWith('image/')) {
+            const f = item.getAsFile();
+            if (f) {
+              imageFile = f;
+              break;
+            }
+          }
+        }
+      }
+      if (!imageFile && e.clipboardData?.files && e.clipboardData.files.length > 0) {
+        for (let i = 0; i < e.clipboardData.files.length; i++) {
+          const f = e.clipboardData.files[i];
+          if (f.type.startsWith('image/')) {
+            imageFile = f;
+            break;
+          }
+        }
+      }
+
+      if (imageFile) {
+        e.preventDefault();
+        if (imageFile.size > MAX_ASSET_FILE_BYTES) {
+          showToast('粘贴图片超过 7MB 大小限制，已取消保存');
+          return;
+        }
+        const provider = workspaceProviderRef.current;
+        if (typeof provider.writeBinaryAsset !== 'function') {
+          showToast('当前工作区暂不支持图片资源写入');
+          return;
+        }
+
+        const ta = e.currentTarget;
+        const insertStart = ta.selectionStart;
+        const insertEnd = ta.selectionEnd;
+        const targetDocPath = currentDoc.path;
+        const baseDir =
+          targetDocPath.slice(0, Math.max(0, targetDocPath.lastIndexOf('/'))) ||
+          activeWorkspace.rootPath;
+        const fileName = buildTimestampedImageFilename(imageFile.type || 'image/png');
+        const targetAssetPath = `${baseDir}/assets/${fileName}`;
+        const fileToSave = imageFile;
+
+        void (async () => {
+          try {
+            const result = await provider.writeBinaryAsset!(targetAssetPath, fileToSave, {
+              mimeType: fileToSave.type || 'image/png',
+              avoidCollision: true,
+            });
+            const savedName = result.path.split('/').pop() || fileName;
+            const relMarkdownPath = `assets/${savedName}`;
+            const mdImage = `![截图](${relMarkdownPath})`;
+
+            const latestDoc =
+              targetDocPath === GEMINI_HUB_PATH
+                ? hubTabRef.current
+                : tabsRef.current.find((t) => t.path === targetDocPath);
+            if (!latestDoc) return;
+
+            const latestVal = latestDoc.content;
+            const safeStart = Math.max(0, Math.min(insertStart, latestVal.length));
+            const safeEnd = Math.max(safeStart, Math.min(insertEnd, latestVal.length));
+            const nextVal = latestVal.slice(0, safeStart) + mdImage + latestVal.slice(safeEnd);
+            const nextPos = safeStart + mdImage.length;
+
+            applyEditorEdit(nextVal, nextPos, nextPos, true);
+            void fetchTree(false);
+            showToast(`已粘贴图片并保存至 ${relMarkdownPath}`);
+          } catch (err: unknown) {
+            const msg =
+              err instanceof WorkspaceProviderError
+                ? err.message
+                : err instanceof Error
+                ? err.message
+                : '请重试';
+            showToast(`粘贴图片保存失败：${msg}`);
+          }
+        })();
+        return;
+      }
+
       const pasted = e.clipboardData.getData('text/plain');
       if (!pasted) return;
       e.preventDefault();
@@ -573,7 +667,17 @@ export function useDualLayerInteractions({
       const pos = start + normalized.length;
       applyEditorEdit(nextVal, pos, pos, true);
     },
-    [expSmartPaste, currentDoc, applyEditorEdit, showToast]
+    [
+      expSmartPaste,
+      currentDoc,
+      activeWorkspace.rootPath,
+      workspaceProviderRef,
+      hubTabRef,
+      tabsRef,
+      applyEditorEdit,
+      fetchTree,
+      showToast,
+    ]
   );
 
   // Copy & Cut Handlers (Reads full selection from virtual proxy and strips Markdown if Clean Copy is enabled)

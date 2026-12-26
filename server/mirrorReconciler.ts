@@ -596,25 +596,37 @@ export function createMirrorReconciler(
           } else if (entry.isFile()) {
             let finalMtimeMs = st.mtimeMs;
             let finalSize = st.size;
+            const entryExt = path.extname(entry.name).toLowerCase();
+            const isBinaryAsset =
+              entryExt === '.png' ||
+              entryExt === '.jpg' ||
+              entryExt === '.jpeg' ||
+              entryExt === '.gif' ||
+              entryExt === '.webp' ||
+              entryExt === '.bmp' ||
+              entryExt === '.ico' ||
+              entryExt === '.pdf' ||
+              entryExt === '.zip';
 
-            try {
-              const absPath = await fsUtils.resolveSafePath(virtualPath);
-              const vPath = fsUtils.toCanonicalVirtualPath(absPath);
-              diskSet.add(vPath);
+            if (!isBinaryAsset) {
+              try {
+                const absPath = await fsUtils.resolveSafePath(virtualPath);
+                const vPath = fsUtils.toCanonicalVirtualPath(absPath);
+                diskSet.add(vPath);
 
-              const rec = mirrorState.files[vPath];
-              const cachedStat = fileStatCache.get(vPath);
+                const rec = mirrorState.files[vPath];
+                const cachedStat = fileStatCache.get(vPath);
 
-              // Fast path: if we already have this file in mirror AND its mtimeMs & byte size haven't changed, skip reading disk!
-              if (
-                !(
-                  rec &&
-                  cachedStat &&
-                  cachedStat.mtimeMs === st.mtimeMs &&
-                  cachedStat.size === st.size
-                )
-              ) {
-                const diskContent = await fs.readFile(absPath, 'utf-8');
+                // Fast path: if we already have this file in mirror AND its mtimeMs & byte size haven't changed, skip reading disk!
+                if (
+                  !(
+                    rec &&
+                    cachedStat &&
+                    cachedStat.mtimeMs === st.mtimeMs &&
+                    cachedStat.size === st.size
+                  )
+                ) {
+                  const diskContent = await fs.readFile(absPath, 'utf-8');
 
                 if (!rec) {
                   // First time seeing this file on disk
@@ -690,6 +702,7 @@ export function createMirrorReconciler(
                   error: getErrorMessage(err),
                 });
               }
+            }
             }
 
             nodes.push({
