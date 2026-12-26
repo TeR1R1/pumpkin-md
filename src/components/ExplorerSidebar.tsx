@@ -28,7 +28,8 @@ import { getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
 import type { ExplorerSlice } from '../hooks/useAppSlices';
 import { WorkspaceSwitcher, WorkspaceStatusBanner } from './WorkspaceSwitcher';
-import { SmoothSwap } from './MotionPrimitives';
+import { SmoothCollapse, SmoothSwap, StableLabelSlot } from './MotionPrimitives';
+import { INSTANT_TRANSITION, useMotionConfig } from '../contexts/MotionConfigContext';
 
 interface ExplorerContextMenuState {
   x: number;
@@ -481,13 +482,11 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
             </div>
           </div>
 
-          <AnimatePresence initial={false}>
-            {isDir && creatingItem && creatingItem.parentPath === node.path && (
-              <motion.div
-                initial={{ opacity: 0, y: -4 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -4 }}
-                transition={uiPopoverTransition}
+          <SmoothCollapse
+            open={Boolean(isDir && creatingItem && creatingItem.parentPath === node.path)}
+          >
+            {creatingItem && (
+              <div
                 style={{ paddingLeft: `${(depth + 1) * 14 + 16}px` }}
                 className="pr-2 py-1 flex items-center gap-2"
               >
@@ -512,22 +511,13 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
                   onBlur={handleConfirmCreate}
                   className="w-full px-2 py-1 text-xs rounded-lg bg-[var(--surface-input)] text-[var(--text-primary)] outline-none ring-1 ring-[var(--accent-primary)]"
                 />
-              </motion.div>
+              </div>
             )}
-          </AnimatePresence>
+          </SmoothCollapse>
 
-          <AnimatePresence initial={false}>
-            {isDir && isExpanded && node.children && (
-              <motion.div
-                initial={{ opacity: 0, y: -4 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -4 }}
-                transition={uiPopoverTransition}
-              >
-                {renderFileTree(node.children, depth + 1)}
-              </motion.div>
-            )}
-          </AnimatePresence>
+          <SmoothCollapse open={Boolean(isDir && isExpanded && node.children)}>
+            {isDir && isExpanded && node.children ? renderFileTree(node.children, depth + 1) : null}
+          </SmoothCollapse>
         </div>
       );
     });
@@ -863,9 +853,12 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
             className={`w-3 h-3 shrink-0 ${st === 'syncing' ? 'animate-pulse' : ''}`}
           />
         </SmoothSwap>
-        <SmoothSwap swapKey={`${st}-${label}`} className="inline-flex items-center">
-          {label}
-        </SmoothSwap>
+        <StableLabelSlot
+          activeKey={`${st}-${label}`}
+          label={label}
+          reserveLabels={['云同步', '同步中', '已同步', '待推 99', '冲突 99', '异常']}
+          className="tabular-nums"
+        />
       </button>
     );
   };
@@ -931,6 +924,11 @@ export const FloatingExplorerPopover = React.memo(function FloatingExplorerPopov
     renderCloudSyncBadge,
   } = useExplorerTreeRenderer(slice);
 
+  const { reducedMotion } = useMotionConfig();
+  const backdropTransition = reducedMotion ? INSTANT_TRANSITION : { duration: 0.09 };
+  const panelTransition = reducedMotion ? INSTANT_TRANSITION : uiPopoverTransition;
+  const isFloatingOpen = explorerPopoverOpen && !explorerPinned;
+
   const iconBtnCls = `p-1.5 rounded-lg cursor-pointer transition-colors ${
     darkMode
       ? 'hover:bg-white/10 text-[#C4C7C5]'
@@ -939,32 +937,35 @@ export const FloatingExplorerPopover = React.memo(function FloatingExplorerPopov
 
   return (
     <AnimatePresence>
-      {explorerPopoverOpen && !explorerPinned && (
-        <>
-          <motion.div
-            data-testid="explorer-popover-backdrop"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.09 }}
-            className={`fixed inset-x-0 top-12 bottom-0 ${Z_CLASS.popoverBackdrop} ${
-              settingsMaximized
-                ? darkMode
-                  ? 'bg-[#131314]/45'
-                  : 'bg-black/15'
-                : ''
-            }`}
-            onClick={() => setExplorerPopoverOpen(false)}
-          />
-          <motion.div
-            initial={{ opacity: 0, scale: 0.95, y: -6 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: -6 }}
-            transition={uiPopoverTransition}
-            style={{ transformOrigin: 'top left', contain: 'layout paint' }}
-            onContextMenu={(e) => openExplorerContextMenu(e, null)}
-            className={`fixed top-14 left-6 ${Z_CLASS.topBarPopover} w-72 max-h-[75vh] flex flex-col rounded-2xl p-3.5 ${getSurfaceClass('panel', darkMode)}`}
-          >
+      {isFloatingOpen && (
+        <motion.div
+          key="floating-explorer-backdrop"
+          data-testid="explorer-popover-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={backdropTransition}
+          className={`fixed inset-x-0 top-12 bottom-0 ${Z_CLASS.popoverBackdrop} ${
+            settingsMaximized
+              ? darkMode
+                ? 'bg-[#131314]/45'
+                : 'bg-black/15'
+              : ''
+          }`}
+          onClick={() => setExplorerPopoverOpen(false)}
+        />
+      )}
+      {isFloatingOpen && (
+        <motion.div
+          key="floating-explorer-panel"
+          initial={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: -6 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: -6 }}
+          transition={panelTransition}
+          style={{ transformOrigin: 'top left', contain: 'layout paint' }}
+          onContextMenu={(e) => openExplorerContextMenu(e, null)}
+          className={`fixed top-14 left-6 ${Z_CLASS.topBarPopover} w-72 max-h-[75vh] flex flex-col rounded-2xl p-3.5 ${getSurfaceClass('panel', darkMode)}`}
+        >
             {renderFallbackDirInput()}
             <div className="flex items-center justify-between gap-1.5 px-1 pb-2 mb-1">
               <WorkspaceSwitcher
@@ -1019,12 +1020,15 @@ export const FloatingExplorerPopover = React.memo(function FloatingExplorerPopov
                 </button>
               </div>
             </div>
-            {(slice.cloudSync.isConfigured || slice.cloudSync.status !== 'unconfigured') && (
-              <div className="flex items-center justify-between gap-1.5 px-1.5 pb-1.5 mb-0.5">
+            <SmoothCollapse
+              open={slice.cloudSync.isConfigured || slice.cloudSync.status !== 'unconfigured'}
+              className="shrink-0"
+            >
+              <div className="flex items-center justify-between gap-1.5 px-1.5 pb-2">
                 <span className="text-[11px] font-medium text-[var(--text-muted)]">云端同步</span>
                 {renderCloudSyncBadge(true)}
               </div>
-            )}
+            </SmoothCollapse>
             <WorkspaceStatusBanner slice={slice} />
             <div
               onDragOver={(e) => {
@@ -1062,7 +1066,6 @@ export const FloatingExplorerPopover = React.memo(function FloatingExplorerPopov
             </div>
             {renderExplorerContextMenu()}
           </motion.div>
-        </>
       )}
     </AnimatePresence>
   );
@@ -1104,6 +1107,9 @@ export const PinnedExplorerSidebar = React.memo(function PinnedExplorerSidebar({
     renderCloudSyncBadge,
   } = useExplorerTreeRenderer(slice);
 
+  const { reducedMotion } = useMotionConfig();
+  const sidebarTransition = reducedMotion ? INSTANT_TRANSITION : uiSpring;
+
   const pinnedIconBtnCls = `p-1 rounded-lg cursor-pointer transition-colors ${
     darkMode
       ? 'hover:bg-white/10 text-[#8E918F] hover:text-[#E3E3E3]'
@@ -1115,19 +1121,20 @@ export const PinnedExplorerSidebar = React.memo(function PinnedExplorerSidebar({
       {explorerPinned && !focusMode && (
         <motion.aside
           key="pinned-explorer-sidebar"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={uiSpring}
+          data-testid="pinned-explorer-sidebar"
+          initial={{ width: 0, opacity: 0 }}
+          animate={{ width: 264, opacity: 1 }}
+          exit={{ width: 0, opacity: 0 }}
+          transition={sidebarTransition}
           onContextMenu={(e) => openExplorerContextMenu(e, null)}
           style={{ contain: 'layout paint' }}
-          className="w-[264px] shrink-0 h-full overflow-hidden select-none"
+          className="shrink-0 h-full overflow-hidden select-none"
         >
           <motion.div
-            initial={{ x: -264, opacity: 0 }}
+            initial={reducedMotion ? { x: 0, opacity: 0 } : { x: -264, opacity: 0 }}
             animate={{ x: 0, opacity: 1 }}
-            exit={{ x: -264, opacity: 0 }}
-            transition={uiSpring}
+            exit={reducedMotion ? { x: 0, opacity: 0 } : { x: -264, opacity: 0 }}
+            transition={sidebarTransition}
             style={{ willChange: 'transform, opacity' }}
             className="group/sidebar w-[264px] h-full flex flex-col px-3 pb-4"
           >
@@ -1186,12 +1193,15 @@ export const PinnedExplorerSidebar = React.memo(function PinnedExplorerSidebar({
                 </button>
               </div>
             </div>
-            {(slice.cloudSync.isConfigured || slice.cloudSync.status !== 'unconfigured') && (
-              <div className="flex items-center justify-between gap-1.5 px-1.5 pb-1.5 mb-0.5">
+            <SmoothCollapse
+              open={slice.cloudSync.isConfigured || slice.cloudSync.status !== 'unconfigured'}
+              className="shrink-0"
+            >
+              <div className="flex items-center justify-between gap-1.5 px-1.5 pb-2">
                 <span className="text-[11px] font-medium text-[var(--text-muted)]">云端同步</span>
                 {renderCloudSyncBadge(true)}
               </div>
-            )}
+            </SmoothCollapse>
             <WorkspaceStatusBanner slice={slice} />
             <div
               onDragOver={(e) => {

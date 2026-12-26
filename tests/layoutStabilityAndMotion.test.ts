@@ -108,3 +108,164 @@ test('Zero-Snap Motion: conditional panels, context menus, banners, and mode swi
   const mdRenderer = readSource('src/utils/readableMarkdownRenderer.tsx');
   assert.match(mdRenderer, /transition-transform duration-150[\s\S]*rotate-90/);
 });
+
+test('MotionPrimitives exports reduced-motion-aware SmoothHorizontalCollapse primitive', () => {
+  const src = readSource('src/components/MotionPrimitives.tsx');
+
+  assert.match(src, /export function SmoothHorizontalCollapse\(/);
+  assert.match(
+    src,
+    /export function SmoothHorizontalCollapse[\s\S]*?width:\s*0[\s\S]*?width:\s*'auto'[\s\S]*?overflow-hidden/
+  );
+  assert.match(
+    src,
+    /export function SmoothHorizontalCollapse[\s\S]*?useMotionConfig\(\)[\s\S]*?INSTANT_TRANSITION/
+  );
+});
+
+test('Zero-Jump Sidebar: PinnedExplorerSidebar animates width 0 <-> 264 with fixed 264px inner container', () => {
+  const explorer = readSource('src/components/ExplorerSidebar.tsx');
+  const pinnedMatch = explorer.match(
+    /export const PinnedExplorerSidebar =[\s\S]*$/
+  );
+  assert.ok(pinnedMatch, 'Could not locate PinnedExplorerSidebar');
+  const pinnedSrc = pinnedMatch[0];
+
+  assert.match(
+    pinnedSrc,
+    /<motion\.aside[\s\S]*?key="pinned-explorer-sidebar"[\s\S]*?initial=\{\{\s*width:\s*0,\s*opacity:\s*0\s*\}\}[\s\S]*?animate=\{\{\s*width:\s*264,\s*opacity:\s*1\s*\}\}[\s\S]*?exit=\{\{\s*width:\s*0,\s*opacity:\s*0\s*\}\}/
+  );
+  const asideOpenTag = pinnedSrc.match(/<motion\.aside[\s\S]*?>/)?.[0] ?? '';
+  assert.ok(asideOpenTag, 'Could not locate outer motion.aside opening tag');
+  assert.doesNotMatch(
+    asideOpenTag,
+    /w-\[264px\]/,
+    'Outer motion.aside must not hardcode w-[264px]'
+  );
+  assert.match(
+    pinnedSrc,
+    /<motion\.aside[\s\S]*?overflow-hidden[\s\S]*?<motion\.div[\s\S]*?w-\[264px\]/
+  );
+});
+
+test('AnimatePresence Exit Integrity: all 5 popover/subview containers and focus topbar exit cleanly', () => {
+  // 1. GeminiHubView subview wrapped in AnimatePresence mode="wait" initial={false}
+  const hub = readSource('src/components/GeminiHubView.tsx');
+  assert.match(
+    hub,
+    /<AnimatePresence\s+mode="wait"\s+initial=\{false\}>\s*<motion\.div[\s\S]*?key=\{`gemini-hub-\$\{hubSubView\}`\}/
+  );
+
+  // 2. GeminiHubView config popover uses direct keyed motion.div children (no unkeyed Fragment)
+  assert.doesNotMatch(
+    hub,
+    /<AnimatePresence>\s*\{hubConfigOpen\s*&&\s*\(\s*<>/,
+    'GeminiHubView config popover must not return an unkeyed Fragment inside AnimatePresence'
+  );
+  assert.match(hub, /key="gemini-hub-config-backdrop"/);
+  assert.match(hub, /key="gemini-hub-config-panel"/);
+
+  // 3. FloatingExplorerPopover uses direct keyed motion.div children (no unkeyed Fragment)
+  const explorer = readSource('src/components/ExplorerSidebar.tsx');
+  assert.doesNotMatch(
+    explorer,
+    /<AnimatePresence>\s*\{explorerPopoverOpen\s*&&\s*!explorerPinned\s*&&\s*\(\s*<>/,
+    'FloatingExplorerPopover must not return an unkeyed Fragment inside AnimatePresence'
+  );
+  assert.match(explorer, /key="floating-explorer-backdrop"/);
+  assert.match(explorer, /key="floating-explorer-panel"/);
+
+  // 4. GeminiQuickMenuPopover uses direct keyed motion.div children (no unkeyed Fragment)
+  const quickMenu = readSource('src/components/GeminiQuickMenuPopover.tsx');
+  assert.doesNotMatch(
+    quickMenu,
+    /<AnimatePresence>\s*\{[\s\S]{0,60}&&\s*\(\s*<>/,
+    'GeminiQuickMenuPopover must not return an unkeyed Fragment inside AnimatePresence'
+  );
+  assert.match(quickMenu, /key="gemini-quick-menu-backdrop"/);
+  assert.match(quickMenu, /key="gemini-quick-menu-panel"/);
+
+  // 5. ContextMenuPopover uses direct keyed motion.div children and upgrades backdrop to motion.div
+  const contextMenu = readSource('src/components/ContextMenuPopover.tsx');
+  assert.doesNotMatch(
+    contextMenu,
+    /<AnimatePresence>\s*\{[\s\S]{0,60}&&\s*\(\s*<>/,
+    'ContextMenuPopover must not return an unkeyed Fragment inside AnimatePresence'
+  );
+  assert.match(
+    contextMenu,
+    /<motion\.div[\s\S]*?key="context-menu-backdrop"[\s\S]*?exit=\{\{\s*opacity:\s*0\s*\}\}/
+  );
+  assert.match(contextMenu, /key="context-menu-panel"/);
+
+  // 6. App.tsx focus mode floating topbar moves focusMode && focusTopBarRevealed inside AnimatePresence
+  const app = readSource('src/App.tsx');
+  assert.match(
+    app,
+    /<AnimatePresence>\s*\{focusMode\s*&&\s*focusTopBarRevealed\s*&&\s*\(\s*<motion\.div[\s\S]*?key="focus-floating-topbar"/
+  );
+});
+
+test('SmoothCollapse Vertical Blocks: tree expansion, inline create, Gemini follow-up, and cloud sync banners', () => {
+  const explorer = readSource('src/components/ExplorerSidebar.tsx');
+  assert.match(
+    explorer,
+    /<SmoothCollapse[\s\S]*?open=\{Boolean\(isDir\s*&&\s*creatingItem\s*&&\s*creatingItem\.parentPath\s*===\s*node\.path\)\}/
+  );
+  assert.match(
+    explorer,
+    /<SmoothCollapse\s+open=\{Boolean\(isDir\s*&&\s*isExpanded\s*&&\s*node\.children\)\}>/
+  );
+  const cloudSyncBannerMatches = explorer.match(
+    /<SmoothCollapse[\s\S]*?open=\{slice\.cloudSync\.isConfigured\s*\|\|\s*slice\.cloudSync\.status\s*!==\s*'unconfigured'\}/g
+  );
+  assert.equal(
+    cloudSyncBannerMatches?.length,
+    2,
+    'Both FloatingExplorerPopover and PinnedExplorerSidebar cloud sync banners must use SmoothCollapse'
+  );
+
+  const hub = readSource('src/components/GeminiHubView.tsx');
+  assert.match(hub, /<SmoothCollapse\s+open=\{followUpBlockId\s*===\s*block\.id\}>/);
+});
+
+test('Status Bar Horizontal Collapse, Reading Progress Bar, and Dynamic Badge Geometry Lock', () => {
+  const statusBar = readSource('src/components/OutlineAndStatusBar.tsx');
+
+  // Reading progress bar wrapped in AnimatePresence + motion.div
+  assert.match(
+    statusBar,
+    /<AnimatePresence\s+initial=\{false\}>\s*\{isDocumentEditorView\s*&&\s*hasCurrentDoc\s*&&\s*statusBarShowReadingProgress\s*&&\s*\(\s*<motion\.div[\s\S]*?data-testid="reading-progress-bar"/
+  );
+
+  // Conditional status bar segments use SmoothHorizontalCollapse
+  assert.match(statusBar, /<SmoothHorizontalCollapse\s+open=\{visibleSaveItem\}\s+data-testid="status-save-state">/);
+  assert.match(statusBar, /<SmoothHorizontalCollapse\s+open=\{hasSecondaryDetails\}\s+data-testid="status-secondary-details">/);
+  assert.match(statusBar, /<SmoothHorizontalCollapse[\s\S]*?open=\{visibleCursorItem\}[\s\S]*?data-testid="status-cursor-pos"/);
+  assert.match(statusBar, /<SmoothHorizontalCollapse[\s\S]*?open=\{visibleReadingTimeItem\}[\s\S]*?data-testid="status-reading-time"/);
+  assert.match(statusBar, /<SmoothHorizontalCollapse[\s\S]*?open=\{visibleFontSizeItem\}[\s\S]*?data-testid="status-font-size"/);
+  assert.match(statusBar, /<SmoothHorizontalCollapse\s+open=\{visibleWordCountItem\}>/);
+  assert.match(statusBar, /<SmoothHorizontalCollapse\s+open=\{focusMode\}\s+data-testid="status-focus-exit">/);
+
+  // Cursor pos, reading time, and font size labels lock min-width & tabular-nums
+  assert.match(statusBar, /min-w-\[56px\][\s\S]*?tabular-nums[\s\S]*?行 \{cursorLine\}:\{cursorCol\}/);
+  assert.match(statusBar, /min-w-\[54px\][\s\S]*?tabular-nums[\s\S]*?约 \{readingTimeMinutes\} 分钟/);
+  assert.match(statusBar, /min-w-\[30px\][\s\S]*?tabular-nums[\s\S]*?\{fontSize\}px/);
+
+  // TopBar selection lines pill, cloud sync pill StableLabelSlot, and stable tab dot/close button
+  const topBar = readSource('src/components/EditorTopBar.tsx');
+  assert.match(topBar, /data-testid="topbar-selection-lines"[\s\S]*?min-w-\[108px\][\s\S]*?tabular-nums/);
+  assert.match(
+    topBar,
+    /<StableLabelSlot[\s\S]*?reserveLabels=\{\['云同步', '同步中', '已同步', '同步异常', '待同步 \(99\)', '冲突 \(99\)'\]\}/
+  );
+  assert.match(topBar, /w-1\.5 h-1\.5 shrink-0 rounded-full/);
+  assert.match(topBar, /w-4 h-4 shrink-0 rounded-full/);
+
+  // ExplorerSidebar cloud sync badge uses StableLabelSlot
+  const explorer = readSource('src/components/ExplorerSidebar.tsx');
+  assert.match(
+    explorer,
+    /<StableLabelSlot[\s\S]*?reserveLabels=\{\['云同步', '同步中', '已同步', '待推 99', '冲突 99', '异常'\]\}/
+  );
+});

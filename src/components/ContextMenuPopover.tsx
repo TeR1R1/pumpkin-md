@@ -5,6 +5,7 @@ import { stripMarkdownSyntax } from '../utils/textHelpers';
 import { shallowEqualProps } from '../utils/memoHelpers';
 import { getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
+import { INSTANT_TRANSITION, useMotionConfig } from '../contexts/MotionConfigContext';
 
 interface ContextMenuPopoverProps {
   contextMenu: ContextMenuState | null;
@@ -61,31 +62,43 @@ export const ContextMenuPopover = React.memo(function ContextMenuPopover({
   updateCursorAndSelectionMetrics,
   saveFileToDisk,
 }: ContextMenuPopoverProps) {
+  const { reducedMotion } = useMotionConfig();
+  const backdropTransition = reducedMotion ? INSTANT_TRANSITION : { duration: 0.09 };
+  const panelTransition = reducedMotion ? INSTANT_TRANSITION : uiPopoverTransition;
+  const isOpen = Boolean(contextMenu && currentDoc);
+
   return (
     <AnimatePresence>
-      {contextMenu && currentDoc && (
-        <>
-          <div
-            className={`fixed inset-0 ${Z_CLASS.contextMenuBackdrop}`}
-            onMouseDown={() => setContextMenu(null)}
-            onContextMenu={(e) => {
-              e.preventDefault();
-              setContextMenu(null);
-            }}
-          />
-          <motion.div
-            initial={{ opacity: 0, scale: 0.94, y: 4 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: 2 }}
-            transition={uiPopoverTransition}
-            style={{
-              left: `${contextMenu.x}px`,
-              top: `${contextMenu.y}px`,
-              transformOrigin: 'top left',
-              contain: 'layout paint',
-            }}
-            className={`fixed ${Z_CLASS.contextMenu} w-60 rounded-2xl p-1.5 select-none text-xs ${getSurfaceClass('popover', darkMode)}`}
-          >
+      {isOpen && (
+        <motion.div
+          key="context-menu-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={backdropTransition}
+          className={`fixed inset-0 ${Z_CLASS.contextMenuBackdrop}`}
+          onMouseDown={() => setContextMenu(null)}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            setContextMenu(null);
+          }}
+        />
+      )}
+      {isOpen && contextMenu && currentDoc && (
+        <motion.div
+          key="context-menu-panel"
+          initial={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.94, y: 4 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: 2 }}
+          transition={panelTransition}
+          style={{
+            left: `${contextMenu.x}px`,
+            top: `${contextMenu.y}px`,
+            transformOrigin: 'top left',
+            contain: 'layout paint',
+          }}
+          className={`fixed ${Z_CLASS.contextMenu} w-60 rounded-2xl p-1.5 select-none text-xs ${getSurfaceClass('popover', darkMode)}`}
+        >
             {/* Row 1: Quick Inline Formatting Strip */}
             <div
               className={`grid grid-cols-5 gap-0.5 p-1 mb-1 rounded-xl ${
@@ -352,7 +365,6 @@ export const ContextMenuPopover = React.memo(function ContextMenuPopover({
               </div>
             </div>
           </motion.div>
-        </>
       )}
     </AnimatePresence>
   );

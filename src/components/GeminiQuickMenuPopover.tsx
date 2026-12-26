@@ -5,6 +5,7 @@ import { OpenFileTab } from '../types/editor';
 import { shallowEqualProps } from '../utils/memoHelpers';
 import { getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
+import { INSTANT_TRANSITION, useMotionConfig } from '../contexts/MotionConfigContext';
 
 interface GeminiQuickMenuPopoverProps {
   geminiMenuOpen: boolean;
@@ -39,26 +40,34 @@ export const GeminiQuickMenuPopover = React.memo(function GeminiQuickMenuPopover
   setCustomInstructionInput,
   copyToClipboard,
 }: GeminiQuickMenuPopoverProps) {
+  const { reducedMotion } = useMotionConfig();
+  const backdropTransition = reducedMotion ? INSTANT_TRANSITION : { duration: 0.09 };
+  const panelTransition = reducedMotion ? INSTANT_TRANSITION : uiPopoverTransition;
+  const isOpen = Boolean(geminiMenuOpen && currentDoc);
+
   return (
     <AnimatePresence>
-      {geminiMenuOpen && currentDoc && (
-        <>
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.09 }}
-            className={`fixed inset-x-0 top-12 bottom-0 ${Z_CLASS.popoverBackdrop}`}
-            onClick={() => setGeminiMenuOpen(false)}
-          />
-          <motion.div
-            initial={{ opacity: 0, scale: 0.95, y: -6 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: -6 }}
-            transition={uiPopoverTransition}
-            style={{ transformOrigin: 'top right', contain: 'layout paint' }}
-            className={`fixed top-14 right-24 ${Z_CLASS.topBarPopover} w-84 rounded-2xl p-4 ${getSurfaceClass('panel', darkMode)}`}
-          >
+      {isOpen && (
+        <motion.div
+          key="gemini-quick-menu-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={backdropTransition}
+          className={`fixed inset-x-0 top-12 bottom-0 ${Z_CLASS.popoverBackdrop}`}
+          onClick={() => setGeminiMenuOpen(false)}
+        />
+      )}
+      {isOpen && currentDoc && (
+        <motion.div
+          key="gemini-quick-menu-panel"
+          initial={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: -6 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: -6 }}
+          transition={panelTransition}
+          style={{ transformOrigin: 'top right', contain: 'layout paint' }}
+          className={`fixed top-14 right-24 ${Z_CLASS.topBarPopover} w-84 rounded-2xl p-4 ${getSurfaceClass('panel', darkMode)}`}
+        >
             <div className="flex items-center justify-between mb-2">
               <span className="text-xs font-medium text-[var(--accent-primary)]">
                 快捷复制指令栏（原联动菜单）
@@ -154,7 +163,6 @@ export const GeminiQuickMenuPopover = React.memo(function GeminiQuickMenuPopover
               />
             </div>
           </motion.div>
-        </>
       )}
     </AnimatePresence>
   );
