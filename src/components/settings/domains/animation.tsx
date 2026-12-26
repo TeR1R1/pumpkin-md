@@ -3,6 +3,7 @@ import { Wand2 } from 'lucide-react';
 import { AnimPresetId, PageTransitionStyleId } from '../../../types/editor';
 import { SegmentedControl, SegmentedOption } from '../SegmentedControl';
 import { AnimationPrefs, SettingCardDescriptor, UpdatePrefFn } from '../types';
+import { SmoothCollapse } from '../../MotionPrimitives';
 
 const ANIM_PRESET_OPTIONS: readonly SegmentedOption<AnimPresetId>[] = [
   { value: 'spring', label: '弹性' },
@@ -110,12 +111,15 @@ export function buildAnimationCards({
             />
           </div>
 
-          {(animPreset === 'spring' || animPreset === 'snappy') && (
+          <SmoothCollapse
+            open={animPreset === 'spring' || animPreset === 'snappy'}
+            transition={uiSpring}
+          >
             <div className="space-y-2 pt-1">
               <div>
                 <div className="flex items-center justify-between text-[11px] mb-1">
                   <span className="text-[var(--text-muted)]">刚度</span>
-                  <span className="font-editorial-mono text-[var(--accent-primary)]">
+                  <span className="font-editorial-mono tabular-nums text-[var(--accent-primary)]">
                     {animStiffness}
                   </span>
                 </div>
@@ -134,7 +138,7 @@ export function buildAnimationCards({
               <div>
                 <div className="flex items-center justify-between text-[11px] mb-1">
                   <span className="text-[var(--text-muted)]">阻尼</span>
-                  <span className="font-editorial-mono text-[var(--accent-primary)]">
+                  <span className="font-editorial-mono tabular-nums text-[var(--accent-primary)]">
                     {animDamping}
                   </span>
                 </div>
@@ -151,7 +155,7 @@ export function buildAnimationCards({
                 />
               </div>
             </div>
-          )}
+          </SmoothCollapse>
 
           <div className="flex items-center justify-between pt-0.5">
             <span className="text-[11px] text-[#8E918F]">速度</span>

@@ -17,6 +17,7 @@ import { useMotionConfig } from '../contexts/MotionConfigContext';
 import { shallowEqualProps } from '../utils/memoHelpers';
 import { getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
+import { SmoothPresence } from './MotionPrimitives';
 
 interface FindReplaceBarProps {
   findOpen: boolean;
@@ -145,9 +146,7 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
                   if (e.key === 'Escape') setFindOpen(false);
                 }}
                 placeholder={useRegex ? '输入正则表达式...' : '查找文档内容...'}
-                className={`w-full pl-3 ${
-                  findQuery && activeMatch ? 'pr-14' : 'pr-7'
-                } py-1.5 text-xs rounded-xl outline-none transition-colors border ${
+                className={`w-full pl-3 pr-16 py-1.5 text-xs rounded-xl outline-none transition-colors border ${
                   regexError
                     ? 'border-[var(--accent-danger)] ring-1 ring-[var(--accent-danger-ring)]'
                     : darkMode
@@ -155,8 +154,12 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
                     : 'bg-black/[0.035] border-black/[0.08] focus:border-[#0B57D0] focus:ring-1 focus:ring-[#0B57D0]/45 text-[#1F1F1F] placeholder:text-[#8E918F]'
                 }`}
               />
-              {findQuery && (
-                <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-1">
+              <SmoothPresence
+                show={Boolean(findQuery)}
+                as="div"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-1"
+              >
+                <SmoothPresence show={Boolean(activeMatch)} className="inline-flex">
                   {activeMatch && (
                     <span
                       title={`当前匹配位于第 ${activeMatch.line} 行`}
@@ -169,16 +172,16 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
                       L{activeMatch.line}
                     </span>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => setFindQuery('')}
-                    title="清空查找词"
-                    className="p-0.5 rounded-full text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
-                </div>
-              )}
+                </SmoothPresence>
+                <button
+                  type="button"
+                  onClick={() => setFindQuery('')}
+                  title="清空查找词"
+                  className="p-0.5 rounded-full text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </SmoothPresence>
             </div>
 
             <button
@@ -234,7 +237,7 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
             <div
               className={`flex items-center gap-0.5 p-0.5 pl-2.5 rounded-xl shrink-0 ${pillGroupClass}`}
             >
-              <span className="min-w-[44px] text-center text-[11px] font-editorial-mono tabular-nums tracking-tight mr-0.5 whitespace-nowrap">
+              <span className="min-w-[58px] text-center text-[11px] font-editorial-mono tabular-nums tracking-tight mr-0.5 whitespace-nowrap">
                 {regexError ? (
                   <span className="text-[var(--accent-danger)]">语法错</span>
                 ) : findQuery ? (
@@ -308,16 +311,19 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
                           : 'bg-black/[0.035] border-black/[0.08] focus:border-[#0B57D0] focus:ring-1 focus:ring-[#0B57D0]/45 text-[#1F1F1F] placeholder:text-[#8E918F]'
                       }`}
                     />
-                    {replaceQuery && (
+                    <SmoothPresence
+                      show={Boolean(replaceQuery)}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 inline-flex"
+                    >
                       <button
                         type="button"
                         onClick={() => setReplaceQuery('')}
                         title="清空替换词"
-                        className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded-full text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+                        className="p-0.5 rounded-full text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
                       >
                         <X className="w-3 h-3" />
                       </button>
-                    )}
+                    </SmoothPresence>
                   </div>
 
                   {/* Row 4: Replace & Batch Action Capsules (Matching SelectionToolbar Style) */}

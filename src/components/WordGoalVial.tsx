@@ -311,7 +311,7 @@ export const WordGoalVial = React.memo(function WordGoalVial({
         <span
           data-testid="word-goal-vial-percent"
           style={metrics.reached ? { color: tokens.reachedText } : undefined}
-          className="text-[11px] font-editorial-mono tabular-nums leading-none"
+          className="inline-block min-w-[30px] text-right text-[11px] font-editorial-mono tabular-nums leading-none"
         >
           {metrics.displayPercent}%
         </span>

@@ -6,6 +6,7 @@ import { useMotionConfig } from '../contexts/MotionConfigContext';
 import { getSurfaceClass, UI_TOKEN_CLASSES } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
 import { playPrismCompleteChime } from '../utils/soundEngine';
+import { SmoothSwap, StableLabelSlot } from './MotionPrimitives';
 import {
   FOCUS_PRISM_PRESETS,
   computePrismProgress,
@@ -431,7 +432,7 @@ export const FocusPrismTimer = React.memo(function FocusPrismTimer({
         <span
           data-testid="focus-prism-countdown"
           style={triggerTextColor ? { color: triggerTextColor } : undefined}
-          className="text-[11px] font-editorial-mono tabular-nums leading-none"
+          className="inline-block min-w-[38px] text-right text-[11px] font-editorial-mono tabular-nums leading-none"
         >
           {formattedTime}
         </span>
@@ -467,14 +468,16 @@ export const FocusPrismTimer = React.memo(function FocusPrismTimer({
               <div className="flex items-center gap-1.5">
                 <span
                   data-testid="focus-prism-status"
-                  className="text-[11px] font-medium"
+                  className="inline-block min-w-[40px] text-right text-[11px] font-medium"
                   style={
                     triggerTextColor
                       ? { color: triggerTextColor }
                       : { color: 'var(--text-muted)' }
                   }
                 >
-                  {statusLabel}
+                  <SmoothSwap swapKey={statusLabel} className="inline-flex">
+                    {statusLabel}
+                  </SmoothSwap>
                 </span>
                 <button
                   type="button"
@@ -490,11 +493,13 @@ export const FocusPrismTimer = React.memo(function FocusPrismTimer({
                   aria-label={chimeMuted || !soundEnabled ? '已静音' : '开启完成提示音'}
                   className="p-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
                 >
-                  {chimeMuted || !soundEnabled ? (
-                    <VolumeX className="w-3.5 h-3.5" />
-                  ) : (
-                    <Volume2 className="w-3.5 h-3.5" />
-                  )}
+                  <SmoothSwap swapKey={chimeMuted || !soundEnabled} className="inline-flex">
+                    {chimeMuted || !soundEnabled ? (
+                      <VolumeX className="w-3.5 h-3.5" />
+                    ) : (
+                      <Volume2 className="w-3.5 h-3.5" />
+                    )}
+                  </SmoothSwap>
                 </button>
               </div>
             </div>
@@ -528,12 +533,18 @@ export const FocusPrismTimer = React.memo(function FocusPrismTimer({
                 onClick={handleStartOrPause}
                 className={`flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-xl text-xs font-medium cursor-pointer transition-colors ${UI_TOKEN_CLASSES.primaryButton}`}
               >
-                {isRunning ? (
-                  <Pause className="w-3.5 h-3.5" />
-                ) : (
-                  <Play className="w-3.5 h-3.5" />
-                )}
-                <span>{primaryActionLabel}</span>
+                <SmoothSwap swapKey={isRunning} className="inline-flex shrink-0">
+                  {isRunning ? (
+                    <Pause className="w-3.5 h-3.5" />
+                  ) : (
+                    <Play className="w-3.5 h-3.5" />
+                  )}
+                </SmoothSwap>
+                <StableLabelSlot
+                  activeKey={primaryActionLabel}
+                  label={primaryActionLabel}
+                  reserveLabels={['开始专注', '暂停计时', '继续专注', '再开启一轮']}
+                />
               </button>
               <button
                 type="button"

@@ -13,6 +13,7 @@ import { getSurfaceClass, SURFACE_VAR_CLASSES } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
 import { WordGoalVial } from './WordGoalVial';
 import { FocusPrismTimer } from './FocusPrismTimer';
+import { SmoothSwap, StableLabelSlot } from './MotionPrimitives';
 import type {
   OutlineSlice,
   StatusBarSlice,
@@ -86,11 +87,13 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                             : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
                         }`}
                       >
-                        {outlinePinned ? (
-                          <PinOff className="w-3 h-3" />
-                        ) : (
-                          <Pin className="w-3 h-3" />
-                        )}
+                        <SmoothSwap swapKey={outlinePinned} className="inline-flex">
+                          {outlinePinned ? (
+                            <PinOff className="w-3 h-3" />
+                          ) : (
+                            <Pin className="w-3 h-3" />
+                          )}
+                        </SmoothSwap>
                       </button>
                     </div>
 
@@ -305,26 +308,31 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
 
   return (
     <>
+      <AnimatePresence initial={false}>
         {isDocumentEditorView && hasCurrentDoc && (
-          <>
-            <div
-              data-testid="status-bar-metadata"
-              onMouseEnter={() => setDetailsExpanded(true)}
-              onMouseLeave={() => setDetailsExpanded(false)}
-              onFocus={() => setDetailsExpanded(true)}
-              onBlur={(e) => {
-                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-                  setDetailsExpanded(false);
-                }
-              }}
-              className={`fixed bottom-4 right-6 ${Z_CLASS.ambientOverlay} flex items-center gap-2 text-xs font-editorial-mono tabular-nums transition-colors duration-150 select-none ${
-                focusMode
-                  ? 'text-[var(--text-muted)]'
-                  : darkMode
-                  ? 'text-[#9AA0A6]'
-                  : 'text-[#5F6368]'
-              }`}
-            >
+          <motion.div
+            key="status-bar-metadata-root"
+            data-testid="status-bar-metadata"
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 6 }}
+            transition={uiPopoverTransition}
+            onMouseEnter={() => setDetailsExpanded(true)}
+            onMouseLeave={() => setDetailsExpanded(false)}
+            onFocus={() => setDetailsExpanded(true)}
+            onBlur={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                setDetailsExpanded(false);
+              }
+            }}
+            className={`fixed bottom-4 right-6 ${Z_CLASS.ambientOverlay} flex items-center gap-2 text-xs font-editorial-mono tabular-nums transition-colors duration-150 select-none ${
+              focusMode
+                ? 'text-[var(--text-muted)]'
+                : darkMode
+                ? 'text-[#9AA0A6]'
+                : 'text-[#5F6368]'
+            }`}
+          >
               {/* On-demand secondary metadata strip: smoothly expands to the left on hover/focus (Zero Layout Shift on rightmost anchor) */}
               <AnimatePresence initial={false}>
                 {detailsExpanded && (
@@ -394,7 +402,11 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
                           : 'hover:text-[var(--accent-primary)]'
                       }`}
                     >
-                      {saveState === 'saving' ? '保存中' : '未保存'}
+                      <StableLabelSlot
+                        activeKey={saveState === 'saving' ? 'saving' : 'unsaved'}
+                        label={saveState === 'saving' ? '保存中' : '未保存'}
+                        reserveLabels={['保存中', '未保存']}
+                      />
                     </button>
                     <span aria-hidden="true">·</span>
                   </motion.div>
@@ -408,36 +420,59 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
                 title={`点击打开设置面板（中文 ${cjkChars} 字 · 英文 ${enWords} 词 · 非空字符 ${nonSpaceChars}）`}
                 className="cursor-pointer hover:text-[var(--text-primary)] transition-colors whitespace-nowrap"
               >
-                <span data-testid="status-word-count">{wordCount} 词</span>
+                <span
+                  data-testid="status-word-count"
+                  className="inline-block min-w-[48px] text-right tabular-nums"
+                >
+                  {wordCount} 词
+                </span>
               </button>
 
-              {expWordGoalVial && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <WordGoalVial
-                    wordCount={wordCount}
-                    targetWords={wordGoalTarget}
-                    onChangeTarget={setWordGoalTarget}
-                    darkMode={darkMode}
-                    colorPreset={colorPreset}
-                  />
-                </>
-              )}
-              {expFocusPrism && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <FocusPrismTimer
-                    wordCount={wordCount}
-                    defaultMinutes={focusPrismMinutes}
-                    onChangeMinutes={setFocusPrismMinutes}
-                    darkMode={darkMode}
-                    colorPreset={colorPreset}
-                    soundEnabled={expKeySound}
-                    soundVolume={keySoundVolume}
-                    onCompleteToast={showToast}
-                  />
-                </>
-              )}
+              <AnimatePresence initial={false}>
+                {expWordGoalVial && (
+                  <motion.div
+                    key="status-word-goal-vial"
+                    initial={{ opacity: 0, scale: 0.9, x: 4 }}
+                    animate={{ opacity: 1, scale: 1, x: 0 }}
+                    exit={{ opacity: 0, scale: 0.9, x: 4 }}
+                    transition={uiPopoverTransition}
+                    className="flex items-center gap-2"
+                  >
+                    <span aria-hidden="true">·</span>
+                    <WordGoalVial
+                      wordCount={wordCount}
+                      targetWords={wordGoalTarget}
+                      onChangeTarget={setWordGoalTarget}
+                      darkMode={darkMode}
+                      colorPreset={colorPreset}
+                    />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+              <AnimatePresence initial={false}>
+                {expFocusPrism && (
+                  <motion.div
+                    key="status-focus-prism"
+                    initial={{ opacity: 0, scale: 0.9, x: 4 }}
+                    animate={{ opacity: 1, scale: 1, x: 0 }}
+                    exit={{ opacity: 0, scale: 0.9, x: 4 }}
+                    transition={uiPopoverTransition}
+                    className="flex items-center gap-2"
+                  >
+                    <span aria-hidden="true">·</span>
+                    <FocusPrismTimer
+                      wordCount={wordCount}
+                      defaultMinutes={focusPrismMinutes}
+                      onChangeMinutes={setFocusPrismMinutes}
+                      darkMode={darkMode}
+                      colorPreset={colorPreset}
+                      soundEnabled={expKeySound}
+                      soundVolume={keySoundVolume}
+                      onCompleteToast={showToast}
+                    />
+                  </motion.div>
+                )}
+              </AnimatePresence>
 
               {/* Focus Mode Escape Hatch: only surfaced when Focus Mode is active */}
               <AnimatePresence initial={false}>
@@ -464,25 +499,27 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
                   </motion.div>
                 )}
               </AnimatePresence>
-            </div>
-
-            {/* Subtle Bottom-Edge Reading Progress Hairline (invisible at top of document) */}
-            <div
-              aria-hidden="true"
-              data-testid="reading-progress-bar"
-              className={`fixed bottom-0 inset-x-0 h-[2px] ${Z_CLASS.readingProgress} pointer-events-none overflow-hidden bg-transparent`}
-            >
-              <div
-                ref={readingProgressFillRef}
-                data-testid="reading-progress-fill"
-                style={{ transform: 'scaleX(0)' }}
-                className={`h-full w-full origin-left transition-transform duration-75 ease-out ${
-                  darkMode ? 'bg-[#A8C7FA]/75' : 'bg-[#0B57D0]/70'
-                }`}
-              />
-            </div>
-          </>
+            </motion.div>
         )}
+      </AnimatePresence>
+
+      {/* Subtle Bottom-Edge Reading Progress Hairline (invisible at top of document) */}
+      {isDocumentEditorView && hasCurrentDoc && (
+        <div
+          aria-hidden="true"
+          data-testid="reading-progress-bar"
+          className={`fixed bottom-0 inset-x-0 h-[2px] ${Z_CLASS.readingProgress} pointer-events-none overflow-hidden bg-transparent`}
+        >
+          <div
+            ref={readingProgressFillRef}
+            data-testid="reading-progress-fill"
+            style={{ transform: 'scaleX(0)' }}
+            className={`h-full w-full origin-left transition-transform duration-75 ease-out ${
+              darkMode ? 'bg-[#A8C7FA]/75' : 'bg-[#0B57D0]/70'
+            }`}
+          />
+        </div>
+      )}
     </>
   );
 });

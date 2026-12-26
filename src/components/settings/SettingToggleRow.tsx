@@ -3,6 +3,7 @@ import type { Transition } from 'motion/react';
 import { Pin } from 'lucide-react';
 import { MacSwitch } from '../../utils/markdownRenderer';
 import { SettingItemDescriptor } from './types';
+import { SmoothPresence } from '../MotionPrimitives';
 
 export interface SettingToggleRowProps {
   item: SettingItemDescriptor;
@@ -47,7 +48,7 @@ export function SettingToggleRow({
             >
               {item.label}
             </span>
-            {isPinned && (
+            <SmoothPresence show={isPinned} className="inline-flex">
               <span
                 title="已独立固定到右上角快捷设置"
                 className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[11px] leading-none font-medium ${
@@ -59,7 +60,7 @@ export function SettingToggleRow({
                 <Pin className="w-2.5 h-2.5" />
                 <span>快捷</span>
               </span>
-            )}
+            </SmoothPresence>
           </div>
           {item.desc && (
             <div className="text-[11px] text-[var(--text-muted)] leading-relaxed mt-0.5">

@@ -19,6 +19,7 @@ import { DualLayerCanvas } from './DualLayerCanvas';
 import type { GeminiHubSlice } from '../hooks/useAppSlices';
 import { getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
+import { SmoothSwap, StableLabelSlot } from './MotionPrimitives';
 
 
 export const GeminiHubView = React.memo(function GeminiHubView({
@@ -228,9 +229,11 @@ export const GeminiHubView = React.memo(function GeminiHubView({
                                     style={{
                                       color: isPending ? 'var(--accent-warning)' : 'var(--accent-success)',
                                     }}
-                                    className="shrink-0 font-editorial-mono text-[0.88em] cursor-pointer hover:opacity-80 transition-opacity duration-100 select-none"
+                                    className="shrink-0 min-w-[64px] text-left font-editorial-mono text-[0.88em] cursor-pointer hover:opacity-80 transition-opacity duration-100 select-none"
                                   >
-                                    {statusLabel}
+                                    <SmoothSwap swapKey={statusLabel} className="inline-flex">
+                                      {statusLabel}
+                                    </SmoothSwap>
                                   </button>
                                   <input
                                     type="text"
@@ -270,7 +273,11 @@ export const GeminiHubView = React.memo(function GeminiHubView({
                                         : 'hover:text-[var(--accent-primary)]'
                                     }`}
                                   >
-                                    {editingAnswerBlockId === block.id ? '完成' : '源码'}
+                                    <StableLabelSlot
+                                      activeKey={editingAnswerBlockId === block.id ? 'done' : 'src'}
+                                      label={editingAnswerBlockId === block.id ? '完成' : '源码'}
+                                      reserveLabels={['完成', '源码']}
+                                    />
                                   </button>
                                   <button
                                     onClick={() =>
@@ -359,7 +366,7 @@ export const GeminiHubView = React.memo(function GeminiHubView({
                                         color: activePalette.text,
                                         caretColor: darkMode ? '#A8C7FA' : '#0B57D0',
                                       }}
-                                      className={`w-full resize-none bg-[var(--surface-input-subtle)] rounded-2xl px-4 py-2.5 outline-none ring-1 ring-[var(--accent-primary-ring)] ${fontClass}`}
+                                      className={`w-full max-h-[45vh] overflow-y-auto resize-none bg-[var(--surface-input-subtle)] rounded-2xl px-4 py-2.5 outline-none ring-1 ring-[var(--accent-primary-ring)] ${fontClass}`}
                                     />
                                   </motion.div>
                                 ) : (
@@ -753,14 +760,22 @@ export const GeminiHubView = React.memo(function GeminiHubView({
                             : 'bg-black/[0.05] hover:bg-black/[0.09] text-[#444746]'
                         }`}
                       >
-                        <span>
-                          {quickModeType === 'qa'
-                            ? '原位提问'
-                            : quickModeType === 'task'
-                            ? '跨文件任务'
-                            : '正反推演'}
-                        </span>
-                        <ChevronDown className="w-3 h-3 opacity-65" />
+                        <StableLabelSlot
+                          activeKey={quickModeType}
+                          label={
+                            quickModeType === 'qa'
+                              ? '原位提问'
+                              : quickModeType === 'task'
+                              ? '跨文件任务'
+                              : '正反推演'
+                          }
+                          reserveLabels={['原位提问', '跨文件任务', '正反推演']}
+                        />
+                        <ChevronDown
+                          className={`w-3 h-3 opacity-65 transition-transform duration-150 ${
+                            hubConfigOpen ? 'rotate-180' : ''
+                          }`}
+                        />
                       </motion.button>
 
                       {/* Center Clean Borderless Input (Auto-flushes to disk on Enter OR Blur!) */}
@@ -820,15 +835,17 @@ export const GeminiHubView = React.memo(function GeminiHubView({
                             : 'bg-[#D3E3FD] hover:bg-[#BBD4FB] text-[#0B57D0]'
                         }`}
                       >
-                        {copiedId === 'trigger-short' ? (
-                          <Check className="w-3 h-3 shrink-0" />
-                        ) : (
-                          <span
-                            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                              pendingHubCount > 0 ? 'bg-[var(--accent-warning)]' : 'bg-[var(--accent-primary)]'
-                            }`}
-                          />
-                        )}
+                        <SmoothSwap swapKey={copiedId === 'trigger-short'} className="inline-flex items-center">
+                          {copiedId === 'trigger-short' ? (
+                            <Check className="w-3 h-3 shrink-0" />
+                          ) : (
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                pendingHubCount > 0 ? 'bg-[var(--accent-warning)]' : 'bg-[var(--accent-primary)]'
+                              }`}
+                            />
+                          )}
+                        </SmoothSwap>
                         <span>看联动</span>
                       </motion.button>
                     </div>

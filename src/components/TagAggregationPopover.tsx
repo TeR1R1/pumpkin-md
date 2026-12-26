@@ -4,6 +4,7 @@ import { Hash, X } from 'lucide-react';
 import type { TagGroupInfo } from '../utils/richBlockHelpers';
 import { getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
+import { SmoothSwap } from './MotionPrimitives';
 
 export const TagAggregationPopover = React.memo(function TagAggregationPopover({
   activeTag,
@@ -101,44 +102,46 @@ export const TagAggregationPopover = React.memo(function TagAggregationPopover({
             </div>
           )}
 
-          <div className="flex-1 overflow-y-auto space-y-1 pr-0.5">
-            {activeGroup && activeGroup.occurrences.length > 0 ? (
-              activeGroup.occurrences.map((occ, idx) => (
-                <button
-                  key={`${occ.line}-${idx}`}
-                  type="button"
-                  onClick={() => {
-                    onJumpToLine(occ.line);
-                  }}
-                  className={`w-full text-left px-2.5 py-2 rounded-xl text-xs transition-colors cursor-pointer flex items-start justify-between gap-2.5 ${
-                    darkMode
-                      ? 'hover:bg-white/[0.06] text-[#C4C7C5] hover:text-[#E3E3E3]'
-                      : 'hover:bg-black/[0.05] text-[#444746] hover:text-[#1F1F1F]'
-                  }`}
-                >
-                  <span className="line-clamp-2 break-words flex-1 leading-relaxed">
-                    {occ.snippet}
-                  </span>
-                  <span
-                    className={`shrink-0 font-editorial-mono tabular-nums text-[11px] px-1.5 py-0.5 rounded-full ${
+          <div className="flex-1 overflow-y-auto pr-0.5">
+            <SmoothSwap swapKey={activeTag ?? 'none'} as="div" y={3} scale={0.995} className="space-y-1">
+              {activeGroup && activeGroup.occurrences.length > 0 ? (
+                activeGroup.occurrences.map((occ, idx) => (
+                  <button
+                    key={`${occ.line}-${idx}`}
+                    type="button"
+                    onClick={() => {
+                      onJumpToLine(occ.line);
+                    }}
+                    className={`w-full text-left px-2.5 py-2 rounded-xl text-xs transition-colors cursor-pointer flex items-start justify-between gap-2.5 ${
                       darkMode
-                        ? 'bg-white/[0.06] text-[#A8C7FA]'
-                        : 'bg-black/[0.05] text-[#0B57D0]'
+                        ? 'hover:bg-white/[0.06] text-[#C4C7C5] hover:text-[#E3E3E3]'
+                        : 'hover:bg-black/[0.05] text-[#444746] hover:text-[#1F1F1F]'
                     }`}
                   >
-                    L{occ.line}
-                  </span>
-                </button>
-              ))
-            ) : (
-              <div
-                className={`py-6 text-center text-xs ${
-                  darkMode ? 'text-[#8E918F]' : 'text-[#747775]'
-                }`}
-              >
-                当前文档中未找到该标签
-              </div>
-            )}
+                    <span className="line-clamp-2 break-words flex-1 leading-relaxed">
+                      {occ.snippet}
+                    </span>
+                    <span
+                      className={`shrink-0 font-editorial-mono tabular-nums text-[11px] px-1.5 py-0.5 rounded-full ${
+                        darkMode
+                          ? 'bg-white/[0.06] text-[#A8C7FA]'
+                          : 'bg-black/[0.05] text-[#0B57D0]'
+                      }`}
+                    >
+                      L{occ.line}
+                    </span>
+                  </button>
+                ))
+              ) : (
+                <div
+                  className={`py-6 text-center text-xs ${
+                    darkMode ? 'text-[#8E918F]' : 'text-[#747775]'
+                  }`}
+                >
+                  当前文档中未找到该标签
+                </div>
+              )}
+            </SmoothSwap>
           </div>
         </motion.div>
       )}

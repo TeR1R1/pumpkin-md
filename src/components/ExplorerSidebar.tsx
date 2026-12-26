@@ -28,6 +28,7 @@ import { getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
 import type { ExplorerSlice } from '../hooks/useAppSlices';
 import { WorkspaceSwitcher, WorkspaceStatusBanner } from './WorkspaceSwitcher';
+import { SmoothSwap } from './MotionPrimitives';
 
 interface ExplorerContextMenuState {
   x: number;
@@ -122,33 +123,41 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
   };
 
   const renderExternalDropOverlay = () => {
-    if (!externalDragOverDirPath) return null;
     const targetName =
-      externalDragOverDirPath.split('/').filter(Boolean).pop() || activeWorkspace.name;
+      externalDragOverDirPath?.split('/').filter(Boolean).pop() || activeWorkspace.name;
     return (
-      <div
-        data-testid="explorer-external-drop-overlay"
-        className={`pointer-events-none absolute inset-1.5 ${Z_CLASS.editorToolbar} rounded-2xl border-2 border-dashed flex flex-col items-center justify-center gap-2 px-4 text-center ${getSurfaceClass(
-          'panel',
-          darkMode
-        )} ${
-          darkMode ? 'border-[#A8C7FA]' : 'border-[#0B57D0]'
-        }`}
-      >
-        <div
-          className={`w-9 h-9 rounded-full flex items-center justify-center ${
-            darkMode ? 'bg-[#A8C7FA]/16 text-[#A8C7FA]' : 'bg-[#D3E3FD] text-[#0B57D0]'
-          }`}
-        >
-          <Upload className="w-4 h-4" />
-        </div>
-        <div className="text-xs font-medium text-[var(--text-primary)]">
-          释放以导入至「{targetName}」
-        </div>
-        <div className="text-[11px] text-[var(--text-muted)]">
-          支持 .md / .txt / 图片 / .zip 压缩包
-        </div>
-      </div>
+      <AnimatePresence initial={false}>
+        {externalDragOverDirPath && (
+          <motion.div
+            key="explorer-external-drop-overlay"
+            data-testid="explorer-external-drop-overlay"
+            initial={{ opacity: 0, scale: 0.98 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.98 }}
+            transition={uiPopoverTransition}
+            className={`pointer-events-none absolute inset-1.5 ${Z_CLASS.editorToolbar} rounded-2xl border-2 border-dashed flex flex-col items-center justify-center gap-2 px-4 text-center ${getSurfaceClass(
+              'panel',
+              darkMode
+            )} ${
+              darkMode ? 'border-[#A8C7FA]' : 'border-[#0B57D0]'
+            }`}
+          >
+            <div
+              className={`w-9 h-9 rounded-full flex items-center justify-center ${
+                darkMode ? 'bg-[#A8C7FA]/16 text-[#A8C7FA]' : 'bg-[#D3E3FD] text-[#0B57D0]'
+              }`}
+            >
+              <Upload className="w-4 h-4" />
+            </div>
+            <div className="text-xs font-medium text-[var(--text-primary)]">
+              释放以导入至「{targetName}」
+            </div>
+            <div className="text-[11px] text-[var(--text-muted)]">
+              支持 .md / .txt / 图片 / .zip 压缩包
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     );
   };
 
@@ -360,11 +369,13 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
                 </motion.span>
               ) : null}
               {isDir ? (
-                isExpanded ? (
-                  <FolderOpen className="w-4 h-4 shrink-0 text-[var(--accent-warning)]" />
-                ) : (
-                  <Folder className="w-4 h-4 shrink-0 text-[var(--accent-warning)]" />
-                )
+                <SmoothSwap swapKey={isExpanded} className="inline-flex shrink-0">
+                  {isExpanded ? (
+                    <FolderOpen className="w-4 h-4 shrink-0 text-[var(--accent-warning)]" />
+                  ) : (
+                    <Folder className="w-4 h-4 shrink-0 text-[var(--accent-warning)]" />
+                  )}
+                </SmoothSwap>
               ) : isHubFile ? (
                 <Sparkles className="w-4 h-4 shrink-0 text-[var(--accent-primary)]" />
               ) : (
@@ -388,10 +399,10 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
                   }}
                   onBlur={handleConfirmRename}
                   onClick={(e) => e.stopPropagation()}
-                  className="w-full px-2 py-0.5 text-xs rounded-md bg-[var(--surface-input)] text-[var(--text-primary)] outline-none ring-1 ring-[var(--accent-primary)]"
+                  className="w-full h-6 px-2 text-xs leading-6 rounded-md bg-[var(--surface-input)] text-[var(--text-primary)] outline-none ring-1 ring-[var(--accent-primary)]"
                 />
               ) : (
-                <span className="truncate">{node.name}</span>
+                <span className="truncate leading-6">{node.name}</span>
               )}
             </div>
 
@@ -523,8 +534,7 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
   };
 
   const renderExplorerContextMenu = () => {
-    if (!ctxMenu) return null;
-    const node = ctxMenu.node;
+    const node = ctxMenu?.node ?? null;
     const isDir = node?.type === 'directory';
     const isHubFile = activeWorkspace.supportsGeminiHub && node?.path === GEMINI_HUB_PATH;
     const isRootHome = node?.path === activeRootPath;
@@ -542,17 +552,18 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
 
     return createPortal(
       <AnimatePresence>
-        <motion.div
-          key="explorer-ctx-menu"
-          initial={{ opacity: 0, scale: 0.95, y: -4 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.95, y: -4 }}
-          transition={uiPopoverTransition}
-          onMouseDown={(e) => e.stopPropagation()}
-          onContextMenu={(e) => e.preventDefault()}
-          style={{ left: `${ctxMenu.x}px`, top: `${ctxMenu.y}px`, contain: 'layout paint' }}
-          className={`fixed ${Z_CLASS.portalContextMenu} w-52 p-1.5 rounded-2xl select-none ${getSurfaceClass('popover', darkMode)}`}
-        >
+        {ctxMenu && (
+          <motion.div
+            key="explorer-ctx-menu"
+            initial={{ opacity: 0, scale: 0.95, y: -4 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.95, y: -4 }}
+            transition={uiPopoverTransition}
+            onMouseDown={(e) => e.stopPropagation()}
+            onContextMenu={(e) => e.preventDefault()}
+            style={{ left: `${ctxMenu.x}px`, top: `${ctxMenu.y}px`, contain: 'layout paint' }}
+            className={`fixed ${Z_CLASS.portalContextMenu} w-52 p-1.5 rounded-2xl select-none ${getSurfaceClass('popover', darkMode)}`}
+          >
           {node && (
             <div
               className={`px-2.5 py-1 mb-1 text-[11px] font-editorial-mono truncate border-b ${
@@ -775,7 +786,8 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
               </button>
             </>
           )}
-        </motion.div>
+          </motion.div>
+        )}
       </AnimatePresence>,
       document.body
     );
@@ -842,14 +854,18 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
             ? '存在并发冲突，点击打开冲突对比弹窗'
             : '点击立即触发云端双向增量同步'
         }
-        className={`inline-flex items-center gap-1 rounded-full font-medium transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
+        className={`inline-flex items-center justify-center gap-1 min-w-[66px] rounded-full font-medium transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
           compact ? 'px-2 py-0.5 text-[11px]' : 'px-2 py-1 text-[11px]'
         } ${colorCls}`}
       >
-        <IconComp
-          className={`w-3 h-3 shrink-0 ${st === 'syncing' ? 'animate-pulse' : ''}`}
-        />
-        <span>{label}</span>
+        <SmoothSwap swapKey={st} className="inline-flex items-center">
+          <IconComp
+            className={`w-3 h-3 shrink-0 ${st === 'syncing' ? 'animate-pulse' : ''}`}
+          />
+        </SmoothSwap>
+        <SmoothSwap swapKey={`${st}-${label}`} className="inline-flex items-center">
+          {label}
+        </SmoothSwap>
       </button>
     );
   };

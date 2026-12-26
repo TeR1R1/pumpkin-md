@@ -4,6 +4,7 @@ import { Columns2, FilePlus2, FileText, ArrowUpRight, FolderOpen } from 'lucide-
 import { useMotionConfig } from '../contexts/MotionConfigContext';
 import { getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
+import { SmoothPresence, SmoothSwap } from './MotionPrimitives';
 import { getDocDisplayTitle } from '../utils/wikilinkHelpers';
 import {
   computePreviewPopoverPosition,
@@ -158,54 +159,73 @@ export const WikilinkPreviewCard = React.memo(function WikilinkPreviewCard({
               </div>
             </div>
 
-            {!isMissing && !state.loading && state.summary && (
-              <span className="shrink-0 px-2 py-0.5 rounded-full text-[11px] font-editorial-mono tabular-nums bg-[var(--surface-control)] text-[var(--text-secondary)]">
-                {state.summary.wordCount} 词
-              </span>
-            )}
+            <SmoothPresence show={Boolean(!isMissing && !state.loading && state.summary)}>
+              {state.summary && (
+                <span className="shrink-0 px-2 py-0.5 rounded-full text-[11px] font-editorial-mono tabular-nums bg-[var(--surface-control)] text-[var(--text-secondary)]">
+                  {state.summary.wordCount} 词
+                </span>
+              )}
+            </SmoothPresence>
           </div>
 
           {/* Body */}
-          <div className="mt-2.5">
-            {isMissing ? (
-              <div className="rounded-xl px-3 py-2.5 bg-[var(--surface-hover)] text-[12px] leading-relaxed text-[var(--text-secondary)]">
-                <p className="font-medium text-[var(--text-primary)]">尚未创建该笔记</p>
-                <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
-                  目标「{state.target}」尚未建立，点击下方按钮可立即创建并打开。
+          <div className="mt-2.5 min-h-[84px]">
+            <SmoothSwap
+              swapKey={
+                isMissing
+                  ? 'missing'
+                  : state.loading
+                  ? 'loading'
+                  : state.error
+                  ? 'error'
+                  : state.summary?.isEmpty
+                  ? 'empty'
+                  : 'summary'
+              }
+              as="div"
+              y={3}
+              scale={0.99}
+            >
+              {isMissing ? (
+                <div className="rounded-xl px-3 py-2.5 bg-[var(--surface-hover)] text-[12px] leading-relaxed text-[var(--text-secondary)]">
+                  <p className="font-medium text-[var(--text-primary)]">尚未创建该笔记</p>
+                  <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                    目标「{state.target}」尚未建立，点击下方按钮可立即创建并打开。
+                  </p>
+                </div>
+              ) : state.loading ? (
+                <div className="space-y-1.5 py-1" aria-live="polite">
+                  <div className="h-3 w-4/5 rounded-full bg-[var(--surface-control)] animate-pulse" />
+                  <div className="h-3 w-full rounded-full bg-[var(--surface-control)] animate-pulse" />
+                  <div className="h-3 w-2/3 rounded-full bg-[var(--surface-control)] animate-pulse" />
+                </div>
+              ) : state.error ? (
+                <p className="text-[12px] leading-relaxed text-[var(--accent-danger)]">
+                  {state.error}
                 </p>
-              </div>
-            ) : state.loading ? (
-              <div className="space-y-1.5 py-1" aria-live="polite">
-                <div className="h-3 w-4/5 rounded-full bg-[var(--surface-control)] animate-pulse" />
-                <div className="h-3 w-full rounded-full bg-[var(--surface-control)] animate-pulse" />
-                <div className="h-3 w-2/3 rounded-full bg-[var(--surface-control)] animate-pulse" />
-              </div>
-            ) : state.error ? (
-              <p className="text-[12px] leading-relaxed text-[var(--accent-danger)]">
-                {state.error}
-              </p>
-            ) : state.summary?.isEmpty ? (
-              <p className="text-[12px] leading-relaxed text-[var(--text-muted)] italic">
-                该文档暂无正文内容
-              </p>
-            ) : state.summary ? (
-              <div>
-                {state.summary.excerptLines.length > 0 ? (
-                  <p className="text-[12px] leading-[1.65] text-[var(--text-secondary)] whitespace-pre-line break-words line-clamp-6">
-                    {state.summary.excerptText}
-                  </p>
-                ) : (
-                  <p className="text-[12px] leading-relaxed text-[var(--text-muted)] italic">
-                    仅包含标题，暂无正文摘要
-                  </p>
-                )}
-                {state.summary.truncated && (
-                  <p className="mt-1.5 text-[11px] text-[var(--text-muted)]">
-                    已节选前文摘要…
-                  </p>
-                )}
-              </div>
-            ) : null}
+              ) : state.summary?.isEmpty ? (
+                <p className="text-[12px] leading-relaxed text-[var(--text-muted)] italic">
+                  该文档暂无正文内容
+                </p>
+              ) : state.summary ? (
+                <div>
+                  {state.summary.excerptLines.length > 0 ? (
+                    <p className="text-[12px] leading-[1.65] text-[var(--text-secondary)] whitespace-pre-line break-words line-clamp-6">
+                      {state.summary.excerptText}
+                    </p>
+                  ) : (
+                    <p className="text-[12px] leading-relaxed text-[var(--text-muted)] italic">
+                      仅包含标题，暂无正文摘要
+                    </p>
+                  )}
+                  {state.summary.truncated && (
+                    <p className="mt-1.5 text-[11px] text-[var(--text-muted)]">
+                      已节选前文摘要…
+                    </p>
+                  )}
+                </div>
+              ) : null}
+            </SmoothSwap>
           </div>
 
           {/* Footer Action Bar */}
