@@ -6,7 +6,9 @@ import React from 'react';
 import {
   highlightWordInPlainSegment,
   renderInlineTokens,
+  renderSemanticHighlightedDocument,
 } from '../src/utils/semanticHighlightRenderer';
+import { renderEditorLineVisual } from '../src/utils/editorLineBlocks';
 import { applySentenceFocusToNode } from '../src/utils/sentenceDimmer';
 import { getActivePalette } from '../src/theme';
 
@@ -121,5 +123,203 @@ describe('core text animation guards against accidental removal or degradation',
     assert.match(indexCssSrc, /\.md-heading-hash\s*\{[\s\S]*?--md-morph-ms/);
     assert.match(indexCssSrc, /\.md-task-svg-wrap\s*\{[\s\S]*?--md-morph-ms/);
     assert.match(indexCssSrc, /@media\s*\(prefers-reduced-motion:\s*reduce\)/);
+  });
+});
+
+describe('text motion & block backdrop synchronization (zero misalignment)', () => {
+  const editorViewSrc = fs.readFileSync(
+    path.resolve('src/components/DualLayerEditorView.tsx'),
+    'utf8'
+  );
+  const rendererSrc = fs.readFileSync(
+    path.resolve('src/utils/semanticHighlightRenderer.tsx'),
+    'utf8'
+  );
+  const indexCssSrc = fs.readFileSync(path.resolve('src/index.css'), 'utf8');
+
+  it('places all block backdrops and visual text inside [data-line-motion="true"] while keeping [data-line-strut="true"] untransformed', async () => {
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const palette = getActivePalette(true, 'aistudio');
+    const sampleDoc = [
+      '# 章节标题',
+      '> 引用块第一行 **加粗**',
+      '> 引用块第二行 `code`',
+      '```ts',
+      'const x = 1;',
+      '```',
+      '| 列A | 列B |',
+      '| --- | --- |',
+      '| 值1 | 值2 |',
+    ].join('\n');
+
+    const nodes = renderSemanticHighlightedDocument(
+      sampleDoc,
+      palette,
+      -1,
+      -1,
+      true,
+      false,
+      undefined,
+      true,
+      true
+    );
+    const html = renderToStaticMarkup(React.createElement(React.Fragment, null, nodes));
+
+    // Extract each line's [data-line-idx="N"] markup and verify strut vs motion layer hierarchy
+    const lineChunks = html.split(/<div data-line-idx="/).slice(1);
+    assert.equal(lineChunks.length, 9);
+
+    for (const chunk of lineChunks) {
+      const strutIdx = chunk.indexOf('data-line-strut="true"');
+      const motionIdx = chunk.indexOf('data-line-motion="true"');
+      const visualIdx = chunk.indexOf('data-line-visual="true"');
+      assert.ok(strutIdx > -1, 'every line must render data-line-strut="true"');
+      assert.ok(motionIdx > -1, 'every line must render data-line-motion="true"');
+      assert.ok(visualIdx > motionIdx, 'data-line-visual must live inside data-line-motion');
+      assert.ok(strutIdx < motionIdx, 'data-line-strut must remain an untransformed sibling outside data-line-motion');
+    }
+
+    // Heading collapse trigger lives inside data-line-motion
+    const headingChunk = lineChunks[0];
+    assert.ok(
+      headingChunk.indexOf('data-heading-collapse-line="0"') >
+        headingChunk.indexOf('data-line-motion="true"')
+    );
+
+    // Quote backdrops live inside data-line-motion alongside data-line-visual
+    for (const qIdx of [1, 2]) {
+      const qChunk = lineChunks[qIdx];
+      const mPos = qChunk.indexOf('data-line-motion="true"');
+      const bPos = qChunk.indexOf('data-line-backdrop="quote"');
+      const vPos = qChunk.indexOf('data-line-visual="true"');
+      assert.ok(bPos > mPos && bPos < vPos, `quote line ${qIdx} backdrop must be inside data-line-motion`);
+    }
+
+    // Code block backdrops (start, inner, end) live inside data-line-motion
+    for (const cIdx of [3, 4, 5]) {
+      const cChunk = lineChunks[cIdx];
+      const mPos = cChunk.indexOf('data-line-motion="true"');
+      const bPos = cChunk.indexOf('data-line-backdrop="code"');
+      const vPos = cChunk.indexOf('data-line-visual="true"');
+      assert.ok(bPos > mPos && bPos < vPos, `code line ${cIdx} backdrop must be inside data-line-motion`);
+    }
+
+    // Table row backdrops live inside data-line-motion
+    for (const tIdx of [6, 7, 8]) {
+      const tChunk = lineChunks[tIdx];
+      const mPos = tChunk.indexOf('data-line-motion="true"');
+      const bPos = tChunk.indexOf('data-line-backdrop="table"');
+      const vPos = tChunk.indexOf('data-line-visual="true"');
+      assert.ok(bPos > mPos && bPos < vPos, `table line ${tIdx} backdrop must be inside data-line-motion`);
+    }
+  });
+
+  it('targets [data-line-motion="true"] for vertical-lines and quote tab-lines, and avoids horizontal clipping during wrap morph', () => {
+    assert.match(rendererSrc, /<div data-line-motion="true" className="relative h-full m-0 p-0">/);
+    assert.match(editorViewSrc, /div\.querySelector<HTMLElement>\('\[data-line-motion="true"\]'\)/);
+    assert.match(editorViewSrc, /\[data-line-backdrop="quote"\]/);
+    assert.match(editorViewSrc, /overflowX:\s*'visible',\s*overflowY:\s*'clip'/);
+  });
+
+  it('preserves active/inactive Markdown syntax expand/collapse morph classes across all core syntax types', async () => {
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const palette = getActivePalette(true, 'aistudio');
+    const callbacks = {
+      renderInline: renderInlineTokens,
+      renderCodeLine: () => null,
+      highlightPlain: highlightWordInPlainSegment,
+    };
+
+    const renderPair = (
+      line: string,
+      opts?: { quoteLineRole?: 'single' | null; codeLineRole?: 'start' | null }
+    ) => {
+      const activeHtml = renderToStaticMarkup(
+        React.createElement(
+          React.Fragment,
+          null,
+          renderEditorLineVisual({
+            line,
+            keyPrefix: 'a',
+            isLineActive: true,
+            liveMarkdown: true,
+            palette,
+            codeLineRole: opts?.codeLineRole ?? null,
+            quoteLineRole: opts?.quoteLineRole ?? null,
+            quoteBlockStyle: 'accent-bar',
+            tableMeta: null,
+            effectiveAnchorCol: -1,
+            callbacks,
+          })
+        )
+      );
+      const inactiveHtml = renderToStaticMarkup(
+        React.createElement(
+          React.Fragment,
+          null,
+          renderEditorLineVisual({
+            line,
+            keyPrefix: 'i',
+            isLineActive: false,
+            liveMarkdown: true,
+            palette,
+            codeLineRole: opts?.codeLineRole ?? null,
+            quoteLineRole: opts?.quoteLineRole ?? null,
+            quoteBlockStyle: 'accent-bar',
+            tableMeta: null,
+            effectiveAnchorCol: -1,
+            callbacks,
+          })
+        )
+      );
+      return { activeHtml, inactiveHtml };
+    };
+
+    // Heading (#)
+    const heading = renderPair('# 标题文字');
+    assert.match(heading.activeHtml, /md-heading-hash-active/);
+    assert.match(heading.inactiveHtml, /md-heading-hash-inactive/);
+
+    // Inline bold, italic, code, strikethrough, highlight
+    const inline = renderPair('**加粗** *斜体* `code` ~~删除~~ ==高亮==');
+    assert.match(inline.activeHtml, /md-syntax-active/);
+    assert.doesNotMatch(inline.activeHtml, /md-syntax-hidden/);
+    assert.match(inline.inactiveHtml, /md-syntax-hidden/);
+
+    // Blockquote (>)
+    const quote = renderPair('> 引用段落 **加粗**', { quoteLineRole: 'single' });
+    assert.match(quote.activeHtml, /md-quote-token/);
+    assert.doesNotMatch(quote.activeHtml, /md-quote-inactive/);
+    assert.match(quote.inactiveHtml, /md-quote-inactive/);
+    assert.match(quote.inactiveHtml, /md-syntax-hidden/);
+
+    // Bullet list (-)
+    const bullet = renderPair('- 列表项内容');
+    assert.match(bullet.activeHtml, /md-bullet-token/);
+    assert.doesNotMatch(bullet.activeHtml, /md-bullet-inactive/);
+    assert.match(bullet.inactiveHtml, /md-bullet-inactive/);
+
+    // Task list (- [ ])
+    const task = renderPair('- [ ] 待办任务');
+    assert.match(task.activeHtml, /md-task-svg-collapsed/);
+    assert.match(task.activeHtml, /md-syntax-active/);
+    assert.match(task.inactiveHtml, /md-task-svg-expanded/);
+    assert.match(task.inactiveHtml, /md-syntax-hidden/);
+
+    // Horizontal rule (---)
+    const hr = renderPair('---');
+    assert.match(hr.activeHtml, /md-hr-token/);
+    assert.doesNotMatch(hr.activeHtml, /md-hr-inactive/);
+    assert.match(hr.inactiveHtml, /md-hr-inactive/);
+
+    // Code fence (```)
+    const fence = renderPair('```ts', { codeLineRole: 'start' });
+    assert.match(fence.activeHtml, /md-syntax-active/);
+    assert.match(fence.inactiveHtml, /md-syntax-hidden/);
+
+    // CSS transitions for quote, bullet, and hr morphing remain intact
+    assert.match(indexCssSrc, /\.md-quote-token\s*\{[\s\S]*?--md-morph-ms/);
+    assert.match(indexCssSrc, /\.md-bullet-token\s*\{[\s\S]*?--md-morph-ms/);
+    assert.match(indexCssSrc, /\.md-hr-token\s*\{[\s\S]*?--md-morph-ms/);
   });
 });

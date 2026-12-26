@@ -981,91 +981,7 @@ const MemoizedEditorLine = React.memo(
           codeLineRole ? 'editor-code-line-sync' : ''
         }`}
       >
-        {codeLineRole && (
-          <CodeBlockLineBackdrop
-            codeLineRole={codeLineRole}
-            codeBlockStyle={codeBlockStyle}
-            codeCardLeft={codeCardLeft}
-            codeBgColor={codeBgColor}
-            borderColor={borderColor}
-            darkMode={darkMode}
-            isLineActive={isLineActive}
-            isLineFocused={isLineFocused}
-            currentFenceLang={currentFenceLang}
-            codeBlockLineCount={codeBlockLineCount}
-            codeBlockStartLine={codeBlockStartLine}
-            palette={palette}
-          />
-        )}
-
-        {tableMeta && (
-          <TableRowBackdrop
-            tableMeta={tableMeta}
-            darkMode={darkMode}
-            borderColor={borderColor}
-          />
-        )}
-
-        {quoteLineRole && (
-          <QuoteLineBackdrop
-            quoteLineRole={quoteLineRole}
-            quoteIndentCols={quoteIndentCols}
-            quoteBlockStyle={quoteBlockStyle}
-            darkMode={darkMode}
-            isLineActive={isLineActive}
-            borderColor={borderColor}
-            palette={palette}
-            calloutMeta={calloutMeta}
-          />
-        )}
-
-        {/* Heading Section Collapse Trigger in Left Gutter (Zero Glyph Shift!) */}
-        {headingSection && headingSection.hiddenCount > 0 && (
-          <span
-            data-heading-collapse-line={lineIdx}
-            title={isHeadingCollapsed ? '展开章节' : '折叠章节'}
-            className={`pointer-events-auto cursor-pointer select-none absolute -left-6 top-1/2 -translate-y-1/2 inline-flex items-center justify-center w-5 h-5 rounded-full transition-[opacity,color,background-color] duration-150 z-20 ${
-              isHeadingCollapsed
-                ? darkMode
-                  ? 'opacity-100 bg-[#A8C7FA]/15 text-[#A8C7FA]'
-                  : 'opacity-100 bg-[#D3E3FD] text-[#0B57D0]'
-                : headingCollapseHintMode === 'always'
-                ? darkMode
-                  ? 'opacity-100 text-[#8E918F] hover:text-[#E3E3E3] hover:bg-white/[0.08]'
-                  : 'opacity-100 text-[#747775] hover:text-[#1F1F1F] hover:bg-black/[0.06]'
-                : isLineActive
-                ? darkMode
-                  ? 'opacity-100 text-[#8E918F] hover:text-[#E3E3E3] hover:bg-white/[0.08]'
-                  : 'opacity-100 text-[#747775] hover:text-[#1F1F1F] hover:bg-black/[0.06]'
-                : darkMode
-                ? 'opacity-0 hover:opacity-100 text-[#8E918F] hover:text-[#E3E3E3] hover:bg-white/[0.08]'
-                : 'opacity-0 hover:opacity-100 text-[#747775] hover:text-[#1F1F1F] hover:bg-black/[0.06]'
-            }`}
-          >
-            {isHeadingCollapsed ? (
-              <ChevronRight className="w-3.5 h-3.5" />
-            ) : (
-              <ChevronDown className="w-3.5 h-3.5" />
-            )}
-          </span>
-        )}
-
-        {/* Collapsed Section Line Count Badge (Absolute Right, Zero Glyph Shift!) */}
-        {headingSection && isHeadingCollapsed && headingSection.hiddenCount > 0 && (
-          <span
-            data-heading-collapse-line={lineIdx}
-            title="点击展开已折叠章节"
-            className={`pointer-events-auto cursor-pointer select-none absolute right-0 top-1/2 -translate-y-1/2 inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] leading-none font-editorial-mono tabular-nums z-20 transition-colors ${
-              darkMode
-                ? 'bg-[#1E1F20] border border-white/[0.08] text-[#A8C7FA] hover:bg-[#282A2C]'
-                : 'bg-white border border-black/[0.08] text-[#0B57D0] hover:bg-[#E8F0FE]'
-            }`}
-          >
-            已折叠 {headingSection.hiddenCount} 行
-          </span>
-        )}
-
-        {/* 1:1 Invisible Raw Text Strut: Placed absolute so it never forces an extra blank line when collapsed! */}
+        {/* 1:1 Invisible Raw Text Strut: Untransformed sibling so caret/selection/hit-test stay 0.00px locked during motion! */}
         <span
           aria-hidden="true"
           data-line-strut="true"
@@ -1076,16 +992,104 @@ const MemoizedEditorLine = React.memo(
         >
           {wrapCjkPunctRuns(`${line}\u200B`, `${key}-strut`)}
         </span>
-        {/* Live Markdown Rendered Overlay: Placed relative in normal flow so row height matches visual content! */}
-        <span
-          data-line-visual="true"
-          style={lineWrapStyle}
-          className={`pointer-events-none select-none relative block m-0 p-0 z-10 ${
-            codeLineRole ? 'editor-code-indent-sync' : ''
-          }`}
-        >
-          {visualNode}
-        </span>
+
+        {/* Unified Line Motion Layer: keeps block/line backdrops, heading controls, and rendered text in 100% GPU lockstep */}
+        <div data-line-motion="true" className="relative h-full m-0 p-0">
+          {codeLineRole && (
+            <CodeBlockLineBackdrop
+              codeLineRole={codeLineRole}
+              codeBlockStyle={codeBlockStyle}
+              codeCardLeft={codeCardLeft}
+              codeBgColor={codeBgColor}
+              borderColor={borderColor}
+              darkMode={darkMode}
+              isLineActive={isLineActive}
+              isLineFocused={isLineFocused}
+              currentFenceLang={currentFenceLang}
+              codeBlockLineCount={codeBlockLineCount}
+              codeBlockStartLine={codeBlockStartLine}
+              palette={palette}
+            />
+          )}
+
+          {tableMeta && (
+            <TableRowBackdrop
+              tableMeta={tableMeta}
+              darkMode={darkMode}
+              borderColor={borderColor}
+            />
+          )}
+
+          {quoteLineRole && (
+            <QuoteLineBackdrop
+              quoteLineRole={quoteLineRole}
+              quoteIndentCols={quoteIndentCols}
+              quoteBlockStyle={quoteBlockStyle}
+              darkMode={darkMode}
+              isLineActive={isLineActive}
+              borderColor={borderColor}
+              palette={palette}
+              calloutMeta={calloutMeta}
+            />
+          )}
+
+          {/* Heading Section Collapse Trigger in Left Gutter (Zero Glyph Shift!) */}
+          {headingSection && headingSection.hiddenCount > 0 && (
+            <span
+              data-heading-collapse-line={lineIdx}
+              title={isHeadingCollapsed ? '展开章节' : '折叠章节'}
+              className={`pointer-events-auto cursor-pointer select-none absolute -left-6 top-1/2 -translate-y-1/2 inline-flex items-center justify-center w-5 h-5 rounded-full transition-[opacity,color,background-color] duration-150 z-20 ${
+                isHeadingCollapsed
+                  ? darkMode
+                    ? 'opacity-100 bg-[#A8C7FA]/15 text-[#A8C7FA]'
+                    : 'opacity-100 bg-[#D3E3FD] text-[#0B57D0]'
+                  : headingCollapseHintMode === 'always'
+                  ? darkMode
+                    ? 'opacity-100 text-[#8E918F] hover:text-[#E3E3E3] hover:bg-white/[0.08]'
+                    : 'opacity-100 text-[#747775] hover:text-[#1F1F1F] hover:bg-black/[0.06]'
+                  : isLineActive
+                  ? darkMode
+                    ? 'opacity-100 text-[#8E918F] hover:text-[#E3E3E3] hover:bg-white/[0.08]'
+                    : 'opacity-100 text-[#747775] hover:text-[#1F1F1F] hover:bg-black/[0.06]'
+                  : darkMode
+                  ? 'opacity-0 hover:opacity-100 text-[#8E918F] hover:text-[#E3E3E3] hover:bg-white/[0.08]'
+                  : 'opacity-0 hover:opacity-100 text-[#747775] hover:text-[#1F1F1F] hover:bg-black/[0.06]'
+              }`}
+            >
+              {isHeadingCollapsed ? (
+                <ChevronRight className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5" />
+              )}
+            </span>
+          )}
+
+          {/* Collapsed Section Line Count Badge (Absolute Right, Zero Glyph Shift!) */}
+          {headingSection && isHeadingCollapsed && headingSection.hiddenCount > 0 && (
+            <span
+              data-heading-collapse-line={lineIdx}
+              title="点击展开已折叠章节"
+              className={`pointer-events-auto cursor-pointer select-none absolute right-0 top-1/2 -translate-y-1/2 inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] leading-none font-editorial-mono tabular-nums z-20 transition-colors ${
+                darkMode
+                  ? 'bg-[#1E1F20] border border-white/[0.08] text-[#A8C7FA] hover:bg-[#282A2C]'
+                  : 'bg-white border border-black/[0.08] text-[#0B57D0] hover:bg-[#E8F0FE]'
+              }`}
+            >
+              已折叠 {headingSection.hiddenCount} 行
+            </span>
+          )}
+
+          {/* Live Markdown Rendered Overlay: Placed relative in normal flow so row height matches visual content! */}
+          <span
+            data-line-visual="true"
+            style={lineWrapStyle}
+            className={`pointer-events-none select-none relative block m-0 p-0 z-10 ${
+              codeLineRole ? 'editor-code-indent-sync' : ''
+            }`}
+          >
+            {visualNode}
+          </span>
+        </div>
       </div>
     );
   },

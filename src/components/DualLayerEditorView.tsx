@@ -276,8 +276,8 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
           div.setAttribute('data-line-wrap-morph', 'true');
           const anim = div.animate(
             [
-              { height: `${oldH}px`, overflow: 'hidden' },
-              { height: `${newH}px`, overflow: 'hidden' },
+              { height: `${oldH}px`, overflowX: 'visible', overflowY: 'clip' },
+              { height: `${newH}px`, overflowX: 'visible', overflowY: 'clip' },
             ],
             { duration: morphDur, easing: morphEasing }
           );
@@ -336,10 +336,14 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
           const idx = Number(div.getAttribute('data-line-idx'));
           if (idx < action.lineIdx && idx >= Math.max(0, action.lineIdx - 55)) {
             if (div.querySelector('.md-table-cell-align')) return;
-            const visualSpan = div.querySelector<HTMLElement>('[data-line-visual="true"]');
-            if (visualSpan) {
-              visualSpan.getAnimations?.().forEach((a) => a.cancel());
-              visualSpan.animate(
+            // Animate [data-line-motion="true"] (wrapping backdrops + heading controls + [data-line-visual="true"])
+            // while keeping [data-line-strut="true"] and <div data-line-idx> 100% untransformed!
+            const motionLayer =
+              div.querySelector<HTMLElement>('[data-line-motion="true"]') ||
+              div.querySelector<HTMLElement>('[data-line-visual="true"]');
+            if (motionLayer) {
+              motionLayer.getAnimations?.().forEach((a) => a.cancel());
+              motionLayer.animate(
                 [
                   { transform: `translateY(${upperStartY}px)` },
                   { transform: 'translateY(0px)' },
@@ -356,11 +360,14 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
           const idx = Number(div.getAttribute('data-line-idx'));
           if (idx >= action.lineIdx && idx <= action.lineIdx + 60) {
             if (div.querySelector('.md-table-cell-align')) return;
-            // Animate ONLY [data-line-visual="true"] so [data-line-strut="true"] and <div data-line-idx> stay 100% untransformed!
-            const visualSpan = div.querySelector<HTMLElement>('[data-line-visual="true"]');
-            if (visualSpan) {
-              visualSpan.getAnimations?.().forEach((a) => a.cancel());
-              visualSpan.animate(
+            // Animate [data-line-motion="true"] (wrapping backdrops + heading controls + [data-line-visual="true"])
+            // while keeping [data-line-strut="true"] and <div data-line-idx> 100% untransformed!
+            const motionLayer =
+              div.querySelector<HTMLElement>('[data-line-motion="true"]') ||
+              div.querySelector<HTMLElement>('[data-line-visual="true"]');
+            if (motionLayer) {
+              motionLayer.getAnimations?.().forEach((a) => a.cancel());
+              motionLayer.animate(
                 [
                   { transform: `translateY(${startY}px)` },
                   { transform: 'translateY(0px)' },
@@ -390,12 +397,19 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
       const endLine = action.endLineIdx ?? action.lineIdx;
       const dx = Math.round((action.deltaCols ?? 2) * (fontSize * 0.55) * scaleMult);
       for (let l = action.lineIdx; l <= endLine; l++) {
-        const visualSpan = preEl.querySelector<HTMLElement>(
-          `[data-line-idx="${l}"] [data-line-visual="true"]`
-        );
-        if (visualSpan) {
-          visualSpan.getAnimations?.().forEach((a) => a.cancel());
-          visualSpan.animate(
+        const lineDiv = preEl.querySelector<HTMLElement>(`[data-line-idx="${l}"]`);
+        if (!lineDiv) continue;
+        // For blockquote/callout lines, QuoteLineBackdrop shifts horizontally with quoteIndentCols,
+        // so animate [data-line-motion="true"] to move backdrop + text in lockstep;
+        // for code/other lines, animate [data-line-visual="true"] so code card walls stay anchored.
+        const isQuoteLine = Boolean(lineDiv.querySelector('[data-line-backdrop="quote"]'));
+        const tabTarget = isQuoteLine
+          ? lineDiv.querySelector<HTMLElement>('[data-line-motion="true"]') ||
+            lineDiv.querySelector<HTMLElement>('[data-line-visual="true"]')
+          : lineDiv.querySelector<HTMLElement>('[data-line-visual="true"]');
+        if (tabTarget) {
+          tabTarget.getAnimations?.().forEach((a) => a.cancel());
+          tabTarget.animate(
             [
               { transform: `translateX(${-dx}px)` },
               { transform: 'translateX(0px)' },
