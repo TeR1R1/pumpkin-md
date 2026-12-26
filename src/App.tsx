@@ -12,6 +12,11 @@ import {
   insertTableColumn,
   deleteTableColumn,
 } from './utils/textHelpers';
+import {
+  moveTableRow,
+  moveTableColumn,
+  duplicateTableRow,
+} from './utils/tableAdvancedHelpers';
 import { useEditorStateAndPrefs } from './hooks/useEditorStateAndPrefs';
 import { useWorkspaceSync } from './hooks/useWorkspaceSync';
 import { useFileTreeOperations } from './hooks/useFileTreeOperations';
@@ -300,6 +305,51 @@ export default function App() {
     }
   }, [textareaRef, actions]);
 
+  const handleMoveTableRowUp = useCallback(() => {
+    const doc = latestCurrentDocRef.current;
+    if (!doc || !textareaRef.current) return;
+    const res = moveTableRow(doc.content, textareaRef.current.selectionStart, 'up');
+    if (res) {
+      actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
+    }
+  }, [textareaRef, actions]);
+
+  const handleMoveTableRowDown = useCallback(() => {
+    const doc = latestCurrentDocRef.current;
+    if (!doc || !textareaRef.current) return;
+    const res = moveTableRow(doc.content, textareaRef.current.selectionStart, 'down');
+    if (res) {
+      actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
+    }
+  }, [textareaRef, actions]);
+
+  const handleMoveTableColLeft = useCallback(() => {
+    const doc = latestCurrentDocRef.current;
+    if (!doc || !textareaRef.current) return;
+    const res = moveTableColumn(doc.content, textareaRef.current.selectionStart, 'left');
+    if (res) {
+      actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
+    }
+  }, [textareaRef, actions]);
+
+  const handleMoveTableColRight = useCallback(() => {
+    const doc = latestCurrentDocRef.current;
+    if (!doc || !textareaRef.current) return;
+    const res = moveTableColumn(doc.content, textareaRef.current.selectionStart, 'right');
+    if (res) {
+      actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
+    }
+  }, [textareaRef, actions]);
+
+  const handleDuplicateTableRow = useCallback(() => {
+    const doc = latestCurrentDocRef.current;
+    if (!doc || !textareaRef.current) return;
+    const res = duplicateTableRow(doc.content, textareaRef.current.selectionStart);
+    if (res) {
+      actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
+    }
+  }, [textareaRef, actions]);
+
   const isDocumentEditorView = !settingsMaximized && !(isGeminiHubMode && hubTab);
 
   const geminiQuickMenuMounted = useHasActivated(Boolean(geminiMenuOpen && currentDoc));
@@ -507,6 +557,11 @@ export default function App() {
               onInsertCol={handleInsertTableCol}
               onDeleteCol={handleDeleteTableCol}
               onFormatTable={handleFormatTable}
+              onMoveRowUp={handleMoveTableRowUp}
+              onMoveRowDown={handleMoveTableRowDown}
+              onMoveColLeft={handleMoveTableColLeft}
+              onMoveColRight={handleMoveTableColRight}
+              onDuplicateRow={handleDuplicateTableRow}
             />
           </Suspense>
         )}

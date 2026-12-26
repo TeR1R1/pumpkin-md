@@ -8,6 +8,11 @@ import {
   Minus,
   Wand2,
   Table2,
+  ArrowUp,
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  CopyPlus,
 } from 'lucide-react';
 import { TableColumnAlign, TableVisualStyleId } from '../types/editor';
 import { ActiveTableInfo } from '../utils/textHelpers';
@@ -30,6 +35,11 @@ interface TableFloatingToolbarProps {
   onInsertCol: () => void;
   onDeleteCol: () => void;
   onFormatTable: () => void;
+  onMoveRowUp: () => void;
+  onMoveRowDown: () => void;
+  onMoveColLeft: () => void;
+  onMoveColRight: () => void;
+  onDuplicateRow: () => void;
 }
 
 const ALIGN_OPTIONS: {
@@ -63,6 +73,11 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
   onInsertCol,
   onDeleteCol,
   onFormatTable,
+  onMoveRowUp,
+  onMoveRowDown,
+  onMoveColLeft,
+  onMoveColRight,
+  onDuplicateRow,
 }: TableFloatingToolbarProps) {
   const {
     uiSpring,
@@ -98,6 +113,27 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
 
   const currentColAlign: TableColumnAlign =
     tableInfo?.alignments[tableInfo.activeColIdx] || 'left';
+
+  const firstDataLineIdx = tableInfo
+    ? tableInfo.separatorLineIdx !== -1
+      ? tableInfo.separatorLineIdx + 1
+      : tableInfo.startLineIdx + 1
+    : 0;
+  const isDataRow = Boolean(
+    tableInfo &&
+      tableInfo.focusLineIdx >= firstDataLineIdx &&
+      tableInfo.focusLineIdx <= tableInfo.endLineIdx
+  );
+  const canMoveRowUp = Boolean(
+    tableInfo && isDataRow && tableInfo.focusLineIdx > firstDataLineIdx
+  );
+  const canMoveRowDown = Boolean(
+    tableInfo && isDataRow && tableInfo.focusLineIdx < tableInfo.endLineIdx
+  );
+  const canMoveColLeft = Boolean(tableInfo && tableInfo.activeColIdx > 0);
+  const canMoveColRight = Boolean(
+    tableInfo && tableInfo.activeColIdx < tableInfo.colCount - 1
+  );
 
   const targetX = anchorPos ? Math.round(anchorPos.left) : 0;
   const targetY = anchorPos ? Math.round(anchorPos.top) : 0;
@@ -144,7 +180,7 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
             transformOrigin: 'bottom left',
             contain: 'layout paint',
           }}
-          className={`fixed ${Z_CLASS.editorToolbar} flex items-center gap-1.5 rounded-2xl px-2 py-1.5 select-none will-change-transform ${getSurfaceClass('popover', darkMode)}`}
+          className={`fixed ${Z_CLASS.editorToolbar} flex flex-wrap items-center gap-1.5 max-w-[calc(100vw-24px)] rounded-2xl px-2 py-1.5 select-none will-change-transform ${getSurfaceClass('popover', darkMode)}`}
         >
           {/* Active Column Badge */}
           <div
@@ -260,6 +296,62 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
             >
               <Wand2 className="w-3 h-3 text-[var(--accent-primary)]" />
               <span>对齐</span>
+            </button>
+          </div>
+
+          {/* Group 4: Row/Column Reorder & Duplicate Row */}
+          <div className={`flex items-center gap-0.5 p-0.5 rounded-xl shrink-0 ${pillGroupClass}`}>
+            <button
+              type="button"
+              onClick={onMoveRowUp}
+              disabled={!canMoveRowUp}
+              title="上移当前行 (Alt+↑)"
+              aria-label="上移当前行"
+              className={`${getCapsuleClass(false)} px-1.5 disabled:opacity-35 disabled:pointer-events-none`}
+            >
+              <ArrowUp className="w-3 h-3" />
+            </button>
+            <button
+              type="button"
+              onClick={onMoveRowDown}
+              disabled={!canMoveRowDown}
+              title="下移当前行 (Alt+↓)"
+              aria-label="下移当前行"
+              className={`${getCapsuleClass(false)} px-1.5 disabled:opacity-35 disabled:pointer-events-none`}
+            >
+              <ArrowDown className="w-3 h-3" />
+            </button>
+            <span className="w-px h-3 bg-[var(--border-subtle)] mx-0.5" />
+            <button
+              type="button"
+              onClick={onMoveColLeft}
+              disabled={!canMoveColLeft}
+              title="左移当前列"
+              aria-label="左移当前列"
+              className={`${getCapsuleClass(false)} px-1.5 disabled:opacity-35 disabled:pointer-events-none`}
+            >
+              <ArrowLeft className="w-3 h-3" />
+            </button>
+            <button
+              type="button"
+              onClick={onMoveColRight}
+              disabled={!canMoveColRight}
+              title="右移当前列"
+              aria-label="右移当前列"
+              className={`${getCapsuleClass(false)} px-1.5 disabled:opacity-35 disabled:pointer-events-none`}
+            >
+              <ArrowRight className="w-3 h-3" />
+            </button>
+            <span className="w-px h-3 bg-[var(--border-subtle)] mx-0.5" />
+            <button
+              type="button"
+              onClick={onDuplicateRow}
+              title="复制当前行到下方"
+              aria-label="复制当前行"
+              className={`${getCapsuleClass(false)} px-1.5`}
+            >
+              <CopyPlus className="w-3 h-3 text-[var(--accent-primary)]" />
+              <span>复制行</span>
             </button>
           </div>
         </motion.div>

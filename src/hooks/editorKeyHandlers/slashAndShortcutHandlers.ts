@@ -1,4 +1,6 @@
 import type { EditorKeyHandlerContext } from './types';
+import { isMarkdownTableLine } from '../../utils/markdownGrammar';
+import { moveTableRow } from '../../utils/tableAdvancedHelpers';
 
 /**
  * Handles Mod+A select-all directly on the virtual textarea proxy.
@@ -300,6 +302,24 @@ export function handleEditorShortcutKey<TSlashItem, TWikilinkItem = unknown>(
         applyEditorEdit(nextVal, start + delta, end + delta);
       } else {
         applyEditorEdit(nextVal, start, end);
+      }
+      return true;
+    }
+
+    // Inside a Markdown table, reorder data rows safely while protecting header & separator rows
+    if (start === end && isMarkdownTableLine(lines[startLineIdx] || '')) {
+      const tableMove = moveTableRow(
+        val,
+        start,
+        e.key === 'ArrowUp' ? 'up' : 'down'
+      );
+      if (tableMove) {
+        applyEditorEdit(
+          tableMove.content,
+          tableMove.selectionStart,
+          tableMove.selectionEnd,
+          true
+        );
       }
       return true;
     }
