@@ -22,6 +22,7 @@ import {
   CodeBlockStyleId,
   QuoteBlockStyleId,
   CaretStyleId,
+  FocusGranularity,
   SemanticPalette,
   OpenFileTab,
   PageTransitionVariants,
@@ -114,6 +115,10 @@ export interface ExperimentalPrefs {
   pushAnimScale: number;
   pushAnimBounce: boolean;
   expSplitView: boolean;
+  expWordGoalVial: boolean;
+  wordGoalTarget: number;
+  expSentenceFocus: boolean;
+  sentenceFocusGranularity: FocusGranularity;
 }
 
 export interface EditorSettingsPrefs {

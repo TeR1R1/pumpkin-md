@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 
-import type { OutlineItem, HubBlock } from '../types/editor';
+import type { OutlineItem, HubBlock, FocusGranularity } from '../types/editor';
 import { GEMINI_HUB_PATH } from '../constants/themes';
 import { getFontClass } from '../theme';
 import { playKeySound } from '../utils/soundEngine';
@@ -71,6 +71,8 @@ export function useHubAndDocumentAnalysis({
     codeBlockIndent,
     quoteBlockStyle,
     expFocusDimming,
+    expSentenceFocus,
+    sentenceFocusGranularity,
     expKeySound,
     keySoundProfile,
     keySoundVolume,
@@ -797,6 +799,18 @@ export function useHubAndDocumentAnalysis({
       ? Math.max(0, cursorCol - 1)
       : -1;
 
+  const effectiveFocusDimming = expFocusDimming || expSentenceFocus;
+  const effectiveFocusGranularity: FocusGranularity = expSentenceFocus
+    ? sentenceFocusGranularity
+    : 'line';
+  const focusCursorCol0 =
+    expSentenceFocus &&
+    sentenceFocusGranularity === 'sentence' &&
+    editorFocused &&
+    !hasEditorSelection
+      ? Math.max(0, cursorCol - 1)
+      : -1;
+
   const highlightedNodes = useMemo(() => {
     if (!currentDoc) return null;
     const totalLines = docLineIndex.lines.length;
@@ -824,7 +838,7 @@ export function useHubAndDocumentAnalysis({
       activeSyntaxStartLine,
       activeSyntaxEndLine,
       liveMarkdown,
-      expFocusDimming,
+      effectiveFocusDimming,
       activeWordToHighlight,
       darkMode,
       expTableAlign,
@@ -842,7 +856,9 @@ export function useHubAndDocumentAnalysis({
       activeCursorCol0,
       exactCodeLineHeightPx,
       codeBlockIndent,
-      currentCollapsedHeadingSet
+      currentCollapsedHeadingSet,
+      effectiveFocusGranularity,
+      focusCursorCol0
     );
   }, [
     currentDoc?.content,
@@ -851,7 +867,9 @@ export function useHubAndDocumentAnalysis({
     activeSyntaxEndLine,
     activeWordToHighlight,
     liveMarkdown,
-    expFocusDimming,
+    effectiveFocusDimming,
+    effectiveFocusGranularity,
+    focusCursorCol0,
     darkMode,
     expTableAlign,
     activeCursorCol0,

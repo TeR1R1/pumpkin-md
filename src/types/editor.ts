@@ -82,6 +82,7 @@ export type QuoteBlockStyleId = 'accent-bar' | 'card' | 'editorial';
 export type TableColumnAlign = 'left' | 'center' | 'right';
 export type CaretStyleId = 'bar' | 'block' | 'underline';
 export type SplitViewMode = 'live-preview' | 'reference';
+export type FocusGranularity = 'line' | 'sentence' | 'paragraph';
 
 export interface SemanticPalette {
   name: string;

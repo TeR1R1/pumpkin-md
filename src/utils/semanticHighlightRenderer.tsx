@@ -6,6 +6,7 @@ import {
   CodeBlockStyleId,
   QuoteBlockStyleId,
   TableColumnAlign,
+  FocusGranularity,
 } from '../types/editor';
 import {
   STATUS_BADGE_STYLES,
@@ -42,6 +43,11 @@ import {
   normalizeCodeLanguage,
   tokenizeCodeLine,
 } from './codeSyntaxTokenizer';
+import {
+  computeParagraphRange,
+  computeSentenceRange,
+} from './focusAndGoalHelpers';
+import { applySentenceFocusToNode } from './sentenceDimmer';
 
 const CODE_TOKEN_PATTERN =
   /([├└│─┌┐┘┤┬┴┼▶▼→←]+|──+>|->|=>)|([\w\u4e00-\u9fa5'.-]+\/)|(\b[\w-]+\.(?:tsx|ts|jsx|js|css|json|md|txt|html)\b)|("[^"\n]*"|'[^'\n]*'|`[^`\n]*`|“[^”\n]*”|「[^」\n]*」|『[^』\n]*』)|(【[^】\n]*】|\[[^\]\n]*\])|(（[^）\n]*）|\([^)\n]*\))|(\b(?:export|import|from|function|return|const|let|var|interface|type|async|await|if|else|true|false|null|undefined)\b)|(\b\d+(?:\.\d+)?%?\b)/;
@@ -837,6 +843,8 @@ interface EditorLineProps {
   isHeadingCollapsed?: boolean;
   tableMeta: TableLineMeta | null;
   pushAnchorCol?: number;
+  sentenceFocusStart?: number;
+  sentenceFocusEnd?: number;
 }
 
 const MemoizedEditorLine = React.memo(
@@ -865,6 +873,8 @@ const MemoizedEditorLine = React.memo(
     isHeadingCollapsed = false,
     tableMeta,
     pushAnchorCol = -1,
+    sentenceFocusStart = -1,
+    sentenceFocusEnd = -1,
   }: EditorLineProps) {
     const key = `L${lineIdx}`;
     const dimClass = dimmed ? 'md-focus-line md-focus-dimmed' : 'md-focus-line';
@@ -898,6 +908,22 @@ const MemoizedEditorLine = React.memo(
         >
           {visualNode}
         </span>
+      );
+    }
+
+    if (
+      !dimmed &&
+      !codeLineRole &&
+      !tableMeta &&
+      sentenceFocusStart >= 0 &&
+      sentenceFocusEnd > sentenceFocusStart &&
+      (sentenceFocusStart > 0 || sentenceFocusEnd < line.length)
+    ) {
+      visualNode = applySentenceFocusToNode(
+        visualNode,
+        sentenceFocusStart,
+        sentenceFocusEnd,
+        key
       );
     }
 
@@ -1078,7 +1104,9 @@ const MemoizedEditorLine = React.memo(
     (prev.headingSection?.hiddenCount || 0) === (next.headingSection?.hiddenCount || 0) &&
     Boolean(prev.isHeadingCollapsed) === Boolean(next.isHeadingCollapsed) &&
     (prev.tableMeta?.metaKey || '') === (next.tableMeta?.metaKey || '') &&
-    (prev.pushAnchorCol ?? -1) === (next.pushAnchorCol ?? -1)
+    (prev.pushAnchorCol ?? -1) === (next.pushAnchorCol ?? -1) &&
+    (prev.sentenceFocusStart ?? -1) === (next.sentenceFocusStart ?? -1) &&
+    (prev.sentenceFocusEnd ?? -1) === (next.sentenceFocusEnd ?? -1)
 );
 
 export interface DocumentBlockMeta {
@@ -1383,7 +1411,9 @@ export function renderSemanticHighlightedDocument(
   activeCursorCol0 = -1,
   exactCodeLineHeightPx?: number,
   codeBlockIndent = 1,
-  collapsedHeadingLines?: Set<number>
+  collapsedHeadingLines?: Set<number>,
+  focusGranularity: FocusGranularity = 'line',
+  focusCursorCol0 = -1
 ) {
   const lines = precomputedLines || content.split('\n');
   const totalLines = lines.length;
@@ -1429,6 +1459,17 @@ export function renderSemanticHighlightedDocument(
     );
   }
 
+  const paragraphFocusRange =
+    focusDimming && focusGranularity === 'paragraph' && activeStartLine !== -1
+      ? {
+          startLineIdx: computeParagraphRange(lines, activeStartLine - 1).startLineIdx,
+          endLineIdx: computeParagraphRange(
+            lines,
+            Math.max(activeStartLine, activeEndLine) - 1
+          ).endLineIdx,
+        }
+      : null;
+
   for (let lineIdx = vStart; lineIdx <= vEnd; lineIdx++) {
     if (hiddenLineSet?.has(lineIdx)) {
       continue;
@@ -1437,7 +1478,13 @@ export function renderSemanticHighlightedDocument(
     const lineNum = lineIdx + 1;
     const isLineFocused = lineNum >= activeStartLine && lineNum <= activeEndLine;
     const isLineActive = !liveMarkdown || isLineFocused;
-    const dimmed = focusDimming && activeStartLine !== -1 && !isLineFocused;
+    const dimmed =
+      focusDimming && activeStartLine !== -1
+        ? paragraphFocusRange
+          ? lineIdx < paragraphFocusRange.startLineIdx ||
+            lineIdx > paragraphFocusRange.endLineIdx
+          : !isLineFocused
+        : false;
 
     const cMeta = codeBlockMetaMap.get(lineIdx);
     const codeLineRole = cMeta ? cMeta.role : null;
@@ -1471,6 +1518,25 @@ export function renderSemanticHighlightedDocument(
         ? activeCursorCol0
         : -1;
 
+    let sentenceFocusStart = -1;
+    let sentenceFocusEnd = -1;
+    if (
+      focusDimming &&
+      focusGranularity === 'sentence' &&
+      isLineFocused &&
+      activeStartLine === activeEndLine &&
+      focusCursorCol0 >= 0 &&
+      !codeLineRole &&
+      !tableMeta &&
+      line.length > 0
+    ) {
+      const sRange = computeSentenceRange(line, focusCursorCol0);
+      if (sRange.start > 0 || sRange.end < line.length) {
+        sentenceFocusStart = sRange.start;
+        sentenceFocusEnd = sRange.end;
+      }
+    }
+
     outNodes.push(
       <MemoizedEditorLine
         key={`L${lineIdx}`}
@@ -1498,6 +1564,8 @@ export function renderSemanticHighlightedDocument(
         isHeadingCollapsed={Boolean(collapsedHeadingLines?.has(lineIdx))}
         tableMeta={tableMeta}
         pushAnchorCol={pushAnchorCol}
+        sentenceFocusStart={sentenceFocusStart}
+        sentenceFocusEnd={sentenceFocusEnd}
       />
     );
   }

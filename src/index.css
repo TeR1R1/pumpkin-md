@@ -401,8 +401,15 @@
   .md-syntax-token,
   .md-heading-hash,
   .md-task-svg-wrap,
-  .editor-custom-caret.is-smooth {
+  .editor-custom-caret.is-smooth,
+  .md-focus-sentence-active,
+  .md-focus-sentence-dim {
     transition: none !important;
+  }
+  .vial-meniscus-pulse,
+  .vial-goal-sweep {
+    animation: none !important;
+    opacity: 0 !important;
   }
 }
 
@@ -658,12 +665,69 @@
     transform var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
-/* Focus Dimming (Spotlight Mode) */
+/* Focus Dimming (Spotlight Mode: Line / Sentence / Paragraph) */
 .md-focus-line {
   transition: opacity var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1));
 }
 .md-focus-dimmed {
   opacity: 0.28;
+}
+.md-focus-sentence-active {
+  display: inline;
+  padding: 0;
+  margin: 0;
+  opacity: 1;
+  transition: opacity 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.md-focus-sentence-dim {
+  display: inline;
+  padding: 0;
+  margin: 0;
+  opacity: 0.28;
+  transition: opacity 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Optical Word Goal Vial: meniscus typing ripple & 100% completion optical light-sweep */
+@keyframes vialMeniscusPulse {
+  0% {
+    opacity: 0.72;
+    transform: scaleX(1);
+  }
+  50% {
+    opacity: 0.38;
+    transform: scaleX(1.65);
+  }
+  100% {
+    opacity: 0;
+    transform: scaleX(2.1);
+  }
+}
+
+.vial-meniscus-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: vialMeniscusPulse 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes vialGoalSweep {
+  0% {
+    transform: translateX(0px);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.92;
+  }
+  82% {
+    opacity: 0.86;
+  }
+  100% {
+    transform: translateX(104px);
+    opacity: 0;
+  }
+}
+
+.vial-goal-sweep {
+  animation: vialGoalSweep 760ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 /* Hide default number input spinners for compact percentage input */

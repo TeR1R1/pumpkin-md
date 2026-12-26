@@ -1,5 +1,7 @@
 import { motion, AnimatePresence, type Transition } from 'motion/react';
 import { Sparkles } from 'lucide-react';
+import type { FocusGranularity } from '../../../types/editor';
+import { WORD_GOAL_PRESETS } from '../../../utils/focusAndGoalHelpers';
 import { SegmentedControl, SegmentedOption } from '../SegmentedControl';
 import {
   ExperimentalPrefs,
@@ -20,7 +22,24 @@ const PUSH_ANIM_CURVE_OPTIONS: readonly SegmentedOption<boolean>[] = [
   { value: true, label: '微弹' },
 ];
 
-const EXPERIMENTAL_ITEM_IDS = ['item:push-anim', 'item:split-view'];
+const WORD_GOAL_PRESET_OPTIONS: readonly SegmentedOption<number>[] =
+  WORD_GOAL_PRESETS.map((target) => ({
+    value: target,
+    label: String(target),
+  }));
+
+const SENTENCE_FOCUS_GRANULARITY_OPTIONS: readonly SegmentedOption<FocusGranularity>[] = [
+  { value: 'line', label: '行' },
+  { value: 'sentence', label: '句' },
+  { value: 'paragraph', label: '段' },
+];
+
+const EXPERIMENTAL_ITEM_IDS = [
+  'item:push-anim',
+  'item:split-view',
+  'item:word-goal-vial',
+  'item:sentence-focus',
+];
 
 export interface ExperimentalDomainParams {
   experimental: ExperimentalPrefs;
@@ -44,6 +63,10 @@ export function buildExperimentalItems({
     pushAnimScale,
     pushAnimBounce,
     expSplitView,
+    expWordGoalVial,
+    wordGoalTarget,
+    expSentenceFocus,
+    sentenceFocusGranularity,
   } = experimental;
 
   return [
@@ -196,6 +219,125 @@ export function buildExperimentalItems({
       checked: expSplitView,
       onToggle: () => updatePref('experimental', 'expSplitView', (v) => !v),
     },
+    {
+      id: 'item:word-goal-vial',
+      cardId: 'card:experimental-lab',
+      cardTitle: '实验选项',
+      category: 'experimental',
+      label: '光学液位写作目标管',
+      desc: '底部状态栏显示精密玻璃液位管，实时反馈写作目标进度',
+      keywords: '液位 写作 目标 字数 进度 玻璃 试管 拟物 word goal vial',
+      checked: expWordGoalVial,
+      onToggle: () => updatePref('experimental', 'expWordGoalVial', (v) => !v),
+      renderExtra: (scopePrefix: string) => (
+        <AnimatePresence initial={false}>
+          {expWordGoalVial && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={uiSpring}
+              className="overflow-hidden"
+            >
+              <div
+                className={`p-2 rounded-xl space-y-1.5 mt-1.5 ${
+                  darkMode ? 'bg-[#131314]/75' : 'bg-black/[0.04]'
+                }`}
+              >
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-[var(--text-muted)]">目标字数</span>
+                  <span className="font-editorial-mono tabular-nums text-[var(--text-secondary)]">
+                    {wordGoalTarget} 词
+                  </span>
+                </div>
+                <SegmentedControl
+                  options={WORD_GOAL_PRESET_OPTIONS}
+                  value={wordGoalTarget}
+                  onChange={(val) =>
+                    updatePref('experimental', 'wordGoalTarget', val)
+                  }
+                  layoutId={`${scopePrefix}-wordGoalTargetPill`}
+                  transition={uiSpring}
+                  darkMode={darkMode}
+                  columns={4}
+                  containerClassName={`grid grid-cols-4 p-0.5 rounded-xl w-full ${
+                    darkMode ? 'bg-black/40' : 'bg-black/[0.05]'
+                  }`}
+                  buttonClassName="py-1 rounded-lg text-[11px] font-editorial-mono tabular-nums text-center"
+                  activeTextClassName={darkMode ? 'text-[#2D0946]' : 'text-white'}
+                  pillClassName={`rounded-lg ${
+                    darkMode ? 'bg-[#D7AEFB]' : 'bg-[#0B57D0]'
+                  }`}
+                />
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  点击状态栏玻璃管可随时自定义目标字数
+                </p>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      ),
+    },
+    {
+      id: 'item:sentence-focus',
+      cardId: 'card:experimental-lab',
+      cardTitle: '实验选项',
+      category: 'experimental',
+      label: '句子/段落聚光写作',
+      desc: '按行、句或自然段柔化周边文本，聚焦当下书写',
+      keywords: '聚光 句子 段落 专注 淡化 聚焦 sentence paragraph focus spotlight',
+      checked: expSentenceFocus,
+      onToggle: () => updatePref('experimental', 'expSentenceFocus', (v) => !v),
+      renderExtra: (scopePrefix: string) => (
+        <AnimatePresence initial={false}>
+          {expSentenceFocus && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={uiSpring}
+              className="overflow-hidden"
+            >
+              <div
+                className={`p-2 rounded-xl space-y-1.5 mt-1.5 ${
+                  darkMode ? 'bg-[#131314]/75' : 'bg-black/[0.04]'
+                }`}
+              >
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-[var(--text-muted)]">聚光粒度</span>
+                  <SegmentedControl
+                    options={SENTENCE_FOCUS_GRANULARITY_OPTIONS}
+                    value={sentenceFocusGranularity}
+                    onChange={(val) =>
+                      updatePref('experimental', 'sentenceFocusGranularity', val)
+                    }
+                    layoutId={`${scopePrefix}-sentenceFocusGranularityPill`}
+                    transition={uiSpring}
+                    darkMode={darkMode}
+                    columns={3}
+                    containerClassName={`grid grid-cols-3 p-0.5 rounded-xl w-36 ${
+                      darkMode ? 'bg-black/40' : 'bg-black/[0.05]'
+                    }`}
+                    buttonClassName="py-0.5 rounded-lg font-medium text-center"
+                    activeTextClassName={darkMode ? 'text-[#2D0946]' : 'text-white'}
+                    pillClassName={`rounded-lg ${
+                      darkMode ? 'bg-[#D7AEFB]' : 'bg-[#0B57D0]'
+                    }`}
+                  />
+                </div>
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  {sentenceFocusGranularity === 'sentence'
+                    ? '仅高亮光标所在句子，柔化同行其余句子与上下文'
+                    : sentenceFocusGranularity === 'paragraph'
+                    ? '高亮当前连续非空段落，柔和淡化其余段落'
+                    : '仅高亮当前光标所在物理行，淡化其余行'}
+                </p>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      ),
+    },
   ];
 }
 
@@ -208,8 +350,9 @@ export function buildExperimentalCards(
       id: 'card:experimental-lab',
       category: 'experimental',
       title: '实验选项',
-      subtitle: '动效与对照视图',
-      keywords: '实验 撑开 顶开 文字 动画 双栏 对照 参考 split view push experimental',
+      subtitle: '拟物焦点、聚光与对照视图',
+      keywords:
+        '实验 撑开 顶开 文字 动画 双栏 对照 参考 液位 写作 目标 聚光 句子 段落 split view push vial sentence focus experimental',
       icon: <Sparkles className="w-3.5 h-3.5 text-[var(--accent-purple)]" />,
       accentColor: 'text-[var(--accent-purple)]',
       isExperimental: true,
