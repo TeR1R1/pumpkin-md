@@ -11,6 +11,10 @@ import {
   evaluateInlineMathExpression,
 } from '../utils/textHelpers';
 import {
+  isCursorInCodeContext,
+  parseDelimitedToMarkdownTable,
+} from '../utils/tableAdvancedHelpers';
+import {
   MAX_ASSET_FILE_BYTES,
   WorkspaceProviderError,
   buildTimestampedImageFilename,
@@ -170,6 +174,7 @@ export function useDualLayerInteractions({
   const hoverMoveRafRef = useRef<number | null>(null);
   const lastHoverPointRef = useRef<{ clientX: number; clientY: number } | null>(null);
   const missingWikilinkTimerRef = useRef<number | null>(null);
+  const plainTextPasteTimestampRef = useRef<number>(0);
 
   useEffect(() => {
     return () => {
@@ -763,6 +768,23 @@ export function useDualLayerInteractions({
       const end = ta.selectionEnd;
       const val = currentDoc.content;
       const trimmed = pasted.trim();
+      const isPlainTextPaste =
+        performance.now() - plainTextPasteTimestampRef.current < 450;
+      plainTextPasteTimestampRef.current = 0;
+
+      if (
+        !isPlainTextPaste &&
+        !isCursorInCodeContext(val, start)
+      ) {
+        const mdTable = parseDelimitedToMarkdownTable(pasted);
+        if (mdTable) {
+          const nextVal = val.slice(0, start) + mdTable + val.slice(end);
+          const pos = start + mdTable.length;
+          applyEditorEdit(nextVal, pos, pos, true);
+          showToast('已智能转换为 Markdown 表格（Ctrl+Z 可撤销）');
+          return;
+        }
+      }
 
       if (expSmartPaste && /^https?:\/\/\S+$/i.test(trimmed)) {
         if (start !== end) {
@@ -1515,6 +1537,14 @@ export function useDualLayerInteractions({
       e.keyCode === 229
     ) {
       return;
+    }
+    if (
+      (e.ctrlKey || e.metaKey) &&
+      e.shiftKey &&
+      !e.altKey &&
+      e.key.toLowerCase() === 'v'
+    ) {
+      plainTextPasteTimestampRef.current = performance.now();
     }
     const ta = e.currentTarget;
     dispatchEditorKeyDown({

@@ -558,6 +558,7 @@ export interface ActiveTableInfo {
   startLineIdx: number;
   endLineIdx: number;
   separatorLineIdx: number;
+  focusLineIdx: number;
   colCount: number;
   activeColIdx: number;
   alignments: TableColumnAlign[];
@@ -577,13 +578,15 @@ export function getActiveTableInfo(
 ): ActiveTableInfo | null {
   let blockStart = 0;
   let blockEnd = 0;
+  let focusLineIdx = 0;
   let focusLineStartOffset = 0;
   let rawFocusLine = '';
   let tableLines: string[] | null = null;
   let allLines: string[] | null = null;
 
   if (precomputedLineIndex) {
-    const { lines, lineStartOffsets, focusLineIdx } = precomputedLineIndex;
+    const { lines, lineStartOffsets } = precomputedLineIndex;
+    focusLineIdx = precomputedLineIndex.focusLineIdx;
     if (focusLineIdx < 0 || focusLineIdx >= lines.length) return null;
     rawFocusLine = lines[focusLineIdx] || '';
     if (!isMarkdownTableLine(rawFocusLine)) return null;
@@ -638,6 +641,7 @@ export function getActiveTableInfo(
     }
 
     beforeLines.reverse();
+    focusLineIdx = blockStart + beforeLines.length;
     tableLines = [...beforeLines, rawFocusLine, ...afterLines];
     blockEnd = blockStart + tableLines.length - 1;
   }
@@ -675,6 +679,7 @@ export function getActiveTableInfo(
     startLineIdx: blockStart,
     endLineIdx: blockEnd,
     separatorLineIdx,
+    focusLineIdx,
     colCount: maxCols,
     activeColIdx,
     alignments,
