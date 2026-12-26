@@ -12,7 +12,6 @@ import { DARK_PALETTES, LIGHT_PALETTES } from '../../../theme';
 import {
   SegmentedControl,
   SegmentedOption,
-  CodeBlockLineHeightControl,
 } from '../SegmentedControl';
 import { AppearancePrefs, SettingCardDescriptor, UpdatePrefFn } from '../types';
 
@@ -55,7 +54,6 @@ const MD_COLLAPSE_STYLE_OPTIONS: readonly SegmentedOption<MdCollapseStyleId>[] =
 
 export interface AppearanceDomainParams {
   appearance: AppearancePrefs;
-  codeBlockLineHeight: number;
   activePalette: SemanticPalette;
   uiSpring: Transition;
   updatePref: UpdatePrefFn;
@@ -63,7 +61,6 @@ export interface AppearanceDomainParams {
 
 export function buildAppearanceCards({
   appearance,
-  codeBlockLineHeight,
   activePalette,
   uiSpring,
   updatePref,
@@ -176,7 +173,6 @@ export function buildAppearanceCards({
               type="button"
               onClick={() => {
                 updatePref('appearance', 'codeBlockStyle', 'card');
-                updatePref('typography', 'codeBlockLineHeight', 1.5);
                 updatePref('appearance', 'codeBlockIndent', 1);
                 updatePref('appearance', 'tableVisualStyle', 'minimal');
                 updatePref('appearance', 'quoteBlockStyle', 'accent-bar');
@@ -215,15 +211,6 @@ export function buildAppearanceCards({
               columns={4}
             />
           </div>
-
-          {/* Code Block Line Height */}
-          <CodeBlockLineHeightControl
-            value={codeBlockLineHeight}
-            onChange={(val) => updatePref('typography', 'codeBlockLineHeight', val)}
-            layoutId={`${scopePrefix}-compCodeLineHeightPill`}
-            transition={uiSpring}
-            darkMode={darkMode}
-          />
 
           {/* Table Visual Style */}
           <div className="flex items-center justify-between">

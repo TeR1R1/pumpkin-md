@@ -68,7 +68,6 @@ export function buildAnimationCards({
                 updatePref('animation', 'animDamping', 46);
                 updatePref('animation', 'animDurationScale', 1.0);
                 updatePref('animation', 'pageTransitionStyle', 'slide');
-                updatePref('appearance', 'mdCollapseStyle', 'scale');
               }}
               className="text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-primary)] cursor-pointer"
             >

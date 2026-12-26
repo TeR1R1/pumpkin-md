@@ -101,6 +101,8 @@ export interface WorkspacePrefs {
   showOutlineRail: boolean;
   zenWidth: boolean;
   showLineNumbers: boolean;
+  wordWrap: boolean;
+  tabSize: number;
   autoPair: boolean;
   autoPairRules: Record<string, boolean>;
   expKeySound: boolean;

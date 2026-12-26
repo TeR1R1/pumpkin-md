@@ -321,6 +321,8 @@
   transition:
     font-size var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1)),
     opacity var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    letter-spacing var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    filter var(--md-morph-ms, 160ms) ease,
     color var(--md-morph-ms, 160ms) ease;
 }
 
@@ -328,12 +330,14 @@
   font-size: 1em;
   opacity: 0.56;
   letter-spacing: 0px;
+  filter: none;
 }
 
 .md-syntax-hidden {
   font-size: 0px;
   opacity: 0;
-  letter-spacing: 0px;
+  letter-spacing: calc((var(--md-collapse-scale, 0) - 1) * 0.12em);
+  filter: blur(calc((1 - var(--md-collapse-scale, 0)) * 0.6px));
   pointer-events: none;
   user-select: none;
 }
@@ -350,19 +354,47 @@
   margin: 0;
   transition:
     font-size var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1)),
-    opacity var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1));
+    opacity var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    letter-spacing var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    filter var(--md-morph-ms, 160ms) ease;
 }
 .md-heading-hash-active {
   font-size: 1em;
   opacity: 0.58;
   letter-spacing: 0px;
+  filter: none;
 }
 .md-heading-hash-inactive {
   font-size: 0px;
   opacity: 0;
-  letter-spacing: 0px;
+  letter-spacing: calc((var(--md-collapse-scale, 0) - 1) * 0.12em);
+  filter: blur(calc((1 - var(--md-collapse-scale, 0)) * 0.6px));
   pointer-events: none;
   user-select: none;
+}
+
+/* Fade collapse mode: dissolve opacity smoothly before closing zero-width footprint,
+   and reopen footprint before fading glyphs back in */
+[data-md-collapse-style="fade"] .md-syntax-token.md-syntax-hidden,
+[data-md-collapse-style="fade"] .md-heading-hash.md-heading-hash-inactive {
+  letter-spacing: calc((var(--md-collapse-scale, 0.88) - 1) * 0.08em);
+  filter: blur(calc((1 - var(--md-collapse-scale, 0.88)) * 8px));
+  transition:
+    opacity calc(var(--md-morph-ms, 160ms) * 0.85) ease-out,
+    filter calc(var(--md-morph-ms, 160ms) * 0.85) ease-out,
+    font-size calc(var(--md-morph-ms, 160ms) * 0.4) ease-in calc(var(--md-morph-ms, 160ms) * 0.48),
+    letter-spacing calc(var(--md-morph-ms, 160ms) * 0.4) ease-in calc(var(--md-morph-ms, 160ms) * 0.48),
+    color var(--md-morph-ms, 160ms) ease;
+}
+
+[data-md-collapse-style="fade"] .md-syntax-token.md-syntax-active,
+[data-md-collapse-style="fade"] .md-heading-hash.md-heading-hash-active {
+  transition:
+    font-size calc(var(--md-morph-ms, 160ms) * 0.35) ease-out,
+    letter-spacing calc(var(--md-morph-ms, 160ms) * 0.35) ease-out,
+    opacity calc(var(--md-morph-ms, 160ms) * 0.9) ease-out calc(var(--md-morph-ms, 160ms) * 0.18),
+    filter calc(var(--md-morph-ms, 160ms) * 0.9) ease-out calc(var(--md-morph-ms, 160ms) * 0.18),
+    color var(--md-morph-ms, 160ms) ease;
 }
 
 /* SVG Live Checkbox (- [ ] / - [x]) bracket-to-box bidirectional transition */

@@ -8,6 +8,13 @@ import {
 } from '../utils/safeStorage';
 import { syncPersistedPrefs, type PrefEntry } from './prefsPersistence';
 import {
+  parseBooleanPref,
+  parseBoundedNumericPref,
+  parseMdCollapseStylePref,
+  parsePinnedQuickSettingIds,
+} from '../utils/prefValidation';
+import { DEFAULT_PINNED_QUICK_SETTING_IDS } from '../components/settings/types';
+import {
   FileNode,
   OpenFileTab,
   FontStyleId,
@@ -160,18 +167,15 @@ export function useEditorStateAndPrefs() {
   const [readableMdMode, setReadableMdMode] = useState<boolean>(() => {
     return safeGetItem('teriri_readable_md') === 'true';
   });
-  const [fontSize, setFontSize] = useState<number>(() => {
-    const v = safeGetItem('teriri_font_size');
-    return v ? Number(v) : 19;
-  });
-  const [lineHeight, setLineHeight] = useState<number>(() => {
-    const v = safeGetItem('teriri_line_height');
-    return v ? Number(v) : 1.8;
-  });
-  const [codeBlockLineHeight, setCodeBlockLineHeight] = useState<number>(() => {
-    const v = safeGetItem('teriri_code_line_height');
-    return v ? Number(v) : 1.5;
-  });
+  const [fontSize, setFontSize] = useState<number>(() =>
+    parseBoundedNumericPref('fontSize', safeGetItem('teriri_font_size'))
+  );
+  const [lineHeight, setLineHeight] = useState<number>(() =>
+    parseBoundedNumericPref('lineHeight', safeGetItem('teriri_line_height'))
+  );
+  const [codeBlockLineHeight, setCodeBlockLineHeight] = useState<number>(() =>
+    parseBoundedNumericPref('codeBlockLineHeight', safeGetItem('teriri_code_line_height'))
+  );
   const [fontStyle, setFontStyle] = useState<FontStyleId>(() => {
     return (safeGetItem('teriri_font_style') as FontStyleId) || 'sans';
   });
@@ -237,8 +241,12 @@ export function useEditorStateAndPrefs() {
     return v === 'hover' ? 'hover' : 'always';
   });
   const [outlineHovered, setOutlineHovered] = useState<boolean>(false);
-  const [wordWrap, setWordWrap] = useState<boolean>(true);
-  const [tabSize, setTabSize] = useState<number>(2);
+  const [wordWrap, setWordWrap] = useState<boolean>(() =>
+    parseBooleanPref(safeGetItem('teriri_word_wrap'), true)
+  );
+  const [tabSize, setTabSize] = useState<number>(() =>
+    parseBoundedNumericPref('tabSize', safeGetItem('teriri_tab_size'))
+  );
   const [autoPair, setAutoPair] = useState<boolean>(() => {
     const v = safeGetItem('teriri_auto_pair');
     return v ? v === 'true' : true;
@@ -358,34 +366,30 @@ export function useEditorStateAndPrefs() {
   const [animPreset, setAnimPreset] = useState<AnimPresetId>(() => {
     return (safeGetItem('teriri_anim_preset') as AnimPresetId) || 'spring';
   });
-  const [animStiffness, setAnimStiffness] = useState<number>(() => {
-    const v = safeGetItem('teriri_anim_stiffness');
-    return v ? Number(v) : 860;
-  });
-  const [animDamping, setAnimDamping] = useState<number>(() => {
-    const v = safeGetItem('teriri_anim_damping');
-    return v ? Number(v) : 46;
-  });
-  const [animDurationScale, setAnimDurationScale] = useState<number>(() => {
-    const v = safeGetItem('teriri_anim_duration_scale');
-    return v ? Number(v) : 1.0;
-  });
+  const [animStiffness, setAnimStiffness] = useState<number>(() =>
+    parseBoundedNumericPref('animStiffness', safeGetItem('teriri_anim_stiffness'))
+  );
+  const [animDamping, setAnimDamping] = useState<number>(() =>
+    parseBoundedNumericPref('animDamping', safeGetItem('teriri_anim_damping'))
+  );
+  const [animDurationScale, setAnimDurationScale] = useState<number>(() =>
+    parseBoundedNumericPref('animDurationScale', safeGetItem('teriri_anim_duration_scale'))
+  );
   const [pageTransitionStyle, setPageTransitionStyle] = useState<PageTransitionStyleId>(() => {
     return (safeGetItem('teriri_page_trans_style') as PageTransitionStyleId) || 'slide';
   });
-  const [mdCollapseStyle, setMdCollapseStyle] = useState<MdCollapseStyleId>(() => {
-    return (safeGetItem('teriri_md_collapse_style') as MdCollapseStyleId) || 'scale';
-  });
+  const [mdCollapseStyle, setMdCollapseStyle] = useState<MdCollapseStyleId>(() =>
+    parseMdCollapseStylePref(safeGetItem('teriri_md_collapse_style'))
+  );
   const [tableVisualStyle, setTableVisualStyle] = useState<TableVisualStyleId>(() => {
     return (safeGetItem('teriri_table_visual_style') as TableVisualStyleId) || 'minimal';
   });
   const [codeBlockStyle, setCodeBlockStyle] = useState<CodeBlockStyleId>(() => {
     return (safeGetItem('teriri_code_block_style') as CodeBlockStyleId) || 'card';
   });
-  const [codeBlockIndent, setCodeBlockIndent] = useState<number>(() => {
-    const v = safeGetItem('teriri_code_block_indent');
-    return v !== null ? Number(v) : 1;
-  });
+  const [codeBlockIndent, setCodeBlockIndent] = useState<number>(() =>
+    parseBoundedNumericPref('codeBlockIndent', safeGetItem('teriri_code_block_indent'))
+  );
   const [quoteBlockStyle, setQuoteBlockStyle] = useState<QuoteBlockStyleId>(() => {
     return (safeGetItem('teriri_quote_block_style') as QuoteBlockStyleId) || 'accent-bar';
   });
@@ -403,10 +407,9 @@ export function useEditorStateAndPrefs() {
   const [keySoundProfile, setKeySoundProfile] = useState<KeySoundProfileId>(() => {
     return (safeGetItem('teriri_key_sound_profile') as KeySoundProfileId) || 'thock';
   });
-  const [keySoundVolume, setKeySoundVolume] = useState<number>(() => {
-    const v = safeGetItem('teriri_key_sound_volume');
-    return v ? Number(v) : 1.0;
-  });
+  const [keySoundVolume, setKeySoundVolume] = useState<number>(() =>
+    parseBoundedNumericPref('keySoundVolume', safeGetItem('teriri_key_sound_volume'))
+  );
 
   // Experimental Lab Options ("实验选项")
   const [expSelectionBar, setExpSelectionBar] = useState<boolean>(() => {
@@ -484,10 +487,9 @@ export function useEditorStateAndPrefs() {
     const v = safeGetItem('teriri_push_anim_indent');
     return v === null ? true : v === 'true';
   });
-  const [pushAnimScale, setPushAnimScale] = useState<number>(() => {
-    const v = safeGetItem('teriri_push_anim_scale');
-    return v ? Number(v) : 1.0;
-  });
+  const [pushAnimScale, setPushAnimScale] = useState<number>(() =>
+    parseBoundedNumericPref('pushAnimScale', safeGetItem('teriri_push_anim_scale'))
+  );
   const [pushAnimBounce, setPushAnimBounce] = useState<boolean>(() => {
     return safeGetItem('teriri_push_anim_bounce') === 'true';
   });
@@ -568,15 +570,7 @@ export function useEditorStateAndPrefs() {
   const [settingsMaximized, setSettingsMaximizedRaw] = useState<boolean>(false);
   const [pinnedQuickSettingIds, setPinnedQuickSettingIds] = useState<string[]>(() => {
     const parsed = safeGetJSON<unknown>('teriri_pinned_quick_settings_v1', null);
-    if (Array.isArray(parsed) && parsed.length > 0) {
-      return parsed;
-    }
-    return [
-      'card:font-family',
-      'card:typography-scale',
-      'card:color-preset',
-      'card:component-styles',
-    ];
+    return parsePinnedQuickSettingIds(parsed, DEFAULT_PINNED_QUICK_SETTING_IDS);
   });
   const [geminiMenuOpen, setGeminiMenuOpenRaw] = useState<boolean>(false);
   const [findOpen, setFindOpen] = useState<boolean>(false);
@@ -1059,6 +1053,7 @@ export function useEditorStateAndPrefs() {
       '--md-collapse-scale',
       mdCollapseStyle === 'scale' ? '0' : '0.88'
     );
+    root.setAttribute('data-md-collapse-style', mdCollapseStyle);
   }, [reducedMotion, animDurationScale, mdCollapseStyle]);
 
   // Currently active document (either the special Gemini Hub file when in Hub mode, or the active note tab)
@@ -1449,6 +1444,8 @@ export function useEditorStateAndPrefs() {
       ['teriri_font_style', fontStyle],
       ['teriri_color_preset', colorPreset],
       ['teriri_show_lines', String(showLineNumbers)],
+      ['teriri_word_wrap', String(wordWrap)],
+      ['teriri_tab_size', String(tabSize)],
       ['teriri_zen_width', String(zenWidth)],
       ['teriri_outline_rail', String(showOutlineRail)],
       ['teriri_ui_topbar_cloud_sync', String(topBarShowCloudSync)],
@@ -1565,6 +1562,8 @@ export function useEditorStateAndPrefs() {
     fontStyle,
     colorPreset,
     showLineNumbers,
+    wordWrap,
+    tabSize,
     zenWidth,
     showOutlineRail,
     topBarShowCloudSync,
@@ -1973,6 +1972,8 @@ export function useEditorStateAndPrefs() {
       showOutlineRail,
       zenWidth,
       showLineNumbers,
+      wordWrap,
+      tabSize,
       autoPair,
       autoPairRules,
       expKeySound,
@@ -1997,6 +1998,8 @@ export function useEditorStateAndPrefs() {
       showOutlineRail,
       zenWidth,
       showLineNumbers,
+      wordWrap,
+      tabSize,
       autoPair,
       autoPairRules,
       expKeySound,
@@ -2135,6 +2138,8 @@ export function useEditorStateAndPrefs() {
           showOutlineRail: setShowOutlineRail,
           zenWidth: setZenWidth,
           showLineNumbers: setShowLineNumbers,
+          wordWrap: setWordWrap,
+          tabSize: setTabSize,
           autoPair: setAutoPair,
           autoPairRules: setAutoPairRules,
           expKeySound: setExpKeySound,
