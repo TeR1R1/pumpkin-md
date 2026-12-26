@@ -43,12 +43,12 @@ test('Zero Layout Shift: counters, timers, badges, and multi-line inputs reserve
   assert.match(findBar, /pl-3 pr-16 py-1\.5/);
   assert.match(findBar, /min-w-\[58px\][\s\S]*tabular-nums/);
 
-  const prism = readSource('src/components/FocusPrismTimer.tsx');
+  const prism = readSource('src/components/optical/FocusPrismDialog.tsx');
   assert.match(prism, /data-testid="focus-prism-countdown"[\s\S]*min-w-\[38px\]/);
   assert.match(prism, /data-testid="focus-prism-status"[\s\S]*min-w-\[40px\]/);
   assert.match(prism, /<StableLabelSlot[\s\S]*activeKey=\{primaryActionLabel\}/);
 
-  const vial = readSource('src/components/WordGoalVial.tsx');
+  const vial = readSource('src/components/optical/WordGoalVialDialog.tsx');
   assert.match(vial, /data-testid="word-goal-vial-percent"[\s\S]*min-w-\[30px\]/);
 
   const cloudCard = readSource('src/components/settings/CloudSyncCard.tsx');

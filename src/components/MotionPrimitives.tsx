@@ -8,6 +8,35 @@ export const FAST_SWAP_TRANSITION: Transition = {
   duration: 0.12,
 };
 
+/**
+ * Centralized spring transition token for optical prism spectrum progress beams.
+ * Preserves smooth physical inertia while degrading cleanly under `reducedMotion`.
+ */
+export const OPTICAL_BEAM_SPRING: Transition = {
+  type: 'spring',
+  stiffness: 170,
+  damping: 24,
+  mass: 0.85,
+};
+
+export const OPTICAL_BEAM_REDUCED_TRANSITION: Transition = {
+  type: 'tween',
+  duration: 0.14,
+  ease: 'easeOut',
+};
+
+export function getOpticalBeamTransition(reducedMotion: boolean): Transition {
+  return reducedMotion ? OPTICAL_BEAM_REDUCED_TRANSITION : OPTICAL_BEAM_SPRING;
+}
+
+/**
+ * Centralized harmonic damped pendulum parameters for the laboratory glass vial fluid tilt.
+ */
+export const VIAL_FLUID_SPRING_PHYSICS = {
+  stiffness: 28,
+  damping: 4.6,
+} as const;
+
 interface SmoothCollapseProps {
   open: boolean;
   children: React.ReactNode;
