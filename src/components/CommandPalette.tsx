@@ -30,6 +30,7 @@ import {
   Loader2,
   Focus,
   Cloud,
+  FlaskConical,
 } from 'lucide-react';
 import type {
   CommandPaletteMode,
@@ -100,6 +101,15 @@ export const CommandPalette = React.memo(function CommandPalette({
     setShowOutlineRail,
     expSplitView,
     setExpSplitView,
+    expWordGoalVial,
+    setExpWordGoalVial,
+    wordGoalShowcaseOpen,
+    setWordGoalShowcaseOpen,
+    expFocusPrism,
+    setExpFocusPrism,
+    focusPrismShowcaseOpen,
+    setFocusPrismShowcaseOpen,
+    focusPrismLiveSummary,
     focusMode,
     toggleFocusMode,
     cloudSync,
@@ -384,6 +394,51 @@ export const CommandPalette = React.memo(function CommandPalette({
         },
       },
       {
+        id: 'summon-word-goal-vial',
+        title: '写作目标试管（光学液位）',
+        subtitle: '按需唤出桌面级实体玻璃试管，实时观测写作字数液位与目标进度',
+        keywords: '写作 目标 试管 光学 液位 字数 进度 拟物 word goal vial liquid',
+        badge: wordGoalShowcaseOpen
+          ? '已展开'
+          : expWordGoalVial
+          ? '按需唤出'
+          : '启用并唤出',
+        icon: <FlaskConical className="w-4 h-4" />,
+        run: () => {
+          if (!expWordGoalVial) {
+            setExpWordGoalVial(true);
+          }
+          setFocusPrismShowcaseOpen(false);
+          setWordGoalShowcaseOpen((v) => !v);
+          closePalette(false);
+        },
+      },
+      {
+        id: 'summon-focus-prism',
+        title: '心流专注棱镜（光学计时）',
+        subtitle: '按需唤出桌面级多面体光学棱镜台，开启折射流光专注计时（收起后后台持续运行）',
+        keywords: '心流 专注 棱镜 光学 计时 番茄钟 倒计时 拟物 focus prism timer',
+        badge:
+          focusPrismLiveSummary.status === 'running'
+            ? `专注中 ${focusPrismLiveSummary.formattedTime}`
+            : focusPrismLiveSummary.status === 'paused'
+            ? `已暂停 ${focusPrismLiveSummary.formattedTime}`
+            : focusPrismShowcaseOpen
+            ? '已展开'
+            : expFocusPrism
+            ? '按需唤出'
+            : '启用并唤出',
+        icon: <Sparkles className="w-4 h-4" />,
+        run: () => {
+          if (!expFocusPrism) {
+            setExpFocusPrism(true);
+          }
+          setWordGoalShowcaseOpen(false);
+          setFocusPrismShowcaseOpen((v) => !v);
+          closePalette(false);
+        },
+      },
+      {
         id: 'toggle-focus-mode',
         title: focusMode ? '退出沉浸专注模式' : '进入沉浸专注模式',
         subtitle: '隐藏顶栏与大纲轨道，打造零打扰全屏写作画布',
@@ -501,6 +556,11 @@ export const CommandPalette = React.memo(function CommandPalette({
     explorerPinned,
     showOutlineRail,
     expSplitView,
+    expWordGoalVial,
+    wordGoalShowcaseOpen,
+    expFocusPrism,
+    focusPrismShowcaseOpen,
+    focusPrismLiveSummary,
     focusMode,
     cloudSync,
     hubTab,
@@ -518,6 +578,10 @@ export const CommandPalette = React.memo(function CommandPalette({
     setExplorerPopoverOpen,
     setShowOutlineRail,
     setExpSplitView,
+    setExpWordGoalVial,
+    setWordGoalShowcaseOpen,
+    setExpFocusPrism,
+    setFocusPrismShowcaseOpen,
     setExpandedDirs,
     setCreatingItem,
     setFindOpen,

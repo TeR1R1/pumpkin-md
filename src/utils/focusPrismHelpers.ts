@@ -7,6 +7,27 @@ export const DEFAULT_FOCUS_PRISM_MINUTES = 25;
 export const MIN_FOCUS_PRISM_MINUTES = 1;
 export const MAX_FOCUS_PRISM_MINUTES = 180;
 
+export type FocusPrismStatus = 'idle' | 'running' | 'paused' | 'completed';
+
+export interface FocusPrismLiveSummary {
+  status: FocusPrismStatus;
+  remainingSeconds: number;
+  formattedTime: string;
+}
+
+export interface PrismOpticsState {
+  /** Horizontal specular highlight shift in SVG units */
+  specularShiftX: number;
+  /** Vertical specular highlight shift in SVG units */
+  specularShiftY: number;
+  /** Subtle spectrum dispersion angle delta in degrees */
+  dispersionAngleDeg: number;
+  /** Left facet specular intensity [0.08, 0.36] */
+  leftFacetOpacity: number;
+  /** Right facet specular intensity [0.08, 0.36] */
+  rightFacetOpacity: number;
+}
+
 export interface PrismThemeTokens {
   /** Outer beveled optical prism edge stroke */
   glassBorder: string;
@@ -43,6 +64,12 @@ export interface PrismThemeTokens {
   badgeBg: string;
   /** Session net word delta pill text (WCAG AA) */
   badgeText: string;
+  /** Anodized metal optical pedestal gradient stops */
+  pedestalStart: string;
+  pedestalMid: string;
+  pedestalEnd: string;
+  /** Subtle caustic glow cast onto the pedestal */
+  causticGlow: string;
 }
 
 /**
@@ -62,7 +89,7 @@ export const PRISM_THEME_TOKENS: Record<
       specularTop: 'rgba(255, 255, 255, 0.46)',
       specularBottom: 'rgba(255, 255, 255, 0.03)',
       rimReflect: 'rgba(168, 199, 250, 0.28)',
-      facetRidge: 'rgba(227, 227, 227, 0.22)',
+      facetRidge: 'rgba(227, 227, 227, 0.28)',
       beamStart: '#4F7DF0',
       beamMid: '#78D9EC',
       beamEnd: '#D7AEFB',
@@ -76,6 +103,10 @@ export const PRISM_THEME_TOKENS: Record<
       completedText: '#FDD663',
       badgeBg: 'rgba(168, 199, 250, 0.16)',
       badgeText: '#D3E3FD',
+      pedestalStart: '#23262D',
+      pedestalMid: '#4A505D',
+      pedestalEnd: '#191B20',
+      causticGlow: 'rgba(168, 199, 250, 0.28)',
     },
     aurora: {
       glassBorder: 'rgba(225, 232, 229, 0.26)',
@@ -84,7 +115,7 @@ export const PRISM_THEME_TOKENS: Record<
       specularTop: 'rgba(240, 255, 248, 0.44)',
       specularBottom: 'rgba(255, 255, 255, 0.03)',
       rimReflect: 'rgba(129, 201, 149, 0.28)',
-      facetRidge: 'rgba(225, 232, 229, 0.22)',
+      facetRidge: 'rgba(225, 232, 229, 0.28)',
       beamStart: '#2D8A68',
       beamMid: '#78D9EC',
       beamEnd: '#A8E6CF',
@@ -98,6 +129,10 @@ export const PRISM_THEME_TOKENS: Record<
       completedText: '#81C995',
       badgeBg: 'rgba(129, 201, 149, 0.18)',
       badgeText: '#C9F2D4',
+      pedestalStart: '#202B27',
+      pedestalMid: '#455A53',
+      pedestalEnd: '#161E1B',
+      causticGlow: 'rgba(120, 217, 236, 0.26)',
     },
     editorial: {
       glassBorder: 'rgba(234, 228, 220, 0.26)',
@@ -106,7 +141,7 @@ export const PRISM_THEME_TOKENS: Record<
       specularTop: 'rgba(255, 248, 234, 0.42)',
       specularBottom: 'rgba(255, 255, 255, 0.03)',
       rimReflect: 'rgba(253, 214, 99, 0.26)',
-      facetRidge: 'rgba(234, 228, 220, 0.22)',
+      facetRidge: 'rgba(234, 228, 220, 0.28)',
       beamStart: '#C97B36',
       beamMid: '#F5B952',
       beamEnd: '#FDD663',
@@ -120,6 +155,10 @@ export const PRISM_THEME_TOKENS: Record<
       completedText: '#FFE28A',
       badgeBg: 'rgba(253, 214, 99, 0.16)',
       badgeText: '#FDE7A2',
+      pedestalStart: '#2D2721',
+      pedestalMid: '#5E5042',
+      pedestalEnd: '#1E1A16',
+      causticGlow: 'rgba(253, 214, 99, 0.25)',
     },
     mono: {
       glassBorder: 'rgba(220, 220, 222, 0.28)',
@@ -128,7 +167,7 @@ export const PRISM_THEME_TOKENS: Record<
       specularTop: 'rgba(255, 255, 255, 0.46)',
       specularBottom: 'rgba(255, 255, 255, 0.03)',
       rimReflect: 'rgba(255, 255, 255, 0.24)',
-      facetRidge: 'rgba(220, 220, 222, 0.24)',
+      facetRidge: 'rgba(220, 220, 222, 0.30)',
       beamStart: '#7B828E',
       beamMid: '#C2C8D1',
       beamEnd: '#F2F4F8',
@@ -142,6 +181,10 @@ export const PRISM_THEME_TOKENS: Record<
       completedText: '#FFFFFF',
       badgeBg: 'rgba(255, 255, 255, 0.12)',
       badgeText: '#F2F4F8',
+      pedestalStart: '#242528',
+      pedestalMid: '#50535A',
+      pedestalEnd: '#18191B',
+      causticGlow: 'rgba(230, 234, 240, 0.24)',
     },
   },
   light: {
@@ -152,7 +195,7 @@ export const PRISM_THEME_TOKENS: Record<
       specularTop: 'rgba(255, 255, 255, 0.90)',
       specularBottom: 'rgba(255, 255, 255, 0.10)',
       rimReflect: 'rgba(11, 87, 208, 0.20)',
-      facetRidge: 'rgba(15, 23, 42, 0.18)',
+      facetRidge: 'rgba(15, 23, 42, 0.22)',
       beamStart: '#0B57D0',
       beamMid: '#0284C7',
       beamEnd: '#7E22CE',
@@ -166,6 +209,10 @@ export const PRISM_THEME_TOKENS: Record<
       completedText: '#B45309',
       badgeBg: 'rgba(11, 87, 208, 0.10)',
       badgeText: '#0B57D0',
+      pedestalStart: '#B5BDC9',
+      pedestalMid: '#E6EAF0',
+      pedestalEnd: '#95A0B0',
+      causticGlow: 'rgba(11, 87, 208, 0.18)',
     },
     aurora: {
       glassBorder: 'rgba(26, 36, 33, 0.24)',
@@ -174,7 +221,7 @@ export const PRISM_THEME_TOKENS: Record<
       specularTop: 'rgba(255, 255, 255, 0.90)',
       specularBottom: 'rgba(255, 255, 255, 0.10)',
       rimReflect: 'rgba(15, 118, 110, 0.20)',
-      facetRidge: 'rgba(26, 36, 33, 0.18)',
+      facetRidge: 'rgba(26, 36, 33, 0.22)',
       beamStart: '#0F766E',
       beamMid: '#0D9488',
       beamEnd: '#0284C7',
@@ -188,6 +235,10 @@ export const PRISM_THEME_TOKENS: Record<
       completedText: '#15803D',
       badgeBg: 'rgba(15, 118, 110, 0.11)',
       badgeText: '#0F766E',
+      pedestalStart: '#B0C0BB',
+      pedestalMid: '#E2EEEA',
+      pedestalEnd: '#8DA39D',
+      causticGlow: 'rgba(15, 118, 110, 0.18)',
     },
     editorial: {
       glassBorder: 'rgba(41, 35, 30, 0.25)',
@@ -196,7 +247,7 @@ export const PRISM_THEME_TOKENS: Record<
       specularTop: 'rgba(255, 255, 255, 0.88)',
       specularBottom: 'rgba(255, 255, 255, 0.10)',
       rimReflect: 'rgba(180, 83, 9, 0.20)',
-      facetRidge: 'rgba(41, 35, 30, 0.18)',
+      facetRidge: 'rgba(41, 35, 30, 0.22)',
       beamStart: '#9A3412',
       beamMid: '#C2410C',
       beamEnd: '#D97706',
@@ -210,6 +261,10 @@ export const PRISM_THEME_TOKENS: Record<
       completedText: '#B45309',
       badgeBg: 'rgba(154, 52, 18, 0.10)',
       badgeText: '#9A3412',
+      pedestalStart: '#C0B5A8',
+      pedestalMid: '#EEE7DE',
+      pedestalEnd: '#9E9282',
+      causticGlow: 'rgba(180, 83, 9, 0.16)',
     },
     mono: {
       glassBorder: 'rgba(31, 35, 40, 0.26)',
@@ -218,7 +273,7 @@ export const PRISM_THEME_TOKENS: Record<
       specularTop: 'rgba(255, 255, 255, 0.92)',
       specularBottom: 'rgba(255, 255, 255, 0.10)',
       rimReflect: 'rgba(11, 87, 208, 0.18)',
-      facetRidge: 'rgba(31, 35, 40, 0.20)',
+      facetRidge: 'rgba(31, 35, 40, 0.24)',
       beamStart: '#1F2937',
       beamMid: '#374151',
       beamEnd: '#6B7280',
@@ -232,9 +287,44 @@ export const PRISM_THEME_TOKENS: Record<
       completedText: '#0B57D0',
       badgeBg: 'rgba(31, 41, 55, 0.09)',
       badgeText: '#1F2937',
+      pedestalStart: '#B4B8BE',
+      pedestalMid: '#E7E9ED',
+      pedestalEnd: '#92979F',
+      causticGlow: 'rgba(31, 41, 55, 0.14)',
     },
   },
 };
+
+/**
+ * Computes pointer-reactive specular highlight shift and chromatic dispersion angle
+ * for the polyhedral optical focus prism. Gracefully degrades to neutral static optics
+ * when `reducedMotion` is enabled.
+ */
+export function computePrismOptics(
+  pointerX: number,
+  pointerY: number,
+  reducedMotion: boolean
+): PrismOpticsState {
+  if (reducedMotion) {
+    return {
+      specularShiftX: 0,
+      specularShiftY: 0,
+      dispersionAngleDeg: 0,
+      leftFacetOpacity: 0.18,
+      rightFacetOpacity: 0.14,
+    };
+  }
+  const nx = Number.isFinite(pointerX) ? Math.max(-1, Math.min(1, pointerX)) : 0;
+  const ny = Number.isFinite(pointerY) ? Math.max(-1, Math.min(1, pointerY)) : 0;
+
+  return {
+    specularShiftX: Number((nx * 14).toFixed(2)),
+    specularShiftY: Number((ny * 8).toFixed(2)),
+    dispersionAngleDeg: Number((nx * 11 - ny * 4).toFixed(2)),
+    leftFacetOpacity: Number((0.18 + Math.max(0, -nx) * 0.18 + Math.max(0, -ny) * 0.06).toFixed(3)),
+    rightFacetOpacity: Number((0.14 + Math.max(0, nx) * 0.18 + Math.max(0, -ny) * 0.06).toFixed(3)),
+  };
+}
 
 export function getPrismThemeTokens(
   darkMode: boolean,

@@ -46,7 +46,9 @@ import { DEFAULT_CN_PUNCT_RULES, DEFAULT_AUTO_PAIR_RULES } from '../utils/textHe
 import { normalizeWordGoalTarget } from '../utils/focusAndGoalHelpers';
 import {
   DEFAULT_FOCUS_PRISM_MINUTES,
+  formatCountdown,
   normalizeFocusPrismMinutes,
+  type FocusPrismLiveSummary,
 } from '../utils/focusPrismHelpers';
 import { computeDocumentBlockMeta } from '../utils/markdownRenderer';
 import type {
@@ -431,6 +433,26 @@ export function useEditorStateAndPrefs() {
     const v = safeGetItem('teriri_focus_prism_minutes');
     return v !== null ? normalizeFocusPrismMinutes(v) : DEFAULT_FOCUS_PRISM_MINUTES;
   });
+  const [wordGoalShowcaseOpen, setWordGoalShowcaseOpen] = useState<boolean>(false);
+  const [focusPrismShowcaseOpen, setFocusPrismShowcaseOpen] = useState<boolean>(false);
+  const [focusPrismLiveSummary, setFocusPrismLiveSummary] = useState<FocusPrismLiveSummary>(() => ({
+    status: 'idle',
+    remainingSeconds: DEFAULT_FOCUS_PRISM_MINUTES * 60,
+    formattedTime: formatCountdown(DEFAULT_FOCUS_PRISM_MINUTES * 60),
+  }));
+
+  // Auto-close on-demand optical showcases if user disables their experimental flags
+  useEffect(() => {
+    if (!expWordGoalVial) {
+      setWordGoalShowcaseOpen(false);
+    }
+  }, [expWordGoalVial]);
+
+  useEffect(() => {
+    if (!expFocusPrism) {
+      setFocusPrismShowcaseOpen(false);
+    }
+  }, [expFocusPrism]);
   const [expSentenceFocus, setExpSentenceFocus] = useState<boolean>(() => {
     return safeGetItem('teriri_exp_sentence_focus') === 'true';
   });
@@ -2298,10 +2320,16 @@ export function useEditorStateAndPrefs() {
     setExpWordGoalVial,
     wordGoalTarget,
     setWordGoalTarget,
+    wordGoalShowcaseOpen,
+    setWordGoalShowcaseOpen,
     expFocusPrism,
     setExpFocusPrism,
     focusPrismMinutes,
     setFocusPrismMinutes,
+    focusPrismShowcaseOpen,
+    setFocusPrismShowcaseOpen,
+    focusPrismLiveSummary,
+    setFocusPrismLiveSummary,
     expSentenceFocus,
     setExpSentenceFocus,
     sentenceFocusGranularity,

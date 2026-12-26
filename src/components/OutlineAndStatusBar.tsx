@@ -2,10 +2,12 @@ import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Check,
+  FlaskConical,
   Link2,
   Pin,
   PinOff,
   Minimize2,
+  Sparkles,
 } from 'lucide-react';
 
 import { useMotionConfig } from '../contexts/MotionConfigContext';
@@ -294,9 +296,15 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
     expWordGoalVial,
     wordGoalTarget,
     setWordGoalTarget,
+    wordGoalShowcaseOpen,
+    setWordGoalShowcaseOpen,
     expFocusPrism,
     focusPrismMinutes,
     setFocusPrismMinutes,
+    focusPrismShowcaseOpen,
+    setFocusPrismShowcaseOpen,
+    focusPrismLiveSummary,
+    setFocusPrismLiveSummary,
     expKeySound,
     keySoundVolume,
     showToast,
@@ -314,9 +322,14 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
   const visibleReadingTimeItem = statusBarShowReadingTime && showFullDetails;
   const visibleFontSizeItem = statusBarShowFontSize && showFullDetails;
   const visibleWordCountItem = statusBarShowWordCount;
+  const visibleWordGoalSummon = expWordGoalVial && showFullDetails;
+  const visibleFocusPrismSummon = expFocusPrism && showFullDetails;
 
-  const hasSecondaryBeforeWordCount =
-    visibleSaveItem || visibleCursorItem || visibleReadingTimeItem || visibleFontSizeItem;
+  const hasMetaInSecondary =
+    visibleCursorItem || visibleReadingTimeItem || visibleFontSizeItem;
+  const hasSecondaryDetails =
+    hasMetaInSecondary || visibleWordGoalSummon || visibleFocusPrismSummon;
+  const hasSecondaryBeforeWordCount = visibleSaveItem || hasSecondaryDetails;
 
   const hasAnyStatusContent =
     hasSecondaryBeforeWordCount ||
@@ -329,6 +342,28 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
     saveState === 'saving' ? 'saving' : isDirty ? 'unsaved' : 'synced';
   const saveLabelText =
     saveState === 'saving' ? '保存中' : isDirty ? '未保存' : '已同步';
+
+  const prismActiveInBackground =
+    focusPrismLiveSummary.status === 'running' ||
+    focusPrismLiveSummary.status === 'paused';
+
+  const handleToggleWordGoalShowcase = React.useCallback(() => {
+    setFocusPrismShowcaseOpen(false);
+    setWordGoalShowcaseOpen((v) => !v);
+  }, [setFocusPrismShowcaseOpen, setWordGoalShowcaseOpen]);
+
+  const handleToggleFocusPrismShowcase = React.useCallback(() => {
+    setWordGoalShowcaseOpen(false);
+    setFocusPrismShowcaseOpen((v) => !v);
+  }, [setWordGoalShowcaseOpen, setFocusPrismShowcaseOpen]);
+
+  const handleCloseWordGoalShowcase = React.useCallback(() => {
+    setWordGoalShowcaseOpen(false);
+  }, [setWordGoalShowcaseOpen]);
+
+  const handleCloseFocusPrismShowcase = React.useCallback(() => {
+    setFocusPrismShowcaseOpen(false);
+  }, [setFocusPrismShowcaseOpen]);
 
   return (
     <>
@@ -393,17 +428,16 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
                         reserveLabels={['保存中', '未保存']}
                       />
                     </button>
-                    {(visibleCursorItem ||
-                      visibleReadingTimeItem ||
-                      visibleFontSizeItem ||
-                      visibleWordCountItem) && <span aria-hidden="true">·</span>}
+                    {(hasSecondaryDetails || visibleWordCountItem) && (
+                      <span aria-hidden="true">·</span>
+                    )}
                   </motion.div>
                 )}
               </AnimatePresence>
 
-              {/* Secondary Metadata Items (visible at rest in full mode; smoothly expand on hover/focus in compact mode) */}
+              {/* Secondary Metadata Items & On-Demand Optical Summon Triggers (visible at rest in full mode; smoothly expand on hover/focus in compact mode) */}
               <AnimatePresence initial={false}>
-                {(visibleCursorItem || visibleReadingTimeItem || visibleFontSizeItem) && (
+                {hasSecondaryDetails && (
                   <motion.div
                     key="status-secondary-details"
                     data-testid="status-secondary-details"
@@ -413,64 +447,116 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
                     transition={uiPopoverTransition}
                     className="flex items-center gap-2 whitespace-nowrap"
                   >
-                    <button
-                      type="button"
-                      onClick={() => setControlCenterOpen(true)}
-                      title={`点击打开设置面板（中文 ${cjkChars} 字 · 英文 ${enWords} 词 · 非空字符 ${nonSpaceChars}）`}
-                      className="flex items-center gap-2 cursor-pointer hover:text-[var(--text-primary)] transition-colors"
-                    >
-                      <AnimatePresence initial={false}>
-                        {visibleCursorItem && (
-                          <motion.span
-                            key="status-cursor-pos"
-                            data-testid="status-cursor-pos"
-                            initial={{ opacity: 0, x: 4 }}
-                            animate={{ opacity: 1, x: 0 }}
-                            exit={{ opacity: 0, x: 4 }}
-                            transition={uiPopoverTransition}
-                            className="inline-flex items-center gap-2 tabular-nums"
-                          >
-                            <span>
-                              行 {cursorLine}:{cursorCol}
-                            </span>
-                            {(visibleReadingTimeItem || visibleFontSizeItem) && (
-                              <span aria-hidden="true">·</span>
-                            )}
-                          </motion.span>
+                    {hasMetaInSecondary && (
+                      <button
+                        type="button"
+                        onClick={() => setControlCenterOpen(true)}
+                        title={`点击打开设置面板（中文 ${cjkChars} 字 · 英文 ${enWords} 词 · 非空字符 ${nonSpaceChars}）`}
+                        className="flex items-center gap-2 cursor-pointer hover:text-[var(--text-primary)] transition-colors"
+                      >
+                        <AnimatePresence initial={false}>
+                          {visibleCursorItem && (
+                            <motion.span
+                              key="status-cursor-pos"
+                              data-testid="status-cursor-pos"
+                              initial={{ opacity: 0, x: 4 }}
+                              animate={{ opacity: 1, x: 0 }}
+                              exit={{ opacity: 0, x: 4 }}
+                              transition={uiPopoverTransition}
+                              className="inline-flex items-center gap-2 tabular-nums"
+                            >
+                              <span>
+                                行 {cursorLine}:{cursorCol}
+                              </span>
+                              {(visibleReadingTimeItem || visibleFontSizeItem) && (
+                                <span aria-hidden="true">·</span>
+                              )}
+                            </motion.span>
+                          )}
+                        </AnimatePresence>
+                        <AnimatePresence initial={false}>
+                          {visibleReadingTimeItem && (
+                            <motion.span
+                              key="status-reading-time"
+                              data-testid="status-reading-time"
+                              initial={{ opacity: 0, x: 4 }}
+                              animate={{ opacity: 1, x: 0 }}
+                              exit={{ opacity: 0, x: 4 }}
+                              transition={uiPopoverTransition}
+                              className="inline-flex items-center gap-2 tabular-nums"
+                            >
+                              <span>约 {readingTimeMinutes} 分钟</span>
+                              {visibleFontSizeItem && <span aria-hidden="true">·</span>}
+                            </motion.span>
+                          )}
+                        </AnimatePresence>
+                        <AnimatePresence initial={false}>
+                          {visibleFontSizeItem && (
+                            <motion.span
+                              key="status-font-size"
+                              data-testid="status-font-size"
+                              initial={{ opacity: 0, x: 4 }}
+                              animate={{ opacity: 1, x: 0 }}
+                              exit={{ opacity: 0, x: 4 }}
+                              transition={uiPopoverTransition}
+                              className="tabular-nums"
+                            >
+                              {fontSize}px
+                            </motion.span>
+                          )}
+                        </AnimatePresence>
+                      </button>
+                    )}
+                    {visibleWordGoalSummon && (
+                      <>
+                        {hasMetaInSecondary && <span aria-hidden="true">·</span>}
+                        <button
+                          type="button"
+                          data-testid="status-summon-word-goal"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={handleToggleWordGoalShowcase}
+                          title="按需唤出写作目标实体玻璃试管"
+                          className={`inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                            wordGoalShowcaseOpen
+                              ? 'text-[var(--accent-primary)] font-medium'
+                              : 'hover:text-[var(--text-primary)]'
+                          }`}
+                        >
+                          <FlaskConical className="w-3 h-3 shrink-0" />
+                          <span>试管</span>
+                        </button>
+                      </>
+                    )}
+                    {visibleFocusPrismSummon && (
+                      <>
+                        {(hasMetaInSecondary || visibleWordGoalSummon) && (
+                          <span aria-hidden="true">·</span>
                         )}
-                      </AnimatePresence>
-                      <AnimatePresence initial={false}>
-                        {visibleReadingTimeItem && (
-                          <motion.span
-                            key="status-reading-time"
-                            data-testid="status-reading-time"
-                            initial={{ opacity: 0, x: 4 }}
-                            animate={{ opacity: 1, x: 0 }}
-                            exit={{ opacity: 0, x: 4 }}
-                            transition={uiPopoverTransition}
-                            className="inline-flex items-center gap-2 tabular-nums"
-                          >
-                            <span>约 {readingTimeMinutes} 分钟</span>
-                            {visibleFontSizeItem && <span aria-hidden="true">·</span>}
-                          </motion.span>
-                        )}
-                      </AnimatePresence>
-                      <AnimatePresence initial={false}>
-                        {visibleFontSizeItem && (
-                          <motion.span
-                            key="status-font-size"
-                            data-testid="status-font-size"
-                            initial={{ opacity: 0, x: 4 }}
-                            animate={{ opacity: 1, x: 0 }}
-                            exit={{ opacity: 0, x: 4 }}
-                            transition={uiPopoverTransition}
-                            className="tabular-nums"
-                          >
-                            {fontSize}px
-                          </motion.span>
-                        )}
-                      </AnimatePresence>
-                    </button>
+                        <button
+                          type="button"
+                          data-testid="status-summon-focus-prism"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={handleToggleFocusPrismShowcase}
+                          title={
+                            prismActiveInBackground
+                              ? `点击唤出心流专注棱镜（当前剩余 ${focusPrismLiveSummary.formattedTime}）`
+                              : '按需唤出心流专注光学棱镜'
+                          }
+                          className={`inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                            focusPrismShowcaseOpen || focusPrismLiveSummary.status === 'running'
+                              ? 'text-[var(--accent-primary)] font-medium'
+                              : 'hover:text-[var(--text-primary)]'
+                          }`}
+                        >
+                          <Sparkles className="w-3 h-3 shrink-0" />
+                          <span className="tabular-nums">
+                            {prismActiveInBackground
+                              ? `棱镜 ${focusPrismLiveSummary.formattedTime}`
+                              : '棱镜'}
+                          </span>
+                        </button>
+                      </>
+                    )}
                     {visibleWordCountItem && <span aria-hidden="true">·</span>}
                   </motion.div>
                 )}
@@ -500,56 +586,6 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
                 )}
               </AnimatePresence>
 
-              <AnimatePresence initial={false}>
-                {expWordGoalVial && (
-                  <motion.div
-                    key="status-word-goal-vial"
-                    initial={{ opacity: 0, scale: 0.9, x: 4 }}
-                    animate={{ opacity: 1, scale: 1, x: 0 }}
-                    exit={{ opacity: 0, scale: 0.9, x: 4 }}
-                    transition={uiPopoverTransition}
-                    className="flex items-center gap-2"
-                  >
-                    {(hasSecondaryBeforeWordCount || visibleWordCountItem) && (
-                      <span aria-hidden="true">·</span>
-                    )}
-                    <WordGoalVial
-                      wordCount={wordCount}
-                      targetWords={wordGoalTarget}
-                      onChangeTarget={setWordGoalTarget}
-                      darkMode={darkMode}
-                      colorPreset={colorPreset}
-                    />
-                  </motion.div>
-                )}
-              </AnimatePresence>
-              <AnimatePresence initial={false}>
-                {expFocusPrism && (
-                  <motion.div
-                    key="status-focus-prism"
-                    initial={{ opacity: 0, scale: 0.9, x: 4 }}
-                    animate={{ opacity: 1, scale: 1, x: 0 }}
-                    exit={{ opacity: 0, scale: 0.9, x: 4 }}
-                    transition={uiPopoverTransition}
-                    className="flex items-center gap-2"
-                  >
-                    {(hasSecondaryBeforeWordCount || visibleWordCountItem || expWordGoalVial) && (
-                      <span aria-hidden="true">·</span>
-                    )}
-                    <FocusPrismTimer
-                      wordCount={wordCount}
-                      defaultMinutes={focusPrismMinutes}
-                      onChangeMinutes={setFocusPrismMinutes}
-                      darkMode={darkMode}
-                      colorPreset={colorPreset}
-                      soundEnabled={expKeySound}
-                      soundVolume={keySoundVolume}
-                      onCompleteToast={showToast}
-                    />
-                  </motion.div>
-                )}
-              </AnimatePresence>
-
               {/* Focus Mode Escape Hatch: only surfaced when Focus Mode is active */}
               <AnimatePresence initial={false}>
                 {focusMode && (
@@ -561,10 +597,9 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
                     transition={uiPopoverTransition}
                     className="flex items-center gap-2 whitespace-nowrap"
                   >
-                    {(hasSecondaryBeforeWordCount ||
-                      visibleWordCountItem ||
-                      expWordGoalVial ||
-                      expFocusPrism) && <span aria-hidden="true">·</span>}
+                    {(hasSecondaryBeforeWordCount || visibleWordCountItem) && (
+                      <span aria-hidden="true">·</span>
+                    )}
                     <button
                       type="button"
                       data-testid="statusbar-focus-toggle"
@@ -581,6 +616,34 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
             </motion.div>
         )}
       </AnimatePresence>
+
+      {/* On-Demand Non-Persistent Desktop Optical Instruments (invisible at rest; timer persists in background when closed) */}
+      {isDocumentEditorView && hasCurrentDoc && expWordGoalVial && (
+        <WordGoalVial
+          open={wordGoalShowcaseOpen}
+          onClose={handleCloseWordGoalShowcase}
+          wordCount={wordCount}
+          targetWords={wordGoalTarget}
+          onChangeTarget={setWordGoalTarget}
+          darkMode={darkMode}
+          colorPreset={colorPreset}
+        />
+      )}
+      {isDocumentEditorView && hasCurrentDoc && expFocusPrism && (
+        <FocusPrismTimer
+          open={focusPrismShowcaseOpen}
+          onClose={handleCloseFocusPrismShowcase}
+          onStatusChange={setFocusPrismLiveSummary}
+          wordCount={wordCount}
+          defaultMinutes={focusPrismMinutes}
+          onChangeMinutes={setFocusPrismMinutes}
+          darkMode={darkMode}
+          colorPreset={colorPreset}
+          soundEnabled={expKeySound}
+          soundVolume={keySoundVolume}
+          onCompleteToast={showToast}
+        />
+      )}
 
       {/* Subtle Bottom-Edge Reading Progress Hairline (configurable in Settings, transparent track at rest) */}
       <AnimatePresence initial={false}>
