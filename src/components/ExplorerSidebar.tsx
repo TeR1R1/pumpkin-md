@@ -20,6 +20,7 @@ import {
   CloudOff,
   AlertTriangle,
   Download,
+  Upload,
 } from 'lucide-react';
 import { FileNode } from '../types/editor';
 import { GEMINI_HUB_PATH } from '../constants/themes';
@@ -59,6 +60,7 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
     handleDeleteNode,
     handleMoveNode,
     handleDuplicateFile,
+    handleImportExternalFiles,
     setExpSplitView,
     setSplitViewPath,
     cloudSync,
@@ -95,9 +97,60 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
 
   const [draggedPath, setDraggedPath] = useState<string | null>(null);
   const [dragOverDirPath, setDragOverDirPath] = useState<string | null>(null);
+  const [externalDragOverDirPath, setExternalDragOverDirPath] = useState<string | null>(null);
   const [ctxMenu, setCtxMenu] = useState<ExplorerContextMenuState | null>(null);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const hoverExpandTimerRef = useRef<number | null>(null);
+
+  const isExternalFileDrag = (dt: DataTransfer | null): boolean => {
+    if (!dt) return false;
+    if (draggedPath) return false;
+    return Array.from(dt.types || []).includes('Files');
+  };
+
+  const handleExternalDropFiles = (e: React.DragEvent, targetDir: string) => {
+    const files = e.dataTransfer?.files;
+    setExternalDragOverDirPath(null);
+    setDragOverDirPath(null);
+    setDraggedPath(null);
+    clearHoverExpandTimer();
+    if (files && files.length > 0) {
+      void handleImportExternalFiles(files, targetDir);
+      return true;
+    }
+    return false;
+  };
+
+  const renderExternalDropOverlay = () => {
+    if (!externalDragOverDirPath) return null;
+    const targetName =
+      externalDragOverDirPath.split('/').filter(Boolean).pop() || activeWorkspace.name;
+    return (
+      <div
+        data-testid="explorer-external-drop-overlay"
+        className={`pointer-events-none absolute inset-1.5 ${Z_CLASS.editorToolbar} rounded-2xl border-2 border-dashed flex flex-col items-center justify-center gap-2 px-4 text-center ${getSurfaceClass(
+          'panel',
+          darkMode
+        )} ${
+          darkMode ? 'border-[#A8C7FA]' : 'border-[#0B57D0]'
+        }`}
+      >
+        <div
+          className={`w-9 h-9 rounded-full flex items-center justify-center ${
+            darkMode ? 'bg-[#A8C7FA]/16 text-[#A8C7FA]' : 'bg-[#D3E3FD] text-[#0B57D0]'
+          }`}
+        >
+          <Upload className="w-4 h-4" />
+        </div>
+        <div className="text-xs font-medium text-[var(--text-primary)]">
+          释放以导入至「{targetName}」
+        </div>
+        <div className="text-[11px] text-[var(--text-muted)]">
+          支持 .md / .txt / 图片 / .zip 压缩包
+        </div>
+      </div>
+    );
+  };
 
   const handleManualRefresh = async () => {
     setIsRefreshing(true);
@@ -170,7 +223,10 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
       const targetDirForDrop = isDir
         ? node.path
         : node.path.slice(0, node.path.lastIndexOf('/')) || activeRootPath;
-      const isDropTarget = isDir && dragOverDirPath === node.path && draggedPath !== node.path;
+      const isDropTarget =
+        isDir &&
+        ((dragOverDirPath === node.path && draggedPath !== node.path) ||
+          externalDragOverDirPath === node.path);
 
       return (
         <div key={node.path}>
@@ -187,6 +243,21 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
               e.dataTransfer.setData('text/plain', node.path);
             }}
             onDragOver={(e) => {
+              if (isExternalFileDrag(e.dataTransfer)) {
+                e.preventDefault();
+                e.stopPropagation();
+                e.dataTransfer.dropEffect = 'copy';
+                if (externalDragOverDirPath !== targetDirForDrop) {
+                  setExternalDragOverDirPath(targetDirForDrop);
+                  clearHoverExpandTimer();
+                  if (isDir && !expandedDirs[node.path]) {
+                    hoverExpandTimerRef.current = window.setTimeout(() => {
+                      setExpandedDirs((prev) => ({ ...prev, [node.path]: true }));
+                    }, 420);
+                  }
+                }
+                return;
+              }
               if (!draggedPath || draggedPath === node.path) {
                 e.stopPropagation();
                 return;
@@ -226,10 +297,15 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
             onDrop={(e) => {
               e.preventDefault();
               e.stopPropagation();
+              if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
+                handleExternalDropFiles(e, targetDirForDrop);
+                return;
+              }
               clearHoverExpandTimer();
               const src = draggedPath || e.dataTransfer.getData('text/plain');
               setDraggedPath(null);
               setDragOverDirPath(null);
+              setExternalDragOverDirPath(null);
               if (src && targetDirForDrop && src !== targetDirForDrop) {
                 handleMoveNode(src, targetDirForDrop);
               }
@@ -789,6 +865,11 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
     setDraggedPath,
     dragOverDirPath,
     setDragOverDirPath,
+    externalDragOverDirPath,
+    setExternalDragOverDirPath,
+    isExternalFileDrag,
+    handleExternalDropFiles,
+    renderExternalDropOverlay,
     handleMoveNode,
     isRefreshing,
     handleManualRefresh,
@@ -824,6 +905,10 @@ export const FloatingExplorerPopover = React.memo(function FloatingExplorerPopov
     draggedPath,
     setDraggedPath,
     setDragOverDirPath,
+    setExternalDragOverDirPath,
+    isExternalFileDrag,
+    handleExternalDropFiles,
+    renderExternalDropOverlay,
     handleMoveNode,
     isRefreshing,
     handleManualRefresh,
@@ -925,20 +1010,37 @@ export const FloatingExplorerPopover = React.memo(function FloatingExplorerPopov
             <WorkspaceStatusBanner slice={slice} />
             <div
               onDragOver={(e) => {
+                if (isExternalFileDrag(e.dataTransfer)) {
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = 'copy';
+                  setExternalDragOverDirPath(activeRootPath);
+                  return;
+                }
                 if (!draggedPath) return;
                 e.preventDefault();
                 setDragOverDirPath(activeRootPath);
               }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                  setExternalDragOverDirPath(null);
+                }
+              }}
               onDrop={(e) => {
                 e.preventDefault();
+                if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
+                  handleExternalDropFiles(e, activeRootPath);
+                  return;
+                }
                 const src = draggedPath || e.dataTransfer.getData('text/plain');
                 setDraggedPath(null);
                 setDragOverDirPath(null);
+                setExternalDragOverDirPath(null);
                 if (src) handleMoveNode(src, activeRootPath);
               }}
-              className="flex-1 overflow-y-auto space-y-0.5 min-h-[120px]"
+              className="relative flex-1 overflow-y-auto space-y-0.5 min-h-[120px]"
             >
               {renderFileTree(tree)}
+              {renderExternalDropOverlay()}
             </div>
             {renderExplorerContextMenu()}
           </motion.div>
@@ -974,6 +1076,10 @@ export const PinnedExplorerSidebar = React.memo(function PinnedExplorerSidebar({
     draggedPath,
     setDraggedPath,
     setDragOverDirPath,
+    setExternalDragOverDirPath,
+    isExternalFileDrag,
+    handleExternalDropFiles,
+    renderExternalDropOverlay,
     handleMoveNode,
     isRefreshing,
     handleManualRefresh,
@@ -1069,20 +1175,37 @@ export const PinnedExplorerSidebar = React.memo(function PinnedExplorerSidebar({
             <WorkspaceStatusBanner slice={slice} />
             <div
               onDragOver={(e) => {
+                if (isExternalFileDrag(e.dataTransfer)) {
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = 'copy';
+                  setExternalDragOverDirPath(activeRootPath);
+                  return;
+                }
                 if (!draggedPath) return;
                 e.preventDefault();
                 setDragOverDirPath(activeRootPath);
               }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                  setExternalDragOverDirPath(null);
+                }
+              }}
               onDrop={(e) => {
                 e.preventDefault();
+                if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
+                  handleExternalDropFiles(e, activeRootPath);
+                  return;
+                }
                 const src = draggedPath || e.dataTransfer.getData('text/plain');
                 setDraggedPath(null);
                 setDragOverDirPath(null);
+                setExternalDragOverDirPath(null);
                 if (src) handleMoveNode(src, activeRootPath);
               }}
-              className="flex-1 overflow-y-auto space-y-0.5"
+              className="relative flex-1 overflow-y-auto space-y-0.5"
             >
               {renderFileTree(tree)}
+              {renderExternalDropOverlay()}
             </div>
             {renderExplorerContextMenu()}
           </motion.div>

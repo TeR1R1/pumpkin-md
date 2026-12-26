@@ -560,3 +560,106 @@ describe('Anti-overwrite mirror reconciler (SHA-256 & recovery)', () => {
     }
   });
 });
+
+describe('Image asset upload & retrieval API (/api/fs/asset)', () => {
+  it('uploads PNG assets safely, avoids collisions, serves binary with nosniff, and blocks traversal/invalid types', async () => {
+    const ctx = await createIsolatedTestServer();
+    // Minimal 1x1 transparent PNG
+    const pngBase64 =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+    const pngBuffer = Buffer.from(pngBase64, 'base64');
+
+    try {
+      // 1. Valid upload
+      const upload1 = await fetch(`${ctx.baseUrl}/api/fs/asset`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          path: "/TeRiRi's Home/assets/img-20261225-202101.png",
+          dataBase64: pngBase64,
+          mimeType: 'image/png',
+          avoidCollision: true,
+        }),
+      });
+      assert.equal(upload1.status, 200);
+      const body1 = (await upload1.json()) as { path: string; size: number };
+      assert.equal(body1.path, "/TeRiRi's Home/assets/img-20261225-202101.png");
+      assert.equal(body1.size, pngBuffer.byteLength);
+
+      // 2. Collision avoidance generates -1 suffix
+      const upload2 = await fetch(`${ctx.baseUrl}/api/fs/asset`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          path: "/TeRiRi's Home/assets/img-20261225-202101.png",
+          dataBase64: pngBase64,
+          mimeType: 'image/png',
+          avoidCollision: true,
+        }),
+      });
+      assert.equal(upload2.status, 200);
+      const body2 = (await upload2.json()) as { path: string };
+      assert.equal(body2.path, "/TeRiRi's Home/assets/img-20261225-202101-1.png");
+
+      // 3. Static asset retrieval returns exact bytes and nosniff header
+      const getRes = await fetch(
+        `${ctx.baseUrl}/api/fs/asset?path=${encodeURIComponent(body1.path)}`
+      );
+      assert.equal(getRes.status, 200);
+      assert.equal(getRes.headers.get('x-content-type-options'), 'nosniff');
+      const fetchedBytes = Buffer.from(await getRes.arrayBuffer());
+      assert.deepEqual(fetchedBytes, pngBuffer);
+
+      // 4. Blocks path traversal outside workspace
+      const traversalRes = await fetch(`${ctx.baseUrl}/api/fs/asset`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          path: "/TeRiRi's Home/../../outside.png",
+          dataBase64: pngBase64,
+          mimeType: 'image/png',
+        }),
+      });
+      assert.equal(traversalRes.status, 403);
+
+      // 5. Blocks disallowed extensions (e.g. .svg / .html) and invalid MIME
+      const badExtRes = await fetch(`${ctx.baseUrl}/api/fs/asset`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          path: "/TeRiRi's Home/assets/evil.svg",
+          dataBase64: Buffer.from('<svg></svg>').toString('base64'),
+          mimeType: 'image/svg+xml',
+        }),
+      });
+      assert.equal(badExtRes.status, 403);
+
+      const badMimeRes = await fetch(`${ctx.baseUrl}/api/fs/asset`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          path: "/TeRiRi's Home/assets/fake.png",
+          dataBase64: pngBase64,
+          mimeType: 'text/html',
+        }),
+      });
+      assert.equal(badMimeRes.status, 400);
+
+      // 6. Blocks oversized payloads (> 7MB)
+      const hugePayload = Buffer.alloc(7 * 1024 * 1024 + 64, 0x41).toString('base64');
+      const hugeRes = await fetch(`${ctx.baseUrl}/api/fs/asset`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          path: "/TeRiRi's Home/assets/huge.png",
+          dataBase64: hugePayload,
+          mimeType: 'image/png',
+        }),
+      });
+      assert.equal(hugeRes.status, 413);
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+});
+

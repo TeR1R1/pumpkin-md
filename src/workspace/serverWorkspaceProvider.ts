@@ -1,5 +1,7 @@
 import {
   SERVER_WORKSPACE_DESCRIPTOR,
+  WorkspaceBinaryWriteOptions,
+  WorkspaceBinaryWriteResult,
   WorkspaceChangeEvent,
   WorkspaceDescriptor,
   WorkspaceFileReadResult,
@@ -7,8 +9,22 @@ import {
   WorkspaceProvider,
   WorkspaceProviderError,
   WorkspaceTreeResult,
+  getMimeTypeForImageExtension,
+  normalizeVirtualPath,
 } from './types';
 import { buildWorkspaceZipBlob } from './zipExport';
+
+async function toBase64Payload(data: Blob | Uint8Array): Promise<string> {
+  const bytes =
+    data instanceof Uint8Array ? data : new Uint8Array(await data.arrayBuffer());
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const chunk = bytes.subarray(i, i + chunkSize);
+    binary += String.fromCharCode(...chunk);
+  }
+  return btoa(binary);
+}
 
 async function readApiErrorMessage(res: Response): Promise<string | null> {
   try {
@@ -117,6 +133,49 @@ export class ServerWorkspaceProvider implements WorkspaceProvider {
       const msg = await readApiErrorMessage(res);
       throw new WorkspaceProviderError(msg || '删除失败', 'IO_ERROR', res.status);
     }
+  }
+
+  async writeBinaryAsset(
+    assetPath: string,
+    data: Blob | Uint8Array,
+    options?: WorkspaceBinaryWriteOptions
+  ): Promise<WorkspaceBinaryWriteResult> {
+    const normalized = normalizeVirtualPath(assetPath);
+    const dataBase64 = await toBase64Payload(data);
+    const mimeType =
+      options?.mimeType ||
+      (data instanceof Blob && data.type ? data.type : getMimeTypeForImageExtension(normalized));
+    const res = await fetch('/api/fs/asset', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        path: normalized,
+        dataBase64,
+        mimeType,
+        avoidCollision: options?.avoidCollision ?? false,
+      }),
+    });
+    if (!res.ok) {
+      const msg = await readApiErrorMessage(res);
+      throw new WorkspaceProviderError(msg || '图片资源上传失败', 'IO_ERROR', res.status);
+    }
+    const result = (await res.json()) as {
+      path?: string;
+      mtimeMs?: number;
+      size?: number;
+    };
+    const finalPath = result.path || normalized;
+    return {
+      path: finalPath,
+      mtimeMs: typeof result.mtimeMs === 'number' ? result.mtimeMs : Date.now(),
+      size: typeof result.size === 'number' ? result.size : data instanceof Blob ? data.size : data.byteLength,
+      previewUrl: `/api/fs/asset?path=${encodeURIComponent(finalPath)}`,
+    };
+  }
+
+  async resolveAssetUrl(assetPath: string): Promise<string | null> {
+    const normalized = normalizeVirtualPath(assetPath);
+    return `/api/fs/asset?path=${encodeURIComponent(normalized)}`;
   }
 
   async appendFile(filePath: string, snippet: string): Promise<void> {

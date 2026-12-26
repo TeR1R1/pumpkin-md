@@ -68,6 +68,18 @@ export interface WorkspaceFileWriteResult {
   size: number;
 }
 
+export interface WorkspaceBinaryWriteOptions {
+  mimeType?: string;
+  avoidCollision?: boolean;
+}
+
+export interface WorkspaceBinaryWriteResult {
+  path: string;
+  mtimeMs: number;
+  size: number;
+  previewUrl?: string;
+}
+
 export interface WorkspaceTreeResult {
   tree: FileNode[];
   mtimes: Record<string, { mtimeMs: number; size: number }>;
@@ -105,6 +117,12 @@ export interface WorkspaceProvider {
   createFolder(folderPath: string): Promise<void>;
   renameItem(oldPath: string, newPath: string): Promise<void>;
   deleteItem(targetPath: string): Promise<void>;
+  writeBinaryAsset?(
+    assetPath: string,
+    data: Blob | Uint8Array,
+    options?: WorkspaceBinaryWriteOptions
+  ): Promise<WorkspaceBinaryWriteResult>;
+  resolveAssetUrl?(assetPath: string): Promise<string | null>;
   appendFile?(filePath: string, snippet: string): Promise<void>;
   subscribeChanges(handler: (event: WorkspaceChangeEvent) => void): () => void;
   exportArchive(targetPath?: string): Promise<{ blob: Blob; filename: string }>;
@@ -197,6 +215,86 @@ export const ALLOWED_TEXT_EXTENSIONS = new Set([
 ]);
 
 export const MAX_LOCAL_TEXT_FILE_BYTES = 10 * 1024 * 1024; // 10 MB safety cap
+export const MAX_ASSET_FILE_BYTES = 7 * 1024 * 1024; // 7 MB binary image safety cap
+
+export const ALLOWED_IMAGE_EXTENSIONS = new Set([
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.gif',
+  '.webp',
+  '.bmp',
+  '.ico',
+]);
+
+const MIME_TO_IMAGE_EXT: Record<string, string> = {
+  'image/png': '.png',
+  'image/jpeg': '.jpg',
+  'image/jpg': '.jpg',
+  'image/gif': '.gif',
+  'image/webp': '.webp',
+  'image/bmp': '.bmp',
+  'image/x-icon': '.ico',
+  'image/vnd.microsoft.icon': '.ico',
+};
+
+const IMAGE_EXT_TO_MIME: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.bmp': 'image/bmp',
+  '.ico': 'image/x-icon',
+};
+
+export function isSupportedImageFileName(name: string, sizeBytes?: number): boolean {
+  if (isIgnoredEntryName(name)) return false;
+  if (typeof sizeBytes === 'number' && sizeBytes > MAX_ASSET_FILE_BYTES) {
+    return false;
+  }
+  const dotIdx = name.lastIndexOf('.');
+  if (dotIdx <= 0) return false;
+  const ext = name.slice(dotIdx).toLowerCase();
+  return ALLOWED_IMAGE_EXTENSIONS.has(ext);
+}
+
+export function getImageExtensionForMime(mimeType?: string): string {
+  if (!mimeType) return '.png';
+  const normalized = mimeType.split(';')[0].trim().toLowerCase();
+  return MIME_TO_IMAGE_EXT[normalized] ?? '.png';
+}
+
+export function getMimeTypeForImageExtension(fileNameOrExt: string): string {
+  const dotIdx = fileNameOrExt.lastIndexOf('.');
+  const ext = (dotIdx >= 0 ? fileNameOrExt.slice(dotIdx) : fileNameOrExt).toLowerCase();
+  return IMAGE_EXT_TO_MIME[ext] ?? 'image/png';
+}
+
+export function buildTimestampedImageFilename(
+  mimeType?: string,
+  now: Date = new Date(),
+  collisionSuffix?: number
+): string {
+  const pad2 = (n: number) => String(n).padStart(2, '0');
+  const stamp = `${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}-${pad2(
+    now.getHours()
+  )}${pad2(now.getMinutes())}${pad2(now.getSeconds())}`;
+  const ext = getImageExtensionForMime(mimeType);
+  const suffix = collisionSuffix && collisionSuffix > 0 ? `-${collisionSuffix}` : '';
+  return `img-${stamp}${suffix}${ext}`;
+}
+
+export function appendCollisionSuffix(virtualPath: string, suffix: number): string {
+  if (suffix <= 0) return virtualPath;
+  const slashIdx = virtualPath.lastIndexOf('/');
+  const dir = slashIdx >= 0 ? virtualPath.slice(0, slashIdx) : '';
+  const base = slashIdx >= 0 ? virtualPath.slice(slashIdx + 1) : virtualPath;
+  const dotIdx = base.lastIndexOf('.');
+  const nextBase =
+    dotIdx > 0 ? `${base.slice(0, dotIdx)}-${suffix}${base.slice(dotIdx)}` : `${base}-${suffix}`;
+  return dir ? `${dir}/${nextBase}` : nextBase;
+}
 
 export function isIgnoredEntryName(name: string): boolean {
   if (!name || name.startsWith('.')) return true;

@@ -4,6 +4,7 @@ import type { FileNode } from '../types/editor';
 import { migrateDocCachePath, removeDocCacheTree } from '../utils/docCache';
 import {
   WorkspaceProviderError,
+  importExternalFilesToWorkspace,
   readWorkspaceJson,
   writeWorkspaceJson,
 } from '../workspace';
@@ -285,12 +286,55 @@ export function useFileTreeOperations({
     }
   };
 
+  const handleImportExternalFiles = async (
+    files: FileList | File[],
+    targetDirPath: string
+  ) => {
+    const provider = workspaceProviderRef.current;
+    const effectiveTarget = targetDirPath || activeWorkspaceRootPath;
+    try {
+      const summary = await importExternalFilesToWorkspace(provider, files, effectiveTarget);
+      const totalImported = summary.importedTextCount + summary.importedImageCount;
+
+      if (totalImported > 0) {
+        setExpandedDirs((prev) => ({ ...prev, [effectiveTarget]: true }));
+        await fetchTree(false);
+        const parts: string[] = [];
+        if (summary.importedTextCount > 0) {
+          parts.push(`${summary.importedTextCount} 个文档`);
+        }
+        if (summary.importedImageCount > 0) {
+          parts.push(`${summary.importedImageCount} 张图片`);
+        }
+        const extras: string[] = [];
+        if (summary.blockedUnsafeCount > 0) {
+          extras.push(`已拦截 ${summary.blockedUnsafeCount} 个不安全路径`);
+        }
+        if (summary.skippedCount > 0) {
+          extras.push(`跳过 ${summary.skippedCount} 项`);
+        }
+        const extraSuffix = extras.length > 0 ? `（${extras.join('，')}）` : '';
+        showToast(`已导入 ${parts.join('、')}${extraSuffix}`);
+      } else if (summary.blockedUnsafeCount > 0) {
+        showToast(`导入已拦截：检测到 ${summary.blockedUnsafeCount} 个非法或越权路径`);
+      } else if (summary.failedCount > 0) {
+        showToast('导入失败：文件解析或写入异常');
+      } else {
+        showToast('未发现可导入的 .md / .txt / 图片或 .zip 文件');
+      }
+    } catch (err: unknown) {
+      const errMsg = err instanceof WorkspaceProviderError ? err.message : null;
+      showToast(errMsg ? `导入失败：${errMsg}` : '导入失败');
+    }
+  };
+
   return {
     handleConfirmCreate,
     handleConfirmRename,
     handleDeleteNode,
     handleMoveNode,
     handleDuplicateFile,
+    handleImportExternalFiles,
   };
 }
 

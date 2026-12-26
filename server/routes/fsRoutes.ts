@@ -151,6 +151,27 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
     }
   });
 
+  const ALLOWED_ASSET_IMAGE_EXTS = new Set([
+    '.png',
+    '.jpg',
+    '.jpeg',
+    '.gif',
+    '.webp',
+    '.svg',
+    '.bmp',
+    '.ico',
+  ]);
+  const ALLOWED_UPLOAD_IMAGE_EXTS = new Set([
+    '.png',
+    '.jpg',
+    '.jpeg',
+    '.gif',
+    '.webp',
+    '.bmp',
+    '.ico',
+  ]);
+  const MAX_ASSET_UPLOAD_BYTES = 7 * 1024 * 1024; // 7 MB decoded (~9.3 MB base64 within 10mb JSON limit)
+
   app.get('/api/fs/asset', async (req, res) => {
     try {
       const targetPath = String(req.query.path || '');
@@ -159,17 +180,7 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
         return;
       }
       const ext = path.extname(targetPath).toLowerCase();
-      const allowedImageExts = new Set([
-        '.png',
-        '.jpg',
-        '.jpeg',
-        '.gif',
-        '.webp',
-        '.svg',
-        '.bmp',
-        '.ico',
-      ]);
-      if (!allowedImageExts.has(ext)) {
+      if (!ALLOWED_ASSET_IMAGE_EXTS.has(ext)) {
         res.status(403).json({ error: 'Unsupported asset file type' });
         return;
       }
@@ -179,12 +190,112 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
         res.status(404).json({ error: 'Asset not found' });
         return;
       }
+      res.setHeader('X-Content-Type-Options', 'nosniff');
       if (ext === '.svg') {
         res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
       }
       res.sendFile(absPath);
     } catch (err: unknown) {
       handleRouteError(res, err, 404, 'Failed to load asset');
+    }
+  });
+
+  app.post('/api/fs/asset', async (req, res) => {
+    try {
+      const {
+        path: targetPath,
+        dataBase64,
+        mimeType,
+        avoidCollision,
+      } = (req.body ?? {}) as {
+        path?: unknown;
+        dataBase64?: unknown;
+        mimeType?: unknown;
+        avoidCollision?: unknown;
+      };
+      if (!targetPath || typeof targetPath !== 'string') {
+        res.status(400).json({ error: 'Missing asset path' });
+        return;
+      }
+      if (typeof dataBase64 !== 'string' || !dataBase64.trim()) {
+        res.status(400).json({ error: 'Missing asset binary payload' });
+        return;
+      }
+      const ext = path.extname(targetPath).toLowerCase();
+      if (!ALLOWED_UPLOAD_IMAGE_EXTS.has(ext)) {
+        res.status(403).json({ error: 'Unsupported image asset extension' });
+        return;
+      }
+      if (mimeType !== undefined) {
+        if (
+          typeof mimeType !== 'string' ||
+          !/^image\/(?:png|jpe?g|gif|webp|bmp|x-icon|vnd\.microsoft\.icon)$/i.test(mimeType.trim())
+        ) {
+          res.status(400).json({ error: 'Unsupported image MIME type' });
+          return;
+        }
+      }
+
+      const cleanedBase64 = dataBase64.trim().replace(/^data:[^;]+;base64,/i, '');
+      if (!/^[A-Za-z0-9+/=\s]+$/.test(cleanedBase64)) {
+        res.status(400).json({ error: 'Invalid base64 image payload' });
+        return;
+      }
+      const buffer = Buffer.from(cleanedBase64, 'base64');
+      if (buffer.length === 0) {
+        res.status(400).json({ error: 'Empty image payload' });
+        return;
+      }
+      if (buffer.length > MAX_ASSET_UPLOAD_BYTES) {
+        res.status(413).json({ error: 'Image asset exceeds maximum size limit (7MB)' });
+        return;
+      }
+
+      const initialAbsPath = await resolveSafePath(targetPath);
+      await assertNotProtectedPaths([initialAbsPath], 'Cannot overwrite protected path');
+      const initialVPath = toCanonicalVirtualPath(initialAbsPath);
+
+      const writeResult = await enqueuePathTask(initialVPath, async () => {
+        return withInternalWriteGuard(async () => {
+          let finalAbsPath = initialAbsPath;
+          if (avoidCollision === true) {
+            const dir = path.dirname(initialAbsPath);
+            const parsed = path.parse(initialAbsPath);
+            let suffix = 0;
+            while (suffix < 1000) {
+              const candidate =
+                suffix === 0
+                  ? initialAbsPath
+                  : path.join(dir, `${parsed.name}-${suffix}${parsed.ext}`);
+              try {
+                await fs.lstat(candidate);
+                suffix += 1;
+              } catch (err: unknown) {
+                const code = (err as NodeJS.ErrnoException | null)?.code;
+                if (code === 'ENOENT') {
+                  finalAbsPath = candidate;
+                  break;
+                }
+                throw err;
+              }
+            }
+          }
+          const finalVPath = toCanonicalVirtualPath(finalAbsPath);
+          await fs.mkdir(path.dirname(finalAbsPath), { recursive: true });
+          await fs.writeFile(finalAbsPath, buffer);
+          const stat = await fs.stat(finalAbsPath);
+          return {
+            path: finalVPath,
+            name: path.basename(finalVPath),
+            mtimeMs: stat.mtimeMs,
+            size: stat.size,
+          };
+        });
+      });
+
+      res.json(writeResult);
+    } catch (err: unknown) {
+      handleRouteError(res, err, 500, 'Failed to upload image asset');
     }
   });
 
