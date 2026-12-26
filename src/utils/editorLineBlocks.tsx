@@ -629,6 +629,7 @@ export function CodeBlockLineBackdrop({
     return (
       <div
         aria-hidden="true"
+        data-line-backdrop="code"
         style={{
           left: codeCardLeft,
           right: '-14px',
@@ -698,6 +699,7 @@ export function CodeBlockLineBackdrop({
     return (
       <div
         aria-hidden="true"
+        data-line-backdrop="code"
         style={{
           left: codeCardLeft,
           right: '-14px',
@@ -719,6 +721,7 @@ export function CodeBlockLineBackdrop({
   return (
     <div
       aria-hidden="true"
+      data-line-backdrop="code"
       style={{
         left: codeCardLeft,
         right: '-14px',
@@ -760,6 +763,7 @@ export function TableRowBackdrop({
   return (
     <div
       aria-hidden="true"
+      data-line-backdrop="table"
       style={{
         left: '-10px',
         right: '-10px',
@@ -839,6 +843,7 @@ export function QuoteLineBackdrop({
   return (
     <div
       aria-hidden="true"
+      data-line-backdrop="quote"
       data-editor-callout={calloutMeta?.type}
       style={{
         left: `calc(${(quoteIndentCols * 0.55).toFixed(2)}em - 6px)`,
