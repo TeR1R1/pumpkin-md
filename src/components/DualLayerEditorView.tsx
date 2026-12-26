@@ -21,6 +21,7 @@ import { readDocCacheAsync } from '../utils/docCache';
 import { getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
 import { useMotionConfig } from '../contexts/MotionConfigContext';
+import { SmoothSwap } from './MotionPrimitives';
 import type {
   EditorViewSlice,
   SplitRefSlice,
@@ -1434,70 +1435,92 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
                       type="button"
                       data-testid="split-mode-live"
                       onClick={() => setSplitViewMode('live-preview')}
-                      className={`px-2.5 py-1 rounded-full transition-colors cursor-pointer ${
+                      className={`relative px-2.5 py-1 rounded-full transition-colors cursor-pointer ${
                         isLivePreview
                           ? darkMode
-                            ? 'bg-[#A8C7FA] text-[#062E6F]'
-                            : 'bg-[#0B57D0] text-white'
+                            ? 'text-[#062E6F]'
+                            : 'text-white'
                           : darkMode
                           ? 'text-[#C4C7C5] hover:text-[#E3E3E3]'
                           : 'text-[#444746] hover:text-[#1F1F1F]'
                       }`}
                     >
-                      实时预览
+                      {isLivePreview && (
+                        <motion.div
+                          layoutId="splitViewModePill"
+                          transition={uiSpring}
+                          className={`absolute inset-0 rounded-full ${
+                            darkMode ? 'bg-[#A8C7FA]' : 'bg-[#0B57D0]'
+                          }`}
+                        />
+                      )}
+                      <span className="relative z-10">实时预览</span>
                     </button>
                     <button
                       type="button"
                       data-testid="split-mode-reference"
                       onClick={() => setSplitViewMode('reference')}
-                      className={`px-2.5 py-1 rounded-full transition-colors cursor-pointer ${
+                      className={`relative px-2.5 py-1 rounded-full transition-colors cursor-pointer ${
                         !isLivePreview
                           ? darkMode
-                            ? 'bg-[#A8C7FA] text-[#062E6F]'
-                            : 'bg-[#0B57D0] text-white'
+                            ? 'text-[#062E6F]'
+                            : 'text-white'
                           : darkMode
                           ? 'text-[#C4C7C5] hover:text-[#E3E3E3]'
                           : 'text-[#444746] hover:text-[#1F1F1F]'
                       }`}
                     >
-                      跨文档对照
+                      {!isLivePreview && (
+                        <motion.div
+                          layoutId="splitViewModePill"
+                          transition={uiSpring}
+                          className={`absolute inset-0 rounded-full ${
+                            darkMode ? 'bg-[#A8C7FA]' : 'bg-[#0B57D0]'
+                          }`}
+                        />
+                      )}
+                      <span className="relative z-10">跨文档对照</span>
                     </button>
                   </div>
 
-                  {!isLivePreview ? (
-                    <select
-                      value={splitViewPath}
-                      onChange={(e) => {
-                        const nextP = e.target.value;
-                        setSplitViewPath(nextP);
-                        if (nextP !== GEMINI_HUB_PATH) {
-                          openFile(nextP, false);
-                        }
-                      }}
-                      className={`px-2.5 py-1 rounded-full text-xs outline-none cursor-pointer truncate max-w-[160px] ${
-                        darkMode
-                          ? 'bg-[#1E1F20] text-[#A8C7FA]'
-                          : 'bg-[#E8F0FE] text-[#0B57D0]'
-                      }`}
-                    >
-                      {supportsGeminiHub && (
-                        <option value={GEMINI_HUB_PATH}>Gemini 联动.txt</option>
+                  <div className="h-7 flex items-center min-w-0">
+                    <SmoothSwap swapKey={isLivePreview ? 'live' : 'ref'} className="inline-flex items-center min-w-0">
+                      {!isLivePreview ? (
+                        <select
+                          value={splitViewPath}
+                          onChange={(e) => {
+                            const nextP = e.target.value;
+                            setSplitViewPath(nextP);
+                            if (nextP !== GEMINI_HUB_PATH) {
+                              openFile(nextP, false);
+                            }
+                          }}
+                          className={`h-7 px-2.5 rounded-full text-xs outline-none cursor-pointer truncate max-w-[160px] ${
+                            darkMode
+                              ? 'bg-[#1E1F20] text-[#A8C7FA]'
+                              : 'bg-[#E8F0FE] text-[#0B57D0]'
+                          }`}
+                        >
+                          {supportsGeminiHub && (
+                            <option value={GEMINI_HUB_PATH}>Gemini 联动.txt</option>
+                          )}
+                          {regularFilesList.map((fp) => (
+                            <option key={fp} value={fp}>
+                              {fp.split('/').pop()}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <span
+                          className={`text-[11px] font-editorial-mono tabular-nums truncate ${
+                            darkMode ? 'text-[#8E918F]' : 'text-[#747775]'
+                          }`}
+                        >
+                          {Math.round(splitViewWidthPct)}% · 双击回跳
+                        </span>
                       )}
-                      {regularFilesList.map((fp) => (
-                        <option key={fp} value={fp}>
-                          {fp.split('/').pop()}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <span
-                      className={`text-[11px] font-editorial-mono tabular-nums truncate ${
-                        darkMode ? 'text-[#8E918F]' : 'text-[#747775]'
-                      }`}
-                    >
-                      {Math.round(splitViewWidthPct)}% · 双击回跳
-                    </span>
-                  )}
+                    </SmoothSwap>
+                  </div>
                 </div>
 
                 <button

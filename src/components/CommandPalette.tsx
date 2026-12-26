@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { getErrorMessage, getErrorName } from '../utils/errorHelpers';
 import { getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
+import { SmoothCollapse, SmoothPresence, SmoothSwap } from './MotionPrimitives';
 import {
   Search,
   FileText,
@@ -930,7 +931,7 @@ export const CommandPalette = React.memo(function CommandPalette({
               </div>
 
               <div className="flex items-center gap-2">
-                {commandPaletteMode === 'search' && (
+                <SmoothPresence show={commandPaletteMode === 'search'} as="div">
                   <div
                     className={`inline-flex items-center gap-0.5 p-0.5 rounded-xl border ${
                       darkMode
@@ -973,7 +974,7 @@ export const CommandPalette = React.memo(function CommandPalette({
                       <span>正则</span>
                     </button>
                   </div>
-                )}
+                </SmoothPresence>
 
                 <button
                   type="button"
@@ -1001,33 +1002,38 @@ export const CommandPalette = React.memo(function CommandPalette({
                     : 'bg-black/[0.03] border-black/[0.08] focus-within:border-[#0B57D0]/60'
                 }`}
               >
-                {commandPaletteMode === 'commands' ? (
-                  <Terminal
-                    className={`w-4 h-4 shrink-0 ${
-                      darkMode ? 'text-[#A8C7FA]' : 'text-[#0B57D0]'
-                    }`}
-                  />
-                ) : commandPaletteMode === 'search' ? (
-                  searchLoading ? (
-                    <Loader2
-                      className={`w-4 h-4 shrink-0 animate-spin ${
-                        darkMode ? 'text-[#A8C7FA]' : 'text-[#0B57D0]'
-                      }`}
-                    />
-                  ) : (
-                    <TextSearch
+                <SmoothSwap
+                  swapKey={`${commandPaletteMode}-${searchLoading ? 'loading' : 'idle'}`}
+                  className="inline-flex shrink-0"
+                >
+                  {commandPaletteMode === 'commands' ? (
+                    <Terminal
                       className={`w-4 h-4 shrink-0 ${
                         darkMode ? 'text-[#A8C7FA]' : 'text-[#0B57D0]'
                       }`}
                     />
-                  )
-                ) : (
-                  <Search
-                    className={`w-4 h-4 shrink-0 ${
-                      darkMode ? 'text-[#8E918F]' : 'text-[#747775]'
-                    }`}
-                  />
-                )}
+                  ) : commandPaletteMode === 'search' ? (
+                    searchLoading ? (
+                      <Loader2
+                        className={`w-4 h-4 shrink-0 animate-spin ${
+                          darkMode ? 'text-[#A8C7FA]' : 'text-[#0B57D0]'
+                        }`}
+                      />
+                    ) : (
+                      <TextSearch
+                        className={`w-4 h-4 shrink-0 ${
+                          darkMode ? 'text-[#A8C7FA]' : 'text-[#0B57D0]'
+                        }`}
+                      />
+                    )
+                  ) : (
+                    <Search
+                      className={`w-4 h-4 shrink-0 ${
+                        darkMode ? 'text-[#8E918F]' : 'text-[#747775]'
+                      }`}
+                    />
+                  )}
+                </SmoothSwap>
 
                 <input
                   ref={inputRef}
@@ -1051,7 +1057,7 @@ export const CommandPalette = React.memo(function CommandPalette({
                   }`}
                 />
 
-                {query && (
+                <SmoothPresence show={Boolean(query)} className="inline-flex shrink-0">
                   <button
                     type="button"
                     onClick={() => {
@@ -1067,11 +1073,13 @@ export const CommandPalette = React.memo(function CommandPalette({
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
-                )}
+                </SmoothPresence>
               </div>
 
               {/* Search status / error strip */}
-              {commandPaletteMode === 'search' && mergedSearchResult.error && (
+              <SmoothCollapse
+                open={commandPaletteMode === 'search' && Boolean(mergedSearchResult.error)}
+              >
                 <div
                   className={`mt-2 px-3 py-2 rounded-xl text-xs flex items-center gap-2 ${
                     darkMode
@@ -1082,41 +1090,45 @@ export const CommandPalette = React.memo(function CommandPalette({
                   <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                   <span className="truncate">{mergedSearchResult.error}</span>
                 </div>
-              )}
+              </SmoothCollapse>
 
-              {commandPaletteMode === 'search' &&
-                !mergedSearchResult.error &&
-                query.trim() &&
-                !searchLoading && (
-                  <div
-                    className={`mt-2 px-1 flex items-center justify-between text-[11px] tabular-nums ${
-                      darkMode ? 'text-[#8E918F]' : 'text-[#747775]'
-                    }`}
-                  >
-                    <span>
-                      找到{' '}
-                      <strong className={darkMode ? 'text-[#E3E3E3]' : 'text-[#1F1F1F]'}>
-                        {mergedSearchResult.totalMatches}
-                      </strong>{' '}
-                      处匹配，分布在{' '}
-                      <strong className={darkMode ? 'text-[#E3E3E3]' : 'text-[#1F1F1F]'}>
-                        {mergedSearchResult.groups.length}
-                      </strong>{' '}
-                      篇文档
+              <SmoothCollapse
+                open={
+                  commandPaletteMode === 'search' &&
+                  !mergedSearchResult.error &&
+                  Boolean(query.trim()) &&
+                  !searchLoading
+                }
+              >
+                <div
+                  className={`mt-2 px-1 flex items-center justify-between text-[11px] tabular-nums ${
+                    darkMode ? 'text-[#8E918F]' : 'text-[#747775]'
+                  }`}
+                >
+                  <span>
+                    找到{' '}
+                    <strong className={darkMode ? 'text-[#E3E3E3]' : 'text-[#1F1F1F]'}>
+                      {mergedSearchResult.totalMatches}
+                    </strong>{' '}
+                    处匹配，分布在{' '}
+                    <strong className={darkMode ? 'text-[#E3E3E3]' : 'text-[#1F1F1F]'}>
+                      {mergedSearchResult.groups.length}
+                    </strong>{' '}
+                    篇文档
+                  </span>
+                  <SmoothPresence show={Boolean(mergedSearchResult.truncated)}>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${
+                        darkMode
+                          ? 'bg-[#FDD663]/15 text-[#FDD663]'
+                          : 'bg-amber-100 text-amber-800'
+                      }`}
+                    >
+                      结果已截断，请细化关键词
                     </span>
-                    {mergedSearchResult.truncated && (
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${
-                          darkMode
-                            ? 'bg-[#FDD663]/15 text-[#FDD663]'
-                            : 'bg-amber-100 text-amber-800'
-                        }`}
-                      >
-                        结果已截断，请细化关键词
-                      </span>
-                    )}
-                  </div>
-                )}
+                  </SmoothPresence>
+                </div>
+              </SmoothCollapse>
             </div>
 
             {/* Results List */}
@@ -1124,6 +1136,7 @@ export const CommandPalette = React.memo(function CommandPalette({
               ref={listRef}
               className="flex-1 overflow-y-auto px-3 pb-3 space-y-0.5 min-h-[180px]"
             >
+              <SmoothSwap swapKey={commandPaletteMode} as="div" y={4} scale={0.995} className="space-y-0.5">
               {/* MODE 1: FILES */}
               {commandPaletteMode === 'files' &&
                 (filteredFiles.length > 0 ? (
@@ -1432,6 +1445,7 @@ export const CommandPalette = React.memo(function CommandPalette({
                     全库未找到包含「{query.trim()}」的内容
                   </div>
                 ))}
+              </SmoothSwap>
             </div>
 
             {/* Footer Hints */}

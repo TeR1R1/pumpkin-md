@@ -19,6 +19,7 @@ import {
 
 import type { TopBarSlice } from '../hooks/useAppSlices';
 import { WorkspaceKindIcon } from './WorkspaceSwitcher';
+import { SmoothPresence, SmoothSwap } from './MotionPrimitives';
 import { Z_CLASS, Z_INDEX } from '../constants/zIndex';
 export const EditorTopBar = React.memo(function EditorTopBar({
   slice,
@@ -121,12 +122,12 @@ export const EditorTopBar = React.memo(function EditorTopBar({
               <WorkspaceKindIcon kind={activeWorkspace.kind} className="w-3.5 h-3.5 shrink-0" />
             )}
             <span className="max-w-[140px] truncate">{activeWorkspace.name}</span>
-            {pendingPermissionWorkspace && (
+            <SmoothPresence show={Boolean(pendingPermissionWorkspace)} className="inline-flex">
               <span
                 className="w-1.5 h-1.5 rounded-full bg-[var(--accent-warning)] shrink-0"
                 title="有待恢复读写权限的本地目录"
               />
-            )}
+            </SmoothPresence>
             <motion.span
               animate={{ rotate: explorerPopoverOpen ? 180 : 0 }}
               transition={uiSpring}
@@ -460,7 +461,7 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                     ? `同步异常：${cloudSync.lastError || '点击重试'}`
                     : '正在执行云端增量同步'
                 }
-                className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-xs font-medium leading-none transition-colors duration-150 whitespace-nowrap cursor-pointer shrink-0 tabular-nums ${
+                className={`inline-flex items-center justify-center gap-1.5 h-8 min-w-[92px] px-3 rounded-full text-xs font-medium leading-none transition-colors duration-150 whitespace-nowrap cursor-pointer shrink-0 tabular-nums ${
                   cloudSync.status === 'syncing'
                     ? darkMode
                       ? 'bg-[#A8C7FA]/20 text-[#A8C7FA]'
@@ -478,16 +479,21 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                     : 'bg-red-100 text-red-700 hover:bg-red-200'
                 }`}
               >
-                {cloudSync.status === 'syncing' ? (
-                  <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
-                ) : cloudSync.status === 'conflict' ? (
-                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                ) : cloudSync.status === 'error' ? (
-                  <CloudOff className="w-3.5 h-3.5 shrink-0" />
-                ) : (
-                  <Cloud className="w-3.5 h-3.5 shrink-0" />
-                )}
-                <span>
+                <SmoothSwap swapKey={cloudSync.status} className="inline-flex items-center">
+                  {cloudSync.status === 'syncing' ? (
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+                  ) : cloudSync.status === 'conflict' ? (
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  ) : cloudSync.status === 'error' ? (
+                    <CloudOff className="w-3.5 h-3.5 shrink-0" />
+                  ) : (
+                    <Cloud className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                </SmoothSwap>
+                <SmoothSwap
+                  swapKey={`${cloudSync.status}-${cloudSync.conflicts.length}-${cloudSync.pendingCount}`}
+                  className="inline-flex items-center"
+                >
                   {cloudSync.status === 'syncing'
                     ? '同步中'
                     : cloudSync.status === 'conflict'
@@ -495,7 +501,7 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                     : cloudSync.status === 'offline-pending'
                     ? `待同步 (${cloudSync.pendingCount})`
                     : '同步异常'}
-                </span>
+                </SmoothSwap>
               </motion.button>
             )}
           </AnimatePresence>
@@ -654,11 +660,7 @@ export const EditorTopBar = React.memo(function EditorTopBar({
               2. Quick Settings Open -> Click expands Full-Canvas Maximized Settings View, button morphs into "返回"
               3. Maximized Settings Active -> Click returns to normal Document Editor & restores "设置" icon */}
           <motion.button
-            layout="position"
-            initial={false}
-            animate={{
-              width: controlCenterOpen && !settingsMaximized ? 86 : 72,
-            }}
+            data-testid="topbar-settings-button"
             whileTap={{ scale: 0.96 }}
             transition={uiSpring}
             onClick={() => {
@@ -681,7 +683,7 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                 ? '再次点击最大化设置'
                 : '快捷设置（再次点击最大化）'
             }
-            className={`inline-flex items-center justify-center h-8 px-3 rounded-full text-xs font-medium leading-none transition-colors duration-150 whitespace-nowrap cursor-pointer box-border overflow-hidden shrink-0 ${
+            className={`inline-flex items-center justify-center w-[86px] h-8 px-3 rounded-full text-xs font-medium leading-none transition-colors duration-150 whitespace-nowrap cursor-pointer box-border overflow-hidden shrink-0 ${
               settingsMaximized
                 ? darkMode
                   ? 'bg-[#A8C7FA] text-[#062E6F]'

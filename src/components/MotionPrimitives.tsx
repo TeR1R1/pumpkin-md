@@ -1,0 +1,212 @@
+import React from 'react';
+import { AnimatePresence, motion, type Transition } from 'motion/react';
+import { INSTANT_TRANSITION, useMotionConfig } from '../contexts/MotionConfigContext';
+
+export const FAST_SWAP_TRANSITION: Transition = {
+  type: 'tween',
+  ease: [0.16, 1, 0.3, 1],
+  duration: 0.12,
+};
+
+interface SmoothCollapseProps {
+  open: boolean;
+  children: React.ReactNode;
+  className?: string;
+  contentClassName?: string;
+  transition?: Transition;
+}
+
+/**
+ * Vertically expands/collapses conditional blocks (banners, error strips,
+ * sub-sections) without abrupt snapping. Automatically degrades under
+ * `prefers-reduced-motion` or `animPreset === 'minimal'`.
+ */
+export function SmoothCollapse({
+  open,
+  children,
+  className = '',
+  contentClassName = '',
+  transition,
+}: SmoothCollapseProps) {
+  const { uiSpring, reducedMotion } = useMotionConfig();
+  const activeTransition = reducedMotion ? INSTANT_TRANSITION : transition ?? uiSpring;
+
+  return (
+    <AnimatePresence initial={false}>
+      {open && (
+        <motion.div
+          initial={reducedMotion ? { opacity: 1, height: 'auto' } : { opacity: 0, height: 0 }}
+          animate={{ opacity: 1, height: 'auto' }}
+          exit={reducedMotion ? { opacity: 0, height: 0 } : { opacity: 0, height: 0 }}
+          transition={activeTransition}
+          className={`overflow-hidden ${className}`}
+        >
+          {contentClassName ? <div className={contentClassName}>{children}</div> : children}
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
+interface SmoothPresenceProps {
+  show: boolean;
+  children: React.ReactNode;
+  className?: string;
+  as?: 'div' | 'span';
+  scale?: number;
+  y?: number;
+  transition?: Transition;
+}
+
+/**
+ * Smoothly mounts and unmounts inline badges, dots, clear buttons, and status
+ * pills with subtle opacity + scale/translate instead of instant popping.
+ */
+export function SmoothPresence({
+  show,
+  children,
+  className = '',
+  as = 'span',
+  scale = 0.88,
+  y = 0,
+  transition,
+}: SmoothPresenceProps) {
+  const { uiPopoverTransition, reducedMotion } = useMotionConfig();
+  const activeTransition = reducedMotion
+    ? INSTANT_TRANSITION
+    : transition ?? uiPopoverTransition;
+
+  const initial = reducedMotion ? { opacity: 0 } : { opacity: 0, scale, y };
+  const animate = reducedMotion ? { opacity: 1 } : { opacity: 1, scale: 1, y: 0 };
+  const exit = reducedMotion ? { opacity: 0 } : { opacity: 0, scale, y };
+
+  const MotionTag = as === 'div' ? motion.div : motion.span;
+
+  return (
+    <AnimatePresence initial={false}>
+      {show && (
+        <MotionTag
+          initial={initial}
+          animate={animate}
+          exit={exit}
+          transition={activeTransition}
+          className={className}
+        >
+          {children}
+        </MotionTag>
+      )}
+    </AnimatePresence>
+  );
+}
+
+interface SmoothSwapProps {
+  swapKey: string | number | boolean;
+  children: React.ReactNode;
+  className?: string;
+  as?: 'div' | 'span';
+  y?: number;
+  scale?: number;
+  transition?: Transition;
+}
+
+/**
+ * Crossfades mutually exclusive icons, text states, or view panes using
+ * `AnimatePresence mode="wait"`.
+ */
+export function SmoothSwap({
+  swapKey,
+  children,
+  className = '',
+  as = 'span',
+  y = 0,
+  scale = 0.92,
+  transition,
+}: SmoothSwapProps) {
+  const { reducedMotion } = useMotionConfig();
+  const activeTransition = reducedMotion
+    ? INSTANT_TRANSITION
+    : transition ?? FAST_SWAP_TRANSITION;
+
+  const initial = reducedMotion ? { opacity: 0 } : { opacity: 0, scale, y };
+  const animate = reducedMotion ? { opacity: 1 } : { opacity: 1, scale: 1, y: 0 };
+  const exit = reducedMotion ? { opacity: 0 } : { opacity: 0, scale, y: -y };
+
+  const MotionTag = as === 'div' ? motion.div : motion.span;
+
+  return (
+    <AnimatePresence mode="wait" initial={false}>
+      <MotionTag
+        key={String(swapKey)}
+        initial={initial}
+        animate={animate}
+        exit={exit}
+        transition={activeTransition}
+        className={className}
+      >
+        {children}
+      </MotionTag>
+    </AnimatePresence>
+  );
+}
+
+interface StableLabelSlotProps {
+  activeKey: string | number | boolean;
+  label: React.ReactNode;
+  /**
+   * All candidate label strings (or longest representative label) rendered as
+   * invisible overlapping grid items so the slot width never changes across states.
+   */
+  reserveLabels: readonly string[];
+  className?: string;
+  align?: 'center' | 'start' | 'end';
+}
+
+/**
+ * Zero-Layout-Shift label switcher built on overlapping CSS Grid cells
+ * (`col-start-1 row-start-1`). Guarantees 0px horizontal shift when a button
+ * or status badge swaps between labels of different lengths.
+ */
+export function StableLabelSlot({
+  activeKey,
+  label,
+  reserveLabels,
+  className = '',
+  align = 'center',
+}: StableLabelSlotProps) {
+  const { reducedMotion } = useMotionConfig();
+  const activeTransition = reducedMotion ? INSTANT_TRANSITION : FAST_SWAP_TRANSITION;
+  const justifyClass =
+    align === 'start'
+      ? 'justify-items-start'
+      : align === 'end'
+      ? 'justify-items-end'
+      : 'justify-items-center';
+
+  return (
+    <span className={`inline-grid items-center ${justifyClass} ${className}`}>
+      {reserveLabels.map((candidate, idx) => (
+        <span
+          key={`${candidate}-${idx}`}
+          aria-hidden="true"
+          className="col-start-1 row-start-1 invisible pointer-events-none select-none whitespace-nowrap"
+        >
+          {candidate}
+        </span>
+      ))}
+      <span className="col-start-1 row-start-1 whitespace-nowrap">
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.span
+            key={String(activeKey)}
+            initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 2 }}
+            animate={reducedMotion ? { opacity: 1 } : { opacity: 1, y: 0 }}
+            exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -2 }}
+            transition={activeTransition}
+            className="inline-block"
+          >
+            {label}
+          </motion.span>
+        </AnimatePresence>
+      </span>
+    </span>
+  );
+}

@@ -4,6 +4,7 @@ import type { FocusGranularity } from '../../../types/editor';
 import { WORD_GOAL_PRESETS } from '../../../utils/focusAndGoalHelpers';
 import { FOCUS_PRISM_PRESETS } from '../../../utils/focusPrismHelpers';
 import { SegmentedControl, SegmentedOption } from '../SegmentedControl';
+import { SmoothSwap } from '../../MotionPrimitives';
 import {
   ExperimentalPrefs,
   RenderToggleItemRowFn,
@@ -407,13 +408,19 @@ export function buildExperimentalItems({
                     }`}
                   />
                 </div>
-                <p className="text-[11px] text-[var(--text-muted)]">
-                  {sentenceFocusGranularity === 'sentence'
-                    ? '仅高亮光标所在句子，柔化同行其余句子与上下文'
-                    : sentenceFocusGranularity === 'paragraph'
-                    ? '高亮当前连续非空段落，柔和淡化其余段落'
-                    : '仅高亮当前光标所在物理行，淡化其余行'}
-                </p>
+                <div className="min-h-[32px] flex items-start">
+                  <SmoothSwap
+                    swapKey={sentenceFocusGranularity}
+                    as="div"
+                    className="text-[11px] leading-4 text-[var(--text-muted)]"
+                  >
+                    {sentenceFocusGranularity === 'sentence'
+                      ? '仅高亮光标所在句子，柔化同行其余句子与上下文'
+                      : sentenceFocusGranularity === 'paragraph'
+                      ? '高亮当前连续非空段落，柔和淡化其余段落'
+                      : '仅高亮当前光标所在物理行，淡化其余行'}
+                  </SmoothSwap>
+                </div>
               </div>
             </motion.div>
           )}

@@ -21,6 +21,7 @@ import { useSettingsRegistry } from './useSettingsRegistry';
 import { usePinContextMenu } from './usePinContextMenu';
 import { PinContextMenuPortal } from './PinContextMenuPortal';
 import { Z_CLASS } from '../../constants/zIndex';
+import { SmoothPresence, SmoothSwap } from '../MotionPrimitives';
 
 /**
  * Full-Canvas Maximized Settings View ("设置中心")
@@ -167,7 +168,7 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
                 placeholder="搜索设置..."
                 className="w-full bg-transparent text-xs outline-none placeholder:text-[#8E918F]/70"
               />
-              {searchQuery && (
+              <SmoothPresence show={Boolean(searchQuery)} className="inline-flex shrink-0">
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
@@ -175,7 +176,7 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
                 >
                   <X className="w-3 h-3" />
                 </button>
-              )}
+              </SmoothPresence>
             </div>
 
             <button
@@ -364,7 +365,7 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
                                 <span className="text-[13px] font-semibold tracking-wide">
                                   {card.title}
                                 </span>
-                                {isCardPinned && (
+                                <SmoothPresence show={isCardPinned} className="inline-flex">
                                   <span
                                     className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[11px] leading-none font-medium ${
                                       darkMode
@@ -375,7 +376,7 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
                                     <Pin className="w-2.5 h-2.5" />
                                     <span>已固定</span>
                                   </span>
-                                )}
+                                </SmoothPresence>
                               </div>
                               <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
                                 {card.subtitle}
@@ -404,11 +405,13 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
                                   : 'text-[#5F6368] hover:bg-black/[0.06] hover:text-[#1F1F1F]'
                               }`}
                             >
-                              {isCardPinned ? (
-                                <PinOff className="w-3.5 h-3.5" />
-                              ) : (
-                                <Pin className="w-3.5 h-3.5" />
-                              )}
+                              <SmoothSwap swapKey={isCardPinned} className="inline-flex">
+                                {isCardPinned ? (
+                                  <PinOff className="w-3.5 h-3.5" />
+                                ) : (
+                                  <Pin className="w-3.5 h-3.5" />
+                                )}
+                              </SmoothSwap>
                             </button>
                           </div>
 

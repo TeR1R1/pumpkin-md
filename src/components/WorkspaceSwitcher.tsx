@@ -22,6 +22,7 @@ import {
 import type { ExplorerSlice } from '../hooks/useAppSlices';
 import { getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
+import { SmoothCollapse, SmoothPresence } from './MotionPrimitives';
 
 interface WorkspaceSwitcherProps {
   slice: ExplorerSlice;
@@ -128,12 +129,12 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
       >
         <WorkspaceKindIcon kind={activeWorkspace.kind} className="w-3.5 h-3.5 shrink-0" />
         <span className="truncate">{activeWorkspace.name}</span>
-        {pendingPermissionWorkspace && (
+        <SmoothPresence show={Boolean(pendingPermissionWorkspace)} className="inline-flex">
           <span
             className="w-1.5 h-1.5 rounded-full bg-[var(--accent-warning)] shrink-0"
             title="有待恢复权限的本地目录"
           />
-        )}
+        </SmoothPresence>
         <ChevronDown
           className={`w-3 h-3 shrink-0 opacity-65 transition-transform duration-150 ${
             menuOpen ? 'rotate-180' : ''
@@ -361,51 +362,50 @@ export const WorkspaceStatusBanner: React.FC<{ slice: ExplorerSlice }> = ({ slic
     exportWorkspaceZip,
   } = slice;
 
-  if (pendingPermissionWorkspace) {
-    return (
-      <button
-        type="button"
-        onClick={() => void resumePendingLocalWorkspace()}
-        data-testid="resume-local-permission-banner"
-        className={`w-full mb-2 px-2.5 py-2 rounded-xl text-left text-[11px] flex items-center gap-2 transition-colors cursor-pointer ${
-          darkMode
-            ? 'bg-[#FDD663]/12 hover:bg-[#FDD663]/18 text-[#FDD663]'
-            : 'bg-amber-50 hover:bg-amber-100 text-amber-800'
-        }`}
-      >
-        <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-        <span className="truncate flex-1">
-          点击恢复「{pendingPermissionWorkspace.descriptor.name}」读写权限
-        </span>
-      </button>
-    );
-  }
+  const showPermission = Boolean(pendingPermissionWorkspace);
+  const showCompat = !showPermission && activeWorkspace.kind === 'local-idb';
 
-  if (activeWorkspace.kind === 'local-idb') {
-    return (
-      <div
-        data-testid="compat-mode-banner"
-        className={`w-full mb-2 px-2.5 py-1.5 rounded-xl text-[11px] flex items-center justify-between gap-2 ${
-          darkMode
-            ? 'bg-white/[0.04] text-[#C4C7C5]'
-            : 'bg-black/[0.03] text-[#444746]'
-        }`}
-      >
-        <span className="truncate">兼容模式 · 改动保存在浏览器</span>
+  return (
+    <SmoothCollapse open={showPermission || showCompat}>
+      {pendingPermissionWorkspace ? (
         <button
           type="button"
-          onClick={() => void exportWorkspaceZip()}
-          className={`shrink-0 px-2 py-0.5 rounded-lg text-[11px] font-medium cursor-pointer transition-colors ${
+          onClick={() => void resumePendingLocalWorkspace()}
+          data-testid="resume-local-permission-banner"
+          className={`w-full mb-2 px-2.5 py-2 rounded-xl text-left text-[11px] flex items-center gap-2 transition-colors cursor-pointer ${
             darkMode
-              ? 'bg-[#A8C7FA]/15 text-[#A8C7FA] hover:bg-[#A8C7FA]/25'
-              : 'bg-[#D3E3FD] text-[#0B57D0] hover:bg-[#BDD5FC]'
+              ? 'bg-[#FDD663]/12 hover:bg-[#FDD663]/18 text-[#FDD663]'
+              : 'bg-amber-50 hover:bg-amber-100 text-amber-800'
           }`}
         >
-          导出 ZIP
+          <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate flex-1">
+            点击恢复「{pendingPermissionWorkspace.descriptor.name}」读写权限
+          </span>
         </button>
-      </div>
-    );
-  }
-
-  return null;
+      ) : activeWorkspace.kind === 'local-idb' ? (
+        <div
+          data-testid="compat-mode-banner"
+          className={`w-full mb-2 px-2.5 py-1.5 rounded-xl text-[11px] flex items-center justify-between gap-2 ${
+            darkMode
+              ? 'bg-white/[0.04] text-[#C4C7C5]'
+              : 'bg-black/[0.03] text-[#444746]'
+          }`}
+        >
+          <span className="truncate">兼容模式 · 改动保存在浏览器</span>
+          <button
+            type="button"
+            onClick={() => void exportWorkspaceZip()}
+            className={`shrink-0 px-2 py-0.5 rounded-lg text-[11px] font-medium cursor-pointer transition-colors ${
+              darkMode
+                ? 'bg-[#A8C7FA]/15 text-[#A8C7FA] hover:bg-[#A8C7FA]/25'
+                : 'bg-[#D3E3FD] text-[#0B57D0] hover:bg-[#BDD5FC]'
+            }`}
+          >
+            导出 ZIP
+          </button>
+        </div>
+      ) : null}
+    </SmoothCollapse>
+  );
 };

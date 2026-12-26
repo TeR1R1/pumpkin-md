@@ -2,7 +2,6 @@ import React from 'react';
 import {
   AlertTriangle,
   Check,
-  ChevronDown,
   ChevronRight,
   Info,
   Lightbulb,
@@ -806,11 +805,11 @@ export function renderRichLiveMarkdown(
                   : 'text-[#747775] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-black/[0.06]'
               }`}
             >
-              {isCollapsed ? (
-                <ChevronRight className="w-3.5 h-3.5" />
-              ) : (
-                <ChevronDown className="w-3.5 h-3.5" />
-              )}
+              <ChevronRight
+                className={`w-3.5 h-3.5 transition-transform duration-150 ${
+                  isCollapsed ? 'rotate-0' : 'rotate-90'
+                }`}
+              />
             </button>
           )}
           {readableTypography && level === 2 && !canCollapse && (

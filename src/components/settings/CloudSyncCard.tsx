@@ -22,6 +22,12 @@ import {
 } from '../../services/cloudSync';
 import { MacSwitch } from '../../utils/markdownRenderer';
 import { SegmentedControl, SegmentedOption } from './SegmentedControl';
+import {
+  SmoothCollapse,
+  SmoothPresence,
+  SmoothSwap,
+  StableLabelSlot,
+} from '../MotionPrimitives';
 
 const PROVIDER_OPTIONS: readonly SegmentedOption<'webdav' | 'github'>[] = [
   { value: 'webdav', label: 'WebDAV 云盘' },
@@ -179,9 +185,11 @@ export function CloudSyncCard({
           <div className="flex items-center gap-2">
             <span className="font-medium">启用云端双向同步</span>
             <span
-              className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium tabular-nums ${statusMeta.badgeCls}`}
+              className={`inline-flex items-center justify-center min-w-[78px] px-2 py-0.5 rounded-full text-[11px] font-medium tabular-nums transition-colors duration-150 ${statusMeta.badgeCls}`}
             >
-              {statusMeta.label}
+              <SmoothSwap swapKey={statusMeta.label} className="inline-flex">
+                {statusMeta.label}
+              </SmoothSwap>
             </span>
           </div>
           <p className={`text-[11px] mt-0.5 ${mutedTextClass}`}>
@@ -212,6 +220,7 @@ export function CloudSyncCard({
       </div>
 
       {/* Provider-specific fields */}
+      <SmoothSwap swapKey={config.provider} as="div" y={4} scale={0.99}>
       {config.provider === 'webdav' ? (
         <div className="space-y-2.5">
           {/* WebDAV Quick Presets */}
@@ -309,7 +318,9 @@ export function CloudSyncCard({
                 title={showSecret ? '隐藏凭据' : '显示凭据'}
                 className={`absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-full cursor-pointer ${mutedTextClass}`}
               >
-                {showSecret ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                <SmoothSwap swapKey={showSecret} className="inline-flex">
+                  {showSecret ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                </SmoothSwap>
               </button>
             </div>
           </div>
@@ -387,12 +398,15 @@ export function CloudSyncCard({
                 title={showSecret ? '隐藏凭据' : '显示凭据'}
                 className={`absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-full cursor-pointer ${mutedTextClass}`}
               >
-                {showSecret ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                <SmoothSwap swapKey={showSecret} className="inline-flex">
+                  {showSecret ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                </SmoothSwap>
               </button>
             </div>
           </div>
         </div>
       )}
+      </SmoothSwap>
 
       {/* Credential Security Mode + One-Click Clear */}
       <div className="space-y-1.5 pt-1">
@@ -491,37 +505,41 @@ export function CloudSyncCard({
       </div>
 
       {/* Connection Test Result / Error Feedback */}
-      {lastTestResult && (
-        <div
-          className={`flex items-start gap-2 px-3 py-2 rounded-xl text-[11px] leading-relaxed ${
-            lastTestResult.ok
-              ? darkMode
-                ? 'bg-[#81C995]/12 text-[#81C995]'
-                : 'bg-emerald-50 text-emerald-800'
-              : darkMode
-              ? 'bg-[#F28B82]/12 text-[#F28B82]'
-              : 'bg-red-50 text-red-700'
-          }`}
-        >
-          {lastTestResult.ok ? (
-            <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-          ) : (
-            <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-          )}
-          <span>{lastTestResult.message}</span>
-        </div>
-      )}
+      <SmoothCollapse open={Boolean(lastTestResult)}>
+        {lastTestResult && (
+          <div
+            className={`flex items-start gap-2 px-3 py-2 rounded-xl text-[11px] leading-relaxed ${
+              lastTestResult.ok
+                ? darkMode
+                  ? 'bg-[#81C995]/12 text-[#81C995]'
+                  : 'bg-emerald-50 text-emerald-800'
+                : darkMode
+                ? 'bg-[#F28B82]/12 text-[#F28B82]'
+                : 'bg-red-50 text-red-700'
+            }`}
+          >
+            {lastTestResult.ok ? (
+              <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+            ) : (
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+            )}
+            <span>{lastTestResult.message}</span>
+          </div>
+        )}
+      </SmoothCollapse>
 
-      {lastError && !lastTestResult && (
-        <div
-          className={`flex items-start gap-2 px-3 py-2 rounded-xl text-[11px] leading-relaxed ${
-            darkMode ? 'bg-[#F28B82]/12 text-[#F28B82]' : 'bg-red-50 text-red-700'
-          }`}
-        >
-          <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-          <span>{lastError}</span>
-        </div>
-      )}
+      <SmoothCollapse open={Boolean(lastError && !lastTestResult)}>
+        {lastError && !lastTestResult && (
+          <div
+            className={`flex items-start gap-2 px-3 py-2 rounded-xl text-[11px] leading-relaxed ${
+              darkMode ? 'bg-[#F28B82]/12 text-[#F28B82]' : 'bg-red-50 text-red-700'
+            }`}
+          >
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+            <span>{lastError}</span>
+          </div>
+        )}
+      </SmoothCollapse>
 
       {/* Action Buttons */}
       <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -529,14 +547,18 @@ export function CloudSyncCard({
           type="button"
           disabled={isTestingConnection}
           onClick={() => void testConnection()}
-          className={`inline-flex items-center gap-1.5 h-8 px-3.5 rounded-lg text-xs font-medium transition-colors cursor-pointer disabled:opacity-50 ${
+          className={`inline-flex items-center justify-center gap-1.5 h-8 min-w-[96px] px-3.5 rounded-lg text-xs font-medium transition-colors cursor-pointer disabled:opacity-50 ${
             darkMode
               ? 'bg-white/[0.08] hover:bg-white/[0.14] text-[#E3E3E3]'
               : 'bg-black/[0.06] hover:bg-black/[0.11] text-[#1F1F1F]'
           }`}
         >
-          <Cloud className={`w-3.5 h-3.5 ${isTestingConnection ? 'animate-pulse' : ''}`} />
-          <span>{isTestingConnection ? '测试中...' : '测试连接'}</span>
+          <Cloud className={`w-3.5 h-3.5 shrink-0 ${isTestingConnection ? 'animate-pulse' : ''}`} />
+          <StableLabelSlot
+            activeKey={isTestingConnection ? 'testing' : 'idle'}
+            label={isTestingConnection ? '测试中...' : '测试连接'}
+            reserveLabels={['测试中...', '测试连接']}
+          />
         </button>
 
         <button
@@ -553,47 +575,49 @@ export function CloudSyncCard({
           <span>立即双向同步</span>
         </button>
 
-        {!confirmPullOverwrite ? (
-          <button
-            type="button"
-            disabled={status === 'syncing' || !config.enabled}
-            onClick={() => setConfirmPullOverwrite(true)}
-            className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-medium transition-colors cursor-pointer disabled:opacity-45 ${
-              darkMode
-                ? 'bg-white/[0.06] hover:bg-white/[0.12] text-[#C4C7C5]'
-                : 'bg-black/[0.05] hover:bg-black/[0.09] text-[#444746]'
-            }`}
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>拉取覆盖本地</span>
-          </button>
-        ) : (
-          <div className="inline-flex items-center gap-1.5">
+        <SmoothSwap swapKey={confirmPullOverwrite} className="inline-flex items-center">
+          {!confirmPullOverwrite ? (
             <button
               type="button"
-              onClick={() => {
-                setConfirmPullOverwrite(false);
-                void pullOverwriteLocal();
-              }}
-              className="inline-flex items-center h-8 px-3 rounded-lg text-xs font-medium bg-[var(--accent-danger)] text-[var(--accent-on-danger)] hover:opacity-90 cursor-pointer"
+              disabled={status === 'syncing' || !config.enabled}
+              onClick={() => setConfirmPullOverwrite(true)}
+              className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-medium transition-colors cursor-pointer disabled:opacity-45 ${
+                darkMode
+                  ? 'bg-white/[0.06] hover:bg-white/[0.12] text-[#C4C7C5]'
+                  : 'bg-black/[0.05] hover:bg-black/[0.09] text-[#444746]'
+              }`}
             >
-              确认拉取覆盖
+              <Download className="w-3.5 h-3.5" />
+              <span>拉取覆盖本地</span>
             </button>
-            <button
-              type="button"
-              onClick={() => setConfirmPullOverwrite(false)}
-              className={`inline-flex items-center h-8 px-2.5 rounded-lg text-xs cursor-pointer ${mutedTextClass}`}
-            >
-              取消
-            </button>
-          </div>
-        )}
+          ) : (
+            <div className="inline-flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmPullOverwrite(false);
+                  void pullOverwriteLocal();
+                }}
+                className="inline-flex items-center h-8 px-3 rounded-lg text-xs font-medium bg-[var(--accent-danger)] text-[var(--accent-on-danger)] hover:opacity-90 cursor-pointer"
+              >
+                确认拉取覆盖
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmPullOverwrite(false)}
+                className={`inline-flex items-center h-8 px-2.5 rounded-lg text-xs cursor-pointer ${mutedTextClass}`}
+              >
+                取消
+              </button>
+            </div>
+          )}
+        </SmoothSwap>
 
-        {conflicts.length > 0 && (
+        <SmoothPresence show={conflicts.length > 0} className="inline-flex">
           <button
             type="button"
             onClick={() => setConflictModalOpen(true)}
-            className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-medium cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-medium cursor-pointer tabular-nums ${
               darkMode
                 ? 'bg-[#F28B82]/20 text-[#F28B82] hover:bg-[#F28B82]/30'
                 : 'bg-red-100 text-red-700 hover:bg-red-200'
@@ -602,14 +626,16 @@ export function CloudSyncCard({
             <AlertTriangle className="w-3.5 h-3.5" />
             <span>处理冲突 ({conflicts.length})</span>
           </button>
-        )}
+        </SmoothPresence>
       </div>
 
-      {lastSyncedAt && (
-        <div className={`text-[11px] font-editorial-mono tabular-nums ${mutedTextClass}`}>
-          上次同步：{new Date(lastSyncedAt).toLocaleString('zh-CN')}
-        </div>
-      )}
+      <SmoothCollapse open={Boolean(lastSyncedAt)}>
+        {lastSyncedAt && (
+          <div className={`text-[11px] font-editorial-mono tabular-nums ${mutedTextClass}`}>
+            上次同步：{new Date(lastSyncedAt).toLocaleString('zh-CN')}
+          </div>
+        )}
+      </SmoothCollapse>
     </div>
   );
 }

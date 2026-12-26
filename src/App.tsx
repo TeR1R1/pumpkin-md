@@ -40,6 +40,7 @@ import {
 import { TagAggregationPopover } from './components/TagAggregationPopover';
 import { ImageLightboxModal } from './components/RichMediaBlocks';
 import { Z_CLASS } from './constants/zIndex';
+import { SmoothCollapse } from './components/MotionPrimitives';
 
 const ShortcutsModal = lazy(() =>
   import('./components/ShortcutsModal').then((m) => ({ default: m.ShortcutsModal }))
@@ -419,10 +420,11 @@ export default function App() {
           darkMode ? '' : 'light-mode'
         }`}
       >
-      {/* Borderless Airy Top Bar (Smoothly hidden in Focus Mode, auto-reveals on top-edge hover) */}
-      {!focusMode ? (
+      {/* Borderless Airy Top Bar (Smoothly collapsed in Focus Mode, auto-reveals on top-edge hover) */}
+      <SmoothCollapse open={!focusMode} transition={uiSpring} className="shrink-0">
         <EditorTopBar slice={topBarSlice} />
-      ) : (
+      </SmoothCollapse>
+      {focusMode && (
         <>
           <div
             data-testid="focus-top-hover-zone"
