@@ -395,7 +395,7 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
               )}
             </div>
 
-            <div className="relative z-10 opacity-0 group-hover:opacity-100 flex items-center gap-0.5 shrink-0 ml-1 transition-opacity duration-100">
+            <div className="relative z-10 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 flex items-center gap-0.5 shrink-0 ml-1 transition-opacity duration-150">
               {!isDir && (
                 <button
                   title="复制文件路径指令"
@@ -1003,10 +1003,12 @@ export const FloatingExplorerPopover = React.memo(function FloatingExplorerPopov
                 </button>
               </div>
             </div>
-            <div className="flex items-center justify-between gap-1.5 px-1.5 pb-1.5 mb-0.5">
-              <span className="text-[11px] font-medium text-[var(--text-muted)]">云端同步</span>
-              {renderCloudSyncBadge(true)}
-            </div>
+            {(slice.cloudSync.isConfigured || slice.cloudSync.status !== 'unconfigured') && (
+              <div className="flex items-center justify-between gap-1.5 px-1.5 pb-1.5 mb-0.5">
+                <span className="text-[11px] font-medium text-[var(--text-muted)]">云端同步</span>
+                {renderCloudSyncBadge(true)}
+              </div>
+            )}
             <WorkspaceStatusBanner slice={slice} />
             <div
               onDragOver={(e) => {
@@ -1111,7 +1113,7 @@ export const PinnedExplorerSidebar = React.memo(function PinnedExplorerSidebar({
             exit={{ x: -264, opacity: 0 }}
             transition={uiSpring}
             style={{ willChange: 'transform, opacity' }}
-            className="w-[264px] h-full flex flex-col px-3 pb-4"
+            className="group/sidebar w-[264px] h-full flex flex-col px-3 pb-4"
           >
             {renderFallbackDirInput()}
             <div className="flex items-center justify-between gap-1.5 px-1 pt-2 pb-2 mb-1">
@@ -1119,7 +1121,7 @@ export const PinnedExplorerSidebar = React.memo(function PinnedExplorerSidebar({
                 slice={slice}
                 onTriggerFallbackImport={triggerFallbackImport}
               />
-              <div className="flex items-center gap-0.5 shrink-0">
+              <div className="flex items-center gap-0.5 shrink-0 opacity-0 group-hover/sidebar:opacity-100 group-focus-within/sidebar:opacity-100 transition-opacity duration-200">
                 <button
                   title="新建文档"
                   onClick={() => {
@@ -1168,10 +1170,12 @@ export const PinnedExplorerSidebar = React.memo(function PinnedExplorerSidebar({
                 </button>
               </div>
             </div>
-            <div className="flex items-center justify-between gap-1.5 px-1.5 pb-1.5 mb-0.5">
-              <span className="text-[11px] font-medium text-[var(--text-muted)]">云端同步</span>
-              {renderCloudSyncBadge(true)}
-            </div>
+            {(slice.cloudSync.isConfigured || slice.cloudSync.status !== 'unconfigured') && (
+              <div className="flex items-center justify-between gap-1.5 px-1.5 pb-1.5 mb-0.5">
+                <span className="text-[11px] font-medium text-[var(--text-muted)]">云端同步</span>
+                {renderCloudSyncBadge(true)}
+              </div>
+            )}
             <WorkspaceStatusBanner slice={slice} />
             <div
               onDragOver={(e) => {

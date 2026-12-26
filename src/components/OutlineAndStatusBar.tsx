@@ -5,7 +5,6 @@ import {
   Link2,
   Pin,
   PinOff,
-  Focus,
   Minimize2,
 } from 'lucide-react';
 
@@ -28,6 +27,7 @@ export const OutlineRailView = React.memo(function OutlineRailView({
 }) {
   const {
     isDocumentEditorView,
+    editorFocused,
     showOutlineRail,
     focusMode,
     outlinePinned,
@@ -132,20 +132,20 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                       </div>
                     )}
 
-                    {/* Minimalist Backlinks Section (Typographic separation, no heavy dividers) */}
-                    <div
-                      data-testid="outline-backlinks-section"
-                      className={headings.length > 0 ? 'mt-3 pt-2' : ''}
-                    >
-                      {headings.length > 0 && (
-                        <div className="flex items-center justify-between px-2 pb-1.5">
-                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--text-muted)]">
-                            <Link2 className="w-3 h-3 shrink-0" />
-                            <span>反向引用 ({backlinks.length})</span>
-                          </span>
-                        </div>
-                      )}
-                      {backlinks.length > 0 ? (
+                    {/* Minimalist Backlinks Section: only shown when actual backlinks exist */}
+                    {backlinks.length > 0 && (
+                      <div
+                        data-testid="outline-backlinks-section"
+                        className={headings.length > 0 ? 'mt-3 pt-2' : ''}
+                      >
+                        {headings.length > 0 && (
+                          <div className="flex items-center justify-between px-2 pb-1.5">
+                            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--text-muted)]">
+                              <Link2 className="w-3 h-3 shrink-0" />
+                              <span>反向引用 ({backlinks.length})</span>
+                            </span>
+                          </div>
+                        )}
                         <div className="max-h-40 overflow-y-auto space-y-1 pr-0.5">
                           {backlinks.map((item, idx) => (
                             <button
@@ -177,17 +177,21 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                             </button>
                           ))}
                         </div>
-                      ) : (
-                        <div className="px-2 py-1 text-[11px] text-[var(--text-muted)]">
-                          暂无其他文档引用当前笔记
-                        </div>
-                      )}
-                    </div>
+                      </div>
+                    )}
                   </motion.div>
                 )}
               </AnimatePresence>
 
-              <div className="py-3 px-1.5 flex flex-col items-end gap-2 cursor-pointer opacity-45 hover:opacity-100 transition-opacity duration-100">
+              <div
+                className={`py-3 px-1.5 flex flex-col items-end gap-2 cursor-pointer hover:opacity-100 transition-opacity duration-200 ${
+                  outlineExpanded
+                    ? 'opacity-100'
+                    : editorFocused
+                    ? 'opacity-15'
+                    : 'opacity-25'
+                }`}
+              >
                 {(() => {
                   const allHeadings = headings;
                   if (allHeadings.length === 0) {
@@ -294,13 +298,26 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
     showToast,
   } = slice;
 
+  const { uiPopoverTransition } = useMotionConfig();
+  const [detailsExpanded, setDetailsExpanded] = React.useState(false);
+
+  const showSaveAction = saveState === 'saving' || isDirty;
+
   return (
     <>
         {isDocumentEditorView && hasCurrentDoc && (
           <>
             <div
               data-testid="status-bar-metadata"
-              className={`fixed bottom-4 right-6 ${Z_CLASS.ambientOverlay} flex items-center gap-2.5 text-xs font-editorial-mono tabular-nums transition-colors duration-150 select-none ${
+              onMouseEnter={() => setDetailsExpanded(true)}
+              onMouseLeave={() => setDetailsExpanded(false)}
+              onFocus={() => setDetailsExpanded(true)}
+              onBlur={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                  setDetailsExpanded(false);
+                }
+              }}
+              className={`fixed bottom-4 right-6 ${Z_CLASS.ambientOverlay} flex items-center gap-2 text-xs font-editorial-mono tabular-nums transition-colors duration-150 select-none ${
                 focusMode
                   ? 'text-[var(--text-muted)]'
                   : darkMode
@@ -308,40 +325,92 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
                   : 'text-[#5F6368]'
               }`}
             >
+              {/* On-demand secondary metadata strip: smoothly expands to the left on hover/focus (Zero Layout Shift on rightmost anchor) */}
+              <AnimatePresence initial={false}>
+                {detailsExpanded && (
+                  <motion.div
+                    key="status-secondary-details"
+                    data-testid="status-secondary-details"
+                    initial={{ opacity: 0, x: 8 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={{ opacity: 0, x: 8 }}
+                    transition={uiPopoverTransition}
+                    className="flex items-center gap-2 whitespace-nowrap"
+                  >
+                    {!showSaveAction && (
+                      <>
+                        <button
+                          type="button"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={saveCurrentDocNow}
+                          title="点击立即保存 (Ctrl + S)"
+                          className="cursor-pointer transition-colors hover:text-[var(--accent-primary)]"
+                        >
+                          已同步
+                        </button>
+                        <span aria-hidden="true">·</span>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setControlCenterOpen(true)}
+                      title={`点击打开设置面板（中文 ${cjkChars} 字 · 英文 ${enWords} 词 · 非空字符 ${nonSpaceChars}）`}
+                      className="flex items-center gap-2 cursor-pointer hover:text-[var(--text-primary)] transition-colors"
+                    >
+                      <span>
+                        行 {cursorLine}:{cursorCol}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span data-testid="status-reading-time">
+                        约 {readingTimeMinutes} 分钟
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span>{fontSize}px</span>
+                    </button>
+                    <span aria-hidden="true">·</span>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              {/* Active Save State (only surfaced when saving or dirty) */}
+              <AnimatePresence initial={false}>
+                {showSaveAction && (
+                  <motion.div
+                    key="status-active-save"
+                    initial={{ opacity: 0, x: 6 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={{ opacity: 0, x: 6 }}
+                    transition={uiPopoverTransition}
+                    className="flex items-center gap-2 whitespace-nowrap"
+                  >
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={saveCurrentDocNow}
+                      title="点击立即保存 (Ctrl + S)"
+                      className={`cursor-pointer transition-colors ${
+                        isDirty
+                          ? 'text-[var(--accent-warning)] hover:underline'
+                          : 'hover:text-[var(--accent-primary)]'
+                      }`}
+                    >
+                      {saveState === 'saving' ? '保存中' : '未保存'}
+                    </button>
+                    <span aria-hidden="true">·</span>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              {/* Minimalist Core Anchor: Word Count */}
               <button
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={saveCurrentDocNow}
-                title="点击立即保存 (Ctrl + S)"
-                className={`cursor-pointer transition-colors ${
-                  isDirty
-                    ? 'text-[var(--accent-warning)] hover:underline'
-                    : 'hover:text-[var(--accent-primary)]'
-                }`}
-              >
-                {saveState === 'saving'
-                  ? '保存中'
-                  : isDirty
-                  ? '未保存 · 点击保存'
-                  : '已同步'}
-              </button>
-              <span aria-hidden="true">·</span>
-              <button
+                type="button"
                 onClick={() => setControlCenterOpen(true)}
                 title={`点击打开设置面板（中文 ${cjkChars} 字 · 英文 ${enWords} 词 · 非空字符 ${nonSpaceChars}）`}
-                className="flex items-center gap-2.5 cursor-pointer hover:text-[var(--text-primary)] transition-colors"
+                className="cursor-pointer hover:text-[var(--text-primary)] transition-colors whitespace-nowrap"
               >
-                <span>
-                  行 {cursorLine}:{cursorCol}
-                </span>
-                <span aria-hidden="true">·</span>
                 <span data-testid="status-word-count">{wordCount} 词</span>
-                <span aria-hidden="true">·</span>
-                <span data-testid="status-reading-time">
-                  约 {readingTimeMinutes} 分钟
-                </span>
-                <span aria-hidden="true">·</span>
-                <span>{fontSize}px</span>
               </button>
+
               {expWordGoalVial && (
                 <>
                   <span aria-hidden="true">·</span>
@@ -369,46 +438,46 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
                   />
                 </>
               )}
-              <span aria-hidden="true">·</span>
-              <button
-                type="button"
-                data-testid="statusbar-focus-toggle"
-                onClick={() => toggleFocusMode()}
-                title={focusMode ? '退出沉浸专注模式 (Esc)' : '进入沉浸专注模式 (Ctrl + Alt + F)'}
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full transition-colors cursor-pointer ${
-                  focusMode
-                    ? 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
-                    : 'hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                {focusMode ? (
-                  <>
-                    <Minimize2 className="w-3 h-3" />
-                    <span>退出专注</span>
-                  </>
-                ) : (
-                  <>
-                    <Focus className="w-3 h-3" />
-                    <span>专注</span>
-                  </>
+
+              {/* Focus Mode Escape Hatch: only surfaced when Focus Mode is active */}
+              <AnimatePresence initial={false}>
+                {focusMode && (
+                  <motion.div
+                    key="status-focus-exit"
+                    initial={{ opacity: 0, x: 6 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={{ opacity: 0, x: 6 }}
+                    transition={uiPopoverTransition}
+                    className="flex items-center gap-2 whitespace-nowrap"
+                  >
+                    <span aria-hidden="true">·</span>
+                    <button
+                      type="button"
+                      data-testid="statusbar-focus-toggle"
+                      onClick={() => toggleFocusMode()}
+                      title="退出沉浸专注模式 (Esc)"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] transition-colors cursor-pointer"
+                    >
+                      <Minimize2 className="w-3 h-3" />
+                      <span>退出专注</span>
+                    </button>
+                  </motion.div>
                 )}
-              </button>
+              </AnimatePresence>
             </div>
 
-            {/* Subtle Bottom-Edge Reading Progress Bar */}
+            {/* Subtle Bottom-Edge Reading Progress Hairline (invisible at top of document) */}
             <div
               aria-hidden="true"
               data-testid="reading-progress-bar"
-              className={`fixed bottom-0 inset-x-0 h-[2px] ${Z_CLASS.readingProgress} pointer-events-none overflow-hidden ${
-                darkMode ? 'bg-white/[0.04]' : 'bg-black/[0.05]'
-              }`}
+              className={`fixed bottom-0 inset-x-0 h-[2px] ${Z_CLASS.readingProgress} pointer-events-none overflow-hidden bg-transparent`}
             >
               <div
                 ref={readingProgressFillRef}
                 data-testid="reading-progress-fill"
                 style={{ transform: 'scaleX(0)' }}
                 className={`h-full w-full origin-left transition-transform duration-75 ease-out ${
-                  darkMode ? 'bg-[#A8C7FA]/80' : 'bg-[#0B57D0]/75'
+                  darkMode ? 'bg-[#A8C7FA]/75' : 'bg-[#0B57D0]/70'
                 }`}
               />
             </div>

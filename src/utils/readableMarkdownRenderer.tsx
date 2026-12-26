@@ -796,14 +796,14 @@ export function renderRichLiveMarkdown(
                 options?.onToggleHeadingCollapse?.(headingLineIdx);
               }}
               title={isCollapsed ? '展开章节' : '折叠章节'}
-              className={`inline-flex items-center justify-center w-5 h-5 rounded-full shrink-0 cursor-pointer transition-colors ${
+              className={`inline-flex items-center justify-center w-5 h-5 rounded-full shrink-0 cursor-pointer transition-[opacity,color,background-color] duration-150 ${
                 isCollapsed
                   ? darkMode
-                    ? 'bg-[#A8C7FA]/15 text-[#A8C7FA]'
-                    : 'bg-[#D3E3FD] text-[#0B57D0]'
+                    ? 'opacity-100 bg-[#A8C7FA]/15 text-[#A8C7FA]'
+                    : 'opacity-100 bg-[#D3E3FD] text-[#0B57D0]'
                   : darkMode
-                  ? 'text-[#8E918F] opacity-55 group-hover:opacity-100 hover:bg-white/[0.08]'
-                  : 'text-[#747775] opacity-55 group-hover:opacity-100 hover:bg-black/[0.06]'
+                  ? 'text-[#8E918F] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-white/[0.08]'
+                  : 'text-[#747775] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-black/[0.06]'
               }`}
             >
               {isCollapsed ? (

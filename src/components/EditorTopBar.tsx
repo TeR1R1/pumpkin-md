@@ -32,6 +32,8 @@ export const EditorTopBar = React.memo(function EditorTopBar({
     setActiveTabPath,
     isGeminiHubMode,
     setIsGeminiHubMode,
+    isDocumentEditorView,
+    editorFocused,
     readableMdMode,
     setReadableMdMode,
     expSplitView,
@@ -69,8 +71,32 @@ export const EditorTopBar = React.memo(function EditorTopBar({
     pendingPermissionWorkspace,
   } = slice;
 
+  // Soften top bar into an unobtrusive whisper while actively writing in the document editor
+  // (never dims when any top-bar overlay is open, in Focus Mode hover drawer, or while hovering/focusing the header).
+  const isWritingQuiet =
+    editorFocused &&
+    isDocumentEditorView &&
+    !focusMode &&
+    !explorerPopoverOpen &&
+    !controlCenterOpen &&
+    !geminiMenuOpen &&
+    !commandPaletteOpen;
+
+  // Only surface the cloud sync pill in the top bar when there is an active or actionable sync state.
+  const showCloudSyncPill =
+    cloudSync.status === 'syncing' ||
+    cloudSync.status === 'conflict' ||
+    cloudSync.status === 'offline-pending' ||
+    cloudSync.status === 'error';
+
   return (
-      <header className={`flex items-center justify-between gap-6 px-6 pt-3 pb-2 shrink-0 ${Z_CLASS.topBar}`}>
+      <header
+        data-testid="editor-top-bar"
+        data-writing-quiet={isWritingQuiet ? 'true' : 'false'}
+        className={`flex items-center justify-between gap-6 px-6 pt-3 pb-2 shrink-0 ${Z_CLASS.topBar} transition-opacity duration-300 ${
+          isWritingQuiet ? 'opacity-40 hover:opacity-100 focus-within:opacity-100' : 'opacity-100'
+        }`}
+      >
         {/* Zone 1: File Switcher & Seamless Sliding Tabs */}
         <div className="flex items-center gap-2 min-w-0">
           <motion.button
@@ -205,17 +231,17 @@ export const EditorTopBar = React.memo(function EditorTopBar({
           </Reorder.Group>
         </div>
 
-        {/* Zone 3: Dedicated "联动 Gemini" Studio Entry + Dropdown + Settings ("设置") */}
+        {/* Zone 3: Minimalist Essential Controls + On-Demand Status Pills */}
         <motion.div
           layout="position"
           transition={uiSpring}
-          className="flex items-center gap-2.5 shrink-0"
+          className="flex items-center gap-2 shrink-0"
         >
-          {/* Subtle Global Command Palette / Full-Text Search Trigger */}
+          {/* Minimalist Borderless Search / Command Palette Trigger (Ctrl+K) */}
           <motion.button
             layout="position"
-            whileHover={{ scale: 1.02 }}
-            whileTap={{ scale: 0.96 }}
+            whileHover={{ scale: 1.06 }}
+            whileTap={{ scale: 0.94 }}
             transition={uiSpring}
             onClick={() => {
               setGeminiMenuOpen(false);
@@ -224,28 +250,20 @@ export const EditorTopBar = React.memo(function EditorTopBar({
               setCommandPaletteMode('files');
               setCommandPaletteOpen(true);
             }}
+            data-testid="topbar-search-toggle"
+            aria-label="全局搜索与命令面板"
             title="打开全局命令面板与全库搜索 (Ctrl + K / Ctrl + Shift + F)"
-            className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-full text-xs font-medium leading-none transition-colors duration-150 whitespace-nowrap cursor-pointer shrink-0 ${
+            className={`inline-flex items-center justify-center h-8 w-8 rounded-full transition-colors duration-150 cursor-pointer shrink-0 ${
               commandPaletteOpen
                 ? darkMode
                   ? 'bg-[#A8C7FA]/18 text-[#A8C7FA]'
                   : 'bg-[#D3E3FD] text-[#0B57D0]'
                 : darkMode
-                ? 'bg-[#1E1F20] hover:bg-[#282A2C] text-[#8E918F] hover:text-[#E3E3E3]'
-                : 'bg-black/[0.045] hover:bg-black/[0.08] text-[#747775] hover:text-[#1F1F1F]'
+                ? 'text-[#8E918F] hover:text-[#E3E3E3] hover:bg-white/[0.06]'
+                : 'text-[#747775] hover:text-[#1F1F1F] hover:bg-black/[0.05]'
             }`}
           >
-            <Search className="w-3.5 h-3.5 shrink-0" />
-            <span className="hidden sm:inline">搜索</span>
-            <kbd
-              className={`hidden md:inline-flex items-center px-1.5 py-0.5 rounded-lg text-[11px] font-editorial-mono leading-none ${
-                darkMode
-                  ? 'bg-white/[0.06] text-[#C4C7C5]'
-                  : 'bg-black/[0.06] text-[#444746]'
-              }`}
-            >
-              Ctrl+K
-            </kbd>
+            <Search className="w-[15px] h-[15px] shrink-0" />
           </motion.button>
 
           {/* Explicit Save Pill when Current Document has Unsaved Changes */}
@@ -322,236 +340,220 @@ export const EditorTopBar = React.memo(function EditorTopBar({
           </AnimatePresence>
 
           {/* Split Pill: Left side opens "联动 Gemini"; Right Chevron opens quick-copy menu.
-              Locked to exact h-8 (32px) with zero size/alignment change when active! */}
-          <motion.div
-            layout="position"
-            transition={uiSpring}
-            className="inline-flex items-center h-8 rounded-full"
-          >
-            <motion.button
-              whileTap={{ scale: 0.97 }}
+              Only rendered in workspaces that support Gemini Hub; hides the count badge when 0. */}
+          {activeWorkspace.supportsGeminiHub && (
+            <motion.div
+              layout="position"
               transition={uiSpring}
-              onClick={() => {
-                if (!activeWorkspace.supportsGeminiHub) {
-                  setGeminiMenuOpen(false);
-                  showToast('Gemini 联动仅限 AI Studio 服务端工作区使用');
-                  return;
-                }
-                if (!hasHubTab) {
-                  setGeminiMenuOpen(false);
-                  showToast('当前为纯净文档模式');
-                  return;
-                }
-                flushDirtyDocs(false);
-                if (settingsMaximized) {
-                  setSettingsMaximized(false);
-                  setIsGeminiHubMode(true);
-                } else {
-                  setIsGeminiHubMode((v) => !v);
-                }
-                setGeminiMenuOpen(false);
-              }}
-              title={
-                activeWorkspace.supportsGeminiHub
-                  ? '打开 Gemini 联动空间'
-                  : 'Gemini 联动仅限 AI Studio 服务端工作区使用'
-              }
-              className={`relative inline-flex items-center gap-1.5 h-8 pl-3.5 pr-2.5 rounded-l-full text-xs font-medium leading-none transition-colors duration-150 whitespace-nowrap cursor-pointer box-border ${
-                !activeWorkspace.supportsGeminiHub
-                  ? darkMode
-                    ? 'bg-[#1E1F20] text-[#8E918F] hover:text-[#C4C7C5]'
-                    : 'bg-black/[0.04] text-[#747775] hover:text-[#444746]'
-                  : isGeminiHubMode
-                  ? 'bg-[var(--accent-primary)] text-[var(--accent-on-primary)]'
-                  : darkMode
-                  ? 'bg-[#1E1F20] hover:bg-[#282A2C] text-[#A8C7FA]'
-                  : 'bg-[#E8F0FE] hover:bg-[#D3E3FD] text-[#0B57D0]'
-              }`}
+              className="inline-flex items-center h-8 rounded-full"
             >
-              <Sparkles className="w-3.5 h-3.5 shrink-0" />
-              <span>联动 Gemini</span>
-              <span
-                className={`inline-flex items-center justify-center h-4 min-w-[18px] px-1 rounded-full text-[11px] leading-none font-editorial-mono tabular-nums transition-colors duration-150 ${
+              <motion.button
+                whileTap={{ scale: 0.97 }}
+                transition={uiSpring}
+                onClick={() => {
+                  if (!hasHubTab) {
+                    setGeminiMenuOpen(false);
+                    showToast('当前为纯净文档模式');
+                    return;
+                  }
+                  flushDirtyDocs(false);
+                  if (settingsMaximized) {
+                    setSettingsMaximized(false);
+                    setIsGeminiHubMode(true);
+                  } else {
+                    setIsGeminiHubMode((v) => !v);
+                  }
+                  setGeminiMenuOpen(false);
+                }}
+                title="打开 Gemini 联动空间"
+                className={`relative inline-flex items-center gap-1.5 h-8 pl-3.5 pr-2.5 rounded-l-full text-xs font-medium leading-none transition-colors duration-150 whitespace-nowrap cursor-pointer box-border ${
                   isGeminiHubMode
-                    ? darkMode
-                      ? 'bg-[#062E6F]/15 text-[#062E6F]'
-                      : 'bg-white/20 text-white'
-                    : 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
+                    ? 'bg-[var(--accent-primary)] text-[var(--accent-on-primary)]'
+                    : darkMode
+                    ? 'bg-[#1E1F20] hover:bg-[#282A2C] text-[#A8C7FA]'
+                    : 'bg-[#E8F0FE] hover:bg-[#D3E3FD] text-[#0B57D0]'
                 }`}
               >
-                {pendingHubCount}
-              </span>
-            </motion.button>
+                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                <span>联动 Gemini</span>
+                <AnimatePresence initial={false}>
+                  {pendingHubCount > 0 && (
+                    <motion.span
+                      key="gemini-pending-count"
+                      initial={{ opacity: 0, scale: 0.7 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.7 }}
+                      transition={uiSpring}
+                      className={`inline-flex items-center justify-center h-4 min-w-[18px] px-1 rounded-full text-[11px] leading-none font-editorial-mono tabular-nums transition-colors duration-150 ${
+                        isGeminiHubMode
+                          ? darkMode
+                            ? 'bg-[#062E6F]/15 text-[#062E6F]'
+                            : 'bg-white/20 text-white'
+                          : 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
+                      }`}
+                    >
+                      {pendingHubCount}
+                    </motion.span>
+                  )}
+                </AnimatePresence>
+              </motion.button>
 
-            {/* Dropdown Chevron: Houses all the original quick-copy features */}
-            <motion.button
-              whileTap={{ scale: 0.95 }}
-              transition={uiSpring}
-              onClick={() => {
-                setGeminiMenuOpen((v) => !v);
-                setControlCenterOpen(false);
-              }}
-              title="快捷复制指令栏"
-              className={`inline-flex items-center justify-center h-8 px-2 rounded-r-full text-xs leading-none transition-colors duration-150 cursor-pointer box-border ${
-                isGeminiHubMode
-                  ? darkMode
-                    ? 'bg-[#98BCF6] text-[#062E6F] hover:bg-[#BBD4FB]'
-                    : 'bg-[#0947AD] text-white hover:bg-[#0B57D0]'
-                  : darkMode
-                  ? 'bg-[#252628] hover:bg-[#2E3033] text-[#A8C7FA]'
-                  : 'bg-[#DCE8FC] hover:bg-[#D3E3FD] text-[#0B57D0]'
-              }`}
-            >
-              <motion.span
-                animate={{ rotate: geminiMenuOpen ? 180 : 0 }}
+              {/* Dropdown Chevron: Houses all the original quick-copy features */}
+              <motion.button
+                whileTap={{ scale: 0.95 }}
                 transition={uiSpring}
-                className="inline-flex items-center justify-center"
+                onClick={() => {
+                  setGeminiMenuOpen((v) => !v);
+                  setControlCenterOpen(false);
+                }}
+                title="快捷复制指令栏"
+                className={`inline-flex items-center justify-center h-8 px-2 rounded-r-full text-xs leading-none transition-colors duration-150 cursor-pointer box-border ${
+                  isGeminiHubMode
+                    ? darkMode
+                      ? 'bg-[#98BCF6] text-[#062E6F] hover:bg-[#BBD4FB]'
+                      : 'bg-[#0947AD] text-white hover:bg-[#0B57D0]'
+                    : darkMode
+                    ? 'bg-[#252628] hover:bg-[#2E3033] text-[#A8C7FA]'
+                    : 'bg-[#DCE8FC] hover:bg-[#D3E3FD] text-[#0B57D0]'
+                }`}
               >
-                <ChevronDown className="w-3.5 h-3.5" />
-              </motion.span>
-            </motion.button>
-          </motion.div>
+                <motion.span
+                  animate={{ rotate: geminiMenuOpen ? 180 : 0 }}
+                  transition={uiSpring}
+                  className="inline-flex items-center justify-center"
+                >
+                  <ChevronDown className="w-3.5 h-3.5" />
+                </motion.span>
+              </motion.button>
+            </motion.div>
+          )}
 
-          {/* Cloud Sync Status & Manual Sync Pill */}
-          <motion.button
-            layout="position"
-            whileHover={{ scale: 1.02 }}
-            whileTap={{ scale: 0.96 }}
-            transition={uiSpring}
-            onClick={() => {
-              if (!cloudSync.isConfigured) {
-                openCloudSyncSettings();
-                return;
-              }
-              if (cloudSync.conflicts.length > 0) {
-                cloudSync.setConflictModalOpen(true);
-                return;
-              }
-              void cloudSync.syncNow(false);
-            }}
-            title={
-              !cloudSync.isConfigured
-                ? '配置 WebDAV / GitHub 云端同步'
-                : cloudSync.status === 'conflict'
-                ? `检测到 ${cloudSync.conflicts.length} 个文件冲突，点击对比处理`
-                : cloudSync.status === 'offline-pending'
-                ? `有 ${cloudSync.pendingCount} 项本地变更待推送，点击立即同步`
-                : cloudSync.status === 'error'
-                ? `同步异常：${cloudSync.lastError || '点击重试'}`
-                : '点击立即执行云端增量同步'
-            }
-            className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-xs font-medium leading-none transition-colors duration-150 whitespace-nowrap cursor-pointer shrink-0 tabular-nums ${
-              cloudSync.status === 'syncing'
-                ? darkMode
-                  ? 'bg-[#A8C7FA]/20 text-[#A8C7FA]'
-                  : 'bg-[#D3E3FD] text-[#0B57D0]'
-                : cloudSync.status === 'conflict'
-                ? darkMode
-                  ? 'bg-[#F28B82]/18 text-[#F28B82] hover:bg-[#F28B82]/28'
-                  : 'bg-red-100 text-red-700 hover:bg-red-200'
-                : cloudSync.status === 'offline-pending'
-                ? darkMode
-                  ? 'bg-[#FDD663]/16 text-[#FDD663] hover:bg-[#FDD663]/24'
-                  : 'bg-amber-100 text-amber-800 hover:bg-amber-200'
-                : cloudSync.status === 'synced'
-                ? darkMode
-                  ? 'bg-[#81C995]/14 text-[#81C995] hover:bg-[#81C995]/22'
-                  : 'bg-emerald-100/80 text-emerald-800 hover:bg-emerald-200/80'
-                : cloudSync.status === 'error'
-                ? darkMode
-                  ? 'bg-[#F28B82]/18 text-[#F28B82] hover:bg-[#F28B82]/28'
-                  : 'bg-red-100 text-red-700 hover:bg-red-200'
-                : darkMode
-                ? 'bg-[#1E1F20] hover:bg-[#282A2C] text-[#C4C7C5] hover:text-[#E3E3E3]'
-                : 'bg-black/[0.05] hover:bg-black/[0.09] text-[#444746]'
-            }`}
-          >
-            {cloudSync.status === 'syncing' ? (
-              <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
-            ) : cloudSync.status === 'conflict' ? (
-              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-            ) : cloudSync.status === 'error' ? (
-              <CloudOff className="w-3.5 h-3.5 shrink-0" />
-            ) : (
-              <Cloud className="w-3.5 h-3.5 shrink-0" />
-            )}
-            <span>
-              {cloudSync.status === 'syncing'
-                ? '同步中'
-                : cloudSync.status === 'conflict'
-                ? `冲突 (${cloudSync.conflicts.length})`
-                : cloudSync.status === 'offline-pending'
-                ? `待同步 (${cloudSync.pendingCount})`
-                : cloudSync.status === 'synced'
-                ? '已同步'
-                : cloudSync.status === 'error'
-                ? '同步异常'
-                : '云同步'}
-            </span>
-          </motion.button>
-
-          {/* Split Screen Toggle Button (Live M Preview / Reference) */}
-          <motion.button
-            layout="position"
-            whileHover={{ scale: 1.08 }}
-            whileTap={{ scale: 0.92 }}
-            transition={uiSpring}
-            onClick={() => {
-              setExpSplitView((prev) => {
-                const next = !prev;
-                if (next && readableMdMode) {
-                  setReadableMdMode(false);
+          {/* On-Demand Cloud Sync Status Pill: only surfaced during active syncing, conflict, pending push, or error */}
+          <AnimatePresence mode="popLayout">
+            {showCloudSyncPill && (
+              <motion.button
+                key="topbar-cloud-sync-pill"
+                layout="position"
+                initial={{ opacity: 0, scale: 0.9, x: 6 }}
+                animate={{ opacity: 1, scale: 1, x: 0 }}
+                exit={{ opacity: 0, scale: 0.9, x: 6 }}
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.96 }}
+                transition={uiSpring}
+                onClick={() => {
+                  if (!cloudSync.isConfigured) {
+                    openCloudSyncSettings();
+                    return;
+                  }
+                  if (cloudSync.conflicts.length > 0) {
+                    cloudSync.setConflictModalOpen(true);
+                    return;
+                  }
+                  void cloudSync.syncNow(false);
+                }}
+                title={
+                  cloudSync.status === 'conflict'
+                    ? `检测到 ${cloudSync.conflicts.length} 个文件冲突，点击对比处理`
+                    : cloudSync.status === 'offline-pending'
+                    ? `有 ${cloudSync.pendingCount} 项本地变更待推送，点击立即同步`
+                    : cloudSync.status === 'error'
+                    ? `同步异常：${cloudSync.lastError || '点击重试'}`
+                    : '正在执行云端增量同步'
                 }
-                showToast(
-                  next ? '已开启实时分屏（支持拖拽调宽与双向同步滚动）' : '已关闭分屏视图'
-                );
-                return next;
-              });
-            }}
-            data-testid="topbar-split-toggle"
-            title={
-              expSplitView
-                ? '关闭实时分屏 (Ctrl + \\)'
-                : '开启实时分屏（右侧实时 M 预览 / 跨文档对照，Ctrl + \\）'
-            }
-            className={`inline-flex items-center justify-center h-8 w-8 rounded-full cursor-pointer select-none transition-colors duration-150 ${
-              expSplitView
-                ? darkMode
-                  ? 'bg-[#A8C7FA]/15 text-[#A8C7FA]'
-                  : 'bg-[#D3E3FD] text-[#0B57D0]'
-                : darkMode
-                ? 'text-[#8E918F] hover:text-[#E3E3E3] hover:bg-white/[0.06]'
-                : 'text-[#747775] hover:text-[#1F1F1F] hover:bg-black/[0.05]'
-            }`}
-          >
-            <Columns2 className="w-[16px] h-[16px]" />
-          </motion.button>
+                className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-xs font-medium leading-none transition-colors duration-150 whitespace-nowrap cursor-pointer shrink-0 tabular-nums ${
+                  cloudSync.status === 'syncing'
+                    ? darkMode
+                      ? 'bg-[#A8C7FA]/20 text-[#A8C7FA]'
+                      : 'bg-[#D3E3FD] text-[#0B57D0]'
+                    : cloudSync.status === 'conflict'
+                    ? darkMode
+                      ? 'bg-[#F28B82]/18 text-[#F28B82] hover:bg-[#F28B82]/28'
+                      : 'bg-red-100 text-red-700 hover:bg-red-200'
+                    : cloudSync.status === 'offline-pending'
+                    ? darkMode
+                      ? 'bg-[#FDD663]/16 text-[#FDD663] hover:bg-[#FDD663]/24'
+                      : 'bg-amber-100 text-amber-800 hover:bg-amber-200'
+                    : darkMode
+                    ? 'bg-[#F28B82]/18 text-[#F28B82] hover:bg-[#F28B82]/28'
+                    : 'bg-red-100 text-red-700 hover:bg-red-200'
+                }`}
+              >
+                {cloudSync.status === 'syncing' ? (
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+                ) : cloudSync.status === 'conflict' ? (
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                ) : cloudSync.status === 'error' ? (
+                  <CloudOff className="w-3.5 h-3.5 shrink-0" />
+                ) : (
+                  <Cloud className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span>
+                  {cloudSync.status === 'syncing'
+                    ? '同步中'
+                    : cloudSync.status === 'conflict'
+                    ? `冲突 (${cloudSync.conflicts.length})`
+                    : cloudSync.status === 'offline-pending'
+                    ? `待同步 (${cloudSync.pendingCount})`
+                    : '同步异常'}
+                </span>
+              </motion.button>
+            )}
+          </AnimatePresence>
 
-          {/* Immersive Focus Mode Toggle Button */}
-          <motion.button
-            layout="position"
-            whileHover={{ scale: 1.08 }}
-            whileTap={{ scale: 0.92 }}
-            transition={uiSpring}
-            onClick={() => toggleFocusMode()}
-            data-testid="topbar-focus-toggle"
-            title={
-              focusMode
-                ? '退出沉浸专注模式 (Esc)'
-                : '进入沉浸专注模式（隐藏顶栏与大纲，Ctrl + Alt + F）'
-            }
-            className={`inline-flex items-center justify-center h-8 w-8 rounded-full cursor-pointer select-none transition-colors duration-150 ${
-              focusMode
-                ? darkMode
-                  ? 'bg-[#A8C7FA] text-[#062E6F]'
-                  : 'bg-[#0B57D0] text-white'
-                : darkMode
-                ? 'text-[#8E918F] hover:text-[#E3E3E3] hover:bg-white/[0.06]'
-                : 'text-[#747775] hover:text-[#1F1F1F] hover:bg-black/[0.05]'
-            }`}
-          >
-            <Focus className="w-[16px] h-[16px]" />
-          </motion.button>
+          {/* On-Demand Split Screen Indicator: only surfaced when Split View is active (toggle via Ctrl+\ or Command Palette) */}
+          <AnimatePresence mode="popLayout">
+            {expSplitView && (
+              <motion.button
+                key="topbar-split-active"
+                layout="position"
+                initial={{ opacity: 0, scale: 0.85 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.85 }}
+                whileHover={{ scale: 1.08 }}
+                whileTap={{ scale: 0.92 }}
+                transition={uiSpring}
+                onClick={() => {
+                  setExpSplitView(false);
+                  showToast('已关闭分屏视图');
+                }}
+                data-testid="topbar-split-toggle"
+                title="关闭实时分屏 (Ctrl + \)"
+                className={`inline-flex items-center justify-center h-8 w-8 rounded-full cursor-pointer select-none transition-colors duration-150 ${
+                  darkMode
+                    ? 'bg-[#A8C7FA]/15 text-[#A8C7FA]'
+                    : 'bg-[#D3E3FD] text-[#0B57D0]'
+                }`}
+              >
+                <Columns2 className="w-[16px] h-[16px]" />
+              </motion.button>
+            )}
+          </AnimatePresence>
+
+          {/* On-Demand Focus Mode Escape Toggle: only surfaced when Focus Mode is active (enter via Ctrl+Alt+F or Command Palette) */}
+          <AnimatePresence mode="popLayout">
+            {focusMode && (
+              <motion.button
+                key="topbar-focus-active"
+                layout="position"
+                initial={{ opacity: 0, scale: 0.85 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.85 }}
+                whileHover={{ scale: 1.08 }}
+                whileTap={{ scale: 0.92 }}
+                transition={uiSpring}
+                onClick={() => toggleFocusMode()}
+                data-testid="topbar-focus-toggle"
+                title="退出沉浸专注模式 (Esc)"
+                className={`inline-flex items-center justify-center h-8 w-8 rounded-full cursor-pointer select-none transition-colors duration-150 ${
+                  darkMode
+                    ? 'bg-[#A8C7FA] text-[#062E6F]'
+                    : 'bg-[#0B57D0] text-white'
+                }`}
+              >
+                <Focus className="w-[16px] h-[16px]" />
+              </motion.button>
+            )}
+          </AnimatePresence>
 
           {/* Borderless Animated SVG "M" Button — Toggles Enhanced Readable Markdown Typography */}
           <motion.button

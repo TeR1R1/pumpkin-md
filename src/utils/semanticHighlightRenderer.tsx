@@ -1021,14 +1021,18 @@ const MemoizedEditorLine = React.memo(
           <span
             data-heading-collapse-line={lineIdx}
             title={isHeadingCollapsed ? '展开章节' : '折叠章节'}
-            className={`pointer-events-auto cursor-pointer select-none absolute -left-6 top-1/2 -translate-y-1/2 inline-flex items-center justify-center w-5 h-5 rounded-full transition-colors z-20 ${
+            className={`pointer-events-auto cursor-pointer select-none absolute -left-6 top-1/2 -translate-y-1/2 inline-flex items-center justify-center w-5 h-5 rounded-full transition-[opacity,color,background-color] duration-150 z-20 ${
               isHeadingCollapsed
                 ? darkMode
-                  ? 'bg-[#A8C7FA]/15 text-[#A8C7FA]'
-                  : 'bg-[#D3E3FD] text-[#0B57D0]'
+                  ? 'opacity-100 bg-[#A8C7FA]/15 text-[#A8C7FA]'
+                  : 'opacity-100 bg-[#D3E3FD] text-[#0B57D0]'
+                : isLineActive
+                ? darkMode
+                  ? 'opacity-65 hover:opacity-100 text-[#8E918F] hover:text-[#E3E3E3] hover:bg-white/[0.08]'
+                  : 'opacity-65 hover:opacity-100 text-[#747775] hover:text-[#1F1F1F] hover:bg-black/[0.06]'
                 : darkMode
-                ? 'text-[#8E918F]/55 hover:text-[#E3E3E3] hover:bg-white/[0.08]'
-                : 'text-[#747775]/55 hover:text-[#1F1F1F] hover:bg-black/[0.06]'
+                ? 'opacity-0 hover:opacity-100 text-[#8E918F] hover:text-[#E3E3E3] hover:bg-white/[0.08]'
+                : 'opacity-0 hover:opacity-100 text-[#747775] hover:text-[#1F1F1F] hover:bg-black/[0.06]'
             }`}
           >
             {isHeadingCollapsed ? (
