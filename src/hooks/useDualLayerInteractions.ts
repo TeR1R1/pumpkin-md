@@ -14,7 +14,21 @@ import {
   MAX_ASSET_FILE_BYTES,
   WorkspaceProviderError,
   buildTimestampedImageFilename,
+  readWorkspaceJson,
+  writeWorkspaceJson,
 } from '../workspace';
+import {
+  createSlashCommandItems,
+  filterSlashCommands,
+  resolveSlashCommandInsert,
+  type SlashCommandItem,
+} from '../utils/slashCommands';
+import {
+  filterWikilinkCandidates,
+  getDocParentDir,
+  resolveWikilinkPath,
+  type WikilinkCandidate,
+} from '../utils/wikilinkHelpers';
 
 const NATIVE_TA_VALUE =
   typeof HTMLTextAreaElement !== 'undefined'
@@ -82,6 +96,9 @@ export function useDualLayerInteractions({
     setContextMenu,
     slashMenuState,
     setSlashMenuState,
+    wikilinkMenuState,
+    setWikilinkMenuState,
+    setMissingWikilinkPrompt,
     setHoveringCheckbox,
     setHoveringCodeCopy,
     visualCaretRect,
@@ -124,6 +141,8 @@ export function useDualLayerInteractions({
     lastPushActionRef,
     pendingTypingCaretSyncRef,
     activeWorkspace,
+    tree,
+    regularFilesList,
     workspaceProviderRef,
     activeWorkspaceIdRef,
     localStorageDebounceTimerRef,
@@ -131,7 +150,7 @@ export function useDualLayerInteractions({
     tabsRef,
   } = editorState;
 
-  const { showToast, saveFileToDisk, fetchTree } = workspaceSync;
+  const { showToast, saveFileToDisk, fetchTree, openFile } = workspaceSync;
 
   const {
     getSelectionBoundingBox,
@@ -150,6 +169,7 @@ export function useDualLayerInteractions({
 
   const hoverMoveRafRef = useRef<number | null>(null);
   const lastHoverPointRef = useRef<{ clientX: number; clientY: number } | null>(null);
+  const missingWikilinkTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     return () => {
@@ -157,8 +177,98 @@ export function useDualLayerInteractions({
         cancelAnimationFrame(hoverMoveRafRef.current);
         hoverMoveRafRef.current = null;
       }
+      if (missingWikilinkTimerRef.current !== null) {
+        window.clearTimeout(missingWikilinkTimerRef.current);
+        missingWikilinkTimerRef.current = null;
+      }
     };
   }, []);
+
+  const handleOpenWikilink = useCallback(
+    (rawTarget: string) => {
+      const target = rawTarget.trim();
+      if (!target) return;
+      const resolved = resolveWikilinkPath(target, regularFilesList, currentDoc?.path);
+      if (resolved) {
+        if (missingWikilinkTimerRef.current !== null) {
+          window.clearTimeout(missingWikilinkTimerRef.current);
+          missingWikilinkTimerRef.current = null;
+        }
+        setMissingWikilinkPrompt(null);
+        void openFile(resolved, true);
+        return;
+      }
+
+      setMissingWikilinkPrompt({ target });
+      if (missingWikilinkTimerRef.current !== null) {
+        window.clearTimeout(missingWikilinkTimerRef.current);
+      }
+      missingWikilinkTimerRef.current = window.setTimeout(() => {
+        missingWikilinkTimerRef.current = null;
+        setMissingWikilinkPrompt(null);
+      }, 6500);
+    },
+    [regularFilesList, currentDoc?.path, openFile, setMissingWikilinkPrompt]
+  );
+
+  const handleCreateMissingWikilinkDoc = useCallback(
+    async (rawTarget: string) => {
+      const sanitized = rawTarget
+        .trim()
+        .replace(/\\/g, '/')
+        .replace(/^\/+|\/+$/g, '')
+        .replace(/\.\./g, '');
+      if (!sanitized) return;
+
+      const provider = workspaceProviderRef.current;
+      const wsId = activeWorkspaceIdRef.current;
+      const rootPath = tree[0]?.path || activeWorkspace.rootPath;
+      const currentParent =
+        currentDoc?.path && currentDoc.path !== GEMINI_HUB_PATH
+          ? getDocParentDir(currentDoc.path)
+          : '';
+      const baseDir =
+        sanitized.includes('/') || !currentParent ? rootPath : currentParent;
+      const defaultExt = provider.descriptor.kind === 'server' ? '.txt' : '.md';
+      const hasExt = /\.[a-zA-Z0-9]{1,8}$/.test(sanitized);
+      const finalPath = `${baseDir}/${hasExt ? sanitized : `${sanitized}${defaultExt}`}`;
+      const displayTitle = sanitized.split('/').pop()?.replace(/\.(?:md|markdown|txt)$/i, '') || sanitized;
+
+      try {
+        await provider.writeFile(finalPath, `# ${displayTitle}\n\n`);
+        const deleted = readWorkspaceJson<string[]>(wsId, 'deleted_paths', []);
+        if (deleted.includes(finalPath)) {
+          writeWorkspaceJson(
+            wsId,
+            'deleted_paths',
+            deleted.filter((p) => p !== finalPath)
+          );
+        }
+        if (missingWikilinkTimerRef.current !== null) {
+          window.clearTimeout(missingWikilinkTimerRef.current);
+          missingWikilinkTimerRef.current = null;
+        }
+        setMissingWikilinkPrompt(null);
+        await fetchTree(false);
+        await openFile(finalPath, true);
+        showToast(`已创建并打开 ${displayTitle}`);
+      } catch (err: unknown) {
+        const errMsg = err instanceof WorkspaceProviderError ? err.message : null;
+        showToast(errMsg ? `创建文档失败：${errMsg}` : '创建文档失败');
+      }
+    },
+    [
+      workspaceProviderRef,
+      activeWorkspaceIdRef,
+      tree,
+      activeWorkspace.rootPath,
+      currentDoc?.path,
+      setMissingWikilinkPrompt,
+      fetchTree,
+      openFile,
+      showToast,
+    ]
+  );
 
   const handleEditorMouseDown = useCallback(
     (e: React.MouseEvent<HTMLElement>) => {
@@ -196,6 +306,22 @@ export function useDualLayerInteractions({
               : [...list, collapseLineIdx];
             return { ...prev, [currentDoc.path]: nextList };
           });
+          return;
+        }
+      }
+
+      // 0a. Check if clicking on an interactive [[wikilink]] token (Ctrl/Cmd+Click on editing line, or direct click on inactive line)
+      const wikilinkTrigger = targetEl?.closest?.('[data-wikilink-target]') as HTMLElement | null;
+      if (wikilinkTrigger && currentDoc) {
+        const wikilinkTarget = wikilinkTrigger.getAttribute('data-wikilink-target');
+        const lineContainer = wikilinkTrigger.closest?.('[data-line-idx]') as HTMLElement | null;
+        const clickedLineIdx = lineContainer ? Number(lineContainer.getAttribute('data-line-idx')) : -1;
+        const isLineCurrentlyEditing = editorFocused && clickedLineIdx === cursorLine - 1;
+        if (wikilinkTarget && (!isLineCurrentlyEditing || e.ctrlKey || e.metaKey)) {
+          e.preventDefault();
+          e.stopPropagation();
+          isMouseSelectingRef.current = false;
+          handleOpenWikilink(wikilinkTarget);
           return;
         }
       }
@@ -351,6 +477,7 @@ export function useDualLayerInteractions({
       cursorLine,
       setCollapsedHeadingsByDoc,
       setActiveTagFilter,
+      handleOpenWikilink,
     ]
   );
 
@@ -1281,110 +1408,73 @@ export function useDualLayerInteractions({
     }
   };
 
-  // Slash Command Items for "/" Quick Insert Menu
-  const slashCommandItems = useMemo(
-    () => [
-      {
-        id: 'todo',
-        label: '待办可选项',
-        hint: '- [ ] ',
-        keywords: 'todo task check daiban 待办 勾选',
-        insert: '- [ ] ',
-        cursorOffset: 6,
-      },
-      {
-        id: 'h1',
-        label: '一级标题',
-        hint: '# ',
-        keywords: 'h1 heading1 标题1',
-        insert: '# ',
-        cursorOffset: 2,
-      },
-      {
-        id: 'h2',
-        label: '二级标题',
-        hint: '## ',
-        keywords: 'h2 heading2 标题2',
-        insert: '## ',
-        cursorOffset: 3,
-      },
-      {
-        id: 'h3',
-        label: '三级标题',
-        hint: '### ',
-        keywords: 'h3 heading3 标题3',
-        insert: '### ',
-        cursorOffset: 4,
-      },
-      {
-        id: 'code',
-        label: '代码块',
-        hint: '```',
-        keywords: 'code block 代码块',
-        insert: '```\n\n```',
-        cursorOffset: 4,
-      },
-      {
-        id: 'quote',
-        label: '引用段落',
-        hint: '> ',
-        keywords: 'quote 引用',
-        insert: '> ',
-        cursorOffset: 2,
-      },
-      {
-        id: 'hr',
-        label: '分割线',
-        hint: '---',
-        keywords: 'hr divider line 分割线',
-        insert: '---\n',
-        cursorOffset: 4,
-      },
-      {
-        id: 'time',
-        label: '当前日期时间',
-        hint: new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }),
-        keywords: 'time date 时间 日期',
-        insert: `${new Date().toLocaleDateString('zh-CN')} ${new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })} `,
-      },
-      {
-        id: 'table',
-        label: '双列对照表',
-        hint: '| 表头 |',
-        keywords: 'table 表格',
-        insert: '| 项目 | 说明 |\n| --- | --- |\n| 内容 | 详情 |',
-        cursorOffset: 2,
-      },
-    ],
+  // Slash Command Items for "/" Quick Insert Menu (grouped with live dynamic time/date evaluation)
+  const slashCommandItems = useMemo<SlashCommandItem[]>(
+    () => createSlashCommandItems(),
     []
   );
 
   const filteredSlashItems = useMemo(() => {
     if (!slashMenuState?.open) return [];
-    const q = slashMenuState.query.trim().toLowerCase();
-    if (!q) return slashCommandItems;
-    return slashCommandItems.filter(
-      (item) =>
-        item.label.toLowerCase().includes(q) ||
-        item.id.includes(q) ||
-        item.keywords.includes(q)
-    );
+    return filterSlashCommands(slashCommandItems, slashMenuState.query);
   }, [slashMenuState, slashCommandItems]);
 
   const executeSlashCommand = useCallback(
-    (item: (typeof slashCommandItems)[number]) => {
+    (item: SlashCommandItem) => {
       if (!currentDoc || !textareaRef.current || !slashMenuState) return;
       const ta = textareaRef.current;
       const val = currentDoc.content;
       const replaceStart = slashMenuState.triggerIndex;
       const replaceEnd = ta.selectionStart;
-      const nextVal = val.slice(0, replaceStart) + item.insert + val.slice(replaceEnd);
-      const nextCursor =
-        replaceStart + (item.cursorOffset ?? item.insert.length);
+      const { text: insertedText, cursorOffset } = resolveSlashCommandInsert(item);
+      const nextVal = val.slice(0, replaceStart) + insertedText + val.slice(replaceEnd);
+      const nextCursor = replaceStart + cursorOffset;
+      const prevMenuPos = { x: slashMenuState.x, y: slashMenuState.y };
       setSlashMenuState(null);
       applyEditorEdit(nextVal, nextCursor, nextCursor, true);
+      if (item.id === 'wikilink') {
+        setWikilinkMenuState({
+          open: true,
+          x: prevMenuPos.x,
+          y: prevMenuPos.y,
+          triggerIndex: replaceStart,
+          query: '',
+          selectedIndex: 0,
+        });
+      }
     },
-    [currentDoc, slashMenuState, applyEditorEdit]
+    [currentDoc, slashMenuState, applyEditorEdit, setSlashMenuState, setWikilinkMenuState]
+  );
+
+  const filteredWikilinkItems = useMemo<WikilinkCandidate[]>(() => {
+    if (!wikilinkMenuState?.open) return [];
+    return filterWikilinkCandidates(
+      wikilinkMenuState.query,
+      regularFilesList,
+      currentDoc?.path
+    );
+  }, [wikilinkMenuState, regularFilesList, currentDoc?.path]);
+
+  const executeWikilinkCandidate = useCallback(
+    (candidate: WikilinkCandidate) => {
+      if (!currentDoc || !textareaRef.current || !wikilinkMenuState) return;
+      const ta = textareaRef.current;
+      const val = currentDoc.content;
+      const replaceStart = wikilinkMenuState.triggerIndex;
+      let replaceEnd = ta.selectionStart;
+      // Consume auto-paired closing brackets right after the cursor to avoid [[doc]]]]
+      if (val.slice(replaceEnd, replaceEnd + 2) === ']]') {
+        replaceEnd += 2;
+      } else if (val[replaceEnd] === ']') {
+        replaceEnd += 1;
+      }
+      const inserted = `[[${candidate.title}]]`;
+      const nextVal = val.slice(0, replaceStart) + inserted + val.slice(replaceEnd);
+      const nextCursor = replaceStart + inserted.length;
+      setWikilinkMenuState(null);
+      applyEditorEdit(nextVal, nextCursor, nextCursor, true);
+    },
+    [currentDoc, wikilinkMenuState, applyEditorEdit, setWikilinkMenuState]
   );
 
   // Check if current line has an inline math expression before cursor OR a URL under cursor
@@ -1445,6 +1535,8 @@ export function useDualLayerInteractions({
       exactLineHeightPx,
       slashMenuState,
       filteredSlashItems,
+      wikilinkMenuState,
+      filteredWikilinkItems,
       docLineIndex,
       visualCaretRect,
       desiredCaretXRef,
@@ -1460,8 +1552,10 @@ export function useDualLayerInteractions({
       handleUndo,
       handleRedo,
       executeSlashCommand,
+      executeWikilinkCandidate,
       showToast,
       setSlashMenuState,
+      setWikilinkMenuState,
       setExplorerPopoverOpen,
       setFindOpen,
       setReplaceOpen,
@@ -1492,6 +1586,10 @@ export function useDualLayerInteractions({
     slashCommandItems,
     filteredSlashItems,
     executeSlashCommand,
+    filteredWikilinkItems,
+    executeWikilinkCandidate,
+    handleOpenWikilink,
+    handleCreateMissingWikilinkDoc,
     currentLineHelperAction,
     handleEditorKeyDown,
   };

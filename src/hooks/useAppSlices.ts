@@ -135,6 +135,15 @@ export function useAppSlices(domains: AppDomainBundle) {
       executeSlashCommand: (
         ...args: Parameters<DualLayerInteractionsState['executeSlashCommand']>
       ) => latestRef.current.interactions.executeSlashCommand(...args),
+      executeWikilinkCandidate: (
+        ...args: Parameters<DualLayerInteractionsState['executeWikilinkCandidate']>
+      ) => latestRef.current.interactions.executeWikilinkCandidate(...args),
+      handleOpenWikilink: (
+        ...args: Parameters<DualLayerInteractionsState['handleOpenWikilink']>
+      ) => latestRef.current.interactions.handleOpenWikilink(...args),
+      handleCreateMissingWikilinkDoc: (
+        ...args: Parameters<DualLayerInteractionsState['handleCreateMissingWikilinkDoc']>
+      ) => latestRef.current.interactions.handleCreateMissingWikilinkDoc(...args),
 
       // Workspace & Explorer actions
       showToast: (...args: Parameters<WorkspaceSyncState['showToast']>) =>
@@ -285,6 +294,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       setSelectionPopupPos: editorState.setSelectionPopupPos,
       hasContextMenu,
       setSlashMenuState: editorState.setSlashMenuState,
+      setWikilinkMenuState: editorState.setWikilinkMenuState,
       hoveringCheckbox: editorState.hoveringCheckbox,
       hoveringCodeCopy: editorState.hoveringCodeCopy,
       visualCaretRect: editorState.visualCaretRect,
@@ -342,6 +352,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       toggleHeadingCollapse: actions.toggleHeadingCollapse,
       setActiveTagFilter: editorState.setActiveTagFilter,
       setLightboxImage: editorState.setLightboxImage,
+      handleOpenWikilink: actions.handleOpenWikilink,
       settingsMaximized: editorState.settingsMaximized,
       isGeminiHubMode: editorState.isGeminiHubMode,
     }),
@@ -377,6 +388,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       editorState.setSelectionPopupPos,
       hasContextMenu,
       editorState.setSlashMenuState,
+      editorState.setWikilinkMenuState,
       editorState.hoveringCheckbox,
       editorState.hoveringCodeCopy,
       editorState.visualCaretRect,
@@ -840,6 +852,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       toggleHeadingCollapse: actions.toggleHeadingCollapse,
       setActiveTagFilter: editorState.setActiveTagFilter,
       setLightboxImage: editorState.setLightboxImage,
+      handleOpenWikilink: actions.handleOpenWikilink,
     }),
     [
       editorState.expSplitView,
@@ -898,8 +911,10 @@ export function useAppSlices(domains: AppDomainBundle) {
       uiPopoverTransition: editorState.uiPopoverTransition,
       hasCurrentDoc,
       headings: hubAnalysis.docMetrics.headings,
+      backlinks: hubAnalysis.backlinks,
       activeHeadingLine: hubAnalysis.activeHeadingLine,
       handleLineJump: actions.handleLineJump,
+      openFileAtLocation: actions.openFileAtLocation,
       outlineExpanded: hubAnalysis.outlineExpanded,
     }),
     [
@@ -915,6 +930,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       editorState.uiPopoverTransition,
       hasCurrentDoc,
       hubAnalysis.docMetrics.headings,
+      hubAnalysis.backlinks,
       hubAnalysis.activeHeadingLine,
       hubAnalysis.outlineExpanded,
       actions,

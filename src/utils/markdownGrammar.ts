@@ -39,12 +39,12 @@ export const INNER_PURE_CODE_REGEX = /^`[^`\n]+`$/;
 export const INNER_NESTED_BOLD_REGEX = /^\*\*[^*\n]+\*\*$/;
 
 /**
- * 14-branch inline Markdown token pattern (without `g` flag so it is stateless;
+ * 15-branch inline Markdown token pattern (without `g` flag so it is stateless;
  * always instantiate a fresh global regex via `createInlineTokenRegex()` or
  * consume via `tokenizeInlineMarkdown()` to avoid cross-call/recursive `lastIndex` leaks).
  */
 export const INLINE_TOKEN_PATTERN =
-  /(\[(?:待解答|待执行|待推演)\])|(\[(?:已解答|已完成|已推演)\])|(`[^`\n]+`)|(!\[([^\]\n]*)\]\(([^)\n]+)\))|(\$\$([^\n$]+?)\$\$)|((?<!\$)\$(?!\s)([^$\n]+?)(?<!\s)\$(?!\$))|(\*\*(?:[^*\n]|\*(?!\*))+\*\*)|(==(?:[^=\n]|=(?!=))+==)|(~~(?:[^~\n]|~(?!~))+~~)|(\*[^*\s][^*\n]*\*)|(\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\))|(“[^”\n]*”|"[^"\n]*"|「[^」\n]*」|『[^』\n]*』)|(《[^》\n]*》|【[^】\n]*】|\[[^\]\n]*\])|(（[^）\n]*）|\([^)\n]*\))|(https?:\/\/[^\s)]+)|((?:^|\s)[#@][\u4e00-\u9fa5A-Za-z0-9_-]+)|(\b\d+(?:\.\d+)?%?\b)/;
+  /(\[(?:待解答|待执行|待推演)\])|(\[(?:已解答|已完成|已推演)\])|(`[^`\n]+`)|(!\[([^\]\n]*)\]\(([^)\n]+)\))|(\$\$([^\n$]+?)\$\$)|((?<!\$)\$(?!\s)([^$\n]+?)(?<!\s)\$(?!\$))|(\*\*(?:[^*\n]|\*(?!\*))+\*\*)|(==(?:[^=\n]|=(?!=))+==)|(~~(?:[^~\n]|~(?!~))+~~)|(\*[^*\s][^*\n]*\*)|(\[\[([^\[\]|\n]*[^\s\[\]|\n][^\[\]|\n]*)(?:\|([^\[\]\n]+))?\]\])|(\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\))|(“[^”\n]*”|"[^"\n]*"|「[^」\n]*」|『[^』\n]*』)|(《[^》\n]*》|【[^】\n]*】|\[[^\]\n]*\])|(（[^）\n]*）|\([^)\n]*\))|(https?:\/\/[^\s)]+)|((?:^|\s)[#@][\u4e00-\u9fa5A-Za-z0-9_-]+)|(\b\d+(?:\.\d+)?%?\b)/;
 
 export function createInlineTokenRegex(): RegExp {
   return new RegExp(INLINE_TOKEN_PATTERN.source, 'g');
@@ -61,6 +61,7 @@ export type InlineMarkdownTokenType =
   | 'highlight'
   | 'strikethrough'
   | 'italic'
+  | 'wikilink'
   | 'link'
   | 'dialogue'
   | 'bracket'
@@ -74,6 +75,8 @@ export interface InlineMarkdownToken {
   raw: string;
   index: number;
   endIndex: number;
+  wikilinkTarget?: string;
+  wikilinkAlias?: string;
   linkLabel?: string;
   linkUrl?: string;
   imageAlt?: string;
@@ -138,25 +141,36 @@ export function tokenizeInlineMarkdown(text: string): InlineMarkdownToken[] {
     } else if (match[14]) {
       tokens.push({ type: 'italic', raw, index, endIndex });
     } else if (match[15]) {
+      const target = (match[16] || '').trim();
+      const alias = match[17] !== undefined ? match[17].trim() : undefined;
+      tokens.push({
+        type: 'wikilink',
+        raw,
+        index,
+        endIndex,
+        wikilinkTarget: target,
+        wikilinkAlias: alias || undefined,
+      });
+    } else if (match[18]) {
       tokens.push({
         type: 'link',
         raw,
         index,
         endIndex,
-        linkLabel: match[16],
-        linkUrl: match[17],
+        linkLabel: match[19],
+        linkUrl: match[20],
       });
-    } else if (match[18]) {
-      tokens.push({ type: 'dialogue', raw, index, endIndex });
-    } else if (match[19]) {
-      tokens.push({ type: 'bracket', raw, index, endIndex });
-    } else if (match[20]) {
-      tokens.push({ type: 'aside', raw, index, endIndex });
     } else if (match[21]) {
-      tokens.push({ type: 'url', raw, index, endIndex });
+      tokens.push({ type: 'dialogue', raw, index, endIndex });
     } else if (match[22]) {
-      tokens.push({ type: 'tag', raw, index, endIndex });
+      tokens.push({ type: 'bracket', raw, index, endIndex });
     } else if (match[23]) {
+      tokens.push({ type: 'aside', raw, index, endIndex });
+    } else if (match[24]) {
+      tokens.push({ type: 'url', raw, index, endIndex });
+    } else if (match[25]) {
+      tokens.push({ type: 'tag', raw, index, endIndex });
+    } else if (match[26]) {
       tokens.push({ type: 'number', raw, index, endIndex });
     }
   }

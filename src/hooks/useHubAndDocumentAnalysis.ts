@@ -12,6 +12,13 @@ import {
 } from '../utils/textHelpers';
 import { renderSemanticHighlightedDocument } from '../utils/markdownRenderer';
 import { analyzeWordCountAndTags } from '../utils/richBlockHelpers';
+import { listCachedDocsAsync } from '../utils/docCache';
+import {
+  computeBacklinksForDoc,
+  extractWikilinksFromContent,
+  type BacklinkItem,
+  type WikilinkOccurrence,
+} from '../utils/wikilinkHelpers';
 import { getErrorMessage } from '../utils/errorHelpers';
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
 import type { WorkspaceSyncState } from './useWorkspaceSync';
@@ -112,6 +119,9 @@ export function useHubAndDocumentAnalysis({
     updateReadingProgress,
     getLineDomElement,
     activePalette,
+    tabs,
+    activeWorkspace,
+    regularFilesList,
     workspaceProviderRef,
     pendingLocationJump,
     setPendingLocationJump,
@@ -606,6 +616,117 @@ export function useHubAndDocumentAnalysis({
     });
     return () => cancelAnimationFrame(rafId);
   }, [currentDoc?.path, currentDoc?.content.length, readableMdMode, updateReadingProgress]);
+
+  // Lightweight incremental Backlinks index (merges open tabs, cached docs, and low-priority lazy workspace reads)
+  const docWikilinkCacheRef = useRef<
+    Map<string, { content: string; links: WikilinkOccurrence[] }>
+  >(new Map());
+  const [workspaceCachedDocs, setWorkspaceCachedDocs] = useState<Map<string, string>>(
+    () => new Map()
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    const wsId = activeWorkspace.id;
+    const provider = workspaceProviderRef.current;
+    const allowedSet = new Set(regularFilesList);
+
+    const hydrateBacklinksCorpus = async () => {
+      const nextMap = new Map<string, string>();
+      try {
+        const cached = await listCachedDocsAsync(wsId);
+        if (cancelled) return;
+        for (const item of cached) {
+          if (allowedSet.has(item.path)) {
+            nextMap.set(item.path, item.content);
+          }
+        }
+        setWorkspaceCachedDocs(new Map(nextMap));
+      } catch {
+        // Ignore cache read failures; open tabs remain indexed
+      }
+
+      // Lazily read uncached workspace files in small background batches without blocking typing
+      const missingPaths = regularFilesList
+        .filter((p) => !nextMap.has(p))
+        .slice(0, 60);
+      if (missingPaths.length === 0) return;
+
+      const batchSize = 5;
+      for (let i = 0; i < missingPaths.length; i += batchSize) {
+        if (cancelled) return;
+        const chunk = missingPaths.slice(i, i + batchSize);
+        const fetched = await Promise.all(
+          chunk.map(async (filePath) => {
+            try {
+              const res = await provider.readFile(filePath);
+              return typeof res.content === 'string'
+                ? { path: filePath, content: res.content }
+                : null;
+            } catch {
+              return null;
+            }
+          })
+        );
+        if (cancelled) return;
+        let changed = false;
+        for (const item of fetched) {
+          if (item && !nextMap.has(item.path)) {
+            nextMap.set(item.path, item.content);
+            changed = true;
+          }
+        }
+        if (changed) {
+          setWorkspaceCachedDocs(new Map(nextMap));
+        }
+        if (i + batchSize < missingPaths.length) {
+          await new Promise<void>((resolve) => window.setTimeout(resolve, 35));
+        }
+      }
+    };
+
+    void hydrateBacklinksCorpus();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeWorkspace.id, regularFilesList, workspaceProviderRef]);
+
+  const backlinks = useMemo<BacklinkItem[]>(() => {
+    const targetPath = currentDoc?.path;
+    if (!targetPath) return [];
+
+    const allowedSet = new Set(regularFilesList);
+    const mergedDocs = new Map<string, string>();
+
+    workspaceCachedDocs.forEach((content, docPath) => {
+      if (allowedSet.has(docPath)) {
+        mergedDocs.set(docPath, content);
+      }
+    });
+    for (const tab of tabs) {
+      mergedDocs.set(tab.path, tab.content);
+    }
+    if (hubTab) {
+      mergedDocs.set(hubTab.path, hubTab.content);
+    }
+
+    const cache = docWikilinkCacheRef.current;
+    const indexedDocs: Array<{ path: string; links: WikilinkOccurrence[] }> = [];
+
+    mergedDocs.forEach((content, docPath) => {
+      if (docPath === targetPath) return;
+      const cached = cache.get(docPath);
+      if (cached && cached.content === content) {
+        indexedDocs.push({ path: docPath, links: cached.links });
+      } else {
+        const links = extractWikilinksFromContent(content);
+        cache.set(docPath, { content, links });
+        indexedDocs.push({ path: docPath, links });
+      }
+    });
+
+    return computeBacklinksForDoc(targetPath, indexedDocs);
+  }, [currentDoc?.path, tabs, hubTab, workspaceCachedDocs, regularFilesList]);
 
   const activeHeadingLine = useMemo(() => {
     if (!docMetrics.headings.length) return -1;
@@ -1395,6 +1516,7 @@ export function useHubAndDocumentAnalysis({
     setDebouncedAnalysisContent,
     deferredHeavyMetrics,
     docMetrics,
+    backlinks,
     activeHeadingLine,
     hasEditorSelection,
     selectionLineSpan,

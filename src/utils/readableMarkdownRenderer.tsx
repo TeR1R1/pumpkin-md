@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Info,
   Lightbulb,
+  Link2,
   OctagonAlert,
   Sparkles,
 } from 'lucide-react';
@@ -55,6 +56,7 @@ export interface RichInlineContext {
   docPath?: string;
   onTagClick?: (tag: string) => void;
   onImageClick?: (img: LightboxImageState) => void;
+  onWikilinkClick?: (target: string) => void;
 }
 
 export interface RichMarkdownRenderOptions {
@@ -64,6 +66,7 @@ export interface RichMarkdownRenderOptions {
   onToggleHeadingCollapse?: (lineIdx: number) => void;
   onTagClick?: (tag: string) => void;
   onImageClick?: (img: LightboxImageState) => void;
+  onWikilinkClick?: (target: string) => void;
 }
 
 function renderCalloutIcon(type: CalloutType, color: string) {
@@ -298,6 +301,27 @@ export function renderRichInlineTokens(
         );
         break;
       }
+      case 'wikilink': {
+        const target = token.wikilinkTarget || full.slice(2, -2).trim();
+        const displayLabel = token.wikilinkAlias || target;
+        parts.push(
+          <button
+            key={k}
+            type="button"
+            data-wikilink-target={target}
+            title={`跳转至「${target}」`}
+            onClick={(e) => {
+              e.stopPropagation();
+              inlineCtx?.onWikilinkClick?.(target);
+            }}
+            className="inline-flex items-center gap-1 px-2 py-0.5 mx-0.5 rounded-full text-[0.9em] leading-snug font-medium align-baseline transition-colors cursor-pointer bg-[var(--accent-primary-soft)] hover:bg-[var(--accent-primary-soft-hover)] text-[var(--accent-primary)]"
+          >
+            <Link2 className="w-3 h-3 shrink-0 opacity-85" />
+            <span>{displayLabel}</span>
+          </button>
+        );
+        break;
+      }
       case 'link':
         // Markdown link [label](url)
         parts.push(
@@ -431,6 +455,7 @@ export function renderRichLiveMarkdown(
     docPath: options?.docPath,
     onTagClick: options?.onTagClick,
     onImageClick: options?.onImageClick,
+    onWikilinkClick: options?.onWikilinkClick,
   };
   const collapsedSet = options?.collapsedHeadingLines;
   const headingSections =

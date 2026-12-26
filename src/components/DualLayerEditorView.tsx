@@ -57,6 +57,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     setSelectionPopupPos,
     hasContextMenu,
     setSlashMenuState,
+    setWikilinkMenuState,
     hoveringCheckbox,
     hoveringCodeCopy,
     visualCaretRect,
@@ -114,6 +115,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     toggleHeadingCollapse,
     setActiveTagFilter,
     setLightboxImage,
+    handleOpenWikilink,
     settingsMaximized,
     isGeminiHubMode,
   } = slice;
@@ -664,6 +666,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
         onToggleHeadingCollapse: toggleHeadingCollapse,
         onTagClick: (tag) => setActiveTagFilter(tag),
         onImageClick: (img) => setLightboxImage(img),
+        onWikilinkClick: handleOpenWikilink,
       }
     );
   }, [
@@ -687,6 +690,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     toggleHeadingCollapse,
     setActiveTagFilter,
     setLightboxImage,
+    handleOpenWikilink,
   ]);
 
   return currentDoc ? (
@@ -787,6 +791,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
                       setEditorFocused(false);
                       setSelectionPopupPos(null);
                       setSlashMenuState(null);
+                      setWikilinkMenuState(null);
                       if (currentDoc.content !== currentDoc.savedContent) {
                         saveFileToDisk(currentDoc.path, currentDoc.content, false);
                       }
@@ -880,6 +885,7 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
     toggleHeadingCollapse,
     setActiveTagFilter,
     setLightboxImage,
+    handleOpenWikilink,
   } = slice;
 
   const isLivePreview = splitViewMode === 'live-preview';
@@ -1142,6 +1148,7 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
           onToggleHeadingCollapse: toggleHeadingCollapse,
           onTagClick: (tag) => setActiveTagFilter(tag),
           onImageClick: (img) => setLightboxImage(img),
+          onWikilinkClick: handleOpenWikilink,
         }
       );
     }
@@ -1165,6 +1172,7 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
           {
             docPath: refDocPath,
             onImageClick: (img) => setLightboxImage(img),
+            onWikilinkClick: handleOpenWikilink,
           }
         )
       : renderSemanticHighlightedDocument(
@@ -1212,6 +1220,7 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
     toggleHeadingCollapse,
     setActiveTagFilter,
     setLightboxImage,
+    handleOpenWikilink,
   ]);
 
   return (

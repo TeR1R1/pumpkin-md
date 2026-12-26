@@ -3,8 +3,8 @@ import type { EditorKeyHandlerContext } from './types';
 /**
  * Handles Mod+A select-all directly on the virtual textarea proxy.
  */
-export function handleSelectAllKey<TSlashItem>(
-  ctx: EditorKeyHandlerContext<TSlashItem>
+export function handleSelectAllKey<TSlashItem, TWikilinkItem = unknown>(
+  ctx: EditorKeyHandlerContext<TSlashItem, TWikilinkItem>
 ): boolean {
   const { e, ta, val, isMod, updateCursorAndSelectionMetrics } = ctx;
   if (isMod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'a') {
@@ -16,11 +16,74 @@ export function handleSelectAllKey<TSlashItem>(
   return false;
 }
 
+export function handleWikilinkMenuKey<TSlashItem, TWikilinkItem>(
+  ctx: EditorKeyHandlerContext<TSlashItem, TWikilinkItem>
+): boolean {
+  const {
+    e,
+    wikilinkMenuState,
+    filteredWikilinkItems,
+    setWikilinkMenuState,
+    executeWikilinkCandidate,
+  } = ctx;
+
+  if (
+    !wikilinkMenuState?.open ||
+    !filteredWikilinkItems ||
+    filteredWikilinkItems.length === 0 ||
+    !setWikilinkMenuState ||
+    !executeWikilinkCandidate
+  ) {
+    return false;
+  }
+
+  if (e.key === 'ArrowDown') {
+    e.preventDefault();
+    setWikilinkMenuState((prev) =>
+      prev
+        ? {
+            ...prev,
+            selectedIndex: (prev.selectedIndex + 1) % filteredWikilinkItems.length,
+          }
+        : null
+    );
+    return true;
+  }
+  if (e.key === 'ArrowUp') {
+    e.preventDefault();
+    setWikilinkMenuState((prev) =>
+      prev
+        ? {
+            ...prev,
+            selectedIndex:
+              (prev.selectedIndex - 1 + filteredWikilinkItems.length) %
+              filteredWikilinkItems.length,
+          }
+        : null
+    );
+    return true;
+  }
+  if (e.key === 'Enter' || e.key === 'Tab') {
+    e.preventDefault();
+    const chosen =
+      filteredWikilinkItems[wikilinkMenuState.selectedIndex] ||
+      filteredWikilinkItems[0];
+    if (chosen) executeWikilinkCandidate(chosen);
+    return true;
+  }
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    setWikilinkMenuState(null);
+    return true;
+  }
+  return false;
+}
+
 /**
  * Handles keyboard navigation & selection when the `/` slash command menu is open.
  */
-export function handleSlashMenuKey<TSlashItem>(
-  ctx: EditorKeyHandlerContext<TSlashItem>
+export function handleSlashMenuKey<TSlashItem, TWikilinkItem = unknown>(
+  ctx: EditorKeyHandlerContext<TSlashItem, TWikilinkItem>
 ): boolean {
   const {
     e,
@@ -80,8 +143,8 @@ export function handleSlashMenuKey<TSlashItem>(
  * Save, Bold/Explorer, Italic, Find/Replace, Font Zoom, Undo/Redo,
  * Delete Line, Insert Line Above/Below, Toggle Quote, Move/Duplicate Lines.
  */
-export function handleEditorShortcutKey<TSlashItem>(
-  ctx: EditorKeyHandlerContext<TSlashItem>
+export function handleEditorShortcutKey<TSlashItem, TWikilinkItem = unknown>(
+  ctx: EditorKeyHandlerContext<TSlashItem, TWikilinkItem>
 ): boolean {
   const {
     e,

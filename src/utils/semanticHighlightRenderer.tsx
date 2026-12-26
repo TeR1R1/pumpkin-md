@@ -578,6 +578,46 @@ export function renderInlineTokens(
         );
         break;
       }
+      case 'wikilink': {
+        // Wikilink [[target]] or [[target|alias]] — zero-padding inline morph for 1:1 coordinate lock
+        const inner = full.slice(2, -2);
+        const pipeIdx = inner.indexOf('|');
+        const targetText =
+          token.wikilinkTarget || (pipeIdx >= 0 ? inner.slice(0, pipeIdx).trim() : inner.trim());
+        const openDelim = pipeIdx >= 0 ? full.slice(0, 2 + pipeIdx + 1) : '[[';
+        const displayRaw = pipeIdx >= 0 ? inner.slice(pipeIdx + 1) : inner;
+        parts.push(
+          <span
+            key={k}
+            data-wikilink-target={targetText}
+            title={`跳转至「${targetText}」(编辑行按 Ctrl/Cmd+Click)`}
+            style={{
+              color: 'var(--accent-primary)',
+              backgroundColor: 'var(--accent-primary-soft)',
+              borderRadius: '4px',
+            }}
+            className="cursor-pointer"
+          >
+            <span className={delimClass} style={{ color: 'var(--accent-primary)' }}>
+              {openDelim}
+            </span>
+            <span
+              style={{
+                color: 'var(--accent-primary)',
+                textDecoration: 'underline',
+                textDecorationColor: 'var(--accent-primary-ring)',
+                textUnderlineOffset: '3px',
+              }}
+            >
+              {highlightWordInPlainSegment(displayRaw, highlightWord, `${k}-wl`)}
+            </span>
+            <span className={delimClass} style={{ color: 'var(--accent-primary)' }}>
+              ]]
+            </span>
+          </span>
+        );
+        break;
+      }
       case 'link':
         // Markdown link [label](url) (with recursive nested inline support in label)
         parts.push(
@@ -739,6 +779,8 @@ function measureVisibleEmWidth(str: string, stripLiveMd: boolean): number {
         .replace(/==([^=]+)==/g, '$1')
         .replace(/~~([^~]+)~~/g, '$1')
         .replace(/`([^`]+)`/g, '$1')
+        .replace(/\[\[[^\[\]|\n]+\|([^\[\]\n]+)\]\]/g, '$1')
+        .replace(/\[\[([^\[\]|\n]+)\]\]/g, '$1')
         .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$1')
     : str;
 
