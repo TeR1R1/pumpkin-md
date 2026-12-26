@@ -107,12 +107,18 @@
     font-size var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
+.editor-sync-layer[data-push-no-morph="true"] *,
+.editor-sync-layer[data-push-no-morph="true"] *::before,
+.editor-sync-layer[data-push-no-morph="true"] *::after,
 .editor-sync-layer [data-push-no-morph="true"] *,
 .editor-sync-layer [data-push-no-morph="true"] *::before,
 .editor-sync-layer [data-push-no-morph="true"] *::after,
 .editor-sync-layer [data-line-wrap-morph="true"] *,
 .editor-sync-layer [data-line-wrap-morph="true"] *::before,
 .editor-sync-layer [data-line-wrap-morph="true"] *::after,
+.editor-sync-layer[data-snap-measure="true"] *,
+.editor-sync-layer[data-snap-measure="true"] *::before,
+.editor-sync-layer[data-snap-measure="true"] *::after,
 .editor-sync-layer [data-snap-measure="true"] *,
 .editor-sync-layer [data-snap-measure="true"] *::before,
 .editor-sync-layer [data-snap-measure="true"] *::after {
@@ -390,7 +396,7 @@
   transform: scale(1);
 }
 
-/* Zero-layout-jitter degradation for minimal animation preset, large documents, or reduced motion */
+/* Instant morph degradation ONLY for minimal animation preset or explicit prefers-reduced-motion */
 [data-md-instant-morph="true"] .md-syntax-token,
 [data-md-instant-morph="true"] .md-heading-hash,
 [data-md-instant-morph="true"] .md-task-svg-wrap {
@@ -598,6 +604,8 @@
 .editor-custom-caret.is-smooth {
   transition:
     transform 72ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 72ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 72ms cubic-bezier(0.22, 1, 0.36, 1),
     opacity 72ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 

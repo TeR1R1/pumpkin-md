@@ -102,20 +102,19 @@ export function highlightWordInPlainSegment(
     const beforeStr = segment.slice(0, safeCol);
     const afterStr = segment.slice(safeCol);
     return (
-      <>
+      <React.Fragment key={`${keyPrefix}-pa-frag`}>
         {beforeStr
           ? highlightWordInPlainSegment(beforeStr, highlightWord, `${keyPrefix}-b`, -1)
           : null}
-        {afterStr ? (
-          <span
-            key={`${keyPrefix}-push-anchor`}
-            data-push-anchor="true"
-            className="inline"
-          >
-            {highlightWordInPlainSegment(afterStr, highlightWord, `${keyPrefix}-a`, -1)}
-          </span>
-        ) : null}
-      </>
+        <span
+          key={`${keyPrefix}-push-anchor`}
+          data-push-anchor="true"
+          className="inline pointer-events-none select-none"
+        />
+        {afterStr
+          ? highlightWordInPlainSegment(afterStr, highlightWord, `${keyPrefix}-a`, -1)
+          : null}
+      </React.Fragment>
     );
   }
   if (!highlightWord || highlightWord.length < 2 || !segment.includes(highlightWord)) {
@@ -900,14 +899,14 @@ const MemoizedEditorLine = React.memo(
 
     if (pushAnchorCol === 0 && line.length > 0) {
       visualNode = (
-        <span
-          key={`${key}-push-anchor-0`}
-          data-push-anchor="true"
-          data-push-anchor-full="true"
-          className="inline"
-        >
+        <>
+          <span
+            key={`${key}-push-anchor-0`}
+            data-push-anchor="true"
+            className="inline pointer-events-none select-none"
+          />
           {visualNode}
-        </span>
+        </>
       );
     }
 
