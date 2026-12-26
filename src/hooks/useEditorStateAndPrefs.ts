@@ -393,6 +393,9 @@ export function useEditorStateAndPrefs() {
       const v = safeGetItem('teriri_sentence_focus_granularity');
       return v === 'line' || v === 'sentence' || v === 'paragraph' ? v : 'sentence';
     });
+  const [expWikilinkPreview, setExpWikilinkPreview] = useState<boolean>(() => {
+    return safeGetItem('teriri_exp_wikilink_preview') === 'true';
+  });
   const [expPushAnim, setExpPushAnim] = useState<boolean>(() => {
     const v = safeGetItem('teriri_exp_push_anim');
     return v === null ? true : v === 'true';
@@ -1418,6 +1421,7 @@ export function useEditorStateAndPrefs() {
       ['teriri_focus_prism_minutes', String(normalizeFocusPrismMinutes(focusPrismMinutes))],
       ['teriri_exp_sentence_focus', String(expSentenceFocus)],
       ['teriri_sentence_focus_granularity', sentenceFocusGranularity],
+      ['teriri_exp_wikilink_preview', String(expWikilinkPreview)],
       ['teriri_exp_push_anim', String(expPushAnim)],
       ['teriri_push_anim_typing', String(pushAnimTyping)],
       ['teriri_push_anim_delete', String(pushAnimDelete)],
@@ -1526,6 +1530,7 @@ export function useEditorStateAndPrefs() {
     focusPrismMinutes,
     expSentenceFocus,
     sentenceFocusGranularity,
+    expWikilinkPreview,
     expPushAnim,
     pushAnimTyping,
     pushAnimDelete,
@@ -1915,6 +1920,7 @@ export function useEditorStateAndPrefs() {
       focusPrismMinutes,
       expSentenceFocus,
       sentenceFocusGranularity,
+      expWikilinkPreview,
     }),
     [
       expPushAnim,
@@ -1931,6 +1937,7 @@ export function useEditorStateAndPrefs() {
       focusPrismMinutes,
       expSentenceFocus,
       sentenceFocusGranularity,
+      expWikilinkPreview,
     ]
   );
 
@@ -2037,6 +2044,7 @@ export function useEditorStateAndPrefs() {
           focusPrismMinutes: setFocusPrismMinutes,
           expSentenceFocus: setExpSentenceFocus,
           sentenceFocusGranularity: setSentenceFocusGranularity,
+          expWikilinkPreview: setExpWikilinkPreview,
         },
       };
       const setter = setters[group][key] as React.Dispatch<
@@ -2175,6 +2183,8 @@ export function useEditorStateAndPrefs() {
     setExpSentenceFocus,
     sentenceFocusGranularity,
     setSentenceFocusGranularity,
+    expWikilinkPreview,
+    setExpWikilinkPreview,
     expPushAnim,
     setExpPushAnim,
     pushAnimTyping,
