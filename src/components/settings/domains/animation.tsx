@@ -85,10 +85,10 @@ export function buildAnimationCards({
               transition={uiSpring}
               darkMode={darkMode}
               columns={4}
-              containerClassName={`grid grid-cols-4 p-1 rounded-xl ${
+              containerClassName={`grid grid-cols-4 p-1 rounded-full ${
                 darkMode ? 'bg-[#131314]/80' : 'bg-black/[0.05]'
               }`}
-              buttonClassName="py-1.5 rounded-lg text-[11px] font-medium text-center transition-colors"
+              buttonClassName="py-1.5 rounded-full text-[11px] font-medium text-center transition-colors"
             />
           </div>
 
@@ -102,11 +102,11 @@ export function buildAnimationCards({
               transition={uiSpring}
               darkMode={darkMode}
               columns={4}
-              containerClassName={`grid grid-cols-4 p-1 rounded-xl ${
+              containerClassName={`grid grid-cols-4 p-1 rounded-full ${
                 darkMode ? 'bg-[#131314]/80' : 'bg-black/[0.05]'
               }`}
-              buttonClassName="py-1.5 rounded-lg text-[11px] font-medium text-center transition-colors"
-              pillClassName={`rounded-lg ${darkMode ? 'bg-[#78D9EC]' : 'bg-[#00639B]'}`}
+              buttonClassName="py-1.5 rounded-full text-[11px] font-medium text-center transition-colors"
+              pillClassName={`rounded-full ${darkMode ? 'bg-[#78D9EC]' : 'bg-[#00639B]'}`}
             />
           </div>
 
@@ -166,7 +166,7 @@ export function buildAnimationCards({
               transition={uiSpring}
               darkMode={darkMode}
               columns={4}
-              buttonClassName="py-1 rounded-lg text-[11px] font-editorial-mono font-medium text-center"
+              buttonClassName="py-1 rounded-full text-[11px] font-editorial-mono font-medium text-center"
             />
           </div>
         </div>

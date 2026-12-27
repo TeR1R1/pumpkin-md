@@ -252,11 +252,11 @@ export function buildWorkspaceItems({
           transition={uiSpring}
           darkMode={darkMode}
           columns={2}
-          containerClassName={`grid grid-cols-2 p-0.5 rounded-xl w-32 shrink-0 ${
+          containerClassName={`grid grid-cols-2 p-0.5 rounded-full w-32 shrink-0 ${
             darkMode ? 'bg-[#131314]/80' : 'bg-black/[0.05]'
           }`}
-          buttonClassName="py-1 px-2 rounded-lg text-[11px] font-editorial-mono font-medium text-center whitespace-nowrap transition-colors"
-          pillClassName={`rounded-lg ${
+          buttonClassName="py-1 px-2 rounded-full text-[11px] font-editorial-mono font-medium text-center whitespace-nowrap transition-colors"
+          pillClassName={`rounded-full ${
             darkMode ? 'bg-[#A8C7FA]' : 'bg-[#0B57D0]'
           }`}
         />
@@ -422,11 +422,11 @@ export function buildWorkspaceItems({
           transition={uiSpring}
           darkMode={darkMode}
           columns={3}
-          containerClassName={`grid grid-cols-3 p-0.5 rounded-xl w-44 shrink-0 ${
+          containerClassName={`grid grid-cols-3 p-0.5 rounded-full w-44 shrink-0 ${
             darkMode ? 'bg-[#131314]/80' : 'bg-black/[0.05]'
           }`}
-          buttonClassName="py-1 px-1.5 rounded-lg text-[11px] font-medium text-center whitespace-nowrap transition-colors"
-          pillClassName={`rounded-lg ${
+          buttonClassName="py-1 px-1.5 rounded-full text-[11px] font-medium text-center whitespace-nowrap transition-colors"
+          pillClassName={`rounded-full ${
             darkMode ? 'bg-[#A8C7FA]' : 'bg-[#0B57D0]'
           }`}
         />
@@ -478,7 +478,7 @@ export function buildWorkspaceItems({
                   darkMode={darkMode}
                   columns={5}
                   containerClassName="grid grid-cols-5 gap-1"
-                  buttonClassName="py-1.5 rounded-lg text-[11px] font-medium text-center transition-colors"
+                  buttonClassName="py-1.5 rounded-full text-[11px] font-medium text-center transition-colors"
                 />
 
                 <div className="flex items-center justify-between gap-2.5 text-[11px]">
@@ -590,11 +590,11 @@ export function buildWorkspaceItems({
           transition={uiSpring}
           darkMode={darkMode}
           columns={2}
-          containerClassName={`grid grid-cols-2 p-0.5 rounded-xl w-28 shrink-0 ${
+          containerClassName={`grid grid-cols-2 p-0.5 rounded-full w-28 shrink-0 ${
             darkMode ? 'bg-[#131314]/80' : 'bg-black/[0.05]'
           }`}
-          buttonClassName="py-1 px-2 rounded-lg text-[11px] font-medium text-center whitespace-nowrap transition-colors"
-          pillClassName={`rounded-lg ${
+          buttonClassName="py-1 px-2 rounded-full text-[11px] font-medium text-center whitespace-nowrap transition-colors"
+          pillClassName={`rounded-full ${
             darkMode ? 'bg-[#A8C7FA]' : 'bg-[#0B57D0]'
           }`}
         />
@@ -619,7 +619,7 @@ export function buildWorkspaceItems({
                 updatePref('workspace', 'statusBarShowFontSize', true);
                 updatePref('workspace', 'statusBarShowReadingProgress', true);
               }}
-              className="px-1.5 py-0.5 rounded-lg text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-primary)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+              className="px-2 py-0.5 rounded-full text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-primary)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
             >
               全部显示
             </button>
@@ -674,11 +674,11 @@ export function buildWorkspaceItems({
           transition={uiSpring}
           darkMode={darkMode}
           columns={2}
-          containerClassName={`grid grid-cols-2 p-0.5 rounded-xl w-28 shrink-0 ${
+          containerClassName={`grid grid-cols-2 p-0.5 rounded-full w-28 shrink-0 ${
             darkMode ? 'bg-[#131314]/80' : 'bg-black/[0.05]'
           }`}
-          buttonClassName="py-1 px-2 rounded-lg text-[11px] font-medium text-center whitespace-nowrap transition-colors"
-          pillClassName={`rounded-lg ${
+          buttonClassName="py-1 px-2 rounded-full text-[11px] font-medium text-center whitespace-nowrap transition-colors"
+          pillClassName={`rounded-full ${
             darkMode ? 'bg-[#A8C7FA]' : 'bg-[#0B57D0]'
           }`}
         />

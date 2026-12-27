@@ -30,6 +30,26 @@
     font-family: 'JetBrains Mono', 'SF Mono', 'PingFang SC', 'Noto Sans SC', monospace;
     font-variant-numeric: tabular-nums;
   }
+
+  /* Global symmetric keyboard focus ring (zero layout shift, follows border-radius) */
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  summary:focus-visible,
+  [role="button"]:focus-visible,
+  [tabindex]:not([tabindex="-1"]):focus-visible {
+    outline: 2px solid var(--accent-primary-ring);
+    outline-offset: 2px;
+  }
+
+  /* Never draw a redundant outer focus ring on the main editor's transparent input layer */
+  .editor-sync-layer :focus-visible,
+  .editor-sync-layer textarea:focus-visible,
+  textarea[data-editor-proxy="true"]:focus-visible {
+    outline: none;
+    box-shadow: none;
+  }
 }
 
 /* Zero-footprint macOS overlay scrollbars: 100% invisible at rest, subtle only while scrolling */
@@ -217,10 +237,11 @@
   --text-ui-title: 15px;
 
   /* Four-Tier Semantic Border Radius Scale */
-  --radius-overlay: 1rem;     /* rounded-2xl: top-level popovers, modals, dialogs */
-  --radius-card: 0.75rem;     /* rounded-xl: cards, grouped sections, inputs */
-  --radius-control: 0.5rem;   /* rounded-lg: secondary buttons, segmented controls, keycaps, badges */
-  --radius-pill: 9999px;      /* rounded-full: status dots/badges, counters, switches, topbar nav pills */
+  --radius-panel: 1.5rem;     /* rounded-3xl: major panels, modals, dialogs */
+  --radius-overlay: 1rem;     /* rounded-2xl: medium popovers, menus, floating toolbars */
+  --radius-card: 0.75rem;     /* rounded-xl: inner cards, grouped sections, inputs */
+  --radius-control: 9999px;   /* rounded-full: buttons, tags, segmented controls */
+  --radius-pill: 9999px;      /* rounded-full: status dots/badges, counters, switches */
 }
 
 .light-mode {

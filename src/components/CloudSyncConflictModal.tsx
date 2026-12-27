@@ -108,7 +108,7 @@ export function CloudSyncConflictModal({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: 8 }}
             transition={uiPopoverTransition}
-            className={`relative z-10 w-full max-w-3xl max-h-[86vh] flex flex-col rounded-2xl overflow-hidden ${getSurfaceClass('panel', darkMode)}`}
+            className={`relative z-10 w-full max-w-3xl max-h-[86vh] flex flex-col rounded-3xl overflow-hidden ${getSurfaceClass('panel', darkMode)}`}
           >
             {/* Modal Header */}
             <div className="flex items-center justify-between gap-3 px-6 pt-5 pb-3 shrink-0">
@@ -139,7 +139,7 @@ export function CloudSyncConflictModal({
                 type="button"
                 onClick={onClose}
                 aria-label="关闭冲突弹窗"
-                className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                className={`p-1.5 rounded-full transition-colors cursor-pointer ${
                   darkMode
                     ? 'hover:bg-white/[0.08] text-[var(--text-muted)] hover:text-[#E3E3E3]'
                     : 'hover:bg-black/[0.06] text-[var(--text-muted)] hover:text-[#1F1F1F]'
@@ -157,7 +157,7 @@ export function CloudSyncConflictModal({
                     key={item.id}
                     type="button"
                     onClick={() => setSelectedIdx(idx)}
-                    className={`inline-flex items-center gap-1.5 h-7 px-3 rounded-lg text-xs font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                    className={`inline-flex items-center gap-1.5 h-7 px-3 rounded-full text-xs font-medium whitespace-nowrap cursor-pointer transition-colors ${
                       idx === safeIdx
                         ? darkMode
                           ? 'bg-[#A8C7FA] text-[#062E6F]'
@@ -301,7 +301,7 @@ export function CloudSyncConflictModal({
                 type="button"
                 disabled={Boolean(resolvingId)}
                 onClick={() => void handleAction('save-copy')}
-                className={`inline-flex items-center gap-1.5 h-9 px-4 rounded-lg text-xs font-medium transition-colors cursor-pointer disabled:opacity-50 ${
+                className={`inline-flex items-center gap-1.5 h-9 px-4 rounded-full text-xs font-medium transition-colors cursor-pointer disabled:opacity-50 ${
                   darkMode
                     ? 'bg-white/[0.08] hover:bg-white/[0.14] text-[#E3E3E3]'
                     : 'bg-black/[0.06] hover:bg-black/[0.11] text-[#1F1F1F]'
@@ -315,7 +315,7 @@ export function CloudSyncConflictModal({
                 type="button"
                 disabled={Boolean(resolvingId)}
                 onClick={() => void handleAction('use-remote')}
-                className={`inline-flex items-center gap-1.5 h-9 px-4 rounded-lg text-xs font-medium transition-colors cursor-pointer disabled:opacity-50 ${
+                className={`inline-flex items-center gap-1.5 h-9 px-4 rounded-full text-xs font-medium transition-colors cursor-pointer disabled:opacity-50 ${
                   darkMode
                     ? 'bg-[#FDD663]/18 hover:bg-[#FDD663]/28 text-[#FDD663]'
                     : 'bg-amber-100 hover:bg-amber-200 text-amber-900'
@@ -329,7 +329,7 @@ export function CloudSyncConflictModal({
                 type="button"
                 disabled={Boolean(resolvingId)}
                 onClick={() => void handleAction('keep-local')}
-                className={`inline-flex items-center gap-1.5 h-9 px-4 rounded-lg text-xs font-medium transition-colors cursor-pointer disabled:opacity-50 ${
+                className={`inline-flex items-center gap-1.5 h-9 px-4 rounded-full text-xs font-medium transition-colors cursor-pointer disabled:opacity-50 ${
                   darkMode
                     ? 'bg-[#A8C7FA] text-[#062E6F] hover:bg-[#BBD4FB]'
                     : 'bg-[#0B57D0] text-white hover:bg-[#0842A0]'

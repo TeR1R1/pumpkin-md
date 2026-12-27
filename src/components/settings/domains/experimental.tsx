@@ -181,12 +181,12 @@ export function buildExperimentalItems({
                     transition={uiSpring}
                     darkMode={darkMode}
                     columns={3}
-                    containerClassName={`grid grid-cols-3 p-0.5 rounded-xl w-36 ${
+                    containerClassName={`grid grid-cols-3 p-0.5 rounded-full w-36 ${
                       darkMode ? 'bg-black/40' : 'bg-black/[0.05]'
                     }`}
-                    buttonClassName="py-0.5 rounded-lg font-editorial-mono text-center"
+                    buttonClassName="py-0.5 rounded-full font-editorial-mono text-center"
                     activeTextClassName={darkMode ? 'text-[#2D0946]' : 'text-white'}
-                    pillClassName={`rounded-lg ${
+                    pillClassName={`rounded-full ${
                       darkMode ? 'bg-[#D7AEFB]' : 'bg-[#0B57D0]'
                     }`}
                   />
@@ -205,12 +205,12 @@ export function buildExperimentalItems({
                     transition={uiSpring}
                     darkMode={darkMode}
                     columns={2}
-                    containerClassName={`grid grid-cols-2 p-0.5 rounded-xl w-36 ${
+                    containerClassName={`grid grid-cols-2 p-0.5 rounded-full w-36 ${
                       darkMode ? 'bg-black/40' : 'bg-black/[0.05]'
                     }`}
-                    buttonClassName="py-0.5 rounded-lg font-medium text-center"
+                    buttonClassName="py-0.5 rounded-full font-medium text-center"
                     activeTextClassName={darkMode ? 'text-[#2D0946]' : 'text-white'}
-                    pillClassName={`rounded-lg ${
+                    pillClassName={`rounded-full ${
                       darkMode ? 'bg-[#D7AEFB]' : 'bg-[#0B57D0]'
                     }`}
                   />
@@ -284,12 +284,12 @@ export function buildExperimentalItems({
                   transition={uiSpring}
                   darkMode={darkMode}
                   columns={4}
-                  containerClassName={`grid grid-cols-4 p-0.5 rounded-xl w-full ${
+                  containerClassName={`grid grid-cols-4 p-0.5 rounded-full w-full ${
                     darkMode ? 'bg-black/40' : 'bg-black/[0.05]'
                   }`}
-                  buttonClassName="py-1 rounded-lg text-[11px] font-editorial-mono tabular-nums text-center"
+                  buttonClassName="py-1 rounded-full text-[11px] font-editorial-mono tabular-nums text-center"
                   activeTextClassName={darkMode ? 'text-[#2D0946]' : 'text-white'}
-                  pillClassName={`rounded-lg ${
+                  pillClassName={`rounded-full ${
                     darkMode ? 'bg-[#D7AEFB]' : 'bg-[#0B57D0]'
                   }`}
                 />
@@ -343,12 +343,12 @@ export function buildExperimentalItems({
                   transition={uiSpring}
                   darkMode={darkMode}
                   columns={4}
-                  containerClassName={`grid grid-cols-4 p-0.5 rounded-xl w-full ${
+                  containerClassName={`grid grid-cols-4 p-0.5 rounded-full w-full ${
                     darkMode ? 'bg-black/40' : 'bg-black/[0.05]'
                   }`}
-                  buttonClassName="py-1 rounded-lg text-[11px] font-editorial-mono tabular-nums text-center"
+                  buttonClassName="py-1 rounded-full text-[11px] font-editorial-mono tabular-nums text-center"
                   activeTextClassName={darkMode ? 'text-[#2D0946]' : 'text-white'}
-                  pillClassName={`rounded-lg ${
+                  pillClassName={`rounded-full ${
                     darkMode ? 'bg-[#D7AEFB]' : 'bg-[#0B57D0]'
                   }`}
                 />
@@ -398,12 +398,12 @@ export function buildExperimentalItems({
                     transition={uiSpring}
                     darkMode={darkMode}
                     columns={3}
-                    containerClassName={`grid grid-cols-3 p-0.5 rounded-xl w-36 ${
+                    containerClassName={`grid grid-cols-3 p-0.5 rounded-full w-36 ${
                       darkMode ? 'bg-black/40' : 'bg-black/[0.05]'
                     }`}
-                    buttonClassName="py-0.5 rounded-lg font-medium text-center"
+                    buttonClassName="py-0.5 rounded-full font-medium text-center"
                     activeTextClassName={darkMode ? 'text-[#2D0946]' : 'text-white'}
-                    pillClassName={`rounded-lg ${
+                    pillClassName={`rounded-full ${
                       darkMode ? 'bg-[#D7AEFB]' : 'bg-[#0B57D0]'
                     }`}
                   />

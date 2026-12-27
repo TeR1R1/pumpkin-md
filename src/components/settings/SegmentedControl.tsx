@@ -39,7 +39,7 @@ export function SegmentedControl<T extends string | number | boolean>({
   darkMode,
   columns,
   containerClassName,
-  buttonClassName = 'py-1 rounded-lg text-[11px] font-medium text-center',
+  buttonClassName = 'py-1 rounded-full text-[11px] font-medium text-center',
   activeTextClassName,
   inactiveTextClassName,
   pillClassName,
@@ -47,7 +47,7 @@ export function SegmentedControl<T extends string | number | boolean>({
 }: SegmentedControlProps<T>) {
   const resolvedContainerClass =
     containerClassName ??
-    `grid ${GRID_COLS_CLASS[columns]} p-0.5 rounded-xl w-44 ${
+    `grid ${GRID_COLS_CLASS[columns]} p-0.5 rounded-full w-44 ${
       darkMode ? 'bg-[#131314]/80' : 'bg-black/[0.05]'
     }`;
 
@@ -61,7 +61,7 @@ export function SegmentedControl<T extends string | number | boolean>({
       : 'text-[#5F6368] hover:text-[#1F1F1F]');
 
   const resolvedPillClass =
-    pillClassName ?? `rounded-lg ${darkMode ? 'bg-[#A8C7FA]' : 'bg-[#0B57D0]'}`;
+    pillClassName ?? `rounded-full ${darkMode ? 'bg-[#A8C7FA]' : 'bg-[#0B57D0]'}`;
 
   return (
     <div className={resolvedContainerClass}>
@@ -127,7 +127,7 @@ export function CodeBlockLineHeightControl({
   transition,
   darkMode,
   labelClassName = 'text-[11px] text-[var(--text-muted)]',
-  buttonClassName = 'py-1 rounded-lg text-[11px] font-editorial-mono font-medium text-center',
+  buttonClassName = 'py-1 rounded-full text-[11px] font-editorial-mono font-medium text-center',
   pillClassName,
 }: CodeBlockLineHeightControlProps) {
   return (

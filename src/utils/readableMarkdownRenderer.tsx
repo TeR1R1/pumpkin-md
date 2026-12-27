@@ -553,12 +553,12 @@ export function renderRichLiveMarkdown(
               : codeBlockStyle === 'terminal'
               ? `rounded-2xl border ${
                   darkMode
-                    ? 'bg-[#0F1012] border-white/[0.09] shadow-lg'
+                    ? 'bg-[#0F1012] border-white/[0.09]'
                     : 'bg-[#EEF2F6] border-black/[0.09]'
                 }`
               : `rounded-2xl border ${
                   darkMode
-                    ? 'bg-[#18191B] border-white/[0.07] shadow-inner'
+                    ? 'bg-[#18191B] border-white/[0.07]'
                     : 'bg-[#F1F5F9] border-black/[0.07]'
                 }`
           }`}

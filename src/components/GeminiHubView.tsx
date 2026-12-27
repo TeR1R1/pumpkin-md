@@ -552,7 +552,7 @@ export const GeminiHubView = React.memo(function GeminiHubView({
                     exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: 8 }}
                     transition={subViewTransition}
                     style={{ transformOrigin: 'bottom center', contain: 'layout paint' }}
-                    className={`fixed bottom-16 left-1/2 -translate-x-1/2 ${Z_CLASS.topBarPopover} w-88 rounded-2xl p-4 space-y-3.5 select-none ${getSurfaceClass('panel', darkMode)}`}
+                    className={`fixed bottom-16 left-1/2 -translate-x-1/2 ${Z_CLASS.topBarPopover} w-88 rounded-3xl p-4 space-y-3.5 select-none ${getSurfaceClass('panel', darkMode)}`}
                   >
                       {/* 1. View Switcher: 问答流 vs 自由画布 */}
                       <div
@@ -565,7 +565,7 @@ export const GeminiHubView = React.memo(function GeminiHubView({
                           <span className="font-editorial-mono text-[11px]">Gemini 联动.txt</span>
                         </div>
                         <div
-                          className={`grid grid-cols-2 p-1 rounded-xl ${
+                          className={`grid grid-cols-2 p-1 rounded-full ${
                             darkMode ? 'bg-[#131314]/80' : 'bg-black/[0.05]'
                           }`}
                         >
@@ -578,7 +578,7 @@ export const GeminiHubView = React.memo(function GeminiHubView({
                               <button
                                 key={v.id}
                                 onClick={() => setHubSubView(v.id)}
-                                className={`relative py-1.5 rounded-lg text-xs font-medium text-center transition-colors duration-100 cursor-pointer ${
+                                className={`relative py-1.5 rounded-full text-xs font-medium text-center transition-colors duration-100 cursor-pointer ${
                                   active
                                     ? darkMode
                                       ? 'text-[#062E6F]'
@@ -592,7 +592,7 @@ export const GeminiHubView = React.memo(function GeminiHubView({
                                   <motion.div
                                     layoutId="hubSubViewPill"
                                     transition={uiSpring}
-                                    className={`absolute inset-0 rounded-lg ${
+                                    className={`absolute inset-0 rounded-full ${
                                       darkMode ? 'bg-[#A8C7FA]' : 'bg-[#0B57D0]'
                                     }`}
                                   />
@@ -606,13 +606,13 @@ export const GeminiHubView = React.memo(function GeminiHubView({
 
                       {/* 2. Agent Interaction Mode Selector */}
                       <div
-                        className={`p-3 rounded-2xl space-y-2.5 ${
+                        className={`p-3 rounded-xl space-y-2.5 ${
                           darkMode ? 'bg-white/[0.04]' : 'bg-black/[0.03]'
                         }`}
                       >
                         <div className="text-xs font-medium text-[var(--text-muted)]">写入互动模式</div>
                         <div
-                          className={`grid grid-cols-3 p-1 rounded-xl ${
+                          className={`grid grid-cols-3 p-1 rounded-full ${
                             darkMode ? 'bg-[#131314]/80' : 'bg-black/[0.05]'
                           }`}
                         >
@@ -626,7 +626,7 @@ export const GeminiHubView = React.memo(function GeminiHubView({
                               <button
                                 key={m.id}
                                 onClick={() => setQuickModeType(m.id)}
-                                className={`relative py-1.5 rounded-lg text-xs font-medium text-center transition-colors duration-100 cursor-pointer ${
+                                className={`relative py-1.5 rounded-full text-xs font-medium text-center transition-colors duration-100 cursor-pointer ${
                                   active
                                     ? darkMode
                                       ? 'text-[#062E6F]'
@@ -640,7 +640,7 @@ export const GeminiHubView = React.memo(function GeminiHubView({
                                   <motion.div
                                     layoutId="composerModePill"
                                     transition={uiSpring}
-                                    className={`absolute inset-0 rounded-lg ${
+                                    className={`absolute inset-0 rounded-full ${
                                       darkMode ? 'bg-[#A8C7FA]' : 'bg-[#0B57D0]'
                                     }`}
                                   />

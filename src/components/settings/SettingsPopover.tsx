@@ -86,7 +86,7 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
         exit={{ opacity: 0, scale: 0.95, y: -6 }}
         transition={uiPopoverTransition}
         style={{ transformOrigin: 'top right', contain: 'layout paint' }}
-        className={`fixed top-14 right-6 ${Z_CLASS.topBarPopover} w-96 max-h-[84vh] flex flex-col rounded-2xl p-4 ${getSurfaceClass('panel', darkMode)}`}
+        className={`fixed top-14 right-6 ${Z_CLASS.topBarPopover} w-96 max-h-[84vh] flex flex-col rounded-3xl p-4 ${getSurfaceClass('panel', darkMode)}`}
       >
               {/* Header (Maximizing happens via the top-bar Settings button) */}
               <div className="flex items-center justify-between px-1 pb-2.5 shrink-0">
@@ -119,7 +119,7 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
                           ]);
                           showToast('已恢复默认固定项');
                         }}
-                        className="px-2.5 py-1 rounded-lg text-xs bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] cursor-pointer"
+                        className="px-3 py-1 rounded-full text-xs bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] cursor-pointer"
                       >
                         恢复默认
                       </button>
@@ -129,7 +129,7 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
                           setControlCenterOpen(false);
                           setSettingsMaximized(true);
                         }}
-                        className="px-2.5 py-1 rounded-lg text-xs bg-[var(--accent-primary)] text-[var(--accent-on-primary)] font-medium cursor-pointer"
+                        className="px-3 py-1 rounded-full text-xs bg-[var(--accent-primary)] text-[var(--accent-on-primary)] font-medium cursor-pointer"
                       >
                         打开设置中心
                       </button>
@@ -182,7 +182,7 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
                                     togglePinQuickSetting(card.id);
                                     showToast(`已移除「${card.title}」`);
                                   }}
-                                  className="opacity-0 group-hover/qcard:opacity-100 p-1 rounded-lg hover:bg-[var(--surface-hover)] text-[var(--text-muted)] hover:text-[var(--accent-danger)] transition-opacity cursor-pointer"
+                                  className="opacity-0 group-hover/qcard:opacity-100 focus-visible:opacity-100 p-1 rounded-full hover:bg-[var(--surface-hover)] text-[var(--text-muted)] hover:text-[var(--accent-danger)] transition-opacity cursor-pointer"
                                 >
                                   <PinOff className="w-3 h-3" />
                                 </button>
@@ -231,7 +231,7 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
                                     togglePinQuickSetting(singleItem.id);
                                     showToast(`已移除「${singleItem.label}」`);
                                   }}
-                                  className="opacity-0 group-hover/qitem:opacity-100 p-1 rounded-lg hover:bg-[var(--surface-hover)] text-[var(--text-muted)] hover:text-[var(--accent-danger)] transition-opacity cursor-pointer"
+                                  className="opacity-0 group-hover/qitem:opacity-100 focus-visible:opacity-100 p-1 rounded-full hover:bg-[var(--surface-hover)] text-[var(--text-muted)] hover:text-[var(--accent-danger)] transition-opacity cursor-pointer"
                                 >
                                   <PinOff className="w-3 h-3" />
                                 </button>
@@ -264,7 +264,7 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
                       setFindOpen(true);
                       setControlCenterOpen(false);
                     }}
-                    className={`flex-1 py-2 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer ${
+                    className={`flex-1 py-2 rounded-full text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer ${
                       darkMode
                         ? 'bg-white/[0.05] hover:bg-white/[0.1]'
                         : 'bg-black/[0.04] hover:bg-black/[0.08]'
@@ -280,7 +280,7 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
                       setShortcutsOpen(true);
                       setControlCenterOpen(false);
                     }}
-                    className={`flex-1 py-2 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer ${
+                    className={`flex-1 py-2 rounded-full text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer ${
                       darkMode
                         ? 'bg-white/[0.05] hover:bg-white/[0.1]'
                         : 'bg-black/[0.04] hover:bg-black/[0.08]'
@@ -304,7 +304,7 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
                         a.click();
                         URL.revokeObjectURL(url);
                       }}
-                      className={`py-2 px-3 rounded-lg text-xs flex items-center justify-center gap-1 cursor-pointer ${
+                      className={`py-2 px-3 rounded-full text-xs flex items-center justify-center gap-1 cursor-pointer ${
                         darkMode
                           ? 'bg-white/[0.05] hover:bg-white/[0.1]'
                           : 'bg-black/[0.04] hover:bg-black/[0.08]'
@@ -323,7 +323,7 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
                         void exportWorkspaceZip();
                       }}
                       data-testid="settings-export-workspace-zip-btn"
-                      className={`py-2 px-3 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer ${
+                      className={`py-2 px-3 rounded-full text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer ${
                         darkMode
                           ? 'bg-white/[0.05] hover:bg-white/[0.1] text-[#A8C7FA]'
                           : 'bg-black/[0.04] hover:bg-black/[0.08] text-[#0B57D0]'

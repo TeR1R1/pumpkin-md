@@ -695,7 +695,7 @@ export function CodeBlockLineBackdrop({
           <span
             data-code-copy-start={codeBlockStartLine}
             style={{ color: palette.heading }}
-            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg text-[11px] leading-none border transition-colors ${
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] leading-none border transition-colors ${
               darkMode
                 ? 'bg-white/[0.04] border-white/[0.07]'
                 : 'bg-black/[0.035] border-black/[0.07]'
@@ -898,11 +898,11 @@ export function QuoteLineBackdrop({
         isLineActive ? 'opacity-45' : 'opacity-100'
       } ${
         quoteLineRole === 'single'
-          ? 'rounded-r-lg rounded-l-[2px]'
+          ? 'rounded-r-xl rounded-l-[2px]'
           : quoteLineRole === 'start'
-          ? 'rounded-tr-lg rounded-tl-[2px]'
+          ? 'rounded-tr-xl rounded-tl-[2px]'
           : quoteLineRole === 'end'
-          ? 'rounded-br-lg rounded-bl-[2px]'
+          ? 'rounded-br-xl rounded-bl-[2px]'
           : ''
       }`}
     />
