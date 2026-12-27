@@ -19,6 +19,7 @@ import { PinContextMenuPortal } from './PinContextMenuPortal';
 import { shallowEqualProps } from '../../utils/memoHelpers';
 import { getSurfaceClass, SURFACE_SHADOW_VARS } from '../../theme';
 import { Z_CLASS, Z_INDEX } from '../../constants/zIndex';
+import { useMotionConfig } from '../../contexts/MotionConfigContext';
 
 /**
  * Internal body of Quick Settings Popover.
@@ -70,13 +71,15 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
     });
   };
 
+  const { uiScrimTransition } = useMotionConfig();
+
   return (
     <>
       <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        transition={{ duration: 0.09 }}
+        transition={uiScrimTransition}
         className={`fixed inset-x-0 top-12 bottom-0 ${Z_CLASS.popoverBackdrop}`}
         onClick={() => setControlCenterOpen(false)}
       />

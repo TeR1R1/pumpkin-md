@@ -227,9 +227,15 @@ export default function App() {
     setCustomInstructionInput,
     textareaRef,
     animPreset,
+    animDurationScale,
     reducedMotion,
     uiSpring,
     uiPopoverTransition,
+    uiScrimTransition,
+    uiFastSwapTransition,
+    subtleRevealTransition,
+    instrumentSpring,
+    pressDetent,
     currentDoc,
     focusMode,
     focusTopBarRevealed,
@@ -445,8 +451,14 @@ export default function App() {
   return (
     <MotionConfigProvider
       animPreset={animPreset}
+      animDurationScale={animDurationScale}
       uiSpring={uiSpring}
       uiPopoverTransition={uiPopoverTransition}
+      uiScrimTransition={uiScrimTransition}
+      uiFastSwapTransition={uiFastSwapTransition}
+      subtleRevealTransition={subtleRevealTransition}
+      instrumentSpring={instrumentSpring}
+      pressDetent={pressDetent}
       reducedMotion={reducedMotion}
     >
       <div

@@ -2358,7 +2358,7 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
                 className={`group absolute left-0 top-0 bottom-0 w-2 -ml-1 ${Z_CLASS.editorToolbar} cursor-col-resize flex items-center justify-center select-none`}
               >
                 <div
-                  className={`w-[2px] h-12 rounded-full transition-all duration-150 ${
+                  className={`w-[2px] h-12 rounded-full transition-[height,background-color] duration-150 ${
                     isResizing
                       ? darkMode
                         ? 'bg-[#A8C7FA] h-24'
@@ -2522,6 +2522,7 @@ export const DocumentLoadingOverlay = React.memo(function DocumentLoadingOverlay
     darkMode,
     uiPopoverTransition
   } = slice;
+  const { uiScrimTransition } = useMotionConfig();
 
   return (
         <AnimatePresence>
@@ -2531,7 +2532,7 @@ export const DocumentLoadingOverlay = React.memo(function DocumentLoadingOverlay
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              transition={{ duration: 0.14 }}
+              transition={uiScrimTransition}
               className={`absolute inset-0 ${Z_CLASS.viewLoadingOverlay} flex items-center justify-center select-none ${getSurfaceClass('scrim', darkMode)}`}
             >
               <motion.div

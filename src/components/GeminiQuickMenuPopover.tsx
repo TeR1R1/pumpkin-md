@@ -40,8 +40,8 @@ export const GeminiQuickMenuPopover = React.memo(function GeminiQuickMenuPopover
   setCustomInstructionInput,
   copyToClipboard,
 }: GeminiQuickMenuPopoverProps) {
-  const { reducedMotion } = useMotionConfig();
-  const backdropTransition = reducedMotion ? INSTANT_TRANSITION : { duration: 0.09 };
+  const { reducedMotion, uiScrimTransition } = useMotionConfig();
+  const backdropTransition = uiScrimTransition;
   const panelTransition = reducedMotion ? INSTANT_TRANSITION : uiPopoverTransition;
   const isOpen = Boolean(geminiMenuOpen && currentDoc);
 

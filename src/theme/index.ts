@@ -28,3 +28,22 @@ export {
   UI_RADIUS_CLASSES,
 } from './typography';
 export type { UiTypographyTier, UiRadiusTier } from './typography';
+
+export {
+  INSTANT_TRANSITION,
+  WRITING_EASE,
+  SMOOTH_EASE,
+  MAC_SPRING_BASE,
+  MAC_POPOVER_TRANSITION_BASE,
+  SCRIM_TRANSITION_BASE,
+  FAST_SWAP_TRANSITION_BASE,
+  SUBTLE_REVEAL_TRANSITION_BASE,
+  INSTRUMENT_SPRING_BASE,
+  DEFAULT_PRESS_DETENT_SCALE,
+  buildMotionTokens,
+} from './motion';
+export type {
+  MotionTokenInput,
+  PressDetentToken,
+  DualTrackMotionTokens,
+} from './motion';

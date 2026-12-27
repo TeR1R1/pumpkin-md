@@ -1288,6 +1288,7 @@ export interface EditorLineProps {
   currentFenceLang: string;
   codeBlockLineCount: number;
   codeBlockStartLine: number;
+  isCodeBlockCopied?: boolean;
   codeBlockStyle: CodeBlockStyleId;
   codeBlockIndent?: number;
   exactCodeLineHeightPx?: number;
@@ -1322,6 +1323,7 @@ export const MemoizedEditorLine = React.memo(
     currentFenceLang,
     codeBlockLineCount,
     codeBlockStartLine,
+    isCodeBlockCopied = false,
     codeBlockStyle,
     codeBlockIndent = 1,
     exactCodeLineHeightPx,
@@ -1423,6 +1425,7 @@ export const MemoizedEditorLine = React.memo(
               currentFenceLang={currentFenceLang}
               codeBlockLineCount={codeBlockLineCount}
               codeBlockStartLine={codeBlockStartLine}
+              isCopied={isCodeBlockCopied}
               palette={palette}
             />
           )}
@@ -1534,6 +1537,7 @@ export const MemoizedEditorLine = React.memo(
     prev.currentFenceLang === next.currentFenceLang &&
     prev.codeBlockLineCount === next.codeBlockLineCount &&
     prev.codeBlockStartLine === next.codeBlockStartLine &&
+    Boolean(prev.isCodeBlockCopied) === Boolean(next.isCodeBlockCopied) &&
     prev.codeBlockStyle === next.codeBlockStyle &&
     (prev.codeBlockIndent ?? 1) === (next.codeBlockIndent ?? 1) &&
     prev.exactCodeLineHeightPx === next.exactCodeLineHeightPx &&
@@ -2088,7 +2092,8 @@ export function renderSemanticHighlightedDocument(
   collapsedHeadingLines?: Set<number>,
   focusGranularity: FocusGranularity = 'line',
   focusCursorCol0 = -1,
-  headingCollapseHintMode: HeadingCollapseHintMode = 'always'
+  headingCollapseHintMode: HeadingCollapseHintMode = 'always',
+  copiedCodeBlockStartLine: number | null = null
 ) {
   const lines = precomputedLines || content.split('\n');
   const totalLines = lines.length;
@@ -2247,6 +2252,11 @@ export function renderSemanticHighlightedDocument(
         currentFenceLang={currentFenceLang}
         codeBlockLineCount={codeBlockLineCount}
         codeBlockStartLine={codeBlockStartLine}
+        isCodeBlockCopied={
+          codeLineRole === 'start' &&
+          copiedCodeBlockStartLine !== null &&
+          copiedCodeBlockStartLine === codeBlockStartLine
+        }
         codeBlockStyle={codeBlockStyle}
         codeBlockIndent={codeBlockIndent}
         exactCodeLineHeightPx={exactCodeLineHeightPx}

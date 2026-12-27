@@ -1,5 +1,5 @@
 import React from 'react';
-import { Copy } from 'lucide-react';
+import { Check, Copy } from 'lucide-react';
 import {
   SemanticPalette,
   TableVisualStyleId,
@@ -889,6 +889,7 @@ export function CodeBlockLineBackdrop({
   currentFenceLang,
   codeBlockLineCount,
   codeBlockStartLine,
+  isCopied = false,
   palette,
 }: {
   codeLineRole: 'start' | 'inner' | 'end';
@@ -902,6 +903,7 @@ export function CodeBlockLineBackdrop({
   currentFenceLang: string;
   codeBlockLineCount: number;
   codeBlockStartLine: number;
+  isCopied?: boolean;
   palette: SemanticPalette;
 }) {
   if (codeLineRole === 'start') {
@@ -959,15 +961,27 @@ export function CodeBlockLineBackdrop({
           </span>
           <span
             data-code-copy-start={codeBlockStartLine}
-            style={{ color: palette.heading }}
-            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] leading-none border transition-colors ${
-              darkMode
+            data-code-copied={isCopied ? 'true' : 'false'}
+            style={isCopied ? undefined : { color: palette.heading }}
+            className={`inline-flex items-center justify-center gap-1 min-w-[60px] px-2 py-0.5 rounded-full text-[11px] leading-none border transition-colors ${
+              isCopied
+                ? 'bg-[var(--accent-primary-soft)] border-[var(--accent-primary-ring)] text-[var(--accent-primary)]'
+                : darkMode
                 ? 'bg-white/[0.04] border-white/[0.07]'
                 : 'bg-black/[0.035] border-black/[0.07]'
             }`}
           >
-            <Copy className="w-2.5 h-2.5" />
-            <span>复制</span>
+            {isCopied ? (
+              <>
+                <Check className="w-2.5 h-2.5 shrink-0" />
+                <span>已复制</span>
+              </>
+            ) : (
+              <>
+                <Copy className="w-2.5 h-2.5 shrink-0" />
+                <span>复制</span>
+              </>
+            )}
           </span>
         </div>
       </div>

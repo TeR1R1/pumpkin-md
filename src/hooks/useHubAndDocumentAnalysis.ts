@@ -90,6 +90,7 @@ export function useHubAndDocumentAnalysis({
     contextMenu,
     liveMarkdown,
     readableMdMode,
+    copiedCodeBlockStartLine,
     fontSize,
     fontStyle,
     showLineNumbers,
@@ -1063,7 +1064,8 @@ export function useHubAndDocumentAnalysis({
       currentCollapsedHeadingSet,
       effectiveFocusGranularity,
       focusCursorCol0,
-      headingCollapseHintMode
+      headingCollapseHintMode,
+      copiedCodeBlockStartLine
     );
   }, [
     currentDoc?.content,
@@ -1088,6 +1090,7 @@ export function useHubAndDocumentAnalysis({
     docBlockMeta,
     currentCollapsedHeadingSet,
     headingCollapseHintMode,
+    copiedCodeBlockStartLine,
     viewportLineRange.start,
     viewportLineRange.end,
     docLayoutHeights,

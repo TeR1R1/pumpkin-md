@@ -50,6 +50,7 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
     exactLineHeightPx,
     exactCodeLineHeightPx,
     animDurationScale,
+    reducedMotion,
     expPushAnim,
     pushAnimVertical,
     lastPushActionRef,
@@ -288,7 +289,7 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
         caretVisualStore.setIsCaretFarJump(false);
       }
 
-      if (expCaretTrail && !isTypingEvent && !farJump && dist >= 4 && dist <= 680) {
+      if (!reducedMotion && expCaretTrail && !isTypingEvent && !farJump && dist >= 4 && dist <= 680) {
         const ghostId = ++trailIdCounterRef.current;
         const steps = Math.min(3, Math.max(1, Math.floor(dist / 24)));
         const newPoints: {
@@ -315,7 +316,7 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
         }, CARET_TRAIL_CLEANUP_MS);
       }
 
-      if (expCaretBeacon && !isTypingEvent && (Math.abs(nextLine - prev.line) >= 1 || dist >= 42)) {
+      if (!reducedMotion && expCaretBeacon && !isTypingEvent && (Math.abs(nextLine - prev.line) >= 1 || dist >= 42)) {
         const pulseId = ++trailIdCounterRef.current;
         caretVisualStore.setCaretBeaconPulses((old) => [
           ...old.slice(-3),
@@ -331,7 +332,7 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
         }, 430);
       }
     },
-    [expCaretTrail, expCaretBeacon, caretStyle]
+    [reducedMotion, expCaretTrail, expCaretBeacon, caretStyle]
   );
 
   const updateCursorAndSelectionMetrics = useCallback(
@@ -560,10 +561,11 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
             // lock the scroll container immediately for near-caret jumps so lines BELOW the cursor stay 100% still
             // while lines ABOVE the cursor smoothly glide upward!
             if (
-              isVerticalLineAction &&
-              expPushAnim &&
-              pushAnimVertical &&
-              Math.abs(scrollDelta) <= exactLineHeightPx * 4
+              reducedMotion ||
+              (isVerticalLineAction &&
+                expPushAnim &&
+                pushAnimVertical &&
+                Math.abs(scrollDelta) <= exactLineHeightPx * 4)
             ) {
               scrollEl.scrollTop = idealScrollTop;
             } else {
@@ -607,6 +609,7 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
       expPushAnim,
       pushAnimVertical,
       animDurationScale,
+      reducedMotion,
       fontSize,
       exactLineHeightPx,
       getLineScreenAnchor,

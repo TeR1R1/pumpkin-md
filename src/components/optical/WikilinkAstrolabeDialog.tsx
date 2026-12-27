@@ -39,7 +39,7 @@ export const WikilinkAstrolabeDialog = React.memo(function WikilinkAstrolabeDial
   onOpenInSplitView,
   onCreateMissingDoc,
 }: WikilinkAstrolabeProps) {
-  const { uiSpring, uiPopoverTransition, reducedMotion } = useMotionConfig();
+  const { uiSpring, uiPopoverTransition, uiScrimTransition, reducedMotion } = useMotionConfig();
 
   const [focalPath, setFocalPath] = useState<string | null>(currentDocPath);
   const [filterMode, setFilterMode] = useState<AstrolabeFilterMode>('all');
@@ -248,7 +248,7 @@ export const WikilinkAstrolabeDialog = React.memo(function WikilinkAstrolabeDial
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.14 }}
+          transition={uiScrimTransition}
           onClick={onClose}
           className={`fixed inset-0 ${Z_CLASS.modal} flex items-center justify-center p-4 ${getSurfaceClass('scrim', darkMode)}`}
         >

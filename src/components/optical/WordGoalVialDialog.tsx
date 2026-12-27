@@ -25,7 +25,7 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
   darkMode,
   colorPreset,
 }: WordGoalVialProps) {
-  const { uiSpring, uiPopoverTransition, reducedMotion } = useMotionConfig();
+  const { uiSpring, uiPopoverTransition, instrumentSpring, pressDetent, reducedMotion } = useMotionConfig();
 
   const [customInput, setCustomInput] = useState(String(targetWords));
   const [celebrationKey, setCelebrationKey] = useState(0);
@@ -216,7 +216,7 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
           initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 12, scale: 0.95 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.96 }}
-          transition={uiPopoverTransition}
+          transition={reducedMotion ? uiPopoverTransition : instrumentSpring}
           style={{ transformOrigin: 'bottom right' }}
           className={`fixed bottom-12 right-6 w-[348px] rounded-2xl p-4 select-none ${Z_CLASS.topBarPopover} ${getSurfaceClass('popover', darkMode)}`}
         >
@@ -339,8 +339,8 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
                           key={preset}
                           type="button"
                           data-testid={`word-goal-preset-${preset}`}
-                          whileTap={reducedMotion ? undefined : { scale: 0.95 }}
-                          transition={uiSpring}
+                          whileTap={reducedMotion ? undefined : { scale: pressDetent.scale }}
+                          transition={pressDetent.transition}
                           onClick={() => {
                             onChangeTarget(preset);
                             setCustomInput(String(preset));
