@@ -194,9 +194,6 @@ export class ServerWorkspaceProvider implements WorkspaceProvider {
     let es: EventSource | null = null;
     try {
       es = new EventSource('/api/hot-reload');
-      es.onopen = () => {
-        handler({ type: 'connected' });
-      };
       es.onerror = () => {
         handler({ type: 'disconnected' });
       };
@@ -215,13 +212,44 @@ export class ServerWorkspaceProvider implements WorkspaceProvider {
           type?: unknown;
           event?: unknown;
           path?: unknown;
+          oldPath?: unknown;
+          newPath?: unknown;
           content?: unknown;
           mtimeMs?: unknown;
+          capabilities?: unknown;
         };
 
         try {
           if (payload.type === 'connected') {
-            handler({ type: 'connected' });
+            let capabilities: WorkspaceChangeEvent['capabilities'];
+            if (typeof payload.capabilities === 'object' && payload.capabilities !== null) {
+              const rawCaps = payload.capabilities as {
+                apiMutations?: unknown;
+                externalWatch?: unknown;
+              };
+              capabilities = {
+                ...(typeof rawCaps.apiMutations === 'boolean'
+                  ? { apiMutations: rawCaps.apiMutations }
+                  : {}),
+                ...(typeof rawCaps.externalWatch === 'boolean'
+                  ? { externalWatch: rawCaps.externalWatch }
+                  : {}),
+              };
+            }
+            handler({
+              type: 'connected',
+              ...(capabilities ? { capabilities } : {}),
+            });
+            return;
+          }
+          if (payload.type === 'tree-changed') {
+            handler({
+              type: 'tree-changed',
+              path: typeof payload.path === 'string' ? payload.path : undefined,
+              oldPath: typeof payload.oldPath === 'string' ? payload.oldPath : undefined,
+              newPath: typeof payload.newPath === 'string' ? payload.newPath : undefined,
+              mtimeMs: typeof payload.mtimeMs === 'number' ? payload.mtimeMs : undefined,
+            });
             return;
           }
           if (

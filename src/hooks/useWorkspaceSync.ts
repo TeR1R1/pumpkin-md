@@ -48,6 +48,19 @@ export interface FlushDirtyResult {
   failedPaths: string[];
 }
 
+export function resolveSseExternalWatchSupport(
+  capabilities?: { externalWatch?: boolean }
+): boolean {
+  return capabilities?.externalWatch ?? true;
+}
+
+export function shouldTriggerVisibilitySync(
+  sseConnected: boolean,
+  sseSupportsExternalWatch: boolean
+): boolean {
+  return !sseConnected || !sseSupportsExternalWatch;
+}
+
 export function useWorkspaceSync(state: EditorStateAndPrefs) {
   const {
     setTree,
@@ -123,6 +136,7 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     useState<SettingsCategoryId>('all');
   const isLocalSyncingRef = useRef<boolean>(false);
   const pollInFlightRef = useRef<boolean>(false);
+  const sseSupportsExternalWatchRef = useRef<boolean>(true);
   const errorToastCooldownRef = useRef<Map<string, number>>(new Map());
   const pollWarnCooldownRef = useRef<number>(0);
 
@@ -1415,6 +1429,7 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     const provider = workspaceProviderRef.current;
     if (!activeWorkspace.supportsLiveReload || provider.descriptor.id !== activeWorkspace.id) {
       sseConnectedRef.current = false;
+      sseSupportsExternalWatchRef.current = true;
       return;
     }
     const wsId = activeWorkspace.id;
@@ -1433,10 +1448,19 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
       if (activeWorkspaceIdRef.current !== wsId) return;
       if (event.type === 'connected') {
         sseConnectedRef.current = true;
+        sseSupportsExternalWatchRef.current = resolveSseExternalWatchSupport(
+          event.capabilities
+        );
         return;
       }
       if (event.type === 'disconnected') {
         sseConnectedRef.current = false;
+        sseSupportsExternalWatchRef.current = true;
+        return;
+      }
+      if (event.type === 'tree-changed') {
+        sseConnectedRef.current = true;
+        scheduleTreeRefresh();
         return;
       }
       if (event.type !== 'file-updated' || !event.path) return;
@@ -1536,6 +1560,7 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
         sseTreeRefreshTimer = null;
       }
       sseConnectedRef.current = false;
+      sseSupportsExternalWatchRef.current = true;
       unsubscribe();
     };
   }, [
@@ -1559,9 +1584,9 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     if (activeWorkspace.kind !== 'server') return;
     const wsId = activeWorkspace.id;
 
-    const runFallbackPoll = async () => {
+    const runFallbackPoll = async (options?: { forceWhenSseConnected?: boolean }) => {
       if (
-        sseConnectedRef.current ||
+        (!options?.forceWhenSseConnected && sseConnectedRef.current) ||
         document.hidden ||
         pollInFlightRef.current ||
         activeWorkspaceIdRef.current !== wsId
@@ -1655,8 +1680,14 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     };
 
     const handleVisibilityChange = () => {
-      if (!document.hidden && !sseConnectedRef.current) {
-        void runFallbackPoll();
+      if (
+        !document.hidden &&
+        shouldTriggerVisibilitySync(
+          sseConnectedRef.current,
+          sseSupportsExternalWatchRef.current
+        )
+      ) {
+        void runFallbackPoll({ forceWhenSseConnected: true });
       }
     };
 

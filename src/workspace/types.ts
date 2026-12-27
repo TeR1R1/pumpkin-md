@@ -86,11 +86,19 @@ export interface WorkspaceTreeResult {
   isProduction?: boolean;
 }
 
+export interface WorkspaceChangeCapabilities {
+  apiMutations?: boolean;
+  externalWatch?: boolean;
+}
+
 export interface WorkspaceChangeEvent {
   type: 'connected' | 'file-updated' | 'tree-changed' | 'disconnected';
   path?: string;
+  oldPath?: string;
+  newPath?: string;
   content?: string;
   mtimeMs?: number;
+  capabilities?: WorkspaceChangeCapabilities;
 }
 
 export class WorkspaceProviderError extends Error {
