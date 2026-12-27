@@ -180,61 +180,63 @@ export const CustomCaretOverlay = React.memo(function CustomCaretOverlay({
               );
             })}
 
-          {/* Main Custom Caret (Bar / Block / Underline) */}
-          <div
-            style={
-              expSmoothCaret && caretStyle === 'block'
-                ? {
-                    left: 0,
-                    top: 0,
-                    transform: `translate3d(${visualCaretRect.left}px, ${visualCaretRect.top}px, 0)`,
-                    width: `${visualCaretRect.charWidth}px`,
-                    height: `${visualCaretRect.height}px`,
-                    backgroundColor: darkMode
+          {/* Main Custom Caret (Bar / Block / Underline — compositor-only translate3d + scaleX/scaleY) */}
+          {(() => {
+            const isBlock = expSmoothCaret && caretStyle === 'block';
+            const isUnderline = expSmoothCaret && caretStyle === 'underline';
+            const baseWidth = isBlock || isUnderline ? 10 : 2.2;
+            const baseHeight = isUnderline ? 2.6 : 24;
+            const scaleX =
+              isBlock || isUnderline
+                ? Math.max(0.2, Number((visualCaretRect.charWidth / baseWidth).toFixed(4)))
+                : 1;
+            const scaleY = isUnderline
+              ? 1
+              : Math.max(0.2, Number((visualCaretRect.height / baseHeight).toFixed(4)));
+            const caretTop = isUnderline
+              ? visualCaretRect.top + visualCaretRect.height - 3
+              : visualCaretRect.top;
+
+            return (
+              <div
+                style={{
+                  left: 0,
+                  top: 0,
+                  transformOrigin: '0 0',
+                  transform: `translate3d(${visualCaretRect.left}px, ${caretTop}px, 0) scaleX(${scaleX}) scaleY(${scaleY})`,
+                  width: `${baseWidth}px`,
+                  height: `${baseHeight}px`,
+                  backgroundColor: isBlock
+                    ? darkMode
                       ? 'rgba(168, 199, 250, 0.32)'
-                      : 'rgba(11, 87, 208, 0.22)',
-                    boxShadow: darkMode
+                      : 'rgba(11, 87, 208, 0.22)'
+                    : darkMode
+                    ? '#A8C7FA'
+                    : '#0B57D0',
+                  boxShadow: isBlock
+                    ? darkMode
                       ? 'inset 0 0 0 1.5px #A8C7FA, 0 0 10px rgba(168, 199, 250, 0.35)'
-                      : 'inset 0 0 0 1.5px #0B57D0',
-                  }
-                : expSmoothCaret && caretStyle === 'underline'
-                ? {
-                    left: 0,
-                    top: 0,
-                    transform: `translate3d(${visualCaretRect.left}px, ${
-                      visualCaretRect.top + visualCaretRect.height - 3
-                    }px, 0)`,
-                    width: `${visualCaretRect.charWidth}px`,
-                    height: '2.6px',
-                    backgroundColor: darkMode ? '#A8C7FA' : '#0B57D0',
-                    boxShadow: darkMode
+                      : 'inset 0 0 0 1.5px #0B57D0'
+                    : isUnderline
+                    ? darkMode
                       ? '0 0 8px rgba(168, 199, 250, 0.75)'
-                      : '0 0 6px rgba(11, 87, 208, 0.45)',
-                  }
-                : {
-                    left: 0,
-                    top: 0,
-                    transform: `translate3d(${visualCaretRect.left}px, ${visualCaretRect.top}px, 0)`,
-                    width: '2.2px',
-                    height: `${visualCaretRect.height}px`,
-                    backgroundColor: darkMode ? '#A8C7FA' : '#0B57D0',
-                    boxShadow: expSmoothCaret
-                      ? darkMode
-                        ? '0 0 8px rgba(168, 199, 250, 0.7)'
-                        : '0 0 6px rgba(11, 87, 208, 0.45)'
-                      : undefined,
-                  }
-            }
-            className={`editor-custom-caret absolute ${
-              expSmoothCaret && caretStyle === 'block'
-                ? 'rounded-[4px]'
-                : 'rounded-full'
-            } ${isCaretMoving ? 'is-moving' : ''} ${
-              isComposing ? 'is-composing' : ''
-            } ${expSmoothCaret ? 'is-smooth' : ''} ${
-              expSmoothCaret && isCaretFarJump ? 'is-far-jump' : ''
-            }`}
-          />
+                      : '0 0 6px rgba(11, 87, 208, 0.45)'
+                    : expSmoothCaret
+                    ? darkMode
+                      ? '0 0 8px rgba(168, 199, 250, 0.7)'
+                      : '0 0 6px rgba(11, 87, 208, 0.45)'
+                    : undefined,
+                }}
+                className={`editor-custom-caret absolute ${
+                  isBlock ? 'rounded-[4px]' : 'rounded-full'
+                } ${isCaretMoving ? 'is-moving' : ''} ${
+                  isComposing ? 'is-composing' : ''
+                } ${expSmoothCaret ? 'is-smooth' : ''} ${
+                  expSmoothCaret && isCaretFarJump ? 'is-far-jump' : ''
+                }`}
+              />
+            );
+          })()}
         </>
       )}
     </div>

@@ -68,7 +68,7 @@ function extractPlainText(node: React.ReactNode): string {
 }
 
 describe('core text animation push anchors', () => {
-  it('renders a zero-width inline data-push-anchor span mid-text without altering text content', () => {
+  it('renders a zero-width inline data-push-anchor span mid-text and marks trailing content with data-push-tail without altering text content', () => {
     const line = '你好世界，测试文字推移动效';
     const tree = highlightWordInPlainSegment(line, undefined, 'k1', 4);
     const anchors = collectPushAnchors(tree);
@@ -77,6 +77,45 @@ describe('core text animation push anchors', () => {
     assert.equal(anchors[0].hasChildren, false);
     assert.match(anchors[0].className, /\binline\b/);
     assert.equal(extractPlainText(tree), line);
+  });
+
+  it('emits data-push-tail="true" after data-push-anchor="true" for mid-line and line-start anchors while preserving plain text', async () => {
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const midTree = highlightWordInPlainSegment('你好世界测试', undefined, 'k-tail', 2);
+    const midHtml = renderToStaticMarkup(React.createElement(React.Fragment, null, midTree));
+    assert.match(midHtml, /data-push-anchor="true"/);
+    assert.match(midHtml, /data-push-tail="true"/);
+    assert.ok(midHtml.indexOf('data-push-anchor="true"') < midHtml.indexOf('data-push-tail="true"'));
+    assert.equal(extractPlainText(midTree), '你好世界测试');
+
+    const palette = getActivePalette(true, 'aistudio');
+    const docNodes = renderSemanticHighlightedDocument(
+      '第一行内容',
+      palette,
+      1,
+      1,
+      true,
+      false,
+      undefined,
+      true,
+      false,
+      true,
+      19,
+      'minimal',
+      'card',
+      'accent-bar',
+      undefined,
+      undefined,
+      0,
+      Number.MAX_SAFE_INTEGER,
+      0,
+      0,
+      0
+    );
+    const docHtml = renderToStaticMarkup(React.createElement(React.Fragment, null, docNodes));
+    assert.match(docHtml, /data-push-anchor="true"/);
+    assert.match(docHtml, /data-push-tail="true"/);
+    assert.ok(docHtml.indexOf('data-push-anchor="true"') < docHtml.indexOf('data-push-tail="true"'));
   });
 
   it('renders a zero-width data-push-anchor even at end of plain segment before rich tokens', () => {
@@ -118,28 +157,60 @@ describe('core text animation guards against accidental removal or degradation',
     assert.match(editorViewSrc, /const disableInlineMorph = reducedMotion;/);
   });
 
-  it('preserves multi-row wrap/unwrap height WAAPI morph and inline marginLeft push WAAPI', () => {
-    assert.match(editorViewSrc, /data-line-wrap-morph/);
-    assert.match(editorViewSrc, /height:\s*`\$\{oldH\}px`/);
-    assert.match(editorViewSrc, /marginLeft:\s*`\$\{shiftPx\}px`/);
-    assert.match(editorViewSrc, /marginLeft:\s*`\$\{mergeShift\}px`/);
+  it('enforces line-level data-snap-measure, O(1) getLineDomElement, FLIP wrap transition, and compositor translateX push WAAPI', () => {
+    // Line-level targeted snap-measure only (forbid whole-tree preEl snap-measure and full querySelectorAll scans)
+    assert.doesNotMatch(editorViewSrc, /preEl\.setAttribute\('data-snap-measure'/);
+    assert.doesNotMatch(editorViewSrc, /preEl\.querySelectorAll(?:<HTMLElement>)?\('\[data-line-idx\]'\)/);
+    assert.match(editorViewSrc, /getLineDomElement\(preEl,/);
+    assert.match(editorViewSrc, /\.div\.setAttribute\('data-snap-measure',\s*'true'\)/);
     assert.match(editorViewSrc, /data-push-no-morph/);
-    assert.match(editorViewSrc, /data-snap-measure/);
+
+    // FLIP compositor wrap transition (no per-frame height layout animation)
+    assert.match(editorViewSrc, /data-line-wrap-morph/);
+    assert.doesNotMatch(editorViewSrc, /height:\s*`\$\{oldH\}px`/);
+    assert.match(editorViewSrc, /fromFrame\.transform\s*=\s*`translateY\(\$\{task\.shiftY\}px\)`/);
+    assert.match(editorViewSrc, /fromFrame\.clipPath\s*=\s*`inset\(/);
+
+    // Compositor translateX inline & merge push (no per-frame marginLeft layout animation)
+    assert.doesNotMatch(editorViewSrc, /marginLeft:\s*`\$\{shiftPx\}px`/);
+    assert.doesNotMatch(editorViewSrc, /marginLeft:\s*`\$\{mergeShift\}px`/);
+    assert.match(editorViewSrc, /\[data-push-tail="true"\]/);
+    assert.match(editorViewSrc, /transform:\s*`translateX\(\$\{shiftPx\}px\)`/);
+    assert.match(editorViewSrc, /animateInlinePushTail\(/);
   });
 
-  it('preserves smooth caret width/height transitions, Markdown morph transitions, and reduced-motion degradation in CSS', () => {
+  it('preserves compositor-only smooth caret transitions, line-level snap-measure, Markdown morph transitions, and reduced-motion degradation in CSS', () => {
+    const caretOverlaySrc = fs.readFileSync(
+      path.resolve('src/components/CustomCaretOverlay.tsx'),
+      'utf8'
+    );
     const smoothCaretMatch = indexCssSrc.match(/\.editor-custom-caret\.is-smooth\s*\{[^}]*\}/);
     assert.ok(smoothCaretMatch, '.editor-custom-caret.is-smooth rule must exist');
     const smoothCaretBlock = smoothCaretMatch[0];
     assert.match(smoothCaretBlock, /transform\s+72ms/);
-    assert.match(smoothCaretBlock, /width\s+72ms/);
-    assert.match(smoothCaretBlock, /height\s+72ms/);
+    assert.match(smoothCaretBlock, /opacity\s+72ms/);
+    assert.doesNotMatch(smoothCaretBlock, /width\s+72ms/);
+    assert.doesNotMatch(smoothCaretBlock, /height\s+72ms/);
+
+    const farJumpMatch = indexCssSrc.match(
+      /^\.editor-custom-caret\.is-far-jump,\s*\n\.editor-custom-caret\.is-smooth\.is-far-jump\s*\{[^}]*\}/m
+    );
+    assert.ok(farJumpMatch, '.editor-custom-caret.is-far-jump rule must exist');
+    const farJumpBlock = farJumpMatch[0];
+    assert.match(farJumpBlock, /transform\s+28ms/);
+    assert.match(farJumpBlock, /opacity\s+28ms/);
+    assert.doesNotMatch(farJumpBlock, /width\s+28ms/);
+    assert.doesNotMatch(farJumpBlock, /height\s+28ms/);
+
+    assert.match(caretOverlaySrc, /transformOrigin:\s*'0 0'/);
+    assert.match(caretOverlaySrc, /scaleX\(\$\{scaleX\}\)\s+scaleY\(\$\{scaleY\}\)/);
 
     assert.doesNotMatch(indexCssSrc, /\.editor-sync-layer\[data-push-no-morph="true"\]/);
     assert.match(indexCssSrc, /\.editor-sync-layer\s+\[data-push-no-morph="true"\]/);
     assert.match(indexCssSrc, /\.editor-sync-layer\s+\[data-push-no-morph="true"\]\s+\*/);
     assert.doesNotMatch(editorViewSrc, /preEl\.setAttribute\('data-push-no-morph'/);
-    assert.match(indexCssSrc, /\.editor-sync-layer\[data-snap-measure="true"\]\s+\*/);
+    assert.doesNotMatch(indexCssSrc, /\.editor-sync-layer\[data-snap-measure="true"\]/);
+    assert.match(indexCssSrc, /\.editor-sync-layer\s+\[data-snap-measure="true"\]\s+\*/);
     assert.match(indexCssSrc, /\.md-syntax-token\s*\{[\s\S]*?--md-morph-ms/);
     assert.match(indexCssSrc, /\.md-heading-hash\s*\{[\s\S]*?--md-morph-ms/);
     assert.match(indexCssSrc, /\.md-task-svg-wrap\s*\{[\s\S]*?--md-morph-ms/);
@@ -247,7 +318,8 @@ describe('text motion & block backdrop synchronization (zero misalignment)', () 
     assert.match(rendererSrc, /<div data-line-motion="true" className="relative h-full m-0 p-0">/);
     assert.match(editorViewSrc, /div\.querySelector<HTMLElement>\('\[data-line-motion="true"\]'\)/);
     assert.match(editorViewSrc, /\[data-line-backdrop="quote"\]/);
-    assert.match(editorViewSrc, /overflowX:\s*'visible',\s*overflowY:\s*'clip'/);
+    assert.match(editorViewSrc, /overflowX:\s*'visible'/);
+    assert.match(editorViewSrc, /clipPath\s*=/);
     assert.doesNotMatch(editorViewSrc, /overflow:\s*'hidden'/);
     assert.match(editorViewSrc, /action\.type\s*===\s*'swap-lines'/);
     assert.match(editorViewSrc, /recentAction\.type\s*===\s*'swap-lines'/);
@@ -813,9 +885,32 @@ describe('caret sinusoidal breathing, comet trail fade, far-jump, IME lock & con
     assert.match(activeHtml, /--trail-sy:/);
     assert.match(activeHtml, /--trail-opacity:/);
     assert.match(activeHtml, /is-composing/);
+    assert.match(activeHtml, /transform-origin:0 0/);
+    assert.match(activeHtml, /scaleX\(1\)\s+scaleY\(1\)/);
     // Both spotlight halo and main caret receive .is-far-jump
     const farJumpMatches = activeHtml.match(/is-far-jump/g) || [];
     assert.equal(farJumpMatches.length, 2);
+
+    // Block & underline caret styles also scale via compositor transform-origin: 0 0 + scaleX/scaleY
+    const blockHtml = renderToStaticMarkup(
+      React.createElement(CustomCaretOverlay, {
+        ...baseProps,
+        caretStyle: 'block' as const,
+        visualCaretRect: { left: 120, top: 64, height: 36, charWidth: 16 },
+      })
+    );
+    assert.match(blockHtml, /transform-origin:0 0/);
+    assert.match(blockHtml, /scaleX\(1\.6\)\s+scaleY\(1\.5\)/);
+
+    const underlineHtml = renderToStaticMarkup(
+      React.createElement(CustomCaretOverlay, {
+        ...baseProps,
+        caretStyle: 'underline' as const,
+        visualCaretRect: { left: 120, top: 64, height: 24, charWidth: 15 },
+      })
+    );
+    assert.match(underlineHtml, /transform-origin:0 0/);
+    assert.match(underlineHtml, /scaleX\(1\.5\)\s+scaleY\(1\)/);
 
     // Context-menu open while blurred: keeps selection rects with .editor-selection-rect, hides caret
     const contextMenuHtml = renderToStaticMarkup(

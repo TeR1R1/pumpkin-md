@@ -112,9 +112,15 @@ export function highlightWordInPlainSegment(
           data-push-anchor="true"
           className="inline pointer-events-none select-none"
         />
-        {afterStr
-          ? highlightWordInPlainSegment(afterStr, highlightWord, `${keyPrefix}-a`, -1)
-          : null}
+        {afterStr ? (
+          <span
+            key={`${keyPrefix}-push-tail`}
+            data-push-tail="true"
+            className="inline"
+          >
+            {highlightWordInPlainSegment(afterStr, highlightWord, `${keyPrefix}-a`, -1)}
+          </span>
+        ) : null}
       </React.Fragment>
     );
   }
@@ -915,7 +921,13 @@ const MemoizedEditorLine = React.memo(
             data-push-anchor="true"
             className="inline pointer-events-none select-none"
           />
-          {visualNode}
+          <span
+            key={`${key}-push-tail-0`}
+            data-push-tail="true"
+            className="inline"
+          >
+            {visualNode}
+          </span>
         </>
       );
     }
