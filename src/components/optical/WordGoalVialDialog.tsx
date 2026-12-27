@@ -47,11 +47,13 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
   const [celebrationKey, setCelebrationKey] = useState(0);
   const [ripples, setRipples] = useState<VialRipplePulse[]>([]);
   const [milestonePulses, setMilestonePulses] = useState<VialMilestonePulseItem[]>([]);
+  const [isStageHovered, setIsStageHovered] = useState(false);
   const [waveFrame, setWaveFrame] = useState<WordGoalVialWaveFrame>(() => ({
     phase: 0.4,
     amplitude: 1.35,
     tilt: 0,
     visualFill: computeWordGoalMetrics(wordCount, targetWords).fillPercent,
+    hoverOffsetX: 0,
   }));
 
   const prevWordCountRef = useRef<number>(wordCount);
@@ -61,6 +63,7 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
   const prevReachedRef = useRef<boolean>(wordCount >= targetWords);
   const rippleIdRef = useRef<number>(0);
   const milestonePulseIdRef = useRef<number>(0);
+  const lastHoverRippleAtRef = useRef<number>(0);
   const cleanupTimersRef = useRef<number[]>([]);
   const physicsRef = useRef({
     phase: 0.4,
@@ -70,6 +73,10 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
     visualFill: computeWordGoalMetrics(wordCount, targetWords).fillPercent,
     targetFill: computeWordGoalMetrics(wordCount, targetWords).fillPercent,
     lastPointerX: null as number | null,
+    lastPointerY: null as number | null,
+    isHovered: false,
+    hoverX: 0,
+    targetHoverX: 0,
   });
 
   const metrics = useMemo(
@@ -131,6 +138,10 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
     if (!reducedMotion && open) return undefined;
     setRipples([]);
     setMilestonePulses([]);
+    setIsStageHovered(false);
+    physicsRef.current.isHovered = false;
+    physicsRef.current.targetHoverX = 0;
+    physicsRef.current.hoverX = 0;
     for (const id of cleanupTimersRef.current) {
       window.clearTimeout(id);
     }
@@ -157,6 +168,7 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
         amplitude: 0,
         tilt: 0,
         visualFill: metrics.fillPercent,
+        hoverOffsetX: 0,
       });
     }
   }, [metrics.fillPercent, reducedMotion, open]);
@@ -233,28 +245,32 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
       lastTime = now;
 
       const p = physicsRef.current;
-      // Advance continuous wave phase
-      p.phase += dt * (2.35 + p.amplitude * 0.32);
+      // Advance continuous wave phase (livelier ripple frequency while hovering)
+      const hoverPhaseBoost = p.isHovered ? 0.85 : 0;
+      p.phase += dt * (2.35 + hoverPhaseBoost + p.amplitude * 0.36);
 
       // Exponentially damp excess slosh energy back to a calm living baseline
-      const baselineAmp = p.targetFill > 0 ? 1.25 : 0;
-      p.amplitude += (baselineAmp - p.amplitude) * Math.min(1, dt * 2.6);
+      const baselineAmp = p.targetFill > 0 ? (p.isHovered ? 1.95 : 1.25) : 0;
+      const ampDecayRate = p.isHovered ? 1.9 : 2.5;
+      p.amplitude += (baselineAmp - p.amplitude) * Math.min(1, dt * ampDecayRate);
 
       // Harmonic damped pendulum for liquid tilt (centralized physics token)
       const accel =
         -VIAL_FLUID_SPRING_PHYSICS.stiffness * p.tilt -
         VIAL_FLUID_SPRING_PHYSICS.damping * p.tiltVel;
       p.tiltVel += accel * dt;
-      p.tilt = Math.max(-5.5, Math.min(5.5, p.tilt + p.tiltVel * dt));
+      p.tilt = Math.max(-5.8, Math.min(5.8, p.tilt + p.tiltVel * dt));
 
-      // Smoothly chase target fill level
+      // Smoothly chase target fill level & specular hover parallax
       p.visualFill += (p.targetFill - p.visualFill) * Math.min(1, dt * 7.5);
+      p.hoverX += (p.targetHoverX - p.hoverX) * Math.min(1, dt * 10);
 
       setWaveFrame({
         phase: p.phase,
         amplitude: p.amplitude,
         tilt: p.tilt,
         visualFill: p.visualFill,
+        hoverOffsetX: p.hoverX,
       });
 
       rafId = window.requestAnimationFrame(step);
@@ -281,27 +297,75 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
     };
   }, [open, onClose]);
 
-  const handleStagePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (reducedMotion) return;
-    const prevX = physicsRef.current.lastPointerX;
-    physicsRef.current.lastPointerX = e.clientX;
-    if (prevX === null) return;
-
-    const dx = e.clientX - prevX;
-    if (Math.abs(dx) < 0.5) return;
-    const impulse = Math.max(-18, Math.min(18, dx * 0.85));
-    physicsRef.current.tiltVel = Math.max(
-      -26,
-      Math.min(26, physicsRef.current.tiltVel + impulse)
-    );
-    physicsRef.current.amplitude = Math.min(
-      5.8,
-      physicsRef.current.amplitude + Math.min(1.4, Math.abs(dx) * 0.09)
-    );
+  const computeNormalizedStageX = (
+    clientX: number,
+    el: HTMLDivElement
+  ): number => {
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0) return 0;
+    const ratio = ((clientX - rect.left) / rect.width) * 2 - 1;
+    return Math.max(-1, Math.min(1, ratio));
   };
 
-  const handleStagePointerLeave = () => {
+  const handleStageMouseEnter = (e: React.MouseEvent<HTMLDivElement>) => {
+    const normX = computeNormalizedStageX(e.clientX, e.currentTarget);
+    physicsRef.current.isHovered = true;
+    physicsRef.current.targetHoverX = normX;
+    physicsRef.current.lastPointerX = e.clientX;
+    physicsRef.current.lastPointerY = e.clientY;
+    setIsStageHovered(true);
+
+    if (reducedMotion) return;
+    // Immediate tactile slosh impulse & surface ripple on hover entry
+    physicsRef.current.amplitude = Math.max(physicsRef.current.amplitude, 4.6);
+    const entryDir = normX <= 0 ? 1 : -1;
+    physicsRef.current.tiltVel = Math.max(
+      -30,
+      Math.min(30, physicsRef.current.tiltVel + entryDir * 15)
+    );
+    lastHoverRippleAtRef.current = performance.now();
+    spawnMeniscusRipple(1.15);
+  };
+
+  const handleStageMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    const normX = computeNormalizedStageX(e.clientX, e.currentTarget);
+    physicsRef.current.targetHoverX = normX;
+    if (reducedMotion) return;
+
+    const prevX = physicsRef.current.lastPointerX;
+    const prevY = physicsRef.current.lastPointerY;
+    physicsRef.current.lastPointerX = e.clientX;
+    physicsRef.current.lastPointerY = e.clientY;
+    if (prevX === null || prevY === null) return;
+
+    const dx = e.clientX - prevX;
+    const dy = e.clientY - prevY;
+    const speed = Math.hypot(dx, dy);
+    if (speed < 0.4) return;
+
+    const horizontalImpulse = Math.max(-22, Math.min(22, dx * 1.15));
+    physicsRef.current.tiltVel = Math.max(
+      -32,
+      Math.min(32, physicsRef.current.tiltVel + horizontalImpulse)
+    );
+    physicsRef.current.amplitude = Math.min(
+      6.8,
+      physicsRef.current.amplitude + Math.min(1.8, speed * 0.14)
+    );
+
+    const now = performance.now();
+    if (speed >= 4.5 && now - lastHoverRippleAtRef.current >= 220) {
+      lastHoverRippleAtRef.current = now;
+      spawnMeniscusRipple(Math.min(1.35, 0.8 + speed * 0.03));
+    }
+  };
+
+  const handleStageMouseLeave = () => {
+    physicsRef.current.isHovered = false;
+    physicsRef.current.targetHoverX = 0;
     physicsRef.current.lastPointerX = null;
+    physicsRef.current.lastPointerY = null;
+    setIsStageHovered(false);
   };
 
   const handleApplyCustom = (e: React.FormEvent) => {
@@ -385,13 +449,15 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
             {/* Left Specimen Stage: Vertical Laboratory Borosilicate Glass Vial */}
             <div
               data-testid="word-goal-vial-stage"
-              onPointerMove={handleStagePointerMove}
-              onPointerLeave={handleStagePointerLeave}
-              title={reducedMotion ? '写作目标液位管' : '轻移指针可轻晃管内液面'}
-              className={`relative flex items-center justify-center rounded-2xl py-1 cursor-grab active:cursor-grabbing ${
+              data-hovered={isStageHovered ? 'true' : 'false'}
+              onMouseEnter={handleStageMouseEnter}
+              onMouseMove={handleStageMouseMove}
+              onMouseLeave={handleStageMouseLeave}
+              title={reducedMotion ? '写作目标液位管' : '悬停或划过试管可轻晃管内液面'}
+              className={`relative flex items-center justify-center rounded-2xl py-1 cursor-pointer transition-colors ${
                 darkMode
-                  ? 'bg-[#131314]/85 border border-white/[0.06]'
-                  : 'bg-[#F8FAFD] border border-black/[0.06]'
+                  ? 'bg-[#131314]/85 border border-white/[0.06] hover:border-white/[0.11]'
+                  : 'bg-[#F8FAFD] border border-black/[0.06] hover:border-black/[0.11]'
               }`}
             >
               <WordGoalVialSvg
@@ -406,6 +472,7 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
                 tokens={tokens}
                 darkMode={darkMode}
                 reducedMotion={reducedMotion}
+                isHovered={isStageHovered}
               />
             </div>
 

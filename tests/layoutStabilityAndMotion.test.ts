@@ -226,6 +226,20 @@ test('SmoothCollapse Vertical Blocks: tree expansion, inline create, Gemini foll
     explorerFileTree,
     /<SmoothCollapse\s+open=\{Boolean\(isDir\s*&&\s*isExpanded\s*&&\s*node\.children\)\}>/
   );
+  // Folder chevron & open/closed folder icons switch crisply without transition/SmoothSwap animation
+  assert.doesNotMatch(
+    explorerFileTree,
+    /<SmoothSwap\s+swapKey=\{isExpanded\}/,
+    'Folder open/closed icon must switch instantaneously without SmoothSwap transition'
+  );
+  assert.doesNotMatch(
+    explorerFileTree,
+    /<motion\.span[\s\S]{0,120}rotate:\s*isExpanded\s*\?\s*90\s*:\s*0/,
+    'Folder chevron must switch instantaneously without motion.span rotation transition'
+  );
+  assert.match(explorerFileTree, /data-testid="explorer-folder-chevron"/);
+  assert.match(explorerFileTree, /data-testid="explorer-folder-icon-open"/);
+  assert.match(explorerFileTree, /data-testid="explorer-folder-icon-closed"/);
 
   const explorerPanelContent = readSource('src/components/explorer/ExplorerPanelContent.tsx');
   assert.match(

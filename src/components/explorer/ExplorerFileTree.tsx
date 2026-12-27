@@ -15,7 +15,7 @@ import {
 import { FileNode } from '../../types/editor';
 import { GEMINI_HUB_PATH } from '../../constants/themes';
 import type { ExplorerSlice } from '../../hooks/useAppSlices';
-import { SmoothCollapse, SmoothSwap } from '../MotionPrimitives';
+import { SmoothCollapse } from '../MotionPrimitives';
 
 interface ExplorerFileTreeProps {
   slice: ExplorerSlice;
@@ -213,22 +213,25 @@ export const ExplorerFileTree = React.memo(function ExplorerFileTree({
 
               <div className="relative z-10 flex items-center gap-2 min-w-0 flex-1">
                 {isDir ? (
-                  <motion.span
-                    animate={{ rotate: isExpanded ? 90 : 0 }}
-                    transition={uiSpring}
-                    className="shrink-0"
+                  <span
+                    data-testid="explorer-folder-chevron"
+                    className={`inline-flex shrink-0 ${isExpanded ? 'rotate-90' : ''}`}
                   >
                     <ChevronRight className="w-3.5 h-3.5 text-[var(--text-muted)]" />
-                  </motion.span>
+                  </span>
                 ) : null}
                 {isDir ? (
-                  <SmoothSwap swapKey={isExpanded} className="inline-flex shrink-0">
-                    {isExpanded ? (
-                      <FolderOpen className="w-4 h-4 shrink-0 text-[var(--accent-warning)]" />
-                    ) : (
-                      <Folder className="w-4 h-4 shrink-0 text-[var(--accent-warning)]" />
-                    )}
-                  </SmoothSwap>
+                  isExpanded ? (
+                    <FolderOpen
+                      data-testid="explorer-folder-icon-open"
+                      className="w-4 h-4 shrink-0 text-[var(--accent-warning)]"
+                    />
+                  ) : (
+                    <Folder
+                      data-testid="explorer-folder-icon-closed"
+                      className="w-4 h-4 shrink-0 text-[var(--accent-warning)]"
+                    />
+                  )
                 ) : isHubFile ? (
                   <Sparkles className="w-4 h-4 shrink-0 text-[var(--accent-primary)]" />
                 ) : (

@@ -89,6 +89,18 @@ describe('Non-persistent desktop optical instruments (WordGoalVial & FocusPrismT
     assert.match(vialDialogSrc, /VIAL_FLUID_SPRING_PHYSICS/);
     assert.doesNotMatch(vialDialogSrc, /const\s+springK\s*=/);
     assert.doesNotMatch(vialDialogSrc, /const\s+dampingC\s*=/);
+
+    // Unified interlocked glass cylinder + metal cap collar + bottom cradle (no detached rx=18 glass pill)
+    assert.match(vialSvgSrc, /data-testid="word-goal-vial-glass-body"/);
+    assert.match(vialSvgSrc, /data-testid="word-goal-vial-top-cap"/);
+    assert.match(vialSvgSrc, /data-testid="word-goal-vial-bottom-base"/);
+    assert.doesNotMatch(vialSvgSrc, /rx=\{18\}/);
+
+    // Responsive hover fluid slosh & ripple interaction (mouse enter/move/leave)
+    assert.match(vialDialogSrc, /onMouseEnter=\{handleStageMouseEnter\}/);
+    assert.match(vialDialogSrc, /onMouseMove=\{handleStageMouseMove\}/);
+    assert.match(vialDialogSrc, /onMouseLeave=\{handleStageMouseLeave\}/);
+    assert.match(vialDialogSrc, /data-hovered=\{isStageHovered \? 'true' : 'false'\}/);
   });
 
   it('uses polyhedral optical prism stage, pointer-reactive optics, tactile spring buttons, and background countdown persistence', () => {

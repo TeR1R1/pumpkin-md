@@ -14,6 +14,7 @@ export interface WordGoalVialWaveFrame {
   amplitude: number;
   tilt: number;
   visualFill: number;
+  hoverOffsetX?: number;
 }
 
 export interface VialMilestonePulseItem {
@@ -33,19 +34,22 @@ export interface WordGoalVialSvgProps {
   tokens: VialThemeTokens;
   darkMode: boolean;
   reducedMotion: boolean;
+  isHovered?: boolean;
 }
 
 const SVG_WIDTH = 128;
 const SVG_HEIGHT = 224;
+const TUBE_CX = 56;
+// Straight cylindrical borosilicate tube seated directly inside top collar (y=26..31) & bottom cradle (y=186..192)
 const OUTER_X = 24;
 const OUTER_Y = 26;
 const OUTER_W = 64;
-const OUTER_H = 168;
+const OUTER_H = 166;
 const CHAMBER_X = 30;
-const CHAMBER_Y = 32;
+const CHAMBER_Y = 34;
 const CHAMBER_W = 52;
-const CHAMBER_H = 156;
-const CHAMBER_RX = 13;
+const CHAMBER_H = 152;
+const CHAMBER_RX = 4;
 
 export const WordGoalVialSvg = React.memo(function WordGoalVialSvg({
   fillPercent,
@@ -59,6 +63,7 @@ export const WordGoalVialSvg = React.memo(function WordGoalVialSvg({
   tokens,
   darkMode,
   reducedMotion,
+  isHovered = false,
 }: WordGoalVialSvgProps) {
   const uid = useId().replace(/:/g, '');
   const milestoneMap = useMemo(() => {
@@ -72,6 +77,8 @@ export const WordGoalVialSvg = React.memo(function WordGoalVialSvg({
   const rippleDurationMs = Math.round(VIAL_RIPPLE_BASE_DURATION_MS * animDurationScale);
   const milestonePulseDurationMs = Math.round(560 * animDurationScale);
   const sweepDurationMs = Math.round(920 * animDurationScale);
+  const specularShiftX = reducedMotion ? 0 : (waveFrame.hoverOffsetX ?? 0) * 3.4;
+  const bubbleSpeedScale = isHovered && !reducedMotion ? 0.68 : 1;
 
   const waves = useMemo(
     () =>
@@ -84,7 +91,7 @@ export const WordGoalVialSvg = React.memo(function WordGoalVialSvg({
         phase: reducedMotion ? 0 : waveFrame.phase,
         amplitude: reducedMotion ? 0 : waveFrame.amplitude,
         tilt: reducedMotion ? 0 : waveFrame.tilt,
-        segments: 18,
+        segments: 20,
       }),
     [
       reducedMotion,
@@ -104,6 +111,10 @@ export const WordGoalVialSvg = React.memo(function WordGoalVialSvg({
   const liquidFrontGradId = `vial-liq-front-${uid}`;
   const liquidBackGradId = `vial-liq-back-${uid}`;
   const metalGradId = `vial-metal-${uid}`;
+  const metalCollarGradId = `vial-metal-collar-${uid}`;
+  const glassBodyGradId = `vial-glass-body-${uid}`;
+  const topShadowGradId = `vial-top-shadow-${uid}`;
+  const bottomShadowGradId = `vial-bottom-shadow-${uid}`;
   const fresnelLeftGradId = `vial-fresnel-l-${uid}`;
   const fresnelRightGradId = `vial-fresnel-r-${uid}`;
   const sweepGradId = `vial-sweep-${uid}`;
@@ -118,7 +129,7 @@ export const WordGoalVialSvg = React.memo(function WordGoalVialSvg({
       aria-hidden="true"
     >
       <defs>
-        {/* Inner glass chamber clip */}
+        {/* Inner cylindrical glass chamber clip (seated seamlessly between gasket and glass floor) */}
         <clipPath id={chamberClipId}>
           <rect
             x={CHAMBER_X}
@@ -142,7 +153,7 @@ export const WordGoalVialSvg = React.memo(function WordGoalVialSvg({
         {/* Vertical fluid depth gradient (front layer) */}
         <linearGradient id={liquidFrontGradId} x1="0%" y1="100%" x2="0%" y2="0%">
           <stop offset="0%" stopColor={liquidStart} />
-          <stop offset="72%" stopColor={liquidEnd} />
+          <stop offset="70%" stopColor={liquidEnd} />
           <stop offset="100%" stopColor={liquidEnd} stopOpacity={0.96} />
         </linearGradient>
 
@@ -152,13 +163,55 @@ export const WordGoalVialSvg = React.memo(function WordGoalVialSvg({
           <stop offset="100%" stopColor={liquidEnd} stopOpacity={0.44} />
         </linearGradient>
 
-        {/* Brushed anodized metal gradient (cap & pedestal) */}
+        {/* Cylindrical brushed anodized metal gradient (cap & weighted pedestal) */}
         <linearGradient id={metalGradId} x1="0%" y1="0%" x2="100%" y2="0%">
-          <stop offset="0%" stopColor={tokens.metalStart} />
-          <stop offset="28%" stopColor={tokens.metalMid} />
-          <stop offset="52%" stopColor={tokens.metalStart} />
+          <stop offset="0%" stopColor={tokens.metalEnd} />
+          <stop offset="18%" stopColor={tokens.metalStart} />
+          <stop offset="34%" stopColor={tokens.metalMid} />
+          <stop offset="54%" stopColor={tokens.metalStart} />
           <stop offset="78%" stopColor={tokens.metalMid} />
           <stop offset="100%" stopColor={tokens.metalEnd} />
+        </linearGradient>
+
+        {/* Slightly darker machined collar/cradle ferrule gradient for crisp mechanical step contrast */}
+        <linearGradient id={metalCollarGradId} x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stopColor={tokens.metalEnd} />
+          <stop offset="26%" stopColor={tokens.metalStart} />
+          <stop offset="46%" stopColor={tokens.metalMid} />
+          <stop offset="72%" stopColor={tokens.metalStart} />
+          <stop offset="100%" stopColor={tokens.metalEnd} />
+        </linearGradient>
+
+        {/* Cylindrical borosilicate glass wall ambient shading */}
+        <linearGradient id={glassBodyGradId} x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop
+            offset="0%"
+            stopColor={darkMode ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.52)'}
+          />
+          <stop offset="12%" stopColor={tokens.cavityBg} />
+          <stop offset="88%" stopColor={tokens.cavityBg} />
+          <stop
+            offset="100%"
+            stopColor={darkMode ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.12)'}
+          />
+        </linearGradient>
+
+        {/* Soft recessed contact shadow directly beneath the top metal ferrule */}
+        <linearGradient id={topShadowGradId} x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop
+            offset="0%"
+            stopColor={darkMode ? 'rgba(0,0,0,0.52)' : 'rgba(15,23,42,0.22)'}
+          />
+          <stop offset="100%" stopColor="rgba(0,0,0,0)" />
+        </linearGradient>
+
+        {/* Soft recessed contact shadow directly above the bottom metal cradle */}
+        <linearGradient id={bottomShadowGradId} x1="0%" y1="100%" x2="0%" y2="0%">
+          <stop
+            offset="0%"
+            stopColor={darkMode ? 'rgba(0,0,0,0.44)' : 'rgba(15,23,42,0.18)'}
+          />
+          <stop offset="100%" stopColor="rgba(0,0,0,0)" />
         </linearGradient>
 
         {/* Left Fresnel glass wall specular gradient */}
@@ -190,17 +243,17 @@ export const WordGoalVialSvg = React.memo(function WordGoalVialSvg({
 
       {/* Pedestal ambient contact shadow */}
       <ellipse
-        cx={56}
+        cx={TUBE_CX}
         cy={216}
-        rx={38}
-        ry={4.5}
-        fill={darkMode ? 'rgba(0,0,0,0.48)' : 'rgba(15,23,42,0.14)'}
+        rx={41}
+        ry={4.8}
+        fill={darkMode ? 'rgba(0,0,0,0.52)' : 'rgba(15,23,42,0.16)'}
       />
 
       {/* 100% goal soft radial aura behind tube */}
       {reached && (
         <ellipse
-          cx={56}
+          cx={TUBE_CX}
           cy={112}
           rx={40}
           ry={82}
@@ -208,272 +261,396 @@ export const WordGoalVialSvg = React.memo(function WordGoalVialSvg({
         />
       )}
 
-      {/* Outer borosilicate glass wall (thick-walled shell) */}
-      <rect
-        x={OUTER_X}
-        y={OUTER_Y}
-        width={OUTER_W}
-        height={OUTER_H}
-        rx={18}
-        ry={18}
-        fill={tokens.cavityBg}
-        stroke={tokens.glassBorder}
-        strokeWidth={1.35}
-      />
+      {/* === UNIFIED BOROSILICATE GLASS CYLINDER (seated cleanly inside top collar & bottom cradle) === */}
+      <g data-testid="word-goal-vial-glass-body">
+        {/* Continuous straight-walled outer glass cylinder */}
+        <rect
+          x={OUTER_X}
+          y={OUTER_Y}
+          width={OUTER_W}
+          height={OUTER_H}
+          rx={2}
+          ry={2}
+          fill={`url(#${glassBodyGradId})`}
+          stroke={tokens.glassBorder}
+          strokeWidth={1.25}
+        />
 
-      {/* Inner recessed cavity outline showing real glass wall thickness */}
-      <rect
-        x={CHAMBER_X - 0.5}
-        y={CHAMBER_Y - 0.5}
-        width={CHAMBER_W + 1}
-        height={CHAMBER_H + 1}
-        rx={CHAMBER_RX}
-        ry={CHAMBER_RX}
-        fill="none"
-        stroke={darkMode ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)'}
-        strokeWidth={0.8}
-      />
+        {/* Visible thick borosilicate glass side walls (left & right refractive thickness bands) */}
+        <rect
+          x={OUTER_X + 0.8}
+          y={31}
+          width={CHAMBER_X - OUTER_X - 1.2}
+          height={155}
+          fill={darkMode ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.42)'}
+          pointerEvents="none"
+        />
+        <rect
+          x={CHAMBER_X + CHAMBER_W + 0.4}
+          y={31}
+          width={OUTER_X + OUTER_W - (CHAMBER_X + CHAMBER_W) - 1.2}
+          height={155}
+          fill={darkMode ? 'rgba(255,255,255,0.035)' : 'rgba(15,23,42,0.04)'}
+          pointerEvents="none"
+        />
 
-      {/* Clipped internal liquid, dual waves, micro-bubbles & optical sweep */}
-      <g clipPath={`url(#${chamberClipId})`}>
-        {/* Back counter-phase sine wave layer */}
-        {waves.backPath && (
-          <path
-            data-testid="word-goal-vial-wave-back"
-            d={waves.backPath}
-            fill={`url(#${liquidBackGradId})`}
-          />
-        )}
+        {/* Internal silicone O-ring optical gasket visible through upper glass neck */}
+        <rect
+          x={CHAMBER_X - 1.5}
+          y={30.5}
+          width={CHAMBER_W + 3}
+          height={3.6}
+          rx={1.4}
+          fill={darkMode ? '#14161A' : '#475569'}
+          opacity={darkMode ? 0.92 : 0.72}
+        />
 
-        {/* Front primary sine wave fluid body */}
-        {waves.frontPath && (
-          <path
-            data-testid="word-goal-vial-fill"
-            d={waves.frontPath}
-            fill={`url(#${liquidFrontGradId})`}
-          />
-        )}
+        {/* Inner recessed glass cavity outline showing true wall thickness */}
+        <rect
+          x={CHAMBER_X - 0.5}
+          y={CHAMBER_Y - 0.5}
+          width={CHAMBER_W + 1}
+          height={CHAMBER_H + 1}
+          rx={CHAMBER_RX}
+          ry={CHAMBER_RX}
+          fill="none"
+          stroke={darkMode ? 'rgba(255,255,255,0.10)' : 'rgba(15,23,42,0.10)'}
+          strokeWidth={0.75}
+        />
 
-        {/* Rising micro-bubbles strictly clipped inside the liquid column */}
-        {!reducedMotion && waves.liquidHeight > 14 && (
-          <g clipPath={`url(#${liquidClipId})`}>
-            {VIAL_BUBBLE_SPECS.map((bubble, idx) => {
-              const cx = CHAMBER_X + bubble.xRatio * CHAMBER_W;
-              const cy = CHAMBER_Y + CHAMBER_H - 4;
-              const drift = idx % 2 === 0 ? '2.5px' : '-2.5px';
-              return (
-                <g
-                  key={bubble.id}
-                  className="vial-bubble-rise"
+        {/* Clipped internal liquid, dual waves, micro-bubbles, ripples & glass highlights */}
+        <g clipPath={`url(#${chamberClipId})`}>
+          {/* Back counter-phase sine wave layer */}
+          {waves.backPath && (
+            <path
+              data-testid="word-goal-vial-wave-back"
+              d={waves.backPath}
+              fill={`url(#${liquidBackGradId})`}
+            />
+          )}
+
+          {/* Front primary sine wave fluid body */}
+          {waves.frontPath && (
+            <path
+              data-testid="word-goal-vial-fill"
+              d={waves.frontPath}
+              fill={`url(#${liquidFrontGradId})`}
+            />
+          )}
+
+          {/* Rising micro-bubbles strictly clipped inside the liquid column */}
+          {!reducedMotion && waves.liquidHeight > 14 && (
+            <g clipPath={`url(#${liquidClipId})`}>
+              {VIAL_BUBBLE_SPECS.map((bubble, idx) => {
+                const cx = CHAMBER_X + bubble.xRatio * CHAMBER_W;
+                const cy = CHAMBER_Y + CHAMBER_H - 4;
+                const driftPx = isHovered ? 4.2 : 2.4;
+                const drift = idx % 2 === 0 ? `${driftPx}px` : `${-driftPx}px`;
+                return (
+                  <g
+                    key={bubble.id}
+                    className="vial-bubble-rise"
+                    style={
+                      {
+                        '--bubble-duration': `${(
+                          bubble.durationSec *
+                          animDurationScale *
+                          bubbleSpeedScale
+                        ).toFixed(2)}s`,
+                        '--bubble-delay': `${(bubble.delaySec * animDurationScale).toFixed(2)}s`,
+                        '--bubble-opacity': String(
+                          Math.min(0.88, bubble.opacity + (isHovered ? 0.14 : 0))
+                        ),
+                        '--bubble-drift': drift,
+                      } as React.CSSProperties
+                    }
+                  >
+                    <circle
+                      cx={cx}
+                      cy={cy}
+                      r={bubble.radius}
+                      fill={tokens.meniscusGlow}
+                      fillOpacity={0.3}
+                      stroke={tokens.meniscusGlow}
+                      strokeWidth={0.65}
+                      strokeOpacity={0.78}
+                    />
+                    <circle
+                      cx={cx - bubble.radius * 0.32}
+                      cy={cy - bubble.radius * 0.32}
+                      r={Math.max(0.45, bubble.radius * 0.28)}
+                      fill="#FFFFFF"
+                      fillOpacity={0.88}
+                    />
+                  </g>
+                );
+              })}
+            </g>
+          )}
+
+          {/* Luminous concave meniscus highlight hugging the front sine wave */}
+          {waves.meniscusPath && (
+            <path
+              d={waves.meniscusPath}
+              fill="none"
+              stroke={tokens.meniscusGlow}
+              strokeWidth={isHovered ? 2.25 : 2}
+              strokeLinecap="round"
+              strokeOpacity={isHovered ? 0.95 : 0.88}
+            />
+          )}
+
+          {/* Concurrent non-truncating meniscus ripple pulses during hover or typing */}
+          {!reducedMotion && waves.meniscusPath && ripples.length > 0 && (
+            <g data-testid="word-goal-vial-ripples">
+              {ripples.map((ripple) => (
+                <ellipse
+                  key={`vial-ripple-${ripple.id}`}
+                  cx={CHAMBER_X + CHAMBER_W / 2}
+                  cy={waves.surfaceY}
+                  rx={CHAMBER_W * 0.45}
+                  ry={2.3 * ripple.intensity}
+                  fill="none"
+                  stroke={tokens.meniscusGlow}
+                  strokeWidth={1.5}
+                  className="vial-meniscus-pulse"
                   style={
                     {
-                      '--bubble-duration': `${(bubble.durationSec * animDurationScale).toFixed(2)}s`,
-                      '--bubble-delay': `${(bubble.delaySec * animDurationScale).toFixed(2)}s`,
-                      '--bubble-opacity': String(bubble.opacity),
-                      '--bubble-drift': drift,
+                      '--vial-ripple-duration': `${rippleDurationMs}ms`,
                     } as React.CSSProperties
                   }
-                >
-                  <circle
-                    cx={cx}
-                    cy={cy}
-                    r={bubble.radius}
-                    fill={tokens.meniscusGlow}
-                    fillOpacity={0.28}
-                    stroke={tokens.meniscusGlow}
-                    strokeWidth={0.65}
-                    strokeOpacity={0.75}
-                  />
-                  <circle
-                    cx={cx - bubble.radius * 0.32}
-                    cy={cy - bubble.radius * 0.32}
-                    r={Math.max(0.45, bubble.radius * 0.28)}
-                    fill="#FFFFFF"
-                    fillOpacity={0.85}
-                  />
-                </g>
-              );
-            })}
-          </g>
-        )}
+                />
+              ))}
+            </g>
+          )}
 
-        {/* Luminous concave meniscus highlight hugging the front sine wave */}
-        {waves.meniscusPath && (
-          <path
-            d={waves.meniscusPath}
-            fill="none"
-            stroke={tokens.meniscusGlow}
-            strokeWidth={2}
-            strokeLinecap="round"
-            strokeOpacity={0.88}
-          />
-        )}
+          {/* One-shot 100% completion vertical optical light-sweep */}
+          {!reducedMotion && celebrationKey > 0 && (
+            <rect
+              key={`vial-sweep-${celebrationKey}`}
+              x={CHAMBER_X}
+              y={CHAMBER_Y}
+              width={CHAMBER_W}
+              height={42}
+              fill={`url(#${sweepGradId})`}
+              className="vial-goal-sweep"
+              style={
+                {
+                  '--vial-sweep-duration': `${sweepDurationMs}ms`,
+                } as React.CSSProperties
+              }
+            />
+          )}
 
-        {/* Concurrent non-truncating meniscus ripple pulses during rapid typing */}
-        {!reducedMotion && waves.meniscusPath && ripples.length > 0 && (
-          <g data-testid="word-goal-vial-ripples">
-            {ripples.map((ripple) => (
-              <ellipse
-                key={`vial-ripple-${ripple.id}`}
-                cx={CHAMBER_X + CHAMBER_W / 2}
-                cy={waves.surfaceY}
-                rx={CHAMBER_W * 0.44}
-                ry={2.2 * ripple.intensity}
-                fill="none"
-                stroke={tokens.meniscusGlow}
-                strokeWidth={1.45}
-                className="vial-meniscus-pulse"
-                style={
-                  {
-                    '--vial-ripple-duration': `${rippleDurationMs}ms`,
-                  } as React.CSSProperties
-                }
-              />
-            ))}
-          </g>
-        )}
-
-        {/* One-shot 100% completion vertical optical light-sweep */}
-        {!reducedMotion && celebrationKey > 0 && (
+          {/* Top & bottom recessed ferrule ambient shadows grounding glass inside metal sockets */}
           <rect
-            key={`vial-sweep-${celebrationKey}`}
             x={CHAMBER_X}
             y={CHAMBER_Y}
             width={CHAMBER_W}
-            height={42}
-            fill={`url(#${sweepGradId})`}
-            className="vial-goal-sweep"
-            style={
-              {
-                '--vial-sweep-duration': `${sweepDurationMs}ms`,
-              } as React.CSSProperties
-            }
+            height={11}
+            fill={`url(#${topShadowGradId})`}
+            pointerEvents="none"
           />
-        )}
+          <rect
+            x={CHAMBER_X}
+            y={CHAMBER_Y + CHAMBER_H - 10}
+            width={CHAMBER_W}
+            height={10}
+            fill={`url(#${bottomShadowGradId})`}
+            pointerEvents="none"
+          />
 
-        {/* Left Fresnel primary cylindrical glass specular streak */}
-        <rect
-          x={CHAMBER_X + 2}
-          y={CHAMBER_Y + 4}
-          width={11}
-          height={CHAMBER_H - 8}
-          rx={5}
-          fill={`url(#${fresnelLeftGradId})`}
-          pointerEvents="none"
-        />
-        {/* Razor-thin primary glass highlight line */}
+          {/* Left Fresnel primary cylindrical glass specular streak (tracks cursor subtly on hover) */}
+          <rect
+            x={CHAMBER_X + 2 + specularShiftX}
+            y={CHAMBER_Y + 2}
+            width={11}
+            height={CHAMBER_H - 4}
+            rx={4}
+            fill={`url(#${fresnelLeftGradId})`}
+            pointerEvents="none"
+          />
+          {/* Razor-thin primary glass highlight line */}
+          <line
+            x1={CHAMBER_X + 4.8 + specularShiftX}
+            y1={CHAMBER_Y + 5}
+            x2={CHAMBER_X + 4.8 + specularShiftX}
+            y2={CHAMBER_Y + CHAMBER_H - 6}
+            stroke={tokens.specularTop}
+            strokeWidth={1.2}
+            strokeLinecap="round"
+            opacity={isHovered ? 0.86 : 0.72}
+          />
+
+          {/* Right counter-refraction Fresnel edge highlight */}
+          <rect
+            x={CHAMBER_X + CHAMBER_W - 8 + specularShiftX * 0.45}
+            y={CHAMBER_Y + 4}
+            width={6}
+            height={CHAMBER_H - 8}
+            rx={3}
+            fill={`url(#${fresnelRightGradId})`}
+            pointerEvents="none"
+          />
+
+          {/* Bottom glass floor refractive bounce */}
+          <path
+            d={`M ${CHAMBER_X + 6} ${CHAMBER_Y + CHAMBER_H - 2.5} Q ${CHAMBER_X + CHAMBER_W / 2} ${CHAMBER_Y + CHAMBER_H + 1} ${CHAMBER_X + CHAMBER_W - 6} ${CHAMBER_Y + CHAMBER_H - 2.5}`}
+            fill="none"
+            stroke={tokens.rimReflect}
+            strokeWidth={1.5}
+            strokeLinecap="round"
+          />
+        </g>
+
+        {/* Continuous outer vertical glass specular edge lines bridging collar to cradle */}
         <line
-          x1={CHAMBER_X + 4.5}
-          y1={CHAMBER_Y + 10}
-          x2={CHAMBER_X + 4.5}
-          y2={CHAMBER_Y + CHAMBER_H - 12}
+          x1={OUTER_X + 2.2}
+          y1={31.5}
+          x2={OUTER_X + 2.2}
+          y2={185.5}
           stroke={tokens.specularTop}
-          strokeWidth={1.2}
-          strokeLinecap="round"
-          opacity={0.72}
-        />
-
-        {/* Right counter-refraction Fresnel edge highlight */}
-        <rect
-          x={CHAMBER_X + CHAMBER_W - 8}
-          y={CHAMBER_Y + 6}
-          width={6}
-          height={CHAMBER_H - 12}
-          rx={3}
-          fill={`url(#${fresnelRightGradId})`}
+          strokeWidth={0.95}
+          opacity={0.55}
           pointerEvents="none"
         />
-
-        {/* Bottom curved glass rim bounce */}
-        <path
-          d={`M ${CHAMBER_X + 8} ${CHAMBER_Y + CHAMBER_H - 3.5} Q ${CHAMBER_X + CHAMBER_W / 2} ${CHAMBER_Y + CHAMBER_H + 1.5} ${CHAMBER_X + CHAMBER_W - 8} ${CHAMBER_Y + CHAMBER_H - 3.5}`}
-          fill="none"
-          stroke={tokens.rimReflect}
-          strokeWidth={1.6}
-          strokeLinecap="round"
+        <line
+          x1={OUTER_X + OUTER_W - 2.2}
+          y1={31.5}
+          x2={OUTER_X + OUTER_W - 2.2}
+          y2={185.5}
+          stroke={tokens.fresnelRight}
+          strokeWidth={0.85}
+          opacity={0.55}
+          pointerEvents="none"
         />
       </g>
 
-      {/* Brushed Anodized Metal Top Cap & Collar */}
-      <g>
-        {/* Rubber optical seal gasket */}
-        <rect
-          x={27}
-          y={23}
-          width={58}
-          height={4.5}
-          rx={2}
-          fill={darkMode ? '#141518' : '#64748B'}
-          opacity={0.78}
+      {/* === INTEGRATED TOP MACHINED METAL CAP & RETAINING COLLAR SLEEVE === */}
+      <g data-testid="word-goal-vial-top-cap">
+        {/* Beveled top crown */}
+        <path
+          d="M 27 11.5 L 30 7.5 Q 56 6.2 82 7.5 L 85 11.5 Z"
+          fill={`url(#${metalGradId})`}
+          stroke={tokens.glassBorder}
+          strokeWidth={0.85}
+          strokeLinejoin="round"
         />
-        {/* Main anodized cap body */}
+        {/* Knurled anodized cap cylinder */}
         <rect
-          x={21}
-          y={8}
-          width={70}
-          height={16}
-          rx={5}
+          x={22}
+          y={11}
+          width={68}
+          height={13.5}
+          rx={2.5}
           fill={`url(#${metalGradId})`}
           stroke={tokens.glassBorder}
           strokeWidth={0.9}
         />
         {/* Top chamfer specular highlight */}
         <line
-          x1={26}
-          y1={10.2}
-          x2={86}
-          y2={10.2}
+          x1={27}
+          y1={12.6}
+          x2={85}
+          y2={12.6}
           stroke={tokens.specularTop}
           strokeWidth={1}
           strokeLinecap="round"
-          opacity={0.7}
+          opacity={0.72}
         />
         {/* Machined knurling vertical grooves */}
         {[29, 34, 39, 44, 68, 73, 78, 83].map((gx) => (
           <line
             key={gx}
             x1={gx}
-            y1={12.5}
+            y1={14.2}
             x2={gx}
-            y2={21}
-            stroke={darkMode ? 'rgba(0,0,0,0.34)' : 'rgba(15,23,42,0.18)'}
-            strokeWidth={0.9}
+            y2={22.2}
+            stroke={darkMode ? 'rgba(0,0,0,0.36)' : 'rgba(15,23,42,0.20)'}
+            strokeWidth={0.95}
             strokeLinecap="round"
           />
         ))}
+        {/* Retaining ferrule collar sleeve overlapping glass top (y=24..31) — zero gap */}
+        <path
+          d="M 20.5 24 L 91.5 24 L 91.5 29 Q 91.5 31 89.2 31 L 22.8 31 Q 20.5 31 20.5 29 Z"
+          fill={`url(#${metalCollarGradId})`}
+          stroke={tokens.glassBorder}
+          strokeWidth={0.9}
+        />
+        {/* Collar lip specular hairline */}
+        <line
+          x1={23}
+          y1={25.5}
+          x2={89}
+          y2={25.5}
+          stroke={tokens.specularTop}
+          strokeWidth={0.9}
+          strokeLinecap="round"
+          opacity={0.62}
+        />
       </g>
 
-      {/* Brushed Anodized Metal Weighted Base Pedestal */}
-      <g>
+      {/* === INTEGRATED BOTTOM WEIGHTED METAL CRADLE SOCKET & PEDESTAL === */}
+      <g data-testid="word-goal-vial-bottom-base">
+        {/* Inner dark cushion seal rim where glass cylinder seats into cradle */}
+        <rect
+          x={22.5}
+          y={184.5}
+          width={67}
+          height={3}
+          rx={1.2}
+          fill={darkMode ? '#14161A' : '#475569'}
+          opacity={darkMode ? 0.92 : 0.72}
+        />
+        {/* Upper retaining bezel cup embracing the glass base (y=186..195) — zero gap */}
         <path
-          d="M 22 192 L 90 192 L 96 208 Q 96 213 90 213 L 22 213 Q 16 213 16 208 Z"
+          d="M 22.8 186 L 89.2 186 Q 91.5 186 91.5 188.2 L 91.5 194.5 L 20.5 194.5 L 20.5 188.2 Q 20.5 186 22.8 186 Z"
+          fill={`url(#${metalCollarGradId})`}
+          stroke={tokens.glassBorder}
+          strokeWidth={0.9}
+        />
+        {/* Retaining cup upper bezel specular rim */}
+        <line
+          x1={24}
+          y1={187.8}
+          x2={88}
+          y2={187.8}
+          stroke={tokens.specularTop}
+          strokeWidth={1}
+          strokeLinecap="round"
+          opacity={0.72}
+        />
+        {/* Flared weighted pedestal foot */}
+        <path
+          d="M 21 194.5 L 91 194.5 L 96 208.5 Q 96.5 213 91 213 L 21 213 Q 15.5 213 16 208.5 Z"
           fill={`url(#${metalGradId})`}
           stroke={tokens.glassBorder}
           strokeWidth={0.9}
         />
-        {/* Upper pedestal bezel specular hairline */}
+        {/* Subtle machined waist groove */}
         <line
-          x1={25}
-          y1={194.2}
-          x2={87}
-          y2={194.2}
-          stroke={tokens.specularTop}
+          x1={20.5}
+          y1={204.5}
+          x2={91.5}
+          y2={204.5}
+          stroke={darkMode ? 'rgba(0,0,0,0.38)' : 'rgba(15,23,42,0.18)'}
           strokeWidth={1}
-          strokeLinecap="round"
-          opacity={0.68}
         />
-        {/* Subtle brushed horizontal groove */}
+        {/* Pedestal lower chamfer specular reflection */}
         <line
           x1={21}
-          y1={205}
+          y1={206}
           x2={91}
-          y2={205}
-          stroke={darkMode ? 'rgba(0,0,0,0.36)' : 'rgba(15,23,42,0.16)'}
-          strokeWidth={1}
+          y2={206}
+          stroke={tokens.specularTop}
+          strokeWidth={0.85}
+          strokeLinecap="round"
+          opacity={0.42}
         />
       </g>
 
-      {/* Etched Micrometer Graduation Ticks & Major Scale Numerals */}
+      {/* === ETCHED MICROMETER GRADUATION TICKS & MAJOR SCALE NUMERALS === */}
       <g>
         {VIAL_GRADUATION_TICKS.map((tick) => {
           const y = CHAMBER_Y + CHAMBER_H - (tick.percent / 100) * CHAMBER_H;
