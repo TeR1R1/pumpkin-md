@@ -502,4 +502,11 @@ export class LocalFsWorkspaceProvider implements WorkspaceProvider {
     const { blob, filename } = await buildWorkspaceZipBlob(this, targetPath);
     return { blob, filename };
   }
+
+  dispose(): void {
+    for (const entry of this.assetUrlCache.values()) {
+      URL.revokeObjectURL(entry.url);
+    }
+    this.assetUrlCache.clear();
+  }
 }

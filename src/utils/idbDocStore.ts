@@ -170,17 +170,24 @@ export async function removeIdbDocCache(path: string, workspaceId?: string): Pro
 }
 
 export async function listAllIdbDocCache(workspaceId?: string): Promise<IdbDocCacheRecord[]> {
-  const res = await runStoreRequest<IdbDocCacheRecord[]>(
-    STORE_DOC_CACHE,
-    'readonly',
-    (store) => store.getAll()
-  );
-  const all = Array.isArray(res) ? res : [];
   if (!workspaceId || workspaceId === DEFAULT_SERVER_WORKSPACE_ID) {
+    const res = await runStoreRequest<IdbDocCacheRecord[]>(
+      STORE_DOC_CACHE,
+      'readonly',
+      (store) => store.getAll()
+    );
+    const all = Array.isArray(res) ? res : [];
     return all.filter((item) => !item.path.startsWith('ws::'));
   }
   const prefix = `ws::${workspaceId}::`;
-  return all
+  const range = IDBKeyRange.bound(prefix, `${prefix}\uffff`);
+  const res = await runStoreRequest<IdbDocCacheRecord[]>(
+    STORE_DOC_CACHE,
+    'readonly',
+    (store) => store.getAll(range)
+  );
+  const scoped = Array.isArray(res) ? res : [];
+  return scoped
     .filter((item) => item.path.startsWith(prefix))
     .map((item) => ({
       ...item,
@@ -192,28 +199,25 @@ export async function removeIdbDocCachePrefix(
   pathPrefix: string,
   workspaceId?: string
 ): Promise<void> {
-  const res = await runStoreRequest<IdbDocCacheRecord[]>(
-    STORE_DOC_CACHE,
-    'readonly',
-    (store) => store.getAll()
-  );
-  const all = Array.isArray(res) ? res : [];
   const db = await openWorkspaceDb();
   if (!db) return;
   const scopedPrefix = getIdbDocCacheKey(pathPrefix, workspaceId);
-  const targets = all.filter(
-    (item) => item.path === scopedPrefix || item.path.startsWith(`${scopedPrefix}/`)
-  );
-  if (targets.length === 0) return;
   await new Promise<void>((resolve) => {
     try {
       const tx = db.transaction(STORE_DOC_CACHE, 'readwrite');
       const store = tx.objectStore(STORE_DOC_CACHE);
-      for (const t of targets) {
-        store.delete(t.path);
-      }
+      store.delete(scopedPrefix);
+      const range = IDBKeyRange.bound(`${scopedPrefix}/`, `${scopedPrefix}/\uffff`);
+      const cursorReq = store.openKeyCursor(range);
+      cursorReq.onsuccess = () => {
+        const cursor = cursorReq.result;
+        if (!cursor) return;
+        store.delete(cursor.primaryKey);
+        cursor.continue();
+      };
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
     } catch (err) {
       console.warn('[idbDocStore] 批量删除 IndexedDB 文档缓存失败:', { pathPrefix, error: err });
       resolve();
@@ -226,37 +230,58 @@ export async function migrateIdbDocCachePrefix(
   newPath: string,
   workspaceId?: string
 ): Promise<void> {
-  const res = await runStoreRequest<IdbDocCacheRecord[]>(
-    STORE_DOC_CACHE,
-    'readonly',
-    (store) => store.getAll()
-  );
-  const all = Array.isArray(res) ? res : [];
-  const db = await openWorkspaceDb();
-  if (!db) return;
   const scopedOld = getIdbDocCacheKey(oldPath, workspaceId);
   const scopedNew = getIdbDocCacheKey(newPath, workspaceId);
-  const matches = all.filter(
-    (item) => item.path === scopedOld || item.path.startsWith(`${scopedOld}/`)
-  );
-  if (matches.length === 0) return;
+  if (scopedOld === scopedNew) return;
+  const db = await openWorkspaceDb();
+  if (!db) return;
   await new Promise<void>((resolve) => {
     try {
       const tx = db.transaction(STORE_DOC_CACHE, 'readwrite');
       const store = tx.objectStore(STORE_DOC_CACHE);
-      for (const item of matches) {
-        const targetPath =
-          item.path === scopedOld
-            ? scopedNew
-            : `${scopedNew}${item.path.slice(scopedOld.length)}`;
-        store.delete(item.path);
-        store.put({
-          ...item,
-          path: targetPath,
-        });
-      }
+      const matches: IdbDocCacheRecord[] = [];
+
+      const flushMatches = () => {
+        for (const item of matches) {
+          store.delete(item.path);
+        }
+        for (const item of matches) {
+          const targetPath =
+            item.path === scopedOld
+              ? scopedNew
+              : `${scopedNew}${item.path.slice(scopedOld.length)}`;
+          store.put({
+            ...item,
+            path: targetPath,
+          });
+        }
+      };
+
+      const scanChildren = () => {
+        const range = IDBKeyRange.bound(`${scopedOld}/`, `${scopedOld}/\uffff`);
+        const cursorReq = store.openCursor(range);
+        cursorReq.onsuccess = () => {
+          const cursor = cursorReq.result;
+          if (cursor) {
+            matches.push(cursor.value as IdbDocCacheRecord);
+            cursor.continue();
+          } else {
+            flushMatches();
+          }
+        };
+      };
+
+      const exactReq = store.get(scopedOld);
+      exactReq.onsuccess = () => {
+        if (exactReq.result) {
+          matches.push(exactReq.result as IdbDocCacheRecord);
+        }
+        scanChildren();
+      };
+
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
     } catch (err) {
       console.warn('[idbDocStore] 迁移 IndexedDB 文档缓存前缀失败:', {
         oldPath,

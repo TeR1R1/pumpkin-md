@@ -20,7 +20,13 @@ import {
 import {
   StoredVirtualAsset,
   StoredVirtualFile,
+  StoredVirtualWorkspaceMetaInput,
   StoredVirtualWorkspaceRecord,
+  deleteVirtualWorkspacePrefix,
+  putVirtualAsset,
+  putVirtualFile,
+  putVirtualWorkspaceMeta,
+  renameVirtualWorkspaceEntries,
   saveVirtualWorkspaceRecord,
 } from './workspaceStorage';
 import { buildWorkspaceZipBlob } from './zipExport';
@@ -104,9 +110,22 @@ export class LocalIdbWorkspaceProvider implements WorkspaceProvider {
     };
   }
 
-  private async persist(): Promise<void> {
-    this.record.lastOpenedAt = Date.now();
-    await saveVirtualWorkspaceRecord(this.record);
+  private buildMeta(lastOpenedAt: number): StoredVirtualWorkspaceMetaInput {
+    return {
+      id: this.record.id,
+      name: this.record.name,
+      rootPath: this.record.rootPath,
+      folders: [...this.record.folders],
+      lastOpenedAt,
+    };
+  }
+
+  private async runStorageOp(label: string, op: () => Promise<void>): Promise<void> {
+    if (typeof indexedDB === 'undefined') {
+      console.warn(`[LocalIdbWorkspaceProvider] IndexedDB 不可用，仅保留内存态更改 (${label})`);
+      return;
+    }
+    await op();
   }
 
   async listTree(): Promise<WorkspaceTreeResult> {
@@ -195,15 +214,26 @@ export class LocalIdbWorkspaceProvider implements WorkspaceProvider {
     const normalized = normalizeVirtualPath(filePath);
     const now = Date.now();
     const parentPath = normalized.slice(0, normalized.lastIndexOf('/')) || this.record.rootPath;
+    let folderAdded = false;
     if (!this.record.folders.includes(parentPath)) {
       this.record.folders.push(parentPath);
+      folderAdded = true;
     }
-    this.record.files[normalized] = {
+    const nextFile: StoredVirtualFile = {
       content,
       mtimeMs: now,
       size: content.length,
     };
-    await this.persist();
+    this.record.files[normalized] = nextFile;
+    this.record.lastOpenedAt = now;
+    await this.runStorageOp('writeFile', () =>
+      putVirtualFile(
+        this.record.id,
+        normalized,
+        nextFile,
+        folderAdded ? this.buildMeta(now) : undefined
+      )
+    );
     return {
       path: normalized,
       mtimeMs: now,
@@ -214,8 +244,12 @@ export class LocalIdbWorkspaceProvider implements WorkspaceProvider {
   async createFolder(folderPath: string): Promise<void> {
     const normalized = normalizeVirtualPath(folderPath);
     if (!this.record.folders.includes(normalized)) {
+      const now = Date.now();
       this.record.folders.push(normalized);
-      await this.persist();
+      this.record.lastOpenedAt = now;
+      await this.runStorageOp('createFolder', () =>
+        putVirtualWorkspaceMeta(this.buildMeta(now))
+      );
     }
   }
 
@@ -234,10 +268,11 @@ export class LocalIdbWorkspaceProvider implements WorkspaceProvider {
       throw new WorkspaceProviderError(`目标「${leaf}」已存在`, 'CONFLICT', 409);
     }
 
+    const now = Date.now();
     const nextFiles: Record<string, StoredVirtualFile> = {};
     for (const [k, v] of Object.entries(this.record.files)) {
       if (k === oldNorm) {
-        nextFiles[newNorm] = { ...v, mtimeMs: Date.now() };
+        nextFiles[newNorm] = { ...v, mtimeMs: now };
       } else if (k.startsWith(`${oldNorm}/`)) {
         nextFiles[`${newNorm}${k.slice(oldNorm.length)}`] = v;
       } else {
@@ -250,7 +285,7 @@ export class LocalIdbWorkspaceProvider implements WorkspaceProvider {
       const nextAssets: Record<string, StoredVirtualAsset> = {};
       for (const [k, v] of Object.entries(this.record.assets)) {
         if (k === oldNorm) {
-          nextAssets[newNorm] = { ...v, mtimeMs: Date.now() };
+          nextAssets[newNorm] = { ...v, mtimeMs: now };
         } else if (k.startsWith(`${oldNorm}/`)) {
           nextAssets[`${newNorm}${k.slice(oldNorm.length)}`] = v;
         } else {
@@ -260,17 +295,39 @@ export class LocalIdbWorkspaceProvider implements WorkspaceProvider {
       this.record.assets = nextAssets;
     }
 
+    const cacheMoves: Array<[string, { url: string; mtimeMs: number; size: number }]> = [];
+    for (const [k, cached] of Array.from(this.assetUrlCache.entries())) {
+      if (k === oldNorm) {
+        this.assetUrlCache.delete(k);
+        cacheMoves.push([newNorm, { ...cached, mtimeMs: now }]);
+      } else if (k.startsWith(`${oldNorm}/`)) {
+        this.assetUrlCache.delete(k);
+        cacheMoves.push([`${newNorm}${k.slice(oldNorm.length)}`, cached]);
+      }
+    }
+    for (const [nextKey, entry] of cacheMoves) {
+      const existing = this.assetUrlCache.get(nextKey);
+      if (existing && existing.url !== entry.url) {
+        URL.revokeObjectURL(existing.url);
+      }
+      this.assetUrlCache.set(nextKey, entry);
+    }
+
     this.record.folders = this.record.folders.map((f) => {
       if (f === oldNorm) return newNorm;
       if (f.startsWith(`${oldNorm}/`)) return `${newNorm}${f.slice(oldNorm.length)}`;
       return f;
     });
+    this.record.lastOpenedAt = now;
 
-    await this.persist();
+    await this.runStorageOp('renameItem', () =>
+      renameVirtualWorkspaceEntries(this.record.id, oldNorm, newNorm, this.buildMeta(now), now)
+    );
   }
 
   async deleteItem(targetPath: string): Promise<void> {
     const norm = normalizeVirtualPath(targetPath);
+    const now = Date.now();
     for (const k of Object.keys(this.record.files)) {
       if (k === norm || k.startsWith(`${norm}/`)) {
         delete this.record.files[k];
@@ -280,18 +337,22 @@ export class LocalIdbWorkspaceProvider implements WorkspaceProvider {
       for (const k of Object.keys(this.record.assets)) {
         if (k === norm || k.startsWith(`${norm}/`)) {
           delete this.record.assets[k];
-          const cached = this.assetUrlCache.get(k);
-          if (cached) {
-            URL.revokeObjectURL(cached.url);
-            this.assetUrlCache.delete(k);
-          }
         }
+      }
+    }
+    for (const [k, cached] of Array.from(this.assetUrlCache.entries())) {
+      if (k === norm || k.startsWith(`${norm}/`)) {
+        URL.revokeObjectURL(cached.url);
+        this.assetUrlCache.delete(k);
       }
     }
     this.record.folders = this.record.folders.filter(
       (f) => f !== norm && !f.startsWith(`${norm}/`)
     );
-    await this.persist();
+    this.record.lastOpenedAt = now;
+    await this.runStorageOp('deleteItem', () =>
+      deleteVirtualWorkspacePrefix(this.record.id, norm, this.buildMeta(now))
+    );
   }
 
   async writeBinaryAsset(
@@ -325,18 +386,29 @@ export class LocalIdbWorkspaceProvider implements WorkspaceProvider {
     const now = Date.now();
 
     const parentPath = finalPath.slice(0, finalPath.lastIndexOf('/')) || this.record.rootPath;
+    let folderAdded = false;
     if (!this.record.folders.includes(parentPath)) {
       this.record.folders.push(parentPath);
+      folderAdded = true;
     }
 
-    assets[finalPath] = {
+    const nextAsset: StoredVirtualAsset = {
       blob,
       mimeType,
       mtimeMs: now,
       size: blob.size,
     };
+    assets[finalPath] = nextAsset;
+    this.record.lastOpenedAt = now;
 
-    await this.persist();
+    await this.runStorageOp('writeBinaryAsset', () =>
+      putVirtualAsset(
+        this.record.id,
+        finalPath,
+        nextAsset,
+        folderAdded ? this.buildMeta(now) : undefined
+      )
+    );
 
     const prev = this.assetUrlCache.get(finalPath);
     if (prev) URL.revokeObjectURL(prev.url);
@@ -398,5 +470,12 @@ export class LocalIdbWorkspaceProvider implements WorkspaceProvider {
   async exportArchive(targetPath?: string): Promise<{ blob: Blob; filename: string }> {
     const { blob, filename } = await buildWorkspaceZipBlob(this, targetPath);
     return { blob, filename };
+  }
+
+  dispose(): void {
+    for (const entry of this.assetUrlCache.values()) {
+      URL.revokeObjectURL(entry.url);
+    }
+    this.assetUrlCache.clear();
   }
 }

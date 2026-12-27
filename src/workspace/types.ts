@@ -136,6 +136,7 @@ export interface WorkspaceProvider {
   appendFile?(filePath: string, snippet: string): Promise<void>;
   subscribeChanges(handler: (event: WorkspaceChangeEvent) => void): () => void;
   exportArchive(targetPath?: string): Promise<{ blob: Blob; filename: string }>;
+  dispose?(): void;
 }
 
 export const SERVER_WORKSPACE_DESCRIPTOR: WorkspaceDescriptor = {
