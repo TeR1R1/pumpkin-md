@@ -17,6 +17,8 @@ import {
   Focus,
   Cloud,
   FlaskConical,
+  FileCode2,
+  Printer,
 } from 'lucide-react';
 import type { CommandPaletteSlice } from '../../hooks/useAppSlices';
 import { useFocusPrismSummary } from '../../stores/focusPrismStore';
@@ -84,6 +86,8 @@ export type BuildCommandItemsParams = Pick<
   | 'setFindOpen'
   | 'setShortcutsOpen'
   | 'setIsGeminiHubMode'
+  | 'exportDocumentAsHtml'
+  | 'printDocument'
   | 'showToast'
 > & {
   closePalette: (restoreFocus?: boolean) => void;
@@ -127,6 +131,8 @@ export function buildCommandItems({
   setFindOpen,
   setShortcutsOpen,
   setIsGeminiHubMode,
+  exportDocumentAsHtml,
+  printDocument,
   showToast,
 }: BuildCommandItemsParams): CommandItem[] {
   const items: CommandItem[] = [
@@ -390,6 +396,28 @@ export function buildCommandItems({
       run: () => {
         closePalette(false);
         setFindOpen(true);
+      },
+    },
+    {
+      id: 'export-single-html',
+      title: '导出当前文档为独立 HTML',
+      subtitle: '生成离线自包含单文件 .html（保留当前色盘、字体、代码高亮与公式）',
+      keywords: '导出 html 独立 单文件 离线 分享 export single html standalone',
+      icon: <FileCode2 className="w-4 h-4" />,
+      run: () => {
+        closePalette(true);
+        void exportDocumentAsHtml();
+      },
+    },
+    {
+      id: 'print-current-doc',
+      title: '打印当前文档 / 导出 PDF',
+      subtitle: '以出版级 A4 纸面排版打印全文或另存为 PDF（自动隐藏界面控件）',
+      keywords: '打印 导出 pdf 纸面 排版 print export pdf',
+      icon: <Printer className="w-4 h-4" />,
+      run: () => {
+        closePalette(true);
+        void printDocument();
       },
     },
     {

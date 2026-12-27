@@ -942,6 +942,103 @@
   appearance: textfield;
 }
 
+/* ============================================================================
+   Publication-Grade Print Typography & Full-Document Print Container
+   - On screen, .print-document-root stays hidden and zero-cost.
+   - During @media print, unlocks root viewport clipping, hides all UI chrome
+     (.print-hide), enforces A4 page geometry, light-paper high contrast, and
+     orphan/widow & block pagination guards.
+   ============================================================================ */
+.print-document-root {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4;
+    margin: 18mm 16mm;
+  }
+
+  html,
+  body,
+  #root {
+    height: auto !important;
+    width: auto !important;
+    overflow: visible !important;
+    background: #FFFFFF !important;
+    color: #1F1F1F !important;
+  }
+
+  .app-theme-root {
+    height: auto !important;
+    width: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    display: block !important;
+    background: #FFFFFF !important;
+    color: #1F1F1F !important;
+  }
+
+  .print-hide {
+    display: none !important;
+  }
+
+  .print-document-root {
+    display: block !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #FFFFFF !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .print-document-article {
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow-wrap: break-word;
+  }
+
+  /* Keep headings attached to following content */
+  .print-document-root h1,
+  .print-document-root h2,
+  .print-document-root h3,
+  .print-document-root h4,
+  .print-document-root h5,
+  .print-document-root h6,
+  .print-document-root [data-rmd-line] {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  /* Prevent code blocks, tables, Callouts, blockquotes, math blocks, and figures from splitting across pages */
+  .print-document-root pre,
+  .print-document-root table,
+  .print-document-root blockquote,
+  .print-document-root figure,
+  .print-document-root [data-callout-type],
+  .print-document-root [data-katex-block="true"],
+  .print-document-root .border-l-\[3px\] {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .print-document-root pre {
+    white-space: pre-wrap !important;
+    word-break: break-word !important;
+    overflow-x: visible !important;
+  }
+
+  /* Prevent lonely lines at page top/bottom */
+  .print-document-root p,
+  .print-document-root .print-document-article > div {
+    orphans: 3;
+    widows: 3;
+  }
+}
+
+
 
 
 

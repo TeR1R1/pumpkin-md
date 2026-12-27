@@ -4,6 +4,7 @@ import {
   Check,
   FlaskConical,
   Link2,
+  Loader2,
   Pin,
   PinOff,
   Minimize2,
@@ -642,20 +643,37 @@ export const FloatingToast = React.memo(function FloatingToast({
   slice: ToastSlice;
 }) {
   const { toastMessage, uiSpring } = slice;
+  const { reducedMotion } = useMotionConfig();
+  const isBusyToast = Boolean(
+    toastMessage && (toastMessage.includes('正在') || toastMessage.endsWith('...'))
+  );
+
   return (
-      <AnimatePresence>
-        {toastMessage && (
-          <motion.div
-            initial={{ opacity: 0, y: 10, scale: 0.95 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 6, scale: 0.95 }}
-            transition={uiSpring}
-            className={`fixed bottom-12 right-6 ${Z_CLASS.toast} px-4 py-2 rounded-full text-xs font-medium flex items-center gap-2 ${SURFACE_VAR_CLASSES.pill} !text-[var(--accent-primary)]`}
-          >
-            <Check className="w-3.5 h-3.5 shrink-0" />
-            <span>{toastMessage}</span>
-          </motion.div>
-        )}
-      </AnimatePresence>
+    <AnimatePresence>
+      {toastMessage && (
+        <motion.div
+          initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 10, scale: 0.95 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.95 }}
+          transition={uiSpring}
+          data-testid="floating-toast"
+          className={`print-hide fixed bottom-12 right-6 ${Z_CLASS.toast} px-4 py-2 rounded-full text-xs font-medium flex items-center gap-2 ${SURFACE_VAR_CLASSES.pill} !text-[var(--accent-primary)]`}
+        >
+          <SmoothSwap swapKey={isBusyToast ? 'busy' : 'done'} className="inline-flex items-center shrink-0">
+            {isBusyToast ? (
+              <Loader2 className={`w-3.5 h-3.5 shrink-0 ${reducedMotion ? '' : 'animate-spin'}`} />
+            ) : (
+              <Check className="w-3.5 h-3.5 shrink-0" />
+            )}
+          </SmoothSwap>
+          <StableLabelSlot
+            activeKey={toastMessage}
+            label={<span>{toastMessage}</span>}
+            reserveLabels={[toastMessage]}
+            align="start"
+          />
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 });

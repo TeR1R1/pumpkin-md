@@ -18,11 +18,12 @@ const katexRenderCache = new Map<string, KatexRenderResult>();
 export async function loadKatex(): Promise<KatexModule> {
   if (loadedKatex) return loadedKatex;
   if (!katexPromise) {
-    katexPromise = Promise.all([
-      import('katex'),
-      import('katex/dist/katex.min.css'),
-    ]).then(([mod]) => {
-      const resolved = (mod as unknown as { default?: KatexModule }).default || mod;
+    const imports: Promise<unknown>[] = [import('katex')];
+    if (typeof document !== 'undefined') {
+      imports.push(import('katex/dist/katex.min.css'));
+    }
+    katexPromise = Promise.all(imports).then(([mod]) => {
+      const resolved = (mod as unknown as { default?: KatexModule }).default || (mod as KatexModule);
       loadedKatex = resolved;
       return resolved;
     });
