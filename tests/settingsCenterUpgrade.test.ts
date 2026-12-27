@@ -16,6 +16,9 @@ import {
   distributeCardsIntoColumns,
   computeCardSearchMatches,
   splitHighlightSegments,
+  groupCardMatchesByCategory,
+  computeSectionScrollTarget,
+  resolveActiveSettingsCategory,
 } from '../src/components/settings/settingsHelpers';
 import type {
   SettingCardDescriptor,
@@ -333,5 +336,90 @@ describe('Settings Center: Architectural & design-system invariants', () => {
     assert.match(workspaceSrc, /<SmoothCollapse open=\{expSentenceFocus\}/);
     assert.match(experimentalSrc, /data-testid="focus-linkage-hint-experimental"/);
     assert.match(experimentalSrc, /<SmoothCollapse open=\{expFocusDimming\}/);
+  });
+
+  it('restores layered card backgrounds and uses anchored smooth-scroll category sections with race-free scroll-spy', () => {
+    const viewSrc = readSrc('src/components/settings/MaximizedSettingsView.tsx');
+
+    // Cards must have visible layered background (not bg-transparent) across dark & light modes
+    assert.doesNotMatch(viewSrc, /data-setting-card-id=\{card\.id\}[\s\S]{0,200}bg-transparent/);
+    assert.match(viewSrc, /bg-white\/\[0\.035\]/);
+    assert.match(viewSrc, /bg-white\/85/);
+
+    // Anchored category sections + smooth container.scrollTo + scroll-spy lock
+    assert.match(viewSrc, /data-settings-section=\{section\.category\}/);
+    assert.match(viewSrc, /container\.scrollTo\(\{/);
+    assert.match(viewSrc, /behavior:\s*useInstant\s*\?\s*'auto'\s*:\s*'smooth'/);
+    assert.match(viewSrc, /scrollSpyLockRef/);
+  });
+
+  it('computes clamped section scroll targets and resolves scroll-spy active categories deterministically', () => {
+    // Target computation via viewport rects (immune to intermediate offsetParent)
+    assert.equal(computeSectionScrollTarget(100, 80, 480, 600, 1800, 16), 484);
+    // Clamps to 0 at top and maxScrollTop at bottom
+    assert.equal(computeSectionScrollTarget(0, 80, 84, 600, 1800, 16), 0);
+    assert.equal(computeSectionScrollTarget(900, 80, 1200, 600, 1800, 16), 1200);
+
+    const sections = [
+      { category: 'typography' as const, top: 20 },
+      { category: 'appearance' as const, top: 420 },
+      { category: 'workspace' as const, top: 960 },
+      { category: 'experimental' as const, top: 1480 },
+    ];
+
+    // At top -> 'all'
+    assert.equal(resolveActiveSettingsCategory(0, 600, 1800, sections), 'all');
+    assert.equal(resolveActiveSettingsCategory(10, 600, 1800, sections), 'all');
+    // Scrolled into typography
+    assert.equal(resolveActiveSettingsCategory(80, 600, 1800, sections), 'typography');
+    // Crossed appearance threshold (360 + 72 = 432 >= 420)
+    assert.equal(resolveActiveSettingsCategory(360, 600, 1800, sections), 'appearance');
+    // Crossed workspace threshold
+    assert.equal(resolveActiveSettingsCategory(910, 600, 1800, sections), 'workspace');
+    // At bottom of scroll container -> last section ('experimental') is reachable
+    assert.equal(resolveActiveSettingsCategory(1200, 600, 1800, sections), 'experimental');
+
+    // Grouping cards by canonical category order
+    const sampleMatches = [
+      {
+        card: {
+          id: 'card:exp',
+          category: 'experimental' as const,
+          title: '实验',
+          subtitle: '',
+          keywords: '',
+          icon: null,
+          accentColor: '',
+          renderCardBody: () => null,
+        },
+        cardLevelMatched: false,
+        matchedItemIds: new Set<string>(),
+        matchCount: 0,
+      },
+      {
+        card: {
+          id: 'card:typo',
+          category: 'typography' as const,
+          title: '排版',
+          subtitle: '',
+          keywords: '',
+          icon: null,
+          accentColor: '',
+          renderCardBody: () => null,
+        },
+        cardLevelMatched: false,
+        matchedItemIds: new Set<string>(),
+        matchCount: 0,
+      },
+    ];
+    const grouped = groupCardMatchesByCategory(sampleMatches, [
+      'typography',
+      'appearance',
+      'experimental',
+    ]);
+    assert.deepEqual(
+      grouped.map((g) => g.category),
+      ['typography', 'experimental']
+    );
   });
 });

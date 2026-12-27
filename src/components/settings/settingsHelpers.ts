@@ -128,3 +128,98 @@ export function splitHighlightSegments(
 
   return segments;
 }
+
+export type SettingsSectionCategoryId = Exclude<SettingsCategoryId, 'all'>;
+
+export interface SettingsCategorySectionGroup {
+  category: SettingsSectionCategoryId;
+  matches: CardSearchMatch[];
+}
+
+/**
+ * Groups card matches into ordered category sections so the Settings Center
+ * can render all sections in a single continuous scrollable canvas and smoothly
+ * scroll between categories without jarring unmount/remount jumps.
+ */
+export function groupCardMatchesByCategory(
+  matches: readonly CardSearchMatch[],
+  categoryOrder: readonly SettingsSectionCategoryId[]
+): SettingsCategorySectionGroup[] {
+  const byCategory = new Map<SettingsSectionCategoryId, CardSearchMatch[]>();
+  for (const cat of categoryOrder) {
+    byCategory.set(cat, []);
+  }
+  for (const match of matches) {
+    const bucket = byCategory.get(match.card.category);
+    if (bucket) {
+      bucket.push(match);
+    } else {
+      byCategory.set(match.card.category, [match]);
+    }
+  }
+
+  const groups: SettingsCategorySectionGroup[] = [];
+  for (const cat of categoryOrder) {
+    const list = byCategory.get(cat);
+    if (list && list.length > 0) {
+      groups.push({ category: cat, matches: list });
+    }
+  }
+  return groups;
+}
+
+/**
+ * Computes the exact clamped scrollTop inside a scroll container for a target
+ * section element using viewport rects (immune to intermediate offsetParent quirks).
+ */
+export function computeSectionScrollTarget(
+  containerScrollTop: number,
+  containerRectTop: number,
+  sectionRectTop: number,
+  containerClientHeight: number,
+  containerScrollHeight: number,
+  topPadding = 16
+): number {
+  const maxScrollTop = Math.max(0, containerScrollHeight - containerClientHeight);
+  const rawTarget = containerScrollTop + (sectionRectTop - containerRectTop) - topPadding;
+  return Math.max(0, Math.min(maxScrollTop, Math.round(rawTarget)));
+}
+
+export interface SettingsSectionOffset {
+  category: SettingsSectionCategoryId;
+  /** Section top offset relative to the scroll container's content origin (scrollTop = 0) */
+  top: number;
+}
+
+/**
+ * Deterministically resolves which sidebar category should be highlighted for
+ * a given scroll position, handling top ('all'), bottom-of-scroll reachability,
+ * and standard threshold crossing cleanly.
+ */
+export function resolveActiveSettingsCategory(
+  scrollTop: number,
+  clientHeight: number,
+  scrollHeight: number,
+  sections: readonly SettingsSectionOffset[],
+  activationOffset = 72
+): SettingsCategoryId {
+  if (sections.length === 0) return 'all';
+  if (scrollTop <= 12) return 'all';
+
+  const maxScrollTop = Math.max(0, scrollHeight - clientHeight);
+  if (maxScrollTop > 0 && scrollTop >= maxScrollTop - 8) {
+    return sections[sections.length - 1].category;
+  }
+
+  const probe = scrollTop + activationOffset;
+  let active: SettingsCategoryId = sections[0].category;
+  for (const sec of sections) {
+    if (sec.top <= probe) {
+      active = sec.category;
+    } else {
+      break;
+    }
+  }
+  return active;
+}
+

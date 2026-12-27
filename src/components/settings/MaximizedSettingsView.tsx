@@ -27,8 +27,14 @@ import {
   isResettableCardId,
 } from './defaultPrefs';
 import {
+  CardSearchMatch,
+  SettingsSectionCategoryId,
+  SettingsSectionOffset,
   computeCardSearchMatches,
+  computeSectionScrollTarget,
   distributeCardsIntoColumns,
+  groupCardMatchesByCategory,
+  resolveActiveSettingsCategory,
 } from './settingsHelpers';
 import { HighlightText } from './HighlightText';
 import { useSettingsRegistry } from './useSettingsRegistry';
@@ -78,9 +84,21 @@ function useResponsiveColumnCount(): number {
   return columnCount;
 }
 
+const SECTION_CATEGORIES = CATEGORY_META.filter(
+  (cat): cat is (typeof CATEGORY_META)[number] & { id: SettingsSectionCategoryId } =>
+    cat.id !== 'all'
+);
+const SECTION_CATEGORY_IDS: readonly SettingsSectionCategoryId[] = SECTION_CATEGORIES.map(
+  (cat) => cat.id
+);
+const CATEGORY_META_MAP = Object.fromEntries(
+  CATEGORY_META.map((cat) => [cat.id, cat])
+) as Record<SettingsCategoryId, (typeof CATEGORY_META)[number]>;
+
 /**
  * Full-Canvas Maximized Settings View ("设置中心")
- * - Borderless tonal layout per pumpkin-md-design-system
+ * - Soft layered setting cards with hairline borders across all 8 built-in themes
+ * - Continuous anchored category sections with smooth container scrolling & race-free scroll-spy
  * - Deterministic CSS Grid column buckets (zero 16px top-offset, zero cross-column jumps)
  * - 100% preference reset (global with matte confirmation modal + per-card header reset)
  * - Item-level search keyword highlighting, narrowing & match count badges
@@ -127,6 +145,15 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
   const [highlightedItemId, setHighlightedItemId] = useState<string | null>(null);
   const highlightTimerRef = useRef<number | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const sectionRefs = useRef<Partial<Record<SettingsSectionCategoryId, HTMLElement | null>>>({});
+  const scrollSpyLockRef = useRef<{
+    targetCategory: SettingsCategoryId;
+    targetTop: number;
+    expiresAt: number;
+  } | null>(null);
+  const scrollSettleTimerRef = useRef<number | null>(null);
+  const scrollRafRef = useRef<number | null>(null);
+  const pendingScrollCategoryRef = useRef<SettingsCategoryId | null>(null);
   const { ctxMenu, openContextMenu, closeContextMenu } = usePinContextMenu();
 
   useEffect(() => {
@@ -138,8 +165,107 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
       if (highlightTimerRef.current !== null) {
         window.clearTimeout(highlightTimerRef.current);
       }
+      if (scrollSettleTimerRef.current !== null) {
+        window.clearTimeout(scrollSettleTimerRef.current);
+      }
+      if (scrollRafRef.current !== null) {
+        window.cancelAnimationFrame(scrollRafRef.current);
+      }
     };
   }, []);
+
+  const clearScrollSpyLock = useCallback(() => {
+    scrollSpyLockRef.current = null;
+    if (scrollSettleTimerRef.current !== null) {
+      window.clearTimeout(scrollSettleTimerRef.current);
+      scrollSettleTimerRef.current = null;
+    }
+  }, []);
+
+  const performSmoothScrollToCategory = useCallback(
+    (category: SettingsCategoryId, instant = false) => {
+      const container = scrollContainerRef.current;
+      if (!container) return;
+
+      let targetTop = 0;
+      if (category !== 'all') {
+        const sectionEl = sectionRefs.current[category];
+        if (!sectionEl) return;
+        const containerRect = container.getBoundingClientRect();
+        const sectionRect = sectionEl.getBoundingClientRect();
+        targetTop = computeSectionScrollTarget(
+          container.scrollTop,
+          containerRect.top,
+          sectionRect.top,
+          container.clientHeight,
+          container.scrollHeight,
+          16
+        );
+      }
+
+      if (scrollSettleTimerRef.current !== null) {
+        window.clearTimeout(scrollSettleTimerRef.current);
+        scrollSettleTimerRef.current = null;
+      }
+
+      const useInstant = instant || reducedMotion;
+      scrollSpyLockRef.current = {
+        targetCategory: category,
+        targetTop,
+        expiresAt: performance.now() + (useInstant ? 120 : 1400),
+      };
+
+      container.scrollTo({
+        top: targetTop,
+        behavior: useInstant ? 'auto' : 'smooth',
+      });
+
+      if (useInstant || Math.abs(container.scrollTop - targetTop) <= 1) {
+        scrollSettleTimerRef.current = window.setTimeout(() => {
+          scrollSpyLockRef.current = null;
+          scrollSettleTimerRef.current = null;
+        }, 80);
+      }
+    },
+    [reducedMotion]
+  );
+
+  const handleSelectCategory = useCallback(
+    (category: SettingsCategoryId) => {
+      setActiveCategory(category);
+      if (searchQuery.trim().length > 0) {
+        pendingScrollCategoryRef.current = category;
+        setSearchQuery('');
+        return;
+      }
+      performSmoothScrollToCategory(category, false);
+    },
+    [searchQuery, performSmoothScrollToCategory]
+  );
+
+  // If a category was clicked while search was active, scroll smoothly once sections remount
+  useEffect(() => {
+    if (searchQuery.trim().length > 0) return;
+    const pending = pendingScrollCategoryRef.current;
+    if (!pending) return;
+    pendingScrollCategoryRef.current = null;
+    const rafId = window.requestAnimationFrame(() => {
+      performSmoothScrollToCategory(pending, false);
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [searchQuery, performSmoothScrollToCategory]);
+
+  // Honor initialSettingsCategory on open
+  useEffect(() => {
+    const initialCat = props.initialSettingsCategory;
+    if (!initialCat || initialCat === 'all') return;
+    setActiveCategory(initialCat);
+    const rafId = window.requestAnimationFrame(() => {
+      performSmoothScrollToCategory(initialCat, true);
+    });
+    return () => window.cancelAnimationFrame(rafId);
+    // Only run on mount or explicit initialSettingsCategory change
+  }, [props.initialSettingsCategory, performSmoothScrollToCategory]);
 
   useEffect(() => {
     if (!resetAllModalOpen) return;
@@ -161,16 +287,42 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
       if (highlightTimerRef.current !== null) {
         window.clearTimeout(highlightTimerRef.current);
       }
+      scrollSpyLockRef.current = {
+        targetCategory: category,
+        targetTop: -1,
+        expiresAt: performance.now() + 900,
+      };
       window.setTimeout(() => {
         const container = scrollContainerRef.current;
         const target = container?.querySelector<HTMLElement>(
           `[data-setting-item-id="${itemId}"]`
         );
-        target?.scrollIntoView({
-          behavior: reducedMotion ? 'auto' : 'smooth',
-          block: 'center',
-        });
-      }, 90);
+        if (container && target) {
+          const containerRect = container.getBoundingClientRect();
+          const targetRect = target.getBoundingClientRect();
+          const centerOffset = Math.max(
+            16,
+            (container.clientHeight - targetRect.height) / 2
+          );
+          const targetTop = computeSectionScrollTarget(
+            container.scrollTop,
+            containerRect.top,
+            targetRect.top,
+            container.clientHeight,
+            container.scrollHeight,
+            centerOffset
+          );
+          scrollSpyLockRef.current = {
+            targetCategory: category,
+            targetTop,
+            expiresAt: performance.now() + 900,
+          };
+          container.scrollTo({
+            top: targetTop,
+            behavior: reducedMotion ? 'auto' : 'smooth',
+          });
+        }
+      }, 60);
       highlightTimerRef.current = window.setTimeout(() => {
         setHighlightedItemId(null);
         highlightTimerRef.current = null;
@@ -226,17 +378,279 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
   };
 
   const trimmedQuery = searchQuery.trim();
+  const isSearching = trimmedQuery.length > 0;
+
+  const allCardMatches = useMemo(
+    () => computeCardSearchMatches(cardsList, itemsMap, 'all', ''),
+    [cardsList, itemsMap]
+  );
+
+  const categorySections = useMemo(
+    () => groupCardMatchesByCategory(allCardMatches, SECTION_CATEGORY_IDS),
+    [allCardMatches]
+  );
 
   const searchMatches = useMemo(
     () =>
-      computeCardSearchMatches(cardsList, itemsMap, activeCategory, searchQuery),
-    [cardsList, itemsMap, activeCategory, searchQuery]
+      isSearching
+        ? computeCardSearchMatches(cardsList, itemsMap, 'all', searchQuery)
+        : allCardMatches,
+    [isSearching, cardsList, itemsMap, searchQuery, allCardMatches]
   );
 
-  const columnBuckets = useMemo(
+  const searchColumnBuckets = useMemo(
     () => distributeCardsIntoColumns(searchMatches, columnCount),
     [searchMatches, columnCount]
   );
+
+  // Race-free scroll-spy synced to the continuous scrollable sections container
+  useEffect(() => {
+    const container = scrollContainerRef.current;
+    if (!container || isSearching) return undefined;
+
+    const updateActiveFromScroll = () => {
+      scrollRafRef.current = null;
+      const lock = scrollSpyLockRef.current;
+      if (lock) {
+        const now = performance.now();
+        if (now >= lock.expiresAt) {
+          scrollSpyLockRef.current = null;
+        } else {
+          if (lock.targetTop >= 0 && Math.abs(container.scrollTop - lock.targetTop) <= 2) {
+            if (scrollSettleTimerRef.current !== null) {
+              window.clearTimeout(scrollSettleTimerRef.current);
+            }
+            scrollSettleTimerRef.current = window.setTimeout(() => {
+              scrollSpyLockRef.current = null;
+              scrollSettleTimerRef.current = null;
+            }, 90);
+          }
+          return;
+        }
+      }
+
+      const containerRect = container.getBoundingClientRect();
+      const offsets: SettingsSectionOffset[] = [];
+      for (const sec of categorySections) {
+        const el = sectionRefs.current[sec.category];
+        if (!el) continue;
+        const rect = el.getBoundingClientRect();
+        offsets.push({
+          category: sec.category,
+          top: container.scrollTop + (rect.top - containerRect.top),
+        });
+      }
+
+      const nextCategory = resolveActiveSettingsCategory(
+        container.scrollTop,
+        container.clientHeight,
+        container.scrollHeight,
+        offsets,
+        72
+      );
+      setActiveCategory((prev) => (prev === nextCategory ? prev : nextCategory));
+    };
+
+    const handleScroll = () => {
+      if (scrollRafRef.current !== null) return;
+      scrollRafRef.current = window.requestAnimationFrame(updateActiveFromScroll);
+    };
+
+    const handleScrollEnd = () => {
+      if (scrollSpyLockRef.current) {
+        clearScrollSpyLock();
+      }
+    };
+
+    const handleManualInterrupt = () => {
+      if (scrollSpyLockRef.current) {
+        clearScrollSpyLock();
+      }
+    };
+
+    container.addEventListener('scroll', handleScroll, { passive: true });
+    container.addEventListener('scrollend', handleScrollEnd, { passive: true });
+    container.addEventListener('wheel', handleManualInterrupt, { passive: true });
+    container.addEventListener('touchstart', handleManualInterrupt, { passive: true });
+    container.addEventListener('pointerdown', handleManualInterrupt, { passive: true });
+
+    return () => {
+      container.removeEventListener('scroll', handleScroll);
+      container.removeEventListener('scrollend', handleScrollEnd);
+      container.removeEventListener('wheel', handleManualInterrupt);
+      container.removeEventListener('touchstart', handleManualInterrupt);
+      container.removeEventListener('pointerdown', handleManualInterrupt);
+      if (scrollRafRef.current !== null) {
+        window.cancelAnimationFrame(scrollRafRef.current);
+        scrollRafRef.current = null;
+      }
+    };
+  }, [isSearching, categorySections, clearScrollSpyLock]);
+
+  const renderSettingCard = (match: CardSearchMatch) => {
+    const { card, cardLevelMatched, matchedItemIds, matchCount } = match;
+    const isCardPinned = pinnedQuickSettingIds.includes(card.id);
+    const canResetCard = Boolean(resetCardPrefs) && isResettableCardId(card.id);
+    const cardModified = canResetCard && isCardModified(card.id, prefs);
+
+    const cardSearchContext: CardRenderSearchContext | undefined = trimmedQuery
+      ? {
+          query: trimmedQuery,
+          cardLevelMatched,
+          matchedItemIds,
+          showAllItems: Boolean(expandedSearchCardIds[card.id]),
+          onToggleShowAllItems: () =>
+            setExpandedSearchCardIds((prev) => ({
+              ...prev,
+              [card.id]: !prev[card.id],
+            })),
+        }
+      : undefined;
+
+    return (
+      <div
+        key={card.id}
+        data-setting-card-id={card.id}
+        onContextMenu={(e) => handleCardContextMenu(e, card)}
+        className={`rounded-2xl px-4 py-4 border transition-colors ${
+          card.isExperimental
+            ? darkMode
+              ? 'bg-[#D7AEFB]/[0.045] border-[#D7AEFB]/[0.12] hover:bg-[#D7AEFB]/[0.075] hover:border-[#D7AEFB]/[0.18]'
+              : 'bg-[#7E22CE]/[0.035] border-[#7E22CE]/[0.10] hover:bg-[#7E22CE]/[0.055] hover:border-[#7E22CE]/[0.15]'
+            : darkMode
+            ? 'bg-white/[0.035] border-white/[0.06] hover:bg-white/[0.055] hover:border-white/[0.10]'
+            : 'bg-white/85 border-black/[0.06] shadow-[0_1px_2px_rgba(15,23,42,0.03)] hover:bg-white hover:border-black/[0.10]'
+        }`}
+      >
+        {/* Card Header */}
+        <div className="flex items-start justify-between gap-2 mb-3.5">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {card.icon}
+              <span className="text-[13px] font-semibold tracking-wide">
+                <HighlightText
+                  text={card.title}
+                  query={trimmedQuery}
+                  darkMode={darkMode}
+                />
+              </span>
+              {card.isExperimental && (
+                <span
+                  className={`inline-flex items-center px-1.5 py-0.5 rounded-full text-[11px] leading-none font-medium ${
+                    darkMode
+                      ? 'bg-[#D7AEFB]/12 text-[#D7AEFB]'
+                      : 'bg-purple-100/80 text-[#7E22CE]'
+                  }`}
+                >
+                  实验性
+                </span>
+              )}
+              <SmoothPresence
+                show={Boolean(trimmedQuery && matchCount > 0)}
+                className="inline-flex"
+              >
+                <span
+                  data-testid={`card-search-match-badge-${card.id}`}
+                  className={`inline-flex items-center px-1.5 py-0.5 rounded-full text-[11px] leading-none font-editorial-mono tabular-nums font-medium ${
+                    darkMode
+                      ? 'bg-[#FDD663]/18 text-[#FDD663]'
+                      : 'bg-[#D3E3FD] text-[#0B57D0]'
+                  }`}
+                >
+                  命中 {matchCount} 项
+                </span>
+              </SmoothPresence>
+              <SmoothPresence show={isCardPinned} className="inline-flex">
+                <span
+                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[11px] leading-none font-medium ${
+                    darkMode
+                      ? 'bg-[#A8C7FA]/15 text-[#A8C7FA]'
+                      : 'bg-[#D3E3FD] text-[#0B57D0]'
+                  }`}
+                >
+                  <Pin className="w-2.5 h-2.5" />
+                  <span>已固定</span>
+                </span>
+              </SmoothPresence>
+            </div>
+            <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
+              <HighlightText
+                text={card.subtitle}
+                query={trimmedQuery}
+                darkMode={darkMode}
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1 shrink-0">
+            {canResetCard && (
+              <button
+                type="button"
+                disabled={!cardModified}
+                data-testid={`card-reset-${card.id}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  resetCardPrefs?.(card.id);
+                  showToast(`已恢复「${card.title}」默认设置`);
+                }}
+                title={
+                  cardModified
+                    ? `恢复「${card.title}」默认设置`
+                    : '当前已是默认设置'
+                }
+                className={`inline-flex items-center gap-1 rounded-full text-[11px] font-medium transition-colors shrink-0 ${
+                  cardModified
+                    ? darkMode
+                      ? 'px-2 py-1 bg-[#FDD663]/14 text-[#FDD663] hover:bg-[#FDD663]/22 cursor-pointer'
+                      : 'px-2 py-1 bg-[#D3E3FD] text-[#0B57D0] hover:bg-[#0B57D0]/20 cursor-pointer'
+                    : darkMode
+                    ? 'p-1.5 text-[var(--text-muted)]/45 cursor-default'
+                    : 'p-1.5 text-[#747775]/45 cursor-default'
+                }`}
+              >
+                <RotateCcw className="w-3 h-3" />
+                {cardModified && <span>恢复默认</span>}
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                togglePinQuickSetting(card.id);
+                showToast(
+                  isCardPinned
+                    ? `已取消固定「${card.title}」`
+                    : `已固定「${card.title}」`
+                );
+              }}
+              title={isCardPinned ? '取消固定卡片' : '固定卡片至快捷设置'}
+              className={`p-1.5 rounded-full text-[11px] transition-colors cursor-pointer shrink-0 ${
+                isCardPinned
+                  ? darkMode
+                    ? 'bg-[#A8C7FA]/20 text-[#A8C7FA]'
+                    : 'bg-[#D3E3FD] text-[#0B57D0]'
+                  : darkMode
+                  ? 'text-[var(--text-muted)] hover:bg-white/[0.08] hover:text-[#E3E3E3]'
+                  : 'text-[#5F6368] hover:bg-black/[0.06] hover:text-[#1F1F1F]'
+              }`}
+            >
+              <SmoothSwap swapKey={isCardPinned} className="inline-flex">
+                {isCardPinned ? (
+                  <PinOff className="w-3.5 h-3.5" />
+                ) : (
+                  <Pin className="w-3.5 h-3.5" />
+                )}
+              </SmoothSwap>
+            </button>
+          </div>
+        </div>
+
+        {/* Card Body */}
+        {card.renderCardBody('maximized', handleItemContextMenu, cardSearchContext)}
+      </div>
+    );
+  };
 
   const handleConfirmResetAll = useCallback(() => {
     resetAllPrefs?.();
@@ -370,7 +784,8 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
                     key={cat.id}
                     type="button"
                     data-testid={`settings-category-${cat.id}`}
-                    onClick={() => setActiveCategory(cat.id)}
+                    data-active={active ? 'true' : 'false'}
+                    onClick={() => handleSelectCategory(cat.id)}
                     className={`relative w-full flex items-center justify-between px-3 py-2 rounded-lg text-left transition-colors cursor-pointer ${
                       active
                         ? darkMode
@@ -421,16 +836,16 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
             </div>
           </aside>
 
-          {/* Right Deterministic Multi-Column Grid */}
-          <div ref={scrollContainerRef} className="flex-1 overflow-y-auto p-5">
-            <AnimatePresence mode="wait" initial={false}>
-              {searchMatches.length === 0 ? (
-                <motion.div
+          {/* Right Continuous Smooth-Scrollable Settings Canvas */}
+          <div
+            ref={scrollContainerRef}
+            data-testid="settings-scroll-container"
+            className="flex-1 overflow-y-auto p-5"
+          >
+            {isSearching ? (
+              searchMatches.length === 0 ? (
+                <div
                   key="settings-empty-state"
-                  initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.98 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -4, scale: 0.98 }}
-                  transition={uiPopoverTransition}
                   className="h-64 flex flex-col items-center justify-center text-center space-y-2"
                 >
                   <Search className="w-6 h-6 text-[var(--text-muted)]/50" />
@@ -441,7 +856,7 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
                     type="button"
                     onClick={() => {
                       setSearchQuery('');
-                      setActiveCategory('all');
+                      handleSelectCategory('all');
                     }}
                     className={`px-3 py-1 rounded-full text-xs cursor-pointer transition-colors ${
                       darkMode
@@ -451,257 +866,79 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
                   >
                     清除筛选
                   </button>
-                </motion.div>
+                </div>
               ) : (
-                <motion.div
-                  key="settings-deterministic-grid"
+                <div
                   data-testid="settings-deterministic-grid"
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={uiPopoverTransition}
-                  className="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-4 items-start"
+                  className="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-4 items-start pb-12"
                 >
-                  {columnBuckets.map((bucket, colIdx) => (
+                  {searchColumnBuckets.map((bucket, colIdx) => (
                     <div
-                      key={`settings-col-${colIdx}`}
+                      key={`settings-search-col-${colIdx}`}
                       data-testid={`settings-grid-column-${colIdx}`}
                       className="flex flex-col gap-4 min-w-0"
                     >
-                      <AnimatePresence initial={false}>
-                        {bucket.map((match, rowIdx) => {
-                          const {
-                            card,
-                            cardLevelMatched,
-                            matchedItemIds,
-                            matchCount,
-                          } = match;
-                          const isCardPinned = pinnedQuickSettingIds.includes(
-                            card.id
-                          );
-                          const canResetCard =
-                            Boolean(resetCardPrefs) &&
-                            isResettableCardId(card.id);
-                          const cardModified =
-                            canResetCard && isCardModified(card.id, prefs);
-                          const globalIndex = rowIdx * columnCount + colIdx;
-                          const staggerDelay = reducedMotion
-                            ? 0
-                            : Math.min(globalIndex, 8) * 0.022;
-
-                          const cardSearchContext:
-                            | CardRenderSearchContext
-                            | undefined = trimmedQuery
-                            ? {
-                                query: trimmedQuery,
-                                cardLevelMatched,
-                                matchedItemIds,
-                                showAllItems: Boolean(
-                                  expandedSearchCardIds[card.id]
-                                ),
-                                onToggleShowAllItems: () =>
-                                  setExpandedSearchCardIds((prev) => ({
-                                    ...prev,
-                                    [card.id]: !prev[card.id],
-                                  })),
-                              }
-                            : undefined;
-
-                          return (
-                            <motion.div
-                              key={card.id}
-                              data-setting-card-id={card.id}
-                              initial={
-                                reducedMotion
-                                  ? { opacity: 0 }
-                                  : { opacity: 0, y: 8, scale: 0.985 }
-                              }
-                              animate={{
-                                opacity: 1,
-                                y: 0,
-                                scale: 1,
-                                transition: reducedMotion
-                                  ? uiPopoverTransition
-                                  : {
-                                      ...uiPopoverTransition,
-                                      delay: staggerDelay,
-                                    },
-                              }}
-                              exit={{
-                                opacity: 0,
-                                y: reducedMotion ? 0 : -4,
-                                scale: reducedMotion ? 1 : 0.985,
-                                transition: reducedMotion
-                                  ? uiPopoverTransition
-                                  : {
-                                      type: 'tween',
-                                      ease: [0.16, 1, 0.3, 1],
-                                      duration: 0.1,
-                                      delay: 0,
-                                    },
-                              }}
-                              onContextMenu={(e) =>
-                                handleCardContextMenu(e, card)
-                              }
-                              className={`rounded-xl px-4 py-4 transition-colors will-change-transform bg-transparent ${
-                                card.isExperimental
-                                  ? darkMode
-                                    ? 'hover:bg-[#D7AEFB]/[0.04]'
-                                    : 'hover:bg-[#7E22CE]/[0.04]'
-                                  : 'hover:bg-[var(--surface-input-subtle)]'
-                              }`}
-                            >
-                              {/* Card Header (Borderless) */}
-                              <div className="flex items-start justify-between gap-2 mb-3.5">
-                                <div className="min-w-0">
-                                  <div className="flex flex-wrap items-center gap-1.5">
-                                    {card.icon}
-                                    <span className="text-[13px] font-semibold tracking-wide">
-                                      <HighlightText
-                                        text={card.title}
-                                        query={trimmedQuery}
-                                        darkMode={darkMode}
-                                      />
-                                    </span>
-                                    {card.isExperimental && (
-                                      <span
-                                        className={`inline-flex items-center px-1.5 py-0.5 rounded-full text-[11px] leading-none font-medium ${
-                                          darkMode
-                                            ? 'bg-[#D7AEFB]/12 text-[#D7AEFB]'
-                                            : 'bg-purple-100/80 text-[#7E22CE]'
-                                        }`}
-                                      >
-                                        实验性
-                                      </span>
-                                    )}
-                                    <SmoothPresence
-                                      show={Boolean(trimmedQuery && matchCount > 0)}
-                                      className="inline-flex"
-                                    >
-                                      <span
-                                        data-testid={`card-search-match-badge-${card.id}`}
-                                        className={`inline-flex items-center px-1.5 py-0.5 rounded-full text-[11px] leading-none font-editorial-mono tabular-nums font-medium ${
-                                          darkMode
-                                            ? 'bg-[#FDD663]/18 text-[#FDD663]'
-                                            : 'bg-[#D3E3FD] text-[#0B57D0]'
-                                        }`}
-                                      >
-                                        命中 {matchCount} 项
-                                      </span>
-                                    </SmoothPresence>
-                                    <SmoothPresence
-                                      show={isCardPinned}
-                                      className="inline-flex"
-                                    >
-                                      <span
-                                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[11px] leading-none font-medium ${
-                                          darkMode
-                                            ? 'bg-[#A8C7FA]/15 text-[#A8C7FA]'
-                                            : 'bg-[#D3E3FD] text-[#0B57D0]'
-                                        }`}
-                                      >
-                                        <Pin className="w-2.5 h-2.5" />
-                                        <span>已固定</span>
-                                      </span>
-                                    </SmoothPresence>
-                                  </div>
-                                  <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                                    <HighlightText
-                                      text={card.subtitle}
-                                      query={trimmedQuery}
-                                      darkMode={darkMode}
-                                    />
-                                  </div>
-                                </div>
-
-                                <div className="flex items-center gap-1 shrink-0">
-                                  {canResetCard && (
-                                    <button
-                                      type="button"
-                                      disabled={!cardModified}
-                                      data-testid={`card-reset-${card.id}`}
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        resetCardPrefs?.(card.id);
-                                        showToast(
-                                          `已恢复「${card.title}」默认设置`
-                                        );
-                                      }}
-                                      title={
-                                        cardModified
-                                          ? `恢复「${card.title}」默认设置`
-                                          : '当前已是默认设置'
-                                      }
-                                      className={`inline-flex items-center gap-1 rounded-full text-[11px] font-medium transition-colors shrink-0 ${
-                                        cardModified
-                                          ? darkMode
-                                            ? 'px-2 py-1 bg-[#FDD663]/14 text-[#FDD663] hover:bg-[#FDD663]/22 cursor-pointer'
-                                            : 'px-2 py-1 bg-[#D3E3FD] text-[#0B57D0] hover:bg-[#0B57D0]/20 cursor-pointer'
-                                          : darkMode
-                                          ? 'p-1.5 text-[var(--text-muted)]/45 cursor-default'
-                                          : 'p-1.5 text-[#747775]/45 cursor-default'
-                                      }`}
-                                    >
-                                      <RotateCcw className="w-3 h-3" />
-                                      {cardModified && <span>恢复默认</span>}
-                                    </button>
-                                  )}
-
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      togglePinQuickSetting(card.id);
-                                      showToast(
-                                        isCardPinned
-                                          ? `已取消固定「${card.title}」`
-                                          : `已固定「${card.title}」`
-                                      );
-                                    }}
-                                    title={
-                                      isCardPinned
-                                        ? '取消固定卡片'
-                                        : '固定卡片至快捷设置'
-                                    }
-                                    className={`p-1.5 rounded-full text-[11px] transition-colors cursor-pointer shrink-0 ${
-                                      isCardPinned
-                                        ? darkMode
-                                          ? 'bg-[#A8C7FA]/20 text-[#A8C7FA]'
-                                          : 'bg-[#D3E3FD] text-[#0B57D0]'
-                                        : darkMode
-                                        ? 'text-[var(--text-muted)] hover:bg-white/[0.08] hover:text-[#E3E3E3]'
-                                        : 'text-[#5F6368] hover:bg-black/[0.06] hover:text-[#1F1F1F]'
-                                    }`}
-                                  >
-                                    <SmoothSwap
-                                      swapKey={isCardPinned}
-                                      className="inline-flex"
-                                    >
-                                      {isCardPinned ? (
-                                        <PinOff className="w-3.5 h-3.5" />
-                                      ) : (
-                                        <Pin className="w-3.5 h-3.5" />
-                                      )}
-                                    </SmoothSwap>
-                                  </button>
-                                </div>
-                              </div>
-
-                              {/* Card Body */}
-                              {card.renderCardBody(
-                                'maximized',
-                                handleItemContextMenu,
-                                cardSearchContext
-                              )}
-                            </motion.div>
-                          );
-                        })}
-                      </AnimatePresence>
+                      {bucket.map((match) => renderSettingCard(match))}
                     </div>
                   ))}
-                </motion.div>
-              )}
-            </AnimatePresence>
+                </div>
+              )
+            ) : (
+              <div
+                data-testid="settings-sections-container"
+                className="space-y-8 pb-28"
+              >
+                {categorySections.map((section) => {
+                  const meta = CATEGORY_META_MAP[section.category];
+                  const SectionIcon = meta.icon;
+                  const sectionBuckets = distributeCardsIntoColumns(
+                    section.matches,
+                    columnCount
+                  );
+
+                  return (
+                    <section
+                      key={section.category}
+                      ref={(el) => {
+                        sectionRefs.current[section.category] = el;
+                      }}
+                      data-settings-section={section.category}
+                      className="scroll-mt-4"
+                    >
+                      <div className="flex items-center justify-between gap-2 mb-3 px-1">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <SectionIcon className={`w-4 h-4 shrink-0 ${meta.accent}`} />
+                          <h2 className="text-xs font-semibold tracking-wide text-[var(--text-primary)]">
+                            {meta.label}
+                          </h2>
+                          <span className="text-[11px] text-[var(--text-muted)]">
+                            {meta.sub}
+                          </span>
+                        </div>
+                        <span className="text-[11px] font-editorial-mono tabular-nums text-[var(--text-muted)]">
+                          {section.matches.length} 组
+                        </span>
+                      </div>
+
+                      <div
+                        data-testid={`settings-section-grid-${section.category}`}
+                        className="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-4 items-start"
+                      >
+                        {sectionBuckets.map((bucket, colIdx) => (
+                          <div
+                            key={`${section.category}-col-${colIdx}`}
+                            data-testid={`settings-grid-column-${colIdx}`}
+                            className="flex flex-col gap-4 min-w-0"
+                          >
+                            {bucket.map((match) => renderSettingCard(match))}
+                          </div>
+                        ))}
+                      </div>
+                    </section>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       </div>
