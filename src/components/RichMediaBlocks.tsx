@@ -3,6 +3,7 @@ import { AnimatePresence, motion, type Transition } from 'motion/react';
 import {
   AlertTriangle,
   ExternalLink,
+  Film,
   ImageOff,
   Maximize2,
   Sigma,
@@ -14,7 +15,9 @@ import {
   type KatexRenderResult,
 } from '../utils/katexLoader';
 import {
+  getUrlExtensionLabel,
   isSafeImageUrl,
+  isUnsupportedVideoUrl,
   resolveRelativeWorkspacePath,
   resolveSafeImageUrl,
   type LineRichPreviewItem,
@@ -243,6 +246,7 @@ export const SafeImagePreview = React.memo(function SafeImagePreview({
         src={resolvedSrc ?? ''}
         alt={alt}
         loading="lazy"
+        decoding="async"
         onError={() => setFailed(true)}
         onClick={(e) => {
           e.stopPropagation();
@@ -271,6 +275,158 @@ export const SafeImagePreview = React.memo(function SafeImagePreview({
             darkMode ? 'text-[var(--text-muted)]' : 'text-[var(--text-muted)]'
           }`}
         >
+          {alt}
+        </span>
+      )}
+    </span>
+  );
+});
+
+export const SafeVideoPreview = React.memo(function SafeVideoPreview({
+  alt,
+  rawUrl,
+  posterUrl,
+  docPath,
+  darkMode = true,
+  compact = false,
+}: {
+  alt: string;
+  rawUrl: string;
+  posterUrl?: string;
+  docPath?: string;
+  darkMode?: boolean;
+  compact?: boolean;
+}) {
+  const [failed, setFailed] = useState(false);
+  const safe = isSafeImageUrl(rawUrl);
+  const unsupportedFormat = safe && isUnsupportedVideoUrl(rawUrl);
+  const relativeVirtualPath = safe && !unsupportedFormat ? resolveRelativeWorkspacePath(rawUrl, docPath) : null;
+  const syncResolvedSrc = safe && !unsupportedFormat ? resolveSafeImageUrl(rawUrl, docPath) : null;
+  const isNonServerRelative =
+    Boolean(relativeVirtualPath) && getActiveAssetWorkspaceKind() !== 'server';
+  const [asyncResolvedSrc, setAsyncResolvedSrc] = useState<string | null>(null);
+
+  const safePoster = posterUrl && isSafeImageUrl(posterUrl) ? posterUrl : undefined;
+  const posterVirtualPath = safePoster ? resolveRelativeWorkspacePath(safePoster, docPath) : null;
+  const syncPosterSrc = safePoster ? resolveSafeImageUrl(safePoster, docPath) : null;
+  const isNonServerPoster =
+    Boolean(posterVirtualPath) && getActiveAssetWorkspaceKind() !== 'server';
+  const [asyncPosterSrc, setAsyncPosterSrc] = useState<string | null>(null);
+
+  useEffect(() => {
+    setFailed(false);
+    if (!isNonServerRelative || !relativeVirtualPath) {
+      setAsyncResolvedSrc(null);
+      return;
+    }
+    let cancelled = false;
+    void resolveWorkspaceAssetUrl(relativeVirtualPath).then((url) => {
+      if (cancelled) return;
+      if (url) {
+        setAsyncResolvedSrc(url);
+      } else {
+        setFailed(true);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [rawUrl, docPath, isNonServerRelative, relativeVirtualPath]);
+
+  useEffect(() => {
+    if (!isNonServerPoster || !posterVirtualPath) {
+      setAsyncPosterSrc(null);
+      return;
+    }
+    let cancelled = false;
+    void resolveWorkspaceAssetUrl(posterVirtualPath).then((url) => {
+      if (!cancelled) setAsyncPosterSrc(url);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [posterUrl, docPath, isNonServerPoster, posterVirtualPath]);
+
+  const resolvedSrc = isNonServerRelative ? asyncResolvedSrc : syncResolvedSrc;
+  const resolvedPoster = isNonServerPoster ? asyncPosterSrc ?? undefined : syncPosterSrc ?? undefined;
+
+  if (!safe || (!unsupportedFormat && !isNonServerRelative && !resolvedSrc)) {
+    return (
+      <span
+        data-unsafe-video-blocked="true"
+        className={`inline-flex items-center gap-1.5 px-2.5 py-1 my-1 rounded-xl text-xs font-editorial-mono border ${
+          darkMode
+            ? 'bg-[#F28B82]/10 border-[#F28B82]/25 text-[#F28B82]'
+            : 'bg-[#C5221F]/8 border-[#C5221F]/20 text-[#C5221F]'
+        }`}
+      >
+        <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+        <span>已拦截不安全视频协议：{alt || rawUrl.slice(0, 40)}</span>
+      </span>
+    );
+  }
+
+  if (unsupportedFormat) {
+    const extLabel = getUrlExtensionLabel(rawUrl) || '该';
+    return (
+      <span
+        data-video-unsupported="true"
+        className={`inline-flex items-center gap-2 px-3 py-2 my-1.5 rounded-2xl text-xs ${SURFACE_VAR_CLASSES.panel}`}
+      >
+        <Film className="w-4 h-4 shrink-0 text-[var(--text-muted)]" />
+        <span className="text-[var(--text-secondary)]">
+          浏览器原生播放器暂不支持 {extLabel} 封装格式，建议转换为 MP4 / WebM：{alt || rawUrl}
+        </span>
+      </span>
+    );
+  }
+
+  if (failed) {
+    const isIdb = getActiveAssetWorkspaceKind() === 'local-idb';
+    return (
+      <span
+        data-video-fallback="true"
+        className={`inline-flex items-center gap-2 px-3 py-2 my-1.5 rounded-2xl text-xs ${SURFACE_VAR_CLASSES.panel}`}
+      >
+        <Film className="w-4 h-4 shrink-0 text-[var(--text-muted)]" />
+        <span className="truncate max-w-[320px] text-[var(--text-secondary)]">
+          {isIdb
+            ? `视频未加载（兼容模式单视频上限 20MB 或文件不存在）：${alt || rawUrl}`
+            : `视频加载失败或编码不受支持：${alt || rawUrl}`}
+        </span>
+      </span>
+    );
+  }
+
+  if (isNonServerRelative && !resolvedSrc) {
+    return (
+      <span
+        className={`inline-flex items-center gap-2 px-3 py-2 my-1.5 rounded-2xl text-xs ${SURFACE_VAR_CLASSES.panel}`}
+      >
+        <Film className="w-4 h-4 shrink-0 text-[var(--text-muted)]" />
+        <span className="text-[var(--text-muted)]">正在加载工作区视频…</span>
+      </span>
+    );
+  }
+
+  return (
+    <span className={`inline-block ${compact ? 'my-1' : 'my-2.5'} max-w-full align-middle`}>
+      <video
+        src={resolvedSrc ?? ''}
+        poster={resolvedPoster}
+        controls
+        playsInline
+        preload="metadata"
+        onError={() => setFailed(true)}
+        onClick={(e) => e.stopPropagation()}
+        onDoubleClick={(e) => e.stopPropagation()}
+        data-safe-video="true"
+        className={`rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] outline-none ${
+          compact ? 'max-h-44 max-w-xs w-full' : 'max-h-[440px] max-w-full w-auto'
+        }`}
+      />
+      {alt && !compact && (
+        <span className="block mt-1.5 text-center text-xs text-[var(--text-muted)]">
           {alt}
         </span>
       )}
@@ -349,6 +505,7 @@ export const ImageLightboxModal = React.memo(function ImageLightboxModal({
               <img
                 src={image.src}
                 alt={image.alt}
+                decoding="async"
                 className="max-w-full max-h-[75vh] object-contain rounded-2xl"
               />
             </div>
@@ -421,6 +578,16 @@ export const EditorRichPreviewDock = React.memo(function EditorRichPreviewDock({
                   darkMode={darkMode}
                   compact
                   onOpenLightbox={onOpenLightbox}
+                />
+              ) : item.kind === 'video' && item.url ? (
+                <SafeVideoPreview
+                  key={`dock-vid-${idx}`}
+                  alt={item.alt || ''}
+                  rawUrl={item.url}
+                  posterUrl={item.poster}
+                  docPath={docPath}
+                  darkMode={darkMode}
+                  compact
                 />
               ) : null
             )}

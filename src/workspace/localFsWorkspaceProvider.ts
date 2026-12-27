@@ -50,10 +50,41 @@ export async function requestDirectoryReadWritePermission(
   }
 }
 
+const MAX_ASSET_URL_CACHE_ENTRIES = 64;
+
 export class LocalFsWorkspaceProvider implements WorkspaceProvider {
   readonly descriptor: WorkspaceDescriptor;
   readonly rootHandle: FsaDirectoryHandle;
   private assetUrlCache = new Map<string, { url: string; mtimeMs: number; size: number }>();
+
+  private setCachedAssetUrl(
+    key: string,
+    entry: { url: string; mtimeMs: number; size: number }
+  ): void {
+    const existing = this.assetUrlCache.get(key);
+    if (existing && existing.url !== entry.url) {
+      URL.revokeObjectURL(existing.url);
+    }
+    this.assetUrlCache.delete(key);
+    this.assetUrlCache.set(key, entry);
+    while (this.assetUrlCache.size > MAX_ASSET_URL_CACHE_ENTRIES) {
+      const oldestKey = this.assetUrlCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      const oldest = this.assetUrlCache.get(oldestKey);
+      if (oldest) URL.revokeObjectURL(oldest.url);
+      this.assetUrlCache.delete(oldestKey);
+    }
+  }
+
+  private invalidateCachedAssetPrefix(targetPath: string): void {
+    const norm = normalizeVirtualPath(targetPath);
+    for (const [key, cached] of Array.from(this.assetUrlCache.entries())) {
+      if (key === norm || key.startsWith(`${norm}/`)) {
+        URL.revokeObjectURL(cached.url);
+        this.assetUrlCache.delete(key);
+      }
+    }
+  }
 
   constructor(handle: FsaDirectoryHandle, workspaceId?: string) {
     const rootName = handle.name || 'Local Folder';
@@ -284,6 +315,7 @@ export class LocalFsWorkspaceProvider implements WorkspaceProvider {
       if (typeof fileHandle.move === 'function') {
         try {
           await fileHandle.move(newParent, newName);
+          this.invalidateCachedAssetPrefix(oldPath);
           return;
         } catch {
           // Fall back to copy-then-delete when native move is unavailable or unsupported
@@ -295,6 +327,7 @@ export class LocalFsWorkspaceProvider implements WorkspaceProvider {
       await writable.write(await srcFile.arrayBuffer());
       await writable.close();
       await oldParent.removeEntry(oldName);
+      this.invalidateCachedAssetPrefix(oldPath);
       return;
     }
 
@@ -303,6 +336,7 @@ export class LocalFsWorkspaceProvider implements WorkspaceProvider {
     if (typeof srcDirHandle.move === 'function') {
       try {
         await srcDirHandle.move(newParent, newName);
+        this.invalidateCachedAssetPrefix(oldPath);
         return;
       } catch {
         // Fall back to recursive copy-then-delete
@@ -311,6 +345,7 @@ export class LocalFsWorkspaceProvider implements WorkspaceProvider {
     const destDirHandle = await newParent.getDirectoryHandle(newName, { create: true });
     await this.copyDirectoryRecursive(srcDirHandle, destDirHandle);
     await oldParent.removeEntry(oldName, { recursive: true });
+    this.invalidateCachedAssetPrefix(oldPath);
   }
 
   async deleteItem(targetPath: string): Promise<void> {
@@ -318,13 +353,7 @@ export class LocalFsWorkspaceProvider implements WorkspaceProvider {
     const segments = this.getRelativeSegments(targetPath);
     const { parent, leafName } = await this.resolveParentDir(segments, false);
     await parent.removeEntry(leafName, { recursive: true });
-    const norm = normalizeVirtualPath(targetPath);
-    for (const [key, cached] of this.assetUrlCache.entries()) {
-      if (key === norm || key.startsWith(`${norm}/`)) {
-        URL.revokeObjectURL(cached.url);
-        this.assetUrlCache.delete(key);
-      }
-    }
+    this.invalidateCachedAssetPrefix(targetPath);
   }
 
   async writeBinaryAsset(
@@ -369,10 +398,8 @@ export class LocalFsWorkspaceProvider implements WorkspaceProvider {
     }
 
     const updatedFile = await fileHandle.getFile();
-    const prev = this.assetUrlCache.get(finalPath);
-    if (prev) URL.revokeObjectURL(prev.url);
     const previewUrl = URL.createObjectURL(updatedFile);
-    this.assetUrlCache.set(finalPath, {
+    this.setCachedAssetUrl(finalPath, {
       url: previewUrl,
       mtimeMs: updatedFile.lastModified || Date.now(),
       size: updatedFile.size,
@@ -481,11 +508,13 @@ export class LocalFsWorkspaceProvider implements WorkspaceProvider {
       const file = await fileHandle.getFile();
       const cached = this.assetUrlCache.get(norm);
       if (cached && cached.mtimeMs === file.lastModified && cached.size === file.size) {
+        // Refresh LRU recency
+        this.assetUrlCache.delete(norm);
+        this.assetUrlCache.set(norm, cached);
         return cached.url;
       }
-      if (cached) URL.revokeObjectURL(cached.url);
       const url = URL.createObjectURL(file);
-      this.assetUrlCache.set(norm, { url, mtimeMs: file.lastModified, size: file.size });
+      this.setCachedAssetUrl(norm, { url, mtimeMs: file.lastModified, size: file.size });
       return url;
     } catch {
       return null;

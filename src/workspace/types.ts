@@ -225,6 +225,8 @@ export const ALLOWED_TEXT_EXTENSIONS = new Set([
 
 export const MAX_LOCAL_TEXT_FILE_BYTES = 10 * 1024 * 1024; // 10 MB safety cap
 export const MAX_ASSET_FILE_BYTES = 7 * 1024 * 1024; // 7 MB binary image safety cap
+export const MAX_IDB_VIDEO_FILE_BYTES = 20 * 1024 * 1024; // 20 MB IndexedDB compatibility mode video cap
+export const MAX_IDB_IMPORT_TOTAL_ASSET_BYTES = 50 * 1024 * 1024; // 50 MB total binary asset cap for IDB folder import
 
 export const ALLOWED_IMAGE_EXTENSIONS = new Set([
   '.png',
@@ -232,8 +234,26 @@ export const ALLOWED_IMAGE_EXTENSIONS = new Set([
   '.jpeg',
   '.gif',
   '.webp',
+  '.avif',
   '.bmp',
   '.ico',
+]);
+
+export const ALLOWED_VIDEO_EXTENSIONS = new Set([
+  '.mp4',
+  '.webm',
+  '.ogg',
+  '.ogv',
+  '.mov',
+  '.m4v',
+]);
+
+export const UNSUPPORTED_VIDEO_EXTENSIONS = new Set([
+  '.mkv',
+  '.avi',
+  '.flv',
+  '.wmv',
+  '.rmvb',
 ]);
 
 const MIME_TO_IMAGE_EXT: Record<string, string> = {
@@ -242,6 +262,7 @@ const MIME_TO_IMAGE_EXT: Record<string, string> = {
   'image/jpg': '.jpg',
   'image/gif': '.gif',
   'image/webp': '.webp',
+  'image/avif': '.avif',
   'image/bmp': '.bmp',
   'image/x-icon': '.ico',
   'image/vnd.microsoft.icon': '.ico',
@@ -253,8 +274,18 @@ const IMAGE_EXT_TO_MIME: Record<string, string> = {
   '.jpeg': 'image/jpeg',
   '.gif': 'image/gif',
   '.webp': 'image/webp',
+  '.avif': 'image/avif',
   '.bmp': 'image/bmp',
   '.ico': 'image/x-icon',
+};
+
+const VIDEO_EXT_TO_MIME: Record<string, string> = {
+  '.mp4': 'video/mp4',
+  '.m4v': 'video/mp4',
+  '.webm': 'video/webm',
+  '.ogg': 'video/ogg',
+  '.ogv': 'video/ogg',
+  '.mov': 'video/quicktime',
 };
 
 export function isSupportedImageFileName(name: string, sizeBytes?: number): boolean {
@@ -268,6 +299,28 @@ export function isSupportedImageFileName(name: string, sizeBytes?: number): bool
   return ALLOWED_IMAGE_EXTENSIONS.has(ext);
 }
 
+export function isSupportedVideoFileName(name: string, maxSizeBytes?: number, sizeBytes?: number): boolean {
+  if (isIgnoredEntryName(name)) return false;
+  if (
+    typeof maxSizeBytes === 'number' &&
+    typeof sizeBytes === 'number' &&
+    sizeBytes > maxSizeBytes
+  ) {
+    return false;
+  }
+  const dotIdx = name.lastIndexOf('.');
+  if (dotIdx <= 0) return false;
+  const ext = name.slice(dotIdx).toLowerCase();
+  return ALLOWED_VIDEO_EXTENSIONS.has(ext);
+}
+
+export function isUnsupportedVideoFileName(name: string): boolean {
+  const dotIdx = name.lastIndexOf('.');
+  if (dotIdx <= 0) return false;
+  const ext = name.slice(dotIdx).toLowerCase();
+  return UNSUPPORTED_VIDEO_EXTENSIONS.has(ext);
+}
+
 export function getImageExtensionForMime(mimeType?: string): string {
   if (!mimeType) return '.png';
   const normalized = mimeType.split(';')[0].trim().toLowerCase();
@@ -278,6 +331,21 @@ export function getMimeTypeForImageExtension(fileNameOrExt: string): string {
   const dotIdx = fileNameOrExt.lastIndexOf('.');
   const ext = (dotIdx >= 0 ? fileNameOrExt.slice(dotIdx) : fileNameOrExt).toLowerCase();
   return IMAGE_EXT_TO_MIME[ext] ?? 'image/png';
+}
+
+export function getMimeTypeForVideoExtension(fileNameOrExt: string): string {
+  const dotIdx = fileNameOrExt.lastIndexOf('.');
+  const ext = (dotIdx >= 0 ? fileNameOrExt.slice(dotIdx) : fileNameOrExt).toLowerCase();
+  return VIDEO_EXT_TO_MIME[ext] ?? 'video/mp4';
+}
+
+export function getMimeTypeForAssetExtension(fileNameOrExt: string): string {
+  const dotIdx = fileNameOrExt.lastIndexOf('.');
+  const ext = (dotIdx >= 0 ? fileNameOrExt.slice(dotIdx) : fileNameOrExt).toLowerCase();
+  if (VIDEO_EXT_TO_MIME[ext]) return VIDEO_EXT_TO_MIME[ext];
+  if (IMAGE_EXT_TO_MIME[ext]) return IMAGE_EXT_TO_MIME[ext];
+  if (ext === '.svg') return 'image/svg+xml';
+  return 'application/octet-stream';
 }
 
 export function buildTimestampedImageFilename(

@@ -1,5 +1,8 @@
 import type { FileNode } from '../types/editor';
 import {
+  MAX_ASSET_FILE_BYTES,
+  MAX_IDB_IMPORT_TOTAL_ASSET_BYTES,
+  MAX_IDB_VIDEO_FILE_BYTES,
   WorkspaceBinaryWriteOptions,
   WorkspaceBinaryWriteResult,
   WorkspaceChangeEvent,
@@ -10,10 +13,11 @@ import {
   WorkspaceProviderError,
   WorkspaceTreeResult,
   appendCollisionSuffix,
-  getMimeTypeForImageExtension,
+  getMimeTypeForAssetExtension,
   isIgnoredEntryName,
   isSupportedImageFileName,
   isSupportedTextFileName,
+  isSupportedVideoFileName,
   normalizeVirtualPath,
   sortFileNodes,
 } from './types';
@@ -39,7 +43,9 @@ export async function createVirtualWorkspaceFromFileList(
   const rootName = firstRel.split('/').filter(Boolean)[0] || `本地目录-${new Date().toISOString().slice(0, 10)}`;
   const rootPath = `/${rootName}`;
   const files: Record<string, StoredVirtualFile> = {};
+  const assets: Record<string, StoredVirtualAsset> = {};
   const folderSet = new Set<string>([rootPath]);
+  let importedAssetBytes = 0;
 
   for (const file of filesArray) {
     const relRaw = (file as File & { webkitRelativePath?: string }).webkitRelativePath || `${rootName}/${file.name}`;
@@ -48,11 +54,36 @@ export async function createVirtualWorkspaceFromFileList(
     // Skip hidden/ignored path segments
     if (segments.some((seg, idx) => idx > 0 && isIgnoredEntryName(seg))) continue;
     const fileName = segments[segments.length - 1];
-    if (!isSupportedTextFileName(fileName, file.size)) continue;
+    const isText = isSupportedTextFileName(fileName, file.size);
+    const isImage = !isText && isSupportedImageFileName(fileName, file.size);
+    const isSmallVideo =
+      !isText &&
+      !isImage &&
+      isSupportedVideoFileName(fileName, MAX_IDB_VIDEO_FILE_BYTES, file.size);
+
+    if (!isText && !isImage && !isSmallVideo) continue;
 
     // Ensure root segment matches rootName
     const normalizedSegments = segments[0] === rootName ? segments : [rootName, ...segments];
     const fullPath = `/${normalizedSegments.join('/')}`;
+
+    if (isImage || isSmallVideo) {
+      if (importedAssetBytes + file.size > MAX_IDB_IMPORT_TOTAL_ASSET_BYTES) {
+        continue;
+      }
+      for (let i = 1; i < normalizedSegments.length; i++) {
+        folderSet.add(`/${normalizedSegments.slice(0, i).join('/')}`);
+      }
+      const mimeType = file.type || getMimeTypeForAssetExtension(fileName);
+      assets[fullPath] = {
+        blob: file,
+        mimeType,
+        mtimeMs: file.lastModified || Date.now(),
+        size: file.size,
+      };
+      importedAssetBytes += file.size;
+      continue;
+    }
 
     // Register ancestor folders
     for (let i = 1; i < normalizedSegments.length; i++) {
@@ -79,18 +110,42 @@ export async function createVirtualWorkspaceFromFileList(
     name: rootName,
     rootPath,
     files,
+    assets,
     folders: Array.from(folderSet),
     lastOpenedAt: Date.now(),
   };
 
-  await saveVirtualWorkspaceRecord(record);
+  if (typeof indexedDB !== 'undefined') {
+    await saveVirtualWorkspaceRecord(record);
+  }
   return record;
 }
+
+const MAX_IDB_ASSET_URL_CACHE_ENTRIES = 64;
 
 export class LocalIdbWorkspaceProvider implements WorkspaceProvider {
   readonly descriptor: WorkspaceDescriptor;
   private record: StoredVirtualWorkspaceRecord;
   private assetUrlCache = new Map<string, { url: string; mtimeMs: number; size: number }>();
+
+  private setCachedAssetUrl(
+    key: string,
+    entry: { url: string; mtimeMs: number; size: number }
+  ): void {
+    const existing = this.assetUrlCache.get(key);
+    if (existing && existing.url !== entry.url) {
+      URL.revokeObjectURL(existing.url);
+    }
+    this.assetUrlCache.delete(key);
+    this.assetUrlCache.set(key, entry);
+    while (this.assetUrlCache.size > MAX_IDB_ASSET_URL_CACHE_ENTRIES) {
+      const oldestKey = this.assetUrlCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      const oldest = this.assetUrlCache.get(oldestKey);
+      if (oldest) URL.revokeObjectURL(oldest.url);
+      this.assetUrlCache.delete(oldestKey);
+    }
+  }
 
   constructor(record: StoredVirtualWorkspaceRecord) {
     this.record = {
@@ -375,7 +430,19 @@ export class LocalIdbWorkspaceProvider implements WorkspaceProvider {
 
     const mimeType =
       options?.mimeType ||
-      (data instanceof Blob && data.type ? data.type : getMimeTypeForImageExtension(finalPath));
+      (data instanceof Blob && data.type ? data.type : getMimeTypeForAssetExtension(finalPath));
+    const byteSize = data instanceof Blob ? data.size : data.byteLength;
+    const fileName = finalPath.split('/').pop() || finalPath;
+    const isVideo = isSupportedVideoFileName(fileName) || mimeType.startsWith('video/');
+    const maxBytes = isVideo ? MAX_IDB_VIDEO_FILE_BYTES : MAX_ASSET_FILE_BYTES;
+    if (byteSize > maxBytes) {
+      const limitMb = Math.round(maxBytes / (1024 * 1024));
+      throw new WorkspaceProviderError(
+        `兼容模式单个${isVideo ? '视频' : '图片'}资源超过 ${limitMb}MB 上限，请改用本地文件夹或服务端工作区`,
+        'IO_ERROR',
+        413
+      );
+    }
     const blob =
       data instanceof Blob
         ? data
@@ -409,10 +476,8 @@ export class LocalIdbWorkspaceProvider implements WorkspaceProvider {
       )
     );
 
-    const prev = this.assetUrlCache.get(finalPath);
-    if (prev) URL.revokeObjectURL(prev.url);
     const previewUrl = URL.createObjectURL(blob);
-    this.assetUrlCache.set(finalPath, { url: previewUrl, mtimeMs: now, size: blob.size });
+    this.setCachedAssetUrl(finalPath, { url: previewUrl, mtimeMs: now, size: blob.size });
 
     return {
       path: finalPath,
@@ -454,11 +519,12 @@ export class LocalIdbWorkspaceProvider implements WorkspaceProvider {
     if (!asset) return null;
     const cached = this.assetUrlCache.get(norm);
     if (cached && cached.mtimeMs === asset.mtimeMs && cached.size === asset.size) {
+      this.assetUrlCache.delete(norm);
+      this.assetUrlCache.set(norm, cached);
       return cached.url;
     }
-    if (cached) URL.revokeObjectURL(cached.url);
     const url = URL.createObjectURL(asset.blob);
-    this.assetUrlCache.set(norm, { url, mtimeMs: asset.mtimeMs, size: asset.size });
+    this.setCachedAssetUrl(norm, { url, mtimeMs: asset.mtimeMs, size: asset.size });
     return url;
   }
 

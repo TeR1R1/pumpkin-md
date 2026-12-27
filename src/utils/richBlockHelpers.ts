@@ -399,12 +399,87 @@ export function resolveSafeImageUrl(rawUrl: string, currentDocPath?: string): st
   return `/api/fs/asset?path=${encodeURIComponent(resolvedPath)}`;
 }
 
+const SUPPORTED_VIDEO_EXT_RE = /\.(?:mp4|webm|ogg|ogv|mov|m4v)$/i;
+const UNSUPPORTED_VIDEO_EXT_RE = /\.(?:mkv|avi|flv|wmv|rmvb)$/i;
+
+function extractUrlPathname(rawUrl: string): string {
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed) return '';
+  const withoutHash = trimmed.split('#')[0] ?? '';
+  const withoutQuery = withoutHash.split('?')[0] ?? '';
+  return withoutQuery;
+}
+
+export function isVideoUrl(rawUrl: string): boolean {
+  const pathname = extractUrlPathname(rawUrl);
+  return SUPPORTED_VIDEO_EXT_RE.test(pathname);
+}
+
+export function isUnsupportedVideoUrl(rawUrl: string): boolean {
+  const pathname = extractUrlPathname(rawUrl);
+  return UNSUPPORTED_VIDEO_EXT_RE.test(pathname);
+}
+
+export function getUrlExtensionLabel(rawUrl: string): string {
+  const pathname = extractUrlPathname(rawUrl);
+  const dotIdx = pathname.lastIndexOf('.');
+  if (dotIdx <= 0) return '';
+  return pathname.slice(dotIdx).toLowerCase();
+}
+
+export interface ParsedHtmlVideoTag {
+  src: string;
+  poster?: string;
+  title?: string;
+}
+
+const HTML_VIDEO_TAG_LINE_RE = /^<video\b([^>]*)>([\s\S]*?)<\/video>$|^<video\b([^>]*)\/?>$/i;
+
+function extractHtmlAttribute(attrs: string, name: string): string | undefined {
+  const re = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'=<>` + '`' + `]+))`, 'i');
+  const match = attrs.match(re);
+  if (!match) return undefined;
+  const val = (match[1] ?? match[2] ?? match[3] ?? '').trim();
+  return val || undefined;
+}
+
+/**
+ * 安全解析单行 HTML `<video>` 标签（支持 `<video src="...">` 与 `<video><source src="..."></video>`），
+ * 仅提取 src / poster / title(或 aria-label) 属性，绝不直接注入原始 HTML。
+ */
+export function parseHtmlVideoTag(line: string): ParsedHtmlVideoTag | null {
+  const trimmed = (line || '').trim();
+  if (!trimmed || trimmed.charCodeAt(0) !== 60 /* < */) return null;
+  const match = trimmed.match(HTML_VIDEO_TAG_LINE_RE);
+  if (!match) return null;
+
+  const videoAttrs = match[1] ?? match[3] ?? '';
+  const innerHtml = match[2] ?? '';
+
+  let src = extractHtmlAttribute(videoAttrs, 'src');
+  if (!src && innerHtml) {
+    const sourceMatch = innerHtml.match(/<source\b([^>]*)\/?>/i);
+    if (sourceMatch) {
+      src = extractHtmlAttribute(sourceMatch[1], 'src');
+    }
+  }
+  if (!src) return null;
+
+  const poster = extractHtmlAttribute(videoAttrs, 'poster');
+  const title =
+    extractHtmlAttribute(videoAttrs, 'title') ??
+    extractHtmlAttribute(videoAttrs, 'aria-label');
+
+  return { src, poster, title };
+}
+
 export interface LineRichPreviewItem {
-  kind: 'math' | 'image';
+  kind: 'math' | 'image' | 'video';
   displayMode?: boolean;
   expr?: string;
   alt?: string;
   url?: string;
+  poster?: string;
 }
 
 export function extractLineRichPreviewItems(
@@ -480,13 +555,26 @@ export function extractLineRichPreviewItems(
     if (expr) items.push({ kind: 'math', displayMode: false, expr });
   }
 
-  // 4. Markdown images ![alt](url)
+  // 4. Markdown images & videos ![alt](url)
   const imgRe = /!\[([^\]\n]*)\]\(([^)\n]+)\)/g;
   while ((m = imgRe.exec(line)) !== null) {
+    const url = m[2].trim();
+    const isVideo = isVideoUrl(url) || isUnsupportedVideoUrl(url);
     items.push({
-      kind: 'image',
-      alt: m[1] || '图片预览',
-      url: m[2].trim(),
+      kind: isVideo ? 'video' : 'image',
+      alt: m[1] || (isVideo ? '视频预览' : '图片预览'),
+      url,
+    });
+  }
+
+  // 5. Standalone single-line HTML <video ...> tag
+  const htmlVideo = parseHtmlVideoTag(trimmed);
+  if (htmlVideo) {
+    items.push({
+      kind: 'video',
+      alt: htmlVideo.title || '视频预览',
+      url: htmlVideo.src,
+      poster: htmlVideo.poster,
     });
   }
 

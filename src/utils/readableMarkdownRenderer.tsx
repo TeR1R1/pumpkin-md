@@ -44,13 +44,17 @@ import {
   CALLOUT_THEMES,
   computeHeadingSections,
   computeHiddenLineSet,
+  isUnsupportedVideoUrl,
+  isVideoUrl,
   parseCalloutHeaderText,
+  parseHtmlVideoTag,
   type CalloutType,
   type HeadingSectionRange,
 } from './richBlockHelpers';
 import {
   LazyMathRenderer,
   SafeImagePreview,
+  SafeVideoPreview,
   type LightboxImageState,
 } from '../components/RichMediaBlocks';
 import { FrontmatterCollapsibleCard } from '../components/FrontmatterCollapsibleCard';
@@ -218,18 +222,32 @@ export function renderRichInlineTokens(
         );
         break;
       }
-      case 'image':
-        parts.push(
-          <SafeImagePreview
-            key={k}
-            alt={token.imageAlt || ''}
-            rawUrl={token.imageUrl || ''}
-            docPath={inlineCtx?.docPath}
-            darkMode={inlineCtx?.darkMode ?? true}
-            onOpenLightbox={inlineCtx?.onImageClick}
-          />
-        );
+      case 'image': {
+        const mediaUrl = token.imageUrl || '';
+        if (isVideoUrl(mediaUrl) || isUnsupportedVideoUrl(mediaUrl)) {
+          parts.push(
+            <SafeVideoPreview
+              key={k}
+              alt={token.imageAlt || ''}
+              rawUrl={mediaUrl}
+              docPath={inlineCtx?.docPath}
+              darkMode={inlineCtx?.darkMode ?? true}
+            />
+          );
+        } else {
+          parts.push(
+            <SafeImagePreview
+              key={k}
+              alt={token.imageAlt || ''}
+              rawUrl={mediaUrl}
+              docPath={inlineCtx?.docPath}
+              darkMode={inlineCtx?.darkMode ?? true}
+              onOpenLightbox={inlineCtx?.onImageClick}
+            />
+          );
+        }
         break;
+      }
       case 'displayMath':
         parts.push(
           <LazyMathRenderer
@@ -1296,6 +1314,27 @@ const MemoizedRichLineBlock = React.memo(
             <div style={{ color: palette.text }} className="flex-1 min-w-0 break-words">
               {renderRichInlineTokens(orderedMatch[4], palette, key, false, inlineCtx)}
             </div>
+          </div>
+        );
+      }
+    }
+
+    // Standalone single-line HTML <video ...> tag (safely parsed without raw HTML injection)
+    if (firstChar === 60) {
+      const htmlVideo = parseHtmlVideoTag(line);
+      if (htmlVideo) {
+        return (
+          <div
+            onDoubleClick={() => onDoubleClickLine?.(startLineNum)}
+            className={`${readableTypography ? 'my-2' : 'my-1'}`}
+          >
+            <SafeVideoPreview
+              alt={htmlVideo.title || ''}
+              rawUrl={htmlVideo.src}
+              posterUrl={htmlVideo.poster}
+              docPath={docPath}
+              darkMode={darkMode}
+            />
           </div>
         );
       }
