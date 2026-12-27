@@ -1140,27 +1140,30 @@ const MemoizedRichLineBlock = React.memo(
               <button
                 type="button"
                 data-heading-collapse-btn={lineIdx}
+                data-heading-fold-trigger="true"
+                aria-expanded={!isCollapsed}
+                aria-label={isCollapsed ? '展开章节' : '折叠章节'}
                 onClick={(e) => {
                   e.stopPropagation();
                   onToggleHeadingCollapse?.(lineIdx);
                 }}
                 title={isCollapsed ? '展开章节' : '折叠章节'}
-                className={`inline-flex items-center justify-center w-5 h-5 rounded-full shrink-0 cursor-pointer transition-[opacity,color,background-color] duration-150 ${
+                className={`md-heading-fold-trigger inline-flex items-center justify-center w-[18px] h-[18px] rounded-full shrink-0 cursor-pointer ${
                   isCollapsed
                     ? darkMode
-                      ? 'opacity-100 bg-[#A8C7FA]/15 text-[#A8C7FA]'
-                      : 'opacity-100 bg-[#D3E3FD] text-[#0B57D0]'
+                      ? 'opacity-100 text-[#A8C7FA] hover:bg-[#A8C7FA]/14'
+                      : 'opacity-100 text-[#0B57D0] hover:bg-[#0B57D0]/10'
                     : headingCollapseHintMode === 'always'
                     ? darkMode
-                      ? 'opacity-100 text-[#8E918F] hover:text-[#E3E3E3] hover:bg-white/[0.08]'
-                      : 'opacity-100 text-[#747775] hover:text-[#1F1F1F] hover:bg-black/[0.06]'
+                      ? 'opacity-100 text-[#8E918F]/80 hover:text-[#E3E3E3] hover:bg-white/[0.06]'
+                      : 'opacity-100 text-[#747775]/85 hover:text-[#1F1F1F] hover:bg-black/[0.05]'
                     : darkMode
-                    ? 'text-[#8E918F] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-white/[0.08]'
-                    : 'text-[#747775] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-black/[0.06]'
+                    ? 'text-[#8E918F]/80 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-[#E3E3E3] hover:bg-white/[0.06]'
+                    : 'text-[#747775]/85 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-[#1F1F1F] hover:bg-black/[0.05]'
                 }`}
               >
                 <ChevronRight
-                  className={`w-3.5 h-3.5 transition-transform duration-150 ${
+                  className={`md-heading-fold-chevron w-3 h-3 transition-transform duration-150 ${
                     isCollapsed ? 'rotate-0' : 'rotate-90'
                   }`}
                 />
@@ -1178,17 +1181,21 @@ const MemoizedRichLineBlock = React.memo(
             {isCollapsed && headingHiddenCount > 0 && (
               <button
                 type="button"
+                data-heading-fold-summary="true"
+                aria-label={`展开已折叠的 ${headingHiddenCount} 行`}
+                title={`点击展开已折叠的 ${headingHiddenCount} 行`}
                 onClick={(e) => {
                   e.stopPropagation();
                   onToggleHeadingCollapse?.(lineIdx);
                 }}
-                className={`ml-1.5 inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-normal font-editorial-mono tabular-nums shrink-0 cursor-pointer transition-colors ${
+                className={`md-heading-fold-summary ml-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] leading-none font-normal font-editorial-mono tabular-nums shrink-0 cursor-pointer ${
                   darkMode
-                    ? 'bg-white/[0.06] text-[#A8C7FA] hover:bg-white/[0.12]'
-                    : 'bg-[#E8F0FE] text-[#0B57D0] hover:bg-[#D3E3FD]'
+                    ? 'bg-white/[0.045] text-[#9AA0A6] hover:bg-[#A8C7FA]/14 hover:text-[#A8C7FA]'
+                    : 'bg-black/[0.04] text-[#5F6368] hover:bg-[#0B57D0]/10 hover:text-[#0B57D0]'
                 }`}
               >
-                已折叠 {headingHiddenCount} 行
+                <span aria-hidden="true" className="tracking-[0.08em] opacity-75">···</span>
+                <span>{headingHiddenCount}</span>
               </button>
             )}
           </div>

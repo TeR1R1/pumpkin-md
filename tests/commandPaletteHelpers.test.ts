@@ -1,5 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import type { FullTextSearchResponse } from '../src/types/editor';
 import type { FlattenedFileItem } from '../src/utils/searchHelpers';
 import { filterCommands } from '../src/components/commandPalette/commandRegistry';
@@ -282,5 +284,43 @@ describe('CommandPalette pure helpers', () => {
     });
     assert.equal(errRes.error, '服务端错误');
     assert.equal(errRes.groups.length, 0);
+  });
+
+  it('locks CommandPalette input geometry for zero layout shift and respects reducedMotion', () => {
+    const paletteSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/CommandPalette.tsx'),
+      'utf-8'
+    );
+
+    // Top-anchored modal with origin-top and reducedMotion-safe entrance/exit
+    assert.match(paletteSrc, /flex items-start justify-center pt-\[11vh\]/);
+    assert.match(paletteSrc, /origin-top w-full max-w-\[640px\] rounded-3xl/);
+    assert.match(paletteSrc, /reducedMotion\s*\?\s*\{\s*opacity:\s*0,\s*scale:\s*1,\s*y:\s*0\s*\}/);
+
+    // Fixed-height input container preserves background in error state and avoids transition-all
+    assert.match(paletteSrc, /data-testid="command-palette-input-box"/);
+    assert.match(paletteSrc, /\bh-11 flex items-center gap-2\.5 px-3\.5 rounded-xl border\b/);
+    assert.doesNotMatch(paletteSrc, /\btransition-all\b/);
+    assert.match(
+      paletteSrc,
+      /darkMode \? 'bg-black\/25' : 'bg-black\/\[0\.03\]'[\s\S]{0,120}mergedSearchResult\.error/
+    );
+
+    // Pre-reserved fixed slots for left icon and right clear button + fixed-height input
+    assert.match(
+      paletteSrc,
+      /<span className="w-4 h-4 shrink-0 inline-flex items-center justify-center">\s*<SmoothSwap/
+    );
+    assert.match(
+      paletteSrc,
+      /flex-1 min-w-0 h-6 leading-6 bg-transparent text-sm outline-none focus-visible:outline-none/
+    );
+    assert.match(
+      paletteSrc,
+      /<span className="w-6 h-6 shrink-0 inline-flex items-center justify-center">\s*<SmoothPresence show=\{Boolean\(query\)\}/
+    );
+
+    // Non-shrinking chrome and stable scrollbar gutter on results list
+    assert.match(paletteSrc, /\[scrollbar-gutter:stable\]/);
   });
 });

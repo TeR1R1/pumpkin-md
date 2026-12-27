@@ -196,7 +196,7 @@ export const CommandPalette = React.memo(function CommandPalette({
         : darkMode ? 'text-[#C4C7C5] hover:bg-white/10' : 'text-[#444746] hover:bg-black/[0.06]'
     }`;
 
-  const { uiScrimTransition } = useMotionConfig();
+  const { uiScrimTransition, reducedMotion } = useMotionConfig();
 
   return (
     <AnimatePresence>
@@ -209,23 +209,23 @@ export const CommandPalette = React.memo(function CommandPalette({
         >
           <motion.div
             role="dialog" aria-modal="true" aria-label="全局命令面板"
-            initial={{ opacity: 0, scale: 0.96, y: -12 }}
+            initial={reducedMotion ? { opacity: 0, scale: 1, y: 0 } : { opacity: 0, scale: 0.96, y: -12 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.96, y: -8 }}
+            exit={reducedMotion ? { opacity: 0, scale: 1, y: 0 } : { opacity: 0, scale: 0.96, y: -8 }}
             transition={uiPopoverTransition}
             onClick={(e) => e.stopPropagation()}
-            className={`w-full max-w-[640px] rounded-3xl overflow-hidden flex flex-col max-h-[72vh] ${getSurfaceClass('panel', darkMode)}`}
+            className={`origin-top w-full max-w-[640px] rounded-3xl overflow-hidden flex flex-col max-h-[72vh] ${getSurfaceClass('panel', darkMode)}`}
           >
             {/* Header: Mode Switcher Capsules + Close */}
-            <div className="flex items-center justify-between gap-3 px-4 pt-3.5 pb-2">
-              <div className={`inline-flex items-center gap-0.5 p-1 rounded-full border ${pillGroupClass}`}>
+            <div className="shrink-0 flex items-center justify-between gap-3 px-4 pt-3.5 pb-2">
+              <div className={`inline-flex items-center gap-0.5 p-1 rounded-full border shrink-0 ${pillGroupClass}`}>
                 {MODE_TABS.map((tab) => {
                   const isActive = commandPaletteMode === tab.id;
                   return (
                     <button
                       key={tab.id} type="button"
                       onClick={() => setCommandPaletteMode(tab.id)}
-                      className={`relative inline-flex items-center gap-1.5 h-7 px-3 rounded-full text-xs font-medium transition-colors cursor-pointer select-none ${
+                      className={`relative inline-flex items-center gap-1.5 h-7 px-3 rounded-full text-xs font-medium whitespace-nowrap transition-colors cursor-pointer select-none ${
                         isActive
                           ? darkMode ? 'text-[#062E6F]' : 'text-[#0B57D0]'
                           : darkMode ? 'text-[#C4C7C5] hover:text-[#E3E3E3]' : 'text-[#444746] hover:text-[#1F1F1F]'
@@ -247,13 +247,13 @@ export const CommandPalette = React.memo(function CommandPalette({
                 })}
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 shrink-0">
                 <SmoothPresence show={commandPaletteMode === 'search'} as="div">
-                  <div className={`inline-flex items-center gap-0.5 p-0.5 rounded-full border ${pillGroupClass}`}>
-                    <button type="button" onClick={() => setSearchCaseSensitive((v) => !v)} title="区分大小写" className={searchToggleClass(searchCaseSensitive)}>
+                  <div className={`inline-flex items-center gap-0.5 p-0.5 rounded-full border whitespace-nowrap ${pillGroupClass}`}>
+                    <button type="button" onClick={() => { setSearchCaseSensitive((v) => !v); inputRef.current?.focus(); }} title="区分大小写" className={searchToggleClass(searchCaseSensitive)}>
                       <CaseSensitive className="w-3.5 h-3.5" /><span>大小写</span>
                     </button>
-                    <button type="button" onClick={() => setSearchUseRegex((v) => !v)} title="启用正则表达式" className={searchToggleClass(searchUseRegex)}>
+                    <button type="button" onClick={() => { setSearchUseRegex((v) => !v); inputRef.current?.focus(); }} title="启用正则表达式" className={searchToggleClass(searchUseRegex)}>
                       <Regex className="w-3.5 h-3.5" /><span>正则</span>
                     </button>
                   </div>
@@ -261,7 +261,7 @@ export const CommandPalette = React.memo(function CommandPalette({
 
                 <button
                   type="button" onClick={() => closePalette(true)} title="关闭 (Esc)"
-                  className={`h-7 w-7 rounded-full inline-flex items-center justify-center transition-colors cursor-pointer text-[var(--text-muted)] ${
+                  className={`h-7 w-7 shrink-0 rounded-full inline-flex items-center justify-center transition-colors cursor-pointer text-[var(--text-muted)] ${
                     darkMode ? 'hover:bg-white/10 hover:text-[#E3E3E3]' : 'hover:bg-black/[0.06] hover:text-[#1F1F1F]'
                   }`}
                 >
@@ -271,25 +271,30 @@ export const CommandPalette = React.memo(function CommandPalette({
             </div>
 
             {/* Unified Search Input */}
-            <div className="px-4 pb-3">
+            <div className="shrink-0 px-4 pb-3">
               <div
-                className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border transition-colors ${
+                data-testid="command-palette-input-box"
+                className={`h-11 flex items-center gap-2.5 px-3.5 rounded-xl border transition-[border-color,box-shadow,background-color] duration-150 ${
+                  darkMode ? 'bg-black/25' : 'bg-black/[0.03]'
+                } ${
                   mergedSearchResult.error
-                    ? 'border-[var(--accent-danger)] ring-1 ring-[var(--accent-danger-ring)]'
+                    ? 'border-[var(--accent-danger)] ring-2 ring-[var(--accent-danger-ring)]'
                     : darkMode
-                    ? 'bg-black/25 border-white/[0.08] focus-within:border-[#A8C7FA]/70 focus-within:ring-2 focus-within:ring-[var(--accent-primary-ring)]'
-                    : 'bg-black/[0.03] border-black/[0.08] focus-within:border-[#0B57D0]/60 focus-within:ring-2 focus-within:ring-[var(--accent-primary-ring)]'
+                    ? 'border-white/[0.08] focus-within:border-[#A8C7FA]/70 focus-within:ring-2 focus-within:ring-[var(--accent-primary-ring)]'
+                    : 'border-black/[0.08] focus-within:border-[#0B57D0]/60 focus-within:ring-2 focus-within:ring-[var(--accent-primary-ring)]'
                 }`}
               >
-                <SmoothSwap swapKey={`${commandPaletteMode}-${searchLoading ? 'loading' : 'idle'}`} className="inline-flex shrink-0">
-                  {commandPaletteMode === 'commands' ? (
-                    <Terminal className={`w-4 h-4 shrink-0 ${accentTextClass}`} />
-                  ) : commandPaletteMode === 'search' ? (
-                    searchLoading ? <Loader2 className={`w-4 h-4 shrink-0 animate-spin ${accentTextClass}`} /> : <TextSearch className={`w-4 h-4 shrink-0 ${accentTextClass}`} />
-                  ) : (
-                    <Search className="w-4 h-4 shrink-0 text-[var(--text-muted)]" />
-                  )}
-                </SmoothSwap>
+                <span className="w-4 h-4 shrink-0 inline-flex items-center justify-center">
+                  <SmoothSwap swapKey={`${commandPaletteMode}-${searchLoading ? 'loading' : 'idle'}`} className="inline-flex items-center justify-center w-4 h-4 shrink-0">
+                    {commandPaletteMode === 'commands' ? (
+                      <Terminal className={`w-4 h-4 shrink-0 ${accentTextClass}`} />
+                    ) : commandPaletteMode === 'search' ? (
+                      searchLoading ? <Loader2 className={`w-4 h-4 shrink-0 animate-spin ${accentTextClass}`} /> : <TextSearch className={`w-4 h-4 shrink-0 ${accentTextClass}`} />
+                    ) : (
+                      <Search className="w-4 h-4 shrink-0 text-[var(--text-muted)]" />
+                    )}
+                  </SmoothSwap>
+                </span>
 
                 <input
                   ref={inputRef} type="text" value={query}
@@ -297,21 +302,23 @@ export const CommandPalette = React.memo(function CommandPalette({
                   onCompositionStart={() => { composingRef.current = true; }}
                   onCompositionEnd={() => { composingRef.current = false; }}
                   placeholder={placeholderText} spellCheck={false} autoComplete="off"
-                  className={`flex-1 bg-transparent text-sm outline-none placeholder:text-[var(--text-muted)] ${
+                  className={`flex-1 min-w-0 h-6 leading-6 bg-transparent text-sm outline-none focus-visible:outline-none placeholder:text-[var(--text-muted)] ${
                     darkMode ? 'text-[#E3E3E3]' : 'text-[#1F1F1F]'
                   }`}
                 />
 
-                <SmoothPresence show={Boolean(query)} className="inline-flex shrink-0">
-                  <button
-                    type="button" onClick={() => { setQuery(''); inputRef.current?.focus(); }} title="清空输入"
-                    className={`p-1 rounded-full transition-colors cursor-pointer text-[var(--text-muted)] ${
-                      darkMode ? 'hover:text-[#E3E3E3] hover:bg-white/10' : 'hover:text-[#1F1F1F] hover:bg-black/[0.06]'
-                    }`}
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </SmoothPresence>
+                <span className="w-6 h-6 shrink-0 inline-flex items-center justify-center">
+                  <SmoothPresence show={Boolean(query)} className="inline-flex items-center justify-center">
+                    <button
+                      type="button" onClick={() => { setQuery(''); inputRef.current?.focus(); }} title="清空输入"
+                      className={`w-6 h-6 rounded-full inline-flex items-center justify-center transition-colors cursor-pointer text-[var(--text-muted)] ${
+                        darkMode ? 'hover:text-[#E3E3E3] hover:bg-white/10' : 'hover:text-[#1F1F1F] hover:bg-black/[0.06]'
+                      }`}
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </SmoothPresence>
+                </span>
               </div>
 
               <SmoothCollapse open={commandPaletteMode === 'search' && Boolean(mergedSearchResult.error)}>
@@ -337,7 +344,7 @@ export const CommandPalette = React.memo(function CommandPalette({
             </div>
 
             {/* Results List */}
-            <div ref={listRef} className="flex-1 overflow-y-auto px-3 pb-3 space-y-0.5 min-h-[180px]">
+            <div ref={listRef} className="flex-1 overflow-y-auto [scrollbar-gutter:stable] px-3 pb-3 space-y-0.5 min-h-[180px]">
               <SmoothSwap swapKey={commandPaletteMode} as="div" y={4} scale={0.995} className="space-y-0.5">
                 {commandPaletteMode === 'files' && (
                   <FilesResultList
@@ -365,7 +372,7 @@ export const CommandPalette = React.memo(function CommandPalette({
             </div>
 
             {/* Footer Hints */}
-            <div className={`px-4 py-2.5 flex items-center justify-between text-[11px] select-none text-[var(--text-muted)] ${darkMode ? 'bg-black/20' : 'bg-black/[0.025]'}`}>
+            <div className={`shrink-0 px-4 py-2.5 flex items-center justify-between text-[11px] select-none text-[var(--text-muted)] ${darkMode ? 'bg-black/20' : 'bg-black/[0.025]'}`}>
               <div className="flex items-center gap-3">
                 <span className="inline-flex items-center gap-1"><kbd className="font-editorial-mono">↑↓</kbd> 选择</span>
                 <span className="inline-flex items-center gap-1"><CornerDownLeft className="w-3 h-3" /> 确认</span>

@@ -10,6 +10,10 @@ import {
 import { renderSemanticHighlightedDocument } from '../utils/markdownRenderer';
 import { analyzeWordCountAndTags } from '../utils/richBlockHelpers';
 import {
+  getExpandedHeadingsForLine,
+  remapCollapsedHeadingLines,
+} from '../utils/headingFoldHelpers';
+import {
   DEFAULT_CLEAN_CACHE_MAX_LENGTH,
   listCachedDocsAsync,
   writeDocCache,
@@ -241,6 +245,31 @@ export function useHubAndDocumentAnalysis({
     (headingLineIdx: number) => {
       if (!currentDoc?.path) return;
       const docPath = currentDoc.path;
+      const sec = docBlockMeta.headingSections.get(headingLineIdx);
+      const isCurrentlyCollapsed = currentCollapsedHeadingSet.has(headingLineIdx);
+      if (
+        !isCurrentlyCollapsed &&
+        sec &&
+        cursorLine - 1 > sec.lineIdx &&
+        cursorLine - 1 <= sec.endLineIdx
+      ) {
+        const headingLineText = docLineIndex.lines[headingLineIdx] || '';
+        const headingEndOffset =
+          (docLineIndex.lineStartOffsets[headingLineIdx] ?? 0) + headingLineText.length;
+        const ta = textareaRef.current;
+        if (ta && !readableMdMode) {
+          ta.setSelectionRange(headingEndOffset, headingEndOffset);
+        }
+        setCursorLine(headingLineIdx + 1);
+        setCursorCol(headingLineText.length + 1);
+        setSelectionRange({
+          start: headingEndOffset,
+          end: headingEndOffset,
+          startLine: headingLineIdx + 1,
+          endLine: headingLineIdx + 1,
+          text: '',
+        });
+      }
       setCollapsedHeadingsByDoc((prev) => {
         const list = prev[docPath] || [];
         const exists = list.includes(headingLineIdx);
@@ -250,26 +279,37 @@ export function useHubAndDocumentAnalysis({
         return { ...prev, [docPath]: nextList };
       });
     },
-    [currentDoc?.path, setCollapsedHeadingsByDoc]
+    [
+      currentDoc?.path,
+      docBlockMeta.headingSections,
+      currentCollapsedHeadingSet,
+      cursorLine,
+      docLineIndex,
+      textareaRef,
+      readableMdMode,
+      setCursorLine,
+      setCursorCol,
+      setSelectionRange,
+      setCollapsedHeadingsByDoc,
+    ]
   );
 
   const expandHeadingContainingLine = useCallback(
-    (lineIdx: number) => {
-      if (!currentDoc?.path || currentCollapsedHeadingSet.size === 0) return;
-      const toExpand: number[] = [];
-      currentCollapsedHeadingSet.forEach((hLineIdx) => {
-        const sec = docBlockMeta.headingSections.get(hLineIdx);
-        if (sec && lineIdx > sec.lineIdx && lineIdx <= sec.endLineIdx) {
-          toExpand.push(hLineIdx);
-        }
-      });
-      if (toExpand.length === 0) return;
+    (lineIdx: number): boolean => {
+      if (!currentDoc?.path || currentCollapsedHeadingSet.size === 0) return false;
+      const toExpand = getExpandedHeadingsForLine(
+        docBlockMeta.headingSections,
+        currentCollapsedHeadingSet,
+        lineIdx
+      );
+      if (toExpand.length === 0) return false;
       const expandSet = new Set(toExpand);
       const docPath = currentDoc.path;
       setCollapsedHeadingsByDoc((prev) => ({
         ...prev,
         [docPath]: (prev[docPath] || []).filter((x) => !expandSet.has(x)),
       }));
+      return true;
     },
     [
       currentDoc?.path,
@@ -278,6 +318,41 @@ export function useHubAndDocumentAnalysis({
       setCollapsedHeadingsByDoc,
     ]
   );
+
+  // Automatically remap collapsed heading line indices when lines are inserted/deleted/edited in the active document
+  const prevFoldLinesRef = useRef<{ path: string; lines: string[] } | null>(null);
+  useEffect(() => {
+    const docPath = currentDoc?.path;
+    const nextLines = docLineIndex.lines;
+    if (!docPath) {
+      prevFoldLinesRef.current = null;
+      return;
+    }
+    const prevRecord = prevFoldLinesRef.current;
+    prevFoldLinesRef.current = { path: docPath, lines: nextLines };
+
+    if (!prevRecord || prevRecord.path !== docPath || prevRecord.lines === nextLines) {
+      return;
+    }
+
+    setCollapsedHeadingsByDoc((prev) => {
+      const existing = prev[docPath];
+      if (!existing || existing.length === 0) return prev;
+      const remapped = remapCollapsedHeadingLines(
+        prevRecord.lines,
+        nextLines,
+        existing,
+        docBlockMeta.headingSections
+      );
+      if (
+        remapped.length === existing.length &&
+        remapped.every((v, idx) => v === existing[idx])
+      ) {
+        return prev;
+      }
+      return { ...prev, [docPath]: remapped };
+    });
+  }, [currentDoc?.path, docLineIndex.lines, docBlockMeta.headingSections, setCollapsedHeadingsByDoc]);
 
   const jumpToMatch = (direction: 'next' | 'prev') => {
     if (!findMatches.length || !textareaRef.current) return;
@@ -482,12 +557,26 @@ export function useHubAndDocumentAnalysis({
     };
   }, [currentDoc?.content, docLineIndex.lines, deferredHeavyMetrics]);
 
-  // Auto-expand collapsed heading section if cursor enters a hidden line
+  // Auto-expand collapsed heading section ONLY when cursorLine actually moves into a hidden line
+  const expandHeadingContainingLineRef = useRef(expandHeadingContainingLine);
+  expandHeadingContainingLineRef.current = expandHeadingContainingLine;
+  const prevCursorLineForFoldRef = useRef(cursorLine);
   useEffect(() => {
-    if (cursorLine > 0) {
-      expandHeadingContainingLine(cursorLine - 1);
+    const prevLine = prevCursorLineForFoldRef.current;
+    prevCursorLineForFoldRef.current = cursorLine;
+    if (cursorLine > 0 && cursorLine !== prevLine) {
+      const didExpand = expandHeadingContainingLineRef.current(cursorLine - 1);
+      if (didExpand) {
+        const rafId = requestAnimationFrame(() => {
+          if (textareaRef.current) {
+            updateCursorAndSelectionMetrics(textareaRef.current, false, true);
+          }
+          scheduleSingleMeasureRef.current();
+        });
+        return () => cancelAnimationFrame(rafId);
+      }
     }
-  }, [cursorLine, expandHeadingContainingLine]);
+  }, [cursorLine, textareaRef, updateCursorAndSelectionMetrics]);
 
   // Refresh reading progress bar when document or view mode changes
   useEffect(() => {
@@ -1403,7 +1492,11 @@ export function useHubAndDocumentAnalysis({
       return;
     }
 
-    const layoutSig = `${fontSize}:${lineHeight}:${zenWidth}:${showLineNumbers}:${codeBlockLineHeight}:${codeBlockIndent}:${liveMarkdown}`;
+    const collapsedSig =
+      currentCollapsedHeadingSet.size > 0
+        ? Array.from(currentCollapsedHeadingSet).sort((a, b) => a - b).join(',')
+        : '';
+    const layoutSig = `${fontSize}:${lineHeight}:${zenWidth}:${showLineNumbers}:${codeBlockLineHeight}:${codeBlockIndent}:${liveMarkdown}:${collapsedSig}`;
     const layoutConfigChanged =
       prevGeometryLayoutSigRef.current !== '' &&
       prevGeometryLayoutSigRef.current !== layoutSig;
@@ -1466,6 +1559,7 @@ export function useHubAndDocumentAnalysis({
     showLineNumbers,
     viewportLineRange.start,
     viewportLineRange.end,
+    currentCollapsedHeadingSet,
     pendingTypingCaretSyncRef,
   ]);
 
@@ -1478,7 +1572,7 @@ export function useHubAndDocumentAnalysis({
     if (!currentDoc) return;
     const lines = docLineIndex.lines;
     const targetIdx = Math.max(0, Math.min(lines.length - 1, lineNumber - 1));
-    expandHeadingContainingLine(targetIdx);
+    const didExpandAncestor = expandHeadingContainingLine(targetIdx);
     const startOffset = docLineIndex.lineStartOffsets[targetIdx] ?? 0;
     const endOffset = startOffset + (lines[targetIdx]?.length || 0);
 
@@ -1490,54 +1584,65 @@ export function useHubAndDocumentAnalysis({
       });
     }
 
-    // 2. Compute exact vertical offset in O(1) from precomputed height table
-    const targetTop = Math.max(
-      0,
-      (docLayoutHeightsRef.current.lineTopOffsets[targetIdx] ??
-        targetIdx * exactLineHeightPx) -
-        2 * exactLineHeightPx
-    );
+    const performScrollAndFocus = () => {
+      // 2. Compute exact vertical offset in O(1) from precomputed height table
+      const targetTop = Math.max(
+        0,
+        (docLayoutHeightsRef.current.lineTopOffsets[targetIdx] ??
+          targetIdx * exactLineHeightPx) -
+          2 * exactLineHeightPx
+      );
 
-    const scrollEl = readableMdMode
-      ? readableScrollRef.current
-      : editorScrollRef.current;
+      const scrollEl = readableMdMode
+        ? readableScrollRef.current
+        : editorScrollRef.current;
 
-    if (scrollEl) {
-      const dist = Math.abs(scrollEl.scrollTop - targetTop);
-      if (dist > 1400) {
-        // Long-distance jump: teleport to within 110px of destination first so the browser
-        // never smooth-scrolls through 200,000px of intermediate virtual windows!
-        const approachOffset = targetTop > scrollEl.scrollTop ? -110 : 110;
-        scrollEl.scrollTop = Math.max(0, targetTop + approachOffset);
-        requestAnimationFrame(() => {
+      if (scrollEl) {
+        const dist = Math.abs(scrollEl.scrollTop - targetTop);
+        if (dist > 1400) {
+          // Long-distance jump: teleport to within 110px of destination first so the browser
+          // never smooth-scrolls through 200,000px of intermediate virtual windows!
+          const approachOffset = targetTop > scrollEl.scrollTop ? -110 : 110;
+          scrollEl.scrollTop = Math.max(0, targetTop + approachOffset);
+          requestAnimationFrame(() => {
+            scrollEl.scrollTo({ top: targetTop, behavior: 'smooth' });
+          });
+        } else {
           scrollEl.scrollTo({ top: targetTop, behavior: 'smooth' });
+        }
+      }
+
+      // 3. Place collapsed caret at the end of the heading line (without selecting text or popping up selection toolbar!)
+      setSelectionPopupPos(null);
+      const ta = textareaRef.current;
+      if (ta && !readableMdMode) {
+        ta.focus({ preventScroll: true });
+        ta.setSelectionRange(endOffset, endOffset);
+        requestAnimationFrame(() => {
+          if (textareaRef.current) {
+            updateCursorAndSelectionMetrics(textareaRef.current, false, false);
+          }
         });
       } else {
-        scrollEl.scrollTo({ top: targetTop, behavior: 'smooth' });
+        setCursorLine(targetIdx + 1);
+        setCursorCol((lines[targetIdx]?.length || 0) + 1);
+        setSelectionRange({
+          start: endOffset,
+          end: endOffset,
+          startLine: targetIdx + 1,
+          endLine: targetIdx + 1,
+          text: '',
+        });
       }
-    }
+    };
 
-    // 3. Place collapsed caret at the end of the heading line (without selecting text or popping up selection toolbar!)
-    setSelectionPopupPos(null);
-    const ta = textareaRef.current;
-    if (ta && !readableMdMode) {
-      ta.focus({ preventScroll: true });
-      ta.setSelectionRange(endOffset, endOffset);
+    if (didExpandAncestor) {
+      // Wait for React to commit the uncollapsed layout heights before measuring targetTop & scrolling
       requestAnimationFrame(() => {
-        if (textareaRef.current) {
-          updateCursorAndSelectionMetrics(textareaRef.current, false, false);
-        }
+        requestAnimationFrame(performScrollAndFocus);
       });
     } else {
-      setCursorLine(targetIdx + 1);
-      setCursorCol((lines[targetIdx]?.length || 0) + 1);
-      setSelectionRange({
-        start: endOffset,
-        end: endOffset,
-        startLine: targetIdx + 1,
-        endLine: targetIdx + 1,
-        text: '',
-      });
+      performScrollAndFocus();
     }
   };
 

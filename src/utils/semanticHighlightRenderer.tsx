@@ -1,5 +1,5 @@
 import React from 'react';
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import {
   SemanticPalette,
   TableVisualStyleId,
@@ -16,7 +16,6 @@ import {
   PLAIN_LABEL_PREFIX_REGEX,
   INNER_PURE_CODE_REGEX,
   INNER_NESTED_BOLD_REGEX,
-  CODE_FENCE_LINE_REGEX,
   BLOCKQUOTE_LINE_REGEX,
   TASK_LIST_LINE_REGEX,
   tokenizeInlineMarkdown,
@@ -42,12 +41,16 @@ import {
   type FootnoteDefLineMeta,
 } from './frontmatterAndFootnoteHelpers';
 import {
-  computeHiddenLineSet,
   parseCalloutHeaderText,
   type CalloutLineMeta,
   type CalloutType,
-  type HeadingSectionRange,
 } from './richBlockHelpers';
+import {
+  computeHiddenLineSet,
+  HEADING_SECTION_LINE_RE,
+  parseCodeFenceLine,
+  type HeadingSectionRange,
+} from './headingFoldHelpers';
 import {
   getCodeTokenColor,
   normalizeCodeLanguage,
@@ -1420,7 +1423,7 @@ export const MemoizedEditorLine = React.memo(
         }
         className={`relative m-0 p-0 ${dimClass} ${
           codeLineRole ? 'editor-code-line-sync' : ''
-        }`}
+        } ${headingSection && headingSection.hiddenCount > 0 ? 'group/heading' : ''}`}
       >
         {/* 1:1 Invisible Raw Text Strut: Untransformed sibling so caret/selection/hit-test stay 0.00px locked during motion! */}
         <MemoizedEditorLineStrut
@@ -1481,45 +1484,49 @@ export const MemoizedEditorLine = React.memo(
           {headingSection && headingSection.hiddenCount > 0 && (
             <span
               data-heading-collapse-line={lineIdx}
+              data-heading-fold-trigger="true"
+              role="button"
+              aria-expanded={!isHeadingCollapsed}
+              aria-label={isHeadingCollapsed ? '展开章节' : '折叠章节'}
               title={isHeadingCollapsed ? '展开章节' : '折叠章节'}
-              className={`pointer-events-auto cursor-pointer select-none absolute -left-6 top-1/2 -translate-y-1/2 inline-flex items-center justify-center w-5 h-5 rounded-full transition-[opacity,color,background-color] duration-150 z-20 ${
+              className={`md-heading-fold-trigger pointer-events-auto cursor-pointer select-none absolute -left-6 top-1/2 -translate-y-1/2 inline-flex items-center justify-center w-[18px] h-[18px] rounded-full z-20 ${
                 isHeadingCollapsed
                   ? darkMode
-                    ? 'opacity-100 bg-[#A8C7FA]/15 text-[#A8C7FA]'
-                    : 'opacity-100 bg-[#D3E3FD] text-[#0B57D0]'
-                  : headingCollapseHintMode === 'always'
+                    ? 'opacity-100 text-[#A8C7FA] hover:bg-[#A8C7FA]/14'
+                    : 'opacity-100 text-[#0B57D0] hover:bg-[#0B57D0]/10'
+                  : headingCollapseHintMode === 'always' || isLineActive
                   ? darkMode
-                    ? 'opacity-100 text-[#8E918F] hover:text-[#E3E3E3] hover:bg-white/[0.08]'
-                    : 'opacity-100 text-[#747775] hover:text-[#1F1F1F] hover:bg-black/[0.06]'
-                  : isLineActive
-                  ? darkMode
-                    ? 'opacity-100 text-[#8E918F] hover:text-[#E3E3E3] hover:bg-white/[0.08]'
-                    : 'opacity-100 text-[#747775] hover:text-[#1F1F1F] hover:bg-black/[0.06]'
+                    ? 'opacity-100 text-[#8E918F]/80 hover:text-[#E3E3E3] hover:bg-white/[0.06]'
+                    : 'opacity-100 text-[#747775]/85 hover:text-[#1F1F1F] hover:bg-black/[0.05]'
                   : darkMode
-                  ? 'opacity-0 hover:opacity-100 text-[#8E918F] hover:text-[#E3E3E3] hover:bg-white/[0.08]'
-                  : 'opacity-0 hover:opacity-100 text-[#747775] hover:text-[#1F1F1F] hover:bg-black/[0.06]'
+                  ? 'opacity-0 group-hover/heading:opacity-100 hover:opacity-100 text-[#8E918F]/80 hover:text-[#E3E3E3] hover:bg-white/[0.06]'
+                  : 'opacity-0 group-hover/heading:opacity-100 hover:opacity-100 text-[#747775]/85 hover:text-[#1F1F1F] hover:bg-black/[0.05]'
               }`}
             >
-              {isHeadingCollapsed ? (
-                <ChevronRight className="w-3.5 h-3.5" />
-              ) : (
-                <ChevronDown className="w-3.5 h-3.5" />
-              )}
+              <ChevronRight
+                className={`md-heading-fold-chevron w-3 h-3 ${
+                  isHeadingCollapsed ? 'rotate-0' : 'rotate-90'
+                }`}
+              />
             </span>
           )}
 
-          {/* Collapsed Section Line Count Badge (Absolute Right, Zero Glyph Shift!) */}
+          {/* Minimalist Canvas-Integrated Collapsed Section Summary (Absolute Right, Zero Glyph Shift!) */}
           {headingSection && isHeadingCollapsed && headingSection.hiddenCount > 0 && (
             <span
               data-heading-collapse-line={lineIdx}
-              title="点击展开已折叠章节"
-              className={`pointer-events-auto cursor-pointer select-none absolute right-0 top-1/2 -translate-y-1/2 inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] leading-none font-editorial-mono tabular-nums z-20 transition-colors ${
+              data-heading-fold-summary="true"
+              role="button"
+              aria-label={`展开已折叠的 ${headingSection.hiddenCount} 行`}
+              title={`点击展开已折叠的 ${headingSection.hiddenCount} 行`}
+              className={`md-heading-fold-summary pointer-events-auto cursor-pointer select-none absolute right-0 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] leading-none font-editorial-mono tabular-nums z-20 ${
                 darkMode
-                  ? 'bg-white/[0.06] text-[#A8C7FA] hover:bg-white/[0.12]'
-                  : 'bg-[#E8F0FE] text-[#0B57D0] hover:bg-[#D3E3FD]'
+                  ? 'bg-white/[0.045] text-[#9AA0A6] hover:bg-[#A8C7FA]/14 hover:text-[#A8C7FA]'
+                  : 'bg-black/[0.04] text-[#5F6368] hover:bg-[#0B57D0]/10 hover:text-[#0B57D0]'
               }`}
             >
-              已折叠 {headingSection.hiddenCount} 行
+              <span aria-hidden="true" className="tracking-[0.08em] opacity-75">···</span>
+              <span>{headingSection.hiddenCount}</span>
             </span>
           )}
 
@@ -1601,8 +1608,6 @@ export interface DocumentBlockMeta {
   headingSections: Map<number, HeadingSectionRange>;
 }
 
-const HEADING_SECTION_SINGLE_PASS_RE = /^\s*(#{1,6})\s+(.+)$/;
-
 function isSingleWsCharCode(c: number): boolean {
   return (
     c === 32 ||
@@ -1626,6 +1631,7 @@ export function isBlockStructuralLine(line: string): boolean {
   const c = line.charCodeAt(firstNonWs);
   return (
     c === 96 || // ` (code fence)
+    c === 126 || // ~ (tilde code fence)
     c === 124 || // | (table)
     c === 62 || // > (blockquote / callout)
     c === 35 || // # (heading)
@@ -1898,6 +1904,8 @@ export function computeDocumentBlockMeta(
   };
 
   let scanCode = false;
+  let openFenceChar: '`' | '~' | null = null;
+  let openFenceLen = 0;
   let currentBlockStart = -1;
   let currentBlockLang = '';
   let tableStartIdx = -1;
@@ -1924,26 +1932,34 @@ export function computeDocumentBlockMeta(
       hasAnyTaskLine = true;
     }
 
-    // 2. Code fence detection
+    // 2. Code fence detection (supports ``` and ~~~ fences with CommonMark info strings)
     if (
-      firstChar === 96 &&
+      (firstChar === 96 || firstChar === 126) &&
       firstNonWs + 2 < lineStr.length &&
-      lineStr.charCodeAt(firstNonWs + 1) === 96 &&
-      lineStr.charCodeAt(firstNonWs + 2) === 96
+      lineStr.charCodeAt(firstNonWs + 1) === firstChar &&
+      lineStr.charCodeAt(firstNonWs + 2) === firstChar
     ) {
-      const fenceM = CODE_FENCE_LINE_REGEX.exec(lineStr);
-      if (fenceM) {
-        if (tableStartIdx !== -1) {
-          flushTableBlock(tableStartIdx, i - 1);
-          tableStartIdx = -1;
-        }
-        activeCallout = null;
-        isFenceLineFlags[i] = true;
+      const fenceInfo = parseCodeFenceLine(lineStr);
+      if (fenceInfo) {
         if (!scanCode) {
+          if (tableStartIdx !== -1) {
+            flushTableBlock(tableStartIdx, i - 1);
+            tableStartIdx = -1;
+          }
+          activeCallout = null;
+          isFenceLineFlags[i] = true;
           scanCode = true;
+          openFenceChar = fenceInfo.char;
+          openFenceLen = fenceInfo.length;
           currentBlockStart = i;
-          currentBlockLang = fenceM[2] || '';
-        } else {
+          currentBlockLang = fenceInfo.lang;
+          continue;
+        } else if (
+          fenceInfo.isClosingCandidate &&
+          fenceInfo.char === openFenceChar &&
+          fenceInfo.length >= openFenceLen
+        ) {
+          isFenceLineFlags[i] = true;
           const innerCount = Math.max(0, i - currentBlockStart - 1);
           codeBlockMetaMap.set(currentBlockStart, {
             role: 'start',
@@ -1966,10 +1982,12 @@ export function computeDocumentBlockMeta(
             startLine: currentBlockStart,
           });
           scanCode = false;
+          openFenceChar = null;
+          openFenceLen = 0;
           currentBlockStart = -1;
           currentBlockLang = '';
+          continue;
         }
-        continue;
       }
     }
 
@@ -2022,7 +2040,8 @@ export function computeDocumentBlockMeta(
 
     // 5. Heading section range calculation (first-char `#`, O(H) monotonic stack)
     if (firstChar === 35) {
-      const hm = HEADING_SECTION_SINGLE_PASS_RE.exec(lineStr);
+      const cleanHeadingLine = lineStr.endsWith('\r') ? lineStr.slice(0, -1) : lineStr;
+      const hm = HEADING_SECTION_LINE_RE.exec(cleanHeadingLine);
       if (hm) {
         const level = hm[1].length;
         while (

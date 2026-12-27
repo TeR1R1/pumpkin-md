@@ -694,7 +694,7 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
     };
   }, [editorFocused, updateCursorAndSelectionMetrics]);
 
-  // O(log N) Binary Search over <pre> rendered lines (supports both full DOM and spacer-backed virtualized DOM window!)
+  // O(log N) Binary Search over <pre> rendered lines (supports full DOM, virtualized spacers, and collapsed headings!)
   const findLineIdxAtClientY = useCallback(
     (
       pre: HTMLPreElement,
@@ -702,6 +702,14 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
       maxLines?: number
     ): { lineIdx: number; rect: DOMRect; isPastBottom: boolean } | null => {
       if (pre.children.length === 0) return null;
+
+      const readLineIdxFromEl = (el: HTMLElement | null, fallback: number): number => {
+        if (!el) return fallback;
+        const raw = el.getAttribute('data-line-idx');
+        if (raw === null) return fallback;
+        const parsed = Number(raw);
+        return Number.isFinite(parsed) ? parsed : fallback;
+      };
 
       const firstChild = pre.firstElementChild as HTMLElement | null;
       if (firstChild && firstChild.getAttribute('data-virtual-spacer') === 'top') {
@@ -716,9 +724,10 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
 
         const firstLineEl = pre.children[firstChildIdx] as HTMLElement;
         const firstRect = firstLineEl.getBoundingClientRect();
+        const firstDocLine = readLineIdxFromEl(firstLineEl, startLine);
         if (clientY <= firstRect.top) {
           if (startLine === 0) {
-            return { lineIdx: 0, rect: firstRect, isPastBottom: false };
+            return { lineIdx: firstDocLine, rect: firstRect, isPastBottom: false };
           }
           const preRect = pre.getBoundingClientRect();
           const estLine = docLayoutHeightsRef.current.getLineAtY(
@@ -729,7 +738,10 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
 
         const lastLineEl = pre.children[lastChildIdx] as HTMLElement;
         const lastRect = lastLineEl.getBoundingClientRect();
-        const lastDocLine = startLine + (lastChildIdx - firstChildIdx);
+        const lastDocLine = readLineIdxFromEl(
+          lastLineEl,
+          startLine + (lastChildIdx - firstChildIdx)
+        );
         const totalDocLines = maxLines ?? docLineIndexRef.current.lines.length;
 
         if (clientY >= lastRect.bottom) {
@@ -762,7 +774,7 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
           const r = midEl.getBoundingClientRect();
           if (clientY >= r.top && clientY <= r.bottom) {
             return {
-              lineIdx: startLine + (mid - firstChildIdx),
+              lineIdx: readLineIdxFromEl(midEl, startLine + (mid - firstChildIdx)),
               rect: r,
               isPastBottom: false,
             };
@@ -776,30 +788,40 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
           }
         }
 
+        const bestEl = pre.children[bestChildIdx] as HTMLElement | undefined;
         return {
-          lineIdx: startLine + (bestChildIdx - firstChildIdx),
+          lineIdx: readLineIdxFromEl(
+            bestEl ?? null,
+            startLine + (bestChildIdx - firstChildIdx)
+          ),
           rect: bestRect,
           isPastBottom: false,
         };
       }
 
+      const lastChild = pre.lastElementChild as HTMLElement | null;
+      const hasBottomSpacer =
+        lastChild?.getAttribute('data-virtual-spacer') === 'bottom';
+      const rawCount = pre.children.length - (hasBottomSpacer ? 1 : 0);
       const count =
-        maxLines !== undefined
-          ? Math.min(maxLines, pre.children.length)
-          : pre.children.length;
-      if (count === 0) return null;
+        maxLines !== undefined ? Math.min(maxLines, rawCount) : rawCount;
+      if (count <= 0) return null;
 
       const firstEl = pre.children[0] as HTMLElement;
       const firstRect = firstEl.getBoundingClientRect();
       if (clientY <= firstRect.top) {
-        return { lineIdx: 0, rect: firstRect, isPastBottom: false };
+        return {
+          lineIdx: readLineIdxFromEl(firstEl, 0),
+          rect: firstRect,
+          isPastBottom: false,
+        };
       }
 
       const lastEl = pre.children[count - 1] as HTMLElement;
       const lastRect = lastEl.getBoundingClientRect();
       if (clientY >= lastRect.bottom) {
         return {
-          lineIdx: count - 1,
+          lineIdx: readLineIdxFromEl(lastEl, count - 1),
           rect: lastRect,
           isPastBottom: clientY > lastRect.bottom + 10,
         };
@@ -815,7 +837,11 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
         const midEl = pre.children[mid] as HTMLElement;
         const r = midEl.getBoundingClientRect();
         if (clientY >= r.top && clientY <= r.bottom) {
-          return { lineIdx: mid, rect: r, isPastBottom: false };
+          return {
+            lineIdx: readLineIdxFromEl(midEl, mid),
+            rect: r,
+            isPastBottom: false,
+          };
         }
         if (clientY > r.bottom) {
           bestIdx = mid;
@@ -826,7 +852,12 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
         }
       }
 
-      return { lineIdx: bestIdx, rect: bestRect, isPastBottom: false };
+      const bestEl = pre.children[bestIdx] as HTMLElement | undefined;
+      return {
+        lineIdx: readLineIdxFromEl(bestEl ?? null, bestIdx),
+        rect: bestRect,
+        isPastBottom: false,
+      };
     },
     []
   );

@@ -308,6 +308,31 @@ export function useDualLayerInteractions({
           e.preventDefault();
           e.stopPropagation();
           isMouseSelectingRef.current = false;
+          const isExpandingClick =
+            collapseTrigger.getAttribute('data-heading-fold-summary') === 'true' ||
+            collapseTrigger.getAttribute('aria-expanded') === 'false';
+          const sec = docBlockMetaRef.current.headingSections.get(collapseLineIdx);
+          if (
+            !isExpandingClick &&
+            sec &&
+            cursorLine - 1 > sec.lineIdx &&
+            cursorLine - 1 <= sec.endLineIdx
+          ) {
+            const headingLineText = docLineIndexRef.current.lines[collapseLineIdx] || '';
+            const headingEndOffset =
+              (docLineIndexRef.current.lineStartOffsets[collapseLineIdx] ?? 0) +
+              headingLineText.length;
+            ta.setSelectionRange(headingEndOffset, headingEndOffset);
+            setCursorLine(collapseLineIdx + 1);
+            setCursorCol(headingLineText.length + 1);
+            setSelectionRange({
+              start: headingEndOffset,
+              end: headingEndOffset,
+              startLine: collapseLineIdx + 1,
+              endLine: collapseLineIdx + 1,
+              text: '',
+            });
+          }
           setCollapsedHeadingsByDoc((prev) => {
             const list = prev[currentDoc.path] || [];
             const exists = list.includes(collapseLineIdx);
