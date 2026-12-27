@@ -9,6 +9,8 @@ export interface CaretVisualSnapshot {
   visualCaretRect: VisualCaretRect | null;
   isCaretMoving: boolean;
   isCaretFarJump: boolean;
+  /** 打字机模式同步锁定 scrollTop 的单帧内抑制光标 CSS 平滑过渡，防止视口内光标反向弹跳 */
+  suppressSmoothTransition: boolean;
   caretTrail: CaretTrailPoint[];
   caretBeaconPulses: CaretBeaconPulse[];
 }
@@ -20,6 +22,7 @@ const INITIAL_SNAPSHOT: CaretVisualSnapshot = Object.freeze({
   visualCaretRect: null,
   isCaretMoving: false,
   isCaretFarJump: false,
+  suppressSmoothTransition: false,
   caretTrail: [],
   caretBeaconPulses: [],
 });
@@ -123,6 +126,19 @@ export function setCaretBeaconPulsesInStore(
   emitChange();
 }
 
+export function setSuppressSmoothTransitionInStore(
+  action: Updater<boolean>
+): void {
+  const prev = currentSnapshot.suppressSmoothTransition;
+  const next = typeof action === 'function' ? action(prev) : action;
+  if (prev === next) return;
+  currentSnapshot = {
+    ...currentSnapshot,
+    suppressSmoothTransition: next,
+  };
+  emitChange();
+}
+
 export function resetCaretVisualStore(): void {
   if (currentSnapshot === INITIAL_SNAPSHOT) return;
   currentSnapshot = INITIAL_SNAPSHOT;
@@ -144,6 +160,7 @@ export const caretVisualStore = {
   setVisualCaretRect: setVisualCaretRectInStore,
   setIsCaretMoving: setIsCaretMovingInStore,
   setIsCaretFarJump: setIsCaretFarJumpInStore,
+  setSuppressSmoothTransition: setSuppressSmoothTransitionInStore,
   setCaretTrail: setCaretTrailInStore,
   setCaretBeaconPulses: setCaretBeaconPulsesInStore,
   reset: resetCaretVisualStore,
