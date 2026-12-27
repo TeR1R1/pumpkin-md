@@ -33,9 +33,13 @@ export interface FileStatInfo {
   size: number;
 }
 
+export interface ResolveSafePathOptions {
+  realConfinementRoot?: string;
+}
+
 export interface FsUtils {
   toCanonicalVirtualPath(absPath: string): string;
-  resolveSafePath(relativePath: string): Promise<string>;
+  resolveSafePath(relativePath: string, options?: ResolveSafePathOptions): Promise<string>;
   isProtectedPath(absPath: string): Promise<boolean>;
   assertNotProtectedPaths(absPaths: string[], errorMessage: string): Promise<void>;
   writeFileWithStat(
@@ -130,6 +134,113 @@ export function sortFileNodes(
   return nodes;
 }
 
+const DEFAULT_SCAN_CONCURRENCY = 12;
+
+class AsyncSemaphore {
+  private active = 0;
+  private readonly waiters: Array<() => void> = [];
+
+  constructor(private readonly maxConcurrency: number) {}
+
+  async run<T>(task: () => Promise<T>): Promise<T> {
+    if (this.active >= this.maxConcurrency) {
+      await new Promise<void>((resolve) => {
+        this.waiters.push(resolve);
+      });
+    }
+    this.active += 1;
+    try {
+      return await task();
+    } finally {
+      this.active -= 1;
+      const next = this.waiters.shift();
+      if (next) {
+        next();
+      }
+    }
+  }
+}
+
+async function scanDirectoryWithSemaphore(
+  dirAbsPath: string,
+  relPrefix: string,
+  filterSystem: boolean,
+  excludeNames: ReadonlySet<string> | undefined,
+  geminiHubFilename: string,
+  semaphore: AsyncSemaphore
+): Promise<FileNode[]> {
+  const entries = await semaphore.run(() =>
+    fs.readdir(dirAbsPath, { withFileTypes: true })
+  );
+
+  const tasks: Array<Promise<FileNode | null>> = [];
+
+  for (const entry of entries) {
+    if (entry.name.startsWith('.')) continue;
+    if (filterSystem && SYSTEM_IGNORED.has(entry.name)) continue;
+    if (excludeNames?.has(entry.name)) continue;
+
+    const isDir = entry.isDirectory();
+    const isFile = entry.isFile();
+    if (!isDir && !isFile) continue;
+
+    const fullPath = path.join(dirAbsPath, entry.name);
+    const virtualPath = `${relPrefix}/${entry.name}`;
+
+    tasks.push(
+      (async (): Promise<FileNode | null> => {
+        try {
+          const stat = await semaphore.run(() => fs.stat(fullPath));
+          if (isDir) {
+            const children = await scanDirectoryWithSemaphore(
+              fullPath,
+              virtualPath,
+              false,
+              undefined,
+              geminiHubFilename,
+              semaphore
+            );
+            return {
+              name: entry.name,
+              path: virtualPath,
+              type: 'directory',
+              updatedAt: stat.mtimeMs,
+              mtimeMs: stat.mtimeMs,
+              size: 0,
+              children,
+            };
+          }
+          return {
+            name: entry.name,
+            path: virtualPath,
+            type: 'file',
+            updatedAt: stat.mtimeMs,
+            mtimeMs: stat.mtimeMs,
+            size: stat.size,
+          };
+        } catch (err) {
+          if (getErrnoCode(err) !== 'ENOENT') {
+            console.warn('[fsUtils] 扫描目录项失败，已跳过:', {
+              path: fullPath,
+              code: getErrnoCode(err),
+              error: getErrorMessage(err),
+            });
+          }
+          return null;
+        }
+      })()
+    );
+  }
+
+  const resolvedNodes = await Promise.all(tasks);
+  const nodes: FileNode[] = [];
+  for (const node of resolvedNodes) {
+    if (node) nodes.push(node);
+  }
+
+  return sortFileNodes(nodes, geminiHubFilename);
+}
+
 export async function scanDirectory(
   dirAbsPath: string,
   relPrefix: string,
@@ -137,57 +248,15 @@ export async function scanDirectory(
   excludeNames?: ReadonlySet<string>,
   geminiHubFilename = GEMINI_HUB_FILENAME
 ): Promise<FileNode[]> {
-  const entries = await fs.readdir(dirAbsPath, { withFileTypes: true });
-  const nodes: FileNode[] = [];
-
-  for (const entry of entries) {
-    if (entry.name.startsWith('.')) continue;
-    if (filterSystem && SYSTEM_IGNORED.has(entry.name)) continue;
-    if (excludeNames?.has(entry.name)) continue;
-
-    const fullPath = path.join(dirAbsPath, entry.name);
-    const virtualPath = `${relPrefix}/${entry.name}`;
-    try {
-      const stat = await fs.stat(fullPath);
-      if (entry.isDirectory()) {
-        const children = await scanDirectory(
-          fullPath,
-          virtualPath,
-          false,
-          undefined,
-          geminiHubFilename
-        );
-        nodes.push({
-          name: entry.name,
-          path: virtualPath,
-          type: 'directory',
-          updatedAt: stat.mtimeMs,
-          mtimeMs: stat.mtimeMs,
-          size: 0,
-          children,
-        });
-      } else if (entry.isFile()) {
-        nodes.push({
-          name: entry.name,
-          path: virtualPath,
-          type: 'file',
-          updatedAt: stat.mtimeMs,
-          mtimeMs: stat.mtimeMs,
-          size: stat.size,
-        });
-      }
-    } catch (err) {
-      if (getErrnoCode(err) !== 'ENOENT') {
-        console.warn('[fsUtils] 扫描目录项失败，已跳过:', {
-          path: fullPath,
-          code: getErrnoCode(err),
-          error: getErrorMessage(err),
-        });
-      }
-    }
-  }
-
-  return sortFileNodes(nodes, geminiHubFilename);
+  const semaphore = new AsyncSemaphore(DEFAULT_SCAN_CONCURRENCY);
+  return scanDirectoryWithSemaphore(
+    dirAbsPath,
+    relPrefix,
+    filterSystem,
+    excludeNames,
+    geminiHubFilename,
+    semaphore
+  );
 }
 
 export async function collectFileMtimes(
@@ -243,7 +312,10 @@ export function createFsUtils(config: ServerConfig): FsUtils {
     }
   };
 
-  const resolveSafePath = async (relativePath: string): Promise<string> => {
+  const resolveSafePath = async (
+    relativePath: string,
+    options?: ResolveSafePathOptions
+  ): Promise<string> => {
     if (typeof relativePath !== 'string' || relativePath.includes('\0')) {
       throw new PathSecurityError('Invalid file path', 400);
     }
@@ -255,7 +327,8 @@ export function createFsUtils(config: ServerConfig): FsUtils {
     }
     assertSegmentsAllowed(confinementRoot, resolved);
 
-    const realConfinementRoot = await fs.realpath(confinementRoot);
+    const realConfinementRoot =
+      options?.realConfinementRoot || (await fs.realpath(confinementRoot));
 
     let current = resolved;
     const trailingSegments: string[] = [];

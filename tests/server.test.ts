@@ -10,8 +10,14 @@ import {
   type FileNode,
   type ServerInstance,
 } from '../server.ts';
-import { MIRROR_STATE_PATH } from '../server/config.ts';
-import { writeFileWithStat, type FileStatInfo } from '../server/fsUtils.ts';
+import { createServerConfig, MIRROR_STATE_PATH } from '../server/config.ts';
+import {
+  createFsUtils,
+  PathSecurityError,
+  scanDirectory,
+  writeFileWithStat,
+  type FileStatInfo,
+} from '../server/fsUtils.ts';
 import {
   MAX_SEARCH_REGEX_LENGTH,
   validateSearchRegex,
@@ -1145,6 +1151,251 @@ describe('Atomic writeFileWithStat & serialized file reads', () => {
         []
       );
       assert.deepEqual(entries.sort(), ['atomic-logo-1.png', 'atomic-logo.png']);
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+});
+
+describe('Bounded-concurrency scanDirectory, cached resolveSafePath & regex reuse', () => {
+  it('maintains deterministic sort order across multi-level concurrent scans while filtering hidden files, symlinks, and excluded entries', async () => {
+    const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'pumpkin-md-scan-'));
+    try {
+      const workspaceDir = path.join(tempRoot, 'workspace');
+      const outsideFile = path.join(tempRoot, 'outside.md');
+      await fs.mkdir(workspaceDir, { recursive: true });
+      await fs.writeFile(outsideFile, 'OUTSIDE_CONTENT', 'utf-8');
+
+      // Multi-level nested directories and mixed naming
+      await fs.mkdir(path.join(workspaceDir, 'dir-10'), { recursive: true });
+      await fs.mkdir(path.join(workspaceDir, 'dir-2', 'sub-b'), { recursive: true });
+      await fs.mkdir(path.join(workspaceDir, 'dir-2', 'sub-a'), { recursive: true });
+      await fs.mkdir(path.join(workspaceDir, 'alpha', 'nested', 'deep'), { recursive: true });
+      await fs.mkdir(path.join(workspaceDir, '.hidden-dir'), { recursive: true });
+      await fs.mkdir(path.join(workspaceDir, 'node_modules'), { recursive: true });
+      await fs.mkdir(path.join(workspaceDir, 'excluded-dir'), { recursive: true });
+
+      await Promise.all([
+        fs.writeFile(path.join(workspaceDir, 'Gemini 联动.txt'), 'hub', 'utf-8'),
+        fs.writeFile(path.join(workspaceDir, 'note-10.md'), '10', 'utf-8'),
+        fs.writeFile(path.join(workspaceDir, 'note-2.md'), '2', 'utf-8'),
+        fs.writeFile(path.join(workspaceDir, 'note-1.md'), '1', 'utf-8'),
+        fs.writeFile(path.join(workspaceDir, '.hidden-file.md'), 'secret', 'utf-8'),
+        fs.writeFile(path.join(workspaceDir, 'package.json'), '{}', 'utf-8'),
+        fs.writeFile(path.join(workspaceDir, 'dir-10', 'b.md'), 'b', 'utf-8'),
+        fs.writeFile(path.join(workspaceDir, 'dir-10', 'a.md'), 'a', 'utf-8'),
+        fs.writeFile(path.join(workspaceDir, 'dir-2', 'sub-b', '2.md'), '2', 'utf-8'),
+        fs.writeFile(path.join(workspaceDir, 'dir-2', 'sub-a', '1.md'), '1', 'utf-8'),
+        fs.writeFile(path.join(workspaceDir, 'alpha', 'nested', 'deep', 'leaf-10.md'), 'l10', 'utf-8'),
+        fs.writeFile(path.join(workspaceDir, 'alpha', 'nested', 'deep', 'leaf-2.md'), 'l2', 'utf-8'),
+        fs.writeFile(path.join(workspaceDir, '.hidden-dir', 'leak.md'), 'leak', 'utf-8'),
+        fs.writeFile(path.join(workspaceDir, 'node_modules', 'pkg.md'), 'pkg', 'utf-8'),
+        fs.writeFile(path.join(workspaceDir, 'excluded-dir', 'skip.md'), 'skip', 'utf-8'),
+      ]);
+
+      // Symlinks (file and directory) must be ignored by Dirent pre-filtering
+      await fs.symlink(outsideFile, path.join(workspaceDir, 'escape-file.md'));
+      await fs.symlink(path.join(workspaceDir, 'dir-10'), path.join(workspaceDir, 'link-dir'));
+
+      const excluded = new Set(['excluded-dir']);
+      const runs = await Promise.all(
+        Array.from({ length: 5 }, () => scanDirectory(workspaceDir, '', true, excluded))
+      );
+
+      const first = runs[0];
+      assert.deepEqual(
+        first.map((n) => `${n.type}:${n.name}`),
+        [
+          'directory:alpha',
+          'directory:dir-2',
+          'directory:dir-10',
+          'file:Gemini 联动.txt',
+          'file:note-1.md',
+          'file:note-2.md',
+          'file:note-10.md',
+        ]
+      );
+
+      const dir2 = first.find((n) => n.name === 'dir-2');
+      assert.ok(dir2?.children);
+      assert.deepEqual(
+        dir2.children.map((n) => n.name),
+        ['sub-a', 'sub-b']
+      );
+
+      const dir10 = first.find((n) => n.name === 'dir-10');
+      assert.ok(dir10?.children);
+      assert.deepEqual(
+        dir10.children.map((n) => n.name),
+        ['a.md', 'b.md']
+      );
+
+      const alphaLeaf = findNodeByPath(first, '/alpha/nested/deep');
+      assert.ok(alphaLeaf?.children);
+      assert.deepEqual(
+        alphaLeaf.children.map((n) => n.name),
+        ['leaf-2.md', 'leaf-10.md']
+      );
+
+      for (let i = 1; i < runs.length; i++) {
+        assert.deepEqual(runs[i], first);
+      }
+    } finally {
+      await fs.rm(tempRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('reuses compiled RegExp across multi-batch files without lastIndex crosstalk or missed offset-0 matches', async () => {
+    const ctx = await createIsolatedTestServer();
+    try {
+      const totalFiles = 18; // Spans multiple concurrent pre-read batches (batch size 12)
+      for (let i = 1; i <= totalFiles; i++) {
+        const id = String(i).padStart(2, '0');
+        const content = `TAG_${id} leading match\nmiddle line\nsecond TAG_${id} match`;
+        const writeRes = await fetch(`${ctx.baseUrl}/api/file`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            path: `/TeRiRi's Home/batch-${id}.md`,
+            content,
+          }),
+        });
+        assert.equal(writeRes.status, 200);
+      }
+
+      type SearchResponse = {
+        totalMatches: number;
+        fileCount: number;
+        truncated: boolean;
+        groups: Array<{
+          path: string;
+          name: string;
+          matches: Array<{
+            line: number;
+            column: number;
+            offset: number;
+            length: number;
+            snippet: string;
+          }>;
+        }>;
+      };
+
+      // 1. Full regex search across all 18 files
+      const fullRes = await fetch(
+        `${ctx.baseUrl}/api/fs/search?q=${encodeURIComponent('\\bTAG_\\d{2}\\b')}&regex=true&limit=200`
+      );
+      assert.equal(fullRes.status, 200);
+      const fullBody = (await fullRes.json()) as SearchResponse;
+      assert.equal(fullBody.fileCount, totalFiles);
+      assert.equal(fullBody.totalMatches, totalFiles * 2);
+      assert.equal(fullBody.truncated, false);
+      assert.deepEqual(
+        fullBody.groups.map((g) => g.name),
+        Array.from({ length: totalFiles }, (_, idx) => `batch-${String(idx + 1).padStart(2, '0')}.md`)
+      );
+      for (const group of fullBody.groups) {
+        assert.equal(group.matches.length, 2);
+        assert.equal(group.matches[0].line, 1);
+        assert.equal(group.matches[0].column, 1);
+        assert.equal(group.matches[0].offset, 0);
+        assert.equal(group.matches[1].line, 3);
+      }
+
+      // 2. Per-file truncation forces re.exec to stop mid-file; subsequent files must still start at offset 0
+      const limitedRes = await fetch(
+        `${ctx.baseUrl}/api/fs/search?q=${encodeURIComponent('\\bTAG_\\d{2}\\b')}&regex=true&perFileLimit=1&limit=200`
+      );
+      assert.equal(limitedRes.status, 200);
+      const limitedBody = (await limitedRes.json()) as SearchResponse;
+      assert.equal(limitedBody.fileCount, totalFiles);
+      assert.equal(limitedBody.totalMatches, totalFiles);
+      assert.equal(limitedBody.truncated, true);
+      for (const group of limitedBody.groups) {
+        assert.equal(group.matches.length, 1);
+        assert.equal(group.matches[0].line, 1);
+        assert.equal(group.matches[0].column, 1);
+        assert.equal(group.matches[0].offset, 0);
+      }
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+
+  it('blocks symlink escapes and hidden files in resolveSafePath (with realConfinementRoot cache) and /api/fs/search', async () => {
+    const ctx = await createIsolatedTestServer();
+    try {
+      const secretToken = 'ULTRA_SECRET_LEAK_TOKEN_9981';
+      const outsideSecret = path.join(ctx.tempRoot, 'outside-secret.md');
+      await fs.writeFile(outsideSecret, `Outside ${secretToken}`, 'utf-8');
+
+      const homeDir = path.join(ctx.workspaceRoot, "TeRiRi's Home");
+      await fs.symlink(outsideSecret, path.join(homeDir, 'symlink-escape.md'));
+      await fs.symlink(
+        path.join(ctx.tempRoot, 'non-existent-target.md'),
+        path.join(homeDir, 'dangling-escape.md')
+      );
+      await fs.writeFile(path.join(homeDir, '.hidden-secret.md'), `Hidden ${secretToken}`, 'utf-8');
+      await fs.mkdir(path.join(homeDir, '.hidden-folder'), { recursive: true });
+      await fs.writeFile(
+        path.join(homeDir, '.hidden-folder', 'nested.md'),
+        `Nested hidden ${secretToken}`,
+        'utf-8'
+      );
+      await fs.writeFile(path.join(homeDir, 'visible.md'), 'Public visible note', 'utf-8');
+
+      // Direct resolveSafePath check with pre-resolved realConfinementRoot option
+      const config = createServerConfig({
+        workspaceRoot: ctx.workspaceRoot,
+        mirrorStatePath: ctx.mirrorStatePath,
+        isProd: false,
+      });
+      const fsUtils = createFsUtils(config);
+      const realConfinementRoot = await fs.realpath(config.confinementRoot);
+
+      const resolvedVisible = await fsUtils.resolveSafePath("/TeRiRi's Home/visible.md", {
+        realConfinementRoot,
+      });
+      const resolvedVisibleUncached = await fsUtils.resolveSafePath("/TeRiRi's Home/visible.md");
+      assert.equal(resolvedVisible, resolvedVisibleUncached);
+
+      for (const blockedPath of [
+        "/TeRiRi's Home/symlink-escape.md",
+        "/TeRiRi's Home/dangling-escape.md",
+        "/TeRiRi's Home/.hidden-secret.md",
+        "/TeRiRi's Home/.hidden-folder/nested.md",
+        '../outside-secret.md',
+      ]) {
+        await assert.rejects(
+          () => fsUtils.resolveSafePath(blockedPath, { realConfinementRoot }),
+          (err: unknown) => err instanceof PathSecurityError && err.statusCode === 403,
+          `Expected 403 PathSecurityError for ${blockedPath}`
+        );
+      }
+
+      // Neither plain nor regex /api/fs/search may leak symlink or hidden file contents
+      for (const regexFlag of ['false', 'true']) {
+        const searchRes = await fetch(
+          `${ctx.baseUrl}/api/fs/search?q=${encodeURIComponent(secretToken)}&regex=${regexFlag}`
+        );
+        assert.equal(searchRes.status, 200);
+        const searchBody = (await searchRes.json()) as {
+          totalMatches: number;
+          fileCount: number;
+          groups: unknown[];
+        };
+        assert.equal(searchBody.totalMatches, 0);
+        assert.equal(searchBody.fileCount, 0);
+        assert.deepEqual(searchBody.groups, []);
+      }
+
+      // /api/fs/tree must not expose symlinks or hidden entries
+      const treeRes = await fetch(`${ctx.baseUrl}/api/fs/tree`);
+      assert.equal(treeRes.status, 200);
+      const treeBody = (await treeRes.json()) as { tree: FileNode[] };
+      assert.equal(findNodeByPath(treeBody.tree, "/TeRiRi's Home/symlink-escape.md"), undefined);
+      assert.equal(findNodeByPath(treeBody.tree, "/TeRiRi's Home/.hidden-secret.md"), undefined);
+      assert.equal(findNodeByPath(treeBody.tree, "/TeRiRi's Home/.hidden-folder"), undefined);
+      assert.ok(findNodeByPath(treeBody.tree, "/TeRiRi's Home/visible.md"));
     } finally {
       await ctx.cleanup();
     }
