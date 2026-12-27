@@ -11,6 +11,10 @@ import {
   type ServerInstance,
 } from '../server.ts';
 import { MIRROR_STATE_PATH } from '../server/config.ts';
+import {
+  MAX_SEARCH_REGEX_LENGTH,
+  validateSearchRegex,
+} from '../server/searchRegexSafety.ts';
 
 interface TestServerContext {
   tempRoot: string;
@@ -657,6 +661,244 @@ describe('Image asset upload & retrieval API (/api/fs/asset)', () => {
         }),
       });
       assert.equal(hugeRes.status, 413);
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+});
+
+describe('Full-text search regex safety, timeout isolation & regressions', () => {
+  it('validates regex safety edge cases accurately without false positives', () => {
+    // Escaped metacharacters & character classes should not trigger false positives
+    assert.deepEqual(validateSearchRegex('[a+]+'), { safe: true });
+    assert.deepEqual(validateSearchRegex('\\(a\\+\\)\\+'), { safe: true });
+    assert.deepEqual(validateSearchRegex('TODO|FIXME'), { safe: true });
+    assert.deepEqual(validateSearchRegex('^##\\s+'), { safe: true });
+    assert.deepEqual(validateSearchRegex('\\d{4}-\\d{2}-\\d{2}'), { safe: true });
+    assert.deepEqual(validateSearchRegex('(foo|bar)+'), { safe: true });
+    assert.deepEqual(validateSearchRegex('a+?b*?'), { safe: true });
+    assert.deepEqual(validateSearchRegex('a{100}'), { safe: true });
+    assert.deepEqual(validateSearchRegex('((((((((a))))))))'), { safe: true }); // depth 8
+
+    // Unsafe patterns
+    for (const unsafePattern of [
+      '(a+)+b',
+      '(a*)*',
+      '([a-z]+){2,}',
+      '([a-z]+)*$',
+      '(a|aa)+b',
+      '(\\w+)\\1+',
+      '(?<word>\\w+)\\k<word>',
+      '(?=foo)bar',
+      '(?!foo)bar',
+      '(?<=foo)bar',
+      '(?<!foo)bar',
+      '(((((((((a)))))))))', // depth 9
+      'a{1000}',
+    ]) {
+      const result = validateSearchRegex(unsafePattern);
+      assert.equal(result.safe, false, `Expected unsafe for pattern: ${unsafePattern}`);
+      if (!result.safe) {
+        assert.equal(result.code, 'UNSAFE_REGEX');
+      }
+    }
+
+    // Over-length pattern
+    const tooLong = 'a'.repeat(MAX_SEARCH_REGEX_LENGTH + 1);
+    const tooLongResult = validateSearchRegex(tooLong);
+    assert.equal(tooLongResult.safe, false);
+    if (!tooLongResult.safe) {
+      assert.equal(tooLongResult.code, 'REGEX_TOO_LONG');
+    }
+  });
+
+  it('rejects ReDoS patterns in milliseconds, keeps /api/fs/tree responsive, and preserves valid search', async () => {
+    const ctx = await createIsolatedTestServer();
+    try {
+      // Create a 28-byte adversarial file plus a normal markdown document
+      const adversarialContent = `${'a'.repeat(27)}!`;
+      assert.equal(Buffer.byteLength(adversarialContent, 'utf-8'), 28);
+
+      const sampleDoc = [
+        '## Heading Alpha',
+        'Release date: 2026-12-26',
+        'TODO: finish search safety',
+        'FIXME: verify snippet offsets',
+        'Literal plus chars: a+a++ end',
+      ].join('\n');
+
+      for (const [docPath, content] of [
+        ["/TeRiRi's Home/adversarial.txt", adversarialContent],
+        ["/TeRiRi's Home/notes.md", sampleDoc],
+      ] as const) {
+        const writeRes = await fetch(`${ctx.baseUrl}/api/file`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: docPath, content }),
+        });
+        assert.equal(writeRes.status, 200);
+      }
+
+      // 1. Adversarial ReDoS patterns return HTTP 400 UNSAFE_REGEX in milliseconds
+      for (const badRegex of ['(a+)+b', '([a-z]+)*$', '(a|aa)+b', '(\\w+)\\1+']) {
+        const t0 = Date.now();
+        const res = await fetch(
+          `${ctx.baseUrl}/api/fs/search?q=${encodeURIComponent(badRegex)}&regex=true`
+        );
+        const elapsed = Date.now() - t0;
+        assert.equal(res.status, 400, `Expected 400 for ${badRegex}`);
+        const body = (await res.json()) as { error: string; code: string };
+        assert.equal(body.code, 'UNSAFE_REGEX');
+        assert.ok(body.error.includes('高回溯风险'));
+        assert.ok(elapsed < 500, `Expected fast rejection for ${badRegex}, took ${elapsed}ms`);
+      }
+
+      // 2. Over-length regex returns HTTP 400 REGEX_TOO_LONG
+      const longRes = await fetch(
+        `${ctx.baseUrl}/api/fs/search?q=${encodeURIComponent('a'.repeat(MAX_SEARCH_REGEX_LENGTH + 1))}&regex=true`
+      );
+      assert.equal(longRes.status, 400);
+      const longBody = (await longRes.json()) as { error: string; code: string };
+      assert.equal(longBody.code, 'REGEX_TOO_LONG');
+      assert.ok(longBody.error.includes('256'));
+
+      // 3. Invalid regex syntax continues returning HTTP 400 INVALID_REGEX
+      for (const syntaxErr of ['[unclosed', '(abc']) {
+        const res = await fetch(
+          `${ctx.baseUrl}/api/fs/search?q=${encodeURIComponent(syntaxErr)}&regex=true`
+        );
+        assert.equal(res.status, 400, `Expected 400 for invalid syntax ${syntaxErr}`);
+        const body = (await res.json()) as { error: string; code: string };
+        assert.equal(body.code, 'INVALID_REGEX');
+      }
+
+      // 4. Concurrent /api/fs/tree stays low-latency while malicious regex requests are fired
+      const treeStart = Date.now();
+      const [maliciousRes, treeRes] = await Promise.all([
+        fetch(`${ctx.baseUrl}/api/fs/search?q=${encodeURIComponent('(a+)+b')}&regex=true`),
+        fetch(`${ctx.baseUrl}/api/fs/tree`),
+      ]);
+      const treeElapsed = Date.now() - treeStart;
+      assert.equal(maliciousRes.status, 400);
+      assert.equal(treeRes.status, 200);
+      assert.ok(treeElapsed < 500, `Expected /api/fs/tree low latency, took ${treeElapsed}ms`);
+
+      // 5. Valid regexes return HTTP 200 with accurate line, column, and snippet
+      type SearchResp = {
+        totalMatches: number;
+        fileCount: number;
+        truncated: boolean;
+        groups: Array<{
+          path: string;
+          name: string;
+          matches: Array<{
+            line: number;
+            column: number;
+            offset: number;
+            length: number;
+            snippet: string;
+            matchStartInSnippet: number;
+            matchLengthInSnippet: number;
+          }>;
+        }>;
+      };
+
+      const todoRes = await fetch(
+        `${ctx.baseUrl}/api/fs/search?q=${encodeURIComponent('TODO|FIXME')}&regex=true`
+      );
+      assert.equal(todoRes.status, 200);
+      const todoBody = (await todoRes.json()) as SearchResp;
+      const notesGroup = todoBody.groups.find((g) => g.path === "/TeRiRi's Home/notes.md");
+      assert.ok(notesGroup);
+      assert.equal(notesGroup.matches.length, 2);
+      assert.equal(notesGroup.matches[0].line, 3);
+      assert.equal(notesGroup.matches[0].column, 1);
+      assert.equal(notesGroup.matches[0].snippet, 'TODO: finish search safety');
+      assert.equal(notesGroup.matches[1].line, 4);
+      assert.equal(notesGroup.matches[1].column, 1);
+      assert.equal(notesGroup.matches[1].snippet, 'FIXME: verify snippet offsets');
+
+      const headingRes = await fetch(
+        `${ctx.baseUrl}/api/fs/search?q=${encodeURIComponent('^##\\s+')}&regex=true`
+      );
+      assert.equal(headingRes.status, 200);
+      const headingBody = (await headingRes.json()) as SearchResp;
+      const headingGroup = headingBody.groups.find((g) => g.path === "/TeRiRi's Home/notes.md");
+      assert.ok(headingGroup);
+      assert.equal(headingGroup.matches[0].line, 1);
+      assert.equal(headingGroup.matches[0].column, 1);
+      assert.equal(headingGroup.matches[0].snippet, '## Heading Alpha');
+
+      const dateRes = await fetch(
+        `${ctx.baseUrl}/api/fs/search?q=${encodeURIComponent('\\d{4}-\\d{2}-\\d{2}')}&regex=true`
+      );
+      assert.equal(dateRes.status, 200);
+      const dateBody = (await dateRes.json()) as SearchResp;
+      const dateGroup = dateBody.groups.find((g) => g.path === "/TeRiRi's Home/notes.md");
+      assert.ok(dateGroup);
+      assert.equal(dateGroup.matches[0].line, 2);
+      assert.equal(dateGroup.matches[0].column, 15);
+      assert.equal(dateGroup.matches[0].snippet, 'Release date: 2026-12-26');
+
+      const charClassRes = await fetch(
+        `${ctx.baseUrl}/api/fs/search?q=${encodeURIComponent('[a+]+')}&regex=true`
+      );
+      assert.equal(charClassRes.status, 200);
+      const charClassBody = (await charClassRes.json()) as SearchResp;
+      const charClassGroup = charClassBody.groups.find((g) => g.path === "/TeRiRi's Home/notes.md");
+      assert.ok(charClassGroup);
+      assert.ok(charClassGroup.matches.some((m) => m.line === 5 && m.snippet.includes('a+a++')));
+
+      // 6. Plain literal search remains accurate
+      const literalRes = await fetch(
+        `${ctx.baseUrl}/api/fs/search?q=${encodeURIComponent('a+a++')}&regex=false`
+      );
+      assert.equal(literalRes.status, 200);
+      const literalBody = (await literalRes.json()) as SearchResp;
+      const literalGroup = literalBody.groups.find((g) => g.path === "/TeRiRi's Home/notes.md");
+      assert.ok(literalGroup);
+      assert.equal(literalGroup.matches.length, 1);
+      assert.equal(literalGroup.matches[0].line, 5);
+      assert.equal(literalGroup.matches[0].column, 21);
+      assert.equal(literalGroup.matches[0].snippet, 'Literal plus chars: a+a++ end');
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+
+  it('interrupts slow backtracking regex that bypasses static checks via node:vm timeout', async () => {
+    const ctx = await createIsolatedTestServer();
+    try {
+      // Large repetitive text designed to trigger polynomial backtracking without nested groups
+      const slowFileContent = `${'a'.repeat(8000)}!`;
+      const writeRes = await fetch(`${ctx.baseUrl}/api/file`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          path: "/TeRiRi's Home/slow-backtrack.txt",
+          content: slowFileContent,
+        }),
+      });
+      assert.equal(writeRes.status, 200);
+
+      // No groups, passes static validator, but exhibits heavy polynomial backtracking
+      const slowPattern = 'a.*a.*a.*a.*a.*a.*a.*b';
+      assert.deepEqual(validateSearchRegex(slowPattern), { safe: true });
+
+      const t0 = Date.now();
+      const res = await fetch(
+        `${ctx.baseUrl}/api/fs/search?q=${encodeURIComponent(slowPattern)}&regex=true`
+      );
+      const elapsed = Date.now() - t0;
+      assert.equal(res.status, 400);
+      const body = (await res.json()) as { error: string; code: string };
+      assert.equal(body.code, 'REGEX_TIMEOUT');
+      assert.ok(body.error.includes('超时'));
+      assert.ok(elapsed < 1000, `Expected vm timeout to abort quickly, took ${elapsed}ms`);
+
+      // Server remains immediately responsive after timeout
+      const treeRes = await fetch(`${ctx.baseUrl}/api/fs/tree`);
+      assert.equal(treeRes.status, 200);
     } finally {
       await ctx.cleanup();
     }
