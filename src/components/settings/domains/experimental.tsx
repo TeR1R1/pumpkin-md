@@ -150,7 +150,7 @@ export function buildExperimentalItems({
                             ? 'bg-[#D7AEFB]/20 text-[#E3E3E3]'
                             : 'bg-[#0B57D0]/12 text-[#0B57D0]'
                           : darkMode
-                          ? 'bg-white/[0.03] text-[#8E918F]/75 hover:text-[#C4C7C5]'
+                          ? 'bg-white/[0.03] text-[var(--text-muted)]/75 hover:text-[#C4C7C5]'
                           : 'bg-black/[0.03] text-[#5F6368]/75 hover:text-[#1F1F1F]'
                       }`}
                     >

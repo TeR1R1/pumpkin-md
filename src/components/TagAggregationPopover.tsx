@@ -65,8 +65,8 @@ export const TagAggregationPopover = React.memo(function TagAggregationPopover({
               title="关闭标签筛选 (Esc)"
               className={`p-1 rounded-lg transition-colors cursor-pointer ${
                 darkMode
-                  ? 'text-[#8E918F] hover:text-[#E3E3E3] hover:bg-white/10'
-                  : 'text-[#747775] hover:text-[#1F1F1F] hover:bg-black/5'
+                  ? 'text-[var(--text-muted)] hover:text-[#E3E3E3] hover:bg-white/10'
+                  : 'text-[var(--text-muted)] hover:text-[#1F1F1F] hover:bg-black/5'
               }`}
             >
               <X className="w-3.5 h-3.5" />
@@ -135,7 +135,7 @@ export const TagAggregationPopover = React.memo(function TagAggregationPopover({
               ) : (
                 <div
                   className={`py-6 text-center text-xs ${
-                    darkMode ? 'text-[#8E918F]' : 'text-[#747775]'
+                    darkMode ? 'text-[var(--text-muted)]' : 'text-[var(--text-muted)]'
                   }`}
                 >
                   当前文档中未找到该标签

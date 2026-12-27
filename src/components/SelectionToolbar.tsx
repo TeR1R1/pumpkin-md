@@ -298,7 +298,7 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
             <div
               className={`inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full text-[11px] font-editorial-mono tabular-nums tracking-tight ${
                 darkMode
-                  ? 'bg-white/[0.04] text-[#8E918F]'
+                  ? 'bg-white/[0.04] text-[var(--text-muted)]'
                   : 'bg-black/[0.04] text-[#5F6368]'
               }`}
             >

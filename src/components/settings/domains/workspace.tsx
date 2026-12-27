@@ -284,7 +284,7 @@ export function buildWorkspaceItems({
                     ? 'bg-[#A8C7FA]/25 text-[#A8C7FA]'
                     : 'bg-blue-100 text-blue-800'
                   : darkMode
-                  ? 'bg-white/[0.06] text-[#8E918F] hover:text-[#E3E3E3]'
+                  ? 'bg-white/[0.06] text-[var(--text-muted)] hover:text-[#E3E3E3]'
                   : 'bg-black/[0.05] text-[#5F6368] hover:text-[#1F1F1F]'
               }`}
             >
@@ -370,7 +370,7 @@ export function buildWorkspaceItems({
                                 ? 'bg-[#A8C7FA]/20 text-[#E3E3E3]'
                                 : 'bg-[#0B57D0] text-white'
                               : darkMode
-                              ? 'bg-white/[0.03] text-[#8E918F]/70 hover:text-[#C4C7C5]'
+                              ? 'bg-white/[0.03] text-[var(--text-muted)]/70 hover:text-[#C4C7C5]'
                               : 'bg-black/[0.03] text-[#5F6368]/70 hover:text-[#1F1F1F]'
                           }`}
                         >
@@ -482,7 +482,7 @@ export function buildWorkspaceItems({
                 />
 
                 <div className="flex items-center justify-between gap-2.5 text-[11px]">
-                  <span className="text-[#8E918F] shrink-0">音量</span>
+                  <span className="text-[var(--text-muted)] shrink-0">音量</span>
                   <input
                     type="range"
                     min={0.1}
@@ -640,7 +640,7 @@ export function buildWorkspaceItems({
                         ? 'bg-[#A8C7FA]/20 text-[#E3E3E3]'
                         : 'bg-[#D3E3FD] text-[#0B57D0]'
                       : darkMode
-                      ? 'bg-white/[0.04] text-[#8E918F] hover:text-[#C4C7C5]'
+                      ? 'bg-white/[0.04] text-[var(--text-muted)] hover:text-[#C4C7C5]'
                       : 'bg-black/[0.04] text-[#5F6368] hover:text-[#1F1F1F]'
                   }`}
                 >

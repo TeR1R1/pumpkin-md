@@ -169,7 +169,7 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
                             }`}
                           >
                             <div className="flex items-center justify-between mb-2.5">
-                              <div className="flex items-center gap-1.5 text-xs font-medium text-[#8E918F]">
+                              <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--text-muted)]">
                                 {card.icon}
                                 <span>{card.title}</span>
                               </div>
@@ -188,7 +188,7 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
                                 </button>
                                 <span
                                   title="上下拖动排序"
-                                  className="p-1 text-[#8E918F]/50 group-hover/qcard:text-[#8E918F] cursor-grab active:cursor-grabbing"
+                                  className="p-1 text-[var(--text-muted)]/50 group-hover/qcard:text-[var(--text-muted)] cursor-grab active:cursor-grabbing"
                                 >
                                   <GripVertical className="w-3.5 h-3.5" />
                                 </span>
@@ -237,7 +237,7 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
                                 </button>
                                 <span
                                   title="上下拖动排序"
-                                  className="p-1 text-[#8E918F]/50 group-hover/qitem:text-[#8E918F] cursor-grab active:cursor-grabbing"
+                                  className="p-1 text-[var(--text-muted)]/50 group-hover/qitem:text-[var(--text-muted)] cursor-grab active:cursor-grabbing"
                                 >
                                   <GripVertical className="w-3.5 h-3.5" />
                                 </span>

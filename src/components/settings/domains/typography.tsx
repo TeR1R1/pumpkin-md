@@ -109,7 +109,7 @@ export function buildTypographyCards({
           </div>
 
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-[#8E918F]">行距</span>
+            <span className="text-xs font-medium text-[var(--text-muted)]">行距</span>
             <SegmentedControl
               options={LINE_HEIGHT_OPTIONS}
               value={lineHeight}
@@ -128,7 +128,7 @@ export function buildTypographyCards({
             layoutId={`${scopePrefix}-codeLineHeightPill`}
             transition={uiSpring}
             darkMode={darkMode}
-            labelClassName="text-xs font-medium text-[#8E918F]"
+            labelClassName="text-xs font-medium text-[var(--text-muted)]"
             buttonClassName="py-1 rounded-lg text-xs font-editorial-mono font-medium transition-colors duration-100 text-center"
             pillClassName={`rounded-lg ${darkMode ? 'bg-[#81C995]' : 'bg-[#0B57D0]'}`}
           />

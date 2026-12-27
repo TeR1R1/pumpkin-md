@@ -445,8 +445,8 @@ export const GeminiHubView = React.memo(function GeminiHubView({
                                     placeholder="顺着此处继续追问，回车或移开焦点即自动插入..."
                                     className={`flex-1 min-w-0 py-1 text-xs bg-transparent outline-none border-b ${
                                       darkMode
-                                        ? 'border-white/15 focus:border-[#A8C7FA] text-[#E3E3E3] placeholder:text-[#5E6060]'
-                                        : 'border-black/15 focus:border-[#0B57D0] text-[#1F1F1F] placeholder:text-[#8E918F]'
+                                        ? 'border-white/15 focus:border-[#A8C7FA] text-[#E3E3E3] placeholder:text-[var(--text-muted)]'
+                                        : 'border-black/15 focus:border-[#0B57D0] text-[#1F1F1F] placeholder:text-[var(--text-muted)]'
                                     }`}
                                   />
                                   <button
@@ -560,7 +560,7 @@ export const GeminiHubView = React.memo(function GeminiHubView({
                           darkMode ? 'bg-white/[0.04]' : 'bg-black/[0.03]'
                         }`}
                       >
-                        <div className="flex items-center justify-between text-xs font-medium text-[#8E918F] mb-2">
+                        <div className="flex items-center justify-between text-xs font-medium text-[var(--text-muted)] mb-2">
                           <span>联动界面形态</span>
                           <span className="font-editorial-mono text-[11px]">Gemini 联动.txt</span>
                         </div>
@@ -610,7 +610,7 @@ export const GeminiHubView = React.memo(function GeminiHubView({
                           darkMode ? 'bg-white/[0.04]' : 'bg-black/[0.03]'
                         }`}
                       >
-                        <div className="text-xs font-medium text-[#8E918F]">写入互动模式</div>
+                        <div className="text-xs font-medium text-[var(--text-muted)]">写入互动模式</div>
                         <div
                           className={`grid grid-cols-3 p-1 rounded-xl ${
                             darkMode ? 'bg-[#131314]/80' : 'bg-black/[0.05]'
@@ -653,7 +653,7 @@ export const GeminiHubView = React.memo(function GeminiHubView({
 
                         {regularFilesList.length > 0 && (
                           <div className="flex items-center justify-between pt-1 text-xs">
-                            <span className="text-[#8E918F]">关联目标/归档笔记</span>
+                            <span className="text-[var(--text-muted)]">关联目标/归档笔记</span>
                             <select
                               value={targetTaskFile}
                               onChange={(e) => {
@@ -682,7 +682,7 @@ export const GeminiHubView = React.memo(function GeminiHubView({
                           darkMode ? 'bg-white/[0.04]' : 'bg-black/[0.03]'
                         }`}
                       >
-                        <div className="text-xs font-medium text-[#8E918F] mb-2">
+                        <div className="text-xs font-medium text-[var(--text-muted)] mb-2">
                           全局解答风格约定
                         </div>
                         <div className="grid grid-cols-2 gap-1.5">
@@ -817,8 +817,8 @@ export const GeminiHubView = React.memo(function GeminiHubView({
                         }
                         className={`flex-1 min-w-0 px-2.5 py-1 text-xs bg-transparent outline-none ${
                           darkMode
-                            ? 'text-[#E3E3E3] placeholder:text-[#6E7275]'
-                            : 'text-[#1F1F1F] placeholder:text-[#8E918F]'
+                            ? 'text-[#E3E3E3] placeholder:text-[var(--text-muted)]'
+                            : 'text-[#1F1F1F] placeholder:text-[var(--text-muted)]'
                         }`}
                       />
 

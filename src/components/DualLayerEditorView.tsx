@@ -1600,7 +1600,7 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
                       ) : (
                         <span
                           className={`text-[11px] font-editorial-mono tabular-nums truncate ${
-                            darkMode ? 'text-[#8E918F]' : 'text-[#747775]'
+                            darkMode ? 'text-[var(--text-muted)]' : 'text-[var(--text-muted)]'
                           }`}
                         >
                           {Math.round(splitViewWidthPct)}% · 双击回跳
@@ -1616,8 +1616,8 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
                   title="关闭分屏视图 (Ctrl + \\)"
                   className={`p-1 rounded-full transition-colors cursor-pointer ${
                     darkMode
-                      ? 'text-[#8E918F] hover:text-[#E3E3E3] hover:bg-white/[0.06]'
-                      : 'text-[#747775] hover:text-[#1F1F1F] hover:bg-black/[0.05]'
+                      ? 'text-[var(--text-muted)] hover:text-[#E3E3E3] hover:bg-white/[0.06]'
+                      : 'text-[var(--text-muted)] hover:text-[#1F1F1F] hover:bg-black/[0.05]'
                   }`}
                 >
                   <X className="w-3.5 h-3.5" />
@@ -1634,7 +1634,7 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
                 className={`flex-1 overflow-y-auto px-6 pt-3 pb-28 select-text whitespace-pre-wrap break-words ${fontClass}`}
               >
                 {!hasRefDoc ? (
-                  <div className="text-xs text-[#8E918F]">
+                  <div className="text-xs text-[var(--text-muted)]">
                     {isLivePreview ? '请先打开一篇文档...' : '正在读取对照文档...'}
                   </div>
                 ) : (
@@ -1697,7 +1697,7 @@ export const DocumentLoadingOverlay = React.memo(function DocumentLoadingOverlay
                   <div className="text-xs font-medium tracking-wide">
                     {docLoadingInfo.title}
                   </div>
-                  <div className="text-[11px] font-editorial-mono text-[#8E918F]">
+                  <div className="text-[11px] font-editorial-mono text-[var(--text-muted)]">
                     {docLoadingInfo.subtitle}
                   </div>
                 </div>

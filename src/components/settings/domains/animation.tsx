@@ -76,7 +76,7 @@ export function buildAnimationCards({
           </div>
 
           <div>
-            <div className="text-[11px] text-[#8E918F] mb-1.5">模式</div>
+            <div className="text-[11px] text-[var(--text-muted)] mb-1.5">模式</div>
             <SegmentedControl
               options={ANIM_PRESET_OPTIONS}
               value={animPreset}
@@ -93,7 +93,7 @@ export function buildAnimationCards({
           </div>
 
           <div>
-            <div className="text-[11px] text-[#8E918F] mb-1.5">切换效果</div>
+            <div className="text-[11px] text-[var(--text-muted)] mb-1.5">切换效果</div>
             <SegmentedControl
               options={PAGE_TRANSITION_OPTIONS}
               value={pageTransitionStyle}
@@ -157,7 +157,7 @@ export function buildAnimationCards({
           </SmoothCollapse>
 
           <div className="flex items-center justify-between pt-0.5">
-            <span className="text-[11px] text-[#8E918F]">速度</span>
+            <span className="text-[11px] text-[var(--text-muted)]">速度</span>
             <SegmentedControl
               options={ANIM_SPEED_OPTIONS}
               value={animDurationScale}

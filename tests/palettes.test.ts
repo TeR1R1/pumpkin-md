@@ -8,17 +8,24 @@ import {
   LIGHT_PALETTE,
   getActivePalette,
 } from '../src/theme/palettes';
+import {
+  STATUS_BADGE_STYLES,
+  LIGHT_STATUS_BADGE_STYLES,
+  getStatusBadgeStyle,
+} from '../src/utils/markdownGrammar';
 import type { ColorPresetId, SemanticPalette } from '../src/types/editor';
 
 type Rgb = readonly [number, number, number];
 type Rgba = readonly [number, number, number, number];
 
 const WCAG_AA_NORMAL_TEXT = 4.5;
+const WCAG_AA_UI_NON_TEXT = 3.0;
 
 const DARK_CANVAS_BG = '#131314';
 const DARK_ELEVATED_BG = '#1E1F20';
 const LIGHT_CANVAS_BG = '#F8FAFD';
 const LIGHT_ELEVATED_BG = '#FFFFFF';
+const LIGHT_SETTINGS_CARD_BG = '#F4F7FC';
 
 const PRESET_IDS: readonly ColorPresetId[] = ['aistudio', 'aurora', 'editorial', 'mono'];
 
@@ -234,6 +241,150 @@ describe('semantic palettes WCAG 2.1 AA contrast', () => {
       statusBarSource,
       /\bopacity-(?:35|40|45|50|55)\b/,
       'StatusBarMetadata should not apply low-opacity dimming classes that break WCAG AA contrast'
+    );
+  });
+
+  it('verifies dark and light STATUS_BADGE_STYLES meet >= 4.5:1 contrast and preserves backward compatibility', () => {
+    const darkCanvasRgb = parseHexColor(DARK_CANVAS_BG);
+    const lightCanvasRgb = parseHexColor(LIGHT_CANVAS_BG);
+
+    for (const status of ['pending', 'done'] as const) {
+      assert.deepEqual(getStatusBadgeStyle(status, true), STATUS_BADGE_STYLES[status]);
+      assert.deepEqual(getStatusBadgeStyle(status, false), LIGHT_STATUS_BADGE_STYLES[status]);
+
+      const darkStyle = getStatusBadgeStyle(status, true);
+      const darkBg = compositeOver(parseRgbaColor(darkStyle.backgroundColor), darkCanvasRgb);
+      const darkRatio = contrastRatio(parseHexColor(darkStyle.color), darkBg);
+      assert.ok(
+        darkRatio >= WCAG_AA_NORMAL_TEXT,
+        `Dark status badge "${status}" (${darkStyle.color} on ${darkStyle.backgroundColor}) is ${darkRatio.toFixed(2)}:1 (< ${WCAG_AA_NORMAL_TEXT}:1)`
+      );
+
+      const lightStyle = getStatusBadgeStyle(status, false);
+      const lightBg = compositeOver(parseRgbaColor(lightStyle.backgroundColor), lightCanvasRgb);
+      const lightRatio = contrastRatio(parseHexColor(lightStyle.color), lightBg);
+      assert.ok(
+        lightRatio >= WCAG_AA_NORMAL_TEXT,
+        `Light status badge "${status}" (${lightStyle.color} on ${lightStyle.backgroundColor}) is ${lightRatio.toFixed(2)}:1 (< ${WCAG_AA_NORMAL_TEXT}:1)`
+      );
+    }
+  });
+
+  it('verifies white checkmark icon on all 4 LIGHT_PALETTES.*.dialogue task backgrounds meets >= 4.5:1', () => {
+    const whiteRgb = parseHexColor('#FFFFFF');
+    for (const presetId of PRESET_IDS) {
+      const dialogueBg = parseHexColor(LIGHT_PALETTES[presetId].dialogue);
+      const ratio = contrastRatio(whiteRgb, dialogueBg);
+      assert.ok(
+        ratio >= WCAG_AA_NORMAL_TEXT,
+        `Light completed task checkmark (#FFFFFF) on LIGHT_PALETTES.${presetId}.dialogue (${LIGHT_PALETTES[presetId].dialogue}) is ${ratio.toFixed(2)}:1 (< ${WCAG_AA_NORMAL_TEXT}:1)`
+      );
+    }
+  });
+
+  it('verifies .light-mode --text-muted on settings card (#F4F7FC), word-highlight underline, and editor line numbers contrast', () => {
+    const cssPath = path.resolve(process.cwd(), 'src/index.css');
+    const css = fs.readFileSync(cssPath, 'utf-8');
+    const rootBlock = css.match(/:root\s*\{([\s\S]*?)\n\}/)?.[1] ?? '';
+    const lightBlock = css.match(/\.light-mode\s*\{([\s\S]*?)\n\}/)?.[1] ?? '';
+    const rootVars = extractCssVars(rootBlock);
+    const lightVars = extractCssVars(lightBlock);
+
+    const lightMutedRatioOnCard = contrastRatio(
+      parseHexColor(lightVars['--text-muted']),
+      parseHexColor(LIGHT_SETTINGS_CARD_BG)
+    );
+    assert.ok(
+      lightMutedRatioOnCard >= WCAG_AA_NORMAL_TEXT,
+      `.light-mode --text-muted (${lightVars['--text-muted']}) on ${LIGHT_SETTINGS_CARD_BG} is ${lightMutedRatioOnCard.toFixed(2)}:1 (< ${WCAG_AA_NORMAL_TEXT}:1)`
+    );
+
+    const darkWordUnderlineRatio = contrastRatio(
+      parseHexColor(rootVars['--word-highlight-underline']),
+      parseHexColor(DARK_CANVAS_BG)
+    );
+    assert.ok(
+      darkWordUnderlineRatio >= WCAG_AA_NORMAL_TEXT,
+      `:root --word-highlight-underline (${rootVars['--word-highlight-underline']}) on ${DARK_CANVAS_BG} is ${darkWordUnderlineRatio.toFixed(2)}:1 (< ${WCAG_AA_NORMAL_TEXT}:1)`
+    );
+
+    const lightWordUnderlineRatio = contrastRatio(
+      parseHexColor(lightVars['--word-highlight-underline']),
+      parseHexColor(LIGHT_CANVAS_BG)
+    );
+    assert.ok(
+      lightWordUnderlineRatio >= WCAG_AA_NORMAL_TEXT,
+      `.light-mode --word-highlight-underline (${lightVars['--word-highlight-underline']}) on ${LIGHT_CANVAS_BG} is ${lightWordUnderlineRatio.toFixed(2)}:1 (< ${WCAG_AA_NORMAL_TEXT}:1)`
+    );
+
+    const darkLineNumMatch = css.match(
+      /\.has-line-numbers\s*>\s*div\[data-line-idx\]::before\s*\{[\s\S]*?color:\s*(rgba?\([^)]+\));/
+    );
+    assert.ok(darkLineNumMatch, 'Could not locate dark editor line number color rule');
+    const darkLineNumComposite = compositeOver(
+      parseRgbaColor(darkLineNumMatch[1]),
+      parseHexColor(DARK_CANVAS_BG)
+    );
+    const darkLineNumRatio = contrastRatio(darkLineNumComposite, parseHexColor(DARK_CANVAS_BG));
+    assert.ok(
+      darkLineNumRatio >= WCAG_AA_UI_NON_TEXT,
+      `Dark editor line number (${darkLineNumMatch[1]}) on ${DARK_CANVAS_BG} is ${darkLineNumRatio.toFixed(2)}:1 (< ${WCAG_AA_UI_NON_TEXT}:1)`
+    );
+
+    const lightLineNumMatch = css.match(
+      /\.light-mode\s+\.has-line-numbers\s*>\s*div\[data-line-idx\]::before\s*\{[\s\S]*?color:\s*(rgba?\([^)]+\));/
+    );
+    assert.ok(lightLineNumMatch, 'Could not locate light editor line number color rule');
+    const lightLineNumComposite = compositeOver(
+      parseRgbaColor(lightLineNumMatch[1]),
+      parseHexColor(LIGHT_CANVAS_BG)
+    );
+    const lightLineNumRatio = contrastRatio(lightLineNumComposite, parseHexColor(LIGHT_CANVAS_BG));
+    assert.ok(
+      lightLineNumRatio >= WCAG_AA_UI_NON_TEXT,
+      `Light editor line number (${lightLineNumMatch[1]}) on ${LIGHT_CANVAS_BG} is ${lightLineNumRatio.toFixed(2)}:1 (< ${WCAG_AA_UI_NON_TEXT}:1)`
+    );
+  });
+
+  it('prevents components from reintroducing hardcoded text-[#8E918F], low-opacity placeholders, or unbranched minimal table borders', () => {
+    const componentsDir = path.resolve(process.cwd(), 'src/components');
+    const walkTsx = (dir: string): string[] => {
+      const results: string[] = [];
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const fullPath = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          results.push(...walkTsx(fullPath));
+        } else if (/\.(ts|tsx)$/.test(entry.name)) {
+          results.push(fullPath);
+        }
+      }
+      return results;
+    };
+
+    for (const filePath of walkTsx(componentsDir)) {
+      const relPath = path.relative(process.cwd(), filePath);
+      const source = fs.readFileSync(filePath, 'utf-8');
+      assert.doesNotMatch(
+        source,
+        /text-\[#8E918F\]/,
+        `${relPath} should use text-[var(--text-muted)] instead of hardcoded text-[#8E918F]`
+      );
+      assert.doesNotMatch(
+        source,
+        /placeholder:text-\[[^\]]+\]\/(?:60|70)\b/,
+        `${relPath} should not use low-opacity /60 or /70 placeholder classes`
+      );
+    }
+
+    const readableRendererPath = path.resolve(
+      process.cwd(),
+      'src/utils/readableMarkdownRenderer.tsx'
+    );
+    const readableSource = fs.readFileSync(readableRendererPath, 'utf-8');
+    assert.doesNotMatch(
+      readableSource,
+      /tableVisualStyle\s*===\s*'minimal'\s*\?\s*'border-y border-white\/\[0\.08\]'/,
+      'Minimal table border in readableMarkdownRenderer.tsx must branch on darkMode'
     );
   });
 });

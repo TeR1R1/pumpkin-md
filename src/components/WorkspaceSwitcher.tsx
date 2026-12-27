@@ -158,7 +158,7 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
             >
               <div
                 className={`px-2.5 pt-1 pb-1.5 text-[11px] font-medium tracking-wide ${
-                  darkMode ? 'text-[#8E918F]' : 'text-[#5F6368]'
+                  darkMode ? 'text-[var(--text-muted)]' : 'text-[#5F6368]'
                 }`}
               >
                 切换工作区
@@ -179,7 +179,7 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
                     <span className="truncate font-medium">AI Studio 服务端</span>
                     <span
                       className={`text-[11px] truncate ${
-                        darkMode ? 'text-[#8E918F]' : 'text-[#5F6368]'
+                        darkMode ? 'text-[var(--text-muted)]' : 'text-[#5F6368]'
                       }`}
                     >
                       {SERVER_WORKSPACE_DESCRIPTOR.name} · 支持联动
@@ -223,7 +223,7 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
                 <div className="mt-1.5 pt-1.5 space-y-0.5">
                   <div
                     className={`px-2.5 pb-1 text-[11px] font-medium tracking-wide ${
-                      darkMode ? 'text-[#8E918F]' : 'text-[#5F6368]'
+                      darkMode ? 'text-[var(--text-muted)]' : 'text-[#5F6368]'
                     }`}
                   >
                     最近本地工作区
@@ -251,7 +251,7 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
                             <span
                               className={`text-[11px] px-1.5 py-0.5 rounded-full shrink-0 ${
                                 darkMode
-                                  ? 'bg-white/[0.06] text-[#8E918F]'
+                                  ? 'bg-white/[0.06] text-[var(--text-muted)]'
                                   : 'bg-black/[0.05] text-[#5F6368]'
                               }`}
                             >
@@ -275,8 +275,8 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
                           }}
                           className={`opacity-0 group-hover/ws:opacity-100 p-1.5 mr-1 rounded-lg transition-opacity cursor-pointer ${
                             darkMode
-                              ? 'text-[#8E918F] hover:text-[#F28B82] hover:bg-white/[0.08]'
-                              : 'text-[#747775] hover:text-red-600 hover:bg-black/[0.06]'
+                              ? 'text-[var(--text-muted)] hover:text-[#F28B82] hover:bg-white/[0.08]'
+                              : 'text-[var(--text-muted)] hover:text-red-600 hover:bg-black/[0.06]'
                           }`}
                         >
                           <X className="w-3 h-3" />
@@ -339,7 +339,7 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
                   className={itemCls}
                 >
                   <span className="flex items-center gap-2">
-                    <Download className="w-3.5 h-3.5 text-[#8E918F]" />
+                    <Download className="w-3.5 h-3.5 text-[var(--text-muted)]" />
                     <span>导出整个工作区 (.zip)</span>
                   </span>
                 </button>

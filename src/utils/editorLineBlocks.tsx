@@ -40,7 +40,8 @@ export interface EditorLineRenderCallbacks {
     liveMarkdown?: boolean,
     highlightWord?: string,
     skipLabelPrefix?: boolean,
-    pushAnchorOffset?: number
+    pushAnchorOffset?: number,
+    darkMode?: boolean
   ) => React.ReactNode;
   renderCodeLine: (
     line: string,
@@ -131,7 +132,8 @@ function renderTableLineVisual(
   liveMarkdown: boolean,
   palette: SemanticPalette,
   highlightWord: string | undefined,
-  callbacks: EditorLineRenderCallbacks
+  callbacks: EditorLineRenderCallbacks,
+  darkMode = true
 ): React.ReactNode {
   const { leadingIndent, trailingSpace, rawCells } = parseRawMarkdownTableRow(line);
   const pipeOpacity =
@@ -182,7 +184,9 @@ function renderTableLineVisual(
                 isLineActive,
                 liveMarkdown,
                 highlightWord,
-                true
+                true,
+                -1,
+                darkMode
               )}
         </span>
         <span style={{ color: palette.headingMarker, opacity: pipeOpacity }}>|</span>
@@ -264,7 +268,8 @@ function renderQuoteLineVisual(
           liveMarkdown,
           highlightWord,
           false,
-          bodyAnchor
+          bodyAnchor,
+          darkMode
         )}
       </span>
     </>
@@ -279,7 +284,8 @@ function renderTaskListLineVisual(
   palette: SemanticPalette,
   highlightWord: string | undefined,
   effectiveAnchorCol: number,
-  callbacks: EditorLineRenderCallbacks
+  callbacks: EditorLineRenderCallbacks,
+  darkMode = true
 ): React.ReactNode {
   const indent = taskMatch[1];
   const rawMarker = taskMatch[2];
@@ -365,7 +371,8 @@ function renderTaskListLineVisual(
               liveMarkdown,
               highlightWord,
               false,
-              bodyAnchor
+              bodyAnchor,
+              darkMode
             )}
       </span>
     </>
@@ -430,7 +437,8 @@ export function renderEditorLineVisual(params: EditorLineVisualParams): React.Re
           liveMarkdown,
           highlightWord,
           false,
-          effectiveAnchorCol
+          effectiveAnchorCol,
+          darkMode
         )}
       </span>
     );
@@ -459,7 +467,8 @@ export function renderEditorLineVisual(params: EditorLineVisualParams): React.Re
             liveMarkdown,
             highlightWord,
             false,
-            bodyAnchor
+            bodyAnchor,
+            darkMode
           )}
         </span>
       </>
@@ -481,7 +490,8 @@ export function renderEditorLineVisual(params: EditorLineVisualParams): React.Re
       liveMarkdown,
       palette,
       highlightWord,
-      callbacks
+      callbacks,
+      darkMode
     );
   }
 
@@ -514,7 +524,8 @@ export function renderEditorLineVisual(params: EditorLineVisualParams): React.Re
       palette,
       highlightWord,
       effectiveAnchorCol,
-      callbacks
+      callbacks,
+      darkMode
     );
   }
 
@@ -548,7 +559,8 @@ export function renderEditorLineVisual(params: EditorLineVisualParams): React.Re
             liveMarkdown,
             highlightWord,
             false,
-            bodyAnchor
+            bodyAnchor,
+            darkMode
           )}
         </span>
       </>
@@ -571,7 +583,8 @@ export function renderEditorLineVisual(params: EditorLineVisualParams): React.Re
             liveMarkdown,
             highlightWord,
             false,
-            bodyAnchor
+            bodyAnchor,
+            darkMode
           )}
         </span>
       </>
@@ -589,7 +602,8 @@ export function renderEditorLineVisual(params: EditorLineVisualParams): React.Re
         liveMarkdown,
         highlightWord,
         false,
-        effectiveAnchorCol
+        effectiveAnchorCol,
+        darkMode
       )}
     </span>
   );

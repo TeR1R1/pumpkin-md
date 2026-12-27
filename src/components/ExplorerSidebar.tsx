@@ -366,7 +366,7 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
                   transition={uiSpring}
                   className="shrink-0"
                 >
-                  <ChevronRight className="w-3.5 h-3.5 text-[#8E918F]" />
+                  <ChevronRight className="w-3.5 h-3.5 text-[var(--text-muted)]" />
                 </motion.span>
               ) : null}
               {isDir ? (
@@ -558,7 +558,7 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
             <div
               className={`px-2.5 py-1 mb-1 text-[11px] font-editorial-mono truncate border-b ${
                 darkMode
-                  ? 'text-[#8E918F] border-white/[0.06]'
+                  ? 'text-[var(--text-muted)] border-white/[0.06]'
                   : 'text-[#5F6368] border-black/[0.06]'
               }`}
             >
@@ -680,7 +680,7 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
               className={itemCls}
             >
               <span className="flex items-center gap-2">
-                <Copy className="w-3.5 h-3.5 text-[#8E918F]" />
+                <Copy className="w-3.5 h-3.5 text-[var(--text-muted)]" />
                 <span>{isDir ? '复制目录路径' : '复制文件引用指令'}</span>
               </span>
             </button>
@@ -712,7 +712,7 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
                 className={itemCls}
               >
                 <span className="flex items-center gap-2">
-                  <RefreshCw className="w-3.5 h-3.5 text-[#8E918F]" />
+                  <RefreshCw className="w-3.5 h-3.5 text-[var(--text-muted)]" />
                   <span>刷新工作区目录</span>
                 </span>
               </button>
@@ -724,7 +724,7 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
                 className={itemCls}
               >
                 <span className="flex items-center gap-2">
-                  <FolderOpen className="w-3.5 h-3.5 text-[#8E918F]" />
+                  <FolderOpen className="w-3.5 h-3.5 text-[var(--text-muted)]" />
                   <span>全部展开子目录</span>
                 </span>
               </button>
@@ -800,8 +800,8 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
     const st = cloudSync.status;
     let label = '云同步';
     let colorCls = darkMode
-      ? 'text-[#8E918F] hover:text-[#E3E3E3] hover:bg-white/10'
-      : 'text-[#747775] hover:text-[#1F1F1F] hover:bg-black/[0.06]';
+      ? 'text-[var(--text-muted)] hover:text-[#E3E3E3] hover:bg-white/10'
+      : 'text-[var(--text-muted)] hover:text-[#1F1F1F] hover:bg-black/[0.06]';
     let IconComp: React.ComponentType<{ className?: string }> = Cloud;
 
     if (st === 'syncing') {
@@ -1112,8 +1112,8 @@ export const PinnedExplorerSidebar = React.memo(function PinnedExplorerSidebar({
 
   const pinnedIconBtnCls = `p-1 rounded-lg cursor-pointer transition-colors ${
     darkMode
-      ? 'hover:bg-white/10 text-[#8E918F] hover:text-[#E3E3E3]'
-      : 'hover:bg-black/[0.06] text-[#747775] hover:text-[#1F1F1F]'
+      ? 'hover:bg-white/10 text-[var(--text-muted)] hover:text-[#E3E3E3]'
+      : 'hover:bg-black/[0.06] text-[var(--text-muted)] hover:text-[#1F1F1F]'
   }`;
 
   return (
