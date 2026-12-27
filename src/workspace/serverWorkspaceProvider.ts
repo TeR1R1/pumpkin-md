@@ -173,6 +173,21 @@ export class ServerWorkspaceProvider implements WorkspaceProvider {
     };
   }
 
+  async readBinaryFile(filePath: string): Promise<Uint8Array> {
+    const normalized = normalizeVirtualPath(filePath);
+    const res = await fetch(`/api/fs/asset?path=${encodeURIComponent(normalized)}`);
+    if (!res.ok) {
+      const msg = await readApiErrorMessage(res);
+      throw new WorkspaceProviderError(
+        msg || '读取二进制资源失败',
+        res.status === 404 ? 'NOT_FOUND' : 'IO_ERROR',
+        res.status
+      );
+    }
+    const buffer = await res.arrayBuffer();
+    return new Uint8Array(buffer);
+  }
+
   async resolveAssetUrl(assetPath: string): Promise<string | null> {
     const normalized = normalizeVirtualPath(assetPath);
     return `/api/fs/asset?path=${encodeURIComponent(normalized)}`;

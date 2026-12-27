@@ -1,7 +1,13 @@
 import { strToU8, zipSync } from 'fflate';
 import type { FileNode } from '../types/editor';
 import type { WorkspaceProvider } from './types';
-import { normalizeVirtualPath } from './types';
+import { isSupportedImageFileName, normalizeVirtualPath } from './types';
+
+interface PackFileEntry {
+  fullPath: string;
+  relPath: string;
+  isBinary: boolean;
+}
 
 function findNodeByPath(nodes: FileNode[], targetPath: string): FileNode | null {
   for (const node of nodes) {
@@ -17,14 +23,22 @@ function findNodeByPath(nodes: FileNode[], targetPath: string): FileNode | null 
 function collectFilesAndEmptyDirs(
   node: FileNode,
   basePrefix: string,
-  files: { fullPath: string; relPath: string }[],
+  files: PackFileEntry[],
+  seenPaths: Set<string>,
   emptyDirs: string[]
 ): void {
   if (node.type === 'file') {
+    const normalizedPath = normalizeVirtualPath(node.path);
+    if (seenPaths.has(normalizedPath)) return;
+    seenPaths.add(normalizedPath);
     const rel = node.path.startsWith(basePrefix)
       ? node.path.slice(basePrefix.length).replace(/^\/+/, '')
       : node.name;
-    files.push({ fullPath: node.path, relPath: rel || node.name });
+    files.push({
+      fullPath: normalizedPath,
+      relPath: rel || node.name,
+      isBinary: isSupportedImageFileName(node.name),
+    });
     return;
   }
 
@@ -40,7 +54,7 @@ function collectFilesAndEmptyDirs(
   }
 
   for (const child of children) {
-    collectFilesAndEmptyDirs(child, basePrefix, files, emptyDirs);
+    collectFilesAndEmptyDirs(child, basePrefix, files, seenPaths, emptyDirs);
   }
 }
 
@@ -60,25 +74,64 @@ export async function buildWorkspaceZipBlob(
   const targetNode = findNodeByPath(tree, rootPath) || tree[0];
 
   const entries: Record<string, Uint8Array> = {};
-  const filesToPack: { fullPath: string; relPath: string }[] = [];
+  const filesToPack: PackFileEntry[] = [];
+  const seenPaths = new Set<string>();
   const emptyDirs: string[] = [];
 
   if (targetNode) {
+    const normalizedTargetPath = normalizeVirtualPath(targetNode.path);
+    const parentSlashIdx = normalizedTargetPath.lastIndexOf('/');
     const basePrefix =
       targetNode.type === 'directory'
-        ? `${targetNode.path}/`
-        : `${targetNode.path.slice(0, targetNode.path.lastIndexOf('/'))}/`;
-    collectFilesAndEmptyDirs(targetNode, basePrefix, filesToPack, emptyDirs);
+        ? normalizedTargetPath === '/'
+          ? '/'
+          : `${normalizedTargetPath}/`
+        : parentSlashIdx <= 0
+          ? '/'
+          : `${normalizedTargetPath.slice(0, parentSlashIdx)}/`;
+
+    collectFilesAndEmptyDirs(targetNode, basePrefix, filesToPack, seenPaths, emptyDirs);
+
+    if (provider.listBinaryAssets) {
+      const binaryPaths = await provider.listBinaryAssets(normalizedTargetPath);
+      for (const rawAssetPath of binaryPaths) {
+        const normalizedAssetPath = normalizeVirtualPath(rawAssetPath);
+        const withinScope =
+          targetNode.type === 'directory'
+            ? normalizedAssetPath.startsWith(basePrefix)
+            : normalizedAssetPath === normalizedTargetPath;
+        if (!withinScope || seenPaths.has(normalizedAssetPath)) continue;
+
+        const relPath = normalizedAssetPath.startsWith(basePrefix)
+          ? normalizedAssetPath.slice(basePrefix.length).replace(/^\/+/, '')
+          : normalizedAssetPath.split('/').pop() || normalizedAssetPath;
+        if (!relPath) continue;
+
+        seenPaths.add(normalizedAssetPath);
+        filesToPack.push({
+          fullPath: normalizedAssetPath,
+          relPath,
+          isBinary: true,
+        });
+      }
+    }
   }
 
   for (const dirRel of emptyDirs) {
-    entries[dirRel] = new Uint8Array(0);
+    const hasFileInside = filesToPack.some((file) => file.relPath.startsWith(dirRel));
+    if (!hasFileInside) {
+      entries[dirRel] = new Uint8Array(0);
+    }
   }
 
   for (const file of filesToPack) {
     try {
-      const readRes = await provider.readFile(file.fullPath);
-      entries[file.relPath] = strToU8(readRes.content);
+      if (file.isBinary && provider.readBinaryFile) {
+        entries[file.relPath] = await provider.readBinaryFile(file.fullPath);
+      } else {
+        const readRes = await provider.readFile(file.fullPath);
+        entries[file.relPath] = strToU8(readRes.content);
+      }
     } catch (err) {
       console.warn('[zipExport] 导出 ZIP 时读取文件失败，已跳过:', {
         path: file.fullPath,

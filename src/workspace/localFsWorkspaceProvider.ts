@@ -15,6 +15,7 @@ import {
   WorkspaceTreeResult,
   appendCollisionSuffix,
   isIgnoredEntryName,
+  isSupportedImageFileName,
   isSupportedTextFileName,
   normalizeVirtualPath,
   sortFileNodes,
@@ -384,6 +385,91 @@ export class LocalFsWorkspaceProvider implements WorkspaceProvider {
       size: updatedFile.size,
       previewUrl,
     };
+  }
+
+  async listBinaryAssets(targetPath?: string): Promise<string[]> {
+    await this.ensurePermission();
+    const normalizedTarget = normalizeVirtualPath(targetPath || this.descriptor.rootPath);
+    const segments = this.getRelativeSegments(normalizedTarget);
+
+    let startDir: FsaDirectoryHandle = this.rootHandle;
+    if (segments.length > 0) {
+      let parentDir: FsaDirectoryHandle = this.rootHandle;
+      for (let i = 0; i < segments.length - 1; i++) {
+        try {
+          parentDir = await parentDir.getDirectoryHandle(segments[i], { create: false });
+        } catch (err: unknown) {
+          if (getErrorName(err) === 'NotFoundError' || getErrorName(err) === 'TypeMismatchError') {
+            return [];
+          }
+          throw err;
+        }
+      }
+      const leafName = segments[segments.length - 1];
+      try {
+        startDir = await parentDir.getDirectoryHandle(leafName, { create: false });
+      } catch (dirErr: unknown) {
+        try {
+          const fileHandle = await parentDir.getFileHandle(leafName, { create: false });
+          const file = await fileHandle.getFile();
+          return isSupportedImageFileName(leafName, file.size) ? [normalizedTarget] : [];
+        } catch {
+          if (
+            getErrorName(dirErr) === 'NotFoundError' ||
+            getErrorName(dirErr) === 'TypeMismatchError'
+          ) {
+            return [];
+          }
+          throw dirErr;
+        }
+      }
+    }
+
+    const assets: string[] = [];
+    const walk = async (dirHandle: FsaDirectoryHandle, currentPath: string): Promise<void> => {
+      for await (const [entryName, entryHandle] of dirHandle.entries()) {
+        if (isIgnoredEntryName(entryName)) continue;
+        const entryPath = `${currentPath}/${entryName}`;
+        if (entryHandle.kind === 'directory') {
+          await walk(entryHandle, entryPath);
+        } else {
+          try {
+            const file = await entryHandle.getFile();
+            if (isSupportedImageFileName(entryName, file.size)) {
+              assets.push(entryPath);
+            }
+          } catch (err) {
+            console.warn('[LocalFsWorkspaceProvider] 读取本地图片元信息失败，已跳过:', {
+              path: entryPath,
+              error: err,
+            });
+          }
+        }
+      }
+    };
+
+    await walk(startDir, normalizedTarget);
+    return assets.sort();
+  }
+
+  async readBinaryFile(filePath: string): Promise<Uint8Array> {
+    await this.ensurePermission();
+    const segments = this.getRelativeSegments(filePath);
+    try {
+      const { parent, leafName } = await this.resolveParentDir(segments, false);
+      const fileHandle = await parent.getFileHandle(leafName);
+      const file = await fileHandle.getFile();
+      const buffer = await file.arrayBuffer();
+      return new Uint8Array(buffer);
+    } catch (err: unknown) {
+      if (err instanceof WorkspaceProviderError) {
+        throw err;
+      }
+      throw new WorkspaceProviderError(
+        getErrorMessage(err, '读取本地二进制资源失败'),
+        getErrorName(err) === 'NotFoundError' ? 'NOT_FOUND' : 'IO_ERROR'
+      );
+    }
   }
 
   async resolveAssetUrl(assetPath: string): Promise<string | null> {
