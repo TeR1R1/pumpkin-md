@@ -48,6 +48,7 @@ const EXPERIMENTAL_ITEM_IDS = [
   'item:push-anim',
   'item:split-view',
   'item:wikilink-preview',
+  'item:wikilink-astrolabe',
   'item:word-goal-vial',
   'item:focus-prism',
   'item:sentence-focus',
@@ -89,6 +90,7 @@ export function buildExperimentalItems({
     expSentenceFocus,
     sentenceFocusGranularity,
     expWikilinkPreview,
+    expWikilinkAstrolabe,
   } = experimental;
 
   return [
@@ -241,6 +243,30 @@ export function buildExperimentalItems({
       keywords: '双链 悬停 预览 卡片 摘要 双向链接 wikilink hover preview popover',
       checked: expWikilinkPreview,
       onToggle: () => updatePref('experimental', 'expWikilinkPreview', (v) => !v),
+    },
+    {
+      id: 'item:wikilink-astrolabe',
+      cardId: 'card:experimental-lab',
+      cardTitle: '实验选项',
+      category: 'experimental',
+      label: '光学双链星盘仪',
+      desc: '平时无感隐身，不常驻顶栏与底栏；开启后按 Ctrl+K 搜索「星盘」或按 Ctrl+Alt+G 随时唤出径向双链图谱',
+      keywords: '星盘 双链 图谱 关系 关联 脉络 光学 拟物 wikilink astrolabe graph',
+      checked: expWikilinkAstrolabe,
+      onToggle: () => updatePref('experimental', 'expWikilinkAstrolabe', (v) => !v),
+      renderExtra: () => (
+        <SmoothCollapse open={expWikilinkAstrolabe} transition={uiSpring}>
+          <div
+            className={`p-2 rounded-xl space-y-1 mt-1.5 ${
+              darkMode ? 'bg-[#131314]/75' : 'bg-black/[0.04]'
+            }`}
+          >
+            <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+              支持 1-hop 互链/出链/入链/未创建与可选 2-hop 外环探索；按 Ctrl+K 搜索「星盘」或按 Ctrl+Alt+G 唤出，单击邻居节点可弹簧重定中心。
+            </p>
+          </div>
+        </SmoothCollapse>
+      ),
     },
     {
       id: 'item:word-goal-vial',
@@ -468,7 +494,7 @@ export function buildExperimentalCards(
       title: '实验选项',
       subtitle: '拟物焦点、聚光与对照视图',
       keywords:
-        '实验 撑开 顶开 文字 动画 双栏 对照 参考 双链 悬停 预览 液位 写作 目标 棱镜 心流 计时 专注 聚光 句子 段落 split view wikilink preview push vial prism timer sentence focus experimental',
+        '实验 撑开 顶开 文字 动画 双栏 对照 参考 双链 悬停 预览 星盘 图谱 液位 写作 目标 棱镜 心流 计时 专注 聚光 句子 段落 split view wikilink preview astrolabe graph push vial prism timer sentence focus experimental',
       icon: <Sparkles className="w-3.5 h-3.5 text-[var(--accent-purple)]" />,
       accentColor: 'text-[var(--accent-purple)]',
       isExperimental: true,

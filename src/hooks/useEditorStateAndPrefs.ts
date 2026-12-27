@@ -451,6 +451,10 @@ export function useEditorStateAndPrefs() {
   });
   const [wordGoalShowcaseOpen, setWordGoalShowcaseOpen] = useState<boolean>(false);
   const [focusPrismShowcaseOpen, setFocusPrismShowcaseOpen] = useState<boolean>(false);
+  const [expWikilinkAstrolabe, setExpWikilinkAstrolabe] = useState<boolean>(() => {
+    return safeGetItem('teriri_exp_wikilink_astrolabe') === 'true';
+  });
+  const [astrolabeShowcaseOpen, setAstrolabeShowcaseOpen] = useState<boolean>(false);
 
   // Auto-close on-demand optical showcases if user disables their experimental flags
   useEffect(() => {
@@ -464,6 +468,12 @@ export function useEditorStateAndPrefs() {
       setFocusPrismShowcaseOpen(false);
     }
   }, [expFocusPrism]);
+
+  useEffect(() => {
+    if (!expWikilinkAstrolabe) {
+      setAstrolabeShowcaseOpen(false);
+    }
+  }, [expWikilinkAstrolabe]);
   const [expSentenceFocus, setExpSentenceFocus] = useState<boolean>(() => {
     return safeGetItem('teriri_exp_sentence_focus') === 'true';
   });
@@ -1510,6 +1520,7 @@ export function useEditorStateAndPrefs() {
       ['teriri_exp_sentence_focus', String(expSentenceFocus)],
       ['teriri_sentence_focus_granularity', sentenceFocusGranularity],
       ['teriri_exp_wikilink_preview', String(expWikilinkPreview)],
+      ['teriri_exp_wikilink_astrolabe', String(expWikilinkAstrolabe)],
       ['teriri_exp_push_anim', String(expPushAnim)],
       ['teriri_push_anim_typing', String(pushAnimTyping)],
       ['teriri_push_anim_delete', String(pushAnimDelete)],
@@ -1632,6 +1643,7 @@ export function useEditorStateAndPrefs() {
     expSentenceFocus,
     sentenceFocusGranularity,
     expWikilinkPreview,
+    expWikilinkAstrolabe,
     expPushAnim,
     pushAnimTyping,
     pushAnimDelete,
@@ -2048,6 +2060,7 @@ export function useEditorStateAndPrefs() {
       expSentenceFocus,
       sentenceFocusGranularity,
       expWikilinkPreview,
+      expWikilinkAstrolabe,
     }),
     [
       expPushAnim,
@@ -2065,6 +2078,7 @@ export function useEditorStateAndPrefs() {
       expSentenceFocus,
       sentenceFocusGranularity,
       expWikilinkPreview,
+      expWikilinkAstrolabe,
     ]
   );
 
@@ -2185,6 +2199,7 @@ export function useEditorStateAndPrefs() {
           expSentenceFocus: setExpSentenceFocus,
           sentenceFocusGranularity: setSentenceFocusGranularity,
           expWikilinkPreview: setExpWikilinkPreview,
+          expWikilinkAstrolabe: setExpWikilinkAstrolabe,
         },
       };
       const setter = setters[group][key] as React.Dispatch<
@@ -2385,6 +2400,10 @@ export function useEditorStateAndPrefs() {
     setSentenceFocusGranularity,
     expWikilinkPreview,
     setExpWikilinkPreview,
+    expWikilinkAstrolabe,
+    setExpWikilinkAstrolabe,
+    astrolabeShowcaseOpen,
+    setAstrolabeShowcaseOpen,
     expPushAnim,
     setExpPushAnim,
     pushAnimTyping,

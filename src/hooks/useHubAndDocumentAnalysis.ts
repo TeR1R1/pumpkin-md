@@ -867,10 +867,10 @@ export function useHubAndDocumentAnalysis({
     return stabilized;
   }, [tabs, hubTab, currentDoc?.path]);
 
-  const backlinks = useMemo<BacklinkItem[]>(() => {
+  const otherIndexedWikilinkDocs = useMemo<
+    Array<{ path: string; links: WikilinkOccurrence[] }>
+  >(() => {
     const targetPath = currentDoc?.path;
-    if (!targetPath) return [];
-
     const allowedSet = new Set(regularFilesList);
     const mergedDocs = new Map<string, string>();
 
@@ -900,8 +900,39 @@ export function useHubAndDocumentAnalysis({
       }
     });
 
-    return computeBacklinksForDoc(targetPath, indexedDocs);
+    return indexedDocs;
   }, [currentDoc?.path, otherOpenDocsMap, workspaceCachedDocs, regularFilesList]);
+
+  const currentDocWikilinks = useMemo<WikilinkOccurrence[]>(() => {
+    const targetPath = currentDoc?.path;
+    if (!targetPath) return [];
+    const content = effectiveAnalysisContent;
+    const cache = docWikilinkCacheRef.current;
+    const cached = cache.get(targetPath);
+    if (cached && cached.content === content) {
+      return cached.links;
+    }
+    const links = extractWikilinksFromContent(content);
+    cache.set(targetPath, { content, links });
+    return links;
+  }, [currentDoc?.path, effectiveAnalysisContent]);
+
+  const indexedWikilinkDocs = useMemo<
+    Array<{ path: string; links: WikilinkOccurrence[] }>
+  >(() => {
+    const targetPath = currentDoc?.path;
+    if (!targetPath) return otherIndexedWikilinkDocs;
+    return [
+      ...otherIndexedWikilinkDocs,
+      { path: targetPath, links: currentDocWikilinks },
+    ];
+  }, [otherIndexedWikilinkDocs, currentDoc?.path, currentDocWikilinks]);
+
+  const backlinks = useMemo<BacklinkItem[]>(() => {
+    const targetPath = currentDoc?.path;
+    if (!targetPath) return [];
+    return computeBacklinksForDoc(targetPath, otherIndexedWikilinkDocs);
+  }, [currentDoc?.path, otherIndexedWikilinkDocs]);
 
   const activeHeadingLine = useMemo(() => {
     if (!docMetrics.headings.length) return -1;
@@ -1775,6 +1806,7 @@ export function useHubAndDocumentAnalysis({
     deferredHeavyMetrics,
     docMetrics,
     backlinks,
+    indexedWikilinkDocs,
     activeHeadingLine,
     hasEditorSelection,
     selectionLineSpan,

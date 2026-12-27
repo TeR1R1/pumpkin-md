@@ -17,6 +17,7 @@ import {
   Focus,
   Cloud,
   FlaskConical,
+  Compass,
   FileCode2,
   Printer,
 } from 'lucide-react';
@@ -61,6 +62,8 @@ export type BuildCommandItemsParams = Pick<
   | 'wordGoalShowcaseOpen'
   | 'expFocusPrism'
   | 'focusPrismShowcaseOpen'
+  | 'expWikilinkAstrolabe'
+  | 'astrolabeShowcaseOpen'
   | 'focusMode'
   | 'cloudSync'
   | 'hubTab'
@@ -81,6 +84,8 @@ export type BuildCommandItemsParams = Pick<
   | 'setWordGoalShowcaseOpen'
   | 'setExpFocusPrism'
   | 'setFocusPrismShowcaseOpen'
+  | 'setExpWikilinkAstrolabe'
+  | 'setAstrolabeShowcaseOpen'
   | 'setExpandedDirs'
   | 'setCreatingItem'
   | 'setFindOpen'
@@ -105,6 +110,8 @@ export function buildCommandItems({
   wordGoalShowcaseOpen,
   expFocusPrism,
   focusPrismShowcaseOpen,
+  expWikilinkAstrolabe,
+  astrolabeShowcaseOpen,
   focusMode,
   cloudSync,
   hubTab,
@@ -126,6 +133,8 @@ export function buildCommandItems({
   setWordGoalShowcaseOpen,
   setExpFocusPrism,
   setFocusPrismShowcaseOpen,
+  setExpWikilinkAstrolabe,
+  setAstrolabeShowcaseOpen,
   setExpandedDirs,
   setCreatingItem,
   setFindOpen,
@@ -293,6 +302,7 @@ export function buildCommandItems({
           setExpWordGoalVial(true);
         }
         setFocusPrismShowcaseOpen(false);
+        setAstrolabeShowcaseOpen(false);
         setWordGoalShowcaseOpen((v) => !v);
         closePalette(false);
       },
@@ -314,7 +324,30 @@ export function buildCommandItems({
           setExpFocusPrism(true);
         }
         setWordGoalShowcaseOpen(false);
+        setAstrolabeShowcaseOpen(false);
         setFocusPrismShowcaseOpen((v) => !v);
+        closePalette(false);
+      },
+    },
+    {
+      id: 'summon-wikilink-astrolabe',
+      title: '光学双链星盘仪（局部图谱）',
+      subtitle: '按需唤出精密光学星盘，俯瞰当前文档 1-hop 互链/出链/入链/未创建与 2-hop 延伸脉络',
+      keywords: '星盘 双链 图谱 关系 关联 脉络 光学 拟物 astrolabe graph wikilink',
+      shortcut: 'Ctrl+Alt+G',
+      badge: astrolabeShowcaseOpen
+        ? '已展开'
+        : expWikilinkAstrolabe
+        ? '按需唤出'
+        : '启用并唤出',
+      icon: <Compass className="w-4 h-4" />,
+      run: () => {
+        if (!expWikilinkAstrolabe) {
+          setExpWikilinkAstrolabe(true);
+        }
+        setWordGoalShowcaseOpen(false);
+        setFocusPrismShowcaseOpen(false);
+        setAstrolabeShowcaseOpen((v) => !v);
         closePalette(false);
       },
     },

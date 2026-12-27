@@ -40,6 +40,7 @@ import {
 } from './components/OutlineAndStatusBar';
 import { TagAggregationPopover } from './components/TagAggregationPopover';
 import { ImageLightboxModal } from './components/RichMediaBlocks';
+import { WikilinkAstrolabe } from './components/WikilinkAstrolabe';
 import { Z_CLASS } from './constants/zIndex';
 import { SmoothCollapse } from './components/MotionPrimitives';
 
@@ -161,6 +162,7 @@ export default function App() {
     docLoadingSlice,
     settingsSharedProps,
     commandPaletteSlice,
+    astrolabeSlice,
   } = useAppSlices({
     editorState,
     workspaceSync,
@@ -752,6 +754,9 @@ export default function App() {
           <CommandPalette slice={commandPaletteSlice} />
         </Suspense>
       )}
+
+      {/* On-Demand Non-Persistent Optical Wikilink Astrolabe (React.lazy isolated chunk) */}
+      <WikilinkAstrolabe {...astrolabeSlice} />
 
       {/* Animated Shortcuts Modal */}
       {shortcutsModalMounted && (

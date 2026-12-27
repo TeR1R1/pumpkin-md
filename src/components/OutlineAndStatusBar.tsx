@@ -348,6 +348,7 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
     setFocusPrismMinutes,
     focusPrismShowcaseOpen,
     setFocusPrismShowcaseOpen,
+    setAstrolabeShowcaseOpen,
     expKeySound,
     keySoundVolume,
     showToast,
@@ -388,13 +389,15 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
 
   const handleToggleWordGoalShowcase = React.useCallback(() => {
     setFocusPrismShowcaseOpen(false);
+    setAstrolabeShowcaseOpen(false);
     setWordGoalShowcaseOpen((v) => !v);
-  }, [setFocusPrismShowcaseOpen, setWordGoalShowcaseOpen]);
+  }, [setFocusPrismShowcaseOpen, setAstrolabeShowcaseOpen, setWordGoalShowcaseOpen]);
 
   const handleToggleFocusPrismShowcase = React.useCallback(() => {
     setWordGoalShowcaseOpen(false);
+    setAstrolabeShowcaseOpen(false);
     setFocusPrismShowcaseOpen((v) => !v);
-  }, [setWordGoalShowcaseOpen, setFocusPrismShowcaseOpen]);
+  }, [setWordGoalShowcaseOpen, setAstrolabeShowcaseOpen, setFocusPrismShowcaseOpen]);
 
   const handleCloseWordGoalShowcase = React.useCallback(() => {
     setWordGoalShowcaseOpen(false);

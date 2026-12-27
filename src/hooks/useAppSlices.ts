@@ -1120,6 +1120,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       setFocusPrismMinutes: editorState.setFocusPrismMinutes,
       focusPrismShowcaseOpen: editorState.focusPrismShowcaseOpen,
       setFocusPrismShowcaseOpen: editorState.setFocusPrismShowcaseOpen,
+      setAstrolabeShowcaseOpen: editorState.setAstrolabeShowcaseOpen,
       expKeySound: editorState.expKeySound,
       keySoundVolume: editorState.keySoundVolume,
       showToast: actions.showToast,
@@ -1159,6 +1160,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       editorState.setFocusPrismMinutes,
       editorState.focusPrismShowcaseOpen,
       editorState.setFocusPrismShowcaseOpen,
+      editorState.setAstrolabeShowcaseOpen,
       editorState.expKeySound,
       editorState.keySoundVolume,
       actions,
@@ -1275,6 +1277,10 @@ export function useAppSlices(domains: AppDomainBundle) {
       setExpFocusPrism: editorState.setExpFocusPrism,
       focusPrismShowcaseOpen: editorState.focusPrismShowcaseOpen,
       setFocusPrismShowcaseOpen: editorState.setFocusPrismShowcaseOpen,
+      expWikilinkAstrolabe: editorState.expWikilinkAstrolabe,
+      setExpWikilinkAstrolabe: editorState.setExpWikilinkAstrolabe,
+      astrolabeShowcaseOpen: editorState.astrolabeShowcaseOpen,
+      setAstrolabeShowcaseOpen: editorState.setAstrolabeShowcaseOpen,
       focusMode: editorState.focusMode,
       toggleFocusMode: actions.toggleFocusMode,
       cloudSync: workspaceSync.cloudSync,
@@ -1328,6 +1334,10 @@ export function useAppSlices(domains: AppDomainBundle) {
       editorState.setExpFocusPrism,
       editorState.focusPrismShowcaseOpen,
       editorState.setFocusPrismShowcaseOpen,
+      editorState.expWikilinkAstrolabe,
+      editorState.setExpWikilinkAstrolabe,
+      editorState.astrolabeShowcaseOpen,
+      editorState.setAstrolabeShowcaseOpen,
       editorState.focusMode,
       workspaceSync.cloudSync,
       editorState.setControlCenterOpen,
@@ -1339,6 +1349,45 @@ export function useAppSlices(domains: AppDomainBundle) {
       editorState.setIsGeminiHubMode,
       editorState.uiSpring,
       editorState.uiPopoverTransition,
+      actions,
+    ]
+  );
+
+  // 12. Optical Wikilink Astrolabe slice (lazy-loaded on demand)
+  const astrolabeSlice = useMemo(
+    () => ({
+      open: editorState.expWikilinkAstrolabe && editorState.astrolabeShowcaseOpen,
+      onClose: () => editorState.setAstrolabeShowcaseOpen(false),
+      currentDocPath: editorState.currentDoc?.path ?? null,
+      indexedWikilinkDocs: hubAnalysis.indexedWikilinkDocs,
+      darkMode: editorState.darkMode,
+      colorPreset: editorState.colorPreset,
+      onOpenDoc: (filePath: string) => {
+        void actions.openFile(filePath, true);
+      },
+      onOpenInSplitView: (filePath: string) => {
+        editorState.setExpSplitView(true);
+        editorState.setSplitViewPath(filePath);
+        if (editorState.readableMdMode) {
+          editorState.setReadableMdMode(false);
+        }
+      },
+      onCreateMissingDoc: (target: string) => {
+        void actions.handleCreateMissingWikilinkDoc(target);
+      },
+    }),
+    [
+      editorState.expWikilinkAstrolabe,
+      editorState.astrolabeShowcaseOpen,
+      editorState.setAstrolabeShowcaseOpen,
+      editorState.currentDoc?.path,
+      hubAnalysis.indexedWikilinkDocs,
+      editorState.darkMode,
+      editorState.colorPreset,
+      editorState.setExpSplitView,
+      editorState.setSplitViewPath,
+      editorState.readableMdMode,
+      editorState.setReadableMdMode,
       actions,
     ]
   );
@@ -1356,6 +1405,7 @@ export function useAppSlices(domains: AppDomainBundle) {
     docLoadingSlice,
     settingsSharedProps,
     commandPaletteSlice,
+    astrolabeSlice,
   };
 }
 
@@ -1370,3 +1420,4 @@ export type StatusBarSlice = AppSlices['statusBarSlice'];
 export type ToastSlice = AppSlices['toastSlice'];
 export type DocLoadingSlice = AppSlices['docLoadingSlice'];
 export type CommandPaletteSlice = AppSlices['commandPaletteSlice'];
+export type AstrolabeSlice = AppSlices['astrolabeSlice'];
