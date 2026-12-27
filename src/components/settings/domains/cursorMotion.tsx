@@ -1,7 +1,8 @@
-import { motion, AnimatePresence, type Transition } from 'motion/react';
+import type { Transition } from 'motion/react';
 import { MousePointerClick } from 'lucide-react';
 import { CaretStyleId } from '../../../types/editor';
 import { SegmentedControl, SegmentedOption } from '../SegmentedControl';
+import { SmoothCollapse } from '../../MotionPrimitives';
 import {
   CursorMotionPrefs,
   RenderToggleItemRowFn,
@@ -49,34 +50,24 @@ export function buildCursorMotionItems({
       checked: expSmoothCaret,
       onToggle: () => updatePref('cursorMotion', 'expSmoothCaret', (v) => !v),
       renderExtra: (scopePrefix: string) => (
-        <AnimatePresence initial={false}>
-          {expSmoothCaret && (
-            <motion.div
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: 'auto' }}
-              exit={{ opacity: 0, height: 0 }}
-              transition={uiSpring}
-              className="overflow-hidden"
-            >
-              <SegmentedControl
-                options={CARET_STYLE_OPTIONS}
-                value={caretStyle}
-                onChange={(val) => updatePref('cursorMotion', 'caretStyle', val)}
-                layoutId={`${scopePrefix}-caretStylePill`}
-                transition={uiSpring}
-                darkMode={darkMode}
-                columns={3}
-                containerClassName={`grid grid-cols-3 p-0.5 rounded-full mt-1.5 ${
-                  darkMode ? 'bg-[#131314]/80' : 'bg-black/[0.05]'
-                }`}
-                buttonClassName="py-1 rounded-full text-[11px] font-medium text-center transition-colors"
-                pillClassName={`rounded-full ${
-                  darkMode ? 'bg-[#81C995]' : 'bg-[#0B57D0]'
-                }`}
-              />
-            </motion.div>
-          )}
-        </AnimatePresence>
+        <SmoothCollapse open={expSmoothCaret} transition={uiSpring}>
+          <SegmentedControl
+            options={CARET_STYLE_OPTIONS}
+            value={caretStyle}
+            onChange={(val) => updatePref('cursorMotion', 'caretStyle', val)}
+            layoutId={`${scopePrefix}-caretStylePill`}
+            transition={uiSpring}
+            darkMode={darkMode}
+            columns={3}
+            containerClassName={`grid grid-cols-3 p-0.5 rounded-full mt-1.5 ${
+              darkMode ? 'bg-[#131314]/80' : 'bg-black/[0.05]'
+            }`}
+            buttonClassName="py-1 rounded-full text-[11px] font-medium text-center transition-colors"
+            pillClassName={`rounded-full ${
+              darkMode ? 'bg-[#81C995]' : 'bg-[#0B57D0]'
+            }`}
+          />
+        </SmoothCollapse>
       ),
     },
     {

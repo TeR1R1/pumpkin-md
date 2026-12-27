@@ -1,5 +1,5 @@
 import React from 'react';
-import { motion, AnimatePresence, type Transition } from 'motion/react';
+import type { Transition } from 'motion/react';
 import { Cloud, LayoutTemplate, PanelTop, Volume2 } from 'lucide-react';
 import type { CloudSyncController } from '../../../hooks/useCloudSync';
 import { CloudSyncCard } from '../CloudSyncCard';
@@ -15,6 +15,7 @@ import {
   DEFAULT_AUTO_PAIR_RULES,
 } from '../../../utils/textHelpers';
 import { SegmentedControl, SegmentedOption } from '../SegmentedControl';
+import { SmoothCollapse } from '../../MotionPrimitives';
 import {
   RenderToggleItemRowFn,
   SettingCardDescriptor,
@@ -291,98 +292,88 @@ export function buildWorkspaceItems({
               规则 {enabledAutoPairCount}/{AUTO_PAIR_ITEMS.length}
             </button>
           </div>
-          <AnimatePresence initial={false}>
-            {autoPairDrawerOpen && (
-              <motion.div
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: 'auto' }}
-                exit={{ opacity: 0, height: 0 }}
-                transition={uiSpring}
-                className="overflow-hidden"
-              >
-                <div
-                  className={`p-2 rounded-xl space-y-1.5 mt-1.5 ${
-                    darkMode ? 'bg-[#131314]/75' : 'bg-black/[0.04]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between px-0.5">
-                    <span className="text-[11px] text-[var(--text-muted)]">
-                      点击符号开关配对
-                    </span>
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          updatePref('workspace', 'autoPairRules', {
-                            ...DEFAULT_AUTO_PAIR_RULES,
-                          })
-                        }
-                        className="px-1.5 py-0.5 rounded-lg text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-primary)] hover:bg-[var(--surface-hover)] cursor-pointer"
-                      >
-                        全选
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const enOnly: Record<string, boolean> = {};
-                          for (const item of AUTO_PAIR_ITEMS) {
-                            enOnly[item.id] = item.category === 'en';
-                          }
-                          updatePref('workspace', 'autoPairRules', enOnly);
-                        }}
-                        className="px-1.5 py-0.5 rounded-lg text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-primary)] hover:bg-[var(--surface-hover)] cursor-pointer"
-                      >
-                        仅英文
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const none: Record<string, boolean> = {};
-                          for (const item of AUTO_PAIR_ITEMS) {
-                            none[item.id] = false;
-                          }
-                          updatePref('workspace', 'autoPairRules', none);
-                        }}
-                        className="px-1.5 py-0.5 rounded-lg text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-danger)] hover:bg-[var(--surface-hover)] cursor-pointer"
-                      >
-                        清空
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-5 gap-1">
-                    {AUTO_PAIR_ITEMS.map((item) => {
-                      const enabled = autoPairRules[item.id] !== false;
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          title={item.title}
-                          onClick={() =>
-                            updatePref('workspace', 'autoPairRules', (prev) => ({
-                              ...prev,
-                              [item.id]: !(prev[item.id] !== false),
-                            }))
-                          }
-                          className={`h-6 px-1 rounded-lg font-editorial-mono text-[11px] flex items-center justify-center transition-colors cursor-pointer select-none ${
-                            enabled
-                              ? darkMode
-                                ? 'bg-[#A8C7FA]/20 text-[#E3E3E3]'
-                                : 'bg-[#0B57D0] text-white'
-                              : darkMode
-                              ? 'bg-white/[0.03] text-[var(--text-muted)]/70 hover:text-[#C4C7C5]'
-                              : 'bg-black/[0.03] text-[#5F6368]/70 hover:text-[#1F1F1F]'
-                          }`}
-                        >
-                          <span>{item.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
+          <SmoothCollapse open={autoPairDrawerOpen} transition={uiSpring}>
+            <div
+              className={`p-2 rounded-xl space-y-1.5 mt-1.5 ${
+                darkMode ? 'bg-[#131314]/75' : 'bg-black/[0.04]'
+              }`}
+            >
+              <div className="flex items-center justify-between px-0.5">
+                <span className="text-[11px] text-[var(--text-muted)]">
+                  点击符号开关配对
+                </span>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updatePref('workspace', 'autoPairRules', {
+                        ...DEFAULT_AUTO_PAIR_RULES,
+                      })
+                    }
+                    className="px-1.5 py-0.5 rounded-lg text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-primary)] hover:bg-[var(--surface-hover)] cursor-pointer"
+                  >
+                    全选
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const enOnly: Record<string, boolean> = {};
+                      for (const item of AUTO_PAIR_ITEMS) {
+                        enOnly[item.id] = item.category === 'en';
+                      }
+                      updatePref('workspace', 'autoPairRules', enOnly);
+                    }}
+                    className="px-1.5 py-0.5 rounded-lg text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-primary)] hover:bg-[var(--surface-hover)] cursor-pointer"
+                  >
+                    仅英文
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const none: Record<string, boolean> = {};
+                      for (const item of AUTO_PAIR_ITEMS) {
+                        none[item.id] = false;
+                      }
+                      updatePref('workspace', 'autoPairRules', none);
+                    }}
+                    className="px-1.5 py-0.5 rounded-lg text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-danger)] hover:bg-[var(--surface-hover)] cursor-pointer"
+                  >
+                    清空
+                  </button>
                 </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
+              </div>
+
+              <div className="grid grid-cols-5 gap-1">
+                {AUTO_PAIR_ITEMS.map((item) => {
+                  const enabled = autoPairRules[item.id] !== false;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      title={item.title}
+                      onClick={() =>
+                        updatePref('workspace', 'autoPairRules', (prev) => ({
+                          ...prev,
+                          [item.id]: !(prev[item.id] !== false),
+                        }))
+                      }
+                      className={`h-6 px-1 rounded-lg font-editorial-mono text-[11px] flex items-center justify-center transition-colors cursor-pointer select-none ${
+                        enabled
+                          ? darkMode
+                            ? 'bg-[#A8C7FA]/20 text-[#E3E3E3]'
+                            : 'bg-[#0B57D0] text-white'
+                          : darkMode
+                          ? 'bg-white/[0.03] text-[var(--text-muted)]/70 hover:text-[#C4C7C5]'
+                          : 'bg-black/[0.03] text-[#5F6368]/70 hover:text-[#1F1F1F]'
+                      }`}
+                    >
+                      <span>{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </SmoothCollapse>
         </div>
       ),
     },
@@ -451,90 +442,80 @@ export function buildWorkspaceItems({
         });
       },
       renderExtra: (scopePrefix: string) => (
-        <AnimatePresence initial={false}>
-          {expKeySound && (
-            <motion.div
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: 'auto' }}
-              exit={{ opacity: 0, height: 0 }}
+        <SmoothCollapse open={expKeySound} transition={uiSpring}>
+          <div
+            className={`p-2.5 rounded-xl space-y-2.5 mt-1.5 ${
+              darkMode ? 'bg-[#131314]/70' : 'bg-black/[0.04]'
+            }`}
+          >
+            <SegmentedControl
+              options={KEY_SOUND_PROFILE_OPTIONS}
+              value={keySoundProfile}
+              onChange={(spId) => {
+                updatePref('workspace', 'keySoundProfile', spId);
+                resetKeySoundTimer();
+                playKeySound('KeyA', spId, keySoundVolume);
+              }}
+              layoutId={`${scopePrefix}-keySoundProfilePill`}
               transition={uiSpring}
-              className="overflow-hidden"
-            >
+              darkMode={darkMode}
+              columns={5}
+              containerClassName="grid grid-cols-5 gap-1"
+              buttonClassName="py-1.5 rounded-full text-[11px] font-medium text-center transition-colors"
+            />
+
+            <div className="flex items-center justify-between gap-2.5 text-[11px]">
+              <span className="text-[var(--text-muted)] shrink-0">音量</span>
+              <input
+                type="range"
+                min={0.1}
+                max={3.0}
+                step={0.05}
+                value={Math.min(3.0, keySoundVolume)}
+                onChange={(e) => {
+                  const nextVol = Number(e.target.value);
+                  updatePref('workspace', 'keySoundVolume', nextVol);
+                  resetKeySoundTimer();
+                  playKeySound('KeyA', keySoundProfile, nextVol);
+                }}
+                className="flex-1 h-1.5 rounded-lg appearance-none bg-[var(--surface-track)] accent-[var(--accent-primary)] cursor-pointer"
+              />
               <div
-                className={`p-2.5 rounded-xl space-y-2.5 mt-1.5 ${
-                  darkMode ? 'bg-[#131314]/70' : 'bg-black/[0.04]'
+                className={`flex items-center rounded-md px-1.5 py-0.5 ${
+                  darkMode ? 'bg-black/35' : 'bg-white/80'
                 }`}
               >
-                <SegmentedControl
-                  options={KEY_SOUND_PROFILE_OPTIONS}
-                  value={keySoundProfile}
-                  onChange={(spId) => {
-                    updatePref('workspace', 'keySoundProfile', spId);
-                    resetKeySoundTimer();
-                    playKeySound('KeyA', spId, keySoundVolume);
+                <input
+                  type="number"
+                  min={1}
+                  max={500}
+                  value={Math.round(keySoundVolume * 100)}
+                  onChange={(e) => {
+                    const raw = Number(e.target.value);
+                    if (Number.isNaN(raw)) return;
+                    const clamped = Math.max(1, Math.min(500, raw));
+                    const nextVol = Number((clamped / 100).toFixed(2));
+                    updatePref('workspace', 'keySoundVolume', nextVol);
                   }}
-                  layoutId={`${scopePrefix}-keySoundProfilePill`}
-                  transition={uiSpring}
-                  darkMode={darkMode}
-                  columns={5}
-                  containerClassName="grid grid-cols-5 gap-1"
-                  buttonClassName="py-1.5 rounded-full text-[11px] font-medium text-center transition-colors"
+                  onBlur={() => {
+                    resetKeySoundTimer();
+                    playKeySound('KeyA', keySoundProfile, keySoundVolume);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.currentTarget.blur();
+                    }
+                  }}
+                  title="输入 1 ~ 500 音量百分比"
+                  className="no-spin w-9 bg-transparent font-editorial-mono text-[11px] text-[var(--accent-primary)] text-right outline-none"
                 />
-
-                <div className="flex items-center justify-between gap-2.5 text-[11px]">
-                  <span className="text-[var(--text-muted)] shrink-0">音量</span>
-                  <input
-                    type="range"
-                    min={0.1}
-                    max={3.0}
-                    step={0.05}
-                    value={Math.min(3.0, keySoundVolume)}
-                    onChange={(e) => {
-                      const nextVol = Number(e.target.value);
-                      updatePref('workspace', 'keySoundVolume', nextVol);
-                      resetKeySoundTimer();
-                      playKeySound('KeyA', keySoundProfile, nextVol);
-                    }}
-                    className="flex-1 h-1.5 rounded-lg appearance-none bg-[var(--surface-track)] accent-[var(--accent-primary)] cursor-pointer"
-                  />
-                  <div
-                    className={`flex items-center rounded-md px-1.5 py-0.5 ${
-                      darkMode ? 'bg-black/35' : 'bg-white/80'
-                    }`}
-                  >
-                    <input
-                      type="number"
-                      min={1}
-                      max={500}
-                      value={Math.round(keySoundVolume * 100)}
-                      onChange={(e) => {
-                        const raw = Number(e.target.value);
-                        if (Number.isNaN(raw)) return;
-                        const clamped = Math.max(1, Math.min(500, raw));
-                        const nextVol = Number((clamped / 100).toFixed(2));
-                        updatePref('workspace', 'keySoundVolume', nextVol);
-                      }}
-                      onBlur={() => {
-                        resetKeySoundTimer();
-                        playKeySound('KeyA', keySoundProfile, keySoundVolume);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.currentTarget.blur();
-                        }
-                      }}
-                      title="输入 1 ~ 500 音量百分比"
-                      className="no-spin w-9 bg-transparent font-editorial-mono text-[11px] text-[var(--accent-primary)] text-right outline-none"
-                    />
-                    <span className="font-editorial-mono text-[11px] text-[var(--text-muted)] ml-0.5 select-none">
-                      %
-                    </span>
-                  </div>
-                </div>
+                <span className="font-editorial-mono text-[11px] text-[var(--text-muted)] ml-0.5 select-none">
+                  %
+                </span>
               </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+            </div>
+          </div>
+        </SmoothCollapse>
       ),
     },
     {

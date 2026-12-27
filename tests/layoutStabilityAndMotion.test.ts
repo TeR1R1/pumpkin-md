@@ -271,3 +271,47 @@ test('Status Bar Horizontal Collapse, Reading Progress Bar, and Dynamic Badge Ge
     /<StableLabelSlot[\s\S]*?reserveLabels=\{\['云同步', '同步中', '已同步', '待推 99', '冲突 99', '异常'\]\}/
   );
 });
+
+test('Settings Domains SmoothCollapse: all 8 conditional sub-panels use SmoothCollapse without hand-written collapse boilerplate', () => {
+  const cursorMotion = readSource('src/components/settings/domains/cursorMotion.tsx');
+  assert.match(cursorMotion, /import\s+type\s+\{\s*Transition\s*\}\s+from\s+'motion\/react';/);
+  assert.match(cursorMotion, /<SmoothCollapse\s+open=\{expSmoothCaret\}\s+transition=\{uiSpring\}>/);
+
+  const experimental = readSource('src/components/settings/domains/experimental.tsx');
+  assert.match(experimental, /import\s+type\s+\{\s*Transition\s*\}\s+from\s+'motion\/react';/);
+  assert.match(experimental, /<SmoothCollapse\s+open=\{expPushAnim\}\s+transition=\{uiSpring\}>/);
+  assert.match(experimental, /<SmoothCollapse\s+open=\{expWordGoalVial\}\s+transition=\{uiSpring\}>/);
+  assert.match(experimental, /<SmoothCollapse\s+open=\{expFocusPrism\}\s+transition=\{uiSpring\}>/);
+  assert.match(experimental, /<SmoothCollapse\s+open=\{expSentenceFocus\}\s+transition=\{uiSpring\}>/);
+  assert.match(experimental, /min-h-\[32px\][\s\S]*?<SmoothSwap/);
+
+  const smartEditing = readSource('src/components/settings/domains/smartEditing.tsx');
+  assert.match(smartEditing, /import\s+type\s+\{\s*Transition\s*\}\s+from\s+'motion\/react';/);
+  assert.match(smartEditing, /<SmoothCollapse\s+open=\{punctDrawerOpen\}\s+transition=\{uiSpring\}>/);
+
+  const workspace = readSource('src/components/settings/domains/workspace.tsx');
+  assert.match(workspace, /import\s+type\s+\{\s*Transition\s*\}\s+from\s+'motion\/react';/);
+  assert.match(workspace, /<SmoothCollapse\s+open=\{autoPairDrawerOpen\}\s+transition=\{uiSpring\}>/);
+  assert.match(workspace, /<SmoothCollapse\s+open=\{expKeySound\}\s+transition=\{uiSpring\}>/);
+
+  const domainsDir = path.join(ROOT, 'src/components/settings/domains');
+  const domainFiles = fs
+    .readdirSync(domainsDir)
+    .filter((file) => file.endsWith('.tsx'));
+
+  assert.ok(domainFiles.length >= 4, 'Expected settings domain files to exist');
+
+  for (const file of domainFiles) {
+    const src = readSource(`src/components/settings/domains/${file}`);
+    assert.doesNotMatch(
+      src,
+      /initial=\{\{\s*opacity:\s*0,\s*height:\s*0\s*\}\}/,
+      `${file} must not contain hand-written height: 0 collapse boilerplate`
+    );
+    assert.doesNotMatch(
+      src,
+      /<AnimatePresence\b/,
+      `${file} must reuse SmoothCollapse instead of hand-written AnimatePresence collapse blocks`
+    );
+  }
+});
