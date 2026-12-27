@@ -57,9 +57,11 @@ test('Zero Layout Shift: counters, timers, badges, and multi-line inputs reserve
   assert.match(cloudCard, /min-w-\[78px\][\s\S]*tabular-nums/);
   assert.match(cloudCard, /min-w-\[96px\][\s\S]*<StableLabelSlot[\s\S]*reserveLabels=\{\['测试中\.\.\.', '测试连接'\]\}/);
 
-  const explorer = readSource('src/components/ExplorerSidebar.tsx');
-  assert.match(explorer, /w-full h-6 px-2 text-xs leading-6/);
-  assert.match(explorer, /min-w-\[66px\][\s\S]*tabular-nums/);
+  const explorerFileTree = readSource('src/components/explorer/ExplorerFileTree.tsx');
+  assert.match(explorerFileTree, /w-full h-6 px-2 text-xs leading-6/);
+
+  const explorerPanelContent = readSource('src/components/explorer/ExplorerPanelContent.tsx');
+  assert.match(explorerPanelContent, /min-w-\[66px\][\s\S]*tabular-nums/);
 
   const hub = readSource('src/components/GeminiHubView.tsx');
   assert.match(hub, /max-h-\[45vh\] overflow-y-auto/);
@@ -77,15 +79,17 @@ test('Zero-Snap Motion: conditional panels, context menus, banners, and mode swi
   const app = readSource('src/App.tsx');
   assert.match(app, /<SmoothCollapse open=\{!focusMode\}/);
 
-  const explorer = readSource('src/components/ExplorerSidebar.tsx');
+  const explorerContextMenu = readSource('src/components/explorer/ExplorerContextMenu.tsx');
   assert.doesNotMatch(
-    explorer,
-    /const renderExplorerContextMenu = \(\) => \{\s*if \(!ctxMenu\) return null;/,
+    explorerContextMenu,
+    /if \(!ctxMenu\) return null;/,
     'Context menu guard must live inside AnimatePresence so exit animation plays'
   );
-  assert.match(explorer, /<AnimatePresence>\s*\{ctxMenu && \(/);
-  assert.match(explorer, /data-testid="explorer-external-drop-overlay"/);
-  assert.match(explorer, /<AnimatePresence initial=\{false\}>\s*\{externalDragOverDirPath && \(/);
+  assert.match(explorerContextMenu, /<AnimatePresence>\s*\{ctxMenu && \(/);
+
+  const explorerPanelContent = readSource('src/components/explorer/ExplorerPanelContent.tsx');
+  assert.match(explorerPanelContent, /data-testid="explorer-external-drop-overlay"/);
+  assert.match(explorerPanelContent, /<AnimatePresence initial=\{false\}>\s*\{externalDragOverDirPath && \(/);
 
   const switcher = readSource('src/components/WorkspaceSwitcher.tsx');
   assert.match(switcher, /<SmoothCollapse open=\{showPermission \|\| showCompat\}>/);
@@ -209,22 +213,39 @@ test('AnimatePresence Exit Integrity: all 5 popover/subview containers and focus
 });
 
 test('SmoothCollapse Vertical Blocks: tree expansion, inline create, Gemini follow-up, and cloud sync banners', () => {
-  const explorer = readSource('src/components/ExplorerSidebar.tsx');
+  const explorerFileTree = readSource('src/components/explorer/ExplorerFileTree.tsx');
   assert.match(
-    explorer,
+    explorerFileTree,
     /<SmoothCollapse[\s\S]*?open=\{Boolean\(isDir\s*&&\s*creatingItem\s*&&\s*creatingItem\.parentPath\s*===\s*node\.path\)\}/
   );
   assert.match(
-    explorer,
+    explorerFileTree,
     /<SmoothCollapse\s+open=\{Boolean\(isDir\s*&&\s*isExpanded\s*&&\s*node\.children\)\}>/
   );
-  const cloudSyncBannerMatches = explorer.match(
-    /<SmoothCollapse[\s\S]*?open=\{slice\.cloudSync\.isConfigured\s*\|\|\s*slice\.cloudSync\.status\s*!==\s*'unconfigured'\}/g
+
+  const explorerPanelContent = readSource('src/components/explorer/ExplorerPanelContent.tsx');
+  assert.match(
+    explorerPanelContent,
+    /<SmoothCollapse[\s\S]*?open=\{slice\.cloudSync\.isConfigured\s*\|\|\s*slice\.cloudSync\.status\s*!==\s*'unconfigured'\}/,
+    'Shared ExplorerPanelContent cloud sync banner must use SmoothCollapse'
   );
-  assert.equal(
-    cloudSyncBannerMatches?.length,
-    2,
-    'Both FloatingExplorerPopover and PinnedExplorerSidebar cloud sync banners must use SmoothCollapse'
+
+  const explorer = readSource('src/components/ExplorerSidebar.tsx');
+  const floatingMatch = explorer.match(
+    /export const FloatingExplorerPopover =[\s\S]*?(?=export const PinnedExplorerSidebar =)/
+  );
+  const pinnedMatch = explorer.match(/export const PinnedExplorerSidebar =[\s\S]*$/);
+  assert.ok(floatingMatch, 'Could not locate FloatingExplorerPopover');
+  assert.ok(pinnedMatch, 'Could not locate PinnedExplorerSidebar');
+  assert.match(
+    floatingMatch[0],
+    /<ExplorerPanelContent[\s\S]*?variant="floating"/,
+    'FloatingExplorerPopover must render shared ExplorerPanelContent with variant="floating"'
+  );
+  assert.match(
+    pinnedMatch[0],
+    /<ExplorerPanelContent[\s\S]*?variant="pinned"/,
+    'PinnedExplorerSidebar must render shared ExplorerPanelContent with variant="pinned"'
   );
 
   const hub = readSource('src/components/GeminiHubView.tsx');
@@ -264,10 +285,10 @@ test('Status Bar Horizontal Collapse, Reading Progress Bar, and Dynamic Badge Ge
   assert.match(topBar, /w-1\.5 h-1\.5 shrink-0 rounded-full/);
   assert.match(topBar, /w-4 h-4 shrink-0 rounded-full/);
 
-  // ExplorerSidebar cloud sync badge uses StableLabelSlot
-  const explorer = readSource('src/components/ExplorerSidebar.tsx');
+  // ExplorerPanelContent cloud sync badge uses StableLabelSlot
+  const explorerPanelContent = readSource('src/components/explorer/ExplorerPanelContent.tsx');
   assert.match(
-    explorer,
+    explorerPanelContent,
     /<StableLabelSlot[\s\S]*?reserveLabels=\{\['云同步', '同步中', '已同步', '待推 99', '冲突 99', '异常'\]\}/
   );
 });
