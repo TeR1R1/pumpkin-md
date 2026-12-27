@@ -38,8 +38,24 @@ async function readApiErrorMessage(res: Response): Promise<string | null> {
   return null;
 }
 
+function generateClientId(): string {
+  try {
+    if (
+      typeof globalThis !== 'undefined' &&
+      typeof globalThis.crypto !== 'undefined' &&
+      typeof globalThis.crypto.randomUUID === 'function'
+    ) {
+      return globalThis.crypto.randomUUID();
+    }
+  } catch {
+    // Fallback to timestamp + random identifier when crypto.randomUUID is unavailable
+  }
+  return `client-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
 export class ServerWorkspaceProvider implements WorkspaceProvider {
   readonly descriptor: WorkspaceDescriptor = { ...SERVER_WORKSPACE_DESCRIPTOR };
+  readonly clientId: string = generateClientId();
 
   async listTree(): Promise<WorkspaceTreeResult> {
     const res = await fetch(`/api/files?t=${Date.now()}`, { cache: 'no-store' });
@@ -78,7 +94,10 @@ export class ServerWorkspaceProvider implements WorkspaceProvider {
   async writeFile(filePath: string, content: string): Promise<WorkspaceFileWriteResult> {
     const res = await fetch('/api/file', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Client-Id': this.clientId,
+      },
       body: JSON.stringify({ path: filePath, content }),
     });
     if (!res.ok) {
@@ -196,7 +215,10 @@ export class ServerWorkspaceProvider implements WorkspaceProvider {
   async appendFile(filePath: string, snippet: string): Promise<void> {
     const res = await fetch('/api/append', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Client-Id': this.clientId,
+      },
       body: JSON.stringify({ path: filePath, snippet }),
     });
     if (!res.ok) {
@@ -208,7 +230,7 @@ export class ServerWorkspaceProvider implements WorkspaceProvider {
   subscribeChanges(handler: (event: WorkspaceChangeEvent) => void): () => void {
     let es: EventSource | null = null;
     try {
-      es = new EventSource('/api/hot-reload');
+      es = new EventSource(`/api/hot-reload?clientId=${encodeURIComponent(this.clientId)}`);
       es.onerror = () => {
         handler({ type: 'disconnected' });
       };

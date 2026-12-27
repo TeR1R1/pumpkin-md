@@ -12,7 +12,16 @@ import {
 } from '../utils/textHelpers';
 import { renderSemanticHighlightedDocument } from '../utils/markdownRenderer';
 import { analyzeWordCountAndTags } from '../utils/richBlockHelpers';
-import { listCachedDocsAsync } from '../utils/docCache';
+import {
+  DEFAULT_CLEAN_CACHE_MAX_LENGTH,
+  listCachedDocsAsync,
+  writeDocCache,
+} from '../utils/docCache';
+import {
+  collectTreeFileMtimes,
+  planIncrementalBacklinksHydration,
+  stabilizeOtherOpenDocsMap,
+} from '../utils/workspacePerfHelpers';
 import {
   computeBacklinksForDoc,
   extractWikilinksFromContent,
@@ -144,6 +153,7 @@ export function useHubAndDocumentAnalysis({
     updateReadingProgress,
     getLineDomElement,
     activePalette,
+    tree,
     tabs,
     activeWorkspace,
     regularFilesList,
@@ -155,7 +165,7 @@ export function useHubAndDocumentAnalysis({
     commandPaletteOpen,
   } = editorState;
 
-  const { showToast, saveFileToDisk } = workspaceSync;
+  const { showToast, saveFileToDisk, subscribeDocCorpusUpdates } = workspaceSync;
   const { measureSingleLineCaretRect, updateCursorAndSelectionMetrics } = metrics;
   const { applyEditorEdit } = editorCommands;
   const { syncViewportLineRange } = interactions;
@@ -536,34 +546,60 @@ export function useHubAndDocumentAnalysis({
     return () => cancelAnimationFrame(rafId);
   }, [readableMdMode, isGeminiHubMode, hubSubView, syncViewportLineRange]);
 
-  // Debounce heavy full-document analysis (non-whitespace regex & outline scan) for large documents (>12k chars).
-  // For short documents (<=12k chars), compute synchronously from currentDoc.content without calling setState in useEffect,
-  // avoiding a redundant second React commit on every keystroke.
+  // Debounce heavy full-document analysis (outline, non-space, word count, tags):
+  // - 120ms light debounce for <= 12,000 chars, 320ms for > 12,000 chars
+  // - Immediate synchronous refresh on document switch (`currentDoc?.path` changes)
+  const currentDocPath = currentDoc?.path || '';
   const rawAnalysisContent = currentDoc?.content || '';
-  const isShortDocForAnalysis = rawAnalysisContent.length <= 12000;
-  const [debouncedAnalysisContent, setDebouncedAnalysisContent] = useState<string>(
-    rawAnalysisContent
-  );
+  const [debouncedAnalysisState, setDebouncedAnalysisState] = useState<{
+    path: string;
+    content: string;
+  }>({
+    path: currentDocPath,
+    content: rawAnalysisContent,
+  });
   useEffect(() => {
-    if (isShortDocForAnalysis) {
+    if (debouncedAnalysisState.path !== currentDocPath) {
+      setDebouncedAnalysisState({ path: currentDocPath, content: rawAnalysisContent });
       return;
     }
+    if (debouncedAnalysisState.content === rawAnalysisContent) {
+      return;
+    }
+    const debounceMs = rawAnalysisContent.length <= 12000 ? 120 : 320;
     const timer = window.setTimeout(() => {
-      setDebouncedAnalysisContent(rawAnalysisContent);
-    }, 320);
+      setDebouncedAnalysisState({ path: currentDocPath, content: rawAnalysisContent });
+    }, debounceMs);
     return () => window.clearTimeout(timer);
-  }, [rawAnalysisContent, isShortDocForAnalysis]);
+  }, [
+    currentDocPath,
+    rawAnalysisContent,
+    debouncedAnalysisState.path,
+    debouncedAnalysisState.content,
+  ]);
 
-  const effectiveAnalysisContent = isShortDocForAnalysis
-    ? rawAnalysisContent
-    : debouncedAnalysisContent;
+  const effectiveAnalysisContent =
+    debouncedAnalysisState.path !== currentDocPath
+      ? rawAnalysisContent
+      : debouncedAnalysisState.content;
+
+  // Keep latest docLineIndex.lines in a ref so deferredHeavyMetrics reuses it without re-running on every keystroke
+  const latestDocLinesRef = useRef<{ content: string; lines: string[] }>({
+    content: rawAnalysisContent,
+    lines: docLineIndex.lines,
+  });
+  latestDocLinesRef.current = {
+    content: rawAnalysisContent,
+    lines: docLineIndex.lines,
+  };
 
   const prevHeadingsRef = useRef<OutlineItem[]>([]);
 
   const deferredHeavyMetrics = useMemo(() => {
     const content = effectiveAnalysisContent;
-    const lines = content ? content.split('\n') : [''];
-    const nonSpaceChars = content.replace(/\s/g, '').length;
+    const latest = latestDocLinesRef.current;
+    const lines =
+      content === latest.content ? latest.lines : content ? content.split('\n') : [''];
     const headings: OutlineItem[] = [];
 
     for (let i = 0; i < lines.length; i++) {
@@ -600,7 +636,7 @@ export function useHubAndDocumentAnalysis({
     prevHeadingsRef.current = stableHeadings;
 
     return {
-      nonSpaceChars,
+      nonSpaceChars: enhanced.nonSpaceChars,
       headings: stableHeadings,
       wordCount: enhanced.wordCount,
       cjkChars: enhanced.cjkChars,
@@ -650,8 +686,38 @@ export function useHubAndDocumentAnalysis({
   const docWikilinkCacheRef = useRef<
     Map<string, { content: string; links: WikilinkOccurrence[] }>
   >(new Map());
+  const corpusWorkspaceIdRef = useRef<string>('');
+  const idbHydratedWorkspaceRef = useRef<string | null>(null);
+  const corpusContentRef = useRef<Map<string, string>>(new Map());
+  const corpusMtimeRef = useRef<Map<string, number>>(new Map());
   const [workspaceCachedDocs, setWorkspaceCachedDocs] = useState<Map<string, string>>(
     () => new Map()
+  );
+
+  // Direct incremental single-doc updates from SSE `file-updated` or local saves without rescanning corpus
+  useEffect(() => {
+    const wsId = activeWorkspace.id;
+    return subscribeDocCorpusUpdates((update) => {
+      if (update.workspaceId !== wsId || corpusWorkspaceIdRef.current !== wsId) {
+        return;
+      }
+      const prevContent = corpusContentRef.current.get(update.path);
+      const prevMtime = corpusMtimeRef.current.get(update.path) ?? 0;
+      if (update.mtimeMs >= prevMtime) {
+        corpusMtimeRef.current.set(update.path, update.mtimeMs);
+      }
+      if (prevContent !== update.content) {
+        corpusContentRef.current.set(update.path, update.content);
+        const links = extractWikilinksFromContent(update.content);
+        docWikilinkCacheRef.current.set(update.path, { content: update.content, links });
+        setWorkspaceCachedDocs(new Map(corpusContentRef.current));
+      }
+    });
+  }, [activeWorkspace.id, subscribeDocCorpusUpdates]);
+
+  const treeFileMtimes = useMemo(
+    () => collectTreeFileMtimes(tree, GEMINI_HUB_PATH),
+    [tree]
   );
 
   useEffect(() => {
@@ -661,54 +727,121 @@ export function useHubAndDocumentAnalysis({
     const allowedSet = new Set(regularFilesList);
 
     const hydrateBacklinksCorpus = async () => {
-      const nextMap = new Map<string, string>();
-      try {
-        const cached = await listCachedDocsAsync(wsId);
-        if (cancelled) return;
-        for (const item of cached) {
-          if (allowedSet.has(item.path)) {
-            nextMap.set(item.path, item.content);
-          }
-        }
-        setWorkspaceCachedDocs(new Map(nextMap));
-      } catch {
-        // Ignore cache read failures; open tabs remain indexed
+      // Reset in-memory corpus only when switching workspaces
+      if (corpusWorkspaceIdRef.current !== wsId) {
+        corpusWorkspaceIdRef.current = wsId;
+        idbHydratedWorkspaceRef.current = null;
+        corpusContentRef.current = new Map();
+        corpusMtimeRef.current = new Map();
+        docWikilinkCacheRef.current.clear();
+        setWorkspaceCachedDocs(new Map());
       }
 
-      // Lazily read uncached workspace files in small background batches without blocking typing
-      const missingPaths = regularFilesList
-        .filter((p) => !nextMap.has(p))
-        .slice(0, 60);
-      if (missingPaths.length === 0) return;
+      // Defer one-time IDB hydration until the workspace file list has loaded
+      if (regularFilesList.length === 0) {
+        return;
+      }
 
+      // Run full IndexedDB hydration at most once per workspace
+      if (idbHydratedWorkspaceRef.current !== wsId) {
+        try {
+          const cached = await listCachedDocsAsync(wsId);
+          if (cancelled || corpusWorkspaceIdRef.current !== wsId) return;
+          idbHydratedWorkspaceRef.current = wsId;
+          let hydratedChanged = false;
+          for (const item of cached) {
+            if (!allowedSet.has(item.path)) continue;
+            const existingMtime = corpusMtimeRef.current.get(item.path) ?? -1;
+            if (!corpusContentRef.current.has(item.path) || item.updatedAt > existingMtime) {
+              corpusContentRef.current.set(item.path, item.content);
+              corpusMtimeRef.current.set(item.path, item.updatedAt);
+              hydratedChanged = true;
+            }
+          }
+          if (hydratedChanged) {
+            setWorkspaceCachedDocs(new Map(corpusContentRef.current));
+          }
+        } catch {
+          // Ignore cache read failures; open tabs remain indexed
+          if (!cancelled && corpusWorkspaceIdRef.current === wsId) {
+            idbHydratedWorkspaceRef.current = wsId;
+          }
+        }
+      }
+
+      if (cancelled || corpusWorkspaceIdRef.current !== wsId) return;
+
+      const { removedPaths, pathsToFetch } = planIncrementalBacklinksHydration(
+        regularFilesList,
+        corpusContentRef.current.size > 0
+          ? new Set(corpusContentRef.current.keys())
+          : new Set<string>(),
+        corpusMtimeRef.current,
+        treeFileMtimes,
+        60
+      );
+
+      if (removedPaths.length > 0) {
+        for (const removed of removedPaths) {
+          corpusContentRef.current.delete(removed);
+          corpusMtimeRef.current.delete(removed);
+          docWikilinkCacheRef.current.delete(removed);
+        }
+        setWorkspaceCachedDocs(new Map(corpusContentRef.current));
+      }
+
+      if (pathsToFetch.length === 0) return;
+
+      // Lazily read only new or newer-mtime workspace files in small background batches without blocking typing
       const batchSize = 5;
-      for (let i = 0; i < missingPaths.length; i += batchSize) {
-        if (cancelled) return;
-        const chunk = missingPaths.slice(i, i + batchSize);
+      for (let i = 0; i < pathsToFetch.length; i += batchSize) {
+        if (cancelled || corpusWorkspaceIdRef.current !== wsId) return;
+        const chunk = pathsToFetch.slice(i, i + batchSize);
         const fetched = await Promise.all(
           chunk.map(async (filePath) => {
             try {
               const res = await provider.readFile(filePath);
               return typeof res.content === 'string'
-                ? { path: filePath, content: res.content }
+                ? {
+                    path: filePath,
+                    content: res.content,
+                    mtimeMs: typeof res.mtimeMs === 'number' ? res.mtimeMs : Date.now(),
+                  }
                 : null;
             } catch {
               return null;
             }
           })
         );
-        if (cancelled) return;
+        if (cancelled || corpusWorkspaceIdRef.current !== wsId) return;
         let changed = false;
         for (const item of fetched) {
-          if (item && !nextMap.has(item.path)) {
-            nextMap.set(item.path, item.content);
+          if (!item || !allowedSet.has(item.path)) continue;
+          const prevContent = corpusContentRef.current.get(item.path);
+          const prevMtime = corpusMtimeRef.current.get(item.path) ?? 0;
+          if (item.mtimeMs >= prevMtime) {
+            corpusMtimeRef.current.set(item.path, item.mtimeMs);
+          }
+          if (prevContent !== item.content) {
+            corpusContentRef.current.set(item.path, item.content);
             changed = true;
           }
+          // Write back asynchronously to IDB so subsequent loads avoid N+1 network fetches
+          writeDocCache(
+            item.path,
+            item.content,
+            {
+              dirty: false,
+              updatedAt: item.mtimeMs,
+              maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
+            },
+            wsId
+          );
         }
         if (changed) {
-          setWorkspaceCachedDocs(new Map(nextMap));
+          setWorkspaceCachedDocs(new Map(corpusContentRef.current));
         }
-        if (i + batchSize < missingPaths.length) {
+        if (i + batchSize < pathsToFetch.length) {
           await new Promise<void>((resolve) => window.setTimeout(resolve, 35));
         }
       }
@@ -718,7 +851,21 @@ export function useHubAndDocumentAnalysis({
     return () => {
       cancelled = true;
     };
-  }, [activeWorkspace.id, regularFilesList, workspaceProviderRef]);
+  }, [activeWorkspace.id, regularFilesList, treeFileMtimes, workspaceProviderRef]);
+
+  // Stabilize open-doc contents excluding the active document so typing in the active document
+  // never triggers a full-corpus `computeBacklinksForDoc` recalculation.
+  const prevOtherOpenDocsRef = useRef<Map<string, string>>(new Map());
+  const otherOpenDocsMap = useMemo(() => {
+    const stabilized = stabilizeOtherOpenDocsMap(
+      prevOtherOpenDocsRef.current,
+      tabs,
+      hubTab,
+      currentDoc?.path
+    );
+    prevOtherOpenDocsRef.current = stabilized;
+    return stabilized;
+  }, [tabs, hubTab, currentDoc?.path]);
 
   const backlinks = useMemo<BacklinkItem[]>(() => {
     const targetPath = currentDoc?.path;
@@ -728,16 +875,15 @@ export function useHubAndDocumentAnalysis({
     const mergedDocs = new Map<string, string>();
 
     workspaceCachedDocs.forEach((content, docPath) => {
-      if (allowedSet.has(docPath)) {
+      if (docPath !== targetPath && allowedSet.has(docPath)) {
         mergedDocs.set(docPath, content);
       }
     });
-    for (const tab of tabs) {
-      mergedDocs.set(tab.path, tab.content);
-    }
-    if (hubTab) {
-      mergedDocs.set(hubTab.path, hubTab.content);
-    }
+    otherOpenDocsMap.forEach((content, docPath) => {
+      if (docPath !== targetPath) {
+        mergedDocs.set(docPath, content);
+      }
+    });
 
     const cache = docWikilinkCacheRef.current;
     const indexedDocs: Array<{ path: string; links: WikilinkOccurrence[] }> = [];
@@ -755,7 +901,7 @@ export function useHubAndDocumentAnalysis({
     });
 
     return computeBacklinksForDoc(targetPath, indexedDocs);
-  }, [currentDoc?.path, tabs, hubTab, workspaceCachedDocs, regularFilesList]);
+  }, [currentDoc?.path, otherOpenDocsMap, workspaceCachedDocs, regularFilesList]);
 
   const activeHeadingLine = useMemo(() => {
     if (!docMetrics.headings.length) return -1;
@@ -1625,8 +1771,7 @@ export function useHubAndDocumentAnalysis({
     handleReplaceSingle,
     handleReplaceAll,
     handleDeleteMatchedLines,
-    debouncedAnalysisContent,
-    setDebouncedAnalysisContent,
+    debouncedAnalysisContent: effectiveAnalysisContent,
     deferredHeavyMetrics,
     docMetrics,
     backlinks,

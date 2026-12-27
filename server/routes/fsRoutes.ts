@@ -87,6 +87,18 @@ function buildFileMetaPayload(vPath: string, stat: FileStatInfo) {
   };
 }
 
+function extractOriginClientId(req: express.Request): string | undefined {
+  const headerVal = req.header('x-client-id');
+  if (typeof headerVal === 'string' && headerVal.trim()) {
+    return headerVal.trim();
+  }
+  const bodyClientId = (req.body as { clientId?: unknown } | undefined)?.clientId;
+  if (typeof bodyClientId === 'string' && bodyClientId.trim()) {
+    return bodyClientId.trim();
+  }
+  return undefined;
+}
+
 export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void {
   const { config, fsUtils, mirror, sseHub } = deps;
   const { homeDirName: HOME_DIR_NAME, homeDirPath: HOME_DIR_PATH, isProd: IS_PROD } = config;
@@ -199,7 +211,8 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
         );
       });
 
-      sseHub.broadcastHotReload(vPath, safeContent, stat.mtimeMs);
+      const originClientId = extractOriginClientId(req);
+      sseHub.broadcastHotReload(vPath, safeContent, stat.mtimeMs, originClientId);
       res.json(buildFileMetaPayload(vPath, stat));
     } catch (err: unknown) {
       handleRouteError(res, err, 500, 'Failed to write file');
@@ -252,7 +265,8 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
         });
       });
 
-      sseHub.broadcastHotReload(vPath, updated, stat.mtimeMs);
+      const originClientId = extractOriginClientId(req);
+      sseHub.broadcastHotReload(vPath, updated, stat.mtimeMs, originClientId);
       res.json(buildFileMetaPayload(vPath, stat));
     } catch (err: unknown) {
       handleRouteError(res, err, 500, 'Failed to append');

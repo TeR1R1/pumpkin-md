@@ -19,6 +19,11 @@ import {
   type OpenFileGuardToken,
 } from '../utils/workspaceSyncRaces';
 import {
+  computeTreeSignature,
+  shouldRefreshTreeOnFileUpdated,
+  type DocCorpusUpdateEvent,
+} from '../utils/workspacePerfHelpers';
+import {
   DEFAULT_SERVER_WORKSPACE_ID,
   FsaDirectoryHandle,
   LocalFsWorkspaceProvider,
@@ -71,6 +76,7 @@ export function shouldTriggerVisibilitySync(
 
 export function useWorkspaceSync(state: EditorStateAndPrefs) {
   const {
+    tree,
     setTree,
     setExpandedDirs,
     setTabs,
@@ -407,6 +413,29 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     showThrottledErrorToast,
   ]);
 
+  const treeRef = useRef<FileNode[]>(tree);
+  treeRef.current = tree;
+
+  const docCorpusListenersRef = useRef<Set<(event: DocCorpusUpdateEvent) => void>>(new Set());
+  const subscribeDocCorpusUpdates = useCallback(
+    (listener: (event: DocCorpusUpdateEvent) => void) => {
+      docCorpusListenersRef.current.add(listener);
+      return () => {
+        docCorpusListenersRef.current.delete(listener);
+      };
+    },
+    []
+  );
+  const emitDocCorpusUpdate = useCallback((event: DocCorpusUpdateEvent) => {
+    for (const listener of docCorpusListenersRef.current) {
+      try {
+        listener(event);
+      } catch (err) {
+        console.warn('[useWorkspaceSync] 通知文档语料增量更新失败:', err);
+      }
+    }
+  }, []);
+
   const saveFileToDisk = useCallback(
     async (filePath: string, contentToSave: string, showConfirm = false): Promise<boolean> => {
       const provider = workspaceProviderRef.current;
@@ -464,16 +493,23 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
           writeDocCache(filePath, latestDoc.content, { dirty: true }, wsId);
           setSaveState('unsaved');
         } else {
+          const savedMtimeMs = data.mtimeMs ?? Date.now();
           writeDocCache(
             filePath,
             finalContent,
             {
               dirty: false,
-              updatedAt: data.mtimeMs ?? Date.now(),
+              updatedAt: savedMtimeMs,
               maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
             },
             wsId
           );
+          emitDocCorpusUpdate({
+            workspaceId: wsId,
+            path: filePath,
+            content: finalContent,
+            mtimeMs: savedMtimeMs,
+          });
           void cloudSyncRecordRef.current?.(filePath, 'upsert');
           setSaveState('saved');
           if (showConfirm) {
@@ -506,6 +542,7 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
       setTabs,
       setSaveState,
       showToast,
+      emitDocCorpusUpdate,
     ]
   );
 
@@ -891,16 +928,23 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
           const fileData = await provider.readFile(tab.path);
           if (activeWorkspaceIdRef.current !== wsId) return;
           if (typeof fileData.content === 'string' && fileData.content !== tab.content) {
+            const diskMtimeMs = fileData.mtimeMs ?? Date.now();
             writeDocCache(
               tab.path,
               fileData.content,
               {
                 dirty: false,
-                updatedAt: fileData.mtimeMs ?? Date.now(),
+                updatedAt: diskMtimeMs,
                 maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
               },
               wsId
             );
+            emitDocCorpusUpdate({
+              workspaceId: wsId,
+              path: tab.path,
+              content: fileData.content,
+              mtimeMs: diskMtimeMs,
+            });
             setTabs((prev) =>
               prev.map((t) =>
                 t.path === tab.path && t.content === t.savedContent
@@ -940,7 +984,7 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
         }
       }
     },
-    [tabsRef, activeWorkspaceIdRef, setTabs, setSaveState, showToast]
+    [tabsRef, activeWorkspaceIdRef, setTabs, setSaveState, showToast, emitDocCorpusUpdate]
   );
 
   // Track recently visited files (persisted in localStorage) for Command Palette priority sorting
@@ -1044,8 +1088,12 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
           }
         }
 
-        lastTreeSigRef.current = JSON.stringify(mtimesMap);
-        setTree(data.tree || []);
+        const nextTree = data.tree || [];
+        const nextTreeSig = computeTreeSignature(nextTree, mtimesMap);
+        if (restoreSavedSession || nextTreeSig !== lastTreeSigRef.current) {
+          lastTreeSigRef.current = nextTreeSig;
+          setTree(nextTree);
+        }
 
         if (syncOpenCleanTabs) {
           await syncOpenCleanTabsWithMtimes(provider, mtimesMap);
@@ -1639,6 +1687,12 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
               },
               wsId
             );
+            emitDocCorpusUpdate({
+              workspaceId: wsId,
+              path: GEMINI_HUB_PATH,
+              content: updatedContent,
+              mtimeMs: updatedMtime,
+            });
             setHubTab((prev) =>
               prev && prev.content === prev.savedContent
                 ? {
@@ -1678,6 +1732,12 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
               },
               wsId
             );
+            emitDocCorpusUpdate({
+              workspaceId: wsId,
+              path: updatedPath,
+              content: updatedContent,
+              mtimeMs: updatedMtime,
+            });
             setTabs((prev) =>
               prev.map((t) =>
                 t.path === updatedPath && t.content === t.savedContent
@@ -1698,8 +1758,27 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
             setSaveState('synced');
             showToast(`⚡ 热重载：已实时同步 ${targetTab.name}`);
           }
+        } else if (!targetTab && typeof updatedContent === 'string') {
+          writeDocCache(
+            updatedPath,
+            updatedContent,
+            {
+              dirty: false,
+              updatedAt: updatedMtime,
+              maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
+            },
+            wsId
+          );
+          emitDocCorpusUpdate({
+            workspaceId: wsId,
+            path: updatedPath,
+            content: updatedContent,
+            mtimeMs: updatedMtime,
+          });
         }
-        scheduleTreeRefresh();
+        if (shouldRefreshTreeOnFileUpdated(treeRef.current, updatedPath)) {
+          scheduleTreeRefresh();
+        }
       }
     });
 
@@ -1726,6 +1805,7 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     setSaveState,
     fetchTree,
     showToast,
+    emitDocCorpusUpdate,
   ]);
 
   // Fallback background sync polling for server workspace (Paused when SSE is active or page is hidden)
@@ -1747,11 +1827,12 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
       try {
         const data = await provider.listTree();
         if (activeWorkspaceIdRef.current !== wsId) return;
+        const nextTree = data.tree || [];
         const mtimes = data.mtimes || {};
-        const treeSig = JSON.stringify(mtimes);
+        const treeSig = computeTreeSignature(nextTree, mtimes);
         if (treeSig !== lastTreeSigRef.current) {
           lastTreeSigRef.current = treeSig;
-          setTree(data.tree || []);
+          setTree(nextTree);
         }
 
         // 1. Check special Gemini Hub file
@@ -2160,6 +2241,7 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     resumePendingLocalWorkspace,
     removeRecentWorkspace,
     exportWorkspaceZip,
+    subscribeDocCorpusUpdates,
   };
 }
 

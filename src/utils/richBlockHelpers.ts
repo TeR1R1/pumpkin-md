@@ -202,6 +202,7 @@ export interface TagGroupInfo {
 }
 
 export interface EnhancedDocStats {
+  nonSpaceChars: number;
   wordCount: number;
   cjkChars: number;
   enWords: number;
@@ -210,11 +211,56 @@ export interface EnhancedDocStats {
   tagList: TagGroupInfo[];
 }
 
-const CJK_CHAR_RE = /[\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff]/g;
-const LATIN_WORD_RE = /[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*/g;
 const DOC_TAG_RE = /(?:^|[\s(（\[【])(#[\u4e00-\u9fa5A-Za-z0-9_-]{1,32})/g;
+const HEX_COLOR_TAG_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+
+function isWhitespaceCharCode(code: number): boolean {
+  if (code <= 0x20) {
+    return (
+      code === 0x20 || // space
+      code === 0x09 || // \t
+      code === 0x0a || // \n
+      code === 0x0b || // \v
+      code === 0x0c || // \f
+      code === 0x0d    // \r
+    );
+  }
+  if (code < 0xa0) return false;
+  return (
+    code === 0xa0 ||
+    code === 0x1680 ||
+    (code >= 0x2000 && code <= 0x200a) ||
+    code === 0x2028 ||
+    code === 0x2029 ||
+    code === 0x202f ||
+    code === 0x205f ||
+    code === 0x3000 ||
+    code === 0xfeff
+  );
+}
+
+function isCjkCharCode(code: number): boolean {
+  return (
+    (code >= 0x4e00 && code <= 0x9fff) ||
+    (code >= 0x3400 && code <= 0x4dbf) ||
+    (code >= 0xf900 && code <= 0xfaff)
+  );
+}
+
+function isLatinAlnumCharCode(code: number): boolean {
+  return (
+    (code >= 65 && code <= 90) || // A-Z
+    (code >= 97 && code <= 122) || // a-z
+    (code >= 48 && code <= 57) // 0-9
+  );
+}
+
+function isLatinWordConnector(code: number): boolean {
+  return code === 39 /* ' */ || code === 0x2019 /* ’ */ || code === 45 /* - */;
+}
 
 export function analyzeWordCountAndTags(lines: string[]): EnhancedDocStats {
+  let nonSpaceChars = 0;
   let cjkChars = 0;
   let enWords = 0;
   let inCodeFence = false;
@@ -222,31 +268,89 @@ export function analyzeWordCountAndTags(lines: string[]): EnhancedDocStats {
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    const trimmed = line.trim();
-    if (/^```/.test(trimmed)) {
+    const len = line.length;
+
+    // Find first non-whitespace index without allocating trimmed string when unnecessary
+    let firstNonWs = 0;
+    while (firstNonWs < len && isWhitespaceCharCode(line.charCodeAt(firstNonWs))) {
+      firstNonWs++;
+    }
+
+    const isFenceLine =
+      firstNonWs + 2 < len &&
+      line.charCodeAt(firstNonWs) === 96 /* ` */ &&
+      line.charCodeAt(firstNonWs + 1) === 96 &&
+      line.charCodeAt(firstNonWs + 2) === 96;
+
+    if (isFenceLine) {
+      for (let j = firstNonWs; j < len; j++) {
+        if (!isWhitespaceCharCode(line.charCodeAt(j))) {
+          nonSpaceChars++;
+        }
+      }
       inCodeFence = !inCodeFence;
       continue;
     }
 
-    const cjkMatches = line.match(CJK_CHAR_RE);
-    if (cjkMatches) cjkChars += cjkMatches.length;
+    let inLatinWord = false;
+    let hasHash = false;
 
-    const enMatches = line.match(LATIN_WORD_RE);
-    if (enMatches) enWords += enMatches.length;
+    for (let j = firstNonWs; j < len; j++) {
+      const code = line.charCodeAt(j);
+      if (isWhitespaceCharCode(code)) {
+        inLatinWord = false;
+        continue;
+      }
 
-    if (!inCodeFence && line.includes('#')) {
+      nonSpaceChars++;
+
+      if (code === 35 /* # */) {
+        hasHash = true;
+        inLatinWord = false;
+        continue;
+      }
+
+      if (isLatinAlnumCharCode(code)) {
+        if (!inLatinWord) {
+          enWords++;
+          inLatinWord = true;
+        }
+        continue;
+      }
+
+      if (inLatinWord && isLatinWordConnector(code)) {
+        if (j + 1 >= len || !isLatinAlnumCharCode(line.charCodeAt(j + 1))) {
+          inLatinWord = false;
+        }
+        continue;
+      }
+
+      inLatinWord = false;
+
+      if (code >= 0x3400 && isCjkCharCode(code)) {
+        cjkChars++;
+      }
+    }
+
+    if (!inCodeFence && hasHash) {
       // Skip markdown headings starting with "# "
       DOC_TAG_RE.lastIndex = 0;
       let tm: RegExpExecArray | null;
-      const seenOnLine = new Set<string>();
+      let seenOnLine: Set<string> | null = null;
+      let trimmedSnippet: string | null = null;
       while ((tm = DOC_TAG_RE.exec(line)) !== null) {
         const tag = tm[1];
-        if (!tag || seenOnLine.has(tag)) continue;
+        if (!tag) continue;
+        if (seenOnLine && seenOnLine.has(tag)) continue;
         // Skip hex colors like #131314 or #FFFFFF
-        if (/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(tag)) {
+        if (HEX_COLOR_TAG_RE.test(tag)) {
           continue;
         }
+        if (!seenOnLine) seenOnLine = new Set<string>();
         seenOnLine.add(tag);
+        if (trimmedSnippet === null) {
+          trimmedSnippet = line.trim().slice(0, 110);
+        }
         let group = tagMap.get(tag);
         if (!group) {
           group = { tag, count: 0, occurrences: [] };
@@ -255,7 +359,7 @@ export function analyzeWordCountAndTags(lines: string[]): EnhancedDocStats {
         group.count += 1;
         group.occurrences.push({
           line: i + 1,
-          snippet: trimmed.slice(0, 110),
+          snippet: trimmedSnippet,
         });
       }
     }
@@ -270,6 +374,7 @@ export function analyzeWordCountAndTags(lines: string[]): EnhancedDocStats {
   );
 
   return {
+    nonSpaceChars,
     wordCount,
     cjkChars,
     enWords,
