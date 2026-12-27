@@ -15,10 +15,16 @@ import {
   TASK_LIST_LINE_REGEX,
   UNORDERED_LIST_LINE_REGEX,
   EDITOR_ORDERED_OR_DOT_LIST_REGEX,
+  FOOTNOTE_DEF_LINE_REGEX,
   findFirstNonWsIndex,
   parseRawMarkdownTableRow,
 } from './markdownGrammar';
 import { CALLOUT_THEMES, type CalloutLineMeta } from './richBlockHelpers';
+import {
+  splitFrontmatterKeyValueLine,
+  type FrontmatterLineRole,
+  type FootnoteDefLineMeta,
+} from './frontmatterAndFootnoteHelpers';
 
 const TABLE_WRAP_STYLE: React.CSSProperties = {
   whiteSpace: 'nowrap',
@@ -38,8 +44,19 @@ interface EditorBlockPaletteStyles {
   listMarker: React.CSSProperties;
   bulletToken: React.CSSProperties;
   aside: React.CSSProperties;
+  label: React.CSSProperties;
+  number: React.CSSProperties;
+  dialogue: React.CSSProperties;
   doneTaskStrike: React.CSSProperties;
 }
+
+const FOOTNOTE_DEF_LABEL_STYLE: React.CSSProperties = {
+  color: 'var(--accent-primary)',
+  backgroundColor: 'var(--accent-primary-soft)',
+  borderRadius: '4px',
+};
+
+const FM_LIST_ITEM_VISUAL_RE = /^([ \t]*)(-)([ \t]+)(.*)$/;
 
 const editorBlockPaletteStylesCache = new WeakMap<SemanticPalette, EditorBlockPaletteStyles>();
 
@@ -59,6 +76,9 @@ function getEditorBlockPaletteStyles(palette: SemanticPalette): EditorBlockPalet
         '--bullet-color': palette.listMarker,
       } as React.CSSProperties,
       aside: { color: palette.aside },
+      label: { color: palette.label },
+      number: { color: palette.number },
+      dialogue: { color: palette.dialogue },
       doneTaskStrike: {
         color: palette.doneTask,
         textDecoration: 'line-through',
@@ -121,6 +141,8 @@ export interface EditorLineVisualParams {
   quoteLineRole: 'single' | 'start' | 'middle' | 'end' | null;
   quoteBlockStyle: QuoteBlockStyleId;
   calloutMeta?: CalloutLineMeta | null;
+  frontmatterRole?: FrontmatterLineRole | null;
+  footnoteDefMeta?: FootnoteDefLineMeta | null;
   darkMode?: boolean;
   tableMeta: TableLineMeta | null;
   effectiveAnchorCol: number;
@@ -432,6 +454,143 @@ function renderTaskListLineVisual(
   );
 }
 
+function computeSegmentAnchor(
+  effectiveAnchorCol: number,
+  segStart: number,
+  segLen: number
+): number {
+  if (effectiveAnchorCol >= segStart && effectiveAnchorCol <= segStart + segLen) {
+    return effectiveAnchorCol - segStart;
+  }
+  return -1;
+}
+
+function renderFrontmatterLineVisual(
+  line: string,
+  keyPrefix: string,
+  role: FrontmatterLineRole,
+  palette: SemanticPalette,
+  highlightWord: string | undefined,
+  effectiveAnchorCol: number,
+  callbacks: EditorLineRenderCallbacks
+): React.ReactNode {
+  const pStyles = getEditorBlockPaletteStyles(palette);
+
+  if (role === 'delimiter') {
+    return (
+      <span style={pStyles.headingMarker} data-frontmatter-role="delimiter">
+        {callbacks.highlightPlain(line, highlightWord, `${keyPrefix}-fmd`, effectiveAnchorCol)}
+      </span>
+    );
+  }
+
+  if (role === 'comment') {
+    return (
+      <span style={pStyles.comment} data-frontmatter-role="comment">
+        {callbacks.highlightPlain(line, highlightWord, `${keyPrefix}-fmc`, effectiveAnchorCol)}
+      </span>
+    );
+  }
+
+  if (role === 'keyValue') {
+    const kv = splitFrontmatterKeyValueLine(line);
+    if (kv) {
+      let offset = 0;
+      const indentAnchor = computeSegmentAnchor(effectiveAnchorCol, offset, kv.indent.length);
+      offset += kv.indent.length;
+      const keyAnchor = computeSegmentAnchor(effectiveAnchorCol, offset, kv.key.length);
+      offset += kv.key.length;
+      const colonAnchor = computeSegmentAnchor(effectiveAnchorCol, offset, kv.colon.length);
+      offset += kv.colon.length;
+      const spaceAnchor = computeSegmentAnchor(
+        effectiveAnchorCol,
+        offset,
+        kv.spaceAfterColon.length
+      );
+      offset += kv.spaceAfterColon.length;
+      const valAnchor = computeSegmentAnchor(effectiveAnchorCol, offset, kv.value.length);
+
+      const valueStyle =
+        kv.valueKind === 'number' || kv.valueKind === 'date'
+          ? pStyles.number
+          : kv.valueKind === 'boolean'
+          ? pStyles.bracket
+          : kv.valueKind === 'string' || kv.valueKind === 'list'
+          ? pStyles.dialogue
+          : pStyles.text;
+
+      return (
+        <span data-frontmatter-role="keyValue">
+          {kv.indent ? (
+            <span>
+              {callbacks.highlightPlain(kv.indent, undefined, `${keyPrefix}-fmi`, indentAnchor)}
+            </span>
+          ) : null}
+          <span style={pStyles.label}>
+            {callbacks.highlightPlain(kv.key, highlightWord, `${keyPrefix}-fmk`, keyAnchor)}
+          </span>
+          <span style={pStyles.aside}>
+            {callbacks.highlightPlain(kv.colon, undefined, `${keyPrefix}-fmcol`, colonAnchor)}
+          </span>
+          {kv.spaceAfterColon ? (
+            <span>
+              {callbacks.highlightPlain(
+                kv.spaceAfterColon,
+                undefined,
+                `${keyPrefix}-fmsp`,
+                spaceAnchor
+              )}
+            </span>
+          ) : null}
+          {kv.value ? (
+            <span style={valueStyle}>
+              {callbacks.highlightPlain(kv.value, highlightWord, `${keyPrefix}-fmv`, valAnchor)}
+            </span>
+          ) : null}
+        </span>
+      );
+    }
+  }
+
+  if (role === 'listItem') {
+    const m = FM_LIST_ITEM_VISUAL_RE.exec(line);
+    if (m) {
+      let offset = 0;
+      const indentAnchor = computeSegmentAnchor(effectiveAnchorCol, offset, m[1].length);
+      offset += m[1].length;
+      const dashAnchor = computeSegmentAnchor(effectiveAnchorCol, offset, m[2].length);
+      offset += m[2].length;
+      const spAnchor = computeSegmentAnchor(effectiveAnchorCol, offset, m[3].length);
+      offset += m[3].length;
+      const valAnchor = computeSegmentAnchor(effectiveAnchorCol, offset, m[4].length);
+      return (
+        <span data-frontmatter-role="listItem">
+          {m[1] ? (
+            <span>
+              {callbacks.highlightPlain(m[1], undefined, `${keyPrefix}-fmli`, indentAnchor)}
+            </span>
+          ) : null}
+          <span style={pStyles.listMarker}>
+            {callbacks.highlightPlain(m[2], undefined, `${keyPrefix}-fmld`, dashAnchor)}
+          </span>
+          <span>
+            {callbacks.highlightPlain(m[3], undefined, `${keyPrefix}-fmls`, spAnchor)}
+          </span>
+          <span style={pStyles.dialogue}>
+            {callbacks.highlightPlain(m[4], highlightWord, `${keyPrefix}-fmlv`, valAnchor)}
+          </span>
+        </span>
+      );
+    }
+  }
+
+  return (
+    <span style={pStyles.text} data-frontmatter-role={role}>
+      {callbacks.highlightPlain(line, highlightWord, `${keyPrefix}-fmr`, effectiveAnchorCol)}
+    </span>
+  );
+}
+
 /**
  * Dispatches visual content rendering for a single editor line by block type,
  * preserving the exact original precedence order.
@@ -448,6 +607,8 @@ export function renderEditorLineVisual(params: EditorLineVisualParams): React.Re
     quoteLineRole,
     quoteBlockStyle,
     calloutMeta,
+    frontmatterRole,
+    footnoteDefMeta,
     darkMode = true,
     tableMeta,
     effectiveAnchorCol,
@@ -459,9 +620,53 @@ export function renderEditorLineVisual(params: EditorLineVisualParams): React.Re
     return renderCodeLineVisual(params);
   }
 
+  // 0b. YAML Frontmatter Line (takes precedence over HR_LINE_REGEX so top `---` never renders as HR)
+  if (frontmatterRole) {
+    return renderFrontmatterLineVisual(
+      line,
+      keyPrefix,
+      frontmatterRole,
+      palette,
+      highlightWord,
+      effectiveAnchorCol,
+      callbacks
+    );
+  }
+
   const pStyles = getEditorBlockPaletteStyles(palette);
   const firstNonWs = findFirstNonWsIndex(line);
   const firstChar = firstNonWs < line.length ? line.charCodeAt(firstNonWs) : -1;
+
+  // 0c. Footnote Definition Start Line: [^id]: content
+  if (footnoteDefMeta?.isStart && firstChar === 91) {
+    const fnMatch = FOOTNOTE_DEF_LINE_REGEX.exec(line);
+    if (fnMatch) {
+      const prefixLen = fnMatch[1].length + fnMatch[2].length + fnMatch[4].length;
+      const bodyAnchor = computeBodyAnchor(effectiveAnchorCol, prefixLen);
+      return (
+        <>
+          {fnMatch[1] ? <span>{fnMatch[1]}</span> : null}
+          <span data-footnote-def-id={fnMatch[3]} style={FOOTNOTE_DEF_LABEL_STYLE}>
+            {fnMatch[2]}
+          </span>
+          {fnMatch[4] ? <span>{fnMatch[4]}</span> : null}
+          <span style={pStyles.text}>
+            {callbacks.renderInline(
+              fnMatch[5],
+              palette,
+              keyPrefix,
+              isLineActive,
+              liveMarkdown,
+              highlightWord,
+              false,
+              bodyAnchor,
+              darkMode
+            )}
+          </span>
+        </>
+      );
+    }
+  }
 
   // 1. Horizontal Rule: --- or ___ or ***
   if (
@@ -875,6 +1080,47 @@ export function TableRowBackdrop({
         tableMeta.tableVisualStyle === 'bordered' && tableMeta.isLastRow ? 'rounded-b-lg' : ''
       }`}
     />
+  );
+}
+
+export function FrontmatterLineBackdrop({
+  frontmatterPos,
+  palette,
+}: {
+  frontmatterPos: 'start' | 'inner' | 'end';
+  palette: SemanticPalette;
+}) {
+  const isStart = frontmatterPos === 'start';
+  const isEnd = frontmatterPos === 'end';
+
+  return (
+    <div
+      aria-hidden="true"
+      data-line-backdrop="frontmatter"
+      style={{
+        left: '-12px',
+        right: '-12px',
+        top: isStart ? '2px' : '0px',
+        bottom: isEnd ? '2px' : '0px',
+        backgroundColor: 'var(--surface-input-subtle)',
+        borderTop: isStart ? '1px solid var(--border-subtle)' : undefined,
+        borderBottom: isEnd ? '1px solid var(--border-subtle)' : undefined,
+        borderLeft: '1px solid var(--border-subtle)',
+        borderRight: '1px solid var(--border-subtle)',
+      }}
+      className={`pointer-events-none select-none absolute ${
+        isStart ? 'rounded-t-xl flex items-center justify-end px-3' : ''
+      } ${isEnd ? 'rounded-b-xl' : ''}`}
+    >
+      {isStart && (
+        <span
+          style={{ color: palette.comment }}
+          className="font-editorial-mono text-[11px] leading-none tracking-wider uppercase opacity-70"
+        >
+          YAML
+        </span>
+      )}
+    </div>
   );
 }
 

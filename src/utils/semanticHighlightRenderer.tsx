@@ -31,7 +31,16 @@ import {
   CodeBlockLineBackdrop,
   TableRowBackdrop,
   QuoteLineBackdrop,
+  FrontmatterLineBackdrop,
 } from './editorLineBlocks';
+import {
+  parseYamlFrontmatterBlock,
+  parseFootnotesIndex,
+  type YamlFrontmatterBlock,
+  type FrontmatterLineRole,
+  type FootnotesIndex,
+  type FootnoteDefLineMeta,
+} from './frontmatterAndFootnoteHelpers';
 import {
   computeHiddenLineSet,
   parseCalloutHeaderText,
@@ -82,6 +91,12 @@ const WIKILINK_TEXT_STYLE: React.CSSProperties = {
   textDecoration: 'underline',
   textDecorationColor: 'var(--accent-primary-ring)',
   textUnderlineOffset: '3px',
+};
+
+const FOOTNOTE_REF_STYLE: React.CSSProperties = {
+  color: 'var(--accent-primary)',
+  backgroundColor: 'var(--accent-primary-soft)',
+  borderRadius: '4px',
 };
 
 const STATUS_BADGE_BOX_STYLES = {
@@ -738,6 +753,22 @@ export function renderInlineTokens(
         );
         break;
       }
+      case 'footnoteRef': {
+        // Footnote reference [^id] — zero-padding, same font-size pill for strict 1:1 coordinate lock
+        const fnId = token.footnoteId || full.slice(2, -1);
+        parts.push(
+          <span
+            key={k}
+            data-footnote-ref-id={fnId}
+            title={`脚注 [^${fnId}] (悬停预览，Ctrl/Cmd+Click 跳转定义)`}
+            style={FOOTNOTE_REF_STYLE}
+            className="pointer-events-auto cursor-pointer"
+          >
+            {highlightWordInPlainSegment(full, highlightWord, `${k}-fn`, tokenAnchor)}
+          </span>
+        );
+        break;
+      }
       case 'wikilink': {
         // Wikilink [[target]] or [[target|alias]] — zero-padding inline morph for 1:1 coordinate lock
         const inner = full.slice(2, -2);
@@ -1070,6 +1101,8 @@ interface EditorLineVisualLayerProps {
   quoteLineRole: 'single' | 'start' | 'middle' | 'end' | null;
   quoteBlockStyle: QuoteBlockStyleId;
   calloutMeta: CalloutLineMeta | null;
+  frontmatterRole: FrontmatterLineRole | null;
+  footnoteDefMeta: FootnoteDefLineMeta | null;
   tableMeta: TableLineMeta | null;
   pushAnchorCol: number;
   sentenceFocusStart: number;
@@ -1091,6 +1124,8 @@ const MemoizedEditorLineVisual = React.memo(
     quoteLineRole,
     quoteBlockStyle,
     calloutMeta,
+    frontmatterRole,
+    footnoteDefMeta,
     tableMeta,
     pushAnchorCol,
     sentenceFocusStart,
@@ -1101,6 +1136,7 @@ const MemoizedEditorLineVisual = React.memo(
     const hasSentenceFocus =
       !dimmed &&
       !codeLineRole &&
+      !frontmatterRole &&
       !tableMeta &&
       sentenceFocusStart >= 0 &&
       sentenceFocusEnd > sentenceFocusStart &&
@@ -1122,6 +1158,8 @@ const MemoizedEditorLineVisual = React.memo(
         darkMode ? 1 : 0
       }|${codeLineRole || ''}|${currentFenceLang}|${quoteLineRole || ''}|${quoteBlockStyle}|${
         calloutMeta ? `${calloutMeta.type}:${calloutMeta.isHeader ? 1 : 0}` : ''
+      }|${frontmatterRole || ''}|${
+        footnoteDefMeta ? `${footnoteDefMeta.id}:${footnoteDefMeta.isStart ? 1 : 0}` : ''
       }|${tableMeta ? tableMeta.metaKey : ''}|${highlightWord || ''}\0${line}`;
 
       const cached = paletteCache.get(cacheKey);
@@ -1140,6 +1178,8 @@ const MemoizedEditorLineVisual = React.memo(
           quoteLineRole,
           quoteBlockStyle,
           calloutMeta,
+          frontmatterRole,
+          footnoteDefMeta,
           darkMode,
           tableMeta,
           effectiveAnchorCol: -1,
@@ -1164,6 +1204,8 @@ const MemoizedEditorLineVisual = React.memo(
         quoteLineRole,
         quoteBlockStyle,
         calloutMeta,
+        frontmatterRole,
+        footnoteDefMeta,
         darkMode,
         tableMeta,
         effectiveAnchorCol,
@@ -1221,6 +1263,9 @@ const MemoizedEditorLineVisual = React.memo(
     prev.quoteBlockStyle === next.quoteBlockStyle &&
     (prev.calloutMeta?.type || '') === (next.calloutMeta?.type || '') &&
     Boolean(prev.calloutMeta?.isHeader) === Boolean(next.calloutMeta?.isHeader) &&
+    prev.frontmatterRole === next.frontmatterRole &&
+    (prev.footnoteDefMeta?.id || '') === (next.footnoteDefMeta?.id || '') &&
+    Boolean(prev.footnoteDefMeta?.isStart) === Boolean(next.footnoteDefMeta?.isStart) &&
     (prev.tableMeta?.metaKey || '') === (next.tableMeta?.metaKey || '') &&
     prev.pushAnchorCol === next.pushAnchorCol &&
     prev.sentenceFocusStart === next.sentenceFocusStart &&
@@ -1250,6 +1295,9 @@ export interface EditorLineProps {
   quoteIndentCols: number;
   quoteBlockStyle: QuoteBlockStyleId;
   calloutMeta?: CalloutLineMeta | null;
+  frontmatterRole?: FrontmatterLineRole | null;
+  frontmatterPos?: 'start' | 'inner' | 'end' | null;
+  footnoteDefMeta?: FootnoteDefLineMeta | null;
   headingSection?: HeadingSectionRange | null;
   isHeadingCollapsed?: boolean;
   headingCollapseHintMode?: HeadingCollapseHintMode;
@@ -1281,6 +1329,9 @@ export const MemoizedEditorLine = React.memo(
     quoteIndentCols,
     quoteBlockStyle,
     calloutMeta = null,
+    frontmatterRole = null,
+    frontmatterPos = null,
+    footnoteDefMeta = null,
     headingSection = null,
     isHeadingCollapsed = false,
     headingCollapseHintMode = 'always',
@@ -1352,6 +1403,13 @@ export const MemoizedEditorLine = React.memo(
 
         {/* Unified Line Motion Layer: keeps block/line backdrops, heading controls, and rendered text in 100% GPU lockstep */}
         <div data-line-motion="true" className="relative h-full m-0 p-0">
+          {frontmatterPos && (
+            <FrontmatterLineBackdrop
+              frontmatterPos={frontmatterPos}
+              palette={palette}
+            />
+          )}
+
           {codeLineRole && (
             <CodeBlockLineBackdrop
               codeLineRole={codeLineRole}
@@ -1450,6 +1508,8 @@ export const MemoizedEditorLine = React.memo(
             quoteLineRole={quoteLineRole}
             quoteBlockStyle={quoteBlockStyle}
             calloutMeta={calloutMeta}
+            frontmatterRole={frontmatterRole}
+            footnoteDefMeta={footnoteDefMeta}
             tableMeta={tableMeta}
             pushAnchorCol={pushAnchorCol}
             sentenceFocusStart={sentenceFocusStart}
@@ -1482,6 +1542,10 @@ export const MemoizedEditorLine = React.memo(
     prev.quoteBlockStyle === next.quoteBlockStyle &&
     (prev.calloutMeta?.type || '') === (next.calloutMeta?.type || '') &&
     Boolean(prev.calloutMeta?.isHeader) === Boolean(next.calloutMeta?.isHeader) &&
+    prev.frontmatterRole === next.frontmatterRole &&
+    prev.frontmatterPos === next.frontmatterPos &&
+    (prev.footnoteDefMeta?.id || '') === (next.footnoteDefMeta?.id || '') &&
+    Boolean(prev.footnoteDefMeta?.isStart) === Boolean(next.footnoteDefMeta?.isStart) &&
     (prev.headingSection?.hiddenCount || 0) === (next.headingSection?.hiddenCount || 0) &&
     Boolean(prev.isHeadingCollapsed) === Boolean(next.isHeadingCollapsed) &&
     (prev.headingCollapseHintMode ?? 'always') === (next.headingCollapseHintMode ?? 'always') &&
@@ -1495,6 +1559,9 @@ export interface DocumentBlockMeta {
   isFenceLineFlags: boolean[];
   inCodeFlags: boolean[];
   hasAnyTaskLine: boolean;
+  frontmatter: YamlFrontmatterBlock | null;
+  footnotesIndex: FootnotesIndex;
+  footnoteDefLineMap: Map<number, FootnoteDefLineMeta>;
   codeBlockMetaMap: Map<
     number,
     { role: 'start' | 'inner' | 'end'; lang: string; lineCount: number; startLine: number }
@@ -1577,6 +1644,15 @@ export function computeDocumentBlockMetaIncremental(
       const newLine = lines[i];
       if (oldLine !== newLine) {
         if (
+          i === 0 ||
+          (prevMeta.frontmatter !== null && i <= prevMeta.frontmatter.endLineIdx) ||
+          oldLine.trim() === '---' ||
+          newLine.trim() === '---' ||
+          oldLine.trim() === '...' ||
+          newLine.trim() === '...' ||
+          prevMeta.footnoteDefLineMap.has(i) ||
+          oldLine.includes('[^') ||
+          newLine.includes('[^') ||
           prevMeta.isFenceLineFlags[i] ||
           prevMeta.tableMetaMap.has(i) ||
           prevMeta.calloutMap.has(i) ||
@@ -1621,6 +1697,8 @@ export function computeDocumentBlockMeta(
   const tableMetaMap = new Map<number, TableLineMeta>();
   const calloutMap = new Map<number, CalloutLineMeta>();
   const headingSections = new Map<number, HeadingSectionRange>();
+  const frontmatter = parseYamlFrontmatterBlock(lines);
+  const frontmatterEndLine = frontmatter ? frontmatter.endLineIdx : -1;
 
   // Safe single-line width budget in `em` so aligned table columns wrap cleanly inside their column box
   const safeLineEmBudget = zenWidth
@@ -1799,6 +1877,9 @@ export function computeDocumentBlockMeta(
 
   // Single-pass scan for code fences, task lines, tables, callouts, and heading sections
   for (let i = 0; i < lineCount; i++) {
+    if (i <= frontmatterEndLine) {
+      continue;
+    }
     const lineStr = lines[i];
     const firstNonWs = findFirstNonWsIndex(lineStr);
     const firstChar = firstNonWs < lineStr.length ? lineStr.charCodeAt(firstNonWs) : -1;
@@ -1959,10 +2040,20 @@ export function computeDocumentBlockMeta(
     }
   }
 
+  const footnotesIndex = parseFootnotesIndex(
+    lines,
+    isFenceLineFlags,
+    inCodeFlags,
+    frontmatterEndLine
+  );
+
   return {
     isFenceLineFlags,
     inCodeFlags,
     hasAnyTaskLine,
+    frontmatter,
+    footnotesIndex,
+    footnoteDefLineMap: footnotesIndex.defStartLineMap,
     codeBlockMetaMap,
     tableMetaMap,
     calloutMap,
@@ -2006,6 +2097,8 @@ export function renderSemanticHighlightedDocument(
   const {
     isFenceLineFlags,
     inCodeFlags,
+    frontmatter,
+    footnoteDefLineMap,
     codeBlockMetaMap,
     tableMetaMap,
     calloutMap,
@@ -2013,6 +2106,8 @@ export function renderSemanticHighlightedDocument(
   } =
     precomputedBlockMeta ||
     computeDocumentBlockMeta(lines, expTableAlign, zenWidth, fontSize, tableVisualStyle);
+
+  const frontmatterEndLine = frontmatter ? frontmatter.endLineIdx : -1;
 
   const hiddenLineSet =
     collapsedHeadingLines && collapsedHeadingLines.size > 0
@@ -2076,9 +2171,24 @@ export function renderSemanticHighlightedDocument(
     const codeBlockLineCount = cMeta ? cMeta.lineCount : 0;
     const codeBlockStartLine = cMeta ? cMeta.startLine : -1;
 
+    const frontmatterRole =
+      frontmatter && lineIdx <= frontmatterEndLine
+        ? frontmatter.lineRoles[lineIdx] || 'raw'
+        : null;
+    const frontmatterPos: 'start' | 'inner' | 'end' | null =
+      frontmatter && lineIdx <= frontmatterEndLine
+        ? lineIdx === 0
+          ? 'start'
+          : lineIdx === frontmatterEndLine
+          ? 'end'
+          : 'inner'
+        : null;
+    const footnoteDefMeta =
+      !frontmatterRole && !codeLineRole ? footnoteDefLineMap.get(lineIdx) || null : null;
+
     let quoteLineRole: 'single' | 'start' | 'middle' | 'end' | null = null;
     let quoteIndentCols = 0;
-    if (!codeLineRole && isQuoteAt(lineIdx)) {
+    if (!frontmatterRole && !codeLineRole && isQuoteAt(lineIdx)) {
       const prevQ = isQuoteAt(lineIdx - 1);
       const nextQ = isQuoteAt(lineIdx + 1);
       quoteLineRole =
@@ -2144,6 +2254,9 @@ export function renderSemanticHighlightedDocument(
         quoteIndentCols={quoteIndentCols}
         quoteBlockStyle={quoteBlockStyle}
         calloutMeta={calloutMap.get(lineIdx) || null}
+        frontmatterRole={frontmatterRole}
+        frontmatterPos={frontmatterPos}
+        footnoteDefMeta={footnoteDefMeta}
         headingSection={headingSections.get(lineIdx) || null}
         isHeadingCollapsed={Boolean(collapsedHeadingLines?.has(lineIdx))}
         headingCollapseHintMode={headingCollapseHintMode}

@@ -1,4 +1,5 @@
 import { analyzeWordCountAndTags } from './richBlockHelpers';
+import { findYamlFrontmatterEndLine } from './frontmatterAndFootnoteHelpers';
 
 export interface WikilinkPreviewSummary {
   /** First Markdown heading extracted from the document body (if present). */
@@ -62,18 +63,10 @@ const TABLE_SEP_RE = /^\s*\|?(?:\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?\s*$/;
 export function stripYamlFrontmatter(content: string): string {
   if (!content) return '';
   const normalized = content.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
-  if (!normalized.startsWith('---')) return normalized;
-
-  const firstNl = normalized.indexOf('\n');
-  if (firstNl === -1) return normalized;
-  if (normalized.slice(0, firstNl).trim() !== '---') return normalized;
-
   const lines = normalized.split('\n');
-  for (let i = 1; i < lines.length; i++) {
-    const trimmed = lines[i].trim();
-    if (trimmed === '---' || trimmed === '...') {
-      return lines.slice(i + 1).join('\n');
-    }
+  const endLine = findYamlFrontmatterEndLine(lines);
+  if (endLine >= 1) {
+    return lines.slice(endLine + 1).join('\n');
   }
   return normalized;
 }
