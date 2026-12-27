@@ -6,9 +6,8 @@ import {
   CustomCaretOverlay,
   type VisualCaretRect,
   type VisualSelectionRect,
-  type CaretTrailPoint,
-  type CaretBeaconPulse,
 } from './CustomCaretOverlay';
+import { caretVisualStore } from '../stores/caretVisualStore';
 
 export interface DualLayerCanvasProps {
   // Unified Single-Scroll-Container (editorScrollRef)
@@ -51,17 +50,12 @@ export interface DualLayerCanvasProps {
   selectionStart: number;
   selectionEnd: number;
   visualSelectionRects: VisualSelectionRect[];
-  visualCaretRect: VisualCaretRect | null;
-  caretBeaconPulses: CaretBeaconPulse[];
-  caretTrail: CaretTrailPoint[];
   undoSpotlight?: { id: number; top: number; height: number } | null;
   darkMode: boolean;
   expCaretBeacon: boolean;
   expCaretTrail: boolean;
   expSmoothCaret: boolean;
   caretStyle: CaretStyleId;
-  isCaretMoving: boolean;
-  isCaretFarJump?: boolean;
   isComposing?: boolean;
 
   // Hidden proxy <textarea> input layer
@@ -121,17 +115,12 @@ export const DualLayerCanvas = React.memo(function DualLayerCanvas({
   selectionStart,
   selectionEnd,
   visualSelectionRects,
-  visualCaretRect,
-  caretBeaconPulses,
-  caretTrail,
   undoSpotlight = null,
   darkMode,
   expCaretBeacon,
   expCaretTrail,
   expSmoothCaret,
   caretStyle,
-  isCaretMoving,
-  isCaretFarJump = false,
   isComposing = false,
   bindProxyTextarea,
   setEditorFocused,
@@ -225,16 +214,11 @@ export const DualLayerCanvas = React.memo(function DualLayerCanvas({
           selectionStart={selectionStart}
           selectionEnd={selectionEnd}
           visualSelectionRects={visualSelectionRects}
-          visualCaretRect={visualCaretRect}
-          caretBeaconPulses={caretBeaconPulses}
-          caretTrail={caretTrail}
           darkMode={darkMode}
           expCaretBeacon={expCaretBeacon}
           expCaretTrail={expCaretTrail}
           expSmoothCaret={expSmoothCaret}
           caretStyle={caretStyle}
-          isCaretMoving={isCaretMoving}
-          isCaretFarJump={isCaretFarJump}
           isComposing={isComposing}
         />
 
@@ -276,11 +260,11 @@ export const DualLayerCanvas = React.memo(function DualLayerCanvas({
           style={{
             left: `${Math.max(
               0,
-              (imeAnchorRectRef.current ?? visualCaretRect)?.left ?? 32
+              (imeAnchorRectRef.current ?? caretVisualStore.getSnapshot().visualCaretRect)?.left ?? 32
             )}px`,
             top: `${Math.max(
               0,
-              (imeAnchorRectRef.current ?? visualCaretRect)?.top ?? 24
+              (imeAnchorRectRef.current ?? caretVisualStore.getSnapshot().visualCaretRect)?.top ?? 24
             )}px`,
             width: '280px',
             maxWidth: 'calc(100% - 32px)',

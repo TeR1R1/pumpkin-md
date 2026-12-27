@@ -298,13 +298,8 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     setWikilinkMenuState,
     hoveringCheckbox,
     hoveringCodeCopy,
-    visualCaretRect,
-    isCaretMoving,
-    isCaretFarJump,
     isComposing,
     setIsComposing,
-    caretTrail,
-    caretBeaconPulses,
     visualSelectionRects,
     undoSpotlight,
     isScrolling,
@@ -1364,17 +1359,12 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
                     selectionStart={selectionRange.start}
                     selectionEnd={selectionRange.end}
                     visualSelectionRects={visualSelectionRects}
-                    visualCaretRect={visualCaretRect}
-                    caretBeaconPulses={caretBeaconPulses}
-                    caretTrail={caretTrail}
                     undoSpotlight={undoSpotlight}
                     darkMode={darkMode}
                     expCaretBeacon={expCaretBeacon}
                     expCaretTrail={expCaretTrail}
                     expSmoothCaret={expSmoothCaret}
                     caretStyle={caretStyle}
-                    isCaretMoving={isCaretMoving}
-                    isCaretFarJump={isCaretFarJump}
                     isComposing={isComposing}
                     bindProxyTextarea={bindProxyTextarea}
                     setEditorFocused={setEditorFocused}

@@ -276,7 +276,7 @@ export const SafeImagePreview = React.memo(function SafeImagePreview({
   );
 });
 
-export function ImageLightboxModal({
+export const ImageLightboxModal = React.memo(function ImageLightboxModal({
   image,
   onClose,
   darkMode,
@@ -353,7 +353,17 @@ export function ImageLightboxModal({
       )}
     </AnimatePresence>
   );
-}
+}, (prev, next) => {
+  if (prev.image === null && next.image === null) {
+    return true;
+  }
+  return (
+    prev.image === next.image &&
+    prev.onClose === next.onClose &&
+    prev.darkMode === next.darkMode &&
+    prev.uiPopoverTransition === next.uiPopoverTransition
+  );
+});
 
 /**
  * Non-intrusive attached preview dock for Dual-Layer Editor when cursor is on a line

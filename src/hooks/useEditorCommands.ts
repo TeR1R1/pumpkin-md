@@ -3,6 +3,7 @@ import { GEMINI_HUB_PATH } from '../constants/themes';
 import { stripMarkdownSyntax } from '../utils/textHelpers';
 import { writeDocCache } from '../utils/docCache';
 import { scheduleCaretIdleReset } from '../utils/caretMotionHelpers';
+import { caretVisualStore } from '../stores/caretVisualStore';
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
 import type { DualLayerMetricsState } from './useDualLayerMetrics';
 
@@ -28,7 +29,6 @@ export function useEditorCommands({ editorState, metrics }: EditorCommandsDeps) 
     setCursorLine,
     setCursorCol,
     setSelectionRange,
-    setIsCaretMoving,
     textareaRef,
     localStorageDebounceTimerRef,
     lastHistoryPushTimeRef,
@@ -308,7 +308,7 @@ export function useEditorCommands({ editorState, metrics }: EditorCommandsDeps) 
           endLine: eLine,
           text: selStart !== selEnd ? newContent.slice(selStart, selEnd) : '',
         });
-        scheduleCaretIdleReset(caretMoveTimerRef, setIsCaretMoving);
+        scheduleCaretIdleReset(caretMoveTimerRef, caretVisualStore.setIsCaretMoving);
 
         if (ta) {
           ta.focus({ preventScroll: true });

@@ -53,9 +53,7 @@ import { DEFAULT_CN_PUNCT_RULES, DEFAULT_AUTO_PAIR_RULES } from '../utils/textHe
 import { normalizeWordGoalTarget } from '../utils/focusAndGoalHelpers';
 import {
   DEFAULT_FOCUS_PRISM_MINUTES,
-  formatCountdown,
   normalizeFocusPrismMinutes,
-  type FocusPrismLiveSummary,
 } from '../utils/focusPrismHelpers';
 import { computeDocumentBlockMeta } from '../utils/markdownRenderer';
 import type {
@@ -438,11 +436,6 @@ export function useEditorStateAndPrefs() {
   });
   const [wordGoalShowcaseOpen, setWordGoalShowcaseOpen] = useState<boolean>(false);
   const [focusPrismShowcaseOpen, setFocusPrismShowcaseOpen] = useState<boolean>(false);
-  const [focusPrismLiveSummary, setFocusPrismLiveSummary] = useState<FocusPrismLiveSummary>(() => ({
-    status: 'idle',
-    remainingSeconds: DEFAULT_FOCUS_PRISM_MINUTES * 60,
-    formattedTime: formatCountdown(DEFAULT_FOCUS_PRISM_MINUTES * 60),
-  }));
 
   // Auto-close on-demand optical showcases if user disables their experimental flags
   useEffect(() => {
@@ -752,21 +745,7 @@ export function useEditorStateAndPrefs() {
   );
   const [hoveringCheckbox, setHoveringCheckbox] = useState<boolean>(false);
   const [hoveringCodeCopy, setHoveringCodeCopy] = useState<boolean>(false);
-  const [visualCaretRect, setVisualCaretRect] = useState<{
-    left: number;
-    top: number;
-    height: number;
-    charWidth: number;
-  } | null>(null);
-  const [isCaretMoving, setIsCaretMoving] = useState<boolean>(false);
-  const [isCaretFarJump, setIsCaretFarJump] = useState<boolean>(false);
   const [isComposing, setIsComposing] = useState<boolean>(false);
-  const [caretTrail, setCaretTrail] = useState<
-    { id: number; left: number; top: number; height: number; width: number }[]
-  >([]);
-  const [caretBeaconPulses, setCaretBeaconPulses] = useState<
-    { id: number; left: number; top: number; size: number }[]
-  >([]);
   const [visualSelectionRects, setVisualSelectionRects] = useState<
     { left: number; top: number; width: number; height: number }[]
   >([]);
@@ -2336,8 +2315,6 @@ export function useEditorStateAndPrefs() {
     setFocusPrismMinutes,
     focusPrismShowcaseOpen,
     setFocusPrismShowcaseOpen,
-    focusPrismLiveSummary,
-    setFocusPrismLiveSummary,
     expSentenceFocus,
     setExpSentenceFocus,
     sentenceFocusGranularity,
@@ -2447,18 +2424,8 @@ export function useEditorStateAndPrefs() {
     setHoveringCheckbox,
     hoveringCodeCopy,
     setHoveringCodeCopy,
-    visualCaretRect,
-    setVisualCaretRect,
-    isCaretMoving,
-    setIsCaretMoving,
-    isCaretFarJump,
-    setIsCaretFarJump,
     isComposing,
     setIsComposing,
-    caretTrail,
-    setCaretTrail,
-    caretBeaconPulses,
-    setCaretBeaconPulses,
     visualSelectionRects,
     setVisualSelectionRects,
     tableToolbarAnchor,

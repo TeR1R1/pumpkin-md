@@ -147,4 +147,17 @@ export const TagAggregationPopover = React.memo(function TagAggregationPopover({
       )}
     </AnimatePresence>
   );
+}, (prev, next) => {
+  if (prev.activeTag === null && next.activeTag === null) {
+    return true;
+  }
+  return (
+    prev.activeTag === next.activeTag &&
+    prev.tagList === next.tagList &&
+    prev.darkMode === next.darkMode &&
+    prev.uiPopoverTransition === next.uiPopoverTransition &&
+    prev.onSelectTag === next.onSelectTag &&
+    prev.onJumpToLine === next.onJumpToLine &&
+    prev.onClose === next.onClose
+  );
 });

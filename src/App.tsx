@@ -306,6 +306,21 @@ export default function App() {
     }
   }, [textareaRef, actions]);
 
+  const handleSelectTagFilter = useCallback(
+    (tag: string) => setActiveTagFilter(tag),
+    [setActiveTagFilter]
+  );
+
+  const handleCloseTagFilter = useCallback(
+    () => setActiveTagFilter(null),
+    [setActiveTagFilter]
+  );
+
+  const handleCloseLightbox = useCallback(
+    () => setLightboxImage(null),
+    [setLightboxImage]
+  );
+
   const handleMoveTableRowUp = useCallback(() => {
     const doc = latestCurrentDocRef.current;
     if (!doc || !textareaRef.current) return;
@@ -737,15 +752,15 @@ export default function App() {
         tagList={docMetrics.tagList}
         darkMode={darkMode}
         uiPopoverTransition={uiPopoverTransition}
-        onSelectTag={(tag) => setActiveTagFilter(tag)}
-        onJumpToLine={(line) => actions.handleLineJump(line)}
-        onClose={() => setActiveTagFilter(null)}
+        onSelectTag={handleSelectTagFilter}
+        onJumpToLine={actions.handleLineJump}
+        onClose={handleCloseTagFilter}
       />
 
       {/* Image Preview Lightbox Modal */}
       <ImageLightboxModal
         image={lightboxImage}
-        onClose={() => setLightboxImage(null)}
+        onClose={handleCloseLightbox}
         darkMode={darkMode}
         uiPopoverTransition={uiPopoverTransition}
       />

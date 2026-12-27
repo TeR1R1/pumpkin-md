@@ -1,5 +1,6 @@
 import { useMemo, useRef } from 'react';
 import { GEMINI_HUB_PATH } from '../constants/themes';
+import type { OpenFileTab } from '../types/editor';
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
 import type { WorkspaceSyncState } from './useWorkspaceSync';
 import type { FileTreeOperationsState } from './useFileTreeOperations';
@@ -8,6 +9,69 @@ import type { EditorCommandsState } from './useEditorCommands';
 import type { DualLayerInteractionsState } from './useDualLayerInteractions';
 import type { HubAndDocumentAnalysisState } from './useHubAndDocumentAnalysis';
 import type { SettingsSharedProps } from '../components/SettingsPopover';
+
+export interface TopBarTabMeta {
+  path: string;
+  name: string;
+  isDirty: boolean;
+}
+
+/**
+ * Derives a lightweight tab metadata list for EditorTopBar and preserves its array reference
+ * whenever tab count, order, names, and dirty flags are unchanged (preventing keystroke re-renders).
+ */
+export function deriveStableTopBarTabs(
+  prev: TopBarTabMeta[],
+  tabs: readonly OpenFileTab[]
+): TopBarTabMeta[] {
+  let unchanged = prev.length === tabs.length;
+  if (unchanged) {
+    for (let i = 0; i < tabs.length; i++) {
+      const a = prev[i];
+      const b = tabs[i];
+      const bDirty = b.content !== b.savedContent;
+      if (a.path !== b.path || a.name !== b.name || a.isDirty !== bDirty) {
+        unchanged = false;
+        break;
+      }
+    }
+  }
+  if (unchanged) return prev;
+  return tabs.map((t) => ({
+    path: t.path,
+    name: t.name,
+    isDirty: t.content !== t.savedContent,
+  }));
+}
+
+/**
+ * Reorders full OpenFileTab records by a dragged path order without losing any document content,
+ * savedContent, cursorPos, or concurrently opened tabs.
+ */
+export function reorderTabsByPaths(
+  prevTabs: readonly OpenFileTab[],
+  nextPaths: readonly string[]
+): OpenFileTab[] {
+  const byPath = new Map<string, OpenFileTab>();
+  for (const t of prevTabs) {
+    byPath.set(t.path, t);
+  }
+  const reordered: OpenFileTab[] = [];
+  const seen = new Set<string>();
+  for (const p of nextPaths) {
+    const found = byPath.get(p);
+    if (found && !seen.has(p)) {
+      reordered.push(found);
+      seen.add(p);
+    }
+  }
+  for (const t of prevTabs) {
+    if (!seen.has(t.path)) {
+      reordered.push(t);
+    }
+  }
+  return reordered;
+}
 
 export interface AppDomainBundle {
   editorState: EditorStateAndPrefs;
@@ -254,6 +318,41 @@ export function useAppSlices(domains: AppDomainBundle) {
         }
       },
 
+      // Lightweight TopBar tab actions (read latest content on demand without subscribing to full content)
+      getCurrentDoc: () => latestRef.current.editorState.currentDoc,
+      reorderTabPaths: (nextPaths: string[]) => {
+        latestRef.current.editorState.setTabs((prev) =>
+          reorderTabsByPaths(prev, nextPaths)
+        );
+      },
+      switchToTabByPath: (path: string) => {
+        const es = latestRef.current.editorState;
+        const ws = latestRef.current.workspaceSync;
+        const tab = es.tabsRef.current.find((t) => t.path === path);
+        if (!tab) return;
+        ws.flushDirtyDocs(false);
+        es.setSettingsMaximized(false);
+        ws.runWithDocLoadingTransition(tab.name, tab.content.length, () => {
+          es.setIsGeminiHubMode(false);
+          es.setActiveTabPath(tab.path);
+        });
+      },
+      closeTabByPath: (path: string) => {
+        const es = latestRef.current.editorState;
+        const ws = latestRef.current.workspaceSync;
+        const tab = es.tabsRef.current.find((t) => t.path === path);
+        if (tab && tab.content !== tab.savedContent) {
+          ws.saveFileToDisk(tab.path, tab.content, false);
+        }
+        es.setTabs((prev) => {
+          const next = prev.filter((t) => t.path !== path);
+          if (es.activeTabPath === path) {
+            es.setActiveTabPath(next[next.length - 1]?.path || '');
+          }
+          return next;
+        });
+      },
+
       // Cloud sync actions
       openCloudSyncSettings: (
         ...args: Parameters<WorkspaceSyncState['openCloudSyncSettings']>
@@ -300,13 +399,8 @@ export function useAppSlices(domains: AppDomainBundle) {
       setWikilinkMenuState: editorState.setWikilinkMenuState,
       hoveringCheckbox: editorState.hoveringCheckbox,
       hoveringCodeCopy: editorState.hoveringCodeCopy,
-      visualCaretRect: editorState.visualCaretRect,
-      isCaretMoving: editorState.isCaretMoving,
-      isCaretFarJump: editorState.isCaretFarJump,
       isComposing: editorState.isComposing,
       setIsComposing: editorState.setIsComposing,
-      caretTrail: editorState.caretTrail,
-      caretBeaconPulses: editorState.caretBeaconPulses,
       visualSelectionRects: editorState.visualSelectionRects,
       undoSpotlight: editorState.undoSpotlight,
       isScrolling: editorState.isScrolling,
@@ -411,13 +505,8 @@ export function useAppSlices(domains: AppDomainBundle) {
       editorState.setWikilinkMenuState,
       editorState.hoveringCheckbox,
       editorState.hoveringCodeCopy,
-      editorState.visualCaretRect,
-      editorState.isCaretMoving,
-      editorState.isCaretFarJump,
       editorState.isComposing,
       editorState.setIsComposing,
-      editorState.caretTrail,
-      editorState.caretBeaconPulses,
       editorState.visualSelectionRects,
       editorState.undoSpotlight,
       editorState.isScrolling,
@@ -514,13 +603,8 @@ export function useAppSlices(domains: AppDomainBundle) {
       setSlashMenuState: editorState.setSlashMenuState,
       hoveringCheckbox: editorState.hoveringCheckbox,
       hoveringCodeCopy: editorState.hoveringCodeCopy,
-      visualCaretRect: editorState.visualCaretRect,
-      isCaretMoving: editorState.isCaretMoving,
-      isCaretFarJump: editorState.isCaretFarJump,
       isComposing: editorState.isComposing,
       setIsComposing: editorState.setIsComposing,
-      caretTrail: editorState.caretTrail,
-      caretBeaconPulses: editorState.caretBeaconPulses,
       visualSelectionRects: editorState.visualSelectionRects,
       undoSpotlight: editorState.undoSpotlight,
       copiedId: editorState.copiedId,
@@ -618,13 +702,8 @@ export function useAppSlices(domains: AppDomainBundle) {
       editorState.setSlashMenuState,
       editorState.hoveringCheckbox,
       editorState.hoveringCodeCopy,
-      editorState.visualCaretRect,
-      editorState.isCaretMoving,
-      editorState.isCaretFarJump,
       editorState.isComposing,
       editorState.setIsComposing,
-      editorState.caretTrail,
-      editorState.caretBeaconPulses,
       editorState.visualSelectionRects,
       editorState.undoSpotlight,
       editorState.copiedId,
@@ -671,16 +750,27 @@ export function useAppSlices(domains: AppDomainBundle) {
     editorState.currentDoc &&
       editorState.currentDoc.content !== editorState.currentDoc.savedContent
   );
+  const hasCurrentDoc = Boolean(editorState.currentDoc);
   const hasHubTab = Boolean(editorState.hubTab);
   const isDocumentEditorView =
     !editorState.settingsMaximized && !(editorState.isGeminiHubMode && editorState.hubTab);
 
+  // Lightweight tab metadata list: keeps stable reference across normal typing unless tabs/order/names/isDirty change
+  const prevTopBarTabsRef = useRef<TopBarTabMeta[]>([]);
+  const topBarTabs = useMemo(() => {
+    const next = deriveStableTopBarTabs(prevTopBarTabsRef.current, editorState.tabs);
+    prevTopBarTabsRef.current = next;
+    return next;
+  }, [editorState.tabs]);
+
   const topBarSlice = useMemo(
     () => ({
-      tabs: editorState.tabs,
-      setTabs: editorState.setTabs,
+      tabs: topBarTabs,
+      onReorderTabPaths: actions.reorderTabPaths,
+      switchToTabByPath: actions.switchToTabByPath,
+      closeTabByPath: actions.closeTabByPath,
+      getCurrentDoc: actions.getCurrentDoc,
       activeTabPath: editorState.activeTabPath,
-      setActiveTabPath: editorState.setActiveTabPath,
       isGeminiHubMode: editorState.isGeminiHubMode,
       setIsGeminiHubMode: editorState.setIsGeminiHubMode,
       isDocumentEditorView,
@@ -710,15 +800,14 @@ export function useAppSlices(domains: AppDomainBundle) {
       selectionRange: topBarSelection,
       isDraggingTabRef: editorState.isDraggingTabRef,
       uiSpring: editorState.uiSpring,
-      currentDoc: editorState.currentDoc,
+      hasCurrentDoc,
       currentDocIsDirty,
       hasHubTab,
       saveState: editorState.saveState,
       copiedId: editorState.copiedId,
       activePalette: editorState.activePalette,
       showToast: actions.showToast,
-      runWithDocLoadingTransition: actions.runWithDocLoadingTransition,
-      saveFileToDisk: actions.saveFileToDisk,
+      saveCurrentDocNow: actions.saveCurrentDocNow,
       flushDirtyDocs: actions.flushDirtyDocs,
       applyEditorEdit: actions.applyEditorEdit,
       copyToClipboard: actions.copyToClipboard,
@@ -729,10 +818,8 @@ export function useAppSlices(domains: AppDomainBundle) {
       pendingPermissionWorkspace: editorState.pendingPermissionWorkspace,
     }),
     [
-      editorState.tabs,
-      editorState.setTabs,
+      topBarTabs,
       editorState.activeTabPath,
-      editorState.setActiveTabPath,
       editorState.isGeminiHubMode,
       editorState.setIsGeminiHubMode,
       isDocumentEditorView,
@@ -761,7 +848,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       topBarSelection,
       editorState.isDraggingTabRef,
       editorState.uiSpring,
-      editorState.currentDoc,
+      hasCurrentDoc,
       currentDocIsDirty,
       hasHubTab,
       editorState.saveState,
@@ -947,7 +1034,6 @@ export function useAppSlices(domains: AppDomainBundle) {
   );
 
   // 6. OutlineRailView slice
-  const hasCurrentDoc = Boolean(editorState.currentDoc);
   const outlineSlice = useMemo(
     () => ({
       isDocumentEditorView,
@@ -1029,8 +1115,6 @@ export function useAppSlices(domains: AppDomainBundle) {
       setFocusPrismMinutes: editorState.setFocusPrismMinutes,
       focusPrismShowcaseOpen: editorState.focusPrismShowcaseOpen,
       setFocusPrismShowcaseOpen: editorState.setFocusPrismShowcaseOpen,
-      focusPrismLiveSummary: editorState.focusPrismLiveSummary,
-      setFocusPrismLiveSummary: editorState.setFocusPrismLiveSummary,
       expKeySound: editorState.expKeySound,
       keySoundVolume: editorState.keySoundVolume,
       showToast: actions.showToast,
@@ -1070,8 +1154,6 @@ export function useAppSlices(domains: AppDomainBundle) {
       editorState.setFocusPrismMinutes,
       editorState.focusPrismShowcaseOpen,
       editorState.setFocusPrismShowcaseOpen,
-      editorState.focusPrismLiveSummary,
-      editorState.setFocusPrismLiveSummary,
       editorState.expKeySound,
       editorState.keySoundVolume,
       actions,
@@ -1184,7 +1266,6 @@ export function useAppSlices(domains: AppDomainBundle) {
       setExpFocusPrism: editorState.setExpFocusPrism,
       focusPrismShowcaseOpen: editorState.focusPrismShowcaseOpen,
       setFocusPrismShowcaseOpen: editorState.setFocusPrismShowcaseOpen,
-      focusPrismLiveSummary: editorState.focusPrismLiveSummary,
       focusMode: editorState.focusMode,
       toggleFocusMode: actions.toggleFocusMode,
       cloudSync: workspaceSync.cloudSync,
@@ -1236,7 +1317,6 @@ export function useAppSlices(domains: AppDomainBundle) {
       editorState.setExpFocusPrism,
       editorState.focusPrismShowcaseOpen,
       editorState.setFocusPrismShowcaseOpen,
-      editorState.focusPrismLiveSummary,
       editorState.focusMode,
       workspaceSync.cloudSync,
       editorState.setControlCenterOpen,
