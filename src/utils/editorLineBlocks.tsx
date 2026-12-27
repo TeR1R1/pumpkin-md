@@ -15,9 +15,59 @@ import {
   TASK_LIST_LINE_REGEX,
   UNORDERED_LIST_LINE_REGEX,
   EDITOR_ORDERED_OR_DOT_LIST_REGEX,
+  findFirstNonWsIndex,
   parseRawMarkdownTableRow,
 } from './markdownGrammar';
 import { CALLOUT_THEMES, type CalloutLineMeta } from './richBlockHelpers';
+
+const TABLE_WRAP_STYLE: React.CSSProperties = {
+  whiteSpace: 'nowrap',
+  display: 'inline-block',
+};
+const WHITE_SPACE_PRE_STYLE: React.CSSProperties = {
+  whiteSpace: 'pre',
+};
+
+interface EditorBlockPaletteStyles {
+  text: React.CSSProperties;
+  code: React.CSSProperties;
+  heading: React.CSSProperties;
+  headingMarker: React.CSSProperties;
+  comment: React.CSSProperties;
+  bracket: React.CSSProperties;
+  listMarker: React.CSSProperties;
+  bulletToken: React.CSSProperties;
+  aside: React.CSSProperties;
+  doneTaskStrike: React.CSSProperties;
+}
+
+const editorBlockPaletteStylesCache = new WeakMap<SemanticPalette, EditorBlockPaletteStyles>();
+
+function getEditorBlockPaletteStyles(palette: SemanticPalette): EditorBlockPaletteStyles {
+  let cached = editorBlockPaletteStylesCache.get(palette);
+  if (!cached) {
+    cached = {
+      text: { color: palette.text },
+      code: { color: palette.code },
+      heading: { color: palette.heading },
+      headingMarker: { color: palette.headingMarker },
+      comment: { color: palette.comment },
+      bracket: { color: palette.bracket },
+      listMarker: { color: palette.listMarker },
+      bulletToken: {
+        color: palette.listMarker,
+        '--bullet-color': palette.listMarker,
+      } as React.CSSProperties,
+      aside: { color: palette.aside },
+      doneTaskStrike: {
+        color: palette.doneTask,
+        textDecoration: 'line-through',
+      },
+    };
+    editorBlockPaletteStylesCache.set(palette, cached);
+  }
+  return cached;
+}
 
 export interface TableLineMeta {
   isHeader: boolean;
@@ -97,10 +147,12 @@ function renderCodeLineVisual(params: EditorLineVisualParams): React.ReactNode {
     callbacks,
   } = params;
 
+  const pStyles = getEditorBlockPaletteStyles(palette);
+
   if (codeLineRole === 'start' || codeLineRole === 'end') {
     return (
       <span
-        style={{ color: palette.code }}
+        style={pStyles.code}
         className={`md-syntax-token ${
           isLineActive ? 'md-syntax-active' : 'md-syntax-hidden'
         }`}
@@ -111,7 +163,7 @@ function renderCodeLineVisual(params: EditorLineVisualParams): React.ReactNode {
   }
 
   return (
-    <span style={{ color: palette.text }}>
+    <span style={pStyles.text}>
       {callbacks.renderCodeLine(
         line,
         palette,
@@ -145,8 +197,14 @@ function renderTableLineVisual(
       ? 0.68
       : 0.32;
 
+  const pipeStyle: React.CSSProperties = {
+    color: palette.headingMarker,
+    opacity: pipeOpacity,
+  };
+
   const cellNodes: React.ReactNode[] = rawCells.map((rawCell, cIdx) => {
     const targetColEm = tableMeta.colTargetEm[cIdx] || 4.0;
+    const widthCss = `${targetColEm.toFixed(2)}em`;
     const colAlign: TableColumnAlign = tableMeta.colAlignments[cIdx] || 'left';
 
     return (
@@ -158,9 +216,9 @@ function renderTableLineVisual(
           style={{
             display: 'inline-block',
             verticalAlign: 'top',
-            width: `${targetColEm.toFixed(2)}em`,
-            minWidth: `${targetColEm.toFixed(2)}em`,
-            maxWidth: `${targetColEm.toFixed(2)}em`,
+            width: widthCss,
+            minWidth: widthCss,
+            maxWidth: widthCss,
             paddingLeft: '0.28em',
             paddingRight: '0.62em',
             whiteSpace: 'pre-wrap',
@@ -189,22 +247,17 @@ function renderTableLineVisual(
                 darkMode
               )}
         </span>
-        <span style={{ color: palette.headingMarker, opacity: pipeOpacity }}>|</span>
+        <span style={pipeStyle}>|</span>
       </React.Fragment>
     );
   });
 
   return (
-    <span
-      style={{
-        whiteSpace: 'nowrap',
-        display: 'inline-block',
-      }}
-    >
-      <span style={{ whiteSpace: 'pre' }}>{leadingIndent}</span>
-      <span style={{ color: palette.headingMarker, opacity: pipeOpacity }}>|</span>
+    <span style={TABLE_WRAP_STYLE}>
+      <span style={WHITE_SPACE_PRE_STYLE}>{leadingIndent}</span>
+      <span style={pipeStyle}>|</span>
       {cellNodes}
-      <span style={{ whiteSpace: 'pre' }}>{trailingSpace}</span>
+      <span style={WHITE_SPACE_PRE_STYLE}>{trailingSpace}</span>
     </span>
   );
 }
@@ -406,12 +459,19 @@ export function renderEditorLineVisual(params: EditorLineVisualParams): React.Re
     return renderCodeLineVisual(params);
   }
 
-  // 1. Horizontal Rule: --- or ***
-  if (HR_LINE_REGEX.test(line)) {
+  const pStyles = getEditorBlockPaletteStyles(palette);
+  const firstNonWs = findFirstNonWsIndex(line);
+  const firstChar = firstNonWs < line.length ? line.charCodeAt(firstNonWs) : -1;
+
+  // 1. Horizontal Rule: --- or ___ or ***
+  if (
+    (firstChar === 45 || firstChar === 95 || firstChar === 42) &&
+    HR_LINE_REGEX.test(line)
+  ) {
     return (
       <>
         <span
-          style={{ color: palette.headingMarker }}
+          style={pStyles.headingMarker}
           className={`md-hr-token ${!isLineActive ? 'md-hr-inactive' : ''}`}
         >
           {line}
@@ -426,9 +486,9 @@ export function renderEditorLineVisual(params: EditorLineVisualParams): React.Re
   }
 
   // 2. Special Global Rule pin line: 📌
-  if (line.trimStart().startsWith('📌')) {
+  if (firstChar === 0xd83d && line.startsWith('📌', firstNonWs)) {
     return (
-      <span style={{ color: palette.bracket }}>
+      <span style={pStyles.bracket}>
         {callbacks.renderInline(
           line,
           palette,
@@ -445,39 +505,41 @@ export function renderEditorLineVisual(params: EditorLineVisualParams): React.Re
   }
 
   // 3. Heading: # , ## , ###
-  const headingMatch = line.match(HEADING_LINE_REGEX);
-  if (headingMatch) {
-    const bodyAnchor = computeBodyAnchor(effectiveAnchorCol, headingMatch[1].length);
-    return (
-      <>
-        <span
-          style={{ color: palette.headingMarker }}
-          className={`md-heading-hash ${
-            isLineActive ? 'md-heading-hash-active' : 'md-heading-hash-inactive'
-          }`}
-        >
-          {headingMatch[1]}
-        </span>
-        <span style={{ color: palette.heading }} className="md-synthetic-bold">
-          {callbacks.renderInline(
-            headingMatch[3],
-            palette,
-            keyPrefix,
-            isLineActive,
-            liveMarkdown,
-            highlightWord,
-            false,
-            bodyAnchor,
-            darkMode
-          )}
-        </span>
-      </>
-    );
+  if (firstChar === 35) {
+    const headingMatch = line.match(HEADING_LINE_REGEX);
+    if (headingMatch) {
+      const bodyAnchor = computeBodyAnchor(effectiveAnchorCol, headingMatch[1].length);
+      return (
+        <>
+          <span
+            style={pStyles.headingMarker}
+            className={`md-heading-hash ${
+              isLineActive ? 'md-heading-hash-active' : 'md-heading-hash-inactive'
+            }`}
+          >
+            {headingMatch[1]}
+          </span>
+          <span style={pStyles.heading} className="md-synthetic-bold">
+            {callbacks.renderInline(
+              headingMatch[3],
+              palette,
+              keyPrefix,
+              isLineActive,
+              liveMarkdown,
+              highlightWord,
+              false,
+              bodyAnchor,
+              darkMode
+            )}
+          </span>
+        </>
+      );
+    }
   }
 
   // 4. Comment line: // or ＃
-  if (COMMENT_LINE_REGEX.test(line)) {
-    return <span style={{ color: palette.comment }}>{line}</span>;
+  if ((firstChar === 47 || firstChar === 0xff03) && COMMENT_LINE_REGEX.test(line)) {
+    return <span style={pStyles.comment}>{line}</span>;
   }
 
   // 4b. Auto-Aligned Markdown Table Line: | col1 | col2 |
@@ -513,87 +575,85 @@ export function renderEditorLineVisual(params: EditorLineVisualParams): React.Re
     );
   }
 
-  // 6. Interactive Checklist: - [ ] or - [x]
-  const taskMatch = line.match(TASK_LIST_LINE_REGEX);
-  if (taskMatch) {
-    return renderTaskListLineVisual(
-      taskMatch,
-      keyPrefix,
-      isLineActive,
-      liveMarkdown,
-      palette,
-      highlightWord,
-      effectiveAnchorCol,
-      callbacks,
-      darkMode
-    );
-  }
+  // 6 & 7. Interactive Checklist (- [ ] / - [x]) or Unordered Bullet List (- / * / +)
+  if (firstChar === 45 || firstChar === 42 || firstChar === 43) {
+    const taskMatch = line.match(TASK_LIST_LINE_REGEX);
+    if (taskMatch) {
+      return renderTaskListLineVisual(
+        taskMatch,
+        keyPrefix,
+        isLineActive,
+        liveMarkdown,
+        palette,
+        highlightWord,
+        effectiveAnchorCol,
+        callbacks,
+        darkMode
+      );
+    }
 
-  // 7. Unordered Bullet List: - , * , +
-  const bulletListMatch = line.match(UNORDERED_LIST_LINE_REGEX);
-  if (bulletListMatch) {
-    const pfxLen =
-      bulletListMatch[1].length + bulletListMatch[2].length + bulletListMatch[3].length;
-    const bodyAnchor = computeBodyAnchor(effectiveAnchorCol, pfxLen);
-    return (
-      <>
-        <span>{bulletListMatch[1]}</span>
-        <span
-          style={
-            {
-              color: palette.listMarker,
-              '--bullet-color': palette.listMarker,
-            } as React.CSSProperties
-          }
-          className={`md-bullet-token ${!isLineActive ? 'md-bullet-inactive' : ''}`}
-        >
-          {bulletListMatch[2]}
-        </span>
-        <span>{bulletListMatch[3]}</span>
-        <span style={{ color: palette.text }}>
-          {callbacks.renderInline(
-            bulletListMatch[4],
-            palette,
-            keyPrefix,
-            isLineActive,
-            liveMarkdown,
-            highlightWord,
-            false,
-            bodyAnchor,
-            darkMode
-          )}
-        </span>
-      </>
-    );
+    const bulletListMatch = line.match(UNORDERED_LIST_LINE_REGEX);
+    if (bulletListMatch) {
+      const pfxLen =
+        bulletListMatch[1].length + bulletListMatch[2].length + bulletListMatch[3].length;
+      const bodyAnchor = computeBodyAnchor(effectiveAnchorCol, pfxLen);
+      return (
+        <>
+          <span>{bulletListMatch[1]}</span>
+          <span
+            style={pStyles.bulletToken}
+            className={`md-bullet-token ${!isLineActive ? 'md-bullet-inactive' : ''}`}
+          >
+            {bulletListMatch[2]}
+          </span>
+          <span>{bulletListMatch[3]}</span>
+          <span style={pStyles.text}>
+            {callbacks.renderInline(
+              bulletListMatch[4],
+              palette,
+              keyPrefix,
+              isLineActive,
+              liveMarkdown,
+              highlightWord,
+              false,
+              bodyAnchor,
+              darkMode
+            )}
+          </span>
+        </>
+      );
+    }
   }
 
   // 8. Ordered or • List: 1. , 1) , 1、, •
-  const listMatch = line.match(EDITOR_ORDERED_OR_DOT_LIST_REGEX);
-  if (listMatch) {
-    const bodyAnchor = computeBodyAnchor(effectiveAnchorCol, listMatch[1].length);
-    return (
-      <>
-        <span style={{ color: palette.listMarker }}>{listMatch[1]}</span>
-        <span style={{ color: palette.text }}>
-          {callbacks.renderInline(
-            listMatch[2],
-            palette,
-            keyPrefix,
-            isLineActive,
-            liveMarkdown,
-            highlightWord,
-            false,
-            bodyAnchor,
-            darkMode
-          )}
-        </span>
-      </>
-    );
+  if ((firstChar >= 48 && firstChar <= 57) || firstChar === 0x2022) {
+    const listMatch = line.match(EDITOR_ORDERED_OR_DOT_LIST_REGEX);
+    if (listMatch) {
+      const bodyAnchor = computeBodyAnchor(effectiveAnchorCol, listMatch[1].length);
+      return (
+        <>
+          <span style={pStyles.listMarker}>{listMatch[1]}</span>
+          <span style={pStyles.text}>
+            {callbacks.renderInline(
+              listMatch[2],
+              palette,
+              keyPrefix,
+              isLineActive,
+              liveMarkdown,
+              highlightWord,
+              false,
+              bodyAnchor,
+              darkMode
+            )}
+          </span>
+        </>
+      );
+    }
   }
 
   // 9. Standard Paragraph Line
   return (
-    <span style={{ color: palette.text }}>
+    <span style={pStyles.text}>
       {callbacks.renderInline(
         line,
         palette,

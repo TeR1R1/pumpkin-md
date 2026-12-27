@@ -30,6 +30,7 @@ import {
   TASK_LIST_LINE_REGEX,
   READABLE_BULLET_LIST_LINE_REGEX,
   ORDERED_LIST_LINE_REGEX,
+  findFirstNonWsIndex,
   tokenizeInlineMarkdown,
   isMarkdownTableLine,
   isMarkdownTableSeparatorCells,
@@ -429,6 +430,756 @@ export function renderRichInlineTokens(
   return parts;
 }
 
+const SINGLE_LINE_BLOCK_MATH_RE = /^\$\$(.+)\$\$$/;
+
+function areStringArraysEqual(a: readonly string[], b: readonly string[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+interface RichMathBlockProps {
+  expr: string;
+  startLineNum: number;
+  darkMode: boolean;
+  onDoubleClickLine?: (lineNumber: number) => void;
+}
+
+const MemoizedRichMathBlock = React.memo(
+  function RichMathBlock({
+    expr,
+    startLineNum,
+    darkMode,
+    onDoubleClickLine,
+  }: RichMathBlockProps) {
+    return (
+      <LazyMathRenderer
+        expr={expr}
+        displayMode
+        darkMode={darkMode}
+        onDoubleClick={onDoubleClickLine ? () => onDoubleClickLine(startLineNum) : undefined}
+      />
+    );
+  },
+  (prev, next) =>
+    prev.expr === next.expr &&
+    prev.startLineNum === next.startLineNum &&
+    prev.darkMode === next.darkMode &&
+    prev.onDoubleClickLine === next.onDoubleClickLine
+);
+
+interface RichCodeBlockProps {
+  blockKey: string;
+  lang: string;
+  codeLines: string[];
+  startLineNum: number;
+  palette: SemanticPalette;
+  darkMode: boolean;
+  codeBlockStyle: CodeBlockStyleId;
+  onDoubleClickLine?: (lineNumber: number) => void;
+}
+
+const MemoizedRichCodeBlock = React.memo(
+  function RichCodeBlock({
+    blockKey,
+    lang,
+    codeLines,
+    startLineNum,
+    palette,
+    darkMode,
+    codeBlockStyle,
+    onDoubleClickLine,
+  }: RichCodeBlockProps) {
+    return (
+      <div
+        onDoubleClick={() => onDoubleClickLine?.(startLineNum)}
+        className={`my-3.5 px-5 py-3.5 font-editorial-mono text-[0.86em] leading-[1.65] overflow-x-auto relative ${
+          codeBlockStyle === 'minimal'
+            ? `border-y ${
+                darkMode
+                  ? 'bg-white/[0.02] border-white/[0.07]'
+                  : 'bg-black/[0.02] border-black/[0.07]'
+              }`
+            : codeBlockStyle === 'terminal'
+            ? `rounded-2xl border ${
+                darkMode
+                  ? 'bg-[#0F1012] border-white/[0.09]'
+                  : 'bg-[#EEF2F6] border-black/[0.09]'
+              }`
+            : `rounded-2xl border ${
+                darkMode
+                  ? 'bg-[#18191B] border-white/[0.07]'
+                  : 'bg-[#F1F5F9] border-black/[0.07]'
+              }`
+        }`}
+      >
+        <div className="flex items-center justify-between mb-2 select-none">
+          <div className="flex items-center gap-1.5">
+            {codeBlockStyle === 'terminal' && (
+              <>
+                <span className="w-2 h-2 rounded-full bg-[#F28B82]/50" />
+                <span className="w-2 h-2 rounded-full bg-[#FDD663]/50" />
+                <span className="w-2 h-2 rounded-full bg-[#81C995]/50" />
+              </>
+            )}
+            <span
+              className={`${
+                codeBlockStyle === 'terminal' ? 'ml-1.5' : ''
+              } text-[11px] uppercase tracking-widest text-[var(--text-muted)]`}
+            >
+              {lang || 'diagram / code'}
+            </span>
+          </div>
+          <span className="text-[11px] font-editorial-mono text-[var(--text-muted)] tabular-nums">
+            {codeLines.length} 行
+          </span>
+        </div>
+        <pre
+          className="m-0 font-editorial-mono whitespace-pre overflow-x-auto"
+          style={{ color: palette.text }}
+        >
+          {codeLines.map((cl, cIdx) => (
+            <div key={`${blockKey}-cl-${cIdx}`} className="min-h-[1.4em]">
+              {renderCodeBlockLineTokens(cl, palette, `${blockKey}-cl-${cIdx}`, undefined, -1, lang)}
+            </div>
+          ))}
+        </pre>
+      </div>
+    );
+  },
+  (prev, next) =>
+    prev.lang === next.lang &&
+    prev.startLineNum === next.startLineNum &&
+    prev.palette === next.palette &&
+    prev.darkMode === next.darkMode &&
+    prev.codeBlockStyle === next.codeBlockStyle &&
+    prev.onDoubleClickLine === next.onDoubleClickLine &&
+    areStringArraysEqual(prev.codeLines, next.codeLines)
+);
+
+interface RichTableBlockProps {
+  blockKey: string;
+  tableLines: string[];
+  startLineNum: number;
+  palette: SemanticPalette;
+  darkMode: boolean;
+  tableVisualStyle: TableVisualStyleId;
+  docPath?: string;
+  onDoubleClickLine?: (lineNumber: number) => void;
+  onTagClick?: (tag: string) => void;
+  onImageClick?: (img: LightboxImageState) => void;
+  onWikilinkClick?: (target: string) => void;
+}
+
+const MemoizedRichTableBlock = React.memo(
+  function RichTableBlock({
+    blockKey,
+    tableLines,
+    startLineNum,
+    palette,
+    darkMode,
+    tableVisualStyle,
+    docPath,
+    onDoubleClickLine,
+    onTagClick,
+    onImageClick,
+    onWikilinkClick,
+  }: RichTableBlockProps) {
+    let colAligns: TableColumnAlign[] = [];
+    const rows: string[][] = [];
+
+    for (const tl of tableLines) {
+      const { cells: rawCells } = parseMarkdownTableRow(tl);
+      if (isMarkdownTableSeparatorCells(rawCells)) {
+        if (colAligns.length === 0) {
+          colAligns = rawCells.map(parseTableAlignmentCell);
+        }
+      } else {
+        rows.push(rawCells);
+      }
+    }
+
+    if (rows.length === 0) return null;
+
+    const inlineCtx: RichInlineContext = {
+      darkMode,
+      docPath,
+      onTagClick,
+      onImageClick,
+      onWikilinkClick,
+    };
+    const headerRow = rows[0];
+    const bodyRows = rows.slice(1);
+
+    return (
+      <div
+        onDoubleClick={() => onDoubleClickLine?.(startLineNum)}
+        className={`my-3.5 overflow-x-auto ${
+          tableVisualStyle === 'minimal'
+            ? darkMode
+              ? 'border-y border-white/[0.08]'
+              : 'border-y border-black/[0.08]'
+            : `rounded-2xl border ${
+                darkMode
+                  ? 'border-white/[0.08] bg-white/[0.02]'
+                  : 'border-black/[0.08] bg-black/[0.015]'
+              }`
+        }`}
+      >
+        <table className="w-full text-left border-collapse text-[0.92em]">
+          <thead>
+            <tr
+              className={
+                tableVisualStyle === 'minimal'
+                  ? darkMode
+                    ? 'border-b border-white/[0.12]'
+                    : 'border-b border-black/[0.12]'
+                  : darkMode
+                  ? 'border-b border-white/[0.08] bg-white/[0.035]'
+                  : 'border-b border-black/[0.08] bg-black/[0.03]'
+              }
+            >
+              {headerRow.map((hCell, cIdx) => (
+                <th
+                  key={`${blockKey}-th-${cIdx}`}
+                  style={{
+                    color: palette.heading,
+                    textAlign: colAligns[cIdx] || 'left',
+                  }}
+                  className={`px-4 py-2.5 font-semibold ${
+                    tableVisualStyle === 'bordered'
+                      ? darkMode
+                        ? 'border-r last:border-r-0 border-white/[0.06]'
+                        : 'border-r last:border-r-0 border-black/[0.06]'
+                      : ''
+                  }`}
+                >
+                  {renderRichInlineTokens(hCell, palette, `${blockKey}-th-${cIdx}`, true, inlineCtx)}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {bodyRows.map((bRow, rIdx) => (
+              <tr
+                key={`${blockKey}-tr-${rIdx}`}
+                className={`${
+                  darkMode
+                    ? 'border-b last:border-b-0 border-white/[0.05]'
+                    : 'border-b last:border-b-0 border-black/[0.05]'
+                } ${
+                  tableVisualStyle === 'striped' && rIdx % 2 === 1
+                    ? darkMode
+                      ? 'bg-white/[0.025]'
+                      : 'bg-black/[0.02]'
+                    : ''
+                }`}
+              >
+                {bRow.map((bCell, cIdx) => (
+                  <td
+                    key={`${blockKey}-td-${rIdx}-${cIdx}`}
+                    style={{
+                      color: palette.text,
+                      textAlign: colAligns[cIdx] || 'left',
+                    }}
+                    className={`px-4 py-2 break-words ${
+                      tableVisualStyle === 'bordered'
+                        ? darkMode
+                          ? 'border-r last:border-r-0 border-white/[0.06]'
+                          : 'border-r last:border-r-0 border-black/[0.06]'
+                        : ''
+                    }`}
+                  >
+                    {renderRichInlineTokens(
+                      bCell,
+                      palette,
+                      `${blockKey}-td-${rIdx}-${cIdx}`,
+                      true,
+                      inlineCtx
+                    )}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  },
+  (prev, next) =>
+    prev.startLineNum === next.startLineNum &&
+    prev.palette === next.palette &&
+    prev.darkMode === next.darkMode &&
+    prev.tableVisualStyle === next.tableVisualStyle &&
+    prev.docPath === next.docPath &&
+    prev.onDoubleClickLine === next.onDoubleClickLine &&
+    prev.onTagClick === next.onTagClick &&
+    prev.onImageClick === next.onImageClick &&
+    prev.onWikilinkClick === next.onWikilinkClick &&
+    areStringArraysEqual(prev.tableLines, next.tableLines)
+);
+
+interface RichQuoteOrCalloutBlockProps {
+  blockKey: string;
+  quoteTexts: string[];
+  quoteLineNums: number[];
+  palette: SemanticPalette;
+  darkMode: boolean;
+  quoteBlockStyle: QuoteBlockStyleId;
+  readableTypography: boolean;
+  docPath?: string;
+  onDoubleClickLine?: (lineNumber: number) => void;
+  onTagClick?: (tag: string) => void;
+  onImageClick?: (img: LightboxImageState) => void;
+  onWikilinkClick?: (target: string) => void;
+}
+
+const MemoizedRichQuoteOrCalloutBlock = React.memo(
+  function RichQuoteOrCalloutBlock({
+    blockKey,
+    quoteTexts,
+    quoteLineNums,
+    palette,
+    darkMode,
+    quoteBlockStyle,
+    readableTypography,
+    docPath,
+    onDoubleClickLine,
+    onTagClick,
+    onImageClick,
+    onWikilinkClick,
+  }: RichQuoteOrCalloutBlockProps) {
+    const inlineCtx: RichInlineContext = {
+      darkMode,
+      docPath,
+      onTagClick,
+      onImageClick,
+      onWikilinkClick,
+    };
+    const calloutHeader = quoteTexts.length > 0 ? parseCalloutHeaderText(quoteTexts[0]) : null;
+    if (calloutHeader) {
+      const theme = CALLOUT_THEMES[calloutHeader.type];
+      const accent = darkMode ? theme.accentDark : theme.accentLight;
+      const bg = darkMode ? theme.bgDark : theme.bgLight;
+      const border = darkMode ? theme.borderDark : theme.borderLight;
+      return (
+        <div
+          data-callout-type={calloutHeader.type}
+          style={{
+            backgroundColor: bg,
+            borderColor: border,
+            borderLeftColor: accent,
+          }}
+          className={`border border-l-[3px] rounded-2xl ${
+            readableTypography ? 'px-4 py-3 my-3.5' : 'px-3.5 py-2.5 my-2.5'
+          }`}
+        >
+          <div
+            onDoubleClick={() => onDoubleClickLine?.(quoteLineNums[0])}
+            style={{ color: accent }}
+            className="flex items-center gap-2 text-[0.92em] font-semibold mb-1.5 select-none"
+          >
+            {renderCalloutIcon(calloutHeader.type, accent)}
+            <span>{calloutHeader.title}</span>
+          </div>
+          {quoteTexts.length > 1 && (
+            <div
+              style={{ color: palette.text }}
+              className="space-y-1 text-[0.96em] opacity-95"
+            >
+              {quoteTexts.slice(1).map((text, qIdx) => (
+                <div
+                  key={`${blockKey}-cl-${qIdx}`}
+                  onDoubleClick={() => onDoubleClickLine?.(quoteLineNums[qIdx + 1])}
+                  className="min-h-[1.4em] break-words"
+                >
+                  {text
+                    ? renderRichInlineTokens(text, palette, `${blockKey}-cl-${qIdx}`, false, inlineCtx)
+                    : ' '}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    return (
+      <div
+        style={{
+          borderColor: palette.quote,
+          color: palette.quote,
+          backgroundColor:
+            quoteBlockStyle === 'editorial'
+              ? 'transparent'
+              : quoteBlockStyle === 'card'
+              ? darkMode
+                ? 'rgba(120, 217, 236, 0.06)'
+                : 'rgba(0, 99, 155, 0.045)'
+              : readableTypography
+              ? darkMode
+                ? 'rgba(120, 217, 236, 0.05)'
+                : 'rgba(0, 99, 155, 0.04)'
+              : darkMode
+              ? 'rgba(120, 217, 236, 0.03)'
+              : 'rgba(0, 99, 155, 0.025)',
+        }}
+        className={`border-l-[3px] pl-4 ${
+          quoteBlockStyle === 'card'
+            ? `rounded-xl border ${
+                darkMode ? 'border-white/[0.08]' : 'border-black/[0.08]'
+              }`
+            : 'rounded-r-xl'
+        } ${quoteBlockStyle === 'editorial' ? 'italic' : ''} ${
+          readableTypography ? 'py-2.5 pr-4 my-3 space-y-1.5' : 'py-1.5 pr-3 my-2 space-y-1'
+        } opacity-95`}
+      >
+        {quoteTexts.map((text, qIdx) => (
+          <div
+            key={`${blockKey}-ql-${qIdx}`}
+            onDoubleClick={() => onDoubleClickLine?.(quoteLineNums[qIdx])}
+            className="min-h-[1.4em]"
+          >
+            {text
+              ? renderRichInlineTokens(text, palette, `${blockKey}-ql-${qIdx}`, false, inlineCtx)
+              : ' '}
+          </div>
+        ))}
+      </div>
+    );
+  },
+  (prev, next) =>
+    prev.palette === next.palette &&
+    prev.darkMode === next.darkMode &&
+    prev.quoteBlockStyle === next.quoteBlockStyle &&
+    prev.readableTypography === next.readableTypography &&
+    prev.docPath === next.docPath &&
+    prev.onDoubleClickLine === next.onDoubleClickLine &&
+    prev.onTagClick === next.onTagClick &&
+    prev.onImageClick === next.onImageClick &&
+    prev.onWikilinkClick === next.onWikilinkClick &&
+    prev.quoteLineNums[0] === next.quoteLineNums[0] &&
+    areStringArraysEqual(prev.quoteTexts, next.quoteTexts)
+);
+
+interface RichLineBlockProps {
+  line: string;
+  lineIdx: number;
+  palette: SemanticPalette;
+  darkMode: boolean;
+  readableTypography: boolean;
+  headingHiddenCount: number;
+  isHeadingCollapsed: boolean;
+  headingCollapseHintMode: HeadingCollapseHintMode;
+  docPath?: string;
+  onToggleTaskLine?: (lineIdx: number) => void;
+  onDoubleClickLine?: (lineNumber: number) => void;
+  onToggleHeadingCollapse?: (lineIdx: number) => void;
+  onTagClick?: (tag: string) => void;
+  onImageClick?: (img: LightboxImageState) => void;
+  onWikilinkClick?: (target: string) => void;
+}
+
+const MemoizedRichLineBlock = React.memo(
+  function RichLineBlock({
+    line,
+    lineIdx,
+    palette,
+    darkMode,
+    readableTypography,
+    headingHiddenCount,
+    isHeadingCollapsed,
+    headingCollapseHintMode,
+    docPath,
+    onToggleTaskLine,
+    onDoubleClickLine,
+    onToggleHeadingCollapse,
+    onTagClick,
+    onImageClick,
+    onWikilinkClick,
+  }: RichLineBlockProps) {
+    const startLineNum = lineIdx + 1;
+    const key = `rmd-${lineIdx}`;
+    const firstNonWs = findFirstNonWsIndex(line);
+
+    // Empty line -> gentle paragraph breathing space
+    if (firstNonWs >= line.length) {
+      return <div className={readableTypography ? 'h-3' : 'h-2'} />;
+    }
+
+    const firstChar = line.charCodeAt(firstNonWs);
+    const inlineCtx: RichInlineContext = {
+      darkMode,
+      docPath,
+      onTagClick,
+      onImageClick,
+      onWikilinkClick,
+    };
+
+    // Single-line block math $$expr$$
+    if (firstChar === 36) {
+      const trimmed = line.trim();
+      if (SINGLE_LINE_BLOCK_MATH_RE.test(trimmed)) {
+        const expr = trimmed.slice(2, -2).trim();
+        if (expr) {
+          return (
+            <LazyMathRenderer
+              expr={expr}
+              displayMode
+              darkMode={darkMode}
+              onDoubleClick={() => onDoubleClickLine?.(startLineNum)}
+            />
+          );
+        }
+      }
+    }
+
+    // Horizontal Rule: --- or ___ or ***
+    if (
+      (firstChar === 45 || firstChar === 95 || firstChar === 42) &&
+      HR_LINE_REGEX.test(line)
+    ) {
+      return (
+        <div
+          className={`${readableTypography ? 'my-6' : 'my-3.5'} h-px ${
+            darkMode
+              ? 'bg-gradient-to-r from-[#A8C7FA]/30 via-white/10 to-transparent'
+              : 'bg-gradient-to-r from-[#0B57D0]/28 via-black/10 to-transparent'
+          }`}
+        />
+      );
+    }
+
+    // Heading: # , ## , ### , #### (With Optional Section Collapse Toggle)
+    if (firstChar === 35) {
+      const headingMatch = line.match(HEADING_LINE_REGEX);
+      if (headingMatch && headingMatch[3].length > 0) {
+        const level = headingMatch[2].length;
+        const canCollapse = Boolean(onToggleHeadingCollapse && headingHiddenCount > 0);
+        const isCollapsed = Boolean(canCollapse && isHeadingCollapsed);
+        const scale = readableTypography
+          ? level === 1
+            ? '1.62em'
+            : level === 2
+            ? '1.34em'
+            : level === 3
+            ? '1.14em'
+            : '1.04em'
+          : level === 1
+          ? '1.22em'
+          : level === 2
+          ? '1.12em'
+          : level === 3
+          ? '1.05em'
+          : '1em';
+
+        return (
+          <div
+            data-rmd-line={startLineNum}
+            onDoubleClick={() => onDoubleClickLine?.(startLineNum)}
+            style={{ color: palette.heading, fontSize: scale }}
+            className={`group flex items-center gap-2 font-semibold tracking-tight ${
+              readableTypography
+                ? level === 1
+                  ? `mt-6 mb-3 pb-2.5 border-b ${
+                      darkMode ? 'border-white/[0.08]' : 'border-black/[0.08]'
+                    }`
+                  : level === 2
+                  ? 'mt-5 mb-2.5'
+                  : 'mt-4 mb-1.5'
+                : 'mt-3 mb-1.5'
+            }`}
+          >
+            {canCollapse && (
+              <button
+                type="button"
+                data-heading-collapse-btn={lineIdx}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleHeadingCollapse?.(lineIdx);
+                }}
+                title={isCollapsed ? '展开章节' : '折叠章节'}
+                className={`inline-flex items-center justify-center w-5 h-5 rounded-full shrink-0 cursor-pointer transition-[opacity,color,background-color] duration-150 ${
+                  isCollapsed
+                    ? darkMode
+                      ? 'opacity-100 bg-[#A8C7FA]/15 text-[#A8C7FA]'
+                      : 'opacity-100 bg-[#D3E3FD] text-[#0B57D0]'
+                    : headingCollapseHintMode === 'always'
+                    ? darkMode
+                      ? 'opacity-100 text-[#8E918F] hover:text-[#E3E3E3] hover:bg-white/[0.08]'
+                      : 'opacity-100 text-[#747775] hover:text-[#1F1F1F] hover:bg-black/[0.06]'
+                    : darkMode
+                    ? 'text-[#8E918F] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-white/[0.08]'
+                    : 'text-[#747775] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-black/[0.06]'
+                }`}
+              >
+                <ChevronRight
+                  className={`w-3.5 h-3.5 transition-transform duration-150 ${
+                    isCollapsed ? 'rotate-0' : 'rotate-90'
+                  }`}
+                />
+              </button>
+            )}
+            {readableTypography && level === 2 && !canCollapse && (
+              <span
+                style={{ backgroundColor: palette.heading }}
+                className="w-1 h-[0.95em] rounded-full shrink-0 opacity-80"
+              />
+            )}
+            <span className="min-w-0">
+              {renderRichInlineTokens(headingMatch[3], palette, key, true, inlineCtx)}
+            </span>
+            {isCollapsed && headingHiddenCount > 0 && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleHeadingCollapse?.(lineIdx);
+                }}
+                className={`ml-1.5 inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-normal font-editorial-mono tabular-nums shrink-0 cursor-pointer transition-colors ${
+                  darkMode
+                    ? 'bg-white/[0.06] text-[#A8C7FA] hover:bg-white/[0.12]'
+                    : 'bg-[#E8F0FE] text-[#0B57D0] hover:bg-[#D3E3FD]'
+                }`}
+              >
+                已折叠 {headingHiddenCount} 行
+              </button>
+            )}
+          </div>
+        );
+      }
+    }
+
+    // Interactive Checklist (- [ ] / - [x]) & Unordered Bullet List (- / * / + / •)
+    if (firstChar === 45 || firstChar === 42 || firstChar === 43 || firstChar === 0x2022) {
+      if (firstChar !== 0x2022) {
+        const taskMatch = line.match(TASK_LIST_LINE_REGEX);
+        if (taskMatch) {
+          const indentLevel = Math.floor(taskMatch[1].length / 2);
+          const isDone = taskMatch[3].toLowerCase() === 'x';
+          return (
+            <div
+              onDoubleClick={() => onDoubleClickLine?.(startLineNum)}
+              style={{ paddingLeft: `${indentLevel * 20}px` }}
+              className={`flex items-baseline gap-2.5 ${
+                readableTypography ? 'my-2' : 'my-1.5'
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => onToggleTaskLine?.(lineIdx)}
+                style={{
+                  borderColor: isDone ? palette.dialogue : palette.listMarker,
+                  backgroundColor: isDone ? palette.dialogue : 'transparent',
+                }}
+                className="w-4 h-4 rounded-[5px] border flex items-center justify-center shrink-0 translate-y-[2px] cursor-pointer transition-transform duration-100 active:scale-90"
+              >
+                {isDone && (
+                  <Check
+                    className={`w-3 h-3 stroke-[3] ${darkMode ? 'text-[#131314]' : 'text-white'}`}
+                  />
+                )}
+              </button>
+              <div
+                style={{
+                  color: isDone ? palette.doneTask : palette.text,
+                  textDecoration: isDone ? 'line-through' : undefined,
+                }}
+                className="flex-1 min-w-0 break-words"
+              >
+                {isDone
+                  ? taskMatch[4]
+                  : renderRichInlineTokens(taskMatch[4], palette, key, false, inlineCtx)}
+              </div>
+            </div>
+          );
+        }
+      }
+
+      const bulletMatch = line.match(READABLE_BULLET_LIST_LINE_REGEX);
+      if (bulletMatch) {
+        const indentLevel = Math.floor(bulletMatch[1].length / 2);
+        return (
+          <div
+            onDoubleClick={() => onDoubleClickLine?.(startLineNum)}
+            style={{ paddingLeft: `${indentLevel * 20}px` }}
+            className={`flex items-baseline gap-2.5 ${
+              readableTypography ? 'my-2' : 'my-1.5'
+            }`}
+          >
+            <span
+              style={{ color: palette.listMarker }}
+              className="shrink-0 select-none text-[0.95em] leading-none"
+            >
+              {indentLevel === 0 ? '•' : indentLevel === 1 ? '◦' : '▪'}
+            </span>
+            <div style={{ color: palette.text }} className="flex-1 min-w-0 break-words">
+              {renderRichInlineTokens(bulletMatch[2], palette, key, false, inlineCtx)}
+            </div>
+          </div>
+        );
+      }
+    }
+
+    // Ordered List: 1. , 2) , 1、 (True Hanging Indent!)
+    if (firstChar >= 48 && firstChar <= 57) {
+      const orderedMatch = line.match(ORDERED_LIST_LINE_REGEX);
+      if (orderedMatch) {
+        const indentLevel = Math.floor(orderedMatch[1].length / 2);
+        return (
+          <div
+            onDoubleClick={() => onDoubleClickLine?.(startLineNum)}
+            style={{ paddingLeft: `${indentLevel * 20}px` }}
+            className={`flex items-baseline gap-2.5 ${
+              readableTypography ? 'my-2' : 'my-1.5'
+            }`}
+          >
+            <span
+              style={{ color: palette.listMarker }}
+              className="shrink-0 select-none font-editorial-mono text-[0.9em] font-medium"
+            >
+              {orderedMatch[2]}
+            </span>
+            <div style={{ color: palette.text }} className="flex-1 min-w-0 break-words">
+              {renderRichInlineTokens(orderedMatch[4], palette, key, false, inlineCtx)}
+            </div>
+          </div>
+        );
+      }
+    }
+
+    // Standard Paragraph Line
+    return (
+      <div
+        onDoubleClick={() => onDoubleClickLine?.(startLineNum)}
+        style={{ color: palette.text }}
+        className={`${readableTypography ? 'my-2 leading-[1.85]' : 'my-1'} break-words`}
+      >
+        {renderRichInlineTokens(line, palette, key, false, inlineCtx)}
+      </div>
+    );
+  },
+  (prev, next) =>
+    prev.line === next.line &&
+    prev.lineIdx === next.lineIdx &&
+    prev.palette === next.palette &&
+    prev.darkMode === next.darkMode &&
+    prev.readableTypography === next.readableTypography &&
+    prev.headingHiddenCount === next.headingHiddenCount &&
+    prev.isHeadingCollapsed === next.isHeadingCollapsed &&
+    prev.headingCollapseHintMode === next.headingCollapseHintMode &&
+    prev.docPath === next.docPath &&
+    prev.onToggleTaskLine === next.onToggleTaskLine &&
+    prev.onDoubleClickLine === next.onDoubleClickLine &&
+    prev.onToggleHeadingCollapse === next.onToggleHeadingCollapse &&
+    prev.onTagClick === next.onTagClick &&
+    prev.onImageClick === next.onImageClick &&
+    prev.onWikilinkClick === next.onWikilinkClick
+);
+
 export function renderRichLiveMarkdown(
   content: string,
   palette: SemanticPalette,
@@ -451,13 +1202,6 @@ export function renderRichLiveMarkdown(
   const vStart = Math.max(0, Math.min(totalLines - 1, viewportStartLine));
   const vEnd = Math.max(vStart, Math.min(totalLines - 1, viewportEndLine));
   const elements: React.ReactNode[] = [];
-  const inlineCtx: RichInlineContext = {
-    darkMode,
-    docPath: options?.docPath,
-    onTagClick: options?.onTagClick,
-    onImageClick: options?.onImageClick,
-    onWikilinkClick: options?.onWikilinkClick,
-  };
   const collapsedSet = options?.collapsedHeadingLines;
   const headingSections =
     options?.headingSections ||
@@ -466,6 +1210,13 @@ export function renderRichLiveMarkdown(
     collapsedSet && collapsedSet.size > 0 && headingSections
       ? computeHiddenLineSet(headingSections, collapsedSet)
       : null;
+  const headingCollapseHintMode: HeadingCollapseHintMode =
+    options?.headingCollapseHintMode ?? 'always';
+  const docPath = options?.docPath;
+  const onToggleHeadingCollapse = options?.onToggleHeadingCollapse;
+  const onTagClick = options?.onTagClick;
+  const onImageClick = options?.onImageClick;
+  const onWikilinkClick = options?.onWikilinkClick;
 
   if (vStart > 0 && topSpacerHeightPx > 0) {
     elements.push(
@@ -486,12 +1237,13 @@ export function renderRichLiveMarkdown(
       continue;
     }
     const line = lines[i];
-    const trimmed = line.trim();
+    const firstNonWs = findFirstNonWsIndex(line);
+    const firstChar = firstNonWs < line.length ? line.charCodeAt(firstNonWs) : -1;
     const startLineNum = i + 1;
     const key = `rmd-${i}`;
 
-    // 0. Block Math $$ ... $$ (Multi-line or single-line)
-    if (trimmed === '$$') {
+    // 0. Multi-line Block Math $$ ... $$
+    if (firstChar === 36 && line.trim() === '$$') {
       const mathLines: string[] = [];
       let j = i + 1;
       while (j < lines.length && lines[j].trim() !== '$$') {
@@ -500,575 +1252,153 @@ export function renderRichLiveMarkdown(
       }
       if (j < lines.length && lines[j].trim() === '$$') {
         elements.push(
-          <LazyMathRenderer
+          <MemoizedRichMathBlock
             key={key}
             expr={mathLines.join('\n')}
-            displayMode
+            startLineNum={startLineNum}
             darkMode={darkMode}
-            onDoubleClick={() => onDoubleClickLine?.(startLineNum)}
+            onDoubleClickLine={onDoubleClickLine}
           />
         );
         i = j + 1;
         continue;
       }
-    } else if (/^\$\$(.+)\$\$$/.test(trimmed)) {
-      const expr = trimmed.slice(2, -2).trim();
-      if (expr) {
-        elements.push(
-          <LazyMathRenderer
-            key={key}
-            expr={expr}
-            displayMode
-            darkMode={darkMode}
-            onDoubleClick={() => onDoubleClickLine?.(startLineNum)}
-          />
-        );
-        i++;
-        continue;
-      }
     }
 
-    // 1. Fenced Code Block ```lang ... ``` (True Monospace & ASCII Tree Diagram Alignment!)
-    const fenceMatch = trimmed.match(CODE_FENCE_LINE_REGEX);
-    if (fenceMatch) {
-      const lang = fenceMatch[2] || '';
-      const codeLines: string[] = [];
-      i++;
-      while (i < lines.length && !lines[i].trim().startsWith('```')) {
-        codeLines.push(lines[i]);
+    // 1. Fenced Code Block ```lang ... ```
+    if (
+      firstChar === 96 &&
+      firstNonWs + 2 < line.length &&
+      line.charCodeAt(firstNonWs + 1) === 96 &&
+      line.charCodeAt(firstNonWs + 2) === 96
+    ) {
+      const fenceMatch = line.trim().match(CODE_FENCE_LINE_REGEX);
+      if (fenceMatch) {
+        const lang = fenceMatch[2] || '';
+        const codeLines: string[] = [];
         i++;
+        while (i < lines.length && !lines[i].trim().startsWith('```')) {
+          codeLines.push(lines[i]);
+          i++;
+        }
+        i++; // skip closing ```
+        elements.push(
+          <MemoizedRichCodeBlock
+            key={key}
+            blockKey={key}
+            lang={lang}
+            codeLines={codeLines}
+            startLineNum={startLineNum}
+            palette={palette}
+            darkMode={darkMode}
+            codeBlockStyle={codeBlockStyle}
+            onDoubleClickLine={onDoubleClickLine}
+          />
+        );
+        continue;
       }
-      i++; // skip closing ```
-      elements.push(
-        <div
-          key={key}
-          onDoubleClick={() => onDoubleClickLine?.(startLineNum)}
-          className={`my-3.5 px-5 py-3.5 font-editorial-mono text-[0.86em] leading-[1.65] overflow-x-auto relative ${
-            codeBlockStyle === 'minimal'
-              ? `border-y ${
-                  darkMode
-                    ? 'bg-white/[0.02] border-white/[0.07]'
-                    : 'bg-black/[0.02] border-black/[0.07]'
-                }`
-              : codeBlockStyle === 'terminal'
-              ? `rounded-2xl border ${
-                  darkMode
-                    ? 'bg-[#0F1012] border-white/[0.09]'
-                    : 'bg-[#EEF2F6] border-black/[0.09]'
-                }`
-              : `rounded-2xl border ${
-                  darkMode
-                    ? 'bg-[#18191B] border-white/[0.07]'
-                    : 'bg-[#F1F5F9] border-black/[0.07]'
-                }`
-          }`}
-        >
-          <div className="flex items-center justify-between mb-2 select-none">
-            <div className="flex items-center gap-1.5">
-              {codeBlockStyle === 'terminal' && (
-                <>
-                  <span className="w-2 h-2 rounded-full bg-[#F28B82]/50" />
-                  <span className="w-2 h-2 rounded-full bg-[#FDD663]/50" />
-                  <span className="w-2 h-2 rounded-full bg-[#81C995]/50" />
-                </>
-              )}
-              <span
-                className={`${
-                  codeBlockStyle === 'terminal' ? 'ml-1.5' : ''
-                } text-[11px] uppercase tracking-widest text-[var(--text-muted)]`}
-              >
-                {lang || 'diagram / code'}
-              </span>
-            </div>
-            <span className="text-[11px] font-editorial-mono text-[var(--text-muted)] tabular-nums">
-              {codeLines.length} 行
-            </span>
-          </div>
-          <pre
-            className="m-0 font-editorial-mono whitespace-pre overflow-x-auto"
-            style={{ color: palette.text }}
-          >
-            {codeLines.map((cl, cIdx) => (
-              <div key={`${key}-cl-${cIdx}`} className="min-h-[1.4em]">
-                {renderCodeBlockLineTokens(cl, palette, `${key}-cl-${cIdx}`, undefined, -1, lang)}
-              </div>
-            ))}
-          </pre>
-        </div>
-      );
-      continue;
     }
 
     // 1b. Markdown Table Block: | col1 | col2 |
-    if (isMarkdownTableLine(trimmed)) {
+    if (firstChar === 124 && isMarkdownTableLine(line)) {
       const tableLines: string[] = [];
-      while (i <= vEnd && isMarkdownTableLine(lines[i])) {
-        tableLines.push(lines[i].trim());
-        i++;
+      let scanIdx = i;
+      while (scanIdx <= vEnd && isMarkdownTableLine(lines[scanIdx])) {
+        tableLines.push(lines[scanIdx].trim());
+        scanIdx++;
       }
 
-      let colAligns: TableColumnAlign[] = [];
-      const rows: string[][] = [];
-
-      for (const tl of tableLines) {
-        const { cells: rawCells } = parseMarkdownTableRow(tl);
-        if (isMarkdownTableSeparatorCells(rawCells)) {
-          if (colAligns.length === 0) {
-            colAligns = rawCells.map(parseTableAlignmentCell);
-          }
-        } else {
-          rows.push(rawCells);
+      // Confirm at least one non-separator row exists before consuming as a table block
+      let hasContentRow = false;
+      for (let t = 0; t < tableLines.length; t++) {
+        const { cells } = parseMarkdownTableRow(tableLines[t]);
+        if (!isMarkdownTableSeparatorCells(cells)) {
+          hasContentRow = true;
+          break;
         }
       }
 
-      if (rows.length > 0) {
-        const headerRow = rows[0];
-        const bodyRows = rows.slice(1);
+      if (hasContentRow) {
         elements.push(
-          <div
+          <MemoizedRichTableBlock
             key={key}
-            onDoubleClick={() => onDoubleClickLine?.(startLineNum)}
-            className={`my-3.5 overflow-x-auto ${
-              tableVisualStyle === 'minimal'
-                ? darkMode
-                  ? 'border-y border-white/[0.08]'
-                  : 'border-y border-black/[0.08]'
-                : `rounded-2xl border ${
-                    darkMode
-                      ? 'border-white/[0.08] bg-white/[0.02]'
-                      : 'border-black/[0.08] bg-black/[0.015]'
-                  }`
-            }`}
-          >
-            <table className="w-full text-left border-collapse text-[0.92em]">
-              <thead>
-                <tr
-                  className={
-                    tableVisualStyle === 'minimal'
-                      ? darkMode
-                        ? 'border-b border-white/[0.12]'
-                        : 'border-b border-black/[0.12]'
-                      : darkMode
-                      ? 'border-b border-white/[0.08] bg-white/[0.035]'
-                      : 'border-b border-black/[0.08] bg-black/[0.03]'
-                  }
-                >
-                  {headerRow.map((hCell, cIdx) => (
-                    <th
-                      key={`${key}-th-${cIdx}`}
-                      style={{
-                        color: palette.heading,
-                        textAlign: colAligns[cIdx] || 'left',
-                      }}
-                      className={`px-4 py-2.5 font-semibold ${
-                        tableVisualStyle === 'bordered'
-                          ? darkMode
-                            ? 'border-r last:border-r-0 border-white/[0.06]'
-                            : 'border-r last:border-r-0 border-black/[0.06]'
-                          : ''
-                      }`}
-                    >
-                      {renderRichInlineTokens(hCell, palette, `${key}-th-${cIdx}`, true, inlineCtx)}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {bodyRows.map((bRow, rIdx) => (
-                  <tr
-                    key={`${key}-tr-${rIdx}`}
-                    className={`${
-                      darkMode
-                        ? 'border-b last:border-b-0 border-white/[0.05]'
-                        : 'border-b last:border-b-0 border-black/[0.05]'
-                    } ${
-                      tableVisualStyle === 'striped' && rIdx % 2 === 1
-                        ? darkMode
-                          ? 'bg-white/[0.025]'
-                          : 'bg-black/[0.02]'
-                        : ''
-                    }`}
-                  >
-                    {bRow.map((bCell, cIdx) => (
-                      <td
-                        key={`${key}-td-${rIdx}-${cIdx}`}
-                        style={{
-                          color: palette.text,
-                          textAlign: colAligns[cIdx] || 'left',
-                        }}
-                        className={`px-4 py-2 break-words ${
-                          tableVisualStyle === 'bordered'
-                            ? darkMode
-                              ? 'border-r last:border-r-0 border-white/[0.06]'
-                              : 'border-r last:border-r-0 border-black/[0.06]'
-                            : ''
-                        }`}
-                      >
-                        {renderRichInlineTokens(
-                          bCell,
-                          palette,
-                          `${key}-td-${rIdx}-${cIdx}`,
-                          true,
-                          inlineCtx
-                        )}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+            blockKey={key}
+            tableLines={tableLines}
+            startLineNum={startLineNum}
+            palette={palette}
+            darkMode={darkMode}
+            tableVisualStyle={tableVisualStyle}
+            docPath={docPath}
+            onDoubleClickLine={onDoubleClickLine}
+            onTagClick={onTagClick}
+            onImageClick={onImageClick}
+            onWikilinkClick={onWikilinkClick}
+          />
         );
+        i = scanIdx;
         continue;
       }
-    }
-
-    // 2. Empty line -> gentle paragraph breathing space
-    if (!trimmed) {
-      elements.push(<div key={key} className={readableTypography ? 'h-3' : 'h-2'} />);
-      i++;
+      // Fallthrough: table lines were all separator rows; advance past them just like original
+      i = scanIdx;
       continue;
     }
 
-    // 3. Horizontal Rule: --- or ***
-    if (HR_LINE_REGEX.test(trimmed)) {
-      elements.push(
-        <div
-          key={key}
-          className={`${readableTypography ? 'my-6' : 'my-3.5'} h-px ${
-            darkMode
-              ? 'bg-gradient-to-r from-[#A8C7FA]/30 via-white/10 to-transparent'
-              : 'bg-gradient-to-r from-[#0B57D0]/28 via-black/10 to-transparent'
-          }`}
-        />
-      );
-      i++;
-      continue;
-    }
-
-    // 4. Heading: # , ## , ### , #### (With Optional Section Collapse Toggle)
-    const headingMatch = line.match(HEADING_LINE_REGEX);
-    if (headingMatch && headingMatch[3].length > 0) {
-      const headingLineIdx = i;
-      const level = headingMatch[2].length;
-      const sectionInfo = headingSections?.get(headingLineIdx);
-      const canCollapse = Boolean(
-        options?.onToggleHeadingCollapse && sectionInfo && sectionInfo.hiddenCount > 0
-      );
-      const isCollapsed = Boolean(canCollapse && collapsedSet?.has(headingLineIdx));
-      const scale = readableTypography
-        ? level === 1
-          ? '1.62em'
-          : level === 2
-          ? '1.34em'
-          : level === 3
-          ? '1.14em'
-          : '1.04em'
-        : level === 1
-        ? '1.22em'
-        : level === 2
-        ? '1.12em'
-        : level === 3
-        ? '1.05em'
-        : '1em';
-
-      elements.push(
-        <div
-          key={key}
-          data-rmd-line={startLineNum}
-          onDoubleClick={() => onDoubleClickLine?.(startLineNum)}
-          style={{ color: palette.heading, fontSize: scale }}
-          className={`group flex items-center gap-2 font-semibold tracking-tight ${
-            readableTypography
-              ? level === 1
-                ? `mt-6 mb-3 pb-2.5 border-b ${
-                    darkMode ? 'border-white/[0.08]' : 'border-black/[0.08]'
-                  }`
-                : level === 2
-                ? 'mt-5 mb-2.5'
-                : 'mt-4 mb-1.5'
-              : 'mt-3 mb-1.5'
-          }`}
-        >
-          {canCollapse && (
-            <button
-              type="button"
-              data-heading-collapse-btn={headingLineIdx}
-              onClick={(e) => {
-                e.stopPropagation();
-                options?.onToggleHeadingCollapse?.(headingLineIdx);
-              }}
-              title={isCollapsed ? '展开章节' : '折叠章节'}
-              className={`inline-flex items-center justify-center w-5 h-5 rounded-full shrink-0 cursor-pointer transition-[opacity,color,background-color] duration-150 ${
-                isCollapsed
-                  ? darkMode
-                    ? 'opacity-100 bg-[#A8C7FA]/15 text-[#A8C7FA]'
-                    : 'opacity-100 bg-[#D3E3FD] text-[#0B57D0]'
-                  : (options?.headingCollapseHintMode ?? 'always') === 'always'
-                  ? darkMode
-                    ? 'opacity-100 text-[#8E918F] hover:text-[#E3E3E3] hover:bg-white/[0.08]'
-                    : 'opacity-100 text-[#747775] hover:text-[#1F1F1F] hover:bg-black/[0.06]'
-                  : darkMode
-                  ? 'text-[#8E918F] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-white/[0.08]'
-                  : 'text-[#747775] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-black/[0.06]'
-              }`}
-            >
-              <ChevronRight
-                className={`w-3.5 h-3.5 transition-transform duration-150 ${
-                  isCollapsed ? 'rotate-0' : 'rotate-90'
-                }`}
-              />
-            </button>
-          )}
-          {readableTypography && level === 2 && !canCollapse && (
-            <span
-              style={{ backgroundColor: palette.heading }}
-              className="w-1 h-[0.95em] rounded-full shrink-0 opacity-80"
-            />
-          )}
-          <span className="min-w-0">
-            {renderRichInlineTokens(headingMatch[3], palette, key, true, inlineCtx)}
-          </span>
-          {isCollapsed && sectionInfo && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                options?.onToggleHeadingCollapse?.(headingLineIdx);
-              }}
-              className={`ml-1.5 inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-normal font-editorial-mono tabular-nums shrink-0 cursor-pointer transition-colors ${
-                darkMode
-                  ? 'bg-white/[0.06] text-[#A8C7FA] hover:bg-white/[0.12]'
-                  : 'bg-[#E8F0FE] text-[#0B57D0] hover:bg-[#D3E3FD]'
-              }`}
-            >
-              已折叠 {sectionInfo.hiddenCount} 行
-            </button>
-          )}
-        </div>
-      );
-      i++;
-      continue;
-    }
-
-    // 5. Blockquote / Callout: > ... (Detects > [!NOTE|TIP|WARNING|IMPORTANT|CAUTION] Callout cards!)
-    const quoteMatch = line.match(BLOCKQUOTE_LINE_REGEX);
-    if (quoteMatch) {
-      const quoteLines: { text: string; lineNum: number }[] = [];
+    // 5. Blockquote / Callout: > ...
+    if (firstChar === 62 && BLOCKQUOTE_LINE_REGEX.test(line)) {
+      const quoteTexts: string[] = [];
+      const quoteLineNums: number[] = [];
       while (i <= vEnd && !hiddenLineSet?.has(i) && BLOCKQUOTE_LINE_REGEX.test(lines[i])) {
         const qm = lines[i].match(BLOCKQUOTE_LINE_REGEX)!;
-        quoteLines.push({ text: qm[4], lineNum: i + 1 });
+        quoteTexts.push(qm[4]);
+        quoteLineNums.push(i + 1);
         i++;
       }
-      const calloutHeader = quoteLines.length > 0 ? parseCalloutHeaderText(quoteLines[0].text) : null;
-      if (calloutHeader) {
-        const theme = CALLOUT_THEMES[calloutHeader.type];
-        const accent = darkMode ? theme.accentDark : theme.accentLight;
-        const bg = darkMode ? theme.bgDark : theme.bgLight;
-        const border = darkMode ? theme.borderDark : theme.borderLight;
-        const bodyLines = quoteLines.slice(1);
-        elements.push(
-          <div
-            key={key}
-            data-callout-type={calloutHeader.type}
-            style={{
-              backgroundColor: bg,
-              borderColor: border,
-              borderLeftColor: accent,
-            }}
-            className={`border border-l-[3px] rounded-2xl ${
-              readableTypography ? 'px-4 py-3 my-3.5' : 'px-3.5 py-2.5 my-2.5'
-            }`}
-          >
-            <div
-              onDoubleClick={() => onDoubleClickLine?.(quoteLines[0].lineNum)}
-              style={{ color: accent }}
-              className="flex items-center gap-2 text-[0.92em] font-semibold mb-1.5 select-none"
-            >
-              {renderCalloutIcon(calloutHeader.type, accent)}
-              <span>{calloutHeader.title}</span>
-            </div>
-            {bodyLines.length > 0 && (
-              <div
-                style={{ color: palette.text }}
-                className="space-y-1 text-[0.96em] opacity-95"
-              >
-                {bodyLines.map((ql, qIdx) => (
-                  <div
-                    key={`${key}-cl-${qIdx}`}
-                    onDoubleClick={() => onDoubleClickLine?.(ql.lineNum)}
-                    className="min-h-[1.4em] break-words"
-                  >
-                    {ql.text
-                      ? renderRichInlineTokens(ql.text, palette, `${key}-cl-${qIdx}`, false, inlineCtx)
-                      : ' '}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        );
-        continue;
-      }
-
       elements.push(
-        <div
+        <MemoizedRichQuoteOrCalloutBlock
           key={key}
-          style={{
-            borderColor: palette.quote,
-            color: palette.quote,
-            backgroundColor:
-              quoteBlockStyle === 'editorial'
-                ? 'transparent'
-                : quoteBlockStyle === 'card'
-                ? darkMode
-                  ? 'rgba(120, 217, 236, 0.06)'
-                  : 'rgba(0, 99, 155, 0.045)'
-                : readableTypography
-                ? darkMode
-                  ? 'rgba(120, 217, 236, 0.05)'
-                  : 'rgba(0, 99, 155, 0.04)'
-                : darkMode
-                ? 'rgba(120, 217, 236, 0.03)'
-                : 'rgba(0, 99, 155, 0.025)',
-          }}
-          className={`border-l-[3px] pl-4 ${
-            quoteBlockStyle === 'card'
-              ? `rounded-xl border ${
-                  darkMode ? 'border-white/[0.08]' : 'border-black/[0.08]'
-                }`
-              : 'rounded-r-xl'
-          } ${quoteBlockStyle === 'editorial' ? 'italic' : ''} ${
-            readableTypography ? 'py-2.5 pr-4 my-3 space-y-1.5' : 'py-1.5 pr-3 my-2 space-y-1'
-          } opacity-95`}
-        >
-          {quoteLines.map((ql, qIdx) => (
-            <div
-              key={`${key}-ql-${qIdx}`}
-              onDoubleClick={() => onDoubleClickLine?.(ql.lineNum)}
-              className="min-h-[1.4em]"
-            >
-              {ql.text
-                ? renderRichInlineTokens(ql.text, palette, `${key}-ql-${qIdx}`, false, inlineCtx)
-                : ' '}
-            </div>
-          ))}
-        </div>
+          blockKey={key}
+          quoteTexts={quoteTexts}
+          quoteLineNums={quoteLineNums}
+          palette={palette}
+          darkMode={darkMode}
+          quoteBlockStyle={quoteBlockStyle}
+          readableTypography={readableTypography}
+          docPath={docPath}
+          onDoubleClickLine={onDoubleClickLine}
+          onTagClick={onTagClick}
+          onImageClick={onImageClick}
+          onWikilinkClick={onWikilinkClick}
+        />
       );
       continue;
     }
 
-    // 6. Interactive Checklist: - [ ] or - [x]
-    const taskMatch = line.match(TASK_LIST_LINE_REGEX);
-    if (taskMatch) {
-      const indentLevel = Math.floor(taskMatch[1].length / 2);
-      const isDone = taskMatch[3].toLowerCase() === 'x';
-      const lineIndexCopy = i;
-      elements.push(
-        <div
-          key={key}
-          onDoubleClick={() => onDoubleClickLine?.(startLineNum)}
-          style={{ paddingLeft: `${indentLevel * 20}px` }}
-          className={`flex items-baseline gap-2.5 ${
-            readableTypography ? 'my-2' : 'my-1.5'
-          }`}
-        >
-          <button
-            type="button"
-            onClick={() => onToggleTaskLine?.(lineIndexCopy)}
-            style={{
-              borderColor: isDone ? palette.dialogue : palette.listMarker,
-              backgroundColor: isDone ? palette.dialogue : 'transparent',
-            }}
-            className="w-4 h-4 rounded-[5px] border flex items-center justify-center shrink-0 translate-y-[2px] cursor-pointer transition-transform duration-100 active:scale-90"
-          >
-            {isDone && (
-              <Check
-                className={`w-3 h-3 stroke-[3] ${darkMode ? 'text-[#131314]' : 'text-white'}`}
-              />
-            )}
-          </button>
-          <div
-            style={{
-              color: isDone ? palette.doneTask : palette.text,
-              textDecoration: isDone ? 'line-through' : undefined,
-            }}
-            className="flex-1 min-w-0 break-words"
-          >
-            {isDone ? taskMatch[4] : renderRichInlineTokens(taskMatch[4], palette, key, false, inlineCtx)}
-          </div>
-        </div>
-      );
-      i++;
-      continue;
-    }
+    // Single-line item (empty, single-line math, HR, heading, task, bullet, ordered, paragraph)
+    const sectionInfo = firstChar === 35 ? headingSections?.get(i) : undefined;
+    const headingHiddenCount = sectionInfo ? sectionInfo.hiddenCount : 0;
+    const isHeadingCollapsed = Boolean(
+      headingHiddenCount > 0 && collapsedSet?.has(i)
+    );
 
-    // 7. Unordered Bullet List: - , * , + , • (True Hanging Indent!)
-    const bulletMatch = line.match(READABLE_BULLET_LIST_LINE_REGEX);
-    if (bulletMatch) {
-      const indentLevel = Math.floor(bulletMatch[1].length / 2);
-      elements.push(
-        <div
-          key={key}
-          onDoubleClick={() => onDoubleClickLine?.(startLineNum)}
-          style={{ paddingLeft: `${indentLevel * 20}px` }}
-          className={`flex items-baseline gap-2.5 ${
-            readableTypography ? 'my-2' : 'my-1.5'
-          }`}
-        >
-          <span
-            style={{ color: palette.listMarker }}
-            className="shrink-0 select-none text-[0.95em] leading-none"
-          >
-            {indentLevel === 0 ? '•' : indentLevel === 1 ? '◦' : '▪'}
-          </span>
-          <div style={{ color: palette.text }} className="flex-1 min-w-0 break-words">
-            {renderRichInlineTokens(bulletMatch[2], palette, key, false, inlineCtx)}
-          </div>
-        </div>
-      );
-      i++;
-      continue;
-    }
-
-    // 8. Ordered List: 1. , 2) , 1、 (True Hanging Indent!)
-    const orderedMatch = line.match(ORDERED_LIST_LINE_REGEX);
-    if (orderedMatch) {
-      const indentLevel = Math.floor(orderedMatch[1].length / 2);
-      elements.push(
-        <div
-          key={key}
-          onDoubleClick={() => onDoubleClickLine?.(startLineNum)}
-          style={{ paddingLeft: `${indentLevel * 20}px` }}
-          className={`flex items-baseline gap-2.5 ${
-            readableTypography ? 'my-2' : 'my-1.5'
-          }`}
-        >
-          <span
-            style={{ color: palette.listMarker }}
-            className="shrink-0 select-none font-editorial-mono text-[0.9em] font-medium"
-          >
-            {orderedMatch[2]}
-          </span>
-          <div style={{ color: palette.text }} className="flex-1 min-w-0 break-words">
-            {renderRichInlineTokens(orderedMatch[4], palette, key, false, inlineCtx)}
-          </div>
-        </div>
-      );
-      i++;
-      continue;
-    }
-
-    // 9. Standard Paragraph Line
     elements.push(
-      <div
+      <MemoizedRichLineBlock
         key={key}
-        onDoubleClick={() => onDoubleClickLine?.(startLineNum)}
-        style={{ color: palette.text }}
-        className={`${readableTypography ? 'my-2 leading-[1.85]' : 'my-1'} break-words`}
-      >
-        {renderRichInlineTokens(line, palette, key, false, inlineCtx)}
-      </div>
+        line={line}
+        lineIdx={i}
+        palette={palette}
+        darkMode={darkMode}
+        readableTypography={readableTypography}
+        headingHiddenCount={headingHiddenCount}
+        isHeadingCollapsed={isHeadingCollapsed}
+        headingCollapseHintMode={headingCollapseHintMode}
+        docPath={docPath}
+        onToggleTaskLine={onToggleTaskLine}
+        onDoubleClickLine={onDoubleClickLine}
+        onToggleHeadingCollapse={onToggleHeadingCollapse}
+        onTagClick={onTagClick}
+        onImageClick={onImageClick}
+        onWikilinkClick={onWikilinkClick}
+      />
     );
     i++;
   }
