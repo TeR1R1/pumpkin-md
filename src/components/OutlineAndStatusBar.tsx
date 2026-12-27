@@ -391,7 +391,11 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
                 setDetailsExpanded(false);
               }
             }}
-            className={`fixed bottom-4 right-6 ${Z_CLASS.ambientOverlay} flex items-center text-xs font-editorial-mono tabular-nums transition-colors duration-150 select-none ${
+            className={`fixed bottom-4 right-6 ${Z_CLASS.ambientOverlay} flex items-center text-xs font-editorial-mono tabular-nums backdrop-blur-md rounded-full px-3 py-1 transition-colors duration-150 select-none ${
+              darkMode
+                ? 'bg-[#131314]/90 border border-white/[0.06]'
+                : 'bg-[#F8FAFD]/90 border border-black/[0.06]'
+            } ${
               focusMode
                 ? 'text-[var(--text-muted)]'
                 : darkMode
@@ -438,7 +442,7 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
                       data-testid="status-cursor-pos"
                       className="tabular-nums"
                     >
-                      <span className="inline-block min-w-[56px] text-right tabular-nums">
+                      <span className="inline-block tabular-nums">
                         行 {cursorLine}:{cursorCol}
                       </span>
                       {(visibleReadingTimeItem || visibleFontSizeItem) && (
@@ -451,7 +455,7 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
                       data-testid="status-reading-time"
                       className="tabular-nums"
                     >
-                      <span className="inline-block min-w-[54px] text-right tabular-nums">
+                      <span className="inline-block tabular-nums">
                         约 {readingTimeMinutes} 分钟
                       </span>
                       {visibleFontSizeItem && (
@@ -464,7 +468,7 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
                       data-testid="status-font-size"
                       className="tabular-nums"
                     >
-                      <span className="inline-block min-w-[30px] text-right tabular-nums">
+                      <span className="inline-block tabular-nums">
                         {fontSize}px
                       </span>
                     </SmoothHorizontalCollapse>
@@ -529,7 +533,7 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
                 >
                   <span
                     data-testid="status-word-count"
-                    className="inline-block min-w-[48px] text-right tabular-nums"
+                    className="inline-block tabular-nums"
                   >
                     {wordCount} 词
                   </span>
