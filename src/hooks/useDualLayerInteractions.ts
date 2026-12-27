@@ -1,9 +1,9 @@
-import React, { useEffect, useRef, useCallback, useMemo } from 'react';
+import React, { useEffect, useRef, useCallback, useMemo, useState } from 'react';
 
 import type { HistoryEntry } from '../types/editor';
 import { GEMINI_HUB_PATH, PAIR_MAP } from '../constants/themes';
 import { caretVisualStore } from '../stores/caretVisualStore';
-import { playKeySound } from '../utils/soundEngine';
+import { playKeySound } from '../utils/soundEngineLoader';
 import { writeDocCache } from '../utils/docCache';
 import {
   applyTextInsertToBackgroundTab,
@@ -15,11 +15,12 @@ import {
   isAutoPairCharEnabled,
   convertChinesePunctuationToEnglish,
   evaluateInlineMathExpression,
+  isCursorInCodeContext,
 } from '../utils/textHelpers';
 import {
-  isCursorInCodeContext,
-  parseDelimitedToMarkdownTable,
-} from '../utils/tableAdvancedHelpers';
+  getCachedTableAdvancedHelpers,
+  loadTableAdvancedHelpers,
+} from '../utils/tableAdvancedLoader';
 import {
   MAX_ASSET_FILE_BYTES,
   WorkspaceProviderError,
@@ -27,12 +28,11 @@ import {
   readWorkspaceJson,
   writeWorkspaceJson,
 } from '../workspace';
+import type { SlashCommandItem } from '../utils/slashCommands';
 import {
-  createSlashCommandItems,
-  filterSlashCommands,
-  resolveSlashCommandInsert,
-  type SlashCommandItem,
-} from '../utils/slashCommands';
+  getCachedSlashCommands,
+  loadSlashCommands,
+} from '../utils/slashCommandsLoader';
 import {
   filterWikilinkCandidates,
   getDocParentDir,
@@ -884,49 +884,78 @@ export function useDualLayerInteractions({
         performance.now() - plainTextPasteTimestampRef.current < 450;
       plainTextPasteTimestampRef.current = 0;
 
-      if (
+      const applyPlainOrSmartPaste = () => {
+        if (expSmartPaste && /^https?:\/\/\S+$/i.test(trimmed)) {
+          if (start !== end) {
+            const selected = val.slice(start, end);
+            const mdLink = `[${selected}](${trimmed})`;
+            const nextVal = val.slice(0, start) + mdLink + val.slice(end);
+            applyEditorEdit(nextVal, start + 1, start + 1 + selected.length, true);
+          } else {
+            let host = '链接';
+            try {
+              host = new URL(trimmed).hostname.replace(/^www\./, '');
+            } catch {
+              // fallback
+            }
+            const mdLink = `[${host}](${trimmed})`;
+            const nextVal = val.slice(0, start) + mdLink + val.slice(end);
+            const pos = start + mdLink.length;
+            applyEditorEdit(nextVal, pos, pos, true);
+          }
+          showToast('已转换为 Markdown 链接');
+          return;
+        }
+
+        const normalized =
+          expSmartPaste && /\n{3,}/.test(pasted)
+            ? pasted.replace(/\r\n/g, '\n').replace(/\n{3,}/g, '\n\n')
+            : pasted.replace(/\r\n/g, '\n');
+        const nextVal = val.slice(0, start) + normalized + val.slice(end);
+        const pos = start + normalized.length;
+        applyEditorEdit(nextVal, pos, pos, true);
+      };
+
+      const looksDelimitedTable =
         !isPlainTextPaste &&
-        !isCursorInCodeContext(val, start)
-      ) {
-        const mdTable = parseDelimitedToMarkdownTable(pasted);
-        if (mdTable) {
-          const nextVal = val.slice(0, start) + mdTable + val.slice(end);
-          const pos = start + mdTable.length;
-          applyEditorEdit(nextVal, pos, pos, true);
-          showToast('已智能转换为 Markdown 表格（Ctrl+Z 可撤销）');
+        /\r?\n/.test(pasted) &&
+        (pasted.includes('\t') || pasted.includes(',')) &&
+        !isCursorInCodeContext(val, start);
+
+      if (looksDelimitedTable) {
+        const cachedTableHelpers = getCachedTableAdvancedHelpers();
+        if (cachedTableHelpers) {
+          const mdTable = cachedTableHelpers.parseDelimitedToMarkdownTable(pasted);
+          if (mdTable) {
+            const nextVal = val.slice(0, start) + mdTable + val.slice(end);
+            const pos = start + mdTable.length;
+            applyEditorEdit(nextVal, pos, pos, true);
+            showToast('已智能转换为 Markdown 表格（Ctrl+Z 可撤销）');
+            return;
+          }
+        } else {
+          void loadTableAdvancedHelpers()
+            .then(({ parseDelimitedToMarkdownTable }) => {
+              if (textareaRef.current?.value !== val) return;
+              const mdTable = parseDelimitedToMarkdownTable(pasted);
+              if (mdTable) {
+                const nextVal = val.slice(0, start) + mdTable + val.slice(end);
+                const pos = start + mdTable.length;
+                applyEditorEdit(nextVal, pos, pos, true);
+                showToast('已智能转换为 Markdown 表格（Ctrl+Z 可撤销）');
+                return;
+              }
+              applyPlainOrSmartPaste();
+            })
+            .catch(() => {
+              if (textareaRef.current?.value !== val) return;
+              applyPlainOrSmartPaste();
+            });
           return;
         }
       }
 
-      if (expSmartPaste && /^https?:\/\/\S+$/i.test(trimmed)) {
-        if (start !== end) {
-          const selected = val.slice(start, end);
-          const mdLink = `[${selected}](${trimmed})`;
-          const nextVal = val.slice(0, start) + mdLink + val.slice(end);
-          applyEditorEdit(nextVal, start + 1, start + 1 + selected.length, true);
-        } else {
-          let host = '链接';
-          try {
-            host = new URL(trimmed).hostname.replace(/^www\./, '');
-          } catch {
-            // fallback
-          }
-          const mdLink = `[${host}](${trimmed})`;
-          const nextVal = val.slice(0, start) + mdLink + val.slice(end);
-          const pos = start + mdLink.length;
-          applyEditorEdit(nextVal, pos, pos, true);
-        }
-        showToast('已转换为 Markdown 链接');
-        return;
-      }
-
-      const normalized =
-        expSmartPaste && /\n{3,}/.test(pasted)
-          ? pasted.replace(/\r\n/g, '\n').replace(/\n{3,}/g, '\n\n')
-          : pasted.replace(/\r\n/g, '\n');
-      const nextVal = val.slice(0, start) + normalized + val.slice(end);
-      const pos = start + normalized.length;
-      applyEditorEdit(nextVal, pos, pos, true);
+      applyPlainOrSmartPaste();
     },
     [
       expSmartPaste,
@@ -1550,16 +1579,33 @@ export function useDualLayerInteractions({
     }
   };
 
-  // Slash Command Items for "/" Quick Insert Menu (grouped with live dynamic time/date evaluation)
+  // Slash Command Items for "/" Quick Insert Menu (loaded on demand when "/" menu opens)
+  const [slashMod, setSlashMod] = useState<typeof import('../utils/slashCommands') | null>(() =>
+    getCachedSlashCommands()
+  );
+
+  useEffect(() => {
+    if (!slashMenuState?.open || slashMod) return;
+    let cancelled = false;
+    void loadSlashCommands().then((mod) => {
+      if (!cancelled) {
+        setSlashMod(mod);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [slashMenuState?.open, slashMod]);
+
   const slashCommandItems = useMemo<SlashCommandItem[]>(
-    () => createSlashCommandItems(),
-    []
+    () => (slashMod ? slashMod.createSlashCommandItems() : []),
+    [slashMod]
   );
 
   const filteredSlashItems = useMemo(() => {
-    if (!slashMenuState?.open) return [];
-    return filterSlashCommands(slashCommandItems, slashMenuState.query);
-  }, [slashMenuState, slashCommandItems]);
+    if (!slashMenuState?.open || !slashMod) return [];
+    return slashMod.filterSlashCommands(slashCommandItems, slashMenuState.query);
+  }, [slashMenuState, slashCommandItems, slashMod]);
 
   const executeSlashCommand = useCallback(
     (item: SlashCommandItem) => {
@@ -1568,24 +1614,35 @@ export function useDualLayerInteractions({
       const val = currentDoc.content;
       const replaceStart = slashMenuState.triggerIndex;
       const replaceEnd = ta.selectionStart;
-      const { text: insertedText, cursorOffset } = resolveSlashCommandInsert(item);
-      const nextVal = val.slice(0, replaceStart) + insertedText + val.slice(replaceEnd);
-      const nextCursor = replaceStart + cursorOffset;
       const prevMenuPos = { x: slashMenuState.x, y: slashMenuState.y };
-      setSlashMenuState(null);
-      applyEditorEdit(nextVal, nextCursor, nextCursor, true);
-      if (item.id === 'wikilink') {
-        setWikilinkMenuState({
-          open: true,
-          x: prevMenuPos.x,
-          y: prevMenuPos.y,
-          triggerIndex: replaceStart,
-          query: '',
-          selectedIndex: 0,
-        });
+      const applyResolved = (mod: typeof import('../utils/slashCommands')) => {
+        const { text: insertedText, cursorOffset } = mod.resolveSlashCommandInsert(item);
+        const nextVal = val.slice(0, replaceStart) + insertedText + val.slice(replaceEnd);
+        const nextCursor = replaceStart + cursorOffset;
+        setSlashMenuState(null);
+        applyEditorEdit(nextVal, nextCursor, nextCursor, true);
+        if (item.id === 'wikilink') {
+          setWikilinkMenuState({
+            open: true,
+            x: prevMenuPos.x,
+            y: prevMenuPos.y,
+            triggerIndex: replaceStart,
+            query: '',
+            selectedIndex: 0,
+          });
+        }
+      };
+      const cached = slashMod ?? getCachedSlashCommands();
+      if (cached) {
+        applyResolved(cached);
+        return;
       }
+      void loadSlashCommands().then((mod) => {
+        if (textareaRef.current?.value !== val) return;
+        applyResolved(mod);
+      });
     },
-    [currentDoc, slashMenuState, applyEditorEdit, setSlashMenuState, setWikilinkMenuState]
+    [currentDoc, slashMenuState, slashMod, applyEditorEdit, setSlashMenuState, setWikilinkMenuState]
   );
 
   const filteredWikilinkItems = useMemo<WikilinkCandidate[]>(() => {

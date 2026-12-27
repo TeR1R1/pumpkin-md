@@ -3,23 +3,18 @@ import { getErrorName } from '../utils/errorHelpers';
 import {
   DEFAULT_SERVER_WORKSPACE_ID,
   FsaDirectoryHandle,
-  LocalFsWorkspaceProvider,
-  LocalIdbWorkspaceProvider,
   SERVER_WORKSPACE_DESCRIPTOR,
   ServerWorkspaceProvider,
   WorkspaceDescriptor,
   WorkspaceProvider,
   clearWorkspaceSessionStorage,
-  createVirtualWorkspaceFromFileList,
   deleteFsDirectoryHandle,
   deleteVirtualWorkspaceRecord,
   getFsDirectoryHandle,
   getSavedActiveWorkspaceId,
   getVirtualWorkspaceRecord,
   isFileSystemAccessSupported,
-  queryDirectoryReadWritePermission,
   readWorkspaceJson,
-  requestDirectoryReadWritePermission,
   saveActiveWorkspaceId,
   saveFsDirectoryHandle,
   saveRecentWorkspaces,
@@ -27,6 +22,32 @@ import {
   triggerBlobDownload,
   upsertRecentWorkspace,
 } from '../workspace';
+
+let localFsProviderPromise: Promise<typeof import('../workspace/localFsWorkspaceProvider')> | null =
+  null;
+let localIdbProviderPromise: Promise<
+  typeof import('../workspace/localIdbWorkspaceProvider')
+> | null = null;
+
+function loadLocalFsProvider() {
+  if (!localFsProviderPromise) {
+    localFsProviderPromise = import('../workspace/localFsWorkspaceProvider').catch((err) => {
+      localFsProviderPromise = null;
+      throw err;
+    });
+  }
+  return localFsProviderPromise;
+}
+
+function loadLocalIdbProvider() {
+  if (!localIdbProviderPromise) {
+    localIdbProviderPromise = import('../workspace/localIdbWorkspaceProvider').catch((err) => {
+      localIdbProviderPromise = null;
+      throw err;
+    });
+  }
+  return localIdbProviderPromise;
+}
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
 import type { FlushDirtyResult } from './useWorkspaceSync';
 
@@ -222,6 +243,8 @@ export function useWorkspaceProviders({
       if (savedId.startsWith('local-fs:')) {
         const stored = await getFsDirectoryHandle(savedId);
         if (stored && stored.handle) {
+          const { LocalFsWorkspaceProvider, queryDirectoryReadWritePermission } =
+            await loadLocalFsProvider();
           const perm = await queryDirectoryReadWritePermission(stored.handle);
           const provider = new LocalFsWorkspaceProvider(stored.handle, stored.id);
           if (perm === 'granted') {
@@ -242,6 +265,7 @@ export function useWorkspaceProviders({
       if (savedId.startsWith('local-idb:')) {
         const stored = await getVirtualWorkspaceRecord(savedId);
         if (stored) {
+          const { LocalIdbWorkspaceProvider } = await loadLocalIdbProvider();
           const provider = new LocalIdbWorkspaceProvider(stored);
           await mountWorkspaceProvider(provider, { skipFlush: true });
           return;
@@ -278,6 +302,7 @@ export function useWorkspaceProviders({
       const existing = recentWorkspaces.find(
         (w) => w.kind === 'local-fs' && w.name === handle.name
       );
+      const { LocalFsWorkspaceProvider } = await loadLocalFsProvider();
       const provider = new LocalFsWorkspaceProvider(handle, existing?.id);
       await saveFsDirectoryHandle({
         id: provider.descriptor.id,
@@ -299,6 +324,8 @@ export function useWorkspaceProviders({
     async (files: FileList | null) => {
       if (!files || files.length === 0) return false;
       try {
+        const { LocalIdbWorkspaceProvider, createVirtualWorkspaceFromFileList } =
+          await loadLocalIdbProvider();
         const record = await createVirtualWorkspaceFromFileList(files);
         const fileCount = Object.keys(record.files).length;
         if (fileCount === 0) {
@@ -332,6 +359,11 @@ export function useWorkspaceProviders({
           showToast('未找到该本地目录句柄，请重新打开本地文件夹');
           return false;
         }
+        const {
+          LocalFsWorkspaceProvider,
+          queryDirectoryReadWritePermission,
+          requestDirectoryReadWritePermission,
+        } = await loadLocalFsProvider();
         let perm = await queryDirectoryReadWritePermission(stored.handle);
         if (perm !== 'granted') {
           perm = await requestDirectoryReadWritePermission(stored.handle);
@@ -352,6 +384,7 @@ export function useWorkspaceProviders({
           showToast('未找到该兼容模式工作区数据');
           return false;
         }
+        const { LocalIdbWorkspaceProvider } = await loadLocalIdbProvider();
         const provider = new LocalIdbWorkspaceProvider(stored);
         return mountWorkspaceProvider(provider, {
           toastMessage: `已切换至「${provider.descriptor.name}」（兼容模式）`,
@@ -365,6 +398,8 @@ export function useWorkspaceProviders({
 
   const resumePendingLocalWorkspace = useCallback(async () => {
     if (!pendingPermissionWorkspace) return false;
+    const { LocalFsWorkspaceProvider, requestDirectoryReadWritePermission } =
+      await loadLocalFsProvider();
     const perm = await requestDirectoryReadWritePermission(pendingPermissionWorkspace.handle);
     if (perm !== 'granted') {
       showToast('本地目录读写权限未授予');

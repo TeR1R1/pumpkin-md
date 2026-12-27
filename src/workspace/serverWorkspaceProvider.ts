@@ -12,7 +12,7 @@ import {
   getMimeTypeForImageExtension,
   normalizeVirtualPath,
 } from './types';
-import { buildWorkspaceZipBlob } from './zipExport';
+import { loadZipExport } from './zipExportLoader';
 
 async function toBase64Payload(data: Blob | Uint8Array): Promise<string> {
   const bytes =
@@ -320,6 +320,7 @@ export class ServerWorkspaceProvider implements WorkspaceProvider {
   }
 
   async exportArchive(targetPath?: string): Promise<{ blob: Blob; filename: string }> {
+    const { buildWorkspaceZipBlob } = await loadZipExport();
     const { blob, filename } = await buildWorkspaceZipBlob(this, targetPath);
     return { blob, filename };
   }

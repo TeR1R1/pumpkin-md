@@ -9,7 +9,7 @@ import {
   KeySoundProfileId,
   StatusBarMode,
 } from '../../../types/editor';
-import { playKeySound, resetKeySoundTimer } from '../../../utils/soundEngine';
+import { playKeySound, resetKeySoundTimer } from '../../../utils/soundEngineLoader';
 import {
   AUTO_PAIR_ITEMS,
   DEFAULT_AUTO_PAIR_RULES,

@@ -151,8 +151,8 @@ describe('surface tokens (non-glassmorphic)', () => {
     assert.match(maxSettingsSrc, /bg-\[var\(--surface-base\)\]/);
     assert.match(maxSettingsSrc, /bg-\[var\(--surface-input(?:-subtle)?\)\]/);
 
-    const dualEditorSrc = readSrc('src/components/DualLayerEditorView.tsx');
-    const splitAsideMatch = dualEditorSrc.match(
+    const splitSidebarSrc = readSrc('src/components/SplitReferenceSidebar.tsx');
+    const splitAsideMatch = splitSidebarSrc.match(
       /data-testid="split-sidebar"[\s\S]*?data-testid="split-resize-handle"/
     );
     assert.ok(splitAsideMatch, 'Could not locate SplitReferenceSidebar markup');

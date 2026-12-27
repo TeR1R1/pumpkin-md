@@ -1,7 +1,7 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import type { ColorPresetId } from '../types/editor';
 import { useMotionConfig } from '../contexts/MotionConfigContext';
-import { playPrismCompleteChime } from '../utils/soundEngine';
+import { playPrismCompleteChime } from '../utils/soundEngineLoader';
 import {
   computeSessionWordDelta,
   formatCountdown,

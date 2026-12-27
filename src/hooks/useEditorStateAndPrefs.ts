@@ -55,7 +55,7 @@ import type { LightboxImageState } from '../components/RichMediaBlocks';
 import { GEMINI_HUB_PATH } from '../constants/themes';
 import { buildMotionTokens, buildPageTransitionVariants, getActivePalette } from '../theme';
 import { runThemeTransition, type ThemeTransitionOrigin } from '../utils/themeTransition';
-import { playKeySound } from '../utils/soundEngine';
+import { playKeySound } from '../utils/soundEngineLoader';
 import { DEFAULT_CN_PUNCT_RULES, DEFAULT_AUTO_PAIR_RULES } from '../utils/textHelpers';
 import { normalizeWordGoalTarget } from '../utils/focusAndGoalHelpers';
 import {

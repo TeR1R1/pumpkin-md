@@ -11,10 +11,8 @@ import {
   GEMINI_HUB_PATH,
   AGENT_PERSONAS,
 } from '../constants/themes';
-import {
-  renderSemanticHighlightedDocument,
-  renderRichLiveMarkdown,
-} from '../utils/markdownRenderer';
+import { renderSemanticHighlightedDocument } from '../utils/markdownRenderer';
+import { renderRichLiveMarkdown } from '../utils/readableMarkdownRenderer';
 import { DualLayerCanvas } from './DualLayerCanvas';
 import type { GeminiHubSlice } from '../hooks/useAppSlices';
 import { getSurfaceClass } from '../theme';

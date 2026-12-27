@@ -397,11 +397,11 @@ test('renderRichLiveMarkdown renders memoized block/line elements accurately and
   assert.equal(SPLIT_SIDEBAR_VIRTUAL_THRESHOLD, 100);
   assert.equal(SPLIT_SIDEBAR_VIRTUAL_OVERSCAN, 24);
 
-  const dualLayerSrc = readFileSync(
-    resolve(process.cwd(), 'src/components/DualLayerEditorView.tsx'),
+  const splitSidebarSrc = readFileSync(
+    resolve(process.cwd(), 'src/components/SplitReferenceSidebar.tsx'),
     'utf-8'
   );
-  assert.match(dualLayerSrc, /useDeferredValue\(refLines\)/);
-  assert.match(dualLayerSrc, /useDeferredValue\(refBlockMeta\)/);
-  assert.match(dualLayerSrc, /useDeferredValue\(refDocContent\)/);
+  assert.match(splitSidebarSrc, /useDeferredValue\(refLines\)/);
+  assert.match(splitSidebarSrc, /useDeferredValue\(refBlockMeta\)/);
+  assert.match(splitSidebarSrc, /useDeferredValue\(refDocContent\)/);
 });

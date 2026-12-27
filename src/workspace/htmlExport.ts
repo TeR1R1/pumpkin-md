@@ -40,7 +40,7 @@ import {
 import { getActivePalette, LIGHT_PALETTES } from '../theme/palettes';
 import { FONT_STYLE_PRESETS } from '../theme/fonts';
 import { renderKatexFormula, type KatexRenderResult } from '../utils/katexLoader';
-import { triggerBlobDownload } from './zipExport';
+import { triggerBlobDownload } from './zipExportLoader';
 
 export interface StandaloneHtmlExportOptions {
   title: string;
