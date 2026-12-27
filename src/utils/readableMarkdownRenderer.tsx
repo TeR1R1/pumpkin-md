@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Check,
   ChevronRight,
+  CornerUpLeft,
   Info,
   Lightbulb,
   Link2,
@@ -51,13 +52,22 @@ import {
   SafeImagePreview,
   type LightboxImageState,
 } from '../components/RichMediaBlocks';
+import { FrontmatterCollapsibleCard } from '../components/FrontmatterCollapsibleCard';
+import {
+  parseYamlFrontmatterBlock,
+  parseFootnotesIndex,
+  type YamlFrontmatterBlock,
+  type FootnotesIndex,
+} from './frontmatterAndFootnoteHelpers';
 
 export interface RichInlineContext {
   darkMode?: boolean;
   docPath?: string;
+  footnotesIndex?: FootnotesIndex;
   onTagClick?: (tag: string) => void;
   onImageClick?: (img: LightboxImageState) => void;
   onWikilinkClick?: (target: string) => void;
+  onFootnoteRefClick?: (id: string, anchorId: string) => void;
 }
 
 export interface RichMarkdownRenderOptions {
@@ -65,10 +75,14 @@ export interface RichMarkdownRenderOptions {
   collapsedHeadingLines?: Set<number>;
   headingSections?: Map<number, HeadingSectionRange>;
   headingCollapseHintMode?: HeadingCollapseHintMode;
+  frontmatter?: YamlFrontmatterBlock | null;
+  footnotesIndex?: FootnotesIndex;
   onToggleHeadingCollapse?: (lineIdx: number) => void;
   onTagClick?: (tag: string) => void;
   onImageClick?: (img: LightboxImageState) => void;
   onWikilinkClick?: (target: string) => void;
+  onFootnoteRefClick?: (id: string, anchorId: string) => void;
+  onFootnoteBackClick?: (id: string) => void;
 }
 
 function renderCalloutIcon(type: CalloutType, color: string) {
@@ -300,6 +314,31 @@ export function renderRichInlineTokens(
           <span key={k} className="italic" style={{ color: palette.quote }}>
             {renderRichInlineTokens(itInner, palette, `${k}-it`, true, inlineCtx)}
           </span>
+        );
+        break;
+      }
+      case 'footnoteRef': {
+        const fnId = token.footnoteId || full.slice(2, -1);
+        const displayNum = inlineCtx?.footnotesIndex?.refOrderMap.get(fnId);
+        const anchorId = `fnref-${keyPrefix}-${idx}`;
+        const hasDef = Boolean(inlineCtx?.footnotesIndex?.definitions.has(fnId));
+        parts.push(
+          <sup key={k} className="inline-flex align-super ml-0.5 leading-none">
+            <button
+              type="button"
+              data-footnote-ref-id={fnId}
+              data-footnote-ref-anchor={anchorId}
+              aria-label={`脚注 ${displayNum ?? fnId}`}
+              title={hasDef ? `脚注 [${displayNum ?? fnId}] (悬停预览，点击跳转)` : `未定义脚注 [^${fnId}]`}
+              onClick={(e) => {
+                e.stopPropagation();
+                inlineCtx?.onFootnoteRefClick?.(fnId, anchorId);
+              }}
+              className="inline-flex items-center justify-center min-w-[1.35em] px-1.5 py-[1px] rounded-full text-[0.72em] leading-tight font-editorial-mono font-medium tabular-nums transition-colors cursor-pointer bg-[var(--accent-primary-soft)] hover:bg-[var(--accent-primary-soft-hover)] text-[var(--accent-primary)]"
+            >
+              {displayNum ?? fnId}
+            </button>
+          </sup>
         );
         break;
       }
@@ -568,10 +607,12 @@ interface RichTableBlockProps {
   darkMode: boolean;
   tableVisualStyle: TableVisualStyleId;
   docPath?: string;
+  footnotesIndex?: FootnotesIndex;
   onDoubleClickLine?: (lineNumber: number) => void;
   onTagClick?: (tag: string) => void;
   onImageClick?: (img: LightboxImageState) => void;
   onWikilinkClick?: (target: string) => void;
+  onFootnoteRefClick?: (id: string, anchorId: string) => void;
 }
 
 const MemoizedRichTableBlock = React.memo(
@@ -583,10 +624,12 @@ const MemoizedRichTableBlock = React.memo(
     darkMode,
     tableVisualStyle,
     docPath,
+    footnotesIndex,
     onDoubleClickLine,
     onTagClick,
     onImageClick,
     onWikilinkClick,
+    onFootnoteRefClick,
   }: RichTableBlockProps) {
     let colAligns: TableColumnAlign[] = [];
     const rows: string[][] = [];
@@ -607,9 +650,11 @@ const MemoizedRichTableBlock = React.memo(
     const inlineCtx: RichInlineContext = {
       darkMode,
       docPath,
+      footnotesIndex,
       onTagClick,
       onImageClick,
       onWikilinkClick,
+      onFootnoteRefClick,
     };
     const headerRow = rows[0];
     const bodyRows = rows.slice(1);
@@ -715,10 +760,12 @@ const MemoizedRichTableBlock = React.memo(
     prev.darkMode === next.darkMode &&
     prev.tableVisualStyle === next.tableVisualStyle &&
     prev.docPath === next.docPath &&
+    prev.footnotesIndex === next.footnotesIndex &&
     prev.onDoubleClickLine === next.onDoubleClickLine &&
     prev.onTagClick === next.onTagClick &&
     prev.onImageClick === next.onImageClick &&
     prev.onWikilinkClick === next.onWikilinkClick &&
+    prev.onFootnoteRefClick === next.onFootnoteRefClick &&
     areStringArraysEqual(prev.tableLines, next.tableLines)
 );
 
@@ -731,10 +778,12 @@ interface RichQuoteOrCalloutBlockProps {
   quoteBlockStyle: QuoteBlockStyleId;
   readableTypography: boolean;
   docPath?: string;
+  footnotesIndex?: FootnotesIndex;
   onDoubleClickLine?: (lineNumber: number) => void;
   onTagClick?: (tag: string) => void;
   onImageClick?: (img: LightboxImageState) => void;
   onWikilinkClick?: (target: string) => void;
+  onFootnoteRefClick?: (id: string, anchorId: string) => void;
 }
 
 const MemoizedRichQuoteOrCalloutBlock = React.memo(
@@ -747,17 +796,21 @@ const MemoizedRichQuoteOrCalloutBlock = React.memo(
     quoteBlockStyle,
     readableTypography,
     docPath,
+    footnotesIndex,
     onDoubleClickLine,
     onTagClick,
     onImageClick,
     onWikilinkClick,
+    onFootnoteRefClick,
   }: RichQuoteOrCalloutBlockProps) {
     const inlineCtx: RichInlineContext = {
       darkMode,
       docPath,
+      footnotesIndex,
       onTagClick,
       onImageClick,
       onWikilinkClick,
+      onFootnoteRefClick,
     };
     const calloutHeader = quoteTexts.length > 0 ? parseCalloutHeaderText(quoteTexts[0]) : null;
     if (calloutHeader) {
@@ -857,10 +910,12 @@ const MemoizedRichQuoteOrCalloutBlock = React.memo(
     prev.quoteBlockStyle === next.quoteBlockStyle &&
     prev.readableTypography === next.readableTypography &&
     prev.docPath === next.docPath &&
+    prev.footnotesIndex === next.footnotesIndex &&
     prev.onDoubleClickLine === next.onDoubleClickLine &&
     prev.onTagClick === next.onTagClick &&
     prev.onImageClick === next.onImageClick &&
     prev.onWikilinkClick === next.onWikilinkClick &&
+    prev.onFootnoteRefClick === next.onFootnoteRefClick &&
     prev.quoteLineNums[0] === next.quoteLineNums[0] &&
     areStringArraysEqual(prev.quoteTexts, next.quoteTexts)
 );
@@ -875,12 +930,14 @@ interface RichLineBlockProps {
   isHeadingCollapsed: boolean;
   headingCollapseHintMode: HeadingCollapseHintMode;
   docPath?: string;
+  footnotesIndex?: FootnotesIndex;
   onToggleTaskLine?: (lineIdx: number) => void;
   onDoubleClickLine?: (lineNumber: number) => void;
   onToggleHeadingCollapse?: (lineIdx: number) => void;
   onTagClick?: (tag: string) => void;
   onImageClick?: (img: LightboxImageState) => void;
   onWikilinkClick?: (target: string) => void;
+  onFootnoteRefClick?: (id: string, anchorId: string) => void;
 }
 
 const MemoizedRichLineBlock = React.memo(
@@ -894,12 +951,14 @@ const MemoizedRichLineBlock = React.memo(
     isHeadingCollapsed,
     headingCollapseHintMode,
     docPath,
+    footnotesIndex,
     onToggleTaskLine,
     onDoubleClickLine,
     onToggleHeadingCollapse,
     onTagClick,
     onImageClick,
     onWikilinkClick,
+    onFootnoteRefClick,
   }: RichLineBlockProps) {
     const startLineNum = lineIdx + 1;
     const key = `rmd-${lineIdx}`;
@@ -914,9 +973,11 @@ const MemoizedRichLineBlock = React.memo(
     const inlineCtx: RichInlineContext = {
       darkMode,
       docPath,
+      footnotesIndex,
       onTagClick,
       onImageClick,
       onWikilinkClick,
+      onFootnoteRefClick,
     };
 
     // Single-line block math $$expr$$
@@ -1172,12 +1233,14 @@ const MemoizedRichLineBlock = React.memo(
     prev.isHeadingCollapsed === next.isHeadingCollapsed &&
     prev.headingCollapseHintMode === next.headingCollapseHintMode &&
     prev.docPath === next.docPath &&
+    prev.footnotesIndex === next.footnotesIndex &&
     prev.onToggleTaskLine === next.onToggleTaskLine &&
     prev.onDoubleClickLine === next.onDoubleClickLine &&
     prev.onToggleHeadingCollapse === next.onToggleHeadingCollapse &&
     prev.onTagClick === next.onTagClick &&
     prev.onImageClick === next.onImageClick &&
-    prev.onWikilinkClick === next.onWikilinkClick
+    prev.onWikilinkClick === next.onWikilinkClick &&
+    prev.onFootnoteRefClick === next.onFootnoteRefClick
 );
 
 export function renderRichLiveMarkdown(
@@ -1217,6 +1280,17 @@ export function renderRichLiveMarkdown(
   const onTagClick = options?.onTagClick;
   const onImageClick = options?.onImageClick;
   const onWikilinkClick = options?.onWikilinkClick;
+  const onFootnoteRefClick = options?.onFootnoteRefClick;
+  const onFootnoteBackClick = options?.onFootnoteBackClick;
+
+  const frontmatter =
+    options?.frontmatter !== undefined
+      ? options.frontmatter
+      : parseYamlFrontmatterBlock(lines);
+  const frontmatterEndLine = frontmatter ? frontmatter.endLineIdx : -1;
+  const footnotesIndex =
+    options?.footnotesIndex ??
+    parseFootnotesIndex(lines, undefined, undefined, frontmatterEndLine);
 
   if (vStart > 0 && topSpacerHeightPx > 0) {
     elements.push(
@@ -1231,8 +1305,27 @@ export function renderRichLiveMarkdown(
 
   let i = vStart;
 
+  // Leading YAML Frontmatter Collapsible Capsule (intercepted before HR_LINE_REGEX)
+  if (frontmatter) {
+    if (vStart === 0) {
+      elements.push(
+        <FrontmatterCollapsibleCard
+          key="rmd-frontmatter"
+          frontmatter={frontmatter}
+          darkMode={darkMode}
+          palette={palette}
+          onTagClick={onTagClick}
+          onDoubleClickLine={onDoubleClickLine}
+        />
+      );
+    }
+    if (i <= frontmatterEndLine) {
+      i = frontmatterEndLine + 1;
+    }
+  }
+
   while (i <= vEnd) {
-    if (hiddenLineSet?.has(i)) {
+    if (hiddenLineSet?.has(i) || footnotesIndex.defLineSet.has(i)) {
       i++;
       continue;
     }
@@ -1329,10 +1422,12 @@ export function renderRichLiveMarkdown(
             darkMode={darkMode}
             tableVisualStyle={tableVisualStyle}
             docPath={docPath}
+            footnotesIndex={footnotesIndex}
             onDoubleClickLine={onDoubleClickLine}
             onTagClick={onTagClick}
             onImageClick={onImageClick}
             onWikilinkClick={onWikilinkClick}
+            onFootnoteRefClick={onFootnoteRefClick}
           />
         );
         i = scanIdx;
@@ -1364,10 +1459,12 @@ export function renderRichLiveMarkdown(
           quoteBlockStyle={quoteBlockStyle}
           readableTypography={readableTypography}
           docPath={docPath}
+          footnotesIndex={footnotesIndex}
           onDoubleClickLine={onDoubleClickLine}
           onTagClick={onTagClick}
           onImageClick={onImageClick}
           onWikilinkClick={onWikilinkClick}
+          onFootnoteRefClick={onFootnoteRefClick}
         />
       );
       continue;
@@ -1392,15 +1489,97 @@ export function renderRichLiveMarkdown(
         isHeadingCollapsed={isHeadingCollapsed}
         headingCollapseHintMode={headingCollapseHintMode}
         docPath={docPath}
+        footnotesIndex={footnotesIndex}
         onToggleTaskLine={onToggleTaskLine}
         onDoubleClickLine={onDoubleClickLine}
         onToggleHeadingCollapse={onToggleHeadingCollapse}
         onTagClick={onTagClick}
         onImageClick={onImageClick}
         onWikilinkClick={onWikilinkClick}
+        onFootnoteRefClick={onFootnoteRefClick}
       />
     );
     i++;
+  }
+
+  // Unified Bottom Footnotes Section (rendered when bottom of document is in viewport)
+  if (vEnd >= totalLines - 1 && footnotesIndex.definitions.size > 0) {
+    const definedFootnotes = footnotesIndex.orderedIds
+      .map((id) => footnotesIndex.definitions.get(id))
+      .filter((d): d is NonNullable<typeof d> => Boolean(d));
+
+    if (definedFootnotes.length > 0) {
+      const fnInlineCtx: RichInlineContext = {
+        darkMode,
+        docPath,
+        footnotesIndex,
+        onTagClick,
+        onImageClick,
+        onWikilinkClick,
+        onFootnoteRefClick,
+      };
+      elements.push(
+        <section
+          key="rmd-footnotes-section"
+          data-footnotes-section="true"
+          aria-label="脚注列表"
+          className="mt-10 pt-5 border-t border-[var(--border-subtle)]"
+        >
+          <div className="mb-3 flex items-center gap-2 text-[12px] font-medium text-[var(--text-muted)] select-none">
+            <span>脚注</span>
+            <span className="px-1.5 py-0.5 rounded-full text-[11px] font-editorial-mono tabular-nums bg-[var(--surface-control)]">
+              {definedFootnotes.length}
+            </span>
+          </div>
+          <ol className="space-y-2.5 list-none m-0 p-0">
+            {definedFootnotes.map((def) => {
+              const hasRefs = (footnotesIndex.refOccurrences.get(def.id)?.length ?? 0) > 0;
+              return (
+                <li
+                  key={`rmd-fndef-${def.id}`}
+                  data-footnote-def-id={def.id}
+                  onDoubleClick={() => onDoubleClickLine?.(def.startLineIdx + 1)}
+                  className="flex items-baseline gap-2.5 px-2.5 py-1.5 -mx-2.5 rounded-xl text-[0.92em] leading-[1.7] transition-colors"
+                >
+                  <span className="inline-flex items-center justify-center min-w-[1.6em] px-1.5 py-0.5 rounded-full text-[11px] font-editorial-mono font-medium tabular-nums shrink-0 bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] select-none">
+                    {def.displayNumber}
+                  </span>
+                  <div
+                    style={{ color: palette.text }}
+                    className="flex-1 min-w-0 break-words"
+                  >
+                    {def.content
+                      ? renderRichInlineTokens(
+                          def.content,
+                          palette,
+                          `rmd-fndef-${def.id}`,
+                          true,
+                          fnInlineCtx
+                        )
+                      : null}
+                    {hasRefs && (
+                      <button
+                        type="button"
+                        data-footnote-back-id={def.id}
+                        title={`返回正文引用 [^${def.id}]`}
+                        aria-label={`返回脚注 ${def.displayNumber} 引用处`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onFootnoteBackClick?.(def.id);
+                        }}
+                        className="inline-flex items-center justify-center ml-2 px-1.5 py-0.5 rounded-full text-[11px] align-baseline bg-[var(--surface-control)] hover:bg-[var(--accent-primary-soft)] text-[var(--text-muted)] hover:text-[var(--accent-primary)] transition-colors cursor-pointer"
+                      >
+                        <CornerUpLeft className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+        </section>
+      );
+    }
   }
 
   if (vEnd < totalLines - 1 && bottomSpacerHeightPx > 0) {

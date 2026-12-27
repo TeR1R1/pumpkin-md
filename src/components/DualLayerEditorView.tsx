@@ -14,6 +14,7 @@ import { GEMINI_HUB_PATH } from '../constants/themes';
 import {
   renderSemanticHighlightedDocument,
   renderRichLiveMarkdown,
+  renderRichInlineTokens,
   computeDocumentBlockMeta,
 } from '../utils/markdownRenderer';
 import { DualLayerCanvas } from './DualLayerCanvas';
@@ -22,6 +23,10 @@ import {
   WikilinkPreviewCard,
   type WikilinkPreviewCardState,
 } from './WikilinkPreviewCard';
+import {
+  FootnotePreviewCard,
+  type FootnotePreviewCardState,
+} from './FootnotePreviewCard';
 import { extractLineRichPreviewItems } from '../utils/richBlockHelpers';
 import { getDocDisplayTitle, resolveWikilinkPath } from '../utils/wikilinkHelpers';
 import { buildWikilinkPreviewSummary } from '../utils/wikilinkPreviewHelpers';
@@ -35,6 +40,13 @@ import type {
   SplitRefSlice,
   DocLoadingSlice,
 } from '../hooks/useAppSlices';
+
+function escapeCssAttrValue(value: string): string {
+  if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
+    return CSS.escape(value);
+  }
+  return value.replace(/["\\]/g, '\\$&');
+}
 
 function collectFollowingElementSiblings(anchorEl: HTMLElement, stopAt: HTMLElement): HTMLElement[] {
   const result: HTMLElement[] = [];
@@ -1218,6 +1230,399 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     };
   }, [clearPreviewTimers]);
 
+  // Footnote Hover Preview & Bidirectional Smooth Jump + 1.1s Pulse Feedback
+  const [footnotePreviewState, setFootnotePreviewState] =
+    useState<FootnotePreviewCardState | null>(null);
+  const fnOpenTimerRef = useRef<number | null>(null);
+  const fnCloseTimerRef = useRef<number | null>(null);
+  const fnAnchorElRef = useRef<HTMLElement | null>(null);
+  const fnPointerOverCardRef = useRef<boolean>(false);
+  const lastFootnoteAnchorByIdRef = useRef<Map<string, string>>(new Map());
+  const fnPulseTimerRef = useRef<number | null>(null);
+  const fnPulsedElRef = useRef<HTMLElement | null>(null);
+
+  const clearFootnotePreviewTimers = useCallback(() => {
+    if (fnOpenTimerRef.current !== null) {
+      window.clearTimeout(fnOpenTimerRef.current);
+      fnOpenTimerRef.current = null;
+    }
+    if (fnCloseTimerRef.current !== null) {
+      window.clearTimeout(fnCloseTimerRef.current);
+      fnCloseTimerRef.current = null;
+    }
+  }, []);
+
+  const dismissFootnotePreview = useCallback(() => {
+    clearFootnotePreviewTimers();
+    fnAnchorElRef.current = null;
+    fnPointerOverCardRef.current = false;
+    setFootnotePreviewState(null);
+  }, [clearFootnotePreviewTimers]);
+
+  const scheduleFootnotePreviewClose = useCallback(() => {
+    if (fnOpenTimerRef.current !== null) {
+      window.clearTimeout(fnOpenTimerRef.current);
+      fnOpenTimerRef.current = null;
+    }
+    if (fnCloseTimerRef.current !== null) return;
+    fnCloseTimerRef.current = window.setTimeout(() => {
+      fnCloseTimerRef.current = null;
+      if (!fnPointerOverCardRef.current) {
+        fnAnchorElRef.current = null;
+        setFootnotePreviewState(null);
+      }
+    }, 180);
+  }, []);
+
+  const triggerFootnoteTargetPulse = useCallback((el: HTMLElement | null) => {
+    if (!el || !el.isConnected) return;
+    if (fnPulseTimerRef.current !== null) {
+      window.clearTimeout(fnPulseTimerRef.current);
+      fnPulseTimerRef.current = null;
+    }
+    if (fnPulsedElRef.current && fnPulsedElRef.current !== el) {
+      fnPulsedElRef.current.classList.remove('md-footnote-target-pulse');
+    }
+    el.classList.remove('md-footnote-target-pulse');
+    void el.offsetWidth;
+    el.classList.add('md-footnote-target-pulse');
+    fnPulsedElRef.current = el;
+    fnPulseTimerRef.current = window.setTimeout(() => {
+      el.classList.remove('md-footnote-target-pulse');
+      if (fnPulsedElRef.current === el) {
+        fnPulsedElRef.current = null;
+      }
+      fnPulseTimerRef.current = null;
+    }, 1150);
+  }, []);
+
+  const showFootnotePreviewForAnchor = useCallback(
+    (fnId: string, anchorEl: HTMLElement) => {
+      if (!anchorEl.isConnected) return;
+      const rect = anchorEl.getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) return;
+
+      const fnIndex = docBlockMeta.footnotesIndex;
+      const definition = fnIndex.definitions.get(fnId) || null;
+      const displayNumber = fnIndex.refOrderMap.get(fnId) ?? definition?.displayNumber ?? null;
+
+      setFootnotePreviewState({
+        id: fnId,
+        displayNumber,
+        definition,
+        anchorRect: {
+          left: rect.left,
+          top: rect.top,
+          right: rect.right,
+          bottom: rect.bottom,
+          width: rect.width,
+          height: rect.height,
+        },
+        sourceMode: readableMdMode ? 'readable' : 'editor',
+      });
+    },
+    [docBlockMeta.footnotesIndex, readableMdMode]
+  );
+
+  const handleFootnoteDelegatedMouseOver = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>) => {
+      const targetEl = e.target as HTMLElement | null;
+      const anchorEl = targetEl?.closest?.('[data-footnote-ref-id]') as HTMLElement | null;
+      if (!anchorEl) return;
+      const fnId = anchorEl.getAttribute('data-footnote-ref-id')?.trim();
+      if (!fnId) return;
+
+      if (fnCloseTimerRef.current !== null) {
+        window.clearTimeout(fnCloseTimerRef.current);
+        fnCloseTimerRef.current = null;
+      }
+
+      if (fnAnchorElRef.current === anchorEl) return;
+      fnAnchorElRef.current = anchorEl;
+
+      if (fnOpenTimerRef.current !== null) {
+        window.clearTimeout(fnOpenTimerRef.current);
+      }
+      fnOpenTimerRef.current = window.setTimeout(() => {
+        fnOpenTimerRef.current = null;
+        if (fnAnchorElRef.current === anchorEl && anchorEl.isConnected) {
+          showFootnotePreviewForAnchor(fnId, anchorEl);
+        }
+      }, 200);
+    },
+    [showFootnotePreviewForAnchor]
+  );
+
+  const handleFootnoteDelegatedMouseOut = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>) => {
+      const currentAnchor = fnAnchorElRef.current;
+      if (!currentAnchor) return;
+      const related = e.relatedTarget as Node | null;
+      if (related && currentAnchor.contains(related)) return;
+      const leavingEl = (e.target as HTMLElement | null)?.closest?.('[data-footnote-ref-id]');
+      if (leavingEl === currentAnchor) {
+        fnAnchorElRef.current = null;
+        scheduleFootnotePreviewClose();
+      }
+    },
+    [scheduleFootnotePreviewClose]
+  );
+
+  const handleFootnoteCardMouseEnter = useCallback(() => {
+    fnPointerOverCardRef.current = true;
+    if (fnCloseTimerRef.current !== null) {
+      window.clearTimeout(fnCloseTimerRef.current);
+      fnCloseTimerRef.current = null;
+    }
+  }, []);
+
+  const handleFootnoteCardMouseLeave = useCallback(() => {
+    fnPointerOverCardRef.current = false;
+    scheduleFootnotePreviewClose();
+  }, [scheduleFootnotePreviewClose]);
+
+  const handleCombinedDelegatedMouseOver = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>) => {
+      if (expWikilinkPreview) {
+        handleWikilinkDelegatedMouseOver(e);
+      }
+      handleFootnoteDelegatedMouseOver(e);
+    },
+    [expWikilinkPreview, handleWikilinkDelegatedMouseOver, handleFootnoteDelegatedMouseOver]
+  );
+
+  const handleCombinedDelegatedMouseOut = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>) => {
+      if (expWikilinkPreview) {
+        handleWikilinkDelegatedMouseOut(e);
+      }
+      handleFootnoteDelegatedMouseOut(e);
+    },
+    [expWikilinkPreview, handleWikilinkDelegatedMouseOut, handleFootnoteDelegatedMouseOut]
+  );
+
+  const handleJumpToFootnoteDefInEditor = useCallback(
+    (fnId: string) => {
+      dismissFootnotePreview();
+      const def = docBlockMeta.footnotesIndex.definitions.get(fnId);
+      if (!def) {
+        showToast(`未找到 [^${fnId}] 的脚注定义`);
+        return;
+      }
+      handleLineJumpInner(def.startLineIdx + 1);
+      window.setTimeout(() => {
+        const preEl = highlightPreRef.current;
+        if (!preEl) return;
+        const lineEl = getLineDomElement(preEl, def.startLineIdx);
+        triggerFootnoteTargetPulse(lineEl);
+      }, 80);
+    },
+    [
+      dismissFootnotePreview,
+      docBlockMeta.footnotesIndex.definitions,
+      showToast,
+      handleLineJumpInner,
+      highlightPreRef,
+      getLineDomElement,
+      triggerFootnoteTargetPulse,
+    ]
+  );
+
+  const handleFootnoteRefClick = useCallback(
+    (fnId: string, anchorId?: string) => {
+      dismissFootnotePreview();
+      if (anchorId) {
+        lastFootnoteAnchorByIdRef.current.set(fnId, anchorId);
+      }
+      const def = docBlockMeta.footnotesIndex.definitions.get(fnId);
+      if (!def) {
+        showToast(`未找到 [^${fnId}] 的脚注定义`);
+        return;
+      }
+      const container = readableScrollRef.current;
+      if (!container) return;
+      const selector = `[data-footnote-def-id="${escapeCssAttrValue(fnId)}"]`;
+      const behavior: ScrollBehavior = reducedMotion ? 'auto' : 'smooth';
+
+      const locateAndFocus = () => {
+        const targetEl = container.querySelector<HTMLElement>(selector);
+        if (targetEl) {
+          targetEl.scrollIntoView({ behavior, block: 'center' });
+          triggerFootnoteTargetPulse(targetEl);
+          return true;
+        }
+        return false;
+      };
+
+      if (locateAndFocus()) return;
+
+      // Virtualized long document: scroll near bottom to render bottom footnotes section first
+      container.scrollTop = container.scrollHeight;
+      syncViewportLineRange(container);
+      requestAnimationFrame(() => {
+        if (!locateAndFocus()) {
+          requestAnimationFrame(() => {
+            locateAndFocus();
+          });
+        }
+      });
+    },
+    [
+      dismissFootnotePreview,
+      docBlockMeta.footnotesIndex.definitions,
+      showToast,
+      readableScrollRef,
+      reducedMotion,
+      triggerFootnoteTargetPulse,
+      syncViewportLineRange,
+    ]
+  );
+
+  const handleFootnoteBackClick = useCallback(
+    (fnId: string) => {
+      dismissFootnotePreview();
+      const container = readableScrollRef.current;
+      if (!container) return;
+      const behavior: ScrollBehavior = reducedMotion ? 'auto' : 'smooth';
+      const lastAnchorId = lastFootnoteAnchorByIdRef.current.get(fnId);
+      const anchorSelector = lastAnchorId
+        ? `[data-footnote-ref-anchor="${escapeCssAttrValue(lastAnchorId)}"]`
+        : null;
+      const fallbackSelector = `[data-footnote-ref-id="${escapeCssAttrValue(fnId)}"]`;
+
+      const locateAndFocus = () => {
+        const targetEl =
+          (anchorSelector ? container.querySelector<HTMLElement>(anchorSelector) : null) ||
+          container.querySelector<HTMLElement>(fallbackSelector);
+        if (targetEl) {
+          targetEl.scrollIntoView({ behavior, block: 'center' });
+          triggerFootnoteTargetPulse(targetEl);
+          return true;
+        }
+        return false;
+      };
+
+      if (locateAndFocus()) return;
+
+      // Virtualized long document: jump to the first occurrence's approximate Y offset first
+      const firstOcc = docBlockMeta.footnotesIndex.refOccurrences.get(fnId)?.[0];
+      if (firstOcc) {
+        const approxTop = Math.max(
+          0,
+          (docLayoutHeights.lineTopOffsets[firstOcc.lineIdx] || 0) - 120
+        );
+        container.scrollTop = approxTop;
+        syncViewportLineRange(container);
+        requestAnimationFrame(() => {
+          if (!locateAndFocus()) {
+            requestAnimationFrame(() => {
+              locateAndFocus();
+            });
+          }
+        });
+      }
+    },
+    [
+      dismissFootnotePreview,
+      readableScrollRef,
+      reducedMotion,
+      triggerFootnoteTargetPulse,
+      docBlockMeta.footnotesIndex.refOccurrences,
+      docLayoutHeights.lineTopOffsets,
+      syncViewportLineRange,
+    ]
+  );
+
+  const handleFootnotePreviewJump = useCallback(
+    (fnId: string) => {
+      if (readableMdMode) {
+        handleFootnoteRefClick(fnId);
+      } else {
+        handleJumpToFootnoteDefInEditor(fnId);
+      }
+    },
+    [readableMdMode, handleFootnoteRefClick, handleJumpToFootnoteDefInEditor]
+  );
+
+  const handleEditorMouseDownWithFootnotes = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>) => {
+      if (e.button === 0 && currentDoc) {
+        const targetEl = e.target as HTMLElement | null;
+        const fnTrigger = targetEl?.closest?.('[data-footnote-ref-id]') as HTMLElement | null;
+        if (fnTrigger) {
+          const fnId = fnTrigger.getAttribute('data-footnote-ref-id')?.trim();
+          const lineContainer = fnTrigger.closest?.('[data-line-idx]') as HTMLElement | null;
+          const clickedLineIdx = lineContainer
+            ? Number(lineContainer.getAttribute('data-line-idx'))
+            : -1;
+          const isLineCurrentlyEditing = editorFocused && clickedLineIdx === cursorLine - 1;
+          if (fnId && (!isLineCurrentlyEditing || e.ctrlKey || e.metaKey)) {
+            e.preventDefault();
+            e.stopPropagation();
+            handleJumpToFootnoteDefInEditor(fnId);
+            return;
+          }
+        }
+      }
+      handleEditorMouseDown(e);
+    },
+    [
+      currentDoc,
+      editorFocused,
+      cursorLine,
+      handleJumpToFootnoteDefInEditor,
+      handleEditorMouseDown,
+    ]
+  );
+
+  const renderFootnotePreviewContent = useCallback(
+    (content: string, id: string) =>
+      renderRichInlineTokens(content, activePalette, `fn-pop-${id}`, true, {
+        darkMode,
+        docPath: currentDoc?.path,
+        footnotesIndex: docBlockMeta.footnotesIndex,
+        onTagClick: setActiveTagFilter,
+        onWikilinkClick: handleOpenWikilink,
+      }),
+    [
+      activePalette,
+      darkMode,
+      currentDoc?.path,
+      docBlockMeta.footnotesIndex,
+      setActiveTagFilter,
+      handleOpenWikilink,
+    ]
+  );
+
+  // Dismiss footnote preview on Escape
+  useEffect(() => {
+    if (!footnotePreviewState) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        dismissFootnotePreview();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [footnotePreviewState, dismissFootnotePreview]);
+
+  // Dismiss footnote preview on scroll, mode switch, or document switch
+  useEffect(() => {
+    if (isScrolling) {
+      dismissFootnotePreview();
+    }
+  }, [isScrolling, readableMdMode, currentDoc?.path, dismissFootnotePreview]);
+
+  useEffect(() => {
+    return () => {
+      clearFootnotePreviewTimers();
+      if (fnPulseTimerRef.current !== null) {
+        window.clearTimeout(fnPulseTimerRef.current);
+        fnPulseTimerRef.current = null;
+      }
+    };
+  }, [clearFootnotePreviewTimers]);
+
   const readableTotalLines = docLineIndex.lines.length;
   // Never degrade core inline Markdown morph animations on large documents;
   // only disable when user explicitly chooses minimal preset or OS prefers-reduced-motion.
@@ -1263,10 +1668,14 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
         collapsedHeadingLines: currentCollapsedHeadingSet,
         headingSections: docBlockMeta.headingSections,
         headingCollapseHintMode,
+        frontmatter: docBlockMeta.frontmatter,
+        footnotesIndex: docBlockMeta.footnotesIndex,
         onToggleHeadingCollapse: toggleHeadingCollapse,
         onTagClick: setActiveTagFilter,
         onImageClick: setLightboxImage,
         onWikilinkClick: handleOpenWikilink,
+        onFootnoteRefClick: handleFootnoteRefClick,
+        onFootnoteBackClick: handleFootnoteBackClick,
       }
     );
   }, [
@@ -1288,10 +1697,14 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     currentCollapsedHeadingSet,
     headingCollapseHintMode,
     docBlockMeta.headingSections,
+    docBlockMeta.frontmatter,
+    docBlockMeta.footnotesIndex,
     toggleHeadingCollapse,
     setActiveTagFilter,
     setLightboxImage,
     handleOpenWikilink,
+    handleFootnoteRefClick,
+    handleFootnoteBackClick,
   ]);
 
   return currentDoc ? (
@@ -1301,8 +1714,8 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
               animate={pageTransitionVariants.animate}
               exit={pageTransitionVariants.exit}
               transition={pageTransitionVariants.transition}
-              onMouseOver={expWikilinkPreview ? handleWikilinkDelegatedMouseOver : undefined}
-              onMouseOut={expWikilinkPreview ? handleWikilinkDelegatedMouseOut : undefined}
+              onMouseOver={handleCombinedDelegatedMouseOver}
+              onMouseOut={handleCombinedDelegatedMouseOut}
               className="flex-1 flex min-h-0 w-full justify-center overflow-hidden"
             >
               <AnimatePresence mode="wait" initial={false}>
@@ -1343,7 +1756,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
                     containerTransition={uiPopoverTransition}
                     docPath={mountedDocPathRef.current || currentDoc.path}
                     zenWrapperPaddingStyle={zenWrapperPaddingStyle}
-                    onMouseDown={handleEditorMouseDown}
+                    onMouseDown={handleEditorMouseDownWithFootnotes}
                     onMouseMove={handleEditorMouseMove}
                     onMouseUp={handleEditorMouseUp}
                     onContextMenu={handleEditorContextMenu}
@@ -1430,6 +1843,14 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
                   onCreateDoc={handlePreviewCreateDoc}
                 />
               )}
+              <FootnotePreviewCard
+                state={footnotePreviewState}
+                darkMode={darkMode}
+                renderContent={renderFootnotePreviewContent}
+                onMouseEnter={handleFootnoteCardMouseEnter}
+                onMouseLeave={handleFootnoteCardMouseLeave}
+                onJumpToDefinition={handleFootnotePreviewJump}
+              />
             </motion.div>
           ) : (
             <motion.div
@@ -1722,6 +2143,59 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
     syncViewportRange(shouldReset);
   }, [expSplitView, splitResetKey, syncViewportRange]);
 
+  const { reducedMotion } = useMotionConfig();
+  const splitLastFnAnchorRef = useRef<Map<string, string>>(new Map());
+
+  const handleSplitFootnoteRefClick = useCallback(
+    (fnId: string, anchorId: string) => {
+      splitLastFnAnchorRef.current.set(fnId, anchorId);
+      const container = scrollContainerRef.current;
+      if (!container) return;
+      const target = container.querySelector<HTMLElement>(
+        `[data-footnote-def-id="${escapeCssAttrValue(fnId)}"]`
+      );
+      if (target) {
+        target.scrollIntoView({
+          behavior: reducedMotion ? 'auto' : 'smooth',
+          block: 'center',
+        });
+        target.classList.remove('md-footnote-target-pulse');
+        void target.offsetWidth;
+        target.classList.add('md-footnote-target-pulse');
+        window.setTimeout(() => target.classList.remove('md-footnote-target-pulse'), 1150);
+      }
+    },
+    [reducedMotion]
+  );
+
+  const handleSplitFootnoteBackClick = useCallback(
+    (fnId: string) => {
+      const container = scrollContainerRef.current;
+      if (!container) return;
+      const lastAnchor = splitLastFnAnchorRef.current.get(fnId);
+      const target =
+        (lastAnchor
+          ? container.querySelector<HTMLElement>(
+              `[data-footnote-ref-anchor="${escapeCssAttrValue(lastAnchor)}"]`
+            )
+          : null) ||
+        container.querySelector<HTMLElement>(
+          `[data-footnote-ref-id="${escapeCssAttrValue(fnId)}"]`
+        );
+      if (target) {
+        target.scrollIntoView({
+          behavior: reducedMotion ? 'auto' : 'smooth',
+          block: 'center',
+        });
+        target.classList.remove('md-footnote-target-pulse');
+        void target.offsetWidth;
+        target.classList.add('md-footnote-target-pulse');
+        window.setTimeout(() => target.classList.remove('md-footnote-target-pulse'), 1150);
+      }
+    },
+    [reducedMotion]
+  );
+
   const renderedRefContent = useMemo(() => {
     if (!expSplitView || effectiveRefDocContent === undefined) {
       return null;
@@ -1768,10 +2242,14 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
           collapsedHeadingLines: currentCollapsedHeadingSet,
           headingSections: effectiveRefBlockMeta?.headingSections,
           headingCollapseHintMode,
+          frontmatter: effectiveRefBlockMeta?.frontmatter,
+          footnotesIndex: effectiveRefBlockMeta?.footnotesIndex,
           onToggleHeadingCollapse: toggleHeadingCollapse,
           onTagClick: setActiveTagFilter,
           onImageClick: setLightboxImage,
           onWikilinkClick: handleOpenWikilink,
+          onFootnoteRefClick: handleSplitFootnoteRefClick,
+          onFootnoteBackClick: handleSplitFootnoteBackClick,
         }
       );
     }
@@ -1794,8 +2272,12 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
           bottomSpacerPx,
           {
             docPath: refDocPath,
+            frontmatter: effectiveRefBlockMeta?.frontmatter,
+            footnotesIndex: effectiveRefBlockMeta?.footnotesIndex,
             onImageClick: setLightboxImage,
             onWikilinkClick: handleOpenWikilink,
+            onFootnoteRefClick: handleSplitFootnoteRefClick,
+            onFootnoteBackClick: handleSplitFootnoteBackClick,
           }
         )
       : renderSemanticHighlightedDocument(
@@ -1845,6 +2327,8 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
     setActiveTagFilter,
     setLightboxImage,
     handleOpenWikilink,
+    handleSplitFootnoteRefClick,
+    handleSplitFootnoteBackClick,
   ]);
 
   return (

@@ -103,6 +103,16 @@ export function createSlashCommandItems(
       insert: '---\n',
       cursorOffset: 4,
     },
+    {
+      id: 'frontmatter',
+      group: 'structure',
+      label: '前置属性',
+      hint: '--- YAML ---',
+      keywords: 'frontmatter yaml meta properties header 属性 前置属性 元数据',
+      insert: () =>
+        `---\ntitle: \ndate: ${formatCurrentDateShort(getNow())}\ntags:\n  - \n---\n`,
+      cursorOffset: 11,
+    },
 
     // 富块 (Rich Blocks)
     {
@@ -169,6 +179,15 @@ export function createSlashCommandItems(
       keywords: 'wikilink link backlink 双链 双向链接 链接',
       insert: '[[]]',
       cursorOffset: 2,
+    },
+    {
+      id: 'footnote',
+      group: 'efficiency',
+      label: '脚注引用',
+      hint: '[^1]',
+      keywords: 'footnote note ref citation 脚注 注释 引用',
+      insert: '[^1]\n\n[^1]: ',
+      cursorOffset: 12,
     },
     {
       id: 'todo',

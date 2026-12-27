@@ -83,12 +83,12 @@ export const INNER_PURE_CODE_REGEX = /^`[^`\n]+`$/;
 export const INNER_NESTED_BOLD_REGEX = /^\*\*[^*\n]+\*\*$/;
 
 /**
- * 18-branch inline Markdown token pattern (without `g` flag so it is stateless;
+ * 19-branch inline Markdown token pattern (without `g` flag so it is stateless;
  * `tokenizeInlineMarkdown()` borrows from a module-level precompiled regex pool
  * to avoid per-call regex compilation while staying 100% recursion-safe).
  */
 export const INLINE_TOKEN_PATTERN =
-  /(\[(?:待解答|待执行|待推演)\])|(\[(?:已解答|已完成|已推演)\])|(`[^`\n]+`)|(!\[([^\]\n]*)\]\(([^)\n]+)\))|(\$\$([^\n$]+?)\$\$)|((?<!\$)\$(?!\s)([^$\n]+?)(?<!\s)\$(?!\$))|(\*\*(?:[^*\n]|\*(?!\*))+\*\*)|(==(?:[^=\n]|=(?!=))+==)|(~~(?:[^~\n]|~(?!~))+~~)|(\*[^*\s][^*\n]*\*)|(\[\[([^\[\]|\n]*[^\s\[\]|\n][^\[\]|\n]*)(?:\|([^\[\]\n]+))?\]\])|(\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\))|(“[^”\n]*”|"[^"\n]*"|「[^」\n]*」|『[^』\n]*』)|(《[^》\n]*》|【[^】\n]*】|\[[^\]\n]*\])|(（[^）\n]*）|\([^)\n]*\))|(https?:\/\/[^\s)]+)|((?:^|\s)[#@][\u4e00-\u9fa5A-Za-z0-9_-]+)|(\b\d+(?:\.\d+)?%?\b)/;
+  /(\[(?:待解答|待执行|待推演)\])|(\[(?:已解答|已完成|已推演)\])|(`[^`\n]+`)|(!\[([^\]\n]*)\]\(([^)\n]+)\))|(\$\$([^\n$]+?)\$\$)|((?<!\$)\$(?!\s)([^$\n]+?)(?<!\s)\$(?!\$))|(\*\*(?:[^*\n]|\*(?!\*))+\*\*)|(==(?:[^=\n]|=(?!=))+==)|(~~(?:[^~\n]|~(?!~))+~~)|(\*[^*\s][^*\n]*\*)|(\[\^([^\s\]\n]+)\](?!:))|(\[\[([^\[\]|\n]*[^\s\[\]|\n][^\[\]|\n]*)(?:\|([^\[\]\n]+))?\]\])|(\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\))|(“[^”\n]*”|"[^"\n]*"|「[^」\n]*」|『[^』\n]*』)|(《[^》\n]*》|【[^】\n]*】|\[[^\]\n]*\])|(（[^）\n]*）|\([^)\n]*\))|(https?:\/\/[^\s)]+)|((?:^|\s)[#@][\u4e00-\u9fa5A-Za-z0-9_-]+)|(\b\d+(?:\.\d+)?%?\b)/;
 
 /**
  * Identical capture-group layout to `INLINE_TOKEN_PATTERN` with the two `$` math
@@ -96,7 +96,7 @@ export const INLINE_TOKEN_PATTERN =
  * never trigger regex backtracking on lone/unclosed `$` characters.
  */
 const INLINE_TOKEN_PATTERN_NO_MATH_SOURCE =
-  /(\[(?:待解答|待执行|待推演)\])|(\[(?:已解答|已完成|已推演)\])|(`[^`\n]+`)|(!\[([^\]\n]*)\]\(([^)\n]+)\))|((?!)())|((?!)())|(\*\*(?:[^*\n]|\*(?!\*))+\*\*)|(==(?:[^=\n]|=(?!=))+==)|(~~(?:[^~\n]|~(?!~))+~~)|(\*[^*\s][^*\n]*\*)|(\[\[([^\[\]|\n]*[^\s\[\]|\n][^\[\]|\n]*)(?:\|([^\[\]\n]+))?\]\])|(\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\))|(“[^”\n]*”|"[^"\n]*"|「[^」\n]*」|『[^』\n]*』)|(《[^》\n]*》|【[^】\n]*】|\[[^\]\n]*\])|(（[^）\n]*）|\([^)\n]*\))|(https?:\/\/[^\s)]+)|((?:^|\s)[#@][\u4e00-\u9fa5A-Za-z0-9_-]+)|(\b\d+(?:\.\d+)?%?\b)/
+  /(\[(?:待解答|待执行|待推演)\])|(\[(?:已解答|已完成|已推演)\])|(`[^`\n]+`)|(!\[([^\]\n]*)\]\(([^)\n]+)\))|((?!)())|((?!)())|(\*\*(?:[^*\n]|\*(?!\*))+\*\*)|(==(?:[^=\n]|=(?!=))+==)|(~~(?:[^~\n]|~(?!~))+~~)|(\*[^*\s][^*\n]*\*)|(\[\^([^\s\]\n]+)\](?!:))|(\[\[([^\[\]|\n]*[^\s\[\]|\n][^\[\]|\n]*)(?:\|([^\[\]\n]+))?\]\])|(\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\))|(“[^”\n]*”|"[^"\n]*"|「[^」\n]*」|『[^』\n]*』)|(《[^》\n]*》|【[^】\n]*】|\[[^\]\n]*\])|(（[^）\n]*）|\([^)\n]*\))|(https?:\/\/[^\s)]+)|((?:^|\s)[#@][\u4e00-\u9fa5A-Za-z0-9_-]+)|(\b\d+(?:\.\d+)?%?\b)/
     .source;
 
 /**
@@ -145,6 +145,7 @@ export type InlineMarkdownTokenType =
   | 'highlight'
   | 'strikethrough'
   | 'italic'
+  | 'footnoteRef'
   | 'wikilink'
   | 'link'
   | 'dialogue'
@@ -159,6 +160,7 @@ export interface InlineMarkdownToken {
   raw: string;
   index: number;
   endIndex: number;
+  footnoteId?: string;
   wikilinkTarget?: string;
   wikilinkAlias?: string;
   linkLabel?: string;
@@ -260,8 +262,16 @@ export function tokenizeInlineMarkdown(text: string): InlineMarkdownToken[] {
       } else if (match[14]) {
         tokens.push({ type: 'italic', raw, index, endIndex });
       } else if (match[15]) {
-        const target = (match[16] || '').trim();
-        const alias = match[17] !== undefined ? match[17].trim() : undefined;
+        tokens.push({
+          type: 'footnoteRef',
+          raw,
+          index,
+          endIndex,
+          footnoteId: match[16] || '',
+        });
+      } else if (match[17]) {
+        const target = (match[18] || '').trim();
+        const alias = match[19] !== undefined ? match[19].trim() : undefined;
         tokens.push({
           type: 'wikilink',
           raw,
@@ -270,26 +280,26 @@ export function tokenizeInlineMarkdown(text: string): InlineMarkdownToken[] {
           wikilinkTarget: target,
           wikilinkAlias: alias || undefined,
         });
-      } else if (match[18]) {
+      } else if (match[20]) {
         tokens.push({
           type: 'link',
           raw,
           index,
           endIndex,
-          linkLabel: match[19],
-          linkUrl: match[20],
+          linkLabel: match[21],
+          linkUrl: match[22],
         });
-      } else if (match[21]) {
-        tokens.push({ type: 'dialogue', raw, index, endIndex });
-      } else if (match[22]) {
-        tokens.push({ type: 'bracket', raw, index, endIndex });
       } else if (match[23]) {
-        tokens.push({ type: 'aside', raw, index, endIndex });
+        tokens.push({ type: 'dialogue', raw, index, endIndex });
       } else if (match[24]) {
-        tokens.push({ type: 'url', raw, index, endIndex });
+        tokens.push({ type: 'bracket', raw, index, endIndex });
       } else if (match[25]) {
-        tokens.push({ type: 'tag', raw, index, endIndex });
+        tokens.push({ type: 'aside', raw, index, endIndex });
       } else if (match[26]) {
+        tokens.push({ type: 'url', raw, index, endIndex });
+      } else if (match[27]) {
+        tokens.push({ type: 'tag', raw, index, endIndex });
+      } else if (match[28]) {
         tokens.push({ type: 'number', raw, index, endIndex });
       }
     }
@@ -325,6 +335,7 @@ export const ORDERED_LIST_LINE_REGEX = /^(\s*)(\d+(?:\.|\)|、))(\s+)(.*)$/;
 export const EDITOR_ORDERED_OR_DOT_LIST_REGEX = /^(\s*(?:•|\d+\.|\d+\)|\d+、)\s+)(.*)$/;
 export const COMMENT_LINE_REGEX = /^\s*(\/\/|＃)/;
 export const TABLE_SEPARATOR_CELL_REGEX = /^\s*:?-{2,}:?\s*$/;
+export const FOOTNOTE_DEF_LINE_REGEX = /^(\s*)(\[\^([^\s\]\n]+)\]:)(\s*)(.*)$/;
 
 // ============================================================================
 // Shared Markdown Table Parsing & Formatting Utilities
