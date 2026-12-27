@@ -9,7 +9,6 @@ import {
   writeDocCache,
 } from '../utils/docCache';
 import { safeGetItem, safeSetItem, safeSetJSON } from '../utils/safeStorage';
-import { getErrorName } from '../utils/errorHelpers';
 import {
   isOpenFileRequestValid,
   isWorkspaceEpochValid,
@@ -20,39 +19,22 @@ import {
 } from '../utils/workspaceSyncRaces';
 import {
   computeTreeSignature,
-  shouldRefreshTreeOnFileUpdated,
   type DocCorpusUpdateEvent,
 } from '../utils/workspacePerfHelpers';
 import {
-  DEFAULT_SERVER_WORKSPACE_ID,
-  FsaDirectoryHandle,
-  LocalFsWorkspaceProvider,
-  LocalIdbWorkspaceProvider,
-  SERVER_WORKSPACE_DESCRIPTOR,
-  ServerWorkspaceProvider,
-  WorkspaceDescriptor,
   WorkspaceProvider,
   WorkspaceProviderError,
-  clearWorkspaceSessionStorage,
-  createVirtualWorkspaceFromFileList,
-  deleteFsDirectoryHandle,
-  deleteVirtualWorkspaceRecord,
-  getFsDirectoryHandle,
-  getSavedActiveWorkspaceId,
-  getVirtualWorkspaceRecord,
-  isFileSystemAccessSupported,
-  queryDirectoryReadWritePermission,
   readWorkspaceJson,
   readWorkspaceString,
-  requestDirectoryReadWritePermission,
-  saveActiveWorkspaceId,
-  saveFsDirectoryHandle,
-  saveRecentWorkspaces,
-  setActiveAssetProvider,
-  triggerBlobDownload,
-  upsertRecentWorkspace,
 } from '../workspace';
 import { useCloudSync } from './useCloudSync';
+import { useGlobalShortcuts } from './useGlobalShortcuts';
+import {
+  resolveSseExternalWatchSupport,
+  shouldTriggerVisibilitySync,
+  useWorkspaceLiveSync,
+} from './useWorkspaceLiveSync';
+import { useWorkspaceProviders } from './useWorkspaceProviders';
 import type { SettingsCategoryId } from '../components/settings/types';
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
 
@@ -61,24 +43,12 @@ export interface FlushDirtyResult {
   failedPaths: string[];
 }
 
-export function resolveSseExternalWatchSupport(
-  capabilities?: { externalWatch?: boolean }
-): boolean {
-  return capabilities?.externalWatch ?? true;
-}
-
-export function shouldTriggerVisibilitySync(
-  sseConnected: boolean,
-  sseSupportsExternalWatch: boolean
-): boolean {
-  return !sseConnected || !sseSupportsExternalWatch;
-}
+export { resolveSseExternalWatchSupport, shouldTriggerVisibilitySync };
 
 export function useWorkspaceSync(state: EditorStateAndPrefs) {
   const {
     tree,
     setTree,
-    setExpandedDirs,
     setTabs,
     activeTabPath,
     setActiveTabPath,
@@ -88,60 +58,26 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     setIsGeminiHubMode,
     setHubTab,
     setSettingsMaximized,
-    settingsMaximized,
-    controlCenterOpen,
     setControlCenterOpen,
-    geminiMenuOpen,
     setGeminiMenuOpen,
-    explorerPopoverOpen,
     setExplorerPopoverOpen,
-    creatingItem,
-    renamingItem,
     readableMdMode,
     setReadableMdMode,
-    commandPaletteOpen,
-    setCommandPaletteOpen,
-    commandPaletteMode,
-    setCommandPaletteMode,
     setRecentFilePaths,
     setPendingLocationJump,
-    isComposingRef,
     setDocLoadingInfo,
     docLoadingTimerRef,
-    sseConnectedRef,
     lastTreeSigRef,
     localStorageDebounceTimerRef,
     tabsRef,
     hubTabRef,
-    setExpSplitView,
-    focusMode,
-    setFocusMode,
-    setFocusTopBarRevealed,
-    activeTagFilter,
-    setActiveTagFilter,
-    lightboxImage,
-    setLightboxImage,
-    findOpen,
-    shortcutsOpen,
-    setShortcutsOpen,
     editorScrollRef,
     readableScrollRef,
     saveDocScrollPosition,
-    flushScrollPositionsToStorage,
-    reloadScrollPositionsForWorkspace,
     activeWorkspace,
-    setActiveWorkspace,
-    recentWorkspaces,
-    setRecentWorkspaces,
-    pendingPermissionWorkspace,
-    setPendingPermissionWorkspace,
-    isWorkspaceSwitching,
-    setIsWorkspaceSwitching,
     workspaceProviderRef,
     activeWorkspaceIdRef,
     workspaceEpochRef,
-    activeTabPathRef,
-    isGeminiHubModeRef,
     hydratedWorkspaceIdRef,
   } = state;
 
@@ -160,15 +96,7 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
   >(null);
   const [initialSettingsCategory, setInitialSettingsCategory] =
     useState<SettingsCategoryId>('all');
-  const isLocalSyncingRef = useRef<boolean>(false);
-  const pollInFlightRef = useRef<boolean>(false);
-  const sseSupportsExternalWatchRef = useRef<boolean>(true);
   const errorToastCooldownRef = useRef<Map<string, number>>(new Map());
-  const pollWarnCooldownRef = useRef<number>(0);
-
-  useEffect(() => {
-    setActiveAssetProvider(workspaceProviderRef.current);
-  }, [activeWorkspace.id, workspaceProviderRef]);
 
   // Snapshot the currently mounted scroll container's scrollTop for the active document before any tab/page switch or auto-save
   const snapshotCurrentDocScroll = useCallback(() => {
@@ -1276,915 +1204,39 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     ]
   );
 
-  // Unified workspace mount & switch routine
-  const mountWorkspaceProvider = useCallback(
-    async (
-      nextProvider: WorkspaceProvider,
-      options?: { skipFlush?: boolean; toastMessage?: string }
-    ): Promise<boolean> => {
-      if (isWorkspaceSwitching) return false;
-      setIsWorkspaceSwitching(true);
-
-      try {
-        const prevWsId = activeWorkspaceIdRef.current;
-
-        if (!options?.skipFlush) {
-          const flushResult = await flushDirtyDocs(false);
-          if (!flushResult.ok) {
-            showToast(
-              `切换已中止：${flushResult.failedPaths
-                .map((p) => p.split('/').pop() || p)
-                .join('、')} 保存失败`
-            );
-            return false;
-          }
-          flushScrollPositionsToStorage(prevWsId);
-        }
-
-        if (localStorageDebounceTimerRef.current) {
-          window.clearTimeout(localStorageDebounceTimerRef.current);
-          localStorageDebounceTimerRef.current = null;
-        }
-        if (docLoadingTimerRef.current) {
-          window.clearTimeout(docLoadingTimerRef.current);
-          docLoadingTimerRef.current = null;
-        }
-
-        const nextDescriptor = nextProvider.descriptor;
-        const nextWsId = nextDescriptor.id;
-
-        // Pause persistence effects until the new workspace is hydrated
-        hydratedWorkspaceIdRef.current = '';
-        const prevProvider = workspaceProviderRef.current;
-        workspaceProviderRef.current = nextProvider;
-        if (prevProvider && prevProvider !== nextProvider) {
-          prevProvider.dispose?.();
-        }
-        workspaceEpochRef.current += 1;
-        openFileSeqRef.current += 1;
-        activeWorkspaceIdRef.current = nextWsId;
-        activeTabPathRef.current = '';
-        saveActiveWorkspaceId(nextWsId);
-
-        setTabs([]);
-        setActiveTabPath('');
-        setDocLoadingInfo(null);
-        setTree([]);
-        lastTreeSigRef.current = '';
-        setSaveState('saved');
-
-        if (!nextDescriptor.supportsGeminiHub) {
-          isGeminiHubModeRef.current = false;
-          setHubTab(null);
-          setIsGeminiHubMode(false);
-        }
-
-        const restoredExpanded = readWorkspaceJson<Record<string, boolean>>(
-          nextWsId,
-          'expanded_dirs',
-          { [nextDescriptor.rootPath]: true }
-        );
-        setExpandedDirs({ ...restoredExpanded, [nextDescriptor.rootPath]: true });
-        reloadScrollPositionsForWorkspace(nextWsId);
-
-        setActiveWorkspace(nextDescriptor);
-        if (nextDescriptor.id !== DEFAULT_SERVER_WORKSPACE_ID) {
-          setRecentWorkspaces((prev) => upsertRecentWorkspace(prev, nextDescriptor));
-        }
-        setPendingPermissionWorkspace((prev) =>
-          prev && prev.descriptor.id === nextWsId ? null : prev
-        );
-
-        await fetchTree(true);
-        if (options?.toastMessage) {
-          showToast(options.toastMessage);
-        }
-        return true;
-      } catch (err) {
-        console.warn('[useWorkspaceSync] 切换工作区失败:', {
-          targetWorkspaceId: nextProvider.descriptor.id,
-          error: err,
-        });
-        showToast('切换工作区失败');
-        return false;
-      } finally {
-        setIsWorkspaceSwitching(false);
-      }
-    },
-    [
-      isWorkspaceSwitching,
-      setIsWorkspaceSwitching,
-      activeWorkspaceIdRef,
-      workspaceEpochRef,
-      activeTabPathRef,
-      isGeminiHubModeRef,
-      hydratedWorkspaceIdRef,
-      workspaceProviderRef,
-      localStorageDebounceTimerRef,
-      docLoadingTimerRef,
-      lastTreeSigRef,
-      flushDirtyDocs,
-      flushScrollPositionsToStorage,
-      reloadScrollPositionsForWorkspace,
-      setTabs,
-      setActiveTabPath,
-      setDocLoadingInfo,
-      setTree,
-      setSaveState,
-      setHubTab,
-      setIsGeminiHubMode,
-      setExpandedDirs,
-      setActiveWorkspace,
-      setRecentWorkspaces,
-      setPendingPermissionWorkspace,
-      fetchTree,
-      showToast,
-    ]
-  );
-
-  // Initial boot: restore last active workspace (Server, FSA Local with permission check, or IDB Compatibility)
-  const bootInitializedRef = useRef(false);
-  useEffect(() => {
-    if (bootInitializedRef.current) return;
-    bootInitializedRef.current = true;
-
-    const boot = async () => {
-      const savedId = getSavedActiveWorkspaceId();
-      if (!savedId || savedId === DEFAULT_SERVER_WORKSPACE_ID) {
-        await fetchTree(true);
-        return;
-      }
-
-      if (savedId.startsWith('local-fs:')) {
-        const stored = await getFsDirectoryHandle(savedId);
-        if (stored && stored.handle) {
-          const perm = await queryDirectoryReadWritePermission(stored.handle);
-          const provider = new LocalFsWorkspaceProvider(stored.handle, stored.id);
-          if (perm === 'granted') {
-            await mountWorkspaceProvider(provider, { skipFlush: true });
-            return;
-          }
-          // Keep pending permission banner ready while loading default server workspace cleanly
-          setPendingPermissionWorkspace({
-            descriptor: provider.descriptor,
-            handle: stored.handle,
-            permissionState: perm,
-          });
-        }
-        await fetchTree(true);
-        return;
-      }
-
-      if (savedId.startsWith('local-idb:')) {
-        const stored = await getVirtualWorkspaceRecord(savedId);
-        if (stored) {
-          const provider = new LocalIdbWorkspaceProvider(stored);
-          await mountWorkspaceProvider(provider, { skipFlush: true });
-          return;
-        }
-      }
-
-      saveActiveWorkspaceId(DEFAULT_SERVER_WORKSPACE_ID);
-      await fetchTree(true);
-    };
-
-    void boot();
-  }, [fetchTree, mountWorkspaceProvider, setPendingPermissionWorkspace]);
-
-  const switchToServerWorkspace = useCallback(async () => {
-    if (activeWorkspaceIdRef.current === DEFAULT_SERVER_WORKSPACE_ID) return true;
-    const provider = new ServerWorkspaceProvider();
-    return mountWorkspaceProvider(provider, {
-      toastMessage: `已切换至 AI Studio 服务端工作区（${SERVER_WORKSPACE_DESCRIPTOR.name}）`,
-    });
-  }, [activeWorkspaceIdRef, mountWorkspaceProvider]);
-
-  const openLocalDirectoryPicker = useCallback(async () => {
-    if (!isFileSystemAccessSupported()) {
-      showToast('当前浏览器不支持原生目录直连，请使用兼容模式导入');
-      return false;
-    }
-    try {
-      const picker = (
-        window as unknown as {
-          showDirectoryPicker: (opts?: { mode?: 'read' | 'readwrite' }) => Promise<FsaDirectoryHandle>;
-        }
-      ).showDirectoryPicker;
-      const handle = await picker({ mode: 'readwrite' });
-      const existing = recentWorkspaces.find(
-        (w) => w.kind === 'local-fs' && w.name === handle.name
-      );
-      const provider = new LocalFsWorkspaceProvider(handle, existing?.id);
-      await saveFsDirectoryHandle({
-        id: provider.descriptor.id,
-        name: provider.descriptor.name,
-        handle,
-        lastOpenedAt: Date.now(),
-      });
-      return await mountWorkspaceProvider(provider, {
-        toastMessage: `已挂载本地文件夹「${provider.descriptor.name}」`,
-      });
-    } catch (err: unknown) {
-      if (getErrorName(err) === 'AbortError') return false;
-      showToast('打开本地文件夹失败，请检查浏览器目录权限');
-      return false;
-    }
-  }, [recentWorkspaces, mountWorkspaceProvider, showToast]);
-
-  const importLocalDirectoryFallback = useCallback(
-    async (files: FileList | null) => {
-      if (!files || files.length === 0) return false;
-      try {
-        const record = await createVirtualWorkspaceFromFileList(files);
-        const fileCount = Object.keys(record.files).length;
-        if (fileCount === 0) {
-          showToast('所选目录中未发现可编辑的 Markdown 或文本文件');
-          return false;
-        }
-        const provider = new LocalIdbWorkspaceProvider(record);
-        return await mountWorkspaceProvider(provider, {
-          toastMessage: `已导入「${record.name}」（共 ${fileCount} 个文档 · 兼容模式）`,
-        });
-      } catch (err) {
-        console.warn('[useWorkspaceSync] 导入本地目录失败:', err);
-        showToast('导入本地目录失败');
-        return false;
-      }
-    },
-    [mountWorkspaceProvider, showToast]
-  );
-
-  const switchToRecentWorkspace = useCallback(
-    async (descriptor: WorkspaceDescriptor) => {
-      if (descriptor.id === activeWorkspaceIdRef.current) return true;
-
-      if (descriptor.kind === 'server') {
-        return switchToServerWorkspace();
-      }
-
-      if (descriptor.kind === 'local-fs') {
-        const stored = await getFsDirectoryHandle(descriptor.id);
-        if (!stored?.handle) {
-          showToast('未找到该本地目录句柄，请重新打开本地文件夹');
-          return false;
-        }
-        let perm = await queryDirectoryReadWritePermission(stored.handle);
-        if (perm !== 'granted') {
-          perm = await requestDirectoryReadWritePermission(stored.handle);
-        }
-        if (perm !== 'granted') {
-          showToast('未获得本地文件夹读写权限');
-          return false;
-        }
-        const provider = new LocalFsWorkspaceProvider(stored.handle, stored.id);
-        return mountWorkspaceProvider(provider, {
-          toastMessage: `已切换至本地文件夹「${provider.descriptor.name}」`,
-        });
-      }
-
-      if (descriptor.kind === 'local-idb') {
-        const stored = await getVirtualWorkspaceRecord(descriptor.id);
-        if (!stored) {
-          showToast('未找到该兼容模式工作区数据');
-          return false;
-        }
-        const provider = new LocalIdbWorkspaceProvider(stored);
-        return mountWorkspaceProvider(provider, {
-          toastMessage: `已切换至「${provider.descriptor.name}」（兼容模式）`,
-        });
-      }
-
-      return false;
-    },
-    [activeWorkspaceIdRef, switchToServerWorkspace, mountWorkspaceProvider, showToast]
-  );
-
-  const resumePendingLocalWorkspace = useCallback(async () => {
-    if (!pendingPermissionWorkspace) return false;
-    const perm = await requestDirectoryReadWritePermission(pendingPermissionWorkspace.handle);
-    if (perm !== 'granted') {
-      showToast('本地目录读写权限未授予');
-      return false;
-    }
-    const provider = new LocalFsWorkspaceProvider(
-      pendingPermissionWorkspace.handle,
-      pendingPermissionWorkspace.descriptor.id
-    );
-    return mountWorkspaceProvider(provider, {
-      toastMessage: `已恢复本地文件夹「${provider.descriptor.name}」读写权限`,
-    });
-  }, [pendingPermissionWorkspace, mountWorkspaceProvider, showToast]);
-
-  const removeRecentWorkspace = useCallback(
-    async (workspaceId: string) => {
-      if (workspaceId === DEFAULT_SERVER_WORKSPACE_ID) return;
-      if (activeWorkspaceIdRef.current === workspaceId) {
-        const switched = await switchToServerWorkspace();
-        if (!switched) return;
-      }
-      setRecentWorkspaces((prev) => {
-        const next = prev.filter((w) => w.id !== workspaceId);
-        saveRecentWorkspaces(next);
-        return next;
-      });
-      setPendingPermissionWorkspace((prev) =>
-        prev && prev.descriptor.id === workspaceId ? null : prev
-      );
-      await deleteFsDirectoryHandle(workspaceId);
-      await deleteVirtualWorkspaceRecord(workspaceId);
-      clearWorkspaceSessionStorage(workspaceId);
-      showToast('已从最近工作区移除');
-    },
-    [
-      activeWorkspaceIdRef,
-      switchToServerWorkspace,
-      setRecentWorkspaces,
-      setPendingPermissionWorkspace,
-      showToast,
-    ]
-  );
-
-  const exportWorkspaceZip = useCallback(
-    async (targetPath?: string) => {
-      try {
-        await flushDirtyDocs(false);
-        const provider = workspaceProviderRef.current;
-        showToast('正在打包 ZIP 压缩包...');
-        const { blob, filename } = await provider.exportArchive(targetPath);
-        triggerBlobDownload(blob, filename);
-        showToast(`已导出 ${filename}`);
-      } catch (err) {
-        console.warn('[useWorkspaceSync] 导出工作区 ZIP 失败:', { targetPath, error: err });
-        showToast('导出 ZIP 失败');
-      }
-    },
-    [flushDirtyDocs, workspaceProviderRef, showToast]
-  );
-
-  // Real-time Server-Sent Events (SSE) Hot-Reload (only active when provider supports live reload!)
-  useEffect(() => {
-    const provider = workspaceProviderRef.current;
-    if (!activeWorkspace.supportsLiveReload || provider.descriptor.id !== activeWorkspace.id) {
-      sseConnectedRef.current = false;
-      sseSupportsExternalWatchRef.current = true;
-      return;
-    }
-    const wsId = activeWorkspace.id;
-    let sseTreeRefreshTimer: number | null = null;
-    const scheduleTreeRefresh = () => {
-      if (sseTreeRefreshTimer !== null) {
-        window.clearTimeout(sseTreeRefreshTimer);
-      }
-      sseTreeRefreshTimer = window.setTimeout(() => {
-        sseTreeRefreshTimer = null;
-        fetchTree(false);
-      }, 1000);
-    };
-
-    const unsubscribe = provider.subscribeChanges((event) => {
-      if (activeWorkspaceIdRef.current !== wsId) return;
-      if (event.type === 'connected') {
-        sseConnectedRef.current = true;
-        sseSupportsExternalWatchRef.current = resolveSseExternalWatchSupport(
-          event.capabilities
-        );
-        return;
-      }
-      if (event.type === 'disconnected') {
-        sseConnectedRef.current = false;
-        sseSupportsExternalWatchRef.current = true;
-        return;
-      }
-      if (event.type === 'tree-changed') {
-        sseConnectedRef.current = true;
-        scheduleTreeRefresh();
-        return;
-      }
-      if (event.type !== 'file-updated' || !event.path) return;
-
-      sseConnectedRef.current = true;
-      const updatedPath = event.path;
-      const updatedContent = event.content;
-      const updatedMtime = event.mtimeMs || Date.now();
-
-      if (activeWorkspace.supportsGeminiHub && updatedPath === GEMINI_HUB_PATH) {
-        const currentHub = hubTabRef.current;
-        if (
-          currentHub &&
-          typeof updatedContent === 'string' &&
-          updatedContent !== currentHub.content
-        ) {
-          if (currentHub.content !== currentHub.savedContent) {
-            showToast('⚠️ 外部已更新 Gemini 联动.txt，当前保留未保存编辑');
-          } else {
-            writeDocCache(
-              GEMINI_HUB_PATH,
-              updatedContent,
-              {
-                dirty: false,
-                updatedAt: updatedMtime,
-                maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
-              },
-              wsId
-            );
-            emitDocCorpusUpdate({
-              workspaceId: wsId,
-              path: GEMINI_HUB_PATH,
-              content: updatedContent,
-              mtimeMs: updatedMtime,
-            });
-            setHubTab((prev) =>
-              prev && prev.content === prev.savedContent
-                ? {
-                    ...prev,
-                    content: updatedContent,
-                    savedContent: updatedContent,
-                    mtimeMs: updatedMtime,
-                    history: [
-                      ...prev.history.slice(0, prev.historyIndex + 1),
-                      { content: updatedContent, selectionStart: 0, selectionEnd: 0 },
-                    ],
-                    historyIndex: prev.historyIndex + 1,
-                  }
-                : prev
-            );
-            setSaveState('synced');
-            showToast('⚡ 热重载：Gemini 已在联动空间写入新回答');
-          }
-        }
-      } else {
-        const targetTab = tabsRef.current.find((t) => t.path === updatedPath);
-        if (
-          targetTab &&
-          typeof updatedContent === 'string' &&
-          updatedContent !== targetTab.content
-        ) {
-          if (targetTab.content !== targetTab.savedContent) {
-            showToast(`⚠️ 外部已更新 ${targetTab.name}，当前保留未保存编辑`);
-          } else {
-            writeDocCache(
-              updatedPath,
-              updatedContent,
-              {
-                dirty: false,
-                updatedAt: updatedMtime,
-                maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
-              },
-              wsId
-            );
-            emitDocCorpusUpdate({
-              workspaceId: wsId,
-              path: updatedPath,
-              content: updatedContent,
-              mtimeMs: updatedMtime,
-            });
-            setTabs((prev) =>
-              prev.map((t) =>
-                t.path === updatedPath && t.content === t.savedContent
-                  ? {
-                      ...t,
-                      content: updatedContent,
-                      savedContent: updatedContent,
-                      mtimeMs: updatedMtime,
-                      history: [
-                        ...t.history.slice(0, t.historyIndex + 1),
-                        { content: updatedContent, selectionStart: 0, selectionEnd: 0 },
-                      ],
-                      historyIndex: t.historyIndex + 1,
-                    }
-                  : t
-              )
-            );
-            setSaveState('synced');
-            showToast(`⚡ 热重载：已实时同步 ${targetTab.name}`);
-          }
-        } else if (!targetTab && typeof updatedContent === 'string') {
-          writeDocCache(
-            updatedPath,
-            updatedContent,
-            {
-              dirty: false,
-              updatedAt: updatedMtime,
-              maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
-            },
-            wsId
-          );
-          emitDocCorpusUpdate({
-            workspaceId: wsId,
-            path: updatedPath,
-            content: updatedContent,
-            mtimeMs: updatedMtime,
-          });
-        }
-        if (shouldRefreshTreeOnFileUpdated(treeRef.current, updatedPath)) {
-          scheduleTreeRefresh();
-        }
-      }
-    });
-
-    return () => {
-      if (sseTreeRefreshTimer !== null) {
-        window.clearTimeout(sseTreeRefreshTimer);
-        sseTreeRefreshTimer = null;
-      }
-      sseConnectedRef.current = false;
-      sseSupportsExternalWatchRef.current = true;
-      unsubscribe();
-    };
-  }, [
-    activeWorkspace.id,
-    activeWorkspace.supportsLiveReload,
-    activeWorkspace.supportsGeminiHub,
-    workspaceProviderRef,
-    activeWorkspaceIdRef,
-    sseConnectedRef,
-    hubTabRef,
-    tabsRef,
-    setHubTab,
-    setTabs,
-    setSaveState,
+  const {
+    switchToServerWorkspace,
+    openLocalDirectoryPicker,
+    importLocalDirectoryFallback,
+    switchToRecentWorkspace,
+    resumePendingLocalWorkspace,
+    removeRecentWorkspace,
+    exportWorkspaceZip,
+  } = useWorkspaceProviders({
+    state,
+    openFileSeqRef,
+    flushDirtyDocs,
     fetchTree,
     showToast,
-    emitDocCorpusUpdate,
-  ]);
+  });
 
-  // Fallback background sync polling for server workspace (Paused when SSE is active or page is hidden)
-  useEffect(() => {
-    if (activeWorkspace.kind !== 'server') return;
-    const wsId = activeWorkspace.id;
-
-    const runFallbackPoll = async (options?: { forceWhenSseConnected?: boolean }) => {
-      if (
-        (!options?.forceWhenSseConnected && sseConnectedRef.current) ||
-        document.hidden ||
-        pollInFlightRef.current ||
-        activeWorkspaceIdRef.current !== wsId
-      ) {
-        return;
-      }
-      pollInFlightRef.current = true;
-      const provider = workspaceProviderRef.current;
-      try {
-        const data = await provider.listTree();
-        if (activeWorkspaceIdRef.current !== wsId) return;
-        const nextTree = data.tree || [];
-        const mtimes = data.mtimes || {};
-        const treeSig = computeTreeSignature(nextTree, mtimes);
-        if (treeSig !== lastTreeSigRef.current) {
-          lastTreeSigRef.current = treeSig;
-          setTree(nextTree);
-        }
-
-        // 1. Check special Gemini Hub file
-        const currentHub = hubTabRef.current;
-        const hubDiskMeta = mtimes[GEMINI_HUB_PATH];
-        if (
-          provider.descriptor.supportsGeminiHub &&
-          currentHub &&
-          hubDiskMeta &&
-          hubDiskMeta.mtimeMs > currentHub.mtimeMs + 150 &&
-          currentHub.content === currentHub.savedContent
-        ) {
-          try {
-            const hubData = await provider.readFile(GEMINI_HUB_PATH);
-            if (
-              activeWorkspaceIdRef.current === wsId &&
-              typeof hubData.content === 'string' &&
-              hubData.content !== currentHub.content
-            ) {
-              writeDocCache(
-                GEMINI_HUB_PATH,
-                hubData.content,
-                {
-                  dirty: false,
-                  updatedAt: hubData.mtimeMs ?? Date.now(),
-                  maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
-                },
-                wsId
-              );
-              setHubTab((prev) =>
-                prev && prev.content === prev.savedContent
-                  ? {
-                      ...prev,
-                      content: hubData.content,
-                      savedContent: hubData.content,
-                      mtimeMs: hubData.mtimeMs,
-                      history: [
-                        ...prev.history.slice(0, prev.historyIndex + 1),
-                        {
-                          content: hubData.content,
-                          selectionStart: 0,
-                          selectionEnd: 0,
-                        },
-                      ],
-                      historyIndex: prev.historyIndex + 1,
-                    }
-                  : prev
-              );
-              setSaveState('synced');
-              showToast('⚡ 热重载：Gemini 已在联动空间写入新回答');
-            }
-          } catch (err) {
-            console.warn('[useWorkspaceSync] 降级轮询读取联动文件失败:', {
-              path: GEMINI_HUB_PATH,
-              workspaceId: wsId,
-              error: err,
-            });
-          }
-        }
-
-        // 2. Check regular open tabs
-        await syncOpenCleanTabsWithMtimes(provider, mtimes);
-      } catch (err) {
-        const now = Date.now();
-        if (now - pollWarnCooldownRef.current >= 15_000) {
-          pollWarnCooldownRef.current = now;
-          console.warn('[useWorkspaceSync] 降级轮询同步失败:', {
-            workspaceId: wsId,
-            error: err,
-          });
-        }
-      } finally {
-        pollInFlightRef.current = false;
-      }
-    };
-
-    const handleVisibilityChange = () => {
-      if (
-        !document.hidden &&
-        shouldTriggerVisibilitySync(
-          sseConnectedRef.current,
-          sseSupportsExternalWatchRef.current
-        )
-      ) {
-        void runFallbackPoll({ forceWhenSseConnected: true });
-      }
-    };
-
-    const interval = window.setInterval(() => {
-      void runFallbackPoll();
-    }, 1200);
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    return () => {
-      window.clearInterval(interval);
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-    };
-  }, [
-    activeWorkspace.id,
-    activeWorkspace.kind,
-    workspaceProviderRef,
-    activeWorkspaceIdRef,
-    sseConnectedRef,
-    lastTreeSigRef,
-    hubTabRef,
-    setTree,
-    setHubTab,
-    setSaveState,
-    showToast,
+  useWorkspaceLiveSync({
+    state,
+    treeRef,
+    fetchTree,
     syncOpenCleanTabsWithMtimes,
-  ]);
+    showToast,
+    emitDocCorpusUpdate,
+  });
 
-  // Local FS workspace sync on window focus / visibilitychange
-  useEffect(() => {
-    if (activeWorkspace.kind !== 'local-fs') return;
-    const syncLocal = async () => {
-      if (isLocalSyncingRef.current) return;
-      isLocalSyncingRef.current = true;
-      try {
-        await fetchTree(false, true);
-      } finally {
-        isLocalSyncingRef.current = false;
-      }
-    };
-    const handleFocus = () => {
-      void syncLocal();
-    };
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        void syncLocal();
-      }
-    };
-    window.addEventListener('focus', handleFocus);
-    document.addEventListener('visibilitychange', handleVisibility);
-    return () => {
-      window.removeEventListener('focus', handleFocus);
-      document.removeEventListener('visibilitychange', handleVisibility);
-    };
-  }, [activeWorkspace.kind, fetchTree]);
-
-  const toggleFocusMode = useCallback(
-    (force?: boolean) => {
-      setFocusMode((prev) => {
-        const next = typeof force === 'boolean' ? force : !prev;
-        if (next === prev) return prev;
-        if (next) {
-          setFocusTopBarRevealed(false);
-          setExplorerPopoverOpen(false);
-          setControlCenterOpen(false);
-          setGeminiMenuOpen(false);
-          showToast('已进入沉浸专注模式（移至顶部唤出顶栏 · 按 Esc 退出）');
-        } else {
-          setFocusTopBarRevealed(false);
-          showToast('已退出沉浸专注模式');
-        }
-        return next;
-      });
-    },
-    [
-      setFocusMode,
-      setFocusTopBarRevealed,
-      setExplorerPopoverOpen,
-      setControlCenterOpen,
-      setGeminiMenuOpen,
-      showToast,
-    ]
-  );
-
-  // Global save-on-window-blur, pagehide cache flush, and global window keyboard shortcuts (decoupled from editor textarea focus)
-  useEffect(() => {
-    const handleWindowBlur = () => {
-      void flushDirtyDocs(false);
-    };
-    const handlePageHide = () => {
-      snapshotCurrentDocScroll();
-      flushPendingDocCache(false);
-    };
-    const handleGlobalKeyDown = (e: KeyboardEvent) => {
-      if (e.isComposing || e.keyCode === 229 || isComposingRef.current) return;
-
-      if (e.key === 'Escape') {
-        if (lightboxImage) {
-          e.preventDefault();
-          setLightboxImage(null);
-          return;
-        }
-        if (shortcutsOpen) {
-          e.preventDefault();
-          setShortcutsOpen(false);
-          return;
-        }
-        if (activeTagFilter) {
-          e.preventDefault();
-          setActiveTagFilter(null);
-          return;
-        }
-        if (explorerPopoverOpen && !creatingItem && !renamingItem) {
-          e.preventDefault();
-          setExplorerPopoverOpen(false);
-          return;
-        }
-        if (controlCenterOpen) {
-          e.preventDefault();
-          setControlCenterOpen(false);
-          return;
-        }
-        if (geminiMenuOpen) {
-          e.preventDefault();
-          setGeminiMenuOpen(false);
-          return;
-        }
-        if (focusMode && !findOpen && !shortcutsOpen && !commandPaletteOpen) {
-          e.preventDefault();
-          toggleFocusMode(false);
-          return;
-        }
-      }
-
-      const isMod = e.ctrlKey || e.metaKey;
-      if (!isMod) return;
-      const key = e.key.toLowerCase();
-
-      if (key === 's' && !e.shiftKey && !e.altKey) {
-        e.preventDefault();
-        if (isGeminiHubMode && hubTabRef.current) {
-          void saveFileToDisk(GEMINI_HUB_PATH, hubTabRef.current.content, true);
-        } else {
-          const active = tabsRef.current.find((t) => t.path === activeTabPath);
-          if (active) {
-            void saveFileToDisk(active.path, active.content, true);
-          }
-        }
-        return;
-      }
-
-      if (key === 'f' && e.altKey && !e.shiftKey) {
-        e.preventDefault();
-        toggleFocusMode();
-        return;
-      }
-
-      if (e.key === '\\' && !e.shiftKey && !e.altKey) {
-        e.preventDefault();
-        setExpSplitView((prev) => {
-          const next = !prev;
-          if (next && readableMdMode) {
-            setReadableMdMode(false);
-          }
-          showToast(next ? '已开启实时分屏视图' : '已关闭分屏视图');
-          return next;
-        });
-        return;
-      }
-
-      if (key === 'k' && !e.shiftKey && !e.altKey) {
-        e.preventDefault();
-        setGeminiMenuOpen(false);
-        setControlCenterOpen(false);
-        setExplorerPopoverOpen(false);
-        if (commandPaletteOpen && commandPaletteMode === 'files') {
-          setCommandPaletteOpen(false);
-        } else {
-          setCommandPaletteMode('files');
-          setCommandPaletteOpen(true);
-        }
-        return;
-      }
-
-      if (key === 'p' && !e.altKey) {
-        e.preventDefault();
-        setGeminiMenuOpen(false);
-        setControlCenterOpen(false);
-        setExplorerPopoverOpen(false);
-        const targetMode = e.shiftKey ? 'commands' : 'files';
-        if (commandPaletteOpen && commandPaletteMode === targetMode) {
-          setCommandPaletteOpen(false);
-        } else {
-          setCommandPaletteMode(targetMode);
-          setCommandPaletteOpen(true);
-        }
-        return;
-      }
-
-      if (key === 'f' && e.shiftKey && !e.altKey) {
-        e.preventDefault();
-        setGeminiMenuOpen(false);
-        setControlCenterOpen(false);
-        setExplorerPopoverOpen(false);
-        setCommandPaletteMode('search');
-        setCommandPaletteOpen(true);
-        return;
-      }
-
-      if (e.key === ',' && !e.shiftKey && !e.altKey) {
-        e.preventDefault();
-        setCommandPaletteOpen(false);
-        setGeminiMenuOpen(false);
-        setExplorerPopoverOpen(false);
-        if (settingsMaximized) {
-          setSettingsMaximized(false);
-          setControlCenterOpen(false);
-        } else {
-          setControlCenterOpen((v) => !v);
-        }
-        return;
-      }
-    };
-    window.addEventListener('blur', handleWindowBlur);
-    window.addEventListener('pagehide', handlePageHide);
-    window.addEventListener('keydown', handleGlobalKeyDown);
-    return () => {
-      window.removeEventListener('blur', handleWindowBlur);
-      window.removeEventListener('pagehide', handlePageHide);
-      window.removeEventListener('keydown', handleGlobalKeyDown);
-    };
-  }, [
+  const { toggleFocusMode } = useGlobalShortcuts({
+    state,
+    showToast,
+    saveFileToDisk,
     flushDirtyDocs,
     flushPendingDocCache,
     snapshotCurrentDocScroll,
-    isGeminiHubMode,
-    activeTabPath,
-    saveFileToDisk,
-    hubTabRef,
-    tabsRef,
-    toggleFocusMode,
-    setExpSplitView,
-    readableMdMode,
-    setReadableMdMode,
-    showToast,
-    lightboxImage,
-    setLightboxImage,
-    activeTagFilter,
-    setActiveTagFilter,
-    focusMode,
-    findOpen,
-    shortcutsOpen,
-    setShortcutsOpen,
-    explorerPopoverOpen,
-    controlCenterOpen,
-    geminiMenuOpen,
-    creatingItem,
-    renamingItem,
-    commandPaletteOpen,
-    commandPaletteMode,
-    settingsMaximized,
-    isComposingRef,
-    setCommandPaletteOpen,
-    setCommandPaletteMode,
-    setControlCenterOpen,
-    setSettingsMaximized,
-    setGeminiMenuOpen,
-    setExplorerPopoverOpen,
-  ]);
+  });
 
   const cloudSync = useCloudSync({
     fetchTree,
@@ -2212,12 +1264,6 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     setGeminiMenuOpen,
     setSettingsMaximized,
   ]);
-
-  useEffect(() => {
-    return () => {
-      workspaceProviderRef.current?.dispose?.();
-    };
-  }, [workspaceProviderRef]);
 
   return {
     showToast,
