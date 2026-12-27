@@ -163,6 +163,8 @@ export type UpdatePrefFn = <
 export interface SettingsSharedProps {
   prefs: EditorSettingsPrefs;
   updatePref: UpdatePrefFn;
+  resetAllPrefs?: () => void;
+  resetCardPrefs?: (cardId: string) => void;
   onChangeThemeMode?: (mode: ThemeMode, origin?: { x: number; y: number }) => void;
   activePalette: SemanticPalette;
   controlCenterOpen: boolean;
@@ -208,10 +210,25 @@ export interface SettingItemDescriptor {
   renderExtra?: (scopePrefix: string) => React.ReactNode;
 }
 
+export interface CardRenderSearchContext {
+  query: string;
+  cardLevelMatched: boolean;
+  matchedItemIds: ReadonlySet<string>;
+  showAllItems: boolean;
+  onToggleShowAllItems: () => void;
+}
+
+export interface RenderToggleItemRowOptions {
+  highlightQuery?: string;
+  isSearchMatched?: boolean;
+  isHighlightedTarget?: boolean;
+}
+
 export type RenderToggleItemRowFn = (
   itemId: string,
   scopePrefix: string,
-  onItemContextMenu?: (e: React.MouseEvent, item: SettingItemDescriptor) => void
+  onItemContextMenu?: (e: React.MouseEvent, item: SettingItemDescriptor) => void,
+  options?: RenderToggleItemRowOptions
 ) => React.ReactNode;
 
 export interface SettingCardDescriptor {
@@ -226,7 +243,8 @@ export interface SettingCardDescriptor {
   itemIds?: string[];
   renderCardBody: (
     scopePrefix: string,
-    onItemContextMenu?: (e: React.MouseEvent, item: SettingItemDescriptor) => void
+    onItemContextMenu?: (e: React.MouseEvent, item: SettingItemDescriptor) => void,
+    searchContext?: CardRenderSearchContext
   ) => React.ReactNode;
 }
 
@@ -239,7 +257,7 @@ export const CATEGORY_META: {
 }[] = [
   { id: 'all', label: '全部', sub: '总览', icon: SlidersHorizontal, accent: 'text-[var(--accent-primary)]' },
   { id: 'typography', label: '字体排版', sub: '字族与行距', icon: Type, accent: 'text-[var(--accent-primary)]' },
-  { id: 'appearance', label: '色彩样式', sub: '分色与组件', icon: Palette, accent: 'text-[var(--accent-warning)]' },
+  { id: 'appearance', label: '色彩样式', sub: '外观、分色与组件', icon: Palette, accent: 'text-[var(--accent-warning)]' },
   { id: 'animation', label: '动画', sub: '曲线与过渡', icon: Wand2, accent: 'text-[var(--accent-info)]' },
   { id: 'cursor-motion', label: '光标动效', sub: '形态与脉冲', icon: MousePointerClick, accent: 'text-[var(--accent-success)]' },
   { id: 'smart-editing', label: '智能编辑', sub: '标点与指令', icon: Cpu, accent: 'text-[var(--accent-primary)]' },

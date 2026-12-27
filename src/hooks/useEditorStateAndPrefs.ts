@@ -16,6 +16,12 @@ import {
 } from '../utils/prefValidation';
 import { DEFAULT_PINNED_QUICK_SETTING_IDS } from '../components/settings/types';
 import {
+  CARD_PREF_MAPPING,
+  createDefaultEditorPrefs,
+  isResettableCardId,
+  RESETTABLE_CARD_IDS,
+} from '../components/settings/defaultPrefs';
+import {
   FileNode,
   OpenFileTab,
   FontStyleId,
@@ -2189,9 +2195,43 @@ export function useEditorStateAndPrefs() {
     []
   );
 
+  const applyPrefResetRefs = useCallback(
+    (refs: readonly { readonly group: SettingsPrefGroup; readonly key: string }[]) => {
+      const defaults = createDefaultEditorPrefs();
+      for (const ref of refs) {
+        if (ref.group === 'appearance' && ref.key === 'themeMode') {
+          handleThemeModeChange(defaults.appearance.themeMode);
+          continue;
+        }
+        const defaultGroup = defaults[ref.group] as unknown as Record<string, unknown>;
+        updatePref(
+          ref.group,
+          ref.key as never,
+          defaultGroup[ref.key] as never
+        );
+      }
+    },
+    [handleThemeModeChange, updatePref]
+  );
+
+  const resetCardPrefs = useCallback(
+    (cardId: string) => {
+      if (!isResettableCardId(cardId)) return;
+      applyPrefResetRefs(CARD_PREF_MAPPING[cardId]);
+    },
+    [applyPrefResetRefs]
+  );
+
+  const resetAllPrefs = useCallback(() => {
+    const allRefs = RESETTABLE_CARD_IDS.flatMap((cardId) => CARD_PREF_MAPPING[cardId]);
+    applyPrefResetRefs(allRefs);
+  }, [applyPrefResetRefs]);
+
   return {
     settingsPrefs,
     updatePref,
+    resetAllPrefs,
+    resetCardPrefs,
     tree,
     setTree,
     expandedDirs,

@@ -1,15 +1,17 @@
 import type { Transition } from 'motion/react';
-import { Sparkles } from 'lucide-react';
+import { ArrowUpRight, Info, Sparkles } from 'lucide-react';
 import type { FocusGranularity } from '../../../types/editor';
 import { WORD_GOAL_PRESETS } from '../../../utils/focusAndGoalHelpers';
 import { FOCUS_PRISM_PRESETS } from '../../../utils/focusPrismHelpers';
 import { SegmentedControl, SegmentedOption } from '../SegmentedControl';
 import { SmoothCollapse, SmoothSwap } from '../../MotionPrimitives';
+import { renderSearchableItemList } from '../SettingToggleRow';
 import {
   ExperimentalPrefs,
   RenderToggleItemRowFn,
   SettingCardDescriptor,
   SettingItemDescriptor,
+  SettingsCategoryId,
   UpdatePrefFn,
 } from '../types';
 
@@ -56,6 +58,11 @@ export interface ExperimentalDomainParams {
   darkMode: boolean;
   uiSpring: Transition;
   updatePref: UpdatePrefFn;
+  expFocusDimming: boolean;
+  onJumpToSettingItem?: (
+    category: Exclude<SettingsCategoryId, 'all'>,
+    itemId: string
+  ) => void;
 }
 
 export function buildExperimentalItems({
@@ -63,6 +70,8 @@ export function buildExperimentalItems({
   darkMode,
   uiSpring,
   updatePref,
+  expFocusDimming,
+  onJumpToSettingItem,
 }: ExperimentalDomainParams): SettingItemDescriptor[] {
   const {
     expPushAnim,
@@ -383,6 +392,64 @@ export function buildExperimentalItems({
                   : '仅高亮当前光标所在物理行，淡化其余行'}
               </SmoothSwap>
             </div>
+            <SmoothCollapse open={expFocusDimming} transition={uiSpring}>
+              <div
+                data-testid="focus-linkage-hint-experimental"
+                className={`mt-1 px-2.5 py-2 rounded-xl text-[11px] leading-relaxed space-y-1.5 ${
+                  darkMode
+                    ? 'bg-[#A8C7FA]/[0.09] text-[#E3E3E3] border border-[#A8C7FA]/20'
+                    : 'bg-[#D3E3FD]/55 text-[#1F1F1F] border border-[#0B57D0]/20'
+                }`}
+              >
+                <div className="flex items-start gap-1.5">
+                  <Info
+                    className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${
+                      darkMode ? 'text-[#A8C7FA]' : 'text-[#0B57D0]'
+                    }`}
+                  />
+                  <span>
+                    已同时开启「当前行聚焦」：当前由本项的「
+                    {sentenceFocusGranularity === 'sentence'
+                      ? '句'
+                      : sentenceFocusGranularity === 'paragraph'
+                      ? '段'
+                      : '行'}
+                    」粒度优先控制聚焦效果。
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 pl-5">
+                  {onJumpToSettingItem && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onJumpToSettingItem('workspace', 'item:focus-dimming')
+                      }
+                      className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
+                        darkMode
+                          ? 'bg-[#A8C7FA]/18 text-[#A8C7FA] hover:bg-[#A8C7FA]/28'
+                          : 'bg-[#D3E3FD] text-[#0B57D0] hover:bg-[#0B57D0]/20'
+                      }`}
+                    >
+                      <span>前往当前行聚焦</span>
+                      <ArrowUpRight className="w-3 h-3" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updatePref('workspace', 'expFocusDimming', false)
+                    }
+                    className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
+                      darkMode
+                        ? 'bg-white/[0.06] text-[#C4C7C5] hover:bg-white/[0.12] hover:text-[#E3E3E3]'
+                        : 'bg-black/[0.05] text-[#444746] hover:bg-black/[0.09] hover:text-[#1F1F1F]'
+                    }`}
+                  >
+                    关闭当前行聚焦
+                  </button>
+                </div>
+              </div>
+            </SmoothCollapse>
           </div>
         </SmoothCollapse>
       ),
@@ -406,13 +473,15 @@ export function buildExperimentalCards(
       accentColor: 'text-[var(--accent-purple)]',
       isExperimental: true,
       itemIds: EXPERIMENTAL_ITEM_IDS,
-      renderCardBody: (scopePrefix, onItemContextMenu) => (
-        <div className="space-y-1.5">
-          {EXPERIMENTAL_ITEM_IDS.map((itemId) =>
-            renderToggleItemRow(itemId, scopePrefix, onItemContextMenu)
-          )}
-        </div>
-      ),
+      renderCardBody: (scopePrefix, onItemContextMenu, searchContext) =>
+        renderSearchableItemList(
+          EXPERIMENTAL_ITEM_IDS,
+          renderToggleItemRow,
+          scopePrefix,
+          onItemContextMenu,
+          searchContext,
+          'space-y-1.5'
+        ),
     },
   ];
 }

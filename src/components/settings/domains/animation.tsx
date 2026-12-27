@@ -59,22 +59,6 @@ export function buildAnimationCards({
       accentColor: 'text-[var(--accent-info)]',
       renderCardBody: (scopePrefix: string) => (
         <div className="space-y-3">
-          <div className="flex items-center justify-end -mt-1">
-            <button
-              type="button"
-              onClick={() => {
-                updatePref('animation', 'animPreset', 'spring');
-                updatePref('animation', 'animStiffness', 860);
-                updatePref('animation', 'animDamping', 46);
-                updatePref('animation', 'animDurationScale', 1.0);
-                updatePref('animation', 'pageTransitionStyle', 'slide');
-              }}
-              className="text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-primary)] cursor-pointer"
-            >
-              重置
-            </button>
-          </div>
-
           <div>
             <div className="text-[11px] text-[var(--text-muted)] mb-1.5">模式</div>
             <SegmentedControl

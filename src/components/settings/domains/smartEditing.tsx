@@ -6,6 +6,7 @@ import {
   DEFAULT_CN_PUNCT_RULES,
 } from '../../../utils/textHelpers';
 import { SmoothCollapse } from '../../MotionPrimitives';
+import { renderSearchableItemList } from '../SettingToggleRow';
 import {
   RenderToggleItemRowFn,
   SettingCardDescriptor,
@@ -296,13 +297,15 @@ export function buildSmartEditingCards(
       icon: <Cpu className="w-3.5 h-3.5 text-[var(--accent-primary)]" />,
       accentColor: 'text-[var(--accent-primary)]',
       itemIds: SMART_INPUT_ITEM_IDS,
-      renderCardBody: (scopePrefix, onItemContextMenu) => (
-        <div className="space-y-1.5">
-          {SMART_INPUT_ITEM_IDS.map((itemId) =>
-            renderToggleItemRow(itemId, scopePrefix, onItemContextMenu)
-          )}
-        </div>
-      ),
+      renderCardBody: (scopePrefix, onItemContextMenu, searchContext) =>
+        renderSearchableItemList(
+          SMART_INPUT_ITEM_IDS,
+          renderToggleItemRow,
+          scopePrefix,
+          onItemContextMenu,
+          searchContext,
+          'space-y-1.5'
+        ),
     },
 
     // Card 8: Graduated Selection & Table ("智能编辑 - 选区与表格")
@@ -315,13 +318,15 @@ export function buildSmartEditingCards(
       icon: <Compass className="w-3.5 h-3.5 text-[var(--accent-info)]" />,
       accentColor: 'text-[var(--accent-info)]',
       itemIds: SELECTION_TABLE_ITEM_IDS,
-      renderCardBody: (scopePrefix, onItemContextMenu) => (
-        <div className="space-y-1.5">
-          {SELECTION_TABLE_ITEM_IDS.map((itemId) =>
-            renderToggleItemRow(itemId, scopePrefix, onItemContextMenu)
-          )}
-        </div>
-      ),
+      renderCardBody: (scopePrefix, onItemContextMenu, searchContext) =>
+        renderSearchableItemList(
+          SELECTION_TABLE_ITEM_IDS,
+          renderToggleItemRow,
+          scopePrefix,
+          onItemContextMenu,
+          searchContext,
+          'space-y-1.5'
+        ),
     },
   ];
 }

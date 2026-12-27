@@ -1,9 +1,14 @@
 import React from 'react';
 import type { Transition } from 'motion/react';
-import { Pin } from 'lucide-react';
+import { ChevronDown, ChevronUp, Pin } from 'lucide-react';
 import { MacSwitch } from '../../utils/markdownRenderer';
-import { SettingItemDescriptor } from './types';
+import {
+  CardRenderSearchContext,
+  RenderToggleItemRowFn,
+  SettingItemDescriptor,
+} from './types';
 import { SmoothPresence } from '../MotionPrimitives';
+import { HighlightText } from './HighlightText';
 
 export interface SettingToggleRowProps {
   item: SettingItemDescriptor;
@@ -12,6 +17,9 @@ export interface SettingToggleRowProps {
   uiSpring: Transition;
   scopePrefix: string;
   onItemContextMenu?: (e: React.MouseEvent, item: SettingItemDescriptor) => void;
+  highlightQuery?: string;
+  isSearchMatched?: boolean;
+  isHighlightedTarget?: boolean;
 }
 
 export function SettingToggleRow({
@@ -21,9 +29,14 @@ export function SettingToggleRow({
   uiSpring,
   scopePrefix,
   onItemContextMenu,
+  highlightQuery,
+  isSearchMatched = false,
+  isHighlightedTarget = false,
 }: SettingToggleRowProps) {
   return (
     <div
+      data-setting-item-id={item.id}
+      data-search-matched={isSearchMatched ? 'true' : undefined}
       onContextMenu={(e) => {
         if (onItemContextMenu) {
           e.preventDefault();
@@ -33,7 +46,17 @@ export function SettingToggleRow({
       }}
       title="右键可将此单项独立固定/取消固定到右上角快捷设置"
       className={`group/item rounded-xl px-2 py-1.5 -mx-1 transition-colors ${
-        darkMode ? 'hover:bg-white/[0.03]' : 'hover:bg-black/[0.025]'
+        isHighlightedTarget
+          ? darkMode
+            ? 'bg-[#A8C7FA]/14 ring-1 ring-[#A8C7FA]/50'
+            : 'bg-[#D3E3FD]/70 ring-1 ring-[#0B57D0]/45'
+          : isSearchMatched
+          ? darkMode
+            ? 'bg-[#FDD663]/[0.06] ring-1 ring-[#FDD663]/20 hover:bg-[#FDD663]/[0.09]'
+            : 'bg-[#D3E3FD]/40 ring-1 ring-[#0B57D0]/20 hover:bg-[#D3E3FD]/55'
+          : darkMode
+          ? 'hover:bg-white/[0.03]'
+          : 'hover:bg-black/[0.025]'
       }`}
     >
       <div className="flex items-center justify-between gap-3 text-xs">
@@ -46,7 +69,11 @@ export function SettingToggleRow({
                   : 'text-[#1F1F1F] font-medium'
               }
             >
-              {item.label}
+              <HighlightText
+                text={item.label}
+                query={highlightQuery}
+                darkMode={darkMode}
+              />
             </span>
             <SmoothPresence show={isPinned} className="inline-flex">
               <span
@@ -64,7 +91,11 @@ export function SettingToggleRow({
           </div>
           {item.desc && (
             <div className="text-[11px] text-[var(--text-muted)] leading-relaxed mt-0.5">
-              {item.desc}
+              <HighlightText
+                text={item.desc}
+                query={highlightQuery}
+                darkMode={darkMode}
+              />
             </div>
           )}
         </div>
@@ -80,6 +111,72 @@ export function SettingToggleRow({
         )}
       </div>
       {item.renderExtra && item.renderExtra(scopePrefix)}
+    </div>
+  );
+}
+
+/**
+ * Shared item-list renderer for item-based setting cards.
+ * In search mode, narrows to matched items when the card title itself did not match
+ * and offers a clean pill toggle to reveal the remaining items for full context.
+ */
+export function renderSearchableItemList(
+  itemIds: readonly string[],
+  renderToggleItemRow: RenderToggleItemRowFn,
+  scopePrefix: string,
+  onItemContextMenu?: (e: React.MouseEvent, item: SettingItemDescriptor) => void,
+  searchContext?: CardRenderSearchContext,
+  spacingClassName = 'space-y-1.5'
+): React.ReactNode {
+  const query = searchContext?.query.trim() ?? '';
+  const hasQuery = query.length > 0;
+  const matchedSet = searchContext?.matchedItemIds;
+  const shouldNarrow =
+    hasQuery &&
+    Boolean(searchContext) &&
+    !searchContext!.cardLevelMatched &&
+    (matchedSet?.size ?? 0) > 0 &&
+    (matchedSet?.size ?? 0) < itemIds.length;
+
+  const visibleIds =
+    shouldNarrow && !searchContext!.showAllItems
+      ? itemIds.filter((id) => matchedSet!.has(id))
+      : itemIds;
+  const hiddenCount = itemIds.length - visibleIds.length;
+
+  return (
+    <div className={spacingClassName}>
+      {visibleIds.map((itemId) =>
+        renderToggleItemRow(itemId, scopePrefix, onItemContextMenu, {
+          highlightQuery: hasQuery ? query : undefined,
+          isSearchMatched: hasQuery && Boolean(matchedSet?.has(itemId)),
+        })
+      )}
+      {shouldNarrow && searchContext && (
+        <div className="pt-1">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              searchContext.onToggleShowAllItems();
+            }}
+            data-testid="settings-toggle-unmatched-items"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--accent-primary)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+          >
+            {searchContext.showAllItems ? (
+              <>
+                <ChevronUp className="w-3 h-3" />
+                <span>收起未命中项</span>
+              </>
+            ) : (
+              <>
+                <ChevronDown className="w-3 h-3" />
+                <span>显示该卡片其余 {hiddenCount} 项</span>
+              </>
+            )}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

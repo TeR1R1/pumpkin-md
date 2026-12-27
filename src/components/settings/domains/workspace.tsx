@@ -1,13 +1,13 @@
 import React from 'react';
 import type { Transition } from 'motion/react';
-import { Cloud, LayoutTemplate, PanelTop, Volume2 } from 'lucide-react';
+import { ArrowUpRight, Cloud, Info, LayoutTemplate, PanelTop, Volume2 } from 'lucide-react';
 import type { CloudSyncController } from '../../../hooks/useCloudSync';
 import { CloudSyncCard } from '../CloudSyncCard';
 import {
+  FocusGranularity,
   HeadingCollapseHintMode,
   KeySoundProfileId,
   StatusBarMode,
-  ThemeMode,
 } from '../../../types/editor';
 import { playKeySound, resetKeySoundTimer } from '../../../utils/soundEngine';
 import {
@@ -16,19 +16,21 @@ import {
 } from '../../../utils/textHelpers';
 import { SegmentedControl, SegmentedOption } from '../SegmentedControl';
 import { SmoothCollapse } from '../../MotionPrimitives';
+import { renderSearchableItemList } from '../SettingToggleRow';
 import {
   RenderToggleItemRowFn,
   SettingCardDescriptor,
   SettingItemDescriptor,
+  SettingsCategoryId,
   UpdatePrefFn,
   WorkspacePrefs,
 } from '../types';
 
-const THEME_MODE_OPTIONS: readonly SegmentedOption<ThemeMode>[] = [
-  { value: 'dark', label: '深色' },
-  { value: 'light', label: '浅色' },
-  { value: 'system', label: '跟随系统' },
-];
+const FOCUS_GRANULARITY_LABELS: Record<FocusGranularity, string> = {
+  line: '行',
+  sentence: '句',
+  paragraph: '段',
+};
 
 const KEY_SOUND_PROFILE_OPTIONS: readonly SegmentedOption<KeySoundProfileId>[] = [
   { value: 'thock', label: '麻将音' },
@@ -89,29 +91,33 @@ const CORE_WORKSPACE_ITEM_IDS = [
   'item:word-wrap',
   'item:tab-size',
   'item:auto-pair',
-  'item:dark-mode',
 ];
 
 export interface WorkspaceDomainParams {
   workspace: WorkspacePrefs;
   darkMode: boolean;
-  themeMode: ThemeMode;
-  onChangeThemeMode?: (mode: ThemeMode, origin?: { x: number; y: number }) => void;
   uiSpring: Transition;
   updatePref: UpdatePrefFn;
   autoPairDrawerOpen: boolean;
   setAutoPairDrawerOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  expSentenceFocus: boolean;
+  sentenceFocusGranularity: FocusGranularity;
+  onJumpToSettingItem?: (
+    category: Exclude<SettingsCategoryId, 'all'>,
+    itemId: string
+  ) => void;
 }
 
 export function buildWorkspaceItems({
   workspace,
   darkMode,
-  themeMode,
-  onChangeThemeMode,
   uiSpring,
   updatePref,
   autoPairDrawerOpen,
   setAutoPairDrawerOpen,
+  expSentenceFocus,
+  sentenceFocusGranularity,
+  onJumpToSettingItem,
 }: WorkspaceDomainParams): SettingItemDescriptor[] {
   const {
     liveMarkdown,
@@ -186,9 +192,65 @@ export function buildWorkspaceItems({
       category: 'workspace',
       label: '当前行聚焦',
       desc: '压暗非活动段落',
-      keywords: '当前行 专注 高亮 focus dimming',
+      keywords: '当前行 专注 高亮 聚光 联动 focus dimming',
       checked: expFocusDimming,
       onToggle: () => updatePref('workspace', 'expFocusDimming', (v) => !v),
+      renderExtra: () => (
+        <SmoothCollapse open={expSentenceFocus} transition={uiSpring}>
+          <div
+            data-testid="focus-linkage-hint-workspace"
+            className={`mt-1.5 px-2.5 py-2 rounded-xl text-[11px] leading-relaxed space-y-1.5 ${
+              darkMode
+                ? 'bg-[#D7AEFB]/[0.09] text-[#E3E3E3] border border-[#D7AEFB]/20'
+                : 'bg-purple-50/90 text-[#1F1F1F] border border-purple-200/80'
+            }`}
+          >
+            <div className="flex items-start gap-1.5">
+              <Info
+                className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${
+                  darkMode ? 'text-[#D7AEFB]' : 'text-[#7E22CE]'
+                }`}
+              />
+              <span>
+                {expFocusDimming
+                  ? `已与「句子/段落聚光写作」叠加：当前由聚光写作按「${FOCUS_GRANULARITY_LABELS[sentenceFocusGranularity]}」粒度优先控制聚焦范围。`
+                  : `「句子/段落聚光写作」已开启：当前已按「${FOCUS_GRANULARITY_LABELS[sentenceFocusGranularity]}」粒度启用聚焦效果。`}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 pl-5">
+              {onJumpToSettingItem && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onJumpToSettingItem('experimental', 'item:sentence-focus')
+                  }
+                  className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
+                    darkMode
+                      ? 'bg-[#D7AEFB]/18 text-[#D7AEFB] hover:bg-[#D7AEFB]/28'
+                      : 'bg-purple-100 text-[#7E22CE] hover:bg-purple-200/80'
+                  }`}
+                >
+                  <span>前往聚光写作</span>
+                  <ArrowUpRight className="w-3 h-3" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() =>
+                  updatePref('experimental', 'expSentenceFocus', false)
+                }
+                className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
+                  darkMode
+                    ? 'bg-white/[0.06] text-[#C4C7C5] hover:bg-white/[0.12] hover:text-[#E3E3E3]'
+                    : 'bg-black/[0.05] text-[#444746] hover:bg-black/[0.09] hover:text-[#1F1F1F]'
+                }`}
+              >
+                关闭聚光写作
+              </button>
+            </div>
+          </div>
+        </SmoothCollapse>
+      ),
     },
     {
       id: 'item:outline-rail',
@@ -375,52 +437,6 @@ export function buildWorkspaceItems({
             </div>
           </SmoothCollapse>
         </div>
-      ),
-    },
-    {
-      id: 'item:dark-mode',
-      cardId: 'card:core-workspace',
-      cardTitle: '阅读与视图',
-      category: 'workspace',
-      label: '外观主题',
-      desc: '深色、浅色或跟随系统外观',
-      keywords: '深色 浅色 跟随系统 外观 主题 dark light system mode theme',
-      checked: darkMode,
-      onToggle: () => {
-        const nextMode: ThemeMode = darkMode ? 'light' : 'dark';
-        if (onChangeThemeMode) {
-          onChangeThemeMode(nextMode);
-        } else {
-          updatePref('appearance', 'themeMode', nextMode);
-        }
-      },
-      renderControl: (scopePrefix: string) => (
-        <SegmentedControl
-          options={THEME_MODE_OPTIONS}
-          value={themeMode}
-          onChange={(nextMode, e) => {
-            const origin =
-              e && (e.clientX !== 0 || e.clientY !== 0)
-                ? { x: e.clientX, y: e.clientY }
-                : undefined;
-            if (onChangeThemeMode) {
-              onChangeThemeMode(nextMode, origin);
-            } else {
-              updatePref('appearance', 'themeMode', nextMode);
-            }
-          }}
-          layoutId={`${scopePrefix}-themeModePill`}
-          transition={uiSpring}
-          darkMode={darkMode}
-          columns={3}
-          containerClassName={`grid grid-cols-3 p-0.5 rounded-full w-44 shrink-0 ${
-            darkMode ? 'bg-[#131314]/80' : 'bg-black/[0.05]'
-          }`}
-          buttonClassName="py-1 px-1.5 rounded-full text-[11px] font-medium text-center whitespace-nowrap transition-colors"
-          pillClassName={`rounded-full ${
-            darkMode ? 'bg-[#A8C7FA]' : 'bg-[#0B57D0]'
-          }`}
-        />
       ),
     },
     {
@@ -707,17 +723,19 @@ export function buildWorkspaceCards(
       category: 'workspace',
       title: '阅读与视图',
       subtitle: '渲染、滚动、换行与缩进',
-      keywords: '即时渲染 打字机 专注 大纲 页宽 行号 自动换行 折行 缩进宽度 空格 自动配对 深色外观 word wrap tab size',
+      keywords: '即时渲染 打字机 专注 大纲 页宽 行号 自动换行 折行 缩进宽度 空格 自动配对 word wrap tab size',
       icon: <LayoutTemplate className="w-3.5 h-3.5 text-[var(--accent-warning)]" />,
       accentColor: 'text-[var(--accent-warning)]',
       itemIds: CORE_WORKSPACE_ITEM_IDS,
-      renderCardBody: (scopePrefix, onItemContextMenu) => (
-        <div className="space-y-1">
-          {CORE_WORKSPACE_ITEM_IDS.map((itemId) =>
-            renderToggleItemRow(itemId, scopePrefix, onItemContextMenu)
-          )}
-        </div>
-      ),
+      renderCardBody: (scopePrefix, onItemContextMenu, searchContext) =>
+        renderSearchableItemList(
+          CORE_WORKSPACE_ITEM_IDS,
+          renderToggleItemRow,
+          scopePrefix,
+          onItemContextMenu,
+          searchContext,
+          'space-y-1'
+        ),
     },
 
     // Card 10: Interface & Status Display ("界面与信息展示")
@@ -731,13 +749,15 @@ export function buildWorkspaceCards(
       icon: <PanelTop className="w-3.5 h-3.5 text-[var(--accent-primary)]" />,
       accentColor: 'text-[var(--accent-primary)]',
       itemIds: INTERFACE_DISPLAY_ITEM_IDS,
-      renderCardBody: (scopePrefix, onItemContextMenu) => (
-        <div className="space-y-1">
-          {INTERFACE_DISPLAY_ITEM_IDS.map((itemId) =>
-            renderToggleItemRow(itemId, scopePrefix, onItemContextMenu)
-          )}
-        </div>
-      ),
+      renderCardBody: (scopePrefix, onItemContextMenu, searchContext) =>
+        renderSearchableItemList(
+          INTERFACE_DISPLAY_ITEM_IDS,
+          renderToggleItemRow,
+          scopePrefix,
+          onItemContextMenu,
+          searchContext,
+          'space-y-1'
+        ),
     },
 
     // Card 11: Key Sound ("按键音效")
@@ -750,8 +770,16 @@ export function buildWorkspaceCards(
       icon: <Volume2 className="w-3.5 h-3.5 text-[var(--accent-warning)]" />,
       accentColor: 'text-[var(--accent-warning)]',
       itemIds: ['item:key-sound'],
-      renderCardBody: (scopePrefix, onItemContextMenu) => (
-        <div>{renderToggleItemRow('item:key-sound', scopePrefix, onItemContextMenu)}</div>
+      renderCardBody: (scopePrefix, onItemContextMenu, searchContext) => (
+        <div>
+          {renderToggleItemRow('item:key-sound', scopePrefix, onItemContextMenu, {
+            highlightQuery: searchContext?.query.trim() || undefined,
+            isSearchMatched: Boolean(
+              searchContext?.query.trim() &&
+                searchContext.matchedItemIds.has('item:key-sound')
+            ),
+          })}
+        </div>
       ),
     }
   );
