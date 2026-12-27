@@ -1,4 +1,4 @@
-import React, { useEffect, useCallback } from 'react';
+import React, { useEffect, useCallback, useRef } from 'react';
 
 import type { SelectionBoxRect } from '../components/SelectionToolbar';
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
@@ -10,6 +10,10 @@ import {
   scheduleCaretIdleReset,
 } from '../utils/caretMotionHelpers';
 import { measureSingleLineCaretRectFromLineEl } from '../utils/caretDomMeasure';
+import {
+  computeTypewriterIdealScrollTop,
+  shouldSyncTypewriterScrollImmediately,
+} from '../utils/typewriterMotionHelpers';
 import { caretVisualStore } from '../stores/caretVisualStore';
 
 export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
@@ -62,6 +66,22 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
     getLineDomElement,
     pendingTypingCaretSyncRef,
   } = editorState;
+
+  const typewriterScrollTargetRef = useRef<number | null>(null);
+  const suppressSmoothCaretRafRef = useRef<number | null>(null);
+
+  const suppressSmoothCaretForCurrentFrame = useCallback(() => {
+    caretVisualStore.setSuppressSmoothTransition(true);
+    if (suppressSmoothCaretRafRef.current !== null) {
+      cancelAnimationFrame(suppressSmoothCaretRafRef.current);
+    }
+    suppressSmoothCaretRafRef.current = requestAnimationFrame(() => {
+      suppressSmoothCaretRafRef.current = requestAnimationFrame(() => {
+        suppressSmoothCaretRafRef.current = null;
+        caretVisualStore.setSuppressSmoothTransition(false);
+      });
+    });
+  }, []);
 
   const getLineScreenAnchor = useCallback(
     (lineNumber1Based: number) => {
@@ -344,7 +364,8 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
     (
       ta: EditorTextareaLike,
       isTypingEvent = false,
-      shouldEnsureCaretVisible = false
+      shouldEnsureCaretVisible = false,
+      forceSyncTypewriterScroll = false
     ) => {
       const val = ta.value;
       const start = ta.selectionStart || 0;
@@ -430,6 +451,8 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
       });
 
       // Synchronously update caret visual coordinates so arrow keys and IME composition never lag or lose anchor
+      let measuredCaretRect: { left: number; top: number; height: number; charWidth: number } | null =
+        null;
       if (highlightPreRef.current && (start === end || isComposingRef.current)) {
         const lines = val === idxObj.content ? idxObj.lines : val.split('\n');
         const syncRect = measureSingleLineCaretRect(
@@ -439,6 +462,7 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
           activeCursorCol - 1
         );
         if (syncRect) {
+          measuredCaretRect = syncRect;
           caretVisualStore.setVisualCaretRect(syncRect);
           if (!isComposingRef.current) {
             imeAnchorRectRef.current = syncRect;
@@ -546,34 +570,64 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
         }
 
         const viewportH = scrollEl.clientHeight || window.innerHeight;
-        if (expTypewriterScroll && isTypingEvent) {
-          const idealScrollTop = Math.max(
-            0,
-            lineOffsetTop - viewportH * 0.42 + lineHeightVal * 0.5
-          );
+        if (expTypewriterScroll && (isTypingEvent || shouldEnsureCaretVisible)) {
+          // 优先以实测光标视觉行坐标作为打字机居中锚点，确保多行自动折行段落中光标所在视觉行稳稳居中
+          const anchorTop = measuredCaretRect ? measuredCaretRect.top : lineOffsetTop;
+          const anchorHeight = measuredCaretRect ? measuredCaretRect.height : lineHeightVal;
+          const maxScrollTop = Math.max(0, scrollEl.scrollHeight - viewportH);
+          const idealScrollTop = computeTypewriterIdealScrollTop({
+            anchorTop,
+            anchorHeight,
+            viewportHeight: viewportH,
+            maxScrollTop,
+          });
           const scrollDelta = idealScrollTop - scrollEl.scrollTop;
-          const isVerticalLineAction =
+          const isVerticalLineAction = Boolean(
             lastPushActionRef.current &&
-            lastPushActionRef.current.type === 'vertical-lines' &&
-            performance.now() - lastPushActionRef.current.timestamp < 180;
+              (lastPushActionRef.current.type === 'vertical-lines' ||
+                lastPushActionRef.current.type === 'swap-lines') &&
+              performance.now() - lastPushActionRef.current.timestamp < 180
+          );
 
-          if (Math.abs(scrollDelta) > 1) {
+          const shouldSyncNow =
+            reducedMotion ||
+            (isVerticalLineAction &&
+              shouldSyncTypewriterScrollImmediately({
+                reducedMotion,
+                forceSync: false,
+                isVerticalPushAction: isVerticalLineAction,
+                expPushAnim,
+                pushAnimVertical,
+                scrollDelta,
+                viewportHeight: viewportH,
+              })) ||
+            forceSyncTypewriterScroll;
+
+          if (shouldSyncNow) {
             if (typewriterScrollRafRef.current !== null) {
               cancelAnimationFrame(typewriterScrollRafRef.current);
               typewriterScrollRafRef.current = null;
             }
-            // When Enter or line-merge happens in Typewriter Mode with vertical text movement active,
-            // lock the scroll container immediately for near-caret jumps so lines BELOW the cursor stay 100% still
-            // while lines ABOVE the cursor smoothly glide upward!
-            if (
-              reducedMotion ||
-              (isVerticalLineAction &&
-                expPushAnim &&
-                pushAnimVertical &&
-                Math.abs(scrollDelta) <= exactLineHeightPx * 4)
-            ) {
+            typewriterScrollTargetRef.current = null;
+            if (Math.abs(scrollDelta) > 1) {
+              const prevScrollTop = scrollEl.scrollTop;
               scrollEl.scrollTop = idealScrollTop;
-            } else {
+              if (Math.abs(scrollEl.scrollTop - prevScrollTop) >= 1) {
+                suppressSmoothCaretForCurrentFrame();
+              }
+            }
+          } else if (Math.abs(scrollDelta) > 1) {
+            // 若已有 rAF 正在平滑滚向同一目标位置（如方向键 keydown + keyup 连续触发），避免中途打断重启
+            const alreadyHeadingToTarget =
+              typewriterScrollRafRef.current !== null &&
+              typewriterScrollTargetRef.current !== null &&
+              Math.abs(typewriterScrollTargetRef.current - idealScrollTop) < 1.5;
+            if (!alreadyHeadingToTarget) {
+              if (typewriterScrollRafRef.current !== null) {
+                cancelAnimationFrame(typewriterScrollRafRef.current);
+                typewriterScrollRafRef.current = null;
+              }
+              typewriterScrollTargetRef.current = idealScrollTop;
               const startScrollTop = scrollEl.scrollTop;
               const startTime = performance.now();
               const dur = Math.max(
@@ -590,6 +644,7 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
                   typewriterScrollRafRef.current = requestAnimationFrame(stepScroll);
                 } else {
                   typewriterScrollRafRef.current = null;
+                  typewriterScrollTargetRef.current = null;
                 }
               };
               typewriterScrollRafRef.current = requestAnimationFrame(stepScroll);
@@ -624,6 +679,7 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
       getLineDomElement,
       lastPushActionRef,
       typewriterScrollRafRef,
+      suppressSmoothCaretForCurrentFrame,
     ]
   );
 
@@ -633,6 +689,12 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
       cancelAnimationFrame(typewriterScrollRafRef.current);
       typewriterScrollRafRef.current = null;
     }
+    typewriterScrollTargetRef.current = null;
+    if (suppressSmoothCaretRafRef.current !== null) {
+      cancelAnimationFrame(suppressSmoothCaretRafRef.current);
+      suppressSmoothCaretRafRef.current = null;
+    }
+    caretVisualStore.setSuppressSmoothTransition(false);
     // CRITICAL: Blur the active textarea and clear editorFocused BEFORE resetting virtualTaRef.start to 0!
     // Otherwise, when switching away from an unsaved document, the exiting DualLayerEditorView (alive for 160ms
     // during AnimatePresence mode="wait") receives a re-render from auto-save / selectionchange with selectionStart=0

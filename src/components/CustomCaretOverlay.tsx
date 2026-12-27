@@ -88,11 +88,12 @@ export const CustomCaretOverlay = React.memo(function CustomCaretOverlay({
   const { reducedMotion: contextReducedMotion } = useMotionConfig();
   const effectiveReducedMotion =
     reducedMotionProp !== undefined ? reducedMotionProp : contextReducedMotion;
-  const effectiveSmoothCaret = expSmoothCaret && !effectiveReducedMotion;
   const showAmbientAndBeacon = expCaretBeacon && !effectiveReducedMotion;
   const showCaretTrail = expCaretTrail && !effectiveReducedMotion;
 
   const storeSnap = useCaretVisualSnapshot();
+  const effectiveSmoothCaret =
+    expSmoothCaret && !effectiveReducedMotion && !storeSnap.suppressSmoothTransition;
   const visualCaretRect =
     visualCaretRectProp !== undefined ? visualCaretRectProp : storeSnap.visualCaretRect;
   const caretBeaconPulses =

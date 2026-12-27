@@ -22,10 +22,45 @@ import { getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
 import { useMotionConfig } from '../contexts/MotionConfigContext';
 import { useHasActivated } from '../hooks/useHasActivated';
+import {
+  computeSwapLinesViewportPlan,
+  computeVerticalPushViewportPlan,
+  computeWrapMorphShiftY,
+} from '../utils/typewriterMotionHelpers';
 import type {
   EditorViewSlice,
   DocLoadingSlice,
 } from '../hooks/useAppSlices';
+
+function readInFlightTranslateY(el: HTMLElement): number {
+  const anims = el.getAnimations?.();
+  if (!anims || anims.length === 0) return 0;
+  let hasRunning = false;
+  for (let i = 0; i < anims.length; i++) {
+    if (anims[i].playState === 'running') {
+      hasRunning = true;
+      break;
+    }
+  }
+  if (
+    !hasRunning ||
+    typeof window === 'undefined' ||
+    typeof window.getComputedStyle !== 'function'
+  ) {
+    return 0;
+  }
+  const tf = window.getComputedStyle(el).transform;
+  if (!tf || tf === 'none') return 0;
+  if (typeof DOMMatrixReadOnly === 'function') {
+    const m = new DOMMatrixReadOnly(tf);
+    return Number.isFinite(m.m42) ? m.m42 : 0;
+  }
+  const match = tf.match(/matrix\(([^)]+)\)/);
+  if (!match) return 0;
+  const parts = match[1].split(',');
+  const ty = Number(parts[5]);
+  return Number.isFinite(ty) ? ty : 0;
+}
 
 const ReadableMarkdownView = lazy(() =>
   import('./ReadableMarkdownView').then((m) => ({ default: m.ReadableMarkdownView }))
@@ -497,6 +532,11 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
 
   const prevLineCountRef = useRef<{ path: string; count: number }>({ path: '', count: 0 });
   const prevCollapsedSigRef = useRef<string>('');
+  const prevPreHeightRef = useRef<{ path: string; layoutKey: string; height: number }>({
+    path: '',
+    layoutKey: '',
+    height: 0,
+  });
 
   // Synchronously measure Caret after React commits updated <pre> DOM, animate line-wrap height changes when syntax unfolds/collapses, and run smooth text movement transition
   useLayoutEffect(() => {
@@ -611,11 +651,13 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     };
 
     // 1. Measure caret synchronously on untransformed [data-line-strut="true"] before any push or wrap animation begins
+    const scrollEl = editorScrollRef.current;
+    const scrollTopBeforeSync = scrollEl ? scrollEl.scrollTop : 0;
     if (pendingTypingCaretSyncRef.current && textareaRef.current) {
       pendingTypingCaretSyncRef.current = false;
       updateCursorAndSelectionMetrics(textareaRef.current, true, true);
-    } else if (didCollapseChange && editorScrollRef.current) {
-      syncViewportLineRange(editorScrollRef.current);
+    } else if (didCollapseChange && scrollEl) {
+      syncViewportLineRange(scrollEl);
       if (textareaRef.current && editorFocused) {
         updateCursorAndSelectionMetrics(textareaRef.current, false, false);
       }
@@ -625,6 +667,22 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     // Only snap-measure candidate affected lines (prevFocus, curFocus, and lastPushActionRef lines) via O(1) getLineDomElement,
     // separating batch DOM writes from batch offsetHeight reads so we never trigger whole-tree style invalidation.
     const layoutKey = `${wordWrap ? 1 : 0}|${fontSize}|${lineHeight}|${zenWidth}|${fontClass}|${exactLineHeightPx}|${collapsedSig}`;
+
+    // 记录 <pre> 净高度变化，使折行拆分/合并与代码块行高在视口 FLIP 中获得精确的物理 domShift
+    let netDocHeightDelta: number | null = null;
+    if (preEl) {
+      const curPreHeight = preEl.offsetHeight;
+      const prevH = prevPreHeightRef.current;
+      if (
+        prevH.path === docPath &&
+        prevH.layoutKey === layoutKey &&
+        prevH.height > 0 &&
+        !didCollapseChange
+      ) {
+        netDocHeightDelta = curPreHeight - prevH.height;
+      }
+      prevPreHeightRef.current = { path: docPath, layoutKey, height: curPreHeight };
+    }
 
     if (preEl && wordWrap && typeof Element.prototype.animate === 'function') {
       const prevRecord = prevLineHeightsRef.current;
@@ -726,14 +784,15 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
         heightsMap.set(idx, h);
       }
 
-      // Re-measure caret only when a line's wrapped height actually changed
+      // Re-measure caret only when a line's wrapped height actually changed;
+      // in Typewriter Mode, force synchronous scrollTop alignment so rAF smooth scroll never fights wrap FLIP WAAPI!
       if (morphTargets.length > 0 && textareaRef.current && editorFocused) {
-        updateCursorAndSelectionMetrics(textareaRef.current, false, true);
+        updateCursorAndSelectionMetrics(textareaRef.current, false, true, expTypewriterScroll);
       }
 
       // FLIP compositor wrap transition: keep [data-line-strut="true"] and <div data-line-idx> at settled slot height,
-      // animate below visible lines' [data-line-motion="true"] via translateY(-cumDeltaH -> 0) and expanding lines via clip-path,
-      // while allowing .md-syntax-token CSS transitions to play smoothly without interruption.
+      // animate visible lines' [data-line-motion="true"] via unified viewport FLIP (actualScrollDelta - cumDeltaH -> 0)
+      // and expanding lines via clip-path, while allowing .md-syntax-token CSS transitions to play smoothly without interruption.
       if (!reducedMotion && morphTargets.length > 0 && morphTargets.length <= 6 && !isVerticalPushFrame) {
         morphTargets.sort((a, b) => a.idx - b.idx);
         const morphDur = Math.max(110, Math.min(240, Math.round(160 * animDurationScale)));
@@ -743,9 +802,14 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
           morphMap.set(morphTargets[i].idx, morphTargets[i]);
         }
 
+        const wrapScrollDelta = scrollEl ? scrollEl.scrollTop - scrollTopBeforeSync : 0;
         const firstIdx = morphTargets[0].idx;
         const lastMorphIdx = morphTargets[morphTargets.length - 1].idx;
         const totalLines = Math.max(0, totalLinesCountRef.current - 1);
+        const scanStartIdx =
+          Math.abs(wrapScrollDelta) >= 1
+            ? Math.max(0, Math.min(firstIdx, viewportLineRangeRef.current.start))
+            : firstIdx;
         const lastVisibleIdx = Math.min(
           totalLines,
           Math.max(viewportLineRangeRef.current.end + 8, lastMorphIdx + 45)
@@ -762,21 +826,23 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
           newH: number;
         }[] = [];
         let cumDeltaH = 0;
-        for (let idx = firstIdx; idx <= lastVisibleIdx; idx++) {
+        for (let idx = scanStartIdx; idx <= lastVisibleIdx; idx++) {
           const morph = morphMap.get(idx);
           const shiftBefore = cumDeltaH;
           const deltaH = morph ? morph.deltaH : 0;
-          if (shiftBefore !== 0 || deltaH !== 0) {
+          const shiftY = computeWrapMorphShiftY(shiftBefore, wrapScrollDelta);
+          if (shiftY !== 0 || deltaH !== 0) {
             const div = morph ? morph.div : getLineDomElement(preEl, idx);
             if (div) {
               const motionLayer =
                 div.querySelector<HTMLElement>('[data-line-motion="true"]') ||
                 div.querySelector<HTMLElement>('[data-line-visual="true"]');
               if (motionLayer) {
+                const inFlightY = readInFlightTranslateY(motionLayer);
                 flipTasks.push({
                   div,
                   motionLayer,
-                  shiftY: -shiftBefore,
+                  shiftY: Math.round(shiftY + inFlightY),
                   clipBottom: Math.max(0, deltaH),
                   isMorphLine: Boolean(morph),
                   deltaH,
@@ -865,50 +931,77 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
       : 'cubic-bezier(0.22, 1, 0.36, 1)';
     const scaleMult = pushAnimScale || 1.0;
 
+    const actualScrollDelta = scrollEl ? scrollEl.scrollTop - scrollTopBeforeSync : 0;
+    const viewportH =
+      scrollEl?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 900);
+
     if (action.type === 'vertical-lines') {
       const linesAdded = action.linesAdded || 1;
-      const absLines = Math.min(8, Math.abs(linesAdded));
-      const magY = Math.max(10, Math.round(exactLineHeightPx * absLines * scaleMult));
-
-      const rangeStart = expTypewriterScroll
-        ? Math.max(0, action.lineIdx - 55)
-        : Math.max(0, action.lineIdx);
-      const rangeEnd = expTypewriterScroll
-        ? action.lineIdx - 1
-        : action.lineIdx + 60;
-      const startY = expTypewriterScroll
-        ? linesAdded > 0
-          ? magY
-          : -magY
-        : linesAdded > 0
-        ? -magY
-        : magY;
+      const minVisibleIdx = Math.max(
+        0,
+        Math.min(viewportLineRangeRef.current.start, action.lineIdx - 55)
+      );
+      const maxVisibleIdx = Math.min(
+        Math.max(0, curLineCount - 1),
+        Math.max(viewportLineRangeRef.current.end + 8, action.lineIdx + 60)
+      );
+      const plan = computeVerticalPushViewportPlan({
+        expTypewriterScroll,
+        linesAdded,
+        actionLineIdx: action.lineIdx,
+        exactLineHeightPx,
+        pushAnimScale: scaleMult,
+        actualScrollDelta,
+        measuredDomShiftPx: netDocHeightDelta,
+        minVisibleIdx,
+        maxVisibleIdx,
+        viewportHeight: viewportH,
+      });
+      const verticalEasing = plan.useMonotonicEasing
+        ? 'cubic-bezier(0.22, 1, 0.36, 1)'
+        : easing;
 
       // Read phase: O(1) per-line lookup via getLineDomElement, skipping table cells
-      const verticalTargets: { div: HTMLElement; motionLayer: HTMLElement }[] = [];
-      for (let idx = rangeStart; idx <= rangeEnd; idx++) {
-        const div = getLineDomElement(preEl, idx);
-        if (!div || div.querySelector('.md-table-cell-align')) continue;
-        // Animate [data-line-motion="true"] (wrapping backdrops + heading controls + [data-line-visual="true"])
-        // while keeping [data-line-strut="true"] and <div data-line-idx> 100% untransformed!
-        const motionLayer =
-          div.querySelector<HTMLElement>('[data-line-motion="true"]') ||
-          div.querySelector<HTMLElement>('[data-line-visual="true"]');
-        if (motionLayer) {
-          verticalTargets.push({ div, motionLayer });
+      const verticalTargets: { motionLayer: HTMLElement; startY: number }[] = [];
+      const collectVerticalRange = (startIdx: number, endIdx: number, baseStartY: number) => {
+        for (let idx = startIdx; idx <= endIdx; idx++) {
+          const div = getLineDomElement(preEl, idx);
+          if (!div || div.querySelector('.md-table-cell-align')) continue;
+          // Animate [data-line-motion="true"] (wrapping backdrops + heading controls + [data-line-visual="true"])
+          // while keeping [data-line-strut="true"] and <div data-line-idx> 100% untransformed!
+          const motionLayer =
+            div.querySelector<HTMLElement>('[data-line-motion="true"]') ||
+            div.querySelector<HTMLElement>('[data-line-visual="true"]');
+          if (motionLayer) {
+            const inFlightY = readInFlightTranslateY(motionLayer);
+            const combinedStartY = Math.max(
+              -viewportH,
+              Math.min(viewportH, Math.round(baseStartY + inFlightY))
+            );
+            if (combinedStartY !== 0) {
+              verticalTargets.push({ motionLayer, startY: combinedStartY });
+            }
+          }
         }
+      };
+
+      if (plan.above) {
+        collectVerticalRange(plan.above.startIdx, plan.above.endIdx, plan.above.startY);
+      }
+      if (plan.below) {
+        collectVerticalRange(plan.below.startIdx, plan.below.endIdx, plan.below.startY);
       }
 
       // Write phase: start compositor translateY WAAPI (shifted lines already protected by Step 0 data-push-no-morph)
       for (let i = 0; i < verticalTargets.length; i++) {
-        const { motionLayer } = verticalTargets[i];
+        const { motionLayer, startY } = verticalTargets[i];
         motionLayer.getAnimations?.().forEach((a) => a.cancel());
         motionLayer.animate(
           [
             { transform: `translateY(${startY}px)` },
             { transform: 'translateY(0px)' },
           ],
-          { duration: dur, easing }
+          { duration: dur, easing: verticalEasing }
         );
       }
 
@@ -931,33 +1024,53 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
       const blockStart = action.lineIdx;
       const blockEnd = action.endLineIdx ?? action.lineIdx;
       const movedCount = Math.max(1, action.movedCount ?? blockEnd - blockStart + 1);
-      const blockStepY = Math.max(10, Math.round(exactLineHeightPx * scaleMult));
-      const neighborStepY = Math.max(
-        10,
-        Math.round(exactLineHeightPx * Math.min(8, movedCount) * scaleMult)
-      );
-      const blockStartY = direction === 'up' ? blockStepY : -blockStepY;
-      const neighborStartY = direction === 'up' ? -neighborStepY : neighborStepY;
       const neighborIdx = direction === 'up' ? blockEnd + 1 : blockStart - 1;
+      const swapPlan = computeSwapLinesViewportPlan({
+        direction,
+        movedCount,
+        exactLineHeightPx,
+        pushAnimScale: scaleMult,
+        actualScrollDelta,
+        expTypewriterScroll,
+      });
+      const swapEasing = swapPlan.useMonotonicEasing
+        ? 'cubic-bezier(0.22, 1, 0.36, 1)'
+        : easing;
 
       // Read phase: collect swap targets via O(1) getLineDomElement
-      const swapTargets: { div: HTMLElement; motionLayer: HTMLElement; startY: number }[] = [];
-      const collectSwapLine = (idx: number, startY: number) => {
-        if (idx < 0) return;
+      const swapTargets: { motionLayer: HTMLElement; startY: number }[] = [];
+      const visitedSwapIdx = new Set<number>();
+      const collectSwapLine = (idx: number, baseStartY: number) => {
+        if (idx < 0 || visitedSwapIdx.has(idx)) return;
+        visitedSwapIdx.add(idx);
         const div = getLineDomElement(preEl, idx);
         if (!div || div.querySelector('.md-table-cell-align')) return;
         const motionLayer =
           div.querySelector<HTMLElement>('[data-line-motion="true"]') ||
           div.querySelector<HTMLElement>('[data-line-visual="true"]');
         if (motionLayer) {
-          swapTargets.push({ div, motionLayer, startY });
+          const inFlightY = readInFlightTranslateY(motionLayer);
+          const combinedStartY = Math.round(baseStartY + inFlightY);
+          if (combinedStartY !== 0) {
+            swapTargets.push({ motionLayer, startY: combinedStartY });
+          }
         }
       };
 
       for (let l = blockStart; l <= blockEnd; l++) {
-        collectSwapLine(l, blockStartY);
+        collectSwapLine(l, swapPlan.blockStartY);
       }
-      collectSwapLine(neighborIdx, neighborStartY);
+      collectSwapLine(neighborIdx, swapPlan.neighborStartY);
+      if (swapPlan.otherLinesStartY !== 0) {
+        const minVis = Math.max(0, Math.min(viewportLineRangeRef.current.start, blockStart - 55));
+        const maxVis = Math.min(
+          Math.max(0, curLineCount - 1),
+          Math.max(viewportLineRangeRef.current.end + 8, blockEnd + 55)
+        );
+        for (let l = minVis; l <= maxVis; l++) {
+          collectSwapLine(l, swapPlan.otherLinesStartY);
+        }
+      }
 
       // Write phase
       for (let i = 0; i < swapTargets.length; i++) {
@@ -968,7 +1081,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
             { transform: `translateY(${startY}px)` },
             { transform: 'translateY(0px)' },
           ],
-          { duration: dur, easing }
+          { duration: dur, easing: swapEasing }
         );
       }
     } else if (action.type === 'tab-lines') {
