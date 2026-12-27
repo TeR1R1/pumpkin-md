@@ -186,8 +186,8 @@ export const CommandPalette = React.memo(function CommandPalette({
       : '输入关键词进行全库全文检索…';
 
   const pillGroupClass = darkMode
-    ? 'bg-white/[0.045]'
-    : 'bg-black/[0.035]';
+    ? 'bg-white/[0.03]'
+    : 'bg-black/[0.025]';
   const accentTextClass = darkMode ? 'text-[#A8C7FA]' : 'text-[#0B57D0]';
   const searchToggleClass = (active: boolean) =>
     `h-6 px-2.5 rounded-full text-[11px] font-medium inline-flex items-center gap-1 transition-colors cursor-pointer ${
@@ -288,14 +288,12 @@ export const CommandPalette = React.memo(function CommandPalette({
             <div className="shrink-0 px-4 pb-3">
               <div
                 data-testid="command-palette-input-box"
-                className={`h-11 flex items-center gap-2.5 px-3.5 rounded-xl border transition-[border-color,box-shadow,background-color] duration-150 ${
-                  darkMode ? 'bg-black/25' : 'bg-black/[0.03]'
-                } ${
+                className={`h-11 flex items-center gap-2.5 px-3.5 rounded-xl border bg-[var(--surface-input-subtle)] transition-[border-color,box-shadow,background-color] duration-150 ${
                   mergedSearchResult.error
                     ? 'border-[var(--accent-danger)] ring-2 ring-[var(--accent-danger-ring)]'
                     : darkMode
-                    ? 'border-white/[0.08] focus-within:border-[#A8C7FA]/70 focus-within:ring-2 focus-within:ring-[var(--accent-primary-ring)]'
-                    : 'border-black/[0.08] focus-within:border-[#0B57D0]/60 focus-within:ring-2 focus-within:ring-[var(--accent-primary-ring)]'
+                    ? 'border-white/[0.05] focus-within:border-[#A8C7FA]/65 focus-within:ring-2 focus-within:ring-[var(--accent-primary-ring)]'
+                    : 'border-black/[0.06] focus-within:border-[#0B57D0]/55 focus-within:ring-2 focus-within:ring-[var(--accent-primary-ring)]'
                 }`}
               >
                 <span className="w-4 h-4 shrink-0 inline-flex items-center justify-center">
@@ -394,8 +392,8 @@ export const CommandPalette = React.memo(function CommandPalette({
               </SmoothSwap>
             </SmoothResizeContainer>
 
-            {/* Footer Hints */}
-            <div className={`shrink-0 px-4 py-2.5 flex items-center justify-between text-[11px] select-none text-[var(--text-muted)] ${darkMode ? 'bg-black/20' : 'bg-black/[0.025]'}`}>
+            {/* 底部轻量快捷键提示（去除异色色带，与画布浮层自然融合） */}
+            <div className="shrink-0 px-4 pt-1.5 pb-3 flex items-center justify-between text-[11px] select-none text-[var(--text-muted)]">
               <div className="flex items-center gap-3">
                 <span className="inline-flex items-center gap-1"><kbd className="font-editorial-mono">↑↓</kbd> 选择</span>
                 <span className="inline-flex items-center gap-1"><CornerDownLeft className="w-3 h-3" /> 确认</span>

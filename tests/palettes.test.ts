@@ -185,11 +185,31 @@ describe('semantic palettes WCAG 2.1 AA contrast', () => {
     }
   });
 
-  it('verifies :root and .light-mode semantic foreground CSS variables meet >= 4.5:1', () => {
+  it('verifies :root and .light-mode semantic foreground CSS variables meet >= 4.5:1 on canvas and canvas-blended floating surfaces', () => {
     const cssPath = path.resolve(process.cwd(), 'src/index.css');
     const css = fs.readFileSync(cssPath, 'utf-8');
     const rootBlock = css.match(/:root\s*\{([\s\S]*?)\n\}/)?.[1] ?? '';
     const lightBlock = css.match(/\.light-mode\s*\{([\s\S]*?)\n\}/)?.[1] ?? '';
+
+    const resolveSurfaceOverBackdrop = (
+      surfaceValue: string,
+      baseRgb: Rgb,
+      backdropRgb: Rgb
+    ): Rgb => {
+      const trimmed = surfaceValue.trim();
+      if (/^#[0-9a-fA-F]{6}$/.test(trimmed)) {
+        return parseHexColor(trimmed);
+      }
+      const mixMatch = /^color-mix\(in srgb,\s*var\(--(?:bg-primary|surface-base)\)\s*(\d+)%,\s*transparent\)$/.exec(
+        trimmed
+      );
+      assert.ok(
+        mixMatch,
+        `Expected hex or color-mix(--bg-primary) surface color, received: ${surfaceValue}`
+      );
+      const alpha = Number(mixMatch[1]) / 100;
+      return compositeOver([baseRgb[0], baseRgb[1], baseRgb[2], alpha], backdropRgb);
+    };
 
     const fgVars = [
       '--text-primary',
@@ -209,12 +229,29 @@ describe('semantic palettes WCAG 2.1 AA contrast', () => {
       ['.light-mode', extractCssVars(lightBlock)],
     ] as const) {
       const baseRgb = parseHexColor(vars['--surface-base']);
-      const elevatedRgb = parseHexColor(vars['--surface-elevated']);
+      const textPrimaryRgb = parseHexColor(vars['--text-primary']);
+      const elevatedOnCanvasRgb = resolveSurfaceOverBackdrop(
+        vars['--surface-elevated'],
+        baseRgb,
+        baseRgb
+      );
+      // 最坏叠加场景：浮层直接覆盖在高对比度正文文字区域上方（模拟 50% 文字密度 + 轻雾化）
+      const worstCaseTextBackdrop: Rgb = [
+        baseRgb[0] * 0.5 + textPrimaryRgb[0] * 0.5,
+        baseRgb[1] * 0.5 + textPrimaryRgb[1] * 0.5,
+        baseRgb[2] * 0.5 + textPrimaryRgb[2] * 0.5,
+      ];
+      const popoverOverTextRgb = resolveSurfaceOverBackdrop(
+        vars['--surface-popover'],
+        baseRgb,
+        worstCaseTextBackdrop
+      );
 
       for (const varName of fgVars) {
         const fgRgb = parseHexColor(vars[varName]);
         const baseRatio = contrastRatio(fgRgb, baseRgb);
-        const elevatedRatio = contrastRatio(fgRgb, elevatedRgb);
+        const elevatedRatio = contrastRatio(fgRgb, elevatedOnCanvasRgb);
+        const overTextRatio = contrastRatio(fgRgb, popoverOverTextRgb);
 
         assert.ok(
           baseRatio >= WCAG_AA_NORMAL_TEXT,
@@ -223,6 +260,10 @@ describe('semantic palettes WCAG 2.1 AA contrast', () => {
         assert.ok(
           elevatedRatio >= WCAG_AA_NORMAL_TEXT,
           `${modeName} ${varName} (${vars[varName]}) vs --surface-elevated (${vars['--surface-elevated']}) is ${elevatedRatio.toFixed(2)}:1 (< ${WCAG_AA_NORMAL_TEXT}:1)`
+        );
+        assert.ok(
+          overTextRatio >= WCAG_AA_NORMAL_TEXT,
+          `${modeName} ${varName} (${vars[varName]}) vs --surface-popover over dense text is ${overTextRatio.toFixed(2)}:1 (< ${WCAG_AA_NORMAL_TEXT}:1)`
         );
       }
     }

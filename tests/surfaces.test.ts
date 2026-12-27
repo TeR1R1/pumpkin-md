@@ -12,35 +12,33 @@ import {
   type SurfaceTier,
 } from '../src/theme/surfaces';
 
-const ALL_TIERS: SurfaceTier[] = ['panel', 'popover', 'pill', 'scrim'];
 const ELEVATED_TIERS: SurfaceTier[] = ['panel', 'popover', 'pill'];
 
-describe('surface tokens (non-glassmorphic)', () => {
-  it('never emits backdrop-blur, backdrop-filter, shadow-2xl, or /90-/99 translucent backgrounds', () => {
-    for (const tier of ALL_TIERS) {
+describe('同源画布融合浮动表面令牌（canvas-blended editorial surfaces）', () => {
+  it('浮层表面不再使用异色不透明卡片底色或笨重 shadow-2xl，而是统一消费同源画布 CSS 变量', () => {
+    for (const tier of ELEVATED_TIERS) {
       for (const darkMode of [true, false]) {
         const cls = getSurfaceClass(tier, darkMode);
-        assert.doesNotMatch(cls, /backdrop-blur/);
-        assert.doesNotMatch(cls, /backdrop-filter/);
         assert.doesNotMatch(cls, /shadow-2xl/);
-        assert.doesNotMatch(cls, /bg-\S+\/9\d/);
+        assert.doesNotMatch(cls, /bg-\[#1E1F20\]/i);
+        assert.doesNotMatch(cls, /bg-\[#242628\]/i);
+        assert.doesNotMatch(cls, /bg-\[#FFFFFF\]/i);
+        assert.match(cls, /bg-\[var\(--surface-/);
       }
       const varCls = SURFACE_VAR_CLASSES[tier];
-      assert.doesNotMatch(varCls, /backdrop-blur/);
-      assert.doesNotMatch(varCls, /backdrop-filter/);
       assert.doesNotMatch(varCls, /shadow-2xl/);
-      assert.doesNotMatch(varCls, /bg-\S+\/9\d/);
+      assert.match(varCls, /bg-\[var\(--surface-/);
     }
   });
 
-  it('provides borderless matte backgrounds, hairline specular elevation shadows, and compact editorial radii for elevated tiers', () => {
+  it('为所有浮动层级提供无边框同源画布轻雾化底色、极轻盈弥散光晕（无硬顶边高光）与克制圆角', () => {
     for (const tier of ELEVATED_TIERS) {
       const darkCls = getSurfaceClass(tier, true);
       const lightCls = getSurfaceClass(tier, false);
       assert.equal(darkCls, SURFACE_CLASSES[tier].dark);
       assert.equal(lightCls, SURFACE_CLASSES[tier].light);
 
-      // Editorial borderless floating sheets: no harsh 1px outer border strokes
+      // 无生硬外边框描边
       assert.doesNotMatch(darkCls, /\bborder\b/);
       assert.doesNotMatch(lightCls, /\bborder\b/);
       assert.match(darkCls, new RegExp(`surface-shadow-${tier}`));
@@ -58,15 +56,52 @@ describe('surface tokens (non-glassmorphic)', () => {
     const rootBlock = css.match(/:root\s*\{([\s\S]*?)\n\}/)?.[1] ?? '';
     const lightBlock = css.match(/\.light-mode\s*\{([\s\S]*?)\n\}/)?.[1] ?? '';
 
+    // 验证 --bg-primary 同源画布变量与 color-mix 半透明融合底色
+    assert.match(rootBlock, /--bg-primary:\s*var\(--surface-base\)/);
+    assert.match(lightBlock, /--bg-primary:\s*var\(--surface-base\)/);
+    for (const surfaceVar of ['--surface-elevated', '--surface-popover', '--surface-pill']) {
+      const pattern = new RegExp(`${surfaceVar}:\\s*color-mix\\(in srgb,\\s*var\\(--bg-primary\\)\\s*(\\d+)%,\\s*transparent\\);`);
+      const darkMatch = rootBlock.match(pattern);
+      const lightMatch = lightBlock.match(pattern);
+      assert.ok(darkMatch, `Dark ${surfaceVar} must blend from var(--bg-primary) via color-mix`);
+      assert.ok(lightMatch, `Light ${surfaceVar} must blend from var(--bg-primary) via color-mix`);
+      const darkPct = Number(darkMatch[1]);
+      const lightPct = Number(lightMatch[1]);
+      assert.ok(darkPct >= 82 && darkPct <= 94, `Dark ${surfaceVar} opacity (${darkPct}%) should stay in readable veil range`);
+      assert.ok(lightPct >= 82 && lightPct <= 94, `Light ${surfaceVar} opacity (${lightPct}%) should stay in readable veil range`);
+    }
+
+    // 验证去除硬顶边 inset 0 1px 0 高光线，改用极轻盈弥散环境光晕
     for (const tier of ELEVATED_TIERS) {
       const shadowPattern = new RegExp(`--shadow-surface-${tier}:\\s*([^;]+);`);
       const darkShadow = rootBlock.match(shadowPattern)?.[1] ?? '';
       const lightShadow = lightBlock.match(shadowPattern)?.[1] ?? '';
-      assert.match(darkShadow, /inset 0 1px 0/, `Dark --shadow-surface-${tier} missing top specular highlight`);
-      assert.match(lightShadow, /inset 0 1px 0/, `Light --shadow-surface-${tier} missing top specular highlight`);
-      assert.ok(darkShadow.split(',').length >= 4, `Dark --shadow-surface-${tier} should use multi-layer diffused shadows`);
-      assert.ok(lightShadow.split(',').length >= 4, `Light --shadow-surface-${tier} should use multi-layer diffused shadows`);
+      assert.doesNotMatch(darkShadow, /inset 0 1px 0/, `Dark --shadow-surface-${tier} must not draw harsh top bevel line`);
+      assert.doesNotMatch(lightShadow, /inset 0 1px 0/, `Light --shadow-surface-${tier} must not draw harsh top bevel line`);
+      assert.ok(darkShadow.split(',').length >= 2, `Dark --shadow-surface-${tier} should use subtle layered ambient lift`);
+      assert.ok(lightShadow.split(',').length >= 2, `Light --shadow-surface-${tier} should use subtle layered ambient lift`);
+
+      const utilityRule = css.match(new RegExp(`\\.surface-shadow-${tier}\\s*\\{([\\s\\S]*?)\\}`))?.[1] ?? '';
+      assert.match(utilityRule, /backdrop-filter:\s*blur\(/, `.surface-shadow-${tier} should apply soft backdrop-filter mist`);
     }
+  });
+
+  it('浮层内部去除冗余硬分割线与异色底条（防回归检查）', () => {
+    const readSrc = (rel: string) =>
+      fs.readFileSync(path.resolve(process.cwd(), rel), 'utf-8');
+
+    const contextMenuSrc = readSrc('src/components/ContextMenuPopover.tsx');
+    assert.doesNotMatch(contextMenuSrc, /h-\[1px\]\s+bg-\[var\(--border-subtle\)\]/);
+
+    const statusBarSrc = readSrc('src/components/OutlineAndStatusBar.tsx');
+    const popoverBlock = statusBarSrc.match(
+      /data-testid="status-bar-details-popover"[\s\S]*?自定义状态栏/
+    )?.[0] ?? '';
+    assert.ok(popoverBlock.length > 0, 'Could not locate status-bar-details-popover markup');
+    assert.doesNotMatch(popoverBlock, /\bborder-t\b/);
+
+    const paletteSrc = readSrc('src/components/CommandPalette.tsx');
+    assert.doesNotMatch(paletteSrc, /bg-black\/20/);
   });
 
   it('uses clean solid-color scrims without borders or shadows', () => {

@@ -111,14 +111,12 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
       ? `L${selectionRange.startLine}`
       : `L${selectionRange.startLine}–${selectionRange.endLine}`;
 
-  const pillGroupClass = darkMode
-    ? 'bg-white/[0.045]'
-    : 'bg-black/[0.035]';
+  const pillGroupClass = 'bg-transparent';
 
   const toolBtnClass = `h-6 px-2 rounded-lg text-[11px] font-medium flex items-center justify-center gap-1 transition-[color,background-color,transform] duration-100 cursor-pointer ${
     darkMode
-      ? 'text-[#C4C7C5] hover:bg-white/[0.11] hover:text-[#E3E3E3] active:scale-95'
-      : 'text-[#444746] hover:bg-white hover:text-[#1F1F1F] hover:shadow-2xs active:scale-95'
+      ? 'text-[#C4C7C5] hover:bg-white/[0.09] hover:text-[#E3E3E3] active:scale-95'
+      : 'text-[#444746] hover:bg-[var(--surface-hover)] hover:text-[#1F1F1F] active:scale-95'
   }`;
 
   // Compute Top-Right Bounding Box Alignment + Viewport Edge Clamping
@@ -289,14 +287,8 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
 
           {/* Row 2: Selection Range Capsule + Action & AI Collaboration Capsules */}
           <div className="flex items-center justify-between gap-2 px-0.5">
-            {/* Left Info Pill: Line Range & Character Count */}
-            <div
-              className={`inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full text-[11px] font-editorial-mono tabular-nums tracking-tight ${
-                darkMode
-                  ? 'bg-white/[0.04] text-[var(--text-muted)]'
-                  : 'bg-black/[0.04] text-[#5F6368]'
-              }`}
-            >
+            {/* 选区信息：行号与字数（无冗余胶囊底块，仅保留清透排版） */}
+            <div className="inline-flex items-center gap-1.5 h-6 px-1.5 text-[11px] font-editorial-mono tabular-nums tracking-tight text-[var(--text-muted)]">
               <span className={darkMode ? 'text-[#A8C7FA]' : 'text-[#0B57D0]'}>
                 {lineBadge}
               </span>

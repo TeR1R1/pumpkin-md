@@ -304,7 +304,7 @@ describe('CommandPalette pure helpers', () => {
     assert.doesNotMatch(paletteSrc, /\btransition-all\b/);
     assert.match(
       paletteSrc,
-      /darkMode \? 'bg-black\/25' : 'bg-black\/\[0\.03\]'[\s\S]{0,120}mergedSearchResult\.error/
+      /bg-\[var\(--surface-input-subtle\)\][\s\S]{0,120}mergedSearchResult\.error/
     );
 
     // Pre-reserved fixed slots for left icon and right clear button + fixed-height input

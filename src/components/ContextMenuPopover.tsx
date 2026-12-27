@@ -91,14 +91,10 @@ export const ContextMenuPopover = React.memo(function ContextMenuPopover({
             transformOrigin: 'top left',
             contain: 'layout paint',
           }}
-          className={`fixed ${Z_CLASS.contextMenu} w-60 ${FLOATING_RADIUS_CLASSES.popover} p-1.5 select-none text-xs ${getSurfaceClass('popover', darkMode)}`}
+          className={`fixed ${Z_CLASS.contextMenu} w-60 ${FLOATING_RADIUS_CLASSES.popover} p-2 select-none text-xs ${getSurfaceClass('popover', darkMode)}`}
         >
-            {/* Row 1: Quick Inline Formatting Strip */}
-            <div
-              className={`grid grid-cols-5 gap-0.5 p-1 mb-1 rounded-xl ${
-                darkMode ? 'bg-white/[0.04]' : 'bg-black/[0.04]'
-              }`}
-            >
+            {/* 第一行：轻量行内格式快捷条（无嵌套底色块，自然融入浮层） */}
+            <div className="grid grid-cols-5 gap-0.5 mb-2">
               {[
                 { label: '加粗', action: () => wrapEditorSelection('**') },
                 { label: '斜体', action: () => wrapEditorSelection('*') },
@@ -215,10 +211,8 @@ export const ContextMenuPopover = React.memo(function ContextMenuPopover({
               </button>
             </div>
 
-            <div className="my-1 h-[1px] bg-[var(--border-subtle)]" />
-
-            {/* Group 3: Line & Block Operations */}
-            <div className="space-y-0.5">
+            {/* 第三组：行与块级操作（以留白节奏替代硬分割线） */}
+            <div className="mt-2 space-y-0.5">
               <button
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => {
@@ -292,10 +286,8 @@ export const ContextMenuPopover = React.memo(function ContextMenuPopover({
               </button>
             </div>
 
-            <div className="my-1 h-[1px] bg-[var(--border-subtle)]" />
-
-            {/* Group 4: Quick Insert & Document Actions */}
-            <div className="space-y-0.5">
+            {/* 第四组：快捷插入与文档操作 */}
+            <div className="mt-2 space-y-0.5">
               <button
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => {

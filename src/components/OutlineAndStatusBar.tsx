@@ -75,7 +75,7 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                     exit={{ opacity: 0, scale: 0.94, x: 10 }}
                     transition={uiPopoverTransition}
                     style={{ transformOrigin: 'center right', contain: 'layout paint' }}
-                    className={`mr-2 w-60 max-h-[68vh] flex flex-col ${FLOATING_RADIUS_CLASSES.popover} p-3 ${getSurfaceClass('popover', darkMode)}`}
+                    className={`mr-2 w-60 max-h-[68vh] flex flex-col ${FLOATING_RADIUS_CLASSES.popover} p-3.5 ${getSurfaceClass('popover', darkMode)}`}
                   >
                     <div className="flex items-center justify-between px-2 pb-2 mb-1">
                       <span className="text-[11px] font-medium tabular-nums text-[var(--text-muted)]">
@@ -574,11 +574,7 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
                       </div>
                     </div>
 
-                    <div
-                      className={`mt-3 pt-2.5 border-t flex items-center justify-between gap-2 ${
-                        darkMode ? 'border-white/[0.08]' : 'border-black/[0.08]'
-                      }`}
-                    >
+                    <div className="mt-3.5 pt-1 flex items-center justify-between gap-2">
                       {isDirty ? (
                         <button
                           type="button"

@@ -1,9 +1,10 @@
 /**
- * Centralized editorial minimalist floating surface tokens.
+ * 编辑室极简同源画布浮动表面令牌。
  *
- * All floating panels, popovers, paper slips, and scrims MUST consume these tokens
- * for borderless solid matte backgrounds, subtle tonal separation, hairline inner
- * specular highlights, and diffused multi-layer ambient elevation shadows.
+ * 全站所有浮动面板、菜单浮层、提示条与遮罩统一消费此令牌：
+ * 基于当前主题主画布 `--bg-primary` / `--surface-base` 进行半透明轻雾化融合
+ * （`color-mix` + 柔和 `backdrop-filter`），配合极轻盈弥散环境光晕，
+ * 彻底消除“贴在画布上的异色独立盒子”割裂感，同时保证叠在正文上方时文字清晰可读。
  */
 
 export type SurfaceTier = 'panel' | 'popover' | 'pill' | 'scrim';
@@ -14,50 +15,49 @@ export interface SurfaceVariant {
 }
 
 /**
- * Editorial restrained border-radius tiers for floating surfaces (8px–12px),
- * replacing bulky capsule/rounded-3xl cards.
+ * 编辑室克制圆角层级（8px–12px），避免笨重的胶囊卡片观感。
  */
 export const FLOATING_RADIUS_CLASSES = {
-  /** Major floating panels and modals (12px). */
+  /** 主浮动面板与模态框（12px） */
   panel: 'rounded-xl',
-  /** Secondary menus, popovers, preview cards, and floating toolbars (10px). */
+  /** 次级菜单、悬浮浮层、预览卡与浮动工具条（10px） */
   popover: 'rounded-[10px]',
-  /** Compact floating slips, toasts, and inline helper bars (8px). */
+  /** 紧凑轻提示条与行内辅助浮条（8px） */
   pill: 'rounded-lg',
 } as const;
 
-export const SURFACE_CLASSES: Record<SurfaceTier, SurfaceVariant> = {
-  /** Primary floating panels and modal sheets (borderless tonal lift + diffused ambient shadow). */
-  panel: {
-    dark: 'bg-[#1E1F20] text-[#E3E3E3] surface-shadow-panel',
-    light: 'bg-[#FFFFFF] text-[#1F1F1F] surface-shadow-panel',
-  },
-  /** Secondary menus, popovers, preview cards, and floating toolbars. */
-  popover: {
-    dark: 'bg-[#242628] text-[#E3E3E3] surface-shadow-popover',
-    light: 'bg-[#FFFFFF] text-[#1F1F1F] surface-shadow-popover',
-  },
-  /** Compact floating slips, status toasts, and inline helper bars. */
-  pill: {
-    dark: 'bg-[#242628] text-[#E3E3E3] surface-shadow-pill',
-    light: 'bg-[#FFFFFF] text-[#1F1F1F] surface-shadow-pill',
-  },
-  /** Fullscreen modal & document loading scrims (clean solid-color dimming without blur). */
-  scrim: {
-    dark: 'bg-[#131314]/70',
-    light: 'bg-black/30',
-  },
-};
-
 /**
- * CSS-variable-driven surface classes that automatically follow `:root` / `.light-mode`
- * for components that do not receive a `darkMode` prop.
+ * 基于 `:root` / `.light-mode` 同源画布变量驱动的浮动表面类名，
+ * 与 `SURFACE_CLASSES` 保持完全一致，深浅主题严格对称。
  */
 export const SURFACE_VAR_CLASSES: Record<SurfaceTier, string> = {
   panel: 'bg-[var(--surface-elevated)] text-[var(--text-primary)] surface-shadow-panel',
   popover: 'bg-[var(--surface-popover)] text-[var(--text-primary)] surface-shadow-popover',
   pill: 'bg-[var(--surface-pill)] text-[var(--text-primary)] surface-shadow-pill',
   scrim: 'bg-[var(--surface-scrim)]',
+};
+
+export const SURFACE_CLASSES: Record<SurfaceTier, SurfaceVariant> = {
+  /** 主浮动面板与模态弹窗（同源画布 90% 轻雾化融合 + 极轻盈环境光晕） */
+  panel: {
+    dark: SURFACE_VAR_CLASSES.panel,
+    light: SURFACE_VAR_CLASSES.panel,
+  },
+  /** 次级菜单、浮层、预览卡与浮动工具栏（同源画布 88% 轻雾化融合） */
+  popover: {
+    dark: SURFACE_VAR_CLASSES.popover,
+    light: SURFACE_VAR_CLASSES.popover,
+  },
+  /** 紧凑浮动轻提示条与行内辅助栏（同源画布 86% 轻雾化融合） */
+  pill: {
+    dark: SURFACE_VAR_CLASSES.pill,
+    light: SURFACE_VAR_CLASSES.pill,
+  },
+  /** 全屏模态与加载遮罩（克制柔和压暗，避免割裂感） */
+  scrim: {
+    dark: 'bg-[#131314]/56',
+    light: 'bg-[#0F172A]/16',
+  },
 };
 
 export function getSurfaceClass(tier: SurfaceTier, darkMode: boolean): string {

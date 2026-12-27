@@ -22,7 +22,7 @@ import {
 } from '../utils/headingFoldHelpers';
 import { getDocDisplayTitle, resolveWikilinkPath } from '../utils/wikilinkHelpers';
 import { readDocCacheAsync } from '../utils/docCache';
-import { getSurfaceClass } from '../theme';
+import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
 import { useMotionConfig } from '../contexts/MotionConfigContext';
 import { useHasActivated } from '../hooks/useHasActivated';
@@ -2441,7 +2441,7 @@ export const DocumentLoadingOverlay = React.memo(function DocumentLoadingOverlay
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 exit={{ opacity: 0, scale: 0.96, y: 4 }}
                 transition={uiPopoverTransition}
-                className={`flex flex-col items-center gap-3 px-7 py-5 rounded-3xl ${getSurfaceClass('panel', darkMode)}`}
+                className={`flex flex-col items-center gap-3 px-7 py-5 ${FLOATING_RADIUS_CLASSES.panel} ${getSurfaceClass('panel', darkMode)}`}
               >
                 <div className="relative flex items-center justify-center w-9 h-9">
                   <span

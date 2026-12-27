@@ -179,27 +179,29 @@
   --md-morph-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --md-collapse-scale: 0;
 
-  /* Unified Semantic Theme Variables (Dark Mode Defaults) */
+  /* 统一语义主题变量（深色模式默认） */
   --surface-base: #131314;
-  --surface-elevated: #1E1F20;
-  --surface-popover: #242628;
-  --surface-pill: #242628;
-  --surface-scrim: rgba(19, 19, 20, 0.7);
-  --surface-hover: rgba(255, 255, 255, 0.09);
-  --surface-kbd: rgba(0, 0, 0, 0.3);
+  --bg-primary: var(--surface-base);
+  --surface-elevated: color-mix(in srgb, var(--bg-primary) 90%, transparent);
+  --surface-popover: color-mix(in srgb, var(--bg-primary) 88%, transparent);
+  --surface-pill: color-mix(in srgb, var(--bg-primary) 86%, transparent);
+  --surface-scrim: rgba(19, 19, 20, 0.56);
+  --surface-hover: rgba(255, 255, 255, 0.08);
+  --surface-kbd: rgba(255, 255, 255, 0.06);
   --surface-input: #131314;
-  --surface-input-subtle: rgba(255, 255, 255, 0.025);
+  --surface-input-subtle: rgba(255, 255, 255, 0.03);
   --surface-control: rgba(255, 255, 255, 0.06);
-  --surface-control-hover: rgba(255, 255, 255, 0.12);
+  --surface-control-hover: rgba(255, 255, 255, 0.11);
   --surface-track: rgba(255, 255, 255, 0.1);
-  --border-subtle: rgba(255, 255, 255, 0.08);
-  --border-divider: rgba(255, 255, 255, 0.06);
-  --border-popover: rgba(255, 255, 255, 0.1);
-  --border-pill: rgba(255, 255, 255, 0.09);
-  --shadow-surface-panel: inset 0 1px 0 0 rgba(255, 255, 255, 0.065), inset 0 0 0 1px rgba(255, 255, 255, 0.03), 0 24px 56px -12px rgba(0, 0, 0, 0.52), 0 10px 24px -6px rgba(0, 0, 0, 0.34), 0 2px 6px 0 rgba(0, 0, 0, 0.22);
-  --shadow-surface-popover: inset 0 1px 0 0 rgba(255, 255, 255, 0.06), inset 0 0 0 1px rgba(255, 255, 255, 0.028), 0 18px 42px -10px rgba(0, 0, 0, 0.46), 0 6px 16px -4px rgba(0, 0, 0, 0.3), 0 1px 4px 0 rgba(0, 0, 0, 0.2);
-  --shadow-surface-pill: inset 0 1px 0 0 rgba(255, 255, 255, 0.06), inset 0 0 0 1px rgba(255, 255, 255, 0.025), 0 12px 28px -8px rgba(0, 0, 0, 0.42), 0 4px 10px -2px rgba(0, 0, 0, 0.26);
-  --shadow-surface-drag: inset 0 1px 0 0 rgba(255, 255, 255, 0.07), 0 22px 48px -10px rgba(0, 0, 0, 0.5), 0 8px 20px -4px rgba(0, 0, 0, 0.32);
+  --border-subtle: rgba(255, 255, 255, 0.06);
+  --border-divider: rgba(255, 255, 255, 0.05);
+  --border-popover: rgba(255, 255, 255, 0.07);
+  --border-pill: rgba(255, 255, 255, 0.06);
+  /* 极轻盈弥散环境光晕（去盒子感）：无硬顶边高光，仅保留极低存在感边际与柔和微浮感 */
+  --shadow-surface-panel: 0 0 0 1px rgba(255, 255, 255, 0.036), 0 14px 38px -16px rgba(0, 0, 0, 0.34), 0 2px 10px -4px rgba(0, 0, 0, 0.16);
+  --shadow-surface-popover: 0 0 0 1px rgba(255, 255, 255, 0.032), 0 10px 28px -12px rgba(0, 0, 0, 0.28), 0 1px 6px -2px rgba(0, 0, 0, 0.14);
+  --shadow-surface-pill: 0 0 0 1px rgba(255, 255, 255, 0.028), 0 6px 18px -8px rgba(0, 0, 0, 0.24);
+  --shadow-surface-drag: 0 0 0 1px rgba(255, 255, 255, 0.048), 0 16px 36px -12px rgba(0, 0, 0, 0.38);
   --text-primary: #E3E3E3;
   --text-secondary: #C4C7C5;
   --text-muted: #8E918F;
@@ -240,25 +242,27 @@
 
 .light-mode {
   --surface-base: #F8FAFD;
-  --surface-elevated: #FFFFFF;
-  --surface-popover: #FFFFFF;
-  --surface-pill: #FFFFFF;
-  --surface-scrim: rgba(0, 0, 0, 0.3);
-  --surface-hover: rgba(0, 0, 0, 0.06);
-  --surface-kbd: rgba(15, 23, 42, 0.06);
-  --surface-input: #FFFFFF;
-  --surface-input-subtle: rgba(15, 23, 42, 0.035);
-  --surface-control: rgba(15, 23, 42, 0.05);
-  --surface-control-hover: rgba(15, 23, 42, 0.1);
+  --bg-primary: var(--surface-base);
+  --surface-elevated: color-mix(in srgb, var(--bg-primary) 91%, transparent);
+  --surface-popover: color-mix(in srgb, var(--bg-primary) 90%, transparent);
+  --surface-pill: color-mix(in srgb, var(--bg-primary) 88%, transparent);
+  --surface-scrim: rgba(15, 23, 42, 0.16);
+  --surface-hover: rgba(15, 23, 42, 0.055);
+  --surface-kbd: rgba(15, 23, 42, 0.055);
+  --surface-input: #F8FAFD;
+  --surface-input-subtle: rgba(15, 23, 42, 0.03);
+  --surface-control: rgba(15, 23, 42, 0.048);
+  --surface-control-hover: rgba(15, 23, 42, 0.09);
   --surface-track: rgba(15, 23, 42, 0.14);
-  --border-subtle: rgba(0, 0, 0, 0.09);
-  --border-divider: rgba(0, 0, 0, 0.07);
-  --border-popover: rgba(0, 0, 0, 0.09);
-  --border-pill: rgba(0, 0, 0, 0.08);
-  --shadow-surface-panel: inset 0 1px 0 0 rgba(255, 255, 255, 0.85), inset 0 0 0 1px rgba(15, 23, 42, 0.035), 0 22px 52px -12px rgba(15, 23, 42, 0.11), 0 8px 22px -6px rgba(15, 23, 42, 0.065), 0 1px 4px 0 rgba(15, 23, 42, 0.04);
-  --shadow-surface-popover: inset 0 1px 0 0 rgba(255, 255, 255, 0.8), inset 0 0 0 1px rgba(15, 23, 42, 0.032), 0 16px 38px -10px rgba(15, 23, 42, 0.1), 0 5px 14px -4px rgba(15, 23, 42, 0.055), 0 1px 3px 0 rgba(15, 23, 42, 0.035);
-  --shadow-surface-pill: inset 0 1px 0 0 rgba(255, 255, 255, 0.8), inset 0 0 0 1px rgba(15, 23, 42, 0.03), 0 10px 24px -6px rgba(15, 23, 42, 0.09), 0 3px 8px -2px rgba(15, 23, 42, 0.05);
-  --shadow-surface-drag: inset 0 1px 0 0 rgba(255, 255, 255, 0.85), 0 20px 44px -8px rgba(15, 23, 42, 0.13), 0 6px 16px -4px rgba(15, 23, 42, 0.07);
+  --border-subtle: rgba(15, 23, 42, 0.07);
+  --border-divider: rgba(15, 23, 42, 0.055);
+  --border-popover: rgba(15, 23, 42, 0.07);
+  --border-pill: rgba(15, 23, 42, 0.06);
+  /* 极轻盈弥散环境光晕（浅色同源纸面融合）：去除白卡厚影与硬顶边 */
+  --shadow-surface-panel: 0 0 0 1px rgba(15, 23, 42, 0.032), 0 12px 34px -14px rgba(15, 23, 42, 0.068), 0 2px 8px -3px rgba(15, 23, 42, 0.032);
+  --shadow-surface-popover: 0 0 0 1px rgba(15, 23, 42, 0.028), 0 8px 24px -10px rgba(15, 23, 42, 0.056), 0 1px 5px -2px rgba(15, 23, 42, 0.026);
+  --shadow-surface-pill: 0 0 0 1px rgba(15, 23, 42, 0.025), 0 5px 16px -6px rgba(15, 23, 42, 0.046);
+  --shadow-surface-drag: 0 0 0 1px rgba(15, 23, 42, 0.042), 0 14px 32px -10px rgba(15, 23, 42, 0.082);
   --text-primary: #1F1F1F;
   --text-secondary: #444746;
   --text-muted: #5F6368;
@@ -267,8 +271,8 @@
   --accent-primary-soft-hover: rgba(11, 87, 208, 0.2);
   --accent-primary-ring: rgba(11, 87, 208, 0.35);
   --accent-on-primary: #FFFFFF;
-  --accent-warning: #B45309;
-  --accent-success: #15803D;
+  --accent-warning: #A14607;
+  --accent-success: #147236;
   --accent-success-soft: rgba(21, 128, 61, 0.12);
   --accent-success-soft-hover: rgba(21, 128, 61, 0.2);
   --accent-danger: #C5221F;
@@ -283,17 +287,23 @@
   --word-highlight-underline: #0B57D0;
 }
 
-/* Restrained, paper-crisp layered elevation utilities for floating surfaces */
+/* 同源画布轻雾化融合与极轻盈环境光晕：让浮层如画布表面自然浮起的文字层 */
 .surface-shadow-panel {
   box-shadow: var(--shadow-surface-panel);
+  -webkit-backdrop-filter: blur(22px) saturate(112%);
+  backdrop-filter: blur(22px) saturate(112%);
 }
 
 .surface-shadow-popover {
   box-shadow: var(--shadow-surface-popover);
+  -webkit-backdrop-filter: blur(18px) saturate(112%);
+  backdrop-filter: blur(18px) saturate(112%);
 }
 
 .surface-shadow-pill {
   box-shadow: var(--shadow-surface-pill);
+  -webkit-backdrop-filter: blur(16px) saturate(110%);
+  backdrop-filter: blur(16px) saturate(110%);
 }
 
 .surface-shadow-drag {
