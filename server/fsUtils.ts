@@ -1,6 +1,7 @@
 import fs from 'fs/promises';
 import fsSync from 'fs';
 import path from 'path';
+import { randomUUID } from 'node:crypto';
 import {
   GEMINI_HUB_FILENAME,
   SYSTEM_IGNORED,
@@ -39,7 +40,7 @@ export interface FsUtils {
   assertNotProtectedPaths(absPaths: string[], errorMessage: string): Promise<void>;
   writeFileWithStat(
     absPath: string,
-    content: string,
+    content: string | Buffer,
     onRecorded?: (stat: FileStatInfo) => void
   ): Promise<FileStatInfo>;
   sortFileNodes(nodes: FileNode[]): FileNode[];
@@ -80,15 +81,40 @@ export function normalizeVirtualPath(relOrAbsPath: string): string {
 
 export async function writeFileWithStat(
   absPath: string,
-  content: string,
+  content: string | Buffer,
   onRecorded?: (stat: FileStatInfo) => void
 ): Promise<FileStatInfo> {
-  await fs.mkdir(path.dirname(absPath), { recursive: true });
-  await fs.writeFile(absPath, content, 'utf-8');
-  const st = await fs.stat(absPath);
-  const fileStat: FileStatInfo = { mtimeMs: st.mtimeMs, size: st.size };
-  onRecorded?.(fileStat);
-  return fileStat;
+  const dir = path.dirname(absPath);
+  const base = path.basename(absPath);
+  const tempPath = path.join(dir, `.${base}.${process.pid}.${randomUUID()}.tmp`);
+
+  await fs.mkdir(dir, { recursive: true });
+  try {
+    if (typeof content === 'string') {
+      await fs.writeFile(tempPath, content, 'utf-8');
+    } else {
+      await fs.writeFile(tempPath, content);
+    }
+    await fs.rename(tempPath, absPath);
+    const st = await fs.stat(absPath);
+    const fileStat: FileStatInfo = { mtimeMs: st.mtimeMs, size: st.size };
+    onRecorded?.(fileStat);
+    return fileStat;
+  } catch (err) {
+    try {
+      await fs.unlink(tempPath);
+    } catch (unlinkErr) {
+      if (getErrnoCode(unlinkErr) !== 'ENOENT') {
+        console.warn('[fsUtils] 清理原子写入临时文件失败:', {
+          targetPath: absPath,
+          tempPath,
+          code: getErrnoCode(unlinkErr),
+          error: getErrorMessage(unlinkErr),
+        });
+      }
+    }
+    throw err;
+  }
 }
 
 export function sortFileNodes(
