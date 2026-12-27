@@ -157,8 +157,8 @@ export const GeminiQuickMenuPopover = React.memo(function GeminiQuickMenuPopover
                 placeholder="输入要求，回车生成带路径指令..."
                 className={`flex-1 min-w-0 px-3 py-1.5 text-xs rounded-xl outline-none transition-colors ${
                   darkMode
-                    ? 'bg-[#131314] text-[#E3E3E3] placeholder:text-[#5E6060] focus:ring-1 focus:ring-[#A8C7FA]'
-                    : 'bg-[#F0F4F9] text-[#1F1F1F] placeholder:text-[#747775]'
+                    ? 'bg-[#131314] text-[#E3E3E3] placeholder:text-[var(--text-muted)] focus:ring-1 focus:ring-[#A8C7FA]'
+                    : 'bg-[#F0F4F9] text-[#1F1F1F] placeholder:text-[var(--text-muted)]'
                 }`}
               />
             </div>

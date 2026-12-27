@@ -57,7 +57,7 @@ export function SegmentedControl<T extends string | number | boolean>({
   const resolvedInactiveText =
     inactiveTextClassName ??
     (darkMode
-      ? 'text-[#8E918F] hover:text-[#E3E3E3]'
+      ? 'text-[var(--text-muted)] hover:text-[#E3E3E3]'
       : 'text-[#5F6368] hover:text-[#1F1F1F]');
 
   const resolvedPillClass =

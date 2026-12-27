@@ -85,7 +85,7 @@ export function buildSmartEditingItems({
                     ? 'bg-[#A8C7FA]/25 text-[#A8C7FA]'
                     : 'bg-blue-100 text-blue-800'
                   : darkMode
-                  ? 'bg-white/[0.06] text-[#8E918F] hover:text-[#E3E3E3]'
+                  ? 'bg-white/[0.06] text-[var(--text-muted)] hover:text-[#E3E3E3]'
                   : 'bg-black/[0.05] text-[#5F6368] hover:text-[#1F1F1F]'
               }`}
             >
@@ -172,7 +172,7 @@ export function buildSmartEditingItems({
                                 ? 'bg-[#A8C7FA]/20 text-[#E3E3E3] ring-1 ring-[#A8C7FA]/45'
                                 : 'bg-[#0B57D0] text-white'
                               : darkMode
-                              ? 'bg-white/[0.03] text-[#8E918F]/70 hover:text-[#C4C7C5]'
+                              ? 'bg-white/[0.03] text-[var(--text-muted)]/70 hover:text-[#C4C7C5]'
                               : 'bg-black/[0.03] text-[#5F6368]/70 hover:text-[#1F1F1F]'
                           }`}
                         >

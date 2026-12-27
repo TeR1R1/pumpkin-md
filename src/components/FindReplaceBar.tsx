@@ -121,8 +121,8 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
                     ? 'bg-[#A8C7FA]/18 text-[#A8C7FA]'
                     : 'bg-[#D3E3FD] text-[#0B57D0]'
                   : darkMode
-                  ? 'hover:bg-white/10 text-[#8E918F] hover:text-[#E3E3E3]'
-                  : 'hover:bg-black/5 text-[#747775] hover:text-[#1F1F1F]'
+                  ? 'hover:bg-white/10 text-[var(--text-muted)] hover:text-[#E3E3E3]'
+                  : 'hover:bg-black/5 text-[var(--text-muted)] hover:text-[#1F1F1F]'
               }`}
             >
               <motion.div
@@ -150,8 +150,8 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
                   regexError
                     ? 'border-[var(--accent-danger)] ring-1 ring-[var(--accent-danger-ring)]'
                     : darkMode
-                    ? 'bg-black/30 border-white/[0.08] focus:border-[#A8C7FA] focus:ring-1 focus:ring-[#A8C7FA]/55 text-[#E3E3E3] placeholder:text-[#6E7275]'
-                    : 'bg-black/[0.035] border-black/[0.08] focus:border-[#0B57D0] focus:ring-1 focus:ring-[#0B57D0]/45 text-[#1F1F1F] placeholder:text-[#8E918F]'
+                    ? 'bg-black/30 border-white/[0.08] focus:border-[#A8C7FA] focus:ring-1 focus:ring-[#A8C7FA]/55 text-[#E3E3E3] placeholder:text-[var(--text-muted)]'
+                    : 'bg-black/[0.035] border-black/[0.08] focus:border-[#0B57D0] focus:ring-1 focus:ring-[#0B57D0]/45 text-[#1F1F1F] placeholder:text-[var(--text-muted)]'
                 }`}
               />
               <SmoothPresence
@@ -165,7 +165,7 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
                       title={`当前匹配位于第 ${activeMatch.line} 行`}
                       className={`px-1.5 py-0.5 rounded-lg text-[11px] font-editorial-mono tabular-nums pointer-events-none ${
                         darkMode
-                          ? 'bg-white/[0.06] text-[#8E918F]'
+                          ? 'bg-white/[0.06] text-[var(--text-muted)]'
                           : 'bg-black/[0.05] text-[#5F6368]'
                       }`}
                     >
@@ -190,8 +190,8 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
               title="关闭查找 (Esc)"
               className={`h-7 w-7 rounded-lg flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
                 darkMode
-                  ? 'hover:bg-white/10 text-[#8E918F] hover:text-[#E3E3E3]'
-                  : 'hover:bg-black/5 text-[#747775] hover:text-[#1F1F1F]'
+                  ? 'hover:bg-white/10 text-[var(--text-muted)] hover:text-[#E3E3E3]'
+                  : 'hover:bg-black/5 text-[var(--text-muted)] hover:text-[#1F1F1F]'
               }`}
             >
               <X className="w-3.5 h-3.5" />
@@ -307,8 +307,8 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
                       placeholder="替换为... (支持 \n 换行)"
                       className={`w-full pl-3 pr-7 py-1.5 text-xs rounded-xl outline-none transition-colors border ${
                         darkMode
-                          ? 'bg-black/30 border-white/[0.08] focus:border-[#A8C7FA] focus:ring-1 focus:ring-[#A8C7FA]/55 text-[#E3E3E3] placeholder:text-[#6E7275]'
-                          : 'bg-black/[0.035] border-black/[0.08] focus:border-[#0B57D0] focus:ring-1 focus:ring-[#0B57D0]/45 text-[#1F1F1F] placeholder:text-[#8E918F]'
+                          ? 'bg-black/30 border-white/[0.08] focus:border-[#A8C7FA] focus:ring-1 focus:ring-[#A8C7FA]/55 text-[#E3E3E3] placeholder:text-[var(--text-muted)]'
+                          : 'bg-black/[0.035] border-black/[0.08] focus:border-[#0B57D0] focus:ring-1 focus:ring-[#0B57D0]/45 text-[#1F1F1F] placeholder:text-[var(--text-muted)]'
                       }`}
                     />
                     <SmoothPresence

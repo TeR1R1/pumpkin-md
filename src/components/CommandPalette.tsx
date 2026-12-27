@@ -1046,8 +1046,8 @@ export const CommandPalette = React.memo(function CommandPalette({
                   title="关闭 (Esc)"
                   className={`h-7 w-7 rounded-lg inline-flex items-center justify-center transition-colors cursor-pointer ${
                     darkMode
-                      ? 'text-[#8E918F] hover:bg-white/10 hover:text-[#E3E3E3]'
-                      : 'text-[#747775] hover:bg-black/[0.06] hover:text-[#1F1F1F]'
+                      ? 'text-[var(--text-muted)] hover:bg-white/10 hover:text-[#E3E3E3]'
+                      : 'text-[var(--text-muted)] hover:bg-black/[0.06] hover:text-[#1F1F1F]'
                   }`}
                 >
                   <X className="w-4 h-4" />
@@ -1093,7 +1093,7 @@ export const CommandPalette = React.memo(function CommandPalette({
                   ) : (
                     <Search
                       className={`w-4 h-4 shrink-0 ${
-                        darkMode ? 'text-[#8E918F]' : 'text-[#747775]'
+                        darkMode ? 'text-[var(--text-muted)]' : 'text-[var(--text-muted)]'
                       }`}
                     />
                   )}
@@ -1116,8 +1116,8 @@ export const CommandPalette = React.memo(function CommandPalette({
                   autoComplete="off"
                   className={`flex-1 bg-transparent text-sm outline-none ${
                     darkMode
-                      ? 'text-[#E3E3E3] placeholder:text-[#7A7E82]'
-                      : 'text-[#1F1F1F] placeholder:text-[#8E918F]'
+                      ? 'text-[#E3E3E3] placeholder:text-[var(--text-muted)]'
+                      : 'text-[#1F1F1F] placeholder:text-[var(--text-muted)]'
                   }`}
                 />
 
@@ -1131,8 +1131,8 @@ export const CommandPalette = React.memo(function CommandPalette({
                     title="清空输入"
                     className={`p-1 rounded-lg transition-colors cursor-pointer ${
                       darkMode
-                        ? 'text-[#8E918F] hover:text-[#E3E3E3] hover:bg-white/10'
-                        : 'text-[#747775] hover:text-[#1F1F1F] hover:bg-black/[0.06]'
+                        ? 'text-[var(--text-muted)] hover:text-[#E3E3E3] hover:bg-white/10'
+                        : 'text-[var(--text-muted)] hover:text-[#1F1F1F] hover:bg-black/[0.06]'
                     }`}
                   >
                     <X className="w-3.5 h-3.5" />
@@ -1166,7 +1166,7 @@ export const CommandPalette = React.memo(function CommandPalette({
               >
                 <div
                   className={`mt-2 px-1 flex items-center justify-between text-[11px] tabular-nums ${
-                    darkMode ? 'text-[#8E918F]' : 'text-[#747775]'
+                    darkMode ? 'text-[var(--text-muted)]' : 'text-[var(--text-muted)]'
                   }`}
                 >
                   <span>
@@ -1232,8 +1232,8 @@ export const CommandPalette = React.memo(function CommandPalette({
                                   ? 'text-[#A8C7FA]'
                                   : 'text-[#0B57D0]'
                                 : darkMode
-                                ? 'text-[#8E918F]'
-                                : 'text-[#747775]'
+                                ? 'text-[var(--text-muted)]'
+                                : 'text-[var(--text-muted)]'
                             }`}
                           />
                           <div className="min-w-0">
@@ -1254,7 +1254,7 @@ export const CommandPalette = React.memo(function CommandPalette({
                             </div>
                             <div
                               className={`text-[11px] truncate font-editorial-mono ${
-                                darkMode ? 'text-[#8E918F]' : 'text-[#747775]'
+                                darkMode ? 'text-[var(--text-muted)]' : 'text-[var(--text-muted)]'
                               }`}
                             >
                               {file.dirPath}
@@ -1291,7 +1291,7 @@ export const CommandPalette = React.memo(function CommandPalette({
                 ) : (
                   <div
                     className={`py-12 text-center text-xs ${
-                      darkMode ? 'text-[#8E918F]' : 'text-[#747775]'
+                      darkMode ? 'text-[var(--text-muted)]' : 'text-[var(--text-muted)]'
                     }`}
                   >
                     {query.trim()
@@ -1343,7 +1343,7 @@ export const CommandPalette = React.memo(function CommandPalette({
                             </div>
                             <div
                               className={`text-[11px] truncate ${
-                                darkMode ? 'text-[#8E918F]' : 'text-[#747775]'
+                                darkMode ? 'text-[var(--text-muted)]' : 'text-[var(--text-muted)]'
                               }`}
                             >
                               {cmd.subtitle}
@@ -1381,7 +1381,7 @@ export const CommandPalette = React.memo(function CommandPalette({
                 ) : (
                   <div
                     className={`py-12 text-center text-xs ${
-                      darkMode ? 'text-[#8E918F]' : 'text-[#747775]'
+                      darkMode ? 'text-[var(--text-muted)]' : 'text-[var(--text-muted)]'
                     }`}
                   >
                     未找到匹配「{query.trim()}」的编辑器指令
@@ -1393,7 +1393,7 @@ export const CommandPalette = React.memo(function CommandPalette({
                 (!query.trim() ? (
                   <div
                     className={`py-12 text-center text-xs space-y-1.5 ${
-                      darkMode ? 'text-[#8E918F]' : 'text-[#747775]'
+                      darkMode ? 'text-[var(--text-muted)]' : 'text-[var(--text-muted)]'
                     }`}
                   >
                     <p>输入任意关键词即可检索整个工作区的文档内容</p>
@@ -1423,7 +1423,7 @@ export const CommandPalette = React.memo(function CommandPalette({
                               </span>
                               <span
                                 className={`text-[11px] truncate font-editorial-mono ${
-                                  darkMode ? 'text-[#7A7E82]' : 'text-[#747775]'
+                                  darkMode ? 'text-[#7A7E82]' : 'text-[var(--text-muted)]'
                                 }`}
                               >
                                 {group.path}
@@ -1443,7 +1443,7 @@ export const CommandPalette = React.memo(function CommandPalette({
                               )}
                               <span
                                 className={`text-[11px] font-editorial-mono tabular-nums ${
-                                  darkMode ? 'text-[#8E918F]' : 'text-[#747775]'
+                                  darkMode ? 'text-[var(--text-muted)]' : 'text-[var(--text-muted)]'
                                 }`}
                               >
                                 {group.matches.length} 处
@@ -1494,7 +1494,7 @@ export const CommandPalette = React.memo(function CommandPalette({
                 ) : searchLoading ? (
                   <div
                     className={`py-12 text-center text-xs flex items-center justify-center gap-2 ${
-                      darkMode ? 'text-[#8E918F]' : 'text-[#747775]'
+                      darkMode ? 'text-[var(--text-muted)]' : 'text-[var(--text-muted)]'
                     }`}
                   >
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1503,7 +1503,7 @@ export const CommandPalette = React.memo(function CommandPalette({
                 ) : (
                   <div
                     className={`py-12 text-center text-xs ${
-                      darkMode ? 'text-[#8E918F]' : 'text-[#747775]'
+                      darkMode ? 'text-[var(--text-muted)]' : 'text-[var(--text-muted)]'
                     }`}
                   >
                     全库未找到包含「{query.trim()}」的内容
@@ -1516,8 +1516,8 @@ export const CommandPalette = React.memo(function CommandPalette({
             <div
               className={`px-4 py-2.5 flex items-center justify-between text-[11px] select-none ${
                 darkMode
-                  ? 'bg-black/20 text-[#8E918F]'
-                  : 'bg-black/[0.025] text-[#747775]'
+                  ? 'bg-black/20 text-[var(--text-muted)]'
+                  : 'bg-black/[0.025] text-[var(--text-muted)]'
               }`}
             >
               <div className="flex items-center gap-3">

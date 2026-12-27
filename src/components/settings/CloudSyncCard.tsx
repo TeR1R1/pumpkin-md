@@ -92,15 +92,15 @@ export function CloudSyncCard({
 
   const inputClass = `w-full h-8 px-3 rounded-xl text-xs outline-none transition-colors ${
     darkMode
-      ? 'bg-[#131314] text-[#E3E3E3] placeholder:text-[#8E918F]/60 border border-white/[0.08] focus:border-[#A8C7FA]/60'
-      : 'bg-[#F8FAFD] text-[#1F1F1F] placeholder:text-[#747775]/60 border border-black/[0.08] focus:border-[#0B57D0]/60'
+      ? 'bg-[#131314] text-[#E3E3E3] placeholder:text-[var(--text-muted)] border border-white/[0.08] focus:border-[#A8C7FA]/60'
+      : 'bg-[#F8FAFD] text-[#1F1F1F] placeholder:text-[var(--text-muted)] border border-black/[0.08] focus:border-[#0B57D0]/60'
   }`;
 
   const labelClass = `block text-[11px] font-medium mb-1 ${
     darkMode ? 'text-[#C4C7C5]' : 'text-[#444746]'
   }`;
 
-  const mutedTextClass = darkMode ? 'text-[#8E918F]' : 'text-[#747775]';
+  const mutedTextClass = darkMode ? 'text-[var(--text-muted)]' : 'text-[var(--text-muted)]';
 
   const activeWebDavPreset =
     WEBDAV_PRESETS.find((p) => p.id === config.webdav.preset) || WEBDAV_PRESETS[0];
@@ -171,8 +171,8 @@ export function CloudSyncCard({
         return {
           label: '未启用',
           badgeCls: darkMode
-            ? 'bg-white/[0.06] text-[#8E918F]'
-            : 'bg-black/[0.05] text-[#747775]',
+            ? 'bg-white/[0.06] text-[var(--text-muted)]'
+            : 'bg-black/[0.05] text-[var(--text-muted)]',
         };
     }
   })();

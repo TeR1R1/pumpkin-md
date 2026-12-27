@@ -14,6 +14,23 @@ export const STATUS_BADGE_STYLES = {
   },
 } as const;
 
+export const LIGHT_STATUS_BADGE_STYLES = {
+  pending: {
+    color: '#9A4306',
+    backgroundColor: 'rgba(180, 83, 9, 0.12)',
+  },
+  done: {
+    color: '#166534',
+    backgroundColor: 'rgba(21, 128, 61, 0.12)',
+  },
+} as const;
+
+export type StatusBadgeKind = keyof typeof STATUS_BADGE_STYLES;
+
+export function getStatusBadgeStyle(status: StatusBadgeKind, darkMode = true) {
+  return darkMode ? STATUS_BADGE_STYLES[status] : LIGHT_STATUS_BADGE_STYLES[status];
+}
+
 // ============================================================================
 // CJK & Inline Grammar Regular Expressions (Module-Level Precompiled)
 // ============================================================================

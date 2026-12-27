@@ -205,6 +205,8 @@
   --accent-info: #78D9EC;
   --accent-purple: #D7AEFB;
   --accent-code: #FFB4AB;
+  --word-highlight-bg: rgba(168, 199, 250, 0.22);
+  --word-highlight-underline: #A8C7FA;
 
   /* Desktop UI Three-Tier Typography Scale (strict 11px floor) */
   --text-ui-micro: 11px;
@@ -260,6 +262,8 @@
   --accent-info: #0369A1;
   --accent-purple: #7E22CE;
   --accent-code: #BE123C;
+  --word-highlight-bg: rgba(11, 87, 208, 0.14);
+  --word-highlight-underline: #0B57D0;
 }
 
 /* Restrained, paper-crisp layered elevation utilities for floating surfaces */
@@ -583,14 +587,14 @@
   font-family: 'JetBrains Mono', 'SF Mono', 'PingFang SC', 'Noto Sans SC', monospace;
   font-variant-numeric: tabular-nums;
   font-size: 0.82em;
-  color: rgba(142, 145, 143, 0.42);
+  color: rgba(142, 145, 143, 0.78);
   pointer-events: none;
   user-select: none;
   transition: color 120ms ease;
 }
 
 .light-mode .has-line-numbers > div[data-line-idx]::before {
-  color: rgba(116, 119, 117, 0.48);
+  color: rgba(95, 99, 104, 0.82);
 }
 
 .has-line-numbers > div[data-line-focused="true"]::before {

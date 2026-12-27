@@ -18,7 +18,7 @@ import {
   HeadingCollapseHintMode,
 } from '../types/editor';
 import {
-  STATUS_BADGE_STYLES,
+  getStatusBadgeStyle,
   BOLD_LABEL_PREFIX_REGEX,
   PLAIN_LABEL_PREFIX_REGEX,
   INNER_PURE_CODE_REGEX,
@@ -128,7 +128,7 @@ export function renderRichInlineTokens(
                   }
             }
           >
-            {renderRichInlineTokens(innerLabel, palette, `${keyPrefix}-blbl-in`, true)}
+            {renderRichInlineTokens(innerLabel, palette, `${keyPrefix}-blbl-in`, true, inlineCtx)}
           </span>
           <span style={{ color: palette.label }}>：</span>
         </span>
@@ -164,7 +164,7 @@ export function renderRichInlineTokens(
           <span
             key={k}
             className="px-1.5 py-0.5 rounded-md font-editorial-mono text-[0.88em]"
-            style={STATUS_BADGE_STYLES.pending}
+            style={getStatusBadgeStyle('pending', inlineCtx?.darkMode ?? true)}
           >
             {full}
           </span>
@@ -175,7 +175,7 @@ export function renderRichInlineTokens(
           <span
             key={k}
             className="px-1.5 py-0.5 rounded-md font-editorial-mono text-[0.88em]"
-            style={STATUS_BADGE_STYLES.done}
+            style={getStatusBadgeStyle('done', inlineCtx?.darkMode ?? true)}
           >
             {full}
           </span>
@@ -630,7 +630,9 @@ export function renderRichLiveMarkdown(
             onDoubleClick={() => onDoubleClickLine?.(startLineNum)}
             className={`my-3.5 overflow-x-auto ${
               tableVisualStyle === 'minimal'
-                ? 'border-y border-white/[0.08]'
+                ? darkMode
+                  ? 'border-y border-white/[0.08]'
+                  : 'border-y border-black/[0.08]'
                 : `rounded-2xl border ${
                     darkMode
                       ? 'border-white/[0.08] bg-white/[0.02]'
@@ -980,7 +982,11 @@ export function renderRichLiveMarkdown(
             }}
             className="w-4 h-4 rounded-[5px] border flex items-center justify-center shrink-0 translate-y-[2px] cursor-pointer transition-transform duration-100 active:scale-90"
           >
-            {isDone && <Check className="w-3 h-3 text-[#131314] stroke-[3]" />}
+            {isDone && (
+              <Check
+                className={`w-3 h-3 stroke-[3] ${darkMode ? 'text-[#131314]' : 'text-white'}`}
+              />
+            )}
           </button>
           <div
             style={{

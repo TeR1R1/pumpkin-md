@@ -176,8 +176,8 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                         ? 'text-[#E3E3E3]'
                         : 'text-[#1F1F1F]'
                       : darkMode
-                      ? 'text-[#8E918F] hover:text-[#C4C7C5]'
-                      : 'text-[#747775] hover:text-[#1F1F1F]'
+                      ? 'text-[var(--text-muted)] hover:text-[#C4C7C5]'
+                      : 'text-[var(--text-muted)] hover:text-[#1F1F1F]'
                   }`}
                 >
                   {isCurrent && (
@@ -251,8 +251,8 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                   ? 'bg-[#A8C7FA]/18 text-[#A8C7FA]'
                   : 'bg-[#D3E3FD] text-[#0B57D0]'
                 : darkMode
-                ? 'text-[#8E918F] hover:text-[#E3E3E3] hover:bg-white/[0.06]'
-                : 'text-[#747775] hover:text-[#1F1F1F] hover:bg-black/[0.05]'
+                ? 'text-[var(--text-muted)] hover:text-[#E3E3E3] hover:bg-white/[0.06]'
+                : 'text-[var(--text-muted)] hover:text-[#1F1F1F] hover:bg-black/[0.05]'
             }`}
           >
             <Search className="w-[15px] h-[15px] shrink-0" />
@@ -628,8 +628,8 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                   ? 'text-[#A8C7FA]'
                   : 'text-[#0B57D0]'
                 : darkMode
-                ? 'text-[#8E918F] hover:text-[#E3E3E3]'
-                : 'text-[#747775] hover:text-[#1F1F1F]'
+                ? 'text-[var(--text-muted)] hover:text-[#E3E3E3]'
+                : 'text-[var(--text-muted)] hover:text-[#1F1F1F]'
             }`}
           >
             <motion.svg

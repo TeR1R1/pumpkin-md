@@ -128,7 +128,7 @@ export function CloudSyncConflictModal({
                   </h2>
                   <p
                     className={`text-[11px] truncate ${
-                      darkMode ? 'text-[#8E918F]' : 'text-[#747775]'
+                      darkMode ? 'text-[var(--text-muted)]' : 'text-[var(--text-muted)]'
                     }`}
                   >
                     已暂停自动覆盖以保护内容 · 共 {conflicts.length} 个待处理文件
@@ -141,8 +141,8 @@ export function CloudSyncConflictModal({
                 aria-label="关闭冲突弹窗"
                 className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
                   darkMode
-                    ? 'hover:bg-white/[0.08] text-[#8E918F] hover:text-[#E3E3E3]'
-                    : 'hover:bg-black/[0.06] text-[#747775] hover:text-[#1F1F1F]'
+                    ? 'hover:bg-white/[0.08] text-[var(--text-muted)] hover:text-[#E3E3E3]'
+                    : 'hover:bg-black/[0.06] text-[var(--text-muted)] hover:text-[#1F1F1F]'
                 }`}
               >
                 <X className="w-4 h-4" />
@@ -186,7 +186,7 @@ export function CloudSyncConflictModal({
                 </div>
                 <div
                   className={`text-[11px] ${
-                    darkMode ? 'text-[#8E918F]' : 'text-[#5F6368]'
+                    darkMode ? 'text-[var(--text-muted)]' : 'text-[#5F6368]'
                   }`}
                 >
                   {activeConflict.reason}
@@ -259,7 +259,7 @@ export function CloudSyncConflictModal({
                     <span className="font-semibold">差异行摘要</span>
                     <span
                       className={`text-[11px] font-editorial-mono tabular-nums ${
-                        darkMode ? 'text-[#8E918F]' : 'text-[#747775]'
+                        darkMode ? 'text-[var(--text-muted)]' : 'text-[var(--text-muted)]'
                       }`}
                     >
                       共 {diffSummary.totalDiffLines} 行存在差异

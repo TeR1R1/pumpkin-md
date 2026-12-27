@@ -186,7 +186,7 @@ export function buildAppearanceCards({
 
           {/* Code Block Visual Style */}
           <div className="flex items-center justify-between">
-            <span className="text-[11px] text-[#8E918F]">代码块</span>
+            <span className="text-[11px] text-[var(--text-muted)]">代码块</span>
             <SegmentedControl
               options={CODE_BLOCK_STYLE_OPTIONS}
               value={codeBlockStyle}
@@ -200,7 +200,7 @@ export function buildAppearanceCards({
 
           {/* Code Block Horizontal Indentation */}
           <div className="flex items-center justify-between">
-            <span className="text-[11px] text-[#8E918F]">代码缩进</span>
+            <span className="text-[11px] text-[var(--text-muted)]">代码缩进</span>
             <SegmentedControl
               options={CODE_BLOCK_INDENT_OPTIONS}
               value={codeBlockIndent}
@@ -214,7 +214,7 @@ export function buildAppearanceCards({
 
           {/* Table Visual Style */}
           <div className="flex items-center justify-between">
-            <span className="text-[11px] text-[#8E918F]">表格</span>
+            <span className="text-[11px] text-[var(--text-muted)]">表格</span>
             <SegmentedControl
               options={TABLE_VISUAL_STYLE_OPTIONS}
               value={tableVisualStyle}
@@ -228,7 +228,7 @@ export function buildAppearanceCards({
 
           {/* Quote Block Style */}
           <div className="flex items-center justify-between">
-            <span className="text-[11px] text-[#8E918F]">引用块</span>
+            <span className="text-[11px] text-[var(--text-muted)]">引用块</span>
             <SegmentedControl
               options={QUOTE_BLOCK_STYLE_OPTIONS}
               value={quoteBlockStyle}
@@ -242,7 +242,7 @@ export function buildAppearanceCards({
 
           {/* Syntax Collapse Style */}
           <div className="flex items-center justify-between">
-            <span className="text-[11px] text-[#8E918F]">语法隐藏</span>
+            <span className="text-[11px] text-[var(--text-muted)]">语法隐藏</span>
             <SegmentedControl
               options={MD_COLLAPSE_STYLE_OPTIONS}
               value={mdCollapseStyle}

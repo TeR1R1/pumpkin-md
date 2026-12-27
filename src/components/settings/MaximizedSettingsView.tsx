@@ -160,13 +160,13 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
                 darkMode ? 'bg-[#121314]' : 'bg-[#F1F4F9]'
               }`}
             >
-              <Search className="w-3.5 h-3.5 text-[#8E918F] shrink-0 mr-2" />
+              <Search className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0 mr-2" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="搜索设置..."
-                className="w-full bg-transparent text-xs outline-none placeholder:text-[#8E918F]/70"
+                className="w-full bg-transparent text-xs outline-none placeholder:text-[var(--text-muted)]"
               />
               <SmoothPresence show={Boolean(searchQuery)} className="inline-flex shrink-0">
                 <button
@@ -224,7 +224,7 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
                           ? 'text-[#E3E3E3]'
                           : 'text-[#1F1F1F]'
                         : darkMode
-                        ? 'text-[#8E918F] hover:text-[#C4C7C5] hover:bg-white/[0.03]'
+                        ? 'text-[var(--text-muted)] hover:text-[#C4C7C5] hover:bg-white/[0.03]'
                         : 'text-[#5F6368] hover:text-[#1F1F1F] hover:bg-black/[0.03]'
                     }`}
                   >
@@ -260,7 +260,7 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
             <div
               className={`p-2.5 rounded-xl text-[11px] leading-relaxed ${
                 darkMode
-                  ? 'bg-white/[0.025] text-[#8E918F]'
+                  ? 'bg-white/[0.025] text-[var(--text-muted)]'
                   : 'bg-black/[0.025] text-[#5F6368]'
               }`}
             >
@@ -280,8 +280,8 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
                   transition={uiPopoverTransition}
                   className="h-64 flex flex-col items-center justify-center text-center space-y-2"
                 >
-                  <Search className="w-6 h-6 text-[#8E918F]/50" />
-                  <div className="text-xs font-medium text-[#8E918F]">
+                  <Search className="w-6 h-6 text-[var(--text-muted)]/50" />
+                  <div className="text-xs font-medium text-[var(--text-muted)]">
                     未找到「{searchQuery}」
                   </div>
                   <button
@@ -401,7 +401,7 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
                                     ? 'bg-[#A8C7FA]/20 text-[#A8C7FA]'
                                     : 'bg-[#D3E3FD] text-[#0B57D0]'
                                   : darkMode
-                                  ? 'text-[#8E918F] hover:bg-white/[0.08] hover:text-[#E3E3E3]'
+                                  ? 'text-[var(--text-muted)] hover:bg-white/[0.08] hover:text-[#E3E3E3]'
                                   : 'text-[#5F6368] hover:bg-black/[0.06] hover:text-[#1F1F1F]'
                               }`}
                             >

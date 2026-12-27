@@ -234,8 +234,8 @@ export const SafeImagePreview = React.memo(function SafeImagePreview({
       <span
         className={`inline-flex items-center gap-2 px-3 py-2 my-1.5 rounded-2xl text-xs border ${
           darkMode
-            ? 'bg-[#1E1F20] border-white/[0.08] text-[#8E918F]'
-            : 'bg-white border-black/[0.08] text-[#747775]'
+            ? 'bg-[#1E1F20] border-white/[0.08] text-[var(--text-muted)]'
+            : 'bg-white border-black/[0.08] text-[var(--text-muted)]'
         }`}
       >
         <span>正在加载工作区图片…</span>
@@ -278,7 +278,7 @@ export const SafeImagePreview = React.memo(function SafeImagePreview({
       {alt && !compact && (
         <span
           className={`block mt-1.5 text-center text-xs ${
-            darkMode ? 'text-[#8E918F]' : 'text-[#747775]'
+            darkMode ? 'text-[var(--text-muted)]' : 'text-[var(--text-muted)]'
           }`}
         >
           {alt}

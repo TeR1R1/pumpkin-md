@@ -10,7 +10,7 @@ import {
   HeadingCollapseHintMode,
 } from '../types/editor';
 import {
-  STATUS_BADGE_STYLES,
+  getStatusBadgeStyle,
   isCjkCharCode,
   PLAIN_LABEL_PREFIX_REGEX,
   INNER_PURE_CODE_REGEX,
@@ -130,8 +130,8 @@ export function highlightWordInPlainSegment(
         <span
           key={`${keyPrefix}-hw-${i}`}
           style={{
-            backgroundColor: 'rgba(168, 199, 250, 0.22)',
-            boxShadow: 'inset 0 -1.5px 0 0 #A8C7FA',
+            backgroundColor: 'var(--word-highlight-bg)',
+            boxShadow: 'inset 0 -1.5px 0 0 var(--word-highlight-underline)',
             borderRadius: '2px',
           }}
         >
@@ -356,7 +356,8 @@ export function renderInlineTokens(
   liveMarkdown = true,
   highlightWord?: string,
   skipLabelPrefix = false,
-  pushAnchorOffset = -1
+  pushAnchorOffset = -1,
+  darkMode = true
 ): React.ReactNode {
   if (!text) return null;
 
@@ -425,7 +426,7 @@ export function renderInlineTokens(
           <span
             key={k}
             style={{
-              ...STATUS_BADGE_STYLES.pending,
+              ...getStatusBadgeStyle('pending', darkMode),
               borderRadius: '4px',
             }}
           >
@@ -438,7 +439,7 @@ export function renderInlineTokens(
           <span
             key={k}
             style={{
-              ...STATUS_BADGE_STYLES.done,
+              ...getStatusBadgeStyle('done', darkMode),
               borderRadius: '4px',
             }}
           >
@@ -545,7 +546,9 @@ export function renderInlineTokens(
                 isLineActive,
                 liveMarkdown,
                 highlightWord,
-                true
+                true,
+                -1,
+                darkMode
               )}
             </span>
             <span
@@ -574,7 +577,9 @@ export function renderInlineTokens(
                 isLineActive,
                 liveMarkdown,
                 highlightWord,
-                true
+                true,
+                -1,
+                darkMode
               )}
             </span>
             <span className={delimClass} style={{ color: palette.quote }}>
@@ -645,7 +650,9 @@ export function renderInlineTokens(
                 isLineActive,
                 liveMarkdown,
                 highlightWord,
-                true
+                true,
+                -1,
+                darkMode
               )}
             </span>
             <span className={delimClass} style={{ color: palette.aside }}>
