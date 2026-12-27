@@ -2,7 +2,10 @@ import React, { useId, useMemo } from 'react';
 import {
   VIAL_BUBBLE_SPECS,
   VIAL_GRADUATION_TICKS,
+  VIAL_RIPPLE_BASE_DURATION_MS,
   buildDualWavePaths,
+  type VialMilestoneState,
+  type VialRipplePulse,
   type VialThemeTokens,
 } from '../../utils/focusAndGoalHelpers';
 
@@ -13,11 +16,20 @@ export interface WordGoalVialWaveFrame {
   visualFill: number;
 }
 
+export interface VialMilestonePulseItem {
+  id: number;
+  percent: number;
+}
+
 export interface WordGoalVialSvgProps {
   fillPercent: number;
   reached: boolean;
   celebrationKey: number;
   waveFrame: WordGoalVialWaveFrame;
+  ripples: readonly VialRipplePulse[];
+  milestones: readonly VialMilestoneState[];
+  milestonePulses: readonly VialMilestonePulseItem[];
+  animDurationScale: number;
   tokens: VialThemeTokens;
   darkMode: boolean;
   reducedMotion: boolean;
@@ -40,11 +52,26 @@ export const WordGoalVialSvg = React.memo(function WordGoalVialSvg({
   reached,
   celebrationKey,
   waveFrame,
+  ripples,
+  milestones,
+  milestonePulses,
+  animDurationScale,
   tokens,
   darkMode,
   reducedMotion,
 }: WordGoalVialSvgProps) {
   const uid = useId().replace(/:/g, '');
+  const milestoneMap = useMemo(() => {
+    const map = new Map<number, VialMilestoneState>();
+    for (const m of milestones) {
+      map.set(m.percent, m);
+    }
+    return map;
+  }, [milestones]);
+
+  const rippleDurationMs = Math.round(VIAL_RIPPLE_BASE_DURATION_MS * animDurationScale);
+  const milestonePulseDurationMs = Math.round(560 * animDurationScale);
+  const sweepDurationMs = Math.round(920 * animDurationScale);
 
   const waves = useMemo(
     () =>
@@ -240,8 +267,8 @@ export const WordGoalVialSvg = React.memo(function WordGoalVialSvg({
                   className="vial-bubble-rise"
                   style={
                     {
-                      '--bubble-duration': `${bubble.durationSec}s`,
-                      '--bubble-delay': `${bubble.delaySec}s`,
+                      '--bubble-duration': `${(bubble.durationSec * animDurationScale).toFixed(2)}s`,
+                      '--bubble-delay': `${(bubble.delaySec * animDurationScale).toFixed(2)}s`,
                       '--bubble-opacity': String(bubble.opacity),
                       '--bubble-drift': drift,
                     } as React.CSSProperties
@@ -282,6 +309,30 @@ export const WordGoalVialSvg = React.memo(function WordGoalVialSvg({
           />
         )}
 
+        {/* Concurrent non-truncating meniscus ripple pulses during rapid typing */}
+        {!reducedMotion && waves.meniscusPath && ripples.length > 0 && (
+          <g data-testid="word-goal-vial-ripples">
+            {ripples.map((ripple) => (
+              <ellipse
+                key={`vial-ripple-${ripple.id}`}
+                cx={CHAMBER_X + CHAMBER_W / 2}
+                cy={waves.surfaceY}
+                rx={CHAMBER_W * 0.44}
+                ry={2.2 * ripple.intensity}
+                fill="none"
+                stroke={tokens.meniscusGlow}
+                strokeWidth={1.45}
+                className="vial-meniscus-pulse"
+                style={
+                  {
+                    '--vial-ripple-duration': `${rippleDurationMs}ms`,
+                  } as React.CSSProperties
+                }
+              />
+            ))}
+          </g>
+        )}
+
         {/* One-shot 100% completion vertical optical light-sweep */}
         {!reducedMotion && celebrationKey > 0 && (
           <rect
@@ -292,6 +343,11 @@ export const WordGoalVialSvg = React.memo(function WordGoalVialSvg({
             height={42}
             fill={`url(#${sweepGradId})`}
             className="vial-goal-sweep"
+            style={
+              {
+                '--vial-sweep-duration': `${sweepDurationMs}ms`,
+              } as React.CSSProperties
+            }
           />
         )}
 
@@ -422,24 +478,67 @@ export const WordGoalVialSvg = React.memo(function WordGoalVialSvg({
         {VIAL_GRADUATION_TICKS.map((tick) => {
           const y = CHAMBER_Y + CHAMBER_H - (tick.percent / 100) * CHAMBER_H;
           const tickLen = tick.isMajor ? 9 : tick.isMedium ? 6 : 3.5;
+          const milestone = milestoneMap.get(tick.percent);
+          const isLit = Boolean(milestone?.lit);
+          const activePulses = !reducedMotion
+            ? milestonePulses.filter((p) => p.percent === tick.percent)
+            : [];
           return (
-            <g key={tick.percent}>
+            <g
+              key={tick.percent}
+              data-milestone={milestone ? String(tick.percent) : undefined}
+              data-milestone-lit={milestone ? (isLit ? 'true' : 'false') : undefined}
+            >
               <line
                 x1={OUTER_X + OUTER_W - 2}
                 y1={y}
                 x2={OUTER_X + OUTER_W - 2 + tickLen}
                 y2={y}
-                stroke={tick.isMajor ? tokens.tickMajorColor : tokens.tickColor}
-                strokeWidth={tick.isMajor ? 1.15 : 0.8}
+                stroke={
+                  isLit
+                    ? tokens.tickLitColor
+                    : tick.isMajor
+                    ? tokens.tickMajorColor
+                    : tokens.tickColor
+                }
+                strokeWidth={isLit ? 1.65 : tick.isMajor ? 1.15 : 0.8}
                 strokeLinecap="round"
+                style={{
+                  transition: reducedMotion
+                    ? undefined
+                    : `stroke ${Math.round(220 * animDurationScale)}ms ease-out, stroke-width ${Math.round(220 * animDurationScale)}ms ease-out`,
+                }}
               />
+              {activePulses.map((pulse) => (
+                <circle
+                  key={`milestone-pulse-${pulse.id}`}
+                  cx={OUTER_X + OUTER_W + 2.5}
+                  cy={y}
+                  r={4.2}
+                  fill="none"
+                  stroke={tokens.tickPulseGlow}
+                  strokeWidth={1.4}
+                  className="vial-milestone-pulse"
+                  style={
+                    {
+                      '--vial-milestone-duration': `${milestonePulseDurationMs}ms`,
+                    } as React.CSSProperties
+                  }
+                />
+              ))}
               {tick.label !== undefined && (
                 <text
                   x={OUTER_X + OUTER_W + 10}
                   y={y + 3}
-                  fill={tokens.scaleLabel}
+                  fill={isLit ? tokens.tickLitColor : tokens.scaleLabel}
+                  fontWeight={isLit ? 600 : 400}
                   fontSize={8.5}
                   fontFamily="var(--font-editorial-mono), ui-monospace, monospace"
+                  style={{
+                    transition: reducedMotion
+                      ? undefined
+                      : `fill ${Math.round(220 * animDurationScale)}ms ease-out`,
+                  }}
                 >
                   {tick.label}
                 </text>

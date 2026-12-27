@@ -10,6 +10,8 @@ import {
   normalizeFocusPrismMinutes,
   formatCountdown,
   computePrismProgress,
+  computeSubsecondPrismProgress,
+  computePrismOptics,
   computeSessionWordDelta,
 } from '../src/utils/focusPrismHelpers';
 import type { ColorPresetId } from '../src/types/editor';
@@ -59,6 +61,52 @@ describe('focus prism timer helpers', () => {
     assert.equal(computePrismProgress(100, -10), 0);
     assert.equal(computePrismProgress(NaN, 1500), 0);
     assert.equal(computePrismProgress(100, NaN), 0);
+  });
+
+  it('computes continuous sub-second prism progress from endTimestamp across running, paused, idle, and completed states', () => {
+    const totalSeconds = 60;
+    const endTs = 100_000;
+
+    // Running at 15.5s elapsed (44.5s remaining)
+    const pSub = computeSubsecondPrismProgress(endTs, endTs - 44_500, totalSeconds, 45, 'running');
+    assert.equal(pSub, Number((15_500 / 60_000).toFixed(6)));
+
+    // Running just before completion (0.25s remaining)
+    const pNearEnd = computeSubsecondPrismProgress(endTs, endTs - 250, totalSeconds, 1, 'running');
+    assert.ok(pNearEnd > 0.995 && pNearEnd < 1);
+
+    // Running past endTimestamp clamps cleanly to 1
+    assert.equal(computeSubsecondPrismProgress(endTs, endTs + 2000, totalSeconds, 0, 'running'), 1);
+
+    // Running with clock before start clamps cleanly to 0
+    assert.equal(computeSubsecondPrismProgress(endTs, endTs - 80_000, totalSeconds, 60, 'running'), 0);
+
+    // Paused preserves exact fractional fallback remaining seconds
+    assert.equal(computeSubsecondPrismProgress(null, endTs, totalSeconds, 29.5, 'paused'), Number((30.5 / 60).toFixed(6)));
+
+    // Idle is always 0; completed is always 1
+    assert.equal(computeSubsecondPrismProgress(endTs, endTs - 10_000, totalSeconds, 10, 'idle'), 0);
+    assert.equal(computeSubsecondPrismProgress(null, endTs, totalSeconds, 0, 'completed'), 1);
+
+    // Invalid totalSeconds returns 0 safely
+    assert.equal(computeSubsecondPrismProgress(endTs, endTs - 5000, 0, 0, 'running'), 0);
+    assert.equal(computeSubsecondPrismProgress(endTs, endTs - 5000, Number.NaN, 0, 'running'), 0);
+  });
+
+  it('enhances facet refraction & ridge parallax on hover while degrading cleanly under reducedMotion', () => {
+    const rest = computePrismOptics(0.5, -0.5, false, false);
+    const hovered = computePrismOptics(0.5, -0.5, false, true);
+    assert.equal(rest.refractionBoost, 0);
+    assert.equal(hovered.refractionBoost, 1);
+    assert.ok(hovered.leftFacetOpacity > rest.leftFacetOpacity);
+    assert.ok(hovered.rightFacetOpacity > rest.rightFacetOpacity);
+    assert.ok(Math.abs(hovered.ridgeShiftX) > Math.abs(rest.ridgeShiftX));
+    assert.ok(Math.abs(hovered.ridgeShiftY) > Math.abs(rest.ridgeShiftY));
+
+    const reduced = computePrismOptics(0.8, -0.6, true, true);
+    assert.equal(reduced.refractionBoost, 0);
+    assert.equal(reduced.ridgeShiftX, 0);
+    assert.equal(reduced.ridgeShiftY, 0);
   });
 
   it('computes non-negative session word delta even when words are deleted', () => {

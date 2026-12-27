@@ -71,6 +71,10 @@ export interface VialThemeTokens {
   fresnelRight: string;
   /** Etched graduation numeral color */
   scaleLabel: string;
+  /** Illuminated graduation tick & numeral color when liquid crosses 25%/50%/75% */
+  tickLitColor: string;
+  /** Brief optical micro-pulse glow color emitted on newly crossed milestone */
+  tickPulseGlow: string;
 }
 
 /**
@@ -105,6 +109,8 @@ export const VIAL_THEME_TOKENS: Record<
       fresnelLeft: 'rgba(218, 232, 255, 0.56)',
       fresnelRight: 'rgba(168, 199, 250, 0.30)',
       scaleLabel: 'rgba(227, 227, 227, 0.62)',
+      tickLitColor: '#A8C7FA',
+      tickPulseGlow: 'rgba(168, 199, 250, 0.72)',
     },
     aurora: {
       glassBorder: 'rgba(225, 230, 227, 0.24)',
@@ -127,6 +133,8 @@ export const VIAL_THEME_TOKENS: Record<
       fresnelLeft: 'rgba(220, 255, 244, 0.54)',
       fresnelRight: 'rgba(129, 201, 149, 0.30)',
       scaleLabel: 'rgba(225, 234, 230, 0.62)',
+      tickLitColor: '#78D9EC',
+      tickPulseGlow: 'rgba(120, 217, 236, 0.72)',
     },
     editorial: {
       glassBorder: 'rgba(234, 228, 220, 0.25)',
@@ -149,6 +157,8 @@ export const VIAL_THEME_TOKENS: Record<
       fresnelLeft: 'rgba(255, 246, 224, 0.52)',
       fresnelRight: 'rgba(253, 214, 99, 0.28)',
       scaleLabel: 'rgba(234, 228, 220, 0.64)',
+      tickLitColor: '#FDD663',
+      tickPulseGlow: 'rgba(253, 214, 99, 0.72)',
     },
     mono: {
       glassBorder: 'rgba(216, 216, 216, 0.26)',
@@ -171,6 +181,8 @@ export const VIAL_THEME_TOKENS: Record<
       fresnelLeft: 'rgba(255, 255, 255, 0.56)',
       fresnelRight: 'rgba(220, 224, 232, 0.28)',
       scaleLabel: 'rgba(226, 226, 226, 0.64)',
+      tickLitColor: '#FFFFFF',
+      tickPulseGlow: 'rgba(255, 255, 255, 0.72)',
     },
   },
   light: {
@@ -195,6 +207,8 @@ export const VIAL_THEME_TOKENS: Record<
       fresnelLeft: 'rgba(255, 255, 255, 0.90)',
       fresnelRight: 'rgba(11, 87, 208, 0.24)',
       scaleLabel: 'rgba(15, 23, 42, 0.58)',
+      tickLitColor: '#0B57D0',
+      tickPulseGlow: 'rgba(11, 87, 208, 0.54)',
     },
     aurora: {
       glassBorder: 'rgba(26, 36, 33, 0.22)',
@@ -217,6 +231,8 @@ export const VIAL_THEME_TOKENS: Record<
       fresnelLeft: 'rgba(255, 255, 255, 0.90)',
       fresnelRight: 'rgba(15, 118, 110, 0.24)',
       scaleLabel: 'rgba(26, 36, 33, 0.58)',
+      tickLitColor: '#0F766E',
+      tickPulseGlow: 'rgba(15, 118, 110, 0.54)',
     },
     editorial: {
       glassBorder: 'rgba(41, 35, 30, 0.23)',
@@ -239,6 +255,8 @@ export const VIAL_THEME_TOKENS: Record<
       fresnelLeft: 'rgba(255, 253, 248, 0.88)',
       fresnelRight: 'rgba(180, 83, 9, 0.22)',
       scaleLabel: 'rgba(41, 35, 30, 0.60)',
+      tickLitColor: '#9A3412',
+      tickPulseGlow: 'rgba(180, 83, 9, 0.54)',
     },
     mono: {
       glassBorder: 'rgba(31, 35, 40, 0.24)',
@@ -261,6 +279,8 @@ export const VIAL_THEME_TOKENS: Record<
       fresnelLeft: 'rgba(255, 255, 255, 0.92)',
       fresnelRight: 'rgba(31, 35, 40, 0.20)',
       scaleLabel: 'rgba(31, 35, 40, 0.60)',
+      tickLitColor: '#0B57D0',
+      tickPulseGlow: 'rgba(11, 87, 208, 0.50)',
     },
   },
 };
@@ -312,6 +332,85 @@ export const VIAL_GRADUATION_TICKS: readonly VialGraduationTick[] = Array.from(
     };
   }
 );
+
+export const VIAL_MILESTONE_THRESHOLDS = [25, 50, 75] as const;
+export type VialMilestoneThreshold = (typeof VIAL_MILESTONE_THRESHOLDS)[number];
+
+export interface VialMilestoneState {
+  percent: VialMilestoneThreshold;
+  /** True once fillPercent reaches or exceeds the milestone */
+  lit: boolean;
+  /** True only when fillPercent crossed upwards from below this threshold */
+  newlyCrossed: boolean;
+}
+
+/**
+ * Evaluates illuminated & newly-crossed milestone states for the 25%, 50%, and 75%
+ * etched graduations on the borosilicate glass vial.
+ */
+export function computeVialMilestoneStates(
+  fillPercent: number,
+  prevFillPercent?: number
+): VialMilestoneState[] {
+  const safeFill = Number.isFinite(fillPercent)
+    ? Math.max(0, Math.min(100, fillPercent))
+    : 0;
+  const hasPrev = typeof prevFillPercent === 'number' && Number.isFinite(prevFillPercent);
+  const safePrev = hasPrev ? Math.max(0, Math.min(100, prevFillPercent)) : safeFill;
+
+  return VIAL_MILESTONE_THRESHOLDS.map((percent) => ({
+    percent,
+    lit: safeFill >= percent,
+    newlyCrossed: hasPrev && safePrev < percent && safeFill >= percent,
+  }));
+}
+
+export const VIAL_RIPPLE_MAX_CONCURRENT = 4;
+export const VIAL_RIPPLE_BASE_DURATION_MS = 460;
+
+export interface VialRipplePulse {
+  id: number;
+  createdAt: number;
+  intensity: number;
+}
+
+/**
+ * Appends a new meniscus ripple pulse into a fixed-capacity concurrent queue so rapid
+ * typing overlays pulses smoothly without hard-unmounting active ripples.
+ */
+export function enqueueVialRipple(
+  queue: readonly VialRipplePulse[],
+  nextId: number,
+  nowMs: number,
+  intensity = 1,
+  maxConcurrent = VIAL_RIPPLE_MAX_CONCURRENT
+): VialRipplePulse[] {
+  const safeMax = Math.max(1, Math.floor(Number.isFinite(maxConcurrent) ? maxConcurrent : VIAL_RIPPLE_MAX_CONCURRENT));
+  const safeIntensity = Number.isFinite(intensity)
+    ? Math.max(0.4, Math.min(1.6, intensity))
+    : 1;
+  const safeNow = Number.isFinite(nowMs) ? nowMs : 0;
+
+  const next = [...queue, { id: nextId, createdAt: safeNow, intensity: safeIntensity }];
+  if (next.length > safeMax) {
+    return next.slice(next.length - safeMax);
+  }
+  return next;
+}
+
+/**
+ * Removes meniscus ripple pulses whose playback duration has elapsed.
+ */
+export function pruneExpiredVialRipples(
+  queue: readonly VialRipplePulse[],
+  nowMs: number,
+  durationMs = VIAL_RIPPLE_BASE_DURATION_MS
+): VialRipplePulse[] {
+  if (queue.length === 0) return [];
+  const safeNow = Number.isFinite(nowMs) ? nowMs : 0;
+  const safeDuration = Number.isFinite(durationMs) && durationMs > 0 ? durationMs : VIAL_RIPPLE_BASE_DURATION_MS;
+  return queue.filter((pulse) => safeNow - pulse.createdAt < safeDuration);
+}
 
 export interface DualWavePathParams {
   chamberX: number;
