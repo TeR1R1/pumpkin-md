@@ -11,6 +11,7 @@ import {
   type ServerInstance,
 } from '../server.ts';
 import { MIRROR_STATE_PATH } from '../server/config.ts';
+import { writeFileWithStat, type FileStatInfo } from '../server/fsUtils.ts';
 import {
   MAX_SEARCH_REGEX_LENGTH,
   validateSearchRegex,
@@ -899,6 +900,251 @@ describe('Full-text search regex safety, timeout isolation & regressions', () =>
       // Server remains immediately responsive after timeout
       const treeRes = await fetch(`${ctx.baseUrl}/api/fs/tree`);
       assert.equal(treeRes.status, 200);
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+});
+
+describe('Atomic writeFileWithStat & serialized file reads', () => {
+  it('writes text and binary buffers atomically without .tmp leftovers and preserves original file on failure', async (t) => {
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'pumpkin-md-atomic-'));
+    try {
+      const textPath = path.join(tempDir, 'nested', 'doc.md');
+      const textDir = path.dirname(textPath);
+      const textContent = '# 原子写入测试\n第二行内容 🚀\n';
+      const textRecorded: FileStatInfo[] = [];
+
+      const textStat = await writeFileWithStat(textPath, textContent, (stat) => {
+        textRecorded.push(stat);
+      });
+      assert.equal(await fs.readFile(textPath, 'utf-8'), textContent);
+      assert.equal(textStat.size, Buffer.byteLength(textContent, 'utf-8'));
+      assert.ok(textStat.mtimeMs > 0);
+      assert.deepEqual(textRecorded, [textStat]);
+      assert.deepEqual(
+        (await fs.readdir(textDir)).filter((name) => name.endsWith('.tmp')),
+        []
+      );
+
+      const binPath = path.join(tempDir, 'assets', 'sample.png');
+      const binDir = path.dirname(binPath);
+      const binContent = Buffer.from([
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff, 0x10, 0x20,
+      ]);
+      const binRecorded: FileStatInfo[] = [];
+
+      const binStat = await writeFileWithStat(binPath, binContent, (stat) => {
+        binRecorded.push(stat);
+      });
+      assert.equal(Buffer.compare(await fs.readFile(binPath), binContent), 0);
+      assert.equal(binStat.size, binContent.length);
+      assert.ok(binStat.mtimeMs > 0);
+      assert.deepEqual(binRecorded, [binStat]);
+      assert.deepEqual(
+        (await fs.readdir(binDir)).filter((name) => name.endsWith('.tmp')),
+        []
+      );
+
+      // Failure during fs.rename preserves original file content, skips onRecorded, and cleans .tmp
+      const renameFailRecorded: FileStatInfo[] = [];
+      const renameMock = t.mock.method(fs, 'rename', async () => {
+        throw Object.assign(new Error('Simulated rename I/O error'), { code: 'EIO' });
+      });
+      try {
+        await assert.rejects(
+          () =>
+            writeFileWithStat(textPath, 'corrupted-new-content', (stat) => {
+              renameFailRecorded.push(stat);
+            }),
+          (err: NodeJS.ErrnoException) => err.code === 'EIO'
+        );
+      } finally {
+        renameMock.mock.restore();
+      }
+      assert.equal(await fs.readFile(textPath, 'utf-8'), textContent);
+      assert.deepEqual(renameFailRecorded, []);
+      assert.deepEqual(
+        (await fs.readdir(textDir)).filter((name) => name.endsWith('.tmp')),
+        []
+      );
+
+      // Failure during fs.writeFile preserves original file content, skips onRecorded, and cleans .tmp
+      const writeFailRecorded: FileStatInfo[] = [];
+      const writeMock = t.mock.method(fs, 'writeFile', async () => {
+        throw Object.assign(new Error('No space left on device'), { code: 'ENOSPC' });
+      });
+      try {
+        await assert.rejects(
+          () =>
+            writeFileWithStat(textPath, 'partial-new-content', (stat) => {
+              writeFailRecorded.push(stat);
+            }),
+          (err: NodeJS.ErrnoException) => err.code === 'ENOSPC'
+        );
+      } finally {
+        writeMock.mock.restore();
+      }
+      assert.equal(await fs.readFile(textPath, 'utf-8'), textContent);
+      assert.deepEqual(writeFailRecorded, []);
+      assert.deepEqual(
+        (await fs.readdir(textDir)).filter((name) => name.endsWith('.tmp')),
+        []
+      );
+    } finally {
+      await fs.rm(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it('prevents empty or partial reads during high-frequency concurrent writes, appends, and reads in isProd mode', async () => {
+    const ctx = await createIsolatedTestServer({ isProd: true });
+    try {
+      const targetVPath = "/TeRiRi's Home/concurrent-atomic.md";
+      const makeVersionDoc = (version: number): string => {
+        const body = `PAYLOAD-V${version}-`.repeat(1500);
+        return `BEGIN-DOC-V${version}\n${body}\nEND-DOC-V${version}`;
+      };
+      const assertValidDoc = (content: string): void => {
+        assert.ok(content.length > 0, 'Read response content must never be empty');
+        const lines = content.split('\n');
+        assert.ok(lines.length >= 3, `Expected at least 3 lines, got ${lines.length}`);
+        const headerMatch = /^BEGIN-DOC-V(\d+)$/.exec(lines[0]);
+        assert.ok(headerMatch, `Unexpected header line: ${lines[0].slice(0, 80)}`);
+        const version = Number(headerMatch[1]);
+        assert.equal(lines[1], `PAYLOAD-V${version}-`.repeat(1500));
+        assert.equal(lines[2], `END-DOC-V${version}`);
+        for (let i = 3; i < lines.length; i += 1) {
+          const line = lines[i];
+          if (line === '') continue;
+          assert.match(
+            line,
+            /^APPEND-ENTRY-\d+-END$/,
+            `Unexpected appended line at index ${i}: ${line.slice(0, 80)}`
+          );
+        }
+      };
+
+      const seedRes = await fetch(`${ctx.baseUrl}/api/file`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: targetVPath, content: makeVersionDoc(0) }),
+      });
+      assert.equal(seedRes.status, 200);
+
+      let writeSeq = 1;
+      let appendSeq = 1;
+      for (let wave = 0; wave < 3; wave += 1) {
+        const ops: Array<Promise<void>> = [];
+        for (let i = 0; i < 10; i += 1) {
+          const currentWrite = writeSeq++;
+          ops.push(
+            fetch(`${ctx.baseUrl}/api/file`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                path: targetVPath,
+                content: makeVersionDoc(currentWrite),
+              }),
+            }).then((res) => {
+              assert.equal(res.status, 200);
+            })
+          );
+
+          const currentAppend = appendSeq++;
+          ops.push(
+            fetch(`${ctx.baseUrl}/api/append`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                path: targetVPath,
+                snippet: `APPEND-ENTRY-${currentAppend}-END`,
+              }),
+            }).then((res) => {
+              assert.equal(res.status, 200);
+            })
+          );
+
+          const readEndpoint = i % 2 === 0 ? '/api/file' : '/api/fs/file';
+          ops.push(
+            fetch(
+              `${ctx.baseUrl}${readEndpoint}?path=${encodeURIComponent(targetVPath)}`
+            ).then(async (res) => {
+              assert.equal(res.status, 200);
+              const body = (await res.json()) as { content: string; size: number };
+              assertValidDoc(body.content);
+              assert.equal(body.size, Buffer.byteLength(body.content, 'utf-8'));
+            })
+          );
+        }
+        await Promise.all(ops);
+      }
+
+      const homeDir = path.join(ctx.workspaceRoot, "TeRiRi's Home");
+      const leftoverTmp = (await fs.readdir(homeDir)).filter((name) => name.endsWith('.tmp'));
+      assert.deepEqual(leftoverTmp, []);
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+
+  it('writes uploaded image assets atomically via POST /api/fs/asset without .tmp leftovers', async () => {
+    const ctx = await createIsolatedTestServer({ isProd: true });
+    try {
+      const pngBytes = Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+        'base64'
+      );
+
+      const uploadRes1 = await fetch(`${ctx.baseUrl}/api/fs/asset`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          path: "/TeRiRi's Home/assets/atomic-logo.png",
+          dataBase64: pngBytes.toString('base64'),
+          mimeType: 'image/png',
+        }),
+      });
+      assert.equal(uploadRes1.status, 200);
+      const uploaded1 = (await uploadRes1.json()) as {
+        path: string;
+        name: string;
+        mtimeMs: number;
+        size: number;
+      };
+      assert.equal(uploaded1.path, "/TeRiRi's Home/assets/atomic-logo.png");
+      assert.equal(uploaded1.name, 'atomic-logo.png');
+      assert.equal(uploaded1.size, pngBytes.length);
+      assert.ok(uploaded1.mtimeMs > 0);
+
+      const uploadRes2 = await fetch(`${ctx.baseUrl}/api/fs/asset`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          path: "/TeRiRi's Home/assets/atomic-logo.png",
+          dataBase64: pngBytes.toString('base64'),
+          mimeType: 'image/png',
+          avoidCollision: true,
+        }),
+      });
+      assert.equal(uploadRes2.status, 200);
+      const uploaded2 = (await uploadRes2.json()) as { path: string; size: number };
+      assert.equal(uploaded2.path, "/TeRiRi's Home/assets/atomic-logo-1.png");
+      assert.equal(uploaded2.size, pngBytes.length);
+
+      const fetchAssetRes = await fetch(
+        `${ctx.baseUrl}/api/fs/asset?path=${encodeURIComponent(uploaded1.path)}`
+      );
+      assert.equal(fetchAssetRes.status, 200);
+      const fetchedBytes = Buffer.from(await fetchAssetRes.arrayBuffer());
+      assert.equal(Buffer.compare(fetchedBytes, pngBytes), 0);
+
+      const assetsDir = path.join(ctx.workspaceRoot, "TeRiRi's Home", 'assets');
+      const entries = await fs.readdir(assetsDir);
+      assert.deepEqual(
+        entries.filter((name) => name.endsWith('.tmp')),
+        []
+      );
+      assert.deepEqual(entries.sort(), ['atomic-logo-1.png', 'atomic-logo.png']);
     } finally {
       await ctx.cleanup();
     }

@@ -285,9 +285,7 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
             }
           }
           const finalVPath = toCanonicalVirtualPath(finalAbsPath);
-          await fs.mkdir(path.dirname(finalAbsPath), { recursive: true });
-          await fs.writeFile(finalAbsPath, buffer);
-          const stat = await fs.stat(finalAbsPath);
+          const stat = await writeFileWithStat(finalAbsPath, buffer);
           return {
             path: finalVPath,
             name: path.basename(finalVPath),
@@ -318,22 +316,34 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
       }
       const absPath = await resolveSafePath(targetPath);
       const vPath = toCanonicalVirtualPath(absPath);
-      const stat = await fs.stat(absPath);
-      if (!stat.isFile()) {
-        res.status(400).json({ error: 'Target path is not a file' });
+      const readResult = await enqueuePathTask(vPath, async () => {
+        const stat = await fs.stat(absPath);
+        if (!stat.isFile()) {
+          return {
+            status: 400 as const,
+            error: 'Target path is not a file',
+          };
+        }
+        const mirrorContent = getMirrorFileContent(vPath);
+        const finalContent =
+          mirrorContent !== undefined ? mirrorContent : await fs.readFile(absPath, 'utf-8');
+        return {
+          status: 200 as const,
+          payload: {
+            path: vPath,
+            name: path.basename(vPath),
+            content: finalContent,
+            updatedAt: stat.mtimeMs,
+            mtimeMs: stat.mtimeMs,
+            size: Buffer.byteLength(finalContent, 'utf-8'),
+          },
+        };
+      });
+      if (readResult.status !== 200) {
+        res.status(readResult.status).json({ error: readResult.error });
         return;
       }
-      const mirrorContent = getMirrorFileContent(vPath);
-      const finalContent =
-        mirrorContent !== undefined ? mirrorContent : await fs.readFile(absPath, 'utf-8');
-      res.json({
-        path: vPath,
-        name: path.basename(vPath),
-        content: finalContent,
-        updatedAt: stat.mtimeMs,
-        mtimeMs: stat.mtimeMs,
-        size: Buffer.byteLength(finalContent, 'utf-8'),
-      });
+      res.status(200).json(readResult.payload);
     } catch (err: unknown) {
       handleRouteError(res, err, 500, 'Failed to read file');
     }
