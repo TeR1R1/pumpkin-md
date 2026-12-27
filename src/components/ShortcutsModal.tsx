@@ -106,7 +106,7 @@ export const ShortcutsModal = React.memo(function ShortcutsModal({
                         key={k}
                         className="flex items-center justify-between gap-4 py-1"
                       >
-                        <code className="px-2 py-0.5 rounded-lg bg-[var(--surface-kbd)] border border-[var(--border-subtle)] text-[var(--accent-primary)] font-editorial-mono text-[11px] shrink-0">
+                        <code className="px-2 py-0.5 rounded-lg bg-[var(--surface-kbd)] text-[var(--accent-primary)] font-editorial-mono text-[11px] shrink-0">
                           {k}
                         </code>
                         <span className="text-[var(--text-secondary)] text-right">

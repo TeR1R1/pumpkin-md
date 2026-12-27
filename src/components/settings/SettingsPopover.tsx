@@ -165,11 +165,11 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
                             className={`group/qcard relative p-3 rounded-xl select-none ${
                               card.isExperimental
                                 ? darkMode
-                                  ? 'bg-[#D7AEFB]/[0.06]'
-                                  : 'bg-purple-50/75'
+                                  ? 'bg-[#D7AEFB]/[0.05]'
+                                  : 'bg-purple-50/60'
                                 : darkMode
-                                ? 'bg-white/[0.04]'
-                                : 'bg-black/[0.03]'
+                                ? 'bg-white/[0.028]'
+                                : 'bg-black/[0.022]'
                             }`}
                           >
                             <div className="flex items-center justify-between mb-2.5">
@@ -219,7 +219,7 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
                               openQuickContextMenu(e, singleItem.id, singleItem.label)
                             }
                             className={`group/qitem relative p-3 rounded-xl select-none ${
-                              darkMode ? 'bg-white/[0.04]' : 'bg-black/[0.03]'
+                              darkMode ? 'bg-white/[0.028]' : 'bg-black/[0.022]'
                             }`}
                           >
                             <div className="flex items-center justify-between mb-1">

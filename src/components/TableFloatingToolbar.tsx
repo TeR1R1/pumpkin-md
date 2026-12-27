@@ -89,8 +89,8 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
     : uiPopoverTransitionProp ?? ctxPopoverTransition;
 
   const pillGroupClass = darkMode
-    ? 'bg-white/[0.045]'
-    : 'bg-black/[0.035]';
+    ? 'bg-white/[0.025]'
+    : 'bg-black/[0.022]';
 
   const getCapsuleClass = (active = false, danger = false, usesLayoutPill = false) =>
     `relative h-6 px-2 rounded-lg text-[11px] font-medium flex items-center justify-center gap-1 shrink-0 whitespace-nowrap transition-[color,background-color,transform] duration-100 cursor-pointer select-none ${
@@ -100,15 +100,15 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
             ? 'text-[#062E6F]'
             : 'text-white'
           : darkMode
-          ? 'bg-[#A8C7FA] text-[#062E6F] shadow-2xs'
-          : 'bg-[#0B57D0] text-white shadow-2xs'
+          ? 'bg-[#A8C7FA] text-[#062E6F]'
+          : 'bg-[#0B57D0] text-white'
         : danger
         ? darkMode
           ? 'text-[#F28B82] hover:bg-[#F28B82]/15 active:scale-95'
           : 'text-red-600 hover:bg-red-50 active:scale-95'
         : darkMode
-        ? 'text-[#C4C7C5] hover:bg-white/[0.11] hover:text-[#E3E3E3] active:scale-95'
-        : 'text-[#444746] hover:bg-white hover:text-[#1F1F1F] active:scale-95'
+        ? 'text-[#C4C7C5] hover:bg-white/[0.09] hover:text-[#E3E3E3] active:scale-95'
+        : 'text-[#444746] hover:bg-[var(--surface-hover)] hover:text-[#1F1F1F] active:scale-95'
     }`;
 
   const currentColAlign: TableColumnAlign =
@@ -267,12 +267,11 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
               <Minus className="w-3 h-3" />
               <span>行</span>
             </button>
-            <span className="w-px h-3 bg-[var(--border-subtle)] mx-0.5" />
             <button
               type="button"
               onClick={onInsertCol}
               title="在当前列右侧新增一列"
-              className={getCapsuleClass(false)}
+              className={`${getCapsuleClass(false)} ml-1`}
             >
               <Plus className="w-3 h-3 text-[var(--accent-success)]" />
               <span>列</span>

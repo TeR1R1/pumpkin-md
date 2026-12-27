@@ -73,24 +73,24 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
   const { uiSpring, uiPopoverTransition, reducedMotion } = useMotionConfig();
 
   const pillGroupClass = darkMode
-    ? 'bg-white/[0.045]'
-    : 'bg-black/[0.035]';
+    ? 'bg-white/[0.025]'
+    : 'bg-black/[0.022]';
 
   const getOptionCapsuleClass = (active: boolean) =>
     `h-6 px-2.5 rounded-full text-[11px] font-medium flex items-center justify-center gap-1 shrink-0 whitespace-nowrap transition-[color,background-color,transform] duration-100 cursor-pointer select-none ${
       active
         ? darkMode
-          ? 'bg-[#A8C7FA] text-[#062E6F] shadow-2xs'
-          : 'bg-[#0B57D0] text-white shadow-2xs'
+          ? 'bg-[#A8C7FA] text-[#062E6F]'
+          : 'bg-[#0B57D0] text-white'
         : darkMode
-        ? 'text-[#C4C7C5] hover:bg-white/[0.11] hover:text-[#E3E3E3] active:scale-95'
-        : 'text-[#444746] hover:bg-white hover:text-[#1F1F1F] active:scale-95'
+        ? 'text-[#C4C7C5] hover:bg-white/[0.09] hover:text-[#E3E3E3] active:scale-95'
+        : 'text-[#444746] hover:bg-[var(--surface-hover)] hover:text-[#1F1F1F] active:scale-95'
     }`;
 
   const navBtnClass = `h-6 w-6 rounded-full text-[11px] font-medium flex items-center justify-center shrink-0 transition-[color,background-color,transform] duration-100 cursor-pointer ${
     darkMode
-      ? 'text-[#C4C7C5] hover:bg-white/[0.11] hover:text-[#E3E3E3] active:scale-90'
-      : 'text-[#444746] hover:bg-white hover:text-[#1F1F1F] active:scale-90'
+      ? 'text-[#C4C7C5] hover:bg-white/[0.09] hover:text-[#E3E3E3] active:scale-90'
+      : 'text-[#444746] hover:bg-[var(--surface-hover)] hover:text-[#1F1F1F] active:scale-90'
   }`;
 
   const activeMatch =
@@ -147,12 +147,12 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
                   if (e.key === 'Escape') setFindOpen(false);
                 }}
                 placeholder={useRegex ? '输入正则表达式...' : '查找文档内容...'}
-                className={`w-full pl-3 pr-16 py-1.5 text-xs rounded-xl transition-colors border ${
+                className={`w-full pl-3 pr-16 py-1.5 text-xs rounded-xl transition-colors border bg-[var(--surface-input-subtle)] ${
                   regexError
                     ? 'border-[var(--accent-danger)] ring-1 ring-[var(--accent-danger-ring)]'
                     : darkMode
-                    ? 'bg-black/30 border-white/[0.08] focus:border-[#A8C7FA] focus:ring-1 focus:ring-[#A8C7FA]/55 text-[#E3E3E3] placeholder:text-[var(--text-muted)]'
-                    : 'bg-black/[0.035] border-black/[0.08] focus:border-[#0B57D0] focus:ring-1 focus:ring-[#0B57D0]/45 text-[#1F1F1F] placeholder:text-[var(--text-muted)]'
+                    ? 'border-white/[0.06] focus:border-[#A8C7FA] focus:ring-1 focus:ring-[#A8C7FA]/55 text-[#E3E3E3] placeholder:text-[var(--text-muted)]'
+                    : 'border-black/[0.06] focus:border-[#0B57D0] focus:ring-1 focus:ring-[#0B57D0]/45 text-[#1F1F1F] placeholder:text-[var(--text-muted)]'
                 }`}
               />
               <SmoothPresence
@@ -300,10 +300,10 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
                         if (e.key === 'Escape') setFindOpen(false);
                       }}
                       placeholder="替换为... (支持 \n 换行)"
-                      className={`w-full pl-3 pr-7 py-1.5 text-xs rounded-xl transition-colors border ${
+                      className={`w-full pl-3 pr-7 py-1.5 text-xs rounded-xl transition-colors border bg-[var(--surface-input-subtle)] ${
                         darkMode
-                          ? 'bg-black/30 border-white/[0.08] focus:border-[#A8C7FA] focus:ring-1 focus:ring-[#A8C7FA]/55 text-[#E3E3E3] placeholder:text-[var(--text-muted)]'
-                          : 'bg-black/[0.035] border-black/[0.08] focus:border-[#0B57D0] focus:ring-1 focus:ring-[#0B57D0]/45 text-[#1F1F1F] placeholder:text-[var(--text-muted)]'
+                          ? 'border-white/[0.06] focus:border-[#A8C7FA] focus:ring-1 focus:ring-[#A8C7FA]/55 text-[#E3E3E3] placeholder:text-[var(--text-muted)]'
+                          : 'border-black/[0.06] focus:border-[#0B57D0] focus:ring-1 focus:ring-[#0B57D0]/45 text-[#1F1F1F] placeholder:text-[var(--text-muted)]'
                       }`}
                     />
                     <SmoothPresence

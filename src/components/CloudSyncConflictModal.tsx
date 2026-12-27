@@ -179,11 +179,7 @@ export function CloudSyncConflictModal({
 
             {/* Conflict Detail & Side-by-Side Comparison */}
             <div className="flex-1 overflow-y-auto px-6 py-3 space-y-4">
-              <div
-                className={`flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-xs ${
-                  darkMode ? 'bg-[#131314]' : 'bg-[#F8FAFD]'
-                }`}
-              >
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-xs bg-[var(--surface-input-subtle)]">
                 <div className="font-editorial-mono font-medium truncate">
                   {activeConflict.path}
                 </div>
@@ -198,11 +194,7 @@ export function CloudSyncConflictModal({
 
               {/* Side-by-side Version Cards */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <div
-                  className={`rounded-xl p-3.5 space-y-2 ${
-                    darkMode ? 'bg-[#131314]' : 'bg-[#F8FAFD]'
-                  }`}
-                >
+                <div className="rounded-xl p-3.5 space-y-2 bg-[var(--surface-input-subtle)]">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-semibold">本地版本</span>
                     <span
@@ -224,11 +216,7 @@ export function CloudSyncConflictModal({
                   </pre>
                 </div>
 
-                <div
-                  className={`rounded-xl p-3.5 space-y-2 ${
-                    darkMode ? 'bg-[#131314]' : 'bg-[#F8FAFD]'
-                  }`}
-                >
+                <div className="rounded-xl p-3.5 space-y-2 bg-[var(--surface-input-subtle)]">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-semibold">远端版本</span>
                     <span
@@ -253,11 +241,7 @@ export function CloudSyncConflictModal({
 
               {/* Line-level Diff Summary */}
               {diffSummary && diffSummary.changedSnippets.length > 0 && (
-                <div
-                  className={`rounded-xl p-3.5 space-y-2 ${
-                    darkMode ? 'bg-[#131314]' : 'bg-[#F8FAFD]'
-                  }`}
-                >
+                <div className="rounded-xl p-3.5 space-y-2 bg-[var(--surface-input-subtle)]">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-semibold">差异行摘要</span>
                     <span
