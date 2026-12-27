@@ -11,6 +11,8 @@ import {
   ASTROLABE_THEME_TOKENS,
   MAX_ASTROLABE_RING2_NODES,
   buildWikilinkAstrolabeGraph,
+  computeAlidadeAzimuthDeg,
+  computeAstrolabeDomeOptics,
   computeMagneticOffset,
   filterAstrolabeGraph,
   getAstrolabeThemeTokens,
@@ -191,6 +193,12 @@ describe('Optical Wikilink Astrolabe: 8-theme optical tokens & magnetic physics'
         assert.ok(tokens.fresnelRim.length > 0);
         assert.ok(tokens.tickMajor.length > 0);
         assert.ok(tokens.reticle.length > 0);
+        assert.ok(tokens.chassisOuter.length > 0);
+        assert.match(tokens.screwHead, /^#[0-9A-Fa-f]{6}$/);
+        assert.ok(tokens.innerShadow.length > 0);
+        assert.ok(tokens.causticRim.length > 0);
+        assert.ok(tokens.alidadeStroke.length > 0);
+        assert.match(tokens.alidadeGlow, /^#[0-9A-Fa-f]{6}$/);
 
         for (const rel of relations) {
           assert.ok(getRelationColor(rel, tokens).length > 0);
@@ -216,6 +224,35 @@ describe('Optical Wikilink Astrolabe: 8-theme optical tokens & magnetic physics'
     const nearRight = computeMagneticOffset(100, 100, 114, 100, false);
     assert.ok(nearRight.dx > 0 && nearRight.dx <= 6);
     assert.equal(nearRight.dy, 0);
+  });
+
+  it('computes sapphire dome specular parallax & alidade azimuth degrees with clean reducedMotion fallback', () => {
+    const neutral = computeAstrolabeDomeOptics(330, 110, 440, true);
+    assert.deepEqual(neutral, { specularShiftX: 0, specularShiftY: 0, bezelParallaxDeg: 0 });
+
+    const missingPtr = computeAstrolabeDomeOptics(null, null, 440, false);
+    assert.deepEqual(missingPtr, { specularShiftX: 0, specularShiftY: 0, bezelParallaxDeg: 0 });
+
+    const rightTop = computeAstrolabeDomeOptics(380, 60, 440, false);
+    assert.ok(rightTop.specularShiftX > 0);
+    assert.ok(rightTop.specularShiftY < 0);
+    assert.ok(rightTop.bezelParallaxDeg > 0);
+
+    // Azimuth: North (-PI/2) => 0°, East (0) => 90°, South (PI/2) => 180°, center => null
+    const docs: IndexedWikilinkDoc[] = [
+      makeDoc("/TeRiRi's Home/Center.md", '[[N1]] [[N2]] [[N3]] [[N4]]'),
+      makeDoc("/TeRiRi's Home/N1.md", 'x'),
+      makeDoc("/TeRiRi's Home/N2.md", 'x'),
+      makeDoc("/TeRiRi's Home/N3.md", 'x'),
+      makeDoc("/TeRiRi's Home/N4.md", 'x'),
+    ];
+    const graph = buildWikilinkAstrolabeGraph("/TeRiRi's Home/Center.md", docs);
+    assert.equal(computeAlidadeAzimuthDeg(graph.centerNode), null);
+    assert.equal(computeAlidadeAzimuthDeg(null), null);
+    assert.equal(computeAlidadeAzimuthDeg(graph.ring1Nodes[0]), 0);
+    assert.equal(computeAlidadeAzimuthDeg(graph.ring1Nodes[1]), 90);
+    assert.equal(computeAlidadeAzimuthDeg(graph.ring1Nodes[2]), 180);
+    assert.equal(computeAlidadeAzimuthDeg(graph.ring1Nodes[3]), 270);
   });
 });
 
@@ -276,8 +313,16 @@ describe('Optical Wikilink Astrolabe: non-persistent & lazy chunk guardrails', (
     assert.match(dialogSrc, /\brounded-3xl\b/);
     assert.match(dialogSrc, /font-editorial-mono tabular-nums/);
     assert.match(dialogSrc, /SmoothSwap/);
+    assert.match(dialogSrc, /layoutId="astrolabeFilterActivePill"/);
+    assert.match(dialogSrc, /data-testid="astrolabe-azimuth-readout"/);
     assert.match(svgSrc, /getOpticalBeamTransition\(reducedMotion\)/);
     assert.match(svgSrc, /computeMagneticOffset/);
+    assert.match(svgSrc, /computeAstrolabeDomeOptics/);
+    assert.match(svgSrc, /computeAlidadeAzimuthDeg/);
+    assert.match(svgSrc, /data-testid="astrolabe-chassis"/);
+    assert.match(svgSrc, /data-testid="astrolabe-bezel-ring"/);
+    assert.match(svgSrc, /data-testid="astrolabe-glass-dome"/);
+    assert.match(svgSrc, /data-testid="astrolabe-alidade"/);
     assert.doesNotMatch(svgSrc, /requestAnimationFrame/);
   });
 });

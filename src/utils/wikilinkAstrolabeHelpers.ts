@@ -123,6 +123,15 @@ export interface AstrolabeThemeTokens {
   /** Active selection / hover optical glow */
   selectionRing: string;
   flowShimmer: string;
+  /** Outer machined chassis edge stroke & cardinal fastener screws */
+  chassisOuter: string;
+  screwHead: string;
+  /** Recessed glass dome inner flange shadow & chromatic edge rim */
+  innerShadow: string;
+  causticRim: string;
+  /** Precision optical alidade sighting needle & pivot jewel */
+  alidadeStroke: string;
+  alidadeGlow: string;
 }
 
 export const ASTROLABE_SVG_SIZE = 440;
@@ -197,6 +206,12 @@ export const ASTROLABE_THEME_TOKENS: Record<
       labelBg: 'rgba(19, 19, 20, 0.82)',
       selectionRing: '#FFFFFF',
       flowShimmer: '#E8F1FF',
+      chassisOuter: 'rgba(227, 227, 227, 0.24)',
+      screwHead: '#383C46',
+      innerShadow: 'rgba(0, 0, 0, 0.58)',
+      causticRim: 'rgba(168, 199, 250, 0.24)',
+      alidadeStroke: 'rgba(168, 199, 250, 0.72)',
+      alidadeGlow: '#D3E3FD',
     },
     aurora: {
       bezelStart: '#23302C',
@@ -231,6 +246,12 @@ export const ASTROLABE_THEME_TOKENS: Record<
       labelBg: 'rgba(14, 25, 23, 0.84)',
       selectionRing: '#DCFAFF',
       flowShimmer: '#DCFAFF',
+      chassisOuter: 'rgba(225, 234, 230, 0.24)',
+      screwHead: '#2D3F39',
+      innerShadow: 'rgba(0, 0, 0, 0.58)',
+      causticRim: 'rgba(120, 217, 236, 0.24)',
+      alidadeStroke: 'rgba(120, 217, 236, 0.72)',
+      alidadeGlow: '#DCFAFF',
     },
     editorial: {
       bezelStart: '#332C24',
@@ -265,6 +286,12 @@ export const ASTROLABE_THEME_TOKENS: Record<
       labelBg: 'rgba(24, 20, 16, 0.85)',
       selectionRing: '#FFF4D2',
       flowShimmer: '#FFF4D2',
+      chassisOuter: 'rgba(234, 228, 220, 0.24)',
+      screwHead: '#43392E',
+      innerShadow: 'rgba(0, 0, 0, 0.58)',
+      causticRim: 'rgba(253, 214, 99, 0.22)',
+      alidadeStroke: 'rgba(253, 214, 99, 0.72)',
+      alidadeGlow: '#FFF4D2',
     },
     mono: {
       bezelStart: '#2A2B2E',
@@ -299,6 +326,12 @@ export const ASTROLABE_THEME_TOKENS: Record<
       labelBg: 'rgba(19, 20, 22, 0.85)',
       selectionRing: '#FFFFFF',
       flowShimmer: '#FFFFFF',
+      chassisOuter: 'rgba(235, 237, 240, 0.26)',
+      screwHead: '#383A40',
+      innerShadow: 'rgba(0, 0, 0, 0.60)',
+      causticRim: 'rgba(255, 255, 255, 0.20)',
+      alidadeStroke: 'rgba(230, 234, 240, 0.72)',
+      alidadeGlow: '#FFFFFF',
     },
   },
   light: {
@@ -335,6 +368,12 @@ export const ASTROLABE_THEME_TOKENS: Record<
       labelBg: 'rgba(255, 255, 255, 0.88)',
       selectionRing: '#0B57D0',
       flowShimmer: '#0B57D0',
+      chassisOuter: 'rgba(15, 23, 42, 0.22)',
+      screwHead: '#CBD5E1',
+      innerShadow: 'rgba(15, 23, 42, 0.18)',
+      causticRim: 'rgba(11, 87, 208, 0.18)',
+      alidadeStroke: 'rgba(11, 87, 208, 0.62)',
+      alidadeGlow: '#4B8BF5',
     },
     aurora: {
       bezelStart: '#AABAB5',
@@ -369,6 +408,12 @@ export const ASTROLABE_THEME_TOKENS: Record<
       labelBg: 'rgba(255, 255, 255, 0.88)',
       selectionRing: '#0F766E',
       flowShimmer: '#0F766E',
+      chassisOuter: 'rgba(26, 36, 33, 0.22)',
+      screwHead: '#C8DCD5',
+      innerShadow: 'rgba(15, 23, 42, 0.16)',
+      causticRim: 'rgba(15, 118, 110, 0.18)',
+      alidadeStroke: 'rgba(15, 118, 110, 0.62)',
+      alidadeGlow: '#14B8A6',
     },
     editorial: {
       bezelStart: '#C0B5A6',
@@ -403,6 +448,12 @@ export const ASTROLABE_THEME_TOKENS: Record<
       labelBg: 'rgba(255, 253, 249, 0.90)',
       selectionRing: '#9A3412',
       flowShimmer: '#B45309',
+      chassisOuter: 'rgba(41, 35, 30, 0.23)',
+      screwHead: '#DDD3C5',
+      innerShadow: 'rgba(41, 35, 30, 0.16)',
+      causticRim: 'rgba(180, 83, 9, 0.18)',
+      alidadeStroke: 'rgba(154, 52, 18, 0.62)',
+      alidadeGlow: '#D97706',
     },
     mono: {
       bezelStart: '#B2B6BC',
@@ -437,6 +488,12 @@ export const ASTROLABE_THEME_TOKENS: Record<
       labelBg: 'rgba(255, 255, 255, 0.90)',
       selectionRing: '#111827',
       flowShimmer: '#1F2937',
+      chassisOuter: 'rgba(31, 35, 40, 0.24)',
+      screwHead: '#CFD3DA',
+      innerShadow: 'rgba(15, 23, 42, 0.16)',
+      causticRim: 'rgba(31, 35, 40, 0.16)',
+      alidadeStroke: 'rgba(31, 41, 55, 0.62)',
+      alidadeGlow: '#4B5563',
     },
   },
 };
@@ -1055,4 +1112,56 @@ export function computeMagneticOffset(
     dx: Number(((vx / dist) * pull).toFixed(2)),
     dy: Number(((vy / dist) * pull).toFixed(2)),
   };
+}
+
+export interface AstrolabeDomeOptics {
+  /** Subtle Fresnel glass dome specular reflection shift in SVG units */
+  specularShiftX: number;
+  specularShiftY: number;
+  /** Subtle mechanical bezel counter-rotation parallax in degrees */
+  bezelParallaxDeg: number;
+}
+
+/**
+ * Computes pointer-reactive curved sapphire glass dome specular parallax and subtle
+ * vernier bezel micro-rotation for the Optical Wikilink Astrolabe.
+ * Returns exact zeroes when `reducedMotion` is true or pointer is outside the dial.
+ */
+export function computeAstrolabeDomeOptics(
+  pointerX: number | null,
+  pointerY: number | null,
+  svgSize: number,
+  reducedMotion: boolean
+): AstrolabeDomeOptics {
+  if (
+    reducedMotion ||
+    pointerX === null ||
+    pointerY === null ||
+    !Number.isFinite(svgSize) ||
+    svgSize <= 0
+  ) {
+    return { specularShiftX: 0, specularShiftY: 0, bezelParallaxDeg: 0 };
+  }
+  const half = svgSize / 2;
+  const nx = Math.max(-1, Math.min(1, (pointerX - half) / half));
+  const ny = Math.max(-1, Math.min(1, (pointerY - half) / half));
+  return {
+    specularShiftX: Number((nx * 10.5).toFixed(2)),
+    specularShiftY: Number((ny * 6.5).toFixed(2)),
+    bezelParallaxDeg: Number((nx * 2.4 - ny * 1.1).toFixed(2)),
+  };
+}
+
+/**
+ * Converts a neighbor AstrolabeNode's polar `angleRad` (where `-PI/2` is North / 0°)
+ * into a normalized `[0, 360)` compass azimuth angle in degrees for the optical alidade needle.
+ * Returns `null` when inspecting the focal center node or when no node is active.
+ */
+export function computeAlidadeAzimuthDeg(node: AstrolabeNode | null): number | null {
+  if (!node || node.hop === 0 || !Number.isFinite(node.angleRad)) {
+    return null;
+  }
+  const rawDeg = ((node.angleRad + Math.PI / 2) * 180) / Math.PI;
+  const normalized = ((rawDeg % 360) + 360) % 360;
+  return Number(normalized.toFixed(1));
 }
