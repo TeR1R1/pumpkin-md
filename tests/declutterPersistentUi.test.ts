@@ -56,10 +56,16 @@ describe('UI visibility, zero idle dimming, and configurable workspace invariant
     );
 
     const sidebarSrc = readSrc('src/components/ExplorerSidebar.tsx');
+    const panelContentSrc = readSrc('src/components/explorer/ExplorerPanelContent.tsx');
     assert.doesNotMatch(
       sidebarSrc,
       /group-hover\/sidebar:opacity-100/,
       'PinnedExplorerSidebar header actions should stay clearly visible without opacity-0 idle hiding'
+    );
+    assert.doesNotMatch(
+      panelContentSrc,
+      /group-hover\/sidebar:opacity-100/,
+      'ExplorerPanelContent header actions should stay clearly visible without opacity-0 idle hiding'
     );
   });
 

@@ -1,0 +1,341 @@
+import React, { useEffect } from 'react';
+import { createPortal } from 'react-dom';
+import { motion, AnimatePresence } from 'motion/react';
+import {
+  FolderOpen,
+  FileText,
+  FilePlus,
+  FolderPlus,
+  Trash2,
+  Edit3,
+  Copy,
+  RefreshCw,
+  Layers,
+  Download,
+} from 'lucide-react';
+import { FileNode } from '../../types/editor';
+import { GEMINI_HUB_PATH } from '../../constants/themes';
+import { getSurfaceClass } from '../../theme';
+import { Z_CLASS } from '../../constants/zIndex';
+import type { ExplorerSlice } from '../../hooks/useAppSlices';
+
+export interface ExplorerContextMenuState {
+  x: number;
+  y: number;
+  node: FileNode | null;
+}
+
+interface ExplorerContextMenuProps {
+  slice: ExplorerSlice;
+  activeRootPath: string;
+  ctxMenu: ExplorerContextMenuState | null;
+  onClose: () => void;
+}
+
+export const ExplorerContextMenu = React.memo(function ExplorerContextMenu({
+  slice,
+  activeRootPath,
+  ctxMenu,
+  onClose,
+}: ExplorerContextMenuProps) {
+  const {
+    tree,
+    expandedDirs,
+    setExpandedDirs,
+    darkMode,
+    setExplorerPopoverOpen,
+    explorerPinned,
+    setCreatingItem,
+    setRenamingItem,
+    uiPopoverTransition,
+    showToast,
+    openFile,
+    fetchTree,
+    copyToClipboard,
+    handleDeleteNode,
+    handleDuplicateFile,
+    setExpSplitView,
+    setSplitViewPath,
+    activeWorkspace,
+    exportWorkspaceZip,
+  } = slice;
+
+  useEffect(() => {
+    if (!ctxMenu) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('mousedown', onClose);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', onClose);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [ctxMenu, onClose]);
+
+  const expandOrCollapseAll = (expand: boolean) => {
+    const next: Record<string, boolean> = { [activeRootPath]: true };
+    if (expand) {
+      const walk = (nodes: FileNode[]) => {
+        for (const n of nodes) {
+          if (n.type === 'directory') {
+            next[n.path] = true;
+            if (n.children) walk(n.children);
+          }
+        }
+      };
+      walk(tree);
+    }
+    setExpandedDirs(next);
+  };
+
+  const node = ctxMenu?.node ?? null;
+  const isDir = node?.type === 'directory';
+  const isHubFile = activeWorkspace.supportsGeminiHub && node?.path === GEMINI_HUB_PATH;
+  const isRootHome = node?.path === activeRootPath;
+  const parentDir = node
+    ? isDir
+      ? node.path
+      : node.path.slice(0, node.path.lastIndexOf('/')) || activeRootPath
+    : activeRootPath;
+
+  const itemCls = `w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-xs transition-colors cursor-pointer ${
+    darkMode
+      ? 'text-[#E3E3E3] hover:bg-white/[0.08]'
+      : 'text-[#1F1F1F] hover:bg-black/[0.06]'
+  }`;
+
+  return createPortal(
+    <AnimatePresence>
+      {ctxMenu && (
+        <motion.div
+          key="explorer-ctx-menu"
+          initial={{ opacity: 0, scale: 0.95, y: -4 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={{ opacity: 0, scale: 0.95, y: -4 }}
+          transition={uiPopoverTransition}
+          onMouseDown={(e) => e.stopPropagation()}
+          onContextMenu={(e) => e.preventDefault()}
+          style={{ left: `${ctxMenu.x}px`, top: `${ctxMenu.y}px`, contain: 'layout paint' }}
+          className={`fixed ${Z_CLASS.portalContextMenu} w-52 p-1.5 rounded-2xl select-none ${getSurfaceClass('popover', darkMode)}`}
+        >
+          {node && (
+            <div className="px-2.5 pt-1 pb-1.5 mb-1.5 text-[11px] font-medium font-editorial-mono truncate text-[var(--text-muted)]">
+              {node.name}
+            </div>
+          )}
+
+          {node && !isDir && (
+            <>
+              <button
+                onClick={() => {
+                  openFile(node.path);
+                  if (!explorerPinned) setExplorerPopoverOpen(false);
+                  onClose();
+                }}
+                className={itemCls}
+              >
+                <span className="flex items-center gap-2">
+                  <FileText className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                  <span>打开文档</span>
+                </span>
+              </button>
+              {!isHubFile && (
+                <button
+                  onClick={() => {
+                    setSplitViewPath(node.path);
+                    setExpSplitView(true);
+                    onClose();
+                    showToast(`已在双栏对照打开 ${node.name}`);
+                  }}
+                  className={itemCls}
+                >
+                  <span className="flex items-center gap-2">
+                    <Layers className="w-3.5 h-3.5 text-[var(--accent-purple)]" />
+                    <span>在双栏对照中打开</span>
+                  </span>
+                </button>
+              )}
+              {!isHubFile && (
+                <button
+                  onClick={() => {
+                    handleDuplicateFile(node);
+                    onClose();
+                  }}
+                  className={itemCls}
+                >
+                  <span className="flex items-center gap-2">
+                    <Copy className="w-3.5 h-3.5 text-[var(--accent-success)]" />
+                    <span>创建文档副本</span>
+                  </span>
+                </button>
+              )}
+            </>
+          )}
+
+          {node && isDir && (
+            <button
+              onClick={() => {
+                setExpandedDirs((prev) => ({ ...prev, [node.path]: !prev[node.path] }));
+                onClose();
+              }}
+              className={itemCls}
+            >
+              <span className="flex items-center gap-2">
+                <FolderOpen className="w-3.5 h-3.5 text-[var(--accent-warning)]" />
+                <span>{expandedDirs[node.path] ? '折叠此目录' : '展开此目录'}</span>
+              </span>
+            </button>
+          )}
+
+          <button
+            onClick={() => {
+              setExpandedDirs((prev) => ({ ...prev, [parentDir]: true }));
+              setCreatingItem({
+                type: 'file',
+                parentPath: parentDir,
+                name: '',
+              });
+              onClose();
+            }}
+            className={itemCls}
+          >
+            <span className="flex items-center gap-2">
+              <FilePlus className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+              <span>{isDir ? '在此新建文档' : '在同级新建文档'}</span>
+            </span>
+          </button>
+
+          <button
+            onClick={() => {
+              setExpandedDirs((prev) => ({ ...prev, [parentDir]: true }));
+              setCreatingItem({
+                type: 'directory',
+                parentPath: parentDir,
+                name: '',
+              });
+              onClose();
+            }}
+            className={itemCls}
+          >
+            <span className="flex items-center gap-2">
+              <FolderPlus className="w-3.5 h-3.5 text-[var(--accent-warning)]" />
+              <span>{isDir ? '在此新建文件夹' : '在同级新建文件夹'}</span>
+            </span>
+          </button>
+
+          {node && (
+            <button
+              onClick={() => {
+                copyToClipboard(
+                  isDir
+                    ? node.path
+                    : `请读取并直接修改工作区文件 "${node.path}"：`,
+                  `ctx-${node.path}`,
+                  `已复制 ${node.name} 的路径指令`
+                );
+                onClose();
+              }}
+              className={itemCls}
+            >
+              <span className="flex items-center gap-2">
+                <Copy className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+                <span>{isDir ? '复制目录路径' : '复制文件引用指令'}</span>
+              </span>
+            </button>
+          )}
+
+          {node && isDir && (
+            <button
+              onClick={() => {
+                void exportWorkspaceZip(node.path);
+                onClose();
+              }}
+              className={itemCls}
+            >
+              <span className="flex items-center gap-2">
+                <Download className="w-3.5 h-3.5 text-[var(--accent-success)]" />
+                <span>{isRootHome ? '导出整个工作区 (.zip)' : '导出此目录 (.zip)'}</span>
+              </span>
+            </button>
+          )}
+
+          {!node && (
+            <>
+              <button
+                onClick={() => {
+                  fetchTree(false, activeWorkspace.kind === 'local-fs');
+                  showToast('已同步工作区目录');
+                  onClose();
+                }}
+                className={itemCls}
+              >
+                <span className="flex items-center gap-2">
+                  <RefreshCw className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+                  <span>刷新工作区目录</span>
+                </span>
+              </button>
+              <button
+                onClick={() => {
+                  expandOrCollapseAll(true);
+                  onClose();
+                }}
+                className={itemCls}
+              >
+                <span className="flex items-center gap-2">
+                  <FolderOpen className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+                  <span>全部展开子目录</span>
+                </span>
+              </button>
+              <button
+                onClick={() => {
+                  void exportWorkspaceZip();
+                  onClose();
+                }}
+                className={itemCls}
+              >
+                <span className="flex items-center gap-2">
+                  <Download className="w-3.5 h-3.5 text-[var(--accent-success)]" />
+                  <span>导出整个工作区 (.zip)</span>
+                </span>
+              </button>
+            </>
+          )}
+
+          {node && !isRootHome && !isHubFile && (
+            <div className="mt-2.5 space-y-0.5">
+              <div className="px-2.5 pb-0.5 text-[11px] font-medium text-[var(--text-muted)]">
+                管理
+              </div>
+              <button
+                onClick={() => {
+                  setRenamingItem({ oldPath: node.path, name: node.name });
+                  onClose();
+                }}
+                className={itemCls}
+              >
+                <span className="flex items-center gap-2">
+                  <Edit3 className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
+                  <span>重命名</span>
+                </span>
+              </button>
+              <button
+                onClick={(e) => {
+                  handleDeleteNode(node, e);
+                  onClose();
+                }}
+                className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-xs transition-colors cursor-pointer text-[var(--accent-danger)] hover:bg-[var(--accent-danger-soft)]"
+              >
+                <span className="flex items-center gap-2">
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>{isDir ? '删除文件夹' : '删除文档'}</span>
+                </span>
+              </button>
+            </div>
+          )}
+        </motion.div>
+      )}
+    </AnimatePresence>,
+    document.body
+  );
+});
