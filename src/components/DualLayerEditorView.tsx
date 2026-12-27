@@ -28,6 +28,235 @@ import type {
   DocLoadingSlice,
 } from '../hooks/useAppSlices';
 
+function collectFollowingElementSiblings(anchorEl: HTMLElement, stopAt: HTMLElement): HTMLElement[] {
+  const result: HTMLElement[] = [];
+  let cur: Node | null = anchorEl;
+  while (cur && cur !== stopAt) {
+    let sibling = cur.nextSibling;
+    while (sibling) {
+      if (sibling.nodeType === Node.ELEMENT_NODE) {
+        result.push(sibling as HTMLElement);
+      }
+      sibling = sibling.nextSibling;
+    }
+    cur = cur.parentNode;
+  }
+  return result;
+}
+
+function animateInlinePushTail(
+  lineDiv: HTMLElement | null,
+  shiftPx: number,
+  duration: number,
+  easing: string,
+  exactLineHeightPx: number,
+  wordWrap: boolean,
+  activeCleanupRef: React.MutableRefObject<(() => void) | null>
+): void {
+  activeCleanupRef.current?.();
+  activeCleanupRef.current = null;
+  if (!lineDiv) return;
+
+  const visualEl = lineDiv.querySelector<HTMLElement>('[data-line-visual="true"]');
+  if (!visualEl) return;
+  const anchorEl = visualEl.querySelector<HTMLElement>('[data-push-anchor="true"]');
+  if (!anchorEl) return;
+
+  const isSingleVisualLine = !wordWrap || lineDiv.offsetHeight < exactLineHeightPx * 1.45;
+  const tailEl = visualEl.querySelector<HTMLElement>('[data-push-tail="true"]');
+
+  if (isSingleVisualLine) {
+    const targets = collectFollowingElementSiblings(anchorEl, visualEl);
+    if (targets.length === 0 && tailEl) {
+      targets.push(tailEl);
+    }
+    if (targets.length === 0) return;
+
+    // Read phase: capture original inline display values
+    const origDisplays = targets.map((el) => el.style.display);
+
+    // Write phase: promote to inline-block and animate compositor translateX
+    let cleaned = false;
+    const anims: Animation[] = [];
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      for (let i = 0; i < targets.length; i++) {
+        targets[i].style.display = origDisplays[i];
+      }
+      if (activeCleanupRef.current === cleanup) {
+        activeCleanupRef.current = null;
+      }
+    };
+
+    for (let i = 0; i < targets.length; i++) {
+      const el = targets[i];
+      el.getAnimations?.().forEach((a) => a.cancel());
+      el.style.display = 'inline-block';
+      const anim = el.animate(
+        [{ transform: `translateX(${shiftPx}px)` }, { transform: 'translateX(0px)' }],
+        { duration, easing }
+      );
+      anims.push(anim);
+    }
+
+    if (anims.length > 0) {
+      anims[0].onfinish = cleanup;
+      anims[0].oncancel = cleanup;
+      activeCleanupRef.current = cleanup;
+    }
+    return;
+  }
+
+  // Multi-line soft-wrap: animate only the trailing fragment on the current visual line
+  const anchorRect = anchorEl.getBoundingClientRect();
+  const lineTopTolerance = Math.max(4, exactLineHeightPx * 0.45);
+
+  // Fast path: cursor is on the last visual line (tailEl does not wrap onto another row)
+  if (tailEl) {
+    const tailRects = tailEl.getClientRects();
+    if (tailRects.length === 1 && Math.abs(tailRects[0].top - anchorRect.top) <= lineTopTolerance) {
+      const followingEls = collectFollowingElementSiblings(anchorEl, visualEl);
+      const sameLineTargets: HTMLElement[] = [];
+      for (let i = 0; i < followingEls.length; i++) {
+        const el = followingEls[i];
+        const rects = el.getClientRects();
+        if (rects.length === 1 && Math.abs(rects[0].top - anchorRect.top) <= lineTopTolerance) {
+          sameLineTargets.push(el);
+        } else {
+          break;
+        }
+      }
+      if (sameLineTargets.length === 0) {
+        sameLineTargets.push(tailEl);
+      }
+
+      const origDisplays = sameLineTargets.map((el) => el.style.display);
+      let cleaned = false;
+      const cleanup = () => {
+        if (cleaned) return;
+        cleaned = true;
+        for (let i = 0; i < sameLineTargets.length; i++) {
+          sameLineTargets[i].style.display = origDisplays[i];
+        }
+        if (activeCleanupRef.current === cleanup) {
+          activeCleanupRef.current = null;
+        }
+      };
+
+      let primaryAnim: Animation | null = null;
+      for (let i = 0; i < sameLineTargets.length; i++) {
+        const el = sameLineTargets[i];
+        el.getAnimations?.().forEach((a) => a.cancel());
+        el.style.display = 'inline-block';
+        const anim = el.animate(
+          [{ transform: `translateX(${shiftPx}px)` }, { transform: 'translateX(0px)' }],
+          { duration, easing }
+        );
+        if (!primaryAnim) primaryAnim = anim;
+      }
+      if (primaryAnim) {
+        primaryAnim.onfinish = cleanup;
+        primaryAnim.oncancel = cleanup;
+        activeCleanupRef.current = cleanup;
+      }
+      return;
+    }
+  }
+
+  // Wrapped tail path: use Range binary search to locate the exact same-visual-line text slice
+  if (typeof document.createRange !== 'function' || typeof document.createTreeWalker !== 'function') {
+    return;
+  }
+  const walkerRoot = tailEl || visualEl;
+  const walker = document.createTreeWalker(walkerRoot, NodeFilter.SHOW_TEXT);
+  let firstTextNode: Text | null = null;
+  let currentNode = walker.nextNode();
+  while (currentNode) {
+    const textNode = currentNode as Text;
+    if (
+      textNode.nodeValue &&
+      textNode.nodeValue.length > 0 &&
+      (anchorEl.compareDocumentPosition(textNode) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+    ) {
+      firstTextNode = textNode;
+      break;
+    }
+    currentNode = walker.nextNode();
+  }
+  if (!firstTextNode || !firstTextNode.parentNode) return;
+
+  const origText = firstTextNode.nodeValue || '';
+  const textLen = origText.length;
+  const range = document.createRange();
+  let lo = 1;
+  let hi = textLen;
+  let sameLineEnd = 0;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    range.setStart(firstTextNode, 0);
+    range.setEnd(firstTextNode, mid);
+    const rects = range.getClientRects();
+    if (rects.length === 1 && Math.abs(rects[0].top - anchorRect.top) <= lineTopTolerance) {
+      sameLineEnd = mid;
+      lo = mid + 1;
+    } else if (
+      rects.length === 0 ||
+      (rects.length === 1 && rects[0].top < anchorRect.top - lineTopTolerance)
+    ) {
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  if (sameLineEnd <= 0) return;
+
+  // Keep React's original Text node in place under its parent; insert a transient inline-block span before it
+  const parent = firstTextNode.parentNode;
+  const transientSpan = document.createElement('span');
+  transientSpan.setAttribute('data-push-segment', 'true');
+  transientSpan.style.display = 'inline-block';
+  transientSpan.textContent = origText.slice(0, sameLineEnd);
+  firstTextNode.nodeValue = origText.slice(sameLineEnd);
+  parent.insertBefore(transientSpan, firstTextNode);
+
+  let cleaned = false;
+  let anim: Animation | null = null;
+  const unwrap = () => {
+    if (cleaned) return;
+    cleaned = true;
+    window.removeEventListener('beforeinput', unwrap, true);
+    window.removeEventListener('keydown', unwrap, true);
+    window.removeEventListener('pointerdown', unwrap, true);
+    if (anim) {
+      anim.onfinish = null;
+      anim.oncancel = null;
+      anim.cancel();
+    }
+    if (transientSpan.parentNode) {
+      transientSpan.parentNode.removeChild(transientSpan);
+    }
+    if (firstTextNode.isConnected) {
+      firstTextNode.nodeValue = origText;
+    }
+    if (activeCleanupRef.current === unwrap) {
+      activeCleanupRef.current = null;
+    }
+  };
+
+  window.addEventListener('beforeinput', unwrap, true);
+  window.addEventListener('keydown', unwrap, true);
+  window.addEventListener('pointerdown', unwrap, true);
+
+  anim = transientSpan.animate(
+    [{ transform: `translateX(${shiftPx}px)` }, { transform: 'translateX(0px)' }],
+    { duration, easing }
+  );
+  anim.onfinish = unwrap;
+  anim.oncancel = unwrap;
+  activeCleanupRef.current = unwrap;
+}
+
 
 export const DualLayerEditorView = React.memo(function DualLayerEditorView({
   slice,
@@ -97,6 +326,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     currentDoc,
     docLineIndex,
     bindProxyTextarea,
+    getLineDomElement,
     docLayoutHeights,
     activePalette,
     saveFileToDisk,
@@ -161,14 +391,31 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
         isGeminiHubMode ||
         currentDoc?.path !== mountedDocPathRef.current)
   );
-  const prevLineHeightsRef = useRef<{ path: string; heights: Map<number, number> }>({
+  const prevLineHeightsRef = useRef<{
+    path: string;
+    layoutKey: string;
+    heights: Map<number, number>;
+  }>({
     path: '',
+    layoutKey: '',
     heights: new Map(),
   });
   const prevFocusRangeRef = useRef<{ startIdx: number; endIdx: number }>({
     startIdx: Math.max(0, Math.min(cursorLine, selectionRange.startLine) - 1),
     endIdx: Math.max(0, Math.max(cursorLine, selectionRange.endLine) - 1),
   });
+  const viewportLineRangeRef = useRef(viewportLineRange);
+  viewportLineRangeRef.current = viewportLineRange;
+  const totalLinesCountRef = useRef(docLineIndex.lines.length);
+  totalLinesCountRef.current = docLineIndex.lines.length;
+  const activeInlinePushCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    return () => {
+      activeInlinePushCleanupRef.current?.();
+      activeInlinePushCleanupRef.current = null;
+    };
+  }, []);
 
   // Restore per-document scroll position on document switch, mode toggle, or initial load
   useLayoutEffect(() => {
@@ -241,66 +488,180 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
       updateCursorAndSelectionMetrics(textareaRef.current, true, true);
     }
 
-    // 2. Smooth multi-row wrap/unwrap height transition when Markdown syntax unfolds or collapses
-    // Whenever a line's rendered height changes (e.g., entering/leaving a long line whose raw syntax causes it to wrap onto a new row),
-    // measure its final natural height with inline token transitions snapped, then smoothly animate the line container height!
+    // 2. Line-level targeted measurement & FLIP compositor wrap/unwrap height transition
+    // Only snap-measure candidate affected lines (prevFocus, curFocus, and lastPushActionRef lines) via O(1) getLineDomElement,
+    // separating batch DOM writes from batch offsetHeight reads so we never trigger whole-tree style invalidation.
     const docPath = currentDoc?.path || '';
+    const layoutKey = `${wordWrap ? 1 : 0}|${fontSize}|${lineHeight}|${zenWidth}|${fontClass}|${exactLineHeightPx}`;
+    const recentAction = lastPushActionRef.current;
+    const isRecentAction = Boolean(recentAction && performance.now() - recentAction.timestamp < 180);
+    const isVerticalPushFrame = Boolean(
+      isRecentAction &&
+        recentAction &&
+        (recentAction.type === 'vertical-lines' || recentAction.type === 'swap-lines')
+    );
+
     if (preEl && wordWrap && typeof Element.prototype.animate === 'function') {
       const prevRecord = prevLineHeightsRef.current;
-      const isSameDoc = prevRecord.path === docPath;
-      const nextHeights = new Map<number, number>();
-      const morphTargets: { div: HTMLElement; oldH: number; newH: number }[] = [];
+      const isSameBaseline = prevRecord.path === docPath && prevRecord.layoutKey === layoutKey;
+      if (!isSameBaseline || isVerticalPushFrame) {
+        prevLineHeightsRef.current = {
+          path: docPath,
+          layoutKey,
+          heights: new Map(),
+        };
+      }
+      const heightsMap = prevLineHeightsRef.current.heights;
 
-      preEl.setAttribute('data-snap-measure', 'true');
-      const allLineDivs = preEl.querySelectorAll<HTMLElement>('[data-line-idx]');
-      allLineDivs.forEach((div) => {
-        const idx = Number(div.getAttribute('data-line-idx'));
-        const h = div.offsetHeight;
-        nextHeights.set(idx, h);
-        if (isSameDoc) {
-          const oldH = prevRecord.heights.get(idx);
-          if (oldH !== undefined && Math.abs(h - oldH) >= Math.round(exactLineHeightPx * 0.45)) {
-            morphTargets.push({ div, oldH, newH: h });
-          }
+      const candidateIndices = new Set<number>();
+      const addIndexRange = (start: number, end: number) => {
+        const s = Math.max(0, start);
+        const e = Math.max(s, end);
+        if (e - s <= 40) {
+          for (let idx = s; idx <= e; idx++) candidateIndices.add(idx);
+        } else {
+          candidateIndices.add(s);
+          candidateIndices.add(e);
+        }
+      };
+      addIndexRange(prevFocus.startIdx, prevFocus.endIdx);
+      addIndexRange(curFocusStartIdx, curFocusEndIdx);
+      if (isRecentAction && recentAction) {
+        addIndexRange(recentAction.lineIdx, recentAction.endLineIdx ?? recentAction.lineIdx);
+        if (recentAction.inlineMergedPx && recentAction.lineIdx > 0) {
+          candidateIndices.add(recentAction.lineIdx - 1);
+        }
+      }
+
+      const candidateEls: { idx: number; div: HTMLElement }[] = [];
+      candidateIndices.forEach((idx) => {
+        const div = getLineDomElement(preEl, idx);
+        if (div) {
+          candidateEls.push({ idx, div });
         }
       });
-      preEl.removeAttribute('data-snap-measure');
-      prevLineHeightsRef.current = { path: docPath, heights: nextHeights };
 
-      // Re-measure caret after snapping token widths so the caret lands on the exact final wrapped row immediately!
+      // Batch write data-snap-measure on candidate lines only (hits .editor-sync-layer [data-snap-measure="true"] *)
+      for (let i = 0; i < candidateEls.length; i++) {
+        candidateEls[i].div.setAttribute('data-snap-measure', 'true');
+      }
+
+      // Batch read offsetHeight on candidate lines
+      const measuredHeights = new Array<number>(candidateEls.length);
+      for (let i = 0; i < candidateEls.length; i++) {
+        measuredHeights[i] = candidateEls[i].div.offsetHeight;
+      }
+
+      // Batch remove data-snap-measure
+      for (let i = 0; i < candidateEls.length; i++) {
+        candidateEls[i].div.removeAttribute('data-snap-measure');
+      }
+
+      const morphTargets: { idx: number; div: HTMLElement; oldH: number; newH: number; deltaH: number }[] = [];
+      for (let i = 0; i < candidateEls.length; i++) {
+        const { idx, div } = candidateEls[i];
+        const h = measuredHeights[i];
+        if (isSameBaseline && !isVerticalPushFrame) {
+          const oldH = heightsMap.get(idx);
+          if (oldH !== undefined && Math.abs(h - oldH) >= Math.round(exactLineHeightPx * 0.45)) {
+            morphTargets.push({ idx, div, oldH, newH: h, deltaH: h - oldH });
+          }
+        }
+        heightsMap.set(idx, h);
+      }
+
+      // Re-measure caret only when a line's wrapped height actually changed
       if (morphTargets.length > 0 && textareaRef.current && editorFocused) {
         updateCursorAndSelectionMetrics(textareaRef.current, false, true);
       }
 
-      const recentAction = lastPushActionRef.current;
-      const isVerticalPushFrame = Boolean(
-        recentAction &&
-          (recentAction.type === 'vertical-lines' || recentAction.type === 'swap-lines') &&
-          performance.now() - recentAction.timestamp < 180
-      );
-
+      // FLIP compositor wrap transition: keep [data-line-strut="true"] and <div data-line-idx> at natural height,
+      // animate below visible lines' [data-line-motion="true"] via translateY(-cumDeltaH -> 0) and expanding lines via clip-path.
       if (!reducedMotion && morphTargets.length > 0 && morphTargets.length <= 6 && !isVerticalPushFrame) {
+        morphTargets.sort((a, b) => a.idx - b.idx);
         const morphDur = Math.max(110, Math.min(240, Math.round(160 * animDurationScale)));
         const morphEasing = 'cubic-bezier(0.22, 1, 0.36, 1)';
-        morphTargets.forEach(({ div, oldH, newH }) => {
-          div.getAnimations?.().forEach((a) => a.cancel());
-          div.setAttribute('data-line-wrap-morph', 'true');
-          const anim = div.animate(
-            [
-              { height: `${oldH}px`, overflowX: 'visible', overflowY: 'clip' },
-              { height: `${newH}px`, overflowX: 'visible', overflowY: 'clip' },
-            ],
-            { duration: morphDur, easing: morphEasing }
-          );
-          const cleanup = () => {
-            div.removeAttribute('data-line-wrap-morph');
-          };
-          anim.onfinish = cleanup;
-          anim.oncancel = cleanup;
-        });
+        const morphMap = new Map<number, (typeof morphTargets)[number]>();
+        for (let i = 0; i < morphTargets.length; i++) {
+          morphMap.set(morphTargets[i].idx, morphTargets[i]);
+        }
+
+        const firstIdx = morphTargets[0].idx;
+        const lastMorphIdx = morphTargets[morphTargets.length - 1].idx;
+        const totalLines = Math.max(0, totalLinesCountRef.current - 1);
+        const lastVisibleIdx = Math.min(
+          totalLines,
+          Math.max(viewportLineRangeRef.current.end + 8, lastMorphIdx + 45)
+        );
+
+        // Read phase: compute prefix-sum deltaH and locate [data-line-motion="true"] via O(1) getLineDomElement
+        const flipTasks: {
+          div: HTMLElement;
+          motionLayer: HTMLElement;
+          shiftY: number;
+          clipBottom: number;
+          isMorphLine: boolean;
+        }[] = [];
+        let cumDeltaH = 0;
+        for (let idx = firstIdx; idx <= lastVisibleIdx; idx++) {
+          const morph = morphMap.get(idx);
+          const shiftBefore = cumDeltaH;
+          const deltaH = morph ? morph.deltaH : 0;
+          if (shiftBefore !== 0 || deltaH > 0) {
+            const div = morph ? morph.div : getLineDomElement(preEl, idx);
+            if (div) {
+              const motionLayer =
+                div.querySelector<HTMLElement>('[data-line-motion="true"]') ||
+                div.querySelector<HTMLElement>('[data-line-visual="true"]');
+              if (motionLayer) {
+                flipTasks.push({
+                  div,
+                  motionLayer,
+                  shiftY: -shiftBefore,
+                  clipBottom: Math.max(0, deltaH),
+                  isMorphLine: Boolean(morph),
+                });
+              }
+            }
+          }
+          cumDeltaH += deltaH;
+        }
+
+        // Write phase: run compositor-only translateY & clipPath WAAPI animations
+        for (let i = 0; i < flipTasks.length; i++) {
+          const task = flipTasks[i];
+          task.motionLayer.getAnimations?.().forEach((a) => a.cancel());
+          if (task.isMorphLine) {
+            task.div.setAttribute('data-line-wrap-morph', 'true');
+          }
+          const fromFrame: Keyframe = { overflowX: 'visible' };
+          const toFrame: Keyframe = { overflowX: 'visible' };
+          if (task.shiftY !== 0) {
+            fromFrame.transform = `translateY(${task.shiftY}px)`;
+            toFrame.transform = 'translateY(0px)';
+          }
+          if (task.clipBottom > 0) {
+            fromFrame.clipPath = `inset(0 -120px ${task.clipBottom}px -120px)`;
+            toFrame.clipPath = 'inset(0 -120px 0px -120px)';
+          }
+          const anim = task.motionLayer.animate([fromFrame, toFrame], {
+            duration: morphDur,
+            easing: morphEasing,
+          });
+          if (task.isMorphLine) {
+            const cleanup = () => {
+              task.div.removeAttribute('data-line-wrap-morph');
+            };
+            anim.onfinish = cleanup;
+            anim.oncancel = cleanup;
+          }
+        }
       }
-    } else if (docPath !== prevLineHeightsRef.current.path) {
-      prevLineHeightsRef.current = { path: docPath, heights: new Map() };
+    } else if (
+      docPath !== prevLineHeightsRef.current.path ||
+      layoutKey !== prevLineHeightsRef.current.layoutKey
+    ) {
+      prevLineHeightsRef.current = { path: docPath, layoutKey, heights: new Map() };
     }
 
     // 3. Execute universal text movement animation when enabled (respecting reducedMotion)
@@ -341,74 +702,63 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
       const linesAdded = action.linesAdded || 1;
       const absLines = Math.min(8, Math.abs(linesAdded));
       const magY = Math.max(10, Math.round(exactLineHeightPx * absLines * scaleMult));
-      const lineDivs = preEl.querySelectorAll<HTMLElement>('[data-line-idx]');
 
-      if (expTypewriterScroll) {
-        // In Typewriter Scroll Mode, the viewport scrolls down by +magY synchronously so lines BELOW the cursor
-        // remain 100% visually stationary on screen, while lines ABOVE the cursor smoothly glide upward!
-        const upperStartY = linesAdded > 0 ? magY : -magY;
-        lineDivs.forEach((div) => {
-          const idx = Number(div.getAttribute('data-line-idx'));
-          if (idx < action.lineIdx && idx >= Math.max(0, action.lineIdx - 55)) {
-            if (div.querySelector('.md-table-cell-align')) return;
-            markShiftedNoMorph(div, idx);
-            // Animate [data-line-motion="true"] (wrapping backdrops + heading controls + [data-line-visual="true"])
-            // while keeping [data-line-strut="true"] and <div data-line-idx> 100% untransformed!
-            const motionLayer =
-              div.querySelector<HTMLElement>('[data-line-motion="true"]') ||
-              div.querySelector<HTMLElement>('[data-line-visual="true"]');
-            if (motionLayer) {
-              motionLayer.getAnimations?.().forEach((a) => a.cancel());
-              motionLayer.animate(
-                [
-                  { transform: `translateY(${upperStartY}px)` },
-                  { transform: 'translateY(0px)' },
-                ],
-                { duration: dur, easing }
-              );
-            }
-          }
-        });
-      } else {
-        // Standard Mode: lines above stay fixed, and lines at/below the split glide down (or up on merge)
-        const startY = linesAdded > 0 ? -magY : magY;
-        lineDivs.forEach((div) => {
-          const idx = Number(div.getAttribute('data-line-idx'));
-          if (idx >= action.lineIdx && idx <= action.lineIdx + 60) {
-            if (div.querySelector('.md-table-cell-align')) return;
-            markShiftedNoMorph(div, idx);
-            // Animate [data-line-motion="true"] (wrapping backdrops + heading controls + [data-line-visual="true"])
-            // while keeping [data-line-strut="true"] and <div data-line-idx> 100% untransformed!
-            const motionLayer =
-              div.querySelector<HTMLElement>('[data-line-motion="true"]') ||
-              div.querySelector<HTMLElement>('[data-line-visual="true"]');
-            if (motionLayer) {
-              motionLayer.getAnimations?.().forEach((a) => a.cancel());
-              motionLayer.animate(
-                [
-                  { transform: `translateY(${startY}px)` },
-                  { transform: 'translateY(0px)' },
-                ],
-                { duration: dur, easing }
-              );
-            }
-          }
-        });
+      const rangeStart = expTypewriterScroll
+        ? Math.max(0, action.lineIdx - 55)
+        : Math.max(0, action.lineIdx);
+      const rangeEnd = expTypewriterScroll
+        ? action.lineIdx - 1
+        : action.lineIdx + 60;
+      const startY = expTypewriterScroll
+        ? linesAdded > 0
+          ? magY
+          : -magY
+        : linesAdded > 0
+        ? -magY
+        : magY;
+
+      // Read phase: O(1) per-line lookup via getLineDomElement, skipping table cells
+      const verticalTargets: { div: HTMLElement; idx: number; motionLayer: HTMLElement }[] = [];
+      for (let idx = rangeStart; idx <= rangeEnd; idx++) {
+        const div = getLineDomElement(preEl, idx);
+        if (!div || div.querySelector('.md-table-cell-align')) continue;
+        // Animate [data-line-motion="true"] (wrapping backdrops + heading controls + [data-line-visual="true"])
+        // while keeping [data-line-strut="true"] and <div data-line-idx> 100% untransformed!
+        const motionLayer =
+          div.querySelector<HTMLElement>('[data-line-motion="true"]') ||
+          div.querySelector<HTMLElement>('[data-line-visual="true"]');
+        if (motionLayer) {
+          verticalTargets.push({ div, idx, motionLayer });
+        }
       }
 
-      // If Backspace at start of line merged trailing text onto the previous line, also glide the merged text in
-      if (action.inlineMergedPx && pushAnimDelete && action.lineIdx > 0) {
-        const mergedAnchor = preEl.querySelector<HTMLElement>(
-          `[data-line-idx="${action.lineIdx - 1}"] [data-line-visual="true"] [data-push-anchor="true"]`
+      // Write phase: suppress morph on shifted lines and start compositor translateY WAAPI
+      for (let i = 0; i < verticalTargets.length; i++) {
+        const { div, idx, motionLayer } = verticalTargets[i];
+        markShiftedNoMorph(div, idx);
+        motionLayer.getAnimations?.().forEach((a) => a.cancel());
+        motionLayer.animate(
+          [
+            { transform: `translateY(${startY}px)` },
+            { transform: 'translateY(0px)' },
+          ],
+          { duration: dur, easing }
         );
-        if (mergedAnchor) {
-          mergedAnchor.getAnimations?.().forEach((a) => a.cancel());
-          const mergeShift = Math.max(4, Math.round(action.inlineMergedPx * scaleMult));
-          mergedAnchor.animate(
-            [{ marginLeft: `${mergeShift}px` }, { marginLeft: '0px' }],
-            { duration: Math.round(dur * 0.9), easing }
-          );
-        }
+      }
+
+      // If Backspace at start of line merged trailing text onto the previous line, glide the merged text in via compositor translateX
+      if (action.inlineMergedPx && pushAnimDelete && action.lineIdx > 0) {
+        const mergedLineDiv = getLineDomElement(preEl, action.lineIdx - 1);
+        const mergeShift = Math.max(4, Math.round(action.inlineMergedPx * scaleMult));
+        animateInlinePushTail(
+          mergedLineDiv,
+          mergeShift,
+          Math.round(dur * 0.9),
+          easing,
+          exactLineHeightPx,
+          wordWrap,
+          activeInlinePushCleanupRef
+        );
       }
     } else if (action.type === 'swap-lines') {
       const direction = action.direction === 'up' ? 'up' : 'down';
@@ -424,35 +774,46 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
       const neighborStartY = direction === 'up' ? -neighborStepY : neighborStepY;
       const neighborIdx = direction === 'up' ? blockEnd + 1 : blockStart - 1;
 
-      const animateSwapLine = (idx: number, startY: number) => {
+      // Read phase: collect swap targets via O(1) getLineDomElement
+      const swapTargets: { div: HTMLElement; idx: number; motionLayer: HTMLElement; startY: number }[] = [];
+      const collectSwapLine = (idx: number, startY: number) => {
         if (idx < 0) return;
-        const div = preEl.querySelector<HTMLElement>(`[data-line-idx="${idx}"]`);
+        const div = getLineDomElement(preEl, idx);
         if (!div || div.querySelector('.md-table-cell-align')) return;
-        markShiftedNoMorph(div, idx);
         const motionLayer =
           div.querySelector<HTMLElement>('[data-line-motion="true"]') ||
           div.querySelector<HTMLElement>('[data-line-visual="true"]');
         if (motionLayer) {
-          motionLayer.getAnimations?.().forEach((a) => a.cancel());
-          motionLayer.animate(
-            [
-              { transform: `translateY(${startY}px)` },
-              { transform: 'translateY(0px)' },
-            ],
-            { duration: dur, easing }
-          );
+          swapTargets.push({ div, idx, motionLayer, startY });
         }
       };
 
       for (let l = blockStart; l <= blockEnd; l++) {
-        animateSwapLine(l, blockStartY);
+        collectSwapLine(l, blockStartY);
       }
-      animateSwapLine(neighborIdx, neighborStartY);
+      collectSwapLine(neighborIdx, neighborStartY);
+
+      // Write phase
+      for (let i = 0; i < swapTargets.length; i++) {
+        const { div, idx, motionLayer, startY } = swapTargets[i];
+        markShiftedNoMorph(div, idx);
+        motionLayer.getAnimations?.().forEach((a) => a.cancel());
+        motionLayer.animate(
+          [
+            { transform: `translateY(${startY}px)` },
+            { transform: 'translateY(0px)' },
+          ],
+          { duration: dur, easing }
+        );
+      }
     } else if (action.type === 'tab-lines') {
       const endLine = action.endLineIdx ?? action.lineIdx;
       const dx = Math.round((action.deltaCols ?? 2) * (fontSize * 0.55) * scaleMult);
+
+      // Read phase: resolve indent targets via O(1) getLineDomElement
+      const tabTargets: HTMLElement[] = [];
       for (let l = action.lineIdx; l <= endLine; l++) {
-        const lineDiv = preEl.querySelector<HTMLElement>(`[data-line-idx="${l}"]`);
+        const lineDiv = getLineDomElement(preEl, l);
         if (!lineDiv) continue;
         // For blockquote/callout lines, QuoteLineBackdrop shifts horizontally with quoteIndentCols,
         // so animate [data-line-motion="true"] to move backdrop + text in lockstep;
@@ -463,32 +824,38 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
             lineDiv.querySelector<HTMLElement>('[data-line-visual="true"]')
           : lineDiv.querySelector<HTMLElement>('[data-line-visual="true"]');
         if (tabTarget) {
-          tabTarget.getAnimations?.().forEach((a) => a.cancel());
-          tabTarget.animate(
-            [
-              { transform: `translateX(${-dx}px)` },
-              { transform: 'translateX(0px)' },
-            ],
-            { duration: dur, easing }
-          );
+          tabTargets.push(tabTarget);
         }
       }
-    } else if (action.type === 'inline') {
-      const pushAnchor = preEl.querySelector<HTMLElement>(
-        `[data-line-idx="${action.lineIdx}"] [data-line-visual="true"] [data-push-anchor="true"]`
-      );
-      if (pushAnchor) {
-        pushAnchor.getAnimations?.().forEach((a) => a.cancel());
-        const rawDelta = action.deltaPx ?? -Math.max(4, Math.round(fontSize * 0.36));
-        const shiftPx =
-          rawDelta < 0
-            ? Math.min(-3, Math.round(rawDelta * scaleMult))
-            : Math.max(3, Math.round(rawDelta * scaleMult));
-        pushAnchor.animate(
-          [{ marginLeft: `${shiftPx}px` }, { marginLeft: '0px' }],
-          { duration: Math.round(dur * 0.85), easing }
+
+      // Write phase
+      for (let i = 0; i < tabTargets.length; i++) {
+        const tabTarget = tabTargets[i];
+        tabTarget.getAnimations?.().forEach((a) => a.cancel());
+        tabTarget.animate(
+          [
+            { transform: `translateX(${-dx}px)` },
+            { transform: 'translateX(0px)' },
+          ],
+          { duration: dur, easing }
         );
       }
+    } else if (action.type === 'inline') {
+      const inlineLineDiv = getLineDomElement(preEl, action.lineIdx);
+      const rawDelta = action.deltaPx ?? -Math.max(4, Math.round(fontSize * 0.36));
+      const shiftPx =
+        rawDelta < 0
+          ? Math.min(-3, Math.round(rawDelta * scaleMult))
+          : Math.max(3, Math.round(rawDelta * scaleMult));
+      animateInlinePushTail(
+        inlineLineDiv,
+        shiftPx,
+        Math.round(dur * 0.85),
+        easing,
+        exactLineHeightPx,
+        wordWrap,
+        activeInlinePushCleanupRef
+      );
     }
 
     if (noMorphDivs.length > 0) {
@@ -514,6 +881,9 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     editorFocused,
     liveMarkdown,
     wordWrap,
+    lineHeight,
+    zenWidth,
+    fontClass,
     isExitingView,
     reducedMotion,
     expTypewriterScroll,
@@ -531,6 +901,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     highlightPreRef,
     lastPushActionRef,
     pendingTypingCaretSyncRef,
+    getLineDomElement,
     updateCursorAndSelectionMetrics,
   ]);
 

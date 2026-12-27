@@ -134,9 +134,6 @@
 .editor-sync-layer [data-line-wrap-morph="true"] *,
 .editor-sync-layer [data-line-wrap-morph="true"] *::before,
 .editor-sync-layer [data-line-wrap-morph="true"] *::after,
-.editor-sync-layer[data-snap-measure="true"] *,
-.editor-sync-layer[data-snap-measure="true"] *::before,
-.editor-sync-layer[data-snap-measure="true"] *::after,
 .editor-sync-layer [data-snap-measure="true"] *,
 .editor-sync-layer [data-snap-measure="true"] *::before,
 .editor-sync-layer [data-snap-measure="true"] *::after {
@@ -704,8 +701,6 @@
 .editor-custom-caret.is-smooth {
   transition:
     transform 72ms cubic-bezier(0.22, 1, 0.36, 1),
-    width 72ms cubic-bezier(0.22, 1, 0.36, 1),
-    height 72ms cubic-bezier(0.22, 1, 0.36, 1),
     opacity 72ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -713,8 +708,6 @@
 .editor-custom-caret.is-smooth.is-far-jump {
   transition:
     transform 28ms cubic-bezier(0.2, 0, 0, 1),
-    width 28ms cubic-bezier(0.2, 0, 0, 1),
-    height 28ms cubic-bezier(0.2, 0, 0, 1),
     opacity 28ms ease-out;
 }
 

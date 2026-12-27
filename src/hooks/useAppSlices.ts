@@ -48,6 +48,9 @@ export function useAppSlices(domains: AppDomainBundle) {
       bindProxyTextarea: (
         ...args: Parameters<EditorStateAndPrefs['bindProxyTextarea']>
       ) => latestRef.current.editorState.bindProxyTextarea(...args),
+      getLineDomElement: (
+        ...args: Parameters<EditorStateAndPrefs['getLineDomElement']>
+      ) => latestRef.current.editorState.getLineDomElement(...args),
       saveFileToDisk: (
         ...args: Parameters<WorkspaceSyncState['saveFileToDisk']>
       ) => latestRef.current.workspaceSync.saveFileToDisk(...args),
@@ -325,6 +328,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       currentDoc: editorState.currentDoc,
       docLineIndex: editorState.docLineIndex,
       bindProxyTextarea: actions.bindProxyTextarea,
+      getLineDomElement: actions.getLineDomElement,
       docLayoutHeights: editorState.docLayoutHeights,
       activePalette: editorState.activePalette,
       saveFileToDisk: actions.saveFileToDisk,
