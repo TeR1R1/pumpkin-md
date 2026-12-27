@@ -19,7 +19,7 @@ import {
   CredentialStorageMode,
   WEBDAV_PRESETS,
   WebDavPresetId,
-} from '../../services/cloudSync';
+} from '../../services/cloudSync/types';
 import { MacSwitch } from '../../utils/markdownRenderer';
 import { SegmentedControl, SegmentedOption } from './SegmentedControl';
 import {

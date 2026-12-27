@@ -311,9 +311,9 @@ describe('Static audit closure: zero hardcoded scrims, zero split transition-all
       );
     }
 
-    const editorViewSrc = readSource('src/components/DualLayerEditorView.tsx');
-    assert.doesNotMatch(editorViewSrc, /transition-all\s+duration-150/);
-    assert.match(editorViewSrc, /transition-\[height,background-color\]\s+duration-150/);
+    const splitSidebarSrc = readSource('src/components/SplitReferenceSidebar.tsx');
+    assert.doesNotMatch(splitSidebarSrc, /transition-all\s+duration-150/);
+    assert.match(splitSidebarSrc, /transition-\[height,background-color\]\s+duration-150/);
 
     const primitivesSrc = readSource('src/components/MotionPrimitives.tsx');
     assert.match(primitivesSrc, /const \{ uiFastSwapTransition, reducedMotion \} = useMotionConfig\(\);/);

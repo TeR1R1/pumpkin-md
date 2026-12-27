@@ -8,7 +8,9 @@ import {
   computePreviewPopoverPosition,
   type PopoverAnchorRect,
 } from '../utils/wikilinkPreviewHelpers';
-import type { FootnoteDefinition } from '../utils/frontmatterAndFootnoteHelpers';
+import type { FootnoteDefinition, FootnotesIndex } from '../utils/frontmatterAndFootnoteHelpers';
+import type { SemanticPalette } from '../types/editor';
+import { renderRichInlineTokens } from '../utils/readableMarkdownRenderer';
 
 export interface FootnotePreviewCardState {
   id: string;
@@ -22,6 +24,11 @@ export interface FootnotePreviewCardProps {
   state: FootnotePreviewCardState | null;
   darkMode: boolean;
   renderContent?: (content: string, id: string) => React.ReactNode;
+  activePalette?: SemanticPalette;
+  docPath?: string;
+  footnotesIndex?: FootnotesIndex;
+  onTagClick?: (tag: string) => void;
+  onWikilinkClick?: (target: string) => void;
   onMouseEnter: () => void;
   onMouseLeave: () => void;
   onJumpToDefinition: (id: string) => void;
@@ -35,6 +42,11 @@ export const FootnotePreviewCard = React.memo(function FootnotePreviewCard({
   state,
   darkMode,
   renderContent,
+  activePalette,
+  docPath,
+  footnotesIndex,
+  onTagClick,
+  onWikilinkClick,
   onMouseEnter,
   onMouseLeave,
   onJumpToDefinition,
@@ -139,6 +151,20 @@ export const FootnotePreviewCard = React.memo(function FootnotePreviewCard({
                 <div className="text-[13px] leading-[1.65] text-[var(--text-secondary)] break-words max-h-[200px] overflow-y-auto">
                   {renderContent
                     ? renderContent(state.definition.content, state.id)
+                    : activePalette
+                    ? renderRichInlineTokens(
+                        state.definition.content,
+                        activePalette,
+                        `fn-pop-${state.id}`,
+                        true,
+                        {
+                          darkMode,
+                          docPath,
+                          footnotesIndex,
+                          onTagClick,
+                          onWikilinkClick,
+                        }
+                      )
                     : state.definition.content}
                 </div>
               ) : (

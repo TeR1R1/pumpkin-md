@@ -4,10 +4,21 @@ import type { FileNode } from '../types/editor';
 import { migrateDocCachePath, removeDocCacheTree } from '../utils/docCache';
 import {
   WorkspaceProviderError,
-  importExternalFilesToWorkspace,
   readWorkspaceJson,
   writeWorkspaceJson,
 } from '../workspace';
+
+let externalImportPromise: Promise<typeof import('../workspace/externalImport')> | null = null;
+
+function loadExternalImport() {
+  if (!externalImportPromise) {
+    externalImportPromise = import('../workspace/externalImport').catch((err) => {
+      externalImportPromise = null;
+      throw err;
+    });
+  }
+  return externalImportPromise;
+}
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
 import type { WorkspaceSyncState } from './useWorkspaceSync';
 
@@ -293,6 +304,7 @@ export function useFileTreeOperations({
     const provider = workspaceProviderRef.current;
     const effectiveTarget = targetDirPath || activeWorkspaceRootPath;
     try {
+      const { importExternalFilesToWorkspace } = await loadExternalImport();
       const summary = await importExternalFilesToWorkspace(provider, files, effectiveTarget);
       const totalImported = summary.importedTextCount + summary.importedImageCount;
 

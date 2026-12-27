@@ -11,7 +11,7 @@ import {
 import type {
   SyncConflictItem,
   SyncConflictResolution,
-} from '../services/cloudSync';
+} from '../services/cloudSync/types';
 import { getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
 import { useMotionConfig } from '../contexts/MotionConfigContext';

@@ -29,7 +29,7 @@ import {
   renameVirtualWorkspaceEntries,
   saveVirtualWorkspaceRecord,
 } from './workspaceStorage';
-import { buildWorkspaceZipBlob } from './zipExport';
+import { loadZipExport } from './zipExportLoader';
 
 export async function createVirtualWorkspaceFromFileList(
   fileList: FileList | File[]
@@ -468,6 +468,7 @@ export class LocalIdbWorkspaceProvider implements WorkspaceProvider {
   }
 
   async exportArchive(targetPath?: string): Promise<{ blob: Blob; filename: string }> {
+    const { buildWorkspaceZipBlob } = await loadZipExport();
     const { blob, filename } = await buildWorkspaceZipBlob(this, targetPath);
     return { blob, filename };
   }

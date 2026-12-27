@@ -17,28 +17,30 @@ import {
 } from '../workspace/types';
 import type { FlushDirtyResult } from './useWorkspaceSync';
 import {
-  clearCloudSecrets,
-  CloudSyncConfig,
-  CloudSyncSecrets,
-  ConnectionTestResult,
-  createRemoteStorageProvider,
   DEFAULT_CLOUD_SYNC_CONFIG,
-  loadCloudSecrets,
+  toRelativePath,
+  WORKSPACE_HOME_PREFIX,
+  type CloudSyncConfig,
+  type CloudSyncSecrets,
+  type ConnectionTestResult,
+  type RemoteStorageProvider,
+  type SyncConflictItem,
+  type SyncConflictResolution,
+  type SyncRunSummary,
+  type SyncStatus,
+} from '../services/cloudSync/types';
+import type {
   LocalDeleteResult,
   LocalFileDescriptor,
   LocalWorkspaceAdapter,
   LocalWriteResult,
-  RemoteStorageProvider,
-  resolveSyncConflictItem,
-  runIncrementalSync,
-  saveCloudSecrets,
-  SyncConflictItem,
-  SyncConflictResolution,
-  SyncRunSummary,
-  SyncStatus,
-  toRelativePath,
-  WORKSPACE_HOME_PREFIX,
-} from '../services/cloudSync';
+  runIncrementalSync as RunIncrementalSyncFn,
+} from '../services/cloudSync/syncEngine';
+import {
+  createRemoteStorageProviderAsync,
+  loadCredentialStore,
+  loadSyncEngine,
+} from '../services/cloudSync/loader';
 
 const CLOUD_SYNC_CONFIG_KEY = 'teriri_cloud_sync_config_v1';
 
@@ -245,7 +247,7 @@ export interface ExecuteCloudSyncRunParams {
   setTabs: React.Dispatch<React.SetStateAction<OpenFileTab[]>>;
   flushDirtyDocs: (showConfirm?: boolean) => Promise<FlushDirtyResult>;
   showToast: (msg: string) => void;
-  runIncrementalSyncFn?: typeof runIncrementalSync;
+  runIncrementalSyncFn?: typeof RunIncrementalSyncFn;
 }
 
 export type ExecuteCloudSyncRunResult =
@@ -275,7 +277,7 @@ export async function executeCloudSyncRun({
   setTabs,
   flushDirtyDocs,
   showToast,
-  runIncrementalSyncFn = runIncrementalSync,
+  runIncrementalSyncFn,
 }: ExecuteCloudSyncRunParams): Promise<ExecuteCloudSyncRunResult> {
   const provider = workspaceProviderRef.current;
   const wsId = provider.descriptor.id;
@@ -313,7 +315,8 @@ export async function executeCloudSyncRun({
     showToast,
   });
 
-  const summary = await runIncrementalSyncFn({
+  const syncFn = runIncrementalSyncFn ?? (await loadSyncEngine()).runIncrementalSync;
+  const summary = await syncFn({
     mode,
     config,
     provider: remoteProvider,
@@ -370,18 +373,27 @@ export function useCloudSync({
   const secretsRef = useRef(secrets);
   secretsRef.current = secrets;
 
-  // Load secrets on mount or when storage mode changes
+  // Load secrets on demand when cloud sync is enabled or encrypted local storage is configured
   useEffect(() => {
     let cancelled = false;
-    loadCloudSecrets(config.credentialStorageMode).then((loaded) => {
-      if (cancelled) return;
-      setSecrets(loaded);
+    if (!config.enabled && config.credentialStorageMode === 'session') {
       setSecretsLoaded(true);
-    });
+      return;
+    }
+    loadCredentialStore()
+      .then(({ loadCloudSecrets }) => loadCloudSecrets(config.credentialStorageMode))
+      .then((loaded) => {
+        if (cancelled) return;
+        setSecrets(loaded);
+        setSecretsLoaded(true);
+      })
+      .catch(() => {
+        if (!cancelled) setSecretsLoaded(true);
+      });
     return () => {
       cancelled = true;
     };
-  }, [config.credentialStorageMode]);
+  }, [config.enabled, config.credentialStorageMode]);
 
   // Load pending ops count & clear stale conflicts whenever active workspace changes
   const effectiveWorkspaceId = activeWorkspaceId || activeWorkspaceIdRef.current;
@@ -442,6 +454,7 @@ export function useCloudSync({
       };
       setSecrets(next);
       setLastTestResult(null);
+      const { saveCloudSecrets } = await loadCredentialStore();
       await saveCloudSecrets(next, configRef.current.credentialStorageMode);
     },
     []
@@ -449,6 +462,7 @@ export function useCloudSync({
 
   const setCredentialStorageMode = useCallback(async (mode: CloudSyncConfig['credentialStorageMode']) => {
     setConfig((prev) => ({ ...prev, credentialStorageMode: mode }));
+    const { saveCloudSecrets } = await loadCredentialStore();
     await saveCloudSecrets(secretsRef.current, mode);
     showToast(
       mode === 'encrypted-local'
@@ -458,6 +472,7 @@ export function useCloudSync({
   }, [showToast]);
 
   const handleClearCredentials = useCallback(async () => {
+    const { clearCloudSecrets } = await loadCredentialStore();
     await clearCloudSecrets();
     setSecrets({ webdavPassword: '', githubToken: '' });
     setLastTestResult(null);
@@ -485,7 +500,10 @@ export function useCloudSync({
   const testConnection = useCallback(async (): Promise<ConnectionTestResult> => {
     setIsTestingConnection(true);
     try {
-      const provider = createRemoteStorageProvider(configRef.current, secretsRef.current);
+      const provider = await createRemoteStorageProviderAsync(
+        configRef.current,
+        secretsRef.current
+      );
       const result = await provider.testConnection();
       setLastTestResult(result);
       showToast(result.ok ? '✅ 云端连接测试通过' : `⚠️ ${result.message}`);
@@ -519,7 +537,10 @@ export function useCloudSync({
       setLastError(null);
 
       try {
-        const remoteProvider = createRemoteStorageProvider(configRef.current, secretsRef.current);
+        const remoteProvider = await createRemoteStorageProviderAsync(
+          configRef.current,
+          secretsRef.current
+        );
         const runResult = await executeCloudSyncRun({
           mode,
           config: configRef.current,
@@ -628,7 +649,10 @@ export function useCloudSync({
 
       const wsProvider = workspaceProviderRef.current;
       const wsId = wsProvider.descriptor.id;
-      const remoteProvider = createRemoteStorageProvider(configRef.current, secretsRef.current);
+      const [remoteProvider, { resolveSyncConflictItem }] = await Promise.all([
+        createRemoteStorageProviderAsync(configRef.current, secretsRef.current),
+        loadSyncEngine(),
+      ]);
       const local = createLocalAdapter(wsProvider, wsId, resolution === 'use-remote');
       const result = await resolveSyncConflictItem({
         conflict: target,

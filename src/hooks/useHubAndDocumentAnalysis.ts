@@ -3,7 +3,7 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import type { OutlineItem, HubBlock, FocusGranularity } from '../types/editor';
 import { GEMINI_HUB_PATH } from '../constants/themes';
 import { getFontClass } from '../theme';
-import { playKeySound } from '../utils/soundEngine';
+import { playKeySound } from '../utils/soundEngineLoader';
 import {
   isMarkdownTableLine,
   getActiveTableInfo,

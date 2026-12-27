@@ -108,7 +108,7 @@ test('Zero-Snap Motion: conditional panels, context menus, banners, and mode swi
   assert.match(cloudCard, /<SmoothCollapse open=\{Boolean\(lastTestResult\)\}>/);
   assert.match(cloudCard, /<SmoothSwap swapKey=\{confirmPullOverwrite\}/);
 
-  const splitView = readSource('src/components/DualLayerEditorView.tsx');
+  const splitView = readSource('src/components/SplitReferenceSidebar.tsx');
   assert.match(splitView, /layoutId="splitViewModePill"/);
   assert.match(splitView, /<SmoothSwap swapKey=\{isLivePreview \? 'live' : 'ref'\}/);
 

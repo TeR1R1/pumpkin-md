@@ -1033,3 +1033,102 @@ export function parseHubBlocks(content: string): {
 
   return { globalRule, blocks };
 }
+
+/**
+ * Checks whether `cursorOffset` is inside a fenced code block (``` or ~~~)
+ * or inside an inline backtick code span (`...`) on the current line.
+ */
+export function isCursorInCodeContext(content: string, cursorOffset: number): boolean {
+  const clamped = Math.max(0, Math.min(content.length, cursorOffset));
+  const lines = content.split('\n');
+
+  let activeFence: { char: '`' | '~'; length: number } | null = null;
+  let offset = 0;
+  let cursorLineIdx = 0;
+  let colInLine = 0;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const lineEnd = offset + line.length;
+    const isCursorOnLine = clamped >= offset && clamped <= lineEnd;
+
+    if (isCursorOnLine) {
+      cursorLineIdx = i;
+      colInLine = clamped - offset;
+      if (activeFence !== null) {
+        return true;
+      }
+      const trimmed = line.trim();
+      const openFenceMatch = trimmed.match(/^(`{3,}|~{3,})(.*)$/);
+      if (openFenceMatch) {
+        const fenceChar = openFenceMatch[1][0] as '`' | '~';
+        const infoString = openFenceMatch[2];
+        if (fenceChar === '~' || !infoString.includes('`')) {
+          return true;
+        }
+      }
+      break;
+    }
+
+    const trimmed = line.trim();
+    if (activeFence) {
+      const closeFenceMatch = trimmed.match(/^(`{3,}|~{3,})$/);
+      if (
+        closeFenceMatch &&
+        closeFenceMatch[1][0] === activeFence.char &&
+        closeFenceMatch[1].length >= activeFence.length
+      ) {
+        activeFence = null;
+      }
+    } else {
+      const openFenceMatch = trimmed.match(/^(`{3,}|~{3,})(.*)$/);
+      if (openFenceMatch) {
+        const fenceChar = openFenceMatch[1][0] as '`' | '~';
+        const infoString = openFenceMatch[2];
+        if (fenceChar === '~' || !infoString.includes('`')) {
+          activeFence = { char: fenceChar, length: openFenceMatch[1].length };
+        }
+      }
+    }
+
+    offset = lineEnd + 1;
+  }
+
+  const currentLine = lines[cursorLineIdx] || '';
+  let i = 0;
+  while (i < currentLine.length) {
+    if (currentLine[i] === '`') {
+      const tickStart = i;
+      while (i < currentLine.length && currentLine[i] === '`') {
+        i++;
+      }
+      const tickLen = i - tickStart;
+      let j = i;
+      let closeStart = -1;
+      while (j < currentLine.length) {
+        if (currentLine[j] === '`') {
+          const runStart = j;
+          while (j < currentLine.length && currentLine[j] === '`') {
+            j++;
+          }
+          if (j - runStart === tickLen) {
+            closeStart = runStart;
+            break;
+          }
+        } else {
+          j++;
+        }
+      }
+      if (closeStart !== -1) {
+        if (colInLine >= i && colInLine <= closeStart) {
+          return true;
+        }
+        i = closeStart + tickLen;
+      }
+    } else {
+      i++;
+    }
+  }
+
+  return false;
+}

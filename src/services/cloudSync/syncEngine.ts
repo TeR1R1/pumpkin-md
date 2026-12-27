@@ -8,9 +8,12 @@ import {
   SyncConflictItem,
   SyncConflictResolution,
   SyncRunSummary,
+  WORKSPACE_HOME_PREFIX,
+  toRelativePath,
+  toVirtualPath,
 } from './types';
 
-export const WORKSPACE_HOME_PREFIX = "/TeRiRi's Home";
+export { WORKSPACE_HOME_PREFIX, toRelativePath, toVirtualPath };
 export const GEMINI_HUB_REL_PATH = 'Gemini 联动.txt';
 
 export interface LocalFileDescriptor {
@@ -67,32 +70,6 @@ export async function computeContentHash(content: string): Promise<string> {
   h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
   h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
   return `${(h2 >>> 0).toString(16).padStart(8, '0')}${(h1 >>> 0).toString(16).padStart(8, '0')}`;
-}
-
-function normalizeRootPath(rootPath: string = WORKSPACE_HOME_PREFIX): string {
-  const cleaned = rootPath.replace(/\\/g, '/').replace(/\/+/g, '/').replace(/\/+$/, '');
-  if (!cleaned) return WORKSPACE_HOME_PREFIX;
-  return cleaned.startsWith('/') ? cleaned : `/${cleaned}`;
-}
-
-export function toVirtualPath(
-  relPath: string,
-  rootPath: string = WORKSPACE_HOME_PREFIX
-): string {
-  const normalizedRoot = normalizeRootPath(rootPath);
-  const cleaned = relPath.replace(/^\/+|\/+$/g, '');
-  return `${normalizedRoot}/${cleaned}`;
-}
-
-export function toRelativePath(
-  virtualPath: string,
-  rootPath: string = WORKSPACE_HOME_PREFIX
-): string | null {
-  const normalizedRoot = normalizeRootPath(rootPath);
-  const prefix = `${normalizedRoot}/`;
-  if (!virtualPath.startsWith(prefix)) return null;
-  const rel = virtualPath.slice(prefix.length).replace(/^\/+|\/+$/g, '');
-  return rel || null;
 }
 
 function globToRegExp(pattern: string): RegExp {

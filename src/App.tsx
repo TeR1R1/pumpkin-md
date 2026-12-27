@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { INSTANT_TRANSITION, MotionConfigProvider } from './contexts/MotionConfigContext';
 import {
@@ -12,11 +12,8 @@ import {
   insertTableColumn,
   deleteTableColumn,
 } from './utils/textHelpers';
-import {
-  moveTableRow,
-  moveTableColumn,
-  duplicateTableRow,
-} from './utils/tableAdvancedHelpers';
+import { loadTableAdvancedHelpers } from './utils/tableAdvancedLoader';
+import { useHasActivated } from './hooks/useHasActivated';
 import { useEditorStateAndPrefs } from './hooks/useEditorStateAndPrefs';
 import { useWorkspaceSync } from './hooks/useWorkspaceSync';
 import { useFileTreeOperations } from './hooks/useFileTreeOperations';
@@ -30,7 +27,6 @@ import { FloatingExplorerPopover, PinnedExplorerSidebar } from './components/Exp
 import { EditorTopBar } from './components/EditorTopBar';
 import {
   DualLayerEditorView,
-  SplitReferenceSidebar,
   DocumentLoadingOverlay,
 } from './components/DualLayerEditorView';
 import {
@@ -38,7 +34,6 @@ import {
   StatusBarMetadata,
   FloatingToast,
 } from './components/OutlineAndStatusBar';
-import { TagAggregationPopover } from './components/TagAggregationPopover';
 import { ImageLightboxModal } from './components/RichMediaBlocks';
 import { WikilinkAstrolabe } from './components/WikilinkAstrolabe';
 import { Z_CLASS } from './constants/zIndex';
@@ -112,19 +107,16 @@ const PrintDocumentView = lazy(() =>
     default: m.PrintDocumentView,
   }))
 );
-
-/**
- * Latches to `true` once `active` becomes truthy so lazy-loaded popovers/modals
- * are not fetched on cold start, while remaining mounted afterwards to preserve
- * internal `AnimatePresence` exit animations.
- */
-function useHasActivated(active: boolean): boolean {
-  const [activated, setActivated] = useState(active);
-  if (active && !activated) {
-    setActivated(true);
-  }
-  return active || activated;
-}
+const SplitReferenceSidebar = lazy(() =>
+  import('./components/SplitReferenceSidebar').then((m) => ({
+    default: m.SplitReferenceSidebar,
+  }))
+);
+const TagAggregationPopover = lazy(() =>
+  import('./components/TagAggregationPopover').then((m) => ({
+    default: m.TagAggregationPopover,
+  }))
+);
 
 export default function App() {
   const editorState = useEditorStateAndPrefs();
@@ -256,6 +248,13 @@ export default function App() {
   const latestActiveTableInfoRef = useRef(activeTableInfo);
   latestActiveTableInfoRef.current = activeTableInfo;
 
+  const hasActiveTable = Boolean(activeTableInfo);
+  useEffect(() => {
+    if (hasActiveTable) {
+      void loadTableAdvancedHelpers();
+    }
+  }, [hasActiveTable]);
+
   const handleSetTableColumnAlign = useCallback(
     (align: TableColumnAlign) => {
       const doc = latestCurrentDocRef.current;
@@ -349,49 +348,86 @@ export default function App() {
   const handleMoveTableRowUp = useCallback(() => {
     const doc = latestCurrentDocRef.current;
     if (!doc || !textareaRef.current) return;
-    const res = moveTableRow(doc.content, textareaRef.current.selectionStart, 'up');
-    if (res) {
-      actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
-    }
+    const expectedPath = doc.path;
+    const expectedContent = doc.content;
+    const cursorPos = textareaRef.current.selectionStart;
+    void loadTableAdvancedHelpers().then(({ moveTableRow }) => {
+      const current = latestCurrentDocRef.current;
+      if (!current || current.path !== expectedPath || current.content !== expectedContent) return;
+      const res = moveTableRow(current.content, cursorPos, 'up');
+      if (res) {
+        actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
+      }
+    });
   }, [textareaRef, actions]);
 
   const handleMoveTableRowDown = useCallback(() => {
     const doc = latestCurrentDocRef.current;
     if (!doc || !textareaRef.current) return;
-    const res = moveTableRow(doc.content, textareaRef.current.selectionStart, 'down');
-    if (res) {
-      actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
-    }
+    const expectedPath = doc.path;
+    const expectedContent = doc.content;
+    const cursorPos = textareaRef.current.selectionStart;
+    void loadTableAdvancedHelpers().then(({ moveTableRow }) => {
+      const current = latestCurrentDocRef.current;
+      if (!current || current.path !== expectedPath || current.content !== expectedContent) return;
+      const res = moveTableRow(current.content, cursorPos, 'down');
+      if (res) {
+        actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
+      }
+    });
   }, [textareaRef, actions]);
 
   const handleMoveTableColLeft = useCallback(() => {
     const doc = latestCurrentDocRef.current;
     if (!doc || !textareaRef.current) return;
-    const res = moveTableColumn(doc.content, textareaRef.current.selectionStart, 'left');
-    if (res) {
-      actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
-    }
+    const expectedPath = doc.path;
+    const expectedContent = doc.content;
+    const cursorPos = textareaRef.current.selectionStart;
+    void loadTableAdvancedHelpers().then(({ moveTableColumn }) => {
+      const current = latestCurrentDocRef.current;
+      if (!current || current.path !== expectedPath || current.content !== expectedContent) return;
+      const res = moveTableColumn(current.content, cursorPos, 'left');
+      if (res) {
+        actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
+      }
+    });
   }, [textareaRef, actions]);
 
   const handleMoveTableColRight = useCallback(() => {
     const doc = latestCurrentDocRef.current;
     if (!doc || !textareaRef.current) return;
-    const res = moveTableColumn(doc.content, textareaRef.current.selectionStart, 'right');
-    if (res) {
-      actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
-    }
+    const expectedPath = doc.path;
+    const expectedContent = doc.content;
+    const cursorPos = textareaRef.current.selectionStart;
+    void loadTableAdvancedHelpers().then(({ moveTableColumn }) => {
+      const current = latestCurrentDocRef.current;
+      if (!current || current.path !== expectedPath || current.content !== expectedContent) return;
+      const res = moveTableColumn(current.content, cursorPos, 'right');
+      if (res) {
+        actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
+      }
+    });
   }, [textareaRef, actions]);
 
   const handleDuplicateTableRow = useCallback(() => {
     const doc = latestCurrentDocRef.current;
     if (!doc || !textareaRef.current) return;
-    const res = duplicateTableRow(doc.content, textareaRef.current.selectionStart);
-    if (res) {
-      actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
-    }
+    const expectedPath = doc.path;
+    const expectedContent = doc.content;
+    const cursorPos = textareaRef.current.selectionStart;
+    void loadTableAdvancedHelpers().then(({ duplicateTableRow }) => {
+      const current = latestCurrentDocRef.current;
+      if (!current || current.path !== expectedPath || current.content !== expectedContent) return;
+      const res = duplicateTableRow(current.content, cursorPos);
+      if (res) {
+        actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
+      }
+    });
   }, [textareaRef, actions]);
 
   const isDocumentEditorView = !settingsMaximized && !(isGeminiHubMode && hubTab);
+  const splitSidebarMounted = useHasActivated(Boolean(splitRefSlice.expSplitView));
+  const tagPopoverMounted = useHasActivated(Boolean(isDocumentEditorView && activeTagFilter));
 
   const geminiQuickMenuMounted = useHasActivated(Boolean(geminiMenuOpen && currentDoc));
   const settingsPopoverMounted = useHasActivated(settingsSharedProps.controlCenterOpen);
@@ -587,8 +623,12 @@ export default function App() {
           )}
         </AnimatePresence>
 
-        {/* Experimental Option: Side-by-Side Split Reference View (Memoized) */}
-        <SplitReferenceSidebar slice={splitRefSlice} />
+        {/* Experimental Option: Side-by-Side Split Reference View (Lazy-Loaded & Memoized) */}
+        {splitSidebarMounted && (
+          <Suspense fallback={null}>
+            <SplitReferenceSidebar slice={splitRefSlice} />
+          </Suspense>
+        )}
 
         {/* ====================================================================
             FLOATING TABLE HEADER TOOLBAR (表格左上悬浮工具栏)
@@ -782,15 +822,19 @@ export default function App() {
         </Suspense>
       )}
       {/* Interactive #Tag Aggregation Filter Popover */}
-      <TagAggregationPopover
-        activeTag={isDocumentEditorView ? activeTagFilter : null}
-        tagList={docMetrics.tagList}
-        darkMode={darkMode}
-        uiPopoverTransition={uiPopoverTransition}
-        onSelectTag={handleSelectTagFilter}
-        onJumpToLine={actions.handleLineJump}
-        onClose={handleCloseTagFilter}
-      />
+      {tagPopoverMounted && (
+        <Suspense fallback={null}>
+          <TagAggregationPopover
+            activeTag={isDocumentEditorView ? activeTagFilter : null}
+            tagList={docMetrics.tagList}
+            darkMode={darkMode}
+            uiPopoverTransition={uiPopoverTransition}
+            onSelectTag={handleSelectTagFilter}
+            onJumpToLine={actions.handleLineJump}
+            onClose={handleCloseTagFilter}
+          />
+        </Suspense>
+      )}
 
       {/* Image Preview Lightbox Modal */}
       <ImageLightboxModal

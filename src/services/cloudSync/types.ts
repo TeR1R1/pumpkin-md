@@ -218,3 +218,31 @@ export const DEFAULT_CLOUD_SYNC_CONFIG: CloudSyncConfig = {
   ignorePatterns: [...DEFAULT_IGNORE_PATTERNS],
   includeGeminiHub: false,
 };
+
+export const WORKSPACE_HOME_PREFIX = "/TeRiRi's Home";
+
+function normalizeRootPath(rootPath: string = WORKSPACE_HOME_PREFIX): string {
+  const cleaned = rootPath.replace(/\\/g, '/').replace(/\/+/g, '/').replace(/\/+$/, '');
+  if (!cleaned) return WORKSPACE_HOME_PREFIX;
+  return cleaned.startsWith('/') ? cleaned : `/${cleaned}`;
+}
+
+export function toVirtualPath(
+  relPath: string,
+  rootPath: string = WORKSPACE_HOME_PREFIX
+): string {
+  const normalizedRoot = normalizeRootPath(rootPath);
+  const cleaned = relPath.replace(/^\/+|\/+$/g, '');
+  return `${normalizedRoot}/${cleaned}`;
+}
+
+export function toRelativePath(
+  virtualPath: string,
+  rootPath: string = WORKSPACE_HOME_PREFIX
+): string | null {
+  const normalizedRoot = normalizeRootPath(rootPath);
+  const prefix = `${normalizedRoot}/`;
+  if (!virtualPath.startsWith(prefix)) return null;
+  const rel = virtualPath.slice(prefix.length).replace(/^\/+|\/+$/g, '');
+  return rel || null;
+}

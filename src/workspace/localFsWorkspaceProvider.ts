@@ -20,7 +20,7 @@ import {
   normalizeVirtualPath,
   sortFileNodes,
 } from './types';
-import { buildWorkspaceZipBlob } from './zipExport';
+import { loadZipExport } from './zipExportLoader';
 
 export async function queryDirectoryReadWritePermission(
   handle: FsaDirectoryHandle
@@ -499,6 +499,7 @@ export class LocalFsWorkspaceProvider implements WorkspaceProvider {
   }
 
   async exportArchive(targetPath?: string): Promise<{ blob: Blob; filename: string }> {
+    const { buildWorkspaceZipBlob } = await loadZipExport();
     const { blob, filename } = await buildWorkspaceZipBlob(this, targetPath);
     return { blob, filename };
   }
