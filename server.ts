@@ -6,6 +6,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import type { ViteDevServer } from 'vite';
 import { createWebDavProxyHandler } from './server/webdavProxy';
+import { createCompressionMiddleware } from './server/compressionMiddleware';
 import {
   createServerConfig,
   type ServerConfig,
@@ -65,6 +66,7 @@ export async function createServerInstance(
   const app = express();
   app.use(express.json({ limit: config.jsonBodyLimit }));
   app.use(jsonBodyErrorMiddleware);
+  app.use(createCompressionMiddleware());
 
   registerFsRoutes(app, { config, fsUtils, mirror, sseHub });
 
@@ -81,13 +83,55 @@ export async function createServerInstance(
   app.use('/api', apiErrorMiddleware);
 
   let viteServer: ViteDevServer | null = null;
-  const isProdBuild =
-    config.isProd && fsSync.existsSync(path.join(config.workspaceRoot, 'dist'));
+  const distDir = path.join(config.workspaceRoot, 'dist');
+  const distAssetsDir = path.join(distDir, 'assets');
+  const isProdBuild = config.isProd && fsSync.existsSync(distDir);
 
   if (isProdBuild) {
-    app.use(express.static(path.join(config.workspaceRoot, 'dist')));
+    // 带哈希的构建产物启用一年 immutable 强缓存，并禁用 fallthrough 防止缺失资源回退为 HTML
+    app.use(
+      '/assets',
+      express.static(distAssetsDir, {
+        etag: true,
+        lastModified: true,
+        fallthrough: false,
+        setHeaders: (res) => {
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        },
+      }),
+      (
+        err: { status?: number; statusCode?: number },
+        _req: express.Request,
+        res: express.Response,
+        next: express.NextFunction
+      ) => {
+        if (res.headersSent) {
+          next(err);
+          return;
+        }
+        const status = err?.statusCode ?? err?.status ?? 404;
+        res.status(status);
+        res.setHeader('Cache-Control', 'no-store');
+        res.type('text/plain').send(status === 404 ? 'Asset not found' : 'Asset error');
+      }
+    );
+
+    // dist/ 根目录静态文件启用协商缓存，确保入口清单变更后及时校验
+    app.use(
+      express.static(distDir, {
+        etag: true,
+        lastModified: true,
+        setHeaders: (res) => {
+          res.setHeader('Cache-Control', 'no-cache');
+        },
+      })
+    );
+
     app.get('*', (_req, res) => {
-      res.sendFile(path.join(config.workspaceRoot, 'dist', 'index.html'));
+      res.setHeader('Cache-Control', 'no-cache');
+      res.sendFile(path.join(distDir, 'index.html'), {
+        cacheControl: false,
+      });
     });
   } else if (config.enableVite) {
     const { createServer: createViteServer } = await import('vite');
