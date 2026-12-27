@@ -6,6 +6,7 @@ import {
   DEFAULT_FOCUS_PRISM_MINUTES,
   MIN_FOCUS_PRISM_MINUTES,
   MAX_FOCUS_PRISM_MINUTES,
+  PRISM_BENCH_TICKS,
   PRISM_THEME_TOKENS,
   getPrismThemeTokens,
   normalizeFocusPrismMinutes,
@@ -106,11 +107,18 @@ describe('focus prism timer helpers', () => {
     assert.ok(hovered.rightFacetOpacity > rest.rightFacetOpacity);
     assert.ok(Math.abs(hovered.ridgeShiftX) > Math.abs(rest.ridgeShiftX));
     assert.ok(Math.abs(hovered.ridgeShiftY) > Math.abs(rest.ridgeShiftY));
+    assert.ok(Math.abs(hovered.causticShiftX) > Math.abs(rest.causticShiftX));
+    assert.ok(Math.abs(hovered.spectralShiftX) > Math.abs(rest.spectralShiftX));
 
     const reduced = computePrismOptics(0.8, -0.6, true, true);
     assert.equal(reduced.refractionBoost, 0);
     assert.equal(reduced.ridgeShiftX, 0);
     assert.equal(reduced.ridgeShiftY, 0);
+    assert.equal(reduced.causticShiftX, 0);
+    assert.equal(reduced.spectralShiftX, 0);
+
+    assert.equal(PRISM_BENCH_TICKS.length, 21);
+    assert.equal(PRISM_BENCH_TICKS.filter((t) => t.isMajor).length, 5);
   });
 
   it('computes non-negative session word delta even when words are deleted', () => {
@@ -149,6 +157,13 @@ describe('focus prism timer helpers', () => {
       'completedText',
       'badgeBg',
       'badgeText',
+      'collarStart',
+      'collarMid',
+      'collarEnd',
+      'fresnelEdge',
+      'dispersionWarm',
+      'dispersionCool',
+      'scaleTick',
     ] as const;
 
     for (const mode of ['dark', 'light'] as const) {

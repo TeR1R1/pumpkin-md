@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Play, Pause, RotateCcw, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
 import type { ColorPresetId } from '../../types/editor';
@@ -71,6 +71,68 @@ export const FocusPrismDialog = React.memo(function FocusPrismDialog({
   const [pointerNorm, setPointerNorm] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isStageHovered, setIsStageHovered] = useState(false);
   const [resetSpinCount, setResetSpinCount] = useState(0);
+
+  const pointerPhysicsRef = useRef({
+    x: 0,
+    y: 0,
+    targetX: 0,
+    targetY: 0,
+    rafId: 0,
+    lastTime: 0,
+  });
+
+  const startPointerParallaxLoop = useCallback(() => {
+    const p = pointerPhysicsRef.current;
+    if (p.rafId !== 0 || reducedMotion) return;
+    p.lastTime = performance.now();
+    const speedFactor = 1 / Math.max(0.25, animDurationScale);
+    const step = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0.004, (now - p.lastTime) / 1000)) * speedFactor;
+      p.lastTime = now;
+      const alpha = Math.min(1, dt * 11.5);
+      p.x += (p.targetX - p.x) * alpha;
+      p.y += (p.targetY - p.y) * alpha;
+
+      const dx = Math.abs(p.targetX - p.x);
+      const dy = Math.abs(p.targetY - p.y);
+      if (dx < 0.002 && dy < 0.002) {
+        p.x = p.targetX;
+        p.y = p.targetY;
+        p.rafId = 0;
+        setPointerNorm({ x: p.x, y: p.y });
+        return;
+      }
+
+      setPointerNorm({
+        x: Number(p.x.toFixed(4)),
+        y: Number(p.y.toFixed(4)),
+      });
+      p.rafId = window.requestAnimationFrame(step);
+    };
+    p.rafId = window.requestAnimationFrame(step);
+  }, [reducedMotion, animDurationScale]);
+
+  useEffect(() => {
+    const p = pointerPhysicsRef.current;
+    if (!open || reducedMotion) {
+      if (p.rafId !== 0) {
+        window.cancelAnimationFrame(p.rafId);
+        p.rafId = 0;
+      }
+      p.x = 0;
+      p.y = 0;
+      p.targetX = 0;
+      p.targetY = 0;
+      setIsStageHovered(false);
+      setPointerNorm({ x: 0, y: 0 });
+    }
+    return () => {
+      if (p.rafId !== 0) {
+        window.cancelAnimationFrame(p.rafId);
+        p.rafId = 0;
+      }
+    };
+  }, [open, reducedMotion]);
 
   const fallbackRemaining =
     status === 'paused' && pausedRemainingSeconds !== null
@@ -152,24 +214,39 @@ export const FocusPrismDialog = React.memo(function FocusPrismDialog({
       if (rect.width <= 0 || rect.height <= 0) return;
       const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       const ny = ((e.clientY - rect.top) / rect.height) * 2 - 1;
-      setPointerNorm({
-        x: Math.max(-1, Math.min(1, nx)),
-        y: Math.max(-1, Math.min(1, ny)),
-      });
+      pointerPhysicsRef.current.targetX = Math.max(-1, Math.min(1, nx));
+      pointerPhysicsRef.current.targetY = Math.max(-1, Math.min(1, ny));
+      startPointerParallaxLoop();
     },
-    [reducedMotion]
+    [reducedMotion, startPointerParallaxLoop]
   );
 
-  const handleStagePointerEnter = useCallback(() => {
-    if (!reducedMotion) {
+  const handleStagePointerEnter = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (reducedMotion) return;
       setIsStageHovered(true);
-    }
-  }, [reducedMotion]);
+      const rect = e.currentTarget.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+        const ny = ((e.clientY - rect.top) / rect.height) * 2 - 1;
+        pointerPhysicsRef.current.targetX = Math.max(-1, Math.min(1, nx));
+        pointerPhysicsRef.current.targetY = Math.max(-1, Math.min(1, ny));
+        startPointerParallaxLoop();
+      }
+    },
+    [reducedMotion, startPointerParallaxLoop]
+  );
 
   const handleStagePointerLeave = useCallback(() => {
     setIsStageHovered(false);
-    setPointerNorm({ x: 0, y: 0 });
-  }, []);
+    pointerPhysicsRef.current.targetX = 0;
+    pointerPhysicsRef.current.targetY = 0;
+    if (reducedMotion) {
+      setPointerNorm({ x: 0, y: 0 });
+    } else {
+      startPointerParallaxLoop();
+    }
+  }, [reducedMotion, startPointerParallaxLoop]);
 
   const handleResetClick = useCallback(() => {
     if (!reducedMotion) {
@@ -307,14 +384,15 @@ export const FocusPrismDialog = React.memo(function FocusPrismDialog({
           {/* Polyhedral Crystal Optical Stage */}
           <div
             data-testid="focus-prism-stage"
+            data-hovered={isStageHovered ? 'true' : 'false'}
             onPointerEnter={handleStagePointerEnter}
             onPointerMove={handleStagePointerMove}
             onPointerLeave={handleStagePointerLeave}
             title={reducedMotion ? '光学心流计时棱镜' : '移动指针可微调棱镜高光与色散角度'}
-            className={`relative flex items-center justify-center rounded-2xl overflow-hidden mb-3 ${
+            className={`relative flex items-center justify-center rounded-2xl overflow-hidden mb-3 cursor-pointer transition-colors ${
               darkMode
-                ? 'bg-[#131314]/85 border border-white/[0.06]'
-                : 'bg-[#F8FAFD] border border-black/[0.06]'
+                ? 'bg-[#131314]/85 border border-white/[0.06] hover:border-white/[0.11]'
+                : 'bg-[#F8FAFD] border border-black/[0.06] hover:border-black/[0.11]'
             }`}
           >
             <FocusPrismSvg
@@ -333,20 +411,25 @@ export const FocusPrismDialog = React.memo(function FocusPrismDialog({
 
           {/* Precision Countdown Readout & Session Net Word Delta */}
           <div className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-2xl bg-[var(--surface-input-subtle)] border border-[var(--border-subtle)] mb-3">
-            <span
-              data-testid="focus-prism-countdown"
-              style={isCompleted ? { color: tokens.completedText } : undefined}
-              className="inline-block min-w-[38px] text-2xl font-editorial-mono font-semibold tabular-nums leading-none text-[var(--text-primary)]"
-            >
-              {formattedTime}
-            </span>
+            <div className="flex items-baseline gap-2 min-w-0">
+              <span
+                data-testid="focus-prism-countdown"
+                style={isCompleted ? { color: tokens.completedText } : undefined}
+                className="inline-block min-w-[38px] text-2xl font-editorial-mono font-semibold tabular-nums leading-none text-[var(--text-primary)]"
+              >
+                {formattedTime}
+              </span>
+              <span className="text-[11px] font-editorial-mono tabular-nums text-[var(--text-muted)]">
+                {Math.round(progress * 100)}%
+              </span>
+            </div>
             <span
               data-testid="focus-prism-word-delta"
               style={{
                 backgroundColor: tokens.badgeBg,
                 color: tokens.badgeText,
               }}
-              className="px-2.5 py-1 rounded-full text-[11px] font-editorial-mono tabular-nums font-medium"
+              className="px-2.5 py-1 rounded-full text-[11px] font-editorial-mono tabular-nums font-medium shrink-0"
             >
               本次 +{animatedWordDelta} 词
             </span>

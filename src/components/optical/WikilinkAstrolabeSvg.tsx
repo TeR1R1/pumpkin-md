@@ -1,12 +1,14 @@
 import React, { useId, useMemo, useState } from 'react';
-import { motion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import { getOpticalBeamTransition } from '../MotionPrimitives';
-import { useMotionConfig } from '../../contexts/MotionConfigContext';
+import { INSTANT_TRANSITION, useMotionConfig } from '../../contexts/MotionConfigContext';
 import {
   ASTROLABE_CENTER,
   ASTROLABE_RING1_RADIUS,
   ASTROLABE_RING2_RADIUS,
   ASTROLABE_SVG_SIZE,
+  computeAlidadeAzimuthDeg,
+  computeAstrolabeDomeOptics,
   computeMagneticOffset,
   getRelationColor,
   getRelationSoftBg,
@@ -30,7 +32,7 @@ export interface WikilinkAstrolabeSvgProps {
   reducedMotion: boolean;
 }
 
-interface DegreeTick {
+interface DegreeTickLocal {
   deg: number;
   x1: number;
   y1: number;
@@ -42,29 +44,34 @@ interface DegreeTick {
   labelY: number;
 }
 
+const OUTER_CHASSIS_RADIUS = 213;
 const OUTER_BEZEL_RADIUS = 208;
-const GLASS_DISC_RADIUS = 194;
-const TICK_OUTER_RADIUS = 203;
+const GLASS_DISC_RADIUS = 191.5;
+const TICK_OUTER_RADIUS = 204.5;
 
-const DEGREE_TICKS: readonly DegreeTick[] = Array.from({ length: 72 }, (_, idx) => {
+// Local polar tick geometry relative to (0, 0) so the vernier bezel rotates concentrically with zero drift
+const DEGREE_TICKS_LOCAL: readonly DegreeTickLocal[] = Array.from({ length: 72 }, (_, idx) => {
   const deg = idx * 5;
   const rad = ((deg - 90) * Math.PI) / 180;
   const isCardinal = deg % 90 === 0;
   const isMajor = deg % 30 === 0;
-  const innerRadius = isCardinal ? 190 : isMajor ? 193 : 197;
-  const labelRadius = 181;
+  const innerRadius = isCardinal ? 193 : isMajor ? 195.5 : 199;
+  const labelRadius = 174;
   return {
     deg,
-    x1: Number((ASTROLABE_CENTER + Math.cos(rad) * innerRadius).toFixed(2)),
-    y1: Number((ASTROLABE_CENTER + Math.sin(rad) * innerRadius).toFixed(2)),
-    x2: Number((ASTROLABE_CENTER + Math.cos(rad) * TICK_OUTER_RADIUS).toFixed(2)),
-    y2: Number((ASTROLABE_CENTER + Math.sin(rad) * TICK_OUTER_RADIUS).toFixed(2)),
+    x1: Number((Math.cos(rad) * innerRadius).toFixed(2)),
+    y1: Number((Math.sin(rad) * innerRadius).toFixed(2)),
+    x2: Number((Math.cos(rad) * TICK_OUTER_RADIUS).toFixed(2)),
+    y2: Number((Math.sin(rad) * TICK_OUTER_RADIUS).toFixed(2)),
     isMajor,
     isCardinal,
-    labelX: Number((ASTROLABE_CENTER + Math.cos(rad) * labelRadius).toFixed(2)),
-    labelY: Number((ASTROLABE_CENTER + Math.sin(rad) * labelRadius).toFixed(2)),
+    labelX: Number((Math.cos(rad) * labelRadius).toFixed(2)),
+    labelY: Number((Math.sin(rad) * labelRadius).toFixed(2)),
   };
 });
+
+// 4 cardinal machined mounting lugs & micro-slotted fastener screws
+const CARDINAL_LUG_ANGLES = [0, 90, 180, 270] as const;
 
 function truncateLabel(title: string, maxChars = 11): string {
   if (title.length <= maxChars) return title;
@@ -97,6 +104,34 @@ export const WikilinkAstrolabeSvg = React.memo(function WikilinkAstrolabeSvg({
     [instrumentSpring, reducedMotion]
   );
 
+  const activeFocusNode = useMemo(() => {
+    if (!activeFocusId) return null;
+    return visibleNodes.find((n) => n.id === activeFocusId) ?? null;
+  }, [activeFocusId, visibleNodes]);
+
+  const alidadeAzimuthDeg = useMemo(
+    () => computeAlidadeAzimuthDeg(activeFocusNode),
+    [activeFocusNode]
+  );
+
+  const domeOptics = useMemo(
+    () =>
+      computeAstrolabeDomeOptics(
+        pointerSvgPos?.x ?? null,
+        pointerSvgPos?.y ?? null,
+        ASTROLABE_SVG_SIZE,
+        reducedMotion
+      ),
+    [pointerSvgPos?.x, pointerSvgPos?.y, reducedMotion]
+  );
+
+  // Subtle mechanical vernier bezel micro-rotation combining active node azimuth & pointer parallax
+  const bezelRotationDeg = useMemo(() => {
+    if (reducedMotion) return 0;
+    const nodeOffset = alidadeAzimuthDeg !== null ? ((alidadeAzimuthDeg - 180) / 180) * 3.5 : 0;
+    return Number((nodeOffset + domeOptics.bezelParallaxDeg).toFixed(2));
+  }, [reducedMotion, alidadeAzimuthDeg, domeOptics.bezelParallaxDeg]);
+
   const connectedNodeIds = useMemo(() => {
     const set = new Set<string>();
     if (!activeFocusId) return set;
@@ -124,10 +159,15 @@ export const WikilinkAstrolabeSvg = React.memo(function WikilinkAstrolabeSvg({
     onHoverNode(null);
   };
 
+  const chassisGradId = `astro-chassis-${uid}`;
   const bezelGradId = `astro-bezel-${uid}`;
   const discGradId = `astro-disc-${uid}`;
+  const discClipId = `astro-disc-clip-${uid}`;
+  const innerShadowGradId = `astro-inner-shadow-${uid}`;
   const specularGradId = `astro-spec-${uid}`;
+  const lowerBounceGradId = `astro-bounce-${uid}`;
   const centerGlowId = `astro-glow-${uid}`;
+  const centerJewelGradId = `astro-center-jewel-${uid}`;
 
   const isIsolated = centerNode !== null && visibleNodes.length <= 1;
 
@@ -146,140 +186,412 @@ export const WikilinkAstrolabeSvg = React.memo(function WikilinkAstrolabeSvg({
       }
     >
       <defs>
+        <clipPath id={discClipId}>
+          <circle cx={ASTROLABE_CENTER} cy={ASTROLABE_CENTER} r={GLASS_DISC_RADIUS} />
+        </clipPath>
+
+        {/* Outer machined anodized metal chassis gradient */}
+        <linearGradient id={chassisGradId} x1="12%" y1="6%" x2="88%" y2="94%">
+          <stop offset="0%" stopColor={tokens.bezelMid} />
+          <stop offset="28%" stopColor={tokens.bezelStart} />
+          <stop offset="68%" stopColor={tokens.bezelEnd} />
+          <stop offset="100%" stopColor={tokens.bezelMid} />
+        </linearGradient>
+
+        {/* Brushed vernier bezel ring multi-stop metallic gradient */}
         <linearGradient id={bezelGradId} x1="0%" y1="0%" x2="100%" y2="100%">
           <stop offset="0%" stopColor={tokens.bezelStart} />
-          <stop offset="48%" stopColor={tokens.bezelMid} />
+          <stop offset="26%" stopColor={tokens.bezelMid} />
+          <stop offset="54%" stopColor={tokens.bezelStart} />
+          <stop offset="80%" stopColor={tokens.bezelMid} />
           <stop offset="100%" stopColor={tokens.bezelEnd} />
         </linearGradient>
 
-        <radialGradient id={discGradId} cx="46%" cy="40%" r="62%">
+        {/* Deep concave sapphire optical glass disc radial gradient */}
+        <radialGradient id={discGradId} cx="45%" cy="38%" r="64%">
           <stop offset="0%" stopColor={tokens.discCenter} />
-          <stop offset="68%" stopColor={tokens.discMid} />
+          <stop offset="64%" stopColor={tokens.discMid} />
           <stop offset="100%" stopColor={tokens.discEdge} />
         </radialGradient>
 
+        {/* Recessed concave bezel inner contact shadow grounding glass inside metal flange */}
+        <radialGradient id={innerShadowGradId} cx="50%" cy="50%" r="50%">
+          <stop offset="84%" stopColor="rgba(0,0,0,0)" />
+          <stop offset="94%" stopColor={tokens.innerShadow} stopOpacity={0.42} />
+          <stop offset="100%" stopColor={tokens.innerShadow} stopOpacity={0.92} />
+        </radialGradient>
+
+        {/* Top curved sapphire Fresnel specular crescent */}
         <linearGradient id={specularGradId} x1="0%" y1="0%" x2="0%" y2="100%">
           <stop offset="0%" stopColor={tokens.specularArc} />
+          <stop offset="62%" stopColor={tokens.specularArc} stopOpacity={0.12} />
           <stop offset="100%" stopColor="rgba(255, 255, 255, 0)" />
         </linearGradient>
 
+        {/* Lower counter-refraction optical rim bounce */}
+        <linearGradient id={lowerBounceGradId} x1="0%" y1="100%" x2="0%" y2="0%">
+          <stop offset="0%" stopColor={tokens.causticRim} />
+          <stop offset="100%" stopColor="rgba(255, 255, 255, 0)" />
+        </linearGradient>
+
+        {/* Focal center ambient optical halo */}
         <radialGradient id={centerGlowId} cx="50%" cy="50%" r="50%">
           <stop offset="0%" stopColor={tokens.centerHalo} />
+          <stop offset="62%" stopColor={tokens.centerHalo} stopOpacity={0.28} />
           <stop offset="100%" stopColor="rgba(0, 0, 0, 0)" />
+        </radialGradient>
+
+        {/* Focal center jewel radial sheen */}
+        <radialGradient id={centerJewelGradId} cx="35%" cy="32%" r="68%">
+          <stop offset="0%" stopColor="#FFFFFF" stopOpacity={0.96} />
+          <stop offset="46%" stopColor={tokens.centerCore} />
+          <stop offset="100%" stopColor={tokens.centerRing} />
         </radialGradient>
       </defs>
 
-      {/* Outer Anodized Brushed Metal Bezel */}
-      <circle
+      {/* === AMBIENT DESK CONTACT SHADOW === */}
+      <ellipse
         cx={ASTROLABE_CENTER}
-        cy={ASTROLABE_CENTER}
-        r={OUTER_BEZEL_RADIUS}
-        fill={`url(#${bezelGradId})`}
-        stroke={tokens.fresnelRim}
-        strokeWidth="1.25"
-      />
-
-      {/* Recessed Optical Glass Disc */}
-      <circle
-        cx={ASTROLABE_CENTER}
-        cy={ASTROLABE_CENTER}
-        r={GLASS_DISC_RADIUS}
-        fill={`url(#${discGradId})`}
-        stroke={tokens.fresnelRim}
-        strokeWidth="1.1"
-      />
-
-      {/* Top Fresnel Specular Glass Crescent */}
-      <path
-        d={`M ${ASTROLABE_CENTER - 150} ${ASTROLABE_CENTER - 86} A 174 174 0 0 1 ${
-          ASTROLABE_CENTER + 150
-        } ${ASTROLABE_CENTER - 86} A 192 140 0 0 0 ${
-          ASTROLABE_CENTER - 150
-        } ${ASTROLABE_CENTER - 86} Z`}
-        fill={`url(#${specularGradId})`}
+        cy={ASTROLABE_CENTER + 6}
+        rx={OUTER_CHASSIS_RADIUS - 2}
+        ry={OUTER_CHASSIS_RADIUS - 4}
+        fill={darkMode ? 'rgba(0,0,0,0.44)' : 'rgba(15,23,42,0.10)'}
         pointerEvents="none"
       />
 
-      {/* Engraved 0-360 Degree Graduation Ticks & Cardinal Numerals */}
-      <g pointerEvents="none">
-        {DEGREE_TICKS.map((t) => (
-          <g key={t.deg}>
+      {/* === OUTER MACHINED METALLIC CHASSIS & 4 CARDINAL FASTENER LUGS === */}
+      <g data-testid="astrolabe-chassis">
+        {/* Main outer chamfered chassis ring */}
+        <circle
+          cx={ASTROLABE_CENTER}
+          cy={ASTROLABE_CENTER}
+          r={OUTER_CHASSIS_RADIUS}
+          fill={`url(#${chassisGradId})`}
+          stroke={tokens.chassisOuter}
+          strokeWidth={1.25}
+        />
+
+        {/* Subtle recessed machined channel separating outer chassis from rotating vernier bezel */}
+        <circle
+          cx={ASTROLABE_CENTER}
+          cy={ASTROLABE_CENTER}
+          r={OUTER_BEZEL_RADIUS + 1.2}
+          fill="none"
+          stroke={darkMode ? 'rgba(0,0,0,0.52)' : 'rgba(15,23,42,0.18)'}
+          strokeWidth={1.4}
+        />
+
+        {/* 4 Cardinal machined mounting lugs with micro-slotted fastener screws */}
+        {CARDINAL_LUG_ANGLES.map((deg) => (
+          <g
+            key={deg}
+            transform={`translate(${ASTROLABE_CENTER}, ${ASTROLABE_CENTER}) rotate(${deg})`}
+          >
+            <rect
+              x={-8.5}
+              y={-OUTER_CHASSIS_RADIUS - 4}
+              width={17}
+              height={9.5}
+              rx={3}
+              fill={`url(#${bezelGradId})`}
+              stroke={tokens.chassisOuter}
+              strokeWidth={0.85}
+            />
+            <circle
+              cx={0}
+              cy={-OUTER_CHASSIS_RADIUS + 0.6}
+              r={2.4}
+              fill={tokens.screwHead}
+              stroke={tokens.chassisOuter}
+              strokeWidth={0.65}
+            />
             <line
-              x1={t.x1}
-              y1={t.y1}
-              x2={t.x2}
-              y2={t.y2}
-              stroke={t.isMajor ? tokens.tickMajor : tokens.tickMinor}
-              strokeWidth={t.isCardinal ? 1.4 : t.isMajor ? 1.05 : 0.7}
+              x1={-1.5}
+              y1={-OUTER_CHASSIS_RADIUS + 0.6}
+              x2={1.5}
+              y2={-OUTER_CHASSIS_RADIUS + 0.6}
+              stroke={darkMode ? 'rgba(255,255,255,0.34)' : 'rgba(15,23,42,0.42)'}
+              strokeWidth={0.7}
               strokeLinecap="round"
             />
-            {t.isCardinal && (
-              <text
-                x={t.labelX}
-                y={t.labelY}
-                textAnchor="middle"
-                dominantBaseline="central"
-                fill={tokens.degreeLabel}
-                fontSize="11"
-                className="font-editorial-mono tabular-nums"
-              >
-                {t.deg}°
-              </text>
-            )}
           </g>
         ))}
       </g>
 
-      {/* Precision Azimuth Reticle Crosshairs */}
-      <g stroke={tokens.reticle} strokeWidth="0.8" pointerEvents="none">
-        <line
-          x1={ASTROLABE_CENTER}
-          y1={ASTROLABE_CENTER - GLASS_DISC_RADIUS + 18}
-          x2={ASTROLABE_CENTER}
-          y2={ASTROLABE_CENTER + GLASS_DISC_RADIUS - 18}
-          strokeDasharray="2 4"
-        />
-        <line
-          x1={ASTROLABE_CENTER - GLASS_DISC_RADIUS + 18}
-          y1={ASTROLABE_CENTER}
-          x2={ASTROLABE_CENTER + GLASS_DISC_RADIUS - 18}
-          y2={ASTROLABE_CENTER}
-          strokeDasharray="2 4"
-        />
+      {/* === DAMPED ROTATING VERNIER AZIMUTH BEZEL RING (72 x 5° GRADUATIONS) === */}
+      <g
+        data-testid="astrolabe-bezel-ring"
+        transform={`translate(${ASTROLABE_CENTER}, ${ASTROLABE_CENTER})`}
+      >
+        <motion.g
+          initial={false}
+          animate={{ rotate: bezelRotationDeg }}
+          transition={reducedMotion ? INSTANT_TRANSITION : beamTransition}
+          style={{ transformOrigin: '0px 0px' }}
+        >
+          {/* Brushed anodized rotating bezel ring */}
+          <circle
+            cx={0}
+            cy={0}
+            r={OUTER_BEZEL_RADIUS}
+            fill={`url(#${bezelGradId})`}
+            stroke={tokens.fresnelRim}
+            strokeWidth={1}
+          />
+          {/* Inner chamfered metallic retaining lip */}
+          <circle
+            cx={0}
+            cy={0}
+            r={GLASS_DISC_RADIUS + 3}
+            fill="none"
+            stroke={tokens.specularArc}
+            strokeOpacity={darkMode ? 0.34 : 0.72}
+            strokeWidth={0.9}
+          />
+
+          {/* Engraved 0–360° graduation ticks */}
+          <g pointerEvents="none">
+            {DEGREE_TICKS_LOCAL.map((t) => (
+              <line
+                key={t.deg}
+                x1={t.x1}
+                y1={t.y1}
+                x2={t.x2}
+                y2={t.y2}
+                stroke={t.isMajor ? tokens.tickMajor : tokens.tickMinor}
+                strokeWidth={t.isCardinal ? 1.55 : t.isMajor ? 1.05 : 0.7}
+                strokeLinecap="round"
+              />
+            ))}
+          </g>
+
+          {/* 0° North reference diamond pip on bezel */}
+          <polygon
+            points={`0,${-OUTER_BEZEL_RADIUS + 1.5} 3.2,${-OUTER_BEZEL_RADIUS + 6.5} 0,${-OUTER_BEZEL_RADIUS + 9.2} -3.2,${-OUTER_BEZEL_RADIUS + 6.5}`}
+            fill={tokens.alidadeGlow}
+            opacity={0.9}
+            pointerEvents="none"
+          />
+        </motion.g>
       </g>
 
-      {/* Concentric Orbital Tracks: 1-hop Inner Ring & Optional 2-hop Outer Ring */}
-      <circle
-        cx={ASTROLABE_CENTER}
-        cy={ASTROLABE_CENTER}
-        r={ASTROLABE_RING1_RADIUS}
-        fill="none"
-        stroke={tokens.orbitRing1}
-        strokeWidth="1.15"
-        pointerEvents="none"
-      />
-      <circle
-        cx={ASTROLABE_CENTER}
-        cy={ASTROLABE_CENTER}
-        r={ASTROLABE_RING2_RADIUS}
-        fill="none"
-        stroke={tokens.orbitRing2}
-        strokeWidth="1"
-        strokeDasharray="3 4"
-        opacity={showTwoHop ? 1 : 0.35}
-        pointerEvents="none"
-      />
+      {/* === RECESSED SAPPHIRE OPTICAL GLASS PLATE & SILICONE GASKET SEAT === */}
+      <g data-testid="astrolabe-glass-dome">
+        {/* Dark optical sealing gasket rim between metal retaining lip and sapphire glass */}
+        <circle
+          cx={ASTROLABE_CENTER}
+          cy={ASTROLABE_CENTER}
+          r={GLASS_DISC_RADIUS + 1.4}
+          fill={darkMode ? '#0D0F13' : '#64748B'}
+          opacity={darkMode ? 0.92 : 0.42}
+        />
 
-      {/* Ambient Center Optical Halo */}
-      <circle
-        cx={ASTROLABE_CENTER}
-        cy={ASTROLABE_CENTER}
-        r={58}
-        fill={`url(#${centerGlowId})`}
-        pointerEvents="none"
-      />
+        {/* Concave sapphire glass plate */}
+        <circle
+          cx={ASTROLABE_CENTER}
+          cy={ASTROLABE_CENTER}
+          r={GLASS_DISC_RADIUS}
+          fill={`url(#${discGradId})`}
+          stroke={tokens.fresnelRim}
+          strokeWidth={1.1}
+        />
 
-      {/* Curved Optical Bezier Edges */}
+        {/* Clipped interior optical shadows, Fresnel specular dome, reticle & orbital tracks */}
+        <g clipPath={`url(#${discClipId})`} pointerEvents="none">
+          {/* Recessed bevel inner contact shadow */}
+          <circle
+            cx={ASTROLABE_CENTER}
+            cy={ASTROLABE_CENTER}
+            r={GLASS_DISC_RADIUS}
+            fill={`url(#${innerShadowGradId})`}
+          />
+
+          {/* Pointer-reactive curved Fresnel glass dome top specular crescent */}
+          <g
+            transform={`translate(${domeOptics.specularShiftX}, ${domeOptics.specularShiftY})`}
+            style={{
+              transition: reducedMotion ? undefined : 'transform 160ms ease-out',
+            }}
+          >
+            <path
+              d={`M ${ASTROLABE_CENTER - 152} ${ASTROLABE_CENTER - 84} A 174 174 0 0 1 ${
+                ASTROLABE_CENTER + 152
+              } ${ASTROLABE_CENTER - 84} A 196 142 0 0 0 ${
+                ASTROLABE_CENTER - 152
+              } ${ASTROLABE_CENTER - 84} Z`}
+              fill={`url(#${specularGradId})`}
+            />
+            {/* Lower counter-refraction caustic bounce */}
+            <path
+              d={`M ${ASTROLABE_CENTER - 118} ${ASTROLABE_CENTER + 128} A 176 176 0 0 0 ${
+                ASTROLABE_CENTER + 118
+              } ${ASTROLABE_CENTER + 128} A 188 124 0 0 1 ${
+                ASTROLABE_CENTER - 118
+              } ${ASTROLABE_CENTER + 128} Z`}
+              fill={`url(#${lowerBounceGradId})`}
+              opacity={0.72}
+            />
+          </g>
+
+          {/* Subtle chromatic rim dispersion hairline inside glass edge */}
+          <circle
+            cx={ASTROLABE_CENTER}
+            cy={ASTROLABE_CENTER}
+            r={GLASS_DISC_RADIUS - 2.2}
+            fill="none"
+            stroke={tokens.causticRim}
+            strokeWidth={1.1}
+          />
+
+          {/* Cardinal degree numerals etched inside the sapphire perimeter */}
+          {DEGREE_TICKS_LOCAL.filter((t) => t.isCardinal).map((t) => (
+            <text
+              key={t.deg}
+              x={ASTROLABE_CENTER + t.labelX}
+              y={ASTROLABE_CENTER + t.labelY}
+              textAnchor="middle"
+              dominantBaseline="central"
+              fill={tokens.degreeLabel}
+              fontSize="10.5"
+              className="font-editorial-mono tabular-nums"
+            >
+              {t.deg}°
+            </text>
+          ))}
+
+          {/* Precision Azimuth Reticle Crosshairs & Intercardinal Diagonals */}
+          <g stroke={tokens.reticle} strokeWidth="0.8">
+            <line
+              x1={ASTROLABE_CENTER}
+              y1={ASTROLABE_CENTER - GLASS_DISC_RADIUS + 20}
+              x2={ASTROLABE_CENTER}
+              y2={ASTROLABE_CENTER + GLASS_DISC_RADIUS - 20}
+              strokeDasharray="2 4"
+            />
+            <line
+              x1={ASTROLABE_CENTER - GLASS_DISC_RADIUS + 20}
+              y1={ASTROLABE_CENTER}
+              x2={ASTROLABE_CENTER + GLASS_DISC_RADIUS - 20}
+              y2={ASTROLABE_CENTER}
+              strokeDasharray="2 4"
+            />
+            <line
+              x1={ASTROLABE_CENTER - 120}
+              y1={ASTROLABE_CENTER - 120}
+              x2={ASTROLABE_CENTER + 120}
+              y2={ASTROLABE_CENTER + 120}
+              strokeDasharray="1.5 6"
+              opacity={0.62}
+            />
+            <line
+              x1={ASTROLABE_CENTER + 120}
+              y1={ASTROLABE_CENTER - 120}
+              x2={ASTROLABE_CENTER - 120}
+              y2={ASTROLABE_CENTER + 120}
+              strokeDasharray="1.5 6"
+              opacity={0.62}
+            />
+          </g>
+
+          {/* Concentric Orbital Tracks: Inner Altitude Ring, 1-hop Track & Optional 2-hop Track */}
+          <circle
+            cx={ASTROLABE_CENTER}
+            cy={ASTROLABE_CENTER}
+            r={56}
+            fill="none"
+            stroke={tokens.reticle}
+            strokeWidth={0.75}
+            strokeDasharray="2 4"
+          />
+          <circle
+            cx={ASTROLABE_CENTER}
+            cy={ASTROLABE_CENTER}
+            r={ASTROLABE_RING1_RADIUS}
+            fill="none"
+            stroke={tokens.orbitRing1}
+            strokeWidth={1.2}
+          />
+          <circle
+            cx={ASTROLABE_CENTER}
+            cy={ASTROLABE_CENTER}
+            r={ASTROLABE_RING2_RADIUS}
+            fill="none"
+            stroke={tokens.orbitRing2}
+            strokeWidth={1}
+            strokeDasharray="3 4"
+            opacity={showTwoHop ? 1 : 0.35}
+          />
+
+          {/* Ambient Center Optical Halo */}
+          <circle
+            cx={ASTROLABE_CENTER}
+            cy={ASTROLABE_CENTER}
+            r={62}
+            fill={`url(#${centerGlowId})`}
+            className={!reducedMotion ? 'astrolabe-center-breathe' : undefined}
+          />
+        </g>
+      </g>
+
+      {/* === DAMPED OPTICAL ALIDADE SIGHTING NEEDLE (TRACKS ACTIVE NEIGHBOR AZIMUTH) === */}
+      <g
+        data-testid="astrolabe-alidade"
+        transform={`translate(${ASTROLABE_CENTER}, ${ASTROLABE_CENTER})`}
+        pointerEvents="none"
+      >
+        <AnimatePresence>
+          {alidadeAzimuthDeg !== null && (
+            <motion.g
+              key="alidade-needle"
+              initial={reducedMotion ? { opacity: 0.9, rotate: alidadeAzimuthDeg } : { opacity: 0, rotate: alidadeAzimuthDeg }}
+              animate={{ opacity: 1, rotate: alidadeAzimuthDeg }}
+              exit={{ opacity: 0 }}
+              transition={reducedMotion ? INSTANT_TRANSITION : beamTransition}
+              style={{ transformOrigin: '0px 0px' }}
+            >
+              {/* Soft optical sightline glow */}
+              <line
+                x1={0}
+                y1={28}
+                x2={0}
+                y2={-GLASS_DISC_RADIUS + 4}
+                stroke={tokens.alidadeGlow}
+                strokeWidth={2.4}
+                strokeOpacity={0.18}
+                strokeLinecap="round"
+              />
+              {/* Precision etched sighting needle */}
+              <line
+                x1={0}
+                y1={26}
+                x2={0}
+                y2={-GLASS_DISC_RADIUS + 3}
+                stroke={tokens.alidadeStroke}
+                strokeWidth={1.15}
+                strokeLinecap="round"
+              />
+              {/* Vernier sighting diamond tip flush with bezel inner lip */}
+              <polygon
+                points={`0,${-GLASS_DISC_RADIUS + 1} 2.8,${-GLASS_DISC_RADIUS + 6.5} 0,${-GLASS_DISC_RADIUS + 9.5} -2.8,${-GLASS_DISC_RADIUS + 6.5}`}
+                fill={tokens.alidadeGlow}
+                stroke={tokens.alidadeStroke}
+                strokeWidth={0.7}
+              />
+              {/* Counterweight tail ring */}
+              <circle
+                cx={0}
+                cy={29}
+                r={3.2}
+                fill="none"
+                stroke={tokens.alidadeStroke}
+                strokeWidth={1}
+              />
+            </motion.g>
+          )}
+        </AnimatePresence>
+      </g>
+
+      {/* === DUAL-LAYER CURVED OPTICAL FIBER EDGES === */}
       <g>
         {visibleEdges.map((edge) => {
           const isHighlighted =
@@ -294,7 +606,7 @@ export const WikilinkAstrolabeSvg = React.memo(function WikilinkAstrolabeSvg({
           const strokeWidth =
             edge.hop === 2
               ? isHighlighted
-                ? 1.6
+                ? 1.65
                 : 0.95
               : edge.relation === 'mutual'
               ? isHighlighted
@@ -306,6 +618,18 @@ export const WikilinkAstrolabeSvg = React.memo(function WikilinkAstrolabeSvg({
 
           return (
             <g key={edge.id} pointerEvents="none">
+              {/* Soft optical under-glow for highlighted or mutual fibers */}
+              {(isHighlighted || edge.relation === 'mutual') && !isDimmed && (
+                <path
+                  d={pathD}
+                  fill="none"
+                  stroke={strokeColor}
+                  strokeWidth={strokeWidth + 3.2}
+                  strokeLinecap="round"
+                  opacity={isHighlighted ? 0.22 : 0.12}
+                />
+              )}
+              {/* Primary light-guide curve */}
               <path
                 d={pathD}
                 fill="none"
@@ -319,7 +643,7 @@ export const WikilinkAstrolabeSvg = React.memo(function WikilinkAstrolabeSvg({
                     : undefined
                 }
                 strokeLinecap="round"
-                opacity={isDimmed ? 0.22 : edge.hop === 2 ? 0.62 : 0.85}
+                opacity={isDimmed ? 0.22 : edge.hop === 2 ? 0.65 : 0.88}
               />
               {/* Optical Shimmer Flow Arc on Hover/Selection (disabled in reducedMotion) */}
               {isHighlighted && !reducedMotion && (
@@ -344,7 +668,7 @@ export const WikilinkAstrolabeSvg = React.memo(function WikilinkAstrolabeSvg({
         })}
       </g>
 
-      {/* Nodes with Polar Spring Re-Centering & Damped Magnetic Hover */}
+      {/* === FACETED JEWEL NODES WITH POLAR SPRING RE-CENTERING & DAMPED MAGNETIC HOVER === */}
       <g>
         {visibleNodes.map((node) => {
           const isCenter = node.hop === 0;
@@ -357,12 +681,12 @@ export const WikilinkAstrolabeSvg = React.memo(function WikilinkAstrolabeSvg({
           const color = getRelationColor(node.relation, tokens);
           const softBg = getRelationSoftBg(node.relation, tokens);
           const baseRadius = isCenter
-            ? 14
+            ? 14.5
             : node.hop === 1
             ? node.relation === 'mutual'
-              ? 8.5
-              : 7
-            : 5;
+              ? 8.8
+              : 7.2
+            : 5.2;
 
           const mag =
             isCenter || reducedMotion
@@ -384,7 +708,7 @@ export const WikilinkAstrolabeSvg = React.memo(function WikilinkAstrolabeSvg({
             isHovered ||
             isSelected ||
             visibleNodes.length <= 14;
-          const labelOffsetY = isCenter ? 27 : node.y < ASTROLABE_CENTER ? -15 : 18;
+          const labelOffsetY = isCenter ? 28 : node.y < ASTROLABE_CENTER ? -16 : 19;
 
           return (
             <motion.g
@@ -399,7 +723,7 @@ export const WikilinkAstrolabeSvg = React.memo(function WikilinkAstrolabeSvg({
               animate={{
                 x: targetX,
                 y: targetY,
-                opacity: isConnected ? 1 : 0.38,
+                opacity: isConnected ? 1 : 0.36,
               }}
               transition={beamTransition}
               onPointerEnter={() => onHoverNode(node.id)}
@@ -419,7 +743,19 @@ export const WikilinkAstrolabeSvg = React.memo(function WikilinkAstrolabeSvg({
               className="cursor-pointer"
             >
               {/* Generous Invisible Hit Target */}
-              <circle r={isCenter ? 22 : 16} fill="transparent" />
+              <circle r={isCenter ? 24 : 17} fill="transparent" />
+
+              {/* Center Focal Optical Eyepiece Reticle Ring */}
+              {isCenter && (
+                <circle
+                  r={baseRadius + 7.5}
+                  fill="none"
+                  stroke={tokens.centerRing}
+                  strokeWidth={0.9}
+                  strokeDasharray="3 3"
+                  opacity={0.62}
+                />
+              )}
 
               {/* Outer Halo for Center / Mutual / Active */}
               {(isCenter || isHovered || isSelected || node.relation === 'mutual') && (
@@ -427,9 +763,19 @@ export const WikilinkAstrolabeSvg = React.memo(function WikilinkAstrolabeSvg({
                   r={baseRadius + (isHovered || isSelected ? 6.5 : 4.5)}
                   fill={softBg}
                   stroke={isSelected || isHovered ? tokens.selectionRing : color}
-                  strokeWidth={isSelected ? 1.5 : 0.9}
+                  strokeWidth={isSelected ? 1.55 : 0.95}
                   strokeDasharray={node.relation === 'missing' ? '3 3' : undefined}
-                  opacity={isHovered || isSelected ? 0.95 : 0.72}
+                  opacity={isHovered || isSelected ? 0.96 : 0.74}
+                />
+              )}
+
+              {/* Machined Metallic Seating Collar around Jewel Nodes */}
+              {node.relation !== 'missing' && (
+                <circle
+                  r={baseRadius + 1.4}
+                  fill="none"
+                  stroke={darkMode ? 'rgba(255,255,255,0.22)' : 'rgba(15,23,42,0.16)'}
+                  strokeWidth={0.85}
                 />
               )}
 
@@ -442,7 +788,7 @@ export const WikilinkAstrolabeSvg = React.memo(function WikilinkAstrolabeSvg({
                       ? '#131314'
                       : '#FFFFFF'
                     : isCenter
-                    ? tokens.centerCore
+                    ? `url(#${centerJewelGradId})`
                     : color
                 }
                 stroke={
@@ -451,22 +797,35 @@ export const WikilinkAstrolabeSvg = React.memo(function WikilinkAstrolabeSvg({
                     : isCenter
                     ? tokens.centerRing
                     : darkMode
-                    ? 'rgba(19, 19, 20, 0.85)'
-                    : 'rgba(255, 255, 255, 0.92)'
+                    ? 'rgba(19, 19, 20, 0.88)'
+                    : 'rgba(255, 255, 255, 0.94)'
                 }
-                strokeWidth={node.relation === 'missing' ? 1.6 : isCenter ? 2.4 : 1.4}
+                strokeWidth={node.relation === 'missing' ? 1.6 : isCenter ? 2.2 : 1.4}
                 strokeDasharray={node.relation === 'missing' ? '3 2.5' : undefined}
               />
 
-              {/* Inner Specular Highlight Dot on Jewel Nodes */}
+              {/* Inner Specular Highlight Dot & Secondary Facet Glint on Jewel Nodes */}
               {node.relation !== 'missing' && (
-                <circle
-                  cx={-baseRadius * 0.28}
-                  cy={-baseRadius * 0.28}
-                  r={Math.max(1.4, baseRadius * 0.24)}
-                  fill={darkMode ? 'rgba(255,255,255,0.75)' : 'rgba(255,255,255,0.88)'}
-                  pointerEvents="none"
-                />
+                <>
+                  <circle
+                    cx={-baseRadius * 0.28}
+                    cy={-baseRadius * 0.28}
+                    r={Math.max(1.5, baseRadius * 0.24)}
+                    fill={darkMode ? 'rgba(255,255,255,0.82)' : 'rgba(255,255,255,0.92)'}
+                    pointerEvents="none"
+                  />
+                  {isCenter && (
+                    <circle
+                      cx={0}
+                      cy={0}
+                      r={3.2}
+                      fill={darkMode ? '#13161E' : '#FFFFFF'}
+                      stroke={tokens.centerRing}
+                      strokeWidth={1.1}
+                      pointerEvents="none"
+                    />
+                  )}
+                </>
               )}
 
               {/* Node Title Label */}
@@ -479,8 +838,9 @@ export const WikilinkAstrolabeSvg = React.memo(function WikilinkAstrolabeSvg({
                     height={18}
                     rx={9}
                     fill={tokens.labelBg}
-                    stroke={isSelected || isHovered ? color : 'transparent'}
-                    strokeWidth="0.9"
+                    stroke={isSelected || isHovered ? color : tokens.chassisOuter}
+                    strokeOpacity={isSelected || isHovered ? 0.95 : 0.45}
+                    strokeWidth="0.85"
                   />
                   <text
                     textAnchor="middle"

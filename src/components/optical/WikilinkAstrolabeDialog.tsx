@@ -11,7 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import type { WikilinkAstrolabeProps } from '../WikilinkAstrolabe';
-import { useMotionConfig } from '../../contexts/MotionConfigContext';
+import { INSTANT_TRANSITION, useMotionConfig } from '../../contexts/MotionConfigContext';
 import { getSurfaceClass, UI_TOKEN_CLASSES } from '../../theme';
 import { Z_CLASS } from '../../constants/zIndex';
 import { SmoothSwap } from '../MotionPrimitives';
@@ -19,6 +19,7 @@ import {
   ASTROLABE_FILTER_OPTIONS,
   ASTROLABE_RELATION_LABELS,
   buildWikilinkAstrolabeGraph,
+  computeAlidadeAzimuthDeg,
   filterAstrolabeGraph,
   getAstrolabeThemeTokens,
   getRelationColor,
@@ -39,7 +40,14 @@ export const WikilinkAstrolabeDialog = React.memo(function WikilinkAstrolabeDial
   onOpenInSplitView,
   onCreateMissingDoc,
 }: WikilinkAstrolabeProps) {
-  const { uiSpring, uiPopoverTransition, uiScrimTransition, reducedMotion } = useMotionConfig();
+  const {
+    uiSpring,
+    instrumentSpring,
+    pressDetent,
+    uiPopoverTransition,
+    uiScrimTransition,
+    reducedMotion,
+  } = useMotionConfig();
 
   const [focalPath, setFocalPath] = useState<string | null>(currentDocPath);
   const [filterMode, setFilterMode] = useState<AstrolabeFilterMode>('all');
@@ -104,6 +112,11 @@ export const WikilinkAstrolabeDialog = React.memo(function WikilinkAstrolabeDial
       filtered.visibleNodes.find((n) => n.id === targetId) ?? graph.centerNode
     );
   }, [hoveredNodeId, selectedNodeId, filtered.visibleNodes, graph.centerNode]);
+
+  const inspectedAzimuthDeg = useMemo(
+    () => computeAlidadeAzimuthDeg(inspectedNode),
+    [inspectedNode]
+  );
 
   const handleRecenterOnNode = useCallback((node: AstrolabeNode) => {
     if (!node.path) {
@@ -349,29 +362,47 @@ export const WikilinkAstrolabeDialog = React.memo(function WikilinkAstrolabeDial
                       ? graph.counts.totalRing1
                       : graph.counts[opt.value];
                   return (
-                    <button
+                    <motion.button
                       key={opt.value}
                       type="button"
                       data-testid={`astrolabe-filter-${opt.value}`}
+                      whileTap={reducedMotion ? undefined : { scale: pressDetent.scale }}
+                      transition={pressDetent.transition}
                       onClick={() => setFilterMode(opt.value)}
-                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
+                      className={`relative inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
                         isActive
-                          ? UI_TOKEN_CLASSES.primaryButton
+                          ? 'text-[var(--accent-on-primary)]'
                           : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                       }`}
                     >
-                      <span>{opt.label}</span>
-                      <span className="font-editorial-mono tabular-nums opacity-85">
+                      {isActive &&
+                        (reducedMotion ? (
+                          <span
+                            data-filter-pill="static"
+                            className="absolute inset-0 rounded-full bg-[var(--accent-primary)]"
+                          />
+                        ) : (
+                          <motion.span
+                            data-filter-pill="animated"
+                            layoutId="astrolabeFilterActivePill"
+                            transition={instrumentSpring ?? INSTANT_TRANSITION}
+                            className="absolute inset-0 rounded-full bg-[var(--accent-primary)]"
+                          />
+                        ))}
+                      <span className="relative z-10">{opt.label}</span>
+                      <span className="relative z-10 font-editorial-mono tabular-nums opacity-85">
                         {count}
                       </span>
-                    </button>
+                    </motion.button>
                   );
                 })}
               </div>
 
-              <button
+              <motion.button
                 type="button"
                 data-testid="astrolabe-toggle-two-hop"
+                whileTap={reducedMotion ? undefined : { scale: pressDetent.scale }}
+                transition={pressDetent.transition}
                 onClick={() => setShowTwoHop((v) => !v)}
                 className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-medium border transition-colors cursor-pointer ${
                   showTwoHop
@@ -384,7 +415,7 @@ export const WikilinkAstrolabeDialog = React.memo(function WikilinkAstrolabeDial
                 <span className="font-editorial-mono tabular-nums">
                   {graph.counts.ring2}
                 </span>
-              </button>
+              </motion.button>
             </div>
 
             {/* Main Optical Glass Dial Stage */}
@@ -494,6 +525,14 @@ export const WikilinkAstrolabeDialog = React.memo(function WikilinkAstrolabeDial
                               ? `${graph.counts.totalRing1} 关联`
                               : `${inspectedNode.linkCount} 次引用`}
                           </span>
+                          {inspectedAzimuthDeg !== null && (
+                            <span
+                              data-testid="astrolabe-azimuth-readout"
+                              className="text-[11px] font-editorial-mono tabular-nums text-[var(--text-muted)] shrink-0"
+                            >
+                              · 方位 {String(Math.round(inspectedAzimuthDeg)).padStart(3, '0')}°
+                            </span>
+                          )}
                         </div>
                         <div className="text-[11px] text-[var(--text-muted)] truncate">
                           {inspectedNode.snippet

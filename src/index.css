@@ -995,6 +995,33 @@
   animation: prismCompleteSweep var(--prism-sweep-duration, 920ms) cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+@keyframes prismIncidentRay {
+  0%, 100% {
+    opacity: 0.72;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.prism-incident-ray {
+  animation: prismIncidentRay 2.2s ease-in-out infinite;
+}
+
+/* Optical Wikilink Astrolabe: subtle focal center optical halo breathing */
+@keyframes astrolabeCenterBreathe {
+  0%, 100% {
+    opacity: 0.74;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.astrolabe-center-breathe {
+  animation: astrolabeCenterBreathe 3.8s ease-in-out infinite;
+}
+
 @keyframes mdFootnoteTargetPulse {
   0% {
     background-color: transparent;
@@ -1026,7 +1053,9 @@
   .vial-goal-sweep,
   .prism-running-pulse,
   .prism-caustic-flow,
-  .prism-complete-sweep {
+  .prism-complete-sweep,
+  .prism-incident-ray,
+  .astrolabe-center-breathe {
     animation: none !important;
   }
 

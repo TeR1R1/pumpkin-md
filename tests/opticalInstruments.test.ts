@@ -125,9 +125,18 @@ describe('Non-persistent desktop optical instruments (WordGoalVial & FocusPrismT
     assert.doesNotMatch(prismSvgSrc, /stiffness:\s*170/);
     assert.doesNotMatch(prismDialogSrc, /stiffness:\s*170/);
     assert.match(prismDialogSrc, /onPointerMove=\{handleStagePointerMove\}/);
+    assert.match(prismDialogSrc, /data-hovered=\{isStageHovered \? 'true' : 'false'\}/);
     assert.match(prismDialogSrc, /Z_CLASS\.topBarPopover/);
     assert.match(prismDialogSrc, /getSurfaceClass\('popover',\s*darkMode\)/);
     assert.match(prismDialogSrc, /whileTap=\{reducedMotion \? undefined :/);
+
+    // Interlocked optical bench pedestal, retaining clamps, collimators, crystal body & micrometer vernier
+    assert.match(prismSvgSrc, /data-testid="focus-prism-pedestal"/);
+    assert.match(prismSvgSrc, /data-testid="focus-prism-crystal-body"/);
+    assert.match(prismSvgSrc, /data-testid="focus-prism-clamps"/);
+    assert.match(prismSvgSrc, /data-testid="focus-prism-collimators"/);
+    assert.match(prismSvgSrc, /data-testid="focus-prism-vernier"/);
+    assert.match(prismSvgSrc, /PRISM_BENCH_TICKS/);
   });
 
   it('computes valid dual-layer sine-wave SVG paths and handles empty/full/clamped liquid levels', () => {

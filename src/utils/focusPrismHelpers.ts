@@ -17,6 +17,31 @@ export interface FocusPrismLiveSummary {
   formattedTime: string;
 }
 
+export interface PrismBenchTick {
+  percent: number;
+  isMajor: boolean;
+  isMedium: boolean;
+  label?: string;
+}
+
+/**
+ * Etched micrometer scale ticks along the machined optical bench vernier track (0%–100%).
+ */
+export const PRISM_BENCH_TICKS: readonly PrismBenchTick[] = Array.from(
+  { length: 21 },
+  (_, idx) => {
+    const percent = idx * 5;
+    const isMajor = percent % 25 === 0;
+    const isMedium = !isMajor && percent % 10 === 0;
+    return {
+      percent,
+      isMajor,
+      isMedium,
+      label: isMajor ? `${percent}` : undefined,
+    };
+  }
+);
+
 export interface PrismOpticsState {
   /** Horizontal specular highlight shift in SVG units */
   specularShiftX: number;
@@ -34,6 +59,10 @@ export interface PrismOpticsState {
   ridgeShiftY: number;
   /** Soft refractive sheen boost when pointer hovers the crystal stage [0, 1] */
   refractionBoost: number;
+  /** Refracted caustic pool horizontal shift on the metal pedestal */
+  causticShiftX: number;
+  /** Secondary spectral dispersion band shift inside the optical crystal */
+  spectralShiftX: number;
 }
 
 export interface PrismThemeTokens {
@@ -76,6 +105,17 @@ export interface PrismThemeTokens {
   pedestalStart: string;
   pedestalMid: string;
   pedestalEnd: string;
+  /** Machined retaining clamp & bezel collar gradient stops */
+  collarStart: string;
+  collarMid: string;
+  collarEnd: string;
+  /** Thick optical flint glass Fresnel edge rim */
+  fresnelEdge: string;
+  /** Secondary chromatic dispersion tint inside the crystal */
+  dispersionWarm: string;
+  dispersionCool: string;
+  /** Etched micrometer scale tick color on the optical bench */
+  scaleTick: string;
   /** Subtle caustic glow cast onto the pedestal */
   causticGlow: string;
 }
@@ -91,12 +131,12 @@ export const PRISM_THEME_TOKENS: Record<
 > = {
   dark: {
     aistudio: {
-      glassBorder: 'rgba(227, 227, 227, 0.26)',
-      cavityBg: 'rgba(10, 11, 15, 0.78)',
+      glassBorder: 'rgba(227, 227, 227, 0.28)',
+      cavityBg: 'rgba(10, 11, 16, 0.82)',
       facetHighlight: 'rgba(255, 255, 255, 0.14)',
-      specularTop: 'rgba(255, 255, 255, 0.46)',
+      specularTop: 'rgba(255, 255, 255, 0.50)',
       specularBottom: 'rgba(255, 255, 255, 0.03)',
-      rimReflect: 'rgba(168, 199, 250, 0.28)',
+      rimReflect: 'rgba(168, 199, 250, 0.30)',
       facetRidge: 'rgba(227, 227, 227, 0.28)',
       beamStart: '#4F7DF0',
       beamMid: '#78D9EC',
@@ -111,18 +151,25 @@ export const PRISM_THEME_TOKENS: Record<
       completedText: '#FDD663',
       badgeBg: 'rgba(168, 199, 250, 0.16)',
       badgeText: '#D3E3FD',
-      pedestalStart: '#23262D',
-      pedestalMid: '#4A505D',
-      pedestalEnd: '#191B20',
-      causticGlow: 'rgba(168, 199, 250, 0.28)',
+      pedestalStart: '#252830',
+      pedestalMid: '#4E5564',
+      pedestalEnd: '#17191F',
+      collarStart: '#303540',
+      collarMid: '#636B7C',
+      collarEnd: '#1E2128',
+      fresnelEdge: 'rgba(196, 220, 255, 0.42)',
+      dispersionWarm: 'rgba(253, 214, 99, 0.24)',
+      dispersionCool: 'rgba(120, 217, 236, 0.30)',
+      scaleTick: 'rgba(227, 227, 227, 0.34)',
+      causticGlow: 'rgba(168, 199, 250, 0.32)',
     },
     aurora: {
-      glassBorder: 'rgba(225, 232, 229, 0.26)',
-      cavityBg: 'rgba(8, 14, 12, 0.78)',
+      glassBorder: 'rgba(225, 232, 229, 0.28)',
+      cavityBg: 'rgba(8, 14, 12, 0.82)',
       facetHighlight: 'rgba(230, 255, 245, 0.14)',
-      specularTop: 'rgba(240, 255, 248, 0.44)',
+      specularTop: 'rgba(240, 255, 248, 0.48)',
       specularBottom: 'rgba(255, 255, 255, 0.03)',
-      rimReflect: 'rgba(129, 201, 149, 0.28)',
+      rimReflect: 'rgba(129, 201, 149, 0.30)',
       facetRidge: 'rgba(225, 232, 229, 0.28)',
       beamStart: '#2D8A68',
       beamMid: '#78D9EC',
@@ -138,17 +185,24 @@ export const PRISM_THEME_TOKENS: Record<
       badgeBg: 'rgba(129, 201, 149, 0.18)',
       badgeText: '#C9F2D4',
       pedestalStart: '#202B27',
-      pedestalMid: '#455A53',
-      pedestalEnd: '#161E1B',
-      causticGlow: 'rgba(120, 217, 236, 0.26)',
+      pedestalMid: '#485E56',
+      pedestalEnd: '#151D1A',
+      collarStart: '#2A3833',
+      collarMid: '#59746B',
+      collarEnd: '#19221F',
+      fresnelEdge: 'rgba(168, 238, 220, 0.40)',
+      dispersionWarm: 'rgba(129, 201, 149, 0.26)',
+      dispersionCool: 'rgba(120, 217, 236, 0.32)',
+      scaleTick: 'rgba(225, 234, 230, 0.34)',
+      causticGlow: 'rgba(120, 217, 236, 0.30)',
     },
     editorial: {
-      glassBorder: 'rgba(234, 228, 220, 0.26)',
-      cavityBg: 'rgba(16, 13, 10, 0.78)',
+      glassBorder: 'rgba(234, 228, 220, 0.28)',
+      cavityBg: 'rgba(16, 13, 10, 0.82)',
       facetHighlight: 'rgba(255, 246, 228, 0.14)',
-      specularTop: 'rgba(255, 248, 234, 0.42)',
+      specularTop: 'rgba(255, 248, 234, 0.46)',
       specularBottom: 'rgba(255, 255, 255, 0.03)',
-      rimReflect: 'rgba(253, 214, 99, 0.26)',
+      rimReflect: 'rgba(253, 214, 99, 0.28)',
       facetRidge: 'rgba(234, 228, 220, 0.28)',
       beamStart: '#C97B36',
       beamMid: '#F5B952',
@@ -163,18 +217,25 @@ export const PRISM_THEME_TOKENS: Record<
       completedText: '#FFE28A',
       badgeBg: 'rgba(253, 214, 99, 0.16)',
       badgeText: '#FDE7A2',
-      pedestalStart: '#2D2721',
-      pedestalMid: '#5E5042',
-      pedestalEnd: '#1E1A16',
-      causticGlow: 'rgba(253, 214, 99, 0.25)',
+      pedestalStart: '#2E2720',
+      pedestalMid: '#635445',
+      pedestalEnd: '#1D1814',
+      collarStart: '#3B3229',
+      collarMid: '#776553',
+      collarEnd: '#231E18',
+      fresnelEdge: 'rgba(255, 234, 186, 0.38)',
+      dispersionWarm: 'rgba(253, 214, 99, 0.28)',
+      dispersionCool: 'rgba(244, 177, 131, 0.24)',
+      scaleTick: 'rgba(234, 228, 220, 0.36)',
+      causticGlow: 'rgba(253, 214, 99, 0.28)',
     },
     mono: {
-      glassBorder: 'rgba(220, 220, 222, 0.28)',
-      cavityBg: 'rgba(10, 10, 12, 0.80)',
+      glassBorder: 'rgba(220, 220, 222, 0.30)',
+      cavityBg: 'rgba(10, 10, 12, 0.84)',
       facetHighlight: 'rgba(255, 255, 255, 0.15)',
-      specularTop: 'rgba(255, 255, 255, 0.46)',
+      specularTop: 'rgba(255, 255, 255, 0.50)',
       specularBottom: 'rgba(255, 255, 255, 0.03)',
-      rimReflect: 'rgba(255, 255, 255, 0.24)',
+      rimReflect: 'rgba(255, 255, 255, 0.26)',
       facetRidge: 'rgba(220, 220, 222, 0.30)',
       beamStart: '#7B828E',
       beamMid: '#C2C8D1',
@@ -189,20 +250,27 @@ export const PRISM_THEME_TOKENS: Record<
       completedText: '#FFFFFF',
       badgeBg: 'rgba(255, 255, 255, 0.12)',
       badgeText: '#F2F4F8',
-      pedestalStart: '#242528',
-      pedestalMid: '#50535A',
-      pedestalEnd: '#18191B',
-      causticGlow: 'rgba(230, 234, 240, 0.24)',
+      pedestalStart: '#252629',
+      pedestalMid: '#54575F',
+      pedestalEnd: '#17181A',
+      collarStart: '#313338',
+      collarMid: '#686C75',
+      collarEnd: '#1E2023',
+      fresnelEdge: 'rgba(240, 244, 250, 0.38)',
+      dispersionWarm: 'rgba(224, 230, 240, 0.24)',
+      dispersionCool: 'rgba(180, 192, 208, 0.26)',
+      scaleTick: 'rgba(226, 228, 232, 0.36)',
+      causticGlow: 'rgba(230, 234, 240, 0.26)',
     },
   },
   light: {
     aistudio: {
       glassBorder: 'rgba(15, 23, 42, 0.24)',
-      cavityBg: 'rgba(15, 23, 42, 0.07)',
-      facetHighlight: 'rgba(255, 255, 255, 0.56)',
-      specularTop: 'rgba(255, 255, 255, 0.90)',
+      cavityBg: 'rgba(15, 23, 42, 0.065)',
+      facetHighlight: 'rgba(255, 255, 255, 0.58)',
+      specularTop: 'rgba(255, 255, 255, 0.92)',
       specularBottom: 'rgba(255, 255, 255, 0.10)',
-      rimReflect: 'rgba(11, 87, 208, 0.20)',
+      rimReflect: 'rgba(11, 87, 208, 0.22)',
       facetRidge: 'rgba(15, 23, 42, 0.22)',
       beamStart: '#0B57D0',
       beamMid: '#0284C7',
@@ -217,18 +285,25 @@ export const PRISM_THEME_TOKENS: Record<
       completedText: '#B45309',
       badgeBg: 'rgba(11, 87, 208, 0.10)',
       badgeText: '#0B57D0',
-      pedestalStart: '#B5BDC9',
-      pedestalMid: '#E6EAF0',
-      pedestalEnd: '#95A0B0',
-      causticGlow: 'rgba(11, 87, 208, 0.18)',
+      pedestalStart: '#B3BBC8',
+      pedestalMid: '#E9EDF3',
+      pedestalEnd: '#919CAE',
+      collarStart: '#A4AEBD',
+      collarMid: '#DCE3EC',
+      collarEnd: '#808C9E',
+      fresnelEdge: 'rgba(255, 255, 255, 0.82)',
+      dispersionWarm: 'rgba(217, 119, 6, 0.16)',
+      dispersionCool: 'rgba(2, 132, 199, 0.20)',
+      scaleTick: 'rgba(15, 23, 42, 0.34)',
+      causticGlow: 'rgba(11, 87, 208, 0.20)',
     },
     aurora: {
       glassBorder: 'rgba(26, 36, 33, 0.24)',
-      cavityBg: 'rgba(15, 118, 110, 0.08)',
-      facetHighlight: 'rgba(255, 255, 255, 0.56)',
-      specularTop: 'rgba(255, 255, 255, 0.90)',
+      cavityBg: 'rgba(15, 118, 110, 0.075)',
+      facetHighlight: 'rgba(255, 255, 255, 0.58)',
+      specularTop: 'rgba(255, 255, 255, 0.92)',
       specularBottom: 'rgba(255, 255, 255, 0.10)',
-      rimReflect: 'rgba(15, 118, 110, 0.20)',
+      rimReflect: 'rgba(15, 118, 110, 0.22)',
       facetRidge: 'rgba(26, 36, 33, 0.22)',
       beamStart: '#0F766E',
       beamMid: '#0D9488',
@@ -243,18 +318,25 @@ export const PRISM_THEME_TOKENS: Record<
       completedText: '#15803D',
       badgeBg: 'rgba(15, 118, 110, 0.11)',
       badgeText: '#0F766E',
-      pedestalStart: '#B0C0BB',
-      pedestalMid: '#E2EEEA',
-      pedestalEnd: '#8DA39D',
-      causticGlow: 'rgba(15, 118, 110, 0.18)',
+      pedestalStart: '#AEC0BA',
+      pedestalMid: '#E4F0EC',
+      pedestalEnd: '#89A099',
+      collarStart: '#9EB3AC',
+      collarMid: '#D6E7E1',
+      collarEnd: '#779189',
+      fresnelEdge: 'rgba(255, 255, 255, 0.82)',
+      dispersionWarm: 'rgba(21, 128, 61, 0.16)',
+      dispersionCool: 'rgba(13, 148, 136, 0.20)',
+      scaleTick: 'rgba(26, 36, 33, 0.34)',
+      causticGlow: 'rgba(15, 118, 110, 0.20)',
     },
     editorial: {
       glassBorder: 'rgba(41, 35, 30, 0.25)',
-      cavityBg: 'rgba(154, 52, 18, 0.07)',
-      facetHighlight: 'rgba(255, 255, 255, 0.52)',
-      specularTop: 'rgba(255, 255, 255, 0.88)',
+      cavityBg: 'rgba(154, 52, 18, 0.065)',
+      facetHighlight: 'rgba(255, 255, 255, 0.54)',
+      specularTop: 'rgba(255, 255, 255, 0.90)',
       specularBottom: 'rgba(255, 255, 255, 0.10)',
-      rimReflect: 'rgba(180, 83, 9, 0.20)',
+      rimReflect: 'rgba(180, 83, 9, 0.22)',
       facetRidge: 'rgba(41, 35, 30, 0.22)',
       beamStart: '#9A3412',
       beamMid: '#C2410C',
@@ -269,16 +351,23 @@ export const PRISM_THEME_TOKENS: Record<
       completedText: '#B45309',
       badgeBg: 'rgba(154, 52, 18, 0.10)',
       badgeText: '#9A3412',
-      pedestalStart: '#C0B5A8',
-      pedestalMid: '#EEE7DE',
-      pedestalEnd: '#9E9282',
-      causticGlow: 'rgba(180, 83, 9, 0.16)',
+      pedestalStart: '#C0B4A6',
+      pedestalMid: '#F0E9E0',
+      pedestalEnd: '#9C8F7F',
+      collarStart: '#B0A394',
+      collarMid: '#E4DACD',
+      collarEnd: '#8B7D6D',
+      fresnelEdge: 'rgba(255, 252, 245, 0.80)',
+      dispersionWarm: 'rgba(217, 119, 6, 0.18)',
+      dispersionCool: 'rgba(194, 65, 12, 0.16)',
+      scaleTick: 'rgba(41, 35, 30, 0.36)',
+      causticGlow: 'rgba(180, 83, 9, 0.18)',
     },
     mono: {
       glassBorder: 'rgba(31, 35, 40, 0.26)',
-      cavityBg: 'rgba(31, 35, 40, 0.08)',
-      facetHighlight: 'rgba(255, 255, 255, 0.58)',
-      specularTop: 'rgba(255, 255, 255, 0.92)',
+      cavityBg: 'rgba(31, 35, 40, 0.075)',
+      facetHighlight: 'rgba(255, 255, 255, 0.60)',
+      specularTop: 'rgba(255, 255, 255, 0.94)',
       specularBottom: 'rgba(255, 255, 255, 0.10)',
       rimReflect: 'rgba(11, 87, 208, 0.18)',
       facetRidge: 'rgba(31, 35, 40, 0.24)',
@@ -295,10 +384,17 @@ export const PRISM_THEME_TOKENS: Record<
       completedText: '#0B57D0',
       badgeBg: 'rgba(31, 41, 55, 0.09)',
       badgeText: '#1F2937',
-      pedestalStart: '#B4B8BE',
-      pedestalMid: '#E7E9ED',
-      pedestalEnd: '#92979F',
-      causticGlow: 'rgba(31, 41, 55, 0.14)',
+      pedestalStart: '#B3B7BD',
+      pedestalMid: '#E9EBEE',
+      pedestalEnd: '#90959E',
+      collarStart: '#A2A7AF',
+      collarMid: '#DCDFE4',
+      collarEnd: '#7E848D',
+      fresnelEdge: 'rgba(255, 255, 255, 0.84)',
+      dispersionWarm: 'rgba(75, 85, 99, 0.16)',
+      dispersionCool: 'rgba(31, 41, 55, 0.18)',
+      scaleTick: 'rgba(31, 35, 40, 0.36)',
+      causticGlow: 'rgba(31, 41, 55, 0.16)',
     },
   },
 };
@@ -324,6 +420,8 @@ export function computePrismOptics(
       ridgeShiftX: 0,
       ridgeShiftY: 0,
       refractionBoost: 0,
+      causticShiftX: 0,
+      spectralShiftX: 0,
     };
   }
   const nx = Number.isFinite(pointerX) ? Math.max(-1, Math.min(1, pointerX)) : 0;
@@ -343,6 +441,8 @@ export function computePrismOptics(
     ridgeShiftX: Number((nx * (isHovered ? 1.8 : 0.75)).toFixed(2)),
     ridgeShiftY: Number((ny * (isHovered ? 1.2 : 0.45)).toFixed(2)),
     refractionBoost: isHovered ? 1 : 0,
+    causticShiftX: Number((nx * (isHovered ? 11.5 : 6.5)).toFixed(2)),
+    spectralShiftX: Number((-nx * (isHovered ? 8.5 : 4.5)).toFixed(2)),
   };
 }
 
