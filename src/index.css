@@ -182,8 +182,8 @@
   /* Unified Semantic Theme Variables (Dark Mode Defaults) */
   --surface-base: #131314;
   --surface-elevated: #1E1F20;
-  --surface-popover: #232426;
-  --surface-pill: #232426;
+  --surface-popover: #242628;
+  --surface-pill: #242628;
   --surface-scrim: rgba(19, 19, 20, 0.7);
   --surface-hover: rgba(255, 255, 255, 0.09);
   --surface-kbd: rgba(0, 0, 0, 0.3);
@@ -196,10 +196,10 @@
   --border-divider: rgba(255, 255, 255, 0.06);
   --border-popover: rgba(255, 255, 255, 0.1);
   --border-pill: rgba(255, 255, 255, 0.09);
-  --shadow-surface-panel: 0 18px 40px -12px rgba(0, 0, 0, 0.56), 0 4px 12px -2px rgba(0, 0, 0, 0.38);
-  --shadow-surface-popover: 0 12px 28px -8px rgba(0, 0, 0, 0.5), 0 2px 8px -2px rgba(0, 0, 0, 0.34);
-  --shadow-surface-pill: 0 8px 20px -6px rgba(0, 0, 0, 0.44), 0 2px 6px -1px rgba(0, 0, 0, 0.28);
-  --shadow-surface-drag: 0 14px 32px -6px rgba(0, 0, 0, 0.48), 0 4px 12px -2px rgba(0, 0, 0, 0.32);
+  --shadow-surface-panel: inset 0 1px 0 0 rgba(255, 255, 255, 0.065), inset 0 0 0 1px rgba(255, 255, 255, 0.03), 0 24px 56px -12px rgba(0, 0, 0, 0.52), 0 10px 24px -6px rgba(0, 0, 0, 0.34), 0 2px 6px 0 rgba(0, 0, 0, 0.22);
+  --shadow-surface-popover: inset 0 1px 0 0 rgba(255, 255, 255, 0.06), inset 0 0 0 1px rgba(255, 255, 255, 0.028), 0 18px 42px -10px rgba(0, 0, 0, 0.46), 0 6px 16px -4px rgba(0, 0, 0, 0.3), 0 1px 4px 0 rgba(0, 0, 0, 0.2);
+  --shadow-surface-pill: inset 0 1px 0 0 rgba(255, 255, 255, 0.06), inset 0 0 0 1px rgba(255, 255, 255, 0.025), 0 12px 28px -8px rgba(0, 0, 0, 0.42), 0 4px 10px -2px rgba(0, 0, 0, 0.26);
+  --shadow-surface-drag: inset 0 1px 0 0 rgba(255, 255, 255, 0.07), 0 22px 48px -10px rgba(0, 0, 0, 0.5), 0 8px 20px -4px rgba(0, 0, 0, 0.32);
   --text-primary: #E3E3E3;
   --text-secondary: #C4C7C5;
   --text-muted: #8E918F;
@@ -230,10 +230,10 @@
   --text-ui-heading: 14px;
   --text-ui-title: 15px;
 
-  /* Four-Tier Semantic Border Radius Scale */
-  --radius-panel: 1.5rem;     /* rounded-3xl: major panels, modals, dialogs */
-  --radius-overlay: 1rem;     /* rounded-2xl: medium popovers, menus, floating toolbars */
-  --radius-card: 0.75rem;     /* rounded-xl: inner cards, grouped sections, inputs */
+  /* Four-Tier Editorial Semantic Border Radius Scale */
+  --radius-panel: 0.75rem;    /* rounded-xl (12px): major floating panels, modals, dialogs */
+  --radius-overlay: 0.625rem; /* rounded-[10px] (10px): popovers, menus, floating toolbars */
+  --radius-card: 0.5rem;      /* rounded-lg (8px): inner cards, inputs, compact paper slips */
   --radius-control: 9999px;   /* rounded-full: buttons, tags, segmented controls */
   --radius-pill: 9999px;      /* rounded-full: status dots/badges, counters, switches */
 }
@@ -255,10 +255,10 @@
   --border-divider: rgba(0, 0, 0, 0.07);
   --border-popover: rgba(0, 0, 0, 0.09);
   --border-pill: rgba(0, 0, 0, 0.08);
-  --shadow-surface-panel: 0 12px 28px -10px rgba(15, 23, 42, 0.12), 0 2px 6px -1px rgba(15, 23, 42, 0.06);
-  --shadow-surface-popover: 0 8px 20px -8px rgba(15, 23, 42, 0.11), 0 1px 4px -1px rgba(15, 23, 42, 0.05);
-  --shadow-surface-pill: 0 4px 14px -4px rgba(15, 23, 42, 0.1), 0 1px 3px -1px rgba(15, 23, 42, 0.05);
-  --shadow-surface-drag: 0 12px 28px -6px rgba(15, 23, 42, 0.14), 0 3px 10px -2px rgba(15, 23, 42, 0.07);
+  --shadow-surface-panel: inset 0 1px 0 0 rgba(255, 255, 255, 0.85), inset 0 0 0 1px rgba(15, 23, 42, 0.035), 0 22px 52px -12px rgba(15, 23, 42, 0.11), 0 8px 22px -6px rgba(15, 23, 42, 0.065), 0 1px 4px 0 rgba(15, 23, 42, 0.04);
+  --shadow-surface-popover: inset 0 1px 0 0 rgba(255, 255, 255, 0.8), inset 0 0 0 1px rgba(15, 23, 42, 0.032), 0 16px 38px -10px rgba(15, 23, 42, 0.1), 0 5px 14px -4px rgba(15, 23, 42, 0.055), 0 1px 3px 0 rgba(15, 23, 42, 0.035);
+  --shadow-surface-pill: inset 0 1px 0 0 rgba(255, 255, 255, 0.8), inset 0 0 0 1px rgba(15, 23, 42, 0.03), 0 10px 24px -6px rgba(15, 23, 42, 0.09), 0 3px 8px -2px rgba(15, 23, 42, 0.05);
+  --shadow-surface-drag: inset 0 1px 0 0 rgba(255, 255, 255, 0.85), 0 20px 44px -8px rgba(15, 23, 42, 0.13), 0 6px 16px -4px rgba(15, 23, 42, 0.07);
   --text-primary: #1F1F1F;
   --text-secondary: #444746;
   --text-muted: #5F6368;

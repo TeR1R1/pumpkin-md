@@ -15,9 +15,9 @@ import {
 import { OpenFileTab } from '../types/editor';
 import { useMotionConfig } from '../contexts/MotionConfigContext';
 import { shallowEqualProps } from '../utils/memoHelpers';
-import { getSurfaceClass } from '../theme';
+import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
-import { SmoothPresence } from './MotionPrimitives';
+import { SmoothCollapse, SmoothPresence } from './MotionPrimitives';
 
 interface FindReplaceBarProps {
   findOpen: boolean;
@@ -73,8 +73,8 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
   const { uiSpring, uiPopoverTransition, reducedMotion } = useMotionConfig();
 
   const pillGroupClass = darkMode
-    ? 'bg-white/[0.045] border border-white/[0.06]'
-    : 'bg-black/[0.035] border border-black/[0.06]';
+    ? 'bg-white/[0.045]'
+    : 'bg-black/[0.035]';
 
   const getOptionCapsuleClass = (active: boolean) =>
     `h-6 px-2.5 rounded-full text-[11px] font-medium flex items-center justify-center gap-1 shrink-0 whitespace-nowrap transition-[color,background-color,transform] duration-100 cursor-pointer select-none ${
@@ -102,12 +102,13 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
     <AnimatePresence>
       {findOpen && currentDoc && (
         <motion.div
+          data-testid="find-replace-bar"
           initial={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: -8 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: -8 }}
           transition={uiPopoverTransition}
           style={{ contain: 'layout paint' }}
-          className={`absolute top-2.5 right-8 ${Z_CLASS.editorToolbar} w-[356px] rounded-2xl p-2.5 select-none ${getSurfaceClass('popover', darkMode)}`}
+          className={`absolute top-2.5 right-8 ${Z_CLASS.editorToolbar} w-[356px] ${FLOATING_RADIUS_CLASSES.popover} p-2.5 select-none ${getSurfaceClass('popover', darkMode)}`}
         >
           {/* Row 1: Expand Toggle + Search Input (with inline Line Badge) + Close */}
           <div className="flex items-center gap-1.5 px-0.5 py-0.5">
@@ -279,17 +280,9 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
           </div>
 
           {/* Downward Expandable Replace & Batch Action Section
-              Inner padding (pt-2 pb-1 px-0.5) ensures the bottom border & focus ring of the Replace input are NEVER clipped! */}
-          <AnimatePresence initial={false}>
-            {replaceOpen && (
-              <motion.div
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: 'auto' }}
-                exit={{ opacity: 0, height: 0 }}
-                transition={uiSpring}
-                className="overflow-hidden"
-              >
-                <div className="pt-2.5 pb-1.5 px-1 space-y-2 mt-1.5">
+              Inner padding (pt-2.5 pb-1.5 px-1) ensures the bottom border & focus ring of the Replace input are NEVER clipped! */}
+          <SmoothCollapse open={replaceOpen} transition={uiSpring}>
+            <div className="pt-2.5 pb-1.5 px-1 space-y-2 mt-1.5">
                   {/* Row 3: Replace Input (Full Unclipped Border & Focus Ring) */}
                   <div className="relative flex items-center">
                     <input
@@ -382,9 +375,7 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
                     </div>
                   </div>
                 </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
+          </SmoothCollapse>
         </motion.div>
       )}
     </AnimatePresence>

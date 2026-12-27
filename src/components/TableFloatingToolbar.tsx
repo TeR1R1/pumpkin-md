@@ -18,7 +18,7 @@ import { TableColumnAlign, TableVisualStyleId } from '../types/editor';
 import { ActiveTableInfo } from '../utils/textHelpers';
 import { useMotionConfig } from '../contexts/MotionConfigContext';
 import { shallowEqualProps } from '../utils/memoHelpers';
-import { getSurfaceClass } from '../theme';
+import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
 
 interface TableFloatingToolbarProps {
@@ -89,8 +89,8 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
     : uiPopoverTransitionProp ?? ctxPopoverTransition;
 
   const pillGroupClass = darkMode
-    ? 'bg-white/[0.045] border border-white/[0.06]'
-    : 'bg-black/[0.035] border border-black/[0.06]';
+    ? 'bg-white/[0.045]'
+    : 'bg-black/[0.035]';
 
   const getCapsuleClass = (active = false, danger = false, usesLayoutPill = false) =>
     `relative h-6 px-2 rounded-lg text-[11px] font-medium flex items-center justify-center gap-1 shrink-0 whitespace-nowrap transition-[color,background-color,transform] duration-100 cursor-pointer select-none ${
@@ -180,7 +180,7 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
             transformOrigin: 'bottom left',
             contain: 'layout paint',
           }}
-          className={`fixed ${Z_CLASS.editorToolbar} flex flex-wrap items-center gap-1.5 max-w-[calc(100vw-24px)] rounded-2xl px-2 py-1.5 select-none will-change-transform ${getSurfaceClass('popover', darkMode)}`}
+          className={`fixed ${Z_CLASS.editorToolbar} flex flex-wrap items-center gap-1.5 max-w-[calc(100vw-24px)] ${FLOATING_RADIUS_CLASSES.popover} px-2 py-1.5 select-none will-change-transform ${getSurfaceClass('popover', darkMode)}`}
         >
           {/* Active Column Badge */}
           <div

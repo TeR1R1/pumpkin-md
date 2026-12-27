@@ -16,7 +16,7 @@ import {
   Printer,
 } from 'lucide-react';
 import { FileNode } from '../../types/editor';
-import { getSurfaceClass } from '../../theme';
+import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../../theme';
 import { Z_CLASS } from '../../constants/zIndex';
 import type { ExplorerSlice } from '../../hooks/useAppSlices';
 
@@ -119,7 +119,7 @@ export const ExplorerContextMenu = React.memo(function ExplorerContextMenu({
           onMouseDown={(e) => e.stopPropagation()}
           onContextMenu={(e) => e.preventDefault()}
           style={{ left: `${ctxMenu.x}px`, top: `${ctxMenu.y}px`, contain: 'layout paint' }}
-          className={`print-hide fixed ${Z_CLASS.portalContextMenu} w-52 p-1.5 rounded-2xl select-none ${getSurfaceClass('popover', darkMode)}`}
+          className={`print-hide fixed ${Z_CLASS.portalContextMenu} w-52 p-1.5 ${FLOATING_RADIUS_CLASSES.popover} select-none ${getSurfaceClass('popover', darkMode)}`}
         >
           {node && (
             <div className="px-2.5 pt-1 pb-1.5 mb-1.5 text-[11px] font-medium font-editorial-mono truncate text-[var(--text-muted)]">

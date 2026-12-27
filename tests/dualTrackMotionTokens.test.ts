@@ -9,12 +9,14 @@ import {
   INSTANT_TRANSITION,
   MAC_SPRING_BASE,
   MAC_POPOVER_TRANSITION_BASE,
+  SURFACE_RESIZE_TRANSITION_BASE,
   INSTRUMENT_SPRING_BASE,
   DEFAULT_PRESS_DETENT_SCALE,
   getActivePalette,
 } from '../src/theme';
 import { MAC_SPRING, MAC_POPOVER_TRANSITION } from '../src/constants/themes';
 import { MotionConfigProvider } from '../src/contexts/MotionConfigContext';
+import { SmoothResizeContainer } from '../src/components/MotionPrimitives';
 import { MacSwitch } from '../src/components/MacSwitch';
 import { SegmentedControl } from '../src/components/settings/SegmentedControl';
 import { CodeBlockLineBackdrop } from '../src/utils/editorLineBlocks';
@@ -67,6 +69,12 @@ describe('Dual-Track Motion Token System (src/theme/motion.ts)', () => {
     assert.equal(springTokens.tactile.pressDetent.scale, DEFAULT_PRESS_DETENT_SCALE);
     assert.deepEqual(springTokens.uiScrimTransition, springTokens.writing.scrimTransition);
     assert.deepEqual(springTokens.uiFastSwapTransition, springTokens.writing.fastSwapTransition);
+    assert.deepEqual(springTokens.uiResizeTransition, springTokens.writing.resizeTransition);
+    assert.deepEqual(springTokens.writing.resizeTransition, {
+      type: 'tween',
+      ease: SURFACE_RESIZE_TRANSITION_BASE.ease,
+      duration: Number((SURFACE_RESIZE_TRANSITION_BASE.duration * 1.5).toFixed(3)),
+    });
 
     const smoothTokens = buildMotionTokens({
       animPreset: 'smooth',
@@ -115,11 +123,42 @@ describe('Dual-Track Motion Token System (src/theme/motion.ts)', () => {
       assert.deepEqual(tokens.uiPopoverTransition, INSTANT_TRANSITION);
       assert.deepEqual(tokens.uiScrimTransition, INSTANT_TRANSITION);
       assert.deepEqual(tokens.uiFastSwapTransition, INSTANT_TRANSITION);
+      assert.deepEqual(tokens.uiResizeTransition, INSTANT_TRANSITION);
       assert.deepEqual(tokens.subtleRevealTransition, INSTANT_TRANSITION);
       assert.deepEqual(tokens.instrumentSpring, INSTANT_TRANSITION);
       assert.equal(tokens.pressDetent.scale, 1);
       assert.deepEqual(tokens.pressDetent.transition, INSTANT_TRANSITION);
     }
+  });
+
+  it('renders SmoothResizeContainer cleanly in SSR and uses ResizeObserver with reducedMotion support', () => {
+    const tokens = buildMotionTokens({ animPreset: 'spring' });
+    const html = renderToStaticMarkup(
+      React.createElement(MotionConfigProvider, {
+        animPreset: 'spring',
+        uiSpring: tokens.uiSpring,
+        uiPopoverTransition: tokens.uiPopoverTransition,
+        uiResizeTransition: tokens.uiResizeTransition,
+        reducedMotion: false,
+        children: React.createElement(SmoothResizeContainer, {
+          axis: 'height',
+          minHeight: 120,
+          maxHeight: 360,
+          scrollable: true,
+          'data-testid': 'ssr-smooth-resize',
+          children: React.createElement('div', null, '浮动内容'),
+        }),
+      })
+    );
+    assert.match(html, /data-testid="ssr-smooth-resize"/);
+    assert.match(html, /浮动内容/);
+
+    const primitivesSrc = readSource('src/components/MotionPrimitives.tsx');
+    assert.match(primitivesSrc, /export (?:function|const) SmoothResizeContainer/);
+    assert.match(primitivesSrc, /new ResizeObserver\(/);
+    assert.match(primitivesSrc, /el\.offsetHeight/);
+    assert.match(primitivesSrc, /el\.offsetWidth/);
+    assert.match(primitivesSrc, /uiResizeTransition/);
   });
 
   it('clamps extreme or invalid animDurationScale values safely and preserves MAC_SPRING / MAC_POPOVER_TRANSITION compatibility exports', () => {

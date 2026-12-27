@@ -1,8 +1,9 @@
 /**
- * Centralized non-glassmorphic floating surface tokens.
+ * Centralized editorial minimalist floating surface tokens.
  *
- * All floating panels, popovers, pills, and scrims MUST consume these tokens
- * for solid matte backgrounds, crisp 1px borders, and restrained elevation shadows.
+ * All floating panels, popovers, paper slips, and scrims MUST consume these tokens
+ * for borderless solid matte backgrounds, subtle tonal separation, hairline inner
+ * specular highlights, and diffused multi-layer ambient elevation shadows.
  */
 
 export type SurfaceTier = 'panel' | 'popover' | 'pill' | 'scrim';
@@ -12,21 +13,34 @@ export interface SurfaceVariant {
   readonly light: string;
 }
 
+/**
+ * Editorial restrained border-radius tiers for floating surfaces (8px–12px),
+ * replacing bulky capsule/rounded-3xl cards.
+ */
+export const FLOATING_RADIUS_CLASSES = {
+  /** Major floating panels and modals (12px). */
+  panel: 'rounded-xl',
+  /** Secondary menus, popovers, preview cards, and floating toolbars (10px). */
+  popover: 'rounded-[10px]',
+  /** Compact floating slips, toasts, and inline helper bars (8px). */
+  pill: 'rounded-lg',
+} as const;
+
 export const SURFACE_CLASSES: Record<SurfaceTier, SurfaceVariant> = {
-  /** Primary floating panels and modal cards (solid matte surface + 1px border + restrained panel shadow). */
+  /** Primary floating panels and modal sheets (borderless tonal lift + diffused ambient shadow). */
   panel: {
-    dark: 'bg-[#1E1F20] border border-white/[0.08] text-[#E3E3E3] surface-shadow-panel',
-    light: 'bg-white border border-black/[0.08] text-[#1F1F1F] surface-shadow-panel',
+    dark: 'bg-[#1E1F20] text-[#E3E3E3] surface-shadow-panel',
+    light: 'bg-[#FFFFFF] text-[#1F1F1F] surface-shadow-panel',
   },
-  /** Secondary menus, popovers, drawers, and floating toolbars. */
+  /** Secondary menus, popovers, preview cards, and floating toolbars. */
   popover: {
-    dark: 'bg-[#232426] border border-white/[0.10] text-[#E3E3E3] surface-shadow-popover',
-    light: 'bg-white border border-black/[0.09] text-[#1F1F1F] surface-shadow-popover',
+    dark: 'bg-[#242628] text-[#E3E3E3] surface-shadow-popover',
+    light: 'bg-[#FFFFFF] text-[#1F1F1F] surface-shadow-popover',
   },
-  /** Compact floating capsules, status toasts, and inline helper chips. */
+  /** Compact floating slips, status toasts, and inline helper bars. */
   pill: {
-    dark: 'bg-[#232426] border border-white/[0.09] text-[#E3E3E3] surface-shadow-pill',
-    light: 'bg-white border border-black/[0.08] text-[#1F1F1F] surface-shadow-pill',
+    dark: 'bg-[#242628] text-[#E3E3E3] surface-shadow-pill',
+    light: 'bg-[#FFFFFF] text-[#1F1F1F] surface-shadow-pill',
   },
   /** Fullscreen modal & document loading scrims (clean solid-color dimming without blur). */
   scrim: {
@@ -40,12 +54,9 @@ export const SURFACE_CLASSES: Record<SurfaceTier, SurfaceVariant> = {
  * for components that do not receive a `darkMode` prop.
  */
 export const SURFACE_VAR_CLASSES: Record<SurfaceTier, string> = {
-  panel:
-    'bg-[var(--surface-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)] surface-shadow-panel',
-  popover:
-    'bg-[var(--surface-popover)] border border-[var(--border-popover)] text-[var(--text-primary)] surface-shadow-popover',
-  pill:
-    'bg-[var(--surface-pill)] border border-[var(--border-pill)] text-[var(--text-primary)] surface-shadow-pill',
+  panel: 'bg-[var(--surface-elevated)] text-[var(--text-primary)] surface-shadow-panel',
+  popover: 'bg-[var(--surface-popover)] text-[var(--text-primary)] surface-shadow-popover',
+  pill: 'bg-[var(--surface-pill)] text-[var(--text-primary)] surface-shadow-pill',
   scrim: 'bg-[var(--surface-scrim)]',
 };
 

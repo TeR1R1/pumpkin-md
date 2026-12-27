@@ -2,7 +2,7 @@ import React from 'react';
 import { motion, AnimatePresence, type Transition } from 'motion/react';
 import { X } from 'lucide-react';
 import { shallowEqualProps } from '../utils/memoHelpers';
-import { getSurfaceClass } from '../theme';
+import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
 import { useMotionConfig } from '../contexts/MotionConfigContext';
 
@@ -77,7 +77,7 @@ export const ShortcutsModal = React.memo(function ShortcutsModal({
             exit={{ opacity: 0, scale: 0.95, y: 6 }}
             transition={uiPopoverTransition}
             onClick={(e) => e.stopPropagation()}
-            className={`w-full max-w-lg max-h-[80vh] flex flex-col rounded-3xl p-6 ${getSurfaceClass('panel', darkMode)}`}
+            className={`w-full max-w-lg max-h-[80vh] flex flex-col ${FLOATING_RADIUS_CLASSES.panel} p-6 ${getSurfaceClass('panel', darkMode)}`}
           >
             <div className="flex items-center justify-between mb-4 shrink-0">
               <div>

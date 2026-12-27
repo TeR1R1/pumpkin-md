@@ -306,7 +306,8 @@ describe('Settings Center: Architectural & design-system invariants', () => {
     );
     assert.doesNotMatch(viewSrc, /\bcolumns-2\b|\bcolumns-3\b/);
     assert.match(viewSrc, /Z_CLASS\.modal/);
-    assert.match(viewSrc, /rounded-3xl/);
+    assert.match(viewSrc, /FLOATING_RADIUS_CLASSES\.panel/);
+    assert.match(viewSrc, /getSurfaceClass\('panel', darkMode\)/);
   });
 
   it('relocates item:dark-mode to appearance.tsx and removes it from workspace.tsx', () => {

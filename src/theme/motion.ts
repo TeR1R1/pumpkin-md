@@ -45,6 +45,12 @@ export const SUBTLE_REVEAL_TRANSITION_BASE = {
   duration: 0.12,
 };
 
+export const SURFACE_RESIZE_TRANSITION_BASE = {
+  type: 'tween' as const,
+  ease: SMOOTH_EASE,
+  duration: 0.18,
+};
+
 export const INSTRUMENT_SPRING_BASE = {
   type: 'spring' as const,
   stiffness: 170,
@@ -71,12 +77,13 @@ export interface MotionTokenInput {
 export interface DualTrackMotionTokens {
   reducedMotion: boolean;
   animDurationScale: number;
-  /** Track 1 — 无感写作轨：遮罩、浮层、微文案快切与轻量显现 */
+  /** Track 1 — 无感写作轨：遮罩、浮层、微文案快切、轻量显现与同窗平滑缩放 */
   writing: {
     scrimTransition: Transition;
     popoverTransition: Transition;
     fastSwapTransition: Transition;
     subtleRevealTransition: Transition;
+    resizeTransition: Transition;
   };
   /** Track 2 — 精密把玩轨：开关、分段器、实体精密仪器与按压阻尼 */
   tactile: {
@@ -89,6 +96,7 @@ export interface DualTrackMotionTokens {
   uiPopoverTransition: Transition;
   uiScrimTransition: Transition;
   uiFastSwapTransition: Transition;
+  uiResizeTransition: Transition;
   subtleRevealTransition: Transition;
   controlSpring: Transition;
   instrumentSpring: Transition;
@@ -137,6 +145,7 @@ export function buildMotionTokens(input: MotionTokenInput): DualTrackMotionToken
         popoverTransition: INSTANT_TRANSITION,
         fastSwapTransition: INSTANT_TRANSITION,
         subtleRevealTransition: INSTANT_TRANSITION,
+        resizeTransition: INSTANT_TRANSITION,
       },
       tactile: {
         controlSpring: INSTANT_TRANSITION,
@@ -147,6 +156,7 @@ export function buildMotionTokens(input: MotionTokenInput): DualTrackMotionToken
       uiPopoverTransition: INSTANT_TRANSITION,
       uiScrimTransition: INSTANT_TRANSITION,
       uiFastSwapTransition: INSTANT_TRANSITION,
+      uiResizeTransition: INSTANT_TRANSITION,
       subtleRevealTransition: INSTANT_TRANSITION,
       controlSpring: INSTANT_TRANSITION,
       instrumentSpring: INSTANT_TRANSITION,
@@ -176,6 +186,12 @@ export function buildMotionTokens(input: MotionTokenInput): DualTrackMotionToken
     type: 'tween',
     ease: WRITING_EASE,
     duration: scaleDuration(SUBTLE_REVEAL_TRANSITION_BASE.duration, animDurationScale),
+  };
+
+  const resizeTransition: Transition = {
+    type: 'tween',
+    ease: SMOOTH_EASE,
+    duration: scaleDuration(SURFACE_RESIZE_TRANSITION_BASE.duration, animDurationScale),
   };
 
   let controlSpring: Transition;
@@ -233,6 +249,7 @@ export function buildMotionTokens(input: MotionTokenInput): DualTrackMotionToken
       popoverTransition,
       fastSwapTransition,
       subtleRevealTransition,
+      resizeTransition,
     },
     tactile: {
       controlSpring,
@@ -243,6 +260,7 @@ export function buildMotionTokens(input: MotionTokenInput): DualTrackMotionToken
     uiPopoverTransition: popoverTransition,
     uiScrimTransition: scrimTransition,
     uiFastSwapTransition: fastSwapTransition,
+    uiResizeTransition: resizeTransition,
     subtleRevealTransition,
     controlSpring,
     instrumentSpring,

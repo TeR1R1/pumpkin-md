@@ -13,8 +13,9 @@ import { ContextMenuState, OpenFileTab } from '../types/editor';
 import { stripMarkdownSyntax } from '../utils/textHelpers';
 import { useMotionConfig } from '../contexts/MotionConfigContext';
 import { shallowEqualProps } from '../utils/memoHelpers';
-import { getSurfaceClass } from '../theme';
+import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
+import { SmoothResizeContainer } from './MotionPrimitives';
 
 export interface SelectionBoxRect {
   left: number;
@@ -111,8 +112,8 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
       : `L${selectionRange.startLine}–${selectionRange.endLine}`;
 
   const pillGroupClass = darkMode
-    ? 'bg-white/[0.045] border border-white/[0.05]'
-    : 'bg-black/[0.035] border border-black/[0.05]';
+    ? 'bg-white/[0.045]'
+    : 'bg-black/[0.035]';
 
   const toolBtnClass = `h-6 px-2 rounded-lg text-[11px] font-medium flex items-center justify-center gap-1 transition-[color,background-color,transform] duration-100 cursor-pointer ${
     darkMode
@@ -203,12 +204,13 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
             // Prevent losing textarea selection when clicking toolbar buttons
             e.preventDefault();
           }}
-          className={`fixed ${Z_CLASS.contextMenu} flex flex-col gap-1.5 p-1.5 rounded-2xl select-none will-change-transform ${getSurfaceClass('popover', darkMode)}`}
+          className={`fixed ${Z_CLASS.contextMenu} p-1.5 ${FLOATING_RADIUS_CLASSES.popover} select-none will-change-transform ${getSurfaceClass('popover', darkMode)}`}
         >
+          <SmoothResizeContainer axis="both" contentClassName="flex flex-col gap-1.5">
           {/* Row 1: Segmented Typography & Structure Capsules */}
           <div className="flex items-center gap-1.5">
             {/* Capsule Group 1: Inline Text Styling */}
-            <div className={`flex items-center gap-0.5 p-0.5 rounded-xl ${pillGroupClass}`}>
+            <div className={`flex items-center gap-0.5 p-0.5 rounded-lg ${pillGroupClass}`}>
               <button
                 onClick={() => wrapEditorSelection('**')}
                 title="加粗 / 取消加粗 (**文本**)"
@@ -249,7 +251,7 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
             </div>
 
             {/* Capsule Group 2: Block Structure & Clean */}
-            <div className={`flex items-center gap-0.5 p-0.5 rounded-xl ${pillGroupClass}`}>
+            <div className={`flex items-center gap-0.5 p-0.5 rounded-lg ${pillGroupClass}`}>
               <button
                 onClick={cycleLineHeading}
                 title="切换标题层级 (## / ### / # / 正文)"
@@ -349,6 +351,7 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
               </button>
             </div>
           </div>
+          </SmoothResizeContainer>
         </motion.div>
       )}
     </AnimatePresence>

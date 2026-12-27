@@ -2,8 +2,9 @@ import React, { useLayoutEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ArrowDownRight, Bookmark } from 'lucide-react';
 import { useMotionConfig } from '../contexts/MotionConfigContext';
-import { getSurfaceClass } from '../theme';
+import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
+import { SmoothResizeContainer, SmoothSwap } from './MotionPrimitives';
 import {
   computePreviewPopoverPosition,
   type PopoverAnchorRect,
@@ -51,7 +52,7 @@ export const FootnotePreviewCard = React.memo(function FootnotePreviewCard({
   onMouseLeave,
   onJumpToDefinition,
 }: FootnotePreviewCardProps) {
-  const { uiPopoverTransition, reducedMotion } = useMotionConfig();
+  const { uiSpring, uiPopoverTransition, reducedMotion } = useMotionConfig();
   const cardRef = useRef<HTMLDivElement | null>(null);
   const [measuredSize, setMeasuredSize] = useState<{ width: number; height: number } | null>(null);
 
@@ -92,30 +93,50 @@ export const FootnotePreviewCard = React.memo(function FootnotePreviewCard({
     : null;
 
   const slideOffset = reducedMotion ? 0 : position?.placement === 'above' ? 4 : -4;
+  const targetX = position ? Math.round(position.left) : 0;
+  const targetY = position ? Math.round(position.top) : 0;
+  const cardTransition = reducedMotion
+    ? uiPopoverTransition
+    : {
+        opacity: uiPopoverTransition,
+        scale: uiPopoverTransition,
+        x: uiSpring,
+        y: uiSpring,
+      };
 
   return (
     <AnimatePresence>
       {state && position && (
         <motion.div
           ref={cardRef}
-          key={`footnote-preview-${state.id}`}
+          key="footnote-preview-card"
           role="dialog"
           aria-label="脚注预览"
           data-testid="footnote-preview-card"
           data-footnote-preview-placement={position.placement}
           data-footnote-preview-missing={isMissing ? 'true' : 'false'}
-          initial={{ opacity: 0, y: slideOffset, scale: reducedMotion ? 1 : 0.97 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: slideOffset, scale: reducedMotion ? 1 : 0.97 }}
-          transition={uiPopoverTransition}
+          initial={{
+            opacity: 0,
+            x: targetX,
+            y: targetY + slideOffset,
+            scale: reducedMotion ? 1 : 0.97,
+          }}
+          animate={{ opacity: 1, x: targetX, y: targetY, scale: 1 }}
+          exit={{
+            opacity: 0,
+            x: targetX,
+            y: targetY + slideOffset,
+            scale: reducedMotion ? 1 : 0.97,
+          }}
+          transition={cardTransition}
           onMouseEnter={onMouseEnter}
           onMouseLeave={onMouseLeave}
           style={{
-            left: `${position.left}px`,
-            top: `${position.top}px`,
+            left: 0,
+            top: 0,
             contain: 'layout paint',
           }}
-          className={`fixed ${Z_CLASS.contextMenu} w-[340px] max-w-[calc(100vw-24px)] rounded-2xl p-3.5 select-text ${getSurfaceClass(
+          className={`fixed ${Z_CLASS.contextMenu} w-[340px] max-w-[calc(100vw-24px)] ${FLOATING_RADIUS_CLASSES.popover} p-3.5 select-text ${getSurfaceClass(
             'popover',
             darkMode
           )}`}
@@ -145,7 +166,8 @@ export const FootnotePreviewCard = React.memo(function FootnotePreviewCard({
           </div>
 
           {/* Body */}
-          <div className="mt-2.5">
+          <SmoothResizeContainer axis="height" className="mt-2.5">
+            <SmoothSwap swapKey={`${state.id}-${state.definition ? 'def' : 'missing'}`} as="div" y={3} scale={0.99}>
             {state.definition ? (
               state.definition.content ? (
                 <div className="text-[13px] leading-[1.65] text-[var(--text-secondary)] break-words max-h-[200px] overflow-y-auto">
@@ -182,7 +204,8 @@ export const FootnotePreviewCard = React.memo(function FootnotePreviewCard({
                 </p>
               </div>
             )}
-          </div>
+            </SmoothSwap>
+          </SmoothResizeContainer>
 
           {/* Footer Action */}
           {state.definition && (

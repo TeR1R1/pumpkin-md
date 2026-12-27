@@ -14,12 +14,12 @@ import {
 } from 'lucide-react';
 
 import { useMotionConfig } from '../contexts/MotionConfigContext';
-import { getSurfaceClass, SURFACE_VAR_CLASSES } from '../theme';
+import { FLOATING_RADIUS_CLASSES, getSurfaceClass, SURFACE_VAR_CLASSES } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
 import { WordGoalVial } from './WordGoalVial';
 import { FocusPrismTimer } from './FocusPrismTimer';
 import { focusPrismStore, useFocusPrismSummary } from '../stores/focusPrismStore';
-import { SmoothHorizontalCollapse, SmoothSwap, StableLabelSlot } from './MotionPrimitives';
+import { SmoothHorizontalCollapse, SmoothResizeContainer, SmoothSwap, StableLabelSlot } from './MotionPrimitives';
 import type {
   OutlineSlice,
   StatusBarSlice,
@@ -75,7 +75,7 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                     exit={{ opacity: 0, scale: 0.94, x: 10 }}
                     transition={uiPopoverTransition}
                     style={{ transformOrigin: 'center right', contain: 'layout paint' }}
-                    className={`mr-2 w-60 max-h-[68vh] flex flex-col rounded-2xl p-3 ${getSurfaceClass('popover', darkMode)}`}
+                    className={`mr-2 w-60 max-h-[68vh] flex flex-col ${FLOATING_RADIUS_CLASSES.popover} p-3 ${getSurfaceClass('popover', darkMode)}`}
                   >
                     <div className="flex items-center justify-between px-2 pb-2 mb-1">
                       <span className="text-[11px] font-medium tabular-nums text-[var(--text-muted)]">
@@ -517,8 +517,9 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
                     exit={{ opacity: 0, y: 4, scale: 0.97 }}
                     transition={uiPopoverTransition}
                     style={{ transformOrigin: 'bottom right', contain: 'layout paint' }}
-                    className={`absolute bottom-full right-0 mb-2.5 w-64 rounded-2xl p-3.5 text-xs ${getSurfaceClass('popover', darkMode)}`}
+                    className={`absolute bottom-full right-0 mb-2.5 w-64 ${FLOATING_RADIUS_CLASSES.popover} p-3.5 text-xs ${getSurfaceClass('popover', darkMode)}`}
                   >
+                    <SmoothResizeContainer axis="height">
                     <div className="flex items-center justify-between mb-2.5">
                       <span className="text-[11px] font-medium tracking-wide text-[var(--text-muted)]">
                         文档统计
@@ -611,6 +612,7 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
                         <span>自定义状态栏</span>
                       </button>
                     </div>
+                    </SmoothResizeContainer>
                   </motion.div>
                 )}
               </AnimatePresence>
@@ -851,7 +853,7 @@ export const FloatingToast = React.memo(function FloatingToast({
           exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.95 }}
           transition={uiSpring}
           data-testid="floating-toast"
-          className={`print-hide fixed bottom-12 right-6 ${Z_CLASS.toast} px-4 py-2 rounded-full text-xs font-medium flex items-center gap-2 ${SURFACE_VAR_CLASSES.pill} !text-[var(--accent-primary)]`}
+          className={`print-hide fixed bottom-12 right-6 ${Z_CLASS.toast} px-3.5 py-2 ${FLOATING_RADIUS_CLASSES.pill} text-xs font-medium flex items-center gap-2 ${SURFACE_VAR_CLASSES.pill} !text-[var(--accent-primary)]`}
         >
           <SmoothSwap swapKey={isBusyToast ? 'busy' : 'done'} className="inline-flex items-center shrink-0">
             {isBusyToast ? (

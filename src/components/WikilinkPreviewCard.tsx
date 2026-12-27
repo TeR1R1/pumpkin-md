@@ -2,9 +2,9 @@ import React, { useLayoutEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Columns2, FilePlus2, FileText, ArrowUpRight, FolderOpen } from 'lucide-react';
 import { useMotionConfig } from '../contexts/MotionConfigContext';
-import { getSurfaceClass } from '../theme';
+import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
-import { SmoothPresence, SmoothSwap } from './MotionPrimitives';
+import { SmoothPresence, SmoothResizeContainer, SmoothSwap } from './MotionPrimitives';
 import { getDocDisplayTitle } from '../utils/wikilinkHelpers';
 import {
   computePreviewPopoverPosition,
@@ -47,7 +47,7 @@ export const WikilinkPreviewCard = React.memo(function WikilinkPreviewCard({
   onOpenInSplit,
   onCreateDoc,
 }: WikilinkPreviewCardProps) {
-  const { uiPopoverTransition, reducedMotion } = useMotionConfig();
+  const { uiSpring, uiPopoverTransition, reducedMotion } = useMotionConfig();
   const cardRef = useRef<HTMLDivElement | null>(null);
   const [measuredSize, setMeasuredSize] = useState<{ width: number; height: number } | null>(null);
 
@@ -100,30 +100,50 @@ export const WikilinkPreviewCard = React.memo(function WikilinkPreviewCard({
     : null;
 
   const slideOffset = reducedMotion ? 0 : position?.placement === 'above' ? 4 : -4;
+  const targetX = position ? Math.round(position.left) : 0;
+  const targetY = position ? Math.round(position.top) : 0;
+  const cardTransition = reducedMotion
+    ? uiPopoverTransition
+    : {
+        opacity: uiPopoverTransition,
+        scale: uiPopoverTransition,
+        x: uiSpring,
+        y: uiSpring,
+      };
 
   return (
     <AnimatePresence>
       {visible && state && position && (
         <motion.div
           ref={cardRef}
-          key={`wikilink-preview-${state.resolvedPath ?? state.target}`}
+          key="wikilink-preview-card"
           role="dialog"
           aria-label="双链文档预览"
           data-testid="wikilink-preview-card"
           data-wikilink-preview-placement={position.placement}
           data-wikilink-preview-missing={isMissing ? 'true' : 'false'}
-          initial={{ opacity: 0, y: slideOffset, scale: reducedMotion ? 1 : 0.97 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: slideOffset, scale: reducedMotion ? 1 : 0.97 }}
-          transition={uiPopoverTransition}
+          initial={{
+            opacity: 0,
+            x: targetX,
+            y: targetY + slideOffset,
+            scale: reducedMotion ? 1 : 0.97,
+          }}
+          animate={{ opacity: 1, x: targetX, y: targetY, scale: 1 }}
+          exit={{
+            opacity: 0,
+            x: targetX,
+            y: targetY + slideOffset,
+            scale: reducedMotion ? 1 : 0.97,
+          }}
+          transition={cardTransition}
           onMouseEnter={onMouseEnter}
           onMouseLeave={onMouseLeave}
           style={{
-            left: `${position.left}px`,
-            top: `${position.top}px`,
+            left: 0,
+            top: 0,
             contain: 'layout paint',
           }}
-          className={`fixed ${Z_CLASS.contextMenu} w-[348px] max-w-[calc(100vw-24px)] rounded-2xl p-3.5 select-text ${getSurfaceClass(
+          className={`fixed ${Z_CLASS.contextMenu} w-[348px] max-w-[calc(100vw-24px)] ${FLOATING_RADIUS_CLASSES.popover} p-3.5 select-text ${getSurfaceClass(
             'popover',
             darkMode
           )}`}
@@ -171,18 +191,18 @@ export const WikilinkPreviewCard = React.memo(function WikilinkPreviewCard({
           </div>
 
           {/* Body */}
-          <div className="mt-2.5 min-h-[84px]">
+          <SmoothResizeContainer axis="height" minHeight={84} className="mt-2.5" contentClassName="min-h-[84px]">
             <SmoothSwap
               swapKey={
                 isMissing
-                  ? 'missing'
+                  ? `missing-${state.target}`
                   : state.loading
-                  ? 'loading'
+                  ? `loading-${state.resolvedPath ?? state.target}`
                   : state.error
-                  ? 'error'
+                  ? `error-${state.resolvedPath ?? state.target}`
                   : state.summary?.isEmpty
-                  ? 'empty'
-                  : 'summary'
+                  ? `empty-${state.resolvedPath ?? state.target}`
+                  : `summary-${state.resolvedPath ?? state.target}`
               }
               as="div"
               y={3}
@@ -228,7 +248,7 @@ export const WikilinkPreviewCard = React.memo(function WikilinkPreviewCard({
                 </div>
               ) : null}
             </SmoothSwap>
-          </div>
+          </SmoothResizeContainer>
 
           {/* Footer Action Bar */}
           <div className="mt-3.5 flex items-center justify-between gap-2">
