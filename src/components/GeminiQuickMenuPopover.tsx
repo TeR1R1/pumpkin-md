@@ -140,27 +140,32 @@ export const GeminiQuickMenuPopover = React.memo(function GeminiQuickMenuPopover
               ))}
             </div>
 
-            <div className="mt-3 pt-3 border-t border-[var(--border-divider)] flex gap-1.5">
-              <input
-                type="text"
-                value={customInstructionInput}
-                onChange={(e) => setCustomInstructionInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && customInstructionInput.trim()) {
-                    const p = selectionRange.text
-                      ? `请针对工作区文件 "${currentDoc.path}" 第 ${selectionRange.startLine}–${selectionRange.endLine} 行：\n\`\`\`\n${selectionRange.text}\n\`\`\`\n执行：${customInstructionInput.trim()}（请直接修改该文件）`
-                      : `请读取工作区文件 "${currentDoc.path}"，${customInstructionInput.trim()}，并直接将结果写回该文件中。`;
-                    copyToClipboard(p, 'custom-g');
-                    setGeminiMenuOpen(false);
-                  }
-                }}
-                placeholder="输入要求，回车生成带路径指令..."
-                className={`flex-1 min-w-0 px-3 py-1.5 text-xs rounded-xl outline-none transition-colors ${
-                  darkMode
-                    ? 'bg-[#131314] text-[#E3E3E3] placeholder:text-[var(--text-muted)] focus:ring-1 focus:ring-[#A8C7FA]'
-                    : 'bg-[#F0F4F9] text-[#1F1F1F] placeholder:text-[var(--text-muted)]'
-                }`}
-              />
+            <div className="mt-3.5 space-y-1.5">
+              <div className="px-0.5 text-[11px] font-medium text-[var(--text-muted)]">
+                自定义指令
+              </div>
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={customInstructionInput}
+                  onChange={(e) => setCustomInstructionInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && customInstructionInput.trim()) {
+                      const p = selectionRange.text
+                        ? `请针对工作区文件 "${currentDoc.path}" 第 ${selectionRange.startLine}–${selectionRange.endLine} 行：\n\`\`\`\n${selectionRange.text}\n\`\`\`\n执行：${customInstructionInput.trim()}（请直接修改该文件）`
+                        : `请读取工作区文件 "${currentDoc.path}"，${customInstructionInput.trim()}，并直接将结果写回该文件中。`;
+                      copyToClipboard(p, 'custom-g');
+                      setGeminiMenuOpen(false);
+                    }
+                  }}
+                  placeholder="输入要求，回车生成带路径指令..."
+                  className={`flex-1 min-w-0 px-3 py-1.5 text-xs rounded-xl outline-none transition-colors ${
+                    darkMode
+                      ? 'bg-[#131314] text-[#E3E3E3] placeholder:text-[var(--text-muted)] focus:ring-1 focus:ring-[#A8C7FA]'
+                      : 'bg-[#F0F4F9] text-[#1F1F1F] placeholder:text-[var(--text-muted)]'
+                  }`}
+                />
+              </div>
             </div>
           </motion.div>
       )}

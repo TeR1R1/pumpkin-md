@@ -54,6 +54,18 @@ export function getSurfaceClass(tier: SurfaceTier, darkMode: boolean): string {
 }
 
 /**
+ * Semantic box-shadow CSS variable references backed by `:root` / `.light-mode`
+ * in `src/index.css`. Use in JS/Motion inline styles (e.g. `whileDrag`) so dark
+ * and light themes stay strictly symmetric without hardcoded heavy black shadows.
+ */
+export const SURFACE_SHADOW_VARS = {
+  panel: 'var(--shadow-surface-panel)',
+  popover: 'var(--shadow-surface-popover)',
+  pill: 'var(--shadow-surface-pill)',
+  drag: 'var(--shadow-surface-drag)',
+} as const;
+
+/**
  * Semantic UI control & interactive token classes backed by `:root` / `.light-mode`
  * CSS custom properties in `src/index.css`. Automatically adapt to dark and light themes
  * without needing per-component `darkMode ? ... : ...` boilerplate.

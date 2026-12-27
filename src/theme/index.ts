@@ -16,6 +16,7 @@ export type { FontStylePreset } from './fonts';
 export {
   SURFACE_CLASSES,
   SURFACE_VAR_CLASSES,
+  SURFACE_SHADOW_VARS,
   UI_TOKEN_CLASSES,
   getSurfaceClass,
 } from './surfaces';

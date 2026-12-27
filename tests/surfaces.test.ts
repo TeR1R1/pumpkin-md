@@ -5,6 +5,7 @@ import path from 'node:path';
 import {
   SURFACE_CLASSES,
   SURFACE_VAR_CLASSES,
+  SURFACE_SHADOW_VARS,
   UI_TOKEN_CLASSES,
   getSurfaceClass,
   type SurfaceTier,
@@ -79,6 +80,10 @@ describe('surface tokens (non-glassmorphic)', () => {
       '--border-divider',
       '--border-popover',
       '--border-pill',
+      '--shadow-surface-panel',
+      '--shadow-surface-popover',
+      '--shadow-surface-pill',
+      '--shadow-surface-drag',
       '--text-primary',
       '--text-secondary',
       '--text-muted',
@@ -111,5 +116,46 @@ describe('surface tokens (non-glassmorphic)', () => {
       assert.doesNotMatch(cls, /backdrop-blur/);
       assert.doesNotMatch(cls, /shadow-2xl/);
     }
+
+    for (const [tier, shadowVar] of Object.entries(SURFACE_SHADOW_VARS)) {
+      const expectedVar = `--shadow-surface-${tier}`;
+      assert.equal(shadowVar, `var(${expectedVar})`);
+      assert.ok(rootBlock.includes(`${expectedVar}:`), `Missing ${expectedVar} in :root`);
+      assert.ok(lightBlock.includes(`${expectedVar}:`), `Missing ${expectedVar} in .light-mode`);
+    }
+  });
+
+  it('uses symmetric semantic shadow and surface tokens without hardcoded drag shadows or #1E1F20 inline blocks', () => {
+    const readSrc = (rel: string) =>
+      fs.readFileSync(path.resolve(process.cwd(), rel), 'utf-8');
+
+    const settingsPopoverSrc = readSrc('src/components/settings/SettingsPopover.tsx');
+    const editorTopBarSrc = readSrc('src/components/EditorTopBar.tsx');
+    assert.doesNotMatch(settingsPopoverSrc, /rgba\(0,\s*0,\s*0,\s*0\.35\)/);
+    assert.doesNotMatch(editorTopBarSrc, /rgba\(0,\s*0,\s*0,\s*0\.35\)/);
+    assert.match(settingsPopoverSrc, /SURFACE_SHADOW_VARS\.drag/);
+    assert.match(editorTopBarSrc, /SURFACE_SHADOW_VARS\.drag/);
+
+    const richMediaSrc = readSrc('src/components/RichMediaBlocks.tsx');
+    assert.doesNotMatch(richMediaSrc, /#1E1F20/i);
+    assert.match(richMediaSrc, /SURFACE_VAR_CLASSES\.panel/);
+
+    const maxSettingsSrc = readSrc('src/components/settings/MaximizedSettingsView.tsx');
+    assert.doesNotMatch(maxSettingsSrc, /bg-\[#17181A\]/);
+    assert.doesNotMatch(maxSettingsSrc, /bg-\[#141516\]\/60/);
+    assert.doesNotMatch(maxSettingsSrc, /bg-\[#F3F6FB\]\/75/);
+    assert.doesNotMatch(maxSettingsSrc, /(?<!:)bg-white\/\[0\.03\]/);
+    assert.doesNotMatch(maxSettingsSrc, /bg-\[#F4F7FC\]/);
+    assert.doesNotMatch(maxSettingsSrc, /bg-\[#121314\]/);
+    assert.doesNotMatch(maxSettingsSrc, /bg-\[#F1F4F9\]/);
+    assert.match(maxSettingsSrc, /bg-\[var\(--surface-base\)\]/);
+    assert.match(maxSettingsSrc, /bg-\[var\(--surface-input(?:-subtle)?\)\]/);
+
+    const dualEditorSrc = readSrc('src/components/DualLayerEditorView.tsx');
+    const splitAsideMatch = dualEditorSrc.match(
+      /data-testid="split-sidebar"[\s\S]*?data-testid="split-resize-handle"/
+    );
+    assert.ok(splitAsideMatch, 'Could not locate SplitReferenceSidebar markup');
+    assert.doesNotMatch(splitAsideMatch[0], /\bborder-l\b/);
   });
 });
