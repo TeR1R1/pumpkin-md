@@ -2,6 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { buildPageTransitionVariants, buildMotionTokens, INSTANT_TRANSITION } from '../src/theme';
+import { buildAnimationCards } from '../src/components/settings/domains/animation';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 
@@ -335,4 +339,129 @@ test('Settings Domains SmoothCollapse: all 8 conditional sub-panels use SmoothCo
       `${file} must reuse SmoothCollapse instead of hand-written AnimatePresence collapse blocks`
     );
   }
+});
+
+test('Motion Preset Consistency: spring and snappy pageTransitionVariants honor animStiffness, animDamping, and animDurationScale with safe mass floor', () => {
+  const springNormal = buildPageTransitionVariants({
+    animPreset: 'spring',
+    animStiffness: 900,
+    animDamping: 48,
+    animDurationScale: 1.4,
+    pageTransitionStyle: 'slide',
+  });
+  assert.deepEqual(springNormal.transition, {
+    type: 'spring',
+    stiffness: 900,
+    damping: 48,
+    mass: 0.59,
+  });
+
+  const snappyNormal = buildPageTransitionVariants({
+    animPreset: 'snappy',
+    animStiffness: 800,
+    animDamping: 40,
+    animDurationScale: 0.6,
+    pageTransitionStyle: 'scale',
+  });
+  assert.deepEqual(snappyNormal.transition, {
+    type: 'spring',
+    stiffness: 1000,
+    damping: 46,
+    mass: 0.19,
+  });
+
+  // Extreme low animDurationScale preserves positive mass lower bound >= 0.1
+  const extremeSnappy = buildPageTransitionVariants({
+    animPreset: 'snappy',
+    animStiffness: 800,
+    animDamping: 40,
+    animDurationScale: 0.1,
+    pageTransitionStyle: 'slide',
+  });
+  const extremeTransition = extremeSnappy.transition as { type: string; mass: number };
+  assert.equal(extremeTransition.type, 'spring');
+  assert.ok(extremeTransition.mass >= 0.1, `Expected mass >= 0.1, got ${extremeTransition.mass}`);
+
+  // Smooth preset scales tween duration
+  const smoothVariants = buildPageTransitionVariants({
+    animPreset: 'smooth',
+    animDurationScale: 2.0,
+    pageTransitionStyle: 'fade',
+  });
+  assert.deepEqual(smoothVariants.transition, {
+    type: 'tween',
+    duration: 0.32,
+    ease: [0.22, 1, 0.36, 1],
+  });
+
+  // Minimal / OS reducedMotion degrades to INSTANT_TRANSITION with static neutral geometry
+  const reducedVariants = buildPageTransitionVariants({
+    animPreset: 'spring',
+    animStiffness: 900,
+    animDamping: 48,
+    animDurationScale: 1.4,
+    pageTransitionStyle: 'blur',
+    osReducedMotion: true,
+  });
+  assert.deepEqual(reducedVariants.transition, INSTANT_TRANSITION);
+  assert.deepEqual(reducedVariants.initial, {
+    opacity: 0,
+    scale: 1,
+    y: 0,
+    filter: 'blur(0px)',
+  });
+});
+
+test('Animation Settings Card: renders reduced-motion override banner under minimal preset or OS reduced motion and hides it in normal mode', () => {
+  const baseAnimation = {
+    animPreset: 'spring' as const,
+    animStiffness: 860,
+    animDamping: 46,
+    animDurationScale: 1.0,
+    pageTransitionStyle: 'slide' as const,
+  };
+  const uiSpring = buildMotionTokens({ animPreset: 'spring' }).uiSpring;
+
+  const normalCards = buildAnimationCards({
+    animation: baseAnimation,
+    darkMode: true,
+    uiSpring,
+    updatePref: () => {},
+    reducedMotion: false,
+    osReducedMotion: false,
+  });
+  const normalHtml = renderToStaticMarkup(
+    React.createElement(React.Fragment, null, normalCards[0].renderCardBody('test'))
+  );
+  assert.doesNotMatch(normalHtml, /data-testid="animation-reduced-motion-banner"/);
+
+  const minimalCards = buildAnimationCards({
+    animation: { ...baseAnimation, animPreset: 'minimal' },
+    darkMode: false,
+    uiSpring: INSTANT_TRANSITION,
+    updatePref: () => {},
+    reducedMotion: true,
+    osReducedMotion: false,
+  });
+  const minimalHtml = renderToStaticMarkup(
+    React.createElement(React.Fragment, null, minimalCards[0].renderCardBody('test'))
+  );
+  assert.match(minimalHtml, /data-testid="animation-reduced-motion-banner"/);
+  assert.match(minimalHtml, /data-reduced-motion-source="minimal"/);
+  assert.match(minimalHtml, /bg-\[var\(--surface-control\)\]/);
+
+  const osCards = buildAnimationCards({
+    animation: baseAnimation,
+    darkMode: true,
+    uiSpring: INSTANT_TRANSITION,
+    updatePref: () => {},
+    reducedMotion: true,
+    osReducedMotion: true,
+  });
+  const osHtml = renderToStaticMarkup(
+    React.createElement(React.Fragment, null, osCards[0].renderCardBody('test'))
+  );
+  assert.match(osHtml, /data-testid="animation-reduced-motion-banner"/);
+  assert.match(osHtml, /data-reduced-motion-source="os"/);
+  assert.match(osHtml, /系统已开启「减弱动态效果」/);
 });

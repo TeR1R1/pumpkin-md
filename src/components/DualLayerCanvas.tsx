@@ -150,6 +150,7 @@ export const DualLayerCanvas = React.memo(function DualLayerCanvas({
         onMouseMove={onMouseMove}
         onMouseUp={onMouseUp}
         onContextMenu={onContextMenu}
+        data-md-instant-morph={disableInlineMorph ? 'true' : undefined}
         className={`flex-1 relative min-h-full min-w-0 select-none ${
           hoveringCheckbox || hoveringCodeCopy ? 'cursor-pointer' : 'cursor-text'
         }`}
@@ -171,7 +172,6 @@ export const DualLayerCanvas = React.memo(function DualLayerCanvas({
         <pre
           ref={highlightPreRef}
           aria-hidden="true"
-          data-md-instant-morph={disableInlineMorph ? 'true' : undefined}
           style={{
             fontSize: `${fontSize}px`,
             lineHeight: `${exactLineHeightPx}px`,

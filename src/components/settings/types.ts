@@ -179,6 +179,8 @@ export interface SettingsSharedProps {
   pageTransitionVariants?: PageTransitionVariants;
   uiPopoverTransition: Transition;
   uiSpring: Transition;
+  reducedMotion?: boolean;
+  osReducedMotion?: boolean;
   setFindOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setShortcutsOpen: React.Dispatch<React.SetStateAction<boolean>>;
   currentDoc: OpenFileTab | null;

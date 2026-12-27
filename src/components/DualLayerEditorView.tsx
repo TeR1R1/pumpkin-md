@@ -1216,12 +1216,17 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [expWikilinkPreview, wikilinkPreviewState, dismissWikilinkPreview]);
 
-  // Dismiss preview cleanly on toggle off, mode switch, document switch, or active scroll
+  // Dismiss preview unconditionally on reading mode or active document switch
+  useEffect(() => {
+    dismissWikilinkPreview();
+  }, [readableMdMode, currentDoc?.path, dismissWikilinkPreview]);
+
+  // Dismiss preview cleanly on toggle off or active scroll
   useEffect(() => {
     if (!expWikilinkPreview || isScrolling) {
       dismissWikilinkPreview();
     }
-  }, [expWikilinkPreview, isScrolling, readableMdMode, currentDoc?.path, dismissWikilinkPreview]);
+  }, [expWikilinkPreview, isScrolling, dismissWikilinkPreview]);
 
   useEffect(() => {
     return () => {
@@ -1832,17 +1837,16 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
                   onOpenLightbox={(img) => setLightboxImage(img)}
                 />
               )}
-              {expWikilinkPreview && (
-                <WikilinkPreviewCard
-                  state={wikilinkPreviewState}
-                  darkMode={darkMode}
-                  onMouseEnter={handlePreviewCardMouseEnter}
-                  onMouseLeave={handlePreviewCardMouseLeave}
-                  onOpenDoc={handlePreviewOpenDoc}
-                  onOpenInSplit={handlePreviewOpenInSplit}
-                  onCreateDoc={handlePreviewCreateDoc}
-                />
-              )}
+              <WikilinkPreviewCard
+                state={wikilinkPreviewState}
+                visible={expWikilinkPreview && Boolean(wikilinkPreviewState)}
+                darkMode={darkMode}
+                onMouseEnter={handlePreviewCardMouseEnter}
+                onMouseLeave={handlePreviewCardMouseLeave}
+                onOpenDoc={handlePreviewOpenDoc}
+                onOpenInSplit={handlePreviewOpenInSplit}
+                onCreateDoc={handlePreviewCreateDoc}
+              />
               <FootnotePreviewCard
                 state={footnotePreviewState}
                 darkMode={darkMode}

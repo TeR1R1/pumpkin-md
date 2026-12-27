@@ -6,6 +6,9 @@ import {
   computeSessionWordDelta,
   formatCountdown,
   normalizeFocusPrismMinutes,
+  readFocusPrismChimeMuted,
+  reconcileFocusPrismDurationChange,
+  writeFocusPrismChimeMuted,
   type FocusPrismLiveSummary,
   type FocusPrismStatus,
 } from '../utils/focusPrismHelpers';
@@ -47,16 +50,25 @@ export const FocusPrismTimer = React.memo(function FocusPrismTimer({
   const { reducedMotion } = useMotionConfig();
 
   const normalizedMinutes = normalizeFocusPrismMinutes(defaultMinutes);
-  const totalSeconds = normalizedMinutes * 60;
+  const defaultTotalSeconds = normalizedMinutes * 60;
 
   const [hasOpened, setHasOpened] = useState(open);
   const [status, setStatus] = useState<FocusPrismStatus>('idle');
-  const [remainingSeconds, setRemainingSeconds] = useState<number>(totalSeconds);
+  const [sessionTotalSeconds, setSessionTotalSeconds] = useState<number>(defaultTotalSeconds);
+  const [remainingSeconds, setRemainingSeconds] = useState<number>(defaultTotalSeconds);
   const [baselineWords, setBaselineWords] = useState<number>(wordCount);
   const [sweepKey, setSweepKey] = useState(0);
-  const [chimeMuted, setChimeMuted] = useState(false);
+  const [chimeMuted, setChimeMuted] = useState<boolean>(() => readFocusPrismChimeMuted());
   const [endTimestamp, setEndTimestamp] = useState<number | null>(null);
   const [pausedRemainingSeconds, setPausedRemainingSeconds] = useState<number | null>(null);
+
+  const prevDefaultMinutesRef = useRef<number>(normalizedMinutes);
+  const statusRef = useRef<FocusPrismStatus>(status);
+  statusRef.current = status;
+  const sessionTotalSecondsRef = useRef<number>(sessionTotalSeconds);
+  sessionTotalSecondsRef.current = sessionTotalSeconds;
+  const remainingSecondsRef = useRef<number>(remainingSeconds);
+  remainingSecondsRef.current = remainingSeconds;
 
   const endTimestampRef = useRef<number | null>(null);
   const pausedRemainingMsRef = useRef<number | null>(null);
@@ -79,12 +91,30 @@ export const FocusPrismTimer = React.memo(function FocusPrismTimer({
     }
   }, [open]);
 
-  // Sync remaining time when defaultMinutes changes externally while idle
+  // Reconcile external defaultMinutes changes across idle / running / paused / completed states
   useEffect(() => {
-    if (status === 'idle') {
-      setRemainingSeconds(totalSeconds);
+    if (prevDefaultMinutesRef.current === normalizedMinutes) {
+      return;
     }
-  }, [status, totalSeconds]);
+    prevDefaultMinutesRef.current = normalizedMinutes;
+
+    const next = reconcileFocusPrismDurationChange({
+      status: statusRef.current,
+      sessionTotalSeconds: sessionTotalSecondsRef.current,
+      remainingSeconds: remainingSecondsRef.current,
+      nextDefaultMinutes: normalizedMinutes,
+    });
+
+    if (next.shouldClearTimers) {
+      endTimestampRef.current = null;
+      pausedRemainingMsRef.current = null;
+      setEndTimestamp(null);
+      setPausedRemainingSeconds(null);
+    }
+    setStatus(next.status);
+    setSessionTotalSeconds(next.sessionTotalSeconds);
+    setRemainingSeconds(next.remainingSeconds);
+  }, [normalizedMinutes]);
 
   // Drift-free background countdown interval (continues running even when showcase is closed)
   useEffect(() => {
@@ -164,9 +194,10 @@ export const FocusPrismTimer = React.memo(function FocusPrismTimer({
     }
 
     if (status === 'idle' || status === 'completed') {
-      const freshSeconds = totalSeconds;
+      const freshSeconds = defaultTotalSeconds;
       const nextEnd = Date.now() + freshSeconds * 1000;
       setBaselineWords(latestWordCountRef.current);
+      setSessionTotalSeconds(freshSeconds);
       setRemainingSeconds(freshSeconds);
       pausedRemainingMsRef.current = null;
       setPausedRemainingSeconds(null);
@@ -180,14 +211,14 @@ export const FocusPrismTimer = React.memo(function FocusPrismTimer({
     const resumeMs =
       pausedRemainingMsRef.current !== null && pausedRemainingMsRef.current > 0
         ? pausedRemainingMsRef.current
-        : (remainingSeconds > 0 ? remainingSeconds : totalSeconds) * 1000;
+        : (remainingSeconds > 0 ? remainingSeconds : sessionTotalSeconds) * 1000;
     const nextEnd = Date.now() + resumeMs;
     pausedRemainingMsRef.current = null;
     setPausedRemainingSeconds(null);
     endTimestampRef.current = nextEnd;
     setEndTimestamp(nextEnd);
     setStatus('running');
-  }, [status, totalSeconds, remainingSeconds]);
+  }, [status, defaultTotalSeconds, sessionTotalSeconds, remainingSeconds]);
 
   const handleReset = useCallback(() => {
     endTimestampRef.current = null;
@@ -195,27 +226,35 @@ export const FocusPrismTimer = React.memo(function FocusPrismTimer({
     setEndTimestamp(null);
     setPausedRemainingSeconds(null);
     setStatus('idle');
-    setRemainingSeconds(totalSeconds);
+    setSessionTotalSeconds(defaultTotalSeconds);
+    setRemainingSeconds(defaultTotalSeconds);
     setBaselineWords(latestWordCountRef.current);
-  }, [totalSeconds]);
+  }, [defaultTotalSeconds]);
 
   const handleSelectPreset = useCallback(
     (presetMinutes: number) => {
       const normalized = normalizeFocusPrismMinutes(presetMinutes);
+      const nextSeconds = normalized * 60;
+      prevDefaultMinutesRef.current = normalized;
       onChangeMinutes(normalized);
       endTimestampRef.current = null;
       pausedRemainingMsRef.current = null;
       setEndTimestamp(null);
       setPausedRemainingSeconds(null);
       setStatus('idle');
-      setRemainingSeconds(normalized * 60);
+      setSessionTotalSeconds(nextSeconds);
+      setRemainingSeconds(nextSeconds);
       setBaselineWords(latestWordCountRef.current);
     },
     [onChangeMinutes]
   );
 
   const handleToggleMute = useCallback(() => {
-    setChimeMuted((v) => !v);
+    setChimeMuted((prev) => {
+      const next = !prev;
+      writeFocusPrismChimeMuted(next);
+      return next;
+    });
   }, []);
 
   if (!open && !hasOpened) {
@@ -231,7 +270,7 @@ export const FocusPrismTimer = React.memo(function FocusPrismTimer({
         remainingSeconds={remainingSeconds}
         pausedRemainingSeconds={pausedRemainingSeconds}
         endTimestamp={endTimestamp}
-        totalSeconds={totalSeconds}
+        totalSeconds={sessionTotalSeconds}
         normalizedMinutes={normalizedMinutes}
         formattedTime={formattedTime}
         wordCount={wordCount}

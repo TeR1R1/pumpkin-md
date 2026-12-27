@@ -24,6 +24,7 @@ export interface WikilinkPreviewCardState {
 
 export interface WikilinkPreviewCardProps {
   state: WikilinkPreviewCardState | null;
+  visible?: boolean;
   darkMode: boolean;
   onMouseEnter: () => void;
   onMouseLeave: () => void;
@@ -38,6 +39,7 @@ const ESTIMATED_MISSING_HEIGHT = 152;
 
 export const WikilinkPreviewCard = React.memo(function WikilinkPreviewCard({
   state,
+  visible = true,
   darkMode,
   onMouseEnter,
   onMouseLeave,
@@ -50,7 +52,7 @@ export const WikilinkPreviewCard = React.memo(function WikilinkPreviewCard({
   const [measuredSize, setMeasuredSize] = useState<{ width: number; height: number } | null>(null);
 
   useLayoutEffect(() => {
-    if (!state || !cardRef.current) {
+    if (!visible || !state || !cardRef.current) {
       setMeasuredSize(null);
       return;
     }
@@ -64,7 +66,7 @@ export const WikilinkPreviewCard = React.memo(function WikilinkPreviewCard({
           : { width: rect.width, height: rect.height }
       );
     }
-  }, [state]);
+  }, [visible, state]);
 
   const viewport =
     typeof window !== 'undefined'
@@ -101,7 +103,7 @@ export const WikilinkPreviewCard = React.memo(function WikilinkPreviewCard({
 
   return (
     <AnimatePresence>
-      {state && position && (
+      {visible && state && position && (
         <motion.div
           ref={cardRef}
           key={`wikilink-preview-${state.resolvedPath ?? state.target}`}

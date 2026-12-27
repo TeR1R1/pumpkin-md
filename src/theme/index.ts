@@ -41,9 +41,11 @@ export {
   INSTRUMENT_SPRING_BASE,
   DEFAULT_PRESS_DETENT_SCALE,
   buildMotionTokens,
+  buildPageTransitionVariants,
 } from './motion';
 export type {
   MotionTokenInput,
+  PageTransitionVariantsInput,
   PressDetentToken,
   DualTrackMotionTokens,
 } from './motion';

@@ -475,6 +475,7 @@
   transition: none !important;
 }
 
+[data-md-instant-morph="true"] .editor-caret-trail-ghost,
 [data-md-instant-morph="true"] .editor-caret-beacon-ring,
 [data-md-instant-morph="true"] .editor-undo-spotlight {
   animation: none !important;

@@ -53,7 +53,7 @@ interface ProxyTextAreaElement extends HTMLTextAreaElement {
 import { computeHiddenLineSet } from '../utils/richBlockHelpers';
 import type { LightboxImageState } from '../components/RichMediaBlocks';
 import { GEMINI_HUB_PATH } from '../constants/themes';
-import { buildMotionTokens, getActivePalette } from '../theme';
+import { buildMotionTokens, buildPageTransitionVariants, getActivePalette } from '../theme';
 import { runThemeTransition, type ThemeTransitionOrigin } from '../utils/themeTransition';
 import { playKeySound } from '../utils/soundEngine';
 import { DEFAULT_CN_PUNCT_RULES, DEFAULT_AUTO_PAIR_RULES } from '../utils/textHelpers';
@@ -1003,53 +1003,18 @@ export function useEditorStateAndPrefs() {
     };
   }, []);
 
-  const pageTransitionVariants = useMemo(() => {
-    const dur = reducedMotion ? 0.01 : Number((0.16 * animDurationScale).toFixed(3));
-    const trans =
-      !reducedMotion && animPreset === 'spring'
-        ? { type: 'spring' as const, stiffness: animStiffness, damping: animDamping, mass: 0.42 }
-        : { type: 'tween' as const, duration: dur, ease: [0.22, 1, 0.36, 1] as [number, number, number, number] };
-
-    if (reducedMotion) {
-      return {
-        initial: { opacity: 0, scale: 1, y: 0, filter: 'blur(0px)' },
-        animate: { opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' },
-        exit: { opacity: 0, scale: 1, y: 0, filter: 'blur(0px)' },
-        transition: trans,
-      };
-    }
-    if (pageTransitionStyle === 'scale') {
-      return {
-        initial: { opacity: 0, scale: 0.965, y: 0, filter: 'blur(0px)' },
-        animate: { opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' },
-        exit: { opacity: 0, scale: 0.975, y: 0, filter: 'blur(0px)' },
-        transition: trans,
-      };
-    }
-    if (pageTransitionStyle === 'blur') {
-      return {
-        initial: { opacity: 0, scale: 0.99, y: 4, filter: 'blur(5px)' },
-        animate: { opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' },
-        exit: { opacity: 0, scale: 0.99, y: -4, filter: 'blur(4px)' },
-        transition: trans,
-      };
-    }
-    if (pageTransitionStyle === 'fade') {
-      return {
-        initial: { opacity: 0, scale: 1, y: 0, filter: 'blur(0px)' },
-        animate: { opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' },
-        exit: { opacity: 0, scale: 1, y: 0, filter: 'blur(0px)' },
-        transition: trans,
-      };
-    }
-    // default 'slide'
-    return {
-      initial: { opacity: 0, y: 8, scale: 0.994, filter: 'blur(0px)' },
-      animate: { opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' },
-      exit: { opacity: 0, y: -6, scale: 0.995, filter: 'blur(0px)' },
-      transition: trans,
-    };
-  }, [reducedMotion, animPreset, animStiffness, animDamping, animDurationScale, pageTransitionStyle]);
+  const pageTransitionVariants = useMemo(
+    () =>
+      buildPageTransitionVariants({
+        animPreset,
+        animStiffness,
+        animDamping,
+        animDurationScale,
+        pageTransitionStyle,
+        reducedMotion,
+      }),
+    [reducedMotion, animPreset, animStiffness, animDamping, animDurationScale, pageTransitionStyle]
+  );
 
   // Sync CSS custom properties for Live Markdown syntax collapse animation
   useEffect(() => {
@@ -2519,6 +2484,7 @@ export function useEditorStateAndPrefs() {
     setTableToolbarAnchor,
     undoSpotlight,
     setUndoSpotlight,
+    prefersReducedMotion,
     reducedMotion,
     findQuery,
     setFindQuery,

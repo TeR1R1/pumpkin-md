@@ -1,5 +1,6 @@
 import React from 'react';
 import type { CaretStyleId } from '../types/editor';
+import { useMotionConfig } from '../contexts/MotionConfigContext';
 import { useCaretVisualSnapshot } from '../stores/caretVisualStore';
 
 export interface VisualCaretRect {
@@ -48,6 +49,7 @@ export interface CustomCaretOverlayProps {
   isCaretMoving?: boolean;
   isCaretFarJump?: boolean;
   isComposing?: boolean;
+  reducedMotion?: boolean;
 }
 
 type TrailGhostCSSProperties = React.CSSProperties & {
@@ -81,7 +83,15 @@ export const CustomCaretOverlay = React.memo(function CustomCaretOverlay({
   isCaretMoving: isCaretMovingProp,
   isCaretFarJump: isCaretFarJumpProp,
   isComposing = false,
+  reducedMotion: reducedMotionProp,
 }: CustomCaretOverlayProps) {
+  const { reducedMotion: contextReducedMotion } = useMotionConfig();
+  const effectiveReducedMotion =
+    reducedMotionProp !== undefined ? reducedMotionProp : contextReducedMotion;
+  const effectiveSmoothCaret = expSmoothCaret && !effectiveReducedMotion;
+  const showAmbientAndBeacon = expCaretBeacon && !effectiveReducedMotion;
+  const showCaretTrail = expCaretTrail && !effectiveReducedMotion;
+
   const storeSnap = useCaretVisualSnapshot();
   const visualCaretRect =
     visualCaretRectProp !== undefined ? visualCaretRectProp : storeSnap.visualCaretRect;
@@ -126,8 +136,9 @@ export const CustomCaretOverlay = React.memo(function CustomCaretOverlay({
       {editorFocused && selectionStart === selectionEnd && visualCaretRect && (
         <>
           {/* Ambient Caret Spotlight Halo */}
-          {expCaretBeacon && (
+          {showAmbientAndBeacon && (
             <div
+              data-caret-halo="true"
               style={{
                 left: 0,
                 top: 0,
@@ -141,13 +152,13 @@ export const CustomCaretOverlay = React.memo(function CustomCaretOverlay({
                   : 'radial-gradient(ellipse at center, rgba(11, 87, 208, 0.11) 0%, rgba(11, 87, 208, 0.03) 48%, transparent 74%)',
               }}
               className={`absolute pointer-events-none rounded-full ${
-                expSmoothCaret ? 'editor-custom-caret is-smooth is-moving' : ''
-              } ${expSmoothCaret && isCaretFarJump ? 'is-far-jump' : ''}`}
+                effectiveSmoothCaret ? 'editor-custom-caret is-smooth is-moving' : ''
+              } ${effectiveSmoothCaret && isCaretFarJump ? 'is-far-jump' : ''}`}
             />
           )}
 
           {/* Cross-Line Sonar Beacon Pulses */}
-          {expCaretBeacon &&
+          {showAmbientAndBeacon &&
             caretBeaconPulses.map((bp) => (
               <div
                 key={bp.id}
@@ -168,7 +179,7 @@ export const CustomCaretOverlay = React.memo(function CustomCaretOverlay({
             ))}
 
           {/* Comet Ghost Trail (Compositor-only translate3d + scale & soft radial gradient, zero filter blur) */}
-          {expCaretTrail &&
+          {showCaretTrail &&
             caretTrail.map((pt, idx) => {
               const ratio = (idx + 1) / (caretTrail.length + 1);
               const scaleX = Number((0.72 + ratio * 0.28).toFixed(3));
@@ -248,8 +259,8 @@ export const CustomCaretOverlay = React.memo(function CustomCaretOverlay({
                   isBlock ? 'rounded-[4px]' : 'rounded-full'
                 } ${isCaretMoving ? 'is-moving' : ''} ${
                   isComposing ? 'is-composing' : ''
-                } ${expSmoothCaret ? 'is-smooth' : ''} ${
-                  expSmoothCaret && isCaretFarJump ? 'is-far-jump' : ''
+                } ${effectiveSmoothCaret ? 'is-smooth' : ''} ${
+                  effectiveSmoothCaret && isCaretFarJump ? 'is-far-jump' : ''
                 }`}
               />
             );

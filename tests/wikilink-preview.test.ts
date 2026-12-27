@@ -1,11 +1,16 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import {
   stripYamlFrontmatter,
   buildWikilinkPreviewSummary,
   computePreviewPopoverPosition,
   formatPreviewPathBreadcrumb,
 } from '../src/utils/wikilinkPreviewHelpers';
+import { WikilinkPreviewCard } from '../src/components/WikilinkPreviewCard';
 
 describe('wikilink preview helpers', () => {
   describe('stripYamlFrontmatter', () => {
@@ -153,6 +158,58 @@ describe('wikilink preview helpers', () => {
       const crampedPos = computePreviewPopoverPosition(midAnchor, crampedViewport, cardSize);
       assert.ok(crampedPos.left >= 12 && crampedPos.left + cardSize.width <= crampedViewport.width - 12);
       assert.ok(crampedPos.top >= 12 && crampedPos.top + cardSize.height <= crampedViewport.height - 12);
+    });
+  });
+
+  describe('WikilinkPreviewCard AnimatePresence exit & switch cleanup', () => {
+    it('gates card rendering on visible prop inside AnimatePresence', () => {
+      const sampleState = {
+        target: '设计规范',
+        resolvedPath: '/notes/设计规范.md',
+        anchorRect: { left: 200, top: 180, right: 300, bottom: 204, width: 100, height: 24 },
+        loading: false,
+        error: null,
+        summary: buildWikilinkPreviewSummary('# 设计规范\n内容摘要'),
+      };
+      const baseProps = {
+        state: sampleState,
+        darkMode: true,
+        onMouseEnter: () => {},
+        onMouseLeave: () => {},
+        onOpenDoc: () => {},
+        onOpenInSplit: () => {},
+        onCreateDoc: () => {},
+      };
+
+      const visibleHtml = renderToStaticMarkup(
+        React.createElement(WikilinkPreviewCard, { ...baseProps, visible: true })
+      );
+      assert.match(visibleHtml, /data-testid="wikilink-preview-card"/);
+
+      const hiddenHtml = renderToStaticMarkup(
+        React.createElement(WikilinkPreviewCard, { ...baseProps, visible: false })
+      );
+      assert.doesNotMatch(hiddenHtml, /data-testid="wikilink-preview-card"/);
+    });
+
+    it('keeps WikilinkPreviewCard mounted in DualLayerEditorView and dismisses unconditionally on mode/doc switch', () => {
+      const editorViewSrc = fs.readFileSync(
+        path.resolve('src/components/DualLayerEditorView.tsx'),
+        'utf8'
+      );
+      assert.doesNotMatch(
+        editorViewSrc,
+        /\{expWikilinkPreview\s*&&\s*\(\s*<WikilinkPreviewCard/,
+        'DualLayerEditorView must not conditionally unmount WikilinkPreviewCard outside AnimatePresence'
+      );
+      assert.match(
+        editorViewSrc,
+        /<WikilinkPreviewCard[\s\S]*?visible=\{expWikilinkPreview\s*&&\s*Boolean\(wikilinkPreviewState\)\}/
+      );
+      assert.match(
+        editorViewSrc,
+        /useEffect\(\(\)\s*=>\s*\{\s*dismissWikilinkPreview\(\);\s*\},\s*\[readableMdMode,\s*currentDoc\?\.path,\s*dismissWikilinkPreview\]\)/
+      );
     });
   });
 });
