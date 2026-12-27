@@ -137,6 +137,7 @@ export interface ExperimentalPrefs {
   expSentenceFocus: boolean;
   sentenceFocusGranularity: FocusGranularity;
   expWikilinkPreview: boolean;
+  expWikilinkAstrolabe: boolean;
 }
 
 export interface EditorSettingsPrefs {

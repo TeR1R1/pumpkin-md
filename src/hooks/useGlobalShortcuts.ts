@@ -45,6 +45,12 @@ export interface GlobalShortcutsContext {
   setExpSplitView: EditorStateAndPrefs['setExpSplitView'];
   settingsMaximized: EditorStateAndPrefs['settingsMaximized'];
   setSettingsMaximized: EditorStateAndPrefs['setSettingsMaximized'];
+  expWikilinkAstrolabe?: EditorStateAndPrefs['expWikilinkAstrolabe'];
+  setExpWikilinkAstrolabe?: EditorStateAndPrefs['setExpWikilinkAstrolabe'];
+  astrolabeShowcaseOpen?: EditorStateAndPrefs['astrolabeShowcaseOpen'];
+  setAstrolabeShowcaseOpen?: EditorStateAndPrefs['setAstrolabeShowcaseOpen'];
+  setWordGoalShowcaseOpen?: EditorStateAndPrefs['setWordGoalShowcaseOpen'];
+  setFocusPrismShowcaseOpen?: EditorStateAndPrefs['setFocusPrismShowcaseOpen'];
   toggleFocusMode: (force?: boolean) => void;
   saveFileToDisk: (filePath: string, contentToSave: string, showConfirm?: boolean) => Promise<boolean>;
   showToast: (msg: string) => void;
@@ -87,6 +93,11 @@ export function dispatchGlobalKeyDown(
       ctx.setGeminiMenuOpen(false);
       return true;
     }
+    if (ctx.astrolabeShowcaseOpen && ctx.setAstrolabeShowcaseOpen) {
+      e.preventDefault();
+      ctx.setAstrolabeShowcaseOpen(false);
+      return true;
+    }
     if (ctx.focusMode && !ctx.findOpen && !ctx.shortcutsOpen && !ctx.commandPaletteOpen) {
       e.preventDefault();
       ctx.toggleFocusMode(false);
@@ -114,6 +125,21 @@ export function dispatchGlobalKeyDown(
   if (key === 'f' && e.altKey && !e.shiftKey) {
     e.preventDefault();
     ctx.toggleFocusMode();
+    return true;
+  }
+
+  if (key === 'g' && e.altKey && !e.shiftKey && ctx.setAstrolabeShowcaseOpen) {
+    e.preventDefault();
+    if (!ctx.expWikilinkAstrolabe && ctx.setExpWikilinkAstrolabe) {
+      ctx.setExpWikilinkAstrolabe(true);
+    }
+    ctx.setCommandPaletteOpen(false);
+    ctx.setControlCenterOpen(false);
+    ctx.setExplorerPopoverOpen(false);
+    ctx.setGeminiMenuOpen(false);
+    ctx.setWordGoalShowcaseOpen?.(false);
+    ctx.setFocusPrismShowcaseOpen?.(false);
+    ctx.setAstrolabeShowcaseOpen((v) => !v);
     return true;
   }
 
@@ -236,6 +262,12 @@ export function useGlobalShortcuts({
     findOpen,
     shortcutsOpen,
     setShortcutsOpen,
+    expWikilinkAstrolabe,
+    setExpWikilinkAstrolabe,
+    astrolabeShowcaseOpen,
+    setAstrolabeShowcaseOpen,
+    setWordGoalShowcaseOpen,
+    setFocusPrismShowcaseOpen,
   } = state;
 
   const toggleFocusMode = useCallback(
@@ -301,6 +333,12 @@ export function useGlobalShortcuts({
     setExpSplitView,
     settingsMaximized,
     setSettingsMaximized,
+    expWikilinkAstrolabe,
+    setExpWikilinkAstrolabe,
+    astrolabeShowcaseOpen,
+    setAstrolabeShowcaseOpen,
+    setWordGoalShowcaseOpen,
+    setFocusPrismShowcaseOpen,
     toggleFocusMode,
     saveFileToDisk,
     showToast,
@@ -340,6 +378,12 @@ export function useGlobalShortcuts({
     setExpSplitView,
     settingsMaximized,
     setSettingsMaximized,
+    expWikilinkAstrolabe,
+    setExpWikilinkAstrolabe,
+    astrolabeShowcaseOpen,
+    setAstrolabeShowcaseOpen,
+    setWordGoalShowcaseOpen,
+    setFocusPrismShowcaseOpen,
     toggleFocusMode,
     saveFileToDisk,
     showToast,
