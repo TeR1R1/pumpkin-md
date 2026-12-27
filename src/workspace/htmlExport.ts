@@ -33,8 +33,12 @@ import {
 } from '../utils/codeSyntaxTokenizer';
 import {
   CALLOUT_THEMES,
+  getUrlExtensionLabel,
   isSafeImageUrl,
+  isUnsupportedVideoUrl,
+  isVideoUrl,
   parseCalloutHeaderText,
+  parseHtmlVideoTag,
   type CalloutType,
 } from '../utils/richBlockHelpers';
 import { getActivePalette, LIGHT_PALETTES } from '../theme/palettes';
@@ -235,9 +239,42 @@ interface InlineRenderContext {
   mathMap: Map<string, KatexRenderResult>;
 }
 
+function renderVideoHtml(alt: string, rawUrl: string, posterUrl?: string): string {
+  const safeAlt = escapeHtml(alt || '视频');
+  const trimmedUrl = (rawUrl || '').trim();
+
+  if (!isSafeImageUrl(trimmedUrl)) {
+    return `<span class="md-image-placeholder md-image-blocked" data-video-placeholder="blocked"><span class="md-image-placeholder-badge">已拦截不安全视频链接</span><span class="md-image-placeholder-title">${safeAlt}</span></span>`;
+  }
+
+  if (isUnsupportedVideoUrl(trimmedUrl)) {
+    const extLabel = escapeHtml(getUrlExtensionLabel(trimmedUrl) || '该');
+    const escapedPath = escapeHtml(trimmedUrl);
+    return `<span class="md-image-placeholder" data-video-placeholder="unsupported"><span class="md-image-placeholder-icon" aria-hidden="true">🎬</span><span class="md-image-placeholder-meta"><span class="md-image-placeholder-title">${safeAlt}（浏览器原生暂不支持 ${extLabel}）</span><span class="md-image-placeholder-path">${escapedPath}</span></span></span>`;
+  }
+
+  const externalUrl = sanitizeExportUrl(trimmedUrl);
+  if (externalUrl && /^https?:\/\//i.test(externalUrl)) {
+    const escapedSrc = escapeHtml(externalUrl);
+    const safePoster = posterUrl ? sanitizeExportUrl(posterUrl) : null;
+    const posterAttr =
+      safePoster && /^https?:\/\//i.test(safePoster) ? ` poster="${escapeHtml(safePoster)}"` : '';
+    const caption = alt ? `<figcaption class="md-image-caption">${safeAlt}</figcaption>` : '';
+    return `<figure class="md-image-figure"><video src="${escapedSrc}"${posterAttr} controls playsinline preload="metadata"></video>${caption}</figure>`;
+  }
+
+  // Relative workspace video path -> static offline placeholder card
+  const escapedPath = escapeHtml(trimmedUrl);
+  return `<span class="md-image-placeholder" data-video-placeholder="relative"><span class="md-image-placeholder-icon" aria-hidden="true">🎬</span><span class="md-image-placeholder-meta"><span class="md-image-placeholder-title">${safeAlt}</span><span class="md-image-placeholder-path">${escapedPath}</span></span></span>`;
+}
+
 function renderImageHtml(alt: string, rawUrl: string): string {
   const safeAlt = escapeHtml(alt || '图片');
   const trimmedUrl = (rawUrl || '').trim();
+
+  if (isVideoUrl(trimmedUrl) || isUnsupportedVideoUrl(trimmedUrl)) {
+    return renderVideoHtml(alt, trimmedUrl);
+  }
 
   if (!isSafeImageUrl(trimmedUrl)) {
     return `<span class="md-image-placeholder md-image-blocked" data-image-placeholder="blocked"><span class="md-image-placeholder-badge">已拦截不安全图片链接</span><span class="md-image-placeholder-title">${safeAlt}</span></span>`;
@@ -247,7 +284,7 @@ function renderImageHtml(alt: string, rawUrl: string): string {
   if (externalUrl && /^https?:\/\//i.test(externalUrl)) {
     const escapedSrc = escapeHtml(externalUrl);
     const caption = alt ? `<figcaption class="md-image-caption">${safeAlt}</figcaption>` : '';
-    return `<figure class="md-image-figure"><img src="${escapedSrc}" alt="${safeAlt}" loading="lazy" referrerpolicy="no-referrer" />${caption}</figure>`;
+    return `<figure class="md-image-figure"><img src="${escapedSrc}" alt="${safeAlt}" loading="lazy" decoding="async" referrerpolicy="no-referrer" />${caption}</figure>`;
   }
 
   // Relative workspace image path -> static offline placeholder card
@@ -693,6 +730,14 @@ function renderMarkdownBodyHtml(
       continue;
     }
 
+    // 9.5 Standalone single-line HTML <video ...> tag
+    const htmlVideo = parseHtmlVideoTag(trimmed);
+    if (htmlVideo) {
+      blocks.push(renderVideoHtml(htmlVideo.title || '', htmlVideo.src, htmlVideo.poster));
+      i++;
+      continue;
+    }
+
     // 10. Standard paragraph
     blocks.push(`<p class="md-paragraph">${renderInlineHtml(line, inlineCtx, false)}</p>`);
     i++;
@@ -954,7 +999,7 @@ function buildStandaloneStylesheet(
     }
 
     .md-image-figure { margin: 1rem 0; text-align: center; }
-    .md-image-figure img { max-width: 100%; height: auto; border-radius: 0.75rem; border: 1px solid var(--border-subtle); }
+    .md-image-figure img, .md-image-figure video { max-width: 100%; height: auto; border-radius: 0.75rem; border: 1px solid var(--border-subtle); }
     .md-image-caption { margin-top: 0.4rem; font-size: 0.85em; color: var(--md-aside); }
     .md-image-placeholder {
       display: inline-flex;
