@@ -1,5 +1,6 @@
 import type { FileNode } from '../types/editor';
 import { getErrorMessage, getErrorName } from '../utils/errorHelpers';
+import { normalizeDocumentContent } from '../utils/markdownGrammar';
 import {
   FsaDirectoryHandle,
   FsaFileHandle,
@@ -233,7 +234,7 @@ export class LocalFsWorkspaceProvider implements WorkspaceProvider {
     try {
       const fileHandle = await parent.getFileHandle(leafName);
       const file = await fileHandle.getFile();
-      const content = await file.text();
+      const content = normalizeDocumentContent(await file.text());
       return {
         path: normalizeVirtualPath(filePath),
         content,

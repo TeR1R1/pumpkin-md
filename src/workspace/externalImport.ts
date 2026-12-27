@@ -1,4 +1,5 @@
 import { strFromU8, unzipSync } from 'fflate';
+import { normalizeDocumentContent } from '../utils/markdownGrammar';
 import {
   MAX_ASSET_FILE_BYTES,
   MAX_LOCAL_TEXT_FILE_BYTES,
@@ -151,7 +152,7 @@ export function extractSafeZipEntries(zipBytes: Uint8Array): ZipExtractionReport
       entries.push({
         kind: 'text',
         relativePath: safePath,
-        content: strFromU8(data),
+        content: normalizeDocumentContent(strFromU8(data)),
         size,
       });
     } else {
@@ -259,7 +260,7 @@ export async function importExternalFilesToWorkspace(
 
     if (isSupportedTextFileName(safePath, file.size)) {
       try {
-        const content = await file.text();
+        const content = normalizeDocumentContent(await file.text());
         await provider.writeFile(destPath, content);
         summary.importedTextCount += 1;
         if (!summary.firstImportedTextPath) {

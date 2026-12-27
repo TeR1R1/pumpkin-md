@@ -8,6 +8,7 @@ import {
   writeDocCache,
 } from '../utils/docCache';
 import { safeGetItem, safeSetItem, safeSetJSON } from '../utils/safeStorage';
+import { normalizeDocumentContent } from '../utils/markdownGrammar';
 import {
   isOpenFileRequestValid,
   isWorkspaceEpochValid,
@@ -436,16 +437,21 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
         if (!isStillValid()) {
           return;
         }
-        const serverContent = typeof data.content === 'string' ? data.content : '';
-        const cached = await readDocCacheAsync(data.path, wsId);
+        const serverContent =
+          typeof data.content === 'string' ? normalizeDocumentContent(data.content) : '';
+        const rawCached = await readDocCacheAsync(data.path, wsId);
         if (!isStillValid()) {
           return;
         }
-        const { content: contentToUse, shouldWriteBackToServer } = resolveServerFirstContent(
+        const cached = rawCached
+          ? { ...rawCached, content: normalizeDocumentContent(rawCached.content) }
+          : null;
+        const { content: resolvedContent, shouldWriteBackToServer } = resolveServerFirstContent(
           serverContent,
           data.mtimeMs,
           cached
         );
+        const contentToUse = normalizeDocumentContent(resolvedContent);
 
         if (shouldWriteBackToServer) {
           provider
@@ -631,11 +637,15 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
         try {
           const fileData = await provider.readFile(tab.path);
           if (activeWorkspaceIdRef.current !== wsId) return;
-          if (typeof fileData.content === 'string' && fileData.content !== tab.content) {
+          const normalizedDiskContent =
+            typeof fileData.content === 'string'
+              ? normalizeDocumentContent(fileData.content)
+              : null;
+          if (normalizedDiskContent !== null && normalizedDiskContent !== tab.content) {
             const diskMtimeMs = fileData.mtimeMs ?? Date.now();
             writeDocCache(
               tab.path,
-              fileData.content,
+              normalizedDiskContent,
               {
                 dirty: false,
                 updatedAt: diskMtimeMs,
@@ -646,7 +656,7 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
             emitDocCorpusUpdate({
               workspaceId: wsId,
               path: tab.path,
-              content: fileData.content,
+              content: normalizedDiskContent,
               mtimeMs: diskMtimeMs,
             });
             setTabs((prev) =>
@@ -654,13 +664,13 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
                 t.path === tab.path && t.content === t.savedContent
                   ? {
                       ...t,
-                      content: fileData.content,
-                      savedContent: fileData.content,
+                      content: normalizedDiskContent,
+                      savedContent: normalizedDiskContent,
                       mtimeMs: fileData.mtimeMs,
                       history: [
                         ...t.history.slice(0, t.historyIndex + 1),
                         {
-                          content: fileData.content,
+                          content: normalizedDiskContent,
                           selectionStart: 0,
                           selectionEnd: 0,
                         },

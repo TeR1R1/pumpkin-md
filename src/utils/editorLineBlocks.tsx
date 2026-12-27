@@ -597,7 +597,7 @@ function renderFrontmatterLineVisual(
  */
 export function renderEditorLineVisual(params: EditorLineVisualParams): React.ReactNode {
   const {
-    line,
+    line: rawLine,
     keyPrefix,
     isLineActive,
     liveMarkdown,
@@ -614,6 +614,15 @@ export function renderEditorLineVisual(params: EditorLineVisualParams): React.Re
     effectiveAnchorCol,
     callbacks,
   } = params;
+
+  // 防御性去除行尾 \r 与行首 UTF-8 BOM，避免外部直接传入 CRLF 行文本时导致块级正则失效
+  let line = rawLine;
+  if (line.length > 0 && line.charCodeAt(line.length - 1) === 13) {
+    line = line.slice(0, -1);
+  }
+  if (line.length > 0 && line.charCodeAt(0) === 0xfeff) {
+    line = line.slice(1);
+  }
 
   // 0. Fenced Code Block Delimiter or Inner Line
   if (codeLineRole) {

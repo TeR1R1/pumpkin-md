@@ -46,6 +46,24 @@ export function isCjkCharCode(code: number): boolean {
 }
 
 /**
+ * 归一化外部读取或导入的文档正文：
+ * - 去除文件开头的 UTF-8 BOM（\uFEFF）
+ * - 将 Windows CRLF（\r\n）及孤立 CR（\r）统一转换为 LF（\n）
+ * - 纯 LF 且无 BOM 时走零分配快速路径直接返回原字符串
+ */
+export function normalizeDocumentContent(raw: string): string {
+  if (!raw) return '';
+  const hasBom = raw.charCodeAt(0) === 0xfeff;
+  const hasCr = raw.includes('\r');
+  if (!hasBom && !hasCr) return raw;
+  let out = hasBom ? raw.slice(1) : raw;
+  if (hasCr) {
+    out = out.replace(/\r\n?/g, '\n');
+  }
+  return out;
+}
+
+/**
  * Returns the index of the first non-whitespace character in `str`,
  * or `str.length` if the string is empty or whitespace-only (zero allocations).
  */

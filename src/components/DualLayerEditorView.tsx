@@ -16,6 +16,10 @@ import { EditorRichPreviewDock } from './RichMediaBlocks';
 import type { WikilinkPreviewCardState } from './WikilinkPreviewCard';
 import type { FootnotePreviewCardState } from './FootnotePreviewCard';
 import { extractLineRichPreviewItems } from '../utils/richBlockHelpers';
+import {
+  computeHeadingFoldTransitionPlan,
+  computeHiddenLineSet,
+} from '../utils/headingFoldHelpers';
 import { getDocDisplayTitle, resolveWikilinkPath } from '../utils/wikilinkHelpers';
 import { readDocCacheAsync } from '../utils/docCache';
 import { getSurfaceClass } from '../theme';
@@ -466,11 +470,23 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
   const totalLinesCountRef = useRef(docLineIndex.lines.length);
   totalLinesCountRef.current = docLineIndex.lines.length;
   const activeInlinePushCleanupRef = useRef<(() => void) | null>(null);
+  const activeFoldCurtainCleanupRef = useRef<(() => void) | null>(null);
+  const pendingFoldCurtainRef = useRef<{
+    docPath: string;
+    headingLineIdx: number;
+    curtainTopPx: number;
+    curtainHeightPx: number;
+    fragment: DocumentFragment;
+    timestamp: number;
+  } | null>(null);
 
   useEffect(() => {
     return () => {
       activeInlinePushCleanupRef.current?.();
       activeInlinePushCleanupRef.current = null;
+      activeFoldCurtainCleanupRef.current?.();
+      activeFoldCurtainCleanupRef.current = null;
+      pendingFoldCurtainRef.current = null;
     };
   }, []);
 
@@ -532,6 +548,10 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
 
   const prevLineCountRef = useRef<{ path: string; count: number }>({ path: '', count: 0 });
   const prevCollapsedSigRef = useRef<string>('');
+  const prevHiddenLineSetRef = useRef<{ path: string; set: Set<number> }>({
+    path: '',
+    set: new Set<number>(),
+  });
   const prevPreHeightRef = useRef<{ path: string; layoutKey: string; height: number }>({
     path: '',
     layoutKey: '',
@@ -668,11 +688,17 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     // separating batch DOM writes from batch offsetHeight reads so we never trigger whole-tree style invalidation.
     const layoutKey = `${wordWrap ? 1 : 0}|${fontSize}|${lineHeight}|${zenWidth}|${fontClass}|${exactLineHeightPx}|${collapsedSig}`;
 
-    // 记录 <pre> 净高度变化，使折行拆分/合并与代码块行高在视口 FLIP 中获得精确的物理 domShift
+    // 记录 <pre> 净高度变化，使折行拆分/合并、标题折叠与代码块行高在视口 FLIP 中获得精确的物理 domShift
     let netDocHeightDelta: number | null = null;
+    let prevPreHeightForFold = 0;
+    let curPreHeightForFold = 0;
     if (preEl) {
       const curPreHeight = preEl.offsetHeight;
+      curPreHeightForFold = curPreHeight;
       const prevH = prevPreHeightRef.current;
+      if (prevH.path === docPath && prevH.height > 0) {
+        prevPreHeightForFold = prevH.height;
+      }
       if (
         prevH.path === docPath &&
         prevH.layoutKey === layoutKey &&
@@ -682,6 +708,237 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
         netDocHeightDelta = curPreHeight - prevH.height;
       }
       prevPreHeightRef.current = { path: docPath, layoutKey, height: curPreHeight };
+    }
+
+    // 2a. 标题折叠/展开丝滑过渡动画（纯合成层 transform / opacity / clip-path，零光标与选区漂移）
+    const nextHiddenLineSet = computeHiddenLineSet(
+      docBlockMeta.headingSections,
+      currentCollapsedHeadingSet
+    );
+    const prevHiddenRecord = prevHiddenLineSetRef.current;
+    const isFoldDocPathChanged = prevHiddenRecord.path !== docPath;
+    prevHiddenLineSetRef.current = { path: docPath, set: nextHiddenLineSet };
+
+    if (didCollapseChange) {
+      activeFoldCurtainCleanupRef.current?.();
+      activeFoldCurtainCleanupRef.current = null;
+      const pendingCurtain = pendingFoldCurtainRef.current;
+      pendingFoldCurtainRef.current = null;
+
+      const foldPlan = computeHeadingFoldTransitionPlan(
+        prevHiddenRecord.set,
+        nextHiddenLineSet,
+        isFoldDocPathChanged,
+        reducedMotion,
+        animDurationScale
+      );
+
+      if (
+        foldPlan.kind !== 'none' &&
+        preEl &&
+        typeof Element.prototype.animate === 'function'
+      ) {
+        const foldEasing = 'cubic-bezier(0.22, 1, 0.36, 1)';
+        const foldViewportH =
+          scrollEl?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 900);
+        const foldVisibleMaxIdx = Math.min(
+          Math.max(0, curLineCount - 1),
+          Math.max(viewportLineRangeRef.current.end + 12, foldPlan.firstTrailingLineIdx + 55)
+        );
+
+        if (foldPlan.kind === 'collapse') {
+          const rawDeltaPx =
+            prevPreHeightForFold > 0
+              ? Math.max(0, prevPreHeightForFold - curPreHeightForFold)
+              : 0;
+          const validCurtain =
+            pendingCurtain &&
+            pendingCurtain.docPath === docPath &&
+            performance.now() - pendingCurtain.timestamp < 240 &&
+            pendingCurtain.curtainHeightPx > 0
+              ? pendingCurtain
+              : null;
+          const collapsedHeightPx = Math.min(
+            foldViewportH,
+            rawDeltaPx > 0 ? rawDeltaPx : validCurtain?.curtainHeightPx || 0
+          );
+
+          // 1) 折叠区下方段落向上平滑收拢（仅变换 [data-line-motion="true"]，保持 strut 0px 锁定）
+          if (collapsedHeightPx > 0) {
+            const trailingTargets: { motionLayer: HTMLElement; startY: number }[] = [];
+            for (let idx = foldPlan.firstTrailingLineIdx; idx <= foldVisibleMaxIdx; idx++) {
+              const div = getLineDomElement(preEl, idx);
+              if (!div) continue;
+              const motionLayer =
+                div.querySelector<HTMLElement>('[data-line-motion="true"]') ||
+                div.querySelector<HTMLElement>('[data-line-visual="true"]');
+              if (!motionLayer) continue;
+              const inFlightY = readInFlightTranslateY(motionLayer);
+              const startY = Math.max(
+                -foldViewportH,
+                Math.min(foldViewportH, Math.round(collapsedHeightPx + inFlightY))
+              );
+              if (startY !== 0) {
+                trailingTargets.push({ motionLayer, startY });
+              }
+            }
+            for (let i = 0; i < trailingTargets.length; i++) {
+              const { motionLayer, startY } = trailingTargets[i];
+              motionLayer.getAnimations?.().forEach((a) => a.cancel());
+              motionLayer.animate(
+                [
+                  { transform: `translateY(${startY}px)` },
+                  { transform: 'translateY(0px)' },
+                ],
+                { duration: foldPlan.durationMs, easing: foldEasing }
+              );
+            }
+          }
+
+          // 2) 在 <pre> 外部同级容器挂载非交互折叠幕布，与下方段落以完全一致的曲线同步向上收拢并淡出
+          if (validCurtain && preEl.parentElement) {
+            const curtainHeight = Math.min(foldViewportH, validCurtain.curtainHeightPx);
+            const curtainEl = document.createElement('div');
+            curtainEl.setAttribute('data-heading-fold-curtain', 'true');
+            curtainEl.setAttribute('aria-hidden', 'true');
+            curtainEl.className = `pointer-events-none select-none absolute left-0 right-0 m-0 px-8 ${fontClass} ${
+              wordWrap ? 'whitespace-pre-wrap break-words' : 'whitespace-pre'
+            }`;
+            curtainEl.style.top = `${validCurtain.curtainTopPx}px`;
+            curtainEl.style.height = `${curtainHeight}px`;
+            curtainEl.style.fontSize = `${fontSize}px`;
+            curtainEl.style.lineHeight = `${exactLineHeightPx}px`;
+            curtainEl.style.tabSize = String(tabSize);
+            curtainEl.style.overflow = 'hidden';
+            curtainEl.style.zIndex = '4';
+            curtainEl.style.willChange = 'transform, opacity, clip-path';
+            curtainEl.appendChild(validCurtain.fragment);
+            preEl.parentElement.appendChild(curtainEl);
+
+            const curtainAnim = curtainEl.animate(
+              [
+                {
+                  opacity: 1,
+                  clipPath: 'inset(0 0 0% 0)',
+                  transform: 'translateY(0px)',
+                },
+                {
+                  opacity: 0,
+                  clipPath: 'inset(0 0 100% 0)',
+                  transform: 'translateY(-6px)',
+                },
+              ],
+              {
+                duration: foldPlan.durationMs,
+                easing: foldEasing,
+                fill: 'forwards',
+              }
+            );
+            let cleaned = false;
+            const cleanupCurtain = () => {
+              if (cleaned) return;
+              cleaned = true;
+              curtainAnim.cancel();
+              curtainEl.remove();
+              if (activeFoldCurtainCleanupRef.current === cleanupCurtain) {
+                activeFoldCurtainCleanupRef.current = null;
+              }
+            };
+            curtainAnim.onfinish = cleanupCurtain;
+            curtainAnim.oncancel = cleanupCurtain;
+            activeFoldCurtainCleanupRef.current = cleanupCurtain;
+          }
+        } else if (foldPlan.kind === 'expand') {
+          // 1) 收集新展开章节的可见行并计算各行相对章节顶部的偏移量，实现单调手风琴式展开（零文字重叠、零折行截断）
+          const revealedTargets: { motionLayer: HTMLElement; startY: number }[] = [];
+          let firstRevealedTop = -1;
+          let lastRevealedBottom = 0;
+          const maxAnimatedRevealed = Math.min(foldPlan.affectedLines.length, 48);
+          for (let i = 0; i < maxAnimatedRevealed; i++) {
+            const idx = foldPlan.affectedLines[i];
+            const div = getLineDomElement(preEl, idx);
+            if (!div) continue;
+            if (firstRevealedTop < 0) {
+              firstRevealedTop = div.offsetTop;
+            }
+            lastRevealedBottom = Math.max(lastRevealedBottom, div.offsetTop + div.offsetHeight);
+            const motionLayer =
+              div.querySelector<HTMLElement>('[data-line-motion="true"]') ||
+              div.querySelector<HTMLElement>('[data-line-visual="true"]');
+            if (motionLayer) {
+              const offsetFromSectionTop = Math.max(0, div.offsetTop - firstRevealedTop);
+              const clampedStartY = -Math.min(
+                foldViewportH,
+                Math.round(offsetFromSectionTop + Math.min(10, exactLineHeightPx * 0.25))
+              );
+              revealedTargets.push({ motionLayer, startY: clampedStartY });
+            }
+          }
+
+          const measuredRevealedH =
+            firstRevealedTop >= 0 ? Math.max(0, lastRevealedBottom - firstRevealedTop) : 0;
+          const rawDeltaPx =
+            prevPreHeightForFold > 0
+              ? Math.max(0, curPreHeightForFold - prevPreHeightForFold)
+              : 0;
+          const expandedHeightPx = Math.min(
+            foldViewportH,
+            rawDeltaPx > 0 ? rawDeltaPx : measuredRevealedH
+          );
+
+          // 2) 收集下方跟随段落
+          const trailingTargets: { motionLayer: HTMLElement; startY: number }[] = [];
+          if (expandedHeightPx > 0) {
+            for (let idx = foldPlan.firstTrailingLineIdx; idx <= foldVisibleMaxIdx; idx++) {
+              const div = getLineDomElement(preEl, idx);
+              if (!div) continue;
+              const motionLayer =
+                div.querySelector<HTMLElement>('[data-line-motion="true"]') ||
+                div.querySelector<HTMLElement>('[data-line-visual="true"]');
+              if (!motionLayer) continue;
+              const inFlightY = readInFlightTranslateY(motionLayer);
+              const startY = Math.max(
+                -foldViewportH,
+                Math.min(foldViewportH, Math.round(-expandedHeightPx + inFlightY))
+              );
+              if (startY !== 0) {
+                trailingTargets.push({ motionLayer, startY });
+              }
+            }
+          }
+
+          // 3) 批量启动合成层展开淡入与下方段落滑落动效
+          for (let i = 0; i < revealedTargets.length; i++) {
+            const { motionLayer, startY } = revealedTargets[i];
+            motionLayer.getAnimations?.().forEach((a) => a.cancel());
+            motionLayer.animate(
+              [
+                {
+                  opacity: 0,
+                  transform: `translateY(${startY}px)`,
+                },
+                {
+                  opacity: 1,
+                  transform: 'translateY(0px)',
+                },
+              ],
+              { duration: foldPlan.durationMs, easing: foldEasing }
+            );
+          }
+
+          for (let i = 0; i < trailingTargets.length; i++) {
+            const { motionLayer, startY } = trailingTargets[i];
+            motionLayer.getAnimations?.().forEach((a) => a.cancel());
+            motionLayer.animate(
+              [
+                { transform: `translateY(${startY}px)` },
+                { transform: 'translateY(0px)' },
+              ],
+              { duration: foldPlan.durationMs, easing: foldEasing }
+            );
+          }
+        }
+      }
     }
 
     if (preEl && wordWrap && typeof Element.prototype.animate === 'function') {
@@ -1141,7 +1398,9 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     currentDoc?.content,
     currentDoc?.path,
     docLineIndex.lines.length,
+    docBlockMeta.headingSections,
     currentCollapsedHeadingSet,
+    tabSize,
     cursorLine,
     selectionRange.startLine,
     selectionRange.endLine,
@@ -1813,6 +2072,53 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     (e: React.MouseEvent<HTMLDivElement>) => {
       if (e.button === 0 && currentDoc) {
         const targetEl = e.target as HTMLElement | null;
+        // 折叠标题前预先克隆即将收起的可见行视觉快照，供 useLayoutEffect 渲染丝滑折叠幕布
+        const collapseTrigger = targetEl?.closest?.(
+          '[data-heading-collapse-line]'
+        ) as HTMLElement | null;
+        if (collapseTrigger && !reducedMotion) {
+          const collapseLineIdx = Number(
+            collapseTrigger.getAttribute('data-heading-collapse-line')
+          );
+          const isExpandingClick =
+            collapseTrigger.getAttribute('data-heading-fold-summary') === 'true' ||
+            collapseTrigger.getAttribute('aria-expanded') === 'false' ||
+            currentCollapsedHeadingSet.has(collapseLineIdx);
+          if (Number.isFinite(collapseLineIdx) && !isExpandingClick) {
+            const sec = docBlockMeta.headingSections.get(collapseLineIdx);
+            const preEl = highlightPreRef.current;
+            if (sec && sec.hiddenCount > 0 && preEl) {
+              const frag = document.createDocumentFragment();
+              let firstTop = -1;
+              let lastBottom = 0;
+              const maxCloneEnd = Math.min(sec.endLineIdx, sec.lineIdx + 48);
+              for (let idx = sec.lineIdx + 1; idx <= maxCloneEnd; idx++) {
+                const lineDiv = getLineDomElement(preEl, idx);
+                if (!lineDiv) continue;
+                if (firstTop < 0) {
+                  firstTop = lineDiv.offsetTop;
+                }
+                lastBottom = Math.max(lastBottom, lineDiv.offsetTop + lineDiv.offsetHeight);
+                const clone = lineDiv.cloneNode(true) as HTMLElement;
+                clone.removeAttribute('data-line-idx');
+                clone.removeAttribute('data-push-no-morph');
+                clone.style.pointerEvents = 'none';
+                frag.appendChild(clone);
+              }
+              if (firstTop >= 0 && lastBottom > firstTop) {
+                pendingFoldCurtainRef.current = {
+                  docPath: currentDoc.path,
+                  headingLineIdx: collapseLineIdx,
+                  curtainTopPx: firstTop,
+                  curtainHeightPx: lastBottom - firstTop,
+                  fragment: frag,
+                  timestamp: performance.now(),
+                };
+              }
+            }
+          }
+        }
+
         const fnTrigger = targetEl?.closest?.('[data-footnote-ref-id]') as HTMLElement | null;
         if (fnTrigger) {
           const fnId = fnTrigger.getAttribute('data-footnote-ref-id')?.trim();
@@ -1833,6 +2139,11 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     },
     [
       currentDoc,
+      reducedMotion,
+      currentCollapsedHeadingSet,
+      docBlockMeta.headingSections,
+      highlightPreRef,
+      getLineDomElement,
       editorFocused,
       cursorLine,
       handleJumpToFootnoteDefInEditor,

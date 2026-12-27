@@ -1,4 +1,5 @@
 import type { FileNode } from '../types/editor';
+import { normalizeDocumentContent } from '../utils/markdownGrammar';
 import {
   MAX_ASSET_FILE_BYTES,
   MAX_IDB_IMPORT_TOTAL_ASSET_BYTES,
@@ -258,7 +259,7 @@ export class LocalIdbWorkspaceProvider implements WorkspaceProvider {
     }
     return {
       path: normalized,
-      content: entry.content,
+      content: normalizeDocumentContent(entry.content),
       mtimeMs: entry.mtimeMs,
       size: entry.size,
     };

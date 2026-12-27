@@ -12,6 +12,7 @@ import {
   getMimeTypeForImageExtension,
   normalizeVirtualPath,
 } from './types';
+import { normalizeDocumentContent } from '../utils/markdownGrammar';
 import { loadZipExport } from './zipExportLoader';
 
 async function toBase64Payload(data: Blob | Uint8Array): Promise<string> {
@@ -82,7 +83,8 @@ export class ServerWorkspaceProvider implements WorkspaceProvider {
       );
     }
     const data = await res.json();
-    const content = typeof data.content === 'string' ? data.content : '';
+    const content =
+      typeof data.content === 'string' ? normalizeDocumentContent(data.content) : '';
     return {
       path: data.path || filePath,
       content,
