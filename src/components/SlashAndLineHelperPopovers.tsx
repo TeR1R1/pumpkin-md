@@ -3,8 +3,9 @@ import { motion, AnimatePresence, type Transition } from 'motion/react';
 import { FilePlus2, FileText, Link2, X } from 'lucide-react';
 import { ContextMenuState, OpenFileTab } from '../types/editor';
 import { shallowEqualProps } from '../utils/memoHelpers';
-import { getSurfaceClass } from '../theme';
+import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
+import { SmoothResizeContainer } from './MotionPrimitives';
 import {
   SLASH_GROUP_LABELS,
   SLASH_GROUP_ORDER,
@@ -102,13 +103,18 @@ export const SlashCommandMenu = React.memo(function SlashCommandMenu({
               }px`,
               contain: 'layout paint',
             }}
-            className={`fixed ${Z_CLASS.contextMenu} w-64 rounded-2xl p-1.5 select-none ${getSurfaceClass('popover', darkMode)}`}
+            className={`fixed ${Z_CLASS.contextMenu} w-64 ${FLOATING_RADIUS_CLASSES.popover} p-1.5 select-none ${getSurfaceClass('popover', darkMode)}`}
           >
             <div className="px-2.5 py-1 text-[11px] font-medium text-[var(--text-muted)] flex items-center justify-between">
               <span>快捷插入 (↑↓选择 · 回车确认)</span>
               <span className="font-editorial-mono">/{slashMenuState.query}</span>
             </div>
-            <div className="max-h-72 overflow-y-auto space-y-1.5 pb-0.5">
+            <SmoothResizeContainer
+              axis="height"
+              maxHeight={288}
+              scrollable
+              contentClassName="space-y-1.5 pb-0.5"
+            >
               {groupedSections.map((section) => (
                 <div key={section.group} className="space-y-0.5">
                   <div className="px-2.5 pt-1 pb-0.5 text-[11px] font-medium text-[var(--text-muted)]">
@@ -141,7 +147,7 @@ export const SlashCommandMenu = React.memo(function SlashCommandMenu({
                   })}
                 </div>
               ))}
-            </div>
+            </SmoothResizeContainer>
           </motion.div>
         )}
     </AnimatePresence>
@@ -196,7 +202,7 @@ export const WikilinkSuggestMenu = React.memo(function WikilinkSuggestMenu({
               top: `${wikilinkMenuState.y}px`,
               contain: 'layout paint',
             }}
-            className={`fixed ${Z_CLASS.contextMenu} w-64 rounded-2xl p-1.5 select-none ${getSurfaceClass('popover', darkMode)}`}
+            className={`fixed ${Z_CLASS.contextMenu} w-64 ${FLOATING_RADIUS_CLASSES.popover} p-1.5 select-none ${getSurfaceClass('popover', darkMode)}`}
           >
             <div className="px-2.5 py-1 text-[11px] font-medium text-[var(--text-muted)] flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1">
@@ -207,7 +213,12 @@ export const WikilinkSuggestMenu = React.memo(function WikilinkSuggestMenu({
                 [[{wikilinkMenuState.query}
               </span>
             </div>
-            <div className="max-h-60 overflow-y-auto space-y-0.5">
+            <SmoothResizeContainer
+              axis="height"
+              maxHeight={240}
+              scrollable
+              contentClassName="space-y-0.5"
+            >
               {filteredWikilinkItems.map((candidate, idx) => {
                 const isSelected = idx === wikilinkMenuState.selectedIndex;
                 return (
@@ -245,7 +256,7 @@ export const WikilinkSuggestMenu = React.memo(function WikilinkSuggestMenu({
                   </button>
                 );
               })}
-            </div>
+            </SmoothResizeContainer>
           </motion.div>
         )}
     </AnimatePresence>
@@ -289,7 +300,7 @@ export const MissingWikilinkPromptPill = React.memo(function MissingWikilinkProm
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: 6, scale: 0.95 }}
           transition={uiPopoverTransition}
-          className={`fixed bottom-12 left-1/2 -translate-x-1/2 ${Z_CLASS.toast} pl-3.5 pr-2 py-1.5 rounded-full text-xs flex items-center gap-2.5 select-none ${getSurfaceClass('pill', darkMode)}`}
+          className={`fixed bottom-12 left-1/2 -translate-x-1/2 ${Z_CLASS.toast} pl-3.5 pr-2 py-1.5 ${FLOATING_RADIUS_CLASSES.pill} text-xs flex items-center gap-2.5 select-none ${getSurfaceClass('pill', darkMode)}`}
         >
           <span className="text-[var(--text-secondary)] max-w-60 truncate">
             文档「<strong className="font-medium text-[var(--text-primary)]">{prompt.target}</strong>」不存在
@@ -359,8 +370,9 @@ export const LineHelperChip = React.memo(function LineHelperChip({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 6, scale: 0.95 }}
             transition={uiPopoverTransition}
-            className={`fixed bottom-12 left-6 ${Z_CLASS.editorToolbar} px-3 py-1.5 rounded-full text-xs flex items-center gap-2 select-none ${getSurfaceClass('pill', darkMode)}`}
+            className={`fixed bottom-12 left-6 ${Z_CLASS.editorToolbar} px-3 py-1.5 ${FLOATING_RADIUS_CLASSES.pill} text-xs select-none ${getSurfaceClass('pill', darkMode)}`}
           >
+            <SmoothResizeContainer axis="width" contentClassName="flex items-center gap-2">
             {currentLineHelperAction.type === 'math' ? (
               <>
                 <span className="font-editorial-mono text-[var(--accent-success)]">
@@ -420,6 +432,7 @@ export const LineHelperChip = React.memo(function LineHelperChip({
                 </a>
               </>
             )}
+            </SmoothResizeContainer>
           </motion.div>
         )}
     </AnimatePresence>

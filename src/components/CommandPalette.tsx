@@ -3,9 +3,9 @@ import { motion, AnimatePresence } from 'motion/react';
 import {
   Search, FileText, Terminal, TextSearch, X, CaseSensitive, Regex, CornerDownLeft, AlertCircle, Loader2,
 } from 'lucide-react';
-import { getSurfaceClass } from '../theme';
+import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
-import { SmoothCollapse, SmoothPresence, SmoothSwap } from './MotionPrimitives';
+import { SmoothCollapse, SmoothPresence, SmoothResizeContainer, SmoothSwap } from './MotionPrimitives';
 import { useMotionConfig } from '../contexts/MotionConfigContext';
 import type { CommandPaletteMode } from '../types/editor';
 import type { CommandPaletteSlice } from '../hooks/useAppSlices';
@@ -186,8 +186,8 @@ export const CommandPalette = React.memo(function CommandPalette({
       : '输入关键词进行全库全文检索…';
 
   const pillGroupClass = darkMode
-    ? 'bg-white/[0.04] border-white/[0.06]'
-    : 'bg-black/[0.035] border-black/[0.06]';
+    ? 'bg-white/[0.045]'
+    : 'bg-black/[0.035]';
   const accentTextClass = darkMode ? 'text-[#A8C7FA]' : 'text-[#0B57D0]';
   const searchToggleClass = (active: boolean) =>
     `h-6 px-2.5 rounded-full text-[11px] font-medium inline-flex items-center gap-1 transition-colors cursor-pointer ${
@@ -197,6 +197,19 @@ export const CommandPalette = React.memo(function CommandPalette({
     }`;
 
   const { uiScrimTransition, reducedMotion } = useMotionConfig();
+  const [maxListHeight, setMaxListHeight] = useState<number>(() =>
+    typeof window !== 'undefined' ? Math.max(180, Math.floor(window.innerHeight * 0.72) - 168) : 408
+  );
+
+  useEffect(() => {
+    if (!commandPaletteOpen || typeof window === 'undefined') return;
+    const updateMaxHeight = () => {
+      setMaxListHeight(Math.max(180, Math.floor(window.innerHeight * 0.72) - 168));
+    };
+    updateMaxHeight();
+    window.addEventListener('resize', updateMaxHeight);
+    return () => window.removeEventListener('resize', updateMaxHeight);
+  }, [commandPaletteOpen]);
 
   return (
     <AnimatePresence>
@@ -209,16 +222,17 @@ export const CommandPalette = React.memo(function CommandPalette({
         >
           <motion.div
             role="dialog" aria-modal="true" aria-label="全局命令面板"
+            data-testid="command-palette-dialog"
             initial={reducedMotion ? { opacity: 0, scale: 1, y: 0 } : { opacity: 0, scale: 0.96, y: -12 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={reducedMotion ? { opacity: 0, scale: 1, y: 0 } : { opacity: 0, scale: 0.96, y: -8 }}
             transition={uiPopoverTransition}
             onClick={(e) => e.stopPropagation()}
-            className={`origin-top w-full max-w-[640px] rounded-3xl overflow-hidden flex flex-col max-h-[72vh] ${getSurfaceClass('panel', darkMode)}`}
+            className={`origin-top w-full max-w-[640px] ${FLOATING_RADIUS_CLASSES.panel} overflow-hidden flex flex-col max-h-[72vh] ${getSurfaceClass('panel', darkMode)}`}
           >
             {/* Header: Mode Switcher Capsules + Close */}
             <div className="shrink-0 flex items-center justify-between gap-3 px-4 pt-3.5 pb-2">
-              <div className={`inline-flex items-center gap-0.5 p-1 rounded-full border shrink-0 ${pillGroupClass}`}>
+              <div className={`inline-flex items-center gap-0.5 p-1 rounded-full shrink-0 ${pillGroupClass}`}>
                 {MODE_TABS.map((tab) => {
                   const isActive = commandPaletteMode === tab.id;
                   return (
@@ -249,7 +263,7 @@ export const CommandPalette = React.memo(function CommandPalette({
 
               <div className="flex items-center gap-2 shrink-0">
                 <SmoothPresence show={commandPaletteMode === 'search'} as="div">
-                  <div className={`inline-flex items-center gap-0.5 p-0.5 rounded-full border whitespace-nowrap ${pillGroupClass}`}>
+                  <div className={`inline-flex items-center gap-0.5 p-0.5 rounded-full whitespace-nowrap ${pillGroupClass}`}>
                     <button type="button" onClick={() => { setSearchCaseSensitive((v) => !v); inputRef.current?.focus(); }} title="区分大小写" className={searchToggleClass(searchCaseSensitive)}>
                       <CaseSensitive className="w-3.5 h-3.5" /><span>大小写</span>
                     </button>
@@ -344,7 +358,16 @@ export const CommandPalette = React.memo(function CommandPalette({
             </div>
 
             {/* Results List */}
-            <div ref={listRef} className="flex-1 overflow-y-auto [scrollbar-gutter:stable] px-3 pb-3 space-y-0.5 min-h-[180px]">
+            <SmoothResizeContainer
+              containerRef={listRef}
+              axis="height"
+              minHeight={180}
+              maxHeight={maxListHeight}
+              scrollable
+              data-testid="command-palette-results-viewport"
+              className="min-h-[180px] [scrollbar-gutter:stable] px-3"
+              contentClassName="pb-3 space-y-0.5"
+            >
               <SmoothSwap swapKey={commandPaletteMode} as="div" y={4} scale={0.995} className="space-y-0.5">
                 {commandPaletteMode === 'files' && (
                   <FilesResultList
@@ -369,7 +392,7 @@ export const CommandPalette = React.memo(function CommandPalette({
                   />
                 )}
               </SmoothSwap>
-            </div>
+            </SmoothResizeContainer>
 
             {/* Footer Hints */}
             <div className={`shrink-0 px-4 py-2.5 flex items-center justify-between text-[11px] select-none text-[var(--text-muted)] ${darkMode ? 'bg-black/20' : 'bg-black/[0.025]'}`}>

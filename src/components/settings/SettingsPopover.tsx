@@ -17,7 +17,7 @@ import { useSettingsRegistry } from './useSettingsRegistry';
 import { usePinContextMenu } from './usePinContextMenu';
 import { PinContextMenuPortal } from './PinContextMenuPortal';
 import { shallowEqualProps } from '../../utils/memoHelpers';
-import { getSurfaceClass, SURFACE_SHADOW_VARS } from '../../theme';
+import { FLOATING_RADIUS_CLASSES, getSurfaceClass, SURFACE_SHADOW_VARS } from '../../theme';
 import { Z_CLASS, Z_INDEX } from '../../constants/zIndex';
 import { useMotionConfig } from '../../contexts/MotionConfigContext';
 
@@ -84,12 +84,13 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
         onClick={() => setControlCenterOpen(false)}
       />
       <motion.div
+        data-testid="settings-popover"
         initial={{ opacity: 0, scale: 0.95, y: -6 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.95, y: -6 }}
         transition={uiPopoverTransition}
         style={{ transformOrigin: 'top right', contain: 'layout paint' }}
-        className={`fixed top-14 right-6 ${Z_CLASS.topBarPopover} w-96 max-h-[84vh] flex flex-col rounded-3xl p-4 ${getSurfaceClass('panel', darkMode)}`}
+        className={`fixed top-14 right-6 ${Z_CLASS.topBarPopover} w-96 max-h-[84vh] flex flex-col ${FLOATING_RADIUS_CLASSES.panel} p-4 ${getSurfaceClass('panel', darkMode)}`}
       >
               {/* Header (Maximizing happens via the top-bar Settings button) */}
               <div className="flex items-center justify-between px-1 pb-2.5 shrink-0">

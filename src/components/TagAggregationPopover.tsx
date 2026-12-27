@@ -2,9 +2,9 @@ import React from 'react';
 import { AnimatePresence, motion, type Transition } from 'motion/react';
 import { Hash, X } from 'lucide-react';
 import type { TagGroupInfo } from '../utils/richBlockHelpers';
-import { getSurfaceClass } from '../theme';
+import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
-import { SmoothSwap } from './MotionPrimitives';
+import { SmoothResizeContainer, SmoothSwap } from './MotionPrimitives';
 
 export const TagAggregationPopover = React.memo(function TagAggregationPopover({
   activeTag,
@@ -37,7 +37,7 @@ export const TagAggregationPopover = React.memo(function TagAggregationPopover({
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: 6, scale: 0.96 }}
           transition={uiPopoverTransition}
-          className={`fixed top-16 right-6 ${Z_CLASS.topBarPopover} w-80 max-h-[68vh] flex flex-col rounded-2xl p-3.5 ${getSurfaceClass('popover', darkMode)}`}
+          className={`fixed top-16 right-6 ${Z_CLASS.topBarPopover} w-80 max-h-[68vh] flex flex-col ${FLOATING_RADIUS_CLASSES.popover} p-3.5 ${getSurfaceClass('popover', darkMode)}`}
         >
           <div className="flex items-center justify-between gap-2 pb-2.5">
             <div className="flex items-center gap-1.5 min-w-0">
@@ -102,7 +102,7 @@ export const TagAggregationPopover = React.memo(function TagAggregationPopover({
             </div>
           )}
 
-          <div className="flex-1 overflow-y-auto pr-0.5">
+          <SmoothResizeContainer axis="height" maxHeight={360} scrollable className="pr-0.5">
             <SmoothSwap swapKey={activeTag ?? 'none'} as="div" y={3} scale={0.995} className="space-y-1">
               {activeGroup && activeGroup.occurrences.length > 0 ? (
                 activeGroup.occurrences.map((occ, idx) => (
@@ -142,7 +142,7 @@ export const TagAggregationPopover = React.memo(function TagAggregationPopover({
                 </div>
               )}
             </SmoothSwap>
-          </div>
+          </SmoothResizeContainer>
         </motion.div>
       )}
     </AnimatePresence>

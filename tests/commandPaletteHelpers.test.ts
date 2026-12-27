@@ -292,10 +292,11 @@ describe('CommandPalette pure helpers', () => {
       'utf-8'
     );
 
-    // Top-anchored modal with origin-top and reducedMotion-safe entrance/exit
+    // Top-anchored modal with origin-top, editorial panel radius, and reducedMotion-safe entrance/exit
     assert.match(paletteSrc, /flex items-start justify-center pt-\[11vh\]/);
-    assert.match(paletteSrc, /origin-top w-full max-w-\[640px\] rounded-3xl/);
+    assert.match(paletteSrc, /origin-top w-full max-w-\[640px\] \$\{FLOATING_RADIUS_CLASSES\.panel\}/);
     assert.match(paletteSrc, /reducedMotion\s*\?\s*\{\s*opacity:\s*0,\s*scale:\s*1,\s*y:\s*0\s*\}/);
+    assert.match(paletteSrc, /<SmoothResizeContainer[\s\S]*?data-testid="command-palette-results-viewport"/);
 
     // Fixed-height input container preserves background in error state and avoids transition-all
     assert.match(paletteSrc, /data-testid="command-palette-input-box"/);

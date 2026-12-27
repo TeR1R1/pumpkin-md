@@ -12,7 +12,7 @@ import type {
   SyncConflictItem,
   SyncConflictResolution,
 } from '../services/cloudSync/types';
-import { getSurfaceClass } from '../theme';
+import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
 import { useMotionConfig } from '../contexts/MotionConfigContext';
 
@@ -111,7 +111,7 @@ export function CloudSyncConflictModal({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: 8 }}
             transition={uiPopoverTransition}
-            className={`relative z-10 w-full max-w-3xl max-h-[86vh] flex flex-col rounded-3xl overflow-hidden ${getSurfaceClass('panel', darkMode)}`}
+            className={`relative z-10 w-full max-w-3xl max-h-[86vh] flex flex-col ${FLOATING_RADIUS_CLASSES.panel} overflow-hidden ${getSurfaceClass('panel', darkMode)}`}
           >
             {/* Modal Header */}
             <div className="flex items-center justify-between gap-3 px-6 pt-5 pb-3 shrink-0">

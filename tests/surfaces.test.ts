@@ -6,6 +6,7 @@ import {
   SURFACE_CLASSES,
   SURFACE_VAR_CLASSES,
   SURFACE_SHADOW_VARS,
+  FLOATING_RADIUS_CLASSES,
   UI_TOKEN_CLASSES,
   getSurfaceClass,
   type SurfaceTier,
@@ -32,19 +33,39 @@ describe('surface tokens (non-glassmorphic)', () => {
     }
   });
 
-  it('provides solid backgrounds, 1px borders, and restrained shadows for elevated tiers', () => {
+  it('provides borderless matte backgrounds, hairline specular elevation shadows, and compact editorial radii for elevated tiers', () => {
     for (const tier of ELEVATED_TIERS) {
       const darkCls = getSurfaceClass(tier, true);
       const lightCls = getSurfaceClass(tier, false);
       assert.equal(darkCls, SURFACE_CLASSES[tier].dark);
       assert.equal(lightCls, SURFACE_CLASSES[tier].light);
 
-      assert.match(darkCls, /\bborder\b/);
-      assert.match(lightCls, /\bborder\b/);
+      // Editorial borderless floating sheets: no harsh 1px outer border strokes
+      assert.doesNotMatch(darkCls, /\bborder\b/);
+      assert.doesNotMatch(lightCls, /\bborder\b/);
       assert.match(darkCls, new RegExp(`surface-shadow-${tier}`));
       assert.match(lightCls, new RegExp(`surface-shadow-${tier}`));
-      assert.match(SURFACE_VAR_CLASSES[tier], /\bborder\b/);
+      assert.doesNotMatch(SURFACE_VAR_CLASSES[tier], /\bborder\b/);
       assert.match(SURFACE_VAR_CLASSES[tier], new RegExp(`surface-shadow-${tier}`));
+    }
+
+    assert.equal(FLOATING_RADIUS_CLASSES.panel, 'rounded-xl');
+    assert.equal(FLOATING_RADIUS_CLASSES.popover, 'rounded-[10px]');
+    assert.equal(FLOATING_RADIUS_CLASSES.pill, 'rounded-lg');
+
+    const cssPath = path.resolve(process.cwd(), 'src/index.css');
+    const css = fs.readFileSync(cssPath, 'utf-8');
+    const rootBlock = css.match(/:root\s*\{([\s\S]*?)\n\}/)?.[1] ?? '';
+    const lightBlock = css.match(/\.light-mode\s*\{([\s\S]*?)\n\}/)?.[1] ?? '';
+
+    for (const tier of ELEVATED_TIERS) {
+      const shadowPattern = new RegExp(`--shadow-surface-${tier}:\\s*([^;]+);`);
+      const darkShadow = rootBlock.match(shadowPattern)?.[1] ?? '';
+      const lightShadow = lightBlock.match(shadowPattern)?.[1] ?? '';
+      assert.match(darkShadow, /inset 0 1px 0/, `Dark --shadow-surface-${tier} missing top specular highlight`);
+      assert.match(lightShadow, /inset 0 1px 0/, `Light --shadow-surface-${tier} missing top specular highlight`);
+      assert.ok(darkShadow.split(',').length >= 4, `Dark --shadow-surface-${tier} should use multi-layer diffused shadows`);
+      assert.ok(lightShadow.split(',').length >= 4, `Light --shadow-surface-${tier} should use multi-layer diffused shadows`);
     }
   });
 

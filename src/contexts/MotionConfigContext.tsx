@@ -18,6 +18,7 @@ export interface MotionConfigContextValue {
   uiPopoverTransition: Transition;
   uiScrimTransition: Transition;
   uiFastSwapTransition: Transition;
+  uiResizeTransition: Transition;
   subtleRevealTransition: Transition;
   controlSpring: Transition;
   instrumentSpring: Transition;
@@ -32,6 +33,7 @@ const MotionConfigContext = createContext<MotionConfigContextValue>({
   uiPopoverTransition: DEFAULT_MOTION_TOKENS.uiPopoverTransition,
   uiScrimTransition: DEFAULT_MOTION_TOKENS.uiScrimTransition,
   uiFastSwapTransition: DEFAULT_MOTION_TOKENS.uiFastSwapTransition,
+  uiResizeTransition: DEFAULT_MOTION_TOKENS.uiResizeTransition,
   subtleRevealTransition: DEFAULT_MOTION_TOKENS.subtleRevealTransition,
   controlSpring: DEFAULT_MOTION_TOKENS.controlSpring,
   instrumentSpring: DEFAULT_MOTION_TOKENS.instrumentSpring,
@@ -74,6 +76,7 @@ interface MotionConfigProviderProps {
   uiPopoverTransition: Transition;
   uiScrimTransition?: Transition;
   uiFastSwapTransition?: Transition;
+  uiResizeTransition?: Transition;
   subtleRevealTransition?: Transition;
   instrumentSpring?: Transition;
   pressDetent?: PressDetentToken;
@@ -88,6 +91,7 @@ export function MotionConfigProvider({
   uiPopoverTransition,
   uiScrimTransition,
   uiFastSwapTransition,
+  uiResizeTransition,
   subtleRevealTransition,
   instrumentSpring,
   pressDetent,
@@ -125,6 +129,9 @@ export function MotionConfigProvider({
       uiFastSwapTransition: reducedMotion
         ? INSTANT_TRANSITION
         : uiFastSwapTransition ?? fallbackTokens.uiFastSwapTransition,
+      uiResizeTransition: reducedMotion
+        ? INSTANT_TRANSITION
+        : uiResizeTransition ?? fallbackTokens.uiResizeTransition,
       subtleRevealTransition: reducedMotion
         ? INSTANT_TRANSITION
         : subtleRevealTransition ?? fallbackTokens.subtleRevealTransition,
@@ -142,6 +149,7 @@ export function MotionConfigProvider({
     uiPopoverTransition,
     uiScrimTransition,
     uiFastSwapTransition,
+    uiResizeTransition,
     subtleRevealTransition,
     instrumentSpring,
     pressDetent,

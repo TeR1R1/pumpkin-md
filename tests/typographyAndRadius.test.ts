@@ -47,9 +47,9 @@ describe('UI typography scale & semantic border-radius system', () => {
       );
     }
 
-    assert.match(rootBlock, /--radius-panel:\s*1\.5rem/);
-    assert.match(rootBlock, /--radius-overlay:\s*1rem/);
-    assert.match(rootBlock, /--radius-card:\s*0\.75rem/);
+    assert.match(rootBlock, /--radius-panel:\s*0\.75rem/);
+    assert.match(rootBlock, /--radius-overlay:\s*0\.625rem/);
+    assert.match(rootBlock, /--radius-card:\s*0\.5rem/);
     assert.match(rootBlock, /--radius-control:\s*9999px/);
     assert.match(rootBlock, /--radius-pill:\s*9999px/);
   });
@@ -62,9 +62,9 @@ describe('UI typography scale & semantic border-radius system', () => {
     assert.equal(UI_TYPOGRAPHY_SCALE.title, 15);
 
     assert.match(UI_TYPOGRAPHY_CLASSES.micro, /\btext-\[11px\]/);
-    assert.equal(UI_RADIUS_CLASSES.panel, 'rounded-3xl');
-    assert.equal(UI_RADIUS_CLASSES.overlay, 'rounded-2xl');
-    assert.equal(UI_RADIUS_CLASSES.card, 'rounded-xl');
+    assert.equal(UI_RADIUS_CLASSES.panel, 'rounded-xl');
+    assert.equal(UI_RADIUS_CLASSES.overlay, 'rounded-[10px]');
+    assert.equal(UI_RADIUS_CLASSES.card, 'rounded-lg');
     assert.equal(UI_RADIUS_CLASSES.control, 'rounded-full');
     assert.equal(UI_RADIUS_CLASSES.pill, 'rounded-full');
   });
@@ -89,21 +89,25 @@ describe('UI typography scale & semantic border-radius system', () => {
     );
   });
 
-  it('applies rounded-3xl to major modal/panel containers and rounded-full to SegmentedControl', () => {
-    const majorPanels = [
+  it('applies FLOATING_RADIUS_CLASSES.panel to major floating modal/panel containers and rounded-full to SegmentedControl', () => {
+    const majorFloatingPanels = [
       'src/components/CommandPalette.tsx',
       'src/components/ShortcutsModal.tsx',
       'src/components/CloudSyncConflictModal.tsx',
       'src/components/settings/SettingsPopover.tsx',
-      'src/components/DualLayerEditorView.tsx',
     ];
 
-    for (const rel of majorPanels) {
+    for (const rel of majorFloatingPanels) {
       const content = fs.readFileSync(path.resolve(process.cwd(), rel), 'utf-8');
       assert.match(
         content,
+        /FLOATING_RADIUS_CLASSES\.panel/,
+        `Expected ${rel} to use FLOATING_RADIUS_CLASSES.panel on its major floating panel/modal container`
+      );
+      assert.doesNotMatch(
+        content,
         /\brounded-3xl\b/,
-        `Expected ${rel} to use rounded-3xl on its major panel/modal container`
+        `Expected ${rel} to avoid legacy capsule-like rounded-3xl on floating panels`
       );
     }
 

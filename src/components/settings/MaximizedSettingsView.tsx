@@ -41,6 +41,7 @@ import { useSettingsRegistry } from './useSettingsRegistry';
 import { usePinContextMenu } from './usePinContextMenu';
 import { PinContextMenuPortal } from './PinContextMenuPortal';
 import { Z_CLASS } from '../../constants/zIndex';
+import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../../theme';
 import { SmoothPresence, SmoothSwap } from '../MotionPrimitives';
 
 function getResponsiveColumnCount(): number {
@@ -976,11 +977,7 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
               }
               transition={uiPopoverTransition}
               onClick={(e) => e.stopPropagation()}
-              className={`w-full max-w-md rounded-3xl p-6 shadow-2xl border ${
-                darkMode
-                  ? 'bg-[#1E1F20] border-white/[0.08] text-[#E3E3E3]'
-                  : 'bg-white border-black/[0.08] text-[#1F1F1F]'
-              }`}
+              className={`w-full max-w-md ${FLOATING_RADIUS_CLASSES.panel} p-6 ${getSurfaceClass('panel', darkMode)}`}
             >
               <div className="flex items-start gap-3">
                 <div

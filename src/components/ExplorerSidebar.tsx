@@ -1,7 +1,7 @@
 import React, { useState, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import type { FileNode } from '../types/editor';
-import { getSurfaceClass } from '../theme';
+import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
 import type { ExplorerSlice } from '../hooks/useAppSlices';
 import { INSTANT_TRANSITION, useMotionConfig } from '../contexts/MotionConfigContext';
@@ -81,7 +81,7 @@ export const FloatingExplorerPopover = React.memo(function FloatingExplorerPopov
           transition={panelTransition}
           style={{ transformOrigin: 'top left', contain: 'layout paint' }}
           onContextMenu={(e) => openExplorerContextMenu(e, null)}
-          className={`fixed top-14 left-6 ${Z_CLASS.topBarPopover} w-72 max-h-[75vh] flex flex-col rounded-2xl p-3.5 ${getSurfaceClass('panel', darkMode)}`}
+          className={`fixed top-14 left-6 ${Z_CLASS.topBarPopover} w-72 max-h-[75vh] flex flex-col ${FLOATING_RADIUS_CLASSES.panel} p-3.5 ${getSurfaceClass('panel', darkMode)}`}
         >
           <ExplorerPanelContent
             slice={slice}

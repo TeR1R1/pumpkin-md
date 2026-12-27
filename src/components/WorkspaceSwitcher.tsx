@@ -20,7 +20,7 @@ import {
   isFileSystemAccessSupported,
 } from '../workspace';
 import type { ExplorerSlice } from '../hooks/useAppSlices';
-import { getSurfaceClass } from '../theme';
+import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
 import { SmoothCollapse, SmoothPresence } from './MotionPrimitives';
 
@@ -154,7 +154,7 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
               onMouseDown={(e) => e.stopPropagation()}
               style={{ left: `${menuPos.left}px`, top: `${menuPos.top}px` }}
               data-testid="workspace-switcher-menu"
-              className={`fixed ${Z_CLASS.popoverSubmenu} w-[264px] p-1.5 rounded-2xl select-none ${getSurfaceClass('popover', darkMode)}`}
+              className={`fixed ${Z_CLASS.popoverSubmenu} w-[264px] p-1.5 ${FLOATING_RADIUS_CLASSES.popover} select-none ${getSurfaceClass('popover', darkMode)}`}
             >
               <div
                 className={`px-2.5 pt-1 pb-1.5 text-[11px] font-medium tracking-wide ${
