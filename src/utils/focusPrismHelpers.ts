@@ -1,4 +1,5 @@
 import type { ColorPresetId } from '../types/editor';
+import { safeGetItem, safeSetItem } from './safeStorage';
 
 export const FOCUS_PRISM_PRESETS = [15, 25, 45, 60] as const;
 export type FocusPrismPresetMinutes = (typeof FOCUS_PRISM_PRESETS)[number];
@@ -6,6 +7,7 @@ export type FocusPrismPresetMinutes = (typeof FOCUS_PRISM_PRESETS)[number];
 export const DEFAULT_FOCUS_PRISM_MINUTES = 25;
 export const MIN_FOCUS_PRISM_MINUTES = 1;
 export const MAX_FOCUS_PRISM_MINUTES = 180;
+export const FOCUS_PRISM_CHIME_MUTED_STORAGE_KEY = 'teriri_focus_prism_chime_muted';
 
 export type FocusPrismStatus = 'idle' | 'running' | 'paused' | 'completed';
 
@@ -454,4 +456,88 @@ export function computeSessionWordDelta(
   const safeBaseline =
     Number.isFinite(baselineWords) && baselineWords > 0 ? Math.floor(baselineWords) : 0;
   return Math.max(0, safeCurrent - safeBaseline);
+}
+
+export interface FocusPrismDurationReconcileInput {
+  status: FocusPrismStatus;
+  sessionTotalSeconds: number;
+  remainingSeconds: number;
+  nextDefaultMinutes: number;
+}
+
+export interface FocusPrismDurationReconcileResult {
+  status: FocusPrismStatus;
+  sessionTotalSeconds: number;
+  remainingSeconds: number;
+  shouldClearTimers: boolean;
+}
+
+/**
+ * Reconciles an external `defaultMinutes` change across all FocusPrismTimer lifecycle states:
+ * - `idle`: immediately synchronizes `sessionTotalSeconds` and `remainingSeconds` to the new target.
+ * - `running` / `paused`: preserves the active session's `sessionTotalSeconds` (so progress never
+ *   jumps backwards or exceeds 100%) and clamps `remainingSeconds` into `[0, sessionTotalSeconds]`;
+ *   the updated `defaultMinutes` automatically becomes the target for the next round.
+ * - `completed`: smoothly resets to `idle` with the new duration so the user can start immediately.
+ */
+export function reconcileFocusPrismDurationChange({
+  status,
+  sessionTotalSeconds,
+  remainingSeconds,
+  nextDefaultMinutes,
+}: FocusPrismDurationReconcileInput): FocusPrismDurationReconcileResult {
+  const nextTotalSeconds = normalizeFocusPrismMinutes(nextDefaultMinutes) * 60;
+  const safeSessionTotal =
+    Number.isFinite(sessionTotalSeconds) && sessionTotalSeconds > 0
+      ? Math.round(sessionTotalSeconds)
+      : nextTotalSeconds;
+  const clampedRemaining = Math.max(
+    0,
+    Math.min(
+      safeSessionTotal,
+      Number.isFinite(remainingSeconds) ? Math.round(remainingSeconds) : safeSessionTotal
+    )
+  );
+
+  if (status === 'idle') {
+    return {
+      status: 'idle',
+      sessionTotalSeconds: nextTotalSeconds,
+      remainingSeconds: nextTotalSeconds,
+      shouldClearTimers: false,
+    };
+  }
+
+  if (status === 'completed') {
+    return {
+      status: 'idle',
+      sessionTotalSeconds: nextTotalSeconds,
+      remainingSeconds: nextTotalSeconds,
+      shouldClearTimers: true,
+    };
+  }
+
+  // running or paused: keep active session total intact, apply new default on next round
+  return {
+    status,
+    sessionTotalSeconds: safeSessionTotal,
+    remainingSeconds: clampedRemaining,
+    shouldClearTimers: false,
+  };
+}
+
+/**
+ * Safely reads persisted Focus Prism completion chime mute preference via safeStorage.
+ * Falls back to `false` (unmuted) if storage is unavailable or corrupted.
+ */
+export function readFocusPrismChimeMuted(): boolean {
+  return safeGetItem(FOCUS_PRISM_CHIME_MUTED_STORAGE_KEY) === 'true';
+}
+
+/**
+ * Safely persists Focus Prism completion chime mute preference via safeStorage.
+ * Never throws when localStorage is unavailable or quota-exceeded.
+ */
+export function writeFocusPrismChimeMuted(muted: boolean): boolean {
+  return safeSetItem(FOCUS_PRISM_CHIME_MUTED_STORAGE_KEY, muted ? 'true' : 'false');
 }

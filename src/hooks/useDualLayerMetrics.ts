@@ -335,6 +335,14 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
     [reducedMotion, expCaretTrail, expCaretBeacon, caretStyle]
   );
 
+  // Immediately clear any in-flight caret trail or beacon pulses when reducedMotion turns on
+  useEffect(() => {
+    if (reducedMotion) {
+      caretVisualStore.setCaretTrail([]);
+      caretVisualStore.setCaretBeaconPulses([]);
+    }
+  }, [reducedMotion]);
+
   const updateCursorAndSelectionMetrics = useCallback(
     (
       ta: EditorTextareaLike,

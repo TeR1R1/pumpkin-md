@@ -482,6 +482,7 @@ export const GeminiHubView = React.memo(function GeminiHubView({
                     fontClass={fontClass}
                     showLineNumbers={showLineNumbers}
                     wordWrap={wordWrap}
+                    disableInlineMorph={reducedMotion}
                     highlightedNodes={highlightedNodes}
                     editorFocused={editorFocused}
                     hasContextMenu={hasContextMenu}

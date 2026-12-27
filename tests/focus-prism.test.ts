@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   FOCUS_PRISM_PRESETS,
+  FOCUS_PRISM_CHIME_MUTED_STORAGE_KEY,
   DEFAULT_FOCUS_PRISM_MINUTES,
   MIN_FOCUS_PRISM_MINUTES,
   MAX_FOCUS_PRISM_MINUTES,
@@ -13,6 +14,9 @@ import {
   computeSubsecondPrismProgress,
   computePrismOptics,
   computeSessionWordDelta,
+  reconcileFocusPrismDurationChange,
+  readFocusPrismChimeMuted,
+  writeFocusPrismChimeMuted,
 } from '../src/utils/focusPrismHelpers';
 import type { ColorPresetId } from '../src/types/editor';
 
@@ -182,5 +186,113 @@ describe('focus prism timer helpers', () => {
     const unknownPreset = 'unknown' as ColorPresetId;
     assert.equal(getPrismThemeTokens(true, unknownPreset), PRISM_THEME_TOKENS.dark.aistudio);
     assert.equal(getPrismThemeTokens(false, unknownPreset), PRISM_THEME_TOKENS.light.aistudio);
+  });
+
+  it('reconciles external defaultMinutes changes safely across idle, running, paused, and completed states', () => {
+    // 1. Idle: syncs sessionTotalSeconds and remainingSeconds immediately
+    const idleRes = reconcileFocusPrismDurationChange({
+      status: 'idle',
+      sessionTotalSeconds: 25 * 60,
+      remainingSeconds: 25 * 60,
+      nextDefaultMinutes: 45,
+    });
+    assert.deepEqual(idleRes, {
+      status: 'idle',
+      sessionTotalSeconds: 45 * 60,
+      remainingSeconds: 45 * 60,
+      shouldClearTimers: false,
+    });
+
+    // 2. Running: preserves active sessionTotalSeconds so progress never jumps or overflows
+    const runningRes = reconcileFocusPrismDurationChange({
+      status: 'running',
+      sessionTotalSeconds: 25 * 60,
+      remainingSeconds: 20 * 60,
+      nextDefaultMinutes: 15,
+    });
+    assert.deepEqual(runningRes, {
+      status: 'running',
+      sessionTotalSeconds: 25 * 60,
+      remainingSeconds: 20 * 60,
+      shouldClearTimers: false,
+    });
+    assert.ok(runningRes.remainingSeconds <= runningRes.sessionTotalSeconds);
+
+    // 3. Paused: preserves active sessionTotalSeconds and clamps remainingSeconds safely
+    const pausedRes = reconcileFocusPrismDurationChange({
+      status: 'paused',
+      sessionTotalSeconds: 25 * 60,
+      remainingSeconds: 18 * 60,
+      nextDefaultMinutes: 60,
+    });
+    assert.deepEqual(pausedRes, {
+      status: 'paused',
+      sessionTotalSeconds: 25 * 60,
+      remainingSeconds: 18 * 60,
+      shouldClearTimers: false,
+    });
+
+    // 4. Completed: smoothly resets to idle with the new duration
+    const completedRes = reconcileFocusPrismDurationChange({
+      status: 'completed',
+      sessionTotalSeconds: 25 * 60,
+      remainingSeconds: 0,
+      nextDefaultMinutes: 15,
+    });
+    assert.deepEqual(completedRes, {
+      status: 'idle',
+      sessionTotalSeconds: 15 * 60,
+      remainingSeconds: 15 * 60,
+      shouldClearTimers: true,
+    });
+  });
+
+  it('persists chimeMuted via safeStorage and degrades gracefully when localStorage is unavailable or throws', () => {
+    const originalDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    try {
+      // 1. Normal localStorage roundtrip
+      const store = new Map<string, string>();
+      Object.defineProperty(globalThis, 'localStorage', {
+        configurable: true,
+        value: {
+          getItem: (k: string) => store.get(k) ?? null,
+          setItem: (k: string, v: string) => {
+            store.set(k, v);
+          },
+          removeItem: (k: string) => {
+            store.delete(k);
+          },
+        },
+      });
+      assert.equal(readFocusPrismChimeMuted(), false);
+      assert.equal(writeFocusPrismChimeMuted(true), true);
+      assert.equal(store.get(FOCUS_PRISM_CHIME_MUTED_STORAGE_KEY), 'true');
+      assert.equal(readFocusPrismChimeMuted(), true);
+      assert.equal(writeFocusPrismChimeMuted(false), true);
+      assert.equal(readFocusPrismChimeMuted(), false);
+
+      // 2. QuotaExceededError / throwing localStorage never throws
+      Object.defineProperty(globalThis, 'localStorage', {
+        configurable: true,
+        value: {
+          getItem: () => {
+            throw new Error('SecurityError');
+          },
+          setItem: () => {
+            const err = new Error('QuotaExceededError');
+            err.name = 'QuotaExceededError';
+            throw err;
+          },
+        },
+      });
+      assert.equal(readFocusPrismChimeMuted(), false);
+      assert.equal(writeFocusPrismChimeMuted(true), false);
+    } finally {
+      if (originalDescriptor) {
+        Object.defineProperty(globalThis, 'localStorage', originalDescriptor);
+      } else {
+        delete (globalThis as { localStorage?: unknown }).localStorage;
+      }
+    }
   });
 });

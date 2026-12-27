@@ -1,5 +1,9 @@
 import type { Transition } from 'motion/react';
-import type { AnimPresetId } from '../types/editor';
+import type {
+  AnimPresetId,
+  PageTransitionStyleId,
+  PageTransitionVariants,
+} from '../types/editor';
 
 export const INSTANT_TRANSITION: Transition = {
   type: 'tween',
@@ -103,7 +107,7 @@ function scaleDuration(baseSeconds: number, scale: number): number {
 }
 
 function scaleMass(baseMass: number, scale: number): number {
-  return Number((baseMass * scale).toFixed(2));
+  return Math.max(0.1, Number((baseMass * scale).toFixed(2)));
 }
 
 /**
@@ -243,5 +247,96 @@ export function buildMotionTokens(input: MotionTokenInput): DualTrackMotionToken
     controlSpring,
     instrumentSpring,
     pressDetent,
+  };
+}
+
+export interface PageTransitionVariantsInput {
+  animPreset: AnimPresetId;
+  animStiffness?: number;
+  animDamping?: number;
+  animDurationScale?: number;
+  pageTransitionStyle: PageTransitionStyleId;
+  reducedMotion?: boolean;
+  osReducedMotion?: boolean;
+}
+
+/**
+ * Pure page-transition variant & transition builder.
+ * Ensures `spring` and `snappy` presets both honor `animStiffness`, `animDamping`,
+ * and `animDurationScale` (via scaled spring mass with a safe positive lower bound),
+ * `smooth` scales tween duration, and `minimal` / OS reduced motion degrade cleanly.
+ */
+export function buildPageTransitionVariants(
+  input: PageTransitionVariantsInput
+): PageTransitionVariants {
+  const animDurationScale = clampDurationScale(input.animDurationScale);
+  const stiffness = input.animStiffness ?? MAC_SPRING_BASE.stiffness;
+  const damping = input.animDamping ?? MAC_SPRING_BASE.damping;
+  const reducedMotion = Boolean(
+    input.reducedMotion || input.osReducedMotion || input.animPreset === 'minimal'
+  );
+
+  if (reducedMotion) {
+    return {
+      initial: { opacity: 0, scale: 1, y: 0, filter: 'blur(0px)' },
+      animate: { opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' },
+      exit: { opacity: 0, scale: 1, y: 0, filter: 'blur(0px)' },
+      transition: INSTANT_TRANSITION,
+    };
+  }
+
+  let transition: Transition;
+  if (input.animPreset === 'spring') {
+    transition = {
+      type: 'spring',
+      stiffness,
+      damping,
+      mass: scaleMass(0.42, animDurationScale),
+    };
+  } else if (input.animPreset === 'snappy') {
+    transition = {
+      type: 'spring',
+      stiffness: Math.round(stiffness * 1.25),
+      damping: Math.round(damping * 1.15),
+      mass: scaleMass(0.32, animDurationScale),
+    };
+  } else {
+    transition = {
+      type: 'tween',
+      duration: scaleDuration(0.16, animDurationScale),
+      ease: SMOOTH_EASE,
+    };
+  }
+
+  if (input.pageTransitionStyle === 'scale') {
+    return {
+      initial: { opacity: 0, scale: 0.965, y: 0, filter: 'blur(0px)' },
+      animate: { opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' },
+      exit: { opacity: 0, scale: 0.975, y: 0, filter: 'blur(0px)' },
+      transition,
+    };
+  }
+  if (input.pageTransitionStyle === 'blur') {
+    return {
+      initial: { opacity: 0, scale: 0.99, y: 4, filter: 'blur(5px)' },
+      animate: { opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' },
+      exit: { opacity: 0, scale: 0.99, y: -4, filter: 'blur(4px)' },
+      transition,
+    };
+  }
+  if (input.pageTransitionStyle === 'fade') {
+    return {
+      initial: { opacity: 0, scale: 1, y: 0, filter: 'blur(0px)' },
+      animate: { opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' },
+      exit: { opacity: 0, scale: 1, y: 0, filter: 'blur(0px)' },
+      transition,
+    };
+  }
+  // default 'slide'
+  return {
+    initial: { opacity: 0, y: 8, scale: 0.994, filter: 'blur(0px)' },
+    animate: { opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' },
+    exit: { opacity: 0, y: -6, scale: 0.995, filter: 'blur(0px)' },
+    transition,
   };
 }

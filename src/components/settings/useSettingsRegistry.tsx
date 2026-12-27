@@ -52,6 +52,8 @@ export function useSettingsRegistry(
     onChangeThemeMode,
     activePalette,
     uiSpring,
+    reducedMotion,
+    osReducedMotion,
     pinnedQuickSettingIds,
   } = props;
 
@@ -165,7 +167,14 @@ export function useSettingsRegistry(
         updatePref,
         renderToggleItemRow,
       }),
-      ...buildAnimationCards({ animation, darkMode, uiSpring, updatePref }),
+      ...buildAnimationCards({
+        animation,
+        darkMode,
+        uiSpring,
+        updatePref,
+        reducedMotion,
+        osReducedMotion,
+      }),
       ...buildCursorMotionCards(renderToggleItemRow),
       ...buildSmartEditingCards(renderToggleItemRow),
       ...buildWorkspaceCards(renderToggleItemRow, {
@@ -182,6 +191,8 @@ export function useSettingsRegistry(
       animation,
       darkMode,
       uiSpring,
+      reducedMotion,
+      osReducedMotion,
       updatePref,
       renderToggleItemRow,
       props.cloudSync,

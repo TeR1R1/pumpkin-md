@@ -19,7 +19,8 @@ import {
 import { computeEnterDeltaLines } from '../src/hooks/editorKeyHandlers/enterAndListHandlers';
 import { DEFAULT_AUTO_PAIR_RULES } from '../src/utils/textHelpers';
 import type { PushActionSnapshot } from '../src/types/editor';
-import { getActivePalette } from '../src/theme';
+import { getActivePalette, buildMotionTokens } from '../src/theme';
+import { MotionConfigProvider } from '../src/contexts/MotionConfigContext';
 import { CustomCaretOverlay } from '../src/components/CustomCaretOverlay';
 import {
   CARET_IDLE_DEBOUNCE_MS,
@@ -925,5 +926,98 @@ describe('caret sinusoidal breathing, comet trail fade, far-jump, IME lock & con
     );
     assert.match(contextMenuHtml, /editor-selection-rect/);
     assert.doesNotMatch(contextMenuHtml, /editor-custom-caret/);
+  });
+
+  it('suppresses caret halo, beacon pulses, comet trail, and smooth transitions under reducedMotion while preserving main caret & normal mode', async () => {
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const baseProps = {
+      editorFocused: true,
+      hasContextMenu: false,
+      selectionStart: 5,
+      selectionEnd: 5,
+      visualSelectionRects: [],
+      visualCaretRect: { left: 120, top: 64, height: 24, charWidth: 10 },
+      caretBeaconPulses: [{ id: 9, left: 121, top: 76, size: 28 }],
+      caretTrail: [{ id: 1, left: 80, top: 64, height: 24, width: 2.5 }],
+      darkMode: true,
+      expCaretBeacon: true,
+      expCaretTrail: true,
+      expSmoothCaret: true,
+      caretStyle: 'bar' as const,
+      isCaretMoving: false,
+      isCaretFarJump: true,
+      isComposing: false,
+    };
+
+    // 1. Normal mode: 100% of halo, beacon pulse, trail ghost, and smooth/far-jump classes remain intact
+    const normalTokens = buildMotionTokens({ animPreset: 'spring', reducedMotion: false });
+    const normalHtml = renderToStaticMarkup(
+      React.createElement(MotionConfigProvider, {
+        animPreset: 'spring',
+        uiSpring: normalTokens.uiSpring,
+        uiPopoverTransition: normalTokens.uiPopoverTransition,
+        reducedMotion: false,
+        children: React.createElement(CustomCaretOverlay, baseProps),
+      })
+    );
+    assert.match(normalHtml, /data-caret-halo="true"/);
+    assert.match(normalHtml, /editor-caret-beacon-ring/);
+    assert.match(normalHtml, /editor-caret-trail-ghost/);
+    assert.match(normalHtml, /editor-custom-caret[\s\S]*is-smooth/);
+    assert.match(normalHtml, /is-far-jump/);
+
+    // 2. Reduced motion via MotionConfigProvider (minimal preset / OS reduced motion)
+    const reducedTokens = buildMotionTokens({ animPreset: 'minimal', reducedMotion: true });
+    const reducedContextHtml = renderToStaticMarkup(
+      React.createElement(MotionConfigProvider, {
+        animPreset: 'minimal',
+        uiSpring: reducedTokens.uiSpring,
+        uiPopoverTransition: reducedTokens.uiPopoverTransition,
+        reducedMotion: true,
+        children: React.createElement(CustomCaretOverlay, baseProps),
+      })
+    );
+    assert.match(reducedContextHtml, /editor-custom-caret/);
+    assert.doesNotMatch(reducedContextHtml, /data-caret-halo="true"/);
+    assert.doesNotMatch(reducedContextHtml, /editor-caret-beacon-ring/);
+    assert.doesNotMatch(reducedContextHtml, /editor-caret-trail-ghost/);
+    assert.doesNotMatch(reducedContextHtml, /\bis-smooth\b/);
+    assert.doesNotMatch(reducedContextHtml, /\bis-far-jump\b/);
+
+    // 3. Explicit reducedMotion prop override also suppresses auxiliary caret motion
+    const reducedPropHtml = renderToStaticMarkup(
+      React.createElement(CustomCaretOverlay, { ...baseProps, reducedMotion: true })
+    );
+    assert.match(reducedPropHtml, /editor-custom-caret/);
+    assert.doesNotMatch(reducedPropHtml, /data-caret-halo="true"/);
+    assert.doesNotMatch(reducedPropHtml, /editor-caret-beacon-ring/);
+    assert.doesNotMatch(reducedPropHtml, /editor-caret-trail-ghost/);
+    assert.doesNotMatch(reducedPropHtml, /\bis-smooth\b/);
+
+    // 4. DualLayerCanvas hoists data-md-instant-morph onto the shared wrapper covering <pre>, undoSpotlight, and CustomCaretOverlay
+    const canvasSrc = fs.readFileSync(
+      path.resolve('src/components/DualLayerCanvas.tsx'),
+      'utf8'
+    );
+    const instantMorphIdx = canvasSrc.indexOf("data-md-instant-morph={disableInlineMorph ? 'true' : undefined}");
+    const preIdx = canvasSrc.indexOf('ref={highlightPreRef}');
+    const undoIdx = canvasSrc.indexOf('editor-undo-spotlight');
+    const caretIdx = canvasSrc.indexOf('<CustomCaretOverlay');
+    assert.ok(instantMorphIdx > -1, 'DualLayerCanvas must set data-md-instant-morph');
+    assert.ok(
+      instantMorphIdx < preIdx && preIdx < undoIdx && undoIdx < caretIdx,
+      'data-md-instant-morph must be hoisted above <pre>, undoSpotlight, and CustomCaretOverlay'
+    );
+
+    // 5. useDualLayerMetrics clears in-flight caret trail and beacon pulses when reducedMotion turns on
+    assert.match(
+      metricsSrc,
+      /if\s*\(reducedMotion\)\s*\{\s*caretVisualStore\.setCaretTrail\(\[\]\);\s*caretVisualStore\.setCaretBeaconPulses\(\[\]\);\s*\}/
+    );
+
+    // 6. index.css suppresses trail ghost, beacon ring, and undo spotlight under [data-md-instant-morph="true"]
+    assert.match(indexCssSrc, /\[data-md-instant-morph="true"\]\s+\.editor-caret-trail-ghost/);
+    assert.match(indexCssSrc, /\[data-md-instant-morph="true"\]\s+\.editor-caret-beacon-ring/);
+    assert.match(indexCssSrc, /\[data-md-instant-morph="true"\]\s+\.editor-undo-spotlight/);
   });
 });

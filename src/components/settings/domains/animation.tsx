@@ -1,5 +1,5 @@
 import type { Transition } from 'motion/react';
-import { Wand2 } from 'lucide-react';
+import { Info, Wand2 } from 'lucide-react';
 import { AnimPresetId, PageTransitionStyleId } from '../../../types/editor';
 import { SegmentedControl, SegmentedOption } from '../SegmentedControl';
 import { AnimationPrefs, SettingCardDescriptor, UpdatePrefFn } from '../types';
@@ -31,6 +31,8 @@ export interface AnimationDomainParams {
   darkMode: boolean;
   uiSpring: Transition;
   updatePref: UpdatePrefFn;
+  reducedMotion?: boolean;
+  osReducedMotion?: boolean;
 }
 
 export function buildAnimationCards({
@@ -38,6 +40,8 @@ export function buildAnimationCards({
   darkMode,
   uiSpring,
   updatePref,
+  reducedMotion = false,
+  osReducedMotion = false,
 }: AnimationDomainParams): SettingCardDescriptor[] {
   const {
     animPreset,
@@ -46,6 +50,15 @@ export function buildAnimationCards({
     animDurationScale,
     pageTransitionStyle,
   } = animation;
+
+  const isMinimalPreset = animPreset === 'minimal';
+  const effectiveReducedMotion = Boolean(reducedMotion || osReducedMotion || isMinimalPreset);
+  const reducedMotionBannerText =
+    osReducedMotion && isMinimalPreset
+      ? '系统已开启「减弱动态效果」且当前为关闭模式：页面切换、弹簧与速度滑块已被覆盖为即时过渡。'
+      : osReducedMotion
+      ? '检测到系统已开启「减弱动态效果」：页面切换、弹簧与速度滑块已被系统偏好覆盖为即时过渡。'
+      : '当前处于极简（关闭）动效模式：页面切换、弹簧与速度滑块已被覆盖为即时过渡。';
 
   return [
     // Card 5: Animation Engine ("动画")
@@ -75,6 +88,24 @@ export function buildAnimationCards({
               buttonClassName="py-1.5 rounded-full text-[11px] font-medium text-center transition-colors"
             />
           </div>
+
+          <SmoothCollapse open={effectiveReducedMotion} transition={uiSpring}>
+            <div
+              role="status"
+              data-testid="animation-reduced-motion-banner"
+              data-reduced-motion-source={
+                osReducedMotion && isMinimalPreset
+                  ? 'os-and-minimal'
+                  : osReducedMotion
+                  ? 'os'
+                  : 'minimal'
+              }
+              className="flex items-start gap-2 rounded-xl px-3 py-2 text-[11px] leading-relaxed bg-[var(--surface-control)] border border-[var(--border-subtle)] text-[var(--text-secondary)]"
+            >
+              <Info className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[var(--accent-info)]" />
+              <span>{reducedMotionBannerText}</span>
+            </div>
+          </SmoothCollapse>
 
           <div>
             <div className="text-[11px] text-[var(--text-muted)] mb-1.5">切换效果</div>
