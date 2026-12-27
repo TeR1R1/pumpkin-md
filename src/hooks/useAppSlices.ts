@@ -330,12 +330,7 @@ export function useAppSlices(domains: AppDomainBundle) {
         const ws = latestRef.current.workspaceSync;
         const tab = es.tabsRef.current.find((t) => t.path === path);
         if (!tab) return;
-        ws.flushDirtyDocs(false);
-        es.setSettingsMaximized(false);
-        ws.runWithDocLoadingTransition(tab.name, tab.content.length, () => {
-          es.setIsGeminiHubMode(false);
-          es.setActiveTabPath(tab.path);
-        });
+        void ws.openFile(tab.path, true);
       },
       closeTabByPath: (path: string) => {
         const es = latestRef.current.editorState;

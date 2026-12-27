@@ -6,6 +6,11 @@ import { caretVisualStore } from '../stores/caretVisualStore';
 import { playKeySound } from '../utils/soundEngine';
 import { writeDocCache } from '../utils/docCache';
 import {
+  applyTextInsertToBackgroundTab,
+  isWorkspaceEpochValid,
+  resolveImagePasteWriteRoute,
+} from '../utils/workspaceSyncRaces';
+import {
   stripMarkdownSyntax,
   isAutoPairCharEnabled,
   convertChinesePunctuationToEnglish,
@@ -150,6 +155,9 @@ export function useDualLayerInteractions({
     regularFilesList,
     workspaceProviderRef,
     activeWorkspaceIdRef,
+    workspaceEpochRef,
+    activeTabPathRef,
+    isGeminiHubModeRef,
     localStorageDebounceTimerRef,
     hubTabRef,
     tabsRef,
@@ -716,6 +724,8 @@ export function useDualLayerInteractions({
         const insertStart = ta.selectionStart;
         const insertEnd = ta.selectionEnd;
         const targetDocPath = currentDoc.path;
+        const originWorkspaceId = activeWorkspaceIdRef.current;
+        const originWorkspaceEpoch = workspaceEpochRef.current;
         const baseDir =
           targetDocPath.slice(0, Math.max(0, targetDocPath.lastIndexOf('/'))) ||
           activeWorkspace.rootPath;
@@ -733,6 +743,71 @@ export function useDualLayerInteractions({
             const relMarkdownPath = `assets/${savedName}`;
             const mdImage = `![截图](${relMarkdownPath})`;
 
+            const route = resolveImagePasteWriteRoute({
+              originWorkspaceId,
+              originWorkspaceEpoch,
+              targetDocPath,
+              currentWorkspaceId: activeWorkspaceIdRef.current,
+              currentWorkspaceEpoch: workspaceEpochRef.current,
+              activeTabPath: activeTabPathRef.current,
+              isGeminiHubMode: isGeminiHubModeRef.current,
+              openTabPaths: tabsRef.current.map((t) => t.path),
+              hasHubTab: Boolean(hubTabRef.current),
+            });
+
+            if (route === 'abort_workspace_changed') {
+              return;
+            }
+
+            if (route === 'abort_tab_closed') {
+              void fetchTree(false);
+              showToast(`图片已保存至 ${relMarkdownPath}（原文档标签已关闭）`);
+              return;
+            }
+
+            if (route === 'apply_background_tab') {
+              if (targetDocPath === GEMINI_HUB_PATH) {
+                const latestHub = hubTabRef.current;
+                if (!latestHub) return;
+                const { nextContent } = applyTextInsertToBackgroundTab(
+                  latestHub,
+                  insertStart,
+                  insertEnd,
+                  mdImage
+                );
+                setHubTab((prev) =>
+                  prev
+                    ? applyTextInsertToBackgroundTab(prev, insertStart, insertEnd, mdImage).tab
+                    : prev
+                );
+                writeDocCache(targetDocPath, nextContent, { dirty: true }, originWorkspaceId);
+              } else {
+                const latestTab = tabsRef.current.find((t) => t.path === targetDocPath);
+                if (!latestTab) return;
+                const { nextContent } = applyTextInsertToBackgroundTab(
+                  latestTab,
+                  insertStart,
+                  insertEnd,
+                  mdImage
+                );
+                setTabs((prev) =>
+                  prev.map((t) =>
+                    t.path === targetDocPath
+                      ? applyTextInsertToBackgroundTab(t, insertStart, insertEnd, mdImage).tab
+                      : t
+                  )
+                );
+                writeDocCache(targetDocPath, nextContent, { dirty: true }, originWorkspaceId);
+              }
+              void fetchTree(false);
+              const targetName =
+                targetDocPath === GEMINI_HUB_PATH
+                  ? 'Gemini 联动.txt'
+                  : targetDocPath.split('/').pop() || targetDocPath;
+              showToast(`图片已保存至 ${relMarkdownPath} 并写入后台文档「${targetName}」`);
+              return;
+            }
+
             const latestDoc =
               targetDocPath === GEMINI_HUB_PATH
                 ? hubTabRef.current
@@ -749,6 +824,16 @@ export function useDualLayerInteractions({
             void fetchTree(false);
             showToast(`已粘贴图片并保存至 ${relMarkdownPath}`);
           } catch (err: unknown) {
+            if (
+              !isWorkspaceEpochValid(
+                originWorkspaceId,
+                originWorkspaceEpoch,
+                activeWorkspaceIdRef.current,
+                workspaceEpochRef.current
+              )
+            ) {
+              return;
+            }
             const msg =
               err instanceof WorkspaceProviderError
                 ? err.message
@@ -822,8 +907,14 @@ export function useDualLayerInteractions({
       currentDoc,
       activeWorkspace.rootPath,
       workspaceProviderRef,
+      activeWorkspaceIdRef,
+      workspaceEpochRef,
+      activeTabPathRef,
+      isGeminiHubModeRef,
       hubTabRef,
       tabsRef,
+      setHubTab,
+      setTabs,
       applyEditorEdit,
       fetchTree,
       showToast,

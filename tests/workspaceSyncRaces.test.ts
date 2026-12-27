@@ -1,0 +1,497 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { GEMINI_HUB_PATH } from '../src/constants/themes.ts';
+import type { OpenFileTab } from '../src/types/editor.ts';
+import {
+  applyTextInsertToBackgroundTab,
+  isOpenFileRequestValid,
+  isWorkspaceEpochValid,
+  resolveImagePasteWriteRoute,
+  shouldFlushDebouncedDocCache,
+  shouldShowOpenFileError,
+  shouldShowOpenFileLoadingOverlay,
+  type OpenFileGuardSnapshot,
+  type OpenFileGuardToken,
+} from '../src/utils/workspaceSyncRaces.ts';
+
+function makeTab(path: string, content: string, savedContent = content): OpenFileTab {
+  return {
+    path,
+    name: path.split('/').pop() || path,
+    content,
+    savedContent,
+    mtimeMs: 1700000000000,
+    history: [{ content, selectionStart: 0, selectionEnd: 0 }],
+    historyIndex: 0,
+  };
+}
+
+describe('openFile sequence & workspace epoch race guards', () => {
+  it('discards stale slow openFile A when fast openFile B supersedes it', async () => {
+    let latestSwitchSeq = 0;
+    const activeWorkspaceId = 'server:default';
+    const workspaceEpoch = 1;
+    let activeTabPath = '';
+    const openedTabs: string[] = [];
+    let loadingOverlayTitle: string | null = null;
+
+    const getSnapshot = (): OpenFileGuardSnapshot => ({
+      latestSwitchSeq,
+      activeWorkspaceId,
+      workspaceEpoch,
+    });
+
+    let resolveReadA!: (content: string) => void;
+    let resolveReadB!: (content: string) => void;
+
+    const simulateOpen = async (filePath: string, readPromise: Promise<string>) => {
+      const reqSeq = ++latestSwitchSeq;
+      const token: OpenFileGuardToken = {
+        reqSeq,
+        switchMode: true,
+        workspaceId: activeWorkspaceId,
+        workspaceEpoch,
+      };
+      if (shouldShowOpenFileLoadingOverlay(token, getSnapshot())) {
+        loadingOverlayTitle = filePath;
+      }
+      await readPromise;
+      if (!isOpenFileRequestValid(token, getSnapshot())) {
+        return;
+      }
+      openedTabs.push(filePath);
+      activeTabPath = filePath;
+      loadingOverlayTitle = null;
+    };
+
+    const reqA = simulateOpen(
+      "/TeRiRi's Home/slow-a.md",
+      new Promise<string>((r) => {
+        resolveReadA = r;
+      })
+    );
+    const reqB = simulateOpen(
+      "/TeRiRi's Home/fast-b.md",
+      new Promise<string>((r) => {
+        resolveReadB = r;
+      })
+    );
+
+    assert.equal(loadingOverlayTitle, "/TeRiRi's Home/fast-b.md");
+
+    // B resolves first
+    resolveReadB('# Fast B');
+    await reqB;
+    assert.equal(activeTabPath, "/TeRiRi's Home/fast-b.md");
+    assert.deepEqual(openedTabs, ["/TeRiRi's Home/fast-b.md"]);
+    assert.equal(loadingOverlayTitle, null);
+
+    // A resolves late — must be completely ignored without hijacking activeTabPath or loading state
+    resolveReadA('# Slow A');
+    await reqA;
+    assert.equal(activeTabPath, "/TeRiRi's Home/fast-b.md");
+    assert.deepEqual(openedTabs, ["/TeRiRi's Home/fast-b.md"]);
+    assert.equal(loadingOverlayTitle, null);
+  });
+
+  it('discards stale double-rAF commit and 160ms clear timer when a newer switch occurs mid-frame', () => {
+    let latestSwitchSeq = 1;
+    const activeWorkspaceId = 'server:default';
+    const workspaceEpoch = 1;
+    let activeTabPath = '';
+    let loadingOverlay: string | null = '正在装载「long-a.md」';
+    const rafQueue: Array<() => void> = [];
+    const timerQueue: Array<() => void> = [];
+
+    const getSnapshot = (): OpenFileGuardSnapshot => ({
+      latestSwitchSeq,
+      activeWorkspaceId,
+      workspaceEpoch,
+    });
+
+    const tokenA: OpenFileGuardToken = {
+      reqSeq: 1,
+      switchMode: true,
+      workspaceId: activeWorkspaceId,
+      workspaceEpoch,
+    };
+
+    // Enqueue double-rAF for doc A
+    rafQueue.push(() => {
+      if (!isOpenFileRequestValid(tokenA, getSnapshot())) return;
+      rafQueue.push(() => {
+        if (!isOpenFileRequestValid(tokenA, getSnapshot())) return;
+        activeTabPath = "/TeRiRi's Home/long-a.md";
+        timerQueue.push(() => {
+          if (isOpenFileRequestValid(tokenA, getSnapshot())) {
+            loadingOverlay = null;
+          }
+        });
+      });
+    });
+
+    // Run rAF #1 for doc A
+    rafQueue.shift()!();
+    assert.equal(rafQueue.length, 1);
+
+    // Before rAF #2 fires, user switches to doc B (reqSeq = 2)
+    latestSwitchSeq = 2;
+    loadingOverlay = '正在装载「doc-b.md」';
+    activeTabPath = "/TeRiRi's Home/doc-b.md";
+
+    // Run rAF #2 for doc A — must be dropped
+    rafQueue.shift()!();
+    assert.equal(activeTabPath, "/TeRiRi's Home/doc-b.md");
+    assert.equal(loadingOverlay, '正在装载「doc-b.md」');
+    assert.equal(timerQueue.length, 0);
+  });
+
+  it('keeps background preload (switchMode=false) valid without disrupting active switch requests', () => {
+    let latestSwitchSeq = 3;
+    const snapshot: OpenFileGuardSnapshot = {
+      latestSwitchSeq,
+      activeWorkspaceId: 'server:default',
+      workspaceEpoch: 2,
+    };
+
+    // Active switch starts at seq 4
+    latestSwitchSeq = 4;
+    snapshot.latestSwitchSeq = latestSwitchSeq;
+    const activeToken: OpenFileGuardToken = {
+      reqSeq: 4,
+      switchMode: true,
+      workspaceId: 'server:default',
+      workspaceEpoch: 2,
+    };
+
+    // Background preload starts without incrementing latestSwitchSeq
+    const preloadToken: OpenFileGuardToken = {
+      reqSeq: latestSwitchSeq,
+      switchMode: false,
+      workspaceId: 'server:default',
+      workspaceEpoch: 2,
+    };
+
+    assert.equal(isOpenFileRequestValid(activeToken, snapshot), true);
+    assert.equal(isOpenFileRequestValid(preloadToken, snapshot), true);
+    assert.equal(shouldShowOpenFileLoadingOverlay(preloadToken, snapshot), false);
+    assert.equal(shouldShowOpenFileLoadingOverlay(activeToken, snapshot), true);
+
+    // Even if another active switch happens (seq 5), background preload in the same workspace remains valid
+    const laterSnapshot: OpenFileGuardSnapshot = {
+      latestSwitchSeq: 5,
+      activeWorkspaceId: 'server:default',
+      workspaceEpoch: 2,
+    };
+    assert.equal(isOpenFileRequestValid(activeToken, laterSnapshot), false);
+    assert.equal(isOpenFileRequestValid(preloadToken, laterSnapshot), true);
+  });
+
+  it('invalidates both active openFile and background preload when workspace ID or epoch changes', () => {
+    const activeToken: OpenFileGuardToken = {
+      reqSeq: 2,
+      switchMode: true,
+      workspaceId: 'server:default',
+      workspaceEpoch: 1,
+    };
+    const preloadToken: OpenFileGuardToken = {
+      reqSeq: 2,
+      switchMode: false,
+      workspaceId: 'server:default',
+      workspaceEpoch: 1,
+    };
+
+    // Different workspace ID
+    const switchedWsSnapshot: OpenFileGuardSnapshot = {
+      latestSwitchSeq: 2,
+      activeWorkspaceId: 'local-idb:ws-2',
+      workspaceEpoch: 2,
+    };
+    assert.equal(isOpenFileRequestValid(activeToken, switchedWsSnapshot), false);
+    assert.equal(isOpenFileRequestValid(preloadToken, switchedWsSnapshot), false);
+
+    // Round-trip back to same workspace ID ('server:default') with incremented epoch (3)
+    const roundTripSnapshot: OpenFileGuardSnapshot = {
+      latestSwitchSeq: 2,
+      activeWorkspaceId: 'server:default',
+      workspaceEpoch: 3,
+    };
+    assert.equal(isOpenFileRequestValid(activeToken, roundTripSnapshot), false);
+    assert.equal(isOpenFileRequestValid(preloadToken, roundTripSnapshot), false);
+    assert.equal(isWorkspaceEpochValid('server:default', 1, 'server:default', 3), false);
+    assert.equal(isWorkspaceEpochValid('server:default', 3, 'server:default', 3), true);
+  });
+
+  it('suppresses stale error toast when a slow openFile rejects after superseding switch or workspace change', () => {
+    const tokenA: OpenFileGuardToken = {
+      reqSeq: 1,
+      switchMode: true,
+      workspaceId: 'server:default',
+      workspaceEpoch: 1,
+    };
+
+    assert.equal(
+      shouldShowOpenFileError(tokenA, {
+        latestSwitchSeq: 1,
+        activeWorkspaceId: 'server:default',
+        workspaceEpoch: 1,
+      }),
+      true
+    );
+
+    // Superseded by seq 2 (e.g. clicking an already-open tab B)
+    assert.equal(
+      shouldShowOpenFileError(tokenA, {
+        latestSwitchSeq: 2,
+        activeWorkspaceId: 'server:default',
+        workspaceEpoch: 1,
+      }),
+      false
+    );
+
+    // Superseded by workspace switch
+    assert.equal(
+      shouldShowOpenFileError(tokenA, {
+        latestSwitchSeq: 1,
+        activeWorkspaceId: 'local-fs:proj',
+        workspaceEpoch: 2,
+      }),
+      false
+    );
+  });
+});
+
+describe('async image paste write-back routing & background tab insertion', () => {
+  it('routes to apply_active when workspace, epoch, and active tab (regular or Hub) match', () => {
+    assert.equal(
+      resolveImagePasteWriteRoute({
+        originWorkspaceId: 'server:default',
+        originWorkspaceEpoch: 1,
+        targetDocPath: "/TeRiRi's Home/doc-a.md",
+        currentWorkspaceId: 'server:default',
+        currentWorkspaceEpoch: 1,
+        activeTabPath: "/TeRiRi's Home/doc-a.md",
+        isGeminiHubMode: false,
+        openTabPaths: ["/TeRiRi's Home/doc-a.md", "/TeRiRi's Home/doc-b.md"],
+        hasHubTab: true,
+      }),
+      'apply_active'
+    );
+
+    assert.equal(
+      resolveImagePasteWriteRoute({
+        originWorkspaceId: 'server:default',
+        originWorkspaceEpoch: 1,
+        targetDocPath: GEMINI_HUB_PATH,
+        currentWorkspaceId: 'server:default',
+        currentWorkspaceEpoch: 1,
+        activeTabPath: "/TeRiRi's Home/doc-a.md",
+        isGeminiHubMode: true,
+        openTabPaths: ["/TeRiRi's Home/doc-a.md"],
+        hasHubTab: true,
+      }),
+      'apply_active'
+    );
+  });
+
+  it('routes to apply_background_tab when user switched to another tab or Hub mode in same workspace', () => {
+    // Switched from doc-a to doc-b
+    assert.equal(
+      resolveImagePasteWriteRoute({
+        originWorkspaceId: 'server:default',
+        originWorkspaceEpoch: 1,
+        targetDocPath: "/TeRiRi's Home/doc-a.md",
+        currentWorkspaceId: 'server:default',
+        currentWorkspaceEpoch: 1,
+        activeTabPath: "/TeRiRi's Home/doc-b.md",
+        isGeminiHubMode: false,
+        openTabPaths: ["/TeRiRi's Home/doc-a.md", "/TeRiRi's Home/doc-b.md"],
+        hasHubTab: true,
+      }),
+      'apply_background_tab'
+    );
+
+    // Switched from doc-a to Gemini Hub mode (activeTabPath still doc-a, but isGeminiHubMode is true)
+    assert.equal(
+      resolveImagePasteWriteRoute({
+        originWorkspaceId: 'server:default',
+        originWorkspaceEpoch: 1,
+        targetDocPath: "/TeRiRi's Home/doc-a.md",
+        currentWorkspaceId: 'server:default',
+        currentWorkspaceEpoch: 1,
+        activeTabPath: "/TeRiRi's Home/doc-a.md",
+        isGeminiHubMode: true,
+        openTabPaths: ["/TeRiRi's Home/doc-a.md"],
+        hasHubTab: true,
+      }),
+      'apply_background_tab'
+    );
+
+    // Switched from Gemini Hub to regular tab doc-a
+    assert.equal(
+      resolveImagePasteWriteRoute({
+        originWorkspaceId: 'server:default',
+        originWorkspaceEpoch: 1,
+        targetDocPath: GEMINI_HUB_PATH,
+        currentWorkspaceId: 'server:default',
+        currentWorkspaceEpoch: 1,
+        activeTabPath: "/TeRiRi's Home/doc-a.md",
+        isGeminiHubMode: false,
+        openTabPaths: ["/TeRiRi's Home/doc-a.md"],
+        hasHubTab: true,
+      }),
+      'apply_background_tab'
+    );
+  });
+
+  it('routes to abort_workspace_changed on workspace switch or epoch mismatch', () => {
+    assert.equal(
+      resolveImagePasteWriteRoute({
+        originWorkspaceId: 'server:default',
+        originWorkspaceEpoch: 1,
+        targetDocPath: "/TeRiRi's Home/doc-a.md",
+        currentWorkspaceId: 'local-idb:other',
+        currentWorkspaceEpoch: 2,
+        activeTabPath: "/TeRiRi's Home/doc-a.md",
+        isGeminiHubMode: false,
+        openTabPaths: ["/TeRiRi's Home/doc-a.md"],
+        hasHubTab: false,
+      }),
+      'abort_workspace_changed'
+    );
+
+    // Same workspace ID but newer epoch (A -> B -> A)
+    assert.equal(
+      resolveImagePasteWriteRoute({
+        originWorkspaceId: 'server:default',
+        originWorkspaceEpoch: 1,
+        targetDocPath: "/TeRiRi's Home/doc-a.md",
+        currentWorkspaceId: 'server:default',
+        currentWorkspaceEpoch: 3,
+        activeTabPath: "/TeRiRi's Home/doc-a.md",
+        isGeminiHubMode: false,
+        openTabPaths: ["/TeRiRi's Home/doc-a.md"],
+        hasHubTab: true,
+      }),
+      'abort_workspace_changed'
+    );
+  });
+
+  it('routes to abort_tab_closed when origin tab or Hub tab was closed in the same workspace', () => {
+    assert.equal(
+      resolveImagePasteWriteRoute({
+        originWorkspaceId: 'server:default',
+        originWorkspaceEpoch: 1,
+        targetDocPath: "/TeRiRi's Home/doc-a.md",
+        currentWorkspaceId: 'server:default',
+        currentWorkspaceEpoch: 1,
+        activeTabPath: "/TeRiRi's Home/doc-b.md",
+        isGeminiHubMode: false,
+        openTabPaths: ["/TeRiRi's Home/doc-b.md"],
+        hasHubTab: true,
+      }),
+      'abort_tab_closed'
+    );
+
+    assert.equal(
+      resolveImagePasteWriteRoute({
+        originWorkspaceId: 'server:default',
+        originWorkspaceEpoch: 1,
+        targetDocPath: GEMINI_HUB_PATH,
+        currentWorkspaceId: 'server:default',
+        currentWorkspaceEpoch: 1,
+        activeTabPath: "/TeRiRi's Home/doc-b.md",
+        isGeminiHubMode: false,
+        openTabPaths: ["/TeRiRi's Home/doc-b.md"],
+        hasHubTab: false,
+      }),
+      'abort_tab_closed'
+    );
+  });
+
+  it('purely backfills Markdown image into background tab, clamps offsets, marks dirty, and appends undo history without mutating original tab', () => {
+    const originalTab = makeTab("/TeRiRi's Home/doc-a.md", 'Hello world', 'Hello world');
+    const mdImage = '![截图](assets/paste-1.png)';
+
+    const result = applyTextInsertToBackgroundTab(originalTab, 6, 11, mdImage);
+
+    assert.equal(result.nextContent, `Hello ${mdImage}`);
+    assert.equal(result.nextCursorPos, 6 + mdImage.length);
+    assert.equal(result.tab.content, `Hello ${mdImage}`);
+    // savedContent preserved -> dirty flag (content !== savedContent) is true
+    assert.equal(result.tab.savedContent, 'Hello world');
+    assert.notEqual(result.tab.content, result.tab.savedContent);
+    // Undo history appended cleanly
+    assert.equal(result.tab.history.length, 2);
+    assert.equal(result.tab.historyIndex, 1);
+    assert.deepEqual(result.tab.history[1], {
+      content: `Hello ${mdImage}`,
+      selectionStart: 6 + mdImage.length,
+      selectionEnd: 6 + mdImage.length,
+    });
+    // Original tab object untouched (pure transform)
+    assert.equal(originalTab.content, 'Hello world');
+    assert.equal(originalTab.history.length, 1);
+
+    // Out-of-bounds offsets are safely clamped
+    const clamped = applyTextInsertToBackgroundTab(originalTab, 999, 1200, mdImage);
+    assert.equal(clamped.nextContent, `Hello world${mdImage}`);
+    assert.equal(clamped.nextCursorPos, `Hello world${mdImage}`.length);
+  });
+});
+
+describe('debounced docCache flush guard (applyEditorEdit 380ms timer)', () => {
+  it('blocks cache writes when workspace ID or epoch changed or content moved on', () => {
+    // Valid flush
+    assert.equal(
+      shouldFlushDebouncedDocCache({
+        originWorkspaceId: 'server:default',
+        originWorkspaceEpoch: 1,
+        currentWorkspaceId: 'server:default',
+        currentWorkspaceEpoch: 1,
+        latestDocContent: 'hello updated',
+        expectedContent: 'hello updated',
+      }),
+      true
+    );
+
+    // Cross-workspace switch -> blocked
+    assert.equal(
+      shouldFlushDebouncedDocCache({
+        originWorkspaceId: 'server:default',
+        originWorkspaceEpoch: 1,
+        currentWorkspaceId: 'local-fs:other',
+        currentWorkspaceEpoch: 2,
+        latestDocContent: 'hello updated',
+        expectedContent: 'hello updated',
+      }),
+      false
+    );
+
+    // Same workspace ID but epoch incremented -> blocked
+    assert.equal(
+      shouldFlushDebouncedDocCache({
+        originWorkspaceId: 'server:default',
+        originWorkspaceEpoch: 1,
+        currentWorkspaceId: 'server:default',
+        currentWorkspaceEpoch: 2,
+        latestDocContent: 'hello updated',
+        expectedContent: 'hello updated',
+      }),
+      false
+    );
+
+    // Newer edit superseded content -> blocked
+    assert.equal(
+      shouldFlushDebouncedDocCache({
+        originWorkspaceId: 'server:default',
+        originWorkspaceEpoch: 1,
+        currentWorkspaceId: 'server:default',
+        currentWorkspaceEpoch: 1,
+        latestDocContent: 'hello updated again',
+        expectedContent: 'hello updated',
+      }),
+      false
+    );
+  });
+});

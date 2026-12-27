@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import { GEMINI_HUB_PATH } from '../constants/themes';
 import { stripMarkdownSyntax } from '../utils/textHelpers';
 import { writeDocCache } from '../utils/docCache';
+import { shouldFlushDebouncedDocCache } from '../utils/workspaceSyncRaces';
 import { scheduleCaretIdleReset } from '../utils/caretMotionHelpers';
 import { caretVisualStore } from '../stores/caretVisualStore';
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
@@ -41,6 +42,7 @@ export function useEditorCommands({ editorState, metrics }: EditorCommandsDeps) 
     currentDoc,
     pendingTypingCaretSyncRef,
     activeWorkspaceIdRef,
+    workspaceEpochRef,
   } = editorState;
 
   const { updateCursorAndSelectionMetrics } = metrics;
@@ -72,16 +74,27 @@ export function useEditorCommands({ editorState, metrics }: EditorCommandsDeps) 
       if (localStorageDebounceTimerRef.current) {
         window.clearTimeout(localStorageDebounceTimerRef.current);
       }
+      const originWsId = activeWorkspaceIdRef.current;
+      const originWsEpoch = workspaceEpochRef.current;
       localStorageDebounceTimerRef.current = window.setTimeout(() => {
         const latestDoc =
           targetPath === GEMINI_HUB_PATH
             ? hubTabRef.current
             : tabsRef.current.find((t) => t.path === targetPath);
-        if (latestDoc && latestDoc.content !== newContent) {
+        if (
+          !shouldFlushDebouncedDocCache({
+            originWorkspaceId: originWsId,
+            originWorkspaceEpoch: originWsEpoch,
+            currentWorkspaceId: activeWorkspaceIdRef.current,
+            currentWorkspaceEpoch: workspaceEpochRef.current,
+            latestDocContent: latestDoc?.content,
+            expectedContent: newContent,
+          })
+        ) {
           return;
         }
         const isStillDirty = latestDoc ? latestDoc.content !== latestDoc.savedContent : true;
-        writeDocCache(targetPath, newContent, { dirty: isStillDirty }, activeWorkspaceIdRef.current);
+        writeDocCache(targetPath, newContent, { dirty: isStillDirty }, originWsId);
       }, 380);
 
       const now = performance.now();
