@@ -7,9 +7,15 @@ import {
   MIN_WORD_GOAL_TARGET,
   MAX_WORD_GOAL_TARGET,
   VIAL_THEME_TOKENS,
+  VIAL_MILESTONE_THRESHOLDS,
+  VIAL_RIPPLE_MAX_CONCURRENT,
+  VIAL_RIPPLE_BASE_DURATION_MS,
   getVialThemeTokens,
   normalizeWordGoalTarget,
   computeWordGoalMetrics,
+  computeVialMilestoneStates,
+  enqueueVialRipple,
+  pruneExpiredVialRipples,
   computeParagraphRange,
   extractLineSentenceRanges,
   computeSentenceRange,
@@ -185,7 +191,87 @@ describe('word goal vial metrics & 8-theme optical tokens', () => {
         assert.ok(tokens.reachedEnd.startsWith('#'));
         assert.ok(tokens.glassBorder.length > 0);
         assert.ok(tokens.tickColor.length > 0);
+        assert.match(tokens.tickLitColor, /^#[0-9A-Fa-f]{6}$/);
+        assert.ok(tokens.tickPulseGlow.length > 0);
       }
     }
+  });
+
+  it('tracks 25%, 50%, and 75% milestone illumination and upward-only newlyCrossed triggers', () => {
+    assert.deepEqual([...VIAL_MILESTONE_THRESHOLDS], [25, 50, 75]);
+
+    const initial = computeVialMilestoneStates(10, 0);
+    assert.deepEqual(
+      initial.map((m) => ({ percent: m.percent, lit: m.lit, newlyCrossed: m.newlyCrossed })),
+      [
+        { percent: 25, lit: false, newlyCrossed: false },
+        { percent: 50, lit: false, newlyCrossed: false },
+        { percent: 75, lit: false, newlyCrossed: false },
+      ]
+    );
+
+    // Crossing 25% upwards lights 25% and marks it newlyCrossed
+    const cross25 = computeVialMilestoneStates(25, 24.5);
+    assert.equal(cross25[0].lit, true);
+    assert.equal(cross25[0].newlyCrossed, true);
+    assert.equal(cross25[1].lit, false);
+    assert.equal(cross25[1].newlyCrossed, false);
+
+    // Single large paste crossing 50% and 75% simultaneously triggers both
+    const multiCross = computeVialMilestoneStates(82, 30);
+    assert.deepEqual(
+      multiCross.map((m) => ({ percent: m.percent, lit: m.lit, newlyCrossed: m.newlyCrossed })),
+      [
+        { percent: 25, lit: true, newlyCrossed: false },
+        { percent: 50, lit: true, newlyCrossed: true },
+        { percent: 75, lit: true, newlyCrossed: true },
+      ]
+    );
+
+    // Decreasing fill never fires newlyCrossed
+    const decrease = computeVialMilestoneStates(40, 80);
+    assert.equal(decrease[0].lit, true);
+    assert.equal(decrease[0].newlyCrossed, false);
+    assert.equal(decrease[1].lit, false);
+    assert.equal(decrease[1].newlyCrossed, false);
+
+    // Handles NaN, negative, and >100 values safely
+    const invalid = computeVialMilestoneStates(Number.NaN, -10);
+    assert.ok(invalid.every((m) => !m.lit && !m.newlyCrossed));
+    const overflow = computeVialMilestoneStates(150, 70);
+    assert.equal(overflow[2].lit, true);
+    assert.equal(overflow[2].newlyCrossed, true);
+  });
+
+  it('manages a fixed-capacity non-truncating meniscus ripple queue with expiry pruning', () => {
+    let queue = enqueueVialRipple([], 1, 1000, 1.0);
+    queue = enqueueVialRipple(queue, 2, 1080, 1.2);
+    queue = enqueueVialRipple(queue, 3, 1160, 1.1);
+    queue = enqueueVialRipple(queue, 4, 1240, 0.9);
+    assert.equal(queue.length, VIAL_RIPPLE_MAX_CONCURRENT);
+    assert.deepEqual(
+      queue.map((r) => r.id),
+      [1, 2, 3, 4]
+    );
+
+    // Enqueueing a 5th concurrent ripple drops only the oldest (id 1), preserving active 2..4
+    queue = enqueueVialRipple(queue, 5, 1300, 2.5);
+    assert.equal(queue.length, VIAL_RIPPLE_MAX_CONCURRENT);
+    assert.deepEqual(
+      queue.map((r) => r.id),
+      [2, 3, 4, 5]
+    );
+    // Intensity clamped to [0.4, 1.6]
+    assert.equal(queue[3].intensity, 1.6);
+
+    // Pruning at t = 1560 expires id 2 (age 480 >= 460) while keeping 3, 4, 5 alive
+    const pruned = pruneExpiredVialRipples(queue, 1560, VIAL_RIPPLE_BASE_DURATION_MS);
+    assert.deepEqual(
+      pruned.map((r) => r.id),
+      [3, 4, 5]
+    );
+
+    // Pruning far in the future clears all ripples
+    assert.deepEqual(pruneExpiredVialRipples(pruned, 5000, VIAL_RIPPLE_BASE_DURATION_MS), []);
   });
 });

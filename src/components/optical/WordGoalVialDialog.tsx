@@ -1,8 +1,8 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Check, FlaskConical, Sparkles, X } from 'lucide-react';
 import type { WordGoalVialProps } from '../WordGoalVial';
-import { useMotionConfig } from '../../contexts/MotionConfigContext';
+import { INSTANT_TRANSITION, useMotionConfig } from '../../contexts/MotionConfigContext';
 import { getSurfaceClass, UI_TOKEN_CLASSES } from '../../theme';
 import { Z_CLASS } from '../../constants/zIndex';
 import { SmoothSwap, VIAL_FLUID_SPRING_PHYSICS } from '../MotionPrimitives';
@@ -10,11 +10,21 @@ import {
   WORD_GOAL_PRESETS,
   MIN_WORD_GOAL_TARGET,
   MAX_WORD_GOAL_TARGET,
+  VIAL_RIPPLE_BASE_DURATION_MS,
+  computeVialMilestoneStates,
   computeWordGoalMetrics,
+  enqueueVialRipple,
   getVialThemeTokens,
   normalizeWordGoalTarget,
+  pruneExpiredVialRipples,
+  type VialRipplePulse,
 } from '../../utils/focusAndGoalHelpers';
-import { WordGoalVialSvg, type WordGoalVialWaveFrame } from './WordGoalVialSvg';
+import {
+  WordGoalVialSvg,
+  type VialMilestonePulseItem,
+  type WordGoalVialWaveFrame,
+} from './WordGoalVialSvg';
+import { useSmoothNumber } from './useSmoothNumber';
 
 export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
   open,
@@ -25,10 +35,18 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
   darkMode,
   colorPreset,
 }: WordGoalVialProps) {
-  const { uiSpring, uiPopoverTransition, instrumentSpring, pressDetent, reducedMotion } = useMotionConfig();
+  const {
+    animDurationScale,
+    uiPopoverTransition,
+    instrumentSpring,
+    pressDetent,
+    reducedMotion,
+  } = useMotionConfig();
 
   const [customInput, setCustomInput] = useState(String(targetWords));
   const [celebrationKey, setCelebrationKey] = useState(0);
+  const [ripples, setRipples] = useState<VialRipplePulse[]>([]);
+  const [milestonePulses, setMilestonePulses] = useState<VialMilestonePulseItem[]>([]);
   const [waveFrame, setWaveFrame] = useState<WordGoalVialWaveFrame>(() => ({
     phase: 0.4,
     amplitude: 1.35,
@@ -37,7 +55,13 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
   }));
 
   const prevWordCountRef = useRef<number>(wordCount);
+  const prevFillPercentRef = useRef<number>(
+    computeWordGoalMetrics(wordCount, targetWords).fillPercent
+  );
   const prevReachedRef = useRef<boolean>(wordCount >= targetWords);
+  const rippleIdRef = useRef<number>(0);
+  const milestonePulseIdRef = useRef<number>(0);
+  const cleanupTimersRef = useRef<number[]>([]);
   const physicsRef = useRef({
     phase: 0.4,
     amplitude: 1.35,
@@ -52,10 +76,76 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
     () => computeWordGoalMetrics(wordCount, targetWords),
     [wordCount, targetWords]
   );
+  const milestones = useMemo(
+    () => computeVialMilestoneStates(metrics.fillPercent),
+    [metrics.fillPercent]
+  );
   const tokens = useMemo(
     () => getVialThemeTokens(darkMode, colorPreset),
     [darkMode, colorPreset]
   );
+
+  const numberDurationMs = Math.round(240 * animDurationScale);
+  const animatedDisplayPercent = useSmoothNumber(
+    metrics.displayPercent,
+    numberDurationMs,
+    reducedMotion
+  );
+  const animatedWordCount = useSmoothNumber(
+    metrics.wordCount,
+    numberDurationMs,
+    reducedMotion
+  );
+  const animatedRemainingWords = useSmoothNumber(
+    metrics.remainingWords,
+    numberDurationMs,
+    reducedMotion
+  );
+  const animatedOverWords = useSmoothNumber(
+    Math.max(0, metrics.wordCount - metrics.targetWords),
+    numberDurationMs,
+    reducedMotion
+  );
+
+  const spawnMeniscusRipple = useCallback(
+    (intensity = 1) => {
+      if (reducedMotion || !open) return;
+      const now = Date.now();
+      const durationMs = Math.round(VIAL_RIPPLE_BASE_DURATION_MS * animDurationScale);
+      rippleIdRef.current += 1;
+      const nextId = rippleIdRef.current;
+      setRipples((prev) =>
+        enqueueVialRipple(pruneExpiredVialRipples(prev, now, durationMs), nextId, now, intensity)
+      );
+      const timerId = window.setTimeout(() => {
+        setRipples((prev) => pruneExpiredVialRipples(prev, Date.now(), durationMs));
+        cleanupTimersRef.current = cleanupTimersRef.current.filter((id) => id !== timerId);
+      }, durationMs + 32);
+      cleanupTimersRef.current.push(timerId);
+    },
+    [reducedMotion, open, animDurationScale]
+  );
+
+  // Clean up any scheduled ripple/milestone prune timers on unmount or reducedMotion/close
+  useEffect(() => {
+    if (!reducedMotion && open) return undefined;
+    setRipples([]);
+    setMilestonePulses([]);
+    for (const id of cleanupTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    cleanupTimersRef.current = [];
+    return undefined;
+  }, [reducedMotion, open]);
+
+  useEffect(() => {
+    return () => {
+      for (const id of cleanupTimersRef.current) {
+        window.clearTimeout(id);
+      }
+      cleanupTimersRef.current = [];
+    };
+  }, []);
 
   // Sync physics target fill whenever metrics change
   useEffect(() => {
@@ -85,11 +175,13 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
     physicsRef.current.tiltVel += 12;
   }, [open, reducedMotion]);
 
-  // Impart a meniscus slosh on word count changes and trigger 100% optical sweep
+  // Impart a meniscus slosh & concurrent ripple on word count changes, detect 25/50/75% milestones, and trigger 100% optical sweep
   useEffect(() => {
     const prevCount = prevWordCountRef.current;
+    const prevFill = prevFillPercentRef.current;
     const prevReached = prevReachedRef.current;
     prevWordCountRef.current = wordCount;
+    prevFillPercentRef.current = metrics.fillPercent;
     prevReachedRef.current = metrics.reached;
 
     if (reducedMotion) return;
@@ -97,12 +189,35 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
     if (wordCount !== prevCount && wordCount > 0) {
       physicsRef.current.amplitude = Math.min(5.5, physicsRef.current.amplitude + 2.2);
       physicsRef.current.tiltVel += wordCount > prevCount ? 7.5 : -6.0;
+      spawnMeniscusRipple(wordCount > prevCount ? 1.15 : 0.85);
     }
+
+    if (open && metrics.fillPercent > prevFill) {
+      const crossed = computeVialMilestoneStates(metrics.fillPercent, prevFill).filter(
+        (m) => m.newlyCrossed
+      );
+      if (crossed.length > 0) {
+        const pulseDurationMs = Math.round(560 * animDurationScale);
+        const created: VialMilestonePulseItem[] = crossed.map((m) => {
+          milestonePulseIdRef.current += 1;
+          return { id: milestonePulseIdRef.current, percent: m.percent };
+        });
+        setMilestonePulses((prev) => [...prev, ...created]);
+        const createdIds = new Set(created.map((item) => item.id));
+        const timerId = window.setTimeout(() => {
+          setMilestonePulses((prev) => prev.filter((item) => !createdIds.has(item.id)));
+          cleanupTimersRef.current = cleanupTimersRef.current.filter((id) => id !== timerId);
+        }, pulseDurationMs + 32);
+        cleanupTimersRef.current.push(timerId);
+      }
+    }
+
     if (!prevReached && metrics.reached) {
       setCelebrationKey((k) => k + 1);
       physicsRef.current.amplitude = Math.min(6.0, physicsRef.current.amplitude + 3.2);
+      spawnMeniscusRipple(1.4);
     }
-  }, [wordCount, metrics.reached, reducedMotion]);
+  }, [wordCount, metrics.fillPercent, metrics.reached, reducedMotion, open, animDurationScale, spawnMeniscusRipple]);
 
   // Smooth spring-damped slosh & sine-wave physics loop (only active while open & motion enabled)
   useEffect(() => {
@@ -110,9 +225,11 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
 
     let rafId = 0;
     let lastTime = performance.now();
+    const speedFactor = 1 / Math.max(0.25, animDurationScale);
 
     const step = (now: number) => {
-      const dt = Math.min(0.04, Math.max(0.004, (now - lastTime) / 1000));
+      const rawDt = Math.min(0.04, Math.max(0.004, (now - lastTime) / 1000));
+      const dt = Math.min(0.06, rawDt * speedFactor);
       lastTime = now;
 
       const p = physicsRef.current;
@@ -147,7 +264,7 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
     return () => {
       window.cancelAnimationFrame(rafId);
     };
-  }, [open, reducedMotion]);
+  }, [open, reducedMotion, animDurationScale]);
 
   // Close showcase on Escape key
   useEffect(() => {
@@ -199,12 +316,13 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
     setCustomInput(String(normalized));
     if (!reducedMotion) {
       physicsRef.current.amplitude = Math.min(5.2, physicsRef.current.amplitude + 2.4);
+      spawnMeniscusRipple(1.0);
     }
   };
 
   const statusText = metrics.reached
-    ? `目标达成 · 超额 +${Math.max(0, metrics.wordCount - metrics.targetWords)} 词`
-    : `距目标还差 ${metrics.remainingWords} 词`;
+    ? `目标达成 · 超额 +${animatedOverWords} 词`
+    : `距目标还差 ${animatedRemainingWords} 词`;
 
   return (
     <AnimatePresence>
@@ -252,8 +370,8 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
               type="button"
               data-testid="word-goal-vial-close"
               onClick={onClose}
-              whileTap={reducedMotion ? undefined : { scale: 0.92 }}
-              transition={uiSpring}
+              whileTap={reducedMotion ? undefined : { scale: pressDetent.scale }}
+              transition={pressDetent.transition}
               title="收起试管浮层 (Esc)"
               aria-label="收起写作目标试管"
               className="p-1.5 rounded-full text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
@@ -281,6 +399,10 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
                 reached={metrics.reached}
                 celebrationKey={celebrationKey}
                 waveFrame={waveFrame}
+                ripples={ripples}
+                milestones={milestones}
+                milestonePulses={milestonePulses}
+                animDurationScale={animDurationScale}
                 tokens={tokens}
                 darkMode={darkMode}
                 reducedMotion={reducedMotion}
@@ -297,7 +419,7 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
                     style={metrics.reached ? { color: tokens.reachedText } : undefined}
                     className="inline-block min-w-[30px] text-3xl font-editorial-mono font-semibold tabular-nums leading-none text-[var(--text-primary)]"
                   >
-                    {metrics.displayPercent}%
+                    {animatedDisplayPercent}%
                   </span>
                   <span className="text-[11px] font-editorial-mono tabular-nums text-[var(--text-muted)]">
                     目标 {metrics.targetWords} 词
@@ -308,7 +430,7 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
                 <div className="rounded-xl px-2.5 py-2 bg-[var(--surface-input-subtle)] border border-[var(--border-subtle)] mb-3">
                   <div className="flex items-center justify-between text-xs font-editorial-mono tabular-nums text-[var(--text-primary)]">
                     <span className="text-[11px] text-[var(--text-muted)] font-sans">当前字数</span>
-                    <span className="font-semibold">{metrics.wordCount} 词</span>
+                    <span className="font-semibold">{animatedWordCount} 词</span>
                   </div>
                   <div className="mt-1 text-[11px] font-editorial-mono tabular-nums">
                     <SmoothSwap
@@ -328,7 +450,7 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
                   </div>
                 </div>
 
-                {/* Preset Target Buttons */}
+                {/* Preset Target Buttons with shared layoutId sliding active capsule */}
                 <div className="mb-2.5">
                   <div className="text-[11px] text-[var(--text-muted)] mb-1.5">快捷目标</div>
                   <div className="grid grid-cols-2 gap-1.5">
@@ -349,15 +471,30 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
                                 5.2,
                                 physicsRef.current.amplitude + 2.0
                               );
+                              spawnMeniscusRipple(1.0);
                             }
                           }}
-                          className={`py-1.5 rounded-full text-[11px] font-editorial-mono tabular-nums transition-colors cursor-pointer ${
+                          className={`relative py-1.5 rounded-full text-[11px] font-editorial-mono tabular-nums transition-colors cursor-pointer ${
                             isActive
-                              ? UI_TOKEN_CLASSES.primaryButton
+                              ? 'text-[var(--accent-on-primary)] font-medium'
                               : UI_TOKEN_CLASSES.controlButton
                           }`}
                         >
-                          {preset} 词
+                          {isActive &&
+                            (reducedMotion ? (
+                              <span
+                                data-preset-pill="static"
+                                className="absolute inset-0 rounded-full bg-[var(--accent-primary)]"
+                              />
+                            ) : (
+                              <motion.span
+                                data-preset-pill="animated"
+                                layoutId="wordGoalPresetActivePill"
+                                transition={instrumentSpring ?? INSTANT_TRANSITION}
+                                className="absolute inset-0 rounded-full bg-[var(--accent-primary)]"
+                              />
+                            ))}
+                          <span className="relative z-10">{preset} 词</span>
                         </motion.button>
                       );
                     })}
@@ -383,8 +520,8 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
                   <motion.button
                     type="submit"
                     data-testid="word-goal-custom-apply"
-                    whileTap={reducedMotion ? undefined : { scale: 0.94 }}
-                    transition={uiSpring}
+                    whileTap={reducedMotion ? undefined : { scale: pressDetent.scale }}
+                    transition={pressDetent.transition}
                     title="应用自定义目标"
                     className={`inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-medium cursor-pointer transition-colors shrink-0 ${UI_TOKEN_CLASSES.primaryButton}`}
                   >

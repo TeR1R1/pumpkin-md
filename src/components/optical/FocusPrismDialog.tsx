@@ -2,24 +2,27 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Play, Pause, RotateCcw, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
 import type { ColorPresetId } from '../../types/editor';
-import { useMotionConfig } from '../../contexts/MotionConfigContext';
+import { INSTANT_TRANSITION, useMotionConfig } from '../../contexts/MotionConfigContext';
 import { getSurfaceClass, UI_TOKEN_CLASSES } from '../../theme';
 import { Z_CLASS } from '../../constants/zIndex';
 import { SmoothSwap, StableLabelSlot } from '../MotionPrimitives';
 import {
   FOCUS_PRISM_PRESETS,
-  computePrismProgress,
   computeSessionWordDelta,
+  computeSubsecondPrismProgress,
   getPrismThemeTokens,
   type FocusPrismStatus,
 } from '../../utils/focusPrismHelpers';
 import { FocusPrismSvg } from './FocusPrismSvg';
+import { useSmoothNumber } from './useSmoothNumber';
 
 export interface FocusPrismDialogProps {
   open: boolean;
   onClose: () => void;
   status: FocusPrismStatus;
   remainingSeconds: number;
+  pausedRemainingSeconds: number | null;
+  endTimestamp: number | null;
   totalSeconds: number;
   normalizedMinutes: number;
   formattedTime: string;
@@ -41,6 +44,8 @@ export const FocusPrismDialog = React.memo(function FocusPrismDialog({
   onClose,
   status,
   remainingSeconds,
+  pausedRemainingSeconds,
+  endTimestamp,
   totalSeconds,
   normalizedMinutes,
   formattedTime,
@@ -56,8 +61,69 @@ export const FocusPrismDialog = React.memo(function FocusPrismDialog({
   onReset,
   onSelectPreset,
 }: FocusPrismDialogProps) {
-  const { uiSpring, uiPopoverTransition, reducedMotion } = useMotionConfig();
+  const {
+    animDurationScale,
+    uiPopoverTransition,
+    instrumentSpring,
+    pressDetent,
+    reducedMotion,
+  } = useMotionConfig();
   const [pointerNorm, setPointerNorm] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [isStageHovered, setIsStageHovered] = useState(false);
+  const [resetSpinCount, setResetSpinCount] = useState(0);
+
+  const fallbackRemaining =
+    status === 'paused' && pausedRemainingSeconds !== null
+      ? pausedRemainingSeconds
+      : remainingSeconds;
+
+  const [subsecondProgress, setSubsecondProgress] = useState<number>(() =>
+    computeSubsecondPrismProgress(
+      endTimestamp,
+      Date.now(),
+      totalSeconds,
+      fallbackRemaining,
+      status
+    )
+  );
+
+  // Sub-second continuous beam progression strictly scoped to the open dialog while running
+  useEffect(() => {
+    const syncStatic = () =>
+      setSubsecondProgress(
+        computeSubsecondPrismProgress(
+          endTimestamp,
+          Date.now(),
+          totalSeconds,
+          fallbackRemaining,
+          status
+        )
+      );
+
+    if (!open || status !== 'running' || reducedMotion || endTimestamp === null) {
+      syncStatic();
+      return undefined;
+    }
+
+    let rafId = 0;
+    const tick = () => {
+      setSubsecondProgress(
+        computeSubsecondPrismProgress(
+          endTimestamp,
+          Date.now(),
+          totalSeconds,
+          fallbackRemaining,
+          status
+        )
+      );
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+    };
+  }, [open, status, reducedMotion, endTimestamp, totalSeconds, fallbackRemaining]);
 
   const tokens = useMemo(
     () => getPrismThemeTokens(darkMode, colorPreset),
@@ -94,18 +160,33 @@ export const FocusPrismDialog = React.memo(function FocusPrismDialog({
     [reducedMotion]
   );
 
+  const handleStagePointerEnter = useCallback(() => {
+    if (!reducedMotion) {
+      setIsStageHovered(true);
+    }
+  }, [reducedMotion]);
+
   const handleStagePointerLeave = useCallback(() => {
+    setIsStageHovered(false);
     setPointerNorm({ x: 0, y: 0 });
   }, []);
 
-  const elapsedSeconds = Math.max(0, totalSeconds - remainingSeconds);
-  const progress =
-    status === 'completed'
-      ? 1
-      : computePrismProgress(elapsedSeconds, totalSeconds);
+  const handleResetClick = useCallback(() => {
+    if (!reducedMotion) {
+      setResetSpinCount((c) => c + 1);
+    }
+    onReset();
+  }, [reducedMotion, onReset]);
+
+  const progress = subsecondProgress;
 
   const sessionWordDelta =
     status === 'idle' ? 0 : computeSessionWordDelta(wordCount, baselineWords);
+  const animatedWordDelta = useSmoothNumber(
+    sessionWordDelta,
+    Math.round(240 * animDurationScale),
+    reducedMotion
+  );
 
   const isCompleted = status === 'completed';
   const isRunning = status === 'running';
@@ -144,7 +225,7 @@ export const FocusPrismDialog = React.memo(function FocusPrismDialog({
           initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 12, scale: 0.95 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.96 }}
-          transition={uiPopoverTransition}
+          transition={reducedMotion ? uiPopoverTransition : instrumentSpring}
           style={{ transformOrigin: 'bottom right' }}
           className={`fixed bottom-12 right-6 w-[356px] rounded-2xl p-4 select-none ${Z_CLASS.topBarPopover} ${getSurfaceClass('popover', darkMode)}`}
         >
@@ -183,8 +264,8 @@ export const FocusPrismDialog = React.memo(function FocusPrismDialog({
               <motion.button
                 type="button"
                 data-testid="focus-prism-mute-toggle"
-                whileTap={reducedMotion ? undefined : { scale: 0.9 }}
-                transition={uiSpring}
+                whileTap={reducedMotion ? undefined : { scale: pressDetent.scale }}
+                transition={pressDetent.transition}
                 onClick={onToggleMute}
                 title={
                   !soundEnabled
@@ -207,8 +288,8 @@ export const FocusPrismDialog = React.memo(function FocusPrismDialog({
               <motion.button
                 type="button"
                 data-testid="focus-prism-close"
-                whileTap={reducedMotion ? undefined : { scale: 0.9 }}
-                transition={uiSpring}
+                whileTap={reducedMotion ? undefined : { scale: pressDetent.scale }}
+                transition={pressDetent.transition}
                 onClick={onClose}
                 title={
                   isRunning
@@ -226,6 +307,7 @@ export const FocusPrismDialog = React.memo(function FocusPrismDialog({
           {/* Polyhedral Crystal Optical Stage */}
           <div
             data-testid="focus-prism-stage"
+            onPointerEnter={handleStagePointerEnter}
             onPointerMove={handleStagePointerMove}
             onPointerLeave={handleStagePointerLeave}
             title={reducedMotion ? '光学心流计时棱镜' : '移动指针可微调棱镜高光与色散角度'}
@@ -237,10 +319,12 @@ export const FocusPrismDialog = React.memo(function FocusPrismDialog({
           >
             <FocusPrismSvg
               pointerNorm={pointerNorm}
+              isHovered={isStageHovered}
               progress={progress}
               isRunning={isRunning}
               isCompleted={isCompleted}
               sweepKey={sweepKey}
+              animDurationScale={animDurationScale}
               tokens={tokens}
               darkMode={darkMode}
               reducedMotion={reducedMotion}
@@ -264,7 +348,7 @@ export const FocusPrismDialog = React.memo(function FocusPrismDialog({
               }}
               className="px-2.5 py-1 rounded-full text-[11px] font-editorial-mono tabular-nums font-medium"
             >
-              本次 +{sessionWordDelta} 词
+              本次 +{animatedWordDelta} 词
             </span>
           </div>
 
@@ -273,8 +357,8 @@ export const FocusPrismDialog = React.memo(function FocusPrismDialog({
             <motion.button
               type="button"
               data-testid="focus-prism-toggle"
-              whileTap={reducedMotion ? undefined : { scale: 0.95, y: 1 }}
-              transition={uiSpring}
+              whileTap={reducedMotion ? undefined : { scale: pressDetent.scale, y: 1 }}
+              transition={pressDetent.transition}
               onClick={onStartOrPause}
               className={`flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3.5 rounded-full text-xs font-medium cursor-pointer transition-colors ${UI_TOKEN_CLASSES.primaryButton}`}
             >
@@ -294,18 +378,24 @@ export const FocusPrismDialog = React.memo(function FocusPrismDialog({
             <motion.button
               type="button"
               data-testid="focus-prism-reset"
-              whileTap={reducedMotion ? undefined : { scale: 0.94, y: 1 }}
-              transition={uiSpring}
-              onClick={onReset}
+              whileTap={reducedMotion ? undefined : { scale: pressDetent.scale, y: 1 }}
+              transition={pressDetent.transition}
+              onClick={handleResetClick}
               title="重置计时器"
               className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-full text-xs font-medium cursor-pointer transition-colors ${UI_TOKEN_CLASSES.controlButton}`}
             >
-              <RotateCcw className="w-3.5 h-3.5" />
+              <motion.span
+                animate={{ rotate: reducedMotion ? 0 : -resetSpinCount * 360 }}
+                transition={reducedMotion ? INSTANT_TRANSITION : instrumentSpring}
+                className="inline-flex"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+              </motion.span>
               <span>重置</span>
             </motion.button>
           </div>
 
-          {/* Duration Presets */}
+          {/* Duration Presets with shared layoutId sliding active capsule */}
           <div className="grid grid-cols-4 gap-1.5">
             {FOCUS_PRISM_PRESETS.map((preset) => {
               const isActive = normalizedMinutes === preset;
@@ -314,16 +404,30 @@ export const FocusPrismDialog = React.memo(function FocusPrismDialog({
                   key={preset}
                   type="button"
                   data-testid={`focus-prism-preset-${preset}`}
-                  whileTap={reducedMotion ? undefined : { scale: 0.94 }}
-                  transition={uiSpring}
+                  whileTap={reducedMotion ? undefined : { scale: pressDetent.scale }}
+                  transition={pressDetent.transition}
                   onClick={() => onSelectPreset(preset)}
-                  className={`py-1.5 rounded-full text-[11px] font-editorial-mono tabular-nums transition-colors cursor-pointer ${
+                  className={`relative py-1.5 rounded-full text-[11px] font-editorial-mono tabular-nums transition-colors cursor-pointer ${
                     isActive
-                      ? UI_TOKEN_CLASSES.primaryButton
+                      ? 'text-[var(--accent-on-primary)] font-medium'
                       : UI_TOKEN_CLASSES.controlButton
                   }`}
                 >
-                  {preset}m
+                  {isActive &&
+                    (reducedMotion ? (
+                      <span
+                        data-preset-pill="static"
+                        className="absolute inset-0 rounded-full bg-[var(--accent-primary)]"
+                      />
+                    ) : (
+                      <motion.span
+                        data-preset-pill="animated"
+                        layoutId="focusPrismPresetActivePill"
+                        transition={instrumentSpring ?? INSTANT_TRANSITION}
+                        className="absolute inset-0 rounded-full bg-[var(--accent-primary)]"
+                      />
+                    ))}
+                  <span className="relative z-10">{preset}m</span>
                 </motion.button>
               );
             })}

@@ -55,8 +55,11 @@ export const FocusPrismTimer = React.memo(function FocusPrismTimer({
   const [baselineWords, setBaselineWords] = useState<number>(wordCount);
   const [sweepKey, setSweepKey] = useState(0);
   const [chimeMuted, setChimeMuted] = useState(false);
+  const [endTimestamp, setEndTimestamp] = useState<number | null>(null);
+  const [pausedRemainingSeconds, setPausedRemainingSeconds] = useState<number | null>(null);
 
   const endTimestampRef = useRef<number | null>(null);
+  const pausedRemainingMsRef = useRef<number | null>(null);
   const latestWordCountRef = useRef<number>(wordCount);
   latestWordCountRef.current = wordCount;
   const baselineWordsRef = useRef<number>(baselineWords);
@@ -90,7 +93,9 @@ export const FocusPrismTimer = React.memo(function FocusPrismTimer({
     }
 
     if (endTimestampRef.current === null) {
-      endTimestampRef.current = Date.now() + remainingSeconds * 1000;
+      const nextEnd = Date.now() + remainingSeconds * 1000;
+      endTimestampRef.current = nextEnd;
+      setEndTimestamp(nextEnd);
     }
 
     const intervalId = window.setInterval(() => {
@@ -103,6 +108,9 @@ export const FocusPrismTimer = React.memo(function FocusPrismTimer({
       if (nextRemaining <= 0) {
         window.clearInterval(intervalId);
         endTimestampRef.current = null;
+        pausedRemainingMsRef.current = null;
+        setEndTimestamp(null);
+        setPausedRemainingSeconds(null);
         setStatus('completed');
         if (!reducedMotion) {
           setSweepKey((k) => k + 1);
@@ -143,34 +151,49 @@ export const FocusPrismTimer = React.memo(function FocusPrismTimer({
   const handleStartOrPause = useCallback(() => {
     if (status === 'running') {
       if (endTimestampRef.current !== null) {
-        const snapped = Math.max(
-          0,
-          Math.ceil((endTimestampRef.current - Date.now()) / 1000)
-        );
+        const exactRemainingMs = Math.max(0, endTimestampRef.current - Date.now());
+        pausedRemainingMsRef.current = exactRemainingMs;
+        setPausedRemainingSeconds(exactRemainingMs / 1000);
+        const snapped = Math.max(0, Math.ceil(exactRemainingMs / 1000));
         setRemainingSeconds(snapped);
       }
       endTimestampRef.current = null;
+      setEndTimestamp(null);
       setStatus('paused');
       return;
     }
 
     if (status === 'idle' || status === 'completed') {
       const freshSeconds = totalSeconds;
+      const nextEnd = Date.now() + freshSeconds * 1000;
       setBaselineWords(latestWordCountRef.current);
       setRemainingSeconds(freshSeconds);
-      endTimestampRef.current = Date.now() + freshSeconds * 1000;
+      pausedRemainingMsRef.current = null;
+      setPausedRemainingSeconds(null);
+      endTimestampRef.current = nextEnd;
+      setEndTimestamp(nextEnd);
       setStatus('running');
       return;
     }
 
-    // Resume from paused
-    const resumeSec = remainingSeconds > 0 ? remainingSeconds : totalSeconds;
-    endTimestampRef.current = Date.now() + resumeSec * 1000;
+    // Resume from paused with exact sub-second continuity
+    const resumeMs =
+      pausedRemainingMsRef.current !== null && pausedRemainingMsRef.current > 0
+        ? pausedRemainingMsRef.current
+        : (remainingSeconds > 0 ? remainingSeconds : totalSeconds) * 1000;
+    const nextEnd = Date.now() + resumeMs;
+    pausedRemainingMsRef.current = null;
+    setPausedRemainingSeconds(null);
+    endTimestampRef.current = nextEnd;
+    setEndTimestamp(nextEnd);
     setStatus('running');
   }, [status, totalSeconds, remainingSeconds]);
 
   const handleReset = useCallback(() => {
     endTimestampRef.current = null;
+    pausedRemainingMsRef.current = null;
+    setEndTimestamp(null);
+    setPausedRemainingSeconds(null);
     setStatus('idle');
     setRemainingSeconds(totalSeconds);
     setBaselineWords(latestWordCountRef.current);
@@ -181,6 +204,9 @@ export const FocusPrismTimer = React.memo(function FocusPrismTimer({
       const normalized = normalizeFocusPrismMinutes(presetMinutes);
       onChangeMinutes(normalized);
       endTimestampRef.current = null;
+      pausedRemainingMsRef.current = null;
+      setEndTimestamp(null);
+      setPausedRemainingSeconds(null);
       setStatus('idle');
       setRemainingSeconds(normalized * 60);
       setBaselineWords(latestWordCountRef.current);
@@ -203,6 +229,8 @@ export const FocusPrismTimer = React.memo(function FocusPrismTimer({
         onClose={onClose}
         status={status}
         remainingSeconds={remainingSeconds}
+        pausedRemainingSeconds={pausedRemainingSeconds}
+        endTimestamp={endTimestamp}
         totalSeconds={totalSeconds}
         normalizedMinutes={normalizedMinutes}
         formattedTime={formattedTime}

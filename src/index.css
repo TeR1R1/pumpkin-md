@@ -854,7 +854,28 @@
 .vial-meniscus-pulse {
   transform-box: fill-box;
   transform-origin: center;
-  animation: vialMeniscusPulse 460ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: vialMeniscusPulse var(--vial-ripple-duration, 460ms) cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes vialMilestonePulse {
+  0% {
+    opacity: 0.92;
+    transform: scale(0.7);
+  }
+  55% {
+    opacity: 0.56;
+    transform: scale(1.65);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.25);
+  }
+}
+
+.vial-milestone-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: vialMilestonePulse var(--vial-milestone-duration, 560ms) cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 @keyframes vialBubbleRise {
@@ -897,7 +918,7 @@
 }
 
 .vial-goal-sweep {
-  animation: vialGoalSweep 920ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: vialGoalSweep var(--vial-sweep-duration, 920ms) cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 /* Optical Focus Prism Timer: running breathing pulse, caustic flow & completion light-sweep */
@@ -911,7 +932,7 @@
 }
 
 .prism-running-pulse {
-  animation: prismRunningPulse 2.6s ease-in-out infinite;
+  animation: prismRunningPulse var(--prism-pulse-duration, 2.6s) ease-in-out infinite;
 }
 
 @keyframes prismCausticFlow {
@@ -926,7 +947,7 @@
 }
 
 .prism-caustic-flow {
-  animation: prismCausticFlow 4.2s ease-in-out infinite;
+  animation: prismCausticFlow var(--prism-caustic-duration, 4.2s) ease-in-out infinite;
 }
 
 @keyframes prismCompleteSweep {
@@ -947,7 +968,7 @@
 }
 
 .prism-complete-sweep {
-  animation: prismCompleteSweep 920ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: prismCompleteSweep var(--prism-sweep-duration, 920ms) cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 @keyframes mdFootnoteTargetPulse {
@@ -976,6 +997,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .vial-meniscus-pulse,
+  .vial-milestone-pulse,
   .vial-bubble-rise,
   .vial-goal-sweep,
   .prism-running-pulse,

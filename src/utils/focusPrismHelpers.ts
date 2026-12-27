@@ -22,10 +22,16 @@ export interface PrismOpticsState {
   specularShiftY: number;
   /** Subtle spectrum dispersion angle delta in degrees */
   dispersionAngleDeg: number;
-  /** Left facet specular intensity [0.08, 0.36] */
+  /** Left facet specular intensity [0.08, 0.44] */
   leftFacetOpacity: number;
-  /** Right facet specular intensity [0.08, 0.36] */
+  /** Right facet specular intensity [0.08, 0.44] */
   rightFacetOpacity: number;
+  /** Subtle internal facet ridge horizontal parallax in SVG units */
+  ridgeShiftX: number;
+  /** Subtle internal facet ridge vertical parallax in SVG units */
+  ridgeShiftY: number;
+  /** Soft refractive sheen boost when pointer hovers the crystal stage [0, 1] */
+  refractionBoost: number;
 }
 
 export interface PrismThemeTokens {
@@ -303,7 +309,8 @@ export const PRISM_THEME_TOKENS: Record<
 export function computePrismOptics(
   pointerX: number,
   pointerY: number,
-  reducedMotion: boolean
+  reducedMotion: boolean,
+  isHovered = false
 ): PrismOpticsState {
   if (reducedMotion) {
     return {
@@ -312,17 +319,28 @@ export function computePrismOptics(
       dispersionAngleDeg: 0,
       leftFacetOpacity: 0.18,
       rightFacetOpacity: 0.14,
+      ridgeShiftX: 0,
+      ridgeShiftY: 0,
+      refractionBoost: 0,
     };
   }
   const nx = Number.isFinite(pointerX) ? Math.max(-1, Math.min(1, pointerX)) : 0;
   const ny = Number.isFinite(pointerY) ? Math.max(-1, Math.min(1, pointerY)) : 0;
+  const hoverLift = isHovered ? 0.08 : 0;
 
   return {
     specularShiftX: Number((nx * 14).toFixed(2)),
     specularShiftY: Number((ny * 8).toFixed(2)),
     dispersionAngleDeg: Number((nx * 11 - ny * 4).toFixed(2)),
-    leftFacetOpacity: Number((0.18 + Math.max(0, -nx) * 0.18 + Math.max(0, -ny) * 0.06).toFixed(3)),
-    rightFacetOpacity: Number((0.14 + Math.max(0, nx) * 0.18 + Math.max(0, -ny) * 0.06).toFixed(3)),
+    leftFacetOpacity: Number(
+      (0.18 + hoverLift + Math.max(0, -nx) * 0.18 + Math.max(0, -ny) * 0.06).toFixed(3)
+    ),
+    rightFacetOpacity: Number(
+      (0.14 + hoverLift + Math.max(0, nx) * 0.18 + Math.max(0, -ny) * 0.06).toFixed(3)
+    ),
+    ridgeShiftX: Number((nx * (isHovered ? 1.8 : 0.75)).toFixed(2)),
+    ridgeShiftY: Number((ny * (isHovered ? 1.2 : 0.45)).toFixed(2)),
+    refractionBoost: isHovered ? 1 : 0,
   };
 }
 
@@ -379,6 +397,48 @@ export function computePrismProgress(
   }
   const ratio = elapsedSeconds / totalSeconds;
   return Math.max(0, Math.min(1, Number(ratio.toFixed(6))));
+}
+
+/**
+ * Computes continuous sub-second prism progress in `[0, 1]` directly from `endTimestampMs`
+ * while running, without introducing any drift on integer `formatCountdown` readouts.
+ * Falls back cleanly to `fallbackRemainingSeconds` when paused or when `endTimestampMs` is null.
+ */
+export function computeSubsecondPrismProgress(
+  endTimestampMs: number | null,
+  nowMs: number,
+  totalSeconds: number,
+  fallbackRemainingSeconds: number,
+  status: FocusPrismStatus
+): number {
+  if (status === 'completed') {
+    return 1;
+  }
+  if (status === 'idle') {
+    return 0;
+  }
+  if (!Number.isFinite(totalSeconds) || totalSeconds <= 0) {
+    return 0;
+  }
+
+  const totalMs = totalSeconds * 1000;
+  if (
+    status === 'running' &&
+    endTimestampMs !== null &&
+    Number.isFinite(endTimestampMs) &&
+    Number.isFinite(nowMs)
+  ) {
+    const remainingMs = Math.max(0, endTimestampMs - nowMs);
+    const elapsedMs = Math.max(0, totalMs - remainingMs);
+    return Math.max(0, Math.min(1, Number((elapsedMs / totalMs).toFixed(6))));
+  }
+
+  const safeRemaining =
+    Number.isFinite(fallbackRemainingSeconds) && fallbackRemainingSeconds >= 0
+      ? fallbackRemainingSeconds
+      : totalSeconds;
+  const elapsedSeconds = Math.max(0, totalSeconds - safeRemaining);
+  return computePrismProgress(elapsedSeconds, totalSeconds);
 }
 
 /**

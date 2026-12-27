@@ -1,7 +1,7 @@
 import React, { useId, useMemo } from 'react';
-import { motion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import { getOpticalBeamTransition } from '../MotionPrimitives';
-import { useMotionConfig } from '../../contexts/MotionConfigContext';
+import { INSTANT_TRANSITION, useMotionConfig } from '../../contexts/MotionConfigContext';
 import {
   computePrismOptics,
   type PrismThemeTokens,
@@ -9,10 +9,12 @@ import {
 
 export interface FocusPrismSvgProps {
   pointerNorm: { x: number; y: number };
+  isHovered: boolean;
   progress: number;
   isRunning: boolean;
   isCompleted: boolean;
   sweepKey: number;
+  animDurationScale: number;
   tokens: PrismThemeTokens;
   darkMode: boolean;
   reducedMotion: boolean;
@@ -36,10 +38,12 @@ const PROGRESS_ARC_TOTAL = 196;
 
 export const FocusPrismSvg = React.memo(function FocusPrismSvg({
   pointerNorm,
+  isHovered,
   progress,
   isRunning,
   isCompleted,
   sweepKey,
+  animDurationScale,
   tokens,
   darkMode,
   reducedMotion,
@@ -47,8 +51,8 @@ export const FocusPrismSvg = React.memo(function FocusPrismSvg({
   const uid = useId().replace(/:/g, '');
 
   const optics = useMemo(
-    () => computePrismOptics(pointerNorm.x, pointerNorm.y, reducedMotion),
-    [pointerNorm.x, pointerNorm.y, reducedMotion]
+    () => computePrismOptics(pointerNorm.x, pointerNorm.y, reducedMotion, isHovered),
+    [pointerNorm.x, pointerNorm.y, reducedMotion, isHovered]
   );
 
   const beamWidth = useMemo(() => {
@@ -58,6 +62,16 @@ export const FocusPrismSvg = React.memo(function FocusPrismSvg({
 
   const { instrumentSpring } = useMotionConfig();
   const beamTransition = instrumentSpring ?? getOpticalBeamTransition(reducedMotion);
+  const auraFadeTransition = reducedMotion
+    ? INSTANT_TRANSITION
+    : {
+        type: 'tween' as const,
+        duration: Number((0.36 * animDurationScale).toFixed(3)),
+        ease: 'easeOut' as const,
+      };
+  const pulseDurationSec = (2.6 * animDurationScale).toFixed(2);
+  const causticDurationSec = (4.2 * animDurationScale).toFixed(2);
+  const sweepDurationMs = Math.round(920 * animDurationScale);
   const progressArcOffset = PROGRESS_ARC_TOTAL * (1 - progress);
 
   const clipId = `prism-clip-${uid}`;
@@ -213,22 +227,38 @@ export const FocusPrismSvg = React.memo(function FocusPrismSvg({
           style={{
             transition: reducedMotion
               ? undefined
-              : 'stroke-dashoffset 280ms cubic-bezier(0.22, 1, 0.36, 1)',
+              : `stroke-dashoffset ${Math.round(280 * animDurationScale)}ms cubic-bezier(0.22, 1, 0.36, 1)`,
           }}
         />
       </g>
 
-      {/* Breathing outer optical aura while running */}
-      {isRunning && !reducedMotion && (
-        <polygon
-          points={OUTER_CRYSTAL}
-          fill="none"
-          stroke={tokens.pulseAura}
-          strokeWidth={3.5}
-          strokeLinejoin="round"
-          className="prism-running-pulse"
-        />
-      )}
+      {/* Breathing outer optical aura with soft AnimatePresence decay on pause/complete */}
+      <AnimatePresence>
+        {isRunning && !reducedMotion && (
+          <motion.g
+            key="prism-outer-aura"
+            data-testid="focus-prism-outer-aura"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={auraFadeTransition}
+          >
+            <polygon
+              points={OUTER_CRYSTAL}
+              fill="none"
+              stroke={tokens.pulseAura}
+              strokeWidth={3.5}
+              strokeLinejoin="round"
+              className="prism-running-pulse"
+              style={
+                {
+                  '--prism-pulse-duration': `${pulseDurationSec}s`,
+                } as React.CSSProperties
+              }
+            />
+          </motion.g>
+        )}
+      </AnimatePresence>
 
       {/* Outer Polyhedral Optical Crystal Body */}
       <polygon
@@ -245,8 +275,16 @@ export const FocusPrismSvg = React.memo(function FocusPrismSvg({
         <polygon
           points="74,18 228,18 186,128 56,128"
           fill={`url(#${dispersionGradId})`}
-          opacity={isRunning ? 0.96 : 0.42}
+          opacity={isRunning ? 0.96 : isHovered && !reducedMotion ? 0.62 : 0.42}
           className={isRunning && !reducedMotion ? 'prism-caustic-flow' : undefined}
+          style={
+            {
+              '--prism-caustic-duration': `${causticDurationSec}s`,
+              transition: reducedMotion
+                ? undefined
+                : `opacity ${Math.round(240 * animDurationScale)}ms ease-out`,
+            } as React.CSSProperties
+          }
         />
 
         {/* Smoothly advancing refracted spectrum progress column */}
@@ -262,7 +300,7 @@ export const FocusPrismSvg = React.memo(function FocusPrismSvg({
           transition={beamTransition}
         />
 
-        {/* Luminous leading-edge refractive dispersion crest */}
+        {/* Luminous leading-edge refractive dispersion crest with soft fade-out */}
         {beamWidth > 4 && (
           <motion.g
             initial={false}
@@ -276,18 +314,39 @@ export const FocusPrismSvg = React.memo(function FocusPrismSvg({
               height={110}
               fill={tokens.beamGlow}
               opacity={isRunning ? 0.72 : 0.52}
+              style={{
+                transition: reducedMotion
+                  ? undefined
+                  : `opacity ${Math.round(260 * animDurationScale)}ms ease-out`,
+              }}
             />
-            {isRunning && !reducedMotion && (
-              <ellipse
-                cx={-1}
-                cy={74}
-                rx={5.5}
-                ry={36}
-                fill={tokens.beamGlow}
-                fillOpacity={0.45}
-                className="prism-running-pulse"
-              />
-            )}
+            <AnimatePresence>
+              {isRunning && !reducedMotion && (
+                <motion.g
+                  key="prism-leading-glow"
+                  data-testid="focus-prism-leading-glow"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={auraFadeTransition}
+                >
+                  <ellipse
+                    cx={-1}
+                    cy={74}
+                    rx={5.5}
+                    ry={36}
+                    fill={tokens.beamGlow}
+                    fillOpacity={0.45}
+                    className="prism-running-pulse"
+                    style={
+                      {
+                        '--prism-pulse-duration': `${pulseDurationSec}s`,
+                      } as React.CSSProperties
+                    }
+                  />
+                </motion.g>
+              )}
+            </AnimatePresence>
           </motion.g>
         )}
 
@@ -295,41 +354,63 @@ export const FocusPrismSvg = React.memo(function FocusPrismSvg({
         <g
           transform={`translate(${optics.specularShiftX}, ${optics.specularShiftY})`}
           style={{
-            transition: reducedMotion ? undefined : 'transform 140ms ease-out',
+            transition: reducedMotion
+              ? undefined
+              : `transform ${Math.round(140 * animDurationScale)}ms ease-out, opacity ${Math.round(200 * animDurationScale)}ms ease-out`,
           }}
         >
           <polygon
             points="116,12 152,12 114,132 78,132"
             fill={`url(#${specularGradId})`}
-            opacity={0.55}
+            opacity={0.55 + optics.refractionBoost * 0.16}
           />
           <polygon
             points="186,12 204,12 172,132 154,132"
             fill={`url(#${specularGradId})`}
-            opacity={0.32}
+            opacity={0.32 + optics.refractionBoost * 0.14}
           />
         </g>
 
-        {/* Layered 3D Crystal Facet Planes */}
+        {/* Layered 3D Crystal Facet Planes with hover refraction sheen */}
         <polygon
           points={CROWN_TOP_FACET}
           fill={`url(#${specularGradId})`}
-          opacity={0.62}
+          opacity={0.62 + optics.refractionBoost * 0.14}
+          style={{
+            transition: reducedMotion
+              ? undefined
+              : `opacity ${Math.round(220 * animDurationScale)}ms ease-out`,
+          }}
         />
         <polygon
           points={LEFT_SHOULDER_FACET}
           fill={tokens.facetHighlight}
           opacity={optics.leftFacetOpacity}
+          style={{
+            transition: reducedMotion
+              ? undefined
+              : `opacity ${Math.round(180 * animDurationScale)}ms ease-out`,
+          }}
         />
         <polygon
           points={RIGHT_SHOULDER_FACET}
           fill={tokens.facetHighlight}
           opacity={optics.rightFacetOpacity}
+          style={{
+            transition: reducedMotion
+              ? undefined
+              : `opacity ${Math.round(180 * animDurationScale)}ms ease-out`,
+          }}
         />
         <polygon
           points={LOWER_BEVEL_FACET}
           fill={tokens.rimReflect}
-          opacity={0.28}
+          opacity={0.28 + optics.refractionBoost * 0.12}
+          style={{
+            transition: reducedMotion
+              ? undefined
+              : `opacity ${Math.round(220 * animDurationScale)}ms ease-out`,
+          }}
         />
 
         {/* One-shot optical completion light-sweep */}
@@ -342,16 +423,28 @@ export const FocusPrismSvg = React.memo(function FocusPrismSvg({
             height={116}
             fill={`url(#${sweepGradId})`}
             className="prism-complete-sweep"
+            style={
+              {
+                '--prism-sweep-duration': `${sweepDurationMs}ms`,
+              } as React.CSSProperties
+            }
           />
         )}
       </g>
 
-      {/* Precision Cut Crystal Facet Ridges & Vertex Highlights */}
+      {/* Precision Cut Crystal Facet Ridges & Vertex Highlights with subtle hover parallax */}
       <g
         fill="none"
-        stroke={tokens.facetRidge}
-        strokeWidth={0.95}
+        stroke={optics.refractionBoost > 0 ? tokens.beamGlow : tokens.facetRidge}
+        strokeOpacity={optics.refractionBoost > 0 ? 0.56 : 1}
+        strokeWidth={optics.refractionBoost > 0 ? 1.1 : 0.95}
         strokeLinejoin="round"
+        transform={`translate(${optics.ridgeShiftX}, ${optics.ridgeShiftY})`}
+        style={{
+          transition: reducedMotion
+            ? undefined
+            : `transform ${Math.round(160 * animDurationScale)}ms ease-out, stroke ${Math.round(200 * animDurationScale)}ms ease-out, stroke-opacity ${Math.round(200 * animDurationScale)}ms ease-out`,
+        }}
       >
         <polyline points="158,12 102,44 61,90" />
         <polyline points="158,12 214,44 255,90" />
