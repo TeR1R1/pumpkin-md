@@ -47,7 +47,13 @@ export async function createServerInstance(
   options: CreateServerOptions = {}
 ): Promise<ServerInstance> {
   const config = createServerConfig(options);
-  const sseHub = createSseHub(config.sseHeartbeatIntervalMs);
+  const sseHub = createSseHub({
+    heartbeatIntervalMs: config.sseHeartbeatIntervalMs,
+    capabilities: {
+      apiMutations: true,
+      externalWatch: !config.isProd && config.enableWatchers,
+    },
+  });
   const fsUtils = createFsUtils(config);
   const mirror = createMirrorReconciler(config, fsUtils, sseHub);
 
@@ -60,7 +66,7 @@ export async function createServerInstance(
   app.use(express.json({ limit: config.jsonBodyLimit }));
   app.use(jsonBodyErrorMiddleware);
 
-  registerFsRoutes(app, { config, fsUtils, mirror });
+  registerFsRoutes(app, { config, fsUtils, mirror, sseHub });
 
   // Server-Sent Events (SSE) stream for instant text hot-reload (<30ms, zero page refresh)
   app.get(['/api/fs/watch', '/api/hot-reload'], sseHub.registerClient);

@@ -4,11 +4,13 @@ import path from 'path';
 import type { ServerConfig } from '../config';
 import { PathSecurityError, type FileNode, type FsUtils } from '../fsUtils';
 import type { MirrorReconciler } from '../mirrorReconciler';
+import type { SseHub } from '../sseHub';
 
 export interface FsRoutesDeps {
   config: ServerConfig;
   fsUtils: FsUtils;
   mirror: MirrorReconciler;
+  sseHub: SseHub;
 }
 
 export function handleRouteError(
@@ -79,7 +81,7 @@ export function apiErrorMiddleware(
 }
 
 export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void {
-  const { config, fsUtils, mirror } = deps;
+  const { config, fsUtils, mirror, sseHub } = deps;
   const {
     activeWorkspaceRoot: ACTIVE_WORKSPACE_ROOT,
     geminiHubFilename: GEMINI_HUB_FILENAME,
@@ -291,6 +293,11 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
             size: stat.size,
           };
         });
+      });
+
+      sseHub.broadcastTreeChanged('asset-uploaded', {
+        path: writeResult.path,
+        mtimeMs: writeResult.mtimeMs,
       });
 
       res.json(writeResult);
@@ -636,6 +643,8 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
         );
       });
 
+      sseHub.broadcastHotReload(vPath, safeContent, stat.mtimeMs);
+
       res.json({
         path: vPath,
         name: path.basename(vPath),
@@ -658,7 +667,7 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
       const absPath = await resolveSafePath(targetPath);
       const vPath = toCanonicalVirtualPath(absPath);
 
-      const stat = await enqueuePathTask(vPath, async () => {
+      const { stat, updated } = await enqueuePathTask(vPath, async () => {
         return withInternalWriteGuard(async () => {
           let existing = getMirrorFileContent(vPath);
           if (existing === undefined) {
@@ -687,11 +696,14 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
               : '';
           const updated = `${existing}${sep}${snippet}\n`;
 
-          return writeFileWithStat(absPath, updated, (fileStat) => {
-            recordUserWrite(vPath, updated, fileStat);
+          const fileStat = await writeFileWithStat(absPath, updated, (st) => {
+            recordUserWrite(vPath, updated, st);
           });
+          return { stat: fileStat, updated };
         });
       });
+
+      sseHub.broadcastHotReload(vPath, updated, stat.mtimeMs);
 
       res.json({
         path: vPath,
@@ -719,6 +731,7 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
           await fs.mkdir(absPath, { recursive: true });
         });
       });
+      sseHub.broadcastTreeChanged('folder-created', { path: vPath });
       res.json({ path: vPath });
     } catch (err: unknown) {
       handleRouteError(res, err, 500, 'Failed to create folder');
@@ -755,11 +768,11 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
         async () => {
           await fs.lstat(absOld);
           if (absOld === absNew) {
-            return { status: 200 as const };
+            return { status: 200 as const, changed: false as const };
           }
           try {
             await fs.lstat(absNew);
-            return { status: 409 as const };
+            return { status: 409 as const, changed: false as const };
           } catch (err: unknown) {
             const errCode = (err as NodeJS.ErrnoException | null)?.code;
             if (errCode !== 'ENOENT') {
@@ -787,7 +800,7 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
               }
             }
           });
-          return { status: 200 as const };
+          return { status: 200 as const, changed: true as const };
         },
         { drainPrefixPaths: [oldV] }
       );
@@ -795,6 +808,12 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
       if (renameResult.status === 409) {
         res.status(409).json({ error: 'Target path already exists' });
         return;
+      }
+      if (renameResult.changed) {
+        sseHub.broadcastTreeChanged('item-renamed', {
+          oldPath: oldV,
+          newPath: newV,
+        });
       }
       res.json({
         oldPath: oldV,
@@ -825,6 +844,7 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
         },
         { drainPrefixPaths: [vPath] }
       );
+      sseHub.broadcastTreeChanged('item-deleted', { path: vPath });
       res.json({ deleted: vPath });
     } catch (err: unknown) {
       handleRouteError(res, err, 500, 'Failed to delete');
