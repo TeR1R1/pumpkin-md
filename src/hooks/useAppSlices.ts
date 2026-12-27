@@ -8,6 +8,7 @@ import type { DualLayerMetricsState } from './useDualLayerMetrics';
 import type { EditorCommandsState } from './useEditorCommands';
 import type { DualLayerInteractionsState } from './useDualLayerInteractions';
 import type { HubAndDocumentAnalysisState } from './useHubAndDocumentAnalysis';
+import type { DocumentExportState } from './useDocumentExport';
 import type { SettingsSharedProps } from '../components/SettingsPopover';
 
 export interface TopBarTabMeta {
@@ -81,6 +82,7 @@ export interface AppDomainBundle {
   editorCommands: EditorCommandsState;
   interactions: DualLayerInteractionsState;
   hubAnalysis: HubAndDocumentAnalysisState;
+  documentExport: DocumentExportState;
 }
 
 /**
@@ -272,6 +274,12 @@ export function useAppSlices(domains: AppDomainBundle) {
       exportWorkspaceZip: (
         ...args: Parameters<WorkspaceSyncState['exportWorkspaceZip']>
       ) => latestRef.current.workspaceSync.exportWorkspaceZip(...args),
+      exportDocumentAsHtml: (
+        ...args: Parameters<DocumentExportState['exportDocumentAsHtml']>
+      ) => latestRef.current.documentExport.exportDocumentAsHtml(...args),
+      printDocument: (
+        ...args: Parameters<DocumentExportState['printDocument']>
+      ) => latestRef.current.documentExport.printDocument(...args),
 
       // Hub actions
       handleAddHubItem: (
@@ -903,6 +911,8 @@ export function useAppSlices(domains: AppDomainBundle) {
       resumePendingLocalWorkspace: actions.resumePendingLocalWorkspace,
       removeRecentWorkspace: actions.removeRecentWorkspace,
       exportWorkspaceZip: actions.exportWorkspaceZip,
+      exportDocumentAsHtml: actions.exportDocumentAsHtml,
+      printDocument: actions.printDocument,
     }),
     [
       editorState.tree,
@@ -1274,6 +1284,8 @@ export function useAppSlices(domains: AppDomainBundle) {
       setIsGeminiHubMode: editorState.setIsGeminiHubMode,
       openFile: actions.openFile,
       openFileAtLocation: actions.openFileAtLocation,
+      exportDocumentAsHtml: actions.exportDocumentAsHtml,
+      printDocument: actions.printDocument,
       showToast: actions.showToast,
       uiSpring: editorState.uiSpring,
       uiPopoverTransition: editorState.uiPopoverTransition,

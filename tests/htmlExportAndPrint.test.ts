@@ -1,0 +1,302 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  buildHtmlExportFilename,
+  buildStandaloneHtml,
+  escapeHtml,
+  extractMathExpressions,
+  sanitizeExportUrl,
+  type StandaloneHtmlExportOptions,
+} from '../src/workspace/htmlExport';
+import { DARK_PALETTES, LIGHT_PALETTES } from '../src/theme/palettes';
+import { FONT_STYLE_PRESETS } from '../src/theme/fonts';
+import { CALLOUT_THEMES, type CalloutType } from '../src/utils/richBlockHelpers';
+import type { ColorPresetId, FontStyleId } from '../src/types/editor';
+
+function readSrc(relPath: string): string {
+  return fs.readFileSync(path.resolve(process.cwd(), relPath), 'utf-8');
+}
+
+function makeBaseOptions(
+  overrides: Partial<StandaloneHtmlExportOptions> = {}
+): StandaloneHtmlExportOptions {
+  return {
+    title: '技术方案设计.md',
+    content: '# 标题\n\n正文内容',
+    darkMode: true,
+    colorPreset: 'aistudio',
+    fontStyle: 'sans',
+    fontSize: 16,
+    lineHeight: 1.75,
+    tableVisualStyle: 'minimal',
+    codeBlockStyle: 'card',
+    quoteBlockStyle: 'accent-bar',
+    exportedAt: new Date(2026, 11, 27),
+    ...overrides,
+  };
+}
+
+describe('Standalone HTML export engine & security', () => {
+  it('escapes HTML entities in title, headings, paragraphs, and code blocks', async () => {
+    assert.equal(
+      escapeHtml('<script>alert("xss" & \'1\')</script>'),
+      '&lt;script&gt;alert(&quot;xss&quot; &amp; &#39;1&#39;)&lt;/script&gt;'
+    );
+
+    const md = [
+      '# <b>危险标题</b> & "测试"',
+      '',
+      '正文含 <script>alert(1)</script> 与 <img src=x onerror=alert(1)>',
+      '',
+      '```html',
+      '<div onclick="evil()">hello & world</div>',
+      '```',
+    ].join('\n');
+
+    const { html } = await buildStandaloneHtml(
+      makeBaseOptions({
+        title: '<script>evil</script>.md',
+        content: md,
+      })
+    );
+
+    assert.ok(!html.includes('<script>'), 'Raw <script> tag must never appear');
+    assert.ok(!html.includes('<script>evil</script>'), 'Raw <script> in title must be escaped');
+    assert.ok(!html.includes('onerror=alert(1)>'), 'Raw inline event handler must be escaped');
+    assert.ok(!html.includes('<div onclick="evil()">'), 'Raw HTML inside code block must be escaped');
+    assert.ok(html.includes('&lt;script&gt;alert'));
+    assert.ok(html.includes('&lt;/script&gt;'));
+    assert.ok(html.includes('&lt;b&gt;危险标题&lt;/b&gt;'));
+    assert.ok(html.includes('hello &amp; world'));
+  });
+
+  it('blocks javascript:, vbscript:, unsafe data:, file:, blob:, and protocol-relative URLs', async () => {
+    assert.equal(sanitizeExportUrl('javascript:alert(1)'), null);
+    assert.equal(sanitizeExportUrl('  JAVASCRIPT:void(0)'), null);
+    assert.equal(sanitizeExportUrl('vbscript:msgbox(1)'), null);
+    assert.equal(sanitizeExportUrl('data:text/html,<script>alert(1)</script>'), null);
+    assert.equal(sanitizeExportUrl('data:image/svg+xml,<svg onload=alert(1)>'), null);
+    assert.equal(sanitizeExportUrl('file:///etc/passwd'), null);
+    assert.equal(sanitizeExportUrl('blob:https://example.com/123'), null);
+    assert.equal(sanitizeExportUrl('//evil.example.com/payload.js'), null);
+
+    assert.equal(sanitizeExportUrl('https://example.com/docs?a=1'), 'https://example.com/docs?a=1');
+    assert.equal(sanitizeExportUrl('http://example.com'), 'http://example.com/');
+    assert.equal(sanitizeExportUrl('mailto:hi@example.com'), 'mailto:hi@example.com');
+    assert.equal(sanitizeExportUrl('#section-1'), '#section-1');
+
+    const md = [
+      '[恶意链接](javascript:alert(1))',
+      '[恶意数据链接](data:text/html,<script>alert(1)</script>)',
+      '[安全链接](https://example.com/guide)',
+      '![恶意图片](javascript:alert(1))',
+      '![恶意SVG](data:image/svg+xml,<svg onload=alert(1)>)',
+    ].join('\n\n');
+
+    const { html } = await buildStandaloneHtml(makeBaseOptions({ content: md }));
+    assert.ok(!html.includes('href="javascript:'), 'Must never emit javascript: href');
+    assert.ok(!html.includes('href="data:'), 'Must never emit data: href');
+    assert.ok(!html.includes('src="javascript:'), 'Must never emit javascript: img src');
+    assert.ok(!html.includes('src="data:'), 'Must never emit data: img src');
+    assert.ok(html.includes('href="https://example.com/guide"'));
+    assert.ok(html.includes('data-image-placeholder="blocked"'));
+  });
+
+  it('renders relative workspace images as static offline placeholder cards and external https images as figures', async () => {
+    const md = [
+      '![架构草图](./assets/arch-diagram.png)',
+      '',
+      '![远程配图](https://example.com/cover.png)',
+    ].join('\n');
+
+    const { html } = await buildStandaloneHtml(makeBaseOptions({ content: md }));
+    assert.ok(html.includes('data-image-placeholder="relative"'));
+    assert.ok(html.includes('架构草图'));
+    assert.ok(html.includes('./assets/arch-diagram.png'));
+    assert.ok(html.includes('<figure class="md-image-figure"><img src="https://example.com/cover.png"'));
+  });
+
+  it('generates accurate color palette snapshots across all 8 palettes (4 dark + 4 light) and 3 fonts', async () => {
+    const presets: ColorPresetId[] = ['aistudio', 'aurora', 'editorial', 'mono'];
+    const fonts: FontStyleId[] = ['sans', 'serif', 'mono'];
+
+    for (const preset of presets) {
+      for (const darkMode of [true, false]) {
+        const expectedPalette = darkMode ? DARK_PALETTES[preset] : LIGHT_PALETTES[preset];
+        const printFallbackPalette = LIGHT_PALETTES[preset];
+        const { html } = await buildStandaloneHtml(
+          makeBaseOptions({ darkMode, colorPreset: preset })
+        );
+
+        assert.ok(html.includes(`data-theme="${darkMode ? 'dark' : 'light'}"`));
+        assert.ok(html.includes(`data-palette="${preset}"`));
+        assert.ok(html.includes(`--md-text: ${expectedPalette.text};`));
+        assert.ok(html.includes(`--md-heading: ${expectedPalette.heading};`));
+        assert.ok(html.includes(`--md-code: ${expectedPalette.code};`));
+        assert.ok(html.includes(`--surface-base: ${darkMode ? '#131314' : '#F8FAFD'};`));
+        // Print fallback inside exported HTML always embeds LIGHT_PALETTES[preset]
+        assert.ok(html.includes(`--md-heading: ${printFallbackPalette.heading};`));
+      }
+    }
+
+    for (const fontId of fonts) {
+      const fontMeta = FONT_STYLE_PRESETS.find((f) => f.id === fontId)!;
+      const { html } = await buildStandaloneHtml(makeBaseOptions({ fontStyle: fontId }));
+      assert.ok(html.includes(`data-font="${fontId}"`));
+      assert.ok(html.includes(`--doc-font-family: ${fontMeta.fontFamily};`));
+    }
+  });
+
+  it('serializes syntax-highlighted code blocks, aligned tables, all 5 Callout types, blockquotes, and task lists', async () => {
+    const calloutTypes: CalloutType[] = ['NOTE', 'TIP', 'WARNING', 'IMPORTANT', 'CAUTION'];
+    const md = [
+      '# 综合文档',
+      '',
+      '```ts',
+      'export const answer: number = 42; // 注释',
+      '```',
+      '',
+      '| 指标 | 左对齐 | 居中 | 右对齐 |',
+      '| :--- | :--- | :---: | ---: |',
+      '| 延迟 | 12ms | 正常 | 99.9% |',
+      '',
+      ...calloutTypes.flatMap((t) => [`> [!${t}] ${CALLOUT_THEMES[t].label}标题`, `> 这是 ${t} 内容`, '']),
+      '> 普通引用块内容',
+      '',
+      '- [x] 已完成任务',
+      '- [ ] 待办任务 **重点**',
+      '- 无序列表项',
+      '1. 有序列表项',
+    ].join('\n');
+
+    const { html, hasMath } = await buildStandaloneHtml(
+      makeBaseOptions({
+        content: md,
+        codeBlockStyle: 'terminal',
+        tableVisualStyle: 'striped',
+        quoteBlockStyle: 'card',
+      })
+    );
+
+    assert.equal(hasMath, false);
+    assert.ok(html.includes('class="md-code-block md-code-terminal"'));
+    assert.ok(html.includes('md-code-dot-red'));
+    assert.ok(html.includes('md-code-tok-keyword'));
+    assert.ok(html.includes('md-code-tok-number'));
+    assert.ok(html.includes('md-code-tok-comment'));
+
+    assert.ok(html.includes('class="md-table-wrap md-table-striped"'));
+    assert.ok(html.includes('text-align:center;'));
+    assert.ok(html.includes('text-align:right;'));
+
+    for (const t of calloutTypes) {
+      assert.ok(html.includes(`data-callout-type="${t}"`), `Expected Callout ${t} in output`);
+    }
+
+    assert.ok(html.includes('class="md-quote md-quote-card"'));
+    assert.ok(html.includes('md-task-item is-done'));
+    assert.ok(html.includes('md-task-item"'));
+    assert.ok(html.includes('md-ordered-marker'));
+  });
+
+  it('extracts and renders KaTeX math offline only when formulas exist outside code blocks', async () => {
+    const noMathMd = [
+      '普通文本 $100 美元（无公式）',
+      '```bash',
+      'echo $HOME',
+      '```',
+      '行内代码 `$x + y$` 不应触发公式',
+    ].join('\n');
+
+    assert.deepEqual(extractMathExpressions(noMathMd), []);
+    let renderCalls = 0;
+    const noMathRes = await buildStandaloneHtml(
+      makeBaseOptions({
+        content: noMathMd,
+        renderMath: async () => {
+          renderCalls++;
+          return { html: '<span class="katex">x</span>', error: null };
+        },
+      })
+    );
+    assert.equal(noMathRes.hasMath, false);
+    assert.equal(renderCalls, 0);
+
+    const mathMd = [
+      '爱因斯坦质能方程：$E = mc^2$',
+      '',
+      '$$',
+      '\\int_0^\\infty e^{-x^2} dx = \\frac{\\sqrt{\\pi}}{2}',
+      '$$',
+    ].join('\n');
+
+    const extracted = extractMathExpressions(mathMd);
+    assert.equal(extracted.length, 2);
+
+    const mathRes = await buildStandaloneHtml(makeBaseOptions({ content: mathMd }));
+    assert.equal(mathRes.hasMath, true);
+    assert.ok(mathRes.html.includes('data-katex-inline="true"'));
+    assert.ok(mathRes.html.includes('data-katex-block="true"'));
+    assert.ok(mathRes.html.includes('class="katex"'), 'Expected offline KaTeX HTML output');
+    assert.ok(mathRes.html.includes('.katex'), 'Expected inlined KaTeX CSS rules');
+  });
+
+  it('formats export filenames as 文档名-YYYY-MM-DD.html with illegal characters sanitized', () => {
+    const fixedDate = new Date(2026, 11, 27);
+    assert.equal(buildHtmlExportFilename('方案设计.md', fixedDate), '方案设计-2026-12-27.html');
+    assert.equal(buildHtmlExportFilename('a/b:c*d?.markdown', fixedDate), 'a_b_c_d_-2026-12-27.html');
+    assert.equal(buildHtmlExportFilename('   ', fixedDate), 'document-2026-12-27.html');
+  });
+});
+
+describe('Publication-grade @media print, lazy loading, and UI restraint invariants', () => {
+  it('defines complete @media print rules in src/index.css', () => {
+    const css = readSrc('src/index.css');
+    assert.match(css, /\.print-document-root\s*\{\s*display:\s*none;/);
+    assert.match(css, /@media print\s*\{/);
+    assert.match(css, /@page\s*\{[\s\S]*?size:\s*A4;[\s\S]*?margin:\s*18mm 16mm;/);
+    assert.match(css, /overflow:\s*visible\s*!important;/);
+    assert.match(css, /\.print-hide\s*\{\s*display:\s*none\s*!important;/);
+    assert.match(css, /\.print-document-root\s*\{[\s\S]*?display:\s*block\s*!important;/);
+    assert.match(css, /print-color-adjust:\s*exact\s*!important;/);
+    assert.match(css, /break-after:\s*avoid;/);
+    assert.match(css, /break-inside:\s*avoid;/);
+    assert.match(css, /orphans:\s*3;/);
+    assert.match(css, /widows:\s*3;/);
+  });
+
+  it('keeps htmlExport strictly lazy-loaded and never statically imported in App.tsx or useWorkspaceSync.ts', () => {
+    const appSrc = readSrc('src/App.tsx');
+    const wsSrc = readSrc('src/hooks/useWorkspaceSync.ts');
+    const exportHookSrc = readSrc('src/hooks/useDocumentExport.ts');
+
+    assert.doesNotMatch(appSrc, /import\s+[\s\S]*?from\s+['"][^'"]*htmlExport['"]/);
+    assert.doesNotMatch(wsSrc, /import\s+[\s\S]*?from\s+['"][^'"]*htmlExport['"]/);
+    assert.match(exportHookSrc, /await\s+import\(['"]\.\.\/workspace\/htmlExport['"]\)/);
+  });
+
+  it('exposes export/print entries only in CommandPalette and ExplorerContextMenu, with zero TopBar/StatusBar buttons', () => {
+    const registrySrc = readSrc('src/components/commandPalette/commandRegistry.tsx');
+    assert.match(registrySrc, /id:\s*'export-single-html'/);
+    assert.match(registrySrc, /id:\s*'print-current-doc'/);
+
+    const ctxMenuSrc = readSrc('src/components/explorer/ExplorerContextMenu.tsx');
+    assert.match(ctxMenuSrc, /导出独立 HTML \(\.html\)/);
+    assert.match(ctxMenuSrc, /打印 \/ 导出 PDF/);
+
+    const topBarSrc = readSrc('src/components/EditorTopBar.tsx');
+    assert.doesNotMatch(topBarSrc, /exportDocumentAsHtml|printDocument|导出独立 HTML|打印 \/ 导出 PDF/);
+
+    const outlineSrc = readSrc('src/components/OutlineAndStatusBar.tsx');
+    const statusMatch = outlineSrc.match(
+      /export const StatusBarMetadata =[\s\S]*?(?=export const FloatingToast)/
+    );
+    assert.ok(statusMatch, 'Could not locate StatusBarMetadata');
+    assert.doesNotMatch(
+      statusMatch[0],
+      /exportDocumentAsHtml|printDocument|导出独立 HTML|打印 \/ 导出 PDF/
+    );
+  });
+});

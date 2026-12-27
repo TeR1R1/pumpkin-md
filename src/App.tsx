@@ -24,6 +24,7 @@ import { useDualLayerMetrics } from './hooks/useDualLayerMetrics';
 import { useEditorCommands } from './hooks/useEditorCommands';
 import { useDualLayerInteractions } from './hooks/useDualLayerInteractions';
 import { useHubAndDocumentAnalysis } from './hooks/useHubAndDocumentAnalysis';
+import { useDocumentExport } from './hooks/useDocumentExport';
 import { useAppSlices } from './hooks/useAppSlices';
 import { FloatingExplorerPopover, PinnedExplorerSidebar } from './components/ExplorerSidebar';
 import { EditorTopBar } from './components/EditorTopBar';
@@ -105,6 +106,11 @@ const CloudSyncConflictModal = lazy(() =>
     default: m.CloudSyncConflictModal,
   }))
 );
+const PrintDocumentView = lazy(() =>
+  import('./components/PrintDocumentView').then((m) => ({
+    default: m.PrintDocumentView,
+  }))
+);
 
 /**
  * Latches to `true` once `active` becomes truthy so lazy-loaded popovers/modals
@@ -138,6 +144,10 @@ export default function App() {
     editorCommands,
     interactions,
   });
+  const documentExport = useDocumentExport({
+    editorState,
+    showToast: workspaceSync.showToast,
+  });
   const {
     actions,
     editorViewSlice,
@@ -159,6 +169,7 @@ export default function App() {
     editorCommands,
     interactions,
     hubAnalysis,
+    documentExport,
   });
 
   const {
@@ -168,8 +179,14 @@ export default function App() {
     hubTab,
     editorFocused,
     darkMode,
+    colorPreset,
+    fontStyle,
+    fontSize,
+    lineHeight,
     tableVisualStyle,
     setTableVisualStyle,
+    codeBlockStyle,
+    quoteBlockStyle,
     expSelectionBar,
     expCleanCopy,
     expSlashCommand,
@@ -435,6 +452,7 @@ export default function App() {
           darkMode ? '' : 'light-mode'
         }`}
       >
+      <div className="print-hide flex-1 flex flex-col min-h-0 overflow-hidden">
       {/* Borderless Airy Top Bar (Smoothly collapsed in Focus Mode, auto-reveals on top-edge hover) */}
       <SmoothCollapse open={!focusMode} transition={uiSpring} className="shrink-0">
         <EditorTopBar slice={topBarSlice} />
@@ -774,6 +792,24 @@ export default function App() {
             onResolve={cloudSync.resolveConflict}
             darkMode={darkMode}
             uiPopoverTransition={uiPopoverTransition}
+          />
+        </Suspense>
+      )}
+      </div>
+
+      {/* On-Demand Non-Virtualized Print Container (mounted only while printing) */}
+      {documentExport.printJob && (
+        <Suspense fallback={null}>
+          <PrintDocumentView
+            job={documentExport.printJob}
+            colorPreset={colorPreset}
+            fontStyle={fontStyle}
+            fontSize={fontSize}
+            lineHeight={lineHeight}
+            tableVisualStyle={tableVisualStyle}
+            codeBlockStyle={codeBlockStyle}
+            quoteBlockStyle={quoteBlockStyle}
+            onPrintComplete={documentExport.clearPrintJob}
           />
         </Suspense>
       )}

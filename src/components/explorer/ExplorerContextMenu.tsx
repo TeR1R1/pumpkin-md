@@ -12,6 +12,8 @@ import {
   RefreshCw,
   Layers,
   Download,
+  FileCode2,
+  Printer,
 } from 'lucide-react';
 import { FileNode } from '../../types/editor';
 import { GEMINI_HUB_PATH } from '../../constants/themes';
@@ -58,6 +60,8 @@ export const ExplorerContextMenu = React.memo(function ExplorerContextMenu({
     setSplitViewPath,
     activeWorkspace,
     exportWorkspaceZip,
+    exportDocumentAsHtml,
+    printDocument,
   } = slice;
 
   useEffect(() => {
@@ -117,7 +121,7 @@ export const ExplorerContextMenu = React.memo(function ExplorerContextMenu({
           onMouseDown={(e) => e.stopPropagation()}
           onContextMenu={(e) => e.preventDefault()}
           style={{ left: `${ctxMenu.x}px`, top: `${ctxMenu.y}px`, contain: 'layout paint' }}
-          className={`fixed ${Z_CLASS.portalContextMenu} w-52 p-1.5 rounded-2xl select-none ${getSurfaceClass('popover', darkMode)}`}
+          className={`print-hide fixed ${Z_CLASS.portalContextMenu} w-52 p-1.5 rounded-2xl select-none ${getSurfaceClass('popover', darkMode)}`}
         >
           {node && (
             <div className="px-2.5 pt-1 pb-1.5 mb-1.5 text-[11px] font-medium font-editorial-mono truncate text-[var(--text-muted)]">
@@ -170,6 +174,30 @@ export const ExplorerContextMenu = React.memo(function ExplorerContextMenu({
                   </span>
                 </button>
               )}
+              <button
+                onClick={() => {
+                  void exportDocumentAsHtml(node.path);
+                  onClose();
+                }}
+                className={itemCls}
+              >
+                <span className="flex items-center gap-2">
+                  <FileCode2 className="w-3.5 h-3.5 text-[var(--accent-info)]" />
+                  <span>导出独立 HTML (.html)</span>
+                </span>
+              </button>
+              <button
+                onClick={() => {
+                  void printDocument(node.path);
+                  onClose();
+                }}
+                className={itemCls}
+              >
+                <span className="flex items-center gap-2">
+                  <Printer className="w-3.5 h-3.5 text-[var(--accent-warning)]" />
+                  <span>打印 / 导出 PDF</span>
+                </span>
+              </button>
             </>
           )}
 
