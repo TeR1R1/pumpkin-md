@@ -12,6 +12,7 @@ import {
   appendCollisionSuffix,
   getMimeTypeForImageExtension,
   isIgnoredEntryName,
+  isSupportedImageFileName,
   isSupportedTextFileName,
   normalizeVirtualPath,
   sortFileNodes,
@@ -348,6 +349,32 @@ export class LocalIdbWorkspaceProvider implements WorkspaceProvider {
       size: blob.size,
       previewUrl,
     };
+  }
+
+  async listBinaryAssets(targetPath?: string): Promise<string[]> {
+    const assets = this.record.assets;
+    if (!assets) return [];
+    const base = normalizeVirtualPath(targetPath || this.record.rootPath);
+    const prefix = base === '/' ? '/' : `${base}/`;
+    const matched: string[] = [];
+    for (const [assetPath, meta] of Object.entries(assets)) {
+      const normalized = normalizeVirtualPath(assetPath);
+      if (normalized !== base && !normalized.startsWith(prefix)) continue;
+      const fileName = normalized.split('/').pop() || normalized;
+      if (!isSupportedImageFileName(fileName, meta.size)) continue;
+      matched.push(normalized);
+    }
+    return matched.sort();
+  }
+
+  async readBinaryFile(filePath: string): Promise<Uint8Array> {
+    const normalized = normalizeVirtualPath(filePath);
+    const asset = this.record.assets?.[normalized];
+    if (!asset) {
+      throw new WorkspaceProviderError('二进制资源不存在', 'NOT_FOUND', 404);
+    }
+    const buffer = await asset.blob.arrayBuffer();
+    return new Uint8Array(buffer);
   }
 
   async resolveAssetUrl(assetPath: string): Promise<string | null> {

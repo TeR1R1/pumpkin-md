@@ -130,6 +130,8 @@ export interface WorkspaceProvider {
     data: Blob | Uint8Array,
     options?: WorkspaceBinaryWriteOptions
   ): Promise<WorkspaceBinaryWriteResult>;
+  readBinaryFile?(filePath: string): Promise<Uint8Array>;
+  listBinaryAssets?(targetPath?: string): Promise<string[]>;
   resolveAssetUrl?(assetPath: string): Promise<string | null>;
   appendFile?(filePath: string, snippet: string): Promise<void>;
   subscribeChanges(handler: (event: WorkspaceChangeEvent) => void): () => void;
