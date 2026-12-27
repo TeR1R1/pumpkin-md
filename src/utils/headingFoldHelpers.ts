@@ -239,3 +239,105 @@ export function remapCollapsedHeadingLines(
 
   return Array.from(nextSet).sort((a, b) => a - b);
 }
+
+export type HeadingFoldTransitionKind = 'none' | 'collapse' | 'expand' | 'mixed';
+
+export interface HeadingFoldTransitionPlan {
+  kind: HeadingFoldTransitionKind;
+  /** 本次折叠隐藏或展开显现的行索引（升序） */
+  affectedLines: number[];
+  firstAffectedLineIdx: number;
+  lastAffectedLineIdx: number;
+  /** 受影响章节之后紧随其后的首行索引，用于下方段落平滑位移 */
+  firstTrailingLineIdx: number;
+  /** 过渡动画时长（毫秒），减弱动效或无变化时为 0 */
+  durationMs: number;
+}
+
+const NOOP_HEADING_FOLD_PLAN: HeadingFoldTransitionPlan = {
+  kind: 'none',
+  affectedLines: [],
+  firstAffectedLineIdx: -1,
+  lastAffectedLineIdx: -1,
+  firstTrailingLineIdx: -1,
+  durationMs: 0,
+};
+
+/**
+ * 计算标题折叠或展开时的动画过渡计划：
+ * - 文档切换或启用减弱动效（reducedMotion）时直接返回无动画计划，保证瞬时切换。
+ * - 区分纯折叠（collapse）、纯展开（expand）与混合变化（mixed），并给出受影响行范围与下方跟随段落起始行。
+ */
+export function computeHeadingFoldTransitionPlan(
+  prevHiddenLineSet: Set<number>,
+  nextHiddenLineSet: Set<number>,
+  docPathChanged: boolean,
+  reducedMotion: boolean,
+  animDurationScale = 1.0
+): HeadingFoldTransitionPlan {
+  if (docPathChanged || reducedMotion) {
+    return NOOP_HEADING_FOLD_PLAN;
+  }
+
+  const newlyHidden: number[] = [];
+  nextHiddenLineSet.forEach((idx) => {
+    if (!prevHiddenLineSet.has(idx)) {
+      newlyHidden.push(idx);
+    }
+  });
+
+  const newlyRevealed: number[] = [];
+  prevHiddenLineSet.forEach((idx) => {
+    if (!nextHiddenLineSet.has(idx)) {
+      newlyRevealed.push(idx);
+    }
+  });
+
+  if (newlyHidden.length === 0 && newlyRevealed.length === 0) {
+    return NOOP_HEADING_FOLD_PLAN;
+  }
+
+  const safeScale =
+    Number.isFinite(animDurationScale) && animDurationScale > 0 ? animDurationScale : 1.0;
+  const durationMs = Math.max(150, Math.min(340, Math.round(230 * safeScale)));
+
+  if (newlyHidden.length > 0 && newlyRevealed.length === 0) {
+    newlyHidden.sort((a, b) => a - b);
+    const first = newlyHidden[0];
+    const last = newlyHidden[newlyHidden.length - 1];
+    return {
+      kind: 'collapse',
+      affectedLines: newlyHidden,
+      firstAffectedLineIdx: first,
+      lastAffectedLineIdx: last,
+      firstTrailingLineIdx: last + 1,
+      durationMs,
+    };
+  }
+
+  if (newlyRevealed.length > 0 && newlyHidden.length === 0) {
+    newlyRevealed.sort((a, b) => a - b);
+    const first = newlyRevealed[0];
+    const last = newlyRevealed[newlyRevealed.length - 1];
+    return {
+      kind: 'expand',
+      affectedLines: newlyRevealed,
+      firstAffectedLineIdx: first,
+      lastAffectedLineIdx: last,
+      firstTrailingLineIdx: last + 1,
+      durationMs,
+    };
+  }
+
+  const combined = [...newlyHidden, ...newlyRevealed].sort((a, b) => a - b);
+  const first = combined[0];
+  const last = combined[combined.length - 1];
+  return {
+    kind: 'mixed',
+    affectedLines: combined,
+    firstAffectedLineIdx: first,
+    lastAffectedLineIdx: last,
+    firstTrailingLineIdx: last + 1,
+    durationMs,
+  };
+}

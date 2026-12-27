@@ -198,6 +198,7 @@ export function useDocumentDerivedMetrics({
   docLineIndexRef.current = docLineIndex;
 
   // Memoized Code Block & Table Column Width Metadata (incremental reuse when block syntax untouched)
+  const currentDocPath = currentDoc?.path || '';
   const prevDocBlockMetaCtxRef = useRef<DocumentBlockMetaIncrementalContext | null>(null);
   const docBlockMeta = useMemo(() => {
     const nextMeta = computeDocumentBlockMetaIncremental(
@@ -206,9 +207,11 @@ export function useDocumentDerivedMetrics({
       expTableAlign,
       zenWidth,
       fontSize,
-      tableVisualStyle
+      tableVisualStyle,
+      currentDocPath
     );
     prevDocBlockMetaCtxRef.current = {
+      docPath: currentDocPath,
       lines: docLineIndex.lines,
       expTableAlign,
       zenWidth,
@@ -217,7 +220,7 @@ export function useDocumentDerivedMetrics({
       meta: nextMeta,
     };
     return nextMeta;
-  }, [docLineIndex.lines, expTableAlign, zenWidth, fontSize, tableVisualStyle]);
+  }, [currentDocPath, docLineIndex.lines, expTableAlign, zenWidth, fontSize, tableVisualStyle]);
   const docBlockMetaRef = useRef(docBlockMeta);
   docBlockMetaRef.current = docBlockMeta;
 

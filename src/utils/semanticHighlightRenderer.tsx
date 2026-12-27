@@ -1642,6 +1642,7 @@ export function isBlockStructuralLine(line: string): boolean {
 }
 
 export interface DocumentBlockMetaIncrementalContext {
+  docPath?: string;
   lines: string[];
   expTableAlign: boolean;
   zenWidth: boolean;
@@ -1651,7 +1652,7 @@ export interface DocumentBlockMetaIncrementalContext {
 }
 
 /**
- * Incremental wrapper around `computeDocumentBlockMeta`: when line count and
+ * Incremental wrapper around `computeDocumentBlockMeta`: when document path, line count and
  * table/layout settings are unchanged and none of the modified lines involve
  * block-level syntax (fence, table, quote/callout, heading, task list), returns
  * the previous `DocumentBlockMeta` reference directly without a full rescan.
@@ -1662,10 +1663,12 @@ export function computeDocumentBlockMetaIncremental(
   expTableAlign = false,
   zenWidth = true,
   fontSize = 19,
-  tableVisualStyle: TableVisualStyleId = 'minimal'
+  tableVisualStyle: TableVisualStyleId = 'minimal',
+  docPath?: string
 ): DocumentBlockMeta {
   if (
     prev &&
+    (docPath === undefined || prev.docPath === docPath) &&
     prev.lines.length === lines.length &&
     prev.expTableAlign === expTableAlign &&
     prev.zenWidth === zenWidth &&

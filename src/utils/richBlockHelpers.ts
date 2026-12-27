@@ -98,7 +98,8 @@ export function computeCalloutMap(
       activeCallout = null;
       continue;
     }
-    const line = lines[i];
+    const rawLine = lines[i];
+    const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
     const qm = line.match(/^\s*>\s?(.*)$/);
     if (!qm) {
       activeCallout = null;

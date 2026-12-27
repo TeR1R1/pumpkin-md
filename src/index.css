@@ -473,6 +473,7 @@
 [data-md-instant-morph="true"] .md-heading-fold-chevron,
 [data-md-instant-morph="true"] .md-heading-fold-summary {
   transition: none !important;
+  animation: none !important;
 }
 
 [data-md-instant-morph="true"] .editor-caret-trail-ghost,
@@ -505,6 +506,7 @@
   .md-focus-sentence-active,
   .md-focus-sentence-dim {
     transition: none !important;
+    animation: none !important;
   }
   .editor-custom-caret.is-composing {
     animation: none !important;
@@ -815,11 +817,23 @@
   will-change: transform;
 }
 
+@keyframes md-fold-summary-in {
+  from {
+    opacity: 0;
+    transform: translateX(-4px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
 .md-heading-fold-summary {
   transition:
     opacity 150ms cubic-bezier(0.22, 1, 0.36, 1),
     color 150ms cubic-bezier(0.22, 1, 0.36, 1),
     background-color 150ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: md-fold-summary-in 190ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 /* Code Block Fence & Line Surface in Live Editor */

@@ -1,6 +1,7 @@
 import { useEffect, useRef, type MutableRefObject } from 'react';
 import type { FileNode } from '../types/editor';
 import { DEFAULT_CLEAN_CACHE_MAX_LENGTH, writeDocCache } from '../utils/docCache';
+import { normalizeDocumentContent } from '../utils/markdownGrammar';
 import {
   computeTreeSignature,
   shouldRefreshTreeOnFileUpdated,
@@ -102,7 +103,8 @@ export function useWorkspaceLiveSync({
 
       sseConnectedRef.current = true;
       const updatedPath = event.path;
-      const updatedContent = event.content;
+      const updatedContent =
+        typeof event.content === 'string' ? normalizeDocumentContent(event.content) : undefined;
       const updatedMtime = event.mtimeMs || Date.now();
 
       const targetTab = tabsRef.current.find((t) => t.path === updatedPath);
