@@ -1132,7 +1132,11 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
 
         // Pause persistence effects until the new workspace is hydrated
         hydratedWorkspaceIdRef.current = '';
+        const prevProvider = workspaceProviderRef.current;
         workspaceProviderRef.current = nextProvider;
+        if (prevProvider && prevProvider !== nextProvider) {
+          prevProvider.dispose?.();
+        }
         activeWorkspaceIdRef.current = nextWsId;
         saveActiveWorkspaceId(nextWsId);
 
@@ -1979,6 +1983,12 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     setGeminiMenuOpen,
     setSettingsMaximized,
   ]);
+
+  useEffect(() => {
+    return () => {
+      workspaceProviderRef.current?.dispose?.();
+    };
+  }, [workspaceProviderRef]);
 
   return {
     showToast,
