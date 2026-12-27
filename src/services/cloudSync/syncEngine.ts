@@ -20,11 +20,23 @@ export interface LocalFileDescriptor {
   size: number;
 }
 
+export interface LocalWriteResult {
+  mtimeMs: number;
+  skippedDirtyTab?: boolean;
+  localContent?: string;
+  localMtimeMs?: number;
+}
+
+export interface LocalDeleteResult {
+  deleted: boolean;
+  skippedDirtyTab?: boolean;
+}
+
 export interface LocalWorkspaceAdapter {
   listLocalFiles(): Promise<LocalFileDescriptor[]>;
   readLocalFile(path: string): Promise<{ content: string; mtimeMs: number }>;
-  writeLocalFile(path: string, content: string): Promise<{ mtimeMs: number }>;
-  deleteLocalFile(path: string): Promise<void>;
+  writeLocalFile(path: string, content: string): Promise<LocalWriteResult>;
+  deleteLocalFile(path: string): Promise<void | LocalDeleteResult>;
   getAllBaselines(): Promise<Record<string, SyncBaselineRecord>>;
   putBaseline(record: SyncBaselineRecord): Promise<void>;
   deleteBaseline(path: string): Promise<void>;
@@ -57,13 +69,27 @@ export async function computeContentHash(content: string): Promise<string> {
   return `${(h2 >>> 0).toString(16).padStart(8, '0')}${(h1 >>> 0).toString(16).padStart(8, '0')}`;
 }
 
-export function toVirtualPath(relPath: string): string {
-  const cleaned = relPath.replace(/^\/+|\/+$/g, '');
-  return `${WORKSPACE_HOME_PREFIX}/${cleaned}`;
+function normalizeRootPath(rootPath: string = WORKSPACE_HOME_PREFIX): string {
+  const cleaned = rootPath.replace(/\\/g, '/').replace(/\/+/g, '/').replace(/\/+$/, '');
+  if (!cleaned) return WORKSPACE_HOME_PREFIX;
+  return cleaned.startsWith('/') ? cleaned : `/${cleaned}`;
 }
 
-export function toRelativePath(virtualPath: string): string | null {
-  const prefix = `${WORKSPACE_HOME_PREFIX}/`;
+export function toVirtualPath(
+  relPath: string,
+  rootPath: string = WORKSPACE_HOME_PREFIX
+): string {
+  const normalizedRoot = normalizeRootPath(rootPath);
+  const cleaned = relPath.replace(/^\/+|\/+$/g, '');
+  return `${normalizedRoot}/${cleaned}`;
+}
+
+export function toRelativePath(
+  virtualPath: string,
+  rootPath: string = WORKSPACE_HOME_PREFIX
+): string | null {
+  const normalizedRoot = normalizeRootPath(rootPath);
+  const prefix = `${normalizedRoot}/`;
   if (!virtualPath.startsWith(prefix)) return null;
   const rel = virtualPath.slice(prefix.length).replace(/^\/+|\/+$/g, '');
   return rel || null;
@@ -147,6 +173,7 @@ export interface RunSyncOptions {
   config: CloudSyncConfig;
   provider: RemoteStorageProvider;
   local: LocalWorkspaceAdapter;
+  rootPath?: string;
 }
 
 /**
@@ -161,6 +188,7 @@ export async function runIncrementalSync({
   config,
   provider,
   local,
+  rootPath = WORKSPACE_HOME_PREFIX,
 }: RunSyncOptions): Promise<SyncRunSummary> {
   const uploaded: string[] = [];
   const downloaded: string[] = [];
@@ -200,7 +228,7 @@ export async function runIncrementalSync({
   // Mode: Pull remote and overwrite local workspace
   if (mode === 'pull-overwrite') {
     for (const [relPath, remoteEntry] of remoteMap.entries()) {
-      const vPath = toVirtualPath(relPath);
+      const vPath = toVirtualPath(relPath, rootPath);
       const remoteData = await provider.readFile(relPath);
       await local.writeLocalFile(vPath, remoteData.content);
       const hash = await computeContentHash(remoteData.content);
@@ -237,7 +265,7 @@ export async function runIncrementalSync({
 
   // Mode: Bidirectional 3-way incremental sync
   for (const relPath of allRelPaths) {
-    const vPath = toVirtualPath(relPath);
+    const vPath = toVirtualPath(relPath, rootPath);
     const localFile = localMap.get(relPath);
     const remoteFile = remoteMap.get(relPath);
     const baseline = baselines[vPath];
@@ -260,11 +288,15 @@ export async function runIncrementalSync({
       if (baseline) {
         // File was previously synced, now deleted remotely
         if (localHash === baseline.localContentHash) {
-          // Local unchanged -> propagate remote deletion
+          // Local unchanged -> propagate remote deletion (unless tab became dirty mid-sync)
           if (relPath !== GEMINI_HUB_REL_PATH) {
-            await local.deleteLocalFile(vPath);
-            await local.deleteBaseline(vPath);
-            deletedLocal.push(vPath);
+            const deleteRes = await local.deleteLocalFile(vPath);
+            if (deleteRes && deleteRes.skippedDirtyTab) {
+              skipped++;
+            } else {
+              await local.deleteBaseline(vPath);
+              deletedLocal.push(vPath);
+            }
           } else {
             skipped++;
           }
@@ -309,7 +341,51 @@ export async function runIncrementalSync({
         } else {
           // Remote changed while local deleted -> restore remote version to avoid data loss
           const remoteData = await provider.readFile(relPath);
-          await local.writeLocalFile(vPath, remoteData.content);
+          const writeRes = await local.writeLocalFile(vPath, remoteData.content);
+          if (writeRes.skippedDirtyTab) {
+            conflicts.push({
+              id: `${vPath}:${Date.now()}`,
+              path: vPath,
+              relPath,
+              localContent: writeRes.localContent ?? '',
+              remoteContent: remoteData.content,
+              localUpdatedAt: writeRes.localMtimeMs ?? Date.now(),
+              remoteUpdatedAt: remoteData.mtimeMs || remoteFile.mtimeMs,
+              baseVersion: baseline?.baseVersion,
+              remoteVersion: remoteData.version || remoteFile.version,
+              reason: '同步期间该文档在编辑器中存在未保存修改，已保留本地编辑',
+            });
+          } else {
+            const hash = await computeContentHash(remoteData.content);
+            await local.putBaseline({
+              path: vPath,
+              relPath,
+              baseVersion: remoteData.version || remoteFile.version,
+              localContentHash: hash,
+              lastSyncedAt: Date.now(),
+              remoteMtimeMs: remoteData.mtimeMs || remoteFile.mtimeMs,
+            });
+            downloaded.push(vPath);
+          }
+        }
+      } else {
+        // Brand new remote file -> download
+        const remoteData = await provider.readFile(relPath);
+        const writeRes = await local.writeLocalFile(vPath, remoteData.content);
+        if (writeRes.skippedDirtyTab) {
+          conflicts.push({
+            id: `${vPath}:${Date.now()}`,
+            path: vPath,
+            relPath,
+            localContent: writeRes.localContent ?? '',
+            remoteContent: remoteData.content,
+            localUpdatedAt: writeRes.localMtimeMs ?? Date.now(),
+            remoteUpdatedAt: remoteData.mtimeMs || remoteFile.mtimeMs,
+            baseVersion: undefined,
+            remoteVersion: remoteData.version || remoteFile.version,
+            reason: '同步期间该文档在编辑器中存在未保存修改，已保留本地编辑',
+          });
+        } else {
           const hash = await computeContentHash(remoteData.content);
           await local.putBaseline({
             path: vPath,
@@ -321,20 +397,6 @@ export async function runIncrementalSync({
           });
           downloaded.push(vPath);
         }
-      } else {
-        // Brand new remote file -> download
-        const remoteData = await provider.readFile(relPath);
-        await local.writeLocalFile(vPath, remoteData.content);
-        const hash = await computeContentHash(remoteData.content);
-        await local.putBaseline({
-          path: vPath,
-          relPath,
-          baseVersion: remoteData.version || remoteFile.version,
-          localContentHash: hash,
-          lastSyncedAt: Date.now(),
-          remoteMtimeMs: remoteData.mtimeMs || remoteFile.mtimeMs,
-        });
-        downloaded.push(vPath);
       }
       continue;
     }
@@ -397,7 +459,22 @@ export async function runIncrementalSync({
         const remoteData = await provider.readFile(relPath);
         const remoteHash = await computeContentHash(remoteData.content);
         if (remoteHash !== localHash) {
-          await local.writeLocalFile(vPath, remoteData.content);
+          const writeRes = await local.writeLocalFile(vPath, remoteData.content);
+          if (writeRes.skippedDirtyTab) {
+            conflicts.push({
+              id: `${vPath}:${Date.now()}`,
+              path: vPath,
+              relPath,
+              localContent: writeRes.localContent ?? localContent,
+              remoteContent: remoteData.content,
+              localUpdatedAt: writeRes.localMtimeMs ?? localMtimeMs,
+              remoteUpdatedAt: remoteData.mtimeMs || remoteFile.mtimeMs,
+              baseVersion: baseline?.baseVersion,
+              remoteVersion: remoteData.version || remoteFile.version,
+              reason: '同步期间该文档在编辑器中存在未保存修改，已保留本地编辑',
+            });
+            continue;
+          }
           downloaded.push(vPath);
         } else {
           skipped++;
@@ -446,7 +523,22 @@ export async function runIncrementalSync({
         });
         uploaded.push(vPath);
       } else if (config.conflictPolicy === 'remote') {
-        await local.writeLocalFile(vPath, remoteData.content);
+        const writeRes = await local.writeLocalFile(vPath, remoteData.content);
+        if (writeRes.skippedDirtyTab) {
+          conflicts.push({
+            id: `${vPath}:${Date.now()}`,
+            path: vPath,
+            relPath,
+            localContent: writeRes.localContent ?? localContent,
+            remoteContent: remoteData.content,
+            localUpdatedAt: writeRes.localMtimeMs ?? localMtimeMs,
+            remoteUpdatedAt: remoteData.mtimeMs || remoteFile.mtimeMs,
+            baseVersion: baseline?.baseVersion,
+            remoteVersion: remoteData.version || remoteFile.version,
+            reason: '同步期间该文档在编辑器中存在未保存修改，已保留本地编辑',
+          });
+          continue;
+        }
         await local.putBaseline({
           path: vPath,
           relPath,
@@ -458,7 +550,7 @@ export async function runIncrementalSync({
         downloaded.push(vPath);
       } else if (config.conflictPolicy === 'copy') {
         const copyRelPath = buildConflictCopyRelPath(relPath);
-        const copyVPath = toVirtualPath(copyRelPath);
+        const copyVPath = toVirtualPath(copyRelPath, rootPath);
         await local.writeLocalFile(copyVPath, remoteData.content);
         const copyWrite = await provider.writeFile(copyRelPath, remoteData.content);
         await local.putBaseline({
@@ -518,11 +610,13 @@ export async function resolveSyncConflictItem({
   resolution,
   provider,
   local,
+  rootPath = WORKSPACE_HOME_PREFIX,
 }: {
   conflict: SyncConflictItem;
   resolution: SyncConflictResolution;
   provider: RemoteStorageProvider;
   local: LocalWorkspaceAdapter;
+  rootPath?: string;
 }): Promise<{ affectedPaths: string[]; copyPath?: string }> {
   if (resolution === 'keep-local') {
     const writeRes = await provider.writeFile(conflict.relPath, conflict.localContent, {
@@ -556,7 +650,7 @@ export async function resolveSyncConflictItem({
 
   // 'save-copy': save remote version as conflict copy, push local version as primary
   const copyRelPath = buildConflictCopyRelPath(conflict.relPath);
-  const copyVPath = toVirtualPath(copyRelPath);
+  const copyVPath = toVirtualPath(copyRelPath, rootPath);
   await local.writeLocalFile(copyVPath, conflict.remoteContent);
   const copyWrite = await provider.writeFile(copyRelPath, conflict.remoteContent);
   const remoteHash = await computeContentHash(conflict.remoteContent);

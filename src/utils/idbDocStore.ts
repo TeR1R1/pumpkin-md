@@ -295,60 +295,157 @@ export async function migrateIdbDocCachePrefix(
 
 // ============================================================================
 // Sync Baselines (ETag / SHA + localContentHash per file)
+// Scoped by workspaceId so server / local-fs / local-idb workspaces stay isolated
 // ============================================================================
 
-export async function getAllSyncBaselines(): Promise<Record<string, SyncBaselineRecord>> {
+async function clearScopedStoreRecords(storeName: string, workspaceId?: string): Promise<void> {
+  const db = await openWorkspaceDb();
+  if (!db) return;
+  const isDefault = !workspaceId || workspaceId === DEFAULT_SERVER_WORKSPACE_ID;
+  const prefix = isDefault ? '' : `ws::${workspaceId}::`;
+
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(storeName, 'readwrite');
+      const store = tx.objectStore(storeName);
+      const cursorReq = isDefault
+        ? store.openKeyCursor()
+        : store.openKeyCursor(IDBKeyRange.bound(prefix, `${prefix}\uffff`));
+      cursorReq.onsuccess = () => {
+        const cursor = cursorReq.result;
+        if (!cursor) return;
+        const key = cursor.primaryKey;
+        if (typeof key === 'string') {
+          if (isDefault ? !key.startsWith('ws::') : key.startsWith(prefix)) {
+            store.delete(key);
+          }
+        }
+        cursor.continue();
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    } catch (err) {
+      console.warn('[idbDocStore] 清理工作区 IndexedDB 记录失败:', {
+        storeName,
+        workspaceId,
+        error: err,
+      });
+      resolve();
+    }
+  });
+}
+
+export async function getAllSyncBaselines(
+  workspaceId?: string
+): Promise<Record<string, SyncBaselineRecord>> {
+  const map: Record<string, SyncBaselineRecord> = {};
+  if (!workspaceId || workspaceId === DEFAULT_SERVER_WORKSPACE_ID) {
+    const list = await runStoreRequest<SyncBaselineRecord[]>(
+      STORE_SYNC_BASELINES,
+      'readonly',
+      (store) => store.getAll()
+    );
+    if (Array.isArray(list)) {
+      for (const item of list) {
+        if (item && typeof item.path === 'string' && !item.path.startsWith('ws::')) {
+          map[item.path] = item;
+        }
+      }
+    }
+    return map;
+  }
+
+  const prefix = `ws::${workspaceId}::`;
+  const range = IDBKeyRange.bound(prefix, `${prefix}\uffff`);
   const list = await runStoreRequest<SyncBaselineRecord[]>(
     STORE_SYNC_BASELINES,
     'readonly',
-    (store) => store.getAll()
+    (store) => store.getAll(range)
   );
-  const map: Record<string, SyncBaselineRecord> = {};
   if (Array.isArray(list)) {
     for (const item of list) {
-      if (item && typeof item.path === 'string') {
-        map[item.path] = item;
+      if (item && typeof item.path === 'string' && item.path.startsWith(prefix)) {
+        const rawPath = item.path.slice(prefix.length);
+        map[rawPath] = {
+          ...item,
+          path: rawPath,
+        };
       }
     }
   }
   return map;
 }
 
-export async function putSyncBaseline(record: SyncBaselineRecord): Promise<void> {
-  await runStoreRequest(STORE_SYNC_BASELINES, 'readwrite', (store) => store.put(record));
+export async function putSyncBaseline(
+  record: SyncBaselineRecord,
+  workspaceId?: string
+): Promise<void> {
+  const scopedRecord: SyncBaselineRecord = {
+    ...record,
+    path: getIdbDocCacheKey(record.path, workspaceId),
+  };
+  await runStoreRequest(STORE_SYNC_BASELINES, 'readwrite', (store) => store.put(scopedRecord));
 }
 
-export async function deleteSyncBaseline(path: string): Promise<void> {
-  await runStoreRequest(STORE_SYNC_BASELINES, 'readwrite', (store) => store.delete(path));
+export async function deleteSyncBaseline(path: string, workspaceId?: string): Promise<void> {
+  const scopedKey = getIdbDocCacheKey(path, workspaceId);
+  await runStoreRequest(STORE_SYNC_BASELINES, 'readwrite', (store) => store.delete(scopedKey));
 }
 
-export async function clearAllSyncBaselines(): Promise<void> {
-  await runStoreRequest(STORE_SYNC_BASELINES, 'readwrite', (store) => store.clear());
+export async function clearAllSyncBaselines(workspaceId?: string): Promise<void> {
+  await clearScopedStoreRecords(STORE_SYNC_BASELINES, workspaceId);
 }
 
 // ============================================================================
-// Pending Offline Sync Queue
+// Pending Offline Sync Queue (isolated by workspaceId)
 // ============================================================================
 
-export async function getAllPendingOps(): Promise<PendingSyncOpRecord[]> {
+export async function getAllPendingOps(workspaceId?: string): Promise<PendingSyncOpRecord[]> {
+  if (!workspaceId || workspaceId === DEFAULT_SERVER_WORKSPACE_ID) {
+    const list = await runStoreRequest<PendingSyncOpRecord[]>(
+      STORE_PENDING_OPS,
+      'readonly',
+      (store) => store.getAll()
+    );
+    const all = Array.isArray(list) ? list : [];
+    return all.filter((item) => item && typeof item.path === 'string' && !item.path.startsWith('ws::'));
+  }
+
+  const prefix = `ws::${workspaceId}::`;
+  const range = IDBKeyRange.bound(prefix, `${prefix}\uffff`);
   const list = await runStoreRequest<PendingSyncOpRecord[]>(
     STORE_PENDING_OPS,
     'readonly',
-    (store) => store.getAll()
+    (store) => store.getAll(range)
   );
-  return Array.isArray(list) ? list : [];
+  const scoped = Array.isArray(list) ? list : [];
+  return scoped
+    .filter((item) => item && typeof item.path === 'string' && item.path.startsWith(prefix))
+    .map((item) => ({
+      ...item,
+      path: item.path.slice(prefix.length),
+    }));
 }
 
-export async function putPendingOp(record: PendingSyncOpRecord): Promise<void> {
-  await runStoreRequest(STORE_PENDING_OPS, 'readwrite', (store) => store.put(record));
+export async function putPendingOp(
+  record: PendingSyncOpRecord,
+  workspaceId?: string
+): Promise<void> {
+  const scopedRecord: PendingSyncOpRecord = {
+    ...record,
+    path: getIdbDocCacheKey(record.path, workspaceId),
+  };
+  await runStoreRequest(STORE_PENDING_OPS, 'readwrite', (store) => store.put(scopedRecord));
 }
 
-export async function deletePendingOp(path: string): Promise<void> {
-  await runStoreRequest(STORE_PENDING_OPS, 'readwrite', (store) => store.delete(path));
+export async function deletePendingOp(path: string, workspaceId?: string): Promise<void> {
+  const scopedKey = getIdbDocCacheKey(path, workspaceId);
+  await runStoreRequest(STORE_PENDING_OPS, 'readwrite', (store) => store.delete(scopedKey));
 }
 
-export async function clearAllPendingOps(): Promise<void> {
-  await runStoreRequest(STORE_PENDING_OPS, 'readwrite', (store) => store.clear());
+export async function clearAllPendingOps(workspaceId?: string): Promise<void> {
+  await clearScopedStoreRecords(STORE_PENDING_OPS, workspaceId);
 }
 
 // ============================================================================

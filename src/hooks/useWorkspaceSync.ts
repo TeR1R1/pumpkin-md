@@ -1966,6 +1966,9 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     tabsRef,
     showToast,
     flushDirtyDocs,
+    workspaceProviderRef,
+    activeWorkspaceIdRef,
+    activeWorkspaceId: activeWorkspace.id,
   });
   cloudSyncRecordRef.current = cloudSync.recordLocalChange;
 
