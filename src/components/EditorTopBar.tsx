@@ -19,7 +19,7 @@ import {
 
 import type { TopBarSlice } from '../hooks/useAppSlices';
 import { WorkspaceKindIcon } from './WorkspaceSwitcher';
-import { SmoothPresence, SmoothSwap, StableLabelSlot } from './MotionPrimitives';
+import { SmoothHorizontalCollapse, SmoothPresence, SmoothSwap, StableLabelSlot } from './MotionPrimitives';
 import { Z_CLASS, Z_INDEX } from '../constants/zIndex';
 export const EditorTopBar = React.memo(function EditorTopBar({
   slice,
@@ -83,6 +83,10 @@ export const EditorTopBar = React.memo(function EditorTopBar({
   const showCloudSyncControl = topBarShowCloudSync || isCloudSyncActionable;
   const showSplitControl = topBarShowSplitToggle || expSplitView;
   const showFocusControl = topBarShowFocusToggle || focusMode;
+  const isSettingsExpanded = controlCenterOpen || settingsMaximized;
+  const idleIconClass = darkMode
+    ? 'text-[#C4C7C5] hover:text-[#E3E3E3] hover:bg-white/[0.06]'
+    : 'text-[#444746] hover:text-[#1F1F1F] hover:bg-black/[0.05]';
 
   return (
       <header
@@ -250,9 +254,7 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                 ? darkMode
                   ? 'bg-[#A8C7FA]/18 text-[#A8C7FA]'
                   : 'bg-[#D3E3FD] text-[#0B57D0]'
-                : darkMode
-                ? 'text-[var(--text-muted)] hover:text-[#E3E3E3] hover:bg-white/[0.06]'
-                : 'text-[var(--text-muted)] hover:text-[#1F1F1F] hover:bg-black/[0.05]'
+                : idleIconClass
             }`}
           >
             <Search className="w-[15px] h-[15px] shrink-0" />
@@ -340,7 +342,13 @@ export const EditorTopBar = React.memo(function EditorTopBar({
             <motion.div
               layout="position"
               transition={uiSpring}
-              className="inline-flex items-center h-8 rounded-full"
+              className={`inline-flex items-center h-8 rounded-full overflow-hidden transition-colors duration-150 ${
+                isGeminiHubMode
+                  ? ''
+                  : darkMode
+                  ? 'ring-1 ring-inset ring-white/[0.1] bg-transparent'
+                  : 'ring-1 ring-inset ring-black/[0.1] bg-transparent'
+              }`}
             >
               <motion.button
                 whileTap={{ scale: 0.97 }}
@@ -365,8 +373,8 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                   isGeminiHubMode
                     ? 'bg-[var(--accent-primary)] text-[var(--accent-on-primary)]'
                     : darkMode
-                    ? 'bg-[#1E1F20] hover:bg-[#282A2C] text-[#A8C7FA]'
-                    : 'bg-[#E8F0FE] hover:bg-[#D3E3FD] text-[#0B57D0]'
+                    ? 'bg-transparent hover:bg-white/[0.06] text-[#A8C7FA]'
+                    : 'bg-transparent hover:bg-black/[0.05] text-[#0B57D0]'
                 }`}
               >
                 <Sparkles className="w-3.5 h-3.5 shrink-0" />
@@ -408,8 +416,8 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                       ? 'bg-[#98BCF6] text-[#062E6F] hover:bg-[#BBD4FB]'
                       : 'bg-[#0947AD] text-white hover:bg-[#0B57D0]'
                     : darkMode
-                    ? 'bg-[#252628] hover:bg-[#2E3033] text-[#A8C7FA]'
-                    : 'bg-[#DCE8FC] hover:bg-[#D3E3FD] text-[#0B57D0]'
+                    ? 'bg-transparent border-l border-white/[0.08] hover:bg-white/[0.06] text-[#A8C7FA]'
+                    : 'bg-transparent border-l border-black/[0.08] hover:bg-black/[0.05] text-[#0B57D0]'
                 }`}
               >
                 <motion.span
@@ -423,7 +431,7 @@ export const EditorTopBar = React.memo(function EditorTopBar({
             </motion.div>
           )}
 
-          {/* Cloud Sync Quick Entry & Live Status (default visible, configurable in Settings) */}
+          {/* Cloud Sync Quick Entry & Live Status (icon-only at rest, expands short label on actionable states) */}
           <AnimatePresence mode="popLayout">
             {showCloudSyncControl && (
               <motion.button
@@ -433,8 +441,8 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                 initial={{ opacity: 0, scale: 0.9, x: 6 }}
                 animate={{ opacity: 1, scale: 1, x: 0 }}
                 exit={{ opacity: 0, scale: 0.9, x: 6 }}
-                whileHover={{ scale: 1.02 }}
-                whileTap={{ scale: 0.96 }}
+                whileHover={{ scale: isCloudSyncActionable ? 1.02 : 1.08 }}
+                whileTap={{ scale: isCloudSyncActionable ? 0.96 : 0.92 }}
                 transition={uiSpring}
                 onClick={() => {
                   if (!cloudSync.isConfigured) {
@@ -447,6 +455,19 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                   }
                   void cloudSync.syncNow(false);
                 }}
+                aria-label={
+                  !cloudSync.isConfigured
+                    ? '云端同步'
+                    : cloudSync.status === 'syncing'
+                    ? '云端同步中'
+                    : cloudSync.status === 'conflict'
+                    ? `云端同步冲突 (${cloudSync.conflicts.length})`
+                    : cloudSync.status === 'offline-pending'
+                    ? `待同步 (${cloudSync.pendingCount})`
+                    : cloudSync.status === 'error'
+                    ? '云端同步异常'
+                    : '云端已同步'
+                }
                 title={
                   !cloudSync.isConfigured
                     ? '配置 WebDAV / GitHub 云端同步'
@@ -460,7 +481,9 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                     ? '正在执行云端增量同步'
                     : '点击立即执行云端增量同步'
                 }
-                className={`inline-flex items-center justify-center gap-1.5 h-8 min-w-[92px] px-3 rounded-full text-xs font-medium leading-none transition-colors duration-150 whitespace-nowrap cursor-pointer shrink-0 tabular-nums ${
+                className={`inline-flex items-center justify-center rounded-full text-xs font-medium leading-none transition-colors duration-150 whitespace-nowrap cursor-pointer shrink-0 tabular-nums ${
+                  isCloudSyncActionable ? 'h-8 px-3' : 'h-8 w-8'
+                } ${
                   cloudSync.status === 'syncing'
                     ? darkMode
                       ? 'bg-[#A8C7FA]/20 text-[#A8C7FA]'
@@ -481,40 +504,38 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                     ? darkMode
                       ? 'bg-[#F28B82]/18 text-[#F28B82] hover:bg-[#F28B82]/28'
                       : 'bg-red-100 text-red-700 hover:bg-red-200'
-                    : darkMode
-                    ? 'text-[#C4C7C5] hover:text-[#E3E3E3] hover:bg-white/[0.06]'
-                    : 'text-[#444746] hover:text-[#1F1F1F] hover:bg-black/[0.05]'
+                    : idleIconClass
                 }`}
               >
                 <SmoothSwap swapKey={cloudSync.status} className="inline-flex items-center">
                   {cloudSync.status === 'syncing' ? (
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+                    <RefreshCw className="w-[15px] h-[15px] animate-spin shrink-0" />
                   ) : cloudSync.status === 'conflict' ? (
-                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                    <AlertTriangle className="w-[15px] h-[15px] shrink-0" />
                   ) : cloudSync.status === 'error' ? (
-                    <CloudOff className="w-3.5 h-3.5 shrink-0" />
+                    <CloudOff className="w-[15px] h-[15px] shrink-0" />
                   ) : (
-                    <Cloud className="w-3.5 h-3.5 shrink-0" />
+                    <Cloud className="w-[15px] h-[15px] shrink-0" />
                   )}
                 </SmoothSwap>
-                <StableLabelSlot
-                  activeKey={`${cloudSync.status}-${cloudSync.conflicts.length}-${cloudSync.pendingCount}`}
-                  label={
-                    cloudSync.status === 'syncing'
-                      ? '同步中'
-                      : cloudSync.status === 'conflict'
-                      ? `冲突 (${cloudSync.conflicts.length})`
-                      : cloudSync.status === 'offline-pending'
-                      ? `待同步 (${cloudSync.pendingCount})`
-                      : cloudSync.status === 'synced'
-                      ? '已同步'
-                      : cloudSync.status === 'error'
-                      ? '同步异常'
-                      : '云同步'
-                  }
-                  reserveLabels={['云同步', '同步中', '已同步', '同步异常', '待同步 (99)', '冲突 (99)']}
-                  className="tabular-nums"
-                />
+                <SmoothHorizontalCollapse as="span" open={isCloudSyncActionable}>
+                  <span className="pl-1.5 inline-flex items-center">
+                    <StableLabelSlot
+                      activeKey={`${cloudSync.status}-${cloudSync.conflicts.length}-${cloudSync.pendingCount}`}
+                      label={
+                        cloudSync.status === 'syncing'
+                          ? '同步中'
+                          : cloudSync.status === 'conflict'
+                          ? `冲突 (${cloudSync.conflicts.length})`
+                          : cloudSync.status === 'offline-pending'
+                          ? `待同步 (${cloudSync.pendingCount})`
+                          : '同步异常'
+                      }
+                      reserveLabels={['同步中', '同步异常', '待同步 (99)', '冲突 (99)']}
+                      className="tabular-nums"
+                    />
+                  </span>
+                </SmoothHorizontalCollapse>
               </motion.button>
             )}
           </AnimatePresence>
@@ -555,9 +576,7 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                     ? darkMode
                       ? 'bg-[#A8C7FA]/15 text-[#A8C7FA]'
                       : 'bg-[#D3E3FD] text-[#0B57D0]'
-                    : darkMode
-                    ? 'text-[#C4C7C5] hover:text-[#E3E3E3] hover:bg-white/[0.06]'
-                    : 'text-[#444746] hover:text-[#1F1F1F] hover:bg-black/[0.05]'
+                    : idleIconClass
                 }`}
               >
                 <Columns2 className="w-[16px] h-[16px]" />
@@ -590,9 +609,7 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                     ? darkMode
                       ? 'bg-[#A8C7FA] text-[#062E6F]'
                       : 'bg-[#0B57D0] text-white'
-                    : darkMode
-                    ? 'text-[#C4C7C5] hover:text-[#E3E3E3] hover:bg-white/[0.06]'
-                    : 'text-[#444746] hover:text-[#1F1F1F] hover:bg-black/[0.05]'
+                    : idleIconClass
                 }`}
               >
                 <Focus className="w-[16px] h-[16px]" />
@@ -617,19 +634,19 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                 return next;
               });
             }}
+            data-testid="topbar-readable-md-toggle"
+            aria-label={readableMdMode ? '退出 MD 深度易读排版模式' : '切换 MD 深度易读排版模式'}
             title={
               readableMdMode
                 ? '当前：MD 深度易读排版模式（点击返回源码同步编辑）'
                 : '切换 MD 深度易读排版模式（放大标题 / 渲染图表与表格）'
             }
-            className={`relative inline-flex items-center justify-center h-8 w-8 bg-transparent cursor-pointer select-none transition-colors duration-150 ${
+            className={`relative inline-flex items-center justify-center h-8 w-8 rounded-full cursor-pointer select-none transition-colors duration-150 ${
               readableMdMode
                 ? darkMode
-                  ? 'text-[#A8C7FA]'
-                  : 'text-[#0B57D0]'
-                : darkMode
-                ? 'text-[var(--text-muted)] hover:text-[#E3E3E3]'
-                : 'text-[var(--text-muted)] hover:text-[#1F1F1F]'
+                  ? 'text-[#A8C7FA] hover:bg-white/[0.06]'
+                  : 'text-[#0B57D0] hover:bg-black/[0.05]'
+                : idleIconClass
             }`}
           >
             <motion.svg
@@ -695,12 +712,14 @@ export const EditorTopBar = React.memo(function EditorTopBar({
           </motion.button>
 
           {/* Two-Stage Settings Button:
-              1. Idle -> Click opens Quick Settings Popover, button morphs into "最大化"
+              1. Idle -> Pure h-8 w-8 icon button; Click opens Quick Settings Popover, button expands into "最大化"
               2. Quick Settings Open -> Click expands Full-Canvas Maximized Settings View, button morphs into "返回"
-              3. Maximized Settings Active -> Click returns to normal Document Editor & restores "设置" icon */}
+              3. Maximized Settings Active -> Click returns to normal Document Editor & collapses back to pure icon */}
           <motion.button
+            layout="position"
             data-testid="topbar-settings-button"
-            whileTap={{ scale: 0.96 }}
+            whileHover={{ scale: isSettingsExpanded ? 1.02 : 1.08 }}
+            whileTap={{ scale: isSettingsExpanded ? 0.96 : 0.92 }}
             transition={uiSpring}
             onClick={() => {
               setGeminiMenuOpen(false);
@@ -715,6 +734,13 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                 setControlCenterOpen(true);
               }
             }}
+            aria-label={
+              settingsMaximized
+                ? '返回编辑'
+                : controlCenterOpen
+                ? '最大化设置'
+                : '快捷设置'
+            }
             title={
               settingsMaximized
                 ? '返回编辑'
@@ -722,7 +748,9 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                 ? '再次点击最大化设置'
                 : '快捷设置（再次点击最大化）'
             }
-            className={`inline-flex items-center justify-center w-[86px] h-8 px-3 rounded-full text-xs font-medium leading-none transition-colors duration-150 whitespace-nowrap cursor-pointer box-border overflow-hidden shrink-0 ${
+            className={`inline-flex items-center justify-center rounded-full text-xs font-medium leading-none transition-colors duration-150 whitespace-nowrap cursor-pointer box-border overflow-hidden shrink-0 ${
+              isSettingsExpanded ? 'h-8 px-3' : 'h-8 w-8'
+            } ${
               settingsMaximized
                 ? darkMode
                   ? 'bg-[#A8C7FA] text-[#062E6F]'
@@ -731,50 +759,28 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                 ? darkMode
                   ? 'bg-[#A8C7FA]/20 text-[#A8C7FA]'
                   : 'bg-[#D3E3FD] text-[#0B57D0]'
-                : darkMode
-                ? 'bg-[#1E1F20] hover:bg-[#282A2C] text-[#C4C7C5] hover:text-[#E3E3E3]'
-                : 'bg-black/[0.05] hover:bg-black/[0.09] text-[#444746]'
+                : idleIconClass
             }`}
           >
-            <AnimatePresence mode="popLayout" initial={false}>
+            <SmoothSwap
+              swapKey={controlCenterOpen && !settingsMaximized ? 'maximize' : 'settings'}
+              className="inline-flex items-center"
+            >
               {controlCenterOpen && !settingsMaximized ? (
-                <motion.span
-                  key="btn-maximize-settings"
-                  initial={{ opacity: 0, y: 6, filter: 'blur(2px)' }}
-                  animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-                  exit={{ opacity: 0, y: -6, filter: 'blur(2px)' }}
-                  transition={uiSpring}
-                  className="inline-flex items-center gap-1.5"
-                >
-                  <Maximize2 className="w-3.5 h-3.5 shrink-0" />
-                  <span>最大化</span>
-                </motion.span>
-              ) : settingsMaximized ? (
-                <motion.span
-                  key="btn-active-settings"
-                  initial={{ opacity: 0, y: 6, filter: 'blur(2px)' }}
-                  animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-                  exit={{ opacity: 0, y: -6, filter: 'blur(2px)' }}
-                  transition={uiSpring}
-                  className="inline-flex items-center gap-1.5"
-                >
-                  <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
-                  <span>返回</span>
-                </motion.span>
+                <Maximize2 className="w-[15px] h-[15px] shrink-0" />
               ) : (
-                <motion.span
-                  key="btn-normal-settings"
-                  initial={{ opacity: 0, y: 6, filter: 'blur(2px)' }}
-                  animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-                  exit={{ opacity: 0, y: -6, filter: 'blur(2px)' }}
-                  transition={uiSpring}
-                  className="inline-flex items-center gap-1.5"
-                >
-                  <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
-                  <span>设置</span>
-                </motion.span>
+                <SlidersHorizontal className="w-[15px] h-[15px] shrink-0" />
               )}
-            </AnimatePresence>
+            </SmoothSwap>
+            <SmoothHorizontalCollapse as="span" open={isSettingsExpanded}>
+              <span className="pl-1.5 inline-flex items-center">
+                <StableLabelSlot
+                  activeKey={settingsMaximized ? 'return' : 'maximize'}
+                  label={settingsMaximized ? '返回' : '最大化'}
+                  reserveLabels={['最大化', '返回']}
+                />
+              </span>
+            </SmoothHorizontalCollapse>
           </motion.button>
         </motion.div>
       </header>

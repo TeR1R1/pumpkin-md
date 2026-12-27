@@ -441,13 +441,19 @@ export default function App() {
             exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -16 }}
             transition={reducedMotion ? INSTANT_TRANSITION : uiSpring}
             onMouseLeave={() => setFocusTopBarRevealed(false)}
-            className={`fixed top-0 inset-x-0 ${Z_CLASS.topBar} border-b shadow-lg ${
-              darkMode
-                ? 'bg-[#131314] border-white/[0.08]'
-                : 'bg-[#F8FAFD] border-black/[0.08]'
+            className={`fixed top-0 inset-x-0 ${Z_CLASS.topBar} backdrop-blur-md ${
+              darkMode ? 'bg-[#131314]/95' : 'bg-[#F8FAFD]/95'
             }`}
           >
             <EditorTopBar slice={topBarSlice} />
+            <div
+              aria-hidden="true"
+              className={`pointer-events-none absolute inset-x-0 top-full h-5 bg-gradient-to-b ${
+                darkMode
+                  ? 'from-[#131314]/80 to-transparent'
+                  : 'from-[#F8FAFD]/80 to-transparent'
+              }`}
+            />
           </motion.div>
         )}
       </AnimatePresence>

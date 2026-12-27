@@ -166,4 +166,121 @@ describe('UI visibility, zero idle dimming, and configurable workspace invariant
     assert.match(paletteSrc, /id:\s*'toggle-focus-mode'/);
     assert.match(paletteSrc, /id:\s*'cloud-sync-action'/);
   });
+
+  it('iconizes idle settings and cloud sync buttons and unifies right-side topbar icon luminance', () => {
+    const topBarSrc = readSrc('src/components/EditorTopBar.tsx');
+
+    // Unified idle icon color tokens (dark + light symmetric, rounded-full)
+    assert.match(
+      topBarSrc,
+      /text-\[#C4C7C5\] hover:text-\[#E3E3E3\] hover:bg-white\/\[0\.06\]/,
+      'EditorTopBar should define unified dark idle icon color and hover background'
+    );
+    assert.match(
+      topBarSrc,
+      /text-\[#444746\] hover:text-\[#1F1F1F\] hover:bg-black\/\[0\.05\]/,
+      'EditorTopBar should define unified light idle icon color and hover background'
+    );
+
+    // Search, Cloud Sync idle, Split, Focus, M button, and Settings idle all share idleIconClass & rounded-full
+    for (const testId of [
+      'topbar-search-toggle',
+      'topbar-cloud-sync-toggle',
+      'topbar-split-toggle',
+      'topbar-focus-toggle',
+      'topbar-readable-md-toggle',
+      'topbar-settings-button',
+    ]) {
+      const idx = topBarSrc.indexOf(`data-testid="${testId}"`);
+      assert.ok(idx !== -1, `Could not locate ${testId} in EditorTopBar.tsx`);
+      const endIdx = topBarSrc.indexOf('</motion.button>', idx);
+      assert.ok(endIdx !== -1, `Could not locate closing tag for ${testId}`);
+      const snippet = topBarSrc.slice(idx, endIdx);
+      assert.match(snippet, /rounded-full/, `${testId} must use rounded-full`);
+      assert.match(snippet, /:\s*idleIconClass/, `${testId} must use unified idleIconClass at rest`);
+    }
+
+    // Idle settings & cloud sync no longer occupy fixed wide text pills at rest
+    assert.doesNotMatch(
+      topBarSrc,
+      /\bw-\[86px\]\b/,
+      'Settings button should not hardcode w-[86px] idle text pill'
+    );
+    assert.doesNotMatch(
+      topBarSrc,
+      /\bmin-w-\[92px\]\b/,
+      'Cloud sync button should not hardcode min-w-[92px] idle text pill'
+    );
+    assert.match(
+      topBarSrc,
+      /isCloudSyncActionable \? 'h-8 px-3' : 'h-8 w-8'/,
+      'Cloud sync button should collapse to h-8 w-8 at rest and expand on actionable states'
+    );
+    assert.match(
+      topBarSrc,
+      /isSettingsExpanded \? 'h-8 px-3' : 'h-8 w-8'/,
+      'Settings button should collapse to h-8 w-8 at rest and expand when settings popover or full view is open'
+    );
+    assert.match(
+      topBarSrc,
+      /<SmoothHorizontalCollapse as="span" open=\{isCloudSyncActionable\}>/,
+      'Cloud sync label should expand smoothly only in actionable states'
+    );
+    assert.match(
+      topBarSrc,
+      /<SmoothHorizontalCollapse as="span" open=\{isSettingsExpanded\}>/,
+      'Settings button label should expand smoothly only when active'
+    );
+
+    // Gemini split pill avoids harsh two-tone inactive split fills
+    assert.doesNotMatch(
+      topBarSrc,
+      /bg-\[#252628\]|bg-\[#DCE8FC\]/,
+      'Inactive Gemini split pill should not use mismatched two-tone background fills'
+    );
+  });
+
+  it('renders focus-floating-topbar without hard border-b or heavy shadow-lg', () => {
+    const appSrc = readSrc('src/App.tsx');
+    const focusMatch = appSrc.match(
+      /data-testid="focus-floating-topbar"[\s\S]*?<EditorTopBar slice=\{topBarSlice\} \/>/
+    );
+    assert.ok(focusMatch, 'Could not locate focus-floating-topbar in src/App.tsx');
+    const focusBlock = focusMatch[0];
+
+    assert.doesNotMatch(
+      focusBlock,
+      /\bborder-b\b/,
+      'focus-floating-topbar must not render a hard border-b divider'
+    );
+    assert.doesNotMatch(
+      focusBlock,
+      /\bshadow-lg\b/,
+      'focus-floating-topbar must not render a heavy shadow-lg'
+    );
+    assert.match(focusBlock, /bg-\[#131314\]\/95/);
+    assert.match(focusBlock, /bg-\[#F8FAFD\]\/95/);
+    assert.match(focusBlock, /backdrop-blur-md/);
+  });
+
+  it('renders StatusBarMetadata with same-canvas matte capsule and compact gap-free spacing', () => {
+    const statusSrc = readSrc('src/components/OutlineAndStatusBar.tsx');
+    const statusMatch = statusSrc.match(
+      /export const StatusBarMetadata =[\s\S]*?(?=export const FloatingToast)/
+    );
+    assert.ok(statusMatch, 'Could not locate StatusBarMetadata component');
+    const body = statusMatch[0];
+
+    // Same-canvas light matte capsule for split-view / long-doc readability
+    assert.match(body, /bg-\[#131314\]\/90 border border-white\/\[0\.06\]/);
+    assert.match(body, /bg-\[#F8FAFD\]\/90 border border-black\/\[0\.06\]/);
+    assert.match(body, /backdrop-blur-md rounded-full px-3 py-1/);
+
+    // No large fixed min-w gaps before separator dots, while preserving tabular-nums
+    assert.doesNotMatch(body, /min-w-\[56px\]/);
+    assert.doesNotMatch(body, /min-w-\[54px\]/);
+    assert.doesNotMatch(body, /min-w-\[30px\]/);
+    assert.doesNotMatch(body, /min-w-\[48px\]/);
+    assert.match(body, /font-editorial-mono tabular-nums/);
+  });
 });

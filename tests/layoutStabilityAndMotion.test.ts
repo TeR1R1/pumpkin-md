@@ -21,7 +21,7 @@ test('MotionPrimitives exports reusable reduced-motion-aware motion and zero-shi
   assert.match(src, /col-start-1 row-start-1 invisible pointer-events-none/);
 });
 
-test('Zero Layout Shift: EditorTopBar settings button has locked width and stable cloud sync pill', () => {
+test('Zero Layout Shift: EditorTopBar settings button and cloud sync pill expand smoothly with StableLabelSlot', () => {
   const src = readSource('src/components/EditorTopBar.tsx');
 
   assert.doesNotMatch(
@@ -30,14 +30,16 @@ test('Zero Layout Shift: EditorTopBar settings button has locked width and stabl
     'Settings button must NOT dynamically animate width between 72px and 86px'
   );
   assert.match(src, /data-testid="topbar-settings-button"/);
-  assert.match(src, /w-\[86px\]/);
-  assert.match(src, /min-w-\[92px\][\s\S]*tabular-nums/);
+  assert.match(src, /isSettingsExpanded \? 'h-8 px-3' : 'h-8 w-8'/);
+  assert.match(src, /reserveLabels=\{\['最大化', '返回'\]\}/);
+  assert.match(src, /isCloudSyncActionable \? 'h-8 px-3' : 'h-8 w-8'/);
+  assert.match(src, /tabular-nums/);
 });
 
 test('Zero Layout Shift: counters, timers, badges, and multi-line inputs reserve stable geometry', () => {
   const statusBar = readSource('src/components/OutlineAndStatusBar.tsx');
   assert.match(statusBar, /<StableLabelSlot[\s\S]*reserveLabels=\{\['保存中', '未保存'\]\}/);
-  assert.match(statusBar, /data-testid="status-word-count"[\s\S]*min-w-\[48px\][\s\S]*tabular-nums/);
+  assert.match(statusBar, /data-testid="status-word-count"[\s\S]*tabular-nums/);
 
   const findBar = readSource('src/components/FindReplaceBar.tsx');
   assert.match(findBar, /pl-3 pr-16 py-1\.5/);
@@ -247,17 +249,17 @@ test('Status Bar Horizontal Collapse, Reading Progress Bar, and Dynamic Badge Ge
   assert.match(statusBar, /<SmoothHorizontalCollapse\s+open=\{visibleWordCountItem\}>/);
   assert.match(statusBar, /<SmoothHorizontalCollapse\s+open=\{focusMode\}\s+data-testid="status-focus-exit">/);
 
-  // Cursor pos, reading time, and font size labels lock min-width & tabular-nums
-  assert.match(statusBar, /min-w-\[56px\][\s\S]*?tabular-nums[\s\S]*?行 \{cursorLine\}:\{cursorCol\}/);
-  assert.match(statusBar, /min-w-\[54px\][\s\S]*?tabular-nums[\s\S]*?约 \{readingTimeMinutes\} 分钟/);
-  assert.match(statusBar, /min-w-\[30px\][\s\S]*?tabular-nums[\s\S]*?\{fontSize\}px/);
+  // Cursor pos, reading time, and font size labels use compact tabular-nums without artificial min-w gaps
+  assert.match(statusBar, /tabular-nums[\s\S]*?行 \{cursorLine\}:\{cursorCol\}/);
+  assert.match(statusBar, /tabular-nums[\s\S]*?约 \{readingTimeMinutes\} 分钟/);
+  assert.match(statusBar, /tabular-nums[\s\S]*?\{fontSize\}px/);
 
   // TopBar selection lines pill, cloud sync pill StableLabelSlot, and stable tab dot/close button
   const topBar = readSource('src/components/EditorTopBar.tsx');
   assert.match(topBar, /data-testid="topbar-selection-lines"[\s\S]*?min-w-\[108px\][\s\S]*?tabular-nums/);
   assert.match(
     topBar,
-    /<StableLabelSlot[\s\S]*?reserveLabels=\{\['云同步', '同步中', '已同步', '同步异常', '待同步 \(99\)', '冲突 \(99\)'\]\}/
+    /<StableLabelSlot[\s\S]*?reserveLabels=\{\['同步中', '同步异常', '待同步 \(99\)', '冲突 \(99\)'\]\}/
   );
   assert.match(topBar, /w-1\.5 h-1\.5 shrink-0 rounded-full/);
   assert.match(topBar, /w-4 h-4 shrink-0 rounded-full/);
