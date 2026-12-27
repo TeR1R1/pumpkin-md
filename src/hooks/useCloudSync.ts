@@ -8,8 +8,14 @@ import {
   putPendingOp,
   putSyncBaseline,
 } from '../utils/idbDocStore';
-import { writeDocCache } from '../utils/docCache';
+import { removeDocCache, writeDocCache } from '../utils/docCache';
 import { safeGetJSON, safeSetJSON } from '../utils/safeStorage';
+import {
+  isSupportedTextFileName,
+  WorkspaceProvider,
+  WorkspaceProviderError,
+} from '../workspace/types';
+import type { FlushDirtyResult } from './useWorkspaceSync';
 import {
   clearCloudSecrets,
   CloudSyncConfig,
@@ -18,15 +24,20 @@ import {
   createRemoteStorageProvider,
   DEFAULT_CLOUD_SYNC_CONFIG,
   loadCloudSecrets,
+  LocalDeleteResult,
   LocalFileDescriptor,
   LocalWorkspaceAdapter,
+  LocalWriteResult,
+  RemoteStorageProvider,
   resolveSyncConflictItem,
   runIncrementalSync,
   saveCloudSecrets,
   SyncConflictItem,
   SyncConflictResolution,
+  SyncRunSummary,
   SyncStatus,
   toRelativePath,
+  WORKSPACE_HOME_PREFIX,
 } from '../services/cloudSync';
 
 const CLOUD_SYNC_CONFIG_KEY = 'teriri_cloud_sync_config_v1';
@@ -57,10 +68,17 @@ function saveStoredConfig(config: CloudSyncConfig): void {
   safeSetJSON(CLOUD_SYNC_CONFIG_KEY, config);
 }
 
-function collectHomeFiles(nodes: FileNode[], out: LocalFileDescriptor[] = []): LocalFileDescriptor[] {
+export function collectHomeFiles(
+  nodes: FileNode[],
+  rootPath: string = WORKSPACE_HOME_PREFIX,
+  out: LocalFileDescriptor[] = []
+): LocalFileDescriptor[] {
   for (const node of nodes) {
     if (node.type === 'file') {
-      const rel = toRelativePath(node.path);
+      if (!isSupportedTextFileName(node.name, node.size)) {
+        continue;
+      }
+      const rel = toRelativePath(node.path, rootPath);
       if (rel) {
         out.push({
           path: node.path,
@@ -70,10 +88,244 @@ function collectHomeFiles(nodes: FileNode[], out: LocalFileDescriptor[] = []): L
         });
       }
     } else if (node.children) {
-      collectHomeFiles(node.children, out);
+      collectHomeFiles(node.children, rootPath, out);
     }
   }
   return out;
+}
+
+export interface CreateWorkspaceLocalAdapterParams {
+  provider: WorkspaceProvider;
+  wsId: string;
+  allowOverwriteDirtyTabs: boolean;
+  tabsRef: React.MutableRefObject<OpenFileTab[]>;
+  activeWorkspaceIdRef: React.MutableRefObject<string>;
+  setTabs: React.Dispatch<React.SetStateAction<OpenFileTab[]>>;
+  showToast: (msg: string) => void;
+}
+
+export function createWorkspaceLocalAdapter({
+  provider,
+  wsId,
+  allowOverwriteDirtyTabs,
+  tabsRef,
+  activeWorkspaceIdRef,
+  setTabs,
+  showToast,
+}: CreateWorkspaceLocalAdapterParams): LocalWorkspaceAdapter {
+  const rootPath = provider.descriptor.rootPath;
+
+  const findDirtyOpenTab = (filePath: string): OpenFileTab | undefined => {
+    if (activeWorkspaceIdRef.current !== wsId) return undefined;
+    return tabsRef.current.find(
+      (t) => t.path === filePath && t.content !== t.savedContent
+    );
+  };
+
+  return {
+    async listLocalFiles(): Promise<LocalFileDescriptor[]> {
+      const { tree } = await provider.listTree();
+      return collectHomeFiles(tree || [], rootPath);
+    },
+    async readLocalFile(filePath: string) {
+      if (activeWorkspaceIdRef.current === wsId) {
+        const openTab = tabsRef.current.find((t) => t.path === filePath);
+        if (openTab) {
+          return { content: openTab.content, mtimeMs: openTab.mtimeMs || Date.now() };
+        }
+      }
+      const data = await provider.readFile(filePath);
+      return {
+        content: typeof data.content === 'string' ? data.content : '',
+        mtimeMs: typeof data.mtimeMs === 'number' ? data.mtimeMs : Date.now(),
+      };
+    },
+    async writeLocalFile(filePath: string, content: string): Promise<LocalWriteResult> {
+      if (!allowOverwriteDirtyTabs) {
+        const dirtyTab = findDirtyOpenTab(filePath);
+        if (dirtyTab) {
+          showToast(
+            `⚠️ 同步期间「${dirtyTab.name}」存在未保存编辑，已保留本地内容并转为冲突处理`
+          );
+          return {
+            mtimeMs: dirtyTab.mtimeMs || Date.now(),
+            skippedDirtyTab: true,
+            localContent: dirtyTab.content,
+            localMtimeMs: dirtyTab.mtimeMs || Date.now(),
+          };
+        }
+      }
+
+      const writeRes = await provider.writeFile(filePath, content);
+      const mtimeMs = typeof writeRes.mtimeMs === 'number' ? writeRes.mtimeMs : Date.now();
+
+      if (!allowOverwriteDirtyTabs) {
+        const dirtyTabAfterWrite = findDirtyOpenTab(filePath);
+        if (dirtyTabAfterWrite) {
+          showToast(
+            `⚠️ 同步期间「${dirtyTabAfterWrite.name}」存在未保存编辑，已保留本地内容并转为冲突处理`
+          );
+          return {
+            mtimeMs: dirtyTabAfterWrite.mtimeMs || mtimeMs,
+            skippedDirtyTab: true,
+            localContent: dirtyTabAfterWrite.content,
+            localMtimeMs: dirtyTabAfterWrite.mtimeMs || mtimeMs,
+          };
+        }
+      }
+
+      writeDocCache(filePath, content, { dirty: false, updatedAt: mtimeMs }, wsId);
+
+      if (activeWorkspaceIdRef.current === wsId) {
+        setTabs((prev) =>
+          prev.map((t) =>
+            t.path === filePath && (allowOverwriteDirtyTabs || t.content === t.savedContent)
+              ? {
+                  ...t,
+                  content,
+                  savedContent: content,
+                  mtimeMs,
+                  history: [
+                    ...t.history.slice(0, t.historyIndex + 1),
+                    { content, selectionStart: 0, selectionEnd: 0 },
+                  ],
+                  historyIndex: t.historyIndex + 1,
+                }
+              : t
+          )
+        );
+      }
+
+      return { mtimeMs };
+    },
+    async deleteLocalFile(filePath: string): Promise<LocalDeleteResult> {
+      if (!allowOverwriteDirtyTabs) {
+        const dirtyTab = findDirtyOpenTab(filePath);
+        if (dirtyTab) {
+          showToast(
+            `⚠️ 远端已删除「${dirtyTab.name}」，但当前存在未保存编辑，已保留本地文档`
+          );
+          return { deleted: false, skippedDirtyTab: true };
+        }
+      }
+
+      try {
+        await provider.deleteItem(filePath);
+      } catch (err: unknown) {
+        if (!(err instanceof WorkspaceProviderError && err.code === 'NOT_FOUND')) {
+          throw err;
+        }
+      }
+
+      removeDocCache(filePath, wsId);
+
+      if (activeWorkspaceIdRef.current === wsId) {
+        setTabs((prev) =>
+          prev.filter(
+            (t) => !(t.path === filePath && (allowOverwriteDirtyTabs || t.content === t.savedContent))
+          )
+        );
+      }
+
+      return { deleted: true };
+    },
+    getAllBaselines: () => getAllSyncBaselines(wsId),
+    putBaseline: (record) => putSyncBaseline(record, wsId),
+    deleteBaseline: (path) => deleteSyncBaseline(path, wsId),
+  };
+}
+
+export interface ExecuteCloudSyncRunParams {
+  mode: 'bidirectional' | 'pull-overwrite';
+  config: CloudSyncConfig;
+  remoteProvider: RemoteStorageProvider;
+  workspaceProviderRef: React.MutableRefObject<WorkspaceProvider>;
+  activeWorkspaceIdRef: React.MutableRefObject<string>;
+  tabsRef: React.MutableRefObject<OpenFileTab[]>;
+  setTabs: React.Dispatch<React.SetStateAction<OpenFileTab[]>>;
+  flushDirtyDocs: (showConfirm?: boolean) => Promise<FlushDirtyResult>;
+  showToast: (msg: string) => void;
+  runIncrementalSyncFn?: typeof runIncrementalSync;
+}
+
+export type ExecuteCloudSyncRunResult =
+  | {
+      status: 'flush-failed';
+      wsId: string;
+      failedPaths: string[];
+      errorMessage: string;
+    }
+  | {
+      status: 'workspace-switched';
+      wsId: string;
+    }
+  | {
+      status: 'completed';
+      wsId: string;
+      summary: SyncRunSummary;
+    };
+
+export async function executeCloudSyncRun({
+  mode,
+  config,
+  remoteProvider,
+  workspaceProviderRef,
+  activeWorkspaceIdRef,
+  tabsRef,
+  setTabs,
+  flushDirtyDocs,
+  showToast,
+  runIncrementalSyncFn = runIncrementalSync,
+}: ExecuteCloudSyncRunParams): Promise<ExecuteCloudSyncRunResult> {
+  const provider = workspaceProviderRef.current;
+  const wsId = provider.descriptor.id;
+
+  const flushResult = await flushDirtyDocs(false);
+  if (!flushResult.ok) {
+    const failedNames = flushResult.failedPaths
+      .map((p) => p.split('/').pop() || p)
+      .join('、');
+    const errorMessage = failedNames
+      ? `同步前保存未完成文档失败（${failedNames}），已中止本次云端同步`
+      : '同步前保存未完成文档失败，已中止本次云端同步';
+    return {
+      status: 'flush-failed',
+      wsId,
+      failedPaths: flushResult.failedPaths,
+      errorMessage,
+    };
+  }
+
+  if (activeWorkspaceIdRef.current !== wsId) {
+    return {
+      status: 'workspace-switched',
+      wsId,
+    };
+  }
+
+  const local = createWorkspaceLocalAdapter({
+    provider,
+    wsId,
+    allowOverwriteDirtyTabs: mode === 'pull-overwrite',
+    tabsRef,
+    activeWorkspaceIdRef,
+    setTabs,
+    showToast,
+  });
+
+  const summary = await runIncrementalSyncFn({
+    mode,
+    config,
+    provider: remoteProvider,
+    local,
+    rootPath: provider.descriptor.rootPath,
+  });
+
+  return {
+    status: 'completed',
+    wsId,
+    summary,
+  };
 }
 
 export interface UseCloudSyncParams {
@@ -81,7 +333,10 @@ export interface UseCloudSyncParams {
   setTabs: React.Dispatch<React.SetStateAction<OpenFileTab[]>>;
   tabsRef: React.MutableRefObject<OpenFileTab[]>;
   showToast: (msg: string) => void;
-  flushDirtyDocs: (showConfirm?: boolean) => void;
+  flushDirtyDocs: (showConfirm?: boolean) => Promise<FlushDirtyResult>;
+  workspaceProviderRef: React.MutableRefObject<WorkspaceProvider>;
+  activeWorkspaceIdRef: React.MutableRefObject<string>;
+  activeWorkspaceId?: string;
 }
 
 export function useCloudSync({
@@ -90,6 +345,9 @@ export function useCloudSync({
   tabsRef,
   showToast,
   flushDirtyDocs,
+  workspaceProviderRef,
+  activeWorkspaceIdRef,
+  activeWorkspaceId,
 }: UseCloudSyncParams) {
   const [config, setConfig] = useState<CloudSyncConfig>(() => loadStoredConfig());
   const [secrets, setSecrets] = useState<CloudSyncSecrets>({
@@ -125,10 +383,22 @@ export function useCloudSync({
     };
   }, [config.credentialStorageMode]);
 
-  // Load initial pending ops count
+  // Load pending ops count & clear stale conflicts whenever active workspace changes
+  const effectiveWorkspaceId = activeWorkspaceId || activeWorkspaceIdRef.current;
   useEffect(() => {
-    getAllPendingOps().then((ops) => setPendingCount(ops.length));
-  }, []);
+    let cancelled = false;
+    setConflicts([]);
+    setConflictModalOpen(false);
+    setLastError(null);
+    getAllPendingOps(effectiveWorkspaceId).then((ops) => {
+      if (!cancelled) {
+        setPendingCount(ops.length);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [effectiveWorkspaceId]);
 
   // Persist non-secret config to localStorage
   useEffect(() => {
@@ -194,72 +464,23 @@ export function useCloudSync({
     showToast('已清除所有云端同步凭据');
   }, [showToast]);
 
-  const createLocalAdapter = useCallback((): LocalWorkspaceAdapter => {
-    return {
-      async listLocalFiles(): Promise<LocalFileDescriptor[]> {
-        const res = await fetch(`/api/files?t=${Date.now()}`, { cache: 'no-store' });
-        if (!res.ok) throw new Error('无法读取本地工作区目录');
-        const data = await res.json();
-        return collectHomeFiles(data.tree || []);
-      },
-      async readLocalFile(filePath: string) {
-        const openTab = tabsRef.current.find((t) => t.path === filePath);
-        if (openTab) {
-          return { content: openTab.content, mtimeMs: openTab.mtimeMs || Date.now() };
-        }
-        const res = await fetch(`/api/file?path=${encodeURIComponent(filePath)}`, {
-          cache: 'no-store',
-        });
-        if (!res.ok) throw new Error(`读取本地文件失败: ${filePath}`);
-        const data = await res.json();
-        return {
-          content: typeof data.content === 'string' ? data.content : '',
-          mtimeMs: typeof data.mtimeMs === 'number' ? data.mtimeMs : Date.now(),
-        };
-      },
-      async writeLocalFile(filePath: string, content: string) {
-        const res = await fetch('/api/file', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ path: filePath, content }),
-        });
-        if (!res.ok) throw new Error(`写入本地文件失败: ${filePath}`);
-        const data = await res.json();
-        const mtimeMs = typeof data.mtimeMs === 'number' ? data.mtimeMs : Date.now();
-        writeDocCache(filePath, content, { dirty: false, updatedAt: mtimeMs });
-        setTabs((prev) =>
-          prev.map((t) =>
-            t.path === filePath
-              ? {
-                  ...t,
-                  content,
-                  savedContent: content,
-                  mtimeMs,
-                  history: [
-                    ...t.history.slice(0, t.historyIndex + 1),
-                    { content, selectionStart: 0, selectionEnd: 0 },
-                  ],
-                  historyIndex: t.historyIndex + 1,
-                }
-              : t
-          )
-        );
-        return { mtimeMs };
-      },
-      async deleteLocalFile(filePath: string) {
-        const res = await fetch(`/api/file?path=${encodeURIComponent(filePath)}`, {
-          method: 'DELETE',
-        });
-        if (!res.ok && res.status !== 404) {
-          throw new Error(`删除本地文件失败: ${filePath}`);
-        }
-        setTabs((prev) => prev.filter((t) => t.path !== filePath));
-      },
-      getAllBaselines: getAllSyncBaselines,
-      putBaseline: putSyncBaseline,
-      deleteBaseline: deleteSyncBaseline,
-    };
-  }, [setTabs, tabsRef]);
+  const createLocalAdapter = useCallback(
+    (
+      provider: WorkspaceProvider,
+      wsId: string,
+      allowOverwriteDirtyTabs = false
+    ): LocalWorkspaceAdapter =>
+      createWorkspaceLocalAdapter({
+        provider,
+        wsId,
+        allowOverwriteDirtyTabs,
+        tabsRef,
+        activeWorkspaceIdRef,
+        setTabs,
+        showToast,
+      }),
+    [activeWorkspaceIdRef, setTabs, showToast, tabsRef]
+  );
 
   const testConnection = useCallback(async (): Promise<ConnectionTestResult> => {
     setIsTestingConnection(true);
@@ -298,15 +519,41 @@ export function useCloudSync({
       setLastError(null);
 
       try {
-        flushDirtyDocs(false);
-        const provider = createRemoteStorageProvider(configRef.current, secretsRef.current);
-        const local = createLocalAdapter();
-        const summary = await runIncrementalSync({
+        const remoteProvider = createRemoteStorageProvider(configRef.current, secretsRef.current);
+        const runResult = await executeCloudSyncRun({
           mode,
           config: configRef.current,
-          provider,
-          local,
+          remoteProvider,
+          workspaceProviderRef,
+          activeWorkspaceIdRef,
+          tabsRef,
+          setTabs,
+          flushDirtyDocs,
+          showToast,
         });
+
+        if (runResult.status === 'flush-failed') {
+          if (activeWorkspaceIdRef.current === runResult.wsId) {
+            setLastError(runResult.errorMessage);
+            setStatus('error');
+            if (!silent) showToast(`⚠️ ${runResult.errorMessage}`);
+          }
+          return null;
+        }
+
+        if (runResult.status === 'workspace-switched') {
+          return null;
+        }
+
+        const { summary, wsId } = runResult;
+
+        if (summary.conflicts.length === 0) {
+          await clearAllPendingOps(wsId);
+        }
+
+        if (activeWorkspaceIdRef.current !== wsId) {
+          return summary;
+        }
 
         await fetchTree(false);
 
@@ -317,7 +564,6 @@ export function useCloudSync({
           showToast(`检测到 ${summary.conflicts.length} 个文件存在并发修改冲突，请处理`);
         } else {
           setConflicts([]);
-          await clearAllPendingOps();
           setPendingCount(0);
           setLastSyncedAt(summary.completedAt);
           setStatus('synced');
@@ -354,7 +600,15 @@ export function useCloudSync({
         isSyncingRef.current = false;
       }
     },
-    [createLocalAdapter, fetchTree, flushDirtyDocs, showToast]
+    [
+      activeWorkspaceIdRef,
+      fetchTree,
+      flushDirtyDocs,
+      setTabs,
+      showToast,
+      tabsRef,
+      workspaceProviderRef,
+    ]
   );
 
   const syncNow = useCallback(
@@ -372,14 +626,21 @@ export function useCloudSync({
       const target = conflicts.find((c) => c.id === conflictId);
       if (!target) return;
 
-      const provider = createRemoteStorageProvider(configRef.current, secretsRef.current);
-      const local = createLocalAdapter();
+      const wsProvider = workspaceProviderRef.current;
+      const wsId = wsProvider.descriptor.id;
+      const remoteProvider = createRemoteStorageProvider(configRef.current, secretsRef.current);
+      const local = createLocalAdapter(wsProvider, wsId, resolution === 'use-remote');
       const result = await resolveSyncConflictItem({
         conflict: target,
         resolution,
-        provider,
+        provider: remoteProvider,
         local,
+        rootPath: wsProvider.descriptor.rootPath,
       });
+
+      if (activeWorkspaceIdRef.current !== wsId) {
+        return;
+      }
 
       await fetchTree(false);
 
@@ -389,7 +650,11 @@ export function useCloudSync({
           setConflictModalOpen(false);
           setStatus('synced');
           setLastSyncedAt(Date.now());
-          void clearAllPendingOps().then(() => setPendingCount(0));
+          void clearAllPendingOps(wsId).then(() => {
+            if (activeWorkspaceIdRef.current === wsId) {
+              setPendingCount(0);
+            }
+          });
         }
         return next;
       });
@@ -404,27 +669,33 @@ export function useCloudSync({
         );
       }
     },
-    [conflicts, createLocalAdapter, fetchTree, showToast]
+    [activeWorkspaceIdRef, conflicts, createLocalAdapter, fetchTree, showToast, workspaceProviderRef]
   );
 
   const recordLocalChange = useCallback(
     async (filePath: string, op: 'upsert' | 'delete' | 'rename' = 'upsert', newPath?: string) => {
       if (!configRef.current.enabled) return;
-      const rel = toRelativePath(filePath);
+      const wsProvider = workspaceProviderRef.current;
+      const wsId = wsProvider.descriptor.id;
+      const rel = toRelativePath(filePath, wsProvider.descriptor.rootPath);
       if (!rel) return;
-      await putPendingOp({
-        path: filePath,
-        op,
-        newPath,
-        updatedAt: Date.now(),
-      });
-      const ops = await getAllPendingOps();
+      await putPendingOp(
+        {
+          path: filePath,
+          op,
+          newPath,
+          updatedAt: Date.now(),
+        },
+        wsId
+      );
+      const ops = await getAllPendingOps(wsId);
+      if (activeWorkspaceIdRef.current !== wsId) return;
       setPendingCount(ops.length);
       if (!isSyncingRef.current && conflicts.length === 0) {
         setStatus('offline-pending');
       }
     },
-    [conflicts.length]
+    [activeWorkspaceIdRef, conflicts.length, workspaceProviderRef]
   );
 
   // Periodic background auto-sync
