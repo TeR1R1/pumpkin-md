@@ -1,0 +1,448 @@
+import React from 'react';
+import {
+  Search,
+  SlidersHorizontal,
+  Moon,
+  Sun,
+  PanelLeft,
+  ListTree,
+  Columns2,
+  FilePlus,
+  Keyboard,
+  Sparkles,
+  Maximize2,
+  BookOpen,
+  Code2,
+  AlignCenter,
+  Focus,
+  Cloud,
+  FlaskConical,
+} from 'lucide-react';
+import type { CommandPaletteSlice } from '../../hooks/useAppSlices';
+import { useFocusPrismSummary } from '../../stores/focusPrismStore';
+import { fuzzyScoreText } from '../../utils/searchHelpers';
+import type { CommandItem } from './types';
+
+export const FocusPrismCommandBadge = React.memo(function FocusPrismCommandBadge({
+  focusPrismShowcaseOpen,
+  expFocusPrism,
+}: {
+  focusPrismShowcaseOpen: boolean;
+  expFocusPrism: boolean;
+}) {
+  const focusPrismLiveSummary = useFocusPrismSummary();
+  return (
+    <span className="tabular-nums">
+      {focusPrismLiveSummary.status === 'running'
+        ? `专注中 ${focusPrismLiveSummary.formattedTime}`
+        : focusPrismLiveSummary.status === 'paused'
+        ? `已暂停 ${focusPrismLiveSummary.formattedTime}`
+        : focusPrismShowcaseOpen
+        ? '已展开'
+        : expFocusPrism
+        ? '按需唤出'
+        : '启用并唤出'}
+    </span>
+  );
+});
+
+export type BuildCommandItemsParams = Pick<
+  CommandPaletteSlice,
+  | 'darkMode'
+  | 'liveMarkdown'
+  | 'readableMdMode'
+  | 'zenWidth'
+  | 'explorerPinned'
+  | 'showOutlineRail'
+  | 'expSplitView'
+  | 'expWordGoalVial'
+  | 'wordGoalShowcaseOpen'
+  | 'expFocusPrism'
+  | 'focusPrismShowcaseOpen'
+  | 'focusMode'
+  | 'cloudSync'
+  | 'hubTab'
+  | 'isGeminiHubMode'
+  | 'toggleFocusMode'
+  | 'openCloudSyncSettings'
+  | 'setSettingsMaximized'
+  | 'setControlCenterOpen'
+  | 'setDarkMode'
+  | 'setLiveMarkdown'
+  | 'setReadableMdMode'
+  | 'setZenWidth'
+  | 'setExplorerPinned'
+  | 'setExplorerPopoverOpen'
+  | 'setShowOutlineRail'
+  | 'setExpSplitView'
+  | 'setExpWordGoalVial'
+  | 'setWordGoalShowcaseOpen'
+  | 'setExpFocusPrism'
+  | 'setFocusPrismShowcaseOpen'
+  | 'setExpandedDirs'
+  | 'setCreatingItem'
+  | 'setFindOpen'
+  | 'setShortcutsOpen'
+  | 'setIsGeminiHubMode'
+  | 'showToast'
+> & {
+  closePalette: (restoreFocus?: boolean) => void;
+};
+
+export function buildCommandItems({
+  darkMode,
+  liveMarkdown,
+  readableMdMode,
+  zenWidth,
+  explorerPinned,
+  showOutlineRail,
+  expSplitView,
+  expWordGoalVial,
+  wordGoalShowcaseOpen,
+  expFocusPrism,
+  focusPrismShowcaseOpen,
+  focusMode,
+  cloudSync,
+  hubTab,
+  isGeminiHubMode,
+  closePalette,
+  toggleFocusMode,
+  openCloudSyncSettings,
+  setSettingsMaximized,
+  setControlCenterOpen,
+  setDarkMode,
+  setLiveMarkdown,
+  setReadableMdMode,
+  setZenWidth,
+  setExplorerPinned,
+  setExplorerPopoverOpen,
+  setShowOutlineRail,
+  setExpSplitView,
+  setExpWordGoalVial,
+  setWordGoalShowcaseOpen,
+  setExpFocusPrism,
+  setFocusPrismShowcaseOpen,
+  setExpandedDirs,
+  setCreatingItem,
+  setFindOpen,
+  setShortcutsOpen,
+  setIsGeminiHubMode,
+  showToast,
+}: BuildCommandItemsParams): CommandItem[] {
+  const items: CommandItem[] = [
+    {
+      id: 'open-quick-settings',
+      title: '打开快捷设置面板',
+      subtitle: '调整字体、配色、动效与编辑器偏好',
+      keywords: '设置 settings preferences 偏好 control center 面板',
+      shortcut: 'Ctrl+,',
+      icon: <SlidersHorizontal className="w-4 h-4" />,
+      run: () => {
+        closePalette(false);
+        setSettingsMaximized(false);
+        setControlCenterOpen(true);
+      },
+    },
+    {
+      id: 'open-maximized-settings',
+      title: '打开全屏设置中心',
+      subtitle: '进入最大化设置视图进行深度自定义',
+      keywords: '最大化 设置 全屏 settings maximized config',
+      icon: <Maximize2 className="w-4 h-4" />,
+      run: () => {
+        closePalette(false);
+        setControlCenterOpen(false);
+        setSettingsMaximized(true);
+      },
+    },
+    {
+      id: 'toggle-theme',
+      title: darkMode ? '切换为亮色主题' : '切换为暗色主题',
+      subtitle: '在深色护眼画布与浅色日间画布间切换',
+      keywords: '主题 暗色 亮色 深色 浅色 theme dark light mode',
+      badge: darkMode ? '当前深色' : '当前浅色',
+      icon: darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />,
+      run: () => {
+        setDarkMode((v) => !v);
+        showToast(darkMode ? '已切换至亮色主题' : '已切换至暗色主题');
+        closePalette(true);
+      },
+    },
+    {
+      id: 'toggle-live-markdown',
+      title: '切换实时 Markdown 渲染',
+      subtitle: '开关行内语义高亮与所见即所得折叠效果',
+      keywords: 'markdown 渲染 实时 预览 live render syntax',
+      badge: liveMarkdown ? '已开启' : '已关闭',
+      icon: <Code2 className="w-4 h-4" />,
+      run: () => {
+        setLiveMarkdown((v) => {
+          const next = !v;
+          showToast(next ? '已开启实时 Markdown 渲染' : '已切换为纯文本高亮模式');
+          return next;
+        });
+        closePalette(true);
+      },
+    },
+    {
+      id: 'toggle-readable-md',
+      title: '切换深度易读排版视图 (M)',
+      subtitle: '在阅读排版视图与双层同步编辑画布之间切换',
+      keywords: '易读 排版 阅读 模式 readable markdown preview',
+      badge: readableMdMode ? '已开启' : '已关闭',
+      icon: <BookOpen className="w-4 h-4" />,
+      run: () => {
+        setReadableMdMode((v) => {
+          const next = !v;
+          showToast(
+            next
+              ? '已开启深度易读排版视图（双击任意段落可原位编辑）'
+              : '已返回双层同步编辑画布'
+          );
+          return next;
+        });
+        closePalette(true);
+      },
+    },
+    {
+      id: 'toggle-zen-width',
+      title: '开关禅模式居中宽度',
+      subtitle: '限制正文栏宽以获得更舒适的沉浸阅读体验',
+      keywords: '禅模式 居中 宽度 排版 zen width center',
+      badge: zenWidth ? '已开启' : '已关闭',
+      icon: <AlignCenter className="w-4 h-4" />,
+      run: () => {
+        setZenWidth((v) => {
+          const next = !v;
+          showToast(next ? '已开启禅模式居中宽度' : '已切换为全宽编辑画布');
+          return next;
+        });
+        closePalette(true);
+      },
+    },
+    {
+      id: 'toggle-pinned-sidebar',
+      title: explorerPinned ? '取消固定左侧文件侧边栏' : '固定左侧文件侧边栏',
+      subtitle: '在画布左侧常驻或收起工作区目录树',
+      keywords: '侧边栏 目录 文件树 固定 sidebar explorer pin',
+      badge: explorerPinned ? '已固定' : '未固定',
+      shortcut: 'Ctrl+B',
+      icon: <PanelLeft className="w-4 h-4" />,
+      run: () => {
+        setExplorerPinned((v) => {
+          const next = !v;
+          if (next) setExplorerPopoverOpen(false);
+          showToast(next ? '已固定左侧文件侧边栏' : '已取消固定左侧文件侧边栏');
+          return next;
+        });
+        closePalette(true);
+      },
+    },
+    {
+      id: 'toggle-outline-rail',
+      title: '开关右侧文档大纲轨道',
+      subtitle: '显示或隐藏文档标题结构导航条',
+      keywords: '大纲 目录 标题 导航 outline rail toc',
+      badge: showOutlineRail ? '已开启' : '已关闭',
+      icon: <ListTree className="w-4 h-4" />,
+      run: () => {
+        setShowOutlineRail((v) => {
+          const next = !v;
+          showToast(next ? '已开启右侧大纲轨道' : '已隐藏右侧大纲轨道');
+          return next;
+        });
+        closePalette(true);
+      },
+    },
+    {
+      id: 'toggle-split-view',
+      title: '切换分屏对照参考视图',
+      subtitle: '在右侧并排打开另一篇文档用于对照写作',
+      keywords: '分屏 拆分 对照 参考 split view reference',
+      shortcut: 'Ctrl+\\',
+      badge: expSplitView ? '已开启' : '已关闭',
+      icon: <Columns2 className="w-4 h-4" />,
+      run: () => {
+        setExpSplitView((v) => {
+          const next = !v;
+          showToast(next ? '已开启分屏对照视图' : '已关闭分屏对照视图');
+          return next;
+        });
+        closePalette(true);
+      },
+    },
+    {
+      id: 'summon-word-goal-vial',
+      title: '写作目标试管（光学液位）',
+      subtitle: '按需唤出桌面级实体玻璃试管，实时观测写作字数液位与目标进度',
+      keywords: '写作 目标 试管 光学 液位 字数 进度 拟物 word goal vial liquid',
+      badge: wordGoalShowcaseOpen
+        ? '已展开'
+        : expWordGoalVial
+        ? '按需唤出'
+        : '启用并唤出',
+      icon: <FlaskConical className="w-4 h-4" />,
+      run: () => {
+        if (!expWordGoalVial) {
+          setExpWordGoalVial(true);
+        }
+        setFocusPrismShowcaseOpen(false);
+        setWordGoalShowcaseOpen((v) => !v);
+        closePalette(false);
+      },
+    },
+    {
+      id: 'summon-focus-prism',
+      title: '心流专注棱镜（光学计时）',
+      subtitle: '按需唤出桌面级多面体光学棱镜台，开启折射流光专注计时（收起后后台持续运行）',
+      keywords: '心流 专注 棱镜 光学 计时 番茄钟 倒计时 拟物 focus prism timer',
+      badge: (
+        <FocusPrismCommandBadge
+          focusPrismShowcaseOpen={focusPrismShowcaseOpen}
+          expFocusPrism={expFocusPrism}
+        />
+      ),
+      icon: <Sparkles className="w-4 h-4" />,
+      run: () => {
+        if (!expFocusPrism) {
+          setExpFocusPrism(true);
+        }
+        setWordGoalShowcaseOpen(false);
+        setFocusPrismShowcaseOpen((v) => !v);
+        closePalette(false);
+      },
+    },
+    {
+      id: 'toggle-focus-mode',
+      title: focusMode ? '退出沉浸专注模式' : '进入沉浸专注模式',
+      subtitle: '隐藏顶栏与大纲轨道，打造零打扰全屏写作画布',
+      keywords: '专注 沉浸 全屏 禅 focus zen distraction free',
+      shortcut: 'Ctrl+Alt+F',
+      badge: focusMode ? '已开启' : '已关闭',
+      icon: <Focus className="w-4 h-4" />,
+      run: () => {
+        toggleFocusMode();
+        closePalette(true);
+      },
+    },
+    {
+      id: 'cloud-sync-action',
+      title: cloudSync.isConfigured ? '立即执行云端增量同步' : '配置云端同步（WebDAV / GitHub）',
+      subtitle: cloudSync.isConfigured
+        ? '与已绑定的云端仓库同步当前工作区变更'
+        : '打开设置中心配置 WebDAV 或 GitHub 云同步',
+      keywords: '云同步 同步 webdav github cloud sync backup',
+      badge: cloudSync.isConfigured
+        ? cloudSync.status === 'synced'
+          ? '已同步'
+          : cloudSync.status === 'syncing'
+          ? '同步中'
+          : cloudSync.status === 'conflict'
+          ? `冲突 (${cloudSync.conflicts.length})`
+          : cloudSync.status === 'offline-pending'
+          ? `待同步 (${cloudSync.pendingCount})`
+          : cloudSync.status === 'error'
+          ? '异常'
+          : '已配置'
+        : '未配置',
+      icon: <Cloud className="w-4 h-4" />,
+      run: () => {
+        if (!cloudSync.isConfigured) {
+          closePalette(false);
+          openCloudSyncSettings();
+          return;
+        }
+        if (cloudSync.conflicts.length > 0) {
+          closePalette(false);
+          cloudSync.setConflictModalOpen(true);
+          return;
+        }
+        closePalette(true);
+        void cloudSync.syncNow(false);
+      },
+    },
+    {
+      id: 'create-new-doc',
+      title: '新建文档',
+      subtitle: "在 TeRiRi's Home 目录下创建新的 Markdown 或文本文件",
+      keywords: '新建 创建 文档 文件 new file create document',
+      icon: <FilePlus className="w-4 h-4" />,
+      run: () => {
+        closePalette(false);
+        setExpandedDirs((prev) => ({ ...prev, "/TeRiRi's Home": true }));
+        if (!explorerPinned) {
+          setExplorerPopoverOpen(true);
+        }
+        setCreatingItem({
+          type: 'file',
+          parentPath: "/TeRiRi's Home",
+          name: '',
+        });
+      },
+    },
+    {
+      id: 'open-find-replace',
+      title: '在当前文档中查找与替换',
+      subtitle: '打开当前文档内嵌查找替换工具栏',
+      keywords: '查找 替换 搜索 find replace',
+      shortcut: 'Ctrl+F',
+      icon: <Search className="w-4 h-4" />,
+      run: () => {
+        closePalette(false);
+        setFindOpen(true);
+      },
+    },
+    {
+      id: 'open-shortcuts-modal',
+      title: '打开快捷键速查表',
+      subtitle: '查看全局导航、编辑与视图排版的完整快捷键',
+      keywords: '快捷键 帮助 键位 shortcuts keyboard help',
+      icon: <Keyboard className="w-4 h-4" />,
+      run: () => {
+        closePalette(false);
+        setShortcutsOpen(true);
+      },
+    },
+  ];
+
+  if (hubTab) {
+    items.push({
+      id: 'toggle-gemini-hub',
+      title: isGeminiHubMode ? '返回普通文档编辑视图' : '进入 Gemini 联动空间',
+      subtitle: '在文档画布与 Gemini 问答协作空间之间切换',
+      keywords: 'gemini 联动 空间 ai hub',
+      badge: isGeminiHubMode ? '当前视图' : undefined,
+      icon: <Sparkles className="w-4 h-4" />,
+      run: () => {
+        setSettingsMaximized(false);
+        setIsGeminiHubMode((v) => !v);
+        closePalette(false);
+      },
+    });
+  }
+
+  return items;
+}
+
+export function filterCommands(
+  commands: readonly CommandItem[],
+  query: string
+): CommandItem[] {
+  const trimmed = query.trim();
+  if (!trimmed) return [...commands];
+  return commands
+    .map((cmd) => {
+      const titleScore = fuzzyScoreText(trimmed, cmd.title);
+      const subScore = fuzzyScoreText(trimmed, cmd.subtitle);
+      const kwScore = fuzzyScoreText(trimmed, cmd.keywords);
+      const best = Math.max(
+        titleScore >= 0 ? titleScore + 300 : -1,
+        kwScore >= 0 ? kwScore + 120 : -1,
+        subScore
+      );
+      return best >= 0 ? { cmd, score: best } : null;
+    })
+    .filter((x): x is NonNullable<typeof x> => x !== null)
+    .sort((a, b) => b.score - a.score)
+    .map((x) => x.cmd);
+}

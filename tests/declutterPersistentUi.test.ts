@@ -168,9 +168,13 @@ describe('UI visibility, zero idle dimming, and configurable workspace invariant
 
   it('keeps Split View, Focus Mode, and Cloud Sync accessible via CommandPalette', () => {
     const paletteSrc = readSrc('src/components/CommandPalette.tsx');
-    assert.match(paletteSrc, /id:\s*'toggle-split-view'/);
-    assert.match(paletteSrc, /id:\s*'toggle-focus-mode'/);
-    assert.match(paletteSrc, /id:\s*'cloud-sync-action'/);
+    assert.match(paletteSrc, /from '\.\/commandPalette\/commandRegistry'/);
+    assert.match(paletteSrc, /buildCommandItems\(/);
+
+    const registrySrc = readSrc('src/components/commandPalette/commandRegistry.tsx');
+    assert.match(registrySrc, /id:\s*'toggle-split-view'/);
+    assert.match(registrySrc, /id:\s*'toggle-focus-mode'/);
+    assert.match(registrySrc, /id:\s*'cloud-sync-action'/);
   });
 
   it('iconizes idle settings and cloud sync buttons and unifies right-side topbar icon luminance', () => {

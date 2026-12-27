@@ -49,10 +49,14 @@ describe('Non-persistent desktop optical instruments (WordGoalVial & FocusPrismT
 
   it('exposes on-demand summon commands for both optical instruments in CommandPalette', () => {
     const paletteSrc = readSrc('src/components/CommandPalette.tsx');
-    assert.match(paletteSrc, /id:\s*'summon-word-goal-vial'/);
-    assert.match(paletteSrc, /写作目标试管（光学液位）/);
-    assert.match(paletteSrc, /id:\s*'summon-focus-prism'/);
-    assert.match(paletteSrc, /心流专注棱镜（光学计时）/);
+    assert.match(paletteSrc, /from '\.\/commandPalette\/commandRegistry'/);
+    assert.match(paletteSrc, /buildCommandItems\(/);
+
+    const registrySrc = readSrc('src/components/commandPalette/commandRegistry.tsx');
+    assert.match(registrySrc, /id:\s*'summon-word-goal-vial'/);
+    assert.match(registrySrc, /写作目标试管（光学液位）/);
+    assert.match(registrySrc, /id:\s*'summon-focus-prism'/);
+    assert.match(registrySrc, /心流专注棱镜（光学计时）/);
   });
 
   it('uses generous laboratory glass vial geometry, brushed metal tokens, dual waves, bubbles, and reducedMotion degradation', () => {
