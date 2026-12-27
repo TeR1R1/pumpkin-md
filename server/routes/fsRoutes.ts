@@ -176,6 +176,37 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
   ]);
   const MAX_ASSET_UPLOAD_BYTES = 7 * 1024 * 1024; // 7 MB decoded (~9.3 MB base64 within 10mb JSON limit)
 
+  const buildWeakAssetEtag = (size: number, mtimeMs: number): string => {
+    const sizeHex = Math.max(0, Math.trunc(size)).toString(16);
+    const mtimeHex = Math.max(0, Math.trunc(mtimeMs)).toString(16);
+    return `W/"${sizeHex}-${mtimeHex}"`;
+  };
+
+  const normalizeWeakEtagToken = (token: string): string => {
+    const trimmed = token.trim();
+    return trimmed.startsWith('W/') || trimmed.startsWith('w/')
+      ? trimmed.slice(2).trim()
+      : trimmed;
+  };
+
+  const ifNoneMatchMatches = (
+    header: string | string[] | undefined,
+    currentEtag: string
+  ): boolean => {
+    if (!header) return false;
+    const raw = Array.isArray(header) ? header.join(',') : header;
+    const currentOpaque = normalizeWeakEtagToken(currentEtag);
+    for (const part of raw.split(',')) {
+      const token = part.trim();
+      if (!token) continue;
+      if (token === '*') return true;
+      if (normalizeWeakEtagToken(token) === currentOpaque) {
+        return true;
+      }
+    }
+    return false;
+  };
+
   app.get('/api/fs/asset', async (req, res) => {
     try {
       const targetPath = String(req.query.path || '');
@@ -189,16 +220,29 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
         return;
       }
       const absPath = await resolveSafePath(targetPath);
-      const stat = await fs.stat(absPath);
+      const vPath = toCanonicalVirtualPath(absPath);
+      const stat = await enqueuePathTask(vPath, async () => fs.stat(absPath));
       if (!stat.isFile()) {
         res.status(404).json({ error: 'Asset not found' });
         return;
       }
+      const etag = buildWeakAssetEtag(stat.size, stat.mtimeMs);
       res.setHeader('X-Content-Type-Options', 'nosniff');
       if (ext === '.svg') {
         res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
       }
-      res.sendFile(absPath);
+      res.setHeader('ETag', etag);
+      res.setHeader('Last-Modified', stat.mtime.toUTCString());
+      res.setHeader('Cache-Control', 'private, no-cache');
+      if (ifNoneMatchMatches(req.headers['if-none-match'], etag)) {
+        res.status(304).end();
+        return;
+      }
+      res.sendFile(absPath, {
+        etag: false,
+        cacheControl: false,
+        lastModified: false,
+      });
     } catch (err: unknown) {
       handleRouteError(res, err, 404, 'Failed to load asset');
     }
