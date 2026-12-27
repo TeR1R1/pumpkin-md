@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useCallback, useMemo } from 'react';
 
 import type { HistoryEntry } from '../types/editor';
 import { GEMINI_HUB_PATH, PAIR_MAP } from '../constants/themes';
+import { caretVisualStore } from '../stores/caretVisualStore';
 import { playKeySound } from '../utils/soundEngine';
 import { writeDocCache } from '../utils/docCache';
 import {
@@ -105,7 +106,6 @@ export function useDualLayerInteractions({
     setMissingWikilinkPrompt,
     setHoveringCheckbox,
     setHoveringCodeCopy,
-    visualCaretRect,
     setFindQuery,
     setViewportLineRange,
     textareaRef,
@@ -967,13 +967,13 @@ export function useDualLayerInteractions({
         replaceStart: repStart,
         replaceEnd: repEnd,
       };
-      imeAnchorRectRef.current = visualCaretRect;
+      imeAnchorRectRef.current = caretVisualStore.getSnapshot().visualCaretRect;
       // Ensure native <textarea> starts completely clean at (0, 0) so the IME candidate box never jumps
       if (NATIVE_TA_VALUE && NATIVE_TA_VALUE.get?.call(ta) === ' ') {
         NATIVE_TA_VALUE.set?.call(ta, '');
       }
     },
-    [currentDoc, visualCaretRect]
+    [currentDoc]
   );
 
   const handleEditorCompositionEnd = useCallback(
@@ -1571,7 +1571,7 @@ export function useDualLayerInteractions({
       wikilinkMenuState,
       filteredWikilinkItems,
       docLineIndex,
-      visualCaretRect,
+      visualCaretRect: caretVisualStore.getSnapshot().visualCaretRect,
       desiredCaretXRef,
       lastPushActionRef,
       editorScrollRef,

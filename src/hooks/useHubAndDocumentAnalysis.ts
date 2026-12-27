@@ -21,6 +21,7 @@ import {
 } from '../utils/wikilinkHelpers';
 import { getErrorMessage } from '../utils/errorHelpers';
 import { shouldPreserveSelectionOverlay } from '../utils/caretMotionHelpers';
+import { caretVisualStore } from '../stores/caretVisualStore';
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
 import type { WorkspaceSyncState } from './useWorkspaceSync';
 import type { DualLayerMetricsState } from './useDualLayerMetrics';
@@ -28,6 +29,25 @@ import type { EditorCommandsState } from './useEditorCommands';
 import type { DualLayerInteractionsState } from './useDualLayerInteractions';
 
 const EMPTY_FIND_MATCHES: { index: number; length: number; line: number }[] = [];
+
+/**
+ * Shallow-compares outline headings by length, line, level, and text.
+ * Reuses the previous array reference when unchanged to prevent redundant OutlineRailView re-renders.
+ */
+export function stabilizeHeadingsReference(
+  prev: OutlineItem[],
+  next: OutlineItem[]
+): OutlineItem[] {
+  if (prev.length !== next.length) return next;
+  for (let i = 0; i < next.length; i++) {
+    const a = prev[i];
+    const b = next[i];
+    if (a.line !== b.line || a.level !== b.level || a.text !== b.text) {
+      return next;
+    }
+  }
+  return prev;
+}
 
 export interface HubAndDocumentAnalysisDeps {
   editorState: EditorStateAndPrefs;
@@ -90,9 +110,9 @@ export function useHubAndDocumentAnalysis({
     selectionRange,
     setSelectionRange,
     setSelectionPopupPos,
-    setVisualCaretRect,
     setVisualSelectionRects,
     setTableToolbarAnchor,
+    pendingTypingCaretSyncRef,
     findQuery,
     replaceQuery,
     caseSensitive,
@@ -538,6 +558,8 @@ export function useHubAndDocumentAnalysis({
     ? rawAnalysisContent
     : debouncedAnalysisContent;
 
+  const prevHeadingsRef = useRef<OutlineItem[]>([]);
+
   const deferredHeavyMetrics = useMemo(() => {
     const content = effectiveAnalysisContent;
     const lines = content ? content.split('\n') : [''];
@@ -574,10 +596,12 @@ export function useHubAndDocumentAnalysis({
     }
 
     const enhanced = analyzeWordCountAndTags(lines);
+    const stableHeadings = stabilizeHeadingsReference(prevHeadingsRef.current, headings);
+    prevHeadingsRef.current = stableHeadings;
 
     return {
       nonSpaceChars,
-      headings,
+      headings: stableHeadings,
       wordCount: enhanced.wordCount,
       cjkChars: enhanced.cjkChars,
       enWords: enhanced.enWords,
@@ -927,238 +951,241 @@ export function useHubAndDocumentAnalysis({
 
   const hasContextMenu = Boolean(contextMenu);
 
-  // Track typography/layout config signature so bounded transition tracking only triggers on real layout config changes
+  // Track typography/layout config signature & view/focus signature so bounded tracking / rAF only runs when needed
   const prevGeometryLayoutSigRef = useRef<string>('');
+  const prevOverlayContextSigRef = useRef<string>('');
 
-  // Event-Driven O(1) Custom Visual Caret & Zero-Scroll-Delay Viewport Selection Overlay + Table Header Anchor
-  useEffect(() => {
-    const pre = highlightPreRef.current;
+  // Persistent scheduler refs shared between the stable ResizeObserver/transition/fonts effect and the lightweight cursor/selection effect
+  type GeometrySnapshot = {
+    caret: { left: number; top: number; height: number; charWidth: number } | null;
+    table: { left: number; top: number } | null;
+  };
+  const computeCaretAndSelectionRef = useRef<() => GeometrySnapshot>(() => ({
+    caret: null,
+    table: null,
+  }));
+  const scheduleSingleMeasureRef = useRef<() => void>(() => {});
+  const startBoundedTrackingRef = useRef<() => void>(() => {});
+  const animDurationScaleRef = useRef<number>(animDurationScale);
+  animDurationScaleRef.current = animDurationScale;
+
+  const isOverlayHostActive = Boolean(
+    currentDoc &&
+      !settingsMaximized &&
+      !readableMdMode &&
+      !(isGeminiHubMode && hubSubView === 'cards')
+  );
+
+  // Keep latest measurement closure in ref so persistent observers never tear down on keystrokes
+  computeCaretAndSelectionRef.current = (): GeometrySnapshot => {
+    const preEl = highlightPreRef.current;
     const shouldKeepOverlay = shouldPreserveSelectionOverlay(editorFocused, hasContextMenu);
-    if (
-      !pre ||
-      !shouldKeepOverlay ||
-      !currentDoc ||
-      readableMdMode ||
-      (isGeminiHubMode && hubSubView === 'cards')
-    ) {
-      setVisualCaretRect((prev) => (prev === null ? prev : null));
-      setVisualSelectionRects((prev) => (prev.length === 0 ? prev : []));
-      setTableToolbarAnchor((prev) => (prev === null ? prev : null));
-      return;
+    if (!preEl || !shouldKeepOverlay || !isOverlayHostActive) {
+      return { caret: null, table: null };
     }
+    const lines = docLineIndex.lines;
+    const lineOffsets = docLineIndex.lineStartOffsets;
 
-    const layoutSig = `${fontSize}:${lineHeight}:${zenWidth}:${showLineNumbers}:${codeBlockLineHeight}:${codeBlockIndent}:${liveMarkdown}`;
-    const layoutConfigChanged =
-      prevGeometryLayoutSigRef.current !== '' &&
-      prevGeometryLayoutSigRef.current !== layoutSig;
-    prevGeometryLayoutSigRef.current = layoutSig;
+    let measuredTable: { left: number; top: number } | null = null;
+    let measuredCaret: {
+      left: number;
+      top: number;
+      height: number;
+      charWidth: number;
+    } | null = null;
 
-    type GeometrySnapshot = {
-      caret: { left: number; top: number; height: number; charWidth: number } | null;
-      table: { left: number; top: number } | null;
-    };
-
-    const computeCaretAndSelection = (): GeometrySnapshot => {
-      const preEl = highlightPreRef.current;
-      if (!preEl) return { caret: null, table: null };
-      const lines = docLineIndex.lines;
-      const lineOffsets = docLineIndex.lineStartOffsets;
-
-      let measuredTable: { left: number; top: number } | null = null;
-      let measuredCaret: {
-        left: number;
-        top: number;
-        height: number;
-        charWidth: number;
-      } | null = null;
-
-      // 1. Update Table Floating Toolbar Anchor (Top-left of table header line)
-      if (editorFocused && activeTableInfo) {
-        const headerLineDiv = getLineDomElement(preEl, activeTableInfo.startLineIdx);
-        if (headerLineDiv) {
-          const hRect = headerLineDiv.getBoundingClientRect();
-          measuredTable = { left: hRect.left, top: hRect.top };
-          setTableToolbarAnchor((prev) =>
-            prev &&
-            Math.abs(prev.left - hRect.left) < 0.5 &&
-            Math.abs(prev.top - hRect.top) < 0.5
-              ? prev
-              : { left: hRect.left, top: hRect.top }
-          );
-        } else {
-          setTableToolbarAnchor((prev) => (prev === null ? prev : null));
-        }
+    // 1. Update Table Floating Toolbar Anchor (Top-left of table header line)
+    if (editorFocused && activeTableInfo) {
+      const headerLineDiv = getLineDomElement(preEl, activeTableInfo.startLineIdx);
+      if (headerLineDiv) {
+        const hRect = headerLineDiv.getBoundingClientRect();
+        measuredTable = { left: hRect.left, top: hRect.top };
+        setTableToolbarAnchor((prev) =>
+          prev &&
+          Math.abs(prev.left - hRect.left) < 0.5 &&
+          Math.abs(prev.top - hRect.top) < 0.5
+            ? prev
+            : { left: hRect.left, top: hRect.top }
+        );
       } else {
         setTableToolbarAnchor((prev) => (prev === null ? prev : null));
       }
+    } else {
+      setTableToolbarAnchor((prev) => (prev === null ? prev : null));
+    }
 
-      // 2. O(1) Single-Line Caret Measurement (Transition-Immune via Strut)
-      const lineIdx = Math.max(0, Math.min(lines.length - 1, cursorLine - 1));
-      const targetCol = Math.max(0, cursorCol - 1);
-      if (!editorFocused) {
-        setVisualCaretRect((prev) => (prev === null ? prev : null));
-      } else if (selectionRange.start === selectionRange.end) {
-        measuredCaret = measureSingleLineCaretRect(
-          preEl,
-          lines,
-          lineIdx,
-          targetCol
-        );
-        if (measuredCaret) {
-          if (!isComposingRef.current) {
-            imeAnchorRectRef.current = measuredCaret;
+    // 2. O(1) Single-Line Caret Measurement (Transition-Immune via Strut)
+    const lineIdx = Math.max(0, Math.min(lines.length - 1, cursorLine - 1));
+    const targetCol = Math.max(0, cursorCol - 1);
+    if (!editorFocused) {
+      caretVisualStore.setVisualCaretRect(null);
+    } else if (selectionRange.start === selectionRange.end) {
+      measuredCaret = measureSingleLineCaretRect(
+        preEl,
+        lines,
+        lineIdx,
+        targetCol
+      );
+      if (measuredCaret) {
+        if (!isComposingRef.current) {
+          imeAnchorRectRef.current = measuredCaret;
+          if (textareaRef.current) {
+            textareaRef.current.style.left = `${Math.max(0, measuredCaret.left)}px`;
+            textareaRef.current.style.top = `${Math.max(0, measuredCaret.top)}px`;
           }
-          const nextCaret = measuredCaret;
-          setVisualCaretRect((prev) =>
-            prev &&
-            Math.abs(prev.left - nextCaret.left) < 0.25 &&
-            Math.abs(prev.top - nextCaret.top) < 0.25 &&
-            Math.abs(prev.height - nextCaret.height) < 0.25 &&
-            Math.abs(prev.charWidth - nextCaret.charWidth) < 0.25
-              ? prev
-              : nextCaret
-          );
         }
+        caretVisualStore.setVisualCaretRect(measuredCaret);
+      }
+    }
+
+    // 3. Viewport-Clamped Document-Coordinate Selection Highlight Rects
+    // Clamps multi-line selection measurement to the active viewport + overscan range so scrolling
+    // when selection is off-screen does ZERO DOM measurements and ZERO React re-renders!
+    if (selectionRange.start === selectionRange.end) {
+      setVisualSelectionRects((prev) => (prev.length === 0 ? prev : []));
+    } else {
+      const sLineIdx = Math.max(0, selectionRange.startLine - 1);
+      const eLineIdx = Math.min(lines.length - 1, selectionRange.endLine - 1);
+      const loopStart = Math.max(sLineIdx, viewportLineRange.start);
+      const loopEnd = Math.min(eLineIdx, viewportLineRange.end);
+
+      if (loopStart > loopEnd) {
+        setVisualSelectionRects((prev) => (prev.length === 0 ? prev : []));
+        return { caret: measuredCaret, table: measuredTable };
       }
 
-      // 3. Viewport-Clamped Document-Coordinate Selection Highlight Rects
-      // Clamps multi-line selection measurement to the active viewport + overscan range so scrolling
-      // when selection is off-screen does ZERO DOM measurements and ZERO React re-renders!
-      if (selectionRange.start === selectionRange.end) {
-        setVisualSelectionRects((prev) => (prev.length === 0 ? prev : []));
-      } else {
-        const sLineIdx = Math.max(0, selectionRange.startLine - 1);
-        const eLineIdx = Math.min(lines.length - 1, selectionRange.endLine - 1);
-        const loopStart = Math.max(sLineIdx, viewportLineRange.start);
-        const loopEnd = Math.min(eLineIdx, viewportLineRange.end);
+      const preRect = preEl.getBoundingClientRect();
+      const selectionLineSpan = eLineIdx - sLineIdx + 1;
+      const expandSelectionSyntax = selectionLineSpan <= 12;
 
-        if (loopStart > loopEnd) {
-          setVisualSelectionRects((prev) => (prev.length === 0 ? prev : []));
-          return { caret: measuredCaret, table: measuredTable };
-        }
+      const selRects: { left: number; top: number; width: number; height: number }[] = [];
+      const selRange = document.createRange();
 
-        const preRect = preEl.getBoundingClientRect();
-        const selectionLineSpan = eLineIdx - sLineIdx + 1;
-        const expandSelectionSyntax = selectionLineSpan <= 12;
+      for (let lIdx = loopStart; lIdx <= loopEnd; lIdx++) {
+        const lText = lines[lIdx] || '';
+        const lLen = lText.length;
+        const lineStartRaw = lineOffsets[lIdx] ?? 0;
+        const lDiv = getLineDomElement(preEl, lIdx);
+        if (lDiv) {
+          const colStart =
+            lIdx === sLineIdx
+              ? Math.max(0, selectionRange.start - lineStartRaw)
+              : 0;
+          const colEnd =
+            lIdx === eLineIdx
+              ? Math.min(lLen, selectionRange.end - lineStartRaw)
+              : lLen;
 
-        const selRects: { left: number; top: number; width: number; height: number }[] = [];
-        const selRange = document.createRange();
+          const isLineActive =
+            expandSelectionSyntax || lIdx === cursorLine - 1;
+          const isTableLine = Boolean(lDiv.querySelector('.md-table-cell-align'));
+          const strutSpan = lDiv.querySelector('[data-line-strut="true"]') as HTMLElement | null;
+          const visualSpan =
+            (lDiv.querySelector('[data-line-visual="true"]') as HTMLElement | null) ||
+            lDiv;
+          const measureSpan =
+            isLineActive && !isTableLine && strutSpan ? strutSpan : visualSpan;
 
-        for (let lIdx = loopStart; lIdx <= loopEnd; lIdx++) {
-          const lText = lines[lIdx] || '';
-          const lLen = lText.length;
-          const lineStartRaw = lineOffsets[lIdx] ?? 0;
-          const lDiv = getLineDomElement(preEl, lIdx);
-          if (lDiv) {
-            const colStart =
-              lIdx === sLineIdx
-                ? Math.max(0, selectionRange.start - lineStartRaw)
-                : 0;
-            const colEnd =
-              lIdx === eLineIdx
-                ? Math.min(lLen, selectionRange.end - lineStartRaw)
-                : lLen;
-
-            const isLineActive =
-              expandSelectionSyntax || lIdx === cursorLine - 1;
-            const isTableLine = Boolean(lDiv.querySelector('.md-table-cell-align'));
-            const strutSpan = lDiv.querySelector('[data-line-strut="true"]') as HTMLElement | null;
-            const visualSpan =
-              (lDiv.querySelector('[data-line-visual="true"]') as HTMLElement | null) ||
-              lDiv;
-            const measureSpan =
-              isLineActive && !isTableLine && strutSpan ? strutSpan : visualSpan;
-
-            if (colStart === 0 && colEnd === lLen && lLen > 0) {
-              // Fast path for fully selected line (e.g. Ctrl+A): single Range call without TreeWalker!
-              selRange.selectNodeContents(measureSpan);
-              const clientRects = selRange.getClientRects();
-              for (let ri = 0; ri < clientRects.length; ri++) {
-                const cr = clientRects[ri];
-                if (cr.width > 0.2 && cr.height > 0.2) {
-                  selRects.push({
-                    left: cr.left - preRect.left,
-                    top: cr.top - preRect.top,
-                    width: cr.width,
-                    height: cr.height,
-                  });
-                }
+          if (colStart === 0 && colEnd === lLen && lLen > 0) {
+            // Fast path for fully selected line (e.g. Ctrl+A): single Range call without TreeWalker!
+            selRange.selectNodeContents(measureSpan);
+            const clientRects = selRange.getClientRects();
+            for (let ri = 0; ri < clientRects.length; ri++) {
+              const cr = clientRects[ri];
+              if (cr.width > 0.2 && cr.height > 0.2) {
+                selRects.push({
+                  left: cr.left - preRect.left,
+                  top: cr.top - preRect.top,
+                  width: cr.width,
+                  height: cr.height,
+                });
               }
-            } else if (colEnd > colStart) {
-              // Partial boundary line: exact character-by-character TreeWalker
-              const w = document.createTreeWalker(measureSpan, NodeFilter.SHOW_TEXT);
-              let rCol = 0;
-              let tNode = w.nextNode() as Text | null;
-              while (tNode) {
-                const nText = tNode.nodeValue || '';
-                const nLen = nText.length;
-                const parentEl = tNode.parentElement;
-                const isHidden =
-                  measureSpan === visualSpan &&
-                  Boolean(
-                    parentEl?.closest('.md-syntax-hidden, .md-heading-hash-inactive')
-                  );
+            }
+          } else if (colEnd > colStart) {
+            // Partial boundary line: exact character-by-character TreeWalker
+            const w = document.createTreeWalker(measureSpan, NodeFilter.SHOW_TEXT);
+            let rCol = 0;
+            let tNode = w.nextNode() as Text | null;
+            while (tNode) {
+              const nText = tNode.nodeValue || '';
+              const nLen = nText.length;
+              const parentEl = tNode.parentElement;
+              const isHidden =
+                measureSpan === visualSpan &&
+                Boolean(
+                  parentEl?.closest('.md-syntax-hidden, .md-heading-hash-inactive')
+                );
 
-                if (!isHidden) {
-                  const nStart = rCol;
-                  const nEnd = rCol + nLen;
-                  const oStart = Math.max(colStart, nStart);
-                  const oEnd = Math.min(colEnd, nEnd);
-                  if (oEnd > oStart) {
-                    selRange.setStart(tNode, oStart - nStart);
-                    selRange.setEnd(tNode, oEnd - nStart);
-                    const clientRects = selRange.getClientRects();
-                    for (let ri = 0; ri < clientRects.length; ri++) {
-                      const cr = clientRects[ri];
-                      if (cr.width > 0.2 && cr.height > 0.2) {
-                        selRects.push({
-                          left: cr.left - preRect.left,
-                          top: cr.top - preRect.top,
-                          width: cr.width,
-                          height: cr.height,
-                        });
-                      }
+              if (!isHidden) {
+                const nStart = rCol;
+                const nEnd = rCol + nLen;
+                const oStart = Math.max(colStart, nStart);
+                const oEnd = Math.min(colEnd, nEnd);
+                if (oEnd > oStart) {
+                  selRange.setStart(tNode, oStart - nStart);
+                  selRange.setEnd(tNode, oEnd - nStart);
+                  const clientRects = selRange.getClientRects();
+                  for (let ri = 0; ri < clientRects.length; ri++) {
+                    const cr = clientRects[ri];
+                    if (cr.width > 0.2 && cr.height > 0.2) {
+                      selRects.push({
+                        left: cr.left - preRect.left,
+                        top: cr.top - preRect.top,
+                        width: cr.width,
+                        height: cr.height,
+                      });
                     }
                   }
                 }
-                rCol += nLen;
-                tNode = w.nextNode() as Text | null;
               }
-            } else if (lIdx < eLineIdx) {
-              // Empty line inside multi-line selection
-              const vr = measureSpan.getBoundingClientRect();
-              selRects.push({
-                left: vr.left - preRect.left,
-                top: vr.top - preRect.top,
-                width: Math.max(8, fontSize * 0.5),
-                height: vr.height || exactLineHeightPx,
-              });
+              rCol += nLen;
+              tNode = w.nextNode() as Text | null;
             }
+          } else if (lIdx < eLineIdx) {
+            // Empty line inside multi-line selection
+            const vr = measureSpan.getBoundingClientRect();
+            selRects.push({
+              left: vr.left - preRect.left,
+              top: vr.top - preRect.top,
+              width: Math.max(8, fontSize * 0.5),
+              height: vr.height || exactLineHeightPx,
+            });
           }
         }
-        setVisualSelectionRects((prev) => {
-          if (prev.length === 0 && selRects.length === 0) return prev;
-          if (prev.length === selRects.length) {
-            let same = true;
-            for (let i = 0; i < selRects.length; i++) {
-              if (
-                Math.abs(prev[i].left - selRects[i].left) > 0.3 ||
-                Math.abs(prev[i].top - selRects[i].top) > 0.3 ||
-                Math.abs(prev[i].width - selRects[i].width) > 0.3 ||
-                Math.abs(prev[i].height - selRects[i].height) > 0.3
-              ) {
-                same = false;
-                break;
-              }
-            }
-            if (same) return prev;
-          }
-          return selRects;
-        });
       }
+      setVisualSelectionRects((prev) => {
+        if (prev.length === 0 && selRects.length === 0) return prev;
+        if (prev.length === selRects.length) {
+          let same = true;
+          for (let i = 0; i < selRects.length; i++) {
+            if (
+              Math.abs(prev[i].left - selRects[i].left) > 0.3 ||
+              Math.abs(prev[i].top - selRects[i].top) > 0.3 ||
+              Math.abs(prev[i].width - selRects[i].width) > 0.3 ||
+              Math.abs(prev[i].height - selRects[i].height) > 0.3
+            ) {
+              same = false;
+              break;
+            }
+          }
+          if (same) return prev;
+        }
+        return selRects;
+      });
+    }
 
-      return { caret: measuredCaret, table: measuredTable };
-    };
+    return { caret: measuredCaret, table: measuredTable };
+  };
+
+  // Persistent Layout Observer Effect: attaches ResizeObserver, transitionstart/end & fonts.ready
+  // strictly to container/view visibility so typing and caret movement never recreate observers.
+  useEffect(() => {
+    const pre = highlightPreRef.current;
+    if (!pre || !isOverlayHostActive) {
+      scheduleSingleMeasureRef.current = () => {};
+      startBoundedTrackingRef.current = () => {};
+      return;
+    }
 
     const isSnapshotWithinThreshold = (
       a: GeometrySnapshot | null,
@@ -1202,10 +1229,6 @@ export function useHubAndDocumentAnalysis({
     let trackStartTs = 0;
     let stableFrames = 0;
     let prevSnapshot: GeometrySnapshot | null = null;
-    const maxTrackWindowMs = Math.max(
-      180,
-      Math.min(340, Math.round(230 * animDurationScale))
-    );
 
     const stopBoundedTracking = () => {
       if (trackRafId) {
@@ -1217,6 +1240,10 @@ export function useHubAndDocumentAnalysis({
 
     const startBoundedTracking = () => {
       if (disposed) return;
+      const maxTrackWindowMs = Math.max(
+        180,
+        Math.min(340, Math.round(230 * animDurationScaleRef.current))
+      );
       trackStartTs = performance.now();
       stableFrames = 0;
       if (trackRafId) return;
@@ -1224,7 +1251,7 @@ export function useHubAndDocumentAnalysis({
       const step = (now: number) => {
         trackRafId = 0;
         if (disposed) return;
-        const snap = computeCaretAndSelection();
+        const snap = computeCaretAndSelectionRef.current();
         if (isSnapshotWithinThreshold(prevSnapshot, snap)) {
           stableFrames += 1;
         } else {
@@ -1245,17 +1272,12 @@ export function useHubAndDocumentAnalysis({
       singleRafId = requestAnimationFrame(() => {
         singleRafId = 0;
         if (disposed) return;
-        prevSnapshot = computeCaretAndSelection();
+        prevSnapshot = computeCaretAndSelectionRef.current();
       });
     };
 
-    // Initial post-commit single-frame measurement (no unconditional 180-340ms polling loop!)
-    scheduleSingleMeasure();
-
-    // Only initiate bounded tracking immediately when typography settings changed or active line is in a table
-    if (layoutConfigChanged || Boolean(activeTableInfo)) {
-      startBoundedTracking();
-    }
+    scheduleSingleMeasureRef.current = scheduleSingleMeasure;
+    startBoundedTrackingRef.current = startBoundedTracking;
 
     const handleTransitionStart = (e: TransitionEvent) => {
       if (LAYOUT_TRANSITION_PROPS.has(e.propertyName)) {
@@ -1299,6 +1321,8 @@ export function useHubAndDocumentAnalysis({
 
     return () => {
       disposed = true;
+      scheduleSingleMeasureRef.current = () => {};
+      startBoundedTrackingRef.current = () => {};
       if (singleRafId) cancelAnimationFrame(singleRafId);
       stopBoundedTracking();
       pre.removeEventListener('transitionstart', handleTransitionStart);
@@ -1306,9 +1330,75 @@ export function useHubAndDocumentAnalysis({
       resizeObserver?.disconnect();
     };
   }, [
+    isOverlayHostActive,
+    isGeminiHubMode,
+    hubSubView,
+    readableMdMode,
+    highlightPreRef,
+  ]);
+
+  // Event-Driven Caret & Selection Sync Trigger: deduplicates rAF against synchronous updateCursorAndSelectionMetrics
+  useEffect(() => {
+    const shouldKeepOverlay = shouldPreserveSelectionOverlay(editorFocused, hasContextMenu);
+    if (!isOverlayHostActive || !shouldKeepOverlay) {
+      caretVisualStore.setVisualCaretRect(null);
+      setVisualSelectionRects((prev) => (prev.length === 0 ? prev : []));
+      setTableToolbarAnchor((prev) => (prev === null ? prev : null));
+      prevOverlayContextSigRef.current = '';
+      return;
+    }
+
+    const layoutSig = `${fontSize}:${lineHeight}:${zenWidth}:${showLineNumbers}:${codeBlockLineHeight}:${codeBlockIndent}:${liveMarkdown}`;
+    const layoutConfigChanged =
+      prevGeometryLayoutSigRef.current !== '' &&
+      prevGeometryLayoutSigRef.current !== layoutSig;
+    prevGeometryLayoutSigRef.current = layoutSig;
+
+    const overlayContextSig = `${currentDoc?.path ?? ''}:${editorFocused ? 1 : 0}:${hasContextMenu ? 1 : 0}:${isGeminiHubMode ? 1 : 0}:${hubSubView}:${readableMdMode ? 1 : 0}`;
+    const overlayContextChanged = prevOverlayContextSigRef.current !== overlayContextSig;
+    prevOverlayContextSigRef.current = overlayContextSig;
+
+    const hasSelection = selectionRange.start !== selectionRange.end;
+
+    if (!hasSelection) {
+      setVisualSelectionRects((prev) => (prev.length === 0 ? prev : []));
+    }
+    if (!activeTableInfo) {
+      setTableToolbarAnchor((prev) => (prev === null ? prev : null));
+    }
+    if (!editorFocused) {
+      caretVisualStore.setVisualCaretRect(null);
+    }
+
+    if (layoutConfigChanged || Boolean(activeTableInfo)) {
+      startBoundedTrackingRef.current();
+      return;
+    }
+
+    const needsInitialCaretMeasure =
+      editorFocused &&
+      !hasSelection &&
+      caretVisualStore.getSnapshot().visualCaretRect === null;
+
+    const needsHubAsyncTypingSync =
+      isGeminiHubMode && hubSubView === 'canvas' && pendingTypingCaretSyncRef.current;
+    if (needsHubAsyncTypingSync) {
+      pendingTypingCaretSyncRef.current = false;
+    }
+
+    if (
+      hasSelection ||
+      overlayContextChanged ||
+      needsInitialCaretMeasure ||
+      needsHubAsyncTypingSync
+    ) {
+      scheduleSingleMeasureRef.current();
+    }
+  }, [
+    isOverlayHostActive,
     editorFocused,
     hasContextMenu,
-    currentDoc,
+    currentDoc?.path,
     readableMdMode,
     isGeminiHubMode,
     hubSubView,
@@ -1324,19 +1414,13 @@ export function useHubAndDocumentAnalysis({
     lineHeight,
     codeBlockLineHeight,
     codeBlockIndent,
-    animDurationScale,
     fontSize,
     liveMarkdown,
     zenWidth,
     showLineNumbers,
-    measureSingleLineCaretRect,
-    getLineDomElement,
-    docLineIndex.lines,
-    docLineIndex.lineStartOffsets,
     viewportLineRange.start,
     viewportLineRange.end,
-    isComposingRef,
-    imeAnchorRectRef,
+    pendingTypingCaretSyncRef,
   ]);
 
   const handleLineJump = (lineNumber: number) => {

@@ -10,6 +10,8 @@ import {
   isCaretFarJumpMove,
   scheduleCaretIdleReset,
 } from '../utils/caretMotionHelpers';
+import { measureSingleLineCaretRectFromLineEl } from '../utils/caretDomMeasure';
+import { caretVisualStore } from '../stores/caretVisualStore';
 
 export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
   const {
@@ -29,11 +31,6 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
     setSelectionPopupPos,
     setSlashMenuState,
     setWikilinkMenuState,
-    setVisualCaretRect,
-    setIsCaretMoving,
-    setIsCaretFarJump,
-    setCaretTrail,
-    setCaretBeaconPulses,
     setViewportLineRange,
     textareaRef,
     highlightPreRef,
@@ -233,15 +230,6 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
 
       const preRect = preEl.getBoundingClientRect();
       const lineText = lines[clampedLineIdx] || '';
-      const clampedCol = Math.max(0, Math.min(lineText.length, targetCol));
-
-      const isTableLine = Boolean(lineDiv.querySelector('.md-table-cell-align'));
-      const strutSpan = lineDiv.querySelector('[data-line-strut="true"]') as HTMLElement | null;
-      const visualSpan =
-        (lineDiv.querySelector('[data-line-visual="true"]') as HTMLElement | null) ||
-        lineDiv;
-
-      const measureRoot = !isTableLine && strutSpan ? strutSpan : visualSpan;
       const defaultCharW = Math.max(9, fontSize * 0.56);
       const isCodeLine = Boolean(
         docBlockMetaRef.current.isFenceLineFlags[clampedLineIdx] ||
@@ -249,73 +237,14 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
       );
       const lineFallbackHeightPx = isCodeLine ? exactCodeLineHeightPx : exactLineHeightPx;
 
-      if (lineText.length === 0) {
-        const mRect = measureRoot.getBoundingClientRect();
-        return {
-          left: mRect.left - preRect.left,
-          top: mRect.top - preRect.top,
-          height: mRect.height || lineFallbackHeightPx,
-          charWidth: defaultCharW,
-        };
-      }
-
-      const walker = document.createTreeWalker(measureRoot, NodeFilter.SHOW_TEXT);
-      const range = document.createRange();
-      let rawCol = 0;
-      let textNode = walker.nextNode() as Text | null;
-      let lastBeforeRect: DOMRect | null = null;
-
-      while (textNode) {
-        const nodeText = textNode.nodeValue || '';
-        const nodeLen = nodeText.length;
-        const parentEl = textNode.parentElement;
-        const isHidden =
-          measureRoot === visualSpan &&
-          Boolean(parentEl?.closest('.md-syntax-hidden, .md-heading-hash-inactive'));
-
-        if (!isHidden && nodeLen > 0) {
-          if (clampedCol >= rawCol && clampedCol < rawCol + nodeLen) {
-            const offsetInNode = clampedCol - rawCol;
-            range.setStart(textNode, offsetInNode);
-            range.setEnd(textNode, offsetInNode + 1);
-            const r = range.getBoundingClientRect();
-            if (r.height > 0.2) {
-              return {
-                left: r.left - preRect.left,
-                top: r.top - preRect.top,
-                height: r.height || lineFallbackHeightPx,
-                charWidth: Math.max(8, r.width || defaultCharW),
-              };
-            }
-          }
-          if (rawCol < clampedCol) {
-            const endIdx = Math.min(nodeLen, clampedCol - rawCol);
-            range.setStart(textNode, Math.max(0, endIdx - 1));
-            range.setEnd(textNode, endIdx);
-            const lr = range.getBoundingClientRect();
-            if (lr.height > 0.2) lastBeforeRect = lr;
-          }
-        }
-        rawCol += nodeLen;
-        textNode = walker.nextNode() as Text | null;
-      }
-
-      if (lastBeforeRect) {
-        return {
-          left: lastBeforeRect.right - preRect.left,
-          top: lastBeforeRect.top - preRect.top,
-          height: lastBeforeRect.height || lineFallbackHeightPx,
-          charWidth: defaultCharW,
-        };
-      }
-
-      const vRect = measureRoot.getBoundingClientRect();
-      return {
-        left: vRect.left - preRect.left,
-        top: vRect.top - preRect.top,
-        height: lineFallbackHeightPx,
-        charWidth: defaultCharW,
-      };
+      return measureSingleLineCaretRectFromLineEl({
+        lineDiv,
+        preRect,
+        lineText,
+        targetCol,
+        defaultCharW,
+        lineFallbackHeightPx,
+      });
     },
     [exactLineHeightPx, exactCodeLineHeightPx, fontSize, getLineDomElement]
   );
@@ -327,7 +256,7 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
       nextLine: number,
       isTypingEvent = false
     ) => {
-      scheduleCaretIdleReset(caretMoveTimerRef, setIsCaretMoving);
+      scheduleCaretIdleReset(caretMoveTimerRef, caretVisualStore.setIsCaretMoving);
 
       const prev = lastCaretPosRef.current;
       lastCaretPosRef.current = {
@@ -345,18 +274,18 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
 
       const farJump = isCaretFarJumpMove(prev.line, nextLine, dist, isTypingEvent);
       if (farJump) {
-        setIsCaretFarJump(true);
+        caretVisualStore.setIsCaretFarJump(true);
         if (caretFarJumpTimerRef.current !== null) {
           window.clearTimeout(caretFarJumpTimerRef.current);
         }
         caretFarJumpTimerRef.current = window.setTimeout(() => {
           caretFarJumpTimerRef.current = null;
-          setIsCaretFarJump(false);
+          caretVisualStore.setIsCaretFarJump(false);
         }, CARET_FAR_JUMP_DURATION_MS);
       } else if (caretFarJumpTimerRef.current !== null) {
         window.clearTimeout(caretFarJumpTimerRef.current);
         caretFarJumpTimerRef.current = null;
-        setIsCaretFarJump(false);
+        caretVisualStore.setIsCaretFarJump(false);
       }
 
       if (expCaretTrail && !isTypingEvent && !farJump && dist >= 4 && dist <= 680) {
@@ -379,16 +308,16 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
             width: caretStyle === 'block' ? Math.max(8, nextRect.charWidth * 0.7) : 2.5,
           });
         }
-        setCaretTrail((old) => [...old.slice(-5), ...newPoints]);
+        caretVisualStore.setCaretTrail((old) => [...old.slice(-5), ...newPoints]);
         window.setTimeout(() => {
           const removeIds = new Set(newPoints.map((p) => p.id));
-          setCaretTrail((old) => old.filter((p) => !removeIds.has(p.id)));
+          caretVisualStore.setCaretTrail((old) => old.filter((p) => !removeIds.has(p.id)));
         }, CARET_TRAIL_CLEANUP_MS);
       }
 
       if (expCaretBeacon && !isTypingEvent && (Math.abs(nextLine - prev.line) >= 1 || dist >= 42)) {
         const pulseId = ++trailIdCounterRef.current;
-        setCaretBeaconPulses((old) => [
+        caretVisualStore.setCaretBeaconPulses((old) => [
           ...old.slice(-3),
           {
             id: pulseId,
@@ -398,7 +327,7 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
           },
         ]);
         window.setTimeout(() => {
-          setCaretBeaconPulses((old) => old.filter((p) => p.id !== pulseId));
+          caretVisualStore.setCaretBeaconPulses((old) => old.filter((p) => p.id !== pulseId));
         }, 430);
       }
     },
@@ -504,17 +433,13 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
           activeCursorCol - 1
         );
         if (syncRect) {
-          setVisualCaretRect((prev) =>
-            prev &&
-            Math.abs(prev.left - syncRect.left) < 0.25 &&
-            Math.abs(prev.top - syncRect.top) < 0.25 &&
-            Math.abs(prev.height - syncRect.height) < 0.25 &&
-            Math.abs(prev.charWidth - syncRect.charWidth) < 0.25
-              ? prev
-              : syncRect
-          );
+          caretVisualStore.setVisualCaretRect(syncRect);
           if (!isComposingRef.current) {
             imeAnchorRectRef.current = syncRect;
+            if (textareaRef.current) {
+              textareaRef.current.style.left = `${Math.max(0, syncRect.left)}px`;
+              textareaRef.current.style.top = `${Math.max(0, syncRect.top)}px`;
+            }
           }
           triggerCaretVisualActivity(syncRect, activeCursorLine, isTypingEvent);
         }

@@ -76,13 +76,8 @@ export const GeminiHubView = React.memo(function GeminiHubView({
     setSlashMenuState,
     hoveringCheckbox,
     hoveringCodeCopy,
-    visualCaretRect,
-    isCaretMoving,
-    isCaretFarJump,
     isComposing,
     setIsComposing,
-    caretTrail,
-    caretBeaconPulses,
     visualSelectionRects,
     copiedId,
     isScrolling,
@@ -493,17 +488,12 @@ export const GeminiHubView = React.memo(function GeminiHubView({
                     selectionStart={selectionRange.start}
                     selectionEnd={selectionRange.end}
                     visualSelectionRects={visualSelectionRects}
-                    visualCaretRect={visualCaretRect}
-                    caretBeaconPulses={caretBeaconPulses}
-                    caretTrail={caretTrail}
                     undoSpotlight={undoSpotlight}
                     darkMode={darkMode}
                     expCaretBeacon={expCaretBeacon}
                     expCaretTrail={expCaretTrail}
                     expSmoothCaret={expSmoothCaret}
                     caretStyle={caretStyle}
-                    isCaretMoving={isCaretMoving}
-                    isCaretFarJump={isCaretFarJump}
                     isComposing={isComposing}
                     bindProxyTextarea={bindProxyTextarea}
                     setEditorFocused={setEditorFocused}

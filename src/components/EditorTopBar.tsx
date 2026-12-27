@@ -29,9 +29,11 @@ export const EditorTopBar = React.memo(function EditorTopBar({
 }) {
   const {
     tabs,
-    setTabs,
+    onReorderTabPaths,
+    switchToTabByPath,
+    closeTabByPath,
+    getCurrentDoc,
     activeTabPath,
-    setActiveTabPath,
     isGeminiHubMode,
     setIsGeminiHubMode,
     readableMdMode,
@@ -59,11 +61,11 @@ export const EditorTopBar = React.memo(function EditorTopBar({
     selectionRange,
     isDraggingTabRef,
     uiSpring,
-    currentDoc,
+    hasCurrentDoc,
+    currentDocIsDirty,
     hasHubTab,
     showToast,
-    runWithDocLoadingTransition,
-    saveFileToDisk,
+    saveCurrentDocNow,
     flushDirtyDocs,
     applyEditorEdit,
     copyToClipboard,
@@ -73,6 +75,8 @@ export const EditorTopBar = React.memo(function EditorTopBar({
     activeWorkspace,
     pendingPermissionWorkspace,
   } = slice;
+
+  const tabPaths = React.useMemo(() => tabs.map((t) => t.path), [tabs]);
 
   const isCloudSyncActionable =
     cloudSync.status === 'syncing' ||
@@ -137,17 +141,17 @@ export const EditorTopBar = React.memo(function EditorTopBar({
           <Reorder.Group
             as="nav"
             axis="x"
-            values={tabs}
-            onReorder={setTabs}
+            values={tabPaths}
+            onReorder={onReorderTabPaths}
             className="flex items-center gap-1 overflow-x-auto no-scrollbar"
           >
             {tabs.map((tab) => {
               const isCurrent = !isGeminiHubMode && tab.path === activeTabPath;
-              const isDirty = tab.content !== tab.savedContent;
+              const isDirty = tab.isDirty;
               return (
                 <Reorder.Item
                   key={tab.path}
-                  value={tab}
+                  value={tab.path}
                   as="div"
                   layout="position"
                   transition={uiSpring}
@@ -167,12 +171,7 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                   onClick={() => {
                     if (isDraggingTabRef.current) return;
                     if (!isGeminiHubMode && !settingsMaximized && tab.path === activeTabPath) return;
-                    flushDirtyDocs(false);
-                    setSettingsMaximized(false);
-                    runWithDocLoadingTransition(tab.name, tab.content.length, () => {
-                      setIsGeminiHubMode(false);
-                      setActiveTabPath(tab.path);
-                    });
+                    switchToTabByPath(tab.path);
                   }}
                   title="点击切换文档，按住左右拖动可自由排序"
                   className={`group relative inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full text-xs font-medium leading-none cursor-grab active:cursor-grabbing transition-colors duration-100 shrink-0 whitespace-nowrap select-none ${
@@ -206,16 +205,7 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                       onPointerDown={(e) => e.stopPropagation()}
                       onClick={(e) => {
                         e.stopPropagation();
-                        if (tab.content !== tab.savedContent) {
-                          saveFileToDisk(tab.path, tab.content, false);
-                        }
-                        setTabs((prev) => {
-                          const next = prev.filter((t) => t.path !== tab.path);
-                          if (activeTabPath === tab.path) {
-                            setActiveTabPath(next[next.length - 1]?.path || '');
-                          }
-                          return next;
-                        });
+                        closeTabByPath(tab.path);
                       }}
                       className="relative z-10 opacity-0 group-hover:opacity-70 hover:!opacity-100 inline-flex items-center justify-center w-4 h-4 shrink-0 rounded-full transition-opacity cursor-pointer"
                     >
@@ -263,7 +253,7 @@ export const EditorTopBar = React.memo(function EditorTopBar({
 
           {/* Explicit Save Pill when Current Document has Unsaved Changes */}
           <AnimatePresence mode="popLayout">
-            {currentDoc && currentDoc.content !== currentDoc.savedContent && (
+            {hasCurrentDoc && currentDocIsDirty && (
               <motion.button
                 layout="position"
                 initial={{ opacity: 0, scale: 0.9, x: 6 }}
@@ -273,9 +263,7 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                 whileTap={{ scale: 0.95 }}
                 transition={uiSpring}
                 onMouseDown={(e) => e.preventDefault()}
-                onClick={() =>
-                  saveFileToDisk(currentDoc.path, currentDoc.content, true)
-                }
+                onClick={() => saveCurrentDocNow()}
                 title="主动保存当前文档 (Ctrl + S)"
                 className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-xs font-medium leading-none whitespace-nowrap cursor-pointer ${
                   darkMode
@@ -291,7 +279,7 @@ export const EditorTopBar = React.memo(function EditorTopBar({
 
           {/* Floating Selection Action Pill */}
           <AnimatePresence mode="popLayout">
-            {selectionRange.text && currentDoc && (
+            {selectionRange.text && hasCurrentDoc && (
               <motion.button
                 layout="position"
                 initial={{ opacity: 0, scale: 0.9, x: 10 }}
@@ -301,8 +289,10 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                 whileTap={{ scale: 0.96 }}
                 transition={uiSpring}
                 onClick={() => {
+                  const latestDoc = getCurrentDoc();
+                  if (!latestDoc) return;
                   if (isGeminiHubMode) {
-                    const val = currentDoc.content;
+                    const val = latestDoc.content;
                     const lineEndIdx = val.indexOf('\n', selectionRange.end);
                     const insertPos = lineEndIdx === -1 ? val.length : lineEndIdx;
                     const followUpSnippet = `\n\n## ❓ [待解答] 追问「${selectionRange.text
@@ -318,7 +308,7 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                     applyEditorEdit(nextVal, cursorTarget, cursorTarget);
                     showToast('已在选中内容下方插入原位追问');
                   } else {
-                    const prompt = `针对工作区文件 "${currentDoc.path}" 的第 ${selectionRange.startLine}–${selectionRange.endLine} 行：\n\`\`\`\n${selectionRange.text}\n\`\`\`\n请帮我：`;
+                    const prompt = `针对工作区文件 "${latestDoc.path}" 的第 ${selectionRange.startLine}–${selectionRange.endLine} 行：\n\`\`\`\n${selectionRange.text}\n\`\`\`\n请帮我：`;
                     copyToClipboard(prompt, 'sel-pill');
                   }
                 }}

@@ -15,6 +15,7 @@ import { getSurfaceClass, SURFACE_VAR_CLASSES } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
 import { WordGoalVial } from './WordGoalVial';
 import { FocusPrismTimer } from './FocusPrismTimer';
+import { focusPrismStore, useFocusPrismSummary } from '../stores/focusPrismStore';
 import { SmoothHorizontalCollapse, SmoothSwap, StableLabelSlot } from './MotionPrimitives';
 import type {
   OutlineSlice,
@@ -261,6 +262,49 @@ export const OutlineRailView = React.memo(function OutlineRailView({
   );
 });
 
+const setFocusPrismLiveSummary = focusPrismStore.setSummary;
+
+const StatusBarFocusPrismButton = React.memo(function StatusBarFocusPrismButton({
+  focusPrismShowcaseOpen,
+  onClick,
+  'data-testid': testId,
+}: {
+  focusPrismShowcaseOpen: boolean;
+  onClick: () => void;
+  'data-testid'?: string;
+}) {
+  const focusPrismLiveSummary = useFocusPrismSummary();
+  const prismActiveInBackground =
+    focusPrismLiveSummary.status === 'running' ||
+    focusPrismLiveSummary.status === 'paused';
+
+  return (
+    <button
+      type="button"
+      data-testid={testId}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={onClick}
+      title={
+        prismActiveInBackground
+          ? `点击唤出心流专注棱镜（当前剩余 ${focusPrismLiveSummary.formattedTime}）`
+          : '按需唤出心流专注光学棱镜'
+      }
+      className={`inline-flex items-center gap-1 cursor-pointer transition-colors ${
+        focusPrismShowcaseOpen || focusPrismLiveSummary.status === 'running'
+          ? 'text-[var(--accent-primary)] font-medium'
+          : 'hover:text-[var(--text-primary)]'
+      }`}
+    >
+      <Sparkles className="w-3 h-3 shrink-0" />
+      <span className="tabular-nums">
+        {prismActiveInBackground
+          ? `棱镜 ${focusPrismLiveSummary.formattedTime}`
+          : '棱镜'}
+      </span>
+    </button>
+  );
+});
+
 export const StatusBarMetadata = React.memo(function StatusBarMetadata({
   slice,
 }: {
@@ -303,8 +347,6 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
     setFocusPrismMinutes,
     focusPrismShowcaseOpen,
     setFocusPrismShowcaseOpen,
-    focusPrismLiveSummary,
-    setFocusPrismLiveSummary,
     expKeySound,
     keySoundVolume,
     showToast,
@@ -342,10 +384,6 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
     saveState === 'saving' ? 'saving' : isDirty ? 'unsaved' : 'synced';
   const saveLabelText =
     saveState === 'saving' ? '保存中' : isDirty ? '未保存' : '已同步';
-
-  const prismActiveInBackground =
-    focusPrismLiveSummary.status === 'running' ||
-    focusPrismLiveSummary.status === 'paused';
 
   const handleToggleWordGoalShowcase = React.useCallback(() => {
     setFocusPrismShowcaseOpen(false);
@@ -496,29 +534,11 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
                   {(hasMetaInSecondary || visibleWordGoalSummon) && (
                     <span aria-hidden="true" className="mx-2">·</span>
                   )}
-                  <button
-                    type="button"
+                  <StatusBarFocusPrismButton
                     data-testid="status-summon-focus-prism"
-                    onMouseDown={(e) => e.preventDefault()}
+                    focusPrismShowcaseOpen={focusPrismShowcaseOpen}
                     onClick={handleToggleFocusPrismShowcase}
-                    title={
-                      prismActiveInBackground
-                        ? `点击唤出心流专注棱镜（当前剩余 ${focusPrismLiveSummary.formattedTime}）`
-                        : '按需唤出心流专注光学棱镜'
-                    }
-                    className={`inline-flex items-center gap-1 cursor-pointer transition-colors ${
-                      focusPrismShowcaseOpen || focusPrismLiveSummary.status === 'running'
-                        ? 'text-[var(--accent-primary)] font-medium'
-                        : 'hover:text-[var(--text-primary)]'
-                    }`}
-                  >
-                    <Sparkles className="w-3 h-3 shrink-0" />
-                    <span className="tabular-nums">
-                      {prismActiveInBackground
-                        ? `棱镜 ${focusPrismLiveSummary.formattedTime}`
-                        : '棱镜'}
-                    </span>
-                  </button>
+                  />
                 </SmoothHorizontalCollapse>
                 {visibleWordCountItem && <span aria-hidden="true" className="mx-2">·</span>}
               </SmoothHorizontalCollapse>

@@ -9,6 +9,7 @@ import {
   type FocusPrismLiveSummary,
   type FocusPrismStatus,
 } from '../utils/focusPrismHelpers';
+import { focusPrismStore } from '../stores/focusPrismStore';
 
 export interface FocusPrismTimerProps {
   open: boolean;
@@ -128,13 +129,15 @@ export const FocusPrismTimer = React.memo(function FocusPrismTimer({
 
   const formattedTime = formatCountdown(remainingSeconds);
 
-  // Report live summary upward so hover entry and CommandPalette reflect background running state
+  // Report live summary to external store (and optional callback) so status bar and open CommandPalette update at 1Hz without re-rendering App
   useEffect(() => {
-    onStatusChange?.({
+    const summary: FocusPrismLiveSummary = {
       status,
       remainingSeconds,
       formattedTime,
-    });
+    };
+    focusPrismStore.setSummary(summary);
+    onStatusChange?.(summary);
   }, [status, remainingSeconds, formattedTime, onStatusChange]);
 
   const handleStartOrPause = useCallback(() => {

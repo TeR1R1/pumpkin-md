@@ -39,6 +39,7 @@ import type {
   FullTextSearchResponse,
 } from '../types/editor';
 import type { CommandPaletteSlice } from '../hooks/useAppSlices';
+import { useFocusPrismSummary } from '../stores/focusPrismStore';
 import { GEMINI_HUB_PATH } from '../constants/themes';
 import {
   flattenFileTree,
@@ -53,10 +54,33 @@ interface CommandItem {
   subtitle: string;
   keywords: string;
   shortcut?: string;
-  badge?: string;
+  badge?: React.ReactNode;
   icon: React.ReactNode;
   run: () => void;
 }
+
+const FocusPrismCommandBadge = React.memo(function FocusPrismCommandBadge({
+  focusPrismShowcaseOpen,
+  expFocusPrism,
+}: {
+  focusPrismShowcaseOpen: boolean;
+  expFocusPrism: boolean;
+}) {
+  const focusPrismLiveSummary = useFocusPrismSummary();
+  return (
+    <span className="tabular-nums">
+      {focusPrismLiveSummary.status === 'running'
+        ? `专注中 ${focusPrismLiveSummary.formattedTime}`
+        : focusPrismLiveSummary.status === 'paused'
+        ? `已暂停 ${focusPrismLiveSummary.formattedTime}`
+        : focusPrismShowcaseOpen
+        ? '已展开'
+        : expFocusPrism
+        ? '按需唤出'
+        : '启用并唤出'}
+    </span>
+  );
+});
 
 interface SearchFlatRow {
   key: string;
@@ -109,7 +133,6 @@ export const CommandPalette = React.memo(function CommandPalette({
     setExpFocusPrism,
     focusPrismShowcaseOpen,
     setFocusPrismShowcaseOpen,
-    focusPrismLiveSummary,
     focusMode,
     toggleFocusMode,
     cloudSync,
@@ -418,16 +441,12 @@ export const CommandPalette = React.memo(function CommandPalette({
         title: '心流专注棱镜（光学计时）',
         subtitle: '按需唤出桌面级多面体光学棱镜台，开启折射流光专注计时（收起后后台持续运行）',
         keywords: '心流 专注 棱镜 光学 计时 番茄钟 倒计时 拟物 focus prism timer',
-        badge:
-          focusPrismLiveSummary.status === 'running'
-            ? `专注中 ${focusPrismLiveSummary.formattedTime}`
-            : focusPrismLiveSummary.status === 'paused'
-            ? `已暂停 ${focusPrismLiveSummary.formattedTime}`
-            : focusPrismShowcaseOpen
-            ? '已展开'
-            : expFocusPrism
-            ? '按需唤出'
-            : '启用并唤出',
+        badge: (
+          <FocusPrismCommandBadge
+            focusPrismShowcaseOpen={focusPrismShowcaseOpen}
+            expFocusPrism={expFocusPrism}
+          />
+        ),
         icon: <Sparkles className="w-4 h-4" />,
         run: () => {
           if (!expFocusPrism) {
@@ -560,7 +579,6 @@ export const CommandPalette = React.memo(function CommandPalette({
     wordGoalShowcaseOpen,
     expFocusPrism,
     focusPrismShowcaseOpen,
-    focusPrismLiveSummary,
     focusMode,
     cloudSync,
     hubTab,
@@ -1550,4 +1568,9 @@ export const CommandPalette = React.memo(function CommandPalette({
       )}
     </AnimatePresence>
   );
+}, (prev, next) => {
+  if (!prev.slice.commandPaletteOpen && !next.slice.commandPaletteOpen) {
+    return true;
+  }
+  return prev.slice === next.slice;
 });

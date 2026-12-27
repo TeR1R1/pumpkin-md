@@ -1,5 +1,6 @@
 import React from 'react';
 import type { CaretStyleId } from '../types/editor';
+import { useCaretVisualSnapshot } from '../stores/caretVisualStore';
 
 export interface VisualCaretRect {
   left: number;
@@ -36,15 +37,15 @@ export interface CustomCaretOverlayProps {
   selectionStart: number;
   selectionEnd: number;
   visualSelectionRects: VisualSelectionRect[];
-  visualCaretRect: VisualCaretRect | null;
-  caretBeaconPulses: CaretBeaconPulse[];
-  caretTrail: CaretTrailPoint[];
+  visualCaretRect?: VisualCaretRect | null;
+  caretBeaconPulses?: CaretBeaconPulse[];
+  caretTrail?: CaretTrailPoint[];
   darkMode: boolean;
   expCaretBeacon: boolean;
   expCaretTrail: boolean;
   expSmoothCaret: boolean;
   caretStyle: CaretStyleId;
-  isCaretMoving: boolean;
+  isCaretMoving?: boolean;
   isCaretFarJump?: boolean;
   isComposing?: boolean;
 }
@@ -60,6 +61,8 @@ type TrailGhostCSSProperties = React.CSSProperties & {
 /**
  * O(1) Zero-Drift Visual Caret, Comet Trail, Beacon Spotlight & Full Selection Overlay.
  * Shared across DualLayerEditorView and GeminiHubView so caret styling and alignment stay in lockstep.
+ * Subscribes directly to caretVisualStore via useSyncExternalStore so high-frequency caret visual updates
+ * never trigger root App or editor tree re-renders.
  */
 export const CustomCaretOverlay = React.memo(function CustomCaretOverlay({
   editorFocused,
@@ -67,18 +70,32 @@ export const CustomCaretOverlay = React.memo(function CustomCaretOverlay({
   selectionStart,
   selectionEnd,
   visualSelectionRects,
-  visualCaretRect,
-  caretBeaconPulses,
-  caretTrail,
+  visualCaretRect: visualCaretRectProp,
+  caretBeaconPulses: caretBeaconPulsesProp,
+  caretTrail: caretTrailProp,
   darkMode,
   expCaretBeacon,
   expCaretTrail,
   expSmoothCaret,
   caretStyle,
-  isCaretMoving,
-  isCaretFarJump = false,
+  isCaretMoving: isCaretMovingProp,
+  isCaretFarJump: isCaretFarJumpProp,
   isComposing = false,
 }: CustomCaretOverlayProps) {
+  const storeSnap = useCaretVisualSnapshot();
+  const visualCaretRect =
+    visualCaretRectProp !== undefined ? visualCaretRectProp : storeSnap.visualCaretRect;
+  const caretBeaconPulses =
+    caretBeaconPulsesProp !== undefined
+      ? caretBeaconPulsesProp
+      : storeSnap.caretBeaconPulses;
+  const caretTrail =
+    caretTrailProp !== undefined ? caretTrailProp : storeSnap.caretTrail;
+  const isCaretMoving =
+    isCaretMovingProp !== undefined ? isCaretMovingProp : storeSnap.isCaretMoving;
+  const isCaretFarJump =
+    isCaretFarJumpProp !== undefined ? isCaretFarJumpProp : storeSnap.isCaretFarJump;
+
   if (!(editorFocused || hasContextMenu)) {
     return null;
   }
