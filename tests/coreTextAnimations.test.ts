@@ -131,6 +131,31 @@ describe('core text animation push anchors', () => {
     assert.equal(extractPlainText(tree), line);
   });
 
+  it('renders a zero-width data-push-anchor inside bold, italic, inline code, and wikilink spans without altering plain text', () => {
+    const palette = getActivePalette(true, 'aistudio');
+
+    const boldLine = '前缀 **粗体测试** 后缀';
+    // Cursor inside **粗体|测试** (offset 7)
+    const boldTree = renderInlineTokens(boldLine, palette, 'k-bold', true, true, undefined, false, 7);
+    assert.equal(collectPushAnchors(boldTree).length, 1);
+    assert.equal(extractPlainText(boldTree), boldLine);
+
+    const italicLine = '前缀 *斜体测试* 后缀';
+    const italicTree = renderInlineTokens(italicLine, palette, 'k-it', true, true, undefined, false, 6);
+    assert.equal(collectPushAnchors(italicTree).length, 1);
+    assert.equal(extractPlainText(italicTree), italicLine);
+
+    const codeLine = '前缀 `codeTest` 后缀';
+    const codeTree = renderInlineTokens(codeLine, palette, 'k-code', true, true, undefined, false, 6);
+    assert.equal(collectPushAnchors(codeTree).length, 1);
+    assert.equal(extractPlainText(codeTree), codeLine);
+
+    const wlLine = '前缀 [[目标文档]] 后缀';
+    const wlTree = renderInlineTokens(wlLine, palette, 'k-wl', true, true, undefined, false, 7);
+    assert.equal(collectPushAnchors(wlTree).length, 1);
+    assert.equal(extractPlainText(wlTree), wlLine);
+  });
+
   it('preserves zero-width data-push-anchor when sentence spotlight dimming is applied', () => {
     const line = '第一句内容。第二句正在输入测试。';
     const baseTree = highlightWordInPlainSegment(line, undefined, 'k3', 10);
@@ -158,12 +183,15 @@ describe('core text animation guards against accidental removal or degradation',
     assert.match(editorViewSrc, /const disableInlineMorph = reducedMotion;/);
   });
 
-  it('enforces line-level data-snap-measure, O(1) getLineDomElement, FLIP wrap transition, and compositor translateX push WAAPI', () => {
-    // Line-level targeted snap-measure only (forbid whole-tree preEl snap-measure and full querySelectorAll scans)
+  it('enforces offscreen clone-probe snap-measure (preserving live CSS syntax transitions), O(1) getLineDomElement, FLIP wrap transition, and compositor translateX push WAAPI', () => {
+    // Offscreen clone-probe snap-measure only: forbid setting data-snap-measure on preEl OR live line divs
+    // (setting transition:none on live line divs before browser paint kills .md-syntax-token CSS transitions!)
     assert.doesNotMatch(editorViewSrc, /preEl\.setAttribute\('data-snap-measure'/);
+    assert.doesNotMatch(editorViewSrc, /\.div\.setAttribute\('data-snap-measure'/);
     assert.doesNotMatch(editorViewSrc, /preEl\.querySelectorAll(?:<HTMLElement>)?\('\[data-line-idx\]'\)/);
     assert.match(editorViewSrc, /getLineDomElement\(preEl,/);
-    assert.match(editorViewSrc, /\.div\.setAttribute\('data-snap-measure',\s*'true'\)/);
+    assert.match(editorViewSrc, /probe\.setAttribute\('data-snap-measure',\s*'true'\)/);
+    assert.match(editorViewSrc, /visual\.cloneNode\(true\)/);
     assert.match(editorViewSrc, /data-push-no-morph/);
 
     // FLIP compositor wrap transition (no per-frame height layout animation)
@@ -211,6 +239,7 @@ describe('core text animation guards against accidental removal or degradation',
     assert.match(indexCssSrc, /\.editor-sync-layer\s+\[data-push-no-morph="true"\]\s+\*/);
     assert.doesNotMatch(editorViewSrc, /preEl\.setAttribute\('data-push-no-morph'/);
     assert.doesNotMatch(indexCssSrc, /\.editor-sync-layer\[data-snap-measure="true"\]/);
+    assert.doesNotMatch(indexCssSrc, /\.editor-sync-layer\s+\[data-line-wrap-morph="true"\]\s+\*/);
     assert.match(indexCssSrc, /\.editor-sync-layer\s+\[data-snap-measure="true"\]\s+\*/);
     assert.match(indexCssSrc, /\.md-syntax-token\s*\{[\s\S]*?--md-morph-ms/);
     assert.match(indexCssSrc, /\.md-heading-hash\s*\{[\s\S]*?--md-morph-ms/);

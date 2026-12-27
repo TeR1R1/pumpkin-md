@@ -643,6 +643,13 @@ export function renderInlineTokens(
         const innerCode = full.slice(1, -1);
         const hasNestedBold = INNER_NESTED_BOLD_REGEX.test(innerCode);
         const cleanInner = hasNestedBold ? innerCode.slice(2, -2) : innerCode;
+        const openDelimLen = hasNestedBold ? 3 : 1;
+        const codeAnchor =
+          tokenAnchor >= openDelimLen && tokenAnchor <= openDelimLen + cleanInner.length
+            ? tokenAnchor - openDelimLen
+            : tokenAnchor >= 0 && tokenAnchor < openDelimLen
+            ? 0
+            : -1;
         parts.push(
           <span key={k}>
             <span className={delimClass} style={pStyles.code}>
@@ -652,7 +659,7 @@ export function renderInlineTokens(
               className={hasNestedBold ? 'md-synthetic-bold' : undefined}
               style={pStyles.codePill}
             >
-              {highlightWordInPlainSegment(cleanInner, highlightWord, k)}
+              {highlightWordInPlainSegment(cleanInner, highlightWord, k, codeAnchor)}
             </span>
             <span className={delimClass} style={pStyles.code}>
               {hasNestedBold ? '**`' : '`'}
@@ -700,6 +707,12 @@ export function renderInlineTokens(
           : wrapsPureCode
           ? pStyles.emphasisTransparent
           : pStyles.emphasisPill;
+        const innerAnchor =
+          tokenAnchor >= 2 && tokenAnchor <= 2 + innerText.length
+            ? tokenAnchor - 2
+            : tokenAnchor >= 0 && tokenAnchor < 2
+            ? 0
+            : -1;
         parts.push(
           <span key={k}>
             <span className={delimClass} style={delimStyle}>
@@ -714,7 +727,7 @@ export function renderInlineTokens(
                 liveMarkdown,
                 highlightWord,
                 true,
-                -1,
+                innerAnchor,
                 darkMode
               )}
             </span>
@@ -728,6 +741,12 @@ export function renderInlineTokens(
       case 'italic': {
         // Italic *...* (with recursive nested inline support)
         const innerItalic = full.slice(1, -1);
+        const italicAnchor =
+          tokenAnchor >= 1 && tokenAnchor <= 1 + innerItalic.length
+            ? tokenAnchor - 1
+            : tokenAnchor >= 0 && tokenAnchor < 1
+            ? 0
+            : -1;
         parts.push(
           <span key={k}>
             <span className={delimClass} style={pStyles.quote}>
@@ -742,7 +761,7 @@ export function renderInlineTokens(
                 liveMarkdown,
                 highlightWord,
                 true,
-                -1,
+                italicAnchor,
                 darkMode
               )}
             </span>
@@ -777,6 +796,13 @@ export function renderInlineTokens(
           token.wikilinkTarget || (pipeIdx >= 0 ? inner.slice(0, pipeIdx).trim() : inner.trim());
         const openDelim = pipeIdx >= 0 ? full.slice(0, 2 + pipeIdx + 1) : '[[';
         const displayRaw = pipeIdx >= 0 ? inner.slice(pipeIdx + 1) : inner;
+        const openLen = openDelim.length;
+        const wlAnchor =
+          tokenAnchor >= openLen && tokenAnchor <= openLen + displayRaw.length
+            ? tokenAnchor - openLen
+            : tokenAnchor >= 0 && tokenAnchor < openLen
+            ? 0
+            : -1;
         parts.push(
           <span
             key={k}
@@ -789,7 +815,7 @@ export function renderInlineTokens(
               {openDelim}
             </span>
             <span style={WIKILINK_TEXT_STYLE}>
-              {highlightWordInPlainSegment(displayRaw, highlightWord, `${k}-wl`)}
+              {highlightWordInPlainSegment(displayRaw, highlightWord, `${k}-wl`, wlAnchor)}
             </span>
             <span className={delimClass} style={WIKILINK_DELIM_STYLE}>
               ]]
