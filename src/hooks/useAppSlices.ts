@@ -1189,6 +1189,8 @@ export function useAppSlices(domains: AppDomainBundle) {
     () => ({
       prefs: editorState.settingsPrefs,
       updatePref: editorState.updatePref,
+      resetAllPrefs: editorState.resetAllPrefs,
+      resetCardPrefs: editorState.resetCardPrefs,
       onChangeThemeMode: editorState.handleThemeModeChange,
       activePalette: editorState.activePalette,
       controlCenterOpen: editorState.controlCenterOpen,
@@ -1213,6 +1215,8 @@ export function useAppSlices(domains: AppDomainBundle) {
     [
       editorState.settingsPrefs,
       editorState.updatePref,
+      editorState.resetAllPrefs,
+      editorState.resetCardPrefs,
       editorState.handleThemeModeChange,
       editorState.activePalette,
       editorState.controlCenterOpen,

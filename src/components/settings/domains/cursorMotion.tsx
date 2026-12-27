@@ -3,6 +3,7 @@ import { MousePointerClick } from 'lucide-react';
 import { CaretStyleId } from '../../../types/editor';
 import { SegmentedControl, SegmentedOption } from '../SegmentedControl';
 import { SmoothCollapse } from '../../MotionPrimitives';
+import { renderSearchableItemList } from '../SettingToggleRow';
 import {
   CursorMotionPrefs,
   RenderToggleItemRowFn,
@@ -109,13 +110,15 @@ export function buildCursorMotionCards(
       icon: <MousePointerClick className="w-3.5 h-3.5 text-[var(--accent-success)]" />,
       accentColor: 'text-[var(--accent-success)]',
       itemIds: CARET_ENGINE_ITEM_IDS,
-      renderCardBody: (scopePrefix, onItemContextMenu) => (
-        <div className="space-y-1.5">
-          {CARET_ENGINE_ITEM_IDS.map((itemId) =>
-            renderToggleItemRow(itemId, scopePrefix, onItemContextMenu)
-          )}
-        </div>
-      ),
+      renderCardBody: (scopePrefix, onItemContextMenu, searchContext) =>
+        renderSearchableItemList(
+          CARET_ENGINE_ITEM_IDS,
+          renderToggleItemRow,
+          scopePrefix,
+          onItemContextMenu,
+          searchContext,
+          'space-y-1.5'
+        ),
     },
   ];
 }

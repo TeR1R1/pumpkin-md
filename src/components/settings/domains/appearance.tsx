@@ -7,13 +7,26 @@ import {
   QuoteBlockStyleId,
   MdCollapseStyleId,
   SemanticPalette,
+  ThemeMode,
 } from '../../../types/editor';
 import { DARK_PALETTES, LIGHT_PALETTES } from '../../../theme';
 import {
   SegmentedControl,
   SegmentedOption,
 } from '../SegmentedControl';
-import { AppearancePrefs, SettingCardDescriptor, UpdatePrefFn } from '../types';
+import {
+  AppearancePrefs,
+  RenderToggleItemRowFn,
+  SettingCardDescriptor,
+  SettingItemDescriptor,
+  UpdatePrefFn,
+} from '../types';
+
+const THEME_MODE_OPTIONS: readonly SegmentedOption<ThemeMode>[] = [
+  { value: 'dark', label: '深色' },
+  { value: 'light', label: '浅色' },
+  { value: 'system', label: '跟随系统' },
+];
 
 const COLOR_PRESET_IDS: readonly ColorPresetId[] = [
   'aistudio',
@@ -52,11 +65,77 @@ const MD_COLLAPSE_STYLE_OPTIONS: readonly SegmentedOption<MdCollapseStyleId>[] =
   { value: 'fade', label: '渐隐' },
 ];
 
+export interface AppearanceItemParams {
+  appearance: AppearancePrefs;
+  onChangeThemeMode?: (mode: ThemeMode, origin?: { x: number; y: number }) => void;
+  uiSpring: Transition;
+  updatePref: UpdatePrefFn;
+}
+
+export function buildAppearanceItems({
+  appearance,
+  onChangeThemeMode,
+  uiSpring,
+  updatePref,
+}: AppearanceItemParams): SettingItemDescriptor[] {
+  const { darkMode, themeMode } = appearance;
+
+  return [
+    {
+      id: 'item:dark-mode',
+      cardId: 'card:color-preset',
+      cardTitle: '外观与文本分色',
+      category: 'appearance',
+      label: '外观主题',
+      desc: '深色、浅色或跟随系统外观',
+      keywords: '深色 浅色 跟随系统 外观 主题 dark light system mode theme',
+      checked: darkMode,
+      onToggle: () => {
+        const nextMode: ThemeMode = darkMode ? 'light' : 'dark';
+        if (onChangeThemeMode) {
+          onChangeThemeMode(nextMode);
+        } else {
+          updatePref('appearance', 'themeMode', nextMode);
+        }
+      },
+      renderControl: (scopePrefix: string) => (
+        <SegmentedControl
+          options={THEME_MODE_OPTIONS}
+          value={themeMode}
+          onChange={(nextMode, e) => {
+            const origin =
+              e && (e.clientX !== 0 || e.clientY !== 0)
+                ? { x: e.clientX, y: e.clientY }
+                : undefined;
+            if (onChangeThemeMode) {
+              onChangeThemeMode(nextMode, origin);
+            } else {
+              updatePref('appearance', 'themeMode', nextMode);
+            }
+          }}
+          layoutId={`${scopePrefix}-themeModePill`}
+          transition={uiSpring}
+          darkMode={darkMode}
+          columns={3}
+          containerClassName={`grid grid-cols-3 p-0.5 rounded-full w-44 shrink-0 ${
+            darkMode ? 'bg-[#131314]/80' : 'bg-black/[0.05]'
+          }`}
+          buttonClassName="py-1 px-1.5 rounded-full text-[11px] font-medium text-center whitespace-nowrap transition-colors"
+          pillClassName={`rounded-full ${
+            darkMode ? 'bg-[#A8C7FA]' : 'bg-[#0B57D0]'
+          }`}
+        />
+      ),
+    },
+  ];
+}
+
 export interface AppearanceDomainParams {
   appearance: AppearancePrefs;
   activePalette: SemanticPalette;
   uiSpring: Transition;
   updatePref: UpdatePrefFn;
+  renderToggleItemRow: RenderToggleItemRowFn;
 }
 
 export function buildAppearanceCards({
@@ -64,6 +143,7 @@ export function buildAppearanceCards({
   activePalette,
   uiSpring,
   updatePref,
+  renderToggleItemRow,
 }: AppearanceDomainParams): SettingCardDescriptor[] {
   const {
     darkMode,
@@ -84,74 +164,86 @@ export function buildAppearanceCards({
   );
 
   return [
-    // Card 3: Functional Text Coloring Presets (Default Quick Setting #3)
+    // Card 3: Appearance Theme & Functional Text Coloring Presets (Default Quick Setting #3)
     {
       id: 'card:color-preset',
       category: 'appearance',
-      title: '文本分色',
-      subtitle: '语义自动赋色',
-      keywords: '颜色 分色 调色盘 主题 对话 标题 晴空微蓝 晨雾极光 暖纸手稿 墨韵素白 color palette preset',
+      title: '外观与文本分色',
+      subtitle: '深浅外观与语义自动赋色',
+      keywords:
+        '深色 浅色 跟随系统 外观 主题 颜色 分色 调色盘 对话 标题 晴空微蓝 晨雾极光 暖纸手稿 墨韵素白 dark light system theme color palette preset',
       icon: <Palette className="w-3.5 h-3.5 text-[var(--accent-warning)]" />,
       accentColor: 'text-[var(--accent-warning)]',
-      renderCardBody: (scopePrefix: string) => (
-        <div>
-          <SegmentedControl
-            options={colorPresetOptions}
-            value={colorPreset}
-            onChange={(val) => updatePref('appearance', 'colorPreset', val)}
-            layoutId={`${scopePrefix}-colorPresetCard`}
-            transition={uiSpring}
-            darkMode={darkMode}
-            columns={2}
-            containerClassName="grid grid-cols-2 gap-1.5 mb-3"
-            buttonClassName={`p-2.5 rounded-xl text-left transition-colors ${
-              darkMode ? 'hover:bg-white/[0.04]' : 'hover:bg-black/[0.03]'
-            }`}
-            activeTextClassName=""
-            inactiveTextClassName=""
-            pillClassName={`rounded-xl ${
-              darkMode
-                ? 'bg-[#A8C7FA]/16 ring-1 ring-[#A8C7FA]'
-                : 'bg-[#D3E3FD] ring-1 ring-[#0B57D0]'
-            }`}
-            renderOption={(opt) => {
-              const p = activePalettes[opt.value];
-              return (
-                <>
-                  <div className="relative z-10 text-xs font-medium text-[var(--text-primary)]">
-                    {p.name}
-                  </div>
-                  <div className="relative z-10 text-[11px] text-[var(--text-muted)] truncate mt-0.5">
-                    {p.desc}
-                  </div>
-                  <div className="relative z-10 flex items-center gap-1 mt-1.5">
-                    {[
-                      p.heading,
-                      p.listMarker,
-                      p.dialogue,
-                      p.bracket,
-                      p.label,
-                      p.quote,
-                    ].map((hex, i) => (
-                      <span
-                        key={i}
-                        style={{ backgroundColor: hex }}
-                        className="w-2.5 h-2.5 rounded-full"
-                      />
-                    ))}
-                  </div>
-                </>
-              );
-            }}
-          />
+      itemIds: ['item:dark-mode'],
+      renderCardBody: (scopePrefix, onItemContextMenu, searchContext) => (
+        <div className="space-y-3">
+          {renderToggleItemRow('item:dark-mode', scopePrefix, onItemContextMenu, {
+            highlightQuery: searchContext?.query.trim() || undefined,
+            isSearchMatched: Boolean(
+              searchContext?.query.trim() &&
+                searchContext.matchedItemIds.has('item:dark-mode')
+            ),
+          })}
 
-          <div className="grid grid-cols-3 gap-1.5 text-[11px] pt-1">
-            <span style={{ color: activePalette.heading }}># 章节标题</span>
-            <span style={{ color: activePalette.listMarker }}>- 列表序号</span>
-            <span style={{ color: activePalette.dialogue }}>“对话引号”</span>
-            <span style={{ color: activePalette.bracket }}>【书名重点】</span>
-            <span style={{ color: activePalette.label }}>角色：标签</span>
-            <span style={{ color: activePalette.aside }}>（括号备注）</span>
+          <div>
+            <SegmentedControl
+              options={colorPresetOptions}
+              value={colorPreset}
+              onChange={(val) => updatePref('appearance', 'colorPreset', val)}
+              layoutId={`${scopePrefix}-colorPresetCard`}
+              transition={uiSpring}
+              darkMode={darkMode}
+              columns={2}
+              containerClassName="grid grid-cols-2 gap-1.5 mb-3"
+              buttonClassName={`p-2.5 rounded-xl text-left transition-colors ${
+                darkMode ? 'hover:bg-white/[0.04]' : 'hover:bg-black/[0.03]'
+              }`}
+              activeTextClassName=""
+              inactiveTextClassName=""
+              pillClassName={`rounded-xl ${
+                darkMode
+                  ? 'bg-[#A8C7FA]/16 ring-1 ring-[#A8C7FA]'
+                  : 'bg-[#D3E3FD] ring-1 ring-[#0B57D0]'
+              }`}
+              renderOption={(opt) => {
+                const p = activePalettes[opt.value];
+                return (
+                  <>
+                    <div className="relative z-10 text-xs font-medium text-[var(--text-primary)]">
+                      {p.name}
+                    </div>
+                    <div className="relative z-10 text-[11px] text-[var(--text-muted)] truncate mt-0.5">
+                      {p.desc}
+                    </div>
+                    <div className="relative z-10 flex items-center gap-1 mt-1.5">
+                      {[
+                        p.heading,
+                        p.listMarker,
+                        p.dialogue,
+                        p.bracket,
+                        p.label,
+                        p.quote,
+                      ].map((hex, i) => (
+                        <span
+                          key={i}
+                          style={{ backgroundColor: hex }}
+                          className="w-2.5 h-2.5 rounded-full"
+                        />
+                      ))}
+                    </div>
+                  </>
+                );
+              }}
+            />
+
+            <div className="grid grid-cols-3 gap-1.5 text-[11px] pt-1">
+              <span style={{ color: activePalette.heading }}># 章节标题</span>
+              <span style={{ color: activePalette.listMarker }}>- 列表序号</span>
+              <span style={{ color: activePalette.dialogue }}>“对话引号”</span>
+              <span style={{ color: activePalette.bracket }}>【书名重点】</span>
+              <span style={{ color: activePalette.label }}>角色：标签</span>
+              <span style={{ color: activePalette.aside }}>（括号备注）</span>
+            </div>
           </div>
         </div>
       ),
@@ -168,22 +260,6 @@ export function buildAppearanceCards({
       accentColor: 'text-[var(--accent-success)]',
       renderCardBody: (scopePrefix: string) => (
         <div className="space-y-3">
-          <div className="flex items-center justify-end -mt-1">
-            <button
-              type="button"
-              onClick={() => {
-                updatePref('appearance', 'codeBlockStyle', 'card');
-                updatePref('appearance', 'codeBlockIndent', 1);
-                updatePref('appearance', 'tableVisualStyle', 'minimal');
-                updatePref('appearance', 'quoteBlockStyle', 'accent-bar');
-                updatePref('appearance', 'mdCollapseStyle', 'scale');
-              }}
-              className="text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-primary)] cursor-pointer"
-            >
-              重置
-            </button>
-          </div>
-
           {/* Code Block Visual Style */}
           <div className="flex items-center justify-between">
             <span className="text-[11px] text-[var(--text-muted)]">代码块</span>

@@ -3,11 +3,15 @@ import {
   RenderToggleItemRowFn,
   SettingCardDescriptor,
   SettingItemDescriptor,
+  SettingsCategoryId,
   SettingsSharedProps,
 } from './types';
 import { SettingToggleRow } from './SettingToggleRow';
 import { buildTypographyCards } from './domains/typography';
-import { buildAppearanceCards } from './domains/appearance';
+import {
+  buildAppearanceItems,
+  buildAppearanceCards,
+} from './domains/appearance';
 import { buildAnimationCards } from './domains/animation';
 import {
   buildCursorMotionItems,
@@ -26,12 +30,21 @@ import {
   buildExperimentalCards,
 } from './domains/experimental';
 
+export interface SettingsRegistryExtraOptions {
+  onJumpToSettingItem?: (
+    category: Exclude<SettingsCategoryId, 'all'>,
+    itemId: string
+  ) => void;
+  highlightedItemId?: string | null;
+}
+
 export function useSettingsRegistry(
   props: SettingsSharedProps,
   punctDrawerOpen: boolean,
   setPunctDrawerOpen: React.Dispatch<React.SetStateAction<boolean>>,
   autoPairDrawerOpen: boolean,
-  setAutoPairDrawerOpen: React.Dispatch<React.SetStateAction<boolean>>
+  setAutoPairDrawerOpen: React.Dispatch<React.SetStateAction<boolean>>,
+  extraOptions?: SettingsRegistryExtraOptions
 ) {
   const {
     prefs,
@@ -53,11 +66,18 @@ export function useSettingsRegistry(
   } = prefs;
 
   const darkMode = appearance.darkMode;
-  const themeMode = appearance.themeMode;
+  const onJumpToSettingItem = extraOptions?.onJumpToSettingItem;
+  const highlightedItemId = extraOptions?.highlightedItemId ?? null;
 
-  // 1. Individual Toggle Items Registry (23 items across cursor-motion, smart-editing, workspace, experimental)
+  // 1. Individual Toggle Items Registry (across appearance, cursor-motion, smart-editing, workspace, experimental)
   const itemsMap = useMemo(() => {
     const list: SettingItemDescriptor[] = [
+      ...buildAppearanceItems({
+        appearance,
+        onChangeThemeMode,
+        uiSpring,
+        updatePref,
+      }),
       ...buildCursorMotionItems({ cursorMotion, darkMode, uiSpring, updatePref }),
       ...buildSmartEditingItems({
         smartEditing,
@@ -70,14 +90,22 @@ export function useSettingsRegistry(
       ...buildWorkspaceItems({
         workspace,
         darkMode,
-        themeMode,
-        onChangeThemeMode,
         uiSpring,
         updatePref,
         autoPairDrawerOpen,
         setAutoPairDrawerOpen,
+        expSentenceFocus: experimental.expSentenceFocus,
+        sentenceFocusGranularity: experimental.sentenceFocusGranularity,
+        onJumpToSettingItem,
       }),
-      ...buildExperimentalItems({ experimental, darkMode, uiSpring, updatePref }),
+      ...buildExperimentalItems({
+        experimental,
+        darkMode,
+        uiSpring,
+        updatePref,
+        expFocusDimming: workspace.expFocusDimming,
+        onJumpToSettingItem,
+      }),
     ];
 
     const map: Record<string, SettingItemDescriptor> = {};
@@ -86,12 +114,12 @@ export function useSettingsRegistry(
     }
     return map;
   }, [
+    appearance,
     cursorMotion,
     smartEditing,
     workspace,
     experimental,
     darkMode,
-    themeMode,
     onChangeThemeMode,
     uiSpring,
     updatePref,
@@ -99,10 +127,11 @@ export function useSettingsRegistry(
     setPunctDrawerOpen,
     autoPairDrawerOpen,
     setAutoPairDrawerOpen,
+    onJumpToSettingItem,
   ]);
 
   const renderToggleItemRow: RenderToggleItemRowFn = useCallback(
-    (itemId, scopePrefix, onItemContextMenu) => {
+    (itemId, scopePrefix, onItemContextMenu, options) => {
       const item = itemsMap[itemId];
       if (!item) return null;
       return (
@@ -114,13 +143,18 @@ export function useSettingsRegistry(
           uiSpring={uiSpring}
           scopePrefix={scopePrefix}
           onItemContextMenu={onItemContextMenu}
+          highlightQuery={options?.highlightQuery}
+          isSearchMatched={options?.isSearchMatched}
+          isHighlightedTarget={
+            options?.isHighlightedTarget ?? highlightedItemId === item.id
+          }
         />
       );
     },
-    [itemsMap, pinnedQuickSettingIds, darkMode, uiSpring]
+    [itemsMap, pinnedQuickSettingIds, darkMode, uiSpring, highlightedItemId]
   );
 
-  // 2. Setting Cards Registry (11 cards in canonical order)
+  // 2. Setting Cards Registry (12 preference cards + optional cloud-sync card in canonical order)
   const cardsList: SettingCardDescriptor[] = useMemo(
     () => [
       ...buildTypographyCards({ typography, darkMode, uiSpring, updatePref }),
@@ -129,6 +163,7 @@ export function useSettingsRegistry(
         activePalette,
         uiSpring,
         updatePref,
+        renderToggleItemRow,
       }),
       ...buildAnimationCards({ animation, darkMode, uiSpring, updatePref }),
       ...buildCursorMotionCards(renderToggleItemRow),
