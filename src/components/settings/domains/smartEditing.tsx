@@ -1,10 +1,11 @@
 import React from 'react';
-import { motion, AnimatePresence, type Transition } from 'motion/react';
+import type { Transition } from 'motion/react';
 import { Cpu, Compass } from 'lucide-react';
 import {
   CN_PUNCTUATION_ITEMS,
   DEFAULT_CN_PUNCT_RULES,
 } from '../../../utils/textHelpers';
+import { SmoothCollapse } from '../../MotionPrimitives';
 import {
   RenderToggleItemRowFn,
   SettingCardDescriptor,
@@ -92,111 +93,101 @@ export function buildSmartEditingItems({
               规则 {enabledPunctCount}/{CN_PUNCTUATION_ITEMS.length}
             </button>
           </div>
-          <AnimatePresence initial={false}>
-            {punctDrawerOpen && (
-              <motion.div
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: 'auto' }}
-                exit={{ opacity: 0, height: 0 }}
-                transition={uiSpring}
-                className="overflow-hidden"
-              >
-                <div
-                  className={`p-2 rounded-xl space-y-1.5 mt-1.5 ${
-                    darkMode ? 'bg-[#131314]/75' : 'bg-black/[0.04]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between px-0.5">
-                    <span className="text-[11px] text-[var(--text-muted)]">
-                      点击符号开关转换
-                    </span>
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          updatePref('smartEditing', 'cnPunctuationRules', {
-                            ...DEFAULT_CN_PUNCT_RULES,
-                          })
-                        }
-                        className="px-1.5 py-0.5 rounded-lg text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-primary)] hover:bg-[var(--surface-hover)] cursor-pointer"
-                      >
-                        全选
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const syntaxOnly: Record<string, boolean> = {};
-                          for (const item of CN_PUNCTUATION_ITEMS) {
-                            syntaxOnly[item.id] = item.category === 'syntax';
-                          }
-                          updatePref('smartEditing', 'cnPunctuationRules', syntaxOnly);
-                        }}
-                        title="仅转换括号、反引号、波浪号、竖线等 Markdown 语法标点，保留中文逗号句号"
-                        className="px-1.5 py-0.5 rounded-lg text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-primary)] hover:bg-[var(--surface-hover)] cursor-pointer"
-                      >
-                        仅语法符
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const none: Record<string, boolean> = {};
-                          for (const item of CN_PUNCTUATION_ITEMS) {
-                            none[item.id] = false;
-                          }
-                          updatePref('smartEditing', 'cnPunctuationRules', none);
-                        }}
-                        className="px-1.5 py-0.5 rounded-lg text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-danger)] hover:bg-[var(--surface-hover)] cursor-pointer"
-                      >
-                        清空
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-6 gap-1">
-                    {CN_PUNCTUATION_ITEMS.map((item) => {
-                      const enabled = cnPunctuationRules[item.id] !== false;
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          title={item.title}
-                          onClick={() =>
-                            updatePref('smartEditing', 'cnPunctuationRules', (prev) => ({
-                              ...prev,
-                              [item.id]: !(prev[item.id] !== false),
-                            }))
-                          }
-                          className={`h-6 px-1 rounded-lg font-editorial-mono text-[11px] flex items-center justify-center gap-0.5 transition-colors cursor-pointer select-none ${
-                            enabled
-                              ? darkMode
-                                ? 'bg-[#A8C7FA]/20 text-[#E3E3E3] ring-1 ring-[#A8C7FA]/45'
-                                : 'bg-[#0B57D0] text-white'
-                              : darkMode
-                              ? 'bg-white/[0.03] text-[var(--text-muted)]/70 hover:text-[#C4C7C5]'
-                              : 'bg-black/[0.03] text-[#5F6368]/70 hover:text-[#1F1F1F]'
-                          }`}
-                        >
-                          <span>{item.cnLabel}</span>
-                          <span className="opacity-70 text-[11px]">→</span>
-                          <span
-                            className={
-                              enabled
-                                ? darkMode
-                                  ? 'text-[#A8C7FA] font-semibold'
-                                  : 'text-blue-100 font-semibold'
-                                : ''
-                            }
-                          >
-                            {item.enLabel}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
+          <SmoothCollapse open={punctDrawerOpen} transition={uiSpring}>
+            <div
+              className={`p-2 rounded-xl space-y-1.5 mt-1.5 ${
+                darkMode ? 'bg-[#131314]/75' : 'bg-black/[0.04]'
+              }`}
+            >
+              <div className="flex items-center justify-between px-0.5">
+                <span className="text-[11px] text-[var(--text-muted)]">
+                  点击符号开关转换
+                </span>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updatePref('smartEditing', 'cnPunctuationRules', {
+                        ...DEFAULT_CN_PUNCT_RULES,
+                      })
+                    }
+                    className="px-1.5 py-0.5 rounded-lg text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-primary)] hover:bg-[var(--surface-hover)] cursor-pointer"
+                  >
+                    全选
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const syntaxOnly: Record<string, boolean> = {};
+                      for (const item of CN_PUNCTUATION_ITEMS) {
+                        syntaxOnly[item.id] = item.category === 'syntax';
+                      }
+                      updatePref('smartEditing', 'cnPunctuationRules', syntaxOnly);
+                    }}
+                    title="仅转换括号、反引号、波浪号、竖线等 Markdown 语法标点，保留中文逗号句号"
+                    className="px-1.5 py-0.5 rounded-lg text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-primary)] hover:bg-[var(--surface-hover)] cursor-pointer"
+                  >
+                    仅语法符
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const none: Record<string, boolean> = {};
+                      for (const item of CN_PUNCTUATION_ITEMS) {
+                        none[item.id] = false;
+                      }
+                      updatePref('smartEditing', 'cnPunctuationRules', none);
+                    }}
+                    className="px-1.5 py-0.5 rounded-lg text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-danger)] hover:bg-[var(--surface-hover)] cursor-pointer"
+                  >
+                    清空
+                  </button>
                 </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
+              </div>
+
+              <div className="grid grid-cols-6 gap-1">
+                {CN_PUNCTUATION_ITEMS.map((item) => {
+                  const enabled = cnPunctuationRules[item.id] !== false;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      title={item.title}
+                      onClick={() =>
+                        updatePref('smartEditing', 'cnPunctuationRules', (prev) => ({
+                          ...prev,
+                          [item.id]: !(prev[item.id] !== false),
+                        }))
+                      }
+                      className={`h-6 px-1 rounded-lg font-editorial-mono text-[11px] flex items-center justify-center gap-0.5 transition-colors cursor-pointer select-none ${
+                        enabled
+                          ? darkMode
+                            ? 'bg-[#A8C7FA]/20 text-[#E3E3E3] ring-1 ring-[#A8C7FA]/45'
+                            : 'bg-[#0B57D0] text-white'
+                          : darkMode
+                          ? 'bg-white/[0.03] text-[var(--text-muted)]/70 hover:text-[#C4C7C5]'
+                          : 'bg-black/[0.03] text-[#5F6368]/70 hover:text-[#1F1F1F]'
+                      }`}
+                    >
+                      <span>{item.cnLabel}</span>
+                      <span className="opacity-70 text-[11px]">→</span>
+                      <span
+                        className={
+                          enabled
+                            ? darkMode
+                              ? 'text-[#A8C7FA] font-semibold'
+                              : 'text-blue-100 font-semibold'
+                            : ''
+                        }
+                      >
+                        {item.enLabel}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </SmoothCollapse>
         </div>
       ),
     },

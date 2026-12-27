@@ -1,10 +1,10 @@
-import { motion, AnimatePresence, type Transition } from 'motion/react';
+import type { Transition } from 'motion/react';
 import { Sparkles } from 'lucide-react';
 import type { FocusGranularity } from '../../../types/editor';
 import { WORD_GOAL_PRESETS } from '../../../utils/focusAndGoalHelpers';
 import { FOCUS_PRISM_PRESETS } from '../../../utils/focusPrismHelpers';
 import { SegmentedControl, SegmentedOption } from '../SegmentedControl';
-import { SmoothSwap } from '../../MotionPrimitives';
+import { SmoothCollapse, SmoothSwap } from '../../MotionPrimitives';
 import {
   ExperimentalPrefs,
   RenderToggleItemRowFn,
@@ -94,131 +94,121 @@ export function buildExperimentalItems({
       checked: expPushAnim,
       onToggle: () => updatePref('experimental', 'expPushAnim', (v) => !v),
       renderExtra: (scopePrefix: string) => (
-        <AnimatePresence initial={false}>
-          {expPushAnim && (
-            <motion.div
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: 'auto' }}
-              exit={{ opacity: 0, height: 0 }}
-              transition={uiSpring}
-              className="overflow-hidden"
-            >
-              <div
-                className={`p-2 rounded-xl space-y-2 mt-1.5 ${
-                  darkMode ? 'bg-[#131314]/75' : 'bg-black/[0.04]'
+        <SmoothCollapse open={expPushAnim} transition={uiSpring}>
+          <div
+            className={`p-2 rounded-xl space-y-2 mt-1.5 ${
+              darkMode ? 'bg-[#131314]/75' : 'bg-black/[0.04]'
+            }`}
+          >
+            {/* 4 sub-scenario pills */}
+            <div className="grid grid-cols-2 gap-1">
+              {[
+                {
+                  id: 'typing',
+                  label: '字符输入',
+                  active: pushAnimTyping,
+                  toggle: () =>
+                    updatePref('experimental', 'pushAnimTyping', (v) => !v),
+                },
+                {
+                  id: 'delete',
+                  label: '空格与退格',
+                  active: pushAnimDelete,
+                  toggle: () =>
+                    updatePref('experimental', 'pushAnimDelete', (v) => !v),
+                },
+                {
+                  id: 'vertical',
+                  label: '跨行推移',
+                  active: pushAnimVertical,
+                  toggle: () =>
+                    updatePref('experimental', 'pushAnimVertical', (v) => !v),
+                },
+                {
+                  id: 'indent',
+                  label: '缩进滑动',
+                  active: pushAnimIndent,
+                  toggle: () =>
+                    updatePref('experimental', 'pushAnimIndent', (v) => !v),
+                },
+              ].map((sub) => (
+                <button
+                  key={sub.id}
+                  type="button"
+                  onClick={sub.toggle}
+                  className={`px-2 py-1 rounded-lg text-[11px] font-medium flex items-center justify-between transition-colors cursor-pointer ${
+                    sub.active
+                      ? darkMode
+                        ? 'bg-[#D7AEFB]/20 text-[#E3E3E3]'
+                        : 'bg-[#0B57D0]/12 text-[#0B57D0]'
+                      : darkMode
+                      ? 'bg-white/[0.03] text-[var(--text-muted)]/75 hover:text-[#C4C7C5]'
+                      : 'bg-black/[0.03] text-[#5F6368]/75 hover:text-[#1F1F1F]'
+                  }`}
+                >
+                  <span>{sub.label}</span>
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full transition-colors ${
+                      sub.active
+                        ? darkMode
+                          ? 'bg-[#D7AEFB]'
+                          : 'bg-[#0B57D0]'
+                        : 'bg-[var(--surface-track)]'
+                    }`}
+                  />
+                </button>
+              ))}
+            </div>
+
+            {/* Amplitude scale selector */}
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="text-[var(--text-muted)]">幅度</span>
+              <SegmentedControl
+                options={PUSH_ANIM_SCALE_OPTIONS}
+                value={pushAnimScale}
+                onChange={(val) =>
+                  updatePref('experimental', 'pushAnimScale', val)
+                }
+                layoutId={`${scopePrefix}-pushAnimScalePill`}
+                transition={uiSpring}
+                darkMode={darkMode}
+                columns={3}
+                containerClassName={`grid grid-cols-3 p-0.5 rounded-full w-36 ${
+                  darkMode ? 'bg-black/40' : 'bg-black/[0.05]'
                 }`}
-              >
-                {/* 4 sub-scenario pills */}
-                <div className="grid grid-cols-2 gap-1">
-                  {[
-                    {
-                      id: 'typing',
-                      label: '字符输入',
-                      active: pushAnimTyping,
-                      toggle: () =>
-                        updatePref('experimental', 'pushAnimTyping', (v) => !v),
-                    },
-                    {
-                      id: 'delete',
-                      label: '空格与退格',
-                      active: pushAnimDelete,
-                      toggle: () =>
-                        updatePref('experimental', 'pushAnimDelete', (v) => !v),
-                    },
-                    {
-                      id: 'vertical',
-                      label: '跨行推移',
-                      active: pushAnimVertical,
-                      toggle: () =>
-                        updatePref('experimental', 'pushAnimVertical', (v) => !v),
-                    },
-                    {
-                      id: 'indent',
-                      label: '缩进滑动',
-                      active: pushAnimIndent,
-                      toggle: () =>
-                        updatePref('experimental', 'pushAnimIndent', (v) => !v),
-                    },
-                  ].map((sub) => (
-                    <button
-                      key={sub.id}
-                      type="button"
-                      onClick={sub.toggle}
-                      className={`px-2 py-1 rounded-lg text-[11px] font-medium flex items-center justify-between transition-colors cursor-pointer ${
-                        sub.active
-                          ? darkMode
-                            ? 'bg-[#D7AEFB]/20 text-[#E3E3E3]'
-                            : 'bg-[#0B57D0]/12 text-[#0B57D0]'
-                          : darkMode
-                          ? 'bg-white/[0.03] text-[var(--text-muted)]/75 hover:text-[#C4C7C5]'
-                          : 'bg-black/[0.03] text-[#5F6368]/75 hover:text-[#1F1F1F]'
-                      }`}
-                    >
-                      <span>{sub.label}</span>
-                      <span
-                        className={`w-1.5 h-1.5 rounded-full transition-colors ${
-                          sub.active
-                            ? darkMode
-                              ? 'bg-[#D7AEFB]'
-                              : 'bg-[#0B57D0]'
-                            : 'bg-[var(--surface-track)]'
-                        }`}
-                      />
-                    </button>
-                  ))}
-                </div>
+                buttonClassName="py-0.5 rounded-full font-editorial-mono text-center"
+                activeTextClassName={darkMode ? 'text-[#2D0946]' : 'text-white'}
+                pillClassName={`rounded-full ${
+                  darkMode ? 'bg-[#D7AEFB]' : 'bg-[#0B57D0]'
+                }`}
+              />
+            </div>
 
-                {/* Amplitude scale selector */}
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-[var(--text-muted)]">幅度</span>
-                  <SegmentedControl
-                    options={PUSH_ANIM_SCALE_OPTIONS}
-                    value={pushAnimScale}
-                    onChange={(val) =>
-                      updatePref('experimental', 'pushAnimScale', val)
-                    }
-                    layoutId={`${scopePrefix}-pushAnimScalePill`}
-                    transition={uiSpring}
-                    darkMode={darkMode}
-                    columns={3}
-                    containerClassName={`grid grid-cols-3 p-0.5 rounded-full w-36 ${
-                      darkMode ? 'bg-black/40' : 'bg-black/[0.05]'
-                    }`}
-                    buttonClassName="py-0.5 rounded-full font-editorial-mono text-center"
-                    activeTextClassName={darkMode ? 'text-[#2D0946]' : 'text-white'}
-                    pillClassName={`rounded-full ${
-                      darkMode ? 'bg-[#D7AEFB]' : 'bg-[#0B57D0]'
-                    }`}
-                  />
-                </div>
-
-                {/* Curve style selector */}
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-[var(--text-muted)]">曲线</span>
-                  <SegmentedControl
-                    options={PUSH_ANIM_CURVE_OPTIONS}
-                    value={pushAnimBounce}
-                    onChange={(val) =>
-                      updatePref('experimental', 'pushAnimBounce', val)
-                    }
-                    layoutId={`${scopePrefix}-pushAnimCurvePill`}
-                    transition={uiSpring}
-                    darkMode={darkMode}
-                    columns={2}
-                    containerClassName={`grid grid-cols-2 p-0.5 rounded-full w-36 ${
-                      darkMode ? 'bg-black/40' : 'bg-black/[0.05]'
-                    }`}
-                    buttonClassName="py-0.5 rounded-full font-medium text-center"
-                    activeTextClassName={darkMode ? 'text-[#2D0946]' : 'text-white'}
-                    pillClassName={`rounded-full ${
-                      darkMode ? 'bg-[#D7AEFB]' : 'bg-[#0B57D0]'
-                    }`}
-                  />
-                </div>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+            {/* Curve style selector */}
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="text-[var(--text-muted)]">曲线</span>
+              <SegmentedControl
+                options={PUSH_ANIM_CURVE_OPTIONS}
+                value={pushAnimBounce}
+                onChange={(val) =>
+                  updatePref('experimental', 'pushAnimBounce', val)
+                }
+                layoutId={`${scopePrefix}-pushAnimCurvePill`}
+                transition={uiSpring}
+                darkMode={darkMode}
+                columns={2}
+                containerClassName={`grid grid-cols-2 p-0.5 rounded-full w-36 ${
+                  darkMode ? 'bg-black/40' : 'bg-black/[0.05]'
+                }`}
+                buttonClassName="py-0.5 rounded-full font-medium text-center"
+                activeTextClassName={darkMode ? 'text-[#2D0946]' : 'text-white'}
+                pillClassName={`rounded-full ${
+                  darkMode ? 'bg-[#D7AEFB]' : 'bg-[#0B57D0]'
+                }`}
+              />
+            </div>
+          </div>
+        </SmoothCollapse>
       ),
     },
     {
@@ -254,52 +244,42 @@ export function buildExperimentalItems({
       checked: expWordGoalVial,
       onToggle: () => updatePref('experimental', 'expWordGoalVial', (v) => !v),
       renderExtra: (scopePrefix: string) => (
-        <AnimatePresence initial={false}>
-          {expWordGoalVial && (
-            <motion.div
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: 'auto' }}
-              exit={{ opacity: 0, height: 0 }}
+        <SmoothCollapse open={expWordGoalVial} transition={uiSpring}>
+          <div
+            className={`p-2 rounded-xl space-y-1.5 mt-1.5 ${
+              darkMode ? 'bg-[#131314]/75' : 'bg-black/[0.04]'
+            }`}
+          >
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="text-[var(--text-muted)]">目标字数</span>
+              <span className="font-editorial-mono tabular-nums text-[var(--text-secondary)]">
+                {wordGoalTarget} 词
+              </span>
+            </div>
+            <SegmentedControl
+              options={WORD_GOAL_PRESET_OPTIONS}
+              value={wordGoalTarget}
+              onChange={(val) =>
+                updatePref('experimental', 'wordGoalTarget', val)
+              }
+              layoutId={`${scopePrefix}-wordGoalTargetPill`}
               transition={uiSpring}
-              className="overflow-hidden"
-            >
-              <div
-                className={`p-2 rounded-xl space-y-1.5 mt-1.5 ${
-                  darkMode ? 'bg-[#131314]/75' : 'bg-black/[0.04]'
-                }`}
-              >
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-[var(--text-muted)]">目标字数</span>
-                  <span className="font-editorial-mono tabular-nums text-[var(--text-secondary)]">
-                    {wordGoalTarget} 词
-                  </span>
-                </div>
-                <SegmentedControl
-                  options={WORD_GOAL_PRESET_OPTIONS}
-                  value={wordGoalTarget}
-                  onChange={(val) =>
-                    updatePref('experimental', 'wordGoalTarget', val)
-                  }
-                  layoutId={`${scopePrefix}-wordGoalTargetPill`}
-                  transition={uiSpring}
-                  darkMode={darkMode}
-                  columns={4}
-                  containerClassName={`grid grid-cols-4 p-0.5 rounded-full w-full ${
-                    darkMode ? 'bg-black/40' : 'bg-black/[0.05]'
-                  }`}
-                  buttonClassName="py-1 rounded-full text-[11px] font-editorial-mono tabular-nums text-center"
-                  activeTextClassName={darkMode ? 'text-[#2D0946]' : 'text-white'}
-                  pillClassName={`rounded-full ${
-                    darkMode ? 'bg-[#D7AEFB]' : 'bg-[#0B57D0]'
-                  }`}
-                />
-                <p className="text-[11px] text-[var(--text-muted)]">
-                  平时完全隐身，按 Ctrl+K 搜索「试管」或悬停底栏词数即可随时唤出把玩
-                </p>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+              darkMode={darkMode}
+              columns={4}
+              containerClassName={`grid grid-cols-4 p-0.5 rounded-full w-full ${
+                darkMode ? 'bg-black/40' : 'bg-black/[0.05]'
+              }`}
+              buttonClassName="py-1 rounded-full text-[11px] font-editorial-mono tabular-nums text-center"
+              activeTextClassName={darkMode ? 'text-[#2D0946]' : 'text-white'}
+              pillClassName={`rounded-full ${
+                darkMode ? 'bg-[#D7AEFB]' : 'bg-[#0B57D0]'
+              }`}
+            />
+            <p className="text-[11px] text-[var(--text-muted)]">
+              平时完全隐身，按 Ctrl+K 搜索「试管」或悬停底栏词数即可随时唤出把玩
+            </p>
+          </div>
+        </SmoothCollapse>
       ),
     },
     {
@@ -313,52 +293,42 @@ export function buildExperimentalItems({
       checked: expFocusPrism,
       onToggle: () => updatePref('experimental', 'expFocusPrism', (v) => !v),
       renderExtra: (scopePrefix: string) => (
-        <AnimatePresence initial={false}>
-          {expFocusPrism && (
-            <motion.div
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: 'auto' }}
-              exit={{ opacity: 0, height: 0 }}
+        <SmoothCollapse open={expFocusPrism} transition={uiSpring}>
+          <div
+            className={`p-2 rounded-xl space-y-1.5 mt-1.5 ${
+              darkMode ? 'bg-[#131314]/75' : 'bg-black/[0.04]'
+            }`}
+          >
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="text-[var(--text-muted)]">默认专注时长</span>
+              <span className="font-editorial-mono tabular-nums text-[var(--text-secondary)]">
+                {focusPrismMinutes} 分钟
+              </span>
+            </div>
+            <SegmentedControl
+              options={FOCUS_PRISM_PRESET_OPTIONS}
+              value={focusPrismMinutes}
+              onChange={(val) =>
+                updatePref('experimental', 'focusPrismMinutes', val)
+              }
+              layoutId={`${scopePrefix}-focusPrismMinutesPill`}
               transition={uiSpring}
-              className="overflow-hidden"
-            >
-              <div
-                className={`p-2 rounded-xl space-y-1.5 mt-1.5 ${
-                  darkMode ? 'bg-[#131314]/75' : 'bg-black/[0.04]'
-                }`}
-              >
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-[var(--text-muted)]">默认专注时长</span>
-                  <span className="font-editorial-mono tabular-nums text-[var(--text-secondary)]">
-                    {focusPrismMinutes} 分钟
-                  </span>
-                </div>
-                <SegmentedControl
-                  options={FOCUS_PRISM_PRESET_OPTIONS}
-                  value={focusPrismMinutes}
-                  onChange={(val) =>
-                    updatePref('experimental', 'focusPrismMinutes', val)
-                  }
-                  layoutId={`${scopePrefix}-focusPrismMinutesPill`}
-                  transition={uiSpring}
-                  darkMode={darkMode}
-                  columns={4}
-                  containerClassName={`grid grid-cols-4 p-0.5 rounded-full w-full ${
-                    darkMode ? 'bg-black/40' : 'bg-black/[0.05]'
-                  }`}
-                  buttonClassName="py-1 rounded-full text-[11px] font-editorial-mono tabular-nums text-center"
-                  activeTextClassName={darkMode ? 'text-[#2D0946]' : 'text-white'}
-                  pillClassName={`rounded-full ${
-                    darkMode ? 'bg-[#D7AEFB]' : 'bg-[#0B57D0]'
-                  }`}
-                />
-                <p className="text-[11px] text-[var(--text-muted)]">
-                  按 Ctrl+K 搜索「棱镜」或悬停底栏词数随时唤出，计时中收起将在后台静默运行
-                </p>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+              darkMode={darkMode}
+              columns={4}
+              containerClassName={`grid grid-cols-4 p-0.5 rounded-full w-full ${
+                darkMode ? 'bg-black/40' : 'bg-black/[0.05]'
+              }`}
+              buttonClassName="py-1 rounded-full text-[11px] font-editorial-mono tabular-nums text-center"
+              activeTextClassName={darkMode ? 'text-[#2D0946]' : 'text-white'}
+              pillClassName={`rounded-full ${
+                darkMode ? 'bg-[#D7AEFB]' : 'bg-[#0B57D0]'
+              }`}
+            />
+            <p className="text-[11px] text-[var(--text-muted)]">
+              按 Ctrl+K 搜索「棱镜」或悬停底栏词数随时唤出，计时中收起将在后台静默运行
+            </p>
+          </div>
+        </SmoothCollapse>
       ),
     },
     {
@@ -372,59 +342,49 @@ export function buildExperimentalItems({
       checked: expSentenceFocus,
       onToggle: () => updatePref('experimental', 'expSentenceFocus', (v) => !v),
       renderExtra: (scopePrefix: string) => (
-        <AnimatePresence initial={false}>
-          {expSentenceFocus && (
-            <motion.div
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: 'auto' }}
-              exit={{ opacity: 0, height: 0 }}
-              transition={uiSpring}
-              className="overflow-hidden"
-            >
-              <div
-                className={`p-2 rounded-xl space-y-1.5 mt-1.5 ${
-                  darkMode ? 'bg-[#131314]/75' : 'bg-black/[0.04]'
+        <SmoothCollapse open={expSentenceFocus} transition={uiSpring}>
+          <div
+            className={`p-2 rounded-xl space-y-1.5 mt-1.5 ${
+              darkMode ? 'bg-[#131314]/75' : 'bg-black/[0.04]'
+            }`}
+          >
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="text-[var(--text-muted)]">聚光粒度</span>
+              <SegmentedControl
+                options={SENTENCE_FOCUS_GRANULARITY_OPTIONS}
+                value={sentenceFocusGranularity}
+                onChange={(val) =>
+                  updatePref('experimental', 'sentenceFocusGranularity', val)
+                }
+                layoutId={`${scopePrefix}-sentenceFocusGranularityPill`}
+                transition={uiSpring}
+                darkMode={darkMode}
+                columns={3}
+                containerClassName={`grid grid-cols-3 p-0.5 rounded-full w-36 ${
+                  darkMode ? 'bg-black/40' : 'bg-black/[0.05]'
                 }`}
+                buttonClassName="py-0.5 rounded-full font-medium text-center"
+                activeTextClassName={darkMode ? 'text-[#2D0946]' : 'text-white'}
+                pillClassName={`rounded-full ${
+                  darkMode ? 'bg-[#D7AEFB]' : 'bg-[#0B57D0]'
+                }`}
+              />
+            </div>
+            <div className="min-h-[32px] flex items-start">
+              <SmoothSwap
+                swapKey={sentenceFocusGranularity}
+                as="div"
+                className="text-[11px] leading-4 text-[var(--text-muted)]"
               >
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-[var(--text-muted)]">聚光粒度</span>
-                  <SegmentedControl
-                    options={SENTENCE_FOCUS_GRANULARITY_OPTIONS}
-                    value={sentenceFocusGranularity}
-                    onChange={(val) =>
-                      updatePref('experimental', 'sentenceFocusGranularity', val)
-                    }
-                    layoutId={`${scopePrefix}-sentenceFocusGranularityPill`}
-                    transition={uiSpring}
-                    darkMode={darkMode}
-                    columns={3}
-                    containerClassName={`grid grid-cols-3 p-0.5 rounded-full w-36 ${
-                      darkMode ? 'bg-black/40' : 'bg-black/[0.05]'
-                    }`}
-                    buttonClassName="py-0.5 rounded-full font-medium text-center"
-                    activeTextClassName={darkMode ? 'text-[#2D0946]' : 'text-white'}
-                    pillClassName={`rounded-full ${
-                      darkMode ? 'bg-[#D7AEFB]' : 'bg-[#0B57D0]'
-                    }`}
-                  />
-                </div>
-                <div className="min-h-[32px] flex items-start">
-                  <SmoothSwap
-                    swapKey={sentenceFocusGranularity}
-                    as="div"
-                    className="text-[11px] leading-4 text-[var(--text-muted)]"
-                  >
-                    {sentenceFocusGranularity === 'sentence'
-                      ? '仅高亮光标所在句子，柔化同行其余句子与上下文'
-                      : sentenceFocusGranularity === 'paragraph'
-                      ? '高亮当前连续非空段落，柔和淡化其余段落'
-                      : '仅高亮当前光标所在物理行，淡化其余行'}
-                  </SmoothSwap>
-                </div>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+                {sentenceFocusGranularity === 'sentence'
+                  ? '仅高亮光标所在句子，柔化同行其余句子与上下文'
+                  : sentenceFocusGranularity === 'paragraph'
+                  ? '高亮当前连续非空段落，柔和淡化其余段落'
+                  : '仅高亮当前光标所在物理行，淡化其余行'}
+              </SmoothSwap>
+            </div>
+          </div>
+        </SmoothCollapse>
       ),
     },
   ];
