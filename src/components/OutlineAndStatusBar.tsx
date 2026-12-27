@@ -74,7 +74,7 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                     className={`mr-2 w-60 max-h-[68vh] flex flex-col rounded-2xl p-3 ${getSurfaceClass('popover', darkMode)}`}
                   >
                     <div className="flex items-center justify-between px-2 pb-2 mb-1">
-                      <span className="text-[11px] font-medium text-[var(--text-muted)]">
+                      <span className="text-[11px] font-medium tabular-nums text-[var(--text-muted)]">
                         {headings.length > 0
                           ? `章节大纲 (${headings.length})`
                           : `反向引用 (${backlinks.length})`}
@@ -82,7 +82,7 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                       <button
                         onClick={() => setOutlinePinned((v) => !v)}
                         title={outlinePinned ? '取消常驻展开' : '固定展开大纲'}
-                        className={`p-1 rounded-lg transition-colors cursor-pointer ${
+                        className={`p-1 rounded-full transition-colors cursor-pointer ${
                           outlinePinned
                             ? 'text-[var(--accent-primary)] bg-[var(--accent-primary-soft)]'
                             : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
@@ -144,7 +144,7 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                       >
                         {headings.length > 0 && (
                           <div className="flex items-center justify-between px-2 pb-1.5">
-                            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--text-muted)]">
+                            <span className="inline-flex items-center gap-1 text-[11px] font-medium tabular-nums text-[var(--text-muted)]">
                               <Link2 className="w-3 h-3 shrink-0" />
                               <span>反向引用 ({backlinks.length})</span>
                             </span>

@@ -55,10 +55,10 @@ export function buildTypographyCards({
           transition={uiSpring}
           darkMode={darkMode}
           columns={3}
-          containerClassName={`grid grid-cols-3 p-1 rounded-xl ${
+          containerClassName={`grid grid-cols-3 p-1 rounded-full ${
             darkMode ? 'bg-[#131314]/80' : 'bg-black/[0.05]'
           }`}
-          buttonClassName="py-2 px-1 rounded-lg text-center transition-colors duration-100 font-medium"
+          buttonClassName="py-2 px-1 rounded-full text-center transition-colors duration-100 font-medium"
           inactiveTextClassName={
             darkMode
               ? 'text-[#C4C7C5] hover:text-[#E3E3E3]'
@@ -88,7 +88,7 @@ export function buildTypographyCards({
                 onClick={() =>
                   updatePref('typography', 'fontSize', (s) => Math.max(12, s - 1))
                 }
-                className="p-1.5 rounded-lg bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] cursor-pointer"
+                className="p-1.5 rounded-full bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] cursor-pointer"
               >
                 <Minus className="w-3.5 h-3.5" />
               </motion.button>
@@ -101,7 +101,7 @@ export function buildTypographyCards({
                 onClick={() =>
                   updatePref('typography', 'fontSize', (s) => Math.min(36, s + 1))
                 }
-                className="p-1.5 rounded-lg bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] cursor-pointer"
+                className="p-1.5 rounded-full bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
               </motion.button>
@@ -118,7 +118,7 @@ export function buildTypographyCards({
               transition={uiSpring}
               darkMode={darkMode}
               columns={4}
-              buttonClassName="py-1 rounded-lg text-xs font-editorial-mono font-medium transition-colors duration-100 text-center"
+              buttonClassName="py-1 rounded-full text-xs font-editorial-mono font-medium transition-colors duration-100 text-center"
             />
           </div>
 
@@ -129,8 +129,8 @@ export function buildTypographyCards({
             transition={uiSpring}
             darkMode={darkMode}
             labelClassName="text-xs font-medium text-[var(--text-muted)]"
-            buttonClassName="py-1 rounded-lg text-xs font-editorial-mono font-medium transition-colors duration-100 text-center"
-            pillClassName={`rounded-lg ${darkMode ? 'bg-[#81C995]' : 'bg-[#0B57D0]'}`}
+            buttonClassName="py-1 rounded-full text-xs font-editorial-mono font-medium transition-colors duration-100 text-center"
+            pillClassName={`rounded-full ${darkMode ? 'bg-[#81C995]' : 'bg-[#0B57D0]'}`}
           />
         </div>
       ),

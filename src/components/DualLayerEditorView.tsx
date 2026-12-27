@@ -1580,7 +1580,7 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
                               openFile(nextP, false);
                             }
                           }}
-                          className={`h-7 px-2.5 rounded-full text-xs outline-none cursor-pointer truncate max-w-[160px] ${
+                          className={`h-7 px-2.5 rounded-full text-xs cursor-pointer truncate max-w-[160px] ${
                             darkMode
                               ? 'bg-[#1E1F20] text-[#A8C7FA]'
                               : 'bg-[#E8F0FE] text-[#0B57D0]'
@@ -1677,7 +1677,7 @@ export const DocumentLoadingOverlay = React.memo(function DocumentLoadingOverlay
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 exit={{ opacity: 0, scale: 0.96, y: 4 }}
                 transition={uiPopoverTransition}
-                className={`flex flex-col items-center gap-3 px-7 py-5 rounded-2xl ${getSurfaceClass('panel', darkMode)}`}
+                className={`flex flex-col items-center gap-3 px-7 py-5 rounded-3xl ${getSurfaceClass('panel', darkMode)}`}
               >
                 <div className="relative flex items-center justify-center w-9 h-9">
                   <span

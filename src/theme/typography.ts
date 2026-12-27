@@ -9,10 +9,11 @@
  * - `title`     (15px): top-level modal and panel titles
  *
  * Semantic Border Radius (4 tiers):
- * - `overlay` (`rounded-2xl`): top-level floating panels, popovers, and modal dialogs
- * - `card`    (`rounded-xl`):  inner cards, grouped sections, and text inputs
- * - `control` (`rounded-lg`):  secondary buttons, segmented controls, keycaps, regular badges
- * - `pill`    (`rounded-full`): strictly status dots/badges, count badges, switch thumbs, topbar primary nav pills
+ * - `panel`   (`rounded-3xl`): major panels, modals, and dialogs (1.5rem)
+ * - `overlay` (`rounded-2xl`): medium popovers, menus, and floating toolbars (1rem)
+ * - `card`    (`rounded-xl`):  inner cards, grouped sections, and text inputs (0.75rem)
+ * - `control` (`rounded-full`): buttons, tags, and segmented controls (9999px)
+ * - `pill`    (`rounded-full`): alias for capsule status dots/badges, counters, and switches
  */
 
 export const UI_TYPOGRAPHY_SCALE = {
@@ -32,9 +33,10 @@ export const UI_TYPOGRAPHY_CLASSES = {
 } as const;
 
 export const UI_RADIUS_CLASSES = {
+  panel: 'rounded-3xl',
   overlay: 'rounded-2xl',
   card: 'rounded-xl',
-  control: 'rounded-lg',
+  control: 'rounded-full',
   pill: 'rounded-full',
 } as const;
 

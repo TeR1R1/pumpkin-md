@@ -33,6 +33,7 @@ describe('UI typography scale & semantic border-radius system', () => {
       '--text-ui-body',
       '--text-ui-heading',
       '--text-ui-title',
+      '--radius-panel',
       '--radius-overlay',
       '--radius-card',
       '--radius-control',
@@ -45,6 +46,12 @@ describe('UI typography scale & semantic border-radius system', () => {
         `src/index.css :root is missing ${cssVar}`
       );
     }
+
+    assert.match(rootBlock, /--radius-panel:\s*1\.5rem/);
+    assert.match(rootBlock, /--radius-overlay:\s*1rem/);
+    assert.match(rootBlock, /--radius-card:\s*0\.75rem/);
+    assert.match(rootBlock, /--radius-control:\s*9999px/);
+    assert.match(rootBlock, /--radius-pill:\s*9999px/);
   });
 
   it('exports strict 11px-floor typography tokens and four-tier semantic radius tokens', () => {
@@ -55,9 +62,10 @@ describe('UI typography scale & semantic border-radius system', () => {
     assert.equal(UI_TYPOGRAPHY_SCALE.title, 15);
 
     assert.match(UI_TYPOGRAPHY_CLASSES.micro, /\btext-\[11px\]/);
+    assert.equal(UI_RADIUS_CLASSES.panel, 'rounded-3xl');
     assert.equal(UI_RADIUS_CLASSES.overlay, 'rounded-2xl');
     assert.equal(UI_RADIUS_CLASSES.card, 'rounded-xl');
-    assert.equal(UI_RADIUS_CLASSES.control, 'rounded-lg');
+    assert.equal(UI_RADIUS_CLASSES.control, 'rounded-full');
     assert.equal(UI_RADIUS_CLASSES.pill, 'rounded-full');
   });
 
@@ -81,23 +89,56 @@ describe('UI typography scale & semantic border-radius system', () => {
     );
   });
 
-  it('contains zero rounded-3xl classes across src/', () => {
-    const srcDir = path.resolve(process.cwd(), 'src');
-    const files = collectSourceFiles(srcDir);
-    const violations: string[] = [];
+  it('applies rounded-3xl to major modal/panel containers and rounded-full to SegmentedControl', () => {
+    const majorPanels = [
+      'src/components/CommandPalette.tsx',
+      'src/components/ShortcutsModal.tsx',
+      'src/components/CloudSyncConflictModal.tsx',
+      'src/components/settings/SettingsPopover.tsx',
+      'src/components/DualLayerEditorView.tsx',
+      'src/components/GeminiHubView.tsx',
+    ];
 
-    for (const file of files) {
-      const content = fs.readFileSync(file, 'utf-8');
-      if (/\brounded-3xl\b/.test(content)) {
-        violations.push(path.relative(process.cwd(), file));
-      }
+    for (const rel of majorPanels) {
+      const content = fs.readFileSync(path.resolve(process.cwd(), rel), 'utf-8');
+      assert.match(
+        content,
+        /\brounded-3xl\b/,
+        `Expected ${rel} to use rounded-3xl on its major panel/modal container`
+      );
     }
 
-    assert.deepEqual(
-      violations,
-      [],
-      `Found prohibited rounded-3xl in src/:\n${violations.join('\n')}`
+    const segPath = path.resolve(
+      process.cwd(),
+      'src/components/settings/SegmentedControl.tsx'
     );
+    const segContent = fs.readFileSync(segPath, 'utf-8');
+    assert.doesNotMatch(
+      segContent,
+      /\brounded-lg\b/,
+      'SegmentedControl should use rounded-full instead of rounded-lg'
+    );
+    assert.match(segContent, /rounded-full/);
+  });
+
+  it('defines a global :focus-visible ring baseline in src/index.css while excluding the editor input layer', () => {
+    const cssPath = path.resolve(process.cwd(), 'src/index.css');
+    const css = fs.readFileSync(cssPath, 'utf-8');
+
+    assert.match(css, /button:focus-visible/);
+    assert.match(css, /input:focus-visible/);
+    assert.match(css, /select:focus-visible/);
+    assert.match(css, /\[role="button"\]:focus-visible/);
+    assert.match(css, /outline:\s*2px solid var\(--accent-primary-ring\)/);
+    assert.match(css, /outline-offset:\s*2px/);
+    assert.match(css, /\.editor-sync-layer\s+textarea:focus-visible/);
+    assert.match(css, /textarea\[data-editor-proxy="true"\]:focus-visible/);
+
+    const canvasSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/DualLayerCanvas.tsx'),
+      'utf-8'
+    );
+    assert.match(canvasSrc, /data-editor-proxy="true"/);
   });
 
   it('does not duplicate the primary return button inside MaximizedSettingsView', () => {

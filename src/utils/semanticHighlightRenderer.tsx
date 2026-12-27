@@ -1078,8 +1078,8 @@ const MemoizedEditorLine = React.memo(
               title="点击展开已折叠章节"
               className={`pointer-events-auto cursor-pointer select-none absolute right-0 top-1/2 -translate-y-1/2 inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] leading-none font-editorial-mono tabular-nums z-20 transition-colors ${
                 darkMode
-                  ? 'bg-[#1E1F20] border border-white/[0.08] text-[#A8C7FA] hover:bg-[#282A2C]'
-                  : 'bg-white border border-black/[0.08] text-[#0B57D0] hover:bg-[#E8F0FE]'
+                  ? 'bg-white/[0.06] text-[#A8C7FA] hover:bg-white/[0.12]'
+                  : 'bg-[#E8F0FE] text-[#0B57D0] hover:bg-[#D3E3FD]'
               }`}
             >
               已折叠 {headingSection.hiddenCount} 行

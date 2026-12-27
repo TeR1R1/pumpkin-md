@@ -66,11 +66,11 @@ export function buildCursorMotionItems({
                 transition={uiSpring}
                 darkMode={darkMode}
                 columns={3}
-                containerClassName={`grid grid-cols-3 p-0.5 rounded-xl mt-1.5 ${
+                containerClassName={`grid grid-cols-3 p-0.5 rounded-full mt-1.5 ${
                   darkMode ? 'bg-[#131314]/80' : 'bg-black/[0.05]'
                 }`}
-                buttonClassName="py-1 rounded-lg text-[11px] font-medium text-center transition-colors"
-                pillClassName={`rounded-lg ${
+                buttonClassName="py-1 rounded-full text-[11px] font-medium text-center transition-colors"
+                pillClassName={`rounded-full ${
                   darkMode ? 'bg-[#81C995]' : 'bg-[#0B57D0]'
                 }`}
               />

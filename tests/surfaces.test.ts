@@ -158,4 +158,45 @@ describe('surface tokens (non-glassmorphic)', () => {
     assert.ok(splitAsideMatch, 'Could not locate SplitReferenceSidebar markup');
     assert.doesNotMatch(splitAsideMatch[0], /\bborder-l\b/);
   });
+
+  it('aligns editor/preview quote corners, folded section badges, code block surfaces, and tabular-nums counters', () => {
+    const readSrc = (rel: string) =>
+      fs.readFileSync(path.resolve(process.cwd(), rel), 'utf-8');
+
+    const lineBlocksSrc = readSrc('src/utils/editorLineBlocks.tsx');
+    assert.match(lineBlocksSrc, /rounded-r-xl rounded-l-\[2px\]/);
+    assert.match(lineBlocksSrc, /rounded-tr-xl rounded-tl-\[2px\]/);
+    assert.match(lineBlocksSrc, /rounded-br-xl rounded-bl-\[2px\]/);
+    assert.match(
+      lineBlocksSrc,
+      /data-code-copy-start=\{codeBlockStartLine\}[\s\S]*?rounded-full/
+    );
+
+    const highlightSrc = readSrc('src/utils/semanticHighlightRenderer.tsx');
+    const foldedBadgeMatch = highlightSrc.match(
+      /title="点击展开已折叠章节"[\s\S]*?已折叠 \{headingSection\.hiddenCount\} 行/
+    );
+    assert.ok(foldedBadgeMatch, 'Could not locate editor folded section badge');
+    assert.match(foldedBadgeMatch[0], /bg-white\/\[0\.06\] text-\[#A8C7FA\] hover:bg-white\/\[0\.12\]/);
+    assert.match(foldedBadgeMatch[0], /bg-\[#E8F0FE\] text-\[#0B57D0\] hover:bg-\[#D3E3FD\]/);
+    assert.doesNotMatch(foldedBadgeMatch[0], /\bborder\b/);
+
+    const previewSrc = readSrc('src/utils/readableMarkdownRenderer.tsx');
+    assert.doesNotMatch(previewSrc, /bg-\[#0F1012\] border-white\/\[0\.09\] shadow-lg/);
+    assert.doesNotMatch(previewSrc, /bg-\[#18191B\] border-white\/\[0\.07\] shadow-inner/);
+
+    const outlineSrc = readSrc('src/components/OutlineAndStatusBar.tsx');
+    assert.match(outlineSrc, /tabular-nums[\s\S]*?章节大纲 \(\$\{headings\.length\}\)/);
+    assert.match(outlineSrc, /tabular-nums[\s\S]*?反向引用 \(\{backlinks\.length\}\)/);
+
+    const paletteSrc = readSrc('src/components/CommandPalette.tsx');
+    assert.match(
+      paletteSrc,
+      /font-editorial-mono tabular-nums[\s\S]*?mergedSearchResult\.totalMatches/
+    );
+    assert.match(
+      paletteSrc,
+      /font-editorial-mono tabular-nums[\s\S]*?mergedSearchResult\.groups\.length/
+    );
+  });
 });

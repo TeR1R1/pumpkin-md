@@ -151,7 +151,7 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
 
           {/* Search Input + Action Buttons */}
           <div className="flex items-center gap-2 flex-1 max-w-lg justify-end">
-            <div className="relative flex items-center flex-1 max-w-xs h-8 px-3 rounded-xl transition-colors bg-[var(--surface-input-subtle)] border border-[var(--border-subtle)] focus-within:border-[var(--accent-primary-ring)]">
+            <div className="relative flex items-center flex-1 max-w-xs h-8 px-3 rounded-xl transition-colors bg-[var(--surface-input-subtle)] border border-[var(--border-subtle)] focus-within:border-[var(--accent-primary-ring)] focus-within:ring-2 focus-within:ring-[var(--accent-primary-ring)]">
               <Search className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0 mr-2" />
               <input
                 type="text"
@@ -177,7 +177,7 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
                 setPinnedQuickSettingIds([...DEFAULT_PINNED_QUICK_SETTING_IDS]);
                 showToast('已重置默认快捷项');
               }}
-              className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-xs font-medium transition-colors cursor-pointer ${
                 darkMode
                   ? 'bg-white/[0.06] hover:bg-white/[0.11] text-[#C4C7C5]'
                   : 'bg-black/[0.04] hover:bg-black/[0.08] text-[#444746]'

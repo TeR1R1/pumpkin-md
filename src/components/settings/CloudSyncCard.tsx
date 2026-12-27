@@ -90,7 +90,7 @@ export function CloudSyncCard({
   const [ignoreInput, setIgnoreInput] = useState(() => config.ignorePatterns.join(', '));
   const [confirmPullOverwrite, setConfirmPullOverwrite] = useState(false);
 
-  const inputClass = `w-full h-8 px-3 rounded-xl text-xs outline-none transition-colors ${
+  const inputClass = `w-full h-8 px-3 rounded-xl text-xs transition-colors ${
     darkMode
       ? 'bg-[#131314] text-[#E3E3E3] placeholder:text-[var(--text-muted)] border border-white/[0.08] focus:border-[#A8C7FA]/60'
       : 'bg-[#F8FAFD] text-[#1F1F1F] placeholder:text-[var(--text-muted)] border border-black/[0.08] focus:border-[#0B57D0]/60'
@@ -215,7 +215,7 @@ export function CloudSyncCard({
           darkMode={darkMode}
           columns={2}
           containerClassName="grid grid-cols-2 gap-1"
-          buttonClassName="py-1.5 rounded-lg text-xs font-medium text-center transition-colors"
+          buttonClassName="py-1.5 rounded-full text-xs font-medium text-center transition-colors"
         />
       </div>
 
@@ -437,7 +437,7 @@ export function CloudSyncCard({
           darkMode={darkMode}
           columns={2}
           containerClassName="grid grid-cols-2 gap-1"
-          buttonClassName="py-1 rounded-lg text-[11px] font-medium text-center transition-colors"
+          buttonClassName="py-1 rounded-full text-[11px] font-medium text-center transition-colors"
         />
       </div>
 
@@ -456,7 +456,7 @@ export function CloudSyncCard({
             darkMode={darkMode}
             columns={4}
             containerClassName="grid grid-cols-4 gap-1"
-            buttonClassName="py-1 rounded-lg text-[11px] font-medium text-center transition-colors tabular-nums"
+            buttonClassName="py-1 rounded-full text-[11px] font-medium text-center transition-colors tabular-nums"
           />
         </div>
 
@@ -473,7 +473,7 @@ export function CloudSyncCard({
             darkMode={darkMode}
             columns={4}
             containerClassName="grid grid-cols-4 gap-1"
-            buttonClassName="py-1 rounded-lg text-[11px] font-medium text-center transition-colors"
+            buttonClassName="py-1 rounded-full text-[11px] font-medium text-center transition-colors"
           />
         </div>
 

@@ -240,6 +240,7 @@ export const DualLayerCanvas = React.memo(function DualLayerCanvas({
 
         <textarea
           ref={bindProxyTextarea}
+          data-editor-proxy="true"
           onFocus={(e) => {
             setEditorFocused(true);
             updateCursorAndSelectionMetrics(e.currentTarget);
