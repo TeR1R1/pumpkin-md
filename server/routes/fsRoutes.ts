@@ -86,6 +86,7 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
   const { config, fsUtils, mirror, sseHub } = deps;
   const {
     activeWorkspaceRoot: ACTIVE_WORKSPACE_ROOT,
+    confinementRoot: CONFINEMENT_ROOT,
     geminiHubFilename: GEMINI_HUB_FILENAME,
     homeDirName: HOME_DIR_NAME,
     homeDirPath: HOME_DIR_PATH,
@@ -396,9 +397,14 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
   const MAX_SEARCH_FILE_BYTES = 2 * 1024 * 1024; // 2MB
   const MAX_REGEX_FILE_MS = 100;
   const MAX_SEARCH_DURATION_MS = 2000;
+  const SEARCH_READ_CONCURRENCY = 12;
+  const REGEX_COMPILE_SCRIPT = new vm.Script(`
+    compiledRegex = new RegExp(patternSource, flags);
+  `);
   const REGEX_FILE_MATCH_SCRIPT = new vm.Script(`
     (() => {
-      const re = new RegExp(patternSource, flags);
+      const re = compiledRegex;
+      re.lastIndex = 0;
       const hits = [];
       let fileTruncated = false;
       let totalLimitHit = false;
@@ -421,6 +427,7 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
           break;
         }
       }
+      re.lastIndex = 0;
       return { hits, fileTruncated, totalLimitHit };
     })();
   `);
@@ -520,13 +527,14 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
       ];
 
       if (!IS_PROD) {
-        const rootEntries = await scanDirectory(ACTIVE_WORKSPACE_ROOT, '', true);
+        const rootEntries = await scanDirectory(
+          ACTIVE_WORKSPACE_ROOT,
+          '',
+          true,
+          ROOT_SCAN_EXCLUDED
+        );
         if (isClientAborted()) return;
-        for (const node of rootEntries) {
-          if (node.name !== HOME_DIR_NAME) {
-            rootNodes.push(node);
-          }
-        }
+        rootNodes.push(...rootEntries);
       }
 
       const candidateFiles: FileNode[] = [];
@@ -576,15 +584,24 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
       let totalMatches = 0;
       let truncated = false;
 
-      const regexVmContext = useRegex
-        ? vm.createContext({
-            patternSource,
-            flags,
-            content: '',
-            maxPerFileMatches,
-            remainingTotalMatches: maxTotalMatches,
-          })
-        : null;
+      let regexVmContext: vm.Context | null = null;
+      if (useRegex && candidateFiles.length > 0) {
+        regexVmContext = vm.createContext({
+          patternSource,
+          flags,
+          compiledRegex: null,
+          content: '',
+          maxPerFileMatches,
+          remainingTotalMatches: maxTotalMatches,
+        });
+        REGEX_COMPILE_SCRIPT.runInContext(regexVmContext, {
+          timeout: MAX_REGEX_FILE_MS,
+        });
+      }
+
+      const realConfinementRoot =
+        candidateFiles.length > 0 ? await fs.realpath(CONFINEMENT_ROOT) : '';
+      if (isClientAborted()) return;
 
       const buildSnippet = (
         lineText: string,
@@ -660,30 +677,19 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
         totalMatches += 1;
       };
 
-      for (let fIdx = 0; fIdx < candidateFiles.length; fIdx++) {
-        if (isClientAborted()) return;
-        if (totalMatches >= maxTotalMatches) {
-          truncated = true;
-          break;
-        }
-        if (isBudgetExceeded()) {
-          truncated = true;
-          break;
-        }
-        if (fIdx > 0 && fIdx % 12 === 0) {
-          await new Promise<void>((resolve) => setImmediate(resolve));
-          if (isClientAborted()) return;
-          if (isBudgetExceeded()) {
-            truncated = true;
-            break;
-          }
-        }
+      interface PreparedSearchFile {
+        fileNode: FileNode;
+        vPath: string;
+        content: string;
+      }
 
-        const fileNode = candidateFiles[fIdx];
+      const prepareCandidateFile = async (
+        fileNode: FileNode
+      ): Promise<PreparedSearchFile | null> => {
         let absPath: string;
         let vPath: string;
         try {
-          absPath = await resolveSafePath(fileNode.path);
+          absPath = await resolveSafePath(fileNode.path, { realConfinementRoot });
           vPath = toCanonicalVirtualPath(absPath);
         } catch (err) {
           const code = (err as NodeJS.ErrnoException | null)?.code;
@@ -694,42 +700,68 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
               error: err instanceof Error ? err.message : String(err),
             });
           }
-          continue;
+          return null;
         }
 
-        let content: string;
         const mirrorContent = getMirrorFileContent(vPath);
         if (mirrorContent !== undefined) {
-          if (Buffer.byteLength(mirrorContent, 'utf-8') > MAX_SEARCH_FILE_BYTES) continue;
-          if (mirrorContent.slice(0, 8192).includes('\0')) continue;
-          content = mirrorContent;
-        } else {
-          try {
-            const st = await fs.stat(absPath);
-            if (!st.isFile() || st.size > MAX_SEARCH_FILE_BYTES) continue;
-            const buf = await fs.readFile(absPath);
-            const probeLen = Math.min(buf.length, 8192);
-            let hasNull = false;
-            for (let i = 0; i < probeLen; i++) {
-              if (buf[i] === 0) {
-                hasNull = true;
-                break;
-              }
+          if (Buffer.byteLength(mirrorContent, 'utf-8') > MAX_SEARCH_FILE_BYTES) return null;
+          if (mirrorContent.slice(0, 8192).includes('\0')) return null;
+          return { fileNode, vPath, content: mirrorContent };
+        }
+
+        try {
+          const buf = await fs.readFile(absPath);
+          if (buf.length > MAX_SEARCH_FILE_BYTES) return null;
+          const probeLen = Math.min(buf.length, 8192);
+          for (let i = 0; i < probeLen; i++) {
+            if (buf[i] === 0) {
+              return null;
             }
-            if (hasNull) continue;
-            content = buf.toString('utf-8');
-          } catch (err) {
-            const code = (err as NodeJS.ErrnoException | null)?.code;
-            if (code !== 'ENOENT') {
-              console.warn('[fsRoutes] 全文搜索读取文件失败，已跳过:', {
-                path: vPath,
-                code,
-                error: err instanceof Error ? err.message : String(err),
-              });
-            }
-            continue;
+          }
+          return { fileNode, vPath, content: buf.toString('utf-8') };
+        } catch (err) {
+          const code = (err as NodeJS.ErrnoException | null)?.code;
+          if (code !== 'ENOENT' && code !== 'EISDIR') {
+            console.warn('[fsRoutes] 全文搜索读取文件失败，已跳过:', {
+              path: vPath,
+              code,
+              error: err instanceof Error ? err.message : String(err),
+            });
+          }
+          return null;
+        }
+      };
+
+      for (
+        let batchStart = 0;
+        batchStart < candidateFiles.length;
+        batchStart += SEARCH_READ_CONCURRENCY
+      ) {
+        if (isClientAborted()) return;
+        if (totalMatches >= maxTotalMatches) {
+          truncated = true;
+          break;
+        }
+        if (isBudgetExceeded()) {
+          truncated = true;
+          break;
+        }
+        if (batchStart > 0) {
+          await new Promise<void>((resolve) => setImmediate(resolve));
+          if (isClientAborted()) return;
+          if (isBudgetExceeded()) {
+            truncated = true;
+            break;
           }
         }
+
+        const batchEnd = Math.min(batchStart + SEARCH_READ_CONCURRENCY, candidateFiles.length);
+        const batchPromises: Array<Promise<PreparedSearchFile | null>> = [];
+        for (let i = batchStart; i < batchEnd; i++) {
+          batchPromises.push(prepareCandidateFile(candidateFiles[i]));
+        }
+        const preparedBatch = await Promise.all(batchPromises);
 
         if (isClientAborted()) return;
         if (isBudgetExceeded()) {
@@ -737,82 +769,104 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
           break;
         }
 
-        const fileMatches: ServerSearchMatch[] = [];
-        const cursor = { lineNum: 1, lineStartOffset: 0 };
-
-        if (useRegex && regexVmContext) {
-          regexVmContext.content = content;
-          regexVmContext.maxPerFileMatches = maxPerFileMatches;
-          regexVmContext.remainingTotalMatches = Math.max(1, maxTotalMatches - totalMatches);
-
-          let vmResult: RegexVmResult;
-          try {
-            vmResult = REGEX_FILE_MATCH_SCRIPT.runInContext(regexVmContext, {
-              timeout: MAX_REGEX_FILE_MS,
-            }) as RegexVmResult;
-          } catch (err: unknown) {
-            const errCode = (err as { code?: string } | null)?.code;
-            if (errCode === 'ERR_SCRIPT_EXECUTION_TIMEOUT') {
-              if (!isClientAborted() && !res.headersSent) {
-                res.status(400).json({
-                  error: '正则表达式匹配超时，请简化表达式后重试',
-                  code: 'REGEX_TIMEOUT',
-                });
-              }
-              return;
-            }
-            throw err;
-          } finally {
-            regexVmContext.content = '';
-          }
-
-          for (const hit of vmResult.hits) {
-            appendHitAsMatch(content, hit.index, hit.text, cursor, fileMatches);
-          }
-          if (vmResult.fileTruncated || vmResult.totalLimitHit) {
+        let stopSearch = false;
+        for (const prepared of preparedBatch) {
+          if (isClientAborted()) return;
+          if (totalMatches >= maxTotalMatches) {
             truncated = true;
+            stopSearch = true;
+            break;
           }
-        } else {
-          searchRegex.lastIndex = 0;
-          let m: RegExpExecArray | null;
+          if (isBudgetExceeded()) {
+            truncated = true;
+            stopSearch = true;
+            break;
+          }
+          if (!prepared) continue;
 
-          while ((m = searchRegex.exec(content)) !== null) {
-            if (isClientAborted()) return;
-            if (isBudgetExceeded()) {
-              truncated = true;
-              break;
-            }
-            if (m[0].length === 0) {
-              searchRegex.lastIndex += 1;
-              if (searchRegex.lastIndex > content.length) break;
-              continue;
-            }
+          const { fileNode, vPath, content } = prepared;
+          const fileMatches: ServerSearchMatch[] = [];
+          const cursor = { lineNum: 1, lineStartOffset: 0 };
 
-            appendHitAsMatch(content, m.index, m[0], cursor, fileMatches);
+          if (useRegex && regexVmContext) {
+            regexVmContext.content = content;
+            regexVmContext.maxPerFileMatches = maxPerFileMatches;
+            regexVmContext.remainingTotalMatches = Math.max(1, maxTotalMatches - totalMatches);
 
-            if (fileMatches.length >= maxPerFileMatches) {
-              if (searchRegex.exec(content) !== null) {
-                truncated = true;
+            let vmResult: RegexVmResult;
+            try {
+              vmResult = REGEX_FILE_MATCH_SCRIPT.runInContext(regexVmContext, {
+                timeout: MAX_REGEX_FILE_MS,
+              }) as RegexVmResult;
+            } catch (err: unknown) {
+              const errCode = (err as { code?: string } | null)?.code;
+              if (errCode === 'ERR_SCRIPT_EXECUTION_TIMEOUT') {
+                if (!isClientAborted() && !res.headersSent) {
+                  res.status(400).json({
+                    error: '正则表达式匹配超时，请简化表达式后重试',
+                    code: 'REGEX_TIMEOUT',
+                  });
+                }
+                return;
               }
-              break;
+              throw err;
+            } finally {
+              regexVmContext.content = '';
             }
-            if (totalMatches >= maxTotalMatches) {
+
+            for (const hit of vmResult.hits) {
+              appendHitAsMatch(content, hit.index, hit.text, cursor, fileMatches);
+            }
+            if (vmResult.fileTruncated || vmResult.totalLimitHit) {
               truncated = true;
-              break;
             }
+          } else {
+            searchRegex.lastIndex = 0;
+            let m: RegExpExecArray | null;
+
+            while ((m = searchRegex.exec(content)) !== null) {
+              if (isClientAborted()) return;
+              if (isBudgetExceeded()) {
+                truncated = true;
+                break;
+              }
+              if (m[0].length === 0) {
+                searchRegex.lastIndex += 1;
+                if (searchRegex.lastIndex > content.length) break;
+                continue;
+              }
+
+              appendHitAsMatch(content, m.index, m[0], cursor, fileMatches);
+
+              if (fileMatches.length >= maxPerFileMatches) {
+                if (searchRegex.exec(content) !== null) {
+                  truncated = true;
+                }
+                break;
+              }
+              if (totalMatches >= maxTotalMatches) {
+                truncated = true;
+                break;
+              }
+            }
+          }
+
+          if (fileMatches.length > 0) {
+            groups.push({
+              path: vPath,
+              name: fileNode.name,
+              matches: fileMatches,
+            });
+          }
+
+          if (isBudgetExceeded()) {
+            truncated = true;
+            stopSearch = true;
+            break;
           }
         }
 
-        if (fileMatches.length > 0) {
-          groups.push({
-            path: vPath,
-            name: fileNode.name,
-            matches: fileMatches,
-          });
-        }
-
-        if (isBudgetExceeded()) {
-          truncated = true;
+        if (stopSearch) {
           break;
         }
       }
