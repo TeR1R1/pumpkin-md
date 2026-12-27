@@ -79,11 +79,11 @@ describe('UI visibility, zero idle dimming, and configurable workspace invariant
       'EditorTopBar should not render a persistent Ctrl+K kbd badge'
     );
 
-    // Pending count badge remains gated on pendingHubCount > 0
-    assert.match(
+    // No Gemini Hub button or badge remains in EditorTopBar
+    assert.doesNotMatch(
       topBarSrc,
-      /pendingHubCount\s*>\s*0/,
-      'EditorTopBar should hide the Gemini Hub count badge when pendingHubCount is 0'
+      /pendingHubCount|isGeminiHubMode|geminiMenuOpen/,
+      'EditorTopBar should not contain any Gemini Hub references'
     );
 
     // Cloud sync, split view, and focus mode controls are driven by settings prefs + active/actionable states
@@ -112,12 +112,15 @@ describe('UI visibility, zero idle dimming, and configurable workspace invariant
     assert.match(body, /'已同步'/);
     assert.match(body, /data-testid="status-cursor-pos"/);
     assert.match(body, /行 \{cursorLine\}:\{cursorCol\}/);
+    assert.match(body, /data-testid="status-char-count"/);
+    assert.match(body, /\{nonSpaceChars\} 字符/);
     assert.match(body, /data-testid="status-reading-time"/);
     assert.match(body, /约 \{readingTimeMinutes\} 分钟/);
     assert.match(body, /data-testid="status-font-size"/);
     assert.match(body, /\{fontSize\}px/);
     assert.match(body, /data-testid="status-word-count"/);
     assert.match(body, /\{wordCount\} 词/);
+    assert.match(body, /data-testid="status-bar-details-popover"/);
 
     // Reading progress track stays configurable and transparent at rest
     assert.match(body, /statusBarShowReadingProgress/);
@@ -133,6 +136,7 @@ describe('UI visibility, zero idle dimming, and configurable workspace invariant
       'teriri_ui_sb_save',
       'teriri_ui_sb_cursor',
       'teriri_ui_sb_words',
+      'teriri_ui_sb_char_count',
       'teriri_ui_sb_reading_time',
       'teriri_ui_sb_font_size',
       'teriri_ui_sb_progress',
@@ -273,7 +277,7 @@ describe('UI visibility, zero idle dimming, and configurable workspace invariant
     assert.match(focusBlock, /backdrop-blur-md/);
   });
 
-  it('renders StatusBarMetadata with same-canvas matte capsule and compact gap-free spacing', () => {
+  it('renders StatusBarMetadata borderless and capsule-free with calm secondary text and compact gap-free spacing', () => {
     const statusSrc = readSrc('src/components/OutlineAndStatusBar.tsx');
     const statusMatch = statusSrc.match(
       /export const StatusBarMetadata =[\s\S]*?(?=export const FloatingToast)/
@@ -281,10 +285,15 @@ describe('UI visibility, zero idle dimming, and configurable workspace invariant
     assert.ok(statusMatch, 'Could not locate StatusBarMetadata component');
     const body = statusMatch[0];
 
-    // Same-canvas light matte capsule for split-view / long-doc readability
-    assert.match(body, /bg-\[#131314\]\/90 border border-white\/\[0\.06\]/);
-    assert.match(body, /bg-\[#F8FAFD\]\/90 border border-black\/\[0\.06\]/);
-    assert.match(body, /backdrop-blur-md rounded-full px-3 py-1/);
+    // Borderless, capsule-free root seamlessly blended into the canvas
+    assert.match(body, /bg-transparent text-\[var\(--text-muted\)\]/);
+    assert.doesNotMatch(body, /bg-\[#131314\]\/90 border border-white\/\[0\.06\]/);
+    assert.doesNotMatch(body, /bg-\[#F8FAFD\]\/90 border border-black\/\[0\.06\]/);
+    assert.doesNotMatch(body, /backdrop-blur-md rounded-full px-3 py-1/);
+
+    // Hover/click floating full-stats matte popover uses design system popover surface
+    assert.match(body, /data-testid="status-bar-details-popover"/);
+    assert.match(body, /getSurfaceClass\('popover', darkMode\)/);
 
     // No large fixed min-w gaps before separator dots, while preserving tabular-nums
     assert.doesNotMatch(body, /min-w-\[56px\]/);

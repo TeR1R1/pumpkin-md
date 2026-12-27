@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useRef, useCallback } from 'react';
 import type {
   CommandPaletteMode,
   ContextMenuState,
@@ -10,7 +10,6 @@ import type { SelectionBoxRect } from '../../components/SelectionToolbar';
 export type TopBarOverlayKey =
   | 'explorer'
   | 'controlCenter'
-  | 'geminiMenu'
   | 'shortcuts'
   | 'commandPalette'
   | 'tagFilter'
@@ -19,7 +18,6 @@ export type TopBarOverlayKey =
 export interface OverlayExclusionState {
   explorerPopoverOpen: boolean;
   controlCenterOpen: boolean;
-  geminiMenuOpen: boolean;
   shortcutsOpen: boolean;
   commandPaletteOpen: boolean;
   settingsMaximized: boolean;
@@ -47,7 +45,6 @@ export function applyOverlayMutualExclusion(
       settingsMaximized: true,
       explorerPopoverOpen: false,
       controlCenterOpen: false,
-      geminiMenuOpen: false,
       shortcutsOpen: false,
       commandPaletteOpen: false,
       activeTagFilter: null,
@@ -66,7 +63,6 @@ export function applyOverlayMutualExclusion(
       activeTagFilter: tag,
       explorerPopoverOpen: false,
       controlCenterOpen: false,
-      geminiMenuOpen: false,
       shortcutsOpen: false,
       commandPaletteOpen: false,
       hasContextMenu: false,
@@ -78,7 +74,6 @@ export function applyOverlayMutualExclusion(
   if (open && target !== 'none') {
     base.explorerPopoverOpen = target === 'explorer';
     base.controlCenterOpen = target === 'controlCenter';
-    base.geminiMenuOpen = target === 'geminiMenu';
     base.shortcutsOpen = target === 'shortcuts';
     base.commandPaletteOpen = target === 'commandPalette';
     base.activeTagFilter = null;
@@ -93,9 +88,6 @@ export function applyOverlayMutualExclusion(
     case 'controlCenter':
       base.controlCenterOpen = open;
       break;
-    case 'geminiMenu':
-      base.geminiMenuOpen = open;
-      break;
     case 'shortcuts':
       base.shortcutsOpen = open;
       break;
@@ -105,7 +97,6 @@ export function applyOverlayMutualExclusion(
     case 'none':
       base.explorerPopoverOpen = false;
       base.controlCenterOpen = false;
-      base.geminiMenuOpen = false;
       base.shortcutsOpen = false;
       base.commandPaletteOpen = false;
       base.activeTagFilter = null;
@@ -115,15 +106,7 @@ export function applyOverlayMutualExclusion(
   return base;
 }
 
-export interface UseUiOverlayStateOptions {
-  isGeminiHubMode: boolean;
-}
-
-export function useUiOverlayState({ isGeminiHubMode }: UseUiOverlayStateOptions) {
-  // Bottom Q&A Capsule Auto-Hide State (Slides down when mouse is away & input is unfocused)
-  const [isMouseNearBottom, setIsMouseNearBottom] = useState<boolean>(false);
-  const [quickAskFocused, setQuickAskFocused] = useState<boolean>(false);
-
+export function useUiOverlayState() {
   const [outlineHovered, setOutlineHovered] = useState<boolean>(false);
   const [focusMode, setFocusMode] = useState<boolean>(false);
   const [focusTopBarRevealed, setFocusTopBarRevealed] = useState<boolean>(false);
@@ -134,7 +117,6 @@ export function useUiOverlayState({ isGeminiHubMode }: UseUiOverlayStateOptions)
   const [explorerPopoverOpen, setExplorerPopoverOpenRaw] = useState<boolean>(false);
   const [controlCenterOpen, setControlCenterOpenRaw] = useState<boolean>(false);
   const [settingsMaximized, setSettingsMaximizedRaw] = useState<boolean>(false);
-  const [geminiMenuOpen, setGeminiMenuOpenRaw] = useState<boolean>(false);
   const [findOpen, setFindOpen] = useState<boolean>(false);
   const [replaceOpen, setReplaceOpen] = useState<boolean>(false);
   const [shortcutsOpen, setShortcutsOpenRaw] = useState<boolean>(false);
@@ -171,8 +153,6 @@ export function useUiOverlayState({ isGeminiHubMode }: UseUiOverlayStateOptions)
   explorerPopoverOpenRef.current = explorerPopoverOpen;
   const controlCenterOpenRef = useRef(controlCenterOpen);
   controlCenterOpenRef.current = controlCenterOpen;
-  const geminiMenuOpenRef = useRef(geminiMenuOpen);
-  geminiMenuOpenRef.current = geminiMenuOpen;
   const shortcutsOpenRef = useRef(shortcutsOpen);
   shortcutsOpenRef.current = shortcutsOpen;
   const commandPaletteOpenRef = useRef(commandPaletteOpen);
@@ -190,10 +170,6 @@ export function useUiOverlayState({ isGeminiHubMode }: UseUiOverlayStateOptions)
     if (keep !== 'controlCenter') {
       controlCenterOpenRef.current = false;
       setControlCenterOpenRaw(false);
-    }
-    if (keep !== 'geminiMenu') {
-      geminiMenuOpenRef.current = false;
-      setGeminiMenuOpenRaw(false);
     }
     if (keep !== 'shortcuts') {
       shortcutsOpenRef.current = false;
@@ -226,16 +202,6 @@ export function useUiOverlayState({ isGeminiHubMode }: UseUiOverlayStateOptions)
       controlCenterOpenRef.current = next;
       setControlCenterOpenRaw(next);
       if (next) closeOtherTopBarOverlays('controlCenter');
-    },
-    [closeOtherTopBarOverlays]
-  );
-
-  const setGeminiMenuOpen = useCallback<React.Dispatch<React.SetStateAction<boolean>>>(
-    (action) => {
-      const next = typeof action === 'function' ? action(geminiMenuOpenRef.current) : action;
-      geminiMenuOpenRef.current = next;
-      setGeminiMenuOpenRaw(next);
-      if (next) closeOtherTopBarOverlays('geminiMenu');
     },
     [closeOtherTopBarOverlays]
   );
@@ -314,7 +280,6 @@ export function useUiOverlayState({ isGeminiHubMode }: UseUiOverlayStateOptions)
     oldPath: string;
     name: string;
   } | null>(null);
-  const [customInstructionInput, setCustomInstructionInput] = useState<string>('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [docLoadingInfo, setDocLoadingInfo] = useState<{
     active: boolean;
@@ -322,36 +287,7 @@ export function useUiOverlayState({ isGeminiHubMode }: UseUiOverlayStateOptions)
     subtitle: string;
   } | null>(null);
 
-  // Track mouse proximity near the bottom of the viewport ONLY when Gemini Hub mode is active
-  useEffect(() => {
-    if (!isGeminiHubMode) {
-      setIsMouseNearBottom((prev) => (prev ? false : prev));
-      return;
-    }
-    const handleMouseMove = (e: MouseEvent) => {
-      const distFromBottom = window.innerHeight - e.clientY;
-      if (distFromBottom <= 104) {
-        setIsMouseNearBottom((prev) => (prev ? prev : true));
-      } else if (distFromBottom > 130) {
-        setIsMouseNearBottom((prev) => (prev ? false : prev));
-      }
-    };
-    const handleMouseLeave = () => {
-      setIsMouseNearBottom((prev) => (prev ? false : prev));
-    };
-    window.addEventListener('mousemove', handleMouseMove, { passive: true });
-    document.addEventListener('mouseleave', handleMouseLeave);
-    return () => {
-      window.removeEventListener('mousemove', handleMouseMove);
-      document.removeEventListener('mouseleave', handleMouseLeave);
-    };
-  }, [isGeminiHubMode]);
-
   return {
-    isMouseNearBottom,
-    setIsMouseNearBottom,
-    quickAskFocused,
-    setQuickAskFocused,
     outlineHovered,
     setOutlineHovered,
     focusMode,
@@ -368,8 +304,6 @@ export function useUiOverlayState({ isGeminiHubMode }: UseUiOverlayStateOptions)
     setControlCenterOpen,
     settingsMaximized,
     setSettingsMaximized,
-    geminiMenuOpen,
-    setGeminiMenuOpen,
     findOpen,
     setFindOpen,
     replaceOpen,
@@ -414,8 +348,6 @@ export function useUiOverlayState({ isGeminiHubMode }: UseUiOverlayStateOptions)
     setCreatingItem,
     renamingItem,
     setRenamingItem,
-    customInstructionInput,
-    setCustomInstructionInput,
     copiedId,
     setCopiedId,
     docLoadingInfo,

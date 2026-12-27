@@ -41,13 +41,6 @@ export function useDocumentExport({
             docPath: openTab.path,
           };
         }
-        if (es.hubTabRef.current && es.hubTabRef.current.path === targetPath) {
-          return {
-            title: es.hubTabRef.current.name,
-            content: es.hubTabRef.current.content,
-            docPath: es.hubTabRef.current.path,
-          };
-        }
 
         // Priority 2: Read unopened file directly from active WorkspaceProvider
         const readRes = await es.workspaceProviderRef.current.readFile(targetPath);
@@ -58,9 +51,8 @@ export function useDocumentExport({
         };
       }
 
-      // Default: Active document (or Hub tab if currently in Gemini Hub view)
-      const activeDoc =
-        es.isGeminiHubMode && es.hubTab ? es.hubTab : es.currentDoc ?? es.hubTab;
+      // Default: Active document
+      const activeDoc = es.currentDoc;
       if (!activeDoc) return null;
 
       return {

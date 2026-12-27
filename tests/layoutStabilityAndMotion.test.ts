@@ -67,11 +67,6 @@ test('Zero Layout Shift: counters, timers, badges, and multi-line inputs reserve
   const explorerPanelContent = readSource('src/components/explorer/ExplorerPanelContent.tsx');
   assert.match(explorerPanelContent, /min-w-\[66px\][\s\S]*tabular-nums/);
 
-  const hub = readSource('src/components/GeminiHubView.tsx');
-  assert.match(hub, /max-h-\[45vh\] overflow-y-auto/);
-  assert.match(hub, /<StableLabelSlot[\s\S]*reserveLabels=\{\['完成', '源码'\]\}/);
-  assert.match(hub, /<StableLabelSlot[\s\S]*reserveLabels=\{\['原位提问', '跨文件任务', '正反推演'\]\}/);
-
   const wikilink = readSource('src/components/WikilinkPreviewCard.tsx');
   assert.match(wikilink, /min-h-\[84px\]/);
 
@@ -158,24 +153,8 @@ test('Zero-Jump Sidebar: PinnedExplorerSidebar animates width 0 <-> 264 with fix
   );
 });
 
-test('AnimatePresence Exit Integrity: all 5 popover/subview containers and focus topbar exit cleanly', () => {
-  // 1. GeminiHubView subview wrapped in AnimatePresence mode="wait" initial={false}
-  const hub = readSource('src/components/GeminiHubView.tsx');
-  assert.match(
-    hub,
-    /<AnimatePresence\s+mode="wait"\s+initial=\{false\}>\s*<motion\.div[\s\S]*?key=\{`gemini-hub-\$\{hubSubView\}`\}/
-  );
-
-  // 2. GeminiHubView config popover uses direct keyed motion.div children (no unkeyed Fragment)
-  assert.doesNotMatch(
-    hub,
-    /<AnimatePresence>\s*\{hubConfigOpen\s*&&\s*\(\s*<>/,
-    'GeminiHubView config popover must not return an unkeyed Fragment inside AnimatePresence'
-  );
-  assert.match(hub, /key="gemini-hub-config-backdrop"/);
-  assert.match(hub, /key="gemini-hub-config-panel"/);
-
-  // 3. FloatingExplorerPopover uses direct keyed motion.div children (no unkeyed Fragment)
+test('AnimatePresence Exit Integrity: popover containers and focus topbar exit cleanly', () => {
+  // 1. FloatingExplorerPopover uses direct keyed motion.div children (no unkeyed Fragment)
   const explorer = readSource('src/components/ExplorerSidebar.tsx');
   assert.doesNotMatch(
     explorer,
@@ -185,17 +164,7 @@ test('AnimatePresence Exit Integrity: all 5 popover/subview containers and focus
   assert.match(explorer, /key="floating-explorer-backdrop"/);
   assert.match(explorer, /key="floating-explorer-panel"/);
 
-  // 4. GeminiQuickMenuPopover uses direct keyed motion.div children (no unkeyed Fragment)
-  const quickMenu = readSource('src/components/GeminiQuickMenuPopover.tsx');
-  assert.doesNotMatch(
-    quickMenu,
-    /<AnimatePresence>\s*\{[\s\S]{0,60}&&\s*\(\s*<>/,
-    'GeminiQuickMenuPopover must not return an unkeyed Fragment inside AnimatePresence'
-  );
-  assert.match(quickMenu, /key="gemini-quick-menu-backdrop"/);
-  assert.match(quickMenu, /key="gemini-quick-menu-panel"/);
-
-  // 5. ContextMenuPopover uses direct keyed motion.div children and upgrades backdrop to motion.div
+  // 2. ContextMenuPopover uses direct keyed motion.div children and upgrades backdrop to motion.div
   const contextMenu = readSource('src/components/ContextMenuPopover.tsx');
   assert.doesNotMatch(
     contextMenu,
@@ -208,7 +177,7 @@ test('AnimatePresence Exit Integrity: all 5 popover/subview containers and focus
   );
   assert.match(contextMenu, /key="context-menu-panel"/);
 
-  // 6. App.tsx focus mode floating topbar moves focusMode && focusTopBarRevealed inside AnimatePresence
+  // 3. App.tsx focus mode floating topbar moves focusMode && focusTopBarRevealed inside AnimatePresence
   const app = readSource('src/App.tsx');
   assert.match(
     app,
@@ -216,7 +185,7 @@ test('AnimatePresence Exit Integrity: all 5 popover/subview containers and focus
   );
 });
 
-test('SmoothCollapse Vertical Blocks: tree expansion, inline create, Gemini follow-up, and cloud sync banners', () => {
+test('SmoothCollapse Vertical Blocks: tree expansion, inline create, and cloud sync banners', () => {
   const explorerFileTree = readSource('src/components/explorer/ExplorerFileTree.tsx');
   assert.match(
     explorerFileTree,
@@ -265,9 +234,6 @@ test('SmoothCollapse Vertical Blocks: tree expansion, inline create, Gemini foll
     /<ExplorerPanelContent[\s\S]*?variant="pinned"/,
     'PinnedExplorerSidebar must render shared ExplorerPanelContent with variant="pinned"'
   );
-
-  const hub = readSource('src/components/GeminiHubView.tsx');
-  assert.match(hub, /<SmoothCollapse\s+open=\{followUpBlockId\s*===\s*block\.id\}>/);
 });
 
 test('Status Bar Horizontal Collapse, Reading Progress Bar, and Dynamic Badge Geometry Lock', () => {

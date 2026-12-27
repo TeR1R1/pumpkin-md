@@ -1,5 +1,4 @@
 import type React from 'react';
-import { GEMINI_HUB_PATH } from '../constants/themes';
 import type { FileNode } from '../types/editor';
 import { migrateDocCachePath, removeDocCacheTree } from '../utils/docCache';
 import {
@@ -162,10 +161,7 @@ export function useFileTreeOperations({
     e.stopPropagation();
     const provider = workspaceProviderRef.current;
     const wsId = activeWorkspaceIdRef.current;
-    if (
-      node.path === activeWorkspaceRootPath ||
-      (provider.descriptor.supportsGeminiHub && node.path === GEMINI_HUB_PATH)
-    ) {
+    if (node.path === activeWorkspaceRootPath) {
       return;
     }
     try {
@@ -203,8 +199,7 @@ export function useFileTreeOperations({
     if (
       !sourcePath ||
       !targetDirPath ||
-      sourcePath === activeWorkspaceRootPath ||
-      (provider.descriptor.supportsGeminiHub && sourcePath === GEMINI_HUB_PATH)
+      sourcePath === activeWorkspaceRootPath
     ) {
       return;
     }
@@ -268,10 +263,7 @@ export function useFileTreeOperations({
 
   const handleDuplicateFile = async (node: FileNode) => {
     const provider = workspaceProviderRef.current;
-    if (
-      node.type !== 'file' ||
-      (provider.descriptor.supportsGeminiHub && node.path === GEMINI_HUB_PATH)
-    ) {
+    if (node.type !== 'file') {
       return;
     }
     try {

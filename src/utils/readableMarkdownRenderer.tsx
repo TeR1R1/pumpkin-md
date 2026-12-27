@@ -105,7 +105,7 @@ function renderCalloutIcon(type: CalloutType, color: string) {
 export { MacSwitch } from '../components/MacSwitch';
 
 // ============================================================================
-// Rich Editorial Live Markdown Renderer (For "联动 Gemini" & "M" Readable Mode)
+// Rich Editorial Live Markdown Renderer (For "M" Readable Mode)
 // Strips raw **, ==, `, #, -, > delimiters and renders true hanging-indent
 // lists, luminous pills, monospace diagram code blocks, tables, and checklists.
 // ============================================================================

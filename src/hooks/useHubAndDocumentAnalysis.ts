@@ -1,14 +1,11 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 
-import type { OutlineItem, HubBlock, FocusGranularity } from '../types/editor';
-import { GEMINI_HUB_PATH } from '../constants/themes';
+import type { OutlineItem, FocusGranularity } from '../types/editor';
 import { getFontClass } from '../theme';
 import { playKeySound } from '../utils/soundEngineLoader';
 import {
   isMarkdownTableLine,
   getActiveTableInfo,
-  parseHubBlocks,
-  updateHubBlockTitle,
 } from '../utils/textHelpers';
 import { renderSemanticHighlightedDocument } from '../utils/markdownRenderer';
 import { analyzeWordCountAndTags } from '../utils/richBlockHelpers';
@@ -74,18 +71,6 @@ export function useHubAndDocumentAnalysis({
   interactions,
 }: HubAndDocumentAnalysisDeps) {
   const {
-    isGeminiHubMode,
-    hubSubView,
-    setHubSubView,
-    hubTab,
-    setHubTab,
-    quickQuestionInput,
-    setQuickQuestionInput,
-    targetTaskFile,
-    setFollowUpBlockId,
-    followUpText,
-    setFollowUpText,
-    archiveTargetFile,
     editorFocused,
     contextMenu,
     liveMarkdown,
@@ -174,7 +159,7 @@ export function useHubAndDocumentAnalysis({
   const copyToClipboard = async (
     text: string,
     id: string,
-    msg = '已复制，直接在左侧聊天框粘贴发送即可'
+    msg = '已复制到剪贴板'
   ) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -188,176 +173,6 @@ export function useHubAndDocumentAnalysis({
       showToast('复制失败');
     }
   };
-
-  // Agent Hub Actions: Insert Question / Cross-File Task / Debate / Persona Rule
-  const updateHubContent = useCallback(
-    async (nextContent: string, toast?: string) => {
-      setHubTab((prev) =>
-        prev
-          ? {
-              ...prev,
-              content: nextContent,
-              savedContent: nextContent,
-            }
-          : prev
-      );
-      await saveFileToDisk(GEMINI_HUB_PATH, nextContent, false);
-      if (toast) showToast(toast);
-    },
-    [saveFileToDisk, showToast]
-  );
-
-  const handleAddHubItem = async (
-    type: 'qa' | 'task' | 'debate',
-    customTitle?: string
-  ) => {
-    if (!hubTab) return;
-    const rawInput = (customTitle ?? quickQuestionInput).trim();
-    if (!rawInput && customTitle === undefined) {
-      // If empty and in canvas view, insert template and focus
-      const template =
-        type === 'task'
-          ? `\n## 🤖 [待执行] 目标文件：${targetTaskFile} | 任务：请在此输入要对目标文件执行的操作\n> 💬 Gemini：\n（等待左侧 Gemini 执行并写入结果...）\n`
-          : type === 'debate'
-          ? `\n## ⚖️ [待推演] 议题：请在此输入需要正反推演与盲点分析的议题\n> 💬 Gemini：\n（等待左侧 Gemini 进行多维推演...）\n`
-          : `\n## ❓ [待解答] 请在此输入你的问题\n> 💬 Gemini：\n（等待左侧 Gemini 写入回答...）\n`;
-      const next = `${hubTab.content.trimEnd()}\n${template}`;
-      await updateHubContent(next, '已插入新模块');
-      setHubSubView('canvas');
-      return;
-    }
-
-    const blockText =
-      type === 'task'
-        ? `\n## 🤖 [待执行] 目标文件：${targetTaskFile} | 任务：${rawInput}\n> 💬 Gemini：\n（等待左侧 Gemini 执行并写入结果...）\n`
-        : type === 'debate'
-        ? `\n## ⚖️ [待推演] ${rawInput}\n> 💬 Gemini：\n（等待左侧 Gemini 进行正反推演与盲点剖析...）\n`
-        : `\n## ❓ [待解答] ${rawInput}\n> 💬 Gemini：\n（等待左侧 Gemini 写入回答...）\n`;
-
-    const next = `${hubTab.content.trimEnd()}\n${blockText}`;
-    setQuickQuestionInput('');
-    await updateHubContent(next, '已写入联动文档，在左侧发一句「看联动」即可触发解答');
-  };
-
-  const handleSetPersonaRule = async (ruleText: string) => {
-    if (!hubTab) return;
-    const lines = hubTab.content.split('\n');
-    const pinIdx = lines.findIndex(
-      (l) => l.trim().startsWith('📌') || l.trim().startsWith('@全局约定')
-    );
-    const newPinLine = `📌 全局约定：${ruleText} 当你看到文档中有 [待解答]、[待执行] 或 [待推演] 标记时，请直接在该项正下方写入回答，并将标记更新为 [已解答]、[已完成] 或 [已推演]。`;
-    if (pinIdx !== -1) {
-      lines[pinIdx] = newPinLine;
-    } else {
-      lines.splice(1, 0, newPinLine);
-    }
-    await updateHubContent(lines.join('\n'), '已更新全局 Agent 约定');
-  };
-
-  const handleToggleBlockStatus = async (block: HubBlock) => {
-    if (!hubTab) return;
-    const toggledRaw =
-      block.status === 'pending'
-        ? block.rawBlock
-            .replace('[待解答]', '[已解答]')
-            .replace('[待执行]', '[已完成]')
-            .replace('[待推演]', '[已推演]')
-            .replace('@待解答', '[已解答]')
-            .replace('@待执行', '[已完成]')
-            .replace('@待推演', '[已推演]')
-        : block.rawBlock
-            .replace('[已解答]', '[待解答]')
-            .replace('[已完成]', '[待执行]')
-            .replace('[已推演]', '[待推演]')
-            .replace('@已解答', '[待解答]')
-            .replace('@已完成', '[待执行]')
-            .replace('@已推演', '[待推演]');
-    const next = hubTab.content.replace(block.rawBlock, toggledRaw);
-    await updateHubContent(
-      next,
-      block.status === 'pending' ? '已标记为完成' : '已重新标记为待处理'
-    );
-  };
-
-  const handleUpdateBlockTitle = (block: HubBlock, newTitle: string) => {
-    if (!hubTab) return;
-    const next = updateHubBlockTitle(hubTab.content, block, newTitle);
-    applyEditorEdit(next, undefined, undefined, false);
-  };
-
-  const handleUpdateBlockAnswer = (block: HubBlock, newAnswer: string) => {
-    if (!hubTab) return;
-    const rawLines = block.rawBlock.split('\n');
-    const headerLine = rawLines[0];
-    const updatedBlock = `${headerLine}\n> 💬 Gemini：\n${newAnswer}`;
-    const next = hubTab.content.replace(block.rawBlock, updatedBlock);
-    applyEditorEdit(next, undefined, undefined, false);
-  };
-
-  const handleToggleBlockChecklist = async (block: HubBlock, answerLineIdx: number) => {
-    if (!hubTab) return;
-    const ansLines = block.answer.split('\n');
-    const targetLine = ansLines[answerLineIdx];
-    if (!targetLine) return;
-    if (/\[ \]/.test(targetLine)) {
-      ansLines[answerLineIdx] = targetLine.replace('[ ]', '[x]');
-    } else if (/\[[xX]\]/.test(targetLine)) {
-      ansLines[answerLineIdx] = targetLine.replace(/\[[xX]\]/, '[ ]');
-    }
-    const rawLines = block.rawBlock.split('\n');
-    const updatedBlock = `${rawLines[0]}\n> 💬 Gemini：\n${ansLines.join('\n')}`;
-    const next = hubTab.content.replace(block.rawBlock, updatedBlock);
-    await updateHubContent(next);
-  };
-
-  const handleDeleteHubBlock = async (block: HubBlock) => {
-    if (!hubTab) return;
-    const next = hubTab.content
-      .replace(block.rawBlock, '')
-      .replace(/\n{3,}/g, '\n\n')
-      .trim();
-    await updateHubContent(next + '\n', '已移除该词条');
-  };
-
-  const handleInsertFollowUp = async (block: HubBlock) => {
-    if (!hubTab || !followUpText.trim()) return;
-    const followUpBlock = `${block.rawBlock.trimEnd()}\n\n## ❓ [待解答] 追问（接上条「${block.title.slice(
-      0,
-      18
-    )}」）：${followUpText.trim()}\n> 💬 Gemini：\n（等待左侧 Gemini 写入回答...）`;
-    const next = hubTab.content.replace(block.rawBlock, followUpBlock);
-    setFollowUpBlockId(null);
-    setFollowUpText('');
-    await updateHubContent(next, '已在下方插入追问');
-  };
-
-  const handleArchiveBlockToNote = async (block: HubBlock) => {
-    const provider = workspaceProviderRef.current;
-    if (!provider.appendFile) {
-      showToast('归档功能仅限 AI Studio 服务端工作区使用');
-      return;
-    }
-    try {
-      const snippet = `## ${block.title}\n${block.answer}`;
-      await provider.appendFile(archiveTargetFile, snippet);
-      showToast(`已归档至 ${archiveTargetFile.split('/').pop()}`);
-    } catch (err) {
-      console.warn('[useHubAndDocumentAnalysis] 归档联动卡片失败:', {
-        targetFile: archiveTargetFile,
-        error: err,
-      });
-      showToast('归档失败');
-    }
-  };
-
-  // parsed Hub blocks & pending count
-  const parsedHub = useMemo(() => {
-    return parseHubBlocks(hubTab?.content || '');
-  }, [hubTab?.content]);
-
-  const pendingHubCount = useMemo(() => {
-    return parsedHub.blocks.filter((b) => b.status === 'pending').length;
-  }, [parsedHub.blocks]);
 
   // Enhanced Find & Replace Engine (Supports Case Sensitive, Whole Word, Regex, Line Numbers, and Batch Delete Lines)
   const { findMatches, regexError } = useMemo(() => {
@@ -538,14 +353,14 @@ export function useHubAndDocumentAnalysis({
     showToast(`已删除 ${removedCount} 行包含匹配项的段落`);
   };
 
-  // Keep viewport line range synchronized when toggling M mode or Hub sub-view
+  // Keep viewport line range synchronized when toggling M mode
   // (Document path switches are handled inside DualLayerEditorView's useLayoutEffect once the new container mounts and restores scrollTop)
   useEffect(() => {
     const rafId = requestAnimationFrame(() => {
       syncViewportLineRange();
     });
     return () => cancelAnimationFrame(rafId);
-  }, [readableMdMode, isGeminiHubMode, hubSubView, syncViewportLineRange]);
+  }, [readableMdMode, syncViewportLineRange]);
 
   // Debounce heavy full-document analysis (outline, non-space, word count, tags):
   // - 120ms light debounce for <= 12,000 chars, 320ms for > 12,000 chars
@@ -717,7 +532,7 @@ export function useHubAndDocumentAnalysis({
   }, [activeWorkspace.id, subscribeDocCorpusUpdates]);
 
   const treeFileMtimes = useMemo(
-    () => collectTreeFileMtimes(tree, GEMINI_HUB_PATH),
+    () => collectTreeFileMtimes(tree),
     [tree]
   );
 
@@ -861,12 +676,11 @@ export function useHubAndDocumentAnalysis({
     const stabilized = stabilizeOtherOpenDocsMap(
       prevOtherOpenDocsRef.current,
       tabs,
-      hubTab,
       currentDoc?.path
     );
     prevOtherOpenDocsRef.current = stabilized;
     return stabilized;
-  }, [tabs, hubTab, currentDoc?.path]);
+  }, [tabs, currentDoc?.path]);
 
   const otherIndexedWikilinkDocs = useMemo<
     Array<{ path: string; links: WikilinkOccurrence[] }>
@@ -1103,8 +917,7 @@ export function useHubAndDocumentAnalysis({
     if (
       !editorFocused ||
       !currentDoc ||
-      readableMdMode ||
-      (isGeminiHubMode && hubSubView === 'cards')
+      readableMdMode
     ) {
       return null;
     }
@@ -1121,8 +934,6 @@ export function useHubAndDocumentAnalysis({
     editorFocused,
     currentDoc,
     readableMdMode,
-    isGeminiHubMode,
-    hubSubView,
     cursorLine,
     docLineIndex.lines,
     docLineIndex.lineStartOffsets,
@@ -1152,8 +963,7 @@ export function useHubAndDocumentAnalysis({
   const isOverlayHostActive = Boolean(
     currentDoc &&
       !settingsMaximized &&
-      !readableMdMode &&
-      !(isGeminiHubMode && hubSubView === 'cards')
+      !readableMdMode
   );
 
   // Keep latest measurement closure in ref so persistent observers never tear down on keystrokes
@@ -1578,8 +1388,6 @@ export function useHubAndDocumentAnalysis({
     };
   }, [
     isOverlayHostActive,
-    isGeminiHubMode,
-    hubSubView,
     readableMdMode,
     highlightPreRef,
   ]);
@@ -1601,7 +1409,7 @@ export function useHubAndDocumentAnalysis({
       prevGeometryLayoutSigRef.current !== layoutSig;
     prevGeometryLayoutSigRef.current = layoutSig;
 
-    const overlayContextSig = `${currentDoc?.path ?? ''}:${editorFocused ? 1 : 0}:${hasContextMenu ? 1 : 0}:${isGeminiHubMode ? 1 : 0}:${hubSubView}:${readableMdMode ? 1 : 0}`;
+    const overlayContextSig = `${currentDoc?.path ?? ''}:${editorFocused ? 1 : 0}:${hasContextMenu ? 1 : 0}:${readableMdMode ? 1 : 0}`;
     const overlayContextChanged = prevOverlayContextSigRef.current !== overlayContextSig;
     prevOverlayContextSigRef.current = overlayContextSig;
 
@@ -1627,17 +1435,10 @@ export function useHubAndDocumentAnalysis({
       !hasSelection &&
       caretVisualStore.getSnapshot().visualCaretRect === null;
 
-    const needsHubAsyncTypingSync =
-      isGeminiHubMode && hubSubView === 'canvas' && pendingTypingCaretSyncRef.current;
-    if (needsHubAsyncTypingSync) {
-      pendingTypingCaretSyncRef.current = false;
-    }
-
     if (
       hasSelection ||
       overlayContextChanged ||
-      needsInitialCaretMeasure ||
-      needsHubAsyncTypingSync
+      needsInitialCaretMeasure
     ) {
       scheduleSingleMeasureRef.current();
     }
@@ -1647,8 +1448,6 @@ export function useHubAndDocumentAnalysis({
     hasContextMenu,
     currentDoc?.path,
     readableMdMode,
-    isGeminiHubMode,
-    hubSubView,
     cursorLine,
     cursorCol,
     selectionRange.start,
@@ -1672,11 +1471,6 @@ export function useHubAndDocumentAnalysis({
 
   const handleLineJump = (lineNumber: number) => {
     if (!currentDoc) return;
-    if (isGeminiHubMode && hubSubView === 'cards') {
-      setHubSubView('canvas');
-      setTimeout(() => handleLineJumpInner(lineNumber), 60);
-      return;
-    }
     handleLineJumpInner(lineNumber);
   };
 
@@ -1852,18 +1646,6 @@ export function useHubAndDocumentAnalysis({
 
   return {
     copyToClipboard,
-    updateHubContent,
-    handleAddHubItem,
-    handleSetPersonaRule,
-    handleToggleBlockStatus,
-    handleUpdateBlockTitle,
-    handleUpdateBlockAnswer,
-    handleToggleBlockChecklist,
-    handleDeleteHubBlock,
-    handleInsertFollowUp,
-    handleArchiveBlockToNote,
-    parsedHub,
-    pendingHubCount,
     findMatches,
     regexError,
     activeMatchOrdinal,

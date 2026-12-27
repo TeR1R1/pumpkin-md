@@ -387,7 +387,6 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     handleCreateMissingWikilinkDoc,
     expWikilinkPreview,
     tabsRef,
-    hubTabRef,
     regularFilesList,
     workspaceProviderRef,
     activeWorkspaceIdRef,
@@ -397,7 +396,6 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     openFile,
     showToast,
     settingsMaximized,
-    isGeminiHubMode,
   } = slice;
 
   const { reducedMotion } = useMotionConfig();
@@ -413,7 +411,6 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
   const isExitingView = Boolean(
     mountedDocPathRef.current &&
       (settingsMaximized ||
-        isGeminiHubMode ||
         currentDoc?.path !== mountedDocPathRef.current)
   );
   const prevLineHeightsRef = useRef<{
@@ -1061,7 +1058,6 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
 
       // 1. Prefer live open tab content (includes unsaved edits)
       const openTab =
-        (hubTabRef.current?.path === resolvedPath ? hubTabRef.current : null) ??
         tabsRef.current.find((t) => t.path === resolvedPath) ??
         null;
       if (openTab) {
@@ -1164,7 +1160,6 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     [
       regularFilesList,
       currentDoc?.path,
-      hubTabRef,
       tabsRef,
       activeWorkspaceIdRef,
       workspaceProviderRef,

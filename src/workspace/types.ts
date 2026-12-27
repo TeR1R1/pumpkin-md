@@ -44,7 +44,6 @@ export interface WorkspaceDescriptor {
   kind: WorkspaceKind;
   name: string;
   rootPath: string;
-  supportsGeminiHub: boolean;
   supportsLiveReload: boolean;
   lastOpenedAt: number;
 }
@@ -144,7 +143,6 @@ export const SERVER_WORKSPACE_DESCRIPTOR: WorkspaceDescriptor = {
   kind: 'server',
   name: DEFAULT_SERVER_WORKSPACE_NAME,
   rootPath: DEFAULT_SERVER_ROOT_PATH,
-  supportsGeminiHub: true,
   supportsLiveReload: true,
   lastOpenedAt: 0,
 };

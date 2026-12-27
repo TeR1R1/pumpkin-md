@@ -188,7 +188,7 @@ describe('Path security enforcement', () => {
       assert.equal(readDangling.status, 403);
 
       // 5. Protected paths cannot be deleted or renamed
-      for (const protectedPath of ['/', "/TeRiRi's Home", "/TeRiRi's Home/Gemini 联动.txt"]) {
+      for (const protectedPath of ['/', "/TeRiRi's Home"]) {
         const delRes = await fetch(
           `${ctx.baseUrl}/api/file?path=${encodeURIComponent(protectedPath)}`,
           { method: 'DELETE' }
@@ -205,12 +205,6 @@ describe('Path security enforcement', () => {
         });
         assert.equal(renameRes.status, 403, `Expected 403 renaming protected path: ${protectedPath}`);
       }
-
-      // Verify Gemini 联动.txt still exists after blocked delete/rename
-      const hubCheck = await fetch(
-        `${ctx.baseUrl}/api/file?path=${encodeURIComponent("/TeRiRi's Home/Gemini 联动.txt")}`
-      );
-      assert.equal(hubCheck.status, 200);
     } finally {
       await ctx.cleanup();
     }
@@ -230,12 +224,10 @@ describe('File tree & CRUD API contracts', () => {
       const filesPayload = (await filesRes.json()) as {
         tree: FileNode[];
         mtimes: Record<string, { mtimeMs: number; size: number }>;
-        hubPath: string | null;
         isProduction: boolean;
       };
       assert.equal(filesPayload.isProduction, false);
-      assert.equal(filesPayload.hubPath, "/TeRiRi's Home/Gemini 联动.txt");
-      assert.ok(findNodeByPath(filesPayload.tree, "/TeRiRi's Home/Gemini 联动.txt"));
+      assert.equal(findNodeByPath(filesPayload.tree, "/TeRiRi's Home/Gemini 联动.txt"), undefined);
       assert.ok(findNodeByPath(filesPayload.tree, '/README.md'));
       assert.equal(findNodeByPath(filesPayload.tree, '/package.json'), undefined);
 
@@ -422,7 +414,7 @@ describe('Concurrent /api/append consistency', () => {
 });
 
 describe('Production mode (isProd: true) initialization & isolation', () => {
-  it('initializes welcome file, confines access to TeRiRi Home, returns isProduction/null hubPath, and disables mirror file writes', async () => {
+  it('initializes welcome file, confines access to TeRiRi Home, returns isProduction, and disables mirror file writes', async () => {
     const ctx = await createIsolatedTestServer({ isProd: true });
     // Put a file outside TeRiRi's Home in workspaceRoot to verify strict confinement
     await fs.writeFile(path.join(ctx.workspaceRoot, 'outside-home.txt'), 'not visible', 'utf-8');
@@ -432,12 +424,10 @@ describe('Production mode (isProd: true) initialization & isolation', () => {
       assert.equal(filesRes.status, 200);
       const payload = (await filesRes.json()) as {
         tree: FileNode[];
-        hubPath: string | null;
         isProduction: boolean;
       };
 
       assert.equal(payload.isProduction, true);
-      assert.equal(payload.hubPath, null);
       assert.equal(payload.tree.length, 1);
       assert.equal(payload.tree[0].path, "/TeRiRi's Home");
       assert.ok(findNodeByPath(payload.tree, "/TeRiRi's Home/欢迎使用.md"));

@@ -115,6 +115,7 @@ export interface WorkspacePrefs {
   statusBarShowSaveState: boolean;
   statusBarShowCursorPos: boolean;
   statusBarShowWordCount: boolean;
+  statusBarShowCharCount: boolean;
   statusBarShowReadingTime: boolean;
   statusBarShowFontSize: boolean;
   statusBarShowReadingProgress: boolean;

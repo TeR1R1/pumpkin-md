@@ -85,7 +85,6 @@ export function stabilizeStringArrayReference(prev: string[], next: string[]): s
 export function stabilizeOtherOpenDocsMap(
   prev: Map<string, string>,
   tabs: ReadonlyArray<{ path: string; content: string }>,
-  hubTab: { path: string; content: string } | null | undefined,
   excludePath: string | undefined
 ): Map<string, string> {
   const next = new Map<string, string>();
@@ -93,9 +92,6 @@ export function stabilizeOtherOpenDocsMap(
     if (tab.path !== excludePath) {
       next.set(tab.path, tab.content);
     }
-  }
-  if (hubTab && hubTab.path !== excludePath) {
-    next.set(hubTab.path, hubTab.content);
   }
 
   if (prev.size === next.size) {

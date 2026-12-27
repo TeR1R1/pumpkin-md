@@ -8,6 +8,8 @@ import {
   Pin,
   PinOff,
   Minimize2,
+  Save,
+  SlidersHorizontal,
   Sparkles,
 } from 'lucide-react';
 
@@ -320,6 +322,7 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
     setControlCenterOpen,
     cursorLine,
     cursorCol,
+    lineCount,
     nonSpaceChars,
     cjkChars,
     enWords,
@@ -334,6 +337,7 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
     statusBarShowSaveState,
     statusBarShowCursorPos,
     statusBarShowWordCount,
+    statusBarShowCharCount,
     statusBarShowReadingTime,
     statusBarShowFontSize,
     statusBarShowReadingProgress,
@@ -356,6 +360,64 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
 
   const { uiPopoverTransition } = useMotionConfig();
   const [detailsExpanded, setDetailsExpanded] = React.useState(false);
+  const [popoverHovered, setPopoverHovered] = React.useState(false);
+  const [popoverPinned, setPopoverPinned] = React.useState(false);
+  const rootRef = React.useRef<HTMLDivElement | null>(null);
+  const hoverTimerRef = React.useRef<number | null>(null);
+
+  const clearHoverTimer = React.useCallback(() => {
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+  }, []);
+
+  React.useEffect(() => {
+    return () => clearHoverTimer();
+  }, [clearHoverTimer]);
+
+  React.useEffect(() => {
+    if (!popoverPinned) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+        setPopoverPinned(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setPopoverPinned(false);
+        setPopoverHovered(false);
+      }
+    };
+    window.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [popoverPinned]);
+
+  const popoverOpen = popoverHovered || popoverPinned;
+
+  const handleRootMouseEnter = React.useCallback(() => {
+    clearHoverTimer();
+    if (statusBarMode === 'compact') {
+      setDetailsExpanded(true);
+    }
+    hoverTimerRef.current = window.setTimeout(() => {
+      setPopoverHovered(true);
+    }, 120);
+  }, [clearHoverTimer, statusBarMode]);
+
+  const handleRootMouseLeave = React.useCallback(() => {
+    clearHoverTimer();
+    hoverTimerRef.current = window.setTimeout(() => {
+      setPopoverHovered(false);
+      if (statusBarMode === 'compact') {
+        setDetailsExpanded(false);
+      }
+    }, 160);
+  }, [clearHoverTimer, statusBarMode]);
 
   const showSaveAction = saveState === 'saving' || isDirty;
   const isCompactMode = statusBarMode === 'compact';
@@ -363,6 +425,7 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
 
   const visibleSaveItem = showSaveAction || (statusBarShowSaveState && showFullDetails);
   const visibleCursorItem = statusBarShowCursorPos && showFullDetails;
+  const visibleCharCountItem = statusBarShowCharCount && showFullDetails;
   const visibleReadingTimeItem = statusBarShowReadingTime && showFullDetails;
   const visibleFontSizeItem = statusBarShowFontSize && showFullDetails;
   const visibleWordCountItem = statusBarShowWordCount;
@@ -370,7 +433,10 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
   const visibleFocusPrismSummon = expFocusPrism && showFullDetails;
 
   const hasMetaInSecondary =
-    visibleCursorItem || visibleReadingTimeItem || visibleFontSizeItem;
+    visibleCursorItem ||
+    visibleCharCountItem ||
+    visibleReadingTimeItem ||
+    visibleFontSizeItem;
   const hasSecondaryDetails =
     hasMetaInSecondary || visibleWordGoalSummon || visibleFocusPrismSummon;
   const hasSecondaryBeforeWordCount = visibleSaveItem || hasSecondaryDetails;
@@ -386,6 +452,8 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
     saveState === 'saving' ? 'saving' : isDirty ? 'unsaved' : 'synced';
   const saveLabelText =
     saveState === 'saving' ? '保存中' : isDirty ? '未保存' : '已同步';
+
+  const separatorColorClass = darkMode ? 'text-[#5F6368]' : 'text-[#9AA0A6]';
 
   const handleToggleWordGoalShowcase = React.useCallback(() => {
     setFocusPrismShowcaseOpen(false);
@@ -407,11 +475,17 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
     setFocusPrismShowcaseOpen(false);
   }, [setFocusPrismShowcaseOpen]);
 
+  const handleToggleStatsPopover = React.useCallback(() => {
+    clearHoverTimer();
+    setPopoverPinned((v) => !v);
+  }, [clearHoverTimer]);
+
   return (
     <>
       <AnimatePresence initial={false}>
         {isDocumentEditorView && hasCurrentDoc && hasAnyStatusContent && (
           <motion.div
+            ref={rootRef}
             key="status-bar-metadata-root"
             data-testid="status-bar-metadata"
             data-statusbar-mode={statusBarMode}
@@ -419,33 +493,129 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 6 }}
             transition={uiPopoverTransition}
-            onMouseEnter={() => {
-              if (isCompactMode) setDetailsExpanded(true);
-            }}
-            onMouseLeave={() => {
-              if (isCompactMode) setDetailsExpanded(false);
-            }}
+            onMouseEnter={handleRootMouseEnter}
+            onMouseLeave={handleRootMouseLeave}
             onFocus={() => {
               if (isCompactMode) setDetailsExpanded(true);
             }}
             onBlur={(e) => {
-              if (isCompactMode && !e.currentTarget.contains(e.relatedTarget as Node | null)) {
-                setDetailsExpanded(false);
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                if (isCompactMode) setDetailsExpanded(false);
+                setPopoverHovered(false);
               }
             }}
-            className={`fixed bottom-4 right-6 ${Z_CLASS.ambientOverlay} flex items-center text-xs font-editorial-mono tabular-nums backdrop-blur-md rounded-full px-3 py-1 transition-colors duration-150 select-none ${
-              darkMode
-                ? 'bg-[#131314]/90 border border-white/[0.06]'
-                : 'bg-[#F8FAFD]/90 border border-black/[0.06]'
-            } ${
-              focusMode
-                ? 'text-[var(--text-muted)]'
-                : darkMode
-                ? 'text-[#C4C7C5]'
-                : 'text-[#444746]'
-            }`}
+            className={`fixed bottom-4 right-6 ${Z_CLASS.ambientOverlay} flex items-center text-[11.5px] leading-none font-editorial-mono tabular-nums bg-transparent text-[var(--text-muted)] transition-colors duration-150 select-none`}
           >
-              {/* Sync / Save Status (always visible in full mode when enabled; surfaces immediately when saving/dirty) */}
+              {/* Floating Full-Stats Matte Popover (appears cleanly above status bar on hover/click) */}
+              <AnimatePresence>
+                {popoverOpen && (
+                  <motion.div
+                    key="status-bar-details-popover"
+                    data-testid="status-bar-details-popover"
+                    initial={{ opacity: 0, y: 6, scale: 0.97 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 4, scale: 0.97 }}
+                    transition={uiPopoverTransition}
+                    style={{ transformOrigin: 'bottom right', contain: 'layout paint' }}
+                    className={`absolute bottom-full right-0 mb-2.5 w-64 rounded-2xl p-3.5 text-xs ${getSurfaceClass('popover', darkMode)}`}
+                  >
+                    <div className="flex items-center justify-between mb-2.5">
+                      <span className="text-[11px] font-medium tracking-wide text-[var(--text-muted)]">
+                        文档统计
+                      </span>
+                      <span
+                        className={`text-[11px] font-editorial-mono tabular-nums ${
+                          isDirty
+                            ? 'text-[var(--accent-warning)]'
+                            : 'text-[var(--text-muted)]'
+                        }`}
+                      >
+                        {saveLabelText}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-[11.5px]">
+                      <div className="flex flex-col gap-0.5">
+                        <span className="text-[10.5px] text-[var(--text-muted)]">总词数</span>
+                        <span className="font-editorial-mono tabular-nums font-medium text-[var(--text-primary)]">
+                          {wordCount} 词
+                        </span>
+                      </div>
+                      <div className="flex flex-col gap-0.5">
+                        <span className="text-[10.5px] text-[var(--text-muted)]">预计阅读</span>
+                        <span className="font-editorial-mono tabular-nums font-medium text-[var(--text-primary)]">
+                          约 {readingTimeMinutes} 分钟
+                        </span>
+                      </div>
+                      <div className="flex flex-col gap-0.5">
+                        <span className="text-[10.5px] text-[var(--text-muted)]">非空字符</span>
+                        <span className="font-editorial-mono tabular-nums text-[var(--text-secondary)]">
+                          {nonSpaceChars} 字符
+                        </span>
+                      </div>
+                      <div className="flex flex-col gap-0.5">
+                        <span className="text-[10.5px] text-[var(--text-muted)]">中文 / 英文</span>
+                        <span className="font-editorial-mono tabular-nums text-[var(--text-secondary)]">
+                          {cjkChars} / {enWords}
+                        </span>
+                      </div>
+                      <div className="flex flex-col gap-0.5">
+                        <span className="text-[10.5px] text-[var(--text-muted)]">光标位置</span>
+                        <span className="font-editorial-mono tabular-nums text-[var(--text-secondary)]">
+                          行 {cursorLine} · 列 {cursorCol}
+                        </span>
+                      </div>
+                      <div className="flex flex-col gap-0.5">
+                        <span className="text-[10.5px] text-[var(--text-muted)]">总行数 / 字号</span>
+                        <span className="font-editorial-mono tabular-nums text-[var(--text-secondary)]">
+                          {lineCount} 行 · {fontSize}px
+                        </span>
+                      </div>
+                    </div>
+
+                    <div
+                      className={`mt-3 pt-2.5 border-t flex items-center justify-between gap-2 ${
+                        darkMode ? 'border-white/[0.08]' : 'border-black/[0.08]'
+                      }`}
+                    >
+                      {isDirty ? (
+                        <button
+                          type="button"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => {
+                            saveCurrentDocNow();
+                            setPopoverPinned(false);
+                          }}
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent-warning)] hover:underline cursor-pointer"
+                        >
+                          <Save className="w-3 h-3 shrink-0" />
+                          <span>立即保存</span>
+                        </button>
+                      ) : (
+                        <span className="text-[11px] text-[var(--text-muted)]">
+                          Ctrl + S 保存
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        data-testid="status-bar-open-settings"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => {
+                          setPopoverPinned(false);
+                          setPopoverHovered(false);
+                          setControlCenterOpen(true);
+                        }}
+                        className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-primary)] transition-colors cursor-pointer"
+                      >
+                        <SlidersHorizontal className="w-3 h-3 shrink-0" />
+                        <span>自定义状态栏</span>
+                      </button>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              {/* Sync / Save Status (surfaces immediately when saving/dirty, or when enabled in settings) */}
               <SmoothHorizontalCollapse open={visibleSaveItem} data-testid="status-save-state">
                 <button
                   type="button"
@@ -455,7 +625,7 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
                   className={`cursor-pointer transition-colors ${
                     isDirty
                       ? 'text-[var(--accent-warning)] hover:underline'
-                      : 'hover:text-[var(--accent-primary)]'
+                      : 'hover:text-[var(--text-primary)]'
                   }`}
                 >
                   <StableLabelSlot
@@ -464,33 +634,44 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
                     reserveLabels={['保存中', '未保存']}
                   />
                 </button>
-                {(hasSecondaryDetails || visibleWordCountItem) && (
-                  <span aria-hidden="true" className="mx-2">·</span>
+                {(visibleWordCountItem || hasSecondaryDetails) && (
+                  <span aria-hidden="true" className={`mx-2 ${separatorColorClass}`}>·</span>
                 )}
               </SmoothHorizontalCollapse>
 
-              {/* Secondary Metadata Items & On-Demand Optical Summon Triggers (visible at rest in full mode; smoothly expand on hover/focus in compact mode) */}
+              {/* Core Anchor: Word Count */}
+              <SmoothHorizontalCollapse open={visibleWordCountItem}>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={handleToggleStatsPopover}
+                  aria-expanded={popoverOpen}
+                  title="点击或悬停查看完整文档统计"
+                  className="cursor-pointer hover:text-[var(--text-primary)] transition-colors whitespace-nowrap"
+                >
+                  <span
+                    data-testid="status-word-count"
+                    className="inline-block tabular-nums"
+                  >
+                    {wordCount} 词
+                  </span>
+                </button>
+                {hasSecondaryDetails && (
+                  <span aria-hidden="true" className={`mx-2 ${separatorColorClass}`}>·</span>
+                )}
+              </SmoothHorizontalCollapse>
+
+              {/* Secondary Metadata Items & On-Demand Optical Summon Triggers */}
               <SmoothHorizontalCollapse open={hasSecondaryDetails} data-testid="status-secondary-details">
                 {hasMetaInSecondary && (
                   <button
                     type="button"
-                    onClick={() => setControlCenterOpen(true)}
-                    title={`点击打开设置面板（中文 ${cjkChars} 字 · 英文 ${enWords} 词 · 非空字符 ${nonSpaceChars}）`}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={handleToggleStatsPopover}
+                    aria-expanded={popoverOpen}
+                    title="点击或悬停查看完整文档统计"
                     className="inline-flex items-center cursor-pointer hover:text-[var(--text-primary)] transition-colors"
                   >
-                    <SmoothHorizontalCollapse
-                      as="span"
-                      open={visibleCursorItem}
-                      data-testid="status-cursor-pos"
-                      className="tabular-nums"
-                    >
-                      <span className="inline-block tabular-nums">
-                        行 {cursorLine}:{cursorCol}
-                      </span>
-                      {(visibleReadingTimeItem || visibleFontSizeItem) && (
-                        <span aria-hidden="true" className="mx-2">·</span>
-                      )}
-                    </SmoothHorizontalCollapse>
                     <SmoothHorizontalCollapse
                       as="span"
                       open={visibleReadingTimeItem}
@@ -500,8 +681,34 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
                       <span className="inline-block tabular-nums">
                         约 {readingTimeMinutes} 分钟
                       </span>
+                      {(visibleCharCountItem || visibleCursorItem || visibleFontSizeItem) && (
+                        <span aria-hidden="true" className={`mx-2 ${separatorColorClass}`}>·</span>
+                      )}
+                    </SmoothHorizontalCollapse>
+                    <SmoothHorizontalCollapse
+                      as="span"
+                      open={visibleCharCountItem}
+                      data-testid="status-char-count"
+                      className="tabular-nums"
+                    >
+                      <span className="inline-block tabular-nums">
+                        {nonSpaceChars} 字符
+                      </span>
+                      {(visibleCursorItem || visibleFontSizeItem) && (
+                        <span aria-hidden="true" className={`mx-2 ${separatorColorClass}`}>·</span>
+                      )}
+                    </SmoothHorizontalCollapse>
+                    <SmoothHorizontalCollapse
+                      as="span"
+                      open={visibleCursorItem}
+                      data-testid="status-cursor-pos"
+                      className="tabular-nums"
+                    >
+                      <span className="inline-block tabular-nums">
+                        行 {cursorLine}:{cursorCol}
+                      </span>
                       {visibleFontSizeItem && (
-                        <span aria-hidden="true" className="mx-2">·</span>
+                        <span aria-hidden="true" className={`mx-2 ${separatorColorClass}`}>·</span>
                       )}
                     </SmoothHorizontalCollapse>
                     <SmoothHorizontalCollapse
@@ -517,7 +724,9 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
                   </button>
                 )}
                 <SmoothHorizontalCollapse as="span" open={visibleWordGoalSummon}>
-                  {hasMetaInSecondary && <span aria-hidden="true" className="mx-2">·</span>}
+                  {hasMetaInSecondary && (
+                    <span aria-hidden="true" className={`mx-2 ${separatorColorClass}`}>·</span>
+                  )}
                   <button
                     type="button"
                     data-testid="status-summon-word-goal"
@@ -536,7 +745,7 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
                 </SmoothHorizontalCollapse>
                 <SmoothHorizontalCollapse as="span" open={visibleFocusPrismSummon}>
                   {(hasMetaInSecondary || visibleWordGoalSummon) && (
-                    <span aria-hidden="true" className="mx-2">·</span>
+                    <span aria-hidden="true" className={`mx-2 ${separatorColorClass}`}>·</span>
                   )}
                   <StatusBarFocusPrismButton
                     data-testid="status-summon-focus-prism"
@@ -544,37 +753,19 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
                     onClick={handleToggleFocusPrismShowcase}
                   />
                 </SmoothHorizontalCollapse>
-                {visibleWordCountItem && <span aria-hidden="true" className="mx-2">·</span>}
               </SmoothHorizontalCollapse>
 
-              {/* Core Anchor: Word Count */}
-              <SmoothHorizontalCollapse open={visibleWordCountItem}>
-                <button
-                  type="button"
-                  onClick={() => setControlCenterOpen(true)}
-                  title={`点击打开设置面板（中文 ${cjkChars} 字 · 英文 ${enWords} 词 · 非空字符 ${nonSpaceChars}）`}
-                  className="cursor-pointer hover:text-[var(--text-primary)] transition-colors whitespace-nowrap"
-                >
-                  <span
-                    data-testid="status-word-count"
-                    className="inline-block tabular-nums"
-                  >
-                    {wordCount} 词
-                  </span>
-                </button>
-              </SmoothHorizontalCollapse>
-
-              {/* Focus Mode Escape Hatch: only surfaced when Focus Mode is active */}
+              {/* Focus Mode Escape Hatch: borderless accent text when Focus Mode is active */}
               <SmoothHorizontalCollapse open={focusMode} data-testid="status-focus-exit">
                 {(hasSecondaryBeforeWordCount || visibleWordCountItem) && (
-                  <span aria-hidden="true" className="mx-2">·</span>
+                  <span aria-hidden="true" className={`mx-2 ${separatorColorClass}`}>·</span>
                 )}
                 <button
                   type="button"
                   data-testid="statusbar-focus-toggle"
                   onClick={() => toggleFocusMode()}
                   title="退出沉浸专注模式 (Esc)"
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1 text-[var(--accent-primary)] hover:underline transition-colors cursor-pointer"
                 >
                   <Minimize2 className="w-3 h-3" />
                   <span>退出专注</span>

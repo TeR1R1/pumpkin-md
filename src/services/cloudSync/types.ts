@@ -47,7 +47,6 @@ export interface CloudSyncConfig {
   autoSyncIntervalMinutes: number; // 0 = off, 1, 5, 15
   conflictPolicy: ConflictDefaultPolicy;
   ignorePatterns: string[];
-  includeGeminiHub: boolean; // default false to protect Gemini 联动.txt
 }
 
 export interface CloudSyncSecrets {
@@ -216,7 +215,6 @@ export const DEFAULT_CLOUD_SYNC_CONFIG: CloudSyncConfig = {
   autoSyncIntervalMinutes: 5,
   conflictPolicy: 'ask',
   ignorePatterns: [...DEFAULT_IGNORE_PATTERNS],
-  includeGeminiHub: false,
 };
 
 export const WORKSPACE_HOME_PREFIX = "/TeRiRi's Home";

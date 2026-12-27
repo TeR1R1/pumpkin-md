@@ -1,4 +1,3 @@
-import { GEMINI_HUB_PATH } from '../constants/themes';
 import type { OpenFileTab } from '../types/editor';
 
 export interface OpenFileGuardToken {
@@ -27,10 +26,7 @@ export interface ImagePasteRouteInput {
   currentWorkspaceId: string;
   currentWorkspaceEpoch: number;
   activeTabPath: string;
-  isGeminiHubMode: boolean;
   openTabPaths: readonly string[];
-  hasHubTab: boolean;
-  geminiHubPath?: string;
 }
 
 export interface BackgroundTabInsertResult {
@@ -137,21 +133,11 @@ export function resolveImagePasteWriteRoute(
     return 'abort_workspace_changed';
   }
 
-  const hubPath = input.geminiHubPath ?? GEMINI_HUB_PATH;
-  const isTargetHub = input.targetDocPath === hubPath;
-
-  if (isTargetHub) {
-    if (!input.hasHubTab) {
-      return 'abort_tab_closed';
-    }
-    return input.isGeminiHubMode ? 'apply_active' : 'apply_background_tab';
-  }
-
   if (!input.openTabPaths.includes(input.targetDocPath)) {
     return 'abort_tab_closed';
   }
 
-  if (!input.isGeminiHubMode && input.activeTabPath === input.targetDocPath) {
+  if (input.activeTabPath === input.targetDocPath) {
     return 'apply_active';
   }
 

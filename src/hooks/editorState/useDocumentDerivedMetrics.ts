@@ -1,5 +1,4 @@
-import React, { useEffect, useMemo, useRef } from 'react';
-import { GEMINI_HUB_PATH } from '../../constants/themes';
+import { useMemo, useRef } from 'react';
 import type { FileNode, OpenFileTab, TableVisualStyleId } from '../../types/editor';
 import { stabilizeStringArrayReference } from '../../utils/workspacePerfHelpers';
 import { computeHiddenLineSet } from '../../utils/richBlockHelpers';
@@ -155,8 +154,6 @@ export function buildDocLayoutHeights({
 }
 
 export interface UseDocumentDerivedMetricsOptions {
-  isGeminiHubMode: boolean;
-  hubTab: OpenFileTab | null;
   tabs: OpenFileTab[];
   activeTabPath: string;
   tree: FileNode[];
@@ -168,14 +165,9 @@ export interface UseDocumentDerivedMetricsOptions {
   codeBlockLineHeight: number;
   tableVisualStyle: TableVisualStyleId;
   wordWrap: boolean;
-  targetTaskFile: string;
-  setTargetTaskFile: React.Dispatch<React.SetStateAction<string>>;
-  setArchiveTargetFile: React.Dispatch<React.SetStateAction<string>>;
 }
 
 export function useDocumentDerivedMetrics({
-  isGeminiHubMode,
-  hubTab,
   tabs,
   activeTabPath,
   tree,
@@ -187,18 +179,14 @@ export function useDocumentDerivedMetrics({
   codeBlockLineHeight,
   tableVisualStyle,
   wordWrap,
-  targetTaskFile,
-  setTargetTaskFile,
-  setArchiveTargetFile,
 }: UseDocumentDerivedMetricsOptions) {
   const exactLineHeightPx = Number((fontSize * lineHeight).toFixed(2));
   const exactCodeLineHeightPx = Number((fontSize * codeBlockLineHeight).toFixed(2));
 
-  // Currently active document (either the special Gemini Hub file when in Hub mode, or the active note tab)
+  // Currently active document
   const currentDoc = useMemo(() => {
-    if (isGeminiHubMode && hubTab) return hubTab;
     return tabs.find((t) => t.path === activeTabPath) || null;
-  }, [isGeminiHubMode, hubTab, tabs, activeTabPath]);
+  }, [tabs, activeTabPath]);
 
   // Shared O(1)/O(log N) Line & Offset Index:
   // Splits `currentDoc.content` ONLY ONCE per text edit (never on cursor move!)
@@ -272,13 +260,13 @@ export function useDocumentDerivedMetrics({
   const docLayoutHeightsRef = useRef(docLayoutHeights);
   docLayoutHeightsRef.current = docLayoutHeights;
 
-  // All regular note files in TeRiRi's Home (excluding Gemini 联动.txt)
+  // All regular note files in the workspace
   const prevRegularFilesListRef = useRef<string[]>([]);
   const regularFilesList = useMemo(() => {
     const list: string[] = [];
     const walk = (nodes: FileNode[]) => {
       for (const n of nodes) {
-        if (n.type === 'file' && n.path !== GEMINI_HUB_PATH) {
+        if (n.type === 'file') {
           list.push(n.path);
         } else if (n.children) {
           walk(n.children);
@@ -290,13 +278,6 @@ export function useDocumentDerivedMetrics({
     prevRegularFilesListRef.current = stabilized;
     return stabilized;
   }, [tree]);
-
-  useEffect(() => {
-    if (regularFilesList.length > 0 && !regularFilesList.includes(targetTaskFile)) {
-      setTargetTaskFile(regularFilesList[0]);
-      setArchiveTargetFile(regularFilesList[0]);
-    }
-  }, [regularFilesList, targetTaskFile, setTargetTaskFile, setArchiveTargetFile]);
 
   const openTabPathsSig = useMemo(
     () => (tabs.length > 0 ? JSON.stringify(tabs.map((t) => t.path)) : ''),

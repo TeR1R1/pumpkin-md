@@ -45,11 +45,6 @@ const ShortcutsModal = lazy(() =>
 const CommandPalette = lazy(() =>
   import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette }))
 );
-const GeminiQuickMenuPopover = lazy(() =>
-  import('./components/GeminiQuickMenuPopover').then((m) => ({
-    default: m.GeminiQuickMenuPopover,
-  }))
-);
 const SettingsPopover = lazy(() =>
   import('./components/settings/SettingsPopover').then((m) => ({
     default: m.SettingsPopover,
@@ -93,9 +88,6 @@ const TableFloatingToolbar = lazy(() =>
   import('./components/TableFloatingToolbar').then((m) => ({
     default: m.TableFloatingToolbar,
   }))
-);
-const GeminiHubView = lazy(() =>
-  import('./components/GeminiHubView').then((m) => ({ default: m.GeminiHubView }))
 );
 const CloudSyncConflictModal = lazy(() =>
   import('./components/CloudSyncConflictModal').then((m) => ({
@@ -144,7 +136,6 @@ export default function App() {
   const {
     actions,
     editorViewSlice,
-    geminiHubSlice,
     topBarSlice,
     explorerSlice,
     splitRefSlice,
@@ -167,10 +158,6 @@ export default function App() {
   });
 
   const {
-    isGeminiHubMode,
-    setIsGeminiHubMode,
-    setHubSubView,
-    hubTab,
     editorFocused,
     darkMode,
     colorPreset,
@@ -185,8 +172,6 @@ export default function App() {
     expCleanCopy,
     expSlashCommand,
     settingsMaximized,
-    geminiMenuOpen,
-    setGeminiMenuOpen,
     findOpen,
     setFindOpen,
     replaceOpen,
@@ -215,8 +200,6 @@ export default function App() {
     setWholeWord,
     useRegex,
     setUseRegex,
-    customInstructionInput,
-    setCustomInstructionInput,
     textareaRef,
     animPreset,
     animDurationScale,
@@ -425,11 +408,10 @@ export default function App() {
     });
   }, [textareaRef, actions]);
 
-  const isDocumentEditorView = !settingsMaximized && !(isGeminiHubMode && hubTab);
+  const isDocumentEditorView = !settingsMaximized;
   const splitSidebarMounted = useHasActivated(Boolean(splitRefSlice.expSplitView));
   const tagPopoverMounted = useHasActivated(Boolean(isDocumentEditorView && activeTagFilter));
 
-  const geminiQuickMenuMounted = useHasActivated(Boolean(geminiMenuOpen && currentDoc));
   const settingsPopoverMounted = useHasActivated(settingsSharedProps.controlCenterOpen);
   const findReplaceMounted = useHasActivated(
     Boolean(isDocumentEditorView && findOpen && currentDoc)
@@ -544,25 +526,6 @@ export default function App() {
       {/* Animated Floating File Explorer Popover (Memoized) */}
       <FloatingExplorerPopover slice={explorerSlice} />
 
-      {/* Dropdown Chevron Menu: Houses the Original Quick-Copy Features */}
-      {geminiQuickMenuMounted && (
-        <Suspense fallback={null}>
-          <GeminiQuickMenuPopover
-            geminiMenuOpen={geminiMenuOpen}
-            setGeminiMenuOpen={setGeminiMenuOpen}
-            currentDoc={currentDoc}
-            darkMode={darkMode}
-            uiPopoverTransition={uiPopoverTransition}
-            uiSpring={uiSpring}
-            selectionRange={selectionRange}
-            cursorLine={cursorLine}
-            customInstructionInput={customInstructionInput}
-            setCustomInstructionInput={setCustomInstructionInput}
-            copyToClipboard={actions.copyToClipboard}
-          />
-        </Suspense>
-      )}
-
       {/* Animated Quick Settings Popover ("快捷设置") */}
       {settingsPopoverMounted && (
         <Suspense fallback={null}>
@@ -613,10 +576,6 @@ export default function App() {
           {settingsMaximized ? (
             <Suspense key="view-maximized-settings" fallback={null}>
               <MaximizedSettingsView {...settingsSharedProps} />
-            </Suspense>
-          ) : isGeminiHubMode && hubTab ? (
-            <Suspense key="view-gemini-hub" fallback={null}>
-              <GeminiHubView slice={geminiHubSlice} />
             </Suspense>
           ) : (
             <DualLayerEditorView key={currentDoc ? `doc-tab-${currentDoc.path}` : 'empty-workspace'} slice={editorViewSlice} />
@@ -682,9 +641,6 @@ export default function App() {
               clearSelectionFormatting={actions.clearSelectionFormatting}
               expCleanCopy={expCleanCopy}
               copyToClipboard={actions.copyToClipboard}
-              handleAddHubItem={actions.handleAddHubItem}
-              setIsGeminiHubMode={setIsGeminiHubMode}
-              setHubSubView={setHubSubView}
             />
           </Suspense>
         )}
@@ -711,9 +667,6 @@ export default function App() {
               clearSelectionFormatting={actions.clearSelectionFormatting}
               duplicateCurrentLine={actions.duplicateCurrentLine}
               deleteCurrentLine={actions.deleteCurrentLine}
-              handleAddHubItem={actions.handleAddHubItem}
-              setIsGeminiHubMode={setIsGeminiHubMode}
-              setHubSubView={setHubSubView}
               updateCursorAndSelectionMetrics={actions.updateCursorAndSelectionMetrics}
               saveFileToDisk={actions.saveFileToDisk}
             />

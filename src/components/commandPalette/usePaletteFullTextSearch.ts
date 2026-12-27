@@ -18,7 +18,6 @@ export interface UsePaletteFullTextSearchOptions {
   commandPaletteMode: CommandPaletteMode;
   query: string;
   tabs: readonly OpenFileTab[];
-  hubTab: OpenFileTab | null;
 }
 
 export function usePaletteFullTextSearch({
@@ -26,7 +25,6 @@ export function usePaletteFullTextSearch({
   commandPaletteMode,
   query,
   tabs,
-  hubTab,
 }: UsePaletteFullTextSearchOptions) {
   const [searchCaseSensitive, setSearchCaseSensitive] = useState(false);
   const [searchUseRegex, setSearchUseRegex] = useState(false);
@@ -115,7 +113,6 @@ export function usePaletteFullTextSearch({
       query,
       searchError,
       tabs,
-      hubTab,
       serverResponse,
       caseSensitive: searchCaseSensitive,
       regex: searchUseRegex,
@@ -125,7 +122,6 @@ export function usePaletteFullTextSearch({
     query,
     searchError,
     tabs,
-    hubTab,
     serverResponse,
     searchCaseSensitive,
     searchUseRegex,

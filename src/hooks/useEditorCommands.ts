@@ -1,5 +1,4 @@
 import { useCallback } from 'react';
-import { GEMINI_HUB_PATH } from '../constants/themes';
 import { stripMarkdownSyntax } from '../utils/textHelpers';
 import { writeDocCache } from '../utils/docCache';
 import { shouldFlushDebouncedDocCache } from '../utils/workspaceSyncRaces';
@@ -23,8 +22,6 @@ export function useEditorCommands({ editorState, metrics }: EditorCommandsDeps) 
     setTabs,
     activeTabPath,
     setSaveState,
-    isGeminiHubMode,
-    setHubTab,
     fontSize,
     expPushAnim,
     setCursorLine,
@@ -38,7 +35,6 @@ export function useEditorCommands({ editorState, metrics }: EditorCommandsDeps) 
     caretMoveTimerRef,
     lastPushActionRef,
     tabsRef,
-    hubTabRef,
     currentDoc,
     pendingTypingCaretSyncRef,
     activeWorkspaceIdRef,
@@ -55,14 +51,11 @@ export function useEditorCommands({ editorState, metrics }: EditorCommandsDeps) 
       newSelectionEnd?: number,
       immediateCursorRestore = true
     ) => {
-      const targetPath = isGeminiHubMode ? GEMINI_HUB_PATH : activeTabPath;
+      const targetPath = activeTabPath;
       if (!targetPath) return;
 
       const ta = textareaRef.current;
-      const prevDocContent =
-        targetPath === GEMINI_HUB_PATH
-          ? hubTabRef.current?.content
-          : tabsRef.current.find((t) => t.path === targetPath)?.content;
+      const prevDocContent = tabsRef.current.find((t) => t.path === targetPath)?.content;
       const oldContent =
         prevDocContent !== undefined && prevDocContent !== newContent
           ? prevDocContent
@@ -77,10 +70,7 @@ export function useEditorCommands({ editorState, metrics }: EditorCommandsDeps) 
       const originWsId = activeWorkspaceIdRef.current;
       const originWsEpoch = workspaceEpochRef.current;
       localStorageDebounceTimerRef.current = window.setTimeout(() => {
-        const latestDoc =
-          targetPath === GEMINI_HUB_PATH
-            ? hubTabRef.current
-            : tabsRef.current.find((t) => t.path === targetPath);
+        const latestDoc = tabsRef.current.find((t) => t.path === targetPath);
         if (
           !shouldFlushDebouncedDocCache({
             originWorkspaceId: originWsId,
@@ -101,16 +91,16 @@ export function useEditorCommands({ editorState, metrics }: EditorCommandsDeps) 
       const shouldCoalesce = now - lastHistoryPushTimeRef.current < 320;
       lastHistoryPushTimeRef.current = now;
 
-      if (isGeminiHubMode) {
-        setHubTab((prev) => {
-          if (!prev) return prev;
+      setTabs((prev) =>
+        prev.map((t) => {
+          if (t.path !== targetPath) return t;
           const canReplaceTop =
             shouldCoalesce &&
-            prev.historyIndex === prev.history.length - 1 &&
-            prev.history.length > 1;
+            t.historyIndex === t.history.length - 1 &&
+            t.history.length > 1;
           const nextHistory = canReplaceTop
             ? [
-                ...prev.history.slice(0, prev.historyIndex),
+                ...t.history.slice(0, t.historyIndex),
                 {
                   content: newContent,
                   selectionStart: selStart,
@@ -118,7 +108,7 @@ export function useEditorCommands({ editorState, metrics }: EditorCommandsDeps) 
                 },
               ]
             : [
-                ...prev.history.slice(0, prev.historyIndex + 1),
+                ...t.history.slice(0, t.historyIndex + 1),
                 {
                   content: newContent,
                   selectionStart: selStart,
@@ -126,46 +116,13 @@ export function useEditorCommands({ editorState, metrics }: EditorCommandsDeps) 
                 },
               ].slice(-60);
           return {
-            ...prev,
+            ...t,
             content: newContent,
             history: nextHistory,
             historyIndex: nextHistory.length - 1,
           };
-        });
-      } else {
-        setTabs((prev) =>
-          prev.map((t) => {
-            if (t.path !== targetPath) return t;
-            const canReplaceTop =
-              shouldCoalesce &&
-              t.historyIndex === t.history.length - 1 &&
-              t.history.length > 1;
-            const nextHistory = canReplaceTop
-              ? [
-                  ...t.history.slice(0, t.historyIndex),
-                  {
-                    content: newContent,
-                    selectionStart: selStart,
-                    selectionEnd: selEnd,
-                  },
-                ]
-              : [
-                  ...t.history.slice(0, t.historyIndex + 1),
-                  {
-                    content: newContent,
-                    selectionStart: selStart,
-                    selectionEnd: selEnd,
-                  },
-                ].slice(-60);
-            return {
-              ...t,
-              content: newContent,
-              history: nextHistory,
-              historyIndex: nextHistory.length - 1,
-            };
-          })
-        );
-      }
+        })
+      );
 
       setSaveState('unsaved');
 
@@ -332,7 +289,7 @@ export function useEditorCommands({ editorState, metrics }: EditorCommandsDeps) 
         ta.setSelectionRange(newSelectionStart, endPos);
       }
     },
-    [isGeminiHubMode, activeTabPath, expPushAnim, fontSize, updateCursorAndSelectionMetrics]
+    [activeTabPath, expPushAnim, fontSize, updateCursorAndSelectionMetrics]
   );
 
   // Smart toggle/wrap Markdown markers around current selection (unwraps if already wrapped!)

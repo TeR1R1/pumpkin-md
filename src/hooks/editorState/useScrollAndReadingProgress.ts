@@ -40,7 +40,6 @@ export function useScrollAndReadingProgress({
     timer: null,
   });
   const readingProgressFillRef = useRef<HTMLDivElement | null>(null);
-  const hubStreamScrollRef = useRef<HTMLDivElement | null>(null);
   const scrollTimerRef = useRef<number | null>(null);
   const viewportScrollRafRef = useRef<number | null>(null);
   const typewriterScrollRafRef = useRef<number | null>(null);
@@ -216,7 +215,6 @@ export function useScrollAndReadingProgress({
     scrollSyncLockRef,
     readingProgressFillRef,
     updateReadingProgress,
-    hubStreamScrollRef,
     scrollTimerRef,
     viewportScrollRafRef,
     typewriterScrollRafRef,

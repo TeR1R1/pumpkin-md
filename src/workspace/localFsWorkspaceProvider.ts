@@ -64,7 +64,6 @@ export class LocalFsWorkspaceProvider implements WorkspaceProvider {
       kind: 'local-fs',
       name: rootName,
       rootPath,
-      supportsGeminiHub: false,
       supportsLiveReload: false,
       lastOpenedAt: Date.now(),
     };

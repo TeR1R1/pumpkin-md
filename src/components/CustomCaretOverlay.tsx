@@ -62,7 +62,7 @@ type TrailGhostCSSProperties = React.CSSProperties & {
 
 /**
  * O(1) Zero-Drift Visual Caret, Comet Trail, Beacon Spotlight & Full Selection Overlay.
- * Shared across DualLayerEditorView and GeminiHubView so caret styling and alignment stay in lockstep.
+ * Used by DualLayerEditorView so caret styling and alignment stay in lockstep.
  * Subscribes directly to caretVisualStore via useSyncExternalStore so high-frequency caret visual updates
  * never trigger root App or editor tree re-renders.
  */

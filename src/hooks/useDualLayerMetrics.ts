@@ -1,6 +1,5 @@
 import React, { useEffect, useCallback } from 'react';
 
-import { GEMINI_HUB_PATH } from '../constants/themes';
 import type { SelectionBoxRect } from '../components/SelectionToolbar';
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
 import type { EditorTextareaLike } from './editorKeyHandlers';
@@ -16,7 +15,6 @@ import { caretVisualStore } from '../stores/caretVisualStore';
 export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
   const {
     activeTabPath,
-    isGeminiHubMode,
     editorFocused,
     liveMarkdown,
     fontSize,
@@ -57,7 +55,6 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
     typewriterScrollRafRef,
     setEditorFocused,
     tabsRef,
-    hubTabRef,
     currentDoc,
     docLineIndexRef,
     docBlockMetaRef,
@@ -665,7 +662,7 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
     lastCaretPosRef.current = null;
     lastMetricsTicketRef.current = '';
 
-    const targetPath = isGeminiHubMode ? GEMINI_HUB_PATH : activeTabPath;
+    const targetPath = activeTabPath;
     const savedScroll = targetPath ? editorState.docScrollPositionsRef.current[targetPath] : undefined;
     const savedTop = editorState.readableMdMode ? savedScroll?.readable || 0 : savedScroll?.editor || 0;
     const totalLines = docLineIndexRef.current.lines.length;
@@ -676,7 +673,7 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
     } else {
       setViewportLineRange({ start: 0, end: 150 });
     }
-  }, [activeTabPath, isGeminiHubMode]);
+  }, [activeTabPath]);
 
   // Real-time document selectionchange listener so arrow keys and native shortcuts update active line immediately
   useEffect(() => {
@@ -940,9 +937,7 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
       preferRawStrut = false
     ): { rawOffset: number; lineIdx: number } | null => {
       const pre = highlightPreRef.current;
-      const doc = isGeminiHubMode
-        ? hubTabRef.current
-        : tabsRef.current.find((t) => t.path === activeTabPath);
+      const doc = tabsRef.current.find((t) => t.path === activeTabPath);
       if (!pre || !doc) return null;
 
       const content = doc.content;
@@ -1193,7 +1188,7 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
         lineIdx: targetLineIdx,
       };
     },
-    [isGeminiHubMode, activeTabPath, findLineIdxAtClientY, getLineDomElement]
+    [activeTabPath, findLineIdxAtClientY, getLineDomElement]
   );
 
 

@@ -1,4 +1,3 @@
-import { GEMINI_HUB_PATH } from '../../constants/themes';
 import type {
   FullTextSearchFileGroup,
   FullTextSearchResponse,
@@ -16,15 +15,11 @@ import type {
 } from './types';
 
 export function buildOpenTabMap(
-  tabs: readonly DirtyTabLike[],
-  hubTab: DirtyTabLike | null
+  tabs: readonly DirtyTabLike[]
 ): Map<string, { isDirty: boolean }> {
   const map = new Map<string, { isDirty: boolean }>();
   for (const t of tabs) {
     map.set(t.path, { isDirty: t.content !== t.savedContent });
-  }
-  if (hubTab) {
-    map.set(GEMINI_HUB_PATH, { isDirty: hubTab.content !== hubTab.savedContent });
   }
   return map;
 }
@@ -39,7 +34,6 @@ export interface FilterPaletteFilesOptions {
   allFiles: readonly FlattenedFileItem[];
   query: string;
   activeTabPath: string | null;
-  isGeminiHubMode: boolean;
   openTabMap: ReadonlyMap<string, { isDirty: boolean }>;
   recentRankMap: ReadonlyMap<string, number>;
   limit?: number;
@@ -49,13 +43,12 @@ export function filterAndRankPaletteFiles({
   allFiles,
   query,
   activeTabPath,
-  isGeminiHubMode,
   openTabMap,
   recentRankMap,
   limit = 60,
 }: FilterPaletteFilesOptions): FilteredPaletteFile[] {
   const trimmed = query.trim();
-  const currentActivePath = isGeminiHubMode ? GEMINI_HUB_PATH : activeTabPath;
+  const currentActivePath = activeTabPath;
 
   const scored = allFiles
     .map((item): FilteredPaletteFile | null => {
@@ -106,7 +99,6 @@ export interface MergeDirtyTabSearchOptions {
   query: string;
   searchError: string | null;
   tabs: readonly DirtyTabLike[];
-  hubTab: DirtyTabLike | null;
   serverResponse: FullTextSearchResponse | null;
   caseSensitive: boolean;
   regex: boolean;
@@ -117,7 +109,6 @@ export function mergeDirtyTabSearchResults({
   query,
   searchError,
   tabs,
-  hubTab,
   serverResponse,
   caseSensitive,
   regex,
@@ -131,10 +122,7 @@ export function mergeDirtyTabSearchResults({
     return { groups: [], totalMatches: 0, truncated: false, error: searchError };
   }
 
-  const dirtyTabs = [
-    ...tabs.filter((t) => t.content !== t.savedContent),
-    ...(hubTab && hubTab.content !== hubTab.savedContent ? [hubTab] : []),
-  ];
+  const dirtyTabs = tabs.filter((t) => t.content !== t.savedContent);
   const dirtyPathSet = new Set(dirtyTabs.map((t) => t.path));
 
   const dirtyGroups: FullTextSearchFileGroup[] = [];

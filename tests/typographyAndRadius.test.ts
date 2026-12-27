@@ -96,7 +96,6 @@ describe('UI typography scale & semantic border-radius system', () => {
       'src/components/CloudSyncConflictModal.tsx',
       'src/components/settings/SettingsPopover.tsx',
       'src/components/DualLayerEditorView.tsx',
-      'src/components/GeminiHubView.tsx',
     ];
 
     for (const rel of majorPanels) {

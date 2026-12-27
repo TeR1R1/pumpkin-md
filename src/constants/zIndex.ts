@@ -15,17 +15,17 @@ export const Z_INDEX = {
   ambientOverlay: 20,
   /** Subtle bottom-edge reading progress indicator. */
   readingProgress: 25,
-  /** In-view floating editor toolbars, split resize handle, rich preview dock, hub ask bar, and dragged reorder items. */
+  /** In-view floating editor toolbars, split resize handle, rich preview dock, and dragged reorder items. */
   editorToolbar: 30,
   /** Document loading transition scrim within the main canvas. */
   viewLoadingOverlay: 32,
   /** Full-canvas Maximized Settings view container (covers main canvas, stays below top bar). */
   maximizedSettings: 35,
-  /** Click-away backdrop behind top-bar popovers and hub config panel (above maximized settings, below top bar). */
+  /** Click-away backdrop behind top-bar popovers (above maximized settings, below top bar). */
   popoverBackdrop: 40,
   /** Persistent or focus-revealed top navigation bar. */
   topBar: 45,
-  /** Top-bar dropdown panels & popovers (explorer, quick settings, Gemini quick menu, tag aggregation, hub config). */
+  /** Top-bar dropdown panels & popovers (explorer, quick settings, tag aggregation). */
   topBarPopover: 50,
   /** Secondary portal submenus spawned from inside a popover (e.g. WorkspaceSwitcher). */
   popoverSubmenu: 60,

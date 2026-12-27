@@ -48,14 +48,8 @@ const EXPECTED_FACADE_KEYS: readonly string[] = [
   'settingsPrefs', 'updatePref', 'resetAllPrefs', 'resetCardPrefs',
   'tree', 'setTree', 'expandedDirs', 'setExpandedDirs', 'tabs', 'setTabs',
   'activeTabPath', 'setActiveTabPath', 'saveState', 'setSaveState',
-  'toastMessage', 'setToastMessage', 'isGeminiHubMode', 'setIsGeminiHubMode',
-  'hubSubView', 'setHubSubView', 'hubTab', 'setHubTab',
-  'quickQuestionInput', 'setQuickQuestionInput', 'quickModeType', 'setQuickModeType',
-  'targetTaskFile', 'setTargetTaskFile', 'followUpBlockId', 'setFollowUpBlockId',
-  'followUpText', 'setFollowUpText', 'archiveTargetFile', 'setArchiveTargetFile',
-  'hubConfigOpen', 'setHubConfigOpen', 'editingAnswerBlockId', 'setEditingAnswerBlockId',
-  'editorFocused', 'setEditorFocused', 'isMouseNearBottom', 'setIsMouseNearBottom',
-  'quickAskFocused', 'setQuickAskFocused', 'liveMarkdown', 'setLiveMarkdown',
+  'toastMessage', 'setToastMessage',
+  'editorFocused', 'setEditorFocused', 'liveMarkdown', 'setLiveMarkdown',
   'readableMdMode', 'setReadableMdMode', 'fontSize', 'setFontSize',
   'lineHeight', 'setLineHeight', 'codeBlockLineHeight', 'setCodeBlockLineHeight',
   'fontStyle', 'setFontStyle', 'colorPreset', 'setColorPreset',
@@ -64,6 +58,7 @@ const EXPECTED_FACADE_KEYS: readonly string[] = [
   'topBarShowSplitToggle', 'setTopBarShowSplitToggle', 'topBarShowFocusToggle', 'setTopBarShowFocusToggle',
   'statusBarMode', 'setStatusBarMode', 'statusBarShowSaveState', 'setStatusBarShowSaveState',
   'statusBarShowCursorPos', 'setStatusBarShowCursorPos', 'statusBarShowWordCount', 'setStatusBarShowWordCount',
+  'statusBarShowCharCount', 'setStatusBarShowCharCount',
   'statusBarShowReadingTime', 'setStatusBarShowReadingTime', 'statusBarShowFontSize', 'setStatusBarShowFontSize',
   'statusBarShowReadingProgress', 'setStatusBarShowReadingProgress',
   'headingCollapseHintMode', 'setHeadingCollapseHintMode', 'outlinePinned', 'setOutlinePinned',
@@ -101,7 +96,7 @@ const EXPECTED_FACADE_KEYS: readonly string[] = [
   'expCaretBeacon', 'setExpCaretBeacon', 'explorerPopoverOpen', 'setExplorerPopoverOpen',
   'explorerPinned', 'setExplorerPinned', 'controlCenterOpen', 'setControlCenterOpen',
   'settingsMaximized', 'setSettingsMaximized', 'pinnedQuickSettingIds', 'setPinnedQuickSettingIds',
-  'togglePinQuickSetting', 'geminiMenuOpen', 'setGeminiMenuOpen', 'findOpen', 'setFindOpen',
+  'togglePinQuickSetting', 'findOpen', 'setFindOpen',
   'replaceOpen', 'setReplaceOpen', 'shortcutsOpen', 'setShortcutsOpen',
   'commandPaletteOpen', 'setCommandPaletteOpen', 'commandPaletteMode', 'setCommandPaletteMode',
   'recentFilePaths', 'setRecentFilePaths', 'pendingLocationJump', 'setPendingLocationJump',
@@ -116,11 +111,11 @@ const EXPECTED_FACADE_KEYS: readonly string[] = [
   'replaceQuery', 'setReplaceQuery', 'caseSensitive', 'setCaseSensitive',
   'wholeWord', 'setWholeWord', 'useRegex', 'setUseRegex',
   'creatingItem', 'setCreatingItem', 'renamingItem', 'setRenamingItem',
-  'customInstructionInput', 'setCustomInstructionInput', 'copiedId', 'setCopiedId',
+  'copiedId', 'setCopiedId',
   'isScrolling', 'setIsScrolling', 'viewportLineRange', 'setViewportLineRange',
   'docLoadingInfo', 'setDocLoadingInfo', 'textareaRef', 'highlightPreRef',
   'gutterRef', 'editorScrollRef', 'readableScrollRef', 'splitScrollRef',
-  'scrollSyncLockRef', 'readingProgressFillRef', 'updateReadingProgress', 'hubStreamScrollRef',
+  'scrollSyncLockRef', 'readingProgressFillRef', 'updateReadingProgress',
   'saveTimerRef', 'scrollTimerRef', 'viewportScrollRafRef', 'typewriterScrollRafRef',
   'docLoadingTimerRef', 'mouseMoveRafRef', 'lastMouseMoveEventRef', 'selectionScrollRestoreTimerRef',
   'sseConnectedRef', 'lastTreeSigRef', 'localStorageDebounceTimerRef', 'lastHistoryPushTimeRef',
@@ -128,7 +123,7 @@ const EXPECTED_FACADE_KEYS: readonly string[] = [
   'imeAnchorRectRef', 'virtualTaRef', 'desiredCaretXRef', 'caretMoveTimerRef',
   'caretFarJumpTimerRef', 'lastCaretPosRef', 'trailIdCounterRef', 'isDraggingTabRef',
   'isMouseSelectingRef', 'lastMouseDownPosRef', 'mouseDragStateRef',
-  'exactLineHeightPx', 'exactCodeLineHeightPx', 'tabsRef', 'hubTabRef',
+  'exactLineHeightPx', 'exactCodeLineHeightPx', 'tabsRef',
   'uiSpring', 'uiPopoverTransition', 'uiScrimTransition', 'uiFastSwapTransition',
   'subtleRevealTransition', 'instrumentSpring', 'pressDetent',
   'copiedCodeBlockStartLine', 'markCodeBlockCopied', 'pageTransitionVariants',
@@ -142,7 +137,7 @@ const EXPECTED_FACADE_KEYS: readonly string[] = [
   'pendingPermissionWorkspace', 'setPendingPermissionWorkspace',
   'isWorkspaceSwitching', 'setIsWorkspaceSwitching',
   'workspaceProviderRef', 'activeWorkspaceIdRef', 'workspaceEpochRef',
-  'activeTabPathRef', 'isGeminiHubModeRef', 'hydratedWorkspaceIdRef',
+  'activeTabPathRef', 'hydratedWorkspaceIdRef',
 ];
 
 describe('Editor state hook split architecture & facade contract', () => {
@@ -166,7 +161,7 @@ describe('Editor state hook split architecture & facade contract', () => {
     }
   });
 
-  it('returns all 382 baseline fields from the useEditorStateAndPrefs facade without omission or leakage', () => {
+  it('returns all baseline fields from the useEditorStateAndPrefs facade without omission or leakage', () => {
     let captured: EditorStateAndPrefs | null = null;
     function Probe() {
       captured = useEditorStateAndPrefs();
@@ -320,7 +315,6 @@ describe('useScrollAndReadingProgress, useUiOverlayState, useDocumentDerivedMetr
     const initial: OverlayExclusionState = {
       explorerPopoverOpen: true,
       controlCenterOpen: false,
-      geminiMenuOpen: false,
       shortcutsOpen: false,
       commandPaletteOpen: false,
       settingsMaximized: false,

@@ -13,12 +13,11 @@ import {
   RESETTABLE_CARD_IDS,
 } from '../components/settings/defaultPrefs';
 import type {
-  FileNode, OpenFileTab, FontStyleId, ColorPresetId, HubSubView, AnimPresetId,
+  FileNode, OpenFileTab, FontStyleId, ColorPresetId, AnimPresetId,
   PageTransitionStyleId, MdCollapseStyleId, KeySoundProfileId, TableVisualStyleId,
   CodeBlockStyleId, QuoteBlockStyleId, CaretStyleId, SplitViewMode, FocusGranularity,
   StatusBarMode, HeadingCollapseHintMode,
 } from '../types/editor';
-import { GEMINI_HUB_PATH } from '../constants/themes';
 import { DEFAULT_CN_PUNCT_RULES, DEFAULT_AUTO_PAIR_RULES } from '../utils/textHelpers';
 import { normalizeWordGoalTarget } from '../utils/focusAndGoalHelpers';
 import { DEFAULT_FOCUS_PRISM_MINUTES, normalizeFocusPrismMinutes } from '../utils/focusPrismHelpers';
@@ -67,20 +66,6 @@ export function useEditorStateAndPrefs() {
   activeTabPathRef.current = activeTabPath;
   const [saveState, setSaveState] = useState<'saved' | 'saving' | 'unsaved' | 'synced'>('saved');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
-
-  // Dedicated "联动 Gemini" Studio Mode state
-  const [isGeminiHubMode, setIsGeminiHubMode] = useState<boolean>(() => safeGetItem('teriri_is_gemini_hub') === 'true');
-  const isGeminiHubModeRef = useRef<boolean>(isGeminiHubMode);
-  isGeminiHubModeRef.current = isGeminiHubMode;
-  const [hubSubView, setHubSubView] = useState<HubSubView>(() => (safeGetItem('teriri_hub_sub_view') as HubSubView) || 'cards');
-  const [hubTab, setHubTab] = useState<OpenFileTab | null>(null);
-  const [quickModeType, setQuickModeType] = useState<'qa' | 'task' | 'debate'>(() => (safeGetItem('teriri_quick_mode') as 'qa' | 'task' | 'debate') || 'qa');
-  const [targetTaskFile, setTargetTaskFile] = useState<string>(() => safeGetItem('teriri_target_task_file') || "/TeRiRi's Home/notes-1.txt");
-  const [followUpBlockId, setFollowUpBlockId] = useState<string | null>(null);
-  const [followUpText, setFollowUpText] = useState<string>('');
-  const [archiveTargetFile, setArchiveTargetFile] = useState<string>(() => safeGetItem('teriri_target_task_file') || "/TeRiRi's Home/notes-1.txt");
-  const [hubConfigOpen, setHubConfigOpen] = useState<boolean>(false);
-  const [editingAnswerBlockId, setEditingAnswerBlockId] = useState<string | null>(null);
   const [editorFocused, setEditorFocused] = useState<boolean>(false);
 
   // Persisted visual & editor preferences
@@ -100,11 +85,12 @@ export function useEditorStateAndPrefs() {
   const [topBarShowSplitToggle, setTopBarShowSplitToggle] = useState<boolean>(() => parseBooleanPref(safeGetItem('teriri_ui_topbar_split'), true));
   const [topBarShowFocusToggle, setTopBarShowFocusToggle] = useState<boolean>(() => parseBooleanPref(safeGetItem('teriri_ui_topbar_focus'), true));
   const [statusBarMode, setStatusBarMode] = useState<StatusBarMode>(() => safeGetItem('teriri_ui_statusbar_mode') === 'compact' ? 'compact' : 'full');
-  const [statusBarShowSaveState, setStatusBarShowSaveState] = useState<boolean>(() => parseBooleanPref(safeGetItem('teriri_ui_sb_save'), true));
-  const [statusBarShowCursorPos, setStatusBarShowCursorPos] = useState<boolean>(() => parseBooleanPref(safeGetItem('teriri_ui_sb_cursor'), true));
+  const [statusBarShowSaveState, setStatusBarShowSaveState] = useState<boolean>(() => parseBooleanPref(safeGetItem('teriri_ui_sb_save'), false));
+  const [statusBarShowCursorPos, setStatusBarShowCursorPos] = useState<boolean>(() => parseBooleanPref(safeGetItem('teriri_ui_sb_cursor'), false));
   const [statusBarShowWordCount, setStatusBarShowWordCount] = useState<boolean>(() => parseBooleanPref(safeGetItem('teriri_ui_sb_words'), true));
+  const [statusBarShowCharCount, setStatusBarShowCharCount] = useState<boolean>(() => parseBooleanPref(safeGetItem('teriri_ui_sb_char_count'), false));
   const [statusBarShowReadingTime, setStatusBarShowReadingTime] = useState<boolean>(() => parseBooleanPref(safeGetItem('teriri_ui_sb_reading_time'), true));
-  const [statusBarShowFontSize, setStatusBarShowFontSize] = useState<boolean>(() => parseBooleanPref(safeGetItem('teriri_ui_sb_font_size'), true));
+  const [statusBarShowFontSize, setStatusBarShowFontSize] = useState<boolean>(() => parseBooleanPref(safeGetItem('teriri_ui_sb_font_size'), false));
   const [statusBarShowReadingProgress, setStatusBarShowReadingProgress] = useState<boolean>(() => parseBooleanPref(safeGetItem('teriri_ui_sb_progress'), true));
   const [headingCollapseHintMode, setHeadingCollapseHintMode] = useState<HeadingCollapseHintMode>(() => safeGetItem('teriri_ui_heading_collapse_hint') === 'hover' ? 'hover' : 'always');
   const [wordWrap, setWordWrap] = useState<boolean>(() => parseBooleanPref(safeGetItem('teriri_word_wrap'), true));
@@ -169,7 +155,7 @@ export function useEditorStateAndPrefs() {
   const [pushAnimIndent, setPushAnimIndent] = useState<boolean>(() => parseBooleanPref(safeGetItem('teriri_push_anim_indent'), true));
   const [pushAnimScale, setPushAnimScale] = useState<number>(() => parseBoundedNumericPref('pushAnimScale', safeGetItem('teriri_push_anim_scale')));
   const [pushAnimBounce, setPushAnimBounce] = useState<boolean>(() => safeGetItem('teriri_push_anim_bounce') === 'true');
-  const [splitViewPath, setSplitViewPath] = useState<string>(() => safeGetItem('teriri_split_view_path') || GEMINI_HUB_PATH);
+  const [splitViewPath, setSplitViewPath] = useState<string>(() => safeGetItem('teriri_split_view_path') || '');
   const [splitViewMode, setSplitViewMode] = useState<SplitViewMode>(() => safeGetItem('teriri_split_view_mode') === 'reference' ? 'reference' : 'live-preview');
   const [splitViewWidthPct, setSplitViewWidthPct] = useState<number>(() => {
     const raw = Number(safeGetItem('teriri_split_view_width_pct'));
@@ -227,17 +213,15 @@ export function useEditorStateAndPrefs() {
   }>({ active: false, hasDragged: false, isShiftSelection: false, anchorOffset: 0 });
   const tabsRef = useRef<OpenFileTab[]>(tabs);
   tabsRef.current = tabs;
-  const hubTabRef = useRef<OpenFileTab | null>(hubTab);
-  hubTabRef.current = hubTab;
 
   // Compose 7 cohesive domain sub-hooks
   const themeState = useThemeAndPaletteState({ colorPreset, fontStyle });
   const quickSettingPinsAndDrafts = useQuickSettingPinsAndDrafts();
-  const uiOverlayState = useUiOverlayState({ isGeminiHubMode });
+  const uiOverlayState = useUiOverlayState();
   const docDerivedMetrics = useDocumentDerivedMetrics({
-    isGeminiHubMode, hubTab, tabs, activeTabPath, tree, collapsedHeadingsByDoc,
+    tabs, activeTabPath, tree, collapsedHeadingsByDoc,
     expTableAlign, zenWidth, fontSize, lineHeight, codeBlockLineHeight,
-    tableVisualStyle, wordWrap, targetTaskFile, setTargetTaskFile, setArchiveTargetFile,
+    tableVisualStyle, wordWrap,
   });
   const proxyTextarea = useProxyTextareaBinding({ content: docDerivedMetrics.docLineIndex.content });
   const scrollState = useScrollAndReadingProgress({ activeWorkspaceIdRef });
@@ -273,16 +257,13 @@ export function useEditorStateAndPrefs() {
       ['teriri_ui_sb_save', String(statusBarShowSaveState)],
       ['teriri_ui_sb_cursor', String(statusBarShowCursorPos)],
       ['teriri_ui_sb_words', String(statusBarShowWordCount)],
+      ['teriri_ui_sb_char_count', String(statusBarShowCharCount)],
       ['teriri_ui_sb_reading_time', String(statusBarShowReadingTime)],
       ['teriri_ui_sb_font_size', String(statusBarShowFontSize)],
       ['teriri_ui_sb_progress', String(statusBarShowReadingProgress)],
       ['teriri_ui_heading_collapse_hint', headingCollapseHintMode],
       ['teriri_live_md', String(liveMarkdown)],
       ['teriri_readable_md', String(readableMdMode)],
-      ['teriri_is_gemini_hub', String(isGeminiHubMode)],
-      ['teriri_hub_sub_view', hubSubView],
-      ['teriri_quick_mode', quickModeType],
-      ['teriri_target_task_file', targetTaskFile],
       ['teriri_explorer_pinned', String(explorerPinned)],
       ['teriri_outline_pinned', String(outlinePinned)],
       ['teriri_auto_pair', String(autoPair)],
@@ -366,10 +347,10 @@ export function useEditorStateAndPrefs() {
     fontSize, lineHeight, codeBlockLineHeight, fontStyle, colorPreset, showLineNumbers,
     wordWrap, tabSize, zenWidth, showOutlineRail, topBarShowCloudSync, topBarShowSplitToggle,
     topBarShowFocusToggle, statusBarMode, statusBarShowSaveState, statusBarShowCursorPos,
-    statusBarShowWordCount, statusBarShowReadingTime, statusBarShowFontSize,
+    statusBarShowWordCount, statusBarShowCharCount, statusBarShowReadingTime, statusBarShowFontSize,
     statusBarShowReadingProgress, headingCollapseHintMode, liveMarkdown, readableMdMode,
-    isGeminiHubMode, hubSubView, activeWorkspace.id, activeTabPath, openTabPathsSig,
-    expandedDirs, quickModeType, targetTaskFile, explorerPinned, outlinePinned, autoPair,
+    activeWorkspace.id, activeTabPath, openTabPathsSig,
+    expandedDirs, explorerPinned, outlinePinned, autoPair,
     autoPairRules, themeMode, darkMode, splitViewMode, splitViewWidthPct, animPreset,
     animStiffness, animDamping, animDurationScale, pageTransitionStyle, mdCollapseStyle,
     tableVisualStyle, codeBlockStyle, codeBlockIndent, quoteBlockStyle, expTypewriterScroll,
@@ -416,7 +397,7 @@ export function useEditorStateAndPrefs() {
       showLineNumbers, wordWrap, tabSize, autoPair, autoPairRules, expKeySound, keySoundProfile,
       keySoundVolume, topBarShowCloudSync, topBarShowSplitToggle, topBarShowFocusToggle,
       statusBarMode, statusBarShowSaveState, statusBarShowCursorPos, statusBarShowWordCount,
-      statusBarShowReadingTime, statusBarShowFontSize, statusBarShowReadingProgress,
+      statusBarShowCharCount, statusBarShowReadingTime, statusBarShowFontSize, statusBarShowReadingProgress,
       headingCollapseHintMode,
     }),
     [
@@ -424,7 +405,7 @@ export function useEditorStateAndPrefs() {
       showLineNumbers, wordWrap, tabSize, autoPair, autoPairRules, expKeySound, keySoundProfile,
       keySoundVolume, topBarShowCloudSync, topBarShowSplitToggle, topBarShowFocusToggle,
       statusBarMode, statusBarShowSaveState, statusBarShowCursorPos, statusBarShowWordCount,
-      statusBarShowReadingTime, statusBarShowFontSize, statusBarShowReadingProgress,
+      statusBarShowCharCount, statusBarShowReadingTime, statusBarShowFontSize, statusBarShowReadingProgress,
       headingCollapseHintMode,
     ]
   );
@@ -484,7 +465,8 @@ export function useEditorStateAndPrefs() {
           topBarShowCloudSync: setTopBarShowCloudSync, topBarShowSplitToggle: setTopBarShowSplitToggle,
           topBarShowFocusToggle: setTopBarShowFocusToggle, statusBarMode: setStatusBarMode,
           statusBarShowSaveState: setStatusBarShowSaveState, statusBarShowCursorPos: setStatusBarShowCursorPos,
-          statusBarShowWordCount: setStatusBarShowWordCount, statusBarShowReadingTime: setStatusBarShowReadingTime,
+          statusBarShowWordCount: setStatusBarShowWordCount, statusBarShowCharCount: setStatusBarShowCharCount,
+          statusBarShowReadingTime: setStatusBarShowReadingTime,
           statusBarShowFontSize: setStatusBarShowFontSize, statusBarShowReadingProgress: setStatusBarShowReadingProgress,
           headingCollapseHintMode: setHeadingCollapseHintMode,
         },
@@ -538,11 +520,7 @@ export function useEditorStateAndPrefs() {
     settingsPrefs, updatePref, resetAllPrefs, resetCardPrefs,
     tree, setTree, expandedDirs, setExpandedDirs, tabs, setTabs, activeTabPath, setActiveTabPath,
     saveState, setSaveState, toastMessage, setToastMessage,
-    isGeminiHubMode, setIsGeminiHubMode, hubSubView, setHubSubView, hubTab, setHubTab,
-    quickModeType, setQuickModeType, targetTaskFile, setTargetTaskFile,
-    followUpBlockId, setFollowUpBlockId, followUpText, setFollowUpText,
-    archiveTargetFile, setArchiveTargetFile, hubConfigOpen, setHubConfigOpen,
-    editingAnswerBlockId, setEditingAnswerBlockId, editorFocused, setEditorFocused,
+    editorFocused, setEditorFocused,
     liveMarkdown, setLiveMarkdown, readableMdMode, setReadableMdMode,
     fontSize, setFontSize, lineHeight, setLineHeight, codeBlockLineHeight, setCodeBlockLineHeight,
     fontStyle, setFontStyle, colorPreset, setColorPreset, showLineNumbers, setShowLineNumbers,
@@ -550,7 +528,8 @@ export function useEditorStateAndPrefs() {
     topBarShowCloudSync, setTopBarShowCloudSync, topBarShowSplitToggle, setTopBarShowSplitToggle,
     topBarShowFocusToggle, setTopBarShowFocusToggle, statusBarMode, setStatusBarMode,
     statusBarShowSaveState, setStatusBarShowSaveState, statusBarShowCursorPos, setStatusBarShowCursorPos,
-    statusBarShowWordCount, setStatusBarShowWordCount, statusBarShowReadingTime, setStatusBarShowReadingTime,
+    statusBarShowWordCount, setStatusBarShowWordCount, statusBarShowCharCount, setStatusBarShowCharCount,
+    statusBarShowReadingTime, setStatusBarShowReadingTime,
     statusBarShowFontSize, setStatusBarShowFontSize, statusBarShowReadingProgress, setStatusBarShowReadingProgress,
     headingCollapseHintMode, setHeadingCollapseHintMode, outlinePinned, setOutlinePinned,
     explorerPinned, setExplorerPinned, wordWrap, setWordWrap, tabSize, setTabSize,
@@ -586,12 +565,12 @@ export function useEditorStateAndPrefs() {
     sseConnectedRef, lastTreeSigRef, localStorageDebounceTimerRef, lastHistoryPushTimeRef,
     lastMetricsTicketRef, desiredCaretXRef, caretMoveTimerRef, caretFarJumpTimerRef,
     lastCaretPosRef, trailIdCounterRef, isDraggingTabRef, isMouseSelectingRef,
-    lastMouseDownPosRef, mouseDragStateRef, tabsRef, hubTabRef,
+    lastMouseDownPosRef, mouseDragStateRef, tabsRef,
     activeWorkspace, setActiveWorkspace, recentWorkspaces, setRecentWorkspaces,
     pendingPermissionWorkspace, setPendingPermissionWorkspace,
     isWorkspaceSwitching, setIsWorkspaceSwitching, workspaceProviderRef,
     activeWorkspaceIdRef, workspaceEpochRef, activeTabPathRef,
-    isGeminiHubModeRef, hydratedWorkspaceIdRef,
+    hydratedWorkspaceIdRef,
   };
 }
 

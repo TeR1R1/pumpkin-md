@@ -293,8 +293,6 @@ describe('Static audit closure: zero hardcoded scrims, zero split transition-all
       'src/components/CommandPalette.tsx',
       'src/components/DualLayerEditorView.tsx',
       'src/components/ExplorerSidebar.tsx',
-      'src/components/GeminiHubView.tsx',
-      'src/components/GeminiQuickMenuPopover.tsx',
       'src/components/RichMediaBlocks.tsx',
       'src/components/ShortcutsModal.tsx',
       'src/components/settings/SettingsPopover.tsx',

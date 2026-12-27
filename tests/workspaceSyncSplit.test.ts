@@ -2,7 +2,6 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { GEMINI_HUB_PATH } from '../src/constants/themes.ts';
 import type { OpenFileTab } from '../src/types/editor.ts';
 import {
   dispatchGlobalKeyDown,
@@ -81,10 +80,6 @@ function createShortcutsHarness(overrides: Partial<GlobalShortcutsContext> = {})
       controlCenterOpen = typeof v === 'function' ? v(controlCenterOpen) : v;
       calls.push(`setControlCenterOpen:${String(controlCenterOpen)}`);
     },
-    geminiMenuOpen: false,
-    setGeminiMenuOpen: (v) => {
-      calls.push(`setGeminiMenuOpen:${String(v)}`);
-    },
     focusMode: false,
     findOpen: false,
     commandPaletteOpen: false,
@@ -97,9 +92,7 @@ function createShortcutsHarness(overrides: Partial<GlobalShortcutsContext> = {})
       commandPaletteMode = typeof v === 'function' ? v(commandPaletteMode) : v;
       calls.push(`setCommandPaletteMode:${String(commandPaletteMode)}`);
     },
-    isGeminiHubMode: false,
     activeTabPath: "/TeRiRi's Home/doc.md",
-    hubTabRef: { current: makeTab(GEMINI_HUB_PATH, 'hub body') },
     tabsRef: { current: [makeTab("/TeRiRi's Home/doc.md", 'doc body')] },
     readableMdMode: false,
     setReadableMdMode: (v) => {
@@ -239,11 +232,6 @@ describe('dispatchGlobalKeyDown behavior parity', () => {
     assert.equal(dispatchGlobalKeyDown(makeEvent({ key: 's', ctrlKey: true }), hSave.ctx), true);
     assert.deepEqual(hSave.calls, ["saveFileToDisk:/TeRiRi's Home/doc.md:doc body:true"]);
 
-    // Cmd+S in Gemini Hub mode saves hub file
-    const hSaveHub = createShortcutsHarness({ isGeminiHubMode: true });
-    assert.equal(dispatchGlobalKeyDown(makeEvent({ key: 'S', metaKey: true }), hSaveHub.ctx), true);
-    assert.deepEqual(hSaveHub.calls, [`saveFileToDisk:${GEMINI_HUB_PATH}:hub body:true`]);
-
     // Ctrl+Alt+F toggles focus mode
     const hFocus = createShortcutsHarness();
     assert.equal(
@@ -268,7 +256,6 @@ describe('dispatchGlobalKeyDown behavior parity', () => {
       true
     );
     assert.deepEqual(hCmdP.calls, [
-      'setGeminiMenuOpen:false',
       'setControlCenterOpen:false',
       'setExplorerPopoverOpen:false',
       'setCommandPaletteMode:commands',
@@ -282,7 +269,6 @@ describe('dispatchGlobalKeyDown behavior parity', () => {
       true
     );
     assert.deepEqual(hSearch.calls, [
-      'setGeminiMenuOpen:false',
       'setControlCenterOpen:false',
       'setExplorerPopoverOpen:false',
       'setCommandPaletteMode:search',
@@ -294,7 +280,6 @@ describe('dispatchGlobalKeyDown behavior parity', () => {
     assert.equal(dispatchGlobalKeyDown(makeEvent({ key: ',', ctrlKey: true }), hSettings.ctx), true);
     assert.deepEqual(hSettings.calls, [
       'setCommandPaletteOpen:false',
-      'setGeminiMenuOpen:false',
       'setExplorerPopoverOpen:false',
       'setSettingsMaximized:false',
       'setControlCenterOpen:false',

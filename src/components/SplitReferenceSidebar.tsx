@@ -10,7 +10,6 @@ import React, {
 import { motion, AnimatePresence } from 'motion/react';
 import { X } from 'lucide-react';
 
-import { GEMINI_HUB_PATH } from '../constants/themes';
 import {
   renderSemanticHighlightedDocument,
   computeDocumentBlockMeta,
@@ -68,7 +67,6 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
     regularFilesList,
     openFile,
     fontClass,
-    supportsGeminiHub,
     handleToggleDocTaskLine,
     handleLineJumpInner,
     currentCollapsedHeadingSet,
@@ -594,7 +592,7 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
                       onChange={(e) => {
                         const nextP = e.target.value;
                         setSplitViewPath(nextP);
-                        if (nextP !== GEMINI_HUB_PATH) {
+                        if (nextP) {
                           openFile(nextP, false);
                         }
                       }}
@@ -604,9 +602,6 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
                           : 'bg-[#E8F0FE] text-[#0B57D0]'
                       }`}
                     >
-                      {supportsGeminiHub && (
-                        <option value={GEMINI_HUB_PATH}>Gemini 联动.txt</option>
-                      )}
                       {regularFilesList.map((fp) => (
                         <option key={fp} value={fp}>
                           {fp.split('/').pop()}

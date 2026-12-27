@@ -32,7 +32,7 @@ export const CommandPalette = React.memo(function CommandPalette({
 }) {
   const {
     commandPaletteOpen, setCommandPaletteOpen, commandPaletteMode, setCommandPaletteMode,
-    tree, tabs, hubTab, activeTabPath, isGeminiHubMode, recentFilePaths,
+    tree, tabs, activeTabPath, recentFilePaths,
     darkMode, openFile, openFileAtLocation, uiSpring, uiPopoverTransition,
   } = slice;
 
@@ -54,7 +54,7 @@ export const CommandPalette = React.memo(function CommandPalette({
     searchCaseSensitive, setSearchCaseSensitive, searchUseRegex, setSearchUseRegex,
     searchLoading, mergedSearchResult, flatSearchRows, searchGroupStartIndices,
   } = usePaletteFullTextSearch({
-    commandPaletteOpen, commandPaletteMode, query, tabs, hubTab,
+    commandPaletteOpen, commandPaletteMode, query, tabs,
   });
 
   // Capture previous focus on open & restore on close if appropriate
@@ -84,16 +84,16 @@ export const CommandPalette = React.memo(function CommandPalette({
     }
   }, [commandPaletteMode, commandPaletteOpen]);
 
-  const openTabMap = useMemo(() => buildOpenTabMap(tabs, hubTab), [tabs, hubTab]);
+  const openTabMap = useMemo(() => buildOpenTabMap(tabs), [tabs]);
   const recentRankMap = useMemo(() => buildRecentRankMap(recentFilePaths), [recentFilePaths]);
   const allFiles = useMemo(() => flattenFileTree(tree), [tree]);
 
   const filteredFiles = useMemo(() => {
     if (commandPaletteMode !== 'files') return [];
     return filterAndRankPaletteFiles({
-      allFiles, query, activeTabPath, isGeminiHubMode, openTabMap, recentRankMap,
+      allFiles, query, activeTabPath, openTabMap, recentRankMap,
     });
-  }, [commandPaletteMode, query, allFiles, activeTabPath, isGeminiHubMode, openTabMap, recentRankMap]);
+  }, [commandPaletteMode, query, allFiles, activeTabPath, openTabMap, recentRankMap]);
 
   const allCommands = useMemo(
     () => buildCommandItems({ ...slice, closePalette }),

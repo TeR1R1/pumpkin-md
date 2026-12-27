@@ -488,20 +488,6 @@ export function CloudSyncCard({
             className={`${inputClass} font-editorial-mono`}
           />
         </div>
-
-        <label className="flex items-center justify-between gap-2 pt-0.5 cursor-pointer select-none">
-          <span className={`text-[11px] ${mutedTextClass}`}>
-            允许同步 <code className="font-editorial-mono">Gemini 联动.txt</code>（默认忽略以防开发态污染）
-          </span>
-          <input
-            type="checkbox"
-            checked={config.includeGeminiHub}
-            onChange={(e) =>
-              updateConfig((prev) => ({ ...prev, includeGeminiHub: e.target.checked }))
-            }
-            className="accent-[var(--accent-primary)] cursor-pointer"
-          />
-        </label>
       </div>
 
       {/* Connection Test Result / Error Feedback */}

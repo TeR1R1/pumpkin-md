@@ -61,7 +61,6 @@ function loadStoredConfig(): CloudSyncConfig {
     ignorePatterns: Array.isArray(parsed.ignorePatterns)
       ? parsed.ignorePatterns
       : [...DEFAULT_CLOUD_SYNC_CONFIG.ignorePatterns],
-    includeGeminiHub: Boolean(parsed.includeGeminiHub),
   };
 }
 

@@ -60,15 +60,17 @@ const STATUS_BAR_ITEM_META: readonly {
     | 'statusBarShowSaveState'
     | 'statusBarShowCursorPos'
     | 'statusBarShowWordCount'
+    | 'statusBarShowCharCount'
     | 'statusBarShowReadingTime'
     | 'statusBarShowFontSize'
     | 'statusBarShowReadingProgress';
   label: string;
 }[] = [
-  { key: 'statusBarShowSaveState', label: '同步状态' },
-  { key: 'statusBarShowCursorPos', label: '光标行列' },
   { key: 'statusBarShowWordCount', label: '字数统计' },
   { key: 'statusBarShowReadingTime', label: '阅读时间' },
+  { key: 'statusBarShowCharCount', label: '字符数' },
+  { key: 'statusBarShowCursorPos', label: '光标行列' },
+  { key: 'statusBarShowSaveState', label: '同步状态' },
   { key: 'statusBarShowFontSize', label: '当前字号' },
   { key: 'statusBarShowReadingProgress', label: '阅读进度条' },
 ];
@@ -140,6 +142,7 @@ export function buildWorkspaceItems({
     statusBarShowSaveState,
     statusBarShowCursorPos,
     statusBarShowWordCount,
+    statusBarShowCharCount,
     statusBarShowReadingTime,
     statusBarShowFontSize,
     statusBarShowReadingProgress,
@@ -150,6 +153,7 @@ export function buildWorkspaceItems({
     statusBarShowSaveState,
     statusBarShowCursorPos,
     statusBarShowWordCount,
+    statusBarShowCharCount,
     statusBarShowReadingTime,
     statusBarShowFontSize,
     statusBarShowReadingProgress,
@@ -573,8 +577,8 @@ export function buildWorkspaceItems({
       cardTitle: '界面与信息展示',
       category: 'workspace',
       label: '底部状态栏显示',
-      desc: '完整模式常驻显示已选信息；精简模式悬停平滑展开详情',
-      keywords: '状态栏 完整 精简 同步状态 光标行列 字数 阅读时间 字号 阅读进度条 status bar',
+      desc: '默认仅保留字数与阅读时间，悬停可展开完整文档统计浮层',
+      keywords: '状态栏 完整 精简 同步状态 光标行列 字数 字符数 阅读时间 字号 阅读进度条 status bar',
       checked: statusBarMode === 'full',
       onToggle: () =>
         updatePref('workspace', 'statusBarMode', (m) => (m === 'full' ? 'compact' : 'full')),
@@ -606,20 +610,40 @@ export function buildWorkspaceItems({
             <span className="text-[11px] text-[var(--text-muted)] tabular-nums">
               展示内容 ({enabledStatusBarItemCount}/{STATUS_BAR_ITEM_META.length})
             </span>
-            <button
-              type="button"
-              onClick={() => {
-                updatePref('workspace', 'statusBarShowSaveState', true);
-                updatePref('workspace', 'statusBarShowCursorPos', true);
-                updatePref('workspace', 'statusBarShowWordCount', true);
-                updatePref('workspace', 'statusBarShowReadingTime', true);
-                updatePref('workspace', 'statusBarShowFontSize', true);
-                updatePref('workspace', 'statusBarShowReadingProgress', true);
-              }}
-              className="px-2 py-0.5 rounded-full text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-primary)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
-            >
-              全部显示
-            </button>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                data-testid="setting-statusbar-reset-minimal"
+                onClick={() => {
+                  updatePref('workspace', 'statusBarShowWordCount', true);
+                  updatePref('workspace', 'statusBarShowReadingTime', true);
+                  updatePref('workspace', 'statusBarShowReadingProgress', true);
+                  updatePref('workspace', 'statusBarShowSaveState', false);
+                  updatePref('workspace', 'statusBarShowCursorPos', false);
+                  updatePref('workspace', 'statusBarShowCharCount', false);
+                  updatePref('workspace', 'statusBarShowFontSize', false);
+                }}
+                className="px-2 py-0.5 rounded-full text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-primary)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+              >
+                恢复精简
+              </button>
+              <button
+                type="button"
+                data-testid="setting-statusbar-show-all"
+                onClick={() => {
+                  updatePref('workspace', 'statusBarShowSaveState', true);
+                  updatePref('workspace', 'statusBarShowCursorPos', true);
+                  updatePref('workspace', 'statusBarShowWordCount', true);
+                  updatePref('workspace', 'statusBarShowCharCount', true);
+                  updatePref('workspace', 'statusBarShowReadingTime', true);
+                  updatePref('workspace', 'statusBarShowFontSize', true);
+                  updatePref('workspace', 'statusBarShowReadingProgress', true);
+                }}
+                className="px-2 py-0.5 rounded-full text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-primary)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+              >
+                全部显示
+              </button>
+            </div>
           </div>
           <div className="grid grid-cols-3 gap-1.5">
             {STATUS_BAR_ITEM_META.map((item) => {
