@@ -229,7 +229,7 @@ export const WikilinkPreviewCard = React.memo(function WikilinkPreviewCard({
           </div>
 
           {/* Footer Action Bar */}
-          <div className="mt-3 pt-2.5 border-t border-[var(--border-divider)] flex items-center justify-between gap-2">
+          <div className="mt-3.5 flex items-center justify-between gap-2">
             {isMissing ? (
               <button
                 type="button"

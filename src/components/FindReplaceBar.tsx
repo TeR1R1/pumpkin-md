@@ -287,7 +287,7 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
                 transition={uiSpring}
                 className="overflow-hidden"
               >
-                <div className="pt-2 pb-1 px-0.5 space-y-2 border-t border-[var(--border-subtle)] mt-2">
+                <div className="pt-2.5 pb-1 px-0.5 space-y-2 mt-1.5">
                   {/* Row 3: Replace Input (Full Unclipped Border & Focus Ring) */}
                   <div className="relative flex items-center">
                     <input

@@ -23,7 +23,7 @@ import {
   getActiveAssetWorkspaceKind,
   resolveWorkspaceAssetUrl,
 } from '../workspace/assetUrlRegistry';
-import { getSurfaceClass } from '../theme';
+import { getSurfaceClass, SURFACE_VAR_CLASSES } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
 
 export interface LightboxImageState {
@@ -215,14 +215,10 @@ export const SafeImagePreview = React.memo(function SafeImagePreview({
     return (
       <span
         data-image-fallback="true"
-        className={`inline-flex items-center gap-2 px-3 py-2 my-1.5 rounded-2xl text-xs border ${
-          darkMode
-            ? 'bg-[#1E1F20] border-white/[0.08] text-[#C4C7C5]'
-            : 'bg-white border-black/[0.08] text-[#444746]'
-        }`}
+        className={`inline-flex items-center gap-2 px-3 py-2 my-1.5 rounded-2xl text-xs ${SURFACE_VAR_CLASSES.panel}`}
       >
-        <ImageOff className="w-4 h-4 shrink-0 opacity-65" />
-        <span className="truncate max-w-[260px]">
+        <ImageOff className="w-4 h-4 shrink-0 text-[var(--text-muted)]" />
+        <span className="truncate max-w-[260px] text-[var(--text-secondary)]">
           图片加载失败：{alt || rawUrl}
         </span>
       </span>
@@ -232,13 +228,9 @@ export const SafeImagePreview = React.memo(function SafeImagePreview({
   if (isNonServerRelative && !resolvedSrc) {
     return (
       <span
-        className={`inline-flex items-center gap-2 px-3 py-2 my-1.5 rounded-2xl text-xs border ${
-          darkMode
-            ? 'bg-[#1E1F20] border-white/[0.08] text-[var(--text-muted)]'
-            : 'bg-white border-black/[0.08] text-[var(--text-muted)]'
-        }`}
+        className={`inline-flex items-center gap-2 px-3 py-2 my-1.5 rounded-2xl text-xs ${SURFACE_VAR_CLASSES.panel}`}
       >
-        <span>正在加载工作区图片…</span>
+        <span className="text-[var(--text-muted)]">正在加载工作区图片…</span>
       </span>
     );
   }
@@ -254,12 +246,8 @@ export const SafeImagePreview = React.memo(function SafeImagePreview({
           e.stopPropagation();
           if (resolvedSrc) onOpenLightbox?.({ src: resolvedSrc, rawUrl, alt });
         }}
-        className={`rounded-2xl border object-contain cursor-zoom-in transition-transform duration-150 ${
+        className={`rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] object-contain cursor-zoom-in transition-transform duration-150 ${
           compact ? 'max-h-36 max-w-xs' : 'max-h-[420px] max-w-full'
-        } ${
-          darkMode
-            ? 'border-white/[0.08] bg-[#1E1F20]/60'
-            : 'border-black/[0.08] bg-white/80'
         }`}
       />
       {onOpenLightbox && resolvedSrc && (

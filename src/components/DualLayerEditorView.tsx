@@ -1481,10 +1481,8 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
               exit={{ width: 0, opacity: 0 }}
               transition={isResizing ? { duration: 0 } : uiSpring}
               style={{ contain: 'layout paint' }}
-              className={`relative shrink-0 h-full flex flex-col overflow-hidden border-l ${
-                darkMode
-                  ? 'bg-[#131314] border-white/[0.06]'
-                  : 'bg-[#F8FAFD] border-black/[0.06]'
+              className={`relative shrink-0 h-full flex flex-col overflow-hidden ${
+                darkMode ? 'bg-[#131314]' : 'bg-[#F8FAFD]'
               }`}
             >
               {/* Drag-Resize Handle (25%–65%) */}

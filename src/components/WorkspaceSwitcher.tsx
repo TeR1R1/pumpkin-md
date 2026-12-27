@@ -288,11 +288,10 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
               )}
 
               {/* Actions */}
-              <div
-                className={`mt-1.5 pt-1.5 space-y-0.5 border-t ${
-                  darkMode ? 'border-white/[0.06]' : 'border-black/[0.06]'
-                }`}
-              >
+              <div className="mt-3 space-y-0.5">
+                <div className="px-2.5 pb-1 text-[11px] font-medium text-[var(--text-muted)]">
+                  操作
+                </div>
                 {fsaSupported ? (
                   <button
                     type="button"

@@ -17,7 +17,7 @@ import { useSettingsRegistry } from './useSettingsRegistry';
 import { usePinContextMenu } from './usePinContextMenu';
 import { PinContextMenuPortal } from './PinContextMenuPortal';
 import { shallowEqualProps } from '../../utils/memoHelpers';
-import { getSurfaceClass } from '../../theme';
+import { getSurfaceClass, SURFACE_SHADOW_VARS } from '../../theme';
 import { Z_CLASS, Z_INDEX } from '../../constants/zIndex';
 
 /**
@@ -153,7 +153,7 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
                             whileDrag={{
                               scale: 1.02,
                               zIndex: Z_INDEX.editorToolbar,
-                              boxShadow: '0 14px 32px rgba(0, 0, 0, 0.35)',
+                              boxShadow: SURFACE_SHADOW_VARS.drag,
                             }}
                             onContextMenu={(e) =>
                               openQuickContextMenu(e, card.id, card.title)
@@ -209,7 +209,7 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
                             whileDrag={{
                               scale: 1.02,
                               zIndex: Z_INDEX.editorToolbar,
-                              boxShadow: '0 14px 32px rgba(0, 0, 0, 0.35)',
+                              boxShadow: SURFACE_SHADOW_VARS.drag,
                             }}
                             onContextMenu={(e) =>
                               openQuickContextMenu(e, singleItem.id, singleItem.label)

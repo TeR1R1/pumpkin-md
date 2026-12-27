@@ -21,6 +21,7 @@ import type { TopBarSlice } from '../hooks/useAppSlices';
 import { WorkspaceKindIcon } from './WorkspaceSwitcher';
 import { SmoothHorizontalCollapse, SmoothPresence, SmoothSwap, StableLabelSlot } from './MotionPrimitives';
 import { Z_CLASS, Z_INDEX } from '../constants/zIndex';
+import { SURFACE_SHADOW_VARS } from '../theme';
 export const EditorTopBar = React.memo(function EditorTopBar({
   slice,
 }: {
@@ -153,7 +154,7 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                   whileDrag={{
                     scale: 1.04,
                     zIndex: Z_INDEX.topBar,
-                    boxShadow: '0 8px 24px rgba(0, 0, 0, 0.35)',
+                    boxShadow: SURFACE_SHADOW_VARS.drag,
                   }}
                   onDragStart={() => {
                     isDraggingTabRef.current = true;

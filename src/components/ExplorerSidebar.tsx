@@ -555,13 +555,7 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
             className={`fixed ${Z_CLASS.portalContextMenu} w-52 p-1.5 rounded-2xl select-none ${getSurfaceClass('popover', darkMode)}`}
           >
           {node && (
-            <div
-              className={`px-2.5 py-1 mb-1 text-[11px] font-editorial-mono truncate border-b ${
-                darkMode
-                  ? 'text-[var(--text-muted)] border-white/[0.06]'
-                  : 'text-[#5F6368] border-black/[0.06]'
-              }`}
-            >
+            <div className="px-2.5 pt-1 pb-1.5 mb-1.5 text-[11px] font-medium font-editorial-mono truncate text-[var(--text-muted)]">
               {node.name}
             </div>
           )}
@@ -744,12 +738,10 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
           )}
 
           {node && !isRootHome && !isHubFile && (
-            <>
-              <div
-                className={`my-1 border-t ${
-                  darkMode ? 'border-white/[0.06]' : 'border-black/[0.06]'
-                }`}
-              />
+            <div className="mt-2.5 space-y-0.5">
+              <div className="px-2.5 pb-0.5 text-[11px] font-medium text-[var(--text-muted)]">
+                管理
+              </div>
               <button
                 onClick={() => {
                   setRenamingItem({ oldPath: node.path, name: node.name });
@@ -774,7 +766,7 @@ function useExplorerTreeRenderer(slice: ExplorerSlice) {
                   <span>{isDir ? '删除文件夹' : '删除文档'}</span>
                 </span>
               </button>
-            </>
+            </div>
           )}
           </motion.div>
         )}
