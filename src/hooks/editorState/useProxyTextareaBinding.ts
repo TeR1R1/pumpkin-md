@@ -174,8 +174,8 @@ export interface LineContainerLike {
 }
 
 /**
- * O(1) lookup for a rendered line's DOM node inside `<pre>`, accounting for optional
- * top virtual spacer & collapsed sections, with `querySelector` fallback.
+ * O(1) direct-index lookup (with O(log N) binary search fallback when collapsed sections
+ * shift child indices) for a rendered line's DOM node inside `<pre>`.
  */
 export function findLineDomElement(
   pre: LineContainerLike | null,
@@ -184,21 +184,50 @@ export function findLineDomElement(
   if (!pre || pre.children.length === 0 || lineIdx < 0) return null;
   const firstEl = pre.firstElementChild as HTMLElement | null;
   if (!firstEl) return null;
-  if (firstEl.getAttribute('data-virtual-spacer') === 'top') {
+  const hasTopSpacer = firstEl.getAttribute('data-virtual-spacer') === 'top';
+  const lastEl = pre.children[pre.children.length - 1] as HTMLElement | undefined;
+  const hasBottomSpacer = lastEl?.getAttribute('data-virtual-spacer') === 'bottom';
+  const startChildIdx = hasTopSpacer ? 1 : 0;
+  const endChildIdx = pre.children.length - 1 - (hasBottomSpacer ? 1 : 0);
+  if (endChildIdx < startChildIdx) return null;
+
+  if (hasTopSpacer) {
     const startLine = Number(firstEl.getAttribute('data-start-line') || 0);
-    const domIdx = 1 + (lineIdx - startLine);
-    if (domIdx >= 1 && domIdx < pre.children.length) {
+    const domIdx = startChildIdx + (lineIdx - startLine);
+    if (domIdx >= startChildIdx && domIdx <= endChildIdx) {
       const candidate = pre.children[domIdx] as HTMLElement | undefined;
       if (candidate && Number(candidate.getAttribute('data-line-idx')) === lineIdx) {
         return candidate;
       }
     }
-  } else if (lineIdx < pre.children.length) {
+  } else if (lineIdx <= endChildIdx) {
     const candidate = pre.children[lineIdx] as HTMLElement | undefined;
     if (candidate && Number(candidate.getAttribute('data-line-idx')) === lineIdx) {
       return candidate;
     }
   }
+
+  // O(log N) binary search over strictly ascending `data-line-idx` children (handles collapsed headings!)
+  let lo = startChildIdx;
+  let hi = endChildIdx;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    const midEl = pre.children[mid] as HTMLElement | undefined;
+    const rawAttr = midEl?.getAttribute('data-line-idx');
+    if (rawAttr === null || rawAttr === undefined) {
+      break;
+    }
+    const midIdx = Number(rawAttr);
+    if (midIdx === lineIdx) {
+      return midEl!;
+    }
+    if (midIdx < lineIdx) {
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+
   return pre.querySelector<HTMLElement>(`[data-line-idx="${lineIdx}"]`);
 }
 

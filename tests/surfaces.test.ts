@@ -174,11 +174,12 @@ describe('surface tokens (non-glassmorphic)', () => {
 
     const highlightSrc = readSrc('src/utils/semanticHighlightRenderer.tsx');
     const foldedBadgeMatch = highlightSrc.match(
-      /title="点击展开已折叠章节"[\s\S]*?已折叠 \{headingSection\.hiddenCount\} 行/
+      /data-heading-fold-summary="true"[\s\S]*?<span>\{headingSection\.hiddenCount\}<\/span>/
     );
-    assert.ok(foldedBadgeMatch, 'Could not locate editor folded section badge');
-    assert.match(foldedBadgeMatch[0], /bg-white\/\[0\.06\] text-\[#A8C7FA\] hover:bg-white\/\[0\.12\]/);
-    assert.match(foldedBadgeMatch[0], /bg-\[#E8F0FE\] text-\[#0B57D0\] hover:bg-\[#D3E3FD\]/);
+    assert.ok(foldedBadgeMatch, 'Could not locate editor folded section summary');
+    assert.match(foldedBadgeMatch[0], /bg-white\/\[0\.045\] text-\[#9AA0A6\] hover:bg-\[#A8C7FA\]\/14 hover:text-\[#A8C7FA\]/);
+    assert.match(foldedBadgeMatch[0], /bg-black\/\[0\.04\] text-\[#5F6368\] hover:bg-\[#0B57D0\]\/10 hover:text-\[#0B57D0\]/);
+    assert.match(foldedBadgeMatch[0], /tabular-nums/);
     assert.doesNotMatch(foldedBadgeMatch[0], /\bborder\b/);
 
     const previewSrc = readSrc('src/utils/readableMarkdownRenderer.tsx');
