@@ -72,8 +72,6 @@ export function useWorkspaceProviders({
     setTabs,
     setActiveTabPath,
     setSaveState,
-    setIsGeminiHubMode,
-    setHubTab,
     setDocLoadingInfo,
     docLoadingTimerRef,
     lastTreeSigRef,
@@ -92,7 +90,6 @@ export function useWorkspaceProviders({
     activeWorkspaceIdRef,
     workspaceEpochRef,
     activeTabPathRef,
-    isGeminiHubModeRef,
     hydratedWorkspaceIdRef,
   } = state;
 
@@ -157,12 +154,6 @@ export function useWorkspaceProviders({
         lastTreeSigRef.current = '';
         setSaveState('saved');
 
-        if (!nextDescriptor.supportsGeminiHub) {
-          isGeminiHubModeRef.current = false;
-          setHubTab(null);
-          setIsGeminiHubMode(false);
-        }
-
         const restoredExpanded = readWorkspaceJson<Record<string, boolean>>(
           nextWsId,
           'expanded_dirs',
@@ -202,7 +193,6 @@ export function useWorkspaceProviders({
       workspaceEpochRef,
       openFileSeqRef,
       activeTabPathRef,
-      isGeminiHubModeRef,
       hydratedWorkspaceIdRef,
       workspaceProviderRef,
       localStorageDebounceTimerRef,
@@ -216,8 +206,6 @@ export function useWorkspaceProviders({
       setDocLoadingInfo,
       setTree,
       setSaveState,
-      setHubTab,
-      setIsGeminiHubMode,
       setExpandedDirs,
       setActiveWorkspace,
       setRecentWorkspaces,

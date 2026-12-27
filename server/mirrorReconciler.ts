@@ -3,7 +3,6 @@ import fs from 'fs/promises';
 import fsSync from 'fs';
 import path from 'path';
 import {
-  DEFAULT_GEMINI_HUB_CONTENT,
   DEFAULT_WELCOME_CONTENT,
   type ServerConfig,
 } from './config';
@@ -675,7 +674,7 @@ export function createMirrorReconciler(
                       });
                     }
                   } else {
-                    // Genuinely new content written by Gemini Agent on the server side!
+                    // Genuinely new content written externally on the server side!
                     const staleSet = new Set<string>(rec.staleHashes);
                     const prevCurrentHash = sha256(rec.currentContent);
                     if (rec.baselineHash !== diskHash) staleSet.add(rec.baselineHash);
@@ -778,7 +777,7 @@ export function createMirrorReconciler(
   // - Uses `fileStatCache` (mtimeMs + size) to skip `fs.readFile` when a file has not changed on disk.
   // - If control-plane-api overwrites a user-edited file with an older stale snapshot (or empty string)
   //   when the user sends a chat prompt, restore `currentContent` to disk immediately.
-  // - If the Agent (Gemini) writes a genuinely new version to disk, adopt it as the new baseline & currentContent
+  // - If an external process writes a genuinely new version to disk, adopt it as the new baseline & currentContent
   //   and immediately push an SSE hot-reload event to the browser!
   const reconcileHomeDirectoryWithMirror = async (): Promise<FileNode[] | null> => {
     if (config.isProd || isClosed) return null;
@@ -834,17 +833,8 @@ export function createMirrorReconciler(
         }
         return;
       }
-      if (!fsSync.existsSync(config.geminiHubPath)) {
-        const mirrorHub =
-          mirrorState.files[`/${config.homeDirName}/${config.geminiHubFilename}`];
-        await fs.writeFile(
-          config.geminiHubPath,
-          mirrorHub ? mirrorHub.currentContent : DEFAULT_GEMINI_HUB_CONTENT,
-          'utf-8'
-        );
-      }
       const entries = await fs.readdir(config.homeDirPath);
-      if (entries.length <= 1) {
+      if (entries.length === 0) {
         await fs.writeFile(
           path.join(config.homeDirPath, 'notes-1.txt'),
           DEFAULT_WELCOME_CONTENT,

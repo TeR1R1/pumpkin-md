@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useCallback, useMemo, useState } from 'react';
 
 import type { HistoryEntry } from '../types/editor';
-import { GEMINI_HUB_PATH, PAIR_MAP } from '../constants/themes';
+import { PAIR_MAP } from '../constants/themes';
 import { caretVisualStore } from '../stores/caretVisualStore';
 import { playKeySound } from '../utils/soundEngineLoader';
 import { writeDocCache } from '../utils/docCache';
@@ -71,8 +71,6 @@ export function useDualLayerInteractions({
   const {
     setTabs,
     setSaveState,
-    isGeminiHubMode,
-    setHubTab,
     liveMarkdown,
     readableMdMode,
     setFontSize,
@@ -158,9 +156,7 @@ export function useDualLayerInteractions({
     activeWorkspaceIdRef,
     workspaceEpochRef,
     activeTabPathRef,
-    isGeminiHubModeRef,
     localStorageDebounceTimerRef,
-    hubTabRef,
     tabsRef,
   } = editorState;
 
@@ -238,10 +234,9 @@ export function useDualLayerInteractions({
       const provider = workspaceProviderRef.current;
       const wsId = activeWorkspaceIdRef.current;
       const rootPath = tree[0]?.path || activeWorkspace.rootPath;
-      const currentParent =
-        currentDoc?.path && currentDoc.path !== GEMINI_HUB_PATH
-          ? getDocParentDir(currentDoc.path)
-          : '';
+      const currentParent = currentDoc?.path
+        ? getDocParentDir(currentDoc.path)
+        : '';
       const baseDir =
         sanitized.includes('/') || !currentParent ? rootPath : currentParent;
       const defaultExt = provider.descriptor.kind === 'server' ? '.txt' : '.md';
@@ -801,9 +796,7 @@ export function useDualLayerInteractions({
               currentWorkspaceId: activeWorkspaceIdRef.current,
               currentWorkspaceEpoch: workspaceEpochRef.current,
               activeTabPath: activeTabPathRef.current,
-              isGeminiHubMode: isGeminiHubModeRef.current,
               openTabPaths: tabsRef.current.map((t) => t.path),
-              hasHubTab: Boolean(hubTabRef.current),
             });
 
             if (route === 'abort_workspace_changed') {
@@ -817,52 +810,29 @@ export function useDualLayerInteractions({
             }
 
             if (route === 'apply_background_tab') {
-              if (targetDocPath === GEMINI_HUB_PATH) {
-                const latestHub = hubTabRef.current;
-                if (!latestHub) return;
-                const { nextContent } = applyTextInsertToBackgroundTab(
-                  latestHub,
-                  insertStart,
-                  insertEnd,
-                  mdImage
-                );
-                setHubTab((prev) =>
-                  prev
-                    ? applyTextInsertToBackgroundTab(prev, insertStart, insertEnd, mdImage).tab
-                    : prev
-                );
-                writeDocCache(targetDocPath, nextContent, { dirty: true }, originWorkspaceId);
-              } else {
-                const latestTab = tabsRef.current.find((t) => t.path === targetDocPath);
-                if (!latestTab) return;
-                const { nextContent } = applyTextInsertToBackgroundTab(
-                  latestTab,
-                  insertStart,
-                  insertEnd,
-                  mdImage
-                );
-                setTabs((prev) =>
-                  prev.map((t) =>
-                    t.path === targetDocPath
-                      ? applyTextInsertToBackgroundTab(t, insertStart, insertEnd, mdImage).tab
-                      : t
-                  )
-                );
-                writeDocCache(targetDocPath, nextContent, { dirty: true }, originWorkspaceId);
-              }
+              const latestTab = tabsRef.current.find((t) => t.path === targetDocPath);
+              if (!latestTab) return;
+              const { nextContent } = applyTextInsertToBackgroundTab(
+                latestTab,
+                insertStart,
+                insertEnd,
+                mdImage
+              );
+              setTabs((prev) =>
+                prev.map((t) =>
+                  t.path === targetDocPath
+                    ? applyTextInsertToBackgroundTab(t, insertStart, insertEnd, mdImage).tab
+                    : t
+                )
+              );
+              writeDocCache(targetDocPath, nextContent, { dirty: true }, originWorkspaceId);
               void fetchTree(false);
-              const targetName =
-                targetDocPath === GEMINI_HUB_PATH
-                  ? 'Gemini 联动.txt'
-                  : targetDocPath.split('/').pop() || targetDocPath;
+              const targetName = targetDocPath.split('/').pop() || targetDocPath;
               showToast(`图片已保存至 ${relMarkdownPath} 并写入后台文档「${targetName}」`);
               return;
             }
 
-            const latestDoc =
-              targetDocPath === GEMINI_HUB_PATH
-                ? hubTabRef.current
-                : tabsRef.current.find((t) => t.path === targetDocPath);
+            const latestDoc = tabsRef.current.find((t) => t.path === targetDocPath);
             if (!latestDoc) return;
 
             const latestVal = latestDoc.content;
@@ -990,10 +960,7 @@ export function useDualLayerInteractions({
       activeWorkspaceIdRef,
       workspaceEpochRef,
       activeTabPathRef,
-      isGeminiHubModeRef,
-      hubTabRef,
       tabsRef,
-      setHubTab,
       setTabs,
       applyEditorEdit,
       fetchTree,
@@ -1265,10 +1232,7 @@ export function useDualLayerInteractions({
       localStorageDebounceTimerRef.current = window.setTimeout(() => {
         localStorageDebounceTimerRef.current = null;
         if (activeWorkspaceIdRef.current !== targetWsId) return;
-        const latestDoc =
-          targetPath === GEMINI_HUB_PATH
-            ? hubTabRef.current
-            : tabsRef.current.find((t) => t.path === targetPath);
+        const latestDoc = tabsRef.current.find((t) => t.path === targetPath);
         if (latestDoc && latestDoc.content !== content) {
           return;
         }
@@ -1278,19 +1242,13 @@ export function useDualLayerInteractions({
         writeDocCache(targetPath, content, { dirty: isStillDirty }, targetWsId);
       }, 380);
 
-      if (isGeminiHubMode) {
-        setHubTab((prev) =>
-          prev ? { ...prev, content, historyIndex: nextIdx } : prev
-        );
-      } else {
-        setTabs((prev) =>
-          prev.map((t) =>
-            t.path === currentDoc.path
-              ? { ...t, content, historyIndex: nextIdx }
-              : t
-          )
-        );
-      }
+      setTabs((prev) =>
+        prev.map((t) =>
+          t.path === currentDoc.path
+            ? { ...t, content, historyIndex: nextIdx }
+            : t
+        )
+      );
       setSaveState('unsaved');
 
       // Immediately sync virtual textarea & cursor/selection metrics so UI never shows stale caret
@@ -1402,12 +1360,10 @@ export function useDualLayerInteractions({
     },
     [
       currentDoc,
-      isGeminiHubMode,
       readableMdMode,
       reducedMotion,
       exactLineHeightPx,
       getLineDomElement,
-      setHubTab,
       setTabs,
       setSaveState,
       setSelectionPopupPos,
@@ -1419,7 +1375,6 @@ export function useDualLayerInteractions({
       updateCursorAndSelectionMetrics,
       localStorageDebounceTimerRef,
       activeWorkspaceIdRef,
-      hubTabRef,
       tabsRef,
     ]
   );

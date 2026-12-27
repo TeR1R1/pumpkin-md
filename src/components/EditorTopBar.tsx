@@ -7,7 +7,6 @@ import {
   RefreshCw,
   X,
   SlidersHorizontal,
-  Sparkles,
   CornerDownRight,
   Maximize2,
   Cloud,
@@ -34,8 +33,6 @@ export const EditorTopBar = React.memo(function EditorTopBar({
     closeTabByPath,
     getCurrentDoc,
     activeTabPath,
-    isGeminiHubMode,
-    setIsGeminiHubMode,
     readableMdMode,
     setReadableMdMode,
     expSplitView,
@@ -56,20 +53,15 @@ export const EditorTopBar = React.memo(function EditorTopBar({
     setControlCenterOpen,
     settingsMaximized,
     setSettingsMaximized,
-    geminiMenuOpen,
-    setGeminiMenuOpen,
     selectionRange,
     isDraggingTabRef,
     uiSpring,
     hasCurrentDoc,
     currentDocIsDirty,
-    hasHubTab,
     showToast,
     saveCurrentDocNow,
     flushDirtyDocs,
-    applyEditorEdit,
     copyToClipboard,
-    pendingHubCount,
     cloudSync,
     openCloudSyncSettings,
     activeWorkspace,
@@ -146,7 +138,7 @@ export const EditorTopBar = React.memo(function EditorTopBar({
             className="flex items-center gap-1 overflow-x-auto no-scrollbar"
           >
             {tabs.map((tab) => {
-              const isCurrent = !isGeminiHubMode && tab.path === activeTabPath;
+              const isCurrent = tab.path === activeTabPath;
               const isDirty = tab.isDirty;
               return (
                 <Reorder.Item
@@ -170,7 +162,7 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                   }}
                   onClick={() => {
                     if (isDraggingTabRef.current) return;
-                    if (!isGeminiHubMode && !settingsMaximized && tab.path === activeTabPath) return;
+                    if (!settingsMaximized && tab.path === activeTabPath) return;
                     switchToTabByPath(tab.path);
                   }}
                   title="点击切换文档，按住左右拖动可自由排序"
@@ -231,7 +223,6 @@ export const EditorTopBar = React.memo(function EditorTopBar({
             whileTap={{ scale: 0.94 }}
             transition={uiSpring}
             onClick={() => {
-              setGeminiMenuOpen(false);
               setControlCenterOpen(false);
               setExplorerPopoverOpen(false);
               setCommandPaletteMode('files');
@@ -291,26 +282,8 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                 onClick={() => {
                   const latestDoc = getCurrentDoc();
                   if (!latestDoc) return;
-                  if (isGeminiHubMode) {
-                    const val = latestDoc.content;
-                    const lineEndIdx = val.indexOf('\n', selectionRange.end);
-                    const insertPos = lineEndIdx === -1 ? val.length : lineEndIdx;
-                    const followUpSnippet = `\n\n## ❓ [待解答] 追问「${selectionRange.text
-                      .slice(0, 24)
-                      .replace(/\n/g, ' ')}」：\n> 💬 Gemini：\n（等待左侧 Gemini 写入回答...）`;
-                    const nextVal =
-                      val.slice(0, insertPos) + followUpSnippet + val.slice(insertPos);
-                    const cursorTarget =
-                      insertPos +
-                      `\n\n## ❓ [待解答] 追问「${selectionRange.text
-                        .slice(0, 24)
-                        .replace(/\n/g, ' ')}」：`.length;
-                    applyEditorEdit(nextVal, cursorTarget, cursorTarget);
-                    showToast('已在选中内容下方插入原位追问');
-                  } else {
-                    const prompt = `针对工作区文件 "${latestDoc.path}" 的第 ${selectionRange.startLine}–${selectionRange.endLine} 行：\n\`\`\`\n${selectionRange.text}\n\`\`\`\n请帮我：`;
-                    copyToClipboard(prompt, 'sel-pill');
-                  }
+                  const prompt = `针对工作区文件 "${latestDoc.path}" 的第 ${selectionRange.startLine}–${selectionRange.endLine} 行：\n\`\`\`\n${selectionRange.text}\n\`\`\`\n请帮我：`;
+                  copyToClipboard(prompt, 'sel-pill');
                 }}
                 className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full text-xs font-medium leading-none bg-[var(--accent-primary)] text-[var(--accent-on-primary)] shadow-sm whitespace-nowrap cursor-pointer"
               >
@@ -319,108 +292,11 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                   data-testid="topbar-selection-lines"
                   className="inline-block min-w-[108px] text-center font-editorial-mono tabular-nums"
                 >
-                  {isGeminiHubMode
-                    ? '在选区下方插入原位追问'
-                    : `引用第 ${selectionRange.startLine}–${selectionRange.endLine} 行`}
+                  {`引用第 ${selectionRange.startLine}–${selectionRange.endLine} 行`}
                 </span>
               </motion.button>
             )}
           </AnimatePresence>
-
-          {/* Split Pill: Left side opens "联动 Gemini"; Right Chevron opens quick-copy menu.
-              Only rendered in workspaces that support Gemini Hub; hides the count badge when 0. */}
-          {activeWorkspace.supportsGeminiHub && (
-            <motion.div
-              layout="position"
-              transition={uiSpring}
-              className={`inline-flex items-center h-8 rounded-full overflow-hidden transition-colors duration-150 ${
-                isGeminiHubMode
-                  ? ''
-                  : darkMode
-                  ? 'ring-1 ring-inset ring-white/[0.1] bg-transparent'
-                  : 'ring-1 ring-inset ring-black/[0.1] bg-transparent'
-              }`}
-            >
-              <motion.button
-                whileTap={{ scale: 0.97 }}
-                transition={uiSpring}
-                onClick={() => {
-                  if (!hasHubTab) {
-                    setGeminiMenuOpen(false);
-                    showToast('当前为纯净文档模式');
-                    return;
-                  }
-                  flushDirtyDocs(false);
-                  if (settingsMaximized) {
-                    setSettingsMaximized(false);
-                    setIsGeminiHubMode(true);
-                  } else {
-                    setIsGeminiHubMode((v) => !v);
-                  }
-                  setGeminiMenuOpen(false);
-                }}
-                title="打开 Gemini 联动空间"
-                className={`relative inline-flex items-center gap-1.5 h-8 pl-3.5 pr-2.5 rounded-l-full text-xs font-medium leading-none transition-colors duration-150 whitespace-nowrap cursor-pointer box-border ${
-                  isGeminiHubMode
-                    ? 'bg-[var(--accent-primary)] text-[var(--accent-on-primary)]'
-                    : darkMode
-                    ? 'bg-transparent hover:bg-white/[0.06] text-[#A8C7FA]'
-                    : 'bg-transparent hover:bg-black/[0.05] text-[#0B57D0]'
-                }`}
-              >
-                <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                <span>联动 Gemini</span>
-                <AnimatePresence initial={false}>
-                  {pendingHubCount > 0 && (
-                    <motion.span
-                      key="gemini-pending-count"
-                      initial={{ opacity: 0, scale: 0.7 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.7 }}
-                      transition={uiSpring}
-                      className={`inline-flex items-center justify-center h-4 min-w-[18px] px-1 rounded-full text-[11px] leading-none font-editorial-mono tabular-nums transition-colors duration-150 ${
-                        isGeminiHubMode
-                          ? darkMode
-                            ? 'bg-[#062E6F]/15 text-[#062E6F]'
-                            : 'bg-white/20 text-white'
-                          : 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
-                      }`}
-                    >
-                      {pendingHubCount}
-                    </motion.span>
-                  )}
-                </AnimatePresence>
-              </motion.button>
-
-              {/* Dropdown Chevron: Houses all the original quick-copy features */}
-              <motion.button
-                whileTap={{ scale: 0.95 }}
-                transition={uiSpring}
-                onClick={() => {
-                  setGeminiMenuOpen((v) => !v);
-                  setControlCenterOpen(false);
-                }}
-                title="快捷复制指令栏"
-                className={`inline-flex items-center justify-center h-8 px-2 rounded-r-full text-xs leading-none transition-colors duration-150 cursor-pointer box-border ${
-                  isGeminiHubMode
-                    ? darkMode
-                      ? 'bg-[#98BCF6] text-[#062E6F] hover:bg-[#BBD4FB]'
-                      : 'bg-[#0947AD] text-white hover:bg-[#0B57D0]'
-                    : darkMode
-                    ? 'bg-transparent border-l border-white/[0.08] hover:bg-white/[0.06] text-[#A8C7FA]'
-                    : 'bg-transparent border-l border-black/[0.08] hover:bg-black/[0.05] text-[#0B57D0]'
-                }`}
-              >
-                <motion.span
-                  animate={{ rotate: geminiMenuOpen ? 180 : 0 }}
-                  transition={uiSpring}
-                  className="inline-flex items-center justify-center"
-                >
-                  <ChevronDown className="w-3.5 h-3.5" />
-                </motion.span>
-              </motion.button>
-            </motion.div>
-          )}
 
           {/* Cloud Sync Quick Entry & Live Status (icon-only at rest, expands short label on actionable states) */}
           <AnimatePresence mode="popLayout">
@@ -713,7 +589,6 @@ export const EditorTopBar = React.memo(function EditorTopBar({
             whileTap={{ scale: isSettingsExpanded ? 0.96 : 0.92 }}
             transition={uiSpring}
             onClick={() => {
-              setGeminiMenuOpen(false);
               if (settingsMaximized) {
                 setSettingsMaximized(false);
                 setControlCenterOpen(false);

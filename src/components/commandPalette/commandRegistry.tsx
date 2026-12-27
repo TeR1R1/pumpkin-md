@@ -66,8 +66,6 @@ export type BuildCommandItemsParams = Pick<
   | 'astrolabeShowcaseOpen'
   | 'focusMode'
   | 'cloudSync'
-  | 'hubTab'
-  | 'isGeminiHubMode'
   | 'toggleFocusMode'
   | 'openCloudSyncSettings'
   | 'setSettingsMaximized'
@@ -90,7 +88,6 @@ export type BuildCommandItemsParams = Pick<
   | 'setCreatingItem'
   | 'setFindOpen'
   | 'setShortcutsOpen'
-  | 'setIsGeminiHubMode'
   | 'exportDocumentAsHtml'
   | 'printDocument'
   | 'showToast'
@@ -114,8 +111,6 @@ export function buildCommandItems({
   astrolabeShowcaseOpen,
   focusMode,
   cloudSync,
-  hubTab,
-  isGeminiHubMode,
   closePalette,
   toggleFocusMode,
   openCloudSyncSettings,
@@ -139,7 +134,6 @@ export function buildCommandItems({
   setCreatingItem,
   setFindOpen,
   setShortcutsOpen,
-  setIsGeminiHubMode,
   exportDocumentAsHtml,
   printDocument,
   showToast,
@@ -465,22 +459,6 @@ export function buildCommandItems({
       },
     },
   ];
-
-  if (hubTab) {
-    items.push({
-      id: 'toggle-gemini-hub',
-      title: isGeminiHubMode ? '返回普通文档编辑视图' : '进入 Gemini 联动空间',
-      subtitle: '在文档画布与 Gemini 问答协作空间之间切换',
-      keywords: 'gemini 联动 空间 ai hub',
-      badge: isGeminiHubMode ? '当前视图' : undefined,
-      icon: <Sparkles className="w-4 h-4" />,
-      run: () => {
-        setSettingsMaximized(false);
-        setIsGeminiHubMode((v) => !v);
-        closePalette(false);
-      },
-    });
-  }
 
   return items;
 }

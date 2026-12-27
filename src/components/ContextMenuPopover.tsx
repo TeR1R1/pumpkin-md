@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion, AnimatePresence, type Transition } from 'motion/react';
-import { ContextMenuState, OpenFileTab, HubSubView } from '../types/editor';
+import { ContextMenuState, OpenFileTab } from '../types/editor';
 import { stripMarkdownSyntax } from '../utils/textHelpers';
 import { shallowEqualProps } from '../utils/memoHelpers';
 import { getSurfaceClass } from '../theme';
@@ -29,9 +29,6 @@ interface ContextMenuPopoverProps {
   clearSelectionFormatting: () => void;
   duplicateCurrentLine: () => void;
   deleteCurrentLine: () => void;
-  handleAddHubItem: (type: 'qa' | 'task' | 'debate', customTitle?: string) => Promise<void>;
-  setIsGeminiHubMode: React.Dispatch<React.SetStateAction<boolean>>;
-  setHubSubView: React.Dispatch<React.SetStateAction<HubSubView>>;
   updateCursorAndSelectionMetrics: (
     ta: HTMLTextAreaElement,
     isTypingEvent?: boolean
@@ -56,9 +53,6 @@ export const ContextMenuPopover = React.memo(function ContextMenuPopover({
   clearSelectionFormatting,
   duplicateCurrentLine,
   deleteCurrentLine,
-  handleAddHubItem,
-  setIsGeminiHubMode,
-  setHubSubView,
   updateCursorAndSelectionMetrics,
   saveFileToDisk,
 }: ContextMenuPopoverProps) {
@@ -319,23 +313,6 @@ export const ContextMenuPopover = React.memo(function ContextMenuPopover({
                 <span>插入当前时间</span>
                 <span className="text-[11px] font-editorial-mono text-[var(--text-muted)]">/time</span>
               </button>
-
-              {contextMenu.hasSelection && (
-                <button
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={async () => {
-                    const q = `关于「${contextMenu.selectedText.slice(0, 60).replace(/\n/g, ' ')}」：请帮我解答或处理`;
-                    setContextMenu(null);
-                    await handleAddHubItem('qa', q);
-                    setIsGeminiHubMode(true);
-                    setHubSubView('cards');
-                  }}
-                  className="w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between hover:bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] transition-colors cursor-pointer"
-                >
-                  <span>转入联动空间提问</span>
-                  <span className="text-[11px] font-editorial-mono">Gemini</span>
-                </button>
-              )}
 
               <div className="grid grid-cols-2 gap-1 pt-0.5">
                 <button

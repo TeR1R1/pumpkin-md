@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef } from 'react';
-import { GEMINI_HUB_PATH } from '../constants/themes';
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
 import type { FlushDirtyResult } from './useWorkspaceSync';
 
@@ -28,17 +27,13 @@ export interface GlobalShortcutsContext {
   renamingItem: EditorStateAndPrefs['renamingItem'];
   controlCenterOpen: EditorStateAndPrefs['controlCenterOpen'];
   setControlCenterOpen: EditorStateAndPrefs['setControlCenterOpen'];
-  geminiMenuOpen: EditorStateAndPrefs['geminiMenuOpen'];
-  setGeminiMenuOpen: EditorStateAndPrefs['setGeminiMenuOpen'];
   focusMode: EditorStateAndPrefs['focusMode'];
   findOpen: EditorStateAndPrefs['findOpen'];
   commandPaletteOpen: EditorStateAndPrefs['commandPaletteOpen'];
   setCommandPaletteOpen: EditorStateAndPrefs['setCommandPaletteOpen'];
   commandPaletteMode: EditorStateAndPrefs['commandPaletteMode'];
   setCommandPaletteMode: EditorStateAndPrefs['setCommandPaletteMode'];
-  isGeminiHubMode: EditorStateAndPrefs['isGeminiHubMode'];
   activeTabPath: EditorStateAndPrefs['activeTabPath'];
-  hubTabRef: EditorStateAndPrefs['hubTabRef'];
   tabsRef: EditorStateAndPrefs['tabsRef'];
   readableMdMode: EditorStateAndPrefs['readableMdMode'];
   setReadableMdMode: EditorStateAndPrefs['setReadableMdMode'];
@@ -88,11 +83,6 @@ export function dispatchGlobalKeyDown(
       ctx.setControlCenterOpen(false);
       return true;
     }
-    if (ctx.geminiMenuOpen) {
-      e.preventDefault();
-      ctx.setGeminiMenuOpen(false);
-      return true;
-    }
     if (ctx.astrolabeShowcaseOpen && ctx.setAstrolabeShowcaseOpen) {
       e.preventDefault();
       ctx.setAstrolabeShowcaseOpen(false);
@@ -111,13 +101,9 @@ export function dispatchGlobalKeyDown(
 
   if (key === 's' && !e.shiftKey && !e.altKey) {
     e.preventDefault();
-    if (ctx.isGeminiHubMode && ctx.hubTabRef.current) {
-      void ctx.saveFileToDisk(GEMINI_HUB_PATH, ctx.hubTabRef.current.content, true);
-    } else {
-      const active = ctx.tabsRef.current.find((t) => t.path === ctx.activeTabPath);
-      if (active) {
-        void ctx.saveFileToDisk(active.path, active.content, true);
-      }
+    const active = ctx.tabsRef.current.find((t) => t.path === ctx.activeTabPath);
+    if (active) {
+      void ctx.saveFileToDisk(active.path, active.content, true);
     }
     return true;
   }
@@ -136,7 +122,6 @@ export function dispatchGlobalKeyDown(
     ctx.setCommandPaletteOpen(false);
     ctx.setControlCenterOpen(false);
     ctx.setExplorerPopoverOpen(false);
-    ctx.setGeminiMenuOpen(false);
     ctx.setWordGoalShowcaseOpen?.(false);
     ctx.setFocusPrismShowcaseOpen?.(false);
     ctx.setAstrolabeShowcaseOpen((v) => !v);
@@ -158,7 +143,6 @@ export function dispatchGlobalKeyDown(
 
   if (key === 'k' && !e.shiftKey && !e.altKey) {
     e.preventDefault();
-    ctx.setGeminiMenuOpen(false);
     ctx.setControlCenterOpen(false);
     ctx.setExplorerPopoverOpen(false);
     if (ctx.commandPaletteOpen && ctx.commandPaletteMode === 'files') {
@@ -172,7 +156,6 @@ export function dispatchGlobalKeyDown(
 
   if (key === 'p' && !e.altKey) {
     e.preventDefault();
-    ctx.setGeminiMenuOpen(false);
     ctx.setControlCenterOpen(false);
     ctx.setExplorerPopoverOpen(false);
     const targetMode = e.shiftKey ? 'commands' : 'files';
@@ -187,7 +170,6 @@ export function dispatchGlobalKeyDown(
 
   if (key === 'f' && e.shiftKey && !e.altKey) {
     e.preventDefault();
-    ctx.setGeminiMenuOpen(false);
     ctx.setControlCenterOpen(false);
     ctx.setExplorerPopoverOpen(false);
     ctx.setCommandPaletteMode('search');
@@ -198,7 +180,6 @@ export function dispatchGlobalKeyDown(
   if (e.key === ',' && !e.shiftKey && !e.altKey) {
     e.preventDefault();
     ctx.setCommandPaletteOpen(false);
-    ctx.setGeminiMenuOpen(false);
     ctx.setExplorerPopoverOpen(false);
     if (ctx.settingsMaximized) {
       ctx.setSettingsMaximized(false);
@@ -231,13 +212,10 @@ export function useGlobalShortcuts({
 }: UseGlobalShortcutsParams) {
   const {
     activeTabPath,
-    isGeminiHubMode,
     setSettingsMaximized,
     settingsMaximized,
     controlCenterOpen,
     setControlCenterOpen,
-    geminiMenuOpen,
-    setGeminiMenuOpen,
     explorerPopoverOpen,
     setExplorerPopoverOpen,
     creatingItem,
@@ -250,7 +228,6 @@ export function useGlobalShortcuts({
     setCommandPaletteMode,
     isComposingRef,
     tabsRef,
-    hubTabRef,
     setExpSplitView,
     focusMode,
     setFocusMode,
@@ -279,7 +256,6 @@ export function useGlobalShortcuts({
           setFocusTopBarRevealed(false);
           setExplorerPopoverOpen(false);
           setControlCenterOpen(false);
-          setGeminiMenuOpen(false);
           showToast('已进入沉浸专注模式（移至顶部唤出顶栏 · 按 Esc 退出）');
         } else {
           setFocusTopBarRevealed(false);
@@ -293,7 +269,6 @@ export function useGlobalShortcuts({
       setFocusTopBarRevealed,
       setExplorerPopoverOpen,
       setControlCenterOpen,
-      setGeminiMenuOpen,
       showToast,
     ]
   );
@@ -316,17 +291,13 @@ export function useGlobalShortcuts({
     renamingItem,
     controlCenterOpen,
     setControlCenterOpen,
-    geminiMenuOpen,
-    setGeminiMenuOpen,
     focusMode,
     findOpen,
     commandPaletteOpen,
     setCommandPaletteOpen,
     commandPaletteMode,
     setCommandPaletteMode,
-    isGeminiHubMode,
     activeTabPath,
-    hubTabRef,
     tabsRef,
     readableMdMode,
     setReadableMdMode,
@@ -361,17 +332,13 @@ export function useGlobalShortcuts({
     renamingItem,
     controlCenterOpen,
     setControlCenterOpen,
-    geminiMenuOpen,
-    setGeminiMenuOpen,
     focusMode,
     findOpen,
     commandPaletteOpen,
     setCommandPaletteOpen,
     commandPaletteMode,
     setCommandPaletteMode,
-    isGeminiHubMode,
     activeTabPath,
-    hubTabRef,
     tabsRef,
     readableMdMode,
     setReadableMdMode,

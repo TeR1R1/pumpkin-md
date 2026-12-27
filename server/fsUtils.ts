@@ -3,7 +3,6 @@ import fsSync from 'fs';
 import path from 'path';
 import { randomUUID } from 'node:crypto';
 import {
-  GEMINI_HUB_FILENAME,
   SYSTEM_IGNORED,
   type ServerConfig,
 } from './config';
@@ -121,14 +120,9 @@ export async function writeFileWithStat(
   }
 }
 
-export function sortFileNodes(
-  nodes: FileNode[],
-  geminiHubFilename = GEMINI_HUB_FILENAME
-): FileNode[] {
+export function sortFileNodes(nodes: FileNode[]): FileNode[] {
   nodes.sort((a, b) => {
     if (a.type !== b.type) return a.type === 'directory' ? -1 : 1;
-    if (a.name === geminiHubFilename) return -1;
-    if (b.name === geminiHubFilename) return 1;
     return a.name.localeCompare(b.name, 'zh-CN', { numeric: true });
   });
   return nodes;
@@ -166,7 +160,6 @@ async function scanDirectoryWithSemaphore(
   relPrefix: string,
   filterSystem: boolean,
   excludeNames: ReadonlySet<string> | undefined,
-  geminiHubFilename: string,
   semaphore: AsyncSemaphore
 ): Promise<FileNode[]> {
   const entries = await semaphore.run(() =>
@@ -197,7 +190,6 @@ async function scanDirectoryWithSemaphore(
               virtualPath,
               false,
               undefined,
-              geminiHubFilename,
               semaphore
             );
             return {
@@ -238,15 +230,14 @@ async function scanDirectoryWithSemaphore(
     if (node) nodes.push(node);
   }
 
-  return sortFileNodes(nodes, geminiHubFilename);
+  return sortFileNodes(nodes);
 }
 
 export async function scanDirectory(
   dirAbsPath: string,
   relPrefix: string,
   filterSystem = false,
-  excludeNames?: ReadonlySet<string>,
-  geminiHubFilename = GEMINI_HUB_FILENAME
+  excludeNames?: ReadonlySet<string>
 ): Promise<FileNode[]> {
   const semaphore = new AsyncSemaphore(DEFAULT_SCAN_CONCURRENCY);
   return scanDirectoryWithSemaphore(
@@ -254,7 +245,6 @@ export async function scanDirectory(
     relPrefix,
     filterSystem,
     excludeNames,
-    geminiHubFilename,
     semaphore
   );
 }
@@ -407,7 +397,6 @@ export function createFsUtils(config: ServerConfig): FsUtils {
     const protectedPaths = new Set<string>([
       config.activeWorkspaceRoot,
       config.homeDirPath,
-      config.geminiHubPath,
       confinementRoot,
     ]);
 
@@ -419,19 +408,11 @@ export function createFsUtils(config: ServerConfig): FsUtils {
       const realHomeFromWorkspace = path.join(realWorkspace, config.homeDirName);
       protectedPaths.add(realWorkspace);
       protectedPaths.add(realHomeFromWorkspace);
-      protectedPaths.add(path.join(realHomeFromWorkspace, config.geminiHubFilename));
     }
 
     const realHome = await resolveRealPathIfExists(config.homeDirPath, 'homeDirPath');
     if (realHome) {
       protectedPaths.add(realHome);
-      protectedPaths.add(path.join(realHome, config.geminiHubFilename));
-    }
-
-    // 生产模式下 geminiHubPath 可能不存在，ENOENT 属于预期分支
-    const realHub = await resolveRealPathIfExists(config.geminiHubPath, 'geminiHubPath');
-    if (realHub) {
-      protectedPaths.add(realHub);
     }
 
     const realConfinement = await resolveRealPathIfExists(confinementRoot, 'confinementRoot');
@@ -459,9 +440,8 @@ export function createFsUtils(config: ServerConfig): FsUtils {
     isProtectedPath,
     assertNotProtectedPaths,
     writeFileWithStat,
-    sortFileNodes: (nodes) => sortFileNodes(nodes, config.geminiHubFilename),
-    scanDirectory: (dirAbsPath, relPrefix, filterSystem = false, excludeNames) =>
-      scanDirectory(dirAbsPath, relPrefix, filterSystem, excludeNames, config.geminiHubFilename),
+    sortFileNodes,
+    scanDirectory,
     collectFileMtimes,
   };
 }

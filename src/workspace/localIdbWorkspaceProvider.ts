@@ -104,7 +104,6 @@ export class LocalIdbWorkspaceProvider implements WorkspaceProvider {
       kind: 'local-idb',
       name: record.name,
       rootPath: record.rootPath,
-      supportsGeminiHub: false,
       supportsLiveReload: false,
       lastOpenedAt: record.lastOpenedAt || Date.now(),
     };

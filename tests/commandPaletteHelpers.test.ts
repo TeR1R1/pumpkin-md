@@ -2,7 +2,6 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { GEMINI_HUB_PATH } from '../src/constants/themes';
 import type { FullTextSearchResponse } from '../src/types/editor';
 import type { FlattenedFileItem } from '../src/utils/searchHelpers';
 import { filterCommands } from '../src/components/commandPalette/commandRegistry';
@@ -58,7 +57,6 @@ describe('CommandPalette pure helpers', () => {
       allFiles: files,
       query: '',
       activeTabPath: "/TeRiRi's Home/current.md",
-      isGeminiHubMode: false,
       openTabMap,
       recentRankMap,
     });
@@ -79,7 +77,6 @@ describe('CommandPalette pure helpers', () => {
       allFiles: files,
       query: 'alpha',
       activeTabPath: "/TeRiRi's Home/current.md",
-      isGeminiHubMode: false,
       openTabMap,
       recentRankMap,
     });
@@ -88,26 +85,18 @@ describe('CommandPalette pure helpers', () => {
       ['alpha.md']
     );
 
-    // Respects Gemini Hub active path and custom limit
-    const hubFile: FlattenedFileItem = {
-      name: 'Gemini Hub.md',
-      path: GEMINI_HUB_PATH,
-      dirPath: "/TeRiRi's Home",
-      mtimeMs: 1_700_000_000_000,
-      size: 64,
-    };
-    const hubRanked = filterAndRankPaletteFiles({
-      allFiles: [...files, hubFile],
+    // Respects custom limit
+    const limited = filterAndRankPaletteFiles({
+      allFiles: files,
       query: '',
       activeTabPath: "/TeRiRi's Home/current.md",
-      isGeminiHubMode: true,
-      openTabMap: new Map([[GEMINI_HUB_PATH, { isDirty: false }]]),
-      recentRankMap: new Map(),
+      openTabMap,
+      recentRankMap,
       limit: 2,
     });
-    assert.equal(hubRanked.length, 2);
-    assert.equal(hubRanked[0].path, GEMINI_HUB_PATH);
-    assert.equal(hubRanked[0].isCurrent, true);
+    assert.equal(limited.length, 2);
+    assert.equal(limited[0].path, "/TeRiRi's Home/current.md");
+    assert.equal(limited[0].isCurrent, true);
   });
 
   it('filters and prioritizes commands by title > keywords > subtitle', () => {
@@ -229,13 +218,13 @@ describe('CommandPalette pure helpers', () => {
           savedContent: 'prism on disk only',
           content: 'deleted the keyword in unsaved buffer',
         },
+        {
+          path: "/TeRiRi's Home/notes.md",
+          name: 'notes.md',
+          savedContent: 'clean',
+          content: 'unsaved prism in notes',
+        },
       ],
-      hubTab: {
-        path: GEMINI_HUB_PATH,
-        name: 'Gemini Hub',
-        savedContent: 'clean',
-        content: 'unsaved prism in hub',
-      },
       serverResponse,
       caseSensitive: false,
       regex: false,
@@ -251,7 +240,7 @@ describe('CommandPalette pure helpers', () => {
       })),
       [
         { path: "/TeRiRi's Home/draft.md", count: 2, dirty: true },
-        { path: GEMINI_HUB_PATH, count: 1, dirty: true },
+        { path: "/TeRiRi's Home/notes.md", count: 1, dirty: true },
         { path: "/TeRiRi's Home/disk.md", count: 1, dirty: false },
       ]
     );
@@ -262,7 +251,7 @@ describe('CommandPalette pure helpers', () => {
     const starts = computeSearchGroupStartIndices(merged.groups);
     assert.equal(flat.length, 4);
     assert.deepEqual(starts, [0, 2, 3]);
-    assert.equal(flat[starts[1]].group.path, GEMINI_HUB_PATH);
+    assert.equal(flat[starts[1]].group.path, "/TeRiRi's Home/notes.md");
     assert.equal(flat[starts[2]].group.path, "/TeRiRi's Home/disk.md");
 
     // Propagates local truncation and upstream errors cleanly
@@ -277,7 +266,6 @@ describe('CommandPalette pure helpers', () => {
           content: 'a a a a a',
         },
       ],
-      hubTab: null,
       serverResponse: null,
       caseSensitive: false,
       regex: false,
@@ -290,7 +278,6 @@ describe('CommandPalette pure helpers', () => {
       query: 'prism',
       searchError: '服务端错误',
       tabs: [],
-      hubTab: null,
       serverResponse,
       caseSensitive: false,
       regex: false,

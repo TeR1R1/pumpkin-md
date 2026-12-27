@@ -141,7 +141,6 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
       res.json({
         tree: rootTree,
         mtimes,
-        hubPath: IS_PROD ? null : `/${HOME_DIR_NAME}/${config.geminiHubFilename}`,
         isProduction: IS_PROD,
       });
     } catch (err: unknown) {

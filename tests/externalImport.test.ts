@@ -26,7 +26,6 @@ function createMockProvider() {
     kind: 'local-idb',
     name: 'Mock',
     rootPath: '/Mock',
-    supportsGeminiHub: false,
     supportsLiveReload: false,
     lastOpenedAt: 0,
   };

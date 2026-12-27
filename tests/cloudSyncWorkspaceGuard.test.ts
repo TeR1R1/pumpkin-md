@@ -9,7 +9,6 @@ import {
 import {
   computeContentHash,
   DEFAULT_CLOUD_SYNC_CONFIG,
-  GEMINI_HUB_REL_PATH,
   resolveSyncConflictItem,
   runIncrementalSync,
   toRelativePath,
@@ -530,7 +529,6 @@ describe('Cloud sync WorkspaceProvider unification, flush ordering, dirty-tab gu
       kind: 'local-idb',
       name: 'MyVault',
       rootPath: '/MyVault',
-      supportsGeminiHub: false,
       supportsLiveReload: false,
       lastOpenedAt: Date.now(),
     };
@@ -587,7 +585,6 @@ describe('Cloud sync WorkspaceProvider unification, flush ordering, dirty-tab gu
       kind: 'server',
       name: "TeRiRi's Home",
       rootPath: "/TeRiRi's Home",
-      supportsGeminiHub: true,
       supportsLiveReload: true,
       lastOpenedAt: Date.now(),
     };
@@ -635,7 +632,6 @@ describe('Cloud sync WorkspaceProvider unification, flush ordering, dirty-tab gu
       kind: 'local-fs',
       name: 'ProjectX',
       rootPath: '/ProjectX',
-      supportsGeminiHub: false,
       supportsLiveReload: false,
       lastOpenedAt: Date.now(),
     };
@@ -715,7 +711,6 @@ describe('Cloud sync WorkspaceProvider unification, flush ordering, dirty-tab gu
       kind: 'local-idb',
       name: 'Notes',
       rootPath: '/Notes',
-      supportsGeminiHub: false,
       supportsLiveReload: false,
       lastOpenedAt: Date.now(),
     };
@@ -782,7 +777,6 @@ describe('Cloud sync WorkspaceProvider unification, flush ordering, dirty-tab gu
       kind: 'local-idb',
       name: 'OverwriteWs',
       rootPath: '/OverwriteWs',
-      supportsGeminiHub: false,
       supportsLiveReload: false,
       lastOpenedAt: Date.now(),
     };
@@ -875,7 +869,6 @@ describe('Cloud sync WorkspaceProvider unification, flush ordering, dirty-tab gu
       kind: 'local-fs',
       name: 'StudioDocs',
       rootPath: '/StudioDocs',
-      supportsGeminiHub: false,
       supportsLiveReload: false,
       lastOpenedAt: Date.now(),
     };
@@ -890,7 +883,6 @@ describe('Cloud sync WorkspaceProvider unification, flush ordering, dirty-tab gu
       {
         '/StudioDocs/chapter1.md': { content: '# Chapter 1', mtimeMs: 1000 },
         '/StudioDocs/README': { content: 'plain readme', mtimeMs: 1000 },
-        [`/StudioDocs/${GEMINI_HUB_REL_PATH}`]: { content: 'hub content', mtimeMs: 1000 },
       },
       extraNonTextNodes.slice(0, 3)
     );
@@ -898,7 +890,7 @@ describe('Cloud sync WorkspaceProvider unification, flush ordering, dirty-tab gu
     const { tree } = await wsProvider.listTree();
     const collected = collectHomeFiles(tree, wsDesc.rootPath);
     const relPaths = collected.map((f) => f.relPath).sort();
-    assert.deepEqual(relPaths, ['Gemini 联动.txt', 'README', 'chapter1.md']);
+    assert.deepEqual(relPaths, ['README', 'chapter1.md']);
     assert.equal(toVirtualPath('sub/a.md', '/StudioDocs'), '/StudioDocs/sub/a.md');
     assert.equal(toRelativePath('/StudioDocs/sub/a.md', '/StudioDocs'), 'sub/a.md');
 
@@ -920,8 +912,6 @@ describe('Cloud sync WorkspaceProvider unification, flush ordering, dirty-tab gu
 
     assert.equal(runRes.status, 'completed');
     if (runRes.status === 'completed') {
-      // Gemini 联动.txt must remain protected by default ignore rules
-      assert.equal(remoteProvider.files.has(GEMINI_HUB_REL_PATH), false);
       assert.equal(remoteProvider.files.get('chapter1.md')?.content, '# Chapter 1');
       assert.equal(remoteProvider.files.get('README')?.content, 'plain readme');
       assert.equal(wsProvider.files.get('/StudioDocs/remote-only.md')?.content, 'from cloud');
@@ -960,7 +950,6 @@ describe('Cloud sync WorkspaceProvider unification, flush ordering, dirty-tab gu
       kind: 'local-idb',
       name: 'WorkspaceA',
       rootPath: '/WorkspaceA',
-      supportsGeminiHub: false,
       supportsLiveReload: false,
       lastOpenedAt: Date.now(),
     };

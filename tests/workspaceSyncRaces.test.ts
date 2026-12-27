@@ -1,6 +1,5 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { GEMINI_HUB_PATH } from '../src/constants/themes.ts';
 import type { OpenFileTab } from '../src/types/editor.ts';
 import {
   applyTextInsertToBackgroundTab,
@@ -262,7 +261,7 @@ describe('openFile sequence & workspace epoch race guards', () => {
 });
 
 describe('async image paste write-back routing & background tab insertion', () => {
-  it('routes to apply_active when workspace, epoch, and active tab (regular or Hub) match', () => {
+  it('routes to apply_active when workspace, epoch, and active tab match', () => {
     assert.equal(
       resolveImagePasteWriteRoute({
         originWorkspaceId: 'server:default',
@@ -271,30 +270,13 @@ describe('async image paste write-back routing & background tab insertion', () =
         currentWorkspaceId: 'server:default',
         currentWorkspaceEpoch: 1,
         activeTabPath: "/TeRiRi's Home/doc-a.md",
-        isGeminiHubMode: false,
         openTabPaths: ["/TeRiRi's Home/doc-a.md", "/TeRiRi's Home/doc-b.md"],
-        hasHubTab: true,
-      }),
-      'apply_active'
-    );
-
-    assert.equal(
-      resolveImagePasteWriteRoute({
-        originWorkspaceId: 'server:default',
-        originWorkspaceEpoch: 1,
-        targetDocPath: GEMINI_HUB_PATH,
-        currentWorkspaceId: 'server:default',
-        currentWorkspaceEpoch: 1,
-        activeTabPath: "/TeRiRi's Home/doc-a.md",
-        isGeminiHubMode: true,
-        openTabPaths: ["/TeRiRi's Home/doc-a.md"],
-        hasHubTab: true,
       }),
       'apply_active'
     );
   });
 
-  it('routes to apply_background_tab when user switched to another tab or Hub mode in same workspace', () => {
+  it('routes to apply_background_tab when user switched to another tab in same workspace', () => {
     // Switched from doc-a to doc-b
     assert.equal(
       resolveImagePasteWriteRoute({
@@ -304,41 +286,7 @@ describe('async image paste write-back routing & background tab insertion', () =
         currentWorkspaceId: 'server:default',
         currentWorkspaceEpoch: 1,
         activeTabPath: "/TeRiRi's Home/doc-b.md",
-        isGeminiHubMode: false,
         openTabPaths: ["/TeRiRi's Home/doc-a.md", "/TeRiRi's Home/doc-b.md"],
-        hasHubTab: true,
-      }),
-      'apply_background_tab'
-    );
-
-    // Switched from doc-a to Gemini Hub mode (activeTabPath still doc-a, but isGeminiHubMode is true)
-    assert.equal(
-      resolveImagePasteWriteRoute({
-        originWorkspaceId: 'server:default',
-        originWorkspaceEpoch: 1,
-        targetDocPath: "/TeRiRi's Home/doc-a.md",
-        currentWorkspaceId: 'server:default',
-        currentWorkspaceEpoch: 1,
-        activeTabPath: "/TeRiRi's Home/doc-a.md",
-        isGeminiHubMode: true,
-        openTabPaths: ["/TeRiRi's Home/doc-a.md"],
-        hasHubTab: true,
-      }),
-      'apply_background_tab'
-    );
-
-    // Switched from Gemini Hub to regular tab doc-a
-    assert.equal(
-      resolveImagePasteWriteRoute({
-        originWorkspaceId: 'server:default',
-        originWorkspaceEpoch: 1,
-        targetDocPath: GEMINI_HUB_PATH,
-        currentWorkspaceId: 'server:default',
-        currentWorkspaceEpoch: 1,
-        activeTabPath: "/TeRiRi's Home/doc-a.md",
-        isGeminiHubMode: false,
-        openTabPaths: ["/TeRiRi's Home/doc-a.md"],
-        hasHubTab: true,
       }),
       'apply_background_tab'
     );
@@ -353,9 +301,7 @@ describe('async image paste write-back routing & background tab insertion', () =
         currentWorkspaceId: 'local-idb:other',
         currentWorkspaceEpoch: 2,
         activeTabPath: "/TeRiRi's Home/doc-a.md",
-        isGeminiHubMode: false,
         openTabPaths: ["/TeRiRi's Home/doc-a.md"],
-        hasHubTab: false,
       }),
       'abort_workspace_changed'
     );
@@ -369,15 +315,13 @@ describe('async image paste write-back routing & background tab insertion', () =
         currentWorkspaceId: 'server:default',
         currentWorkspaceEpoch: 3,
         activeTabPath: "/TeRiRi's Home/doc-a.md",
-        isGeminiHubMode: false,
         openTabPaths: ["/TeRiRi's Home/doc-a.md"],
-        hasHubTab: true,
       }),
       'abort_workspace_changed'
     );
   });
 
-  it('routes to abort_tab_closed when origin tab or Hub tab was closed in the same workspace', () => {
+  it('routes to abort_tab_closed when origin tab was closed in the same workspace', () => {
     assert.equal(
       resolveImagePasteWriteRoute({
         originWorkspaceId: 'server:default',
@@ -386,24 +330,7 @@ describe('async image paste write-back routing & background tab insertion', () =
         currentWorkspaceId: 'server:default',
         currentWorkspaceEpoch: 1,
         activeTabPath: "/TeRiRi's Home/doc-b.md",
-        isGeminiHubMode: false,
         openTabPaths: ["/TeRiRi's Home/doc-b.md"],
-        hasHubTab: true,
-      }),
-      'abort_tab_closed'
-    );
-
-    assert.equal(
-      resolveImagePasteWriteRoute({
-        originWorkspaceId: 'server:default',
-        originWorkspaceEpoch: 1,
-        targetDocPath: GEMINI_HUB_PATH,
-        currentWorkspaceId: 'server:default',
-        currentWorkspaceEpoch: 1,
-        activeTabPath: "/TeRiRi's Home/doc-b.md",
-        isGeminiHubMode: false,
-        openTabPaths: ["/TeRiRi's Home/doc-b.md"],
-        hasHubTab: false,
       }),
       'abort_tab_closed'
     );

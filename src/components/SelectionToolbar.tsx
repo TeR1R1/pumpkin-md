@@ -3,14 +3,13 @@ import { motion, AnimatePresence, type Transition } from 'motion/react';
 import {
   CheckSquare,
   Copy,
-  Sparkles,
   CornerDownRight,
   Eraser,
   Code2,
   Heading2,
   Quote,
 } from 'lucide-react';
-import { ContextMenuState, OpenFileTab, HubSubView } from '../types/editor';
+import { ContextMenuState, OpenFileTab } from '../types/editor';
 import { stripMarkdownSyntax } from '../utils/textHelpers';
 import { useMotionConfig } from '../contexts/MotionConfigContext';
 import { shallowEqualProps } from '../utils/memoHelpers';
@@ -47,9 +46,6 @@ interface SelectionToolbarProps {
   clearSelectionFormatting: () => void;
   expCleanCopy: boolean;
   copyToClipboard: (text: string, id: string, msg?: string) => Promise<void>;
-  handleAddHubItem: (type: 'qa' | 'task' | 'debate', customTitle?: string) => Promise<void>;
-  setIsGeminiHubMode: React.Dispatch<React.SetStateAction<boolean>>;
-  setHubSubView: React.Dispatch<React.SetStateAction<HubSubView>>;
 }
 
 export const SelectionToolbar = React.memo(function SelectionToolbar({
@@ -69,9 +65,6 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
   clearSelectionFormatting,
   expCleanCopy,
   copyToClipboard,
-  handleAddHubItem,
-  setIsGeminiHubMode,
-  setHubSubView,
 }: SelectionToolbarProps) {
   const {
     uiSpring,
@@ -353,29 +346,6 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
               >
                 <CornerDownRight className="w-3 h-3" />
                 <span>行号引用</span>
-              </button>
-
-              <button
-                onClick={async () => {
-                  const snippet = selectionRange.text.trim().replace(/\n+/g, ' ');
-                  const qTitle = `关于 (${currentDoc.name} 第${selectionRange.startLine}行)「${snippet.slice(
-                    0,
-                    36
-                  )}${snippet.length > 36 ? '...' : ''}」：请帮我深入剖析或润色这段内容`;
-                  await handleAddHubItem('qa', qTitle);
-                  setSelectionPopupPos(null);
-                  setIsGeminiHubMode(true);
-                  setHubSubView('cards');
-                }}
-                title="将选中段落一键送入「联动 Gemini」问答流"
-                className={`h-6 px-3 rounded-lg text-[11px] font-medium flex items-center gap-1 transition-[color,background-color,transform] duration-100 cursor-pointer active:scale-95 shadow-2xs ${
-                  darkMode
-                    ? 'bg-[#A8C7FA] hover:bg-[#BBD4FB] text-[#062E6F]'
-                    : 'bg-[#0B57D0] hover:bg-[#0842A0] text-white'
-                }`}
-              >
-                <Sparkles className="w-3 h-3" />
-                <span>追问 Gemini</span>
               </button>
             </div>
           </div>

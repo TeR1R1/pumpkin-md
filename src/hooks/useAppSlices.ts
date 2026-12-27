@@ -1,5 +1,4 @@
 import { useMemo, useRef } from 'react';
-import { GEMINI_HUB_PATH } from '../constants/themes';
 import type { OpenFileTab } from '../types/editor';
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
 import type { WorkspaceSyncState } from './useWorkspaceSync';
@@ -87,7 +86,7 @@ export interface AppDomainBundle {
 
 /**
  * Composes decoupled domain hooks into `useMemo`-stabilized view slices so each
- * `React.memo` view (`DualLayerEditorView`, `GeminiHubView`, `CommandPalette`,
+ * `React.memo` view (`DualLayerEditorView`, `CommandPalette`,
  * `EditorTopBar`, `ExplorerSidebar`, etc.) only re-renders when its own subscribed
  * domain state actually changes.
  *
@@ -281,35 +280,6 @@ export function useAppSlices(domains: AppDomainBundle) {
         ...args: Parameters<DocumentExportState['printDocument']>
       ) => latestRef.current.documentExport.printDocument(...args),
 
-      // Hub actions
-      handleAddHubItem: (
-        ...args: Parameters<HubAndDocumentAnalysisState['handleAddHubItem']>
-      ) => latestRef.current.hubAnalysis.handleAddHubItem(...args),
-      handleSetPersonaRule: (
-        ...args: Parameters<HubAndDocumentAnalysisState['handleSetPersonaRule']>
-      ) => latestRef.current.hubAnalysis.handleSetPersonaRule(...args),
-      handleToggleBlockStatus: (
-        ...args: Parameters<HubAndDocumentAnalysisState['handleToggleBlockStatus']>
-      ) => latestRef.current.hubAnalysis.handleToggleBlockStatus(...args),
-      handleUpdateBlockTitle: (
-        ...args: Parameters<HubAndDocumentAnalysisState['handleUpdateBlockTitle']>
-      ) => latestRef.current.hubAnalysis.handleUpdateBlockTitle(...args),
-      handleUpdateBlockAnswer: (
-        ...args: Parameters<HubAndDocumentAnalysisState['handleUpdateBlockAnswer']>
-      ) => latestRef.current.hubAnalysis.handleUpdateBlockAnswer(...args),
-      handleToggleBlockChecklist: (
-        ...args: Parameters<HubAndDocumentAnalysisState['handleToggleBlockChecklist']>
-      ) => latestRef.current.hubAnalysis.handleToggleBlockChecklist(...args),
-      handleDeleteHubBlock: (
-        ...args: Parameters<HubAndDocumentAnalysisState['handleDeleteHubBlock']>
-      ) => latestRef.current.hubAnalysis.handleDeleteHubBlock(...args),
-      handleInsertFollowUp: (
-        ...args: Parameters<HubAndDocumentAnalysisState['handleInsertFollowUp']>
-      ) => latestRef.current.hubAnalysis.handleInsertFollowUp(...args),
-      handleArchiveBlockToNote: (
-        ...args: Parameters<HubAndDocumentAnalysisState['handleArchiveBlockToNote']>
-      ) => latestRef.current.hubAnalysis.handleArchiveBlockToNote(...args),
-
       // Find & Replace actions
       jumpToMatch: (...args: Parameters<HubAndDocumentAnalysisState['jumpToMatch']>) =>
         latestRef.current.hubAnalysis.jumpToMatch(...args),
@@ -461,7 +431,6 @@ export function useAppSlices(domains: AppDomainBundle) {
       handleCreateMissingWikilinkDoc: actions.handleCreateMissingWikilinkDoc,
       expWikilinkPreview: editorState.expWikilinkPreview,
       tabsRef: editorState.tabsRef,
-      hubTabRef: editorState.hubTabRef,
       regularFilesList: editorState.regularFilesList,
       workspaceProviderRef: editorState.workspaceProviderRef,
       activeWorkspaceIdRef: editorState.activeWorkspaceIdRef,
@@ -471,7 +440,6 @@ export function useAppSlices(domains: AppDomainBundle) {
       openFile: actions.openFile,
       showToast: actions.showToast,
       settingsMaximized: editorState.settingsMaximized,
-      isGeminiHubMode: editorState.isGeminiHubMode,
     }),
     [
       editorState.editorFocused,
@@ -543,7 +511,6 @@ export function useAppSlices(domains: AppDomainBundle) {
       editorState.setLightboxImage,
       editorState.expWikilinkPreview,
       editorState.tabsRef,
-      editorState.hubTabRef,
       editorState.regularFilesList,
       editorState.workspaceProviderRef,
       editorState.activeWorkspaceIdRef,
@@ -551,189 +518,11 @@ export function useAppSlices(domains: AppDomainBundle) {
       editorState.setSplitViewPath,
       editorState.setSplitViewMode,
       editorState.settingsMaximized,
-      editorState.isGeminiHubMode,
       actions,
     ]
   );
 
-  // 2. GeminiHubView slice
-  const geminiHubSlice = useMemo(
-    () => ({
-      hubSubView: editorState.hubSubView,
-      setHubSubView: editorState.setHubSubView,
-      hubTab: editorState.hubTab,
-      quickQuestionInput: editorState.quickQuestionInput,
-      setQuickQuestionInput: editorState.setQuickQuestionInput,
-      quickModeType: editorState.quickModeType,
-      setQuickModeType: editorState.setQuickModeType,
-      targetTaskFile: editorState.targetTaskFile,
-      setTargetTaskFile: editorState.setTargetTaskFile,
-      followUpBlockId: editorState.followUpBlockId,
-      setFollowUpBlockId: editorState.setFollowUpBlockId,
-      followUpText: editorState.followUpText,
-      setFollowUpText: editorState.setFollowUpText,
-      archiveTargetFile: editorState.archiveTargetFile,
-      setArchiveTargetFile: editorState.setArchiveTargetFile,
-      hubConfigOpen: editorState.hubConfigOpen,
-      setHubConfigOpen: editorState.setHubConfigOpen,
-      editingAnswerBlockId: editorState.editingAnswerBlockId,
-      setEditingAnswerBlockId: editorState.setEditingAnswerBlockId,
-      editorFocused: editorState.editorFocused,
-      setEditorFocused: editorState.setEditorFocused,
-      isMouseNearBottom: editorState.isMouseNearBottom,
-      setIsMouseNearBottom: editorState.setIsMouseNearBottom,
-      quickAskFocused: editorState.quickAskFocused,
-      setQuickAskFocused: editorState.setQuickAskFocused,
-      liveMarkdown: editorState.liveMarkdown,
-      readableMdMode: editorState.readableMdMode,
-      fontSize: editorState.fontSize,
-      lineHeight: editorState.lineHeight,
-      showLineNumbers: editorState.showLineNumbers,
-      zenWidth: editorState.zenWidth,
-      wordWrap: editorState.wordWrap,
-      tabSize: editorState.tabSize,
-      darkMode: editorState.darkMode,
-      tableVisualStyle: editorState.tableVisualStyle,
-      codeBlockStyle: editorState.codeBlockStyle,
-      quoteBlockStyle: editorState.quoteBlockStyle,
-      expTypewriterScroll: editorState.expTypewriterScroll,
-      expSmoothCaret: editorState.expSmoothCaret,
-      caretStyle: editorState.caretStyle,
-      expCaretTrail: editorState.expCaretTrail,
-      expCaretBeacon: editorState.expCaretBeacon,
-      selectionRange: editorState.selectionRange,
-      hasContextMenu,
-      setSlashMenuState: editorState.setSlashMenuState,
-      hoveringCheckbox: editorState.hoveringCheckbox,
-      hoveringCodeCopy: editorState.hoveringCodeCopy,
-      isComposing: editorState.isComposing,
-      setIsComposing: editorState.setIsComposing,
-      visualSelectionRects: editorState.visualSelectionRects,
-      undoSpotlight: editorState.undoSpotlight,
-      copiedId: editorState.copiedId,
-      isScrolling: editorState.isScrolling,
-      setIsScrolling: editorState.setIsScrolling,
-      highlightPreRef: editorState.highlightPreRef,
-      editorScrollRef: editorState.editorScrollRef,
-      scrollTimerRef: editorState.scrollTimerRef,
-      isComposingRef: editorState.isComposingRef,
-      imeAnchorRectRef: editorState.imeAnchorRectRef,
-      exactLineHeightPx: editorState.exactLineHeightPx,
-      hubTabRef: editorState.hubTabRef,
-      uiSpring: editorState.uiSpring,
-      uiPopoverTransition: editorState.uiPopoverTransition,
-      pageTransitionVariants: editorState.pageTransitionVariants,
-      bindProxyTextarea: actions.bindProxyTextarea,
-      activePalette: editorState.activePalette,
-      regularFilesList: editorState.regularFilesList,
-      saveFileToDisk: actions.saveFileToDisk,
-      updateCursorAndSelectionMetrics: actions.updateCursorAndSelectionMetrics,
-      handleEditorMouseDown: actions.handleEditorMouseDown,
-      handleEditorMouseMove: actions.handleEditorMouseMove,
-      handleEditorMouseUp: actions.handleEditorMouseUp,
-      handleEditorContextMenu: actions.handleEditorContextMenu,
-      handleEditorPaste: actions.handleEditorPaste,
-      handleEditorCopy: actions.handleEditorCopy,
-      handleEditorCut: actions.handleEditorCut,
-      handleEditorChange: actions.handleEditorChange,
-      handleEditorCompositionStart: actions.handleEditorCompositionStart,
-      handleEditorCompositionEnd: actions.handleEditorCompositionEnd,
-      handleEditorContainerScroll: actions.handleEditorContainerScroll,
-      handleEditorKeyDown: actions.handleEditorKeyDown,
-      copyToClipboard: actions.copyToClipboard,
-      handleAddHubItem: actions.handleAddHubItem,
-      handleSetPersonaRule: actions.handleSetPersonaRule,
-      handleToggleBlockStatus: actions.handleToggleBlockStatus,
-      handleUpdateBlockTitle: actions.handleUpdateBlockTitle,
-      handleUpdateBlockAnswer: actions.handleUpdateBlockAnswer,
-      handleToggleBlockChecklist: actions.handleToggleBlockChecklist,
-      handleDeleteHubBlock: actions.handleDeleteHubBlock,
-      handleInsertFollowUp: actions.handleInsertFollowUp,
-      handleArchiveBlockToNote: actions.handleArchiveBlockToNote,
-      parsedHub: hubAnalysis.parsedHub,
-      pendingHubCount: hubAnalysis.pendingHubCount,
-      highlightedNodes: hubAnalysis.highlightedNodes,
-      handleLineJump: actions.handleLineJump,
-      fontClass: hubAnalysis.fontClass,
-      zenWrapperPaddingStyle: hubAnalysis.zenWrapperPaddingStyle,
-    }),
-    [
-      editorState.hubSubView,
-      editorState.setHubSubView,
-      editorState.hubTab,
-      editorState.quickQuestionInput,
-      editorState.setQuickQuestionInput,
-      editorState.quickModeType,
-      editorState.setQuickModeType,
-      editorState.targetTaskFile,
-      editorState.setTargetTaskFile,
-      editorState.followUpBlockId,
-      editorState.setFollowUpBlockId,
-      editorState.followUpText,
-      editorState.setFollowUpText,
-      editorState.archiveTargetFile,
-      editorState.setArchiveTargetFile,
-      editorState.hubConfigOpen,
-      editorState.setHubConfigOpen,
-      editorState.editingAnswerBlockId,
-      editorState.setEditingAnswerBlockId,
-      editorState.editorFocused,
-      editorState.setEditorFocused,
-      editorState.isMouseNearBottom,
-      editorState.setIsMouseNearBottom,
-      editorState.quickAskFocused,
-      editorState.setQuickAskFocused,
-      editorState.liveMarkdown,
-      editorState.readableMdMode,
-      editorState.fontSize,
-      editorState.lineHeight,
-      editorState.showLineNumbers,
-      editorState.zenWidth,
-      editorState.wordWrap,
-      editorState.tabSize,
-      editorState.darkMode,
-      editorState.tableVisualStyle,
-      editorState.codeBlockStyle,
-      editorState.quoteBlockStyle,
-      editorState.expTypewriterScroll,
-      editorState.expSmoothCaret,
-      editorState.caretStyle,
-      editorState.expCaretTrail,
-      editorState.expCaretBeacon,
-      editorState.selectionRange,
-      hasContextMenu,
-      editorState.setSlashMenuState,
-      editorState.hoveringCheckbox,
-      editorState.hoveringCodeCopy,
-      editorState.isComposing,
-      editorState.setIsComposing,
-      editorState.visualSelectionRects,
-      editorState.undoSpotlight,
-      editorState.copiedId,
-      editorState.isScrolling,
-      editorState.setIsScrolling,
-      editorState.highlightPreRef,
-      editorState.editorScrollRef,
-      editorState.scrollTimerRef,
-      editorState.isComposingRef,
-      editorState.imeAnchorRectRef,
-      editorState.exactLineHeightPx,
-      editorState.hubTabRef,
-      editorState.uiSpring,
-      editorState.uiPopoverTransition,
-      editorState.pageTransitionVariants,
-      editorState.activePalette,
-      editorState.regularFilesList,
-      hubAnalysis.parsedHub,
-      hubAnalysis.pendingHubCount,
-      hubAnalysis.highlightedNodes,
-      hubAnalysis.fontClass,
-      hubAnalysis.zenWrapperPaddingStyle,
-      actions,
-    ]
-  );
-
-  // 3. EditorTopBar slice
+  // 2. EditorTopBar slice
   const hasSelectionText = Boolean(editorState.selectionRange.text);
   const topBarSelection = useMemo(
     () =>
@@ -754,9 +543,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       editorState.currentDoc.content !== editorState.currentDoc.savedContent
   );
   const hasCurrentDoc = Boolean(editorState.currentDoc);
-  const hasHubTab = Boolean(editorState.hubTab);
-  const isDocumentEditorView =
-    !editorState.settingsMaximized && !(editorState.isGeminiHubMode && editorState.hubTab);
+  const isDocumentEditorView = !editorState.settingsMaximized;
 
   // Lightweight tab metadata list: keeps stable reference across normal typing unless tabs/order/names/isDirty change
   const prevTopBarTabsRef = useRef<TopBarTabMeta[]>([]);
@@ -774,8 +561,6 @@ export function useAppSlices(domains: AppDomainBundle) {
       closeTabByPath: actions.closeTabByPath,
       getCurrentDoc: actions.getCurrentDoc,
       activeTabPath: editorState.activeTabPath,
-      isGeminiHubMode: editorState.isGeminiHubMode,
-      setIsGeminiHubMode: editorState.setIsGeminiHubMode,
       isDocumentEditorView,
       editorFocused: editorState.editorFocused,
       readableMdMode: editorState.readableMdMode,
@@ -798,14 +583,11 @@ export function useAppSlices(domains: AppDomainBundle) {
       setControlCenterOpen: editorState.setControlCenterOpen,
       settingsMaximized: editorState.settingsMaximized,
       setSettingsMaximized: editorState.setSettingsMaximized,
-      geminiMenuOpen: editorState.geminiMenuOpen,
-      setGeminiMenuOpen: editorState.setGeminiMenuOpen,
       selectionRange: topBarSelection,
       isDraggingTabRef: editorState.isDraggingTabRef,
       uiSpring: editorState.uiSpring,
       hasCurrentDoc,
       currentDocIsDirty,
-      hasHubTab,
       saveState: editorState.saveState,
       copiedId: editorState.copiedId,
       activePalette: editorState.activePalette,
@@ -814,7 +596,6 @@ export function useAppSlices(domains: AppDomainBundle) {
       flushDirtyDocs: actions.flushDirtyDocs,
       applyEditorEdit: actions.applyEditorEdit,
       copyToClipboard: actions.copyToClipboard,
-      pendingHubCount: hubAnalysis.pendingHubCount,
       cloudSync: workspaceSync.cloudSync,
       openCloudSyncSettings: actions.openCloudSyncSettings,
       activeWorkspace: editorState.activeWorkspace,
@@ -823,8 +604,6 @@ export function useAppSlices(domains: AppDomainBundle) {
     [
       topBarTabs,
       editorState.activeTabPath,
-      editorState.isGeminiHubMode,
-      editorState.setIsGeminiHubMode,
       isDocumentEditorView,
       editorState.editorFocused,
       editorState.readableMdMode,
@@ -846,18 +625,14 @@ export function useAppSlices(domains: AppDomainBundle) {
       editorState.setControlCenterOpen,
       editorState.settingsMaximized,
       editorState.setSettingsMaximized,
-      editorState.geminiMenuOpen,
-      editorState.setGeminiMenuOpen,
       topBarSelection,
       editorState.isDraggingTabRef,
       editorState.uiSpring,
       hasCurrentDoc,
       currentDocIsDirty,
-      hasHubTab,
       editorState.saveState,
       editorState.copiedId,
       editorState.activePalette,
-      hubAnalysis.pendingHubCount,
       workspaceSync.cloudSync,
       editorState.activeWorkspace,
       editorState.pendingPermissionWorkspace,
@@ -872,7 +647,6 @@ export function useAppSlices(domains: AppDomainBundle) {
       expandedDirs: editorState.expandedDirs,
       setExpandedDirs: editorState.setExpandedDirs,
       activeTabPath: editorState.activeTabPath,
-      isGeminiHubMode: editorState.isGeminiHubMode,
       darkMode: editorState.darkMode,
       explorerPopoverOpen: editorState.explorerPopoverOpen,
       setExplorerPopoverOpen: editorState.setExplorerPopoverOpen,
@@ -919,7 +693,6 @@ export function useAppSlices(domains: AppDomainBundle) {
       editorState.expandedDirs,
       editorState.setExpandedDirs,
       editorState.activeTabPath,
-      editorState.isGeminiHubMode,
       editorState.darkMode,
       editorState.explorerPopoverOpen,
       editorState.setExplorerPopoverOpen,
@@ -948,8 +721,6 @@ export function useAppSlices(domains: AppDomainBundle) {
   const isSplitLivePreview = editorState.splitViewMode === 'live-preview';
   const splitRefDoc = isSplitLivePreview
     ? editorState.currentDoc ?? undefined
-    : editorState.splitViewPath === GEMINI_HUB_PATH
-    ? editorState.hubTab ?? undefined
     : editorState.tabs.find((t) => t.path === editorState.splitViewPath);
   const splitHasRefDoc = Boolean(splitRefDoc);
   const splitRefDocContent = splitRefDoc?.content;
@@ -988,7 +759,6 @@ export function useAppSlices(domains: AppDomainBundle) {
       regularFilesList: editorState.regularFilesList,
       openFile: actions.openFile,
       fontClass: hubAnalysis.fontClass,
-      supportsGeminiHub: editorState.activeWorkspace.supportsGeminiHub,
       handleToggleDocTaskLine: actions.handleToggleDocTaskLine,
       handleLineJumpInner: actions.handleLineJumpInner,
       currentCollapsedHeadingSet: editorState.currentCollapsedHeadingSet,
@@ -1029,7 +799,6 @@ export function useAppSlices(domains: AppDomainBundle) {
       editorState.activePalette,
       editorState.regularFilesList,
       hubAnalysis.fontClass,
-      editorState.activeWorkspace.supportsGeminiHub,
       editorState.currentCollapsedHeadingSet,
       editorState.headingCollapseHintMode,
       editorState.setActiveTagFilter,
@@ -1094,6 +863,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       cjkChars: hubAnalysis.docMetrics.cjkChars,
       enWords: hubAnalysis.docMetrics.enWords,
       wordCount: hubAnalysis.docMetrics.wordCount,
+      lineCount: editorState.docLineIndex.lines.length,
       readingTimeMinutes: hubAnalysis.docMetrics.readingTimeMinutes,
       fontSize: editorState.fontSize,
       darkMode: editorState.darkMode,
@@ -1104,6 +874,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       statusBarShowSaveState: editorState.statusBarShowSaveState,
       statusBarShowCursorPos: editorState.statusBarShowCursorPos,
       statusBarShowWordCount: editorState.statusBarShowWordCount,
+      statusBarShowCharCount: editorState.statusBarShowCharCount,
       statusBarShowReadingTime: editorState.statusBarShowReadingTime,
       statusBarShowFontSize: editorState.statusBarShowFontSize,
       statusBarShowReadingProgress: editorState.statusBarShowReadingProgress,
@@ -1136,6 +907,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       hubAnalysis.docMetrics.cjkChars,
       hubAnalysis.docMetrics.enWords,
       hubAnalysis.docMetrics.wordCount,
+      editorState.docLineIndex.lines.length,
       hubAnalysis.docMetrics.readingTimeMinutes,
       editorState.fontSize,
       editorState.darkMode,
@@ -1145,6 +917,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       editorState.statusBarShowSaveState,
       editorState.statusBarShowCursorPos,
       editorState.statusBarShowWordCount,
+      editorState.statusBarShowCharCount,
       editorState.statusBarShowReadingTime,
       editorState.statusBarShowFontSize,
       editorState.statusBarShowReadingProgress,
@@ -1254,9 +1027,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       setCommandPaletteMode: editorState.setCommandPaletteMode,
       tree: editorState.tree,
       tabs: editorState.tabs,
-      hubTab: editorState.hubTab,
       activeTabPath: editorState.activeTabPath,
-      isGeminiHubMode: editorState.isGeminiHubMode,
       recentFilePaths: editorState.recentFilePaths,
       darkMode: editorState.darkMode,
       setDarkMode: editorState.setDarkMode,
@@ -1295,7 +1066,6 @@ export function useAppSlices(domains: AppDomainBundle) {
       setShortcutsOpen: editorState.setShortcutsOpen,
       setCreatingItem: editorState.setCreatingItem,
       setExpandedDirs: editorState.setExpandedDirs,
-      setIsGeminiHubMode: editorState.setIsGeminiHubMode,
       openFile: actions.openFile,
       openFileAtLocation: actions.openFileAtLocation,
       exportDocumentAsHtml: actions.exportDocumentAsHtml,
@@ -1311,9 +1081,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       editorState.setCommandPaletteMode,
       editorState.tree,
       editorState.tabs,
-      editorState.hubTab,
       editorState.activeTabPath,
-      editorState.isGeminiHubMode,
       editorState.recentFilePaths,
       editorState.darkMode,
       editorState.setDarkMode,
@@ -1350,7 +1118,6 @@ export function useAppSlices(domains: AppDomainBundle) {
       editorState.setShortcutsOpen,
       editorState.setCreatingItem,
       editorState.setExpandedDirs,
-      editorState.setIsGeminiHubMode,
       editorState.uiSpring,
       editorState.uiPopoverTransition,
       actions,
@@ -1399,7 +1166,6 @@ export function useAppSlices(domains: AppDomainBundle) {
   return {
     actions,
     editorViewSlice,
-    geminiHubSlice,
     topBarSlice,
     explorerSlice,
     splitRefSlice,
@@ -1415,7 +1181,6 @@ export function useAppSlices(domains: AppDomainBundle) {
 
 export type AppSlices = ReturnType<typeof useAppSlices>;
 export type EditorViewSlice = AppSlices['editorViewSlice'];
-export type GeminiHubSlice = AppSlices['geminiHubSlice'];
 export type TopBarSlice = AppSlices['topBarSlice'];
 export type ExplorerSlice = AppSlices['explorerSlice'];
 export type SplitRefSlice = AppSlices['splitRefSlice'];

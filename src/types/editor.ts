@@ -60,20 +60,9 @@ export interface OutlineItem {
   text: string;
 }
 
-export interface HubBlock {
-  id: string;
-  type: 'qa' | 'task' | 'debate';
-  status: 'pending' | 'done';
-  title: string;
-  answer: string;
-  rawBlock: string;
-  startLine: number;
-}
-
 export type FontStyleId = 'sans' | 'serif' | 'mono';
 export type ColorPresetId = 'aistudio' | 'aurora' | 'editorial' | 'mono';
 export type ThemeMode = 'dark' | 'light' | 'system';
-export type HubSubView = 'canvas' | 'cards';
 export type AnimPresetId = 'spring' | 'smooth' | 'snappy' | 'minimal';
 export type PageTransitionStyleId = 'slide' | 'scale' | 'blur' | 'fade';
 export type MdCollapseStyleId = 'scale' | 'fade';

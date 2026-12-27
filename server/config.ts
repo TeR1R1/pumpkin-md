@@ -8,7 +8,6 @@ export interface ServerConfigOptions {
   port?: number;
   host?: string;
   homeDirName?: string;
-  geminiHubFilename?: string;
   jsonBodyLimit?: string;
   sseHeartbeatIntervalMs?: number;
   reconcilePollIntervalMs?: number;
@@ -25,8 +24,6 @@ export interface ServerConfig {
   activeWorkspaceRoot: string;
   homeDirName: string;
   homeDirPath: string;
-  geminiHubFilename: string;
-  geminiHubPath: string;
   mirrorStatePath: string;
   port: number;
   host: string;
@@ -49,8 +46,6 @@ export const ACTIVE_WORKSPACE_ROOT = IS_PROD
 
 export const HOME_DIR_NAME = "TeRiRi's Home";
 export const HOME_DIR_PATH = path.join(ACTIVE_WORKSPACE_ROOT, HOME_DIR_NAME);
-export const GEMINI_HUB_FILENAME = 'Gemini 联动.txt';
-export const GEMINI_HUB_PATH = path.join(HOME_DIR_PATH, GEMINI_HUB_FILENAME);
 
 // Persistent shadow mirror outside /app/applet (dev only) so AI Studio's control-plane snapshot sync
 // never wipes out user edits made inside the preview app when sending a chat message.
@@ -81,8 +76,6 @@ export function createServerConfig(options: ServerConfigOptions = {}): ServerCon
 
   const homeDirName = options.homeDirName ?? HOME_DIR_NAME;
   const homeDirPath = path.join(activeWorkspaceRoot, homeDirName);
-  const geminiHubFilename = options.geminiHubFilename ?? GEMINI_HUB_FILENAME;
-  const geminiHubPath = path.join(homeDirPath, geminiHubFilename);
   const mirrorStatePath = options.mirrorStatePath
     ? path.resolve(options.mirrorStatePath)
     : MIRROR_STATE_PATH;
@@ -93,8 +86,6 @@ export function createServerConfig(options: ServerConfigOptions = {}): ServerCon
     activeWorkspaceRoot,
     homeDirName,
     homeDirPath,
-    geminiHubFilename,
-    geminiHubPath,
     mirrorStatePath,
     port: options.port ?? (Number(process.env.PORT) || 3000),
     host: options.host ?? DEFAULT_HOST,
@@ -135,14 +126,6 @@ export const SYSTEM_IGNORED = new Set([
 export function getConfinementRoot(): string {
   return IS_PROD ? HOME_DIR_PATH : ACTIVE_WORKSPACE_ROOT;
 }
-
-export const DEFAULT_GEMINI_HUB_CONTENT = `# Gemini 联动空间
-📌 全局约定：回答请保持简洁直接、逻辑清晰。看到文档中有 [待解答]、[待执行] 或 [待推演] 时，请直接在该问题正下方写入回答，并将状态改为 [已解答]、[已完成] 或 [已推演]。
-
-## ❓ [已解答] 这套联动工作流是怎么运作的？
-> 💬 Gemini：
-直接在这张纯净画布上写下你的问题或指令（或在底部悬浮胶囊输入），然后在左侧聊天框发一句「看联动」，我就会自动读取新增内容，并直接把回答写回每个问题的正下方。
-`;
 
 export const DEFAULT_WELCOME_CONTENT = `# 欢迎使用
 

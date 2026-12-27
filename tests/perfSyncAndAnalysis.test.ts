@@ -234,7 +234,7 @@ describe('Incremental mtimeMs backlinks corpus & active-doc keystroke decoupling
       { path: activePath, content: 'Typing in alpha 1' },
       { path: otherPath, content: 'Link to [[alpha]] here' },
     ];
-    const map1 = stabilizeOtherOpenDocsMap(new Map(), tabsKeystroke1, null, activePath);
+    const map1 = stabilizeOtherOpenDocsMap(new Map(), tabsKeystroke1, activePath);
     assert.equal(map1.size, 1);
     assert.equal(map1.get(otherPath), 'Link to [[alpha]] here');
 
@@ -243,7 +243,7 @@ describe('Incremental mtimeMs backlinks corpus & active-doc keystroke decoupling
       { path: activePath, content: 'Typing in alpha 123456' },
       { path: otherPath, content: 'Link to [[alpha]] here' },
     ];
-    const map2 = stabilizeOtherOpenDocsMap(map1, tabsKeystroke2, null, activePath);
+    const map2 = stabilizeOtherOpenDocsMap(map1, tabsKeystroke2, activePath);
     assert.equal(map2, map1, 'Map reference must remain identical on active-doc keystrokes');
 
     // Simulate editing the OTHER document to add a second wikilink to alpha
@@ -251,7 +251,7 @@ describe('Incremental mtimeMs backlinks corpus & active-doc keystroke decoupling
       { path: activePath, content: 'Typing in alpha 123456' },
       { path: otherPath, content: 'Link to [[alpha]] and [[alpha|Alpha Alias]]' },
     ];
-    const map3 = stabilizeOtherOpenDocsMap(map2, tabsOtherEdited, null, activePath);
+    const map3 = stabilizeOtherOpenDocsMap(map2, tabsOtherEdited, activePath);
     assert.notEqual(map3, map2);
 
     const indexed = Array.from(map3.entries()).map(([p, content]) => ({

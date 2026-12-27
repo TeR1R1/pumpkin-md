@@ -16,7 +16,6 @@ import {
   Printer,
 } from 'lucide-react';
 import { FileNode } from '../../types/editor';
-import { GEMINI_HUB_PATH } from '../../constants/themes';
 import { getSurfaceClass } from '../../theme';
 import { Z_CLASS } from '../../constants/zIndex';
 import type { ExplorerSlice } from '../../hooks/useAppSlices';
@@ -95,7 +94,6 @@ export const ExplorerContextMenu = React.memo(function ExplorerContextMenu({
 
   const node = ctxMenu?.node ?? null;
   const isDir = node?.type === 'directory';
-  const isHubFile = activeWorkspace.supportsGeminiHub && node?.path === GEMINI_HUB_PATH;
   const isRootHome = node?.path === activeRootPath;
   const parentDir = node
     ? isDir
@@ -144,36 +142,32 @@ export const ExplorerContextMenu = React.memo(function ExplorerContextMenu({
                   <span>打开文档</span>
                 </span>
               </button>
-              {!isHubFile && (
-                <button
-                  onClick={() => {
-                    setSplitViewPath(node.path);
-                    setExpSplitView(true);
-                    onClose();
-                    showToast(`已在双栏对照打开 ${node.name}`);
-                  }}
-                  className={itemCls}
-                >
-                  <span className="flex items-center gap-2">
-                    <Layers className="w-3.5 h-3.5 text-[var(--accent-purple)]" />
-                    <span>在双栏对照中打开</span>
-                  </span>
-                </button>
-              )}
-              {!isHubFile && (
-                <button
-                  onClick={() => {
-                    handleDuplicateFile(node);
-                    onClose();
-                  }}
-                  className={itemCls}
-                >
-                  <span className="flex items-center gap-2">
-                    <Copy className="w-3.5 h-3.5 text-[var(--accent-success)]" />
-                    <span>创建文档副本</span>
-                  </span>
-                </button>
-              )}
+              <button
+                onClick={() => {
+                  setSplitViewPath(node.path);
+                  setExpSplitView(true);
+                  onClose();
+                  showToast(`已在双栏对照中打开 ${node.name}`);
+                }}
+                className={itemCls}
+              >
+                <span className="flex items-center gap-2">
+                  <Layers className="w-3.5 h-3.5 text-[var(--accent-purple)]" />
+                  <span>在双栏对照中打开</span>
+                </span>
+              </button>
+              <button
+                onClick={() => {
+                  handleDuplicateFile(node);
+                  onClose();
+                }}
+                className={itemCls}
+              >
+                <span className="flex items-center gap-2">
+                  <Copy className="w-3.5 h-3.5 text-[var(--accent-success)]" />
+                  <span>创建文档副本</span>
+                </span>
+              </button>
               <button
                 onClick={() => {
                   void exportDocumentAsHtml(node.path);
@@ -330,7 +324,7 @@ export const ExplorerContextMenu = React.memo(function ExplorerContextMenu({
             </>
           )}
 
-          {node && !isRootHome && !isHubFile && (
+          {node && !isRootHome && (
             <div className="mt-2.5 space-y-0.5">
               <div className="px-2.5 pb-0.5 text-[11px] font-medium text-[var(--text-muted)]">
                 管理

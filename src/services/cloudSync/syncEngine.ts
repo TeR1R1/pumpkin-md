@@ -14,7 +14,6 @@ import {
 } from './types';
 
 export { WORKSPACE_HOME_PREFIX, toRelativePath, toVirtualPath };
-export const GEMINI_HUB_REL_PATH = 'Gemini 联动.txt';
 
 export interface LocalFileDescriptor {
   path: string; // e.g. "/TeRiRi's Home/notes.md"
@@ -82,20 +81,15 @@ function globToRegExp(pattern: string): RegExp {
 }
 
 /**
- * Protects Gemini 联动.txt (unless explicitly opted in), hidden directories/files (.git, .*),
+ * Protects hidden directories/files (.git, .*),
  * temporary files (*.tmp, *.swp, ~*), and user-defined ignore patterns.
  */
 export function shouldIgnoreRelPath(
   relPath: string,
-  config: Pick<CloudSyncConfig, 'ignorePatterns' | 'includeGeminiHub'>
+  config: Pick<CloudSyncConfig, 'ignorePatterns'>
 ): boolean {
   const normalized = relPath.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
   if (!normalized) return true;
-
-  // Protect Gemini 联动.txt by default
-  if (!config.includeGeminiHub && normalized === GEMINI_HUB_REL_PATH) {
-    return true;
-  }
 
   const segments = normalized.split('/').filter(Boolean);
   for (const seg of segments) {
@@ -220,9 +214,9 @@ export async function runIncrementalSync({
       downloaded.push(vPath);
     }
 
-    // Remove local files that do not exist on remote (never touch Gemini 联动.txt)
+    // Remove local files that do not exist on remote
     for (const [relPath, lf] of localMap.entries()) {
-      if (!remoteMap.has(relPath) && relPath !== GEMINI_HUB_REL_PATH) {
+      if (!remoteMap.has(relPath)) {
         await local.deleteLocalFile(lf.path);
         await local.deleteBaseline(lf.path);
         deletedLocal.push(lf.path);
@@ -266,16 +260,12 @@ export async function runIncrementalSync({
         // File was previously synced, now deleted remotely
         if (localHash === baseline.localContentHash) {
           // Local unchanged -> propagate remote deletion (unless tab became dirty mid-sync)
-          if (relPath !== GEMINI_HUB_REL_PATH) {
-            const deleteRes = await local.deleteLocalFile(vPath);
-            if (deleteRes && deleteRes.skippedDirtyTab) {
-              skipped++;
-            } else {
-              await local.deleteBaseline(vPath);
-              deletedLocal.push(vPath);
-            }
-          } else {
+          const deleteRes = await local.deleteLocalFile(vPath);
+          if (deleteRes && deleteRes.skippedDirtyTab) {
             skipped++;
+          } else {
+            await local.deleteBaseline(vPath);
+            deletedLocal.push(vPath);
           }
         } else {
           // Local modified while remote deleted -> re-upload local copy so work isn't lost

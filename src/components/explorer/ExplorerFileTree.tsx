@@ -10,10 +10,8 @@ import {
   Edit3,
   Copy,
   ChevronRight,
-  Sparkles,
 } from 'lucide-react';
 import { FileNode } from '../../types/editor';
-import { GEMINI_HUB_PATH } from '../../constants/themes';
 import type { ExplorerSlice } from '../../hooks/useAppSlices';
 import { SmoothCollapse } from '../MotionPrimitives';
 
@@ -56,7 +54,6 @@ export const ExplorerFileTree = React.memo(function ExplorerFileTree({
     expandedDirs,
     setExpandedDirs,
     activeTabPath,
-    isGeminiHubMode,
     darkMode,
     setExplorerPopoverOpen,
     explorerPinned,
@@ -71,21 +68,17 @@ export const ExplorerFileTree = React.memo(function ExplorerFileTree({
     handleConfirmRename,
     handleDeleteNode,
     handleMoveNode,
-    activeWorkspace,
   } = slice;
 
   return (
     <>
       {nodes.map((node) => {
         const isDir = node.type === 'directory';
-        const isHubFile = activeWorkspace.supportsGeminiHub && node.path === GEMINI_HUB_PATH;
         const isRootHome = node.path === activeRootPath;
         const isExpanded = !!expandedDirs[node.path];
-        const isActive = isHubFile
-          ? isGeminiHubMode
-          : !isGeminiHubMode && activeTabPath === node.path;
+        const isActive = activeTabPath === node.path;
         const isRenaming = renamingItem?.oldPath === node.path;
-        const canDrag = !isRootHome && !isHubFile && !isRenaming;
+        const canDrag = !isRootHome && !isRenaming;
         const targetDirForDrop = isDir
           ? node.path
           : node.path.slice(0, node.path.lastIndexOf('/')) || activeRootPath;
@@ -232,8 +225,6 @@ export const ExplorerFileTree = React.memo(function ExplorerFileTree({
                       className="w-4 h-4 shrink-0 text-[var(--accent-warning)]"
                     />
                   )
-                ) : isHubFile ? (
-                  <Sparkles className="w-4 h-4 shrink-0 text-[var(--accent-primary)]" />
                 ) : (
                   <FileText
                     className={`w-4 h-4 shrink-0 ${
@@ -313,7 +304,7 @@ export const ExplorerFileTree = React.memo(function ExplorerFileTree({
                     </button>
                   </>
                 )}
-                {!isRootHome && !isHubFile && (
+                {!isRootHome && (
                   <>
                     <button
                       title="重命名"

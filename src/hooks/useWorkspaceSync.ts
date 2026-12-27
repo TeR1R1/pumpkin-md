@@ -1,6 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { FileNode, OpenFileTab } from '../types/editor';
-import { GEMINI_HUB_PATH } from '../constants/themes';
 import {
   DEFAULT_CLEAN_CACHE_MAX_LENGTH,
   listCachedDocsAsync,
@@ -23,7 +22,6 @@ import {
 } from '../utils/workspacePerfHelpers';
 import {
   WorkspaceProvider,
-  WorkspaceProviderError,
   readWorkspaceJson,
   readWorkspaceString,
 } from '../workspace';
@@ -54,12 +52,8 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     setActiveTabPath,
     setSaveState,
     setToastMessage,
-    isGeminiHubMode,
-    setIsGeminiHubMode,
-    setHubTab,
     setSettingsMaximized,
     setControlCenterOpen,
-    setGeminiMenuOpen,
     setExplorerPopoverOpen,
     readableMdMode,
     setReadableMdMode,
@@ -70,7 +64,6 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     lastTreeSigRef,
     localStorageDebounceTimerRef,
     tabsRef,
-    hubTabRef,
     editorScrollRef,
     readableScrollRef,
     saveDocScrollPosition,
@@ -100,7 +93,7 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
 
   // Snapshot the currently mounted scroll container's scrollTop for the active document before any tab/page switch or auto-save
   const snapshotCurrentDocScroll = useCallback(() => {
-    const activePath = isGeminiHubMode ? GEMINI_HUB_PATH : activeTabPath;
+    const activePath = activeTabPath;
     if (!activePath) return;
     if (readableMdMode) {
       const el = readableScrollRef.current;
@@ -122,7 +115,6 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
       }
     }
   }, [
-    isGeminiHubMode,
     activeTabPath,
     readableMdMode,
     readableScrollRef,
@@ -197,150 +189,6 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     [docLoadingTimerRef, setDocLoadingInfo]
   );
 
-  // Load the dedicated Gemini 联动.txt hub file (Server workspace only)
-  const loadHubFile = useCallback(async () => {
-    const provider = workspaceProviderRef.current;
-    if (!provider.descriptor.supportsGeminiHub) {
-      setHubTab(null);
-      setIsGeminiHubMode(false);
-      return;
-    }
-    const wsId = provider.descriptor.id;
-    const wsEpoch = workspaceEpochRef.current;
-    try {
-      const data = await provider.readFile(GEMINI_HUB_PATH);
-      if (
-        !isWorkspaceEpochValid(
-          wsId,
-          wsEpoch,
-          activeWorkspaceIdRef.current,
-          workspaceEpochRef.current
-        )
-      ) {
-        return;
-      }
-      const serverContent = typeof data.content === 'string' ? data.content : '';
-      const cached = await readDocCacheAsync(data.path, wsId);
-      if (
-        !isWorkspaceEpochValid(
-          wsId,
-          wsEpoch,
-          activeWorkspaceIdRef.current,
-          workspaceEpochRef.current
-        )
-      ) {
-        return;
-      }
-      const { content: contentToUse, shouldWriteBackToServer } = resolveServerFirstContent(
-        serverContent,
-        data.mtimeMs,
-        cached
-      );
-
-      if (shouldWriteBackToServer) {
-        provider
-          .writeFile(data.path, contentToUse)
-          .then((postData) => {
-            if (
-              !isWorkspaceEpochValid(
-                wsId,
-                wsEpoch,
-                activeWorkspaceIdRef.current,
-                workspaceEpochRef.current
-              )
-            ) {
-              return;
-            }
-            const latestHub = hubTabRef.current;
-            if (!latestHub || latestHub.content === contentToUse) {
-              writeDocCache(
-                data.path,
-                contentToUse,
-                {
-                  dirty: false,
-                  updatedAt: postData.mtimeMs ?? Date.now(),
-                  maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
-                },
-                wsId
-              );
-            }
-          })
-          .catch((err) => {
-            console.warn('[useWorkspaceSync] 联动文件后台回写失败:', {
-              path: data.path,
-              workspaceId: wsId,
-              error: err,
-            });
-            if (
-              !isWorkspaceEpochValid(
-                wsId,
-                wsEpoch,
-                activeWorkspaceIdRef.current,
-                workspaceEpochRef.current
-              )
-            ) {
-              return;
-            }
-            showThrottledErrorToast(
-              `writeback:${data.path}`,
-              '同步回写 Gemini 联动.txt 失败，请检查网络连接'
-            );
-          });
-      } else {
-        writeDocCache(
-          data.path,
-          serverContent,
-          {
-            dirty: false,
-            updatedAt: data.mtimeMs ?? Date.now(),
-            maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
-          },
-          wsId
-        );
-      }
-
-      setHubTab({
-        path: data.path,
-        name: 'Gemini 联动.txt',
-        content: contentToUse,
-        savedContent: contentToUse,
-        mtimeMs: data.mtimeMs,
-        history: [{ content: contentToUse, selectionStart: 0, selectionEnd: 0 }],
-        historyIndex: 0,
-      });
-    } catch (err) {
-      console.warn('[useWorkspaceSync] 加载 Gemini 联动.txt 失败:', {
-        path: GEMINI_HUB_PATH,
-        workspaceId: wsId,
-        error: err,
-      });
-      if (
-        !isWorkspaceEpochValid(
-          wsId,
-          wsEpoch,
-          activeWorkspaceIdRef.current,
-          workspaceEpochRef.current
-        )
-      ) {
-        return;
-      }
-      if (!(err instanceof WorkspaceProviderError && err.code === 'NOT_FOUND')) {
-        showThrottledErrorToast(
-          'loadHubFile',
-          '加载 Gemini 联动.txt 失败，请检查服务连接'
-        );
-      }
-    }
-  }, [
-    workspaceProviderRef,
-    activeWorkspaceIdRef,
-    workspaceEpochRef,
-    hubTabRef,
-    setHubTab,
-    setIsGeminiHubMode,
-    showThrottledErrorToast,
-  ]);
-
   const treeRef = useRef<FileNode[]>(tree);
   treeRef.current = tree;
 
@@ -387,34 +235,19 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
           return true;
         }
 
-        if (provider.descriptor.supportsGeminiHub && filePath === GEMINI_HUB_PATH) {
-          setHubTab((prev) =>
-            prev
+        setTabs((prev) =>
+          prev.map((t) =>
+            t.path === filePath
               ? {
-                  ...prev,
+                  ...t,
                   savedContent: finalContent,
                   mtimeMs: data.mtimeMs,
                 }
-              : prev
-          );
-        } else {
-          setTabs((prev) =>
-            prev.map((t) =>
-              t.path === filePath
-                ? {
-                    ...t,
-                    savedContent: finalContent,
-                    mtimeMs: data.mtimeMs,
-                  }
-                : t
-            )
-          );
-        }
+              : t
+          )
+        );
 
-        const latestDoc =
-          provider.descriptor.supportsGeminiHub && filePath === GEMINI_HUB_PATH
-            ? hubTabRef.current
-            : tabsRef.current.find((t) => t.path === filePath);
+        const latestDoc = tabsRef.current.find((t) => t.path === filePath);
         const hasNewerEdits = latestDoc ? latestDoc.content !== finalContent : false;
 
         if (hasNewerEdits && latestDoc) {
@@ -464,9 +297,7 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     [
       workspaceProviderRef,
       activeWorkspaceIdRef,
-      hubTabRef,
       tabsRef,
-      setHubTab,
       setTabs,
       setSaveState,
       showToast,
@@ -483,29 +314,7 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
         localStorageDebounceTimerRef.current = null;
       }
 
-      const provider = workspaceProviderRef.current;
       const wsId = activeWorkspaceIdRef.current;
-
-      const hub = hubTabRef.current;
-      if (provider.descriptor.supportsGeminiHub && hub) {
-        const isHubDirty = hub.content !== hub.savedContent;
-        if (isHubDirty) {
-          if (!skipDirtyDocs) {
-            writeDocCache(GEMINI_HUB_PATH, hub.content, { dirty: true }, wsId);
-          }
-        } else if (hadPendingDebounce && isGeminiHubMode) {
-          writeDocCache(
-            GEMINI_HUB_PATH,
-            hub.content,
-            {
-              dirty: false,
-              updatedAt: hub.mtimeMs ?? Date.now(),
-              maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
-            },
-            wsId
-          );
-        }
-      }
 
       for (const tab of tabsRef.current) {
         const isTabDirty = tab.content !== tab.savedContent;
@@ -513,7 +322,7 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
           if (!skipDirtyDocs) {
             writeDocCache(tab.path, tab.content, { dirty: true }, wsId);
           }
-        } else if (hadPendingDebounce && !isGeminiHubMode && tab.path === activeTabPath) {
+        } else if (hadPendingDebounce && tab.path === activeTabPath) {
           writeDocCache(
             tab.path,
             tab.content,
@@ -530,11 +339,8 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     [
       activeTabPath,
       activeWorkspaceIdRef,
-      hubTabRef,
-      isGeminiHubMode,
       localStorageDebounceTimerRef,
       tabsRef,
-      workspaceProviderRef,
     ]
   );
 
@@ -545,19 +351,7 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
       // Cancel any pending debounced doc cache timer and flush clean active doc if needed;
       // dirty docs are persisted immediately by saveFileToDisk below.
       flushPendingDocCache(true);
-      const provider = workspaceProviderRef.current;
       const tasks: { path: string; promise: Promise<boolean> }[] = [];
-      const hub = hubTabRef.current;
-      if (
-        provider.descriptor.supportsGeminiHub &&
-        hub &&
-        hub.content !== hub.savedContent
-      ) {
-        tasks.push({
-          path: GEMINI_HUB_PATH,
-          promise: saveFileToDisk(GEMINI_HUB_PATH, hub.content, showConfirm),
-        });
-      }
       for (const tab of tabsRef.current) {
         if (tab.content !== tab.savedContent) {
           tasks.push({
@@ -582,8 +376,6 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
       flushPendingDocCache,
       saveFileToDisk,
       snapshotCurrentDocScroll,
-      workspaceProviderRef,
-      hubTabRef,
       tabsRef,
     ]
   );
@@ -605,15 +397,6 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
       if (switchMode) {
         void flushDirtyDocs(false);
       }
-      if (provider.descriptor.supportsGeminiHub && filePath === GEMINI_HUB_PATH) {
-        await loadHubFile();
-        if (!isStillValid()) return;
-        if (switchMode) {
-          setSettingsMaximized(false);
-          setIsGeminiHubMode(true);
-        }
-        return;
-      }
       const existing = tabsRef.current.find((t) => t.path === filePath);
       if (existing) {
         if (switchMode) {
@@ -623,7 +406,6 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
             existing.content.length,
             () => {
               if (!isStillValid()) return;
-              setIsGeminiHubMode(false);
               setActiveTabPath(filePath);
             },
             isStillValid
@@ -745,7 +527,6 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
           });
           if (switchMode) {
             setSettingsMaximized(false);
-            setIsGeminiHubMode(false);
             setActiveTabPath(data.path);
           }
         };
@@ -803,13 +584,11 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
       workspaceEpochRef,
       getOpenFileGuardSnapshot,
       tabsRef,
-      loadHubFile,
       showToast,
       showThrottledErrorToast,
       runWithDocLoadingTransition,
       flushDirtyDocs,
       setSettingsMaximized,
-      setIsGeminiHubMode,
       setActiveTabPath,
       setDocLoadingInfo,
       setTabs,
@@ -818,23 +597,20 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
   );
 
   // Helper to find the first regular file in a FileNode tree recursively
-  const findFirstFileInTree = useCallback(
-    (nodes: FileNode[], skipHub: boolean): FileNode | null => {
-      for (const n of nodes) {
-        if (n.type === 'file' && (!skipHub || n.path !== GEMINI_HUB_PATH)) {
-          return n;
-        }
+  const findFirstFileInTree = useCallback((nodes: FileNode[]): FileNode | null => {
+    for (const n of nodes) {
+      if (n.type === 'file') {
+        return n;
       }
-      for (const n of nodes) {
-        if (n.type === 'directory' && n.children?.length) {
-          const found = findFirstFileInTree(n.children, skipHub);
-          if (found) return found;
-        }
+    }
+    for (const n of nodes) {
+      if (n.type === 'directory' && n.children?.length) {
+        const found = findFirstFileInTree(n.children);
+        if (found) return found;
       }
-      return null;
-    },
-    []
-  );
+    }
+    return null;
+  }, []);
 
   const syncOpenCleanTabsWithMtimes = useCallback(
     async (
@@ -917,7 +693,7 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
 
   // Track recently visited files (persisted in localStorage) for Command Palette priority sorting
   useEffect(() => {
-    const currentPath = isGeminiHubMode ? GEMINI_HUB_PATH : activeTabPath;
+    const currentPath = activeTabPath;
     if (!currentPath) return;
     setRecentFilePaths((prev) => {
       if (prev[0] === currentPath) return prev;
@@ -925,7 +701,7 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
       safeSetJSON('teriri_recent_files_v1', next);
       return next;
     });
-  }, [activeTabPath, isGeminiHubMode, setRecentFilePaths]);
+  }, [activeTabPath, setRecentFilePaths]);
 
   const openFileAtLocation = useCallback(
     async (filePath: string, line: number, offset: number, length: number) => {
@@ -963,7 +739,7 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
             for (const cachedEntry of cachedDocs) {
               const cachedPath = cachedEntry.path;
               if (!cachedPath.startsWith(homePrefix)) continue;
-              if (cachedPath === GEMINI_HUB_PATH || deletedSet.has(cachedPath)) continue;
+              if (deletedSet.has(cachedPath)) continue;
               const cachedContent = cachedEntry.content ?? '';
               if (!cachedContent || cachedContent.trim().length === 0) continue;
 
@@ -1027,25 +803,9 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
           await syncOpenCleanTabsWithMtimes(provider, mtimesMap);
         }
 
-        if (restoreSavedSession) {
-          if (
-            provider.descriptor.supportsGeminiHub &&
-            (!data.isProduction || mtimesMap[GEMINI_HUB_PATH])
-          ) {
-            loadHubFile();
-          } else {
-            setHubTab(null);
-            setIsGeminiHubMode(false);
-          }
-        }
-
         if (restoreSavedSession && data.tree?.length > 0) {
           const savedPaths = readWorkspaceJson<string[]>(wsId, 'open_tab_paths', []);
-          const validSavedPaths = savedPaths.filter(
-            (p) =>
-              (!provider.descriptor.supportsGeminiHub || p !== GEMINI_HUB_PATH) &&
-              Boolean(mtimesMap[p])
-          );
+          const validSavedPaths = savedPaths.filter((p) => Boolean(mtimesMap[p]));
 
           if (validSavedPaths.length > 0) {
             const savedActive = readWorkspaceString(wsId, 'active_tab_path', '');
@@ -1153,18 +913,10 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
             setDocLoadingInfo(null);
           }
 
-          const firstNormalFile = findFirstFileInTree(
-            data.tree,
-            provider.descriptor.supportsGeminiHub
-          );
+          const firstNormalFile = findFirstFileInTree(data.tree);
           hydratedWorkspaceIdRef.current = wsId;
           if (firstNormalFile) {
-            const isGeminiHubStored = safeGetItem('teriri_is_gemini_hub');
-            const shouldSwitch =
-              !provider.descriptor.supportsGeminiHub ||
-              Boolean(data.isProduction) ||
-              isGeminiHubStored !== 'true';
-            openFile(firstNormalFile.path, shouldSwitch);
+            openFile(firstNormalFile.path, true);
           } else {
             setTabs([]);
             setActiveTabPath('');
@@ -1191,12 +943,9 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
       lastTreeSigRef,
       tabsRef,
       setTree,
-      setHubTab,
-      setIsGeminiHubMode,
       setDocLoadingInfo,
       setTabs,
       setActiveTabPath,
-      loadHubFile,
       openFile,
       findFirstFileInTree,
       syncOpenCleanTabsWithMtimes,
@@ -1255,13 +1004,11 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     setInitialSettingsCategory('workspace');
     setControlCenterOpen(false);
     setExplorerPopoverOpen(false);
-    setGeminiMenuOpen(false);
     setSettingsMaximized(true);
   }, [
     flushDirtyDocs,
     setControlCenterOpen,
     setExplorerPopoverOpen,
-    setGeminiMenuOpen,
     setSettingsMaximized,
   ]);
 
@@ -1269,7 +1016,6 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     showToast,
     toggleFocusMode,
     runWithDocLoadingTransition,
-    loadHubFile,
     openFile,
     openFileAtLocation,
     fetchTree,
