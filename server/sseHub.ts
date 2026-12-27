@@ -26,10 +26,25 @@ export interface TreeChangePayload {
 
 export interface SseHub {
   registerClient(req: express.Request, res: express.Response): void;
-  broadcastHotReload(vPath: string, content: string, mtimeMs: number): void;
+  broadcastHotReload(
+    vPath: string,
+    content: string,
+    mtimeMs: number,
+    originClientId?: string
+  ): void;
   broadcastTreeChanged(event: TreeChangeEventName, details?: TreeChangePayload): void;
   close(): void;
   getClientCount(): number;
+}
+
+const MAX_CLIENT_ID_LENGTH = 128;
+
+function normalizeClientId(raw: unknown): string | undefined {
+  const candidate = Array.isArray(raw) ? raw[0] : raw;
+  if (typeof candidate !== 'string') return undefined;
+  const trimmed = candidate.trim();
+  if (!trimmed || trimmed.length > MAX_CLIENT_ID_LENGTH) return undefined;
+  return trimmed;
 }
 
 export function createSseHub(
@@ -48,9 +63,11 @@ export function createSseHub(
   // Connected SSE clients for instant <30ms text hot-reload without page refresh
   const sseClients = new Set<express.Response>();
   const clientHeartbeats = new Map<express.Response, ReturnType<typeof setInterval>>();
+  const clientIds = new Map<express.Response, string>();
 
   const removeClient = (res: express.Response): void => {
     sseClients.delete(res);
+    clientIds.delete(res);
     const heartbeat = clientHeartbeats.get(res);
     if (heartbeat) {
       clearInterval(heartbeat);
@@ -58,10 +75,13 @@ export function createSseHub(
     }
   };
 
-  const broadcastPayload = (payload: string): void => {
+  const broadcastPayload = (payload: string, excludeClientId?: string): void => {
     for (const client of sseClients) {
       if (client.writableEnded || client.destroyed) {
         removeClient(client);
+        continue;
+      }
+      if (excludeClientId && clientIds.get(client) === excludeClientId) {
         continue;
       }
       try {
@@ -88,6 +108,11 @@ export function createSseHub(
     );
     sseClients.add(res);
 
+    const clientId = normalizeClientId(req.query?.clientId);
+    if (clientId) {
+      clientIds.set(res, clientId);
+    }
+
     const heartbeat = setInterval(() => {
       if (res.writableEnded || res.destroyed) {
         removeClient(res);
@@ -107,7 +132,12 @@ export function createSseHub(
     });
   };
 
-  const broadcastHotReload = (vPath: string, content: string, mtimeMs: number): void => {
+  const broadcastHotReload = (
+    vPath: string,
+    content: string,
+    mtimeMs: number,
+    originClientId?: string
+  ): void => {
     const payload = JSON.stringify({
       type: 'change',
       event: 'file-updated',
@@ -117,7 +147,7 @@ export function createSseHub(
       mtimeMs,
       timestamp: Date.now(),
     });
-    broadcastPayload(payload);
+    broadcastPayload(payload, normalizeClientId(originClientId));
   };
 
   const broadcastTreeChanged = (

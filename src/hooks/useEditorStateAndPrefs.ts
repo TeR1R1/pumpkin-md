@@ -7,6 +7,7 @@ import {
   safeSetStorageItem,
 } from '../utils/safeStorage';
 import { syncPersistedPrefs, type PrefEntry } from './prefsPersistence';
+import { stabilizeStringArrayReference } from '../utils/workspacePerfHelpers';
 import {
   parseBooleanPref,
   parseBoundedNumericPref,
@@ -1389,6 +1390,7 @@ export function useEditorStateAndPrefs() {
   );
 
   // All regular note files in TeRiRi's Home (excluding Gemini 联动.txt)
+  const prevRegularFilesListRef = useRef<string[]>([]);
   const regularFilesList = useMemo(() => {
     const list: string[] = [];
     const walk = (nodes: FileNode[]) => {
@@ -1401,7 +1403,9 @@ export function useEditorStateAndPrefs() {
       }
     };
     walk(tree);
-    return list;
+    const stabilized = stabilizeStringArrayReference(prevRegularFilesListRef.current, list);
+    prevRegularFilesListRef.current = stabilized;
+    return stabilized;
   }, [tree]);
 
   useEffect(() => {
