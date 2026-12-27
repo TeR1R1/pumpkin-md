@@ -134,39 +134,40 @@ export interface HeadingSectionRange {
   hiddenCount: number;
 }
 
+const HEADING_SECTION_LINE_RE = /^\s*(#{1,6})\s+(.+)$/;
+
 export function computeHeadingSections(
   lines: string[],
   isFenceLineFlags?: boolean[],
   inCodeFlags?: boolean[]
 ): Map<number, HeadingSectionRange> {
-  const headings: { lineIdx: number; level: number }[] = [];
-  for (let i = 0; i < lines.length; i++) {
-    if (isFenceLineFlags?.[i] || inCodeFlags?.[i]) continue;
-    const m = lines[i].match(/^\s*(#{1,6})\s+(.+)$/);
-    if (m) {
-      headings.push({ lineIdx: i, level: m[1].length });
-    }
-  }
-
   const sectionMap = new Map<number, HeadingSectionRange>();
   const lastLineIdx = Math.max(0, lines.length - 1);
+  const stack: HeadingSectionRange[] = [];
 
-  for (let h = 0; h < headings.length; h++) {
-    const cur = headings[h];
-    let endLineIdx = lastLineIdx;
-    for (let next = h + 1; next < headings.length; next++) {
-      if (headings[next].level <= cur.level) {
-        endLineIdx = headings[next].lineIdx - 1;
-        break;
-      }
+  for (let i = 0; i < lines.length; i++) {
+    if (isFenceLineFlags?.[i] || inCodeFlags?.[i]) continue;
+    const line = lines[i];
+    if (!line.includes('#')) continue;
+    const m = HEADING_SECTION_LINE_RE.exec(line);
+    if (!m) continue;
+
+    const level = m[1].length;
+    while (stack.length > 0 && stack[stack.length - 1].level >= level) {
+      const prev = stack.pop()!;
+      const endLineIdx = i - 1;
+      prev.endLineIdx = endLineIdx;
+      prev.hiddenCount = Math.max(0, endLineIdx - prev.lineIdx);
     }
-    const hiddenCount = Math.max(0, endLineIdx - cur.lineIdx);
-    sectionMap.set(cur.lineIdx, {
-      lineIdx: cur.lineIdx,
-      level: cur.level,
-      endLineIdx,
-      hiddenCount,
-    });
+
+    const entry: HeadingSectionRange = {
+      lineIdx: i,
+      level,
+      endLineIdx: lastLineIdx,
+      hiddenCount: Math.max(0, lastLineIdx - i),
+    };
+    sectionMap.set(i, entry);
+    stack.push(entry);
   }
 
   return sectionMap;

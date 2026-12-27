@@ -12,6 +12,7 @@ import {
 import {
   getStatusBadgeStyle,
   isCjkCharCode,
+  findFirstNonWsIndex,
   PLAIN_LABEL_PREFIX_REGEX,
   INNER_PURE_CODE_REGEX,
   INNER_NESTED_BOLD_REGEX,
@@ -19,7 +20,6 @@ import {
   BLOCKQUOTE_LINE_REGEX,
   TASK_LIST_LINE_REGEX,
   tokenizeInlineMarkdown,
-  isMarkdownTableLine,
   isMarkdownTableSeparatorCells,
   parseTableAlignmentCell,
   parseRawMarkdownTableRow,
@@ -33,10 +33,10 @@ import {
   QuoteLineBackdrop,
 } from './editorLineBlocks';
 import {
-  computeCalloutMap,
-  computeHeadingSections,
   computeHiddenLineSet,
+  parseCalloutHeaderText,
   type CalloutLineMeta,
+  type CalloutType,
   type HeadingSectionRange,
 } from './richBlockHelpers';
 import {
@@ -50,14 +50,165 @@ import {
 } from './focusAndGoalHelpers';
 import { applySentenceFocusToNode } from './sentenceDimmer';
 
-const CODE_TOKEN_PATTERN =
-  /([├└│─┌┐┘┤┬┴┼▶▼→←]+|──+>|->|=>)|([\w\u4e00-\u9fa5'.-]+\/)|(\b[\w-]+\.(?:tsx|ts|jsx|js|css|json|md|txt|html)\b)|("[^"\n]*"|'[^'\n]*'|`[^`\n]*`|“[^”\n]*”|「[^」\n]*」|『[^』\n]*』)|(【[^】\n]*】|\[[^\]\n]*\])|(（[^）\n]*）|\([^)\n]*\))|(\b(?:export|import|from|function|return|const|let|var|interface|type|async|await|if|else|true|false|null|undefined)\b)|(\b\d+(?:\.\d+)?%?\b)/;
+const CODE_TOKEN_REGEX_G =
+  /([├└│─┌┐┘┤┬┴┼▶▼→←]+|──+>|->|=>)|([\w\u4e00-\u9fa5'.-]+\/)|(\b[\w-]+\.(?:tsx|ts|jsx|js|css|json|md|txt|html)\b)|("[^"\n]*"|'[^'\n]*'|`[^`\n]*`|“[^”\n]*”|「[^」\n]*」|『[^』\n]*』)|(【[^】\n]*】|\[[^\]\n]*\])|(（[^）\n]*）|\([^)\n]*\))|(\b(?:export|import|from|function|return|const|let|var|interface|type|async|await|if|else|true|false|null|undefined)\b)|(\b\d+(?:\.\d+)?%?\b)/g;
 
-const CODE_COMMENT_PATTERN = /(【[^】\n]+】|\[[^\]\n]+\]|「[^」\n]+」|『[^』\n]+』)/;
+const CODE_COMMENT_REGEX_G = /(【[^】\n]+】|\[[^\]\n]+\]|「[^」\n]+」|『[^』\n]+』)/g;
+
+const CJK_PUNCT_RUN_TEST_RE = /[！？。，、；：]{2}/;
+const CJK_PUNCT_RUN_SPLIT_RE = /([！？。，、；：]{2,})/g;
+const CJK_PUNCT_SPLIT_CACHE_MAX = 1024;
+const CJK_PUNCT_SPLIT_CACHE_MAX_LEN = 2048;
+const cjkPunctSplitCache = new Map<string, string[]>();
+
+const WORD_HIGHLIGHT_STYLE: React.CSSProperties = {
+  backgroundColor: 'var(--word-highlight-bg)',
+  boxShadow: 'inset 0 -1.5px 0 0 var(--word-highlight-underline)',
+  borderRadius: '2px',
+};
+
+const WIKILINK_WRAP_STYLE: React.CSSProperties = {
+  color: 'var(--accent-primary)',
+  backgroundColor: 'var(--accent-primary-soft)',
+  borderRadius: '4px',
+};
+
+const WIKILINK_DELIM_STYLE: React.CSSProperties = {
+  color: 'var(--accent-primary)',
+};
+
+const WIKILINK_TEXT_STYLE: React.CSSProperties = {
+  color: 'var(--accent-primary)',
+  textDecoration: 'underline',
+  textDecorationColor: 'var(--accent-primary-ring)',
+  textUnderlineOffset: '3px',
+};
+
+const STATUS_BADGE_BOX_STYLES = {
+  darkPending: { ...getStatusBadgeStyle('pending', true), borderRadius: '4px' } as React.CSSProperties,
+  darkDone: { ...getStatusBadgeStyle('done', true), borderRadius: '4px' } as React.CSSProperties,
+  lightPending: { ...getStatusBadgeStyle('pending', false), borderRadius: '4px' } as React.CSSProperties,
+  lightDone: { ...getStatusBadgeStyle('done', false), borderRadius: '4px' } as React.CSSProperties,
+};
+
+interface InlinePaletteStyles {
+  label: React.CSSProperties;
+  code: React.CSSProperties;
+  codePill: React.CSSProperties;
+  imageOpen: React.CSSProperties;
+  imageClose: React.CSSProperties;
+  url: React.CSSProperties;
+  emphasis: React.CSSProperties;
+  emphasisPill: React.CSSProperties;
+  emphasisTransparent: React.CSSProperties;
+  highlightPill: React.CSSProperties;
+  highlightTransparent: React.CSSProperties;
+  doneTask: React.CSSProperties;
+  doneTaskStrike: React.CSSProperties;
+  quote: React.CSSProperties;
+  quoteItalic: React.CSSProperties;
+  bracket: React.CSSProperties;
+  aside: React.CSSProperties;
+  dialogue: React.CSSProperties;
+  tagDotted: React.CSSProperties;
+  number: React.CSSProperties;
+  comment: React.CSSProperties;
+  heading: React.CSSProperties;
+  treeConnector: React.CSSProperties;
+}
+
+const inlinePaletteStylesCache = new WeakMap<SemanticPalette, InlinePaletteStyles>();
+
+function getInlinePaletteStyles(palette: SemanticPalette): InlinePaletteStyles {
+  let cached = inlinePaletteStylesCache.get(palette);
+  if (!cached) {
+    cached = {
+      label: { color: palette.label },
+      code: { color: palette.code },
+      codePill: {
+        color: palette.code,
+        backgroundColor: palette.codeBg,
+        borderRadius: '4px',
+      },
+      imageOpen: { color: palette.headingMarker, opacity: 0.72 },
+      imageClose: { color: palette.aside, opacity: 0.75 },
+      url: {
+        color: palette.url,
+        textDecoration: 'underline',
+        textUnderlineOffset: '3px',
+      },
+      emphasis: { color: palette.emphasis },
+      emphasisPill: {
+        color: palette.emphasis,
+        backgroundColor: palette.emphasisBg,
+        borderRadius: '4px',
+      },
+      emphasisTransparent: {
+        color: palette.emphasis,
+        backgroundColor: 'transparent',
+        borderRadius: '4px',
+      },
+      highlightPill: {
+        color: palette.emphasis,
+        backgroundColor: palette.emphasisBg,
+        boxShadow: `inset 0 -1.5px 0 0 ${palette.emphasis}`,
+        borderRadius: '4px',
+      },
+      highlightTransparent: {
+        color: palette.emphasis,
+        backgroundColor: 'transparent',
+        boxShadow: `inset 0 -1.5px 0 0 ${palette.emphasis}`,
+        borderRadius: '4px',
+      },
+      doneTask: { color: palette.doneTask },
+      doneTaskStrike: {
+        color: palette.doneTask,
+        backgroundColor: 'transparent',
+        textDecoration: 'line-through',
+        borderRadius: '4px',
+      },
+      quote: { color: palette.quote },
+      quoteItalic: { color: palette.quote, fontStyle: 'italic' },
+      bracket: { color: palette.bracket },
+      aside: { color: palette.aside },
+      dialogue: { color: palette.dialogue },
+      tagDotted: {
+        color: palette.label,
+        textDecoration: 'underline',
+        textDecorationStyle: 'dotted',
+        textUnderlineOffset: '3px',
+      },
+      number: { color: palette.number },
+      comment: { color: palette.comment },
+      heading: { color: palette.heading },
+      treeConnector: { color: palette.listMarker, opacity: 0.85 },
+    };
+    inlinePaletteStylesCache.set(palette, cached);
+  }
+  return cached;
+}
+
+function getCjkPunctParts(text: string): string[] | null {
+  if (!text || !CJK_PUNCT_RUN_TEST_RE.test(text)) return null;
+  const cacheable = text.length <= CJK_PUNCT_SPLIT_CACHE_MAX_LEN;
+  if (cacheable) {
+    const cached = cjkPunctSplitCache.get(text);
+    if (cached) return cached;
+  }
+  const parts = text.split(CJK_PUNCT_RUN_SPLIT_RE);
+  if (cacheable) {
+    if (cjkPunctSplitCache.size >= CJK_PUNCT_SPLIT_CACHE_MAX) {
+      const oldestKey = cjkPunctSplitCache.keys().next().value;
+      if (oldestKey !== undefined) cjkPunctSplitCache.delete(oldestKey);
+    }
+    cjkPunctSplitCache.set(text, parts);
+  }
+  return parts;
+}
 
 export function wrapCjkPunctRuns(text: string, keyPrefix: string): React.ReactNode {
-  if (!text || !/[！？。，、；：]{2}/.test(text)) return text;
-  const parts = text.split(/([！？。，、；：]{2,})/g);
+  const parts = getCjkPunctParts(text);
+  if (!parts) return text;
   return parts.map((p, idx) =>
     idx % 2 === 1 ? (
       <span key={`${keyPrefix}-pr-${idx}`} className="md-cjk-punct-run">
@@ -67,6 +218,25 @@ export function wrapCjkPunctRuns(text: string, keyPrefix: string): React.ReactNo
       p || null
     )
   );
+}
+
+function renderLineStrutContent(line: string): React.ReactNode {
+  const parts = getCjkPunctParts(line);
+  if (!parts) return `${line}\u200B`;
+  const out: React.ReactNode[] = new Array(parts.length + 1);
+  for (let idx = 0; idx < parts.length; idx++) {
+    const p = parts[idx];
+    out[idx] =
+      idx % 2 === 1 ? (
+        <span key={`st-pr-${idx}`} className="md-cjk-punct-run">
+          {p}
+        </span>
+      ) : (
+        p || null
+      );
+  }
+  out[parts.length] = '\u200B';
+  return out;
 }
 
 export function highlightWordInPlainSegment(
@@ -133,14 +303,7 @@ export function highlightWordInPlainSegment(
     if (sp) out.push(wrapCjkPunctRuns(sp, `${keyPrefix}-sp-${i}`));
     if (i < subParts.length - 1) {
       out.push(
-        <span
-          key={`${keyPrefix}-hw-${i}`}
-          style={{
-            backgroundColor: 'var(--word-highlight-bg)',
-            boxShadow: 'inset 0 -1.5px 0 0 var(--word-highlight-underline)',
-            borderRadius: '2px',
-          }}
-        >
+        <span key={`${keyPrefix}-hw-${i}`} style={WORD_HIGHLIGHT_STYLE}>
           {wrapCjkPunctRuns(highlightWord, `${keyPrefix}-hwt-${i}`)}
         </span>
       );
@@ -195,13 +358,15 @@ export function renderCodeBlockLineTokens(
     });
   }
 
+  const pStyles = getInlinePaletteStyles(palette);
+
   // Check if line has a trailing comment (# ... or // ...)
   const commentMatch = line.match(/^(.*?)(\s+(?:#|\/\/)\s*.*)$/);
   const codePart = commentMatch ? commentMatch[1] : line;
   const commentPart = commentMatch ? commentMatch[2] : '';
 
   // Tokenize tree connectors, arrows, directory names, filenames, strings/quotes, brackets, parentheses, keywords, and numbers
-  const codeTokenRegex = new RegExp(CODE_TOKEN_PATTERN.source, 'g');
+  CODE_TOKEN_REGEX_G.lastIndex = 0;
 
   const nodes: React.ReactNode[] = [];
   let remAnchor = pushAnchorCol;
@@ -209,7 +374,7 @@ export function renderCodeBlockLineTokens(
   let m: RegExpExecArray | null;
   let idx = 0;
 
-  while ((m = codeTokenRegex.exec(codePart)) !== null) {
+  while ((m = CODE_TOKEN_REGEX_G.exec(codePart)) !== null) {
     if (m.index > lastIdx) {
       const segAnchor =
         remAnchor >= lastIdx && remAnchor <= m.index ? remAnchor - lastIdx : -1;
@@ -234,63 +399,63 @@ export function renderCodeBlockLineTokens(
     if (m[1]) {
       // Tree / diagram connectors & arrows
       nodes.push(
-        <span key={k} style={{ color: palette.listMarker, opacity: 0.85 }}>
+        <span key={k} style={pStyles.treeConnector}>
           {highlightWordInPlainSegment(token, undefined, k, tokAnchor)}
         </span>
       );
     } else if (m[2]) {
       // Directory name ending with /
       nodes.push(
-        <span key={k} style={{ color: palette.heading }} className="md-synthetic-bold">
+        <span key={k} style={pStyles.heading} className="md-synthetic-bold">
           {highlightWordInPlainSegment(token, highlightWord, k, tokAnchor)}
         </span>
       );
     } else if (m[3]) {
       // File name with extension
       nodes.push(
-        <span key={k} style={{ color: palette.emphasis }}>
+        <span key={k} style={pStyles.emphasis}>
           {highlightWordInPlainSegment(token, highlightWord, k, tokAnchor)}
         </span>
       );
     } else if (m[4]) {
       // String literal or corner quote 「...」
       nodes.push(
-        <span key={k} style={{ color: palette.dialogue }}>
+        <span key={k} style={pStyles.dialogue}>
           {highlightWordInPlainSegment(token, highlightWord, k, tokAnchor)}
         </span>
       );
     } else if (m[5]) {
       // Bracket tag [...] or 【...】
       nodes.push(
-        <span key={k} style={{ color: palette.bracket }}>
+        <span key={k} style={pStyles.bracket}>
           {highlightWordInPlainSegment(token, highlightWord, k, tokAnchor)}
         </span>
       );
     } else if (m[6]) {
       // Parenthetical note (...) or （...）
       nodes.push(
-        <span key={k} style={{ color: palette.aside }}>
+        <span key={k} style={pStyles.aside}>
           {highlightWordInPlainSegment(token, highlightWord, k, tokAnchor)}
         </span>
       );
     } else if (m[7]) {
       // Language keyword
       nodes.push(
-        <span key={k} style={{ color: palette.bracket }}>
+        <span key={k} style={pStyles.bracket}>
           {highlightWordInPlainSegment(token, undefined, k, tokAnchor)}
         </span>
       );
     } else if (m[8]) {
       // Numeric literal
       nodes.push(
-        <span key={k} style={{ color: palette.number }}>
+        <span key={k} style={pStyles.number}>
           {highlightWordInPlainSegment(token, undefined, k, tokAnchor)}
         </span>
       );
     } else {
       nodes.push(highlightWordInPlainSegment(token, undefined, k, tokAnchor));
     }
-    lastIdx = codeTokenRegex.lastIndex;
+    lastIdx = CODE_TOKEN_REGEX_G.lastIndex;
   }
 
   if (lastIdx < codePart.length) {
@@ -309,12 +474,12 @@ export function renderCodeBlockLineTokens(
 
   if (commentPart) {
     // Highlight 【...】, [...], or 「...」 inside trailing comments for readability
-    const commentRegex = new RegExp(CODE_COMMENT_PATTERN.source, 'g');
+    CODE_COMMENT_REGEX_G.lastIndex = 0;
     const cNodes: React.ReactNode[] = [];
     let cLast = 0;
     let cm: RegExpExecArray | null;
     let cIdx = 0;
-    while ((cm = commentRegex.exec(commentPart)) !== null) {
+    while ((cm = CODE_COMMENT_REGEX_G.exec(commentPart)) !== null) {
       if (cm.index > cLast) {
         cNodes.push(
           highlightWordInPlainSegment(
@@ -328,12 +493,12 @@ export function renderCodeBlockLineTokens(
       cNodes.push(
         <span
           key={`${keyPrefix}-cb-${cIdx++}`}
-          style={{ color: isQuoteToken ? palette.dialogue : palette.bracket }}
+          style={isQuoteToken ? pStyles.dialogue : pStyles.bracket}
         >
           {highlightWordInPlainSegment(cm[0], highlightWord, `${keyPrefix}-cb`)}
         </span>
       );
-      cLast = commentRegex.lastIndex;
+      cLast = CODE_COMMENT_REGEX_G.lastIndex;
     }
     if (cLast < commentPart.length) {
       cNodes.push(
@@ -345,7 +510,7 @@ export function renderCodeBlockLineTokens(
       );
     }
     nodes.push(
-      <span key={`${keyPrefix}-comment`} style={{ color: palette.comment }}>
+      <span key={`${keyPrefix}-comment`} style={pStyles.comment}>
         {cNodes}
       </span>
     );
@@ -367,6 +532,7 @@ export function renderInlineTokens(
 ): React.ReactNode {
   if (!text) return null;
 
+  const pStyles = getInlinePaletteStyles(palette);
   let prefixNode: React.ReactNode = null;
   let remaining = text;
   let remAnchorOffset = pushAnchorOffset;
@@ -377,7 +543,7 @@ export function renderInlineTokens(
       const lblAnchor =
         pushAnchorOffset >= 0 && pushAnchorOffset <= lblLen ? pushAnchorOffset : -1;
       prefixNode = (
-        <span key={`${keyPrefix}-lbl`} style={{ color: palette.label }}>
+        <span key={`${keyPrefix}-lbl`} style={pStyles.label}>
           {highlightWordInPlainSegment(
             labelMatch[1],
             highlightWord,
@@ -392,6 +558,10 @@ export function renderInlineTokens(
   }
 
   const tokens = tokenizeInlineMarkdown(remaining);
+  if (tokens.length === 0 && !prefixNode) {
+    return highlightWordInPlainSegment(remaining, highlightWord, `${keyPrefix}-tail`, remAnchorOffset);
+  }
+
   const parts: React.ReactNode[] = [];
   if (prefixNode) parts.push(prefixNode);
 
@@ -431,10 +601,11 @@ export function renderInlineTokens(
         parts.push(
           <span
             key={k}
-            style={{
-              ...getStatusBadgeStyle('pending', darkMode),
-              borderRadius: '4px',
-            }}
+            style={
+              darkMode
+                ? STATUS_BADGE_BOX_STYLES.darkPending
+                : STATUS_BADGE_BOX_STYLES.lightPending
+            }
           >
             {full}
           </span>
@@ -444,10 +615,9 @@ export function renderInlineTokens(
         parts.push(
           <span
             key={k}
-            style={{
-              ...getStatusBadgeStyle('done', darkMode),
-              borderRadius: '4px',
-            }}
+            style={
+              darkMode ? STATUS_BADGE_BOX_STYLES.darkDone : STATUS_BADGE_BOX_STYLES.lightDone
+            }
           >
             {full}
           </span>
@@ -460,20 +630,16 @@ export function renderInlineTokens(
         const cleanInner = hasNestedBold ? innerCode.slice(2, -2) : innerCode;
         parts.push(
           <span key={k}>
-            <span className={delimClass} style={{ color: palette.code }}>
+            <span className={delimClass} style={pStyles.code}>
               {hasNestedBold ? '`**' : '`'}
             </span>
             <span
               className={hasNestedBold ? 'md-synthetic-bold' : undefined}
-              style={{
-                color: palette.code,
-                backgroundColor: palette.codeBg,
-                borderRadius: '4px',
-              }}
+              style={pStyles.codePill}
             >
               {highlightWordInPlainSegment(cleanInner, highlightWord, k)}
             </span>
-            <span className={delimClass} style={{ color: palette.code }}>
+            <span className={delimClass} style={pStyles.code}>
               {hasNestedBold ? '**`' : '`'}
             </span>
           </span>
@@ -484,19 +650,9 @@ export function renderInlineTokens(
         // Markdown image ![alt](url) — zero metric shift coloring
         parts.push(
           <span key={k}>
-            <span style={{ color: palette.headingMarker, opacity: 0.72 }}>![</span>
-            <span
-              style={{
-                color: palette.url,
-                textDecoration: 'underline',
-                textUnderlineOffset: '3px',
-              }}
-            >
-              {token.imageAlt || ''}
-            </span>
-            <span style={{ color: palette.aside, opacity: 0.75 }}>
-              ]({token.imageUrl || ''})
-            </span>
+            <span style={pStyles.imageOpen}>![</span>
+            <span style={pStyles.url}>{token.imageAlt || ''}</span>
+            <span style={pStyles.imageClose}>]({token.imageUrl || ''})</span>
           </span>
         );
         break;
@@ -504,14 +660,7 @@ export function renderInlineTokens(
       case 'inlineMath':
         // Inline or single-line block math $...$ / $$...$$ — zero metric shift coloring
         parts.push(
-          <span
-            key={k}
-            style={{
-              color: palette.code,
-              backgroundColor: palette.codeBg,
-              borderRadius: '4px',
-            }}
-          >
+          <span key={k} style={pStyles.codePill}>
             {highlightWordInPlainSegment(full, highlightWord, k, tokenAnchor)}
           </span>
         );
@@ -526,25 +675,22 @@ export function renderInlineTokens(
         const isStrike = token.type === 'strikethrough';
         const isHighlight = token.type === 'highlight';
         const wrapsPureCode = INNER_PURE_CODE_REGEX.test(innerText.trim());
+        const delimStyle = isStrike ? pStyles.doneTask : pStyles.emphasis;
+        const bodyStyle = isStrike
+          ? pStyles.doneTaskStrike
+          : isHighlight
+          ? wrapsPureCode
+            ? pStyles.highlightTransparent
+            : pStyles.highlightPill
+          : wrapsPureCode
+          ? pStyles.emphasisTransparent
+          : pStyles.emphasisPill;
         parts.push(
           <span key={k}>
-            <span
-              className={delimClass}
-              style={{ color: isStrike ? palette.doneTask : palette.emphasis }}
-            >
+            <span className={delimClass} style={delimStyle}>
               {delim}
             </span>
-            <span
-              className={isStrike ? undefined : 'md-synthetic-bold'}
-              style={{
-                color: isStrike ? palette.doneTask : palette.emphasis,
-                backgroundColor:
-                  isStrike || wrapsPureCode ? 'transparent' : palette.emphasisBg,
-                textDecoration: isStrike ? 'line-through' : undefined,
-                boxShadow: isHighlight ? `inset 0 -1.5px 0 0 ${palette.emphasis}` : undefined,
-                borderRadius: '4px',
-              }}
-            >
+            <span className={isStrike ? undefined : 'md-synthetic-bold'} style={bodyStyle}>
               {renderInlineTokens(
                 innerText,
                 palette,
@@ -557,10 +703,7 @@ export function renderInlineTokens(
                 darkMode
               )}
             </span>
-            <span
-              className={delimClass}
-              style={{ color: isStrike ? palette.doneTask : palette.emphasis }}
-            >
+            <span className={delimClass} style={delimStyle}>
               {delim}
             </span>
           </span>
@@ -572,10 +715,10 @@ export function renderInlineTokens(
         const innerItalic = full.slice(1, -1);
         parts.push(
           <span key={k}>
-            <span className={delimClass} style={{ color: palette.quote }}>
+            <span className={delimClass} style={pStyles.quote}>
               *
             </span>
-            <span style={{ color: palette.quote, fontStyle: 'italic' }}>
+            <span style={pStyles.quoteItalic}>
               {renderInlineTokens(
                 innerItalic,
                 palette,
@@ -588,7 +731,7 @@ export function renderInlineTokens(
                 darkMode
               )}
             </span>
-            <span className={delimClass} style={{ color: palette.quote }}>
+            <span className={delimClass} style={pStyles.quote}>
               *
             </span>
           </span>
@@ -608,27 +751,16 @@ export function renderInlineTokens(
             key={k}
             data-wikilink-target={targetText}
             title={`跳转至「${targetText}」(编辑行按 Ctrl/Cmd+Click)`}
-            style={{
-              color: 'var(--accent-primary)',
-              backgroundColor: 'var(--accent-primary-soft)',
-              borderRadius: '4px',
-            }}
+            style={WIKILINK_WRAP_STYLE}
             className="pointer-events-auto cursor-pointer"
           >
-            <span className={delimClass} style={{ color: 'var(--accent-primary)' }}>
+            <span className={delimClass} style={WIKILINK_DELIM_STYLE}>
               {openDelim}
             </span>
-            <span
-              style={{
-                color: 'var(--accent-primary)',
-                textDecoration: 'underline',
-                textDecorationColor: 'var(--accent-primary-ring)',
-                textUnderlineOffset: '3px',
-              }}
-            >
+            <span style={WIKILINK_TEXT_STYLE}>
               {highlightWordInPlainSegment(displayRaw, highlightWord, `${k}-wl`)}
             </span>
-            <span className={delimClass} style={{ color: 'var(--accent-primary)' }}>
+            <span className={delimClass} style={WIKILINK_DELIM_STYLE}>
               ]]
             </span>
           </span>
@@ -639,16 +771,10 @@ export function renderInlineTokens(
         // Markdown link [label](url) (with recursive nested inline support in label)
         parts.push(
           <span key={k}>
-            <span className={delimClass} style={{ color: palette.bracket }}>
+            <span className={delimClass} style={pStyles.bracket}>
               [
             </span>
-            <span
-              style={{
-                color: palette.url,
-                textDecoration: 'underline',
-                textUnderlineOffset: '3px',
-              }}
-            >
+            <span style={pStyles.url}>
               {renderInlineTokens(
                 token.linkLabel || '',
                 palette,
@@ -661,7 +787,7 @@ export function renderInlineTokens(
                 darkMode
               )}
             </span>
-            <span className={delimClass} style={{ color: palette.aside }}>
+            <span className={delimClass} style={pStyles.aside}>
               ]({token.linkUrl})
             </span>
           </span>
@@ -669,35 +795,28 @@ export function renderInlineTokens(
         break;
       case 'dialogue':
         parts.push(
-          <span key={k} style={{ color: palette.dialogue }}>
+          <span key={k} style={pStyles.dialogue}>
             {highlightWordInPlainSegment(full, highlightWord, k, tokenAnchor)}
           </span>
         );
         break;
       case 'bracket':
         parts.push(
-          <span key={k} style={{ color: palette.bracket }}>
+          <span key={k} style={pStyles.bracket}>
             {highlightWordInPlainSegment(full, highlightWord, k, tokenAnchor)}
           </span>
         );
         break;
       case 'aside':
         parts.push(
-          <span key={k} style={{ color: palette.aside }}>
+          <span key={k} style={pStyles.aside}>
             {highlightWordInPlainSegment(full, highlightWord, k, tokenAnchor)}
           </span>
         );
         break;
       case 'url':
         parts.push(
-          <span
-            key={k}
-            style={{
-              color: palette.url,
-              textDecoration: 'underline',
-              textUnderlineOffset: '3px',
-            }}
-          >
+          <span key={k} style={pStyles.url}>
             {full}
           </span>
         );
@@ -712,22 +831,14 @@ export function renderInlineTokens(
           parts.push(
             <React.Fragment key={k}>
               {leadingWs}
-              <span
-                data-rich-tag={tokenBody}
-                style={{
-                  color: palette.label,
-                  textDecoration: 'underline',
-                  textDecorationStyle: 'dotted',
-                  textUnderlineOffset: '3px',
-                }}
-              >
+              <span data-rich-tag={tokenBody} style={pStyles.tagDotted}>
                 {tokenBody}
               </span>
             </React.Fragment>
           );
         } else {
           parts.push(
-            <span key={k} style={{ color: palette.label }}>
+            <span key={k} style={pStyles.label}>
               {full}
             </span>
           );
@@ -736,7 +847,7 @@ export function renderInlineTokens(
       }
       case 'number':
         parts.push(
-          <span key={k} style={{ color: palette.number }}>
+          <span key={k} style={pStyles.number}>
             {full}
           </span>
         );
@@ -784,8 +895,82 @@ const ASCII_EM_WIDTH_TABLE = (() => {
 })();
 
 const PIPE_EM_WIDTH = ASCII_EM_WIDTH_TABLE[124];
-const TABLE_BLOCK_META_CACHE_MAX = 256;
-const tableBlockMetaCache = new Map<string, TableLineMeta[]>();
+const TABLE_BLOCK_META_CACHE_MAX = 1024;
+
+interface TableBlockCacheEntry {
+  budget: number;
+  style: TableVisualStyleId;
+  lines: string[];
+  rows: TableLineMeta[];
+}
+
+const tableBlockMetaCache = new Map<number, TableBlockCacheEntry>();
+
+export function clearTableBlockMetaCache(): void {
+  tableBlockMetaCache.clear();
+}
+
+export function getTableBlockMetaCacheSize(): number {
+  return tableBlockMetaCache.size;
+}
+
+function hashTableBlockFingerprint(
+  lines: string[],
+  startIdx: number,
+  endIdx: number,
+  safeLineEmBudget: number,
+  tableVisualStyle: TableVisualStyleId
+): number {
+  // Dual 32-bit FNV-1a combined into a 53-bit safe integer key (zero string concat)
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  const rowCount = endIdx - startIdx + 1;
+  const budgetInt = Math.round(safeLineEmBudget * 100);
+  const styleCode =
+    tableVisualStyle === 'minimal' ? 1 : tableVisualStyle === 'striped' ? 2 : 3;
+
+  h1 = Math.imul(h1 ^ budgetInt, 0x01000193);
+  h1 = Math.imul(h1 ^ styleCode, 0x01000193);
+  h1 = Math.imul(h1 ^ rowCount, 0x01000193);
+  h2 = Math.imul(h2 ^ rowCount, 0x85ebca6b);
+  h2 = Math.imul(h2 ^ budgetInt, 0xc2b2ae35);
+
+  for (let r = startIdx; r <= endIdx; r++) {
+    const s = lines[r];
+    const len = s.length;
+    h1 = Math.imul(h1 ^ len, 0x01000193);
+    h2 = Math.imul(h2 ^ (len + 31), 0x85ebca6b);
+    for (let i = 0; i < len; i++) {
+      const c = s.charCodeAt(i);
+      h1 = Math.imul(h1 ^ c, 0x01000193);
+      h2 = Math.imul(h2 ^ (c + i), 0x01000193);
+    }
+  }
+
+  return ((h1 >>> 0) & 0x1fffff) * 0x100000000 + (h2 >>> 0);
+}
+
+function isMarkdownTableLineFast(line: string, firstNonWs: number): boolean {
+  let lastNonWs = line.length - 1;
+  while (lastNonWs > firstNonWs) {
+    const c = line.charCodeAt(lastNonWs);
+    if (
+      c === 32 ||
+      c === 9 ||
+      c === 13 ||
+      c === 12 ||
+      c === 11 ||
+      c === 0xa0 ||
+      c === 0x3000 ||
+      c === 0xfeff
+    ) {
+      lastNonWs--;
+    } else {
+      break;
+    }
+  }
+  return line.charCodeAt(lastNonWs) === 124 && lastNonWs - firstNonWs + 1 >= 3;
+}
 
 /**
  * Computes accurate visual width in `em` units for proportional & CJK fonts.
@@ -831,7 +1016,220 @@ const EDITOR_LINE_CALLBACKS: EditorLineRenderCallbacks = {
   highlightPlain: highlightWordInPlainSegment,
 };
 
-interface EditorLineProps {
+const LINE_VISUAL_CACHE_MAX = 1024;
+const LINE_VISUAL_CACHE_MAX_LEN = 2048;
+const editorLineVisualCacheByPalette = new WeakMap<
+  SemanticPalette,
+  Map<string, React.ReactNode>
+>();
+
+export function clearEditorLineVisualCache(palette?: SemanticPalette): void {
+  if (palette) {
+    editorLineVisualCacheByPalette.delete(palette);
+  }
+}
+
+interface EditorLineStrutProps {
+  line: string;
+  codeLineRole: 'start' | 'inner' | 'end' | null;
+  lineWrapStyle?: React.CSSProperties;
+}
+
+const MemoizedEditorLineStrut = React.memo(
+  function EditorLineStrut({ line, codeLineRole, lineWrapStyle }: EditorLineStrutProps) {
+    return (
+      <span
+        aria-hidden="true"
+        data-line-strut="true"
+        style={lineWrapStyle}
+        className={`invisible pointer-events-none select-none absolute inset-x-0 top-0 block m-0 p-0 z-0 ${
+          codeLineRole ? 'editor-code-indent-sync' : ''
+        }`}
+      >
+        {renderLineStrutContent(line)}
+      </span>
+    );
+  },
+  (prev, next) =>
+    prev.line === next.line &&
+    Boolean(prev.codeLineRole) === Boolean(next.codeLineRole) &&
+    prev.lineWrapStyle?.paddingLeft === next.lineWrapStyle?.paddingLeft &&
+    prev.lineWrapStyle?.textIndent === next.lineWrapStyle?.textIndent
+);
+
+interface EditorLineVisualLayerProps {
+  line: string;
+  isLineActive: boolean;
+  liveMarkdown: boolean;
+  dimmed: boolean;
+  palette: SemanticPalette;
+  highlightWord?: string;
+  darkMode: boolean;
+  codeLineRole: 'start' | 'inner' | 'end' | null;
+  currentFenceLang: string;
+  quoteLineRole: 'single' | 'start' | 'middle' | 'end' | null;
+  quoteBlockStyle: QuoteBlockStyleId;
+  calloutMeta: CalloutLineMeta | null;
+  tableMeta: TableLineMeta | null;
+  pushAnchorCol: number;
+  sentenceFocusStart: number;
+  sentenceFocusEnd: number;
+  lineWrapStyle?: React.CSSProperties;
+}
+
+const MemoizedEditorLineVisual = React.memo(
+  function EditorLineVisualLayer({
+    line,
+    isLineActive,
+    liveMarkdown,
+    dimmed,
+    palette,
+    highlightWord,
+    darkMode,
+    codeLineRole,
+    currentFenceLang,
+    quoteLineRole,
+    quoteBlockStyle,
+    calloutMeta,
+    tableMeta,
+    pushAnchorCol,
+    sentenceFocusStart,
+    sentenceFocusEnd,
+    lineWrapStyle,
+  }: EditorLineVisualLayerProps) {
+    const effectiveAnchorCol = pushAnchorCol === 0 ? -1 : pushAnchorCol;
+    const hasSentenceFocus =
+      !dimmed &&
+      !codeLineRole &&
+      !tableMeta &&
+      sentenceFocusStart >= 0 &&
+      sentenceFocusEnd > sentenceFocusStart &&
+      (sentenceFocusStart > 0 || sentenceFocusEnd < line.length);
+
+    const canUseVisualCache =
+      pushAnchorCol === -1 &&
+      !hasSentenceFocus &&
+      line.length <= LINE_VISUAL_CACHE_MAX_LEN;
+
+    let visualNode: React.ReactNode;
+    if (canUseVisualCache) {
+      let paletteCache = editorLineVisualCacheByPalette.get(palette);
+      if (!paletteCache) {
+        paletteCache = new Map<string, React.ReactNode>();
+        editorLineVisualCacheByPalette.set(palette, paletteCache);
+      }
+      const cacheKey = `${isLineActive ? 1 : 0}|${liveMarkdown ? 1 : 0}|${
+        darkMode ? 1 : 0
+      }|${codeLineRole || ''}|${currentFenceLang}|${quoteLineRole || ''}|${quoteBlockStyle}|${
+        calloutMeta ? `${calloutMeta.type}:${calloutMeta.isHeader ? 1 : 0}` : ''
+      }|${tableMeta ? tableMeta.metaKey : ''}|${highlightWord || ''}\0${line}`;
+
+      const cached = paletteCache.get(cacheKey);
+      if (cached !== undefined) {
+        visualNode = cached;
+      } else {
+        visualNode = renderEditorLineVisual({
+          line,
+          keyPrefix: 'ln',
+          isLineActive,
+          liveMarkdown,
+          palette,
+          highlightWord,
+          codeLineRole,
+          codeFenceLang: currentFenceLang,
+          quoteLineRole,
+          quoteBlockStyle,
+          calloutMeta,
+          darkMode,
+          tableMeta,
+          effectiveAnchorCol: -1,
+          callbacks: EDITOR_LINE_CALLBACKS,
+        });
+        if (paletteCache.size >= LINE_VISUAL_CACHE_MAX) {
+          const oldestKey = paletteCache.keys().next().value;
+          if (oldestKey !== undefined) paletteCache.delete(oldestKey);
+        }
+        paletteCache.set(cacheKey, visualNode);
+      }
+    } else {
+      visualNode = renderEditorLineVisual({
+        line,
+        keyPrefix: 'ln',
+        isLineActive,
+        liveMarkdown,
+        palette,
+        highlightWord,
+        codeLineRole,
+        codeFenceLang: currentFenceLang,
+        quoteLineRole,
+        quoteBlockStyle,
+        calloutMeta,
+        darkMode,
+        tableMeta,
+        effectiveAnchorCol,
+        callbacks: EDITOR_LINE_CALLBACKS,
+      });
+
+      if (pushAnchorCol === 0 && line.length > 0) {
+        visualNode = (
+          <>
+            <span
+              key="ln-push-anchor-0"
+              data-push-anchor="true"
+              className="inline pointer-events-none select-none"
+            />
+            <span key="ln-push-tail-0" data-push-tail="true" className="inline">
+              {visualNode}
+            </span>
+          </>
+        );
+      }
+
+      if (hasSentenceFocus) {
+        visualNode = applySentenceFocusToNode(
+          visualNode,
+          sentenceFocusStart,
+          sentenceFocusEnd,
+          'ln'
+        );
+      }
+    }
+
+    return (
+      <span
+        data-line-visual="true"
+        style={lineWrapStyle}
+        className={`pointer-events-none select-none relative block m-0 p-0 z-10 ${
+          codeLineRole ? 'editor-code-indent-sync' : ''
+        }`}
+      >
+        {visualNode}
+      </span>
+    );
+  },
+  (prev, next) =>
+    prev.line === next.line &&
+    prev.isLineActive === next.isLineActive &&
+    prev.liveMarkdown === next.liveMarkdown &&
+    prev.dimmed === next.dimmed &&
+    prev.palette === next.palette &&
+    prev.highlightWord === next.highlightWord &&
+    prev.darkMode === next.darkMode &&
+    prev.codeLineRole === next.codeLineRole &&
+    prev.currentFenceLang === next.currentFenceLang &&
+    prev.quoteLineRole === next.quoteLineRole &&
+    prev.quoteBlockStyle === next.quoteBlockStyle &&
+    (prev.calloutMeta?.type || '') === (next.calloutMeta?.type || '') &&
+    Boolean(prev.calloutMeta?.isHeader) === Boolean(next.calloutMeta?.isHeader) &&
+    (prev.tableMeta?.metaKey || '') === (next.tableMeta?.metaKey || '') &&
+    prev.pushAnchorCol === next.pushAnchorCol &&
+    prev.sentenceFocusStart === next.sentenceFocusStart &&
+    prev.sentenceFocusEnd === next.sentenceFocusEnd &&
+    prev.lineWrapStyle?.paddingLeft === next.lineWrapStyle?.paddingLeft &&
+    prev.lineWrapStyle?.textIndent === next.lineWrapStyle?.textIndent
+);
+
+export interface EditorLineProps {
   line: string;
   lineIdx: number;
   isLineActive: boolean;
@@ -861,7 +1259,7 @@ interface EditorLineProps {
   sentenceFocusEnd?: number;
 }
 
-const MemoizedEditorLine = React.memo(
+export const MemoizedEditorLine = React.memo(
   function EditorLineItem({
     line,
     lineIdx,
@@ -891,62 +1289,7 @@ const MemoizedEditorLine = React.memo(
     sentenceFocusStart = -1,
     sentenceFocusEnd = -1,
   }: EditorLineProps) {
-    const key = `L${lineIdx}`;
     const dimClass = dimmed ? 'md-focus-line md-focus-dimmed' : 'md-focus-line';
-    const effectiveAnchorCol = pushAnchorCol === 0 ? -1 : pushAnchorCol;
-
-    let visualNode: React.ReactNode = renderEditorLineVisual({
-      line,
-      keyPrefix: key,
-      isLineActive,
-      liveMarkdown,
-      palette,
-      highlightWord,
-      codeLineRole,
-      codeFenceLang: currentFenceLang,
-      quoteLineRole,
-      quoteBlockStyle,
-      calloutMeta,
-      darkMode,
-      tableMeta,
-      effectiveAnchorCol,
-      callbacks: EDITOR_LINE_CALLBACKS,
-    });
-
-    if (pushAnchorCol === 0 && line.length > 0) {
-      visualNode = (
-        <>
-          <span
-            key={`${key}-push-anchor-0`}
-            data-push-anchor="true"
-            className="inline pointer-events-none select-none"
-          />
-          <span
-            key={`${key}-push-tail-0`}
-            data-push-tail="true"
-            className="inline"
-          >
-            {visualNode}
-          </span>
-        </>
-      );
-    }
-
-    if (
-      !dimmed &&
-      !codeLineRole &&
-      !tableMeta &&
-      sentenceFocusStart >= 0 &&
-      sentenceFocusEnd > sentenceFocusStart &&
-      (sentenceFocusStart > 0 || sentenceFocusEnd < line.length)
-    ) {
-      visualNode = applySentenceFocusToNode(
-        visualNode,
-        sentenceFocusStart,
-        sentenceFocusEnd,
-        key
-      );
-    }
 
     const borderColor = darkMode
       ? 'rgba(255, 255, 255, 0.065)'
@@ -967,11 +1310,11 @@ const MemoizedEditorLine = React.memo(
 
     const hasQuoteSpace = quoteLineRole ? /^\s*>\s/.test(line) : false;
     const quoteHangEm = quoteLineRole
-      ? Number((quoteIndentCols * 0.55 + (hasQuoteSpace ? 0.96 : 0.62)).toFixed(2))
+      ? Math.round((quoteIndentCols * 0.55 + (hasQuoteSpace ? 0.96 : 0.62)) * 100) / 100
       : 0;
     const codeIndentEm =
       codeLineRole && codeBlockIndent > 0
-        ? Number((codeBlockIndent * 0.9).toFixed(2))
+        ? Math.round(codeBlockIndent * 0.9 * 100) / 100
         : 0;
     const lineWrapStyle: React.CSSProperties | undefined =
       quoteHangEm > 0
@@ -1001,16 +1344,11 @@ const MemoizedEditorLine = React.memo(
         }`}
       >
         {/* 1:1 Invisible Raw Text Strut: Untransformed sibling so caret/selection/hit-test stay 0.00px locked during motion! */}
-        <span
-          aria-hidden="true"
-          data-line-strut="true"
-          style={lineWrapStyle}
-          className={`invisible pointer-events-none select-none absolute inset-x-0 top-0 block m-0 p-0 z-0 ${
-            codeLineRole ? 'editor-code-indent-sync' : ''
-          }`}
-        >
-          {wrapCjkPunctRuns(`${line}\u200B`, `${key}-strut`)}
-        </span>
+        <MemoizedEditorLineStrut
+          line={line}
+          codeLineRole={codeLineRole}
+          lineWrapStyle={lineWrapStyle}
+        />
 
         {/* Unified Line Motion Layer: keeps block/line backdrops, heading controls, and rendered text in 100% GPU lockstep */}
         <div data-line-motion="true" className="relative h-full m-0 p-0">
@@ -1098,16 +1436,26 @@ const MemoizedEditorLine = React.memo(
             </span>
           )}
 
-          {/* Live Markdown Rendered Overlay: Placed relative in normal flow so row height matches visual content! */}
-          <span
-            data-line-visual="true"
-            style={lineWrapStyle}
-            className={`pointer-events-none select-none relative block m-0 p-0 z-10 ${
-              codeLineRole ? 'editor-code-indent-sync' : ''
-            }`}
-          >
-            {visualNode}
-          </span>
+          {/* Live Markdown Rendered Overlay: Decoupled inner memo component independent of lineIdx */}
+          <MemoizedEditorLineVisual
+            line={line}
+            isLineActive={isLineActive}
+            liveMarkdown={liveMarkdown}
+            dimmed={dimmed}
+            palette={palette}
+            highlightWord={highlightWord}
+            darkMode={darkMode}
+            codeLineRole={codeLineRole}
+            currentFenceLang={currentFenceLang}
+            quoteLineRole={quoteLineRole}
+            quoteBlockStyle={quoteBlockStyle}
+            calloutMeta={calloutMeta}
+            tableMeta={tableMeta}
+            pushAnchorCol={pushAnchorCol}
+            sentenceFocusStart={sentenceFocusStart}
+            sentenceFocusEnd={sentenceFocusEnd}
+            lineWrapStyle={lineWrapStyle}
+          />
         </div>
       </div>
     );
@@ -1156,6 +1504,105 @@ export interface DocumentBlockMeta {
   headingSections: Map<number, HeadingSectionRange>;
 }
 
+const HEADING_SECTION_SINGLE_PASS_RE = /^\s*(#{1,6})\s+(.+)$/;
+
+function isSingleWsCharCode(c: number): boolean {
+  return (
+    c === 32 ||
+    c === 9 ||
+    c === 13 ||
+    c === 12 ||
+    c === 11 ||
+    c === 0xa0 ||
+    c === 0x3000 ||
+    c === 0xfeff
+  );
+}
+
+/**
+ * Checks whether a line can participate in any block-level structure tracked by
+ * `DocumentBlockMeta` (code fence, markdown table, blockquote/callout, heading, task list).
+ */
+export function isBlockStructuralLine(line: string): boolean {
+  const firstNonWs = findFirstNonWsIndex(line);
+  if (firstNonWs >= line.length) return false;
+  const c = line.charCodeAt(firstNonWs);
+  return (
+    c === 96 || // ` (code fence)
+    c === 124 || // | (table)
+    c === 62 || // > (blockquote / callout)
+    c === 35 || // # (heading)
+    c === 45 || // - (task list)
+    c === 42 || // * (task list)
+    c === 43 // + (task list)
+  );
+}
+
+export interface DocumentBlockMetaIncrementalContext {
+  lines: string[];
+  expTableAlign: boolean;
+  zenWidth: boolean;
+  fontSize: number;
+  tableVisualStyle: TableVisualStyleId;
+  meta: DocumentBlockMeta;
+}
+
+/**
+ * Incremental wrapper around `computeDocumentBlockMeta`: when line count and
+ * table/layout settings are unchanged and none of the modified lines involve
+ * block-level syntax (fence, table, quote/callout, heading, task list), returns
+ * the previous `DocumentBlockMeta` reference directly without a full rescan.
+ */
+export function computeDocumentBlockMetaIncremental(
+  prev: DocumentBlockMetaIncrementalContext | null,
+  lines: string[],
+  expTableAlign = false,
+  zenWidth = true,
+  fontSize = 19,
+  tableVisualStyle: TableVisualStyleId = 'minimal'
+): DocumentBlockMeta {
+  if (
+    prev &&
+    prev.lines.length === lines.length &&
+    prev.expTableAlign === expTableAlign &&
+    prev.zenWidth === zenWidth &&
+    prev.fontSize === fontSize &&
+    prev.tableVisualStyle === tableVisualStyle
+  ) {
+    const prevLines = prev.lines;
+    const prevMeta = prev.meta;
+    let canReuse = true;
+    for (let i = 0; i < lines.length; i++) {
+      const oldLine = prevLines[i];
+      const newLine = lines[i];
+      if (oldLine !== newLine) {
+        if (
+          prevMeta.isFenceLineFlags[i] ||
+          prevMeta.tableMetaMap.has(i) ||
+          prevMeta.calloutMap.has(i) ||
+          prevMeta.headingSections.has(i) ||
+          isBlockStructuralLine(oldLine) ||
+          isBlockStructuralLine(newLine)
+        ) {
+          canReuse = false;
+          break;
+        }
+      }
+    }
+    if (canReuse) {
+      return prevMeta;
+    }
+  }
+
+  return computeDocumentBlockMeta(
+    lines,
+    expTableAlign,
+    zenWidth,
+    fontSize,
+    tableVisualStyle
+  );
+}
+
 export function computeDocumentBlockMeta(
   lines: string[],
   expTableAlign = false,
@@ -1163,30 +1610,223 @@ export function computeDocumentBlockMeta(
   fontSize = 19,
   tableVisualStyle: TableVisualStyleId = 'minimal'
 ): DocumentBlockMeta {
-  const isFenceLineFlags = new Array<boolean>(lines.length).fill(false);
-  const inCodeFlags = new Array<boolean>(lines.length).fill(false);
+  const lineCount = lines.length;
+  const isFenceLineFlags = new Array<boolean>(lineCount).fill(false);
+  const inCodeFlags = new Array<boolean>(lineCount).fill(false);
   let hasAnyTaskLine = false;
   const codeBlockMetaMap = new Map<
     number,
     { role: 'start' | 'inner' | 'end'; lang: string; lineCount: number; startLine: number }
   >();
+  const tableMetaMap = new Map<number, TableLineMeta>();
+  const calloutMap = new Map<number, CalloutLineMeta>();
+  const headingSections = new Map<number, HeadingSectionRange>();
+
+  // Safe single-line width budget in `em` so aligned table columns wrap cleanly inside their column box
+  const safeLineEmBudget = zenWidth
+    ? Math.max(30, Math.round((760 / Math.max(12, fontSize)) * 100) / 100)
+    : Math.max(44, Math.round((1040 / Math.max(12, fontSize)) * 100) / 100);
+
+  const flushTableBlock = (startIdx: number, endIdx: number) => {
+    const rowCount = endIdx - startIdx + 1;
+    const fingerprint = hashTableBlockFingerprint(
+      lines,
+      startIdx,
+      endIdx,
+      safeLineEmBudget,
+      tableVisualStyle
+    );
+
+    const cachedEntry = tableBlockMetaCache.get(fingerprint);
+    if (
+      cachedEntry &&
+      cachedEntry.budget === safeLineEmBudget &&
+      cachedEntry.style === tableVisualStyle &&
+      cachedEntry.lines.length === rowCount
+    ) {
+      let exactMatch = true;
+      for (let offset = 0; offset < rowCount; offset++) {
+        if (cachedEntry.lines[offset] !== lines[startIdx + offset]) {
+          exactMatch = false;
+          break;
+        }
+      }
+      if (exactMatch) {
+        const cachedRows = cachedEntry.rows;
+        for (let offset = 0; offset < rowCount; offset++) {
+          tableMetaMap.set(startIdx + offset, cachedRows[offset]);
+        }
+        return;
+      }
+    }
+
+    const rowMetaList: { isSep: boolean; rawLineEm: number }[] = new Array(rowCount);
+    const blockLinesCopy: string[] = new Array(rowCount);
+    let maxCols = 0;
+    let colAlignments: TableColumnAlign[] = [];
+    const colTargetEm: number[] = [];
+
+    for (let r = startIdx; r <= endIdx; r++) {
+      const offset = r - startIdx;
+      const lineStr = lines[r];
+      blockLinesCopy[offset] = lineStr;
+      const { leadingIndent, trailingSpace, rawCells } = parseRawMarkdownTableRow(lineStr);
+      const cellCount = rawCells.length;
+      const trimmedCells: string[] = new Array(cellCount);
+      for (let c = 0; c < cellCount; c++) {
+        trimmedCells[c] = rawCells[c].trim();
+      }
+      const isSep = isMarkdownTableSeparatorCells(trimmedCells);
+      if (isSep && colAlignments.length === 0) {
+        colAlignments = trimmedCells.map(parseTableAlignmentCell);
+      }
+      if (cellCount > maxCols) {
+        maxCols = cellCount;
+        while (colTargetEm.length < maxCols) {
+          colTargetEm.push(3.6);
+        }
+      }
+
+      let rawLineEm: number;
+      if (isSep || cellCount === 0) {
+        rawLineEm = measureVisibleEmWidth(lineStr, false);
+      } else {
+        let cellsEm = 0;
+        for (let cIdx = 0; cIdx < cellCount; cIdx++) {
+          const cellEm = measureVisibleEmWidth(rawCells[cIdx], false);
+          cellsEm += cellEm;
+          const target = Math.round((cellEm * 1.04 + 1.15) * 100) / 100;
+          if (target > colTargetEm[cIdx]) {
+            colTargetEm[cIdx] = target;
+          }
+        }
+        const prefixEm =
+          leadingIndent.length > 0 ? measureVisibleEmWidth(leadingIndent, false) : 0;
+        const suffixEm =
+          trailingSpace.length > 0 ? measureVisibleEmWidth(trailingSpace, false) : 0;
+        rawLineEm = prefixEm + (cellCount + 1) * PIPE_EM_WIDTH + cellsEm + suffixEm;
+      }
+      rowMetaList[offset] = { isSep, rawLineEm };
+    }
+
+    while (colAlignments.length < maxCols) {
+      colAlignments.push('left');
+    }
+
+    const pipesEm = (maxCols + 1) * 0.55;
+    const availableColsBudget = Math.max(maxCols * 4.5, safeLineEmBudget - pipesEm);
+    let totalColsEm = 0;
+    for (let c = 0; c < maxCols; c++) {
+      totalColsEm += colTargetEm[c];
+    }
+
+    if (totalColsEm > availableColsBudget && maxCols > 0) {
+      const minLockThreshold = Math.min(10.5, availableColsBudget / maxCols);
+      let lockedSum = 0;
+      let flexSum = 0;
+      for (let c = 0; c < maxCols; c++) {
+        if (colTargetEm[c] <= minLockThreshold) {
+          lockedSum += colTargetEm[c];
+        } else {
+          flexSum += colTargetEm[c];
+        }
+      }
+      const remainingForFlex = Math.max(4.5, availableColsBudget - lockedSum);
+      if (flexSum > 0) {
+        for (let c = 0; c < maxCols; c++) {
+          if (colTargetEm[c] > minLockThreshold) {
+            const scaled = Math.max(
+              minLockThreshold,
+              (colTargetEm[c] / flexSum) * remainingForFlex
+            );
+            colTargetEm[c] = Math.round(scaled * 100) / 100;
+          }
+        }
+      }
+    }
+
+    const widthsSig = colTargetEm.map((w) => w.toFixed(2)).join(',');
+    const alignsSig = colAlignments.join(',');
+    let bodyRowCounter = 0;
+    const blockRowsMeta: TableLineMeta[] = new Array(rowCount);
+
+    for (let r = startIdx; r <= endIdx; r++) {
+      const offset = r - startIdx;
+      const rObj = rowMetaList[offset];
+      const isHeader = offset === 0 && endIdx > startIdx;
+      const isLastRow = r === endIdx;
+      const isWrappedRow = rObj.rawLineEm > safeLineEmBudget + 0.8;
+      const rowIndexInTable = !isHeader && !rObj.isSep ? bodyRowCounter++ : 0;
+
+      const rowMeta: TableLineMeta = {
+        isHeader,
+        isSeparator: rObj.isSep,
+        isLastRow,
+        rowIndexInTable,
+        isWrappedRow,
+        colTargetEm,
+        colAlignments,
+        tableVisualStyle,
+        metaKey: `${isHeader ? 'H' : rObj.isSep ? 'S' : `B${rowIndexInTable}`}:${
+          isLastRow ? 'L' : 'M'
+        }:${tableVisualStyle}:${widthsSig}:${alignsSig}`,
+      };
+      blockRowsMeta[offset] = rowMeta;
+      tableMetaMap.set(r, rowMeta);
+    }
+
+    if (tableBlockMetaCache.size >= TABLE_BLOCK_META_CACHE_MAX) {
+      const oldestKey = tableBlockMetaCache.keys().next().value;
+      if (oldestKey !== undefined) {
+        tableBlockMetaCache.delete(oldestKey);
+      }
+    }
+    tableBlockMetaCache.set(fingerprint, {
+      budget: safeLineEmBudget,
+      style: tableVisualStyle,
+      lines: blockLinesCopy,
+      rows: blockRowsMeta,
+    });
+  };
 
   let scanCode = false;
   let currentBlockStart = -1;
   let currentBlockLang = '';
+  let tableStartIdx = -1;
+  let activeCallout: { type: CalloutType; title: string } | null = null;
+  const headingStack: HeadingSectionRange[] = [];
+  const lastLineIdx = Math.max(0, lineCount - 1);
 
-  for (let i = 0; i < lines.length; i++) {
+  // Single-pass scan for code fences, task lines, tables, callouts, and heading sections
+  for (let i = 0; i < lineCount; i++) {
     const lineStr = lines[i];
+    const firstNonWs = findFirstNonWsIndex(lineStr);
+    const firstChar = firstNonWs < lineStr.length ? lineStr.charCodeAt(firstNonWs) : -1;
+
+    // 1. Task list detection (preserves original behavior across all lines)
     if (
       !hasAnyTaskLine &&
+      (firstChar === 45 || firstChar === 42 || firstChar === 43) &&
       lineStr.includes('[') &&
       TASK_LIST_LINE_REGEX.test(lineStr)
     ) {
       hasAnyTaskLine = true;
     }
-    if (lineStr.includes('```')) {
-      const fenceM = lineStr.match(CODE_FENCE_LINE_REGEX);
+
+    // 2. Code fence detection
+    if (
+      firstChar === 96 &&
+      firstNonWs + 2 < lineStr.length &&
+      lineStr.charCodeAt(firstNonWs + 1) === 96 &&
+      lineStr.charCodeAt(firstNonWs + 2) === 96
+    ) {
+      const fenceM = CODE_FENCE_LINE_REGEX.exec(lineStr);
       if (fenceM) {
+        if (tableStartIdx !== -1) {
+          flushTableBlock(tableStartIdx, i - 1);
+          tableStartIdx = -1;
+        }
+        activeCallout = null;
         isFenceLineFlags[i] = true;
         if (!scanCode) {
           scanCode = true;
@@ -1221,21 +1861,95 @@ export function computeDocumentBlockMeta(
         continue;
       }
     }
+
     if (scanCode) {
       inCodeFlags[i] = true;
+      continue;
     }
+
+    // 3. Markdown table block tracking (only when expTableAlign is enabled)
+    if (expTableAlign) {
+      if (firstChar === 124 && isMarkdownTableLineFast(lineStr, firstNonWs)) {
+        if (tableStartIdx === -1) {
+          tableStartIdx = i;
+        }
+      } else if (tableStartIdx !== -1) {
+        flushTableBlock(tableStartIdx, i - 1);
+        tableStartIdx = -1;
+      }
+    }
+
+    // 4. Callout state machine (first-char `>`)
+    if (firstChar === 62) {
+      const bodyStart =
+        firstNonWs + 1 < lineStr.length && isSingleWsCharCode(lineStr.charCodeAt(firstNonWs + 1))
+          ? firstNonWs + 2
+          : firstNonWs + 1;
+      const body = lineStr.slice(bodyStart);
+      if (!activeCallout) {
+        if (body.includes('[!')) {
+          const parsed = parseCalloutHeaderText(body);
+          if (parsed) {
+            activeCallout = parsed;
+            calloutMap.set(i, {
+              type: parsed.type,
+              isHeader: true,
+              title: parsed.title,
+            });
+          }
+        }
+      } else {
+        calloutMap.set(i, {
+          type: activeCallout.type,
+          isHeader: false,
+          title: activeCallout.title,
+        });
+      }
+    } else {
+      activeCallout = null;
+    }
+
+    // 5. Heading section range calculation (first-char `#`, O(H) monotonic stack)
+    if (firstChar === 35) {
+      const hm = HEADING_SECTION_SINGLE_PASS_RE.exec(lineStr);
+      if (hm) {
+        const level = hm[1].length;
+        while (
+          headingStack.length > 0 &&
+          headingStack[headingStack.length - 1].level >= level
+        ) {
+          const prev = headingStack.pop()!;
+          const endLineIdx = i - 1;
+          prev.endLineIdx = endLineIdx;
+          prev.hiddenCount = Math.max(0, endLineIdx - prev.lineIdx);
+        }
+        const entry: HeadingSectionRange = {
+          lineIdx: i,
+          level,
+          endLineIdx: lastLineIdx,
+          hiddenCount: Math.max(0, lastLineIdx - i),
+        };
+        headingSections.set(i, entry);
+        headingStack.push(entry);
+      }
+    }
+  }
+
+  // Flush trailing table block at end of document
+  if (tableStartIdx !== -1) {
+    flushTableBlock(tableStartIdx, lineCount - 1);
   }
 
   // Handle unclosed fenced code block at end of document
   if (scanCode && currentBlockStart !== -1) {
-    const innerCount = Math.max(0, lines.length - 1 - currentBlockStart);
+    const innerCount = Math.max(0, lineCount - 1 - currentBlockStart);
     codeBlockMetaMap.set(currentBlockStart, {
       role: 'start',
       lang: currentBlockLang,
       lineCount: innerCount,
       startLine: currentBlockStart,
     });
-    for (let k = currentBlockStart + 1; k < lines.length; k++) {
+    for (let k = currentBlockStart + 1; k < lineCount; k++) {
       codeBlockMetaMap.set(k, {
         role: 'inner',
         lang: currentBlockLang,
@@ -1244,171 +1958,6 @@ export function computeDocumentBlockMeta(
       });
     }
   }
-
-  // Safe single-line width budget in `em` so aligned table columns wrap cleanly inside their column box
-  const safeLineEmBudget = zenWidth
-    ? Math.max(30, Number((760 / Math.max(12, fontSize)).toFixed(2)))
-    : Math.max(44, Number((1040 / Math.max(12, fontSize)).toFixed(2)));
-
-  // Pre-compute table block metadata when expTableAlign is active
-  const tableMetaMap = new Map<number, TableLineMeta>();
-  if (expTableAlign) {
-    let idx = 0;
-    while (idx < lines.length) {
-      if (
-        !isFenceLineFlags[idx] &&
-        !inCodeFlags[idx] &&
-        lines[idx].includes('|') &&
-        isMarkdownTableLine(lines[idx])
-      ) {
-        const startIdx = idx;
-        while (
-          idx < lines.length &&
-          !isFenceLineFlags[idx] &&
-          !inCodeFlags[idx] &&
-          lines[idx].includes('|') &&
-          isMarkdownTableLine(lines[idx])
-        ) {
-          idx++;
-        }
-        const endIdx = idx - 1;
-        let blockCacheKey = `${safeLineEmBudget}\0${tableVisualStyle}`;
-        for (let r = startIdx; r <= endIdx; r++) {
-          blockCacheKey += '\n' + lines[r];
-        }
-
-        const cachedBlockRows = tableBlockMetaCache.get(blockCacheKey);
-        if (cachedBlockRows) {
-          // Refresh LRU order
-          tableBlockMetaCache.delete(blockCacheKey);
-          tableBlockMetaCache.set(blockCacheKey, cachedBlockRows);
-          for (let offset = 0; offset < cachedBlockRows.length; offset++) {
-            tableMetaMap.set(startIdx + offset, cachedBlockRows[offset]);
-          }
-          continue;
-        }
-
-        const rowMetaList: { isSep: boolean; rawLineEm: number }[] = [];
-        let maxCols = 0;
-        let colAlignments: TableColumnAlign[] = [];
-        const colTargetEm: number[] = [];
-
-        for (let r = startIdx; r <= endIdx; r++) {
-          const lineStr = lines[r];
-          const { leadingIndent, trailingSpace, rawCells } = parseRawMarkdownTableRow(lineStr);
-          const trimmedCells = rawCells.map((c) => c.trim());
-          const isSep = isMarkdownTableSeparatorCells(trimmedCells);
-          if (isSep && colAlignments.length === 0) {
-            colAlignments = trimmedCells.map(parseTableAlignmentCell);
-          }
-          if (rawCells.length > maxCols) {
-            maxCols = rawCells.length;
-            while (colTargetEm.length < maxCols) {
-              colTargetEm.push(3.6);
-            }
-          }
-
-          let rawLineEm: number;
-          if (isSep || rawCells.length === 0) {
-            rawLineEm = measureVisibleEmWidth(lineStr, false);
-          } else {
-            let cellsEm = 0;
-            for (let cIdx = 0; cIdx < rawCells.length; cIdx++) {
-              const cellEm = measureVisibleEmWidth(rawCells[cIdx], false);
-              cellsEm += cellEm;
-              const target = Number((cellEm * 1.04 + 1.15).toFixed(2));
-              if (target > colTargetEm[cIdx]) {
-                colTargetEm[cIdx] = target;
-              }
-            }
-            const prefixEm =
-              leadingIndent.length > 0 ? measureVisibleEmWidth(leadingIndent, false) : 0;
-            const suffixEm =
-              trailingSpace.length > 0 ? measureVisibleEmWidth(trailingSpace, false) : 0;
-            rawLineEm = prefixEm + (rawCells.length + 1) * PIPE_EM_WIDTH + cellsEm + suffixEm;
-          }
-          rowMetaList.push({ isSep, rawLineEm });
-        }
-
-        while (colAlignments.length < maxCols) {
-          colAlignments.push('left');
-        }
-
-        const pipesEm = (maxCols + 1) * 0.55;
-        const availableColsBudget = Math.max(maxCols * 4.5, safeLineEmBudget - pipesEm);
-        const totalColsEm = colTargetEm.reduce((acc, w) => acc + w, 0);
-
-        if (totalColsEm > availableColsBudget && maxCols > 0) {
-          const minLockThreshold = Math.min(10.5, availableColsBudget / maxCols);
-          let lockedSum = 0;
-          let flexSum = 0;
-          for (let c = 0; c < maxCols; c++) {
-            if (colTargetEm[c] <= minLockThreshold) {
-              lockedSum += colTargetEm[c];
-            } else {
-              flexSum += colTargetEm[c];
-            }
-          }
-          const remainingForFlex = Math.max(4.5, availableColsBudget - lockedSum);
-          if (flexSum > 0) {
-            for (let c = 0; c < maxCols; c++) {
-              if (colTargetEm[c] > minLockThreshold) {
-                colTargetEm[c] = Number(
-                  Math.max(
-                    minLockThreshold,
-                    (colTargetEm[c] / flexSum) * remainingForFlex
-                  ).toFixed(2)
-                );
-              }
-            }
-          }
-        }
-
-        const widthsSig = colTargetEm.map((w) => w.toFixed(2)).join(',');
-        const alignsSig = colAlignments.join(',');
-        let bodyRowCounter = 0;
-        const blockRowsMeta: TableLineMeta[] = new Array(rowMetaList.length);
-
-        for (let r = startIdx; r <= endIdx; r++) {
-          const offset = r - startIdx;
-          const rObj = rowMetaList[offset];
-          const isHeader = offset === 0 && endIdx > startIdx;
-          const isLastRow = r === endIdx;
-          const isWrappedRow = rObj.rawLineEm > safeLineEmBudget + 0.8;
-          const rowIndexInTable = !isHeader && !rObj.isSep ? bodyRowCounter++ : 0;
-
-          const rowMeta: TableLineMeta = {
-            isHeader,
-            isSeparator: rObj.isSep,
-            isLastRow,
-            rowIndexInTable,
-            isWrappedRow,
-            colTargetEm,
-            colAlignments,
-            tableVisualStyle,
-            metaKey: `${isHeader ? 'H' : rObj.isSep ? 'S' : `B${rowIndexInTable}`}:${
-              isLastRow ? 'L' : 'M'
-            }:${tableVisualStyle}:${widthsSig}:${alignsSig}`,
-          };
-          blockRowsMeta[offset] = rowMeta;
-          tableMetaMap.set(r, rowMeta);
-        }
-
-        if (tableBlockMetaCache.size >= TABLE_BLOCK_META_CACHE_MAX) {
-          const oldestKey = tableBlockMetaCache.keys().next().value;
-          if (oldestKey !== undefined) {
-            tableBlockMetaCache.delete(oldestKey);
-          }
-        }
-        tableBlockMetaCache.set(blockCacheKey, blockRowsMeta);
-      } else {
-        idx++;
-      }
-    }
-  }
-
-  const calloutMap = computeCalloutMap(lines, isFenceLineFlags, inCodeFlags);
-  const headingSections = computeHeadingSections(lines, isFenceLineFlags, inCodeFlags);
 
   return {
     isFenceLineFlags,

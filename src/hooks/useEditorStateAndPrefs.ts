@@ -55,7 +55,10 @@ import {
   DEFAULT_FOCUS_PRISM_MINUTES,
   normalizeFocusPrismMinutes,
 } from '../utils/focusPrismHelpers';
-import { computeDocumentBlockMeta } from '../utils/markdownRenderer';
+import {
+  computeDocumentBlockMetaIncremental,
+  type DocumentBlockMetaIncrementalContext,
+} from '../utils/markdownRenderer';
 import type {
   EditorSettingsPrefs,
   SettingsPrefGroup,
@@ -1229,14 +1232,26 @@ export function useEditorStateAndPrefs() {
   }, []);
 
   // Memoized Code Block & Table Column Width Metadata (Only recomputes when text or table settings change, never on cursor move!)
+  // Reuses previous DocumentBlockMeta when line count is unchanged and no modified line touches block syntax.
+  const prevDocBlockMetaCtxRef = useRef<DocumentBlockMetaIncrementalContext | null>(null);
   const docBlockMeta = useMemo(() => {
-    return computeDocumentBlockMeta(
+    const nextMeta = computeDocumentBlockMetaIncremental(
+      prevDocBlockMetaCtxRef.current,
       docLineIndex.lines,
       expTableAlign,
       zenWidth,
       fontSize,
       tableVisualStyle
     );
+    prevDocBlockMetaCtxRef.current = {
+      lines: docLineIndex.lines,
+      expTableAlign,
+      zenWidth,
+      fontSize,
+      tableVisualStyle,
+      meta: nextMeta,
+    };
+    return nextMeta;
   }, [docLineIndex.lines, expTableAlign, zenWidth, fontSize, tableVisualStyle]);
   const docBlockMetaRef = useRef(docBlockMeta);
   docBlockMetaRef.current = docBlockMeta;

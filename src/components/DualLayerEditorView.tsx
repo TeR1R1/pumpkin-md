@@ -1,4 +1,12 @@
-import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react';
+import React, {
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useCallback,
+  useMemo,
+  useDeferredValue,
+} from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { X, Sparkles } from 'lucide-react';
 
@@ -1256,8 +1264,8 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
         headingSections: docBlockMeta.headingSections,
         headingCollapseHintMode,
         onToggleHeadingCollapse: toggleHeadingCollapse,
-        onTagClick: (tag) => setActiveTagFilter(tag),
-        onImageClick: (img) => setLightboxImage(img),
+        onTagClick: setActiveTagFilter,
+        onImageClick: setLightboxImage,
         onWikilinkClick: handleOpenWikilink,
       }
     );
@@ -1443,8 +1451,8 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
           );
 });
 
-const SPLIT_SIDEBAR_VIRTUAL_THRESHOLD = 260;
-const SPLIT_SIDEBAR_VIRTUAL_OVERSCAN = 55;
+export const SPLIT_SIDEBAR_VIRTUAL_THRESHOLD = 100;
+export const SPLIT_SIDEBAR_VIRTUAL_OVERSCAN = 24;
 
 export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
   slice,
@@ -1518,6 +1526,14 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
     [isLivePreview, hasRefDoc, docBlockMeta, refLines]
   );
 
+  const deferredRefLines = useDeferredValue(refLines);
+  const deferredRefBlockMeta = useDeferredValue(refBlockMeta);
+  const deferredRefDocContent = useDeferredValue(refDocContent);
+
+  const effectiveRefLines = isLivePreview ? deferredRefLines : refLines;
+  const effectiveRefBlockMeta = isLivePreview ? deferredRefBlockMeta : refBlockMeta;
+  const effectiveRefDocContent = isLivePreview ? deferredRefDocContent : refDocContent;
+
   const asideRef = useRef<HTMLElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const scrollRafRef = useRef<number | null>(null);
@@ -1525,7 +1541,7 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
   const [isResizing, setIsResizing] = useState<boolean>(false);
   const [viewportRange, setViewportRange] = useState<{ start: number; end: number }>({
     start: 0,
-    end: 200,
+    end: SPLIT_SIDEBAR_VIRTUAL_THRESHOLD,
   });
 
   const bindSplitScrollRef = useCallback(
@@ -1567,14 +1583,14 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
 
   const syncViewportRange = useCallback(
     (forceReset = false) => {
-      const totalLines = refLines.length;
+      const totalLines = effectiveRefLines.length;
       if (totalLines === 0) return;
 
       if (totalLines <= SPLIT_SIDEBAR_VIRTUAL_THRESHOLD) {
         setViewportRange((prev) =>
           prev.start === 0 && prev.end >= totalLines - 1
             ? prev
-            : { start: 0, end: Math.max(200, totalLines - 1) }
+            : { start: 0, end: Math.max(SPLIT_SIDEBAR_VIRTUAL_THRESHOLD, totalLines - 1) }
         );
         return;
       }
@@ -1601,10 +1617,10 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
       setViewportRange((prev) => {
         if (
           !forceReset &&
-          visStart >= prev.start + 16 &&
-          visEnd <= prev.end - 16 &&
-          Math.abs(prev.start - nextStart) < 28 &&
-          Math.abs(prev.end - nextEnd) < 28
+          visStart >= prev.start + 8 &&
+          visEnd <= prev.end - 8 &&
+          Math.abs(prev.start - nextStart) < 16 &&
+          Math.abs(prev.end - nextEnd) < 16
         ) {
           return prev;
         }
@@ -1614,7 +1630,7 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
         return { start: nextStart, end: nextEnd };
       });
     },
-    [refLines.length, estimatedLineHeightPx]
+    [effectiveRefLines.length, estimatedLineHeightPx]
   );
 
   const handleSidebarScroll = useCallback(() => {
@@ -1707,10 +1723,10 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
   }, [expSplitView, splitResetKey, syncViewportRange]);
 
   const renderedRefContent = useMemo(() => {
-    if (!expSplitView || refDocContent === undefined) {
+    if (!expSplitView || effectiveRefDocContent === undefined) {
       return null;
     }
-    const totalLines = refLines.length;
+    const totalLines = effectiveRefLines.length;
     const isVirtualized = totalLines > SPLIT_SIDEBAR_VIRTUAL_THRESHOLD;
     let vStart = isVirtualized
       ? Math.max(0, Math.min(totalLines - 1, viewportRange.start))
@@ -1719,8 +1735,8 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
       ? Math.max(vStart, Math.min(totalLines - 1, viewportRange.end))
       : totalLines - 1;
 
-    if ((isLivePreview || liveMarkdown) && isVirtualized && refBlockMeta) {
-      const startCodeMeta = refBlockMeta.codeBlockMetaMap.get(vStart);
+    if ((isLivePreview || liveMarkdown) && isVirtualized && effectiveRefBlockMeta) {
+      const startCodeMeta = effectiveRefBlockMeta.codeBlockMetaMap.get(vStart);
       if (startCodeMeta && startCodeMeta.startLine < vStart) {
         vStart = startCodeMeta.startLine;
       }
@@ -1733,16 +1749,16 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
 
     if (isLivePreview) {
       return renderRichLiveMarkdown(
-        refDocContent,
+        effectiveRefDocContent,
         activePalette,
         darkMode,
         handleToggleDocTaskLine,
         true,
-        (lineNum) => handleLineJumpInner(lineNum),
+        handleLineJumpInner,
         tableVisualStyle,
         codeBlockStyle,
         quoteBlockStyle,
-        refLines,
+        effectiveRefLines,
         vStart,
         vEnd,
         topSpacerPx,
@@ -1750,11 +1766,11 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
         {
           docPath: refDocPath,
           collapsedHeadingLines: currentCollapsedHeadingSet,
-          headingSections: refBlockMeta?.headingSections,
+          headingSections: effectiveRefBlockMeta?.headingSections,
           headingCollapseHintMode,
           onToggleHeadingCollapse: toggleHeadingCollapse,
-          onTagClick: (tag) => setActiveTagFilter(tag),
-          onImageClick: (img) => setLightboxImage(img),
+          onTagClick: setActiveTagFilter,
+          onImageClick: setLightboxImage,
           onWikilinkClick: handleOpenWikilink,
         }
       );
@@ -1762,7 +1778,7 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
 
     return liveMarkdown
       ? renderRichLiveMarkdown(
-          refDocContent,
+          effectiveRefDocContent,
           activePalette,
           darkMode,
           undefined,
@@ -1771,19 +1787,19 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
           tableVisualStyle,
           codeBlockStyle,
           quoteBlockStyle,
-          refLines,
+          effectiveRefLines,
           vStart,
           vEnd,
           topSpacerPx,
           bottomSpacerPx,
           {
             docPath: refDocPath,
-            onImageClick: (img) => setLightboxImage(img),
+            onImageClick: setLightboxImage,
             onWikilinkClick: handleOpenWikilink,
           }
         )
       : renderSemanticHighlightedDocument(
-          refDocContent,
+          effectiveRefDocContent,
           activePalette,
           -1,
           -1,
@@ -1797,8 +1813,8 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
           tableVisualStyle,
           codeBlockStyle,
           quoteBlockStyle,
-          refLines,
-          refBlockMeta,
+          effectiveRefLines,
+          effectiveRefBlockMeta,
           vStart,
           vEnd,
           topSpacerPx,
@@ -1807,10 +1823,10 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
   }, [
     expSplitView,
     isLivePreview,
-    refDocContent,
+    effectiveRefDocContent,
     refDocPath,
-    refLines,
-    refBlockMeta,
+    effectiveRefLines,
+    effectiveRefBlockMeta,
     liveMarkdown,
     activePalette,
     darkMode,
@@ -1824,6 +1840,7 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
     handleToggleDocTaskLine,
     handleLineJumpInner,
     currentCollapsedHeadingSet,
+    headingCollapseHintMode,
     toggleHeadingCollapse,
     setActiveTagFilter,
     setLightboxImage,
