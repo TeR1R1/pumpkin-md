@@ -127,69 +127,11 @@ export function computeCalloutMap(
   return map;
 }
 
-export interface HeadingSectionRange {
-  lineIdx: number;
-  level: number;
-  endLineIdx: number;
-  hiddenCount: number;
-}
-
-const HEADING_SECTION_LINE_RE = /^\s*(#{1,6})\s+(.+)$/;
-
-export function computeHeadingSections(
-  lines: string[],
-  isFenceLineFlags?: boolean[],
-  inCodeFlags?: boolean[]
-): Map<number, HeadingSectionRange> {
-  const sectionMap = new Map<number, HeadingSectionRange>();
-  const lastLineIdx = Math.max(0, lines.length - 1);
-  const stack: HeadingSectionRange[] = [];
-
-  for (let i = 0; i < lines.length; i++) {
-    if (isFenceLineFlags?.[i] || inCodeFlags?.[i]) continue;
-    const line = lines[i];
-    if (!line.includes('#')) continue;
-    const m = HEADING_SECTION_LINE_RE.exec(line);
-    if (!m) continue;
-
-    const level = m[1].length;
-    while (stack.length > 0 && stack[stack.length - 1].level >= level) {
-      const prev = stack.pop()!;
-      const endLineIdx = i - 1;
-      prev.endLineIdx = endLineIdx;
-      prev.hiddenCount = Math.max(0, endLineIdx - prev.lineIdx);
-    }
-
-    const entry: HeadingSectionRange = {
-      lineIdx: i,
-      level,
-      endLineIdx: lastLineIdx,
-      hiddenCount: Math.max(0, lastLineIdx - i),
-    };
-    sectionMap.set(i, entry);
-    stack.push(entry);
-  }
-
-  return sectionMap;
-}
-
-export function computeHiddenLineSet(
-  sectionMap: Map<number, HeadingSectionRange>,
-  collapsedHeadingLines: Set<number>
-): Set<number> {
-  const hidden = new Set<number>();
-  if (collapsedHeadingLines.size === 0 || sectionMap.size === 0) return hidden;
-
-  collapsedHeadingLines.forEach((headingLineIdx) => {
-    const sec = sectionMap.get(headingLineIdx);
-    if (!sec || sec.hiddenCount <= 0) return;
-    for (let i = sec.lineIdx + 1; i <= sec.endLineIdx; i++) {
-      hidden.add(i);
-    }
-  });
-
-  return hidden;
-}
+export {
+  type HeadingSectionRange,
+  computeHeadingSections,
+  computeHiddenLineSet,
+} from './headingFoldHelpers';
 
 export interface TagOccurrence {
   line: number;

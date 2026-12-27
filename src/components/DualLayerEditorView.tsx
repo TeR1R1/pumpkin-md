@@ -498,26 +498,29 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     syncViewportLineRange,
   ]);
 
+  const prevLineCountRef = useRef<{ path: string; count: number }>({ path: '', count: 0 });
+  const prevCollapsedSigRef = useRef<string>('');
+
   // Synchronously measure Caret after React commits updated <pre> DOM, animate line-wrap height changes when syntax unfolds/collapses, and run smooth text movement transition
   useLayoutEffect(() => {
     if (isExitingView) return;
     const preEl = highlightPreRef.current;
+    const docPath = currentDoc?.path || '';
+    const curLineCount = docLineIndex.lines.length;
+    const prevLineCount = prevLineCountRef.current;
+    prevLineCountRef.current = { path: docPath, count: curLineCount };
+    const collapsedSig =
+      currentCollapsedHeadingSet.size > 0
+        ? Array.from(currentCollapsedHeadingSet).sort((a, b) => a - b).join(',')
+        : '';
+    const didCollapseChange = prevCollapsedSigRef.current !== collapsedSig;
+    prevCollapsedSigRef.current = collapsedSig;
+
     const curFocusStartIdx = Math.max(0, Math.min(cursorLine, selectionRange.startLine) - 1);
     const curFocusEndIdx = Math.max(0, Math.max(cursorLine, selectionRange.endLine) - 1);
     const prevFocus = prevFocusRangeRef.current;
     prevFocusRangeRef.current = { startIdx: curFocusStartIdx, endIdx: curFocusEndIdx };
 
-    // 1. Measure caret synchronously on untransformed [data-line-strut="true"] before any push or wrap animation begins
-    if (pendingTypingCaretSyncRef.current && textareaRef.current) {
-      pendingTypingCaretSyncRef.current = false;
-      updateCursorAndSelectionMetrics(textareaRef.current, true, true);
-    }
-
-    // 2. Line-level targeted measurement & FLIP compositor wrap/unwrap height transition
-    // Only snap-measure candidate affected lines (prevFocus, curFocus, and lastPushActionRef lines) via O(1) getLineDomElement,
-    // separating batch DOM writes from batch offsetHeight reads so we never trigger whole-tree style invalidation.
-    const docPath = currentDoc?.path || '';
-    const layoutKey = `${wordWrap ? 1 : 0}|${fontSize}|${lineHeight}|${zenWidth}|${fontClass}|${exactLineHeightPx}`;
     const recentAction = lastPushActionRef.current;
     const isRecentAction = Boolean(recentAction && performance.now() - recentAction.timestamp < 180);
     const isVerticalPushFrame = Boolean(
@@ -525,11 +528,111 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
         recentAction &&
         (recentAction.type === 'vertical-lines' || recentAction.type === 'swap-lines')
     );
+    const didLineCountShift =
+      prevLineCount.path === docPath && prevLineCount.count !== curLineCount;
+
+    // 0. Pre-layout morph guard: set data-push-no-morph BEFORE any getBoundingClientRect/offsetHeight read!
+    // Otherwise Blink runs a synchronous Style Recalc on line-index-shifted DOM nodes (React key="L${lineIdx}")
+    // and starts unwanted .md-syntax-token / .md-heading-hash / .md-quote-token transitions before Step 3!
+    const noMorphDivs: HTMLElement[] = [];
+    const noMorphSet = new Set<HTMLElement>();
+    const markNoMorph = (div: HTMLElement | null) => {
+      if (!div || noMorphSet.has(div)) return;
+      noMorphSet.add(div);
+      div.setAttribute('data-push-no-morph', 'true');
+      noMorphDivs.push(div);
+    };
+
+    if (preEl && (isVerticalPushFrame || didLineCountShift || didCollapseChange)) {
+      const visibleMaxIdx = Math.min(
+        Math.max(0, curLineCount - 1),
+        Math.max(viewportLineRangeRef.current.end + 8, curFocusEndIdx + 60)
+      );
+      if (isVerticalPushFrame && recentAction?.type === 'vertical-lines') {
+        // Every line at or below action.lineIdx shifted its React index key; suppress syntax morph on all of them
+        // (including a pushed active line when pressing Enter at col 0), while keeping the stationary line above
+        // (e.g. action.lineIdx - 1 where Enter was pressed at end-of-line) free to animate its syntax collapse!
+        const shiftStart = Math.max(0, recentAction.lineIdx);
+        const shiftEnd = Math.min(Math.max(0, curLineCount - 1), Math.max(shiftStart + 60, visibleMaxIdx));
+        for (let idx = shiftStart; idx <= shiftEnd; idx++) {
+          markNoMorph(getLineDomElement(preEl, idx));
+        }
+        if (expTypewriterScroll) {
+          const aboveStart = Math.max(0, recentAction.lineIdx - 55);
+          for (let idx = aboveStart; idx < recentAction.lineIdx; idx++) {
+            const isStationaryLostFocus =
+              idx >= prevFocus.startIdx &&
+              idx <= prevFocus.endIdx &&
+              (idx < curFocusStartIdx || idx > curFocusEndIdx);
+            if (!isStationaryLostFocus) {
+              markNoMorph(getLineDomElement(preEl, idx));
+            }
+          }
+        }
+      } else if (isVerticalPushFrame && recentAction?.type === 'swap-lines') {
+        const blockStart = recentAction.lineIdx;
+        const blockEnd = recentAction.endLineIdx ?? recentAction.lineIdx;
+        const direction = recentAction.direction === 'up' ? 'up' : 'down';
+        const neighborIdx = direction === 'up' ? blockEnd + 1 : blockStart - 1;
+        for (let idx = blockStart; idx <= blockEnd; idx++) {
+          markNoMorph(getLineDomElement(preEl, idx));
+        }
+        if (neighborIdx >= 0) {
+          markNoMorph(getLineDomElement(preEl, neighborIdx));
+        }
+      } else if (didLineCountShift || didCollapseChange) {
+        const shiftStart = didCollapseChange
+          ? Math.max(0, viewportLineRangeRef.current.start)
+          : Math.max(0, Math.min(curFocusStartIdx, prevFocus.startIdx));
+        for (let idx = shiftStart; idx <= visibleMaxIdx; idx++) {
+          const isStationaryLostFocus =
+            !didCollapseChange &&
+            idx >= prevFocus.startIdx &&
+            idx <= prevFocus.endIdx &&
+            idx < curFocusStartIdx;
+          if (!isStationaryLostFocus) {
+            markNoMorph(getLineDomElement(preEl, idx));
+          }
+        }
+      }
+    }
+
+    const scheduleNoMorphCleanup = () => {
+      if (noMorphDivs.length === 0) return undefined;
+      let raf2 = 0;
+      const raf1 = requestAnimationFrame(() => {
+        raf2 = requestAnimationFrame(() => {
+          noMorphDivs.forEach((d) => d.removeAttribute('data-push-no-morph'));
+        });
+      });
+
+      return () => {
+        cancelAnimationFrame(raf1);
+        cancelAnimationFrame(raf2);
+        noMorphDivs.forEach((d) => d.removeAttribute('data-push-no-morph'));
+      };
+    };
+
+    // 1. Measure caret synchronously on untransformed [data-line-strut="true"] before any push or wrap animation begins
+    if (pendingTypingCaretSyncRef.current && textareaRef.current) {
+      pendingTypingCaretSyncRef.current = false;
+      updateCursorAndSelectionMetrics(textareaRef.current, true, true);
+    } else if (didCollapseChange && editorScrollRef.current) {
+      syncViewportLineRange(editorScrollRef.current);
+      if (textareaRef.current && editorFocused) {
+        updateCursorAndSelectionMetrics(textareaRef.current, false, false);
+      }
+    }
+
+    // 2. Line-level targeted measurement & FLIP compositor wrap/unwrap height transition
+    // Only snap-measure candidate affected lines (prevFocus, curFocus, and lastPushActionRef lines) via O(1) getLineDomElement,
+    // separating batch DOM writes from batch offsetHeight reads so we never trigger whole-tree style invalidation.
+    const layoutKey = `${wordWrap ? 1 : 0}|${fontSize}|${lineHeight}|${zenWidth}|${fontClass}|${exactLineHeightPx}|${collapsedSig}`;
 
     if (preEl && wordWrap && typeof Element.prototype.animate === 'function') {
       const prevRecord = prevLineHeightsRef.current;
       const isSameBaseline = prevRecord.path === docPath && prevRecord.layoutKey === layoutKey;
-      if (!isSameBaseline || isVerticalPushFrame) {
+      if (!isSameBaseline || isVerticalPushFrame || didLineCountShift || didCollapseChange) {
         prevLineHeightsRef.current = {
           path: docPath,
           layoutKey,
@@ -736,31 +839,28 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
 
     // 3. Execute universal text movement animation when enabled (respecting reducedMotion)
     const action = lastPushActionRef.current;
-    if (!action) return;
+    if (!action) return scheduleNoMorphCleanup();
     lastPushActionRef.current = null;
-    if (reducedMotion || !expPushAnim || performance.now() - action.timestamp > 180) return;
-    if (!preEl || typeof Element.prototype.animate !== 'function') return;
-
-    // Gate by sub-scenario toggle
-    if ((action.type === 'vertical-lines' || action.type === 'swap-lines') && !pushAnimVertical) return;
-    if (action.type === 'tab-lines' && !pushAnimIndent) return;
-    if (action.type === 'inline') {
-      if (action.subKind === 'typing' && !pushAnimTyping) return;
-      if ((action.subKind === 'delete' || action.subKind === 'space') && !pushAnimDelete) return;
+    if (reducedMotion || !expPushAnim || performance.now() - action.timestamp > 180) {
+      return scheduleNoMorphCleanup();
+    }
+    if (!preEl || typeof Element.prototype.animate !== 'function') {
+      return scheduleNoMorphCleanup();
     }
 
-    // Only suppress competing CSS transitions on lines that actually shift vertically
-    // AND are not participating in the current focus transition (preserving smooth focus dimming & syntax morph on old/new cursor lines).
-    const isFocusTransitionLine = (idx: number) =>
-      (idx >= curFocusStartIdx && idx <= curFocusEndIdx) ||
-      (idx >= prevFocus.startIdx && idx <= prevFocus.endIdx);
-    const noMorphDivs: HTMLElement[] = [];
-    const markShiftedNoMorph = (div: HTMLElement, idx: number) => {
-      if (!isFocusTransitionLine(idx)) {
-        div.setAttribute('data-push-no-morph', 'true');
-        noMorphDivs.push(div);
+    // Gate by sub-scenario toggle
+    if ((action.type === 'vertical-lines' || action.type === 'swap-lines') && !pushAnimVertical) {
+      return scheduleNoMorphCleanup();
+    }
+    if (action.type === 'tab-lines' && !pushAnimIndent) {
+      return scheduleNoMorphCleanup();
+    }
+    if (action.type === 'inline') {
+      if (action.subKind === 'typing' && !pushAnimTyping) return scheduleNoMorphCleanup();
+      if ((action.subKind === 'delete' || action.subKind === 'space') && !pushAnimDelete) {
+        return scheduleNoMorphCleanup();
       }
-    };
+    }
 
     const dur = Math.max(85, Math.min(260, Math.round(145 * animDurationScale)));
     const easing = pushAnimBounce
@@ -788,7 +888,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
         : magY;
 
       // Read phase: O(1) per-line lookup via getLineDomElement, skipping table cells
-      const verticalTargets: { div: HTMLElement; idx: number; motionLayer: HTMLElement }[] = [];
+      const verticalTargets: { div: HTMLElement; motionLayer: HTMLElement }[] = [];
       for (let idx = rangeStart; idx <= rangeEnd; idx++) {
         const div = getLineDomElement(preEl, idx);
         if (!div || div.querySelector('.md-table-cell-align')) continue;
@@ -798,14 +898,13 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
           div.querySelector<HTMLElement>('[data-line-motion="true"]') ||
           div.querySelector<HTMLElement>('[data-line-visual="true"]');
         if (motionLayer) {
-          verticalTargets.push({ div, idx, motionLayer });
+          verticalTargets.push({ div, motionLayer });
         }
       }
 
-      // Write phase: suppress morph on shifted lines and start compositor translateY WAAPI
+      // Write phase: start compositor translateY WAAPI (shifted lines already protected by Step 0 data-push-no-morph)
       for (let i = 0; i < verticalTargets.length; i++) {
-        const { div, idx, motionLayer } = verticalTargets[i];
-        markShiftedNoMorph(div, idx);
+        const { motionLayer } = verticalTargets[i];
         motionLayer.getAnimations?.().forEach((a) => a.cancel());
         motionLayer.animate(
           [
@@ -845,7 +944,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
       const neighborIdx = direction === 'up' ? blockEnd + 1 : blockStart - 1;
 
       // Read phase: collect swap targets via O(1) getLineDomElement
-      const swapTargets: { div: HTMLElement; idx: number; motionLayer: HTMLElement; startY: number }[] = [];
+      const swapTargets: { div: HTMLElement; motionLayer: HTMLElement; startY: number }[] = [];
       const collectSwapLine = (idx: number, startY: number) => {
         if (idx < 0) return;
         const div = getLineDomElement(preEl, idx);
@@ -854,7 +953,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
           div.querySelector<HTMLElement>('[data-line-motion="true"]') ||
           div.querySelector<HTMLElement>('[data-line-visual="true"]');
         if (motionLayer) {
-          swapTargets.push({ div, idx, motionLayer, startY });
+          swapTargets.push({ div, motionLayer, startY });
         }
       };
 
@@ -865,8 +964,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
 
       // Write phase
       for (let i = 0; i < swapTargets.length; i++) {
-        const { div, idx, motionLayer, startY } = swapTargets[i];
-        markShiftedNoMorph(div, idx);
+        const { motionLayer, startY } = swapTargets[i];
         motionLayer.getAnimations?.().forEach((a) => a.cancel());
         motionLayer.animate(
           [
@@ -928,23 +1026,12 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
       );
     }
 
-    if (noMorphDivs.length > 0) {
-      let raf2 = 0;
-      const raf1 = requestAnimationFrame(() => {
-        raf2 = requestAnimationFrame(() => {
-          noMorphDivs.forEach((d) => d.removeAttribute('data-push-no-morph'));
-        });
-      });
-
-      return () => {
-        cancelAnimationFrame(raf1);
-        cancelAnimationFrame(raf2);
-        noMorphDivs.forEach((d) => d.removeAttribute('data-push-no-morph'));
-      };
-    }
+    return scheduleNoMorphCleanup();
   }, [
     currentDoc?.content,
     currentDoc?.path,
+    docLineIndex.lines.length,
+    currentCollapsedHeadingSet,
     cursorLine,
     selectionRange.startLine,
     selectionRange.endLine,
@@ -969,9 +1056,11 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     fontSize,
     textareaRef,
     highlightPreRef,
+    editorScrollRef,
     lastPushActionRef,
     pendingTypingCaretSyncRef,
     getLineDomElement,
+    syncViewportLineRange,
     updateCursorAndSelectionMetrics,
   ]);
 
