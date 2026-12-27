@@ -1,9 +1,11 @@
 import type express from 'express';
 import fs from 'fs/promises';
 import path from 'path';
+import vm from 'node:vm';
 import type { ServerConfig } from '../config';
 import { PathSecurityError, type FileNode, type FsUtils } from '../fsUtils';
 import type { MirrorReconciler } from '../mirrorReconciler';
+import { validateSearchRegex } from '../searchRegexSafety';
 import type { SseHub } from '../sseHub';
 
 export interface FsRoutesDeps {
@@ -338,6 +340,36 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
   });
 
   const MAX_SEARCH_FILE_BYTES = 2 * 1024 * 1024; // 2MB
+  const MAX_REGEX_FILE_MS = 100;
+  const MAX_SEARCH_DURATION_MS = 2000;
+  const REGEX_FILE_MATCH_SCRIPT = new vm.Script(`
+    (() => {
+      const re = new RegExp(patternSource, flags);
+      const hits = [];
+      let fileTruncated = false;
+      let totalLimitHit = false;
+      let m;
+      while ((m = re.exec(content)) !== null) {
+        if (m[0].length === 0) {
+          re.lastIndex += 1;
+          if (re.lastIndex > content.length) break;
+          continue;
+        }
+        hits.push({ index: m.index, text: m[0] });
+        if (hits.length >= maxPerFileMatches) {
+          if (re.exec(content) !== null) {
+            fileTruncated = true;
+          }
+          break;
+        }
+        if (hits.length >= remainingTotalMatches) {
+          totalLimitHit = true;
+          break;
+        }
+      }
+      return { hits, fileTruncated, totalLimitHit };
+    })();
+  `);
   const BINARY_EXTENSIONS = new Set([
     '.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.ico', '.svg',
     '.pdf', '.zip', '.tar', '.gz', '.7z', '.rar',
@@ -347,6 +379,21 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
   ]);
 
   app.get('/api/fs/search', async (req, res) => {
+    const searchStartedAt = Date.now();
+    let clientAborted = false;
+    req.on('close', () => {
+      if (req.aborted || (!res.writableEnded && (res.destroyed || req.socket?.destroyed))) {
+        clientAborted = true;
+      }
+    });
+    res.on('close', () => {
+      if (!res.writableEnded) {
+        clientAborted = true;
+      }
+    });
+    const isClientAborted = () => clientAborted || req.aborted || res.destroyed;
+    const isBudgetExceeded = () => Date.now() - searchStartedAt >= MAX_SEARCH_DURATION_MS;
+
     try {
       const rawQuery = typeof req.query.q === 'string' ? req.query.q : '';
       if (!rawQuery.trim()) {
@@ -372,6 +419,17 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
         ? Math.max(1, Math.min(50, Math.floor(parsedPerFile)))
         : 20;
 
+      if (useRegex) {
+        const safety = validateSearchRegex(rawQuery);
+        if (!safety.safe) {
+          res.status(400).json({
+            error: safety.error,
+            code: safety.code,
+          });
+          return;
+        }
+      }
+
       const flags = caseSensitive ? 'g' : 'gi';
       const patternSource = useRegex
         ? rawQuery
@@ -390,8 +448,11 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
       }
 
       await reconcileHomeDirectoryWithMirror();
+      if (isClientAborted()) return;
 
       const homeChildren = await scanDirectory(HOME_DIR_PATH, `/${HOME_DIR_NAME}`, false);
+      if (isClientAborted()) return;
+
       const rootNodes: FileNode[] = [
         {
           name: HOME_DIR_NAME,
@@ -406,6 +467,7 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
 
       if (!IS_PROD) {
         const rootEntries = await scanDirectory(ACTIVE_WORKSPACE_ROOT, '', true);
+        if (isClientAborted()) return;
         for (const node of rootEntries) {
           if (node.name !== HOME_DIR_NAME) {
             rootNodes.push(node);
@@ -445,9 +507,30 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
         matches: ServerSearchMatch[];
       }
 
+      interface RawRegexHit {
+        index: number;
+        text: string;
+      }
+
+      interface RegexVmResult {
+        hits: RawRegexHit[];
+        fileTruncated: boolean;
+        totalLimitHit: boolean;
+      }
+
       const groups: ServerSearchGroup[] = [];
       let totalMatches = 0;
       let truncated = false;
+
+      const regexVmContext = useRegex
+        ? vm.createContext({
+            patternSource,
+            flags,
+            content: '',
+            maxPerFileMatches,
+            remainingTotalMatches: maxTotalMatches,
+          })
+        : null;
 
       const buildSnippet = (
         lineText: string,
@@ -478,13 +561,68 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
         };
       };
 
+      const appendHitAsMatch = (
+        content: string,
+        matchOffset: number,
+        matchText: string,
+        cursor: { lineNum: number; lineStartOffset: number },
+        fileMatches: ServerSearchMatch[]
+      ) => {
+        while (cursor.lineStartOffset < matchOffset) {
+          const nextNl = content.indexOf('\n', cursor.lineStartOffset);
+          if (nextNl !== -1 && nextNl < matchOffset) {
+            cursor.lineNum += 1;
+            cursor.lineStartOffset = nextNl + 1;
+          } else {
+            break;
+          }
+        }
+
+        const lineEndIdx = content.indexOf('\n', cursor.lineStartOffset);
+        const rawLine =
+          lineEndIdx === -1
+            ? content.slice(cursor.lineStartOffset)
+            : content.slice(cursor.lineStartOffset, lineEndIdx);
+        const cleanLine = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
+        const colIdx = Math.max(0, matchOffset - cursor.lineStartOffset);
+        const firstLineMatchLen = matchText.includes('\n')
+          ? matchText.indexOf('\n')
+          : matchText.length;
+        const { snippet, matchStartInSnippet, matchLengthInSnippet } = buildSnippet(
+          cleanLine,
+          colIdx,
+          firstLineMatchLen
+        );
+
+        fileMatches.push({
+          line: cursor.lineNum,
+          column: colIdx + 1,
+          offset: matchOffset,
+          length: matchText.length,
+          snippet,
+          matchStartInSnippet,
+          matchLengthInSnippet,
+        });
+        totalMatches += 1;
+      };
+
       for (let fIdx = 0; fIdx < candidateFiles.length; fIdx++) {
+        if (isClientAborted()) return;
         if (totalMatches >= maxTotalMatches) {
+          truncated = true;
+          break;
+        }
+        if (isBudgetExceeded()) {
           truncated = true;
           break;
         }
         if (fIdx > 0 && fIdx % 12 === 0) {
           await new Promise<void>((resolve) => setImmediate(resolve));
+          if (isClientAborted()) return;
+          if (isBudgetExceeded()) {
+            truncated = true;
+            break;
+          }
         }
 
         const fileNode = candidateFiles[fIdx];
@@ -539,66 +677,75 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
           }
         }
 
-        searchRegex.lastIndex = 0;
-        const fileMatches: ServerSearchMatch[] = [];
-        let lineNum = 1;
-        let lineStartOffset = 0;
-        let m: RegExpExecArray | null;
+        if (isClientAborted()) return;
+        if (isBudgetExceeded()) {
+          truncated = true;
+          break;
+        }
 
-        while ((m = searchRegex.exec(content)) !== null) {
-          if (m[0].length === 0) {
-            searchRegex.lastIndex += 1;
-            if (searchRegex.lastIndex > content.length) break;
-            continue;
+        const fileMatches: ServerSearchMatch[] = [];
+        const cursor = { lineNum: 1, lineStartOffset: 0 };
+
+        if (useRegex && regexVmContext) {
+          regexVmContext.content = content;
+          regexVmContext.maxPerFileMatches = maxPerFileMatches;
+          regexVmContext.remainingTotalMatches = Math.max(1, maxTotalMatches - totalMatches);
+
+          let vmResult: RegexVmResult;
+          try {
+            vmResult = REGEX_FILE_MATCH_SCRIPT.runInContext(regexVmContext, {
+              timeout: MAX_REGEX_FILE_MS,
+            }) as RegexVmResult;
+          } catch (err: unknown) {
+            const errCode = (err as { code?: string } | null)?.code;
+            if (errCode === 'ERR_SCRIPT_EXECUTION_TIMEOUT') {
+              if (!isClientAborted() && !res.headersSent) {
+                res.status(400).json({
+                  error: '正则表达式匹配超时，请简化表达式后重试',
+                  code: 'REGEX_TIMEOUT',
+                });
+              }
+              return;
+            }
+            throw err;
+          } finally {
+            regexVmContext.content = '';
           }
 
-          const matchOffset = m.index;
-          while (lineStartOffset < matchOffset) {
-            const nextNl = content.indexOf('\n', lineStartOffset);
-            if (nextNl !== -1 && nextNl < matchOffset) {
-              lineNum += 1;
-              lineStartOffset = nextNl + 1;
-            } else {
+          for (const hit of vmResult.hits) {
+            appendHitAsMatch(content, hit.index, hit.text, cursor, fileMatches);
+          }
+          if (vmResult.fileTruncated || vmResult.totalLimitHit) {
+            truncated = true;
+          }
+        } else {
+          searchRegex.lastIndex = 0;
+          let m: RegExpExecArray | null;
+
+          while ((m = searchRegex.exec(content)) !== null) {
+            if (isClientAborted()) return;
+            if (isBudgetExceeded()) {
+              truncated = true;
               break;
             }
-          }
-
-          const lineEndIdx = content.indexOf('\n', lineStartOffset);
-          const rawLine =
-            lineEndIdx === -1
-              ? content.slice(lineStartOffset)
-              : content.slice(lineStartOffset, lineEndIdx);
-          const cleanLine = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
-          const colIdx = Math.max(0, matchOffset - lineStartOffset);
-          const firstLineMatchLen = m[0].includes('\n')
-            ? m[0].indexOf('\n')
-            : m[0].length;
-          const { snippet, matchStartInSnippet, matchLengthInSnippet } = buildSnippet(
-            cleanLine,
-            colIdx,
-            firstLineMatchLen
-          );
-
-          fileMatches.push({
-            line: lineNum,
-            column: colIdx + 1,
-            offset: matchOffset,
-            length: m[0].length,
-            snippet,
-            matchStartInSnippet,
-            matchLengthInSnippet,
-          });
-          totalMatches += 1;
-
-          if (fileMatches.length >= maxPerFileMatches) {
-            if (searchRegex.exec(content) !== null) {
-              truncated = true;
+            if (m[0].length === 0) {
+              searchRegex.lastIndex += 1;
+              if (searchRegex.lastIndex > content.length) break;
+              continue;
             }
-            break;
-          }
-          if (totalMatches >= maxTotalMatches) {
-            truncated = true;
-            break;
+
+            appendHitAsMatch(content, m.index, m[0], cursor, fileMatches);
+
+            if (fileMatches.length >= maxPerFileMatches) {
+              if (searchRegex.exec(content) !== null) {
+                truncated = true;
+              }
+              break;
+            }
+            if (totalMatches >= maxTotalMatches) {
+              truncated = true;
+              break;
+            }
           }
         }
 
@@ -609,6 +756,15 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
             matches: fileMatches,
           });
         }
+
+        if (isBudgetExceeded()) {
+          truncated = true;
+          break;
+        }
+      }
+
+      if (isClientAborted() || res.headersSent) {
+        return;
       }
 
       res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
@@ -620,6 +776,9 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
         groups,
       });
     } catch (err: unknown) {
+      if (isClientAborted() || res.headersSent) {
+        return;
+      }
       handleRouteError(res, err, 500, 'Full-text search failed');
     }
   });
