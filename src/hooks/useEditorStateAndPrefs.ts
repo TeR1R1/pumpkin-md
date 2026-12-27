@@ -53,7 +53,7 @@ interface ProxyTextAreaElement extends HTMLTextAreaElement {
 import { computeHiddenLineSet } from '../utils/richBlockHelpers';
 import type { LightboxImageState } from '../components/RichMediaBlocks';
 import { GEMINI_HUB_PATH } from '../constants/themes';
-import { getActivePalette } from '../theme';
+import { buildMotionTokens, getActivePalette } from '../theme';
 import { runThemeTransition, type ThemeTransitionOrigin } from '../utils/themeTransition';
 import { playKeySound } from '../utils/soundEngine';
 import { DEFAULT_CN_PUNCT_RULES, DEFAULT_AUTO_PAIR_RULES } from '../utils/textHelpers';
@@ -960,44 +960,48 @@ export function useEditorStateAndPrefs() {
   const prefersReducedMotion = usePrefersReducedMotion();
   const reducedMotion = animPreset === 'minimal' || prefersReducedMotion;
 
-  // Dynamic Framer Motion transition objects derived from user settings & OS reduced-motion preference
-  const uiSpring = useMemo(() => {
-    if (reducedMotion) {
-      return { type: 'tween' as const, duration: 0.01 };
-    }
-    if (animPreset === 'smooth') {
-      return {
-        type: 'tween' as const,
-        ease: [0.22, 1, 0.36, 1] as [number, number, number, number],
-        duration: Number((0.18 * animDurationScale).toFixed(3)),
-      };
-    }
-    if (animPreset === 'snappy') {
-      return {
-        type: 'spring' as const,
-        stiffness: Math.round(animStiffness * 1.25),
-        damping: Math.round(animDamping * 1.15),
-        mass: 0.32,
-      };
-    }
-    return {
-      type: 'spring' as const,
-      stiffness: animStiffness,
-      damping: animDamping,
-      mass: Number((0.4 * animDurationScale).toFixed(2)),
-    };
-  }, [reducedMotion, animPreset, animStiffness, animDamping, animDurationScale]);
+  // Dual-track motion tokens derived from user settings & OS reduced-motion preference
+  const motionTokens = useMemo(
+    () =>
+      buildMotionTokens({
+        animPreset,
+        animStiffness,
+        animDamping,
+        animDurationScale,
+        reducedMotion,
+      }),
+    [animPreset, animStiffness, animDamping, animDurationScale, reducedMotion]
+  );
+  const {
+    uiSpring,
+    uiPopoverTransition,
+    uiScrimTransition,
+    uiFastSwapTransition,
+    subtleRevealTransition,
+    instrumentSpring,
+    pressDetent,
+  } = motionTokens;
 
-  const uiPopoverTransition = useMemo(() => {
-    if (reducedMotion) {
-      return { type: 'tween' as const, duration: 0.01 };
+  const [copiedCodeBlockStartLine, setCopiedCodeBlockStartLine] = useState<number | null>(null);
+  const copiedCodeBlockTimerRef = useRef<number | null>(null);
+  const markCodeBlockCopied = useCallback((startLine: number) => {
+    setCopiedCodeBlockStartLine(startLine);
+    if (copiedCodeBlockTimerRef.current !== null) {
+      window.clearTimeout(copiedCodeBlockTimerRef.current);
     }
-    return {
-      type: 'tween' as const,
-      ease: [0.16, 1, 0.3, 1] as [number, number, number, number],
-      duration: Number((0.12 * animDurationScale).toFixed(3)),
+    copiedCodeBlockTimerRef.current = window.setTimeout(() => {
+      copiedCodeBlockTimerRef.current = null;
+      setCopiedCodeBlockStartLine((prev) => (prev === startLine ? null : prev));
+    }, 1600);
+  }, []);
+  useEffect(() => {
+    return () => {
+      if (copiedCodeBlockTimerRef.current !== null) {
+        window.clearTimeout(copiedCodeBlockTimerRef.current);
+        copiedCodeBlockTimerRef.current = null;
+      }
     };
-  }, [reducedMotion, animDurationScale]);
+  }, []);
 
   const pageTransitionVariants = useMemo(() => {
     const dur = reducedMotion ? 0.01 : Number((0.16 * animDurationScale).toFixed(3));
@@ -2583,6 +2587,13 @@ export function useEditorStateAndPrefs() {
     hubTabRef,
     uiSpring,
     uiPopoverTransition,
+    uiScrimTransition,
+    uiFastSwapTransition,
+    subtleRevealTransition,
+    instrumentSpring,
+    pressDetent,
+    copiedCodeBlockStartLine,
+    markCodeBlockCopied,
     pageTransitionVariants,
     currentDoc,
     docLineIndex,

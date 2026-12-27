@@ -6,6 +6,7 @@ import {
 import { getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
 import { SmoothCollapse, SmoothPresence, SmoothSwap } from './MotionPrimitives';
+import { useMotionConfig } from '../contexts/MotionConfigContext';
 import type { CommandPaletteMode } from '../types/editor';
 import type { CommandPaletteSlice } from '../hooks/useAppSlices';
 import { flattenFileTree } from '../utils/searchHelpers';
@@ -195,12 +196,14 @@ export const CommandPalette = React.memo(function CommandPalette({
         : darkMode ? 'text-[#C4C7C5] hover:bg-white/10' : 'text-[#444746] hover:bg-black/[0.06]'
     }`;
 
+  const { uiScrimTransition } = useMotionConfig();
+
   return (
     <AnimatePresence>
       {commandPaletteOpen && (
         <motion.div
           initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-          transition={{ duration: 0.12 }}
+          transition={uiScrimTransition}
           onClick={() => closePalette(true)}
           className={`fixed inset-0 ${Z_CLASS.modal} flex items-start justify-center pt-[11vh] px-4 ${getSurfaceClass('scrim', darkMode)}`}
         >

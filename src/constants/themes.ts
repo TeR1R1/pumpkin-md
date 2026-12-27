@@ -7,22 +7,14 @@ export {
   FONT_STYLE_PRESETS,
   getFontClass,
 } from '../theme';
+import { MAC_SPRING_BASE, MAC_POPOVER_TRANSITION_BASE } from '../theme';
 
 export const GEMINI_HUB_PATH = "/TeRiRi's Home/Gemini 联动.txt";
 
-// Ultra-responsive macOS Spring & Popover curves (Zero sluggishness)
-export const MAC_SPRING = {
-  type: 'spring' as const,
-  stiffness: 860,
-  damping: 46,
-  mass: 0.4,
-};
+// Ultra-responsive macOS Spring & Popover curves (Zero sluggishness; derived from src/theme/motion.ts)
+export const MAC_SPRING = MAC_SPRING_BASE;
 
-export const MAC_POPOVER_TRANSITION = {
-  type: 'tween' as const,
-  ease: [0.16, 1, 0.3, 1] as [number, number, number, number],
-  duration: 0.12,
-};
+export const MAC_POPOVER_TRANSITION = MAC_POPOVER_TRANSITION_BASE;
 
 export const AGENT_PERSONAS = [
   {

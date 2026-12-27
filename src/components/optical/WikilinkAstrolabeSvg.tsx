@@ -1,6 +1,7 @@
 import React, { useId, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import { getOpticalBeamTransition } from '../MotionPrimitives';
+import { useMotionConfig } from '../../contexts/MotionConfigContext';
 import {
   ASTROLABE_CENTER,
   ASTROLABE_RING1_RADIUS,
@@ -90,9 +91,10 @@ export const WikilinkAstrolabeSvg = React.memo(function WikilinkAstrolabeSvg({
   );
 
   const activeFocusId = hoveredNodeId ?? selectedNodeId;
+  const { instrumentSpring } = useMotionConfig();
   const beamTransition = useMemo(
-    () => getOpticalBeamTransition(reducedMotion),
-    [reducedMotion]
+    () => instrumentSpring ?? getOpticalBeamTransition(reducedMotion),
+    [instrumentSpring, reducedMotion]
   );
 
   const connectedNodeIds = useMemo(() => {

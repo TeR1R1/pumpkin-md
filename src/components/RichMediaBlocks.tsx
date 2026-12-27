@@ -23,6 +23,7 @@ import {
   getActiveAssetWorkspaceKind,
   resolveWorkspaceAssetUrl,
 } from '../workspace/assetUrlRegistry';
+import { useMotionConfig } from '../contexts/MotionConfigContext';
 import { getSurfaceClass, SURFACE_VAR_CLASSES } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
 
@@ -287,6 +288,8 @@ export const ImageLightboxModal = React.memo(function ImageLightboxModal({
   darkMode: boolean;
   uiPopoverTransition: Transition;
 }) {
+  const { uiScrimTransition } = useMotionConfig();
+
   return (
     <AnimatePresence>
       {image && (
@@ -295,7 +298,7 @@ export const ImageLightboxModal = React.memo(function ImageLightboxModal({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.12 }}
+          transition={uiScrimTransition}
           onClick={onClose}
           className={`fixed inset-0 ${Z_CLASS.modal} flex items-center justify-center p-6 ${getSurfaceClass('scrim', darkMode)}`}
         >

@@ -1,43 +1,50 @@
+import { useState } from 'react';
 import { motion, type Transition } from 'motion/react';
-import { MAC_SPRING } from '../constants/themes';
+import { INSTANT_TRANSITION, useMotionConfig } from '../contexts/MotionConfigContext';
 
 export function MacSwitch({
   checked,
   onChange,
-  darkMode,
-  transition = MAC_SPRING,
+  darkMode: _darkMode,
+  transition,
 }: {
   checked: boolean;
   onChange: () => void;
-  darkMode: boolean;
+  darkMode?: boolean;
   transition?: Transition;
 }) {
+  const { uiSpring, reducedMotion } = useMotionConfig();
+  const [isPressed, setIsPressed] = useState(false);
+  const activeTransition = reducedMotion ? INSTANT_TRANSITION : transition ?? uiSpring;
+  const thumbWidth = !reducedMotion && isPressed ? 20 : 16;
+
   return (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
       onClick={onChange}
+      onPointerDown={() => {
+        if (!reducedMotion) setIsPressed(true);
+      }}
+      onPointerUp={() => setIsPressed(false)}
+      onPointerLeave={() => setIsPressed(false)}
+      onPointerCancel={() => setIsPressed(false)}
+      onBlur={() => setIsPressed(false)}
       className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full p-0.5 transition-colors duration-100 ${
-        checked
-          ? darkMode
-            ? 'bg-[#A8C7FA]'
-            : 'bg-[#0B57D0]'
-          : darkMode
-          ? 'bg-white/15'
-          : 'bg-black/15'
+        checked ? 'bg-[var(--accent-primary)]' : 'bg-[var(--surface-track)]'
       }`}
     >
       <motion.span
-        layout
-        transition={transition}
-        className={`h-4 w-4 rounded-full shadow-xs ${
+        layout={!reducedMotion}
+        animate={{ width: thumbWidth }}
+        transition={activeTransition}
+        className={`h-4 rounded-full shadow-xs ${
           checked
-            ? darkMode
-              ? 'ml-auto bg-[#062E6F]'
-              : 'ml-auto bg-white'
+            ? 'ml-auto bg-[var(--accent-on-primary)]'
             : 'ml-0 bg-white'
         }`}
+        style={{ width: thumbWidth }}
       />
     </button>
   );

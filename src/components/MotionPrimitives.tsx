@@ -1,23 +1,18 @@
 import React from 'react';
 import { AnimatePresence, motion, type Transition } from 'motion/react';
 import { INSTANT_TRANSITION, useMotionConfig } from '../contexts/MotionConfigContext';
+import {
+  FAST_SWAP_TRANSITION_BASE,
+  INSTRUMENT_SPRING_BASE,
+} from '../theme/motion';
 
-export const FAST_SWAP_TRANSITION: Transition = {
-  type: 'tween',
-  ease: [0.16, 1, 0.3, 1],
-  duration: 0.12,
-};
+export const FAST_SWAP_TRANSITION: Transition = FAST_SWAP_TRANSITION_BASE;
 
 /**
  * Centralized spring transition token for optical prism spectrum progress beams.
  * Preserves smooth physical inertia while degrading cleanly under `reducedMotion`.
  */
-export const OPTICAL_BEAM_SPRING: Transition = {
-  type: 'spring',
-  stiffness: 170,
-  damping: 24,
-  mass: 0.85,
-};
+export const OPTICAL_BEAM_SPRING: Transition = INSTRUMENT_SPRING_BASE;
 
 export const OPTICAL_BEAM_REDUCED_TRANSITION: Transition = {
   type: 'tween',
@@ -207,10 +202,10 @@ export function SmoothSwap({
   scale = 0.92,
   transition,
 }: SmoothSwapProps) {
-  const { reducedMotion } = useMotionConfig();
+  const { uiFastSwapTransition, reducedMotion } = useMotionConfig();
   const activeTransition = reducedMotion
     ? INSTANT_TRANSITION
-    : transition ?? FAST_SWAP_TRANSITION;
+    : transition ?? uiFastSwapTransition;
 
   const initial = reducedMotion ? { opacity: 0 } : { opacity: 0, scale, y };
   const animate = reducedMotion ? { opacity: 1 } : { opacity: 1, scale: 1, y: 0 };
@@ -258,8 +253,8 @@ export function StableLabelSlot({
   className = '',
   align = 'center',
 }: StableLabelSlotProps) {
-  const { reducedMotion } = useMotionConfig();
-  const activeTransition = reducedMotion ? INSTANT_TRANSITION : FAST_SWAP_TRANSITION;
+  const { uiFastSwapTransition, reducedMotion } = useMotionConfig();
+  const activeTransition = reducedMotion ? INSTANT_TRANSITION : uiFastSwapTransition;
   const justifyClass =
     align === 'start'
       ? 'justify-items-start'

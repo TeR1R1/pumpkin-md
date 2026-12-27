@@ -147,6 +147,7 @@ export function useDualLayerInteractions({
     docBlockMetaRef,
     docLayoutHeightsRef,
     markScrollContainerActive,
+    markCodeBlockCopied,
     saveDocScrollPosition,
     lastPushActionRef,
     pendingTypingCaretSyncRef,
@@ -386,14 +387,39 @@ export function useDualLayerInteractions({
           if (/^\s*```/.test(lines[i])) break;
           codeLines.push(lines[i]);
         }
-        navigator.clipboard
-          .writeText(codeLines.join('\n'))
-          .then(() => {
-            showToast('已复制代码块内容');
-          })
-          .catch(() => {
-            showToast('复制失败');
-          });
+        const textToCopy = codeLines.join('\n');
+        const onSuccess = () => {
+          markCodeBlockCopied(hitCodeStartIdx);
+          showToast('已复制代码块内容');
+        };
+        const fallbackCopy = () => {
+          try {
+            const tempTa = document.createElement('textarea');
+            tempTa.value = textToCopy;
+            tempTa.setAttribute('readonly', 'true');
+            tempTa.style.position = 'fixed';
+            tempTa.style.opacity = '0';
+            document.body.appendChild(tempTa);
+            tempTa.select();
+            const ok = document.execCommand('copy');
+            document.body.removeChild(tempTa);
+            if (ok) {
+              onSuccess();
+              return;
+            }
+          } catch {
+            // Fall through to error toast
+          }
+          showToast('复制失败');
+        };
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          navigator.clipboard
+            .writeText(textToCopy)
+            .then(onSuccess)
+            .catch(fallbackCopy);
+        } else {
+          fallbackCopy();
+        }
         return;
       }
 

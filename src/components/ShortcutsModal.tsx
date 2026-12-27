@@ -4,6 +4,7 @@ import { X } from 'lucide-react';
 import { shallowEqualProps } from '../utils/memoHelpers';
 import { getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
+import { useMotionConfig } from '../contexts/MotionConfigContext';
 
 interface ShortcutsModalProps {
   shortcutsOpen: boolean;
@@ -57,6 +58,8 @@ export const ShortcutsModal = React.memo(function ShortcutsModal({
   darkMode,
   uiPopoverTransition,
 }: ShortcutsModalProps) {
+  const { uiScrimTransition } = useMotionConfig();
+
   return (
     <AnimatePresence>
       {shortcutsOpen && (
@@ -64,7 +67,7 @@ export const ShortcutsModal = React.memo(function ShortcutsModal({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.09 }}
+          transition={uiScrimTransition}
           onClick={() => setShortcutsOpen(false)}
           className={`fixed inset-0 ${Z_CLASS.modal} flex items-center justify-center p-4 ${getSurfaceClass('scrim', darkMode)}`}
         >

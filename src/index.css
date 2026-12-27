@@ -457,14 +457,43 @@
 /* Instant morph degradation ONLY for minimal animation preset or explicit prefers-reduced-motion */
 [data-md-instant-morph="true"] .md-syntax-token,
 [data-md-instant-morph="true"] .md-heading-hash,
-[data-md-instant-morph="true"] .md-task-svg-wrap {
+[data-md-instant-morph="true"] .md-task-svg-wrap,
+[data-md-instant-morph="true"] .editor-custom-caret.is-smooth,
+[data-md-instant-morph="true"] .editor-custom-caret.is-far-jump,
+[data-md-instant-morph="true"] .editor-custom-caret.is-smooth.is-far-jump,
+[data-md-instant-morph="true"] .md-focus-sentence-active,
+[data-md-instant-morph="true"] .md-focus-sentence-dim,
+[data-md-instant-morph="true"] .md-task-box-left,
+[data-md-instant-morph="true"] .md-task-box-right,
+[data-md-instant-morph="true"] .md-task-box-fill,
+[data-md-instant-morph="true"] .md-task-check,
+[data-md-instant-morph="true"] .md-bullet-token,
+[data-md-instant-morph="true"] .md-bullet-token::after,
+[data-md-instant-morph="true"] .md-quote-token,
+[data-md-instant-morph="true"] .md-hr-token,
+[data-md-instant-morph="true"] .md-hr-line-bar {
   transition: none !important;
+}
+
+[data-md-instant-morph="true"] .editor-caret-beacon-ring,
+[data-md-instant-morph="true"] .editor-undo-spotlight {
+  animation: none !important;
+  opacity: 0 !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .md-syntax-token,
   .md-heading-hash,
   .md-task-svg-wrap,
+  .md-task-box-left,
+  .md-task-box-right,
+  .md-task-box-fill,
+  .md-task-check,
+  .md-bullet-token,
+  .md-bullet-token::after,
+  .md-quote-token,
+  .md-hr-token,
+  .md-hr-line-bar,
   .editor-custom-caret.is-smooth,
   .editor-custom-caret.is-far-jump,
   .editor-custom-caret.is-smooth.is-far-jump,
@@ -478,6 +507,8 @@
     opacity: 1 !important;
   }
   .editor-caret-trail-ghost,
+  .editor-caret-beacon-ring,
+  .editor-undo-spotlight,
   .vial-meniscus-pulse,
   .vial-goal-sweep,
   .prism-running-pulse,
@@ -507,7 +538,6 @@
   transform: translateX(2.2px) scaleY(0.92);
 }
 .md-task-svg-expanded .md-task-box-left,
-.md-task-svg-expanded .md-task-svg-box-right,
 .md-task-svg-expanded .md-task-box-right {
   transform: translateX(0px) scaleY(1);
 }

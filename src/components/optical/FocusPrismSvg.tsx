@@ -1,6 +1,7 @@
 import React, { useId, useMemo } from 'react';
 import { motion } from 'motion/react';
 import { getOpticalBeamTransition } from '../MotionPrimitives';
+import { useMotionConfig } from '../../contexts/MotionConfigContext';
 import {
   computePrismOptics,
   type PrismThemeTokens,
@@ -55,7 +56,8 @@ export const FocusPrismSvg = React.memo(function FocusPrismSvg({
     return Math.max(22, Math.min(CRYSTAL_SPAN, progress * CRYSTAL_SPAN));
   }, [progress, isRunning]);
 
-  const beamTransition = getOpticalBeamTransition(reducedMotion);
+  const { instrumentSpring } = useMotionConfig();
+  const beamTransition = instrumentSpring ?? getOpticalBeamTransition(reducedMotion);
   const progressArcOffset = PROGRESS_ARC_TOTAL * (1 - progress);
 
   const clipId = `prism-clip-${uid}`;

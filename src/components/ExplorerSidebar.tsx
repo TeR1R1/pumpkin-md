@@ -47,8 +47,8 @@ export const FloatingExplorerPopover = React.memo(function FloatingExplorerPopov
   } = slice;
 
   const { ctxMenu, openExplorerContextMenu, closeExplorerContextMenu } = useExplorerContextMenu();
-  const { reducedMotion } = useMotionConfig();
-  const backdropTransition = reducedMotion ? INSTANT_TRANSITION : { duration: 0.09 };
+  const { reducedMotion, uiScrimTransition } = useMotionConfig();
+  const backdropTransition = uiScrimTransition;
   const panelTransition = reducedMotion ? INSTANT_TRANSITION : uiPopoverTransition;
   const isFloatingOpen = explorerPopoverOpen && !explorerPinned;
 

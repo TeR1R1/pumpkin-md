@@ -1,5 +1,6 @@
 import React from 'react';
 import { motion, type Transition } from 'motion/react';
+import { INSTANT_TRANSITION, useMotionConfig } from '../../contexts/MotionConfigContext';
 
 export interface SegmentedOption<T> {
   value: T;
@@ -19,7 +20,7 @@ export interface SegmentedControlProps<T> {
   value: T;
   onChange: (value: T, event?: React.MouseEvent<HTMLButtonElement>) => void;
   layoutId: string;
-  transition: Transition;
+  transition?: Transition;
   darkMode: boolean;
   columns: 2 | 3 | 4 | 5;
   containerClassName?: string;
@@ -45,6 +46,9 @@ export function SegmentedControl<T extends string | number | boolean>({
   pillClassName,
   renderOption,
 }: SegmentedControlProps<T>) {
+  const { uiSpring, pressDetent, reducedMotion } = useMotionConfig();
+  const activeTransition = reducedMotion ? INSTANT_TRANSITION : transition ?? uiSpring;
+
   const resolvedContainerClass =
     containerClassName ??
     `grid ${GRID_COLS_CLASS[columns]} p-0.5 rounded-full w-44 ${
@@ -52,7 +56,7 @@ export function SegmentedControl<T extends string | number | boolean>({
     }`;
 
   const resolvedActiveText =
-    activeTextClassName ?? (darkMode ? 'text-[#062E6F]' : 'text-white');
+    activeTextClassName ?? 'text-[var(--accent-on-primary)]';
 
   const resolvedInactiveText =
     inactiveTextClassName ??
@@ -61,28 +65,37 @@ export function SegmentedControl<T extends string | number | boolean>({
       : 'text-[#5F6368] hover:text-[#1F1F1F]');
 
   const resolvedPillClass =
-    pillClassName ?? `rounded-full ${darkMode ? 'bg-[#A8C7FA]' : 'bg-[#0B57D0]'}`;
+    pillClassName ?? 'rounded-full bg-[var(--accent-primary)]';
 
   return (
     <div className={resolvedContainerClass}>
       {options.map((opt) => {
         const active = value === opt.value;
         return (
-          <button
+          <motion.button
             key={String(opt.value)}
             type="button"
             onClick={(e) => onChange(opt.value, e)}
+            whileTap={reducedMotion ? undefined : { scale: pressDetent.scale }}
+            transition={pressDetent.transition}
             className={`relative cursor-pointer ${buttonClassName} ${
               active ? resolvedActiveText : resolvedInactiveText
             }`}
           >
-            {active && (
-              <motion.div
-                layoutId={layoutId}
-                transition={transition}
-                className={`absolute inset-0 ${resolvedPillClass}`}
-              />
-            )}
+            {active &&
+              (reducedMotion ? (
+                <div
+                  data-segmented-pill="static"
+                  className={`absolute inset-0 ${resolvedPillClass}`}
+                />
+              ) : (
+                <motion.div
+                  data-segmented-pill="animated"
+                  layoutId={layoutId}
+                  transition={activeTransition}
+                  className={`absolute inset-0 ${resolvedPillClass}`}
+                />
+              ))}
             {renderOption ? (
               renderOption(opt, active)
             ) : opt.subLabel ? (
@@ -95,7 +108,7 @@ export function SegmentedControl<T extends string | number | boolean>({
             ) : (
               <span className="relative z-10">{opt.label}</span>
             )}
-          </button>
+          </motion.button>
         );
       })}
     </div>
@@ -113,7 +126,7 @@ export interface CodeBlockLineHeightControlProps {
   value: number;
   onChange: (value: number) => void;
   layoutId: string;
-  transition: Transition;
+  transition?: Transition;
   darkMode: boolean;
   labelClassName?: string;
   buttonClassName?: string;

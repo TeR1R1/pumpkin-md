@@ -128,9 +128,9 @@ export const GeminiHubView = React.memo(function GeminiHubView({
     undoSpotlight,
   } = slice;
 
-  const { reducedMotion } = useMotionConfig();
+  const { reducedMotion, uiScrimTransition } = useMotionConfig();
   const subViewTransition = reducedMotion ? INSTANT_TRANSITION : uiPopoverTransition;
-  const backdropTransition = reducedMotion ? INSTANT_TRANSITION : { duration: 0.09 };
+  const backdropTransition = uiScrimTransition;
 
   if (!hubTab) return null;
 

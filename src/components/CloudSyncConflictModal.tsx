@@ -14,6 +14,7 @@ import type {
 } from '../services/cloudSync';
 import { getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
+import { useMotionConfig } from '../contexts/MotionConfigContext';
 
 interface CloudSyncConflictModalProps {
   open: boolean;
@@ -90,6 +91,8 @@ export function CloudSyncConflictModal({
     }
   };
 
+  const { uiScrimTransition } = useMotionConfig();
+
   return (
     <AnimatePresence>
       {open && activeConflict && (
@@ -98,7 +101,7 @@ export function CloudSyncConflictModal({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.12 }}
+            transition={uiScrimTransition}
             onClick={onClose}
             className={`fixed inset-0 ${getSurfaceClass('scrim', darkMode)}`}
           />

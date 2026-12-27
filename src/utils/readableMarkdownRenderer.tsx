@@ -1,8 +1,9 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
   ChevronRight,
+  Copy,
   CornerUpLeft,
   Info,
   Lightbulb,
@@ -532,6 +533,60 @@ const MemoizedRichCodeBlock = React.memo(
     codeBlockStyle,
     onDoubleClickLine,
   }: RichCodeBlockProps) {
+    const [copied, setCopied] = useState(false);
+    const copyResetTimerRef = useRef<number | null>(null);
+
+    useEffect(() => {
+      return () => {
+        if (copyResetTimerRef.current !== null) {
+          window.clearTimeout(copyResetTimerRef.current);
+          copyResetTimerRef.current = null;
+        }
+      };
+    }, []);
+
+    const handleCopyCode = (e: React.MouseEvent<HTMLButtonElement>) => {
+      e.stopPropagation();
+      const textToCopy = codeLines.join('\n');
+      const markCopied = () => {
+        setCopied(true);
+        if (copyResetTimerRef.current !== null) {
+          window.clearTimeout(copyResetTimerRef.current);
+        }
+        copyResetTimerRef.current = window.setTimeout(() => {
+          copyResetTimerRef.current = null;
+          setCopied(false);
+        }, 1600);
+      };
+      const fallbackCopy = () => {
+        try {
+          const tempTa = document.createElement('textarea');
+          tempTa.value = textToCopy;
+          tempTa.setAttribute('readonly', 'true');
+          tempTa.style.position = 'fixed';
+          tempTa.style.opacity = '0';
+          document.body.appendChild(tempTa);
+          tempTa.select();
+          const ok = document.execCommand('copy');
+          document.body.removeChild(tempTa);
+          if (ok) {
+            markCopied();
+          }
+        } catch {
+          // Ignore clipboard errors in restricted environments
+        }
+      };
+      if (
+        typeof navigator !== 'undefined' &&
+        navigator.clipboard &&
+        typeof navigator.clipboard.writeText === 'function'
+      ) {
+        navigator.clipboard.writeText(textToCopy).then(markCopied).catch(fallbackCopy);
+      } else {
+        fallbackCopy();
+      }
+    };
+
     return (
       <div
         onDoubleClick={() => onDoubleClickLine?.(startLineNum)}
@@ -572,9 +627,36 @@ const MemoizedRichCodeBlock = React.memo(
               {lang || 'diagram / code'}
             </span>
           </div>
-          <span className="text-[11px] font-editorial-mono text-[var(--text-muted)] tabular-nums">
-            {codeLines.length} 行
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] font-editorial-mono text-[var(--text-muted)] tabular-nums">
+              {codeLines.length} 行
+            </span>
+            <button
+              type="button"
+              data-testid="preview-code-copy-button"
+              data-copied={copied ? 'true' : 'false'}
+              aria-label={copied ? '已复制代码' : '复制代码'}
+              onClick={handleCopyCode}
+              onDoubleClick={(e) => e.stopPropagation()}
+              className={`inline-flex items-center justify-center gap-1 min-w-[60px] px-2 py-0.5 rounded-full text-[11px] leading-none font-editorial-mono border transition-colors cursor-pointer ${
+                copied
+                  ? 'bg-[var(--accent-primary-soft)] border-[var(--accent-primary-ring)] text-[var(--accent-primary)]'
+                  : 'bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              {copied ? (
+                <>
+                  <Check className="w-2.5 h-2.5 shrink-0" />
+                  <span>已复制</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-2.5 h-2.5 shrink-0" />
+                  <span>复制</span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
         <pre
           className="m-0 font-editorial-mono whitespace-pre overflow-x-auto"
