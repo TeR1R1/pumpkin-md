@@ -109,6 +109,7 @@ export function useEditorStateAndPrefs() {
   const workspaceProviderRef = useRef<WorkspaceProvider>(new ServerWorkspaceProvider());
   const activeWorkspaceIdRef = useRef<string>(DEFAULT_SERVER_WORKSPACE_ID);
   activeWorkspaceIdRef.current = activeWorkspace.id;
+  const workspaceEpochRef = useRef<number>(1);
   const hydratedWorkspaceIdRef = useRef<string>(DEFAULT_SERVER_WORKSPACE_ID);
 
   // Workspace file state (Restored from localStorage so preview never resets on chat turns!)
@@ -124,6 +125,8 @@ export function useEditorStateAndPrefs() {
   const [activeTabPath, setActiveTabPath] = useState<string>(() => {
     return readWorkspaceString(DEFAULT_SERVER_WORKSPACE_ID, 'active_tab_path', '');
   });
+  const activeTabPathRef = useRef<string>(activeTabPath);
+  activeTabPathRef.current = activeTabPath;
   const [saveState, setSaveState] = useState<'saved' | 'saving' | 'unsaved' | 'synced'>('saved');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
@@ -131,6 +134,8 @@ export function useEditorStateAndPrefs() {
   const [isGeminiHubMode, setIsGeminiHubMode] = useState<boolean>(() => {
     return safeGetItem('teriri_is_gemini_hub') === 'true';
   });
+  const isGeminiHubModeRef = useRef<boolean>(isGeminiHubMode);
+  isGeminiHubModeRef.current = isGeminiHubMode;
   const [hubSubView, setHubSubView] = useState<HubSubView>(() => {
     return (safeGetItem('teriri_hub_sub_view') as HubSubView) || 'cards';
   });
@@ -2530,6 +2535,9 @@ export function useEditorStateAndPrefs() {
     setIsWorkspaceSwitching,
     workspaceProviderRef,
     activeWorkspaceIdRef,
+    workspaceEpochRef,
+    activeTabPathRef,
+    isGeminiHubModeRef,
     hydratedWorkspaceIdRef,
   };
 }

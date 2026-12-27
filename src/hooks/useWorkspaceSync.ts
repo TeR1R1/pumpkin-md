@@ -11,6 +11,14 @@ import {
 import { safeGetItem, safeSetItem, safeSetJSON } from '../utils/safeStorage';
 import { getErrorName } from '../utils/errorHelpers';
 import {
+  isOpenFileRequestValid,
+  isWorkspaceEpochValid,
+  shouldShowOpenFileError,
+  shouldShowOpenFileLoadingOverlay,
+  type OpenFileGuardSnapshot,
+  type OpenFileGuardToken,
+} from '../utils/workspaceSyncRaces';
+import {
   DEFAULT_SERVER_WORKSPACE_ID,
   FsaDirectoryHandle,
   LocalFsWorkspaceProvider,
@@ -125,10 +133,22 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     setIsWorkspaceSwitching,
     workspaceProviderRef,
     activeWorkspaceIdRef,
+    workspaceEpochRef,
+    activeTabPathRef,
+    isGeminiHubModeRef,
     hydratedWorkspaceIdRef,
   } = state;
 
   const saveSeqByPathRef = useRef<Map<string, number>>(new Map());
+  const openFileSeqRef = useRef<number>(0);
+  const getOpenFileGuardSnapshot = useCallback(
+    (): OpenFileGuardSnapshot => ({
+      latestSwitchSeq: openFileSeqRef.current,
+      activeWorkspaceId: activeWorkspaceIdRef.current,
+      workspaceEpoch: workspaceEpochRef.current,
+    }),
+    [activeWorkspaceIdRef, workspaceEpochRef]
+  );
   const cloudSyncRecordRef = useRef<
     ((path: string, op?: 'upsert' | 'delete' | 'rename', newPath?: string) => Promise<void>) | null
   >(null);
@@ -211,9 +231,11 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
 
   // Smooth transition overlay helper when opening or switching to ultra-long documents (>18,000 chars)
   const runWithDocLoadingTransition = useCallback(
-    (docName: string, charCount: number, action: () => void) => {
+    (docName: string, charCount: number, action: () => void, shouldCommit?: () => boolean) => {
       if (charCount < 18000) {
-        action();
+        if (!shouldCommit || shouldCommit()) {
+          action();
+        }
         return;
       }
       if (docLoadingTimerRef.current) {
@@ -226,10 +248,14 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
         subtitle: `约 ${approxWan} 万字长文档 · 正在构建视口虚拟索引`,
       });
       requestAnimationFrame(() => {
+        if (shouldCommit && !shouldCommit()) return;
         requestAnimationFrame(() => {
+          if (shouldCommit && !shouldCommit()) return;
           action();
           docLoadingTimerRef.current = window.setTimeout(() => {
-            setDocLoadingInfo(null);
+            if (!shouldCommit || shouldCommit()) {
+              setDocLoadingInfo(null);
+            }
           }, 160);
         });
       });
@@ -246,11 +272,31 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
       return;
     }
     const wsId = provider.descriptor.id;
+    const wsEpoch = workspaceEpochRef.current;
     try {
       const data = await provider.readFile(GEMINI_HUB_PATH);
-      if (activeWorkspaceIdRef.current !== wsId) return;
+      if (
+        !isWorkspaceEpochValid(
+          wsId,
+          wsEpoch,
+          activeWorkspaceIdRef.current,
+          workspaceEpochRef.current
+        )
+      ) {
+        return;
+      }
       const serverContent = typeof data.content === 'string' ? data.content : '';
       const cached = await readDocCacheAsync(data.path, wsId);
+      if (
+        !isWorkspaceEpochValid(
+          wsId,
+          wsEpoch,
+          activeWorkspaceIdRef.current,
+          workspaceEpochRef.current
+        )
+      ) {
+        return;
+      }
       const { content: contentToUse, shouldWriteBackToServer } = resolveServerFirstContent(
         serverContent,
         data.mtimeMs,
@@ -261,7 +307,16 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
         provider
           .writeFile(data.path, contentToUse)
           .then((postData) => {
-            if (activeWorkspaceIdRef.current !== wsId) return;
+            if (
+              !isWorkspaceEpochValid(
+                wsId,
+                wsEpoch,
+                activeWorkspaceIdRef.current,
+                workspaceEpochRef.current
+              )
+            ) {
+              return;
+            }
             const latestHub = hubTabRef.current;
             if (!latestHub || latestHub.content === contentToUse) {
               writeDocCache(
@@ -282,6 +337,16 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
               workspaceId: wsId,
               error: err,
             });
+            if (
+              !isWorkspaceEpochValid(
+                wsId,
+                wsEpoch,
+                activeWorkspaceIdRef.current,
+                workspaceEpochRef.current
+              )
+            ) {
+              return;
+            }
             showThrottledErrorToast(
               `writeback:${data.path}`,
               '同步回写 Gemini 联动.txt 失败，请检查网络连接'
@@ -315,6 +380,16 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
         workspaceId: wsId,
         error: err,
       });
+      if (
+        !isWorkspaceEpochValid(
+          wsId,
+          wsEpoch,
+          activeWorkspaceIdRef.current,
+          workspaceEpochRef.current
+        )
+      ) {
+        return;
+      }
       if (!(err instanceof WorkspaceProviderError && err.code === 'NOT_FOUND')) {
         showThrottledErrorToast(
           'loadHubFile',
@@ -325,6 +400,7 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
   }, [
     workspaceProviderRef,
     activeWorkspaceIdRef,
+    workspaceEpochRef,
     hubTabRef,
     setHubTab,
     setIsGeminiHubMode,
@@ -551,12 +627,22 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     async (filePath: string, switchMode = true) => {
       const provider = workspaceProviderRef.current;
       const wsId = provider.descriptor.id;
+      const wsEpoch = workspaceEpochRef.current;
+      const reqSeq = switchMode ? ++openFileSeqRef.current : openFileSeqRef.current;
+      const guardToken: OpenFileGuardToken = {
+        reqSeq,
+        switchMode,
+        workspaceId: wsId,
+        workspaceEpoch: wsEpoch,
+      };
+      const isStillValid = () => isOpenFileRequestValid(guardToken, getOpenFileGuardSnapshot());
 
       if (switchMode) {
         void flushDirtyDocs(false);
       }
       if (provider.descriptor.supportsGeminiHub && filePath === GEMINI_HUB_PATH) {
         await loadHubFile();
+        if (!isStillValid()) return;
         if (switchMode) {
           setSettingsMaximized(false);
           setIsGeminiHubMode(true);
@@ -567,10 +653,16 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
       if (existing) {
         if (switchMode) {
           setSettingsMaximized(false);
-          runWithDocLoadingTransition(existing.name, existing.content.length, () => {
-            setIsGeminiHubMode(false);
-            setActiveTabPath(filePath);
-          });
+          runWithDocLoadingTransition(
+            existing.name,
+            existing.content.length,
+            () => {
+              if (!isStillValid()) return;
+              setIsGeminiHubMode(false);
+              setActiveTabPath(filePath);
+            },
+            isStillValid
+          );
         }
         return;
       }
@@ -579,6 +671,9 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
       let loadingShown = false;
       const slowFetchTimer = switchMode
         ? window.setTimeout(() => {
+            if (!shouldShowOpenFileLoadingOverlay(guardToken, getOpenFileGuardSnapshot())) {
+              return;
+            }
             loadingShown = true;
             setDocLoadingInfo({
               active: true,
@@ -591,12 +686,14 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
       try {
         const data = await provider.readFile(filePath);
         if (slowFetchTimer) window.clearTimeout(slowFetchTimer);
-        if (activeWorkspaceIdRef.current !== wsId) {
-          if (loadingShown) setDocLoadingInfo(null);
+        if (!isStillValid()) {
           return;
         }
         const serverContent = typeof data.content === 'string' ? data.content : '';
         const cached = await readDocCacheAsync(data.path, wsId);
+        if (!isStillValid()) {
+          return;
+        }
         const { content: contentToUse, shouldWriteBackToServer } = resolveServerFirstContent(
           serverContent,
           data.mtimeMs,
@@ -607,7 +704,16 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
           provider
             .writeFile(data.path, contentToUse)
             .then((postData) => {
-              if (activeWorkspaceIdRef.current !== wsId) return;
+              if (
+                !isWorkspaceEpochValid(
+                  wsId,
+                  wsEpoch,
+                  activeWorkspaceIdRef.current,
+                  workspaceEpochRef.current
+                )
+              ) {
+                return;
+              }
               const latestTab = tabsRef.current.find((t) => t.path === data.path);
               if (!latestTab || latestTab.content === contentToUse) {
                 writeDocCache(
@@ -628,6 +734,16 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
                 workspaceId: wsId,
                 error: err,
               });
+              if (
+                !isWorkspaceEpochValid(
+                  wsId,
+                  wsEpoch,
+                  activeWorkspaceIdRef.current,
+                  workspaceEpochRef.current
+                )
+              ) {
+                return;
+              }
               showThrottledErrorToast(
                 `writeback:${data.path}`,
                 `后台回写 ${fileName} 失败，请稍后手动保存`
@@ -657,6 +773,7 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
         };
 
         const commitOpen = () => {
+          if (!isStillValid()) return;
           setTabs((prev) => {
             if (prev.some((t) => t.path === data.path)) return prev;
             return [...prev, newTab];
@@ -668,7 +785,10 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
           }
         };
 
-        if (switchMode && (contentToUse.length >= 18000 || loadingShown)) {
+        if (
+          shouldShowOpenFileLoadingOverlay(guardToken, getOpenFileGuardSnapshot()) &&
+          (contentToUse.length >= 18000 || loadingShown)
+        ) {
           const approxWan = (contentToUse.length / 10000).toFixed(1);
           setDocLoadingInfo({
             active: true,
@@ -679,13 +799,17 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
                 : '正在准备文档画布...',
           });
           requestAnimationFrame(() => {
+            if (!isStillValid()) return;
             requestAnimationFrame(() => {
+              if (!isStillValid()) return;
               commitOpen();
               if (docLoadingTimerRef.current) {
                 window.clearTimeout(docLoadingTimerRef.current);
               }
               docLoadingTimerRef.current = window.setTimeout(() => {
-                setDocLoadingInfo(null);
+                if (isStillValid()) {
+                  setDocLoadingInfo(null);
+                }
               }, 160);
             });
           });
@@ -699,13 +823,20 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
           error: err,
         });
         if (slowFetchTimer) window.clearTimeout(slowFetchTimer);
-        setDocLoadingInfo(null);
+        if (!shouldShowOpenFileError(guardToken, getOpenFileGuardSnapshot())) {
+          return;
+        }
+        if (switchMode) {
+          setDocLoadingInfo(null);
+        }
         showToast('读取文件失败');
       }
     },
     [
       workspaceProviderRef,
       activeWorkspaceIdRef,
+      workspaceEpochRef,
+      getOpenFileGuardSnapshot,
       tabsRef,
       loadHubFile,
       showToast,
@@ -1126,6 +1257,10 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
           window.clearTimeout(localStorageDebounceTimerRef.current);
           localStorageDebounceTimerRef.current = null;
         }
+        if (docLoadingTimerRef.current) {
+          window.clearTimeout(docLoadingTimerRef.current);
+          docLoadingTimerRef.current = null;
+        }
 
         const nextDescriptor = nextProvider.descriptor;
         const nextWsId = nextDescriptor.id;
@@ -1137,16 +1272,21 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
         if (prevProvider && prevProvider !== nextProvider) {
           prevProvider.dispose?.();
         }
+        workspaceEpochRef.current += 1;
+        openFileSeqRef.current += 1;
         activeWorkspaceIdRef.current = nextWsId;
+        activeTabPathRef.current = '';
         saveActiveWorkspaceId(nextWsId);
 
         setTabs([]);
         setActiveTabPath('');
+        setDocLoadingInfo(null);
         setTree([]);
         lastTreeSigRef.current = '';
         setSaveState('saved');
 
         if (!nextDescriptor.supportsGeminiHub) {
+          isGeminiHubModeRef.current = false;
           setHubTab(null);
           setIsGeminiHubMode(false);
         }
@@ -1187,15 +1327,20 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
       isWorkspaceSwitching,
       setIsWorkspaceSwitching,
       activeWorkspaceIdRef,
+      workspaceEpochRef,
+      activeTabPathRef,
+      isGeminiHubModeRef,
       hydratedWorkspaceIdRef,
       workspaceProviderRef,
       localStorageDebounceTimerRef,
+      docLoadingTimerRef,
       lastTreeSigRef,
       flushDirtyDocs,
       flushScrollPositionsToStorage,
       reloadScrollPositionsForWorkspace,
       setTabs,
       setActiveTabPath,
+      setDocLoadingInfo,
       setTree,
       setSaveState,
       setHubTab,
