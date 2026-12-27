@@ -1226,8 +1226,13 @@ export function useHubAndDocumentAnalysis({
     } else {
       const sLineIdx = Math.max(0, selectionRange.startLine - 1);
       const eLineIdx = Math.min(lines.length - 1, selectionRange.endLine - 1);
-      const loopStart = Math.max(sLineIdx, viewportLineRange.start);
-      const loopEnd = Math.min(eLineIdx, viewportLineRange.end);
+      const useWindowing = lines.length > 260;
+      const loopStart = useWindowing
+        ? Math.max(sLineIdx, viewportLineRange.start)
+        : sLineIdx;
+      const loopEnd = useWindowing
+        ? Math.min(eLineIdx, viewportLineRange.end)
+        : eLineIdx;
 
       if (loopStart > loopEnd) {
         setVisualSelectionRects((prev) => (prev.length === 0 ? prev : []));
@@ -1359,9 +1364,10 @@ export function useHubAndDocumentAnalysis({
 
   // Persistent Layout Observer Effect: attaches ResizeObserver, transitionstart/end & fonts.ready
   // strictly to container/view visibility so typing and caret movement never recreate observers.
+  // Supports asynchronous <pre> mount after <AnimatePresence mode="wait"> exits so selection & caret
+  // measurement schedulers are never silently dropped as no-ops.
   useEffect(() => {
-    const pre = highlightPreRef.current;
-    if (!pre || !isOverlayHostActive) {
+    if (!isOverlayHostActive) {
       scheduleSingleMeasureRef.current = () => {};
       startBoundedTrackingRef.current = () => {};
       return;
@@ -1406,9 +1412,13 @@ export function useHubAndDocumentAnalysis({
     let disposed = false;
     let singleRafId = 0;
     let trackRafId = 0;
+    let attachWaitRafId = 0;
+    let attachWaitFrames = 0;
     let trackStartTs = 0;
     let stableFrames = 0;
     let prevSnapshot: GeometrySnapshot | null = null;
+    let attachedPre: HTMLPreElement | null = null;
+    let resizeObserver: ResizeObserver | null = null;
 
     const stopBoundedTracking = () => {
       if (trackRafId) {
@@ -1418,8 +1428,71 @@ export function useHubAndDocumentAnalysis({
       stableFrames = 0;
     };
 
+    const detachPreObservers = () => {
+      if (attachedPre) {
+        attachedPre.removeEventListener('transitionstart', handleTransitionStart);
+        attachedPre.removeEventListener('transitionend', handleTransitionEnd);
+        attachedPre = null;
+      }
+      if (resizeObserver) {
+        resizeObserver.disconnect();
+        resizeObserver = null;
+      }
+    };
+
+    const ensurePreObserversAttached = (): boolean => {
+      const curPre = highlightPreRef.current;
+      if (!curPre) {
+        if (attachedPre) {
+          detachPreObservers();
+        }
+        return false;
+      }
+      if (curPre === attachedPre) {
+        return true;
+      }
+      detachPreObservers();
+      attachedPre = curPre;
+      curPre.addEventListener('transitionstart', handleTransitionStart);
+      curPre.addEventListener('transitionend', handleTransitionEnd);
+      if (typeof ResizeObserver !== 'undefined') {
+        let isInitialResize = true;
+        resizeObserver = new ResizeObserver(() => {
+          if (isInitialResize) {
+            isInitialResize = false;
+            return;
+          }
+          scheduleSingleMeasure();
+        });
+        resizeObserver.observe(curPre);
+      }
+      return true;
+    };
+
+    const startAttachWait = () => {
+      if (disposed || attachWaitRafId) return;
+      attachWaitFrames = 0;
+      const pollForPre = () => {
+        attachWaitRafId = 0;
+        if (disposed) return;
+        if (ensurePreObserversAttached()) {
+          prevSnapshot = computeCaretAndSelectionRef.current();
+          return;
+        }
+        attachWaitFrames += 1;
+        if (attachWaitFrames < 45) {
+          attachWaitRafId = requestAnimationFrame(pollForPre);
+        }
+      };
+      attachWaitRafId = requestAnimationFrame(pollForPre);
+    };
+
     const startBoundedTracking = () => {
       if (disposed) return;
+      if (!ensurePreObserversAttached()) {
+        startAttachWait();
+        return;
+      }
       const maxTrackWindowMs = Math.max(
         180,
         Math.min(340, Math.round(230 * animDurationScaleRef.current))
@@ -1431,6 +1504,7 @@ export function useHubAndDocumentAnalysis({
       const step = (now: number) => {
         trackRafId = 0;
         if (disposed) return;
+        ensurePreObserversAttached();
         const snap = computeCaretAndSelectionRef.current();
         if (isSnapshotWithinThreshold(prevSnapshot, snap)) {
           stableFrames += 1;
@@ -1448,43 +1522,37 @@ export function useHubAndDocumentAnalysis({
     };
 
     const scheduleSingleMeasure = () => {
-      if (disposed || singleRafId) return;
+      if (disposed) return;
+      if (!ensurePreObserversAttached()) {
+        startAttachWait();
+        return;
+      }
+      if (singleRafId) return;
       singleRafId = requestAnimationFrame(() => {
         singleRafId = 0;
         if (disposed) return;
+        ensurePreObserversAttached();
         prevSnapshot = computeCaretAndSelectionRef.current();
       });
     };
 
-    scheduleSingleMeasureRef.current = scheduleSingleMeasure;
-    startBoundedTrackingRef.current = startBoundedTracking;
-
-    const handleTransitionStart = (e: TransitionEvent) => {
+    function handleTransitionStart(e: TransitionEvent) {
       if (LAYOUT_TRANSITION_PROPS.has(e.propertyName)) {
         startBoundedTracking();
       }
-    };
+    }
 
-    const handleTransitionEnd = (e: TransitionEvent) => {
+    function handleTransitionEnd(e: TransitionEvent) {
       if (LAYOUT_TRANSITION_PROPS.has(e.propertyName)) {
         scheduleSingleMeasure();
       }
-    };
+    }
 
-    pre.addEventListener('transitionstart', handleTransitionStart);
-    pre.addEventListener('transitionend', handleTransitionEnd);
+    scheduleSingleMeasureRef.current = scheduleSingleMeasure;
+    startBoundedTrackingRef.current = startBoundedTracking;
 
-    let resizeObserver: ResizeObserver | null = null;
-    if (typeof ResizeObserver !== 'undefined') {
-      let isInitialResize = true;
-      resizeObserver = new ResizeObserver(() => {
-        if (isInitialResize) {
-          isInitialResize = false;
-          return;
-        }
-        scheduleSingleMeasure();
-      });
-      resizeObserver.observe(pre);
+    if (!ensurePreObserversAttached()) {
+      startAttachWait();
     }
 
     if (
@@ -1504,10 +1572,9 @@ export function useHubAndDocumentAnalysis({
       scheduleSingleMeasureRef.current = () => {};
       startBoundedTrackingRef.current = () => {};
       if (singleRafId) cancelAnimationFrame(singleRafId);
+      if (attachWaitRafId) cancelAnimationFrame(attachWaitRafId);
       stopBoundedTracking();
-      pre.removeEventListener('transitionstart', handleTransitionStart);
-      pre.removeEventListener('transitionend', handleTransitionEnd);
-      resizeObserver?.disconnect();
+      detachPreObservers();
     };
   }, [
     isOverlayHostActive,

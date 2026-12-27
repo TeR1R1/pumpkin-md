@@ -566,20 +566,51 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
         }
       });
 
-      // Batch write data-snap-measure on candidate lines only (hits .editor-sync-layer [data-snap-measure="true"] *)
-      for (let i = 0; i < candidateEls.length; i++) {
-        candidateEls[i].div.setAttribute('data-snap-measure', 'true');
-      }
-
-      // Batch read offsetHeight on candidate lines
+      // Measure settled heights via an offscreen clone probe inside preEl so we NEVER set
+      // data-snap-measure (transition: none) on live line DOM nodes — preserving all live
+      // Markdown syntax expand/collapse CSS transitions!
       const measuredHeights = new Array<number>(candidateEls.length);
-      for (let i = 0; i < candidateEls.length; i++) {
-        measuredHeights[i] = candidateEls[i].div.offsetHeight;
-      }
+      if (candidateEls.length > 0) {
+        const contentWidth = candidateEls[0].div.clientWidth;
+        const probe = document.createElement('div');
+        probe.setAttribute('data-snap-measure', 'true');
+        probe.setAttribute('aria-hidden', 'true');
+        probe.style.position = 'absolute';
+        probe.style.left = '0';
+        probe.style.top = '0';
+        probe.style.width = `${contentWidth}px`;
+        probe.style.margin = '0';
+        probe.style.padding = '0';
+        probe.style.visibility = 'hidden';
+        probe.style.pointerEvents = 'none';
+        probe.style.zIndex = '-1';
+        probe.style.overflow = 'hidden';
 
-      // Batch remove data-snap-measure
-      for (let i = 0; i < candidateEls.length; i++) {
-        candidateEls[i].div.removeAttribute('data-snap-measure');
+        const probeItems: (HTMLElement | null)[] = new Array(candidateEls.length);
+        for (let i = 0; i < candidateEls.length; i++) {
+          const { div } = candidateEls[i];
+          const visual = div.querySelector<HTMLElement>('[data-line-visual="true"]');
+          if (visual) {
+            const itemWrap = document.createElement('div');
+            itemWrap.style.margin = '0';
+            itemWrap.style.padding = '0';
+            if (div.style.lineHeight) {
+              itemWrap.style.lineHeight = div.style.lineHeight;
+            }
+            itemWrap.appendChild(visual.cloneNode(true));
+            probe.appendChild(itemWrap);
+            probeItems[i] = itemWrap;
+          } else {
+            probeItems[i] = null;
+          }
+        }
+
+        preEl.appendChild(probe);
+        for (let i = 0; i < candidateEls.length; i++) {
+          const itemWrap = probeItems[i];
+          measuredHeights[i] = itemWrap ? itemWrap.offsetHeight : candidateEls[i].div.offsetHeight;
+        }
+        probe.remove();
       }
 
       const morphTargets: { idx: number; div: HTMLElement; oldH: number; newH: number; deltaH: number }[] = [];
@@ -600,8 +631,9 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
         updateCursorAndSelectionMetrics(textareaRef.current, false, true);
       }
 
-      // FLIP compositor wrap transition: keep [data-line-strut="true"] and <div data-line-idx> at natural height,
-      // animate below visible lines' [data-line-motion="true"] via translateY(-cumDeltaH -> 0) and expanding lines via clip-path.
+      // FLIP compositor wrap transition: keep [data-line-strut="true"] and <div data-line-idx> at settled slot height,
+      // animate below visible lines' [data-line-motion="true"] via translateY(-cumDeltaH -> 0) and expanding lines via clip-path,
+      // while allowing .md-syntax-token CSS transitions to play smoothly without interruption.
       if (!reducedMotion && morphTargets.length > 0 && morphTargets.length <= 6 && !isVerticalPushFrame) {
         morphTargets.sort((a, b) => a.idx - b.idx);
         const morphDur = Math.max(110, Math.min(240, Math.round(160 * animDurationScale)));
@@ -626,13 +658,15 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
           shiftY: number;
           clipBottom: number;
           isMorphLine: boolean;
+          deltaH: number;
+          newH: number;
         }[] = [];
         let cumDeltaH = 0;
         for (let idx = firstIdx; idx <= lastVisibleIdx; idx++) {
           const morph = morphMap.get(idx);
           const shiftBefore = cumDeltaH;
           const deltaH = morph ? morph.deltaH : 0;
-          if (shiftBefore !== 0 || deltaH > 0) {
+          if (shiftBefore !== 0 || deltaH !== 0) {
             const div = morph ? morph.div : getLineDomElement(preEl, idx);
             if (div) {
               const motionLayer =
@@ -645,6 +679,8 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
                   shiftY: -shiftBefore,
                   clipBottom: Math.max(0, deltaH),
                   isMorphLine: Boolean(morph),
+                  deltaH,
+                  newH: morph ? morph.newH : 0,
                 });
               }
             }
@@ -658,6 +694,12 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
           task.motionLayer.getAnimations?.().forEach((a) => a.cancel());
           if (task.isMorphLine) {
             task.div.setAttribute('data-line-wrap-morph', 'true');
+            if (task.deltaH > 0) {
+              task.div.style.minHeight = `${task.newH}px`;
+            } else if (task.deltaH < 0) {
+              task.div.style.height = `${task.newH}px`;
+              task.div.style.overflow = 'visible';
+            }
           }
           const fromFrame: Keyframe = { overflowX: 'visible' };
           const toFrame: Keyframe = { overflowX: 'visible' };
@@ -676,6 +718,9 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
           if (task.isMorphLine) {
             const cleanup = () => {
               task.div.removeAttribute('data-line-wrap-morph');
+              task.div.style.minHeight = '';
+              task.div.style.height = '';
+              task.div.style.overflow = '';
             };
             anim.onfinish = cleanup;
             anim.oncancel = cleanup;

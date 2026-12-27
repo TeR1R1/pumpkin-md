@@ -445,6 +445,16 @@ describe('Architectural guards for state isolation and observer splitting', () =
     assert.doesNotMatch(deps, /\bdocLineIndex\b/);
   });
 
+  it('recovers selection & caret measurement schedulers when <pre> mounts asynchronously after AnimatePresence mode="wait"', () => {
+    const src = readSrc('src/hooks/useHubAndDocumentAnalysis.ts');
+    // Must not bail out permanently when highlightPreRef.current is null at effect-mount time
+    assert.doesNotMatch(src, /if\s*\(\s*!pre\s*\|\|\s*!isOverlayHostActive\s*\)/);
+    assert.match(src, /ensurePreObserversAttached/);
+    assert.match(src, /startAttachWait/);
+    // Non-virtualized documents (<= 260 lines) must not clip selection rects by viewportLineRange
+    assert.match(src, /const useWindowing = lines\.length > 260;/);
+  });
+
   it('guards closed-state modals with React.memo short-circuit comparators while keeping AnimatePresence', () => {
     const tagPopover = readSrc('src/components/TagAggregationPopover.tsx');
     assert.match(tagPopover, /prev\.activeTag === null && next\.activeTag === null/);

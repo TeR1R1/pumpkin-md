@@ -131,9 +131,6 @@
 .editor-sync-layer [data-push-no-morph="true"] *,
 .editor-sync-layer [data-push-no-morph="true"] *::before,
 .editor-sync-layer [data-push-no-morph="true"] *::after,
-.editor-sync-layer [data-line-wrap-morph="true"] *,
-.editor-sync-layer [data-line-wrap-morph="true"] *::before,
-.editor-sync-layer [data-line-wrap-morph="true"] *::after,
 .editor-sync-layer [data-snap-measure="true"] *,
 .editor-sync-layer [data-snap-measure="true"] *::before,
 .editor-sync-layer [data-snap-measure="true"] *::after {
