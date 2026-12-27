@@ -30,11 +30,14 @@ jobs:
           if [ -f package-lock.json ] || [ -f npm-shrinkwrap.json ]; then
             npm ci
           else
-            npm install --no-package-lock --legacy-peer-deps
+            npm install --no-package-lock
           fi
 
       - name: Lint
         run: npm run lint
+
+      - name: Test
+        run: npm test
 
       - name: Build
         run: npm run build
