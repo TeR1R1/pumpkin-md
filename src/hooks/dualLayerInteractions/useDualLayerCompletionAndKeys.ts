@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useCallback, useMemo, useState } from 'react';
+import React, { useEffect, useRef, useCallback, useMemo } from 'react';
 import { caretVisualStore } from '../../stores/caretVisualStore';
 import { evaluateInlineMathExpression } from '../../utils/textHelpers';
 import {
@@ -6,11 +6,6 @@ import {
   readWorkspaceJson,
   writeWorkspaceJson,
 } from '../../workspace';
-import type { SlashCommandItem } from '../../utils/slashCommands';
-import {
-  getCachedSlashCommands,
-  loadSlashCommands,
-} from '../../utils/slashCommandsLoader';
 import {
   findHeadingLineInContent,
   getDocParentDir,
@@ -24,6 +19,7 @@ import type { WorkspaceSyncState } from '../useWorkspaceSync';
 import type { DualLayerMetricsState } from '../useDualLayerMetrics';
 import type { EditorCommandsState } from '../useEditorCommands';
 import { dispatchEditorKeyDown } from '../editorKeyHandlers';
+import { useSlashCommandState } from './useSlashCommandState';
 
 /** 双链跳转、斜杠/双链补全、行内助手与键盘分发子钩子所需的最小依赖切片 */
 export type DualLayerCompletionAndKeysDeps = Pick<
@@ -76,6 +72,10 @@ export type DualLayerCompletionAndKeysDeps = Pick<
     handleUndo: () => void;
     handleRedo: () => void;
     markPlainTextPasteIntent: () => void;
+    openDailyNote?: () => void | Promise<void>;
+    createMilestoneSnapshot?: () => void | Promise<boolean>;
+    toggleFocusMode?: () => void;
+    openCommandPalette?: () => void;
   };
 
 /** 管理双链跳转与缺失文档创建、斜杠与双链补全、行内数学/URL 快捷助手及键盘事件分发 */
@@ -128,6 +128,10 @@ export function useDualLayerCompletionAndKeys({
   handleUndo,
   handleRedo,
   markPlainTextPasteIntent,
+  openDailyNote,
+  createMilestoneSnapshot,
+  toggleFocusMode,
+  openCommandPalette,
 }: DualLayerCompletionAndKeysDeps) {
   const missingWikilinkTimerRef = useRef<number | null>(null);
 
@@ -269,72 +273,18 @@ export function useDualLayerCompletionAndKeys({
     ]
   );
 
-  // 斜杠命令快捷菜单（仅在 "/" 菜单打开时按需加载模块）
-  const [slashMod, setSlashMod] = useState<typeof import('../../utils/slashCommands') | null>(() =>
-    getCachedSlashCommands()
-  );
-
-  useEffect(() => {
-    if (!slashMenuState?.open || slashMod) return;
-    let cancelled = false;
-    void loadSlashCommands().then((mod) => {
-      if (!cancelled) {
-        setSlashMod(mod);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [slashMenuState?.open, slashMod]);
-
-  const slashCommandItems = useMemo<SlashCommandItem[]>(
-    () => (slashMod ? slashMod.createSlashCommandItems() : []),
-    [slashMod]
-  );
-
-  const filteredSlashItems = useMemo(() => {
-    if (!slashMenuState?.open || !slashMod) return [];
-    return slashMod.filterSlashCommands(slashCommandItems, slashMenuState.query);
-  }, [slashMenuState, slashCommandItems, slashMod]);
-
-  const executeSlashCommand = useCallback(
-    (item: SlashCommandItem) => {
-      if (!currentDoc || !textareaRef.current || !slashMenuState) return;
-      const ta = textareaRef.current;
-      const val = currentDoc.content;
-      const replaceStart = slashMenuState.triggerIndex;
-      const replaceEnd = ta.selectionStart;
-      const prevMenuPos = { x: slashMenuState.x, y: slashMenuState.y };
-      const applyResolved = (mod: typeof import('../../utils/slashCommands')) => {
-        const { text: insertedText, cursorOffset } = mod.resolveSlashCommandInsert(item);
-        const nextVal = val.slice(0, replaceStart) + insertedText + val.slice(replaceEnd);
-        const nextCursor = replaceStart + cursorOffset;
-        setSlashMenuState(null);
-        applyEditorEdit(nextVal, nextCursor, nextCursor, true);
-        if (item.id === 'wikilink' || item.id === 'wikilink-embed') {
-          setWikilinkMenuState({
-            open: true,
-            x: prevMenuPos.x,
-            y: prevMenuPos.y,
-            triggerIndex: replaceStart,
-            query: '',
-            isEmbed: item.id === 'wikilink-embed',
-            selectedIndex: 0,
-          });
-        }
-      };
-      const cached = slashMod ?? getCachedSlashCommands();
-      if (cached) {
-        applyResolved(cached);
-        return;
-      }
-      void loadSlashCommands().then((mod) => {
-        if (textareaRef.current?.value !== val) return;
-        applyResolved(mod);
-      });
-    },
-    [currentDoc, slashMenuState, slashMod, applyEditorEdit, setSlashMenuState, setWikilinkMenuState]
-  );
+  const { slashCommandItems, filteredSlashItems, executeSlashCommand } = useSlashCommandState({
+    currentDoc,
+    slashMenuState,
+    textareaRef,
+    setSlashMenuState,
+    setWikilinkMenuState,
+    applyEditorEdit,
+    openDailyNote,
+    createMilestoneSnapshot,
+    toggleFocusMode,
+    openCommandPalette,
+  });
 
   const filteredWikilinkItems = useWikilinkHeadingCandidates({
     currentDoc,

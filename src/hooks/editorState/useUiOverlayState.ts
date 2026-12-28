@@ -132,9 +132,11 @@ export function useUiOverlayState() {
     open: boolean;
     x: number;
     y: number;
+    anchorTop?: number;
     triggerIndex: number;
     query: string;
     selectedIndex: number;
+    activeGroup?: import('../../utils/slashCommands').SlashCommandFilterTab;
   } | null>(null);
   const [wikilinkMenuState, setWikilinkMenuState] = useState<{
     open: boolean;

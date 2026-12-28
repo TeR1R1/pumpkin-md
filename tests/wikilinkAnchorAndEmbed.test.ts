@@ -322,7 +322,7 @@ describe('编辑器富块实时预览提取与斜杠命令注册', () => {
     const commands = createSlashCommandItems();
     const embedCmd = commands.find((cmd) => cmd.id === 'wikilink-embed');
     assert.ok(embedCmd, '应在 createSlashCommandItems 中注册 wikilink-embed 命令');
-    assert.equal(embedCmd.group, 'efficiency');
+    assert.equal(embedCmd.group, 'template');
     assert.equal(embedCmd.insert, '![[]]');
     assert.equal(embedCmd.cursorOffset, 3);
   });

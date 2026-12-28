@@ -13,6 +13,7 @@ export interface DualLayerInteractionsDeps {
   workspaceSync: WorkspaceSyncState;
   metrics: DualLayerMetricsState;
   editorCommands: EditorCommandsState;
+  createMilestoneSnapshot?: () => void | Promise<boolean>;
 }
 
 /** 双层编辑器交互薄门面：按最小依赖切片依次组合五个职责独立的交互子钩子 */
@@ -21,6 +22,7 @@ export function useDualLayerInteractions({
   workspaceSync,
   metrics,
   editorCommands,
+  createMilestoneSnapshot,
 }: DualLayerInteractionsDeps) {
   const clipboard = useDualLayerClipboard({
     expSmartPaste: editorState.expSmartPaste,
@@ -156,6 +158,13 @@ export function useDualLayerInteractions({
     handleUndo: inputAndHistory.handleUndo,
     handleRedo: inputAndHistory.handleRedo,
     markPlainTextPasteIntent: clipboard.markPlainTextPasteIntent,
+    openDailyNote: workspaceSync.openDailyNote,
+    createMilestoneSnapshot,
+    toggleFocusMode: () => editorState.setFocusMode((v) => !v),
+    openCommandPalette: () => {
+      editorState.setCommandPaletteMode('commands');
+      editorState.setCommandPaletteOpen(true);
+    },
   });
 
   const pointer = useDualLayerPointerInteractions({

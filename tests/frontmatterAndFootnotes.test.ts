@@ -354,7 +354,7 @@ describe('Slash commands: /frontmatter & /footnote', () => {
     const fnMatches = filterSlashCommands(items, 'footnote');
     assert.equal(fnMatches.length, 1);
     assert.equal(fnMatches[0].id, 'footnote');
-    assert.equal(fnMatches[0].group, 'efficiency');
+    assert.equal(fnMatches[0].group, 'template');
 
     const fnResolved = resolveSlashCommandInsert(fnMatches[0]);
     assert.equal(fnResolved.text, '[^1]\n\n[^1]: ');

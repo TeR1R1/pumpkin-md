@@ -290,6 +290,84 @@ describe('editorKeyHandlers (dispatchEditorKeyDown)', () => {
     assert.equal(enter.editResult, null);
   });
 
+  it('cycles slash menu group tabs on ArrowLeft/ArrowRight only when query is empty, and supports Home/End and empty Escape', () => {
+    const items = [{ id: 'h1' }, { id: 'h2' }, { id: 'h3' }];
+    const baseMenu: SlashMenuStateSnapshot = {
+      open: true,
+      triggerIndex: 0,
+      query: '',
+      x: 10,
+      y: 20,
+      selectedIndex: 2,
+      activeGroup: 'all',
+    };
+
+    const right = createKeyHarness({
+      val: '/',
+      start: 1,
+      key: 'ArrowRight',
+      slashMenuState: baseMenu,
+      filteredSlashItems: items,
+    });
+    assert.equal(right.handled, true);
+    assert.equal(right.prevented, true);
+    assert.equal(right.getSlashState()?.activeGroup, 'recent');
+    assert.equal(right.getSlashState()?.selectedIndex, 0);
+
+    const leftWrap = createKeyHarness({
+      val: '/',
+      start: 1,
+      key: 'ArrowLeft',
+      slashMenuState: baseMenu,
+      filteredSlashItems: items,
+    });
+    assert.equal(leftWrap.handled, true);
+    assert.equal(leftWrap.getSlashState()?.activeGroup, 'action');
+    assert.equal(leftWrap.getSlashState()?.selectedIndex, 0);
+
+    // Non-empty query should NOT hijack ArrowLeft/ArrowRight to switch group tabs
+    const leftWithQuery = createKeyHarness({
+      val: '/dm',
+      start: 3,
+      key: 'ArrowLeft',
+      slashMenuState: { ...baseMenu, query: 'dm', activeGroup: 'all' },
+      filteredSlashItems: items,
+    });
+    assert.equal(leftWithQuery.getSlashState()?.activeGroup, 'all');
+
+    // Home / End quick jump
+    const endKey = createKeyHarness({
+      val: '/',
+      start: 1,
+      key: 'End',
+      slashMenuState: { ...baseMenu, selectedIndex: 0 },
+      filteredSlashItems: items,
+    });
+    assert.equal(endKey.handled, true);
+    assert.equal(endKey.getSlashState()?.selectedIndex, 2);
+
+    const homeKey = createKeyHarness({
+      val: '/',
+      start: 1,
+      key: 'Home',
+      slashMenuState: { ...baseMenu, selectedIndex: 2 },
+      filteredSlashItems: items,
+    });
+    assert.equal(homeKey.handled, true);
+    assert.equal(homeKey.getSlashState()?.selectedIndex, 0);
+
+    // Escape closes even when filteredSlashItems is empty
+    const emptyEsc = createKeyHarness({
+      val: '/nope',
+      start: 5,
+      key: 'Escape',
+      slashMenuState: { ...baseMenu, query: 'nope' },
+      filteredSlashItems: [],
+    });
+    assert.equal(emptyEsc.handled, true);
+    assert.equal(emptyEsc.getSlashState(), null);
+  });
+
   it('handles core editor shortcuts (Mod+S, Mod+B, Mod+Z/Y, Mod+Shift+K, Mod+/)', () => {
     const save = createKeyHarness({ val: 'hello', start: 0, key: 's', ctrlKey: true });
     assert.deepEqual(save.calls, ['save:notes/test.md']);
