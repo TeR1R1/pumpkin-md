@@ -1,0 +1,610 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { resolveLineMeasureTargets } from '../src/utils/caretDomMeasure';
+import {
+  animateInlinePushTail,
+  measureCandidateLineHeights,
+} from '../src/components/DualLayerEditorView';
+
+function createMockElement(tagName = 'div', init?: {
+  attrs?: Record<string, string>;
+  classes?: string[];
+  offsetHeight?: number;
+  clientWidth?: number;
+  lineHeight?: string;
+  children?: HTMLElement[];
+}) {
+  const attrs = new Map<string, string>(Object.entries(init?.attrs ?? {}));
+  const classes = new Set<string>(init?.classes ?? []);
+  const childList: HTMLElement[] = [...(init?.children ?? [])];
+  const style: Record<string, string> = {};
+  if (init?.lineHeight) {
+    style.lineHeight = init.lineHeight;
+  }
+
+  let parentRef: { removeChild?: (child: HTMLElement) => void } | null = null;
+
+  const el: Record<string, unknown> = {
+    tagName: tagName.toUpperCase(),
+    nodeType: 1,
+    style,
+    children: childList,
+    offsetHeight: init?.offsetHeight ?? 24,
+    clientWidth: init?.clientWidth ?? 640,
+    getAttribute: (name: string) => attrs.get(name) ?? null,
+    setAttribute: (name: string, value: string) => {
+      attrs.set(name, value);
+    },
+    classList: {
+      contains: (cls: string) => classes.has(cls),
+    },
+    appendChild: (child: HTMLElement & { __setParent?: (p: unknown) => void }) => {
+      childList.push(child);
+      child.__setParent?.(el);
+      return child;
+    },
+    removeChild: (child: HTMLElement) => {
+      const idx = childList.indexOf(child);
+      if (idx >= 0) childList.splice(idx, 1);
+      return child;
+    },
+    remove: () => {
+      parentRef?.removeChild?.(el as unknown as HTMLElement);
+      parentRef = null;
+    },
+    __setParent: (p: { removeChild?: (child: HTMLElement) => void } | null) => {
+      parentRef = p;
+    },
+  };
+
+  return el as unknown as HTMLElement & {
+    __attrs?: Map<string, string>;
+    __children?: HTMLElement[];
+  };
+}
+
+describe('resolveLineMeasureTargets 动效包裹层快路径', () => {
+  it('识别 data-line-motion="true" 动效包裹层并零 querySelector 命中非表格行', () => {
+    let lineQueryCalls = 0;
+    let motionQueryCalls = 0;
+    let visualQueryCalls = 0;
+
+    const strutSpan = createMockElement('span', {
+      attrs: { 'data-line-strut': 'true' },
+    });
+    const visualSpan = createMockElement('span', {
+      attrs: { 'data-line-visual': 'true' },
+    });
+    (visualSpan as unknown as { querySelector: () => null }).querySelector = () => {
+      visualQueryCalls += 1;
+      return null;
+    };
+
+    const motionLayer = createMockElement('div', {
+      attrs: { 'data-line-motion': 'true' },
+      children: [visualSpan],
+    });
+    (motionLayer as unknown as { querySelector: () => null }).querySelector = () => {
+      motionQueryCalls += 1;
+      return null;
+    };
+
+    const lineDiv = createMockElement('div', {
+      attrs: { 'data-line-idx': '3', 'data-line-table': 'false' },
+      children: [strutSpan, motionLayer],
+    });
+    (lineDiv as unknown as { querySelector: () => null }).querySelector = () => {
+      lineQueryCalls += 1;
+      return null;
+    };
+
+    const resolved = resolveLineMeasureTargets(lineDiv);
+    assert.equal(resolved.strutSpan, strutSpan);
+    assert.equal(resolved.visualSpan, visualSpan);
+    assert.equal(resolved.isTableLine, false);
+    assert.equal(lineQueryCalls, 0, '不得退化调用 lineDiv.querySelector');
+    assert.equal(motionQueryCalls, 0, '不得退化调用 motionLayer.querySelector');
+    assert.equal(visualQueryCalls, 0, '非表格行不得退化调用 visualSpan.querySelector(.md-table-cell-align)');
+  });
+
+  it('即使未显式提供 data-line-table，也能在标准 data-line-motion 结构下零 querySelector 识别表格行与非表格行', () => {
+    let nonTableQueryCalls = 0;
+    let tableQueryCalls = 0;
+
+    const strut1 = createMockElement('span', { attrs: { 'data-line-strut': 'true' } });
+    const visual1 = createMockElement('span', { attrs: { 'data-line-visual': 'true' } });
+    (visual1 as unknown as { querySelector: () => null }).querySelector = () => {
+      nonTableQueryCalls += 1;
+      return null;
+    };
+    const motion1 = createMockElement('div', {
+      attrs: { 'data-line-motion': 'true' },
+      children: [visual1],
+    });
+    const nonTableLine = createMockElement('div', {
+      children: [strut1, motion1],
+    });
+    (nonTableLine as unknown as { querySelector: () => null }).querySelector = () => {
+      nonTableQueryCalls += 1;
+      return null;
+    };
+
+    const nonTableResolved = resolveLineMeasureTargets(nonTableLine);
+    assert.equal(nonTableResolved.strutSpan, strut1);
+    assert.equal(nonTableResolved.visualSpan, visual1);
+    assert.equal(nonTableResolved.isTableLine, false);
+    assert.equal(nonTableQueryCalls, 0);
+
+    const strut2 = createMockElement('span', { attrs: { 'data-line-strut': 'true' } });
+    const tableBackdrop = createMockElement('div', { attrs: { 'data-line-backdrop': 'table' } });
+    const visual2 = createMockElement('span', { attrs: { 'data-line-visual': 'true' } });
+    (visual2 as unknown as { querySelector: () => null }).querySelector = () => {
+      tableQueryCalls += 1;
+      return null;
+    };
+    const motion2 = createMockElement('div', {
+      attrs: { 'data-line-motion': 'true' },
+      children: [tableBackdrop, visual2],
+    });
+    const tableLine = createMockElement('div', {
+      children: [strut2, motion2],
+    });
+    (tableLine as unknown as { querySelector: () => null }).querySelector = () => {
+      tableQueryCalls += 1;
+      return null;
+    };
+
+    const tableResolved = resolveLineMeasureTargets(tableLine);
+    assert.equal(tableResolved.strutSpan, strut2);
+    assert.equal(tableResolved.visualSpan, visual2);
+    assert.equal(tableResolved.isTableLine, true);
+    assert.equal(tableQueryCalls, 0);
+  });
+});
+
+describe('measureCandidateLineHeights 同行直读与离屏隔离宿主测高', () => {
+  it('同行输入场景直接读取活动行 div.offsetHeight，彻底跳过 cloneNode 与离屏探针挂载', () => {
+    let cloneCalls = 0;
+    let hostAppendCalls = 0;
+    let createElementCalls = 0;
+
+    const visual = createMockElement('span', { attrs: { 'data-line-visual': 'true' } });
+    (visual as unknown as { cloneNode: () => HTMLElement }).cloneNode = () => {
+      cloneCalls += 1;
+      return createMockElement('span');
+    };
+    const motion = createMockElement('div', {
+      attrs: { 'data-line-motion': 'true' },
+      children: [visual],
+    });
+    const activeDiv = createMockElement('div', {
+      attrs: { 'data-line-idx': '4', 'data-line-table': 'false' },
+      offsetHeight: 52,
+      children: [motion],
+    });
+
+    const snapMeasureHost = createMockElement('pre', {
+      attrs: { 'data-snap-measure-host': 'true' },
+    });
+    const origAppend = snapMeasureHost.appendChild.bind(snapMeasureHost);
+    snapMeasureHost.appendChild = (<T extends Node>(node: T) => {
+      hostAppendCalls += 1;
+      return origAppend(node);
+    }) as typeof snapMeasureHost.appendChild;
+
+    const mockDoc = {
+      createElement: (tag: string) => {
+        createElementCalls += 1;
+        return createMockElement(tag);
+      },
+    } as unknown as Pick<Document, 'createElement'>;
+
+    const heights = measureCandidateLineHeights({
+      candidateEls: [{ idx: 4, div: activeDiv }],
+      curFocusStartIdx: 4,
+      curFocusEndIdx: 4,
+      prevFocusStartIdx: 4,
+      prevFocusEndIdx: 4,
+      editorFocused: true,
+      prevEditorFocused: true,
+      isSameBaseline: true,
+      liveMarkdown: true,
+      disableInlineMorph: false,
+      snapMeasureHostEl: snapMeasureHost,
+      doc: mockDoc,
+    });
+
+    assert.deepEqual(heights, [52]);
+    assert.equal(cloneCalls, 0, '同行聚焦活动行不得触发 visual.cloneNode(true)');
+    assert.equal(createElementCalls, 0, '同行聚焦活动行不得创建任何探针节点');
+    assert.equal(hostAppendCalls, 0, '同行聚焦活动行不得向离屏宿主挂载探针');
+  });
+
+  it('跨行焦点切换场景仅对失焦/新获焦行在离屏宿主执行探针测高，保持聚焦行直读且测后彻底清理探针', () => {
+    let blurredCloneCalls = 0;
+    let keptActiveCloneCalls = 0;
+    let hostAppendCalls = 0;
+    let probeAttrValue: string | null = null;
+    let probeWidthSeen = '';
+
+    const blurredVisual = createMockElement('span', { attrs: { 'data-line-visual': 'true' } });
+    (blurredVisual as unknown as { cloneNode: () => HTMLElement }).cloneNode = () => {
+      blurredCloneCalls += 1;
+      return createMockElement('span', { offsetHeight: 26 });
+    };
+    const blurredMotion = createMockElement('div', {
+      attrs: { 'data-line-motion': 'true' },
+      children: [blurredVisual],
+    });
+    // 活节点仍处于 CSS 过渡中（52px），离屏探针测得稳态收回高度（26px）
+    const blurredDiv = createMockElement('div', {
+      attrs: { 'data-line-idx': '2', 'data-line-table': 'false' },
+      offsetHeight: 52,
+      clientWidth: 720,
+      children: [blurredMotion],
+    });
+
+    const keptActiveVisual = createMockElement('span', { attrs: { 'data-line-visual': 'true' } });
+    (keptActiveVisual as unknown as { cloneNode: () => HTMLElement }).cloneNode = () => {
+      keptActiveCloneCalls += 1;
+      return createMockElement('span');
+    };
+    const keptActiveMotion = createMockElement('div', {
+      attrs: { 'data-line-motion': 'true' },
+      children: [keptActiveVisual],
+    });
+    const keptActiveDiv = createMockElement('div', {
+      attrs: { 'data-line-idx': '3', 'data-line-table': 'false' },
+      offsetHeight: 78,
+      clientWidth: 720,
+      children: [keptActiveMotion],
+    });
+
+    const snapMeasureHost = createMockElement('pre', {
+      attrs: { 'data-snap-measure-host': 'true' },
+    });
+    const origHostAppend = snapMeasureHost.appendChild.bind(snapMeasureHost);
+    snapMeasureHost.appendChild = (<T extends Node>(node: T) => {
+      hostAppendCalls += 1;
+      const probeEl = node as unknown as HTMLElement;
+      probeAttrValue = probeEl.getAttribute('data-snap-measure');
+      probeWidthSeen = probeEl.style.width;
+      return origHostAppend(node);
+    }) as typeof snapMeasureHost.appendChild;
+
+    let createdCount = 0;
+    const mockDoc = {
+      createElement: (tag: string) => {
+        createdCount += 1;
+        // 第 1 个创建的是 probe，第 2 个是 itemWrap（模拟稳态收回高度 26px）
+        return createMockElement(tag, { offsetHeight: createdCount === 2 ? 26 : 0 });
+      },
+    } as unknown as Pick<Document, 'createElement'>;
+
+    const heights = measureCandidateLineHeights({
+      candidateEls: [
+        { idx: 2, div: blurredDiv },
+        { idx: 3, div: keptActiveDiv },
+      ],
+      curFocusStartIdx: 3,
+      curFocusEndIdx: 3,
+      prevFocusStartIdx: 2,
+      prevFocusEndIdx: 3,
+      editorFocused: true,
+      prevEditorFocused: true,
+      isSameBaseline: true,
+      liveMarkdown: true,
+      disableInlineMorph: false,
+      snapMeasureHostEl: snapMeasureHost,
+      doc: mockDoc,
+    });
+
+    assert.deepEqual(heights, [26, 78]);
+    assert.equal(blurredCloneCalls, 1, '失焦行应通过离屏探针克隆测量稳态高度');
+    assert.equal(keptActiveCloneCalls, 0, '保持聚焦的活动行应直接读取 offsetHeight，跳过克隆');
+    assert.equal(hostAppendCalls, 1, '探针应挂载到独立离屏宿主');
+    assert.equal(probeAttrValue, 'true', '离屏探针必须标记 data-snap-measure="true"');
+    assert.equal(probeWidthSeen, '720px', '离屏探针宽度必须与内容宽度一致');
+    assert.equal(snapMeasureHost.children.length, 0, '测高完成后必须立即移除离屏探针');
+  });
+});
+
+describe('animateInlinePushTail 先读后写无回流时序验证', () => {
+  it('单行路径复用已测行高时零 offsetHeight 读取，且先读后写无强制回流', () => {
+    const events: string[] = [];
+    let offsetHeightReads = 0;
+
+    const tailStyle = { display: 'inline' };
+    const tailEl = {
+      nodeType: 1,
+      style: tailStyle,
+      nextSibling: null,
+      parentNode: null as unknown,
+      getAnimations: () => [],
+      animate: () => {
+        events.push('write:animate');
+        return { onfinish: null, oncancel: null } as unknown as Animation;
+      },
+    } as unknown as HTMLElement;
+
+    const anchorEl = {
+      nodeType: 1,
+      nextSibling: tailEl,
+      parentNode: null as unknown,
+    } as unknown as HTMLElement;
+
+    const visualEl = {
+      getAttribute: (name: string) => (name === 'data-line-visual' ? 'true' : null),
+      querySelector: (sel: string) => {
+        if (sel === '[data-push-anchor="true"]') return anchorEl;
+        if (sel === '[data-push-tail="true"]') return tailEl;
+        return null;
+      },
+    } as unknown as HTMLElement;
+    (anchorEl as unknown as { parentNode: HTMLElement }).parentNode = visualEl;
+    (tailEl as unknown as { parentNode: HTMLElement }).parentNode = visualEl;
+
+    const motionEl = {
+      getAttribute: (name: string) => (name === 'data-line-motion' ? 'true' : null),
+      children: [visualEl],
+    } as unknown as HTMLElement;
+
+    const lineDiv = {
+      getAttribute: (name: string) => (name === 'data-line-table' ? 'false' : null),
+      children: [motionEl],
+      get offsetHeight() {
+        offsetHeightReads += 1;
+        events.push('read:offsetHeight');
+        return 26;
+      },
+    } as unknown as HTMLElement;
+
+    const cleanupRef = {
+      current: (() => {
+        events.push('write:cleanup');
+      }) as (() => void) | null,
+    };
+
+    // 传入步骤 2 已测得的当前行高度（26px），完全跳过 lineDiv.offsetHeight 读取
+    animateInlinePushTail(lineDiv, -8, 120, 'ease-out', 26, true, cleanupRef, 26);
+
+    assert.equal(offsetHeightReads, 0, '传入已测行高后不得再次读取 lineDiv.offsetHeight');
+    assert.deepEqual(events, ['write:cleanup', 'write:animate']);
+    assert.equal(tailStyle.display, 'inline-block');
+    assert.equal(typeof cleanupRef.current, 'function');
+
+    // 未传入已测行高时，fallback 读取 offsetHeight 也必须先于 cleanup 写入发生
+    events.length = 0;
+    cleanupRef.current = () => {
+      events.push('write:cleanup');
+    };
+    animateInlinePushTail(lineDiv, -8, 120, 'ease-out', 26, true, cleanupRef);
+    assert.equal(offsetHeightReads, 1);
+    assert.deepEqual(events, ['read:offsetHeight', 'write:cleanup', 'write:animate']);
+  });
+
+  it('多行软折行路径所有 getBoundingClientRect / getClientRects 读取均先于上一帧 cleanup 写入完成', () => {
+    const events: string[] = [];
+
+    const tailStyle = { display: 'inline' };
+    const tailEl = {
+      nodeType: 1,
+      style: tailStyle,
+      nextSibling: null,
+      parentNode: null as unknown,
+      getClientRects: () => {
+        events.push('read:tailClientRects');
+        return [{ top: 52, left: 100, width: 40, height: 26 }];
+      },
+      getAnimations: () => [],
+      animate: () => {
+        events.push('write:animate');
+        return { onfinish: null, oncancel: null } as unknown as Animation;
+      },
+    } as unknown as HTMLElement;
+
+    const anchorEl = {
+      nodeType: 1,
+      nextSibling: tailEl,
+      parentNode: null as unknown,
+      getBoundingClientRect: () => {
+        events.push('read:anchorRect');
+        return { top: 52, left: 96, width: 0, height: 26 };
+      },
+    } as unknown as HTMLElement;
+
+    const visualEl = {
+      getAttribute: (name: string) => (name === 'data-line-visual' ? 'true' : null),
+      querySelector: (sel: string) => {
+        if (sel === '[data-push-anchor="true"]') return anchorEl;
+        if (sel === '[data-push-tail="true"]') return tailEl;
+        return null;
+      },
+    } as unknown as HTMLElement;
+    (anchorEl as unknown as { parentNode: HTMLElement }).parentNode = visualEl;
+    (tailEl as unknown as { parentNode: HTMLElement }).parentNode = visualEl;
+
+    const motionEl = {
+      getAttribute: (name: string) => (name === 'data-line-motion' ? 'true' : null),
+      children: [visualEl],
+    } as unknown as HTMLElement;
+
+    const lineDiv = {
+      getAttribute: (name: string) => (name === 'data-line-table' ? 'false' : null),
+      children: [motionEl],
+    } as unknown as HTMLElement;
+
+    const cleanupRef = {
+      current: (() => {
+        events.push('write:cleanup');
+      }) as (() => void) | null,
+    };
+
+    // 传入多行折行高度（78px >= 26 * 1.45），走多行软折行路径
+    animateInlinePushTail(lineDiv, -8, 120, 'ease-out', 26, true, cleanupRef, 78);
+
+    const firstWriteIdx = events.findIndex((e) => e.startsWith('write:'));
+    const lastReadIdx = events.reduce((acc, e, idx) => (e.startsWith('read:') ? idx : acc), -1);
+    assert.ok(firstWriteIdx > -1, '必须执行写阶段');
+    assert.ok(lastReadIdx > -1, '必须执行多行软折行几何读取');
+    assert.ok(
+      lastReadIdx < firstWriteIdx,
+      `所有几何读取必须先于写入完成，实际时序：${events.join(' -> ')}`
+    );
+    assert.equal(tailStyle.display, 'inline-block');
+  });
+
+  it('多行折行尾部 Range 二分查找路径也在上一帧 cleanup 写入前完成全部 getClientRects 读取', () => {
+    const events: string[] = [];
+    const origDocument = (globalThis as Record<string, unknown>).document;
+    const origWindow = (globalThis as Record<string, unknown>).window;
+
+    const textNode = {
+      nodeValue: 'abcdefghij',
+      isConnected: true,
+      parentNode: {
+        insertBefore: () => {
+          events.push('write:insertBefore');
+        },
+        removeChild: () => {},
+      },
+    } as unknown as Text;
+
+    const tailEl = {
+      nodeType: 1,
+      style: { display: 'inline' },
+      nextSibling: null,
+      parentNode: null as unknown,
+      getClientRects: () => {
+        events.push('read:tailClientRects');
+        // 返回 2 个 rect 表示尾部已发生跨行软折行，触发 Range 二分路径
+        return [
+          { top: 52, left: 100, width: 80, height: 26 },
+          { top: 78, left: 0, width: 60, height: 26 },
+        ];
+      },
+    } as unknown as HTMLElement;
+
+    const anchorEl = {
+      nodeType: 1,
+      nextSibling: tailEl,
+      parentNode: null as unknown,
+      getBoundingClientRect: () => {
+        events.push('read:anchorRect');
+        return { top: 52, left: 96, width: 0, height: 26 };
+      },
+      compareDocumentPosition: () => 4,
+    } as unknown as HTMLElement;
+
+    const visualEl = {
+      getAttribute: (name: string) => (name === 'data-line-visual' ? 'true' : null),
+      querySelector: (sel: string) => {
+        if (sel === '[data-push-anchor="true"]') return anchorEl;
+        if (sel === '[data-push-tail="true"]') return tailEl;
+        return null;
+      },
+    } as unknown as HTMLElement;
+    (anchorEl as unknown as { parentNode: HTMLElement }).parentNode = visualEl;
+    (tailEl as unknown as { parentNode: HTMLElement }).parentNode = visualEl;
+
+    const motionEl = {
+      getAttribute: (name: string) => (name === 'data-line-motion' ? 'true' : null),
+      children: [visualEl],
+    } as unknown as HTMLElement;
+
+    const lineDiv = {
+      getAttribute: (name: string) => (name === 'data-line-table' ? 'false' : null),
+      children: [motionEl],
+    } as unknown as HTMLElement;
+
+    let walked = false;
+    (globalThis as Record<string, unknown>).document = {
+      createTreeWalker: () => ({
+        nextNode: () => {
+          if (walked) return null;
+          walked = true;
+          return textNode;
+        },
+      }),
+      createRange: () => {
+        let endOffset = 0;
+        return {
+          setStart: () => {},
+          setEnd: (_node: Node, end: number) => {
+            endOffset = end;
+          },
+          getClientRects: () => {
+            events.push('read:rangeClientRects');
+            if (endOffset <= 4) {
+              return [{ top: 52, left: 100, width: endOffset * 10, height: 26 }];
+            }
+            return [
+              { top: 52, left: 100, width: 40, height: 26 },
+              { top: 78, left: 0, width: (endOffset - 4) * 10, height: 26 },
+            ];
+          },
+        };
+      },
+      createElement: () => ({
+        style: {} as Record<string, string>,
+        textContent: '',
+        setAttribute: () => {},
+        animate: () => {
+          events.push('write:animate');
+          return { onfinish: null, oncancel: null, cancel: () => {} };
+        },
+      }),
+    };
+    (globalThis as Record<string, unknown>).window = {
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+
+    try {
+      const cleanupRef = {
+        current: (() => {
+          events.push('write:cleanup');
+        }) as (() => void) | null,
+      };
+      animateInlinePushTail(lineDiv, -8, 120, 'ease-out', 26, true, cleanupRef, 78);
+
+      const firstWriteIdx = events.findIndex((e) => e.startsWith('write:'));
+      const lastReadIdx = events.reduce((acc, e, idx) => (e.startsWith('read:') ? idx : acc), -1);
+      assert.ok(firstWriteIdx > -1, '必须进入写阶段');
+      assert.ok(lastReadIdx > -1, '必须执行 Range 几何读取');
+      assert.ok(
+        lastReadIdx < firstWriteIdx,
+        `Range 二分查找几何读取必须全部先于写入完成，实际时序：${events.join(' -> ')}`
+      );
+      assert.equal(textNode.nodeValue, 'efghij');
+    } finally {
+      (globalThis as Record<string, unknown>).document = origDocument;
+      (globalThis as Record<string, unknown>).window = origWindow;
+    }
+  });
+});
+
+describe('离屏宿主与零污染结构守卫', () => {
+  it('DualLayerCanvas 提供隔离离屏测高宿主并完整保留 PR #107 空态对比度令牌', () => {
+    const canvasSrc = fs.readFileSync(
+      path.resolve('src/components/DualLayerCanvas.tsx'),
+      'utf8'
+    );
+    assert.match(canvasSrc, /data-snap-measure-host="true"/);
+    assert.match(canvasSrc, /contain:\s*'layout style'/);
+    assert.match(canvasSrc, /visibility:\s*'hidden'/);
+    assert.match(canvasSrc, /pointerEvents:\s*'none'/);
+    assert.match(canvasSrc, /text-\[var\(--text-muted\)\]/);
+  });
+
+  it('DualLayerEditorView 彻底移除 preEl.appendChild(probe) 污染路径', () => {
+    const editorViewSrc = fs.readFileSync(
+      path.resolve('src/components/DualLayerEditorView.tsx'),
+      'utf8'
+    );
+    assert.doesNotMatch(editorViewSrc, /preEl\.appendChild\(probe\)/);
+    assert.match(editorViewSrc, /snapMeasureHostEl\.appendChild\(probe\)/);
+  });
+});

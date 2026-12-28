@@ -31,6 +31,7 @@ import {
   computeVerticalPushViewportPlan,
   computeWrapMorphShiftY,
 } from '../utils/typewriterMotionHelpers';
+import { resolveLineMeasureTargets } from '../utils/caretDomMeasure';
 import type {
   EditorViewSlice,
   DocLoadingSlice,
@@ -99,11 +100,12 @@ function escapeCssAttrValue(value: string): string {
 
 function collectFollowingElementSiblings(anchorEl: HTMLElement, stopAt: HTMLElement): HTMLElement[] {
   const result: HTMLElement[] = [];
+  const elementNodeType = typeof Node !== 'undefined' ? Node.ELEMENT_NODE : 1;
   let cur: Node | null = anchorEl;
   while (cur && cur !== stopAt) {
     let sibling = cur.nextSibling;
     while (sibling) {
-      if (sibling.nodeType === Node.ELEMENT_NODE) {
+      if (sibling.nodeType === elementNodeType) {
         result.push(sibling as HTMLElement);
       }
       sibling = sibling.nextSibling;
@@ -113,38 +115,71 @@ function collectFollowingElementSiblings(anchorEl: HTMLElement, stopAt: HTMLElem
   return result;
 }
 
-function animateInlinePushTail(
+function findLineVisualElement(lineDiv: HTMLElement): HTMLElement | null {
+  const { visualSpan } = resolveLineMeasureTargets(lineDiv);
+  if (visualSpan !== lineDiv) return visualSpan;
+  return lineDiv.getAttribute?.('data-line-visual') === 'true' ? lineDiv : null;
+}
+
+/**
+ * 内联推拉动效（读写严格分阶段）：
+ * - 优先复用步骤 2 已测得的当前行高度判断 `isSingleVisualLine`，避免在写回上一帧清理样式后再次读取 `offsetHeight`；
+ * - 单行与多行软折行路径均确保全部几何读取（`offsetHeight` / `getBoundingClientRect` / `getClientRects`）先于 `activeCleanupRef.current?.()` 写入完成。
+ */
+export function animateInlinePushTail(
   lineDiv: HTMLElement | null,
   shiftPx: number,
   duration: number,
   easing: string,
   exactLineHeightPx: number,
   wordWrap: boolean,
-  activeCleanupRef: React.MutableRefObject<(() => void) | null>
+  activeCleanupRef: React.MutableRefObject<(() => void) | null>,
+  measuredLineHeightPx?: number
 ): void {
-  activeCleanupRef.current?.();
-  activeCleanupRef.current = null;
-  if (!lineDiv) return;
+  const flushPreviousCleanup = () => {
+    activeCleanupRef.current?.();
+    activeCleanupRef.current = null;
+  };
 
-  const visualEl = lineDiv.querySelector<HTMLElement>('[data-line-visual="true"]');
-  if (!visualEl) return;
+  if (!lineDiv) {
+    flushPreviousCleanup();
+    return;
+  }
+
+  // 读阶段：定位视觉层与推拉锚点，并复用已测行高（或先于写入读取 offsetHeight）判定单行/多行折行
+  const visualEl = findLineVisualElement(lineDiv);
+  if (!visualEl) {
+    flushPreviousCleanup();
+    return;
+  }
   const anchorEl = visualEl.querySelector<HTMLElement>('[data-push-anchor="true"]');
-  if (!anchorEl) return;
+  if (!anchorEl) {
+    flushPreviousCleanup();
+    return;
+  }
 
-  const isSingleVisualLine = !wordWrap || lineDiv.offsetHeight < exactLineHeightPx * 1.45;
+  const resolvedLineHeightPx =
+    typeof measuredLineHeightPx === 'number' &&
+    Number.isFinite(measuredLineHeightPx) &&
+    measuredLineHeightPx > 0
+      ? measuredLineHeightPx
+      : wordWrap
+      ? lineDiv.offsetHeight
+      : exactLineHeightPx;
+  const isSingleVisualLine = !wordWrap || resolvedLineHeightPx < exactLineHeightPx * 1.45;
   const tailEl = visualEl.querySelector<HTMLElement>('[data-push-tail="true"]');
 
   if (isSingleVisualLine) {
+    // 写阶段：先清理上一帧状态，再提升为 inline-block 并启动纯合成层 translateX WAAPI（全程零几何回读）
+    flushPreviousCleanup();
+
     const targets = collectFollowingElementSiblings(anchorEl, visualEl);
     if (targets.length === 0 && tailEl) {
       targets.push(tailEl);
     }
     if (targets.length === 0) return;
 
-    // Read phase: capture original inline display values
     const origDisplays = targets.map((el) => el.style.display);
-
-    // Write phase: promote to inline-block and animate compositor translateX
     let cleaned = false;
     const anims: Animation[] = [];
     const cleanup = () => {
@@ -177,86 +212,104 @@ function animateInlinePushTail(
     return;
   }
 
-  // Multi-line soft-wrap: animate only the trailing fragment on the current visual line
+  // 多行软折行路径（读阶段）：所有 getBoundingClientRect / getClientRects 读取均在上一帧清理写入前完成
   const anchorRect = anchorEl.getBoundingClientRect();
   const lineTopTolerance = Math.max(4, exactLineHeightPx * 0.45);
 
-  // Fast path: cursor is on the last visual line (tailEl does not wrap onto another row)
+  // 快路径：光标位于最后一个视觉行（tailEl 未再跨行折行）
+  let sameLineTargets: HTMLElement[] | null = null;
   if (tailEl) {
     const tailRects = tailEl.getClientRects();
     if (tailRects.length === 1 && Math.abs(tailRects[0].top - anchorRect.top) <= lineTopTolerance) {
       const followingEls = collectFollowingElementSiblings(anchorEl, visualEl);
-      const sameLineTargets: HTMLElement[] = [];
+      const matched: HTMLElement[] = [];
       for (let i = 0; i < followingEls.length; i++) {
         const el = followingEls[i];
         const rects = el.getClientRects();
         if (rects.length === 1 && Math.abs(rects[0].top - anchorRect.top) <= lineTopTolerance) {
-          sameLineTargets.push(el);
+          matched.push(el);
         } else {
           break;
         }
       }
-      if (sameLineTargets.length === 0) {
-        sameLineTargets.push(tailEl);
+      if (matched.length === 0) {
+        matched.push(tailEl);
       }
-
-      const origDisplays = sameLineTargets.map((el) => el.style.display);
-      let cleaned = false;
-      const cleanup = () => {
-        if (cleaned) return;
-        cleaned = true;
-        for (let i = 0; i < sameLineTargets.length; i++) {
-          sameLineTargets[i].style.display = origDisplays[i];
-        }
-        if (activeCleanupRef.current === cleanup) {
-          activeCleanupRef.current = null;
-        }
-      };
-
-      let primaryAnim: Animation | null = null;
-      for (let i = 0; i < sameLineTargets.length; i++) {
-        const el = sameLineTargets[i];
-        el.getAnimations?.().forEach((a) => a.cancel());
-        el.style.display = 'inline-block';
-        const anim = el.animate(
-          [{ transform: `translateX(${shiftPx}px)` }, { transform: 'translateX(0px)' }],
-          { duration, easing }
-        );
-        if (!primaryAnim) primaryAnim = anim;
-      }
-      if (primaryAnim) {
-        primaryAnim.onfinish = cleanup;
-        primaryAnim.oncancel = cleanup;
-        activeCleanupRef.current = cleanup;
-      }
-      return;
+      sameLineTargets = matched;
     }
   }
 
-  // Wrapped tail path: use Range binary search to locate the exact same-visual-line text slice
-  if (typeof document.createRange !== 'function' || typeof document.createTreeWalker !== 'function') {
+  if (sameLineTargets) {
+    // 写阶段：清理上一帧状态并批量启动同视觉行元素 translateX 推拉动画
+    flushPreviousCleanup();
+
+    const origDisplays = sameLineTargets.map((el) => el.style.display);
+    let cleaned = false;
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      for (let i = 0; i < sameLineTargets.length; i++) {
+        sameLineTargets[i].style.display = origDisplays[i];
+      }
+      if (activeCleanupRef.current === cleanup) {
+        activeCleanupRef.current = null;
+      }
+    };
+
+    let primaryAnim: Animation | null = null;
+    for (let i = 0; i < sameLineTargets.length; i++) {
+      const el = sameLineTargets[i];
+      el.getAnimations?.().forEach((a) => a.cancel());
+      el.style.display = 'inline-block';
+      const anim = el.animate(
+        [{ transform: `translateX(${shiftPx}px)` }, { transform: 'translateX(0px)' }],
+        { duration, easing }
+      );
+      if (!primaryAnim) primaryAnim = anim;
+    }
+    if (primaryAnim) {
+      primaryAnim.onfinish = cleanup;
+      primaryAnim.oncancel = cleanup;
+      activeCleanupRef.current = cleanup;
+    }
+    return;
+  }
+
+  // 折行尾部路径（读阶段）：通过 Range 二分查找精确定位当前视觉行内的文本切片
+  if (
+    typeof document === 'undefined' ||
+    typeof document.createRange !== 'function' ||
+    typeof document.createTreeWalker !== 'function'
+  ) {
+    flushPreviousCleanup();
     return;
   }
   const walkerRoot = tailEl || visualEl;
-  const walker = document.createTreeWalker(walkerRoot, NodeFilter.SHOW_TEXT);
+  const showTextFilter = typeof NodeFilter !== 'undefined' ? NodeFilter.SHOW_TEXT : 4;
+  const walker = document.createTreeWalker(walkerRoot, showTextFilter);
   let firstTextNode: Text | null = null;
   let currentNode = walker.nextNode();
+  const docPosFollowing =
+    typeof Node !== 'undefined' ? Node.DOCUMENT_POSITION_FOLLOWING : 4;
   while (currentNode) {
     const textNode = currentNode as Text;
     if (
       textNode.nodeValue &&
       textNode.nodeValue.length > 0 &&
-      (anchorEl.compareDocumentPosition(textNode) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+      (anchorEl.compareDocumentPosition(textNode) & docPosFollowing) !== 0
     ) {
       firstTextNode = textNode;
       break;
     }
     currentNode = walker.nextNode();
   }
-  if (!firstTextNode || !firstTextNode.parentNode) return;
+  if (!firstTextNode || !firstTextNode.parentNode) {
+    flushPreviousCleanup();
+    return;
+  }
 
-  const origText = firstTextNode.nodeValue || '';
-  const textLen = origText.length;
+  const measuredText = firstTextNode.nodeValue || '';
+  const textLen = measuredText.length;
   const range = document.createRange();
   let lo = 1;
   let hi = textLen;
@@ -278,15 +331,22 @@ function animateInlinePushTail(
       hi = mid - 1;
     }
   }
-  if (sameLineEnd <= 0) return;
 
-  // Keep React's original Text node in place under its parent; insert a transient inline-block span before it
+  // 写阶段：所有几何测量完成后再执行上一帧清理与瞬态片段包裹动画
+  flushPreviousCleanup();
+  if (sameLineEnd <= 0 || !firstTextNode.isConnected || !firstTextNode.parentNode) return;
+
+  const origText = firstTextNode.nodeValue || '';
+  const clampedEnd = Math.min(sameLineEnd, origText.length);
+  if (clampedEnd <= 0) return;
+
+  // 保留 React 原生 Text 节点在父节点中的挂载关系，在其前方插入瞬态 inline-block 片段
   const parent = firstTextNode.parentNode;
   const transientSpan = document.createElement('span');
   transientSpan.setAttribute('data-push-segment', 'true');
   transientSpan.style.display = 'inline-block';
-  transientSpan.textContent = origText.slice(0, sameLineEnd);
-  firstTextNode.nodeValue = origText.slice(sameLineEnd);
+  transientSpan.textContent = origText.slice(0, clampedEnd);
+  firstTextNode.nodeValue = origText.slice(clampedEnd);
   parent.insertBefore(transientSpan, firstTextNode);
 
   let cleaned = false;
@@ -560,6 +620,8 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     layoutKey: '',
     height: 0,
   });
+  const snapMeasureHostRef = useRef<HTMLPreElement | null>(null);
+  const prevEditorFocusedRef = useRef<boolean>(false);
 
   // Synchronously measure Caret after React commits updated <pre> DOM, animate line-wrap height changes when syntax unfolds/collapses, and run smooth text movement transition
   useLayoutEffect(() => {
@@ -580,6 +642,8 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     const curFocusEndIdx = Math.max(0, Math.max(cursorLine, selectionRange.endLine) - 1);
     const prevFocus = prevFocusRangeRef.current;
     prevFocusRangeRef.current = { startIdx: curFocusStartIdx, endIdx: curFocusEndIdx };
+    const prevEditorFocused = prevEditorFocusedRef.current;
+    prevEditorFocusedRef.current = editorFocused;
 
     const recentAction = lastPushActionRef.current;
     const isRecentAction = Boolean(recentAction && performance.now() - recentAction.timestamp < 180);
@@ -944,6 +1008,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
       }
     }
 
+    const measuredLineHeightMap = new Map<number, number>();
     if (preEl && wordWrap && typeof Element.prototype.animate === 'function') {
       const prevRecord = prevLineHeightsRef.current;
       const isSameBaseline = prevRecord.path === docPath && prevRecord.layoutKey === layoutKey;
@@ -984,57 +1049,26 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
         }
       });
 
-      // Measure settled heights via an offscreen clone probe inside preEl so we NEVER set
-      // data-snap-measure (transition: none) on live line DOM nodes — preserving all live
-      // Markdown syntax expand/collapse CSS transitions!
-      const measuredHeights = new Array<number>(candidateEls.length);
-      if (candidateEls.length > 0) {
-        const contentWidth = candidateEls[0].div.clientWidth;
-        const probe = document.createElement('div');
-        probe.setAttribute('data-snap-measure', 'true');
-        probe.setAttribute('aria-hidden', 'true');
-        probe.style.position = 'absolute';
-        probe.style.left = '0';
-        probe.style.top = '0';
-        probe.style.width = `${contentWidth}px`;
-        probe.style.margin = '0';
-        probe.style.padding = '0';
-        probe.style.visibility = 'hidden';
-        probe.style.pointerEvents = 'none';
-        probe.style.zIndex = '-1';
-        probe.style.overflow = 'hidden';
-
-        const probeItems: (HTMLElement | null)[] = new Array(candidateEls.length);
-        for (let i = 0; i < candidateEls.length; i++) {
-          const { div } = candidateEls[i];
-          const visual = div.querySelector<HTMLElement>('[data-line-visual="true"]');
-          if (visual) {
-            const itemWrap = document.createElement('div');
-            itemWrap.style.margin = '0';
-            itemWrap.style.padding = '0';
-            if (div.style.lineHeight) {
-              itemWrap.style.lineHeight = div.style.lineHeight;
-            }
-            itemWrap.appendChild(visual.cloneNode(true));
-            probe.appendChild(itemWrap);
-            probeItems[i] = itemWrap;
-          } else {
-            probeItems[i] = null;
-          }
-        }
-
-        preEl.appendChild(probe);
-        for (let i = 0; i < candidateEls.length; i++) {
-          const itemWrap = probeItems[i];
-          measuredHeights[i] = itemWrap ? itemWrap.offsetHeight : candidateEls[i].div.offsetHeight;
-        }
-        probe.remove();
-      }
+      // 分层测高：同行聚焦活动行直接读取 div.offsetHeight，仅刚失焦/跨行语法过渡行在独立离屏宿主内执行探针测量
+      const measuredHeights = measureCandidateLineHeights({
+        candidateEls,
+        curFocusStartIdx,
+        curFocusEndIdx,
+        prevFocusStartIdx: prevFocus.startIdx,
+        prevFocusEndIdx: prevFocus.endIdx,
+        editorFocused,
+        prevEditorFocused,
+        isSameBaseline,
+        liveMarkdown,
+        disableInlineMorph,
+        snapMeasureHostEl: snapMeasureHostRef.current,
+      });
 
       const morphTargets: { idx: number; div: HTMLElement; oldH: number; newH: number; deltaH: number }[] = [];
       for (let i = 0; i < candidateEls.length; i++) {
         const { idx, div } = candidateEls[i];
         const h = measuredHeights[i];
+        measuredLineHeightMap.set(idx, h);
         if (isSameBaseline && !isVerticalPushFrame) {
           const oldH = heightsMap.get(idx);
           if (oldH !== undefined && Math.abs(h - oldH) >= Math.round(exactLineHeightPx * 0.45)) {
@@ -1276,7 +1310,8 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
           easing,
           exactLineHeightPx,
           wordWrap,
-          activeInlinePushCleanupRef
+          activeInlinePushCleanupRef,
+          measuredLineHeightMap.get(action.lineIdx - 1)
         );
       }
     } else if (action.type === 'swap-lines') {
@@ -1392,7 +1427,8 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
         easing,
         exactLineHeightPx,
         wordWrap,
-        activeInlinePushCleanupRef
+        activeInlinePushCleanupRef,
+        measuredLineHeightMap.get(action.lineIdx)
       );
     }
 
@@ -2319,6 +2355,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
                     isEmpty={currentDoc.content.length === 0}
                     emptyPlaceholder="直接开始书写..."
                     highlightPreRef={highlightPreRef}
+                    snapMeasureHostRef={snapMeasureHostRef}
                     fontSize={fontSize}
                     exactLineHeightPx={exactLineHeightPx}
                     tabSize={tabSize}
@@ -2496,3 +2533,133 @@ export const DocumentLoadingOverlay = React.memo(function DocumentLoadingOverlay
         </AnimatePresence>
   );
 });
+
+export interface MeasureCandidateLineHeightsParams {
+  candidateEls: { idx: number; div: HTMLElement }[];
+  curFocusStartIdx: number;
+  curFocusEndIdx: number;
+  prevFocusStartIdx: number;
+  prevFocusEndIdx: number;
+  editorFocused: boolean;
+  prevEditorFocused: boolean;
+  isSameBaseline: boolean;
+  liveMarkdown: boolean;
+  disableInlineMorph: boolean;
+  snapMeasureHostEl: HTMLElement | null;
+  doc?: Pick<Document, 'createElement'>;
+}
+
+/**
+ * 候选行分层测高编排器：
+ * 1. 同行直读快路径：对已处于聚焦/选区且无实时 Markdown 语法过渡的活动行（或非实时渲染/瞬时变形模式），
+ *    在统一读阶段直接读取 `div.offsetHeight`，彻底跳过 `cloneNode(true)` 与探针 DOM 创建；
+ * 2. 离屏隔离测高路径：仅当候选行包含刚失焦或刚切换焦点且可能触发实时语法变形的非稳态行时，
+ *    在独立离屏宿主 `snapMeasureHostEl`（受 `contain: layout style` 隔离）内挂载 `[data-snap-measure="true"]` 探针，
+ *    严禁污染主 `<pre>` 布局树。
+ */
+export function measureCandidateLineHeights(
+  params: MeasureCandidateLineHeightsParams
+): number[] {
+  const {
+    candidateEls,
+    curFocusStartIdx,
+    curFocusEndIdx,
+    prevFocusStartIdx,
+    prevFocusEndIdx,
+    editorFocused,
+    prevEditorFocused,
+    isSameBaseline,
+    liveMarkdown,
+    disableInlineMorph,
+    snapMeasureHostEl,
+    doc = typeof document !== 'undefined' ? document : undefined,
+  } = params;
+
+  const measuredHeights = new Array<number>(candidateEls.length);
+  if (candidateEls.length === 0) return measuredHeights;
+
+  const directIndices: number[] = [];
+  const probeIndices: number[] = [];
+
+  for (let i = 0; i < candidateEls.length; i++) {
+    const { idx } = candidateEls[i];
+    const isCurFocused = editorFocused && idx >= curFocusStartIdx && idx <= curFocusEndIdx;
+    const wasPrevFocused =
+      prevEditorFocused && idx >= prevFocusStartIdx && idx <= prevFocusEndIdx;
+    const canDirectRead =
+      !liveMarkdown ||
+      disableInlineMorph ||
+      (isCurFocused && (wasPrevFocused || !isSameBaseline));
+    if (canDirectRead) {
+      directIndices.push(i);
+    } else {
+      probeIndices.push(i);
+    }
+  }
+
+  // 统一读阶段：先批量读取全部可直读活动行的 offsetHeight
+  for (let i = 0; i < directIndices.length; i++) {
+    const idxPos = directIndices[i];
+    measuredHeights[idxPos] = candidateEls[idxPos].div.offsetHeight;
+  }
+
+  if (probeIndices.length === 0) {
+    return measuredHeights;
+  }
+
+  // 若离屏宿主尚未挂载或缺少文档对象，优雅退回直读，绝不回退到 preEl.appendChild
+  if (!snapMeasureHostEl || !doc) {
+    for (let i = 0; i < probeIndices.length; i++) {
+      const idxPos = probeIndices[i];
+      measuredHeights[idxPos] = candidateEls[idxPos].div.offsetHeight;
+    }
+    return measuredHeights;
+  }
+
+  // 在修改离屏宿主前读取内容宽度，保证读阶段彻底闭合
+  const contentWidth = candidateEls[probeIndices[0]].div.clientWidth;
+  const probe = doc.createElement('div');
+  probe.setAttribute('data-snap-measure', 'true');
+  probe.setAttribute('aria-hidden', 'true');
+  probe.style.position = 'absolute';
+  probe.style.left = '0';
+  probe.style.top = '0';
+  probe.style.width = `${contentWidth}px`;
+  probe.style.margin = '0';
+  probe.style.padding = '0';
+  probe.style.visibility = 'hidden';
+  probe.style.pointerEvents = 'none';
+  probe.style.zIndex = '-1';
+  probe.style.overflow = 'hidden';
+
+  const probeItems: { idxPos: number; itemWrap: HTMLElement }[] = [];
+  for (let i = 0; i < probeIndices.length; i++) {
+    const idxPos = probeIndices[i];
+    const { div } = candidateEls[idxPos];
+    const visual = findLineVisualElement(div);
+    if (visual) {
+      const itemWrap = doc.createElement('div');
+      itemWrap.style.margin = '0';
+      itemWrap.style.padding = '0';
+      if (div.style.lineHeight) {
+        itemWrap.style.lineHeight = div.style.lineHeight;
+      }
+      itemWrap.appendChild(visual.cloneNode(true));
+      probe.appendChild(itemWrap);
+      probeItems.push({ idxPos, itemWrap });
+    } else {
+      measuredHeights[idxPos] = div.offsetHeight;
+    }
+  }
+
+  if (probeItems.length > 0) {
+    snapMeasureHostEl.appendChild(probe);
+    for (let i = 0; i < probeItems.length; i++) {
+      const { idxPos, itemWrap } = probeItems[i];
+      measuredHeights[idxPos] = itemWrap.offsetHeight;
+    }
+    probe.remove();
+  }
+
+  return measuredHeights;
+}
