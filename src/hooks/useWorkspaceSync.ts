@@ -40,7 +40,6 @@ import {
   pruneStarredPathsToFileSet,
   toggleStarredPath,
 } from '../utils/starredPathsHelpers';
-import { toggleTaskLineInContent } from '../utils/todoHelpers';
 import { useCloudSync } from './useCloudSync';
 import { useGlobalShortcuts } from './useGlobalShortcuts';
 import {
@@ -58,6 +57,18 @@ export interface FlushDirtyResult {
 }
 
 export { resolveSseExternalWatchSupport, shouldTriggerVisibilitySync };
+
+let todoHelpersPromise: Promise<typeof import('../utils/todoHelpers')> | null = null;
+
+function loadTodoHelpers() {
+  if (!todoHelpersPromise) {
+    todoHelpersPromise = import('../utils/todoHelpers').catch((err) => {
+      todoHelpersPromise = null;
+      throw err;
+    });
+  }
+  return todoHelpersPromise;
+}
 
 export function useWorkspaceSync(state: EditorStateAndPrefs) {
   const {
@@ -804,6 +815,22 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
       expectedRawLine: string
     ): Promise<boolean> => {
       const wsId = activeWorkspaceIdRef.current;
+      let toggleTaskLineInContent: (typeof import('../utils/todoHelpers'))['toggleTaskLineInContent'];
+      try {
+        ({ toggleTaskLineInContent } = await loadTodoHelpers());
+      } catch (err) {
+        console.warn('[useWorkspaceSync] 加载待办解析模块失败:', {
+          path: filePath,
+          workspaceId: wsId,
+          error: err,
+        });
+        if (activeWorkspaceIdRef.current === wsId) {
+          showToast(`更新待办失败：${filePath.split('/').pop() || filePath}`);
+        }
+        return false;
+      }
+
+      if (activeWorkspaceIdRef.current !== wsId) return false;
       const openTab = tabsRef.current.find((t) => t.path === filePath);
 
       if (openTab) {

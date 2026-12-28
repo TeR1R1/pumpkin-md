@@ -16,14 +16,20 @@ import {
   removeStarredPathsOnDelete,
 } from '../utils/starredPathsHelpers';
 import { appendTabHistorySnapshot } from '../utils/workspaceSyncRaces';
-import {
-  executeWorkspaceWikilinkRewrite,
-  formatWikilinkUndoToastMessage,
-  formatWikilinkUpdateToastMessage,
-  undoWorkspaceWikilinkRewrite,
-  type WikilinkBatchUndoRecord,
-} from '../utils/wikilinkBatchUpdater';
+import type { WikilinkBatchUndoRecord } from '../utils/wikilinkBatchUpdater';
 import { requestImmediateOutlineAnalysis } from './useDocumentMetricsAndBacklinks';
+
+let wikilinkBatchUpdaterPromise: Promise<typeof import('../utils/wikilinkBatchUpdater')> | null = null;
+
+function loadWikilinkBatchUpdater() {
+  if (!wikilinkBatchUpdaterPromise) {
+    wikilinkBatchUpdaterPromise = import('../utils/wikilinkBatchUpdater').catch((err) => {
+      wikilinkBatchUpdaterPromise = null;
+      throw err;
+    });
+  }
+  return wikilinkBatchUpdaterPromise;
+}
 
 let externalImportPromise: Promise<typeof import('../workspace/externalImport')> | null = null;
 
@@ -158,7 +164,22 @@ export function useFileTreeOperations({
     const isStillValid = () =>
       activeWorkspaceIdRef.current === wsId && workspaceEpochRef.current === epoch;
 
-    const rewriteResult = await executeWorkspaceWikilinkRewrite({
+    let wikilinkBatchUpdater: typeof import('../utils/wikilinkBatchUpdater');
+    try {
+      wikilinkBatchUpdater = await loadWikilinkBatchUpdater();
+    } catch (err) {
+      console.warn('[useFileTreeOperations] 加载双链批量更新模块失败:', err);
+      if (isStillValid()) {
+        showToast(baseSuccessMessage);
+      }
+      return;
+    }
+
+    if (!isStillValid()) {
+      return;
+    }
+
+    const rewriteResult = await wikilinkBatchUpdater.executeWorkspaceWikilinkRewrite({
       provider,
       workspaceId: wsId,
       workspaceEpoch: epoch,
@@ -192,7 +213,7 @@ export function useFileTreeOperations({
       await fetchTree(false);
     }
 
-    const toastMsg = formatWikilinkUpdateToastMessage({
+    const toastMsg = wikilinkBatchUpdater.formatWikilinkUpdateToastMessage({
       baseMessage: baseSuccessMessage,
       updatedDocCount: rewriteResult.updatedDocs.length,
       totalReplacements: rewriteResult.totalReplacements,
@@ -216,7 +237,7 @@ export function useFileTreeOperations({
               showToast('工作区已切换，无法撤销上次双链更新');
               return;
             }
-            const undoRes = await undoWorkspaceWikilinkRewrite({
+            const undoRes = await wikilinkBatchUpdater.undoWorkspaceWikilinkRewrite({
               provider: workspaceProviderRef.current,
               record: undoRecord,
               isStillValid: () =>
@@ -243,7 +264,7 @@ export function useFileTreeOperations({
               await fetchTree(false);
             }
             showToast(
-              formatWikilinkUndoToastMessage({
+              wikilinkBatchUpdater.formatWikilinkUndoToastMessage({
                 restoredDocCount: undoRes.restoredDocs.length,
                 totalReplacements: undoRecord.totalReplacements,
                 failedPaths: undoRes.failedPaths,

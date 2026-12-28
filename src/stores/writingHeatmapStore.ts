@@ -1,7 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { safeGetJSON, safeRemoveItem, safeSetJSON } from '../utils/safeStorage';
 import {
-  buildHeatmapExportSummary,
   formatLocalDateKey,
   hashDocId,
   normalizeHeatmapDays,
@@ -11,7 +10,8 @@ import {
   WRITING_HEATMAP_STORAGE_KEY,
   type WritingHeatmapDayMap,
   type WritingHeatmapStorePayload,
-} from '../utils/writingHeatmapHelpers';
+} from '../utils/writingHeatmapCore';
+import { buildHeatmapExportSummary } from '../utils/writingHeatmapHelpers';
 
 type Listener = () => void;
 

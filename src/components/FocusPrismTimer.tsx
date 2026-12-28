@@ -11,7 +11,7 @@ import {
   type FocusPrismStatus,
 } from '../utils/focusPrismHelpers';
 import { focusPrismStore } from '../stores/focusPrismStore';
-import { writingHeatmapStore } from '../stores/writingHeatmapStore';
+import { recordFocusMinutesInHeatmap } from '../stores/writingHeatmapStore';
 
 export interface FocusPrismTimerProps {
   open: boolean;
@@ -154,7 +154,7 @@ export const FocusPrismTimer = React.memo(function FocusPrismTimer({
           1,
           Math.round(sessionTotalSecondsRef.current / 60)
         );
-        writingHeatmapStore.recordFocusMinutes(completedMinutes);
+        recordFocusMinutesInHeatmap(completedMinutes);
         const delta = computeSessionWordDelta(
           latestWordCountRef.current,
           baselineWordsRef.current
