@@ -615,9 +615,8 @@
     max-width var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
-/* CSS-Native Zero-Drift Line Numbers:
-   Automatically shares each line's exact wrapped/collapsed height with 0 extra DOM nodes */
-.has-line-numbers > div[data-line-idx]::before {
+/* 统一垂直运动层行号：挂载在 [data-line-motion="true"] 伪元素上，随正文与块级背景同频平移且外层容器 0px 静止 */
+.has-line-numbers > div > [data-line-motion="true"]::before {
   content: attr(data-line-num);
   position: absolute;
   left: -3.6rem;
@@ -633,12 +632,12 @@
   transition: color 120ms ease;
 }
 
-.has-line-numbers > div[data-line-focused="true"]::before {
+.has-line-numbers > div[data-line-focused="true"] > [data-line-motion="true"]::before {
   color: #A8C7FA !important;
   font-weight: 500;
 }
 
-.light-mode .has-line-numbers > div[data-line-focused="true"]::before {
+.light-mode .has-line-numbers > div[data-line-focused="true"] > [data-line-motion="true"]::before {
   color: #0B57D0 !important;
   font-weight: 500;
 }

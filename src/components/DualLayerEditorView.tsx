@@ -29,6 +29,7 @@ import {
   computeSwapLinesViewportPlan,
   computeVerticalPushViewportPlan,
   computeWrapMorphShiftY,
+  runWrapMorphAnimation,
 } from '../utils/typewriterMotionHelpers';
 import { resolveLineMeasureTargets } from '../utils/caretDomMeasure';
 import type {
@@ -926,6 +927,8 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
             curtainEl.setAttribute('data-heading-fold-curtain', 'true');
             curtainEl.setAttribute('aria-hidden', 'true');
             curtainEl.className = `pointer-events-none select-none absolute left-0 right-0 m-0 px-8 ${fontClass} ${
+              showLineNumbers ? 'has-line-numbers ' : ''
+            }${
               wordWrap ? 'whitespace-pre-wrap break-words' : 'whitespace-pre'
             }`;
             curtainEl.style.top = `${validCurtain.curtainTopPx}px`;
@@ -933,7 +936,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
             curtainEl.style.fontSize = `${fontSize}px`;
             curtainEl.style.lineHeight = `${exactLineHeightPx}px`;
             curtainEl.style.tabSize = String(tabSize);
-            curtainEl.style.overflow = 'hidden';
+            curtainEl.style.overflow = 'visible';
             curtainEl.style.zIndex = '4';
             curtainEl.style.willChange = 'transform, opacity, clip-path';
             curtainEl.appendChild(validCurtain.fragment);
@@ -943,12 +946,12 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
               [
                 {
                   opacity: 1,
-                  clipPath: 'inset(0 0 0% 0)',
+                  clipPath: 'inset(0 -120px 0% -120px)',
                   transform: 'translateY(0px)',
                 },
                 {
                   opacity: 0,
-                  clipPath: 'inset(0 0 100% 0)',
+                  clipPath: 'inset(0 -120px 100% -120px)',
                   transform: 'translateY(-6px)',
                 },
               ],
@@ -1205,43 +1208,20 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
           cumDeltaH += deltaH;
         }
 
-        // Write phase: run compositor-only translateY & clipPath WAAPI animations
+        // 写入阶段：通过代际守卫执行纯合成层 translateY & clipPath WAAPI 动画，避免旧动画异步 oncancel 清空新状态
         for (let i = 0; i < flipTasks.length; i++) {
           const task = flipTasks[i];
-          task.motionLayer.getAnimations?.().forEach((a) => a.cancel());
-          if (task.isMorphLine) {
-            task.div.setAttribute('data-line-wrap-morph', 'true');
-            if (task.deltaH > 0) {
-              task.div.style.minHeight = `${task.newH}px`;
-            } else if (task.deltaH < 0) {
-              task.div.style.height = `${task.newH}px`;
-              task.div.style.overflow = 'visible';
-            }
-          }
-          const fromFrame: Keyframe = { overflowX: 'visible' };
-          const toFrame: Keyframe = { overflowX: 'visible' };
-          if (task.shiftY !== 0) {
-            fromFrame.transform = `translateY(${task.shiftY}px)`;
-            toFrame.transform = 'translateY(0px)';
-          }
-          if (task.clipBottom > 0) {
-            fromFrame.clipPath = `inset(0 -120px ${task.clipBottom}px -120px)`;
-            toFrame.clipPath = 'inset(0 -120px 0px -120px)';
-          }
-          const anim = task.motionLayer.animate([fromFrame, toFrame], {
-            duration: morphDur,
+          runWrapMorphAnimation({
+            div: task.div,
+            motionLayer: task.motionLayer,
+            shiftY: task.shiftY,
+            clipBottom: task.clipBottom,
+            isMorphLine: task.isMorphLine,
+            deltaH: task.deltaH,
+            newH: task.newH,
+            durationMs: morphDur,
             easing: morphEasing,
           });
-          if (task.isMorphLine) {
-            const cleanup = () => {
-              task.div.removeAttribute('data-line-wrap-morph');
-              task.div.style.minHeight = '';
-              task.div.style.height = '';
-              task.div.style.overflow = '';
-            };
-            anim.onfinish = cleanup;
-            anim.oncancel = cleanup;
-          }
         }
       }
     } else if (
@@ -1312,14 +1292,13 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
         ? 'cubic-bezier(0.22, 1, 0.36, 1)'
         : easing;
 
-      // Read phase: O(1) per-line lookup via getLineDomElement, skipping table cells
+      // 读取阶段：按 O(1) 定位行节点，全量纳入普通行、代码块与 Markdown 表格行参与垂直平移
       const verticalTargets: { motionLayer: HTMLElement; startY: number }[] = [];
       const collectVerticalRange = (startIdx: number, endIdx: number, baseStartY: number) => {
         for (let idx = startIdx; idx <= endIdx; idx++) {
           const div = getLineDomElement(preEl, idx);
-          if (!div || div.querySelector('.md-table-cell-align')) continue;
-          // Animate [data-line-motion="true"] (wrapping backdrops + heading controls + [data-line-visual="true"])
-          // while keeping [data-line-strut="true"] and <div data-line-idx> 100% untransformed!
+          if (!div) continue;
+          // 仅平移 [data-line-motion="true"]（含行号、块级背景、折叠按钮与正文），外层与 strut 维持 0px 静止
           const motionLayer =
             div.querySelector<HTMLElement>('[data-line-motion="true"]') ||
             div.querySelector<HTMLElement>('[data-line-visual="true"]');
@@ -1377,6 +1356,23 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
       const blockEnd = action.endLineIdx ?? action.lineIdx;
       const movedCount = Math.max(1, action.movedCount ?? blockEnd - blockStart + 1);
       const neighborIdx = direction === 'up' ? blockEnd + 1 : blockStart - 1;
+
+      const resolveMeasuredLineHeight = (idx: number): number => {
+        const cachedH = measuredLineHeightMap.get(idx);
+        if (cachedH && cachedH > 0) return cachedH;
+        const div = getLineDomElement(preEl, idx);
+        if (div && div.offsetHeight > 0) return div.offsetHeight;
+        return exactLineHeightPx;
+      };
+
+      let blockHeightPx = 0;
+      const maxMeasuredBlockEnd = Math.min(blockEnd, blockStart + 7);
+      for (let l = blockStart; l <= maxMeasuredBlockEnd; l++) {
+        blockHeightPx += resolveMeasuredLineHeight(l);
+      }
+      const neighborHeightPx =
+        neighborIdx >= 0 ? resolveMeasuredLineHeight(neighborIdx) : exactLineHeightPx;
+
       const swapPlan = computeSwapLinesViewportPlan({
         direction,
         movedCount,
@@ -1384,19 +1380,21 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
         pushAnimScale: scaleMult,
         actualScrollDelta,
         expTypewriterScroll,
+        blockHeightPx,
+        neighborHeightPx,
       });
       const swapEasing = swapPlan.useMonotonicEasing
         ? 'cubic-bezier(0.22, 1, 0.36, 1)'
         : easing;
 
-      // Read phase: collect swap targets via O(1) getLineDomElement
+      // 读取阶段：按 O(1) 收集交换行运动节点（含 Markdown 表格数据行）
       const swapTargets: { motionLayer: HTMLElement; startY: number }[] = [];
       const visitedSwapIdx = new Set<number>();
       const collectSwapLine = (idx: number, baseStartY: number) => {
         if (idx < 0 || visitedSwapIdx.has(idx)) return;
         visitedSwapIdx.add(idx);
         const div = getLineDomElement(preEl, idx);
-        if (!div || div.querySelector('.md-table-cell-align')) return;
+        if (!div) return;
         const motionLayer =
           div.querySelector<HTMLElement>('[data-line-motion="true"]') ||
           div.querySelector<HTMLElement>('[data-line-visual="true"]');
@@ -1440,21 +1438,18 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
       const endLine = action.endLineIdx ?? action.lineIdx;
       const dx = Math.round((action.deltaCols ?? 2) * (fontSize * 0.55) * scaleMult);
 
-      // Read phase: resolve indent targets via O(1) getLineDomElement
+      // 读取阶段：解析水平缩进目标；引用块同步平移引用背景与正文视觉层，避免 [data-line-motion="true"] 上的行号横向抖动
       const tabTargets: HTMLElement[] = [];
       for (let l = action.lineIdx; l <= endLine; l++) {
         const lineDiv = getLineDomElement(preEl, l);
         if (!lineDiv) continue;
-        // For blockquote/callout lines, QuoteLineBackdrop shifts horizontally with quoteIndentCols,
-        // so animate [data-line-motion="true"] to move backdrop + text in lockstep;
-        // for code/other lines, animate [data-line-visual="true"] so code card walls stay anchored.
-        const isQuoteLine = Boolean(lineDiv.querySelector('[data-line-backdrop="quote"]'));
-        const tabTarget = isQuoteLine
-          ? lineDiv.querySelector<HTMLElement>('[data-line-motion="true"]') ||
-            lineDiv.querySelector<HTMLElement>('[data-line-visual="true"]')
-          : lineDiv.querySelector<HTMLElement>('[data-line-visual="true"]');
-        if (tabTarget) {
-          tabTargets.push(tabTarget);
+        const quoteBackdrop = lineDiv.querySelector<HTMLElement>('[data-line-backdrop="quote"]');
+        const visualLayer = lineDiv.querySelector<HTMLElement>('[data-line-visual="true"]');
+        if (quoteBackdrop) {
+          tabTargets.push(quoteBackdrop);
+        }
+        if (visualLayer) {
+          tabTargets.push(visualLayer);
         }
       }
 
@@ -1503,6 +1498,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     editorFocused,
     liveMarkdown,
     wordWrap,
+    showLineNumbers,
     lineHeight,
     zenWidth,
     fontClass,

@@ -332,9 +332,15 @@ test('MemoizedEditorLine preserves DOM/animation invariants and decouples visual
   assert.ok(htmlLine0.includes('md-cjk-punct-run'));
   assert.ok(htmlLine0.includes('md-syntax-token'));
 
-  // Inner motion layer HTML is identical regardless of lineIdx shift
-  const motionRe = /<div data-line-motion="true"[\s\S]*<\/div><\/div>$/;
-  assert.equal(htmlLine0.match(motionRe)?.[0], htmlLine15.match(motionRe)?.[0]);
+  // 行号属性已迁移至统一垂直运动层 [data-line-motion="true"]，且内部渲染节点在 lineIdx 变化时保持完全一致
+  assert.match(htmlLine0, /<div data-line-motion="true" data-line-num="1"/);
+  assert.match(htmlLine15, /<div data-line-motion="true" data-line-num="16"/);
+  const motionInnerRe = /<div data-line-motion="true"[^>]*>([\s\S]*)<\/div><\/div>$/;
+  assert.ok(htmlLine0.match(motionInnerRe)?.[1], 'motion layer inner markup must exist');
+  assert.equal(
+    htmlLine0.match(motionInnerRe)?.[1],
+    htmlLine15.match(motionInnerRe)?.[1]
+  );
 });
 
 test('renderRichLiveMarkdown renders memoized block/line elements accurately and DualLayerEditorView enforces deferred split virtualization', async () => {
