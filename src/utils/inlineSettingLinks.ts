@@ -117,17 +117,24 @@ export interface InlineSettingSnapshot {
   expSmoothCaret: boolean;
 }
 
+export type InlineCommandControlType = 'toggle' | 'cycle' | 'action';
+export type InlineCommandCycleVariant = 'cycle' | 'option';
+
 export interface InlineCommandVisualState {
   kind: 'setting' | 'action';
+  /** 交互语义形态：布尔开关 / 枚举切换 / 即时动作 */
+  controlType: InlineCommandControlType;
+  /** 仅当 controlType === 'cycle' 时存在：轮换切换器 vs 定值选项 */
+  cycleVariant?: InlineCommandCycleVariant;
   /** 当前开关是否处于激活/命中态 */
   active: boolean;
-  /** 简短中文状态标签（用于胶囊徽标或非激活行伪元素） */
+  /** 简短中文状态标签（用于切换器微标、无障碍或非激活行伪元素） */
   stateText: string;
   /** 悬停提示文案（说明当前状态与点击效果） */
   tooltip: string;
   /** 供辅助技术读取的无障碍标签 */
   ariaLabel: string;
-  /** 是否为布尔/枚举类可切换状态（用于 aria-pressed） */
+  /** 是否为布尔/枚举类可切换状态（用于 aria-pressed / role=switch） */
   isToggleable: boolean;
 }
 
@@ -420,51 +427,87 @@ export function readSettingValueFromSnapshot(
   }
 }
 
-/** 根据当前设置快照计算内嵌链接的视觉状态、状态徽标文案与悬停提示 */
+/**
+ * 将白名单内嵌协议指令明确归类为三种交互语义形态：
+ * - `toggle`：二元布尔开关（微缩滑动开关）
+ * - `cycle`：枚举/多档位循环或定值切换器
+ * - `action`：一次性动作/面板唤起触发器
+ */
+export function classifyInlineCommandControlType(
+  cmd: ParsedInlineProtocolCommand
+): InlineCommandControlType {
+  if (cmd.kind === 'action') {
+    if (cmd.action === 'toggleFocusMode' || cmd.action === 'toggleSplitView') {
+      return 'toggle';
+    }
+    if (cmd.action === 'toggleReadMode') {
+      return 'cycle';
+    }
+    return 'action';
+  }
+  return Object.prototype.hasOwnProperty.call(SETTING_ENUM_ALLOWLIST, cmd.key)
+    ? 'cycle'
+    : 'toggle';
+}
+
+/** 根据当前设置快照计算内嵌链接的视觉状态、语义形态、状态徽标文案与悬停提示 */
 export function resolveInlineCommandVisualState(
   cmd: ParsedInlineProtocolCommand,
   snapshot?: InlineSettingSnapshot
 ): InlineCommandVisualState {
+  const controlType = classifyInlineCommandControlType(cmd);
+
   if (cmd.kind === 'action') {
     const label = ACTION_LABELS[cmd.action];
-    if (cmd.action === 'toggleReadMode' && snapshot) {
-      const active = snapshot.readableMdMode;
-      const stateText = active ? '阅读态' : '编辑态';
+    if (cmd.action === 'toggleReadMode') {
+      const active = Boolean(snapshot?.readableMdMode);
+      const stateText = snapshot ? (active ? '阅读态' : '编辑态') : '阅读 / 编辑';
       return {
         kind: 'action',
+        controlType,
+        cycleVariant: 'cycle',
         active,
         stateText,
-        tooltip: `${label} · 当前：${stateText}（点击切换）`,
-        ariaLabel: `${label}，当前${stateText}`,
+        tooltip: snapshot
+          ? `${label} · 当前：${stateText}（点击切换）`
+          : `${label}（点击切换）`,
+        ariaLabel: snapshot ? `${label}，当前${stateText}` : label,
         isToggleable: true,
       };
     }
-    if (cmd.action === 'toggleFocusMode' && snapshot) {
-      const active = snapshot.focusMode;
+    if (cmd.action === 'toggleFocusMode') {
+      const active = Boolean(snapshot?.focusMode);
       const stateText = active ? '已开启' : '未开启';
       return {
         kind: 'action',
+        controlType,
         active,
         stateText,
-        tooltip: `${label} · 当前：${stateText}（点击切换）`,
-        ariaLabel: `${label}，当前${stateText}`,
+        tooltip: snapshot
+          ? `${label} · 当前：${stateText}（点击切换）`
+          : `${label}（点击切换）`,
+        ariaLabel: snapshot ? `${label}，当前${stateText}` : label,
         isToggleable: true,
       };
     }
-    if (cmd.action === 'toggleSplitView' && snapshot) {
-      const active = snapshot.expSplitView;
+    if (cmd.action === 'toggleSplitView') {
+      const active = Boolean(snapshot?.expSplitView);
       const stateText = active ? '已开启' : '未开启';
       return {
         kind: 'action',
+        controlType,
         active,
         stateText,
-        tooltip: `${label} · 当前：${stateText}（点击切换）`,
-        ariaLabel: `${label}，当前${stateText}`,
+        tooltip: snapshot
+          ? `${label} · 当前：${stateText}（点击切换）`
+          : `${label}（点击切换）`,
+        ariaLabel: snapshot ? `${label}，当前${stateText}` : label,
         isToggleable: true,
       };
     }
     return {
       kind: 'action',
+      controlType,
       active: false,
       stateText: '执行',
       tooltip: `${label}（点击立即触发）`,
@@ -474,9 +517,18 @@ export function resolveInlineCommandVisualState(
   }
 
   const settingLabel = SETTING_LABELS[cmd.key];
+  const cycleVariant: InlineCommandCycleVariant | undefined =
+    controlType === 'cycle'
+      ? cmd.value && !(cmd.key === 'theme' && cmd.value === 'toggle')
+        ? 'option'
+        : 'cycle'
+      : undefined;
+
   if (!snapshot) {
     return {
       kind: 'setting',
+      controlType,
+      cycleVariant,
       active: false,
       stateText: cmd.value ? (ENUM_VALUE_LABELS[cmd.key]?.[cmd.value] ?? cmd.value) : '切换',
       tooltip: `${settingLabel}（点击切换）`,
@@ -499,6 +551,8 @@ export function resolveInlineCommandVisualState(
           : !snapshot.darkMode && snapshot.themeMode !== 'system';
       return {
         kind: 'setting',
+        controlType,
+        cycleVariant,
         active,
         stateText: active ? '当前' : targetLabel,
         tooltip: `${settingLabel}：${targetLabel} · ${active ? '当前已启用' : '点击切换'}`,
@@ -509,6 +563,8 @@ export function resolveInlineCommandVisualState(
     const modeLabel = snapshot.darkMode ? '深色' : '浅色';
     return {
       kind: 'setting',
+      controlType,
+      cycleVariant,
       active: snapshot.darkMode,
       stateText: modeLabel,
       tooltip: `${settingLabel} · 当前：${modeLabel}（点击切换为${snapshot.darkMode ? '浅色' : '深色'}）`,
@@ -526,6 +582,8 @@ export function resolveInlineCommandVisualState(
       const active = currentVal === cmd.value;
       return {
         kind: 'setting',
+        controlType,
+        cycleVariant,
         active,
         stateText: active ? '当前' : targetLabel,
         tooltip: `${settingLabel}：${targetLabel} · 当前：${currentLabel}${active ? '（已启用）' : '（点击切换）'}`,
@@ -535,6 +593,8 @@ export function resolveInlineCommandVisualState(
     }
     return {
       kind: 'setting',
+      controlType,
+      cycleVariant,
       active: true,
       stateText: currentLabel,
       tooltip: `${settingLabel} · 当前：${currentLabel}（点击轮换下一项）`,
@@ -551,6 +611,7 @@ export function resolveInlineCommandVisualState(
     const stateText = matched ? (targetOn ? '已开启' : '已关闭') : targetOn ? '开启' : '关闭';
     return {
       kind: 'setting',
+      controlType,
       active: matched,
       stateText,
       tooltip: `${settingLabel} · 当前：${isOn ? '已开启' : '未开启'}（点击${targetOn ? '开启' : '关闭'}）`,
@@ -562,6 +623,7 @@ export function resolveInlineCommandVisualState(
   const stateText = isOn ? '已开启' : '未开启';
   return {
     kind: 'setting',
+    controlType,
     active: isOn,
     stateText,
     tooltip: `${settingLabel} · 当前：${stateText}（点击${isOn ? '关闭' : '开启'}）`,

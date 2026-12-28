@@ -931,6 +931,8 @@ export function renderInlineTokens(
               key={k}
               data-inline-cmd-url={parsedCmd.rawUrl}
               data-inline-cmd-kind={visual.kind}
+              data-inline-cmd-type={visual.controlType}
+              data-inline-cmd-variant={visual.cycleVariant}
               data-inline-cmd-active={visual.active ? 'true' : 'false'}
               data-inline-cmd-state={visual.stateText}
               title={

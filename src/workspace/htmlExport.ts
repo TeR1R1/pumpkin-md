@@ -431,8 +431,19 @@ function renderInlineHtml(
           const parsedCmd = parseInlineProtocolUrl(rawUrl);
           if (parsedCmd) {
             const visual = resolveInlineCommandVisualState(parsedCmd);
+            const variantAttr = visual.cycleVariant
+              ? ` data-inline-cmd-variant="${visual.cycleVariant}"`
+              : '';
+            const indicator =
+              visual.controlType === 'toggle'
+                ? '<span class="md-inline-badge-switch" aria-hidden="true"></span>'
+                : visual.controlType === 'cycle'
+                  ? visual.cycleVariant === 'cycle'
+                    ? '<span class="md-inline-badge-cycle-icon" aria-hidden="true">⇄</span>'
+                    : ''
+                  : '<span class="md-inline-badge-arrow" aria-hidden="true">↗</span>';
             parts.push(
-              `<span class="md-inline-cmd-badge" data-inline-cmd-kind="${visual.kind}" title="${escapeHtml(visual.tooltip)}">${label}</span>`
+              `<span class="md-inline-cmd-badge md-inline-cmd-badge-${visual.controlType}" data-inline-cmd-kind="${visual.kind}" data-inline-cmd-type="${visual.controlType}"${variantAttr} title="${escapeHtml(visual.tooltip)}">${label}${indicator}</span>`
             );
           } else {
             parts.push(`<span class="md-link-blocked">${label}</span>`);
@@ -1054,14 +1065,47 @@ function buildStandaloneStylesheet(
     .md-inline-cmd-badge {
       display: inline-flex;
       align-items: center;
-      padding: 0.08em 0.45em;
-      border-radius: 6px;
+      gap: 0.34em;
+      font-size: 0.91em;
+      font-weight: 500;
+      line-height: 1.35;
+      vertical-align: baseline;
+      margin: 0 0.1em;
+    }
+    .md-inline-cmd-badge-toggle,
+    .md-inline-cmd-badge-cycle {
+      padding: 0.06em 0.48em;
+      border-radius: 9999px;
       border: 1px solid var(--border-subtle);
       background-color: var(--surface-code-minimal);
       color: var(--md-text);
-      font-size: 0.92em;
-      font-weight: 500;
-      vertical-align: baseline;
+    }
+    .md-inline-cmd-badge-toggle {
+      padding-right: 0.28em;
+    }
+    .md-inline-badge-switch {
+      display: inline-block;
+      width: 1.42em;
+      height: 0.8em;
+      border-radius: 9999px;
+      background-color: var(--border-subtle);
+      background-image: radial-gradient(circle, var(--md-aside) 0%, var(--md-aside) 55%, transparent 64%);
+      background-repeat: no-repeat;
+      background-size: 0.58em 0.58em;
+      background-position: 0.11em 50%;
+    }
+    .md-inline-badge-cycle-icon {
+      font-size: 0.84em;
+      color: var(--md-aside);
+    }
+    .md-inline-cmd-badge-action {
+      padding: 0 0.14em;
+      color: var(--md-url);
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .md-inline-badge-arrow {
+      font-size: 0.82em;
+      opacity: 0.78;
     }
     ${katexCss}
 

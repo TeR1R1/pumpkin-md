@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { copyTextToClipboard } from './clipboardHelpers';
 import {
   AlertTriangle,
+  ArrowLeftRight,
+  ArrowUpRight,
   Check,
   ChevronRight,
   Copy,
@@ -489,20 +491,114 @@ export function renderRichInlineTokens(
             inlineCtx?.inlineSettingSnapshot
           );
 
-          // 打印预览或无执行器时优雅降级为安全静态纯文本徽章
+          // 打印预览或无执行器时优雅降级为安全静态语义徽章
           if (inlineCtx?.staticInlineCommands || !inlineCtx?.onExecuteInlineCommand) {
             parts.push(
               <span
                 key={k}
                 data-inline-cmd-static="true"
                 data-inline-cmd-kind={visual.kind}
-                className="inline-flex items-center gap-1.5 px-2 py-0.5 mx-0.5 rounded-full text-[0.88em] leading-snug font-medium border border-[var(--border-subtle)] bg-[var(--surface-control)] text-[var(--text-primary)]"
+                data-inline-cmd-type={visual.controlType}
+                data-inline-cmd-variant={visual.cycleVariant}
+                className={
+                  visual.controlType === 'action'
+                    ? 'inline-flex items-center gap-0.5 px-1 mx-0.5 text-[0.9em] leading-snug font-medium text-[var(--accent-primary)] border-b border-[var(--accent-primary-ring)]'
+                    : 'inline-flex items-center gap-1.5 px-2 py-[1px] mx-0.5 rounded-full text-[0.88em] leading-snug font-medium border border-[var(--border-subtle)] bg-[var(--surface-control)] text-[var(--text-primary)]'
+                }
               >
                 <span>{linkLabel}</span>
-                <span className="text-[0.82em] text-[var(--text-muted)]">
-                  {visual.stateText}
-                </span>
+                {visual.controlType === 'toggle' ? (
+                  <span
+                    aria-hidden="true"
+                    className="inline-block w-[1.3em] h-[0.75em] rounded-full bg-[var(--surface-track)] relative align-middle"
+                  />
+                ) : visual.controlType === 'cycle' ? (
+                  visual.cycleVariant === 'cycle' ? (
+                    <span className="text-[0.82em] text-[var(--text-muted)]">
+                      · {visual.stateText} ⇄
+                    </span>
+                  ) : null
+                ) : (
+                  <ArrowUpRight className="w-[0.82em] h-[0.82em] shrink-0 opacity-75" aria-hidden="true" />
+                )}
               </span>
+            );
+            break;
+          }
+
+          const renderedLabel = renderRichInlineTokens(
+            linkLabel,
+            palette,
+            `${k}-lnk`,
+            true,
+            inlineCtx
+          );
+
+          if (visual.controlType === 'toggle') {
+            parts.push(
+              <button
+                key={k}
+                type="button"
+                role="switch"
+                aria-checked={visual.active}
+                data-inline-cmd-url={parsedCmd.rawUrl}
+                data-inline-cmd-kind={visual.kind}
+                data-inline-cmd-type="toggle"
+                data-inline-cmd-active={visual.active ? 'true' : 'false'}
+                data-inline-cmd-state={visual.stateText}
+                aria-label={visual.ariaLabel}
+                title={visual.tooltip}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  inlineCtx.onExecuteInlineCommand?.(parsedCmd.rawUrl);
+                }}
+                className="md-inline-cmd-pill md-inline-cmd-toggle"
+              >
+                <span>{renderedLabel}</span>
+                <span className="md-inline-switch-track" aria-hidden="true">
+                  <span className="md-inline-switch-thumb" />
+                </span>
+              </button>
+            );
+            break;
+          }
+
+          if (visual.controlType === 'cycle') {
+            const isOption = visual.cycleVariant === 'option';
+            parts.push(
+              <button
+                key={k}
+                type="button"
+                data-inline-cmd-url={parsedCmd.rawUrl}
+                data-inline-cmd-kind={visual.kind}
+                data-inline-cmd-type="cycle"
+                data-inline-cmd-variant={visual.cycleVariant}
+                data-inline-cmd-active={visual.active ? 'true' : 'false'}
+                data-inline-cmd-state={visual.stateText}
+                aria-label={visual.ariaLabel}
+                aria-pressed={isOption ? visual.active : undefined}
+                title={visual.tooltip}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  inlineCtx.onExecuteInlineCommand?.(parsedCmd.rawUrl);
+                }}
+                className="md-inline-cmd-pill md-inline-cmd-cycle"
+              >
+                <span>{renderedLabel}</span>
+                {isOption ? (
+                  visual.active ? (
+                    <Check className="md-inline-option-check" aria-hidden="true" />
+                  ) : null
+                ) : (
+                  <>
+                    <span className="md-inline-cycle-sep" aria-hidden="true">·</span>
+                    <span key={visual.stateText} className="md-inline-cycle-val">
+                      {visual.stateText}
+                    </span>
+                    <ArrowLeftRight className="md-inline-cycle-icon" aria-hidden="true" />
+                  </>
+                )}
+              </button>
             );
             break;
           }
@@ -513,43 +609,19 @@ export function renderRichInlineTokens(
               type="button"
               data-inline-cmd-url={parsedCmd.rawUrl}
               data-inline-cmd-kind={visual.kind}
-              data-inline-cmd-active={visual.active ? 'true' : 'false'}
+              data-inline-cmd-type="action"
+              data-inline-cmd-active="false"
               data-inline-cmd-state={visual.stateText}
               aria-label={visual.ariaLabel}
-              aria-pressed={visual.isToggleable ? visual.active : undefined}
               title={visual.tooltip}
               onClick={(e) => {
                 e.stopPropagation();
                 inlineCtx.onExecuteInlineCommand?.(parsedCmd.rawUrl);
               }}
-              className={`md-inline-cmd-pill inline-flex items-center gap-1.5 px-2.5 py-0.5 mx-0.5 rounded-full text-[0.88em] leading-snug font-medium align-baseline cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary-ring)] ${
-                visual.active
-                  ? 'bg-[var(--accent-primary-soft)] hover:bg-[var(--accent-primary-soft-hover)] text-[var(--accent-primary)] border border-[var(--accent-primary-ring)]'
-                  : 'bg-[var(--surface-control)] hover:bg-[var(--surface-hover)] text-[var(--text-primary)] border border-[var(--border-subtle)]'
-              }`}
+              className="md-inline-cmd-pill md-inline-cmd-action"
             >
-              <span
-                aria-hidden="true"
-                className={`w-1.5 h-1.5 rounded-full shrink-0 transition-colors ${
-                  visual.kind === 'action'
-                    ? 'bg-[var(--accent-primary)]'
-                    : visual.active
-                    ? 'bg-[var(--accent-primary)]'
-                    : 'bg-[var(--text-muted)] opacity-55'
-                }`}
-              />
-              <span>
-                {renderRichInlineTokens(linkLabel, palette, `${k}-lnk`, true, inlineCtx)}
-              </span>
-              <span
-                className={`text-[0.78em] leading-none px-1.5 py-0.5 rounded-full font-editorial-mono ${
-                  visual.active
-                    ? 'bg-[var(--accent-primary-soft-hover)] text-[var(--accent-primary)]'
-                    : 'bg-[var(--surface-hover)] text-[var(--text-muted)]'
-                }`}
-              >
-                {visual.stateText}
-              </span>
+              <span>{renderedLabel}</span>
+              <ArrowUpRight className="md-inline-action-icon" aria-hidden="true" />
             </button>
           );
           break;
