@@ -143,10 +143,6 @@ export const SYSTEM_IGNORED = new Set([
   'favicon.ico',
 ]);
 
-export function getConfinementRoot(): string {
-  return IS_PROD ? HOME_DIR_PATH : ACTIVE_WORKSPACE_ROOT;
-}
-
 export const DEFAULT_WELCOME_CONTENT = `# 欢迎使用
 
 ## 一、标题与行内样式

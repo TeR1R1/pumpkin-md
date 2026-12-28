@@ -1,5 +1,4 @@
 import type { ColorPresetId } from '../types/editor';
-import { safeGetItem, safeSetItem } from './safeStorage';
 import {
   DEFAULT_FOCUS_PRISM_MINUTES,
   MIN_FOCUS_PRISM_MINUTES,
@@ -23,7 +22,6 @@ export {
 };
 
 export const FOCUS_PRISM_PRESETS = [15, 25, 45, 60] as const;
-export type FocusPrismPresetMinutes = (typeof FOCUS_PRISM_PRESETS)[number];
 
 export interface PrismBenchTick {
   percent: number;
@@ -603,20 +601,4 @@ export function reconcileFocusPrismDurationChange({
     remainingSeconds: clampedRemaining,
     shouldClearTimers: false,
   };
-}
-
-/**
- * Safely reads persisted Focus Prism completion chime mute preference via safeStorage.
- * Falls back to `false` (unmuted) if storage is unavailable or corrupted.
- */
-export function readFocusPrismChimeMuted(): boolean {
-  return safeGetItem(FOCUS_PRISM_CHIME_MUTED_STORAGE_KEY) === 'true';
-}
-
-/**
- * Safely persists Focus Prism completion chime mute preference via safeStorage.
- * Never throws when localStorage is unavailable or quota-exceeded.
- */
-export function writeFocusPrismChimeMuted(muted: boolean): boolean {
-  return safeSetItem(FOCUS_PRISM_CHIME_MUTED_STORAGE_KEY, muted ? 'true' : 'false');
 }

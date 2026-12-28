@@ -92,16 +92,6 @@
   scrollbar-width: none;
 }
 
-/* Keep exact 4px scrollbar geometry on the highlight backdrop while always invisible */
-.highlight-backdrop::-webkit-scrollbar {
-  width: 4px;
-  height: 4px;
-}
-.highlight-backdrop::-webkit-scrollbar-thumb,
-.highlight-backdrop::-webkit-scrollbar-track {
-  background: transparent !important;
-}
-
 /* ============================================================================
    Zero-Drift Live Markdown Morphing & SVG Checkbox Transition System
    - Active/selected lines use pure `display: inline; font-size: 1em; transition: none;`
@@ -142,13 +132,6 @@
 .md-cjk-punct-run {
   line-break: anywhere;
   word-break: break-all;
-}
-
-.editor-gutter-sync {
-  transition:
-    line-height var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1)),
-    font-size var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1)),
-    height var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
 .editor-zen-wrapper {
@@ -304,10 +287,6 @@
   box-shadow: var(--shadow-surface-pill);
   -webkit-backdrop-filter: blur(16px) saturate(110%);
   backdrop-filter: blur(16px) saturate(110%);
-}
-
-.surface-shadow-drag {
-  box-shadow: var(--shadow-surface-drag);
 }
 
 /* View Transitions circular reveal: disable default crossfade to avoid ghosting */
@@ -644,17 +623,6 @@
     max-width var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
-.md-table-pad-spacer {
-  display: inline-block;
-  vertical-align: baseline;
-  pointer-events: none;
-  user-select: none;
-  overflow: hidden;
-  transition:
-    width var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1)),
-    opacity var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1));
-}
-
 /* CSS-Native Zero-Drift Line Numbers:
    Automatically shares each line's exact wrapped/collapsed height with 0 extra DOM nodes */
 .has-line-numbers > div[data-line-idx]::before {
@@ -850,21 +818,6 @@
     color calc(150ms * var(--md-anim-scale, 1)) cubic-bezier(0.22, 1, 0.36, 1),
     background-color calc(150ms * var(--md-anim-scale, 1)) cubic-bezier(0.22, 1, 0.36, 1);
   animation: md-fold-summary-in calc(190ms * var(--md-anim-scale, 1)) cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-/* Code Block Fence & Line Surface in Live Editor */
-.md-code-fence-badge {
-  position: absolute;
-  left: 0;
-  top: 50%;
-  transform: translateY(-50%);
-  pointer-events: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  transition:
-    opacity var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1)),
-    transform var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
 /* Focus Dimming (Spotlight Mode: Line / Sentence / Paragraph) */

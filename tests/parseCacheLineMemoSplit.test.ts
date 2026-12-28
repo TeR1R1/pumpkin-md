@@ -26,7 +26,7 @@ import { renderRichLiveMarkdown } from '../src/utils/readableMarkdownRenderer';
 import {
   SPLIT_SIDEBAR_VIRTUAL_THRESHOLD,
   SPLIT_SIDEBAR_VIRTUAL_OVERSCAN,
-} from '../src/components/DualLayerEditorView';
+} from '../src/components/SplitReferenceSidebar';
 import { getActivePalette } from '../src/theme';
 
 const LIGHT_PALETTE = getActivePalette(false, 'aistudio');

@@ -4,7 +4,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   FOCUS_PRISM_PRESETS,
-  FOCUS_PRISM_CHIME_MUTED_STORAGE_KEY,
   DEFAULT_FOCUS_PRISM_MINUTES,
   MIN_FOCUS_PRISM_MINUTES,
   MAX_FOCUS_PRISM_MINUTES,
@@ -18,8 +17,6 @@ import {
   computePrismOptics,
   computeSessionWordDelta,
   reconcileFocusPrismDurationChange,
-  readFocusPrismChimeMuted,
-  writeFocusPrismChimeMuted,
 } from '../src/utils/focusPrismHelpers';
 import { focusPrismStore } from '../src/stores/focusPrismStore';
 import {
@@ -270,55 +267,6 @@ describe('focus prism timer helpers', () => {
       remainingSeconds: 15 * 60,
       shouldClearTimers: true,
     });
-  });
-
-  it('persists chimeMuted via safeStorage and degrades gracefully when localStorage is unavailable or throws', () => {
-    const originalDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
-    try {
-      // 1. Normal localStorage roundtrip
-      const store = new Map<string, string>();
-      Object.defineProperty(globalThis, 'localStorage', {
-        configurable: true,
-        value: {
-          getItem: (k: string) => store.get(k) ?? null,
-          setItem: (k: string, v: string) => {
-            store.set(k, v);
-          },
-          removeItem: (k: string) => {
-            store.delete(k);
-          },
-        },
-      });
-      assert.equal(readFocusPrismChimeMuted(), false);
-      assert.equal(writeFocusPrismChimeMuted(true), true);
-      assert.equal(store.get(FOCUS_PRISM_CHIME_MUTED_STORAGE_KEY), 'true');
-      assert.equal(readFocusPrismChimeMuted(), true);
-      assert.equal(writeFocusPrismChimeMuted(false), true);
-      assert.equal(readFocusPrismChimeMuted(), false);
-
-      // 2. QuotaExceededError / throwing localStorage never throws
-      Object.defineProperty(globalThis, 'localStorage', {
-        configurable: true,
-        value: {
-          getItem: () => {
-            throw new Error('SecurityError');
-          },
-          setItem: () => {
-            const err = new Error('QuotaExceededError');
-            err.name = 'QuotaExceededError';
-            throw err;
-          },
-        },
-      });
-      assert.equal(readFocusPrismChimeMuted(), false);
-      assert.equal(writeFocusPrismChimeMuted(true), false);
-    } finally {
-      if (originalDescriptor) {
-        Object.defineProperty(globalThis, 'localStorage', originalDescriptor);
-      } else {
-        delete (globalThis as { localStorage?: unknown }).localStorage;
-      }
-    }
   });
 
   it('将 focusPrismChimeMuted 纳入默认偏好与实验分卡重置映射并准确计入修改计数', () => {

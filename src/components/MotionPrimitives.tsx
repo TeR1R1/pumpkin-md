@@ -1,12 +1,7 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, type Transition } from 'motion/react';
 import { INSTANT_TRANSITION, useMotionConfig } from '../contexts/MotionConfigContext';
-import {
-  FAST_SWAP_TRANSITION_BASE,
-  INSTRUMENT_SPRING_BASE,
-} from '../theme/motion';
-
-export const FAST_SWAP_TRANSITION: Transition = FAST_SWAP_TRANSITION_BASE;
+import { INSTRUMENT_SPRING_BASE } from '../theme/motion';
 
 /**
  * Centralized spring transition token for optical prism spectrum progress beams.

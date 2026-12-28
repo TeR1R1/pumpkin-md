@@ -1878,9 +1878,6 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
           );
 });
 
-export const SPLIT_SIDEBAR_VIRTUAL_THRESHOLD = 100;
-export const SPLIT_SIDEBAR_VIRTUAL_OVERSCAN = 24;
-
 export const DocumentLoadingOverlay = React.memo(function DocumentLoadingOverlay({
   slice,
 }: {

@@ -139,7 +139,3 @@ export async function clearCloudSecrets(): Promise<void> {
   await deleteSecureKv(ENCRYPTED_SECRETS_KV_NAME);
   await deleteSecureKv(CRYPTO_KEY_KV_NAME);
 }
-
-export function getSessionSecretsSnapshot(): CloudSyncSecrets {
-  return { ...sessionSecrets };
-}
