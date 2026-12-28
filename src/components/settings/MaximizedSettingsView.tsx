@@ -622,9 +622,7 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
                     ? darkMode
                       ? 'px-2 py-1 bg-[#FDD663]/14 text-[#FDD663] hover:bg-[#FDD663]/22 cursor-pointer'
                       : 'px-2 py-1 bg-[#D3E3FD] text-[#0B57D0] hover:bg-[#0B57D0]/20 cursor-pointer'
-                    : darkMode
-                    ? 'p-1.5 text-[var(--text-muted)]/45 cursor-default'
-                    : 'p-1.5 text-[#747775]/45 cursor-default'
+                    : 'p-1.5 text-[var(--text-muted)]/75 cursor-default'
                 }`}
               >
                 <RotateCcw className="w-3 h-3" />
@@ -867,7 +865,7 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
                   key="settings-empty-state"
                   className="h-64 flex flex-col items-center justify-center text-center space-y-2"
                 >
-                  <Search className="w-6 h-6 text-[var(--text-muted)]/50" />
+                  <Search className="w-6 h-6 text-[var(--text-muted)]/80" />
                   <div className="text-xs font-medium text-[var(--text-muted)]">
                     未找到「{searchQuery}」
                   </div>

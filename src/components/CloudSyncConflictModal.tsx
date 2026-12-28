@@ -262,7 +262,7 @@ export function CloudSyncConflictModal({
                               : 'bg-[#D3E3FD]/70 text-[#0B57D0]'
                           }`}
                         >
-                          <span className="opacity-65 mr-2 tabular-nums">L{snip.line} 本地:</span>
+                          <span className="font-medium mr-2 tabular-nums">L{snip.line} 本地:</span>
                           {snip.localText || '（空行）'}
                         </div>
                         <div
@@ -272,7 +272,7 @@ export function CloudSyncConflictModal({
                               : 'bg-amber-100/80 text-amber-900'
                           }`}
                         >
-                          <span className="opacity-65 mr-2 tabular-nums">L{snip.line} 远端:</span>
+                          <span className="font-medium mr-2 tabular-nums">L{snip.line} 远端:</span>
                           {snip.remoteText || '（空行）'}
                         </div>
                       </div>

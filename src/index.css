@@ -657,14 +657,10 @@
   font-family: 'JetBrains Mono', 'SF Mono', 'PingFang SC', 'Noto Sans SC', monospace;
   font-variant-numeric: tabular-nums;
   font-size: 0.82em;
-  color: rgba(142, 145, 143, 0.78);
+  color: var(--text-muted);
   pointer-events: none;
   user-select: none;
   transition: color 120ms ease;
-}
-
-.light-mode .has-line-numbers > div[data-line-idx]::before {
-  color: rgba(95, 99, 104, 0.82);
 }
 
 .has-line-numbers > div[data-line-focused="true"]::before {

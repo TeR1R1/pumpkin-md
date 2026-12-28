@@ -192,7 +192,7 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
                                 </button>
                                 <span
                                   title="上下拖动排序"
-                                  className="p-1 text-[var(--text-muted)]/50 group-hover/qcard:text-[var(--text-muted)] cursor-grab active:cursor-grabbing"
+                                  className="p-1 text-[var(--text-muted)]/80 group-hover/qcard:text-[var(--text-muted)] cursor-grab active:cursor-grabbing"
                                 >
                                   <GripVertical className="w-3.5 h-3.5" />
                                 </span>
@@ -241,7 +241,7 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
                                 </button>
                                 <span
                                   title="上下拖动排序"
-                                  className="p-1 text-[var(--text-muted)]/50 group-hover/qitem:text-[var(--text-muted)] cursor-grab active:cursor-grabbing"
+                                  className="p-1 text-[var(--text-muted)]/80 group-hover/qitem:text-[var(--text-muted)] cursor-grab active:cursor-grabbing"
                                 >
                                   <GripVertical className="w-3.5 h-3.5" />
                                 </span>

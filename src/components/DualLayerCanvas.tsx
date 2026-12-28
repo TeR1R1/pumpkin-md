@@ -162,9 +162,7 @@ export const DualLayerCanvas = React.memo(function DualLayerCanvas({
               fontSize: `${fontSize}px`,
               lineHeight: `${exactLineHeightPx}px`,
             }}
-            className={`pointer-events-none absolute top-6 left-8 select-none ${fontClass} ${
-              darkMode ? 'text-[#444746]' : 'text-[#C4C7C5]'
-            }`}
+            className={`pointer-events-none absolute top-6 left-8 select-none ${fontClass} text-[var(--text-muted)]`}
           >
             {emptyPlaceholder}
           </div>
