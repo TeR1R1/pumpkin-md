@@ -163,6 +163,20 @@
   animation: astrolabeCenterBreathe calc(3.8s * var(--md-anim-scale, 1)) ease-in-out infinite;
 }
 
+/* 光学写作韵律仪：入射窄光束柔和呼吸 */
+@keyframes spectrometerBeamBreathe {
+  0%, 100% {
+    opacity: 0.68;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.spectrometer-beam-breathe {
+  animation: spectrometerBeamBreathe calc(3.2s * var(--md-anim-scale, 1)) ease-in-out infinite;
+}
+
 /* 极简预设与减弱动效下同步降级光学仪器持续动画 */
 [data-md-instant-morph="true"] .vial-meniscus-pulse,
 [data-md-instant-morph="true"] .vial-goal-sweep,
@@ -176,7 +190,8 @@
 [data-md-instant-morph="true"] .vial-bubble-rise,
 [data-md-instant-morph="true"] .prism-caustic-flow,
 [data-md-instant-morph="true"] .prism-incident-ray,
-[data-md-instant-morph="true"] .astrolabe-center-breathe {
+[data-md-instant-morph="true"] .astrolabe-center-breathe,
+[data-md-instant-morph="true"] .spectrometer-beam-breathe {
   animation: none !important;
 }
 
@@ -193,7 +208,8 @@
   .vial-bubble-rise,
   .prism-caustic-flow,
   .prism-incident-ray,
-  .astrolabe-center-breathe {
+  .astrolabe-center-breathe,
+  .spectrometer-beam-breathe {
     animation: none !important;
   }
 }

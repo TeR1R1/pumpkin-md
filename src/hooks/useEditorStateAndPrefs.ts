@@ -184,6 +184,9 @@ export function useEditorStateAndPrefs() {
   const [focusPrismShowcaseOpen, setFocusPrismShowcaseOpen] = useState<boolean>(false);
   const [expWikilinkAstrolabe, setExpWikilinkAstrolabe] = useState<boolean>(() => safeGetItem('teriri_exp_wikilink_astrolabe') === 'true');
   const [astrolabeShowcaseOpen, setAstrolabeShowcaseOpen] = useState<boolean>(false);
+  const [expProseCadenceSpectrometer, setExpProseCadenceSpectrometer] = useState<boolean>(() => safeGetItem('teriri_exp_prose_cadence_spectrometer') === 'true');
+  const [cadenceShowcaseOpen, setCadenceShowcaseOpen] = useState<boolean>(false);
+  const [expLongSentenceHint, setExpLongSentenceHint] = useState<boolean>(() => safeGetItem('teriri_exp_long_sentence_hint') === 'true');
 
   // Auto-close on-demand optical showcases if user disables their experimental flags
   useEffect(() => { if (!expWordGoalVial) { setWordGoalShowcaseOpen(false); } }, [expWordGoalVial]);
@@ -194,6 +197,7 @@ export function useEditorStateAndPrefs() {
     }
   }, [expFocusPrism]);
   useEffect(() => { if (!expWikilinkAstrolabe) { setAstrolabeShowcaseOpen(false); } }, [expWikilinkAstrolabe]);
+  useEffect(() => { if (!expProseCadenceSpectrometer) { setCadenceShowcaseOpen(false); } }, [expProseCadenceSpectrometer]);
 
   const [expSentenceFocus, setExpSentenceFocus] = useState<boolean>(() => safeGetItem('teriri_exp_sentence_focus') === 'true');
   const [sentenceFocusGranularity, setSentenceFocusGranularity] = useState<FocusGranularity>(() => {
@@ -368,6 +372,8 @@ export function useEditorStateAndPrefs() {
       ['teriri_sentence_focus_granularity', sentenceFocusGranularity],
       ['teriri_exp_wikilink_preview', String(expWikilinkPreview)],
       ['teriri_exp_wikilink_astrolabe', String(expWikilinkAstrolabe)],
+      ['teriri_exp_prose_cadence_spectrometer', String(expProseCadenceSpectrometer)],
+      ['teriri_exp_long_sentence_hint', String(expLongSentenceHint)],
       ['teriri_exp_push_anim', String(expPushAnim)],
       ['teriri_push_anim_typing', String(pushAnimTyping)],
       ['teriri_push_anim_delete', String(pushAnimDelete)],
@@ -427,7 +433,7 @@ export function useEditorStateAndPrefs() {
     expFocusDimming, expKeySound, keySoundProfile, keySoundVolume, expSelectionBar,
     expSmartPaste, expSplitView, expWordGoalVial, wordGoalTarget, expFocusPrism,
     focusPrismMinutes, focusPrismChimeMuted, expSentenceFocus, sentenceFocusGranularity, expWikilinkPreview,
-    expWikilinkAstrolabe, expPushAnim, pushAnimTyping, pushAnimDelete, pushAnimVertical,
+    expWikilinkAstrolabe, expProseCadenceSpectrometer, expLongSentenceHint, expPushAnim, pushAnimTyping, pushAnimDelete, pushAnimVertical,
     pushAnimIndent, pushAnimScale, pushAnimBounce, splitViewPath, expCleanCopy,
     expSlashCommand, expInlineMath, expWordHighlight, expUrlQuickOpen, expTableAlign, expTableToolbar,
     expCnToEnPunctuation, cnPunctuationRules, expSmoothCaret, caretStyle, expCaretTrail,
@@ -455,6 +461,7 @@ export function useEditorStateAndPrefs() {
       setExpSmartPaste, setExpSplitView, setExpWordGoalVial, setWordGoalTarget,
       setExpFocusPrism, setFocusPrismMinutes, setFocusPrismChimeMuted, setExpSentenceFocus,
       setSentenceFocusGranularity, setExpWikilinkPreview, setExpWikilinkAstrolabe,
+      setExpProseCadenceSpectrometer, setExpLongSentenceHint,
       setExpPushAnim, setPushAnimTyping, setPushAnimDelete, setPushAnimVertical,
       setPushAnimIndent, setPushAnimScale, setPushAnimBounce, setSplitViewPath,
       setExpCleanCopy, setExpSlashCommand, setExpInlineMath, setExpWordHighlight,
@@ -536,13 +543,13 @@ export function useEditorStateAndPrefs() {
       expPushAnim, pushAnimTyping, pushAnimDelete, pushAnimVertical, pushAnimIndent,
       pushAnimScale, pushAnimBounce, expSplitView, expWordGoalVial, wordGoalTarget,
       expFocusPrism, focusPrismMinutes, focusPrismChimeMuted, expSentenceFocus, sentenceFocusGranularity,
-      expWikilinkPreview, expWikilinkAstrolabe,
+      expWikilinkPreview, expWikilinkAstrolabe, expProseCadenceSpectrometer, expLongSentenceHint,
     }),
     [
       expPushAnim, pushAnimTyping, pushAnimDelete, pushAnimVertical, pushAnimIndent,
       pushAnimScale, pushAnimBounce, expSplitView, expWordGoalVial, wordGoalTarget,
       expFocusPrism, focusPrismMinutes, focusPrismChimeMuted, expSentenceFocus, sentenceFocusGranularity,
-      expWikilinkPreview, expWikilinkAstrolabe,
+      expWikilinkPreview, expWikilinkAstrolabe, expProseCadenceSpectrometer, expLongSentenceHint,
     ]
   );
   const settingsPrefs: EditorSettingsPrefs = useMemo(
@@ -604,6 +611,7 @@ export function useEditorStateAndPrefs() {
           focusPrismChimeMuted: setFocusPrismChimeMuted,
           expSentenceFocus: setExpSentenceFocus, sentenceFocusGranularity: setSentenceFocusGranularity,
           expWikilinkPreview: setExpWikilinkPreview, expWikilinkAstrolabe: setExpWikilinkAstrolabe,
+          expProseCadenceSpectrometer: setExpProseCadenceSpectrometer, expLongSentenceHint: setExpLongSentenceHint,
         },
       };
       const setter = setters[group][key] as React.Dispatch<React.SetStateAction<EditorSettingsPrefs[G][K]>>;
@@ -680,6 +688,8 @@ export function useEditorStateAndPrefs() {
     focusPrismShowcaseOpen, setFocusPrismShowcaseOpen, expSentenceFocus, setExpSentenceFocus,
     sentenceFocusGranularity, setSentenceFocusGranularity, expWikilinkPreview, setExpWikilinkPreview,
     expWikilinkAstrolabe, setExpWikilinkAstrolabe, astrolabeShowcaseOpen, setAstrolabeShowcaseOpen,
+    expProseCadenceSpectrometer, setExpProseCadenceSpectrometer, cadenceShowcaseOpen, setCadenceShowcaseOpen,
+    expLongSentenceHint, setExpLongSentenceHint,
     expPushAnim, setExpPushAnim, pushAnimTyping, setPushAnimTyping, pushAnimDelete, setPushAnimDelete,
     pushAnimVertical, setPushAnimVertical, pushAnimIndent, setPushAnimIndent,
     pushAnimScale, setPushAnimScale, pushAnimBounce, setPushAnimBounce,

@@ -82,6 +82,8 @@ export const SETTING_ENTRY_DOMAIN_MAP: Readonly<Record<string, SettingsDomainId>
   'item:split-view': 'experimental',
   'item:wikilink-preview': 'experimental',
   'item:wikilink-astrolabe': 'experimental',
+  'item:prose-cadence': 'experimental',
+  'item:long-sentence-hint': 'experimental',
   'item:word-goal-vial': 'experimental',
   'item:focus-prism': 'experimental',
   'item:sentence-focus': 'experimental',

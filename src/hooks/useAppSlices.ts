@@ -1224,6 +1224,12 @@ export function useAppSlices(domains: AppDomainBundle) {
       setExpWikilinkAstrolabe: editorState.setExpWikilinkAstrolabe,
       astrolabeShowcaseOpen: editorState.astrolabeShowcaseOpen,
       setAstrolabeShowcaseOpen: editorState.setAstrolabeShowcaseOpen,
+      expProseCadenceSpectrometer: editorState.expProseCadenceSpectrometer,
+      setExpProseCadenceSpectrometer: editorState.setExpProseCadenceSpectrometer,
+      cadenceShowcaseOpen: editorState.cadenceShowcaseOpen,
+      setCadenceShowcaseOpen: editorState.setCadenceShowcaseOpen,
+      expLongSentenceHint: editorState.expLongSentenceHint,
+      setExpLongSentenceHint: editorState.setExpLongSentenceHint,
       focusMode: editorState.focusMode,
       toggleFocusMode: actions.toggleFocusMode,
       cloudSync: workspaceSync.cloudSync,
@@ -1283,6 +1289,12 @@ export function useAppSlices(domains: AppDomainBundle) {
       editorState.setExpWikilinkAstrolabe,
       editorState.astrolabeShowcaseOpen,
       editorState.setAstrolabeShowcaseOpen,
+      editorState.expProseCadenceSpectrometer,
+      editorState.setExpProseCadenceSpectrometer,
+      editorState.cadenceShowcaseOpen,
+      editorState.setCadenceShowcaseOpen,
+      editorState.expLongSentenceHint,
+      editorState.setExpLongSentenceHint,
       editorState.focusMode,
       workspaceSync.cloudSync,
       editorState.setControlCenterOpen,
@@ -1361,6 +1373,49 @@ export function useAppSlices(domains: AppDomainBundle) {
     ]
   );
 
+  // 13. 光学写作韵律仪切片（按需懒加载，闭合态屏蔽正文内容变动以保持主编辑链路零开销）
+  const cadenceSpectrometerOpen =
+    editorState.expProseCadenceSpectrometer && editorState.cadenceShowcaseOpen;
+  const cadenceDocContent = cadenceSpectrometerOpen
+    ? editorState.currentDoc?.content ?? ''
+    : '';
+  const cadenceDocTitle = cadenceSpectrometerOpen
+    ? editorState.currentDoc?.name ?? ''
+    : '';
+
+  const handleCadenceSpectrometerClose = useCallback(() => {
+    editorState.setCadenceShowcaseOpen(false);
+  }, [editorState.setCadenceShowcaseOpen]);
+
+  const handleToggleLongSentenceHint = useCallback(() => {
+    editorState.setExpLongSentenceHint((v) => !v);
+  }, [editorState.setExpLongSentenceHint]);
+
+  const cadenceSpectrometerSlice = useMemo(
+    () => ({
+      open: cadenceSpectrometerOpen,
+      onClose: handleCadenceSpectrometerClose,
+      docTitle: cadenceDocTitle,
+      docContent: cadenceDocContent,
+      darkMode: editorState.darkMode,
+      colorPreset: editorState.colorPreset,
+      expLongSentenceHint: editorState.expLongSentenceHint,
+      onToggleLongSentenceHint: handleToggleLongSentenceHint,
+      onJumpToLine: actions.handleLineJump,
+    }),
+    [
+      cadenceSpectrometerOpen,
+      handleCadenceSpectrometerClose,
+      cadenceDocTitle,
+      cadenceDocContent,
+      editorState.darkMode,
+      editorState.colorPreset,
+      editorState.expLongSentenceHint,
+      handleToggleLongSentenceHint,
+      actions.handleLineJump,
+    ]
+  );
+
   return {
     actions,
     editorViewSlice,
@@ -1374,6 +1429,7 @@ export function useAppSlices(domains: AppDomainBundle) {
     settingsSharedProps,
     commandPaletteSlice,
     astrolabeSlice,
+    cadenceSpectrometerSlice,
   };
 }
 

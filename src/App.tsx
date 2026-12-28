@@ -36,6 +36,7 @@ import {
   FloatingToast,
 } from './components/OutlineAndStatusBar';
 import { WikilinkAstrolabe } from './components/WikilinkAstrolabe';
+import { ProseCadenceSpectrometer } from './components/ProseCadenceSpectrometer';
 import { Z_CLASS } from './constants/zIndex';
 import { SmoothCollapse } from './components/MotionPrimitives';
 
@@ -166,6 +167,7 @@ export default function App() {
     settingsSharedProps,
     commandPaletteSlice,
     astrolabeSlice,
+    cadenceSpectrometerSlice,
   } = useAppSlices({
     editorState,
     workspaceSync,
@@ -813,6 +815,9 @@ export default function App() {
 
       {/* On-Demand Non-Persistent Optical Wikilink Astrolabe (React.lazy isolated chunk) */}
       <WikilinkAstrolabe {...astrolabeSlice} />
+
+      {/* 按需非常驻光学写作韵律仪（React.lazy 独立拆包） */}
+      <ProseCadenceSpectrometer {...cadenceSpectrometerSlice} />
 
       {/* Animated Shortcuts Modal */}
       {shortcutsModalMounted && (

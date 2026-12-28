@@ -148,6 +148,8 @@ export interface ExperimentalPrefs {
   sentenceFocusGranularity: FocusGranularity;
   expWikilinkPreview: boolean;
   expWikilinkAstrolabe: boolean;
+  expProseCadenceSpectrometer: boolean;
+  expLongSentenceHint: boolean;
 }
 
 export interface EditorSettingsPrefs {

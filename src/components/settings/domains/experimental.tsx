@@ -49,6 +49,8 @@ const EXPERIMENTAL_ITEM_IDS = [
   'item:split-view',
   'item:wikilink-preview',
   'item:wikilink-astrolabe',
+  'item:prose-cadence',
+  'item:long-sentence-hint',
   'item:word-goal-vial',
   'item:focus-prism',
   'item:sentence-focus',
@@ -93,6 +95,8 @@ export function buildExperimentalItems({
     sentenceFocusGranularity,
     expWikilinkPreview,
     expWikilinkAstrolabe,
+    expProseCadenceSpectrometer,
+    expLongSentenceHint,
   } = experimental;
 
   return [
@@ -269,6 +273,43 @@ export function buildExperimentalItems({
           </div>
         </SmoothCollapse>
       ),
+    },
+    {
+      id: 'item:prose-cadence',
+      cardId: 'card:experimental-lab',
+      cardTitle: '实验选项',
+      category: 'experimental',
+      label: '光学写作韵律仪',
+      desc: '平时无感隐身，不常驻顶栏与底栏；开启后按 Ctrl+K 搜索「韵律」或按 Ctrl+Alt+R 随时唤出句长频谱与韵律指数',
+      keywords: '韵律 句长 频谱 光学 拟物 长句 节奏 润色 prose cadence spectrometer',
+      checked: expProseCadenceSpectrometer,
+      onToggle: () =>
+        updatePref('experimental', 'expProseCadenceSpectrometer', (v) => !v),
+      renderExtra: () => (
+        <SmoothCollapse open={expProseCadenceSpectrometer} transition={uiSpring}>
+          <div
+            className={`p-2 rounded-xl space-y-1 mt-1.5 ${
+              darkMode ? 'bg-[#131314]/75' : 'bg-black/[0.04]'
+            }`}
+          >
+            <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+              自动跳过 Frontmatter、代码块、公式块与表格，按中英文标点切分短/中/长/超长四档句长光柱；按 Ctrl+K 搜索「韵律」或按 Ctrl+Alt+R 唤出，点击超长句清单可一键跳行润色。
+            </p>
+          </div>
+        </SmoothCollapse>
+      ),
+    },
+    {
+      id: 'item:long-sentence-hint',
+      cardId: 'card:experimental-lab',
+      cardTitle: '实验选项',
+      category: 'experimental',
+      label: '超长句柔和波浪提示',
+      desc: '以克制的低饱和波浪下划线轻柔标出超长句，关闭时对主编辑链路零开销',
+      keywords: '超长句 波浪 下划线 润色 句长 提示 韵律 long sentence wave underline hint',
+      checked: expLongSentenceHint,
+      onToggle: () =>
+        updatePref('experimental', 'expLongSentenceHint', (v) => !v),
     },
     {
       id: 'item:word-goal-vial',

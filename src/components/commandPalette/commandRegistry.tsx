@@ -18,6 +18,8 @@ import {
   Cloud,
   FlaskConical,
   Compass,
+  Activity,
+  Waves,
   FileCode2,
   Printer,
   History,
@@ -70,6 +72,9 @@ export type BuildCommandItemsParams = Pick<
   | 'focusPrismShowcaseOpen'
   | 'expWikilinkAstrolabe'
   | 'astrolabeShowcaseOpen'
+  | 'expProseCadenceSpectrometer'
+  | 'cadenceShowcaseOpen'
+  | 'expLongSentenceHint'
   | 'focusMode'
   | 'cloudSync'
   | 'toggleFocusMode'
@@ -90,6 +95,9 @@ export type BuildCommandItemsParams = Pick<
   | 'setFocusPrismShowcaseOpen'
   | 'setExpWikilinkAstrolabe'
   | 'setAstrolabeShowcaseOpen'
+  | 'setExpProseCadenceSpectrometer'
+  | 'setCadenceShowcaseOpen'
+  | 'setExpLongSentenceHint'
   | 'setExpandedDirs'
   | 'setCreatingItem'
   | 'setFindOpen'
@@ -121,6 +129,9 @@ export function buildCommandItems({
   focusPrismShowcaseOpen,
   expWikilinkAstrolabe,
   astrolabeShowcaseOpen,
+  expProseCadenceSpectrometer,
+  cadenceShowcaseOpen,
+  expLongSentenceHint,
   focusMode,
   cloudSync,
   closePalette,
@@ -142,6 +153,9 @@ export function buildCommandItems({
   setFocusPrismShowcaseOpen,
   setExpWikilinkAstrolabe,
   setAstrolabeShowcaseOpen,
+  setExpProseCadenceSpectrometer,
+  setCadenceShowcaseOpen,
+  setExpLongSentenceHint,
   setExpandedDirs,
   setCreatingItem,
   setFindOpen,
@@ -359,6 +373,7 @@ export function buildCommandItems({
         }
         setFocusPrismShowcaseOpen(false);
         setAstrolabeShowcaseOpen(false);
+        setCadenceShowcaseOpen(false);
         setWordGoalShowcaseOpen((v) => !v);
         closePalette(false);
       },
@@ -381,6 +396,7 @@ export function buildCommandItems({
         }
         setWordGoalShowcaseOpen(false);
         setAstrolabeShowcaseOpen(false);
+        setCadenceShowcaseOpen(false);
         setFocusPrismShowcaseOpen((v) => !v);
         closePalette(false);
       },
@@ -403,8 +419,52 @@ export function buildCommandItems({
         }
         setWordGoalShowcaseOpen(false);
         setFocusPrismShowcaseOpen(false);
+        setCadenceShowcaseOpen(false);
         setAstrolabeShowcaseOpen((v) => !v);
         closePalette(false);
+      },
+    },
+    {
+      id: 'summon-prose-cadence-spectrometer',
+      title: '光学写作韵律仪（句长频谱）',
+      subtitle: '按需唤出精密光学分光韵律仪，检视四档句长光柱、韵律指数与超长句快捷跳行',
+      keywords: '韵律 句长 频谱 光学 拟物 长句 节奏 润色 prose cadence spectrometer',
+      shortcut: 'Ctrl+Alt+R',
+      badge: cadenceShowcaseOpen
+        ? '已展开'
+        : expProseCadenceSpectrometer
+        ? '按需唤出'
+        : '启用并唤出',
+      icon: <Activity className="w-4 h-4" />,
+      run: () => {
+        if (!expProseCadenceSpectrometer) {
+          setExpProseCadenceSpectrometer(true);
+        }
+        setWordGoalShowcaseOpen(false);
+        setFocusPrismShowcaseOpen(false);
+        setAstrolabeShowcaseOpen(false);
+        setCadenceShowcaseOpen((v) => !v);
+        closePalette(false);
+      },
+    },
+    {
+      id: 'toggle-long-sentence-hint',
+      title: '切换超长句柔和波浪提示',
+      subtitle: '在编辑画布中以克制的低饱和波浪下划线轻柔标出超过阈值的超长句',
+      keywords: '超长句 波浪 下划线 提示 润色 韵律 long sentence wave underline hint',
+      badge: expLongSentenceHint ? '已开启' : '已关闭',
+      icon: <Waves className="w-4 h-4" />,
+      run: () => {
+        setExpLongSentenceHint((v) => {
+          const next = !v;
+          showToast(
+            next
+              ? '已开启超长句柔和波浪提示'
+              : '已关闭超长句柔和波浪提示'
+          );
+          return next;
+        });
+        closePalette(true);
       },
     },
     {
