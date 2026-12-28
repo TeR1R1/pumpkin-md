@@ -208,6 +208,8 @@ export function useEditorStateAndPrefs() {
     normalizeSoundscapeMix(safeGetJSON<unknown>('teriri_soundscape_mix', null))
   );
   const [soundscapeShowcaseOpen, setSoundscapeShowcaseOpen] = useState<boolean>(false);
+  const [expWritingHeatmapMatrix, setExpWritingHeatmapMatrix] = useState<boolean>(() => safeGetItem('teriri_exp_writing_heatmap_matrix') === 'true');
+  const [writingHeatmapShowcaseOpen, setWritingHeatmapShowcaseOpen] = useState<boolean>(false);
 
   // Auto-close on-demand optical showcases if user disables their experimental flags
   useEffect(() => { if (!expWordGoalVial) { setWordGoalShowcaseOpen(false); } }, [expWordGoalVial]);
@@ -228,10 +230,12 @@ export function useEditorStateAndPrefs() {
       soundscapeStore.reset();
     }
   }, [expSoundscapeResonator]);
+  useEffect(() => { if (!expWritingHeatmapMatrix) { setWritingHeatmapShowcaseOpen(false); } }, [expWritingHeatmapMatrix]);
   // 保持与写作目标试管、心流专注棱镜底栏入口互斥展开（零底栏代码耦合）
   useEffect(() => {
     if (wordGoalShowcaseOpen || focusPrismShowcaseOpen) {
       setSoundscapeShowcaseOpen(false);
+      setWritingHeatmapShowcaseOpen(false);
     }
   }, [wordGoalShowcaseOpen, focusPrismShowcaseOpen]);
 
@@ -414,6 +418,7 @@ export function useEditorStateAndPrefs() {
       ['teriri_exp_soundscape_resonator', String(expSoundscapeResonator)],
       ['teriri_soundscape_master_volume', String(normalizeSoundscapeVolume(soundscapeMasterVolume))],
       ['teriri_soundscape_mix', JSON.stringify(normalizeSoundscapeMix(soundscapeMix))],
+      ['teriri_exp_writing_heatmap_matrix', String(expWritingHeatmapMatrix)],
       ['teriri_exp_push_anim', String(expPushAnim)],
       ['teriri_push_anim_typing', String(pushAnimTyping)],
       ['teriri_push_anim_delete', String(pushAnimDelete)],
@@ -473,7 +478,7 @@ export function useEditorStateAndPrefs() {
     expFocusDimming, expKeySound, keySoundProfile, keySoundVolume, expSelectionBar,
     expSmartPaste, expSplitView, expWordGoalVial, wordGoalTarget, expFocusPrism,
     focusPrismMinutes, focusPrismChimeMuted, expSentenceFocus, sentenceFocusGranularity, expWikilinkPreview,
-    expWikilinkAstrolabe, expProseCadenceSpectrometer, expLongSentenceHint, expSoundscapeResonator, soundscapeMasterVolume, soundscapeMix, expPushAnim, pushAnimTyping, pushAnimDelete, pushAnimVertical,
+    expWikilinkAstrolabe, expProseCadenceSpectrometer, expLongSentenceHint, expSoundscapeResonator, soundscapeMasterVolume, soundscapeMix, expWritingHeatmapMatrix, expPushAnim, pushAnimTyping, pushAnimDelete, pushAnimVertical,
     pushAnimIndent, pushAnimScale, pushAnimBounce, splitViewPath, expCleanCopy,
     expSlashCommand, expInlineMath, expWordHighlight, expUrlQuickOpen, expTableAlign, expTableToolbar,
     expCnToEnPunctuation, cnPunctuationRules, expSmoothCaret, caretStyle, expCaretTrail,
@@ -502,7 +507,7 @@ export function useEditorStateAndPrefs() {
       setExpFocusPrism, setFocusPrismMinutes, setFocusPrismChimeMuted, setExpSentenceFocus,
       setSentenceFocusGranularity, setExpWikilinkPreview, setExpWikilinkAstrolabe,
       setExpProseCadenceSpectrometer, setExpLongSentenceHint,
-      setExpSoundscapeResonator, setSoundscapeMasterVolume, setSoundscapeMix,
+      setExpSoundscapeResonator, setSoundscapeMasterVolume, setSoundscapeMix, setExpWritingHeatmapMatrix,
       setExpPushAnim, setPushAnimTyping, setPushAnimDelete, setPushAnimVertical,
       setPushAnimIndent, setPushAnimScale, setPushAnimBounce, setSplitViewPath,
       setExpCleanCopy, setExpSlashCommand, setExpInlineMath, setExpWordHighlight,
@@ -585,14 +590,14 @@ export function useEditorStateAndPrefs() {
       pushAnimScale, pushAnimBounce, expSplitView, expWordGoalVial, wordGoalTarget,
       expFocusPrism, focusPrismMinutes, focusPrismChimeMuted, expSentenceFocus, sentenceFocusGranularity,
       expWikilinkPreview, expWikilinkAstrolabe, expProseCadenceSpectrometer, expLongSentenceHint,
-      expSoundscapeResonator, soundscapeMasterVolume, soundscapeMix,
+      expSoundscapeResonator, soundscapeMasterVolume, soundscapeMix, expWritingHeatmapMatrix,
     }),
     [
       expPushAnim, pushAnimTyping, pushAnimDelete, pushAnimVertical, pushAnimIndent,
       pushAnimScale, pushAnimBounce, expSplitView, expWordGoalVial, wordGoalTarget,
       expFocusPrism, focusPrismMinutes, focusPrismChimeMuted, expSentenceFocus, sentenceFocusGranularity,
       expWikilinkPreview, expWikilinkAstrolabe, expProseCadenceSpectrometer, expLongSentenceHint,
-      expSoundscapeResonator, soundscapeMasterVolume, soundscapeMix,
+      expSoundscapeResonator, soundscapeMasterVolume, soundscapeMix, expWritingHeatmapMatrix,
     ]
   );
   const settingsPrefs: EditorSettingsPrefs = useMemo(
@@ -659,6 +664,7 @@ export function useEditorStateAndPrefs() {
           expSoundscapeResonator: setExpSoundscapeResonator,
           soundscapeMasterVolume: setSoundscapeMasterVolume,
           soundscapeMix: setSoundscapeMix,
+          expWritingHeatmapMatrix: setExpWritingHeatmapMatrix,
         },
       };
       const setter = setters[group][key] as React.Dispatch<React.SetStateAction<EditorSettingsPrefs[G][K]>>;
@@ -739,6 +745,7 @@ export function useEditorStateAndPrefs() {
     expLongSentenceHint, setExpLongSentenceHint,
     expSoundscapeResonator, setExpSoundscapeResonator, soundscapeMasterVolume, setSoundscapeMasterVolume,
     soundscapeMix, setSoundscapeMix, soundscapeShowcaseOpen, setSoundscapeShowcaseOpen,
+    expWritingHeatmapMatrix, setExpWritingHeatmapMatrix, writingHeatmapShowcaseOpen, setWritingHeatmapShowcaseOpen,
     expPushAnim, setExpPushAnim, pushAnimTyping, setPushAnimTyping, pushAnimDelete, setPushAnimDelete,
     pushAnimVertical, setPushAnimVertical, pushAnimIndent, setPushAnimIndent,
     pushAnimScale, setPushAnimScale, pushAnimBounce, setPushAnimBounce,

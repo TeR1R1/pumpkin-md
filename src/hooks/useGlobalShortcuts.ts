@@ -52,6 +52,10 @@ export interface GlobalShortcutsContext {
   setExpSoundscapeResonator?: EditorStateAndPrefs['setExpSoundscapeResonator'];
   soundscapeShowcaseOpen?: EditorStateAndPrefs['soundscapeShowcaseOpen'];
   setSoundscapeShowcaseOpen?: EditorStateAndPrefs['setSoundscapeShowcaseOpen'];
+  expWritingHeatmapMatrix?: EditorStateAndPrefs['expWritingHeatmapMatrix'];
+  setExpWritingHeatmapMatrix?: EditorStateAndPrefs['setExpWritingHeatmapMatrix'];
+  writingHeatmapShowcaseOpen?: EditorStateAndPrefs['writingHeatmapShowcaseOpen'];
+  setWritingHeatmapShowcaseOpen?: EditorStateAndPrefs['setWritingHeatmapShowcaseOpen'];
   setWordGoalShowcaseOpen?: EditorStateAndPrefs['setWordGoalShowcaseOpen'];
   setFocusPrismShowcaseOpen?: EditorStateAndPrefs['setFocusPrismShowcaseOpen'];
   toggleFocusMode: (force?: boolean) => void;
@@ -167,6 +171,7 @@ export function dispatchGlobalKeyDown(
     ctx.setFocusPrismShowcaseOpen?.(false);
     ctx.setCadenceShowcaseOpen?.(false);
     ctx.setSoundscapeShowcaseOpen?.(false);
+    ctx.setWritingHeatmapShowcaseOpen?.(false);
     ctx.setAstrolabeShowcaseOpen((v) => !v);
     return true;
   }
@@ -183,6 +188,7 @@ export function dispatchGlobalKeyDown(
     ctx.setFocusPrismShowcaseOpen?.(false);
     ctx.setAstrolabeShowcaseOpen?.(false);
     ctx.setSoundscapeShowcaseOpen?.(false);
+    ctx.setWritingHeatmapShowcaseOpen?.(false);
     ctx.setCadenceShowcaseOpen((v) => !v);
     return true;
   }
@@ -199,7 +205,25 @@ export function dispatchGlobalKeyDown(
     ctx.setFocusPrismShowcaseOpen?.(false);
     ctx.setAstrolabeShowcaseOpen?.(false);
     ctx.setCadenceShowcaseOpen?.(false);
+    ctx.setWritingHeatmapShowcaseOpen?.(false);
     ctx.setSoundscapeShowcaseOpen((v) => !v);
+    return true;
+  }
+
+  if (key === 'h' && e.altKey && !e.shiftKey && ctx.setWritingHeatmapShowcaseOpen) {
+    e.preventDefault();
+    if (!ctx.expWritingHeatmapMatrix && ctx.setExpWritingHeatmapMatrix) {
+      ctx.setExpWritingHeatmapMatrix(true);
+    }
+    ctx.setCommandPaletteOpen(false);
+    ctx.setControlCenterOpen(false);
+    ctx.setExplorerPopoverOpen(false);
+    ctx.setWordGoalShowcaseOpen?.(false);
+    ctx.setFocusPrismShowcaseOpen?.(false);
+    ctx.setAstrolabeShowcaseOpen?.(false);
+    ctx.setCadenceShowcaseOpen?.(false);
+    ctx.setSoundscapeShowcaseOpen?.(false);
+    ctx.setWritingHeatmapShowcaseOpen((v) => !v);
     return true;
   }
 
@@ -328,6 +352,10 @@ export function useGlobalShortcuts({
     setExpSoundscapeResonator,
     soundscapeShowcaseOpen,
     setSoundscapeShowcaseOpen,
+    expWritingHeatmapMatrix,
+    setExpWritingHeatmapMatrix,
+    writingHeatmapShowcaseOpen,
+    setWritingHeatmapShowcaseOpen,
     setWordGoalShowcaseOpen,
     setFocusPrismShowcaseOpen,
   } = state;
@@ -401,6 +429,10 @@ export function useGlobalShortcuts({
     setExpSoundscapeResonator,
     soundscapeShowcaseOpen,
     setSoundscapeShowcaseOpen,
+    expWritingHeatmapMatrix,
+    setExpWritingHeatmapMatrix,
+    writingHeatmapShowcaseOpen,
+    setWritingHeatmapShowcaseOpen,
     setWordGoalShowcaseOpen,
     setFocusPrismShowcaseOpen,
     toggleFocusMode,
@@ -451,6 +483,10 @@ export function useGlobalShortcuts({
     setExpSoundscapeResonator,
     soundscapeShowcaseOpen,
     setSoundscapeShowcaseOpen,
+    expWritingHeatmapMatrix,
+    setExpWritingHeatmapMatrix,
+    writingHeatmapShowcaseOpen,
+    setWritingHeatmapShowcaseOpen,
     setWordGoalShowcaseOpen,
     setFocusPrismShowcaseOpen,
     toggleFocusMode,

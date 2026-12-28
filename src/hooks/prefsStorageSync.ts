@@ -151,6 +151,7 @@ export interface ManagedPrefSetters {
   setExpSoundscapeResonator: React.Dispatch<React.SetStateAction<boolean>>;
   setSoundscapeMasterVolume: React.Dispatch<React.SetStateAction<number>>;
   setSoundscapeMix: React.Dispatch<React.SetStateAction<SoundscapeMix>>;
+  setExpWritingHeatmapMatrix: React.Dispatch<React.SetStateAction<boolean>>;
   setExpPushAnim: React.Dispatch<React.SetStateAction<boolean>>;
   setPushAnimTyping: React.Dispatch<React.SetStateAction<boolean>>;
   setPushAnimDelete: React.Dispatch<React.SetStateAction<boolean>>;
@@ -473,6 +474,7 @@ export function buildManagedPrefSyncHandlers(
         return JSON.stringify(next);
       },
     },
+    teriri_exp_writing_heatmap_matrix: makeBoolHandler(setters.setExpWritingHeatmapMatrix, false),
     teriri_exp_push_anim: makeBoolHandler(setters.setExpPushAnim, true),
     teriri_push_anim_typing: makeBoolHandler(setters.setPushAnimTyping, true),
     teriri_push_anim_delete: makeBoolHandler(setters.setPushAnimDelete, true),

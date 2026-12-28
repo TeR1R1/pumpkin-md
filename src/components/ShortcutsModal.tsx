@@ -49,6 +49,7 @@ const SHORTCUT_GROUPS: { title: string; items: [string, string][] }[] = [
       ['Ctrl / Cmd + \\', '开启 / 关闭实时分屏视图'],
       ['Ctrl / Cmd + Alt + F', '开启 / 退出沉浸专注模式 (Esc 退出)'],
       ['Ctrl / Cmd + Alt + A', '唤出 / 收起光学声景共鸣器（收起后后台持续播放）'],
+      ['Ctrl / Cmd + Alt + H', '唤出 / 收起光学写作热力晶阵（近 12 周写作轨迹）'],
       ['Ctrl / Cmd + = / -', '无级放大 / 缩小正文与代码字号'],
       ['Ctrl / Cmd + 0', '恢复默认正文阅读字号'],
     ],

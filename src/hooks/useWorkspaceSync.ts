@@ -1238,25 +1238,28 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     [setStarredFilePaths, showToast]
   );
 
-  const openDailyNote = useCallback(async () => {
+  const openDailyNote = useCallback(async (targetDate?: Date) => {
     const provider = workspaceProviderRef.current;
     const wsId = activeWorkspaceIdRef.current;
     const rootPath = treeRef.current[0]?.path || activeWorkspace.rootPath;
+    const isCustomDate = targetDate instanceof Date && !Number.isNaN(targetDate.getTime());
+    const noteLabel = isCustomDate ? '日期笔记' : '今日笔记';
     const target = resolveDailyNoteTarget({
       rootPath,
       folder: dailyNoteFolder,
       dateFormat: dailyNoteDateFormat,
+      ...(isCustomDate ? { date: targetDate } : {}),
     });
 
     if (!target.ok) {
-      showToast(`今日笔记路径配置无效：${target.error}`);
+      showToast(`${noteLabel}路径配置无效：${target.error}`);
       return;
     }
 
     const existingFiles = collectTreeFilePaths(treeRef.current);
     if (existingFiles.has(target.filePath)) {
       await openFile(target.filePath, true);
-      showToast(`已打开今日笔记 ${target.fileName}`);
+      showToast(`已打开${noteLabel} ${target.fileName}`);
       return;
     }
 
@@ -1265,11 +1268,11 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
       await provider.readFile(target.filePath);
       await fetchTree(false);
       await openFile(target.filePath, true);
-      showToast(`已打开今日笔记 ${target.fileName}`);
+      showToast(`已打开${noteLabel} ${target.fileName}`);
       return;
     } catch (readErr: unknown) {
       if (readErr instanceof WorkspaceProviderError && readErr.code !== 'NOT_FOUND') {
-        showToast(`打开今日笔记失败：${readErr.message}`);
+        showToast(`打开${noteLabel}失败：${readErr.message}`);
         return;
       }
     }
@@ -1309,10 +1312,10 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
       await fetchTree(false);
       void cloudSyncRecordRef.current?.(target.filePath, 'upsert');
       await openFileAtLocation(target.filePath, initial.cursorLine, initial.cursorOffset, 0);
-      showToast(`已创建今日笔记 ${target.fileName}`);
+      showToast(`已创建${noteLabel} ${target.fileName}`);
     } catch (err: unknown) {
       const errMsg = err instanceof WorkspaceProviderError ? err.message : null;
-      showToast(errMsg ? `创建今日笔记失败：${errMsg}` : '创建今日笔记失败');
+      showToast(errMsg ? `创建${noteLabel}失败：${errMsg}` : `创建${noteLabel}失败`);
     }
   }, [
     workspaceProviderRef,

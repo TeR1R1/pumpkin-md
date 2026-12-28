@@ -156,6 +156,7 @@ export interface ExperimentalPrefs {
   expSoundscapeResonator: boolean;
   soundscapeMasterVolume: number;
   soundscapeMix: SoundscapeMix;
+  expWritingHeatmapMatrix: boolean;
 }
 
 export interface EditorSettingsPrefs {
@@ -209,6 +210,7 @@ export interface SettingsSharedProps {
   openSettingsAt?: (category: SettingsCategoryId, itemId?: string | null) => void;
   activeWorkspaceName?: string;
   exportWorkspaceZip?: (targetPath?: string) => Promise<void>;
+  onOpenWritingHeatmap?: () => void;
 }
 
 export interface PinContextMenuState {

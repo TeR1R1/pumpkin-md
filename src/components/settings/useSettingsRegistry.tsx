@@ -42,6 +42,7 @@ export function useSettingsRegistry(
     reducedMotion,
     osReducedMotion,
     pinnedQuickSettingIds,
+    onOpenWritingHeatmap,
   } = props;
 
   const {
@@ -182,6 +183,7 @@ export function useSettingsRegistry(
           expFocusDimming: workspace.expFocusDimming,
           statusBarMode: workspace.statusBarMode,
           onJumpToSettingItem,
+          onOpenWritingHeatmap,
         })
       );
     }
@@ -207,6 +209,7 @@ export function useSettingsRegistry(
     autoPairDrawerOpen,
     setAutoPairDrawerOpen,
     onJumpToSettingItem,
+    onOpenWritingHeatmap,
   ]);
 
   const renderToggleItemRow: RenderToggleItemRowFn = useCallback(

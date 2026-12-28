@@ -177,6 +177,38 @@
   animation: spectrometerBeamBreathe calc(3.2s * var(--md-anim-scale, 1)) ease-in-out infinite;
 }
 
+/* 光学写作热力晶阵：波浪级联浮现与当日焦点微光环 */
+@keyframes heatmapPrismReveal {
+  0% {
+    opacity: 0;
+    transform: translateY(3px) scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.heatmap-prism-reveal {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: heatmapPrismReveal calc(300ms * var(--md-anim-scale, 1)) cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--heatmap-cell-delay, 0ms) * var(--md-anim-scale, 1));
+}
+
+@keyframes heatmapTodayHalo {
+  0%, 100% {
+    opacity: 0.62;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.heatmap-today-halo {
+  animation: heatmapTodayHalo calc(3.4s * var(--md-anim-scale, 1)) ease-in-out infinite;
+}
+
 /* 极简预设与减弱动效下同步降级光学仪器持续动画 */
 [data-md-instant-morph="true"] .vial-meniscus-pulse,
 [data-md-instant-morph="true"] .vial-goal-sweep,
@@ -191,7 +223,9 @@
 [data-md-instant-morph="true"] .prism-caustic-flow,
 [data-md-instant-morph="true"] .prism-incident-ray,
 [data-md-instant-morph="true"] .astrolabe-center-breathe,
-[data-md-instant-morph="true"] .spectrometer-beam-breathe {
+[data-md-instant-morph="true"] .spectrometer-beam-breathe,
+[data-md-instant-morph="true"] .heatmap-prism-reveal,
+[data-md-instant-morph="true"] .heatmap-today-halo {
   animation: none !important;
 }
 
@@ -209,7 +243,9 @@
   .prism-caustic-flow,
   .prism-incident-ray,
   .astrolabe-center-breathe,
-  .spectrometer-beam-breathe {
+  .spectrometer-beam-breathe,
+  .heatmap-prism-reveal,
+  .heatmap-today-halo {
     animation: none !important;
   }
 }

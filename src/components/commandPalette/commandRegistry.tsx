@@ -26,6 +26,7 @@ import {
   History,
   BookmarkPlus,
   CalendarDays,
+  Grid2x2,
   Star,
   ListTodo,
 } from 'lucide-react';
@@ -103,6 +104,8 @@ export type BuildCommandItemsParams = Pick<
   | 'expLongSentenceHint'
   | 'expSoundscapeResonator'
   | 'soundscapeShowcaseOpen'
+  | 'expWritingHeatmapMatrix'
+  | 'writingHeatmapShowcaseOpen'
   | 'focusMode'
   | 'cloudSync'
   | 'toggleFocusMode'
@@ -128,6 +131,8 @@ export type BuildCommandItemsParams = Pick<
   | 'setExpLongSentenceHint'
   | 'setExpSoundscapeResonator'
   | 'setSoundscapeShowcaseOpen'
+  | 'setExpWritingHeatmapMatrix'
+  | 'setWritingHeatmapShowcaseOpen'
   | 'setExpandedDirs'
   | 'setCreatingItem'
   | 'setFindOpen'
@@ -165,6 +170,8 @@ export function buildCommandItems({
   expLongSentenceHint,
   expSoundscapeResonator,
   soundscapeShowcaseOpen,
+  expWritingHeatmapMatrix,
+  writingHeatmapShowcaseOpen,
   focusMode,
   cloudSync,
   closePalette,
@@ -191,6 +198,8 @@ export function buildCommandItems({
   setExpLongSentenceHint,
   setExpSoundscapeResonator,
   setSoundscapeShowcaseOpen,
+  setExpWritingHeatmapMatrix,
+  setWritingHeatmapShowcaseOpen,
   setExpandedDirs,
   setCreatingItem,
   setFindOpen,
@@ -422,6 +431,7 @@ export function buildCommandItems({
         setAstrolabeShowcaseOpen(false);
         setCadenceShowcaseOpen(false);
         setSoundscapeShowcaseOpen(false);
+        setWritingHeatmapShowcaseOpen(false);
         setWordGoalShowcaseOpen((v) => !v);
         closePalette(false);
       },
@@ -446,6 +456,7 @@ export function buildCommandItems({
         setAstrolabeShowcaseOpen(false);
         setCadenceShowcaseOpen(false);
         setSoundscapeShowcaseOpen(false);
+        setWritingHeatmapShowcaseOpen(false);
         setFocusPrismShowcaseOpen((v) => !v);
         closePalette(false);
       },
@@ -470,6 +481,7 @@ export function buildCommandItems({
         setFocusPrismShowcaseOpen(false);
         setCadenceShowcaseOpen(false);
         setSoundscapeShowcaseOpen(false);
+        setWritingHeatmapShowcaseOpen(false);
         setAstrolabeShowcaseOpen((v) => !v);
         closePalette(false);
       },
@@ -494,6 +506,7 @@ export function buildCommandItems({
         setFocusPrismShowcaseOpen(false);
         setAstrolabeShowcaseOpen(false);
         setSoundscapeShowcaseOpen(false);
+        setWritingHeatmapShowcaseOpen(false);
         setCadenceShowcaseOpen((v) => !v);
         closePalette(false);
       },
@@ -519,7 +532,33 @@ export function buildCommandItems({
         setFocusPrismShowcaseOpen(false);
         setAstrolabeShowcaseOpen(false);
         setCadenceShowcaseOpen(false);
+        setWritingHeatmapShowcaseOpen(false);
         setSoundscapeShowcaseOpen((v) => !v);
+        closePalette(false);
+      },
+    },
+    {
+      id: 'summon-writing-heatmap-matrix',
+      title: '光学写作热力晶阵（写作轨迹）',
+      subtitle: '按需唤出近 12 周精密拟物光学热力晶阵，查看连续创作天数并单击晶格直达对应日期笔记',
+      keywords: '热力 晶阵 轨迹 连续 打卡 日历 统计 光学 拟物 writing heatmap matrix streak',
+      shortcut: 'Ctrl+Alt+H',
+      badge: writingHeatmapShowcaseOpen
+        ? '已展开'
+        : expWritingHeatmapMatrix
+        ? '按需唤出'
+        : '启用并唤出',
+      icon: <Grid2x2 className="w-4 h-4" />,
+      run: () => {
+        if (!expWritingHeatmapMatrix) {
+          setExpWritingHeatmapMatrix(true);
+        }
+        setWordGoalShowcaseOpen(false);
+        setFocusPrismShowcaseOpen(false);
+        setAstrolabeShowcaseOpen(false);
+        setCadenceShowcaseOpen(false);
+        setSoundscapeShowcaseOpen(false);
+        setWritingHeatmapShowcaseOpen((v) => !v);
         closePalette(false);
       },
     },
