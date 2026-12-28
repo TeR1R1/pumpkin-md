@@ -13,7 +13,7 @@ import type { DocumentExportState } from './useDocumentExport';
 import type { VersionHistoryState } from './useVersionHistory';
 import type { SettingsSharedProps } from '../components/SettingsPopover';
 import { resolveDailyNoteTarget } from '../utils/dailyNoteHelpers';
-import { parseLocalDateKey } from '../utils/writingHeatmapHelpers';
+import { parseLocalDateKey } from '../utils/writingHeatmapCore';
 import { collectTreeFilePaths } from '../utils/starredPathsHelpers';
 
 const EMPTY_ASTROLABE_DOCS: readonly WikilinkAstrolabeDocEntry[] = Object.freeze([]);

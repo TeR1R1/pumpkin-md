@@ -166,8 +166,11 @@ export async function executeWorkspaceWikilinkRewrite(
         isLegacy: false,
       });
     }
-  } catch {
-    // 忽略缓存枚举异常，回退为直接读取 provider
+  } catch (err) {
+    console.warn('[wikilinkBatchUpdater] 枚举本地文档缓存失败，已回退为直接读取工作区存储:', {
+      workspaceId,
+      error: err,
+    });
   }
 
   if (isStillValid && !isStillValid()) {

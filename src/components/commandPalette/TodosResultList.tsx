@@ -186,7 +186,9 @@ export function TodosResultList({
                     className="relative w-full text-left px-2.5 py-2 rounded-xl flex items-center gap-2.5 cursor-pointer select-none"
                     style={{
                       opacity: isExiting ? 0.45 : 1,
-                      transition: reducedMotion ? 'none' : 'opacity 280ms ease-out',
+                      transition: reducedMotion
+                        ? 'none'
+                        : 'opacity calc(280ms * var(--md-anim-scale, 1)) ease-out',
                     }}
                   >
                     {isSelected && (
@@ -232,11 +234,7 @@ export function TodosResultList({
                             ? { scale: [0.85, 1.1, 1] }
                             : { scale: 1 }
                         }
-                        transition={
-                          reducedMotion
-                            ? { duration: 0 }
-                            : { type: 'spring', stiffness: 520, damping: 24, mass: 0.6 }
-                        }
+                        transition={reducedMotion ? { duration: 0 } : uiSpring}
                         className={`w-[18px] h-[18px] shrink-0 rounded-[6px] border flex items-center justify-center transition-colors cursor-pointer ${
                           effectiveChecked
                             ? darkMode
@@ -253,11 +251,7 @@ export function TodosResultList({
                             scale: effectiveChecked ? 1 : 0.4,
                             opacity: effectiveChecked ? 1 : 0,
                           }}
-                          transition={
-                            reducedMotion
-                              ? { duration: 0 }
-                              : { type: 'spring', stiffness: 560, damping: 26 }
-                          }
+                          transition={reducedMotion ? { duration: 0 } : uiSpring}
                           className="inline-flex items-center justify-center"
                         >
                           <Check className="w-3 h-3 stroke-[2.75]" />
