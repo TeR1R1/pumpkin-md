@@ -35,12 +35,12 @@ import type {
   ThemeMode,
 } from '../types/editor';
 import { DEFAULT_AUTO_PAIR_RULES, DEFAULT_CN_PUNCT_RULES } from '../utils/textHelpers';
-import { normalizeWordGoalTarget } from '../utils/focusAndGoalHelpers';
 import {
   DEFAULT_FOCUS_PRISM_MINUTES,
   FOCUS_PRISM_CHIME_MUTED_STORAGE_KEY,
   normalizeFocusPrismMinutes,
-} from '../utils/focusPrismHelpers';
+  normalizeWordGoalTarget,
+} from '../utils/experimentalPrefsHelpers';
 import { DEFAULT_PINNED_QUICK_SETTING_IDS } from '../components/settings/types';
 
 function parseJsonOrNull(raw: string | null): unknown {

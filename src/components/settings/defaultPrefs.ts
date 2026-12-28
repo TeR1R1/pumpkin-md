@@ -3,7 +3,7 @@ import {
   DEFAULT_AUTO_PAIR_RULES,
   DEFAULT_CN_PUNCT_RULES,
 } from '../../utils/textHelpers';
-import { DEFAULT_FOCUS_PRISM_MINUTES } from '../../utils/focusPrismHelpers';
+import { DEFAULT_FOCUS_PRISM_MINUTES } from '../../utils/experimentalPrefsHelpers';
 import type { EditorSettingsPrefs, SettingsPrefGroup } from './types';
 
 /**

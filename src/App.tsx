@@ -23,7 +23,7 @@ import { useDualLayerInteractions } from './hooks/useDualLayerInteractions';
 import { useHubAndDocumentAnalysis } from './hooks/useHubAndDocumentAnalysis';
 import { useDocumentExport } from './hooks/useDocumentExport';
 import { useAppSlices } from './hooks/useAppSlices';
-import { FloatingExplorerPopover, PinnedExplorerSidebar } from './components/ExplorerSidebar';
+import { loadExplorerSidebar } from './utils/explorerSidebarLoader';
 import { EditorTopBar } from './components/EditorTopBar';
 import {
   DualLayerEditorView,
@@ -34,7 +34,6 @@ import {
   StatusBarMetadata,
   FloatingToast,
 } from './components/OutlineAndStatusBar';
-import { ImageLightboxModal } from './components/RichMediaBlocks';
 import { WikilinkAstrolabe } from './components/WikilinkAstrolabe';
 import { Z_CLASS } from './constants/zIndex';
 import { SmoothCollapse } from './components/MotionPrimitives';
@@ -107,6 +106,17 @@ const SplitReferenceSidebar = lazy(() =>
 const TagAggregationPopover = lazy(() =>
   import('./components/TagAggregationPopover').then((m) => ({
     default: m.TagAggregationPopover,
+  }))
+);
+const FloatingExplorerPopover = lazy(() =>
+  loadExplorerSidebar().then((m) => ({ default: m.FloatingExplorerPopover }))
+);
+const PinnedExplorerSidebar = lazy(() =>
+  loadExplorerSidebar().then((m) => ({ default: m.PinnedExplorerSidebar }))
+);
+const ImageLightboxModal = lazy(() =>
+  import('./components/RichMediaBlocks').then((m) => ({
+    default: m.ImageLightboxModal,
   }))
 );
 
@@ -470,6 +480,12 @@ export default function App() {
   const shortcutsModalMounted = useHasActivated(shortcutsOpen);
   const commandPaletteMounted = useHasActivated(commandPaletteOpen);
   const cloudSyncConflictMounted = useHasActivated(cloudSync.conflictModalOpen);
+  // 资源管理器浮层/固定侧边栏与图片灯箱按激活状态懒加载；若已持久化开启 explorerPinned 则首屏自动激活挂载
+  const floatingExplorerMounted = useHasActivated(
+    Boolean(explorerSlice.explorerPopoverOpen && !explorerSlice.explorerPinned)
+  );
+  const pinnedExplorerMounted = useHasActivated(Boolean(explorerSlice.explorerPinned));
+  const lightboxMounted = useHasActivated(Boolean(lightboxImage));
 
   return (
     <MotionConfigProvider
@@ -528,8 +544,12 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      {/* Animated Floating File Explorer Popover (Memoized) */}
-      <FloatingExplorerPopover slice={explorerSlice} />
+      {/* Animated Floating File Explorer Popover (Memoized & Lazy-Loaded) */}
+      {floatingExplorerMounted && (
+        <Suspense fallback={null}>
+          <FloatingExplorerPopover slice={explorerSlice} />
+        </Suspense>
+      )}
 
       {/* Animated Quick Settings Popover ("快捷设置") */}
       {settingsPopoverMounted && (
@@ -541,8 +561,12 @@ export default function App() {
 
       {/* Main Content Area: Seamless Canvas */}
       <div className="flex-1 flex min-h-0 relative overflow-hidden">
-        {/* Optional Pinned Explorer (Memoized) */}
-        <PinnedExplorerSidebar slice={explorerSlice} />
+        {/* Optional Pinned Explorer (Memoized & Lazy-Loaded; auto-mounted if explorerPinned is persisted) */}
+        {pinnedExplorerMounted && (
+          <Suspense fallback={null}>
+            <PinnedExplorerSidebar slice={explorerSlice} />
+          </Suspense>
+        )}
 
         {/* Animated Floating Find & Replace Spotlight Pill */}
         {findReplaceMounted && (
@@ -794,13 +818,17 @@ export default function App() {
         </Suspense>
       )}
 
-      {/* Image Preview Lightbox Modal */}
-      <ImageLightboxModal
-        image={lightboxImage}
-        onClose={handleCloseLightbox}
-        darkMode={darkMode}
-        uiPopoverTransition={uiPopoverTransition}
-      />
+      {/* Image Preview Lightbox Modal (Lazy-Loaded on demand) */}
+      {lightboxMounted && (
+        <Suspense fallback={null}>
+          <ImageLightboxModal
+            image={lightboxImage}
+            onClose={handleCloseLightbox}
+            darkMode={darkMode}
+            uiPopoverTransition={uiPopoverTransition}
+          />
+        </Suspense>
+      )}
       {/* Cloud Sync Conflict Comparison & Resolution Modal */}
       {cloudSyncConflictMounted && (
         <Suspense fallback={null}>

@@ -4,8 +4,6 @@ import { motion, AnimatePresence } from 'motion/react';
 import {
   Cloud,
   FolderOpen,
-  HardDrive,
-  Archive,
   ChevronDown,
   Check,
   FolderInput,
@@ -16,33 +14,19 @@ import {
 import {
   DEFAULT_SERVER_WORKSPACE_ID,
   SERVER_WORKSPACE_DESCRIPTOR,
-  WorkspaceDescriptor,
   isFileSystemAccessSupported,
 } from '../workspace';
 import type { ExplorerSlice } from '../hooks/useAppSlices';
 import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
 import { SmoothCollapse, SmoothPresence } from './MotionPrimitives';
+import { WorkspaceKindIcon } from './WorkspaceKindIcon';
+
+export { WorkspaceKindIcon } from './WorkspaceKindIcon';
 
 interface WorkspaceSwitcherProps {
   slice: ExplorerSlice;
   onTriggerFallbackImport: () => void;
-}
-
-export function WorkspaceKindIcon({
-  kind,
-  className = 'w-3.5 h-3.5 shrink-0',
-}: {
-  kind: WorkspaceDescriptor['kind'];
-  className?: string;
-}) {
-  if (kind === 'local-fs') {
-    return <HardDrive className={`${className} text-[var(--accent-success)]`} />;
-  }
-  if (kind === 'local-idb') {
-    return <Archive className={`${className} text-[var(--accent-warning)]`} />;
-  }
-  return <Cloud className={`${className} text-[var(--accent-primary)]`} />;
 }
 
 export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({

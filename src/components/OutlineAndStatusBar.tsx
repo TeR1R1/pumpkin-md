@@ -17,8 +17,11 @@ import { INSTANT_TRANSITION, useMotionConfig } from '../contexts/MotionConfigCon
 import { FLOATING_RADIUS_CLASSES, getSurfaceClass, SURFACE_VAR_CLASSES } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
 import { WordGoalVial } from './WordGoalVial';
-import { FocusPrismTimer } from './FocusPrismTimer';
 import { focusPrismStore, useFocusPrismSummary } from '../stores/focusPrismStore';
+
+const FocusPrismTimer = React.lazy(() =>
+  import('./FocusPrismTimer').then((m) => ({ default: m.FocusPrismTimer }))
+);
 import {
   computeStatusBarOccupiedHeightPx,
   computeToastAvoidanceShiftPx,
@@ -867,23 +870,25 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
         />
       )}
       {/* 脱离 isDocumentEditorView 挂载，避免进入全屏设置中心时卸载后台倒计时；弹窗仅在编辑器视图内展示 */}
-      {hasCurrentDoc && expFocusPrism && (
-        <FocusPrismTimer
-          open={focusPrismShowcaseOpen && isDocumentEditorView}
-          onClose={handleCloseFocusPrismShowcase}
-          onStatusChange={setFocusPrismLiveSummary}
-          wordCount={wordCount}
-          defaultMinutes={focusPrismMinutes}
-          onChangeMinutes={setFocusPrismMinutes}
-          darkMode={darkMode}
-          colorPreset={colorPreset}
-          soundEnabled={expKeySound}
-          soundVolume={keySoundVolume}
-          chimeMuted={focusPrismChimeMuted}
-          onToggleChimeMuted={handleToggleFocusPrismChimeMuted}
-          onCompleteToast={showToast}
-        />
-      )}
+      <React.Suspense fallback={null}>
+        {hasCurrentDoc && expFocusPrism && (
+          <FocusPrismTimer
+            open={focusPrismShowcaseOpen && isDocumentEditorView}
+            onClose={handleCloseFocusPrismShowcase}
+            onStatusChange={setFocusPrismLiveSummary}
+            wordCount={wordCount}
+            defaultMinutes={focusPrismMinutes}
+            onChangeMinutes={setFocusPrismMinutes}
+            darkMode={darkMode}
+            colorPreset={colorPreset}
+            soundEnabled={expKeySound}
+            soundVolume={keySoundVolume}
+            chimeMuted={focusPrismChimeMuted}
+            onToggleChimeMuted={handleToggleFocusPrismChimeMuted}
+            onCompleteToast={showToast}
+          />
+        )}
+      </React.Suspense>
 
       {/* Subtle Bottom-Edge Reading Progress Hairline (configurable in Settings, transparent track at rest) */}
       <AnimatePresence initial={false}>

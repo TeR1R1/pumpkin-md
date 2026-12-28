@@ -34,12 +34,12 @@ import type {
   StatusBarMode, HeadingCollapseHintMode, FrontmatterDisplayMode,
 } from '../types/editor';
 import { DEFAULT_CN_PUNCT_RULES, DEFAULT_AUTO_PAIR_RULES } from '../utils/textHelpers';
-import { normalizeWordGoalTarget } from '../utils/focusAndGoalHelpers';
 import {
   DEFAULT_FOCUS_PRISM_MINUTES,
   FOCUS_PRISM_CHIME_MUTED_STORAGE_KEY,
   normalizeFocusPrismMinutes,
-} from '../utils/focusPrismHelpers';
+  normalizeWordGoalTarget,
+} from '../utils/experimentalPrefsHelpers';
 import { focusPrismStore } from '../stores/focusPrismStore';
 import type {
   EditorSettingsPrefs,

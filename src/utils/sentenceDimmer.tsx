@@ -1,5 +1,5 @@
 import React from 'react';
-import { extractLineSentenceRanges } from './focusAndGoalHelpers';
+import { extractLineSentenceRanges } from './focusRangeHelpers';
 
 interface WalkState {
   offset: number;
