@@ -328,6 +328,89 @@ export interface FootnotesIndex {
   defStartLineMap: Map<number, FootnoteDefLineMeta>;
 }
 
+/**
+ * 不可变空脚注索引单例：当文档定义数与引用数均为 0 时直接返回，
+ * 避免重复分配全新引用导致预览块 React.memo 失效。调用方严禁就地修改其集合或数组。
+ */
+export const EMPTY_FOOTNOTES_INDEX: Readonly<FootnotesIndex> = Object.freeze({
+  definitions: new Map<string, FootnoteDefinition>(),
+  orderedIds: Object.freeze([] as string[]) as string[],
+  refOrderMap: new Map<string, number>(),
+  refOccurrences: new Map<string, FootnoteRefOccurrence[]>(),
+  defLineSet: new Set<number>(),
+  defStartLineMap: new Map<number, FootnoteDefLineMeta>(),
+});
+
+/**
+ * 比较两份脚注索引是否在结构与渲染语义上完全等价：
+ * 依次检查 orderedIds、definitions、refOrderMap、defLineSet、defStartLineMap 与 refOccurrences。
+ */
+export function areFootnotesIndexesEqual(
+  prev: FootnotesIndex,
+  next: FootnotesIndex
+): boolean {
+  if (prev === next) return true;
+
+  if (prev.orderedIds.length !== next.orderedIds.length) return false;
+  for (let i = 0; i < prev.orderedIds.length; i++) {
+    if (prev.orderedIds[i] !== next.orderedIds[i]) return false;
+  }
+
+  if (prev.definitions.size !== next.definitions.size) return false;
+  for (const [id, prevDef] of prev.definitions) {
+    const nextDef = next.definitions.get(id);
+    if (
+      !nextDef ||
+      prevDef.content !== nextDef.content ||
+      prevDef.displayNumber !== nextDef.displayNumber ||
+      prevDef.startLineIdx !== nextDef.startLineIdx ||
+      prevDef.endLineIdx !== nextDef.endLineIdx
+    ) {
+      return false;
+    }
+  }
+
+  if (prev.refOrderMap.size !== next.refOrderMap.size) return false;
+  for (const [id, prevOrder] of prev.refOrderMap) {
+    if (next.refOrderMap.get(id) !== prevOrder) return false;
+  }
+
+  if (prev.defLineSet.size !== next.defLineSet.size) return false;
+  for (const lineIdx of prev.defLineSet) {
+    if (!next.defLineSet.has(lineIdx)) return false;
+  }
+
+  if (prev.defStartLineMap.size !== next.defStartLineMap.size) return false;
+  for (const [lineIdx, prevMeta] of prev.defStartLineMap) {
+    const nextMeta = next.defStartLineMap.get(lineIdx);
+    if (
+      !nextMeta ||
+      prevMeta.id !== nextMeta.id ||
+      prevMeta.isStart !== nextMeta.isStart ||
+      prevMeta.startLineIdx !== nextMeta.startLineIdx ||
+      prevMeta.displayNumber !== nextMeta.displayNumber
+    ) {
+      return false;
+    }
+  }
+
+  if (prev.refOccurrences.size !== next.refOccurrences.size) return false;
+  for (const [id, prevOccs] of prev.refOccurrences) {
+    const nextOccs = next.refOccurrences.get(id);
+    if (!nextOccs || prevOccs.length !== nextOccs.length) return false;
+    for (let i = 0; i < prevOccs.length; i++) {
+      if (
+        prevOccs[i].lineIdx !== nextOccs[i].lineIdx ||
+        prevOccs[i].occurrenceIndex !== nextOccs[i].occurrenceIndex
+      ) {
+        return false;
+      }
+    }
+  }
+
+  return true;
+}
+
 const CONTINUATION_INDENT_REGEX = /^(?: {2,}|\t)/;
 
 /**
@@ -468,6 +551,10 @@ export function parseFootnotesIndex(
         });
       }
     }
+  }
+
+  if (rawDefinitions.size === 0 && refOrderMap.size === 0) {
+    return EMPTY_FOOTNOTES_INDEX;
   }
 
   // Append any defined-but-unreferenced footnotes at the end so they remain numbered and visible
