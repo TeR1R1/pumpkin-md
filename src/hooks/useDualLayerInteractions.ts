@@ -5,6 +5,7 @@ import { PAIR_MAP } from '../constants/themes';
 import { caretVisualStore } from '../stores/caretVisualStore';
 import { playKeySound } from '../utils/soundEngineLoader';
 import { writeDocCache } from '../utils/docCache';
+import { copyTextToClipboard } from '../utils/clipboardHelpers';
 import {
   applyTextInsertToBackgroundTab,
   isWorkspaceEpochValid,
@@ -412,34 +413,13 @@ export function useDualLayerInteractions({
           markCodeBlockCopied(hitCodeStartIdx);
           showToast('已复制代码块内容');
         };
-        const fallbackCopy = () => {
-          try {
-            const tempTa = document.createElement('textarea');
-            tempTa.value = textToCopy;
-            tempTa.setAttribute('readonly', 'true');
-            tempTa.style.position = 'fixed';
-            tempTa.style.opacity = '0';
-            document.body.appendChild(tempTa);
-            tempTa.select();
-            const ok = document.execCommand('copy');
-            document.body.removeChild(tempTa);
-            if (ok) {
-              onSuccess();
-              return;
-            }
-          } catch {
-            // Fall through to error toast
+        void copyTextToClipboard(textToCopy).then((copiedOk) => {
+          if (copiedOk) {
+            onSuccess();
+          } else {
+            showToast('复制失败');
           }
-          showToast('复制失败');
-        };
-        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-          navigator.clipboard
-            .writeText(textToCopy)
-            .then(onSuccess)
-            .catch(fallbackCopy);
-        } else {
-          fallbackCopy();
-        }
+        });
         return;
       }
 

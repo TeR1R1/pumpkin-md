@@ -3,6 +3,7 @@ import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
+  appendVaryAcceptEncoding,
   getPreferredCompressionEncodings,
   selectCompressionEncoding,
   type SupportedCompressionEncoding,
@@ -41,24 +42,6 @@ const ENCODING_EXTENSION: Readonly<Record<SupportedCompressionEncoding, string>>
   br: '.br',
   gzip: '.gz',
 };
-
-function appendVaryAcceptEncoding(res: express.Response): void {
-  const existing = res.getHeader('Vary');
-  if (!existing) {
-    res.setHeader('Vary', 'Accept-Encoding');
-    return;
-  }
-  const raw = Array.isArray(existing) ? existing.join(', ') : String(existing);
-  const tokens = raw
-    .split(',')
-    .map((token) => token.trim())
-    .filter(Boolean);
-  if (tokens.some((token) => token.toLowerCase() === 'accept-encoding' || token === '*')) {
-    return;
-  }
-  tokens.push('Accept-Encoding');
-  res.setHeader('Vary', tokens.join(', '));
-}
 
 function formatEncodedWeakEtag(
   size: number,

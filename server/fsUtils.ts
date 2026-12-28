@@ -65,11 +65,11 @@ export function isPathWithin(targetPath: string, rootPath: string): boolean {
   return targetPath.startsWith(prefix);
 }
 
-function getErrnoCode(err: unknown): string | undefined {
+export function getErrnoCode(err: unknown): string | undefined {
   return (err as NodeJS.ErrnoException | null)?.code;
 }
 
-function getErrorMessage(err: unknown): string {
+export function getErrorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 

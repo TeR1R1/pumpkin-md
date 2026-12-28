@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { copyTextToClipboard } from './clipboardHelpers';
 import {
   AlertTriangle,
   Check,
@@ -585,33 +586,11 @@ const MemoizedRichCodeBlock = React.memo(
           setCopied(false);
         }, 1600);
       };
-      const fallbackCopy = () => {
-        try {
-          const tempTa = document.createElement('textarea');
-          tempTa.value = textToCopy;
-          tempTa.setAttribute('readonly', 'true');
-          tempTa.style.position = 'fixed';
-          tempTa.style.opacity = '0';
-          document.body.appendChild(tempTa);
-          tempTa.select();
-          const ok = document.execCommand('copy');
-          document.body.removeChild(tempTa);
-          if (ok) {
-            markCopied();
-          }
-        } catch {
-          // Ignore clipboard errors in restricted environments
+      void copyTextToClipboard(textToCopy).then((copiedOk) => {
+        if (copiedOk) {
+          markCopied();
         }
-      };
-      if (
-        typeof navigator !== 'undefined' &&
-        navigator.clipboard &&
-        typeof navigator.clipboard.writeText === 'function'
-      ) {
-        navigator.clipboard.writeText(textToCopy).then(markCopied).catch(fallbackCopy);
-      } else {
-        fallbackCopy();
-      }
+      });
     };
 
     return (

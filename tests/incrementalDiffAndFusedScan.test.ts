@@ -651,26 +651,33 @@ describe('3,000 行混合文档微基准等价性与性能护栏', () => {
     const keystrokeLines = [...linesNoFn];
     keystrokeLines[1501] = `${keystrokeLines[1501]}a`;
 
-    for (let w = 0; w < 10; w++) {
+    for (let w = 0; w < 40; w++) {
       buildDocLayoutHeights({ ...layoutBaseParams, lines: keystrokeLines });
       buildDocLayoutHeightsIncremental(layoutCtx, { ...layoutBaseParams, lines: keystrokeLines });
     }
 
-    const fullLayoutStart = performance.now();
-    for (let r = 0; r < 40; r++) {
-      buildDocLayoutHeights({ ...layoutBaseParams, lines: keystrokeLines });
-    }
-    const fullLayoutMs = (performance.now() - fullLayoutStart) / 40;
+    const computeMedian = (samples: number[]): number => {
+      const sorted = [...samples].sort((a, b) => a - b);
+      return sorted[Math.floor(sorted.length / 2)];
+    };
 
+    const fullLayoutSamples: number[] = [];
+    const incLayoutSamples: number[] = [];
     let incLayoutResult: DocLayoutHeights = baseLayout;
-    const incLayoutStart = performance.now();
     for (let r = 0; r < 40; r++) {
+      const fullStart = performance.now();
+      buildDocLayoutHeights({ ...layoutBaseParams, lines: keystrokeLines });
+      fullLayoutSamples.push(performance.now() - fullStart);
+
+      const incStart = performance.now();
       incLayoutResult = buildDocLayoutHeightsIncremental(layoutCtx, {
         ...layoutBaseParams,
         lines: keystrokeLines,
       });
+      incLayoutSamples.push(performance.now() - incStart);
     }
-    const incLayoutMs = (performance.now() - incLayoutStart) / 40;
+    const fullLayoutMs = computeMedian(fullLayoutSamples);
+    const incLayoutMs = computeMedian(incLayoutSamples);
 
     assert.equal(incLayoutResult, baseLayout, '3,000 行单字符击键未折行应直接复用行高引用');
     assert.ok(
@@ -699,7 +706,7 @@ describe('3,000 行混合文档微基准等价性与性能护栏', () => {
       meta: metaWithFn,
     };
 
-    for (let w = 0; w < 40; w++) {
+    for (let w = 0; w < 120; w++) {
       computeDocumentBlockMeta(enterLines, true, true, 19, 'minimal');
       computeDocumentBlockMetaIncremental(
         metaCtx,
@@ -712,16 +719,16 @@ describe('3,000 行混合文档微基准等价性与性能护栏', () => {
       );
     }
 
-    const fullMetaStart = performance.now();
+    const fullMetaSamples: number[] = [];
+    const incMetaSamples: number[] = [];
     let fullEnterMeta = metaWithFn;
-    for (let r = 0; r < 30; r++) {
-      fullEnterMeta = computeDocumentBlockMeta(enterLines, true, true, 19, 'minimal');
-    }
-    const fullMetaMs = (performance.now() - fullMetaStart) / 30;
-
-    const incMetaStart = performance.now();
     let incEnterMeta = metaWithFn;
     for (let r = 0; r < 30; r++) {
+      const fullStart = performance.now();
+      fullEnterMeta = computeDocumentBlockMeta(enterLines, true, true, 19, 'minimal');
+      fullMetaSamples.push(performance.now() - fullStart);
+
+      const incStart = performance.now();
       incEnterMeta = computeDocumentBlockMetaIncremental(
         metaCtx,
         enterLines,
@@ -731,8 +738,10 @@ describe('3,000 行混合文档微基准等价性与性能护栏', () => {
         'minimal',
         '/bench/3000.md'
       );
+      incMetaSamples.push(performance.now() - incStart);
     }
-    const incMetaMs = (performance.now() - incMetaStart) / 30;
+    const fullMetaMs = computeMedian(fullMetaSamples);
+    const incMetaMs = computeMedian(incMetaSamples);
 
     assertBlockMetaDeepEqual(incEnterMeta, fullEnterMeta);
     // 确认变更点之后的表格元数据引用直接复用（证明命中增量偏移平移路径而非回退全量）
