@@ -476,6 +476,9 @@ export interface SmoothResizeContainerProps {
   className?: string;
   contentClassName?: string;
   transition?: Transition;
+  id?: string;
+  role?: React.AriaRole;
+  'aria-label'?: string;
   'data-testid'?: string;
 }
 
@@ -546,6 +549,9 @@ export function SmoothResizeContainer({
   className = '',
   contentClassName = '',
   transition,
+  id,
+  role,
+  'aria-label': ariaLabel,
   'data-testid': dataTestId,
 }: SmoothResizeContainerProps) {
   const { uiResizeTransition, reducedMotion } = useMotionConfig();
@@ -668,6 +674,9 @@ export function SmoothResizeContainer({
   return (
     <motion.div
       ref={containerRef}
+      id={id}
+      role={role}
+      aria-label={ariaLabel}
       data-testid={dataTestId}
       data-smooth-resize={axis}
       initial={false}

@@ -6,6 +6,7 @@ import type {
   WorkspaceTodoAggregationResult,
   WorkspaceTodoItem,
 } from '../../utils/todoHelpers';
+import { getPaletteOptionId } from './keyboardController';
 
 export interface TodosResultListProps {
   query: string;
@@ -179,6 +180,10 @@ export function TodosResultList({
                 return (
                   <div
                     key={item.id}
+                    id={getPaletteOptionId('todos', flatIdx)}
+                    role="option"
+                    aria-selected={isSelected}
+                    tabIndex={-1}
                     data-palette-idx={flatIdx}
                     data-testid="command-palette-todo-row"
                     onMouseEnter={() => onHoverIndex(flatIdx)}
@@ -214,6 +219,7 @@ export function TodosResultList({
                       <motion.button
                         type="button"
                         role="checkbox"
+                        tabIndex={-1}
                         aria-checked={effectiveChecked}
                         aria-label={
                           effectiveChecked

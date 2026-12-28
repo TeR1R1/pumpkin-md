@@ -1,5 +1,6 @@
 import { motion, type Transition } from 'motion/react';
 import type { CommandItem } from './types';
+import { getPaletteOptionId } from './keyboardController';
 
 export interface CommandsResultListProps {
   commands: readonly CommandItem[];
@@ -39,7 +40,11 @@ export function CommandsResultList({
         return (
           <button
             key={cmd.id}
+            id={getPaletteOptionId('commands', idx)}
             type="button"
+            role="option"
+            aria-selected={isSelected}
+            tabIndex={-1}
             data-palette-idx={idx}
             onMouseEnter={() => onHoverIndex(idx)}
             onClick={() => onSelectIndex(idx)}

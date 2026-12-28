@@ -103,6 +103,9 @@ export function dispatchGlobalKeyDown(
       ctx.setShortcutsOpen(false);
       return true;
     }
+    if (ctx.commandPaletteOpen) {
+      return false;
+    }
     if (ctx.activeTagFilter) {
       e.preventDefault();
       ctx.setActiveTagFilter(null);
