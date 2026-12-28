@@ -147,13 +147,18 @@ export function useLiveSemanticHighlight({ editorState }: LiveSemanticHighlightD
     findQuery,
   ]);
 
-  const hasRecentPushAction = Boolean(
+  const recentPushAction =
     lastPushActionRef.current &&
-      performance.now() - lastPushActionRef.current.timestamp < 220
-  );
+    performance.now() - lastPushActionRef.current.timestamp < 220
+      ? lastPushActionRef.current
+      : null;
   const activeCursorCol0 =
-    expPushAnim && editorFocused && !hasEditorSelection && hasRecentPushAction
-      ? Math.max(0, cursorCol - 1)
+    expPushAnim && editorFocused && recentPushAction
+      ? recentPushAction.type === 'inline' && typeof recentPushAction.colIdx === 'number'
+        ? Math.max(0, recentPushAction.colIdx)
+        : !hasEditorSelection
+        ? Math.max(0, cursorCol - 1)
+        : -1
       : -1;
 
   const effectiveFocusDimming = expFocusDimming || expSentenceFocus;

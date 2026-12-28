@@ -751,9 +751,13 @@ export function renderEditorLineVisual(params: EditorLineVisualParams): React.Re
     }
   }
 
-  // 4. Comment line: // or ＃
+  // 4. 注释行（// 或 ＃）：经由 highlightPlain 渲染以透传推挤锚点
   if ((firstChar === 47 || firstChar === 0xff03) && COMMENT_LINE_REGEX.test(line)) {
-    return <span style={pStyles.comment}>{line}</span>;
+    return (
+      <span style={pStyles.comment}>
+        {callbacks.highlightPlain(line, highlightWord, `${keyPrefix}-cmt`, effectiveAnchorCol)}
+      </span>
+    );
   }
 
   // 4b. Auto-Aligned Markdown Table Line: | col1 | col2 |

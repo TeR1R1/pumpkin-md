@@ -7,6 +7,7 @@ import {
   shouldFlushDebouncedDocCache,
 } from '../utils/workspaceSyncRaces';
 import { scheduleCaretIdleReset } from '../utils/caretMotionHelpers';
+import { computeEditPushAction } from '../utils/editPushDiffHelpers';
 import { caretVisualStore } from '../stores/caretVisualStore';
 import { cursorMetricsStore } from '../stores/cursorMetricsStore';
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
@@ -183,123 +184,28 @@ export function useEditorCommands({ editorState, metrics }: EditorCommandsDeps) 
         lastMetricsTicketRef.current = `${newContent.length}:${selStart}:${selEnd}:none`;
         pendingTypingCaretSyncRef.current = true;
 
-        const { sLine, lastNl, sCol, eLine } = computeSelectionLineCol(
+        const { sLine, sCol, eLine } = computeSelectionLineCol(
           newContent,
           selStart,
           selEnd
         );
 
-        // Universal Text Movement Diff Detector (Typing, Space, Backspace, Delete, Enter, Line Merge/Delete)
+        // 通用文本位移动效检测（覆盖打字、退格、带选区格式化、单/多行前缀切换与行复制）
         if (
           expPushAnim &&
           oldContent !== newContent &&
-          selStart === selEnd &&
           (!lastPushActionRef.current || now - lastPushActionRef.current.timestamp > 80)
         ) {
-          let pfx = 0;
-          const minLen = Math.min(oldContent.length, newContent.length);
-          while (pfx < minLen && oldContent.charCodeAt(pfx) === newContent.charCodeAt(pfx)) {
-            pfx++;
-          }
-          let oldEnd = oldContent.length;
-          let newEnd = newContent.length;
-          while (
-            oldEnd > pfx &&
-            newEnd > pfx &&
-            oldContent.charCodeAt(oldEnd - 1) === newContent.charCodeAt(newEnd - 1)
-          ) {
-            oldEnd--;
-            newEnd--;
-          }
-          const removedSlice = oldContent.slice(pfx, oldEnd);
-          const insertedSlice = newContent.slice(pfx, newEnd);
-
-          let removedNl = 0;
-          for (let i = 0; i < removedSlice.length; i++) {
-            if (removedSlice.charCodeAt(i) === 10) removedNl++;
-          }
-          let insertedNl = 0;
-          for (let i = 0; i < insertedSlice.length; i++) {
-            if (insertedSlice.charCodeAt(i) === 10) insertedNl++;
-          }
-          const deltaLines = insertedNl - removedNl;
-
-          const measureSlicePx = (str: string): number => {
-            let px = 0;
-            for (let i = 0; i < str.length; i++) {
-              const code = str.charCodeAt(i);
-              if (code === 32) px += fontSize * 0.34;
-              else if (code === 9) px += fontSize * 0.55 * 2;
-              else if (code > 255) px += fontSize * 1.0;
-              else px += fontSize * 0.56;
-            }
-            return Math.max(4, Math.min(320, Math.round(px)));
-          };
-
-          const lineStart = lastNl + 1;
-          const lineEndIdx = newContent.indexOf('\n', selStart);
-          const lineEnd = lineEndIdx === -1 ? newContent.length : lineEndIdx;
-          const newLineLen = lineEnd - lineStart;
-          const cursorCol0 = Math.max(0, sCol - 1);
-
-          if (deltaLines === 0) {
-            if (cursorCol0 < newLineLen) {
-              if (insertedSlice.length > 0 && removedSlice.length === 0) {
-                const isPureSpace = /^ +$/.test(insertedSlice);
-                lastPushActionRef.current = {
-                  type: 'inline',
-                  subKind: isPureSpace ? 'space' : 'typing',
-                  lineIdx: sLine - 1,
-                  colIdx: cursorCol0,
-                  deltaPx: -measureSlicePx(insertedSlice),
-                  timestamp: now,
-                };
-              } else if (removedSlice.length > 0 && insertedSlice.length === 0) {
-                lastPushActionRef.current = {
-                  type: 'inline',
-                  subKind: 'delete',
-                  lineIdx: sLine - 1,
-                  colIdx: cursorCol0,
-                  deltaPx: +measureSlicePx(removedSlice),
-                  timestamp: now,
-                };
-              } else if (insertedSlice.length !== removedSlice.length) {
-                const netPx =
-                  measureSlicePx(insertedSlice) - measureSlicePx(removedSlice);
-                if (Math.abs(netPx) >= 2) {
-                  lastPushActionRef.current = {
-                    type: 'inline',
-                    subKind: netPx > 0 ? 'typing' : 'delete',
-                    lineIdx: sLine - 1,
-                    colIdx: cursorCol0,
-                    deltaPx: -netPx,
-                    timestamp: now,
-                  };
-                }
-              }
-            }
-          } else if (deltaLines > 0) {
-            lastPushActionRef.current = {
-              type: 'vertical-lines',
-              subKind: 'typing',
-              lineIdx: Math.max(0, sLine - 1),
-              linesAdded: Math.min(12, deltaLines),
-              timestamp: now,
-            };
-          } else if (deltaLines < 0) {
-            const hasMergedSuffixOnCurrentLine =
-              cursorCol0 > 0 && cursorCol0 < newLineLen;
-            const pullStartLineIdx =
-              cursorCol0 === 0 ? Math.max(0, sLine - 1) : sLine;
-            lastPushActionRef.current = {
-              type: 'vertical-lines',
-              subKind: 'delete',
-              lineIdx: pullStartLineIdx,
-              linesAdded: Math.max(-12, deltaLines),
-              inlineMergedPx: hasMergedSuffixOnCurrentLine ? 14 : undefined,
-              colIdx: cursorCol0,
-              timestamp: now,
-            };
+          const pushAction = computeEditPushAction({
+            oldContent,
+            newContent,
+            selStart,
+            selEnd,
+            fontSize,
+            timestamp: now,
+          });
+          if (pushAction) {
+            lastPushActionRef.current = pushAction;
           }
         }
 

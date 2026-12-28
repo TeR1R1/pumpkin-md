@@ -492,7 +492,10 @@ export function renderCodeBlockLineTokens(
   }
 
   if (commentPart) {
-    // Highlight 【...】, [...], or 「...」 inside trailing comments for readability
+    // 代码块尾部注释按字符区间透传推挤锚点，确保注释普通片段与括号引用内编辑均产出唯一锚点
+    let commentAnchor =
+      remAnchor >= codePart.length ? remAnchor - codePart.length : -1;
+    if (commentAnchor !== -1) remAnchor = -1;
     CODE_COMMENT_REGEX_G.lastIndex = 0;
     const cNodes: React.ReactNode[] = [];
     let cLast = 0;
@@ -500,31 +503,50 @@ export function renderCodeBlockLineTokens(
     let cIdx = 0;
     while ((cm = CODE_COMMENT_REGEX_G.exec(commentPart)) !== null) {
       if (cm.index > cLast) {
+        const segAnchor =
+          commentAnchor >= cLast && commentAnchor <= cm.index
+            ? commentAnchor - cLast
+            : -1;
+        if (segAnchor !== -1) commentAnchor = -1;
         cNodes.push(
           highlightWordInPlainSegment(
             commentPart.slice(cLast, cm.index),
             highlightWord,
-            `${keyPrefix}-cm-${cIdx}`
+            `${keyPrefix}-cm-${cIdx}`,
+            segAnchor
           )
         );
       }
+      const tokenIdx = cIdx++;
+      const cbEnd = cm.index + cm[0].length;
+      const cbAnchor =
+        commentAnchor >= cm.index && commentAnchor <= cbEnd
+          ? commentAnchor - cm.index
+          : -1;
+      if (cbAnchor !== -1) commentAnchor = -1;
       const isQuoteToken = cm[0].startsWith('「') || cm[0].startsWith('『');
       cNodes.push(
         <span
-          key={`${keyPrefix}-cb-${cIdx++}`}
+          key={`${keyPrefix}-cb-${tokenIdx}`}
           style={isQuoteToken ? pStyles.dialogue : pStyles.bracket}
         >
-          {highlightWordInPlainSegment(cm[0], highlightWord, `${keyPrefix}-cb`)}
+          {highlightWordInPlainSegment(cm[0], highlightWord, `${keyPrefix}-cb-${tokenIdx}`, cbAnchor)}
         </span>
       );
       cLast = CODE_COMMENT_REGEX_G.lastIndex;
     }
     if (cLast < commentPart.length) {
+      const tailAnchor =
+        commentAnchor >= cLast && commentAnchor <= commentPart.length
+          ? commentAnchor - cLast
+          : -1;
+      if (tailAnchor !== -1) commentAnchor = -1;
       cNodes.push(
         highlightWordInPlainSegment(
           commentPart.slice(cLast),
           highlightWord,
-          `${keyPrefix}-cm-tail`
+          `${keyPrefix}-cm-tail`,
+          tailAnchor
         )
       );
     }
@@ -626,7 +648,7 @@ export function renderInlineTokens(
                 : STATUS_BADGE_BOX_STYLES.lightPending
             }
           >
-            {full}
+            {highlightWordInPlainSegment(full, highlightWord, k, tokenAnchor)}
           </span>
         );
         break;
@@ -638,7 +660,7 @@ export function renderInlineTokens(
               darkMode ? STATUS_BADGE_BOX_STYLES.darkDone : STATUS_BADGE_BOX_STYLES.lightDone
             }
           >
-            {full}
+            {highlightWordInPlainSegment(full, highlightWord, k, tokenAnchor)}
           </span>
         );
         break;
@@ -672,16 +694,33 @@ export function renderInlineTokens(
         );
         break;
       }
-      case 'image':
-        // Markdown image ![alt](url) — zero metric shift coloring
+      case 'image': {
+        // Markdown 图片 ![alt](url) 按字符区间透传推挤锚点，保持 1:1 零偏移
+        const imageAlt = token.imageAlt || '';
+        const imageClose = `](${token.imageUrl || ''})`;
+        const altEnd = 2 + imageAlt.length;
+        const openAnchor = tokenAnchor >= 0 && tokenAnchor < 2 ? tokenAnchor : -1;
+        const altAnchor =
+          tokenAnchor >= 2 && tokenAnchor <= altEnd ? tokenAnchor - 2 : -1;
+        const closeAnchor =
+          tokenAnchor > altEnd && tokenAnchor <= full.length
+            ? tokenAnchor - altEnd
+            : -1;
         parts.push(
           <span key={k}>
-            <span style={pStyles.imageOpen}>![</span>
-            <span style={pStyles.url}>{token.imageAlt || ''}</span>
-            <span style={pStyles.imageClose}>]({token.imageUrl || ''})</span>
+            <span style={pStyles.imageOpen}>
+              {highlightWordInPlainSegment('![', undefined, `${k}-io`, openAnchor)}
+            </span>
+            <span style={pStyles.url}>
+              {highlightWordInPlainSegment(imageAlt, highlightWord, `${k}-ia`, altAnchor)}
+            </span>
+            <span style={pStyles.imageClose}>
+              {highlightWordInPlainSegment(imageClose, highlightWord, `${k}-ic`, closeAnchor)}
+            </span>
           </span>
         );
         break;
+      }
       case 'displayMath':
       case 'inlineMath':
         // Inline or single-line block math $...$ / $$...$$ — zero metric shift coloring
@@ -841,32 +880,45 @@ export function renderInlineTokens(
         );
         break;
       }
-      case 'link':
-        // Markdown link [label](url) (with recursive nested inline support in label)
+      case 'link': {
+        // Markdown 链接 [label](url) 按区间透传推挤锚点，并递归传递至 label 内部行内语法
+        const linkLabel = token.linkLabel || '';
+        const linkClose = `](${token.linkUrl || ''})`;
+        const labelEnd = 1 + linkLabel.length;
+        const openAnchor = tokenAnchor >= 0 && tokenAnchor < 1 ? tokenAnchor : -1;
+        const labelAnchor =
+          linkLabel.length > 0 && tokenAnchor >= 1 && tokenAnchor <= labelEnd
+            ? tokenAnchor - 1
+            : -1;
+        const closeAnchor =
+          labelAnchor === -1 && tokenAnchor >= labelEnd && tokenAnchor <= full.length
+            ? tokenAnchor - labelEnd
+            : -1;
         parts.push(
           <span key={k}>
             <span className={delimClass} style={pStyles.bracket}>
-              [
+              {highlightWordInPlainSegment('[', undefined, `${k}-lo`, openAnchor)}
             </span>
             <span style={pStyles.url}>
               {renderInlineTokens(
-                token.linkLabel || '',
+                linkLabel,
                 palette,
                 `${k}-lnk`,
                 isLineActive,
                 liveMarkdown,
                 highlightWord,
                 true,
-                -1,
+                labelAnchor,
                 darkMode
               )}
             </span>
             <span className={delimClass} style={pStyles.aside}>
-              ]({token.linkUrl})
+              {highlightWordInPlainSegment(linkClose, highlightWord, `${k}-lc`, closeAnchor)}
             </span>
           </span>
         );
         break;
+      }
       case 'dialogue':
         parts.push(
           <span key={k} style={pStyles.dialogue}>
@@ -891,7 +943,7 @@ export function renderInlineTokens(
       case 'url':
         parts.push(
           <span key={k} style={pStyles.url}>
-            {full}
+            {highlightWordInPlainSegment(full, highlightWord, k, tokenAnchor)}
           </span>
         );
         break;
@@ -902,18 +954,26 @@ export function renderInlineTokens(
           tokenBody.startsWith('#') &&
           !/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(tokenBody);
         if (isHashTag) {
+          const wsAnchor =
+            tokenAnchor >= 0 && tokenAnchor < leadingWs.length ? tokenAnchor : -1;
+          const bodyAnchor =
+            tokenAnchor >= leadingWs.length && tokenAnchor <= full.length
+              ? tokenAnchor - leadingWs.length
+              : -1;
           parts.push(
             <React.Fragment key={k}>
-              {leadingWs}
+              {leadingWs
+                ? highlightWordInPlainSegment(leadingWs, undefined, `${k}-ws`, wsAnchor)
+                : null}
               <span data-rich-tag={tokenBody} style={pStyles.tagDotted}>
-                {tokenBody}
+                {highlightWordInPlainSegment(tokenBody, highlightWord, `${k}-tb`, bodyAnchor)}
               </span>
             </React.Fragment>
           );
         } else {
           parts.push(
             <span key={k} style={pStyles.label}>
-              {full}
+              {highlightWordInPlainSegment(full, highlightWord, k, tokenAnchor)}
             </span>
           );
         }
@@ -922,7 +982,7 @@ export function renderInlineTokens(
       case 'number':
         parts.push(
           <span key={k} style={pStyles.number}>
-            {full}
+            {highlightWordInPlainSegment(full, highlightWord, k, tokenAnchor)}
           </span>
         );
         break;

@@ -8,6 +8,7 @@ import {
   isAutoPairCharEnabled,
   convertChinesePunctuationToEnglish,
 } from '../../utils/textHelpers';
+import { computeEditPushAction } from '../../utils/editPushDiffHelpers';
 import type { EditorStateAndPrefs } from '../useEditorStateAndPrefs';
 import type { DualLayerMetricsState } from '../useDualLayerMetrics';
 import type { EditorCommandsState } from '../useEditorCommands';
@@ -26,7 +27,8 @@ export type DualLayerInputAndHistoryDeps = Pick<
   EditorStateAndPrefs,
   | 'currentDoc' | 'autoPair' | 'autoPairRules' | 'expPushAnim'
   | 'expCnToEnPunctuation' | 'cnPunctuationRules' | 'readableMdMode'
-  | 'reducedMotion' | 'exactLineHeightPx' | 'getLineDomElement'
+  | 'reducedMotion' | 'fontSize' | 'exactLineHeightPx' | 'getLineDomElement'
+  | 'lastPushActionRef'
   | 'setTabs' | 'setSaveState' | 'setSelectionPopupPos'
   | 'setCursorLine' | 'setCursorCol' | 'setSelectionRange'
   | 'setViewportLineRange' | 'setUndoSpotlight' | 'setIsComposing'
@@ -43,7 +45,7 @@ export type DualLayerInputAndHistoryDeps = Pick<
 export function useDualLayerInputAndHistory({
   currentDoc, autoPair, autoPairRules, expPushAnim,
   expCnToEnPunctuation, cnPunctuationRules, readableMdMode,
-  reducedMotion, exactLineHeightPx, getLineDomElement,
+  reducedMotion, fontSize, exactLineHeightPx, getLineDomElement, lastPushActionRef,
   setTabs, setSaveState, setSelectionPopupPos,
   setCursorLine, setCursorCol, setSelectionRange,
   setViewportLineRange, setUndoSpotlight, setIsComposing,
@@ -286,6 +288,26 @@ export function useDualLayerInputAndHistory({
         writeDocCache(targetPath, content, { dirty: isStillDirty }, targetWsId);
       }, 380);
 
+      // 撤销/重做恢复历史快照前计算位移 Diff 并写入推挤元数据，与既有 undoSpotlight 扫光层自然叠加
+      if (
+        expPushAnim &&
+        !reducedMotion &&
+        !readableMdMode &&
+        currentDoc.content !== content
+      ) {
+        const pushAction = computeEditPushAction({
+          oldContent: currentDoc.content,
+          newContent: content,
+          selStart,
+          selEnd,
+          fontSize,
+          timestamp: performance.now(),
+        });
+        if (pushAction) {
+          lastPushActionRef.current = pushAction;
+        }
+      }
+
       setTabs((prev) =>
         prev.map((t) =>
           t.path === currentDoc.path
@@ -405,10 +427,13 @@ export function useDualLayerInputAndHistory({
     },
     [
       currentDoc,
+      expPushAnim,
+      fontSize,
       readableMdMode,
       reducedMotion,
       exactLineHeightPx,
       getLineDomElement,
+      lastPushActionRef,
       setTabs,
       setSaveState,
       setSelectionPopupPos,
