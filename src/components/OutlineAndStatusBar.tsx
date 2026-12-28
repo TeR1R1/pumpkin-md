@@ -13,12 +13,19 @@ import {
   Sparkles,
 } from 'lucide-react';
 
-import { useMotionConfig } from '../contexts/MotionConfigContext';
+import { INSTANT_TRANSITION, useMotionConfig } from '../contexts/MotionConfigContext';
 import { FLOATING_RADIUS_CLASSES, getSurfaceClass, SURFACE_VAR_CLASSES } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
 import { WordGoalVial } from './WordGoalVial';
 import { FocusPrismTimer } from './FocusPrismTimer';
 import { focusPrismStore, useFocusPrismSummary } from '../stores/focusPrismStore';
+import {
+  computeStatusBarOccupiedHeightPx,
+  computeToastAvoidanceShiftPx,
+  resetStatusBarPopoverStore,
+  setStatusBarPopoverState,
+  useStatusBarPopoverState,
+} from '../stores/statusBarPopoverStore';
 import { SmoothHorizontalCollapse, SmoothResizeContainer, SmoothSwap, StableLabelSlot } from './MotionPrimitives';
 import {
   computeStatusBarVisibility,
@@ -378,6 +385,7 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
   const [popoverHovered, setPopoverHovered] = React.useState(false);
   const [popoverPinned, setPopoverPinned] = React.useState(false);
   const rootRef = React.useRef<HTMLDivElement | null>(null);
+  const popoverRef = React.useRef<HTMLDivElement | null>(null);
   const hoverTimerRef = React.useRef<number | null>(null);
 
   const clearHoverTimer = React.useCallback(() => {
@@ -503,10 +511,59 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
     setPopoverPinned((v) => !v);
   }, [clearHoverTimer]);
 
+  const isStatusBarVisible = isDocumentEditorView && hasCurrentDoc && hasAnyStatusContent;
+
+  // 统计浮层展开时同步测量其布局高度至外部协调 store，收起或状态栏隐藏时立即清零
+  React.useLayoutEffect(() => {
+    if (!isStatusBarVisible || !popoverOpen) {
+      resetStatusBarPopoverStore();
+      return;
+    }
+
+    const syncOccupiedHeight = () => {
+      const popoverEl = popoverRef.current;
+      if (!popoverEl) {
+        return;
+      }
+      const statusBarHeight = rootRef.current?.offsetHeight ?? 0;
+      const popoverHeight = popoverEl.offsetHeight;
+      const occupiedHeightPx = computeStatusBarOccupiedHeightPx(
+        statusBarHeight,
+        popoverHeight
+      );
+      setStatusBarPopoverState({
+        open: true,
+        occupiedHeightPx,
+      });
+    };
+
+    syncOccupiedHeight();
+
+    const popoverEl = popoverRef.current;
+    if (!popoverEl || typeof ResizeObserver === 'undefined') {
+      return () => {
+        resetStatusBarPopoverStore();
+      };
+    }
+
+    const observer = new ResizeObserver(() => {
+      syncOccupiedHeight();
+    });
+    observer.observe(popoverEl);
+    if (rootRef.current) {
+      observer.observe(rootRef.current);
+    }
+
+    return () => {
+      observer.disconnect();
+      resetStatusBarPopoverStore();
+    };
+  }, [isStatusBarVisible, popoverOpen]);
+
   return (
     <>
       <AnimatePresence initial={false}>
-        {isDocumentEditorView && hasCurrentDoc && hasAnyStatusContent && (
+        {isStatusBarVisible && (
           <motion.div
             ref={rootRef}
             key="status-bar-metadata-root"
@@ -535,6 +592,7 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
               <AnimatePresence>
                 {popoverOpen && (
                   <motion.div
+                    ref={popoverRef}
                     key="status-bar-details-popover"
                     data-testid="status-bar-details-popover"
                     initial={{ opacity: 0, y: 6, scale: 0.97 }}
@@ -864,6 +922,46 @@ export const FloatingToast = React.memo(function FloatingToast({
 }) {
   const { toastMessage, uiSpring } = slice;
   const { reducedMotion } = useMotionConfig();
+  const popoverAvoidance = useStatusBarPopoverState();
+  const toastRef = React.useRef<HTMLDivElement | null>(null);
+  const [viewportHeight, setViewportHeight] = React.useState<number>(() =>
+    typeof window !== 'undefined' ? window.innerHeight : 800
+  );
+  const [toastHeight, setToastHeight] = React.useState<number>(36);
+
+  // 仅在统计浮层展开时监听窗口尺寸变化，低矮视口下实时钳制最大避让位移
+  React.useEffect(() => {
+    if (!popoverAvoidance.open || typeof window === 'undefined') {
+      return;
+    }
+    const handleResize = () => {
+      setViewportHeight(window.innerHeight);
+    };
+    handleResize();
+    window.addEventListener('resize', handleResize);
+    return () => {
+      window.removeEventListener('resize', handleResize);
+    };
+  }, [popoverAvoidance.open]);
+
+  React.useLayoutEffect(() => {
+    if (!toastMessage || !toastRef.current) {
+      return;
+    }
+    const measured = Math.ceil(toastRef.current.offsetHeight);
+    if (measured > 0 && measured !== toastHeight) {
+      setToastHeight(measured);
+    }
+  }, [toastMessage, toastHeight]);
+
+  const avoidanceShiftPx = computeToastAvoidanceShiftPx({
+    open: popoverAvoidance.open,
+    occupiedHeightPx: popoverAvoidance.occupiedHeightPx,
+    viewportHeightPx: viewportHeight,
+    toastHeightPx: toastHeight,
+  });
+  const avoidanceOffsetY = -avoidanceShiftPx;
+
   const isBusyToast = Boolean(
     toastMessage && (toastMessage.includes('正在') || toastMessage.endsWith('...'))
   );
@@ -872,11 +970,21 @@ export const FloatingToast = React.memo(function FloatingToast({
     <AnimatePresence>
       {toastMessage && (
         <motion.div
-          initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 10, scale: 0.95 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.95 }}
-          transition={uiSpring}
+          ref={toastRef}
+          initial={
+            reducedMotion
+              ? { opacity: 0, y: avoidanceOffsetY }
+              : { opacity: 0, y: avoidanceOffsetY + 10, scale: 0.95 }
+          }
+          animate={{ opacity: 1, y: avoidanceOffsetY, scale: 1 }}
+          exit={
+            reducedMotion
+              ? { opacity: 0, y: avoidanceOffsetY }
+              : { opacity: 0, y: avoidanceOffsetY + 6, scale: 0.95 }
+          }
+          transition={reducedMotion ? INSTANT_TRANSITION : uiSpring}
           data-testid="floating-toast"
+          data-toast-avoidance-offset={String(avoidanceShiftPx)}
           className={`print-hide fixed bottom-12 right-6 ${Z_CLASS.toast} px-3.5 py-2 ${FLOATING_RADIUS_CLASSES.pill} text-xs font-medium flex items-center gap-2 ${SURFACE_VAR_CLASSES.pill} !text-[var(--accent-primary)]`}
         >
           <SmoothSwap swapKey={isBusyToast ? 'busy' : 'done'} className="inline-flex items-center shrink-0">
