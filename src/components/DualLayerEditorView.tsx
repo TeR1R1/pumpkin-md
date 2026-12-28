@@ -1,7 +1,6 @@
 import React, {
   Suspense,
   lazy,
-  useState,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -12,19 +11,17 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Sparkles } from 'lucide-react';
 
 import { DualLayerCanvas } from './DualLayerCanvas';
-import type { WikilinkPreviewCardState } from './WikilinkPreviewCard';
-import type { FootnotePreviewCardState } from './FootnotePreviewCard';
 import { extractLineRichPreviewItems } from '../utils/richBlockHelpers';
 import {
   computeHeadingFoldTransitionPlan,
   computeHiddenLineSet,
 } from '../utils/headingFoldHelpers';
-import { getDocDisplayTitle, resolveWikilinkPath } from '../utils/wikilinkHelpers';
-import { readDocCacheAsync } from '../utils/docCache';
 import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
 import { useMotionConfig } from '../contexts/MotionConfigContext';
 import { useHasActivated } from '../hooks/useHasActivated';
+import { useWikilinkHoverPreview } from '../hooks/useWikilinkHoverPreview';
+import { useFootnotePreviewAndJump } from '../hooks/useFootnotePreviewAndJump';
 import {
   computeSwapLinesViewportPlan,
   computeVerticalPushViewportPlan,
@@ -91,13 +88,6 @@ function loadWikilinkPreviewHelpers() {
     });
   }
   return wikilinkPreviewHelpersPromise;
-}
-
-function escapeCssAttrValue(value: string): string {
-  if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
-    return CSS.escape(value);
-  }
-  return value.replace(/["\\]/g, '\\$&');
 }
 
 function collectFollowingElementSiblings(anchorEl: HTMLElement, stopAt: HTMLElement): HTMLElement[] {
@@ -1482,469 +1472,68 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     [setReadableMdMode, handleLineJumpInner]
   );
 
-  // Experimental: Delegated Wikilink Hover Preview Card (zero listeners / zero render when disabled)
-  const [wikilinkPreviewState, setWikilinkPreviewState] =
-    useState<WikilinkPreviewCardState | null>(null);
-  const previewOpenTimerRef = useRef<number | null>(null);
-  const previewCloseTimerRef = useRef<number | null>(null);
-  const previewRequestSeqRef = useRef<number>(0);
-  const previewAnchorElRef = useRef<HTMLElement | null>(null);
-  const previewPointerOverCardRef = useRef<boolean>(false);
-  const previewContentCacheRef = useRef<
-    Map<string, { workspaceId: string; content: string; cachedAt: number }>
-  >(new Map());
+  // 接入双链悬停预览子系统（关闭时零监听、零浮卡渲染）
+  const {
+    wikilinkPreviewState,
+    dismissWikilinkPreview,
+    handleWikilinkDelegatedMouseOver,
+    handleWikilinkDelegatedMouseOut,
+    handlePreviewCardMouseEnter,
+    handlePreviewCardMouseLeave,
+    handlePreviewOpenDoc,
+    handlePreviewOpenInSplit,
+    handlePreviewCreateDoc,
+  } = useWikilinkHoverPreview({
+    expWikilinkPreview,
+    isScrolling,
+    currentDocPath: currentDoc?.path,
+    regularFilesList,
+    tabsRef,
+    activeWorkspaceIdRef,
+    workspaceProviderRef,
+    openFile,
+    handleOpenWikilink,
+    handleCreateMissingWikilinkDoc,
+    setSplitViewMode,
+    setSplitViewPath,
+    setExpSplitView,
+    showToast,
+    loadWikilinkPreviewHelpers,
+  });
 
-  const clearPreviewTimers = useCallback(() => {
-    if (previewOpenTimerRef.current !== null) {
-      window.clearTimeout(previewOpenTimerRef.current);
-      previewOpenTimerRef.current = null;
-    }
-    if (previewCloseTimerRef.current !== null) {
-      window.clearTimeout(previewCloseTimerRef.current);
-      previewCloseTimerRef.current = null;
-    }
-  }, []);
-
-  const dismissWikilinkPreview = useCallback(() => {
-    clearPreviewTimers();
-    previewRequestSeqRef.current += 1;
-    previewAnchorElRef.current = null;
-    previewPointerOverCardRef.current = false;
-    setWikilinkPreviewState(null);
-  }, [clearPreviewTimers]);
-
-  const scheduleWikilinkPreviewClose = useCallback(() => {
-    if (previewOpenTimerRef.current !== null) {
-      window.clearTimeout(previewOpenTimerRef.current);
-      previewOpenTimerRef.current = null;
-    }
-    if (previewCloseTimerRef.current !== null) return;
-    previewCloseTimerRef.current = window.setTimeout(() => {
-      previewCloseTimerRef.current = null;
-      if (!previewPointerOverCardRef.current) {
-        previewRequestSeqRef.current += 1;
-        previewAnchorElRef.current = null;
-        setWikilinkPreviewState(null);
-      }
-    }, 180);
-  }, []);
-
-  const loadAndShowWikilinkPreview = useCallback(
-    async (target: string, anchorEl: HTMLElement) => {
-      if (!anchorEl.isConnected) return;
-      const rect = anchorEl.getBoundingClientRect();
-      if (rect.width === 0 && rect.height === 0) return;
-
-      const anchorRect = {
-        left: rect.left,
-        top: rect.top,
-        right: rect.right,
-        bottom: rect.bottom,
-        width: rect.width,
-        height: rect.height,
-      };
-      const resolvedPath = resolveWikilinkPath(target, regularFilesList, currentDoc?.path);
-      const seq = ++previewRequestSeqRef.current;
-
-      if (!resolvedPath) {
-        setWikilinkPreviewState({
-          target,
-          resolvedPath: null,
-          anchorRect,
-          loading: false,
-          error: null,
-          summary: null,
-        });
-        return;
-      }
-
-      // 1. Prefer live open tab content (includes unsaved edits)
-      const openTab =
-        tabsRef.current.find((t) => t.path === resolvedPath) ??
-        null;
-      if (openTab) {
-        const { buildWikilinkPreviewSummary } = await loadWikilinkPreviewHelpers();
-        if (previewRequestSeqRef.current !== seq) return;
-        setWikilinkPreviewState({
-          target,
-          resolvedPath,
-          anchorRect,
-          loading: false,
-          error: null,
-          summary: buildWikilinkPreviewSummary(openTab.content),
-        });
-        return;
-      }
-
-      // 2. Check lightweight in-memory preview cache (30s TTL)
-      const wsId = activeWorkspaceIdRef.current;
-      const cached = previewContentCacheRef.current.get(resolvedPath);
-      if (cached && cached.workspaceId === wsId && Date.now() - cached.cachedAt < 30_000) {
-        const { buildWikilinkPreviewSummary } = await loadWikilinkPreviewHelpers();
-        if (previewRequestSeqRef.current !== seq) return;
-        setWikilinkPreviewState({
-          target,
-          resolvedPath,
-          anchorRect,
-          loading: false,
-          error: null,
-          summary: buildWikilinkPreviewSummary(cached.content),
-        });
-        return;
-      }
-
-      // 3. On-demand async read with race-condition cancellation
-      setWikilinkPreviewState({
-        target,
-        resolvedPath,
-        anchorRect,
-        loading: true,
-        error: null,
-        summary: null,
-      });
-
-      try {
-        const helpersPromise = loadWikilinkPreviewHelpers();
-        let content: string | null = null;
-        const idbCached = await readDocCacheAsync(resolvedPath, wsId);
-        if (previewRequestSeqRef.current !== seq) return;
-        if (idbCached?.dirty) {
-          content = idbCached.content;
-        } else {
-          try {
-            const fileRes = await workspaceProviderRef.current.readFile(resolvedPath);
-            if (previewRequestSeqRef.current !== seq) return;
-            content = typeof fileRes.content === 'string' ? fileRes.content : '';
-          } catch {
-            if (previewRequestSeqRef.current !== seq) return;
-            if (idbCached) {
-              content = idbCached.content;
-            } else {
-              throw new Error('read-failed');
-            }
-          }
-        }
-
-        const { buildWikilinkPreviewSummary } = await helpersPromise;
-        if (previewRequestSeqRef.current !== seq) return;
-
-        const cache = previewContentCacheRef.current;
-        if (cache.size >= 60) {
-          const oldestKey = cache.keys().next().value;
-          if (oldestKey !== undefined) cache.delete(oldestKey);
-        }
-        cache.set(resolvedPath, {
-          workspaceId: wsId,
-          content: content ?? '',
-          cachedAt: Date.now(),
-        });
-
-        setWikilinkPreviewState({
-          target,
-          resolvedPath,
-          anchorRect,
-          loading: false,
-          error: null,
-          summary: buildWikilinkPreviewSummary(content ?? ''),
-        });
-      } catch {
-        if (previewRequestSeqRef.current !== seq) return;
-        setWikilinkPreviewState({
-          target,
-          resolvedPath,
-          anchorRect,
-          loading: false,
-          error: '暂时无法读取目标文档内容',
-          summary: null,
-        });
-      }
-    },
-    [
-      regularFilesList,
-      currentDoc?.path,
-      tabsRef,
-      activeWorkspaceIdRef,
-      workspaceProviderRef,
-    ]
-  );
-
-  const handleWikilinkDelegatedMouseOver = useCallback(
-    (e: React.MouseEvent<HTMLDivElement>) => {
-      const targetEl = e.target as HTMLElement | null;
-      const anchorEl = targetEl?.closest?.('[data-wikilink-target]') as HTMLElement | null;
-      if (!anchorEl) return;
-      const target = anchorEl.getAttribute('data-wikilink-target')?.trim();
-      if (!target) return;
-
-      if (previewCloseTimerRef.current !== null) {
-        window.clearTimeout(previewCloseTimerRef.current);
-        previewCloseTimerRef.current = null;
-      }
-
-      if (previewAnchorElRef.current === anchorEl) return;
-      previewAnchorElRef.current = anchorEl;
-
-      if (previewOpenTimerRef.current !== null) {
-        window.clearTimeout(previewOpenTimerRef.current);
-      }
-      previewOpenTimerRef.current = window.setTimeout(() => {
-        previewOpenTimerRef.current = null;
-        if (previewAnchorElRef.current === anchorEl && anchorEl.isConnected) {
-          void loadAndShowWikilinkPreview(target, anchorEl);
-        }
-      }, 260);
-    },
-    [loadAndShowWikilinkPreview]
-  );
-
-  const handleWikilinkDelegatedMouseOut = useCallback(
-    (e: React.MouseEvent<HTMLDivElement>) => {
-      const currentAnchor = previewAnchorElRef.current;
-      if (!currentAnchor) return;
-      const related = e.relatedTarget as Node | null;
-      if (related && currentAnchor.contains(related)) return;
-      const leavingEl = (e.target as HTMLElement | null)?.closest?.('[data-wikilink-target]');
-      if (leavingEl === currentAnchor) {
-        previewAnchorElRef.current = null;
-        scheduleWikilinkPreviewClose();
-      }
-    },
-    [scheduleWikilinkPreviewClose]
-  );
-
-  const handlePreviewCardMouseEnter = useCallback(() => {
-    previewPointerOverCardRef.current = true;
-    if (previewCloseTimerRef.current !== null) {
-      window.clearTimeout(previewCloseTimerRef.current);
-      previewCloseTimerRef.current = null;
-    }
-  }, []);
-
-  const handlePreviewCardMouseLeave = useCallback(() => {
-    previewPointerOverCardRef.current = false;
-    scheduleWikilinkPreviewClose();
-  }, [scheduleWikilinkPreviewClose]);
-
-  const handlePreviewOpenDoc = useCallback(
-    (target: string, resolvedPath: string) => {
-      dismissWikilinkPreview();
-      if (resolvedPath) {
-        void openFile(resolvedPath, true);
-      } else {
-        handleOpenWikilink(target);
-      }
-    },
-    [dismissWikilinkPreview, openFile, handleOpenWikilink]
-  );
-
-  const handlePreviewOpenInSplit = useCallback(
-    (_target: string, resolvedPath: string) => {
-      dismissWikilinkPreview();
-      setSplitViewMode('reference');
-      setSplitViewPath(resolvedPath);
-      setExpSplitView(true);
-      void openFile(resolvedPath, false);
-      showToast(`已在双栏对照打开 ${getDocDisplayTitle(resolvedPath)}`);
-    },
-    [
-      dismissWikilinkPreview,
-      setSplitViewMode,
-      setSplitViewPath,
-      setExpSplitView,
-      openFile,
-      showToast,
-    ]
-  );
-
-  const handlePreviewCreateDoc = useCallback(
-    (target: string) => {
-      dismissWikilinkPreview();
-      void handleCreateMissingWikilinkDoc(target);
-    },
-    [dismissWikilinkPreview, handleCreateMissingWikilinkDoc]
-  );
-
-  // Dismiss preview on Escape (only attaches listener while preview card is visible)
-  useEffect(() => {
-    if (!expWikilinkPreview || !wikilinkPreviewState) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        dismissWikilinkPreview();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [expWikilinkPreview, wikilinkPreviewState, dismissWikilinkPreview]);
-
-  // Dismiss preview unconditionally on reading mode or active document switch
+  // 切换阅读模式或当前文档时无条件收起双链预览浮卡
   useEffect(() => {
     dismissWikilinkPreview();
   }, [readableMdMode, currentDoc?.path, dismissWikilinkPreview]);
 
-  // Dismiss preview cleanly on toggle off or active scroll
-  useEffect(() => {
-    if (!expWikilinkPreview || isScrolling) {
-      dismissWikilinkPreview();
-    }
-  }, [expWikilinkPreview, isScrolling, dismissWikilinkPreview]);
-
-  useEffect(() => {
-    return () => {
-      clearPreviewTimers();
-      previewRequestSeqRef.current += 1;
-    };
-  }, [clearPreviewTimers]);
-
-  // Footnote Hover Preview & Bidirectional Smooth Jump + 1.1s Pulse Feedback
-  const [footnotePreviewState, setFootnotePreviewState] =
-    useState<FootnotePreviewCardState | null>(null);
-  const fnOpenTimerRef = useRef<number | null>(null);
-  const fnCloseTimerRef = useRef<number | null>(null);
-  const fnAnchorElRef = useRef<HTMLElement | null>(null);
-  const fnPointerOverCardRef = useRef<boolean>(false);
-  const lastFootnoteAnchorByIdRef = useRef<Map<string, string>>(new Map());
-  const fnPulseTimerRef = useRef<number | null>(null);
-  const fnPulsedElRef = useRef<HTMLElement | null>(null);
-
-  const clearFootnotePreviewTimers = useCallback(() => {
-    if (fnOpenTimerRef.current !== null) {
-      window.clearTimeout(fnOpenTimerRef.current);
-      fnOpenTimerRef.current = null;
-    }
-    if (fnCloseTimerRef.current !== null) {
-      window.clearTimeout(fnCloseTimerRef.current);
-      fnCloseTimerRef.current = null;
-    }
-  }, []);
-
-  const dismissFootnotePreview = useCallback(() => {
-    clearFootnotePreviewTimers();
-    fnAnchorElRef.current = null;
-    fnPointerOverCardRef.current = false;
-    setFootnotePreviewState(null);
-  }, [clearFootnotePreviewTimers]);
-
-  const scheduleFootnotePreviewClose = useCallback(() => {
-    if (fnOpenTimerRef.current !== null) {
-      window.clearTimeout(fnOpenTimerRef.current);
-      fnOpenTimerRef.current = null;
-    }
-    if (fnCloseTimerRef.current !== null) return;
-    fnCloseTimerRef.current = window.setTimeout(() => {
-      fnCloseTimerRef.current = null;
-      if (!fnPointerOverCardRef.current) {
-        fnAnchorElRef.current = null;
-        setFootnotePreviewState(null);
-      }
-    }, 180);
-  }, []);
-
-  const triggerFootnoteTargetPulse = useCallback((el: HTMLElement | null) => {
-    if (!el || !el.isConnected) return;
-    if (fnPulseTimerRef.current !== null) {
-      window.clearTimeout(fnPulseTimerRef.current);
-      fnPulseTimerRef.current = null;
-    }
-    if (fnPulsedElRef.current && fnPulsedElRef.current !== el) {
-      fnPulsedElRef.current.classList.remove('md-footnote-target-pulse');
-    }
-    el.classList.remove('md-footnote-target-pulse');
-    void el.offsetWidth;
-    el.classList.add('md-footnote-target-pulse');
-    fnPulsedElRef.current = el;
-    fnPulseTimerRef.current = window.setTimeout(() => {
-      el.classList.remove('md-footnote-target-pulse');
-      if (fnPulsedElRef.current === el) {
-        fnPulsedElRef.current = null;
-      }
-      fnPulseTimerRef.current = null;
-    }, 1150);
-  }, []);
-
-  const showFootnotePreviewForAnchor = useCallback(
-    (fnId: string, anchorEl: HTMLElement) => {
-      if (!anchorEl.isConnected) return;
-      const rect = anchorEl.getBoundingClientRect();
-      if (rect.width === 0 && rect.height === 0) return;
-
-      const fnIndex = docBlockMeta.footnotesIndex;
-      const definition = fnIndex.definitions.get(fnId) || null;
-      const displayNumber = fnIndex.refOrderMap.get(fnId) ?? definition?.displayNumber ?? null;
-
-      setFootnotePreviewState({
-        id: fnId,
-        displayNumber,
-        definition,
-        anchorRect: {
-          left: rect.left,
-          top: rect.top,
-          right: rect.right,
-          bottom: rect.bottom,
-          width: rect.width,
-          height: rect.height,
-        },
-        sourceMode: readableMdMode ? 'readable' : 'editor',
-      });
-    },
-    [docBlockMeta.footnotesIndex, readableMdMode]
-  );
-
-  const handleFootnoteDelegatedMouseOver = useCallback(
-    (e: React.MouseEvent<HTMLDivElement>) => {
-      const targetEl = e.target as HTMLElement | null;
-      const anchorEl = targetEl?.closest?.('[data-footnote-ref-id]') as HTMLElement | null;
-      if (!anchorEl) return;
-      const fnId = anchorEl.getAttribute('data-footnote-ref-id')?.trim();
-      if (!fnId) return;
-
-      if (fnCloseTimerRef.current !== null) {
-        window.clearTimeout(fnCloseTimerRef.current);
-        fnCloseTimerRef.current = null;
-      }
-
-      if (fnAnchorElRef.current === anchorEl) return;
-      fnAnchorElRef.current = anchorEl;
-
-      if (fnOpenTimerRef.current !== null) {
-        window.clearTimeout(fnOpenTimerRef.current);
-      }
-      fnOpenTimerRef.current = window.setTimeout(() => {
-        fnOpenTimerRef.current = null;
-        if (fnAnchorElRef.current === anchorEl && anchorEl.isConnected) {
-          showFootnotePreviewForAnchor(fnId, anchorEl);
-        }
-      }, 200);
-    },
-    [showFootnotePreviewForAnchor]
-  );
-
-  const handleFootnoteDelegatedMouseOut = useCallback(
-    (e: React.MouseEvent<HTMLDivElement>) => {
-      const currentAnchor = fnAnchorElRef.current;
-      if (!currentAnchor) return;
-      const related = e.relatedTarget as Node | null;
-      if (related && currentAnchor.contains(related)) return;
-      const leavingEl = (e.target as HTMLElement | null)?.closest?.('[data-footnote-ref-id]');
-      if (leavingEl === currentAnchor) {
-        fnAnchorElRef.current = null;
-        scheduleFootnotePreviewClose();
-      }
-    },
-    [scheduleFootnotePreviewClose]
-  );
-
-  const handleFootnoteCardMouseEnter = useCallback(() => {
-    fnPointerOverCardRef.current = true;
-    if (fnCloseTimerRef.current !== null) {
-      window.clearTimeout(fnCloseTimerRef.current);
-      fnCloseTimerRef.current = null;
-    }
-  }, []);
-
-  const handleFootnoteCardMouseLeave = useCallback(() => {
-    fnPointerOverCardRef.current = false;
-    scheduleFootnotePreviewClose();
-  }, [scheduleFootnotePreviewClose]);
+  // 接入脚注悬停预览、1.1 秒脉动反馈与双向平滑跳转子系统
+  const {
+    footnotePreviewState,
+    handleFootnoteDelegatedMouseOver,
+    handleFootnoteDelegatedMouseOut,
+    handleFootnoteCardMouseEnter,
+    handleFootnoteCardMouseLeave,
+    handleFootnoteRefClick,
+    handleFootnoteBackClick,
+    handleFootnotePreviewJump,
+    tryHandleFootnoteEditorMouseDown,
+  } = useFootnotePreviewAndJump({
+    showFootnotePreview,
+    readableMdMode,
+    isScrolling,
+    reducedMotion,
+    currentDocPath: currentDoc?.path,
+    editorFocused,
+    cursorLine,
+    footnotesIndex: docBlockMeta.footnotesIndex,
+    lineTopOffsets: docLayoutHeights.lineTopOffsets,
+    highlightPreRef,
+    readableScrollRef,
+    getLineDomElement,
+    handleLineJumpInner,
+    syncViewportLineRange,
+    showToast,
+  });
 
   const handleCombinedDelegatedMouseOver = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {
@@ -1978,149 +1567,6 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
       handleWikilinkDelegatedMouseOut,
       handleFootnoteDelegatedMouseOut,
     ]
-  );
-
-  const handleJumpToFootnoteDefInEditor = useCallback(
-    (fnId: string) => {
-      dismissFootnotePreview();
-      const def = docBlockMeta.footnotesIndex.definitions.get(fnId);
-      if (!def) {
-        showToast(`未找到 [^${fnId}] 的脚注定义`);
-        return;
-      }
-      handleLineJumpInner(def.startLineIdx + 1);
-      window.setTimeout(() => {
-        const preEl = highlightPreRef.current;
-        if (!preEl) return;
-        const lineEl = getLineDomElement(preEl, def.startLineIdx);
-        triggerFootnoteTargetPulse(lineEl);
-      }, 80);
-    },
-    [
-      dismissFootnotePreview,
-      docBlockMeta.footnotesIndex.definitions,
-      showToast,
-      handleLineJumpInner,
-      highlightPreRef,
-      getLineDomElement,
-      triggerFootnoteTargetPulse,
-    ]
-  );
-
-  const handleFootnoteRefClick = useCallback(
-    (fnId: string, anchorId?: string) => {
-      dismissFootnotePreview();
-      if (anchorId) {
-        lastFootnoteAnchorByIdRef.current.set(fnId, anchorId);
-      }
-      const def = docBlockMeta.footnotesIndex.definitions.get(fnId);
-      if (!def) {
-        showToast(`未找到 [^${fnId}] 的脚注定义`);
-        return;
-      }
-      const container = readableScrollRef.current;
-      if (!container) return;
-      const selector = `[data-footnote-def-id="${escapeCssAttrValue(fnId)}"]`;
-      const behavior: ScrollBehavior = reducedMotion ? 'auto' : 'smooth';
-
-      const locateAndFocus = () => {
-        const targetEl = container.querySelector<HTMLElement>(selector);
-        if (targetEl) {
-          targetEl.scrollIntoView({ behavior, block: 'center' });
-          triggerFootnoteTargetPulse(targetEl);
-          return true;
-        }
-        return false;
-      };
-
-      if (locateAndFocus()) return;
-
-      // Virtualized long document: scroll near bottom to render bottom footnotes section first
-      container.scrollTop = container.scrollHeight;
-      syncViewportLineRange(container);
-      requestAnimationFrame(() => {
-        if (!locateAndFocus()) {
-          requestAnimationFrame(() => {
-            locateAndFocus();
-          });
-        }
-      });
-    },
-    [
-      dismissFootnotePreview,
-      docBlockMeta.footnotesIndex.definitions,
-      showToast,
-      readableScrollRef,
-      reducedMotion,
-      triggerFootnoteTargetPulse,
-      syncViewportLineRange,
-    ]
-  );
-
-  const handleFootnoteBackClick = useCallback(
-    (fnId: string) => {
-      dismissFootnotePreview();
-      const container = readableScrollRef.current;
-      if (!container) return;
-      const behavior: ScrollBehavior = reducedMotion ? 'auto' : 'smooth';
-      const lastAnchorId = lastFootnoteAnchorByIdRef.current.get(fnId);
-      const anchorSelector = lastAnchorId
-        ? `[data-footnote-ref-anchor="${escapeCssAttrValue(lastAnchorId)}"]`
-        : null;
-      const fallbackSelector = `[data-footnote-ref-id="${escapeCssAttrValue(fnId)}"]`;
-
-      const locateAndFocus = () => {
-        const targetEl =
-          (anchorSelector ? container.querySelector<HTMLElement>(anchorSelector) : null) ||
-          container.querySelector<HTMLElement>(fallbackSelector);
-        if (targetEl) {
-          targetEl.scrollIntoView({ behavior, block: 'center' });
-          triggerFootnoteTargetPulse(targetEl);
-          return true;
-        }
-        return false;
-      };
-
-      if (locateAndFocus()) return;
-
-      // Virtualized long document: jump to the first occurrence's approximate Y offset first
-      const firstOcc = docBlockMeta.footnotesIndex.refOccurrences.get(fnId)?.[0];
-      if (firstOcc) {
-        const approxTop = Math.max(
-          0,
-          (docLayoutHeights.lineTopOffsets[firstOcc.lineIdx] || 0) - 120
-        );
-        container.scrollTop = approxTop;
-        syncViewportLineRange(container);
-        requestAnimationFrame(() => {
-          if (!locateAndFocus()) {
-            requestAnimationFrame(() => {
-              locateAndFocus();
-            });
-          }
-        });
-      }
-    },
-    [
-      dismissFootnotePreview,
-      readableScrollRef,
-      reducedMotion,
-      triggerFootnoteTargetPulse,
-      docBlockMeta.footnotesIndex.refOccurrences,
-      docLayoutHeights.lineTopOffsets,
-      syncViewportLineRange,
-    ]
-  );
-
-  const handleFootnotePreviewJump = useCallback(
-    (fnId: string) => {
-      if (readableMdMode) {
-        handleFootnoteRefClick(fnId);
-      } else {
-        handleJumpToFootnoteDefInEditor(fnId);
-      }
-    },
-    [readableMdMode, handleFootnoteRefClick, handleJumpToFootnoteDefInEditor]
   );
 
   const handleEditorMouseDownWithFootnotes = useCallback(
@@ -2174,20 +1620,8 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
           }
         }
 
-        const fnTrigger = targetEl?.closest?.('[data-footnote-ref-id]') as HTMLElement | null;
-        if (fnTrigger) {
-          const fnId = fnTrigger.getAttribute('data-footnote-ref-id')?.trim();
-          const lineContainer = fnTrigger.closest?.('[data-line-idx]') as HTMLElement | null;
-          const clickedLineIdx = lineContainer
-            ? Number(lineContainer.getAttribute('data-line-idx'))
-            : -1;
-          const isLineCurrentlyEditing = editorFocused && clickedLineIdx === cursorLine - 1;
-          if (fnId && (!isLineCurrentlyEditing || e.ctrlKey || e.metaKey)) {
-            e.preventDefault();
-            e.stopPropagation();
-            handleJumpToFootnoteDefInEditor(fnId);
-            return;
-          }
+        if (tryHandleFootnoteEditorMouseDown(e)) {
+          return;
         }
       }
       handleEditorMouseDown(e);
@@ -2199,9 +1633,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
       docBlockMeta.headingSections,
       highlightPreRef,
       getLineDomElement,
-      editorFocused,
-      cursorLine,
-      handleJumpToFootnoteDefInEditor,
+      tryHandleFootnoteEditorMouseDown,
       handleEditorMouseDown,
     ]
   );
@@ -2216,42 +1648,6 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
   const richPreviewDockMounted = useHasActivated(
     !readableMdMode && showRichPreviewDock && activeLineRichPreviewItems.length > 0
   );
-
-  // 关闭脚注悬停预览开关时立即收起当前浮卡
-  useEffect(() => {
-    if (!showFootnotePreview) {
-      dismissFootnotePreview();
-    }
-  }, [showFootnotePreview, dismissFootnotePreview]);
-
-  // Dismiss footnote preview on Escape
-  useEffect(() => {
-    if (!footnotePreviewState) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        dismissFootnotePreview();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [footnotePreviewState, dismissFootnotePreview]);
-
-  // Dismiss footnote preview on scroll, mode switch, document switch, or when toggle is disabled
-  useEffect(() => {
-    if (isScrolling || !showFootnotePreview) {
-      dismissFootnotePreview();
-    }
-  }, [isScrolling, showFootnotePreview, readableMdMode, currentDoc?.path, dismissFootnotePreview]);
-
-  useEffect(() => {
-    return () => {
-      clearFootnotePreviewTimers();
-      if (fnPulseTimerRef.current !== null) {
-        window.clearTimeout(fnPulseTimerRef.current);
-        fnPulseTimerRef.current = null;
-      }
-    };
-  }, [clearFootnotePreviewTimers]);
 
   const readableTotalLines = docLineIndex.lines.length;
   // Never degrade core inline Markdown morph animations on large documents;
