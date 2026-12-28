@@ -660,10 +660,15 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
           const bottomMargin = 68;
           const lineTop = lineOffsetTop;
           const lineBottom = lineOffsetTop + lineHeightVal;
+          // 同步改写 scrollTop 导致视口实际滚动时，单帧抑制平滑光标过渡以消除垂直拖滞
+          const prevScrollTop = scrollEl.scrollTop;
           if (lineBottom > scrollEl.scrollTop + viewportH - bottomMargin) {
             scrollEl.scrollTop = lineBottom - viewportH + bottomMargin;
           } else if (lineTop < scrollEl.scrollTop + topMargin) {
             scrollEl.scrollTop = Math.max(0, lineTop - topMargin);
+          }
+          if (Math.abs(scrollEl.scrollTop - prevScrollTop) >= 1) {
+            suppressSmoothCaretForCurrentFrame();
           }
         }
       }

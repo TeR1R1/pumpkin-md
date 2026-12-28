@@ -351,5 +351,17 @@ describe('源码协调契约守卫', () => {
     );
     assert.match(metricsSrc, /typewriterScrollTargetRef/);
     assert.match(metricsSrc, /suppressSmoothCaretForCurrentFrame/);
+
+    // 非打字机模式触边同步滚屏分支（顶部 32px / 底部 68px）需在 scrollTop 实际变化 >= 1px 时抑制平滑光标过渡
+    const normalEdgeScrollMatch = metricsSrc.match(
+      /const\s+topMargin\s*=\s*32;[\s\S]*?const\s+bottomMargin\s*=\s*68;[\s\S]*?\n\s*\}\s*\n\s*\}/
+    );
+    assert.ok(normalEdgeScrollMatch, '非打字机触边滚屏分支必须存在');
+    const normalEdgeScrollBlock = normalEdgeScrollMatch[0];
+    assert.match(normalEdgeScrollBlock, /const\s+prevScrollTop\s*=\s*scrollEl\.scrollTop;/);
+    assert.match(
+      normalEdgeScrollBlock,
+      /if\s*\(\s*Math\.abs\(scrollEl\.scrollTop\s*-\s*prevScrollTop\)\s*>=\s*1\s*\)\s*\{\s*suppressSmoothCaretForCurrentFrame\(\);\s*\}/
+    );
   });
 });
