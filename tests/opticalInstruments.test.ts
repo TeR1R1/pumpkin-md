@@ -43,7 +43,7 @@ describe('Non-persistent desktop optical instruments (WordGoalVial & FocusPrismT
     assert.match(body, /<WordGoalVial[\s\S]*open=\{wordGoalShowcaseOpen\}/);
     assert.match(
       body,
-      /<FocusPrismTimer[\s\S]*open=\{focusPrismShowcaseOpen\}[\s\S]*onStatusChange=\{setFocusPrismLiveSummary\}/
+      /<FocusPrismTimer[\s\S]*open=\{focusPrismShowcaseOpen && isDocumentEditorView\}[\s\S]*onStatusChange=\{setFocusPrismLiveSummary\}/
     );
   });
 

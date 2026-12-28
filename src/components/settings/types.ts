@@ -140,6 +140,7 @@ export interface ExperimentalPrefs {
   wordGoalTarget: number;
   expFocusPrism: boolean;
   focusPrismMinutes: number;
+  focusPrismChimeMuted: boolean;
   expSentenceFocus: boolean;
   sentenceFocusGranularity: FocusGranularity;
   expWikilinkPreview: boolean;

@@ -3,16 +3,36 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import {
+  PREF_ENUM_ALLOWLISTS,
   PREF_NUMERIC_BOUNDS,
+  parseAnimPresetPref,
   parseBooleanPref,
+  parseBooleanRuleMapPref,
   parseBoundedNumericPref,
+  parseCaretStylePref,
+  parseCodeBlockStylePref,
+  parseColorPresetPref,
+  parseFontStylePref,
+  parseKeySoundProfilePref,
   parseMdCollapseStylePref,
   parseNumericPref,
+  parsePageTransitionStylePref,
   parsePinnedQuickSettingIds,
+  parseQuoteBlockStylePref,
+  parseTableVisualStylePref,
   type NumericPrefKey,
 } from '../src/utils/prefValidation';
 import { syncPersistedPrefs, type PrefStorageAdapter } from '../src/hooks/prefsPersistence';
 import { DEFAULT_PINNED_QUICK_SETTING_IDS } from '../src/components/settings/types';
+import {
+  countModifiedPrefs,
+  createDefaultEditorPrefs,
+  isCardModified,
+} from '../src/components/settings/defaultPrefs';
+import {
+  DEFAULT_AUTO_PAIR_RULES,
+  DEFAULT_CN_PUNCT_RULES,
+} from '../src/utils/textHelpers';
 
 function createMemoryStorage(initial?: Record<string, string>): PrefStorageAdapter & {
   data: Map<string, string>;
@@ -229,5 +249,162 @@ describe('settings wiring & deduplication structural guards', () => {
     assert.doesNotMatch(appearanceSrc, /CodeBlockLineHeightControl/);
     assert.doesNotMatch(appearanceSrc, /codeBlockLineHeight/);
     assert.match(typographySrc, /<CodeBlockLineHeightControl/);
+  });
+});
+
+describe('prefValidation: 9 项枚举白名单与标点规则防污染校验', () => {
+  it('校验 9 项枚举偏好合法白名单并在非法/空值输入时安全回退默认值', () => {
+    const cases = [
+      {
+        name: 'fontStyle',
+        allowed: PREF_ENUM_ALLOWLISTS.fontStyle,
+        parse: parseFontStylePref,
+        fallback: 'sans',
+      },
+      {
+        name: 'colorPreset',
+        allowed: PREF_ENUM_ALLOWLISTS.colorPreset,
+        parse: parseColorPresetPref,
+        fallback: 'aistudio',
+      },
+      {
+        name: 'animPreset',
+        allowed: PREF_ENUM_ALLOWLISTS.animPreset,
+        parse: parseAnimPresetPref,
+        fallback: 'spring',
+      },
+      {
+        name: 'pageTransitionStyle',
+        allowed: PREF_ENUM_ALLOWLISTS.pageTransitionStyle,
+        parse: parsePageTransitionStylePref,
+        fallback: 'slide',
+      },
+      {
+        name: 'tableVisualStyle',
+        allowed: PREF_ENUM_ALLOWLISTS.tableVisualStyle,
+        parse: parseTableVisualStylePref,
+        fallback: 'minimal',
+      },
+      {
+        name: 'codeBlockStyle',
+        allowed: PREF_ENUM_ALLOWLISTS.codeBlockStyle,
+        parse: parseCodeBlockStylePref,
+        fallback: 'card',
+      },
+      {
+        name: 'quoteBlockStyle',
+        allowed: PREF_ENUM_ALLOWLISTS.quoteBlockStyle,
+        parse: parseQuoteBlockStylePref,
+        fallback: 'accent-bar',
+      },
+      {
+        name: 'keySoundProfile',
+        allowed: PREF_ENUM_ALLOWLISTS.keySoundProfile,
+        parse: parseKeySoundProfilePref,
+        fallback: 'thock',
+      },
+      {
+        name: 'caretStyle',
+        allowed: PREF_ENUM_ALLOWLISTS.caretStyle,
+        parse: parseCaretStylePref,
+        fallback: 'bar',
+      },
+    ] as const;
+
+    const dirtyInputs: Array<string | null | undefined> = [
+      null,
+      undefined,
+      '',
+      '   ',
+      'invalid',
+      '__proto__',
+      'SANS',
+    ];
+
+    for (const item of cases) {
+      for (const valid of item.allowed) {
+        assert.equal(item.parse(valid), valid, `${item.name} 应接受白名单值 ${valid}`);
+      }
+      for (const dirty of dirtyInputs) {
+        assert.equal(
+          item.parse(dirty),
+          item.fallback,
+          `${item.name} 应对非法输入 ${String(dirty)} 回退至 ${item.fallback}`
+        );
+      }
+    }
+  });
+
+  it('parseBooleanRuleMapPref 严格拒绝 null/数组/非普通对象，剔除未知键与非布尔值', () => {
+    const badInputs: unknown[] = [
+      null,
+      undefined,
+      [],
+      [true, false],
+      'bad',
+      42,
+      true,
+      new Date(),
+      new Map([['paren', false]]),
+      new Set(['paren']),
+    ];
+
+    for (const bad of badInputs) {
+      assert.deepEqual(parseBooleanRuleMapPref(bad, DEFAULT_AUTO_PAIR_RULES), DEFAULT_AUTO_PAIR_RULES);
+      assert.deepEqual(parseBooleanRuleMapPref(bad, DEFAULT_CN_PUNCT_RULES), DEFAULT_CN_PUNCT_RULES);
+    }
+
+    const pollutedAutoPair = {
+      paren: false,
+      bracket: 'false',
+      quote: 1,
+      backtick: null,
+      legacyUnknownKey: true,
+      injected: false,
+    };
+    const cleanedAutoPair = parseBooleanRuleMapPref(pollutedAutoPair, DEFAULT_AUTO_PAIR_RULES);
+    assert.deepEqual(cleanedAutoPair, {
+      ...DEFAULT_AUTO_PAIR_RULES,
+      paren: false,
+    });
+    assert.equal('legacyUnknownKey' in cleanedAutoPair, false);
+    assert.equal('injected' in cleanedAutoPair, false);
+
+    const pollutedCnRules = {
+      comma: false,
+      period: 'yes',
+      extraDirtyRule: true,
+    };
+    const cleanedCnRules = parseBooleanRuleMapPref(pollutedCnRules, DEFAULT_CN_PUNCT_RULES);
+    assert.deepEqual(cleanedCnRules, {
+      ...DEFAULT_CN_PUNCT_RULES,
+      comma: false,
+    });
+    assert.equal('extraDirtyRule' in cleanedCnRules, false);
+  });
+
+  it('脏值经白名单与规则清洗后 countModifiedPrefs 返回 0，无永久误报', () => {
+    const prefs = createDefaultEditorPrefs();
+    prefs.typography.fontStyle = parseFontStylePref('corrupted-font');
+    prefs.appearance.colorPreset = parseColorPresetPref('corrupted-preset');
+    prefs.appearance.tableVisualStyle = parseTableVisualStylePref('corrupted-table');
+    prefs.appearance.codeBlockStyle = parseCodeBlockStylePref('corrupted-code');
+    prefs.appearance.quoteBlockStyle = parseQuoteBlockStylePref('corrupted-quote');
+    prefs.animation.animPreset = parseAnimPresetPref('corrupted-anim');
+    prefs.animation.pageTransitionStyle = parsePageTransitionStylePref('corrupted-transition');
+    prefs.cursorMotion.caretStyle = parseCaretStylePref('corrupted-caret');
+    prefs.workspace.keySoundProfile = parseKeySoundProfilePref('corrupted-sound');
+    prefs.workspace.autoPairRules = parseBooleanRuleMapPref(
+      { unknownDirty: true, paren: 'not-bool' },
+      DEFAULT_AUTO_PAIR_RULES
+    );
+    prefs.smartEditing.cnPunctuationRules = parseBooleanRuleMapPref(
+      ['array-pollution'],
+      DEFAULT_CN_PUNCT_RULES
+    );
+
+    assert.equal(countModifiedPrefs(prefs), 0);
+    assert.equal(isCardModified('card:core-workspace', prefs), false);
+    assert.equal(isCardModified('card:smart-input', prefs), false);
   });
 });

@@ -76,7 +76,7 @@ const EXPECTED_FACADE_KEYS: readonly string[] = [
   'expSmartPaste', 'setExpSmartPaste', 'expSplitView', 'setExpSplitView',
   'expWordGoalVial', 'setExpWordGoalVial', 'wordGoalTarget', 'setWordGoalTarget',
   'wordGoalShowcaseOpen', 'setWordGoalShowcaseOpen', 'expFocusPrism', 'setExpFocusPrism',
-  'focusPrismMinutes', 'setFocusPrismMinutes', 'focusPrismShowcaseOpen', 'setFocusPrismShowcaseOpen',
+  'focusPrismMinutes', 'setFocusPrismMinutes', 'focusPrismChimeMuted', 'setFocusPrismChimeMuted', 'focusPrismShowcaseOpen', 'setFocusPrismShowcaseOpen',
   'expSentenceFocus', 'setExpSentenceFocus', 'sentenceFocusGranularity', 'setSentenceFocusGranularity',
   'expWikilinkPreview', 'setExpWikilinkPreview', 'expWikilinkAstrolabe', 'setExpWikilinkAstrolabe',
   'astrolabeShowcaseOpen', 'setAstrolabeShowcaseOpen', 'expPushAnim', 'setExpPushAnim',

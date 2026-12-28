@@ -24,8 +24,10 @@ export interface PrintDocumentViewProps {
   fontStyle: FontStyleId;
   fontSize: number;
   lineHeight: number;
+  codeBlockLineHeight: number;
   tableVisualStyle: TableVisualStyleId;
   codeBlockStyle: CodeBlockStyleId;
+  codeBlockIndent: number;
   quoteBlockStyle: QuoteBlockStyleId;
   onPrintComplete: () => void;
 }
@@ -88,8 +90,10 @@ export const PrintDocumentView = React.memo(function PrintDocumentView({
   fontStyle,
   fontSize,
   lineHeight,
+  codeBlockLineHeight,
   tableVisualStyle,
   codeBlockStyle,
+  codeBlockIndent,
   quoteBlockStyle,
   onPrintComplete,
 }: PrintDocumentViewProps) {
@@ -178,7 +182,11 @@ export const PrintDocumentView = React.memo(function PrintDocumentView({
         Math.max(0, lines.length - 1),
         0,
         0,
-        { docPath: job.docPath }
+        {
+          docPath: job.docPath,
+          codeBlockLineHeight,
+          codeBlockIndent,
+        }
       ),
     [
       job.content,
@@ -186,6 +194,8 @@ export const PrintDocumentView = React.memo(function PrintDocumentView({
       printPalette,
       tableVisualStyle,
       codeBlockStyle,
+      codeBlockLineHeight,
+      codeBlockIndent,
       quoteBlockStyle,
       lines,
       mathReady,
