@@ -20,6 +20,10 @@ export interface SettingToggleRowProps {
   highlightQuery?: string;
   isSearchMatched?: boolean;
   isHighlightedTarget?: boolean;
+  /** 在快捷设置浮层中隐藏重复的「快捷」徽章 */
+  hidePinnedBadge?: boolean;
+  /** 覆盖默认的右键固定/取消固定提示文案 */
+  contextMenuTitle?: string;
 }
 
 export function SettingToggleRow({
@@ -32,7 +36,15 @@ export function SettingToggleRow({
   highlightQuery,
   isSearchMatched = false,
   isHighlightedTarget = false,
+  hidePinnedBadge = false,
+  contextMenuTitle,
 }: SettingToggleRowProps) {
+  const rowTitle =
+    contextMenuTitle ??
+    (hidePinnedBadge
+      ? '右键可取消固定此单项'
+      : '右键可将此单项独立固定/取消固定到右上角快捷设置');
+
   return (
     <div
       data-setting-item-id={item.id}
@@ -44,7 +56,7 @@ export function SettingToggleRow({
           onItemContextMenu(e, item);
         }
       }}
-      title="右键可将此单项独立固定/取消固定到右上角快捷设置"
+      title={rowTitle}
       className={`group/item rounded-xl px-2 py-1.5 -mx-1 transition-colors ${
         isHighlightedTarget
           ? darkMode
@@ -75,7 +87,7 @@ export function SettingToggleRow({
                 darkMode={darkMode}
               />
             </span>
-            <SmoothPresence show={isPinned} className="inline-flex">
+            <SmoothPresence show={isPinned && !hidePinnedBadge} className="inline-flex">
               <span
                 title="已独立固定到右上角快捷设置"
                 className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[11px] leading-none font-medium ${

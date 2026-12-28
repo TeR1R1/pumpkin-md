@@ -255,7 +255,7 @@ export function buildAppearanceCards({
       category: 'appearance',
       title: '组件样式',
       subtitle: '代码、表格与引用',
-      keywords: '排版 组件 代码块 表格 引用块 语法符 隐藏 斑马纹 终端',
+      keywords: '排版 组件 代码块 代码缩进 缩进 表格 引用块 语法符 隐藏 斑马纹 终端 书卷 线框 竖线 缩放 渐隐 极简 markdown',
       icon: <LayoutTemplate className="w-3.5 h-3.5 text-[var(--accent-success)]" />,
       accentColor: 'text-[var(--accent-success)]',
       renderCardBody: (scopePrefix: string) => (

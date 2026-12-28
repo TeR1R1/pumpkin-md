@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { motion, AnimatePresence, Reorder } from 'motion/react';
+import React, { useState, useCallback, useMemo } from 'react';
+import { motion, AnimatePresence, Reorder, useDragControls, type Transition } from 'motion/react';
 import {
   SlidersHorizontal,
   Search,
@@ -11,6 +11,10 @@ import {
 } from 'lucide-react';
 import {
   DEFAULT_PINNED_QUICK_SETTING_IDS,
+  RenderToggleItemRowFn,
+  SettingCardDescriptor,
+  SettingItemDescriptor,
+  SettingsCategoryId,
   SettingsSharedProps,
 } from './types';
 import { useSettingsRegistry } from './useSettingsRegistry';
@@ -20,6 +24,163 @@ import { shallowEqualProps } from '../../utils/memoHelpers';
 import { FLOATING_RADIUS_CLASSES, getSurfaceClass, SURFACE_SHADOW_VARS } from '../../theme';
 import { Z_CLASS, Z_INDEX } from '../../constants/zIndex';
 import { useMotionConfig } from '../../contexts/MotionConfigContext';
+
+interface PinnedQuickCardItemProps {
+  entryId: string;
+  card: SettingCardDescriptor;
+  darkMode: boolean;
+  uiSpring: Transition;
+  onContextMenu: (e: React.MouseEvent, targetId: string, targetLabel: string) => void;
+  onUnpin: (targetId: string, targetLabel: string) => void;
+}
+
+/**
+ * 快捷设置浮层中的固定卡片条目：
+ * 仅在右侧拖拽手柄触发排序手势，避免拖动卡片内滑块（input[type="range"]）时误触整行重排。
+ */
+function PinnedQuickCardItem({
+  entryId,
+  card,
+  darkMode,
+  uiSpring,
+  onContextMenu,
+  onUnpin,
+}: PinnedQuickCardItemProps) {
+  const dragControls = useDragControls();
+
+  return (
+    <Reorder.Item
+      value={entryId}
+      dragListener={false}
+      dragControls={dragControls}
+      transition={uiSpring}
+      whileDrag={{
+        scale: 1.02,
+        zIndex: Z_INDEX.editorToolbar,
+        boxShadow: SURFACE_SHADOW_VARS.drag,
+      }}
+      onContextMenu={(e) => onContextMenu(e, card.id, card.title)}
+      className={`group/qcard relative p-3 rounded-xl select-none ${
+        card.isExperimental
+          ? darkMode
+            ? 'bg-[#D7AEFB]/[0.05]'
+            : 'bg-purple-50/60'
+          : darkMode
+          ? 'bg-white/[0.028]'
+          : 'bg-black/[0.022]'
+      }`}
+    >
+      <div className="flex items-center justify-between mb-2.5">
+        <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--text-muted)]">
+          {card.icon}
+          <span>{card.title}</span>
+        </div>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            title="取消固定"
+            onClick={(e) => {
+              e.stopPropagation();
+              onUnpin(card.id, card.title);
+            }}
+            className="opacity-0 group-hover/qcard:opacity-100 focus-visible:opacity-100 p-1 rounded-full hover:bg-[var(--surface-hover)] text-[var(--text-muted)] hover:text-[var(--accent-danger)] transition-opacity cursor-pointer"
+          >
+            <PinOff className="w-3 h-3" />
+          </button>
+          <span
+            title="上下拖动排序"
+            data-testid={`quick-drag-handle-${entryId}`}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              dragControls.start(e);
+            }}
+            className="p-1 text-[var(--text-muted)]/80 group-hover/qcard:text-[var(--text-muted)] cursor-grab active:cursor-grabbing touch-none"
+          >
+            <GripVertical className="w-3.5 h-3.5" />
+          </span>
+        </div>
+      </div>
+      {card.renderCardBody('quick')}
+    </Reorder.Item>
+  );
+}
+
+interface PinnedQuickSingleItemProps {
+  entryId: string;
+  singleItem: SettingItemDescriptor;
+  darkMode: boolean;
+  uiSpring: Transition;
+  renderToggleItemRow: RenderToggleItemRowFn;
+  onContextMenu: (e: React.MouseEvent, targetId: string, targetLabel: string) => void;
+  onUnpin: (targetId: string, targetLabel: string) => void;
+}
+
+/**
+ * 快捷设置浮层中的固定单项条目：
+ * 限定仅由拖拽手柄触发排序，同时隐藏浮层内冗余的「快捷」徽章。
+ */
+function PinnedQuickSingleItem({
+  entryId,
+  singleItem,
+  darkMode,
+  uiSpring,
+  renderToggleItemRow,
+  onContextMenu,
+  onUnpin,
+}: PinnedQuickSingleItemProps) {
+  const dragControls = useDragControls();
+
+  return (
+    <Reorder.Item
+      value={entryId}
+      dragListener={false}
+      dragControls={dragControls}
+      transition={uiSpring}
+      whileDrag={{
+        scale: 1.02,
+        zIndex: Z_INDEX.editorToolbar,
+        boxShadow: SURFACE_SHADOW_VARS.drag,
+      }}
+      onContextMenu={(e) => onContextMenu(e, singleItem.id, singleItem.label)}
+      className={`group/qitem relative p-3 rounded-xl select-none ${
+        darkMode ? 'bg-white/[0.028]' : 'bg-black/[0.022]'
+      }`}
+    >
+      <div className="flex items-center justify-between mb-1">
+        <span className="text-[11px] font-editorial-mono text-[var(--text-muted)]">
+          {singleItem.cardTitle}
+        </span>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            title="取消固定"
+            onClick={(e) => {
+              e.stopPropagation();
+              onUnpin(singleItem.id, singleItem.label);
+            }}
+            className="opacity-0 group-hover/qitem:opacity-100 focus-visible:opacity-100 p-1 rounded-full hover:bg-[var(--surface-hover)] text-[var(--text-muted)] hover:text-[var(--accent-danger)] transition-opacity cursor-pointer"
+          >
+            <PinOff className="w-3 h-3" />
+          </button>
+          <span
+            title="上下拖动排序"
+            data-testid={`quick-drag-handle-${entryId}`}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              dragControls.start(e);
+            }}
+            className="p-1 text-[var(--text-muted)]/80 group-hover/qitem:text-[var(--text-muted)] cursor-grab active:cursor-grabbing touch-none"
+          >
+            <GripVertical className="w-3.5 h-3.5" />
+          </span>
+        </div>
+      </div>
+      {renderToggleItemRow(singleItem.id, 'quick', undefined, {
+        hidePinnedBadge: true,
+      })}
+    </Reorder.Item>
+  );
+}
 
 /**
  * Internal body of Quick Settings Popover.
@@ -40,6 +201,7 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
     setFindOpen,
     setShortcutsOpen,
     currentDoc,
+    openSettingsAt,
     activeWorkspaceName,
     exportWorkspaceZip,
   } = props;
@@ -50,12 +212,41 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
   const [autoPairDrawerOpen, setAutoPairDrawerOpen] = useState<boolean>(false);
   const { ctxMenu, openContextMenu, closeContextMenu } = usePinContextMenu();
 
+  // 从快捷浮层触发跨项跳转时，关闭浮层并直达全屏设置中心的目标分类与设置项
+  const handleJumpToSettingItem = useCallback(
+    (category: Exclude<SettingsCategoryId, 'all'>, itemId: string) => {
+      if (openSettingsAt) {
+        openSettingsAt(category, itemId);
+        return;
+      }
+      setControlCenterOpen(false);
+      setSettingsMaximized(true);
+    },
+    [openSettingsAt, setControlCenterOpen, setSettingsMaximized]
+  );
+
+  const registryExtraOptions = useMemo(
+    () => ({
+      onJumpToSettingItem: handleJumpToSettingItem,
+    }),
+    [handleJumpToSettingItem]
+  );
+
   const { itemsMap, cardsMap, renderToggleItemRow } = useSettingsRegistry(
     props,
     punctDrawerOpen,
     setPunctDrawerOpen,
     autoPairDrawerOpen,
-    setAutoPairDrawerOpen
+    setAutoPairDrawerOpen,
+    registryExtraOptions
+  );
+
+  const handleUnpin = useCallback(
+    (targetId: string, targetLabel: string) => {
+      togglePinQuickSetting(targetId);
+      showToast(`已移除「${targetLabel}」`);
+    },
+    [togglePinQuickSetting, showToast]
   );
 
   const openQuickContextMenu = (
@@ -150,105 +341,31 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
                       const card = cardsMap[entryId];
                       if (card) {
                         return (
-                          <Reorder.Item
+                          <PinnedQuickCardItem
                             key={entryId}
-                            value={entryId}
-                            transition={uiSpring}
-                            whileDrag={{
-                              scale: 1.02,
-                              zIndex: Z_INDEX.editorToolbar,
-                              boxShadow: SURFACE_SHADOW_VARS.drag,
-                            }}
-                            onContextMenu={(e) =>
-                              openQuickContextMenu(e, card.id, card.title)
-                            }
-                            className={`group/qcard relative p-3 rounded-xl select-none ${
-                              card.isExperimental
-                                ? darkMode
-                                  ? 'bg-[#D7AEFB]/[0.05]'
-                                  : 'bg-purple-50/60'
-                                : darkMode
-                                ? 'bg-white/[0.028]'
-                                : 'bg-black/[0.022]'
-                            }`}
-                          >
-                            <div className="flex items-center justify-between mb-2.5">
-                              <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--text-muted)]">
-                                {card.icon}
-                                <span>{card.title}</span>
-                              </div>
-                              <div className="flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  title="取消固定"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    togglePinQuickSetting(card.id);
-                                    showToast(`已移除「${card.title}」`);
-                                  }}
-                                  className="opacity-0 group-hover/qcard:opacity-100 focus-visible:opacity-100 p-1 rounded-full hover:bg-[var(--surface-hover)] text-[var(--text-muted)] hover:text-[var(--accent-danger)] transition-opacity cursor-pointer"
-                                >
-                                  <PinOff className="w-3 h-3" />
-                                </button>
-                                <span
-                                  title="上下拖动排序"
-                                  className="p-1 text-[var(--text-muted)]/80 group-hover/qcard:text-[var(--text-muted)] cursor-grab active:cursor-grabbing"
-                                >
-                                  <GripVertical className="w-3.5 h-3.5" />
-                                </span>
-                              </div>
-                            </div>
-                            {card.renderCardBody('quick')}
-                          </Reorder.Item>
+                            entryId={entryId}
+                            card={card}
+                            darkMode={darkMode}
+                            uiSpring={uiSpring}
+                            onContextMenu={openQuickContextMenu}
+                            onUnpin={handleUnpin}
+                          />
                         );
                       }
 
                       const singleItem = itemsMap[entryId];
                       if (singleItem) {
                         return (
-                          <Reorder.Item
+                          <PinnedQuickSingleItem
                             key={entryId}
-                            value={entryId}
-                            transition={uiSpring}
-                            whileDrag={{
-                              scale: 1.02,
-                              zIndex: Z_INDEX.editorToolbar,
-                              boxShadow: SURFACE_SHADOW_VARS.drag,
-                            }}
-                            onContextMenu={(e) =>
-                              openQuickContextMenu(e, singleItem.id, singleItem.label)
-                            }
-                            className={`group/qitem relative p-3 rounded-xl select-none ${
-                              darkMode ? 'bg-white/[0.028]' : 'bg-black/[0.022]'
-                            }`}
-                          >
-                            <div className="flex items-center justify-between mb-1">
-                              <span className="text-[11px] font-editorial-mono text-[var(--text-muted)]">
-                                {singleItem.cardTitle}
-                              </span>
-                              <div className="flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  title="取消固定"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    togglePinQuickSetting(singleItem.id);
-                                    showToast(`已移除「${singleItem.label}」`);
-                                  }}
-                                  className="opacity-0 group-hover/qitem:opacity-100 focus-visible:opacity-100 p-1 rounded-full hover:bg-[var(--surface-hover)] text-[var(--text-muted)] hover:text-[var(--accent-danger)] transition-opacity cursor-pointer"
-                                >
-                                  <PinOff className="w-3 h-3" />
-                                </button>
-                                <span
-                                  title="上下拖动排序"
-                                  className="p-1 text-[var(--text-muted)]/80 group-hover/qitem:text-[var(--text-muted)] cursor-grab active:cursor-grabbing"
-                                >
-                                  <GripVertical className="w-3.5 h-3.5" />
-                                </span>
-                              </div>
-                            </div>
-                            {renderToggleItemRow(singleItem.id, 'quick')}
-                          </Reorder.Item>
+                            entryId={entryId}
+                            singleItem={singleItem}
+                            darkMode={darkMode}
+                            uiSpring={uiSpring}
+                            renderToggleItemRow={renderToggleItemRow}
+                            onContextMenu={openQuickContextMenu}
+                            onUnpin={handleUnpin}
+                          />
                         );
                       }
 

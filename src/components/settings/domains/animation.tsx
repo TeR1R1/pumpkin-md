@@ -67,7 +67,7 @@ export function buildAnimationCards({
       category: 'animation',
       title: '动画',
       subtitle: '曲线与速度',
-      keywords: '动画 弹簧 弹性 平滑 快速 刚度 阻尼 页面切换 速度 animation spring',
+      keywords: '动画 弹簧 弹性 平滑 快速 减弱 关闭 极简 刚度 阻尼 页面切换 位移 缩放 模糊 淡入 速度 animation spring reduced motion',
       icon: <Wand2 className="w-3.5 h-3.5 text-[var(--accent-info)]" />,
       accentColor: 'text-[var(--accent-info)]',
       renderCardBody: (scopePrefix: string) => (
