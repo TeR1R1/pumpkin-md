@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, type Transition } from 'motion/react';
 import { INSTANT_TRANSITION, useMotionConfig } from '../contexts/MotionConfigContext';
 import { INSTRUMENT_SPRING_BASE } from '../theme/motion';
@@ -308,6 +308,10 @@ export interface SmoothResizeContainerProps {
   minHeight?: number;
   /** Optional maximum height in pixels (clamps animated height). */
   maxHeight?: number;
+  /** 可选视口高度比例上限（0~1，如 0.75 表示 75vh），随窗口缩放动态钳制 */
+  maxHeightRatio?: number;
+  /** 与 maxHeightRatio 配合使用的像素扣减偏移（如扣除浮层外框标题栏与底栏高度） */
+  maxHeightOffsetPx?: number;
   /** Optional minimum width in pixels. */
   minWidth?: number;
   /** Optional maximum width in pixels. */
@@ -334,6 +338,39 @@ function clampMetric(value: number, min?: number, max?: number): number {
 }
 
 /**
+ * 根据固定像素上限与视口比例上限计算生效的最大高度（px）。
+ * 同时传入 `maxHeight` 与 `maxHeightRatio` 时取较小值，确保不超出任一边界。
+ */
+export function resolveResponsiveMaxHeight(options: {
+  maxHeight?: number;
+  maxHeightRatio?: number;
+  maxHeightOffsetPx?: number;
+  viewportHeight?: number;
+}): number | undefined {
+  const { maxHeight, maxHeightRatio, maxHeightOffsetPx = 0, viewportHeight } = options;
+  const fixedMax =
+    maxHeight !== undefined && Number.isFinite(maxHeight) && maxHeight > 0
+      ? maxHeight
+      : undefined;
+  let ratioMax: number | undefined;
+  if (
+    maxHeightRatio !== undefined &&
+    Number.isFinite(maxHeightRatio) &&
+    maxHeightRatio > 0 &&
+    viewportHeight !== undefined &&
+    Number.isFinite(viewportHeight) &&
+    viewportHeight > 0
+  ) {
+    const safeOffset = Number.isFinite(maxHeightOffsetPx) ? maxHeightOffsetPx : 0;
+    ratioMax = Math.max(1, Math.floor(viewportHeight * maxHeightRatio - safeOffset));
+  }
+  if (fixedMax !== undefined && ratioMax !== undefined) {
+    return Math.min(fixedMax, ratioMax);
+  }
+  return fixedMax ?? ratioMax;
+}
+
+/**
  * Smoothly animates container height and/or width when inner content changes size
  * within the same open floating window (e.g. live filtering, mode switching,
  * expanding/collapsing sections).
@@ -347,6 +384,8 @@ export function SmoothResizeContainer({
   axis = 'height',
   minHeight,
   maxHeight,
+  maxHeightRatio,
+  maxHeightOffsetPx,
   minWidth,
   maxWidth,
   scrollable = false,
@@ -368,13 +407,45 @@ export function SmoothResizeContainer({
   const trackHeight = axis === 'height' || axis === 'both';
   const trackWidth = axis === 'width' || axis === 'both';
 
+  const [viewportHeight, setViewportHeight] = useState<number>(() =>
+    typeof window !== 'undefined' ? window.innerHeight : 800
+  );
+
+  const hasViewportHeightRatio =
+    trackHeight &&
+    maxHeightRatio !== undefined &&
+    Number.isFinite(maxHeightRatio) &&
+    maxHeightRatio > 0;
+
+  // 仅在启用视口比例上限时监听窗口 resize，动态钳制最大高度
+  useEffect(() => {
+    if (!hasViewportHeightRatio || typeof window === 'undefined') {
+      return;
+    }
+    const handleResize = () => {
+      setViewportHeight(window.innerHeight);
+    };
+    handleResize();
+    window.addEventListener('resize', handleResize);
+    return () => {
+      window.removeEventListener('resize', handleResize);
+    };
+  }, [hasViewportHeightRatio]);
+
+  const effectiveMaxHeight = resolveResponsiveMaxHeight({
+    maxHeight,
+    maxHeightRatio,
+    maxHeightOffsetPx,
+    viewportHeight,
+  });
+
   useLayoutEffect(() => {
     const el = contentRef.current;
     if (!el) return;
 
     const measure = () => {
       const nextHeight = trackHeight
-        ? clampMetric(el.offsetHeight, minHeight, maxHeight)
+        ? clampMetric(el.offsetHeight, minHeight, effectiveMaxHeight)
         : undefined;
       const nextWidth = trackWidth
         ? clampMetric(el.offsetWidth, minWidth, maxWidth)
@@ -423,7 +494,7 @@ export function SmoothResizeContainer({
     return () => {
       observer.disconnect();
     };
-  }, [trackHeight, trackWidth, minHeight, maxHeight, minWidth, maxWidth]);
+  }, [trackHeight, trackWidth, minHeight, effectiveMaxHeight, minWidth, maxWidth]);
 
   const animateTarget: { height?: number; width?: number } = {};
   if (trackHeight && resizeState.height !== undefined) {

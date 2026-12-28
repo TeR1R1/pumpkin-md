@@ -25,6 +25,7 @@ import { shallowEqualProps } from '../../utils/memoHelpers';
 import { FLOATING_RADIUS_CLASSES, getSurfaceClass, SURFACE_SHADOW_VARS } from '../../theme';
 import { Z_CLASS, Z_INDEX } from '../../constants/zIndex';
 import { useMotionConfig } from '../../contexts/MotionConfigContext';
+import { SmoothResizeContainer, SmoothSwap } from '../MotionPrimitives';
 
 interface PinnedQuickCardItemProps {
   entryId: string;
@@ -301,87 +302,103 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
                 </div>
               </div>
 
-              {/* Reorderable Pinned Quick Settings List */}
-              <div className="flex-1 overflow-y-auto pr-0.5 space-y-2.5 min-h-[120px]">
-                {pinnedQuickSettingIds.length === 0 ? (
-                  <div
-                    className={`p-6 rounded-xl text-center space-y-2 ${
-                      darkMode ? 'bg-white/[0.03]' : 'bg-black/[0.03]'
-                    }`}
-                  >
-                    <div className="text-xs text-[var(--text-muted)]">暂无固定项</div>
-                    <div className="text-[11px] text-[var(--text-muted)]">
-                      再次点击顶栏「最大化」，右键任意设置即可固定
+              {/* Reorderable Pinned Quick Settings List（平滑高度过渡与空态切换，预留拖拽缩放边距防裁剪） */}
+              <SmoothResizeContainer
+                axis="height"
+                minHeight={120}
+                maxHeightRatio={0.84}
+                maxHeightOffsetPx={172}
+                scrollable
+                className="pr-0.5"
+                contentClassName="px-1 py-0.5"
+              >
+                <SmoothSwap
+                  swapKey={pinnedQuickSettingIds.length === 0 ? 'empty' : 'list'}
+                  as="div"
+                  y={4}
+                  scale={0.99}
+                  className="space-y-2.5"
+                >
+                  {pinnedQuickSettingIds.length === 0 ? (
+                    <div
+                      className={`p-6 rounded-xl text-center space-y-2 ${
+                        darkMode ? 'bg-white/[0.03]' : 'bg-black/[0.03]'
+                      }`}
+                    >
+                      <div className="text-xs text-[var(--text-muted)]">暂无固定项</div>
+                      <div className="text-[11px] text-[var(--text-muted)]">
+                        再次点击顶栏「最大化」，右键任意设置即可固定
+                      </div>
+                      <div className="flex items-center justify-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPinnedQuickSettingIds([
+                              ...DEFAULT_PINNED_QUICK_SETTING_IDS,
+                            ]);
+                            showToast('已恢复默认固定项');
+                          }}
+                          className="px-3 py-1 rounded-full text-xs bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] cursor-pointer"
+                        >
+                          恢复默认
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setControlCenterOpen(false);
+                            setSettingsMaximized(true);
+                          }}
+                          className="px-3 py-1 rounded-full text-xs bg-[var(--accent-primary)] text-[var(--accent-on-primary)] font-medium cursor-pointer"
+                        >
+                          打开设置中心
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex items-center justify-center gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPinnedQuickSettingIds([
-                            ...DEFAULT_PINNED_QUICK_SETTING_IDS,
-                          ]);
-                          showToast('已恢复默认固定项');
-                        }}
-                        className="px-3 py-1 rounded-full text-xs bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] cursor-pointer"
-                      >
-                        恢复默认
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setControlCenterOpen(false);
-                          setSettingsMaximized(true);
-                        }}
-                        className="px-3 py-1 rounded-full text-xs bg-[var(--accent-primary)] text-[var(--accent-on-primary)] font-medium cursor-pointer"
-                      >
-                        打开设置中心
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <Reorder.Group
-                    axis="y"
-                    values={pinnedQuickSettingIds}
-                    onReorder={setPinnedQuickSettingIds}
-                    className="space-y-2.5"
-                  >
-                    {pinnedQuickSettingIds.map((entryId) => {
-                      const card = cardsMap[entryId];
-                      if (card) {
-                        return (
-                          <PinnedQuickCardItem
-                            key={entryId}
-                            entryId={entryId}
-                            card={card}
-                            darkMode={darkMode}
-                            uiSpring={uiSpring}
-                            onContextMenu={openQuickContextMenu}
-                            onUnpin={handleUnpin}
-                          />
-                        );
-                      }
+                  ) : (
+                    <Reorder.Group
+                      axis="y"
+                      values={pinnedQuickSettingIds}
+                      onReorder={setPinnedQuickSettingIds}
+                      className="space-y-2.5"
+                    >
+                      {pinnedQuickSettingIds.map((entryId) => {
+                        const card = cardsMap[entryId];
+                        if (card) {
+                          return (
+                            <PinnedQuickCardItem
+                              key={entryId}
+                              entryId={entryId}
+                              card={card}
+                              darkMode={darkMode}
+                              uiSpring={uiSpring}
+                              onContextMenu={openQuickContextMenu}
+                              onUnpin={handleUnpin}
+                            />
+                          );
+                        }
 
-                      const singleItem = itemsMap[entryId];
-                      if (singleItem) {
-                        return (
-                          <PinnedQuickSingleItem
-                            key={entryId}
-                            entryId={entryId}
-                            singleItem={singleItem}
-                            darkMode={darkMode}
-                            uiSpring={uiSpring}
-                            renderToggleItemRow={renderToggleItemRow}
-                            onContextMenu={openQuickContextMenu}
-                            onUnpin={handleUnpin}
-                          />
-                        );
-                      }
+                        const singleItem = itemsMap[entryId];
+                        if (singleItem) {
+                          return (
+                            <PinnedQuickSingleItem
+                              key={entryId}
+                              entryId={entryId}
+                              singleItem={singleItem}
+                              darkMode={darkMode}
+                              uiSpring={uiSpring}
+                              renderToggleItemRow={renderToggleItemRow}
+                              onContextMenu={openQuickContextMenu}
+                              onUnpin={handleUnpin}
+                            />
+                          );
+                        }
 
-                      return null;
-                    })}
-                  </Reorder.Group>
-                )}
-              </div>
+                        return null;
+                      })}
+                    </Reorder.Group>
+                  )}
+                </SmoothSwap>
+              </SmoothResizeContainer>
 
               {/* Footer Utility Action Strip */}
               <div className="pt-2.5 mt-1 space-y-2 shrink-0">

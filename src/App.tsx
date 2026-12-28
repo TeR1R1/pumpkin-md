@@ -13,7 +13,7 @@ import {
   deleteTableColumn,
 } from './utils/textHelpers';
 import { loadTableAdvancedHelpers } from './utils/tableAdvancedLoader';
-import { useHasActivated } from './hooks/useHasActivated';
+import { useActivationLifecycle, useHasActivated } from './hooks/useHasActivated';
 import { useEditorStateAndPrefs } from './hooks/useEditorStateAndPrefs';
 import { useWorkspaceSync } from './hooks/useWorkspaceSync';
 import { useFileTreeOperations } from './hooks/useFileTreeOperations';
@@ -432,7 +432,7 @@ export default function App() {
   }, [textareaRef, actions]);
 
   const isDocumentEditorView = !settingsMaximized;
-  const splitSidebarMounted = useHasActivated(Boolean(splitRefSlice.expSplitView));
+  const splitSidebarLifecycle = useActivationLifecycle(Boolean(splitRefSlice.expSplitView));
   const tagPopoverMounted = useHasActivated(Boolean(isDocumentEditorView && activeTagFilter));
 
   const settingsPopoverMounted = useHasActivated(settingsSharedProps.controlCenterOpen);
@@ -495,11 +495,11 @@ export default function App() {
   const versionHistoryMounted = useHasActivated(
     Boolean(versionHistory.versionHistoryTargetPath)
   );
-  // 资源管理器浮层/固定侧边栏与图片灯箱按激活状态懒加载；若已持久化开启 explorerPinned 则首屏自动激活挂载
+  // 资源管理器浮层/固定侧边栏与图片灯箱按激活状态懒加载；若已持久化开启 explorerPinned 则首屏静默就位，否则首次点击播放入场动效
   const floatingExplorerMounted = useHasActivated(
     Boolean(explorerSlice.explorerPopoverOpen && !explorerSlice.explorerPinned)
   );
-  const pinnedExplorerMounted = useHasActivated(Boolean(explorerSlice.explorerPinned));
+  const pinnedExplorerLifecycle = useActivationLifecycle(Boolean(explorerSlice.explorerPinned));
   const lightboxMounted = useHasActivated(Boolean(lightboxImage));
 
   return (
@@ -578,9 +578,12 @@ export default function App() {
       {/* Main Content Area: Seamless Canvas */}
       <div className="flex-1 flex min-h-0 relative overflow-hidden">
         {/* Optional Pinned Explorer (Memoized & Lazy-Loaded; auto-mounted if explorerPinned is persisted) */}
-        {pinnedExplorerMounted && (
+        {pinnedExplorerLifecycle.mounted && (
           <Suspense fallback={null}>
-            <PinnedExplorerSidebar slice={explorerSlice} />
+            <PinnedExplorerSidebar
+              slice={explorerSlice}
+              animateOnMount={pinnedExplorerLifecycle.animateOnMount}
+            />
           </Suspense>
         )}
 
@@ -628,9 +631,12 @@ export default function App() {
         </AnimatePresence>
 
         {/* Experimental Option: Side-by-Side Split Reference View (Lazy-Loaded & Memoized) */}
-        {splitSidebarMounted && (
+        {splitSidebarLifecycle.mounted && (
           <Suspense fallback={null}>
-            <SplitReferenceSidebar slice={splitRefSlice} />
+            <SplitReferenceSidebar
+              slice={splitRefSlice}
+              animateOnMount={splitSidebarLifecycle.animateOnMount}
+            />
           </Suspense>
         )}
 

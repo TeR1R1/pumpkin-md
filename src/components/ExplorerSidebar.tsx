@@ -5,6 +5,7 @@ import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
 import type { ExplorerSlice } from '../hooks/useAppSlices';
 import { INSTANT_TRANSITION, useMotionConfig } from '../contexts/MotionConfigContext';
+import { SmoothResizeContainer } from './MotionPrimitives';
 import { ExplorerPanelContent } from './explorer/ExplorerPanelContent';
 import type { ExplorerContextMenuState } from './explorer/ExplorerContextMenu';
 
@@ -77,15 +78,22 @@ export const FloatingExplorerPopover = React.memo(function FloatingExplorerPopov
           transition={panelTransition}
           style={{ transformOrigin: 'top left', contain: 'layout paint' }}
           onContextMenu={(e) => openExplorerContextMenu(e, null)}
-          className={`fixed top-14 left-6 ${Z_CLASS.topBarPopover} w-72 max-h-[75vh] flex flex-col ${FLOATING_RADIUS_CLASSES.panel} p-3.5 ${getSurfaceClass('panel', darkMode)}`}
+          className={`fixed top-14 left-6 ${Z_CLASS.topBarPopover} w-72 max-h-[75vh] flex flex-col ${FLOATING_RADIUS_CLASSES.panel} overflow-hidden ${getSurfaceClass('panel', darkMode)}`}
         >
-          <ExplorerPanelContent
-            slice={slice}
-            variant="floating"
-            ctxMenu={ctxMenu}
-            onOpenContextMenu={openExplorerContextMenu}
-            onCloseContextMenu={closeExplorerContextMenu}
-          />
+          <SmoothResizeContainer
+            axis="height"
+            maxHeightRatio={0.75}
+            scrollable
+            contentClassName="flex flex-col p-3.5"
+          >
+            <ExplorerPanelContent
+              slice={slice}
+              variant="floating"
+              ctxMenu={ctxMenu}
+              onOpenContextMenu={openExplorerContextMenu}
+              onCloseContextMenu={closeExplorerContextMenu}
+            />
+          </SmoothResizeContainer>
         </motion.div>
       )}
     </AnimatePresence>
@@ -94,8 +102,10 @@ export const FloatingExplorerPopover = React.memo(function FloatingExplorerPopov
 
 export const PinnedExplorerSidebar = React.memo(function PinnedExplorerSidebar({
   slice,
+  animateOnMount = false,
 }: {
   slice: ExplorerSlice;
+  animateOnMount?: boolean;
 }) {
   const { explorerPinned, focusMode, uiSpring } = slice;
 
@@ -104,7 +114,7 @@ export const PinnedExplorerSidebar = React.memo(function PinnedExplorerSidebar({
   const sidebarTransition = reducedMotion ? INSTANT_TRANSITION : uiSpring;
 
   return (
-    <AnimatePresence initial={false}>
+    <AnimatePresence initial={animateOnMount}>
       {explorerPinned && !focusMode && (
         <motion.aside
           key="pinned-explorer-sidebar"
