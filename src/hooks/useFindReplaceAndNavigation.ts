@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 
 import { playKeySound } from '../utils/soundEngineLoader';
 import {
@@ -6,6 +6,7 @@ import {
   remapCollapsedHeadingLines,
 } from '../utils/headingFoldHelpers';
 import { getErrorMessage } from '../utils/errorHelpers';
+import { cursorMetricsStore } from '../stores/cursorMetricsStore';
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
 import type { WorkspaceSyncState } from './useWorkspaceSync';
 import type { DualLayerMetricsState } from './useDualLayerMetrics';
@@ -19,6 +20,29 @@ export interface FindMatchItem {
 }
 
 const EMPTY_FIND_MATCHES: FindMatchItem[] = [];
+
+/**
+ * 查找栏开启期间编辑当前文档正文时的分级防抖时长：
+ * 常规文档 120ms，长文档（> 12,000 字符）220ms，避免每次击键同步阻塞主线程。
+ */
+export function resolveFindContentDebounceMs(contentLength: number): number {
+  return contentLength <= 12000 ? 120 : 220;
+}
+
+/**
+ * 判断本次查找匹配是否需要立即同步计算：
+ * 查找栏关闭、查询词为空、切换文档或任意查找条件（查询词/大小写/全词/正则）变更时立即计算；
+ * 仅在同一文档内连续编辑正文时返回 false，交由防抖快照延迟扫描。
+ */
+export function shouldComputeFindMatchesImmediately(
+  prev: { path: string; criteriaSig: string },
+  next: { path: string; criteriaSig: string; findOpen: boolean; findQuery: string }
+): boolean {
+  if (!next.findOpen || !next.findQuery) {
+    return true;
+  }
+  return prev.path !== next.path || prev.criteriaSig !== next.criteriaSig;
+}
 
 export interface FindReplaceAndNavigationDeps {
   editorState: Pick<
@@ -137,15 +161,83 @@ export function useFindReplaceAndNavigation({
     }
   };
 
+  // 将查找匹配的正文输入与高频击键解耦：
+  // - 切换文档、打开查找栏或修改查询词/大小写/全词/正则选项时即时计算；
+  // - 查找栏开启期间连续编辑同一文档正文时防抖延迟全量正则扫描，保留 2500 条上限与正则错误提示。
+  const hasCurrentDoc = Boolean(currentDoc);
+  const currentDocPath = currentDoc?.path ?? '';
+  const rawFindContent = currentDoc?.content ?? '';
+  const findCriteriaSig = `${findOpen ? 1 : 0}:${findQuery}:${caseSensitive ? 1 : 0}:${wholeWord ? 1 : 0}:${useRegex ? 1 : 0}`;
+  const [findContentSnapshot, setFindContentSnapshot] = useState<{
+    path: string;
+    criteriaSig: string;
+    content: string;
+  }>(() => ({
+    path: currentDocPath,
+    criteriaSig: findCriteriaSig,
+    content: rawFindContent,
+  }));
+
+  const shouldFlushFindImmediately = shouldComputeFindMatchesImmediately(
+    findContentSnapshot,
+    {
+      path: currentDocPath,
+      criteriaSig: findCriteriaSig,
+      findOpen,
+      findQuery,
+    }
+  );
+
+  useEffect(() => {
+    if (shouldFlushFindImmediately) {
+      if (
+        findContentSnapshot.path !== currentDocPath ||
+        findContentSnapshot.criteriaSig !== findCriteriaSig ||
+        findContentSnapshot.content !== rawFindContent
+      ) {
+        setFindContentSnapshot({
+          path: currentDocPath,
+          criteriaSig: findCriteriaSig,
+          content: rawFindContent,
+        });
+      }
+      return;
+    }
+    if (findContentSnapshot.content === rawFindContent) {
+      return;
+    }
+    const debounceMs = resolveFindContentDebounceMs(rawFindContent.length);
+    const timer = window.setTimeout(() => {
+      setFindContentSnapshot({
+        path: currentDocPath,
+        criteriaSig: findCriteriaSig,
+        content: rawFindContent,
+      });
+    }, debounceMs);
+    return () => window.clearTimeout(timer);
+  }, [
+    shouldFlushFindImmediately,
+    currentDocPath,
+    findCriteriaSig,
+    rawFindContent,
+    findContentSnapshot.path,
+    findContentSnapshot.criteriaSig,
+    findContentSnapshot.content,
+  ]);
+
+  const effectiveFindContent = shouldFlushFindImmediately
+    ? rawFindContent
+    : findContentSnapshot.content;
+
   // 增强型查找与替换引擎（支持区分大小写、全字匹配、正则表达式、行号定位与批量删行）
   const { findMatches, regexError } = useMemo(() => {
-    if (!findOpen || !findQuery || !currentDoc) {
+    if (!findOpen || !findQuery || !hasCurrentDoc) {
       return {
         findMatches: EMPTY_FIND_MATCHES,
         regexError: null as string | null,
       };
     }
-    const content = currentDoc.content;
+    const content = effectiveFindContent;
     const flags = caseSensitive ? 'g' : 'gi';
     let patternSource = useRegex
       ? findQuery
@@ -190,7 +282,15 @@ export function useFindReplaceAndNavigation({
         regexError: getErrorMessage(err, '无效正则表达式'),
       };
     }
-  }, [findOpen, findQuery, currentDoc, caseSensitive, wholeWord, useRegex]);
+  }, [
+    findOpen,
+    findQuery,
+    hasCurrentDoc,
+    effectiveFindContent,
+    caseSensitive,
+    wholeWord,
+    useRegex,
+  ]);
 
   const activeMatchOrdinal = useMemo(() => {
     if (!findMatches.length) return -1;
@@ -221,6 +321,7 @@ export function useFindReplaceAndNavigation({
         }
         setCursorLine(headingLineIdx + 1);
         setCursorCol(headingLineText.length + 1);
+        cursorMetricsStore.setCursorPosition(headingLineIdx + 1, headingLineText.length + 1);
         setSelectionRange({
           start: headingEndOffset,
           end: headingEndOffset,
@@ -479,6 +580,7 @@ export function useFindReplaceAndNavigation({
       } else {
         setCursorLine(targetIdx + 1);
         setCursorCol((lines[targetIdx]?.length || 0) + 1);
+        cursorMetricsStore.setCursorPosition(targetIdx + 1, (lines[targetIdx]?.length || 0) + 1);
         setSelectionRange({
           start: endOffset,
           end: endOffset,

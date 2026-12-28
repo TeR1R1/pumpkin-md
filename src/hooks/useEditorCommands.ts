@@ -8,6 +8,7 @@ import {
 } from '../utils/workspaceSyncRaces';
 import { scheduleCaretIdleReset } from '../utils/caretMotionHelpers';
 import { caretVisualStore } from '../stores/caretVisualStore';
+import { cursorMetricsStore } from '../stores/cursorMetricsStore';
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
 import type { DualLayerMetricsState } from './useDualLayerMetrics';
 
@@ -304,6 +305,7 @@ export function useEditorCommands({ editorState, metrics }: EditorCommandsDeps) 
 
         setCursorLine(sLine);
         setCursorCol(sCol);
+        cursorMetricsStore.setCursorPosition(sLine, sCol);
         setSelectionRange({
           start: selStart,
           end: selEnd,

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useCallback } from 'react';
 import { playKeySound } from '../../utils/soundEngineLoader';
 import { copyTextToClipboard } from '../../utils/clipboardHelpers';
+import { cursorMetricsStore } from '../../stores/cursorMetricsStore';
 import type { EditorStateAndPrefs } from '../useEditorStateAndPrefs';
 import type { WorkspaceSyncState } from '../useWorkspaceSync';
 import type { DualLayerMetricsState } from '../useDualLayerMetrics';
@@ -99,6 +100,7 @@ export function useDualLayerPointerInteractions({
             ta.setSelectionRange(headingEndOffset, headingEndOffset);
             setCursorLine(collapseLineIdx + 1);
             setCursorCol(headingLineText.length + 1);
+            cursorMetricsStore.setCursorPosition(collapseLineIdx + 1, headingLineText.length + 1);
             setSelectionRange({
               start: headingEndOffset,
               end: headingEndOffset,

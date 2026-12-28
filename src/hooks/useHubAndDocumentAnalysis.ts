@@ -16,6 +16,55 @@ import { useLiveSemanticHighlight } from './useLiveSemanticHighlight';
 
 export { stabilizeHeadingsReference };
 
+export interface GeometrySyncActionInput {
+  layoutConfigChanged: boolean;
+  prevTableSig: string;
+  activeTableSig: string;
+  hasSelection: boolean;
+  overlayContextChanged: boolean;
+  needsInitialCaretMeasure: boolean;
+  needsTableAnchorMeasure: boolean;
+}
+
+export type GeometrySyncAction = 'bounded-tracking' | 'single-measure' | 'none';
+
+/**
+ * 生成当前激活 Markdown 表格的身份签名（文档路径 + 表头起始行索引）。
+ * 光标不在表格内时返回空字符串。
+ */
+export function getActiveTableIdentitySignature(
+  docPath: string | undefined,
+  activeTableInfo: { startLineIdx: number } | null
+): string {
+  if (!activeTableInfo) return '';
+  return `${docPath ?? ''}:${activeTableInfo.startLineIdx}`;
+}
+
+/**
+ * 按布局变化与表格身份边界决定本次几何同步策略：
+ * - 仅在排版布局配置变化或「进入新表格 / 切换不同表格」时启动多帧有界 rAF 追踪；
+ * - 光标停留在同一表格内连续输入或移动时不再重启多帧追踪，仅在存在选区、上下文变化、
+ *   初始光标缺失或表格悬浮锚点缺失等必要场景下调度单帧测量。
+ */
+export function resolveGeometrySyncAction(
+  input: GeometrySyncActionInput
+): GeometrySyncAction {
+  const enteredOrSwitchedTable =
+    input.activeTableSig !== '' && input.activeTableSig !== input.prevTableSig;
+  if (input.layoutConfigChanged || enteredOrSwitchedTable) {
+    return 'bounded-tracking';
+  }
+  if (
+    input.hasSelection ||
+    input.overlayContextChanged ||
+    input.needsInitialCaretMeasure ||
+    input.needsTableAnchorMeasure
+  ) {
+    return 'single-measure';
+  }
+  return 'none';
+}
+
 export interface HubAndDocumentAnalysisDeps {
   editorState: EditorStateAndPrefs;
   workspaceSync: WorkspaceSyncState;
@@ -49,6 +98,7 @@ export function useHubAndDocumentAnalysis({
     cursorCol,
     selectionRange,
     setVisualSelectionRects,
+    tableToolbarAnchor,
     setTableToolbarAnchor,
     pendingTypingCaretSyncRef,
     viewportLineRange,
@@ -72,9 +122,12 @@ export function useHubAndDocumentAnalysis({
 
   const hasContextMenu = Boolean(contextMenu);
 
-  // 记录排版布局签名与视图焦点签名，仅在必要时触发有界追踪或单次 rAF 测量
+  // 记录排版布局签名、视图焦点签名与上一次激活表格身份签名，仅在边界事件时触发有界追踪或单次 rAF 测量
   const prevGeometryLayoutSigRef = useRef<string>('');
   const prevOverlayContextSigRef = useRef<string>('');
+  const prevActiveTableSigRef = useRef<string>('');
+  const tableToolbarAnchorRef = useRef(tableToolbarAnchor);
+  tableToolbarAnchorRef.current = tableToolbarAnchor;
 
   // 持久布局观察器（ResizeObserver/transition/fonts）与轻量光标选区同步副作用共享的调度引用
   type GeometrySnapshot = {
@@ -552,6 +605,7 @@ export function useHubAndDocumentAnalysis({
       setVisualSelectionRects((prev) => (prev.length === 0 ? prev : []));
       setTableToolbarAnchor((prev) => (prev === null ? prev : null));
       prevOverlayContextSigRef.current = '';
+      prevActiveTableSigRef.current = '';
       return;
     }
 
@@ -569,6 +623,13 @@ export function useHubAndDocumentAnalysis({
     const overlayContextChanged = prevOverlayContextSigRef.current !== overlayContextSig;
     prevOverlayContextSigRef.current = overlayContextSig;
 
+    const activeTableSig = getActiveTableIdentitySignature(
+      currentDoc?.path,
+      activeTableInfo
+    );
+    const prevTableSig = prevActiveTableSigRef.current;
+    prevActiveTableSigRef.current = activeTableSig;
+
     const hasSelection = selectionRange.start !== selectionRange.end;
 
     if (!hasSelection) {
@@ -581,21 +642,31 @@ export function useHubAndDocumentAnalysis({
       caretVisualStore.setVisualCaretRect(null);
     }
 
-    if (layoutConfigChanged || Boolean(activeTableInfo)) {
-      startBoundedTrackingRef.current();
-      return;
-    }
-
     const needsInitialCaretMeasure =
       editorFocused &&
       !hasSelection &&
       caretVisualStore.getSnapshot().visualCaretRect === null;
+    const needsTableAnchorMeasure =
+      editorFocused &&
+      Boolean(activeTableInfo) &&
+      tableToolbarAnchorRef.current === null;
 
-    if (
-      hasSelection ||
-      overlayContextChanged ||
-      needsInitialCaretMeasure
-    ) {
+    const syncAction = resolveGeometrySyncAction({
+      layoutConfigChanged,
+      prevTableSig,
+      activeTableSig,
+      hasSelection,
+      overlayContextChanged,
+      needsInitialCaretMeasure,
+      needsTableAnchorMeasure,
+    });
+
+    if (syncAction === 'bounded-tracking') {
+      startBoundedTrackingRef.current();
+      return;
+    }
+
+    if (syncAction === 'single-measure') {
       scheduleSingleMeasureRef.current();
     }
   }, [

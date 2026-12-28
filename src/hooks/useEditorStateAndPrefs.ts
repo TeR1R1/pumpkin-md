@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { safeGetItem, safeGetJSON } from '../utils/safeStorage';
+import { cursorMetricsStore } from '../stores/cursorMetricsStore';
 import {
   applyStorageEventToPrefs,
   syncPersistedPrefs,
@@ -266,6 +267,12 @@ export function useEditorStateAndPrefs() {
   const { darkMode, setDarkMode, themeMode, setThemeMode, handleThemeModeChange } = themeState;
   const { pinnedQuickSettingIds, setPinnedQuickSettingIds } = quickSettingPinsAndDrafts;
   const { openTabPathsSig } = docDerivedMetrics;
+
+  // 文档总行数变化时同步写入外部微存储，供状态栏统计浮层按需订阅
+  const currentDocLineCount = docDerivedMetrics.docLineIndex.lines.length;
+  useEffect(() => {
+    cursorMetricsStore.setLineCount(currentDocLineCount);
+  }, [currentDocLineCount]);
 
   // Centralized diff-based persistence for all preferences & workspace state
   const lastPersistedPrefsRef = useRef<Map<string, string>>(new Map());

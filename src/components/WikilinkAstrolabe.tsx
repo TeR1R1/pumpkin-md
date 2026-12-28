@@ -25,6 +25,31 @@ const LazyWikilinkAstrolabeDialog = lazy(() =>
   }))
 );
 
+/**
+ * 双链星盘外层壳组件属性比较器：
+ * 闭合态（prev.open 与 next.open 均为 false）直接短路跳过重渲染，避免编辑停顿触发双链索引刷新时产生无效渲染；
+ * 打开星盘或处于开启态时按标准浅比较响应最新索引数据与主题状态。
+ */
+export function areWikilinkAstrolabePropsEqual(
+  prev: WikilinkAstrolabeProps,
+  next: WikilinkAstrolabeProps
+): boolean {
+  if (!prev.open && !next.open) {
+    return true;
+  }
+  return (
+    prev.open === next.open &&
+    prev.onClose === next.onClose &&
+    prev.currentDocPath === next.currentDocPath &&
+    prev.indexedWikilinkDocs === next.indexedWikilinkDocs &&
+    prev.darkMode === next.darkMode &&
+    prev.colorPreset === next.colorPreset &&
+    prev.onOpenDoc === next.onOpenDoc &&
+    prev.onOpenInSplitView === next.onOpenInSplitView &&
+    prev.onCreateMissingDoc === next.onCreateMissingDoc
+  );
+}
+
 export const WikilinkAstrolabe = React.memo(function WikilinkAstrolabe(
   props: WikilinkAstrolabeProps
 ) {
@@ -45,4 +70,4 @@ export const WikilinkAstrolabe = React.memo(function WikilinkAstrolabe(
       <LazyWikilinkAstrolabeDialog {...props} />
     </Suspense>
   );
-});
+}, areWikilinkAstrolabePropsEqual);

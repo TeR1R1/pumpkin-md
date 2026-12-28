@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useCallback } from 'react';
 import type { HistoryEntry } from '../../types/editor';
 import { PAIR_MAP } from '../../constants/themes';
 import { caretVisualStore } from '../../stores/caretVisualStore';
+import { cursorMetricsStore } from '../../stores/cursorMetricsStore';
 import { writeDocCache } from '../../utils/docCache';
 import {
   isAutoPairCharEnabled,
@@ -305,6 +306,7 @@ export function useDualLayerInputAndHistory({
       setSelectionPopupPos(null);
       setCursorLine(endLine);
       setCursorCol(endCol);
+      cursorMetricsStore.setCursorPosition(endLine, endCol);
       setSelectionRange({
         start: selStart,
         end: selEnd,
