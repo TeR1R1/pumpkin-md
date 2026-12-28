@@ -88,8 +88,8 @@ export async function writeFileWithStat(
   onRecorded?: (stat: FileStatInfo) => void
 ): Promise<FileStatInfo> {
   const dir = path.dirname(absPath);
-  const base = path.basename(absPath);
-  const tempPath = path.join(dir, `.${base}.${process.pid}.${randomUUID()}.tmp`);
+  // 使用固定短格式临时文件名，避免合法中文长文件名因附加后缀触发 ENAMETOOLONG
+  const tempPath = path.join(dir, `.pumpkin.${process.pid}.${randomUUID()}.tmp`);
 
   await fs.mkdir(dir, { recursive: true });
   try {
@@ -309,7 +309,8 @@ export function createFsUtils(config: ServerConfig): FsUtils {
     if (typeof relativePath !== 'string' || relativePath.includes('\0')) {
       throw new PathSecurityError('Invalid file path', 400);
     }
-    const cleaned = relativePath.replace(/^\/+/, '');
+    // 与 normalizeVirtualPath 保持一致，剥离前导斜杠前先统一归一化反斜杠
+    const cleaned = relativePath.replace(/\\/g, '/').replace(/^\/+/, '');
     const resolved = path.resolve(config.activeWorkspaceRoot, cleaned);
     const confinementRoot = config.confinementRoot;
     if (!isPathWithin(resolved, confinementRoot)) {

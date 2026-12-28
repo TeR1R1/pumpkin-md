@@ -5,8 +5,44 @@ import type { ServerConfig } from '../config';
 import { PathSecurityError, type FileNode, type FileStatInfo, type FsUtils } from '../fsUtils';
 import type { MirrorReconciler } from '../mirrorReconciler';
 import type { SseHub } from '../sseHub';
-import { registerAssetRoutes } from './assetRoutes';
+import { ALLOWED_ASSET_EXTS, registerAssetRoutes } from './assetRoutes';
 import { registerSearchRoutes } from './searchRoutes';
+
+// 与 JSON_BODY_LIMIT（10mb）对齐的文本文件读写体积上限
+export const MAX_TEXT_FILE_BYTES = 10 * 1024 * 1024;
+
+// 除资产白名单外，文本读取接口额外拦截的常见二进制媒体与归档扩展名
+const EXTRA_BINARY_FILE_EXTS = new Set([
+  '.mkv',
+  '.avi',
+  '.wmv',
+  '.flv',
+  '.mp3',
+  '.wav',
+  '.flac',
+  '.aac',
+  '.m4a',
+  '.pdf',
+  '.zip',
+  '.tar',
+  '.gz',
+  '.tgz',
+  '.7z',
+  '.rar',
+  '.exe',
+  '.dll',
+  '.so',
+  '.dylib',
+  '.wasm',
+  '.bin',
+]);
+
+// 运行期判定二进制扩展名，避免模块初始化阶段与 assetRoutes.ts 互相引用产生 TDZ；
+// .svg 属于 UTF-8 XML 文本格式（ZIP 导出与文本场景需按文本读取），不归类为二进制文件
+function isBlockedBinaryTextExt(ext: string): boolean {
+  if (ext === '.svg') return false;
+  return ALLOWED_ASSET_EXTS.has(ext) || EXTRA_BINARY_FILE_EXTS.has(ext);
+}
 
 export interface FsRoutesDeps {
   config: ServerConfig;
@@ -27,12 +63,34 @@ export function handleRouteError(
   }
   const errCode = (err as NodeJS.ErrnoException | null)?.code;
   let statusCode = fallbackStatus;
-  if (errCode === 'ENOENT') statusCode = 404;
-  else if (errCode === 'EISDIR' || errCode === 'ENOTDIR') statusCode = 400;
-  else if (errCode === 'EACCES' || errCode === 'EPERM') statusCode = 403;
-  else if (errCode === 'EEXIST') statusCode = 409;
-  const message = err instanceof Error ? err.message : fallbackMessage;
-  res.status(statusCode).json({ error: message || fallbackMessage });
+  let clientMessage = fallbackMessage;
+  if (errCode === 'ENOENT') {
+    statusCode = 404;
+    clientMessage = 'Resource not found';
+  } else if (errCode === 'EISDIR') {
+    statusCode = 400;
+    clientMessage = 'Target path is a directory';
+  } else if (errCode === 'ENOTDIR') {
+    statusCode = 400;
+    clientMessage = 'Invalid directory path';
+  } else if (errCode === 'ENAMETOOLONG') {
+    statusCode = 400;
+    clientMessage = 'File name or path is too long';
+  } else if (errCode === 'EACCES' || errCode === 'EPERM') {
+    statusCode = 403;
+    clientMessage = 'Permission denied';
+  } else if (errCode === 'EEXIST') {
+    statusCode = 409;
+    clientMessage = 'Resource already exists';
+  }
+  // 原始错误信息仅记录服务端日志，避免向客户端泄露宿主机路径与进程 PID
+  console.error('[fsRoutes] 路由请求处理失败:', {
+    code: errCode,
+    statusCode,
+    fallbackMessage,
+    error: err instanceof Error ? err.message : String(err),
+  });
+  res.status(statusCode).json({ error: clientMessage });
 }
 
 export function jsonBodyErrorMiddleware(
@@ -159,13 +217,27 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
         return;
       }
       const absPath = await resolveSafePath(targetPath);
+      const ext = path.extname(absPath).toLowerCase();
+      if (isBlockedBinaryTextExt(ext)) {
+        res.status(415).json({ error: 'Unsupported binary file type for text reading' });
+        return;
+      }
       const vPath = toCanonicalVirtualPath(absPath);
       const readResult = await enqueuePathTask(vPath, async () => {
         const stat = await fs.stat(absPath);
         if (!stat.isFile()) {
           return { status: 400 as const, error: 'Target path is not a file' };
         }
+        if (stat.size > MAX_TEXT_FILE_BYTES) {
+          return { status: 413 as const, error: 'Text file exceeds maximum size limit (10MB)' };
+        }
         const mirrorContent = mirror.getMirrorFileContent(vPath);
+        if (
+          mirrorContent !== undefined &&
+          Buffer.byteLength(mirrorContent, 'utf-8') > MAX_TEXT_FILE_BYTES
+        ) {
+          return { status: 413 as const, error: 'Text file exceeds maximum size limit (10MB)' };
+        }
         const finalContent =
           mirrorContent !== undefined ? mirrorContent : await fs.readFile(absPath, 'utf-8');
         return {
@@ -199,7 +271,12 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
         return;
       }
       const safeContent = typeof content === 'string' ? content : '';
+      if (Buffer.byteLength(safeContent, 'utf-8') > MAX_TEXT_FILE_BYTES) {
+        res.status(413).json({ error: 'Text file exceeds maximum size limit (10MB)' });
+        return;
+      }
       const absPath = await resolveSafePath(targetPath);
+      await fsUtils.assertNotProtectedPaths([absPath], 'Cannot overwrite protected path');
       const vPath = toCanonicalVirtualPath(absPath);
 
       const stat = await enqueuePathTask(vPath, async () => {
@@ -225,48 +302,91 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
         res.status(400).json({ error: 'Missing path or snippet' });
         return;
       }
+      if (Buffer.byteLength(snippet, 'utf-8') > MAX_TEXT_FILE_BYTES) {
+        res.status(413).json({ error: 'Text file exceeds maximum size limit (10MB)' });
+        return;
+      }
       const absPath = await resolveSafePath(targetPath);
+      await fsUtils.assertNotProtectedPaths([absPath], 'Cannot overwrite protected path');
       const vPath = toCanonicalVirtualPath(absPath);
 
-      const { stat, updated } = await enqueuePathTask(vPath, async () => {
+      const appendResult = await enqueuePathTask(vPath, async () => {
         return withInternalWriteGuard(async () => {
           let existing = mirror.getMirrorFileContent(vPath);
           if (existing === undefined) {
+            let fileExists = true;
             try {
-              existing = await fs.readFile(absPath, 'utf-8');
+              const existingStat = await fs.stat(absPath);
+              if (!existingStat.isFile()) {
+                return { status: 400 as const, error: 'Target path is not a file' };
+              }
+              if (existingStat.size > MAX_TEXT_FILE_BYTES) {
+                return {
+                  status: 413 as const,
+                  error: 'Text file exceeds maximum size limit (10MB)',
+                };
+              }
             } catch (err) {
               const code = (err as NodeJS.ErrnoException | null)?.code;
               if (code === 'ENOENT') {
+                // 新文件尚不存在，按 0 字节空文件处理
+                fileExists = false;
                 existing = '';
               } else {
-                console.warn('[fsRoutes] /api/append 读取目标文件失败:', {
-                  path: vPath,
-                  code,
-                  error: err instanceof Error ? err.message : String(err),
-                });
                 throw err;
+              }
+            }
+
+            if (fileExists) {
+              try {
+                existing = await fs.readFile(absPath, 'utf-8');
+              } catch (err) {
+                const code = (err as NodeJS.ErrnoException | null)?.code;
+                if (code === 'ENOENT') {
+                  existing = '';
+                } else {
+                  console.warn('[fsRoutes] /api/append 读取目标文件失败:', {
+                    path: vPath,
+                    code,
+                    error: err instanceof Error ? err.message : String(err),
+                  });
+                  throw err;
+                }
               }
             }
           }
 
+          const currentText = existing ?? '';
           const sep =
-            existing && !existing.endsWith('\n\n')
-              ? existing.endsWith('\n')
+            currentText && !currentText.endsWith('\n\n')
+              ? currentText.endsWith('\n')
                 ? '\n'
                 : '\n\n'
               : '';
-          const updated = `${existing}${sep}${snippet}\n`;
+          const updated = `${currentText}${sep}${snippet}\n`;
+
+          if (Buffer.byteLength(updated, 'utf-8') > MAX_TEXT_FILE_BYTES) {
+            return {
+              status: 413 as const,
+              error: 'Text file exceeds maximum size limit (10MB)',
+            };
+          }
 
           const fileStat = await writeFileWithStat(absPath, updated, (st) => {
             mirror.recordUserWrite(vPath, updated, st);
           });
-          return { stat: fileStat, updated };
+          return { status: 200 as const, stat: fileStat, updated };
         });
       });
 
+      if (appendResult.status !== 200) {
+        res.status(appendResult.status).json({ error: appendResult.error });
+        return;
+      }
+
       const originClientId = extractOriginClientId(req);
-      sseHub.broadcastHotReload(vPath, updated, stat.mtimeMs, originClientId);
-      res.json(buildFileMetaPayload(vPath, stat));
+      sseHub.broadcastHotReload(vPath, appendResult.updated, appendResult.stat.mtimeMs, originClientId);
+      res.json(buildFileMetaPayload(vPath, appendResult.stat));
     } catch (err: unknown) {
       handleRouteError(res, err, 500, 'Failed to append');
     }
