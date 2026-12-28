@@ -5,6 +5,7 @@ import {
   RemoteFileEntry,
   RemoteStorageProvider,
   RemoteSyncConflictError,
+  RemoteSyncNotFoundError,
   SyncConflictItem,
   SyncConflictResolution,
   SyncRunSummary,
@@ -124,23 +125,96 @@ export function shouldIgnoreRelPath(
   return false;
 }
 
-export function buildConflictCopyRelPath(relPath: string, timestamp = Date.now()): string {
+let lastConflictCopyStamp = '';
+const recentConflictCopyPaths = new Set<string>();
+
+function generateShortUniqueSuffix(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const bytes = new Uint8Array(3);
+    crypto.getRandomValues(bytes);
+    let hex = '';
+    for (let i = 0; i < bytes.length; i++) {
+      hex += bytes[i].toString(16).padStart(2, '0');
+    }
+    return hex;
+  }
+  return Math.random().toString(36).slice(2, 8).padEnd(6, '0');
+}
+
+export function buildConflictCopyRelPath(
+  relPath: string,
+  timestamp = Date.now(),
+  existingPaths?: ReadonlySet<string>
+): string {
   const d = new Date(timestamp);
   const pad = (n: number) => String(n).padStart(2, '0');
   const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(
     d.getHours()
-  )}${pad(d.getMinutes())}`;
+  )}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+
+  if (stamp !== lastConflictCopyStamp) {
+    lastConflictCopyStamp = stamp;
+    recentConflictCopyPaths.clear();
+  }
 
   const lastSlash = relPath.lastIndexOf('/');
   const dir = lastSlash >= 0 ? relPath.slice(0, lastSlash + 1) : '';
   const name = lastSlash >= 0 ? relPath.slice(lastSlash + 1) : relPath;
   const dotIdx = name.lastIndexOf('.');
-  if (dotIdx > 0) {
-    const stem = name.slice(0, dotIdx);
-    const ext = name.slice(dotIdx);
-    return `${dir}${stem} (云端冲突副本 ${stamp})${ext}`;
+  const formatCandidate = (suffix: string): string => {
+    if (dotIdx > 0) {
+      const stem = name.slice(0, dotIdx);
+      const ext = name.slice(dotIdx);
+      return `${dir}${stem} (云端冲突副本 ${stamp}-${suffix})${ext}`;
+    }
+    return `${dir}${name} (云端冲突副本 ${stamp}-${suffix})`;
+  };
+
+  for (let attempt = 0; attempt < 32; attempt++) {
+    const suffix = generateShortUniqueSuffix();
+    const candidate = formatCandidate(suffix);
+    if (!recentConflictCopyPaths.has(candidate) && !existingPaths?.has(candidate)) {
+      recentConflictCopyPaths.add(candidate);
+      return candidate;
+    }
   }
-  return `${dir}${name} (云端冲突副本 ${stamp})`;
+
+  // 极端碰撞兜底：附加递增序号确保全局唯一
+  let seq = 1;
+  while (true) {
+    const candidate = formatCandidate(`${generateShortUniqueSuffix()}-${seq}`);
+    if (!recentConflictCopyPaths.has(candidate) && !existingPaths?.has(candidate)) {
+      recentConflictCopyPaths.add(candidate);
+      return candidate;
+    }
+    seq++;
+  }
+}
+
+/** 发生远端并发冲突时拉取远端最新版本；若远端同时已被删除则返回空内容兜底 */
+async function fetchLatestRemoteForConflict(
+  provider: RemoteStorageProvider,
+  relPath: string,
+  conflictErr: RemoteSyncConflictError
+): Promise<{ content: string; version: string; mtimeMs: number; deletedRemotely?: boolean }> {
+  try {
+    const latest = await provider.readFile(relPath);
+    return {
+      content: latest.content,
+      version: latest.version,
+      mtimeMs: latest.mtimeMs,
+    };
+  } catch (readErr) {
+    if (readErr instanceof RemoteSyncNotFoundError) {
+      return {
+        content: '',
+        version: conflictErr.remoteVersion || '',
+        mtimeMs: Date.now(),
+        deletedRemotely: true,
+      };
+    }
+    throw readErr;
+  }
 }
 
 export interface RunSyncOptions {
@@ -336,6 +410,7 @@ export async function runIncrementalSync({
       .map((b) => b.relPath)
       .filter((rel) => !shouldIgnoreRelPath(rel, config)),
   ]);
+  const knownRelPaths = new Set<string>(allRelPaths);
 
   // Mode: Pull remote and overwrite local workspace
   if (mode === 'pull-overwrite') {
@@ -425,6 +500,43 @@ export async function runIncrementalSync({
             }
           } else {
             // Local modified while remote deleted -> re-upload local copy so work isn't lost
+            try {
+              const writeRes = await runRemoteMutation(() =>
+                provider.writeFile(relPath, localContent)
+              );
+              await local.putBaseline({
+                path: vPath,
+                relPath,
+                baseVersion: writeRes.version,
+                localContentHash: localHash,
+                lastSyncedAt: Date.now(),
+                remoteMtimeMs: writeRes.mtimeMs || localMtimeMs,
+                ...extractLocalBaselineMeta(localFile),
+              });
+              uploaded.push(vPath);
+            } catch (err) {
+              if (err instanceof RemoteSyncConflictError) {
+                const latestRemote = await fetchLatestRemoteForConflict(provider, relPath, err);
+                conflicts.push({
+                  id: `${vPath}:${Date.now()}`,
+                  path: vPath,
+                  relPath,
+                  localContent,
+                  remoteContent: latestRemote.content,
+                  localUpdatedAt: localMtimeMs,
+                  remoteUpdatedAt: latestRemote.mtimeMs,
+                  baseVersion: baseline.baseVersion,
+                  remoteVersion: latestRemote.version,
+                  reason: '重新上传本地修改期间远端已出现新版本',
+                });
+              } else {
+                throw err;
+              }
+            }
+          }
+        } else {
+          // Brand new local file -> upload
+          try {
             const writeRes = await runRemoteMutation(() =>
               provider.writeFile(relPath, localContent)
             );
@@ -434,26 +546,29 @@ export async function runIncrementalSync({
               baseVersion: writeRes.version,
               localContentHash: localHash,
               lastSyncedAt: Date.now(),
-              remoteMtimeMs: writeRes.mtimeMs || localMtimeMs,
+              remoteMtimeMs: writeRes.mtimeMs,
               ...extractLocalBaselineMeta(localFile),
             });
             uploaded.push(vPath);
+          } catch (err) {
+            if (err instanceof RemoteSyncConflictError) {
+              const latestRemote = await fetchLatestRemoteForConflict(provider, relPath, err);
+              conflicts.push({
+                id: `${vPath}:${Date.now()}`,
+                path: vPath,
+                relPath,
+                localContent,
+                remoteContent: latestRemote.content,
+                localUpdatedAt: localMtimeMs,
+                remoteUpdatedAt: latestRemote.mtimeMs,
+                baseVersion: undefined,
+                remoteVersion: latestRemote.version,
+                reason: '上传新文档期间远端已存在同名新版本',
+              });
+            } else {
+              throw err;
+            }
           }
-        } else {
-          // Brand new local file -> upload
-          const writeRes = await runRemoteMutation(() =>
-            provider.writeFile(relPath, localContent)
-          );
-          await local.putBaseline({
-            path: vPath,
-            relPath,
-            baseVersion: writeRes.version,
-            localContentHash: localHash,
-            lastSyncedAt: Date.now(),
-            remoteMtimeMs: writeRes.mtimeMs,
-            ...extractLocalBaselineMeta(localFile),
-          });
-          uploaded.push(vPath);
         }
         return;
       }
@@ -464,11 +579,31 @@ export async function runIncrementalSync({
           // Previously synced, now deleted locally
           if (remoteFile.version === baseline.baseVersion) {
             // Remote unchanged -> propagate local deletion
-            await runRemoteMutation(() =>
-              provider.deleteFile(relPath, { expectedVersion: remoteFile.version })
-            );
-            await local.deleteBaseline(vPath);
-            deletedRemote.push(vPath);
+            try {
+              await runRemoteMutation(() =>
+                provider.deleteFile(relPath, { expectedVersion: remoteFile.version })
+              );
+              await local.deleteBaseline(vPath);
+              deletedRemote.push(vPath);
+            } catch (err) {
+              if (err instanceof RemoteSyncConflictError) {
+                const latestRemote = await fetchLatestRemoteForConflict(provider, relPath, err);
+                conflicts.push({
+                  id: `${vPath}:${Date.now()}`,
+                  path: vPath,
+                  relPath,
+                  localContent: '',
+                  remoteContent: latestRemote.content,
+                  localUpdatedAt: Date.now(),
+                  remoteUpdatedAt: latestRemote.mtimeMs || remoteFile.mtimeMs,
+                  baseVersion: baseline.baseVersion,
+                  remoteVersion: latestRemote.version,
+                  reason: '删除远端文档期间其他设备已更新该文档，已取消删除以防数据丢失',
+                });
+              } else {
+                throw err;
+              }
+            }
           } else {
             // Remote changed while local deleted -> restore remote version to avoid data loss
             const remoteData = await provider.readFile(relPath);
@@ -629,7 +764,7 @@ export async function runIncrementalSync({
           } catch (err) {
             if (err instanceof RemoteSyncConflictError) {
               // Remote mutated between listFiles and writeFile -> treat as conflict
-              const latestRemote = await provider.readFile(relPath);
+              const latestRemote = await fetchLatestRemoteForConflict(provider, relPath, err);
               conflicts.push({
                 id: `${vPath}:${Date.now()}`,
                 path: vPath,
@@ -640,7 +775,9 @@ export async function runIncrementalSync({
                 remoteUpdatedAt: latestRemote.mtimeMs,
                 baseVersion: baseline?.baseVersion,
                 remoteVersion: latestRemote.version,
-                reason: '推送期间远端文件已被其他设备更新',
+                reason: latestRemote.deletedRemotely
+                  ? '推送期间远端文件已被其他设备删除'
+                  : '推送期间远端文件已被其他设备更新',
               });
             } else {
               throw err;
@@ -709,21 +846,41 @@ export async function runIncrementalSync({
 
         // Genuine concurrent divergence!
         if (config.conflictPolicy === 'local') {
-          const writeRes = await runRemoteMutation(() =>
-            provider.writeFile(relPath, localContent, {
-              expectedVersion: remoteData.version || remoteFile.version,
-            })
-          );
-          await local.putBaseline({
-            path: vPath,
-            relPath,
-            baseVersion: writeRes.version,
-            localContentHash: localHash,
-            lastSyncedAt: Date.now(),
-            remoteMtimeMs: writeRes.mtimeMs,
-            ...extractLocalBaselineMeta(localFile),
-          });
-          uploaded.push(vPath);
+          try {
+            const writeRes = await runRemoteMutation(() =>
+              provider.writeFile(relPath, localContent, {
+                expectedVersion: remoteData.version || remoteFile.version,
+              })
+            );
+            await local.putBaseline({
+              path: vPath,
+              relPath,
+              baseVersion: writeRes.version,
+              localContentHash: localHash,
+              lastSyncedAt: Date.now(),
+              remoteMtimeMs: writeRes.mtimeMs,
+              ...extractLocalBaselineMeta(localFile),
+            });
+            uploaded.push(vPath);
+          } catch (err) {
+            if (err instanceof RemoteSyncConflictError) {
+              const latestRemote = await fetchLatestRemoteForConflict(provider, relPath, err);
+              conflicts.push({
+                id: `${vPath}:${Date.now()}`,
+                path: vPath,
+                relPath,
+                localContent,
+                remoteContent: latestRemote.content,
+                localUpdatedAt: localMtimeMs,
+                remoteUpdatedAt: latestRemote.mtimeMs,
+                baseVersion: baseline?.baseVersion,
+                remoteVersion: latestRemote.version,
+                reason: '按本地优先策略覆盖远端期间，远端文件已被其他设备更新',
+              });
+            } else {
+              throw err;
+            }
+          }
         } else if (config.conflictPolicy === 'remote') {
           const writeRes = await local.writeLocalFile(vPath, remoteData.content);
           if (writeRes.skippedDirtyTab) {
@@ -752,12 +909,35 @@ export async function runIncrementalSync({
           });
           downloaded.push(vPath);
         } else if (config.conflictPolicy === 'copy') {
-          const copyRelPath = buildConflictCopyRelPath(relPath);
+          const copyRelPath = buildConflictCopyRelPath(relPath, Date.now(), knownRelPaths);
+          knownRelPaths.add(copyRelPath);
           const copyVPath = toVirtualPath(copyRelPath, rootPath);
+          let copyWrite;
+          try {
+            copyWrite = await runRemoteMutation(() =>
+              provider.writeFile(copyRelPath, remoteData.content)
+            );
+          } catch (err) {
+            if (err instanceof RemoteSyncConflictError) {
+              const latestRemote = await fetchLatestRemoteForConflict(provider, relPath, err);
+              conflicts.push({
+                id: `${vPath}:${Date.now()}`,
+                path: vPath,
+                relPath,
+                localContent,
+                remoteContent: latestRemote.content,
+                localUpdatedAt: localMtimeMs,
+                remoteUpdatedAt: latestRemote.mtimeMs,
+                baseVersion: baseline?.baseVersion,
+                remoteVersion: latestRemote.version,
+                reason: '保存冲突副本期间发生远端并发冲突，请手动确认处理方式',
+              });
+              return;
+            }
+            throw err;
+          }
+
           const copyLocalWrite = await local.writeLocalFile(copyVPath, remoteData.content);
-          const copyWrite = await runRemoteMutation(() =>
-            provider.writeFile(copyRelPath, remoteData.content)
-          );
           await local.putBaseline({
             path: copyVPath,
             relPath: copyRelPath,
@@ -767,22 +947,43 @@ export async function runIncrementalSync({
             remoteMtimeMs: copyWrite.mtimeMs,
             ...extractWriteBaselineMeta(copyLocalWrite, remoteData.content),
           });
-          const localWrite = await runRemoteMutation(() =>
-            provider.writeFile(relPath, localContent, {
-              expectedVersion: remoteData.version || remoteFile.version,
-            })
-          );
-          await local.putBaseline({
-            path: vPath,
-            relPath,
-            baseVersion: localWrite.version,
-            localContentHash: localHash,
-            lastSyncedAt: Date.now(),
-            remoteMtimeMs: localWrite.mtimeMs,
-            ...extractLocalBaselineMeta(localFile),
-          });
           downloaded.push(copyVPath);
-          uploaded.push(vPath);
+
+          try {
+            const localWrite = await runRemoteMutation(() =>
+              provider.writeFile(relPath, localContent, {
+                expectedVersion: remoteData.version || remoteFile.version,
+              })
+            );
+            await local.putBaseline({
+              path: vPath,
+              relPath,
+              baseVersion: localWrite.version,
+              localContentHash: localHash,
+              lastSyncedAt: Date.now(),
+              remoteMtimeMs: localWrite.mtimeMs,
+              ...extractLocalBaselineMeta(localFile),
+            });
+            uploaded.push(vPath);
+          } catch (err) {
+            if (err instanceof RemoteSyncConflictError) {
+              const latestRemote = await fetchLatestRemoteForConflict(provider, relPath, err);
+              conflicts.push({
+                id: `${vPath}:${Date.now()}`,
+                path: vPath,
+                relPath,
+                localContent,
+                remoteContent: latestRemote.content,
+                localUpdatedAt: localMtimeMs,
+                remoteUpdatedAt: latestRemote.mtimeMs,
+                baseVersion: baseline?.baseVersion,
+                remoteVersion: latestRemote.version,
+                reason: '另存远端副本后推送本地主文档期间，远端文件已被其他设备再次更新',
+              });
+            } else {
+              throw err;
+            }
+          }
         } else {
           // Policy 'ask' (default): pause overwrite and surface conflict modal
           conflicts.push({
@@ -816,6 +1017,15 @@ export async function runIncrementalSync({
   };
 }
 
+export interface ResolveSyncConflictResult {
+  resolved: boolean;
+  affectedPaths: string[];
+  copyPath?: string;
+  /** 解决冲突期间若远端再次发生并发变更，返回刷新后的冲突项供用户重新确认 */
+  refreshedConflict?: SyncConflictItem;
+  message?: string;
+}
+
 export async function resolveSyncConflictItem({
   conflict,
   resolution,
@@ -828,21 +1038,47 @@ export async function resolveSyncConflictItem({
   provider: RemoteStorageProvider;
   local: LocalWorkspaceAdapter;
   rootPath?: string;
-}): Promise<{ affectedPaths: string[]; copyPath?: string }> {
+}): Promise<ResolveSyncConflictResult> {
   if (resolution === 'keep-local') {
-    const writeRes = await provider.writeFile(conflict.relPath, conflict.localContent, {
-      expectedVersion: conflict.remoteVersion,
-    });
-    const localHash = await computeContentHash(conflict.localContent);
-    await local.putBaseline({
-      path: conflict.path,
-      relPath: conflict.relPath,
-      baseVersion: writeRes.version,
-      localContentHash: localHash,
-      lastSyncedAt: Date.now(),
-      remoteMtimeMs: writeRes.mtimeMs,
-    });
-    return { affectedPaths: [conflict.path] };
+    try {
+      const writeRes = await provider.writeFile(conflict.relPath, conflict.localContent, {
+        expectedVersion: conflict.remoteVersion,
+      });
+      const localHash = await computeContentHash(conflict.localContent);
+      await local.putBaseline({
+        path: conflict.path,
+        relPath: conflict.relPath,
+        baseVersion: writeRes.version,
+        localContentHash: localHash,
+        lastSyncedAt: Date.now(),
+        remoteMtimeMs: writeRes.mtimeMs,
+      });
+      return { resolved: true, affectedPaths: [conflict.path] };
+    } catch (err) {
+      if (err instanceof RemoteSyncConflictError) {
+        const latestRemote = await fetchLatestRemoteForConflict(
+          provider,
+          conflict.relPath,
+          err
+        );
+        const refreshedConflict: SyncConflictItem = {
+          ...conflict,
+          remoteContent: latestRemote.content,
+          remoteVersion: latestRemote.version,
+          remoteUpdatedAt: latestRemote.mtimeMs,
+          reason: latestRemote.deletedRemotely
+            ? '确认冲突期间远端文件已被其他设备删除，已刷新状态，请重新确认'
+            : '确认冲突期间远端文件已被其他设备再次更新，已刷新最新远端内容，请重新确认',
+        };
+        return {
+          resolved: false,
+          affectedPaths: [],
+          refreshedConflict,
+          message: `「${conflict.relPath}」远端版本已再次变化，已刷新最新远端内容，请重新确认`,
+        };
+      }
+      throw err;
+    }
   }
 
   if (resolution === 'use-remote') {
@@ -857,14 +1093,36 @@ export async function resolveSyncConflictItem({
       remoteMtimeMs: conflict.remoteUpdatedAt,
       ...extractWriteBaselineMeta(writeRes, conflict.remoteContent),
     });
-    return { affectedPaths: [conflict.path] };
+    return { resolved: true, affectedPaths: [conflict.path] };
   }
 
   // 'save-copy': save remote version as conflict copy, push local version as primary
   const copyRelPath = buildConflictCopyRelPath(conflict.relPath);
   const copyVPath = toVirtualPath(copyRelPath, rootPath);
+  let copyWrite;
+  try {
+    copyWrite = await provider.writeFile(copyRelPath, conflict.remoteContent);
+  } catch (err) {
+    if (err instanceof RemoteSyncConflictError) {
+      const latestRemote = await fetchLatestRemoteForConflict(provider, conflict.relPath, err);
+      const refreshedConflict: SyncConflictItem = {
+        ...conflict,
+        remoteContent: latestRemote.content,
+        remoteVersion: latestRemote.version,
+        remoteUpdatedAt: latestRemote.mtimeMs,
+        reason: '保存冲突副本期间远端发生并发冲突，已刷新最新远端内容，请重新确认',
+      };
+      return {
+        resolved: false,
+        affectedPaths: [],
+        refreshedConflict,
+        message: `保存「${conflict.relPath}」冲突副本时发生并发冲突，已刷新最新远端内容，请重新确认`,
+      };
+    }
+    throw err;
+  }
+
   const copyLocalWrite = await local.writeLocalFile(copyVPath, conflict.remoteContent);
-  const copyWrite = await provider.writeFile(copyRelPath, conflict.remoteContent);
   const remoteHash = await computeContentHash(conflict.remoteContent);
   await local.putBaseline({
     path: copyVPath,
@@ -876,18 +1134,39 @@ export async function resolveSyncConflictItem({
     ...extractWriteBaselineMeta(copyLocalWrite, conflict.remoteContent),
   });
 
-  const primaryWrite = await provider.writeFile(conflict.relPath, conflict.localContent, {
-    expectedVersion: conflict.remoteVersion,
-  });
-  const localHash = await computeContentHash(conflict.localContent);
-  await local.putBaseline({
-    path: conflict.path,
-    relPath: conflict.relPath,
-    baseVersion: primaryWrite.version,
-    localContentHash: localHash,
-    lastSyncedAt: Date.now(),
-    remoteMtimeMs: primaryWrite.mtimeMs,
-  });
+  try {
+    const primaryWrite = await provider.writeFile(conflict.relPath, conflict.localContent, {
+      expectedVersion: conflict.remoteVersion,
+    });
+    const localHash = await computeContentHash(conflict.localContent);
+    await local.putBaseline({
+      path: conflict.path,
+      relPath: conflict.relPath,
+      baseVersion: primaryWrite.version,
+      localContentHash: localHash,
+      lastSyncedAt: Date.now(),
+      remoteMtimeMs: primaryWrite.mtimeMs,
+    });
 
-  return { affectedPaths: [conflict.path, copyVPath], copyPath: copyVPath };
+    return { resolved: true, affectedPaths: [conflict.path, copyVPath], copyPath: copyVPath };
+  } catch (err) {
+    if (err instanceof RemoteSyncConflictError) {
+      const latestRemote = await fetchLatestRemoteForConflict(provider, conflict.relPath, err);
+      const refreshedConflict: SyncConflictItem = {
+        ...conflict,
+        remoteContent: latestRemote.content,
+        remoteVersion: latestRemote.version,
+        remoteUpdatedAt: latestRemote.mtimeMs,
+        reason: '已另存远端副本，但推送本地主文档时远端已被再次更新，请重新确认',
+      };
+      return {
+        resolved: false,
+        affectedPaths: [copyVPath],
+        copyPath: copyVPath,
+        refreshedConflict,
+        message: `已另存远端副本，但「${conflict.relPath}」远端主文档已被再次更新，已刷新最新内容，请重新确认`,
+      };
+    }
+    throw err;
+  }
 }
