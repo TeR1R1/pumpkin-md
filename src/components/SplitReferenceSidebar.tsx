@@ -19,6 +19,7 @@ import { Z_CLASS } from '../constants/zIndex';
 import { INSTANT_TRANSITION, useMotionConfig } from '../contexts/MotionConfigContext';
 import { SmoothSwap } from './MotionPrimitives';
 import type { SplitRefSlice } from '../hooks/useAppSlices';
+import { computeNextSplitWidthPct } from '../utils/editorOverlayKeyboardNav';
 
 export const SPLIT_SIDEBAR_VIRTUAL_THRESHOLD = 100;
 export const SPLIT_SIDEBAR_VIRTUAL_OVERSCAN = 24;
@@ -163,6 +164,19 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
       window.addEventListener('pointercancel', onPointerUp);
     },
     [setSplitViewWidthPct]
+  );
+
+  const handleResizeKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLDivElement>) => {
+      if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const nextPct = computeNextSplitWidthPct(splitViewWidthPct, e.key, e.shiftKey, 25, 65);
+      if (nextPct === null) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setSplitViewWidthPct(nextPct);
+    },
+    [splitViewWidthPct, setSplitViewWidthPct]
   );
 
   const syncViewportRange = useCallback(
@@ -516,12 +530,18 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
           {/* Drag-Resize Handle (25%–65%) */}
           <div
             role="separator"
+            tabIndex={0}
             aria-orientation="vertical"
-            aria-label="拖拽调节分屏宽度"
+            aria-label="调节分屏宽度"
+            aria-valuenow={Math.round(splitViewWidthPct)}
+            aria-valuemin={25}
+            aria-valuemax={65}
+            aria-valuetext={`分屏宽度 ${Math.round(splitViewWidthPct)}%`}
             data-testid="split-resize-handle"
             onPointerDown={handleResizePointerDown}
-            title="左右拖拽调节分屏宽度 (25%–65%)"
-            className={`group absolute left-0 top-0 bottom-0 w-2 -ml-1 ${Z_CLASS.editorToolbar} cursor-col-resize flex items-center justify-center select-none`}
+            onKeyDown={handleResizeKeyDown}
+            title="拖拽或按 ←/→ 键调节分屏宽度 (25%–65%，按住 Shift 步进 5%)"
+            className={`group absolute left-0 top-0 bottom-0 w-2 -ml-1 ${Z_CLASS.editorToolbar} cursor-col-resize flex items-center justify-center select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/70 rounded-full`}
           >
             <div
               className={`w-[2px] h-12 rounded-full transition-[height,background-color] duration-150 ${
@@ -530,8 +550,8 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
                     ? 'bg-[#A8C7FA] h-24'
                     : 'bg-[#0B57D0] h-24'
                   : darkMode
-                  ? 'bg-white/10 group-hover:bg-[#A8C7FA]/80 group-hover:h-20'
-                  : 'bg-black/10 group-hover:bg-[#0B57D0]/80 group-hover:h-20'
+                  ? 'bg-white/10 group-hover:bg-[#A8C7FA]/80 group-hover:h-20 group-focus-visible:bg-[#A8C7FA] group-focus-visible:h-24'
+                  : 'bg-black/10 group-hover:bg-[#0B57D0]/80 group-hover:h-20 group-focus-visible:bg-[#0B57D0] group-focus-visible:h-24'
               }`}
             />
           </div>

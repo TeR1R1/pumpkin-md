@@ -97,6 +97,7 @@ export function useHubAndDocumentAnalysis({
 }: HubAndDocumentAnalysisDeps) {
   const {
     editorFocused,
+    activeContextToolbar,
     contextMenu,
     liveMarkdown,
     readableMdMode,
@@ -132,6 +133,7 @@ export function useHubAndDocumentAnalysis({
   const { measureSingleLineCaretRect } = metrics;
 
   const hasContextMenu = Boolean(contextMenu);
+  const hasContextToolbarFocus = Boolean(activeContextToolbar);
 
   // 记录排版布局签名、视图焦点签名与当前激活表格身份签名，仅在必要边界时触发有界追踪或单次 rAF 测量
   const prevGeometryLayoutSigRef = useRef<string>('');
@@ -645,7 +647,10 @@ export function useHubAndDocumentAnalysis({
 
   // Event-Driven Caret & Selection Sync Trigger: deduplicates rAF against synchronous updateCursorAndSelectionMetrics
   useEffect(() => {
-    const shouldKeepOverlay = shouldPreserveSelectionOverlay(editorFocused, hasContextMenu);
+    const shouldKeepOverlay = shouldPreserveSelectionOverlay(
+      editorFocused,
+      hasContextMenu || hasContextToolbarFocus
+    );
     if (!isOverlayHostActive || !shouldKeepOverlay) {
       caretVisualStore.setVisualCaretRect(null);
       setVisualSelectionRects((prev) => (prev.length === 0 ? prev : []));
@@ -665,7 +670,7 @@ export function useHubAndDocumentAnalysis({
       prevGeometryLayoutSigRef.current !== layoutSig;
     prevGeometryLayoutSigRef.current = layoutSig;
 
-    const overlayContextSig = `${currentDoc?.path ?? ''}:${editorFocused ? 1 : 0}:${hasContextMenu ? 1 : 0}:${readableMdMode ? 1 : 0}`;
+    const overlayContextSig = `${currentDoc?.path ?? ''}:${editorFocused ? 1 : 0}:${hasContextMenu || hasContextToolbarFocus ? 1 : 0}:${readableMdMode ? 1 : 0}`;
     const overlayContextChanged = prevOverlayContextSigRef.current !== overlayContextSig;
     prevOverlayContextSigRef.current = overlayContextSig;
 
@@ -716,6 +721,7 @@ export function useHubAndDocumentAnalysis({
     isOverlayHostActive,
     editorFocused,
     hasContextMenu,
+    hasContextToolbarFocus,
     currentDoc?.path,
     readableMdMode,
     cursorLine,

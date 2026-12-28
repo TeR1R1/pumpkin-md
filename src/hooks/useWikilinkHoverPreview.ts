@@ -9,6 +9,8 @@ import {
 } from '../utils/wikilinkHelpers';
 import { readDocCacheAsync } from '../utils/docCache';
 import type { EditorViewSlice } from './useAppSlices';
+import { useOverlayLayer } from './useOverlayLayer';
+import type { PopoverAnchorRect } from '../utils/wikilinkPreviewHelpers';
 
 export type WikilinkPreviewHelpersModule = typeof import('../utils/wikilinkPreviewHelpers');
 
@@ -33,10 +35,17 @@ export interface UseWikilinkHoverPreviewParams {
 export interface UseWikilinkHoverPreviewResult {
   wikilinkPreviewState: WikilinkPreviewCardState | null;
   dismissWikilinkPreview: () => void;
+  openWikilinkPreviewAtRect: (
+    target: string,
+    anchorRect: PopoverAnchorRect,
+    trigger?: 'hover' | 'keyboard'
+  ) => Promise<void>;
   handleWikilinkDelegatedMouseOver: (e: React.MouseEvent<HTMLDivElement>) => void;
   handleWikilinkDelegatedMouseOut: (e: React.MouseEvent<HTMLDivElement>) => void;
   handlePreviewCardMouseEnter: () => void;
   handlePreviewCardMouseLeave: () => void;
+  handlePreviewCardFocus: () => void;
+  handlePreviewCardBlur: (e: React.FocusEvent<HTMLDivElement>) => void;
   handlePreviewOpenDoc: (target: string, resolvedPath: string) => void;
   handlePreviewOpenInSplit: (_target: string, resolvedPath: string) => void;
   handlePreviewCreateDoc: (target: string) => void;
@@ -70,6 +79,7 @@ export function useWikilinkHoverPreview({
   const previewRequestSeqRef = useRef<number>(0);
   const previewAnchorElRef = useRef<HTMLElement | null>(null);
   const previewPointerOverCardRef = useRef<boolean>(false);
+  const previewFocusWithinCardRef = useRef<boolean>(false);
   const previewContentCacheRef = useRef<
     Map<string, { workspaceId: string; content: string; cachedAt: number }>
   >(new Map());
@@ -90,6 +100,7 @@ export function useWikilinkHoverPreview({
     previewRequestSeqRef.current += 1;
     previewAnchorElRef.current = null;
     previewPointerOverCardRef.current = false;
+    previewFocusWithinCardRef.current = false;
     setWikilinkPreviewState(null);
   }, [clearPreviewTimers]);
 
@@ -101,7 +112,7 @@ export function useWikilinkHoverPreview({
     if (previewCloseTimerRef.current !== null) return;
     previewCloseTimerRef.current = window.setTimeout(() => {
       previewCloseTimerRef.current = null;
-      if (!previewPointerOverCardRef.current) {
+      if (!previewPointerOverCardRef.current && !previewFocusWithinCardRef.current) {
         previewRequestSeqRef.current += 1;
         previewAnchorElRef.current = null;
         setWikilinkPreviewState(null);
@@ -109,20 +120,13 @@ export function useWikilinkHoverPreview({
     }, 180);
   }, []);
 
-  const loadAndShowWikilinkPreview = useCallback(
-    async (target: string, anchorEl: HTMLElement) => {
-      if (!anchorEl.isConnected) return;
-      const rect = anchorEl.getBoundingClientRect();
-      if (rect.width === 0 && rect.height === 0) return;
-
-      const anchorRect = {
-        left: rect.left,
-        top: rect.top,
-        right: rect.right,
-        bottom: rect.bottom,
-        width: rect.width,
-        height: rect.height,
-      };
+  const openWikilinkPreviewAtRect = useCallback(
+    async (
+      target: string,
+      anchorRect: PopoverAnchorRect,
+      trigger: 'hover' | 'keyboard' = 'keyboard'
+    ) => {
+      clearPreviewTimers();
       const { target: docTarget, heading } = parseWikilinkTarget(target);
       const resolvedPath = docTarget
         ? resolveWikilinkPath(docTarget, regularFilesList, currentDocPath)
@@ -143,6 +147,7 @@ export function useWikilinkHoverPreview({
           loading: false,
           error: null,
           summary: null,
+          trigger,
         });
         return;
       }
@@ -159,6 +164,7 @@ export function useWikilinkHoverPreview({
           loading: false,
           error: null,
           summary: buildWikilinkPreviewSummary(resolvePreviewContent(openTab.content)),
+          trigger,
         });
         return;
       }
@@ -176,6 +182,7 @@ export function useWikilinkHoverPreview({
           loading: false,
           error: null,
           summary: buildWikilinkPreviewSummary(resolvePreviewContent(cached.content)),
+          trigger,
         });
         return;
       }
@@ -188,6 +195,7 @@ export function useWikilinkHoverPreview({
         loading: true,
         error: null,
         summary: null,
+        trigger,
       });
 
       try {
@@ -233,6 +241,7 @@ export function useWikilinkHoverPreview({
           loading: false,
           error: null,
           summary: buildWikilinkPreviewSummary(resolvePreviewContent(content ?? '')),
+          trigger,
         });
       } catch {
         if (previewRequestSeqRef.current !== seq) return;
@@ -243,10 +252,12 @@ export function useWikilinkHoverPreview({
           loading: false,
           error: '暂时无法读取目标文档内容',
           summary: null,
+          trigger,
         });
       }
     },
     [
+      clearPreviewTimers,
       regularFilesList,
       currentDocPath,
       tabsRef,
@@ -254,6 +265,28 @@ export function useWikilinkHoverPreview({
       workspaceProviderRef,
       loadWikilinkPreviewHelpers,
     ]
+  );
+
+  const loadAndShowWikilinkPreview = useCallback(
+    async (target: string, anchorEl: HTMLElement) => {
+      if (!anchorEl.isConnected) return;
+      const rect = anchorEl.getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) return;
+
+      await openWikilinkPreviewAtRect(
+        target,
+        {
+          left: rect.left,
+          top: rect.top,
+          right: rect.right,
+          bottom: rect.bottom,
+          width: rect.width,
+          height: rect.height,
+        },
+        'hover'
+      );
+    },
+    [openWikilinkPreviewAtRect]
   );
 
   const handleWikilinkDelegatedMouseOver = useCallback(
@@ -310,8 +343,32 @@ export function useWikilinkHoverPreview({
 
   const handlePreviewCardMouseLeave = useCallback(() => {
     previewPointerOverCardRef.current = false;
-    scheduleWikilinkPreviewClose();
+    if (!previewFocusWithinCardRef.current) {
+      scheduleWikilinkPreviewClose();
+    }
   }, [scheduleWikilinkPreviewClose]);
+
+  const handlePreviewCardFocus = useCallback(() => {
+    previewFocusWithinCardRef.current = true;
+    if (previewCloseTimerRef.current !== null) {
+      window.clearTimeout(previewCloseTimerRef.current);
+      previewCloseTimerRef.current = null;
+    }
+  }, []);
+
+  const handlePreviewCardBlur = useCallback(
+    (e: React.FocusEvent<HTMLDivElement>) => {
+      const nextTarget = e.relatedTarget as Node | null;
+      if (nextTarget && e.currentTarget.contains(nextTarget)) {
+        return;
+      }
+      previewFocusWithinCardRef.current = false;
+      if (!previewPointerOverCardRef.current) {
+        scheduleWikilinkPreviewClose();
+      }
+    },
+    [scheduleWikilinkPreviewClose]
+  );
 
   const handlePreviewOpenDoc = useCallback(
     (target: string, resolvedPath: string) => {
@@ -352,17 +409,12 @@ export function useWikilinkHoverPreview({
     [dismissWikilinkPreview, handleCreateMissingWikilinkDoc]
   );
 
-  // 按 Escape 关闭双链预览浮卡（仅在浮卡可见时绑定监听器）
-  useEffect(() => {
-    if (!expWikilinkPreview || !wikilinkPreviewState) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        dismissWikilinkPreview();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [expWikilinkPreview, wikilinkPreviewState, dismissWikilinkPreview]);
+  // 接入全站统一 LIFO 浮层栈（PR #153）：按 Escape 精准关闭卡片而不穿透外层面板
+  useOverlayLayer({
+    id: 'wikilink-preview-card',
+    open: Boolean(expWikilinkPreview && wikilinkPreviewState),
+    onClose: dismissWikilinkPreview,
+  });
 
   // 开关关闭或主动滚动时收起双链预览浮卡
   useEffect(() => {
@@ -382,10 +434,13 @@ export function useWikilinkHoverPreview({
   return {
     wikilinkPreviewState,
     dismissWikilinkPreview,
+    openWikilinkPreviewAtRect,
     handleWikilinkDelegatedMouseOver,
     handleWikilinkDelegatedMouseOut,
     handlePreviewCardMouseEnter,
     handlePreviewCardMouseLeave,
+    handlePreviewCardFocus,
+    handlePreviewCardBlur,
     handlePreviewOpenDoc,
     handlePreviewOpenInSplit,
     handlePreviewCreateDoc,

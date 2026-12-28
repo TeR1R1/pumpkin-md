@@ -12,6 +12,7 @@ import {
   type PopoverAnchorRect,
   type WikilinkPreviewSummary,
 } from '../utils/wikilinkPreviewHelpers';
+import { useFocusTrapAndRestore } from '../hooks/useFocusTrapAndRestore';
 
 export interface WikilinkPreviewCardState {
   target: string;
@@ -20,6 +21,7 @@ export interface WikilinkPreviewCardState {
   loading: boolean;
   error: string | null;
   summary: WikilinkPreviewSummary | null;
+  trigger?: 'hover' | 'keyboard';
 }
 
 export interface WikilinkPreviewCardProps {
@@ -28,6 +30,8 @@ export interface WikilinkPreviewCardProps {
   darkMode: boolean;
   onMouseEnter: () => void;
   onMouseLeave: () => void;
+  onFocusCapture?: React.FocusEventHandler<HTMLDivElement>;
+  onBlurCapture?: React.FocusEventHandler<HTMLDivElement>;
   onOpenDoc: (target: string, resolvedPath: string) => void;
   onOpenInSplit: (target: string, resolvedPath: string) => void;
   onCreateDoc: (target: string) => void;
@@ -43,13 +47,25 @@ export const WikilinkPreviewCard = React.memo(function WikilinkPreviewCard({
   darkMode,
   onMouseEnter,
   onMouseLeave,
+  onFocusCapture,
+  onBlurCapture,
   onOpenDoc,
   onOpenInSplit,
   onCreateDoc,
 }: WikilinkPreviewCardProps) {
   const { uiSpring, uiPopoverTransition, reducedMotion } = useMotionConfig();
   const cardRef = useRef<HTMLDivElement | null>(null);
+  const primaryActionBtnRef = useRef<HTMLButtonElement | null>(null);
   const [measuredSize, setMeasuredSize] = useState<{ width: number; height: number } | null>(null);
+
+  useFocusTrapAndRestore({
+    open: Boolean(visible && state && state.trigger === 'keyboard'),
+    containerRef: cardRef,
+    initialFocusRef: primaryActionBtnRef,
+    overlayId: 'wikilink-preview-card',
+    trapTab: true,
+    restoreFocus: true,
+  });
 
   useLayoutEffect(() => {
     if (!visible || !state || !cardRef.current) {
@@ -137,9 +153,11 @@ export const WikilinkPreviewCard = React.memo(function WikilinkPreviewCard({
           key="wikilink-preview-card"
           role="dialog"
           aria-label="双链文档预览"
+          tabIndex={-1}
           data-testid="wikilink-preview-card"
           data-wikilink-preview-placement={position.placement}
           data-wikilink-preview-missing={isMissing ? 'true' : 'false'}
+          data-wikilink-preview-trigger={state.trigger ?? 'hover'}
           initial={{
             opacity: 0,
             x: targetX,
@@ -156,12 +174,14 @@ export const WikilinkPreviewCard = React.memo(function WikilinkPreviewCard({
           transition={cardTransition}
           onMouseEnter={onMouseEnter}
           onMouseLeave={onMouseLeave}
+          onFocusCapture={onFocusCapture}
+          onBlurCapture={onBlurCapture}
           style={{
             left: 0,
             top: 0,
             contain: 'layout paint',
           }}
-          className={`fixed ${Z_CLASS.contextMenu} w-[348px] max-w-[calc(100vw-24px)] ${FLOATING_RADIUS_CLASSES.popover} p-3.5 select-text ${getSurfaceClass(
+          className={`fixed ${Z_CLASS.contextMenu} w-[348px] max-w-[calc(100vw-24px)] ${FLOATING_RADIUS_CLASSES.popover} p-3.5 select-text outline-none ${getSurfaceClass(
             'popover',
             darkMode
           )}`}
@@ -272,13 +292,14 @@ export const WikilinkPreviewCard = React.memo(function WikilinkPreviewCard({
           <div className="mt-3.5 flex items-center justify-between gap-2">
             {isMissing ? (
               <button
+                ref={primaryActionBtnRef}
                 type="button"
                 data-testid="wikilink-preview-create-btn"
                 onClick={(e) => {
                   e.stopPropagation();
                   onCreateDoc(state.target);
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-medium bg-[var(--accent-primary)] text-[var(--accent-on-primary)] hover:opacity-90 transition-opacity cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-medium bg-[var(--accent-primary)] text-[var(--accent-on-primary)] hover:opacity-90 transition-opacity cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/70 focus-visible:ring-offset-1 focus-visible:ring-offset-transparent"
               >
                 <FilePlus2 className="w-3.5 h-3.5" />
                 <span>创建并打开</span>
@@ -286,6 +307,7 @@ export const WikilinkPreviewCard = React.memo(function WikilinkPreviewCard({
             ) : (
               <div className="flex items-center gap-1.5 flex-wrap">
                 <button
+                  ref={primaryActionBtnRef}
                   type="button"
                   data-testid="wikilink-preview-open-btn"
                   onClick={(e) => {
@@ -294,7 +316,7 @@ export const WikilinkPreviewCard = React.memo(function WikilinkPreviewCard({
                       onOpenDoc(state.target, state.resolvedPath);
                     }
                   }}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[12px] font-medium bg-[var(--accent-primary)] text-[var(--accent-on-primary)] hover:opacity-90 transition-opacity cursor-pointer"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[12px] font-medium bg-[var(--accent-primary)] text-[var(--accent-on-primary)] hover:opacity-90 transition-opacity cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/70 focus-visible:ring-offset-1 focus-visible:ring-offset-transparent"
                 >
                   <ArrowUpRight className="w-3.5 h-3.5" />
                   <span>打开文档</span>
@@ -308,7 +330,7 @@ export const WikilinkPreviewCard = React.memo(function WikilinkPreviewCard({
                       onOpenInSplit(state.target, state.resolvedPath);
                     }
                   }}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[12px] font-medium bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] text-[var(--text-primary)] transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[12px] font-medium bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] text-[var(--text-primary)] transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/70 focus-visible:ring-offset-1 focus-visible:ring-offset-transparent"
                 >
                   <Columns2 className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
                   <span>双栏对照打开</span>

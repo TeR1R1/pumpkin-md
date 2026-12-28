@@ -53,6 +53,8 @@ export interface LiveSemanticHighlightDeps {
     | 'activePalette'
   > & {
     expLongSentenceHint?: boolean;
+    outlineFocused?: EditorStateAndPrefs['outlineFocused'];
+    activeContextToolbar?: EditorStateAndPrefs['activeContextToolbar'];
   };
 }
 
@@ -72,6 +74,8 @@ export function useLiveSemanticHighlight({ editorState }: LiveSemanticHighlightD
     zenWidth,
     outlinePinned,
     outlineHovered,
+    outlineFocused,
+    activeContextToolbar,
     darkMode,
     tableVisualStyle,
     codeBlockStyle,
@@ -268,9 +272,9 @@ export function useLiveSemanticHighlight({ editorState }: LiveSemanticHighlightD
     exactCodeLineHeightPx,
   ]);
 
-  // 活动 Markdown 表格检测（用于悬浮表头工具栏，先做 O(1) 行预检再解析表格）
+  // 活动 Markdown 表格检测（用于悬浮表头工具栏，先做 O(1) 行预检再解析表格；当焦点位于表格工具条内时保活）
   const activeTableInfo = useMemo(() => {
-    if (!editorFocused || !currentDoc || readableMdMode) {
+    if ((!editorFocused && activeContextToolbar !== 'table') || !currentDoc || readableMdMode) {
       return null;
     }
     const activeLineText = docLineIndex.lines[cursorLine - 1] || '';
@@ -284,6 +288,7 @@ export function useLiveSemanticHighlight({ editorState }: LiveSemanticHighlightD
     });
   }, [
     editorFocused,
+    activeContextToolbar,
     currentDoc,
     readableMdMode,
     cursorLine,
@@ -303,7 +308,7 @@ export function useLiveSemanticHighlight({ editorState }: LiveSemanticHighlightD
     };
   }, [zenWidth]);
 
-  const outlineExpanded = outlinePinned || outlineHovered;
+  const outlineExpanded = outlinePinned || outlineHovered || outlineFocused;
 
   return {
     hasEditorSelection,

@@ -1,4 +1,4 @@
-import React, { useRef, useState, useLayoutEffect } from 'react';
+import React, { useRef, useState, useLayoutEffect, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence, type Transition } from 'motion/react';
 import {
   CheckSquare,
@@ -16,6 +16,12 @@ import { shallowEqualProps } from '../utils/memoHelpers';
 import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
 import { SmoothResizeContainer } from './MotionPrimitives';
+import { useOverlayLayer } from '../hooks/useOverlayLayer';
+import {
+  getNavigableToolbarControls,
+  handleToolbarKeyDown,
+  syncToolbarRovingTabIndex,
+} from '../utils/editorOverlayKeyboardNav';
 
 export interface SelectionBoxRect {
   left: number;
@@ -47,6 +53,9 @@ interface SelectionToolbarProps {
   clearSelectionFormatting: () => void;
   expCleanCopy: boolean;
   copyToClipboard: (text: string, id: string, msg?: string) => Promise<void>;
+  toolbarFocused?: boolean;
+  onToolbarFocusChange?: (focused: boolean) => void;
+  onEscapeToEditor?: () => void;
 }
 
 export const SelectionToolbar = React.memo(function SelectionToolbar({
@@ -66,6 +75,9 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
   clearSelectionFormatting,
   expCleanCopy,
   copyToClipboard,
+  toolbarFocused = false,
+  onToolbarFocusChange,
+  onEscapeToEditor,
 }: SelectionToolbarProps) {
   const {
     uiSpring,
@@ -84,11 +96,91 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
 
   const isVisible =
     expSelectionBar &&
-    editorFocused &&
+    (editorFocused || toolbarFocused) &&
     selectionRange.text.trim().length > 0 &&
     selectionPopupPos !== null &&
     !contextMenu &&
     currentDoc !== null;
+
+  useEffect(() => {
+    if (!isVisible && toolbarFocused) {
+      onToolbarFocusChange?.(false);
+    }
+  }, [isVisible, toolbarFocused, onToolbarFocusChange]);
+
+  useEffect(() => {
+    if (!isVisible || !toolbarRef.current) return;
+    const controls = getNavigableToolbarControls(toolbarRef.current);
+    const activeEl =
+      typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
+    syncToolbarRovingTabIndex(
+      controls,
+      activeEl && toolbarRef.current.contains(activeEl) ? activeEl : controls[0]
+    );
+  }, [isVisible]);
+
+  useOverlayLayer({
+    id: 'selection-toolbar-focus',
+    open: Boolean(isVisible && toolbarFocused),
+    onClose: () => {
+      onToolbarFocusChange?.(false);
+      onEscapeToEditor?.();
+    },
+  });
+
+  const handleContainerFocus = useCallback(
+    (e: React.FocusEvent<HTMLDivElement>) => {
+      onToolbarFocusChange?.(true);
+      const container = toolbarRef.current;
+      if (!container) return;
+      const controls = getNavigableToolbarControls(container);
+      const target = e.target as HTMLElement | null;
+      if (target && controls.includes(target)) {
+        syncToolbarRovingTabIndex(controls, target);
+      }
+    },
+    [onToolbarFocusChange]
+  );
+
+  const handleContainerBlur = useCallback(
+    (e: React.FocusEvent<HTMLDivElement>) => {
+      const nextTarget = e.relatedTarget as HTMLElement | null;
+      if (nextTarget && e.currentTarget.contains(nextTarget)) {
+        return;
+      }
+      onToolbarFocusChange?.(false);
+      const returningToEditor = Boolean(
+        nextTarget && nextTarget.matches?.('textarea[data-editor-proxy="true"]')
+      );
+      if (!returningToEditor) {
+        setSelectionPopupPos(null);
+      }
+    },
+    [onToolbarFocusChange, setSelectionPopupPos]
+  );
+
+  const handleContainerKeyDown = useCallback((e: React.KeyboardEvent<HTMLDivElement>) => {
+    const container = toolbarRef.current;
+    if (!container) return;
+    const controls = getNavigableToolbarControls(container);
+    const activeEl =
+      typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
+    handleToolbarKeyDown(
+      {
+        key: e.key,
+        keyCode: e.keyCode,
+        isComposing: e.nativeEvent?.isComposing,
+        ctrlKey: e.ctrlKey,
+        metaKey: e.metaKey,
+        altKey: e.altKey,
+        shiftKey: e.shiftKey,
+        preventDefault: () => e.preventDefault(),
+        stopPropagation: () => e.stopPropagation(),
+      },
+      controls,
+      activeEl
+    );
+  }, []);
 
   useLayoutEffect(() => {
     if (!isVisible || !toolbarRef.current) return;
@@ -113,7 +205,7 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
 
   const pillGroupClass = 'bg-transparent';
 
-  const toolBtnClass = `h-6 px-2 rounded-lg text-[11px] font-medium flex items-center justify-center gap-1 transition-[color,background-color,transform] duration-100 cursor-pointer ${
+  const toolBtnClass = `h-6 px-2 rounded-lg text-[11px] font-medium flex items-center justify-center gap-1 transition-[color,background-color,transform] duration-100 cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent-primary)]/70 ${
     darkMode
       ? 'text-[#C4C7C5] hover:bg-white/[0.09] hover:text-[#E3E3E3] active:scale-95'
       : 'text-[#444746] hover:bg-[var(--surface-hover)] hover:text-[#1F1F1F] active:scale-95'
@@ -173,6 +265,13 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
         <motion.div
           ref={toolbarRef}
           key="deep-selection-toolbar"
+          role="toolbar"
+          aria-label="选区格式工具条"
+          data-testid="selection-toolbar"
+          data-editor-context-toolbar="selection"
+          onFocus={handleContainerFocus}
+          onBlur={handleContainerBlur}
+          onKeyDown={handleContainerKeyDown}
           initial={{
             opacity: 0,
             x: targetX,
@@ -210,6 +309,7 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
             {/* Capsule Group 1: Inline Text Styling */}
             <div className={`flex items-center gap-0.5 p-0.5 rounded-lg ${pillGroupClass}`}>
               <button
+                type="button"
                 onClick={() => wrapEditorSelection('**')}
                 title="加粗 / 取消加粗 (**文本**)"
                 className={`${toolBtnClass} font-bold`}
@@ -217,6 +317,7 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
                 B
               </button>
               <button
+                type="button"
                 onClick={() => wrapEditorSelection('*')}
                 title="斜体 (*文本*)"
                 className={`${toolBtnClass} italic font-editorial-serif`}
@@ -224,6 +325,7 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
                 I
               </button>
               <button
+                type="button"
                 onClick={() => wrapEditorSelection('~~')}
                 title="删除线 (~~文本~~)"
                 className={`${toolBtnClass} line-through`}
@@ -231,6 +333,7 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
                 S
               </button>
               <button
+                type="button"
                 onClick={() => wrapEditorSelection('==')}
                 title="重点高亮 (==文本==)"
                 className={toolBtnClass}
@@ -239,6 +342,7 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
                 <span>高亮</span>
               </button>
               <button
+                type="button"
                 onClick={() => wrapEditorSelection('`')}
                 title="行内代码 (`代码`)"
                 className={toolBtnClass}
@@ -251,6 +355,7 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
             {/* Capsule Group 2: Block Structure & Clean */}
             <div className={`flex items-center gap-0.5 p-0.5 rounded-lg ${pillGroupClass}`}>
               <button
+                type="button"
                 onClick={cycleLineHeading}
                 title="切换标题层级 (## / ### / # / 正文)"
                 className={toolBtnClass}
@@ -259,6 +364,7 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
                 <span>标题</span>
               </button>
               <button
+                type="button"
                 onClick={toggleLineTaskList}
                 title="切换待办清单 (- [ ] / - [x])"
                 className={toolBtnClass}
@@ -267,6 +373,7 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
                 <span>待办</span>
               </button>
               <button
+                type="button"
                 onClick={toggleLineQuote}
                 title="切换引用段落 (> )"
                 className={toolBtnClass}
@@ -275,6 +382,7 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
                 <span>引用</span>
               </button>
               <button
+                type="button"
                 onClick={clearSelectionFormatting}
                 title="清除选中文本的 Markdown 符号"
                 className={toolBtnClass}
@@ -299,6 +407,7 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
             {/* Right Action Capsules */}
             <div className="flex items-center gap-1">
               <button
+                type="button"
                 onClick={() => {
                   const textToCopy = expCleanCopy
                     ? stripMarkdownSyntax(selectionRange.text)
@@ -308,10 +417,12 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
                     'sel-copy',
                     expCleanCopy ? '已复制去语法纯文本' : '已复制选中文本'
                   );
+                  onToolbarFocusChange?.(false);
                   setSelectionPopupPos(null);
+                  onEscapeToEditor?.();
                 }}
                 title="复制选中内容"
-                className={`h-6 px-2.5 rounded-lg text-[11px] font-medium flex items-center gap-1 transition-[color,background-color,transform] duration-100 cursor-pointer active:scale-95 ${
+                className={`h-6 px-2.5 rounded-lg text-[11px] font-medium flex items-center gap-1 transition-[color,background-color,transform] duration-100 cursor-pointer active:scale-95 focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent-primary)]/70 ${
                   darkMode
                     ? 'bg-white/[0.06] hover:bg-white/[0.12] text-[#C4C7C5] hover:text-[#E3E3E3]'
                     : 'bg-black/[0.05] hover:bg-black/[0.09] text-[#444746] hover:text-[#1F1F1F]'
@@ -322,6 +433,7 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
               </button>
 
               <button
+                type="button"
                 onClick={() => {
                   const prompt = `针对工作区文件 "${currentDoc.path}" 的第 ${selectionRange.startLine}–${selectionRange.endLine} 行：\n\`\`\`\n${selectionRange.text}\n\`\`\`\n请直接在该文件中修改这段内容：`;
                   copyToClipboard(
@@ -329,10 +441,12 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
                     'sel-quote-edit',
                     '已复制精准行号修改指令，粘贴到左侧发送即可'
                   );
+                  onToolbarFocusChange?.(false);
                   setSelectionPopupPos(null);
+                  onEscapeToEditor?.();
                 }}
                 title="生成针对该行号范围的精准修改指令"
-                className={`h-6 px-2.5 rounded-lg text-[11px] font-medium flex items-center gap-1 transition-[color,background-color,transform] duration-100 cursor-pointer active:scale-95 ${
+                className={`h-6 px-2.5 rounded-lg text-[11px] font-medium flex items-center gap-1 transition-[color,background-color,transform] duration-100 cursor-pointer active:scale-95 focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent-primary)]/70 ${
                   darkMode
                     ? 'bg-[#FDD663]/14 hover:bg-[#FDD663]/24 text-[#FDD663]'
                     : 'bg-amber-100 hover:bg-amber-200 text-amber-800'
@@ -351,14 +465,14 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
 }, (prev, next) => {
   const prevVisible =
     prev.expSelectionBar &&
-    prev.editorFocused &&
+    (prev.editorFocused || Boolean(prev.toolbarFocused)) &&
     prev.selectionRange.text.trim().length > 0 &&
     prev.selectionPopupPos !== null &&
     !prev.contextMenu &&
     prev.currentDoc !== null;
   const nextVisible =
     next.expSelectionBar &&
-    next.editorFocused &&
+    (next.editorFocused || Boolean(next.toolbarFocused)) &&
     next.selectionRange.text.trim().length > 0 &&
     next.selectionPopupPos !== null &&
     !next.contextMenu &&

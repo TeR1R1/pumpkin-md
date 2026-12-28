@@ -12,6 +12,7 @@ import {
 import type { FootnoteDefinition, FootnotesIndex } from '../utils/frontmatterAndFootnoteHelpers';
 import type { SemanticPalette } from '../types/editor';
 import { renderRichInlineTokens } from '../utils/readableMarkdownRenderer';
+import { useFocusTrapAndRestore } from '../hooks/useFocusTrapAndRestore';
 
 export interface FootnotePreviewCardState {
   id: string;
@@ -19,6 +20,7 @@ export interface FootnotePreviewCardState {
   definition: FootnoteDefinition | null;
   anchorRect: PopoverAnchorRect;
   sourceMode: 'readable' | 'editor';
+  trigger?: 'hover' | 'keyboard';
 }
 
 export interface FootnotePreviewCardProps {
@@ -32,6 +34,8 @@ export interface FootnotePreviewCardProps {
   onWikilinkClick?: (target: string) => void;
   onMouseEnter: () => void;
   onMouseLeave: () => void;
+  onFocusCapture?: React.FocusEventHandler<HTMLDivElement>;
+  onBlurCapture?: React.FocusEventHandler<HTMLDivElement>;
   onJumpToDefinition: (id: string) => void;
 }
 
@@ -50,15 +54,27 @@ export const FootnotePreviewCard = React.memo(function FootnotePreviewCard({
   onWikilinkClick,
   onMouseEnter,
   onMouseLeave,
+  onFocusCapture,
+  onBlurCapture,
   onJumpToDefinition,
 }: FootnotePreviewCardProps) {
   const { uiSpring, uiPopoverTransition, reducedMotion } = useMotionConfig();
   const cardRef = useRef<HTMLDivElement | null>(null);
+  const jumpBtnRef = useRef<HTMLButtonElement | null>(null);
   const lastDefinitionLineRef = useRef<number>(1);
   if (state?.definition) {
     lastDefinitionLineRef.current = state.definition.startLineIdx + 1;
   }
   const [measuredSize, setMeasuredSize] = useState<{ width: number; height: number } | null>(null);
+
+  useFocusTrapAndRestore({
+    open: Boolean(state && state.trigger === 'keyboard'),
+    containerRef: cardRef,
+    initialFocusRef: state?.definition ? jumpBtnRef : undefined,
+    overlayId: 'footnote-preview-card',
+    trapTab: true,
+    restoreFocus: true,
+  });
 
   useLayoutEffect(() => {
     if (!state || !cardRef.current) {
@@ -134,9 +150,11 @@ export const FootnotePreviewCard = React.memo(function FootnotePreviewCard({
           key="footnote-preview-card"
           role="dialog"
           aria-label="脚注预览"
+          tabIndex={-1}
           data-testid="footnote-preview-card"
           data-footnote-preview-placement={position.placement}
           data-footnote-preview-missing={isMissing ? 'true' : 'false'}
+          data-footnote-preview-trigger={state.trigger ?? 'hover'}
           initial={{
             opacity: 0,
             x: targetX,
@@ -153,12 +171,14 @@ export const FootnotePreviewCard = React.memo(function FootnotePreviewCard({
           transition={cardTransition}
           onMouseEnter={onMouseEnter}
           onMouseLeave={onMouseLeave}
+          onFocusCapture={onFocusCapture}
+          onBlurCapture={onBlurCapture}
           style={{
             left: 0,
             top: 0,
             contain: 'layout paint',
           }}
-          className={`fixed ${Z_CLASS.contextMenu} w-[340px] max-w-[calc(100vw-24px)] ${FLOATING_RADIUS_CLASSES.popover} p-3.5 select-text ${getSurfaceClass(
+          className={`fixed ${Z_CLASS.contextMenu} w-[340px] max-w-[calc(100vw-24px)] ${FLOATING_RADIUS_CLASSES.popover} p-3.5 select-text outline-none ${getSurfaceClass(
             'popover',
             darkMode
           )}`}
@@ -232,13 +252,14 @@ export const FootnotePreviewCard = React.memo(function FootnotePreviewCard({
             <SmoothCollapse open={Boolean(state.definition)}>
               <div className="mt-3 flex items-center justify-between gap-2">
                 <button
+                  ref={jumpBtnRef}
                   type="button"
                   data-testid="footnote-preview-jump-btn"
                   onClick={(e) => {
                     e.stopPropagation();
                     onJumpToDefinition(state.id);
                   }}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[12px] font-medium bg-[var(--accent-primary-soft)] hover:bg-[var(--accent-primary-soft-hover)] text-[var(--accent-primary)] transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[12px] font-medium bg-[var(--accent-primary-soft)] hover:bg-[var(--accent-primary-soft-hover)] text-[var(--accent-primary)] transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/70 focus-visible:ring-offset-1 focus-visible:ring-offset-transparent"
                 >
                   <ArrowDownRight className="w-3.5 h-3.5" />
                   <span>

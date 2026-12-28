@@ -1,0 +1,528 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import {
+  computeNextSplitWidthPct,
+  computeNextToolbarIndex,
+  computeOutlineHeadingKeyAction,
+  findPreviewTargetAtCursor,
+  getSlashOptionId,
+  getWikilinkOptionId,
+  handleToolbarKeyDown,
+  isToolbarControlEnabled,
+  syncToolbarRovingTabIndex,
+  type OutlineHeadingEntryLike,
+  type ToolbarControlElementLike,
+} from '../src/utils/editorOverlayKeyboardNav';
+import {
+  dispatchGlobalKeyDown,
+  type GlobalKeyDownEventLike,
+  type GlobalShortcutsContext,
+} from '../src/hooks/useGlobalShortcuts';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(__dirname, '..');
+
+function readSrc(relPath: string): string {
+  return fs.readFileSync(path.join(repoRoot, relPath), 'utf8');
+}
+
+interface FakeButton extends ToolbarControlElementLike {
+  disabled: boolean;
+  tabIndex: number;
+  ariaDisabled: string | null;
+  focused: boolean;
+  scrolled: boolean;
+}
+
+function createFakeButton(disabled = false, ariaDisabled: string | null = null): FakeButton {
+  const btn: FakeButton = {
+    disabled,
+    tabIndex: -1,
+    ariaDisabled,
+    focused: false,
+    scrolled: false,
+    getAttribute(name: string) {
+      if (name === 'aria-disabled') return btn.ariaDisabled;
+      if (name === 'disabled') return btn.disabled ? '' : null;
+      return null;
+    },
+    focus() {
+      btn.focused = true;
+    },
+    scrollIntoView() {
+      btn.scrolled = true;
+    },
+  };
+  return btn;
+}
+
+function createBaseGlobalCtx(
+  overrides: Partial<GlobalShortcutsContext> = {}
+): GlobalShortcutsContext {
+  return {
+    isComposingRef: { current: false },
+    lightboxImage: null,
+    setLightboxImage: () => {},
+    shortcutsOpen: false,
+    setShortcutsOpen: () => {},
+    activeTagFilter: null,
+    setActiveTagFilter: () => {},
+    explorerPopoverOpen: false,
+    setExplorerPopoverOpen: () => {},
+    creatingItem: null,
+    renamingItem: null,
+    controlCenterOpen: false,
+    setControlCenterOpen: () => {},
+    focusMode: false,
+    findOpen: false,
+    commandPaletteOpen: false,
+    setCommandPaletteOpen: () => {},
+    commandPaletteMode: 'files',
+    setCommandPaletteMode: () => {},
+    activeTabPath: '/notes/demo.md',
+    tabsRef: { current: [] },
+    readableMdMode: false,
+    setReadableMdMode: () => {},
+    setExpSplitView: () => {},
+    settingsMaximized: false,
+    setSettingsMaximized: () => {},
+    toggleFocusMode: () => {},
+    saveFileToDisk: async () => true,
+    showToast: () => {},
+    ...overrides,
+  };
+}
+
+function createKeyEvent(
+  overrides: Partial<GlobalKeyDownEventLike> = {}
+): GlobalKeyDownEventLike & { defaultPrevented: boolean } {
+  const ev = {
+    key: '',
+    code: '',
+    keyCode: 0,
+    isComposing: false,
+    ctrlKey: false,
+    metaKey: false,
+    shiftKey: false,
+    altKey: false,
+    defaultPrevented: false,
+    preventDefault() {
+      ev.defaultPrevented = true;
+    },
+    ...overrides,
+  };
+  return ev;
+}
+
+describe('editorOverlayKeyboardNav: toolbar roving tabindex & keyboard navigation', () => {
+  it('identifies enabled controls and skips disabled / aria-disabled buttons', () => {
+    const enabled = createFakeButton(false, null);
+    const disabled = createFakeButton(true, null);
+    const ariaDisabled = createFakeButton(false, 'true');
+
+    assert.equal(isToolbarControlEnabled(enabled), true);
+    assert.equal(isToolbarControlEnabled(disabled), false);
+    assert.equal(isToolbarControlEnabled(ariaDisabled), false);
+  });
+
+  it('computes next roving index with wrap-around, Home, and End', () => {
+    assert.equal(computeNextToolbarIndex(0, 4, 'ArrowRight'), 1);
+    assert.equal(computeNextToolbarIndex(3, 4, 'ArrowRight'), 0);
+    assert.equal(computeNextToolbarIndex(0, 4, 'ArrowLeft'), 3);
+    assert.equal(computeNextToolbarIndex(2, 4, 'Home'), 0);
+    assert.equal(computeNextToolbarIndex(1, 4, 'End'), 3);
+    assert.equal(computeNextToolbarIndex(1, 4, 'Enter'), -1);
+    assert.equal(computeNextToolbarIndex(0, 0, 'ArrowRight'), -1);
+  });
+
+  it('syncs roving tabindex to a single enabled tab stop', () => {
+    const b0 = createFakeButton(false);
+    const b1 = createFakeButton(false);
+    const b2 = createFakeButton(false);
+    const controls = [b0, b1, b2];
+
+    const active = syncToolbarRovingTabIndex(controls, null);
+    assert.equal(active, b0);
+    assert.equal(b0.tabIndex, 0);
+    assert.equal(b1.tabIndex, -1);
+    assert.equal(b2.tabIndex, -1);
+
+    const active2 = syncToolbarRovingTabIndex(controls, b2);
+    assert.equal(active2, b2);
+    assert.equal(b0.tabIndex, -1);
+    assert.equal(b2.tabIndex, 0);
+  });
+
+  it('handles ArrowLeft/ArrowRight/Home/End on enabled toolbar controls and ignores IME/modifiers', () => {
+    const b0 = createFakeButton(false);
+    const b1 = createFakeButton(false);
+    const b2 = createFakeButton(false);
+    const controls = [b0, b1, b2];
+
+    let prevented = false;
+    let stopped = false;
+    const handledRight = handleToolbarKeyDown(
+      {
+        key: 'ArrowRight',
+        preventDefault: () => {
+          prevented = true;
+        },
+        stopPropagation: () => {
+          stopped = true;
+        },
+      },
+      controls,
+      b0
+    );
+    assert.equal(handledRight, true);
+    assert.equal(prevented, true);
+    assert.equal(stopped, true);
+    assert.equal(b1.focused, true);
+    assert.equal(b1.scrolled, true);
+    assert.equal(b1.tabIndex, 0);
+    assert.equal(b0.tabIndex, -1);
+
+    prevented = false;
+    const handledEnd = handleToolbarKeyDown(
+      {
+        key: 'End',
+        preventDefault: () => {
+          prevented = true;
+        },
+        stopPropagation: () => {},
+      },
+      controls,
+      b1
+    );
+    assert.equal(handledEnd, true);
+    assert.equal(prevented, true);
+    assert.equal(b2.focused, true);
+    assert.equal(b2.tabIndex, 0);
+
+    // Ignores IME composing and modifier combos
+    assert.equal(
+      handleToolbarKeyDown(
+        {
+          key: 'ArrowLeft',
+          isComposing: true,
+          preventDefault: () => {},
+          stopPropagation: () => {},
+        },
+        controls,
+        b2
+      ),
+      false
+    );
+    assert.equal(
+      handleToolbarKeyDown(
+        {
+          key: 'ArrowLeft',
+          altKey: true,
+          preventDefault: () => {},
+          stopPropagation: () => {},
+        },
+        controls,
+        b2
+      ),
+      false
+    );
+  });
+});
+
+describe('editorOverlayKeyboardNav: outline heading keyboard navigation', () => {
+  const headings: OutlineHeadingEntryLike[] = [
+    { lineIdx: 0, level: 1 },
+    { lineIdx: 3, level: 2 },
+    { lineIdx: 6, level: 3 },
+    { lineIdx: 10, level: 1 },
+  ];
+  const collapsibleSet = new Set([0, 3]);
+  const collapsedSet = new Set([3]);
+
+  it('supports ArrowUp/ArrowDown/Home/End without interfering with Alt+Arrow reorder', () => {
+    assert.deepEqual(
+      computeOutlineHeadingKeyAction('ArrowDown', false, 0, headings, collapsedSet, collapsibleSet),
+      { type: 'focus', index: 1 }
+    );
+    assert.equal(
+      computeOutlineHeadingKeyAction('ArrowUp', false, 0, headings, collapsedSet, collapsibleSet),
+      null
+    );
+    assert.deepEqual(
+      computeOutlineHeadingKeyAction('ArrowUp', false, 2, headings, collapsedSet, collapsibleSet),
+      { type: 'focus', index: 1 }
+    );
+    assert.deepEqual(
+      computeOutlineHeadingKeyAction('Home', false, 2, headings, collapsedSet, collapsibleSet),
+      { type: 'focus', index: 0 }
+    );
+    assert.deepEqual(
+      computeOutlineHeadingKeyAction('End', false, 0, headings, collapsedSet, collapsibleSet),
+      { type: 'focus', index: 3 }
+    );
+    // Alt+ArrowUp/Down must remain untouched for section reorder
+    assert.equal(
+      computeOutlineHeadingKeyAction('ArrowUp', true, 1, headings, collapsedSet, collapsibleSet),
+      null
+    );
+  });
+
+  it('supports ArrowLeft/ArrowRight collapse, expand, parent, and child traversal', () => {
+    // Expanded parent (line 0) -> ArrowLeft collapses it
+    assert.deepEqual(
+      computeOutlineHeadingKeyAction('ArrowLeft', false, 0, headings, collapsedSet, collapsibleSet),
+      { type: 'toggle-collapse', lineIdx: 0 }
+    );
+    // Leaf child heading (index 2, level 3) -> ArrowLeft jumps to parent heading (index 1, level 2)
+    assert.deepEqual(
+      computeOutlineHeadingKeyAction('ArrowLeft', false, 2, headings, collapsedSet, collapsibleSet),
+      { type: 'focus', index: 1 }
+    );
+    // Collapsed parent (index 1, line 3) -> ArrowRight expands it
+    assert.deepEqual(
+      computeOutlineHeadingKeyAction('ArrowRight', false, 1, headings, collapsedSet, collapsibleSet),
+      { type: 'toggle-collapse', lineIdx: 3 }
+    );
+    // Expanded parent (index 0, level 1) -> ArrowRight focuses first child (index 1, level 2)
+    assert.deepEqual(
+      computeOutlineHeadingKeyAction('ArrowRight', false, 0, headings, collapsedSet, collapsibleSet),
+      { type: 'focus', index: 1 }
+    );
+  });
+});
+
+describe('editorOverlayKeyboardNav: split handle width calculation', () => {
+  it('adjusts width by 2% on ArrowLeft/Right, 5% with Shift, and clamps to [25, 65]', () => {
+    // ArrowLeft widens the right split pane
+    assert.equal(computeNextSplitWidthPct(45, 'ArrowLeft', false), 47);
+    assert.equal(computeNextSplitWidthPct(45, 'ArrowRight', false), 43);
+    assert.equal(computeNextSplitWidthPct(45, 'ArrowLeft', true), 50);
+    assert.equal(computeNextSplitWidthPct(45, 'ArrowRight', true), 40);
+    assert.equal(computeNextSplitWidthPct(45, 'Home', false), 25);
+    assert.equal(computeNextSplitWidthPct(45, 'End', false), 65);
+    assert.equal(computeNextSplitWidthPct(64, 'ArrowLeft', true), 65);
+    assert.equal(computeNextSplitWidthPct(26, 'ArrowRight', true), 25);
+    assert.equal(computeNextSplitWidthPct(45, 'Enter', false), null);
+  });
+});
+
+describe('editorOverlayKeyboardNav: cursor preview target parser', () => {
+  it('parses wikilinks, embeds, aliases, and footnote references at cursor column', () => {
+    const line = 'See [[Design System#Tokens|DS]] and ![[Architecture]] with note[^fn-1].';
+    // Inside [[Design System#Tokens|DS]]
+    assert.deepEqual(findPreviewTargetAtCursor(line, 10), {
+      kind: 'wikilink',
+      target: 'Design System#Tokens',
+      startCol: 4,
+      endCol: 31,
+      isEmbed: false,
+    });
+    // Inside ![[Architecture]]
+    assert.deepEqual(findPreviewTargetAtCursor(line, 40), {
+      kind: 'wikilink',
+      target: 'Architecture',
+      startCol: 36,
+      endCol: 53,
+      isEmbed: true,
+    });
+    // Inside [^fn-1]
+    assert.deepEqual(findPreviewTargetAtCursor(line, 66), {
+      kind: 'footnote',
+      id: 'fn-1',
+      startCol: 63,
+      endCol: 70,
+    });
+    // Outside any token
+    assert.equal(findPreviewTargetAtCursor(line, 1), null);
+  });
+
+  it('does not treat footnote definition prefix as a footnote reference', () => {
+    const defLine = '[^fn-1]: Footnote body referencing [[Guide]].';
+    assert.equal(findPreviewTargetAtCursor(defLine, 3), null);
+    assert.deepEqual(findPreviewTargetAtCursor(defLine, 38), {
+      kind: 'wikilink',
+      target: 'Guide',
+      startCol: 35,
+      endCol: 44,
+      isEmbed: false,
+    });
+  });
+
+  it('generates deterministic listbox option IDs', () => {
+    assert.equal(getSlashOptionId('heading-2'), 'slash-command-option-heading-2');
+    assert.equal(getWikilinkOptionId(3), 'wikilink-suggest-option-3');
+  });
+});
+
+describe('useGlobalShortcuts: Alt+F10 and Alt+I overlay shortcuts', () => {
+  it('invokes focusActiveContextToolbar on Alt+F10 and prevents default only when focused', () => {
+    let called = 0;
+    const ctx = createBaseGlobalCtx({
+      focusActiveContextToolbar: () => {
+        called += 1;
+        return true;
+      },
+    });
+    const ev = createKeyEvent({ key: 'F10', altKey: true });
+    assert.equal(dispatchGlobalKeyDown(ev, ctx), true);
+    assert.equal(ev.defaultPrevented, true);
+    assert.equal(called, 1);
+
+    // When no toolbar is active, returns false and does not prevent default
+    const inactiveCtx = createBaseGlobalCtx({
+      focusActiveContextToolbar: () => false,
+    });
+    const ev2 = createKeyEvent({ key: 'F10', altKey: true });
+    assert.equal(dispatchGlobalKeyDown(ev2, inactiveCtx), false);
+    assert.equal(ev2.defaultPrevented, false);
+  });
+
+  it('invokes openCursorPreviewCard on Alt+I (including macOS KeyI code fallback)', () => {
+    let calls = 0;
+    const ctx = createBaseGlobalCtx({
+      openCursorPreviewCardRef: {
+        current: () => {
+          calls += 1;
+          return true;
+        },
+      },
+    });
+
+    const ev1 = createKeyEvent({ key: 'i', code: 'KeyI', altKey: true });
+    assert.equal(dispatchGlobalKeyDown(ev1, ctx), true);
+    assert.equal(ev1.defaultPrevented, true);
+
+    const evMacDead = createKeyEvent({ key: 'Dead', code: 'KeyI', altKey: true });
+    assert.equal(dispatchGlobalKeyDown(evMacDead, ctx), true);
+    assert.equal(evMacDead.defaultPrevented, true);
+    assert.equal(calls, 2);
+  });
+
+  it('ignores Alt+F10 and Alt+I during IME composition or maximized settings', () => {
+    let called = 0;
+    const ctx = createBaseGlobalCtx({
+      focusActiveContextToolbar: () => {
+        called += 1;
+        return true;
+      },
+      openCursorPreviewCard: () => {
+        called += 1;
+        return true;
+      },
+    });
+
+    const imeEv = createKeyEvent({ key: 'F10', altKey: true, isComposing: true });
+    assert.equal(dispatchGlobalKeyDown(imeEv, ctx), false);
+
+    const imeRefCtx = createBaseGlobalCtx({
+      isComposingRef: { current: true },
+      openCursorPreviewCard: () => {
+        called += 1;
+        return true;
+      },
+    });
+    assert.equal(
+      dispatchGlobalKeyDown(createKeyEvent({ key: 'i', altKey: true }), imeRefCtx),
+      false
+    );
+
+    const settingsCtx = createBaseGlobalCtx({
+      settingsMaximized: true,
+      focusActiveContextToolbar: () => {
+        called += 1;
+        return true;
+      },
+      openCursorPreviewCard: () => {
+        called += 1;
+        return true;
+      },
+    });
+    assert.equal(
+      dispatchGlobalKeyDown(createKeyEvent({ key: 'F10', altKey: true }), settingsCtx),
+      false
+    );
+    assert.equal(
+      dispatchGlobalKeyDown(createKeyEvent({ key: 'i', altKey: true }), settingsCtx),
+      false
+    );
+    assert.equal(called, 0);
+  });
+});
+
+describe('Source contracts: ARIA semantics, overlay stack, and animation preservation', () => {
+  it('preserves motion primitives and wires role="toolbar" + useOverlayLayer on context toolbars', () => {
+    for (const file of [
+      'src/components/SelectionToolbar.tsx',
+      'src/components/TableFloatingToolbar.tsx',
+      'src/components/SlashAndLineHelperPopovers.tsx',
+    ]) {
+      const src = readSrc(file);
+      assert.match(src, /role="toolbar"/, `${file} must declare role="toolbar"`);
+      assert.match(src, /data-editor-context-toolbar=/, `${file} must tag context toolbar`);
+      assert.match(src, /useOverlayLayer\(/, `${file} must register with useOverlayLayer`);
+      assert.match(src, /AnimatePresence/, `${file} must preserve AnimatePresence`);
+      assert.match(src, /motion\.div/, `${file} must preserve motion.div`);
+      assert.match(src, /focus-visible:/, `${file} must include focus-visible styling`);
+    }
+  });
+
+  it('wires listbox semantics and scrollIntoView on completion menus and editor proxy textarea', () => {
+    const popovers = readSrc('src/components/SlashAndLineHelperPopovers.tsx');
+    assert.match(popovers, /id="slash-command-listbox"/);
+    assert.match(popovers, /id="wikilink-suggest-listbox"/);
+    assert.match(popovers, /role="listbox"/);
+    assert.match(popovers, /role="option"/);
+    assert.match(popovers, /aria-selected=/);
+    assert.match(popovers, /scrollIntoView\?\.\(\{\s*block:\s*'nearest'\s*\}\)/);
+
+    const canvas = readSrc('src/components/DualLayerCanvas.tsx');
+    assert.match(canvas, /aria-activedescendant=/);
+    assert.match(canvas, /aria-controls=/);
+    assert.match(canvas, /aria-expanded=/);
+    assert.match(canvas, /aria-haspopup=/);
+  });
+
+  it('wires outline keyboard focus expansion, native rail buttons, and split handle keyboard resize', () => {
+    const outline = readSrc('src/components/OutlineAndStatusBar.tsx');
+    assert.match(outline, /id:\s*'outline-rail-focus'/);
+    assert.match(outline, /'activeOutlineRailTick'/);
+    assert.match(outline, /aria-expanded=\{isCollapsible \? !isCollapsed : undefined\}/);
+    assert.match(outline, /aria-label=\{`跳转到「/);
+
+    const split = readSrc('src/components/SplitReferenceSidebar.tsx');
+    assert.match(split, /data-testid="split-resize-handle"/);
+    assert.match(split, /tabIndex=\{0\}/);
+    assert.match(split, /aria-valuenow=/);
+    assert.match(split, /aria-valuemin=\{25\}/);
+    assert.match(split, /aria-valuemax=\{65\}/);
+    assert.match(split, /computeNextSplitWidthPct/);
+  });
+
+  it('routes preview card Escape through useOverlayLayer and traps focus on keyboard trigger', () => {
+    const wikiHook = readSrc('src/hooks/useWikilinkHoverPreview.ts');
+    assert.match(wikiHook, /useOverlayLayer\(/);
+    assert.match(wikiHook, /id:\s*'wikilink-preview-card'/);
+    assert.doesNotMatch(wikiHook, /window\.addEventListener\('keydown'/);
+
+    const fnHook = readSrc('src/hooks/useFootnotePreviewAndJump.ts');
+    assert.match(fnHook, /useOverlayLayer\(/);
+    assert.match(fnHook, /id:\s*'footnote-preview-card'/);
+    assert.doesNotMatch(fnHook, /window\.addEventListener\('keydown'/);
+
+    const wikiCard = readSrc('src/components/WikilinkPreviewCard.tsx');
+    assert.match(wikiCard, /useFocusTrapAndRestore\(/);
+    assert.match(wikiCard, /onFocusCapture/);
+
+    const fnCard = readSrc('src/components/FootnotePreviewCard.tsx');
+    assert.match(fnCard, /useFocusTrapAndRestore\(/);
+    assert.match(fnCard, /onFocusCapture/);
+
+    const shortcuts = readSrc('src/components/ShortcutsModal.tsx');
+    assert.match(shortcuts, /Alt \+ F10/);
+    assert.match(shortcuts, /Alt \+ I/);
+  });
+});

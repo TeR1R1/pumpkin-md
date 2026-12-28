@@ -109,6 +109,10 @@ export function applyOverlayMutualExclusion(
 
 export function useUiOverlayState() {
   const [outlineHovered, setOutlineHovered] = useState<boolean>(false);
+  const [outlineFocused, setOutlineFocused] = useState<boolean>(false);
+  const [activeContextToolbar, setActiveContextToolbar] = useState<
+    'table' | 'selection' | 'line-helper' | null
+  >(null);
   const [focusMode, setFocusMode] = useState<boolean>(false);
   const [focusTopBarRevealed, setFocusTopBarRevealed] = useState<boolean>(false);
   const [activeTagFilter, setActiveTagFilterRaw] = useState<string | null>(null);
@@ -291,6 +295,10 @@ export function useUiOverlayState() {
   return {
     outlineHovered,
     setOutlineHovered,
+    outlineFocused,
+    setOutlineFocused,
+    activeContextToolbar,
+    setActiveContextToolbar,
     focusMode,
     setFocusMode,
     focusTopBarRevealed,

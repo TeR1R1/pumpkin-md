@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence, type Transition } from 'motion/react';
 import {
   AlignLeft,
@@ -25,6 +25,12 @@ import {
   type TableToolbarAnchor,
   type TableToolbarSize,
 } from '../utils/tableToolbarPosition';
+import { useOverlayLayer } from '../hooks/useOverlayLayer';
+import {
+  getNavigableToolbarControls,
+  handleToolbarKeyDown,
+  syncToolbarRovingTabIndex,
+} from '../utils/editorOverlayKeyboardNav';
 
 interface TableFloatingToolbarProps {
   visible: boolean;
@@ -45,6 +51,9 @@ interface TableFloatingToolbarProps {
   onMoveColLeft: () => void;
   onMoveColRight: () => void;
   onDuplicateRow: () => void;
+  toolbarFocused?: boolean;
+  onToolbarFocusChange?: (focused: boolean) => void;
+  onEscapeToEditor?: () => void;
 }
 
 const ALIGN_OPTIONS: {
@@ -88,6 +97,9 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
   onMoveColLeft,
   onMoveColRight,
   onDuplicateRow,
+  toolbarFocused = false,
+  onToolbarFocusChange,
+  onEscapeToEditor,
 }: TableFloatingToolbarProps) {
   const {
     uiSpring,
@@ -106,6 +118,82 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
   }));
 
   const isShown = Boolean(visible && anchorPos && tableInfo);
+
+  useEffect(() => {
+    if (!isShown && toolbarFocused) {
+      onToolbarFocusChange?.(false);
+    }
+  }, [isShown, toolbarFocused, onToolbarFocusChange]);
+
+  useEffect(() => {
+    if (!isShown || !toolbarRef.current) return;
+    const controls = getNavigableToolbarControls(toolbarRef.current);
+    const activeEl =
+      typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
+    syncToolbarRovingTabIndex(
+      controls,
+      activeEl && toolbarRef.current.contains(activeEl) && controls.includes(activeEl)
+        ? activeEl
+        : controls[0]
+    );
+  }, [isShown, tableInfo?.activeColIdx, tableInfo?.colCount, tableInfo?.focusLineIdx]);
+
+  useOverlayLayer({
+    id: 'table-toolbar-focus',
+    open: Boolean(isShown && toolbarFocused),
+    onClose: () => {
+      onToolbarFocusChange?.(false);
+      onEscapeToEditor?.();
+    },
+  });
+
+  const handleContainerFocus = useCallback(
+    (e: React.FocusEvent<HTMLDivElement>) => {
+      onToolbarFocusChange?.(true);
+      const container = toolbarRef.current;
+      if (!container) return;
+      const controls = getNavigableToolbarControls(container);
+      const target = e.target as HTMLElement | null;
+      if (target && controls.includes(target)) {
+        syncToolbarRovingTabIndex(controls, target);
+      }
+    },
+    [onToolbarFocusChange]
+  );
+
+  const handleContainerBlur = useCallback(
+    (e: React.FocusEvent<HTMLDivElement>) => {
+      const nextTarget = e.relatedTarget as Node | null;
+      if (nextTarget && e.currentTarget.contains(nextTarget)) {
+        return;
+      }
+      onToolbarFocusChange?.(false);
+    },
+    [onToolbarFocusChange]
+  );
+
+  const handleContainerKeyDown = useCallback((e: React.KeyboardEvent<HTMLDivElement>) => {
+    const container = toolbarRef.current;
+    if (!container) return;
+    const controls = getNavigableToolbarControls(container);
+    const activeEl =
+      typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
+    handleToolbarKeyDown(
+      {
+        key: e.key,
+        keyCode: e.keyCode,
+        isComposing: e.nativeEvent?.isComposing,
+        ctrlKey: e.ctrlKey,
+        metaKey: e.metaKey,
+        altKey: e.altKey,
+        shiftKey: e.shiftKey,
+        preventDefault: () => e.preventDefault(),
+        stopPropagation: () => e.stopPropagation(),
+      },
+      controls,
+      activeEl
+    );
+  }, []);
 
   useLayoutEffect(() => {
     if (!isShown || !toolbarRef.current) return;
@@ -152,7 +240,7 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
   const groupLabelClass = 'text-[11px] font-medium text-[var(--text-muted)] shrink-0 select-none';
 
   const getCapsuleClass = (active = false, danger = false, usesLayoutPill = false) =>
-    `relative h-7 px-2.5 ${UI_RADIUS_CLASSES.control} text-[11px] font-medium flex items-center justify-center gap-1 shrink-0 whitespace-nowrap transition-[color,background-color,transform] duration-100 cursor-pointer select-none ${
+    `relative h-7 px-2.5 ${UI_RADIUS_CLASSES.control} text-[11px] font-medium flex items-center justify-center gap-1 shrink-0 whitespace-nowrap transition-[color,background-color,transform] duration-100 cursor-pointer select-none focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent-primary)]/70 ${
       active
         ? usesLayoutPill
           ? 'text-[var(--accent-on-primary)]'
@@ -166,7 +254,7 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
         : 'text-[#444746] hover:bg-[var(--surface-hover)] hover:text-[#1F1F1F] active:scale-95'
     }`;
 
-  const iconOnlyCapsuleClass = `relative h-7 w-7 ${UI_RADIUS_CLASSES.control} text-[11px] font-medium flex items-center justify-center shrink-0 transition-[color,background-color,transform] duration-100 cursor-pointer select-none disabled:opacity-35 disabled:pointer-events-none ${
+  const iconOnlyCapsuleClass = `relative h-7 w-7 ${UI_RADIUS_CLASSES.control} text-[11px] font-medium flex items-center justify-center shrink-0 transition-[color,background-color,transform] duration-100 cursor-pointer select-none disabled:opacity-35 disabled:pointer-events-none focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent-primary)]/70 ${
     darkMode
       ? 'text-[#C4C7C5] hover:bg-white/[0.08] hover:text-[#E3E3E3] active:scale-95'
       : 'text-[#444746] hover:bg-[var(--surface-hover)] hover:text-[#1F1F1F] active:scale-95'
@@ -220,8 +308,14 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
         <motion.div
           ref={toolbarRef}
           key="table-floating-toolbar"
+          role="toolbar"
+          aria-label="表格编辑工具条"
           data-testid="table-floating-toolbar"
+          data-editor-context-toolbar="table"
           data-placement={placement}
+          onFocus={handleContainerFocus}
+          onBlur={handleContainerBlur}
+          onKeyDown={handleContainerKeyDown}
           initial={{
             opacity: 0,
             scale: reducedMotion ? 1 : 0.94,
@@ -328,7 +422,7 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
               type="button"
               onClick={onFormatTable}
               title="一键规范化当前表格竖线与空格"
-              className={`ml-auto h-7 px-2.5 ${UI_RADIUS_CLASSES.control} text-[11px] font-medium flex items-center justify-center gap-1 shrink-0 whitespace-nowrap transition-[color,background-color,transform] duration-100 cursor-pointer select-none bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft-hover)] active:scale-95`}
+              className={`ml-auto h-7 px-2.5 ${UI_RADIUS_CLASSES.control} text-[11px] font-medium flex items-center justify-center gap-1 shrink-0 whitespace-nowrap transition-[color,background-color,transform] duration-100 cursor-pointer select-none bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft-hover)] active:scale-95 focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent-primary)]/70`}
             >
               <Wand2 className="w-3 h-3 shrink-0" />
               <span>规范化</span>

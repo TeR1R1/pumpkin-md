@@ -32,6 +32,8 @@ import {
   runWrapMorphAnimation,
 } from '../utils/typewriterMotionHelpers';
 import { resolveLineMeasureTargets } from '../utils/caretDomMeasure';
+import { caretVisualStore } from '../stores/caretVisualStore';
+import { findPreviewTargetAtCursor } from '../utils/editorOverlayKeyboardNav';
 import type {
   EditorViewSlice,
   DocLoadingSlice,
@@ -596,6 +598,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
   const {
     editorFocused,
     setEditorFocused,
+    setActiveContextToolbar,
     readableMdMode,
     setReadableMdMode,
     fontSize,
@@ -699,6 +702,9 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     openFile,
     showToast,
     settingsMaximized,
+    activeCompletionListboxId,
+    activeCompletionDescendantId,
+    openCursorPreviewCardRef,
   } = slice;
 
   const { reducedMotion } = useMotionConfig();
@@ -1742,10 +1748,13 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
   const {
     wikilinkPreviewState,
     dismissWikilinkPreview,
+    openWikilinkPreviewAtRect,
     handleWikilinkDelegatedMouseOver,
     handleWikilinkDelegatedMouseOut,
     handlePreviewCardMouseEnter,
     handlePreviewCardMouseLeave,
+    handlePreviewCardFocus,
+    handlePreviewCardBlur,
     handlePreviewOpenDoc,
     handlePreviewOpenInSplit,
     handlePreviewCreateDoc,
@@ -1775,10 +1784,14 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
   // 接入脚注悬停预览、1.1 秒脉动反馈与双向平滑跳转子系统
   const {
     footnotePreviewState,
+    dismissFootnotePreview,
+    openFootnotePreviewAtRect,
     handleFootnoteDelegatedMouseOver,
     handleFootnoteDelegatedMouseOut,
     handleFootnoteCardMouseEnter,
     handleFootnoteCardMouseLeave,
+    handleFootnoteCardFocus,
+    handleFootnoteCardBlur,
     handleFootnoteRefClick,
     handleFootnoteBackClick,
     handleFootnotePreviewJump,
@@ -1800,6 +1813,112 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     syncViewportLineRange,
     showToast,
   });
+
+  // 键盘快捷键 (Alt+I) 呼出光标处或阅读态聚焦元素的双链 / 脚注预览浮卡
+  const openCursorPreviewCard = useCallback((): boolean => {
+    if (!currentDoc) return false;
+
+    // 1. 阅读模式下优先检测当前键盘聚焦的双链或脚注引用元素
+    if (readableMdMode) {
+      const activeEl =
+        typeof document !== 'undefined'
+          ? (document.activeElement as HTMLElement | null)
+          : null;
+      if (!activeEl) return false;
+
+      const wikilinkEl = activeEl.closest?.('[data-wikilink-target]') as HTMLElement | null;
+      if (wikilinkEl && expWikilinkPreview) {
+        const rawTarget = (wikilinkEl.getAttribute('data-wikilink-target') || '').trim();
+        if (rawTarget) {
+          dismissFootnotePreview();
+          void openWikilinkPreviewAtRect(
+            rawTarget,
+            wikilinkEl.getBoundingClientRect(),
+            'keyboard'
+          );
+          return true;
+        }
+      }
+
+      const fnEl = activeEl.closest?.('[data-footnote-ref-id]') as HTMLElement | null;
+      if (fnEl && showFootnotePreview) {
+        const fnId = (fnEl.getAttribute('data-footnote-ref-id') || '').trim();
+        if (fnId && docBlockMeta.footnotesIndex.definitions.has(fnId)) {
+          dismissWikilinkPreview();
+          openFootnotePreviewAtRect(fnId, fnEl.getBoundingClientRect(), 'keyboard');
+          return true;
+        }
+      }
+      return false;
+    }
+
+    // 2. 编辑模式下解析光标所在行的 [[...]] / ![[...]] 或 [^fn]
+    const ta = textareaRef.current;
+    if (!ta) return false;
+    const cursorPos = ta.selectionStart ?? 0;
+    const { lineIdx, colIdx } = docLineIndex.getLineAndColFromOffset(cursorPos);
+    const lineText = docLineIndex.lines[lineIdx] ?? '';
+    const target = findPreviewTargetAtCursor(lineText, colIdx);
+    if (!target) return false;
+
+    // 计算光标在视口中的锚点矩形
+    const computeCaretViewportRect = (): DOMRect => {
+      const preEl = highlightPreRef.current;
+      const caretRect = caretVisualStore.getSnapshot().visualCaretRect;
+      if (preEl && caretRect) {
+        const preBox = preEl.getBoundingClientRect();
+        const left = preBox.left + caretRect.left;
+        const top = preBox.top + caretRect.top;
+        const height = Math.max(16, caretRect.height || exactLineHeightPx);
+        return new DOMRect(left, top, 2, height);
+      }
+      const lineEl = preEl ? getLineDomElement(preEl, lineIdx) : null;
+      if (lineEl) {
+        return lineEl.getBoundingClientRect();
+      }
+      return ta.getBoundingClientRect();
+    };
+
+    const anchorRect = computeCaretViewportRect();
+    if (target.kind === 'wikilink') {
+      if (!expWikilinkPreview) return false;
+      dismissFootnotePreview();
+      void openWikilinkPreviewAtRect(target.target, anchorRect, 'keyboard');
+      return true;
+    }
+
+    if (!showFootnotePreview || !docBlockMeta.footnotesIndex.definitions.has(target.id)) {
+      return false;
+    }
+    dismissWikilinkPreview();
+    openFootnotePreviewAtRect(target.id, anchorRect, 'keyboard');
+    return true;
+  }, [
+    currentDoc,
+    readableMdMode,
+    expWikilinkPreview,
+    showFootnotePreview,
+    docBlockMeta.footnotesIndex,
+    textareaRef,
+    docLineIndex,
+    highlightPreRef,
+    exactLineHeightPx,
+    getLineDomElement,
+    dismissFootnotePreview,
+    dismissWikilinkPreview,
+    openWikilinkPreviewAtRect,
+    openFootnotePreviewAtRect,
+  ]);
+
+  useEffect(() => {
+    if (!openCursorPreviewCardRef) return;
+    openCursorPreviewCardRef.current = openCursorPreviewCard;
+    return () => {
+      if (openCursorPreviewCardRef.current === openCursorPreviewCard) {
+        openCursorPreviewCardRef.current = null;
+      }
+    };
+  }, [openCursorPreviewCardRef, openCursorPreviewCard]);
 
   const handleCombinedDelegatedMouseOver = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {
@@ -2050,7 +2169,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
                     bindProxyTextarea={bindProxyTextarea}
                     setEditorFocused={setEditorFocused}
                     updateCursorAndSelectionMetrics={updateCursorAndSelectionMetrics}
-                    onBlur={() => {
+                    onBlur={(e) => {
                       const scrollEl = editorScrollRef.current;
                       const docPath = mountedDocPathRef.current || currentDoc.path;
                       if (
@@ -2061,16 +2180,32 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
                       ) {
                         saveDocScrollPosition(docPath, 'editor', scrollEl.scrollTop);
                       }
+                      const nextTarget = e.relatedTarget as HTMLElement | null;
+                      const nextToolbarEl = nextTarget?.closest?.(
+                        '[data-editor-context-toolbar]'
+                      ) as HTMLElement | null;
+                      const nextToolbarId = nextToolbarEl?.getAttribute(
+                        'data-editor-context-toolbar'
+                      ) as 'table' | 'selection' | 'line-helper' | null;
+                      if (nextToolbarId) {
+                        setActiveContextToolbar(nextToolbarId);
+                      }
                       setEditorFocused(false);
                       isComposingRef.current = false;
                       setIsComposing(false);
-                      setSelectionPopupPos(null);
+                      if (!nextToolbarId) {
+                        setSelectionPopupPos(null);
+                      }
                       setSlashMenuState(null);
                       setWikilinkMenuState(null);
                       if (currentDoc.content !== currentDoc.savedContent) {
                         saveFileToDisk(currentDoc.path, currentDoc.content, false);
                       }
                     }}
+                    ariaActiveDescendant={activeCompletionDescendantId}
+                    ariaControls={activeCompletionListboxId}
+                    ariaExpanded={Boolean(activeCompletionListboxId)}
+                    ariaHasPopup={activeCompletionListboxId ? 'listbox' : undefined}
                     onChange={handleEditorChange}
                     onPaste={handleEditorPaste}
                     onCopy={handleEditorCopy}
@@ -2105,6 +2240,8 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
                     darkMode={darkMode}
                     onMouseEnter={handlePreviewCardMouseEnter}
                     onMouseLeave={handlePreviewCardMouseLeave}
+                    onFocusCapture={handlePreviewCardFocus}
+                    onBlurCapture={handlePreviewCardBlur}
                     onOpenDoc={handlePreviewOpenDoc}
                     onOpenInSplit={handlePreviewOpenInSplit}
                     onCreateDoc={handlePreviewCreateDoc}
@@ -2123,6 +2260,8 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
                     onWikilinkClick={handleOpenWikilink}
                     onMouseEnter={handleFootnoteCardMouseEnter}
                     onMouseLeave={handleFootnoteCardMouseLeave}
+                    onFocusCapture={handleFootnoteCardFocus}
+                    onBlurCapture={handleFootnoteCardBlur}
                     onJumpToDefinition={handleFootnotePreviewJump}
                   />
                 </Suspense>
