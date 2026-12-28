@@ -121,11 +121,29 @@ export const ProseCadenceSpectrometerDialog = React.memo(
       [onClose, onJumpToLine]
     );
 
-    // 键盘交互：左右方向键滑动游标波段（仅当本弹窗位于浮层栈顶时生效，避免拦截上层命令面板）
+    const handleActivateBand = useCallback(
+      (bandId: CadenceBandId) => {
+        setSelectedBandId(bandId);
+        if (bandId === 'veryLong' && report.veryLongSentences.length > 0) {
+          handleJumpAndClose(report.veryLongSentences[0].line);
+        }
+      },
+      [report.veryLongSentences, handleJumpAndClose]
+    );
+
+    // 键盘交互：左右方向键滑动游标波段（仅当本弹窗位于浮层栈顶且非输入态时生效，避免拦截上层命令面板）
     useEffect(() => {
       if (!open) return undefined;
       const handleKeyDown = (e: KeyboardEvent) => {
         if (!overlayStackManager.isTopMost('prose-cadence-spectrometer-dialog')) {
+          return;
+        }
+        if (e.isComposing || e.keyCode === 229 || e.ctrlKey || e.metaKey || e.altKey) {
+          return;
+        }
+        const targetEl = e.target as HTMLElement | null;
+        const tag = targetEl?.tagName?.toUpperCase() ?? '';
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || targetEl?.isContentEditable) {
           return;
         }
         if (e.key === 'ArrowRight') {
@@ -325,6 +343,7 @@ export const ProseCadenceSpectrometerDialog = React.memo(
                     totalSentences={report.totalSentences}
                     activeBandId={activeBandId}
                     onSelectBand={setSelectedBandId}
+                    onActivateBand={handleActivateBand}
                     onHoverBand={setHoveredBandId}
                     pointerNorm={pointerNorm}
                     onStagePointerEnter={handleStagePointerEnter}

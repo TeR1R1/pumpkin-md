@@ -747,7 +747,7 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
 
           {/* Search Input + Action Buttons */}
           <div className="flex flex-wrap items-center gap-2 flex-1 max-w-2xl justify-end">
-            <div className="relative flex items-center flex-1 min-w-[180px] max-w-xs h-8 px-3 rounded-xl transition-colors bg-[var(--surface-input-subtle)] border border-[var(--border-subtle)] focus-within:border-[var(--accent-primary-ring)] focus-within:ring-2 focus-within:ring-[var(--accent-primary-ring)]">
+            <div className="relative flex items-center flex-1 min-w-[180px] max-w-xs h-8 px-3 rounded-xl transition-colors bg-[var(--surface-input-subtle)] border border-[var(--border-subtle)] focus-ring-within">
               <Search className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0 mr-2" />
               <input
                 type="text"
@@ -756,7 +756,7 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
                 placeholder="搜索设置..."
                 aria-label="搜索设置项"
                 data-testid="settings-search-input"
-                className="w-full bg-transparent text-xs outline-none placeholder:text-[var(--text-muted)]"
+                className="w-full bg-transparent text-xs focus-ring-inner placeholder:text-[var(--text-muted)]"
               />
               <SmoothPresence show={Boolean(searchQuery)} className="inline-flex shrink-0">
                 <button

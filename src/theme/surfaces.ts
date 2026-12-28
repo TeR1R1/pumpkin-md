@@ -105,7 +105,7 @@ export const SURFACE_SHADOW_VARS = {
  */
 export const UI_TOKEN_CLASSES = {
   inlineInput:
-    'bg-[var(--surface-input)] text-[var(--text-primary)] outline-none ring-1 ring-[var(--accent-primary)]',
+    'bg-[var(--surface-input)] text-[var(--text-primary)] ring-1 ring-[var(--focus-ring-color)] focus-ring-surface',
   controlButton:
     'bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] text-[var(--text-primary)]',
   primaryButton:

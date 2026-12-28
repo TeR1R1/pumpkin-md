@@ -11,6 +11,7 @@ export interface ProseCadenceSpectrometerSvgProps {
   totalSentences: number;
   activeBandId: CadenceBandId;
   onSelectBand: (bandId: CadenceBandId) => void;
+  onActivateBand?: (bandId: CadenceBandId) => void;
   onHoverBand: (bandId: CadenceBandId | null) => void;
   /** 由上游共享 rAF 阻尼钩子透传的归一化指针坐标 [-1, 1] */
   pointerNorm?: { x: number; y: number };
@@ -63,6 +64,7 @@ export const ProseCadenceSpectrometerSvg = React.memo(function ProseCadenceSpect
   totalSentences,
   activeBandId,
   onSelectBand,
+  onActivateBand,
   onHoverBand,
   pointerNorm = { x: 0, y: 0 },
   onStagePointerEnter,
@@ -453,14 +455,19 @@ export const ProseCadenceSpectrometerSvg = React.memo(function ProseCadenceSpect
                   role="button"
                   tabIndex={0}
                   aria-label={`${col.band.label}：${col.band.count} 句，占比 ${pct}%`}
-                  className="cursor-pointer outline-none"
+                  className="cursor-pointer focus-ring-svg"
+                  onFocus={() => onSelectBand(col.band.id)}
                   onPointerEnter={() => {
                     onHoverBand(col.band.id);
                     onSelectBand(col.band.id);
                   }}
                   onClick={() => onSelectBand(col.band.id)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      onSelectBand(col.band.id);
+                      onActivateBand?.(col.band.id);
+                    } else if (e.key === ' ') {
                       e.preventDefault();
                       onSelectBand(col.band.id);
                     }

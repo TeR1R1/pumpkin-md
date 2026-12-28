@@ -511,11 +511,7 @@ export function buildWorkspaceItems({
               onChange={(e) =>
                 updatePref('workspace', 'dailyNoteFolder', e.target.value)
               }
-              className={`w-full px-2.5 py-1.5 rounded-xl text-xs font-editorial-mono outline-none transition-colors ${
-                darkMode
-                  ? 'bg-[#1E1F20] text-[#E3E3E3] placeholder:text-[var(--text-muted)] ring-1 ring-white/[0.08] focus:ring-[#A8C7FA]'
-                  : 'bg-white text-[#1F1F1F] placeholder:text-[var(--text-muted)] ring-1 ring-black/[0.08] focus:ring-[#0B57D0]'
-              }`}
+              className="w-full px-2.5 py-1.5 rounded-xl text-xs font-editorial-mono transition-colors bg-[var(--surface-input)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] border border-[var(--border-subtle)] focus-ring-surface"
             />
             {!dailyFolderCheck.valid && (
               <div className="text-[11px] text-[var(--accent-danger)]">
@@ -565,11 +561,7 @@ export function buildWorkspaceItems({
               onChange={(e) =>
                 updatePref('workspace', 'dailyNoteDateFormat', e.target.value)
               }
-              className={`w-full px-2.5 py-1.5 rounded-xl text-xs font-editorial-mono outline-none transition-colors ${
-                darkMode
-                  ? 'bg-[#1E1F20] text-[#E3E3E3] placeholder:text-[var(--text-muted)] ring-1 ring-white/[0.08] focus:ring-[#A8C7FA]'
-                  : 'bg-white text-[#1F1F1F] placeholder:text-[var(--text-muted)] ring-1 ring-black/[0.08] focus:ring-[#0B57D0]'
-              }`}
+              className="w-full px-2.5 py-1.5 rounded-xl text-xs font-editorial-mono transition-colors bg-[var(--surface-input)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] border border-[var(--border-subtle)] focus-ring-surface"
             />
             {!dailyFormatCheck.valid && (
               <div className="text-[11px] text-[var(--accent-danger)]">
@@ -662,11 +654,7 @@ export function buildWorkspaceItems({
                 }}
                 className="flex-1 h-1.5 rounded-lg appearance-none bg-[var(--surface-track)] accent-[var(--accent-primary)] cursor-pointer"
               />
-              <div
-                className={`flex items-center rounded-md px-1.5 py-0.5 ${
-                  darkMode ? 'bg-black/35' : 'bg-white/80'
-                }`}
-              >
+              <div className="flex items-center rounded-md px-1.5 py-0.5 bg-[var(--surface-input-subtle)] border border-[var(--border-subtle)] focus-ring-within transition-colors">
                 <input
                   type="number"
                   aria-label="打字音效音量百分比"
@@ -690,7 +678,7 @@ export function buildWorkspaceItems({
                     }
                   }}
                   title="输入 1 ~ 500 音量百分比"
-                  className="no-spin w-9 bg-transparent font-editorial-mono text-[11px] text-[var(--accent-primary)] text-right outline-none"
+                  className="no-spin w-9 bg-transparent font-editorial-mono text-[11px] text-[var(--accent-primary)] text-right focus-ring-inner"
                 />
                 <span className="font-editorial-mono text-[11px] text-[var(--text-muted)] ml-0.5 select-none">
                   %

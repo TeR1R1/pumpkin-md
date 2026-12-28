@@ -809,7 +809,7 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                         type="button"
                         aria-label={`展开反向引用大纲 (${backlinks.length})`}
                         onClick={() => setOutlineFocused(true)}
-                        className="relative h-[2px] w-5 flex items-center justify-end cursor-pointer rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/70 focus-visible:ring-offset-2 focus-visible:ring-offset-transparent"
+                        className="relative h-[2px] w-5 flex items-center justify-end cursor-pointer rounded-full focus-ring-surface"
                       >
                         <span
                           className={`h-[2px] w-3.5 rounded-full ${
@@ -850,7 +850,7 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                         aria-label={`跳转到「${h.text}」(第 ${h.line} 行)`}
                         aria-current={isCurrentSection ? 'location' : undefined}
                         onClick={() => handleLineJump(h.line)}
-                        className="relative h-[2px] w-5 flex items-center justify-end cursor-pointer rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/70 focus-visible:ring-offset-2 focus-visible:ring-offset-transparent"
+                        className="relative h-[2px] w-5 flex items-center justify-end cursor-pointer rounded-full focus-ring-surface"
                       >
                         <span
                           className={`h-[2px] rounded-full transition-colors duration-150 ${widthClass} bg-[var(--text-muted)]/85 ${

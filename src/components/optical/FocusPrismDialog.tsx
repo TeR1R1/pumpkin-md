@@ -12,13 +12,14 @@ import {
 import { Z_CLASS } from '../../constants/zIndex';
 import { SmoothCollapse, SmoothSwap, StableLabelSlot } from '../MotionPrimitives';
 import { useDampedPointerParallax } from '../../hooks/useDampedPointerParallax';
-import { useOverlayLayer } from '../../hooks/useOverlayLayer';
+import { overlayStackManager, useOverlayLayer } from '../../hooks/useOverlayLayer';
 import { useFocusTrapAndRestore } from '../../hooks/useFocusTrapAndRestore';
 import {
   FOCUS_PRISM_PRESETS,
   computeSessionWordDelta,
   computeSubsecondPrismProgress,
   getPrismThemeTokens,
+  resolveFocusPrismKeyAction,
   type FocusPrismStatus,
 } from '../../utils/focusPrismHelpers';
 import { FocusPrismSvg } from './FocusPrismSvg';
@@ -171,6 +172,57 @@ export const FocusPrismDialog = React.memo(function FocusPrismDialog({
     }
     onReset();
   }, [reducedMotion, onReset]);
+
+  // 快捷操作热键：Space（非按钮/非输入态）开始/暂停、R 重置（保留旋转动效）、M 静音、1-4 预设档位
+  useEffect(() => {
+    if (!open) return undefined;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (!overlayStackManager.isTopMost('focus-prism-dialog')) {
+        return;
+      }
+      const activeEl =
+        typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
+      const targetEl = (activeEl ?? (e.target as HTMLElement | null)) ?? null;
+      const tagName = targetEl?.tagName?.toUpperCase() ?? '';
+      const isTextInputFocused = Boolean(
+        tagName === 'INPUT' ||
+          tagName === 'TEXTAREA' ||
+          tagName === 'SELECT' ||
+          targetEl?.isContentEditable
+      );
+      const isButtonOrLinkFocused = Boolean(
+        tagName === 'BUTTON' || tagName === 'A' || targetEl?.closest?.('button, a[href]')
+      );
+
+      const action = resolveFocusPrismKeyAction({
+        key: e.key,
+        ctrlKey: e.ctrlKey,
+        metaKey: e.metaKey,
+        altKey: e.altKey,
+        isComposing: e.isComposing,
+        keyCode: e.keyCode,
+        isTextInputFocused,
+        isButtonOrLinkFocused,
+      });
+
+      if (action.type === 'none') return;
+      e.preventDefault();
+      if (action.type === 'toggle-start-pause') {
+        onStartOrPause();
+      } else if (action.type === 'reset') {
+        handleResetClick();
+      } else if (action.type === 'toggle-mute') {
+        onToggleMute();
+      } else if (action.type === 'select-preset') {
+        onSelectPreset(action.presetMinutes);
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown, true);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown, true);
+    };
+  }, [open, onStartOrPause, handleResetClick, onToggleMute, onSelectPreset]);
 
   const progress = subsecondProgress;
 

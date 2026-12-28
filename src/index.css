@@ -30,26 +30,56 @@
     font-family: 'JetBrains Mono', 'SF Mono', 'PingFang SC', 'Noto Sans SC', monospace;
     font-variant-numeric: tabular-nums;
   }
+}
 
-  /* Global symmetric keyboard focus ring (zero layout shift, follows border-radius) */
-  button:focus-visible,
-  a:focus-visible,
-  input:focus-visible,
-  select:focus-visible,
-  summary:focus-visible,
-  [role="button"]:focus-visible,
-  [tabindex]:not([tabindex="-1"]):focus-visible {
-    outline: 2px solid var(--accent-primary-ring);
-    outline-offset: 2px;
-  }
+/* ============================================================================
+   同源轻雾化双层焦点光环体系（高于 @layer utilities，避免被裸 outline-none 静默覆盖）
+   - 内层：1.5px 柔和主题色轮廓（--focus-ring-color）
+   - 外层：3px 低透明度弥散柔光（--focus-ring-glow）
+   - 严格保护主编辑器透明代理层与显式委托外层 focus-within 的内嵌输入框
+   ============================================================================ */
+button:focus-visible:not(.focus-ring-inner):not(.focus-visible\:outline-none),
+a:focus-visible:not(.focus-ring-inner):not(.focus-visible\:outline-none),
+input:focus-visible:not(.focus-ring-inner):not(.focus-visible\:outline-none),
+select:focus-visible:not(.focus-ring-inner):not(.focus-visible\:outline-none),
+summary:focus-visible:not(.focus-ring-inner):not(.focus-visible\:outline-none),
+video:focus-visible:not(.focus-ring-inner):not(.focus-visible\:outline-none),
+[role="button"]:focus-visible:not(.focus-ring-inner):not(.focus-visible\:outline-none),
+[tabindex]:not([tabindex="-1"]):focus-visible:not(.focus-ring-inner):not(.focus-visible\:outline-none) {
+  outline: 1.5px solid var(--focus-ring-color);
+  outline-offset: 1.5px;
+  box-shadow: 0 0 0 3px var(--focus-ring-glow);
+}
 
-  /* Never draw a redundant outer focus ring on the main editor's transparent input layer */
-  .editor-sync-layer :focus-visible,
-  .editor-sync-layer textarea:focus-visible,
-  textarea[data-editor-proxy="true"]:focus-visible {
-    outline: none;
-    box-shadow: none;
-  }
+.focus-ring-surface:focus-visible {
+  outline: 1.5px solid var(--focus-ring-color);
+  outline-offset: 1.5px;
+  box-shadow: 0 0 0 3px var(--focus-ring-glow);
+}
+
+.focus-ring-within:focus-within {
+  border-color: var(--focus-ring-color);
+  box-shadow: 0 0 0 1.5px var(--focus-ring-color), 0 0 0 4px var(--focus-ring-glow);
+}
+
+.focus-ring-inner:focus,
+.focus-ring-inner:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.focus-ring-svg:focus-visible {
+  outline: 1.5px solid var(--focus-ring-color);
+  outline-offset: 2px;
+  filter: drop-shadow(0 0 5px var(--focus-ring-glow));
+}
+
+/* Never draw a redundant outer focus ring on the main editor's transparent input layer */
+.editor-sync-layer :focus-visible,
+.editor-sync-layer textarea:focus-visible,
+textarea[data-editor-proxy="true"]:focus-visible {
+  outline: none;
+  box-shadow: none;
 }
 
 /* Zero-footprint macOS overlay scrollbars: 100% invisible at rest, subtle only while scrolling */
@@ -192,6 +222,9 @@
   --accent-primary-soft: rgba(168, 199, 250, 0.15);
   --accent-primary-soft-hover: rgba(168, 199, 250, 0.25);
   --accent-primary-ring: rgba(168, 199, 250, 0.35);
+  --focus-ring-color: rgba(168, 199, 250, 0.72);
+  --focus-ring-glow: rgba(168, 199, 250, 0.22);
+  --focus-ring-offset-color: #131314;
   --accent-on-primary: #062E6F;
   --accent-warning: #FDD663;
   --accent-success: #81C995;
@@ -273,6 +306,9 @@
   --accent-primary-soft: rgba(11, 87, 208, 0.12);
   --accent-primary-soft-hover: rgba(11, 87, 208, 0.2);
   --accent-primary-ring: rgba(11, 87, 208, 0.35);
+  --focus-ring-color: rgba(11, 87, 208, 0.62);
+  --focus-ring-glow: rgba(11, 87, 208, 0.16);
+  --focus-ring-offset-color: #F8FAFD;
   --accent-on-primary: #FFFFFF;
   --accent-warning: #A14607;
   --accent-success: #147236;
@@ -308,6 +344,55 @@
   --md-table-border: rgba(15, 23, 42, 0.085);
   --md-table-row-border: rgba(15, 23, 42, 0.055);
   --md-task-check-on-done: #FFFFFF;
+}
+
+/* 4 组调色盘 × 深浅双模式（共 8 套配色）同源轻雾化焦点光环对称令牌 */
+:root[data-palette="aistudio"] {
+  --focus-ring-color: rgba(168, 199, 250, 0.72);
+  --focus-ring-glow: rgba(168, 199, 250, 0.22);
+  --focus-ring-offset-color: #131314;
+}
+
+:root[data-palette="aurora"] {
+  --focus-ring-color: rgba(129, 201, 149, 0.74);
+  --focus-ring-glow: rgba(129, 201, 149, 0.22);
+  --focus-ring-offset-color: #131314;
+}
+
+:root[data-palette="editorial"] {
+  --focus-ring-color: rgba(253, 214, 99, 0.74);
+  --focus-ring-glow: rgba(253, 214, 99, 0.22);
+  --focus-ring-offset-color: #131314;
+}
+
+:root[data-palette="mono"] {
+  --focus-ring-color: rgba(227, 227, 227, 0.68);
+  --focus-ring-glow: rgba(227, 227, 227, 0.2);
+  --focus-ring-offset-color: #131314;
+}
+
+:root.light-mode[data-palette="aistudio"] {
+  --focus-ring-color: rgba(11, 87, 208, 0.62);
+  --focus-ring-glow: rgba(11, 87, 208, 0.16);
+  --focus-ring-offset-color: #F8FAFD;
+}
+
+:root.light-mode[data-palette="aurora"] {
+  --focus-ring-color: rgba(15, 118, 110, 0.62);
+  --focus-ring-glow: rgba(15, 118, 110, 0.16);
+  --focus-ring-offset-color: #F8FAFD;
+}
+
+:root.light-mode[data-palette="editorial"] {
+  --focus-ring-color: rgba(154, 52, 18, 0.6);
+  --focus-ring-glow: rgba(154, 52, 18, 0.15);
+  --focus-ring-offset-color: #F8FAFD;
+}
+
+:root.light-mode[data-palette="mono"] {
+  --focus-ring-color: rgba(31, 35, 40, 0.56);
+  --focus-ring-glow: rgba(31, 35, 40, 0.14);
+  --focus-ring-offset-color: #F8FAFD;
 }
 
 /* 同源画布轻雾化融合与极轻盈环境光晕：让浮层如画布表面自然浮起的文字层 */

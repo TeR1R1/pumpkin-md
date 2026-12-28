@@ -12,6 +12,7 @@ import {
   computeCurvedControlPoint,
   computeMagneticOffset,
   getAstrolabeEdgeCurvature,
+  getAstrolabeNodeDomId,
   getRelationColor,
   getRelationSoftBg,
   unwrapShortestAngleDeg,
@@ -782,6 +783,10 @@ export const WikilinkAstrolabeSvg = React.memo(function WikilinkAstrolabeSvg({
           return (
             <motion.g
               key={node.id}
+              id={getAstrolabeNodeDomId(node.id)}
+              role="option"
+              aria-selected={isSelected}
+              aria-label={`${node.title}（${node.hop === 0 ? '中心焦文档' : node.relation}）`}
               data-testid={`astrolabe-node-${node.relation}`}
               data-node-id={node.id}
               initial={

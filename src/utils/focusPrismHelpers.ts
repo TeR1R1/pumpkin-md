@@ -602,3 +602,68 @@ export function reconcileFocusPrismDurationChange({
     shouldClearTimers: false,
   };
 }
+
+export type FocusPrismKeyAction =
+  | { type: 'none' }
+  | { type: 'toggle-start-pause' }
+  | { type: 'reset' }
+  | { type: 'toggle-mute' }
+  | { type: 'select-preset'; presetMinutes: number };
+
+export interface FocusPrismKeyDispatchInput {
+  key: string;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+  altKey?: boolean;
+  isComposing?: boolean;
+  keyCode?: number;
+  isTextInputFocused: boolean;
+  isButtonOrLinkFocused: boolean;
+}
+
+/**
+ * 光学心流计时棱镜台纯逻辑快捷热键分派器：
+ * - 非输入/非按钮态 `Space`：开始 / 暂停
+ * - 非输入态 `R`：重置（保留图标旋转动效）
+ * - 非输入态 `M`：切换静音
+ * - 非输入态 `1`-`4`：选择对应预设时长档位
+ */
+export function resolveFocusPrismKeyAction(
+  input: FocusPrismKeyDispatchInput
+): FocusPrismKeyAction {
+  if (input.isComposing || input.keyCode === 229) {
+    return { type: 'none' };
+  }
+  if (input.ctrlKey || input.metaKey || input.altKey) {
+    return { type: 'none' };
+  }
+  if (input.isTextInputFocused) {
+    return { type: 'none' };
+  }
+
+  if (input.key === ' ') {
+    if (input.isButtonOrLinkFocused) {
+      return { type: 'none' };
+    }
+    return { type: 'toggle-start-pause' };
+  }
+
+  const lower = input.key.toLowerCase();
+  if (lower === 'r') {
+    return { type: 'reset' };
+  }
+  if (lower === 'm') {
+    return { type: 'toggle-mute' };
+  }
+
+  if (input.key >= '1' && input.key <= '4') {
+    const idx = Number(input.key) - 1;
+    const presetMinutes = FOCUS_PRISM_PRESETS[idx];
+    if (presetMinutes !== undefined) {
+      return { type: 'select-preset', presetMinutes };
+    }
+  }
+
+  return { type: 'none' };
+}
+

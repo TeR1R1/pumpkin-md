@@ -137,8 +137,8 @@ describe('UI typography scale & semantic border-radius system', () => {
     assert.match(css, /input:focus-visible/);
     assert.match(css, /select:focus-visible/);
     assert.match(css, /\[role="button"\]:focus-visible/);
-    assert.match(css, /outline:\s*2px solid var\(--accent-primary-ring\)/);
-    assert.match(css, /outline-offset:\s*2px/);
+    assert.match(css, /outline:\s*1\.5px solid var\(--focus-ring-color\)/);
+    assert.match(css, /box-shadow:\s*0 0 0 3px var\(--focus-ring-glow\)/);
     assert.match(css, /\.editor-sync-layer\s+textarea:focus-visible/);
     assert.match(css, /textarea\[data-editor-proxy="true"\]:focus-visible/);
 
