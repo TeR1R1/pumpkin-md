@@ -1653,11 +1653,111 @@ export interface DocumentBlockMetaIncrementalContext {
   meta: DocumentBlockMeta;
 }
 
+function isDelimiterDividerLine(line: string): boolean {
+  const trimmed = line.trim();
+  return trimmed === '---' || trimmed === '...';
+}
+
+function shiftFootnotesIndexByDelta(
+  prevIndex: FootnotesIndex,
+  oldDirtyEnd: number,
+  delta: number
+): FootnotesIndex {
+  if (prevIndex.definitions.size === 0 && prevIndex.refOrderMap.size === 0) {
+    return prevIndex;
+  }
+
+  // 检查是否存在位于变更点及之后的脚注定义或引用；若全在变更点之前，直接复用原引用
+  let needsShift = false;
+  for (const def of prevIndex.definitions.values()) {
+    if (def.startLineIdx >= oldDirtyEnd || def.endLineIdx >= oldDirtyEnd) {
+      needsShift = true;
+      break;
+    }
+  }
+  if (!needsShift) {
+    for (const occs of prevIndex.refOccurrences.values()) {
+      for (let i = 0; i < occs.length; i++) {
+        if (occs[i].lineIdx >= oldDirtyEnd) {
+          needsShift = true;
+          break;
+        }
+      }
+      if (needsShift) break;
+    }
+  }
+  if (!needsShift) {
+    return prevIndex;
+  }
+
+  const definitions = new Map(prevIndex.definitions);
+  for (const [id, def] of prevIndex.definitions) {
+    if (def.startLineIdx >= oldDirtyEnd || def.endLineIdx >= oldDirtyEnd) {
+      definitions.set(id, {
+        ...def,
+        startLineIdx: def.startLineIdx >= oldDirtyEnd ? def.startLineIdx + delta : def.startLineIdx,
+        endLineIdx: def.endLineIdx >= oldDirtyEnd ? def.endLineIdx + delta : def.endLineIdx,
+      });
+    }
+  }
+
+  const refOccurrences = new Map<string, FootnotesIndex['refOccurrences'] extends Map<string, infer V> ? V : never>();
+  for (const [id, occs] of prevIndex.refOccurrences) {
+    let anyShifted = false;
+    for (let i = 0; i < occs.length; i++) {
+      if (occs[i].lineIdx >= oldDirtyEnd) {
+        anyShifted = true;
+        break;
+      }
+    }
+    if (!anyShifted) {
+      refOccurrences.set(id, occs);
+    } else {
+      refOccurrences.set(
+        id,
+        occs.map((occ) =>
+          occ.lineIdx >= oldDirtyEnd ? { ...occ, lineIdx: occ.lineIdx + delta } : occ
+        )
+      );
+    }
+  }
+
+  const defLineSet = new Set<number>();
+  for (const lineIdx of prevIndex.defLineSet) {
+    defLineSet.add(lineIdx >= oldDirtyEnd ? lineIdx + delta : lineIdx);
+  }
+
+  const defStartLineMap = new Map<number, FootnoteDefLineMeta>();
+  for (const [lineIdx, meta] of prevIndex.defStartLineMap) {
+    if (lineIdx >= oldDirtyEnd) {
+      defStartLineMap.set(lineIdx + delta, {
+        ...meta,
+        startLineIdx: meta.startLineIdx >= oldDirtyEnd ? meta.startLineIdx + delta : meta.startLineIdx,
+      });
+    } else {
+      defStartLineMap.set(lineIdx, meta);
+    }
+  }
+
+  return {
+    definitions,
+    orderedIds: prevIndex.orderedIds,
+    refOrderMap: prevIndex.refOrderMap,
+    refOccurrences,
+    defLineSet,
+    defStartLineMap,
+  };
+}
+
 /**
- * Incremental wrapper around `computeDocumentBlockMeta`: when document path, line count and
- * table/layout settings are unchanged and none of the modified lines involve
- * block-level syntax (fence, table, quote/callout, heading, task list), returns
- * the previous `DocumentBlockMeta` reference directly without a full rescan.
+ * 增量块级元数据计算器：
+ * 1. 当文档路径、排版参数一致且行数未变时，若全部改动行均不触碰块级结构或脚注/Frontmatter，
+ *    直接复用上一次 `DocumentBlockMeta` 引用；
+ * 2. 当行数增减（非结构性回车换行或跨行退格）且通过严格结构安全守卫时，
+ *    通过区间拼接与偏移平移（`+delta`）增量更新各类块索引、外层标题节范围及脚注行号，
+ *    无需回退全量文档扫描；
+ * 3. 若触碰任何结构边界则安全回退至全量 `computeDocumentBlockMeta`，并保留 PR #112 的
+ *    `areFootnotesIndexesEqual` 脚注索引引用复用逻辑。
  */
 export function computeDocumentBlockMetaIncremental(
   prev: DocumentBlockMetaIncrementalContext | null,
@@ -1671,7 +1771,6 @@ export function computeDocumentBlockMetaIncremental(
   if (
     prev &&
     (docPath === undefined || prev.docPath === docPath) &&
-    prev.lines.length === lines.length &&
     prev.expTableAlign === expTableAlign &&
     prev.zenWidth === zenWidth &&
     prev.fontSize === fontSize &&
@@ -1679,35 +1778,259 @@ export function computeDocumentBlockMetaIncremental(
   ) {
     const prevLines = prev.lines;
     const prevMeta = prev.meta;
-    let canReuse = true;
-    for (let i = 0; i < lines.length; i++) {
-      const oldLine = prevLines[i];
-      const newLine = lines[i];
-      if (oldLine !== newLine) {
-        if (
-          i === 0 ||
-          (prevMeta.frontmatter !== null && i <= prevMeta.frontmatter.endLineIdx) ||
-          oldLine.trim() === '---' ||
-          newLine.trim() === '---' ||
-          oldLine.trim() === '...' ||
-          newLine.trim() === '...' ||
-          prevMeta.footnoteDefLineMap.has(i) ||
-          oldLine.includes('[^') ||
-          newLine.includes('[^') ||
-          prevMeta.isFenceLineFlags[i] ||
-          prevMeta.tableMetaMap.has(i) ||
-          prevMeta.calloutMap.has(i) ||
-          prevMeta.headingSections.has(i) ||
-          isBlockStructuralLine(oldLine) ||
-          isBlockStructuralLine(newLine)
-        ) {
-          canReuse = false;
-          break;
+    const prevLen = prevLines.length;
+    const nextLen = lines.length;
+
+    // 首尾公共前后缀比对，定位删除区间 [prefixLen, oldDirtyEnd) 与插入区间 [prefixLen, newDirtyEnd)
+    const minLen = Math.min(prevLen, nextLen);
+    let prefixLen = 0;
+    while (prefixLen < minLen && prevLines[prefixLen] === lines[prefixLen]) {
+      prefixLen++;
+    }
+
+    let suffixLen = 0;
+    const maxSuffix = minLen - prefixLen;
+    while (
+      suffixLen < maxSuffix &&
+      prevLines[prevLen - 1 - suffixLen] === lines[nextLen - 1 - suffixLen]
+    ) {
+      suffixLen++;
+    }
+
+    const oldDirtyEnd = prevLen - suffixLen;
+    const newDirtyEnd = nextLen - suffixLen;
+    const delta = nextLen - prevLen;
+
+    if (delta === 0) {
+      if (prefixLen >= oldDirtyEnd) {
+        return prevMeta;
+      }
+      let canReuse = true;
+      for (let i = prefixLen; i < oldDirtyEnd; i++) {
+        const oldLine = prevLines[i];
+        const newLine = lines[i];
+        if (oldLine !== newLine) {
+          if (
+            i === 0 ||
+            (prevMeta.frontmatter !== null && i <= prevMeta.frontmatter.endLineIdx) ||
+            isDelimiterDividerLine(oldLine) ||
+            isDelimiterDividerLine(newLine) ||
+            prevMeta.footnoteDefLineMap.has(i) ||
+            oldLine.includes('[^') ||
+            newLine.includes('[^') ||
+            prevMeta.isFenceLineFlags[i] ||
+            prevMeta.tableMetaMap.has(i) ||
+            prevMeta.calloutMap.has(i) ||
+            prevMeta.headingSections.has(i) ||
+            isBlockStructuralLine(oldLine) ||
+            isBlockStructuralLine(newLine)
+          ) {
+            canReuse = false;
+            break;
+          }
         }
       }
-    }
-    if (canReuse) {
-      return prevMeta;
+      if (canReuse) {
+        return prevMeta;
+      }
+    } else if (nextLen > 0) {
+      // 非结构性增删行严格安全守卫
+      let canShift =
+        prefixLen > 0 &&
+        (prevMeta.frontmatter === null || prefixLen > prevMeta.frontmatter.endLineIdx + 1);
+
+      // 守卫 1：变更点前后相邻行不能位于围栏代码块、表格、Callout 内部/边界，
+      // 且变更点之前不能紧邻脚注定义或其续行空行（防止缩进续行挂载/脱离）
+      if (canShift) {
+        const beforeIdx = prefixLen - 1;
+        if (
+          prevMeta.isFenceLineFlags[beforeIdx] ||
+          prevMeta.inCodeFlags[beforeIdx] ||
+          prevMeta.codeBlockMetaMap.has(beforeIdx) ||
+          prevMeta.tableMetaMap.has(beforeIdx) ||
+          prevMeta.calloutMap.has(beforeIdx) ||
+          prevMeta.footnotesIndex.defLineSet.has(beforeIdx) ||
+          (beforeIdx > 0 &&
+            prevLines[beforeIdx].trim() === '' &&
+            prevMeta.footnotesIndex.defLineSet.has(beforeIdx - 1))
+        ) {
+          canShift = false;
+        }
+      }
+
+      if (canShift && oldDirtyEnd < prevLen) {
+        if (
+          prevMeta.isFenceLineFlags[oldDirtyEnd] ||
+          prevMeta.inCodeFlags[oldDirtyEnd] ||
+          prevMeta.codeBlockMetaMap.has(oldDirtyEnd) ||
+          prevMeta.tableMetaMap.has(oldDirtyEnd) ||
+          prevMeta.calloutMap.has(oldDirtyEnd)
+        ) {
+          canShift = false;
+        }
+      }
+
+      // 守卫 2：被删除的旧行区间不能包含任何块级结构、脚注定义/引用或分隔线
+      if (canShift) {
+        for (let i = prefixLen; i < oldDirtyEnd; i++) {
+          const oldLine = prevLines[i];
+          if (
+            isDelimiterDividerLine(oldLine) ||
+            prevMeta.isFenceLineFlags[i] ||
+            prevMeta.inCodeFlags[i] ||
+            prevMeta.codeBlockMetaMap.has(i) ||
+            prevMeta.tableMetaMap.has(i) ||
+            prevMeta.calloutMap.has(i) ||
+            prevMeta.headingSections.has(i) ||
+            prevMeta.footnoteDefLineMap.has(i) ||
+            prevMeta.footnotesIndex.defLineSet.has(i) ||
+            oldLine.includes('[^') ||
+            isBlockStructuralLine(oldLine)
+          ) {
+            canShift = false;
+            break;
+          }
+        }
+      }
+
+      // 守卫 3：新插入的行区间不能包含任何块级结构、脚注标记或分隔线
+      if (canShift) {
+        for (let i = prefixLen; i < newDirtyEnd; i++) {
+          const newLine = lines[i];
+          if (
+            isDelimiterDividerLine(newLine) ||
+            newLine.includes('[^') ||
+            isBlockStructuralLine(newLine)
+          ) {
+            canShift = false;
+            break;
+          }
+        }
+      }
+
+      if (canShift) {
+        // 1. 区间拼接 isFenceLineFlags 与 inCodeFlags（插入区间均为 false）
+        const nextFenceFlags = new Array<boolean>(nextLen).fill(false);
+        const nextInCodeFlags = new Array<boolean>(nextLen).fill(false);
+        for (let i = 0; i < prefixLen; i++) {
+          nextFenceFlags[i] = prevMeta.isFenceLineFlags[i];
+          nextInCodeFlags[i] = prevMeta.inCodeFlags[i];
+        }
+        for (let i = oldDirtyEnd; i < prevLen; i++) {
+          nextFenceFlags[i + delta] = prevMeta.isFenceLineFlags[i];
+          nextInCodeFlags[i + delta] = prevMeta.inCodeFlags[i];
+        }
+
+        // 2. 平移 codeBlockMetaMap（同步更新 startLine）
+        let nextCodeBlockMetaMap = prevMeta.codeBlockMetaMap;
+        if (prevMeta.codeBlockMetaMap.size > 0) {
+          let hasAfter = false;
+          for (const key of prevMeta.codeBlockMetaMap.keys()) {
+            if (key >= oldDirtyEnd) {
+              hasAfter = true;
+              break;
+            }
+          }
+          if (hasAfter) {
+            nextCodeBlockMetaMap = new Map();
+            for (const [lineIdx, entry] of prevMeta.codeBlockMetaMap) {
+              if (lineIdx >= oldDirtyEnd) {
+                nextCodeBlockMetaMap.set(lineIdx + delta, {
+                  ...entry,
+                  startLine: entry.startLine + delta,
+                });
+              } else {
+                nextCodeBlockMetaMap.set(lineIdx, entry);
+              }
+            }
+          }
+        }
+
+        // 3. 平移 tableMetaMap
+        let nextTableMetaMap = prevMeta.tableMetaMap;
+        if (prevMeta.tableMetaMap.size > 0) {
+          let hasAfter = false;
+          for (const key of prevMeta.tableMetaMap.keys()) {
+            if (key >= oldDirtyEnd) {
+              hasAfter = true;
+              break;
+            }
+          }
+          if (hasAfter) {
+            nextTableMetaMap = new Map();
+            for (const [lineIdx, entry] of prevMeta.tableMetaMap) {
+              nextTableMetaMap.set(lineIdx >= oldDirtyEnd ? lineIdx + delta : lineIdx, entry);
+            }
+          }
+        }
+
+        // 4. 平移 calloutMap
+        let nextCalloutMap = prevMeta.calloutMap;
+        if (prevMeta.calloutMap.size > 0) {
+          let hasAfter = false;
+          for (const key of prevMeta.calloutMap.keys()) {
+            if (key >= oldDirtyEnd) {
+              hasAfter = true;
+              break;
+            }
+          }
+          if (hasAfter) {
+            nextCalloutMap = new Map();
+            for (const [lineIdx, entry] of prevMeta.calloutMap) {
+              nextCalloutMap.set(lineIdx >= oldDirtyEnd ? lineIdx + delta : lineIdx, entry);
+            }
+          }
+        }
+
+        // 5. 平移 headingSections 并同步更新覆盖变更点的外层标题节 endLineIdx 与 hiddenCount
+        let nextHeadingSections = prevMeta.headingSections;
+        if (prevMeta.headingSections.size > 0) {
+          nextHeadingSections = new Map<number, HeadingSectionRange>();
+          for (const [lineIdx, h] of prevMeta.headingSections) {
+            if (lineIdx < prefixLen) {
+              if (h.endLineIdx >= prefixLen - 1) {
+                const newEnd = h.endLineIdx + delta;
+                nextHeadingSections.set(lineIdx, {
+                  lineIdx,
+                  level: h.level,
+                  endLineIdx: newEnd,
+                  hiddenCount: Math.max(0, newEnd - lineIdx),
+                });
+              } else {
+                nextHeadingSections.set(lineIdx, h);
+              }
+            } else {
+              const newLineIdx = lineIdx + delta;
+              nextHeadingSections.set(newLineIdx, {
+                lineIdx: newLineIdx,
+                level: h.level,
+                endLineIdx: h.endLineIdx + delta,
+                hiddenCount: h.hiddenCount,
+              });
+            }
+          }
+        }
+
+        // 6. 平移 footnotesIndex 并同步 footnoteDefLineMap
+        const nextFootnotesIndex = shiftFootnotesIndexByDelta(
+          prevMeta.footnotesIndex,
+          oldDirtyEnd,
+          delta
+        );
+
+        return {
+          isFenceLineFlags: nextFenceFlags,
+          inCodeFlags: nextInCodeFlags,
+          hasAnyTaskLine: prevMeta.hasAnyTaskLine,
+          frontmatter: prevMeta.frontmatter,
+          footnotesIndex: nextFootnotesIndex,
+          footnoteDefLineMap: nextFootnotesIndex.defStartLineMap,
+          codeBlockMetaMap: nextCodeBlockMetaMap,
+          tableMetaMap: nextTableMetaMap,
+          calloutMap: nextCalloutMap,
+          headingSections: nextHeadingSections,
+        };
+      }
     }
   }
 
@@ -1929,6 +2252,7 @@ export function computeDocumentBlockMeta(
   let tableStartIdx = -1;
   let activeCallout: { type: CalloutType; title: string } | null = null;
   const headingStack: HeadingSectionRange[] = [];
+  const footnoteCandidateLines: number[] = [];
   const lastLineIdx = Math.max(0, lineCount - 1);
 
   // Single-pass scan for code fences, task lines, tables, callouts, and heading sections
@@ -2012,6 +2336,11 @@ export function computeDocumentBlockMeta(
     if (scanCode) {
       inCodeFlags[i] = true;
       continue;
+    }
+
+    // 2.5 融合收集非 Frontmatter、非代码块正文中的脚注候选行（供单遍后直接跳过无脚注全量扫描）
+    if (lineStr.includes('[^')) {
+      footnoteCandidateLines.push(i);
     }
 
     // 3. Markdown table block tracking (only when expTableAlign is enabled)
@@ -2111,7 +2440,8 @@ export function computeDocumentBlockMeta(
     lines,
     isFenceLineFlags,
     inCodeFlags,
-    frontmatterEndLine
+    frontmatterEndLine,
+    footnoteCandidateLines
   );
 
   return {

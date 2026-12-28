@@ -423,8 +423,14 @@ export function parseFootnotesIndex(
   lines: readonly string[],
   isFenceLineFlags?: readonly boolean[],
   inCodeFlags?: readonly boolean[],
-  frontmatterEndLine?: number
+  frontmatterEndLine?: number,
+  candidateLineIndices?: readonly number[]
 ): FootnotesIndex {
+  // 若上游单遍主循环已确认非代码块正文内无任何 `[^` 候选行，O(1) 直接返回空单例
+  if (candidateLineIndices !== undefined && candidateLineIndices.length === 0) {
+    return EMPTY_FOOTNOTES_INDEX;
+  }
+
   const lineCount = lines.length;
   const fmEnd =
     frontmatterEndLine !== undefined
@@ -457,65 +463,76 @@ export function parseFootnotesIndex(
   const defLineSet = new Set<number>();
   const rawDefLineOwnership: Array<{ lineIdx: number; id: string; isStart: boolean; startLineIdx: number }> = [];
 
-  // Pass 1: Extract footnote definitions & indented continuation lines
-  let i = fmEnd >= 0 ? fmEnd + 1 : 0;
-  while (i < lineCount) {
-    if (fenceFlags[i] || codeFlags[i]) {
-      i++;
-      continue;
-    }
-    const line = lines[i];
-    if (line.includes('[^')) {
-      const m = FOOTNOTE_DEF_LINE_REGEX.exec(line);
-      if (m) {
-        const id = m[3];
-        const firstBody = m[5] || '';
-        const startLineIdx = i;
-        let endLineIdx = i;
-        const textLines: string[] = [firstBody.trim()];
-        defLineSet.add(i);
-        rawDefLineOwnership.push({ lineIdx: i, id, isStart: true, startLineIdx });
+  const parseDefinitionAt = (startIdx: number): number => {
+    const line = lines[startIdx];
+    if (!line.includes('[^')) return startIdx + 1;
+    const m = FOOTNOTE_DEF_LINE_REGEX.exec(line);
+    if (!m) return startIdx + 1;
 
-        let j = i + 1;
-        while (j < lineCount && !fenceFlags[j] && !codeFlags[j]) {
-          const nextLine = lines[j];
-          if (FOOTNOTE_DEF_LINE_REGEX.test(nextLine)) {
-            break;
-          }
-          if (CONTINUATION_INDENT_REGEX.test(nextLine)) {
-            defLineSet.add(j);
-            rawDefLineOwnership.push({ lineIdx: j, id, isStart: false, startLineIdx });
-            textLines.push(nextLine.trim());
-            endLineIdx = j;
-            j++;
-            continue;
-          }
-          // Single blank line followed by indented continuation line belongs to same definition
-          if (
-            nextLine.trim() === '' &&
-            j + 1 < lineCount &&
-            !fenceFlags[j + 1] &&
-            !codeFlags[j + 1] &&
-            CONTINUATION_INDENT_REGEX.test(lines[j + 1]) &&
-            !FOOTNOTE_DEF_LINE_REGEX.test(lines[j + 1])
-          ) {
-            defLineSet.add(j);
-            rawDefLineOwnership.push({ lineIdx: j, id, isStart: false, startLineIdx });
-            endLineIdx = j;
-            j++;
-            continue;
-          }
-          break;
-        }
+    const id = m[3];
+    const firstBody = m[5] || '';
+    const startLineIdx = startIdx;
+    let endLineIdx = startIdx;
+    const textLines: string[] = [firstBody.trim()];
+    defLineSet.add(startIdx);
+    rawDefLineOwnership.push({ lineIdx: startIdx, id, isStart: true, startLineIdx });
 
-        if (!rawDefinitions.has(id)) {
-          rawDefinitions.set(id, { id, startLineIdx, endLineIdx, textLines });
-        }
-        i = j;
+    let j = startIdx + 1;
+    while (j < lineCount && !fenceFlags![j] && !codeFlags![j]) {
+      const nextLine = lines[j];
+      if (FOOTNOTE_DEF_LINE_REGEX.test(nextLine)) {
+        break;
+      }
+      if (CONTINUATION_INDENT_REGEX.test(nextLine)) {
+        defLineSet.add(j);
+        rawDefLineOwnership.push({ lineIdx: j, id, isStart: false, startLineIdx });
+        textLines.push(nextLine.trim());
+        endLineIdx = j;
+        j++;
         continue;
       }
+      // Single blank line followed by indented continuation line belongs to same definition
+      if (
+        nextLine.trim() === '' &&
+        j + 1 < lineCount &&
+        !fenceFlags![j + 1] &&
+        !codeFlags![j + 1] &&
+        CONTINUATION_INDENT_REGEX.test(lines[j + 1]) &&
+        !FOOTNOTE_DEF_LINE_REGEX.test(lines[j + 1])
+      ) {
+        defLineSet.add(j);
+        rawDefLineOwnership.push({ lineIdx: j, id, isStart: false, startLineIdx });
+        endLineIdx = j;
+        j++;
+        continue;
+      }
+      break;
     }
-    i++;
+
+    if (!rawDefinitions.has(id)) {
+      rawDefinitions.set(id, { id, startLineIdx, endLineIdx, textLines });
+    }
+    return j;
+  };
+
+  // Pass 1: Extract footnote definitions & indented continuation lines
+  if (candidateLineIndices !== undefined) {
+    for (let c = 0; c < candidateLineIndices.length; c++) {
+      const i = candidateLineIndices[c];
+      if (i <= fmEnd || i >= lineCount || fenceFlags[i] || codeFlags[i] || defLineSet.has(i)) {
+        continue;
+      }
+      parseDefinitionAt(i);
+    }
+  } else {
+    let i = fmEnd >= 0 ? fmEnd + 1 : 0;
+    while (i < lineCount) {
+      if (fenceFlags[i] || codeFlags[i]) {
+        i++;
+        continue;
+      }
+      i = parseDefinitionAt(i);
+    }
   }
 
   // Pass 2: Scan non-frontmatter, non-code, non-definition body lines for [^id] references
@@ -523,12 +540,9 @@ export function parseFootnotesIndex(
   const refOrderMap = new Map<string, number>();
   const refOccurrences = new Map<string, FootnoteRefOccurrence[]>();
 
-  for (let lineIdx = fmEnd >= 0 ? fmEnd + 1 : 0; lineIdx < lineCount; lineIdx++) {
-    if (fenceFlags[lineIdx] || codeFlags[lineIdx] || defLineSet.has(lineIdx)) {
-      continue;
-    }
+  const scanBodyLineRefs = (lineIdx: number) => {
     const line = lines[lineIdx];
-    if (!line.includes('[^')) continue;
+    if (!line.includes('[^')) return;
 
     const tokens = tokenizeInlineMarkdown(line);
     for (let t = 0; t < tokens.length; t++) {
@@ -550,6 +564,32 @@ export function parseFootnotesIndex(
           occurrenceIndex: occList.length,
         });
       }
+    }
+  };
+
+  if (candidateLineIndices !== undefined) {
+    let lastScannedLine = -1;
+    for (let c = 0; c < candidateLineIndices.length; c++) {
+      const lineIdx = candidateLineIndices[c];
+      if (
+        lineIdx === lastScannedLine ||
+        lineIdx <= fmEnd ||
+        lineIdx >= lineCount ||
+        fenceFlags[lineIdx] ||
+        codeFlags[lineIdx] ||
+        defLineSet.has(lineIdx)
+      ) {
+        continue;
+      }
+      lastScannedLine = lineIdx;
+      scanBodyLineRefs(lineIdx);
+    }
+  } else {
+    for (let lineIdx = fmEnd >= 0 ? fmEnd + 1 : 0; lineIdx < lineCount; lineIdx++) {
+      if (fenceFlags[lineIdx] || codeFlags[lineIdx] || defLineSet.has(lineIdx)) {
+        continue;
+      }
+      scanBodyLineRefs(lineIdx);
     }
   }
 

@@ -12,6 +12,47 @@ export interface EditorCommandsDeps {
   metrics: DualLayerMetricsState;
 }
 
+export interface SelectionLineColResult {
+  sLine: number;
+  lastNl: number;
+  sCol: number;
+  eLine: number;
+}
+
+/**
+ * 零拷贝扫描文本中的换行符，直接计算选区起止行号（1-based）、起始列号（1-based）
+ * 以及 `selStart` 之前最后一个换行符的索引（未找到时为 -1），避免分配光标前全文切片字符串。
+ */
+export function computeSelectionLineCol(
+  content: string,
+  selStart: number,
+  selEnd: number
+): SelectionLineColResult {
+  const len = content.length;
+  const clampedStart = Math.max(0, Math.min(len, selStart));
+  const clampedEnd = Math.max(clampedStart, Math.min(len, selEnd));
+
+  let sLine = 1;
+  let lastNl = -1;
+  let pos = content.indexOf('\n', 0);
+  while (pos !== -1 && pos < clampedStart) {
+    sLine++;
+    lastNl = pos;
+    pos = content.indexOf('\n', pos + 1);
+  }
+  const sCol = clampedStart - lastNl;
+
+  let eLine = sLine;
+  if (clampedEnd > clampedStart) {
+    while (pos !== -1 && pos < clampedEnd) {
+      eLine++;
+      pos = content.indexOf('\n', pos + 1);
+    }
+  }
+
+  return { sLine, lastNl, sCol, eLine };
+}
+
 /**
  * Dedicated text-editing and Markdown formatting commands hook.
  * Extracted from `useDualLayerMetrics` so coordinate measurement and text mutation
@@ -136,24 +177,11 @@ export function useEditorCommands({ editorState, metrics }: EditorCommandsDeps) 
         lastMetricsTicketRef.current = `${newContent.length}:${selStart}:${selEnd}:none`;
         pendingTypingCaretSyncRef.current = true;
 
-        const beforeStart = newContent.slice(0, selStart);
-        let sLine = 1;
-        let lastNl = -1;
-        for (let i = 0; i < beforeStart.length; i++) {
-          if (beforeStart.charCodeAt(i) === 10) {
-            sLine++;
-            lastNl = i;
-          }
-        }
-        const sCol = beforeStart.length - lastNl;
-
-        let eLine = sLine;
-        if (selEnd !== selStart) {
-          const between = newContent.slice(selStart, selEnd);
-          for (let i = 0; i < between.length; i++) {
-            if (between.charCodeAt(i) === 10) eLine++;
-          }
-        }
+        const { sLine, lastNl, sCol, eLine } = computeSelectionLineCol(
+          newContent,
+          selStart,
+          selEnd
+        );
 
         // Universal Text Movement Diff Detector (Typing, Space, Backspace, Delete, Enter, Line Merge/Delete)
         if (
