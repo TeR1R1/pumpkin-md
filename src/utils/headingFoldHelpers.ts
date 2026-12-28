@@ -341,3 +341,440 @@ export function computeHeadingFoldTransitionPlan(
     durationMs,
   };
 }
+
+// ============================================================================
+// 大纲整节拖拽搬移与键盘步进调序纯函数引擎
+// ============================================================================
+
+export type HeadingMovePlacement = 'before' | 'after';
+
+export type HeadingMoveRejectReason =
+  | 'invalid_source'
+  | 'invalid_target'
+  | 'same_section'
+  | 'target_inside_source'
+  | 'no_op';
+
+export interface HeadingDropValidationResult {
+  allowed: boolean;
+  reason?: HeadingMoveRejectReason;
+}
+
+export interface MoveHeadingSectionInput {
+  /** 文档按 `\n` 拆分的原始行数组（CRLF 文档行尾保留 `\r`） */
+  lines: readonly string[];
+  /** 源标准 ATX 标题 0-based 行号 */
+  sourceHeadingLineIdx: number;
+  /** 目标标准 ATX 标题 0-based 行号 */
+  targetHeadingLineIdx: number;
+  /** 落点方位：插在目标章节之前（before）或目标章节完整子树之后（after） */
+  placement: HeadingMovePlacement;
+  /** 当前已折叠的标题 0-based 行号列表（可选） */
+  collapsedHeadingLines?: readonly number[];
+  /** 可选预计算的章节区间映射 */
+  sectionMap?: Map<number, HeadingSectionRange>;
+}
+
+export interface MoveHeadingSectionResult {
+  moved: boolean;
+  reason?: HeadingMoveRejectReason;
+  /** 搬移后的行数组（按 `\n` 拆分，与 docLineIndex.lines 保持 1:1 一致） */
+  lines: string[];
+  /** 搬移后的完整文档文本（严格保留原 LF/CRLF 与末尾换行习惯） */
+  content: string;
+  /** 搬移后源标题的新 0-based 行号 */
+  newHeadingLineIdx: number;
+  /** 搬移后源章节的新结束 0-based 行号 */
+  newSectionEndLineIdx: number;
+  /** 搬移后光标字符偏移（位于新标题行尾，不含 `\r`） */
+  cursorOffset: number;
+  /** 重映射后的已折叠标题 0-based 行号升序列表 */
+  remappedCollapsedHeadingLines: number[];
+  /** 被搬移章节包含的总行数（含标题行与下属子章节，不含剥离的接口尾空行） */
+  movedLineCount: number;
+  /** 被搬移标题的纯文本内容（去除 `#` 前缀与首尾空白） */
+  headingText: string;
+}
+
+export interface AdjacentHeadingMoveTarget {
+  targetLineIdx: number;
+  placement: HeadingMovePlacement;
+}
+
+interface TaggedLine {
+  text: string;
+  origIdx: number;
+}
+
+function isBlankLineText(text: string): boolean {
+  return text.trim().length === 0;
+}
+
+function extractAtxHeadingTitle(line: string): string {
+  const clean = line.endsWith('\r') ? line.slice(0, -1) : line;
+  const match = HEADING_SECTION_LINE_RE.exec(clean);
+  return match ? match[2].trim() : clean.trim();
+}
+
+/**
+ * O(1) 判定将源 ATX 标题整节放置到目标 ATX 标题之前或之后是否合法：
+ * - 拒绝非标准 ATX 标题（含 YAML Frontmatter 与围栏代码块内的伪标题）；
+ * - 禁止将父章节拖入自身 `[lineIdx, endLineIdx]` 子树区间内；
+ * - 识别并静默拦截原地无位移操作（no_op）。
+ */
+export function canDropHeadingSection(
+  sectionMap: ReadonlyMap<number, HeadingSectionRange>,
+  sourceHeadingLineIdx: number,
+  targetHeadingLineIdx: number,
+  placement: HeadingMovePlacement
+): HeadingDropValidationResult {
+  const src = sectionMap.get(sourceHeadingLineIdx);
+  if (!src) {
+    return { allowed: false, reason: 'invalid_source' };
+  }
+  const tgt = sectionMap.get(targetHeadingLineIdx);
+  if (!tgt) {
+    return { allowed: false, reason: 'invalid_target' };
+  }
+  if (sourceHeadingLineIdx === targetHeadingLineIdx) {
+    return { allowed: false, reason: 'same_section' };
+  }
+  if (targetHeadingLineIdx > src.lineIdx && targetHeadingLineIdx <= src.endLineIdx) {
+    return { allowed: false, reason: 'target_inside_source' };
+  }
+  if (placement === 'before' && src.endLineIdx + 1 === tgt.lineIdx) {
+    return { allowed: false, reason: 'no_op' };
+  }
+  if (placement === 'after' && tgt.endLineIdx + 1 === src.lineIdx) {
+    return { allowed: false, reason: 'no_op' };
+  }
+  return { allowed: true };
+}
+
+/**
+ * 计算大纲键盘步进调序（Alt+ArrowUp / Alt+ArrowDown）的落点目标：
+ * - 优先与同级且同父章节下的相邻兄弟章节互换；
+ * - 若不存在同级兄弟章节，则回退至最近的可合法放置的相邻 ATX 标题。
+ */
+export function findAdjacentHeadingMoveTarget(
+  sectionMap: ReadonlyMap<number, HeadingSectionRange>,
+  sourceHeadingLineIdx: number,
+  direction: 'up' | 'down'
+): AdjacentHeadingMoveTarget | null {
+  const src = sectionMap.get(sourceHeadingLineIdx);
+  if (!src) return null;
+
+  const ordered = Array.from(sectionMap.values()).sort((a, b) => a.lineIdx - b.lineIdx);
+  const srcPos = ordered.findIndex((item) => item.lineIdx === sourceHeadingLineIdx);
+  if (srcPos === -1) return null;
+
+  if (direction === 'up') {
+    // 1. 优先寻找同父章节下的上一个同级兄弟标题
+    for (let i = srcPos - 1; i >= 0; i--) {
+      const candidate = ordered[i];
+      if (candidate.level < src.level) break;
+      if (candidate.level === src.level) {
+        if (canDropHeadingSection(sectionMap, sourceHeadingLineIdx, candidate.lineIdx, 'before').allowed) {
+          return { targetLineIdx: candidate.lineIdx, placement: 'before' };
+        }
+      }
+    }
+    // 2. 回退：寻找最近的可放置前驱 ATX 标题
+    for (let i = srcPos - 1; i >= 0; i--) {
+      const candidate = ordered[i];
+      if (canDropHeadingSection(sectionMap, sourceHeadingLineIdx, candidate.lineIdx, 'before').allowed) {
+        return { targetLineIdx: candidate.lineIdx, placement: 'before' };
+      }
+    }
+    return null;
+  }
+
+  // direction === 'down'
+  // 1. 优先寻找同父章节下的下一个同级兄弟标题（跳过源章节自身子树）
+  for (let i = srcPos + 1; i < ordered.length; i++) {
+    const candidate = ordered[i];
+    if (candidate.lineIdx <= src.endLineIdx) continue;
+    if (candidate.level < src.level) break;
+    if (candidate.level === src.level) {
+      if (canDropHeadingSection(sectionMap, sourceHeadingLineIdx, candidate.lineIdx, 'after').allowed) {
+        return { targetLineIdx: candidate.lineIdx, placement: 'after' };
+      }
+    }
+  }
+  // 2. 回退：寻找最近的可放置后继 ATX 标题
+  for (let i = srcPos + 1; i < ordered.length; i++) {
+    const candidate = ordered[i];
+    if (candidate.lineIdx <= src.endLineIdx) continue;
+    if (canDropHeadingSection(sectionMap, sourceHeadingLineIdx, candidate.lineIdx, 'after').allowed) {
+      return { targetLineIdx: candidate.lineIdx, placement: 'after' };
+    }
+  }
+  return null;
+}
+
+/**
+ * 纯函数整节搬移引擎：
+ * - 复用 `computeHeadingSections` 自动跳过 YAML Frontmatter 与围栏代码块；
+ * - 禁止将父章节拖入自身 `[lineIdx, endLineIdx]` 子树区间内；
+ * - 规范化搬移接口处的空行衔接（避免粘连或多余连续空行）；
+ * - 严格保留原文档换行符（LF / CRLF）与末尾换行习惯；
+ * - 精确重映射已折叠标题的 0-based 行号（包含被搬移父/子标题及未搬移标题）。
+ */
+export function moveHeadingSectionLines(
+  input: MoveHeadingSectionInput
+): MoveHeadingSectionResult {
+  const {
+    lines: rawLines,
+    sourceHeadingLineIdx,
+    targetHeadingLineIdx,
+    placement,
+    collapsedHeadingLines = [],
+  } = input;
+
+  const originalLines = rawLines.slice();
+  const originalContent = originalLines.join('\n');
+  const sortedCollapsed = Array.from(new Set(collapsedHeadingLines)).sort((a, b) => a - b);
+
+  const buildRejected = (reason: HeadingMoveRejectReason): MoveHeadingSectionResult => {
+    const fallbackHeadingText =
+      sourceHeadingLineIdx >= 0 && sourceHeadingLineIdx < originalLines.length
+        ? extractAtxHeadingTitle(originalLines[sourceHeadingLineIdx])
+        : '';
+    return {
+      moved: false,
+      reason,
+      lines: originalLines,
+      content: originalContent,
+      newHeadingLineIdx: sourceHeadingLineIdx,
+      newSectionEndLineIdx: sourceHeadingLineIdx,
+      cursorOffset: 0,
+      remappedCollapsedHeadingLines: sortedCollapsed,
+      movedLineCount: 0,
+      headingText: fallbackHeadingText,
+    };
+  };
+
+  if (originalLines.length === 0) {
+    return buildRejected('invalid_source');
+  }
+
+  // 检测原文档换行符（CRLF/LF）与末尾换行习惯
+  const hasCrlf = originalLines.some((line) => line.endsWith('\r'));
+  const eol = hasCrlf ? '\r\n' : '\n';
+  const hasTrailingNewline =
+    originalLines.length > 1 && originalLines[originalLines.length - 1] === '';
+
+  const workLineCount = hasTrailingNewline ? originalLines.length - 1 : originalLines.length;
+  const workLines: string[] = new Array(workLineCount);
+  for (let i = 0; i < workLineCount; i++) {
+    const line = originalLines[i];
+    workLines[i] = line.endsWith('\r') ? line.slice(0, -1) : line;
+  }
+
+  // 始终在剥离末尾合成空行后的 workLines 上解析章节区间，避免将 EOF 尾换行误拖入正文中间
+  const sections =
+    input.sectionMap && !hasTrailingNewline
+      ? input.sectionMap
+      : computeHeadingSections(workLines);
+
+  const validation = canDropHeadingSection(
+    sections,
+    sourceHeadingLineIdx,
+    targetHeadingLineIdx,
+    placement
+  );
+  if (!validation.allowed) {
+    return buildRejected(validation.reason ?? 'no_op');
+  }
+
+  const src = sections.get(sourceHeadingLineIdx)!;
+  const tgt = sections.get(targetHeadingLineIdx)!;
+  const headingText = extractAtxHeadingTitle(workLines[src.lineIdx]);
+
+  const originalEndedWithBlank =
+    workLines.length > 0 && isBlankLineText(workLines[workLines.length - 1]);
+
+  const tagged: TaggedLine[] = workLines.map((text, idx) => ({
+    text,
+    origIdx: idx,
+  }));
+
+  // 1. 提取源章节内容并剥离尾部接口空行（始终保留标题行本身）
+  const sourceRaw = tagged.slice(src.lineIdx, src.endLineIdx + 1);
+  let sourceCoreEnd = sourceRaw.length - 1;
+  while (sourceCoreEnd > 0 && isBlankLineText(sourceRaw[sourceCoreEnd].text)) {
+    sourceCoreEnd--;
+  }
+  const sourceCore = sourceRaw.slice(0, sourceCoreEnd + 1);
+
+  // 2. 移除源章节并清理移除接口处的多余连续空行或尾部悬空行
+  const beforeSrc = tagged.slice(0, src.lineIdx);
+  const afterSrc = tagged.slice(src.endLineIdx + 1);
+  const remaining: TaggedLine[] = [...beforeSrc, ...afterSrc];
+
+  const removalPos = beforeSrc.length;
+  if (removalPos > 0 && removalPos < remaining.length) {
+    while (
+      removalPos < remaining.length &&
+      isBlankLineText(remaining[removalPos - 1].text) &&
+      isBlankLineText(remaining[removalPos].text)
+    ) {
+      remaining.splice(removalPos, 1);
+    }
+  } else if (removalPos === 0) {
+    while (remaining.length > 0 && isBlankLineText(remaining[0].text)) {
+      remaining.shift();
+    }
+  }
+  if (!originalEndedWithBlank) {
+    while (
+      remaining.length > 0 &&
+      isBlankLineText(remaining[remaining.length - 1].text)
+    ) {
+      remaining.pop();
+    }
+  }
+
+  // 3. 在剩余行中定位目标插槽
+  let insertPos = -1;
+  if (placement === 'before') {
+    insertPos = remaining.findIndex((item) => item.origIdx === tgt.lineIdx);
+  } else {
+    let lastTargetContentPos = -1;
+    for (let i = 0; i < remaining.length; i++) {
+      const orig = remaining[i].origIdx;
+      if (orig >= tgt.lineIdx && orig <= tgt.endLineIdx) {
+        if (orig === tgt.lineIdx || !isBlankLineText(remaining[i].text)) {
+          lastTargetContentPos = i;
+        }
+      }
+    }
+    if (lastTargetContentPos !== -1) {
+      insertPos = lastTargetContentPos + 1;
+    }
+  }
+
+  if (insertPos === -1) {
+    return buildRejected('invalid_target');
+  }
+
+  // 4. 规范化插入点前后空行衔接
+  const beforeInsert = remaining.slice(0, insertPos);
+  const afterInsert = remaining.slice(insertPos);
+
+  while (
+    beforeInsert.length >= 2 &&
+    isBlankLineText(beforeInsert[beforeInsert.length - 1].text) &&
+    isBlankLineText(beforeInsert[beforeInsert.length - 2].text)
+  ) {
+    beforeInsert.pop();
+  }
+  while (
+    afterInsert.length >= 2 &&
+    isBlankLineText(afterInsert[0].text) &&
+    isBlankLineText(afterInsert[1].text)
+  ) {
+    afterInsert.shift();
+  }
+
+  const needBlankBefore =
+    beforeInsert.length > 0 && !isBlankLineText(beforeInsert[beforeInsert.length - 1].text);
+  const needBlankAfter =
+    afterInsert.length > 0 && !isBlankLineText(afterInsert[0].text);
+
+  const finalTagged: TaggedLine[] = [
+    ...beforeInsert,
+    ...(needBlankBefore ? [{ text: '', origIdx: -1 }] : []),
+    ...sourceCore,
+    ...(needBlankAfter ? [{ text: '', origIdx: -1 }] : []),
+    ...afterInsert,
+  ];
+
+  // 清理文档末尾因搬移产生的多余悬空行（若原文档末尾无额外空行）
+  if (!originalEndedWithBlank) {
+    while (
+      finalTagged.length > 0 &&
+      finalTagged[finalTagged.length - 1].origIdx === -1 &&
+      isBlankLineText(finalTagged[finalTagged.length - 1].text)
+    ) {
+      finalTagged.pop();
+    }
+  }
+
+  const finalWorkLines = finalTagged.map((item) => item.text);
+  const origToNextIdx = new Map<number, number>();
+  for (let i = 0; i < finalTagged.length; i++) {
+    if (finalTagged[i].origIdx >= 0) {
+      origToNextIdx.set(finalTagged[i].origIdx, i);
+    }
+  }
+
+  const newHeadingLineIdx = origToNextIdx.get(src.lineIdx) ?? 0;
+  const nextSections = computeHeadingSections(finalWorkLines);
+  const newSection = nextSections.get(newHeadingLineIdx);
+  const newSectionEndLineIdx = newSection
+    ? newSection.endLineIdx
+    : Math.min(finalWorkLines.length - 1, newHeadingLineIdx + sourceCore.length - 1);
+
+  // 精确重映射所有已折叠标题行号（过滤已失效或无隐藏行的标题）
+  const remappedSet = new Set<number>();
+  for (const oldIdx of sortedCollapsed) {
+    const mappedIdx = origToNextIdx.get(oldIdx);
+    if (mappedIdx === undefined) continue;
+    const sec = nextSections.get(mappedIdx);
+    if (sec && sec.hiddenCount > 0) {
+      remappedSet.add(mappedIdx);
+    }
+  }
+  const remappedCollapsedHeadingLines = Array.from(remappedSet).sort((a, b) => a - b);
+
+  // 还原原文档换行符（LF/CRLF）与末尾换行习惯
+  const nextContent =
+    finalWorkLines.join(eol) + (hasTrailingNewline ? eol : '');
+  const nextLines = nextContent.split('\n');
+
+  // 计算新标题行尾的字符偏移（位于 `\r\n` / `\n` 之前）
+  let cursorOffset = 0;
+  for (let i = 0; i < newHeadingLineIdx; i++) {
+    cursorOffset += finalWorkLines[i].length + eol.length;
+  }
+  cursorOffset += finalWorkLines[newHeadingLineIdx]?.length ?? 0;
+
+  return {
+    moved: true,
+    lines: nextLines,
+    content: nextContent,
+    newHeadingLineIdx,
+    newSectionEndLineIdx,
+    cursorOffset,
+    remappedCollapsedHeadingLines,
+    movedLineCount: sourceCore.length,
+    headingText,
+  };
+}
+
+let pendingManualFoldRemap: { path: string; content: string } | null = null;
+
+/**
+ * 标记指定文档的当前内容已由整节搬移引擎完成精确折叠行号重映射，
+ * 避免随后的通用前后缀 Diff 自动重映射将其覆盖。
+ */
+export function markHeadingFoldRemapped(path: string, content: string): void {
+  pendingManualFoldRemap = { path, content };
+}
+
+/**
+ * 消费一次手动折叠重映射标记；仅当文档路径与内容完全匹配时返回 true 并清零。
+ */
+export function consumeHeadingFoldRemapped(path: string, content: string): boolean {
+  if (
+    pendingManualFoldRemap &&
+    pendingManualFoldRemap.path === path &&
+    pendingManualFoldRemap.content === content
+  ) {
+    pendingManualFoldRemap = null;
+    return true;
+  }
+  return false;
+}
+

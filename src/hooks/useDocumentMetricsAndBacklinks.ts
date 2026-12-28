@@ -1,6 +1,10 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 
 import type { OutlineItem } from '../types/editor';
+import {
+  computeHeadingSections,
+  type HeadingSectionRange,
+} from '../utils/headingFoldHelpers';
 import { analyzeWordCountAndTags } from '../utils/richBlockHelpers';
 import {
   DEFAULT_CLEAN_CACHE_MAX_LENGTH,
@@ -58,6 +62,43 @@ export function stabilizeHeadingsReference(
     }
   }
   return prev;
+}
+
+/**
+ * 浅比较标准 ATX 标题章节区间映射。
+ * 当章节起止行号与层级均未发生变化时复用旧 Map 引用，避免日常击键引起大纲冗余重渲染。
+ */
+export function stabilizeHeadingSectionsReference(
+  prev: ReadonlyMap<number, HeadingSectionRange>,
+  next: Map<number, HeadingSectionRange>
+): ReadonlyMap<number, HeadingSectionRange> {
+  if (prev.size !== next.size) return next;
+  for (const [lineIdx, nextSec] of next.entries()) {
+    const prevSec = prev.get(lineIdx);
+    if (
+      !prevSec ||
+      prevSec.lineIdx !== nextSec.lineIdx ||
+      prevSec.level !== nextSec.level ||
+      prevSec.endLineIdx !== nextSec.endLineIdx ||
+      prevSec.hiddenCount !== nextSec.hiddenCount
+    ) {
+      return next;
+    }
+  }
+  return prev;
+}
+
+type ImmediateAnalysisListener = (docPath: string, content: string) => void;
+const immediateAnalysisListeners = new Set<ImmediateAnalysisListener>();
+
+/**
+ * 通知大纲与文档指标钩子立即同步指定文档的最新内容，绕过 120ms/320ms 防抖窗口，
+ * 消除章节整节搬移后的大纲列表延迟回弹。
+ */
+export function requestImmediateOutlineAnalysis(docPath: string, content: string): void {
+  immediateAnalysisListeners.forEach((listener) => {
+    listener(docPath, content);
+  });
 }
 
 export interface DocumentMetricsAndBacklinksDeps {
@@ -137,6 +178,20 @@ export function useDocumentMetricsAndBacklinks({
     debouncedAnalysisState.content,
   ]);
 
+  useEffect(() => {
+    const listener: ImmediateAnalysisListener = (docPath, content) => {
+      setDebouncedAnalysisState((prev) =>
+        prev.path === docPath && prev.content === content
+          ? prev
+          : { path: docPath, content }
+      );
+    };
+    immediateAnalysisListeners.add(listener);
+    return () => {
+      immediateAnalysisListeners.delete(listener);
+    };
+  }, []);
+
   const effectiveAnalysisContent =
     debouncedAnalysisState.path !== currentDocPath
       ? rawAnalysisContent
@@ -153,6 +208,9 @@ export function useDocumentMetricsAndBacklinks({
   };
 
   const prevHeadingsRef = useRef<OutlineItem[]>([]);
+  const prevHeadingSectionsRef = useRef<ReadonlyMap<number, HeadingSectionRange>>(
+    new Map()
+  );
 
   const deferredHeavyMetrics = useMemo(() => {
     const content = effectiveAnalysisContent;
@@ -194,9 +252,17 @@ export function useDocumentMetricsAndBacklinks({
     const stableHeadings = stabilizeHeadingsReference(prevHeadingsRef.current, headings);
     prevHeadingsRef.current = stableHeadings;
 
+    const rawSections = computeHeadingSections(lines);
+    const stableHeadingSections = stabilizeHeadingSectionsReference(
+      prevHeadingSectionsRef.current,
+      rawSections
+    );
+    prevHeadingSectionsRef.current = stableHeadingSections;
+
     return {
       nonSpaceChars: enhanced.nonSpaceChars,
       headings: stableHeadings,
+      headingSections: stableHeadingSections,
       wordCount: enhanced.wordCount,
       cjkChars: enhanced.cjkChars,
       enWords: enhanced.enWords,
@@ -216,6 +282,7 @@ export function useDocumentMetricsAndBacklinks({
       chars: content.length,
       nonSpaceChars: deferredHeavyMetrics.nonSpaceChars,
       headings: deferredHeavyMetrics.headings,
+      headingSections: deferredHeavyMetrics.headingSections,
       wordCount: deferredHeavyMetrics.wordCount,
       cjkChars: deferredHeavyMetrics.cjkChars,
       enWords: deferredHeavyMetrics.enWords,

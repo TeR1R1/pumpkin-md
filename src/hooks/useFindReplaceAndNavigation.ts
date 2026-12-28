@@ -3,6 +3,7 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { playKeySound } from '../utils/soundEngineLoader';
 import { cursorMetricsStore } from '../stores/cursorMetricsStore';
 import {
+  consumeHeadingFoldRemapped,
   getExpandedHeadingsForLine,
   remapCollapsedHeadingLines,
 } from '../utils/headingFoldHelpers';
@@ -420,6 +421,14 @@ export function useFindReplaceAndNavigation({
       return;
     }
 
+    // 章节整节搬移已精确重映射已折叠标题行号，跳过本次基于前后缀 Diff 的通用重映射
+    if (
+      currentDoc?.content !== undefined &&
+      consumeHeadingFoldRemapped(docPath, currentDoc.content)
+    ) {
+      return;
+    }
+
     setCollapsedHeadingsByDoc((prev) => {
       const existing = prev[docPath];
       if (!existing || existing.length === 0) return prev;
@@ -437,7 +446,7 @@ export function useFindReplaceAndNavigation({
       }
       return { ...prev, [docPath]: remapped };
     });
-  }, [currentDoc?.path, docLineIndex.lines, docBlockMeta.headingSections, setCollapsedHeadingsByDoc]);
+  }, [currentDoc?.path, currentDoc?.content, docLineIndex.lines, docBlockMeta.headingSections, setCollapsedHeadingsByDoc]);
 
   const jumpToMatch = (direction: 'next' | 'prev') => {
     if (!findMatches.length || !textareaRef.current) return;

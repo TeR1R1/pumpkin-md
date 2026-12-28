@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { OpenFileTab } from '../types/editor';
 import type { WikilinkAstrolabeDocEntry } from '../components/WikilinkAstrolabe';
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
@@ -8,6 +8,7 @@ import type { DualLayerMetricsState } from './useDualLayerMetrics';
 import type { EditorCommandsState } from './useEditorCommands';
 import type { DualLayerInteractionsState } from './useDualLayerInteractions';
 import type { HubAndDocumentAnalysisState } from './useHubAndDocumentAnalysis';
+import { requestImmediateOutlineAnalysis } from './useDocumentMetricsAndBacklinks';
 import type { DocumentExportState } from './useDocumentExport';
 import type { VersionHistoryState } from './useVersionHistory';
 import type { SettingsSharedProps } from '../components/SettingsPopover';
@@ -137,6 +138,22 @@ export function useAppSlices(domains: AppDomainBundle) {
   const latestRef = useRef(domains);
   latestRef.current = domains;
 
+  const sectionJumpRafRef = useRef<number | null>(null);
+  const sectionSpotlightTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (sectionJumpRafRef.current !== null) {
+        cancelAnimationFrame(sectionJumpRafRef.current);
+        sectionJumpRafRef.current = null;
+      }
+      if (sectionSpotlightTimerRef.current !== null) {
+        window.clearTimeout(sectionSpotlightTimerRef.current);
+        sectionSpotlightTimerRef.current = null;
+      }
+    };
+  }, []);
+
   // Stable action wrappers (created once, always delegate to latest domain hooks)
   const actions = useMemo(() => {
     return {
@@ -234,6 +251,93 @@ export function useAppSlices(domains: AppDomainBundle) {
       deleteCurrentLine: (
         ...args: Parameters<EditorCommandsState['deleteCurrentLine']>
       ) => latestRef.current.editorCommands.deleteCurrentLine(...args),
+      moveHeadingSection: (
+        ...args: Parameters<EditorCommandsState['moveHeadingSection']>
+      ) => {
+        const result = latestRef.current.editorCommands.moveHeadingSection(...args);
+        if (!result || !result.moved) {
+          return result;
+        }
+
+        const { editorState: curEditor, workspaceSync: curSync } =
+          latestRef.current;
+        const docPath = curEditor.activeTabPath;
+        if (docPath) {
+          // 立即同步刷新大纲数据，消除 120ms/320ms 防抖引起的列表延迟回弹
+          requestImmediateOutlineAnalysis(docPath, result.content);
+        }
+
+        const targetLineNumber = result.newHeadingLineIdx + 1;
+        const displayTitle = result.headingText || `第 ${targetLineNumber} 行`;
+        curSync.showToast(`已将「${displayTitle}」移至第 ${targetLineNumber} 行，按 Ctrl+Z 撤销`);
+
+        if (sectionJumpRafRef.current !== null) {
+          cancelAnimationFrame(sectionJumpRafRef.current);
+          sectionJumpRafRef.current = null;
+        }
+        if (sectionSpotlightTimerRef.current !== null) {
+          window.clearTimeout(sectionSpotlightTimerRef.current);
+          sectionSpotlightTimerRef.current = null;
+        }
+
+        // 等待 React 提交新正文与布局高度后再平滑滚动落点并触发柔和光晕反馈
+        sectionJumpRafRef.current = requestAnimationFrame(() => {
+          sectionJumpRafRef.current = null;
+          const latest = latestRef.current;
+          latest.hubAnalysis.handleLineJumpInner(targetLineNumber);
+
+          const es = latest.editorState;
+          if (es.reducedMotion || es.readableMdMode) {
+            es.setUndoSpotlight(null);
+            return;
+          }
+
+          const startLineIdx = result.newHeadingLineIdx;
+          const highlightEndLineIdx = Math.min(
+            result.newSectionEndLineIdx,
+            startLineIdx + 5
+          );
+          const preEl = es.highlightPreRef.current;
+          const startLineEl = preEl ? es.getLineDomElement(preEl, startLineIdx) : null;
+          const endLineEl =
+            preEl && highlightEndLineIdx !== startLineIdx
+              ? es.getLineDomElement(preEl, highlightEndLineIdx)
+              : startLineEl;
+
+          const fallbackTop =
+            (es.docLayoutHeightsRef.current.lineTopOffsets[startLineIdx] ??
+              startLineIdx * es.exactLineHeightPx) + 24;
+          const measuredTop = startLineEl ? startLineEl.offsetTop : fallbackTop;
+          const measuredBottom = endLineEl
+            ? endLineEl.offsetTop + endLineEl.offsetHeight
+            : measuredTop +
+              Math.max(1, highlightEndLineIdx - startLineIdx + 1) * es.exactLineHeightPx;
+          const measuredHeight = Math.max(
+            es.exactLineHeightPx,
+            measuredBottom - measuredTop
+          );
+
+          const spotId = Date.now() + Math.random();
+          es.setUndoSpotlight({
+            id: spotId,
+            top: measuredTop,
+            height: measuredHeight,
+          });
+          const safeScale =
+            typeof es.animDurationScale === 'number' && Number.isFinite(es.animDurationScale)
+              ? Math.max(0.35, es.animDurationScale)
+              : 1;
+          const clearDelayMs = Math.round(780 * safeScale);
+          sectionSpotlightTimerRef.current = window.setTimeout(() => {
+            latestRef.current.editorState.setUndoSpotlight((prev) =>
+              prev && prev.id === spotId ? null : prev
+            );
+            sectionSpotlightTimerRef.current = null;
+          }, clearDelayMs);
+        });
+
+        return result;
+      },
       executeSlashCommand: (
         ...args: Parameters<DualLayerInteractionsState['executeSlashCommand']>
       ) => latestRef.current.interactions.executeSlashCommand(...args),
@@ -883,9 +987,11 @@ export function useAppSlices(domains: AppDomainBundle) {
       uiPopoverTransition: editorState.uiPopoverTransition,
       hasCurrentDoc,
       headings: hubAnalysis.docMetrics.headings,
+      headingSections: hubAnalysis.docMetrics.headingSections,
       backlinks: hubAnalysis.backlinks,
       activeHeadingLine: hubAnalysis.activeHeadingLine,
       handleLineJump: actions.handleLineJump,
+      moveHeadingSection: actions.moveHeadingSection,
       openFileAtLocation: actions.openFileAtLocation,
       outlineExpanded: hubAnalysis.outlineExpanded,
     }),
@@ -901,6 +1007,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       editorState.uiPopoverTransition,
       hasCurrentDoc,
       hubAnalysis.docMetrics.headings,
+      hubAnalysis.docMetrics.headingSections,
       hubAnalysis.backlinks,
       hubAnalysis.activeHeadingLine,
       hubAnalysis.outlineExpanded,

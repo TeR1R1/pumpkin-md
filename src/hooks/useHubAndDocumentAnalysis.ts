@@ -10,11 +10,12 @@ import type { DualLayerInteractionsState } from './useDualLayerInteractions';
 import { useFindReplaceAndNavigation } from './useFindReplaceAndNavigation';
 import {
   stabilizeHeadingsReference,
+  stabilizeHeadingSectionsReference,
   useDocumentMetricsAndBacklinks,
 } from './useDocumentMetricsAndBacklinks';
 import { useLiveSemanticHighlight } from './useLiveSemanticHighlight';
 
-export { stabilizeHeadingsReference };
+export { stabilizeHeadingsReference, stabilizeHeadingSectionsReference };
 
 export interface TableTrackingDecisionInput {
   prevTableSig: string;
