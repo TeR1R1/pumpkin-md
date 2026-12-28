@@ -21,7 +21,15 @@ import {
   resolveSseExternalWatchSupport,
   shouldTriggerVisibilitySync,
 } from '../src/hooks/useWorkspaceSync.ts';
-import { createWorkspaceLiveSyncEventHandler } from '../src/hooks/useWorkspaceLiveSync.ts';
+import {
+  DEFAULT_FALLBACK_POLL_BASE_MS,
+  DEFAULT_FALLBACK_POLL_MAX_MS,
+  computeFallbackPollDelayMs,
+  createFallbackPollScheduler,
+  createWorkspaceLiveSyncEventHandler,
+  shouldScheduleFallbackPoll,
+} from '../src/hooks/useWorkspaceLiveSync.ts';
+import { DEFAULT_MAX_TAB_HISTORY } from '../src/utils/workspaceSyncRaces.ts';
 
 interface SseMessage {
   type?: string;
@@ -1318,5 +1326,319 @@ describe('SSE 连接限额、背压淘汰、大文档元数据广播与重连补
     assert.equal(tabs[0].content, 'v4-inline-newer');
 
     controller.dispose();
+  });
+
+  it('SSE 连续热重载超过 60 次时 tab.history 严格截断至 60 步且重置光标', () => {
+    const filePath = "/TeRiRi's Home/hot-cap.md";
+    let tabs: OpenFileTab[] = [
+      {
+        path: filePath,
+        name: 'hot-cap.md',
+        content: 'v0',
+        savedContent: 'v0',
+        mtimeMs: 1000,
+        history: [{ content: 'v0', selectionStart: 0, selectionEnd: 0 }],
+        historyIndex: 0,
+      },
+    ];
+
+    const controller = createWorkspaceLiveSyncEventHandler({
+      workspaceId: 'server:default',
+      getActiveWorkspaceId: () => 'server:default',
+      getTabs: () => tabs,
+      treeRef: {
+        current: [{ name: 'hot-cap.md', path: filePath, type: 'file', mtimeMs: 1000, size: 2 }],
+      },
+      provider: {
+        readFile: async () => ({ path: filePath, content: '', mtimeMs: 0, size: 0 }),
+      },
+      onSseConnectedChange: () => {},
+      onExternalWatchSupportChange: () => {},
+      scheduleTreeRefresh: () => {},
+      triggerReconnectSync: () => {},
+      writeCache: () => {},
+      emitDocCorpusUpdate: () => {},
+      setTabs: (updater) => {
+        tabs = updater(tabs);
+      },
+      setSaveState: () => {},
+      showToast: () => {},
+    });
+
+    for (let i = 1; i <= 70; i++) {
+      controller.handleEvent({
+        type: 'file-updated',
+        path: filePath,
+        content: `v${i}`,
+        mtimeMs: 1000 + i,
+      });
+    }
+
+    assert.equal(tabs[0].content, 'v70');
+    assert.equal(tabs[0].savedContent, 'v70');
+    assert.equal(tabs[0].history.length, DEFAULT_MAX_TAB_HISTORY);
+    assert.equal(tabs[0].historyIndex, DEFAULT_MAX_TAB_HISTORY - 1);
+    assert.deepEqual(tabs[0].history[tabs[0].historyIndex], {
+      content: 'v70',
+      selectionStart: 0,
+      selectionEnd: 0,
+    });
+    assert.equal(tabs[0].history[0].content, 'v11');
+
+    controller.dispose();
+  });
+});
+
+describe('降级轮询指数退避与按需调度状态机', () => {
+  it('computeFallbackPollDelayMs 按连续失败次数指数递增并封顶至 30_000ms，归零后恢复基础间隔', () => {
+    assert.equal(DEFAULT_FALLBACK_POLL_BASE_MS, 2000);
+    assert.equal(DEFAULT_FALLBACK_POLL_MAX_MS, 30_000);
+
+    assert.equal(computeFallbackPollDelayMs(0), 2000);
+    assert.equal(computeFallbackPollDelayMs(1), 4000);
+    assert.equal(computeFallbackPollDelayMs(2), 8000);
+    assert.equal(computeFallbackPollDelayMs(3), 16_000);
+    assert.equal(computeFallbackPollDelayMs(4), 30_000);
+    assert.equal(computeFallbackPollDelayMs(5), 30_000);
+    assert.equal(computeFallbackPollDelayMs(100), 30_000);
+
+    // 负数或非有限数值归零处理，自定义基础间隔与上限生效
+    assert.equal(computeFallbackPollDelayMs(-3), 2000);
+    assert.equal(computeFallbackPollDelayMs(Number.NaN), 2000);
+    assert.equal(computeFallbackPollDelayMs(2, 1000, 3500), 3500);
+  });
+
+  it('shouldScheduleFallbackPoll 在 SSE 正常、页面隐藏、工作区切换或已销毁时均禁止挂起定时器', () => {
+    assert.equal(
+      shouldScheduleFallbackPoll({
+        disposed: false,
+        isWorkspaceActive: true,
+        sseConnected: false,
+        documentHidden: false,
+      }),
+      true
+    );
+    assert.equal(
+      shouldScheduleFallbackPoll({
+        disposed: false,
+        isWorkspaceActive: true,
+        sseConnected: true,
+        documentHidden: false,
+      }),
+      false
+    );
+    assert.equal(
+      shouldScheduleFallbackPoll({
+        disposed: false,
+        isWorkspaceActive: true,
+        sseConnected: false,
+        documentHidden: true,
+      }),
+      false
+    );
+    assert.equal(
+      shouldScheduleFallbackPoll({
+        disposed: false,
+        isWorkspaceActive: false,
+        sseConnected: false,
+        documentHidden: false,
+      }),
+      false
+    );
+    assert.equal(
+      shouldScheduleFallbackPoll({
+        disposed: true,
+        isWorkspaceActive: true,
+        sseConnected: false,
+        documentHidden: false,
+      }),
+      false
+    );
+  });
+
+  it('按需调度在 SSE 连接/隐藏时不空转，连续失败时指数退避，并在 SSE 重连、恢复可见或 online 时打断长退避', async () => {
+    let nextTimerId = 1;
+    const timers = new Map<number, { cb: () => void; delayMs: number }>();
+    const scheduledDelays: number[] = [];
+
+    let workspaceActive = true;
+    let sseConnected = true;
+    let externalWatchSupported = true;
+    let documentHidden = false;
+    let shouldFailPoll = false;
+    let pollCount = 0;
+    const recordedErrors: number[] = [];
+
+    const scheduler = createFallbackPollScheduler<number>({
+      isWorkspaceActive: () => workspaceActive,
+      isSseConnected: () => sseConnected,
+      isExternalWatchSupported: () => externalWatchSupported,
+      isDocumentHidden: () => documentHidden,
+      executePoll: async () => {
+        pollCount += 1;
+        if (shouldFailPoll) {
+          throw new Error('simulated network failure');
+        }
+      },
+      onPollError: (_err, failures) => {
+        recordedErrors.push(failures);
+      },
+      setTimeoutFn: (cb, delayMs) => {
+        const id = nextTimerId++;
+        timers.set(id, { cb, delayMs });
+        scheduledDelays.push(delayMs);
+        return id;
+      },
+      clearTimeoutFn: (id) => {
+        timers.delete(id);
+      },
+    });
+
+    const fireOnlyTimer = async () => {
+      assert.equal(timers.size, 1);
+      const [id, entry] = Array.from(timers.entries())[0];
+      timers.delete(id);
+      entry.cb();
+      await Promise.resolve();
+      await Promise.resolve();
+    };
+
+    // 1. SSE 已连接时调用 start() 不挂起任何定时器
+    scheduler.start();
+    assert.equal(timers.size, 0);
+    assert.equal(scheduler.hasScheduledTimer(), false);
+
+    // 2. SSE 断连后从基础间隔 2000ms 启动降级轮询
+    sseConnected = false;
+    scheduler.handleSseDisconnected(true);
+    assert.equal(timers.size, 1);
+    assert.equal(scheduledDelays[scheduledDelays.length - 1], 2000);
+
+    // 3. 连续失败触发指数退避：4000 -> 8000 -> 16000 -> 30000 -> 30000
+    shouldFailPoll = true;
+    await fireOnlyTimer();
+    assert.equal(scheduler.getConsecutiveFailures(), 1);
+    assert.equal(scheduledDelays[scheduledDelays.length - 1], 4000);
+
+    // 已处于断连状态下的重复 disconnected 事件不会重置退避进度
+    scheduler.handleSseDisconnected(false);
+    assert.equal(scheduler.getConsecutiveFailures(), 1);
+    assert.equal(timers.size, 1);
+
+    await fireOnlyTimer();
+    assert.equal(scheduledDelays[scheduledDelays.length - 1], 8000);
+    await fireOnlyTimer();
+    assert.equal(scheduledDelays[scheduledDelays.length - 1], 16_000);
+    await fireOnlyTimer();
+    assert.equal(scheduledDelays[scheduledDelays.length - 1], 30_000);
+    await fireOnlyTimer();
+    assert.equal(scheduledDelays[scheduledDelays.length - 1], 30_000);
+    assert.deepEqual(recordedErrors, [1, 2, 3, 4, 5]);
+
+    // 4. 网络恢复 online：打断 30_000ms 长退避、归零失败计数并立即同步一次
+    shouldFailPoll = false;
+    const pollBeforeOnline = pollCount;
+    scheduler.handleOnline();
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(pollCount, pollBeforeOnline + 1);
+    assert.equal(scheduler.getConsecutiveFailures(), 0);
+    assert.equal(scheduledDelays[scheduledDelays.length - 1], 2000);
+
+    // 5. 页面隐藏立即清除挂起定时器；恢复可见时立即同步一次
+    documentHidden = true;
+    scheduler.handleVisibilityChange();
+    assert.equal(timers.size, 0);
+
+    documentHidden = false;
+    const pollBeforeVisible = pollCount;
+    scheduler.handleVisibilityChange();
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(pollCount, pollBeforeVisible + 1);
+    assert.equal(timers.size, 1);
+
+    // 6. SSE 重连后立即清除挂起定时器并归零失败计数
+    sseConnected = true;
+    scheduler.handleSseConnected();
+    assert.equal(timers.size, 0);
+    assert.equal(scheduler.getConsecutiveFailures(), 0);
+
+    // 7. 生产模式（externalWatch=false）下可见恢复触发单次同步且不启动持续轮询
+    externalWatchSupported = false;
+    const pollBeforeProdVisible = pollCount;
+    scheduler.handleVisibilityChange();
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(pollCount, pollBeforeProdVisible + 1);
+    assert.equal(timers.size, 0);
+
+    scheduler.dispose();
+  });
+
+  it('在途轮询期间发生 SSE 重连、工作区切换或组件销毁时，finally 不得泄漏续约定时器', async () => {
+    const createInFlightHarness = () => {
+      let nextTimerId = 1;
+      const timers = new Map<number, { cb: () => void; delayMs: number }>();
+      let workspaceActive = true;
+      let sseConnected = false;
+      let resolvePoll!: () => void;
+
+      const scheduler = createFallbackPollScheduler<number>({
+        isWorkspaceActive: () => workspaceActive,
+        isSseConnected: () => sseConnected,
+        isExternalWatchSupported: () => true,
+        isDocumentHidden: () => false,
+        executePoll: () =>
+          new Promise<void>((resolve) => {
+            resolvePoll = resolve;
+          }),
+        setTimeoutFn: (cb, delayMs) => {
+          const id = nextTimerId++;
+          timers.set(id, { cb, delayMs });
+          return id;
+        },
+        clearTimeoutFn: (id) => {
+          timers.delete(id);
+        },
+      });
+
+      return {
+        scheduler,
+        timers,
+        setWorkspaceActive: (v: boolean) => {
+          workspaceActive = v;
+        },
+        setSseConnected: (v: boolean) => {
+          sseConnected = v;
+        },
+        resolvePoll: () => resolvePoll(),
+      };
+    };
+
+    // 场景 A：在途期间 SSE 重连
+    const hReconnect = createInFlightHarness();
+    const p1 = hReconnect.scheduler.runOnce();
+    hReconnect.setSseConnected(true);
+    hReconnect.scheduler.handleSseConnected();
+    hReconnect.resolvePoll();
+    await p1;
+    assert.equal(hReconnect.timers.size, 0);
+
+    // 场景 B：在途期间工作区切换
+    const hSwitch = createInFlightHarness();
+    const p2 = hSwitch.scheduler.runOnce();
+    hSwitch.setWorkspaceActive(false);
+    hSwitch.resolvePoll();
+    await p2;
+    assert.equal(hSwitch.timers.size, 0);
+
+    // 场景 C：在途期间组件卸载 dispose
+    const hDispose = createInFlightHarness();
+    const p3 = hDispose.scheduler.runOnce();
+    hDispose.scheduler.dispose();
+    hDispose.resolvePoll();
+    await p3;
+    assert.equal(hDispose.timers.size, 0);
   });
 });

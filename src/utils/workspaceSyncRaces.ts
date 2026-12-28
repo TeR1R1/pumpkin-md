@@ -1,4 +1,36 @@
-import type { OpenFileTab } from '../types/editor';
+import type { HistoryEntry, OpenFileTab } from '../types/editor';
+
+/** 标签页撤销历史默认上限（常规编辑、后台插入与同步重载统一复用） */
+export const DEFAULT_MAX_TAB_HISTORY = 60;
+
+export interface TabHistorySnapshotResult {
+  history: HistoryEntry[];
+  historyIndex: number;
+}
+
+/**
+ * 统一向标签页撤销历史追加一条快照并按上限截断：
+ * 1. 先按当前 `historyIndex` 截断历史，丢弃中间位置之后的旧重做分支；
+ * 2. 追加新快照并保留末尾 `maxHistory` 条（至少 1 条）；
+ * 3. 返回同步更新后的 `{ history, historyIndex }`，防止截断后索引越界。
+ */
+export function appendTabHistorySnapshot(
+  history: readonly HistoryEntry[],
+  historyIndex: number,
+  snapshot: HistoryEntry,
+  maxHistory = DEFAULT_MAX_TAB_HISTORY
+): TabHistorySnapshotResult {
+  const safeLimit =
+    Number.isFinite(maxHistory) && maxHistory >= 1
+      ? Math.floor(maxHistory)
+      : 1;
+  const clampedEnd = Math.max(0, Math.min(history.length, historyIndex + 1));
+  const nextHistory = [...history.slice(0, clampedEnd), snapshot].slice(-safeLimit);
+  return {
+    history: nextHistory,
+    historyIndex: nextHistory.length - 1,
+  };
+}
 
 export interface OpenFileGuardToken {
   reqSeq: number;
@@ -154,7 +186,7 @@ export function applyTextInsertToBackgroundTab(
   insertStart: number,
   insertEnd: number,
   insertedText: string,
-  maxHistory = 60
+  maxHistory = DEFAULT_MAX_TAB_HISTORY
 ): BackgroundTabInsertResult {
   const safeStart = Math.max(0, Math.min(insertStart, tab.content.length));
   const safeEnd = Math.max(safeStart, Math.min(insertEnd, tab.content.length));
@@ -162,21 +194,23 @@ export function applyTextInsertToBackgroundTab(
     tab.content.slice(0, safeStart) + insertedText + tab.content.slice(safeEnd);
   const nextCursorPos = safeStart + insertedText.length;
 
-  const nextHistory = [
-    ...tab.history.slice(0, tab.historyIndex + 1),
+  const nextHistoryState = appendTabHistorySnapshot(
+    tab.history,
+    tab.historyIndex,
     {
       content: nextContent,
       selectionStart: nextCursorPos,
       selectionEnd: nextCursorPos,
     },
-  ].slice(-Math.max(1, maxHistory));
+    maxHistory
+  );
 
   return {
     tab: {
       ...tab,
       content: nextContent,
-      history: nextHistory,
-      historyIndex: nextHistory.length - 1,
+      history: nextHistoryState.history,
+      historyIndex: nextHistoryState.historyIndex,
     },
     nextContent,
     nextCursorPos,

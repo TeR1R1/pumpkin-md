@@ -10,6 +10,7 @@ import {
 import { safeGetItem, safeSetItem, safeSetJSON } from '../utils/safeStorage';
 import { normalizeDocumentContent } from '../utils/markdownGrammar';
 import {
+  appendTabHistorySnapshot,
   applyDraftWriteBackSuccessToTabs,
   isOpenFileRequestValid,
   isWorkspaceEpochValid,
@@ -695,25 +696,24 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
               mtimeMs: diskMtimeMs,
             });
             setTabs((prev) =>
-              prev.map((t) =>
-                t.path === tab.path && t.content === t.savedContent
-                  ? {
-                      ...t,
-                      content: normalizedDiskContent,
-                      savedContent: normalizedDiskContent,
-                      mtimeMs: fileData.mtimeMs,
-                      history: [
-                        ...t.history.slice(0, t.historyIndex + 1),
-                        {
-                          content: normalizedDiskContent,
-                          selectionStart: 0,
-                          selectionEnd: 0,
-                        },
-                      ],
-                      historyIndex: t.historyIndex + 1,
-                    }
-                  : t
-              )
+              prev.map((t) => {
+                if (t.path !== tab.path || t.content !== t.savedContent) {
+                  return t;
+                }
+                const nextHistoryState = appendTabHistorySnapshot(t.history, t.historyIndex, {
+                  content: normalizedDiskContent,
+                  selectionStart: 0,
+                  selectionEnd: 0,
+                });
+                return {
+                  ...t,
+                  content: normalizedDiskContent,
+                  savedContent: normalizedDiskContent,
+                  mtimeMs: fileData.mtimeMs,
+                  history: nextHistoryState.history,
+                  historyIndex: nextHistoryState.historyIndex,
+                };
+              })
             );
             setSaveState('synced');
             showToast(`⚡ 已同步外部更改：${tab.name}`);

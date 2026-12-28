@@ -7,8 +7,250 @@ import {
   shouldRefreshTreeOnFileUpdated,
   type DocCorpusUpdateEvent,
 } from '../utils/workspacePerfHelpers';
+import { appendTabHistorySnapshot } from '../utils/workspaceSyncRaces';
 import type { WorkspaceChangeEvent, WorkspaceProvider } from '../workspace';
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
+
+export const DEFAULT_FALLBACK_POLL_BASE_MS = 2000;
+export const DEFAULT_FALLBACK_POLL_MAX_MS = 30_000;
+
+/**
+ * 计算降级轮询下次调度的等待间隔（毫秒）：
+ * 连续失败次数为 0 时使用基础间隔，连续失败时按 2^n 指数递增并封顶至上限。
+ */
+export function computeFallbackPollDelayMs(
+  consecutiveFailures: number,
+  baseMs = DEFAULT_FALLBACK_POLL_BASE_MS,
+  maxMs = DEFAULT_FALLBACK_POLL_MAX_MS
+): number {
+  const safeBase =
+    Number.isFinite(baseMs) && baseMs > 0 ? baseMs : DEFAULT_FALLBACK_POLL_BASE_MS;
+  const safeMax =
+    Number.isFinite(maxMs) && maxMs >= safeBase
+      ? maxMs
+      : Math.max(safeBase, DEFAULT_FALLBACK_POLL_MAX_MS);
+  const safeFailures =
+    Number.isFinite(consecutiveFailures) && consecutiveFailures > 0
+      ? Math.floor(consecutiveFailures)
+      : 0;
+  if (safeFailures === 0) return safeBase;
+  const scaled = safeBase * Math.pow(2, Math.min(safeFailures, 30));
+  return Math.min(safeMax, scaled);
+}
+
+export interface FallbackPollScheduleCondition {
+  disposed: boolean;
+  isWorkspaceActive: boolean;
+  sseConnected: boolean;
+  documentHidden: boolean;
+}
+
+/**
+ * 判断当前是否允许挂起下一次降级轮询定时器：
+ * 组件已卸载、工作区已切换、SSE 已连接或页面隐藏时均不空转挂起定时器。
+ */
+export function shouldScheduleFallbackPoll(
+  condition: FallbackPollScheduleCondition
+): boolean {
+  return (
+    !condition.disposed &&
+    condition.isWorkspaceActive &&
+    !condition.sseConnected &&
+    !condition.documentHidden
+  );
+}
+
+export interface FallbackPollSchedulerDeps<TTimer = number> {
+  isWorkspaceActive: () => boolean;
+  isSseConnected: () => boolean;
+  isExternalWatchSupported: () => boolean;
+  isDocumentHidden: () => boolean;
+  executePoll: () => Promise<void>;
+  onPollError?: (error: unknown, consecutiveFailures: number) => void;
+  setTimeoutFn?: (cb: () => void, delayMs: number) => TTimer;
+  clearTimeoutFn?: (handle: TTimer) => void;
+  baseMs?: number;
+  maxMs?: number;
+}
+
+export interface FallbackPollScheduler {
+  start: () => void;
+  runOnce: (options?: { forceWhenSseConnected?: boolean }) => Promise<void>;
+  handleSseConnected: () => void;
+  handleSseDisconnected: (wasConnected?: boolean) => void;
+  handleVisibilityChange: () => void;
+  handleOnline: () => void;
+  dispose: () => void;
+  getConsecutiveFailures: () => number;
+  hasScheduledTimer: () => boolean;
+}
+
+/**
+ * 创建受控的按需指数退避降级轮询调度器：
+ * 以递归 `setTimeout` 替代固定 `setInterval`，避免 SSE 正常或页面隐藏时空转，
+ * 并在连续失败时指数退避，在 SSE 重连、恢复可见或网络恢复 `online` 时及时打断长退避。
+ */
+export function createFallbackPollScheduler<TTimer = number>(
+  deps: FallbackPollSchedulerDeps<TTimer>
+): FallbackPollScheduler {
+  const {
+    isWorkspaceActive,
+    isSseConnected,
+    isExternalWatchSupported,
+    isDocumentHidden,
+    executePoll,
+    onPollError,
+    baseMs = DEFAULT_FALLBACK_POLL_BASE_MS,
+    maxMs = DEFAULT_FALLBACK_POLL_MAX_MS,
+  } = deps;
+
+  const setTimeoutFn =
+    deps.setTimeoutFn ??
+    (((cb: () => void, delayMs: number) => window.setTimeout(cb, delayMs)) as (
+      cb: () => void,
+      delayMs: number
+    ) => TTimer);
+  const clearTimeoutFn =
+    deps.clearTimeoutFn ??
+    (((handle: TTimer) => window.clearTimeout(handle as unknown as number)) as (
+      handle: TTimer
+    ) => void);
+
+  let disposed = false;
+  let inFlight = false;
+  let consecutiveFailures = 0;
+  let timerId: TTimer | null = null;
+
+  const clearTimer = (): void => {
+    if (timerId !== null) {
+      clearTimeoutFn(timerId);
+      timerId = null;
+    }
+  };
+
+  const canSchedule = (): boolean =>
+    shouldScheduleFallbackPoll({
+      disposed,
+      isWorkspaceActive: isWorkspaceActive(),
+      sseConnected: isSseConnected(),
+      documentHidden: isDocumentHidden(),
+    });
+
+  const scheduleNext = (): void => {
+    clearTimer();
+    if (!canSchedule() || inFlight) {
+      return;
+    }
+    const delayMs = computeFallbackPollDelayMs(consecutiveFailures, baseMs, maxMs);
+    timerId = setTimeoutFn(() => {
+      timerId = null;
+      void runOnce();
+    }, delayMs);
+  };
+
+  const runOnce = async (options?: { forceWhenSseConnected?: boolean }): Promise<void> => {
+    if (
+      disposed ||
+      !isWorkspaceActive() ||
+      isDocumentHidden() ||
+      inFlight ||
+      (!options?.forceWhenSseConnected && isSseConnected())
+    ) {
+      return;
+    }
+
+    clearTimer();
+    inFlight = true;
+    try {
+      await executePoll();
+      if (!disposed && isWorkspaceActive()) {
+        consecutiveFailures = 0;
+      }
+    } catch (err) {
+      if (!disposed && isWorkspaceActive()) {
+        consecutiveFailures += 1;
+        onPollError?.(err, consecutiveFailures);
+      }
+    } finally {
+      inFlight = false;
+      // 仅在未卸载、工作区未切换、页面可见且 SSE 仍未重连时续约下一次退避轮询
+      if (canSchedule()) {
+        scheduleNext();
+      }
+    }
+  };
+
+  const start = (): void => {
+    if (canSchedule() && !inFlight) {
+      scheduleNext();
+    }
+  };
+
+  const handleSseConnected = (): void => {
+    consecutiveFailures = 0;
+    clearTimer();
+  };
+
+  const handleSseDisconnected = (wasConnected = true): void => {
+    if (wasConnected) {
+      consecutiveFailures = 0;
+      if (canSchedule() && !inFlight) {
+        scheduleNext();
+      }
+      return;
+    }
+    // 已处于断连状态下的重复 disconnected 事件（如 EventSource 重试失败）：
+    // 保留当前退避进度，仅在无挂起定时器且无在途请求时按当前退避间隔补挂。
+    if (timerId === null && !inFlight && canSchedule()) {
+      scheduleNext();
+    }
+  };
+
+  const triggerRecoverySync = (): void => {
+    // 打断可能存在的长退避定时器并归零退避计数
+    clearTimer();
+    consecutiveFailures = 0;
+    if (disposed || !isWorkspaceActive() || isDocumentHidden()) {
+      return;
+    }
+    if (shouldTriggerVisibilitySync(isSseConnected(), isExternalWatchSupported())) {
+      void runOnce({ forceWhenSseConnected: true });
+    } else if (canSchedule() && !inFlight) {
+      scheduleNext();
+    }
+  };
+
+  const handleVisibilityChange = (): void => {
+    if (isDocumentHidden()) {
+      // 页面切入后台时立即暂停挂起的降级轮询定时器
+      clearTimer();
+      return;
+    }
+    triggerRecoverySync();
+  };
+
+  const handleOnline = (): void => {
+    triggerRecoverySync();
+  };
+
+  const dispose = (): void => {
+    disposed = true;
+    consecutiveFailures = 0;
+    clearTimer();
+  };
+
+  return {
+    start,
+    runOnce,
+    handleSseConnected,
+    handleSseDisconnected,
+    handleVisibilityChange,
+    handleOnline,
+    dispose,
+    getConsecutiveFailures: () => consecutiveFailures,
+    hasScheduledTimer: () => timerId !== null,
+  };
+}
 
 export function resolveSseExternalWatchSupport(
   capabilities?: { externalWatch?: boolean }
@@ -118,21 +360,24 @@ export function createWorkspaceLiveSyncEventHandler(
       mtimeMs: nextMtime,
     });
     setTabs((prev) =>
-      prev.map((t) =>
-        t.path === filePath && t.content === t.savedContent
-          ? {
-              ...t,
-              content: nextContent,
-              savedContent: nextContent,
-              mtimeMs: nextMtime,
-              history: [
-                ...t.history.slice(0, t.historyIndex + 1),
-                { content: nextContent, selectionStart: 0, selectionEnd: 0 },
-              ],
-              historyIndex: t.historyIndex + 1,
-            }
-          : t
-      )
+      prev.map((t) => {
+        if (t.path !== filePath || t.content !== t.savedContent) {
+          return t;
+        }
+        const nextHistoryState = appendTabHistorySnapshot(t.history, t.historyIndex, {
+          content: nextContent,
+          selectionStart: 0,
+          selectionEnd: 0,
+        });
+        return {
+          ...t,
+          content: nextContent,
+          savedContent: nextContent,
+          mtimeMs: nextMtime,
+          history: nextHistoryState.history,
+          historyIndex: nextHistoryState.historyIndex,
+        };
+      })
     );
     setSaveState('synced');
     showToast(`⚡ 热重载：已实时同步 ${tabName}`);
@@ -332,9 +577,9 @@ export function useWorkspaceLiveSync({
   } = state;
 
   const isLocalSyncingRef = useRef<boolean>(false);
-  const pollInFlightRef = useRef<boolean>(false);
   const sseSupportsExternalWatchRef = useRef<boolean>(true);
   const pollWarnCooldownRef = useRef<number>(0);
+  const fallbackPollSchedulerRef = useRef<FallbackPollScheduler | null>(null);
 
   // Real-time Server-Sent Events (SSE) Hot-Reload (only active when provider supports live reload!)
   useEffect(() => {
@@ -363,7 +608,13 @@ export function useWorkspaceLiveSync({
       treeRef,
       provider,
       onSseConnectedChange: (connected) => {
+        const wasConnected = sseConnectedRef.current;
         sseConnectedRef.current = connected;
+        if (connected) {
+          fallbackPollSchedulerRef.current?.handleSseConnected();
+        } else {
+          fallbackPollSchedulerRef.current?.handleSseDisconnected(wasConnected);
+        }
       },
       onExternalWatchSupportChange: (supported) => {
         sseSupportsExternalWatchRef.current = supported;
@@ -407,23 +658,18 @@ export function useWorkspaceLiveSync({
     emitDocCorpusUpdate,
   ]);
 
-  // Fallback background sync polling for server workspace (Paused when SSE is active or page is hidden)
+  // 服务端工作区按需指数退避降级轮询（SSE 正常连接或页面隐藏时不挂起空转定时器）
   useEffect(() => {
     if (activeWorkspace.kind !== 'server') return;
     const wsId = activeWorkspace.id;
 
-    const runFallbackPoll = async (options?: { forceWhenSseConnected?: boolean }) => {
-      if (
-        (!options?.forceWhenSseConnected && sseConnectedRef.current) ||
-        document.hidden ||
-        pollInFlightRef.current ||
-        activeWorkspaceIdRef.current !== wsId
-      ) {
-        return;
-      }
-      pollInFlightRef.current = true;
-      const provider = workspaceProviderRef.current;
-      try {
+    const scheduler = createFallbackPollScheduler({
+      isWorkspaceActive: () => activeWorkspaceIdRef.current === wsId,
+      isSseConnected: () => sseConnectedRef.current,
+      isExternalWatchSupported: () => sseSupportsExternalWatchRef.current,
+      isDocumentHidden: () => document.hidden,
+      executePoll: async () => {
+        const provider = workspaceProviderRef.current;
         const data = await provider.listTree();
         if (activeWorkspaceIdRef.current !== wsId) return;
         const nextTree = data.tree || [];
@@ -434,9 +680,10 @@ export function useWorkspaceLiveSync({
           setTree(nextTree);
         }
 
-        // Check regular open tabs
+        // 同步检查已打开且未修改的标签页
         await syncOpenCleanTabsWithMtimes(provider, mtimes);
-      } catch (err) {
+      },
+      onPollError: (err) => {
         const now = Date.now();
         if (now - pollWarnCooldownRef.current >= 15_000) {
           pollWarnCooldownRef.current = now;
@@ -445,30 +692,28 @@ export function useWorkspaceLiveSync({
             error: err,
           });
         }
-      } finally {
-        pollInFlightRef.current = false;
-      }
-    };
+      },
+    });
+
+    fallbackPollSchedulerRef.current = scheduler;
+    scheduler.start();
 
     const handleVisibilityChange = () => {
-      if (
-        !document.hidden &&
-        shouldTriggerVisibilitySync(
-          sseConnectedRef.current,
-          sseSupportsExternalWatchRef.current
-        )
-      ) {
-        void runFallbackPoll({ forceWhenSseConnected: true });
-      }
+      scheduler.handleVisibilityChange();
+    };
+    const handleOnline = () => {
+      scheduler.handleOnline();
     };
 
-    const interval = window.setInterval(() => {
-      void runFallbackPoll();
-    }, 1200);
     document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('online', handleOnline);
     return () => {
-      window.clearInterval(interval);
+      scheduler.dispose();
+      if (fallbackPollSchedulerRef.current === scheduler) {
+        fallbackPollSchedulerRef.current = null;
+      }
       document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('online', handleOnline);
     };
   }, [
     activeWorkspace.id,
