@@ -656,6 +656,18 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
               renderedRefContent
             )}
           </div>
+
+          {/* 分屏底部同色画布安全渐变缓冲层：底部与状态栏高度对齐区域保持不透明画布底色，向上柔和过渡至透明 */}
+          <div
+            aria-hidden="true"
+            data-testid="split-bottom-fade-buffer"
+            style={{
+              background: darkMode
+                ? 'linear-gradient(to top, #131314 0%, #131314 48%, rgba(19, 19, 20, 0.84) 72%, rgba(19, 19, 20, 0) 100%)'
+                : 'linear-gradient(to top, #F8FAFD 0%, #F8FAFD 48%, rgba(248, 250, 253, 0.84) 72%, rgba(248, 250, 253, 0) 100%)',
+            }}
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-20"
+          />
         </motion.aside>
       )}
     </AnimatePresence>
