@@ -154,6 +154,8 @@ const EXPECTED_FACADE_KEYS: readonly string[] = [
   'soundscapeMasterVolume', 'setSoundscapeMasterVolume',
   'soundscapeMix', 'setSoundscapeMix',
   'soundscapeShowcaseOpen', 'setSoundscapeShowcaseOpen',
+  'outlineFocused', 'setOutlineFocused',
+  'activeContextToolbar', 'setActiveContextToolbar',
 ];
 
 describe('Editor state hook split architecture & facade contract', () => {

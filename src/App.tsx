@@ -41,6 +41,7 @@ import { SoundscapeResonator } from './components/SoundscapeResonator';
 import { WritingHeatmapMatrix } from './components/WritingHeatmapMatrix';
 import { Z_CLASS } from './constants/zIndex';
 import { SmoothCollapse } from './components/MotionPrimitives';
+import { focusActiveEditorContextToolbar } from './utils/editorOverlayKeyboardNav';
 
 const ShortcutsModal = lazy(() =>
   import('./components/ShortcutsModal').then((m) => ({ default: m.ShortcutsModal }))
@@ -141,9 +142,12 @@ export default function App() {
   const jumpToMatchRef = useRef<
     ((direction: 'next' | 'prev', options?: { preserveFocus?: boolean }) => void) | null
   >(null);
+  const openCursorPreviewCardRef = useRef<(() => boolean) | null>(null);
   const workspaceSync = useWorkspaceSync(editorState, {
     requestFindFocus,
     jumpToMatchRef,
+    focusActiveContextToolbar: focusActiveEditorContextToolbar,
+    openCursorPreviewCardRef,
   });
   const fileTreeOps = useFileTreeOperations({ editorState, workspaceSync });
   const metrics = useDualLayerMetrics(editorState);
@@ -197,10 +201,13 @@ export default function App() {
     hubAnalysis,
     documentExport,
     versionHistory,
+    openCursorPreviewCardRef,
   });
 
   const {
     editorFocused,
+    activeContextToolbar,
+    setActiveContextToolbar,
     darkMode,
     colorPreset,
     fontStyle,
@@ -372,6 +379,38 @@ export default function App() {
     [setLightboxImage]
   );
 
+  const handleEscapeToolbarToEditor = useCallback(() => {
+    setActiveContextToolbar(null);
+    textareaRef.current?.focus({ preventScroll: true });
+  }, [setActiveContextToolbar, textareaRef]);
+
+  const handleTableToolbarFocusChange = useCallback(
+    (focused: boolean) => {
+      setActiveContextToolbar((prev) =>
+        focused ? 'table' : prev === 'table' ? null : prev
+      );
+    },
+    [setActiveContextToolbar]
+  );
+
+  const handleSelectionToolbarFocusChange = useCallback(
+    (focused: boolean) => {
+      setActiveContextToolbar((prev) =>
+        focused ? 'selection' : prev === 'selection' ? null : prev
+      );
+    },
+    [setActiveContextToolbar]
+  );
+
+  const handleLineHelperFocusChange = useCallback(
+    (focused: boolean) => {
+      setActiveContextToolbar((prev) =>
+        focused ? 'line-helper' : prev === 'line-helper' ? null : prev
+      );
+    },
+    [setActiveContextToolbar]
+  );
+
   const handleMoveTableRowUp = useCallback(() => {
     const doc = latestCurrentDocRef.current;
     if (!doc || !textareaRef.current) return;
@@ -468,11 +507,14 @@ export default function App() {
       !contextMenu
   );
   const tableToolbarMounted = useHasActivated(tableToolbarVisible);
+  const selectionToolbarFocused = activeContextToolbar === 'selection';
+  const tableToolbarFocused = activeContextToolbar === 'table';
+  const lineHelperFocused = activeContextToolbar === 'line-helper';
   const selectionToolbarMounted = useHasActivated(
     Boolean(
       isDocumentEditorView &&
         expSelectionBar &&
-        editorFocused &&
+        (editorFocused || selectionToolbarFocused) &&
         selectionRange.text.trim().length > 0 &&
         selectionPopupPos !== null &&
         !contextMenu &&
@@ -502,7 +544,7 @@ export default function App() {
   const lineHelperMounted = useHasActivated(
     Boolean(
       isDocumentEditorView &&
-        editorFocused &&
+        (editorFocused || lineHelperFocused) &&
         currentLineHelperAction &&
         !selectionRange.text &&
         !contextMenu &&
@@ -687,6 +729,9 @@ export default function App() {
               onMoveColLeft={handleMoveTableColLeft}
               onMoveColRight={handleMoveTableColRight}
               onDuplicateRow={handleDuplicateTableRow}
+              toolbarFocused={tableToolbarFocused}
+              onToolbarFocusChange={handleTableToolbarFocusChange}
+              onEscapeToEditor={handleEscapeToolbarToEditor}
             />
           </Suspense>
         )}
@@ -714,6 +759,9 @@ export default function App() {
               clearSelectionFormatting={actions.clearSelectionFormatting}
               expCleanCopy={expCleanCopy}
               copyToClipboard={actions.copyToClipboard}
+              toolbarFocused={selectionToolbarFocused}
+              onToolbarFocusChange={handleSelectionToolbarFocusChange}
+              onEscapeToEditor={handleEscapeToolbarToEditor}
             />
           </Suspense>
         )}
@@ -813,6 +861,9 @@ export default function App() {
               textareaRef={textareaRef}
               applyEditorEdit={actions.applyEditorEdit}
               copyToClipboard={actions.copyToClipboard}
+              toolbarFocused={lineHelperFocused}
+              onToolbarFocusChange={handleLineHelperFocusChange}
+              onEscapeToEditor={handleEscapeToolbarToEditor}
             />
           </Suspense>
         )}

@@ -59,6 +59,8 @@ import type {
   StatusBarSlice,
   ToastSlice,
 } from '../hooks/useAppSlices';
+import { useOverlayLayer } from '../hooks/useOverlayLayer';
+import { computeOutlineHeadingKeyAction } from '../utils/editorOverlayKeyboardNav';
 
 export {
   computeStatusBarVisibility,
@@ -90,15 +92,20 @@ export const OutlineRailView = React.memo(function OutlineRailView({
     outlinePinned,
     setOutlinePinned,
     setOutlineHovered,
+    outlineFocused,
+    setOutlineFocused,
     darkMode,
     hasCurrentDoc,
     headings,
     headingSections,
+    currentCollapsedHeadingSet,
+    toggleHeadingCollapse,
     backlinks,
     activeHeadingLine,
     handleLineJump,
     moveHeadingSection,
     openFileAtLocation,
+    focusEditor,
     outlineExpanded,
   } = slice;
   const { uiSpring, uiPopoverTransition, reducedMotion } = useMotionConfig();
@@ -119,6 +126,22 @@ export const OutlineRailView = React.memo(function OutlineRailView({
   moveHeadingSectionRef.current = moveHeadingSection;
   const outlinePinnedRef = React.useRef(outlinePinned);
   outlinePinnedRef.current = outlinePinned;
+  const currentCollapsedHeadingSetRef = React.useRef(currentCollapsedHeadingSet);
+  currentCollapsedHeadingSetRef.current = currentCollapsedHeadingSet;
+  const toggleHeadingCollapseRef = React.useRef(toggleHeadingCollapse);
+  toggleHeadingCollapseRef.current = toggleHeadingCollapse;
+  const focusEditorRef = React.useRef(focusEditor);
+  focusEditorRef.current = focusEditor;
+
+  useOverlayLayer({
+    id: 'outline-rail-focus',
+    open: Boolean(!outlinePinned && outlineFocused),
+    onClose: () => {
+      setOutlineFocused(false);
+      setOutlineHovered(false);
+      focusEditorRef.current?.();
+    },
+  });
 
   React.useEffect(() => {
     return () => {
@@ -141,6 +164,21 @@ export const OutlineRailView = React.memo(function OutlineRailView({
       };
     });
   }, [headings]);
+
+  const collapsibleLineSet = React.useMemo(() => {
+    const set = new Set<number>();
+    headingSections.forEach((sec, lineIdx) => {
+      if (sec.hiddenCount > 0) {
+        set.add(lineIdx);
+      }
+    });
+    return set;
+  }, [headingSections]);
+
+  const collapsibleLineSetRef = React.useRef(collapsibleLineSet);
+  collapsibleLineSetRef.current = collapsibleLineSet;
+  const keyedHeadingsRef = React.useRef(keyedHeadings);
+  keyedHeadingsRef.current = keyedHeadings;
 
   const handleHeadingPointerDown = React.useCallback(
     (e: React.PointerEvent<HTMLButtonElement>, sourceLineIdx: number) => {
@@ -357,35 +395,78 @@ export const OutlineRailView = React.memo(function OutlineRailView({
 
   const handleHeadingKeyDown = React.useCallback(
     (e: React.KeyboardEvent<HTMLButtonElement>, sourceLineIdx: number) => {
-      if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
-      if (!headingSectionsRef.current.has(sourceLineIdx)) return;
+      if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
+      if (e.ctrlKey || e.metaKey) return;
+
+      // 1. 保留 Alt+↑ / Alt+↓ 章节重排能力
+      if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+        if (!headingSectionsRef.current.has(sourceLineIdx)) return;
+
+        e.preventDefault();
+        e.stopPropagation();
+
+        const direction = e.key === 'ArrowUp' ? 'up' : 'down';
+        const target = findAdjacentHeadingMoveTarget(
+          headingSectionsRef.current,
+          sourceLineIdx,
+          direction
+        );
+        if (!target) return;
+
+        const result = moveHeadingSectionRef.current(
+          sourceLineIdx,
+          target.targetLineIdx,
+          target.placement
+        );
+        if (result?.moved) {
+          const nextLineIdx = result.newHeadingLineIdx;
+          // 焦点跟随搬移后的条目，支持连续按 Alt+上/下方向键微调
+          requestAnimationFrame(() => {
+            const nextBtn = headingsListRef.current?.querySelector<HTMLButtonElement>(
+              `[data-outline-line-idx="${nextLineIdx}"]`
+            );
+            nextBtn?.focus({ preventScroll: false });
+          });
+        }
+        return;
+      }
+
+      // 2. 固定态大纲中按 Escape 直接回焦编辑区（未固定态由 useOverlayLayer 统一收起并回焦）
+      if (e.key === 'Escape' && outlinePinnedRef.current) {
+        e.preventDefault();
+        e.stopPropagation();
+        focusEditorRef.current?.();
+        return;
+      }
+
+      // 3. 普通方向键浏览（↑/↓/Home/End）与折叠展开（←/→）
+      const entries = keyedHeadingsRef.current;
+      const currentIdx = entries.findIndex((item) => item.lineIdx === sourceLineIdx);
+      const action = computeOutlineHeadingKeyAction(
+        e.key,
+        e.altKey,
+        currentIdx,
+        entries.map((item) => ({ lineIdx: item.lineIdx, level: item.heading.level })),
+        currentCollapsedHeadingSetRef.current,
+        collapsibleLineSetRef.current
+      );
+      if (!action) return;
 
       e.preventDefault();
       e.stopPropagation();
 
-      const direction = e.key === 'ArrowUp' ? 'up' : 'down';
-      const target = findAdjacentHeadingMoveTarget(
-        headingSectionsRef.current,
-        sourceLineIdx,
-        direction
-      );
-      if (!target) return;
-
-      const result = moveHeadingSectionRef.current(
-        sourceLineIdx,
-        target.targetLineIdx,
-        target.placement
-      );
-      if (result?.moved) {
-        const nextLineIdx = result.newHeadingLineIdx;
-        // 焦点跟随搬移后的条目，支持连续按 Alt+上/下方向键微调
-        requestAnimationFrame(() => {
-          const nextBtn = headingsListRef.current?.querySelector<HTMLButtonElement>(
-            `[data-outline-line-idx="${nextLineIdx}"]`
-          );
-          nextBtn?.focus({ preventScroll: false });
-        });
+      if (action.type === 'toggle-collapse') {
+        toggleHeadingCollapseRef.current?.(action.lineIdx);
+        return;
       }
+
+      const targetEntry = entries[action.index];
+      if (!targetEntry) return;
+      const targetBtn = headingsListRef.current?.querySelector<HTMLButtonElement>(
+        `[data-outline-line-idx="${targetEntry.lineIdx}"]`
+      );
+      targetBtn?.focus({ preventScroll: true });
+      targetBtn?.scrollIntoView?.({ block: 'nearest' });
     },
     []
   );
@@ -406,6 +487,16 @@ export const OutlineRailView = React.memo(function OutlineRailView({
               onMouseLeave={() => {
                 if (!isDraggingSectionRef.current) {
                   setOutlineHovered(false);
+                }
+              }}
+              onFocus={() => setOutlineFocused(true)}
+              onBlur={(e) => {
+                const nextTarget = e.relatedTarget as Node | null;
+                if (nextTarget && e.currentTarget.contains(nextTarget)) {
+                  return;
+                }
+                if (!isDraggingSectionRef.current) {
+                  setOutlineFocused(false);
                 }
               }}
               initial={{ opacity: 0, x: 16 }}
@@ -499,8 +590,12 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                             ? 'bg-[#F28B82]'
                             : 'bg-[#B3261E]';
 
+                          const isCollapsible = Boolean(sectionInfo && sectionInfo.hiddenCount > 0);
+                          const isCollapsed = isCollapsible && currentCollapsedHeadingSet.has(lineIdx);
                           const ariaLabel = isDraggable
-                            ? `${h.text}，第 ${h.line} 行，共 ${sectionLineCount} 行。可拖拽重排，或按 Alt+上/下方向键调整顺序`
+                            ? `${h.text}，第 ${h.line} 行，共 ${sectionLineCount} 行${
+                                isCollapsible ? (isCollapsed ? '，已折叠' : '，已展开') : ''
+                              }。可拖拽重排，方向键浏览或折叠，Alt+上/下方向键调整顺序`
                             : `${h.text}，第 ${h.line} 行，点击跳转`;
 
                           return (
@@ -537,16 +632,14 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                                 data-outline-draggable={isDraggable ? 'true' : 'false'}
                                 data-outline-dragging={isDraggingThis ? 'true' : 'false'}
                                 aria-label={ariaLabel}
+                                aria-expanded={isCollapsible ? !isCollapsed : undefined}
+                                aria-current={isCurrentSection ? 'location' : undefined}
                                 onPointerDown={
                                   isDraggable
                                     ? (e) => handleHeadingPointerDown(e, lineIdx)
                                     : undefined
                                 }
-                                onKeyDown={
-                                  isDraggable
-                                    ? (e) => handleHeadingKeyDown(e, lineIdx)
-                                    : undefined
-                                }
+                                onKeyDown={(e) => handleHeadingKeyDown(e, lineIdx)}
                                 onClick={() => {
                                   if (suppressClickRef.current) return;
                                   handleLineJump(h.line);
@@ -712,13 +805,18 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                   const allHeadings = headings;
                   if (allHeadings.length === 0) {
                     return (
-                      <div className="relative h-[2px] w-5 flex items-center justify-end">
-                        <div
+                      <button
+                        type="button"
+                        aria-label={`展开反向引用大纲 (${backlinks.length})`}
+                        onClick={() => setOutlineFocused(true)}
+                        className="relative h-[2px] w-5 flex items-center justify-end cursor-pointer rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/70 focus-visible:ring-offset-2 focus-visible:ring-offset-transparent"
+                      >
+                        <span
                           className={`h-[2px] w-3.5 rounded-full ${
                             darkMode ? 'bg-[#A8C7FA]/80' : 'bg-[#0B57D0]/80'
                           }`}
                         />
-                      </div>
+                      </button>
                     );
                   }
                   const maxTicks = 44;
@@ -746,12 +844,15 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                     const widthClass =
                       h.level === 1 ? 'w-4' : h.level === 2 ? 'w-3' : 'w-2';
                     return (
-                      <div
+                      <button
                         key={`tick-${h.line}-${i}`}
+                        type="button"
+                        aria-label={`跳转到「${h.text}」(第 ${h.line} 行)`}
+                        aria-current={isCurrentSection ? 'location' : undefined}
                         onClick={() => handleLineJump(h.line)}
-                        className="relative h-[2px] w-5 flex items-center justify-end"
+                        className="relative h-[2px] w-5 flex items-center justify-end cursor-pointer rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/70 focus-visible:ring-offset-2 focus-visible:ring-offset-transparent"
                       >
-                        <div
+                        <span
                           className={`h-[2px] rounded-full transition-colors duration-150 ${widthClass} bg-[var(--text-muted)]/85 ${
                             darkMode ? 'hover:bg-[#E3E3E3]' : 'hover:bg-[#1F1F1F]'
                           }`}
@@ -765,7 +866,7 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                             }`}
                           />
                         )}
-                      </div>
+                      </button>
                     );
                   });
                 })()}

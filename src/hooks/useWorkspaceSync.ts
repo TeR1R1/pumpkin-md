@@ -75,6 +75,8 @@ export interface WorkspaceSyncOptions {
   jumpToMatchRef?: {
     current: ((direction: 'next' | 'prev', options?: { preserveFocus?: boolean }) => void) | null;
   };
+  focusActiveContextToolbar?: () => boolean;
+  openCursorPreviewCardRef?: { current: (() => boolean) | null };
 }
 
 export function useWorkspaceSync(
@@ -1378,6 +1380,8 @@ export function useWorkspaceSync(
     openDailyNote,
     requestFindFocus: options?.requestFindFocus,
     jumpToMatchRef: options?.jumpToMatchRef,
+    focusActiveContextToolbar: options?.focusActiveContextToolbar,
+    openCursorPreviewCardRef: options?.openCursorPreviewCardRef,
   });
 
   const cloudSync = useCloudSync({

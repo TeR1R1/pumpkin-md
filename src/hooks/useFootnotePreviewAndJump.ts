@@ -2,6 +2,8 @@ import { useState, useRef, useCallback, useEffect } from 'react';
 import type React from 'react';
 import type { FootnotePreviewCardState } from '../components/FootnotePreviewCard';
 import type { EditorViewSlice } from './useAppSlices';
+import { useOverlayLayer } from './useOverlayLayer';
+import type { PopoverAnchorRect } from '../utils/wikilinkPreviewHelpers';
 
 /**
  * 转义用于 CSS 属性选择器的值，兼容无 CSS.escape 的运行环境。
@@ -33,10 +35,18 @@ export interface UseFootnotePreviewAndJumpParams {
 
 export interface UseFootnotePreviewAndJumpResult {
   footnotePreviewState: FootnotePreviewCardState | null;
+  dismissFootnotePreview: () => void;
+  openFootnotePreviewAtRect: (
+    fnId: string,
+    anchorRect: PopoverAnchorRect,
+    trigger?: 'hover' | 'keyboard'
+  ) => void;
   handleFootnoteDelegatedMouseOver: (e: React.MouseEvent<HTMLDivElement>) => void;
   handleFootnoteDelegatedMouseOut: (e: React.MouseEvent<HTMLDivElement>) => void;
   handleFootnoteCardMouseEnter: () => void;
   handleFootnoteCardMouseLeave: () => void;
+  handleFootnoteCardFocus: () => void;
+  handleFootnoteCardBlur: (e: React.FocusEvent<HTMLDivElement>) => void;
   handleFootnoteRefClick: (fnId: string, anchorId?: string) => void;
   handleFootnoteBackClick: (fnId: string) => void;
   handleFootnotePreviewJump: (fnId: string) => void;
@@ -70,6 +80,7 @@ export function useFootnotePreviewAndJump({
   const fnCloseTimerRef = useRef<number | null>(null);
   const fnAnchorElRef = useRef<HTMLElement | null>(null);
   const fnPointerOverCardRef = useRef<boolean>(false);
+  const fnFocusWithinCardRef = useRef<boolean>(false);
   const lastFootnoteAnchorByIdRef = useRef<Map<string, string>>(new Map());
   const fnPulseTimerRef = useRef<number | null>(null);
   const fnPulsedElRef = useRef<HTMLElement | null>(null);
@@ -89,6 +100,7 @@ export function useFootnotePreviewAndJump({
     clearFootnotePreviewTimers();
     fnAnchorElRef.current = null;
     fnPointerOverCardRef.current = false;
+    fnFocusWithinCardRef.current = false;
     setFootnotePreviewState(null);
   }, [clearFootnotePreviewTimers]);
 
@@ -100,7 +112,7 @@ export function useFootnotePreviewAndJump({
     if (fnCloseTimerRef.current !== null) return;
     fnCloseTimerRef.current = window.setTimeout(() => {
       fnCloseTimerRef.current = null;
-      if (!fnPointerOverCardRef.current) {
+      if (!fnPointerOverCardRef.current && !fnFocusWithinCardRef.current) {
         fnAnchorElRef.current = null;
         setFootnotePreviewState(null);
       }
@@ -129,20 +141,34 @@ export function useFootnotePreviewAndJump({
     }, 1150);
   }, []);
 
+  const openFootnotePreviewAtRect = useCallback(
+    (fnId: string, anchorRect: PopoverAnchorRect, trigger: 'hover' | 'keyboard' = 'keyboard') => {
+      clearFootnotePreviewTimers();
+      const definition = footnotesIndex.definitions.get(fnId) || null;
+      const displayNumber =
+        footnotesIndex.refOrderMap.get(fnId) ?? definition?.displayNumber ?? null;
+
+      setFootnotePreviewState({
+        id: fnId,
+        displayNumber,
+        definition,
+        anchorRect,
+        sourceMode: readableMdMode ? 'readable' : 'editor',
+        trigger,
+      });
+    },
+    [clearFootnotePreviewTimers, footnotesIndex, readableMdMode]
+  );
+
   const showFootnotePreviewForAnchor = useCallback(
     (fnId: string, anchorEl: HTMLElement) => {
       if (!anchorEl.isConnected) return;
       const rect = anchorEl.getBoundingClientRect();
       if (rect.width === 0 && rect.height === 0) return;
 
-      const definition = footnotesIndex.definitions.get(fnId) || null;
-      const displayNumber = footnotesIndex.refOrderMap.get(fnId) ?? definition?.displayNumber ?? null;
-
-      setFootnotePreviewState({
-        id: fnId,
-        displayNumber,
-        definition,
-        anchorRect: {
+      openFootnotePreviewAtRect(
+        fnId,
+        {
           left: rect.left,
           top: rect.top,
           right: rect.right,
@@ -150,10 +176,10 @@ export function useFootnotePreviewAndJump({
           width: rect.width,
           height: rect.height,
         },
-        sourceMode: readableMdMode ? 'readable' : 'editor',
-      });
+        'hover'
+      );
     },
-    [footnotesIndex, readableMdMode]
+    [openFootnotePreviewAtRect]
   );
 
   const handleFootnoteDelegatedMouseOver = useCallback(
@@ -210,8 +236,32 @@ export function useFootnotePreviewAndJump({
 
   const handleFootnoteCardMouseLeave = useCallback(() => {
     fnPointerOverCardRef.current = false;
-    scheduleFootnotePreviewClose();
+    if (!fnFocusWithinCardRef.current) {
+      scheduleFootnotePreviewClose();
+    }
   }, [scheduleFootnotePreviewClose]);
+
+  const handleFootnoteCardFocus = useCallback(() => {
+    fnFocusWithinCardRef.current = true;
+    if (fnCloseTimerRef.current !== null) {
+      window.clearTimeout(fnCloseTimerRef.current);
+      fnCloseTimerRef.current = null;
+    }
+  }, []);
+
+  const handleFootnoteCardBlur = useCallback(
+    (e: React.FocusEvent<HTMLDivElement>) => {
+      const nextTarget = e.relatedTarget as Node | null;
+      if (nextTarget && e.currentTarget.contains(nextTarget)) {
+        return;
+      }
+      fnFocusWithinCardRef.current = false;
+      if (!fnPointerOverCardRef.current) {
+        scheduleFootnotePreviewClose();
+      }
+    },
+    [scheduleFootnotePreviewClose]
+  );
 
   const handleJumpToFootnoteDefInEditor = useCallback(
     (fnId: string) => {
@@ -383,17 +433,12 @@ export function useFootnotePreviewAndJump({
     }
   }, [showFootnotePreview, dismissFootnotePreview]);
 
-  // 按 Escape 关闭脚注预览浮卡
-  useEffect(() => {
-    if (!footnotePreviewState) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        dismissFootnotePreview();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [footnotePreviewState, dismissFootnotePreview]);
+  // 接入全站统一 LIFO 浮层栈（PR #153）：按 Escape 精准关闭脚注预览卡而不穿透外层面板
+  useOverlayLayer({
+    id: 'footnote-preview-card',
+    open: Boolean(showFootnotePreview && footnotePreviewState),
+    onClose: dismissFootnotePreview,
+  });
 
   // 滚动、切换模式、切换文档或开关关闭时收起脚注预览浮卡
   useEffect(() => {
@@ -415,10 +460,14 @@ export function useFootnotePreviewAndJump({
 
   return {
     footnotePreviewState,
+    dismissFootnotePreview,
+    openFootnotePreviewAtRect,
     handleFootnoteDelegatedMouseOver,
     handleFootnoteDelegatedMouseOut,
     handleFootnoteCardMouseEnter,
     handleFootnoteCardMouseLeave,
+    handleFootnoteCardFocus,
+    handleFootnoteCardBlur,
     handleFootnoteRefClick,
     handleFootnoteBackClick,
     handleFootnotePreviewJump,

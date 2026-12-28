@@ -43,6 +43,8 @@ const SHORTCUT_GROUPS: { title: string; items: [string, string][] }[] = [
       ['Shift + Alt + ↑ / ↓', '向上 / 向下复制当前行'],
       ['Ctrl / Cmd + Shift + K', '删除当前整行'],
       ['Ctrl / Cmd + /', '切换引用前缀 (> )'],
+      ['Alt + F10', '聚焦当前激活的编辑器上下文工具条（表格 / 选区 / 行辅助）'],
+      ['Alt + I', '呼出光标处双链或脚注预览卡片'],
     ],
   },
   {

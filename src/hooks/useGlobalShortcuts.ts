@@ -5,6 +5,7 @@ import { useOverlayLayer } from './useOverlayLayer';
 
 export interface GlobalKeyDownEventLike {
   key: string;
+  code?: string;
   keyCode?: number;
   isComposing?: boolean;
   ctrlKey: boolean;
@@ -73,6 +74,9 @@ export interface GlobalShortcutsContext {
   saveFileToDisk: (filePath: string, contentToSave: string, showConfirm?: boolean) => Promise<boolean>;
   showToast: (msg: string) => void;
   openDailyNote?: () => Promise<void> | void;
+  focusActiveContextToolbar?: () => boolean;
+  openCursorPreviewCard?: () => boolean;
+  openCursorPreviewCardRef?: { current: (() => boolean) | null };
 }
 
 function getActiveEditorSelectionText(ctx: GlobalShortcutsContext): string {
@@ -174,6 +178,31 @@ export function dispatchGlobalKeyDown(
       ctx.requestFindFocus?.('find');
     }
     return true;
+  }
+
+  if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.key === 'F10') {
+    if (!ctx.activeTabPath || ctx.settingsMaximized) return false;
+    if (ctx.focusActiveContextToolbar?.()) {
+      e.preventDefault();
+      return true;
+    }
+    return false;
+  }
+
+  if (
+    e.altKey &&
+    !e.ctrlKey &&
+    !e.metaKey &&
+    !e.shiftKey &&
+    (e.key.toLowerCase() === 'i' || e.code === 'KeyI')
+  ) {
+    if (!ctx.activeTabPath || ctx.settingsMaximized) return false;
+    const openFn = ctx.openCursorPreviewCard ?? ctx.openCursorPreviewCardRef?.current;
+    if (openFn?.()) {
+      e.preventDefault();
+      return true;
+    }
+    return false;
   }
 
   const isMod = e.ctrlKey || e.metaKey;
@@ -388,6 +417,8 @@ export interface UseGlobalShortcutsParams {
   jumpToMatchRef?: {
     current: ((direction: 'next' | 'prev', options?: { preserveFocus?: boolean }) => void) | null;
   };
+  focusActiveContextToolbar?: () => boolean;
+  openCursorPreviewCardRef?: { current: (() => boolean) | null };
 }
 
 export function useGlobalShortcuts({
@@ -400,6 +431,8 @@ export function useGlobalShortcuts({
   openDailyNote,
   requestFindFocus,
   jumpToMatchRef,
+  focusActiveContextToolbar,
+  openCursorPreviewCardRef,
 }: UseGlobalShortcutsParams) {
   const {
     activeTabPath,
@@ -545,6 +578,8 @@ export function useGlobalShortcuts({
     saveFileToDisk,
     showToast,
     openDailyNote,
+    focusActiveContextToolbar,
+    openCursorPreviewCardRef,
   });
 
   latestRef.current = {
@@ -606,6 +641,8 @@ export function useGlobalShortcuts({
     saveFileToDisk,
     showToast,
     openDailyNote,
+    focusActiveContextToolbar,
+    openCursorPreviewCardRef,
   };
 
   const isImeComposing = useCallback(

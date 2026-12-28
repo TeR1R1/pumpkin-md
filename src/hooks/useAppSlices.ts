@@ -15,6 +15,10 @@ import type { SettingsSharedProps } from '../components/SettingsPopover';
 import { resolveDailyNoteTarget } from '../utils/dailyNoteHelpers';
 import { parseLocalDateKey } from '../utils/writingHeatmapCore';
 import { collectTreeFilePaths } from '../utils/starredPathsHelpers';
+import {
+  getSlashOptionId,
+  getWikilinkOptionId,
+} from '../utils/editorOverlayKeyboardNav';
 
 const EMPTY_ASTROLABE_DOCS: readonly WikilinkAstrolabeDocEntry[] = Object.freeze([]);
 
@@ -91,6 +95,7 @@ export interface AppDomainBundle {
   hubAnalysis: HubAndDocumentAnalysisState;
   documentExport: DocumentExportState;
   versionHistory: VersionHistoryState;
+  openCursorPreviewCardRef?: { current: (() => boolean) | null };
 }
 
 /**
@@ -135,6 +140,7 @@ export function useAppSlices(domains: AppDomainBundle) {
   const {
     editorState,
     workspaceSync,
+    interactions,
     hubAnalysis,
   } = domains;
 
@@ -497,16 +503,59 @@ export function useAppSlices(domains: AppDomainBundle) {
       openCloudSyncSettings: (
         ...args: Parameters<WorkspaceSyncState['openCloudSyncSettings']>
       ) => latestRef.current.workspaceSync.openCloudSyncSettings(...args),
+      focusEditor: () => {
+        latestRef.current.editorState.textareaRef.current?.focus({ preventScroll: true });
+      },
     };
   }, []);
 
   const hasContextMenu = Boolean(editorState.contextMenu);
+
+  const slashListboxActive = Boolean(
+    editorState.expSlashCommand &&
+      editorState.slashMenuState?.open &&
+      interactions.filteredSlashItems.length > 0
+  );
+  const wikilinkListboxActive = Boolean(
+    !slashListboxActive &&
+      editorState.wikilinkMenuState?.open &&
+      interactions.filteredWikilinkItems.length > 0
+  );
+  const activeCompletionListboxId = slashListboxActive
+    ? 'slash-command-listbox'
+    : wikilinkListboxActive
+      ? 'wikilink-suggest-listbox'
+      : undefined;
+  const activeCompletionDescendantId = slashListboxActive
+    ? (() => {
+        const idx = Math.max(
+          0,
+          Math.min(
+            editorState.slashMenuState?.selectedIndex ?? 0,
+            interactions.filteredSlashItems.length - 1
+          )
+        );
+        const item = interactions.filteredSlashItems[idx];
+        return item ? getSlashOptionId(item.id) : undefined;
+      })()
+    : wikilinkListboxActive
+      ? getWikilinkOptionId(
+          Math.max(
+            0,
+            Math.min(
+              editorState.wikilinkMenuState?.selectedIndex ?? 0,
+              interactions.filteredWikilinkItems.length - 1
+            )
+          )
+        )
+      : undefined;
 
   // 1. DualLayerEditorView slice (active document & dual-layer viewport)
   const editorViewSlice = useMemo(
     () => ({
       editorFocused: editorState.editorFocused,
       setEditorFocused: editorState.setEditorFocused,
+      setActiveContextToolbar: editorState.setActiveContextToolbar,
       readableMdMode: editorState.readableMdMode,
       setReadableMdMode: editorState.setReadableMdMode,
       fontSize: editorState.fontSize,
@@ -610,10 +659,14 @@ export function useAppSlices(domains: AppDomainBundle) {
       openFile: actions.openFile,
       showToast: actions.showToast,
       settingsMaximized: editorState.settingsMaximized,
+      activeCompletionListboxId,
+      activeCompletionDescendantId,
+      openCursorPreviewCardRef: domains.openCursorPreviewCardRef,
     }),
     [
       editorState.editorFocused,
       editorState.setEditorFocused,
+      editorState.setActiveContextToolbar,
       editorState.readableMdMode,
       editorState.setReadableMdMode,
       editorState.fontSize,
@@ -691,6 +744,9 @@ export function useAppSlices(domains: AppDomainBundle) {
       editorState.setSplitViewPath,
       editorState.setSplitViewMode,
       editorState.settingsMaximized,
+      activeCompletionListboxId,
+      activeCompletionDescendantId,
+      domains.openCursorPreviewCardRef,
       actions,
     ]
   );
@@ -996,12 +1052,17 @@ export function useAppSlices(domains: AppDomainBundle) {
       outlinePinned: editorState.outlinePinned,
       setOutlinePinned: editorState.setOutlinePinned,
       setOutlineHovered: editorState.setOutlineHovered,
+      outlineFocused: editorState.outlineFocused,
+      setOutlineFocused: editorState.setOutlineFocused,
       darkMode: editorState.darkMode,
       uiSpring: editorState.uiSpring,
       uiPopoverTransition: editorState.uiPopoverTransition,
       hasCurrentDoc,
       headings: hubAnalysis.docMetrics.headings,
       headingSections: hubAnalysis.docMetrics.headingSections,
+      currentCollapsedHeadingSet: editorState.currentCollapsedHeadingSet,
+      toggleHeadingCollapse: actions.toggleHeadingCollapse,
+      focusEditor: actions.focusEditor,
       backlinks: hubAnalysis.backlinks,
       activeHeadingLine: hubAnalysis.activeHeadingLine,
       handleLineJump: actions.handleLineJump,
@@ -1016,12 +1077,15 @@ export function useAppSlices(domains: AppDomainBundle) {
       editorState.outlinePinned,
       editorState.setOutlinePinned,
       editorState.setOutlineHovered,
+      editorState.outlineFocused,
+      editorState.setOutlineFocused,
       editorState.darkMode,
       editorState.uiSpring,
       editorState.uiPopoverTransition,
       hasCurrentDoc,
       hubAnalysis.docMetrics.headings,
       hubAnalysis.docMetrics.headingSections,
+      editorState.currentCollapsedHeadingSet,
       hubAnalysis.backlinks,
       hubAnalysis.activeHeadingLine,
       hubAnalysis.outlineExpanded,

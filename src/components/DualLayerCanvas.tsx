@@ -77,6 +77,10 @@ export interface DualLayerCanvasProps {
   onCompositionEnd: React.CompositionEventHandler<HTMLTextAreaElement>;
   isComposingRef: React.RefObject<boolean>;
   imeAnchorRectRef: React.RefObject<VisualCaretRect | null>;
+  ariaActiveDescendant?: string;
+  ariaControls?: string;
+  ariaExpanded?: boolean;
+  ariaHasPopup?: 'listbox';
 }
 
 /**
@@ -137,6 +141,10 @@ export const DualLayerCanvas = React.memo(function DualLayerCanvas({
   onCompositionEnd,
   isComposingRef,
   imeAnchorRectRef,
+  ariaActiveDescendant,
+  ariaControls,
+  ariaExpanded,
+  ariaHasPopup,
 }: DualLayerCanvasProps) {
   const scrollContainerClassName = `flex-1 h-full w-full overflow-y-scroll overscroll-contain relative ${
     isScrolling ? 'is-scrolling' : ''
@@ -246,6 +254,10 @@ export const DualLayerCanvas = React.memo(function DualLayerCanvas({
         <textarea
           ref={bindProxyTextarea}
           data-editor-proxy="true"
+          aria-activedescendant={ariaActiveDescendant}
+          aria-controls={ariaControls}
+          aria-expanded={ariaExpanded}
+          aria-haspopup={ariaHasPopup}
           onFocus={(e) => {
             setEditorFocused(true);
             updateCursorAndSelectionMetrics(e.currentTarget);

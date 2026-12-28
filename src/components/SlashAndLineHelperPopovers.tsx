@@ -63,6 +63,14 @@ import {
   type SlashCommandItem,
 } from '../utils/slashCommands';
 import type { WikilinkCandidate } from '../utils/wikilinkHelpers';
+import { useOverlayLayer } from '../hooks/useOverlayLayer';
+import {
+  getNavigableToolbarControls,
+  getSlashOptionId,
+  getWikilinkOptionId,
+  handleToolbarKeyDown,
+  syncToolbarRovingTabIndex,
+} from '../utils/editorOverlayKeyboardNav';
 
 export type { SlashCommandFilterTab, SlashCommandGroup, SlashCommandItem };
 
@@ -369,8 +377,14 @@ export const SlashCommandMenu = React.memo(function SlashCommandMenu({
                 {emptyMessage}
               </div>
             ) : (
-              displaySections.map((section) => (
-                <div key={section.key} className="space-y-0.5">
+              <div
+                id="slash-command-listbox"
+                role="listbox"
+                aria-label="斜杠指令列表"
+                className="space-y-1.5"
+              >
+              {displaySections.map((section) => (
+                <div key={section.key} role="group" aria-label={section.label ?? undefined} className="space-y-0.5">
                   {section.label && (
                     <div className="px-2.5 pt-1 pb-0.5 text-[11px] font-medium text-[var(--text-muted)]">
                       {section.label}
@@ -384,8 +398,11 @@ export const SlashCommandMenu = React.memo(function SlashCommandMenu({
                     return (
                       <button
                         key={item.id}
+                        id={getSlashOptionId(item.id)}
                         ref={isSelected ? selectedRowRef : null}
                         type="button"
+                        role="option"
+                        aria-selected={isSelected}
                         data-slash-item={item.id}
                         data-slash-selected={isSelected ? 'true' : 'false'}
                         onMouseDown={(e) => e.preventDefault()}
@@ -464,7 +481,8 @@ export const SlashCommandMenu = React.memo(function SlashCommandMenu({
                     );
                   })}
                 </div>
-              ))
+              ))}
+              </div>
             )}
           </SmoothResizeContainer>
         </motion.div>
@@ -505,6 +523,20 @@ export const WikilinkSuggestMenu = React.memo(function WikilinkSuggestMenu({
     wikilinkMenuState?.query.includes('#') ||
       filteredWikilinkItems.some((item) => item.kind === 'heading')
   );
+  const isVisible = Boolean(
+    wikilinkMenuState?.open && filteredWikilinkItems.length > 0 && currentDoc
+  );
+  const clampedSelectedIndex =
+    filteredWikilinkItems.length > 0
+      ? Math.max(0, Math.min(wikilinkMenuState?.selectedIndex ?? 0, filteredWikilinkItems.length - 1))
+      : -1;
+  const selectedRowRef = React.useRef<HTMLButtonElement | null>(null);
+
+  React.useEffect(() => {
+    if (!isVisible || clampedSelectedIndex < 0) return;
+    selectedRowRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [isVisible, clampedSelectedIndex, wikilinkMenuState?.query]);
+
   const queryPrefix = isEmbedMode ? '![[' : '[[';
   const targetX = wikilinkMenuState ? Math.round(wikilinkMenuState.x) : 0;
   const targetY = wikilinkMenuState ? Math.round(wikilinkMenuState.y) : 0;
@@ -576,8 +608,20 @@ export const WikilinkSuggestMenu = React.memo(function WikilinkSuggestMenu({
               scrollable
               contentClassName="space-y-0.5"
             >
+              <div
+                id="wikilink-suggest-listbox"
+                role="listbox"
+                aria-label={
+                  isHeadingMode
+                    ? '章节锚点候选列表'
+                    : isEmbedMode
+                    ? '嵌入文档候选列表'
+                    : '双向链接候选列表'
+                }
+                className="space-y-0.5"
+              >
               {filteredWikilinkItems.map((candidate, idx) => {
-                const isSelected = idx === wikilinkMenuState.selectedIndex;
+                const isSelected = idx === clampedSelectedIndex;
                 const isHeading = candidate.kind === 'heading';
                 return (
                   <button
@@ -586,7 +630,11 @@ export const WikilinkSuggestMenu = React.memo(function WikilinkSuggestMenu({
                         ? `heading:${candidate.path}:${candidate.headingLine ?? idx}:${candidate.headingText ?? candidate.title}`
                         : candidate.path || `create:${candidate.title}`
                     }
+                    id={getWikilinkOptionId(idx)}
+                    ref={isSelected ? selectedRowRef : null}
                     type="button"
+                    role="option"
+                    aria-selected={isSelected}
                     data-wikilink-candidate={candidate.title}
                     data-wikilink-candidate-kind={isHeading ? 'heading' : 'doc'}
                     onMouseDown={(e) => e.preventDefault()}
@@ -649,6 +697,7 @@ export const WikilinkSuggestMenu = React.memo(function WikilinkSuggestMenu({
                   </button>
                 );
               })}
+              </div>
             </SmoothResizeContainer>
           </motion.div>
         )}
@@ -739,6 +788,9 @@ interface LineHelperChipProps {
     keepFocus?: boolean
   ) => void;
   copyToClipboard: (text: string, id: string, msg?: string) => Promise<void>;
+  toolbarFocused?: boolean;
+  onToolbarFocusChange?: (focused: boolean) => void;
+  onEscapeToEditor?: () => void;
 }
 
 export const LineHelperChip = React.memo(function LineHelperChip({
@@ -752,17 +804,106 @@ export const LineHelperChip = React.memo(function LineHelperChip({
   textareaRef,
   applyEditorEdit,
   copyToClipboard,
+  toolbarFocused = false,
+  onToolbarFocusChange,
+  onEscapeToEditor,
 }: LineHelperChipProps) {
   const { reducedMotion } = useMotionConfig();
+  const toolbarRef = React.useRef<HTMLDivElement | null>(null);
+  const isVisible = Boolean(
+    (editorFocused || toolbarFocused) &&
+      currentLineHelperAction &&
+      !selectionRangeText &&
+      !contextMenu &&
+      currentDoc
+  );
+
+  React.useEffect(() => {
+    if (!isVisible && toolbarFocused) {
+      onToolbarFocusChange?.(false);
+    }
+  }, [isVisible, toolbarFocused, onToolbarFocusChange]);
+
+  React.useEffect(() => {
+    if (!isVisible || !toolbarRef.current) return;
+    const controls = getNavigableToolbarControls(toolbarRef.current);
+    const activeEl =
+      typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
+    syncToolbarRovingTabIndex(
+      controls,
+      activeEl && toolbarRef.current.contains(activeEl) ? activeEl : controls[0]
+    );
+  }, [isVisible, currentLineHelperAction?.type]);
+
+  useOverlayLayer({
+    id: 'line-helper-chip-focus',
+    open: Boolean(isVisible && toolbarFocused),
+    onClose: () => {
+      onToolbarFocusChange?.(false);
+      onEscapeToEditor?.();
+    },
+  });
+
+  const handleContainerFocus = React.useCallback(
+    (e: React.FocusEvent<HTMLDivElement>) => {
+      onToolbarFocusChange?.(true);
+      const container = toolbarRef.current;
+      if (!container) return;
+      const controls = getNavigableToolbarControls(container);
+      const target = e.target as HTMLElement | null;
+      if (target && controls.includes(target)) {
+        syncToolbarRovingTabIndex(controls, target);
+      }
+    },
+    [onToolbarFocusChange]
+  );
+
+  const handleContainerBlur = React.useCallback(
+    (e: React.FocusEvent<HTMLDivElement>) => {
+      const nextTarget = e.relatedTarget as Node | null;
+      if (nextTarget && e.currentTarget.contains(nextTarget)) {
+        return;
+      }
+      onToolbarFocusChange?.(false);
+    },
+    [onToolbarFocusChange]
+  );
+
+  const handleContainerKeyDown = React.useCallback((e: React.KeyboardEvent<HTMLDivElement>) => {
+    const container = toolbarRef.current;
+    if (!container) return;
+    const controls = getNavigableToolbarControls(container);
+    const activeEl =
+      typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
+    handleToolbarKeyDown(
+      {
+        key: e.key,
+        keyCode: e.keyCode,
+        isComposing: e.nativeEvent?.isComposing,
+        ctrlKey: e.ctrlKey,
+        metaKey: e.metaKey,
+        altKey: e.altKey,
+        shiftKey: e.shiftKey,
+        preventDefault: () => e.preventDefault(),
+        stopPropagation: () => e.stopPropagation(),
+      },
+      controls,
+      activeEl
+    );
+  }, []);
 
   return (
     <AnimatePresence>
-      {editorFocused &&
-        currentLineHelperAction &&
-        !selectionRangeText &&
-        !contextMenu &&
-        currentDoc && (
+      {isVisible && currentLineHelperAction && currentDoc && (
           <motion.div
+            ref={toolbarRef}
+            role="toolbar"
+            aria-label="行内快捷辅助工具条"
+            data-testid="line-helper-chip"
+            data-editor-context-toolbar="line-helper"
+            onFocus={handleContainerFocus}
+            onBlur={handleContainerBlur}
+            onKeyDown={handleContainerKeyDown}
             initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.95 }}
@@ -776,6 +917,7 @@ export const LineHelperChip = React.memo(function LineHelperChip({
                   {currentLineHelperAction.expression} = {currentLineHelperAction.result}
                 </span>
                 <button
+                  type="button"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => {
                     if (!textareaRef.current) return;
@@ -793,9 +935,10 @@ export const LineHelperChip = React.memo(function LineHelperChip({
                     const nextVal =
                       val.slice(0, lineEnd) + appendStr + val.slice(lineEnd);
                     const pos = lineEnd + appendStr.length;
+                    onToolbarFocusChange?.(false);
                     applyEditorEdit(nextVal, pos, pos, true);
                   }}
-                  className="px-2 py-0.5 rounded-full bg-[var(--accent-success-soft)] text-[var(--accent-success)] text-[11px] font-medium hover:bg-[var(--accent-success-soft-hover)] cursor-pointer"
+                  className="px-2 py-0.5 rounded-full bg-[var(--accent-success-soft)] text-[var(--accent-success)] text-[11px] font-medium hover:bg-[var(--accent-success-soft-hover)] cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent-primary)]/70"
                 >
                   按 Tab 填入结果
                 </button>
@@ -806,6 +949,7 @@ export const LineHelperChip = React.memo(function LineHelperChip({
                   {currentLineHelperAction.url}
                 </span>
                 <button
+                  type="button"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => {
                     copyToClipboard(
@@ -814,7 +958,7 @@ export const LineHelperChip = React.memo(function LineHelperChip({
                       '已复制该行网址'
                     );
                   }}
-                  className="px-2 py-0.5 rounded-full bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] text-[11px] cursor-pointer"
+                  className="px-2 py-0.5 rounded-full bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] text-[11px] cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent-primary)]/70"
                 >
                   复制网址
                 </button>
@@ -823,7 +967,7 @@ export const LineHelperChip = React.memo(function LineHelperChip({
                   target="_blank"
                   rel="noopener noreferrer"
                   onMouseDown={(e) => e.stopPropagation()}
-                  className="px-2 py-0.5 rounded-full bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft-hover)] text-[11px] font-medium cursor-pointer"
+                  className="px-2 py-0.5 rounded-full bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft-hover)] text-[11px] font-medium cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent-primary)]/70"
                 >
                   打开链接 ↗
                 </a>
@@ -836,14 +980,14 @@ export const LineHelperChip = React.memo(function LineHelperChip({
   );
 }, (prev, next) => {
   const prevVisible = Boolean(
-    prev.editorFocused &&
+    (prev.editorFocused || Boolean(prev.toolbarFocused)) &&
       prev.currentLineHelperAction &&
       !prev.selectionRangeText &&
       !prev.contextMenu &&
       prev.currentDoc
   );
   const nextVisible = Boolean(
-    next.editorFocused &&
+    (next.editorFocused || Boolean(next.toolbarFocused)) &&
       next.currentLineHelperAction &&
       !next.selectionRangeText &&
       !next.contextMenu &&
