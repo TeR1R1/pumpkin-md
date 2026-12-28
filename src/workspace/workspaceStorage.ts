@@ -752,14 +752,6 @@ export function readWorkspaceString(
   return safeGetItem(getWorkspaceSessionStorageKey(workspaceId, kind)) || fallback;
 }
 
-export function writeWorkspaceString(
-  workspaceId: string,
-  kind: WorkspaceSessionKeyKind,
-  value: string
-): void {
-  safeSetItem(getWorkspaceSessionStorageKey(workspaceId, kind), value);
-}
-
 export function clearWorkspaceSessionStorage(workspaceId: string): void {
   if (!workspaceId || workspaceId === DEFAULT_SERVER_WORKSPACE_ID) return;
   const kinds: WorkspaceSessionKeyKind[] = [

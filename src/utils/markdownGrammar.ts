@@ -148,10 +148,6 @@ function releaseInlineTokenRegex(regex: RegExp, allowMath: boolean): void {
   }
 }
 
-export function createInlineTokenRegex(): RegExp {
-  return new RegExp(INLINE_TOKEN_PATTERN.source, 'g');
-}
-
 export type InlineMarkdownTokenType =
   | 'pendingStatus'
   | 'doneStatus'

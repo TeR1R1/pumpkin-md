@@ -599,8 +599,6 @@ export function useAppSlices(domains: AppDomainBundle) {
       closeTabByPath: actions.closeTabByPath,
       getCurrentDoc: actions.getCurrentDoc,
       activeTabPath: editorState.activeTabPath,
-      isDocumentEditorView,
-      editorFocused: editorState.editorFocused,
       readableMdMode: editorState.readableMdMode,
       setReadableMdMode: editorState.setReadableMdMode,
       expSplitView: editorState.expSplitView,
@@ -626,13 +624,9 @@ export function useAppSlices(domains: AppDomainBundle) {
       uiSpring: editorState.uiSpring,
       hasCurrentDoc,
       currentDocIsDirty,
-      saveState: editorState.saveState,
-      copiedId: editorState.copiedId,
-      activePalette: editorState.activePalette,
       showToast: actions.showToast,
       saveCurrentDocNow: actions.saveCurrentDocNow,
       flushDirtyDocs: actions.flushDirtyDocs,
-      applyEditorEdit: actions.applyEditorEdit,
       copyToClipboard: actions.copyToClipboard,
       cloudSync: workspaceSync.cloudSync,
       openCloudSyncSettings: actions.openCloudSyncSettings,
@@ -642,8 +636,6 @@ export function useAppSlices(domains: AppDomainBundle) {
     [
       topBarTabs,
       editorState.activeTabPath,
-      isDocumentEditorView,
-      editorState.editorFocused,
       editorState.readableMdMode,
       editorState.setReadableMdMode,
       editorState.expSplitView,
@@ -668,9 +660,6 @@ export function useAppSlices(domains: AppDomainBundle) {
       editorState.uiSpring,
       hasCurrentDoc,
       currentDocIsDirty,
-      editorState.saveState,
-      editorState.copiedId,
-      editorState.activePalette,
       workspaceSync.cloudSync,
       editorState.activeWorkspace,
       editorState.pendingPermissionWorkspace,
@@ -863,12 +852,10 @@ export function useAppSlices(domains: AppDomainBundle) {
   const outlineSlice = useMemo(
     () => ({
       isDocumentEditorView,
-      editorFocused: editorState.editorFocused,
       showOutlineRail: editorState.showOutlineRail,
       focusMode: editorState.focusMode,
       outlinePinned: editorState.outlinePinned,
       setOutlinePinned: editorState.setOutlinePinned,
-      outlineHovered: editorState.outlineHovered,
       setOutlineHovered: editorState.setOutlineHovered,
       darkMode: editorState.darkMode,
       uiSpring: editorState.uiSpring,
@@ -883,12 +870,10 @@ export function useAppSlices(domains: AppDomainBundle) {
     }),
     [
       isDocumentEditorView,
-      editorState.editorFocused,
       editorState.showOutlineRail,
       editorState.focusMode,
       editorState.outlinePinned,
       editorState.setOutlinePinned,
-      editorState.outlineHovered,
       editorState.setOutlineHovered,
       editorState.darkMode,
       editorState.uiSpring,
@@ -933,7 +918,6 @@ export function useAppSlices(domains: AppDomainBundle) {
       readingProgressFillRef: editorState.readingProgressFillRef,
       saveCurrentDocNow: actions.saveCurrentDocNow,
       openSettingsAt: actions.openSettingsAt,
-      setControlCenterOpen: editorState.setControlCenterOpen,
       expWordGoalVial: editorState.expWordGoalVial,
       wordGoalTarget: editorState.wordGoalTarget,
       setWordGoalTarget: editorState.setWordGoalTarget,
@@ -977,7 +961,6 @@ export function useAppSlices(domains: AppDomainBundle) {
       editorState.statusBarShowFontSize,
       editorState.statusBarShowReadingProgress,
       editorState.readingProgressFillRef,
-      editorState.setControlCenterOpen,
       editorState.expWordGoalVial,
       editorState.wordGoalTarget,
       editorState.setWordGoalTarget,
@@ -1251,4 +1234,3 @@ export type StatusBarSlice = AppSlices['statusBarSlice'];
 export type ToastSlice = AppSlices['toastSlice'];
 export type DocLoadingSlice = AppSlices['docLoadingSlice'];
 export type CommandPaletteSlice = AppSlices['commandPaletteSlice'];
-export type AstrolabeSlice = AppSlices['astrolabeSlice'];

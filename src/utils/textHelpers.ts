@@ -143,63 +143,6 @@ export function convertChinesePunctuationToEnglish(
   });
 }
 
-/**
- * Diffs `prevVal` and `nextVal` around the edit point and converts any Chinese punctuation
- * inside the newly inserted slice into English punctuation while preserving exact cursor offset.
- */
-export function applyChineseToEnglishPunctuationOnDiff(
-  prevVal: string,
-  nextVal: string,
-  cursorAfter: number,
-  enabledRules?: Record<string, boolean>
-): { content: string; cursor: number } | null {
-  if (prevVal === nextVal) return null;
-
-  let prefixLen = 0;
-  const maxPrefix = Math.min(prevVal.length, nextVal.length);
-  while (prefixLen < maxPrefix && prevVal[prefixLen] === nextVal[prefixLen]) {
-    prefixLen++;
-  }
-
-  let suffixLen = 0;
-  const maxSuffix = Math.min(
-    prevVal.length - prefixLen,
-    nextVal.length - prefixLen
-  );
-  while (
-    suffixLen < maxSuffix &&
-    prevVal[prevVal.length - 1 - suffixLen] === nextVal[nextVal.length - 1 - suffixLen]
-  ) {
-    suffixLen++;
-  }
-
-  const inserted = nextVal.slice(prefixLen, nextVal.length - suffixLen);
-  if (!inserted) return null;
-
-  const offsetInInserted = Math.max(
-    0,
-    Math.min(inserted.length, cursorAfter - prefixLen)
-  );
-  const beforePart = inserted.slice(0, offsetInInserted);
-  const afterPart = inserted.slice(offsetInInserted);
-
-  const convertedBefore = convertChinesePunctuationToEnglish(beforePart, enabledRules);
-  const convertedAfter = convertChinesePunctuationToEnglish(afterPart, enabledRules);
-
-  if (convertedBefore === beforePart && convertedAfter === afterPart) {
-    return null;
-  }
-
-  const finalContent =
-    nextVal.slice(0, prefixLen) +
-    convertedBefore +
-    convertedAfter +
-    nextVal.slice(nextVal.length - suffixLen);
-  const finalCursor = prefixLen + convertedBefore.length;
-
-  return { content: finalContent, cursor: finalCursor };
-}
-
 // Helper: Safe inline arithmetic evaluator for experimental "行内算式即时计算"
 export function evaluateInlineMathExpression(
   rawLine: string

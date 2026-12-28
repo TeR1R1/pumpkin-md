@@ -129,29 +129,6 @@ export function removeDocCache(filePath: string, workspaceId?: string): void {
   void removeIdbDocCache(filePath, workspaceId);
 }
 
-export async function removeDocCachePrefix(
-  pathPrefix: string,
-  workspaceId?: string
-): Promise<void> {
-  removeDocCacheTree(pathPrefix, workspaceId);
-  await removeIdbDocCachePrefix(pathPrefix, workspaceId);
-}
-
-export async function migrateDocCachePrefix(
-  oldPath: string,
-  newPath: string,
-  workspaceId?: string
-): Promise<void> {
-  const exactKey = getDocCacheKey(oldPath, workspaceId);
-  const prefixKey = `${exactKey}/`;
-  for (const k of safeGetStorageKeys(exactKey)) {
-    if (k === exactKey || k.startsWith(prefixKey)) {
-      safeRemoveItem(k);
-    }
-  }
-  await migrateIdbDocCachePrefix(oldPath, newPath, workspaceId);
-}
-
 export async function listCachedDocsAsync(
   workspaceId?: string
 ): Promise<Array<{ path: string; content: string; dirty: boolean; updatedAt: number }>> {
