@@ -4,6 +4,7 @@ import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
 import type express from 'express';
+import { parseContentLength } from './compressionMiddleware';
 
 const ALLOWED_WEBDAV_METHODS = new Set([
   'OPTIONS',
@@ -540,15 +541,6 @@ interface UpstreamResponseResult {
 }
 
 const SAFE_RESPONSE_HEADERS = ['etag', 'content-type', 'last-modified', 'dav', 'location'] as const;
-
-function parseContentLength(headerValue: string | string[] | undefined): number | null {
-  const raw = Array.isArray(headerValue) ? headerValue[0] : headerValue;
-  if (typeof raw !== 'string') return null;
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  const parsed = Number(trimmed);
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
-}
 
 function performUpstreamRequest(params: {
   targetUrl: URL;

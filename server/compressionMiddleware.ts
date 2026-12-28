@@ -161,7 +161,10 @@ export function selectCompressionEncoding(
   return getPreferredCompressionEncodings(acceptEncodingHeader)[0] ?? null;
 }
 
-function appendVaryAcceptEncoding(res: express.Response): void {
+/**
+ * 安全追加 Vary: Accept-Encoding 响应头（已发送响应头时静默跳过，避免重复写入）。
+ */
+export function appendVaryAcceptEncoding(res: express.Response): void {
   if (res.headersSent) return;
   const existing = res.getHeader('Vary');
   if (!existing) {
@@ -210,12 +213,24 @@ function toBufferChunk(chunk: unknown, encoding?: BufferEncoding): Buffer {
   return Buffer.from(String(chunk), encoding ?? 'utf8');
 }
 
-function parseContentLength(header: unknown): number | null {
-  if (typeof header === 'number' && Number.isFinite(header) && header >= 0) {
-    return header;
+/**
+ * 解析 HTTP Content-Length 请求/响应头，统一支持 number、纯非负整数字符串及 string[]（取首项）。
+ * 非法格式、负数、小数或空数组返回 null。
+ */
+export function parseContentLength(header: unknown): number | null {
+  const candidate = Array.isArray(header) ? header[0] : header;
+  if (typeof candidate === 'number') {
+    return Number.isFinite(candidate) && Number.isInteger(candidate) && candidate >= 0
+      ? candidate
+      : null;
   }
-  if (typeof header === 'string' && /^\d+$/.test(header.trim())) {
-    return Number(header.trim());
+  if (typeof candidate === 'string') {
+    const trimmed = candidate.trim();
+    if (!/^\d+$/.test(trimmed)) {
+      return null;
+    }
+    const parsed = Number(trimmed);
+    return Number.isFinite(parsed) && Number.isInteger(parsed) && parsed >= 0 ? parsed : null;
   }
   return null;
 }

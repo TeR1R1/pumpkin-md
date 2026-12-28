@@ -7,6 +7,8 @@ import {
   type ServerConfig,
 } from './config';
 import {
+  getErrnoCode,
+  getErrorMessage,
   normalizeVirtualPath,
   type FileNode,
   type FileStatInfo,
@@ -58,14 +60,6 @@ export interface MirrorReconciler {
 
 function sha256(content: string): string {
   return createHash('sha256').update(content, 'utf8').digest('hex');
-}
-
-function getErrnoCode(err: unknown): string | undefined {
-  return (err as NodeJS.ErrnoException | null)?.code;
-}
-
-function getErrorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }
 
 const EMPTY_CONTENT_HASH = sha256('');
