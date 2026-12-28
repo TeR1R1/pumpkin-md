@@ -29,9 +29,11 @@ import {
   buildWikilinkAstrolabeGraph,
   computeAlidadeAzimuthDeg,
   filterAstrolabeGraph,
+  getAstrolabeNodeDomId,
   getAstrolabeThemeTokens,
   getRelationColor,
   getRelationSoftBg,
+  resolveAstrolabeKeyAction,
   type AstrolabeFilterMode,
   type AstrolabeNode,
 } from '../../utils/wikilinkAstrolabeHelpers';
@@ -94,6 +96,7 @@ export const WikilinkAstrolabeDialog = React.memo(function WikilinkAstrolabeDial
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
 
   // Sync focal center when opened or active document changes
   useEffect(() => {
@@ -113,7 +116,6 @@ export const WikilinkAstrolabeDialog = React.memo(function WikilinkAstrolabeDial
   useFocusTrapAndRestore({
     open,
     containerRef: dialogRef,
-    trapTab: false,
     overlayId: 'wikilink-astrolabe-dialog',
   });
 
@@ -211,7 +213,8 @@ export const WikilinkAstrolabeDialog = React.memo(function WikilinkAstrolabeDial
     setSelectedNodeId(`doc:${currentDocPath}`);
   }, [currentDocPath]);
 
-  // Full keyboard navigation: Arrow keys / Tab / Shift+Tab / Space / Enter (guarded by top-most overlay)
+  // 键盘导航：方向键 / Home / End 切换星盘节点，Space / Enter 仅在星盘舞台或弹窗根容器生效；
+  // 彻底放行 Tab / Shift+Tab 交由 useFocusTrapAndRestore 执行标准弹窗焦点陷阱循环
   useEffect(() => {
     if (!open) return undefined;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -222,12 +225,50 @@ export const WikilinkAstrolabeDialog = React.memo(function WikilinkAstrolabeDial
       const nodes = filtered.visibleNodes;
       if (nodes.length === 0) return;
 
+      const activeEl =
+        typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
+      const targetEl = (activeEl ?? (e.target as HTMLElement | null)) ?? null;
+      const tagName = targetEl?.tagName?.toUpperCase() ?? '';
+      const isTextInputFocused = Boolean(
+        tagName === 'INPUT' ||
+          tagName === 'TEXTAREA' ||
+          tagName === 'SELECT' ||
+          targetEl?.isContentEditable
+      );
+      const isNativeControlFocused = Boolean(
+        tagName === 'BUTTON' ||
+          tagName === 'A' ||
+          tagName === 'INPUT' ||
+          tagName === 'SELECT' ||
+          tagName === 'TEXTAREA' ||
+          targetEl?.closest?.('button, a[href]')
+      );
+      const isStageOrDialogRootFocused = Boolean(
+        !activeEl ||
+          activeEl === dialogRef.current ||
+          stageRef.current?.contains(activeEl)
+      );
+
+      const action = resolveAstrolabeKeyAction({
+        key: e.key,
+        ctrlKey: e.ctrlKey,
+        metaKey: e.metaKey,
+        altKey: e.altKey,
+        isComposing: e.isComposing,
+        keyCode: e.keyCode,
+        isTextInputFocused,
+        isNativeControlFocused,
+        isStageOrDialogRootFocused,
+      });
+
+      if (action.type === 'none') return;
+
       const currentIdx = Math.max(
         0,
         nodes.findIndex((n) => n.id === (selectedNodeId ?? graph.centerNode?.id))
       );
 
-      if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || (e.key === 'Tab' && !e.shiftKey)) {
+      if (action.type === 'select-next') {
         e.preventDefault();
         const nextIdx = (currentIdx + 1) % nodes.length;
         setHoveredNodeId(null);
@@ -235,7 +276,7 @@ export const WikilinkAstrolabeDialog = React.memo(function WikilinkAstrolabeDial
         return;
       }
 
-      if (e.key === 'ArrowLeft' || e.key === 'ArrowUp' || (e.key === 'Tab' && e.shiftKey)) {
+      if (action.type === 'select-prev') {
         e.preventDefault();
         const prevIdx = (currentIdx - 1 + nodes.length) % nodes.length;
         setHoveredNodeId(null);
@@ -243,7 +284,21 @@ export const WikilinkAstrolabeDialog = React.memo(function WikilinkAstrolabeDial
         return;
       }
 
-      if (e.key === ' ') {
+      if (action.type === 'select-first') {
+        e.preventDefault();
+        setHoveredNodeId(null);
+        setSelectedNodeId(nodes[0].id);
+        return;
+      }
+
+      if (action.type === 'select-last') {
+        e.preventDefault();
+        setHoveredNodeId(null);
+        setSelectedNodeId(nodes[nodes.length - 1].id);
+        return;
+      }
+
+      if (action.type === 'recenter') {
         e.preventDefault();
         const active = nodes[currentIdx];
         if (!active) return;
@@ -255,7 +310,7 @@ export const WikilinkAstrolabeDialog = React.memo(function WikilinkAstrolabeDial
         return;
       }
 
-      if (e.key === 'Enter') {
+      if (action.type === 'activate') {
         e.preventDefault();
         const active = nodes[currentIdx];
         handleActivateNode(active ?? null);
@@ -268,7 +323,6 @@ export const WikilinkAstrolabeDialog = React.memo(function WikilinkAstrolabeDial
     };
   }, [
     open,
-    onClose,
     filtered.visibleNodes,
     selectedNodeId,
     graph.centerNode?.id,
@@ -452,7 +506,19 @@ export const WikilinkAstrolabeDialog = React.memo(function WikilinkAstrolabeDial
             {/* Main Optical Glass Dial Stage */}
             <div className="px-5 flex-1 min-h-0 flex items-center justify-center">
               <div
-                className={`w-full ${UI_RADIUS_CLASSES.card} p-3 flex items-center justify-center relative ${UI_TOKEN_CLASSES.opticalStage}`}
+                ref={stageRef}
+                data-testid="wikilink-astrolabe-stage"
+                tabIndex={graph.centerNode ? 0 : undefined}
+                role={graph.centerNode ? 'listbox' : undefined}
+                aria-label={
+                  graph.centerNode
+                    ? `双链星盘节点舞台，当前中心 ${graph.centerNode.title}，使用方向键与 Home/End 切换节点`
+                    : undefined
+                }
+                aria-activedescendant={
+                  inspectedNode ? getAstrolabeNodeDomId(inspectedNode.id) : undefined
+                }
+                className={`w-full ${UI_RADIUS_CLASSES.card} p-3 flex items-center justify-center relative focus-ring-surface ${UI_TOKEN_CLASSES.opticalStage}`}
                 style={{ minHeight: 370 }}
               >
                 {graph.centerNode ? (
@@ -574,7 +640,7 @@ export const WikilinkAstrolabeDialog = React.memo(function WikilinkAstrolabeDial
                       </div>
                     ) : (
                       <div className="text-[11px] text-[var(--text-muted)]">
-                        悬停或使用方向键 / Tab 选择星盘节点
+                        悬停或使用方向键 / Home / End 选择星盘节点
                       </div>
                     )}
                   </SmoothSwap>
@@ -645,7 +711,7 @@ export const WikilinkAstrolabeDialog = React.memo(function WikilinkAstrolabeDial
               <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-muted)] px-1">
                 <span>单击邻居可弹簧重定中心 · 双击直接打开</span>
                 <span className="font-editorial-mono">
-                  方向键/Tab 切换 · Space 重定中心 · Enter 打开 · Esc 关闭
+                  方向键/Home/End 切换 · Space 重定中心 · Enter 打开 · Esc 关闭
                 </span>
               </div>
             </div>

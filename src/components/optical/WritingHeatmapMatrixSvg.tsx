@@ -275,8 +275,8 @@ export const WritingHeatmapMatrixSvg = React.memo(function WritingHeatmapMatrixS
                 aria-label={`${cell.dateKey} ${cell.weekdayLabel}，净增 ${cell.netWords} 词，专注 ${cell.focusMinutes} 分钟`}
                 className={
                   reducedMotion
-                    ? 'cursor-pointer outline-none'
-                    : 'heatmap-prism-reveal cursor-pointer outline-none'
+                    ? 'cursor-pointer focus-ring-svg'
+                    : 'heatmap-prism-reveal cursor-pointer focus-ring-svg'
                 }
                 style={
                   reducedMotion

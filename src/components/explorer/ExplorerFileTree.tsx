@@ -362,7 +362,7 @@ export const ExplorerFileTree = React.memo(function ExplorerFileTree({
                     }}
                     onBlur={handleConfirmRename}
                     onClick={(e) => e.stopPropagation()}
-                    className="w-full h-6 px-2 text-xs leading-6 rounded-md bg-[var(--surface-input)] text-[var(--text-primary)] ring-1 ring-[var(--accent-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                    className="w-full h-6 px-2 text-xs leading-6 rounded-md bg-[var(--surface-input)] text-[var(--text-primary)] ring-1 ring-[var(--focus-ring-color)] focus-ring-surface"
                   />
                 ) : (
                   <span className="truncate leading-6">{node.name}</span>
@@ -542,7 +542,7 @@ export const ExplorerFileTree = React.memo(function ExplorerFileTree({
                       }
                     }}
                     onBlur={handleConfirmCreate}
-                    className="w-full px-2 py-1 text-xs rounded-lg bg-[var(--surface-input)] text-[var(--text-primary)] ring-1 ring-[var(--accent-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                    className="w-full px-2 py-1 text-xs rounded-lg bg-[var(--surface-input)] text-[var(--text-primary)] ring-1 ring-[var(--focus-ring-color)] focus-ring-surface"
                   />
                 </div>
               )}

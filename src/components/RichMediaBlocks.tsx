@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, type Transition } from 'motion/react';
 import {
   AlertTriangle,
@@ -27,6 +27,8 @@ import {
   resolveWorkspaceAssetUrl,
 } from '../workspace/assetUrlRegistry';
 import { useMotionConfig } from '../contexts/MotionConfigContext';
+import { useOverlayLayer } from '../hooks/useOverlayLayer';
+import { useFocusTrapAndRestore } from '../hooks/useFocusTrapAndRestore';
 import {
   FLOATING_RADIUS_CLASSES,
   INLINE_BLOCK_RADIUS_CLASS,
@@ -249,31 +251,52 @@ export const SafeImagePreview = React.memo(function SafeImagePreview({
     );
   }
 
+  const canOpenLightbox = Boolean(onOpenLightbox && resolvedSrc);
+  const handleTriggerLightbox = (e: React.SyntheticEvent) => {
+    e.stopPropagation();
+    if (resolvedSrc) onOpenLightbox?.({ src: resolvedSrc, rawUrl, alt });
+  };
+
   return (
     <span className={`group relative inline-block ${compact ? 'my-1' : 'my-2.5'} max-w-full align-middle`}>
-      <img
-        src={resolvedSrc ?? ''}
-        alt={alt}
-        loading="lazy"
-        decoding="async"
-        onError={() => setFailed(true)}
-        onClick={(e) => {
-          e.stopPropagation();
-          if (resolvedSrc) onOpenLightbox?.({ src: resolvedSrc, rawUrl, alt });
-        }}
-        className={`${INLINE_BLOCK_RADIUS_CLASS} border border-[var(--border-subtle)] bg-[var(--surface-elevated)] object-contain cursor-zoom-in transition-transform duration-150 ${
-          compact ? 'max-h-36 max-w-xs' : 'max-h-[420px] max-w-full'
-        }`}
-      />
-      {onOpenLightbox && resolvedSrc && (
+      {canOpenLightbox ? (
         <button
           type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onOpenLightbox({ src: resolvedSrc, rawUrl, alt });
-          }}
+          data-testid="safe-image-lightbox-trigger"
+          onClick={handleTriggerLightbox}
+          aria-label={alt ? `放大查看图片：${alt}` : '放大查看图片'}
+          className={`block p-0 m-0 border-0 bg-transparent cursor-zoom-in ${INLINE_BLOCK_RADIUS_CLASS} focus-ring-surface`}
+        >
+          <img
+            src={resolvedSrc ?? ''}
+            alt={alt}
+            loading="lazy"
+            decoding="async"
+            onError={() => setFailed(true)}
+            className={`${INLINE_BLOCK_RADIUS_CLASS} border border-[var(--border-subtle)] bg-[var(--surface-elevated)] object-contain transition-transform duration-150 ${
+              compact ? 'max-h-36 max-w-xs' : 'max-h-[420px] max-w-full'
+            }`}
+          />
+        </button>
+      ) : (
+        <img
+          src={resolvedSrc ?? ''}
+          alt={alt}
+          loading="lazy"
+          decoding="async"
+          onError={() => setFailed(true)}
+          className={`${INLINE_BLOCK_RADIUS_CLASS} border border-[var(--border-subtle)] bg-[var(--surface-elevated)] object-contain transition-transform duration-150 ${
+            compact ? 'max-h-36 max-w-xs' : 'max-h-[420px] max-w-full'
+          }`}
+        />
+      )}
+      {canOpenLightbox && (
+        <button
+          type="button"
+          onClick={handleTriggerLightbox}
           title="放大查看图片"
-          className={`absolute top-2 right-2 p-1.5 rounded-full opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer ${getSurfaceClass('pill', darkMode)}`}
+          aria-label={alt ? `放大查看图片：${alt}` : '放大查看图片'}
+          className={`absolute top-2 right-2 p-1.5 rounded-full opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 focus-ring-surface transition-opacity cursor-pointer ${getSurfaceClass('pill', darkMode)}`}
         >
           <Maximize2 className="w-3.5 h-3.5" />
         </button>
@@ -430,7 +453,7 @@ export const SafeVideoPreview = React.memo(function SafeVideoPreview({
         onClick={(e) => e.stopPropagation()}
         onDoubleClick={(e) => e.stopPropagation()}
         data-safe-video="true"
-        className={`${INLINE_BLOCK_RADIUS_CLASS} border border-[var(--border-subtle)] bg-[var(--surface-elevated)] outline-none ${
+        className={`${INLINE_BLOCK_RADIUS_CLASS} border border-[var(--border-subtle)] bg-[var(--surface-elevated)] focus-ring-surface ${
           compact ? 'max-h-44 max-w-xs w-full' : 'max-h-[440px] max-w-full w-auto'
         }`}
       />
@@ -455,6 +478,20 @@ export const ImageLightboxModal = React.memo(function ImageLightboxModal({
   uiPopoverTransition: Transition;
 }) {
   const { uiScrimTransition, reducedMotion } = useMotionConfig();
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const isOpen = Boolean(image);
+
+  useOverlayLayer({
+    id: 'lightbox-image',
+    open: isOpen,
+    onClose,
+  });
+
+  useFocusTrapAndRestore({
+    open: isOpen,
+    containerRef: dialogRef,
+    overlayId: 'lightbox-image',
+  });
 
   return (
     <AnimatePresence>
@@ -469,12 +506,17 @@ export const ImageLightboxModal = React.memo(function ImageLightboxModal({
           className={`fixed inset-0 ${Z_CLASS.modal} flex items-center justify-center p-6 ${getSurfaceClass('scrim', darkMode)}`}
         >
           <motion.div
+            ref={dialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label={image.alt ? `图片预览：${image.alt}` : '图片预览'}
+            tabIndex={-1}
             initial={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.94, y: 8 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: 6 }}
             transition={uiPopoverTransition}
             onClick={(e) => e.stopPropagation()}
-            className={`relative max-w-[90vw] max-h-[88vh] flex flex-col ${FLOATING_RADIUS_CLASSES.panel} p-4 ${getSurfaceClass('panel', darkMode)}`}
+            className={`relative max-w-[90vw] max-h-[88vh] flex flex-col outline-none ${FLOATING_RADIUS_CLASSES.panel} p-4 ${getSurfaceClass('panel', darkMode)}`}
           >
             <div className="flex items-center justify-between gap-4 pb-3 px-1">
               <span className="text-xs font-medium truncate max-w-[60vw]">
@@ -487,24 +529,19 @@ export const ImageLightboxModal = React.memo(function ImageLightboxModal({
                     target="_blank"
                     rel="noopener noreferrer"
                     title="在新标签页打开原图"
-                    className={`p-1.5 rounded-lg transition-colors ${
-                      darkMode
-                        ? 'text-[#C4C7C5] hover:bg-white/10 hover:text-[#E3E3E3]'
-                        : 'text-[#444746] hover:bg-black/5 hover:text-[#1F1F1F]'
-                    }`}
+                    aria-label="在新标签页打开原图"
+                    className="p-1.5 rounded-lg transition-colors text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] focus-ring-surface"
                   >
                     <ExternalLink className="w-4 h-4" />
                   </a>
                 )}
                 <button
                   type="button"
+                  data-testid="image-lightbox-close"
                   onClick={onClose}
                   title="关闭预览 (Esc)"
-                  className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-                    darkMode
-                      ? 'text-[#C4C7C5] hover:bg-white/10 hover:text-[#E3E3E3]'
-                      : 'text-[#444746] hover:bg-black/5 hover:text-[#1F1F1F]'
-                  }`}
+                  aria-label="关闭图片预览"
+                  className="p-1.5 rounded-lg transition-colors cursor-pointer text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] focus-ring-surface"
                 >
                   <X className="w-4 h-4" />
                 </button>

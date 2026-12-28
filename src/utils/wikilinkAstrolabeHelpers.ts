@@ -1204,3 +1204,86 @@ export function unwrapShortestAngleDeg(
   }
   return Number((previousAngle + delta).toFixed(4));
 }
+
+/**
+ * 为星盘节点生成稳定的 DOM id，供星盘舞台 `aria-activedescendant` 引用。
+ */
+export function getAstrolabeNodeDomId(nodeId: string): string {
+  const safe = nodeId.replace(/[^a-zA-Z0-9_-]/g, '-');
+  return `astrolabe-node-opt-${safe}`;
+}
+
+export type AstrolabeKeyAction =
+  | { type: 'none' }
+  | { type: 'select-next' }
+  | { type: 'select-prev' }
+  | { type: 'select-first' }
+  | { type: 'select-last' }
+  | { type: 'recenter' }
+  | { type: 'activate' };
+
+export interface AstrolabeKeyDispatchInput {
+  key: string;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+  altKey?: boolean;
+  isComposing?: boolean;
+  keyCode?: number;
+  /** 当前焦点是否位于文本输入框 / contentEditable 中 */
+  isTextInputFocused: boolean;
+  /** 当前焦点是否位于原生按钮/链接等交互控件上（如筛选胶囊、2-hop、双栏对照、关闭按钮） */
+  isNativeControlFocused: boolean;
+  /** 当前焦点是否位于弹窗根容器或星盘 SVG 舞台区域内 */
+  isStageOrDialogRootFocused: boolean;
+}
+
+/**
+ * 光学双链星盘仪纯逻辑键盘分派器：
+ * - 彻底放行 `Tab` / `Shift+Tab`，交由 `useFocusTrapAndRestore` 执行标准弹窗焦点陷阱循环；
+ * - 保留方向键切换星盘节点，并新增 `Home` / `End` 快速定位中心/末尾节点；
+ * - `Space`（重定中心）与 `Enter`（打开/新建节点）仅在焦点位于弹窗根容器或星盘舞台且不在原生控件上时生效。
+ */
+export function resolveAstrolabeKeyAction(
+  input: AstrolabeKeyDispatchInput
+): AstrolabeKeyAction {
+  if (input.isComposing || input.keyCode === 229) {
+    return { type: 'none' };
+  }
+  if (input.ctrlKey || input.metaKey || input.altKey) {
+    return { type: 'none' };
+  }
+  // 严禁劫持 Tab / Shift+Tab
+  if (input.key === 'Tab') {
+    return { type: 'none' };
+  }
+  if (input.isTextInputFocused) {
+    return { type: 'none' };
+  }
+
+  if (input.key === 'ArrowRight' || input.key === 'ArrowDown') {
+    return { type: 'select-next' };
+  }
+  if (input.key === 'ArrowLeft' || input.key === 'ArrowUp') {
+    return { type: 'select-prev' };
+  }
+  if (input.key === 'Home') {
+    return { type: 'select-first' };
+  }
+  if (input.key === 'End') {
+    return { type: 'select-last' };
+  }
+
+  if (input.isNativeControlFocused || !input.isStageOrDialogRootFocused) {
+    return { type: 'none' };
+  }
+
+  if (input.key === ' ') {
+    return { type: 'recenter' };
+  }
+  if (input.key === 'Enter') {
+    return { type: 'activate' };
+  }
+
+  return { type: 'none' };
+}
+

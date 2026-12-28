@@ -757,7 +757,7 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
                     onChange={(e) => setCustomInput(e.target.value)}
                     aria-label="自定义目标字数"
                     placeholder="自定义"
-                    className="no-spin flex-1 min-w-0 px-2.5 py-1.5 rounded-xl text-xs font-editorial-mono tabular-nums bg-[var(--surface-input)] border border-[var(--border-subtle)] text-[var(--text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--accent-primary)]"
+                    className="no-spin flex-1 min-w-0 px-2.5 py-1.5 rounded-xl text-xs font-editorial-mono tabular-nums bg-[var(--surface-input)] border border-[var(--border-subtle)] text-[var(--text-primary)] focus-ring-surface"
                   />
                   <motion.button
                     type="submit"

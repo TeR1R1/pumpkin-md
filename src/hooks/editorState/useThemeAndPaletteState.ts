@@ -16,6 +16,15 @@ export function applyDocumentThemeClass(isDark: boolean): void {
 }
 
 /**
+ * 将当前颜色预设标识同步至 `:root[data-palette]`，
+ * 供 `src/index.css` 中 4 组调色盘 × 深浅双模式（共 8 套配色）的焦点光环等纯 CSS 语义令牌实时生效。
+ */
+export function applyDocumentPalettePreset(colorPreset: ColorPresetId): void {
+  if (typeof document === 'undefined') return;
+  document.documentElement.dataset.palette = colorPreset;
+}
+
+/**
  * 将当前激活的语义调色盘（4 套调色盘 × 深浅双模式）同步至 `:root` CSS 变量，
  * 供 `.md-hr-line-bar`、聚焦行号、无序列表圆点、任务复选框等纯 CSS 规则实时响应。
  */
@@ -143,8 +152,9 @@ export function useThemeAndPaletteState({
   );
 
   useLayoutEffect(() => {
+    applyDocumentPalettePreset(colorPreset);
     applyDocumentPaletteCssVars(activePalette);
-  }, [activePalette]);
+  }, [colorPreset, activePalette]);
 
   // On-demand Noto Serif SC stylesheet injection (PR #20)
   useEffect(() => {
