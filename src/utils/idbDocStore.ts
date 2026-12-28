@@ -71,6 +71,9 @@ export function openWorkspaceDb(): Promise<IDBDatabase | null> {
           db.close();
           dbPromise = null;
         };
+        db.onclose = () => {
+          dbPromise = null;
+        };
         resolve(db);
       };
       request.onerror = () => {
@@ -78,6 +81,8 @@ export function openWorkspaceDb(): Promise<IDBDatabase | null> {
         resolve(null);
       };
       request.onblocked = () => {
+        // 版本升级被其他标签页阻塞时清空单例缓存，避免当前会话永久失能
+        dbPromise = null;
         resolve(null);
       };
     } catch (err) {
@@ -98,15 +103,40 @@ async function runStoreRequest<T>(
   const db = await openWorkspaceDb();
   if (!db) return null;
   return new Promise((resolve) => {
+    let settled = false;
+    const finish = (value: T | null) => {
+      if (settled) return;
+      settled = true;
+      resolve(value);
+    };
+
     try {
       const tx = db.transaction(storeName, mode);
       const store = tx.objectStore(storeName);
       const req = executor(store);
-      req.onsuccess = () => resolve(req.result ?? null);
-      req.onerror = () => resolve(null);
+      let requestSucceeded = false;
+      let requestResult: T | null = null;
+
+      // 先记录请求结果，等待事务真正提交完成（tx.oncomplete）后再 resolve
+      req.onsuccess = () => {
+        requestSucceeded = true;
+        requestResult = req.result ?? null;
+      };
+      req.onerror = () => {
+        finish(null);
+      };
+      tx.oncomplete = () => {
+        finish(requestSucceeded ? requestResult : null);
+      };
+      tx.onerror = () => {
+        finish(null);
+      };
+      tx.onabort = () => {
+        finish(null);
+      };
     } catch (err) {
       console.warn('[idbDocStore] 执行 IndexedDB 事务失败:', { storeName, mode, error: err });
-      resolve(null);
+      finish(null);
     }
   });
 }

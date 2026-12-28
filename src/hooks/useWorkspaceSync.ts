@@ -10,8 +10,10 @@ import {
 import { safeGetItem, safeSetItem, safeSetJSON } from '../utils/safeStorage';
 import { normalizeDocumentContent } from '../utils/markdownGrammar';
 import {
+  applyDraftWriteBackSuccessToTabs,
   isOpenFileRequestValid,
   isWorkspaceEpochValid,
+  resolveInitialTabSavedContent,
   shouldShowOpenFileError,
   shouldShowOpenFileLoadingOverlay,
   type OpenFileGuardSnapshot,
@@ -466,6 +468,7 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
           cached
         );
         const contentToUse = normalizeDocumentContent(resolvedContent);
+        let writeBackSucceededMtime: number | null = null;
 
         if (shouldWriteBackToServer) {
           provider
@@ -481,6 +484,19 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
               ) {
                 return;
               }
+              const syncedMtimeMs = postData.mtimeMs ?? data.mtimeMs;
+              writeBackSucceededMtime = syncedMtimeMs;
+              setTabs((prev) =>
+                applyDraftWriteBackSuccessToTabs(prev, {
+                  originWorkspaceId: wsId,
+                  originWorkspaceEpoch: wsEpoch,
+                  currentWorkspaceId: activeWorkspaceIdRef.current,
+                  currentWorkspaceEpoch: workspaceEpochRef.current,
+                  filePath: data.path,
+                  writtenContent: contentToUse,
+                  syncedMtimeMs,
+                }).tabs
+              );
               const latestTab = tabsRef.current.find((t) => t.path === data.path);
               if (!latestTab || latestTab.content === contentToUse) {
                 writeDocCache(
@@ -529,18 +545,23 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
           );
         }
 
-        const newTab: OpenFileTab = {
-          path: data.path,
-          name: fileName,
-          content: contentToUse,
-          savedContent: contentToUse,
-          mtimeMs: data.mtimeMs,
-          history: [{ content: contentToUse, selectionStart: 0, selectionEnd: 0 }],
-          historyIndex: 0,
-        };
-
         const commitOpen = () => {
           if (!isStillValid()) return;
+          // 后台草稿回写未完成前，savedContent 保持为 serverContent，防止回写失败时静默丢失未保存脏态
+          const newTab: OpenFileTab = {
+            path: data.path,
+            name: fileName,
+            content: contentToUse,
+            savedContent: resolveInitialTabSavedContent(
+              serverContent,
+              contentToUse,
+              shouldWriteBackToServer,
+              writeBackSucceededMtime !== null
+            ),
+            mtimeMs: writeBackSucceededMtime ?? data.mtimeMs,
+            history: [{ content: contentToUse, selectionStart: 0, selectionEnd: 0 }],
+            historyIndex: 0,
+          };
           setTabs((prev) => {
             if (prev.some((t) => t.path === data.path)) return prev;
             return [...prev, newTab];
@@ -746,6 +767,7 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     async (restoreSavedSession = false, syncOpenCleanTabs = false) => {
       const provider = workspaceProviderRef.current;
       const wsId = provider.descriptor.id;
+      const wsEpoch = workspaceEpochRef.current;
       try {
         let data = await provider.listTree();
         if (activeWorkspaceIdRef.current !== wsId) return;
@@ -865,12 +887,35 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
                   const cached = await readDocCacheAsync(fData.path, wsId);
                   const { content: contentToUse, shouldWriteBackToServer } =
                     resolveServerFirstContent(serverContent, fData.mtimeMs, cached);
+                  let writeBackSucceededMtime: number | null = null;
 
                   if (shouldWriteBackToServer) {
                     provider
                       .writeFile(fData.path, contentToUse)
                       .then((postData) => {
-                        if (activeWorkspaceIdRef.current !== wsId) return;
+                        if (
+                          !isWorkspaceEpochValid(
+                            wsId,
+                            wsEpoch,
+                            activeWorkspaceIdRef.current,
+                            workspaceEpochRef.current
+                          )
+                        ) {
+                          return;
+                        }
+                        const syncedMtimeMs = postData.mtimeMs ?? fData.mtimeMs;
+                        writeBackSucceededMtime = syncedMtimeMs;
+                        setTabs((prev) =>
+                          applyDraftWriteBackSuccessToTabs(prev, {
+                            originWorkspaceId: wsId,
+                            originWorkspaceEpoch: wsEpoch,
+                            currentWorkspaceId: activeWorkspaceIdRef.current,
+                            currentWorkspaceEpoch: workspaceEpochRef.current,
+                            filePath: fData.path,
+                            writtenContent: contentToUse,
+                            syncedMtimeMs,
+                          }).tabs
+                        );
                         const latestTab = tabsRef.current.find((t) => t.path === fData.path);
                         if (!latestTab || latestTab.content === contentToUse) {
                           writeDocCache(
@@ -891,6 +936,16 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
                           workspaceId: wsId,
                           error: err,
                         });
+                        if (
+                          !isWorkspaceEpochValid(
+                            wsId,
+                            wsEpoch,
+                            activeWorkspaceIdRef.current,
+                            workspaceEpochRef.current
+                          )
+                        ) {
+                          return;
+                        }
                         showThrottledErrorToast(
                           `writeback:${fData.path}`,
                           `后台回写 ${fData.path.split('/').pop() || fData.path} 失败，请稍后手动保存`
@@ -913,8 +968,13 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
                     path: fData.path,
                     name: fData.path.split('/').pop() || fData.path,
                     content: contentToUse,
-                    savedContent: contentToUse,
-                    mtimeMs: fData.mtimeMs,
+                    savedContent: resolveInitialTabSavedContent(
+                      serverContent,
+                      contentToUse,
+                      shouldWriteBackToServer,
+                      writeBackSucceededMtime !== null
+                    ),
+                    mtimeMs: writeBackSucceededMtime ?? fData.mtimeMs,
                     history: [{ content: contentToUse, selectionStart: 0, selectionEnd: 0 }],
                     historyIndex: 0,
                   };

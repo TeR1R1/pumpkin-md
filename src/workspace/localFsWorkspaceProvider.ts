@@ -5,6 +5,7 @@ import {
   FsaDirectoryHandle,
   FsaFileHandle,
   FsaPermissionState,
+  FsaWritableFileStream,
   WorkspaceBinaryWriteOptions,
   WorkspaceBinaryWriteResult,
   WorkspaceChangeEvent,
@@ -147,6 +148,28 @@ export class LocalFsWorkspaceProvider implements WorkspaceProvider {
     }
   }
 
+  private async abortWritableSafely(
+    writable: FsaWritableFileStream,
+    contextPath: string,
+    reason: unknown
+  ): Promise<void> {
+    if (typeof writable.abort !== 'function') {
+      console.warn('[LocalFsWorkspaceProvider] 当前文件句柄不支持 writable.abort，已跳过中止提交:', {
+        path: contextPath,
+        reason,
+      });
+      return;
+    }
+    try {
+      await writable.abort(reason);
+    } catch (abortErr) {
+      console.warn('[LocalFsWorkspaceProvider] 写入失败后中止临时文件流异常:', {
+        path: contextPath,
+        error: abortErr,
+      });
+    }
+  }
+
   private async copyDirectoryRecursive(
     srcDir: FsaDirectoryHandle,
     destDir: FsaDirectoryHandle
@@ -159,8 +182,16 @@ export class LocalFsWorkspaceProvider implements WorkspaceProvider {
         const srcFile = await entryHandle.getFile();
         const destFileHandle = await destDir.getFileHandle(entryName, { create: true });
         const writable = await destFileHandle.createWritable();
-        await writable.write(await srcFile.arrayBuffer());
-        await writable.close();
+        try {
+          await writable.write(await srcFile.arrayBuffer());
+          await writable.close();
+        } catch (err) {
+          await this.abortWritableSafely(writable, entryName, err);
+          throw new WorkspaceProviderError(
+            err instanceof Error ? err.message : '复制本地目录文件失败',
+            'IO_ERROR'
+          );
+        }
       }
     }
   }
@@ -259,14 +290,7 @@ export class LocalFsWorkspaceProvider implements WorkspaceProvider {
       await writable.write(content);
       await writable.close();
     } catch (err) {
-      try {
-        await writable.close();
-      } catch (closeErr) {
-        console.warn('[LocalFsWorkspaceProvider] 写入失败后关闭文件流异常:', {
-          path: filePath,
-          error: closeErr,
-        });
-      }
+      await this.abortWritableSafely(writable, filePath, err);
       throw new WorkspaceProviderError(
         err instanceof Error ? err.message : '写入本地文件失败',
         'IO_ERROR'
@@ -289,8 +313,17 @@ export class LocalFsWorkspaceProvider implements WorkspaceProvider {
 
   async renameItem(oldPath: string, newPath: string): Promise<void> {
     await this.ensurePermission();
-    const oldSegments = this.getRelativeSegments(oldPath);
-    const newSegments = this.getRelativeSegments(newPath);
+    const oldNorm = normalizeVirtualPath(oldPath);
+    const newNorm = normalizeVirtualPath(newPath);
+    if (oldNorm === newNorm) {
+      throw new WorkspaceProviderError('目标路径与源路径相同，无法移动', 'CONFLICT', 400);
+    }
+    if (newNorm.startsWith(`${oldNorm}/`)) {
+      throw new WorkspaceProviderError('不能将目录移动到自身子目录内部', 'CONFLICT', 400);
+    }
+
+    const oldSegments = this.getRelativeSegments(oldNorm);
+    const newSegments = this.getRelativeSegments(newNorm);
     const { parent: oldParent, leafName: oldName } = await this.resolveParentDir(
       oldSegments,
       false
@@ -325,8 +358,16 @@ export class LocalFsWorkspaceProvider implements WorkspaceProvider {
       const srcFile = await fileHandle.getFile();
       const destFileHandle = await newParent.getFileHandle(newName, { create: true });
       const writable = await destFileHandle.createWritable();
-      await writable.write(await srcFile.arrayBuffer());
-      await writable.close();
+      try {
+        await writable.write(await srcFile.arrayBuffer());
+        await writable.close();
+      } catch (err) {
+        await this.abortWritableSafely(writable, newNorm, err);
+        throw new WorkspaceProviderError(
+          err instanceof Error ? err.message : '重命名本地文件写入失败',
+          'IO_ERROR'
+        );
+      }
       await oldParent.removeEntry(oldName);
       this.invalidateCachedAssetPrefix(oldPath);
       return;
@@ -387,11 +428,7 @@ export class LocalFsWorkspaceProvider implements WorkspaceProvider {
       await writable.write(payload);
       await writable.close();
     } catch (err) {
-      try {
-        await writable.close();
-      } catch {
-        // ignore close error after write failure
-      }
+      await this.abortWritableSafely(writable, finalPath, err);
       throw new WorkspaceProviderError(
         err instanceof Error ? err.message : '写入本地图片资源失败',
         'IO_ERROR'

@@ -2,6 +2,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { strToU8, zipSync } from 'fflate';
 import {
+  MAX_RAW_ZIP_FILE_BYTES,
+  MAX_ZIP_IMPORT_ENTRIES,
   extractSafeZipEntries,
   importExternalFilesToWorkspace,
   sanitizeImportRelativePath,
@@ -161,5 +163,63 @@ describe('External import & ZIP path security', () => {
       appendCollisionSuffix("/TeRiRi's Home/assets/img-20261225-080509.png", 3),
       "/TeRiRi's Home/assets/img-20261225-080509-3.png"
     );
+  });
+
+  it('blocks 60MB high-compression ZIP bomb during pre-decompression filter without inflating payload', () => {
+    // 构造 60MB 全重复字节的高压缩比 ZIP 炸弹（压缩后仅约 60KB）与一个合法小文档
+    const bombPayload = new Uint8Array(60 * 1024 * 1024);
+    bombPayload.fill(0x61); // 'a'
+    const archive = zipSync(
+      {
+        'docs/safe.md': strToU8('# Safe Note'),
+        'docs/bomb.txt': [bombPayload, { level: 9 }],
+      },
+      { level: 9 }
+    );
+    assert.ok(archive.byteLength < 200 * 1024, '高压缩比测试 ZIP 原始体积应远小于 200KB');
+
+    const report = extractSafeZipEntries(archive);
+    assert.equal(report.truncatedByLimit, true);
+    assert.equal(report.skippedCount, 1);
+    assert.equal(report.entries.length, 1);
+    assert.equal(report.entries[0]?.relativePath, 'docs/safe.md');
+  });
+
+  it('rejects oversized raw ZIP files before reading file.arrayBuffer() and caps entry count pre-decompression', async () => {
+    const { provider, writtenText } = createMockProvider();
+    let arrayBufferCalled = false;
+
+    const oversizedZip = new File([new Uint8Array([0x50, 0x4b])], 'huge-archive.zip', {
+      type: 'application/zip',
+    });
+    Object.defineProperty(oversizedZip, 'size', { value: MAX_RAW_ZIP_FILE_BYTES + 1 });
+    oversizedZip.arrayBuffer = async () => {
+      arrayBufferCalled = true;
+      throw new Error('不应在超限原始 ZIP 上调用 arrayBuffer()');
+    };
+
+    const summary = await importExternalFilesToWorkspace(provider, [oversizedZip], '/Mock/inbox');
+    assert.equal(arrayBufferCalled, false);
+    assert.equal(summary.skippedCount, 1);
+    assert.equal(summary.failedCount, 0);
+    assert.equal(writtenText.size, 0);
+
+    // 直接传入超限 byteLength 视图时，extractSafeZipEntries 在入口立即拦截
+    const fakeOversizedBytes = { byteLength: MAX_RAW_ZIP_FILE_BYTES + 1 } as unknown as Uint8Array;
+    const rawLimitReport = extractSafeZipEntries(fakeOversizedBytes);
+    assert.equal(rawLimitReport.entries.length, 0);
+    assert.equal(rawLimitReport.skippedCount, 1);
+    assert.equal(rawLimitReport.truncatedByLimit, true);
+
+    // 超过 MAX_ZIP_IMPORT_ENTRIES 条目数上限时在 filter 阶段截断
+    const manyEntries: Record<string, Uint8Array> = {};
+    for (let i = 0; i < MAX_ZIP_IMPORT_ENTRIES + 5; i++) {
+      manyEntries[`notes/doc-${i}.md`] = strToU8(`doc ${i}`);
+    }
+    const manyZip = zipSync(manyEntries);
+    const manyReport = extractSafeZipEntries(manyZip);
+    assert.equal(manyReport.entries.length, MAX_ZIP_IMPORT_ENTRIES);
+    assert.equal(manyReport.skippedCount, 5);
+    assert.equal(manyReport.truncatedByLimit, true);
   });
 });

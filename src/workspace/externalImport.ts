@@ -1,4 +1,4 @@
-import { strFromU8, unzipSync } from 'fflate';
+import { strFromU8, unzipSync, type UnzipFileInfo } from 'fflate';
 import { normalizeDocumentContent } from '../utils/markdownGrammar';
 import {
   MAX_ASSET_FILE_BYTES,
@@ -12,7 +12,8 @@ import {
 } from './types';
 
 export const MAX_ZIP_IMPORT_ENTRIES = 500;
-export const MAX_ZIP_IMPORT_TOTAL_BYTES = 50 * 1024 * 1024; // 50 MB uncompressed safety cap
+export const MAX_ZIP_IMPORT_TOTAL_BYTES = 50 * 1024 * 1024; // 50 MB 未压缩总体积安全上限
+export const MAX_RAW_ZIP_FILE_BYTES = 50 * 1024 * 1024; // 50 MB 原始 ZIP 压缩包体积安全上限
 
 export interface SafeZipExtractedTextEntry {
   kind: 'text';
@@ -98,26 +99,33 @@ export function sanitizeImportRelativePath(rawPath: string): {
 }
 
 /**
- * Safely unpacks a ZIP archive using `fflate` while blocking path traversal (`..`),
- * absolute paths, hidden/system files, and oversized/zip-bomb payloads.
+ * 使用 `fflate` 安全解包 ZIP 归档：
+ * 1. 先校验原始压缩包体积上限，再通过 `unzipSync(..., { filter })` 在解压前按目录、路径安全、扩展名、单文件上限、
+ *    条目数上限与累计未压缩体积上限进行前置拦截，防止高压缩比 ZIP 炸弹耗尽内存；
+ * 2. 解压后保留基于实际 `data.byteLength` 的二次兜底核验，防范伪造 ZIP 头绕过。
  */
 export function extractSafeZipEntries(zipBytes: Uint8Array): ZipExtractionReport {
-  const unzipped = unzipSync(zipBytes);
+  if (zipBytes.byteLength > MAX_RAW_ZIP_FILE_BYTES) {
+    return {
+      entries: [],
+      skippedCount: 1,
+      blockedUnsafePaths: [],
+      truncatedByLimit: true,
+    };
+  }
+
   const entries: SafeZipExtractedEntry[] = [];
   const blockedUnsafePaths: string[] = [];
   let skippedCount = 0;
-  let totalUncompressedBytes = 0;
+  let plannedEntryCount = 0;
+  let plannedUncompressedBytes = 0;
   let truncatedByLimit = false;
+  const acceptedMeta = new Map<string, { safePath: string; fileName: string }>();
 
-  for (const [rawName, data] of Object.entries(unzipped)) {
-    // Skip directory entries
-    if (rawName.endsWith('/')) continue;
-
-    if (entries.length >= MAX_ZIP_IMPORT_ENTRIES) {
-      truncatedByLimit = true;
-      skippedCount += 1;
-      continue;
-    }
+  const filter = (file: UnzipFileInfo): boolean => {
+    const rawName = file.name;
+    // 跳过目录条目
+    if (rawName.endsWith('/')) return false;
 
     const { safePath, unsafe } = sanitizeImportRelativePath(rawName);
     if (!safePath) {
@@ -126,7 +134,77 @@ export function extractSafeZipEntries(zipBytes: Uint8Array): ZipExtractionReport
       } else {
         skippedCount += 1;
       }
+      return false;
+    }
+
+    if (plannedEntryCount >= MAX_ZIP_IMPORT_ENTRIES) {
+      truncatedByLimit = true;
+      skippedCount += 1;
+      return false;
+    }
+
+    const fileName = safePath.split('/').pop() || safePath;
+    const declaredSize =
+      Number.isFinite(file.originalSize) && file.originalSize >= 0 ? file.originalSize : 0;
+
+    // 仅允许受支持的图片或文本扩展名；先校验扩展名，避免无关二进制文件误触发截断标记
+    const isImageExt = isSupportedImageFileName(fileName);
+    const isTextExt = !isImageExt && isSupportedTextFileName(fileName);
+    if (!isImageExt && !isTextExt) {
+      skippedCount += 1;
+      return false;
+    }
+
+    if (plannedUncompressedBytes + declaredSize > MAX_ZIP_IMPORT_TOTAL_BYTES) {
+      truncatedByLimit = true;
+      skippedCount += 1;
+      return false;
+    }
+
+    if (isImageExt) {
+      if (!isSupportedImageFileName(fileName, declaredSize) || declaredSize > MAX_ASSET_FILE_BYTES) {
+        skippedCount += 1;
+        return false;
+      }
+    } else if (
+      !isSupportedTextFileName(fileName, declaredSize) ||
+      declaredSize > MAX_LOCAL_TEXT_FILE_BYTES
+    ) {
+      skippedCount += 1;
+      return false;
+    }
+
+    plannedEntryCount += 1;
+    plannedUncompressedBytes += declaredSize;
+    acceptedMeta.set(rawName, { safePath, fileName });
+    return true;
+  };
+
+  const unzipped = unzipSync(zipBytes, { filter });
+  let totalUncompressedBytes = 0;
+
+  // 解压后基于实际 data.byteLength 执行二次兜底核验，防范伪造 ZIP 头绕过
+  for (const [rawName, data] of Object.entries(unzipped)) {
+    if (rawName.endsWith('/')) continue;
+
+    if (entries.length >= MAX_ZIP_IMPORT_ENTRIES) {
+      truncatedByLimit = true;
+      skippedCount += 1;
       continue;
+    }
+
+    let safePath = acceptedMeta.get(rawName)?.safePath ?? null;
+    if (!safePath) {
+      const sanitized = sanitizeImportRelativePath(rawName);
+      if (!sanitized.safePath) {
+        if (sanitized.unsafe) {
+          blockedUnsafePaths.push(rawName);
+        } else {
+          skippedCount += 1;
+        }
+        continue;
+      }
+      safePath = sanitized.safePath;
     }
 
     const fileName = safePath.split('/').pop() || safePath;
@@ -196,6 +274,11 @@ export async function importExternalFilesToWorkspace(
     }
 
     if (isZipFileName(rawName)) {
+      // 在调用 file.arrayBuffer() 读取整包前先校验原始压缩包体积上限
+      if (file.size > MAX_RAW_ZIP_FILE_BYTES) {
+        summary.skippedCount += 1;
+        continue;
+      }
       try {
         const bytes = new Uint8Array(await file.arrayBuffer());
         const report = extractSafeZipEntries(bytes);

@@ -35,6 +35,9 @@ import {
   isUnsupportedVideoUrl,
   isVideoUrl,
   parseHtmlVideoTag,
+  parseMarkdownLinkDestination,
+  resolveRelativeWorkspacePath,
+  resolveSafeImageUrl,
 } from '../src/utils/richBlockHelpers.ts';
 import { SafeImagePreview, SafeVideoPreview } from '../src/components/RichMediaBlocks.tsx';
 import { renderRichLiveMarkdown } from '../src/utils/readableMarkdownRenderer.tsx';
@@ -175,6 +178,71 @@ describe('Markdown & HTML video syntax detection and component rendering', () =>
     assert.equal(htmlItems[0]?.kind, 'video');
     assert.equal(htmlItems[0]?.url, 'assets/clip.webm');
     assert.equal(htmlItems[0]?.poster, 'assets/p.png');
+  });
+
+  it('normalizes local media paths without double encoding and strips query, hash, angle brackets, and Markdown titles', () => {
+    const docPath = "/TeRiRi's Home/notes/guide.md";
+
+    // 1. %20 与中文百分号编码仅做单次编码，杜绝 %2520 二次编码
+    assert.equal(
+      resolveRelativeWorkspacePath('my%20pic.png', docPath),
+      "/TeRiRi's Home/notes/my pic.png"
+    );
+    const spaceUrl = resolveSafeImageUrl('my%20pic.png', docPath);
+    assert.equal(
+      spaceUrl,
+      `/api/fs/asset?path=${encodeURIComponent("/TeRiRi's Home/notes/my pic.png")}`
+    );
+    assert.equal(spaceUrl?.includes('%2520'), false);
+
+    assert.equal(
+      resolveRelativeWorkspacePath('assets/%E4%B8%AD%E6%96%87%20%E5%9B%BE.png', docPath),
+      "/TeRiRi's Home/notes/assets/中文 图.png"
+    );
+    const cjkUrl = resolveSafeImageUrl('assets/%E4%B8%AD%E6%96%87%20%E5%9B%BE.png', docPath);
+    assert.equal(
+      cjkUrl,
+      `/api/fs/asset?path=${encodeURIComponent("/TeRiRi's Home/notes/assets/中文 图.png")}`
+    );
+    assert.equal(cjkUrl?.includes('%25E4'), false);
+
+    // 2. 剥离 ?query 与 #hash，统一折叠前导 `/` 路径中的 `..` 段
+    assert.equal(
+      resolveRelativeWorkspacePath('a.png?v=1#dark', docPath),
+      "/TeRiRi's Home/notes/a.png"
+    );
+    assert.equal(resolveRelativeWorkspacePath('/assets/../a.png', docPath), '/a.png');
+
+    // 3. 非标准 `%` 片段保留原样而不抛错
+    assert.equal(
+      resolveRelativeWorkspacePath('assets/100%完成.png', docPath),
+      "/TeRiRi's Home/notes/assets/100%完成.png"
+    );
+
+    // 4. 剥离可选尖括号与双引号/单引号/圆括号形式的可选标题
+    assert.equal(parseMarkdownLinkDestination('assets/a.png "标题"'), 'assets/a.png');
+    assert.equal(parseMarkdownLinkDestination("assets/a.png '单引号标题'"), 'assets/a.png');
+    assert.equal(parseMarkdownLinkDestination('assets/a.png (圆括号标题)'), 'assets/a.png');
+    assert.equal(parseMarkdownLinkDestination('<assets/my pic.png> "标题"'), 'assets/my pic.png');
+
+    const withTitleItems = extractLineRichPreviewItems(['![alt](assets/a.png "标题")'], 0);
+    assert.equal(withTitleItems.length, 1);
+    assert.equal(withTitleItems[0]?.kind, 'image');
+    assert.equal(withTitleItems[0]?.url, 'assets/a.png');
+
+    const withParenTitleItems = extractLineRichPreviewItems(['![alt](assets/a.png (括号标题))'], 0);
+    assert.equal(withParenTitleItems.length, 1);
+    assert.equal(withParenTitleItems[0]?.url, 'assets/a.png');
+
+    const withAngleItems = extractLineRichPreviewItems(['![alt](<assets/my pic.png> "标题")'], 0);
+    assert.equal(withAngleItems.length, 1);
+    assert.equal(withAngleItems[0]?.kind, 'image');
+    assert.equal(withAngleItems[0]?.url, 'assets/my pic.png');
+
+    const withAngleVideo = extractLineRichPreviewItems(['![视频](<assets/my clip.mp4> "演示")'], 0);
+    assert.equal(withAngleVideo.length, 1);
+    assert.equal(withAngleVideo[0]?.kind, 'video');
+    assert.equal(withAngleVideo[0]?.url, 'assets/my clip.mp4');
   });
 
   it('renders native <img> (lazy + async) for PNG/GIF and native <video preload="metadata"> for videos', () => {

@@ -2,10 +2,12 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { OpenFileTab } from '../src/types/editor.ts';
 import {
+  applyDraftWriteBackSuccessToTabs,
   applyTextInsertToBackgroundTab,
   isOpenFileRequestValid,
   isWorkspaceEpochValid,
   resolveImagePasteWriteRoute,
+  resolveInitialTabSavedContent,
   shouldFlushDebouncedDocCache,
   shouldShowOpenFileError,
   shouldShowOpenFileLoadingOverlay,
@@ -420,5 +422,94 @@ describe('debounced docCache flush guard (applyEditorEdit 380ms timer)', () => {
       }),
       false
     );
+  });
+});
+
+describe('background draft write-back dirty state preservation', () => {
+  it('keeps tab dirty when provider.writeFile rejects and clears dirty state on delayed success without newer edits', async () => {
+    const filePath = "/TeRiRi's Home/draft.md";
+    const serverContent = '# Server V1';
+    const draftContent = '# Local Unsaved Draft V2';
+
+    // 场景 1：后台回写失败时，标签页初始 savedContent 为 serverContent，保持未保存脏态
+    const failingWrite = Promise.reject(new Error('network timeout'));
+    let tabs: OpenFileTab[] = [
+      makeTab(
+        filePath,
+        draftContent,
+        resolveInitialTabSavedContent(serverContent, draftContent, true, false)
+      ),
+    ];
+    assert.equal(tabs[0].savedContent, serverContent);
+    assert.notEqual(tabs[0].content, tabs[0].savedContent);
+
+    await failingWrite.catch(() => {});
+    assert.equal(tabs[0].savedContent, serverContent);
+    assert.notEqual(tabs[0].content, tabs[0].savedContent);
+
+    // 场景 2：后台回写延迟成功且期间未发生新编辑，清除脏态并同步 mtimeMs
+    let resolveDelayedWrite!: (res: { mtimeMs: number }) => void;
+    const delayedWrite = new Promise<{ mtimeMs: number }>((r) => {
+      resolveDelayedWrite = r;
+    });
+    const delayedPromise = delayedWrite.then((postData) => {
+      const result = applyDraftWriteBackSuccessToTabs(tabs, {
+        originWorkspaceId: 'server:default',
+        originWorkspaceEpoch: 1,
+        currentWorkspaceId: 'server:default',
+        currentWorkspaceEpoch: 1,
+        filePath,
+        writtenContent: draftContent,
+        syncedMtimeMs: postData.mtimeMs,
+      });
+      tabs = result.tabs;
+      return result.updated;
+    });
+
+    // 回写尚未完成前仍为脏态
+    assert.notEqual(tabs[0].content, tabs[0].savedContent);
+
+    resolveDelayedWrite({ mtimeMs: 1700000099999 });
+    const updated = await delayedPromise;
+    assert.equal(updated, true);
+    assert.equal(tabs[0].savedContent, draftContent);
+    assert.equal(tabs[0].content, tabs[0].savedContent);
+    assert.equal(tabs[0].mtimeMs, 1700000099999);
+  });
+
+  it('preserves dirty state if user edited during write-back or if workspace epoch changed', () => {
+    const filePath = "/TeRiRi's Home/draft.md";
+    const serverContent = '# Server V1';
+    const draftContent = '# Local Draft V2';
+    const newerEditContent = '# Newer Edit V3';
+
+    // 期间发生了新编辑，不得把 savedContent 误置为 draftContent 从而清除新编辑脏态
+    const editedTab = makeTab(filePath, newerEditContent, serverContent);
+    const resEdited = applyDraftWriteBackSuccessToTabs([editedTab], {
+      originWorkspaceId: 'server:default',
+      originWorkspaceEpoch: 1,
+      currentWorkspaceId: 'server:default',
+      currentWorkspaceEpoch: 1,
+      filePath,
+      writtenContent: draftContent,
+      syncedMtimeMs: 1700000100000,
+    });
+    assert.equal(resEdited.updated, false);
+    assert.equal(resEdited.tabs[0].savedContent, serverContent);
+    assert.notEqual(resEdited.tabs[0].content, resEdited.tabs[0].savedContent);
+
+    // 工作区代次已变更，忽略过期回写成功回调
+    const uneditedTab = makeTab(filePath, draftContent, serverContent);
+    const resStaleEpoch = applyDraftWriteBackSuccessToTabs([uneditedTab], {
+      originWorkspaceId: 'server:default',
+      originWorkspaceEpoch: 1,
+      currentWorkspaceId: 'server:default',
+      currentWorkspaceEpoch: 2,
+      filePath,
+      writtenContent: draftContent,
+      syncedMtimeMs: 1700000100000,
+    });
+    assert.equal(resStaleEpoch.updated, false);
+    assert.equal(resStaleEpoch.tabs[0].savedContent, serverContent);
   });
 });

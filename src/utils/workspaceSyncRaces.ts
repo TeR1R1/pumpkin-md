@@ -208,3 +208,73 @@ export function shouldFlushDebouncedDocCache(
   }
   return true;
 }
+
+export interface DraftWriteBackSuccessInput {
+  originWorkspaceId: string;
+  originWorkspaceEpoch: number;
+  currentWorkspaceId: string;
+  currentWorkspaceEpoch: number;
+  filePath: string;
+  writtenContent: string;
+  syncedMtimeMs?: number;
+}
+
+/**
+ * 计算打开或恢复标签页时的初始 `savedContent`：
+ * 当需要后台回写本地草稿（`shouldWriteBackToServer === true`）且尚未收到成功回执时，
+ * 保持 `serverContent` 作为已保存基线，防止回写失败导致未保存脏态静默丢失。
+ */
+export function resolveInitialTabSavedContent(
+  serverContent: string,
+  contentToUse: string,
+  shouldWriteBackToServer: boolean,
+  writeBackAlreadySucceeded = false
+): string {
+  if (shouldWriteBackToServer && !writeBackAlreadySucceeded) {
+    return serverContent;
+  }
+  return contentToUse;
+}
+
+/**
+ * 后台草稿回写成功后按工作区代次与最新正文守卫更新标签页状态：
+ * 仅在工作区代次仍有效、且对应标签页期间未发生新编辑（`tab.content === writtenContent`）时，
+ * 将 `savedContent` 更新为 `writtenContent` 并同步 `mtimeMs`，从而安全清除脏标记。
+ */
+export function applyDraftWriteBackSuccessToTabs(
+  tabs: readonly OpenFileTab[],
+  input: DraftWriteBackSuccessInput
+): { tabs: OpenFileTab[]; updated: boolean } {
+  if (
+    !isWorkspaceEpochValid(
+      input.originWorkspaceId,
+      input.originWorkspaceEpoch,
+      input.currentWorkspaceId,
+      input.currentWorkspaceEpoch
+    )
+  ) {
+    return { tabs: tabs as OpenFileTab[], updated: false };
+  }
+
+  let updated = false;
+  const nextTabs = tabs.map((tab) => {
+    if (tab.path !== input.filePath || tab.content !== input.writtenContent) {
+      return tab;
+    }
+    const nextMtimeMs = input.syncedMtimeMs ?? tab.mtimeMs;
+    if (tab.savedContent === input.writtenContent && tab.mtimeMs === nextMtimeMs) {
+      return tab;
+    }
+    updated = true;
+    return {
+      ...tab,
+      savedContent: input.writtenContent,
+      mtimeMs: nextMtimeMs,
+    };
+  });
+
+  return {
+    tabs: updated ? nextTabs : (tabs as OpenFileTab[]),
+    updated,
+  };
+}
