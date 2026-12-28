@@ -1230,6 +1230,10 @@ export function useAppSlices(domains: AppDomainBundle) {
       setCadenceShowcaseOpen: editorState.setCadenceShowcaseOpen,
       expLongSentenceHint: editorState.expLongSentenceHint,
       setExpLongSentenceHint: editorState.setExpLongSentenceHint,
+      expSoundscapeResonator: editorState.expSoundscapeResonator,
+      setExpSoundscapeResonator: editorState.setExpSoundscapeResonator,
+      soundscapeShowcaseOpen: editorState.soundscapeShowcaseOpen,
+      setSoundscapeShowcaseOpen: editorState.setSoundscapeShowcaseOpen,
       focusMode: editorState.focusMode,
       toggleFocusMode: actions.toggleFocusMode,
       cloudSync: workspaceSync.cloudSync,
@@ -1295,6 +1299,10 @@ export function useAppSlices(domains: AppDomainBundle) {
       editorState.setCadenceShowcaseOpen,
       editorState.expLongSentenceHint,
       editorState.setExpLongSentenceHint,
+      editorState.expSoundscapeResonator,
+      editorState.setExpSoundscapeResonator,
+      editorState.soundscapeShowcaseOpen,
+      editorState.setSoundscapeShowcaseOpen,
       editorState.focusMode,
       workspaceSync.cloudSync,
       editorState.setControlCenterOpen,
@@ -1416,6 +1424,39 @@ export function useAppSlices(domains: AppDomainBundle) {
     ]
   );
 
+  // 14. 光学声景共鸣器切片（按需懒加载，闭合态保持后台音频平稳运行）
+  const soundscapeResonatorOpen =
+    editorState.expSoundscapeResonator && editorState.soundscapeShowcaseOpen;
+
+  const handleSoundscapeResonatorClose = useCallback(() => {
+    editorState.setSoundscapeShowcaseOpen(false);
+  }, [editorState.setSoundscapeShowcaseOpen]);
+
+  const soundscapeResonatorSlice = useMemo(
+    () => ({
+      enabled: editorState.expSoundscapeResonator,
+      open: soundscapeResonatorOpen,
+      onClose: handleSoundscapeResonatorClose,
+      masterVolume: editorState.soundscapeMasterVolume,
+      onChangeMasterVolume: editorState.setSoundscapeMasterVolume,
+      mix: editorState.soundscapeMix,
+      onChangeMix: editorState.setSoundscapeMix,
+      darkMode: editorState.darkMode,
+      colorPreset: editorState.colorPreset,
+    }),
+    [
+      editorState.expSoundscapeResonator,
+      soundscapeResonatorOpen,
+      handleSoundscapeResonatorClose,
+      editorState.soundscapeMasterVolume,
+      editorState.setSoundscapeMasterVolume,
+      editorState.soundscapeMix,
+      editorState.setSoundscapeMix,
+      editorState.darkMode,
+      editorState.colorPreset,
+    ]
+  );
+
   return {
     actions,
     editorViewSlice,
@@ -1430,6 +1471,7 @@ export function useAppSlices(domains: AppDomainBundle) {
     commandPaletteSlice,
     astrolabeSlice,
     cadenceSpectrometerSlice,
+    soundscapeResonatorSlice,
   };
 }
 

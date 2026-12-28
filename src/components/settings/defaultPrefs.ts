@@ -3,7 +3,11 @@ import {
   DEFAULT_AUTO_PAIR_RULES,
   DEFAULT_CN_PUNCT_RULES,
 } from '../../utils/textHelpers';
-import { DEFAULT_FOCUS_PRISM_MINUTES } from '../../utils/experimentalPrefsHelpers';
+import {
+  DEFAULT_FOCUS_PRISM_MINUTES,
+  DEFAULT_SOUNDSCAPE_MASTER_VOLUME,
+  DEFAULT_SOUNDSCAPE_MIX,
+} from '../../utils/experimentalPrefsHelpers';
 import {
   DEFAULT_DAILY_NOTE_DATE_FORMAT,
   DEFAULT_DAILY_NOTE_FOLDER,
@@ -110,6 +114,9 @@ export const DEFAULT_EDITOR_PREFS: EditorSettingsPrefs = {
     expWikilinkAstrolabe: false,
     expProseCadenceSpectrometer: false,
     expLongSentenceHint: false,
+    expSoundscapeResonator: false,
+    soundscapeMasterVolume: DEFAULT_SOUNDSCAPE_MASTER_VOLUME,
+    soundscapeMix: { ...DEFAULT_SOUNDSCAPE_MIX },
   },
 };
 
@@ -131,7 +138,10 @@ export function createDefaultEditorPrefs(): EditorSettingsPrefs {
       ...DEFAULT_EDITOR_PREFS.workspace,
       autoPairRules: { ...DEFAULT_EDITOR_PREFS.workspace.autoPairRules },
     },
-    experimental: { ...DEFAULT_EDITOR_PREFS.experimental },
+    experimental: {
+      ...DEFAULT_EDITOR_PREFS.experimental,
+      soundscapeMix: { ...DEFAULT_EDITOR_PREFS.experimental.soundscapeMix },
+    },
   };
 }
 
@@ -266,6 +276,9 @@ export const CARD_PREF_MAPPING: Record<
     { group: 'experimental', key: 'expWikilinkAstrolabe' },
     { group: 'experimental', key: 'expProseCadenceSpectrometer' },
     { group: 'experimental', key: 'expLongSentenceHint' },
+    { group: 'experimental', key: 'expSoundscapeResonator' },
+    { group: 'experimental', key: 'soundscapeMasterVolume' },
+    { group: 'experimental', key: 'soundscapeMix' },
   ],
 };
 

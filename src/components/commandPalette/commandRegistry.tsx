@@ -20,6 +20,7 @@ import {
   Compass,
   Activity,
   Waves,
+  Radio,
   FileCode2,
   Printer,
   History,
@@ -29,8 +30,32 @@ import {
 } from 'lucide-react';
 import type { CommandPaletteSlice } from '../../hooks/useAppSlices';
 import { useFocusPrismSummary } from '../../stores/focusPrismStore';
+import { useSoundscapeSummary } from '../../stores/soundscapeStore';
 import { fuzzyScoreText } from '../../utils/searchHelpers';
 import type { CommandItem } from './types';
+
+export const SoundscapeCommandBadge = React.memo(function SoundscapeCommandBadge({
+  soundscapeShowcaseOpen,
+  expSoundscapeResonator,
+}: {
+  soundscapeShowcaseOpen: boolean;
+  expSoundscapeResonator: boolean;
+}) {
+  const summary = useSoundscapeSummary();
+  return (
+    <span className="tabular-nums">
+      {summary.status === 'playing'
+        ? summary.muted
+          ? '已静音'
+          : `播放中 · ${summary.activeSummary}`
+        : soundscapeShowcaseOpen
+        ? '已展开'
+        : expSoundscapeResonator
+        ? '按需唤出'
+        : '启用并唤出'}
+    </span>
+  );
+});
 
 export const FocusPrismCommandBadge = React.memo(function FocusPrismCommandBadge({
   focusPrismShowcaseOpen,
@@ -75,6 +100,8 @@ export type BuildCommandItemsParams = Pick<
   | 'expProseCadenceSpectrometer'
   | 'cadenceShowcaseOpen'
   | 'expLongSentenceHint'
+  | 'expSoundscapeResonator'
+  | 'soundscapeShowcaseOpen'
   | 'focusMode'
   | 'cloudSync'
   | 'toggleFocusMode'
@@ -98,6 +125,8 @@ export type BuildCommandItemsParams = Pick<
   | 'setExpProseCadenceSpectrometer'
   | 'setCadenceShowcaseOpen'
   | 'setExpLongSentenceHint'
+  | 'setExpSoundscapeResonator'
+  | 'setSoundscapeShowcaseOpen'
   | 'setExpandedDirs'
   | 'setCreatingItem'
   | 'setFindOpen'
@@ -132,6 +161,8 @@ export function buildCommandItems({
   expProseCadenceSpectrometer,
   cadenceShowcaseOpen,
   expLongSentenceHint,
+  expSoundscapeResonator,
+  soundscapeShowcaseOpen,
   focusMode,
   cloudSync,
   closePalette,
@@ -156,6 +187,8 @@ export function buildCommandItems({
   setExpProseCadenceSpectrometer,
   setCadenceShowcaseOpen,
   setExpLongSentenceHint,
+  setExpSoundscapeResonator,
+  setSoundscapeShowcaseOpen,
   setExpandedDirs,
   setCreatingItem,
   setFindOpen,
@@ -374,6 +407,7 @@ export function buildCommandItems({
         setFocusPrismShowcaseOpen(false);
         setAstrolabeShowcaseOpen(false);
         setCadenceShowcaseOpen(false);
+        setSoundscapeShowcaseOpen(false);
         setWordGoalShowcaseOpen((v) => !v);
         closePalette(false);
       },
@@ -397,6 +431,7 @@ export function buildCommandItems({
         setWordGoalShowcaseOpen(false);
         setAstrolabeShowcaseOpen(false);
         setCadenceShowcaseOpen(false);
+        setSoundscapeShowcaseOpen(false);
         setFocusPrismShowcaseOpen((v) => !v);
         closePalette(false);
       },
@@ -420,6 +455,7 @@ export function buildCommandItems({
         setWordGoalShowcaseOpen(false);
         setFocusPrismShowcaseOpen(false);
         setCadenceShowcaseOpen(false);
+        setSoundscapeShowcaseOpen(false);
         setAstrolabeShowcaseOpen((v) => !v);
         closePalette(false);
       },
@@ -443,7 +479,33 @@ export function buildCommandItems({
         setWordGoalShowcaseOpen(false);
         setFocusPrismShowcaseOpen(false);
         setAstrolabeShowcaseOpen(false);
+        setSoundscapeShowcaseOpen(false);
         setCadenceShowcaseOpen((v) => !v);
+        closePalette(false);
+      },
+    },
+    {
+      id: 'summon-soundscape-resonator',
+      title: '光学声景共鸣器（环境白噪音）',
+      subtitle: '按需唤出透明悬浮精密光学声景共鸣器，自由混音细雨、棕噪、微风与壁炉（收起后后台持续播放）',
+      keywords: '声景 白噪音 雨声 壁炉 微风 棕噪 共鸣器 光学 拟物 soundscape ambient white noise',
+      shortcut: 'Ctrl+Alt+A',
+      badge: (
+        <SoundscapeCommandBadge
+          soundscapeShowcaseOpen={soundscapeShowcaseOpen}
+          expSoundscapeResonator={expSoundscapeResonator}
+        />
+      ),
+      icon: <Radio className="w-4 h-4" />,
+      run: () => {
+        if (!expSoundscapeResonator) {
+          setExpSoundscapeResonator(true);
+        }
+        setWordGoalShowcaseOpen(false);
+        setFocusPrismShowcaseOpen(false);
+        setAstrolabeShowcaseOpen(false);
+        setCadenceShowcaseOpen(false);
+        setSoundscapeShowcaseOpen((v) => !v);
         closePalette(false);
       },
     },

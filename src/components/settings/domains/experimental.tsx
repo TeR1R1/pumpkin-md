@@ -3,6 +3,12 @@ import { ArrowUpRight, Info, Sparkles } from 'lucide-react';
 import type { FocusGranularity, StatusBarMode } from '../../../types/editor';
 import { WORD_GOAL_PRESETS } from '../../../utils/focusAndGoalHelpers';
 import { FOCUS_PRISM_PRESETS } from '../../../utils/focusPrismHelpers';
+import {
+  SOUNDSCAPE_PRESETS,
+  matchSoundscapePresetId,
+  normalizeSoundscapeVolume,
+  type SoundscapePresetId,
+} from '../../../utils/experimentalPrefsHelpers';
 import { SegmentedControl, SegmentedOption } from '../SegmentedControl';
 import { SmoothCollapse, SmoothSwap } from '../../MotionPrimitives';
 import { renderSearchableItemList } from '../SettingToggleRow';
@@ -44,6 +50,12 @@ const SENTENCE_FOCUS_GRANULARITY_OPTIONS: readonly SegmentedOption<FocusGranular
   { value: 'paragraph', label: '段' },
 ];
 
+const SOUNDSCAPE_PRESET_OPTIONS: readonly SegmentedOption<SoundscapePresetId>[] =
+  SOUNDSCAPE_PRESETS.map((preset) => ({
+    value: preset.id,
+    label: preset.label,
+  }));
+
 const EXPERIMENTAL_ITEM_IDS = [
   'item:push-anim',
   'item:split-view',
@@ -51,6 +63,7 @@ const EXPERIMENTAL_ITEM_IDS = [
   'item:wikilink-astrolabe',
   'item:prose-cadence',
   'item:long-sentence-hint',
+  'item:soundscape-resonator',
   'item:word-goal-vial',
   'item:focus-prism',
   'item:sentence-focus',
@@ -97,7 +110,14 @@ export function buildExperimentalItems({
     expWikilinkAstrolabe,
     expProseCadenceSpectrometer,
     expLongSentenceHint,
+    expSoundscapeResonator,
+    soundscapeMasterVolume,
+    soundscapeMix,
   } = experimental;
+
+  const normalizedSoundscapeVolume = normalizeSoundscapeVolume(soundscapeMasterVolume);
+  const matchedSoundscapePreset =
+    matchSoundscapePresetId(soundscapeMix) ?? SOUNDSCAPE_PRESETS[0].id;
 
   return [
     {
@@ -310,6 +330,83 @@ export function buildExperimentalItems({
       checked: expLongSentenceHint,
       onToggle: () =>
         updatePref('experimental', 'expLongSentenceHint', (v) => !v),
+    },
+    {
+      id: 'item:soundscape-resonator',
+      cardId: 'card:experimental-lab',
+      cardTitle: '实验选项',
+      category: 'experimental',
+      label: '光学声景共鸣器',
+      desc: '平时无感隐身，不常驻顶栏与底栏；开启后按 Ctrl+K 搜索「声景」或按 Ctrl+Alt+A 随时唤出，收起后后台持续播放',
+      keywords: '声景 白噪音 雨声 壁炉 微风 棕噪 共鸣器 光学 拟物 soundscape ambient white noise',
+      checked: expSoundscapeResonator,
+      onToggle: () =>
+        updatePref('experimental', 'expSoundscapeResonator', (v) => !v),
+      renderExtra: (scopePrefix: string) => (
+        <SmoothCollapse open={expSoundscapeResonator} transition={uiSpring}>
+          <div
+            className={`p-2 rounded-xl space-y-2 mt-1.5 ${
+              darkMode ? 'bg-[#131314]/75' : 'bg-black/[0.04]'
+            }`}
+          >
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="text-[var(--text-muted)]">默认声景预设</span>
+              <span className="text-[var(--text-secondary)] font-medium">
+                {SOUNDSCAPE_PRESETS.find((p) => p.id === matchedSoundscapePreset)?.label ??
+                  '自定义混音'}
+              </span>
+            </div>
+            <SegmentedControl
+              options={SOUNDSCAPE_PRESET_OPTIONS}
+              value={matchedSoundscapePreset}
+              onChange={(presetId) => {
+                const preset = SOUNDSCAPE_PRESETS.find((p) => p.id === presetId);
+                if (preset) {
+                  updatePref('experimental', 'soundscapeMix', { ...preset.mix });
+                }
+              }}
+              layoutId={`${scopePrefix}-soundscapePresetPill`}
+              transition={uiSpring}
+              darkMode={darkMode}
+              columns={3}
+              containerClassName={`grid grid-cols-3 p-0.5 rounded-full w-full ${
+                darkMode ? 'bg-black/40' : 'bg-black/[0.05]'
+              }`}
+              buttonClassName="py-1 rounded-full text-[11px] font-medium text-center"
+              activeTextClassName={darkMode ? 'text-[#2D0946]' : 'text-white'}
+              pillClassName={`rounded-full ${
+                darkMode ? 'bg-[#D7AEFB]' : 'bg-[#0B57D0]'
+              }`}
+            />
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <span className="text-[var(--text-muted)] shrink-0">总音量</span>
+              <input
+                type="range"
+                data-testid="settings-soundscape-volume"
+                aria-label="光学声景共鸣器总音量"
+                min={0}
+                max={1}
+                step={0.01}
+                value={normalizedSoundscapeVolume}
+                onChange={(e) =>
+                  updatePref(
+                    'experimental',
+                    'soundscapeMasterVolume',
+                    normalizeSoundscapeVolume(Number(e.target.value))
+                  )
+                }
+                className="flex-1 h-1.5 accent-[var(--accent-primary)] cursor-pointer"
+              />
+              <span className="font-editorial-mono tabular-nums text-[var(--text-secondary)] w-8 text-right shrink-0">
+                {Math.round(normalizedSoundscapeVolume * 100)}%
+              </span>
+            </div>
+            <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+              平时无感隐身，零外部音频文件；按 Ctrl+K 搜索「声景」或按 Ctrl+Alt+A 唤出共鸣器，收起后将在后台持续平稳播放，关闭本开关将平滑淡出并释放音频节点。
+            </p>
+          </div>
+        </SmoothCollapse>
+      ),
     },
     {
       id: 'item:word-goal-vial',

@@ -31,6 +31,7 @@ import {
   PageTransitionVariants,
 } from '../../types/editor';
 import type { CloudSyncController } from '../../hooks/useCloudSync';
+import type { SoundscapeMix } from '../../utils/experimentalPrefsHelpers';
 
 export const DEFAULT_PINNED_QUICK_SETTING_IDS = [
   'card:font-family',
@@ -150,6 +151,9 @@ export interface ExperimentalPrefs {
   expWikilinkAstrolabe: boolean;
   expProseCadenceSpectrometer: boolean;
   expLongSentenceHint: boolean;
+  expSoundscapeResonator: boolean;
+  soundscapeMasterVolume: number;
+  soundscapeMix: SoundscapeMix;
 }
 
 export interface EditorSettingsPrefs {

@@ -37,6 +37,7 @@ import {
 } from './components/OutlineAndStatusBar';
 import { WikilinkAstrolabe } from './components/WikilinkAstrolabe';
 import { ProseCadenceSpectrometer } from './components/ProseCadenceSpectrometer';
+import { SoundscapeResonator } from './components/SoundscapeResonator';
 import { Z_CLASS } from './constants/zIndex';
 import { SmoothCollapse } from './components/MotionPrimitives';
 
@@ -168,6 +169,7 @@ export default function App() {
     commandPaletteSlice,
     astrolabeSlice,
     cadenceSpectrometerSlice,
+    soundscapeResonatorSlice,
   } = useAppSlices({
     editorState,
     workspaceSync,
@@ -818,6 +820,9 @@ export default function App() {
 
       {/* 按需非常驻光学写作韵律仪（React.lazy 独立拆包） */}
       <ProseCadenceSpectrometer {...cadenceSpectrometerSlice} />
+
+      {/* 按需非常驻光学声景共鸣器（React.lazy 独立拆包，收起后后台持续播放） */}
+      <SoundscapeResonator {...soundscapeResonatorSlice} />
 
       {/* Animated Shortcuts Modal */}
       {shortcutsModalMounted && (

@@ -146,6 +146,10 @@ const EXPECTED_FACADE_KEYS: readonly string[] = [
   'isWorkspaceSwitching', 'setIsWorkspaceSwitching',
   'workspaceProviderRef', 'activeWorkspaceIdRef', 'workspaceEpochRef',
   'activeTabPathRef', 'hydratedWorkspaceIdRef',
+  'expSoundscapeResonator', 'setExpSoundscapeResonator',
+  'soundscapeMasterVolume', 'setSoundscapeMasterVolume',
+  'soundscapeMix', 'setSoundscapeMix',
+  'soundscapeShowcaseOpen', 'setSoundscapeShowcaseOpen',
 ];
 
 describe('Editor state hook split architecture & facade contract', () => {

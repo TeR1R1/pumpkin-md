@@ -8,19 +8,61 @@ let sharedNoiseBuffer: AudioBuffer | null = null;
 let sharedMasterCompressor: DynamicsCompressorNode | null = null;
 let lastKeySoundTimeMs = 0;
 let idleSuspendTimer: ReturnType<typeof setTimeout> | null = null;
+let sustainedAudioHoldCount = 0;
 
-function scheduleAudioIdleSuspend() {
+function clearAudioIdleSuspendTimer() {
   if (idleSuspendTimer !== null) {
     clearTimeout(idleSuspendTimer);
+    idleSuspendTimer = null;
+  }
+}
+
+function scheduleAudioIdleSuspend() {
+  clearAudioIdleSuspendTimer();
+  // 当存在持续声源（如环境声景）持有引用计数时，禁止触发 30 秒空闲挂起
+  if (sustainedAudioHoldCount > 0) {
+    return;
   }
   idleSuspendTimer = setTimeout(() => {
     idleSuspendTimer = null;
+    if (sustainedAudioHoldCount > 0) {
+      return;
+    }
     if (sharedAudioCtx && sharedAudioCtx.state === 'running') {
       sharedAudioCtx.suspend().catch(() => {
-        // ignore audio context suspend errors
+        // 忽略音频上下文挂起异常
       });
     }
   }, AUDIO_IDLE_SUSPEND_MS);
+}
+
+/**
+ * 登记一只持续运行的共享音频源，暂停 30 秒空闲自动挂起省电定时器。
+ */
+export function acquireSustainedAudioHold(): number {
+  sustainedAudioHoldCount += 1;
+  clearAudioIdleSuspendTimer();
+  return sustainedAudioHoldCount;
+}
+
+/**
+ * 释放一只持续运行的共享音频源；当引用计数归零时恢复 30 秒空闲挂起省电机制。
+ */
+export function releaseSustainedAudioHold(): number {
+  if (sustainedAudioHoldCount > 0) {
+    sustainedAudioHoldCount -= 1;
+  }
+  if (sustainedAudioHoldCount === 0 && sharedAudioCtx && sharedAudioCtx.state === 'running') {
+    scheduleAudioIdleSuspend();
+  }
+  return sustainedAudioHoldCount;
+}
+
+/**
+ * 返回当前活跃的持续音频源引用计数（供状态检查与单元测试使用）。
+ */
+export function getSustainedAudioHoldCount(): number {
+  return sustainedAudioHoldCount;
 }
 
 export function resetKeySoundTimer() {
