@@ -1,5 +1,6 @@
-import { useMemo, useRef } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 import type { OpenFileTab } from '../types/editor';
+import type { WikilinkAstrolabeDocEntry } from '../components/WikilinkAstrolabe';
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
 import type { WorkspaceSyncState } from './useWorkspaceSync';
 import type { FileTreeOperationsState } from './useFileTreeOperations';
@@ -9,6 +10,8 @@ import type { DualLayerInteractionsState } from './useDualLayerInteractions';
 import type { HubAndDocumentAnalysisState } from './useHubAndDocumentAnalysis';
 import type { DocumentExportState } from './useDocumentExport';
 import type { SettingsSharedProps } from '../components/SettingsPopover';
+
+const EMPTY_ASTROLABE_DOCS: readonly WikilinkAstrolabeDocEntry[] = Object.freeze([]);
 
 export interface TopBarTabMeta {
   path: string;
@@ -894,13 +897,10 @@ export function useAppSlices(domains: AppDomainBundle) {
       hasCurrentDoc,
       isDirty: currentDocIsDirty,
       saveState: editorState.saveState,
-      cursorLine: editorState.cursorLine,
-      cursorCol: editorState.cursorCol,
       nonSpaceChars: hubAnalysis.docMetrics.nonSpaceChars,
       cjkChars: hubAnalysis.docMetrics.cjkChars,
       enWords: hubAnalysis.docMetrics.enWords,
       wordCount: hubAnalysis.docMetrics.wordCount,
-      lineCount: editorState.docLineIndex.lines.length,
       readingTimeMinutes: hubAnalysis.docMetrics.readingTimeMinutes,
       fontSize: editorState.fontSize,
       darkMode: editorState.darkMode,
@@ -940,13 +940,10 @@ export function useAppSlices(domains: AppDomainBundle) {
       hasCurrentDoc,
       currentDocIsDirty,
       editorState.saveState,
-      editorState.cursorLine,
-      editorState.cursorCol,
       hubAnalysis.docMetrics.nonSpaceChars,
       hubAnalysis.docMetrics.cjkChars,
       hubAnalysis.docMetrics.enWords,
       hubAnalysis.docMetrics.wordCount,
-      editorState.docLineIndex.lines.length,
       hubAnalysis.docMetrics.readingTimeMinutes,
       editorState.fontSize,
       editorState.darkMode,
@@ -1170,41 +1167,66 @@ export function useAppSlices(domains: AppDomainBundle) {
   );
 
   // 12. Optical Wikilink Astrolabe slice (lazy-loaded on demand)
-  const astrolabeSlice = useMemo(
-    () => ({
-      open: editorState.expWikilinkAstrolabe && editorState.astrolabeShowcaseOpen,
-      onClose: () => editorState.setAstrolabeShowcaseOpen(false),
-      currentDocPath: editorState.currentDoc?.path ?? null,
-      indexedWikilinkDocs: hubAnalysis.indexedWikilinkDocs,
-      darkMode: editorState.darkMode,
-      colorPreset: editorState.colorPreset,
-      onOpenDoc: (filePath: string) => {
-        void actions.openFile(filePath, true);
-      },
-      onOpenInSplitView: (filePath: string) => {
-        editorState.setExpSplitView(true);
-        editorState.setSplitViewPath(filePath);
-        if (editorState.readableMdMode) {
-          editorState.setReadableMdMode(false);
-        }
-      },
-      onCreateMissingDoc: (target: string) => {
-        void actions.handleCreateMissingWikilinkDoc(target);
-      },
-    }),
+  const astrolabeOpen =
+    editorState.expWikilinkAstrolabe && editorState.astrolabeShowcaseOpen;
+  // 闭合态屏蔽双链索引引用变化，避免编辑停顿触发的防抖反链刷新导致无意义的切片重建；打开时立即透传最新索引
+  const astrolabeIndexedDocs = astrolabeOpen
+    ? hubAnalysis.indexedWikilinkDocs
+    : EMPTY_ASTROLABE_DOCS;
+
+  const handleAstrolabeClose = useCallback(() => {
+    editorState.setAstrolabeShowcaseOpen(false);
+  }, [editorState.setAstrolabeShowcaseOpen]);
+
+  const handleAstrolabeOpenDoc = useCallback(
+    (filePath: string) => {
+      void actions.openFile(filePath, true);
+    },
+    [actions]
+  );
+
+  const handleAstrolabeOpenInSplitView = useCallback(
+    (filePath: string) => {
+      editorState.setExpSplitView(true);
+      editorState.setSplitViewPath(filePath);
+      editorState.setReadableMdMode((prev) => (prev ? false : prev));
+    },
     [
-      editorState.expWikilinkAstrolabe,
-      editorState.astrolabeShowcaseOpen,
-      editorState.setAstrolabeShowcaseOpen,
-      editorState.currentDoc?.path,
-      hubAnalysis.indexedWikilinkDocs,
-      editorState.darkMode,
-      editorState.colorPreset,
       editorState.setExpSplitView,
       editorState.setSplitViewPath,
-      editorState.readableMdMode,
       editorState.setReadableMdMode,
-      actions,
+    ]
+  );
+
+  const handleAstrolabeCreateMissingDoc = useCallback(
+    (target: string) => {
+      void actions.handleCreateMissingWikilinkDoc(target);
+    },
+    [actions]
+  );
+
+  const astrolabeSlice = useMemo(
+    () => ({
+      open: astrolabeOpen,
+      onClose: handleAstrolabeClose,
+      currentDocPath: editorState.currentDoc?.path ?? null,
+      indexedWikilinkDocs: astrolabeIndexedDocs,
+      darkMode: editorState.darkMode,
+      colorPreset: editorState.colorPreset,
+      onOpenDoc: handleAstrolabeOpenDoc,
+      onOpenInSplitView: handleAstrolabeOpenInSplitView,
+      onCreateMissingDoc: handleAstrolabeCreateMissingDoc,
+    }),
+    [
+      astrolabeOpen,
+      handleAstrolabeClose,
+      editorState.currentDoc?.path,
+      astrolabeIndexedDocs,
+      editorState.darkMode,
+      editorState.colorPreset,
+      handleAstrolabeOpenDoc,
+      handleAstrolabeOpenInSplitView,
+      handleAstrolabeCreateMissingDoc,
     ]
   );
 

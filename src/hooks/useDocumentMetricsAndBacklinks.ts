@@ -20,6 +20,26 @@ import {
 } from '../utils/wikilinkHelpers';
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
 import type { WorkspaceSyncState } from './useWorkspaceSync';
+import { cursorMetricsStore } from '../stores/cursorMetricsStore';
+
+export const READING_PROGRESS_THROTTLE_MS = 160;
+
+/**
+ * 计算阅读进度条刷新延迟（毫秒）：
+ * - 文档路径或视图模式变化时返回 0（下一帧立即更新）；
+ * - 仅行数变化时按节流窗口（默认 160ms）合并，避免连续换行引发高频布局读取。
+ */
+export function planReadingProgressUpdateDelay(
+  contextChanged: boolean,
+  nowMs: number,
+  lastRunMs: number,
+  throttleMs = READING_PROGRESS_THROTTLE_MS
+): number {
+  if (contextChanged) return 0;
+  const elapsed = nowMs - lastRunMs;
+  if (elapsed >= throttleMs) return 0;
+  return Math.max(0, throttleMs - elapsed);
+}
 
 /**
  * 浅比较大纲标题数组的长度、行号、层级与文本内容。
@@ -205,14 +225,61 @@ export function useDocumentMetricsAndBacklinks({
     };
   }, [currentDoc?.content, docLineIndex.lines, deferredHeavyMetrics]);
 
-  // 文档切换、内容长度变化或视图模式切换时刷新阅读进度条
+  // 文档总行数变化时同步写入外部光标微存储（同值短路）
+  const docLineCount = docLineIndex.lines.length;
   useEffect(() => {
-    const rafId = requestAnimationFrame(() => {
-      const el = readableMdMode ? readableScrollRef.current : editorScrollRef.current;
-      updateReadingProgress(el);
-    });
-    return () => cancelAnimationFrame(rafId);
-  }, [currentDoc?.path, currentDoc?.content.length, readableMdMode, updateReadingProgress]);
+    cursorMetricsStore.setLineCount(docLineCount);
+  }, [docLineCount]);
+
+  // 文档切换、视图模式切换时立即刷新阅读进度条；行数变化时在节流窗口内调度，避免每字符输入触发 DOM 布局读取
+  const prevReadingProgressContextRef = useRef<string>('');
+  const lastReadingProgressSyncTsRef = useRef<number>(0);
+  useEffect(() => {
+    const contextSig = `${currentDoc?.path ?? ''}:${readableMdMode ? 1 : 0}`;
+    const contextChanged = prevReadingProgressContextRef.current !== contextSig;
+    prevReadingProgressContextRef.current = contextSig;
+
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const delayMs = planReadingProgressUpdateDelay(
+      contextChanged,
+      nowMs,
+      lastReadingProgressSyncTsRef.current
+    );
+
+    let rafId = 0;
+    let timerId = 0;
+
+    const scheduleFrame = () => {
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
+        lastReadingProgressSyncTsRef.current =
+          typeof performance !== 'undefined' ? performance.now() : Date.now();
+        const el = readableMdMode ? readableScrollRef.current : editorScrollRef.current;
+        updateReadingProgress(el);
+      });
+    };
+
+    if (delayMs === 0) {
+      scheduleFrame();
+    } else {
+      timerId = window.setTimeout(() => {
+        timerId = 0;
+        scheduleFrame();
+      }, delayMs);
+    }
+
+    return () => {
+      if (timerId) window.clearTimeout(timerId);
+      if (rafId) cancelAnimationFrame(rafId);
+    };
+  }, [
+    currentDoc?.path,
+    docLineCount,
+    readableMdMode,
+    updateReadingProgress,
+    readableScrollRef,
+    editorScrollRef,
+  ]);
 
   // 轻量级增量反链索引（合并已打开标签页、缓存文档与低优先级后台懒读文档）
   const docWikilinkCacheRef = useRef<

@@ -15,6 +15,7 @@ import {
   shouldSyncTypewriterScrollImmediately,
 } from '../utils/typewriterMotionHelpers';
 import { caretVisualStore } from '../stores/caretVisualStore';
+import { cursorMetricsStore } from '../stores/cursorMetricsStore';
 import { useDualLayerHitTesting } from './useDualLayerHitTesting';
 
 export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
@@ -428,6 +429,7 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
 
       setCursorLine((prev) => (prev === activeCursorLine ? prev : activeCursorLine));
       setCursorCol((prev) => (prev === activeCursorCol ? prev : activeCursorCol));
+      cursorMetricsStore.setCursorPosition(activeCursorLine, activeCursorCol);
       const selectedStr = start !== end ? val.slice(start, end) : '';
       setSelectionRange((prev) => {
         if (
@@ -709,6 +711,12 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
 
     setCursorLine(1);
     setCursorCol(1);
+    const totalLinesOnSwitch = docLineIndexRef.current.lines.length;
+    cursorMetricsStore.setMetrics({
+      cursorLine: 1,
+      cursorCol: 1,
+      lineCount: totalLinesOnSwitch,
+    });
     setSelectionRange({ start: 0, end: 0, startLine: 1, endLine: 1, text: '' });
     setSelectionPopupPos(null);
     setSlashMenuState(null);
