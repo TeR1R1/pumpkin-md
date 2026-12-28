@@ -176,4 +176,59 @@ describe('UI typography scale & semantic border-radius system', () => {
     assert.match(syncLayerBlock, /word-break:\s*normal\s*!important/);
     assert.match(syncLayerBlock, /box-sizing:\s*border-box\s*!important/);
   });
+
+  it('将三款光学器件弹窗纳入 FLOATING_RADIUS_CLASSES 覆盖检查，并防止嵌套圆角倒挂与按钮圆角回退', () => {
+    const readSrc = (rel: string) =>
+      fs.readFileSync(path.resolve(process.cwd(), rel), 'utf-8');
+
+    // 1. 三款光学器件弹窗外框消费 FLOATING_RADIUS_CLASSES，禁止残留 rounded-2xl / rounded-3xl
+    const opticalRadiusSpecs = [
+      {
+        rel: 'src/components/optical/FocusPrismDialog.tsx',
+        expectedToken: /FLOATING_RADIUS_CLASSES\.popover/,
+      },
+      {
+        rel: 'src/components/optical/WordGoalVialDialog.tsx',
+        expectedToken: /FLOATING_RADIUS_CLASSES\.popover/,
+      },
+      {
+        rel: 'src/components/optical/WikilinkAstrolabeDialog.tsx',
+        expectedToken: /FLOATING_RADIUS_CLASSES\.panel/,
+      },
+    ];
+    for (const { rel, expectedToken } of opticalRadiusSpecs) {
+      const content = readSrc(rel);
+      assert.match(content, expectedToken, `${rel} 外框应消费对应的 FLOATING_RADIUS_CLASSES 令牌`);
+      assert.match(content, /UI_RADIUS_CLASSES\.card/, `${rel} 内部舞台与读数卡应消费 UI_RADIUS_CLASSES.card`);
+      assert.doesNotMatch(content, /\brounded-2xl\b/, `${rel} 不应残留 rounded-2xl`);
+      assert.doesNotMatch(content, /\brounded-3xl\b/, `${rel} 不应残留 rounded-3xl`);
+    }
+
+    // 2. 重置确认弹窗内部警示底盒与安全说明区禁止使用 rounded-2xl，避免内层大于外框 12px 倒挂
+    const maxSettingsSrc = readSrc('src/components/settings/MaximizedSettingsView.tsx');
+    const resetModalBlock =
+      maxSettingsSrc.match(/data-testid="reset-all-prefs-modal"[\s\S]*?data-testid="reset-all-confirm-btn"/)?.[0] ?? '';
+    assert.ok(resetModalBlock.length > 0, '未能定位重置确认弹窗片段');
+    assert.match(resetModalBlock, /FLOATING_RADIUS_CLASSES\.panel/);
+    assert.match(resetModalBlock, /UI_RADIUS_CLASSES\.card/);
+    assert.doesNotMatch(resetModalBlock, /\brounded-2xl\b/, '重置确认弹窗内部不应使用 rounded-2xl 造成圆角倒挂');
+
+    // 3. 悬浮文件目录外部拖拽导入覆盖层禁止使用 rounded-2xl，避免相对外框 rounded-xl 倒挂
+    const explorerPanelSrc = readSrc('src/components/explorer/ExplorerPanelContent.tsx');
+    const dropOverlayBlock =
+      explorerPanelSrc.match(/data-testid="explorer-external-drop-overlay"[\s\S]*?支持 \.md/)?.[0] ?? '';
+    assert.ok(dropOverlayBlock.length > 0, '未能定位外部拖拽导入覆盖层片段');
+    assert.match(dropOverlayBlock, /UI_RADIUS_CLASSES\.card/);
+    assert.doesNotMatch(dropOverlayBlock, /\brounded-2xl\b/, '外部拖拽覆盖层不应使用 rounded-2xl 造成圆角倒挂');
+
+    // 4. 云同步设置卡片操作按钮区统一使用胶囊圆角（UI_RADIUS_CLASSES.control === rounded-full），不含 rounded-lg
+    assert.equal(UI_RADIUS_CLASSES.control, 'rounded-full');
+    const cloudSyncSrc = readSrc('src/components/settings/CloudSyncCard.tsx');
+    assert.doesNotMatch(cloudSyncSrc, /\brounded-lg\b/, 'CloudSyncCard 按钮不应继续使用 rounded-lg');
+    const actionBlock =
+      cloudSyncSrc.match(/\{\/\* Action Buttons \*\/\}[\s\S]*?处理冲突/)?.[0] ?? '';
+    assert.ok(actionBlock.length > 0, '未能定位 CloudSyncCard 底部操作按钮区');
+    assert.doesNotMatch(actionBlock, /\brounded-lg\b/);
+    assert.match(actionBlock, /UI_RADIUS_CLASSES\.control|rounded-full/);
+  });
 });

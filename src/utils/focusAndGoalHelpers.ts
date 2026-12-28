@@ -83,6 +83,8 @@ export interface VialThemeTokens {
   tickLitColor: string;
   /** Brief optical micro-pulse glow color emitted on newly crossed milestone */
   tickPulseGlow: string;
+  /** 顶部图标徽章柔和半透明底色（与当前主题液面/达成强调色协调） */
+  badgeBg: string;
 }
 
 /**
@@ -119,6 +121,7 @@ export const VIAL_THEME_TOKENS: Record<
       scaleLabel: 'rgba(227, 227, 227, 0.62)',
       tickLitColor: '#A8C7FA',
       tickPulseGlow: 'rgba(168, 199, 250, 0.72)',
+      badgeBg: 'rgba(168, 199, 250, 0.16)',
     },
     aurora: {
       glassBorder: 'rgba(225, 230, 227, 0.24)',
@@ -143,6 +146,7 @@ export const VIAL_THEME_TOKENS: Record<
       scaleLabel: 'rgba(225, 234, 230, 0.62)',
       tickLitColor: '#78D9EC',
       tickPulseGlow: 'rgba(120, 217, 236, 0.72)',
+      badgeBg: 'rgba(120, 217, 236, 0.16)',
     },
     editorial: {
       glassBorder: 'rgba(234, 228, 220, 0.25)',
@@ -167,6 +171,7 @@ export const VIAL_THEME_TOKENS: Record<
       scaleLabel: 'rgba(234, 228, 220, 0.64)',
       tickLitColor: '#FDD663',
       tickPulseGlow: 'rgba(253, 214, 99, 0.72)',
+      badgeBg: 'rgba(253, 214, 99, 0.16)',
     },
     mono: {
       glassBorder: 'rgba(216, 216, 216, 0.26)',
@@ -191,6 +196,7 @@ export const VIAL_THEME_TOKENS: Record<
       scaleLabel: 'rgba(226, 226, 226, 0.64)',
       tickLitColor: '#FFFFFF',
       tickPulseGlow: 'rgba(255, 255, 255, 0.72)',
+      badgeBg: 'rgba(255, 255, 255, 0.12)',
     },
   },
   light: {
@@ -217,6 +223,7 @@ export const VIAL_THEME_TOKENS: Record<
       scaleLabel: 'rgba(15, 23, 42, 0.58)',
       tickLitColor: '#0B57D0',
       tickPulseGlow: 'rgba(11, 87, 208, 0.54)',
+      badgeBg: 'rgba(11, 87, 208, 0.10)',
     },
     aurora: {
       glassBorder: 'rgba(26, 36, 33, 0.22)',
@@ -241,6 +248,7 @@ export const VIAL_THEME_TOKENS: Record<
       scaleLabel: 'rgba(26, 36, 33, 0.58)',
       tickLitColor: '#0F766E',
       tickPulseGlow: 'rgba(15, 118, 110, 0.54)',
+      badgeBg: 'rgba(15, 118, 110, 0.11)',
     },
     editorial: {
       glassBorder: 'rgba(41, 35, 30, 0.23)',
@@ -265,6 +273,7 @@ export const VIAL_THEME_TOKENS: Record<
       scaleLabel: 'rgba(41, 35, 30, 0.60)',
       tickLitColor: '#9A3412',
       tickPulseGlow: 'rgba(180, 83, 9, 0.54)',
+      badgeBg: 'rgba(154, 52, 18, 0.10)',
     },
     mono: {
       glassBorder: 'rgba(31, 35, 40, 0.24)',
@@ -289,6 +298,7 @@ export const VIAL_THEME_TOKENS: Record<
       scaleLabel: 'rgba(31, 35, 40, 0.60)',
       tickLitColor: '#0B57D0',
       tickPulseGlow: 'rgba(11, 87, 208, 0.50)',
+      badgeBg: 'rgba(31, 41, 55, 0.09)',
     },
   },
 };
