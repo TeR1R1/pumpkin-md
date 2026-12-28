@@ -51,6 +51,8 @@ export interface WordGoalVialWaveFrame {
   tilt: number;
   visualFill: number;
   hoverOffsetX?: number;
+  /** 可选：物理试管模式下管内重力在局部坐标中的倾角（rad） */
+  gravityAngleRad?: number;
 }
 
 export interface VialMilestonePulseItem {
@@ -71,6 +73,8 @@ export interface WordGoalVialSvgProps {
   darkMode: boolean;
   reducedMotion: boolean;
   isHovered?: boolean;
+  /** 拖出成为独立物理试管时隐藏内置固定底座投影（改由物理容器渲染贴地动态阴影） */
+  hidePedestalShadow?: boolean;
 }
 
 const SVG_WIDTH = 128;
@@ -100,6 +104,7 @@ export const WordGoalVialSvg = React.memo(function WordGoalVialSvg({
   darkMode,
   reducedMotion,
   isHovered = false,
+  hidePedestalShadow = false,
 }: WordGoalVialSvgProps) {
   const uid = useId().replace(/:/g, '');
   const bubbleContainerRef = useRef<SVGGElement | null>(null);
@@ -139,6 +144,7 @@ export const WordGoalVialSvg = React.memo(function WordGoalVialSvg({
         amplitude: reducedMotion ? 0 : waveFrame.amplitude,
         tilt: reducedMotion ? 0 : waveFrame.tilt,
         segments: 20,
+        gravityAngleRad: reducedMotion ? undefined : waveFrame.gravityAngleRad,
       }),
     [
       reducedMotion,
@@ -147,8 +153,25 @@ export const WordGoalVialSvg = React.memo(function WordGoalVialSvg({
       waveFrame.phase,
       waveFrame.amplitude,
       waveFrame.tilt,
+      waveFrame.gravityAngleRad,
     ]
   );
+
+  // 液体纵深渐变沿重力方向自动旋转，倾斜/平躺时保持由底向液面的光学层次
+  const liquidGradVector = useMemo(() => {
+    const gAngle = reducedMotion ? undefined : waveFrame.gravityAngleRad;
+    if (typeof gAngle !== 'number' || !Number.isFinite(gAngle)) {
+      return { x1: '0%', y1: '100%', x2: '0%', y2: '0%' };
+    }
+    const gx = Math.sin(gAngle);
+    const gy = Math.cos(gAngle);
+    return {
+      x1: `${(50 + gx * 50).toFixed(1)}%`,
+      y1: `${(50 + gy * 50).toFixed(1)}%`,
+      x2: `${(50 - gx * 50).toFixed(1)}%`,
+      y2: `${(50 - gy * 50).toFixed(1)}%`,
+    };
+  }, [reducedMotion, waveFrame.gravityAngleRad]);
 
   const showBubbles = !reducedMotion && waves.liquidHeight > 14;
 
@@ -206,14 +229,26 @@ export const WordGoalVialSvg = React.memo(function WordGoalVialSvg({
         </clipPath>
 
         {/* Vertical fluid depth gradient (front layer) */}
-        <linearGradient id={liquidFrontGradId} x1="0%" y1="100%" x2="0%" y2="0%">
+        <linearGradient
+          id={liquidFrontGradId}
+          x1={liquidGradVector.x1}
+          y1={liquidGradVector.y1}
+          x2={liquidGradVector.x2}
+          y2={liquidGradVector.y2}
+        >
           <stop offset="0%" stopColor={liquidStart} />
           <stop offset="70%" stopColor={liquidEnd} />
           <stop offset="100%" stopColor={liquidEnd} stopOpacity={0.96} />
         </linearGradient>
 
         {/* Rear wave translucent gradient for 3D cylindrical depth */}
-        <linearGradient id={liquidBackGradId} x1="0%" y1="100%" x2="0%" y2="0%">
+        <linearGradient
+          id={liquidBackGradId}
+          x1={liquidGradVector.x1}
+          y1={liquidGradVector.y1}
+          x2={liquidGradVector.x2}
+          y2={liquidGradVector.y2}
+        >
           <stop offset="0%" stopColor={liquidStart} stopOpacity={0.62} />
           <stop offset="100%" stopColor={liquidEnd} stopOpacity={0.44} />
         </linearGradient>
@@ -297,13 +332,15 @@ export const WordGoalVialSvg = React.memo(function WordGoalVialSvg({
       </defs>
 
       {/* Pedestal ambient contact shadow */}
-      <ellipse
-        cx={TUBE_CX}
-        cy={216}
-        rx={41}
-        ry={4.8}
-        fill={darkMode ? 'rgba(0,0,0,0.52)' : 'rgba(15,23,42,0.16)'}
-      />
+      {!hidePedestalShadow && (
+        <ellipse
+          cx={TUBE_CX}
+          cy={216}
+          rx={41}
+          ry={4.8}
+          fill={darkMode ? 'rgba(0,0,0,0.52)' : 'rgba(15,23,42,0.16)'}
+        />
+      )}
 
       {/* 100% 满额径向光晕：补齐 AnimatePresence + motion.ellipse 柔和淡入淡出 */}
       <AnimatePresence>

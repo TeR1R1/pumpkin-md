@@ -440,6 +440,12 @@ export interface DualWavePathParams {
   amplitude: number;
   tilt?: number;
   segments?: number;
+  /**
+   * 可选：管内重力在试管局部坐标系中的倾角（rad，0 表示标准竖直向下）。
+   * 未传时保持原有竖直液面算法 100% 不变；传入时（例如拖出的物理试管）
+   * 液面将按重力方向自动保持水平并保留正弦波纹与填充体积比例。
+   */
+  gravityAngleRad?: number;
 }
 
 export interface DualWavePaths {
@@ -453,6 +459,8 @@ export interface DualWavePaths {
 /**
  * Generates SVG path data for a physical dual-layer sine-wave liquid surface
  * inside a vertical laboratory glass tube, plus a luminous meniscus curve.
+ * When `gravityAngleRad` is provided, aligns the liquid surface perpendicular
+ * to the local gravity vector so the fluid stays level as the vial rotates.
  */
 export function buildDualWavePaths({
   chamberX,
@@ -464,6 +472,7 @@ export function buildDualWavePaths({
   amplitude,
   tilt = 0,
   segments = 16,
+  gravityAngleRad,
 }: DualWavePathParams): DualWavePaths {
   const clampedFill = Number.isFinite(fillPercent)
     ? Math.max(0, Math.min(100, fillPercent))
@@ -489,6 +498,77 @@ export function buildDualWavePaths({
     : 0;
   const safeTilt = Number.isFinite(tilt) ? Math.max(-6, Math.min(6, tilt)) : 0;
   const steps = Math.max(4, Math.floor(segments));
+
+  // 当传入物理重力倾角时，沿局部重力向量构建任意角度（0°..360°）的重力水平液面
+  if (typeof gravityAngleRad === 'number' && Number.isFinite(gravityAngleRad)) {
+    const cx = chamberX + chamberWidth / 2;
+    const cy = chamberY + chamberHeight / 2;
+    // 试管顺时针旋转 angle 后，局部坐标中向下的重力单位向量为 (sin(angle), cos(angle))
+    const gx = Math.sin(gravityAngleRad);
+    const gy = Math.cos(gravityAngleRad);
+    // 液面切线方向（顺时针垂直于重力向上向量）
+    const tx = gy;
+    const ty = -gx;
+
+    // 腔体沿重力方向的最大半投影长度与切向覆盖半宽
+    const halfGravityExtent =
+      0.5 * (Math.abs(gx) * chamberWidth + Math.abs(gy) * chamberHeight);
+    const halfSpan = Math.hypot(chamberWidth, chamberHeight) * 0.62 + 8;
+    const fillRatio = clampedFill / 100;
+    // 沿重力方向：+halfGravityExtent 为最底端，-halfGravityExtent 为最顶端
+    // fillRatio=0 位于最底端，fillRatio=1 位于最顶端
+    const surfaceProj = halfGravityExtent * (1 - 2 * fillRatio);
+    const baseDepth = halfGravityExtent + 24;
+
+    const frontPoints: Array<{ x: number; y: number }> = [];
+    const backPoints: Array<{ x: number; y: number }> = [];
+
+    for (let i = 0; i <= steps; i++) {
+      const u = i / steps;
+      const centered = u - 0.5;
+      const alongTangent = centered * 2 * halfSpan;
+      const frontWave =
+        Math.sin(u * Math.PI * 2 + phase) * safeAmp +
+        Math.sin(u * Math.PI * 4 - phase * 0.7) * (safeAmp * 0.25);
+      const backWave =
+        Math.sin(u * Math.PI * 2 - phase * 1.15 + 1.4) * (safeAmp * 0.82);
+
+      // 正值朝重力方向下沉，负值朝反重力方向隆起
+      const fProj = surfaceProj + frontWave + centered * safeTilt * 0.4;
+      const bProj = surfaceProj + backWave - centered * safeTilt * 0.25;
+
+      frontPoints.push({
+        x: cx + tx * alongTangent + gx * fProj,
+        y: cy + ty * alongTangent + gy * fProj,
+      });
+      backPoints.push({
+        x: cx + tx * alongTangent + gx * bProj,
+        y: cy + ty * alongTangent + gy * bProj,
+      });
+    }
+
+    const toLineSegment = (pts: Array<{ x: number; y: number }>) =>
+      pts
+        .map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x.toFixed(2)} ${p.y.toFixed(2)}`)
+        .join(' ');
+
+    const endRightX = cx + tx * halfSpan + gx * baseDepth;
+    const endRightY = cy + ty * halfSpan + gy * baseDepth;
+    const endLeftX = cx - tx * halfSpan + gx * baseDepth;
+    const endLeftY = cy - ty * halfSpan + gy * baseDepth;
+
+    const meniscusPath = toLineSegment(frontPoints);
+    const frontPath = `${meniscusPath} L ${endRightX.toFixed(2)} ${endRightY.toFixed(2)} L ${endLeftX.toFixed(2)} ${endLeftY.toFixed(2)} Z`;
+    const backPath = `${toLineSegment(backPoints)} L ${endRightX.toFixed(2)} ${endRightY.toFixed(2)} L ${endLeftX.toFixed(2)} ${endLeftY.toFixed(2)} Z`;
+
+    return {
+      frontPath,
+      backPath,
+      meniscusPath,
+      surfaceY: cy + gy * surfaceProj,
+      liquidHeight,
+    };
+  }
 
   const frontPoints: Array<{ x: number; y: number }> = [];
   const backPoints: Array<{ x: number; y: number }> = [];
