@@ -535,12 +535,15 @@ export function parseHtmlVideoTag(line: string): ParsedHtmlVideoTag | null {
 }
 
 export interface LineRichPreviewItem {
-  kind: 'math' | 'image' | 'video';
+  kind: 'math' | 'image' | 'video' | 'wikilink-embed';
   displayMode?: boolean;
   expr?: string;
   alt?: string;
   url?: string;
   poster?: string;
+  target?: string;
+  heading?: string;
+  alias?: string;
 }
 
 export function extractLineRichPreviewItems(
@@ -691,6 +694,30 @@ export function extractLineRichPreviewItems(
       url: htmlVideo.src,
       poster: htmlVideo.poster,
     });
+  }
+
+  // 6. 嵌入式双链片段 ![[文档]] / ![[文档#标题]] / ![[文档#标题|别名]]（忽略行内代码字面量）
+  if (line.includes('![[')) {
+    const lineWithoutCode = line.replace(/`[^`]*`/g, '');
+    const embedRe = /!\[\[([^\[\]|\n]*[^\s\[\]|\n][^\[\]|\n]*)(?:\|([^\[\]\n]+))?\]\]/g;
+    let em: RegExpExecArray | null;
+    while ((em = embedRe.exec(lineWithoutCode)) !== null) {
+      const rawTargetWithHeading = (em[1] || '').trim();
+      const hashIdx = rawTargetWithHeading.indexOf('#');
+      const target =
+        hashIdx >= 0 ? rawTargetWithHeading.slice(0, hashIdx).trim() : rawTargetWithHeading;
+      const heading =
+        hashIdx >= 0 ? rawTargetWithHeading.slice(hashIdx + 1).trim() || undefined : undefined;
+      const alias = em[2] !== undefined ? em[2].trim() || undefined : undefined;
+      if (target || heading) {
+        items.push({
+          kind: 'wikilink-embed',
+          target,
+          heading,
+          alias,
+        });
+      }
+    }
   }
 
   return items;

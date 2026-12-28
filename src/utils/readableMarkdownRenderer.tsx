@@ -62,6 +62,11 @@ import {
 import { INLINE_BLOCK_RADIUS_CLASS } from '../theme';
 import { FrontmatterCollapsibleCard } from '../components/FrontmatterCollapsibleCard';
 import {
+  WikilinkEmbedCard,
+  type WikilinkEmbedContext,
+} from '../components/WikilinkEmbedCard';
+import { formatWikilinkRef } from './wikilinkHelpers';
+import {
   parseYamlFrontmatterBlock,
   parseFootnotesIndex,
   type YamlFrontmatterBlock,
@@ -72,6 +77,7 @@ export interface RichInlineContext {
   darkMode?: boolean;
   docPath?: string;
   footnotesIndex?: FootnotesIndex;
+  embedContext?: WikilinkEmbedContext;
   onTagClick?: (tag: string) => void;
   onImageClick?: (img: LightboxImageState) => void;
   onWikilinkClick?: (target: string) => void;
@@ -88,6 +94,7 @@ export interface RichMarkdownRenderOptions {
   frontmatter?: YamlFrontmatterBlock | null;
   frontmatterDisplayMode?: FrontmatterDisplayMode;
   footnotesIndex?: FootnotesIndex;
+  embedContext?: WikilinkEmbedContext;
   onToggleHeadingCollapse?: (lineIdx: number) => void;
   onTagClick?: (tag: string) => void;
   onImageClick?: (img: LightboxImageState) => void;
@@ -368,17 +375,75 @@ export function renderRichInlineTokens(
         break;
       }
       case 'wikilink': {
-        const target = token.wikilinkTarget || full.slice(2, -2).trim();
-        const displayLabel = token.wikilinkAlias || target;
+        const isEmbed = Boolean(token.wikilinkIsEmbed) || full.startsWith('![[');
+        const prefixLen = isEmbed ? 3 : 2;
+        const target =
+          token.wikilinkTarget !== undefined
+            ? token.wikilinkTarget
+            : full.slice(prefixLen, -2).trim();
+        const heading = token.wikilinkHeading;
+        const fullRef = formatWikilinkRef(target, heading);
+        const defaultLabel = heading
+          ? target
+            ? `${target} › ${heading}`
+            : `#${heading}`
+          : target;
+        const displayLabel = token.wikilinkAlias || defaultLabel;
+
+        if (isEmbed && inlineCtx?.embedContext) {
+          parts.push(
+            <span key={k} className="block w-full">
+              <WikilinkEmbedCard
+                target={target}
+                heading={heading}
+                alias={token.wikilinkAlias}
+                currentDocPath={inlineCtx.docPath}
+                darkMode={inlineCtx.darkMode ?? true}
+                compact
+                embedContext={inlineCtx.embedContext}
+                onWikilinkClick={inlineCtx.onWikilinkClick}
+                renderEmbeddedMarkdown={(md, nextCtx, resolvedPath) =>
+                  renderRichLiveMarkdown(
+                    md,
+                    palette,
+                    inlineCtx.darkMode ?? true,
+                    undefined,
+                    false,
+                    undefined,
+                    'minimal',
+                    'card',
+                    'accent-bar',
+                    undefined,
+                    0,
+                    Number.MAX_SAFE_INTEGER,
+                    0,
+                    0,
+                    {
+                      docPath: resolvedPath,
+                      embedContext: nextCtx,
+                      frontmatterDisplayMode: 'hidden',
+                      onTagClick: inlineCtx.onTagClick,
+                      onImageClick: inlineCtx.onImageClick,
+                      onWikilinkClick: inlineCtx.onWikilinkClick,
+                    }
+                  )
+                }
+              />
+            </span>
+          );
+          break;
+        }
+
         parts.push(
           <button
             key={k}
             type="button"
-            data-wikilink-target={target}
-            title={`跳转至「${target}」`}
+            data-wikilink-target={fullRef}
+            data-wikilink-embed={isEmbed ? 'true' : undefined}
+            title={`跳转至「${fullRef}」`}
             onClick={(e) => {
               e.stopPropagation();
-              inlineCtx?.onWikilinkClick?.(target);
+              inlineCtx?.onWikilinkClick?.(fullRef);
             }}
             className="inline-flex items-center gap-1 px-2 py-0.5 mx-0.5 rounded-full text-[0.9em] leading-snug font-medium align-baseline transition-colors cursor-pointer bg-[var(--accent-primary-soft)] hover:bg-[var(--accent-primary-soft-hover)] text-[var(--accent-primary)]"
           >
@@ -495,6 +560,8 @@ export function renderRichInlineTokens(
 }
 
 const SINGLE_LINE_BLOCK_MATH_RE = /^\$\$(.+)\$\$$/;
+const STANDALONE_WIKILINK_EMBED_RE =
+  /^!\[\[([^\[\]|\n]*[^\s\[\]|\n][^\[\]|\n]*)(?:\|([^\[\]\n]+))?\]\]$/;
 
 function areStringArraysEqual(a: readonly string[], b: readonly string[]): boolean {
   if (a === b) return true;
@@ -1030,6 +1097,7 @@ interface RichLineBlockProps {
   headingCollapseHintMode: HeadingCollapseHintMode;
   docPath?: string;
   footnotesIndex?: FootnotesIndex;
+  embedContext?: WikilinkEmbedContext;
   onToggleTaskLine?: (lineIdx: number) => void;
   onDoubleClickLine?: (lineNumber: number) => void;
   onToggleHeadingCollapse?: (lineIdx: number) => void;
@@ -1051,6 +1119,7 @@ const MemoizedRichLineBlock = React.memo(
     headingCollapseHintMode,
     docPath,
     footnotesIndex,
+    embedContext,
     onToggleTaskLine,
     onDoubleClickLine,
     onToggleHeadingCollapse,
@@ -1073,11 +1142,66 @@ const MemoizedRichLineBlock = React.memo(
       darkMode,
       docPath,
       footnotesIndex,
+      embedContext,
       onTagClick,
       onImageClick,
       onWikilinkClick,
       onFootnoteRefClick,
     };
+
+    // 独立行嵌入式双链卡片 ![[文档]] / ![[文档#标题]] / ![[文档#标题|别名]]
+    if (firstChar === 33 /* '!' */) {
+      const trimmed = line.trim();
+      const embedMatch = trimmed.match(STANDALONE_WIKILINK_EMBED_RE);
+      if (embedMatch) {
+        const rawTargetWithHeading = (embedMatch[1] || '').trim();
+        const hashIdx = rawTargetWithHeading.indexOf('#');
+        const target =
+          hashIdx >= 0 ? rawTargetWithHeading.slice(0, hashIdx).trim() : rawTargetWithHeading;
+        const heading =
+          hashIdx >= 0 ? rawTargetWithHeading.slice(hashIdx + 1).trim() || undefined : undefined;
+        const alias = embedMatch[2] !== undefined ? embedMatch[2].trim() || undefined : undefined;
+        return (
+          <WikilinkEmbedCard
+            target={target}
+            heading={heading}
+            alias={alias}
+            currentDocPath={docPath}
+            darkMode={darkMode}
+            embedContext={embedContext}
+            onWikilinkClick={onWikilinkClick}
+            onDoubleClickLine={onDoubleClickLine}
+            startLineNum={startLineNum}
+            renderEmbeddedMarkdown={(md, nextCtx, resolvedPath) =>
+              renderRichLiveMarkdown(
+                md,
+                palette,
+                darkMode,
+                undefined,
+                false,
+                undefined,
+                'minimal',
+                'card',
+                'accent-bar',
+                undefined,
+                0,
+                Number.MAX_SAFE_INTEGER,
+                0,
+                0,
+                {
+                  docPath: resolvedPath,
+                  embedContext: nextCtx,
+                  frontmatterDisplayMode: 'hidden',
+                  onTagClick,
+                  onImageClick,
+                  onWikilinkClick,
+                }
+              )
+            }
+          />
+        );
+      }
+    }
 
     // Single-line block math $$expr$$
     if (firstChar === 36) {
@@ -1361,6 +1485,7 @@ const MemoizedRichLineBlock = React.memo(
     prev.headingCollapseHintMode === next.headingCollapseHintMode &&
     prev.docPath === next.docPath &&
     prev.footnotesIndex === next.footnotesIndex &&
+    prev.embedContext === next.embedContext &&
     prev.onToggleTaskLine === next.onToggleTaskLine &&
     prev.onDoubleClickLine === next.onDoubleClickLine &&
     prev.onToggleHeadingCollapse === next.onToggleHeadingCollapse &&
@@ -1613,8 +1738,9 @@ export function renderRichLiveMarkdown(
       headingHiddenCount > 0 && collapsedSet?.has(i)
     );
 
-    // 仅当当前行实际包含脚注引用前缀时透传 footnotesIndex，保持不含脚注行的 React.memo 命中
+    // 仅当当前行实际包含脚注或嵌入前缀时透传对应上下文，保持常规行的 React.memo 命中
     const lineHasFootnoteRef = line.includes('[^');
+    const lineHasEmbed = line.includes('![[');
     elements.push(
       <MemoizedRichLineBlock
         key={key}
@@ -1628,6 +1754,7 @@ export function renderRichLiveMarkdown(
         headingCollapseHintMode={headingCollapseHintMode}
         docPath={docPath}
         footnotesIndex={lineHasFootnoteRef ? footnotesIndex : undefined}
+        embedContext={lineHasEmbed ? options?.embedContext : undefined}
         onToggleTaskLine={onToggleTaskLine}
         onDoubleClickLine={onDoubleClickLine}
         onToggleHeadingCollapse={onToggleHeadingCollapse}

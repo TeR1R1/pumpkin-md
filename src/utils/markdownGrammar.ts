@@ -106,7 +106,7 @@ export const INNER_NESTED_BOLD_REGEX = /^\*\*[^*\n]+\*\*$/;
  * to avoid per-call regex compilation while staying 100% recursion-safe).
  */
 export const INLINE_TOKEN_PATTERN =
-  /(\[(?:待解答|待执行|待推演)\])|(\[(?:已解答|已完成|已推演)\])|(`[^`\n]+`)|(!\[([^\]\n]*)\]\(([^)\n]+)\))|(\$\$([^\n$]+?)\$\$)|((?<!\$)\$(?!\s)([^$\n]+?)(?<!\s)\$(?!\$))|(\*\*(?:[^*\n]|\*(?!\*))+\*\*)|(==(?:[^=\n]|=(?!=))+==)|(~~(?:[^~\n]|~(?!~))+~~)|(\*[^*\s][^*\n]*\*)|(\[\^([^\s\]\n]+)\](?!:))|(\[\[([^\[\]|\n]*[^\s\[\]|\n][^\[\]|\n]*)(?:\|([^\[\]\n]+))?\]\])|(\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\))|(“[^”\n]*”|"[^"\n]*"|「[^」\n]*」|『[^』\n]*』)|(《[^》\n]*》|【[^】\n]*】|\[[^\]\n]*\])|(（[^）\n]*）|\([^)\n]*\))|(https?:\/\/[^\s)]+)|((?:^|\s)[#@][\u4e00-\u9fa5A-Za-z0-9_-]+)|(\b\d+(?:\.\d+)?%?\b)/;
+  /(\[(?:待解答|待执行|待推演)\])|(\[(?:已解答|已完成|已推演)\])|(`[^`\n]+`)|(!\[([^\]\n]*)\]\(([^)\n]+)\))|(\$\$([^\n$]+?)\$\$)|((?<!\$)\$(?!\s)([^$\n]+?)(?<!\s)\$(?!\$))|(\*\*(?:[^*\n]|\*(?!\*))+\*\*)|(==(?:[^=\n]|=(?!=))+==)|(~~(?:[^~\n]|~(?!~))+~~)|(\*[^*\s][^*\n]*\*)|(\[\^([^\s\]\n]+)\](?!:))|(!?\[\[([^\[\]|\n]*[^\s\[\]|\n][^\[\]|\n]*)(?:\|([^\[\]\n]+))?\]\])|(\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\))|(“[^”\n]*”|"[^"\n]*"|「[^」\n]*」|『[^』\n]*』)|(《[^》\n]*》|【[^】\n]*】|\[[^\]\n]*\])|(（[^）\n]*）|\([^)\n]*\))|(https?:\/\/[^\s)]+)|((?:^|\s)[#@][\u4e00-\u9fa5A-Za-z0-9_-]+)|(\b\d+(?:\.\d+)?%?\b)/;
 
 /**
  * Identical capture-group layout to `INLINE_TOKEN_PATTERN` with the two `$` math
@@ -114,7 +114,7 @@ export const INLINE_TOKEN_PATTERN =
  * never trigger regex backtracking on lone/unclosed `$` characters.
  */
 const INLINE_TOKEN_PATTERN_NO_MATH_SOURCE =
-  /(\[(?:待解答|待执行|待推演)\])|(\[(?:已解答|已完成|已推演)\])|(`[^`\n]+`)|(!\[([^\]\n]*)\]\(([^)\n]+)\))|((?!)())|((?!)())|(\*\*(?:[^*\n]|\*(?!\*))+\*\*)|(==(?:[^=\n]|=(?!=))+==)|(~~(?:[^~\n]|~(?!~))+~~)|(\*[^*\s][^*\n]*\*)|(\[\^([^\s\]\n]+)\](?!:))|(\[\[([^\[\]|\n]*[^\s\[\]|\n][^\[\]|\n]*)(?:\|([^\[\]\n]+))?\]\])|(\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\))|(“[^”\n]*”|"[^"\n]*"|「[^」\n]*」|『[^』\n]*』)|(《[^》\n]*》|【[^】\n]*】|\[[^\]\n]*\])|(（[^）\n]*）|\([^)\n]*\))|(https?:\/\/[^\s)]+)|((?:^|\s)[#@][\u4e00-\u9fa5A-Za-z0-9_-]+)|(\b\d+(?:\.\d+)?%?\b)/
+  /(\[(?:待解答|待执行|待推演)\])|(\[(?:已解答|已完成|已推演)\])|(`[^`\n]+`)|(!\[([^\]\n]*)\]\(([^)\n]+)\))|((?!)())|((?!)())|(\*\*(?:[^*\n]|\*(?!\*))+\*\*)|(==(?:[^=\n]|=(?!=))+==)|(~~(?:[^~\n]|~(?!~))+~~)|(\*[^*\s][^*\n]*\*)|(\[\^([^\s\]\n]+)\](?!:))|(!?\[\[([^\[\]|\n]*[^\s\[\]|\n][^\[\]|\n]*)(?:\|([^\[\]\n]+))?\]\])|(\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\))|(“[^”\n]*”|"[^"\n]*"|「[^」\n]*」|『[^』\n]*』)|(《[^》\n]*》|【[^】\n]*】|\[[^\]\n]*\])|(（[^）\n]*）|\([^)\n]*\))|(https?:\/\/[^\s)]+)|((?:^|\s)[#@][\u4e00-\u9fa5A-Za-z0-9_-]+)|(\b\d+(?:\.\d+)?%?\b)/
     .source;
 
 /**
@@ -176,7 +176,9 @@ export interface InlineMarkdownToken {
   endIndex: number;
   footnoteId?: string;
   wikilinkTarget?: string;
+  wikilinkHeading?: string;
   wikilinkAlias?: string;
+  wikilinkIsEmbed?: boolean;
   linkLabel?: string;
   linkUrl?: string;
   imageAlt?: string;
@@ -284,7 +286,17 @@ export function tokenizeInlineMarkdown(text: string): InlineMarkdownToken[] {
           footnoteId: match[16] || '',
         });
       } else if (match[17]) {
-        const target = (match[18] || '').trim();
+        const isEmbed = raw.startsWith('![[');
+        const rawTargetWithHeading = (match[18] || '').trim();
+        const hashIdx = rawTargetWithHeading.indexOf('#');
+        const target =
+          hashIdx >= 0
+            ? rawTargetWithHeading.slice(0, hashIdx).trim()
+            : rawTargetWithHeading;
+        const heading =
+          hashIdx >= 0
+            ? rawTargetWithHeading.slice(hashIdx + 1).trim() || undefined
+            : undefined;
         const alias = match[19] !== undefined ? match[19].trim() : undefined;
         tokens.push({
           type: 'wikilink',
@@ -292,7 +304,9 @@ export function tokenizeInlineMarkdown(text: string): InlineMarkdownToken[] {
           index,
           endIndex,
           wikilinkTarget: target,
+          wikilinkHeading: heading,
           wikilinkAlias: alias || undefined,
+          wikilinkIsEmbed: isEmbed,
         });
       } else if (match[20]) {
         tokens.push({

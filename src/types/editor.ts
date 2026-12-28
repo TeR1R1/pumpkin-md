@@ -133,4 +133,8 @@ export interface PendingLocationJump {
   offset: number;
   length: number;
   nonce: number;
+  /** 可选章节标题锚点，目标文档打开后据此定位标题行 */
+  heading?: string;
+  /** 定位完成后是否触发一次克制的合成层高亮脉冲 */
+  pulseHighlight?: boolean;
 }

@@ -12,11 +12,13 @@ import {
   loadSlashCommands,
 } from '../../utils/slashCommandsLoader';
 import {
-  filterWikilinkCandidates,
+  findHeadingLineInContent,
   getDocParentDir,
+  parseWikilinkTarget,
   resolveWikilinkPath,
   type WikilinkCandidate,
 } from '../../utils/wikilinkHelpers';
+import { useWikilinkHeadingCandidates } from '../useWikilinkHeadingCandidates';
 import type { EditorStateAndPrefs } from '../useEditorStateAndPrefs';
 import type { WorkspaceSyncState } from '../useWorkspaceSync';
 import type { DualLayerMetricsState } from '../useDualLayerMetrics';
@@ -59,6 +61,7 @@ export type DualLayerCompletionAndKeysDeps = Pick<
   | 'editorScrollRef'
   | 'highlightPreRef'
 > &
+  Partial<Pick<EditorStateAndPrefs, 'setPendingLocationJump' | 'tabsRef'>> &
   Pick<WorkspaceSyncState, 'openFile' | 'fetchTree' | 'showToast' | 'saveFileToDisk'> &
   Pick<
     DualLayerMetricsState,
@@ -94,6 +97,7 @@ export function useDualLayerCompletionAndKeys({
   slashMenuState,
   wikilinkMenuState,
   setMissingWikilinkPrompt,
+  setPendingLocationJump,
   setSlashMenuState,
   setWikilinkMenuState,
   setExplorerPopoverOpen,
@@ -101,6 +105,7 @@ export function useDualLayerCompletionAndKeys({
   setReplaceOpen,
   setFindQuery,
   setFontSize,
+  tabsRef,
   workspaceProviderRef,
   activeWorkspaceIdRef,
   textareaRef,
@@ -137,8 +142,30 @@ export function useDualLayerCompletionAndKeys({
 
   const handleOpenWikilink = useCallback(
     (rawTarget: string) => {
-      const target = rawTarget.trim();
-      if (!target) return;
+      const { target, heading } = parseWikilinkTarget(rawTarget);
+      if (!target && !heading) return;
+
+      // 同文档章节锚点：[[#标题]]
+      if (!target && heading) {
+        if (!currentDoc) return;
+        const found = findHeadingLineInContent(currentDoc.content, heading);
+        if (!found) {
+          showToast(`当前文档未找到章节「${heading}」`);
+          return;
+        }
+        const lineStart = docLineIndex.lineStartOffsets[found.lineIdx] ?? 0;
+        setPendingLocationJump?.({
+          path: currentDoc.path,
+          line: found.line,
+          offset: lineStart,
+          length: 0,
+          heading,
+          pulseHighlight: true,
+          nonce: Date.now(),
+        });
+        return;
+      }
+
       const resolved = resolveWikilinkPath(target, regularFilesList, currentDoc?.path);
       if (resolved) {
         if (missingWikilinkTimerRef.current !== null) {
@@ -146,7 +173,20 @@ export function useDualLayerCompletionAndKeys({
           missingWikilinkTimerRef.current = null;
         }
         setMissingWikilinkPrompt(null);
-        void openFile(resolved, true);
+        if (heading) {
+          setPendingLocationJump?.({
+            path: resolved,
+            line: 1,
+            offset: 0,
+            length: 0,
+            heading,
+            pulseHighlight: true,
+            nonce: Date.now(),
+          });
+        }
+        if (resolved !== currentDoc?.path) {
+          void openFile(resolved, true);
+        }
         return;
       }
 
@@ -159,7 +199,15 @@ export function useDualLayerCompletionAndKeys({
         setMissingWikilinkPrompt(null);
       }, 6500);
     },
-    [regularFilesList, currentDoc?.path, openFile, setMissingWikilinkPrompt]
+    [
+      regularFilesList,
+      currentDoc,
+      docLineIndex.lineStartOffsets,
+      openFile,
+      setMissingWikilinkPrompt,
+      setPendingLocationJump,
+      showToast,
+    ]
   );
 
   const handleCreateMissingWikilinkDoc = useCallback(
@@ -263,13 +311,14 @@ export function useDualLayerCompletionAndKeys({
         const nextCursor = replaceStart + cursorOffset;
         setSlashMenuState(null);
         applyEditorEdit(nextVal, nextCursor, nextCursor, true);
-        if (item.id === 'wikilink') {
+        if (item.id === 'wikilink' || item.id === 'wikilink-embed') {
           setWikilinkMenuState({
             open: true,
             x: prevMenuPos.x,
             y: prevMenuPos.y,
             triggerIndex: replaceStart,
             query: '',
+            isEmbed: item.id === 'wikilink-embed',
             selectedIndex: 0,
           });
         }
@@ -287,14 +336,14 @@ export function useDualLayerCompletionAndKeys({
     [currentDoc, slashMenuState, slashMod, applyEditorEdit, setSlashMenuState, setWikilinkMenuState]
   );
 
-  const filteredWikilinkItems = useMemo<WikilinkCandidate[]>(() => {
-    if (!wikilinkMenuState?.open) return [];
-    return filterWikilinkCandidates(
-      wikilinkMenuState.query,
-      regularFilesList,
-      currentDoc?.path
-    );
-  }, [wikilinkMenuState, regularFilesList, currentDoc?.path]);
+  const filteredWikilinkItems = useWikilinkHeadingCandidates({
+    currentDoc,
+    regularFilesList,
+    wikilinkMenuState,
+    tabsRef,
+    workspaceProviderRef,
+    activeWorkspaceIdRef,
+  });
 
   const executeWikilinkCandidate = useCallback(
     (candidate: WikilinkCandidate) => {
@@ -309,7 +358,13 @@ export function useDualLayerCompletionAndKeys({
       } else if (val[replaceEnd] === ']') {
         replaceEnd += 1;
       }
-      const inserted = `[[${candidate.title}]]`;
+      const prefix = wikilinkMenuState.isEmbed ? '![[' : '[[';
+      const inserted =
+        candidate.kind === 'heading'
+          ? `${prefix}${candidate.docTitle ? `${candidate.docTitle}#` : '#'}${
+              candidate.headingText ?? candidate.title
+            }]]`
+          : `${prefix}${candidate.title}]]`;
       const nextVal = val.slice(0, replaceStart) + inserted + val.slice(replaceEnd);
       const nextCursor = replaceStart + inserted.length;
       setWikilinkMenuState(null);

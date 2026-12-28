@@ -31,6 +31,7 @@ export interface SlashMenuStateSnapshot {
   x: number;
   y: number;
   selectedIndex: number;
+  isEmbed?: boolean;
 }
 
 export interface DocLineIndexSnapshot {

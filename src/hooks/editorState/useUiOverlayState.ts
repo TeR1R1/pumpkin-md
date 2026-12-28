@@ -142,6 +142,7 @@ export function useUiOverlayState() {
     triggerIndex: number;
     query: string;
     selectedIndex: number;
+    isEmbed?: boolean;
   } | null>(null);
   const [missingWikilinkPrompt, setMissingWikilinkPrompt] = useState<{
     target: string;

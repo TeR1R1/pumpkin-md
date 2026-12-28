@@ -410,7 +410,12 @@ function renderInlineHtml(
         break;
       }
       case 'wikilink': {
-        const display = token.wikilinkAlias || token.wikilinkTarget || raw.slice(2, -2);
+        const defaultLabel = token.wikilinkHeading
+          ? token.wikilinkTarget
+            ? `${token.wikilinkTarget} › ${token.wikilinkHeading}`
+            : `#${token.wikilinkHeading}`
+          : token.wikilinkTarget || raw.slice(token.wikilinkIsEmbed ? 3 : 2, -2);
+        const display = token.wikilinkAlias || defaultLabel;
         parts.push(`<span class="md-wikilink">${escapeHtml(display)}</span>`);
         break;
       }

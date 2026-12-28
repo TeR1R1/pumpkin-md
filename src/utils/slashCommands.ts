@@ -181,6 +181,15 @@ export function createSlashCommandItems(
       cursorOffset: 2,
     },
     {
+      id: 'wikilink-embed',
+      group: 'efficiency',
+      label: '嵌入文档片段',
+      hint: '![[文档]]',
+      keywords: 'embed transclude wikilink 嵌入 引用 片段 嵌入文档',
+      insert: '![[]]',
+      cursorOffset: 3,
+    },
+    {
       id: 'footnote',
       group: 'efficiency',
       label: '脚注引用',
