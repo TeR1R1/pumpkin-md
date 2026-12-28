@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { safeGetItem, safeGetJSON } from '../utils/safeStorage';
+import { cursorMetricsStore } from '../stores/cursorMetricsStore';
 import {
   applyStorageEventToPrefs,
   syncPersistedPrefs,
@@ -258,6 +259,16 @@ export function useEditorStateAndPrefs() {
   });
   const proxyTextarea = useProxyTextareaBinding({ content: docDerivedMetrics.docLineIndex.content });
   const scrollState = useScrollAndReadingProgress({ activeWorkspaceIdRef });
+
+  // 兜底同步光标行列与总行数至外部微存储（与事件热路径同值短路，确保任意写入路径均实时一致）
+  const docTotalLineCount = docDerivedMetrics.docLineIndex.lines.length;
+  useEffect(() => {
+    cursorMetricsStore.setMetrics({
+      cursorLine,
+      cursorCol,
+      lineCount: docTotalLineCount,
+    });
+  }, [cursorLine, cursorCol, docTotalLineCount]);
   const motionAndSound = useMotionAndSoundEffects({
     animPreset, animStiffness, animDamping, animDurationScale, pageTransitionStyle,
     mdCollapseStyle, expKeySound, keySoundProfile, keySoundVolume,
