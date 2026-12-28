@@ -3,11 +3,17 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  ACTION_LABELS,
+  SETTING_ENUM_ALLOWLIST,
+  SETTING_LABELS,
+  classifyInlineCommandControlType,
   extractInlineProtocolUrls,
   findInlineCommandTokenAtColumn,
   isInlineProtocolUrl,
   parseInlineProtocolUrl,
   resolveInlineCommandVisualState,
+  type InlineActionName,
+  type InlineSettingKey,
   type InlineSettingSnapshot,
 } from '../src/utils/inlineSettingLinks';
 import {
@@ -305,13 +311,77 @@ describe('内联设置与功能超链接协议 (setting: / action:)', () => {
       );
       assert.equal(readOff.stateText, '编辑态');
       assert.equal(readOn.stateText, '阅读态');
+      assert.equal(readOff.controlType, 'cycle');
+      assert.equal(readOff.cycleVariant, 'cycle');
+    });
+
+    it('全量白名单指令均准确归类为 toggle / cycle / action 三类语义形态', () => {
+      const allSettingKeys = Object.keys(SETTING_LABELS) as InlineSettingKey[];
+      for (const key of allSettingKeys) {
+        const parsed = parseInlineProtocolUrl(`setting:${key}`);
+        assert.ok(parsed, `setting:${key} 应通过解析`);
+        const expectedType = Object.prototype.hasOwnProperty.call(SETTING_ENUM_ALLOWLIST, key)
+          ? 'cycle'
+          : 'toggle';
+        assert.equal(
+          classifyInlineCommandControlType(parsed),
+          expectedType,
+          `setting:${key} 应归类为 ${expectedType}`
+        );
+      }
+
+      const allActions = Object.keys(ACTION_LABELS) as InlineActionName[];
+      for (const action of allActions) {
+        const parsed = parseInlineProtocolUrl(`action:${action}`);
+        assert.ok(parsed, `action:${action} 应通过解析`);
+        const expectedType =
+          action === 'toggleFocusMode' || action === 'toggleSplitView'
+            ? 'toggle'
+            : action === 'toggleReadMode'
+              ? 'cycle'
+              : 'action';
+        assert.equal(
+          classifyInlineCommandControlType(parsed),
+          expectedType,
+          `action:${action} 应归类为 ${expectedType}`
+        );
+      }
+
+      const snap = createSnapshot();
+      const themeCycle = resolveInlineCommandVisualState(
+        parseInlineProtocolUrl('setting:theme=toggle')!,
+        snap
+      );
+      assert.equal(themeCycle.controlType, 'cycle');
+      assert.equal(themeCycle.cycleVariant, 'cycle');
+
+      const paletteOption = resolveInlineCommandVisualState(
+        parseInlineProtocolUrl('setting:palette=aurora')!,
+        snap
+      );
+      assert.equal(paletteOption.controlType, 'cycle');
+      assert.equal(paletteOption.cycleVariant, 'option');
+
+      const boolToggle = resolveInlineCommandVisualState(
+        parseInlineProtocolUrl('setting:showLineNumbers')!,
+        snap
+      );
+      assert.equal(boolToggle.controlType, 'toggle');
+      assert.equal(boolToggle.cycleVariant, undefined);
+
+      const actionTrigger = resolveInlineCommandVisualState(
+        parseInlineProtocolUrl('action:openCommandPalette')!,
+        snap
+      );
+      assert.equal(actionTrigger.controlType, 'action');
+      assert.equal(actionTrigger.cycleVariant, undefined);
     });
   });
 
   describe('独立 HTML 导出安全降级', () => {
-    it('将 setting: 与 action: 降级为静态徽标且保留普通 https 外链', async () => {
+    it('将 setting: 与 action: 降级为三类语义静态徽标且保留普通 https 外链', async () => {
       const md = [
-        '点击 [切换深浅模式](setting:theme=toggle) 或 [声景共鸣器](action:openSoundscape)。',
+        '点击 [深浅模式](setting:theme=toggle)、[显示行号](setting:showLineNumbers) 或 [声景共鸣器](action:openSoundscape)。',
         '普通外链：[访问官网](https://example.com)。',
       ].join('\n\n');
 
@@ -332,8 +402,14 @@ describe('内联设置与功能超链接协议 (setting: / action:)', () => {
       assert.equal(html.includes('href="action:'), false);
       assert.equal(html.includes('data-inline-cmd-kind="setting"'), true);
       assert.equal(html.includes('data-inline-cmd-kind="action"'), true);
-      assert.equal(html.includes('class="md-inline-cmd-badge"'), true);
-      assert.equal(html.includes('切换深浅模式'), true);
+      assert.equal(html.includes('data-inline-cmd-type="cycle"'), true);
+      assert.equal(html.includes('data-inline-cmd-type="toggle"'), true);
+      assert.equal(html.includes('data-inline-cmd-type="action"'), true);
+      assert.equal(html.includes('md-inline-cmd-badge-cycle'), true);
+      assert.equal(html.includes('md-inline-cmd-badge-toggle'), true);
+      assert.equal(html.includes('md-inline-cmd-badge-action'), true);
+      assert.equal(html.includes('深浅模式'), true);
+      assert.equal(html.includes('显示行号'), true);
       assert.equal(html.includes('声景共鸣器'), true);
       assert.equal(html.includes('href="https://example.com/"'), true);
     });

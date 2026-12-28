@@ -145,25 +145,25 @@ export const SYSTEM_IGNORED = new Set([
 
 export const DEFAULT_WELCOME_CONTENT = `# 欢迎来到 TeRiRi's Home
 
-这是一份**可以边读边点**的交互式写作指南。文档中的胶囊链接均直接接入编辑器真实状态——点击即可实时切换主题、开关仪器或唤起面板，无需离开正文。
+这是一份**可以边读边点**的交互式写作指南。文档中的内嵌控件按交互语义分为**微缩开关**、**轻盈切换器**与**动作触发链接**，直接接入编辑器真实状态——点击即可实时生效，无需离开正文。
 
 > [!TIP]
-> **如何触发内嵌胶囊**：在阅读模式或编辑态的**非当前行**中直接单击即可生效；当光标位于该行进入编辑态时，可用 \`Ctrl / Cmd + 点击\` 或在链接内按 \`Enter\` 触发，编辑源码依然保持 1:1 零偏移对齐。
+> **如何触发内嵌控件**：在阅读模式或编辑态的**非当前行**中直接单击即可生效；当光标位于该行进入编辑态时，可用 \`Ctrl / Cmd + 点击\` 或在链接内按 \`Enter\` 触发，编辑源码依然保持 1:1 零偏移对齐。
 
 ---
 
 ## 一、外观、配色与沉浸模式
 
-编辑器内置 4 套深浅自适应色板与 3 套精选字体，点击下方胶囊即可实时预览切换：
+编辑器内置 4 套深浅自适应色板与 3 套精选字体，点击下方切换器即可实时预览：
 
-- **明暗切换**：[切换深浅模式](setting:theme=toggle) · [深色夜幕](setting:theme=dark) · [浅色纸面](setting:theme=light) · [跟随系统](setting:theme=system)
+- **明暗切换**：[深浅模式](setting:theme=toggle) · [深色夜幕](setting:theme=dark) · [浅色纸面](setting:theme=light) · [跟随系统](setting:theme=system)
 - **四套色板**：[AI Studio 星夜](setting:palette=aistudio) · [极光森林](setting:palette=aurora) · [暖金文学](setting:palette=editorial) · [极简银灰](setting:palette=mono)
 - **排版字体**：[文艺衬线](setting:font=serif) · [现代无衬线](setting:font=sans) · [极客等宽](setting:font=mono)
 
 按需组合你的沉浸写作姿态：
 
-- **视口与专注**：[进入专注模式](setting:focusMode) · [居中禅模式](setting:zenMode) · [打字机居中滚动](setting:typewriterMode) · [实时分屏预览](setting:expSplitView)
-- **聚焦与辅助**：[段落专注淡化](setting:focusDimming) · [单句聚焦](setting:sentenceFocus) · [显示行号](setting:showLineNumbers) · [大纲导航轨](setting:showOutlineRail) · [切换阅读模式](action:toggleReadMode)
+- **视口与专注**：[专注模式](setting:focusMode) · [居中禅模式](setting:zenMode) · [打字机居中滚动](setting:typewriterMode) · [实时分屏预览](setting:expSplitView)
+- **聚焦与辅助**：[段落专注淡化](setting:focusDimming) · [单句聚焦](setting:sentenceFocus) · [显示行号](setting:showLineNumbers) · [大纲导航轨](setting:showOutlineRail) · [视图模式](action:toggleReadMode)
 
 ---
 
@@ -196,9 +196,9 @@ export const DEFAULT_WELCOME_CONTENT = `# 欢迎来到 TeRiRi's Home
 
 输入 \`[[\` 即可唤起全库双链补全，支持 \`[[文档名]]\` 跨文档跳转、\`[[#三、命令流、大纲与文档安全]]\` 同文档章节锚点，以及 \`![[文档名]]\` 嵌入式实时引用卡片。
 
-- **知识联动**：[开启双链悬浮预览](setting:expWikilinkPreview) · [打开跨文档待办清单](action:openTodoPanel)
+- **知识联动**：[双链悬浮预览](setting:expWikilinkPreview) · [打开跨文档待办清单](action:openTodoPanel)
 - [ ] 点击左侧复选框可直接完成本条待办，并同步更新待办汇总
-- [x] 体验至少一个交互式设置胶囊并观察右侧状态徽标实时同步
+- [x] 体验任意内嵌开关、切换器或动作链接，观察状态实时同步
 
 ---
 
@@ -210,7 +210,7 @@ export const DEFAULT_WELCOME_CONTENT = `# 欢迎来到 TeRiRi's Home
 - **代码样式**：[卡片风格](setting:codeBlockStyle=card) · [极简边框](setting:codeBlockStyle=minimal) · [终端窗口](setting:codeBlockStyle=terminal)
 - **表格样式**：[极简横线](setting:tableVisualStyle=minimal) · [边框网格](setting:tableVisualStyle=bordered) · [斑马纹](setting:tableVisualStyle=striped)
 
-> 这是一段引用块示例。点击上方「引用样式」胶囊即可实时感受竖线、卡片与书卷三种质感。
+> 这是一段引用块示例。点击上方「引用样式」切换器即可实时感受竖线、卡片与书卷三种质感。
 
 \`\`\`ts
 // 代码块内置语法高亮、行号统计与右上角一键复制
@@ -224,15 +224,15 @@ export function greet(studio: string): string {
 | 核心模块 | 快捷触发 | 说明与即时体验 |
 | :--- | :---: | ---: |
 | 命令面板 | \`Ctrl + K\` | [打开命令面板](action:openCommandPalette) |
-| 阅读 / 编辑态 | \`Ctrl + E\` | [切换阅读模式](action:toggleReadMode) |
-| 实时分屏 | 顶栏分屏按钮 | [切换分屏视图](action:toggleSplitView) |
-| 自动换行 | 设置中心 | [切换自动换行](setting:wordWrap) |
+| 阅读 / 编辑态 | \`Ctrl + E\` | [视图模式](action:toggleReadMode) |
+| 实时分屏 | 顶栏分屏按钮 | [分屏视图](action:toggleSplitView) |
+| 自动换行 | 设置中心 | [自动换行](setting:wordWrap) |
 
 ---
 
 ## 六、五座按需光学微仪器
 
-所有进阶写作仪器均采用按需加载设计，平时保持零负担，点击下方胶囊即可点亮并展开对应面板：
+所有进阶写作仪器均采用按需加载设计，平时保持零负担，点击下方触发链接即可点亮并展开对应面板：
 
 - **听觉与节律**：[声景共鸣器](action:openSoundscape)（白噪音 / 雨声 / 炉火混音） · [专注棱镜](action:openPomodoro)（番茄钟计时器）
 - **进度与分析**：[字数目标瓶](action:openWordGoal)（字数目标追踪） · [韵律光谱仪](action:openCadence)（句长分布与节奏分析）
@@ -242,7 +242,7 @@ export function greet(studio: string): string {
 
 ## 七、导出安全与完整设置
 
-当你使用「导出独立 HTML」或「打印 / 导出 PDF」时，文档中的 \`setting:\` 与 \`action:\` 交互胶囊会自动降级为简洁的静态文字徽标，不会留下任何失效死链。
+当你使用「导出独立 HTML」或「打印 / 导出 PDF」时，文档中的 \`setting:\` 与 \`action:\` 交互控件会自动降级为简洁的静态语义徽标，不会留下任何失效死链。
 
 需要微调更多细节？直接 [打开快捷偏好面板](action:openSettings) 或进入 [全屏设置中心](action:openSettingsCenter) 开始定制你的写作空间。
 `;
