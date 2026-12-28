@@ -1,0 +1,618 @@
+import React, { useEffect, useRef, useCallback, useMemo } from 'react';
+
+import { playKeySound } from '../utils/soundEngineLoader';
+import {
+  getExpandedHeadingsForLine,
+  remapCollapsedHeadingLines,
+} from '../utils/headingFoldHelpers';
+import { getErrorMessage } from '../utils/errorHelpers';
+import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
+import type { WorkspaceSyncState } from './useWorkspaceSync';
+import type { DualLayerMetricsState } from './useDualLayerMetrics';
+import type { EditorCommandsState } from './useEditorCommands';
+import type { DualLayerInteractionsState } from './useDualLayerInteractions';
+
+export interface FindMatchItem {
+  index: number;
+  length: number;
+  line: number;
+}
+
+const EMPTY_FIND_MATCHES: FindMatchItem[] = [];
+
+export interface FindReplaceAndNavigationDeps {
+  editorState: Pick<
+    EditorStateAndPrefs,
+    | 'readableMdMode'
+    | 'expKeySound'
+    | 'keySoundProfile'
+    | 'keySoundVolume'
+    | 'findOpen'
+    | 'cursorLine'
+    | 'setCursorLine'
+    | 'setCursorCol'
+    | 'selectionRange'
+    | 'setSelectionRange'
+    | 'setSelectionPopupPos'
+    | 'findQuery'
+    | 'replaceQuery'
+    | 'caseSensitive'
+    | 'wholeWord'
+    | 'useRegex'
+    | 'setCopiedId'
+    | 'setViewportLineRange'
+    | 'textareaRef'
+    | 'editorScrollRef'
+    | 'readableScrollRef'
+    | 'exactLineHeightPx'
+    | 'currentDoc'
+    | 'docLineIndex'
+    | 'docBlockMeta'
+    | 'docLayoutHeightsRef'
+    | 'currentCollapsedHeadingSet'
+    | 'setCollapsedHeadingsByDoc'
+    | 'pendingLocationJump'
+    | 'setPendingLocationJump'
+    | 'settingsMaximized'
+    | 'docLoadingInfo'
+    | 'commandPaletteOpen'
+  >;
+  workspaceSync: Pick<WorkspaceSyncState, 'showToast' | 'saveFileToDisk'>;
+  metrics: Pick<DualLayerMetricsState, 'updateCursorAndSelectionMetrics'>;
+  editorCommands: Pick<EditorCommandsState, 'applyEditorEdit'>;
+  interactions: Pick<DualLayerInteractionsState, 'syncViewportLineRange'>;
+  /** 标题自动展开后触发单次光标与选区几何重测的外部调度引用 */
+  scheduleSingleMeasureRef: React.MutableRefObject<() => void>;
+}
+
+/**
+ * 查找替换、标题折叠与文档导航子钩子：
+ * 承接剪贴板复制、正则/全字/大小写查找替换、匹配行批量删除、标题折叠与自动展开、
+ * 大纲行跳转、阅读模式任务项切换以及跨文档定位跳转逻辑。
+ */
+export function useFindReplaceAndNavigation({
+  editorState,
+  workspaceSync,
+  metrics,
+  editorCommands,
+  interactions,
+  scheduleSingleMeasureRef,
+}: FindReplaceAndNavigationDeps) {
+  const {
+    readableMdMode,
+    expKeySound,
+    keySoundProfile,
+    keySoundVolume,
+    findOpen,
+    cursorLine,
+    setCursorLine,
+    setCursorCol,
+    selectionRange,
+    setSelectionRange,
+    setSelectionPopupPos,
+    findQuery,
+    replaceQuery,
+    caseSensitive,
+    wholeWord,
+    useRegex,
+    setCopiedId,
+    setViewportLineRange,
+    textareaRef,
+    editorScrollRef,
+    readableScrollRef,
+    exactLineHeightPx,
+    currentDoc,
+    docLineIndex,
+    docBlockMeta,
+    docLayoutHeightsRef,
+    currentCollapsedHeadingSet,
+    setCollapsedHeadingsByDoc,
+    pendingLocationJump,
+    setPendingLocationJump,
+    settingsMaximized,
+    docLoadingInfo,
+    commandPaletteOpen,
+  } = editorState;
+
+  const { showToast, saveFileToDisk } = workspaceSync;
+  const { updateCursorAndSelectionMetrics } = metrics;
+  const { applyEditorEdit } = editorCommands;
+  const { syncViewportLineRange } = interactions;
+
+  const copyToClipboard = async (
+    text: string,
+    id: string,
+    msg = '已复制到剪贴板'
+  ) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(id);
+      showToast(msg);
+      window.setTimeout(() => {
+        setCopiedId((prev) => (prev === id ? null : prev));
+      }, 1800);
+    } catch (err) {
+      console.warn('[useHubAndDocumentAnalysis] 复制到剪贴板失败:', err);
+      showToast('复制失败');
+    }
+  };
+
+  // 增强型查找与替换引擎（支持区分大小写、全字匹配、正则表达式、行号定位与批量删行）
+  const { findMatches, regexError } = useMemo(() => {
+    if (!findOpen || !findQuery || !currentDoc) {
+      return {
+        findMatches: EMPTY_FIND_MATCHES,
+        regexError: null as string | null,
+      };
+    }
+    const content = currentDoc.content;
+    const flags = caseSensitive ? 'g' : 'gi';
+    let patternSource = useRegex
+      ? findQuery
+      : findQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+    if (wholeWord) {
+      patternSource = `(?:^|(?<=[^\\w\\u4e00-\\u9fa5]))(?:${patternSource})(?=$|[^\\w\\u4e00-\\u9fa5])`;
+    }
+
+    try {
+      const rx = new RegExp(patternSource, flags);
+      const results: FindMatchItem[] = [];
+      let m: RegExpExecArray | null;
+      let lineAccIdx = 0;
+      let currentLineNum = 1;
+
+      while ((m = rx.exec(content)) !== null) {
+        if (m[0].length === 0) {
+          rx.lastIndex += 1;
+          continue;
+        }
+        while (lineAccIdx < m.index) {
+          const nextNl = content.indexOf('\n', lineAccIdx);
+          if (nextNl !== -1 && nextNl < m.index) {
+            currentLineNum += 1;
+            lineAccIdx = nextNl + 1;
+          } else {
+            lineAccIdx = m.index;
+          }
+        }
+        results.push({
+          index: m.index,
+          length: m[0].length,
+          line: currentLineNum,
+        });
+        if (results.length >= 2500) break;
+      }
+      return { findMatches: results, regexError: null };
+    } catch (err: unknown) {
+      return {
+        findMatches: EMPTY_FIND_MATCHES,
+        regexError: getErrorMessage(err, '无效正则表达式'),
+      };
+    }
+  }, [findOpen, findQuery, currentDoc, caseSensitive, wholeWord, useRegex]);
+
+  const activeMatchOrdinal = useMemo(() => {
+    if (!findMatches.length) return -1;
+    const exactIdx = findMatches.findIndex((m) => m.index === selectionRange.start);
+    if (exactIdx !== -1) return exactIdx;
+    const nextIdx = findMatches.findIndex((m) => m.index >= selectionRange.start);
+    return nextIdx !== -1 ? nextIdx : 0;
+  }, [findMatches, selectionRange.start]);
+
+  const toggleHeadingCollapse = useCallback(
+    (headingLineIdx: number) => {
+      if (!currentDoc?.path) return;
+      const docPath = currentDoc.path;
+      const sec = docBlockMeta.headingSections.get(headingLineIdx);
+      const isCurrentlyCollapsed = currentCollapsedHeadingSet.has(headingLineIdx);
+      if (
+        !isCurrentlyCollapsed &&
+        sec &&
+        cursorLine - 1 > sec.lineIdx &&
+        cursorLine - 1 <= sec.endLineIdx
+      ) {
+        const headingLineText = docLineIndex.lines[headingLineIdx] || '';
+        const headingEndOffset =
+          (docLineIndex.lineStartOffsets[headingLineIdx] ?? 0) + headingLineText.length;
+        const ta = textareaRef.current;
+        if (ta && !readableMdMode) {
+          ta.setSelectionRange(headingEndOffset, headingEndOffset);
+        }
+        setCursorLine(headingLineIdx + 1);
+        setCursorCol(headingLineText.length + 1);
+        setSelectionRange({
+          start: headingEndOffset,
+          end: headingEndOffset,
+          startLine: headingLineIdx + 1,
+          endLine: headingLineIdx + 1,
+          text: '',
+        });
+      }
+      setCollapsedHeadingsByDoc((prev) => {
+        const list = prev[docPath] || [];
+        const exists = list.includes(headingLineIdx);
+        const nextList = exists
+          ? list.filter((x) => x !== headingLineIdx)
+          : [...list, headingLineIdx];
+        return { ...prev, [docPath]: nextList };
+      });
+    },
+    [
+      currentDoc?.path,
+      docBlockMeta.headingSections,
+      currentCollapsedHeadingSet,
+      cursorLine,
+      docLineIndex,
+      textareaRef,
+      readableMdMode,
+      setCursorLine,
+      setCursorCol,
+      setSelectionRange,
+      setCollapsedHeadingsByDoc,
+    ]
+  );
+
+  const expandHeadingContainingLine = useCallback(
+    (lineIdx: number): boolean => {
+      if (!currentDoc?.path || currentCollapsedHeadingSet.size === 0) return false;
+      const toExpand = getExpandedHeadingsForLine(
+        docBlockMeta.headingSections,
+        currentCollapsedHeadingSet,
+        lineIdx
+      );
+      if (toExpand.length === 0) return false;
+      const expandSet = new Set(toExpand);
+      const docPath = currentDoc.path;
+      setCollapsedHeadingsByDoc((prev) => ({
+        ...prev,
+        [docPath]: (prev[docPath] || []).filter((x) => !expandSet.has(x)),
+      }));
+      return true;
+    },
+    [
+      currentDoc?.path,
+      currentCollapsedHeadingSet,
+      docBlockMeta.headingSections,
+      setCollapsedHeadingsByDoc,
+    ]
+  );
+
+  // 文档增删改行时自动重映射已折叠标题的行号索引
+  const prevFoldLinesRef = useRef<{ path: string; lines: string[] } | null>(null);
+  useEffect(() => {
+    const docPath = currentDoc?.path;
+    const nextLines = docLineIndex.lines;
+    if (!docPath) {
+      prevFoldLinesRef.current = null;
+      return;
+    }
+    const prevRecord = prevFoldLinesRef.current;
+    prevFoldLinesRef.current = { path: docPath, lines: nextLines };
+
+    if (!prevRecord || prevRecord.path !== docPath || prevRecord.lines === nextLines) {
+      return;
+    }
+
+    setCollapsedHeadingsByDoc((prev) => {
+      const existing = prev[docPath];
+      if (!existing || existing.length === 0) return prev;
+      const remapped = remapCollapsedHeadingLines(
+        prevRecord.lines,
+        nextLines,
+        existing,
+        docBlockMeta.headingSections
+      );
+      if (
+        remapped.length === existing.length &&
+        remapped.every((v, idx) => v === existing[idx])
+      ) {
+        return prev;
+      }
+      return { ...prev, [docPath]: remapped };
+    });
+  }, [currentDoc?.path, docLineIndex.lines, docBlockMeta.headingSections, setCollapsedHeadingsByDoc]);
+
+  const jumpToMatch = (direction: 'next' | 'prev') => {
+    if (!findMatches.length || !textareaRef.current) return;
+    const ta = textareaRef.current;
+    const currentPos = ta.selectionStart;
+    let targetMatch = findMatches[0];
+    if (direction === 'next') {
+      const next = findMatches.find((m) => m.index > currentPos);
+      targetMatch = next !== undefined ? next : findMatches[0];
+    } else {
+      const prev = [...findMatches].reverse().find((m) => m.index < currentPos);
+      targetMatch = prev !== undefined ? prev : findMatches[findMatches.length - 1];
+    }
+    expandHeadingContainingLine(Math.max(0, targetMatch.line - 1));
+    ta.focus({ preventScroll: true });
+    ta.setSelectionRange(targetMatch.index, targetMatch.index + targetMatch.length);
+    updateCursorAndSelectionMetrics(ta, true);
+  };
+
+  const unescapeReplaceString = (raw: string) => {
+    return raw.replace(/\\n/g, '\n').replace(/\\t/g, '\t');
+  };
+
+  const handleReplaceSingle = () => {
+    if (!currentDoc || !findQuery || !textareaRef.current || !findMatches.length) return;
+    const ta = textareaRef.current;
+    const replacement = unescapeReplaceString(replaceQuery);
+    const activeMatch =
+      findMatches.find(
+        (m) => m.index === ta.selectionStart && m.index + m.length === ta.selectionEnd
+      ) || findMatches[Math.max(0, activeMatchOrdinal)];
+
+    if (!activeMatch) return;
+    const start = activeMatch.index;
+    const end = activeMatch.index + activeMatch.length;
+    const nextContent =
+      currentDoc.content.slice(0, start) +
+      replacement +
+      currentDoc.content.slice(end);
+    applyEditorEdit(nextContent, start, start + replacement.length);
+  };
+
+  const handleReplaceAll = () => {
+    if (!currentDoc || !findQuery || !findMatches.length || regexError) return;
+    const replacement = unescapeReplaceString(replaceQuery);
+    const flags = caseSensitive ? 'g' : 'gi';
+    let patternSource = useRegex
+      ? findQuery
+      : findQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (wholeWord) {
+      patternSource = `(?:^|(?<=[^\\w\\u4e00-\\u9fa5]))(?:${patternSource})(?=$|[^\\w\\u4e00-\\u9fa5])`;
+    }
+    try {
+      const rx = new RegExp(patternSource, flags);
+      const count = findMatches.length;
+      const nextContent = currentDoc.content.replace(rx, replacement);
+      applyEditorEdit(nextContent, 0, 0);
+      showToast(`已全部替换 ${count} 处`);
+    } catch (err) {
+      console.warn('[useHubAndDocumentAnalysis] 正则全文替换失败:', err);
+      showToast('正则替换失败');
+    }
+  };
+
+  const handleDeleteMatchedLines = () => {
+    if (!currentDoc || !findMatches.length) return;
+    const matchedLineSet = new Set(findMatches.map((m) => m.line));
+    const lines = currentDoc.content.split('\n');
+    const keptLines = lines.filter((_, idx) => !matchedLineSet.has(idx + 1));
+    const removedCount = lines.length - keptLines.length;
+    const nextContent = keptLines.join('\n');
+    applyEditorEdit(nextContent, 0, 0);
+    showToast(`已删除 ${removedCount} 行包含匹配项的段落`);
+  };
+
+  // 切换阅读模式（M 模式）时保持视口行范围同步
+  // （文档路径切换由 DualLayerEditorView 的 useLayoutEffect 在新容器挂载并恢复 scrollTop 后处理）
+  useEffect(() => {
+    const rafId = requestAnimationFrame(() => {
+      syncViewportLineRange();
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [readableMdMode, syncViewportLineRange]);
+
+  // 仅当 cursorLine 实际移入折叠隐藏行时自动展开对应标题，并触发单次几何重测
+  const expandHeadingContainingLineRef = useRef(expandHeadingContainingLine);
+  expandHeadingContainingLineRef.current = expandHeadingContainingLine;
+  const prevCursorLineForFoldRef = useRef(cursorLine);
+  useEffect(() => {
+    const prevLine = prevCursorLineForFoldRef.current;
+    prevCursorLineForFoldRef.current = cursorLine;
+    if (cursorLine > 0 && cursorLine !== prevLine) {
+      const didExpand = expandHeadingContainingLineRef.current(cursorLine - 1);
+      if (didExpand) {
+        const rafId = requestAnimationFrame(() => {
+          if (textareaRef.current) {
+            updateCursorAndSelectionMetrics(textareaRef.current, false, true);
+          }
+          scheduleSingleMeasureRef.current();
+        });
+        return () => cancelAnimationFrame(rafId);
+      }
+    }
+  }, [cursorLine, textareaRef, updateCursorAndSelectionMetrics, scheduleSingleMeasureRef]);
+
+  const handleLineJump = (lineNumber: number) => {
+    if (!currentDoc) return;
+    handleLineJumpInner(lineNumber);
+  };
+
+  const handleLineJumpInner = (lineNumber: number) => {
+    if (!currentDoc) return;
+    const lines = docLineIndex.lines;
+    const targetIdx = Math.max(0, Math.min(lines.length - 1, lineNumber - 1));
+    const didExpandAncestor = expandHeadingContainingLine(targetIdx);
+    const startOffset = docLineIndex.lineStartOffsets[targetIdx] ?? 0;
+    const endOffset = startOffset + (lines[targetIdx]?.length || 0);
+
+    // 1. 立即将虚拟视口窗口定位到目标标题附近
+    if (lines.length > 260) {
+      setViewportLineRange({
+        start: Math.max(0, targetIdx - 55),
+        end: Math.min(lines.length - 1, targetIdx + 85),
+      });
+    }
+
+    const performScrollAndFocus = () => {
+      // 2. 基于预计算高度表以 O(1) 计算精确垂直偏移
+      const targetTop = Math.max(
+        0,
+        (docLayoutHeightsRef.current.lineTopOffsets[targetIdx] ??
+          targetIdx * exactLineHeightPx) -
+          2 * exactLineHeightPx
+      );
+
+      const scrollEl = readableMdMode
+        ? readableScrollRef.current
+        : editorScrollRef.current;
+
+      if (scrollEl) {
+        const dist = Math.abs(scrollEl.scrollTop - targetTop);
+        if (dist > 1400) {
+          // 远距离跳转：先瞬移至目标 110px 范围内，避免浏览器平滑滚动穿越海量虚拟窗口
+          const approachOffset = targetTop > scrollEl.scrollTop ? -110 : 110;
+          scrollEl.scrollTop = Math.max(0, targetTop + approachOffset);
+          requestAnimationFrame(() => {
+            scrollEl.scrollTo({ top: targetTop, behavior: 'smooth' });
+          });
+        } else {
+          scrollEl.scrollTo({ top: targetTop, behavior: 'smooth' });
+        }
+      }
+
+      // 3. 将折叠光标置于目标行尾（不选中文本，避免弹出选区浮动工具栏）
+      setSelectionPopupPos(null);
+      const ta = textareaRef.current;
+      if (ta && !readableMdMode) {
+        ta.focus({ preventScroll: true });
+        ta.setSelectionRange(endOffset, endOffset);
+        requestAnimationFrame(() => {
+          if (textareaRef.current) {
+            updateCursorAndSelectionMetrics(textareaRef.current, false, false);
+          }
+        });
+      } else {
+        setCursorLine(targetIdx + 1);
+        setCursorCol((lines[targetIdx]?.length || 0) + 1);
+        setSelectionRange({
+          start: endOffset,
+          end: endOffset,
+          startLine: targetIdx + 1,
+          endLine: targetIdx + 1,
+          text: '',
+        });
+      }
+    };
+
+    if (didExpandAncestor) {
+      // 等待 React 提交展开后的布局高度，再测量 targetTop 并执行滚动
+      requestAnimationFrame(() => {
+        requestAnimationFrame(performScrollAndFocus);
+      });
+    } else {
+      performScrollAndFocus();
+    }
+  };
+
+  // 在阅读模式（M 模式）中直接切换任务列表复选框
+  const handleToggleDocTaskLine = useCallback(
+    (lineIdx: number) => {
+      if (!currentDoc) return;
+      const lines = docLineIndex.lines.slice();
+      const targetLine = lines[lineIdx];
+      if (!targetLine) return;
+      if (/^(\s*[-*+]\s+)\[ \]/.test(targetLine)) {
+        lines[lineIdx] = targetLine.replace(/^(\s*[-*+]\s+)\[ \]/, '$1[x]');
+      } else if (/^(\s*[-*+]\s+)\[[xX]\]/.test(targetLine)) {
+        lines[lineIdx] = targetLine.replace(/^(\s*[-*+]\s+)\[[xX]\]/, '$1[ ]');
+      }
+      const nextContent = lines.join('\n');
+      applyEditorEdit(nextContent, undefined, undefined, false);
+      saveFileToDisk(currentDoc.path, nextContent, false);
+      if (expKeySound) {
+        playKeySound('Space', keySoundProfile, keySoundVolume);
+      }
+    },
+    [
+      currentDoc,
+      docLineIndex.lines,
+      applyEditorEdit,
+      saveFileToDisk,
+      expKeySound,
+      keySoundProfile,
+      keySoundVolume,
+    ]
+  );
+
+  // 目标文档与视口就绪后执行挂起的跨文档定位跳转（例如来自命令面板全文搜索）
+  useEffect(() => {
+    if (!pendingLocationJump) return;
+    if (commandPaletteOpen || settingsMaximized || docLoadingInfo?.active || readableMdMode) return;
+    if (!currentDoc || currentDoc.path !== pendingLocationJump.path) return;
+
+    const target = pendingLocationJump;
+    const contentLen = currentDoc.content.length;
+    const start = Math.max(0, Math.min(contentLen, target.offset));
+    const end = Math.max(start, Math.min(contentLen, start + Math.max(0, target.length)));
+    const lines = docLineIndex.lines;
+    const targetIdx = Math.max(0, Math.min(Math.max(0, lines.length - 1), target.line - 1));
+
+    if (lines.length > 260) {
+      setViewportLineRange({
+        start: Math.max(0, targetIdx - 55),
+        end: Math.min(lines.length - 1, targetIdx + 85),
+      });
+    }
+
+    let cancelled = false;
+    let raf1 = 0;
+    let raf2 = 0;
+
+    raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        if (cancelled) return;
+        const ta = textareaRef.current;
+        if (ta) {
+          ta.focus({ preventScroll: true });
+          ta.setSelectionRange(start, end);
+          updateCursorAndSelectionMetrics(ta, true);
+          // 同步将滚动容器定位到目标行附近居中区域
+          const scrollEl = editorScrollRef.current;
+          if (scrollEl) {
+            const lineTop =
+              docLayoutHeightsRef.current.lineTopOffsets[targetIdx] ??
+              targetIdx * exactLineHeightPx;
+            const desiredTop = Math.max(0, lineTop - scrollEl.clientHeight * 0.35);
+            scrollEl.scrollTo({ top: desiredTop, behavior: 'smooth' });
+          }
+        }
+        setPendingLocationJump(null);
+      });
+    });
+
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf1);
+      cancelAnimationFrame(raf2);
+    };
+  }, [
+    pendingLocationJump,
+    commandPaletteOpen,
+    settingsMaximized,
+    docLoadingInfo?.active,
+    readableMdMode,
+    currentDoc,
+    docLineIndex.lines,
+    exactLineHeightPx,
+    textareaRef,
+    editorScrollRef,
+    docLayoutHeightsRef,
+    setViewportLineRange,
+    updateCursorAndSelectionMetrics,
+    setPendingLocationJump,
+  ]);
+
+  return {
+    copyToClipboard,
+    findMatches,
+    regexError,
+    activeMatchOrdinal,
+    jumpToMatch,
+    unescapeReplaceString,
+    handleReplaceSingle,
+    handleReplaceAll,
+    handleDeleteMatchedLines,
+    handleLineJump,
+    handleLineJumpInner,
+    handleToggleDocTaskLine,
+    toggleHeadingCollapse,
+    expandHeadingContainingLine,
+  };
+}
+
+export type FindReplaceAndNavigationState = ReturnType<typeof useFindReplaceAndNavigation>;

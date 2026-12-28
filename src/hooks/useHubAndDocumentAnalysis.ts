@@ -1,35 +1,5 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useEffect, useRef } from 'react';
 
-import type { OutlineItem, FocusGranularity } from '../types/editor';
-import { getFontClass } from '../theme';
-import { playKeySound } from '../utils/soundEngineLoader';
-import {
-  isMarkdownTableLine,
-  getActiveTableInfo,
-} from '../utils/textHelpers';
-import { renderSemanticHighlightedDocument } from '../utils/markdownRenderer';
-import { analyzeWordCountAndTags } from '../utils/richBlockHelpers';
-import {
-  getExpandedHeadingsForLine,
-  remapCollapsedHeadingLines,
-} from '../utils/headingFoldHelpers';
-import {
-  DEFAULT_CLEAN_CACHE_MAX_LENGTH,
-  listCachedDocsAsync,
-  writeDocCache,
-} from '../utils/docCache';
-import {
-  collectTreeFileMtimes,
-  planIncrementalBacklinksHydration,
-  stabilizeOtherOpenDocsMap,
-} from '../utils/workspacePerfHelpers';
-import {
-  computeBacklinksForDoc,
-  extractWikilinksFromContent,
-  type BacklinkItem,
-  type WikilinkOccurrence,
-} from '../utils/wikilinkHelpers';
-import { getErrorMessage } from '../utils/errorHelpers';
 import { shouldPreserveSelectionOverlay } from '../utils/caretMotionHelpers';
 import { caretVisualStore } from '../stores/caretVisualStore';
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
@@ -37,27 +7,14 @@ import type { WorkspaceSyncState } from './useWorkspaceSync';
 import type { DualLayerMetricsState } from './useDualLayerMetrics';
 import type { EditorCommandsState } from './useEditorCommands';
 import type { DualLayerInteractionsState } from './useDualLayerInteractions';
+import { useFindReplaceAndNavigation } from './useFindReplaceAndNavigation';
+import {
+  stabilizeHeadingsReference,
+  useDocumentMetricsAndBacklinks,
+} from './useDocumentMetricsAndBacklinks';
+import { useLiveSemanticHighlight } from './useLiveSemanticHighlight';
 
-const EMPTY_FIND_MATCHES: { index: number; length: number; line: number }[] = [];
-
-/**
- * Shallow-compares outline headings by length, line, level, and text.
- * Reuses the previous array reference when unchanged to prevent redundant OutlineRailView re-renders.
- */
-export function stabilizeHeadingsReference(
-  prev: OutlineItem[],
-  next: OutlineItem[]
-): OutlineItem[] {
-  if (prev.length !== next.length) return next;
-  for (let i = 0; i < next.length; i++) {
-    const a = prev[i];
-    const b = next[i];
-    if (a.line !== b.line || a.level !== b.level || a.text !== b.text) {
-      return next;
-    }
-  }
-  return prev;
-}
+export { stabilizeHeadingsReference };
 
 export interface HubAndDocumentAnalysisDeps {
   editorState: EditorStateAndPrefs;
@@ -67,6 +24,11 @@ export interface HubAndDocumentAnalysisDeps {
   interactions: DualLayerInteractionsState;
 }
 
+/**
+ * 文档分析与光标几何观察统一门面钩子：
+ * - 将查找替换/标题折叠/导航、文档统计/全库双链索引、实时语义高亮/活动表格检测分别委托给独立子钩子；
+ * - 原地保留底层光标选区几何测量、持久布局观察器与事件驱动覆层同步逻辑，保持外部调用契约与动效守卫完全等价。
+ */
 export function useHubAndDocumentAnalysis({
   editorState,
   workspaceSync,
@@ -79,52 +41,19 @@ export function useHubAndDocumentAnalysis({
     contextMenu,
     liveMarkdown,
     readableMdMode,
-    copiedCodeBlockStartLine,
     fontSize,
-    fontStyle,
     showLineNumbers,
     zenWidth,
-    outlinePinned,
-    outlineHovered,
-    darkMode,
-    tableVisualStyle,
-    codeBlockStyle,
     codeBlockIndent,
-    quoteBlockStyle,
-    expFocusDimming,
-    expSentenceFocus,
-    sentenceFocusGranularity,
-    expKeySound,
-    keySoundProfile,
-    keySoundVolume,
-    expWordHighlight,
-    expTableAlign,
-    expPushAnim,
-    lastPushActionRef,
-    findOpen,
     cursorLine,
-    setCursorLine,
     cursorCol,
-    setCursorCol,
     selectionRange,
-    setSelectionRange,
-    setSelectionPopupPos,
     setVisualSelectionRects,
     setTableToolbarAnchor,
     pendingTypingCaretSyncRef,
-    findQuery,
-    replaceQuery,
-    caseSensitive,
-    wholeWord,
-    useRegex,
-    setCopiedId,
     viewportLineRange,
-    setViewportLineRange,
     textareaRef,
     highlightPreRef,
-    editorScrollRef,
-    readableScrollRef,
-    isMouseSelectingRef,
     isComposingRef,
     imeAnchorRectRef,
     lineHeight,
@@ -134,908 +63,20 @@ export function useHubAndDocumentAnalysis({
     exactCodeLineHeightPx,
     currentDoc,
     docLineIndex,
-    docBlockMeta,
-    docLayoutHeights,
-    docLayoutHeightsRef,
     currentCollapsedHeadingSet,
-    headingCollapseHintMode,
-    setCollapsedHeadingsByDoc,
-    updateReadingProgress,
     getLineDomElement,
-    activePalette,
-    tree,
-    tabs,
-    activeWorkspace,
-    regularFilesList,
-    workspaceProviderRef,
-    pendingLocationJump,
-    setPendingLocationJump,
     settingsMaximized,
-    docLoadingInfo,
-    commandPaletteOpen,
   } = editorState;
 
-  const { showToast, saveFileToDisk, subscribeDocCorpusUpdates } = workspaceSync;
-  const { measureSingleLineCaretRect, updateCursorAndSelectionMetrics } = metrics;
-  const { applyEditorEdit } = editorCommands;
-  const { syncViewportLineRange } = interactions;
-
-  const copyToClipboard = async (
-    text: string,
-    id: string,
-    msg = '已复制到剪贴板'
-  ) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedId(id);
-      showToast(msg);
-      window.setTimeout(() => {
-        setCopiedId((prev) => (prev === id ? null : prev));
-      }, 1800);
-    } catch (err) {
-      console.warn('[useHubAndDocumentAnalysis] 复制到剪贴板失败:', err);
-      showToast('复制失败');
-    }
-  };
-
-  // Enhanced Find & Replace Engine (Supports Case Sensitive, Whole Word, Regex, Line Numbers, and Batch Delete Lines)
-  const { findMatches, regexError } = useMemo(() => {
-    if (!findOpen || !findQuery || !currentDoc) {
-      return {
-        findMatches: EMPTY_FIND_MATCHES,
-        regexError: null as string | null,
-      };
-    }
-    const content = currentDoc.content;
-    const flags = caseSensitive ? 'g' : 'gi';
-    let patternSource = useRegex
-      ? findQuery
-      : findQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-    if (wholeWord) {
-      patternSource = `(?:^|(?<=[^\\w\\u4e00-\\u9fa5]))(?:${patternSource})(?=$|[^\\w\\u4e00-\\u9fa5])`;
-    }
-
-    try {
-      const rx = new RegExp(patternSource, flags);
-      const results: { index: number; length: number; line: number }[] = [];
-      let m: RegExpExecArray | null;
-      let lineAccIdx = 0;
-      let currentLineNum = 1;
-
-      while ((m = rx.exec(content)) !== null) {
-        if (m[0].length === 0) {
-          rx.lastIndex += 1;
-          continue;
-        }
-        while (lineAccIdx < m.index) {
-          const nextNl = content.indexOf('\n', lineAccIdx);
-          if (nextNl !== -1 && nextNl < m.index) {
-            currentLineNum += 1;
-            lineAccIdx = nextNl + 1;
-          } else {
-            lineAccIdx = m.index;
-          }
-        }
-        results.push({
-          index: m.index,
-          length: m[0].length,
-          line: currentLineNum,
-        });
-        if (results.length >= 2500) break;
-      }
-      return { findMatches: results, regexError: null };
-    } catch (err: unknown) {
-      return {
-        findMatches: EMPTY_FIND_MATCHES,
-        regexError: getErrorMessage(err, '无效正则表达式'),
-      };
-    }
-  }, [findOpen, findQuery, currentDoc, caseSensitive, wholeWord, useRegex]);
-
-  const activeMatchOrdinal = useMemo(() => {
-    if (!findMatches.length) return -1;
-    const exactIdx = findMatches.findIndex((m) => m.index === selectionRange.start);
-    if (exactIdx !== -1) return exactIdx;
-    const nextIdx = findMatches.findIndex((m) => m.index >= selectionRange.start);
-    return nextIdx !== -1 ? nextIdx : 0;
-  }, [findMatches, selectionRange.start]);
-
-  const toggleHeadingCollapse = useCallback(
-    (headingLineIdx: number) => {
-      if (!currentDoc?.path) return;
-      const docPath = currentDoc.path;
-      const sec = docBlockMeta.headingSections.get(headingLineIdx);
-      const isCurrentlyCollapsed = currentCollapsedHeadingSet.has(headingLineIdx);
-      if (
-        !isCurrentlyCollapsed &&
-        sec &&
-        cursorLine - 1 > sec.lineIdx &&
-        cursorLine - 1 <= sec.endLineIdx
-      ) {
-        const headingLineText = docLineIndex.lines[headingLineIdx] || '';
-        const headingEndOffset =
-          (docLineIndex.lineStartOffsets[headingLineIdx] ?? 0) + headingLineText.length;
-        const ta = textareaRef.current;
-        if (ta && !readableMdMode) {
-          ta.setSelectionRange(headingEndOffset, headingEndOffset);
-        }
-        setCursorLine(headingLineIdx + 1);
-        setCursorCol(headingLineText.length + 1);
-        setSelectionRange({
-          start: headingEndOffset,
-          end: headingEndOffset,
-          startLine: headingLineIdx + 1,
-          endLine: headingLineIdx + 1,
-          text: '',
-        });
-      }
-      setCollapsedHeadingsByDoc((prev) => {
-        const list = prev[docPath] || [];
-        const exists = list.includes(headingLineIdx);
-        const nextList = exists
-          ? list.filter((x) => x !== headingLineIdx)
-          : [...list, headingLineIdx];
-        return { ...prev, [docPath]: nextList };
-      });
-    },
-    [
-      currentDoc?.path,
-      docBlockMeta.headingSections,
-      currentCollapsedHeadingSet,
-      cursorLine,
-      docLineIndex,
-      textareaRef,
-      readableMdMode,
-      setCursorLine,
-      setCursorCol,
-      setSelectionRange,
-      setCollapsedHeadingsByDoc,
-    ]
-  );
-
-  const expandHeadingContainingLine = useCallback(
-    (lineIdx: number): boolean => {
-      if (!currentDoc?.path || currentCollapsedHeadingSet.size === 0) return false;
-      const toExpand = getExpandedHeadingsForLine(
-        docBlockMeta.headingSections,
-        currentCollapsedHeadingSet,
-        lineIdx
-      );
-      if (toExpand.length === 0) return false;
-      const expandSet = new Set(toExpand);
-      const docPath = currentDoc.path;
-      setCollapsedHeadingsByDoc((prev) => ({
-        ...prev,
-        [docPath]: (prev[docPath] || []).filter((x) => !expandSet.has(x)),
-      }));
-      return true;
-    },
-    [
-      currentDoc?.path,
-      currentCollapsedHeadingSet,
-      docBlockMeta.headingSections,
-      setCollapsedHeadingsByDoc,
-    ]
-  );
-
-  // Automatically remap collapsed heading line indices when lines are inserted/deleted/edited in the active document
-  const prevFoldLinesRef = useRef<{ path: string; lines: string[] } | null>(null);
-  useEffect(() => {
-    const docPath = currentDoc?.path;
-    const nextLines = docLineIndex.lines;
-    if (!docPath) {
-      prevFoldLinesRef.current = null;
-      return;
-    }
-    const prevRecord = prevFoldLinesRef.current;
-    prevFoldLinesRef.current = { path: docPath, lines: nextLines };
-
-    if (!prevRecord || prevRecord.path !== docPath || prevRecord.lines === nextLines) {
-      return;
-    }
-
-    setCollapsedHeadingsByDoc((prev) => {
-      const existing = prev[docPath];
-      if (!existing || existing.length === 0) return prev;
-      const remapped = remapCollapsedHeadingLines(
-        prevRecord.lines,
-        nextLines,
-        existing,
-        docBlockMeta.headingSections
-      );
-      if (
-        remapped.length === existing.length &&
-        remapped.every((v, idx) => v === existing[idx])
-      ) {
-        return prev;
-      }
-      return { ...prev, [docPath]: remapped };
-    });
-  }, [currentDoc?.path, docLineIndex.lines, docBlockMeta.headingSections, setCollapsedHeadingsByDoc]);
-
-  const jumpToMatch = (direction: 'next' | 'prev') => {
-    if (!findMatches.length || !textareaRef.current) return;
-    const ta = textareaRef.current;
-    const currentPos = ta.selectionStart;
-    let targetMatch = findMatches[0];
-    if (direction === 'next') {
-      const next = findMatches.find((m) => m.index > currentPos);
-      targetMatch = next !== undefined ? next : findMatches[0];
-    } else {
-      const prev = [...findMatches].reverse().find((m) => m.index < currentPos);
-      targetMatch = prev !== undefined ? prev : findMatches[findMatches.length - 1];
-    }
-    expandHeadingContainingLine(Math.max(0, targetMatch.line - 1));
-    ta.focus({ preventScroll: true });
-    ta.setSelectionRange(targetMatch.index, targetMatch.index + targetMatch.length);
-    updateCursorAndSelectionMetrics(ta, true);
-  };
-
-  const unescapeReplaceString = (raw: string) => {
-    return raw.replace(/\\n/g, '\n').replace(/\\t/g, '\t');
-  };
-
-  const handleReplaceSingle = () => {
-    if (!currentDoc || !findQuery || !textareaRef.current || !findMatches.length) return;
-    const ta = textareaRef.current;
-    const replacement = unescapeReplaceString(replaceQuery);
-    const activeMatch =
-      findMatches.find(
-        (m) => m.index === ta.selectionStart && m.index + m.length === ta.selectionEnd
-      ) || findMatches[Math.max(0, activeMatchOrdinal)];
-
-    if (!activeMatch) return;
-    const start = activeMatch.index;
-    const end = activeMatch.index + activeMatch.length;
-    const nextContent =
-      currentDoc.content.slice(0, start) +
-      replacement +
-      currentDoc.content.slice(end);
-    applyEditorEdit(nextContent, start, start + replacement.length);
-  };
-
-  const handleReplaceAll = () => {
-    if (!currentDoc || !findQuery || !findMatches.length || regexError) return;
-    const replacement = unescapeReplaceString(replaceQuery);
-    const flags = caseSensitive ? 'g' : 'gi';
-    let patternSource = useRegex
-      ? findQuery
-      : findQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    if (wholeWord) {
-      patternSource = `(?:^|(?<=[^\\w\\u4e00-\\u9fa5]))(?:${patternSource})(?=$|[^\\w\\u4e00-\\u9fa5])`;
-    }
-    try {
-      const rx = new RegExp(patternSource, flags);
-      const count = findMatches.length;
-      const nextContent = currentDoc.content.replace(rx, replacement);
-      applyEditorEdit(nextContent, 0, 0);
-      showToast(`已全部替换 ${count} 处`);
-    } catch (err) {
-      console.warn('[useHubAndDocumentAnalysis] 正则全文替换失败:', err);
-      showToast('正则替换失败');
-    }
-  };
-
-  const handleDeleteMatchedLines = () => {
-    if (!currentDoc || !findMatches.length) return;
-    const matchedLineSet = new Set(findMatches.map((m) => m.line));
-    const lines = currentDoc.content.split('\n');
-    const keptLines = lines.filter((_, idx) => !matchedLineSet.has(idx + 1));
-    const removedCount = lines.length - keptLines.length;
-    const nextContent = keptLines.join('\n');
-    applyEditorEdit(nextContent, 0, 0);
-    showToast(`已删除 ${removedCount} 行包含匹配项的段落`);
-  };
-
-  // Keep viewport line range synchronized when toggling M mode
-  // (Document path switches are handled inside DualLayerEditorView's useLayoutEffect once the new container mounts and restores scrollTop)
-  useEffect(() => {
-    const rafId = requestAnimationFrame(() => {
-      syncViewportLineRange();
-    });
-    return () => cancelAnimationFrame(rafId);
-  }, [readableMdMode, syncViewportLineRange]);
-
-  // Debounce heavy full-document analysis (outline, non-space, word count, tags):
-  // - 120ms light debounce for <= 12,000 chars, 320ms for > 12,000 chars
-  // - Immediate synchronous refresh on document switch (`currentDoc?.path` changes)
-  const currentDocPath = currentDoc?.path || '';
-  const rawAnalysisContent = currentDoc?.content || '';
-  const [debouncedAnalysisState, setDebouncedAnalysisState] = useState<{
-    path: string;
-    content: string;
-  }>({
-    path: currentDocPath,
-    content: rawAnalysisContent,
-  });
-  useEffect(() => {
-    if (debouncedAnalysisState.path !== currentDocPath) {
-      setDebouncedAnalysisState({ path: currentDocPath, content: rawAnalysisContent });
-      return;
-    }
-    if (debouncedAnalysisState.content === rawAnalysisContent) {
-      return;
-    }
-    const debounceMs = rawAnalysisContent.length <= 12000 ? 120 : 320;
-    const timer = window.setTimeout(() => {
-      setDebouncedAnalysisState({ path: currentDocPath, content: rawAnalysisContent });
-    }, debounceMs);
-    return () => window.clearTimeout(timer);
-  }, [
-    currentDocPath,
-    rawAnalysisContent,
-    debouncedAnalysisState.path,
-    debouncedAnalysisState.content,
-  ]);
-
-  const effectiveAnalysisContent =
-    debouncedAnalysisState.path !== currentDocPath
-      ? rawAnalysisContent
-      : debouncedAnalysisState.content;
-
-  // Keep latest docLineIndex.lines in a ref so deferredHeavyMetrics reuses it without re-running on every keystroke
-  const latestDocLinesRef = useRef<{ content: string; lines: string[] }>({
-    content: rawAnalysisContent,
-    lines: docLineIndex.lines,
-  });
-  latestDocLinesRef.current = {
-    content: rawAnalysisContent,
-    lines: docLineIndex.lines,
-  };
-
-  const prevHeadingsRef = useRef<OutlineItem[]>([]);
-
-  const deferredHeavyMetrics = useMemo(() => {
-    const content = effectiveAnalysisContent;
-    const latest = latestDocLinesRef.current;
-    const lines =
-      content === latest.content ? latest.lines : content ? content.split('\n') : [''];
-    const headings: OutlineItem[] = [];
-
-    for (let i = 0; i < lines.length; i++) {
-      const lineText = lines[i];
-      if (!lineText || lineText.length > 120) continue;
-      const trimmed = lineText.trim();
-      if (!trimmed) continue;
-
-      if (trimmed.charCodeAt(0) === 35 /* '#' */) {
-        const mdMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
-        if (mdMatch) {
-          headings.push({
-            line: i + 1,
-            level: Math.min(3, mdMatch[1].length),
-            text: mdMatch[2].trim(),
-          });
-          continue;
-        }
-      }
-
-      if (trimmed.length <= 38) {
-        if (/^第[一二三四五六七八九十百千万0-9]+[章节篇部回]\s*.*/.test(trimmed)) {
-          headings.push({ line: i + 1, level: 1, text: trimmed });
-        } else if (/^[一二三四五六七八九十]+、.+/.test(trimmed)) {
-          headings.push({ line: i + 1, level: 2, text: trimmed });
-        } else if (/^[（(][一二三四五六七八九十]+[)）].+/.test(trimmed)) {
-          headings.push({ line: i + 1, level: 3, text: trimmed });
-        }
-      }
-    }
-
-    const enhanced = analyzeWordCountAndTags(lines);
-    const stableHeadings = stabilizeHeadingsReference(prevHeadingsRef.current, headings);
-    prevHeadingsRef.current = stableHeadings;
-
-    return {
-      nonSpaceChars: enhanced.nonSpaceChars,
-      headings: stableHeadings,
-      wordCount: enhanced.wordCount,
-      cjkChars: enhanced.cjkChars,
-      enWords: enhanced.enWords,
-      readingTimeMinutes: enhanced.readingTimeMinutes,
-      tagMap: enhanced.tagMap,
-      tagList: enhanced.tagList,
-    };
-  }, [effectiveAnalysisContent]);
-
-  // Document metrics & Smart Outline Parser (O(1) instant line/char count + debounced outline/non-space/word/tag analysis)
-  const docMetrics = useMemo(() => {
-    const content = currentDoc?.content || '';
-    const lines = docLineIndex.lines;
-    return {
-      lines,
-      lineCount: lines.length,
-      chars: content.length,
-      nonSpaceChars: deferredHeavyMetrics.nonSpaceChars,
-      headings: deferredHeavyMetrics.headings,
-      wordCount: deferredHeavyMetrics.wordCount,
-      cjkChars: deferredHeavyMetrics.cjkChars,
-      enWords: deferredHeavyMetrics.enWords,
-      readingTimeMinutes: deferredHeavyMetrics.readingTimeMinutes,
-      tagMap: deferredHeavyMetrics.tagMap,
-      tagList: deferredHeavyMetrics.tagList,
-    };
-  }, [currentDoc?.content, docLineIndex.lines, deferredHeavyMetrics]);
-
-  // Auto-expand collapsed heading section ONLY when cursorLine actually moves into a hidden line
-  const expandHeadingContainingLineRef = useRef(expandHeadingContainingLine);
-  expandHeadingContainingLineRef.current = expandHeadingContainingLine;
-  const prevCursorLineForFoldRef = useRef(cursorLine);
-  useEffect(() => {
-    const prevLine = prevCursorLineForFoldRef.current;
-    prevCursorLineForFoldRef.current = cursorLine;
-    if (cursorLine > 0 && cursorLine !== prevLine) {
-      const didExpand = expandHeadingContainingLineRef.current(cursorLine - 1);
-      if (didExpand) {
-        const rafId = requestAnimationFrame(() => {
-          if (textareaRef.current) {
-            updateCursorAndSelectionMetrics(textareaRef.current, false, true);
-          }
-          scheduleSingleMeasureRef.current();
-        });
-        return () => cancelAnimationFrame(rafId);
-      }
-    }
-  }, [cursorLine, textareaRef, updateCursorAndSelectionMetrics]);
-
-  // Refresh reading progress bar when document or view mode changes
-  useEffect(() => {
-    const rafId = requestAnimationFrame(() => {
-      const el = readableMdMode ? readableScrollRef.current : editorScrollRef.current;
-      updateReadingProgress(el);
-    });
-    return () => cancelAnimationFrame(rafId);
-  }, [currentDoc?.path, currentDoc?.content.length, readableMdMode, updateReadingProgress]);
-
-  // Lightweight incremental Backlinks index (merges open tabs, cached docs, and low-priority lazy workspace reads)
-  const docWikilinkCacheRef = useRef<
-    Map<string, { content: string; links: WikilinkOccurrence[] }>
-  >(new Map());
-  const corpusWorkspaceIdRef = useRef<string>('');
-  const idbHydratedWorkspaceRef = useRef<string | null>(null);
-  const corpusContentRef = useRef<Map<string, string>>(new Map());
-  const corpusMtimeRef = useRef<Map<string, number>>(new Map());
-  const [workspaceCachedDocs, setWorkspaceCachedDocs] = useState<Map<string, string>>(
-    () => new Map()
-  );
-
-  // Direct incremental single-doc updates from SSE `file-updated` or local saves without rescanning corpus
-  useEffect(() => {
-    const wsId = activeWorkspace.id;
-    return subscribeDocCorpusUpdates((update) => {
-      if (update.workspaceId !== wsId || corpusWorkspaceIdRef.current !== wsId) {
-        return;
-      }
-      const prevContent = corpusContentRef.current.get(update.path);
-      const prevMtime = corpusMtimeRef.current.get(update.path) ?? 0;
-      if (update.mtimeMs >= prevMtime) {
-        corpusMtimeRef.current.set(update.path, update.mtimeMs);
-      }
-      if (prevContent !== update.content) {
-        corpusContentRef.current.set(update.path, update.content);
-        const links = extractWikilinksFromContent(update.content);
-        docWikilinkCacheRef.current.set(update.path, { content: update.content, links });
-        setWorkspaceCachedDocs(new Map(corpusContentRef.current));
-      }
-    });
-  }, [activeWorkspace.id, subscribeDocCorpusUpdates]);
-
-  const treeFileMtimes = useMemo(
-    () => collectTreeFileMtimes(tree),
-    [tree]
-  );
-
-  useEffect(() => {
-    let cancelled = false;
-    const wsId = activeWorkspace.id;
-    const provider = workspaceProviderRef.current;
-    const allowedSet = new Set(regularFilesList);
-
-    const hydrateBacklinksCorpus = async () => {
-      // Reset in-memory corpus only when switching workspaces
-      if (corpusWorkspaceIdRef.current !== wsId) {
-        corpusWorkspaceIdRef.current = wsId;
-        idbHydratedWorkspaceRef.current = null;
-        corpusContentRef.current = new Map();
-        corpusMtimeRef.current = new Map();
-        docWikilinkCacheRef.current.clear();
-        setWorkspaceCachedDocs(new Map());
-      }
-
-      // Defer one-time IDB hydration until the workspace file list has loaded
-      if (regularFilesList.length === 0) {
-        return;
-      }
-
-      // Run full IndexedDB hydration at most once per workspace
-      if (idbHydratedWorkspaceRef.current !== wsId) {
-        try {
-          const cached = await listCachedDocsAsync(wsId);
-          if (cancelled || corpusWorkspaceIdRef.current !== wsId) return;
-          idbHydratedWorkspaceRef.current = wsId;
-          let hydratedChanged = false;
-          for (const item of cached) {
-            if (!allowedSet.has(item.path)) continue;
-            const existingMtime = corpusMtimeRef.current.get(item.path) ?? -1;
-            if (!corpusContentRef.current.has(item.path) || item.updatedAt > existingMtime) {
-              corpusContentRef.current.set(item.path, item.content);
-              corpusMtimeRef.current.set(item.path, item.updatedAt);
-              hydratedChanged = true;
-            }
-          }
-          if (hydratedChanged) {
-            setWorkspaceCachedDocs(new Map(corpusContentRef.current));
-          }
-        } catch {
-          // Ignore cache read failures; open tabs remain indexed
-          if (!cancelled && corpusWorkspaceIdRef.current === wsId) {
-            idbHydratedWorkspaceRef.current = wsId;
-          }
-        }
-      }
-
-      if (cancelled || corpusWorkspaceIdRef.current !== wsId) return;
-
-      const { removedPaths, pathsToFetch } = planIncrementalBacklinksHydration(
-        regularFilesList,
-        corpusContentRef.current.size > 0
-          ? new Set(corpusContentRef.current.keys())
-          : new Set<string>(),
-        corpusMtimeRef.current,
-        treeFileMtimes,
-        60
-      );
-
-      if (removedPaths.length > 0) {
-        for (const removed of removedPaths) {
-          corpusContentRef.current.delete(removed);
-          corpusMtimeRef.current.delete(removed);
-          docWikilinkCacheRef.current.delete(removed);
-        }
-        setWorkspaceCachedDocs(new Map(corpusContentRef.current));
-      }
-
-      if (pathsToFetch.length === 0) return;
-
-      // Lazily read only new or newer-mtime workspace files in small background batches without blocking typing
-      const batchSize = 5;
-      for (let i = 0; i < pathsToFetch.length; i += batchSize) {
-        if (cancelled || corpusWorkspaceIdRef.current !== wsId) return;
-        const chunk = pathsToFetch.slice(i, i + batchSize);
-        const fetched = await Promise.all(
-          chunk.map(async (filePath) => {
-            try {
-              const res = await provider.readFile(filePath);
-              return typeof res.content === 'string'
-                ? {
-                    path: filePath,
-                    content: res.content,
-                    mtimeMs: typeof res.mtimeMs === 'number' ? res.mtimeMs : Date.now(),
-                  }
-                : null;
-            } catch {
-              return null;
-            }
-          })
-        );
-        if (cancelled || corpusWorkspaceIdRef.current !== wsId) return;
-        let changed = false;
-        for (const item of fetched) {
-          if (!item || !allowedSet.has(item.path)) continue;
-          const prevContent = corpusContentRef.current.get(item.path);
-          const prevMtime = corpusMtimeRef.current.get(item.path) ?? 0;
-          if (item.mtimeMs >= prevMtime) {
-            corpusMtimeRef.current.set(item.path, item.mtimeMs);
-          }
-          if (prevContent !== item.content) {
-            corpusContentRef.current.set(item.path, item.content);
-            changed = true;
-          }
-          // Write back asynchronously to IDB so subsequent loads avoid N+1 network fetches
-          writeDocCache(
-            item.path,
-            item.content,
-            {
-              dirty: false,
-              updatedAt: item.mtimeMs,
-              maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
-            },
-            wsId
-          );
-        }
-        if (changed) {
-          setWorkspaceCachedDocs(new Map(corpusContentRef.current));
-        }
-        if (i + batchSize < pathsToFetch.length) {
-          await new Promise<void>((resolve) => window.setTimeout(resolve, 35));
-        }
-      }
-    };
-
-    void hydrateBacklinksCorpus();
-    return () => {
-      cancelled = true;
-    };
-  }, [activeWorkspace.id, regularFilesList, treeFileMtimes, workspaceProviderRef]);
-
-  // Stabilize open-doc contents excluding the active document so typing in the active document
-  // never triggers a full-corpus `computeBacklinksForDoc` recalculation.
-  const prevOtherOpenDocsRef = useRef<Map<string, string>>(new Map());
-  const otherOpenDocsMap = useMemo(() => {
-    const stabilized = stabilizeOtherOpenDocsMap(
-      prevOtherOpenDocsRef.current,
-      tabs,
-      currentDoc?.path
-    );
-    prevOtherOpenDocsRef.current = stabilized;
-    return stabilized;
-  }, [tabs, currentDoc?.path]);
-
-  const otherIndexedWikilinkDocs = useMemo<
-    Array<{ path: string; links: WikilinkOccurrence[] }>
-  >(() => {
-    const targetPath = currentDoc?.path;
-    const allowedSet = new Set(regularFilesList);
-    const mergedDocs = new Map<string, string>();
-
-    workspaceCachedDocs.forEach((content, docPath) => {
-      if (docPath !== targetPath && allowedSet.has(docPath)) {
-        mergedDocs.set(docPath, content);
-      }
-    });
-    otherOpenDocsMap.forEach((content, docPath) => {
-      if (docPath !== targetPath) {
-        mergedDocs.set(docPath, content);
-      }
-    });
-
-    const cache = docWikilinkCacheRef.current;
-    const indexedDocs: Array<{ path: string; links: WikilinkOccurrence[] }> = [];
-
-    mergedDocs.forEach((content, docPath) => {
-      if (docPath === targetPath) return;
-      const cached = cache.get(docPath);
-      if (cached && cached.content === content) {
-        indexedDocs.push({ path: docPath, links: cached.links });
-      } else {
-        const links = extractWikilinksFromContent(content);
-        cache.set(docPath, { content, links });
-        indexedDocs.push({ path: docPath, links });
-      }
-    });
-
-    return indexedDocs;
-  }, [currentDoc?.path, otherOpenDocsMap, workspaceCachedDocs, regularFilesList]);
-
-  const currentDocWikilinks = useMemo<WikilinkOccurrence[]>(() => {
-    const targetPath = currentDoc?.path;
-    if (!targetPath) return [];
-    const content = effectiveAnalysisContent;
-    const cache = docWikilinkCacheRef.current;
-    const cached = cache.get(targetPath);
-    if (cached && cached.content === content) {
-      return cached.links;
-    }
-    const links = extractWikilinksFromContent(content);
-    cache.set(targetPath, { content, links });
-    return links;
-  }, [currentDoc?.path, effectiveAnalysisContent]);
-
-  const indexedWikilinkDocs = useMemo<
-    Array<{ path: string; links: WikilinkOccurrence[] }>
-  >(() => {
-    const targetPath = currentDoc?.path;
-    if (!targetPath) return otherIndexedWikilinkDocs;
-    return [
-      ...otherIndexedWikilinkDocs,
-      { path: targetPath, links: currentDocWikilinks },
-    ];
-  }, [otherIndexedWikilinkDocs, currentDoc?.path, currentDocWikilinks]);
-
-  const backlinks = useMemo<BacklinkItem[]>(() => {
-    const targetPath = currentDoc?.path;
-    if (!targetPath) return [];
-    return computeBacklinksForDoc(targetPath, otherIndexedWikilinkDocs);
-  }, [currentDoc?.path, otherIndexedWikilinkDocs]);
-
-  const activeHeadingLine = useMemo(() => {
-    if (!docMetrics.headings.length) return -1;
-    let active = docMetrics.headings[0].line;
-    for (const h of docMetrics.headings) {
-      if (h.line <= cursorLine) {
-        active = h.line;
-      } else {
-        break;
-      }
-    }
-    return active;
-  }, [docMetrics.headings, cursorLine]);
-
-  const hasEditorSelection = selectionRange.start !== selectionRange.end;
-
-  // Decouple active syntax expansion range and same-word highlight string from raw `selectionRange.text`
-  // so dragging a mouse selection across characters does NOT re-run `renderSemanticHighlightedDocument` on every character!
-  const selectionLineSpan = selectionRange.endLine - selectionRange.startLine + 1;
-  const expandSelectionSyntax = hasEditorSelection && selectionLineSpan <= 12;
-  const activeSyntaxStartLine = editorFocused
-    ? expandSelectionSyntax
-      ? selectionRange.startLine
-      : cursorLine
-    : -1;
-  const activeSyntaxEndLine = editorFocused
-    ? expandSelectionSyntax
-      ? selectionRange.endLine
-      : cursorLine
-    : -1;
-
-  const activeWordToHighlight = useMemo(() => {
-    const totalLines = docLineIndex.lines.length;
-    const selectionWord =
-      expWordHighlight &&
-      totalLines <= 1500 &&
-      hasEditorSelection &&
-      !isMouseSelectingRef.current &&
-      selectionRange.startLine === selectionRange.endLine &&
-      selectionRange.text.trim().length >= 2 &&
-      selectionRange.text.trim().length <= 24 &&
-      /^[\u4e00-\u9fa5A-Za-z0-9_-]+$/.test(selectionRange.text.trim())
-        ? selectionRange.text.trim()
-        : '';
-    const findWord =
-      findOpen && !useRegex && findQuery.trim().length >= 2
-        ? findQuery.trim()
-        : '';
-    return selectionWord || findWord;
-  }, [
-    docLineIndex.lines.length,
-    expWordHighlight,
-    hasEditorSelection,
-    selectionRange.startLine,
-    selectionRange.endLine,
-    selectionRange.text,
-    findOpen,
-    useRegex,
-    findQuery,
-  ]);
-
-  const hasRecentPushAction = Boolean(
-    lastPushActionRef.current &&
-      performance.now() - lastPushActionRef.current.timestamp < 220
-  );
-  const activeCursorCol0 =
-    expPushAnim && editorFocused && !hasEditorSelection && hasRecentPushAction
-      ? Math.max(0, cursorCol - 1)
-      : -1;
-
-  const effectiveFocusDimming = expFocusDimming || expSentenceFocus;
-  const effectiveFocusGranularity: FocusGranularity = expSentenceFocus
-    ? sentenceFocusGranularity
-    : 'line';
-  const focusCursorCol0 =
-    expSentenceFocus &&
-    sentenceFocusGranularity === 'sentence' &&
-    editorFocused &&
-    !hasEditorSelection
-      ? Math.max(0, cursorCol - 1)
-      : -1;
-
-  const highlightedNodes = useMemo(() => {
-    if (!currentDoc) return null;
-    const totalLines = docLineIndex.lines.length;
-    const useWindowing = totalLines > 260;
-    const vStart = useWindowing
-      ? Math.max(0, Math.min(totalLines - 1, viewportLineRange.start))
-      : 0;
-    const vEnd = useWindowing
-      ? Math.max(vStart, Math.min(totalLines - 1, viewportLineRange.end))
-      : totalLines - 1;
-    const topSpacerPx = useWindowing
-      ? docLayoutHeights.lineTopOffsets[vStart] || 0
-      : 0;
-    const endBottomPx = useWindowing
-      ? (docLayoutHeights.lineTopOffsets[vEnd] || 0) +
-        (docLayoutHeights.lineHeights[vEnd] || exactLineHeightPx)
-      : 0;
-    const bottomSpacerPx = useWindowing
-      ? Math.max(0, docLayoutHeights.totalHeightPx - endBottomPx)
-      : 0;
-
-    return renderSemanticHighlightedDocument(
-      currentDoc.content,
-      activePalette,
-      activeSyntaxStartLine,
-      activeSyntaxEndLine,
-      liveMarkdown,
-      effectiveFocusDimming,
-      activeWordToHighlight,
-      darkMode,
-      expTableAlign,
-      zenWidth,
-      fontSize,
-      tableVisualStyle,
-      codeBlockStyle,
-      quoteBlockStyle,
-      docLineIndex.lines,
-      docBlockMeta,
-      vStart,
-      vEnd,
-      topSpacerPx,
-      bottomSpacerPx,
-      activeCursorCol0,
-      exactCodeLineHeightPx,
-      codeBlockIndent,
-      currentCollapsedHeadingSet,
-      effectiveFocusGranularity,
-      focusCursorCol0,
-      headingCollapseHintMode,
-      copiedCodeBlockStartLine
-    );
-  }, [
-    currentDoc?.content,
-    activePalette,
-    activeSyntaxStartLine,
-    activeSyntaxEndLine,
-    activeWordToHighlight,
-    liveMarkdown,
-    effectiveFocusDimming,
-    effectiveFocusGranularity,
-    focusCursorCol0,
-    darkMode,
-    expTableAlign,
-    activeCursorCol0,
-    zenWidth,
-    fontSize,
-    tableVisualStyle,
-    codeBlockStyle,
-    codeBlockIndent,
-    quoteBlockStyle,
-    docLineIndex.lines,
-    docBlockMeta,
-    currentCollapsedHeadingSet,
-    headingCollapseHintMode,
-    copiedCodeBlockStartLine,
-    viewportLineRange.start,
-    viewportLineRange.end,
-    docLayoutHeights,
-    exactLineHeightPx,
-    exactCodeLineHeightPx,
-  ]);
-
-  // Active Markdown Table Detection for Floating Header Toolbar (Optimization 2: O(1) pre-check before table parse)
-  const activeTableInfo = useMemo(() => {
-    if (
-      !editorFocused ||
-      !currentDoc ||
-      readableMdMode
-    ) {
-      return null;
-    }
-    const activeLineText = docLineIndex.lines[cursorLine - 1] || '';
-    if (!isMarkdownTableLine(activeLineText)) {
-      return null;
-    }
-    return getActiveTableInfo(currentDoc.content, selectionRange.start, {
-      lines: docLineIndex.lines,
-      lineStartOffsets: docLineIndex.lineStartOffsets,
-      focusLineIdx: cursorLine - 1,
-    });
-  }, [
-    editorFocused,
-    currentDoc,
-    readableMdMode,
-    cursorLine,
-    docLineIndex.lines,
-    docLineIndex.lineStartOffsets,
-    selectionRange.start,
-  ]);
+  const { measureSingleLineCaretRect } = metrics;
 
   const hasContextMenu = Boolean(contextMenu);
 
-  // Track typography/layout config signature & view/focus signature so bounded tracking / rAF only runs when needed
+  // 记录排版布局签名与视图焦点签名，仅在必要时触发有界追踪或单次 rAF 测量
   const prevGeometryLayoutSigRef = useRef<string>('');
   const prevOverlayContextSigRef = useRef<string>('');
 
-  // Persistent scheduler refs shared between the stable ResizeObserver/transition/fonts effect and the lightweight cursor/selection effect
+  // 持久布局观察器（ResizeObserver/transition/fonts）与轻量光标选区同步副作用共享的调度引用
   type GeometrySnapshot = {
     caret: { left: number; top: number; height: number; charWidth: number } | null;
     table: { left: number; top: number } | null;
@@ -1048,6 +89,28 @@ export function useHubAndDocumentAnalysis({
   const startBoundedTrackingRef = useRef<() => void>(() => {});
   const animDurationScaleRef = useRef<number>(animDurationScale);
   animDurationScaleRef.current = animDurationScale;
+
+  // 1. 查找替换、标题折叠与文档导航子钩子（通过显式 scheduleSingleMeasureRef 衔接自动展开后的几何重测）
+  const findAndNavigation = useFindReplaceAndNavigation({
+    editorState,
+    workspaceSync,
+    metrics,
+    editorCommands,
+    interactions,
+    scheduleSingleMeasureRef,
+  });
+
+  // 2. 文档统计与全库双链反链索引子钩子
+  const metricsAndBacklinks = useDocumentMetricsAndBacklinks({
+    editorState,
+    workspaceSync,
+  });
+
+  // 3. 实时语义高亮、活动表格检测与轻量展示派生子钩子
+  const liveHighlight = useLiveSemanticHighlight({
+    editorState,
+  });
+  const { activeTableInfo } = liveHighlight;
 
   const isOverlayHostActive = Boolean(
     currentDoc &&
@@ -1563,224 +626,38 @@ export function useHubAndDocumentAnalysis({
     pendingTypingCaretSyncRef,
   ]);
 
-  const handleLineJump = (lineNumber: number) => {
-    if (!currentDoc) return;
-    handleLineJumpInner(lineNumber);
-  };
-
-  const handleLineJumpInner = (lineNumber: number) => {
-    if (!currentDoc) return;
-    const lines = docLineIndex.lines;
-    const targetIdx = Math.max(0, Math.min(lines.length - 1, lineNumber - 1));
-    const didExpandAncestor = expandHeadingContainingLine(targetIdx);
-    const startOffset = docLineIndex.lineStartOffsets[targetIdx] ?? 0;
-    const endOffset = startOffset + (lines[targetIdx]?.length || 0);
-
-    // 1. Immediately position the virtual viewport window around the target heading
-    if (lines.length > 260) {
-      setViewportLineRange({
-        start: Math.max(0, targetIdx - 55),
-        end: Math.min(lines.length - 1, targetIdx + 85),
-      });
-    }
-
-    const performScrollAndFocus = () => {
-      // 2. Compute exact vertical offset in O(1) from precomputed height table
-      const targetTop = Math.max(
-        0,
-        (docLayoutHeightsRef.current.lineTopOffsets[targetIdx] ??
-          targetIdx * exactLineHeightPx) -
-          2 * exactLineHeightPx
-      );
-
-      const scrollEl = readableMdMode
-        ? readableScrollRef.current
-        : editorScrollRef.current;
-
-      if (scrollEl) {
-        const dist = Math.abs(scrollEl.scrollTop - targetTop);
-        if (dist > 1400) {
-          // Long-distance jump: teleport to within 110px of destination first so the browser
-          // never smooth-scrolls through 200,000px of intermediate virtual windows!
-          const approachOffset = targetTop > scrollEl.scrollTop ? -110 : 110;
-          scrollEl.scrollTop = Math.max(0, targetTop + approachOffset);
-          requestAnimationFrame(() => {
-            scrollEl.scrollTo({ top: targetTop, behavior: 'smooth' });
-          });
-        } else {
-          scrollEl.scrollTo({ top: targetTop, behavior: 'smooth' });
-        }
-      }
-
-      // 3. Place collapsed caret at the end of the heading line (without selecting text or popping up selection toolbar!)
-      setSelectionPopupPos(null);
-      const ta = textareaRef.current;
-      if (ta && !readableMdMode) {
-        ta.focus({ preventScroll: true });
-        ta.setSelectionRange(endOffset, endOffset);
-        requestAnimationFrame(() => {
-          if (textareaRef.current) {
-            updateCursorAndSelectionMetrics(textareaRef.current, false, false);
-          }
-        });
-      } else {
-        setCursorLine(targetIdx + 1);
-        setCursorCol((lines[targetIdx]?.length || 0) + 1);
-        setSelectionRange({
-          start: endOffset,
-          end: endOffset,
-          startLine: targetIdx + 1,
-          endLine: targetIdx + 1,
-          text: '',
-        });
-      }
-    };
-
-    if (didExpandAncestor) {
-      // Wait for React to commit the uncollapsed layout heights before measuring targetTop & scrolling
-      requestAnimationFrame(() => {
-        requestAnimationFrame(performScrollAndFocus);
-      });
-    } else {
-      performScrollAndFocus();
-    }
-  };
-
-  const fontClass = getFontClass(fontStyle);
-
-  // Toggle task checkbox directly in Readable Markdown Mode ("M" mode)
-  const handleToggleDocTaskLine = useCallback(
-    (lineIdx: number) => {
-      if (!currentDoc) return;
-      const lines = docLineIndex.lines.slice();
-      const targetLine = lines[lineIdx];
-      if (!targetLine) return;
-      if (/^(\s*[-*+]\s+)\[ \]/.test(targetLine)) {
-        lines[lineIdx] = targetLine.replace(/^(\s*[-*+]\s+)\[ \]/, '$1[x]');
-      } else if (/^(\s*[-*+]\s+)\[[xX]\]/.test(targetLine)) {
-        lines[lineIdx] = targetLine.replace(/^(\s*[-*+]\s+)\[[xX]\]/, '$1[ ]');
-      }
-      const nextContent = lines.join('\n');
-      applyEditorEdit(nextContent, undefined, undefined, false);
-      saveFileToDisk(currentDoc.path, nextContent, false);
-      if (expKeySound) {
-        playKeySound('Space', keySoundProfile, keySoundVolume);
-      }
-    },
-    [currentDoc, docLineIndex.lines, applyEditorEdit, saveFileToDisk, expKeySound, keySoundProfile, keySoundVolume]
-  );
-
-  // Centered reading column wrapper style (Applied to the flex row wrapping both Gutter and <pre>/<textarea>
-  // so toggling showLineNumbers never causes any horizontal padding jump while keeping the scrollbar at the far right!)
-  const zenWrapperPaddingStyle = useMemo<React.CSSProperties>(() => {
-    return {
-      paddingLeft: zenWidth ? 'max(0px, calc((100% - 56rem) / 2))' : '0px',
-      paddingRight: zenWidth ? 'max(0px, calc((100% - 56rem) / 2))' : '0px',
-    };
-  }, [zenWidth]);
-
-  const outlineExpanded = outlinePinned || outlineHovered;
-
-  // Apply pending cross-document jump (e.g. from Command Palette full-text search) once target doc & viewport are ready
-  useEffect(() => {
-    if (!pendingLocationJump) return;
-    if (commandPaletteOpen || settingsMaximized || docLoadingInfo?.active || readableMdMode) return;
-    if (!currentDoc || currentDoc.path !== pendingLocationJump.path) return;
-
-    const target = pendingLocationJump;
-    const contentLen = currentDoc.content.length;
-    const start = Math.max(0, Math.min(contentLen, target.offset));
-    const end = Math.max(start, Math.min(contentLen, start + Math.max(0, target.length)));
-    const lines = docLineIndex.lines;
-    const targetIdx = Math.max(0, Math.min(Math.max(0, lines.length - 1), target.line - 1));
-
-    if (lines.length > 260) {
-      setViewportLineRange({
-        start: Math.max(0, targetIdx - 55),
-        end: Math.min(lines.length - 1, targetIdx + 85),
-      });
-    }
-
-    let cancelled = false;
-    let raf1 = 0;
-    let raf2 = 0;
-
-    raf1 = requestAnimationFrame(() => {
-      raf2 = requestAnimationFrame(() => {
-        if (cancelled) return;
-        const ta = textareaRef.current;
-        if (ta) {
-          ta.focus({ preventScroll: true });
-          ta.setSelectionRange(start, end);
-          updateCursorAndSelectionMetrics(ta, true);
-          // Also ensure scroll container centers the target line cleanly
-          const scrollEl = editorScrollRef.current;
-          if (scrollEl) {
-            const lineTop =
-              docLayoutHeightsRef.current.lineTopOffsets[targetIdx] ??
-              targetIdx * exactLineHeightPx;
-            const desiredTop = Math.max(0, lineTop - scrollEl.clientHeight * 0.35);
-            scrollEl.scrollTo({ top: desiredTop, behavior: 'smooth' });
-          }
-        }
-        setPendingLocationJump(null);
-      });
-    });
-
-    return () => {
-      cancelled = true;
-      cancelAnimationFrame(raf1);
-      cancelAnimationFrame(raf2);
-    };
-  }, [
-    pendingLocationJump,
-    commandPaletteOpen,
-    settingsMaximized,
-    docLoadingInfo?.active,
-    readableMdMode,
-    currentDoc,
-    docLineIndex.lines,
-    exactLineHeightPx,
-    textareaRef,
-    editorScrollRef,
-    docLayoutHeightsRef,
-    setViewportLineRange,
-    updateCursorAndSelectionMetrics,
-    setPendingLocationJump,
-  ]);
-
   return {
-    copyToClipboard,
-    findMatches,
-    regexError,
-    activeMatchOrdinal,
-    jumpToMatch,
-    unescapeReplaceString,
-    handleReplaceSingle,
-    handleReplaceAll,
-    handleDeleteMatchedLines,
-    debouncedAnalysisContent: effectiveAnalysisContent,
-    deferredHeavyMetrics,
-    docMetrics,
-    backlinks,
-    indexedWikilinkDocs,
-    activeHeadingLine,
-    hasEditorSelection,
-    selectionLineSpan,
-    expandSelectionSyntax,
-    activeSyntaxStartLine,
-    activeSyntaxEndLine,
-    activeWordToHighlight,
-    highlightedNodes,
-    activeTableInfo,
-    handleLineJump,
-    handleLineJumpInner,
-    fontClass,
-    handleToggleDocTaskLine,
-    toggleHeadingCollapse,
-    expandHeadingContainingLine,
-    zenWrapperPaddingStyle,
-    outlineExpanded,
+    copyToClipboard: findAndNavigation.copyToClipboard,
+    findMatches: findAndNavigation.findMatches,
+    regexError: findAndNavigation.regexError,
+    activeMatchOrdinal: findAndNavigation.activeMatchOrdinal,
+    jumpToMatch: findAndNavigation.jumpToMatch,
+    unescapeReplaceString: findAndNavigation.unescapeReplaceString,
+    handleReplaceSingle: findAndNavigation.handleReplaceSingle,
+    handleReplaceAll: findAndNavigation.handleReplaceAll,
+    handleDeleteMatchedLines: findAndNavigation.handleDeleteMatchedLines,
+    debouncedAnalysisContent: metricsAndBacklinks.debouncedAnalysisContent,
+    deferredHeavyMetrics: metricsAndBacklinks.deferredHeavyMetrics,
+    docMetrics: metricsAndBacklinks.docMetrics,
+    backlinks: metricsAndBacklinks.backlinks,
+    indexedWikilinkDocs: metricsAndBacklinks.indexedWikilinkDocs,
+    activeHeadingLine: metricsAndBacklinks.activeHeadingLine,
+    hasEditorSelection: liveHighlight.hasEditorSelection,
+    selectionLineSpan: liveHighlight.selectionLineSpan,
+    expandSelectionSyntax: liveHighlight.expandSelectionSyntax,
+    activeSyntaxStartLine: liveHighlight.activeSyntaxStartLine,
+    activeSyntaxEndLine: liveHighlight.activeSyntaxEndLine,
+    activeWordToHighlight: liveHighlight.activeWordToHighlight,
+    highlightedNodes: liveHighlight.highlightedNodes,
+    activeTableInfo: liveHighlight.activeTableInfo,
+    handleLineJump: findAndNavigation.handleLineJump,
+    handleLineJumpInner: findAndNavigation.handleLineJumpInner,
+    fontClass: liveHighlight.fontClass,
+    handleToggleDocTaskLine: findAndNavigation.handleToggleDocTaskLine,
+    toggleHeadingCollapse: findAndNavigation.toggleHeadingCollapse,
+    expandHeadingContainingLine: findAndNavigation.expandHeadingContainingLine,
+    zenWrapperPaddingStyle: liveHighlight.zenWrapperPaddingStyle,
+    outlineExpanded: liveHighlight.outlineExpanded,
   };
 }
 
