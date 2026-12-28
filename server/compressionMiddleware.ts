@@ -82,19 +82,19 @@ export function hasNoTransformDirective(cacheControlHeader: unknown): boolean {
 }
 
 /**
- * 解析客户端 Accept-Encoding 请求头，按权重选择编码：
+ * 解析客户端 Accept-Encoding 请求头，返回按优先级排序的可用压缩编码列表：
  * - 尊重 q=0 显式禁用（如 br;q=0）
  * - 权重相同时优先选择 br，其次 gzip
- * - 未携带 Accept-Encoding、仅接受 identity 或均被禁用时返回 null
+ * - 未携带 Accept-Encoding、仅接受 identity 或均被禁用时返回空数组
  */
-export function selectCompressionEncoding(
+export function getOrderedCompressionEncodings(
   acceptEncodingHeader: string | string[] | undefined
-): SupportedCompressionEncoding | null {
+): SupportedCompressionEncoding[] {
   const raw = Array.isArray(acceptEncodingHeader)
     ? acceptEncodingHeader.join(',')
     : acceptEncodingHeader;
   if (!raw || !raw.trim()) {
-    return null;
+    return [];
   }
 
   let brQ: number | undefined;
@@ -138,15 +138,27 @@ export function selectCompressionEncoding(
   const effectiveGzip = gzipQ !== undefined ? gzipQ : (wildcardQ ?? 0);
 
   if (effectiveBr <= 0 && effectiveGzip <= 0) {
-    return null;
+    return [];
   }
-  if (effectiveBr > 0 && effectiveBr >= effectiveGzip) {
-    return 'br';
+  if (effectiveBr > 0 && effectiveGzip > 0) {
+    return effectiveBr >= effectiveGzip ? ['br', 'gzip'] : ['gzip', 'br'];
   }
-  if (effectiveGzip > 0) {
-    return 'gzip';
+  if (effectiveBr > 0) {
+    return ['br'];
   }
-  return null;
+  return ['gzip'];
+}
+
+/**
+ * 解析客户端 Accept-Encoding 请求头，按权重选择最优编码：
+ * - 尊重 q=0 显式禁用（如 br;q=0）
+ * - 权重相同时优先选择 br，其次 gzip
+ * - 未携带 Accept-Encoding、仅接受 identity 或均被禁用时返回 null
+ */
+export function selectCompressionEncoding(
+  acceptEncodingHeader: string | string[] | undefined
+): SupportedCompressionEncoding | null {
+  return getOrderedCompressionEncodings(acceptEncodingHeader)[0] ?? null;
 }
 
 function appendVaryAcceptEncoding(res: express.Response): void {
