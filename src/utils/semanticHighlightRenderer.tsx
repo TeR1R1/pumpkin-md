@@ -35,6 +35,7 @@ import {
 import {
   parseYamlFrontmatterBlock,
   parseFootnotesIndex,
+  areFootnotesIndexesEqual,
   type YamlFrontmatterBlock,
   type FrontmatterLineRole,
   type FootnotesIndex,
@@ -1710,13 +1711,26 @@ export function computeDocumentBlockMetaIncremental(
     }
   }
 
-  return computeDocumentBlockMeta(
+  const nextMeta = computeDocumentBlockMeta(
     lines,
     expTableAlign,
     zenWidth,
     fontSize,
     tableVisualStyle
   );
+
+  // 回退全量计算后，若新旧脚注索引结构完全等价，则复用旧引用并同步 footnoteDefLineMap
+  if (
+    prev &&
+    (docPath === undefined || prev.docPath === docPath) &&
+    nextMeta.footnotesIndex !== prev.meta.footnotesIndex &&
+    areFootnotesIndexesEqual(prev.meta.footnotesIndex, nextMeta.footnotesIndex)
+  ) {
+    nextMeta.footnotesIndex = prev.meta.footnotesIndex;
+    nextMeta.footnoteDefLineMap = prev.meta.footnotesIndex.defStartLineMap;
+  }
+
+  return nextMeta;
 }
 
 export function computeDocumentBlockMeta(

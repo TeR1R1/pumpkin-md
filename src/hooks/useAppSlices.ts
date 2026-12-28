@@ -93,6 +93,35 @@ export interface AppDomainBundle {
  * All action callbacks exposed on slices are backed by `latestRef` so their
  * identities remain 100% stable across renders without stale closures.
  */
+/**
+ * 按分屏模式门控活动文档衍生依赖：仅当分屏侧栏开启且处于实时预览模式时透传，
+ * 对照参考模式或侧栏关闭时统一返回 undefined，避免主编辑区击键击穿 splitRefSlice 的 useMemo。
+ */
+export function resolveSplitLivePreviewDeps<TLineIndex, TBlockMeta, TCollapsedSet>(
+  expSplitView: boolean,
+  isSplitLivePreview: boolean,
+  docLineIndex: TLineIndex,
+  docBlockMeta: TBlockMeta,
+  currentCollapsedHeadingSet: TCollapsedSet
+): {
+  docLineIndex: TLineIndex | undefined;
+  docBlockMeta: TBlockMeta | undefined;
+  currentCollapsedHeadingSet: TCollapsedSet | undefined;
+} {
+  if (expSplitView && isSplitLivePreview) {
+    return {
+      docLineIndex,
+      docBlockMeta,
+      currentCollapsedHeadingSet,
+    };
+  }
+  return {
+    docLineIndex: undefined,
+    docBlockMeta: undefined,
+    currentCollapsedHeadingSet: undefined,
+  };
+}
+
 export function useAppSlices(domains: AppDomainBundle) {
   const {
     editorState,
@@ -734,6 +763,18 @@ export function useAppSlices(domains: AppDomainBundle) {
   const splitHasRefDoc = Boolean(splitRefDoc);
   const splitRefDocContent = splitRefDoc?.content;
   const splitRefDocPath = splitRefDoc?.path;
+  // 仅在分屏开启且处于实时预览模式时传递活动文档衍生索引，避免对照模式下主编辑区击键击穿侧栏 memo
+  const {
+    docLineIndex: splitDocLineIndex,
+    docBlockMeta: splitDocBlockMeta,
+    currentCollapsedHeadingSet: splitCollapsedHeadingSet,
+  } = resolveSplitLivePreviewDeps(
+    editorState.expSplitView,
+    isSplitLivePreview,
+    editorState.docLineIndex,
+    editorState.docBlockMeta,
+    editorState.currentCollapsedHeadingSet
+  );
 
   const splitRefSlice = useMemo(
     () => ({
@@ -748,8 +789,8 @@ export function useAppSlices(domains: AppDomainBundle) {
       hasRefDoc: splitHasRefDoc,
       refDocContent: splitRefDocContent,
       refDocPath: splitRefDocPath,
-      docLineIndex: editorState.docLineIndex,
-      docBlockMeta: editorState.docBlockMeta,
+      docLineIndex: splitDocLineIndex,
+      docBlockMeta: splitDocBlockMeta,
       docLayoutHeightsRef: editorState.docLayoutHeightsRef,
       exactLineHeightPx: editorState.exactLineHeightPx,
       liveMarkdown: editorState.liveMarkdown,
@@ -770,7 +811,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       fontClass: hubAnalysis.fontClass,
       handleToggleDocTaskLine: actions.handleToggleDocTaskLine,
       handleLineJumpInner: actions.handleLineJumpInner,
-      currentCollapsedHeadingSet: editorState.currentCollapsedHeadingSet,
+      currentCollapsedHeadingSet: splitCollapsedHeadingSet,
       headingCollapseHintMode: editorState.headingCollapseHintMode,
       frontmatterDisplayMode: editorState.frontmatterDisplayMode,
       toggleHeadingCollapse: actions.toggleHeadingCollapse,
@@ -790,8 +831,8 @@ export function useAppSlices(domains: AppDomainBundle) {
       splitHasRefDoc,
       splitRefDocContent,
       splitRefDocPath,
-      editorState.docLineIndex,
-      editorState.docBlockMeta,
+      splitDocLineIndex,
+      splitDocBlockMeta,
       editorState.docLayoutHeightsRef,
       editorState.exactLineHeightPx,
       editorState.liveMarkdown,
@@ -809,7 +850,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       editorState.activePalette,
       editorState.regularFilesList,
       hubAnalysis.fontClass,
-      editorState.currentCollapsedHeadingSet,
+      splitCollapsedHeadingSet,
       editorState.headingCollapseHintMode,
       editorState.frontmatterDisplayMode,
       editorState.setActiveTagFilter,

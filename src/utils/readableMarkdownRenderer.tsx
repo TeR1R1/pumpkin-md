@@ -1564,6 +1564,8 @@ export function renderRichLiveMarkdown(
       }
 
       if (hasContentRow) {
+        // 仅当表格块实际包含脚注引用前缀时透传 footnotesIndex，避免未含脚注块被索引引用变化击穿 memo
+        const tableHasFootnoteRef = tableLines.some((tl) => tl.includes('[^'));
         elements.push(
           <MemoizedRichTableBlock
             key={key}
@@ -1574,7 +1576,7 @@ export function renderRichLiveMarkdown(
             darkMode={darkMode}
             tableVisualStyle={tableVisualStyle}
             docPath={docPath}
-            footnotesIndex={footnotesIndex}
+            footnotesIndex={tableHasFootnoteRef ? footnotesIndex : undefined}
             onDoubleClickLine={onDoubleClickLine}
             onTagClick={onTagClick}
             onImageClick={onImageClick}
@@ -1600,6 +1602,8 @@ export function renderRichLiveMarkdown(
         quoteLineNums.push(i + 1);
         i++;
       }
+      // 仅当引用/提示块实际包含脚注引用前缀时透传 footnotesIndex
+      const quoteHasFootnoteRef = quoteTexts.some((qt) => qt.includes('[^'));
       elements.push(
         <MemoizedRichQuoteOrCalloutBlock
           key={key}
@@ -1611,7 +1615,7 @@ export function renderRichLiveMarkdown(
           quoteBlockStyle={quoteBlockStyle}
           readableTypography={readableTypography}
           docPath={docPath}
-          footnotesIndex={footnotesIndex}
+          footnotesIndex={quoteHasFootnoteRef ? footnotesIndex : undefined}
           onDoubleClickLine={onDoubleClickLine}
           onTagClick={onTagClick}
           onImageClick={onImageClick}
@@ -1629,6 +1633,8 @@ export function renderRichLiveMarkdown(
       headingHiddenCount > 0 && collapsedSet?.has(i)
     );
 
+    // 仅当当前行实际包含脚注引用前缀时透传 footnotesIndex，保持不含脚注行的 React.memo 命中
+    const lineHasFootnoteRef = line.includes('[^');
     elements.push(
       <MemoizedRichLineBlock
         key={key}
@@ -1641,7 +1647,7 @@ export function renderRichLiveMarkdown(
         isHeadingCollapsed={isHeadingCollapsed}
         headingCollapseHintMode={headingCollapseHintMode}
         docPath={docPath}
-        footnotesIndex={footnotesIndex}
+        footnotesIndex={lineHasFootnoteRef ? footnotesIndex : undefined}
         onToggleTaskLine={onToggleTaskLine}
         onDoubleClickLine={onDoubleClickLine}
         onToggleHeadingCollapse={onToggleHeadingCollapse}

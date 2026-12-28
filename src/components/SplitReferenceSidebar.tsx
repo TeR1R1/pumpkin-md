@@ -82,24 +82,30 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
   const sidebarFontSize = Math.max(13, fontSize - (isLivePreview ? 1 : 2));
   const estimatedLineHeightPx = Math.max(1, sidebarFontSize * lineHeight);
 
+  const liveDocLines = docLineIndex?.lines;
+
   const refLines = useMemo(
     () =>
-      isLivePreview && hasRefDoc
-        ? docLineIndex.lines
+      !expSplitView
+        ? []
+        : isLivePreview && hasRefDoc && liveDocLines
+        ? liveDocLines
         : refDocContent !== undefined
         ? refDocContent.split('\n')
         : [],
-    [isLivePreview, hasRefDoc, docLineIndex.lines, refDocContent]
+    [expSplitView, isLivePreview, hasRefDoc, liveDocLines, refDocContent]
   );
 
   const refBlockMeta = useMemo(
     () =>
-      isLivePreview && hasRefDoc
+      !expSplitView
+        ? undefined
+        : isLivePreview && hasRefDoc && docBlockMeta
         ? docBlockMeta
         : refLines.length > 0
         ? computeDocumentBlockMeta(refLines, false)
         : undefined,
-    [isLivePreview, hasRefDoc, docBlockMeta, refLines]
+    [expSplitView, isLivePreview, hasRefDoc, docBlockMeta, refLines]
   );
 
   const deferredRefLines = useDeferredValue(refLines);
