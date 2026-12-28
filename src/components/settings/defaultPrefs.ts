@@ -48,6 +48,7 @@ export const DEFAULT_EDITOR_PREFS: EditorSettingsPrefs = {
     expUrlQuickOpen: true,
     expSelectionBar: true,
     expTableAlign: true,
+    expTableToolbar: true,
     expWordHighlight: true,
     expSmartPaste: false,
     expCleanCopy: false,
@@ -78,6 +79,9 @@ export const DEFAULT_EDITOR_PREFS: EditorSettingsPrefs = {
     statusBarShowFontSize: false,
     statusBarShowReadingProgress: true,
     headingCollapseHintMode: 'always',
+    showFootnotePreview: true,
+    showRichPreviewDock: true,
+    frontmatterDisplayMode: 'collapsed',
   },
   experimental: {
     expPushAnim: true,
@@ -190,6 +194,7 @@ export const CARD_PREF_MAPPING: Record<
   'card:selection-table': [
     { group: 'smartEditing', key: 'expSelectionBar' },
     { group: 'smartEditing', key: 'expTableAlign' },
+    { group: 'smartEditing', key: 'expTableToolbar' },
     { group: 'smartEditing', key: 'expWordHighlight' },
     { group: 'smartEditing', key: 'expSmartPaste' },
     { group: 'smartEditing', key: 'expCleanCopy' },
@@ -219,6 +224,9 @@ export const CARD_PREF_MAPPING: Record<
     { group: 'workspace', key: 'statusBarShowFontSize' },
     { group: 'workspace', key: 'statusBarShowReadingProgress' },
     { group: 'workspace', key: 'headingCollapseHintMode' },
+    { group: 'workspace', key: 'showFootnotePreview' },
+    { group: 'workspace', key: 'showRichPreviewDock' },
+    { group: 'workspace', key: 'frontmatterDisplayMode' },
   ],
   'card:key-sound': [
     { group: 'workspace', key: 'expKeySound' },

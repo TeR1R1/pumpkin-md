@@ -20,11 +20,24 @@ import { WordGoalVial } from './WordGoalVial';
 import { FocusPrismTimer } from './FocusPrismTimer';
 import { focusPrismStore, useFocusPrismSummary } from '../stores/focusPrismStore';
 import { SmoothHorizontalCollapse, SmoothResizeContainer, SmoothSwap, StableLabelSlot } from './MotionPrimitives';
+import {
+  computeStatusBarVisibility,
+  type StatusBarAnchorKind,
+  type StatusBarVisibilityInput,
+  type StatusBarVisibilityResult,
+} from '../utils/statusBarVisibility';
 import type {
   OutlineSlice,
   StatusBarSlice,
   ToastSlice,
 } from '../hooks/useAppSlices';
+
+export {
+  computeStatusBarVisibility,
+  type StatusBarAnchorKind,
+  type StatusBarVisibilityInput,
+  type StatusBarVisibilityResult,
+};
 
 
 export const OutlineRailView = React.memo(function OutlineRailView({
@@ -318,8 +331,8 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
     hasCurrentDoc,
     isDirty,
     saveCurrentDocNow,
+    openSettingsAt,
     saveState,
-    setControlCenterOpen,
     cursorLine,
     cursorCol,
     lineCount,
@@ -419,34 +432,38 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
     }, 160);
   }, [clearHoverTimer, statusBarMode]);
 
-  const showSaveAction = saveState === 'saving' || isDirty;
   const isCompactMode = statusBarMode === 'compact';
   const showFullDetails = !isCompactMode || detailsExpanded;
 
-  const visibleSaveItem = showSaveAction || (statusBarShowSaveState && showFullDetails);
-  const visibleCursorItem = statusBarShowCursorPos && showFullDetails;
-  const visibleCharCountItem = statusBarShowCharCount && showFullDetails;
-  const visibleReadingTimeItem = statusBarShowReadingTime && showFullDetails;
-  const visibleFontSizeItem = statusBarShowFontSize && showFullDetails;
-  const visibleWordCountItem = statusBarShowWordCount;
-  const visibleWordGoalSummon = expWordGoalVial && showFullDetails;
-  const visibleFocusPrismSummon = expFocusPrism && showFullDetails;
-
-  const hasMetaInSecondary =
-    visibleCursorItem ||
-    visibleCharCountItem ||
-    visibleReadingTimeItem ||
-    visibleFontSizeItem;
-  const hasSecondaryDetails =
-    hasMetaInSecondary || visibleWordGoalSummon || visibleFocusPrismSummon;
-  const hasSecondaryBeforeWordCount = visibleSaveItem || hasSecondaryDetails;
-
-  const hasAnyStatusContent =
-    hasSecondaryBeforeWordCount ||
-    visibleWordCountItem ||
-    expWordGoalVial ||
-    expFocusPrism ||
-    focusMode;
+  const {
+    compactAnchor,
+    visibleSaveItem,
+    visibleCursorItem,
+    visibleCharCountItem,
+    visibleReadingTimeItem,
+    visibleFontSizeItem,
+    visibleWordCountItem,
+    visibleWordGoalSummon,
+    visibleFocusPrismSummon,
+    hasMetaInSecondary,
+    hasSecondaryDetails,
+    hasSecondaryBeforeWordCount,
+    hasAnyStatusContent,
+  } = computeStatusBarVisibility({
+    statusBarMode,
+    detailsExpanded,
+    saveState,
+    isDirty,
+    focusMode,
+    statusBarShowSaveState,
+    statusBarShowCursorPos,
+    statusBarShowWordCount,
+    statusBarShowCharCount,
+    statusBarShowReadingTime,
+    statusBarShowFontSize,
+    expWordGoalVial,
+    expFocusPrism,
+  });
 
   const saveLabelKey =
     saveState === 'saving' ? 'saving' : isDirty ? 'unsaved' : 'synced';
@@ -489,6 +506,8 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
             key="status-bar-metadata-root"
             data-testid="status-bar-metadata"
             data-statusbar-mode={statusBarMode}
+            data-statusbar-anchor={compactAnchor ?? ''}
+            data-statusbar-expanded={showFullDetails ? 'true' : 'false'}
             initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 6 }}
@@ -600,7 +619,7 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
                         onClick={() => {
                           setPopoverPinned(false);
                           setPopoverHovered(false);
-                          setControlCenterOpen(true);
+                          openSettingsAt('workspace', 'item:statusbar-mode');
                         }}
                         className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-primary)] transition-colors cursor-pointer"
                       >

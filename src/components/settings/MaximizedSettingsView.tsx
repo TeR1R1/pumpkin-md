@@ -256,18 +256,6 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
     return () => window.cancelAnimationFrame(rafId);
   }, [searchQuery, performSmoothScrollToCategory]);
 
-  // Honor initialSettingsCategory on open
-  useEffect(() => {
-    const initialCat = props.initialSettingsCategory;
-    if (!initialCat || initialCat === 'all') return;
-    setActiveCategory(initialCat);
-    const rafId = window.requestAnimationFrame(() => {
-      performSmoothScrollToCategory(initialCat, true);
-    });
-    return () => window.cancelAnimationFrame(rafId);
-    // Only run on mount or explicit initialSettingsCategory change
-  }, [props.initialSettingsCategory, performSmoothScrollToCategory]);
-
   useEffect(() => {
     if (!resetAllModalOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -331,6 +319,27 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
     },
     [reducedMotion]
   );
+
+  // 打开设置中心或目标变更时，支持直达指定设置项并滚动高亮，否则按初始分区定位
+  useEffect(() => {
+    const initialCat = props.initialSettingsCategory;
+    const initialItemId = props.initialSettingsItemId;
+    if (initialItemId && initialCat && initialCat !== 'all') {
+      handleJumpToSettingItem(initialCat, initialItemId);
+      return;
+    }
+    if (!initialCat || initialCat === 'all') return;
+    setActiveCategory(initialCat);
+    const rafId = window.requestAnimationFrame(() => {
+      performSmoothScrollToCategory(initialCat, true);
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [
+    props.initialSettingsCategory,
+    props.initialSettingsItemId,
+    handleJumpToSettingItem,
+    performSmoothScrollToCategory,
+  ]);
 
   const registryExtraOptions = useMemo(
     () => ({
