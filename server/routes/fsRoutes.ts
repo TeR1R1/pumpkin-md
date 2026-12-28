@@ -5,44 +5,12 @@ import type { ServerConfig } from '../config';
 import { PathSecurityError, type FileNode, type FileStatInfo, type FsUtils } from '../fsUtils';
 import type { MirrorReconciler } from '../mirrorReconciler';
 import type { SseHub } from '../sseHub';
-import { ALLOWED_ASSET_EXTS, registerAssetRoutes } from './assetRoutes';
+import { isKnownBinaryExtension, readEligibleMirrorTextFile } from '../binaryGuard';
+import { registerAssetRoutes } from './assetRoutes';
 import { registerSearchRoutes } from './searchRoutes';
 
 // 与 JSON_BODY_LIMIT（10mb）对齐的文本文件读写体积上限
 export const MAX_TEXT_FILE_BYTES = 10 * 1024 * 1024;
-
-// 除资产白名单外，文本读取接口额外拦截的常见二进制媒体与归档扩展名
-const EXTRA_BINARY_FILE_EXTS = new Set([
-  '.mkv',
-  '.avi',
-  '.wmv',
-  '.flv',
-  '.mp3',
-  '.wav',
-  '.flac',
-  '.aac',
-  '.m4a',
-  '.pdf',
-  '.zip',
-  '.tar',
-  '.gz',
-  '.tgz',
-  '.7z',
-  '.rar',
-  '.exe',
-  '.dll',
-  '.so',
-  '.dylib',
-  '.wasm',
-  '.bin',
-]);
-
-// 运行期判定二进制扩展名，避免模块初始化阶段与 assetRoutes.ts 互相引用产生 TDZ；
-// .svg 属于 UTF-8 XML 文本格式（ZIP 导出与文本场景需按文本读取），不归类为二进制文件
-function isBlockedBinaryTextExt(ext: string): boolean {
-  if (ext === '.svg') return false;
-  return ALLOWED_ASSET_EXTS.has(ext) || EXTRA_BINARY_FILE_EXTS.has(ext);
-}
 
 export interface FsRoutesDeps {
   config: ServerConfig;
@@ -217,8 +185,7 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
         return;
       }
       const absPath = await resolveSafePath(targetPath);
-      const ext = path.extname(absPath).toLowerCase();
-      if (isBlockedBinaryTextExt(ext)) {
+      if (isKnownBinaryExtension(absPath)) {
         res.status(415).json({ error: 'Unsupported binary file type for text reading' });
         return;
       }
@@ -454,8 +421,14 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
             try {
               const st = await fs.stat(absNew);
               if (st.isFile() && !mirror.hasMirrorFile(newV)) {
-                const content = await fs.readFile(absNew, 'utf-8');
-                mirror.recordUserWrite(newV, content, { mtimeMs: st.mtimeMs, size: st.size });
+                // 重命名后补录镜像前必须通过统一二进制与体积守卫，杜绝二进制资产被按 UTF-8 读入镜像
+                const probe = await readEligibleMirrorTextFile(absNew, {
+                  maxBytes: config.maxMirrorFileBytes,
+                  stat: { mtimeMs: st.mtimeMs, size: st.size },
+                });
+                if (probe.eligible) {
+                  mirror.recordUserWrite(newV, probe.content, probe.stat);
+                }
               }
             } catch (err) {
               const code = (err as NodeJS.ErrnoException | null)?.code;
