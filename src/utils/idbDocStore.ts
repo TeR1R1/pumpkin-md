@@ -1,10 +1,44 @@
 const IDB_NAME = 'teriri_workspace_db';
-const IDB_VERSION = 1;
+const IDB_VERSION = 2;
 
 export const STORE_DOC_CACHE = 'doc_cache';
 export const STORE_SYNC_BASELINES = 'sync_baselines';
 export const STORE_PENDING_OPS = 'pending_ops';
 export const STORE_SECURE_KV = 'secure_kv';
+export const STORE_DOC_SNAPSHOTS = 'doc_snapshots';
+export const SNAPSHOT_WS_DOC_INDEX = 'by_workspace_doc';
+export const MAX_SNAPSHOTS_PER_DOC = 30;
+
+export type DocSnapshotLabel = 'auto' | 'milestone' | 'pre-restore';
+
+export interface DocSnapshotRecord {
+  id: string;
+  workspaceId: string;
+  docPath: string;
+  content: string;
+  contentHash: string;
+  charCount: number;
+  createdAt: number;
+  label: DocSnapshotLabel;
+}
+
+export interface SaveDocSnapshotOptions {
+  docPath: string;
+  content: string;
+  label?: DocSnapshotLabel;
+  workspaceId?: string;
+  createdAt?: number;
+  maxSnapshots?: number;
+  /** 为 true 时即使内容与最新快照一致也强制写入（例如手动里程碑或恢复前自动备份） */
+  force?: boolean;
+}
+
+export interface SaveDocSnapshotResult {
+  saved: boolean;
+  deduplicated: boolean;
+  record: DocSnapshotRecord | null;
+  prunedCount: number;
+}
 
 export interface IdbDocCacheRecord {
   path: string;
@@ -63,6 +97,14 @@ export function openWorkspaceDb(): Promise<IDBDatabase | null> {
         }
         if (!db.objectStoreNames.contains(STORE_SECURE_KV)) {
           db.createObjectStore(STORE_SECURE_KV, { keyPath: 'key' });
+        }
+        if (!db.objectStoreNames.contains(STORE_DOC_SNAPSHOTS)) {
+          const snapshotStore = db.createObjectStore(STORE_DOC_SNAPSHOTS, { keyPath: 'id' });
+          if (typeof snapshotStore.createIndex === 'function') {
+            snapshotStore.createIndex(SNAPSHOT_WS_DOC_INDEX, ['workspaceId', 'docPath'], {
+              unique: false,
+            });
+          }
         }
       };
       request.onsuccess = () => {
@@ -504,4 +546,348 @@ export async function setSecureKv<T = unknown>(key: string, value: T): Promise<b
 
 export async function deleteSecureKv(key: string): Promise<void> {
   await runStoreRequest(STORE_SECURE_KV, 'readwrite', (store) => store.delete(key));
+}
+
+// ============================================================================
+// Document Version Snapshots (按 workspaceId + docPath 索引，哈希去重 + 30 条 LRU)
+// ============================================================================
+
+let snapshotIdSequence = 0;
+
+function normalizeSnapshotWorkspaceId(workspaceId?: string): string {
+  return workspaceId && workspaceId.trim() ? workspaceId : DEFAULT_SERVER_WORKSPACE_ID;
+}
+
+/**
+ * 计算快照正文内容的确定性轻量哈希（双 32 位 FNV-1a + 字符长度），
+ * 零外部依赖、同步执行且足以在本地版本去重中避免碰撞。
+ */
+export function computeSnapshotContentHash(content: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < content.length; i++) {
+    const code = content.charCodeAt(i);
+    h1 ^= code;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= code + (i & 0xff);
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  const hex1 = (h1 >>> 0).toString(16).padStart(8, '0');
+  const hex2 = (h2 >>> 0).toString(16).padStart(8, '0');
+  return `${content.length.toString(36)}:${hex1}${hex2}`;
+}
+
+function createSnapshotId(createdAt: number): string {
+  snapshotIdSequence = (snapshotIdSequence + 1) % 1_000_000;
+  const seq = String(snapshotIdSequence).padStart(6, '0');
+  const rand = Math.random().toString(36).slice(2, 6);
+  return `snap_${createdAt}_${seq}_${rand}`;
+}
+
+function isValidSnapshotRecord(item: unknown): item is DocSnapshotRecord {
+  if (!item || typeof item !== 'object') return false;
+  const r = item as Partial<DocSnapshotRecord>;
+  return (
+    typeof r.id === 'string' &&
+    typeof r.workspaceId === 'string' &&
+    typeof r.docPath === 'string' &&
+    typeof r.content === 'string' &&
+    typeof r.contentHash === 'string' &&
+    typeof r.charCount === 'number' &&
+    typeof r.createdAt === 'number' &&
+    (r.label === 'auto' || r.label === 'milestone' || r.label === 'pre-restore')
+  );
+}
+
+function sortSnapshotsNewestFirst(list: DocSnapshotRecord[]): DocSnapshotRecord[] {
+  return [...list].sort((a, b) => {
+    if (b.createdAt !== a.createdAt) {
+      return b.createdAt - a.createdAt;
+    }
+    return b.id.localeCompare(a.id);
+  });
+}
+
+function readSnapshotsForDocInStore(
+  store: IDBObjectStore,
+  workspaceId: string,
+  docPath: string
+): IDBRequest<unknown[]> {
+  const hasIndex =
+    typeof store.index === 'function' &&
+    store.indexNames &&
+    typeof store.indexNames.contains === 'function' &&
+    store.indexNames.contains(SNAPSHOT_WS_DOC_INDEX);
+
+  if (hasIndex && typeof IDBKeyRange !== 'undefined') {
+    const idx = store.index(SNAPSHOT_WS_DOC_INDEX);
+    const key = [workspaceId, docPath];
+    const range =
+      typeof IDBKeyRange.only === 'function'
+        ? IDBKeyRange.only(key)
+        : IDBKeyRange.bound(key, key);
+    return idx.getAll(range);
+  }
+  return store.getAll();
+}
+
+/**
+ * 查询指定文档的全部本地版本快照（按创建时间倒序排列，最新在前）。
+ * 在 IndexedDB 不可用（隐私模式/测试环境）时安全返回空数组。
+ */
+export async function listDocSnapshots(
+  docPath: string,
+  workspaceId?: string
+): Promise<DocSnapshotRecord[]> {
+  if (!docPath) return [];
+  const wsId = normalizeSnapshotWorkspaceId(workspaceId);
+  const rawList = await runStoreRequest<unknown[]>(
+    STORE_DOC_SNAPSHOTS,
+    'readonly',
+    (store) => readSnapshotsForDocInStore(store, wsId, docPath)
+  );
+  if (!Array.isArray(rawList)) return [];
+  const filtered = rawList.filter(
+    (item): item is DocSnapshotRecord =>
+      isValidSnapshotRecord(item) && item.workspaceId === wsId && item.docPath === docPath
+  );
+  return sortSnapshotsNewestFirst(filtered);
+}
+
+/**
+ * 写入一条文档本地快照：
+ * 1. 默认按内容哈希与最新快照去重（内容一致且非 force 时跳过写入）；
+ * 2. 写入后按文档维度执行 LRU 自动裁剪，最多保留 `maxSnapshots`（默认 30）条最新快照；
+ * 3. IndexedDB 不可用时安全降级不抛错。
+ */
+export async function saveDocSnapshot(
+  options: SaveDocSnapshotOptions
+): Promise<SaveDocSnapshotResult> {
+  const {
+    docPath,
+    content,
+    label = 'auto',
+    workspaceId,
+    createdAt = Date.now(),
+    maxSnapshots = MAX_SNAPSHOTS_PER_DOC,
+    force = false,
+  } = options;
+
+  if (!docPath) {
+    return { saved: false, deduplicated: false, record: null, prunedCount: 0 };
+  }
+
+  const db = await openWorkspaceDb();
+  if (!db) {
+    return { saved: false, deduplicated: false, record: null, prunedCount: 0 };
+  }
+
+  const wsId = normalizeSnapshotWorkspaceId(workspaceId);
+  const contentHash = computeSnapshotContentHash(content);
+  const safeLimit = Math.max(1, Math.floor(maxSnapshots));
+
+  return new Promise<SaveDocSnapshotResult>((resolve) => {
+    let settled = false;
+    const finish = (result: SaveDocSnapshotResult) => {
+      if (settled) return;
+      settled = true;
+      resolve(result);
+    };
+
+    try {
+      const tx = db.transaction(STORE_DOC_SNAPSHOTS, 'readwrite');
+      const store = tx.objectStore(STORE_DOC_SNAPSHOTS);
+      const readReq = readSnapshotsForDocInStore(store, wsId, docPath);
+
+      let resultToCommit: SaveDocSnapshotResult = {
+        saved: false,
+        deduplicated: false,
+        record: null,
+        prunedCount: 0,
+      };
+
+      readReq.onsuccess = () => {
+        const raw = Array.isArray(readReq.result) ? readReq.result : [];
+        const existing = sortSnapshotsNewestFirst(
+          raw.filter(
+            (item): item is DocSnapshotRecord =>
+              isValidSnapshotRecord(item) &&
+              item.workspaceId === wsId &&
+              item.docPath === docPath
+          )
+        );
+
+        const latest = existing[0] ?? null;
+        if (!force && latest && latest.contentHash === contentHash && latest.content === content) {
+          resultToCommit = {
+            saved: false,
+            deduplicated: true,
+            record: latest,
+            prunedCount: 0,
+          };
+          return;
+        }
+
+        const record: DocSnapshotRecord = {
+          id: createSnapshotId(createdAt),
+          workspaceId: wsId,
+          docPath,
+          content,
+          contentHash,
+          charCount: content.length,
+          createdAt,
+          label,
+        };
+
+        store.put(record);
+
+        const nextList = sortSnapshotsNewestFirst([record, ...existing]);
+        let prunedCount = 0;
+        if (nextList.length > safeLimit) {
+          const toPrune = nextList.slice(safeLimit);
+          for (const stale of toPrune) {
+            store.delete(stale.id);
+            prunedCount += 1;
+          }
+        }
+
+        resultToCommit = {
+          saved: true,
+          deduplicated: false,
+          record,
+          prunedCount,
+        };
+      };
+
+      readReq.onerror = () => {
+        finish({ saved: false, deduplicated: false, record: null, prunedCount: 0 });
+      };
+      tx.oncomplete = () => {
+        finish(resultToCommit);
+      };
+      tx.onerror = () => {
+        finish({ saved: false, deduplicated: false, record: null, prunedCount: 0 });
+      };
+      tx.onabort = () => {
+        finish({ saved: false, deduplicated: false, record: null, prunedCount: 0 });
+      };
+    } catch (err) {
+      console.warn('[idbDocStore] 写入文档版本快照失败:', { docPath, workspaceId: wsId, error: err });
+      finish({ saved: false, deduplicated: false, record: null, prunedCount: 0 });
+    }
+  });
+}
+
+/**
+ * 按快照 ID 删除单条本地版本快照。
+ */
+export async function deleteDocSnapshot(snapshotId: string): Promise<boolean> {
+  if (!snapshotId) return false;
+  const db = await openWorkspaceDb();
+  if (!db) return false;
+  return new Promise<boolean>((resolve) => {
+    try {
+      const tx = db.transaction(STORE_DOC_SNAPSHOTS, 'readwrite');
+      const store = tx.objectStore(STORE_DOC_SNAPSHOTS);
+      store.delete(snapshotId);
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+      tx.onabort = () => resolve(false);
+    } catch (err) {
+      console.warn('[idbDocStore] 删除文档版本快照失败:', { snapshotId, error: err });
+      resolve(false);
+    }
+  });
+}
+
+/**
+ * 文档或目录删除时，同步清理对应路径及其子路径下的全部快照。
+ */
+export async function removeDocSnapshotsPrefix(
+  pathPrefix: string,
+  workspaceId?: string
+): Promise<void> {
+  if (!pathPrefix) return;
+  const db = await openWorkspaceDb();
+  if (!db) return;
+  const wsId = normalizeSnapshotWorkspaceId(workspaceId);
+  const childPrefix = `${pathPrefix}/`;
+
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(STORE_DOC_SNAPSHOTS, 'readwrite');
+      const store = tx.objectStore(STORE_DOC_SNAPSHOTS);
+      const getAllReq = store.getAll();
+      getAllReq.onsuccess = () => {
+        const list = Array.isArray(getAllReq.result) ? getAllReq.result : [];
+        for (const item of list) {
+          if (
+            isValidSnapshotRecord(item) &&
+            item.workspaceId === wsId &&
+            (item.docPath === pathPrefix || item.docPath.startsWith(childPrefix))
+          ) {
+            store.delete(item.id);
+          }
+        }
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    } catch (err) {
+      console.warn('[idbDocStore] 批量清理文档版本快照失败:', {
+        pathPrefix,
+        workspaceId: wsId,
+        error: err,
+      });
+      resolve();
+    }
+  });
+}
+
+/**
+ * 文档或目录重命名/移动时，同步迁移对应路径及其子路径下的全部快照路径。
+ */
+export async function migrateDocSnapshotsPrefix(
+  oldPath: string,
+  newPath: string,
+  workspaceId?: string
+): Promise<void> {
+  if (!oldPath || !newPath || oldPath === newPath) return;
+  const db = await openWorkspaceDb();
+  if (!db) return;
+  const wsId = normalizeSnapshotWorkspaceId(workspaceId);
+  const childPrefix = `${oldPath}/`;
+
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(STORE_DOC_SNAPSHOTS, 'readwrite');
+      const store = tx.objectStore(STORE_DOC_SNAPSHOTS);
+      const getAllReq = store.getAll();
+      getAllReq.onsuccess = () => {
+        const list = Array.isArray(getAllReq.result) ? getAllReq.result : [];
+        for (const item of list) {
+          if (!isValidSnapshotRecord(item) || item.workspaceId !== wsId) continue;
+          if (item.docPath === oldPath) {
+            store.put({ ...item, docPath: newPath });
+          } else if (item.docPath.startsWith(childPrefix)) {
+            store.put({
+              ...item,
+              docPath: `${newPath}${item.docPath.slice(oldPath.length)}`,
+            });
+          }
+        }
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    } catch (err) {
+      console.warn('[idbDocStore] 迁移文档版本快照路径失败:', {
+        oldPath,
+        newPath,
+        workspaceId: wsId,
+        error: err,
+      });
+      resolve();
+    }
+  });
 }

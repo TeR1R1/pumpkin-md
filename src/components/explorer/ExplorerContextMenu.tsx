@@ -14,6 +14,7 @@ import {
   Download,
   FileCode2,
   Printer,
+  History,
 } from 'lucide-react';
 import { FileNode } from '../../types/editor';
 import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../../theme';
@@ -61,6 +62,7 @@ export const ExplorerContextMenu = React.memo(function ExplorerContextMenu({
     exportWorkspaceZip,
     exportDocumentAsHtml,
     printDocument,
+    openVersionHistory,
   } = slice;
 
   useEffect(() => {
@@ -166,6 +168,18 @@ export const ExplorerContextMenu = React.memo(function ExplorerContextMenu({
                 <span className="flex items-center gap-2">
                   <Copy className="w-3.5 h-3.5 text-[var(--accent-success)]" />
                   <span>创建文档副本</span>
+                </span>
+              </button>
+              <button
+                onClick={() => {
+                  openVersionHistory(node.path);
+                  onClose();
+                }}
+                className={itemCls}
+              >
+                <span className="flex items-center gap-2">
+                  <History className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                  <span>查看本地版本历史</span>
                 </span>
               </button>
               <button

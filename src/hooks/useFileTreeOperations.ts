@@ -2,6 +2,10 @@ import type React from 'react';
 import type { FileNode } from '../types/editor';
 import { migrateDocCachePath, removeDocCacheTree } from '../utils/docCache';
 import {
+  migrateDocSnapshotsPrefix,
+  removeDocSnapshotsPrefix,
+} from '../utils/idbDocStore';
+import {
   WorkspaceProviderError,
   readWorkspaceJson,
   writeWorkspaceJson,
@@ -122,6 +126,7 @@ export function useFileTreeOperations({
         localStorageDebounceTimerRef.current = null;
       }
       migrateDocCachePath(oldPath, newPath, wsId);
+      void migrateDocSnapshotsPrefix(oldPath, newPath, wsId);
       const parsedDel = readWorkspaceJson<string[]>(wsId, 'deleted_paths', []);
       const nextDel = parsedDel.filter((p) => p !== newPath && !p.startsWith(`${newPath}/`));
       if (!nextDel.includes(oldPath)) nextDel.push(oldPath);
@@ -167,6 +172,7 @@ export function useFileTreeOperations({
     try {
       await provider.deleteItem(node.path);
       removeDocCacheTree(node.path, wsId);
+      void removeDocSnapshotsPrefix(node.path, wsId);
       const parsed = readWorkspaceJson<string[]>(wsId, 'deleted_paths', []);
       if (!parsed.includes(node.path)) {
         parsed.push(node.path);
@@ -225,6 +231,7 @@ export function useFileTreeOperations({
       }
 
       migrateDocCachePath(sourcePath, newPath, wsId);
+      void migrateDocSnapshotsPrefix(sourcePath, newPath, wsId);
       const parsedDel = readWorkspaceJson<string[]>(wsId, 'deleted_paths', []);
       const nextDel = parsedDel.filter((p) => p !== newPath && !p.startsWith(`${newPath}/`));
       if (!nextDel.includes(sourcePath)) nextDel.push(sourcePath);

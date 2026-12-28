@@ -20,6 +20,8 @@ import {
   Compass,
   FileCode2,
   Printer,
+  History,
+  BookmarkPlus,
 } from 'lucide-react';
 import type { CommandPaletteSlice } from '../../hooks/useAppSlices';
 import { useFocusPrismSummary } from '../../stores/focusPrismStore';
@@ -90,6 +92,8 @@ export type BuildCommandItemsParams = Pick<
   | 'setShortcutsOpen'
   | 'exportDocumentAsHtml'
   | 'printDocument'
+  | 'openVersionHistory'
+  | 'createMilestoneSnapshot'
   | 'showToast'
 > & {
   closePalette: (restoreFocus?: boolean) => void;
@@ -136,6 +140,8 @@ export function buildCommandItems({
   setShortcutsOpen,
   exportDocumentAsHtml,
   printDocument,
+  openVersionHistory,
+  createMilestoneSnapshot,
   showToast,
 }: BuildCommandItemsParams): CommandItem[] {
   const items: CommandItem[] = [
@@ -423,6 +429,28 @@ export function buildCommandItems({
       run: () => {
         closePalette(false);
         setFindOpen(true);
+      },
+    },
+    {
+      id: 'open-version-history',
+      title: '查看文档本地版本历史',
+      subtitle: '回溯自动快照与里程碑版本，进行行级差异对比与安全恢复',
+      keywords: '版本 历史 快照 差异 对比 回溯 恢复 version history snapshot diff restore',
+      icon: <History className="w-4 h-4" />,
+      run: () => {
+        closePalette(false);
+        openVersionHistory();
+      },
+    },
+    {
+      id: 'create-milestone-snapshot',
+      title: '创建当前文档里程碑快照',
+      subtitle: '立即将当前文档状态归档为一条本地里程碑版本快照',
+      keywords: '里程碑 快照 备份 版本 保存 milestone snapshot backup version',
+      icon: <BookmarkPlus className="w-4 h-4" />,
+      run: () => {
+        closePalette(true);
+        void createMilestoneSnapshot();
       },
     },
     {
