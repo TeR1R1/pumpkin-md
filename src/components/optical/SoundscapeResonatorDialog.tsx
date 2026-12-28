@@ -1,0 +1,508 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import {
+  CloudRain,
+  Flame,
+  Pause,
+  Play,
+  Radio,
+  Volume2,
+  VolumeX,
+  Waves,
+  Wind,
+  X,
+} from 'lucide-react';
+import type { ColorPresetId } from '../../types/editor';
+import { INSTANT_TRANSITION, useMotionConfig } from '../../contexts/MotionConfigContext';
+import { UI_RADIUS_CLASSES, UI_TOKEN_CLASSES, getSurfaceClass } from '../../theme';
+import { Z_CLASS } from '../../constants/zIndex';
+import { SmoothCollapse, SmoothSwap, StableLabelSlot } from '../MotionPrimitives';
+import { useDampedPointerParallax } from '../../hooks/useDampedPointerParallax';
+import { useSoundscapeSummary } from '../../stores/soundscapeStore';
+import {
+  pauseSoundscape,
+  sampleSoundscapeSpectrumSync,
+  setSoundscapeMuted,
+  startSoundscape,
+  updateSoundscapeMasterVolume,
+  updateSoundscapeMix,
+} from '../../utils/ambientSoundscapeLoader';
+import type { SoundscapeSpectrumEnvelope } from '../../utils/ambientSoundscapeEngine';
+import {
+  SOUNDSCAPE_CHANNEL_META,
+  SOUNDSCAPE_PRESETS,
+  getSoundscapeThemeTokens,
+  matchSoundscapePresetId,
+  normalizeSoundscapeMix,
+  normalizeSoundscapeVolume,
+  type SoundscapeChannelId,
+  type SoundscapeMix,
+  type SoundscapePresetId,
+} from '../../utils/soundscapeResonatorHelpers';
+import { SoundscapeResonatorSvg } from './SoundscapeResonatorSvg';
+import '../../styles/optical-instruments.css';
+
+export interface SoundscapeResonatorDialogProps {
+  open: boolean;
+  onClose: () => void;
+  masterVolume: number;
+  onChangeMasterVolume: (nextVolume: number) => void;
+  mix: SoundscapeMix;
+  onChangeMix: (nextMix: SoundscapeMix) => void;
+  darkMode: boolean;
+  colorPreset: ColorPresetId;
+}
+
+const ZERO_SPECTRUM: SoundscapeSpectrumEnvelope = Object.freeze({
+  low: 0,
+  mid: 0,
+  high: 0,
+  overall: 0,
+});
+
+const CHANNEL_ICON_MAP: Readonly<
+  Record<SoundscapeChannelId, React.ComponentType<{ className?: string }>>
+> = {
+  rain: CloudRain,
+  brown: Waves,
+  wind: Wind,
+  fire: Flame,
+};
+
+export const SoundscapeResonatorDialog = React.memo(function SoundscapeResonatorDialog({
+  open,
+  onClose,
+  masterVolume,
+  onChangeMasterVolume,
+  mix,
+  onChangeMix,
+  darkMode,
+  colorPreset,
+}: SoundscapeResonatorDialogProps) {
+  const {
+    animDurationScale,
+    uiPopoverTransition,
+    instrumentSpring,
+    pressDetent,
+    reducedMotion,
+  } = useMotionConfig();
+
+  const summary = useSoundscapeSummary();
+  const isPlaying = summary.status === 'playing';
+  const isMuted = summary.muted;
+
+  const normalizedMasterVolume = normalizeSoundscapeVolume(masterVolume);
+  const normalizedMix = useMemo(() => normalizeSoundscapeMix(mix), [mix]);
+  const activePresetId = useMemo(
+    () => matchSoundscapePresetId(normalizedMix),
+    [normalizedMix]
+  );
+
+  const tokens = useMemo(
+    () => getSoundscapeThemeTokens(darkMode, colorPreset),
+    [darkMode, colorPreset]
+  );
+
+  // 复用共享阻尼指针视差钩子，与全站光学器件保持一致手感
+  const {
+    pointerNorm,
+    isHovered: isStageHovered,
+    handlePointerEnter: handleStagePointerEnter,
+    handlePointerMove: handleStagePointerMove,
+    handlePointerLeave: handleStagePointerLeave,
+  } = useDampedPointerParallax({
+    active: open,
+    reducedMotion,
+    animDurationScale,
+  });
+
+  const [spectrum, setSpectrum] = useState<SoundscapeSpectrumEnvelope>(ZERO_SPECTRUM);
+  const [phaseRad, setPhaseRad] = useState<number>(0);
+
+  // 仅当浮层展开、正在播放、未静音且未开启 reducedMotion 时运行 rAF 频谱与驻波采样循环
+  useEffect(() => {
+    if (!open || !isPlaying || isMuted || reducedMotion) {
+      setSpectrum(ZERO_SPECTRUM);
+      return undefined;
+    }
+
+    let rafId = 0;
+    let lastTs = performance.now();
+    const tick = (nowTs: number) => {
+      const dtSec = Math.min(0.05, Math.max(0.001, (nowTs - lastTs) / 1000));
+      lastTs = nowTs;
+      const sampled = sampleSoundscapeSpectrumSync();
+      setSpectrum(sampled);
+      setPhaseRad((prev) => (prev + dtSec * (2.2 + sampled.overall * 2.4)) % (Math.PI * 20));
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+    };
+  }, [open, isPlaying, isMuted, reducedMotion]);
+
+  // 外部设置中心调节总音量或预设时同步至运行中的声景引擎
+  useEffect(() => {
+    updateSoundscapeMasterVolume(normalizedMasterVolume);
+  }, [normalizedMasterVolume]);
+
+  useEffect(() => {
+    updateSoundscapeMix(normalizedMix);
+  }, [normalizedMix]);
+
+  // 按 Esc 仅收起光学浮层，不中断后台平稳播放的环境声景
+  useEffect(() => {
+    if (!open) return undefined;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown, true);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown, true);
+    };
+  }, [open, onClose]);
+
+  const handleTogglePlay = useCallback(() => {
+    if (isPlaying) {
+      pauseSoundscape();
+      return;
+    }
+    startSoundscape(normalizedMix, normalizedMasterVolume, isMuted);
+  }, [isPlaying, normalizedMix, normalizedMasterVolume, isMuted]);
+
+  const handleToggleMute = useCallback(() => {
+    setSoundscapeMuted(!isMuted);
+  }, [isMuted]);
+
+  const handleSelectPreset = useCallback(
+    (presetId: SoundscapePresetId) => {
+      const preset = SOUNDSCAPE_PRESETS.find((p) => p.id === presetId);
+      if (!preset) return;
+      const nextMix: SoundscapeMix = { ...preset.mix };
+      onChangeMix(nextMix);
+      if (isPlaying) {
+        updateSoundscapeMix(nextMix);
+      } else {
+        // 用户手势点击预设时顺滑淡入播放，实现一键进入声景氛围
+        startSoundscape(nextMix, normalizedMasterVolume, false);
+      }
+    },
+    [onChangeMix, isPlaying, normalizedMasterVolume]
+  );
+
+  const handleChannelChange = useCallback(
+    (channelId: SoundscapeChannelId, nextValue: number) => {
+      const clamped = normalizeSoundscapeVolume(nextValue, 0);
+      const nextMix: SoundscapeMix = {
+        ...normalizedMix,
+        [channelId]: clamped,
+      };
+      onChangeMix(nextMix);
+      updateSoundscapeMix(nextMix);
+    },
+    [normalizedMix, onChangeMix]
+  );
+
+  const handleToggleChannelQuick = useCallback(
+    (channelId: SoundscapeChannelId) => {
+      const current = normalizedMix[channelId];
+      const nextLevel = current >= 0.05 ? 0 : 0.55;
+      handleChannelChange(channelId, nextLevel);
+    },
+    [normalizedMix, handleChannelChange]
+  );
+
+  const handleMasterVolumeChange = useCallback(
+    (nextVolume: number) => {
+      const clamped = normalizeSoundscapeVolume(nextVolume);
+      onChangeMasterVolume(clamped);
+      updateSoundscapeMasterVolume(clamped);
+      if (isMuted && clamped > 0) {
+        setSoundscapeMuted(false);
+      }
+    },
+    [onChangeMasterVolume, isMuted]
+  );
+
+  const statusLabel = isPlaying ? (isMuted ? '已静音' : '播放中') : summary.status === 'paused' ? '已暂停' : '待机';
+  const primaryActionLabel = isPlaying ? '暂停声景' : '开始共鸣';
+
+  return (
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          data-testid="soundscape-resonator-popover"
+          role="dialog"
+          aria-label="光学声景共鸣器"
+          initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 12, scale: 0.95 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.96 }}
+          transition={reducedMotion ? uiPopoverTransition : instrumentSpring}
+          style={{ transformOrigin: 'bottom right' }}
+          className={`fixed bottom-12 right-6 w-[364px] rounded-2xl p-4 select-none ${Z_CLASS.topBarPopover} ${getSurfaceClass('popover', darkMode)}`}
+        >
+          {/* 顶部标题栏 */}
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <div className="flex items-center gap-2 min-w-0">
+              <span
+                className="inline-flex items-center justify-center w-6 h-6 rounded-full shrink-0"
+                style={{
+                  backgroundColor: tokens.badgeBg,
+                  color: tokens.activeText,
+                }}
+              >
+                <Radio className="w-3.5 h-3.5" />
+              </span>
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-[var(--text-primary)] leading-tight">
+                  光学声景共鸣器
+                </div>
+                <div className="text-[11px] text-[var(--text-muted)] leading-tight mt-0.5 truncate">
+                  {summary.activeSummary} · 本地零依赖合成
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1 shrink-0">
+              <span
+                data-testid="soundscape-resonator-status"
+                className="inline-block min-w-[42px] text-right text-[11px] font-medium"
+                style={
+                  isPlaying && !isMuted
+                    ? { color: tokens.activeText }
+                    : { color: 'var(--text-muted)' }
+                }
+              >
+                <SmoothSwap swapKey={statusLabel} className="inline-flex">
+                  {statusLabel}
+                </SmoothSwap>
+              </span>
+              <motion.button
+                type="button"
+                data-testid="soundscape-mute-toggle"
+                whileTap={reducedMotion ? undefined : { scale: pressDetent.scale }}
+                transition={pressDetent.transition}
+                onClick={handleToggleMute}
+                title={isMuted ? '取消静音' : '静音环境声景'}
+                aria-label={isMuted ? '取消静音' : '静音环境声景'}
+                className="p-1.5 rounded-full text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+              >
+                <SmoothSwap swapKey={isMuted} className="inline-flex">
+                  {isMuted ? (
+                    <VolumeX className="w-3.5 h-3.5" />
+                  ) : (
+                    <Volume2 className="w-3.5 h-3.5" />
+                  )}
+                </SmoothSwap>
+              </motion.button>
+              <motion.button
+                type="button"
+                data-testid="soundscape-resonator-close"
+                whileTap={reducedMotion ? undefined : { scale: pressDetent.scale }}
+                transition={pressDetent.transition}
+                onClick={onClose}
+                title={
+                  isPlaying
+                    ? '收起浮层（环境声景将在后台持续播放）'
+                    : '收起声景共鸣器 (Esc)'
+                }
+                aria-label="收起光学声景共鸣器"
+                className="p-1.5 rounded-full text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </motion.button>
+            </div>
+          </div>
+
+          {/* 厚壁石英光学共鸣腔舞台 */}
+          <div
+            data-testid="soundscape-resonator-stage"
+            data-hovered={isStageHovered ? 'true' : 'false'}
+            onPointerEnter={handleStagePointerEnter}
+            onPointerMove={handleStagePointerMove}
+            onPointerLeave={handleStagePointerLeave}
+            title={
+              reducedMotion
+                ? '光学声景共鸣腔'
+                : '移动指针可微调石英腔镜面高光与光学色散角度'
+            }
+            className={`relative flex items-center justify-center ${UI_RADIUS_CLASSES.card} overflow-hidden mb-3 cursor-pointer ${UI_TOKEN_CLASSES.opticalStage}`}
+          >
+            <SoundscapeResonatorSvg
+              pointerNorm={pointerNorm}
+              isHovered={isStageHovered}
+              isPlaying={isPlaying}
+              muted={isMuted}
+              spectrum={spectrum}
+              phaseRad={phaseRad}
+              mix={normalizedMix}
+              masterVolume={normalizedMasterVolume}
+              tokens={tokens}
+              darkMode={darkMode}
+            />
+          </div>
+
+          {/* 播放主控制与总音量条 */}
+          <div className="flex items-center gap-2.5 mb-2.5">
+            <motion.button
+              type="button"
+              data-testid="soundscape-play-toggle"
+              whileTap={reducedMotion ? undefined : { scale: pressDetent.scale, y: 1 }}
+              transition={pressDetent.transition}
+              onClick={handleTogglePlay}
+              className={`inline-flex items-center justify-center gap-1.5 py-2 px-4 rounded-full text-xs font-medium cursor-pointer transition-colors shrink-0 ${UI_TOKEN_CLASSES.primaryButton}`}
+            >
+              <SmoothSwap swapKey={isPlaying} className="inline-flex shrink-0">
+                {isPlaying ? (
+                  <Pause className="w-3.5 h-3.5" />
+                ) : (
+                  <Play className="w-3.5 h-3.5" />
+                )}
+              </SmoothSwap>
+              <StableLabelSlot
+                activeKey={primaryActionLabel}
+                label={primaryActionLabel}
+                reserveLabels={['开始共鸣', '暂停声景']}
+              />
+            </motion.button>
+
+            <div
+              className={`flex-1 flex items-center gap-2 px-3 py-1.5 ${UI_RADIUS_CLASSES.card} bg-[var(--surface-input-subtle)] border border-[var(--border-subtle)] min-w-0`}
+            >
+              <span className="text-[11px] text-[var(--text-muted)] shrink-0">总量</span>
+              <input
+                type="range"
+                data-testid="soundscape-master-volume"
+                aria-label="声景总音量"
+                min={0}
+                max={1}
+                step={0.01}
+                value={isMuted ? 0 : normalizedMasterVolume}
+                onChange={(e) => handleMasterVolumeChange(Number(e.target.value))}
+                className="flex-1 min-w-0 h-1.5 accent-[var(--accent-primary)] cursor-pointer"
+              />
+              <span className="text-[11px] font-editorial-mono tabular-nums text-[var(--text-secondary)] w-8 text-right shrink-0">
+                {Math.round((isMuted ? 0 : normalizedMasterVolume) * 100)}%
+              </span>
+            </div>
+          </div>
+
+          {/* 3 套一键组合预设胶囊 */}
+          <div className="grid grid-cols-3 gap-1.5 mb-3">
+            {SOUNDSCAPE_PRESETS.map((preset) => {
+              const isActive = activePresetId === preset.id;
+              return (
+                <motion.button
+                  key={preset.id}
+                  type="button"
+                  data-testid={`soundscape-preset-${preset.id}`}
+                  whileTap={reducedMotion ? undefined : { scale: pressDetent.scale }}
+                  transition={pressDetent.transition}
+                  onClick={() => handleSelectPreset(preset.id)}
+                  title={preset.subtitle}
+                  className={`relative py-1.5 px-2 rounded-full text-[11px] font-medium transition-colors cursor-pointer truncate ${
+                    isActive
+                      ? 'text-[var(--accent-on-primary)]'
+                      : UI_TOKEN_CLASSES.controlButton
+                  }`}
+                >
+                  {isActive &&
+                    (reducedMotion ? (
+                      <span
+                        data-preset-pill="static"
+                        className="absolute inset-0 rounded-full bg-[var(--accent-primary)]"
+                      />
+                    ) : (
+                      <motion.span
+                        data-preset-pill="animated"
+                        layoutId="soundscapePresetActivePill"
+                        transition={instrumentSpring ?? INSTANT_TRANSITION}
+                        className="absolute inset-0 rounded-full bg-[var(--accent-primary)]"
+                      />
+                    ))}
+                  <span className="relative z-10">{preset.label}</span>
+                </motion.button>
+              );
+            })}
+          </div>
+
+          {/* 4 路独立声景通道推子 */}
+          <div
+            className={`p-2.5 ${UI_RADIUS_CLASSES.card} bg-[var(--surface-input-subtle)] border border-[var(--border-subtle)] space-y-2`}
+          >
+            {SOUNDSCAPE_CHANNEL_META.map((channel) => {
+              const Icon = CHANNEL_ICON_MAP[channel.id];
+              const level = normalizedMix[channel.id];
+              const isChannelActive = level >= 0.05;
+              const channelColor = tokens.channelColors[channel.id];
+
+              return (
+                <div
+                  key={channel.id}
+                  data-testid={`soundscape-channel-${channel.id}`}
+                  className="flex items-center gap-2"
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleToggleChannelQuick(channel.id)}
+                    title={
+                      isChannelActive
+                        ? `快速静音「${channel.label}」`
+                        : `开启「${channel.label}」`
+                    }
+                    className="inline-flex items-center gap-1.5 w-[74px] text-left text-[11px] font-medium cursor-pointer shrink-0 transition-colors"
+                    style={{
+                      color: isChannelActive ? 'var(--text-primary)' : 'var(--text-muted)',
+                    }}
+                  >
+                    <span
+                      className="inline-flex items-center justify-center w-4 h-4 rounded-full shrink-0"
+                      style={{
+                        color: isChannelActive ? channelColor : 'var(--text-muted)',
+                      }}
+                    >
+                      <Icon className="w-3.5 h-3.5" />
+                    </span>
+                    <span className="truncate">{channel.label}</span>
+                  </button>
+
+                  <input
+                    type="range"
+                    data-testid={`soundscape-slider-${channel.id}`}
+                    aria-label={`${channel.label}音量`}
+                    min={0}
+                    max={1}
+                    step={0.01}
+                    value={level}
+                    onChange={(e) =>
+                      handleChannelChange(channel.id, Number(e.target.value))
+                    }
+                    style={{ accentColor: channelColor }}
+                    className="flex-1 min-w-0 h-1.5 cursor-pointer"
+                  />
+
+                  <span className="text-[11px] font-editorial-mono tabular-nums text-[var(--text-secondary)] w-8 text-right shrink-0">
+                    {Math.round(level * 100)}%
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+
+          <SmoothCollapse open={isPlaying}>
+            <p className="mt-2.5 text-center text-[11px] text-[var(--text-muted)]">
+              按 Esc 收起浮层后，声景将在后台持续平稳播放
+            </p>
+          </SmoothCollapse>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+});
+
+export default SoundscapeResonatorDialog;

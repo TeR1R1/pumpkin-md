@@ -37,9 +37,13 @@ import type {
 import { DEFAULT_AUTO_PAIR_RULES, DEFAULT_CN_PUNCT_RULES } from '../utils/textHelpers';
 import {
   DEFAULT_FOCUS_PRISM_MINUTES,
+  DEFAULT_SOUNDSCAPE_MASTER_VOLUME,
   FOCUS_PRISM_CHIME_MUTED_STORAGE_KEY,
   normalizeFocusPrismMinutes,
+  normalizeSoundscapeMix,
+  normalizeSoundscapeVolume,
   normalizeWordGoalTarget,
+  type SoundscapeMix,
 } from '../utils/experimentalPrefsHelpers';
 import { DEFAULT_PINNED_QUICK_SETTING_IDS } from '../components/settings/types';
 import {
@@ -143,6 +147,9 @@ export interface ManagedPrefSetters {
   setExpWikilinkAstrolabe: React.Dispatch<React.SetStateAction<boolean>>;
   setExpProseCadenceSpectrometer: React.Dispatch<React.SetStateAction<boolean>>;
   setExpLongSentenceHint: React.Dispatch<React.SetStateAction<boolean>>;
+  setExpSoundscapeResonator: React.Dispatch<React.SetStateAction<boolean>>;
+  setSoundscapeMasterVolume: React.Dispatch<React.SetStateAction<number>>;
+  setSoundscapeMix: React.Dispatch<React.SetStateAction<SoundscapeMix>>;
   setExpPushAnim: React.Dispatch<React.SetStateAction<boolean>>;
   setPushAnimTyping: React.Dispatch<React.SetStateAction<boolean>>;
   setPushAnimDelete: React.Dispatch<React.SetStateAction<boolean>>;
@@ -449,6 +456,21 @@ export function buildManagedPrefSyncHandlers(
     teriri_exp_wikilink_astrolabe: makeBoolHandler(setters.setExpWikilinkAstrolabe, false),
     teriri_exp_prose_cadence_spectrometer: makeBoolHandler(setters.setExpProseCadenceSpectrometer, false),
     teriri_exp_long_sentence_hint: makeBoolHandler(setters.setExpLongSentenceHint, false),
+    teriri_exp_soundscape_resonator: makeBoolHandler(setters.setExpSoundscapeResonator, false),
+    teriri_soundscape_master_volume: {
+      apply: (raw) => {
+        const next = normalizeSoundscapeVolume(raw, DEFAULT_SOUNDSCAPE_MASTER_VOLUME);
+        setters.setSoundscapeMasterVolume(next);
+        return String(next);
+      },
+    },
+    teriri_soundscape_mix: {
+      apply: (raw) => {
+        const next = normalizeSoundscapeMix(parseJsonOrNull(raw));
+        setters.setSoundscapeMix(next);
+        return JSON.stringify(next);
+      },
+    },
     teriri_exp_push_anim: makeBoolHandler(setters.setExpPushAnim, true),
     teriri_push_anim_typing: makeBoolHandler(setters.setPushAnimTyping, true),
     teriri_push_anim_delete: makeBoolHandler(setters.setPushAnimDelete, true),
