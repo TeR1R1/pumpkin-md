@@ -20,6 +20,8 @@ import {
 } from '../../theme';
 import { Z_CLASS } from '../../constants/zIndex';
 import { SmoothSwap } from '../MotionPrimitives';
+import { overlayStackManager, useOverlayLayer } from '../../hooks/useOverlayLayer';
+import { useFocusTrapAndRestore } from '../../hooks/useFocusTrapAndRestore';
 import {
   ASTROLABE_FILTER_OPTIONS,
   ASTROLABE_RELATION_LABELS,
@@ -92,7 +94,6 @@ export const WikilinkAstrolabeDialog = React.memo(function WikilinkAstrolabeDial
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
-  const previousFocusRef = useRef<HTMLElement | null>(null);
 
   // Sync focal center when opened or active document changes
   useEffect(() => {
@@ -103,21 +104,18 @@ export const WikilinkAstrolabeDialog = React.memo(function WikilinkAstrolabeDial
     }
   }, [open, currentDocPath]);
 
-  // Capture & restore focus cleanly across open/close lifecycle
-  useEffect(() => {
-    if (open) {
-      previousFocusRef.current = document.activeElement as HTMLElement | null;
-      requestAnimationFrame(() => {
-        dialogRef.current?.focus({ preventScroll: true });
-      });
-    } else if (previousFocusRef.current) {
-      const prev = previousFocusRef.current;
-      previousFocusRef.current = null;
-      if (prev.isConnected && typeof prev.focus === 'function') {
-        requestAnimationFrame(() => prev.focus({ preventScroll: true }));
-      }
-    }
-  }, [open]);
+  useOverlayLayer({
+    id: 'wikilink-astrolabe-dialog',
+    open,
+    onClose,
+  });
+
+  useFocusTrapAndRestore({
+    open,
+    containerRef: dialogRef,
+    trapTab: false,
+    overlayId: 'wikilink-astrolabe-dialog',
+  });
 
   const tokens = useMemo(
     () => getAstrolabeThemeTokens(darkMode, colorPreset),
@@ -213,14 +211,11 @@ export const WikilinkAstrolabeDialog = React.memo(function WikilinkAstrolabeDial
     setSelectedNodeId(`doc:${currentDocPath}`);
   }, [currentDocPath]);
 
-  // Full keyboard navigation: Arrow keys / Tab / Shift+Tab / Space / Enter / Escape
+  // Full keyboard navigation: Arrow keys / Tab / Shift+Tab / Space / Enter (guarded by top-most overlay)
   useEffect(() => {
     if (!open) return undefined;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        onClose();
+      if (!overlayStackManager.isTopMost('wikilink-astrolabe-dialog')) {
         return;
       }
 

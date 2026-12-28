@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Play, Pause, RotateCcw, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
 import type { ColorPresetId } from '../../types/editor';
@@ -12,6 +12,8 @@ import {
 import { Z_CLASS } from '../../constants/zIndex';
 import { SmoothCollapse, SmoothSwap, StableLabelSlot } from '../MotionPrimitives';
 import { useDampedPointerParallax } from '../../hooks/useDampedPointerParallax';
+import { useOverlayLayer } from '../../hooks/useOverlayLayer';
+import { useFocusTrapAndRestore } from '../../hooks/useFocusTrapAndRestore';
 import {
   FOCUS_PRISM_PRESETS,
   computeSessionWordDelta,
@@ -148,20 +150,20 @@ export const FocusPrismDialog = React.memo(function FocusPrismDialog({
     [darkMode, colorPreset]
   );
 
-  // Close showcase on Escape key (timer continues in background if running)
-  useEffect(() => {
-    if (!open) return undefined;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        onClose();
-      }
-    };
-    document.addEventListener('keydown', handleKeyDown, true);
-    return () => {
-      document.removeEventListener('keydown', handleKeyDown, true);
-    };
-  }, [open, onClose]);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+
+  // 接入全站统一 LIFO 浮层栈与焦点陷阱（收起浮层后后台计时继续运行）
+  useOverlayLayer({
+    id: 'focus-prism-dialog',
+    open,
+    onClose,
+  });
+
+  useFocusTrapAndRestore({
+    open,
+    containerRef: dialogRef,
+    overlayId: 'focus-prism-dialog',
+  });
 
   const handleResetClick = useCallback(() => {
     if (!reducedMotion) {
@@ -211,15 +213,18 @@ export const FocusPrismDialog = React.memo(function FocusPrismDialog({
     <AnimatePresence>
       {open && (
         <motion.div
+          ref={dialogRef}
           data-testid="focus-prism-popover"
           role="dialog"
+          aria-modal="true"
           aria-label="光学心流计时棱镜台"
+          tabIndex={-1}
           initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 12, scale: 0.95 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.96 }}
           transition={reducedMotion ? uiPopoverTransition : instrumentSpring}
           style={{ transformOrigin: 'bottom right' }}
-          className={`fixed bottom-12 right-6 w-[356px] ${FLOATING_RADIUS_CLASSES.popover} p-4 select-none ${Z_CLASS.topBarPopover} ${getSurfaceClass('popover', darkMode)}`}
+          className={`fixed bottom-12 right-6 w-[356px] ${FLOATING_RADIUS_CLASSES.popover} p-4 outline-none select-none ${Z_CLASS.topBarPopover} ${getSurfaceClass('popover', darkMode)}`}
         >
           {/* Header */}
           <div className="flex items-center justify-between gap-2 mb-3">

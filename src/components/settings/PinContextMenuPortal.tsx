@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence, type Transition } from 'motion/react';
 import { Pin, PinOff, RotateCcw, Check, LayoutTemplate } from 'lucide-react';
@@ -6,6 +6,7 @@ import { DEFAULT_PINNED_QUICK_SETTING_IDS, PinContextMenuState } from './types';
 import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../../theme';
 import { Z_CLASS } from '../../constants/zIndex';
 import { useMotionConfig } from '../../contexts/MotionConfigContext';
+import { useFocusTrapAndRestore } from '../../hooks/useFocusTrapAndRestore';
 
 export interface PinContextMenuPortalProps {
   mode: 'quick' | 'maximized';
@@ -31,6 +32,14 @@ export function PinContextMenuPortal({
   showToast,
 }: PinContextMenuPortalProps) {
   const { reducedMotion } = useMotionConfig();
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  useFocusTrapAndRestore({
+    open: Boolean(ctxMenu),
+    containerRef: menuRef,
+    overlayId: 'pin-context-menu',
+  });
+
   if (typeof document === 'undefined') return null;
 
   const isQuick = mode === 'quick';
@@ -42,6 +51,10 @@ export function PinContextMenuPortal({
       {ctxMenu && (
         <motion.div
           key={menuKey}
+          ref={menuRef}
+          role="menu"
+          aria-label="快捷固定操作菜单"
+          tabIndex={-1}
           initial={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.94, y: -4 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.94, y: -4 }}
@@ -49,7 +62,7 @@ export function PinContextMenuPortal({
           onMouseDown={(e) => e.stopPropagation()}
           onContextMenu={(e) => e.preventDefault()}
           style={{ left: `${ctxMenu.x}px`, top: `${ctxMenu.y}px`, contain: 'layout paint' }}
-          className={`fixed ${Z_CLASS.portalContextMenu} ${widthClass} p-1.5 ${FLOATING_RADIUS_CLASSES.popover} select-none ${getSurfaceClass('popover', darkMode)}`}
+          className={`fixed ${Z_CLASS.portalContextMenu} ${widthClass} p-1.5 ${FLOATING_RADIUS_CLASSES.popover} outline-none select-none ${getSurfaceClass('popover', darkMode)}`}
         >
           <div className="px-2.5 py-1 text-[11px] font-editorial-mono text-[var(--text-muted)] truncate mb-0.5">
             {ctxMenu.targetLabel}

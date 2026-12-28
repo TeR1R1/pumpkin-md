@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { PinContextMenuState } from './types';
+import { useOverlayLayer } from '../../hooks/useOverlayLayer';
 
 export interface OpenPinContextMenuOptions {
   targetId: string;
@@ -14,19 +15,23 @@ export interface OpenPinContextMenuOptions {
 export function usePinContextMenu() {
   const [ctxMenu, setCtxMenu] = useState<PinContextMenuState | null>(null);
 
+  const closeContextMenu = useCallback(() => {
+    setCtxMenu(null);
+  }, []);
+
+  useOverlayLayer({
+    id: 'pin-context-menu',
+    open: Boolean(ctxMenu),
+    onClose: closeContextMenu,
+  });
+
   useEffect(() => {
     if (!ctxMenu) return;
-    const close = () => setCtxMenu(null);
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setCtxMenu(null);
-    };
-    window.addEventListener('mousedown', close);
-    window.addEventListener('keydown', onKey);
+    window.addEventListener('mousedown', closeContextMenu);
     return () => {
-      window.removeEventListener('mousedown', close);
-      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('mousedown', closeContextMenu);
     };
-  }, [ctxMenu]);
+  }, [ctxMenu, closeContextMenu]);
 
   const openContextMenu = useCallback(
     (e: React.MouseEvent, options: OpenPinContextMenuOptions) => {
@@ -49,10 +54,6 @@ export function usePinContextMenu() {
     },
     []
   );
-
-  const closeContextMenu = useCallback(() => {
-    setCtxMenu(null);
-  }, []);
 
   return {
     ctxMenu,

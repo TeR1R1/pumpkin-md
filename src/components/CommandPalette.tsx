@@ -7,6 +7,7 @@ import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
 import { SmoothCollapse, SmoothPresence, SmoothResizeContainer, SmoothSwap } from './MotionPrimitives';
 import { useMotionConfig } from '../contexts/MotionConfigContext';
+import { useOverlayLayer } from '../hooks/useOverlayLayer';
 import type { CommandPaletteMode } from '../types/editor';
 import type { CommandPaletteSlice } from '../hooks/useAppSlices';
 import { flattenFileTree } from '../utils/searchHelpers';
@@ -447,20 +448,12 @@ export const CommandPalette = React.memo(function CommandPalette({
     typeof window !== 'undefined' ? Math.max(180, Math.floor(window.innerHeight * 0.72) - 168) : 408
   );
 
-  useEffect(() => {
-    if (!commandPaletteOpen || typeof window === 'undefined') return;
-    const handleFallbackEscape = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      if (isImeComposingEvent(e, composingRef.current)) return;
-      if (dialogRef.current?.contains(e.target as Node | null)) return;
-      e.preventDefault();
-      e.stopPropagation();
-      e.stopImmediatePropagation();
-      closePalette(true);
-    };
-    window.addEventListener('keydown', handleFallbackEscape, true);
-    return () => window.removeEventListener('keydown', handleFallbackEscape, true);
-  }, [commandPaletteOpen, closePalette]);
+  useOverlayLayer({
+    id: 'command-palette',
+    open: commandPaletteOpen,
+    onClose: () => closePalette(true),
+    isComposing: () => composingRef.current,
+  });
 
   useEffect(() => {
     if (!commandPaletteOpen || typeof window === 'undefined') return;

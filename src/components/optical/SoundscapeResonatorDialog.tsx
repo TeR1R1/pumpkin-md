@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   CloudRain,
@@ -18,6 +18,8 @@ import { UI_RADIUS_CLASSES, UI_TOKEN_CLASSES, getSurfaceClass } from '../../them
 import { Z_CLASS } from '../../constants/zIndex';
 import { SmoothCollapse, SmoothSwap, StableLabelSlot } from '../MotionPrimitives';
 import { useDampedPointerParallax } from '../../hooks/useDampedPointerParallax';
+import { useOverlayLayer } from '../../hooks/useOverlayLayer';
+import { useFocusTrapAndRestore } from '../../hooks/useFocusTrapAndRestore';
 import { useSoundscapeSummary } from '../../stores/soundscapeStore';
 import {
   pauseSoundscape,
@@ -152,20 +154,20 @@ export const SoundscapeResonatorDialog = React.memo(function SoundscapeResonator
     updateSoundscapeMix(normalizedMix);
   }, [normalizedMix]);
 
-  // 按 Esc 仅收起光学浮层，不中断后台平稳播放的环境声景
-  useEffect(() => {
-    if (!open) return undefined;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        onClose();
-      }
-    };
-    document.addEventListener('keydown', handleKeyDown, true);
-    return () => {
-      document.removeEventListener('keydown', handleKeyDown, true);
-    };
-  }, [open, onClose]);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+
+  // 接入全站统一 LIFO 浮层栈与焦点陷阱（按 Esc 仅收起光学浮层，不中断后台平稳播放的环境声景）
+  useOverlayLayer({
+    id: 'soundscape-resonator-dialog',
+    open,
+    onClose,
+  });
+
+  useFocusTrapAndRestore({
+    open,
+    containerRef: dialogRef,
+    overlayId: 'soundscape-resonator-dialog',
+  });
 
   const handleTogglePlay = useCallback(() => {
     if (isPlaying) {
@@ -236,15 +238,18 @@ export const SoundscapeResonatorDialog = React.memo(function SoundscapeResonator
     <AnimatePresence>
       {open && (
         <motion.div
+          ref={dialogRef}
           data-testid="soundscape-resonator-popover"
           role="dialog"
+          aria-modal="true"
           aria-label="光学声景共鸣器"
+          tabIndex={-1}
           initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 12, scale: 0.95 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.96 }}
           transition={reducedMotion ? uiPopoverTransition : instrumentSpring}
           style={{ transformOrigin: 'bottom right' }}
-          className={`fixed bottom-12 right-6 w-[364px] rounded-2xl p-4 select-none ${Z_CLASS.topBarPopover} ${getSurfaceClass('popover', darkMode)}`}
+          className={`fixed bottom-12 right-6 w-[364px] rounded-2xl p-4 outline-none select-none ${Z_CLASS.topBarPopover} ${getSurfaceClass('popover', darkMode)}`}
         >
           {/* 顶部标题栏 */}
           <div className="flex items-center justify-between gap-2 mb-3">

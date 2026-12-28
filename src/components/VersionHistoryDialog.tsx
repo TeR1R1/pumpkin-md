@@ -32,6 +32,8 @@ import {
 import { Z_CLASS } from '../constants/zIndex';
 import { INSTANT_TRANSITION, useMotionConfig } from '../contexts/MotionConfigContext';
 import { SmoothResizeContainer, SmoothSwap } from './MotionPrimitives';
+import { useOverlayLayer } from '../hooks/useOverlayLayer';
+import { useFocusTrapAndRestore } from '../hooks/useFocusTrapAndRestore';
 
 export interface VersionHistoryDialogProps {
   open: boolean;
@@ -96,7 +98,6 @@ export const VersionHistoryDialog = React.memo(function VersionHistoryDialog({
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
-  const previousFocusRef = useRef<HTMLElement | null>(null);
   const copyResetTimerRef = useRef<number | null>(null);
 
   const docName = useMemo(() => {
@@ -130,37 +131,19 @@ export const VersionHistoryDialog = React.memo(function VersionHistoryDialog({
     void refreshData();
   }, [refreshData, snapshotRevision]);
 
-  // 无障碍焦点管理：打开时记录原焦点并移入弹窗，关闭时归还焦点
-  useEffect(() => {
-    if (open) {
-      previousFocusRef.current = document.activeElement as HTMLElement | null;
-      requestAnimationFrame(() => {
-        dialogRef.current?.focus({ preventScroll: true });
-      });
-    } else if (previousFocusRef.current) {
-      const el = previousFocusRef.current;
-      previousFocusRef.current = null;
-      if (el.isConnected && typeof el.focus === 'function') {
-        requestAnimationFrame(() => el.focus({ preventScroll: true }));
-      }
-    }
-  }, [open]);
+  const isDialogOpen = Boolean(open && docPath);
 
-  // Esc 快捷键关闭
-  useEffect(() => {
-    if (!open) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown, true);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown, true);
-    };
-  }, [open, onClose]);
+  useOverlayLayer({
+    id: 'version-history-dialog',
+    open: isDialogOpen,
+    onClose,
+  });
+
+  useFocusTrapAndRestore({
+    open: isDialogOpen,
+    containerRef: dialogRef,
+    overlayId: 'version-history-dialog',
+  });
 
   useEffect(() => {
     return () => {

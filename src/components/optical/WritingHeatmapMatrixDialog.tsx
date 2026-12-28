@@ -20,6 +20,8 @@ import {
 import { Z_CLASS } from '../../constants/zIndex';
 import { SmoothCollapse, SmoothSwap } from '../MotionPrimitives';
 import { useDampedPointerParallax } from '../../hooks/useDampedPointerParallax';
+import { useOverlayLayer } from '../../hooks/useOverlayLayer';
+import { useFocusTrapAndRestore } from '../../hooks/useFocusTrapAndRestore';
 import {
   useWritingHeatmapDays,
   writingHeatmapStore,
@@ -92,7 +94,6 @@ export const WritingHeatmapMatrixDialog = React.memo(
     const [confirmClearOpen, setConfirmClearOpen] = useState<boolean>(false);
 
     const dialogRef = useRef<HTMLDivElement | null>(null);
-    const previousFocusRef = useRef<HTMLElement | null>(null);
 
     // 打开时刷盘待写入缓冲并重置选中焦点至今日
     useEffect(() => {
@@ -104,37 +105,17 @@ export const WritingHeatmapMatrixDialog = React.memo(
       setConfirmClearOpen(false);
     }, [open, todayKey]);
 
-    // 焦点捕获与关闭恢复
-    useEffect(() => {
-      if (open) {
-        previousFocusRef.current = document.activeElement as HTMLElement | null;
-        requestAnimationFrame(() => {
-          dialogRef.current?.focus({ preventScroll: true });
-        });
-      } else if (previousFocusRef.current) {
-        const prev = previousFocusRef.current;
-        previousFocusRef.current = null;
-        if (prev.isConnected && typeof prev.focus === 'function') {
-          requestAnimationFrame(() => prev.focus({ preventScroll: true }));
-        }
-      }
-    }, [open]);
+    useOverlayLayer({
+      id: 'writing-heatmap-matrix-dialog',
+      open,
+      onClose,
+    });
 
-    // Esc 关闭
-    useEffect(() => {
-      if (!open) return undefined;
-      const handleKeyDown = (e: KeyboardEvent) => {
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          e.stopPropagation();
-          onClose();
-        }
-      };
-      document.addEventListener('keydown', handleKeyDown, true);
-      return () => {
-        document.removeEventListener('keydown', handleKeyDown, true);
-      };
-    }, [open, onClose]);
+    useFocusTrapAndRestore({
+      open,
+      containerRef: dialogRef,
+      overlayId: 'writing-heatmap-matrix-dialog',
+    });
 
     const activeDateKey = hoveredDateKey ?? selectedDateKey;
     const activeCell = useMemo(() => {

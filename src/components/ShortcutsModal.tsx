@@ -1,10 +1,12 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { motion, AnimatePresence, type Transition } from 'motion/react';
 import { X } from 'lucide-react';
 import { shallowEqualProps } from '../utils/memoHelpers';
 import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
 import { useMotionConfig } from '../contexts/MotionConfigContext';
+import { useOverlayLayer } from '../hooks/useOverlayLayer';
+import { useFocusTrapAndRestore } from '../hooks/useFocusTrapAndRestore';
 
 interface ShortcutsModalProps {
   shortcutsOpen: boolean;
@@ -63,6 +65,19 @@ export const ShortcutsModal = React.memo(function ShortcutsModal({
   uiPopoverTransition,
 }: ShortcutsModalProps) {
   const { uiScrimTransition, reducedMotion } = useMotionConfig();
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+
+  useOverlayLayer({
+    id: 'shortcuts-modal',
+    open: shortcutsOpen,
+    onClose: () => setShortcutsOpen(false),
+  });
+
+  useFocusTrapAndRestore({
+    open: shortcutsOpen,
+    containerRef: dialogRef,
+    overlayId: 'shortcuts-modal',
+  });
 
   return (
     <AnimatePresence>
@@ -76,12 +91,17 @@ export const ShortcutsModal = React.memo(function ShortcutsModal({
           className={`fixed inset-0 ${Z_CLASS.modal} flex items-center justify-center p-4 ${getSurfaceClass('scrim', darkMode)}`}
         >
           <motion.div
+            ref={dialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label="快捷键速查"
+            tabIndex={-1}
             initial={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.94, y: 8 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: 6 }}
             transition={uiPopoverTransition}
             onClick={(e) => e.stopPropagation()}
-            className={`w-full max-w-lg max-h-[80vh] flex flex-col ${FLOATING_RADIUS_CLASSES.panel} p-6 ${getSurfaceClass('panel', darkMode)}`}
+            className={`w-full max-w-lg max-h-[80vh] flex flex-col ${FLOATING_RADIUS_CLASSES.panel} p-6 outline-none ${getSurfaceClass('panel', darkMode)}`}
           >
             <div className="flex items-center justify-between mb-4 shrink-0">
               <div>

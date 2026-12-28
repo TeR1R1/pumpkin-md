@@ -11,6 +11,8 @@ import {
 } from '../../theme';
 import { Z_CLASS } from '../../constants/zIndex';
 import { SmoothSwap, VIAL_FLUID_SPRING_PHYSICS } from '../MotionPrimitives';
+import { useOverlayLayer } from '../../hooks/useOverlayLayer';
+import { useFocusTrapAndRestore } from '../../hooks/useFocusTrapAndRestore';
 import {
   WORD_GOAL_PRESETS,
   MIN_WORD_GOAL_TARGET,
@@ -367,20 +369,18 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
     };
   }, [isFluidLoopActive, reducedMotion, animDurationScale]);
 
-  // Close showcase on Escape key
-  useEffect(() => {
-    if (!open) return undefined;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        onClose();
-      }
-    };
-    document.addEventListener('keydown', handleKeyDown, true);
-    return () => {
-      document.removeEventListener('keydown', handleKeyDown, true);
-    };
-  }, [open, onClose]);
+  // 接入全站统一 LIFO 浮层栈与焦点陷阱闭环
+  useOverlayLayer({
+    id: 'word-goal-vial-dialog',
+    open,
+    onClose,
+  });
+
+  useFocusTrapAndRestore({
+    open,
+    containerRef: popoverRef,
+    overlayId: 'word-goal-vial-dialog',
+  });
 
   // 点击浮层外部任意页面区域自动平滑关闭（排除触发按钮与已拖出物理试管，防止双切换或闪烁）
   useEffect(() => {
@@ -567,13 +567,15 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
             ref={popoverRef}
             data-testid="word-goal-vial-popover"
           role="dialog"
+          aria-modal="true"
           aria-label="写作目标实体玻璃试管"
+          tabIndex={-1}
           initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 12, scale: 0.95 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.96 }}
           transition={reducedMotion ? uiPopoverTransition : instrumentSpring}
           style={{ transformOrigin: 'bottom right' }}
-          className={`fixed bottom-12 right-6 w-[348px] ${FLOATING_RADIUS_CLASSES.popover} p-4 select-none ${Z_CLASS.topBarPopover} ${getSurfaceClass('popover', darkMode)}`}
+          className={`fixed bottom-12 right-6 w-[348px] ${FLOATING_RADIUS_CLASSES.popover} p-4 outline-none select-none ${Z_CLASS.topBarPopover} ${getSurfaceClass('popover', darkMode)}`}
         >
           {/* Header */}
           <div className="flex items-center justify-between gap-2 mb-3">

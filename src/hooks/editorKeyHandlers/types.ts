@@ -9,8 +9,13 @@ export interface EditorKeyEventLike {
   metaKey: boolean;
   shiftKey: boolean;
   altKey: boolean;
-  nativeEvent?: { isComposing?: boolean };
+  nativeEvent?: {
+    isComposing?: boolean;
+    stopPropagation?: () => void;
+    stopImmediatePropagation?: () => void;
+  };
   preventDefault: () => void;
+  stopPropagation?: () => void;
 }
 
 export interface EditorTextareaLike {

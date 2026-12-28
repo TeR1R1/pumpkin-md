@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import {
@@ -22,6 +22,8 @@ import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../../theme';
 import { Z_CLASS } from '../../constants/zIndex';
 import { useMotionConfig } from '../../contexts/MotionConfigContext';
 import type { ExplorerSlice } from '../../hooks/useAppSlices';
+import { useOverlayLayer } from '../../hooks/useOverlayLayer';
+import { useFocusTrapAndRestore } from '../../hooks/useFocusTrapAndRestore';
 
 export interface ExplorerContextMenuState {
   x: number;
@@ -69,17 +71,25 @@ export const ExplorerContextMenu = React.memo(function ExplorerContextMenu({
     openVersionHistory,
   } = slice;
   const { reducedMotion } = useMotionConfig();
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  useOverlayLayer({
+    id: 'explorer-context-menu',
+    open: Boolean(ctxMenu),
+    onClose,
+  });
+
+  useFocusTrapAndRestore({
+    open: Boolean(ctxMenu),
+    containerRef: menuRef,
+    overlayId: 'explorer-context-menu',
+  });
 
   useEffect(() => {
     if (!ctxMenu) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
     window.addEventListener('mousedown', onClose);
-    window.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener('mousedown', onClose);
-      window.removeEventListener('keydown', onKey);
     };
   }, [ctxMenu, onClose]);
 
@@ -120,6 +130,10 @@ export const ExplorerContextMenu = React.memo(function ExplorerContextMenu({
       {ctxMenu && (
         <motion.div
           key="explorer-ctx-menu"
+          ref={menuRef}
+          role="menu"
+          aria-label="文件资源管理器右键菜单"
+          tabIndex={-1}
           initial={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: -4 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: -4 }}
@@ -127,7 +141,7 @@ export const ExplorerContextMenu = React.memo(function ExplorerContextMenu({
           onMouseDown={(e) => e.stopPropagation()}
           onContextMenu={(e) => e.preventDefault()}
           style={{ left: `${ctxMenu.x}px`, top: `${ctxMenu.y}px`, contain: 'layout paint' }}
-          className={`print-hide fixed ${Z_CLASS.portalContextMenu} w-52 p-1.5 ${FLOATING_RADIUS_CLASSES.popover} select-none ${getSurfaceClass('popover', darkMode)}`}
+          className={`print-hide fixed ${Z_CLASS.portalContextMenu} w-52 p-1.5 ${FLOATING_RADIUS_CLASSES.popover} outline-none select-none ${getSurfaceClass('popover', darkMode)}`}
         >
           {node && (
             <div className="px-2.5 pt-1 pb-1.5 mb-1.5 text-[11px] font-medium font-editorial-mono truncate text-[var(--text-muted)]">

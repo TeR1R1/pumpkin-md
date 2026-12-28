@@ -40,6 +40,8 @@ import { HighlightText } from './HighlightText';
 import { useSettingsRegistry } from './useSettingsRegistry';
 import { usePinContextMenu } from './usePinContextMenu';
 import { PinContextMenuPortal } from './PinContextMenuPortal';
+import { useOverlayLayer } from '../../hooks/useOverlayLayer';
+import { useFocusTrapAndRestore } from '../../hooks/useFocusTrapAndRestore';
 import { Z_CLASS } from '../../constants/zIndex';
 import {
   FLOATING_RADIUS_CLASSES,
@@ -272,17 +274,19 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
     return () => window.cancelAnimationFrame(rafId);
   }, [searchQuery, performSmoothScrollToCategory]);
 
-  useEffect(() => {
-    if (!resetAllModalOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        setResetAllModalOpen(false);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown, true);
-    return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [resetAllModalOpen]);
+  const resetModalRef = useRef<HTMLDivElement | null>(null);
+
+  useOverlayLayer({
+    id: 'maximized-settings-reset-modal',
+    open: resetAllModalOpen,
+    onClose: () => setResetAllModalOpen(false),
+  });
+
+  useFocusTrapAndRestore({
+    open: resetAllModalOpen,
+    containerRef: resetModalRef,
+    overlayId: 'maximized-settings-reset-modal',
+  });
 
   const handleJumpToSettingItem = useCallback(
     (category: Exclude<SettingsCategoryId, 'all'>, itemId: string) => {
@@ -996,6 +1000,8 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
           >
             <motion.div
               key="reset-all-prefs-dialog"
+              ref={resetModalRef}
+              tabIndex={-1}
               role="dialog"
               aria-modal="true"
               aria-labelledby="reset-all-prefs-title"
@@ -1013,7 +1019,7 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
               }
               transition={uiPopoverTransition}
               onClick={(e) => e.stopPropagation()}
-              className={`w-full max-w-md ${FLOATING_RADIUS_CLASSES.panel} p-6 ${getSurfaceClass('panel', darkMode)}`}
+              className={`w-full max-w-md ${FLOATING_RADIUS_CLASSES.panel} p-6 outline-none ${getSurfaceClass('panel', darkMode)}`}
             >
               <div className="flex items-start gap-3">
                 <div

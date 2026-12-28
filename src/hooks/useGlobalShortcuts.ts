@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
 import type { FlushDirtyResult } from './useWorkspaceSync';
+import { useOverlayLayer } from './useOverlayLayer';
 
 export interface GlobalKeyDownEventLike {
   key: string;
@@ -452,6 +453,10 @@ export function useGlobalShortcuts({
     setWritingHeatmapShowcaseOpen,
     setWordGoalShowcaseOpen,
     setFocusPrismShowcaseOpen,
+    slashMenuState,
+    setSlashMenuState,
+    wikilinkMenuState,
+    setWikilinkMenuState,
   } = state;
 
   const toggleFocusMode = useCallback(
@@ -602,6 +607,63 @@ export function useGlobalShortcuts({
     showToast,
     openDailyNote,
   };
+
+  const isImeComposing = useCallback(
+    () => Boolean(latestRef.current.isComposingRef.current),
+    []
+  );
+
+  // 将全局托管的浮层与沉浸专注模式接入统一 LIFO 浮层栈（focusMode 设为低优先级，确保始终位于浮层之下）
+  useOverlayLayer({
+    id: 'lightbox-image',
+    open: Boolean(lightboxImage),
+    onClose: () => latestRef.current.setLightboxImage(null),
+    isComposing: isImeComposing,
+  });
+
+  useOverlayLayer({
+    id: 'active-tag-filter',
+    open: Boolean(activeTagFilter),
+    onClose: () => latestRef.current.setActiveTagFilter(null),
+    isComposing: isImeComposing,
+  });
+
+  useOverlayLayer({
+    id: 'explorer-popover',
+    open: Boolean(explorerPopoverOpen),
+    canClose: () => !latestRef.current.creatingItem && !latestRef.current.renamingItem,
+    onClose: () => latestRef.current.setExplorerPopoverOpen(false),
+    isComposing: isImeComposing,
+  });
+
+  useOverlayLayer({
+    id: 'slash-menu',
+    open: Boolean(slashMenuState?.open),
+    onClose: () => setSlashMenuState(null),
+    isComposing: isImeComposing,
+  });
+
+  useOverlayLayer({
+    id: 'wikilink-menu',
+    open: Boolean(wikilinkMenuState?.open),
+    onClose: () => setWikilinkMenuState(null),
+    isComposing: isImeComposing,
+  });
+
+  useOverlayLayer({
+    id: 'maximized-settings',
+    open: Boolean(settingsMaximized),
+    onClose: () => latestRef.current.setSettingsMaximized(false),
+    isComposing: isImeComposing,
+  });
+
+  useOverlayLayer({
+    id: 'focus-mode',
+    open: Boolean(focusMode),
+    priority: -10,
+    onClose: () => latestRef.current.toggleFocusMode(false),
+    isComposing: isImeComposing,
+  });
 
   // Global save-on-window-blur, pagehide cache flush, and global window keyboard shortcuts (decoupled from editor textarea focus)
   useEffect(() => {
