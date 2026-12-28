@@ -3,14 +3,17 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import vm from 'node:vm';
 import { createServerConfig, type ServerConfigOptions } from '../server/config.ts';
 import { createFsUtils } from '../server/fsUtils.ts';
 import { createMirrorReconciler } from '../server/mirrorReconciler.ts';
 import {
+  BINARY_EXTENSIONS,
   executeWorkspaceSearch,
   SearchExecutionError,
   type SearchExecutorDeps,
 } from '../server/searchExecutor.ts';
+import { validateSearchRegex } from '../server/searchRegexSafety.ts';
 import { createSseHub } from '../server/sseHub.ts';
 
 interface IsolatedSearchWorkspace {
@@ -272,6 +275,205 @@ describe('Pure searchExecutor unit tests (without Express)', () => {
       assert.equal(result.totalMatches, 1);
       assert.equal(result.fileCount, 1);
       assert.equal(result.groups[0].path, "/TeRiRi's Home/inside.md");
+    } finally {
+      await ws.cleanup();
+    }
+  });
+
+  it('拦截相邻重叠可变重复量词与嵌套固定量词展开乘积爆炸，且不误伤合法正则与既有超时测试模式', async () => {
+    const ws = await createSearchWorkspace();
+    try {
+      await fs.writeFile(
+        path.join(ws.homeDir, 'patterns.md'),
+        'hello world\n12-34-56-\nfoo middle bar tail baz\n',
+        'utf-8'
+      );
+
+      // 拦截相邻重叠可变重复量词与嵌套固定量词乘积爆炸
+      for (const unsafePattern of ['.*.*.*.*.*!@#', 'a+b*a+', '(((a{100}){100}){100})']) {
+        const staticRes = validateSearchRegex(unsafePattern);
+        assert.equal(staticRes.safe, false, `预期拦截高风险正则：${unsafePattern}`);
+        if (!staticRes.safe) {
+          assert.equal(staticRes.code, 'UNSAFE_REGEX');
+        }
+
+        await assert.rejects(
+          () => executeWorkspaceSearch(ws.deps, { query: unsafePattern, useRegex: true }),
+          (err: unknown) =>
+            err instanceof SearchExecutionError &&
+            err.code === 'UNSAFE_REGEX' &&
+            err.statusCode === 400
+        );
+      }
+
+      // 合法正则与既有 VM 匹配超时用例模式不应被静态校验误杀
+      for (const safePattern of [
+        '\\w+\\s+\\w+',
+        '(\\d{2}-){3}',
+        'foo.*bar.*baz',
+        'a.*a.*a.*a.*a.*a.*a.*b',
+      ]) {
+        assert.deepEqual(
+          validateSearchRegex(safePattern),
+          { safe: true },
+          `预期放行合法或既有超时测试正则：${safePattern}`
+        );
+      }
+
+      const wordPairRes = await executeWorkspaceSearch(ws.deps, {
+        query: '\\w+\\s+\\w+',
+        useRegex: true,
+      });
+      assert.ok(wordPairRes.totalMatches >= 1);
+
+      const dateLikeRes = await executeWorkspaceSearch(ws.deps, {
+        query: '(\\d{2}-){3}',
+        useRegex: true,
+      });
+      assert.equal(dateLikeRes.totalMatches, 1);
+
+      const wildcardsSeparatedRes = await executeWorkspaceSearch(ws.deps, {
+        query: 'foo.*bar.*baz',
+        useRegex: true,
+      });
+      assert.equal(wildcardsSeparatedRes.totalMatches, 1);
+    } finally {
+      await ws.cleanup();
+    }
+  });
+
+  it('在空目录仍能返回 INVALID_REGEX，且正则编译阶段超时统一返回 400 REGEX_TIMEOUT', async (t) => {
+    const ws = await createSearchWorkspace();
+    try {
+      // 清空默认目录，确保工作区无候选文件
+      const existingEntries = await fs.readdir(ws.homeDir);
+      await Promise.all(
+        existingEntries.map((entry) =>
+          fs.rm(path.join(ws.homeDir, entry), { recursive: true, force: true })
+        )
+      );
+
+      // 空目录下非法正则仍应在编译阶段返回 400 INVALID_REGEX
+      await assert.rejects(
+        () => executeWorkspaceSearch(ws.deps, { query: '[unclosed', useRegex: true }),
+        (err: unknown) =>
+          err instanceof SearchExecutionError &&
+          err.code === 'INVALID_REGEX' &&
+          err.statusCode === 400
+      );
+
+      // 模拟 VM 编译脚本执行超时，验证映射为 400 REGEX_TIMEOUT 而非落入 500
+      t.mock.method(vm.Script.prototype, 'runInContext', () => {
+        const timeoutErr = new Error('Script execution timed out.') as Error & { code: string };
+        timeoutErr.code = 'ERR_SCRIPT_EXECUTION_TIMEOUT';
+        throw timeoutErr;
+      });
+
+      await assert.rejects(
+        () =>
+          executeWorkspaceSearch(ws.deps, {
+            query: 'hello',
+            useRegex: true,
+            maxRegexFileMs: 50,
+          }),
+        (err: unknown) =>
+          err instanceof SearchExecutionError &&
+          err.code === 'REGEX_TIMEOUT' &&
+          err.statusCode === 400
+      );
+    } finally {
+      await ws.cleanup();
+    }
+  });
+
+  it('单批多文件正则匹配期间通过 setImmediate 让出事件循环，保证回调及时调度', async (t) => {
+    const ws = await createSearchWorkspace();
+    try {
+      // 创建 4 个文件（小于单批并发上限 12），确保位于同一个批内循环
+      await Promise.all(
+        Array.from({ length: 4 }, (_, idx) =>
+          fs.writeFile(
+            path.join(ws.homeDir, `batch-${idx + 1}.md`),
+            `YIELD_TOKEN_${idx + 1}\n`,
+            'utf-8'
+          )
+        )
+      );
+
+      const originalRunInContext = vm.Script.prototype.runInContext;
+      let matchInvokeCount = 0;
+      let immediateFired = false;
+      let immediateRanBeforeLastFile = false;
+
+      // 监听批内文件匹配调用：首个文件匹配后注册 setImmediate，验证后续同批文件匹配前已得到调度
+      t.mock.method(
+        vm.Script.prototype,
+        'runInContext',
+        function (
+          this: vm.Script,
+          contextifiedObject: vm.Context,
+          options?: vm.RunningScriptOptions
+        ) {
+          const isMatchCall =
+            typeof (contextifiedObject as { content?: unknown }).content === 'string' &&
+            (contextifiedObject as { content: string }).content.length > 0;
+          if (isMatchCall) {
+            matchInvokeCount += 1;
+            if (matchInvokeCount === 1) {
+              setImmediate(() => {
+                immediateFired = true;
+              });
+            } else if (matchInvokeCount === 4) {
+              immediateRanBeforeLastFile = immediateFired;
+            }
+          }
+          return originalRunInContext.call(this, contextifiedObject, options);
+        }
+      );
+
+      const result = await executeWorkspaceSearch(ws.deps, {
+        query: 'YIELD_TOKEN_\\d+',
+        useRegex: true,
+      });
+
+      assert.equal(result.totalMatches, 4);
+      assert.ok(
+        matchInvokeCount >= 4 && matchInvokeCount <= 12,
+        `预期所有候选文件位于单个批次内，实际匹配文件数：${matchInvokeCount}`
+      );
+      assert.equal(
+        immediateRanBeforeLastFile,
+        true,
+        '预期单批多文件正则匹配期间 setImmediate 回调在末文件匹配前即得到调度'
+      );
+    } finally {
+      await ws.cleanup();
+    }
+  });
+
+  it('在扫描阶段跳过 .avif、.ogv 与 .m4v 媒体二进制文件', async () => {
+    const ws = await createSearchWorkspace();
+    try {
+      assert.equal(BINARY_EXTENSIONS.has('.avif'), true);
+      assert.equal(BINARY_EXTENSIONS.has('.ogv'), true);
+      assert.equal(BINARY_EXTENSIONS.has('.m4v'), true);
+
+      const marker = 'MEDIA_EXT_SKIP_MARKER_99';
+      await Promise.all([
+        fs.writeFile(path.join(ws.homeDir, 'photo.avif'), marker, 'utf-8'),
+        fs.writeFile(path.join(ws.homeDir, 'clip.ogv'), marker, 'utf-8'),
+        fs.writeFile(path.join(ws.homeDir, 'movie.m4v'), marker, 'utf-8'),
+        fs.writeFile(path.join(ws.homeDir, 'note.md'), marker, 'utf-8'),
+      ]);
+
+      const result = await executeWorkspaceSearch(ws.deps, {
+        query: marker,
+        useRegex: false,
+      });
+
+      assert.equal(result.totalMatches, 1);
+      assert.equal(result.fileCount, 1);
+      assert.equal(result.groups[0].path, "/TeRiRi's Home/note.md");
     } finally {
       await ws.cleanup();
     }
