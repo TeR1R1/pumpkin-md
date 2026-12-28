@@ -12,6 +12,9 @@ import { requestImmediateOutlineAnalysis } from './useDocumentMetricsAndBacklink
 import type { DocumentExportState } from './useDocumentExport';
 import type { VersionHistoryState } from './useVersionHistory';
 import type { SettingsSharedProps } from '../components/SettingsPopover';
+import { resolveDailyNoteTarget } from '../utils/dailyNoteHelpers';
+import { parseLocalDateKey } from '../utils/writingHeatmapHelpers';
+import { collectTreeFilePaths } from '../utils/starredPathsHelpers';
 
 const EMPTY_ASTROLABE_DOCS: readonly WikilinkAstrolabeDocEntry[] = Object.freeze([]);
 
@@ -1131,6 +1134,28 @@ export function useAppSlices(domains: AppDomainBundle) {
     [editorState.docLoadingInfo, editorState.darkMode, editorState.uiPopoverTransition]
   );
 
+  const handleOpenWritingHeatmapFromSettings = useCallback(() => {
+    editorState.setControlCenterOpen(false);
+    editorState.setSettingsMaximized(false);
+    editorState.setWordGoalShowcaseOpen(false);
+    editorState.setFocusPrismShowcaseOpen(false);
+    editorState.setAstrolabeShowcaseOpen(false);
+    editorState.setCadenceShowcaseOpen(false);
+    editorState.setSoundscapeShowcaseOpen(false);
+    editorState.setExpWritingHeatmapMatrix(true);
+    editorState.setWritingHeatmapShowcaseOpen(true);
+  }, [
+    editorState.setControlCenterOpen,
+    editorState.setSettingsMaximized,
+    editorState.setWordGoalShowcaseOpen,
+    editorState.setFocusPrismShowcaseOpen,
+    editorState.setAstrolabeShowcaseOpen,
+    editorState.setCadenceShowcaseOpen,
+    editorState.setSoundscapeShowcaseOpen,
+    editorState.setExpWritingHeatmapMatrix,
+    editorState.setWritingHeatmapShowcaseOpen,
+  ]);
+
   // 10. SettingsSharedProps (memoized for SettingsPopover & MaximizedSettingsView)
   const settingsSharedProps: SettingsSharedProps = useMemo(
     () => ({
@@ -1163,6 +1188,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       openSettingsAt: actions.openSettingsAt,
       activeWorkspaceName: editorState.activeWorkspace.name,
       exportWorkspaceZip: actions.exportWorkspaceZip,
+      onOpenWritingHeatmap: handleOpenWritingHeatmapFromSettings,
     }),
     [
       editorState.settingsPrefs,
@@ -1191,6 +1217,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       workspaceSync.initialSettingsItemId,
       workspaceSync.initialSettingsJumpNonce,
       editorState.activeWorkspace.name,
+      handleOpenWritingHeatmapFromSettings,
       actions,
     ]
   );
@@ -1251,6 +1278,10 @@ export function useAppSlices(domains: AppDomainBundle) {
       setExpSoundscapeResonator: editorState.setExpSoundscapeResonator,
       soundscapeShowcaseOpen: editorState.soundscapeShowcaseOpen,
       setSoundscapeShowcaseOpen: editorState.setSoundscapeShowcaseOpen,
+      expWritingHeatmapMatrix: editorState.expWritingHeatmapMatrix,
+      setExpWritingHeatmapMatrix: editorState.setExpWritingHeatmapMatrix,
+      writingHeatmapShowcaseOpen: editorState.writingHeatmapShowcaseOpen,
+      setWritingHeatmapShowcaseOpen: editorState.setWritingHeatmapShowcaseOpen,
       focusMode: editorState.focusMode,
       toggleFocusMode: actions.toggleFocusMode,
       cloudSync: workspaceSync.cloudSync,
@@ -1324,6 +1355,10 @@ export function useAppSlices(domains: AppDomainBundle) {
       editorState.setExpSoundscapeResonator,
       editorState.soundscapeShowcaseOpen,
       editorState.setSoundscapeShowcaseOpen,
+      editorState.expWritingHeatmapMatrix,
+      editorState.setExpWritingHeatmapMatrix,
+      editorState.writingHeatmapShowcaseOpen,
+      editorState.setWritingHeatmapShowcaseOpen,
       editorState.focusMode,
       workspaceSync.cloudSync,
       editorState.setControlCenterOpen,
@@ -1478,6 +1513,73 @@ export function useAppSlices(domains: AppDomainBundle) {
     ]
   );
 
+  // 15. 光学写作热力晶阵切片（按需懒加载，闭合态短路不扫描工作区文件树）
+  const writingHeatmapOpen =
+    editorState.expWritingHeatmapMatrix && editorState.writingHeatmapShowcaseOpen;
+
+  const handleWritingHeatmapClose = useCallback(() => {
+    editorState.setWritingHeatmapShowcaseOpen(false);
+  }, [editorState.setWritingHeatmapShowcaseOpen]);
+
+  const heatmapWorkspaceFilePaths = useMemo(() => {
+    if (!writingHeatmapOpen) return null;
+    return collectTreeFilePaths(editorState.tree);
+  }, [writingHeatmapOpen, editorState.tree]);
+
+  const heatmapRootPath =
+    editorState.tree[0]?.path || editorState.activeWorkspace.rootPath;
+
+  const checkDailyNoteExistsForHeatmap = useCallback(
+    (dateKey: string): boolean => {
+      if (!heatmapWorkspaceFilePaths) return false;
+      const dateObj = parseLocalDateKey(dateKey);
+      if (!dateObj) return false;
+      const target = resolveDailyNoteTarget({
+        rootPath: heatmapRootPath,
+        folder: editorState.dailyNoteFolder,
+        dateFormat: editorState.dailyNoteDateFormat,
+        date: dateObj,
+      });
+      return target.ok && heatmapWorkspaceFilePaths.has(target.filePath);
+    },
+    [
+      heatmapWorkspaceFilePaths,
+      heatmapRootPath,
+      editorState.dailyNoteFolder,
+      editorState.dailyNoteDateFormat,
+    ]
+  );
+
+  const handleOpenDailyNoteForHeatmapDate = useCallback(
+    async (dateKey: string) => {
+      const dateObj = parseLocalDateKey(dateKey);
+      if (!dateObj) return;
+      await actions.openDailyNote(dateObj);
+    },
+    [actions]
+  );
+
+  const writingHeatmapSlice = useMemo(
+    () => ({
+      open: writingHeatmapOpen,
+      onClose: handleWritingHeatmapClose,
+      darkMode: editorState.darkMode,
+      colorPreset: editorState.colorPreset,
+      checkDailyNoteExists: checkDailyNoteExistsForHeatmap,
+      onOpenDailyNoteForDate: handleOpenDailyNoteForHeatmapDate,
+      showToast: actions.showToast,
+    }),
+    [
+      writingHeatmapOpen,
+      handleWritingHeatmapClose,
+      editorState.darkMode,
+      editorState.colorPreset,
+      checkDailyNoteExistsForHeatmap,
+      handleOpenDailyNoteForHeatmapDate,
+      actions.showToast,
+    ]
+  );
+
   return {
     actions,
     editorViewSlice,
@@ -1493,6 +1595,7 @@ export function useAppSlices(domains: AppDomainBundle) {
     astrolabeSlice,
     cadenceSpectrometerSlice,
     soundscapeResonatorSlice,
+    writingHeatmapSlice,
   };
 }
 

@@ -86,6 +86,7 @@ export const SETTING_ENTRY_DOMAIN_MAP: Readonly<Record<string, SettingsDomainId>
   'item:prose-cadence': 'experimental',
   'item:long-sentence-hint': 'experimental',
   'item:soundscape-resonator': 'experimental',
+  'item:writing-heatmap-matrix': 'experimental',
   'item:word-goal-vial': 'experimental',
   'item:focus-prism': 'experimental',
   'item:sentence-focus': 'experimental',

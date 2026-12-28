@@ -118,6 +118,7 @@ export const DEFAULT_EDITOR_PREFS: EditorSettingsPrefs = {
     expSoundscapeResonator: false,
     soundscapeMasterVolume: DEFAULT_SOUNDSCAPE_MASTER_VOLUME,
     soundscapeMix: { ...DEFAULT_SOUNDSCAPE_MIX },
+    expWritingHeatmapMatrix: false,
   },
 };
 
@@ -281,6 +282,7 @@ export const CARD_PREF_MAPPING: Record<
     { group: 'experimental', key: 'expSoundscapeResonator' },
     { group: 'experimental', key: 'soundscapeMasterVolume' },
     { group: 'experimental', key: 'soundscapeMix' },
+    { group: 'experimental', key: 'expWritingHeatmapMatrix' },
   ],
 };
 

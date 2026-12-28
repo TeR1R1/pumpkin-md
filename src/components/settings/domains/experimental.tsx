@@ -64,6 +64,7 @@ const EXPERIMENTAL_ITEM_IDS = [
   'item:prose-cadence',
   'item:long-sentence-hint',
   'item:soundscape-resonator',
+  'item:writing-heatmap-matrix',
   'item:word-goal-vial',
   'item:focus-prism',
   'item:sentence-focus',
@@ -80,6 +81,7 @@ export interface ExperimentalDomainParams {
     category: Exclude<SettingsCategoryId, 'all'>,
     itemId: string
   ) => void;
+  onOpenWritingHeatmap?: () => void;
 }
 
 export function buildExperimentalItems({
@@ -90,6 +92,7 @@ export function buildExperimentalItems({
   expFocusDimming,
   statusBarMode,
   onJumpToSettingItem,
+  onOpenWritingHeatmap,
 }: ExperimentalDomainParams): SettingItemDescriptor[] {
   const {
     expPushAnim,
@@ -113,6 +116,7 @@ export function buildExperimentalItems({
     expSoundscapeResonator,
     soundscapeMasterVolume,
     soundscapeMix,
+    expWritingHeatmapMatrix,
   } = experimental;
 
   const normalizedSoundscapeVolume = normalizeSoundscapeVolume(soundscapeMasterVolume);
@@ -404,6 +408,48 @@ export function buildExperimentalItems({
             <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
               平时无感隐身，零外部音频文件；按 Ctrl+K 搜索「声景」或按 Ctrl+Alt+A 唤出共鸣器，收起后将在后台持续平稳播放，关闭本开关将平滑淡出并释放音频节点。
             </p>
+          </div>
+        </SmoothCollapse>
+      ),
+    },
+    {
+      id: 'item:writing-heatmap-matrix',
+      cardId: 'card:experimental-lab',
+      cardTitle: '实验选项',
+      category: 'experimental',
+      label: '光学写作热力晶阵',
+      desc: '平时无感隐身，不常驻顶栏与底栏；开启后按 Ctrl+K 搜索「热力」或按 Ctrl+Alt+H 随时唤出近 12 周写作轨迹晶阵',
+      keywords: '热力 晶阵 轨迹 连续 打卡 统计 日历 光学 拟物 writing heatmap matrix streak',
+      checked: expWritingHeatmapMatrix,
+      onToggle: () =>
+        updatePref('experimental', 'expWritingHeatmapMatrix', (v) => !v),
+      renderExtra: () => (
+        <SmoothCollapse open={expWritingHeatmapMatrix} transition={uiSpring}>
+          <div
+            className={`p-2 rounded-xl space-y-1.5 mt-1.5 ${
+              darkMode ? 'bg-[#131314]/75' : 'bg-black/[0.04]'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
+              <p className="text-[11px] text-[var(--text-muted)] leading-relaxed flex-1 min-w-[160px]">
+                仅在本地保存按日统计摘要（滚动保留 180 天），支持悬停查看单日明细与单击晶格直达对应日期笔记；按 Ctrl+K 搜索「热力」或按 Ctrl+Alt+H 随时唤出。
+              </p>
+              {onOpenWritingHeatmap && (
+                <button
+                  type="button"
+                  data-testid="experimental-open-writing-heatmap"
+                  onClick={onOpenWritingHeatmap}
+                  className={`inline-flex items-center gap-0.5 px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer shrink-0 ${
+                    darkMode
+                      ? 'bg-[#A8C7FA]/18 text-[#A8C7FA] hover:bg-[#A8C7FA]/28'
+                      : 'bg-[#D3E3FD] text-[#0B57D0] hover:bg-[#0B57D0]/20'
+                  }`}
+                >
+                  <span>立即唤出热力晶阵</span>
+                  <ArrowUpRight className="w-3 h-3" />
+                </button>
+              )}
+            </div>
           </div>
         </SmoothCollapse>
       ),

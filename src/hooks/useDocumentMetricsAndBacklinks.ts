@@ -25,6 +25,7 @@ import {
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
 import type { WorkspaceSyncState } from './useWorkspaceSync';
 import { cursorMetricsStore } from '../stores/cursorMetricsStore';
+import { writingHeatmapStore } from '../stores/writingHeatmapStore';
 
 export const READING_PROGRESS_THROTTLE_MS = 160;
 
@@ -306,6 +307,11 @@ export function useDocumentMetricsAndBacklinks({
   useEffect(() => {
     cursorMetricsStore.setLineCount(docLineCount);
   }, [docLineCount]);
+
+  // 后台防抖记录当日净增字数与活跃文档数（完全解耦打字主线程，不触发主编辑器重渲染）
+  useEffect(() => {
+    writingHeatmapStore.observeDocWordCount(currentDocPath, deferredHeavyMetrics.wordCount);
+  }, [currentDocPath, deferredHeavyMetrics.wordCount]);
 
   // 文档切换、视图模式切换时立即刷新阅读进度条；行数变化时在节流窗口内调度，避免每字符输入触发 DOM 布局读取
   const prevReadingProgressContextRef = useRef<string>('');

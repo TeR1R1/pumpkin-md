@@ -212,6 +212,7 @@ function createRecordingSetters() {
     setExpSoundscapeResonator: makeSetter('expSoundscapeResonator'),
     setSoundscapeMasterVolume: makeSetter('soundscapeMasterVolume'),
     setSoundscapeMix: makeSetter('soundscapeMix'),
+    setExpWritingHeatmapMatrix: makeSetter('expWritingHeatmapMatrix'),
     setExpPushAnim: makeSetter('expPushAnim'),
     setPushAnimTyping: makeSetter('pushAnimTyping'),
     setPushAnimDelete: makeSetter('pushAnimDelete'),

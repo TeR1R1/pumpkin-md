@@ -1,0 +1,382 @@
+import React, { useId } from 'react';
+import type { HeatmapMatrixThemeTokens } from './heatmapMatrixThemeTokens';
+import type {
+  HeatmapIntensityLevel,
+  HeatmapMatrixCell,
+  HeatmapMatrixGrid,
+} from '../../utils/writingHeatmapHelpers';
+
+export interface WritingHeatmapMatrixSvgProps {
+  grid: HeatmapMatrixGrid;
+  tokens: HeatmapMatrixThemeTokens;
+  activeDateKey: string;
+  hoveredDateKey: string | null;
+  reducedMotion: boolean;
+  pointerNorm: { x: number; y: number };
+  onHoverCell: (cell: HeatmapMatrixCell | null) => void;
+  onSelectCell: (cell: HeatmapMatrixCell) => void;
+  onStagePointerEnter: (e: React.PointerEvent<HTMLDivElement>) => void;
+  onStagePointerMove: (e: React.PointerEvent<HTMLDivElement>) => void;
+  onStagePointerLeave: () => void;
+}
+
+const VIEWBOX_W = 620;
+const VIEWBOX_H = 266;
+const CAVITY_X = 20;
+const CAVITY_Y = 18;
+const CAVITY_W = 580;
+const CAVITY_H = 230;
+
+const GRID_ORIGIN_X = 76;
+const GRID_ORIGIN_Y = 50;
+const CELL_W = 34;
+const CELL_H = 21;
+const COL_GAP = 8;
+const ROW_GAP = 6;
+
+const WEEKDAY_SHORT = ['日', '一', '二', '三', '四', '五', '六'] as const;
+const LEVELS: readonly HeatmapIntensityLevel[] = [0, 1, 2, 3, 4];
+
+export const WritingHeatmapMatrixSvg = React.memo(function WritingHeatmapMatrixSvg({
+  grid,
+  tokens,
+  activeDateKey,
+  hoveredDateKey,
+  reducedMotion,
+  pointerNorm,
+  onHoverCell,
+  onSelectCell,
+  onStagePointerEnter,
+  onStagePointerMove,
+  onStagePointerLeave,
+}: WritingHeatmapMatrixSvgProps) {
+  const uid = useId().replace(/:/g, '');
+  const sheenOffsetX = reducedMotion ? 0 : pointerNorm.x * 16;
+  const sheenOffsetY = reducedMotion ? 0 : pointerNorm.y * 8;
+
+  // 提取第 0 列 7 行的真实星期缩略标签（每行跨列同星期）
+  const rowWeekdayLabels = [0, 1, 2, 3, 4, 5, 6].map((row) => {
+    const sample = grid.cells[row];
+    return sample ? WEEKDAY_SHORT[sample.dayOfWeek] ?? '' : '';
+  });
+
+  return (
+    <div
+      className="relative w-full"
+      onPointerEnter={onStagePointerEnter}
+      onPointerMove={onStagePointerMove}
+      onPointerLeave={() => {
+        onStagePointerLeave();
+        onHoverCell(null);
+      }}
+    >
+      <svg
+        viewBox={`0 0 ${VIEWBOX_W} ${VIEWBOX_H}`}
+        className="w-full h-auto block select-none"
+        role="grid"
+        aria-label="近 12 周光学写作热力晶阵"
+        data-testid="writing-heatmap-svg"
+      >
+        <defs>
+          {/* 阳极氧化拉丝金属外框渐变 */}
+          <linearGradient id={`${uid}-chassis`} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor={tokens.chassisStart} />
+            <stop offset="48%" stopColor={tokens.chassisMid} />
+            <stop offset="100%" stopColor={tokens.chassisEnd} />
+          </linearGradient>
+
+          {/* 蓝宝石折射腔体纵深渐变 */}
+          <linearGradient id={`${uid}-cavity`} x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor={tokens.cavityTop} />
+            <stop offset="52%" stopColor={tokens.cavityMid} />
+            <stop offset="100%" stopColor={tokens.cavityBottom} />
+          </linearGradient>
+
+          {/* 顶部菲涅尔镜面反光 */}
+          <linearGradient id={`${uid}-specular`} x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor={tokens.specularTop} />
+            <stop offset="100%" stopColor={tokens.specularBottom} />
+          </linearGradient>
+
+          {/* 5 级棱晶内部折射渐变 */}
+          {LEVELS.map((lvl) => (
+            <linearGradient
+              key={lvl}
+              id={`${uid}-lvl-${lvl}`}
+              x1="0%"
+              y1="0%"
+              x2="100%"
+              y2="100%"
+            >
+              <stop offset="0%" stopColor={tokens.levels[lvl].fillEnd} />
+              <stop offset="100%" stopColor={tokens.levels[lvl].fillStart} />
+            </linearGradient>
+          ))}
+
+          {/* 柔和折射外晕滤镜（严格克制不刺眼） */}
+          <filter id={`${uid}-soft-glow`} x="-25%" y="-25%" width="150%" height="150%">
+            <feGaussianBlur stdDeviation="2.2" result="blur" />
+            <feMerge>
+              <feMergeNode in="blur" />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
+
+          <clipPath id={`${uid}-cavity-clip`}>
+            <rect
+              x={CAVITY_X}
+              y={CAVITY_Y}
+              width={CAVITY_W}
+              height={CAVITY_H}
+              rx={14}
+            />
+          </clipPath>
+        </defs>
+
+        {/* 外层阳极氧化拉丝金属底座 */}
+        <rect
+          x={2}
+          y={2}
+          width={VIEWBOX_W - 4}
+          height={VIEWBOX_H - 4}
+          rx={20}
+          fill={`url(#${uid}-chassis)`}
+          stroke={tokens.chassisStroke}
+          strokeWidth={1.2}
+        />
+
+        {/* 四角微加工定位螺钉 */}
+        {[
+          [13, 13],
+          [VIEWBOX_W - 13, 13],
+          [13, VIEWBOX_H - 13],
+          [VIEWBOX_W - 13, VIEWBOX_H - 13],
+        ].map(([cx, cy], idx) => (
+          <g key={idx} opacity={0.72}>
+            <circle
+              cx={cx}
+              cy={cy}
+              r={3.2}
+              fill={tokens.screwHead}
+              stroke={tokens.chassisStroke}
+              strokeWidth={0.7}
+            />
+            <line
+              x1={cx - 1.7}
+              y1={cy - 1.1}
+              x2={cx + 1.7}
+              y2={cy + 1.1}
+              stroke={tokens.chassisStroke}
+              strokeWidth={0.7}
+            />
+          </g>
+        ))}
+
+        {/* 蓝宝石光学折射腔体 */}
+        <rect
+          x={CAVITY_X}
+          y={CAVITY_Y}
+          width={CAVITY_W}
+          height={CAVITY_H}
+          rx={14}
+          fill={`url(#${uid}-cavity)`}
+          stroke={tokens.glassRim}
+          strokeWidth={1}
+        />
+
+        {/* 腔体内部光学反射与细微辅助网格线 */}
+        <g clipPath={`url(#${uid}-cavity-clip)`} pointerEvents="none">
+          {/* 顶部菲涅尔高光带 */}
+          <rect
+            x={CAVITY_X + sheenOffsetX * 0.45}
+            y={CAVITY_Y + sheenOffsetY * 0.25}
+            width={CAVITY_W}
+            height={58}
+            fill={`url(#${uid}-specular)`}
+            opacity={0.48}
+          />
+          {/* 水平蚀刻微参考线 */}
+          {[0, 2, 4, 6].map((row) => {
+            const y = GRID_ORIGIN_Y + row * (CELL_H + ROW_GAP) + CELL_H / 2;
+            return (
+              <line
+                key={row}
+                x1={GRID_ORIGIN_X - 8}
+                y1={y}
+                x2={GRID_ORIGIN_X + grid.weeks * (CELL_W + COL_GAP) - COL_GAP + 6}
+                y2={y}
+                stroke={tokens.gridGuide}
+                strokeWidth={0.75}
+                strokeDasharray="2 4"
+              />
+            );
+          })}
+        </g>
+
+        {/* 顶部蚀刻月份标尺 */}
+        <g pointerEvents="none">
+          {grid.monthMarkers.map((marker) => {
+            const x = GRID_ORIGIN_X + marker.col * (CELL_W + COL_GAP) + 2;
+            return (
+              <text
+                key={`${marker.col}-${marker.label}`}
+                x={x}
+                y={38}
+                fill={tokens.scaleLabel}
+                fontSize={10}
+                fontWeight={500}
+                className="font-editorial-mono"
+              >
+                {marker.label}
+              </text>
+            );
+          })}
+        </g>
+
+        {/* 左侧蚀刻星期标尺（隔行显示保持呼吸感） */}
+        <g pointerEvents="none">
+          {[0, 2, 4, 6].map((row) => {
+            const y = GRID_ORIGIN_Y + row * (CELL_H + ROW_GAP) + CELL_H / 2 + 3.5;
+            return (
+              <text
+                key={row}
+                x={58}
+                y={y}
+                textAnchor="end"
+                fill={tokens.scaleLabel}
+                fontSize={10}
+                fontWeight={500}
+                className="font-editorial-mono"
+              >
+                周{rowWeekdayLabels[row]}
+              </text>
+            );
+          })}
+        </g>
+
+        {/* 84 枚微型光学棱晶阵（12 周 × 7 日） */}
+        <g role="rowgroup">
+          {grid.cells.map((cell) => {
+            const x = GRID_ORIGIN_X + cell.col * (CELL_W + COL_GAP);
+            const y = GRID_ORIGIN_Y + cell.row * (CELL_H + ROW_GAP);
+            const levelToken = tokens.levels[cell.level];
+            const isHovered = hoveredDateKey === cell.dateKey;
+            const isSelected = activeDateKey === cell.dateKey;
+            const delayMs = cell.col * 16 + cell.row * 7;
+
+            return (
+              <g
+                key={cell.dateKey}
+                role="gridcell"
+                tabIndex={0}
+                data-testid={`heatmap-cell-${cell.dateKey}`}
+                data-level={cell.level}
+                data-today={cell.isToday ? 'true' : 'false'}
+                aria-label={`${cell.dateKey} ${cell.weekdayLabel}，净增 ${cell.netWords} 词，专注 ${cell.focusMinutes} 分钟`}
+                className={
+                  reducedMotion
+                    ? 'cursor-pointer outline-none'
+                    : 'heatmap-prism-reveal cursor-pointer outline-none'
+                }
+                style={
+                  reducedMotion
+                    ? undefined
+                    : ({ '--heatmap-cell-delay': `${delayMs}ms` } as React.CSSProperties)
+                }
+                onMouseEnter={() => onHoverCell(cell)}
+                onFocus={() => onHoverCell(cell)}
+                onClick={() => onSelectCell(cell)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onSelectCell(cell);
+                  }
+                }}
+              >
+                {/* 峰值/高活跃晶格的柔和底部内晕 */}
+                {cell.level >= 2 && (
+                  <rect
+                    x={x - 0.5}
+                    y={y - 0.5}
+                    width={CELL_W + 1}
+                    height={CELL_H + 1}
+                    rx={6}
+                    fill={levelToken.glow}
+                    filter={`url(#${uid}-soft-glow)`}
+                    opacity={isHovered ? 0.95 : 0.58}
+                    pointerEvents="none"
+                  />
+                )}
+
+                {/* 棱晶主体 */}
+                <rect
+                  x={x}
+                  y={y}
+                  width={CELL_W}
+                  height={CELL_H}
+                  rx={5.5}
+                  fill={`url(#${uid}-lvl-${cell.level})`}
+                  stroke={isHovered || isSelected ? tokens.hoverStroke : levelToken.border}
+                  strokeWidth={isHovered || isSelected ? 1.35 : 0.85}
+                />
+
+                {/* 棱晶左上光学切面高光条 */}
+                <path
+                  d={`M ${x + 4.5} ${y + 2.2} L ${x + CELL_W - 4.5} ${y + 2.2} L ${x + CELL_W - 6.5} ${y + 5.2} L ${x + 6.5} ${y + 5.2} Z`}
+                  fill={levelToken.facetHighlight}
+                  opacity={cell.level === 0 ? 0.35 : 0.72}
+                  pointerEvents="none"
+                />
+
+                {/* 悬停态克制光学内晕边框 */}
+                {(isHovered || isSelected) && (
+                  <rect
+                    x={x + 1.5}
+                    y={y + 1.5}
+                    width={CELL_W - 3}
+                    height={CELL_H - 3}
+                    rx={4}
+                    fill="none"
+                    stroke={tokens.hoverGlow}
+                    strokeWidth={1.6}
+                    pointerEvents="none"
+                  />
+                )}
+
+                {/* 当日焦点微光环 */}
+                {cell.isToday && (
+                  <rect
+                    x={x - 2.4}
+                    y={y - 2.4}
+                    width={CELL_W + 4.8}
+                    height={CELL_H + 4.8}
+                    rx={7.4}
+                    fill="none"
+                    stroke={tokens.todayRing}
+                    strokeWidth={1.5}
+                    className={reducedMotion ? undefined : 'heatmap-today-halo'}
+                    pointerEvents="none"
+                  />
+                )}
+              </g>
+            );
+          })}
+        </g>
+
+        {/* 腔体顶部内嵌边缘反光线 */}
+        <rect
+          x={CAVITY_X + 0.5}
+          y={CAVITY_Y + 0.5}
+          width={CAVITY_W - 1}
+          height={CAVITY_H - 1}
+          rx={13.5}
+          fill="none"
+          stroke={tokens.innerShadow}
+          strokeWidth={1}
+          opacity={0.35}
+          pointerEvents="none"
+        />
+      </svg>
+    </div>
+  );
+});
