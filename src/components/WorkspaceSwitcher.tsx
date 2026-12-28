@@ -182,7 +182,7 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
                         darkMode ? 'text-[var(--text-muted)]' : 'text-[#5F6368]'
                       }`}
                     >
-                      {SERVER_WORKSPACE_DESCRIPTOR.name} · 支持联动
+                      {SERVER_WORKSPACE_DESCRIPTOR.name} · 本地服务端
                     </span>
                   </span>
                 </span>

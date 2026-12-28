@@ -204,7 +204,8 @@ export function resolveActiveSettingsCategory(
   activationOffset = 72
 ): SettingsCategoryId {
   if (sections.length === 0) return 'all';
-  if (scrollTop <= 12) return 'all';
+  // 仅当滚动条位于最顶部（<= 2px）时归位「全部」，避免首分类目标偏移（4px）触发导航回弹
+  if (scrollTop <= 2) return 'all';
 
   const maxScrollTop = Math.max(0, scrollHeight - clientHeight);
   if (maxScrollTop > 0 && scrollTop >= maxScrollTop - 8) {

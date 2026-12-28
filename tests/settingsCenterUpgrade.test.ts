@@ -23,7 +23,32 @@ import {
 import type {
   SettingCardDescriptor,
   SettingItemDescriptor,
+  RenderToggleItemRowFn,
+  UpdatePrefFn,
 } from '../src/components/settings/types';
+import { DARK_PALETTES } from '../src/theme';
+import { buildTypographyCards } from '../src/components/settings/domains/typography';
+import {
+  buildAppearanceItems,
+  buildAppearanceCards,
+} from '../src/components/settings/domains/appearance';
+import { buildAnimationCards } from '../src/components/settings/domains/animation';
+import {
+  buildCursorMotionItems,
+  buildCursorMotionCards,
+} from '../src/components/settings/domains/cursorMotion';
+import {
+  buildSmartEditingItems,
+  buildSmartEditingCards,
+} from '../src/components/settings/domains/smartEditing';
+import {
+  buildWorkspaceItems,
+  buildWorkspaceCards,
+} from '../src/components/settings/domains/workspace';
+import {
+  buildExperimentalItems,
+  buildExperimentalCards,
+} from '../src/components/settings/domains/experimental';
 
 function readSrc(relPath: string): string {
   return fs.readFileSync(path.resolve(process.cwd(), relPath), 'utf-8');
@@ -427,9 +452,11 @@ describe('Settings Center: Architectural & design-system invariants', () => {
       { category: 'experimental' as const, top: 1480 },
     ];
 
-    // At top -> 'all'
+    // 位于最顶部（<= 2px）归位「全部」；首分类目标偏移（4px）稳定保持在 typography，避免回弹
     assert.equal(resolveActiveSettingsCategory(0, 600, 1800, sections), 'all');
-    assert.equal(resolveActiveSettingsCategory(10, 600, 1800, sections), 'all');
+    assert.equal(resolveActiveSettingsCategory(2, 600, 1800, sections), 'all');
+    assert.equal(resolveActiveSettingsCategory(4, 600, 1800, sections), 'typography');
+    assert.equal(resolveActiveSettingsCategory(10, 600, 1800, sections), 'typography');
     // Scrolled into typography
     assert.equal(resolveActiveSettingsCategory(80, 600, 1800, sections), 'typography');
     // Crossed appearance threshold (360 + 72 = 432 >= 420)
@@ -481,5 +508,200 @@ describe('Settings Center: Architectural & design-system invariants', () => {
       grouped.map((g) => g.category),
       ['typography', 'experimental']
     );
+  });
+});
+
+describe('Settings Center: 搜索分层、漏词补齐、快捷浮层与文案清理', () => {
+  const noopUpdatePref: UpdatePrefFn = () => {};
+  const noopRenderRow: RenderToggleItemRowFn = () => null;
+  const noopSetBool = () => {};
+  const springTransition = { type: 'spring' as const, stiffness: 500, damping: 35 };
+
+  function buildRealSettingsRegistry() {
+    const prefs = createDefaultEditorPrefs();
+    const darkMode = prefs.appearance.darkMode;
+    const allItems: SettingItemDescriptor[] = [
+      ...buildAppearanceItems({
+        appearance: prefs.appearance,
+        uiSpring: springTransition,
+        updatePref: noopUpdatePref,
+      }),
+      ...buildCursorMotionItems({
+        cursorMotion: prefs.cursorMotion,
+        darkMode,
+        uiSpring: springTransition,
+        updatePref: noopUpdatePref,
+      }),
+      ...buildSmartEditingItems({
+        smartEditing: prefs.smartEditing,
+        darkMode,
+        uiSpring: springTransition,
+        updatePref: noopUpdatePref,
+        punctDrawerOpen: false,
+        setPunctDrawerOpen: noopSetBool,
+      }),
+      ...buildWorkspaceItems({
+        workspace: prefs.workspace,
+        darkMode,
+        uiSpring: springTransition,
+        updatePref: noopUpdatePref,
+        autoPairDrawerOpen: false,
+        setAutoPairDrawerOpen: noopSetBool,
+        expSentenceFocus: prefs.experimental.expSentenceFocus,
+        sentenceFocusGranularity: prefs.experimental.sentenceFocusGranularity,
+      }),
+      ...buildExperimentalItems({
+        experimental: prefs.experimental,
+        darkMode,
+        uiSpring: springTransition,
+        updatePref: noopUpdatePref,
+        expFocusDimming: prefs.workspace.expFocusDimming,
+        statusBarMode: prefs.workspace.statusBarMode,
+      }),
+    ];
+    const itemsMap: Record<string, SettingItemDescriptor> = {};
+    for (const item of allItems) {
+      itemsMap[item.id] = item;
+    }
+
+    const cardsList: SettingCardDescriptor[] = [
+      ...buildTypographyCards({
+        typography: prefs.typography,
+        darkMode,
+        uiSpring: springTransition,
+        updatePref: noopUpdatePref,
+      }),
+      ...buildAppearanceCards({
+        appearance: prefs.appearance,
+        activePalette: DARK_PALETTES[prefs.appearance.colorPreset],
+        uiSpring: springTransition,
+        updatePref: noopUpdatePref,
+        renderToggleItemRow: noopRenderRow,
+      }),
+      ...buildAnimationCards({
+        animation: prefs.animation,
+        darkMode,
+        uiSpring: springTransition,
+        updatePref: noopUpdatePref,
+      }),
+      ...buildCursorMotionCards(noopRenderRow),
+      ...buildSmartEditingCards(noopRenderRow),
+      ...buildWorkspaceCards(noopRenderRow, {
+        darkMode,
+        uiSpring: springTransition,
+      }),
+      ...buildExperimentalCards(noopRenderRow),
+    ];
+
+    return { cardsList, itemsMap };
+  }
+
+  it('6 张多子项卡片搜索具体子项词时 cardLevelMatched 为 false 并精准聚焦目标子项，搜索主题词仍命中卡片级', () => {
+    const { cardsList, itemsMap } = buildRealSettingsRegistry();
+
+    const subItemCases: Array<{
+      query: string;
+      cardId: string;
+      expectedItemIds: string[];
+    }> = [
+      { query: '打字机', cardId: 'card:core-workspace', expectedItemIds: ['item:typewriter-scroll'] },
+      { query: '行号', cardId: 'card:core-workspace', expectedItemIds: ['item:line-numbers'] },
+      { query: '脚注', cardId: 'card:interface-display', expectedItemIds: ['item:footnote-preview'] },
+      { query: '前置属性', cardId: 'card:interface-display', expectedItemIds: ['item:frontmatter-display'] },
+      { query: '斜杠', cardId: 'card:smart-input', expectedItemIds: ['item:slash-command'] },
+      { query: '净文本', cardId: 'card:selection-table', expectedItemIds: ['item:clean-copy'] },
+      { query: '彗星', cardId: 'card:caret-engine', expectedItemIds: ['item:caret-trail'] },
+      { query: '星盘', cardId: 'card:experimental-lab', expectedItemIds: ['item:wikilink-astrolabe'] },
+      { query: '棱镜', cardId: 'card:experimental-lab', expectedItemIds: ['item:focus-prism'] },
+    ];
+
+    for (const tc of subItemCases) {
+      const matches = computeCardSearchMatches(cardsList, itemsMap, 'all', tc.query);
+      const target = matches.find((m) => m.card.id === tc.cardId);
+      assert.ok(target, `搜索「${tc.query}」应命中卡片 ${tc.cardId}`);
+      assert.equal(
+        target.cardLevelMatched,
+        false,
+        `搜索具体子项词「${tc.query}」时 ${tc.cardId} 的 cardLevelMatched 必须为 false 以触发单项聚焦折叠`
+      );
+      assert.deepEqual(
+        [...target.matchedItemIds],
+        tc.expectedItemIds,
+        `搜索「${tc.query}」时 ${tc.cardId} 应仅命中目标子项`
+      );
+    }
+
+    // 搜索分类/主题抽象词仍命中卡片级
+    const themeCases: Array<{ query: string; cardId: string }> = [
+      { query: '阅读与视图', cardId: 'card:core-workspace' },
+      { query: '界面与信息展示', cardId: 'card:interface-display' },
+      { query: '标点与指令', cardId: 'card:smart-input' },
+      { query: '选区与表格', cardId: 'card:selection-table' },
+      { query: '光标动效', cardId: 'card:caret-engine' },
+      { query: '实验选项', cardId: 'card:experimental-lab' },
+    ];
+
+    for (const tc of themeCases) {
+      const matches = computeCardSearchMatches(cardsList, itemsMap, 'all', tc.query);
+      const target = matches.find((m) => m.card.id === tc.cardId);
+      assert.ok(target, `搜索主题词「${tc.query}」应命中卡片 ${tc.cardId}`);
+      assert.equal(target.cardLevelMatched, true);
+    }
+  });
+
+  it('排版、组件样式与动画 3 张非子项卡片补齐全部可见控件搜索词且无漏搜', () => {
+    const { cardsList, itemsMap } = buildRealSettingsRegistry();
+
+    const nonItemCases: Array<{ cardId: string; queries: string[] }> = [
+      {
+        cardId: 'card:typography-scale',
+        queries: ['代码行距', '代码块行距', '行高', 'code'],
+      },
+      {
+        cardId: 'card:component-styles',
+        queries: ['代码缩进', '缩进', '书卷', '线框', '竖线', '缩放', '渐隐', '极简', 'markdown'],
+      },
+      {
+        cardId: 'card:animation-engine',
+        queries: ['减弱', '关闭', '极简', '位移', '缩放', '模糊', '淡入', 'reduced motion'],
+      },
+    ];
+
+    for (const group of nonItemCases) {
+      for (const query of group.queries) {
+        const matches = computeCardSearchMatches(cardsList, itemsMap, 'all', query);
+        const found = matches.some((m) => m.card.id === group.cardId && m.cardLevelMatched);
+        assert.ok(
+          found,
+          `搜索「${query}」应命中非子项卡片 ${group.cardId}`
+        );
+      }
+    }
+  });
+
+  it('校验跳转定时器卸载清理、快捷浮层拖拽手柄/徽章去重/跨项跳转及工作区文案清理', () => {
+    const maximizedSrc = readSrc('src/components/settings/MaximizedSettingsView.tsx');
+    assert.match(maximizedSrc, /jumpScrollTimerRef\s*=\s*useRef<number \| null>\(null\)/);
+    assert.match(
+      maximizedSrc,
+      /if \(jumpScrollTimerRef\.current !== null\) \{\s*window\.clearTimeout\(jumpScrollTimerRef\.current\);/
+    );
+
+    const popoverSrc = readSrc('src/components/settings/SettingsPopover.tsx');
+    assert.match(popoverSrc, /\buseDragControls\b/);
+    assert.match(popoverSrc, /dragListener=\{false\}/);
+    assert.match(popoverSrc, /dragControls=\{dragControls\}/);
+    assert.match(popoverSrc, /dragControls\.start\(e\)/);
+    assert.match(popoverSrc, /touch-none/);
+    assert.match(popoverSrc, /hidePinnedBadge:\s*true/);
+    assert.match(popoverSrc, /onJumpToSettingItem:\s*handleJumpToSettingItem/);
+
+    const toggleRowSrc = readSrc('src/components/settings/SettingToggleRow.tsx');
+    assert.match(toggleRowSrc, /hidePinnedBadge\?: boolean/);
+    assert.match(toggleRowSrc, /show=\{isPinned && !hidePinnedBadge\}/);
+    assert.match(toggleRowSrc, /右键可取消固定此单项/);
+
+    const switcherSrc = readSrc('src/components/WorkspaceSwitcher.tsx');
+    assert.doesNotMatch(switcherSrc, /支持联动/);
   });
 });

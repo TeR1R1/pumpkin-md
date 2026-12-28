@@ -543,8 +543,7 @@ export function buildExperimentalCards(
       category: 'experimental',
       title: '实验选项',
       subtitle: '拟物焦点、聚光与对照视图',
-      keywords:
-        '实验 撑开 顶开 文字 动画 双栏 对照 参考 双链 悬停 预览 星盘 图谱 液位 写作 目标 棱镜 心流 计时 专注 聚光 句子 段落 split view wikilink preview astrolabe graph push vial prism timer sentence focus experimental',
+      keywords: '实验 实验室 测试 探索 功能 experimental lab beta',
       icon: <Sparkles className="w-3.5 h-3.5 text-[var(--accent-purple)]" />,
       accentColor: 'text-[var(--accent-purple)]',
       isExperimental: true,

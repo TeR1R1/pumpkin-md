@@ -151,6 +151,8 @@ export function useSettingsRegistry(
           isHighlightedTarget={
             options?.isHighlightedTarget ?? highlightedItemId === item.id
           }
+          hidePinnedBadge={options?.hidePinnedBadge}
+          contextMenuTitle={options?.contextMenuTitle}
         />
       );
     },

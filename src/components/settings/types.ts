@@ -235,6 +235,10 @@ export interface RenderToggleItemRowOptions {
   highlightQuery?: string;
   isSearchMatched?: boolean;
   isHighlightedTarget?: boolean;
+  /** 在快捷设置浮层中隐藏重复的「快捷」徽章，并切换右键提示文案 */
+  hidePinnedBadge?: boolean;
+  /** 覆盖默认的右键固定/取消固定提示文案 */
+  contextMenuTitle?: string;
 }
 
 export type RenderToggleItemRowFn = (

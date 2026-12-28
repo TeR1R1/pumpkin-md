@@ -74,7 +74,7 @@ export function buildTypographyCards({
       category: 'typography',
       title: '字号与行距',
       subtitle: '字号与行高',
-      keywords: '文字 大小 字号 行距 font size line height',
+      keywords: '文字 大小 字号 行距 行高 代码行距 代码块行距 font size line height code',
       icon: <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--accent-primary)]" />,
       accentColor: 'text-[var(--accent-primary)]',
       renderCardBody: (scopePrefix: string) => (
