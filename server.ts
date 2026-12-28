@@ -7,6 +7,7 @@ import { fileURLToPath } from 'url';
 import type { ViteDevServer } from 'vite';
 import { createWebDavProxyHandler } from './server/webdavProxy';
 import { createCompressionMiddleware } from './server/compressionMiddleware';
+import { createPrecompressedStaticMiddleware } from './server/precompressedStaticMiddleware';
 import {
   createServerConfig,
   type ServerConfig,
@@ -88,9 +89,10 @@ export async function createServerInstance(
   const isProdBuild = config.isProd && fsSync.existsSync(distDir);
 
   if (isProdBuild) {
-    // 带哈希的构建产物启用一年 immutable 强缓存，并禁用 fallthrough 防止缺失资源回退为 HTML
+    // 带哈希的构建产物优先直出预压缩 .br/.gz 产物并启用一年 immutable 强缓存，禁用 fallthrough 防止缺失资源回退为 HTML
     app.use(
       '/assets',
+      createPrecompressedStaticMiddleware(distAssetsDir),
       express.static(distAssetsDir, {
         etag: true,
         lastModified: true,
