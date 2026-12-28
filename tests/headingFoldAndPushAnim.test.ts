@@ -222,12 +222,12 @@ describe('Task 1 & Task 2 structural guards', () => {
   });
 
   it('uses data-line-idx in findLineIdxAtClientY and respects reduced-motion for heading fold controls', () => {
-    const metricsSrc = fs.readFileSync(
-      path.resolve('src/hooks/useDualLayerMetrics.ts'),
+    const hitTestingSrc = fs.readFileSync(
+      path.resolve('src/hooks/useDualLayerHitTesting.ts'),
       'utf8'
     );
-    assert.match(metricsSrc, /readLineIdxFromEl/);
-    assert.match(metricsSrc, /el\.getAttribute\('data-line-idx'\)/);
+    assert.match(hitTestingSrc, /readLineIdxFromEl/);
+    assert.match(hitTestingSrc, /el\.getAttribute\('data-line-idx'\)/);
 
     const cssSrc = fs.readFileSync(path.resolve('src/index.css'), 'utf8');
     assert.match(cssSrc, /\.md-heading-fold-chevron\s*\{[\s\S]*?transition:\s*transform/);
