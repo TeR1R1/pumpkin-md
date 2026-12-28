@@ -326,7 +326,10 @@ export function useAppSlices(domains: AppDomainBundle) {
         });
       },
 
-      // Cloud sync actions
+      // Cloud sync & Settings direct navigation actions
+      openSettingsAt: (
+        ...args: Parameters<WorkspaceSyncState['openSettingsAt']>
+      ) => latestRef.current.workspaceSync.openSettingsAt(...args),
       openCloudSyncSettings: (
         ...args: Parameters<WorkspaceSyncState['openCloudSyncSettings']>
       ) => latestRef.current.workspaceSync.openCloudSyncSettings(...args),
@@ -424,6 +427,9 @@ export function useAppSlices(domains: AppDomainBundle) {
       docBlockMeta: editorState.docBlockMeta,
       currentCollapsedHeadingSet: editorState.currentCollapsedHeadingSet,
       headingCollapseHintMode: editorState.headingCollapseHintMode,
+      showFootnotePreview: editorState.showFootnotePreview,
+      showRichPreviewDock: editorState.showRichPreviewDock,
+      frontmatterDisplayMode: editorState.frontmatterDisplayMode,
       toggleHeadingCollapse: actions.toggleHeadingCollapse,
       setActiveTagFilter: editorState.setActiveTagFilter,
       setLightboxImage: editorState.setLightboxImage,
@@ -507,6 +513,9 @@ export function useAppSlices(domains: AppDomainBundle) {
       editorState.docBlockMeta,
       editorState.currentCollapsedHeadingSet,
       editorState.headingCollapseHintMode,
+      editorState.showFootnotePreview,
+      editorState.showRichPreviewDock,
+      editorState.frontmatterDisplayMode,
       editorState.setActiveTagFilter,
       editorState.setLightboxImage,
       editorState.expWikilinkPreview,
@@ -763,6 +772,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       handleLineJumpInner: actions.handleLineJumpInner,
       currentCollapsedHeadingSet: editorState.currentCollapsedHeadingSet,
       headingCollapseHintMode: editorState.headingCollapseHintMode,
+      frontmatterDisplayMode: editorState.frontmatterDisplayMode,
       toggleHeadingCollapse: actions.toggleHeadingCollapse,
       setActiveTagFilter: editorState.setActiveTagFilter,
       setLightboxImage: editorState.setLightboxImage,
@@ -801,6 +811,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       hubAnalysis.fontClass,
       editorState.currentCollapsedHeadingSet,
       editorState.headingCollapseHintMode,
+      editorState.frontmatterDisplayMode,
       editorState.setActiveTagFilter,
       editorState.setLightboxImage,
       actions,
@@ -880,6 +891,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       statusBarShowReadingProgress: editorState.statusBarShowReadingProgress,
       readingProgressFillRef: editorState.readingProgressFillRef,
       saveCurrentDocNow: actions.saveCurrentDocNow,
+      openSettingsAt: actions.openSettingsAt,
       setControlCenterOpen: editorState.setControlCenterOpen,
       expWordGoalVial: editorState.expWordGoalVial,
       wordGoalTarget: editorState.wordGoalTarget,
@@ -986,6 +998,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       currentDoc: editorState.currentDoc,
       cloudSync: workspaceSync.cloudSync,
       initialSettingsCategory: workspaceSync.initialSettingsCategory,
+      initialSettingsItemId: workspaceSync.initialSettingsItemId,
       activeWorkspaceName: editorState.activeWorkspace.name,
       exportWorkspaceZip: actions.exportWorkspaceZip,
     }),
@@ -1013,6 +1026,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       editorState.currentDoc,
       workspaceSync.cloudSync,
       workspaceSync.initialSettingsCategory,
+      workspaceSync.initialSettingsItemId,
       editorState.activeWorkspace.name,
       actions,
     ]

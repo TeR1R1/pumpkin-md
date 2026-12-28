@@ -111,6 +111,55 @@ describe('Settings Center: DEFAULT_EDITOR_PREFS & 100% reset coverage', () => {
     assert.equal(isCardModified('card:cloud-sync', prefs), false);
     assert.equal(countModifiedPrefs(prefs), 4);
   });
+
+  it('tracks the four new auxiliary overlay toggles with backward-compatible defaults and per-card reset mapping', () => {
+    const prefs = createDefaultEditorPrefs();
+    assert.equal(prefs.smartEditing.expTableToolbar, true);
+    assert.equal(prefs.workspace.showFootnotePreview, true);
+    assert.equal(prefs.workspace.showRichPreviewDock, true);
+    assert.equal(prefs.workspace.frontmatterDisplayMode, 'collapsed');
+
+    // 验证归属卡片映射
+    assert.ok(
+      CARD_PREF_MAPPING['card:selection-table'].some(
+        (ref) => ref.group === 'smartEditing' && ref.key === 'expTableToolbar'
+      )
+    );
+    for (const key of [
+      'showFootnotePreview',
+      'showRichPreviewDock',
+      'frontmatterDisplayMode',
+    ] as const) {
+      assert.ok(
+        CARD_PREF_MAPPING['card:interface-display'].some(
+          (ref) => ref.group === 'workspace' && ref.key === key
+        ),
+        `Expected workspace.${key} to be mapped under card:interface-display`
+      );
+    }
+
+    // 修改四项新开关后，单卡脏态与全局计数准确反映
+    prefs.smartEditing.expTableToolbar = false;
+    prefs.workspace.showFootnotePreview = false;
+    prefs.workspace.showRichPreviewDock = false;
+    prefs.workspace.frontmatterDisplayMode = 'expanded';
+
+    assert.equal(isCardModified('card:selection-table', prefs), true);
+    assert.equal(isCardModified('card:interface-display', prefs), true);
+    assert.equal(countModifiedPrefs(prefs), 4);
+  });
+
+  it('links experimental optical instrument descriptions to statusBarMode and provides jump links to item:statusbar-mode', () => {
+    const registrySrc = readSrc('src/components/settings/useSettingsRegistry.tsx');
+    assert.match(registrySrc, /statusBarMode:\s*workspace\.statusBarMode/);
+
+    const expSrc = readSrc('src/components/settings/domains/experimental.tsx');
+    assert.match(expSrc, /statusBarMode:\s*StatusBarMode/);
+    assert.match(expSrc, /data-testid="word-goal-jump-statusbar-mode"/);
+    assert.match(expSrc, /data-testid="focus-prism-jump-statusbar-mode"/);
+    assert.match(expSrc, /onJumpToSettingItem\('workspace', 'item:statusbar-mode'\)/);
+    assert.doesNotMatch(expSrc, /平时无感隐身，不常驻状态栏/);
+  });
 });
 
 describe('Settings Center: Deterministic CSS Grid column bucketing', () => {
