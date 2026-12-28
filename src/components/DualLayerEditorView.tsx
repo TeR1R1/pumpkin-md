@@ -67,6 +67,53 @@ function readInFlightTranslateY(el: HTMLElement): number {
   return Number.isFinite(ty) ? ty : 0;
 }
 
+/** 读取元素当前运行中 WAAPI 动画的实时水平位移，用于连续击键时叠加在途动量 */
+export function readInFlightTranslateX(el: HTMLElement): number {
+  const anims = el.getAnimations?.();
+  if (!anims || anims.length === 0) return 0;
+  let hasRunning = false;
+  for (let i = 0; i < anims.length; i++) {
+    if (anims[i].playState === 'running') {
+      hasRunning = true;
+      break;
+    }
+  }
+  if (
+    !hasRunning ||
+    typeof window === 'undefined' ||
+    typeof window.getComputedStyle !== 'function'
+  ) {
+    return 0;
+  }
+  const tf = window.getComputedStyle(el).transform;
+  if (!tf || tf === 'none') return 0;
+  if (typeof DOMMatrixReadOnly === 'function') {
+    const m = new DOMMatrixReadOnly(tf);
+    return Number.isFinite(m.m41) ? m.m41 : 0;
+  }
+  const match = tf.match(/matrix\(([^)]+)\)/);
+  if (!match) return 0;
+  const parts = match[1].split(',');
+  const tx = Number(parts[4]);
+  return Number.isFinite(tx) ? tx : 0;
+}
+
+function clampInlinePushShiftX(px: number): number {
+  return Math.max(-480, Math.min(480, Math.round(px)));
+}
+
+function playInlineTranslateX(
+  el: HTMLElement,
+  shiftPx: number,
+  duration: number,
+  easing: string
+): Animation {
+  return el.animate(
+    [{ transform: `translateX(${shiftPx}px)` }, { transform: 'translateX(0px)' }],
+    { duration, easing }
+  );
+}
+
 const ReadableMarkdownView = lazy(() =>
   import('./ReadableMarkdownView').then((m) => ({ default: m.ReadableMarkdownView }))
 );
@@ -102,7 +149,10 @@ function collectFollowingElementSiblings(anchorEl: HTMLElement, stopAt: HTMLElem
     let sibling = cur.nextSibling;
     while (sibling) {
       if (sibling.nodeType === elementNodeType) {
-        result.push(sibling as HTMLElement);
+        const el = sibling as HTMLElement;
+        if (el.getAttribute?.('data-push-segment') !== 'true') {
+          result.push(el);
+        }
       }
       sibling = sibling.nextSibling;
     }
@@ -110,6 +160,38 @@ function collectFollowingElementSiblings(anchorEl: HTMLElement, stopAt: HTMLElem
   }
   return result;
 }
+
+/** 按文档序收集锚点之后、visualEl 之内的所有后续兄弟节点（包含元素节点与非空文本节点） */
+function collectFollowingNodes(anchorEl: HTMLElement, stopAt: HTMLElement): Node[] {
+  const result: Node[] = [];
+  const elementNodeType = typeof Node !== 'undefined' ? Node.ELEMENT_NODE : 1;
+  const textNodeType = typeof Node !== 'undefined' ? Node.TEXT_NODE : 3;
+  let cur: Node | null = anchorEl;
+  while (cur && cur !== stopAt) {
+    let sibling = cur.nextSibling;
+    while (sibling) {
+      if (sibling.nodeType === elementNodeType) {
+        const el = sibling as HTMLElement;
+        if (el.getAttribute?.('data-push-segment') !== 'true') {
+          result.push(el);
+        }
+      } else if (
+        sibling.nodeType === textNodeType &&
+        sibling.nodeValue &&
+        sibling.nodeValue.length > 0
+      ) {
+        result.push(sibling);
+      }
+      sibling = sibling.nextSibling;
+    }
+    cur = cur.parentNode;
+  }
+  return result;
+}
+
+type SoftWrapPushPlanItem =
+  | { kind: 'element'; el: HTMLElement; startX: number }
+  | { kind: 'text-prefix'; textNode: Text; sameLineEnd: number; startX: number };
 
 function findLineVisualElement(lineDiv: HTMLElement): HTMLElement | null {
   const { visualSpan } = resolveLineMeasureTargets(lineDiv);
@@ -120,7 +202,8 @@ function findLineVisualElement(lineDiv: HTMLElement): HTMLElement | null {
 /**
  * 内联推拉动效（读写严格分阶段）：
  * - 优先复用步骤 2 已测得的当前行高度判断 `isSingleVisualLine`，避免在写回上一帧清理样式后再次读取 `offsetHeight`；
- * - 单行与多行软折行路径均确保全部几何读取（`offsetHeight` / `getBoundingClientRect` / `getClientRects`）先于 `activeCleanupRef.current?.()` 写入完成。
+ * - 单行与多行软折行路径均确保全部几何读取与在途 `translateX` 采样先于 `activeCleanupRef.current?.()` 写入完成；
+ * - 软折行非末行路径按文档序纳入同视觉行内所有完整行内元素与跨行边界文本前缀，同步启动合成层 WAAPI 动画。
  */
 export function animateInlinePushTail(
   lineDiv: HTMLElement | null,
@@ -166,37 +249,39 @@ export function animateInlinePushTail(
   const tailEl = visualEl.querySelector<HTMLElement>('[data-push-tail="true"]');
 
   if (isSingleVisualLine) {
-    // 写阶段：先清理上一帧状态，再提升为 inline-block 并启动纯合成层 translateX WAAPI（全程零几何回读）
-    flushPreviousCleanup();
-
+    // 读阶段：在清理上一帧状态前收集单行目标并采样各自在途 translateX，叠加动量消除连续击键回抽
     const targets = collectFollowingElementSiblings(anchorEl, visualEl);
     if (targets.length === 0 && tailEl) {
       targets.push(tailEl);
     }
-    if (targets.length === 0) return;
+    const targetPlans = targets.map((el) => ({
+      el,
+      startX: clampInlinePushShiftX(shiftPx + readInFlightTranslateX(el)),
+    }));
 
-    const origDisplays = targets.map((el) => el.style.display);
+    // 写阶段：先清理上一帧状态，再提升为 inline-block 并启动纯合成层 translateX WAAPI（全程零几何回读）
+    flushPreviousCleanup();
+    if (targetPlans.length === 0) return;
+
+    const origDisplays = targetPlans.map((item) => item.el.style.display);
     let cleaned = false;
     const anims: Animation[] = [];
     const cleanup = () => {
       if (cleaned) return;
       cleaned = true;
-      for (let i = 0; i < targets.length; i++) {
-        targets[i].style.display = origDisplays[i];
+      for (let i = 0; i < targetPlans.length; i++) {
+        targetPlans[i].el.style.display = origDisplays[i];
       }
       if (activeCleanupRef.current === cleanup) {
         activeCleanupRef.current = null;
       }
     };
 
-    for (let i = 0; i < targets.length; i++) {
-      const el = targets[i];
+    for (let i = 0; i < targetPlans.length; i++) {
+      const { el, startX } = targetPlans[i];
       el.getAnimations?.().forEach((a) => a.cancel());
       el.style.display = 'inline-block';
-      const anim = el.animate(
-        [{ transform: `translateX(${shiftPx}px)` }, { transform: 'translateX(0px)' }],
-        { duration, easing }
-      );
+      const anim = playInlineTranslateX(el, startX, duration, easing);
       anims.push(anim);
     }
 
@@ -208,12 +293,12 @@ export function animateInlinePushTail(
     return;
   }
 
-  // 多行软折行路径（读阶段）：所有 getBoundingClientRect / getClientRects 读取均在上一帧清理写入前完成
+  // 多行软折行路径（读阶段）：所有 getBoundingClientRect / getClientRects / getComputedStyle 读取均在上一帧清理写入前完成
   const anchorRect = anchorEl.getBoundingClientRect();
   const lineTopTolerance = Math.max(4, exactLineHeightPx * 0.45);
 
   // 快路径：光标位于最后一个视觉行（tailEl 未再跨行折行）
-  let sameLineTargets: HTMLElement[] | null = null;
+  let sameLinePlans: { el: HTMLElement; startX: number }[] | null = null;
   if (tailEl) {
     const tailRects = tailEl.getClientRects();
     if (tailRects.length === 1 && Math.abs(tailRects[0].top - anchorRect.top) <= lineTopTolerance) {
@@ -231,21 +316,24 @@ export function animateInlinePushTail(
       if (matched.length === 0) {
         matched.push(tailEl);
       }
-      sameLineTargets = matched;
+      sameLinePlans = matched.map((el) => ({
+        el,
+        startX: clampInlinePushShiftX(shiftPx + readInFlightTranslateX(el)),
+      }));
     }
   }
 
-  if (sameLineTargets) {
+  if (sameLinePlans) {
     // 写阶段：清理上一帧状态并批量启动同视觉行元素 translateX 推拉动画
     flushPreviousCleanup();
 
-    const origDisplays = sameLineTargets.map((el) => el.style.display);
+    const origDisplays = sameLinePlans.map((item) => item.el.style.display);
     let cleaned = false;
     const cleanup = () => {
       if (cleaned) return;
       cleaned = true;
-      for (let i = 0; i < sameLineTargets.length; i++) {
-        sameLineTargets[i].style.display = origDisplays[i];
+      for (let i = 0; i < sameLinePlans.length; i++) {
+        sameLinePlans[i].el.style.display = origDisplays[i];
       }
       if (activeCleanupRef.current === cleanup) {
         activeCleanupRef.current = null;
@@ -253,14 +341,11 @@ export function animateInlinePushTail(
     };
 
     let primaryAnim: Animation | null = null;
-    for (let i = 0; i < sameLineTargets.length; i++) {
-      const el = sameLineTargets[i];
+    for (let i = 0; i < sameLinePlans.length; i++) {
+      const { el, startX } = sameLinePlans[i];
       el.getAnimations?.().forEach((a) => a.cancel());
       el.style.display = 'inline-block';
-      const anim = el.animate(
-        [{ transform: `translateX(${shiftPx}px)` }, { transform: 'translateX(0px)' }],
-        { duration, easing }
-      );
+      const anim = playInlineTranslateX(el, startX, duration, easing);
       if (!primaryAnim) primaryAnim = anim;
     }
     if (primaryAnim) {
@@ -271,114 +356,234 @@ export function animateInlinePushTail(
     return;
   }
 
-  // 折行尾部路径（读阶段）：通过 Range 二分查找精确定位当前视觉行内的文本切片
-  if (
-    typeof document === 'undefined' ||
-    typeof document.createRange !== 'function' ||
-    typeof document.createTreeWalker !== 'function'
-  ) {
-    flushPreviousCleanup();
-    return;
-  }
-  const walkerRoot = tailEl || visualEl;
-  const showTextFilter = typeof NodeFilter !== 'undefined' ? NodeFilter.SHOW_TEXT : 4;
-  const walker = document.createTreeWalker(walkerRoot, showTextFilter);
-  let firstTextNode: Text | null = null;
-  let currentNode = walker.nextNode();
-  const docPosFollowing =
-    typeof Node !== 'undefined' ? Node.DOCUMENT_POSITION_FOLLOWING : 4;
-  while (currentNode) {
-    const textNode = currentNode as Text;
-    if (
-      textNode.nodeValue &&
-      textNode.nodeValue.length > 0 &&
-      (anchorEl.compareDocumentPosition(textNode) & docPosFollowing) !== 0
-    ) {
-      firstTextNode = textNode;
-      break;
-    }
-    currentNode = walker.nextNode();
-  }
-  if (!firstTextNode || !firstTextNode.parentNode) {
+  // 折行非末行尾部路径（读阶段）：按文档序收集同视觉行全部完整行内元素与跨行边界文本前缀
+  if (typeof document === 'undefined' || typeof document.createRange !== 'function') {
     flushPreviousCleanup();
     return;
   }
 
-  const measuredText = firstTextNode.nodeValue || '';
-  const textLen = measuredText.length;
+  const elementNodeType = typeof Node !== 'undefined' ? Node.ELEMENT_NODE : 1;
+  const textNodeType = typeof Node !== 'undefined' ? Node.TEXT_NODE : 3;
+  const existingSegEl = visualEl.querySelector?.<HTMLElement>('[data-push-segment="true"]') ?? null;
+  const fallbackSegmentInFlightX = existingSegEl ? readInFlightTranslateX(existingSegEl) : 0;
+
   const range = document.createRange();
-  let lo = 1;
-  let hi = textLen;
-  let sameLineEnd = 0;
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1;
-    range.setStart(firstTextNode, 0);
-    range.setEnd(firstTextNode, mid);
-    const rects = range.getClientRects();
-    if (rects.length === 1 && Math.abs(rects[0].top - anchorRect.top) <= lineTopTolerance) {
-      sameLineEnd = mid;
-      lo = mid + 1;
-    } else if (
-      rects.length === 0 ||
-      (rects.length === 1 && rects[0].top < anchorRect.top - lineTopTolerance)
+  const planItems: SoftWrapPushPlanItem[] = [];
+  let reachedNextLine = false;
+
+  const measureTextPrefixSameLineEnd = (textNode: Text): number => {
+    const measuredText = textNode.nodeValue || '';
+    const textLen = measuredText.length;
+    if (textLen === 0) return 0;
+    let lo = 1;
+    let hi = textLen;
+    let sameLineEnd = 0;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      range.setStart(textNode, 0);
+      range.setEnd(textNode, mid);
+      const rects = range.getClientRects();
+      if (rects.length === 1 && Math.abs(rects[0].top - anchorRect.top) <= lineTopTolerance) {
+        sameLineEnd = mid;
+        lo = mid + 1;
+      } else if (
+        rects.length === 0 ||
+        (rects.length === 1 && rects[0].top < anchorRect.top - lineTopTolerance)
+      ) {
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    return sameLineEnd;
+  };
+
+  const inspectTextNodeForSameVisualLine = (textNode: Text): void => {
+    const textVal = textNode.nodeValue || '';
+    if (!textVal || !textNode.parentNode) return;
+
+    range.setStart(textNode, 0);
+    range.setEnd(textNode, textVal.length);
+    const fullRects = range.getClientRects();
+    if (fullRects.length === 0) return;
+
+    if (fullRects[0].top > anchorRect.top + lineTopTolerance) {
+      reachedNextLine = true;
+      return;
+    }
+
+    if (
+      fullRects.length === 1 &&
+      Math.abs(fullRects[0].top - anchorRect.top) <= lineTopTolerance
     ) {
-      lo = mid + 1;
+      planItems.push({
+        kind: 'text-prefix',
+        textNode,
+        sameLineEnd: textVal.length,
+        startX: clampInlinePushShiftX(shiftPx + fallbackSegmentInFlightX),
+      });
+      return;
+    }
+
+    const sameLineEnd = measureTextPrefixSameLineEnd(textNode);
+    if (sameLineEnd > 0) {
+      planItems.push({
+        kind: 'text-prefix',
+        textNode,
+        sameLineEnd,
+        startX: clampInlinePushShiftX(shiftPx + fallbackSegmentInFlightX),
+      });
+    }
+    reachedNextLine = true;
+  };
+
+  const inspectNodeForSameVisualLine = (node: Node): void => {
+    if (reachedNextLine) return;
+
+    if (node.nodeType === elementNodeType) {
+      const el = node as HTMLElement;
+      if (el === anchorEl || el.getAttribute?.('data-push-segment') === 'true') return;
+      const rects = el.getClientRects();
+      if (rects.length === 0) return;
+
+      if (rects[0].top > anchorRect.top + lineTopTolerance) {
+        reachedNextLine = true;
+        return;
+      }
+
+      if (rects.length === 1 && Math.abs(rects[0].top - anchorRect.top) <= lineTopTolerance) {
+        planItems.push({
+          kind: 'element',
+          el,
+          startX: clampInlinePushShiftX(shiftPx + readInFlightTranslateX(el)),
+        });
+        return;
+      }
+
+      // 跨视觉行元素：优先递归其子节点；若宿主未暴露 childNodes 则回退至 TreeWalker 遍历内部文本节点
+      const children = el.childNodes;
+      if (children && children.length > 0) {
+        for (let i = 0; i < children.length && !reachedNextLine; i++) {
+          inspectNodeForSameVisualLine(children[i]);
+        }
+      } else if (typeof document.createTreeWalker === 'function') {
+        const showTextFilter = typeof NodeFilter !== 'undefined' ? NodeFilter.SHOW_TEXT : 4;
+        const docPosFollowing =
+          typeof Node !== 'undefined' ? Node.DOCUMENT_POSITION_FOLLOWING : 4;
+        const walker = document.createTreeWalker(el, showTextFilter);
+        let cur = walker.nextNode();
+        while (cur && !reachedNextLine) {
+          const textNode = cur as Text;
+          if (
+            textNode.nodeValue &&
+            textNode.nodeValue.length > 0 &&
+            (anchorEl.compareDocumentPosition(textNode) & docPosFollowing) !== 0
+          ) {
+            inspectTextNodeForSameVisualLine(textNode);
+          }
+          cur = walker.nextNode();
+        }
+      }
+      return;
+    }
+
+    if (node.nodeType === textNodeType) {
+      inspectTextNodeForSameVisualLine(node as Text);
+    }
+  };
+
+  const followingNodes = collectFollowingNodes(anchorEl, visualEl);
+  for (let i = 0; i < followingNodes.length && !reachedNextLine; i++) {
+    inspectNodeForSameVisualLine(followingNodes[i]);
+  }
+
+  // 写阶段：所有几何测量与在途位移采集完成后，再执行上一帧清理与多节点同步推挤
+  flushPreviousCleanup();
+  if (planItems.length === 0) return;
+
+  const promotedEls: { el: HTMLElement; origDisplay: string }[] = [];
+  const wrappedTexts: {
+    textNode: Text;
+    origText: string;
+    transientSpan: HTMLSpanElement;
+  }[] = [];
+  const anims: Animation[] = [];
+
+  for (let i = 0; i < planItems.length; i++) {
+    const item = planItems[i];
+    if (item.kind === 'element') {
+      if (!item.el.isConnected) continue;
+      promotedEls.push({ el: item.el, origDisplay: item.el.style.display });
+      item.el.getAnimations?.().forEach((a) => a.cancel());
+      item.el.style.display = 'inline-block';
+      anims.push(playInlineTranslateX(item.el, item.startX, duration, easing));
     } else {
-      hi = mid - 1;
+      const { textNode, sameLineEnd, startX } = item;
+      if (!textNode.isConnected || !textNode.parentNode) continue;
+      const origText = textNode.nodeValue || '';
+      const clampedEnd = Math.min(sameLineEnd, origText.length);
+      if (clampedEnd <= 0) continue;
+
+      // 保留 React 原生 Text 节点在父节点中的挂载关系，在其前方插入瞬态 inline-block 片段
+      const parent = textNode.parentNode;
+      const transientSpan = document.createElement('span');
+      transientSpan.setAttribute('data-push-segment', 'true');
+      transientSpan.style.display = 'inline-block';
+      transientSpan.textContent = origText.slice(0, clampedEnd);
+      textNode.nodeValue = origText.slice(clampedEnd);
+      parent.insertBefore(transientSpan, textNode);
+
+      wrappedTexts.push({ textNode, origText, transientSpan });
+      anims.push(playInlineTranslateX(transientSpan, startX, duration, easing));
     }
   }
 
-  // 写阶段：所有几何测量完成后再执行上一帧清理与瞬态片段包裹动画
-  flushPreviousCleanup();
-  if (sameLineEnd <= 0 || !firstTextNode.isConnected || !firstTextNode.parentNode) return;
-
-  const origText = firstTextNode.nodeValue || '';
-  const clampedEnd = Math.min(sameLineEnd, origText.length);
-  if (clampedEnd <= 0) return;
-
-  // 保留 React 原生 Text 节点在父节点中的挂载关系，在其前方插入瞬态 inline-block 片段
-  const parent = firstTextNode.parentNode;
-  const transientSpan = document.createElement('span');
-  transientSpan.setAttribute('data-push-segment', 'true');
-  transientSpan.style.display = 'inline-block';
-  transientSpan.textContent = origText.slice(0, clampedEnd);
-  firstTextNode.nodeValue = origText.slice(clampedEnd);
-  parent.insertBefore(transientSpan, firstTextNode);
+  if (anims.length === 0) return;
 
   let cleaned = false;
-  let anim: Animation | null = null;
+  const hasWindowListeners =
+    typeof window !== 'undefined' &&
+    typeof window.addEventListener === 'function' &&
+    typeof window.removeEventListener === 'function';
+
   const unwrap = () => {
     if (cleaned) return;
     cleaned = true;
-    window.removeEventListener('beforeinput', unwrap, true);
-    window.removeEventListener('keydown', unwrap, true);
-    window.removeEventListener('pointerdown', unwrap, true);
-    if (anim) {
-      anim.onfinish = null;
-      anim.oncancel = null;
-      anim.cancel();
+    if (hasWindowListeners) {
+      window.removeEventListener('beforeinput', unwrap, true);
+      window.removeEventListener('keydown', unwrap, true);
+      window.removeEventListener('pointerdown', unwrap, true);
     }
-    if (transientSpan.parentNode) {
-      transientSpan.parentNode.removeChild(transientSpan);
+    for (let i = 0; i < anims.length; i++) {
+      anims[i].onfinish = null;
+      anims[i].oncancel = null;
+      anims[i].cancel();
     }
-    if (firstTextNode.isConnected) {
-      firstTextNode.nodeValue = origText;
+    for (let i = 0; i < promotedEls.length; i++) {
+      promotedEls[i].el.style.display = promotedEls[i].origDisplay;
+    }
+    for (let i = 0; i < wrappedTexts.length; i++) {
+      const { textNode, origText, transientSpan } = wrappedTexts[i];
+      if (transientSpan.parentNode) {
+        transientSpan.parentNode.removeChild(transientSpan);
+      }
+      if (textNode.isConnected) {
+        textNode.nodeValue = origText;
+      }
     }
     if (activeCleanupRef.current === unwrap) {
       activeCleanupRef.current = null;
     }
   };
 
-  window.addEventListener('beforeinput', unwrap, true);
-  window.addEventListener('keydown', unwrap, true);
-  window.addEventListener('pointerdown', unwrap, true);
+  if (hasWindowListeners) {
+    window.addEventListener('beforeinput', unwrap, true);
+    window.addEventListener('keydown', unwrap, true);
+    window.addEventListener('pointerdown', unwrap, true);
+  }
 
-  anim = transientSpan.animate(
-    [{ transform: `translateX(${shiftPx}px)` }, { transform: 'translateX(0px)' }],
-    { duration, easing }
-  );
-  anim.onfinish = unwrap;
-  anim.oncancel = unwrap;
+  anims[0].onfinish = unwrap;
+  anims[0].oncancel = unwrap;
   activeCleanupRef.current = unwrap;
 }
 

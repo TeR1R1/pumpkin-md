@@ -5,10 +5,16 @@ import path from 'node:path';
 import React from 'react';
 import {
   highlightWordInPlainSegment,
+  renderCodeBlockLineTokens,
   renderInlineTokens,
   renderSemanticHighlightedDocument,
 } from '../src/utils/semanticHighlightRenderer';
 import { renderEditorLineVisual } from '../src/utils/editorLineBlocks';
+import { computeEditPushAction } from '../src/utils/editPushDiffHelpers';
+import {
+  animateInlinePushTail,
+  readInFlightTranslateX,
+} from '../src/components/DualLayerEditorView';
 import { applySentenceFocusToNode } from '../src/utils/sentenceDimmer';
 import { computeSentenceRange } from '../src/utils/focusAndGoalHelpers';
 import {
@@ -1062,5 +1068,507 @@ describe('caret sinusoidal breathing, comet trail fade, far-jump, IME lock & con
     assert.match(indexCssSrc, /\[data-md-instant-morph="true"\]\s+\.editor-caret-trail-ghost/);
     assert.match(indexCssSrc, /\[data-md-instant-morph="true"\]\s+\.editor-caret-beacon-ring/);
     assert.match(indexCssSrc, /\[data-md-instant-morph="true"\]\s+\.editor-undo-spotlight/);
+  });
+});
+
+describe('全量语法与注释节点推挤锚点、共享位移 Diff 与软折行多节点推挤', () => {
+  it('link、image、url、tag、number、pendingStatus、doneStatus、commentPart 与注释行均产出唯一 data-push-anchor 且纯文本零偏差', () => {
+    const palette = getActivePalette(true, 'aistudio');
+
+    const inlineCases: Array<{ name: string; line: string; offset: number }> = [
+      { name: 'link 标签内', line: '参考 [官网文档](https://example.com/docs) 说明', offset: 6 },
+      {
+        name: 'link 嵌套粗体标签内',
+        line: '参考 [**加粗**链接](https://example.com/nested) 说明',
+        offset: 8,
+      },
+      { name: 'link URL 区间', line: '参考 [官网](https://example.com/docs) 说明', offset: 14 },
+      { name: 'image alt 内', line: '配图 ![封面插画](assets/cover.png) 结尾', offset: 7 },
+      { name: 'image URL 内', line: '配图 ![封面](assets/cover.png) 结尾', offset: 14 },
+      { name: '裸 url 内', line: '访问 https://example.com/guide 获取更多', offset: 12 },
+      { name: 'hashtag 标签内', line: '归档 #效率工具 与正文', offset: 6 },
+      { name: 'tag 前导空白处', line: '归档 #效率工具 与正文', offset: 2 },
+      { name: '颜色码 tag 分支', line: '主色 #ff6600 展示', offset: 6 },
+      { name: '数字 number 内', line: '完成度 98.5% 目标', offset: 6 },
+      { name: 'pendingStatus 徽标内', line: '状态 [待执行] 任务', offset: 5 },
+      { name: 'doneStatus 徽标内', line: '状态 [已完成] 任务', offset: 5 },
+    ];
+
+    for (const tc of inlineCases) {
+      const tree = renderInlineTokens(tc.line, palette, `full-${tc.name}`, true, true, undefined, false, tc.offset);
+      const anchors = collectPushAnchors(tree);
+      assert.equal(anchors.length, 1, `${tc.name} 必须产出唯一 data-push-anchor`);
+      assert.equal(anchors[0].hasChildren, false, `${tc.name} 锚点必须为零宽空 span`);
+      assert.match(anchors[0].className, /\binline\b/);
+      assert.equal(extractPlainText(tree), tc.line, `${tc.name} 提取纯文本必须 1:1 零偏差`);
+    }
+
+    // 代码块尾部注释（普通片段与 【...】/「...」括号引用片段）
+    const codeLine = '├── src/app.ts  // 入口文件 【核心模块】 说明';
+    const plainCommentOffset = codeLine.indexOf('入口') + 1;
+    const bracketCommentOffset = codeLine.indexOf('核心') + 1;
+    const tailCommentOffset = codeLine.indexOf('说明') + 1;
+    for (const offset of [plainCommentOffset, bracketCommentOffset, tailCommentOffset]) {
+      const codeTree = renderCodeBlockLineTokens(codeLine, palette, `code-${offset}`, undefined, offset, 'plain');
+      const anchors = collectPushAnchors(codeTree);
+      assert.equal(anchors.length, 1, `代码块尾部注释偏移 ${offset} 必须产出唯一推挤锚点`);
+      assert.equal(anchors[0].hasChildren, false);
+      assert.equal(extractPlainText(codeTree), codeLine);
+    }
+
+    // 独立 // 与 ＃ 注释行
+    const callbacks = {
+      renderInline: renderInlineTokens,
+      renderCodeLine: renderCodeBlockLineTokens,
+      highlightPlain: highlightWordInPlainSegment,
+    };
+    for (const commentLine of ['// 独立双斜杠注释行测试', '＃ 全角井号注释行测试']) {
+      const visual = renderEditorLineVisual({
+        line: commentLine,
+        keyPrefix: 'cmt',
+        isLineActive: true,
+        liveMarkdown: true,
+        palette,
+        codeLineRole: null,
+        quoteLineRole: null,
+        quoteBlockStyle: 'accent-bar',
+        tableMeta: null,
+        effectiveAnchorCol: 4,
+        callbacks,
+      });
+      const anchors = collectPushAnchors(visual);
+      assert.equal(anchors.length, 1, `注释行「${commentLine}」必须产出唯一推挤锚点`);
+      assert.equal(anchors[0].hasChildren, false);
+      assert.equal(extractPlainText(visual), commentLine);
+    }
+  });
+
+  it('editPushDiffHelpers 覆盖带选区格式化、单/多行引用与任务列表切换、行复制与撤销重做', () => {
+    const ts = 1000;
+
+    // 1. 带选区加粗包裹（wrapEditorSelection）触发单行 inline 推挤
+    const boldWrap = computeEditPushAction({
+      oldContent: '前缀 重点文字 后缀',
+      newContent: '前缀 **重点文字** 后缀',
+      selStart: 5,
+      selEnd: 9,
+      fontSize: 16,
+      timestamp: ts,
+    });
+    assert.equal(boldWrap?.type, 'inline');
+    assert.equal(boldWrap?.subKind, 'typing');
+    assert.equal(boldWrap?.lineIdx, 0);
+    assert.ok((boldWrap?.deltaPx ?? 0) < 0);
+    assert.ok((boldWrap?.colIdx ?? -1) >= 0 && (boldWrap?.colIdx ?? 99) < '前缀 **重点文字** 后缀'.length);
+
+    // 2. 带选区清除格式（clearSelectionFormatting）触发单行 inline 拉回
+    const clearFmt = computeEditPushAction({
+      oldContent: '前缀 **重点文字** 后缀',
+      newContent: '前缀 重点文字 后缀',
+      selStart: 3,
+      selEnd: 7,
+      fontSize: 16,
+      timestamp: ts,
+    });
+    assert.equal(clearFmt?.type, 'inline');
+    assert.equal(clearFmt?.subKind, 'delete');
+    assert.ok((clearFmt?.deltaPx ?? 0) > 0);
+
+    // 3. 单行引用切换（保留整行选区）触发单行 inline 推挤且 colIdx 对齐正文起点
+    const singleQuote = computeEditPushAction({
+      oldContent: '单行正文内容',
+      newContent: '> 单行正文内容',
+      selStart: 0,
+      selEnd: 8,
+      fontSize: 16,
+      timestamp: ts,
+    });
+    assert.equal(singleQuote?.type, 'inline');
+    assert.equal(singleQuote?.colIdx, 2);
+    assert.ok((singleQuote?.deltaPx ?? 0) < 0);
+
+    // 4. 多行引用与任务列表切换触发 tab-lines 水平位移
+    const multiQuoteAdd = computeEditPushAction({
+      oldContent: '第一行\n第二行\n第三行',
+      newContent: '> 第一行\n> 第二行\n第三行',
+      selStart: 0,
+      selEnd: 11,
+      fontSize: 16,
+      timestamp: ts,
+    });
+    assert.equal(multiQuoteAdd?.type, 'tab-lines');
+    assert.equal(multiQuoteAdd?.lineIdx, 0);
+    assert.equal(multiQuoteAdd?.endLineIdx, 1);
+    assert.equal(multiQuoteAdd?.deltaCols, 2);
+
+    const multiTaskRemove = computeEditPushAction({
+      oldContent: '- [x] 任务A\n- [x] 任务B',
+      newContent: '任务A\n任务B',
+      selStart: 0,
+      selEnd: 7,
+      fontSize: 16,
+      timestamp: ts,
+    });
+    assert.equal(multiTaskRemove?.type, 'tab-lines');
+    assert.equal(multiTaskRemove?.subKind, 'delete');
+    assert.equal(multiTaskRemove?.deltaCols, -6);
+
+    // 仅状态符号替换（- [ ] -> - [x]）净宽变化为 0 时不产生多余位移
+    const sameWidthTaskToggle = computeEditPushAction({
+      oldContent: '- [ ] 任务A\n- [ ] 任务B',
+      newContent: '- [x] 任务A\n- [x] 任务B',
+      selStart: 0,
+      selEnd: 19,
+      fontSize: 16,
+      timestamp: ts,
+    });
+    assert.equal(sameWidthTaskToggle, null);
+
+    // 5. 行复制与 Alt+Shift+Up/Down 多行复制（保留选区）统一触发 vertical-lines
+    const dupDown = computeEditPushAction({
+      oldContent: 'L0\nL1\nL2',
+      newContent: 'L0\nL1\nL0\nL1\nL2',
+      selStart: 6,
+      selEnd: 11,
+      fontSize: 16,
+      timestamp: ts,
+    });
+    assert.equal(dupDown?.type, 'vertical-lines');
+    assert.equal(dupDown?.linesAdded, 2);
+    assert.equal(dupDown?.lineIdx, 2);
+
+    const dupUp = computeEditPushAction({
+      oldContent: 'L0\nL1\nL2',
+      newContent: 'L0\nL1\nL0\nL1\nL2',
+      selStart: 0,
+      selEnd: 5,
+      fontSize: 16,
+      timestamp: ts,
+    });
+    assert.equal(dupUp?.type, 'vertical-lines');
+    assert.equal(dupUp?.linesAdded, 2);
+    assert.equal(dupUp?.lineIdx, 2);
+
+    // 6. 撤销/重做跨行删除与同行恢复
+    const undoCrossLine = computeEditPushAction({
+      oldContent: '首行\n新增行1\n新增行2\n尾行',
+      newContent: '首行\n尾行',
+      selStart: 2,
+      selEnd: 2,
+      fontSize: 16,
+      timestamp: ts,
+    });
+    assert.equal(undoCrossLine?.type, 'vertical-lines');
+    assert.equal(undoCrossLine?.subKind, 'delete');
+    assert.equal(undoCrossLine?.linesAdded, -2);
+
+    const redoInline = computeEditPushAction({
+      oldContent: '你好世界',
+      newContent: '你好美丽世界',
+      selStart: 4,
+      selEnd: 4,
+      fontSize: 16,
+      timestamp: ts,
+    });
+    assert.equal(redoInline?.type, 'inline');
+    assert.equal(redoInline?.subKind, 'typing');
+    assert.equal(redoInline?.colIdx, 4);
+
+    // 7. 源码守卫：确认历史恢复已接入共享 Diff 且保留 undoSpotlight，同时保留 PR #135 表格行交换推挤
+    const historyHookSrc = fs.readFileSync(
+      path.resolve('src/hooks/dualLayerInteractions/useDualLayerInputAndHistory.ts'),
+      'utf8'
+    );
+    const shortcutSrc = fs.readFileSync(
+      path.resolve('src/hooks/editorKeyHandlers/slashAndShortcutHandlers.ts'),
+      'utf8'
+    );
+    assert.match(historyHookSrc, /computeEditPushAction\(/);
+    assert.match(historyHookSrc, /lastPushActionRef\.current\s*=\s*pushAction/);
+    assert.match(historyHookSrc, /setUndoSpotlight\(/);
+    assert.match(shortcutSrc, /recordTableRowSwapPush/);
+  });
+
+  it('readInFlightTranslateX 叠加在途水平动量，且软折行非末行多节点推挤严格先读后写并可靠还原 DOM', () => {
+    const origDocument = (globalThis as Record<string, unknown>).document;
+    const origWindow = (globalThis as Record<string, unknown>).window;
+    const origDOMMatrix = (globalThis as Record<string, unknown>).DOMMatrixReadOnly;
+
+    try {
+      // 1. 验证 readInFlightTranslateX 在存在 running 动画时解析实时 translateX，静止时返回 0
+      (globalThis as Record<string, unknown>).DOMMatrixReadOnly = undefined;
+      (globalThis as Record<string, unknown>).window = {
+        getComputedStyle: (el: { __tx?: number }) => ({
+          transform:
+            typeof el.__tx === 'number' ? `matrix(1, 0, 0, 1, ${el.__tx}, 0)` : 'none',
+        }),
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      };
+      const runningEl = {
+        __tx: -14,
+        getAnimations: () => [{ playState: 'running' }],
+      } as unknown as HTMLElement;
+      const finishedEl = {
+        __tx: -14,
+        getAnimations: () => [{ playState: 'finished' }],
+      } as unknown as HTMLElement;
+      assert.equal(readInFlightTranslateX(runningEl), -14);
+      assert.equal(readInFlightTranslateX(finishedEl), 0);
+
+      // 2. 验证软折行非末行多节点推挤：同时覆盖完整行内元素（含在途 translateX）+ 跨行边界文本节点，忽略下一视觉行元素
+      const events: string[] = [];
+      const windowListeners = new Map<string, Set<() => void>>();
+      const startedAnims: Array<{ target: string; from: string; cancelled: boolean; onfinish: (() => void) | null; oncancel: (() => void) | null }> = [];
+      const insertedSpans: Array<{ textContent: string; parentNode: unknown; style: Record<string, string> }> = [];
+
+      const makeMockAnim = (target: string, keyframes: Array<{ transform: string }>) => {
+        const rec = {
+          target,
+          from: keyframes[0]?.transform || '',
+          cancelled: false,
+          onfinish: null as (() => void) | null,
+          oncancel: null as (() => void) | null,
+          cancel() {
+            this.cancelled = true;
+          },
+        };
+        startedAnims.push(rec);
+        return rec as unknown as Animation;
+      };
+
+      const boundaryTextNode = {
+        nodeType: 3,
+        nodeValue: '同一行前缀跨到下一行的长正文',
+        isConnected: true,
+        nextSibling: null,
+        parentNode: null as unknown,
+      };
+      const boundaryWrapChildren: unknown[] = [boundaryTextNode];
+      const boundaryWrapEl = {
+        nodeType: 1,
+        isConnected: true,
+        style: { display: '' },
+        childNodes: boundaryWrapChildren,
+        nextSibling: null as unknown,
+        parentNode: null as unknown,
+        getAttribute: () => null,
+        getAnimations: () => [],
+        getClientRects: () => {
+          events.push('read:boundaryWrapRects');
+          return [
+            { top: 52, left: 210, width: 70, height: 26 },
+            { top: 78, left: 0, width: 120, height: 26 },
+          ];
+        },
+        insertBefore: (newNode: { parentNode: unknown }, refNode: unknown) => {
+          events.push('write:insertBefore');
+          newNode.parentNode = boundaryWrapEl;
+          const idx = boundaryWrapChildren.indexOf(refNode);
+          if (idx >= 0) boundaryWrapChildren.splice(idx, 0, newNode);
+        },
+        removeChild: (child: { parentNode: unknown }) => {
+          events.push('write:removeChild');
+          const idx = boundaryWrapChildren.indexOf(child);
+          if (idx >= 0) boundaryWrapChildren.splice(idx, 1);
+          child.parentNode = null;
+        },
+      };
+      boundaryTextNode.parentNode = boundaryWrapEl;
+
+      const nextLineEl = {
+        nodeType: 1,
+        isConnected: true,
+        style: { display: '' },
+        childNodes: [],
+        nextSibling: null,
+        parentNode: null as unknown,
+        getAttribute: () => null,
+        getAnimations: () => [],
+        getClientRects: () => {
+          events.push('read:nextLineRects');
+          return [{ top: 78, left: 130, width: 50, height: 26 }];
+        },
+        animate: (kfs: Array<{ transform: string }>) => {
+          events.push('write:animate-nextLine');
+          return makeMockAnim('nextLine', kfs);
+        },
+      };
+      boundaryWrapEl.nextSibling = nextLineEl;
+
+      const inlineCodeEl = {
+        nodeType: 1,
+        isConnected: true,
+        __tx: -6,
+        style: { display: 'inline' },
+        childNodes: [],
+        nextSibling: boundaryWrapEl,
+        parentNode: null as unknown,
+        getAttribute: () => null,
+        getAnimations: () => [{ playState: 'running', cancel: () => {} }],
+        getClientRects: () => {
+          events.push('read:inlineCodeRects');
+          return [{ top: 52, left: 150, width: 55, height: 26 }];
+        },
+        animate: (kfs: Array<{ transform: string }>) => {
+          events.push('write:animate-inlineCode');
+          return makeMockAnim('inlineCode', kfs);
+        },
+      };
+
+      const boldEl = {
+        nodeType: 1,
+        isConnected: true,
+        __tx: -10,
+        style: { display: '' },
+        childNodes: [],
+        nextSibling: inlineCodeEl,
+        parentNode: null as unknown,
+        getAttribute: () => null,
+        getAnimations: () => [{ playState: 'running', cancel: () => {} }],
+        getClientRects: () => {
+          events.push('read:boldRects');
+          return [{ top: 52, left: 100, width: 45, height: 26 }];
+        },
+        animate: (kfs: Array<{ transform: string }>) => {
+          events.push('write:animate-bold');
+          return makeMockAnim('bold', kfs);
+        },
+      };
+
+      const anchorEl = {
+        nodeType: 1,
+        nextSibling: boldEl,
+        parentNode: null as unknown,
+        getBoundingClientRect: () => {
+          events.push('read:anchorRect');
+          return { top: 52, left: 96, width: 0, height: 26 };
+        },
+      };
+
+      const visualEl = {
+        getAttribute: (name: string) => (name === 'data-line-visual' ? 'true' : null),
+        querySelector: (sel: string) => {
+          if (sel === '[data-push-anchor="true"]') return anchorEl;
+          return null;
+        },
+      };
+      anchorEl.parentNode = visualEl;
+      boldEl.parentNode = visualEl;
+      inlineCodeEl.parentNode = visualEl;
+      boundaryWrapEl.parentNode = visualEl;
+      nextLineEl.parentNode = visualEl;
+
+      const motionEl = {
+        getAttribute: (name: string) => (name === 'data-line-motion' ? 'true' : null),
+        children: [visualEl],
+      };
+      const lineDiv = {
+        getAttribute: (name: string) => (name === 'data-line-table' ? 'false' : null),
+        children: [motionEl],
+      } as unknown as HTMLElement;
+
+      (globalThis as Record<string, unknown>).window = {
+        getComputedStyle: (el: { __tx?: number }) => {
+          events.push('read:getComputedStyle');
+          return {
+            transform:
+              typeof el.__tx === 'number' ? `matrix(1, 0, 0, 1, ${el.__tx}, 0)` : 'none',
+          };
+        },
+        addEventListener: (type: string, fn: () => void) => {
+          if (!windowListeners.has(type)) windowListeners.set(type, new Set());
+          windowListeners.get(type)!.add(fn);
+        },
+        removeEventListener: (type: string, fn: () => void) => {
+          windowListeners.get(type)?.delete(fn);
+        },
+      };
+
+      (globalThis as Record<string, unknown>).document = {
+        createRange: () => {
+          let endOffset = 0;
+          return {
+            setStart: () => {},
+            setEnd: (_node: Node, end: number) => {
+              endOffset = end;
+            },
+            getClientRects: () => {
+              events.push('read:rangeClientRects');
+              if (endOffset <= 5) {
+                return [{ top: 52, left: 210, width: endOffset * 14, height: 26 }];
+              }
+              return [
+                { top: 52, left: 210, width: 70, height: 26 },
+                { top: 78, left: 0, width: (endOffset - 5) * 14, height: 26 },
+              ];
+            },
+          };
+        },
+        createElement: () => {
+          const span = {
+            style: {} as Record<string, string>,
+            textContent: '',
+            parentNode: null as unknown,
+            setAttribute: () => {},
+            animate: (kfs: Array<{ transform: string }>) => {
+              events.push('write:animate-segment');
+              return makeMockAnim('segment', kfs);
+            },
+          };
+          insertedSpans.push(span);
+          return span;
+        },
+      };
+
+      const cleanupRef = {
+        current: (() => {
+          events.push('write:prevCleanup');
+        }) as (() => void) | null,
+      };
+
+      animateInlinePushTail(lineDiv, -8, 120, 'ease-out', 26, true, cleanupRef, 78);
+
+      // 断言 1：严格读写分阶段（全部几何与 getComputedStyle 读取均先于首个写入）
+      const firstWriteIdx = events.findIndex((e) => e.startsWith('write:'));
+      const lastReadIdx = events.reduce((acc, e, idx) => (e.startsWith('read:') ? idx : acc), -1);
+      assert.ok(firstWriteIdx > -1 && lastReadIdx > -1);
+      assert.ok(
+        lastReadIdx < firstWriteIdx,
+        `软折行多节点推挤必须严格先读后写，实际时序：${events.join(' -> ')}`
+      );
+
+      // 断言 2：bold（-8 + -10 = -18px）、inlineCode（-8 + -6 = -14px）与边界文本前缀（-8px）同步推挤，下一行元素零触碰
+      assert.deepEqual(
+        startedAnims.map((a) => [a.target, a.from]),
+        [
+          ['bold', 'translateX(-18px)'],
+          ['inlineCode', 'translateX(-14px)'],
+          ['segment', 'translateX(-8px)'],
+        ]
+      );
+      assert.equal(boldEl.style.display, 'inline-block');
+      assert.equal(inlineCodeEl.style.display, 'inline-block');
+      assert.equal(nextLineEl.style.display, '');
+      assert.equal(insertedSpans.length, 1);
+      assert.equal(insertedSpans[0].textContent, '同一行前缀');
+      assert.equal(boundaryTextNode.nodeValue, '跨到下一行的长正文');
+
+      // 断言 3：触发 beforeinput 清理时可靠还原全部 display、移除瞬态 span 并恢复原始 Text.nodeValue
+      const beforeInputHandlers = [...(windowListeners.get('beforeinput') || [])];
+      assert.equal(beforeInputHandlers.length, 1);
+      beforeInputHandlers[0]();
+
+      assert.equal(boldEl.style.display, '');
+      assert.equal(inlineCodeEl.style.display, 'inline');
+      assert.equal(boundaryTextNode.nodeValue, '同一行前缀跨到下一行的长正文');
+      assert.equal(boundaryWrapChildren.length, 1);
+      assert.equal(cleanupRef.current, null);
+      assert.equal(windowListeners.get('beforeinput')?.size ?? 0, 0);
+    } finally {
+      (globalThis as Record<string, unknown>).document = origDocument;
+      (globalThis as Record<string, unknown>).window = origWindow;
+      (globalThis as Record<string, unknown>).DOMMatrixReadOnly = origDOMMatrix;
+    }
   });
 });
