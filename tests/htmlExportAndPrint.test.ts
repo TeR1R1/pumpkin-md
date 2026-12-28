@@ -252,19 +252,26 @@ describe('Standalone HTML export engine & security', () => {
 });
 
 describe('Publication-grade @media print, lazy loading, and UI restraint invariants', () => {
-  it('defines complete @media print rules in src/index.css', () => {
-    const css = readSrc('src/index.css');
-    assert.match(css, /\.print-document-root\s*\{\s*display:\s*none;/);
-    assert.match(css, /@media print\s*\{/);
-    assert.match(css, /@page\s*\{[\s\S]*?size:\s*A4;[\s\S]*?margin:\s*18mm 16mm;/);
-    assert.match(css, /overflow:\s*visible\s*!important;/);
-    assert.match(css, /\.print-hide\s*\{\s*display:\s*none\s*!important;/);
-    assert.match(css, /\.print-document-root\s*\{[\s\S]*?display:\s*block\s*!important;/);
-    assert.match(css, /print-color-adjust:\s*exact\s*!important;/);
-    assert.match(css, /break-after:\s*avoid;/);
-    assert.match(css, /break-inside:\s*avoid;/);
-    assert.match(css, /orphans:\s*3;/);
-    assert.match(css, /widows:\s*3;/);
+  it('defines complete @media print rules in on-demand src/styles/print.css and imports it in PrintDocumentView.tsx', () => {
+    const printCss = readSrc('src/styles/print.css');
+    assert.match(printCss, /\.print-document-root\s*\{\s*display:\s*none;/);
+    assert.match(printCss, /@media print\s*\{/);
+    assert.match(printCss, /@page\s*\{[\s\S]*?size:\s*A4;[\s\S]*?margin:\s*18mm 16mm;/);
+    assert.match(printCss, /overflow:\s*visible\s*!important;/);
+    assert.match(printCss, /\.print-hide\s*\{\s*display:\s*none\s*!important;/);
+    assert.match(printCss, /\.print-document-root\s*\{[\s\S]*?display:\s*block\s*!important;/);
+    assert.match(printCss, /print-color-adjust:\s*exact\s*!important;/);
+    assert.match(printCss, /break-after:\s*avoid;/);
+    assert.match(printCss, /break-inside:\s*avoid;/);
+    assert.match(printCss, /orphans:\s*3;/);
+    assert.match(printCss, /widows:\s*3;/);
+
+    const indexCss = readSrc('src/index.css');
+    assert.doesNotMatch(indexCss, /@media\s+print/);
+    assert.doesNotMatch(indexCss, /\.print-document-root/);
+
+    const printViewSrc = readSrc('src/components/PrintDocumentView.tsx');
+    assert.match(printViewSrc, /import\(?['"]\.\.\/styles\/print\.css['"]\)?/);
   });
 
   it('keeps htmlExport strictly lazy-loaded and never statically imported in App.tsx or useWorkspaceSync.ts', () => {

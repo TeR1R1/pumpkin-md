@@ -33,6 +33,7 @@ import {
   type AstrolabeNode,
 } from '../../utils/wikilinkAstrolabeHelpers';
 import { WikilinkAstrolabeSvg } from './WikilinkAstrolabeSvg';
+import '../../styles/optical-instruments.css';
 
 export const WikilinkAstrolabeDialog = React.memo(function WikilinkAstrolabeDialog({
   open,

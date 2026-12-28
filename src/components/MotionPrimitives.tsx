@@ -359,9 +359,11 @@ export function SmoothResizeContainer({
   const { uiResizeTransition, reducedMotion } = useMotionConfig();
   const contentRef = useRef<HTMLDivElement | null>(null);
   const hasMeasuredRef = useRef(false);
-  const lastMeasuredRef = useRef<{ width?: number; height?: number }>({});
-  const [measured, setMeasured] = useState<{ width?: number; height?: number }>({});
-  const [canAnimate, setCanAnimate] = useState(false);
+  const [resizeState, setResizeState] = useState<{
+    width?: number;
+    height?: number;
+    canAnimate: boolean;
+  }>({ canAnimate: false });
 
   const trackHeight = axis === 'height' || axis === 'both';
   const trackWidth = axis === 'width' || axis === 'both';
@@ -383,33 +385,29 @@ export function SmoothResizeContainer({
 
       if (!hasMeasuredRef.current) {
         hasMeasuredRef.current = true;
-        const initialSize = { width: nextWidth, height: nextHeight };
-        lastMeasuredRef.current = initialSize;
-        setMeasured(initialSize);
+        setResizeState({ width: nextWidth, height: nextHeight, canAnimate: false });
         return;
       }
 
-      // 在 measure() 顶层比对上次有效尺寸，避免在 setMeasured updater 内触发其他状态副作用
-      const prev = lastMeasuredRef.current;
-      const heightChanged =
-        trackHeight &&
-        nextHeight !== undefined &&
-        (prev.height === undefined || Math.abs(prev.height - nextHeight) > 0.5);
-      const widthChanged =
-        trackWidth &&
-        nextWidth !== undefined &&
-        (prev.width === undefined || Math.abs(prev.width - nextWidth) > 0.5);
-      if (!heightChanged && !widthChanged) {
-        return;
-      }
-
-      const nextSize = {
-        width: trackWidth ? nextWidth : prev.width,
-        height: trackHeight ? nextHeight : prev.height,
-      };
-      lastMeasuredRef.current = nextSize;
-      setMeasured(nextSize);
-      setCanAnimate(true);
+      // 将尺寸与动画门控合并为单一纯状态对象，在同一次纯更新中返回新尺寸并启用过渡
+      setResizeState((prev) => {
+        const heightChanged =
+          trackHeight &&
+          nextHeight !== undefined &&
+          (prev.height === undefined || Math.abs(prev.height - nextHeight) > 0.5);
+        const widthChanged =
+          trackWidth &&
+          nextWidth !== undefined &&
+          (prev.width === undefined || Math.abs(prev.width - nextWidth) > 0.5);
+        if (!heightChanged && !widthChanged) {
+          return prev;
+        }
+        return {
+          width: trackWidth ? nextWidth : prev.width,
+          height: trackHeight ? nextHeight : prev.height,
+          canAnimate: true,
+        };
+      });
     };
 
     measure();
@@ -428,15 +426,15 @@ export function SmoothResizeContainer({
   }, [trackHeight, trackWidth, minHeight, maxHeight, minWidth, maxWidth]);
 
   const animateTarget: { height?: number; width?: number } = {};
-  if (trackHeight && measured.height !== undefined) {
-    animateTarget.height = measured.height;
+  if (trackHeight && resizeState.height !== undefined) {
+    animateTarget.height = resizeState.height;
   }
-  if (trackWidth && measured.width !== undefined) {
-    animateTarget.width = measured.width;
+  if (trackWidth && resizeState.width !== undefined) {
+    animateTarget.width = resizeState.width;
   }
 
   const activeTransition =
-    reducedMotion || !canAnimate
+    reducedMotion || !resizeState.canAnimate
       ? INSTANT_TRANSITION
       : transition ?? uiResizeTransition;
 
@@ -451,6 +449,7 @@ export function SmoothResizeContainer({
       initial={false}
       animate={animateTarget}
       transition={activeTransition}
+      style={{ contain: 'layout style' }}
       className={`${overflowClass} ${className}`}
     >
       <div

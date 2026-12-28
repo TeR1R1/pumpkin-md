@@ -20,6 +20,7 @@ import {
 } from '../../utils/focusPrismHelpers';
 import { FocusPrismSvg } from './FocusPrismSvg';
 import { useSmoothNumber } from './useSmoothNumber';
+import '../../styles/optical-instruments.css';
 
 export interface FocusPrismDialogProps {
   open: boolean;

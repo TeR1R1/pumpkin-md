@@ -12,6 +12,19 @@ import { renderRichLiveMarkdown } from '../utils/readableMarkdownRenderer';
 import { CODE_FENCE_LINE_REGEX, tokenizeInlineMarkdown } from '../utils/markdownGrammar';
 import { renderKatexFormula } from '../utils/katexLoader';
 
+let printStylesPromise: Promise<unknown> | null = null;
+
+/** 仅在浏览器环境中按需加载打印样式，确保首次打印前 @media print 规则已注入生效，同时兼容 Node SSR 单测 */
+function ensurePrintStylesLoaded(): Promise<unknown> {
+  if (typeof document === 'undefined') {
+    return Promise.resolve();
+  }
+  if (!printStylesPromise) {
+    printStylesPromise = import('../styles/print.css');
+  }
+  return printStylesPromise;
+}
+
 export interface PrintDocumentJob {
   title: string;
   content: string;
@@ -100,7 +113,25 @@ export const PrintDocumentView = React.memo(function PrintDocumentView({
   const lines = useMemo(() => job.content.split('\n'), [job.content]);
   const mathItems = useMemo(() => collectMathForPrint(lines), [lines]);
   const [mathReady, setMathReady] = useState(mathItems.length === 0);
+  const [stylesReady, setStylesReady] = useState(typeof document === 'undefined');
   const printTriggeredRef = useRef(false);
+
+  // 首次打印前先确保按需拆分的 print.css 样式已注入完成
+  useEffect(() => {
+    let cancelled = false;
+    ensurePrintStylesLoaded()
+      .catch(() => {
+        // 即使样式动态加载异常也不阻塞打印回调清理
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setStylesReady(true);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Preload KaTeX formulas (if any) before opening the browser print dialog
   useEffect(() => {
@@ -126,9 +157,9 @@ export const PrintDocumentView = React.memo(function PrintDocumentView({
     };
   }, [mathItems]);
 
-  // Trigger window.print() once full content (and KaTeX) has painted, then unmount on afterprint
+  // Trigger window.print() once print styles and full content (and KaTeX) have painted, then unmount on afterprint
   useEffect(() => {
-    if (!mathReady || printTriggeredRef.current) return;
+    if (!stylesReady || !mathReady || printTriggeredRef.current) return;
     printTriggeredRef.current = true;
 
     let cleanedUp = false;
@@ -159,7 +190,7 @@ export const PrintDocumentView = React.memo(function PrintDocumentView({
       window.cancelAnimationFrame(raf2);
       window.removeEventListener('afterprint', finish);
     };
-  }, [mathReady, onPrintComplete]);
+  }, [stylesReady, mathReady, onPrintComplete]);
 
   // Publication-grade paper palette: always use high-contrast LIGHT_PALETTES[colorPreset]
   const printPalette = LIGHT_PALETTES[colorPreset] ?? LIGHT_PALETTES.aistudio;

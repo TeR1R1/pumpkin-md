@@ -154,14 +154,22 @@ describe('Dual-Track Motion Token System (src/theme/motion.ts)', () => {
       })
     );
     assert.match(html, /data-testid="ssr-smooth-resize"/);
+    assert.match(html, /style="[^"]*contain:\s*layout style/);
     assert.match(html, /浮动内容/);
 
     const primitivesSrc = readSource('src/components/MotionPrimitives.tsx');
+    const resizeSectionMatch = primitivesSrc.match(/export function SmoothResizeContainer[\s\S]*$/);
+    assert.ok(resizeSectionMatch, 'Expected SmoothResizeContainer implementation');
+    const resizeSrc = resizeSectionMatch[0];
     assert.match(primitivesSrc, /export (?:function|const) SmoothResizeContainer/);
-    assert.match(primitivesSrc, /new ResizeObserver\(/);
-    assert.match(primitivesSrc, /el\.offsetHeight/);
-    assert.match(primitivesSrc, /el\.offsetWidth/);
-    assert.match(primitivesSrc, /uiResizeTransition/);
+    assert.match(resizeSrc, /new ResizeObserver\(/);
+    assert.match(resizeSrc, /el\.offsetHeight/);
+    assert.match(resizeSrc, /el\.offsetWidth/);
+    assert.match(resizeSrc, /uiResizeTransition/);
+    assert.match(resizeSrc, /useState<\{\s*width\?: number;\s*height\?: number;\s*canAnimate: boolean;\s*\}>/);
+    assert.doesNotMatch(resizeSrc, /setCanAnimate\(/);
+    assert.match(resizeSrc, /style=\{\{\s*contain:\s*'layout style'\s*\}\}/);
+    assert.doesNotMatch(resizeSrc, /contain:\s*'[^']*(?:paint|size)/);
   });
 
   it('clamps extreme or invalid animDurationScale values safely and preserves MAC_SPRING / MAC_POPOVER_TRANSITION compatibility exports', () => {
@@ -388,8 +396,10 @@ describe('Static audit closure: zero hardcoded scrims, zero split transition-all
     assert.match(reducedBlock, /\.editor-caret-beacon-ring/);
     assert.match(reducedBlock, /\.editor-undo-spotlight/);
 
-    // Preserved PR #76 & #79 baseline rules
-    assert.match(css, /@media\s+print/);
+    // Preserved PR #76 & #79 baseline rules（打印样式已拆离至按需加载的 src/styles/print.css）
+    const printCss = readSource('src/styles/print.css');
+    assert.match(printCss, /@media\s+print/);
+    assert.doesNotMatch(css, /@media\s+print/);
     assert.match(css, /\.md-footnote-target-pulse/);
 
     // JS reducedMotion guards in useDualLayerMetrics.ts

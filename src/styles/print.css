@@ -1,0 +1,94 @@
+/* ============================================================================
+   出版级打印排版与全文档打印容器样式（按需随 PrintDocumentView 懒加载注入）
+   - 屏幕浏览时 .print-document-root 保持隐藏、零开销；
+   - 进入 @media print 时解除根容器视口裁切，隐藏界面外框（.print-hide），
+     强制 A4 纸张几何、浅色高对比纸面及标题/代码块/表格分页保护。
+   ============================================================================ */
+.print-document-root {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4;
+    margin: 18mm 16mm;
+  }
+
+  html,
+  body,
+  #root {
+    height: auto !important;
+    width: auto !important;
+    overflow: visible !important;
+    background: #FFFFFF !important;
+    color: #1F1F1F !important;
+  }
+
+  .app-theme-root {
+    height: auto !important;
+    width: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    display: block !important;
+    background: #FFFFFF !important;
+    color: #1F1F1F !important;
+  }
+
+  .print-hide {
+    display: none !important;
+  }
+
+  .print-document-root {
+    display: block !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #FFFFFF !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .print-document-article {
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow-wrap: break-word;
+  }
+
+  /* 保持标题与其后正文同页，避免孤立标题 */
+  .print-document-root h1,
+  .print-document-root h2,
+  .print-document-root h3,
+  .print-document-root h4,
+  .print-document-root h5,
+  .print-document-root h6,
+  .print-document-root [data-rmd-line] {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  /* 防止代码块、表格、提示块、引用、数学公式块与图注被跨页截断 */
+  .print-document-root pre,
+  .print-document-root table,
+  .print-document-root blockquote,
+  .print-document-root figure,
+  .print-document-root [data-callout-type],
+  .print-document-root [data-katex-block="true"],
+  .print-document-root .border-l-\[3px\] {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .print-document-root pre {
+    white-space: pre-wrap !important;
+    word-break: break-word !important;
+    overflow-x: visible !important;
+  }
+
+  /* 防止页首与页尾出现孤行或寡行 */
+  .print-document-root p,
+  .print-document-root .print-document-article > div {
+    orphans: 3;
+    widows: 3;
+  }
+}

@@ -230,7 +230,18 @@ describe('Task 1 & Task 2 structural guards', () => {
     assert.match(hitTestingSrc, /el\.getAttribute\('data-line-idx'\)/);
 
     const cssSrc = fs.readFileSync(path.resolve('src/index.css'), 'utf8');
-    assert.match(cssSrc, /\.md-heading-fold-chevron\s*\{[\s\S]*?transition:\s*transform/);
+    const chevronBaseMatch = cssSrc.match(/\.md-heading-fold-chevron\s*\{([^}]*)\}/);
+    assert.ok(chevronBaseMatch, 'Expected .md-heading-fold-chevron base rule');
+    assert.match(chevronBaseMatch[1], /transition:\s*transform\s+calc\(160ms \* var\(--md-anim-scale, 1\)\)/);
+    assert.doesNotMatch(
+      chevronBaseMatch[1],
+      /will-change/,
+      '.md-heading-fold-chevron base rule must not declare always-on will-change'
+    );
+    assert.match(
+      cssSrc,
+      /\.md-heading-fold-trigger:hover\s+\.md-heading-fold-chevron,\s*\.md-heading-fold-trigger:focus-visible\s+\.md-heading-fold-chevron,\s*\.md-heading-fold-trigger:active\s+\.md-heading-fold-chevron\s*\{\s*will-change:\s*transform;\s*\}/
+    );
     assert.match(
       cssSrc,
       /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[\s\S]*?\.md-heading-fold-chevron/
