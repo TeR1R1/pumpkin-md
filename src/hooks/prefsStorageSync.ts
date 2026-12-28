@@ -42,6 +42,10 @@ import {
   normalizeWordGoalTarget,
 } from '../utils/experimentalPrefsHelpers';
 import { DEFAULT_PINNED_QUICK_SETTING_IDS } from '../components/settings/types';
+import {
+  normalizeDailyNoteDateFormatPref,
+  normalizeDailyNoteFolderPref,
+} from '../utils/dailyNoteHelpers';
 
 function parseJsonOrNull(raw: string | null): unknown {
   if (raw === null) return null;
@@ -98,6 +102,9 @@ export interface ManagedPrefSetters {
   setShowFootnotePreview: React.Dispatch<React.SetStateAction<boolean>>;
   setShowRichPreviewDock: React.Dispatch<React.SetStateAction<boolean>>;
   setFrontmatterDisplayMode: React.Dispatch<React.SetStateAction<FrontmatterDisplayMode>>;
+  setDailyNoteFolder: React.Dispatch<React.SetStateAction<string>>;
+  setDailyNoteDateFormat: React.Dispatch<React.SetStateAction<string>>;
+  setDailyNoteUseTemplate: React.Dispatch<React.SetStateAction<boolean>>;
   setLiveMarkdown: React.Dispatch<React.SetStateAction<boolean>>;
   setReadableMdMode: React.Dispatch<React.SetStateAction<boolean>>;
   setExplorerPinned: React.Dispatch<React.SetStateAction<boolean>>;
@@ -259,6 +266,21 @@ export function buildManagedPrefSyncHandlers(
         return next;
       },
     },
+    teriri_daily_note_folder: {
+      apply: (raw) => {
+        const next = normalizeDailyNoteFolderPref(raw);
+        setters.setDailyNoteFolder(next);
+        return next;
+      },
+    },
+    teriri_daily_note_date_format: {
+      apply: (raw) => {
+        const next = normalizeDailyNoteDateFormatPref(raw);
+        setters.setDailyNoteDateFormat(next);
+        return next;
+      },
+    },
+    teriri_daily_note_use_template: makeBoolHandler(setters.setDailyNoteUseTemplate, true),
     teriri_live_md: makeBoolHandler(setters.setLiveMarkdown, true),
     teriri_readable_md: makeBoolHandler(setters.setReadableMdMode, false),
     teriri_explorer_pinned: makeBoolHandler(setters.setExplorerPinned, false),

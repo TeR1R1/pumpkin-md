@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   FilePlus,
@@ -10,10 +10,12 @@ import {
   CloudOff,
   AlertTriangle,
   Upload,
+  Star,
 } from 'lucide-react';
 import { FileNode } from '../../types/editor';
 import { UI_RADIUS_CLASSES, getSurfaceClass } from '../../theme';
 import { Z_CLASS } from '../../constants/zIndex';
+import { useMotionConfig } from '../../contexts/MotionConfigContext';
 import type { ExplorerSlice } from '../../hooks/useAppSlices';
 import { WorkspaceSwitcher, WorkspaceStatusBanner } from '../WorkspaceSwitcher';
 import { SmoothCollapse, SmoothSwap, StableLabelSlot } from '../MotionPrimitives';
@@ -38,12 +40,18 @@ export const ExplorerPanelContent = React.memo(function ExplorerPanelContent({
   const {
     tree,
     setExpandedDirs,
+    starredFilePaths,
+    activeTabPath,
     darkMode,
     setExplorerPopoverOpen,
+    explorerPinned,
     setExplorerPinned,
     setCreatingItem,
+    uiSpring,
     uiPopoverTransition,
     showToast,
+    openFile,
+    toggleStarredFile,
     fetchTree,
     handleMoveNode,
     handleImportExternalFiles,
@@ -52,6 +60,28 @@ export const ExplorerPanelContent = React.memo(function ExplorerPanelContent({
     activeWorkspace,
     importLocalDirectoryFallback,
   } = slice;
+  const { pressDetent, reducedMotion } = useMotionConfig();
+
+  const starredNodes = useMemo(() => {
+    if (!starredFilePaths || starredFilePaths.length === 0) return [];
+    const nodeByPath = new Map<string, FileNode>();
+    const walk = (nodes: readonly FileNode[]) => {
+      for (const n of nodes) {
+        if (n.type === 'file') {
+          nodeByPath.set(n.path, n);
+        } else if (n.children && n.children.length > 0) {
+          walk(n.children);
+        }
+      }
+    };
+    walk(tree);
+    const resolved: FileNode[] = [];
+    for (const p of starredFilePaths) {
+      const found = nodeByPath.get(p);
+      if (found) resolved.push(found);
+    }
+    return resolved;
+  }, [tree, starredFilePaths]);
 
   const isFloating = variant === 'floating';
   const activeRootPath = tree[0]?.path || activeWorkspace.rootPath;
@@ -354,6 +384,75 @@ export const ExplorerPanelContent = React.memo(function ExplorerPanelContent({
           isFloating ? ' min-h-[120px]' : ''
         }`}
       >
+        <SmoothCollapse open={starredNodes.length > 0}>
+          <div data-testid="explorer-starred-section" className="pb-2.5">
+            <div className="flex items-center justify-between px-3 py-1 text-[11px] font-medium text-[var(--text-muted)] select-none">
+              <span>已收藏</span>
+              <span className="tabular-nums opacity-75">{starredNodes.length}</span>
+            </div>
+            <div className="space-y-0.5">
+              {starredNodes.map((node) => {
+                const isActive = activeTabPath === node.path;
+                return (
+                  <div
+                    key={`starred:${node.path}`}
+                    data-testid="explorer-starred-row"
+                    onClick={() => {
+                      openFile(node.path);
+                      if (!explorerPinned) setExplorerPopoverOpen(false);
+                    }}
+                    onContextMenu={(e) => onOpenContextMenu(e, node)}
+                    className={`group relative flex items-center justify-between pl-3 pr-2.5 py-1.5 rounded-xl text-xs cursor-pointer transition-colors duration-100 ${
+                      isActive
+                        ? darkMode
+                          ? 'text-[#A8C7FA]'
+                          : 'text-[#0B57D0]'
+                        : darkMode
+                        ? 'text-[#C4C7C5] hover:bg-white/[0.05] hover:text-[#E3E3E3]'
+                        : 'text-[#444746] hover:bg-black/[0.04] hover:text-[#1F1F1F]'
+                    }`}
+                  >
+                    {isActive && (
+                      <motion.div
+                        layoutId="activeStarredExplorerItem"
+                        transition={uiSpring}
+                        className={`absolute inset-0 rounded-xl pointer-events-none ${
+                          darkMode ? 'bg-[#A8C7FA]/14' : 'bg-[#D3E3FD]/80'
+                        }`}
+                      />
+                    )}
+                    <div className="relative z-10 flex items-center gap-2 min-w-0 flex-1">
+                      <Star
+                        className={`w-3.5 h-3.5 shrink-0 fill-current ${
+                          darkMode ? 'text-[#FDD663]' : 'text-[#B45309]'
+                        }`}
+                      />
+                      <span className="truncate leading-6">{node.name}</span>
+                    </div>
+                    <motion.button
+                      type="button"
+                      title="取消收藏"
+                      aria-label={`取消收藏 ${node.name}`}
+                      whileTap={reducedMotion ? undefined : { scale: pressDetent.scale }}
+                      transition={pressDetent.transition}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleStarredFile(node.path);
+                      }}
+                      className={`relative z-10 p-1 rounded-lg opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-150 cursor-pointer shrink-0 ml-1 ${
+                        darkMode
+                          ? 'hover:bg-white/10 text-[#FDD663]'
+                          : 'hover:bg-black/[0.06] text-[#B45309]'
+                      }`}
+                    >
+                      <Star className="w-3.5 h-3.5 fill-current" />
+                    </motion.button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </SmoothCollapse>
         <ExplorerFileTree
           slice={slice}
           nodes={tree}

@@ -49,6 +49,7 @@ export interface GlobalShortcutsContext {
   toggleFocusMode: (force?: boolean) => void;
   saveFileToDisk: (filePath: string, contentToSave: string, showConfirm?: boolean) => Promise<boolean>;
   showToast: (msg: string) => void;
+  openDailyNote?: () => Promise<void> | void;
 }
 
 export function dispatchGlobalKeyDown(
@@ -111,6 +112,15 @@ export function dispatchGlobalKeyDown(
   if (key === 'f' && e.altKey && !e.shiftKey) {
     e.preventDefault();
     ctx.toggleFocusMode();
+    return true;
+  }
+
+  if (key === 'd' && e.altKey && !e.shiftKey && ctx.openDailyNote) {
+    e.preventDefault();
+    ctx.setCommandPaletteOpen(false);
+    ctx.setControlCenterOpen(false);
+    ctx.setExplorerPopoverOpen(false);
+    void ctx.openDailyNote();
     return true;
   }
 
@@ -200,6 +210,7 @@ export interface UseGlobalShortcutsParams {
   flushDirtyDocs: (showConfirm?: boolean) => Promise<FlushDirtyResult>;
   flushPendingDocCache: (skipDirtyDocs?: boolean) => void;
   snapshotCurrentDocScroll: () => void;
+  openDailyNote?: () => Promise<void> | void;
 }
 
 export function useGlobalShortcuts({
@@ -209,6 +220,7 @@ export function useGlobalShortcuts({
   flushDirtyDocs,
   flushPendingDocCache,
   snapshotCurrentDocScroll,
+  openDailyNote,
 }: UseGlobalShortcutsParams) {
   const {
     activeTabPath,
@@ -313,6 +325,7 @@ export function useGlobalShortcuts({
     toggleFocusMode,
     saveFileToDisk,
     showToast,
+    openDailyNote,
   });
 
   latestRef.current = {
@@ -354,6 +367,7 @@ export function useGlobalShortcuts({
     toggleFocusMode,
     saveFileToDisk,
     showToast,
+    openDailyNote,
   };
 
   // Global save-on-window-blur, pagehide cache flush, and global window keyboard shortcuts (decoupled from editor textarea focus)

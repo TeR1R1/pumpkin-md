@@ -26,9 +26,20 @@ import {
 } from '../utils/workspacePerfHelpers';
 import {
   WorkspaceProvider,
+  WorkspaceProviderError,
   readWorkspaceJson,
   readWorkspaceString,
+  writeWorkspaceJson,
 } from '../workspace';
+import {
+  buildDailyNoteInitialContent,
+  resolveDailyNoteTarget,
+} from '../utils/dailyNoteHelpers';
+import {
+  collectTreeFilePaths,
+  pruneStarredPathsToFileSet,
+  toggleStarredPath,
+} from '../utils/starredPathsHelpers';
 import { useCloudSync } from './useCloudSync';
 import { useGlobalShortcuts } from './useGlobalShortcuts';
 import {
@@ -51,6 +62,12 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
   const {
     tree,
     setTree,
+    setExpandedDirs,
+    starredFilePaths,
+    setStarredFilePaths,
+    dailyNoteFolder,
+    dailyNoteDateFormat,
+    dailyNoteUseTemplate,
     setTabs,
     activeTabPath,
     setActiveTabPath,
@@ -844,6 +861,8 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
           lastTreeSigRef.current = nextTreeSig;
           setTree(nextTree);
         }
+        const existingFileSet = collectTreeFilePaths(nextTree);
+        setStarredFilePaths((prev) => pruneStarredPathsToFileSet(prev, existingFileSet));
 
         if (syncOpenCleanTabs) {
           await syncOpenCleanTabsWithMtimes(provider, mtimesMap);
@@ -1039,6 +1058,7 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
       lastTreeSigRef,
       tabsRef,
       setTree,
+      setStarredFilePaths,
       setDocLoadingInfo,
       setTabs,
       setActiveTabPath,
@@ -1074,6 +1094,110 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     emitDocCorpusUpdate,
   });
 
+  const starredFilePathsRef = useRef<string[]>(starredFilePaths);
+  starredFilePathsRef.current = starredFilePaths;
+
+  const toggleStarredFile = useCallback(
+    (filePath: string) => {
+      if (!filePath) return;
+      const { next, starred } = toggleStarredPath(starredFilePathsRef.current, filePath);
+      setStarredFilePaths(next);
+      const fileName = filePath.split('/').pop() || filePath;
+      showToast(starred ? `已收藏 ${fileName}` : `已取消收藏 ${fileName}`);
+    },
+    [setStarredFilePaths, showToast]
+  );
+
+  const openDailyNote = useCallback(async () => {
+    const provider = workspaceProviderRef.current;
+    const wsId = activeWorkspaceIdRef.current;
+    const rootPath = treeRef.current[0]?.path || activeWorkspace.rootPath;
+    const target = resolveDailyNoteTarget({
+      rootPath,
+      folder: dailyNoteFolder,
+      dateFormat: dailyNoteDateFormat,
+    });
+
+    if (!target.ok) {
+      showToast(`今日笔记路径配置无效：${target.error}`);
+      return;
+    }
+
+    const existingFiles = collectTreeFilePaths(treeRef.current);
+    if (existingFiles.has(target.filePath)) {
+      await openFile(target.filePath, true);
+      showToast(`已打开今日笔记 ${target.fileName}`);
+      return;
+    }
+
+    // 二次探测避免外部刚创建的当日笔记被意外覆盖
+    try {
+      await provider.readFile(target.filePath);
+      await fetchTree(false);
+      await openFile(target.filePath, true);
+      showToast(`已打开今日笔记 ${target.fileName}`);
+      return;
+    } catch (readErr: unknown) {
+      if (readErr instanceof WorkspaceProviderError && readErr.code !== 'NOT_FOUND') {
+        showToast(`打开今日笔记失败：${readErr.message}`);
+        return;
+      }
+    }
+
+    try {
+      for (const dirPath of target.parentDirs) {
+        try {
+          await provider.createFolder(dirPath);
+        } catch (dirErr: unknown) {
+          if (dirErr instanceof WorkspaceProviderError && dirErr.code === 'CONFLICT') {
+            continue;
+          }
+          throw dirErr;
+        }
+      }
+
+      const initial = buildDailyNoteInitialContent(target.dateTitle, dailyNoteUseTemplate);
+      await provider.writeFile(target.filePath, initial.content);
+
+      const deleted = readWorkspaceJson<string[]>(wsId, 'deleted_paths', []);
+      if (deleted.includes(target.filePath)) {
+        writeWorkspaceJson(
+          wsId,
+          'deleted_paths',
+          deleted.filter((p) => p !== target.filePath)
+        );
+      }
+
+      setExpandedDirs((prev) => {
+        const next: Record<string, boolean> = { ...prev, [rootPath]: true };
+        for (const dirPath of target.parentDirs) {
+          next[dirPath] = true;
+        }
+        return next;
+      });
+
+      await fetchTree(false);
+      void cloudSyncRecordRef.current?.(target.filePath, 'upsert');
+      await openFileAtLocation(target.filePath, initial.cursorLine, initial.cursorOffset, 0);
+      showToast(`已创建今日笔记 ${target.fileName}`);
+    } catch (err: unknown) {
+      const errMsg = err instanceof WorkspaceProviderError ? err.message : null;
+      showToast(errMsg ? `创建今日笔记失败：${errMsg}` : '创建今日笔记失败');
+    }
+  }, [
+    workspaceProviderRef,
+    activeWorkspaceIdRef,
+    activeWorkspace.rootPath,
+    dailyNoteFolder,
+    dailyNoteDateFormat,
+    dailyNoteUseTemplate,
+    openFile,
+    openFileAtLocation,
+    fetchTree,
+    setExpandedDirs,
+    showToast,
+  ]);
+
   const { toggleFocusMode } = useGlobalShortcuts({
     state,
     showToast,
@@ -1081,6 +1205,7 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     flushDirtyDocs,
     flushPendingDocCache,
     snapshotCurrentDocScroll,
+    openDailyNote,
   });
 
   const cloudSync = useCloudSync({
@@ -1123,6 +1248,8 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     runWithDocLoadingTransition,
     openFile,
     openFileAtLocation,
+    toggleStarredFile,
+    openDailyNote,
     fetchTree,
     saveFileToDisk,
     flushDirtyDocs,

@@ -22,6 +22,8 @@ import {
   Printer,
   History,
   BookmarkPlus,
+  CalendarDays,
+  Star,
 } from 'lucide-react';
 import type { CommandPaletteSlice } from '../../hooks/useAppSlices';
 import { useFocusPrismSummary } from '../../stores/focusPrismStore';
@@ -54,6 +56,8 @@ export const FocusPrismCommandBadge = React.memo(function FocusPrismCommandBadge
 export type BuildCommandItemsParams = Pick<
   CommandPaletteSlice,
   | 'darkMode'
+  | 'activeTabPath'
+  | 'starredFilePaths'
   | 'liveMarkdown'
   | 'readableMdMode'
   | 'zenWidth'
@@ -94,6 +98,8 @@ export type BuildCommandItemsParams = Pick<
   | 'printDocument'
   | 'openVersionHistory'
   | 'createMilestoneSnapshot'
+  | 'toggleStarredFile'
+  | 'openDailyNote'
   | 'showToast'
 > & {
   closePalette: (restoreFocus?: boolean) => void;
@@ -101,6 +107,8 @@ export type BuildCommandItemsParams = Pick<
 
 export function buildCommandItems({
   darkMode,
+  activeTabPath,
+  starredFilePaths,
   liveMarkdown,
   readableMdMode,
   zenWidth,
@@ -142,9 +150,57 @@ export function buildCommandItems({
   printDocument,
   openVersionHistory,
   createMilestoneSnapshot,
+  toggleStarredFile,
+  openDailyNote,
   showToast,
 }: BuildCommandItemsParams): CommandItem[] {
+  const isCurrentDocStarred = Boolean(activeTabPath && starredFilePaths.includes(activeTabPath));
+  const currentDocName = activeTabPath ? activeTabPath.split('/').pop() || activeTabPath : '';
+
   const items: CommandItem[] = [
+    {
+      id: 'open-daily-note',
+      title: '打开今日笔记',
+      subtitle: '按工作区配置直达当日笔记，不存在时自动创建',
+      keywords: '今日笔记 日记 每日 随手记 daily note today journal',
+      shortcut: 'Ctrl+Alt+D',
+      icon: <CalendarDays className="w-4 h-4" />,
+      run: () => {
+        closePalette(false);
+        void openDailyNote();
+      },
+    },
+    {
+      id: 'toggle-star-current-doc',
+      title: '切换当前文档收藏状态',
+      subtitle: activeTabPath
+        ? isCurrentDocStarred
+          ? `取消收藏「${currentDocName}」`
+          : `收藏并置顶「${currentDocName}」`
+        : '当前没有打开中的文档',
+      keywords: '收藏 星标 置顶 取消收藏 star favorite pin bookmark',
+      badge: activeTabPath ? (isCurrentDocStarred ? '已收藏' : '未收藏') : '无文档',
+      icon: (
+        <Star
+          className={`w-4 h-4 ${
+            isCurrentDocStarred
+              ? darkMode
+                ? 'text-[#FDD663] fill-[#FDD663]'
+                : 'text-[#B45309] fill-[#B45309]'
+              : ''
+          }`}
+        />
+      ),
+      run: () => {
+        if (!activeTabPath) {
+          showToast('当前没有可收藏的打开文档');
+          closePalette(true);
+          return;
+        }
+        toggleStarredFile(activeTabPath);
+        closePalette(true);
+      },
+    },
     {
       id: 'open-quick-settings',
       title: '打开快捷设置面板',

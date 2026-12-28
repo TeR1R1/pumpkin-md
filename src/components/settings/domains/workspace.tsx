@@ -18,6 +18,12 @@ import {
   AUTO_PAIR_ITEMS,
   DEFAULT_AUTO_PAIR_RULES,
 } from '../../../utils/textHelpers';
+import {
+  DAILY_NOTE_DATE_FORMAT_PRESETS,
+  resolveDailyNoteTarget,
+  validateDailyNoteDateFormat,
+  validateDailyNoteFolder,
+} from '../../../utils/dailyNoteHelpers';
 import { SegmentedControl, SegmentedOption } from '../SegmentedControl';
 import { SmoothCollapse } from '../../MotionPrimitives';
 import { renderSearchableItemList } from '../SettingToggleRow';
@@ -106,6 +112,7 @@ const CORE_WORKSPACE_ITEM_IDS = [
   'item:word-wrap',
   'item:tab-size',
   'item:auto-pair',
+  'item:daily-note',
 ];
 
 export interface WorkspaceDomainParams {
@@ -163,7 +170,18 @@ export function buildWorkspaceItems({
     showFootnotePreview,
     showRichPreviewDock,
     frontmatterDisplayMode,
+    dailyNoteFolder,
+    dailyNoteDateFormat,
+    dailyNoteUseTemplate,
   } = workspace;
+
+  const dailyFolderCheck = validateDailyNoteFolder(dailyNoteFolder);
+  const dailyFormatCheck = validateDailyNoteDateFormat(dailyNoteDateFormat);
+  const dailyPreview = resolveDailyNoteTarget({
+    rootPath: '/工作区',
+    folder: dailyNoteFolder,
+    dateFormat: dailyNoteDateFormat,
+  });
 
   const statusBarItemValues = {
     statusBarShowSaveState,
@@ -456,6 +474,113 @@ export function buildWorkspaceItems({
               </div>
             </div>
           </SmoothCollapse>
+        </div>
+      ),
+    },
+    {
+      id: 'item:daily-note',
+      cardId: 'card:core-workspace',
+      cardTitle: '阅读与视图',
+      category: 'workspace',
+      label: '今日笔记默认模板',
+      desc: '新建今日笔记时自动写入日期标题与待办骨架（Ctrl / Cmd + Alt + D）',
+      keywords: '今日笔记 日记 每日 存放目录 日期格式 模板 daily note journal',
+      checked: dailyNoteUseTemplate,
+      onToggle: () => updatePref('workspace', 'dailyNoteUseTemplate', (v) => !v),
+      renderExtra: () => (
+        <div
+          data-testid="setting-daily-note-panel"
+          className={`mt-2 p-2.5 rounded-xl space-y-2.5 ${
+            darkMode ? 'bg-[#131314]/70' : 'bg-black/[0.04]'
+          }`}
+        >
+          <div className="space-y-1">
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="text-[var(--text-muted)]">存放目录</span>
+              <span className="text-[11px] text-[var(--text-muted)] opacity-80">
+                留空表示工作区根目录
+              </span>
+            </div>
+            <input
+              type="text"
+              data-testid="setting-daily-note-folder-input"
+              value={dailyNoteFolder}
+              placeholder="Daily"
+              onChange={(e) =>
+                updatePref('workspace', 'dailyNoteFolder', e.target.value)
+              }
+              className={`w-full px-2.5 py-1.5 rounded-xl text-xs font-editorial-mono outline-none transition-colors ${
+                darkMode
+                  ? 'bg-[#1E1F20] text-[#E3E3E3] placeholder:text-[var(--text-muted)] ring-1 ring-white/[0.08] focus:ring-[#A8C7FA]'
+                  : 'bg-white text-[#1F1F1F] placeholder:text-[var(--text-muted)] ring-1 ring-black/[0.08] focus:ring-[#0B57D0]'
+              }`}
+            />
+            {!dailyFolderCheck.valid && (
+              <div className="text-[11px] text-[var(--accent-danger)]">
+                {dailyFolderCheck.error}
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="text-[var(--text-muted)]">日期命名格式</span>
+              <span className="text-[11px] text-[var(--text-muted)] opacity-80">
+                支持 YYYY / MM / DD 与 /
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1">
+              {DAILY_NOTE_DATE_FORMAT_PRESETS.map((preset) => {
+                const active = dailyNoteDateFormat === preset;
+                return (
+                  <button
+                    key={preset}
+                    type="button"
+                    data-testid={`setting-daily-note-format-${preset}`}
+                    onClick={() =>
+                      updatePref('workspace', 'dailyNoteDateFormat', preset)
+                    }
+                    className={`px-2 py-0.5 rounded-full text-[11px] font-editorial-mono transition-colors cursor-pointer ${
+                      active
+                        ? darkMode
+                          ? 'bg-[#A8C7FA] text-[#062E6F] font-medium'
+                          : 'bg-[#0B57D0] text-white font-medium'
+                        : darkMode
+                        ? 'bg-white/[0.06] text-[#C4C7C5] hover:text-[#E3E3E3]'
+                        : 'bg-black/[0.05] text-[#444746] hover:text-[#1F1F1F]'
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                );
+              })}
+            </div>
+            <input
+              type="text"
+              data-testid="setting-daily-note-format-input"
+              value={dailyNoteDateFormat}
+              placeholder="YYYY-MM-DD"
+              onChange={(e) =>
+                updatePref('workspace', 'dailyNoteDateFormat', e.target.value)
+              }
+              className={`w-full px-2.5 py-1.5 rounded-xl text-xs font-editorial-mono outline-none transition-colors ${
+                darkMode
+                  ? 'bg-[#1E1F20] text-[#E3E3E3] placeholder:text-[var(--text-muted)] ring-1 ring-white/[0.08] focus:ring-[#A8C7FA]'
+                  : 'bg-white text-[#1F1F1F] placeholder:text-[var(--text-muted)] ring-1 ring-black/[0.08] focus:ring-[#0B57D0]'
+              }`}
+            />
+            {!dailyFormatCheck.valid && (
+              <div className="text-[11px] text-[var(--accent-danger)]">
+                {dailyFormatCheck.error}
+              </div>
+            )}
+          </div>
+
+          {dailyPreview.ok && (
+            <div className="text-[11px] font-editorial-mono text-[var(--text-muted)] truncate">
+              示例路径：{dailyPreview.relativePath}
+            </div>
+          )}
         </div>
       ),
     },
