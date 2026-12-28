@@ -108,6 +108,8 @@ export const DEFAULT_EDITOR_PREFS: EditorSettingsPrefs = {
     sentenceFocusGranularity: 'sentence',
     expWikilinkPreview: false,
     expWikilinkAstrolabe: false,
+    expProseCadenceSpectrometer: false,
+    expLongSentenceHint: false,
   },
 };
 
@@ -262,6 +264,8 @@ export const CARD_PREF_MAPPING: Record<
     { group: 'experimental', key: 'sentenceFocusGranularity' },
     { group: 'experimental', key: 'expWikilinkPreview' },
     { group: 'experimental', key: 'expWikilinkAstrolabe' },
+    { group: 'experimental', key: 'expProseCadenceSpectrometer' },
+    { group: 'experimental', key: 'expLongSentenceHint' },
   ],
 };
 

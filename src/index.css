@@ -207,6 +207,7 @@
   --accent-code: #FFB4AB;
   --word-highlight-bg: rgba(168, 199, 250, 0.22);
   --word-highlight-underline: #A8C7FA;
+  --cadence-long-underline: rgba(242, 139, 130, 0.56);
 
   /* Desktop UI Three-Tier Typography Scale (strict 11px floor) */
   --text-ui-micro: 11px;
@@ -268,6 +269,7 @@
   --accent-code: #BE123C;
   --word-highlight-bg: rgba(11, 87, 208, 0.14);
   --word-highlight-underline: #0B57D0;
+  --cadence-long-underline: rgba(197, 34, 31, 0.44);
 }
 
 /* 同源画布轻雾化融合与极轻盈环境光晕：让浮层如画布表面自然浮起的文字层 */
@@ -880,6 +882,17 @@
   margin: 0;
   opacity: 0.28;
   transition: opacity var(--md-morph-ms, 140ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+/* 超长句柔和波浪提示：零盒模型增量、严格保持 .editor-sync-layer 字符坐标锁定 */
+.md-long-sentence-wave {
+  display: inline;
+  padding: 0;
+  margin: 0;
+  text-decoration-line: underline;
+  text-decoration-style: wavy;
+  text-decoration-color: var(--cadence-long-underline);
+  text-underline-offset: 4px;
+  text-decoration-thickness: 1.25px;
 }
 
 @keyframes mdFootnoteTargetPulse {

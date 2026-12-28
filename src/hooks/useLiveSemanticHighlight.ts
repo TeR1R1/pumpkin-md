@@ -7,6 +7,7 @@ import {
   getActiveTableInfo,
 } from '../utils/textHelpers';
 import { renderSemanticHighlightedDocument } from '../utils/markdownRenderer';
+import { computeLongSentenceRangesByLine } from '../utils/proseCadenceHelpers';
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
 
 export interface LiveSemanticHighlightDeps {
@@ -50,7 +51,9 @@ export interface LiveSemanticHighlightDeps {
     | 'currentCollapsedHeadingSet'
     | 'headingCollapseHintMode'
     | 'activePalette'
-  >;
+  > & {
+    expLongSentenceHint?: boolean;
+  };
 }
 
 /**
@@ -77,6 +80,7 @@ export function useLiveSemanticHighlight({ editorState }: LiveSemanticHighlightD
     expFocusDimming,
     expSentenceFocus,
     sentenceFocusGranularity,
+    expLongSentenceHint,
     expWordHighlight,
     expTableAlign,
     expPushAnim,
@@ -173,6 +177,13 @@ export function useLiveSemanticHighlight({ editorState }: LiveSemanticHighlightD
       ? Math.max(0, cursorCol - 1)
       : -1;
 
+  // 仅当用户主动开启「超长句柔和波浪提示」时按需计算超长句行区间；关闭时直接短路，零开销
+  const longSentenceRangesByLine = useMemo(() => {
+    if (!expLongSentenceHint || !currentDoc) return null;
+    const map = computeLongSentenceRangesByLine(docLineIndex.lines);
+    return map.size > 0 ? map : null;
+  }, [expLongSentenceHint, currentDoc, docLineIndex.lines]);
+
   const highlightedNodes = useMemo(() => {
     if (!currentDoc) return null;
     const totalLines = docLineIndex.lines.length;
@@ -222,7 +233,8 @@ export function useLiveSemanticHighlight({ editorState }: LiveSemanticHighlightD
       effectiveFocusGranularity,
       focusCursorCol0,
       headingCollapseHintMode,
-      copiedCodeBlockStartLine
+      copiedCodeBlockStartLine,
+      longSentenceRangesByLine
     );
   }, [
     currentDoc?.content,
@@ -248,6 +260,7 @@ export function useLiveSemanticHighlight({ editorState }: LiveSemanticHighlightD
     currentCollapsedHeadingSet,
     headingCollapseHintMode,
     copiedCodeBlockStartLine,
+    longSentenceRangesByLine,
     viewportLineRange.start,
     viewportLineRange.end,
     docLayoutHeights,

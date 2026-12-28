@@ -141,6 +141,8 @@ export interface ManagedPrefSetters {
   setSentenceFocusGranularity: React.Dispatch<React.SetStateAction<FocusGranularity>>;
   setExpWikilinkPreview: React.Dispatch<React.SetStateAction<boolean>>;
   setExpWikilinkAstrolabe: React.Dispatch<React.SetStateAction<boolean>>;
+  setExpProseCadenceSpectrometer: React.Dispatch<React.SetStateAction<boolean>>;
+  setExpLongSentenceHint: React.Dispatch<React.SetStateAction<boolean>>;
   setExpPushAnim: React.Dispatch<React.SetStateAction<boolean>>;
   setPushAnimTyping: React.Dispatch<React.SetStateAction<boolean>>;
   setPushAnimDelete: React.Dispatch<React.SetStateAction<boolean>>;
@@ -445,6 +447,8 @@ export function buildManagedPrefSyncHandlers(
     },
     teriri_exp_wikilink_preview: makeBoolHandler(setters.setExpWikilinkPreview, false),
     teriri_exp_wikilink_astrolabe: makeBoolHandler(setters.setExpWikilinkAstrolabe, false),
+    teriri_exp_prose_cadence_spectrometer: makeBoolHandler(setters.setExpProseCadenceSpectrometer, false),
+    teriri_exp_long_sentence_hint: makeBoolHandler(setters.setExpLongSentenceHint, false),
     teriri_exp_push_anim: makeBoolHandler(setters.setExpPushAnim, true),
     teriri_push_anim_typing: makeBoolHandler(setters.setPushAnimTyping, true),
     teriri_push_anim_delete: makeBoolHandler(setters.setPushAnimDelete, true),

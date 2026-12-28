@@ -44,6 +44,10 @@ export interface GlobalShortcutsContext {
   setExpWikilinkAstrolabe?: EditorStateAndPrefs['setExpWikilinkAstrolabe'];
   astrolabeShowcaseOpen?: EditorStateAndPrefs['astrolabeShowcaseOpen'];
   setAstrolabeShowcaseOpen?: EditorStateAndPrefs['setAstrolabeShowcaseOpen'];
+  expProseCadenceSpectrometer?: EditorStateAndPrefs['expProseCadenceSpectrometer'];
+  setExpProseCadenceSpectrometer?: EditorStateAndPrefs['setExpProseCadenceSpectrometer'];
+  cadenceShowcaseOpen?: EditorStateAndPrefs['cadenceShowcaseOpen'];
+  setCadenceShowcaseOpen?: EditorStateAndPrefs['setCadenceShowcaseOpen'];
   setWordGoalShowcaseOpen?: EditorStateAndPrefs['setWordGoalShowcaseOpen'];
   setFocusPrismShowcaseOpen?: EditorStateAndPrefs['setFocusPrismShowcaseOpen'];
   toggleFocusMode: (force?: boolean) => void;
@@ -87,6 +91,11 @@ export function dispatchGlobalKeyDown(
     if (ctx.astrolabeShowcaseOpen && ctx.setAstrolabeShowcaseOpen) {
       e.preventDefault();
       ctx.setAstrolabeShowcaseOpen(false);
+      return true;
+    }
+    if (ctx.cadenceShowcaseOpen && ctx.setCadenceShowcaseOpen) {
+      e.preventDefault();
+      ctx.setCadenceShowcaseOpen(false);
       return true;
     }
     if (ctx.focusMode && !ctx.findOpen && !ctx.shortcutsOpen && !ctx.commandPaletteOpen) {
@@ -134,7 +143,23 @@ export function dispatchGlobalKeyDown(
     ctx.setExplorerPopoverOpen(false);
     ctx.setWordGoalShowcaseOpen?.(false);
     ctx.setFocusPrismShowcaseOpen?.(false);
+    ctx.setCadenceShowcaseOpen?.(false);
     ctx.setAstrolabeShowcaseOpen((v) => !v);
+    return true;
+  }
+
+  if (key === 'r' && e.altKey && !e.shiftKey && ctx.setCadenceShowcaseOpen) {
+    e.preventDefault();
+    if (!ctx.expProseCadenceSpectrometer && ctx.setExpProseCadenceSpectrometer) {
+      ctx.setExpProseCadenceSpectrometer(true);
+    }
+    ctx.setCommandPaletteOpen(false);
+    ctx.setControlCenterOpen(false);
+    ctx.setExplorerPopoverOpen(false);
+    ctx.setWordGoalShowcaseOpen?.(false);
+    ctx.setFocusPrismShowcaseOpen?.(false);
+    ctx.setAstrolabeShowcaseOpen?.(false);
+    ctx.setCadenceShowcaseOpen((v) => !v);
     return true;
   }
 
@@ -255,6 +280,10 @@ export function useGlobalShortcuts({
     setExpWikilinkAstrolabe,
     astrolabeShowcaseOpen,
     setAstrolabeShowcaseOpen,
+    expProseCadenceSpectrometer,
+    setExpProseCadenceSpectrometer,
+    cadenceShowcaseOpen,
+    setCadenceShowcaseOpen,
     setWordGoalShowcaseOpen,
     setFocusPrismShowcaseOpen,
   } = state;
@@ -320,6 +349,10 @@ export function useGlobalShortcuts({
     setExpWikilinkAstrolabe,
     astrolabeShowcaseOpen,
     setAstrolabeShowcaseOpen,
+    expProseCadenceSpectrometer,
+    setExpProseCadenceSpectrometer,
+    cadenceShowcaseOpen,
+    setCadenceShowcaseOpen,
     setWordGoalShowcaseOpen,
     setFocusPrismShowcaseOpen,
     toggleFocusMode,
@@ -362,6 +395,10 @@ export function useGlobalShortcuts({
     setExpWikilinkAstrolabe,
     astrolabeShowcaseOpen,
     setAstrolabeShowcaseOpen,
+    expProseCadenceSpectrometer,
+    setExpProseCadenceSpectrometer,
+    cadenceShowcaseOpen,
+    setCadenceShowcaseOpen,
     setWordGoalShowcaseOpen,
     setFocusPrismShowcaseOpen,
     toggleFocusMode,

@@ -60,8 +60,12 @@ import {
 import {
   computeParagraphRange,
   computeSentenceRange,
+  type TextRange,
 } from './focusRangeHelpers';
-import { applySentenceFocusToNode } from './sentenceDimmer';
+import {
+  applyLongSentenceUnderlineToNode,
+  applySentenceFocusToNode,
+} from './sentenceDimmer';
 
 const CODE_TOKEN_REGEX_G =
   /([├└│─┌┐┘┤┬┴┼▶▼→←]+|──+>|->|=>)|([\w\u4e00-\u9fa5'.-]+\/)|(\b[\w-]+\.(?:tsx|ts|jsx|js|css|json|md|txt|html)\b)|("[^"\n]*"|'[^'\n]*'|`[^`\n]*`|“[^”\n]*”|「[^」\n]*」|『[^』\n]*』)|(【[^】\n]*】|\[[^\]\n]*\])|(（[^）\n]*）|\([^)\n]*\))|(\b(?:export|import|from|function|return|const|let|var|interface|type|async|await|if|else|true|false|null|undefined)\b)|(\b\d+(?:\.\d+)?%?\b)/g;
@@ -1210,7 +1214,23 @@ interface EditorLineVisualLayerProps {
   pushAnchorCol: number;
   sentenceFocusStart: number;
   sentenceFocusEnd: number;
+  longSentenceRanges?: readonly TextRange[] | null;
   lineWrapStyle?: React.CSSProperties;
+}
+
+function areLongSentenceRangesEqual(
+  prev?: readonly TextRange[] | null,
+  next?: readonly TextRange[] | null
+): boolean {
+  if (prev === next) return true;
+  if (!prev || !next) return false;
+  if (prev.length !== next.length) return false;
+  for (let i = 0; i < prev.length; i++) {
+    if (prev[i].start !== next[i].start || prev[i].end !== next[i].end) {
+      return false;
+    }
+  }
+  return true;
 }
 
 const MemoizedEditorLineVisual = React.memo(
@@ -1233,6 +1253,7 @@ const MemoizedEditorLineVisual = React.memo(
     pushAnchorCol,
     sentenceFocusStart,
     sentenceFocusEnd,
+    longSentenceRanges,
     lineWrapStyle,
   }: EditorLineVisualLayerProps) {
     const effectiveAnchorCol = pushAnchorCol === 0 ? -1 : pushAnchorCol;
@@ -1244,10 +1265,16 @@ const MemoizedEditorLineVisual = React.memo(
       sentenceFocusStart >= 0 &&
       sentenceFocusEnd > sentenceFocusStart &&
       (sentenceFocusStart > 0 || sentenceFocusEnd < line.length);
+    const hasLongSentenceWave =
+      !codeLineRole &&
+      !frontmatterRole &&
+      !tableMeta &&
+      Boolean(longSentenceRanges && longSentenceRanges.length > 0);
 
     const canUseVisualCache =
       pushAnchorCol === -1 &&
       !hasSentenceFocus &&
+      !hasLongSentenceWave &&
       line.length <= LINE_VISUAL_CACHE_MAX_LEN;
 
     let visualNode: React.ReactNode;
@@ -1330,6 +1357,14 @@ const MemoizedEditorLineVisual = React.memo(
         );
       }
 
+      if (hasLongSentenceWave && longSentenceRanges) {
+        visualNode = applyLongSentenceUnderlineToNode(
+          visualNode,
+          longSentenceRanges,
+          'ln'
+        );
+      }
+
       if (hasSentenceFocus) {
         visualNode = applySentenceFocusToNode(
           visualNode,
@@ -1373,6 +1408,7 @@ const MemoizedEditorLineVisual = React.memo(
     prev.pushAnchorCol === next.pushAnchorCol &&
     prev.sentenceFocusStart === next.sentenceFocusStart &&
     prev.sentenceFocusEnd === next.sentenceFocusEnd &&
+    areLongSentenceRangesEqual(prev.longSentenceRanges, next.longSentenceRanges) &&
     prev.lineWrapStyle?.paddingLeft === next.lineWrapStyle?.paddingLeft &&
     prev.lineWrapStyle?.textIndent === next.lineWrapStyle?.textIndent
 );
@@ -1409,6 +1445,7 @@ export interface EditorLineProps {
   pushAnchorCol?: number;
   sentenceFocusStart?: number;
   sentenceFocusEnd?: number;
+  longSentenceRanges?: readonly TextRange[] | null;
 }
 
 export const MemoizedEditorLine = React.memo(
@@ -1444,6 +1481,7 @@ export const MemoizedEditorLine = React.memo(
     pushAnchorCol = -1,
     sentenceFocusStart = -1,
     sentenceFocusEnd = -1,
+    longSentenceRanges = null,
   }: EditorLineProps) {
     const dimClass = dimmed ? 'md-focus-line md-focus-dimmed' : 'md-focus-line';
 
@@ -1628,6 +1666,7 @@ export const MemoizedEditorLine = React.memo(
             pushAnchorCol={pushAnchorCol}
             sentenceFocusStart={sentenceFocusStart}
             sentenceFocusEnd={sentenceFocusEnd}
+            longSentenceRanges={longSentenceRanges}
             lineWrapStyle={lineWrapStyle}
           />
         </div>
@@ -1667,7 +1706,8 @@ export const MemoizedEditorLine = React.memo(
     (prev.tableMeta?.metaKey || '') === (next.tableMeta?.metaKey || '') &&
     (prev.pushAnchorCol ?? -1) === (next.pushAnchorCol ?? -1) &&
     (prev.sentenceFocusStart ?? -1) === (next.sentenceFocusStart ?? -1) &&
-    (prev.sentenceFocusEnd ?? -1) === (next.sentenceFocusEnd ?? -1)
+    (prev.sentenceFocusEnd ?? -1) === (next.sentenceFocusEnd ?? -1) &&
+    areLongSentenceRangesEqual(prev.longSentenceRanges, next.longSentenceRanges)
 );
 
 export interface DocumentBlockMeta {
@@ -2562,7 +2602,8 @@ export function renderSemanticHighlightedDocument(
   focusGranularity: FocusGranularity = 'line',
   focusCursorCol0 = -1,
   headingCollapseHintMode: HeadingCollapseHintMode = 'always',
-  copiedCodeBlockStartLine: number | null = null
+  copiedCodeBlockStartLine: number | null = null,
+  longSentenceRangesByLine: ReadonlyMap<number, readonly TextRange[]> | null = null
 ) {
   const lines = precomputedLines || content.split('\n');
   const totalLines = lines.length;
@@ -2743,6 +2784,9 @@ export function renderSemanticHighlightedDocument(
         pushAnchorCol={pushAnchorCol}
         sentenceFocusStart={sentenceFocusStart}
         sentenceFocusEnd={sentenceFocusEnd}
+        longSentenceRanges={
+          longSentenceRangesByLine ? longSentenceRangesByLine.get(lineIdx) ?? null : null
+        }
       />
     );
   }
