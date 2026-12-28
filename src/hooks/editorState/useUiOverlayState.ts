@@ -6,6 +6,7 @@ import type {
 } from '../../types/editor';
 import type { LightboxImageState } from '../../components/RichMediaBlocks';
 import type { SelectionBoxRect } from '../../components/SelectionToolbar';
+import type { TableToolbarAnchor } from '../../utils/tableToolbarPosition';
 
 export type TopBarOverlayKey =
   | 'explorer'
@@ -254,10 +255,7 @@ export function useUiOverlayState() {
 
   const [hoveringCheckbox, setHoveringCheckbox] = useState<boolean>(false);
   const [hoveringCodeCopy, setHoveringCodeCopy] = useState<boolean>(false);
-  const [tableToolbarAnchor, setTableToolbarAnchor] = useState<{
-    left: number;
-    top: number;
-  } | null>(null);
+  const [tableToolbarAnchor, setTableToolbarAnchor] = useState<TableToolbarAnchor | null>(null);
   const [undoSpotlight, setUndoSpotlight] = useState<{
     id: number;
     top: number;
