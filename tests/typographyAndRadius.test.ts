@@ -69,15 +69,20 @@ describe('UI typography scale & semantic border-radius system', () => {
     assert.equal(UI_RADIUS_CLASSES.pill, 'rounded-full');
   });
 
-  it('contains zero sub-11px microtext classes (text-[1px]..text-[10px]) across src/', () => {
+  it('contains zero sub-11px microtext classes (integer or fractional < 11px) across src/', () => {
     const srcDir = path.resolve(process.cwd(), 'src');
     const files = collectSourceFiles(srcDir);
     const violations: string[] = [];
 
     for (const file of files) {
       const content = fs.readFileSync(file, 'utf-8');
-      const matches = content.match(/text-\[(?:[1-9]|10)px\]/g);
-      if (matches && matches.length > 0) {
+      const matches: string[] = [];
+      for (const match of content.matchAll(/text-\[(\d+(?:\.\d+)?)px\]/g)) {
+        if (Number(match[1]) < 11) {
+          matches.push(match[0]);
+        }
+      }
+      if (matches.length > 0) {
         violations.push(`${path.relative(process.cwd(), file)}: ${matches.join(', ')}`);
       }
     }

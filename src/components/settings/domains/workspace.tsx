@@ -442,8 +442,8 @@ export function buildWorkspaceItems({
                             ? 'bg-[#A8C7FA]/20 text-[#E3E3E3]'
                             : 'bg-[#0B57D0] text-white'
                           : darkMode
-                          ? 'bg-white/[0.03] text-[var(--text-muted)]/70 hover:text-[#C4C7C5]'
-                          : 'bg-black/[0.03] text-[#5F6368]/70 hover:text-[#1F1F1F]'
+                          ? 'bg-white/[0.03] text-[var(--text-muted)] hover:text-[#C4C7C5]'
+                          : 'bg-black/[0.03] text-[var(--text-muted)] hover:text-[#1F1F1F]'
                       }`}
                     >
                       <span>{item.label}</span>

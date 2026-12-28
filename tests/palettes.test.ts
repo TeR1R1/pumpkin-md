@@ -358,32 +358,35 @@ describe('semantic palettes WCAG 2.1 AA contrast', () => {
       `.light-mode --word-highlight-underline (${lightVars['--word-highlight-underline']}) on ${LIGHT_CANVAS_BG} is ${lightWordUnderlineRatio.toFixed(2)}:1 (< ${WCAG_AA_NORMAL_TEXT}:1)`
     );
 
-    const darkLineNumMatch = css.match(
-      /\.has-line-numbers\s*>\s*div\[data-line-idx\]::before\s*\{[\s\S]*?color:\s*(rgba?\([^)]+\));/
+    const lineNumRuleMatch = css.match(
+      /\.has-line-numbers\s*>\s*div\[data-line-idx\]::before\s*\{[\s\S]*?color:\s*var\(--text-muted\);/
     );
-    assert.ok(darkLineNumMatch, 'Could not locate dark editor line number color rule');
-    const darkLineNumComposite = compositeOver(
-      parseRgbaColor(darkLineNumMatch[1]),
-      parseHexColor(DARK_CANVAS_BG)
-    );
-    const darkLineNumRatio = contrastRatio(darkLineNumComposite, parseHexColor(DARK_CANVAS_BG));
     assert.ok(
-      darkLineNumRatio >= WCAG_AA_UI_NON_TEXT,
-      `Dark editor line number (${darkLineNumMatch[1]}) on ${DARK_CANVAS_BG} is ${darkLineNumRatio.toFixed(2)}:1 (< ${WCAG_AA_UI_NON_TEXT}:1)`
+      lineNumRuleMatch,
+      'Editor line numbers (.has-line-numbers > div[data-line-idx]::before) must use color: var(--text-muted);'
+    );
+    assert.doesNotMatch(
+      css,
+      /\.light-mode\s+\.has-line-numbers\s*>\s*div\[data-line-idx\]::before/,
+      'Redundant .light-mode low-opacity override for editor line numbers should be removed'
     );
 
-    const lightLineNumMatch = css.match(
-      /\.light-mode\s+\.has-line-numbers\s*>\s*div\[data-line-idx\]::before\s*\{[\s\S]*?color:\s*(rgba?\([^)]+\));/
+    const darkLineNumRatio = contrastRatio(
+      parseHexColor(rootVars['--text-muted']),
+      parseHexColor(DARK_CANVAS_BG)
     );
-    assert.ok(lightLineNumMatch, 'Could not locate light editor line number color rule');
-    const lightLineNumComposite = compositeOver(
-      parseRgbaColor(lightLineNumMatch[1]),
+    assert.ok(
+      darkLineNumRatio >= WCAG_AA_NORMAL_TEXT,
+      `Dark editor line number (--text-muted ${rootVars['--text-muted']}) on ${DARK_CANVAS_BG} is ${darkLineNumRatio.toFixed(2)}:1 (< ${WCAG_AA_NORMAL_TEXT}:1)`
+    );
+
+    const lightLineNumRatio = contrastRatio(
+      parseHexColor(lightVars['--text-muted']),
       parseHexColor(LIGHT_CANVAS_BG)
     );
-    const lightLineNumRatio = contrastRatio(lightLineNumComposite, parseHexColor(LIGHT_CANVAS_BG));
     assert.ok(
-      lightLineNumRatio >= WCAG_AA_UI_NON_TEXT,
-      `Light editor line number (${lightLineNumMatch[1]}) on ${LIGHT_CANVAS_BG} is ${lightLineNumRatio.toFixed(2)}:1 (< ${WCAG_AA_UI_NON_TEXT}:1)`
+      lightLineNumRatio >= WCAG_AA_NORMAL_TEXT,
+      `Light editor line number (--text-muted ${lightVars['--text-muted']}) on ${LIGHT_CANVAS_BG} is ${lightLineNumRatio.toFixed(2)}:1 (< ${WCAG_AA_NORMAL_TEXT}:1)`
     );
   });
 
@@ -427,5 +430,136 @@ describe('semantic palettes WCAG 2.1 AA contrast', () => {
       /tableVisualStyle\s*===\s*'minimal'\s*\?\s*'border-y border-white\/\[0\.08\]'/,
       'Minimal table border in readableMarkdownRenderer.tsx must branch on darkMode'
     );
+  });
+
+  it('verifies composited contrast for remediated text (>= 4.5:1) and non-text icons (>= 3.0:1) and blocks low-contrast hardcodes across target files', () => {
+    const cssPath = path.resolve(process.cwd(), 'src/index.css');
+    const css = fs.readFileSync(cssPath, 'utf-8');
+    const rootVars = extractCssVars(css.match(/:root\s*\{([\s\S]*?)\n\}/)?.[1] ?? '');
+    const lightVars = extractCssVars(css.match(/\.light-mode\s*\{([\s\S]*?)\n\}/)?.[1] ?? '');
+
+    const darkMuted = parseHexColor(rootVars['--text-muted']);
+    const lightMuted = parseHexColor(lightVars['--text-muted']);
+    const darkCanvas = parseHexColor(DARK_CANVAS_BG);
+    const darkElevated = parseHexColor(DARK_ELEVATED_BG);
+    const lightCanvas = parseHexColor(LIGHT_CANVAS_BG);
+    const lightElevated = parseHexColor(LIGHT_ELEVATED_BG);
+
+    // 1. 未选态胶囊文字在柔和底色上的真实合成对比度（>= 4.5:1）
+    const darkSoftPillBg = compositeOver([255, 255, 255, 0.03], darkElevated);
+    const lightSoftPillBg = compositeOver([0, 0, 0, 0.03], lightElevated);
+    assert.ok(
+      contrastRatio(darkMuted, darkSoftPillBg) >= WCAG_AA_NORMAL_TEXT,
+      `Dark unselected pill text contrast is ${contrastRatio(darkMuted, darkSoftPillBg).toFixed(2)}:1 (< ${WCAG_AA_NORMAL_TEXT}:1)`
+    );
+    assert.ok(
+      contrastRatio(lightMuted, lightSoftPillBg) >= WCAG_AA_NORMAL_TEXT,
+      `Light unselected pill text contrast is ${contrastRatio(lightMuted, lightSoftPillBg).toFixed(2)}:1 (< ${WCAG_AA_NORMAL_TEXT}:1)`
+    );
+
+    // 2. 云同步冲突弹窗本地/远端差异行号标签（移除 opacity-65 后）真实合成对比度（>= 4.5:1）
+    const darkLocalBg = compositeOver([168, 199, 250, 0.1], darkElevated);
+    const lightLocalBg = compositeOver([211, 227, 253, 0.7], lightElevated);
+    const darkRemoteBg = compositeOver([253, 214, 99, 0.1], darkElevated);
+    const lightRemoteBg = compositeOver([254, 243, 199, 0.8], lightElevated);
+    assert.ok(contrastRatio(parseHexColor('#A8C7FA'), darkLocalBg) >= WCAG_AA_NORMAL_TEXT);
+    assert.ok(contrastRatio(parseHexColor('#0B57D0'), lightLocalBg) >= WCAG_AA_NORMAL_TEXT);
+    assert.ok(contrastRatio(parseHexColor('#FDD663'), darkRemoteBg) >= WCAG_AA_NORMAL_TEXT);
+    assert.ok(contrastRatio(parseHexColor('#78350F'), lightRemoteBg) >= WCAG_AA_NORMAL_TEXT);
+
+    // 3. 非文本图形与次级图标真实合成对比度（>= 3.0:1）
+    const withAlpha = (rgb: Rgb, alpha: number): Rgba => [rgb[0], rgb[1], rgb[2], alpha];
+    const darkCardBg = compositeOver([255, 255, 255, 0.028], darkElevated);
+    const lightCardBg = compositeOver([0, 0, 0, 0.022], lightElevated);
+
+    const nonTextChecks: Array<[string, Rgba, Rgb]> = [
+      ['dark outline rail tick (/85)', withAlpha(darkMuted, 0.85), darkCanvas],
+      ['light outline rail tick (/85)', withAlpha(lightMuted, 0.85), lightCanvas],
+      ['dark disabled reset icon (/75 on elevated)', withAlpha(darkMuted, 0.75), darkElevated],
+      ['dark disabled reset icon (/75 on card)', withAlpha(darkMuted, 0.75), darkCardBg],
+      ['light disabled reset icon (/75 on canvas)', withAlpha(lightMuted, 0.75), lightCanvas],
+      ['light disabled reset icon (/75 on card)', withAlpha(lightMuted, 0.75), lightCardBg],
+      ['dark empty/drag icon (/80)', withAlpha(darkMuted, 0.8), darkElevated],
+      ['light empty/drag icon (/80)', withAlpha(lightMuted, 0.8), lightElevated],
+    ];
+    for (const [label, fg, bg] of nonTextChecks) {
+      const ratio = contrastRatio(compositeOver(fg, bg), bg);
+      assert.ok(
+        ratio >= WCAG_AA_UI_NON_TEXT,
+        `${label} composited contrast is ${ratio.toFixed(2)}:1 (< ${WCAG_AA_UI_NON_TEXT}:1)`
+      );
+    }
+
+    // 4. 目标 11 个源文件低对比度硬编码清零校验
+    const targetFiles = [
+      'src/components/DualLayerCanvas.tsx',
+      'src/index.css',
+      'src/components/CloudSyncConflictModal.tsx',
+      'src/components/OutlineAndStatusBar.tsx',
+      'src/utils/semanticHighlightRenderer.tsx',
+      'src/utils/readableMarkdownRenderer.tsx',
+      'src/components/settings/MaximizedSettingsView.tsx',
+      'src/components/settings/SettingsPopover.tsx',
+      'src/components/settings/domains/experimental.tsx',
+      'src/components/settings/domains/smartEditing.tsx',
+      'src/components/settings/domains/workspace.tsx',
+    ];
+
+    for (const relPath of targetFiles) {
+      const source = fs.readFileSync(path.resolve(process.cwd(), relPath), 'utf-8');
+      assert.doesNotMatch(
+        source,
+        /#747775\b/,
+        `${relPath} should not contain legacy low-contrast #747775`
+      );
+      assert.doesNotMatch(
+        source,
+        /text-\[[^\]]+\]\/(?:45|50)\b/,
+        `${relPath} should not use /45 or /50 low-opacity foreground text/icon classes`
+      );
+    }
+
+    const conflictSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/CloudSyncConflictModal.tsx'),
+      'utf-8'
+    );
+    assert.doesNotMatch(conflictSrc, /\bopacity-65\b/);
+
+    const dualCanvasSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/DualLayerCanvas.tsx'),
+      'utf-8'
+    );
+    assert.doesNotMatch(dualCanvasSrc, /darkMode\s*\?\s*'text-\[#444746\]'\s*:\s*'text-\[#C4C7C5\]'/);
+
+    const outlineSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/OutlineAndStatusBar.tsx'),
+      'utf-8'
+    );
+    assert.doesNotMatch(outlineSrc, /bg-\[#8E918F\]\/75/);
+    assert.doesNotMatch(outlineSrc, /darkMode\s*\?\s*'text-\[#5F6368\]'\s*:\s*'text-\[#9AA0A6\]'/);
+
+    for (const rendererPath of [
+      'src/utils/semanticHighlightRenderer.tsx',
+      'src/utils/readableMarkdownRenderer.tsx',
+    ]) {
+      const rendererSrc = fs.readFileSync(path.resolve(process.cwd(), rendererPath), 'utf-8');
+      assert.doesNotMatch(rendererSrc, /text-\[#8E918F\]\/80/);
+    }
+
+    for (const domainPath of [
+      'src/components/settings/domains/experimental.tsx',
+      'src/components/settings/domains/smartEditing.tsx',
+      'src/components/settings/domains/workspace.tsx',
+    ]) {
+      const domainSrc = fs.readFileSync(path.resolve(process.cwd(), domainPath), 'utf-8');
+      assert.doesNotMatch(domainSrc, /text-\[var\(--text-muted\)\]\/(?:70|75)\b/);
+      assert.doesNotMatch(domainSrc, /text-\[#5F6368\]\/(?:70|75)\b/);
+    }
+
+    const smartEditingSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/settings/domains/smartEditing.tsx'),
+      'utf-8'
+    );
+    assert.doesNotMatch(smartEditingSrc, /className="opacity-70 text-\[11px\]">→</);
   });
 });

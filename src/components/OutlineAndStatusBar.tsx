@@ -138,7 +138,7 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                                     : 'text-[#0B57D0] font-medium'
                                   : darkMode
                                   ? 'text-[#9AA0A6] hover:text-[#E3E3E3] hover:bg-white/[0.04]'
-                                  : 'text-[#747775] hover:text-[#1F1F1F] hover:bg-black/[0.04]'
+                                  : 'text-[var(--text-muted)] hover:text-[#1F1F1F] hover:bg-black/[0.04]'
                               }`}
                             >
                               {isCurrentSection && (
@@ -259,10 +259,8 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                         className="relative h-[2px] w-5 flex items-center justify-end"
                       >
                         <div
-                          className={`h-[2px] rounded-full transition-colors duration-150 ${widthClass} ${
-                            darkMode
-                              ? 'bg-[#8E918F]/75 hover:bg-[#E3E3E3]'
-                              : 'bg-[#747775]/65 hover:bg-[#1F1F1F]'
+                          className={`h-[2px] rounded-full transition-colors duration-150 ${widthClass} bg-[var(--text-muted)]/85 ${
+                            darkMode ? 'hover:bg-[#E3E3E3]' : 'hover:bg-[#1F1F1F]'
                           }`}
                         />
                         {isCurrentSection && (
@@ -480,7 +478,7 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
   const saveLabelText =
     saveState === 'saving' ? '保存中' : isDirty ? '未保存' : '已同步';
 
-  const separatorColorClass = darkMode ? 'text-[#5F6368]' : 'text-[#9AA0A6]';
+  const separatorColorClass = 'text-[var(--text-muted)]';
 
   const handleToggleWordGoalShowcase = React.useCallback(() => {
     setFocusPrismShowcaseOpen(false);
@@ -620,37 +618,37 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
 
                     <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-[11.5px]">
                       <div className="flex flex-col gap-0.5">
-                        <span className="text-[10.5px] text-[var(--text-muted)]">总词数</span>
+                        <span className="text-[11px] text-[var(--text-muted)]">总词数</span>
                         <span className="font-editorial-mono tabular-nums font-medium text-[var(--text-primary)]">
                           {wordCount} 词
                         </span>
                       </div>
                       <div className="flex flex-col gap-0.5">
-                        <span className="text-[10.5px] text-[var(--text-muted)]">预计阅读</span>
+                        <span className="text-[11px] text-[var(--text-muted)]">预计阅读</span>
                         <span className="font-editorial-mono tabular-nums font-medium text-[var(--text-primary)]">
                           约 {readingTimeMinutes} 分钟
                         </span>
                       </div>
                       <div className="flex flex-col gap-0.5">
-                        <span className="text-[10.5px] text-[var(--text-muted)]">非空字符</span>
+                        <span className="text-[11px] text-[var(--text-muted)]">非空字符</span>
                         <span className="font-editorial-mono tabular-nums text-[var(--text-secondary)]">
                           {nonSpaceChars} 字符
                         </span>
                       </div>
                       <div className="flex flex-col gap-0.5">
-                        <span className="text-[10.5px] text-[var(--text-muted)]">中文 / 英文</span>
+                        <span className="text-[11px] text-[var(--text-muted)]">中文 / 英文</span>
                         <span className="font-editorial-mono tabular-nums text-[var(--text-secondary)]">
                           {cjkChars} / {enWords}
                         </span>
                       </div>
                       <div className="flex flex-col gap-0.5">
-                        <span className="text-[10.5px] text-[var(--text-muted)]">光标位置</span>
+                        <span className="text-[11px] text-[var(--text-muted)]">光标位置</span>
                         <span className="font-editorial-mono tabular-nums text-[var(--text-secondary)]">
                           行 {cursorLine} · 列 {cursorCol}
                         </span>
                       </div>
                       <div className="flex flex-col gap-0.5">
-                        <span className="text-[10.5px] text-[var(--text-muted)]">总行数 / 字号</span>
+                        <span className="text-[11px] text-[var(--text-muted)]">总行数 / 字号</span>
                         <span className="font-editorial-mono tabular-nums text-[var(--text-secondary)]">
                           {lineCount} 行 · {fontSize}px
                         </span>

@@ -1496,11 +1496,11 @@ export const MemoizedEditorLine = React.memo(
                     : 'opacity-100 text-[#0B57D0] hover:bg-[#0B57D0]/10'
                   : headingCollapseHintMode === 'always' || isLineActive
                   ? darkMode
-                    ? 'opacity-100 text-[#8E918F]/80 hover:text-[#E3E3E3] hover:bg-white/[0.06]'
-                    : 'opacity-100 text-[#747775]/85 hover:text-[#1F1F1F] hover:bg-black/[0.05]'
+                    ? 'opacity-100 text-[var(--text-muted)] hover:text-[#E3E3E3] hover:bg-white/[0.06]'
+                    : 'opacity-100 text-[var(--text-muted)] hover:text-[#1F1F1F] hover:bg-black/[0.05]'
                   : darkMode
-                  ? 'opacity-0 group-hover/heading:opacity-100 hover:opacity-100 text-[#8E918F]/80 hover:text-[#E3E3E3] hover:bg-white/[0.06]'
-                  : 'opacity-0 group-hover/heading:opacity-100 hover:opacity-100 text-[#747775]/85 hover:text-[#1F1F1F] hover:bg-black/[0.05]'
+                  ? 'opacity-0 group-hover/heading:opacity-100 hover:opacity-100 text-[var(--text-muted)] hover:text-[#E3E3E3] hover:bg-white/[0.06]'
+                  : 'opacity-0 group-hover/heading:opacity-100 hover:opacity-100 text-[var(--text-muted)] hover:text-[#1F1F1F] hover:bg-black/[0.05]'
               }`}
             >
               <ChevronRight
