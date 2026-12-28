@@ -24,6 +24,7 @@ import { useMotionConfig } from '../../contexts/MotionConfigContext';
 import type { ExplorerSlice } from '../../hooks/useAppSlices';
 import { useOverlayLayer } from '../../hooks/useOverlayLayer';
 import { useFocusTrapAndRestore } from '../../hooks/useFocusTrapAndRestore';
+import { useMenuKeyboardNav } from '../../hooks/useMenuKeyboardNav';
 
 export interface ExplorerContextMenuState {
   x: number;
@@ -35,6 +36,7 @@ interface ExplorerContextMenuProps {
   slice: ExplorerSlice;
   activeRootPath: string;
   ctxMenu: ExplorerContextMenuState | null;
+  triggerElRef?: React.RefObject<HTMLElement | null>;
   onClose: () => void;
 }
 
@@ -42,6 +44,7 @@ export const ExplorerContextMenu = React.memo(function ExplorerContextMenu({
   slice,
   activeRootPath,
   ctxMenu,
+  triggerElRef,
   onClose,
 }: ExplorerContextMenuProps) {
   const {
@@ -82,7 +85,13 @@ export const ExplorerContextMenu = React.memo(function ExplorerContextMenu({
   useFocusTrapAndRestore({
     open: Boolean(ctxMenu),
     containerRef: menuRef,
+    restoreFocusRef: triggerElRef,
     overlayId: 'explorer-context-menu',
+  });
+
+  const { onMenuKeyDown } = useMenuKeyboardNav({
+    open: Boolean(ctxMenu),
+    containerRef: menuRef,
   });
 
   useEffect(() => {
@@ -119,7 +128,7 @@ export const ExplorerContextMenu = React.memo(function ExplorerContextMenu({
       : node.path.slice(0, node.path.lastIndexOf('/')) || activeRootPath
     : activeRootPath;
 
-  const itemCls = `w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-xs transition-colors cursor-pointer ${
+  const itemCls = `w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/70 ${
     darkMode
       ? 'text-[#E3E3E3] hover:bg-white/[0.08]'
       : 'text-[#1F1F1F] hover:bg-black/[0.06]'
@@ -134,6 +143,7 @@ export const ExplorerContextMenu = React.memo(function ExplorerContextMenu({
           role="menu"
           aria-label="文件资源管理器右键菜单"
           tabIndex={-1}
+          onKeyDown={onMenuKeyDown}
           initial={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: -4 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: -4 }}
@@ -152,6 +162,8 @@ export const ExplorerContextMenu = React.memo(function ExplorerContextMenu({
           {node && !isDir && (
             <>
               <button
+                type="button"
+                role="menuitem"
                 onClick={() => {
                   openFile(node.path);
                   if (!explorerPinned) setExplorerPopoverOpen(false);
@@ -165,6 +177,8 @@ export const ExplorerContextMenu = React.memo(function ExplorerContextMenu({
                 </span>
               </button>
               <button
+                type="button"
+                role="menuitem"
                 onClick={() => {
                   toggleStarredFile(node.path);
                   onClose();
@@ -187,6 +201,8 @@ export const ExplorerContextMenu = React.memo(function ExplorerContextMenu({
                 </span>
               </button>
               <button
+                type="button"
+                role="menuitem"
                 onClick={() => {
                   setSplitViewPath(node.path);
                   setExpSplitView(true);
@@ -201,6 +217,8 @@ export const ExplorerContextMenu = React.memo(function ExplorerContextMenu({
                 </span>
               </button>
               <button
+                type="button"
+                role="menuitem"
                 onClick={() => {
                   handleDuplicateFile(node);
                   onClose();
@@ -213,6 +231,8 @@ export const ExplorerContextMenu = React.memo(function ExplorerContextMenu({
                 </span>
               </button>
               <button
+                type="button"
+                role="menuitem"
                 onClick={() => {
                   openVersionHistory(node.path);
                   onClose();
@@ -225,6 +245,8 @@ export const ExplorerContextMenu = React.memo(function ExplorerContextMenu({
                 </span>
               </button>
               <button
+                type="button"
+                role="menuitem"
                 onClick={() => {
                   void exportDocumentAsHtml(node.path);
                   onClose();
@@ -237,6 +259,8 @@ export const ExplorerContextMenu = React.memo(function ExplorerContextMenu({
                 </span>
               </button>
               <button
+                type="button"
+                role="menuitem"
                 onClick={() => {
                   void printDocument(node.path);
                   onClose();
@@ -253,6 +277,8 @@ export const ExplorerContextMenu = React.memo(function ExplorerContextMenu({
 
           {node && isDir && (
             <button
+              type="button"
+              role="menuitem"
               onClick={() => {
                 setExpandedDirs((prev) => ({ ...prev, [node.path]: !prev[node.path] }));
                 onClose();
@@ -267,6 +293,8 @@ export const ExplorerContextMenu = React.memo(function ExplorerContextMenu({
           )}
 
           <button
+            type="button"
+            role="menuitem"
             onClick={() => {
               setExpandedDirs((prev) => ({ ...prev, [parentDir]: true }));
               setCreatingItem({
@@ -285,6 +313,8 @@ export const ExplorerContextMenu = React.memo(function ExplorerContextMenu({
           </button>
 
           <button
+            type="button"
+            role="menuitem"
             onClick={() => {
               setExpandedDirs((prev) => ({ ...prev, [parentDir]: true }));
               setCreatingItem({
@@ -304,6 +334,8 @@ export const ExplorerContextMenu = React.memo(function ExplorerContextMenu({
 
           {node && (
             <button
+              type="button"
+              role="menuitem"
               onClick={() => {
                 copyToClipboard(
                   isDir
@@ -325,6 +357,8 @@ export const ExplorerContextMenu = React.memo(function ExplorerContextMenu({
 
           {node && isDir && (
             <button
+              type="button"
+              role="menuitem"
               onClick={() => {
                 void exportWorkspaceZip(node.path);
                 onClose();
@@ -341,6 +375,8 @@ export const ExplorerContextMenu = React.memo(function ExplorerContextMenu({
           {!node && (
             <>
               <button
+                type="button"
+                role="menuitem"
                 onClick={() => {
                   fetchTree(false, activeWorkspace.kind === 'local-fs');
                   showToast('已同步工作区目录');
@@ -354,6 +390,8 @@ export const ExplorerContextMenu = React.memo(function ExplorerContextMenu({
                 </span>
               </button>
               <button
+                type="button"
+                role="menuitem"
                 onClick={() => {
                   expandOrCollapseAll(true);
                   onClose();
@@ -366,6 +404,8 @@ export const ExplorerContextMenu = React.memo(function ExplorerContextMenu({
                 </span>
               </button>
               <button
+                type="button"
+                role="menuitem"
                 onClick={() => {
                   void exportWorkspaceZip();
                   onClose();
@@ -386,6 +426,8 @@ export const ExplorerContextMenu = React.memo(function ExplorerContextMenu({
                 管理
               </div>
               <button
+                type="button"
+                role="menuitem"
                 onClick={() => {
                   setRenamingItem({ oldPath: node.path, name: node.name });
                   onClose();
@@ -398,11 +440,13 @@ export const ExplorerContextMenu = React.memo(function ExplorerContextMenu({
                 </span>
               </button>
               <button
+                type="button"
+                role="menuitem"
                 onClick={(e) => {
                   handleDeleteNode(node, e);
                   onClose();
                 }}
-                className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-xs transition-colors cursor-pointer text-[var(--accent-danger)] hover:bg-[var(--accent-danger-soft)]"
+                className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-xs transition-colors cursor-pointer text-[var(--accent-danger)] hover:bg-[var(--accent-danger-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/70"
               >
                 <span className="flex items-center gap-2">
                   <Trash2 className="w-3.5 h-3.5" />

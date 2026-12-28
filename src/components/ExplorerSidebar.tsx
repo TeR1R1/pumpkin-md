@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import type { FileNode } from '../types/editor';
 import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../theme';
@@ -11,10 +11,12 @@ import type { ExplorerContextMenuState } from './explorer/ExplorerContextMenu';
 
 function useExplorerContextMenu() {
   const [ctxMenu, setCtxMenu] = useState<ExplorerContextMenuState | null>(null);
+  const triggerElRef = useRef<HTMLElement | null>(null);
 
   const openExplorerContextMenu = useCallback((e: React.MouseEvent, node: FileNode | null) => {
     e.preventDefault();
     e.stopPropagation();
+    triggerElRef.current = (e.currentTarget as HTMLElement | null) ?? null;
     const menuW = 212;
     const menuH = node ? 260 : 168;
     const x = Math.max(10, Math.min(window.innerWidth - menuW - 10, e.clientX));
@@ -22,13 +24,30 @@ function useExplorerContextMenu() {
     setCtxMenu({ x, y, node });
   }, []);
 
+  const openExplorerContextMenuAtElement = useCallback(
+    (el: HTMLElement | null, node: FileNode | null) => {
+      triggerElRef.current = el;
+      const menuW = 212;
+      const menuH = node ? 260 : 168;
+      const rect = el?.getBoundingClientRect();
+      const rawX = rect ? rect.left + Math.min(rect.width * 0.5, 110) : 24;
+      const rawY = rect ? rect.bottom + 4 : 64;
+      const x = Math.max(10, Math.min(window.innerWidth - menuW - 10, rawX));
+      const y = Math.max(10, Math.min(window.innerHeight - menuH - 10, rawY));
+      setCtxMenu({ x, y, node });
+    },
+    []
+  );
+
   const closeExplorerContextMenu = useCallback(() => {
     setCtxMenu(null);
   }, []);
 
   return {
     ctxMenu,
+    triggerElRef,
     openExplorerContextMenu,
+    openExplorerContextMenuAtElement,
     closeExplorerContextMenu,
   };
 }
@@ -47,7 +66,13 @@ export const FloatingExplorerPopover = React.memo(function FloatingExplorerPopov
     uiPopoverTransition,
   } = slice;
 
-  const { ctxMenu, openExplorerContextMenu, closeExplorerContextMenu } = useExplorerContextMenu();
+  const {
+    ctxMenu,
+    triggerElRef,
+    openExplorerContextMenu,
+    openExplorerContextMenuAtElement,
+    closeExplorerContextMenu,
+  } = useExplorerContextMenu();
   const { reducedMotion, uiScrimTransition } = useMotionConfig();
   const backdropTransition = uiScrimTransition;
   const panelTransition = reducedMotion ? INSTANT_TRANSITION : uiPopoverTransition;
@@ -90,7 +115,9 @@ export const FloatingExplorerPopover = React.memo(function FloatingExplorerPopov
               slice={slice}
               variant="floating"
               ctxMenu={ctxMenu}
+              ctxMenuTriggerRef={triggerElRef}
               onOpenContextMenu={openExplorerContextMenu}
+              onOpenContextMenuAtElement={openExplorerContextMenuAtElement}
               onCloseContextMenu={closeExplorerContextMenu}
             />
           </SmoothResizeContainer>
@@ -109,7 +136,13 @@ export const PinnedExplorerSidebar = React.memo(function PinnedExplorerSidebar({
 }) {
   const { explorerPinned, focusMode, uiSpring } = slice;
 
-  const { ctxMenu, openExplorerContextMenu, closeExplorerContextMenu } = useExplorerContextMenu();
+  const {
+    ctxMenu,
+    triggerElRef,
+    openExplorerContextMenu,
+    openExplorerContextMenuAtElement,
+    closeExplorerContextMenu,
+  } = useExplorerContextMenu();
   const { reducedMotion } = useMotionConfig();
   const sidebarTransition = reducedMotion ? INSTANT_TRANSITION : uiSpring;
 
@@ -139,7 +172,9 @@ export const PinnedExplorerSidebar = React.memo(function PinnedExplorerSidebar({
               slice={slice}
               variant="pinned"
               ctxMenu={ctxMenu}
+              ctxMenuTriggerRef={triggerElRef}
               onOpenContextMenu={openExplorerContextMenu}
+              onOpenContextMenuAtElement={openExplorerContextMenuAtElement}
               onCloseContextMenu={closeExplorerContextMenu}
             />
           </motion.div>

@@ -24,6 +24,7 @@ import { SmoothCollapse, SmoothPresence, SmoothResizeContainer } from './MotionP
 import { WorkspaceKindIcon } from './WorkspaceKindIcon';
 import { useOverlayLayer } from '../hooks/useOverlayLayer';
 import { useFocusTrapAndRestore } from '../hooks/useFocusTrapAndRestore';
+import { useMenuKeyboardNav } from '../hooks/useMenuKeyboardNav';
 
 export { WorkspaceKindIcon } from './WorkspaceKindIcon';
 
@@ -62,12 +63,7 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
   const { reducedMotion, pressDetent } = useMotionConfig();
   const fsaSupported = isFileSystemAccessSupported();
 
-  const toggleMenu = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (menuOpen) {
-      setMenuOpen(false);
-      return;
-    }
+  const openMenu = () => {
     const rect = triggerRef.current?.getBoundingClientRect();
     if (rect) {
       const menuWidth = 264;
@@ -76,6 +72,15 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
       setMenuPos({ left, top });
     }
     setMenuOpen(true);
+  };
+
+  const toggleMenu = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (menuOpen) {
+      setMenuOpen(false);
+      return;
+    }
+    openMenu();
   };
 
   useOverlayLayer({
@@ -91,6 +96,11 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
     overlayId: 'workspace-switcher-menu',
   });
 
+  const { onMenuKeyDown } = useMenuKeyboardNav({
+    open: menuOpen,
+    containerRef: menuRef,
+  });
+
   useEffect(() => {
     if (!menuOpen) return;
     const onClose = () => setMenuOpen(false);
@@ -100,7 +110,10 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
     };
   }, [menuOpen]);
 
-  const itemCls = `w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs transition-colors cursor-pointer ${
+  const itemFocusCls =
+    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/70';
+
+  const itemCls = `w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs transition-colors cursor-pointer ${itemFocusCls} ${
     darkMode
       ? 'text-[#E3E3E3] hover:bg-white/[0.06]'
       : 'text-[#1F1F1F] hover:bg-black/[0.05]'
@@ -117,6 +130,13 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
         transition={pressDetent.transition}
         disabled={isWorkspaceSwitching}
         onClick={toggleMenu}
+        onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+          if (!menuOpen && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+            e.preventDefault();
+            openMenu();
+          }
+        }}
         title={`当前工作区：${activeWorkspace.name}（点击切换工作区）`}
         data-testid="workspace-switcher-pill"
         className={`group inline-flex items-center gap-1.5 h-7 max-w-[144px] px-2.5 rounded-full text-xs font-medium leading-none transition-colors cursor-pointer select-none ${
@@ -153,6 +173,7 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
               role="menu"
               aria-label="切换工作区"
               tabIndex={-1}
+              onKeyDown={onMenuKeyDown}
               initial={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: -4 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: -4 }}
@@ -179,6 +200,7 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
               {/* Default AI Studio Server Workspace */}
               <button
                 type="button"
+                role="menuitem"
                 onClick={() => {
                   setMenuOpen(false);
                   void switchToServerWorkspace();
@@ -211,11 +233,12 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
               <SmoothCollapse open={Boolean(pendingPermissionWorkspace)}>
                 <button
                   type="button"
+                  role="menuitem"
                   onClick={() => {
                     setMenuOpen(false);
                     void resumePendingLocalWorkspace();
                   }}
-                  className={`w-full mt-1 flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs transition-colors cursor-pointer ${
+                  className={`w-full mt-1 flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs transition-colors cursor-pointer ${itemFocusCls} ${
                     darkMode
                       ? 'bg-[#FDD663]/10 hover:bg-[#FDD663]/18 text-[#FDD663]'
                       : 'bg-amber-50 hover:bg-amber-100 text-amber-800'
@@ -251,11 +274,12 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
                       >
                         <button
                           type="button"
+                          role="menuitem"
                           onClick={() => {
                             setMenuOpen(false);
                             void switchToRecentWorkspace(ws);
                           }}
-                          className="flex-1 flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs text-left min-w-0 cursor-pointer"
+                          className={`flex-1 flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-xs text-left min-w-0 cursor-pointer ${itemFocusCls}`}
                         >
                           <span className="flex items-center gap-2 min-w-0">
                             <WorkspaceKindIcon kind={ws.kind} className="w-3.5 h-3.5 shrink-0" />
@@ -281,11 +305,12 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
                         <button
                           type="button"
                           title="从列表移除"
+                          aria-label={`从列表移除 ${ws.name}`}
                           onClick={(e) => {
                             e.stopPropagation();
                             void removeRecentWorkspace(ws.id);
                           }}
-                          className={`opacity-0 group-hover/ws:opacity-100 p-1.5 mr-1 rounded-lg transition-opacity cursor-pointer ${
+                          className={`opacity-0 group-hover/ws:opacity-100 group-focus-within/ws:opacity-100 focus-visible:opacity-100 p-1.5 mr-1 rounded-lg transition-opacity cursor-pointer ${itemFocusCls} ${
                             darkMode
                               ? 'text-[var(--text-muted)] hover:text-[#F28B82] hover:bg-white/[0.08]'
                               : 'text-[var(--text-muted)] hover:text-red-600 hover:bg-black/[0.06]'
@@ -307,12 +332,13 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
                 {fsaSupported ? (
                   <button
                     type="button"
+                    role="menuitem"
                     onClick={() => {
                       setMenuOpen(false);
                       void openLocalDirectoryPicker();
                     }}
                     data-testid="open-local-folder-btn"
-                    className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
+                    className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${itemFocusCls} ${
                       darkMode
                         ? 'text-[#A8C7FA] hover:bg-[#A8C7FA]/12'
                         : 'text-[#0B57D0] hover:bg-[#D3E3FD]/70'
@@ -324,12 +350,13 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
                 ) : (
                   <button
                     type="button"
+                    role="menuitem"
                     onClick={() => {
                       setMenuOpen(false);
                       onTriggerFallbackImport();
                     }}
                     data-testid="import-local-folder-fallback-btn"
-                    className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
+                    className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${itemFocusCls} ${
                       darkMode
                         ? 'text-[#FDD663] hover:bg-[#FDD663]/12'
                         : 'text-amber-700 hover:bg-amber-100/80'
@@ -342,6 +369,7 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
 
                 <button
                   type="button"
+                  role="menuitem"
                   onClick={() => {
                     setMenuOpen(false);
                     void exportWorkspaceZip();
