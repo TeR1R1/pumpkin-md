@@ -6,6 +6,7 @@ import {
   RemoteStorageProvider,
   RemoteSyncAuthError,
   RemoteSyncConflictError,
+  RemoteSyncNotFoundError,
   RemoteWriteOptions,
   RemoteWriteResult,
 } from '../types';
@@ -196,17 +197,28 @@ export class GitHubStorageProvider implements RemoteStorageProvider {
     if (res.status === 401 || res.status === 403) {
       throw new RemoteSyncAuthError('GitHub PAT 鉴权失败或权限不足');
     }
-    if (res.status === 404 || res.status === 409) {
-      // 409 is returned by GitHub for empty repositories
+    if (res.status === 409) {
+      // GitHub 对空仓库返回 HTTP 409，仅此状态视为空文件列表
       return [];
+    }
+    if (res.status === 404) {
+      throw new Error(
+        `获取 GitHub 目录树失败 (HTTP 404)：分支「${branch}」不存在、仓库「${owner}/${name}」不可访问或令牌权限不足，已中止本次同步`
+      );
     }
     if (!res.ok) {
       throw new Error(`获取 GitHub 目录树失败 (HTTP ${res.status})`);
     }
 
     const data = (await res.json()) as {
+      truncated?: boolean;
       tree?: Array<{ path: string; type: string; sha: string; size?: number }>;
     };
+    if (data.truncated === true) {
+      throw new Error(
+        'GitHub 仓库目录树返回结果已被截断（超出递归列举上限），已中止本次同步以避免误删本地文档，请在配置中缩小同步子目录范围'
+      );
+    }
     const entries: RemoteFileEntry[] = [];
     const prefixWithSlash = rootPrefix ? `${rootPrefix}/` : '';
 
@@ -242,6 +254,9 @@ export class GitHubStorageProvider implements RemoteStorageProvider {
     if (res.status === 401 || res.status === 403) {
       throw new RemoteSyncAuthError('GitHub 读取鉴权失败');
     }
+    if (res.status === 404) {
+      throw new RemoteSyncNotFoundError(`GitHub 远端文件不存在 (${relPath}: HTTP 404)`);
+    }
     if (!res.ok) {
       throw new Error(`读取 GitHub 文件失败 (${relPath}: HTTP ${res.status})`);
     }
@@ -270,6 +285,12 @@ export class GitHubStorageProvider implements RemoteStorageProvider {
         )}/git/blobs/${encodeURIComponent(sha)}`,
         { headers: this.getHeaders() }
       );
+      if (blobRes.status === 401 || blobRes.status === 403) {
+        throw new RemoteSyncAuthError('GitHub 读取大文件鉴权失败');
+      }
+      if (blobRes.status === 404) {
+        throw new RemoteSyncNotFoundError(`GitHub 大文件 Blob 不存在 (${relPath}: HTTP 404)`);
+      }
       if (!blobRes.ok) {
         throw new Error(`读取 GitHub 大文件 Blob 失败 (${relPath}: HTTP ${blobRes.status})`);
       }
@@ -371,12 +392,11 @@ export class GitHubStorageProvider implements RemoteStorageProvider {
         const meta = await this.readFile(relPath);
         sha = meta.version;
       } catch (err) {
-        // 预期分支：远端文件若已不存在则无需删除；记录非 404 诊断信息便于排障
-        console.warn('[GitHubProvider] 删除前读取远端文件 SHA 失败，按已不存在跳过:', {
-          relPath,
-          error: err instanceof Error ? err.message : String(err),
-        });
-        return;
+        // 仅在明确确认远端文件不存在（HTTP 404）时跳过删除；其余鉴权、服务端或网络错误必须原样上抛
+        if (err instanceof RemoteSyncNotFoundError) {
+          return;
+        }
+        throw err;
       }
     }
 
@@ -397,8 +417,10 @@ export class GitHubStorageProvider implements RemoteStorageProvider {
     );
 
     if (res.status === 404) return;
-    if (res.status === 409) {
-      throw new RemoteSyncConflictError(`删除 ${relPath} 时检测到远端冲突`);
+    if (res.status === 409 || res.status === 422) {
+      throw new RemoteSyncConflictError(
+        `删除 ${relPath} 时检测到远端冲突 (HTTP ${res.status})`
+      );
     }
     if (res.status === 401 || res.status === 403) {
       throw new RemoteSyncAuthError('GitHub 删除鉴权失败');

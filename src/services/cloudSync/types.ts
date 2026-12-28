@@ -101,6 +101,15 @@ export class RemoteSyncAuthError extends Error {
   }
 }
 
+export class RemoteSyncNotFoundError extends Error {
+  readonly status = 404;
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'RemoteSyncNotFoundError';
+  }
+}
+
 /**
  * Unified Remote Storage Provider Contract.
  * WebDAV & GitHub implement this interface; S3 / Dropbox / OneDrive can plug in identically.

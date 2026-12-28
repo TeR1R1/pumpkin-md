@@ -34,6 +34,8 @@ import type {
   LocalFileDescriptor,
   LocalWorkspaceAdapter,
   LocalWriteResult,
+  ResolveSyncConflictResult,
+  resolveSyncConflictItem as ResolveSyncConflictItemFn,
   runIncrementalSync as RunIncrementalSyncFn,
 } from '../services/cloudSync/syncEngine';
 import {
@@ -349,6 +351,109 @@ export async function executeCloudSyncRun({
   };
 }
 
+export interface ExecuteConflictResolutionParams {
+  conflict: SyncConflictItem;
+  resolution: SyncConflictResolution;
+  remoteProvider: RemoteStorageProvider;
+  wsProvider: WorkspaceProvider;
+  activeWorkspaceIdRef: React.MutableRefObject<string>;
+  tabsRef: React.MutableRefObject<OpenFileTab[]>;
+  setTabs: React.Dispatch<React.SetStateAction<OpenFileTab[]>>;
+  fetchTree: (restoreSavedSession?: boolean) => Promise<void>;
+  setConflicts: React.Dispatch<React.SetStateAction<SyncConflictItem[]>>;
+  setConflictModalOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  setStatus: React.Dispatch<React.SetStateAction<SyncStatus>>;
+  setLastSyncedAt: React.Dispatch<React.SetStateAction<number | null>>;
+  setPendingCount: React.Dispatch<React.SetStateAction<number>>;
+  showToast: (msg: string) => void;
+  resolveSyncConflictItemFn?: typeof ResolveSyncConflictItemFn;
+}
+
+export async function executeConflictResolution({
+  conflict,
+  resolution,
+  remoteProvider,
+  wsProvider,
+  activeWorkspaceIdRef,
+  tabsRef,
+  setTabs,
+  fetchTree,
+  setConflicts,
+  setConflictModalOpen,
+  setStatus,
+  setLastSyncedAt,
+  setPendingCount,
+  showToast,
+  resolveSyncConflictItemFn,
+}: ExecuteConflictResolutionParams): Promise<ResolveSyncConflictResult | null> {
+  const wsId = wsProvider.descriptor.id;
+  const resolveFn = resolveSyncConflictItemFn ?? (await loadSyncEngine()).resolveSyncConflictItem;
+  const local = createWorkspaceLocalAdapter({
+    provider: wsProvider,
+    wsId,
+    allowOverwriteDirtyTabs: resolution === 'use-remote',
+    tabsRef,
+    activeWorkspaceIdRef,
+    setTabs,
+    showToast,
+  });
+
+  const result = await resolveFn({
+    conflict,
+    resolution,
+    provider: remoteProvider,
+    local,
+    rootPath: wsProvider.descriptor.rootPath,
+  });
+
+  if (activeWorkspaceIdRef.current !== wsId) {
+    return result;
+  }
+
+  await fetchTree(false);
+
+  if (!result.resolved && result.refreshedConflict) {
+    const refreshed = result.refreshedConflict;
+    setConflicts((prev) => prev.map((c) => (c.id === conflict.id ? refreshed : c)));
+    setConflictModalOpen(true);
+    setStatus('conflict');
+    showToast(
+      `⚠️ ${
+        result.message ||
+        `「${conflict.relPath}」远端版本已再次变化，已刷新最新远端内容，请重新确认`
+      }`
+    );
+    return result;
+  }
+
+  setConflicts((prev) => {
+    const next = prev.filter((c) => c.id !== conflict.id);
+    if (next.length === 0) {
+      setConflictModalOpen(false);
+      setStatus('synced');
+      setLastSyncedAt(Date.now());
+      void clearAllPendingOps(wsId).then(() => {
+        if (activeWorkspaceIdRef.current === wsId) {
+          setPendingCount(0);
+        }
+      });
+    }
+    return next;
+  });
+
+  if (resolution === 'keep-local') {
+    showToast(`已保留本地版本并推送 ${conflict.relPath}`);
+  } else if (resolution === 'use-remote') {
+    showToast(`已采用远端版本覆盖 ${conflict.relPath}`);
+  } else {
+    showToast(
+      `已将远端冲突版本另存为副本${result.copyPath ? `：${result.copyPath.split('/').pop()}` : ''}`
+    );
+  }
+
+  return result;
+}
+
 export interface UseCloudSyncParams {
   fetchTree: (restoreSavedSession?: boolean) => Promise<void>;
   setTabs: React.Dispatch<React.SetStateAction<OpenFileTab[]>>;
@@ -496,24 +601,6 @@ export function useCloudSync({
     setLastTestResult(null);
     showToast('已清除所有云端同步凭据');
   }, [showToast]);
-
-  const createLocalAdapter = useCallback(
-    (
-      provider: WorkspaceProvider,
-      wsId: string,
-      allowOverwriteDirtyTabs = false
-    ): LocalWorkspaceAdapter =>
-      createWorkspaceLocalAdapter({
-        provider,
-        wsId,
-        allowOverwriteDirtyTabs,
-        tabsRef,
-        activeWorkspaceIdRef,
-        setTabs,
-        showToast,
-      }),
-    [activeWorkspaceIdRef, setTabs, showToast, tabsRef]
-  );
 
   const testConnection = useCallback(async (): Promise<ConnectionTestResult> => {
     setIsTestingConnection(true);
@@ -666,52 +753,34 @@ export function useCloudSync({
       if (!target) return;
 
       const wsProvider = workspaceProviderRef.current;
-      const wsId = wsProvider.descriptor.id;
-      const [remoteProvider, { resolveSyncConflictItem }] = await Promise.all([
-        createRemoteStorageProviderAsync(configRef.current, secretsRef.current),
-        loadSyncEngine(),
-      ]);
-      const local = createLocalAdapter(wsProvider, wsId, resolution === 'use-remote');
-      const result = await resolveSyncConflictItem({
-        conflict: target,
-        resolution,
-        provider: remoteProvider,
-        local,
-        rootPath: wsProvider.descriptor.rootPath,
-      });
-
-      if (activeWorkspaceIdRef.current !== wsId) {
-        return;
-      }
-
-      await fetchTree(false);
-
-      setConflicts((prev) => {
-        const next = prev.filter((c) => c.id !== conflictId);
-        if (next.length === 0) {
-          setConflictModalOpen(false);
-          setStatus('synced');
-          setLastSyncedAt(Date.now());
-          void clearAllPendingOps(wsId).then(() => {
-            if (activeWorkspaceIdRef.current === wsId) {
-              setPendingCount(0);
-            }
-          });
-        }
-        return next;
-      });
-
-      if (resolution === 'keep-local') {
-        showToast(`已保留本地版本并推送 ${target.relPath}`);
-      } else if (resolution === 'use-remote') {
-        showToast(`已采用远端版本覆盖 ${target.relPath}`);
-      } else {
-        showToast(
-          `已将远端冲突版本另存为副本${result.copyPath ? `：${result.copyPath.split('/').pop()}` : ''}`
+      try {
+        const remoteProvider = await createRemoteStorageProviderAsync(
+          configRef.current,
+          secretsRef.current
         );
+        await executeConflictResolution({
+          conflict: target,
+          resolution,
+          remoteProvider,
+          wsProvider,
+          activeWorkspaceIdRef,
+          tabsRef,
+          setTabs,
+          fetchTree,
+          setConflicts,
+          setConflictModalOpen,
+          setStatus,
+          setLastSyncedAt,
+          setPendingCount,
+          showToast,
+        });
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : '解决冲突失败';
+        setLastError(msg);
+        showToast(`⚠️ 解决冲突失败：${msg}`);
       }
     },
-    [activeWorkspaceIdRef, conflicts, createLocalAdapter, fetchTree, showToast, workspaceProviderRef]
+    [activeWorkspaceIdRef, conflicts, fetchTree, setTabs, showToast, tabsRef, workspaceProviderRef]
   );
 
   const recordLocalChange = useCallback(

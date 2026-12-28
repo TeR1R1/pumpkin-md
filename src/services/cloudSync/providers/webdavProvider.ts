@@ -5,6 +5,7 @@ import {
   RemoteStorageProvider,
   RemoteSyncAuthError,
   RemoteSyncConflictError,
+  RemoteSyncNotFoundError,
   RemoteWriteOptions,
   RemoteWriteResult,
   WebDavConfig,
@@ -64,9 +65,32 @@ function encodePathSegments(segments: string[]): string {
   return segments.map((seg) => encodeURIComponent(seg)).join('/');
 }
 
+const WEBDAV_STAT_VERSION_PREFIX = 'stat:';
+const LEGACY_STAT_VERSION_REGEX = /^\d+:\d+$/;
+
 function cleanEtag(raw: string | undefined): string {
   if (!raw) return '';
   return raw.trim().replace(/^W\//i, '').replace(/^"|"$/g, '');
+}
+
+/** 计算文本的 UTF-8 字节长度，与 WebDAV getcontentlength 口径保持一致 */
+function getUtf8ByteLength(text: string): number {
+  return new TextEncoder().encode(text).byteLength;
+}
+
+/** 生成无 ETag 时的显式回退版本指纹，避免与含冒号的合法 ETag 混淆 */
+export function formatWebDavStatVersion(mtimeMs: number, byteLength: number): string {
+  return `${WEBDAV_STAT_VERSION_PREFIX}${mtimeMs}:${byteLength}`;
+}
+
+/** 判断版本标识是否为无 ETag 回退指纹（兼容历史纯数字冒号格式） */
+export function isWebDavFallbackVersion(version: string | undefined): boolean {
+  const cleaned = cleanEtag(version);
+  if (!cleaned) return true;
+  return (
+    cleaned.startsWith(WEBDAV_STAT_VERSION_PREFIX) ||
+    LEGACY_STAT_VERSION_REGEX.test(cleaned)
+  );
 }
 
 async function defaultWebDavProxyTransport(
@@ -490,7 +514,7 @@ export class WebDavStorageProvider implements RemoteStorageProvider {
             } else {
               files.push({
                 relPath,
-                version: entry.etag || `${entry.mtimeMs}:${entry.size}`,
+                version: entry.etag || formatWebDavStatVersion(entry.mtimeMs, entry.size),
                 size: entry.size,
                 mtimeMs: entry.mtimeMs,
               });
@@ -530,6 +554,9 @@ export class WebDavStorageProvider implements RemoteStorageProvider {
     if (res.status === 401 || res.status === 403) {
       throw new RemoteSyncAuthError('WebDAV 读取鉴权失败');
     }
+    if (res.status === 404) {
+      throw new RemoteSyncNotFoundError(`WebDAV 远端文件不存在 (${relPath}: HTTP 404)`);
+    }
     if (res.status < 200 || res.status >= 300) {
       throw new Error(`读取远端文件失败 (${relPath}: HTTP ${res.status})`);
     }
@@ -541,7 +568,7 @@ export class WebDavStorageProvider implements RemoteStorageProvider {
     return {
       relPath,
       content: res.body,
-      version: etag || `${mtimeMs}:${res.body.length}`,
+      version: etag || formatWebDavStatVersion(mtimeMs, getUtf8ByteLength(res.body)),
       mtimeMs,
     };
   }
@@ -560,7 +587,7 @@ export class WebDavStorageProvider implements RemoteStorageProvider {
     const headers = this.getAuthHeaders({
       'Content-Type': 'text/plain; charset=utf-8',
     });
-    if (options?.expectedVersion && !options.expectedVersion.includes(':')) {
+    if (options?.expectedVersion && !isWebDavFallbackVersion(options.expectedVersion)) {
       headers['If-Match'] = `"${cleanEtag(options.expectedVersion)}"`;
     }
 
@@ -584,9 +611,12 @@ export class WebDavStorageProvider implements RemoteStorageProvider {
     }
 
     let version = cleanEtag(res.headers.etag);
-    let mtimeMs = Date.now();
+    const putLastMod = res.headers['last-modified']
+      ? Date.parse(res.headers['last-modified'])
+      : NaN;
+    let mtimeMs = Number.isNaN(putLastMod) ? Date.now() : putLastMod;
     if (!version) {
-      // Some WebDAV servers omit ETag on PUT; issue lightweight PROPFIND Depth: 0
+      // 部分 WebDAV 服务端在 PUT 响应中省略 ETag，补充发起轻量 PROPFIND Depth: 0 获取版本元数据
       try {
         const statRes = await this.transport({
           url: fileUrl,
@@ -600,7 +630,8 @@ export class WebDavStorageProvider implements RemoteStorageProvider {
         if (statRes.status === 207) {
           const parsed = parseWebDavMultistatusXml(statRes.body);
           if (parsed[0]) {
-            version = parsed[0].etag || `${parsed[0].mtimeMs}:${parsed[0].size}`;
+            version =
+              parsed[0].etag || formatWebDavStatVersion(parsed[0].mtimeMs, parsed[0].size);
             if (parsed[0].mtimeMs) mtimeMs = parsed[0].mtimeMs;
           }
         }
@@ -613,7 +644,7 @@ export class WebDavStorageProvider implements RemoteStorageProvider {
     }
 
     return {
-      version: version || `${mtimeMs}:${content.length}`,
+      version: version || formatWebDavStatVersion(mtimeMs, getUtf8ByteLength(content)),
       mtimeMs,
     };
   }
@@ -642,14 +673,26 @@ export class WebDavStorageProvider implements RemoteStorageProvider {
     }
   }
 
-  async deleteFile(relPath: string): Promise<void> {
+  async deleteFile(
+    relPath: string,
+    options?: { expectedVersion?: string }
+  ): Promise<void> {
     const fileUrl = this.buildUrl(relPath, false);
+    const headers = this.getAuthHeaders();
+    if (options?.expectedVersion && !isWebDavFallbackVersion(options.expectedVersion)) {
+      headers['If-Match'] = `"${cleanEtag(options.expectedVersion)}"`;
+    }
     const res = await this.transport({
       url: fileUrl,
       method: 'DELETE',
-      headers: this.getAuthHeaders(),
+      headers,
     });
     if (res.status === 404) return;
+    if (res.status === 412 || res.status === 409) {
+      throw new RemoteSyncConflictError(
+        `删除远端文件 ${relPath} 时检测到远端已被其他设备修改 (HTTP ${res.status})`
+      );
+    }
     if (res.status === 401 || res.status === 403) {
       throw new RemoteSyncAuthError('WebDAV 删除鉴权失败');
     }
