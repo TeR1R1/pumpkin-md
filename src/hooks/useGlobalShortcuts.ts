@@ -142,6 +142,19 @@ export function dispatchGlobalKeyDown(
     return true;
   }
 
+  if (key === 't' && e.altKey && !e.shiftKey) {
+    e.preventDefault();
+    ctx.setControlCenterOpen(false);
+    ctx.setExplorerPopoverOpen(false);
+    if (ctx.commandPaletteOpen && ctx.commandPaletteMode === 'todos') {
+      ctx.setCommandPaletteOpen(false);
+    } else {
+      ctx.setCommandPaletteMode('todos');
+      ctx.setCommandPaletteOpen(true);
+    }
+    return true;
+  }
+
   if (key === 'g' && e.altKey && !e.shiftKey && ctx.setAstrolabeShowcaseOpen) {
     e.preventDefault();
     if (!ctx.expWikilinkAstrolabe && ctx.setExpWikilinkAstrolabe) {

@@ -27,6 +27,7 @@ import {
   BookmarkPlus,
   CalendarDays,
   Star,
+  ListTodo,
 } from 'lucide-react';
 import type { CommandPaletteSlice } from '../../hooks/useAppSlices';
 import { useFocusPrismSummary } from '../../stores/focusPrismStore';
@@ -140,6 +141,7 @@ export type BuildCommandItemsParams = Pick<
   | 'showToast'
 > & {
   closePalette: (restoreFocus?: boolean) => void;
+  openTodosMode?: () => void;
 };
 
 export function buildCommandItems({
@@ -200,11 +202,23 @@ export function buildCommandItems({
   toggleStarredFile,
   openDailyNote,
   showToast,
+  openTodosMode,
 }: BuildCommandItemsParams): CommandItem[] {
   const isCurrentDocStarred = Boolean(activeTabPath && starredFilePaths.includes(activeTabPath));
   const currentDocName = activeTabPath ? activeTabPath.split('/').pop() || activeTabPath : '';
 
   const items: CommandItem[] = [
+    {
+      id: 'open-workspace-todos',
+      title: '打开全库待办',
+      subtitle: '跨文档聚合所有 Markdown 任务清单，支持一键勾选与精准跳行',
+      keywords: '待办 任务 清单 复选框 todo tasks checklist checkbox',
+      shortcut: 'Ctrl+Alt+T',
+      icon: <ListTodo className="w-4 h-4" />,
+      run: () => {
+        openTodosMode?.();
+      },
+    },
     {
       id: 'open-daily-note',
       title: '打开今日笔记',

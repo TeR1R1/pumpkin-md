@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
-  Search, FileText, Terminal, TextSearch, X, CaseSensitive, Regex, CornerDownLeft, AlertCircle, Loader2,
+  Search, FileText, Terminal, TextSearch, ListTodo, X, CaseSensitive, Regex, CornerDownLeft, AlertCircle, Loader2,
 } from 'lucide-react';
 import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
@@ -10,19 +10,29 @@ import { useMotionConfig } from '../contexts/MotionConfigContext';
 import type { CommandPaletteMode } from '../types/editor';
 import type { CommandPaletteSlice } from '../hooks/useAppSlices';
 import { flattenFileTree } from '../utils/searchHelpers';
+import type { TodoFilterStatus } from '../utils/todoHelpers';
 import { buildCommandItems, filterCommands } from './commandPalette/commandRegistry';
 import {
   buildOpenTabMap, buildRecentRankMap, filterAndRankPaletteFiles,
 } from './commandPalette/searchMerge';
 import { usePaletteFullTextSearch } from './commandPalette/usePaletteFullTextSearch';
+import { usePaletteWorkspaceTodos } from './commandPalette/usePaletteWorkspaceTodos';
 import { FilesResultList } from './commandPalette/FilesResultList';
 import { CommandsResultList } from './commandPalette/CommandsResultList';
 import { SearchResultList } from './commandPalette/SearchResultList';
+import { TodosResultList } from './commandPalette/TodosResultList';
 
 const MODE_TABS: { id: CommandPaletteMode; label: string; prefix: string; icon: React.ReactNode }[] = [
   { id: 'files', label: '文件', prefix: '', icon: <FileText className="w-3.5 h-3.5" /> },
   { id: 'commands', label: '指令', prefix: '>', icon: <Terminal className="w-3.5 h-3.5" /> },
   { id: 'search', label: '全库搜索', prefix: '?', icon: <TextSearch className="w-3.5 h-3.5" /> },
+  { id: 'todos', label: '待办', prefix: '!', icon: <ListTodo className="w-3.5 h-3.5" /> },
+];
+
+const TODO_FILTER_TABS: { id: TodoFilterStatus; label: string }[] = [
+  { id: 'pending', label: '未完成' },
+  { id: 'all', label: '全部' },
+  { id: 'completed', label: '已完成' },
 ];
 
 export const CommandPalette = React.memo(function CommandPalette({
@@ -33,11 +43,16 @@ export const CommandPalette = React.memo(function CommandPalette({
   const {
     commandPaletteOpen, setCommandPaletteOpen, commandPaletteMode, setCommandPaletteMode,
     tree, tabs, activeTabPath, recentFilePaths, starredFilePaths,
+    activeWorkspace, dailyNoteFolder, dailyNoteDateFormat,
+    workspaceProviderRef, emitDocCorpusUpdate, subscribeDocCorpusUpdates, toggleWorkspaceTodoItem,
     darkMode, openFile, openFileAtLocation, uiSpring, uiPopoverTransition,
   } = slice;
 
+  const { uiScrimTransition, reducedMotion } = useMotionConfig();
+
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const [todoFilter, setTodoFilter] = useState<TodoFilterStatus>('pending');
 
   const inputRef = useRef<HTMLInputElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
@@ -64,6 +79,7 @@ export const CommandPalette = React.memo(function CommandPalette({
       previousFocusRef.current = document.activeElement as HTMLElement | null;
       setQuery('');
       setSelectedIndex(0);
+      setTodoFilter('pending');
       requestAnimationFrame(() => inputRef.current?.focus());
     } else if (!skipFocusRestoreRef.current && previousFocusRef.current) {
       const el = previousFocusRef.current;
@@ -76,7 +92,7 @@ export const CommandPalette = React.memo(function CommandPalette({
 
   useEffect(() => {
     setSelectedIndex(0);
-  }, [commandPaletteMode, query, searchCaseSensitive, searchUseRegex]);
+  }, [commandPaletteMode, query, searchCaseSensitive, searchUseRegex, todoFilter]);
 
   useEffect(() => {
     if (commandPaletteOpen) {
@@ -96,9 +112,14 @@ export const CommandPalette = React.memo(function CommandPalette({
     });
   }, [commandPaletteMode, query, allFiles, activeTabPath, openTabMap, recentRankMap, starredPathSet]);
 
+  const openTodosMode = useCallback(() => {
+    setQuery('');
+    setCommandPaletteMode('todos');
+  }, [setCommandPaletteMode]);
+
   const allCommands = useMemo(
-    () => buildCommandItems({ ...slice, closePalette }),
-    [slice, closePalette]
+    () => buildCommandItems({ ...slice, closePalette, openTodosMode }),
+    [slice, closePalette, openTodosMode]
   );
 
   const filteredCommands = useMemo(
@@ -106,11 +127,37 @@ export const CommandPalette = React.memo(function CommandPalette({
     [commandPaletteMode, query, allCommands]
   );
 
+  const {
+    todoLoading,
+    todoAggregation,
+    recentToggleOverrides,
+    inFlightIds,
+    handleToggleTodo,
+  } = usePaletteWorkspaceTodos({
+    commandPaletteOpen,
+    commandPaletteMode,
+    allFiles,
+    tabs,
+    starredPathSet,
+    activeWorkspace,
+    dailyNoteFolder,
+    dailyNoteDateFormat,
+    workspaceProviderRef,
+    emitDocCorpusUpdate,
+    subscribeDocCorpusUpdates,
+    toggleWorkspaceTodoItem,
+    query,
+    todoFilter,
+    reducedMotion,
+  });
+
   const activeItemCount =
     commandPaletteMode === 'files'
       ? filteredFiles.length
       : commandPaletteMode === 'commands'
       ? filteredCommands.length
+      : commandPaletteMode === 'todos'
+      ? todoAggregation.flatItems.length
       : flatSearchRows.length;
 
   const clampedSelectedIndex =
@@ -132,13 +179,31 @@ export const CommandPalette = React.memo(function CommandPalette({
       openFile(item.path, true);
     } else if (commandPaletteMode === 'commands') {
       filteredCommands[index]?.run();
+    } else if (commandPaletteMode === 'todos') {
+      const item = todoAggregation.flatItems[index];
+      if (!item) return;
+      closePalette(false);
+      openFileAtLocation(item.path, item.line, item.offset, item.length, { pulseHighlight: true });
     } else {
       const row = flatSearchRows[index];
       if (!row) return;
       closePalette(false);
       openFileAtLocation(row.group.path, row.match.line, row.match.offset, row.match.length);
     }
-  }, [commandPaletteMode, filteredFiles, filteredCommands, flatSearchRows, closePalette, openFile, openFileAtLocation]);
+  }, [commandPaletteMode, filteredFiles, filteredCommands, todoAggregation.flatItems, flatSearchRows, closePalette, openFile, openFileAtLocation]);
+
+  const handleSelectTodoTag = useCallback((tag: string) => {
+    setQuery((prev) => {
+      const trimmed = prev.trim();
+      if (!trimmed) return tag;
+      const tokens = trimmed.split(/\s+/);
+      if (tokens.some((t) => t.toLowerCase() === tag.toLowerCase())) {
+        return tokens.filter((t) => t.toLowerCase() !== tag.toLowerCase()).join(' ');
+      }
+      return `${trimmed} ${tag}`;
+    });
+    inputRef.current?.focus();
+  }, []);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const val = e.target.value;
@@ -150,6 +215,11 @@ export const CommandPalette = React.memo(function CommandPalette({
       }
       if (val.startsWith('?')) {
         setCommandPaletteMode('search');
+        setQuery(val.slice(1).trimStart());
+        return;
+      }
+      if (val.startsWith('!')) {
+        setCommandPaletteMode('todos');
         setQuery(val.slice(1).trimStart());
         return;
       }
@@ -171,6 +241,15 @@ export const CommandPalette = React.memo(function CommandPalette({
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       if (activeItemCount > 0) setSelectedIndex((prev) => (prev - 1 + activeItemCount) % activeItemCount);
+    } else if (
+      commandPaletteMode === 'todos' &&
+      ((e.key === ' ' && query === '') || (e.key === 'Enter' && (e.ctrlKey || e.metaKey)))
+    ) {
+      e.preventDefault();
+      const item = todoAggregation.flatItems[clampedSelectedIndex];
+      if (item) {
+        void handleToggleTodo(item);
+      }
     } else if (e.key === 'Enter') {
       e.preventDefault();
       if (activeItemCount > 0) executeActiveItem(clampedSelectedIndex);
@@ -179,9 +258,11 @@ export const CommandPalette = React.memo(function CommandPalette({
 
   const placeholderText =
     commandPaletteMode === 'files'
-      ? '输入文件名或路径快速跳转…（输入 > 切指令，? 切全库搜索）'
+      ? '输入文件名或路径快速跳转…（> 指令，? 搜索，! 待办）'
       : commandPaletteMode === 'commands'
-      ? '搜索编辑器指令与设置项…（例如：主题、大纲、分屏、设置）'
+      ? '搜索编辑器指令与设置项…（例如：主题、大纲、分屏、待办）'
+      : commandPaletteMode === 'todos'
+      ? '筛选全库待办或输入 #标签 过滤…（空格勾选，回车跳转）'
       : searchUseRegex
       ? '输入正则表达式进行全库全文检索…'
       : '输入关键词进行全库全文检索…';
@@ -197,7 +278,6 @@ export const CommandPalette = React.memo(function CommandPalette({
         : darkMode ? 'text-[#C4C7C5] hover:bg-white/10' : 'text-[#444746] hover:bg-black/[0.06]'
     }`;
 
-  const { uiScrimTransition, reducedMotion } = useMotionConfig();
   const [maxListHeight, setMaxListHeight] = useState<number>(() =>
     typeof window !== 'undefined' ? Math.max(180, Math.floor(window.innerHeight * 0.72) - 168) : 408
   );
@@ -274,6 +354,30 @@ export const CommandPalette = React.memo(function CommandPalette({
                   </div>
                 </SmoothPresence>
 
+                <SmoothPresence show={commandPaletteMode === 'todos'} as="div">
+                  <div
+                    data-testid="command-palette-todo-filters"
+                    className={`inline-flex items-center gap-0.5 p-0.5 rounded-full whitespace-nowrap ${pillGroupClass}`}
+                  >
+                    {TODO_FILTER_TABS.map((fTab) => {
+                      const active = todoFilter === fTab.id;
+                      return (
+                        <button
+                          key={fTab.id}
+                          type="button"
+                          onClick={() => {
+                            setTodoFilter(fTab.id);
+                            inputRef.current?.focus();
+                          }}
+                          className={searchToggleClass(active)}
+                        >
+                          <span>{fTab.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </SmoothPresence>
+
                 <button
                   type="button" onClick={() => closePalette(true)} title="关闭 (Esc)"
                   className={`h-7 w-7 shrink-0 rounded-full inline-flex items-center justify-center transition-colors cursor-pointer text-[var(--text-muted)] ${
@@ -298,11 +402,13 @@ export const CommandPalette = React.memo(function CommandPalette({
                 }`}
               >
                 <span className="w-4 h-4 shrink-0 inline-flex items-center justify-center">
-                  <SmoothSwap swapKey={`${commandPaletteMode}-${searchLoading ? 'loading' : 'idle'}`} className="inline-flex items-center justify-center w-4 h-4 shrink-0">
+                  <SmoothSwap swapKey={`${commandPaletteMode}-${(commandPaletteMode === 'search' && searchLoading) || (commandPaletteMode === 'todos' && todoLoading) ? 'loading' : 'idle'}`} className="inline-flex items-center justify-center w-4 h-4 shrink-0">
                     {commandPaletteMode === 'commands' ? (
                       <Terminal className={`w-4 h-4 shrink-0 ${accentTextClass}`} />
                     ) : commandPaletteMode === 'search' ? (
                       searchLoading ? <Loader2 className={`w-4 h-4 shrink-0 animate-spin ${accentTextClass}`} /> : <TextSearch className={`w-4 h-4 shrink-0 ${accentTextClass}`} />
+                    ) : commandPaletteMode === 'todos' ? (
+                      todoLoading ? <Loader2 className={`w-4 h-4 shrink-0 animate-spin ${accentTextClass}`} /> : <ListTodo className={`w-4 h-4 shrink-0 ${accentTextClass}`} />
                     ) : (
                       <Search className="w-4 h-4 shrink-0 text-[var(--text-muted)]" />
                     )}
@@ -354,6 +460,44 @@ export const CommandPalette = React.memo(function CommandPalette({
                   </SmoothPresence>
                 </div>
               </SmoothCollapse>
+
+              <SmoothCollapse open={commandPaletteMode === 'todos' && !todoLoading}>
+                <div className="mt-2 px-1 flex items-center justify-between gap-2 text-[11px] tabular-nums text-[var(--text-muted)]">
+                  <span className="shrink-0">
+                    未完成 <strong className={`font-editorial-mono tabular-nums ${darkMode ? 'text-[#E3E3E3]' : 'text-[#1F1F1F]'}`}>{todoAggregation.counts.pending}</strong>
+                    {' · '}已完成 <strong className={`font-editorial-mono tabular-nums ${darkMode ? 'text-[#E3E3E3]' : 'text-[#1F1F1F]'}`}>{todoAggregation.counts.completed}</strong>
+                    {' · '}共 <strong className={`font-editorial-mono tabular-nums ${darkMode ? 'text-[#E3E3E3]' : 'text-[#1F1F1F]'}`}>{todoAggregation.counts.docCount}</strong> 篇文档
+                  </span>
+                  {todoAggregation.availableTags.length > 0 && (
+                    <div className="flex items-center gap-1 min-w-0 overflow-hidden">
+                      {todoAggregation.availableTags.slice(0, 4).map((tag) => {
+                        const isTagActive = query
+                          .trim()
+                          .split(/\s+/)
+                          .some((t) => t.toLowerCase() === tag.toLowerCase());
+                        return (
+                          <button
+                            key={tag}
+                            type="button"
+                            onClick={() => handleSelectTodoTag(tag)}
+                            className={`px-1.5 py-0.5 rounded-full text-[11px] font-medium truncate max-w-[92px] transition-colors cursor-pointer ${
+                              isTagActive
+                                ? darkMode
+                                  ? 'bg-[#A8C7FA] text-[#062E6F]'
+                                  : 'bg-[#0B57D0] text-white'
+                                : darkMode
+                                ? 'bg-white/[0.06] text-[#C4C7C5] hover:bg-white/[0.12]'
+                                : 'bg-black/[0.05] text-[#444746] hover:bg-black/[0.09]'
+                            }`}
+                          >
+                            {tag}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </SmoothCollapse>
             </div>
 
             {/* Results List */}
@@ -390,6 +534,26 @@ export const CommandPalette = React.memo(function CommandPalette({
                     onSelectIndex={executeActiveItem} darkMode={darkMode} uiSpring={uiSpring}
                   />
                 )}
+                {commandPaletteMode === 'todos' && (
+                  <SmoothSwap swapKey={todoFilter} as="div" y={3} scale={0.996}>
+                    <TodosResultList
+                      query={query}
+                      todoFilter={todoFilter}
+                      todoLoading={todoLoading}
+                      aggregation={todoAggregation}
+                      recentToggleOverrides={recentToggleOverrides}
+                      inFlightIds={inFlightIds}
+                      selectedIndex={clampedSelectedIndex}
+                      onHoverIndex={setSelectedIndex}
+                      onSelectIndex={executeActiveItem}
+                      onToggleTodo={(item) => { void handleToggleTodo(item); }}
+                      onSelectTag={handleSelectTodoTag}
+                      darkMode={darkMode}
+                      uiSpring={uiSpring}
+                      reducedMotion={reducedMotion}
+                    />
+                  </SmoothSwap>
+                )}
               </SmoothSwap>
             </SmoothResizeContainer>
 
@@ -397,11 +561,14 @@ export const CommandPalette = React.memo(function CommandPalette({
             <div className="shrink-0 px-4 pt-1.5 pb-3 flex items-center justify-between text-[11px] select-none text-[var(--text-muted)]">
               <div className="flex items-center gap-3">
                 <span className="inline-flex items-center gap-1"><kbd className="font-editorial-mono">↑↓</kbd> 选择</span>
-                <span className="inline-flex items-center gap-1"><CornerDownLeft className="w-3 h-3" /> 确认</span>
+                <span className="inline-flex items-center gap-1"><CornerDownLeft className="w-3 h-3" /> {commandPaletteMode === 'todos' ? '跳转' : '确认'}</span>
+                {commandPaletteMode === 'todos' && (
+                  <span className="inline-flex items-center gap-1"><kbd className="font-editorial-mono">Space</kbd> 勾选</span>
+                )}
                 <span className="inline-flex items-center gap-1"><kbd className="font-editorial-mono">Esc</kbd> 关闭</span>
               </div>
               <div className="flex items-center gap-2 font-editorial-mono text-[11px]">
-                <span>&gt; 指令</span><span>·</span><span>? 全库搜索</span>
+                <span>&gt; 指令</span><span>·</span><span>? 全库搜索</span><span>·</span><span>! 待办</span>
               </div>
             </div>
           </motion.div>

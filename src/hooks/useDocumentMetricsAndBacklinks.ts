@@ -91,6 +91,15 @@ export function stabilizeHeadingSectionsReference(
 type ImmediateAnalysisListener = (docPath: string, content: string) => void;
 const immediateAnalysisListeners = new Set<ImmediateAnalysisListener>();
 
+const sharedWorkspaceCorpusSnapshots = new Map<string, ReadonlyMap<string, string>>();
+
+/**
+ * 读取指定工作区当前已水合的增量文档语料只读快照（由反链索引与全库待办共享，避免重复全库读取）。
+ */
+export function getWorkspaceCorpusSnapshot(workspaceId: string): ReadonlyMap<string, string> {
+  return sharedWorkspaceCorpusSnapshots.get(workspaceId) ?? new Map();
+}
+
 /**
  * 通知大纲与文档指标钩子立即同步指定文档的最新内容，绕过 120ms/320ms 防抖窗口，
  * 消除章节整节搬移后的大纲列表延迟回弹。
@@ -359,6 +368,10 @@ export function useDocumentMetricsAndBacklinks({
   const [workspaceCachedDocs, setWorkspaceCachedDocs] = useState<Map<string, string>>(
     () => new Map()
   );
+
+  useEffect(() => {
+    sharedWorkspaceCorpusSnapshots.set(activeWorkspace.id, workspaceCachedDocs);
+  }, [activeWorkspace.id, workspaceCachedDocs]);
 
   // 直接消费来自 SSE file-updated 或本地保存的单文档增量更新，避免全库重扫
   useEffect(() => {

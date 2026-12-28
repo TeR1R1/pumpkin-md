@@ -40,6 +40,7 @@ import {
   pruneStarredPathsToFileSet,
   toggleStarredPath,
 } from '../utils/starredPathsHelpers';
+import { toggleTaskLineInContent } from '../utils/todoHelpers';
 import { useCloudSync } from './useCloudSync';
 import { useGlobalShortcuts } from './useGlobalShortcuts';
 import {
@@ -775,7 +776,13 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
   }, [activeTabPath, setRecentFilePaths]);
 
   const openFileAtLocation = useCallback(
-    async (filePath: string, line: number, offset: number, length: number) => {
+    async (
+      filePath: string,
+      line: number,
+      offset: number,
+      length: number,
+      options?: { pulseHighlight?: boolean }
+    ) => {
       setReadableMdMode(false);
       setPendingLocationJump({
         path: filePath,
@@ -783,10 +790,124 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
         offset,
         length,
         nonce: Date.now() + Math.random(),
+        pulseHighlight: options?.pulseHighlight,
       });
       await openFile(filePath, true);
     },
     [openFile, setPendingLocationJump, setReadableMdMode]
+  );
+
+  const toggleWorkspaceTodoItem = useCallback(
+    async (
+      filePath: string,
+      lineIdx: number,
+      expectedRawLine: string
+    ): Promise<boolean> => {
+      const wsId = activeWorkspaceIdRef.current;
+      const openTab = tabsRef.current.find((t) => t.path === filePath);
+
+      if (openTab) {
+        const toggled = toggleTaskLineInContent(openTab.content, lineIdx, expectedRawLine);
+        if (!toggled.ok) {
+          showToast('该任务行已发生变化，请刷新后重试');
+          return false;
+        }
+        const nextContent = toggled.content;
+        setTabs((prev) =>
+          prev.map((t) => {
+            if (t.path !== filePath) return t;
+            const prevEntry = t.history[t.historyIndex];
+            const selStart = Math.min(nextContent.length, prevEntry?.selectionStart ?? 0);
+            const selEnd = Math.min(nextContent.length, prevEntry?.selectionEnd ?? selStart);
+            const nextHistoryState = appendTabHistorySnapshot(t.history, t.historyIndex, {
+              content: nextContent,
+              selectionStart: selStart,
+              selectionEnd: selEnd,
+            });
+            return {
+              ...t,
+              content: nextContent,
+              history: nextHistoryState.history,
+              historyIndex: nextHistoryState.historyIndex,
+            };
+          })
+        );
+        void saveFileToDisk(filePath, nextContent, false);
+        return true;
+      }
+
+      const provider = workspaceProviderRef.current;
+      try {
+        const fileData = await provider.readFile(filePath);
+        if (activeWorkspaceIdRef.current !== wsId) return false;
+        const freshRaw = typeof fileData.content === 'string' ? fileData.content : '';
+        const toggled = toggleTaskLineInContent(freshRaw, lineIdx, expectedRawLine);
+        if (!toggled.ok) {
+          const normalizedFresh = normalizeDocumentContent(freshRaw);
+          const freshMtime = fileData.mtimeMs ?? Date.now();
+          writeDocCache(
+            filePath,
+            normalizedFresh,
+            {
+              dirty: false,
+              updatedAt: freshMtime,
+              maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
+            },
+            wsId
+          );
+          emitDocCorpusUpdate({
+            workspaceId: wsId,
+            path: filePath,
+            content: normalizedFresh,
+            mtimeMs: freshMtime,
+          });
+          showToast('目标文档内容已变更，已自动刷新待办列表');
+          return false;
+        }
+
+        const writeRes = await provider.writeFile(filePath, toggled.content);
+        if (activeWorkspaceIdRef.current !== wsId) return false;
+        const savedMtimeMs = writeRes.mtimeMs ?? Date.now();
+        const normalizedSaved = normalizeDocumentContent(toggled.content);
+        writeDocCache(
+          filePath,
+          normalizedSaved,
+          {
+            dirty: false,
+            updatedAt: savedMtimeMs,
+            maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
+          },
+          wsId
+        );
+        emitDocCorpusUpdate({
+          workspaceId: wsId,
+          path: filePath,
+          content: normalizedSaved,
+          mtimeMs: savedMtimeMs,
+        });
+        void cloudSyncRecordRef.current?.(filePath, 'upsert');
+        return true;
+      } catch (err) {
+        console.warn('[useWorkspaceSync] 写回跨文档待办失败:', {
+          path: filePath,
+          workspaceId: wsId,
+          error: err,
+        });
+        if (activeWorkspaceIdRef.current === wsId) {
+          showToast(`更新待办失败：${filePath.split('/').pop() || filePath}`);
+        }
+        return false;
+      }
+    },
+    [
+      activeWorkspaceIdRef,
+      tabsRef,
+      setTabs,
+      saveFileToDisk,
+      workspaceProviderRef,
+      emitDocCorpusUpdate,
+      showToast,
+    ]
   );
 
   const fetchTree = useCallback(
@@ -1257,6 +1378,7 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     runWithDocLoadingTransition,
     openFile,
     openFileAtLocation,
+    toggleWorkspaceTodoItem,
     toggleStarredFile,
     openDailyNote,
     fetchTree,

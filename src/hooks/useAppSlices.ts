@@ -373,6 +373,15 @@ export function useAppSlices(domains: AppDomainBundle) {
       openFileAtLocation: (
         ...args: Parameters<WorkspaceSyncState['openFileAtLocation']>
       ) => latestRef.current.workspaceSync.openFileAtLocation(...args),
+      toggleWorkspaceTodoItem: (
+        ...args: Parameters<WorkspaceSyncState['toggleWorkspaceTodoItem']>
+      ) => latestRef.current.workspaceSync.toggleWorkspaceTodoItem(...args),
+      emitDocCorpusUpdate: (
+        ...args: Parameters<WorkspaceSyncState['emitDocCorpusUpdate']>
+      ) => latestRef.current.workspaceSync.emitDocCorpusUpdate(...args),
+      subscribeDocCorpusUpdates: (
+        ...args: Parameters<WorkspaceSyncState['subscribeDocCorpusUpdates']>
+      ) => latestRef.current.workspaceSync.subscribeDocCorpusUpdates(...args),
       fetchTree: (...args: Parameters<WorkspaceSyncState['fetchTree']>) =>
         latestRef.current.workspaceSync.fetchTree(...args),
       copyToClipboard: (
@@ -1198,6 +1207,13 @@ export function useAppSlices(domains: AppDomainBundle) {
       activeTabPath: editorState.activeTabPath,
       recentFilePaths: editorState.recentFilePaths,
       starredFilePaths: editorState.starredFilePaths,
+      activeWorkspace: editorState.activeWorkspace,
+      dailyNoteFolder: editorState.dailyNoteFolder,
+      dailyNoteDateFormat: editorState.dailyNoteDateFormat,
+      workspaceProviderRef: editorState.workspaceProviderRef,
+      emitDocCorpusUpdate: actions.emitDocCorpusUpdate,
+      subscribeDocCorpusUpdates: actions.subscribeDocCorpusUpdates,
+      toggleWorkspaceTodoItem: actions.toggleWorkspaceTodoItem,
       darkMode: editorState.darkMode,
       setDarkMode: editorState.setDarkMode,
       liveMarkdown: editorState.liveMarkdown,
@@ -1267,6 +1283,10 @@ export function useAppSlices(domains: AppDomainBundle) {
       editorState.activeTabPath,
       editorState.recentFilePaths,
       editorState.starredFilePaths,
+      editorState.activeWorkspace,
+      editorState.dailyNoteFolder,
+      editorState.dailyNoteDateFormat,
+      editorState.workspaceProviderRef,
       editorState.darkMode,
       editorState.setDarkMode,
       editorState.liveMarkdown,

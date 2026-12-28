@@ -21,6 +21,7 @@ const SHORTCUT_GROUPS: { title: string; items: [string, string][] }[] = [
       ['Ctrl / Cmd + P', '快速跳转到工作区文档'],
       ['Ctrl / Cmd + Shift + P', '呼出编辑器指令与设置直达'],
       ['Ctrl / Cmd + Shift + F', '全库全文检索与精准行定位'],
+      ['Ctrl / Cmd + Alt + T', '打开全库待办清单与双向勾选视图'],
       ['Ctrl / Cmd + Alt + D', '打开或创建今日笔记'],
       ['Ctrl / Cmd + ,', '开关快捷设置面板'],
       ['Ctrl / Cmd + B', '呼出工作区文件菜单（选中文本时加粗）'],
