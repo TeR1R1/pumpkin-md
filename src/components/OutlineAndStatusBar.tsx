@@ -363,6 +363,8 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
     expFocusPrism,
     focusPrismMinutes,
     setFocusPrismMinutes,
+    focusPrismChimeMuted,
+    setFocusPrismChimeMuted,
     focusPrismShowcaseOpen,
     setFocusPrismShowcaseOpen,
     setAstrolabeShowcaseOpen,
@@ -491,6 +493,10 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
   const handleCloseFocusPrismShowcase = React.useCallback(() => {
     setFocusPrismShowcaseOpen(false);
   }, [setFocusPrismShowcaseOpen]);
+
+  const handleToggleFocusPrismChimeMuted = React.useCallback(() => {
+    setFocusPrismChimeMuted((prev) => !prev);
+  }, [setFocusPrismChimeMuted]);
 
   const handleToggleStatsPopover = React.useCallback(() => {
     clearHoverTimer();
@@ -804,9 +810,10 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
           colorPreset={colorPreset}
         />
       )}
-      {isDocumentEditorView && hasCurrentDoc && expFocusPrism && (
+      {/* 脱离 isDocumentEditorView 挂载，避免进入全屏设置中心时卸载后台倒计时；弹窗仅在编辑器视图内展示 */}
+      {hasCurrentDoc && expFocusPrism && (
         <FocusPrismTimer
-          open={focusPrismShowcaseOpen}
+          open={focusPrismShowcaseOpen && isDocumentEditorView}
           onClose={handleCloseFocusPrismShowcase}
           onStatusChange={setFocusPrismLiveSummary}
           wordCount={wordCount}
@@ -816,6 +823,8 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
           colorPreset={colorPreset}
           soundEnabled={expKeySound}
           soundVolume={keySoundVolume}
+          chimeMuted={focusPrismChimeMuted}
+          onToggleChimeMuted={handleToggleFocusPrismChimeMuted}
           onCompleteToast={showToast}
         />
       )}

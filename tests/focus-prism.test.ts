@@ -1,5 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   FOCUS_PRISM_PRESETS,
   FOCUS_PRISM_CHIME_MUTED_STORAGE_KEY,
@@ -19,6 +21,14 @@ import {
   readFocusPrismChimeMuted,
   writeFocusPrismChimeMuted,
 } from '../src/utils/focusPrismHelpers';
+import { focusPrismStore } from '../src/stores/focusPrismStore';
+import {
+  CARD_PREF_MAPPING,
+  DEFAULT_EDITOR_PREFS,
+  countModifiedPrefs,
+  createDefaultEditorPrefs,
+  isCardModified,
+} from '../src/components/settings/defaultPrefs';
 import type { ColorPresetId } from '../src/types/editor';
 
 describe('focus prism timer helpers', () => {
@@ -309,5 +319,67 @@ describe('focus prism timer helpers', () => {
         delete (globalThis as { localStorage?: unknown }).localStorage;
       }
     }
+  });
+
+  it('将 focusPrismChimeMuted 纳入默认偏好与实验分卡重置映射并准确计入修改计数', () => {
+    assert.equal(DEFAULT_EDITOR_PREFS.experimental.focusPrismChimeMuted, false);
+    const inExperimentalCard = CARD_PREF_MAPPING['card:experimental-lab'].some(
+      (ref) => ref.group === 'experimental' && ref.key === 'focusPrismChimeMuted'
+    );
+    assert.equal(inExperimentalCard, true);
+
+    const prefs = createDefaultEditorPrefs();
+    assert.equal(countModifiedPrefs(prefs), 0);
+    assert.equal(isCardModified('card:experimental-lab', prefs), false);
+
+    prefs.experimental.focusPrismChimeMuted = true;
+    assert.equal(countModifiedPrefs(prefs), 1);
+    assert.equal(isCardModified('card:experimental-lab', prefs), true);
+
+    // 模拟实验分卡局部重置：全部恢复为默认，静音偏好同步归位 false
+    const defaults = createDefaultEditorPrefs();
+    for (const ref of CARD_PREF_MAPPING['card:experimental-lab']) {
+      (prefs[ref.group] as unknown as Record<string, unknown>)[ref.key] = (
+        defaults[ref.group] as unknown as Record<string, unknown>
+      )[ref.key];
+    }
+    assert.equal(prefs.experimental.focusPrismChimeMuted, false);
+    assert.equal(countModifiedPrefs(prefs), 0);
+    assert.equal(isCardModified('card:experimental-lab', prefs), false);
+  });
+
+  it('专注棱镜脱离 isDocumentEditorView 挂载、受控接收静音状态并在卸载时复位 focusPrismStore', () => {
+    const outlineSrc = fs.readFileSync(
+      path.resolve('src/components/OutlineAndStatusBar.tsx'),
+      'utf8'
+    );
+    const timerSrc = fs.readFileSync(
+      path.resolve('src/components/FocusPrismTimer.tsx'),
+      'utf8'
+    );
+
+    // 脱离 isDocumentEditorView 挂载，避免进入全屏设置中心时卸载后台倒计时
+    assert.match(outlineSrc, /\{hasCurrentDoc && expFocusPrism && \(\s*<FocusPrismTimer/);
+    assert.match(outlineSrc, /open=\{focusPrismShowcaseOpen && isDocumentEditorView\}/);
+    assert.match(outlineSrc, /chimeMuted=\{focusPrismChimeMuted\}/);
+    assert.match(outlineSrc, /onToggleChimeMuted=\{handleToggleFocusPrismChimeMuted\}/);
+
+    // 组件不再直写 localStorage，且在卸载清理中调用 focusPrismStore.reset()
+    assert.doesNotMatch(timerSrc, /writeFocusPrismChimeMuted/);
+    assert.doesNotMatch(timerSrc, /readFocusPrismChimeMuted/);
+    assert.match(timerSrc, /useEffect\(\(\)\s*=>\s*\{\s*return\s*\(\)\s*=>\s*\{\s*focusPrismStore\.reset\(\);/);
+
+    // 直接验证 focusPrismStore.reset() 将运行中状态恢复为 idle 初始态
+    focusPrismStore.setSummary({
+      status: 'running',
+      remainingSeconds: 612,
+      formattedTime: '10:12',
+    });
+    assert.equal(focusPrismStore.getSnapshot().status, 'running');
+    focusPrismStore.reset();
+    const afterReset = focusPrismStore.getSnapshot();
+    assert.equal(afterReset.status, 'idle');
+    assert.equal(afterReset.remainingSeconds, DEFAULT_FOCUS_PRISM_MINUTES * 60);
+    assert.equal(afterReset.formattedTime, formatCountdown(DEFAULT_FOCUS_PRISM_MINUTES * 60));
   });
 });

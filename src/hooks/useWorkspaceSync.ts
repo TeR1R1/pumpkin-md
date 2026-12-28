@@ -824,8 +824,20 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
         }
 
         if (restoreSavedSession && data.tree?.length > 0) {
-          const savedPaths = readWorkspaceJson<string[]>(wsId, 'open_tab_paths', []);
+          const parsedSavedPaths = readWorkspaceJson<unknown>(wsId, 'open_tab_paths', null);
+          const hasExplicitEmptyTabSession =
+            Array.isArray(parsedSavedPaths) && parsedSavedPaths.length === 0;
+          const savedPaths = Array.isArray(parsedSavedPaths)
+            ? parsedSavedPaths.filter((p): p is string => typeof p === 'string')
+            : [];
           const validSavedPaths = savedPaths.filter((p) => Boolean(mtimesMap[p]));
+
+          if (hasExplicitEmptyTabSession) {
+            setTabs([]);
+            setActiveTabPath('');
+            hydratedWorkspaceIdRef.current = wsId;
+            return;
+          }
 
           if (validSavedPaths.length > 0) {
             const savedActive = readWorkspaceString(wsId, 'active_tab_path', '');

@@ -1,10 +1,25 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { safeGetItem, safeGetJSON } from '../utils/safeStorage';
-import { syncPersistedPrefs, type PrefEntry } from './prefsPersistence';
 import {
+  applyStorageEventToPrefs,
+  syncPersistedPrefs,
+  type PrefEntry,
+} from './prefsPersistence';
+import { buildManagedPrefSyncHandlers } from './prefsStorageSync';
+import {
+  parseAnimPresetPref,
   parseBooleanPref,
+  parseBooleanRuleMapPref,
   parseBoundedNumericPref,
+  parseCaretStylePref,
+  parseCodeBlockStylePref,
+  parseColorPresetPref,
+  parseFontStylePref,
+  parseKeySoundProfilePref,
   parseMdCollapseStylePref,
+  parsePageTransitionStylePref,
+  parseQuoteBlockStylePref,
+  parseTableVisualStylePref,
 } from '../utils/prefValidation';
 import {
   CARD_PREF_MAPPING,
@@ -20,7 +35,12 @@ import type {
 } from '../types/editor';
 import { DEFAULT_CN_PUNCT_RULES, DEFAULT_AUTO_PAIR_RULES } from '../utils/textHelpers';
 import { normalizeWordGoalTarget } from '../utils/focusAndGoalHelpers';
-import { DEFAULT_FOCUS_PRISM_MINUTES, normalizeFocusPrismMinutes } from '../utils/focusPrismHelpers';
+import {
+  DEFAULT_FOCUS_PRISM_MINUTES,
+  FOCUS_PRISM_CHIME_MUTED_STORAGE_KEY,
+  normalizeFocusPrismMinutes,
+} from '../utils/focusPrismHelpers';
+import { focusPrismStore } from '../stores/focusPrismStore';
 import type {
   EditorSettingsPrefs,
   SettingsPrefGroup,
@@ -74,8 +94,8 @@ export function useEditorStateAndPrefs() {
   const [fontSize, setFontSize] = useState<number>(() => parseBoundedNumericPref('fontSize', safeGetItem('teriri_font_size')));
   const [lineHeight, setLineHeight] = useState<number>(() => parseBoundedNumericPref('lineHeight', safeGetItem('teriri_line_height')));
   const [codeBlockLineHeight, setCodeBlockLineHeight] = useState<number>(() => parseBoundedNumericPref('codeBlockLineHeight', safeGetItem('teriri_code_line_height')));
-  const [fontStyle, setFontStyle] = useState<FontStyleId>(() => (safeGetItem('teriri_font_style') as FontStyleId) || 'sans');
-  const [colorPreset, setColorPreset] = useState<ColorPresetId>(() => (safeGetItem('teriri_color_preset') as ColorPresetId) || 'aistudio');
+  const [fontStyle, setFontStyle] = useState<FontStyleId>(() => parseFontStylePref(safeGetItem('teriri_font_style')));
+  const [colorPreset, setColorPreset] = useState<ColorPresetId>(() => parseColorPresetPref(safeGetItem('teriri_color_preset')));
   const [showLineNumbers, setShowLineNumbers] = useState<boolean>(() => safeGetItem('teriri_show_lines') === 'true');
   const [zenWidth, setZenWidth] = useState<boolean>(() => parseBooleanPref(safeGetItem('teriri_zen_width'), true));
   const [showOutlineRail, setShowOutlineRail] = useState<boolean>(() => parseBooleanPref(safeGetItem('teriri_outline_rail'), true));
@@ -102,28 +122,27 @@ export function useEditorStateAndPrefs() {
   const [wordWrap, setWordWrap] = useState<boolean>(() => parseBooleanPref(safeGetItem('teriri_word_wrap'), true));
   const [tabSize, setTabSize] = useState<number>(() => parseBoundedNumericPref('tabSize', safeGetItem('teriri_tab_size')));
   const [autoPair, setAutoPair] = useState<boolean>(() => parseBooleanPref(safeGetItem('teriri_auto_pair'), true));
-  const [autoPairRules, setAutoPairRules] = useState<Record<string, boolean>>(() => {
-    const saved = safeGetJSON<Record<string, boolean> | null>('teriri_auto_pair_rules', null);
-    return saved && typeof saved === 'object' ? { ...DEFAULT_AUTO_PAIR_RULES, ...saved } : { ...DEFAULT_AUTO_PAIR_RULES };
-  });
+  const [autoPairRules, setAutoPairRules] = useState<Record<string, boolean>>(() =>
+    parseBooleanRuleMapPref(safeGetJSON<unknown>('teriri_auto_pair_rules', null), DEFAULT_AUTO_PAIR_RULES)
+  );
 
   // Animation Engine & Rich Block Settings
-  const [animPreset, setAnimPreset] = useState<AnimPresetId>(() => (safeGetItem('teriri_anim_preset') as AnimPresetId) || 'spring');
+  const [animPreset, setAnimPreset] = useState<AnimPresetId>(() => parseAnimPresetPref(safeGetItem('teriri_anim_preset')));
   const [animStiffness, setAnimStiffness] = useState<number>(() => parseBoundedNumericPref('animStiffness', safeGetItem('teriri_anim_stiffness')));
   const [animDamping, setAnimDamping] = useState<number>(() => parseBoundedNumericPref('animDamping', safeGetItem('teriri_anim_damping')));
   const [animDurationScale, setAnimDurationScale] = useState<number>(() => parseBoundedNumericPref('animDurationScale', safeGetItem('teriri_anim_duration_scale')));
-  const [pageTransitionStyle, setPageTransitionStyle] = useState<PageTransitionStyleId>(() => (safeGetItem('teriri_page_trans_style') as PageTransitionStyleId) || 'slide');
+  const [pageTransitionStyle, setPageTransitionStyle] = useState<PageTransitionStyleId>(() => parsePageTransitionStylePref(safeGetItem('teriri_page_trans_style')));
   const [mdCollapseStyle, setMdCollapseStyle] = useState<MdCollapseStyleId>(() => parseMdCollapseStylePref(safeGetItem('teriri_md_collapse_style')));
-  const [tableVisualStyle, setTableVisualStyle] = useState<TableVisualStyleId>(() => (safeGetItem('teriri_table_visual_style') as TableVisualStyleId) || 'minimal');
-  const [codeBlockStyle, setCodeBlockStyle] = useState<CodeBlockStyleId>(() => (safeGetItem('teriri_code_block_style') as CodeBlockStyleId) || 'card');
+  const [tableVisualStyle, setTableVisualStyle] = useState<TableVisualStyleId>(() => parseTableVisualStylePref(safeGetItem('teriri_table_visual_style')));
+  const [codeBlockStyle, setCodeBlockStyle] = useState<CodeBlockStyleId>(() => parseCodeBlockStylePref(safeGetItem('teriri_code_block_style')));
   const [codeBlockIndent, setCodeBlockIndent] = useState<number>(() => parseBoundedNumericPref('codeBlockIndent', safeGetItem('teriri_code_block_indent')));
-  const [quoteBlockStyle, setQuoteBlockStyle] = useState<QuoteBlockStyleId>(() => (safeGetItem('teriri_quote_block_style') as QuoteBlockStyleId) || 'accent-bar');
+  const [quoteBlockStyle, setQuoteBlockStyle] = useState<QuoteBlockStyleId>(() => parseQuoteBlockStylePref(safeGetItem('teriri_quote_block_style')));
 
   // Graduated Editor, Sound & Experimental Lab Options
   const [expTypewriterScroll, setExpTypewriterScroll] = useState<boolean>(() => safeGetItem('teriri_exp_typewriter') === 'true');
   const [expFocusDimming, setExpFocusDimming] = useState<boolean>(() => safeGetItem('teriri_exp_focus_dim') === 'true');
   const [expKeySound, setExpKeySound] = useState<boolean>(() => safeGetItem('teriri_exp_key_sound') === 'true');
-  const [keySoundProfile, setKeySoundProfile] = useState<KeySoundProfileId>(() => (safeGetItem('teriri_key_sound_profile') as KeySoundProfileId) || 'thock');
+  const [keySoundProfile, setKeySoundProfile] = useState<KeySoundProfileId>(() => parseKeySoundProfilePref(safeGetItem('teriri_key_sound_profile')));
   const [keySoundVolume, setKeySoundVolume] = useState<number>(() => parseBoundedNumericPref('keySoundVolume', safeGetItem('teriri_key_sound_volume')));
   const [expSelectionBar, setExpSelectionBar] = useState<boolean>(() => parseBooleanPref(safeGetItem('teriri_exp_selection_bar'), true));
   const [expSmartPaste, setExpSmartPaste] = useState<boolean>(() => safeGetItem('teriri_exp_smart_paste') === 'true');
@@ -138,6 +157,9 @@ export function useEditorStateAndPrefs() {
     const v = safeGetItem('teriri_focus_prism_minutes');
     return v !== null ? normalizeFocusPrismMinutes(v) : DEFAULT_FOCUS_PRISM_MINUTES;
   });
+  const [focusPrismChimeMuted, setFocusPrismChimeMuted] = useState<boolean>(() =>
+    parseBooleanPref(safeGetItem(FOCUS_PRISM_CHIME_MUTED_STORAGE_KEY), false)
+  );
   const [wordGoalShowcaseOpen, setWordGoalShowcaseOpen] = useState<boolean>(false);
   const [focusPrismShowcaseOpen, setFocusPrismShowcaseOpen] = useState<boolean>(false);
   const [expWikilinkAstrolabe, setExpWikilinkAstrolabe] = useState<boolean>(() => safeGetItem('teriri_exp_wikilink_astrolabe') === 'true');
@@ -145,7 +167,12 @@ export function useEditorStateAndPrefs() {
 
   // Auto-close on-demand optical showcases if user disables their experimental flags
   useEffect(() => { if (!expWordGoalVial) { setWordGoalShowcaseOpen(false); } }, [expWordGoalVial]);
-  useEffect(() => { if (!expFocusPrism) { setFocusPrismShowcaseOpen(false); } }, [expFocusPrism]);
+  useEffect(() => {
+    if (!expFocusPrism) {
+      setFocusPrismShowcaseOpen(false);
+      focusPrismStore.reset();
+    }
+  }, [expFocusPrism]);
   useEffect(() => { if (!expWikilinkAstrolabe) { setAstrolabeShowcaseOpen(false); } }, [expWikilinkAstrolabe]);
 
   const [expSentenceFocus, setExpSentenceFocus] = useState<boolean>(() => safeGetItem('teriri_exp_sentence_focus') === 'true');
@@ -176,12 +203,11 @@ export function useEditorStateAndPrefs() {
   const [expTableAlign, setExpTableAlign] = useState<boolean>(() => parseBooleanPref(safeGetItem('teriri_exp_table_align'), true));
   const [expTableToolbar, setExpTableToolbar] = useState<boolean>(() => parseBooleanPref(safeGetItem('teriri_exp_table_toolbar'), true));
   const [expCnToEnPunctuation, setExpCnToEnPunctuation] = useState<boolean>(() => safeGetItem('teriri_exp_cn_to_en_punct') === 'true');
-  const [cnPunctuationRules, setCnPunctuationRules] = useState<Record<string, boolean>>(() => {
-    const saved = safeGetJSON<Record<string, boolean> | null>('teriri_cn_punct_rules', null);
-    return saved && typeof saved === 'object' ? { ...DEFAULT_CN_PUNCT_RULES, ...saved } : { ...DEFAULT_CN_PUNCT_RULES };
-  });
+  const [cnPunctuationRules, setCnPunctuationRules] = useState<Record<string, boolean>>(() =>
+    parseBooleanRuleMapPref(safeGetJSON<unknown>('teriri_cn_punct_rules', null), DEFAULT_CN_PUNCT_RULES)
+  );
   const [expSmoothCaret, setExpSmoothCaret] = useState<boolean>(() => parseBooleanPref(safeGetItem('teriri_exp_smooth_caret'), true));
-  const [caretStyle, setCaretStyle] = useState<CaretStyleId>(() => (safeGetItem('teriri_caret_style') as CaretStyleId) || 'bar');
+  const [caretStyle, setCaretStyle] = useState<CaretStyleId>(() => parseCaretStylePref(safeGetItem('teriri_caret_style')));
   const [expCaretTrail, setExpCaretTrail] = useState<boolean>(() => parseBooleanPref(safeGetItem('teriri_exp_caret_trail'), true));
   const [expCaretBeacon, setExpCaretBeacon] = useState<boolean>(() => parseBooleanPref(safeGetItem('teriri_exp_caret_beacon'), true));
   const [recentFilePaths, setRecentFilePaths] = useState<string[]>(() => {
@@ -238,7 +264,7 @@ export function useEditorStateAndPrefs() {
   });
 
   const { darkMode, setDarkMode, themeMode, setThemeMode, handleThemeModeChange } = themeState;
-  const { pinnedQuickSettingIds } = quickSettingPinsAndDrafts;
+  const { pinnedQuickSettingIds, setPinnedQuickSettingIds } = quickSettingPinsAndDrafts;
   const { openTabPathsSig } = docDerivedMetrics;
 
   // Centralized diff-based persistence for all preferences & workspace state
@@ -304,6 +330,7 @@ export function useEditorStateAndPrefs() {
       ['teriri_word_goal_target', String(normalizeWordGoalTarget(wordGoalTarget))],
       ['teriri_exp_focus_prism', String(expFocusPrism)],
       ['teriri_focus_prism_minutes', String(normalizeFocusPrismMinutes(focusPrismMinutes))],
+      [FOCUS_PRISM_CHIME_MUTED_STORAGE_KEY, String(focusPrismChimeMuted)],
       ['teriri_exp_sentence_focus', String(expSentenceFocus)],
       ['teriri_sentence_focus_granularity', sentenceFocusGranularity],
       ['teriri_exp_wikilink_preview', String(expWikilinkPreview)],
@@ -334,12 +361,9 @@ export function useEditorStateAndPrefs() {
 
     if (hydratedWorkspaceIdRef.current === activeWorkspace.id) {
       entries.push([getWorkspaceSessionStorageKey(activeWorkspace.id, 'expanded_dirs'), JSON.stringify(expandedDirs)]);
-      if (activeTabPath) {
-        entries.push([getWorkspaceSessionStorageKey(activeWorkspace.id, 'active_tab_path'), activeTabPath]);
-      }
-      if (openTabPathsSig) {
-        entries.push([getWorkspaceSessionStorageKey(activeWorkspace.id, 'open_tab_paths'), openTabPathsSig]);
-      }
+      // 移除真值拦截：关闭全部标签页时显式写入 '' 与 '[]'，防止刷新后旧文档复活
+      entries.push([getWorkspaceSessionStorageKey(activeWorkspace.id, 'active_tab_path'), activeTabPath]);
+      entries.push([getWorkspaceSessionStorageKey(activeWorkspace.id, 'open_tab_paths'), openTabPathsSig || '[]']);
     }
 
     const wasInitialized = hasInitializedPrefsRef.current;
@@ -367,13 +391,62 @@ export function useEditorStateAndPrefs() {
     tableVisualStyle, codeBlockStyle, codeBlockIndent, quoteBlockStyle, expTypewriterScroll,
     expFocusDimming, expKeySound, keySoundProfile, keySoundVolume, expSelectionBar,
     expSmartPaste, expSplitView, expWordGoalVial, wordGoalTarget, expFocusPrism,
-    focusPrismMinutes, expSentenceFocus, sentenceFocusGranularity, expWikilinkPreview,
+    focusPrismMinutes, focusPrismChimeMuted, expSentenceFocus, sentenceFocusGranularity, expWikilinkPreview,
     expWikilinkAstrolabe, expPushAnim, pushAnimTyping, pushAnimDelete, pushAnimVertical,
     pushAnimIndent, pushAnimScale, pushAnimBounce, splitViewPath, expCleanCopy,
     expSlashCommand, expInlineMath, expWordHighlight, expUrlQuickOpen, expTableAlign, expTableToolbar,
     expCnToEnPunctuation, cnPunctuationRules, expSmoothCaret, caretStyle, expCaretTrail,
     expCaretBeacon, pinnedQuickSettingIds,
   ]);
+
+  // 跨标签页 storage 事件实时同步：复用统一校验器更新状态并同步回填 lastPersistedPrefsRef 防止回写循环
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handlers = buildManagedPrefSyncHandlers({
+      setFontSize, setLineHeight, setCodeBlockLineHeight, setFontStyle, setColorPreset,
+      setShowLineNumbers, setWordWrap, setTabSize, setZenWidth, setShowOutlineRail,
+      setTopBarShowCloudSync, setTopBarShowSplitToggle, setTopBarShowFocusToggle,
+      setStatusBarMode, setStatusBarShowSaveState, setStatusBarShowCursorPos,
+      setStatusBarShowWordCount, setStatusBarShowCharCount, setStatusBarShowReadingTime,
+      setStatusBarShowFontSize, setStatusBarShowReadingProgress, setHeadingCollapseHintMode,
+      setShowFootnotePreview, setShowRichPreviewDock, setFrontmatterDisplayMode,
+      setLiveMarkdown, setReadableMdMode, setExplorerPinned, setOutlinePinned,
+      setAutoPair, setAutoPairRules, setThemeMode, setSplitViewMode, setSplitViewWidthPct,
+      setAnimPreset, setAnimStiffness, setAnimDamping, setAnimDurationScale,
+      setPageTransitionStyle, setMdCollapseStyle, setTableVisualStyle, setCodeBlockStyle,
+      setCodeBlockIndent, setQuoteBlockStyle, setExpTypewriterScroll, setExpFocusDimming,
+      setExpKeySound, setKeySoundProfile, setKeySoundVolume, setExpSelectionBar,
+      setExpSmartPaste, setExpSplitView, setExpWordGoalVial, setWordGoalTarget,
+      setExpFocusPrism, setFocusPrismMinutes, setFocusPrismChimeMuted, setExpSentenceFocus,
+      setSentenceFocusGranularity, setExpWikilinkPreview, setExpWikilinkAstrolabe,
+      setExpPushAnim, setPushAnimTyping, setPushAnimDelete, setPushAnimVertical,
+      setPushAnimIndent, setPushAnimScale, setPushAnimBounce, setSplitViewPath,
+      setExpCleanCopy, setExpSlashCommand, setExpInlineMath, setExpWordHighlight,
+      setExpUrlQuickOpen, setExpTableAlign, setExpTableToolbar, setExpCnToEnPunctuation,
+      setCnPunctuationRules, setExpSmoothCaret, setCaretStyle, setExpCaretTrail,
+      setExpCaretBeacon, setPinnedQuickSettingIds,
+    });
+
+    const handleStorage = (event: StorageEvent) => {
+      let expectedStorageArea: Storage | undefined;
+      try {
+        expectedStorageArea = window.localStorage;
+      } catch {
+        expectedStorageArea = undefined;
+      }
+      applyStorageEventToPrefs({
+        event,
+        cache: lastPersistedPrefsRef.current,
+        handlers,
+        expectedStorageArea,
+      });
+    };
+
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      window.removeEventListener('storage', handleStorage);
+    };
+  }, [setThemeMode, setPinnedQuickSettingIds]);
 
   // Grouped settingsPrefs & updatePref / reset adapters
   const typographyPrefs = useMemo(
@@ -424,13 +497,13 @@ export function useEditorStateAndPrefs() {
     () => ({
       expPushAnim, pushAnimTyping, pushAnimDelete, pushAnimVertical, pushAnimIndent,
       pushAnimScale, pushAnimBounce, expSplitView, expWordGoalVial, wordGoalTarget,
-      expFocusPrism, focusPrismMinutes, expSentenceFocus, sentenceFocusGranularity,
+      expFocusPrism, focusPrismMinutes, focusPrismChimeMuted, expSentenceFocus, sentenceFocusGranularity,
       expWikilinkPreview, expWikilinkAstrolabe,
     }),
     [
       expPushAnim, pushAnimTyping, pushAnimDelete, pushAnimVertical, pushAnimIndent,
       pushAnimScale, pushAnimBounce, expSplitView, expWordGoalVial, wordGoalTarget,
-      expFocusPrism, focusPrismMinutes, expSentenceFocus, sentenceFocusGranularity,
+      expFocusPrism, focusPrismMinutes, focusPrismChimeMuted, expSentenceFocus, sentenceFocusGranularity,
       expWikilinkPreview, expWikilinkAstrolabe,
     ]
   );
@@ -488,6 +561,7 @@ export function useEditorStateAndPrefs() {
           pushAnimVertical: setPushAnimVertical, pushAnimIndent: setPushAnimIndent, pushAnimScale: setPushAnimScale,
           pushAnimBounce: setPushAnimBounce, expSplitView: setExpSplitView, expWordGoalVial: setExpWordGoalVial,
           wordGoalTarget: setWordGoalTarget, expFocusPrism: setExpFocusPrism, focusPrismMinutes: setFocusPrismMinutes,
+          focusPrismChimeMuted: setFocusPrismChimeMuted,
           expSentenceFocus: setExpSentenceFocus, sentenceFocusGranularity: setSentenceFocusGranularity,
           expWikilinkPreview: setExpWikilinkPreview, expWikilinkAstrolabe: setExpWikilinkAstrolabe,
         },
@@ -560,6 +634,7 @@ export function useEditorStateAndPrefs() {
     expSplitView, setExpSplitView, expWordGoalVial, setExpWordGoalVial,
     wordGoalTarget, setWordGoalTarget, wordGoalShowcaseOpen, setWordGoalShowcaseOpen,
     expFocusPrism, setExpFocusPrism, focusPrismMinutes, setFocusPrismMinutes,
+    focusPrismChimeMuted, setFocusPrismChimeMuted,
     focusPrismShowcaseOpen, setFocusPrismShowcaseOpen, expSentenceFocus, setExpSentenceFocus,
     sentenceFocusGranularity, setSentenceFocusGranularity, expWikilinkPreview, setExpWikilinkPreview,
     expWikilinkAstrolabe, setExpWikilinkAstrolabe, astrolabeShowcaseOpen, setAstrolabeShowcaseOpen,

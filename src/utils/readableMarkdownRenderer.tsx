@@ -78,6 +78,8 @@ export interface RichInlineContext {
 
 export interface RichMarkdownRenderOptions {
   docPath?: string;
+  codeBlockLineHeight?: number;
+  codeBlockIndent?: number;
   collapsedHeadingLines?: Set<number>;
   headingSections?: Map<number, HeadingSectionRange>;
   headingCollapseHintMode?: HeadingCollapseHintMode;
@@ -539,6 +541,8 @@ interface RichCodeBlockProps {
   palette: SemanticPalette;
   darkMode: boolean;
   codeBlockStyle: CodeBlockStyleId;
+  codeBlockLineHeight?: number;
+  codeBlockIndent?: number;
   onDoubleClickLine?: (lineNumber: number) => void;
 }
 
@@ -551,6 +555,8 @@ const MemoizedRichCodeBlock = React.memo(
     palette,
     darkMode,
     codeBlockStyle,
+    codeBlockLineHeight,
+    codeBlockIndent,
     onDoubleClickLine,
   }: RichCodeBlockProps) {
     const [copied, setCopied] = useState(false);
@@ -679,8 +685,17 @@ const MemoizedRichCodeBlock = React.memo(
           </div>
         </div>
         <pre
+          data-testid="rich-code-block-pre"
+          data-code-line-height={codeBlockLineHeight !== undefined ? String(codeBlockLineHeight) : undefined}
+          data-code-indent={codeBlockIndent !== undefined ? String(codeBlockIndent) : undefined}
           className="m-0 font-editorial-mono whitespace-pre overflow-x-auto"
-          style={{ color: palette.text }}
+          style={{
+            color: palette.text,
+            ...(codeBlockLineHeight !== undefined ? { lineHeight: codeBlockLineHeight } : {}),
+            ...(codeBlockIndent !== undefined && codeBlockIndent > 0
+              ? { paddingLeft: `${Math.round(codeBlockIndent * 0.9 * 100) / 100}em` }
+              : {}),
+          }}
         >
           {codeLines.map((cl, cIdx) => (
             <div key={`${blockKey}-cl-${cIdx}`} className="min-h-[1.4em]">
@@ -697,6 +712,8 @@ const MemoizedRichCodeBlock = React.memo(
     prev.palette === next.palette &&
     prev.darkMode === next.darkMode &&
     prev.codeBlockStyle === next.codeBlockStyle &&
+    prev.codeBlockLineHeight === next.codeBlockLineHeight &&
+    prev.codeBlockIndent === next.codeBlockIndent &&
     prev.onDoubleClickLine === next.onDoubleClickLine &&
     areStringArraysEqual(prev.codeLines, next.codeLines)
 );
@@ -1518,6 +1535,8 @@ export function renderRichLiveMarkdown(
             palette={palette}
             darkMode={darkMode}
             codeBlockStyle={codeBlockStyle}
+            codeBlockLineHeight={options?.codeBlockLineHeight}
+            codeBlockIndent={options?.codeBlockIndent}
             onDoubleClickLine={onDoubleClickLine}
           />
         );

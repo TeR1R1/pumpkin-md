@@ -1,4 +1,15 @@
-import type { MdCollapseStyleId } from '../types/editor';
+import type {
+  AnimPresetId,
+  CaretStyleId,
+  CodeBlockStyleId,
+  ColorPresetId,
+  FontStyleId,
+  KeySoundProfileId,
+  MdCollapseStyleId,
+  PageTransitionStyleId,
+  QuoteBlockStyleId,
+  TableVisualStyleId,
+} from '../types/editor';
 
 export interface NumericPrefBounds {
   readonly fallback: number;
@@ -71,6 +82,110 @@ export function parseMdCollapseStylePref(
   raw: string | null | undefined
 ): MdCollapseStyleId {
   return raw === 'fade' ? 'fade' : 'scale';
+}
+
+/**
+ * 9 项编辑器枚举偏好的只读白名单集合。
+ */
+export const PREF_ENUM_ALLOWLISTS = {
+  fontStyle: ['sans', 'serif', 'mono'] as readonly FontStyleId[],
+  colorPreset: ['aistudio', 'aurora', 'editorial', 'mono'] as readonly ColorPresetId[],
+  animPreset: ['spring', 'smooth', 'snappy', 'minimal'] as readonly AnimPresetId[],
+  pageTransitionStyle: ['slide', 'scale', 'blur', 'fade'] as readonly PageTransitionStyleId[],
+  tableVisualStyle: ['minimal', 'bordered', 'striped'] as readonly TableVisualStyleId[],
+  codeBlockStyle: ['card', 'minimal', 'terminal'] as readonly CodeBlockStyleId[],
+  quoteBlockStyle: ['accent-bar', 'card', 'editorial'] as readonly QuoteBlockStyleId[],
+  keySoundProfile: ['thock', 'cream', 'water', 'wood', 'scissor'] as readonly KeySoundProfileId[],
+  caretStyle: ['bar', 'block', 'underline'] as readonly CaretStyleId[],
+} as const;
+
+/**
+ * 通用只读枚举白名单校验器：命中白名单返回原值，否则安全回退至默认值。
+ */
+export function parseEnumPref<T extends string>(
+  raw: string | null | undefined,
+  allowed: readonly T[],
+  fallback: T
+): T {
+  if (typeof raw === 'string' && (allowed as readonly string[]).includes(raw)) {
+    return raw as T;
+  }
+  return fallback;
+}
+
+export function parseFontStylePref(raw: string | null | undefined): FontStyleId {
+  return parseEnumPref(raw, PREF_ENUM_ALLOWLISTS.fontStyle, 'sans');
+}
+
+export function parseColorPresetPref(raw: string | null | undefined): ColorPresetId {
+  return parseEnumPref(raw, PREF_ENUM_ALLOWLISTS.colorPreset, 'aistudio');
+}
+
+export function parseAnimPresetPref(raw: string | null | undefined): AnimPresetId {
+  return parseEnumPref(raw, PREF_ENUM_ALLOWLISTS.animPreset, 'spring');
+}
+
+export function parsePageTransitionStylePref(
+  raw: string | null | undefined
+): PageTransitionStyleId {
+  return parseEnumPref(raw, PREF_ENUM_ALLOWLISTS.pageTransitionStyle, 'slide');
+}
+
+export function parseTableVisualStylePref(
+  raw: string | null | undefined
+): TableVisualStyleId {
+  return parseEnumPref(raw, PREF_ENUM_ALLOWLISTS.tableVisualStyle, 'minimal');
+}
+
+export function parseCodeBlockStylePref(
+  raw: string | null | undefined
+): CodeBlockStyleId {
+  return parseEnumPref(raw, PREF_ENUM_ALLOWLISTS.codeBlockStyle, 'card');
+}
+
+export function parseQuoteBlockStylePref(
+  raw: string | null | undefined
+): QuoteBlockStyleId {
+  return parseEnumPref(raw, PREF_ENUM_ALLOWLISTS.quoteBlockStyle, 'accent-bar');
+}
+
+export function parseKeySoundProfilePref(
+  raw: string | null | undefined
+): KeySoundProfileId {
+  return parseEnumPref(raw, PREF_ENUM_ALLOWLISTS.keySoundProfile, 'thock');
+}
+
+export function parseCaretStylePref(raw: string | null | undefined): CaretStyleId {
+  return parseEnumPref(raw, PREF_ENUM_ALLOWLISTS.caretStyle, 'bar');
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    return false;
+  }
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+/**
+ * 校验布尔规则映射偏好（如 `autoPairRules` 与 `cnPunctuationRules`）：
+ * - 严格拒绝 `null`、数组及非普通对象，直接回退为默认规则副本；
+ * - 仅提取默认规则键集合内的严格布尔值，非布尔值回退默认并彻底丢弃未知键。
+ */
+export function parseBooleanRuleMapPref<T extends Record<string, boolean>>(
+  raw: unknown,
+  defaults: Readonly<T>
+): Record<string, boolean> {
+  const sanitized: Record<string, boolean> = { ...defaults };
+  if (!isPlainRecord(raw)) {
+    return sanitized;
+  }
+  for (const key of Object.keys(defaults)) {
+    if (Object.prototype.hasOwnProperty.call(raw, key) && typeof raw[key] === 'boolean') {
+      sanitized[key] = raw[key];
+    }
+  }
+  return sanitized;
 }
 
 /**

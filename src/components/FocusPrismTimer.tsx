@@ -6,9 +6,7 @@ import {
   computeSessionWordDelta,
   formatCountdown,
   normalizeFocusPrismMinutes,
-  readFocusPrismChimeMuted,
   reconcileFocusPrismDurationChange,
-  writeFocusPrismChimeMuted,
   type FocusPrismLiveSummary,
   type FocusPrismStatus,
 } from '../utils/focusPrismHelpers';
@@ -25,6 +23,8 @@ export interface FocusPrismTimerProps {
   colorPreset: ColorPresetId;
   soundEnabled?: boolean;
   soundVolume?: number;
+  chimeMuted: boolean;
+  onToggleChimeMuted: () => void;
   onCompleteToast?: (msg: string) => void;
 }
 
@@ -45,6 +45,8 @@ export const FocusPrismTimer = React.memo(function FocusPrismTimer({
   colorPreset,
   soundEnabled = false,
   soundVolume = 1.0,
+  chimeMuted,
+  onToggleChimeMuted,
   onCompleteToast,
 }: FocusPrismTimerProps) {
   const { reducedMotion } = useMotionConfig();
@@ -58,7 +60,6 @@ export const FocusPrismTimer = React.memo(function FocusPrismTimer({
   const [remainingSeconds, setRemainingSeconds] = useState<number>(defaultTotalSeconds);
   const [baselineWords, setBaselineWords] = useState<number>(wordCount);
   const [sweepKey, setSweepKey] = useState(0);
-  const [chimeMuted, setChimeMuted] = useState<boolean>(() => readFocusPrismChimeMuted());
   const [endTimestamp, setEndTimestamp] = useState<number | null>(null);
   const [pausedRemainingSeconds, setPausedRemainingSeconds] = useState<number | null>(null);
 
@@ -178,6 +179,13 @@ export const FocusPrismTimer = React.memo(function FocusPrismTimer({
     onStatusChange?.(summary);
   }, [status, remainingSeconds, formattedTime, onStatusChange]);
 
+  // 卸载时立即复位外部 focusPrismStore，防止关闭实验开关后状态栏与命令面板残留旧计时摘要
+  useEffect(() => {
+    return () => {
+      focusPrismStore.reset();
+    };
+  }, []);
+
   const handleStartOrPause = useCallback(() => {
     if (status === 'running') {
       if (endTimestampRef.current !== null) {
@@ -249,14 +257,6 @@ export const FocusPrismTimer = React.memo(function FocusPrismTimer({
     [onChangeMinutes]
   );
 
-  const handleToggleMute = useCallback(() => {
-    setChimeMuted((prev) => {
-      const next = !prev;
-      writeFocusPrismChimeMuted(next);
-      return next;
-    });
-  }, []);
-
   if (!open && !hasOpened) {
     return null;
   }
@@ -277,7 +277,7 @@ export const FocusPrismTimer = React.memo(function FocusPrismTimer({
         baselineWords={baselineWords}
         sweepKey={sweepKey}
         chimeMuted={chimeMuted}
-        onToggleMute={handleToggleMute}
+        onToggleMute={onToggleChimeMuted}
         soundEnabled={soundEnabled}
         darkMode={darkMode}
         colorPreset={colorPreset}

@@ -825,8 +825,10 @@ export default function App() {
             fontStyle={fontStyle}
             fontSize={fontSize}
             lineHeight={lineHeight}
+            codeBlockLineHeight={editorState.codeBlockLineHeight}
             tableVisualStyle={tableVisualStyle}
             codeBlockStyle={codeBlockStyle}
+            codeBlockIndent={editorState.codeBlockIndent}
             quoteBlockStyle={quoteBlockStyle}
             onPrintComplete={documentExport.clearPrintJob}
           />
