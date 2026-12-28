@@ -63,11 +63,7 @@ export const FloatingExplorerPopover = React.memo(function FloatingExplorerPopov
           exit={{ opacity: 0 }}
           transition={backdropTransition}
           className={`fixed inset-x-0 top-12 bottom-0 ${Z_CLASS.popoverBackdrop} ${
-            settingsMaximized
-              ? darkMode
-                ? 'bg-[#131314]/45'
-                : 'bg-black/15'
-              : ''
+            settingsMaximized ? getSurfaceClass('scrim', darkMode) : ''
           }`}
           onClick={() => setExplorerPopoverOpen(false)}
         />

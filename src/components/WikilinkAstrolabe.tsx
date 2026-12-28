@@ -26,9 +26,9 @@ const LazyWikilinkAstrolabeDialog = lazy(() =>
 );
 
 /**
- * 双链星盘外层壳组件属性比较器：
- * 闭合态（prev.open 与 next.open 均为 false）直接短路跳过重渲染，避免编辑停顿触发双链索引刷新时产生无效渲染；
- * 打开星盘或处于开启态时按标准浅比较响应最新索引数据与主题状态。
+ * 双链星盘 React.memo 自定义比较器：
+ * 闭合态（!prev.open && !next.open）直接短路跳过重渲染；
+ * 开启或开闭状态切换时按全字段浅比较立即放行，确保打开瞬间呈现最新双链索引。
  */
 export function areWikilinkAstrolabePropsEqual(
   prev: WikilinkAstrolabeProps,

@@ -20,6 +20,26 @@ import {
 } from '../utils/wikilinkHelpers';
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
 import type { WorkspaceSyncState } from './useWorkspaceSync';
+import { cursorMetricsStore } from '../stores/cursorMetricsStore';
+
+export const READING_PROGRESS_THROTTLE_MS = 160;
+
+/**
+ * 计算阅读进度条刷新延迟（毫秒）：
+ * - 文档路径或视图模式变化时返回 0（下一帧立即更新）；
+ * - 仅行数变化时按节流窗口（默认 160ms）合并，避免连续换行引发高频布局读取。
+ */
+export function planReadingProgressUpdateDelay(
+  contextChanged: boolean,
+  nowMs: number,
+  lastRunMs: number,
+  throttleMs = READING_PROGRESS_THROTTLE_MS
+): number {
+  if (contextChanged) return 0;
+  const elapsed = nowMs - lastRunMs;
+  if (elapsed >= throttleMs) return 0;
+  return Math.max(0, throttleMs - elapsed);
+}
 
 /**
  * 浅比较大纲标题数组的长度、行号、层级与文本内容。
@@ -38,27 +58,6 @@ export function stabilizeHeadingsReference(
     }
   }
   return prev;
-}
-
-/** 阅读进度条在行数变化或正文防抖收敛时的最小节流间隔（毫秒） */
-export const READING_PROGRESS_THROTTLE_MS = 180;
-
-/**
- * 计算阅读进度条下一次节流调度还需等待的毫秒数；返回 0 表示可立即调度 rAF。
- */
-export function computeReadingProgressThrottleDelayMs(
-  nowMs: number,
-  lastRunTs: number,
-  throttleMs = READING_PROGRESS_THROTTLE_MS
-): number {
-  if (lastRunTs <= 0 || throttleMs <= 0) {
-    return 0;
-  }
-  const elapsed = nowMs - lastRunTs;
-  if (elapsed < 0) {
-    return 0;
-  }
-  return elapsed >= throttleMs ? 0 : Math.ceil(throttleMs - elapsed);
 }
 
 export interface DocumentMetricsAndBacklinksDeps {
@@ -226,83 +225,60 @@ export function useDocumentMetricsAndBacklinks({
     };
   }, [currentDoc?.content, docLineIndex.lines, deferredHeavyMetrics]);
 
-  // 阅读进度条调度：文档切换或视图模式切换时立即调度 rAF；
-  // 仅行数变化或防抖正文收敛时在节流窗口内更新，彻底移除对 currentDoc?.content.length 的每字符布局读取依赖。
-  const prevReadingProgressContextRef = useRef<{
-    path: string;
-    readableMdMode: boolean;
-  } | null>(null);
-  const lastReadingProgressRunTsRef = useRef<number>(0);
-  const readingProgressTimerRef = useRef<number | null>(null);
-  const readingProgressRafRef = useRef<number>(0);
-  const currentLineCount = docLineIndex.lines.length;
-
+  // 文档总行数变化时同步写入外部光标微存储（同值短路）
+  const docLineCount = docLineIndex.lines.length;
   useEffect(() => {
-    const prevCtx = prevReadingProgressContextRef.current;
-    const isContextSwitch =
-      !prevCtx ||
-      prevCtx.path !== currentDocPath ||
-      prevCtx.readableMdMode !== readableMdMode;
-    prevReadingProgressContextRef.current = {
-      path: currentDocPath,
-      readableMdMode,
-    };
+    cursorMetricsStore.setLineCount(docLineCount);
+  }, [docLineCount]);
 
-    const scheduleProgressRaf = () => {
-      if (readingProgressRafRef.current) {
-        cancelAnimationFrame(readingProgressRafRef.current);
-      }
-      readingProgressRafRef.current = requestAnimationFrame(() => {
-        readingProgressRafRef.current = 0;
-        lastReadingProgressRunTsRef.current = performance.now();
+  // 文档切换、视图模式切换时立即刷新阅读进度条；行数变化时在节流窗口内调度，避免每字符输入触发 DOM 布局读取
+  const prevReadingProgressContextRef = useRef<string>('');
+  const lastReadingProgressSyncTsRef = useRef<number>(0);
+  useEffect(() => {
+    const contextSig = `${currentDoc?.path ?? ''}:${readableMdMode ? 1 : 0}`;
+    const contextChanged = prevReadingProgressContextRef.current !== contextSig;
+    prevReadingProgressContextRef.current = contextSig;
+
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const delayMs = planReadingProgressUpdateDelay(
+      contextChanged,
+      nowMs,
+      lastReadingProgressSyncTsRef.current
+    );
+
+    let rafId = 0;
+    let timerId = 0;
+
+    const scheduleFrame = () => {
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
+        lastReadingProgressSyncTsRef.current =
+          typeof performance !== 'undefined' ? performance.now() : Date.now();
         const el = readableMdMode ? readableScrollRef.current : editorScrollRef.current;
         updateReadingProgress(el);
       });
     };
 
-    if (isContextSwitch) {
-      if (readingProgressTimerRef.current !== null) {
-        window.clearTimeout(readingProgressTimerRef.current);
-        readingProgressTimerRef.current = null;
-      }
-      scheduleProgressRaf();
+    if (delayMs === 0) {
+      scheduleFrame();
     } else {
-      const delayMs = computeReadingProgressThrottleDelayMs(
-        performance.now(),
-        lastReadingProgressRunTsRef.current
-      );
-      if (delayMs <= 0) {
-        if (readingProgressTimerRef.current !== null) {
-          window.clearTimeout(readingProgressTimerRef.current);
-          readingProgressTimerRef.current = null;
-        }
-        scheduleProgressRaf();
-      } else if (readingProgressTimerRef.current === null) {
-        readingProgressTimerRef.current = window.setTimeout(() => {
-          readingProgressTimerRef.current = null;
-          scheduleProgressRaf();
-        }, delayMs);
-      }
+      timerId = window.setTimeout(() => {
+        timerId = 0;
+        scheduleFrame();
+      }, delayMs);
     }
 
     return () => {
-      if (readingProgressTimerRef.current !== null) {
-        window.clearTimeout(readingProgressTimerRef.current);
-        readingProgressTimerRef.current = null;
-      }
-      if (readingProgressRafRef.current) {
-        cancelAnimationFrame(readingProgressRafRef.current);
-        readingProgressRafRef.current = 0;
-      }
+      if (timerId) window.clearTimeout(timerId);
+      if (rafId) cancelAnimationFrame(rafId);
     };
   }, [
-    currentDocPath,
+    currentDoc?.path,
+    docLineCount,
     readableMdMode,
-    currentLineCount,
-    effectiveAnalysisContent,
+    updateReadingProgress,
     readableScrollRef,
     editorScrollRef,
-    updateReadingProgress,
   ]);
 
   // 轻量级增量反链索引（合并已打开标签页、缓存文档与低优先级后台懒读文档）

@@ -1,15 +1,8 @@
 import { useSyncExternalStore } from 'react';
 
-/**
- * 状态栏与统计浮层专用的高频光标坐标及总行数微存储快照。
- * 通过 useSyncExternalStore 下沉至最小叶子订阅节点，避免每次移动光标或击键触发 StatusBarMetadata 整树重渲染。
- */
 export interface CursorMetricsSnapshot {
-  /** 当前光标所在行号（从 1 开始） */
   cursorLine: number;
-  /** 当前光标所在列号（从 1 开始） */
   cursorCol: number;
-  /** 当前文档总行数（至少为 1） */
   lineCount: number;
 }
 
@@ -23,14 +16,6 @@ const INITIAL_SNAPSHOT: CursorMetricsSnapshot = Object.freeze({
 
 let currentSnapshot: CursorMetricsSnapshot = INITIAL_SNAPSHOT;
 const listeners = new Set<Listener>();
-
-function normalizePositiveInt(value: number, fallback: number): number {
-  if (!Number.isFinite(value)) {
-    return fallback;
-  }
-  const normalized = Math.floor(value);
-  return normalized >= 1 ? normalized : 1;
-}
 
 function emitChange(): void {
   listeners.forEach((listener) => {
@@ -53,76 +38,56 @@ export function getCursorMetricsServerSnapshot(): CursorMetricsSnapshot {
   return INITIAL_SNAPSHOT;
 }
 
+export function getCursorLineCountSnapshot(): number {
+  return currentSnapshot.lineCount;
+}
+
+export function getCursorLineCountServerSnapshot(): number {
+  return INITIAL_SNAPSHOT.lineCount;
+}
+
 /**
- * 原子更新光标行列坐标，避免行号与列号同时变化时触发两次重复订阅通知。
+ * 增量更新光标所在行与列，同值时直接短路，不分配新快照且不触发订阅通知。
  */
 export function setCursorPositionInStore(cursorLine: number, cursorCol: number): void {
-  const nextLine = normalizePositiveInt(cursorLine, currentSnapshot.cursorLine);
-  const nextCol = normalizePositiveInt(cursorCol, currentSnapshot.cursorCol);
   if (
-    currentSnapshot.cursorLine === nextLine &&
-    currentSnapshot.cursorCol === nextCol
+    currentSnapshot.cursorLine === cursorLine &&
+    currentSnapshot.cursorCol === cursorCol
   ) {
     return;
   }
   currentSnapshot = {
-    cursorLine: nextLine,
-    cursorCol: nextCol,
+    cursorLine,
+    cursorCol,
     lineCount: currentSnapshot.lineCount,
   };
   emitChange();
 }
 
-export function setCursorLineInStore(cursorLine: number): void {
-  const nextLine = normalizePositiveInt(cursorLine, currentSnapshot.cursorLine);
-  if (currentSnapshot.cursorLine === nextLine) {
-    return;
-  }
-  currentSnapshot = {
-    ...currentSnapshot,
-    cursorLine: nextLine,
-  };
-  emitChange();
-}
-
-export function setCursorColInStore(cursorCol: number): void {
-  const nextCol = normalizePositiveInt(cursorCol, currentSnapshot.cursorCol);
-  if (currentSnapshot.cursorCol === nextCol) {
-    return;
-  }
-  currentSnapshot = {
-    ...currentSnapshot,
-    cursorCol: nextCol,
-  };
-  emitChange();
-}
-
+/**
+ * 增量更新文档总行数，同值时直接短路。
+ */
 export function setLineCountInStore(lineCount: number): void {
-  const nextLineCount = normalizePositiveInt(lineCount, currentSnapshot.lineCount);
-  if (currentSnapshot.lineCount === nextLineCount) {
+  if (currentSnapshot.lineCount === lineCount) {
     return;
   }
   currentSnapshot = {
-    ...currentSnapshot,
-    lineCount: nextLineCount,
+    cursorLine: currentSnapshot.cursorLine,
+    cursorCol: currentSnapshot.cursorCol,
+    lineCount,
   };
   emitChange();
 }
 
-export function setCursorMetricsInStore(next: Partial<CursorMetricsSnapshot>): void {
-  const nextLine =
-    next.cursorLine !== undefined
-      ? normalizePositiveInt(next.cursorLine, currentSnapshot.cursorLine)
-      : currentSnapshot.cursorLine;
-  const nextCol =
-    next.cursorCol !== undefined
-      ? normalizePositiveInt(next.cursorCol, currentSnapshot.cursorCol)
-      : currentSnapshot.cursorCol;
-  const nextLineCount =
-    next.lineCount !== undefined
-      ? normalizePositiveInt(next.lineCount, currentSnapshot.lineCount)
-      : currentSnapshot.lineCount;
-
+/**
+ * 批量增量更新光标行列与总行数，仅在实际字段变化时合并发出一次通知。
+ */
+export function setCursorMetricsInStore(
+  patch: Partial<CursorMetricsSnapshot>
+): void {
+  const nextLine = patch.cursorLine ?? currentSnapshot.cursorLine;
+  const nextCol = patch.cursorCol ?? currentSnapshot.cursorCol;
+  const nextLineCount = patch.lineCount ?? currentSnapshot.lineCount;
   if (
     currentSnapshot.cursorLine === nextLine &&
     currentSnapshot.cursorCol === nextCol &&
@@ -130,7 +95,6 @@ export function setCursorMetricsInStore(next: Partial<CursorMetricsSnapshot>): v
   ) {
     return;
   }
-
   currentSnapshot = {
     cursorLine: nextLine,
     cursorCol: nextCol,
@@ -140,17 +104,16 @@ export function setCursorMetricsInStore(next: Partial<CursorMetricsSnapshot>): v
 }
 
 export function resetCursorMetricsStore(): void {
-  if (
-    currentSnapshot.cursorLine === INITIAL_SNAPSHOT.cursorLine &&
-    currentSnapshot.cursorCol === INITIAL_SNAPSHOT.cursorCol &&
-    currentSnapshot.lineCount === INITIAL_SNAPSHOT.lineCount
-  ) {
+  if (currentSnapshot === INITIAL_SNAPSHOT) {
     return;
   }
   currentSnapshot = INITIAL_SNAPSHOT;
   emitChange();
 }
 
+/**
+ * 订阅完整光标指标快照（行、列、总行数），仅由最小状态栏叶子组件在挂载时消费。
+ */
 export function useCursorMetricsSnapshot(): CursorMetricsSnapshot {
   return useSyncExternalStore(
     subscribeCursorMetricsStore,
@@ -159,13 +122,22 @@ export function useCursorMetricsSnapshot(): CursorMetricsSnapshot {
   );
 }
 
+/**
+ * 仅订阅文档总行数（原始 number 值），避免光标在行内或同文档移动时触发冗余重渲染。
+ */
+export function useCursorLineCount(): number {
+  return useSyncExternalStore(
+    subscribeCursorMetricsStore,
+    getCursorLineCountSnapshot,
+    getCursorLineCountServerSnapshot
+  );
+}
+
 export const cursorMetricsStore = {
   subscribe: subscribeCursorMetricsStore,
   getSnapshot: getCursorMetricsSnapshot,
   getServerSnapshot: getCursorMetricsServerSnapshot,
   setCursorPosition: setCursorPositionInStore,
-  setCursorLine: setCursorLineInStore,
-  setCursorCol: setCursorColInStore,
   setLineCount: setLineCountInStore,
   setMetrics: setCursorMetricsInStore,
   reset: resetCursorMetricsStore,

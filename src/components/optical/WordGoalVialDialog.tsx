@@ -3,7 +3,12 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Check, FlaskConical, Sparkles, X } from 'lucide-react';
 import type { WordGoalVialProps } from '../WordGoalVial';
 import { INSTANT_TRANSITION, useMotionConfig } from '../../contexts/MotionConfigContext';
-import { getSurfaceClass, UI_TOKEN_CLASSES } from '../../theme';
+import {
+  FLOATING_RADIUS_CLASSES,
+  UI_RADIUS_CLASSES,
+  getSurfaceClass,
+  UI_TOKEN_CLASSES,
+} from '../../theme';
 import { Z_CLASS } from '../../constants/zIndex';
 import { SmoothSwap, VIAL_FLUID_SPRING_PHYSICS } from '../MotionPrimitives';
 import {
@@ -25,6 +30,7 @@ import {
   type WordGoalVialWaveFrame,
 } from './WordGoalVialSvg';
 import { useSmoothNumber } from './useSmoothNumber';
+import '../../styles/optical-instruments.css';
 
 export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
   open,
@@ -400,7 +406,7 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
           exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.96 }}
           transition={reducedMotion ? uiPopoverTransition : instrumentSpring}
           style={{ transformOrigin: 'bottom right' }}
-          className={`fixed bottom-12 right-6 w-[348px] rounded-2xl p-4 select-none ${Z_CLASS.topBarPopover} ${getSurfaceClass('popover', darkMode)}`}
+          className={`fixed bottom-12 right-6 w-[348px] ${FLOATING_RADIUS_CLASSES.popover} p-4 select-none ${Z_CLASS.topBarPopover} ${getSurfaceClass('popover', darkMode)}`}
         >
           {/* Header */}
           <div className="flex items-center justify-between gap-2 mb-3">
@@ -408,9 +414,7 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
               <span
                 className="inline-flex items-center justify-center w-6 h-6 rounded-full shrink-0"
                 style={{
-                  backgroundColor: darkMode
-                    ? 'rgba(168, 199, 250, 0.14)'
-                    : 'rgba(11, 87, 208, 0.10)',
+                  backgroundColor: tokens.badgeBg,
                   color: metrics.reached ? tokens.reachedText : tokens.liquidEnd,
                 }}
               >
@@ -454,11 +458,7 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
               onMouseMove={handleStageMouseMove}
               onMouseLeave={handleStageMouseLeave}
               title={reducedMotion ? '写作目标液位管' : '悬停或划过试管可轻晃管内液面'}
-              className={`relative flex items-center justify-center rounded-2xl py-1 cursor-pointer transition-colors ${
-                darkMode
-                  ? 'bg-[#131314]/85 border border-white/[0.06] hover:border-white/[0.11]'
-                  : 'bg-[#F8FAFD] border border-black/[0.06] hover:border-black/[0.11]'
-              }`}
+              className={`relative flex items-center justify-center ${UI_RADIUS_CLASSES.card} py-1 cursor-pointer ${UI_TOKEN_CLASSES.opticalStage}`}
             >
               <WordGoalVialSvg
                 fillPercent={metrics.fillPercent}
@@ -494,7 +494,7 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
                 </div>
 
                 {/* Live Word Count & Remaining Telemetry */}
-                <div className="rounded-xl px-2.5 py-2 bg-[var(--surface-input-subtle)] border border-[var(--border-subtle)] mb-3">
+                <div className={`${UI_RADIUS_CLASSES.card} px-2.5 py-2 bg-[var(--surface-input-subtle)] border border-[var(--border-subtle)] mb-3`}>
                   <div className="flex items-center justify-between text-xs font-editorial-mono tabular-nums text-[var(--text-primary)]">
                     <span className="text-[11px] text-[var(--text-muted)] font-sans">当前字数</span>
                     <span className="font-semibold">{animatedWordCount} 词</span>

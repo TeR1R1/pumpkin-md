@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useRef } from 'react';
 import type { OpenFileTab } from '../types/editor';
+import type { WikilinkAstrolabeDocEntry } from '../components/WikilinkAstrolabe';
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
 import type { WorkspaceSyncState } from './useWorkspaceSync';
 import type { FileTreeOperationsState } from './useFileTreeOperations';
@@ -10,7 +11,7 @@ import type { HubAndDocumentAnalysisState } from './useHubAndDocumentAnalysis';
 import type { DocumentExportState } from './useDocumentExport';
 import type { SettingsSharedProps } from '../components/SettingsPopover';
 
-const EMPTY_ASTROLABE_DOCS: HubAndDocumentAnalysisState['indexedWikilinkDocs'] = [];
+const EMPTY_ASTROLABE_DOCS: readonly WikilinkAstrolabeDocEntry[] = Object.freeze([]);
 
 export interface TopBarTabMeta {
   path: string;
@@ -889,7 +890,7 @@ export function useAppSlices(domains: AppDomainBundle) {
     ]
   );
 
-  // 7. StatusBarMetadata slice（光标行列与总行数已迁入 cursorMetricsStore 叶子订阅，避免高频击键触发整树重渲染）
+  // 7. StatusBarMetadata slice
   const statusBarSlice = useMemo(
     () => ({
       isDocumentEditorView,
@@ -1165,10 +1166,11 @@ export function useAppSlices(domains: AppDomainBundle) {
     ]
   );
 
-  // 12. Optical Wikilink Astrolabe slice（闭合态隔离双链索引变更并稳定回调引用，打开时立即读取最新索引）
+  // 12. Optical Wikilink Astrolabe slice (lazy-loaded on demand)
   const astrolabeOpen =
     editorState.expWikilinkAstrolabe && editorState.astrolabeShowcaseOpen;
-  const effectiveAstrolabeDocs = astrolabeOpen
+  // 闭合态屏蔽双链索引引用变化，避免编辑停顿触发的防抖反链刷新导致无意义的切片重建；打开时立即透传最新索引
+  const astrolabeIndexedDocs = astrolabeOpen
     ? hubAnalysis.indexedWikilinkDocs
     : EMPTY_ASTROLABE_DOCS;
 
@@ -1208,7 +1210,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       open: astrolabeOpen,
       onClose: handleAstrolabeClose,
       currentDocPath: editorState.currentDoc?.path ?? null,
-      indexedWikilinkDocs: effectiveAstrolabeDocs,
+      indexedWikilinkDocs: astrolabeIndexedDocs,
       darkMode: editorState.darkMode,
       colorPreset: editorState.colorPreset,
       onOpenDoc: handleAstrolabeOpenDoc,
@@ -1219,7 +1221,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       astrolabeOpen,
       handleAstrolabeClose,
       editorState.currentDoc?.path,
-      effectiveAstrolabeDocs,
+      astrolabeIndexedDocs,
       editorState.darkMode,
       editorState.colorPreset,
       handleAstrolabeOpenDoc,

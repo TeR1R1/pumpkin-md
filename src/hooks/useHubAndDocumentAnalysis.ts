@@ -16,24 +16,24 @@ import { useLiveSemanticHighlight } from './useLiveSemanticHighlight';
 
 export { stabilizeHeadingsReference };
 
-export interface GeometrySyncActionInput {
-  layoutConfigChanged: boolean;
+export interface TableTrackingDecisionInput {
   prevTableSig: string;
-  activeTableSig: string;
-  hasSelection: boolean;
+  nextTableSig: string;
+  layoutConfigChanged: boolean;
   overlayContextChanged: boolean;
+  hasSelection: boolean;
   needsInitialCaretMeasure: boolean;
-  needsTableAnchorMeasure: boolean;
+  hasActiveTable: boolean;
+  hasTableAnchor: boolean;
 }
 
-export type GeometrySyncAction = 'bounded-tracking' | 'single-measure' | 'none';
+export type GeometryMeasureMode = 'bounded' | 'single' | 'none';
 
 /**
- * 生成当前激活 Markdown 表格的身份签名（文档路径 + 表头起始行索引）。
- * 光标不在表格内时返回空字符串。
+ * 基于当前文档路径与活动表格起始行索引生成表格身份签名，用于判定“进入/切换表格”边界。
  */
-export function getActiveTableIdentitySignature(
-  docPath: string | undefined,
+export function resolveActiveTableIdentitySig(
+  docPath: string | null | undefined,
   activeTableInfo: { startLineIdx: number } | null
 ): string {
   if (!activeTableInfo) return '';
@@ -41,27 +41,31 @@ export function getActiveTableIdentitySignature(
 }
 
 /**
- * 按布局变化与表格身份边界决定本次几何同步策略：
- * - 仅在排版布局配置变化或「进入新表格 / 切换不同表格」时启动多帧有界 rAF 追踪；
- * - 光标停留在同一表格内连续输入或移动时不再重启多帧追踪，仅在存在选区、上下文变化、
- *   初始光标缺失或表格悬浮锚点缺失等必要场景下调度单帧测量。
+ * 判定光标/选区/表格覆层同步时的几何测量调度模式：
+ * - 仅在排版配置变更或“进入新表格 / 切换不同表格”时启动有界多帧 rAF 追踪（bounded）；
+ * - 光标停留在同一表格内连续输入或移动时，仅在选区存在、覆层上下文变化、初始光标缺失或表格锚点缺失时触发单帧重测（single）；
+ * - 其余常规同表内击键与方向键移动直接跳过多余调度（none）。
  */
-export function resolveGeometrySyncAction(
-  input: GeometrySyncActionInput
-): GeometrySyncAction {
+export function resolveGeometryMeasureMode(
+  input: TableTrackingDecisionInput
+): GeometryMeasureMode {
   const enteredOrSwitchedTable =
-    input.activeTableSig !== '' && input.activeTableSig !== input.prevTableSig;
+    input.hasActiveTable && input.prevTableSig !== input.nextTableSig;
+
   if (input.layoutConfigChanged || enteredOrSwitchedTable) {
-    return 'bounded-tracking';
+    return 'bounded';
   }
+
+  const needsTableAnchorMeasure = input.hasActiveTable && !input.hasTableAnchor;
   if (
     input.hasSelection ||
     input.overlayContextChanged ||
     input.needsInitialCaretMeasure ||
-    input.needsTableAnchorMeasure
+    needsTableAnchorMeasure
   ) {
-    return 'single-measure';
+    return 'single';
   }
+
   return 'none';
 }
 
@@ -122,7 +126,7 @@ export function useHubAndDocumentAnalysis({
 
   const hasContextMenu = Boolean(contextMenu);
 
-  // 记录排版布局签名、视图焦点签名与上一次激活表格身份签名，仅在边界事件时触发有界追踪或单次 rAF 测量
+  // 记录排版布局签名、视图焦点签名与当前激活表格身份签名，仅在必要边界时触发有界追踪或单次 rAF 测量
   const prevGeometryLayoutSigRef = useRef<string>('');
   const prevOverlayContextSigRef = useRef<string>('');
   const prevActiveTableSigRef = useRef<string>('');
@@ -623,12 +627,12 @@ export function useHubAndDocumentAnalysis({
     const overlayContextChanged = prevOverlayContextSigRef.current !== overlayContextSig;
     prevOverlayContextSigRef.current = overlayContextSig;
 
-    const activeTableSig = getActiveTableIdentitySignature(
+    const prevTableSig = prevActiveTableSigRef.current;
+    const nextTableSig = resolveActiveTableIdentitySig(
       currentDoc?.path,
       activeTableInfo
     );
-    const prevTableSig = prevActiveTableSigRef.current;
-    prevActiveTableSigRef.current = activeTableSig;
+    prevActiveTableSigRef.current = nextTableSig;
 
     const hasSelection = selectionRange.start !== selectionRange.end;
 
@@ -646,27 +650,24 @@ export function useHubAndDocumentAnalysis({
       editorFocused &&
       !hasSelection &&
       caretVisualStore.getSnapshot().visualCaretRect === null;
-    const needsTableAnchorMeasure =
-      editorFocused &&
-      Boolean(activeTableInfo) &&
-      tableToolbarAnchorRef.current === null;
 
-    const syncAction = resolveGeometrySyncAction({
-      layoutConfigChanged,
+    const measureMode = resolveGeometryMeasureMode({
       prevTableSig,
-      activeTableSig,
-      hasSelection,
+      nextTableSig,
+      layoutConfigChanged,
       overlayContextChanged,
+      hasSelection,
       needsInitialCaretMeasure,
-      needsTableAnchorMeasure,
+      hasActiveTable: Boolean(activeTableInfo),
+      hasTableAnchor: Boolean(tableToolbarAnchorRef.current),
     });
 
-    if (syncAction === 'bounded-tracking') {
+    if (measureMode === 'bounded') {
       startBoundedTrackingRef.current();
       return;
     }
 
-    if (syncAction === 'single-measure') {
+    if (measureMode === 'single') {
       scheduleSingleMeasureRef.current();
     }
   }, [

@@ -157,3 +157,67 @@ test('on-demand loaders for ZIP, table helpers, slash commands, and sound engine
   const textHelpers = await import('../src/utils/textHelpers');
   assert.equal(typeof textHelpers.isCursorInCodeContext, 'function');
 });
+
+test('non-initial optical instrument and print CSS rules are split out of initial src/index.css', () => {
+  const indexCss = readSource('src/index.css');
+  assert.doesNotMatch(indexCss, /@keyframes\s+(?:vial|prism|astrolabe)/);
+  assert.doesNotMatch(indexCss, /\.(?:vial-|prism-|astrolabe-)/);
+  assert.doesNotMatch(indexCss, /\.print-document-root/);
+  assert.doesNotMatch(indexCss, /@media\s+print/);
+  // 核心编辑器脚注定位脉冲仍保留在首屏样式中
+  assert.match(indexCss, /\.md-footnote-target-pulse/);
+
+  const opticalCss = readSource('src/styles/optical-instruments.css');
+  assert.match(opticalCss, /@keyframes\s+vialMeniscusPulse/);
+  assert.match(opticalCss, /@keyframes\s+prismRunningPulse/);
+  assert.match(opticalCss, /@keyframes\s+astrolabeCenterBreathe/);
+  assert.match(opticalCss, /@media\s*\(prefers-reduced-motion:\s*reduce\)/);
+
+  const opticalDialogs = [
+    'src/components/optical/WordGoalVialDialog.tsx',
+    'src/components/optical/FocusPrismDialog.tsx',
+    'src/components/optical/WikilinkAstrolabeDialog.tsx',
+  ];
+  for (const dialogPath of opticalDialogs) {
+    const dialogSrc = readSource(dialogPath);
+    assert.match(
+      dialogSrc,
+      /import\s+['"]\.\.\/\.\.\/styles\/optical-instruments\.css['"];/,
+      `${dialogPath} 必须按需引入 optical-instruments.css`
+    );
+  }
+
+  const printViewSrc = readSource('src/components/PrintDocumentView.tsx');
+  assert.match(printViewSrc, /import\(?['"]\.\.\/styles\/print\.css['"]\)?/);
+});
+
+test('Vite build plugin strips legacy KaTeX .woff/.ttf font fallbacks while retaining all 20 .woff2 fonts', async () => {
+  const { isKatexMinCssId, stripKatexLegacyFontFallbacks } = await import('../vite.config');
+
+  // 兼容 POSIX 与 Windows 路径分隔符及查询参数
+  assert.equal(isKatexMinCssId('/app/node_modules/katex/dist/katex.min.css'), true);
+  assert.equal(isKatexMinCssId('C:\\project\\node_modules\\katex\\dist\\katex.min.css?direct'), true);
+  assert.equal(isKatexMinCssId('/app/src/index.css'), false);
+
+  const katexCss = readSource('node_modules/katex/dist/katex.min.css');
+  const stripped = stripKatexLegacyFontFallbacks(katexCss);
+  const fontFaceBlocks = stripped.match(/@font-face\{[^}]+\}/g) ?? [];
+  assert.equal(fontFaceBlocks.length, 20, '应完整保留全部 20 套 KaTeX 字体声明');
+  assert.equal(
+    fontFaceBlocks.every((block) => /\.woff2\)/.test(block)),
+    true,
+    '每套 KaTeX 字体声明必须保留 .woff2 字体源'
+  );
+  assert.doesNotMatch(stripped, /\.woff\)/);
+  assert.doesNotMatch(stripped, /\.ttf\)/);
+
+  // 若本地已执行生产构建，则进一步校验 dist/assets/ 不再产出旧版 KaTeX .woff / .ttf 字体文件
+  const distAssetsDir = path.join(ROOT, 'dist', 'assets');
+  if (fs.existsSync(distAssetsDir)) {
+    const assetFiles = fs.readdirSync(distAssetsDir);
+    const woff2Fonts = assetFiles.filter((f) => /^KaTeX_.*\.woff2$/.test(f));
+    const legacyFonts = assetFiles.filter((f) => /^KaTeX_.*\.(?:woff|ttf)$/.test(f));
+    assert.ok(woff2Fonts.length >= 19, '构建产物中应保留现代 KaTeX .woff2 字体文件');
+    assert.deepEqual(legacyFonts, [], '构建产物 dist/assets/ 不应包含冗余的 KaTeX_*.woff 或 KaTeX_*.ttf');
+  }
+});

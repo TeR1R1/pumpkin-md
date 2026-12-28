@@ -18,7 +18,10 @@ import { FLOATING_RADIUS_CLASSES, getSurfaceClass, SURFACE_VAR_CLASSES } from '.
 import { Z_CLASS } from '../constants/zIndex';
 import { WordGoalVial } from './WordGoalVial';
 import { focusPrismStore, useFocusPrismSummary } from '../stores/focusPrismStore';
-import { useCursorMetricsSnapshot } from '../stores/cursorMetricsStore';
+import {
+  useCursorLineCount,
+  useCursorMetricsSnapshot,
+} from '../stores/cursorMetricsStore';
 
 const FocusPrismTimer = React.lazy(() =>
   import('./FocusPrismTimer').then((m) => ({ default: m.FocusPrismTimer }))
@@ -642,7 +645,8 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
                           {cjkChars} / {enWords}
                         </span>
                       </div>
-                      <StatusBarPopoverCursorMetrics fontSize={fontSize} />
+                      <StatusBarPopoverCursorPosLeaf />
+                      <StatusBarPopoverLineCountLeaf fontSize={fontSize} />
                     </div>
 
                     <div className="mt-3.5 pt-1 flex items-center justify-between gap-2">
@@ -904,10 +908,10 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
 });
 
 /**
- * 状态栏光标坐标叶子组件：仅在开启光标坐标显示并挂载时订阅 cursorMetricsStore，
+ * 状态栏光标坐标叶子组件：仅在开启 statusBarShowCursorPos 且处于可见挂载时订阅外部微存储，
  * 避免方向键移动与连续打字触发 StatusBarMetadata 整树重渲染。
  */
-const StatusBarCursorPosLeaf = React.memo(function StatusBarCursorPosLeaf() {
+export const StatusBarCursorPosLeaf = React.memo(function StatusBarCursorPosLeaf() {
   const { cursorLine, cursorCol } = useCursorMetricsSnapshot();
   return (
     <span className="inline-block tabular-nums">
@@ -917,31 +921,38 @@ const StatusBarCursorPosLeaf = React.memo(function StatusBarCursorPosLeaf() {
 });
 
 /**
- * 统计浮层内的光标位置与总行数叶子组件：仅在统计浮层展开可见时挂载订阅 cursorMetricsStore。
+ * 统计浮层内的光标位置叶子组件：仅在浮层展开挂载期间订阅外部微存储。
  */
-const StatusBarPopoverCursorMetrics = React.memo(function StatusBarPopoverCursorMetrics({
-  fontSize,
-}: {
-  fontSize: number;
-}) {
-  const { cursorLine, cursorCol, lineCount } = useCursorMetricsSnapshot();
-  return (
-    <>
+export const StatusBarPopoverCursorPosLeaf = React.memo(
+  function StatusBarPopoverCursorPosLeaf() {
+    const { cursorLine, cursorCol } = useCursorMetricsSnapshot();
+    return (
       <div className="flex flex-col gap-0.5">
         <span className="text-[11px] text-[var(--text-muted)]">光标位置</span>
         <span className="font-editorial-mono tabular-nums text-[var(--text-secondary)]">
           行 {cursorLine} · 列 {cursorCol}
         </span>
       </div>
+    );
+  }
+);
+
+/**
+ * 统计浮层内的总行数/字号叶子组件：仅订阅原始总行数数值，行内移动光标时不重渲染。
+ */
+export const StatusBarPopoverLineCountLeaf = React.memo(
+  function StatusBarPopoverLineCountLeaf({ fontSize }: { fontSize: number }) {
+    const lineCount = useCursorLineCount();
+    return (
       <div className="flex flex-col gap-0.5">
         <span className="text-[11px] text-[var(--text-muted)]">总行数 / 字号</span>
         <span className="font-editorial-mono tabular-nums text-[var(--text-secondary)]">
           {lineCount} 行 · {fontSize}px
         </span>
       </div>
-    </>
-  );
-});
+    );
+  }
+);
 
 export const FloatingToast = React.memo(function FloatingToast({
   slice,

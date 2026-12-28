@@ -20,6 +20,7 @@ import {
   INLINE_SURFACE_CLASSES as THEME_INLINE_SURFACE_CLASSES,
   UI_RADIUS_CLASSES,
 } from '../src/theme';
+import { VIAL_THEME_TOKENS } from '../src/utils/focusAndGoalHelpers';
 
 const ELEVATED_TIERS: SurfaceTier[] = ['panel', 'popover', 'pill'];
 
@@ -333,5 +334,64 @@ describe('同源画布融合浮动表面令牌（canvas-blended editorial surfac
     assert.match(fmCardOuter, /\bw-full\b/);
     assert.doesNotMatch(fmCardOuter, /\binline-flex\b/);
     assert.doesNotMatch(fmCardOuter, /\brounded-full\b/);
+  });
+
+  it('守卫遮罩 scrim 令牌、光学展示舞台、试管徽章主题色、危险色与云同步表单表面一致性', () => {
+    const readSrc = (rel: string) =>
+      fs.readFileSync(path.resolve(process.cwd(), rel), 'utf-8');
+
+    // 1. 校验 UI_TOKEN_CLASSES 新增的 opticalStage 与 formInput 语义令牌
+    assert.match(UI_TOKEN_CLASSES.opticalStage, /bg-\[var\(--surface-input-subtle\)\]/);
+    assert.doesNotMatch(UI_TOKEN_CLASSES.opticalStage, /\bborder\b/);
+    assert.doesNotMatch(UI_TOKEN_CLASSES.opticalStage, /#[0-9a-fA-F]{3,8}/);
+    assert.match(UI_TOKEN_CLASSES.formInput, /bg-\[var\(--surface-input\)\]/);
+    assert.match(UI_TOKEN_CLASSES.formInput, /border-\[var\(--border-subtle\)\]/);
+    assert.match(UI_TOKEN_CLASSES.formInput, /focus:border-\[var\(--accent-primary\)\]/);
+
+    // 2. 校验 MaximizedSettingsView 与 ExplorerSidebar 遮罩统一消费 scrim 令牌，不含硬编码压暗
+    const maxSettingsSrc = readSrc('src/components/settings/MaximizedSettingsView.tsx');
+    assert.match(maxSettingsSrc, /getSurfaceClass\('scrim',\s*darkMode\)/);
+    assert.doesNotMatch(maxSettingsSrc, /bg-black\/55/);
+    assert.doesNotMatch(maxSettingsSrc, /bg-black\/30/);
+    assert.doesNotMatch(maxSettingsSrc, /backdrop-blur-\[2px\]/);
+    assert.doesNotMatch(maxSettingsSrc, /#B3261E/i);
+
+    const explorerSidebarSrc = readSrc('src/components/ExplorerSidebar.tsx');
+    assert.match(explorerSidebarSrc, /getSurfaceClass\('scrim',\s*darkMode\)/);
+    assert.doesNotMatch(explorerSidebarSrc, /bg-\[#131314\]\/45/);
+    assert.doesNotMatch(explorerSidebarSrc, /bg-black\/15/);
+
+    // 3. 校验三款光学器件弹窗舞台统一消费 opticalStage，不含硬编码舞台底色
+    const opticalDialogs = [
+      'src/components/optical/FocusPrismDialog.tsx',
+      'src/components/optical/WordGoalVialDialog.tsx',
+      'src/components/optical/WikilinkAstrolabeDialog.tsx',
+    ];
+    for (const rel of opticalDialogs) {
+      const src = readSrc(rel);
+      assert.match(src, /UI_TOKEN_CLASSES\.opticalStage/, `${rel} 应消费 UI_TOKEN_CLASSES.opticalStage`);
+      assert.doesNotMatch(src, /bg-\[#131314\]\/85/, `${rel} 不应硬编码暗色舞台底色 bg-[#131314]/85`);
+    }
+
+    // 4. 校验写作目标试管顶部徽章消费 tokens.badgeBg 且全部 8 套主题预设均已补齐 badgeBg
+    const vialDialogSrc = readSrc('src/components/optical/WordGoalVialDialog.tsx');
+    assert.match(vialDialogSrc, /tokens\.badgeBg/);
+    assert.doesNotMatch(vialDialogSrc, /rgba\(168,\s*199,\s*250,\s*0\.14\)/);
+    for (const mode of ['dark', 'light'] as const) {
+      for (const preset of ['aistudio', 'aurora', 'editorial', 'mono'] as const) {
+        const badgeBg = VIAL_THEME_TOKENS[mode][preset].badgeBg;
+        assert.equal(typeof badgeBg, 'string');
+        assert.match(badgeBg, /^rgba\(/, `VIAL_THEME_TOKENS.${mode}.${preset}.badgeBg 应为柔和半透明 rgba 颜色`);
+      }
+    }
+
+    // 5. 校验 CloudSyncCard 输入框消费语义表单表面并保留 reducedMotion 门控
+    const cloudSyncSrc = readSrc('src/components/settings/CloudSyncCard.tsx');
+    assert.match(cloudSyncSrc, /UI_TOKEN_CLASSES\.formInput|var\(--surface-input\)/);
+    assert.doesNotMatch(cloudSyncSrc, /bg-\[#131314\]/);
+    assert.doesNotMatch(cloudSyncSrc, /bg-\[#F8FAFD\]/);
+    assert.match(cloudSyncSrc, /useMotionConfig\(\)/);
+    assert.match(cloudSyncSrc, /isTestingConnection && !reducedMotion/);
+    assert.match(cloudSyncSrc, /status === 'syncing' && !reducedMotion/);
   });
 });

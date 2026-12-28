@@ -458,7 +458,9 @@ test('Minimal Preset Gating & Global Anim Scale: CSS rules, overlays, optical as
     css,
     /\[data-md-instant-morph="true"\]\s+\.md-footnote-target-pulse\s*\{[\s\S]*?animation:\s*none\s*!important;/
   );
-  assert.match(css, /\[data-md-instant-morph="true"\]\s+\.astrolabe-center-breathe/);
+  assert.doesNotMatch(css, /\.astrolabe-center-breathe/);
+  const opticalCss = readSource('src/styles/optical-instruments.css');
+  assert.match(opticalCss, /\[data-md-instant-morph="true"\]\s+\.astrolabe-center-breathe/);
   assert.match(css, /\.md-heading-fold-trigger\s*\{[\s\S]*?calc\(150ms \* var\(--md-anim-scale, 1\)\)/);
   assert.match(css, /\.md-heading-fold-chevron\s*\{[\s\S]*?calc\(160ms \* var\(--md-anim-scale, 1\)\)/);
   assert.match(css, /\.md-heading-fold-summary\s*\{[\s\S]*?calc\(150ms \* var\(--md-anim-scale, 1\)\)[\s\S]*?calc\(190ms \* var\(--md-anim-scale, 1\)\)/);
@@ -497,12 +499,13 @@ test('Minimal Preset Gating & Global Anim Scale: CSS rules, overlays, optical as
   assert.match(astrolabeSvgSrc, /`transform \$\{Math\.round\(160 \* animDurationScale\)\}ms ease-out`/);
   assert.match(astrolabeSvgSrc, /duration:\s*Number\(\(1\.15 \* animDurationScale\)\.toFixed\(3\)\)/);
 
-  // 4. SmoothResizeContainer 纯状态更新：使用 lastMeasuredRef 且不在 setMeasured updater 内调用 setCanAnimate(true)
+  // 4. SmoothResizeContainer 单一纯状态更新与布局隔离：合并尺寸与 canAnimate，无嵌套 setter 且声明 contain: 'layout style'
   const primitivesSrc = readSource('src/components/MotionPrimitives.tsx');
   const resizeSectionMatch = primitivesSrc.match(/export function SmoothResizeContainer[\s\S]*$/);
   assert.ok(resizeSectionMatch, 'Expected SmoothResizeContainer implementation');
   const resizeSrc = resizeSectionMatch[0];
-  assert.match(resizeSrc, /const lastMeasuredRef = useRef<\{ width\?: number; height\?: number \}>\(\{\}\);/);
-  assert.doesNotMatch(resizeSrc, /setMeasured\(\(prev\)\s*=>[\s\S]*?setCanAnimate\(true\)/);
-  assert.match(resizeSrc, /lastMeasuredRef\.current = nextSize;\s*setMeasured\(nextSize\);\s*setCanAnimate\(true\);/);
+  assert.match(resizeSrc, /const \[resizeState, setResizeState\] = useState<\{\s*width\?: number;\s*height\?: number;\s*canAnimate: boolean;\s*\}>\(\{ canAnimate: false \}\);/);
+  assert.doesNotMatch(resizeSrc, /setCanAnimate\(/);
+  assert.match(resizeSrc, /style=\{\{\s*contain:\s*'layout style'\s*\}\}/);
+  assert.doesNotMatch(resizeSrc, /contain:\s*'[^']*(?:paint|size)/);
 });

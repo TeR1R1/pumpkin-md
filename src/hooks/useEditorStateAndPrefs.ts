@@ -259,6 +259,16 @@ export function useEditorStateAndPrefs() {
   });
   const proxyTextarea = useProxyTextareaBinding({ content: docDerivedMetrics.docLineIndex.content });
   const scrollState = useScrollAndReadingProgress({ activeWorkspaceIdRef });
+
+  // 兜底同步光标行列与总行数至外部微存储（与事件热路径同值短路，确保任意写入路径均实时一致）
+  const docTotalLineCount = docDerivedMetrics.docLineIndex.lines.length;
+  useEffect(() => {
+    cursorMetricsStore.setMetrics({
+      cursorLine,
+      cursorCol,
+      lineCount: docTotalLineCount,
+    });
+  }, [cursorLine, cursorCol, docTotalLineCount]);
   const motionAndSound = useMotionAndSoundEffects({
     animPreset, animStiffness, animDamping, animDurationScale, pageTransitionStyle,
     mdCollapseStyle, expKeySound, keySoundProfile, keySoundVolume,
@@ -267,12 +277,6 @@ export function useEditorStateAndPrefs() {
   const { darkMode, setDarkMode, themeMode, setThemeMode, handleThemeModeChange } = themeState;
   const { pinnedQuickSettingIds, setPinnedQuickSettingIds } = quickSettingPinsAndDrafts;
   const { openTabPathsSig } = docDerivedMetrics;
-
-  // 文档总行数变化时同步写入外部微存储，供状态栏统计浮层按需订阅
-  const currentDocLineCount = docDerivedMetrics.docLineIndex.lines.length;
-  useEffect(() => {
-    cursorMetricsStore.setLineCount(currentDocLineCount);
-  }, [currentDocLineCount]);
 
   // Centralized diff-based persistence for all preferences & workspace state
   const lastPersistedPrefsRef = useRef<Map<string, string>>(new Map());

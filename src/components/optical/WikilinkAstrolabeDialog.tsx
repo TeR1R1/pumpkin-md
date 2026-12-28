@@ -12,7 +12,12 @@ import {
 } from 'lucide-react';
 import type { WikilinkAstrolabeProps } from '../WikilinkAstrolabe';
 import { INSTANT_TRANSITION, useMotionConfig } from '../../contexts/MotionConfigContext';
-import { getSurfaceClass, UI_TOKEN_CLASSES } from '../../theme';
+import {
+  FLOATING_RADIUS_CLASSES,
+  UI_RADIUS_CLASSES,
+  getSurfaceClass,
+  UI_TOKEN_CLASSES,
+} from '../../theme';
 import { Z_CLASS } from '../../constants/zIndex';
 import { SmoothSwap } from '../MotionPrimitives';
 import {
@@ -28,6 +33,7 @@ import {
   type AstrolabeNode,
 } from '../../utils/wikilinkAstrolabeHelpers';
 import { WikilinkAstrolabeSvg } from './WikilinkAstrolabeSvg';
+import '../../styles/optical-instruments.css';
 
 export const WikilinkAstrolabeDialog = React.memo(function WikilinkAstrolabeDialog({
   open,
@@ -281,7 +287,7 @@ export const WikilinkAstrolabeDialog = React.memo(function WikilinkAstrolabeDial
             }
             transition={uiPopoverTransition}
             onClick={(e) => e.stopPropagation()}
-            className={`w-full max-w-[700px] rounded-3xl overflow-hidden flex flex-col max-h-[88vh] outline-none select-none ${getSurfaceClass('panel', darkMode)}`}
+            className={`w-full max-w-[700px] ${FLOATING_RADIUS_CLASSES.panel} overflow-hidden flex flex-col max-h-[88vh] outline-none select-none ${getSurfaceClass('panel', darkMode)}`}
           >
             {/* Header */}
             <div className="flex items-center justify-between gap-3 px-5 pt-4 pb-2.5">
@@ -421,11 +427,7 @@ export const WikilinkAstrolabeDialog = React.memo(function WikilinkAstrolabeDial
             {/* Main Optical Glass Dial Stage */}
             <div className="px-5 flex-1 min-h-0 flex items-center justify-center">
               <div
-                className={`w-full rounded-2xl p-3 flex items-center justify-center relative ${
-                  darkMode
-                    ? 'bg-[#131314]/85 border border-white/[0.06]'
-                    : 'bg-[#F8FAFD] border border-black/[0.06]'
-                }`}
+                className={`w-full ${UI_RADIUS_CLASSES.card} p-3 flex items-center justify-center relative ${UI_TOKEN_CLASSES.opticalStage}`}
                 style={{ minHeight: 370 }}
               >
                 {graph.centerNode ? (
@@ -492,7 +494,7 @@ export const WikilinkAstrolabeDialog = React.memo(function WikilinkAstrolabeDial
 
             {/* Bottom Inspector & Action Bar */}
             <div className="px-5 py-3.5">
-              <div className="rounded-2xl px-3.5 py-2.5 bg-[var(--surface-input-subtle)] border border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className={`${UI_RADIUS_CLASSES.card} px-3.5 py-2.5 bg-[var(--surface-input-subtle)] border border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-3`}>
                 <div className="min-w-0 flex-1">
                   <SmoothSwap
                     swapKey={inspectedNode?.id ?? 'empty'}

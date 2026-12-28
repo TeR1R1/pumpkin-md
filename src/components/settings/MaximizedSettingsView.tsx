@@ -41,7 +41,12 @@ import { useSettingsRegistry } from './useSettingsRegistry';
 import { usePinContextMenu } from './usePinContextMenu';
 import { PinContextMenuPortal } from './PinContextMenuPortal';
 import { Z_CLASS } from '../../constants/zIndex';
-import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../../theme';
+import {
+  FLOATING_RADIUS_CLASSES,
+  UI_RADIUS_CLASSES,
+  UI_TOKEN_CLASSES,
+  getSurfaceClass,
+} from '../../theme';
 import { SmoothPresence, SmoothSwap } from '../MotionPrimitives';
 
 function getResponsiveColumnCount(): number {
@@ -760,9 +765,7 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
                 data-testid="settings-reset-all-btn"
                 className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-xs font-medium transition-colors cursor-pointer shrink-0 ${
                   modifiedPrefCount > 0
-                    ? darkMode
-                      ? 'bg-[#F28B82]/14 hover:bg-[#F28B82]/22 text-[#F28B82]'
-                      : 'bg-[#B3261E]/10 hover:bg-[#B3261E]/16 text-[#B3261E]'
+                    ? 'bg-[var(--accent-danger-soft)] hover:bg-[var(--accent-danger-soft-hover)] text-[var(--accent-danger)]'
                     : darkMode
                     ? 'bg-white/[0.06] hover:bg-white/[0.11] text-[#C4C7C5]'
                     : 'bg-black/[0.04] hover:bg-black/[0.08] text-[#444746]'
@@ -771,13 +774,7 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span>恢复全部默认设置</span>
                 {modifiedPrefCount > 0 && (
-                  <span
-                    className={`inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-[11px] font-editorial-mono tabular-nums ${
-                      darkMode
-                        ? 'bg-[#F28B82]/22 text-[#F28B82]'
-                        : 'bg-[#B3261E]/14 text-[#B3261E]'
-                    }`}
-                  >
+                  <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-[11px] font-editorial-mono tabular-nums bg-[var(--accent-danger-soft-hover)] text-[var(--accent-danger)]">
                     {modifiedPrefCount}
                   </span>
                 )}
@@ -972,9 +969,7 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
             exit={{ opacity: 0 }}
             transition={{ duration: reducedMotion ? 0.01 : 0.14 }}
             onClick={() => setResetAllModalOpen(false)}
-            className={`fixed inset-0 ${Z_CLASS.modal} flex items-center justify-center p-4 ${
-              darkMode ? 'bg-black/55' : 'bg-black/30'
-            } backdrop-blur-[2px]`}
+            className={`fixed inset-0 ${Z_CLASS.modal} flex items-center justify-center p-4 ${getSurfaceClass('scrim', darkMode)}`}
           >
             <motion.div
               key="reset-all-prefs-dialog"
@@ -999,11 +994,7 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
             >
               <div className="flex items-start gap-3">
                 <div
-                  className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${
-                    darkMode
-                      ? 'bg-[#F28B82]/14 text-[#F28B82]'
-                      : 'bg-[#B3261E]/10 text-[#B3261E]'
-                  }`}
+                  className={`w-10 h-10 ${UI_RADIUS_CLASSES.card} flex items-center justify-center shrink-0 bg-[var(--accent-danger-soft)] text-[var(--accent-danger)]`}
                 >
                   <AlertTriangle className="w-5 h-5" />
                 </div>
@@ -1025,17 +1016,9 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
               </div>
 
               <div
-                className={`mt-4 px-3.5 py-2.5 rounded-2xl flex items-start gap-2 text-[11px] leading-relaxed ${
-                  darkMode
-                    ? 'bg-white/[0.04] text-[#C4C7C5]'
-                    : 'bg-[#F8FAFD] text-[#444746]'
-                }`}
+                className={`mt-4 px-3.5 py-2.5 ${UI_RADIUS_CLASSES.card} flex items-start gap-2 text-[11px] leading-relaxed bg-[var(--surface-input-subtle)] text-[var(--text-secondary)]`}
               >
-                <ShieldCheck
-                  className={`w-4 h-4 shrink-0 mt-0.5 ${
-                    darkMode ? 'text-[#81C995]' : 'text-[#146C2E]'
-                  }`}
-                />
+                <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-[var(--accent-success)]" />
                 <span>
                   安全保留：已打开的文档标签、本地工作区文件与云端同步账号凭证（WebDAV / GitHub）不会被清除。
                 </span>
@@ -1075,11 +1058,7 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
                   type="button"
                   onClick={handleConfirmResetAll}
                   data-testid="reset-all-confirm-btn"
-                  className={`h-8 px-4 rounded-full text-xs font-medium transition-colors cursor-pointer ${
-                    darkMode
-                      ? 'bg-[#F28B82] hover:bg-[#F6A6A0] text-[#3B0A07]'
-                      : 'bg-[#B3261E] hover:bg-[#8C1D18] text-white'
-                  }`}
+                  className={`h-8 px-4 rounded-full text-xs font-medium transition-colors cursor-pointer hover:opacity-90 ${UI_TOKEN_CLASSES.dangerButton}`}
                 >
                   确认恢复默认
                 </button>
