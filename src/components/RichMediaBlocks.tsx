@@ -27,7 +27,13 @@ import {
   resolveWorkspaceAssetUrl,
 } from '../workspace/assetUrlRegistry';
 import { useMotionConfig } from '../contexts/MotionConfigContext';
-import { FLOATING_RADIUS_CLASSES, getSurfaceClass, SURFACE_VAR_CLASSES } from '../theme';
+import {
+  FLOATING_RADIUS_CLASSES,
+  INLINE_BLOCK_RADIUS_CLASS,
+  INLINE_NESTED_MEDIA_RADIUS_CLASS,
+  INLINE_SURFACE_CLASSES,
+  getSurfaceClass,
+} from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
 import { SmoothResizeContainer } from './MotionPrimitives';
 
@@ -73,7 +79,7 @@ export const LazyMathRenderer = React.memo(function LazyMathRenderer({
         <div
           onDoubleClick={onDoubleClick}
           data-katex-block="true"
-          className={`my-3 px-4 py-3 rounded-2xl overflow-x-auto text-center border ${
+          className={`my-3 px-4 py-3 ${INLINE_BLOCK_RADIUS_CLASS} overflow-x-auto text-center border ${
             darkMode
               ? 'bg-white/[0.02] border-white/[0.06] text-[#E3E3E3]'
               : 'bg-black/[0.02] border-black/[0.06] text-[#1F1F1F]'
@@ -97,7 +103,7 @@ export const LazyMathRenderer = React.memo(function LazyMathRenderer({
         <div
           onDoubleClick={onDoubleClick}
           data-katex-error="true"
-          className={`my-3 px-4 py-3 rounded-2xl border font-editorial-mono text-xs space-y-1.5 ${
+          className={`my-3 px-4 py-3 ${INLINE_BLOCK_RADIUS_CLASS} border font-editorial-mono text-xs space-y-1.5 ${
             darkMode
               ? 'bg-[#F28B82]/[0.07] border-[#F28B82]/25 text-[#F28B82]'
               : 'bg-[#C5221F]/[0.05] border-[#C5221F]/20 text-[#C5221F]'
@@ -138,7 +144,7 @@ export const LazyMathRenderer = React.memo(function LazyMathRenderer({
     return (
       <div
         onDoubleClick={onDoubleClick}
-        className={`my-3 px-4 py-3 rounded-2xl font-editorial-mono text-xs opacity-65 border ${
+        className={`my-3 px-4 py-3 ${INLINE_BLOCK_RADIUS_CLASS} font-editorial-mono text-xs opacity-65 border ${
           darkMode
             ? 'bg-white/[0.02] border-white/[0.06]'
             : 'bg-black/[0.02] border-black/[0.06]'
@@ -204,7 +210,7 @@ export const SafeImagePreview = React.memo(function SafeImagePreview({
     return (
       <span
         data-unsafe-image-blocked="true"
-        className={`inline-flex items-center gap-1.5 px-2.5 py-1 my-1 rounded-xl text-xs font-editorial-mono border ${
+        className={`inline-flex items-center gap-1.5 px-2.5 py-1 my-1 ${INLINE_BLOCK_RADIUS_CLASS} text-xs font-editorial-mono border ${
           darkMode
             ? 'bg-[#F28B82]/10 border-[#F28B82]/25 text-[#F28B82]'
             : 'bg-[#C5221F]/8 border-[#C5221F]/20 text-[#C5221F]'
@@ -220,7 +226,7 @@ export const SafeImagePreview = React.memo(function SafeImagePreview({
     return (
       <span
         data-image-fallback="true"
-        className={`inline-flex items-center gap-2 px-3 py-2 my-1.5 rounded-2xl text-xs ${SURFACE_VAR_CLASSES.panel}`}
+        className={`inline-flex items-center gap-2 px-3 py-2 my-1.5 ${INLINE_BLOCK_RADIUS_CLASS} text-xs ${INLINE_SURFACE_CLASSES.notice}`}
       >
         <ImageOff className="w-4 h-4 shrink-0 text-[var(--text-muted)]" />
         <span className="truncate max-w-[260px] text-[var(--text-secondary)]">
@@ -233,7 +239,7 @@ export const SafeImagePreview = React.memo(function SafeImagePreview({
   if (isNonServerRelative && !resolvedSrc) {
     return (
       <span
-        className={`inline-flex items-center gap-2 px-3 py-2 my-1.5 rounded-2xl text-xs ${SURFACE_VAR_CLASSES.panel}`}
+        className={`inline-flex items-center gap-2 px-3 py-2 my-1.5 ${INLINE_BLOCK_RADIUS_CLASS} text-xs ${INLINE_SURFACE_CLASSES.notice}`}
       >
         <span className="text-[var(--text-muted)]">正在加载工作区图片…</span>
       </span>
@@ -252,7 +258,7 @@ export const SafeImagePreview = React.memo(function SafeImagePreview({
           e.stopPropagation();
           if (resolvedSrc) onOpenLightbox?.({ src: resolvedSrc, rawUrl, alt });
         }}
-        className={`rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] object-contain cursor-zoom-in transition-transform duration-150 ${
+        className={`${INLINE_BLOCK_RADIUS_CLASS} border border-[var(--border-subtle)] bg-[var(--surface-elevated)] object-contain cursor-zoom-in transition-transform duration-150 ${
           compact ? 'max-h-36 max-w-xs' : 'max-h-[420px] max-w-full'
         }`}
       />
@@ -354,7 +360,7 @@ export const SafeVideoPreview = React.memo(function SafeVideoPreview({
     return (
       <span
         data-unsafe-video-blocked="true"
-        className={`inline-flex items-center gap-1.5 px-2.5 py-1 my-1 rounded-xl text-xs font-editorial-mono border ${
+        className={`inline-flex items-center gap-1.5 px-2.5 py-1 my-1 ${INLINE_BLOCK_RADIUS_CLASS} text-xs font-editorial-mono border ${
           darkMode
             ? 'bg-[#F28B82]/10 border-[#F28B82]/25 text-[#F28B82]'
             : 'bg-[#C5221F]/8 border-[#C5221F]/20 text-[#C5221F]'
@@ -371,7 +377,7 @@ export const SafeVideoPreview = React.memo(function SafeVideoPreview({
     return (
       <span
         data-video-unsupported="true"
-        className={`inline-flex items-center gap-2 px-3 py-2 my-1.5 rounded-2xl text-xs ${SURFACE_VAR_CLASSES.panel}`}
+        className={`inline-flex items-center gap-2 px-3 py-2 my-1.5 ${INLINE_BLOCK_RADIUS_CLASS} text-xs ${INLINE_SURFACE_CLASSES.notice}`}
       >
         <Film className="w-4 h-4 shrink-0 text-[var(--text-muted)]" />
         <span className="text-[var(--text-secondary)]">
@@ -386,7 +392,7 @@ export const SafeVideoPreview = React.memo(function SafeVideoPreview({
     return (
       <span
         data-video-fallback="true"
-        className={`inline-flex items-center gap-2 px-3 py-2 my-1.5 rounded-2xl text-xs ${SURFACE_VAR_CLASSES.panel}`}
+        className={`inline-flex items-center gap-2 px-3 py-2 my-1.5 ${INLINE_BLOCK_RADIUS_CLASS} text-xs ${INLINE_SURFACE_CLASSES.notice}`}
       >
         <Film className="w-4 h-4 shrink-0 text-[var(--text-muted)]" />
         <span className="truncate max-w-[320px] text-[var(--text-secondary)]">
@@ -401,7 +407,7 @@ export const SafeVideoPreview = React.memo(function SafeVideoPreview({
   if (isNonServerRelative && !resolvedSrc) {
     return (
       <span
-        className={`inline-flex items-center gap-2 px-3 py-2 my-1.5 rounded-2xl text-xs ${SURFACE_VAR_CLASSES.panel}`}
+        className={`inline-flex items-center gap-2 px-3 py-2 my-1.5 ${INLINE_BLOCK_RADIUS_CLASS} text-xs ${INLINE_SURFACE_CLASSES.notice}`}
       >
         <Film className="w-4 h-4 shrink-0 text-[var(--text-muted)]" />
         <span className="text-[var(--text-muted)]">正在加载工作区视频…</span>
@@ -421,7 +427,7 @@ export const SafeVideoPreview = React.memo(function SafeVideoPreview({
         onClick={(e) => e.stopPropagation()}
         onDoubleClick={(e) => e.stopPropagation()}
         data-safe-video="true"
-        className={`rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] outline-none ${
+        className={`${INLINE_BLOCK_RADIUS_CLASS} border border-[var(--border-subtle)] bg-[var(--surface-elevated)] outline-none ${
           compact ? 'max-h-44 max-w-xs w-full' : 'max-h-[440px] max-w-full w-auto'
         }`}
       />
@@ -506,7 +512,7 @@ export const ImageLightboxModal = React.memo(function ImageLightboxModal({
                 src={image.src}
                 alt={image.alt}
                 decoding="async"
-                className="max-w-full max-h-[75vh] object-contain rounded-2xl"
+                className={`max-w-full max-h-[75vh] object-contain ${INLINE_NESTED_MEDIA_RADIUS_CLASS}`}
               />
             </div>
           </motion.div>

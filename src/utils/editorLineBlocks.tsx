@@ -1098,9 +1098,9 @@ export function TableRowBackdrop({
           tableMeta.tableVisualStyle === 'bordered' ? `1px solid ${borderColor}` : undefined,
       }}
       className={`pointer-events-none select-none absolute ${
-        tableMeta.tableVisualStyle === 'bordered' && tableMeta.isHeader ? 'rounded-t-lg' : ''
+        tableMeta.tableVisualStyle === 'bordered' && tableMeta.isHeader ? 'rounded-t-xl' : ''
       } ${
-        tableMeta.tableVisualStyle === 'bordered' && tableMeta.isLastRow ? 'rounded-b-lg' : ''
+        tableMeta.tableVisualStyle === 'bordered' && tableMeta.isLastRow ? 'rounded-b-xl' : ''
       }`}
     />
   );
