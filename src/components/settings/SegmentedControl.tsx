@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { motion, type Transition } from 'motion/react';
 import { INSTANT_TRANSITION, useMotionConfig } from '../../contexts/MotionConfigContext';
+import { computeNextSegmentedIndex } from '../../utils/settingsKeyboardNav';
 
 export interface SegmentedOption<T> {
   value: T;
@@ -23,6 +24,8 @@ export interface SegmentedControlProps<T> {
   transition?: Transition;
   darkMode: boolean;
   columns: 2 | 3 | 4 | 5;
+  ariaLabel?: string;
+  ariaLabelledBy?: string;
   containerClassName?: string;
   buttonClassName?: string;
   activeTextClassName?: string;
@@ -39,6 +42,8 @@ export function SegmentedControl<T extends string | number | boolean>({
   transition,
   darkMode,
   columns,
+  ariaLabel,
+  ariaLabelledBy,
   containerClassName,
   buttonClassName = 'py-1 rounded-full text-[11px] font-medium text-center',
   activeTextClassName,
@@ -48,6 +53,10 @@ export function SegmentedControl<T extends string | number | boolean>({
 }: SegmentedControlProps<T>) {
   const { uiSpring, pressDetent, reducedMotion } = useMotionConfig();
   const activeTransition = reducedMotion ? INSTANT_TRANSITION : transition ?? uiSpring;
+  const buttonRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  const activeIndex = options.findIndex((opt) => opt.value === value);
+  const rovingIndex = activeIndex >= 0 ? activeIndex : 0;
 
   const resolvedContainerClass =
     containerClassName ??
@@ -68,14 +77,39 @@ export function SegmentedControl<T extends string | number | boolean>({
     pillClassName ?? 'rounded-full bg-[var(--accent-primary)]';
 
   return (
-    <div className={resolvedContainerClass}>
-      {options.map((opt) => {
+    <div
+      role="radiogroup"
+      aria-label={ariaLabel}
+      aria-labelledby={ariaLabelledBy}
+      className={resolvedContainerClass}
+    >
+      {options.map((opt, idx) => {
         const active = value === opt.value;
         return (
           <motion.button
             key={String(opt.value)}
+            ref={(el) => {
+              buttonRefs.current[idx] = el;
+            }}
             type="button"
+            role="radio"
+            aria-checked={active}
+            tabIndex={idx === rovingIndex ? 0 : -1}
             onClick={(e) => onChange(opt.value, e)}
+            onKeyDown={(e) => {
+              const nextIdx = computeNextSegmentedIndex(
+                idx,
+                options.length,
+                columns,
+                e.key
+              );
+              if (nextIdx < 0) return;
+              e.preventDefault();
+              if (nextIdx !== idx || !active) {
+                onChange(options[nextIdx].value);
+              }
+              buttonRefs.current[nextIdx]?.focus();
+            }}
             whileTap={reducedMotion ? undefined : { scale: pressDetent.scale }}
             transition={pressDetent.transition}
             className={`relative cursor-pointer ${buttonClassName} ${
@@ -154,6 +188,7 @@ export function CodeBlockLineHeightControl({
         transition={transition}
         darkMode={darkMode}
         columns={4}
+        ariaLabel="代码行距"
         buttonClassName={buttonClassName}
         pillClassName={pillClassName}
       />

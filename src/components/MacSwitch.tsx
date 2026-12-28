@@ -7,11 +7,19 @@ export function MacSwitch({
   onChange,
   darkMode: _darkMode,
   transition,
+  id,
+  ariaLabel,
+  ariaLabelledBy,
+  ariaDescribedBy,
 }: {
   checked: boolean;
   onChange: () => void;
   darkMode?: boolean;
   transition?: Transition;
+  id?: string;
+  ariaLabel?: string;
+  ariaLabelledBy?: string;
+  ariaDescribedBy?: string;
 }) {
   const { uiSpring, reducedMotion } = useMotionConfig();
   const [isPressed, setIsPressed] = useState(false);
@@ -20,9 +28,13 @@ export function MacSwitch({
 
   return (
     <button
+      id={id}
       type="button"
       role="switch"
       aria-checked={checked}
+      aria-label={ariaLabel}
+      aria-labelledby={ariaLabelledBy}
+      aria-describedby={ariaDescribedBy}
       onClick={onChange}
       onPointerDown={() => {
         if (!reducedMotion) setIsPressed(true);

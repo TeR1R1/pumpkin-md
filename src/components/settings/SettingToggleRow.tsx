@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useId } from 'react';
 import type { Transition } from 'motion/react';
-import { ChevronDown, ChevronUp, Pin } from 'lucide-react';
+import { ChevronDown, ChevronUp, Pin, PinOff } from 'lucide-react';
 import { MacSwitch } from '../../utils/markdownRenderer';
 import {
   CardRenderSearchContext,
@@ -17,6 +17,7 @@ export interface SettingToggleRowProps {
   uiSpring: Transition;
   scopePrefix: string;
   onItemContextMenu?: (e: React.MouseEvent, item: SettingItemDescriptor) => void;
+  onTogglePinItem?: (item: SettingItemDescriptor) => void;
   highlightQuery?: string;
   isSearchMatched?: boolean;
   isHighlightedTarget?: boolean;
@@ -33,17 +34,21 @@ export function SettingToggleRow({
   uiSpring,
   scopePrefix,
   onItemContextMenu,
+  onTogglePinItem,
   highlightQuery,
   isSearchMatched = false,
   isHighlightedTarget = false,
   hidePinnedBadge = false,
   contextMenuTitle,
 }: SettingToggleRowProps) {
+  const labelId = useId();
+  const descId = useId();
+
   const rowTitle =
     contextMenuTitle ??
     (hidePinnedBadge
       ? '右键可取消固定此单项'
-      : '右键可将此单项独立固定/取消固定到右上角快捷设置');
+      : '右键或按 Shift+F10 可将此单项独立固定/取消固定到右上角快捷设置');
 
   return (
     <div
@@ -54,6 +59,23 @@ export function SettingToggleRow({
           e.preventDefault();
           e.stopPropagation();
           onItemContextMenu(e, item);
+        }
+      }}
+      onKeyDown={(e) => {
+        if (
+          onItemContextMenu &&
+          (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10'))
+        ) {
+          e.preventDefault();
+          e.stopPropagation();
+          const rect = e.currentTarget.getBoundingClientRect();
+          const syntheticMouseEvent = {
+            preventDefault: () => {},
+            stopPropagation: () => {},
+            clientX: rect.left + Math.min(rect.width / 2, 160),
+            clientY: rect.top + rect.height / 2,
+          } as unknown as React.MouseEvent;
+          onItemContextMenu(syntheticMouseEvent, item);
         }
       }}
       title={rowTitle}
@@ -75,6 +97,7 @@ export function SettingToggleRow({
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
             <span
+              id={labelId}
               className={
                 darkMode
                   ? 'text-[#E3E3E3] font-medium'
@@ -102,7 +125,10 @@ export function SettingToggleRow({
             </SmoothPresence>
           </div>
           {item.desc && (
-            <div className="text-[11px] text-[var(--text-muted)] leading-relaxed mt-0.5">
+            <div
+              id={descId}
+              className="text-[11px] text-[var(--text-muted)] leading-relaxed mt-0.5"
+            >
               <HighlightText
                 text={item.desc}
                 query={highlightQuery}
@@ -111,16 +137,48 @@ export function SettingToggleRow({
             </div>
           )}
         </div>
-        {item.renderControl ? (
-          item.renderControl(scopePrefix)
-        ) : (
-          <MacSwitch
-            checked={item.checked}
-            onChange={item.onToggle}
-            darkMode={darkMode}
-            transition={uiSpring}
-          />
-        )}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {!hidePinnedBadge && onTogglePinItem && (
+            <button
+              type="button"
+              data-testid={`setting-item-pin-${item.id}`}
+              aria-label={
+                isPinned
+                  ? `取消固定「${item.label}」到快捷设置`
+                  : `固定「${item.label}」到快捷设置`
+              }
+              aria-pressed={isPinned}
+              title={isPinned ? '取消固定到快捷设置' : '固定到快捷设置'}
+              onClick={(e) => {
+                e.stopPropagation();
+                onTogglePinItem(item);
+              }}
+              className={`opacity-0 group-hover/item:opacity-100 focus-visible:opacity-100 p-1 rounded-full transition-opacity cursor-pointer shrink-0 ${
+                isPinned
+                  ? 'text-[var(--accent-primary)] hover:bg-[var(--accent-danger-soft)] hover:text-[var(--accent-danger)]'
+                  : 'text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--accent-primary)]'
+              }`}
+            >
+              {isPinned ? (
+                <PinOff className="w-3 h-3" />
+              ) : (
+                <Pin className="w-3 h-3" />
+              )}
+            </button>
+          )}
+          {item.renderControl ? (
+            item.renderControl(scopePrefix)
+          ) : (
+            <MacSwitch
+              checked={item.checked}
+              onChange={item.onToggle}
+              darkMode={darkMode}
+              transition={uiSpring}
+              ariaLabelledBy={labelId}
+              ariaDescribedBy={item.desc ? descId : undefined}
+            />
+          )}
+        </div>
       </div>
       {item.renderExtra && item.renderExtra(scopePrefix)}
     </div>

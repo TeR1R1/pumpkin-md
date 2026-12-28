@@ -34,6 +34,8 @@ import { INSTANT_TRANSITION, useMotionConfig } from '../contexts/MotionConfigCon
 import { SmoothResizeContainer, SmoothSwap } from './MotionPrimitives';
 import { useOverlayLayer } from '../hooks/useOverlayLayer';
 import { useFocusTrapAndRestore } from '../hooks/useFocusTrapAndRestore';
+import { computeNextVerticalIndex } from '../utils/settingsKeyboardNav';
+import { computeNextTabIndex } from '../utils/tabKeyboardNav';
 
 export interface VersionHistoryDialogProps {
   open: boolean;
@@ -99,6 +101,8 @@ export const VersionHistoryDialog = React.memo(function VersionHistoryDialog({
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const copyResetTimerRef = useRef<number | null>(null);
+  const snapshotOptionRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const viewModeTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const docName = useMemo(() => {
     if (!docPath) return '';
@@ -157,6 +161,12 @@ export const VersionHistoryDialog = React.memo(function VersionHistoryDialog({
     () => snapshots.find((s) => s.id === selectedId) ?? snapshots[0] ?? null,
     [snapshots, selectedId]
   );
+
+  const selectedSnapshotIndex = useMemo(() => {
+    if (!selectedSnapshot) return 0;
+    const idx = snapshots.findIndex((s) => s.id === selectedSnapshot.id);
+    return idx >= 0 ? idx : 0;
+  }, [snapshots, selectedSnapshot]);
 
   const diffResult = useMemo(() => {
     if (!selectedSnapshot) return null;
@@ -326,7 +336,7 @@ export const VersionHistoryDialog = React.memo(function VersionHistoryDialog({
               <div className="flex flex-col md:flex-row gap-3 px-5 pb-5 h-[min(64vh,580px)] min-h-[360px]">
                 {/* 左侧：时间轴快照列表 */}
                 <aside
-                  aria-label="版本快照时间轴"
+                  aria-label="版本快照侧栏"
                   className="w-full md:w-72 shrink-0 flex flex-col rounded-lg bg-[var(--surface-input-subtle)] p-2 overflow-hidden max-h-48 md:max-h-none"
                 >
                   <div className="px-2 py-1.5 flex items-center justify-between text-[11px] font-medium text-[var(--text-muted)] shrink-0">
@@ -335,6 +345,8 @@ export const VersionHistoryDialog = React.memo(function VersionHistoryDialog({
                   </div>
 
                   <div
+                    role="listbox"
+                    aria-label="版本快照时间轴"
                     className="flex-1 overflow-y-auto space-y-1 pr-0.5"
                     data-testid="version-history-timeline"
                   >
@@ -364,64 +376,88 @@ export const VersionHistoryDialog = React.memo(function VersionHistoryDialog({
                         return (
                           <div
                             key={snap.id}
-                            role="button"
-                            tabIndex={0}
-                            data-testid="version-history-item"
-                            data-selected={isSelected ? 'true' : 'false'}
-                            onClick={() => setSelectedId(snap.id)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' || e.key === ' ') {
-                                e.preventDefault();
-                                setSelectedId(snap.id);
-                              }
-                            }}
-                            className={`group relative rounded-lg px-2.5 py-2 transition-colors cursor-pointer select-none ${
-                              isSelected
-                                ? 'bg-[var(--accent-primary-soft)] text-[var(--text-primary)]'
-                                : 'hover:bg-[var(--surface-hover)] text-[var(--text-secondary)]'
-                            }`}
+                            className="group relative"
                           >
-                            <div className="flex items-center justify-between gap-1.5">
-                              <span
-                                className={`inline-flex items-center px-1.5 py-0.5 rounded-full text-[11px] font-medium ${labelMeta.badgeClass}`}
-                              >
-                                {labelMeta.text}
-                              </span>
-                              <div className="flex items-center gap-1">
+                            <div
+                              ref={(el) => {
+                                snapshotOptionRefs.current[idx] = el;
+                              }}
+                              role="option"
+                              aria-selected={isSelected}
+                              tabIndex={idx === selectedSnapshotIndex ? 0 : -1}
+                              data-testid="version-history-item"
+                              data-selected={isSelected ? 'true' : 'false'}
+                              onClick={() => setSelectedId(snap.id)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  setSelectedId(snap.id);
+                                  return;
+                                }
+                                const nextIdx = computeNextVerticalIndex(
+                                  idx,
+                                  snapshots.length,
+                                  e.key
+                                );
+                                if (nextIdx < 0) return;
+                                e.preventDefault();
+                                const targetSnap = snapshots[nextIdx];
+                                if (targetSnap) {
+                                  setSelectedId(targetSnap.id);
+                                  snapshotOptionRefs.current[nextIdx]?.focus();
+                                }
+                              }}
+                              className={`rounded-lg px-2.5 py-2 transition-colors cursor-pointer select-none ${
+                                isSelected
+                                  ? 'bg-[var(--accent-primary-soft)] text-[var(--text-primary)]'
+                                  : 'hover:bg-[var(--surface-hover)] text-[var(--text-secondary)]'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-1.5 pr-6">
+                                <span
+                                  className={`inline-flex items-center px-1.5 py-0.5 rounded-full text-[11px] font-medium ${labelMeta.badgeClass}`}
+                                >
+                                  {labelMeta.text}
+                                </span>
                                 <span className="text-[11px] tabular-nums text-[var(--text-muted)]">
                                   {formatRelativeSnapshotTime(snap.createdAt)}
                                 </span>
-                                <button
-                                  type="button"
-                                  aria-label="删除此快照"
-                                  title="删除此快照"
-                                  onClick={(e) => void handleDeleteSnapshot(snap, e)}
-                                  className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1 rounded-full hover:bg-[var(--accent-danger-soft)] text-[var(--text-muted)] hover:text-[var(--accent-danger)] transition-all cursor-pointer"
-                                >
-                                  <Trash2 className="w-3 h-3" />
-                                </button>
+                              </div>
+
+                              <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] font-editorial-mono tabular-nums">
+                                <span className="text-[var(--text-muted)] truncate">
+                                  {formatSnapshotTimestamp(snap.createdAt)}
+                                </span>
+                                <span className="shrink-0 text-[var(--text-secondary)]">
+                                  {snap.charCount.toLocaleString()} 字
+                                  {charDelta !== null && charDelta !== 0 && (
+                                    <span
+                                      className={`ml-1 ${
+                                        charDelta > 0
+                                          ? 'text-[var(--accent-success)]'
+                                          : 'text-[var(--accent-danger)]'
+                                      }`}
+                                    >
+                                      {charDelta > 0 ? `+${charDelta}` : charDelta}
+                                    </span>
+                                  )}
+                                </span>
                               </div>
                             </div>
-
-                            <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] font-editorial-mono tabular-nums">
-                              <span className="text-[var(--text-muted)] truncate">
-                                {formatSnapshotTimestamp(snap.createdAt)}
-                              </span>
-                              <span className="shrink-0 text-[var(--text-secondary)]">
-                                {snap.charCount.toLocaleString()} 字
-                                {charDelta !== null && charDelta !== 0 && (
-                                  <span
-                                    className={`ml-1 ${
-                                      charDelta > 0
-                                        ? 'text-[var(--accent-success)]'
-                                        : 'text-[var(--accent-danger)]'
-                                    }`}
-                                  >
-                                    {charDelta > 0 ? `+${charDelta}` : charDelta}
-                                  </span>
-                                )}
-                              </span>
-                            </div>
+                            <button
+                              type="button"
+                              aria-label="删除此快照"
+                              title="删除此快照"
+                              onClick={(e) => void handleDeleteSnapshot(snap, e)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.stopPropagation();
+                                }
+                              }}
+                              className="absolute top-1.5 right-1.5 z-10 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1 rounded-full hover:bg-[var(--accent-danger-soft)] text-[var(--text-muted)] hover:text-[var(--accent-danger)] transition-opacity cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
                           </div>
                         );
                       })
@@ -435,21 +471,45 @@ export const VersionHistoryDialog = React.memo(function VersionHistoryDialog({
                   <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
                     <div className="flex items-center gap-2 flex-wrap">
                       {/* 分段模式切换 */}
-                      <div className="inline-flex items-center gap-0.5 p-0.5 rounded-full bg-[var(--surface-control)]">
+                      <div
+                        role="tablist"
+                        aria-label="版本查看模式"
+                        className="inline-flex items-center gap-0.5 p-0.5 rounded-full bg-[var(--surface-control)]"
+                      >
                         {(
                           [
                             { id: 'diff', label: '行级差异对比', icon: FileDiff },
                             { id: 'preview', label: '完整只读预览', icon: FileText },
                           ] as const
-                        ).map((tab) => {
+                        ).map((tab, tabIdx, tabList) => {
                           const active = viewMode === tab.id;
                           const Icon = tab.icon;
                           return (
                             <button
                               key={tab.id}
+                              ref={(el) => {
+                                viewModeTabRefs.current[tabIdx] = el;
+                              }}
                               type="button"
+                              role="tab"
+                              aria-selected={active}
+                              tabIndex={active ? 0 : -1}
                               data-testid={`version-history-mode-${tab.id}`}
                               onClick={() => setViewMode(tab.id)}
+                              onKeyDown={(e) => {
+                                const nextIdx = computeNextTabIndex(
+                                  tabIdx,
+                                  tabList.length,
+                                  e.key
+                                );
+                                if (nextIdx < 0) return;
+                                e.preventDefault();
+                                const nextTab = tabList[nextIdx];
+                                if (nextTab) {
+                                  setViewMode(nextTab.id);
+                                  viewModeTabRefs.current[nextIdx]?.focus();
+                                }
+                              }}
                               className={`relative inline-flex items-center gap-1.5 h-7 px-3 rounded-full text-xs font-medium transition-colors cursor-pointer select-none ${
                                 active
                                   ? 'text-[var(--accent-on-primary)]'
@@ -523,7 +583,16 @@ export const VersionHistoryDialog = React.memo(function VersionHistoryDialog({
                   </div>
 
                   {/* 右侧内容滚动区 */}
-                  <div className="flex-1 min-h-0 overflow-y-auto px-3.5 pb-3.5">
+                  <div
+                    tabIndex={0}
+                    role="region"
+                    aria-label={
+                      viewMode === 'diff'
+                        ? '版本行级差异对比内容'
+                        : '版本快照完整只读预览'
+                    }
+                    className="flex-1 min-h-0 overflow-y-auto px-3.5 pb-3.5 rounded-b-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent-primary)]/70"
+                  >
                     {!selectedSnapshot ? (
                       <div className="h-full flex flex-col items-center justify-center text-center gap-2 text-xs text-[var(--text-muted)]">
                         <FileDiff className="w-7 h-7 opacity-40" />

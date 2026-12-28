@@ -132,13 +132,21 @@ export function buildAnimationCards({
             <div className="space-y-2 pt-1">
               <div>
                 <div className="flex items-center justify-between text-[11px] mb-1">
-                  <span className="text-[var(--text-muted)]">刚度</span>
+                  <label
+                    htmlFor={`${scopePrefix}-anim-stiffness`}
+                    className="text-[var(--text-muted)]"
+                  >
+                    刚度
+                  </label>
                   <span className="font-editorial-mono tabular-nums text-[var(--accent-primary)]">
                     {animStiffness}
                   </span>
                 </div>
                 <input
+                  id={`${scopePrefix}-anim-stiffness`}
                   type="range"
+                  aria-label="动画刚度"
+                  aria-valuetext={`${animStiffness}`}
                   min={300}
                   max={1200}
                   step={20}
@@ -151,13 +159,21 @@ export function buildAnimationCards({
               </div>
               <div>
                 <div className="flex items-center justify-between text-[11px] mb-1">
-                  <span className="text-[var(--text-muted)]">阻尼</span>
+                  <label
+                    htmlFor={`${scopePrefix}-anim-damping`}
+                    className="text-[var(--text-muted)]"
+                  >
+                    阻尼
+                  </label>
                   <span className="font-editorial-mono tabular-nums text-[var(--accent-primary)]">
                     {animDamping}
                   </span>
                 </div>
                 <input
+                  id={`${scopePrefix}-anim-damping`}
                   type="range"
+                  aria-label="动画阻尼"
+                  aria-valuetext={`${animDamping}`}
                   min={20}
                   max={76}
                   step={2}

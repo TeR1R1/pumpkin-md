@@ -18,6 +18,7 @@ import { INSTANT_TRANSITION, useMotionConfig } from '../contexts/MotionConfigCon
 import { SmoothResizeContainer, SmoothSwap } from './MotionPrimitives';
 import { useOverlayLayer } from '../hooks/useOverlayLayer';
 import { useFocusTrapAndRestore } from '../hooks/useFocusTrapAndRestore';
+import { computeNextTabIndex } from '../utils/tabKeyboardNav';
 
 interface CloudSyncConflictModalProps {
   open: boolean;
@@ -96,6 +97,7 @@ export function CloudSyncConflictModal({
 
   const { uiScrimTransition, uiSpring, reducedMotion } = useMotionConfig();
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const conflictTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const isModalOpen = Boolean(open && activeConflict);
 
   useOverlayLayer({
@@ -177,6 +179,8 @@ export function CloudSyncConflictModal({
             {/* 多冲突文件标签：受 reducedMotion 门控的共享布局滑块指示 */}
             {conflicts.length > 1 && (
               <div
+                role="tablist"
+                aria-label="冲突文件列表"
                 data-testid="cloud-sync-conflict-tabs"
                 className="flex items-center gap-1.5 px-6 pb-2 overflow-x-auto no-scrollbar shrink-0"
               >
@@ -185,8 +189,25 @@ export function CloudSyncConflictModal({
                   return (
                     <button
                       key={item.id}
+                      ref={(el) => {
+                        conflictTabRefs.current[idx] = el;
+                      }}
                       type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      tabIndex={isActive ? 0 : -1}
                       onClick={() => setSelectedIdx(idx)}
+                      onKeyDown={(e) => {
+                        const nextIdx = computeNextTabIndex(
+                          idx,
+                          conflicts.length,
+                          e.key
+                        );
+                        if (nextIdx < 0) return;
+                        e.preventDefault();
+                        setSelectedIdx(nextIdx);
+                        conflictTabRefs.current[nextIdx]?.focus();
+                      }}
                       className={`relative inline-flex items-center gap-1.5 h-7 px-3 rounded-full text-xs font-medium whitespace-nowrap cursor-pointer transition-colors ${
                         isActive
                           ? darkMode
@@ -257,7 +278,10 @@ export function CloudSyncConflictModal({
                     </span>
                   </div>
                   <pre
-                    className={`text-[11px] font-editorial-mono whitespace-pre-wrap break-words max-h-36 overflow-y-auto leading-relaxed ${
+                    tabIndex={0}
+                    role="region"
+                    aria-label="本地版本内容预览"
+                    className={`text-[11px] font-editorial-mono whitespace-pre-wrap break-words max-h-36 overflow-y-auto leading-relaxed rounded-lg ${
                       darkMode ? 'text-[#C4C7C5]' : 'text-[#444746]'
                     }`}
                   >
@@ -279,7 +303,10 @@ export function CloudSyncConflictModal({
                     </span>
                   </div>
                   <pre
-                    className={`text-[11px] font-editorial-mono whitespace-pre-wrap break-words max-h-36 overflow-y-auto leading-relaxed ${
+                    tabIndex={0}
+                    role="region"
+                    aria-label="远端版本内容预览"
+                    className={`text-[11px] font-editorial-mono whitespace-pre-wrap break-words max-h-36 overflow-y-auto leading-relaxed rounded-lg ${
                       darkMode ? 'text-[#C4C7C5]' : 'text-[#444746]'
                     }`}
                   >
@@ -302,7 +329,12 @@ export function CloudSyncConflictModal({
                       共 {diffSummary.totalDiffLines} 行存在差异
                     </span>
                   </div>
-                  <div className="space-y-1.5 max-h-40 overflow-y-auto font-editorial-mono text-[11px]">
+                  <div
+                    tabIndex={0}
+                    role="region"
+                    aria-label="差异行摘要列表"
+                    className="space-y-1.5 max-h-40 overflow-y-auto font-editorial-mono text-[11px] rounded-lg"
+                  >
                     {diffSummary.changedSnippets.map((snip) => (
                       <div key={snip.line} className="space-y-0.5">
                         <div

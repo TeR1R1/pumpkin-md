@@ -388,6 +388,7 @@ export function buildExperimentalItems({
                 type="range"
                 data-testid="settings-soundscape-volume"
                 aria-label="光学声景共鸣器总音量"
+                aria-valuetext={`${Math.round(normalizedSoundscapeVolume * 100)}%`}
                 min={0}
                 max={1}
                 step={0.01}

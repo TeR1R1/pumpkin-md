@@ -199,6 +199,7 @@ export function CloudSyncCard({
           checked={config.enabled}
           onChange={() => updateConfig((prev) => ({ ...prev, enabled: !prev.enabled }))}
           darkMode={darkMode}
+          ariaLabel="启用云端双向同步"
         />
       </div>
 
