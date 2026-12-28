@@ -1,30 +1,33 @@
-import { formatLocalDatePattern } from './dailyNoteHelpers';
+import {
+  formatLocalDateKey,
+  parseLocalDateKey,
+  pruneHeatmapDays,
+  shiftLocalDateKey,
+  WRITING_HEATMAP_RETENTION_DAYS,
+  type WritingHeatmapDayMap,
+  type WritingHeatmapDayRecord,
+} from './writingHeatmapCore';
 
-export const WRITING_HEATMAP_STORAGE_KEY = 'teriri_writing_heatmap_v1';
-export const WRITING_HEATMAP_RETENTION_DAYS = 180;
+export {
+  formatLocalDateKey,
+  hashDocId,
+  normalizeHeatmapDays,
+  parseLocalDateKey,
+  pruneHeatmapDays,
+  recordDailyFocusMinutes,
+  recordDailyWordDelta,
+  shiftLocalDateKey,
+  WRITING_HEATMAP_RETENTION_DAYS,
+  WRITING_HEATMAP_STORAGE_KEY,
+  type WritingHeatmapDayMap,
+  type WritingHeatmapDayRecord,
+  type WritingHeatmapStorePayload,
+} from './writingHeatmapCore';
+
 export const WRITING_HEATMAP_WEEKS = 12;
 export const WRITING_HEATMAP_GRID_DAYS = WRITING_HEATMAP_WEEKS * 7; // 84 天
-const MAX_TRACKED_DOC_IDS_PER_DAY = 64;
-
-const DATE_KEY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 export type HeatmapIntensityLevel = 0 | 1 | 2 | 3 | 4;
-
-export interface WritingHeatmapDayRecord {
-  date: string;
-  netWords: number;
-  activeDocs: number;
-  /** 仅保存不可逆哈希 ID 用于当日去重，不含真实路径或正文内容 */
-  activeDocIds?: string[];
-  focusMinutes: number;
-}
-
-export interface WritingHeatmapStorePayload {
-  version: 1;
-  days: Record<string, WritingHeatmapDayRecord>;
-}
-
-export type WritingHeatmapDayMap = Record<string, WritingHeatmapDayRecord>;
 
 export interface WritingHeatmapStreaks {
   currentStreak: number;
@@ -91,52 +94,6 @@ export interface WritingHeatmapExportSummary {
 const WEEKDAY_LABELS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'] as const;
 
 /**
- * 按本地时区格式化自然日键 `YYYY-MM-DD`。
- */
-export function formatLocalDateKey(date: Date = new Date()): string {
-  return formatLocalDatePattern('YYYY-MM-DD', date);
-}
-
-/**
- * 解析本地自然日键 `YYYY-MM-DD` 为本地零点 Date 对象；非法输入返回 null。
- */
-export function parseLocalDateKey(dateKey: string): Date | null {
-  const match = DATE_KEY_RE.exec(dateKey);
-  if (!match) return null;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
-  const date = new Date(year, month - 1, day, 0, 0, 0, 0);
-  if (
-    date.getFullYear() !== year ||
-    date.getMonth() !== month - 1 ||
-    date.getDate() !== day
-  ) {
-    return null;
-  }
-  return date;
-}
-
-/**
- * 按自然日偏移生成新的 `YYYY-MM-DD` 键。
- */
-export function shiftLocalDateKey(dateKey: string, deltaDays: number): string {
-  const base = parseLocalDateKey(dateKey);
-  if (!base) return dateKey;
-  const next = new Date(
-    base.getFullYear(),
-    base.getMonth(),
-    base.getDate() + Math.trunc(deltaDays),
-    0,
-    0,
-    0,
-    0
-  );
-  return formatLocalDateKey(next);
-}
-
-/**
  * 计算两个自然日键之间的天数差（`b - a`）。
  */
 export function diffLocalDateKeys(a: string, b: string): number {
@@ -148,166 +105,9 @@ export function diffLocalDateKeys(a: string, b: string): number {
   return Math.round((utcB - utcA) / 86_400_000);
 }
 
-/**
- * 不可逆 FNV-1a 32-bit 哈希，用于在本地存储中去重活跃文档数而不泄漏路径或正文。
- */
-export function hashDocId(docPath: string): string {
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < docPath.length; i++) {
-    hash ^= docPath.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return `d_${(hash >>> 0).toString(36)}`;
-}
-
-function sanitizeNonNegativeInt(val: unknown): number {
-  if (typeof val !== 'number' || !Number.isFinite(val)) return 0;
-  return Math.max(0, Math.floor(val));
-}
-
 function isRecordActive(record: WritingHeatmapDayRecord | undefined): boolean {
   if (!record) return false;
   return record.netWords > 0 || record.focusMinutes > 0;
-}
-
-/**
- * 规范化并安全清理从本地存储读取的写作轨迹映射表。
- */
-export function normalizeHeatmapDays(raw: unknown): WritingHeatmapDayMap {
-  if (!raw || typeof raw !== 'object') return {};
-  const result: WritingHeatmapDayMap = {};
-  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
-    if (!parseLocalDateKey(key) || !value || typeof value !== 'object') continue;
-    const item = value as Record<string, unknown>;
-    const netWords = sanitizeNonNegativeInt(item.netWords);
-    const focusMinutes = sanitizeNonNegativeInt(item.focusMinutes);
-    const rawDocIds = Array.isArray(item.activeDocIds)
-      ? item.activeDocIds
-          .filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 24)
-          .slice(0, MAX_TRACKED_DOC_IDS_PER_DAY)
-      : undefined;
-    const uniqueDocIds = rawDocIds ? Array.from(new Set(rawDocIds)) : undefined;
-    const activeDocs = Math.max(
-      sanitizeNonNegativeInt(item.activeDocs),
-      uniqueDocIds ? uniqueDocIds.length : 0
-    );
-    if (netWords === 0 && focusMinutes === 0 && activeDocs === 0) continue;
-    result[key] = {
-      date: key,
-      netWords,
-      activeDocs,
-      ...(uniqueDocIds && uniqueDocIds.length > 0 ? { activeDocIds: uniqueDocIds } : {}),
-      focusMinutes,
-    };
-  }
-  return result;
-}
-
-/**
- * 滚动裁剪历史记录，仅保留 `[today - (retentionDays - 1), today]` 内的合法记录。
- */
-export function pruneHeatmapDays(
-  days: WritingHeatmapDayMap,
-  todayKey: string = formatLocalDateKey(),
-  retentionDays: number = WRITING_HEATMAP_RETENTION_DAYS
-): WritingHeatmapDayMap {
-  const safeRetention = Math.max(1, Math.floor(retentionDays));
-  const cutoffKey = shiftLocalDateKey(todayKey, -(safeRetention - 1));
-  const next: WritingHeatmapDayMap = {};
-
-  for (const [key, record] of Object.entries(days)) {
-    if (!parseLocalDateKey(key)) continue;
-    if (key < cutoffKey || key > todayKey) continue;
-    if (record.netWords <= 0 && record.focusMinutes <= 0 && record.activeDocs <= 0) continue;
-    next[key] = record;
-  }
-
-  return next;
-}
-
-function resolvePruneAnchorKey(days: WritingHeatmapDayMap, fallbackKey: string): string {
-  let latest = fallbackKey;
-  for (const key of Object.keys(days)) {
-    if (parseLocalDateKey(key) && key > latest) {
-      latest = key;
-    }
-  }
-  return latest;
-}
-
-/**
- * 累加当日净增字数与活跃文档数，并执行 180 天滚动裁剪。
- */
-export function recordDailyWordDelta(
-  days: WritingHeatmapDayMap,
-  params: {
-    dateKey: string;
-    wordDelta: number;
-    docId?: string | null;
-    retentionDays?: number;
-  }
-): WritingHeatmapDayMap {
-  const { dateKey, wordDelta, docId, retentionDays = WRITING_HEATMAP_RETENTION_DAYS } = params;
-  if (!parseLocalDateKey(dateKey)) return days;
-  const safeDelta = sanitizeNonNegativeInt(wordDelta);
-  if (safeDelta <= 0) return days;
-
-  const existing = days[dateKey];
-  const prevDocIds = existing?.activeDocIds ? [...existing.activeDocIds] : [];
-  if (docId && !prevDocIds.includes(docId) && prevDocIds.length < MAX_TRACKED_DOC_IDS_PER_DAY) {
-    prevDocIds.push(docId);
-  }
-  const nextActiveDocs = Math.max(
-    existing?.activeDocs ?? 0,
-    prevDocIds.length,
-    docId ? 1 : 0
-  );
-
-  const updated: WritingHeatmapDayMap = {
-    ...days,
-    [dateKey]: {
-      date: dateKey,
-      netWords: (existing?.netWords ?? 0) + safeDelta,
-      activeDocs: nextActiveDocs,
-      ...(prevDocIds.length > 0 ? { activeDocIds: prevDocIds } : {}),
-      focusMinutes: existing?.focusMinutes ?? 0,
-    },
-  };
-
-  return pruneHeatmapDays(updated, resolvePruneAnchorKey(updated, dateKey), retentionDays);
-}
-
-/**
- * 累加当日心流棱镜专注完成分钟数，并执行 180 天滚动裁剪。
- */
-export function recordDailyFocusMinutes(
-  days: WritingHeatmapDayMap,
-  params: {
-    dateKey: string;
-    minutes: number;
-    retentionDays?: number;
-  }
-): WritingHeatmapDayMap {
-  const { dateKey, minutes, retentionDays = WRITING_HEATMAP_RETENTION_DAYS } = params;
-  if (!parseLocalDateKey(dateKey)) return days;
-  const safeMinutes = sanitizeNonNegativeInt(minutes);
-  if (safeMinutes <= 0) return days;
-
-  const existing = days[dateKey];
-  const updated: WritingHeatmapDayMap = {
-    ...days,
-    [dateKey]: {
-      date: dateKey,
-      netWords: existing?.netWords ?? 0,
-      activeDocs: existing?.activeDocs ?? 0,
-      ...(existing?.activeDocIds && existing.activeDocIds.length > 0
-        ? { activeDocIds: existing.activeDocIds }
-        : {}),
-      focusMinutes: (existing?.focusMinutes ?? 0) + safeMinutes,
-    },
-  };
-
-  return pruneHeatmapDays(updated, resolvePruneAnchorKey(updated, dateKey), retentionDays);
 }
 
 /**

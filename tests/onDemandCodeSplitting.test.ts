@@ -191,6 +191,36 @@ test('non-initial optical instrument and print CSS rules are split out of initia
   assert.match(printViewSrc, /import\(?['"]\.\.\/styles\/print\.css['"]\)?/);
 });
 
+test('wikilinkBatchUpdater, todoHelpers, and heatmap dialog analytics are kept out of initial entry hooks', () => {
+  const fileTreeHook = readSource('src/hooks/useFileTreeOperations.ts');
+  assert.doesNotMatch(
+    fileTreeHook,
+    /^import\s+(?!type\b).*from\s+['"]\.\.\/utils\/wikilinkBatchUpdater['"]/m
+  );
+  assert.match(fileTreeHook, /import\(['"]\.\.\/utils\/wikilinkBatchUpdater['"]\)/);
+
+  const workspaceSyncHook = readSource('src/hooks/useWorkspaceSync.ts');
+  assert.doesNotMatch(
+    workspaceSyncHook,
+    /^import\s+(?!type\b).*from\s+['"]\.\.\/utils\/todoHelpers['"]/m
+  );
+  assert.match(workspaceSyncHook, /import\(['"]\.\.\/utils\/todoHelpers['"]\)/);
+
+  const appSlicesHook = readSource('src/hooks/useAppSlices.ts');
+  assert.doesNotMatch(
+    appSlicesHook,
+    /^import\s+(?!type\b).*from\s+['"]\.\.\/utils\/writingHeatmapHelpers['"]/m
+  );
+  assert.match(appSlicesHook, /from\s+['"]\.\.\/utils\/writingHeatmapCore['"]/);
+
+  const heatmapStore = readSource('src/stores/writingHeatmapStore.ts');
+  assert.match(heatmapStore, /from\s+['"]\.\.\/utils\/writingHeatmapCore['"]/);
+
+  const metricsHook = readSource('src/hooks/useDocumentMetricsAndBacklinks.ts');
+  assert.doesNotMatch(metricsHook, /import\s+\{[^}]*\bwritingHeatmapStore\b[^}]*\}/);
+  assert.match(metricsHook, /\bobserveDocWordCountInHeatmap\b/);
+});
+
 test('Vite build plugin strips legacy KaTeX .woff/.ttf font fallbacks while retaining all 20 .woff2 fonts', async () => {
   const { isKatexMinCssId, stripKatexLegacyFontFallbacks } = await import('../vite.config');
 

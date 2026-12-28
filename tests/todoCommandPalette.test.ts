@@ -358,5 +358,14 @@ describe('Global shortcut and UI guardrails for CommandPalette Todo view', () =>
     assert.match(paletteSrc, /id:\s*'todos',\s*label:\s*'待办',\s*prefix:\s*'!'/);
     assert.match(paletteSrc, /<TodosResultList/);
     assert.match(paletteSrc, /pulseHighlight:\s*true/);
+
+    const todosListSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/commandPalette/TodosResultList.tsx'),
+      'utf-8'
+    );
+    assert.doesNotMatch(todosListSrc, /stiffness:\s*520/);
+    assert.doesNotMatch(todosListSrc, /stiffness:\s*560/);
+    assert.match(todosListSrc, /opacity calc\(280ms \* var\(--md-anim-scale, 1\)\) ease-out/);
+    assert.match(todosListSrc, /transition=\{reducedMotion \? \{ duration: 0 \} : uiSpring\}/);
   });
 });
