@@ -29,6 +29,16 @@ export interface GlobalShortcutsContext {
   setControlCenterOpen: EditorStateAndPrefs['setControlCenterOpen'];
   focusMode: EditorStateAndPrefs['focusMode'];
   findOpen: EditorStateAndPrefs['findOpen'];
+  setFindOpen?: EditorStateAndPrefs['setFindOpen'];
+  setReplaceOpen?: EditorStateAndPrefs['setReplaceOpen'];
+  findQuery?: EditorStateAndPrefs['findQuery'];
+  setFindQuery?: EditorStateAndPrefs['setFindQuery'];
+  textareaRef?: EditorStateAndPrefs['textareaRef'];
+  requestFindFocus?: (target?: 'find' | 'replace') => void;
+  jumpToMatch?: (direction: 'next' | 'prev', options?: { preserveFocus?: boolean }) => void;
+  jumpToMatchRef?: {
+    current: ((direction: 'next' | 'prev', options?: { preserveFocus?: boolean }) => void) | null;
+  };
   commandPaletteOpen: EditorStateAndPrefs['commandPaletteOpen'];
   setCommandPaletteOpen: EditorStateAndPrefs['setCommandPaletteOpen'];
   commandPaletteMode: EditorStateAndPrefs['commandPaletteMode'];
@@ -62,6 +72,18 @@ export interface GlobalShortcutsContext {
   saveFileToDisk: (filePath: string, contentToSave: string, showConfirm?: boolean) => Promise<boolean>;
   showToast: (msg: string) => void;
   openDailyNote?: () => Promise<void> | void;
+}
+
+function getActiveEditorSelectionText(ctx: GlobalShortcutsContext): string {
+  const ta = ctx.textareaRef?.current;
+  if (!ta) return '';
+  if (typeof document !== 'undefined' && document.activeElement !== ta) {
+    return '';
+  }
+  const start = ta.selectionStart ?? 0;
+  const end = ta.selectionEnd ?? 0;
+  if (start === end) return '';
+  return ta.value.slice(Math.min(start, end), Math.max(start, end));
 }
 
 export function dispatchGlobalKeyDown(
@@ -111,6 +133,18 @@ export function dispatchGlobalKeyDown(
       ctx.setSoundscapeShowcaseOpen(false);
       return true;
     }
+    if (ctx.findOpen && ctx.setFindOpen) {
+      e.preventDefault();
+      ctx.setFindOpen(false);
+      if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+        window.requestAnimationFrame(() => {
+          ctx.textareaRef?.current?.focus({ preventScroll: true });
+        });
+      } else {
+        ctx.textareaRef?.current?.focus({ preventScroll: true });
+      }
+      return true;
+    }
     if (ctx.focusMode && !ctx.findOpen && !ctx.shortcutsOpen && !ctx.commandPaletteOpen) {
       e.preventDefault();
       ctx.toggleFocusMode(false);
@@ -118,9 +152,55 @@ export function dispatchGlobalKeyDown(
     }
   }
 
+  if (e.key === 'F3' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (!ctx.activeTabPath || ctx.settingsMaximized) return false;
+    e.preventDefault();
+    const direction: 'next' | 'prev' = e.shiftKey ? 'prev' : 'next';
+    if (!ctx.findOpen) {
+      ctx.setFindOpen?.(true);
+      if (!ctx.findQuery) {
+        ctx.requestFindFocus?.('find');
+        return true;
+      }
+    }
+    if (ctx.findQuery) {
+      const jumpFn = ctx.jumpToMatch ?? ctx.jumpToMatchRef?.current;
+      jumpFn?.(direction, { preserveFocus: true });
+    } else {
+      ctx.requestFindFocus?.('find');
+    }
+    return true;
+  }
+
   const isMod = e.ctrlKey || e.metaKey;
   if (!isMod) return false;
   const key = e.key.toLowerCase();
+
+  if (key === 'f' && !e.shiftKey && !e.altKey) {
+    if (!ctx.activeTabPath || ctx.settingsMaximized) return false;
+    e.preventDefault();
+    const selectedText = getActiveEditorSelectionText(ctx);
+    if (selectedText) {
+      ctx.setFindQuery?.(selectedText);
+    }
+    ctx.setFindOpen?.(true);
+    ctx.requestFindFocus?.('find');
+    return true;
+  }
+
+  if (key === 'h' && !e.shiftKey && !e.altKey) {
+    if (!ctx.activeTabPath || ctx.settingsMaximized) return false;
+    e.preventDefault();
+    const selectedText = getActiveEditorSelectionText(ctx);
+    if (selectedText) {
+      ctx.setFindQuery?.(selectedText);
+    }
+    const effectiveQuery = selectedText || ctx.findQuery || '';
+    ctx.setFindOpen?.(true);
+    ctx.setReplaceOpen?.(true);
+    ctx.requestFindFocus?.(effectiveQuery ? 'replace' : 'find');
+    return true;
+  }
 
   if (key === 's' && !e.shiftKey && !e.altKey) {
     e.preventDefault();
@@ -300,6 +380,10 @@ export interface UseGlobalShortcutsParams {
   flushPendingDocCache: (skipDirtyDocs?: boolean) => void;
   snapshotCurrentDocScroll: () => void;
   openDailyNote?: () => Promise<void> | void;
+  requestFindFocus?: (target?: 'find' | 'replace') => void;
+  jumpToMatchRef?: {
+    current: ((direction: 'next' | 'prev', options?: { preserveFocus?: boolean }) => void) | null;
+  };
 }
 
 export function useGlobalShortcuts({
@@ -310,6 +394,8 @@ export function useGlobalShortcuts({
   flushPendingDocCache,
   snapshotCurrentDocScroll,
   openDailyNote,
+  requestFindFocus,
+  jumpToMatchRef,
 }: UseGlobalShortcutsParams) {
   const {
     activeTabPath,
@@ -338,6 +424,11 @@ export function useGlobalShortcuts({
     lightboxImage,
     setLightboxImage,
     findOpen,
+    setFindOpen,
+    setReplaceOpen,
+    findQuery,
+    setFindQuery,
+    textareaRef,
     shortcutsOpen,
     setShortcutsOpen,
     expWikilinkAstrolabe,
@@ -406,6 +497,13 @@ export function useGlobalShortcuts({
     setControlCenterOpen,
     focusMode,
     findOpen,
+    setFindOpen,
+    setReplaceOpen,
+    findQuery,
+    setFindQuery,
+    textareaRef,
+    requestFindFocus,
+    jumpToMatchRef,
     commandPaletteOpen,
     setCommandPaletteOpen,
     commandPaletteMode,
@@ -460,6 +558,13 @@ export function useGlobalShortcuts({
     setControlCenterOpen,
     focusMode,
     findOpen,
+    setFindOpen,
+    setReplaceOpen,
+    findQuery,
+    setFindQuery,
+    textareaRef,
+    requestFindFocus,
+    jumpToMatchRef,
     commandPaletteOpen,
     setCommandPaletteOpen,
     commandPaletteMode,

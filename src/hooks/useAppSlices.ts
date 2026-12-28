@@ -445,7 +445,9 @@ export function useAppSlices(domains: AppDomainBundle) {
       // Find & Replace actions
       jumpToMatch: (...args: Parameters<HubAndDocumentAnalysisState['jumpToMatch']>) =>
         latestRef.current.hubAnalysis.jumpToMatch(...args),
-      handleReplaceSingle: () => latestRef.current.hubAnalysis.handleReplaceSingle(),
+      handleReplaceSingle: (
+        ...args: Parameters<HubAndDocumentAnalysisState['handleReplaceSingle']>
+      ) => latestRef.current.hubAnalysis.handleReplaceSingle(...args),
       handleReplaceAll: () => latestRef.current.hubAnalysis.handleReplaceAll(),
       handleDeleteMatchedLines: () =>
         latestRef.current.hubAnalysis.handleDeleteMatchedLines(),

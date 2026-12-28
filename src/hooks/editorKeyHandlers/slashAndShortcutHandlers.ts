@@ -232,9 +232,6 @@ export function handleEditorShortcutKey<TSlashItem, TWikilinkItem = unknown>(
     saveFileToDisk,
     wrapEditorSelection,
     setExplorerPopoverOpen,
-    setFindOpen,
-    setReplaceOpen,
-    setFindQuery,
     setFontSize,
     handleUndo,
     handleRedo,
@@ -265,19 +262,6 @@ export function handleEditorShortcutKey<TSlashItem, TWikilinkItem = unknown>(
       wrapEditorSelection('*');
       return true;
     }
-  }
-  if (isMod && !e.shiftKey && lowerKey === 'f') {
-    e.preventDefault();
-    setFindOpen(true);
-    if (start !== end) setFindQuery(val.slice(start, end));
-    return true;
-  }
-  if (isMod && lowerKey === 'h') {
-    e.preventDefault();
-    setFindOpen(true);
-    setReplaceOpen(true);
-    if (start !== end) setFindQuery(val.slice(start, end));
-    return true;
   }
   if (isMod && (e.key === '=' || e.key === '+')) {
     e.preventDefault();

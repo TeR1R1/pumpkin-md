@@ -21,6 +21,155 @@ export interface FindMatchItem {
   line: number;
 }
 
+export interface FindReplaceActionOptions {
+  /** 保持当前焦点不抢回主编辑器 textarea（例如焦点在查找替换栏内按回车或 F3） */
+  preserveFocus?: boolean;
+}
+
+export interface JumpToMatchTextareaLike {
+  selectionStart: number;
+  focus: (options?: FocusOptions) => void;
+  setSelectionRange: (start: number, end: number) => void;
+}
+
+export interface JumpToMatchScrollContainerLike {
+  scrollTop: number;
+  clientHeight: number;
+  scrollTo: (options: ScrollToOptions) => void;
+}
+
+export interface ExecuteJumpToMatchInput {
+  direction: 'next' | 'prev';
+  findMatches: FindMatchItem[];
+  textarea: JumpToMatchTextareaLike | null;
+  preserveFocus?: boolean;
+  expandHeadingContainingLine?: (lineIdx: number) => boolean;
+  onSelectionUpdated?: (preserveFocus: boolean) => void;
+  scrollContainer?: JumpToMatchScrollContainerLike | null;
+  lineTopOffsets?: ArrayLike<number>;
+  lineHeights?: ArrayLike<number>;
+  exactLineHeightPx?: number;
+  totalLines?: number;
+  setViewportLineRange?: (range: { start: number; end: number }) => void;
+  reducedMotion?: boolean;
+}
+
+/**
+ * 查找匹配跳转纯逻辑：
+ * - 支持 `preserveFocus` 避免抢走查找替换栏焦点；
+ * - 同步更新 textarea 选区，并在目标匹配行位于视口安全区外时平滑滚动至可见区域。
+ */
+export function executeJumpToMatch({
+  direction,
+  findMatches,
+  textarea,
+  preserveFocus = false,
+  expandHeadingContainingLine,
+  onSelectionUpdated,
+  scrollContainer,
+  lineTopOffsets,
+  lineHeights,
+  exactLineHeightPx = 28,
+  totalLines = 0,
+  setViewportLineRange,
+  reducedMotion = false,
+}: ExecuteJumpToMatchInput): FindMatchItem | null {
+  if (!findMatches.length || !textarea) return null;
+  const currentPos = textarea.selectionStart;
+  let targetMatch = findMatches[0];
+  if (direction === 'next') {
+    const next = findMatches.find((m) => m.index > currentPos);
+    targetMatch = next !== undefined ? next : findMatches[0];
+  } else {
+    const prev = [...findMatches].reverse().find((m) => m.index < currentPos);
+    targetMatch = prev !== undefined ? prev : findMatches[findMatches.length - 1];
+  }
+  const targetLineIdx = Math.max(0, targetMatch.line - 1);
+  expandHeadingContainingLine?.(targetLineIdx);
+  if (!preserveFocus) {
+    textarea.focus({ preventScroll: true });
+  }
+  textarea.setSelectionRange(targetMatch.index, targetMatch.index + targetMatch.length);
+  onSelectionUpdated?.(preserveFocus);
+
+  if (scrollContainer) {
+    if (totalLines > 260 && setViewportLineRange) {
+      setViewportLineRange({
+        start: Math.max(0, targetLineIdx - 55),
+        end: Math.min(totalLines - 1, targetLineIdx + 85),
+      });
+    }
+    const lineTop = lineTopOffsets?.[targetLineIdx] ?? targetLineIdx * exactLineHeightPx;
+    const lineHeight = lineHeights?.[targetLineIdx] ?? exactLineHeightPx;
+    const viewportTop = scrollContainer.scrollTop;
+    const viewportHeight = scrollContainer.clientHeight || 0;
+    const margin = Math.max(exactLineHeightPx * 2, viewportHeight * 0.15);
+    const isVisible =
+      viewportHeight > 0 &&
+      lineTop >= viewportTop + margin &&
+      lineTop + lineHeight <= viewportTop + viewportHeight - margin;
+    if (!isVisible) {
+      const desiredTop = Math.max(0, lineTop - viewportHeight * 0.35);
+      const scrollBehavior: ScrollBehavior = reducedMotion ? 'auto' : 'smooth';
+      scrollContainer.scrollTo({ top: desiredTop, behavior: scrollBehavior });
+    }
+  }
+  return targetMatch;
+}
+
+export interface ExecuteReplaceSingleInput {
+  content: string;
+  findQuery: string;
+  replaceQuery: string;
+  findMatches: FindMatchItem[];
+  activeMatchOrdinal: number;
+  selectionStart: number;
+  selectionEnd: number;
+  preserveFocus?: boolean;
+  applyEditorEdit: (
+    newContent: string,
+    newSelectionStart?: number,
+    newSelectionEnd?: number,
+    immediateCursorRestore?: boolean,
+    options?: { preserveFocus?: boolean }
+  ) => void;
+}
+
+/**
+ * 单次替换纯逻辑：支持透传 `preserveFocus` 保持查找替换栏内焦点不流失。
+ */
+export function executeReplaceSingle({
+  content,
+  findQuery,
+  replaceQuery,
+  findMatches,
+  activeMatchOrdinal,
+  selectionStart,
+  selectionEnd,
+  preserveFocus = false,
+  applyEditorEdit,
+}: ExecuteReplaceSingleInput): boolean {
+  if (!findQuery || !findMatches.length) return false;
+  const replacement = replaceQuery.replace(/\\n/g, '\n').replace(/\\t/g, '\t');
+  const activeMatch =
+    findMatches.find(
+      (m) => m.index === selectionStart && m.index + m.length === selectionEnd
+    ) || findMatches[Math.max(0, activeMatchOrdinal)];
+
+  if (!activeMatch) return false;
+  const start = activeMatch.index;
+  const end = activeMatch.index + activeMatch.length;
+  const nextContent = content.slice(0, start) + replacement + content.slice(end);
+  applyEditorEdit(
+    nextContent,
+    start,
+    start + replacement.length,
+    true,
+    preserveFocus ? { preserveFocus: true } : undefined
+  );
+  return true;
+}
+
 const EMPTY_FIND_MATCHES: FindMatchItem[] = [];
 
 /**
@@ -448,45 +597,49 @@ export function useFindReplaceAndNavigation({
     });
   }, [currentDoc?.path, currentDoc?.content, docLineIndex.lines, docBlockMeta.headingSections, setCollapsedHeadingsByDoc]);
 
-  const jumpToMatch = (direction: 'next' | 'prev') => {
-    if (!findMatches.length || !textareaRef.current) return;
+  const jumpToMatch = (
+    direction: 'next' | 'prev',
+    options?: FindReplaceActionOptions
+  ) => {
     const ta = textareaRef.current;
-    const currentPos = ta.selectionStart;
-    let targetMatch = findMatches[0];
-    if (direction === 'next') {
-      const next = findMatches.find((m) => m.index > currentPos);
-      targetMatch = next !== undefined ? next : findMatches[0];
-    } else {
-      const prev = [...findMatches].reverse().find((m) => m.index < currentPos);
-      targetMatch = prev !== undefined ? prev : findMatches[findMatches.length - 1];
-    }
-    expandHeadingContainingLine(Math.max(0, targetMatch.line - 1));
-    ta.focus({ preventScroll: true });
-    ta.setSelectionRange(targetMatch.index, targetMatch.index + targetMatch.length);
-    updateCursorAndSelectionMetrics(ta, true);
+    if (!findMatches.length || !ta) return;
+    executeJumpToMatch({
+      direction,
+      findMatches,
+      textarea: ta,
+      preserveFocus: Boolean(options?.preserveFocus),
+      expandHeadingContainingLine,
+      onSelectionUpdated: (preserveFocus) => {
+        updateCursorAndSelectionMetrics(ta, !preserveFocus);
+      },
+      scrollContainer: editorScrollRef.current,
+      lineTopOffsets: docLayoutHeightsRef.current.lineTopOffsets,
+      lineHeights: docLayoutHeightsRef.current.lineHeights,
+      exactLineHeightPx,
+      totalLines: docLineIndex.lines.length,
+      setViewportLineRange,
+      reducedMotion: Boolean(reducedMotion),
+    });
   };
 
   const unescapeReplaceString = (raw: string) => {
     return raw.replace(/\\n/g, '\n').replace(/\\t/g, '\t');
   };
 
-  const handleReplaceSingle = () => {
+  const handleReplaceSingle = (options?: FindReplaceActionOptions) => {
     if (!currentDoc || !findQuery || !textareaRef.current || !findMatches.length) return;
     const ta = textareaRef.current;
-    const replacement = unescapeReplaceString(replaceQuery);
-    const activeMatch =
-      findMatches.find(
-        (m) => m.index === ta.selectionStart && m.index + m.length === ta.selectionEnd
-      ) || findMatches[Math.max(0, activeMatchOrdinal)];
-
-    if (!activeMatch) return;
-    const start = activeMatch.index;
-    const end = activeMatch.index + activeMatch.length;
-    const nextContent =
-      currentDoc.content.slice(0, start) +
-      replacement +
-      currentDoc.content.slice(end);
-    applyEditorEdit(nextContent, start, start + replacement.length);
+    executeReplaceSingle({
+      content: currentDoc.content,
+      findQuery,
+      replaceQuery,
+      findMatches,
+      activeMatchOrdinal,
+      selectionStart: ta.selectionStart,
+      selectionEnd: ta.selectionEnd,
+      preserveFocus: Boolean(options?.preserveFocus),
+      applyEditorEdit,
+    });
   };
 
   const handleReplaceAll = () => {

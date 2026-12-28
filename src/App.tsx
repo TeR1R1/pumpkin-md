@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useRef } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { INSTANT_TRANSITION, MotionConfigProvider } from './contexts/MotionConfigContext';
 import {
@@ -131,7 +131,20 @@ const VersionHistoryDialog = lazy(() =>
 
 export default function App() {
   const editorState = useEditorStateAndPrefs();
-  const workspaceSync = useWorkspaceSync(editorState);
+  const [findFocusRequest, setFindFocusRequest] = useState<{
+    target: 'find' | 'replace';
+    nonce: number;
+  }>({ target: 'find', nonce: 0 });
+  const requestFindFocus = useCallback((target: 'find' | 'replace' = 'find') => {
+    setFindFocusRequest((prev) => ({ target, nonce: prev.nonce + 1 }));
+  }, []);
+  const jumpToMatchRef = useRef<
+    ((direction: 'next' | 'prev', options?: { preserveFocus?: boolean }) => void) | null
+  >(null);
+  const workspaceSync = useWorkspaceSync(editorState, {
+    requestFindFocus,
+    jumpToMatchRef,
+  });
   const fileTreeOps = useFileTreeOperations({ editorState, workspaceSync });
   const metrics = useDualLayerMetrics(editorState);
   const editorCommands = useEditorCommands({ editorState, metrics });
@@ -153,6 +166,7 @@ export default function App() {
     editorCommands,
     interactions,
   });
+  jumpToMatchRef.current = hubAnalysis.jumpToMatch;
   const documentExport = useDocumentExport({
     editorState,
     showToast: workspaceSync.showToast,
@@ -620,6 +634,8 @@ export default function App() {
               handleReplaceSingle={actions.handleReplaceSingle}
               handleReplaceAll={actions.handleReplaceAll}
               handleDeleteMatchedLines={actions.handleDeleteMatchedLines}
+              findFocusRequest={findFocusRequest}
+              textareaRef={textareaRef}
             />
           </Suspense>
         )}

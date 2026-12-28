@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   ChevronRight,
@@ -39,10 +39,12 @@ interface FindReplaceBarProps {
   regexError: string | null;
   findMatches: { index: number; length: number; line: number }[];
   activeMatchOrdinal: number;
-  jumpToMatch: (dir: 'next' | 'prev') => void;
-  handleReplaceSingle: () => void;
+  jumpToMatch: (dir: 'next' | 'prev', options?: { preserveFocus?: boolean }) => void;
+  handleReplaceSingle: (options?: { preserveFocus?: boolean }) => void;
   handleReplaceAll: () => void;
   handleDeleteMatchedLines: () => void;
+  findFocusRequest?: { target: 'find' | 'replace'; nonce: number };
+  textareaRef?: React.RefObject<HTMLTextAreaElement | null>;
 }
 
 export const FindReplaceBar = React.memo(function FindReplaceBar({
@@ -69,8 +71,71 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
   handleReplaceSingle,
   handleReplaceAll,
   handleDeleteMatchedLines,
+  findFocusRequest,
+  textareaRef,
 }: FindReplaceBarProps) {
   const { uiSpring, uiPopoverTransition, reducedMotion } = useMotionConfig();
+  const findInputRef = useRef<HTMLInputElement | null>(null);
+  const replaceInputRef = useRef<HTMLInputElement | null>(null);
+  const prevFindOpenRef = useRef<boolean>(false);
+  const lastHandledFocusNonceRef = useRef<number>(0);
+
+  useEffect(() => {
+    const justOpened = findOpen && !prevFindOpenRef.current;
+    prevFindOpenRef.current = findOpen;
+    if (!findOpen) return;
+
+    const reqNonce = findFocusRequest?.nonce ?? 0;
+    const hasNewRequest = reqNonce > 0 && reqNonce !== lastHandledFocusNonceRef.current;
+    if (!justOpened && !hasNewRequest) return;
+
+    if (hasNewRequest) {
+      lastHandledFocusNonceRef.current = reqNonce;
+    }
+
+    const target: 'find' | 'replace' =
+      hasNewRequest && findFocusRequest?.target === 'replace' && replaceOpen
+        ? 'replace'
+        : 'find';
+
+    const focusAndSelect = () => {
+      const inputEl =
+        target === 'replace'
+          ? replaceInputRef.current ?? findInputRef.current
+          : findInputRef.current;
+      if (!inputEl) return false;
+      inputEl.focus();
+      inputEl.select();
+      return true;
+    };
+
+    if (!focusAndSelect()) {
+      const rafId = window.requestAnimationFrame(() => {
+        focusAndSelect();
+      });
+      return () => window.cancelAnimationFrame(rafId);
+    }
+  }, [findOpen, replaceOpen, findFocusRequest]);
+
+  const handleCloseFind = () => {
+    setFindOpen(false);
+    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      window.requestAnimationFrame(() => {
+        textareaRef?.current?.focus({ preventScroll: true });
+      });
+    } else {
+      textareaRef?.current?.focus({ preventScroll: true });
+    }
+  };
+
+  const handleContainerKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      handleCloseFind();
+    }
+  };
 
   const pillGroupClass = darkMode
     ? 'bg-white/[0.025]'
@@ -103,6 +168,9 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
       {findOpen && currentDoc && (
         <motion.div
           data-testid="find-replace-bar"
+          role="region"
+          aria-label="查找与替换"
+          onKeyDown={handleContainerKeyDown}
           initial={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: -8 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: -8 }}
@@ -115,6 +183,8 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
             <button
               type="button"
               onClick={() => setReplaceOpen((v) => !v)}
+              aria-expanded={replaceOpen}
+              aria-label={replaceOpen ? '收起替换栏' : '展开替换栏'}
               title={replaceOpen ? '收起替换栏' : '向下展开替换与批处理栏 (Ctrl + H)'}
               className={`h-7 w-7 rounded-full flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
                 replaceOpen
@@ -136,18 +206,20 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
 
             <div className="relative flex-1 min-w-0">
               <input
-                autoFocus
+                ref={findInputRef}
                 value={findQuery}
                 onChange={(e) => setFindQuery(e.target.value)}
                 onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                   if (e.key === 'Enter') {
                     e.preventDefault();
-                    jumpToMatch(e.shiftKey ? 'prev' : 'next');
+                    jumpToMatch(e.shiftKey ? 'prev' : 'next', { preserveFocus: true });
                   }
-                  if (e.key === 'Escape') setFindOpen(false);
                 }}
+                aria-label="查找文档内容"
+                aria-invalid={Boolean(regexError)}
                 placeholder={useRegex ? '输入正则表达式...' : '查找文档内容...'}
-                className={`w-full pl-3 pr-16 py-1.5 text-xs rounded-xl transition-colors border bg-[var(--surface-input-subtle)] ${
+                className={`w-full pl-3 pr-16 py-1.5 text-xs rounded-xl transition-colors border bg-[var(--surface-input-subtle)] outline-none focus:outline-none focus-visible:outline-none ${
                   regexError
                     ? 'border-[var(--accent-danger)] ring-1 ring-[var(--accent-danger-ring)]'
                     : darkMode
@@ -177,6 +249,7 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
                 <button
                   type="button"
                   onClick={() => setFindQuery('')}
+                  aria-label="清空查找词"
                   title="清空查找词"
                   className="p-0.5 rounded-full text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
                 >
@@ -187,7 +260,8 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
 
             <button
               type="button"
-              onClick={() => setFindOpen(false)}
+              onClick={handleCloseFind}
+              aria-label="关闭查找"
               title="关闭查找 (Esc)"
               className={`h-7 w-7 rounded-full flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
                 darkMode
@@ -208,6 +282,7 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
               <button
                 type="button"
                 onClick={() => setCaseSensitive((v) => !v)}
+                aria-pressed={caseSensitive}
                 title="区分大小写 (Aa)"
                 className={getOptionCapsuleClass(caseSensitive)}
               >
@@ -217,6 +292,7 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
               <button
                 type="button"
                 onClick={() => setWholeWord((v) => !v)}
+                aria-pressed={wholeWord}
                 title="全词匹配"
                 className={getOptionCapsuleClass(wholeWord)}
               >
@@ -226,6 +302,7 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
               <button
                 type="button"
                 onClick={() => setUseRegex((v) => !v)}
+                aria-pressed={useRegex}
                 title="使用正则表达式匹配 (.*)"
                 className={getOptionCapsuleClass(useRegex)}
               >
@@ -238,7 +315,11 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
             <div
               className={`flex items-center gap-0.5 p-0.5 pl-2.5 rounded-full shrink-0 ${pillGroupClass}`}
             >
-              <span className="min-w-[58px] text-center text-[11px] font-editorial-mono tabular-nums tracking-tight mr-0.5 whitespace-nowrap">
+              <span
+                aria-live="polite"
+                aria-atomic="true"
+                className="min-w-[58px] text-center text-[11px] font-editorial-mono tabular-nums tracking-tight mr-0.5 whitespace-nowrap"
+              >
                 {regexError ? (
                   <span className="text-[var(--accent-danger)]">语法错</span>
                 ) : findQuery ? (
@@ -260,18 +341,20 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
               </span>
               <button
                 type="button"
-                onClick={() => jumpToMatch('prev')}
+                onClick={() => jumpToMatch('prev', { preserveFocus: true })}
                 disabled={findMatches.length === 0}
-                title="上一个匹配项 (Shift + Enter)"
+                aria-label="上一个匹配项"
+                title="上一个匹配项 (Shift + Enter / Shift + F3)"
                 className={`${navBtnClass} disabled:opacity-35 disabled:pointer-events-none`}
               >
                 <ArrowUp className="w-3 h-3" />
               </button>
               <button
                 type="button"
-                onClick={() => jumpToMatch('next')}
+                onClick={() => jumpToMatch('next', { preserveFocus: true })}
                 disabled={findMatches.length === 0}
-                title="下一个匹配项 (Enter)"
+                aria-label="下一个匹配项"
+                title="下一个匹配项 (Enter / F3)"
                 className={`${navBtnClass} disabled:opacity-35 disabled:pointer-events-none`}
               >
                 <ArrowDown className="w-3 h-3" />
@@ -286,21 +369,23 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
                   {/* Row 3: Replace Input (Full Unclipped Border & Focus Ring) */}
                   <div className="relative flex items-center">
                     <input
+                      ref={replaceInputRef}
                       value={replaceQuery}
                       onChange={(e) => setReplaceQuery(e.target.value)}
                       onKeyDown={(e) => {
+                        if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                         if (e.key === 'Enter') {
                           e.preventDefault();
                           if (e.ctrlKey || e.metaKey) {
                             handleReplaceAll();
                           } else {
-                            handleReplaceSingle();
+                            handleReplaceSingle({ preserveFocus: true });
                           }
                         }
-                        if (e.key === 'Escape') setFindOpen(false);
                       }}
+                      aria-label="替换为"
                       placeholder="替换为... (支持 \n 换行)"
-                      className={`w-full pl-3 pr-7 py-1.5 text-xs rounded-xl transition-colors border bg-[var(--surface-input-subtle)] ${
+                      className={`w-full pl-3 pr-7 py-1.5 text-xs rounded-xl transition-colors border bg-[var(--surface-input-subtle)] outline-none focus:outline-none focus-visible:outline-none ${
                         darkMode
                           ? 'border-white/[0.06] focus:border-[#A8C7FA] focus:ring-1 focus:ring-[#A8C7FA]/55 text-[#E3E3E3] placeholder:text-[var(--text-muted)]'
                           : 'border-black/[0.06] focus:border-[#0B57D0] focus:ring-1 focus:ring-[#0B57D0]/45 text-[#1F1F1F] placeholder:text-[var(--text-muted)]'
@@ -313,6 +398,7 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
                       <button
                         type="button"
                         onClick={() => setReplaceQuery('')}
+                        aria-label="清空替换词"
                         title="清空替换词"
                         className="p-0.5 rounded-full text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
                       >
@@ -345,7 +431,7 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
-                        onClick={handleReplaceSingle}
+                        onClick={() => handleReplaceSingle({ preserveFocus: true })}
                         disabled={findMatches.length === 0}
                         title="替换当前选中匹配项并跳至下一处 (Enter)"
                         className={`h-6 px-2.5 rounded-full text-[11px] font-medium flex items-center gap-1 transition-[color,background-color,transform,opacity] duration-100 cursor-pointer active:scale-95 disabled:opacity-35 disabled:pointer-events-none ${
