@@ -11,6 +11,8 @@ export interface FsaPermissionDescriptor {
 export interface FsaWritableFileStream {
   write(data: string | Blob | BufferSource): Promise<void>;
   close(): Promise<void>;
+  /** 写入异常时中止临时流，避免提交截断数据覆盖原文件 */
+  abort?: (reason?: unknown) => Promise<void>;
 }
 
 export interface FsaHandleBase {

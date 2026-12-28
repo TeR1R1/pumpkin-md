@@ -357,6 +357,52 @@ export function isSafeImageUrl(rawUrl: string): boolean {
   return true;
 }
 
+/**
+ * 对单个路径段执行带异常兜底的百分号解码，避免非标准 `%` 片段（如 `100%完成.png`）抛出 URIError。
+ */
+function safeDecodePathSegment(segment: string): string {
+  if (!segment.includes('%')) return segment;
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+}
+
+/**
+ * 解析 Markdown 链接或图片括号内的目标地址，剥离可选尖括号 `<...>` 与双引号/单引号/圆括号形式的可选标题，
+ * 并兼容尖括号内包含空格或括号的本地路径。
+ */
+export function parseMarkdownLinkDestination(rawDestination: string): string {
+  const trimmed = (rawDestination || '').trim();
+  if (!trimmed) return '';
+
+  // 1. 尖括号包裹的目标地址：`<assets/my pic.png> "标题"`
+  if (trimmed.startsWith('<')) {
+    let endIdx = -1;
+    for (let i = 1; i < trimmed.length; i++) {
+      if (trimmed[i] === '\\' && i + 1 < trimmed.length) {
+        i += 1;
+        continue;
+      }
+      if (trimmed[i] === '>') {
+        endIdx = i;
+        break;
+      }
+    }
+    if (endIdx > 0) {
+      return trimmed.slice(1, endIdx).trim();
+    }
+  }
+
+  // 2. 非尖括号目标地址：剥离尾部可选标题（"title" / 'title' / (title)）
+  const withoutTitle = trimmed.replace(
+    /\s+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^)\\])*\))\s*$/,
+    ''
+  );
+  return withoutTitle.trim();
+}
+
 export function resolveRelativeWorkspacePath(
   rawUrl: string,
   currentDocPath?: string
@@ -367,24 +413,38 @@ export function resolveRelativeWorkspacePath(
     return null;
   }
 
-  let resolvedPath = url;
-  if (!url.startsWith('/')) {
-    const baseDir = currentDocPath
-      ? currentDocPath.slice(0, Math.max(0, currentDocPath.lastIndexOf('/')))
-      : "/TeRiRi's Home";
-    const segments = `${baseDir}/${url}`.split('/');
-    const normalized: string[] = [];
-    for (const seg of segments) {
-      if (!seg || seg === '.') continue;
-      if (seg === '..') {
-        normalized.pop();
-      } else {
-        normalized.push(seg);
-      }
+  // 拼接工作区路径前先剥离 #hash 与 ?query，避免查询参数污染本地文件名
+  const withoutHash = url.split('#')[0] ?? '';
+  const withoutQuery = (withoutHash.split('?')[0] ?? '').trim();
+  if (!withoutQuery) return null;
+
+  const isRootAnchored = withoutQuery.startsWith('/');
+  const decodedUrl = withoutQuery
+    .split('/')
+    .map((seg) => safeDecodePathSegment(seg))
+    .join('/');
+
+  const rawCombinedPath = isRootAnchored
+    ? decodedUrl
+    : `${
+        currentDocPath
+          ? currentDocPath.slice(0, Math.max(0, currentDocPath.lastIndexOf('/')))
+          : "/TeRiRi's Home"
+      }/${decodedUrl}`;
+
+  // 对相对路径与 `/` 开头路径统一执行 `.` 与 `..` 段折叠
+  const segments = rawCombinedPath.split('/');
+  const normalized: string[] = [];
+  for (const seg of segments) {
+    if (!seg || seg === '.') continue;
+    if (seg === '..') {
+      normalized.pop();
+    } else {
+      normalized.push(seg);
     }
-    resolvedPath = `/${normalized.join('/')}`;
   }
-  return resolvedPath;
+
+  return `/${normalized.join('/')}`;
 }
 
 export function resolveSafeImageUrl(rawUrl: string, currentDocPath?: string): string | null {
@@ -556,16 +616,70 @@ export function extractLineRichPreviewItems(
     if (expr) items.push({ kind: 'math', displayMode: false, expr });
   }
 
-  // 4. Markdown images & videos ![alt](url)
-  const imgRe = /!\[([^\]\n]*)\]\(([^)\n]+)\)/g;
-  while ((m = imgRe.exec(line)) !== null) {
-    const url = m[2].trim();
-    const isVideo = isVideoUrl(url) || isUnsupportedVideoUrl(url);
-    items.push({
-      kind: isVideo ? 'video' : 'image',
-      alt: m[1] || (isVideo ? '视频预览' : '图片预览'),
-      url,
-    });
+  // 4. Markdown 图片与视频语法 ![alt](url "可选标题") / ![alt](<带空格路径> '标题') / ![alt](url (标题))
+  let scanPos = 0;
+  while (scanPos < line.length) {
+    const bangIdx = line.indexOf('![', scanPos);
+    if (bangIdx === -1) break;
+    const closeBracketIdx = line.indexOf(']', bangIdx + 2);
+    if (closeBracketIdx === -1 || line[closeBracketIdx + 1] !== '(') {
+      scanPos = bangIdx + 2;
+      continue;
+    }
+
+    const altText = line.slice(bangIdx + 2, closeBracketIdx);
+    let cursor = closeBracketIdx + 2;
+    let parenDepth = 1;
+    let inAngle = false;
+    let activeQuote: '"' | "'" | null = null;
+    let closeParenIdx = -1;
+
+    while (cursor < line.length) {
+      const ch = line[cursor];
+      if (ch === '\\' && cursor + 1 < line.length) {
+        cursor += 2;
+        continue;
+      }
+      if (activeQuote) {
+        if (ch === activeQuote) {
+          activeQuote = null;
+        }
+      } else if (inAngle) {
+        if (ch === '>') {
+          inAngle = false;
+        }
+      } else if (ch === '<') {
+        inAngle = true;
+      } else if (ch === '"' || ch === "'") {
+        activeQuote = ch;
+      } else if (ch === '(') {
+        parenDepth += 1;
+      } else if (ch === ')') {
+        parenDepth -= 1;
+        if (parenDepth === 0) {
+          closeParenIdx = cursor;
+          break;
+        }
+      }
+      cursor += 1;
+    }
+
+    if (closeParenIdx === -1) {
+      scanPos = closeBracketIdx + 2;
+      continue;
+    }
+
+    const rawDest = line.slice(closeBracketIdx + 2, closeParenIdx);
+    const url = parseMarkdownLinkDestination(rawDest);
+    if (url) {
+      const isVideo = isVideoUrl(url) || isUnsupportedVideoUrl(url);
+      items.push({
+        kind: isVideo ? 'video' : 'image',
+        alt: altText || (isVideo ? '视频预览' : '图片预览'),
+        url,
+      });
+    }
+    scanPos = closeParenIdx + 1;
   }
 
   // 5. Standalone single-line HTML <video ...> tag

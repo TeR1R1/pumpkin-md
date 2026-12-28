@@ -15,10 +15,15 @@ import {
 } from '../src/workspace/workspaceStorage.ts';
 import { LocalIdbWorkspaceProvider } from '../src/workspace/localIdbWorkspaceProvider.ts';
 import { LocalFsWorkspaceProvider } from '../src/workspace/localFsWorkspaceProvider.ts';
-import type { FsaDirectoryHandle, FsaFileHandle } from '../src/workspace/types.ts';
+import {
+  WorkspaceProviderError,
+  type FsaDirectoryHandle,
+  type FsaFileHandle,
+} from '../src/workspace/types.ts';
 import {
   listAllIdbDocCache,
   migrateIdbDocCachePrefix,
+  openWorkspaceDb,
   removeIdbDocCachePrefix,
   writeIdbDocCache,
 } from '../src/utils/idbDocStore.ts';
@@ -184,6 +189,14 @@ class FakeIDBTransaction {
     queueMicrotask(() => {
       this.autoCompleteScheduled = false;
       if (!this.completed && this.pendingOps === 0 && !this.error) {
+        if (this.mode === 'readwrite' && this.db.factory.abortNextWriteTxError) {
+          const abortErr = this.db.factory.abortNextWriteTxError;
+          this.db.factory.abortNextWriteTxError = null;
+          this.completed = true;
+          this.error = abortErr;
+          this.onabort?.(new Event('abort'));
+          return;
+        }
         this.completed = true;
         this.oncomplete?.(new Event('complete'));
       }
@@ -373,6 +386,8 @@ class FakeIndexedDB {
   readonly openConnections: FakeIDBDatabase[] = [];
   openCount = 0;
   closeCount = 0;
+  blockNextOpenOnce = false;
+  abortNextWriteTxError: Error | null = null;
 
   seedDatabase(name: string, version: number): FakeDbState {
     const state: FakeDbState = { name, version, stores: new Map() };
@@ -385,6 +400,11 @@ class FakeIndexedDB {
     const req = new FakeIDBRequest<FakeIDBDatabase>();
 
     queueMicrotask(() => {
+      if (this.blockNextOpenOnce) {
+        this.blockNextOpenOnce = false;
+        req.onblocked?.(new Event('blocked'));
+        return;
+      }
       let state = this.databases.get(name);
       const oldVersion = state ? state.version : 0;
       if (!state) {
@@ -848,5 +868,219 @@ describe('IndexedDB v2 virtual workspace storage, connection reuse, dispose() & 
     );
     const remainingWs1 = await listAllIdbDocCache('local-idb:1');
     assert.equal(remainingWs1.length, 1);
+  });
+
+  it('recovers openWorkspaceDb after onblocked and treats transaction onabort as failure in idbDocStore', async () => {
+    // 1. 首次打开遇到 onblocked 返回 null，但必须清空 dbPromise 以便后续重试成功
+    fakeIdb.blockNextOpenOnce = true;
+    const blockedDb = await openWorkspaceDb();
+    assert.equal(blockedDb, null);
+
+    const recoveredDb = await openWorkspaceDb();
+    assert.ok(recoveredDb, 'onblocked 后再次调用 openWorkspaceDb 应恢复成功');
+    assert.equal(fakeIdb.openCount, 2);
+
+    // 2. req.onsuccess 触发后若事务最终 onabort，writeIdbDocCache 必须返回 false
+    fakeIdb.abortNextWriteTxError = Object.assign(new Error('QuotaExceededError'), {
+      name: 'QuotaExceededError',
+    });
+    const abortedWrite = await writeIdbDocCache('/notes/aborted.md', 'should fail', {
+      dirty: true,
+      updatedAt: 100,
+    });
+    assert.equal(abortedWrite, false);
+
+    // 后续正常写入仍可成功提交
+    const okWrite = await writeIdbDocCache('/notes/ok.md', 'persisted', {
+      dirty: false,
+      updatedAt: 200,
+    });
+    assert.equal(okWrite, true);
+  });
+
+  it('keeps LocalIdbWorkspaceProvider memory state and assetUrlCache intact when IndexedDB persistence fails', async () => {
+    const now = Date.now();
+    const imgBytes = new Uint8Array([137, 80, 78, 71, 1, 2, 3]);
+    const initialRecord: StoredVirtualWorkspaceRecord = {
+      id: 'local-idb:rollback-ws',
+      name: 'rollback-ws',
+      rootPath: '/rollback-ws',
+      files: {
+        '/rollback-ws/note.md': { content: 'Original Content', mtimeMs: now, size: 16 },
+      },
+      assets: {
+        '/rollback-ws/pic.png': {
+          blob: new Blob([imgBytes], { type: 'image/png' }),
+          mimeType: 'image/png',
+          mtimeMs: now,
+          size: imgBytes.byteLength,
+        },
+      },
+      folders: ['/rollback-ws'],
+      lastOpenedAt: now,
+    };
+
+    await saveVirtualWorkspaceRecord(initialRecord);
+    const provider = new LocalIdbWorkspaceProvider(initialRecord);
+    const originalPicUrl = await provider.resolveAssetUrl('/rollback-ws/pic.png');
+    assert.ok(originalPicUrl);
+
+    const failNextWrite = () => {
+      fakeIdb.abortNextWriteTxError = Object.assign(new Error('QuotaExceededError'), {
+        name: 'QuotaExceededError',
+      });
+    };
+
+    // 1. writeFile 写盘失败 -> 原文件内容与新目录均不得写入内存态
+    failNextWrite();
+    await assert.rejects(() => provider.writeFile('/rollback-ws/sub/new.md', 'Draft'));
+    await assert.rejects(() => provider.readFile('/rollback-ws/sub/new.md'), /文件不存在/);
+    assert.equal((await provider.readFile('/rollback-ws/note.md')).content, 'Original Content');
+
+    // 2. createFolder 写盘失败 -> 内存目录树不包含新目录
+    failNextWrite();
+    await assert.rejects(() => provider.createFolder('/rollback-ws/failed-dir'));
+    const treeAfterFolderFail = await provider.listTree();
+    assert.equal(
+      treeAfterFolderFail.tree[0].children?.some((c) => c.path === '/rollback-ws/failed-dir'),
+      false
+    );
+
+    // 3. renameItem 写盘失败 -> 文件与 Object URL 缓存维持原路径
+    failNextWrite();
+    await assert.rejects(() =>
+      provider.renameItem('/rollback-ws/pic.png', '/rollback-ws/pic-renamed.png')
+    );
+    assert.equal(await provider.resolveAssetUrl('/rollback-ws/pic.png'), originalPicUrl);
+    assert.equal(await provider.resolveAssetUrl('/rollback-ws/pic-renamed.png'), null);
+
+    // 4. deleteItem 写盘失败 -> 文件与缓存 URL 不被删除或回收
+    const revokedBeforeDeleteFail = revokedUrls.length;
+    failNextWrite();
+    await assert.rejects(() => provider.deleteItem('/rollback-ws/pic.png'));
+    assert.equal(revokedUrls.length, revokedBeforeDeleteFail);
+    assert.equal(await provider.resolveAssetUrl('/rollback-ws/pic.png'), originalPicUrl);
+
+    // 5. writeBinaryAsset 写盘失败 -> 不写入内存资源表也不泄漏新 Object URL
+    const createdBeforeAssetFail = createdUrls.length;
+    failNextWrite();
+    await assert.rejects(() =>
+      provider.writeBinaryAsset('/rollback-ws/assets/fail.png', imgBytes, { mimeType: 'image/png' })
+    );
+    assert.equal(createdUrls.length, createdBeforeAssetFail);
+    assert.equal(await provider.resolveAssetUrl('/rollback-ws/assets/fail.png'), null);
+
+    provider.dispose();
+  });
+
+  it('aborts writable stream instead of closing on LocalFsWorkspaceProvider write failure and blocks self-nesting directory moves', async () => {
+    let writeFailCloseCalls = 0;
+    let writeFailAbortCalls = 0;
+    let legacyCloseCalls = 0;
+    let dirEntriesVisited = 0;
+
+    const makeFailingFileHandle = (name: string, withAbort: boolean): FsaFileHandle => ({
+      kind: 'file',
+      name,
+      async getFile() {
+        return new File(['existing'], name, { type: 'text/plain', lastModified: 10 });
+      },
+      async createWritable() {
+        if (withAbort) {
+          return {
+            async write() {
+              throw new Error('disk full');
+            },
+            async close() {
+              writeFailCloseCalls += 1;
+            },
+            async abort() {
+              writeFailAbortCalls += 1;
+            },
+          };
+        }
+        return {
+          async write() {
+            throw new Error('disk full legacy');
+          },
+          async close() {
+            legacyCloseCalls += 1;
+          },
+        };
+      },
+    });
+
+    const subDirHandle: FsaDirectoryHandle = {
+      kind: 'directory',
+      name: 'docs',
+      async *entries() {
+        dirEntriesVisited += 1;
+      },
+      async getFileHandle() {
+        throw Object.assign(new Error('NotFound'), { name: 'NotFoundError' });
+      },
+      async getDirectoryHandle() {
+        throw Object.assign(new Error('NotFound'), { name: 'NotFoundError' });
+      },
+      async removeEntry() {},
+    };
+
+    const rootHandle: FsaDirectoryHandle = {
+      kind: 'directory',
+      name: 'LocalVault',
+      async queryPermission() {
+        return 'granted';
+      },
+      async *entries() {
+        yield ['docs', subDirHandle];
+      },
+      async getFileHandle(name: string) {
+        if (name === 'legacy.md') return makeFailingFileHandle(name, false);
+        return makeFailingFileHandle(name, true);
+      },
+      async getDirectoryHandle(name: string) {
+        if (name === 'docs') return subDirHandle;
+        throw Object.assign(new Error('NotFound'), { name: 'NotFoundError' });
+      },
+      async removeEntry() {},
+    };
+
+    const fsProvider = new LocalFsWorkspaceProvider(rootHandle, 'local-fs:abort-guard');
+
+    // 1. writeFile 写入失败时仅调用 abort，绝不调用 close
+    await assert.rejects(
+      () => fsProvider.writeFile('/LocalVault/note.md', 'truncated'),
+      (err: unknown) => err instanceof WorkspaceProviderError && err.code === 'IO_ERROR'
+    );
+    assert.equal(writeFailAbortCalls, 1);
+    assert.equal(writeFailCloseCalls, 0);
+
+    // 2. writeBinaryAsset 写入失败时同样仅调用 abort，绝不调用 close
+    await assert.rejects(
+      () => fsProvider.writeBinaryAsset('/LocalVault/pic.png', new Uint8Array([1, 2, 3])),
+      (err: unknown) => err instanceof WorkspaceProviderError && err.code === 'IO_ERROR'
+    );
+    assert.equal(writeFailAbortCalls, 2);
+    assert.equal(writeFailCloseCalls, 0);
+
+    // 3. 兼容不支持 writable.abort 的旧版/模拟句柄：不调用 close 且正常抛出 WorkspaceProviderError
+    await assert.rejects(
+      () => fsProvider.writeFile('/LocalVault/legacy.md', 'truncated'),
+      (err: unknown) => err instanceof WorkspaceProviderError && err.code === 'IO_ERROR'
+    );
+    assert.equal(legacyCloseCalls, 0);
+
+    // 4. 拦截目录移动到自身子目录或同路径，抛出 WorkspaceProviderError 且不触发递归复制
+    await assert.rejects(
+      () => fsProvider.renameItem('/LocalVault/docs', '/LocalVault/docs/sub'),
+      (err: unknown) => err instanceof WorkspaceProviderError && /自身子目录/.test(err.message)
+    );
+    await assert.rejects(
+      () => fsProvider.renameItem('/LocalVault/docs', '/LocalVault/docs'),
+      (err: unknown) => err instanceof WorkspaceProviderError
+    );
+    assert.equal(dirEntriesVisited, 0);
+
+    fsProvider.dispose();
   });
 });
