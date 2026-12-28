@@ -23,6 +23,7 @@ import { SmoothSwap } from '../MotionPrimitives';
 import {
   ASTROLABE_FILTER_OPTIONS,
   ASTROLABE_RELATION_LABELS,
+  ASTROLABE_SVG_SIZE,
   buildWikilinkAstrolabeGraph,
   computeAlidadeAzimuthDeg,
   filterAstrolabeGraph,
@@ -32,6 +33,7 @@ import {
   type AstrolabeFilterMode,
   type AstrolabeNode,
 } from '../../utils/wikilinkAstrolabeHelpers';
+import { useDampedPointerParallax } from '../../hooks/useDampedPointerParallax';
 import { WikilinkAstrolabeSvg } from './WikilinkAstrolabeSvg';
 import '../../styles/optical-instruments.css';
 
@@ -47,6 +49,7 @@ export const WikilinkAstrolabeDialog = React.memo(function WikilinkAstrolabeDial
   onCreateMissingDoc,
 }: WikilinkAstrolabeProps) {
   const {
+    animDurationScale,
     uiSpring,
     instrumentSpring,
     pressDetent,
@@ -54,6 +57,34 @@ export const WikilinkAstrolabeDialog = React.memo(function WikilinkAstrolabeDial
     uiScrimTransition,
     reducedMotion,
   } = useMotionConfig();
+
+  // 接入共享 rAF 指数阻尼指针视差，统一三台光学仪器的单源阻尼手感
+  const {
+    pointerNorm: dampedPointerNorm,
+    isHovered: isDialHovered,
+    handlePointerEnter: handleDialPointerEnter,
+    handlePointerMove: handleDialPointerMove,
+    handlePointerLeave: handleDialPointerLeave,
+  } = useDampedPointerParallax({
+    active: open,
+    reducedMotion,
+    animDurationScale,
+  });
+
+  const dampedPointerSvgPos = useMemo(() => {
+    if (reducedMotion) return null;
+    if (
+      !isDialHovered &&
+      Math.abs(dampedPointerNorm.x) < 0.002 &&
+      Math.abs(dampedPointerNorm.y) < 0.002
+    ) {
+      return null;
+    }
+    return {
+      x: Number((((dampedPointerNorm.x + 1) * 0.5) * ASTROLABE_SVG_SIZE).toFixed(2)),
+      y: Number((((dampedPointerNorm.y + 1) * 0.5) * ASTROLABE_SVG_SIZE).toFixed(2)),
+    };
+  }, [reducedMotion, isDialHovered, dampedPointerNorm.x, dampedPointerNorm.y]);
 
   const [focalPath, setFocalPath] = useState<string | null>(currentDocPath);
   const [filterMode, setFilterMode] = useState<AstrolabeFilterMode>('all');
@@ -285,7 +316,7 @@ export const WikilinkAstrolabeDialog = React.memo(function WikilinkAstrolabeDial
             exit={
               reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: 8 }
             }
-            transition={uiPopoverTransition}
+            transition={reducedMotion ? uiPopoverTransition : instrumentSpring}
             onClick={(e) => e.stopPropagation()}
             className={`w-full max-w-[700px] ${FLOATING_RADIUS_CLASSES.panel} overflow-hidden flex flex-col max-h-[88vh] outline-none select-none ${getSurfaceClass('panel', darkMode)}`}
           >
@@ -442,6 +473,11 @@ export const WikilinkAstrolabeDialog = React.memo(function WikilinkAstrolabeDial
                       onHoverNode={setHoveredNodeId}
                       onSelectNode={handleSelectNodeFromDial}
                       onActivateNode={handleActivateNode}
+                      pointerSvgPos={dampedPointerSvgPos}
+                      isPointerActive={isDialHovered}
+                      onDialPointerEnter={handleDialPointerEnter}
+                      onDialPointerMove={handleDialPointerMove}
+                      onDialPointerLeave={handleDialPointerLeave}
                       tokens={tokens}
                       darkMode={darkMode}
                       reducedMotion={reducedMotion}

@@ -1,4 +1,4 @@
-import React, { useId, useMemo, useState } from 'react';
+import React, { useId, useMemo, useRef } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { getOpticalBeamTransition } from '../MotionPrimitives';
 import { INSTANT_TRANSITION, useMotionConfig } from '../../contexts/MotionConfigContext';
@@ -9,9 +9,12 @@ import {
   ASTROLABE_SVG_SIZE,
   computeAlidadeAzimuthDeg,
   computeAstrolabeDomeOptics,
+  computeCurvedControlPoint,
   computeMagneticOffset,
+  getAstrolabeEdgeCurvature,
   getRelationColor,
   getRelationSoftBg,
+  unwrapShortestAngleDeg,
   type AstrolabeEdge,
   type AstrolabeNode,
   type AstrolabeThemeTokens,
@@ -27,6 +30,13 @@ export interface WikilinkAstrolabeSvgProps {
   onHoverNode: (nodeId: string | null) => void;
   onSelectNode: (node: AstrolabeNode) => void;
   onActivateNode: (node: AstrolabeNode) => void;
+  /** 由上游共享 rAF 阻尼钩子透传的星盘 SVG 坐标 */
+  pointerSvgPos?: { x: number; y: number } | null;
+  /** 指针当前是否悬停在星盘舞台内（用于磁吸吸附释放） */
+  isPointerActive?: boolean;
+  onDialPointerEnter?: (e: React.PointerEvent<SVGSVGElement>) => void;
+  onDialPointerMove?: (e: React.PointerEvent<SVGSVGElement>) => void;
+  onDialPointerLeave?: () => void;
   tokens: AstrolabeThemeTokens;
   darkMode: boolean;
   reducedMotion: boolean;
@@ -88,14 +98,17 @@ export const WikilinkAstrolabeSvg = React.memo(function WikilinkAstrolabeSvg({
   onHoverNode,
   onSelectNode,
   onActivateNode,
+  pointerSvgPos = null,
+  isPointerActive = false,
+  onDialPointerEnter,
+  onDialPointerMove,
+  onDialPointerLeave,
   tokens,
   darkMode,
   reducedMotion,
 }: WikilinkAstrolabeSvgProps) {
   const uid = useId().replace(/:/g, '');
-  const [pointerSvgPos, setPointerSvgPos] = useState<{ x: number; y: number } | null>(
-    null
-  );
+  const prevAlidadeAngleRef = useRef<number | null>(null);
 
   const activeFocusId = hoveredNodeId ?? selectedNodeId;
   const { instrumentSpring, animDurationScale } = useMotionConfig();
@@ -114,6 +127,20 @@ export const WikilinkAstrolabeSvg = React.memo(function WikilinkAstrolabeSvg({
     [activeFocusNode]
   );
 
+  // 按最短弧度差累计展开游标角度，避免跨越 0°/360° 时反向甩圈
+  const alidadeContinuousDeg = useMemo(() => {
+    if (alidadeAzimuthDeg === null) {
+      return null;
+    }
+    if (reducedMotion) {
+      prevAlidadeAngleRef.current = alidadeAzimuthDeg;
+      return alidadeAzimuthDeg;
+    }
+    const unwrapped = unwrapShortestAngleDeg(prevAlidadeAngleRef.current, alidadeAzimuthDeg);
+    prevAlidadeAngleRef.current = unwrapped;
+    return unwrapped;
+  }, [alidadeAzimuthDeg, reducedMotion]);
+
   const domeOptics = useMemo(
     () =>
       computeAstrolabeDomeOptics(
@@ -124,6 +151,30 @@ export const WikilinkAstrolabeSvg = React.memo(function WikilinkAstrolabeSvg({
       ),
     [pointerSvgPos?.x, pointerSvgPos?.y, reducedMotion]
   );
+
+  // 预先统一计算各节点叠加磁吸偏移后的目标坐标，供光纤连线与星点同源消费
+  const nodeTargetPositions = useMemo(() => {
+    const map = new Map<string, { x: number; y: number }>();
+    const magneticPointer = isPointerActive ? pointerSvgPos : null;
+    for (const node of visibleNodes) {
+      const isCenter = node.hop === 0;
+      const mag =
+        isCenter || reducedMotion
+          ? { dx: 0, dy: 0 }
+          : computeMagneticOffset(
+              node.x,
+              node.y,
+              magneticPointer?.x ?? null,
+              magneticPointer?.y ?? null,
+              reducedMotion
+            );
+      map.set(node.id, {
+        x: Number((node.x + mag.dx).toFixed(2)),
+        y: Number((node.y + mag.dy).toFixed(2)),
+      });
+    }
+    return map;
+  }, [visibleNodes, isPointerActive, pointerSvgPos, reducedMotion]);
 
   // Subtle mechanical vernier bezel micro-rotation combining active node azimuth & pointer parallax
   const bezelRotationDeg = useMemo(() => {
@@ -145,17 +196,16 @@ export const WikilinkAstrolabeSvg = React.memo(function WikilinkAstrolabeSvg({
     return set;
   }, [activeFocusId, visibleEdges]);
 
+  const handleSvgPointerEnter = (e: React.PointerEvent<SVGSVGElement>) => {
+    onDialPointerEnter?.(e);
+  };
+
   const handleSvgPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
-    if (reducedMotion) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
-    const x = ((e.clientX - rect.left) / rect.width) * ASTROLABE_SVG_SIZE;
-    const y = ((e.clientY - rect.top) / rect.height) * ASTROLABE_SVG_SIZE;
-    setPointerSvgPos({ x, y });
+    onDialPointerMove?.(e);
   };
 
   const handleSvgPointerLeave = () => {
-    setPointerSvgPos(null);
+    onDialPointerLeave?.();
     onHoverNode(null);
   };
 
@@ -176,6 +226,7 @@ export const WikilinkAstrolabeSvg = React.memo(function WikilinkAstrolabeSvg({
       data-testid="wikilink-astrolabe-svg"
       viewBox={`0 0 ${ASTROLABE_SVG_SIZE} ${ASTROLABE_SVG_SIZE}`}
       className="w-full h-full max-w-[440px] max-h-[440px] select-none overflow-visible"
+      onPointerEnter={handleSvgPointerEnter}
       onPointerMove={handleSvgPointerMove}
       onPointerLeave={handleSvgPointerLeave}
       role="img"
@@ -406,14 +457,9 @@ export const WikilinkAstrolabeSvg = React.memo(function WikilinkAstrolabeSvg({
             fill={`url(#${innerShadowGradId})`}
           />
 
-          {/* Pointer-reactive curved Fresnel glass dome top specular crescent */}
+          {/* 穹顶菲涅尔高光由上游单一 rAF 阻尼源直接驱动，不叠加 CSS transform 过渡 */}
           <g
             transform={`translate(${domeOptics.specularShiftX}, ${domeOptics.specularShiftY})`}
-            style={{
-              transition: reducedMotion
-                ? undefined
-                : `transform ${Math.round(160 * animDurationScale)}ms ease-out`,
-            }}
           >
             <path
               d={`M ${ASTROLABE_CENTER - 152} ${ASTROLABE_CENTER - 84} A 174 174 0 0 1 ${
@@ -542,11 +588,15 @@ export const WikilinkAstrolabeSvg = React.memo(function WikilinkAstrolabeSvg({
         pointerEvents="none"
       >
         <AnimatePresence>
-          {alidadeAzimuthDeg !== null && (
+          {alidadeContinuousDeg !== null && (
             <motion.g
               key="alidade-needle"
-              initial={reducedMotion ? { opacity: 0.9, rotate: alidadeAzimuthDeg } : { opacity: 0, rotate: alidadeAzimuthDeg }}
-              animate={{ opacity: 1, rotate: alidadeAzimuthDeg }}
+              initial={
+                reducedMotion
+                  ? { opacity: 0.9, rotate: alidadeContinuousDeg }
+                  : { opacity: 0, rotate: alidadeContinuousDeg }
+              }
+              animate={{ opacity: 1, rotate: alidadeContinuousDeg }}
               exit={{ opacity: 0 }}
               transition={reducedMotion ? INSTANT_TRANSITION : beamTransition}
               style={{ transformOrigin: '0px 0px' }}
@@ -604,7 +654,23 @@ export const WikilinkAstrolabeSvg = React.memo(function WikilinkAstrolabeSvg({
             activeFocusId !== centerNode?.id &&
             !isHighlighted;
           const strokeColor = getRelationColor(edge.relation, tokens);
-          const pathD = `M ${edge.fromX} ${edge.fromY} Q ${edge.controlX} ${edge.controlY} ${edge.toX} ${edge.toY}`;
+          const fromPos = nodeTargetPositions.get(edge.fromId) ?? {
+            x: edge.fromX,
+            y: edge.fromY,
+          };
+          const toPos = nodeTargetPositions.get(edge.toId) ?? {
+            x: edge.toX,
+            y: edge.toY,
+          };
+          const curvature = getAstrolabeEdgeCurvature(edge.relation, edge.hop);
+          const { controlX, controlY } = computeCurvedControlPoint(
+            fromPos.x,
+            fromPos.y,
+            toPos.x,
+            toPos.y,
+            curvature
+          );
+          const pathD = `M ${fromPos.x} ${fromPos.y} Q ${controlX} ${controlY} ${toPos.x} ${toPos.y}`;
           const strokeWidth =
             edge.hop === 2
               ? isHighlighted
@@ -620,20 +686,26 @@ export const WikilinkAstrolabeSvg = React.memo(function WikilinkAstrolabeSvg({
 
           return (
             <g key={edge.id} pointerEvents="none">
-              {/* Soft optical under-glow for highlighted or mutual fibers */}
+              {/* 外发光层：与星点同源采用 beamTransition 同步插值路径 */}
               {(isHighlighted || edge.relation === 'mutual') && !isDimmed && (
-                <path
-                  d={pathD}
+                <motion.path
+                  initial={false}
+                  animate={{ d: pathD, opacity: isHighlighted ? 0.22 : 0.12 }}
+                  transition={beamTransition}
                   fill="none"
                   stroke={strokeColor}
                   strokeWidth={strokeWidth + 3.2}
                   strokeLinecap="round"
-                  opacity={isHighlighted ? 0.22 : 0.12}
                 />
               )}
-              {/* Primary light-guide curve */}
-              <path
-                d={pathD}
+              {/* 主光纤导光曲线：动态跟随磁吸偏移与重定中心弹簧同步形变 */}
+              <motion.path
+                initial={false}
+                animate={{
+                  d: pathD,
+                  opacity: isDimmed ? 0.22 : edge.hop === 2 ? 0.65 : 0.88,
+                }}
+                transition={beamTransition}
                 fill="none"
                 stroke={strokeColor}
                 strokeWidth={strokeWidth}
@@ -645,23 +717,25 @@ export const WikilinkAstrolabeSvg = React.memo(function WikilinkAstrolabeSvg({
                     : undefined
                 }
                 strokeLinecap="round"
-                opacity={isDimmed ? 0.22 : edge.hop === 2 ? 0.65 : 0.88}
               />
-              {/* Optical Shimmer Flow Arc on Hover/Selection (disabled in reducedMotion) */}
+              {/* 悬停/选中流光层：路径与主光纤同源弹簧插值，流光沿路径循环流动 */}
               {isHighlighted && !reducedMotion && (
                 <motion.path
-                  d={pathD}
                   fill="none"
                   stroke={tokens.flowShimmer}
                   strokeWidth={edge.hop === 2 ? 1.8 : 2.3}
                   strokeLinecap="round"
                   strokeDasharray="10 26"
-                  initial={{ strokeDashoffset: 36, opacity: 0.88 }}
-                  animate={{ strokeDashoffset: 0, opacity: 0.92 }}
+                  initial={{ d: pathD, strokeDashoffset: 36, opacity: 0.88 }}
+                  animate={{ d: pathD, strokeDashoffset: 0, opacity: 0.92 }}
                   transition={{
-                    duration: Number((1.15 * animDurationScale).toFixed(3)),
-                    repeat: Infinity,
-                    ease: 'linear',
+                    d: beamTransition,
+                    strokeDashoffset: {
+                      duration: Number((1.15 * animDurationScale).toFixed(3)),
+                      repeat: Infinity,
+                      ease: 'linear',
+                    },
+                    opacity: beamTransition,
                   }}
                 />
               )}
@@ -690,19 +764,12 @@ export const WikilinkAstrolabeSvg = React.memo(function WikilinkAstrolabeSvg({
               : 7.2
             : 5.2;
 
-          const mag =
-            isCenter || reducedMotion
-              ? { dx: 0, dy: 0 }
-              : computeMagneticOffset(
-                  node.x,
-                  node.y,
-                  pointerSvgPos?.x ?? null,
-                  pointerSvgPos?.y ?? null,
-                  reducedMotion
-                );
-
-          const targetX = node.x + mag.dx;
-          const targetY = node.y + mag.dy;
+          const targetPos = nodeTargetPositions.get(node.id) ?? {
+            x: node.x,
+            y: node.y,
+          };
+          const targetX = targetPos.x;
+          const targetY = targetPos.y;
 
           const showLabel =
             isCenter ||

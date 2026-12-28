@@ -391,42 +391,63 @@ export const FocusPrismSvg = React.memo(function FocusPrismSvg({
           opacity={0.65}
         />
 
-        {/* Collimated incident light ray entering left facet (running / completed / hovered) */}
-        {(isRunning || isCompleted || (isHovered && !reducedMotion)) && (
-          <g pointerEvents="none">
-            <line
-              x1={49.5}
-              y1={86}
-              x2={61}
-              y2={86}
-              stroke={`url(#${incidentRayGradId})`}
-              strokeWidth={isRunning ? 2.4 : 1.6}
-              strokeLinecap="round"
-              opacity={isRunning ? 0.92 : isCompleted ? 0.8 : 0.45}
-              className={isRunning && !reducedMotion ? 'prism-incident-ray' : undefined}
-            />
-            <line
-              x1={49.5}
-              y1={86}
-              x2={61}
-              y2={86}
-              stroke="#FFFFFF"
-              strokeWidth={0.85}
-              strokeLinecap="round"
-              opacity={isRunning ? 0.85 : 0.45}
-            />
-          </g>
-        )}
+        {/* 入射激光束：补齐 AnimatePresence + motion.g 平滑淡入淡出 */}
+        <AnimatePresence>
+          {(isRunning || isCompleted || (isHovered && !reducedMotion)) && (
+            <motion.g
+              key="prism-incident-ray"
+              data-testid="focus-prism-incident-ray"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={auraFadeTransition}
+              pointerEvents="none"
+            >
+              <line
+                x1={49.5}
+                y1={86}
+                x2={61}
+                y2={86}
+                stroke={`url(#${incidentRayGradId})`}
+                strokeWidth={isRunning ? 2.4 : 1.6}
+                strokeLinecap="round"
+                opacity={isRunning ? 0.92 : isCompleted ? 0.8 : 0.45}
+                className={isRunning && !reducedMotion ? 'prism-incident-ray' : undefined}
+              />
+              <line
+                x1={49.5}
+                y1={86}
+                x2={61}
+                y2={86}
+                stroke="#FFFFFF"
+                strokeWidth={0.85}
+                strokeLinecap="round"
+                opacity={isRunning ? 0.85 : 0.45}
+              />
+            </motion.g>
+          )}
+        </AnimatePresence>
 
-        {/* Dispersed exit spectrum fan when near completion or completed */}
-        {(isCompleted || (isRunning && clampedProgress > 0.72)) && (
-          <polygon
-            points={`256,82 267,${76 + optics.specularShiftY * 0.25} 267,${96 + optics.specularShiftY * 0.25} 256,90`}
-            fill={`url(#${exitFanGradId})`}
-            opacity={isCompleted ? 0.85 : 0.55}
-            pointerEvents="none"
-          />
-        )}
+        {/* 出射光谱扇：补齐 AnimatePresence + motion.g 平滑淡入淡出 */}
+        <AnimatePresence>
+          {(isCompleted || (isRunning && clampedProgress > 0.72)) && (
+            <motion.g
+              key="prism-exit-fan"
+              data-testid="focus-prism-exit-fan"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={auraFadeTransition}
+              pointerEvents="none"
+            >
+              <polygon
+                points={`256,82 267,${76 + optics.specularShiftY * 0.25} 267,${96 + optics.specularShiftY * 0.25} 256,90`}
+                fill={`url(#${exitFanGradId})`}
+                opacity={isCompleted ? 0.85 : 0.55}
+              />
+            </motion.g>
+          )}
+        </AnimatePresence>
       </g>
 
       {/* === BREATHING OUTER OPTICAL AURA (RUNNING ONLY) === */}
@@ -497,14 +518,9 @@ export const FocusPrismSvg = React.memo(function FocusPrismSvg({
             }
           />
 
-          {/* Secondary counter-dispersed chromatic caustic ribbon shifting with pointer */}
+          {/* 次级色散带由单一 rAF 阻尼源直接驱动，不叠加 CSS transform 过渡 */}
           <g
             transform={`translate(${optics.spectralShiftX}, ${optics.specularShiftY * 0.35})`}
-            style={{
-              transition: reducedMotion
-                ? undefined
-                : `transform ${Math.round(150 * animDurationScale)}ms ease-out`,
-            }}
           >
             <polygon
               points="108,18 176,18 232,124 148,124"
@@ -526,63 +542,68 @@ export const FocusPrismSvg = React.memo(function FocusPrismSvg({
             transition={beamTransition}
           />
 
-          {/* Luminous leading-edge refractive dispersion crest */}
-          {beamWidth > 4 && (
-            <motion.g
-              initial={false}
-              animate={{ x: CRYSTAL_LEFT + beamWidth }}
-              transition={beamTransition}
-            >
-              <rect
-                x={-2.5}
-                y={18}
-                width={2.5}
-                height={106}
-                fill={tokens.beamGlow}
-                opacity={isRunning ? 0.78 : 0.54}
-                style={{
-                  transition: reducedMotion
-                    ? undefined
-                    : `opacity ${Math.round(260 * animDurationScale)}ms ease-out`,
-                }}
-              />
-              <AnimatePresence>
-                {isRunning && !reducedMotion && (
-                  <motion.g
-                    key="prism-leading-glow"
-                    data-testid="focus-prism-leading-glow"
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
-                    transition={auraFadeTransition}
-                  >
-                    <ellipse
-                      cx={-1}
-                      cy={72}
-                      rx={6}
-                      ry={36}
-                      fill={tokens.beamGlow}
-                      fillOpacity={0.48}
-                      className="prism-running-pulse"
-                      style={
-                        {
-                          '--prism-pulse-duration': `${pulseDurationSec}s`,
-                        } as React.CSSProperties
-                      }
-                    />
-                  </motion.g>
-                )}
-              </AnimatePresence>
-            </motion.g>
-          )}
+          {/* 前缘折射光斑：补齐 AnimatePresence + motion.g 平滑淡入淡出，位置与光束同源 beamTransition */}
+          <AnimatePresence>
+            {beamWidth > 4 && (
+              <motion.g
+                key="prism-leading-crest"
+                data-testid="focus-prism-leading-crest"
+                initial={{ x: CRYSTAL_LEFT + beamWidth, opacity: 0 }}
+                animate={{ x: CRYSTAL_LEFT + beamWidth, opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ x: beamTransition, opacity: auraFadeTransition }}
+              >
+                <rect
+                  x={-2.5}
+                  y={18}
+                  width={2.5}
+                  height={106}
+                  fill={tokens.beamGlow}
+                  opacity={isRunning ? 0.78 : 0.54}
+                  style={{
+                    transition: reducedMotion
+                      ? undefined
+                      : `opacity ${Math.round(260 * animDurationScale)}ms ease-out`,
+                  }}
+                />
+                <AnimatePresence>
+                  {isRunning && !reducedMotion && (
+                    <motion.g
+                      key="prism-leading-glow"
+                      data-testid="focus-prism-leading-glow"
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      transition={auraFadeTransition}
+                    >
+                      <ellipse
+                        cx={-1}
+                        cy={72}
+                        rx={6}
+                        ry={36}
+                        fill={tokens.beamGlow}
+                        fillOpacity={0.48}
+                        className="prism-running-pulse"
+                        style={
+                          {
+                            '--prism-pulse-duration': `${pulseDurationSec}s`,
+                          } as React.CSSProperties
+                        }
+                      />
+                    </motion.g>
+                  )}
+                </AnimatePresence>
+              </motion.g>
+            )}
+          </AnimatePresence>
 
-          {/* Pointer-reactive specular glare ribbons gliding across crystal facets */}
+          {/* 表面高光带由单一 rAF 阻尼源驱动位移，仅保留 opacity 过渡 */}
           <g
             transform={`translate(${optics.specularShiftX}, ${optics.specularShiftY})`}
             style={{
               transition: reducedMotion
                 ? undefined
-                : `transform ${Math.round(140 * animDurationScale)}ms ease-out, opacity ${Math.round(200 * animDurationScale)}ms ease-out`,
+                : `opacity ${Math.round(200 * animDurationScale)}ms ease-out`,
             }}
           >
             <polygon
@@ -688,7 +709,7 @@ export const FocusPrismSvg = React.memo(function FocusPrismSvg({
           )}
         </g>
 
-        {/* Precision Cut Crystal Facet Ridges & Vertex Highlights with subtle hover parallax */}
+        {/* 晶面棱线由单一 rAF 阻尼源驱动位移，仅保留描边颜色与透明度过渡 */}
         <g
           fill="none"
           stroke={optics.refractionBoost > 0 ? tokens.beamGlow : tokens.facetRidge}
@@ -699,7 +720,7 @@ export const FocusPrismSvg = React.memo(function FocusPrismSvg({
           style={{
             transition: reducedMotion
               ? undefined
-              : `transform ${Math.round(160 * animDurationScale)}ms ease-out, stroke ${Math.round(200 * animDurationScale)}ms ease-out, stroke-opacity ${Math.round(200 * animDurationScale)}ms ease-out`,
+              : `stroke ${Math.round(200 * animDurationScale)}ms ease-out, stroke-opacity ${Math.round(200 * animDurationScale)}ms ease-out`,
           }}
         >
           <polyline points="158,12 104,42 65,85" />
@@ -875,8 +896,9 @@ export const FocusPrismSvg = React.memo(function FocusPrismSvg({
             fill={darkMode ? 'rgba(0,0,0,0.52)' : 'rgba(15,23,42,0.16)'}
           />
 
-          {/* Active optical progress fiber inside groove */}
-          <line
+          {/* 底部进度光纤：升级为 motion.line，与游标宝石及内部折射光束同源采用 beamTransition */}
+          <motion.line
+            data-testid="focus-prism-progress-fiber"
             x1={VERNIER_X1}
             y1={VERNIER_Y}
             x2={VERNIER_X2}
@@ -885,12 +907,9 @@ export const FocusPrismSvg = React.memo(function FocusPrismSvg({
             strokeWidth={2.2}
             strokeLinecap="round"
             strokeDasharray={VERNIER_SPAN}
-            strokeDashoffset={progressArcOffset}
-            style={{
-              transition: reducedMotion
-                ? undefined
-                : `stroke-dashoffset ${Math.round(280 * animDurationScale)}ms cubic-bezier(0.22, 1, 0.36, 1)`,
-            }}
+            initial={false}
+            animate={{ strokeDashoffset: progressArcOffset }}
+            transition={beamTransition}
           />
 
           {/* Sliding precision vernier pointer jewel */}
