@@ -5,6 +5,7 @@ import {
   TableColumnAlign,
 } from './types/editor';
 import {
+  getActiveTableInfo,
   navigateAndFormatMarkdownTable,
   setTableColumnAlignment,
   insertTableRow,
@@ -12,6 +13,10 @@ import {
   insertTableColumn,
   deleteTableColumn,
 } from './utils/textHelpers';
+import {
+  buildTableAlignActionSnapshot,
+  buildTableColSwapActionSnapshot,
+} from './utils/tableMotionHelpers';
 import { loadTableAdvancedHelpers } from './utils/tableAdvancedLoader';
 import { useActivationLifecycle, useHasActivated } from './hooks/useHasActivated';
 import { useEditorStateAndPrefs } from './hooks/useEditorStateAndPrefs';
@@ -251,6 +256,7 @@ export default function App() {
     useRegex,
     setUseRegex,
     textareaRef,
+    lastPushActionRef,
     animPreset,
     animDurationScale,
     reducedMotion,
@@ -294,6 +300,7 @@ export default function App() {
       const doc = latestCurrentDocRef.current;
       const tableInfo = latestActiveTableInfoRef.current;
       if (!doc || !textareaRef.current || !tableInfo) return;
+      const prevAlign = tableInfo.alignments[tableInfo.activeColIdx] || 'left';
       const res = setTableColumnAlignment(
         doc.content,
         textareaRef.current.selectionStart,
@@ -301,6 +308,18 @@ export default function App() {
         align
       );
       if (res) {
+        const snap = buildTableAlignActionSnapshot({
+          startLineIdx: tableInfo.startLineIdx,
+          endLineIdx: tableInfo.endLineIdx,
+          separatorLineIdx: tableInfo.separatorLineIdx,
+          colIdx: tableInfo.activeColIdx,
+          prevAlign,
+          nextAlign: align,
+          timestamp: performance.now(),
+        });
+        if (snap) {
+          lastPushActionRef.current = snap;
+        }
         actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
         actions.showToast(
           `已设置当前列为${
@@ -309,60 +328,122 @@ export default function App() {
         );
       }
     },
-    [textareaRef, actions]
+    [textareaRef, lastPushActionRef, actions]
   );
 
   const handleInsertTableRow = useCallback(() => {
     const doc = latestCurrentDocRef.current;
     if (!doc || !textareaRef.current) return;
-    const res = insertTableRow(doc.content, textareaRef.current.selectionStart);
+    const cursorPos = textareaRef.current.selectionStart;
+    const info = getActiveTableInfo(doc.content, cursorPos);
+    const res = insertTableRow(doc.content, cursorPos);
     if (res) {
+      if (info) {
+        const insertedLineIdx =
+          info.separatorLineIdx !== -1 && info.focusLineIdx + 1 <= info.separatorLineIdx
+            ? info.separatorLineIdx + 1
+            : info.focusLineIdx + 1;
+        lastPushActionRef.current = {
+          type: 'table-row-insert',
+          lineIdx: insertedLineIdx,
+          endLineIdx: info.endLineIdx + 1,
+          linesAdded: 1,
+          timestamp: performance.now(),
+        };
+      }
       actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
     }
-  }, [textareaRef, actions]);
+  }, [textareaRef, lastPushActionRef, actions]);
 
   const handleDeleteTableRow = useCallback(() => {
     const doc = latestCurrentDocRef.current;
     if (!doc || !textareaRef.current) return;
-    const res = deleteTableRow(doc.content, textareaRef.current.selectionStart);
+    const cursorPos = textareaRef.current.selectionStart;
+    const info = getActiveTableInfo(doc.content, cursorPos);
+    const res = deleteTableRow(doc.content, cursorPos);
     if (res) {
+      if (info) {
+        const wasRemoved = res.content.split('\n').length < doc.content.split('\n').length;
+        const targetIdx =
+          info.focusLineIdx === info.separatorLineIdx
+            ? info.separatorLineIdx + 1
+            : info.focusLineIdx;
+        lastPushActionRef.current = {
+          type: 'table-row-delete',
+          lineIdx: Math.min(targetIdx, Math.max(0, res.content.split('\n').length - 1)),
+          linesAdded: wasRemoved ? -1 : 0,
+          timestamp: performance.now(),
+        };
+      }
       actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
       actions.showToast('已删除当前表格行');
     }
-  }, [textareaRef, actions]);
+  }, [textareaRef, lastPushActionRef, actions]);
 
   const handleInsertTableCol = useCallback(() => {
     const doc = latestCurrentDocRef.current;
     if (!doc || !textareaRef.current) return;
-    const res = insertTableColumn(doc.content, textareaRef.current.selectionStart);
+    const cursorPos = textareaRef.current.selectionStart;
+    const info = getActiveTableInfo(doc.content, cursorPos);
+    const res = insertTableColumn(doc.content, cursorPos);
     if (res) {
+      if (info) {
+        lastPushActionRef.current = {
+          type: 'table-col-insert',
+          lineIdx: info.startLineIdx,
+          endLineIdx: info.endLineIdx,
+          colIdx: info.activeColIdx + 1,
+          timestamp: performance.now(),
+        };
+      }
       actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
     }
-  }, [textareaRef, actions]);
+  }, [textareaRef, lastPushActionRef, actions]);
 
   const handleDeleteTableCol = useCallback(() => {
     const doc = latestCurrentDocRef.current;
     if (!doc || !textareaRef.current) return;
-    const res = deleteTableColumn(doc.content, textareaRef.current.selectionStart);
+    const cursorPos = textareaRef.current.selectionStart;
+    const info = getActiveTableInfo(doc.content, cursorPos);
+    const res = deleteTableColumn(doc.content, cursorPos);
     if (res) {
+      if (info) {
+        lastPushActionRef.current = {
+          type: 'table-col-delete',
+          lineIdx: info.startLineIdx,
+          endLineIdx: info.endLineIdx,
+          colIdx: info.activeColIdx,
+          timestamp: performance.now(),
+        };
+      }
       actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
       actions.showToast('已删除当前表格列');
     }
-  }, [textareaRef, actions]);
+  }, [textareaRef, lastPushActionRef, actions]);
 
   const handleFormatTable = useCallback(() => {
     const doc = latestCurrentDocRef.current;
     if (!doc || !textareaRef.current) return;
+    const cursorPos = textareaRef.current.selectionStart;
+    const info = getActiveTableInfo(doc.content, cursorPos);
     const res = navigateAndFormatMarkdownTable(
       doc.content,
-      textareaRef.current.selectionStart,
+      cursorPos,
       'format-only'
     );
     if (res) {
+      if (info) {
+        lastPushActionRef.current = {
+          type: 'table-format',
+          lineIdx: info.startLineIdx,
+          endLineIdx: info.endLineIdx,
+          timestamp: performance.now(),
+        };
+      }
       actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
       actions.showToast('已自动对齐表格列宽');
     }
-  }, [textareaRef, actions]);
+  }, [textareaRef, lastPushActionRef, actions]);
 
   const handleSelectTagFilter = useCallback(
     (tag: string) => setActiveTagFilter(tag),
@@ -420,12 +501,26 @@ export default function App() {
     void loadTableAdvancedHelpers().then(({ moveTableRow }) => {
       const current = latestCurrentDocRef.current;
       if (!current || current.path !== expectedPath || current.content !== expectedContent) return;
+      const info = getActiveTableInfo(current.content, cursorPos);
       const res = moveTableRow(current.content, cursorPos, 'up');
       if (res) {
+        if (info) {
+          const targetLineIdx = info.focusLineIdx - 1;
+          lastPushActionRef.current = {
+            type: 'swap-lines',
+            subKind: 'typing',
+            lineIdx: targetLineIdx,
+            endLineIdx: targetLineIdx,
+            direction: 'up',
+            movedCount: 1,
+            isTableRowSwap: true,
+            timestamp: performance.now(),
+          };
+        }
         actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
       }
     });
-  }, [textareaRef, actions]);
+  }, [textareaRef, lastPushActionRef, actions]);
 
   const handleMoveTableRowDown = useCallback(() => {
     const doc = latestCurrentDocRef.current;
@@ -436,12 +531,26 @@ export default function App() {
     void loadTableAdvancedHelpers().then(({ moveTableRow }) => {
       const current = latestCurrentDocRef.current;
       if (!current || current.path !== expectedPath || current.content !== expectedContent) return;
+      const info = getActiveTableInfo(current.content, cursorPos);
       const res = moveTableRow(current.content, cursorPos, 'down');
       if (res) {
+        if (info) {
+          const targetLineIdx = info.focusLineIdx + 1;
+          lastPushActionRef.current = {
+            type: 'swap-lines',
+            subKind: 'typing',
+            lineIdx: targetLineIdx,
+            endLineIdx: targetLineIdx,
+            direction: 'down',
+            movedCount: 1,
+            isTableRowSwap: true,
+            timestamp: performance.now(),
+          };
+        }
         actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
       }
     });
-  }, [textareaRef, actions]);
+  }, [textareaRef, lastPushActionRef, actions]);
 
   const handleMoveTableColLeft = useCallback(() => {
     const doc = latestCurrentDocRef.current;
@@ -452,12 +561,24 @@ export default function App() {
     void loadTableAdvancedHelpers().then(({ moveTableColumn }) => {
       const current = latestCurrentDocRef.current;
       if (!current || current.path !== expectedPath || current.content !== expectedContent) return;
+      const info = getActiveTableInfo(current.content, cursorPos);
       const res = moveTableColumn(current.content, cursorPos, 'left');
       if (res) {
+        if (info) {
+          const snap = buildTableColSwapActionSnapshot({
+            startLineIdx: info.startLineIdx,
+            endLineIdx: info.endLineIdx,
+            fromCol: info.activeColIdx,
+            direction: 'left',
+            colCount: info.colCount,
+            timestamp: performance.now(),
+          });
+          if (snap) lastPushActionRef.current = snap;
+        }
         actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
       }
     });
-  }, [textareaRef, actions]);
+  }, [textareaRef, lastPushActionRef, actions]);
 
   const handleMoveTableColRight = useCallback(() => {
     const doc = latestCurrentDocRef.current;
@@ -468,12 +589,24 @@ export default function App() {
     void loadTableAdvancedHelpers().then(({ moveTableColumn }) => {
       const current = latestCurrentDocRef.current;
       if (!current || current.path !== expectedPath || current.content !== expectedContent) return;
+      const info = getActiveTableInfo(current.content, cursorPos);
       const res = moveTableColumn(current.content, cursorPos, 'right');
       if (res) {
+        if (info) {
+          const snap = buildTableColSwapActionSnapshot({
+            startLineIdx: info.startLineIdx,
+            endLineIdx: info.endLineIdx,
+            fromCol: info.activeColIdx,
+            direction: 'right',
+            colCount: info.colCount,
+            timestamp: performance.now(),
+          });
+          if (snap) lastPushActionRef.current = snap;
+        }
         actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
       }
     });
-  }, [textareaRef, actions]);
+  }, [textareaRef, lastPushActionRef, actions]);
 
   const handleDuplicateTableRow = useCallback(() => {
     const doc = latestCurrentDocRef.current;
@@ -484,12 +617,28 @@ export default function App() {
     void loadTableAdvancedHelpers().then(({ duplicateTableRow }) => {
       const current = latestCurrentDocRef.current;
       if (!current || current.path !== expectedPath || current.content !== expectedContent) return;
+      const info = getActiveTableInfo(current.content, cursorPos);
       const res = duplicateTableRow(current.content, cursorPos);
       if (res) {
+        if (info) {
+          const firstDataLineIdx =
+            info.separatorLineIdx !== -1 ? info.separatorLineIdx + 1 : info.startLineIdx + 1;
+          const insertedLineIdx =
+            info.focusLineIdx >= firstDataLineIdx && info.focusLineIdx <= info.endLineIdx
+              ? info.focusLineIdx + 1
+              : firstDataLineIdx;
+          lastPushActionRef.current = {
+            type: 'table-row-insert',
+            lineIdx: insertedLineIdx,
+            endLineIdx: info.endLineIdx + 1,
+            linesAdded: 1,
+            timestamp: performance.now(),
+          };
+        }
         actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
       }
     });
-  }, [textareaRef, actions]);
+  }, [textareaRef, lastPushActionRef, actions]);
 
   const isDocumentEditorView = !settingsMaximized;
   const splitSidebarLifecycle = useActivationLifecycle(Boolean(splitRefSlice.expSplitView));

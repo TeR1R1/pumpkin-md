@@ -370,7 +370,6 @@ export function handleEditorShortcutKey<TSlashItem, TWikilinkItem = unknown>(
     if (start === end && isMarkdownTableLine(lines[startLineIdx] || '')) {
       const direction = e.key === 'ArrowUp' ? 'up' : 'down';
       const recordTableRowSwapPush = () => {
-        if (!expPushAnim) return;
         const targetLineIdx = direction === 'up' ? startLineIdx - 1 : startLineIdx + 1;
         lastPushActionRef.current = {
           type: 'swap-lines',
@@ -379,6 +378,7 @@ export function handleEditorShortcutKey<TSlashItem, TWikilinkItem = unknown>(
           endLineIdx: targetLineIdx,
           direction,
           movedCount: 1,
+          isTableRowSwap: true,
           timestamp: performance.now(),
         };
       };

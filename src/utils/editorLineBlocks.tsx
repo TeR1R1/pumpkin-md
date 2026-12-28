@@ -232,6 +232,10 @@ function renderTableLineVisual(
     return (
       <React.Fragment key={`${keyPrefix}-tc-${cIdx}`}>
         <span
+          data-table-col={cIdx}
+          data-table-cell-role={
+            tableMeta.isSeparator ? 'sep' : tableMeta.isHeader ? 'header' : 'body'
+          }
           className={`md-table-cell-align ${
             tableMeta.isHeader ? 'md-synthetic-bold' : ''
           }`}
@@ -255,21 +259,23 @@ function renderTableLineVisual(
             opacity: tableMeta.isSeparator && !isLineActive ? 0.42 : 1,
           }}
         >
-          {tableMeta.isSeparator
-            ? rawCell
-            : callbacks.renderInline(
-                rawCell,
-                palette,
-                `${keyPrefix}-tc-${cIdx}`,
-                isLineActive,
-                liveMarkdown,
-                highlightWord,
-                true,
-                -1,
-                darkMode
-              )}
+          <span className="md-table-cell-content" data-table-cell-content="true">
+            {tableMeta.isSeparator
+              ? rawCell
+              : callbacks.renderInline(
+                  rawCell,
+                  palette,
+                  `${keyPrefix}-tc-${cIdx}`,
+                  isLineActive,
+                  liveMarkdown,
+                  highlightWord,
+                  true,
+                  -1,
+                  darkMode
+                )}
+          </span>
         </span>
-        <span style={pipeStyle}>|</span>
+        <span className="md-table-pipe" style={pipeStyle}>|</span>
       </React.Fragment>
     );
   });
@@ -277,7 +283,7 @@ function renderTableLineVisual(
   return (
     <span style={TABLE_WRAP_STYLE}>
       <span style={WHITE_SPACE_PRE_STYLE}>{leadingIndent}</span>
-      <span style={pipeStyle}>|</span>
+      <span className="md-table-pipe" style={pipeStyle}>|</span>
       {cellNodes}
       <span style={WHITE_SPACE_PRE_STYLE}>{trailingSpace}</span>
     </span>
@@ -1079,20 +1085,24 @@ export function TableRowBackdrop({
             tableMeta.rowIndexInTable % 2 === 1
           ? 'var(--md-table-stripe-bg)'
           : 'transparent',
-        borderTop:
+        borderTop: `1px solid ${
           tableMeta.tableVisualStyle === 'bordered' && tableMeta.isHeader
-            ? `1px solid ${borderColor}`
-            : undefined,
-        borderBottom:
+            ? borderColor
+            : 'transparent'
+        }`,
+        borderBottom: `1px solid ${
           tableMeta.tableVisualStyle === 'bordered' || tableMeta.isHeader
-            ? `1px solid ${borderColor}`
-            : undefined,
-        borderLeft:
-          tableMeta.tableVisualStyle === 'bordered' ? `1px solid ${borderColor}` : undefined,
-        borderRight:
-          tableMeta.tableVisualStyle === 'bordered' ? `1px solid ${borderColor}` : undefined,
+            ? borderColor
+            : 'transparent'
+        }`,
+        borderLeft: `1px solid ${
+          tableMeta.tableVisualStyle === 'bordered' ? borderColor : 'transparent'
+        }`,
+        borderRight: `1px solid ${
+          tableMeta.tableVisualStyle === 'bordered' ? borderColor : 'transparent'
+        }`,
       }}
-      className={`pointer-events-none select-none absolute ${
+      className={`md-table-row-backdrop pointer-events-none select-none absolute ${
         tableMeta.tableVisualStyle === 'bordered' && tableMeta.isHeader ? 'rounded-t-xl' : ''
       } ${
         tableMeta.tableVisualStyle === 'bordered' && tableMeta.isLastRow ? 'rounded-b-xl' : ''

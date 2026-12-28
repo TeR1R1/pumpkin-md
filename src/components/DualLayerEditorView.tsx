@@ -31,6 +31,12 @@ import {
   computeWrapMorphShiftY,
   runWrapMorphAnimation,
 } from '../utils/typewriterMotionHelpers';
+import {
+  computeTableMotionDuration,
+  isTableEditPushAction,
+  playTableLandingPulse,
+  runTableEditMotion,
+} from '../utils/tableMotionHelpers';
 import { resolveLineMeasureTargets } from '../utils/caretDomMeasure';
 import { caretVisualStore } from '../stores/caretVisualStore';
 import { findPreviewTargetAtCursor } from '../utils/editorOverlayKeyboardNav';
@@ -891,6 +897,22 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
   });
   const snapMeasureHostRef = useRef<HTMLPreElement | null>(null);
   const prevEditorFocusedRef = useRef<boolean>(false);
+  const activeTableMotionAnimsRef = useRef<Animation[]>([]);
+
+  const cancelActiveTableMotionAnims = useCallback(() => {
+    const active = activeTableMotionAnimsRef.current;
+    if (active.length === 0) return;
+    for (let i = 0; i < active.length; i++) {
+      try {
+        active[i].cancel();
+      } catch {
+        // 忽略已完成的动画取消异常
+      }
+    }
+    activeTableMotionAnimsRef.current = [];
+  }, []);
+
+  useEffect(() => cancelActiveTableMotionAnims, [cancelActiveTableMotionAnims]);
 
   // Synchronously measure Caret after React commits updated <pre> DOM, animate line-wrap height changes when syntax unfolds/collapses, and run smooth text movement transition
   useLayoutEffect(() => {
@@ -936,12 +958,31 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
       noMorphDivs.push(div);
     };
 
-    if (preEl && (isVerticalPushFrame || didLineCountShift || didCollapseChange)) {
+    const isTableSwapOrStructFrame = Boolean(
+      isRecentAction &&
+        recentAction &&
+        (recentAction.type === 'table-col-swap' ||
+          recentAction.type === 'table-col-insert' ||
+          recentAction.type === 'table-col-delete' ||
+          recentAction.type === 'table-row-insert' ||
+          recentAction.type === 'table-row-delete')
+    );
+
+    if (preEl && (isVerticalPushFrame || isTableSwapOrStructFrame || didLineCountShift || didCollapseChange)) {
       const visibleMaxIdx = Math.min(
         Math.max(0, curLineCount - 1),
         Math.max(viewportLineRangeRef.current.end + 8, curFocusEndIdx + 60)
       );
-      if (isVerticalPushFrame && recentAction?.type === 'vertical-lines') {
+      if (isTableSwapOrStructFrame && recentAction) {
+        const sLine = Math.max(0, recentAction.lineIdx);
+        const eLine = Math.min(
+          Math.max(0, curLineCount - 1),
+          recentAction.endLineIdx ?? Math.max(sLine + 40, visibleMaxIdx)
+        );
+        for (let idx = sLine; idx <= eLine; idx++) {
+          markNoMorph(getLineDomElement(preEl, idx));
+        }
+      } else if (isVerticalPushFrame && recentAction?.type === 'vertical-lines') {
         // Every line at or below action.lineIdx shifted its React index key; suppress syntax morph on all of them
         // (including a pushed active line when pressing Enter at col 0), while keeping the stationary line above
         // (e.g. action.lineIdx - 1 where Enter was pressed at end-of-line) free to animate its syntax collapse!
@@ -1006,7 +1047,8 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
       };
     };
 
-    // 1. Measure caret synchronously on untransformed [data-line-strut="true"] before any push or wrap animation begins
+    // 1. Measure caret synchronously on untransformed DOM before any push, wrap, or table animation begins
+    cancelActiveTableMotionAnims();
     const scrollEl = editorScrollRef.current;
     const scrollTopBeforeSync = scrollEl ? scrollEl.scrollTop : 0;
     if (pendingTypingCaretSyncRef.current && textareaRef.current) {
@@ -1442,19 +1484,67 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
       prevLineHeightsRef.current = { path: docPath, layoutKey, heights: new Map() };
     }
 
-    // 3. Execute universal text movement animation when enabled (respecting reducedMotion)
+    // 3. Execute table edit motion & universal text movement animation (respecting reducedMotion)
     const action = lastPushActionRef.current;
     if (!action) return scheduleNoMorphCleanup();
     lastPushActionRef.current = null;
-    if (reducedMotion || !expPushAnim || performance.now() - action.timestamp > 180) {
+    if (performance.now() - action.timestamp > 220) {
       return scheduleNoMorphCleanup();
     }
     if (!preEl || typeof Element.prototype.animate !== 'function') {
       return scheduleNoMorphCleanup();
     }
 
-    // Gate by sub-scenario toggle
-    if ((action.type === 'vertical-lines' || action.type === 'swap-lines') && !pushAnimVertical) {
+    if (isTableEditPushAction(action)) {
+      activeTableMotionAnimsRef.current = runTableEditMotion({
+        action,
+        preEl,
+        getLineDomElement,
+        curLineCount,
+        exactLineHeightPx,
+        fontSize,
+        animDurationScale,
+        reducedMotion,
+        viewportEndIdx: viewportLineRangeRef.current.end,
+      });
+      return scheduleNoMorphCleanup();
+    }
+
+    const isTableRowSwapAction = Boolean(
+      action.type === 'swap-lines' && action.isTableRowSwap
+    );
+    if (reducedMotion) {
+      if (isTableRowSwapAction) {
+        const movedDiv = getLineDomElement(preEl, action.lineIdx);
+        const cells = movedDiv
+          ? Array.from(
+              movedDiv.querySelectorAll<HTMLElement>(
+                '.md-table-cell-align:not([data-table-cell-role="sep"])'
+              )
+            )
+          : [];
+        const anims: Animation[] = [];
+        playTableLandingPulse({
+          elements: cells,
+          accentColor: 'transparent',
+          durationMs: 110,
+          reducedMotion: true,
+          anims,
+        });
+        activeTableMotionAnimsRef.current = anims;
+      }
+      return scheduleNoMorphCleanup();
+    }
+    if (!isTableRowSwapAction && !expPushAnim) {
+      return scheduleNoMorphCleanup();
+    }
+
+    // Gate by sub-scenario toggle (table row swap always plays when reducedMotion is off)
+    if (
+      !isTableRowSwapAction &&
+      (action.type === 'vertical-lines' || action.type === 'swap-lines') &&
+      !pushAnimVertical
+    ) {
       return scheduleNoMorphCleanup();
     }
     if (action.type === 'tab-lines' && !pushAnimIndent) {
@@ -1634,16 +1724,44 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
       }
 
       // Write phase
+      const swapDur = isTableRowSwapAction
+        ? computeTableMotionDuration(195, animDurationScale, false)
+        : dur;
       for (let i = 0; i < swapTargets.length; i++) {
         const { motionLayer, startY } = swapTargets[i];
         motionLayer.getAnimations?.().forEach((a) => a.cancel());
-        motionLayer.animate(
+        const swapAnim = motionLayer.animate(
           [
             { transform: `translateY(${startY}px)` },
             { transform: 'translateY(0px)' },
           ],
-          { duration: dur, easing: swapEasing }
+          { duration: swapDur, easing: swapEasing }
         );
+        if (isTableRowSwapAction) {
+          activeTableMotionAnimsRef.current.push(swapAnim);
+        }
+      }
+      if (isTableRowSwapAction) {
+        const movedRowDiv = getLineDomElement(preEl, blockStart);
+        const movedCells = movedRowDiv
+          ? Array.from(
+              movedRowDiv.querySelectorAll<HTMLElement>(
+                '.md-table-cell-align:not([data-table-cell-role="sep"])'
+              )
+            )
+          : [];
+        const accentColor =
+          typeof window !== 'undefined' && typeof window.getComputedStyle === 'function'
+            ? window.getComputedStyle(preEl).getPropertyValue('--accent-primary-soft').trim() ||
+              'rgba(168, 199, 250, 0.16)'
+            : 'rgba(168, 199, 250, 0.16)';
+        playTableLandingPulse({
+          elements: movedCells,
+          accentColor,
+          durationMs: computeTableMotionDuration(340, animDurationScale, false),
+          reducedMotion: false,
+          anims: activeTableMotionAnimsRef.current,
+        });
       }
     } else if (action.type === 'tab-lines') {
       const endLine = action.endLineIdx ?? action.lineIdx;
@@ -1734,6 +1852,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     getLineDomElement,
     syncViewportLineRange,
     updateCursorAndSelectionMetrics,
+    cancelActiveTableMotionAnims,
   ]);
 
   const handleReadableLineClick = useCallback(
