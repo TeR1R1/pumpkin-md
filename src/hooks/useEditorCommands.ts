@@ -8,10 +8,37 @@ import {
 } from '../utils/workspaceSyncRaces';
 import { scheduleCaretIdleReset } from '../utils/caretMotionHelpers';
 import { computeEditPushAction } from '../utils/editPushDiffHelpers';
+import {
+  markHeadingFoldRemapped,
+  moveHeadingSectionLines,
+  type HeadingMovePlacement,
+  type MoveHeadingSectionResult,
+} from '../utils/headingFoldHelpers';
 import { caretVisualStore } from '../stores/caretVisualStore';
 import { cursorMetricsStore } from '../stores/cursorMetricsStore';
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
 import type { DualLayerMetricsState } from './useDualLayerMetrics';
+
+export const HISTORY_COALESCE_WINDOW_MS = 320;
+
+export interface ApplyEditorEditOptions {
+  /** 跳过 320ms 历史合并窗口，强制记录独立单步撤销快照 */
+  bypassHistoryCoalesce?: boolean;
+}
+
+/**
+ * 判定当前编辑是否应并入上一个历史快照：
+ * - 当显式指定 `bypassHistoryCoalesce: true`（如整节拖拽重排）时始终返回 false；
+ * - 常规连续输入在 320ms 窗口内自动合并，降低历史栈膨胀。
+ */
+export function shouldCoalesceHistorySnapshot(
+  nowMs: number,
+  lastPushMs: number,
+  options?: ApplyEditorEditOptions
+): boolean {
+  if (options?.bypassHistoryCoalesce) return false;
+  return nowMs - lastPushMs < HISTORY_COALESCE_WINDOW_MS;
+}
 
 export interface EditorCommandsDeps {
   editorState: EditorStateAndPrefs;
@@ -83,6 +110,8 @@ export function useEditorCommands({ editorState, metrics }: EditorCommandsDeps) 
     lastPushActionRef,
     tabsRef,
     currentDoc,
+    collapsedHeadingsByDoc,
+    setCollapsedHeadingsByDoc,
     pendingTypingCaretSyncRef,
     activeWorkspaceIdRef,
     workspaceEpochRef,
@@ -96,7 +125,8 @@ export function useEditorCommands({ editorState, metrics }: EditorCommandsDeps) 
       newContent: string,
       newSelectionStart?: number,
       newSelectionEnd?: number,
-      immediateCursorRestore = true
+      immediateCursorRestore = true,
+      options?: ApplyEditorEditOptions
     ) => {
       const targetPath = activeTabPath;
       if (!targetPath) return;
@@ -135,8 +165,13 @@ export function useEditorCommands({ editorState, metrics }: EditorCommandsDeps) 
       }, 380);
 
       const now = performance.now();
-      const shouldCoalesce = now - lastHistoryPushTimeRef.current < 320;
-      lastHistoryPushTimeRef.current = now;
+      const shouldCoalesce = shouldCoalesceHistorySnapshot(
+        now,
+        lastHistoryPushTimeRef.current,
+        options
+      );
+      // 独立历史边界操作同时将上次推送时间戳归零，避免其后 320ms 内的击键反向吞并本步快照
+      lastHistoryPushTimeRef.current = options?.bypassHistoryCoalesce ? 0 : now;
 
       setTabs((prev) =>
         prev.map((t) => {
@@ -416,6 +451,70 @@ export function useEditorCommands({ editorState, metrics }: EditorCommandsDeps) 
     applyEditorEdit(nextVal, nextCursor, nextCursor, true);
   }, [currentDoc, applyEditorEdit]);
 
+  /**
+   * 整节搬移标准 ATX 标题及其完整子树，以单步独立历史边界提交编辑并精确重映射折叠状态。
+   */
+  const moveHeadingSection = useCallback(
+    (
+      sourceHeadingLineIdx: number,
+      targetHeadingLineIdx: number,
+      placement: HeadingMovePlacement
+    ): MoveHeadingSectionResult | null => {
+      const targetPath = activeTabPath;
+      if (!targetPath) return null;
+      const latestDoc = tabsRef.current.find((t) => t.path === targetPath) ?? currentDoc;
+      if (!latestDoc) return null;
+
+      const lines = latestDoc.content.split('\n');
+      const existingCollapsed = collapsedHeadingsByDoc[targetPath] ?? [];
+      const result = moveHeadingSectionLines({
+        lines,
+        sourceHeadingLineIdx,
+        targetHeadingLineIdx,
+        placement,
+        collapsedHeadingLines: existingCollapsed,
+      });
+
+      if (!result.moved) {
+        return result;
+      }
+
+      // 标记跳过后续自动 Diff 重映射，直接写入搬移引擎产出的精确折叠行号
+      markHeadingFoldRemapped(targetPath, result.content);
+      if (existingCollapsed.length > 0 || result.remappedCollapsedHeadingLines.length > 0) {
+        setCollapsedHeadingsByDoc((prev) => {
+          const prevList = prev[targetPath] ?? [];
+          const nextList = result.remappedCollapsedHeadingLines;
+          if (
+            prevList.length === nextList.length &&
+            prevList.every((v, idx) => v === nextList[idx])
+          ) {
+            return prev;
+          }
+          return { ...prev, [targetPath]: nextList };
+        });
+      }
+
+      applyEditorEdit(
+        result.content,
+        result.cursorOffset,
+        result.cursorOffset,
+        true,
+        { bypassHistoryCoalesce: true }
+      );
+
+      return result;
+    },
+    [
+      activeTabPath,
+      currentDoc,
+      collapsedHeadingsByDoc,
+      setCollapsedHeadingsByDoc,
+      tabsRef,
+      applyEditorEdit,
+    ]
+  );
+
   return {
     applyEditorEdit,
     wrapEditorSelection,
@@ -425,6 +524,7 @@ export function useEditorCommands({ editorState, metrics }: EditorCommandsDeps) 
     clearSelectionFormatting,
     duplicateCurrentLine,
     deleteCurrentLine,
+    moveHeadingSection,
   };
 }
 

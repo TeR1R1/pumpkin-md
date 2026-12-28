@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import {
   Check,
   FlaskConical,
+  GripVertical,
   Link2,
   Loader2,
   Pin,
@@ -14,6 +15,12 @@ import {
 } from 'lucide-react';
 
 import { INSTANT_TRANSITION, useMotionConfig } from '../contexts/MotionConfigContext';
+import {
+  canDropHeadingSection,
+  findAdjacentHeadingMoveTarget,
+  type HeadingMovePlacement,
+  type HeadingMoveRejectReason,
+} from '../utils/headingFoldHelpers';
 import { FLOATING_RADIUS_CLASSES, getSurfaceClass, SURFACE_VAR_CLASSES } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
 import { WordGoalVial } from './WordGoalVial';
@@ -61,6 +68,16 @@ export {
 };
 
 
+const OUTLINE_DRAG_THRESHOLD_PX = 4;
+
+interface OutlineDragState {
+  sourceLineIdx: number;
+  targetLineIdx: number | null;
+  placement: HeadingMovePlacement;
+  valid: boolean;
+  rejectReason?: HeadingMoveRejectReason;
+}
+
 export const OutlineRailView = React.memo(function OutlineRailView({
   slice,
 }: {
@@ -76,13 +93,305 @@ export const OutlineRailView = React.memo(function OutlineRailView({
     darkMode,
     hasCurrentDoc,
     headings,
+    headingSections,
     backlinks,
     activeHeadingLine,
     handleLineJump,
+    moveHeadingSection,
     openFileAtLocation,
     outlineExpanded,
   } = slice;
   const { uiSpring, uiPopoverTransition, reducedMotion } = useMotionConfig();
+
+  const [dragState, setDragState] = React.useState<OutlineDragState | null>(null);
+  const isDraggingSection = dragState !== null;
+  const isDraggingSectionRef = React.useRef(false);
+  isDraggingSectionRef.current = isDraggingSection;
+
+  const railContainerRef = React.useRef<HTMLDivElement | null>(null);
+  const headingsListRef = React.useRef<HTMLDivElement | null>(null);
+  const suppressClickRef = React.useRef(false);
+  const activeDragCleanupRef = React.useRef<(() => void) | null>(null);
+
+  const headingSectionsRef = React.useRef(headingSections);
+  headingSectionsRef.current = headingSections;
+  const moveHeadingSectionRef = React.useRef(moveHeadingSection);
+  moveHeadingSectionRef.current = moveHeadingSection;
+  const outlinePinnedRef = React.useRef(outlinePinned);
+  outlinePinnedRef.current = outlinePinned;
+
+  React.useEffect(() => {
+    return () => {
+      activeDragCleanupRef.current?.();
+      activeDragCleanupRef.current = null;
+    };
+  }, []);
+
+  // 为每条大纲标题生成基于 (层级, 文本, 出现序号) 的稳定键，确保 FLIP layout="position" 平滑追踪重排项
+  const keyedHeadings = React.useMemo(() => {
+    const counts = new Map<string, number>();
+    return headings.map((h) => {
+      const baseKey = `${h.level}:${h.text}`;
+      const occ = counts.get(baseKey) ?? 0;
+      counts.set(baseKey, occ + 1);
+      return {
+        heading: h,
+        lineIdx: h.line - 1,
+        stableKey: `${baseKey}:${occ}`,
+      };
+    });
+  }, [headings]);
+
+  const handleHeadingPointerDown = React.useCallback(
+    (e: React.PointerEvent<HTMLButtonElement>, sourceLineIdx: number) => {
+      if (e.button !== 0) return;
+      if (!headingSectionsRef.current.has(sourceLineIdx)) return;
+
+      activeDragCleanupRef.current?.();
+
+      const startX = e.clientX;
+      const startY = e.clientY;
+      let activated = false;
+      let prevBodyUserSelect = '';
+      let latestState: OutlineDragState | null = null;
+
+      const updateDragStateIfChanged = (next: OutlineDragState) => {
+        if (
+          latestState &&
+          latestState.sourceLineIdx === next.sourceLineIdx &&
+          latestState.targetLineIdx === next.targetLineIdx &&
+          latestState.placement === next.placement &&
+          latestState.valid === next.valid &&
+          latestState.rejectReason === next.rejectReason
+        ) {
+          return;
+        }
+        latestState = next;
+        setDragState(next);
+      };
+
+      const resolveDropFromPointerY = (clientY: number): OutlineDragState => {
+        const listEl = headingsListRef.current;
+        if (!listEl) {
+          return {
+            sourceLineIdx,
+            targetLineIdx: null,
+            placement: 'before',
+            valid: false,
+          };
+        }
+
+        // 拖拽靠近列表上下边缘时轻柔自动滚动
+        const listRect = listEl.getBoundingClientRect();
+        if (clientY < listRect.top + 24) {
+          listEl.scrollTop = Math.max(0, listEl.scrollTop - 10);
+        } else if (clientY > listRect.bottom - 24) {
+          listEl.scrollTop = listEl.scrollTop + 10;
+        }
+
+        const draggableNodes = Array.from(
+          listEl.querySelectorAll<HTMLElement>(
+            '[data-outline-line-idx][data-outline-draggable="true"]'
+          )
+        );
+        if (draggableNodes.length === 0) {
+          return {
+            sourceLineIdx,
+            targetLineIdx: null,
+            placement: 'before',
+            valid: false,
+          };
+        }
+
+        let chosenNode = draggableNodes[0];
+        let placement: HeadingMovePlacement = 'before';
+        const firstRect = draggableNodes[0].getBoundingClientRect();
+        const lastRect = draggableNodes[draggableNodes.length - 1].getBoundingClientRect();
+
+        if (clientY <= firstRect.top) {
+          chosenNode = draggableNodes[0];
+          placement = 'before';
+        } else if (clientY >= lastRect.bottom) {
+          chosenNode = draggableNodes[draggableNodes.length - 1];
+          placement = 'after';
+        } else {
+          let bestDist = Infinity;
+          for (const node of draggableNodes) {
+            const rect = node.getBoundingClientRect();
+            const mid = (rect.top + rect.bottom) / 2;
+            const dist = Math.abs(clientY - mid);
+            if (dist < bestDist) {
+              bestDist = dist;
+              chosenNode = node;
+              placement = clientY < mid ? 'before' : 'after';
+            }
+          }
+        }
+
+        const targetLineIdx = Number(chosenNode.dataset.outlineLineIdx);
+        if (!Number.isFinite(targetLineIdx)) {
+          return {
+            sourceLineIdx,
+            targetLineIdx: null,
+            placement,
+            valid: false,
+          };
+        }
+
+        const validation = canDropHeadingSection(
+          headingSectionsRef.current,
+          sourceLineIdx,
+          targetLineIdx,
+          placement
+        );
+
+        if (validation.allowed) {
+          return {
+            sourceLineIdx,
+            targetLineIdx,
+            placement,
+            valid: true,
+          };
+        }
+
+        // 拖入自身子树时保留目标行反馈以呈现不可放置视觉状态，原地无位移则隐藏指示线
+        if (validation.reason === 'target_inside_source') {
+          return {
+            sourceLineIdx,
+            targetLineIdx,
+            placement,
+            valid: false,
+            rejectReason: validation.reason,
+          };
+        }
+
+        return {
+          sourceLineIdx,
+          targetLineIdx: null,
+          placement,
+          valid: false,
+          rejectReason: validation.reason,
+        };
+      };
+
+      const cleanup = (pointerEvent?: PointerEvent) => {
+        window.removeEventListener('pointermove', onPointerMove);
+        window.removeEventListener('pointerup', onPointerUp);
+        window.removeEventListener('pointercancel', onPointerCancel);
+        window.removeEventListener('keydown', onKeyDown, true);
+        if (activated) {
+          document.body.style.userSelect = prevBodyUserSelect;
+          window.setTimeout(() => {
+            suppressClickRef.current = false;
+          }, 0);
+          // 拖拽结束时若指针已离开大纲容器且未固定展开，则自然收起浮层
+          if (pointerEvent && !outlinePinnedRef.current && railContainerRef.current) {
+            const rect = railContainerRef.current.getBoundingClientRect();
+            const inside =
+              pointerEvent.clientX >= rect.left &&
+              pointerEvent.clientX <= rect.right &&
+              pointerEvent.clientY >= rect.top &&
+              pointerEvent.clientY <= rect.bottom;
+            if (!inside) {
+              setOutlineHovered(false);
+            }
+          }
+        }
+        latestState = null;
+        setDragState(null);
+        activeDragCleanupRef.current = null;
+      };
+
+      const onPointerMove = (ev: PointerEvent) => {
+        if (!activated) {
+          const dist = Math.hypot(ev.clientX - startX, ev.clientY - startY);
+          if (dist < OUTLINE_DRAG_THRESHOLD_PX) return;
+          activated = true;
+          suppressClickRef.current = true;
+          prevBodyUserSelect = document.body.style.userSelect;
+          document.body.style.userSelect = 'none';
+        }
+        const nextState = resolveDropFromPointerY(ev.clientY);
+        updateDragStateIfChanged(nextState);
+      };
+
+      const onPointerUp = (ev: PointerEvent) => {
+        const finalState = latestState;
+        const shouldCommit =
+          activated &&
+          finalState !== null &&
+          finalState.valid &&
+          finalState.targetLineIdx !== null;
+        cleanup(ev);
+        if (shouldCommit && finalState.targetLineIdx !== null) {
+          moveHeadingSectionRef.current(
+            finalState.sourceLineIdx,
+            finalState.targetLineIdx,
+            finalState.placement
+          );
+        }
+      };
+
+      const onPointerCancel = (ev: PointerEvent) => {
+        cleanup(ev);
+      };
+
+      const onKeyDown = (ev: KeyboardEvent) => {
+        if (ev.key === 'Escape') {
+          if (activated) {
+            ev.preventDefault();
+            ev.stopPropagation();
+          }
+          cleanup();
+        }
+      };
+
+      activeDragCleanupRef.current = () => cleanup();
+      window.addEventListener('pointermove', onPointerMove);
+      window.addEventListener('pointerup', onPointerUp);
+      window.addEventListener('pointercancel', onPointerCancel);
+      window.addEventListener('keydown', onKeyDown, true);
+    },
+    [setOutlineHovered]
+  );
+
+  const handleHeadingKeyDown = React.useCallback(
+    (e: React.KeyboardEvent<HTMLButtonElement>, sourceLineIdx: number) => {
+      if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+      if (!headingSectionsRef.current.has(sourceLineIdx)) return;
+
+      e.preventDefault();
+      e.stopPropagation();
+
+      const direction = e.key === 'ArrowUp' ? 'up' : 'down';
+      const target = findAdjacentHeadingMoveTarget(
+        headingSectionsRef.current,
+        sourceLineIdx,
+        direction
+      );
+      if (!target) return;
+
+      const result = moveHeadingSectionRef.current(
+        sourceLineIdx,
+        target.targetLineIdx,
+        target.placement
+      );
+      if (result?.moved) {
+        const nextLineIdx = result.newHeadingLineIdx;
+        // 焦点跟随搬移后的条目，支持连续按 Alt+上/下方向键微调
+        requestAnimationFrame(() => {
+          const nextBtn = headingsListRef.current?.querySelector<HTMLButtonElement>(
+            `[data-outline-line-idx="${nextLineIdx}"]`
+          );
+          nextBtn?.focus({ preventScroll: false });
+        });
+      }
+    },
+    []
+  );
+
+  const effectiveOutlineExpanded = outlineExpanded || isDraggingSection;
+  const itemLayoutTransition = reducedMotion ? INSTANT_TRANSITION : uiSpring;
 
   return (
         <AnimatePresence>
@@ -92,8 +401,13 @@ export const OutlineRailView = React.memo(function OutlineRailView({
             (headings.length > 0 || backlinks.length > 0) &&
             hasCurrentDoc && (
             <motion.div
+              ref={railContainerRef}
               onMouseEnter={() => setOutlineHovered(true)}
-              onMouseLeave={() => setOutlineHovered(false)}
+              onMouseLeave={() => {
+                if (!isDraggingSectionRef.current) {
+                  setOutlineHovered(false);
+                }
+              }}
               initial={{ opacity: 0, x: 16 }}
               animate={{ opacity: 1, x: 0 }}
               exit={{ opacity: 0, x: 16 }}
@@ -101,9 +415,10 @@ export const OutlineRailView = React.memo(function OutlineRailView({
               className={`fixed right-5 top-1/2 -translate-y-1/2 ${Z_CLASS.ambientOverlay} flex items-center`}
             >
               <AnimatePresence>
-                {outlineExpanded && (
+                {effectiveOutlineExpanded && (
                   <motion.div
                     data-testid="outline-rail-popover"
+                    data-outline-dragging-active={isDraggingSection ? 'true' : 'false'}
                     initial={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.94, x: 10 }}
                     animate={{ opacity: 1, scale: 1, x: 0 }}
                     exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.94, x: 10 }}
@@ -143,38 +458,195 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                     </div>
 
                     {headings.length > 0 && (
-                      <div className="flex-1 min-h-0 overflow-y-auto space-y-0.5 pr-0.5">
-                        {headings.map((h, i) => {
+                      <div
+                        ref={headingsListRef}
+                        role="list"
+                        aria-label="章节大纲列表"
+                        className={`flex-1 min-h-0 overflow-y-auto space-y-0.5 -mx-1 px-1 ${
+                          isDraggingSection &&
+                          dragState?.rejectReason === 'target_inside_source'
+                            ? 'cursor-not-allowed'
+                            : isDraggingSection
+                            ? 'cursor-grabbing'
+                            : ''
+                        }`}
+                      >
+                        {keyedHeadings.map(({ heading: h, lineIdx, stableKey }) => {
                           const isCurrentSection = h.line === activeHeadingLine;
+                          const sectionInfo = headingSections.get(lineIdx);
+                          const isDraggable = Boolean(sectionInfo);
+                          const sectionLineCount = sectionInfo
+                            ? sectionInfo.endLineIdx - sectionInfo.lineIdx + 1
+                            : 0;
+                          const isDraggingThis = dragState?.sourceLineIdx === lineIdx;
+                          const isInvalidDropSelfSubtree =
+                            isDraggingThis &&
+                            dragState?.rejectReason === 'target_inside_source';
+                          const showIndicatorBefore =
+                            dragState !== null &&
+                            dragState.targetLineIdx === lineIdx &&
+                            dragState.placement === 'before';
+                          const showIndicatorAfter =
+                            dragState !== null &&
+                            dragState.targetLineIdx === lineIdx &&
+                            dragState.placement === 'after';
+                          const indicatorValid = Boolean(dragState?.valid);
+                          const indicatorColorClass = indicatorValid
+                            ? darkMode
+                              ? 'bg-[#A8C7FA]'
+                              : 'bg-[#0B57D0]'
+                            : darkMode
+                            ? 'bg-[#F28B82]'
+                            : 'bg-[#B3261E]';
+
+                          const ariaLabel = isDraggable
+                            ? `${h.text}，第 ${h.line} 行，共 ${sectionLineCount} 行。可拖拽重排，或按 Alt+上/下方向键调整顺序`
+                            : `${h.text}，第 ${h.line} 行，点击跳转`;
+
                           return (
-                            <button
-                              key={`${h.line}-${i}`}
-                              onClick={() => handleLineJump(h.line)}
-                              style={{ paddingLeft: `${(h.level - 1) * 10 + 10}px` }}
-                              className={`relative w-full text-left pr-2.5 py-1.5 rounded-xl text-xs transition-colors duration-100 cursor-pointer flex items-center justify-between gap-2 ${
-                                isCurrentSection
-                                  ? darkMode
-                                    ? 'text-[#A8C7FA] font-medium'
-                                    : 'text-[#0B57D0] font-medium'
-                                  : darkMode
-                                  ? 'text-[#9AA0A6] hover:text-[#E3E3E3] hover:bg-white/[0.04]'
-                                  : 'text-[var(--text-muted)] hover:text-[#1F1F1F] hover:bg-black/[0.04]'
-                              }`}
+                            <motion.div
+                              key={stableKey}
+                              role="listitem"
+                              layout={reducedMotion ? false : 'position'}
+                              transition={itemLayoutTransition}
+                              className="relative"
                             >
-                              {isCurrentSection && (
+                              {showIndicatorBefore && (
                                 <motion.div
-                                  layoutId={reducedMotion ? undefined : 'activeOutlineHeadingPill'}
-                                  transition={uiSpring}
-                                  className={`absolute inset-0 rounded-xl pointer-events-none ${
-                                    darkMode ? 'bg-[#A8C7FA]/14' : 'bg-[#D3E3FD]/70'
-                                  }`}
-                                />
+                                  data-testid="outline-drop-indicator"
+                                  data-drop-placement="before"
+                                  data-drop-valid={indicatorValid ? 'true' : 'false'}
+                                  initial={reducedMotion ? { opacity: 1 } : { opacity: 0, scaleX: 0.92 }}
+                                  animate={{ opacity: 1, scaleX: 1 }}
+                                  transition={itemLayoutTransition}
+                                  style={{ transformOrigin: 'left center' }}
+                                  className="pointer-events-none absolute left-1.5 right-1.5 top-0 -translate-y-1/2 z-20 flex items-center"
+                                >
+                                  <span
+                                    className={`w-2 h-2 rounded-full shrink-0 ${indicatorColorClass}`}
+                                  />
+                                  <span
+                                    className={`h-[2px] flex-1 rounded-full ${indicatorColorClass}`}
+                                  />
+                                </motion.div>
                               )}
-                              <span className="relative z-10 truncate">{h.text}</span>
-                              <span className="relative z-10 text-[11px] font-editorial-mono tabular-nums text-[var(--text-muted)] shrink-0">
-                                {h.line}
-                              </span>
-                            </button>
+
+                              <button
+                                type="button"
+                                data-outline-line-idx={lineIdx}
+                                data-outline-draggable={isDraggable ? 'true' : 'false'}
+                                data-outline-dragging={isDraggingThis ? 'true' : 'false'}
+                                aria-label={ariaLabel}
+                                onPointerDown={
+                                  isDraggable
+                                    ? (e) => handleHeadingPointerDown(e, lineIdx)
+                                    : undefined
+                                }
+                                onKeyDown={
+                                  isDraggable
+                                    ? (e) => handleHeadingKeyDown(e, lineIdx)
+                                    : undefined
+                                }
+                                onClick={() => {
+                                  if (suppressClickRef.current) return;
+                                  handleLineJump(h.line);
+                                }}
+                                style={{
+                                  paddingLeft: `${(h.level - 1) * 10 + 6}px`,
+                                  transform:
+                                    isDraggingThis && !reducedMotion
+                                      ? 'scale(1.02)'
+                                      : undefined,
+                                }}
+                                className={`group/outline-item relative w-full text-left pr-2.5 py-1.5 rounded-xl text-xs transition-[color,background-color,box-shadow,transform] duration-150 flex items-center justify-between gap-1.5 select-none focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent-primary)]/60 ${
+                                  isDraggingThis
+                                    ? isInvalidDropSelfSubtree
+                                      ? darkMode
+                                        ? 'bg-[#F28B82]/14 text-[#F28B82] ring-1 ring-[#F28B82]/50 shadow-md z-10 cursor-not-allowed'
+                                        : 'bg-[#B3261E]/10 text-[#B3261E] ring-1 ring-[#B3261E]/40 shadow-md z-10 cursor-not-allowed'
+                                      : darkMode
+                                      ? 'bg-white/[0.08] text-[#E3E3E3] ring-1 ring-[#A8C7FA]/50 shadow-md z-10 cursor-grabbing'
+                                      : 'bg-black/[0.04] text-[#1F1F1F] ring-1 ring-[#0B57D0]/40 shadow-md z-10 cursor-grabbing'
+                                    : isCurrentSection
+                                    ? darkMode
+                                      ? 'text-[#A8C7FA] font-medium cursor-pointer'
+                                      : 'text-[#0B57D0] font-medium cursor-pointer'
+                                    : darkMode
+                                    ? 'text-[#9AA0A6] hover:text-[#E3E3E3] hover:bg-white/[0.04] cursor-pointer'
+                                    : 'text-[var(--text-muted)] hover:text-[#1F1F1F] hover:bg-black/[0.04] cursor-pointer'
+                                }`}
+                              >
+                                {isCurrentSection && !isDraggingThis && (
+                                  <motion.div
+                                    layoutId={reducedMotion ? undefined : 'activeOutlineHeadingPill'}
+                                    transition={uiSpring}
+                                    className={`absolute inset-0 rounded-xl pointer-events-none ${
+                                      darkMode ? 'bg-[#A8C7FA]/14' : 'bg-[#D3E3FD]/70'
+                                    }`}
+                                  />
+                                )}
+                                <span className="relative z-10 flex items-center gap-1 min-w-0 flex-1">
+                                  {/* 固定宽度拖拽手柄槽位：悬停显隐绝不改变宽度，杜绝标题文字水平跳动 */}
+                                  <span
+                                    aria-hidden="true"
+                                    className="w-3.5 h-3.5 shrink-0 flex items-center justify-center"
+                                  >
+                                    {isDraggable && (
+                                      <GripVertical
+                                        className={`w-3 h-3 transition-opacity duration-150 ${
+                                          isDraggingThis
+                                            ? 'opacity-100'
+                                            : 'opacity-30 group-hover/outline-item:opacity-85 group-focus-visible/outline-item:opacity-85'
+                                        }`}
+                                      />
+                                    )}
+                                  </span>
+                                  <span className="truncate">{h.text}</span>
+                                </span>
+                                {isDraggingThis ? (
+                                  <span
+                                    data-testid="outline-drag-line-count"
+                                    className={`relative z-10 px-1.5 py-0.5 rounded-full text-[11px] leading-none font-editorial-mono tabular-nums shrink-0 ${
+                                      isInvalidDropSelfSubtree
+                                        ? darkMode
+                                          ? 'bg-[#F28B82]/20 text-[#F28B82]'
+                                          : 'bg-[#B3261E]/15 text-[#B3261E]'
+                                        : darkMode
+                                        ? 'bg-[#A8C7FA]/18 text-[#A8C7FA]'
+                                        : 'bg-[#D3E3FD] text-[#0B57D0]'
+                                    }`}
+                                  >
+                                    {isInvalidDropSelfSubtree
+                                      ? '不可放置'
+                                      : `${sectionLineCount} 行`}
+                                  </span>
+                                ) : (
+                                  <span className="relative z-10 text-[11px] font-editorial-mono tabular-nums text-[var(--text-muted)] shrink-0">
+                                    {h.line}
+                                  </span>
+                                )}
+                              </button>
+
+                              {showIndicatorAfter && (
+                                <motion.div
+                                  data-testid="outline-drop-indicator"
+                                  data-drop-placement="after"
+                                  data-drop-valid={indicatorValid ? 'true' : 'false'}
+                                  initial={reducedMotion ? { opacity: 1 } : { opacity: 0, scaleX: 0.92 }}
+                                  animate={{ opacity: 1, scaleX: 1 }}
+                                  transition={itemLayoutTransition}
+                                  style={{ transformOrigin: 'left center' }}
+                                  className="pointer-events-none absolute left-1.5 right-1.5 bottom-0 translate-y-1/2 z-20 flex items-center"
+                                >
+                                  <span
+                                    className={`w-2 h-2 rounded-full shrink-0 ${indicatorColorClass}`}
+                                  />
+                                  <span
+                                    className={`h-[2px] flex-1 rounded-full ${indicatorColorClass}`}
+                                  />
+                                </motion.div>
+                              )}
+                            </motion.div>
                           );
                         })}
                       </div>
