@@ -125,6 +125,9 @@ export interface WorkspacePrefs {
   showFootnotePreview: boolean;
   showRichPreviewDock: boolean;
   frontmatterDisplayMode: FrontmatterDisplayMode;
+  dailyNoteFolder: string;
+  dailyNoteDateFormat: string;
+  dailyNoteUseTemplate: boolean;
 }
 
 export interface ExperimentalPrefs {

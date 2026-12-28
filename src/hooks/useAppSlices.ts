@@ -258,6 +258,12 @@ export function useAppSlices(domains: AppDomainBundle) {
       runWithDocLoadingTransition: (
         ...args: Parameters<WorkspaceSyncState['runWithDocLoadingTransition']>
       ) => latestRef.current.workspaceSync.runWithDocLoadingTransition(...args),
+      toggleStarredFile: (
+        ...args: Parameters<WorkspaceSyncState['toggleStarredFile']>
+      ) => latestRef.current.workspaceSync.toggleStarredFile(...args),
+      openDailyNote: (
+        ...args: Parameters<WorkspaceSyncState['openDailyNote']>
+      ) => latestRef.current.workspaceSync.openDailyNote(...args),
       openFile: (...args: Parameters<WorkspaceSyncState['openFile']>) =>
         latestRef.current.workspaceSync.openFile(...args),
       openFileAtLocation: (
@@ -684,6 +690,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       tree: editorState.tree,
       expandedDirs: editorState.expandedDirs,
       setExpandedDirs: editorState.setExpandedDirs,
+      starredFilePaths: editorState.starredFilePaths,
       activeTabPath: editorState.activeTabPath,
       darkMode: editorState.darkMode,
       explorerPopoverOpen: editorState.explorerPopoverOpen,
@@ -700,6 +707,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       uiPopoverTransition: editorState.uiPopoverTransition,
       showToast: actions.showToast,
       openFile: actions.openFile,
+      toggleStarredFile: actions.toggleStarredFile,
       fetchTree: actions.fetchTree,
       copyToClipboard: actions.copyToClipboard,
       handleConfirmCreate: actions.handleConfirmCreate,
@@ -731,6 +739,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       editorState.tree,
       editorState.expandedDirs,
       editorState.setExpandedDirs,
+      editorState.starredFilePaths,
       editorState.activeTabPath,
       editorState.darkMode,
       editorState.explorerPopoverOpen,
@@ -1080,6 +1089,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       tabs: editorState.tabs,
       activeTabPath: editorState.activeTabPath,
       recentFilePaths: editorState.recentFilePaths,
+      starredFilePaths: editorState.starredFilePaths,
       darkMode: editorState.darkMode,
       setDarkMode: editorState.setDarkMode,
       liveMarkdown: editorState.liveMarkdown,
@@ -1119,6 +1129,8 @@ export function useAppSlices(domains: AppDomainBundle) {
       setExpandedDirs: editorState.setExpandedDirs,
       openFile: actions.openFile,
       openFileAtLocation: actions.openFileAtLocation,
+      toggleStarredFile: actions.toggleStarredFile,
+      openDailyNote: actions.openDailyNote,
       exportDocumentAsHtml: actions.exportDocumentAsHtml,
       printDocument: actions.printDocument,
       openVersionHistory: actions.openVersionHistory,
@@ -1136,6 +1148,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       editorState.tabs,
       editorState.activeTabPath,
       editorState.recentFilePaths,
+      editorState.starredFilePaths,
       editorState.darkMode,
       editorState.setDarkMode,
       editorState.liveMarkdown,

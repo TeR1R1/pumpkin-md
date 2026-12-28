@@ -15,6 +15,7 @@ import {
   FileCode2,
   Printer,
   History,
+  Star,
 } from 'lucide-react';
 import { FileNode } from '../../types/editor';
 import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../../theme';
@@ -45,6 +46,7 @@ export const ExplorerContextMenu = React.memo(function ExplorerContextMenu({
     tree,
     expandedDirs,
     setExpandedDirs,
+    starredFilePaths,
     darkMode,
     setExplorerPopoverOpen,
     explorerPinned,
@@ -53,6 +55,7 @@ export const ExplorerContextMenu = React.memo(function ExplorerContextMenu({
     uiPopoverTransition,
     showToast,
     openFile,
+    toggleStarredFile,
     fetchTree,
     copyToClipboard,
     handleDeleteNode,
@@ -99,6 +102,7 @@ export const ExplorerContextMenu = React.memo(function ExplorerContextMenu({
   const node = ctxMenu?.node ?? null;
   const isDir = node?.type === 'directory';
   const isRootHome = node?.path === activeRootPath;
+  const isStarred = Boolean(node && !isDir && starredFilePaths.includes(node.path));
   const parentDir = node
     ? isDir
       ? node.path
@@ -144,6 +148,28 @@ export const ExplorerContextMenu = React.memo(function ExplorerContextMenu({
                 <span className="flex items-center gap-2">
                   <FileText className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
                   <span>打开文档</span>
+                </span>
+              </button>
+              <button
+                onClick={() => {
+                  toggleStarredFile(node.path);
+                  onClose();
+                }}
+                className={itemCls}
+              >
+                <span className="flex items-center gap-2">
+                  <Star
+                    className={`w-3.5 h-3.5 ${
+                      isStarred
+                        ? darkMode
+                          ? 'text-[#FDD663] fill-[#FDD663]'
+                          : 'text-[#B45309] fill-[#B45309]'
+                        : darkMode
+                        ? 'text-[#FDD663]'
+                        : 'text-[#B45309]'
+                    }`}
+                  />
+                  <span>{isStarred ? '取消收藏' : '收藏文档'}</span>
                 </span>
               </button>
               <button

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 import { getErrorName } from '../utils/errorHelpers';
+import { normalizeStarredPaths } from '../utils/starredPathsHelpers';
 import {
   DEFAULT_SERVER_WORKSPACE_ID,
   FsaDirectoryHandle,
@@ -69,6 +70,7 @@ export function useWorkspaceProviders({
   const {
     setTree,
     setExpandedDirs,
+    setStarredFilePaths,
     setTabs,
     setActiveTabPath,
     setSaveState,
@@ -160,6 +162,10 @@ export function useWorkspaceProviders({
           { [nextDescriptor.rootPath]: true }
         );
         setExpandedDirs({ ...restoredExpanded, [nextDescriptor.rootPath]: true });
+        const restoredStarred = normalizeStarredPaths(
+          readWorkspaceJson<unknown>(nextWsId, 'starred_paths', [])
+        );
+        setStarredFilePaths(restoredStarred);
         reloadScrollPositionsForWorkspace(nextWsId);
 
         setActiveWorkspace(nextDescriptor);
@@ -207,6 +213,7 @@ export function useWorkspaceProviders({
       setTree,
       setSaveState,
       setExpandedDirs,
+      setStarredFilePaths,
       setActiveWorkspace,
       setRecentWorkspaces,
       setPendingPermissionWorkspace,

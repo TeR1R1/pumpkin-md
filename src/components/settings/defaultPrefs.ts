@@ -4,6 +4,10 @@ import {
   DEFAULT_CN_PUNCT_RULES,
 } from '../../utils/textHelpers';
 import { DEFAULT_FOCUS_PRISM_MINUTES } from '../../utils/experimentalPrefsHelpers';
+import {
+  DEFAULT_DAILY_NOTE_DATE_FORMAT,
+  DEFAULT_DAILY_NOTE_FOLDER,
+} from '../../utils/dailyNoteHelpers';
 import type { EditorSettingsPrefs, SettingsPrefGroup } from './types';
 
 /**
@@ -82,6 +86,9 @@ export const DEFAULT_EDITOR_PREFS: EditorSettingsPrefs = {
     showFootnotePreview: true,
     showRichPreviewDock: true,
     frontmatterDisplayMode: 'collapsed',
+    dailyNoteFolder: DEFAULT_DAILY_NOTE_FOLDER,
+    dailyNoteDateFormat: DEFAULT_DAILY_NOTE_DATE_FORMAT,
+    dailyNoteUseTemplate: true,
   },
   experimental: {
     expPushAnim: true,
@@ -211,6 +218,9 @@ export const CARD_PREF_MAPPING: Record<
     { group: 'workspace', key: 'tabSize' },
     { group: 'workspace', key: 'autoPair' },
     { group: 'workspace', key: 'autoPairRules' },
+    { group: 'workspace', key: 'dailyNoteFolder' },
+    { group: 'workspace', key: 'dailyNoteDateFormat' },
+    { group: 'workspace', key: 'dailyNoteUseTemplate' },
   ],
   'card:interface-display': [
     { group: 'workspace', key: 'topBarShowCloudSync' },

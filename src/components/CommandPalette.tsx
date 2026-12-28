@@ -32,7 +32,7 @@ export const CommandPalette = React.memo(function CommandPalette({
 }) {
   const {
     commandPaletteOpen, setCommandPaletteOpen, commandPaletteMode, setCommandPaletteMode,
-    tree, tabs, activeTabPath, recentFilePaths,
+    tree, tabs, activeTabPath, recentFilePaths, starredFilePaths,
     darkMode, openFile, openFileAtLocation, uiSpring, uiPopoverTransition,
   } = slice;
 
@@ -86,14 +86,15 @@ export const CommandPalette = React.memo(function CommandPalette({
 
   const openTabMap = useMemo(() => buildOpenTabMap(tabs), [tabs]);
   const recentRankMap = useMemo(() => buildRecentRankMap(recentFilePaths), [recentFilePaths]);
+  const starredPathSet = useMemo(() => new Set(starredFilePaths), [starredFilePaths]);
   const allFiles = useMemo(() => flattenFileTree(tree), [tree]);
 
   const filteredFiles = useMemo(() => {
     if (commandPaletteMode !== 'files') return [];
     return filterAndRankPaletteFiles({
-      allFiles, query, activeTabPath, openTabMap, recentRankMap,
+      allFiles, query, activeTabPath, openTabMap, recentRankMap, starredPathSet,
     });
-  }, [commandPaletteMode, query, allFiles, activeTabPath, openTabMap, recentRankMap]);
+  }, [commandPaletteMode, query, allFiles, activeTabPath, openTabMap, recentRankMap, starredPathSet]);
 
   const allCommands = useMemo(
     () => buildCommandItems({ ...slice, closePalette }),

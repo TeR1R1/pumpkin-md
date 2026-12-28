@@ -18,6 +18,7 @@ export interface FilteredPaletteFile extends FlattenedFileItem {
   isCurrent: boolean;
   isOpen: boolean;
   isDirty: boolean;
+  isStarred: boolean;
 }
 
 export interface SearchFlatRow {

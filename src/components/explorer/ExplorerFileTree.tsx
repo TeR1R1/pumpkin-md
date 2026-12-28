@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { motion } from 'motion/react';
 import {
   Folder,
@@ -10,8 +10,10 @@ import {
   Edit3,
   Copy,
   ChevronRight,
+  Star,
 } from 'lucide-react';
 import { FileNode } from '../../types/editor';
+import { useMotionConfig } from '../../contexts/MotionConfigContext';
 import type { ExplorerSlice } from '../../hooks/useAppSlices';
 import { SmoothCollapse } from '../MotionPrimitives';
 
@@ -31,6 +33,7 @@ interface ExplorerFileTreeProps {
   clearHoverExpandTimer: () => void;
   scheduleHoverExpand: (dirPath: string) => void;
   onOpenContextMenu: (e: React.MouseEvent, node: FileNode | null) => void;
+  starredPathSet?: ReadonlySet<string>;
 }
 
 export const ExplorerFileTree = React.memo(function ExplorerFileTree({
@@ -49,10 +52,12 @@ export const ExplorerFileTree = React.memo(function ExplorerFileTree({
   clearHoverExpandTimer,
   scheduleHoverExpand,
   onOpenContextMenu,
+  starredPathSet: starredPathSetProp,
 }: ExplorerFileTreeProps) {
   const {
     expandedDirs,
     setExpandedDirs,
+    starredFilePaths,
     activeTabPath,
     darkMode,
     setExplorerPopoverOpen,
@@ -63,12 +68,19 @@ export const ExplorerFileTree = React.memo(function ExplorerFileTree({
     setRenamingItem,
     uiSpring,
     openFile,
+    toggleStarredFile,
     copyToClipboard,
     handleConfirmCreate,
     handleConfirmRename,
     handleDeleteNode,
     handleMoveNode,
   } = slice;
+  const { pressDetent, reducedMotion } = useMotionConfig();
+  const fallbackStarredSet = useMemo(
+    () => (starredPathSetProp ? null : new Set(starredFilePaths)),
+    [starredPathSetProp, starredFilePaths]
+  );
+  const starredPathSet = starredPathSetProp ?? fallbackStarredSet!;
 
   return (
     <>
@@ -77,6 +89,7 @@ export const ExplorerFileTree = React.memo(function ExplorerFileTree({
         const isRootHome = node.path === activeRootPath;
         const isExpanded = !!expandedDirs[node.path];
         const isActive = activeTabPath === node.path;
+        const isStarred = !isDir && starredPathSet.has(node.path);
         const isRenaming = renamingItem?.oldPath === node.path;
         const canDrag = !isRootHome && !isRenaming;
         const targetDirForDrop = isDir
@@ -253,77 +266,117 @@ export const ExplorerFileTree = React.memo(function ExplorerFileTree({
                 )}
               </div>
 
-              <div className="relative z-10 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 flex items-center gap-0.5 shrink-0 ml-1 transition-opacity duration-150">
+              <div className="relative z-10 flex items-center gap-0.5 shrink-0 ml-1">
+                <div className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 flex items-center gap-0.5 transition-opacity duration-150">
+                  {!isDir && (
+                    <button
+                      title="复制文件路径指令"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        copyToClipboard(
+                          `请读取并直接修改工作区文件 "${node.path}"：`,
+                          `tree-${node.path}`,
+                          `已复制 ${node.name} 的引用指令`
+                        );
+                      }}
+                      className="p-1 rounded-lg hover:bg-[var(--surface-hover)] text-[var(--text-muted)] hover:text-[var(--accent-primary)]"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                  {isDir && (
+                    <>
+                      <button
+                        title="在此新建文档"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setExpandedDirs((prev) => ({ ...prev, [node.path]: true }));
+                          setCreatingItem({
+                            type: 'file',
+                            parentPath: node.path,
+                            name: '',
+                          });
+                        }}
+                        className="p-1 rounded-lg hover:bg-[var(--surface-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      >
+                        <FilePlus className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        title="在此新建子文件夹"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setExpandedDirs((prev) => ({ ...prev, [node.path]: true }));
+                          setCreatingItem({
+                            type: 'directory',
+                            parentPath: node.path,
+                            name: '',
+                          });
+                        }}
+                        className="p-1 rounded-lg hover:bg-[var(--surface-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      >
+                        <FolderPlus className="w-3.5 h-3.5" />
+                      </button>
+                    </>
+                  )}
+                  {!isRootHome && (
+                    <>
+                      <button
+                        title="重命名"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setRenamingItem({ oldPath: node.path, name: node.name });
+                        }}
+                        className="p-1 rounded-lg hover:bg-[var(--surface-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        title="删除"
+                        onClick={(e) => handleDeleteNode(node, e)}
+                        className="p-1 rounded-lg hover:bg-[var(--accent-danger-soft-hover)] text-[var(--text-muted)] hover:text-[var(--accent-danger)]"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </>
+                  )}
+                </div>
                 {!isDir && (
-                  <button
-                    title="复制文件路径指令"
+                  <motion.button
+                    type="button"
+                    data-testid={`explorer-star-toggle-${node.name}`}
+                    title={isStarred ? '取消收藏' : '收藏文档'}
+                    aria-label={isStarred ? `取消收藏 ${node.name}` : `收藏文档 ${node.name}`}
+                    aria-pressed={isStarred}
+                    whileTap={reducedMotion ? undefined : { scale: pressDetent.scale }}
+                    transition={pressDetent.transition}
                     onClick={(e) => {
                       e.stopPropagation();
-                      copyToClipboard(
-                        `请读取并直接修改工作区文件 "${node.path}"：`,
-                        `tree-${node.path}`,
-                        `已复制 ${node.name} 的引用指令`
-                      );
+                      toggleStarredFile(node.path);
                     }}
-                    className="p-1 rounded-lg hover:bg-[var(--surface-hover)] text-[var(--text-muted)] hover:text-[var(--accent-primary)]"
+                    className={`p-1 rounded-lg transition-opacity duration-150 cursor-pointer ${
+                      isStarred
+                        ? darkMode
+                          ? 'opacity-100 text-[#FDD663] hover:bg-white/10'
+                          : 'opacity-100 text-[#B45309] hover:bg-black/[0.06]'
+                        : darkMode
+                        ? 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 text-[var(--text-muted)] hover:text-[#FDD663] hover:bg-white/10'
+                        : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 text-[var(--text-muted)] hover:text-[#B45309] hover:bg-black/[0.06]'
+                    }`}
                   >
-                    <Copy className="w-3.5 h-3.5" />
-                  </button>
-                )}
-                {isDir && (
-                  <>
-                    <button
-                      title="在此新建文档"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setExpandedDirs((prev) => ({ ...prev, [node.path]: true }));
-                        setCreatingItem({
-                          type: 'file',
-                          parentPath: node.path,
-                          name: '',
-                        });
-                      }}
-                      className="p-1 rounded-lg hover:bg-[var(--surface-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    <motion.span
+                      key={isStarred ? 'starred' : 'unstarred'}
+                      initial={
+                        reducedMotion
+                          ? false
+                          : { scale: isStarred ? 0.68 : 0.88, rotate: isStarred ? -18 : 0 }
+                      }
+                      animate={{ scale: 1, rotate: 0 }}
+                      transition={uiSpring}
+                      className="inline-flex items-center justify-center"
                     >
-                      <FilePlus className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      title="在此新建子文件夹"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setExpandedDirs((prev) => ({ ...prev, [node.path]: true }));
-                        setCreatingItem({
-                          type: 'directory',
-                          parentPath: node.path,
-                          name: '',
-                        });
-                      }}
-                      className="p-1 rounded-lg hover:bg-[var(--surface-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                    >
-                      <FolderPlus className="w-3.5 h-3.5" />
-                    </button>
-                  </>
-                )}
-                {!isRootHome && (
-                  <>
-                    <button
-                      title="重命名"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setRenamingItem({ oldPath: node.path, name: node.name });
-                      }}
-                      className="p-1 rounded-lg hover:bg-[var(--surface-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                    >
-                      <Edit3 className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      title="删除"
-                      onClick={(e) => handleDeleteNode(node, e)}
-                      className="p-1 rounded-lg hover:bg-[var(--accent-danger-soft-hover)] text-[var(--text-muted)] hover:text-[var(--accent-danger)]"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </>
+                      <Star className={`w-3.5 h-3.5 ${isStarred ? 'fill-current' : ''}`} />
+                    </motion.span>
+                  </motion.button>
                 )}
               </div>
             </div>
@@ -379,6 +432,7 @@ export const ExplorerFileTree = React.memo(function ExplorerFileTree({
                   clearHoverExpandTimer={clearHoverExpandTimer}
                   scheduleHoverExpand={scheduleHoverExpand}
                   onOpenContextMenu={onOpenContextMenu}
+                  starredPathSet={starredPathSet}
                 />
               ) : null}
             </SmoothCollapse>

@@ -10,6 +10,10 @@ import {
   readWorkspaceJson,
   writeWorkspaceJson,
 } from '../workspace';
+import {
+  migrateStarredPathsOnRename,
+  removeStarredPathsOnDelete,
+} from '../utils/starredPathsHelpers';
 
 let externalImportPromise: Promise<typeof import('../workspace/externalImport')> | null = null;
 
@@ -41,6 +45,7 @@ export function useFileTreeOperations({
   const {
     tree,
     setExpandedDirs,
+    setStarredFilePaths,
     setTabs,
     activeTabPath,
     setActiveTabPath,
@@ -147,6 +152,7 @@ export function useFileTreeOperations({
       } else if (activeTabPath.startsWith(`${oldPath}/`)) {
         setActiveTabPath(`${newPath}${activeTabPath.slice(oldPath.length)}`);
       }
+      setStarredFilePaths((prev) => migrateStarredPathsOnRename(prev, oldPath, newPath));
       await fetchTree(false);
       void cloudSync.recordLocalChange(oldPath, 'rename', newPath);
       showToast(`已重命名为 ${newName}`);
@@ -187,6 +193,7 @@ export function useFileTreeOperations({
         }
         return remaining;
       });
+      setStarredFilePaths((prev) => removeStarredPathsOnDelete(prev, node.path));
       await fetchTree(false);
       void cloudSync.recordLocalChange(node.path, 'delete');
       showToast(`已删除 ${node.name}`);
@@ -253,6 +260,7 @@ export function useFileTreeOperations({
       } else if (activeTabPath.startsWith(`${sourcePath}/`)) {
         setActiveTabPath(`${newPath}${activeTabPath.slice(sourcePath.length)}`);
       }
+      setStarredFilePaths((prev) => migrateStarredPathsOnRename(prev, sourcePath, newPath));
       setExpandedDirs((prev) => ({ ...prev, [targetDirPath]: true }));
       await fetchTree(false);
       void cloudSync.recordLocalChange(sourcePath, 'rename', newPath);

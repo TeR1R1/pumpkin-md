@@ -716,7 +716,8 @@ export type WorkspaceSessionKeyKind =
   | 'active_tab_path'
   | 'deleted_paths'
   | 'expanded_dirs'
-  | 'doc_scroll_positions';
+  | 'doc_scroll_positions'
+  | 'starred_paths';
 
 export function getWorkspaceSessionStorageKey(
   workspaceId: string,
@@ -760,6 +761,7 @@ export function clearWorkspaceSessionStorage(workspaceId: string): void {
     'deleted_paths',
     'expanded_dirs',
     'doc_scroll_positions',
+    'starred_paths',
   ];
   for (const kind of kinds) {
     safeRemoveItem(getWorkspaceSessionStorageKey(workspaceId, kind));

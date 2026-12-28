@@ -36,6 +36,7 @@ export interface FilterPaletteFilesOptions {
   activeTabPath: string | null;
   openTabMap: ReadonlyMap<string, { isDirty: boolean }>;
   recentRankMap: ReadonlyMap<string, number>;
+  starredPathSet?: ReadonlySet<string>;
   limit?: number;
 }
 
@@ -45,6 +46,7 @@ export function filterAndRankPaletteFiles({
   activeTabPath,
   openTabMap,
   recentRankMap,
+  starredPathSet,
   limit = 60,
 }: FilterPaletteFilesOptions): FilteredPaletteFile[] {
   const trimmed = query.trim();
@@ -56,9 +58,11 @@ export function filterAndRankPaletteFiles({
       if (trimmed && matchScore < 0) return null;
       const isCurrent = item.path === currentActivePath;
       const isOpen = openTabMap.has(item.path);
+      const isStarred = Boolean(starredPathSet?.has(item.path));
       const recentRank = recentRankMap.get(item.path);
       const priorityBonus =
         (isCurrent ? 220 : 0) +
+        (isStarred ? 160 : 0) +
         (isOpen ? 140 : 0) +
         (recentRank !== undefined ? Math.max(10, 120 - recentRank * 8) : 0);
       return {
@@ -67,6 +71,7 @@ export function filterAndRankPaletteFiles({
         isCurrent,
         isOpen,
         isDirty: openTabMap.get(item.path)?.isDirty ?? false,
+        isStarred,
       };
     })
     .filter((x): x is FilteredPaletteFile => x !== null);

@@ -1,5 +1,5 @@
 import { motion, type Transition } from 'motion/react';
-import { FileText } from 'lucide-react';
+import { FileText, Star } from 'lucide-react';
 import type { FilteredPaletteFile } from './types';
 
 export interface FilesResultListProps {
@@ -96,6 +96,15 @@ export function FilesResultList({
             </div>
 
             <div className="relative z-10 flex items-center gap-1.5 shrink-0">
+              {file.isStarred && (
+                <Star
+                  data-testid="palette-file-star-icon"
+                  aria-label="已收藏"
+                  className={`w-3.5 h-3.5 shrink-0 fill-current ${
+                    darkMode ? 'text-[#FDD663]' : 'text-[#B45309]'
+                  }`}
+                />
+              )}
               {file.isCurrent ? (
                 <span
                   className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${
