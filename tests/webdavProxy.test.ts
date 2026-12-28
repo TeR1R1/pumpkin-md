@@ -9,6 +9,8 @@ import {
   buildPinnedAddressKey,
   createPinnedLookup,
   createWebDavProxyHandler,
+  isBlockedHostname,
+  isBlockedIpAddress,
   PinnedHttpAgent,
   PinnedHttpsAgent,
   resolveProxyTarget,
@@ -683,6 +685,372 @@ describe('WebDAV proxy streaming size limit & DNS pinning', () => {
     } finally {
       await proxy.close();
       await upstream.close();
+    }
+  });
+
+  it('使用 128 位 IPv6 规范化解析与 CIDR 掩码精确拦截保留/过渡段并放行公网地址', async () => {
+    // 必须拦截的 IPv6 地址（覆盖非压缩回环、非压缩映射、IPv4 兼容、NAT64、ULA、链路本地、站点本地、组播、6to4、Teredo、丢弃前缀、区域索引与非法格式）
+    const blockedIps = [
+      '::',
+      '0:0:0:0:0:0:0:0',
+      '::1',
+      '0:0:0:0:0:0:0:1',
+      '0000:0000:0000:0000:0000:0000:0000:0001',
+      '::ffff:127.0.0.1',
+      '0:0:0:0:0:ffff:127.0.0.1',
+      '::ffff:7f00:1',
+      '0:0:0:0:0:ffff:169.254.169.254',
+      '::ffff:10.0.0.1',
+      '::127.0.0.1',
+      '0:0:0:0:0:0:127.0.0.1',
+      '::93.184.216.34',
+      '64:ff9b::a9fe:a9fe',
+      '64:ff9b::127.0.0.1',
+      '64:ff9b:1::1',
+      'fc00::1',
+      'fd12:3456::1',
+      'fe80::1',
+      'fe80::1%eth0',
+      'febf::1',
+      'fec0::1',
+      'feff::1',
+      'ff02::1',
+      '2002:7f00:0001::1',
+      '2001::1',
+      '2001:0:4136:e378:8000:63bf:3fff:fdd2',
+      '100::1',
+      '2606:4700:4700::1111%eth0',
+      '',
+      'not-an-ip',
+      ':::1',
+      '127.0.0.1::1',
+      '1:2:3:4:5:6:7:8:9',
+    ];
+
+    for (const ip of blockedIps) {
+      assert.equal(isBlockedIpAddress(ip), true, `预期拦截 IP: ${ip}`);
+    }
+
+    // 必须放行的公网 IPv6 与映射到公网 IPv4 的 ::ffff:0:0/96 地址（消除 fc::1 误杀）
+    const allowedIps = [
+      'fc::1',
+      'fd::1',
+      'fe::1',
+      'ff::1',
+      '2606:4700:4700::1111',
+      '2001:4860:4860::8888',
+      '2400:3200::1',
+      '::ffff:93.184.216.34',
+      '0:0:0:0:0:ffff:93.184.216.34',
+      '::ffff:5db8:d822',
+    ];
+
+    for (const ip of allowedIps) {
+      assert.equal(isBlockedIpAddress(ip), false, `预期放行公网 IP: ${ip}`);
+    }
+
+    assert.equal(isBlockedHostname('[fe80::1%eth0]'), true);
+    assert.equal(isBlockedHostname('[fc::1]'), false);
+
+    // 验证 DNS 解析返回非压缩回环/映射地址时被拦截，返回公网 fc::1 或公网映射地址时放行
+    const dnsLookup: DnsLookupAllFn = async (hostname) => {
+      if (hostname === 'uncompressed-loopback.example.com') {
+        return [{ address: '0:0:0:0:0:0:0:1', family: 6 }];
+      }
+      if (hostname === 'uncompressed-mapped-private.example.com') {
+        return [{ address: '0:0:0:0:0:ffff:127.0.0.1', family: 6 }];
+      }
+      if (hostname === 'public-fc.example.com') {
+        return [{ address: 'fc::1', family: 6 }];
+      }
+      if (hostname === 'public-mapped.example.com') {
+        return [{ address: '::ffff:93.184.216.34', family: 6 }];
+      }
+      return [{ address: '93.184.216.34', family: 4 }];
+    };
+
+    await assert.rejects(
+      () => resolveProxyTarget('https://uncompressed-loopback.example.com/dav', { dnsLookup }),
+      (err: unknown) => (err as { statusCode?: number }).statusCode === 403
+    );
+    await assert.rejects(
+      () => resolveProxyTarget('https://uncompressed-mapped-private.example.com/dav', { dnsLookup }),
+      (err: unknown) => (err as { statusCode?: number }).statusCode === 403
+    );
+
+    const resolvedPublicFc = await resolveProxyTarget('https://public-fc.example.com/dav', { dnsLookup });
+    assert.deepEqual(resolvedPublicFc.pinnedAddresses, [{ address: 'fc::1', family: 6 }]);
+
+    const resolvedPublicMapped = await resolveProxyTarget('https://public-mapped.example.com/dav', {
+      dnsLookup,
+    });
+    assert.deepEqual(resolvedPublicMapped.pinnedAddresses, [
+      { address: '::ffff:93.184.216.34', family: 6 },
+    ]);
+  });
+
+  it('规范化异大小写转发请求头去重并在头值含非法字符时直接返回 400', async () => {
+    let capturedHeaders: Record<string, string> | undefined;
+    let upstreamCallCount = 0;
+
+    const fakeHttpsRequest: ProxyHttpRequestFn = (_url, opts, callback) => {
+      upstreamCallCount += 1;
+      capturedHeaders = opts.headers as Record<string, string>;
+      const req = new EventEmitter() as http.ClientRequest;
+      req.destroy = () => req;
+      req.end = (() => {
+        const fakeRes = new EventEmitter() as http.IncomingMessage;
+        fakeRes.statusCode = 200;
+        fakeRes.statusMessage = 'OK';
+        fakeRes.headers = { 'content-type': 'text/plain' };
+        fakeRes.complete = true;
+        fakeRes.destroy = () => fakeRes;
+        callback(fakeRes);
+        fakeRes.emit('data', Buffer.from('ok'));
+        fakeRes.emit('end');
+        return req;
+      }) as http.ClientRequest['end'];
+      return req;
+    };
+
+    const proxy = await startProxyTestApp(true, {
+      dnsLookup: async () => [{ address: '93.184.216.34', family: 4 }],
+      httpsRequest: fakeHttpsRequest,
+    });
+
+    try {
+      // 同名异大小写请求头应统一折叠为规范小写键，不产生重复键
+      const okRes = await fetch(`${proxy.baseUrl}/api/sync/webdav-proxy`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          url: 'https://dav.example.com/note.md',
+          method: 'GET',
+          headers: {
+            Authorization: 'Basic old',
+            authorization: 'Basic latest',
+            'Content-Type': 'text/plain',
+            'CONTENT-TYPE': 'text/markdown',
+            Depth: '1',
+          },
+        }),
+      });
+      assert.equal(okRes.status, 200);
+      assert.equal(upstreamCallCount, 1);
+      assert.deepEqual(capturedHeaders, {
+        authorization: 'Basic latest',
+        'content-type': 'text/markdown',
+        depth: '1',
+      });
+
+      // 包含换行符、控制字符或非 ASCII 字符的头值必须直接返回 400 且绝不触发上游请求
+      const invalidHeaderCases: Array<Record<string, string>> = [
+        { Authorization: 'Basic abc\r\nX-Injected: 1' },
+        { Authorization: 'Basic abc\ndef' },
+        { 'User-Agent': 'Pumpkin\x00MD' },
+        { 'User-Agent': 'Pumpkin\x7fMD' },
+        { 'User-Agent': '南瓜笔记/1.0' },
+      ];
+
+      for (const badHeaders of invalidHeaderCases) {
+        const badRes = await fetch(`${proxy.baseUrl}/api/sync/webdav-proxy`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            url: 'https://dav.example.com/note.md',
+            method: 'GET',
+            headers: badHeaders,
+          }),
+        });
+        assert.equal(badRes.status, 400, `非法请求头应返回 400: ${JSON.stringify(badHeaders)}`);
+      }
+      assert.equal(upstreamCallCount, 1);
+    } finally {
+      await proxy.close();
+    }
+  });
+
+  it('上游 requestFn 或 req.end 同步抛错时立即清理 20s 定时器并销毁请求，避免定时器泄漏', async () => {
+    const trackedTimeouts = new Set<ReturnType<typeof setTimeout>>();
+    const clearedTimeouts = new Set<ReturnType<typeof setTimeout>>();
+    const originalSetTimeout = globalThis.setTimeout;
+    const originalClearTimeout = globalThis.clearTimeout;
+
+    // 临时包装定时器 API 以精确验证 20 秒超时定时器是否被立即释放
+    globalThis.setTimeout = ((
+      fn: (...args: unknown[]) => void,
+      delay?: number,
+      ...args: unknown[]
+    ) => {
+      const handle = originalSetTimeout(fn, delay, ...args);
+      if (delay === 20_000) {
+        trackedTimeouts.add(handle);
+      }
+      return handle;
+    }) as typeof setTimeout;
+
+    globalThis.clearTimeout = ((handle: ReturnType<typeof setTimeout> | undefined) => {
+      if (handle !== undefined && trackedTimeouts.has(handle)) {
+        clearedTimeouts.add(handle);
+      }
+      return originalClearTimeout(handle);
+    }) as typeof clearTimeout;
+
+    let endDestroyed = false;
+    let mode: 'throw-request' | 'throw-end' = 'throw-request';
+
+    const syncThrowingHttpsRequest: ProxyHttpRequestFn = () => {
+      if (mode === 'throw-request') {
+        const err = new TypeError('Invalid character in header content') as NodeJS.ErrnoException;
+        err.code = 'ERR_INVALID_CHAR';
+        throw err;
+      }
+      const req = new EventEmitter() as http.ClientRequest;
+      req.destroy = () => {
+        endDestroyed = true;
+        return req;
+      };
+      req.end = (() => {
+        throw new Error('sync end failure');
+      }) as http.ClientRequest['end'];
+      return req;
+    };
+
+    const proxy = await startProxyTestApp(true, {
+      dnsLookup: async () => [{ address: '93.184.216.34', family: 4 }],
+      httpsRequest: syncThrowingHttpsRequest,
+      timeoutMs: 20_000,
+    });
+
+    try {
+      const res1 = await fetch(`${proxy.baseUrl}/api/sync/webdav-proxy`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: 'https://dav.example.com/sync-throw', method: 'GET' }),
+      });
+      assert.equal(res1.status, 502);
+
+      mode = 'throw-end';
+      const res2 = await fetch(`${proxy.baseUrl}/api/sync/webdav-proxy`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: 'https://dav.example.com/sync-end-throw', method: 'PUT', body: 'hi' }),
+      });
+      assert.equal(res2.status, 502);
+      assert.equal(endDestroyed, true);
+
+      assert.equal(trackedTimeouts.size, 2);
+      assert.equal(clearedTimeouts.size, 2);
+    } finally {
+      globalThis.setTimeout = originalSetTimeout;
+      globalThis.clearTimeout = originalClearTimeout;
+      await proxy.close();
+    }
+  });
+
+  it('上游响应未触发 end 且 complete 为假时提前触发 close 应立即快速失败而非挂起至超时', async () => {
+    const fakeHttpsRequest: ProxyHttpRequestFn = (_url, _opts, callback) => {
+      const req = new EventEmitter() as http.ClientRequest;
+      req.destroy = () => req;
+      req.end = (() => {
+        const fakeRes = new EventEmitter() as http.IncomingMessage;
+        fakeRes.statusCode = 200;
+        fakeRes.statusMessage = 'OK';
+        fakeRes.headers = { 'content-type': 'text/plain' };
+        fakeRes.complete = false;
+        fakeRes.destroy = () => fakeRes;
+        callback(fakeRes);
+        fakeRes.emit('data', Buffer.from('partial-body'));
+        // 模拟上游响应流未完整结束即断开连接（仅触发 close，不触发 end/aborted/error）
+        fakeRes.emit('close');
+        return req;
+      }) as http.ClientRequest['end'];
+      return req;
+    };
+
+    const proxy = await startProxyTestApp(true, {
+      dnsLookup: async () => [{ address: '93.184.216.34', family: 4 }],
+      httpsRequest: fakeHttpsRequest,
+      timeoutMs: 20_000,
+    });
+
+    try {
+      const startedAt = Date.now();
+      const res = await fetch(`${proxy.baseUrl}/api/sync/webdav-proxy`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: 'https://dav.example.com/premature-close', method: 'GET' }),
+      });
+      const elapsedMs = Date.now() - startedAt;
+
+      assert.equal(res.status, 502);
+      assert.ok(elapsedMs < 2000, `上游提前 close 应立即快速失败，实际耗时 ${elapsedMs}ms`);
+    } finally {
+      await proxy.close();
+    }
+  });
+
+  it('下游客户端主动断连时应立即中止上游请求且不对已关闭响应重复写入', async () => {
+    let upstreamSignal: AbortSignal | undefined;
+    let upstreamDestroyed = false;
+    let upstreamStartedResolve: (() => void) | null = null;
+    const upstreamStarted = new Promise<void>((resolve) => {
+      upstreamStartedResolve = resolve;
+    });
+    let upstreamAbortedResolve: (() => void) | null = null;
+    const upstreamAborted = new Promise<void>((resolve) => {
+      upstreamAbortedResolve = resolve;
+    });
+
+    const hangingHttpsRequest: ProxyHttpRequestFn = (_url, opts, _callback) => {
+      upstreamSignal = opts.signal;
+      const req = new EventEmitter() as http.ClientRequest;
+      req.destroy = () => {
+        upstreamDestroyed = true;
+        upstreamAbortedResolve?.();
+        return req;
+      };
+      req.end = (() => {
+        upstreamStartedResolve?.();
+        return req;
+      }) as http.ClientRequest['end'];
+      opts.signal?.addEventListener('abort', () => {
+        upstreamAbortedResolve?.();
+      });
+      return req;
+    };
+
+    const proxy = await startProxyTestApp(true, {
+      dnsLookup: async () => [{ address: '93.184.216.34', family: 4 }],
+      httpsRequest: hangingHttpsRequest,
+      timeoutMs: 20_000,
+    });
+
+    try {
+      const clientController = new AbortController();
+      const fetchPromise = fetch(`${proxy.baseUrl}/api/sync/webdav-proxy`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: 'https://dav.example.com/slow-hang', method: 'GET' }),
+        signal: clientController.signal,
+      }).catch(() => undefined);
+
+      await upstreamStarted;
+      // 模拟下游客户端中途取消请求并断开连接
+      clientController.abort();
+
+      await Promise.race([
+        upstreamAborted,
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('下游断连后未及时中止上游请求')), 2000)
+        ),
+      ]);
+      await fetchPromise;
+
+      assert.equal(upstreamSignal?.aborted, true);
+      assert.equal(upstreamDestroyed, true);
+    } finally {
+      await proxy.close();
     }
   });
 });

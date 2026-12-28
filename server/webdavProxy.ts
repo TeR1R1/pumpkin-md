@@ -53,6 +53,17 @@ class ProxyResponseTooLargeError extends Error {
   }
 }
 
+/** 内部错误：下游客户端已主动断开连接，用于区分上游超时与客户端中止 */
+class ProxyClientAbortedError extends Error {
+  constructor() {
+    super('客户端已断开连接');
+    this.name = 'ProxyClientAbortedError';
+  }
+}
+
+/** 校验转发请求头值：仅允许可见 ASCII 字符，拒绝换行符、控制字符及非 ASCII 字符 */
+const INVALID_HEADER_VALUE_REGEX = /[^\x20-\x7e]/;
+
 export interface PinnedAddress {
   address: string;
   family: 4 | 6;
@@ -230,62 +241,147 @@ function isIpv4InCidr(ipInt: number, baseIp: string, prefixLen: number): boolean
   return (ipInt & mask) === (baseInt & mask);
 }
 
+const BLOCKED_IPV4_CIDRS: ReadonlyArray<readonly [string, number]> = [
+  ['0.0.0.0', 8],
+  ['10.0.0.0', 8],
+  ['100.64.0.0', 10], // 运营商级 NAT（CGNAT）
+  ['127.0.0.0', 8], // 本地回环
+  ['169.254.0.0', 16], // 链路本地与云元数据地址（169.254.169.254）
+  ['172.16.0.0', 12], // 私网 RFC1918
+  ['192.0.0.0', 24],
+  ['192.168.0.0', 16], // 私网 RFC1918
+  ['198.18.0.0', 15], // 基准测试网段
+  ['224.0.0.0', 4], // 组播
+  ['240.0.0.0', 4], // 保留地址
+];
+
+function isBlockedIpv4Int(ipInt: number): boolean {
+  return BLOCKED_IPV4_CIDRS.some(([base, len]) => isIpv4InCidr(ipInt, base, len));
+}
+
+/**
+ * 解析 IPv6 压缩分隔符单侧的 16 位十六进制分组；
+ * 仅在允许且位于最末尾时展开点分十进制 IPv4 片段为两个 16 位分组。
+ */
+function parseIpv6SideGroups(side: string, allowTrailingIpv4: boolean): number[] | null {
+  if (side === '') return [];
+  const tokens = side.split(':');
+  const groups: number[] = [];
+
+  for (let i = 0; i < tokens.length; i += 1) {
+    const token = tokens[i];
+    if (!token) return null;
+
+    if (token.includes('.')) {
+      if (!allowTrailingIpv4 || i !== tokens.length - 1) return null;
+      const ipv4Int = parseIpv4ToInt(token);
+      if (ipv4Int === null) return null;
+      groups.push((ipv4Int >>> 16) & 0xffff, ipv4Int & 0xffff);
+      continue;
+    }
+
+    if (!/^[0-9a-f]{1,4}$/.test(token)) return null;
+    groups.push(parseInt(token, 16));
+  }
+
+  return groups;
+}
+
+/**
+ * 将 IPv6 字符串规范化解析为 128 位 BigInt 数值：
+ * 剥离方括号与区域索引（%zone），统一展开 :: 压缩段及尾部点分十进制 IPv4 片段。
+ */
+function parseIpv6ToBigInt(rawIp: string): bigint | null {
+  const clean = rawIp.trim().toLowerCase().replace(/^\[|\]$/g, '').split('%')[0];
+  if (!clean) return null;
+
+  const doubleColonParts = clean.split('::');
+  if (doubleColonParts.length > 2) return null;
+
+  let groups: number[];
+  if (doubleColonParts.length === 1) {
+    const parsedGroups = parseIpv6SideGroups(doubleColonParts[0], true);
+    if (!parsedGroups || parsedGroups.length !== 8) return null;
+    groups = parsedGroups;
+  } else {
+    const leftGroups = parseIpv6SideGroups(doubleColonParts[0], false);
+    const rightGroups = parseIpv6SideGroups(doubleColonParts[1], true);
+    if (!leftGroups || !rightGroups) return null;
+    const missingCount = 8 - (leftGroups.length + rightGroups.length);
+    if (missingCount < 1) return null;
+    groups = [...leftGroups, ...new Array<number>(missingCount).fill(0), ...rightGroups];
+  }
+
+  let value = 0n;
+  for (const group of groups) {
+    value = (value << 16n) | BigInt(group);
+  }
+  return value;
+}
+
+/** 基于 128 位位掩码判断 IPv6 数值是否落入指定 CIDR 前缀 */
+function isIpv6InCidr(ipValue: bigint, baseValue: bigint, prefixLen: number): boolean {
+  if (prefixLen <= 0) return true;
+  if (prefixLen >= 128) return ipValue === baseValue;
+  const shift = BigInt(128 - prefixLen);
+  return (ipValue >> shift) === (baseValue >> shift);
+}
+
+interface ParsedIpv6Cidr {
+  baseValue: bigint;
+  prefixLen: number;
+}
+
+const IPV6_V4_MAPPED_PREFIX_BASE = parseIpv6ToBigInt('::ffff:0:0')!;
+
+/** 受限 IPv6 保留与过渡段 CIDR 列表（使用 128 位前缀精确匹配） */
+const BLOCKED_IPV6_CIDRS: ReadonlyArray<ParsedIpv6Cidr> = (
+  [
+    ['::', 128], // 未指定地址
+    ['::1', 128], // 本地回环
+    ['::', 96], // 已废弃 IPv4 兼容段
+    ['64:ff9b::', 96], // NAT64 知名过渡前缀
+    ['64:ff9b:1::', 48], // NAT64 本地过渡前缀
+    ['fc00::', 7], // 唯一本地地址（ULA）
+    ['fe80::', 10], // 链路本地地址
+    ['fec0::', 10], // 已废弃站点本地地址
+    ['ff00::', 8], // 组播地址
+    ['2002::', 16], // 6to4 过渡前缀
+    ['2001::', 32], // Teredo 隧道前缀
+    ['100::', 64], // 丢弃前缀（RFC 6666）
+  ] as const
+).map(([baseIp, prefixLen]) => ({
+  baseValue: parseIpv6ToBigInt(baseIp)!,
+  prefixLen,
+}));
+
 export function isBlockedIpAddress(ip: string): boolean {
   const trimmed = ip.trim().toLowerCase().replace(/^\[|\]$/g, '');
   if (!trimmed) return true;
 
-  // Strip IPv6 zone index (e.g. fe80::1%eth0)
-  const cleanIp = trimmed.split('%')[0];
+  // 带区域索引（%zone）的 IPv6 地址仅限本地链路作用域，一律默认拒绝
+  if (trimmed.includes('%')) return true;
 
-  const ipVersion = net.isIP(cleanIp);
+  const ipVersion = net.isIP(trimmed);
   if (ipVersion === 4) {
-    const ipInt = parseIpv4ToInt(cleanIp);
+    const ipInt = parseIpv4ToInt(trimmed);
     if (ipInt === null) return true;
-    const blockedCidrs: Array<[string, number]> = [
-      ['0.0.0.0', 8],
-      ['10.0.0.0', 8],
-      ['100.64.0.0', 10], // CGNAT
-      ['127.0.0.0', 8], // Loopback
-      ['169.254.0.0', 16], // Link-local & cloud metadata (169.254.169.254)
-      ['172.16.0.0', 12], // Private RFC1918
-      ['192.0.0.0', 24],
-      ['192.168.0.0', 16], // Private RFC1918
-      ['198.18.0.0', 15], // Benchmark
-      ['224.0.0.0', 4], // Multicast
-      ['240.0.0.0', 4], // Reserved
-    ];
-    return blockedCidrs.some(([base, len]) => isIpv4InCidr(ipInt, base, len));
+    return isBlockedIpv4Int(ipInt);
   }
 
   if (ipVersion === 6) {
-    if (cleanIp === '::' || cleanIp === '::1') return true;
-    // IPv4-mapped IPv6 addresses (e.g. ::ffff:127.0.0.1 or ::ffff:7f00:1)
-    if (cleanIp.startsWith('::ffff:')) {
-      const mapped = cleanIp.slice('::ffff:'.length);
-      if (net.isIP(mapped) === 4) {
-        return isBlockedIpAddress(mapped);
-      }
-      const hexParts = mapped.split(':');
-      if (hexParts.length === 2) {
-        const hi = parseInt(hexParts[0], 16);
-        const lo = parseInt(hexParts[1], 16);
-        if (!Number.isNaN(hi) && !Number.isNaN(lo)) {
-          const ipv4 = `${(hi >> 8) & 255}.${hi & 255}.${(lo >> 8) & 255}.${lo & 255}`;
-          return isBlockedIpAddress(ipv4);
-        }
-      }
-      return true;
+    const ipv6Value = parseIpv6ToBigInt(trimmed);
+    if (ipv6Value === null) return true;
+
+    // 针对 ::ffff:0:0/96（IPv4 映射 IPv6）提取低 32 位并复用 IPv4 拦截规则
+    if (isIpv6InCidr(ipv6Value, IPV6_V4_MAPPED_PREFIX_BASE, 96)) {
+      const mappedIpv4Int = Number(ipv6Value & 0xffffffffn) >>> 0;
+      return isBlockedIpv4Int(mappedIpv4Int);
     }
-    // Unique local fc00::/7 (fc.. or fd..), link-local fe80::/10 (fe80..febf), multicast ff00::/8
-    if (
-      cleanIp.startsWith('fc') ||
-      cleanIp.startsWith('fd') ||
-      /^fe[89ab]/i.test(cleanIp) ||
-      cleanIp.startsWith('ff')
-    ) {
-      return true;
-    }
-    return false;
+
+    return BLOCKED_IPV6_CIDRS.some(({ baseValue, prefixLen }) =>
+      isIpv6InCidr(ipv6Value, baseValue, prefixLen)
+    );
   }
 
   return true;
@@ -304,7 +400,8 @@ export function isBlockedHostname(hostname: string): boolean {
     return true;
   }
   const bare = lower.replace(/^\[|\]$/g, '');
-  if (net.isIP(bare) !== 0) {
+  const bareWithoutZone = bare.split('%')[0];
+  if (net.isIP(bareWithoutZone) !== 0) {
     return isBlockedIpAddress(bare);
   }
   return false;
@@ -462,6 +559,7 @@ function performUpstreamRequest(params: {
   maxResponseBytes: number;
   timeoutMs: number;
   agent: http.Agent | https.Agent;
+  signal?: AbortSignal;
   httpRequest?: ProxyHttpRequestFn;
   httpsRequest?: ProxyHttpRequestFn;
 }): Promise<UpstreamResponseResult> {
@@ -474,9 +572,14 @@ function performUpstreamRequest(params: {
     maxResponseBytes,
     timeoutMs,
     agent,
+    signal,
     httpRequest,
     httpsRequest,
   } = params;
+
+  if (signal?.aborted) {
+    return Promise.reject(new ProxyClientAbortedError());
+  }
 
   const isHttps = targetUrl.protocol === 'https:';
   const requestFn: ProxyHttpRequestFn = isHttps
@@ -484,7 +587,7 @@ function performUpstreamRequest(params: {
     : (httpRequest ?? ((url, opts, cb) => http.request(url, opts, cb)));
 
   const controller = new AbortController();
-  let abortReason: 'timeout' | 'size_limit' | null = null;
+  let abortReason: 'timeout' | 'size_limit' | 'client_abort' | null = null;
 
   const requestOptions: PinnedAgentRequestOptions = {
     method,
@@ -510,10 +613,6 @@ function performUpstreamRequest(params: {
     let activeUpstreamRes: http.IncomingMessage | null = null;
     let upstreamReqRef: http.ClientRequest | null = null;
 
-    const cleanupTimeout = () => {
-      clearTimeout(timeout);
-    };
-
     /** 异常中止时彻底销毁上游响应与请求套接字，防止受污染连接回流 Keep-Alive 空闲池 */
     const destroyUpstreamConnection = () => {
       if (activeUpstreamRes) {
@@ -523,6 +622,27 @@ function performUpstreamRequest(params: {
       if (upstreamReqRef) {
         upstreamReqRef.destroy();
         upstreamReqRef.socket?.destroy();
+      }
+    };
+
+    const onExternalAbort = () => {
+      if (settled) return;
+      abortReason = 'client_abort';
+      controller.abort();
+      destroyUpstreamConnection();
+      settleReject(new ProxyClientAbortedError());
+    };
+
+    const timeout = setTimeout(() => {
+      abortReason = 'timeout';
+      controller.abort();
+      destroyUpstreamConnection();
+    }, timeoutMs);
+
+    const cleanupTimeout = () => {
+      clearTimeout(timeout);
+      if (signal) {
+        signal.removeEventListener('abort', onExternalAbort);
       }
     };
 
@@ -540,94 +660,8 @@ function performUpstreamRequest(params: {
       reject(err);
     };
 
-    const timeout = setTimeout(() => {
-      abortReason = 'timeout';
-      controller.abort();
-      destroyUpstreamConnection();
-    }, timeoutMs);
-
-    const upstreamReq = requestFn(targetUrl, requestOptions, (upstreamRes) => {
-      activeUpstreamRes = upstreamRes;
-      const contentLength = parseContentLength(upstreamRes.headers['content-length']);
-      if (contentLength !== null && contentLength > maxResponseBytes) {
-        abortReason = 'size_limit';
-        controller.abort();
-        destroyUpstreamConnection();
-        settleReject(new ProxyResponseTooLargeError());
-        return;
-      }
-
-      const chunks: Buffer[] = [];
-      let totalBytes = 0;
-
-      upstreamRes.on('data', (chunk: Buffer | string) => {
-        if (settled) return;
-        const bufChunk = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-        totalBytes += bufChunk.byteLength;
-        if (totalBytes > maxResponseBytes) {
-          abortReason = 'size_limit';
-          chunks.length = 0;
-          controller.abort();
-          destroyUpstreamConnection();
-          settleReject(new ProxyResponseTooLargeError());
-          return;
-        }
-        chunks.push(bufChunk);
-      });
-
-      upstreamRes.on('end', () => {
-        if (settled) return;
-        const fullBuf = Buffer.concat(chunks, totalBytes);
-        const safeResponseHeaders: Record<string, string> = {};
-        for (const headerName of SAFE_RESPONSE_HEADERS) {
-          const val = upstreamRes.headers[headerName];
-          if (typeof val === 'string') {
-            safeResponseHeaders[headerName] = val;
-          } else if (Array.isArray(val) && val.length > 0) {
-            safeResponseHeaders[headerName] = val.join(', ');
-          }
-        }
-
-        settleResolve({
-          status: upstreamRes.statusCode ?? 502,
-          statusText: upstreamRes.statusMessage ?? '',
-          headers: safeResponseHeaders,
-          body: fullBuf.toString('utf-8'),
-        });
-      });
-
-      upstreamRes.on('aborted', () => {
-        if (abortReason === 'size_limit') {
-          settleReject(new ProxyResponseTooLargeError());
-          return;
-        }
-        if (abortReason === 'timeout') {
-          const abortErr = new Error('The operation was aborted');
-          abortErr.name = 'AbortError';
-          settleReject(abortErr);
-          return;
-        }
-        settleReject(new Error('Upstream response aborted'));
-      });
-
-      upstreamRes.on('error', (err) => {
-        if (abortReason === 'size_limit') {
-          settleReject(new ProxyResponseTooLargeError());
-          return;
-        }
-        if (abortReason === 'timeout') {
-          const abortErr = new Error('The operation was aborted');
-          abortErr.name = 'AbortError';
-          settleReject(abortErr);
-          return;
-        }
-        settleReject(err);
-      });
-    });
-
-    upstreamReqRef = upstreamReq;
-
-    upstreamReq.on('error', (err) => {
+    /** 按中止原因统一收敛错误类型，确保 413、504 与客户端断连互不混淆 */
+    const rejectByAbortReason = (fallbackErr: unknown) => {
       if (abortReason === 'size_limit') {
         settleReject(new ProxyResponseTooLargeError());
         return;
@@ -638,13 +672,105 @@ function performUpstreamRequest(params: {
         settleReject(abortErr);
         return;
       }
-      settleReject(err);
-    });
+      if (abortReason === 'client_abort') {
+        settleReject(new ProxyClientAbortedError());
+        return;
+      }
+      settleReject(fallbackErr);
+    };
 
-    if (body !== undefined) {
-      upstreamReq.end(body, 'utf-8');
-    } else {
-      upstreamReq.end();
+    if (signal) {
+      signal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+
+    let requestSetupCompleted = false;
+    try {
+      const upstreamReq = requestFn(targetUrl, requestOptions, (upstreamRes) => {
+        activeUpstreamRes = upstreamRes;
+        const contentLength = parseContentLength(upstreamRes.headers['content-length']);
+        if (contentLength !== null && contentLength > maxResponseBytes) {
+          abortReason = 'size_limit';
+          controller.abort();
+          destroyUpstreamConnection();
+          settleReject(new ProxyResponseTooLargeError());
+          return;
+        }
+
+        const chunks: Buffer[] = [];
+        let totalBytes = 0;
+        let responseEnded = false;
+
+        upstreamRes.on('data', (chunk: Buffer | string) => {
+          if (settled) return;
+          const bufChunk = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+          totalBytes += bufChunk.byteLength;
+          if (totalBytes > maxResponseBytes) {
+            abortReason = 'size_limit';
+            chunks.length = 0;
+            controller.abort();
+            destroyUpstreamConnection();
+            settleReject(new ProxyResponseTooLargeError());
+            return;
+          }
+          chunks.push(bufChunk);
+        });
+
+        upstreamRes.on('end', () => {
+          responseEnded = true;
+          if (settled) return;
+          const fullBuf = Buffer.concat(chunks, totalBytes);
+          const safeResponseHeaders: Record<string, string> = {};
+          for (const headerName of SAFE_RESPONSE_HEADERS) {
+            const val = upstreamRes.headers[headerName];
+            if (typeof val === 'string') {
+              safeResponseHeaders[headerName] = val;
+            } else if (Array.isArray(val) && val.length > 0) {
+              safeResponseHeaders[headerName] = val.join(', ');
+            }
+          }
+
+          settleResolve({
+            status: upstreamRes.statusCode ?? 502,
+            statusText: upstreamRes.statusMessage ?? '',
+            headers: safeResponseHeaders,
+            body: fullBuf.toString('utf-8'),
+          });
+        });
+
+        upstreamRes.on('aborted', () => {
+          rejectByAbortReason(new Error('Upstream response aborted'));
+        });
+
+        // 上游响应未完整结束即提前关闭时快速失败，避免挂起至 20 秒超时
+        upstreamRes.on('close', () => {
+          if (settled || responseEnded || upstreamRes.complete) return;
+          rejectByAbortReason(new Error('Upstream response closed before completion'));
+        });
+
+        upstreamRes.on('error', (err) => {
+          rejectByAbortReason(err);
+        });
+      });
+
+      upstreamReqRef = upstreamReq;
+
+      upstreamReq.on('error', (err) => {
+        rejectByAbortReason(err);
+      });
+
+      if (body !== undefined) {
+        upstreamReq.end(body, 'utf-8');
+      } else {
+        upstreamReq.end();
+      }
+      requestSetupCompleted = true;
+    } catch (syncErr: unknown) {
+      destroyUpstreamConnection();
+      settleReject(syncErr);
+    } finally {
+      if (!requestSetupCompleted) {
+        cleanupTimeout();
+      }
     }
   });
 }
@@ -673,13 +799,28 @@ export function createWebDavProxyHandler(
   });
 
   const handler: WebDavProxyHandler = async (req, res) => {
+    // 监听下游客户端断连事件，及时中止正在进行的上游请求并避免向已关闭响应重复写入
+    const clientAbortController = new AbortController();
+    const isResponseClosed = () =>
+      clientAbortController.signal.aborted || res.writableEnded || res.destroyed;
+
+    const onClientDisconnect = () => {
+      if (!res.writableEnded && !clientAbortController.signal.aborted) {
+        clientAbortController.abort();
+      }
+    };
+    req.on('aborted', onClientDisconnect);
+    res.on('close', onClientDisconnect);
+
     try {
       const { url, method, headers, body } = req.body ?? {};
       const normalizedMethod =
         typeof method === 'string' ? method.trim().toUpperCase() : '';
 
       if (!ALLOWED_WEBDAV_METHODS.has(normalizedMethod)) {
-        res.status(400).json({ error: `不支持的 WebDAV 请求方法: ${normalizedMethod || 'EMPTY'}` });
+        if (!isResponseClosed()) {
+          res.status(400).json({ error: `不支持的 WebDAV 请求方法: ${normalizedMethod || 'EMPTY'}` });
+        }
         return;
       }
 
@@ -696,7 +837,9 @@ export function createWebDavProxyHandler(
       });
 
       if (body !== undefined && body !== null && typeof body !== 'string') {
-        res.status(400).json({ error: '请求体必须为字符串' });
+        if (!isResponseClosed()) {
+          res.status(400).json({ error: '请求体必须为字符串' });
+        }
         return;
       }
 
@@ -705,17 +848,23 @@ export function createWebDavProxyHandler(
         bodyString !== undefined &&
         Buffer.byteLength(bodyString, 'utf-8') > MAX_PROXY_REQUEST_BODY_BYTES
       ) {
-        res.status(413).json({ error: '代理请求体超过 5MB 上限' });
+        if (!isResponseClosed()) {
+          res.status(413).json({ error: '代理请求体超过 5MB 上限' });
+        }
         return;
       }
 
-      // Forward only allowlisted headers strictly in-memory for this single request
+      // 仅在单次请求内存中转发白名单请求头，统一转为规范小写键并前置校验非法字符
       const forwardHeaders: Record<string, string> = {};
       if (headers && typeof headers === 'object' && !Array.isArray(headers)) {
         for (const [rawKey, rawVal] of Object.entries(headers as Record<string, unknown>)) {
           if (typeof rawVal !== 'string') continue;
-          const lowerKey = rawKey.toLowerCase();
+          const lowerKey = rawKey.trim().toLowerCase();
           if (!ALLOWED_FORWARD_HEADERS.has(lowerKey)) continue;
+
+          if (INVALID_HEADER_VALUE_REGEX.test(rawVal)) {
+            throw new ProxySecurityError('请求头包含非法字符', 400);
+          }
 
           if (lowerKey === 'destination') {
             await validateProxyTargetUrl(rawVal, {
@@ -724,8 +873,12 @@ export function createWebDavProxyHandler(
               dnsCache,
             });
           }
-          forwardHeaders[rawKey] = rawVal;
+          forwardHeaders[lowerKey] = rawVal;
         }
+      }
+
+      if (isResponseClosed()) {
+        return;
       }
 
       const upstreamRes = await performUpstreamRequest({
@@ -740,9 +893,14 @@ export function createWebDavProxyHandler(
         maxResponseBytes,
         timeoutMs,
         agent: targetUrl.protocol === 'https:' ? httpsAgent : httpAgent,
+        signal: clientAbortController.signal,
         httpRequest: options.httpRequest,
         httpsRequest: options.httpsRequest,
       });
+
+      if (isResponseClosed()) {
+        return;
+      }
 
       res.setHeader('Cache-Control', 'no-store');
       res.status(200).json({
@@ -752,6 +910,9 @@ export function createWebDavProxyHandler(
         body: upstreamRes.body,
       });
     } catch (err: unknown) {
+      if (err instanceof ProxyClientAbortedError || isResponseClosed()) {
+        return;
+      }
       if (err instanceof ProxySecurityError) {
         res.status(err.statusCode).json({ error: err.message });
         return;
@@ -766,7 +927,7 @@ export function createWebDavProxyHandler(
         res.status(504).json({ error: '连接 WebDAV 服务器超时，请检查网络或服务状态' });
         return;
       }
-      // Never log or expose request headers, Authorization, query params, or credentials
+      // 严禁在日志或响应中暴露请求头、Authorization、查询参数或凭据
       const errCode = (err as NodeJS.ErrnoException | null)?.code;
       console.warn('[webdavProxy] 代理请求上游 WebDAV 服务失败:', {
         errName: errName || 'UnknownError',
@@ -775,6 +936,9 @@ export function createWebDavProxyHandler(
       res.status(502).json({
         error: '无法连接目标 WebDAV 服务器，请检查地址与网络连通性',
       });
+    } finally {
+      req.off('aborted', onClientDisconnect);
+      res.off('close', onClientDisconnect);
     }
   };
 
