@@ -110,6 +110,16 @@ describe('Settings Center: DEFAULT_EDITOR_PREFS & 100% reset coverage', () => {
     assert.equal(isCardModified('card:font-family', prefs), false);
     assert.equal(isCardModified('card:cloud-sync', prefs), false);
     assert.equal(countModifiedPrefs(prefs), 4);
+
+    // Verify all 4 new auxiliary overlay preferences participate in per-card modification & count tracking
+    prefs.smartEditing.expTableToolbar = false;
+    prefs.workspace.showFootnotePreview = false;
+    prefs.workspace.showRichPreviewDock = false;
+    prefs.workspace.frontmatterDisplayMode = 'expanded';
+
+    assert.equal(isCardModified('card:selection-table', prefs), true);
+    assert.equal(isCardModified('card:interface-display', prefs), true);
+    assert.equal(countModifiedPrefs(prefs), 8);
   });
 
   it('tracks the four new auxiliary overlay toggles with backward-compatible defaults and per-card reset mapping', () => {

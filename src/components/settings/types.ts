@@ -194,6 +194,8 @@ export interface SettingsSharedProps {
   cloudSync?: CloudSyncController;
   initialSettingsCategory?: SettingsCategoryId;
   initialSettingsItemId?: string | null;
+  initialSettingsJumpNonce?: number;
+  openSettingsAt?: (category: SettingsCategoryId, itemId?: string | null) => void;
   activeWorkspaceName?: string;
   exportWorkspaceZip?: (targetPath?: string) => Promise<void>;
 }

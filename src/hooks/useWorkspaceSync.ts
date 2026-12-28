@@ -93,13 +93,17 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     useState<SettingsCategoryId>('all');
   const [initialSettingsItemId, setInitialSettingsItemId] =
     useState<string | null>(null);
+  const [initialSettingsJumpNonce, setInitialSettingsJumpNonce] = useState<number>(0);
+  const prevSettingsMaximizedRef = useRef<boolean>(settingsMaximized);
   const errorToastCooldownRef = useRef<Map<string, number>>(new Map());
 
   // 退出设置中心时自动清理定向跳转目标，避免下次从顶栏普通打开时误触发高亮
   useEffect(() => {
-    if (!settingsMaximized) {
+    if (prevSettingsMaximizedRef.current && !settingsMaximized) {
+      setInitialSettingsCategory('all');
       setInitialSettingsItemId(null);
     }
+    prevSettingsMaximizedRef.current = settingsMaximized;
   }, [settingsMaximized]);
 
   // Snapshot the currently mounted scroll container's scrollTop for the active document before any tab/page switch or auto-save
@@ -1036,6 +1040,7 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
       void flushDirtyDocs(false);
       setInitialSettingsCategory(category);
       setInitialSettingsItemId(itemId ?? null);
+      setInitialSettingsJumpNonce((n) => n + 1);
       setControlCenterOpen(false);
       setExplorerPopoverOpen(false);
       setSettingsMaximized(true);
@@ -1067,6 +1072,7 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     setInitialSettingsCategory,
     initialSettingsItemId,
     setInitialSettingsItemId,
+    initialSettingsJumpNonce,
     openSettingsAt,
     openCloudSyncSettings,
     switchToServerWorkspace,

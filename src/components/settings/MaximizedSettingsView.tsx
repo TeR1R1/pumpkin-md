@@ -145,6 +145,7 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
   const [alsoResetPinned, setAlsoResetPinned] = useState<boolean>(false);
   const [highlightedItemId, setHighlightedItemId] = useState<string | null>(null);
   const highlightTimerRef = useRef<number | null>(null);
+  const jumpScrollTimerRef = useRef<number | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const sectionRefs = useRef<Partial<Record<SettingsSectionCategoryId, HTMLElement | null>>>({});
   const scrollSpyLockRef = useRef<{
@@ -165,6 +166,9 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
     return () => {
       if (highlightTimerRef.current !== null) {
         window.clearTimeout(highlightTimerRef.current);
+      }
+      if (jumpScrollTimerRef.current !== null) {
+        window.clearTimeout(jumpScrollTimerRef.current);
       }
       if (scrollSettleTimerRef.current !== null) {
         window.clearTimeout(scrollSettleTimerRef.current);
@@ -276,12 +280,16 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
       if (highlightTimerRef.current !== null) {
         window.clearTimeout(highlightTimerRef.current);
       }
+      if (jumpScrollTimerRef.current !== null) {
+        window.clearTimeout(jumpScrollTimerRef.current);
+      }
       scrollSpyLockRef.current = {
         targetCategory: category,
         targetTop: -1,
         expiresAt: performance.now() + 900,
       };
-      window.setTimeout(() => {
+      jumpScrollTimerRef.current = window.setTimeout(() => {
+        jumpScrollTimerRef.current = null;
         const container = scrollContainerRef.current;
         const target = container?.querySelector<HTMLElement>(
           `[data-setting-item-id="${itemId}"]`
@@ -337,6 +345,7 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
   }, [
     props.initialSettingsCategory,
     props.initialSettingsItemId,
+    props.initialSettingsJumpNonce,
     handleJumpToSettingItem,
     performSmoothScrollToCategory,
   ]);

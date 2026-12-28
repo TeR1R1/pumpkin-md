@@ -307,186 +307,254 @@ describe('UI visibility, zero idle dimming, and configurable workspace invariant
     assert.match(body, /font-editorial-mono tabular-nums/);
   });
 
-  it('computes compact status bar fallback anchors in priority order and prevents empty containers', () => {
-    const baseInput: StatusBarVisibilityInput = {
-      statusBarMode: 'compact',
-      detailsExpanded: false,
-      saveState: 'saved',
-      isDirty: false,
-      focusMode: false,
-      statusBarShowSaveState: false,
-      statusBarShowCursorPos: false,
-      statusBarShowWordCount: false,
-      statusBarShowCharCount: false,
-      statusBarShowReadingTime: false,
-      statusBarShowFontSize: false,
-      expWordGoalVial: false,
-      expFocusPrism: false,
-    };
-
-    // 全部关闭且非专注非脏态 -> 卸载底栏
-    const allOff = computeStatusBarVisibility(baseInput);
-    assert.equal(allOff.compactAnchor, null);
-    assert.equal(allOff.hasAnyStatusContent, false);
-
-    // 逐级兜底优先级：字数统计 → 阅读时间 → 字符数 → 光标行列 → 当前字号 → 同步状态 → 写作目标管 → 专注棱镜
-    const withWordCount = computeStatusBarVisibility({
-      ...baseInput,
-      statusBarShowWordCount: true,
-      statusBarShowReadingTime: true,
-    });
-    assert.equal(withWordCount.compactAnchor, 'wordCount');
-    assert.equal(withWordCount.visibleWordCountItem, true);
-    assert.equal(withWordCount.visibleReadingTimeItem, false);
-    assert.equal(withWordCount.hasAnyStatusContent, true);
-
-    const fallbackReadingTime = computeStatusBarVisibility({
-      ...baseInput,
-      statusBarShowReadingTime: true,
-      statusBarShowCharCount: true,
-      statusBarShowCursorPos: true,
-    });
-    assert.equal(fallbackReadingTime.compactAnchor, 'readingTime');
-    assert.equal(fallbackReadingTime.visibleReadingTimeItem, true);
-    assert.equal(fallbackReadingTime.visibleCharCountItem, false);
-    assert.equal(fallbackReadingTime.hasSecondaryDetails, true);
-    assert.equal(fallbackReadingTime.hasAnyStatusContent, true);
-
-    const fallbackCharCount = computeStatusBarVisibility({
-      ...baseInput,
-      statusBarShowCharCount: true,
-      statusBarShowCursorPos: true,
-    });
-    assert.equal(fallbackCharCount.compactAnchor, 'charCount');
-    assert.equal(fallbackCharCount.visibleCharCountItem, true);
-    assert.equal(fallbackCharCount.visibleCursorItem, false);
-
-    const fallbackCursor = computeStatusBarVisibility({
-      ...baseInput,
-      statusBarShowCursorPos: true,
-      statusBarShowFontSize: true,
-    });
-    assert.equal(fallbackCursor.compactAnchor, 'cursorPos');
-    assert.equal(fallbackCursor.visibleCursorItem, true);
-    assert.equal(fallbackCursor.visibleFontSizeItem, false);
-
-    const fallbackFontSize = computeStatusBarVisibility({
-      ...baseInput,
-      statusBarShowFontSize: true,
-      statusBarShowSaveState: true,
-    });
-    assert.equal(fallbackFontSize.compactAnchor, 'fontSize');
-    assert.equal(fallbackFontSize.visibleFontSizeItem, true);
-    assert.equal(fallbackFontSize.visibleSaveItem, false);
-
-    const fallbackSaveState = computeStatusBarVisibility({
-      ...baseInput,
-      statusBarShowSaveState: true,
-      expWordGoalVial: true,
-    });
-    assert.equal(fallbackSaveState.compactAnchor, 'saveState');
-    assert.equal(fallbackSaveState.visibleSaveItem, true);
-    assert.equal(fallbackSaveState.visibleWordGoalSummon, false);
-
-    // 仅开启实验入口时，静置态必有可见内容（不再出现空容器）
-    const fallbackWordGoal = computeStatusBarVisibility({
-      ...baseInput,
-      expWordGoalVial: true,
-      expFocusPrism: true,
-    });
-    assert.equal(fallbackWordGoal.compactAnchor, 'wordGoal');
-    assert.equal(fallbackWordGoal.visibleWordGoalSummon, true);
-    assert.equal(fallbackWordGoal.visibleFocusPrismSummon, false);
-    assert.equal(fallbackWordGoal.hasAnyStatusContent, true);
-
-    const fallbackFocusPrism = computeStatusBarVisibility({
-      ...baseInput,
-      expFocusPrism: true,
-    });
-    assert.equal(fallbackFocusPrism.compactAnchor, 'focusPrism');
-    assert.equal(fallbackFocusPrism.visibleFocusPrismSummon, true);
-    assert.equal(fallbackFocusPrism.hasAnyStatusContent, true);
-
-    // 精简态悬停展开后，所有已开启项同时显示
-    const expandedCompact = computeStatusBarVisibility({
-      ...baseInput,
-      detailsExpanded: true,
-      statusBarShowReadingTime: true,
-      statusBarShowCursorPos: true,
-      expFocusPrism: true,
-    });
-    assert.equal(expandedCompact.compactAnchor, null);
-    assert.equal(expandedCompact.visibleReadingTimeItem, true);
-    assert.equal(expandedCompact.visibleCursorItem, true);
-    assert.equal(expandedCompact.visibleFocusPrismSummon, true);
-
-    // 完整态下无回归：所有已开启项静置即全部显示
-    const fullMode = computeStatusBarVisibility({
-      ...baseInput,
-      statusBarMode: 'full',
-      statusBarShowReadingTime: true,
-      statusBarShowFontSize: true,
-      expWordGoalVial: true,
-    });
-    assert.equal(fullMode.compactAnchor, null);
-    assert.equal(fullMode.showFullDetails, true);
-    assert.equal(fullMode.visibleReadingTimeItem, true);
-    assert.equal(fullMode.visibleFontSizeItem, true);
-    assert.equal(fullMode.visibleWordGoalSummon, true);
-
-    // 文档未保存或专注模式下，即使全部指标关闭也保持挂载
-    const dirtyOnly = computeStatusBarVisibility({ ...baseInput, isDirty: true });
-    assert.equal(dirtyOnly.visibleSaveItem, true);
-    assert.equal(dirtyOnly.hasAnyStatusContent, true);
-
-    const focusOnly = computeStatusBarVisibility({ ...baseInput, focusMode: true });
-    assert.equal(focusOnly.hasAnyStatusContent, true);
-  });
-
-  it('routes status bar custom settings button directly to Settings Center item:statusbar-mode', () => {
+  it('wires status bar customize button directly to Settings Center item:statusbar-mode', () => {
     const statusSrc = readSrc('src/components/OutlineAndStatusBar.tsx');
+    const idx = statusSrc.indexOf('data-testid="status-bar-open-settings"');
+    assert.ok(idx !== -1, 'Could not locate status-bar-open-settings button');
+    const snippet = statusSrc.slice(idx, idx + 420);
     assert.match(
-      statusSrc,
-      /data-testid="status-bar-open-settings"[\s\S]{0,300}openSettingsAt\('workspace', 'item:statusbar-mode'\)/
+      snippet,
+      /openSettingsAt\('workspace',\s*'item:statusbar-mode'\)/,
+      '自定义状态栏按钮应直达设置中心 workspace/item:statusbar-mode'
+    );
+    assert.doesNotMatch(
+      snippet,
+      /setControlCenterOpen\(true\)/,
+      '自定义状态栏按钮不应再停留在顶栏快捷浮层'
     );
 
-    const settingsViewSrc = readSrc('src/components/settings/MaximizedSettingsView.tsx');
-    assert.match(settingsViewSrc, /props\.initialSettingsItemId/);
-    assert.match(settingsViewSrc, /handleJumpToSettingItem\(initialCat, initialItemId\)/);
+    const viewSrc = readSrc('src/components/settings/MaximizedSettingsView.tsx');
+    assert.match(viewSrc, /props\.initialSettingsItemId/);
+    assert.match(viewSrc, /handleJumpToSettingItem\(initialCat,\s*initialItemId\)/);
 
     const workspaceSyncSrc = readSrc('src/hooks/useWorkspaceSync.ts');
     assert.match(workspaceSyncSrc, /const openSettingsAt = useCallback/);
     assert.match(workspaceSyncSrc, /setInitialSettingsItemId\(itemId \?\? null\)/);
   });
 
-  it('persists and wires all four auxiliary overlay toggles cleanly', () => {
+  it('persists and wires all four auxiliary overlay toggles across settings and consumers', () => {
     const prefsSrc = readSrc('src/hooks/useEditorStateAndPrefs.ts');
-    const storageKeys = [
-      'teriri_exp_table_toolbar',
-      'teriri_ui_footnote_preview',
-      'teriri_ui_rich_preview_dock',
-      'teriri_ui_frontmatter_display',
-    ];
-    for (const key of storageKeys) {
-      assert.match(prefsSrc, new RegExp(`safeGetItem\\('${key}'\\)`));
-      assert.match(prefsSrc, new RegExp(`\\['${key}',`));
+    for (const [key, defaultExpr] of [
+      ['teriri_exp_table_toolbar', /parseBooleanPref\(safeGetItem\('teriri_exp_table_toolbar'\),\s*true\)/],
+      ['teriri_ui_footnote_preview', /parseBooleanPref\(safeGetItem\('teriri_ui_footnote_preview'\),\s*true\)/],
+      ['teriri_ui_rich_preview_dock', /parseBooleanPref\(safeGetItem\('teriri_ui_rich_preview_dock'\),\s*true\)/],
+    ] as const) {
+      assert.match(prefsSrc, defaultExpr, `Expected "${key}" to default to true`);
+      assert.match(prefsSrc, new RegExp(`\\['${key}',`), `Expected "${key}" to be persisted`);
     }
+    assert.match(
+      prefsSrc,
+      /safeGetItem\('teriri_ui_frontmatter_display'\)[\s\S]*?'collapsed'/,
+      'Expected frontmatterDisplayMode to default to collapsed'
+    );
+    assert.match(prefsSrc, /\['teriri_ui_frontmatter_display',\s*frontmatterDisplayMode\]/);
+
+    const smartEditingSrc = readSrc('src/components/settings/domains/smartEditing.tsx');
+    assert.match(smartEditingSrc, /id:\s*'item:table-toolbar'/);
+
+    const workspaceSrc = readSrc('src/components/settings/domains/workspace.tsx');
+    assert.match(workspaceSrc, /id:\s*'item:footnote-preview'/);
+    assert.match(workspaceSrc, /id:\s*'item:rich-preview-dock'/);
+    assert.match(workspaceSrc, /id:\s*'item:frontmatter-display'/);
 
     const appSrc = readSrc('src/App.tsx');
-    assert.match(appSrc, /tableToolbarVisible = Boolean\([\s\S]*?expTableToolbar/);
+    assert.match(
+      appSrc,
+      /const tableToolbarVisible = Boolean\([\s\S]*?expTableToolbar[\s\S]*?activeTableInfo/,
+      'App.tsx must gate TableFloatingToolbar on expTableToolbar'
+    );
 
-    const editorViewSrc = readSrc('src/components/DualLayerEditorView.tsx');
-    assert.match(editorViewSrc, /!readableMdMode && showRichPreviewDock &&/);
-    assert.match(editorViewSrc, /footnotePreviewMounted && showFootnotePreview &&/);
-    assert.match(editorViewSrc, /if \(showFootnotePreview\) \{\s*handleFootnoteDelegatedMouseOver/);
-    assert.match(editorViewSrc, /frontmatterDisplayMode=\{frontmatterDisplayMode\}/);
+    const dualLayerSrc = readSrc('src/components/DualLayerEditorView.tsx');
+    assert.match(dualLayerSrc, /!readableMdMode && showRichPreviewDock &&/);
+    assert.match(dualLayerSrc, /footnotePreviewMounted && showFootnotePreview &&/);
+    assert.match(dualLayerSrc, /if \(showFootnotePreview\)\s*\{\s*handleFootnoteDelegatedMouseOver\(e\)/);
+    assert.match(dualLayerSrc, /state=\{showFootnotePreview \? footnotePreviewState : null\}/);
+    assert.match(dualLayerSrc, /frontmatterDisplayMode=\{frontmatterDisplayMode\}/);
 
     const rendererSrc = readSrc('src/utils/readableMarkdownRenderer.tsx');
-    assert.match(rendererSrc, /frontmatterDisplayMode !== 'hidden'/);
+    assert.match(rendererSrc, /vStart === 0 && frontmatterDisplayMode !== 'hidden'/);
     assert.match(rendererSrc, /defaultExpanded=\{frontmatterDisplayMode === 'expanded'\}/);
 
     const fmCardSrc = readSrc('src/components/FrontmatterCollapsibleCard.tsx');
     assert.match(fmCardSrc, /defaultExpanded = false/);
     assert.match(fmCardSrc, /setExpanded\(defaultExpanded\)/);
+  });
+});
+
+describe('computeStatusBarVisibility: compact fallback anchor & full-mode invariants', () => {
+  const baseAllOff: StatusBarVisibilityInput = {
+    statusBarMode: 'compact',
+    detailsExpanded: false,
+    saveState: 'saved',
+    isDirty: false,
+    statusBarShowSaveState: false,
+    statusBarShowWordCount: false,
+    statusBarShowReadingTime: false,
+    statusBarShowCharCount: false,
+    statusBarShowCursorPos: false,
+    statusBarShowFontSize: false,
+    expWordGoalVial: false,
+    expFocusPrism: false,
+    focusMode: false,
+  };
+
+  it('falls back deterministically through all 8 anchor priorities in compact mode when word count is off', () => {
+    const cases: {
+      override: Partial<StatusBarVisibilityInput>;
+      expectedAnchor: string;
+      expectedVisibleKey: keyof ReturnType<typeof computeStatusBarVisibility>;
+    }[] = [
+      {
+        override: {
+          statusBarShowWordCount: true,
+          statusBarShowReadingTime: true,
+          statusBarShowCharCount: true,
+        },
+        expectedAnchor: 'wordCount',
+        expectedVisibleKey: 'visibleWordCountItem',
+      },
+      {
+        override: {
+          statusBarShowReadingTime: true,
+          statusBarShowCharCount: true,
+          statusBarShowCursorPos: true,
+        },
+        expectedAnchor: 'readingTime',
+        expectedVisibleKey: 'visibleReadingTimeItem',
+      },
+      {
+        override: {
+          statusBarShowCharCount: true,
+          statusBarShowCursorPos: true,
+          statusBarShowFontSize: true,
+        },
+        expectedAnchor: 'charCount',
+        expectedVisibleKey: 'visibleCharCountItem',
+      },
+      {
+        override: {
+          statusBarShowCursorPos: true,
+          statusBarShowFontSize: true,
+          statusBarShowSaveState: true,
+        },
+        expectedAnchor: 'cursorPos',
+        expectedVisibleKey: 'visibleCursorItem',
+      },
+      {
+        override: {
+          statusBarShowFontSize: true,
+          statusBarShowSaveState: true,
+          expWordGoalVial: true,
+        },
+        expectedAnchor: 'fontSize',
+        expectedVisibleKey: 'visibleFontSizeItem',
+      },
+      {
+        override: {
+          statusBarShowSaveState: true,
+          expWordGoalVial: true,
+          expFocusPrism: true,
+        },
+        expectedAnchor: 'saveState',
+        expectedVisibleKey: 'visibleSaveItem',
+      },
+      {
+        override: {
+          expWordGoalVial: true,
+          expFocusPrism: true,
+        },
+        expectedAnchor: 'wordGoal',
+        expectedVisibleKey: 'visibleWordGoalSummon',
+      },
+      {
+        override: {
+          expFocusPrism: true,
+        },
+        expectedAnchor: 'focusPrism',
+        expectedVisibleKey: 'visibleFocusPrismSummon',
+      },
+    ];
+
+    const visibilityKeys: (keyof ReturnType<typeof computeStatusBarVisibility>)[] = [
+      'visibleWordCountItem',
+      'visibleReadingTimeItem',
+      'visibleCharCountItem',
+      'visibleCursorItem',
+      'visibleFontSizeItem',
+      'visibleSaveItem',
+      'visibleWordGoalSummon',
+      'visibleFocusPrismSummon',
+    ];
+
+    for (const c of cases) {
+      const res = computeStatusBarVisibility({ ...baseAllOff, ...c.override });
+      assert.equal(res.hasAnyStatusContent, true);
+      assert.equal(res.compactAnchor, c.expectedAnchor);
+      assert.equal(res[c.expectedVisibleKey], true);
+      for (const k of visibilityKeys) {
+        if (k !== c.expectedVisibleKey) {
+          assert.equal(
+            res[k],
+            false,
+            `Only ${String(c.expectedVisibleKey)} should be visible at rest for anchor ${c.expectedAnchor}, but ${String(k)} was true`
+          );
+        }
+      }
+    }
+  });
+
+  it('expands all enabled items on hover/focus in compact mode and shows all enabled items in full mode', () => {
+    const enabledSubset: Partial<StatusBarVisibilityInput> = {
+      statusBarShowReadingTime: true,
+      statusBarShowCharCount: true,
+      statusBarShowCursorPos: true,
+      expWordGoalVial: true,
+      expFocusPrism: true,
+    };
+
+    const expandedCompact = computeStatusBarVisibility({
+      ...baseAllOff,
+      ...enabledSubset,
+      statusBarMode: 'compact',
+      detailsExpanded: true,
+    });
+    assert.equal(expandedCompact.compactAnchor, null);
+    assert.equal(expandedCompact.visibleReadingTimeItem, true);
+    assert.equal(expandedCompact.visibleCharCountItem, true);
+    assert.equal(expandedCompact.visibleCursorItem, true);
+    assert.equal(expandedCompact.visibleWordGoalSummon, true);
+    assert.equal(expandedCompact.visibleFocusPrismSummon, true);
+    assert.equal(expandedCompact.hasAnyStatusContent, true);
+
+    const fullMode = computeStatusBarVisibility({
+      ...baseAllOff,
+      ...enabledSubset,
+      statusBarMode: 'full',
+      detailsExpanded: false,
+    });
+    assert.equal(fullMode.compactAnchor, null);
+    assert.equal(fullMode.visibleReadingTimeItem, true);
+    assert.equal(fullMode.visibleCharCountItem, true);
+    assert.equal(fullMode.visibleCursorItem, true);
+    assert.equal(fullMode.visibleWordGoalSummon, true);
+    assert.equal(fullMode.visibleFocusPrismSummon, true);
+    assert.equal(fullMode.hasAnyStatusContent, true);
+  });
+
+  it('unmounts only when every metric, experimental entry, dirty/saving state, and focusMode are all off', () => {
+    const empty = computeStatusBarVisibility(baseAllOff);
+    assert.equal(empty.hasAnyStatusContent, false);
+    assert.equal(empty.compactAnchor, null);
+
+    const dirtyOnly = computeStatusBarVisibility({ ...baseAllOff, isDirty: true });
+    assert.equal(dirtyOnly.hasAnyStatusContent, true);
+    assert.equal(dirtyOnly.visibleSaveItem, true);
+
+    const savingOnly = computeStatusBarVisibility({ ...baseAllOff, saveState: 'saving' });
+    assert.equal(savingOnly.hasAnyStatusContent, true);
+    assert.equal(savingOnly.visibleSaveItem, true);
+
+    const focusOnly = computeStatusBarVisibility({ ...baseAllOff, focusMode: true });
+    assert.equal(focusOnly.hasAnyStatusContent, true);
   });
 });

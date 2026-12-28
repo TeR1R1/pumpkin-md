@@ -1,6 +1,6 @@
 import type { StatusBarMode } from '../types/editor';
 
-export type StatusBarAnchorKind =
+export type StatusBarAnchorKey =
   | 'wordCount'
   | 'readingTime'
   | 'charCount'
@@ -8,8 +8,9 @@ export type StatusBarAnchorKind =
   | 'fontSize'
   | 'saveState'
   | 'wordGoal'
-  | 'focusPrism'
-  | null;
+  | 'focusPrism';
+
+export type StatusBarAnchorKind = StatusBarAnchorKey | null;
 
 export interface StatusBarVisibilityInput {
   statusBarMode: StatusBarMode;

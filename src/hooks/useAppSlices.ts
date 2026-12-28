@@ -1003,6 +1003,8 @@ export function useAppSlices(domains: AppDomainBundle) {
       cloudSync: workspaceSync.cloudSync,
       initialSettingsCategory: workspaceSync.initialSettingsCategory,
       initialSettingsItemId: workspaceSync.initialSettingsItemId,
+      initialSettingsJumpNonce: workspaceSync.initialSettingsJumpNonce,
+      openSettingsAt: actions.openSettingsAt,
       activeWorkspaceName: editorState.activeWorkspace.name,
       exportWorkspaceZip: actions.exportWorkspaceZip,
     }),
@@ -1031,6 +1033,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       workspaceSync.cloudSync,
       workspaceSync.initialSettingsCategory,
       workspaceSync.initialSettingsItemId,
+      workspaceSync.initialSettingsJumpNonce,
       editorState.activeWorkspace.name,
       actions,
     ]

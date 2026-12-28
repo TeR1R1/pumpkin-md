@@ -2171,7 +2171,16 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
   const wikilinkPreviewMounted = useHasActivated(
     expWikilinkPreview && Boolean(wikilinkPreviewState)
   );
-  const footnotePreviewMounted = useHasActivated(Boolean(footnotePreviewState));
+  const footnotePreviewMounted = useHasActivated(
+    showFootnotePreview && Boolean(footnotePreviewState)
+  );
+
+  // 关闭脚注悬停预览开关时立即收起当前浮卡
+  useEffect(() => {
+    if (!showFootnotePreview) {
+      dismissFootnotePreview();
+    }
+  }, [showFootnotePreview, dismissFootnotePreview]);
 
   // Dismiss footnote preview on Escape
   useEffect(() => {
@@ -2394,7 +2403,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
               {footnotePreviewMounted && showFootnotePreview && (
                 <Suspense fallback={null}>
                   <FootnotePreviewCard
-                    state={footnotePreviewState}
+                    state={showFootnotePreview ? footnotePreviewState : null}
                     darkMode={darkMode}
                     activePalette={activePalette}
                     docPath={currentDoc.path}

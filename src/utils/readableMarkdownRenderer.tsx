@@ -83,8 +83,8 @@ export interface RichMarkdownRenderOptions {
   collapsedHeadingLines?: Set<number>;
   headingSections?: Map<number, HeadingSectionRange>;
   headingCollapseHintMode?: HeadingCollapseHintMode;
-  frontmatterDisplayMode?: FrontmatterDisplayMode;
   frontmatter?: YamlFrontmatterBlock | null;
+  frontmatterDisplayMode?: FrontmatterDisplayMode;
   footnotesIndex?: FootnotesIndex;
   onToggleHeadingCollapse?: (lineIdx: number) => void;
   onTagClick?: (tag: string) => void;
