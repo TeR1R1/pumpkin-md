@@ -29,10 +29,14 @@ import { getActivePalette, buildMotionTokens } from '../src/theme';
 import { MotionConfigProvider } from '../src/contexts/MotionConfigContext';
 import { CustomCaretOverlay } from '../src/components/CustomCaretOverlay';
 import {
+  CARET_BLUR_FADE_MS,
   CARET_IDLE_DEBOUNCE_MS,
   CARET_TRAIL_CLEANUP_MS,
   CARET_TRAIL_FADE_MS,
+  cancelCaretBlurFadeCleanup,
   isCaretFarJumpMove,
+  resolveCaretBlurFadeTransition,
+  scheduleCaretBlurFadeCleanup,
   scheduleCaretIdleReset,
   shouldPreserveSelectionOverlay,
 } from '../src/utils/caretMotionHelpers';
@@ -941,7 +945,7 @@ describe('caret sinusoidal breathing, comet trail fade, far-jump, IME lock & con
     const farJumpMatches = activeHtml.match(/is-far-jump/g) || [];
     assert.equal(farJumpMatches.length, 2);
 
-    // Block & underline caret styles also scale via compositor transform-origin: 0 0 + scaleX/scaleY
+    // 方块光标直接使用实测 charWidth/height 与纯 translate3d 渲染，不施加非等比 scaleX/scaleY 防止描边与圆角畸变
     const blockHtml = renderToStaticMarkup(
       React.createElement(CustomCaretOverlay, {
         ...baseProps,
@@ -949,8 +953,24 @@ describe('caret sinusoidal breathing, comet trail fade, far-jump, IME lock & con
         visualCaretRect: { left: 120, top: 64, height: 36, charWidth: 16 },
       })
     );
-    assert.match(blockHtml, /transform-origin:0 0/);
-    assert.match(blockHtml, /scaleX\(1\.6\)\s+scaleY\(1\.5\)/);
+    assert.match(blockHtml, /width:16px/);
+    assert.match(blockHtml, /height:36px/);
+    assert.match(blockHtml, /transform:translate3d\(120px, 64px, 0\)/);
+    assert.match(blockHtml, /rounded-\[4px\]/);
+    assert.match(blockHtml, /inset 0 0 0 1\.5px #A8C7FA/);
+    assert.doesNotMatch(blockHtml, /scaleX\(/);
+    assert.doesNotMatch(blockHtml, /scaleY\(/);
+
+    // 极小字符宽度/高度时方块光标应用安全下限
+    const tinyBlockHtml = renderToStaticMarkup(
+      React.createElement(CustomCaretOverlay, {
+        ...baseProps,
+        caretStyle: 'block' as const,
+        visualCaretRect: { left: 40, top: 12, height: 2, charWidth: 1 },
+      })
+    );
+    assert.match(tinyBlockHtml, /width:4px/);
+    assert.match(tinyBlockHtml, /height:8px/);
 
     const underlineHtml = renderToStaticMarkup(
       React.createElement(CustomCaretOverlay, {
@@ -962,7 +982,7 @@ describe('caret sinusoidal breathing, comet trail fade, far-jump, IME lock & con
     assert.match(underlineHtml, /transform-origin:0 0/);
     assert.match(underlineHtml, /scaleX\(1\.5\)\s+scaleY\(1\)/);
 
-    // Context-menu open while blurred: keeps selection rects with .editor-selection-rect, hides caret
+    // Context-menu open while blurred: keeps selection rects with .editor-selection-rect (opacity 0.88), hides caret
     const contextMenuHtml = renderToStaticMarkup(
       React.createElement(CustomCaretOverlay, {
         ...baseProps,
@@ -974,7 +994,131 @@ describe('caret sinusoidal breathing, comet trail fade, far-jump, IME lock & con
       })
     );
     assert.match(contextMenuHtml, /editor-selection-rect/);
+    assert.match(contextMenuHtml, /opacity:0\.88/);
     assert.doesNotMatch(contextMenuHtml, /editor-custom-caret/);
+    assert.doesNotMatch(contextMenuHtml, /is-fading-out/);
+
+    // 初始未聚焦挂载或 SSR 场景不得渲染多余的淡出残留节点
+    const unfocusedInitialHtml = renderToStaticMarkup(
+      React.createElement(CustomCaretOverlay, {
+        ...baseProps,
+        editorFocused: false,
+        hasContextMenu: false,
+      })
+    );
+    assert.equal(unfocusedInitialHtml, '');
+  });
+
+  it('supports 110ms blur fade-out snapshot lifecycle, fast refocus timer cancellation, reducedMotion immediate hide, and CSS fade rules', async () => {
+    assert.equal(CARET_BLUR_FADE_MS, 110);
+
+    // 1. 普通失焦（有末帧快照、未减弱动效）进入 110ms 淡出态
+    assert.equal(
+      resolveCaretBlurFadeTransition({
+        wasOverlayActive: true,
+        isOverlayActive: false,
+        reducedMotion: false,
+        hasLastSnapshot: true,
+      }),
+      'start-fade'
+    );
+
+    // 2. 初始未聚焦不触发淡出
+    assert.equal(
+      resolveCaretBlurFadeTransition({
+        wasOverlayActive: false,
+        isOverlayActive: false,
+        reducedMotion: false,
+        hasLastSnapshot: false,
+      }),
+      'noop'
+    );
+
+    // 3. reducedMotion 开启或无可见快照时立即隐藏
+    assert.equal(
+      resolveCaretBlurFadeTransition({
+        wasOverlayActive: true,
+        isOverlayActive: false,
+        reducedMotion: true,
+        hasLastSnapshot: true,
+      }),
+      'hide-immediately'
+    );
+    assert.equal(
+      resolveCaretBlurFadeTransition({
+        wasOverlayActive: true,
+        isOverlayActive: false,
+        reducedMotion: false,
+        hasLastSnapshot: false,
+      }),
+      'hide-immediately'
+    );
+
+    // 4. 110ms 内重新聚焦或打开右键菜单时立即取消淡出
+    assert.equal(
+      resolveCaretBlurFadeTransition({
+        wasOverlayActive: false,
+        isOverlayActive: true,
+        reducedMotion: false,
+        hasLastSnapshot: true,
+      }),
+      'cancel-fade'
+    );
+
+    // 5. 计时器调度与快速重聚焦取消验证
+    const timerRef: { current: number | null } = { current: null };
+    let fadeCompletedCount = 0;
+    scheduleCaretBlurFadeCleanup(
+      timerRef,
+      () => {
+        fadeCompletedCount += 1;
+      },
+      25
+    );
+    assert.notEqual(timerRef.current, null);
+    // 模拟 110ms 内快速重聚焦取消计时器
+    cancelCaretBlurFadeCleanup(timerRef);
+    assert.equal(timerRef.current, null);
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(fadeCompletedCount, 0);
+
+    // 正常失焦完整走完淡出窗口后回调触发卸载
+    scheduleCaretBlurFadeCleanup(
+      timerRef,
+      () => {
+        fadeCompletedCount += 1;
+      },
+      20
+    );
+    await new Promise((r) => setTimeout(r, 45));
+    assert.equal(fadeCompletedCount, 1);
+    assert.equal(timerRef.current, null);
+
+    // 6. 源码与 CSS 契约：失焦淡出规则与极简/减弱动效即时切换规则完备
+    const caretOverlaySrc = fs.readFileSync(
+      path.resolve('src/components/CustomCaretOverlay.tsx'),
+      'utf8'
+    );
+    assert.match(caretOverlaySrc, /CARET_BLUR_FADE_MS/);
+    assert.match(caretOverlaySrc, /resolveCaretBlurFadeTransition/);
+    assert.match(caretOverlaySrc, /scheduleCaretBlurFadeCleanup/);
+    assert.match(caretOverlaySrc, /cancelCaretBlurFadeCleanup/);
+    assert.match(caretOverlaySrc, /is-fading-out/);
+
+    assert.match(indexCssSrc, /\.editor-selection-rect\.is-fading-out/);
+    assert.match(indexCssSrc, /\.editor-caret-halo\.is-fading-out/);
+    assert.match(indexCssSrc, /\.editor-custom-caret\.is-fading-out/);
+    assert.match(
+      indexCssSrc,
+      /\.editor-custom-caret\.is-fading-out[\s\S]*?animation:\s*none\s*!important;[\s\S]*?opacity:\s*0\s*!important;[\s\S]*?transition:\s*opacity\s+110ms\s+ease-out;/
+    );
+    assert.match(indexCssSrc, /\[data-md-instant-morph="true"\]\s+\.editor-custom-caret\.is-fading-out/);
+    assert.match(indexCssSrc, /\[data-md-instant-morph="true"\]\s+\.editor-caret-halo\.is-fading-out/);
+    assert.match(indexCssSrc, /\[data-md-instant-morph="true"\]\s+\.editor-selection-rect\.is-fading-out/);
+    assert.match(
+      indexCssSrc,
+      /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[\s\S]*?\.editor-custom-caret\.is-fading-out[\s\S]*?\.editor-caret-halo\.is-fading-out[\s\S]*?\.editor-selection-rect\.is-fading-out/
+    );
   });
 
   it('suppresses caret halo, beacon pulses, comet trail, and smooth transitions under reducedMotion while preserving main caret & normal mode', async () => {

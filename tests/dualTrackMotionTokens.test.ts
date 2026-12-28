@@ -394,7 +394,7 @@ describe('Static audit closure: zero hardcoded scrims, zero split transition-all
     assert.doesNotMatch(css, /\.md-task-svg-box-right/);
 
     // [data-md-instant-morph="true"] selectors
-    assert.match(css, /\[data-md-instant-morph="true"\]\s+\.editor-custom-caret,/);
+    assert.match(css, /\[data-md-instant-morph="true"\]\s+\.editor-custom-caret:not\(\.is-fading-out\),/);
     assert.match(css, /\[data-md-instant-morph="true"\]\s+\.editor-custom-caret\.is-smooth/);
     assert.match(css, /\[data-md-instant-morph="true"\]\s+\.editor-code-card-sync/);
     assert.match(css, /\[data-md-instant-morph="true"\]\s+\.md-focus-line/);
@@ -419,7 +419,7 @@ describe('Static audit closure: zero hardcoded scrims, zero split transition-all
     const reducedMediaMatch = css.match(/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[\s\S]*?\n\}/);
     assert.ok(reducedMediaMatch, 'Expected @media (prefers-reduced-motion: reduce) block');
     const reducedBlock = reducedMediaMatch[0];
-    assert.match(reducedBlock, /\.editor-custom-caret,/);
+    assert.match(reducedBlock, /\.editor-custom-caret:not\(\.is-fading-out\),/);
     assert.match(reducedBlock, /\.editor-code-card-sync/);
     assert.match(reducedBlock, /\.md-focus-line/);
     assert.match(reducedBlock, /\.md-table-cell-align/);

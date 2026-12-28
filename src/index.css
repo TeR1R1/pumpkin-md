@@ -449,7 +449,11 @@
 [data-md-instant-morph="true"] .editor-custom-caret.is-smooth,
 [data-md-instant-morph="true"] .editor-custom-caret.is-far-jump,
 [data-md-instant-morph="true"] .editor-custom-caret.is-smooth.is-far-jump,
+[data-md-instant-morph="true"] .editor-custom-caret.is-fading-out,
+[data-md-instant-morph="true"] .editor-caret-halo,
+[data-md-instant-morph="true"] .editor-caret-halo.is-fading-out,
 [data-md-instant-morph="true"] .editor-selection-rect,
+[data-md-instant-morph="true"] .editor-selection-rect.is-fading-out,
 [data-md-instant-morph="true"] .editor-code-card-sync,
 [data-md-instant-morph="true"] .md-focus-line,
 [data-md-instant-morph="true"] .md-focus-sentence-active,
@@ -472,7 +476,7 @@
   animation: none !important;
 }
 
-[data-md-instant-morph="true"] .editor-custom-caret,
+[data-md-instant-morph="true"] .editor-custom-caret:not(.is-fading-out),
 [data-md-instant-morph="true"] .editor-custom-caret.is-composing {
   animation: none !important;
   opacity: 1 !important;
@@ -504,7 +508,11 @@
   .editor-custom-caret.is-smooth,
   .editor-custom-caret.is-far-jump,
   .editor-custom-caret.is-smooth.is-far-jump,
+  .editor-custom-caret.is-fading-out,
+  .editor-caret-halo,
+  .editor-caret-halo.is-fading-out,
   .editor-selection-rect,
+  .editor-selection-rect.is-fading-out,
   .editor-code-card-sync,
   .md-focus-line,
   .md-focus-sentence-active,
@@ -514,7 +522,7 @@
     transition: none !important;
     animation: none !important;
   }
-  .editor-custom-caret,
+  .editor-custom-caret:not(.is-fading-out),
   .editor-custom-caret.is-composing {
     animation: none !important;
     opacity: 1 !important;
@@ -706,6 +714,12 @@
   will-change: opacity;
 }
 
+.editor-caret-halo {
+  transition: opacity 110ms ease-out;
+  transition-duration: calc(110ms * var(--md-anim-scale, 1));
+  will-change: transform, opacity;
+}
+
 .editor-custom-caret {
   animation: editorCaretBlink 1.16s ease-in-out infinite;
   pointer-events: none;
@@ -735,6 +749,19 @@
     transform 28ms cubic-bezier(0.2, 0, 0, 1),
     opacity 28ms ease-out;
   transition-duration: calc(28ms * var(--md-anim-scale, 1));
+}
+
+/* 编辑区普通失焦时停止闪烁，将选区、环境光晕与主光标在 110ms 内平滑淡出 */
+.editor-selection-rect.is-fading-out,
+.editor-caret-halo.is-fading-out,
+.editor-custom-caret.is-fading-out,
+.editor-custom-caret.is-smooth.is-fading-out,
+.editor-custom-caret.is-far-jump.is-fading-out,
+.editor-custom-caret.is-smooth.is-far-jump.is-fading-out {
+  animation: none !important;
+  opacity: 0 !important;
+  transition: opacity 110ms ease-out;
+  transition-duration: calc(110ms * var(--md-anim-scale, 1));
 }
 
 .editor-caret-trail-ghost {
