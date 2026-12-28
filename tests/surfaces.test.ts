@@ -244,8 +244,10 @@ describe('同源画布融合浮动表面令牌（canvas-blended editorial surfac
       /data-heading-fold-summary="true"[\s\S]*?<span>\{headingSection\.hiddenCount\}<\/span>/
     );
     assert.ok(foldedBadgeMatch, 'Could not locate editor folded section summary');
-    assert.match(foldedBadgeMatch[0], /bg-white\/\[0\.045\] text-\[#9AA0A6\] hover:bg-\[#A8C7FA\]\/14 hover:text-\[#A8C7FA\]/);
-    assert.match(foldedBadgeMatch[0], /bg-black\/\[0\.04\] text-\[#5F6368\] hover:bg-\[#0B57D0\]\/10 hover:text-\[#0B57D0\]/);
+    assert.match(
+      foldedBadgeMatch[0],
+      /bg-\[var\(--surface-control\)\] text-\[var\(--text-muted\)\] hover:bg-\[var\(--accent-primary-soft\)\] hover:text-\[var\(--md-heading\)\]/
+    );
     assert.match(foldedBadgeMatch[0], /tabular-nums/);
     assert.doesNotMatch(foldedBadgeMatch[0], /\bborder\b/);
 

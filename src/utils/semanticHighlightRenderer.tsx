@@ -18,6 +18,8 @@ import {
   INNER_NESTED_BOLD_REGEX,
   BLOCKQUOTE_LINE_REGEX,
   TASK_LIST_LINE_REGEX,
+  UNORDERED_LIST_LINE_REGEX,
+  EDITOR_ORDERED_OR_DOT_LIST_REGEX,
   tokenizeInlineMarkdown,
   isMarkdownTableSeparatorCells,
   parseTableAlignmentCell,
@@ -1148,6 +1150,40 @@ function measureVisibleEmWidth(str: string, stripLiveMd: boolean): number {
   return em;
 }
 
+/**
+ * 为编辑模式中的列表行（无序列表、有序列表、任务清单）计算稳定的悬挂缩进宽度（单位 `em`）。
+ * 仅依赖原始行前缀字符（与 `isLineActive` 无关），并同步应用到 `strut` 与 `visual` 双层，
+ * 确保多行自动折行整齐对齐且严格零光标/选区偏移。
+ */
+export function computeListHangEm(line: string): number {
+  const firstNonWs = findFirstNonWsIndex(line);
+  if (firstNonWs >= line.length) return 0;
+  const firstChar = line.charCodeAt(firstNonWs);
+  let rawPrefix: string | null = null;
+
+  if (firstChar === 45 || firstChar === 42 || firstChar === 43) {
+    const taskMatch = line.match(TASK_LIST_LINE_REGEX);
+    if (taskMatch) {
+      rawPrefix = `${taskMatch[1]}${taskMatch[2]}`;
+    } else {
+      const bulletMatch = line.match(UNORDERED_LIST_LINE_REGEX);
+      if (bulletMatch) {
+        rawPrefix = `${bulletMatch[1]}${bulletMatch[2]}${bulletMatch[3]}`;
+      }
+    }
+  } else if ((firstChar >= 48 && firstChar <= 57) || firstChar === 0x2022) {
+    const orderedMatch = line.match(EDITOR_ORDERED_OR_DOT_LIST_REGEX);
+    if (orderedMatch) {
+      rawPrefix = orderedMatch[1];
+    }
+  }
+
+  if (!rawPrefix) return 0;
+  const normalizedPrefix = rawPrefix.replace(/\t/g, '  ');
+  const rawEm = measureVisibleEmWidth(normalizedPrefix, false);
+  return Math.min(12, Math.round(rawEm * 100) / 100);
+}
+
 const EDITOR_LINE_CALLBACKS: EditorLineRenderCallbacks = {
   renderInline: renderInlineTokens,
   renderCodeLine: renderCodeBlockLineTokens,
@@ -1485,27 +1521,23 @@ export const MemoizedEditorLine = React.memo(
   }: EditorLineProps) {
     const dimClass = dimmed ? 'md-focus-line md-focus-dimmed' : 'md-focus-line';
 
-    const borderColor = darkMode
-      ? 'rgba(255, 255, 255, 0.065)'
-      : 'rgba(15, 23, 42, 0.075)';
+    const borderColor = 'var(--md-code-block-border)';
 
     const codeBgColor =
       codeBlockStyle === 'minimal'
-        ? darkMode
-          ? 'rgba(255, 255, 255, 0.018)'
-          : 'rgba(15, 23, 42, 0.02)'
+        ? 'var(--md-code-block-minimal-bg)'
         : codeBlockStyle === 'terminal'
-        ? darkMode
-          ? 'rgba(14, 15, 18, 0.88)'
-          : 'rgba(236, 240, 246, 0.92)'
-        : darkMode
-        ? 'rgba(22, 24, 28, 0.72)'
-        : 'rgba(244, 246, 250, 0.85)';
+        ? 'var(--md-code-block-terminal-bg)'
+        : 'var(--md-code-block-bg)';
 
     const hasQuoteSpace = quoteLineRole ? /^\s*>\s/.test(line) : false;
     const quoteHangEm = quoteLineRole
       ? Math.round((quoteIndentCols * 0.55 + (hasQuoteSpace ? 0.96 : 0.62)) * 100) / 100
       : 0;
+    const listHangEm =
+      !quoteLineRole && !codeLineRole && !frontmatterRole && !tableMeta
+        ? computeListHangEm(line)
+        : 0;
     const codeIndentEm =
       codeLineRole && codeBlockIndent > 0
         ? Math.round(codeBlockIndent * 0.9 * 100) / 100
@@ -1515,6 +1547,11 @@ export const MemoizedEditorLine = React.memo(
         ? {
             paddingLeft: `${quoteHangEm}em`,
             textIndent: `-${quoteHangEm}em`,
+          }
+        : listHangEm > 0
+        ? {
+            paddingLeft: `${listHangEm}em`,
+            textIndent: `-${listHangEm}em`,
           }
         : codeIndentEm > 0
         ? {
@@ -1607,16 +1644,10 @@ export const MemoizedEditorLine = React.memo(
               title={isHeadingCollapsed ? '展开章节' : '折叠章节'}
               className={`md-heading-fold-trigger pointer-events-auto cursor-pointer select-none absolute -left-6 top-1/2 -translate-y-1/2 inline-flex items-center justify-center w-[18px] h-[18px] rounded-full z-20 ${
                 isHeadingCollapsed
-                  ? darkMode
-                    ? 'opacity-100 text-[#A8C7FA] hover:bg-[#A8C7FA]/14'
-                    : 'opacity-100 text-[#0B57D0] hover:bg-[#0B57D0]/10'
+                  ? 'opacity-100 text-[var(--md-heading)] hover:bg-[var(--accent-primary-soft)]'
                   : headingCollapseHintMode === 'always' || isLineActive
-                  ? darkMode
-                    ? 'opacity-100 text-[var(--text-muted)] hover:text-[#E3E3E3] hover:bg-white/[0.06]'
-                    : 'opacity-100 text-[var(--text-muted)] hover:text-[#1F1F1F] hover:bg-black/[0.05]'
-                  : darkMode
-                  ? 'opacity-0 group-hover/heading:opacity-100 hover:opacity-100 text-[var(--text-muted)] hover:text-[#E3E3E3] hover:bg-white/[0.06]'
-                  : 'opacity-0 group-hover/heading:opacity-100 hover:opacity-100 text-[var(--text-muted)] hover:text-[#1F1F1F] hover:bg-black/[0.05]'
+                  ? 'opacity-100 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
+                  : 'opacity-0 group-hover/heading:opacity-100 hover:opacity-100 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
               }`}
             >
               <ChevronRight
@@ -1635,11 +1666,7 @@ export const MemoizedEditorLine = React.memo(
               role="button"
               aria-label={`展开已折叠的 ${headingSection.hiddenCount} 行`}
               title={`点击展开已折叠的 ${headingSection.hiddenCount} 行`}
-              className={`md-heading-fold-summary pointer-events-auto cursor-pointer select-none absolute right-0 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] leading-none font-editorial-mono tabular-nums z-20 ${
-                darkMode
-                  ? 'bg-white/[0.045] text-[#9AA0A6] hover:bg-[#A8C7FA]/14 hover:text-[#A8C7FA]'
-                  : 'bg-black/[0.04] text-[#5F6368] hover:bg-[#0B57D0]/10 hover:text-[#0B57D0]'
-              }`}
+              className="md-heading-fold-summary pointer-events-auto cursor-pointer select-none absolute right-0 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] leading-none font-editorial-mono tabular-nums z-20 bg-[var(--surface-control)] text-[var(--text-muted)] hover:bg-[var(--accent-primary-soft)] hover:text-[var(--md-heading)]"
             >
               <span aria-hidden="true" className="tracking-[0.08em] opacity-75">···</span>
               <span>{headingSection.hiddenCount}</span>

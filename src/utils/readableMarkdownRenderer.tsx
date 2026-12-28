@@ -521,11 +521,7 @@ export function renderRichInlineTokens(
                   inlineCtx.onTagClick?.(tokenBody);
                 }}
                 style={{ color: palette.label }}
-                className={`inline-flex items-center px-2 py-0.5 rounded-full text-[0.78em] leading-snug font-medium align-baseline transition-colors cursor-pointer ${
-                  inlineCtx.darkMode !== false
-                    ? 'bg-white/[0.06] hover:bg-[#A8C7FA]/20'
-                    : 'bg-black/[0.05] hover:bg-[#D3E3FD]'
-                }`}
+                className="inline-flex items-center px-2 py-0.5 rounded-full text-[0.78em] leading-snug font-medium align-baseline transition-colors cursor-pointer bg-[var(--surface-control)] hover:bg-[var(--accent-primary-soft)]"
               >
                 {tokenBody}
               </button>
@@ -622,7 +618,7 @@ const MemoizedRichCodeBlock = React.memo(
     codeLines,
     startLineNum,
     palette,
-    darkMode,
+    darkMode: _darkMode,
     codeBlockStyle,
     codeBlockLineHeight,
     codeBlockIndent,
@@ -663,33 +659,21 @@ const MemoizedRichCodeBlock = React.memo(
     return (
       <div
         onDoubleClick={() => onDoubleClickLine?.(startLineNum)}
-        className={`my-3.5 px-5 py-3.5 font-editorial-mono text-[0.86em] leading-[1.65] overflow-x-auto relative ${
+        className={`my-5 px-5 py-4 font-editorial-mono text-[0.86em] leading-[1.7] overflow-x-auto relative ${
           codeBlockStyle === 'minimal'
-            ? `border-y ${
-                darkMode
-                  ? 'bg-white/[0.02] border-white/[0.07]'
-                  : 'bg-black/[0.02] border-black/[0.07]'
-              }`
+            ? 'border-y bg-[var(--md-code-block-minimal-bg)] border-[var(--md-code-block-border)]'
             : codeBlockStyle === 'terminal'
-            ? `${INLINE_BLOCK_RADIUS_CLASS} border ${
-                darkMode
-                  ? 'bg-[#0F1012] border-white/[0.09]'
-                  : 'bg-[#EEF2F6] border-black/[0.09]'
-              }`
-            : `${INLINE_BLOCK_RADIUS_CLASS} border ${
-                darkMode
-                  ? 'bg-[#18191B] border-white/[0.07]'
-                  : 'bg-[#F1F5F9] border-black/[0.07]'
-              }`
+            ? `${INLINE_BLOCK_RADIUS_CLASS} border bg-[var(--md-code-block-terminal-bg)] border-[var(--md-code-block-border)]`
+            : `${INLINE_BLOCK_RADIUS_CLASS} border bg-[var(--md-code-block-bg)] border-[var(--md-code-block-border)]`
         }`}
       >
-        <div className="flex items-center justify-between mb-2 select-none">
+        <div className="flex items-center justify-between mb-3 select-none">
           <div className="flex items-center gap-1.5">
             {codeBlockStyle === 'terminal' && (
               <>
-                <span className="w-2 h-2 rounded-full bg-[#F28B82]/50" />
-                <span className="w-2 h-2 rounded-full bg-[#FDD663]/50" />
-                <span className="w-2 h-2 rounded-full bg-[#81C995]/50" />
+                <span className="w-2 h-2 rounded-full bg-[var(--accent-danger)]/50" />
+                <span className="w-2 h-2 rounded-full bg-[var(--accent-warning)]/50" />
+                <span className="w-2 h-2 rounded-full bg-[var(--accent-success)]/50" />
               </>
             )}
             <span
@@ -828,16 +812,10 @@ const MemoizedRichTableBlock = React.memo(
     return (
       <div
         onDoubleClick={() => onDoubleClickLine?.(startLineNum)}
-        className={`my-3.5 overflow-x-auto ${
+        className={`my-5 overflow-x-auto ${
           tableVisualStyle === 'minimal'
-            ? darkMode
-              ? 'border-y border-white/[0.08]'
-              : 'border-y border-black/[0.08]'
-            : `${INLINE_BLOCK_RADIUS_CLASS} border ${
-                darkMode
-                  ? 'border-white/[0.08] bg-white/[0.02]'
-                  : 'border-black/[0.08] bg-black/[0.015]'
-              }`
+            ? 'border-y border-[var(--md-table-border)]'
+            : `${INLINE_BLOCK_RADIUS_CLASS} border border-[var(--md-table-border)] bg-[var(--md-table-bg)]`
         }`}
       >
         <table className="w-full text-left border-collapse text-[0.92em]">
@@ -845,12 +823,8 @@ const MemoizedRichTableBlock = React.memo(
             <tr
               className={
                 tableVisualStyle === 'minimal'
-                  ? darkMode
-                    ? 'border-b border-white/[0.12]'
-                    : 'border-b border-black/[0.12]'
-                  : darkMode
-                  ? 'border-b border-white/[0.08] bg-white/[0.035]'
-                  : 'border-b border-black/[0.08] bg-black/[0.03]'
+                  ? 'border-b border-[var(--md-table-border)]'
+                  : 'border-b border-[var(--md-table-border)] bg-[var(--md-table-header-bg)]'
               }
             >
               {headerRow.map((hCell, cIdx) => (
@@ -860,11 +834,9 @@ const MemoizedRichTableBlock = React.memo(
                     color: palette.heading,
                     textAlign: colAligns[cIdx] || 'left',
                   }}
-                  className={`px-4 py-2.5 font-semibold ${
+                  className={`px-4 py-3 font-semibold ${
                     tableVisualStyle === 'bordered'
-                      ? darkMode
-                        ? 'border-r last:border-r-0 border-white/[0.06]'
-                        : 'border-r last:border-r-0 border-black/[0.06]'
+                      ? 'border-r last:border-r-0 border-[var(--md-table-row-border)]'
                       : ''
                   }`}
                 >
@@ -877,15 +849,9 @@ const MemoizedRichTableBlock = React.memo(
             {bodyRows.map((bRow, rIdx) => (
               <tr
                 key={`${blockKey}-tr-${rIdx}`}
-                className={`${
-                  darkMode
-                    ? 'border-b last:border-b-0 border-white/[0.05]'
-                    : 'border-b last:border-b-0 border-black/[0.05]'
-                } ${
+                className={`border-b last:border-b-0 border-[var(--md-table-row-border)] ${
                   tableVisualStyle === 'striped' && rIdx % 2 === 1
-                    ? darkMode
-                      ? 'bg-white/[0.025]'
-                      : 'bg-black/[0.02]'
+                    ? 'bg-[var(--md-table-stripe-bg)]'
                     : ''
                 }`}
               >
@@ -896,11 +862,9 @@ const MemoizedRichTableBlock = React.memo(
                       color: palette.text,
                       textAlign: colAligns[cIdx] || 'left',
                     }}
-                    className={`px-4 py-2 break-words ${
+                    className={`px-4 py-2.5 leading-[1.65] break-words ${
                       tableVisualStyle === 'bordered'
-                        ? darkMode
-                          ? 'border-r last:border-r-0 border-white/[0.06]'
-                          : 'border-r last:border-r-0 border-black/[0.06]'
+                        ? 'border-r last:border-r-0 border-[var(--md-table-row-border)]'
                         : ''
                     }`}
                   >
@@ -993,13 +957,13 @@ const MemoizedRichQuoteOrCalloutBlock = React.memo(
             borderLeftColor: accent,
           }}
           className={`border border-l-[3px] ${INLINE_BLOCK_RADIUS_CLASS} ${
-            readableTypography ? 'px-4 py-3 my-3.5' : 'px-3.5 py-2.5 my-2.5'
+            readableTypography ? 'px-5 py-4 my-5' : 'px-3.5 py-2.5 my-3'
           }`}
         >
           <div
             onDoubleClick={() => onDoubleClickLine?.(quoteLineNums[0])}
             style={{ color: accent }}
-            className="flex items-center gap-2 text-[0.92em] font-semibold mb-1.5 select-none"
+            className="flex items-center gap-2 text-[0.92em] font-semibold mb-2 select-none"
           >
             {renderCalloutIcon(calloutHeader.type, accent)}
             <span>{calloutHeader.title}</span>
@@ -1007,7 +971,7 @@ const MemoizedRichQuoteOrCalloutBlock = React.memo(
           {quoteTexts.length > 1 && (
             <div
               style={{ color: palette.text }}
-              className="space-y-1 text-[0.96em] opacity-95"
+              className="space-y-1.5 text-[0.96em] leading-[1.78] opacity-95"
             >
               {quoteTexts.slice(1).map((text, qIdx) => (
                 <div
@@ -1029,31 +993,25 @@ const MemoizedRichQuoteOrCalloutBlock = React.memo(
     return (
       <div
         style={{
-          borderColor: palette.quote,
+          borderLeftColor: palette.quote,
           color: palette.quote,
           backgroundColor:
             quoteBlockStyle === 'editorial'
               ? 'transparent'
               : quoteBlockStyle === 'card'
-              ? darkMode
-                ? 'rgba(120, 217, 236, 0.06)'
-                : 'rgba(0, 99, 155, 0.045)'
+              ? `color-mix(in srgb, ${palette.quote} ${darkMode ? '7%' : '5.5%'}, transparent)`
               : readableTypography
-              ? darkMode
-                ? 'rgba(120, 217, 236, 0.05)'
-                : 'rgba(0, 99, 155, 0.04)'
-              : darkMode
-              ? 'rgba(120, 217, 236, 0.03)'
-              : 'rgba(0, 99, 155, 0.025)',
+              ? `color-mix(in srgb, ${palette.quote} ${darkMode ? '5.5%' : '4.5%'}, transparent)`
+              : `color-mix(in srgb, ${palette.quote} ${darkMode ? '4%' : '3.2%'}, transparent)`,
         }}
-        className={`border-l-[3px] pl-4 ${
+        className={`border-l-[3px] pl-5 ${
           quoteBlockStyle === 'card'
-            ? `${INLINE_BLOCK_RADIUS_CLASS} border ${
-                darkMode ? 'border-white/[0.08]' : 'border-black/[0.08]'
-              }`
+            ? `${INLINE_BLOCK_RADIUS_CLASS} border border-[var(--border-subtle)]`
             : 'rounded-r-xl'
         } ${quoteBlockStyle === 'editorial' ? 'italic' : ''} ${
-          readableTypography ? 'py-2.5 pr-4 my-3 space-y-1.5' : 'py-1.5 pr-3 my-2 space-y-1'
+          readableTypography
+            ? 'py-3 pr-5 my-5 space-y-2 leading-[1.82]'
+            : 'py-2 pr-3.5 my-3 space-y-1.5 leading-[1.7]'
         } opacity-95`}
       >
         {quoteTexts.map((text, qIdx) => (
@@ -1134,7 +1092,7 @@ const MemoizedRichLineBlock = React.memo(
 
     // Empty line -> gentle paragraph breathing space
     if (firstNonWs >= line.length) {
-      return <div className={readableTypography ? 'h-3' : 'h-2'} />;
+      return <div className={readableTypography ? 'h-4' : 'h-2.5'} />;
     }
 
     const firstChar = line.charCodeAt(firstNonWs);
@@ -1228,16 +1186,17 @@ const MemoizedRichLineBlock = React.memo(
     ) {
       return (
         <div
-          className={`${readableTypography ? 'my-6' : 'my-3.5'} h-px ${
-            darkMode
-              ? 'bg-gradient-to-r from-[#A8C7FA]/30 via-white/10 to-transparent'
-              : 'bg-gradient-to-r from-[#0B57D0]/28 via-black/10 to-transparent'
-          }`}
+          style={{
+            background: `linear-gradient(90deg, color-mix(in srgb, ${palette.heading} ${
+              darkMode ? '32%' : '28%'
+            }, transparent), var(--border-subtle) 70%, transparent)`,
+          }}
+          className={`${readableTypography ? 'my-8' : 'my-4'} h-px`}
         />
       );
     }
 
-    // Heading: # , ## , ### , #### (With Optional Section Collapse Toggle)
+    // Heading: # , ## , ### , #### , ##### , ###### (With Optional Section Collapse Toggle)
     if (firstChar === 35) {
       const headingMatch = line.match(HEADING_LINE_REGEX);
       if (headingMatch && headingMatch[3].length > 0) {
@@ -1246,36 +1205,51 @@ const MemoizedRichLineBlock = React.memo(
         const isCollapsed = Boolean(canCollapse && isHeadingCollapsed);
         const scale = readableTypography
           ? level === 1
-            ? '1.62em'
+            ? '1.72em'
             : level === 2
-            ? '1.34em'
+            ? '1.38em'
             : level === 3
-            ? '1.14em'
-            : '1.04em'
+            ? '1.18em'
+            : level === 4
+            ? '1.06em'
+            : level === 5
+            ? '0.98em'
+            : '0.92em'
           : level === 1
-          ? '1.22em'
+          ? '1.24em'
           : level === 2
-          ? '1.12em'
+          ? '1.14em'
           : level === 3
-          ? '1.05em'
-          : '1em';
+          ? '1.06em'
+          : level === 4
+          ? '1.02em'
+          : '0.96em';
+
+        const headingSpacingClass = readableTypography
+          ? level === 1
+            ? 'mt-10 first:mt-2 mb-4 leading-[1.32] tracking-[-0.02em]'
+            : level === 2
+            ? 'mt-8 first:mt-2 mb-3 leading-[1.38] tracking-[-0.015em]'
+            : level === 3
+            ? 'mt-6 first:mt-2 mb-2.5 leading-[1.45] tracking-[-0.01em]'
+            : level === 4
+            ? 'mt-5 first:mt-2 mb-2 leading-[1.5]'
+            : level === 5
+            ? 'mt-4 first:mt-2 mb-1.5 leading-[1.55] opacity-90'
+            : 'mt-4 first:mt-2 mb-1.5 leading-[1.55] uppercase tracking-wider opacity-80'
+          : level === 1
+          ? 'mt-5 first:mt-1 mb-2 leading-[1.38]'
+          : level === 2
+          ? 'mt-4 first:mt-1 mb-1.5 leading-[1.42]'
+          : 'mt-3 first:mt-1 mb-1.5 leading-[1.48]';
 
         return (
           <div
             data-rmd-line={startLineNum}
+            data-heading-level={level}
             onDoubleClick={() => onDoubleClickLine?.(startLineNum)}
             style={{ color: palette.heading, fontSize: scale }}
-            className={`group flex items-center gap-2 font-semibold tracking-tight ${
-              readableTypography
-                ? level === 1
-                  ? `mt-6 mb-3 pb-2.5 border-b ${
-                      darkMode ? 'border-white/[0.08]' : 'border-black/[0.08]'
-                    }`
-                  : level === 2
-                  ? 'mt-5 mb-2.5'
-                  : 'mt-4 mb-1.5'
-                : 'mt-3 mb-1.5'
-            }`}
+            className={`group flex items-center gap-2 font-semibold tracking-tight ${headingSpacingClass}`}
           >
             {canCollapse && (
               <button
@@ -1291,16 +1265,10 @@ const MemoizedRichLineBlock = React.memo(
                 title={isCollapsed ? '展开章节' : '折叠章节'}
                 className={`md-heading-fold-trigger inline-flex items-center justify-center w-[18px] h-[18px] rounded-full shrink-0 cursor-pointer ${
                   isCollapsed
-                    ? darkMode
-                      ? 'opacity-100 text-[#A8C7FA] hover:bg-[#A8C7FA]/14'
-                      : 'opacity-100 text-[#0B57D0] hover:bg-[#0B57D0]/10'
+                    ? 'opacity-100 text-[var(--md-heading)] hover:bg-[var(--accent-primary-soft)]'
                     : headingCollapseHintMode === 'always'
-                    ? darkMode
-                      ? 'opacity-100 text-[var(--text-muted)] hover:text-[#E3E3E3] hover:bg-white/[0.06]'
-                      : 'opacity-100 text-[var(--text-muted)] hover:text-[#1F1F1F] hover:bg-black/[0.05]'
-                    : darkMode
-                    ? 'text-[var(--text-muted)] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-[#E3E3E3] hover:bg-white/[0.06]'
-                    : 'text-[var(--text-muted)] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-[#1F1F1F] hover:bg-black/[0.05]'
+                    ? 'opacity-100 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
+                    : 'text-[var(--text-muted)] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
                 }`}
               >
                 <ChevronRight
@@ -1329,11 +1297,7 @@ const MemoizedRichLineBlock = React.memo(
                   e.stopPropagation();
                   onToggleHeadingCollapse?.(lineIdx);
                 }}
-                className={`md-heading-fold-summary ml-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] leading-none font-normal font-editorial-mono tabular-nums shrink-0 cursor-pointer ${
-                  darkMode
-                    ? 'bg-white/[0.045] text-[#9AA0A6] hover:bg-[#A8C7FA]/14 hover:text-[#A8C7FA]'
-                    : 'bg-black/[0.04] text-[#5F6368] hover:bg-[#0B57D0]/10 hover:text-[#0B57D0]'
-                }`}
+                className="md-heading-fold-summary ml-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] leading-none font-normal font-editorial-mono tabular-nums shrink-0 cursor-pointer bg-[var(--surface-control)] text-[var(--text-muted)] hover:bg-[var(--accent-primary-soft)] hover:text-[var(--md-heading)]"
               >
                 <span aria-hidden="true" className="tracking-[0.08em] opacity-75">···</span>
                 <span>{headingHiddenCount}</span>
@@ -1349,31 +1313,37 @@ const MemoizedRichLineBlock = React.memo(
       if (firstChar !== 0x2022) {
         const taskMatch = line.match(TASK_LIST_LINE_REGEX);
         if (taskMatch) {
-          const indentLevel = Math.floor(taskMatch[1].length / 2);
+          const indentLevel = Math.floor(taskMatch[1].replace(/\t/g, '  ').length / 2);
           const isDone = taskMatch[3].toLowerCase() === 'x';
           return (
             <div
               onDoubleClick={() => onDoubleClickLine?.(startLineNum)}
-              style={{ paddingLeft: `${indentLevel * 20}px` }}
-              className={`flex items-baseline gap-2.5 ${
-                readableTypography ? 'my-2' : 'my-1.5'
+              style={{ paddingLeft: `${indentLevel * 24}px` }}
+              className={`flex items-start ${
+                readableTypography
+                  ? 'gap-3.5 my-2.5 leading-[1.82]'
+                  : 'gap-3 my-1.5 leading-[1.7]'
               }`}
             >
-              <button
-                type="button"
-                onClick={() => onToggleTaskLine?.(lineIdx)}
-                style={{
-                  borderColor: isDone ? palette.dialogue : palette.listMarker,
-                  backgroundColor: isDone ? palette.dialogue : 'transparent',
-                }}
-                className="w-4 h-4 rounded-[5px] border flex items-center justify-center shrink-0 translate-y-[2px] cursor-pointer transition-transform duration-100 active:scale-90"
+              <span
+                className={`inline-flex items-center justify-center shrink-0 ${
+                  readableTypography ? 'h-[1.82em]' : 'h-[1.7em]'
+                }`}
               >
-                {isDone && (
-                  <Check
-                    className={`w-3 h-3 stroke-[3] ${darkMode ? 'text-[#131314]' : 'text-white'}`}
-                  />
-                )}
-              </button>
+                <button
+                  type="button"
+                  onClick={() => onToggleTaskLine?.(lineIdx)}
+                  style={{
+                    borderColor: isDone ? palette.dialogue : palette.listMarker,
+                    backgroundColor: isDone ? palette.dialogue : 'transparent',
+                  }}
+                  className="w-4 h-4 rounded-[5px] border flex items-center justify-center shrink-0 cursor-pointer transition-transform duration-100 active:scale-90"
+                >
+                  {isDone && (
+                    <Check className="w-3 h-3 stroke-[3] text-[var(--md-task-check-on-done)]" />
+                  )}
+                </button>
+              </span>
               <div
                 style={{
                   color: isDone ? palette.doneTask : palette.text,
@@ -1392,20 +1362,43 @@ const MemoizedRichLineBlock = React.memo(
 
       const bulletMatch = line.match(READABLE_BULLET_LIST_LINE_REGEX);
       if (bulletMatch) {
-        const indentLevel = Math.floor(bulletMatch[1].length / 2);
+        const indentLevel = Math.floor(bulletMatch[1].replace(/\t/g, '  ').length / 2);
+        const visualLevel = Math.min(2, indentLevel);
         return (
           <div
             onDoubleClick={() => onDoubleClickLine?.(startLineNum)}
-            style={{ paddingLeft: `${indentLevel * 20}px` }}
-            className={`flex items-baseline gap-2.5 ${
-              readableTypography ? 'my-2' : 'my-1.5'
+            style={{ paddingLeft: `${indentLevel * 24}px` }}
+            className={`flex items-start ${
+              readableTypography
+                ? 'gap-3.5 my-2.5 leading-[1.82]'
+                : 'gap-3 my-1.5 leading-[1.7]'
             }`}
           >
             <span
-              style={{ color: palette.listMarker }}
-              className="shrink-0 select-none text-[0.95em] leading-none"
+              aria-hidden="true"
+              data-readable-bullet-level={visualLevel}
+              className={`inline-flex items-center justify-center w-[1.1em] shrink-0 select-none ${
+                readableTypography ? 'h-[1.82em]' : 'h-[1.7em]'
+              }`}
             >
-              {indentLevel === 0 ? '•' : indentLevel === 1 ? '◦' : '▪'}
+              <span
+                style={
+                  visualLevel === 1
+                    ? {
+                        borderColor: palette.listMarker,
+                      }
+                    : {
+                        backgroundColor: palette.listMarker,
+                      }
+                }
+                className={
+                  visualLevel === 0
+                    ? 'w-[0.34em] h-[0.34em] rounded-full'
+                    : visualLevel === 1
+                    ? 'w-[0.34em] h-[0.34em] rounded-full border-[1.5px]'
+                    : 'w-[0.3em] h-[0.3em] rounded-[2px]'
+                }
+              />
             </span>
             <div style={{ color: palette.text }} className="flex-1 min-w-0 break-words">
               {renderRichInlineTokens(bulletMatch[2], palette, key, false, inlineCtx)}
@@ -1419,18 +1412,20 @@ const MemoizedRichLineBlock = React.memo(
     if (firstChar >= 48 && firstChar <= 57) {
       const orderedMatch = line.match(ORDERED_LIST_LINE_REGEX);
       if (orderedMatch) {
-        const indentLevel = Math.floor(orderedMatch[1].length / 2);
+        const indentLevel = Math.floor(orderedMatch[1].replace(/\t/g, '  ').length / 2);
         return (
           <div
             onDoubleClick={() => onDoubleClickLine?.(startLineNum)}
-            style={{ paddingLeft: `${indentLevel * 20}px` }}
-            className={`flex items-baseline gap-2.5 ${
-              readableTypography ? 'my-2' : 'my-1.5'
+            style={{ paddingLeft: `${indentLevel * 24}px` }}
+            className={`flex items-start ${
+              readableTypography
+                ? 'gap-3.5 my-2.5 leading-[1.82]'
+                : 'gap-3 my-1.5 leading-[1.7]'
             }`}
           >
             <span
               style={{ color: palette.listMarker }}
-              className="shrink-0 select-none font-editorial-mono text-[0.9em] font-medium"
+              className="shrink-0 select-none min-w-[1.5em] text-right font-editorial-mono tabular-nums text-[0.9em] font-medium"
             >
               {orderedMatch[2]}
             </span>
@@ -1468,7 +1463,9 @@ const MemoizedRichLineBlock = React.memo(
       <div
         onDoubleClick={() => onDoubleClickLine?.(startLineNum)}
         style={{ color: palette.text }}
-        className={`${readableTypography ? 'my-2 leading-[1.85]' : 'my-1'} break-words`}
+        className={`${
+          readableTypography ? 'my-3 leading-[1.88]' : 'my-1.5 leading-[1.72]'
+        } break-words`}
       >
         {renderRichInlineTokens(line, palette, key, false, inlineCtx)}
       </div>

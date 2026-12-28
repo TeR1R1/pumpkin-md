@@ -815,10 +815,13 @@ export function renderEditorLineVisual(params: EditorLineVisualParams): React.Re
       const pfxLen =
         bulletListMatch[1].length + bulletListMatch[2].length + bulletListMatch[3].length;
       const bodyAnchor = computeBodyAnchor(effectiveAnchorCol, pfxLen);
+      const normalizedIndentLen = bulletListMatch[1].replace(/\t/g, '  ').length;
+      const bulletLevel = Math.min(2, Math.floor(normalizedIndentLen / 2));
       return (
         <>
           <span>{bulletListMatch[1]}</span>
           <span
+            data-bullet-level={bulletLevel}
             style={pStyles.bulletToken}
             className={`md-bullet-token ${!isLineActive ? 'md-bullet-inactive' : ''}`}
           >
@@ -933,9 +936,7 @@ export function CodeBlockLineBackdrop({
           borderTop: `1px solid ${borderColor}`,
           borderLeft: codeBlockStyle === 'minimal' ? 'none' : `1px solid ${borderColor}`,
           borderRight: codeBlockStyle === 'minimal' ? 'none' : `1px solid ${borderColor}`,
-          borderBottom: `1px dashed ${
-            darkMode ? 'rgba(255, 255, 255, 0.04)' : 'rgba(15, 23, 42, 0.045)'
-          }`,
+          borderBottom: '1px dashed var(--border-divider)',
         }}
         className={`pointer-events-none select-none absolute editor-code-card-sync ${
           codeBlockStyle === 'minimal' ? '' : 'rounded-t-xl'
@@ -944,9 +945,9 @@ export function CodeBlockLineBackdrop({
         <div className="flex items-center gap-1.5">
           {codeBlockStyle === 'terminal' && !isLineActive && (
             <div className="flex items-center gap-1 mr-1">
-              <span className="w-2 h-2 rounded-full bg-[#F28B82]/45" />
-              <span className="w-2 h-2 rounded-full bg-[#FDD663]/45" />
-              <span className="w-2 h-2 rounded-full bg-[#81C995]/45" />
+              <span className="w-2 h-2 rounded-full bg-[var(--accent-danger)]/50" />
+              <span className="w-2 h-2 rounded-full bg-[var(--accent-warning)]/50" />
+              <span className="w-2 h-2 rounded-full bg-[var(--accent-success)]/50" />
             </div>
           )}
           {!isLineActive && (
@@ -979,9 +980,7 @@ export function CodeBlockLineBackdrop({
             className={`inline-flex items-center justify-center gap-1 min-w-[60px] px-2 py-0.5 rounded-full text-[11px] leading-none border transition-colors ${
               isCopied
                 ? 'bg-[var(--accent-primary-soft)] border-[var(--accent-primary-ring)] text-[var(--accent-primary)]'
-                : darkMode
-                ? 'bg-white/[0.04] border-white/[0.07]'
-                : 'bg-black/[0.035] border-black/[0.07]'
+                : 'bg-[var(--surface-control)] border-[var(--border-subtle)]'
             }`}
           >
             {isCopied ? (
@@ -1012,9 +1011,7 @@ export function CodeBlockLineBackdrop({
           top: '0px',
           bottom: '0px',
           backgroundColor: isLineFocused
-            ? darkMode
-              ? 'rgba(168, 199, 250, 0.065)'
-              : 'rgba(11, 87, 208, 0.05)'
+            ? `color-mix(in srgb, ${palette.heading} ${darkMode ? '8%' : '6.5%'}, transparent)`
             : codeBgColor,
           borderLeft: codeBlockStyle === 'minimal' ? 'none' : `1px solid ${borderColor}`,
           borderRight: codeBlockStyle === 'minimal' ? 'none' : `1px solid ${borderColor}`,
@@ -1034,9 +1031,7 @@ export function CodeBlockLineBackdrop({
         top: '0px',
         bottom: '2px',
         backgroundColor: codeBgColor,
-        borderTop: `1px dashed ${
-          darkMode ? 'rgba(255, 255, 255, 0.035)' : 'rgba(15, 23, 42, 0.04)'
-        }`,
+        borderTop: '1px dashed var(--border-divider)',
         borderBottom: `1px solid ${borderColor}`,
         borderLeft: codeBlockStyle === 'minimal' ? 'none' : `1px solid ${borderColor}`,
         borderRight: codeBlockStyle === 'minimal' ? 'none' : `1px solid ${borderColor}`,
@@ -1059,7 +1054,7 @@ export function CodeBlockLineBackdrop({
 
 export function TableRowBackdrop({
   tableMeta,
-  darkMode,
+  darkMode: _darkMode,
   borderColor,
 }: {
   tableMeta: TableLineMeta;
@@ -1078,15 +1073,11 @@ export function TableRowBackdrop({
         backgroundColor: tableMeta.isHeader
           ? tableMeta.tableVisualStyle === 'minimal'
             ? 'transparent'
-            : darkMode
-            ? 'rgba(255, 255, 255, 0.035)'
-            : 'rgba(15, 23, 42, 0.03)'
+            : 'var(--md-table-header-bg)'
           : tableMeta.tableVisualStyle === 'striped' &&
             !tableMeta.isSeparator &&
             tableMeta.rowIndexInTable % 2 === 1
-          ? darkMode
-            ? 'rgba(255, 255, 255, 0.022)'
-            : 'rgba(15, 23, 42, 0.02)'
+          ? 'var(--md-table-stripe-bg)'
           : 'transparent',
         borderTop:
           tableMeta.tableVisualStyle === 'bordered' && tableMeta.isHeader
@@ -1202,12 +1193,8 @@ export function QuoteLineBackdrop({
           : quoteBlockStyle === 'editorial'
           ? 'transparent'
           : quoteBlockStyle === 'card'
-          ? darkMode
-            ? 'rgba(120, 217, 236, 0.055)'
-            : 'rgba(0, 99, 155, 0.045)'
-          : darkMode
-          ? 'rgba(120, 217, 236, 0.035)'
-          : 'rgba(0, 99, 155, 0.03)',
+          ? `color-mix(in srgb, ${accentColor} ${darkMode ? '7%' : '5.5%'}, transparent)`
+          : `color-mix(in srgb, ${accentColor} ${darkMode ? '4.5%' : '3.8%'}, transparent)`,
         boxShadow:
           !calloutTheme && quoteBlockStyle === 'editorial'
             ? `inset 2px 0 0 0 ${accentColor}`

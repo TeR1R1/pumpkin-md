@@ -29,12 +29,10 @@ describe('统一垂直运动层与折叠幕布行号契约', () => {
     );
     assert.match(
       indexCss,
-      /\.has-line-numbers\s*>\s*div\[data-line-focused="true"\]\s*>\s*\[data-line-motion="true"\]::before\s*\{[\s\S]*?#A8C7FA/
+      /\.has-line-numbers\s*>\s*div\[data-line-focused="true"\]\s*>\s*\[data-line-motion="true"\]::before\s*\{[\s\S]*?var\(--md-heading,\s*var\(--accent-primary\)\)/
     );
-    assert.match(
-      indexCss,
-      /\.light-mode\s+\.has-line-numbers\s*>\s*div\[data-line-focused="true"\]\s*>\s*\[data-line-motion="true"\]::before\s*\{[\s\S]*?#0B57D0/
-    );
+    assert.match(indexCss, /:root\s*\{[\s\S]*?--md-heading:\s*#A8C7FA;/);
+    assert.match(indexCss, /\.light-mode\s*\{[\s\S]*?--md-heading:\s*#0B57D0;/);
     assert.doesNotMatch(indexCss, /\.has-line-numbers\s*>\s*div\[data-line-idx\]::before/);
   });
 

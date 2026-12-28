@@ -967,20 +967,20 @@ function buildStandaloneStylesheet(
     .md-callout-line { min-height: 1.4em; margin: 0.15rem 0; }
 
     .md-quote {
-      margin: 0.85rem 0;
-      padding: 0.65rem 1rem;
+      margin: 1.15rem 0;
+      padding: 0.75rem 1.2rem;
       border-left: 3px solid var(--md-quote);
       color: var(--md-quote);
-      background-color: var(--quote-bg);
+      background-color: color-mix(in srgb, var(--md-quote) 6%, transparent);
       border-radius: 0 0.75rem 0.75rem 0;
     }
     .md-quote-card { border: 1px solid var(--border-subtle); border-left: 3px solid var(--md-quote); border-radius: 0.75rem; }
     .md-quote-editorial { background-color: transparent; font-style: italic; }
-    .md-quote-line { min-height: 1.4em; margin: 0.15rem 0; }
+    .md-quote-line { min-height: 1.4em; margin: 0.2rem 0; }
 
-    .md-list-item { display: flex; align-items: baseline; gap: 0.625rem; margin: 0.45rem 0; }
-    .md-list-marker { color: var(--md-list-marker); flex-shrink: 0; user-select: none; }
-    .md-ordered-marker { font-family: var(--doc-mono-family); font-size: 0.9em; font-weight: 500; font-variant-numeric: tabular-nums; }
+    .md-list-item { display: flex; align-items: baseline; gap: 0.85rem; margin: 0.55rem 0; }
+    .md-list-marker { color: var(--md-list-marker); flex-shrink: 0; user-select: none; min-width: 1.1em; text-align: center; }
+    .md-ordered-marker { font-family: var(--doc-mono-family); font-size: 0.9em; font-weight: 500; font-variant-numeric: tabular-nums; min-width: 1.5em; text-align: right; }
     .md-list-content { flex: 1; min-width: 0; }
     .md-task-box {
       width: 16px;
