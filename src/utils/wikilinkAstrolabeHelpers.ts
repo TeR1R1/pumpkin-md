@@ -557,7 +557,21 @@ function polarToCartesian(
   };
 }
 
-function computeCurvedControlPoint(
+/**
+ * 根据连线跳数与关系类型返回对应的光学贝塞尔曲线曲率。
+ */
+export function getAstrolabeEdgeCurvature(
+  relation: AstrolabeRelationType | 'two-hop',
+  hop: 1 | 2
+): number {
+  if (hop === 2) return 0.12;
+  if (relation === 'mutual') return 0.08;
+  if (relation === 'outbound') return 0.16;
+  if (relation === 'inbound') return -0.16;
+  return 0.1;
+}
+
+export function computeCurvedControlPoint(
   x1: number,
   y1: number,
   x2: number,
@@ -1164,4 +1178,29 @@ export function computeAlidadeAzimuthDeg(node: AstrolabeNode | null): number | n
   const rawDeg = ((node.angleRad + Math.PI / 2) * 180) / Math.PI;
   const normalized = ((rawDeg % 360) + 360) % 360;
   return Number(normalized.toFixed(1));
+}
+
+/**
+ * 基于上一次累计角度与新的 `[0, 360)` 方位角，按最短弧度差计算连续目标旋转角度，
+ * 避免星盘仪游标跨越 0°/360° 边界时发生反向绕圈。
+ */
+export function unwrapShortestAngleDeg(
+  previousAngle: number | null | undefined,
+  nextNormalizedAngle: number
+): number {
+  if (!Number.isFinite(nextNormalizedAngle)) {
+    return previousAngle !== null && previousAngle !== undefined && Number.isFinite(previousAngle)
+      ? previousAngle
+      : 0;
+  }
+  const normalizedNext = ((nextNormalizedAngle % 360) + 360) % 360;
+  if (previousAngle === null || previousAngle === undefined || !Number.isFinite(previousAngle)) {
+    return Number(normalizedNext.toFixed(4));
+  }
+  const normalizedPrev = ((previousAngle % 360) + 360) % 360;
+  let delta = ((normalizedNext - normalizedPrev + 540) % 360) - 180;
+  if (delta === -180) {
+    delta = 180;
+  }
+  return Number((previousAngle + delta).toFixed(4));
 }

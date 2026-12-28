@@ -1,4 +1,6 @@
-import React, { useId, useMemo } from 'react';
+import React, { useEffect, useId, useMemo, useRef } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { INSTANT_TRANSITION } from '../../contexts/MotionConfigContext';
 import {
   VIAL_BUBBLE_SPECS,
   VIAL_GRADUATION_TICKS,
@@ -8,6 +10,40 @@ import {
   type VialRipplePulse,
   type VialThemeTokens,
 } from '../../utils/focusAndGoalHelpers';
+
+/** 悬停试管时微气泡上升的平滑加速倍率（不改写 CSS 周期以避免相位重算跳帧） */
+export const VIAL_BUBBLE_HOVER_PLAYBACK_RATE = 1.47;
+
+export interface BubbleAnimationsHost {
+  getAnimations?: (options?: { subtree?: boolean }) => Array<{ playbackRate: number }>;
+}
+
+/**
+ * 通过 Web Animations API 调整气泡子树动画的 `playbackRate`，
+ * 在不重置 CSS 关键帧动画相位的前提下平滑切换常速（1）与悬停加速（1.47）；
+ * 若运行环境不支持 `getAnimations`，则安全降级为保持恒定速率。
+ */
+export function syncBubbleContainerPlaybackRate(
+  container: BubbleAnimationsHost | null,
+  isHovered: boolean,
+  reducedMotion: boolean
+): number {
+  const targetRate = isHovered && !reducedMotion ? VIAL_BUBBLE_HOVER_PLAYBACK_RATE : 1;
+  if (!container || typeof container.getAnimations !== 'function') {
+    return targetRate;
+  }
+  try {
+    const animations = container.getAnimations({ subtree: true });
+    for (const anim of animations) {
+      if (typeof anim.playbackRate === 'number') {
+        anim.playbackRate = targetRate;
+      }
+    }
+  } catch {
+    // 受限浏览器或测试环境不支持 getAnimations({ subtree: true }) 时安全降级
+  }
+  return targetRate;
+}
 
 export interface WordGoalVialWaveFrame {
   phase: number;
@@ -66,6 +102,7 @@ export const WordGoalVialSvg = React.memo(function WordGoalVialSvg({
   isHovered = false,
 }: WordGoalVialSvgProps) {
   const uid = useId().replace(/:/g, '');
+  const bubbleContainerRef = useRef<SVGGElement | null>(null);
   const milestoneMap = useMemo(() => {
     const map = new Map<number, VialMilestoneState>();
     for (const m of milestones) {
@@ -78,7 +115,17 @@ export const WordGoalVialSvg = React.memo(function WordGoalVialSvg({
   const milestonePulseDurationMs = Math.round(560 * animDurationScale);
   const sweepDurationMs = Math.round(920 * animDurationScale);
   const specularShiftX = reducedMotion ? 0 : (waveFrame.hoverOffsetX ?? 0) * 3.4;
-  const bubbleSpeedScale = isHovered && !reducedMotion ? 0.68 : 1;
+  const reachedAuraTransition = useMemo(
+    () =>
+      reducedMotion
+        ? INSTANT_TRANSITION
+        : {
+            type: 'tween' as const,
+            duration: Number((0.36 * animDurationScale).toFixed(3)),
+            ease: 'easeOut' as const,
+          },
+    [reducedMotion, animDurationScale]
+  );
 
   const waves = useMemo(
     () =>
@@ -102,6 +149,14 @@ export const WordGoalVialSvg = React.memo(function WordGoalVialSvg({
       waveFrame.tilt,
     ]
   );
+
+  const showBubbles = !reducedMotion && waves.liquidHeight > 14;
+
+  // 悬停时通过 Web Animations API playbackRate 平滑调速，避免改写 --bubble-duration 引起垂直跳帧
+  useEffect(() => {
+    if (!showBubbles) return;
+    syncBubbleContainerPlaybackRate(bubbleContainerRef.current, isHovered, reducedMotion);
+  }, [showBubbles, isHovered, reducedMotion, animDurationScale]);
 
   const liquidStart = reached ? tokens.reachedStart : tokens.liquidStart;
   const liquidEnd = reached ? tokens.reachedEnd : tokens.liquidEnd;
@@ -250,16 +305,24 @@ export const WordGoalVialSvg = React.memo(function WordGoalVialSvg({
         fill={darkMode ? 'rgba(0,0,0,0.52)' : 'rgba(15,23,42,0.16)'}
       />
 
-      {/* 100% goal soft radial aura behind tube */}
-      {reached && (
-        <ellipse
-          cx={TUBE_CX}
-          cy={112}
-          rx={40}
-          ry={82}
-          fill={`url(#${glowGradId})`}
-        />
-      )}
+      {/* 100% 满额径向光晕：补齐 AnimatePresence + motion.ellipse 柔和淡入淡出 */}
+      <AnimatePresence>
+        {reached && (
+          <motion.ellipse
+            key="vial-reached-aura"
+            data-testid="word-goal-vial-reached-aura"
+            cx={TUBE_CX}
+            cy={112}
+            rx={40}
+            ry={82}
+            fill={`url(#${glowGradId})`}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={reachedAuraTransition}
+          />
+        )}
+      </AnimatePresence>
 
       {/* === UNIFIED BOROSILICATE GLASS CYLINDER (seated cleanly inside top collar & bottom cradle) === */}
       <g data-testid="word-goal-vial-glass-body">
@@ -338,9 +401,13 @@ export const WordGoalVialSvg = React.memo(function WordGoalVialSvg({
             />
           )}
 
-          {/* Rising micro-bubbles strictly clipped inside the liquid column */}
-          {!reducedMotion && waves.liquidHeight > 14 && (
-            <g clipPath={`url(#${liquidClipId})`}>
+          {/* 上升微气泡：固定基础周期，悬停通过 Web Animations API playbackRate 无跳帧加速 */}
+          {showBubbles && (
+            <g
+              ref={bubbleContainerRef}
+              data-testid="word-goal-vial-bubbles"
+              clipPath={`url(#${liquidClipId})`}
+            >
               {VIAL_BUBBLE_SPECS.map((bubble, idx) => {
                 const cx = CHAMBER_X + bubble.xRatio * CHAMBER_W;
                 const cy = CHAMBER_Y + CHAMBER_H - 4;
@@ -353,9 +420,7 @@ export const WordGoalVialSvg = React.memo(function WordGoalVialSvg({
                     style={
                       {
                         '--bubble-duration': `${(
-                          bubble.durationSec *
-                          animDurationScale *
-                          bubbleSpeedScale
+                          bubble.durationSec * animDurationScale
                         ).toFixed(2)}s`,
                         '--bubble-delay': `${(bubble.delaySec * animDurationScale).toFixed(2)}s`,
                         '--bubble-opacity': String(

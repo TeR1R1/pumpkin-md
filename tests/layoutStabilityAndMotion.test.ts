@@ -509,10 +509,12 @@ test('Minimal Preset Gating & Global Anim Scale: CSS rules, overlays, optical as
   assert.match(cloudSyncCardSrc, /isTestingConnection && !reducedMotion \? 'animate-pulse' : ''/);
   assert.match(cloudSyncCardSrc, /status === 'syncing' && !reducedMotion \? 'animate-spin' : ''/);
 
-  // 3. 双链星盘仪接入 animDurationScale
+  // 3. 双链星盘仪接入 animDurationScale 与单源 rAF 指针阻尼（移除穹顶 CSS transform 叠层过渡）
+  const astrolabeDialogSrc = readSource('src/components/optical/WikilinkAstrolabeDialog.tsx');
   const astrolabeSvgSrc = readSource('src/components/optical/WikilinkAstrolabeSvg.tsx');
+  assert.match(astrolabeDialogSrc, /useDampedPointerParallax\(\{[\s\S]*?animDurationScale/);
   assert.match(astrolabeSvgSrc, /const \{ instrumentSpring, animDurationScale \} = useMotionConfig\(\);/);
-  assert.match(astrolabeSvgSrc, /`transform \$\{Math\.round\(160 \* animDurationScale\)\}ms ease-out`/);
+  assert.doesNotMatch(astrolabeSvgSrc, /`transform \$\{Math\.round\(160 \* animDurationScale\)\}ms ease-out`/);
   assert.match(astrolabeSvgSrc, /duration:\s*Number\(\(1\.15 \* animDurationScale\)\.toFixed\(3\)\)/);
 
   // 4. SmoothResizeContainer 单一纯状态更新与布局隔离：合并尺寸与 canAnimate，无嵌套 setter 且声明 contain: 'layout style'

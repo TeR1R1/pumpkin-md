@@ -54,6 +54,7 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
   const [ripples, setRipples] = useState<VialRipplePulse[]>([]);
   const [milestonePulses, setMilestonePulses] = useState<VialMilestonePulseItem[]>([]);
   const [isStageHovered, setIsStageHovered] = useState(false);
+  const [isPopoverPresent, setIsPopoverPresent] = useState(open);
   const [waveFrame, setWaveFrame] = useState<WordGoalVialWaveFrame>(() => ({
     phase: 0.4,
     amplitude: 1.35,
@@ -63,7 +64,7 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
   }));
 
   const prevWordCountRef = useRef<number>(wordCount);
-  const prevFillPercentRef = useRef<number>(
+  const prevVisualFillRef = useRef<number>(
     computeWordGoalMetrics(wordCount, targetWords).fillPercent
   );
   const prevReachedRef = useRef<boolean>(wordCount >= targetWords);
@@ -89,9 +90,11 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
     () => computeWordGoalMetrics(wordCount, targetWords),
     [wordCount, targetWords]
   );
+  // 以实时插值液面高度驱动里程碑点亮状态，消除档位切换时的刻度抢跑
+  const effectiveMilestoneFill = reducedMotion ? metrics.fillPercent : waveFrame.visualFill;
   const milestones = useMemo(
-    () => computeVialMilestoneStates(metrics.fillPercent),
-    [metrics.fillPercent]
+    () => computeVialMilestoneStates(effectiveMilestoneFill),
+    [effectiveMilestoneFill]
   );
   const tokens = useMemo(
     () => getVialThemeTokens(darkMode, colorPreset),
@@ -139,9 +142,25 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
     [reducedMotion, open, animDurationScale]
   );
 
-  // Clean up any scheduled ripple/milestone prune timers on unmount or reducedMotion/close
+  // 弹窗开启时立即标记浮层在场，确保退场动画期间流体仍持续自然衰减
   useEffect(() => {
-    if (!reducedMotion && open) return undefined;
+    if (open) {
+      setIsPopoverPresent(true);
+    }
+  }, [open]);
+
+  // 弹窗关闭进入退场时释放悬停目标（不强行冻结波幅与倾角，交由 onExitComplete 复位）
+  useEffect(() => {
+    if (!open) {
+      setIsStageHovered(false);
+      physicsRef.current.isHovered = false;
+      physicsRef.current.targetHoverX = 0;
+    }
+  }, [open]);
+
+  // 减弱动效模式下立即清空瞬态涟漪、里程碑脉冲与定时器
+  useEffect(() => {
+    if (!reducedMotion) return undefined;
     setRipples([]);
     setMilestonePulses([]);
     setIsStageHovered(false);
@@ -153,7 +172,7 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
     }
     cleanupTimersRef.current = [];
     return undefined;
-  }, [reducedMotion, open]);
+  }, [reducedMotion]);
 
   useEffect(() => {
     return () => {
@@ -164,10 +183,42 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
     };
   }, []);
 
-  // Sync physics target fill whenever metrics change
+  // 弹窗完全退场后再归零液面波幅、倾角与瞬态脉冲，避免退场中途液面突然冻结
+  const handleExitComplete = useCallback(() => {
+    setIsPopoverPresent(false);
+    setRipples([]);
+    setMilestonePulses([]);
+    setIsStageHovered(false);
+    for (const id of cleanupTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    cleanupTimersRef.current = [];
+
+    const p = physicsRef.current;
+    p.phase = 0.4;
+    p.amplitude = 0;
+    p.tilt = 0;
+    p.tiltVel = 0;
+    p.visualFill = p.targetFill;
+    p.hoverX = 0;
+    p.targetHoverX = 0;
+    p.isHovered = false;
+    p.lastPointerX = null;
+    p.lastPointerY = null;
+
+    setWaveFrame({
+      phase: 0.4,
+      amplitude: 0,
+      tilt: 0,
+      visualFill: p.targetFill,
+      hoverOffsetX: 0,
+    });
+  }, []);
+
+  // 同步物理目标液面：仅在减弱动效或浮层完全退场后立即归零波幅与倾角
   useEffect(() => {
     physicsRef.current.targetFill = metrics.fillPercent;
-    if (reducedMotion || !open) {
+    if (reducedMotion || (!open && !isPopoverPresent)) {
       physicsRef.current.visualFill = metrics.fillPercent;
       setWaveFrame({
         phase: 0.4,
@@ -177,7 +228,7 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
         hoverOffsetX: 0,
       });
     }
-  }, [metrics.fillPercent, reducedMotion, open]);
+  }, [metrics.fillPercent, reducedMotion, open, isPopoverPresent]);
 
   // Sync custom input when opened or target changes
   useEffect(() => {
@@ -193,13 +244,11 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
     physicsRef.current.tiltVel += 12;
   }, [open, reducedMotion]);
 
-  // Impart a meniscus slosh & concurrent ripple on word count changes, detect 25/50/75% milestones, and trigger 100% optical sweep
+  // 字数变化时施加弯月面晃动与涟漪，并在达成 100% 时触发垂直光扫
   useEffect(() => {
     const prevCount = prevWordCountRef.current;
-    const prevFill = prevFillPercentRef.current;
     const prevReached = prevReachedRef.current;
     prevWordCountRef.current = wordCount;
-    prevFillPercentRef.current = metrics.fillPercent;
     prevReachedRef.current = metrics.reached;
 
     if (reducedMotion) return;
@@ -210,36 +259,46 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
       spawnMeniscusRipple(wordCount > prevCount ? 1.15 : 0.85);
     }
 
-    if (open && metrics.fillPercent > prevFill) {
-      const crossed = computeVialMilestoneStates(metrics.fillPercent, prevFill).filter(
-        (m) => m.newlyCrossed
-      );
-      if (crossed.length > 0) {
-        const pulseDurationMs = Math.round(560 * animDurationScale);
-        const created: VialMilestonePulseItem[] = crossed.map((m) => {
-          milestonePulseIdRef.current += 1;
-          return { id: milestonePulseIdRef.current, percent: m.percent };
-        });
-        setMilestonePulses((prev) => [...prev, ...created]);
-        const createdIds = new Set(created.map((item) => item.id));
-        const timerId = window.setTimeout(() => {
-          setMilestonePulses((prev) => prev.filter((item) => !createdIds.has(item.id)));
-          cleanupTimersRef.current = cleanupTimersRef.current.filter((id) => id !== timerId);
-        }, pulseDurationMs + 32);
-        cleanupTimersRef.current.push(timerId);
-      }
-    }
-
     if (!prevReached && metrics.reached) {
       setCelebrationKey((k) => k + 1);
       physicsRef.current.amplitude = Math.min(6.0, physicsRef.current.amplitude + 3.2);
       spawnMeniscusRipple(1.4);
     }
-  }, [wordCount, metrics.fillPercent, metrics.reached, reducedMotion, open, animDurationScale, spawnMeniscusRipple]);
+  }, [wordCount, metrics.reached, reducedMotion, spawnMeniscusRipple]);
 
-  // Smooth spring-damped slosh & sine-wave physics loop (only active while open & motion enabled)
+  // 与实时插值液面高度同步校准 25%/50%/75%/100% 里程碑脉冲触发时机
   useEffect(() => {
-    if (!open || reducedMotion) return undefined;
+    const prevVisualFill = prevVisualFillRef.current;
+    prevVisualFillRef.current = effectiveMilestoneFill;
+
+    if (!open || reducedMotion || effectiveMilestoneFill <= prevVisualFill) {
+      return;
+    }
+
+    const crossed = computeVialMilestoneStates(
+      effectiveMilestoneFill,
+      prevVisualFill
+    ).filter((m) => m.newlyCrossed);
+    if (crossed.length > 0) {
+      const pulseDurationMs = Math.round(560 * animDurationScale);
+      const created: VialMilestonePulseItem[] = crossed.map((m) => {
+        milestonePulseIdRef.current += 1;
+        return { id: milestonePulseIdRef.current, percent: m.percent };
+      });
+      setMilestonePulses((prev) => [...prev, ...created]);
+      const createdIds = new Set(created.map((item) => item.id));
+      const timerId = window.setTimeout(() => {
+        setMilestonePulses((prev) => prev.filter((item) => !createdIds.has(item.id)));
+        cleanupTimersRef.current = cleanupTimersRef.current.filter((id) => id !== timerId);
+      }, pulseDurationMs + 32);
+      cleanupTimersRef.current.push(timerId);
+    }
+  }, [effectiveMilestoneFill, open, reducedMotion, animDurationScale]);
+
+  // 液面弹簧阻尼与正弦波循环（弹窗在场及退场过渡期间持续运行，直至 onExitComplete 复位）
+  const isFluidLoopActive = open || isPopoverPresent;
+  useEffect(() => {
+    if (!isFluidLoopActive || reducedMotion) return undefined;
 
     let rafId = 0;
     let lastTime = performance.now();
@@ -286,7 +345,7 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
     return () => {
       window.cancelAnimationFrame(rafId);
     };
-  }, [open, reducedMotion, animDurationScale]);
+  }, [isFluidLoopActive, reducedMotion, animDurationScale]);
 
   // Close showcase on Escape key
   useEffect(() => {
@@ -395,7 +454,7 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
     : `距目标还差 ${animatedRemainingWords} 词`;
 
   return (
-    <AnimatePresence>
+    <AnimatePresence onExitComplete={handleExitComplete}>
       {open && (
         <motion.div
           data-testid="word-goal-vial-popover"

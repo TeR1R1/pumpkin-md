@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Play, Pause, RotateCcw, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
 import type { ColorPresetId } from '../../types/editor';
@@ -10,7 +10,8 @@ import {
   UI_TOKEN_CLASSES,
 } from '../../theme';
 import { Z_CLASS } from '../../constants/zIndex';
-import { SmoothSwap, StableLabelSlot } from '../MotionPrimitives';
+import { SmoothCollapse, SmoothSwap, StableLabelSlot } from '../MotionPrimitives';
+import { useDampedPointerParallax } from '../../hooks/useDampedPointerParallax';
 import {
   FOCUS_PRISM_PRESETS,
   computeSessionWordDelta,
@@ -74,71 +75,20 @@ export const FocusPrismDialog = React.memo(function FocusPrismDialog({
     pressDetent,
     reducedMotion,
   } = useMotionConfig();
-  const [pointerNorm, setPointerNorm] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
-  const [isStageHovered, setIsStageHovered] = useState(false);
   const [resetSpinCount, setResetSpinCount] = useState(0);
 
-  const pointerPhysicsRef = useRef({
-    x: 0,
-    y: 0,
-    targetX: 0,
-    targetY: 0,
-    rafId: 0,
-    lastTime: 0,
+  // 复用共享 rAF 指数阻尼指针视差钩子，保持三台光学器件视差手感同源
+  const {
+    pointerNorm,
+    isHovered: isStageHovered,
+    handlePointerEnter: handleStagePointerEnter,
+    handlePointerMove: handleStagePointerMove,
+    handlePointerLeave: handleStagePointerLeave,
+  } = useDampedPointerParallax({
+    active: open,
+    reducedMotion,
+    animDurationScale,
   });
-
-  const startPointerParallaxLoop = useCallback(() => {
-    const p = pointerPhysicsRef.current;
-    if (p.rafId !== 0 || reducedMotion) return;
-    p.lastTime = performance.now();
-    const speedFactor = 1 / Math.max(0.25, animDurationScale);
-    const step = (now: number) => {
-      const dt = Math.min(0.05, Math.max(0.004, (now - p.lastTime) / 1000)) * speedFactor;
-      p.lastTime = now;
-      const alpha = Math.min(1, dt * 11.5);
-      p.x += (p.targetX - p.x) * alpha;
-      p.y += (p.targetY - p.y) * alpha;
-
-      const dx = Math.abs(p.targetX - p.x);
-      const dy = Math.abs(p.targetY - p.y);
-      if (dx < 0.002 && dy < 0.002) {
-        p.x = p.targetX;
-        p.y = p.targetY;
-        p.rafId = 0;
-        setPointerNorm({ x: p.x, y: p.y });
-        return;
-      }
-
-      setPointerNorm({
-        x: Number(p.x.toFixed(4)),
-        y: Number(p.y.toFixed(4)),
-      });
-      p.rafId = window.requestAnimationFrame(step);
-    };
-    p.rafId = window.requestAnimationFrame(step);
-  }, [reducedMotion, animDurationScale]);
-
-  useEffect(() => {
-    const p = pointerPhysicsRef.current;
-    if (!open || reducedMotion) {
-      if (p.rafId !== 0) {
-        window.cancelAnimationFrame(p.rafId);
-        p.rafId = 0;
-      }
-      p.x = 0;
-      p.y = 0;
-      p.targetX = 0;
-      p.targetY = 0;
-      setIsStageHovered(false);
-      setPointerNorm({ x: 0, y: 0 });
-    }
-    return () => {
-      if (p.rafId !== 0) {
-        window.cancelAnimationFrame(p.rafId);
-        p.rafId = 0;
-      }
-    };
-  }, [open, reducedMotion]);
 
   const fallbackRemaining =
     status === 'paused' && pausedRemainingSeconds !== null
@@ -212,47 +162,6 @@ export const FocusPrismDialog = React.memo(function FocusPrismDialog({
       document.removeEventListener('keydown', handleKeyDown, true);
     };
   }, [open, onClose]);
-
-  const handleStagePointerMove = useCallback(
-    (e: React.PointerEvent<HTMLDivElement>) => {
-      if (reducedMotion) return;
-      const rect = e.currentTarget.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return;
-      const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-      const ny = ((e.clientY - rect.top) / rect.height) * 2 - 1;
-      pointerPhysicsRef.current.targetX = Math.max(-1, Math.min(1, nx));
-      pointerPhysicsRef.current.targetY = Math.max(-1, Math.min(1, ny));
-      startPointerParallaxLoop();
-    },
-    [reducedMotion, startPointerParallaxLoop]
-  );
-
-  const handleStagePointerEnter = useCallback(
-    (e: React.PointerEvent<HTMLDivElement>) => {
-      if (reducedMotion) return;
-      setIsStageHovered(true);
-      const rect = e.currentTarget.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0) {
-        const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-        const ny = ((e.clientY - rect.top) / rect.height) * 2 - 1;
-        pointerPhysicsRef.current.targetX = Math.max(-1, Math.min(1, nx));
-        pointerPhysicsRef.current.targetY = Math.max(-1, Math.min(1, ny));
-        startPointerParallaxLoop();
-      }
-    },
-    [reducedMotion, startPointerParallaxLoop]
-  );
-
-  const handleStagePointerLeave = useCallback(() => {
-    setIsStageHovered(false);
-    pointerPhysicsRef.current.targetX = 0;
-    pointerPhysicsRef.current.targetY = 0;
-    if (reducedMotion) {
-      setPointerNorm({ x: 0, y: 0 });
-    } else {
-      startPointerParallaxLoop();
-    }
-  }, [reducedMotion, startPointerParallaxLoop]);
 
   const handleResetClick = useCallback(() => {
     if (!reducedMotion) {
@@ -518,11 +427,11 @@ export const FocusPrismDialog = React.memo(function FocusPrismDialog({
             })}
           </div>
 
-          {isRunning && (
+          <SmoothCollapse open={isRunning}>
             <p className="mt-2.5 text-center text-[11px] text-[var(--text-muted)]">
               收起浮层后仍将在后台静默计时，底栏保持无感隐身
             </p>
-          )}
+          </SmoothCollapse>
         </motion.div>
       )}
     </AnimatePresence>
