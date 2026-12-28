@@ -12,15 +12,20 @@ export interface LineMeasureTargets {
 }
 
 /**
- * Resolves table flag, strut span, and visual span for a line container while minimizing
- * redundant DOM subtree traversals.
- * Fast-path checks direct children (standard DualLayerEditor line layout) before falling back
- * to querySelector for deeply nested structures.
+ * 解析行容器的表格标记、不可见支撑层（strut）与视觉渲染层（visual），尽量避免全子树 querySelector 扫描。
+ * 快路径依次检查：
+ * 1. 行容器自身 `data-line-table` 标记；
+ * 2. 行容器直接子元素（`data-line-strut`、`data-line-visual`、`data-line-motion` 动效包裹层）；
+ * 3. `data-line-motion="true"` 包裹层的直接子元素（定位 `data-line-visual` 与 `data-line-backdrop="table"`）。
+ * 仅在非标准/深层嵌套结构时才回退到 `querySelector`。
  */
 export function resolveLineMeasureTargets(lineDiv: HTMLElement): LineMeasureTargets {
   let strutSpan: HTMLElement | null = null;
   let visualSpan: HTMLElement | null = null;
-  let isTableLine = false;
+  const lineTableAttr = lineDiv.getAttribute?.('data-line-table');
+  let isTableLine = lineTableAttr === 'true';
+  let tableFlagKnown = lineTableAttr === 'true' || lineTableAttr === 'false';
+  let hasMotionWrapper = false;
 
   const children = lineDiv.children;
   if (children && children.length > 0) {
@@ -30,11 +35,40 @@ export function resolveLineMeasureTargets(lineDiv: HTMLElement): LineMeasureTarg
         strutSpan = child;
       } else if (!visualSpan && child.getAttribute?.('data-line-visual') === 'true') {
         visualSpan = child;
+      } else if (child.getAttribute?.('data-line-motion') === 'true') {
+        hasMotionWrapper = true;
+        const motionChildren = child.children;
+        if (motionChildren && motionChildren.length > 0) {
+          for (let j = 0; j < motionChildren.length; j++) {
+            const motionChild = motionChildren[j] as HTMLElement;
+            if (!visualSpan && motionChild.getAttribute?.('data-line-visual') === 'true') {
+              visualSpan = motionChild;
+            }
+            if (
+              !isTableLine &&
+              (motionChild.getAttribute?.('data-line-backdrop') === 'table' ||
+                motionChild.classList?.contains('md-table-cell-align'))
+            ) {
+              isTableLine = true;
+              tableFlagKnown = true;
+            }
+          }
+        }
       }
-      if (!isTableLine && child.classList?.contains('md-table-cell-align')) {
+      if (
+        !isTableLine &&
+        (child.getAttribute?.('data-line-backdrop') === 'table' ||
+          child.classList?.contains('md-table-cell-align'))
+      ) {
         isTableLine = true;
+        tableFlagKnown = true;
       }
     }
+  }
+
+  // 标准 MemoizedEditorLine 结构下，表格行必在 [data-line-motion="true"] 下渲染 [data-line-backdrop="table"]
+  if (hasMotionWrapper && visualSpan) {
+    tableFlagKnown = true;
   }
 
   if (!strutSpan && typeof lineDiv.querySelector === 'function') {
@@ -43,7 +77,7 @@ export function resolveLineMeasureTargets(lineDiv: HTMLElement): LineMeasureTarg
   if (!visualSpan && typeof lineDiv.querySelector === 'function') {
     visualSpan = lineDiv.querySelector('[data-line-visual="true"]') as HTMLElement | null;
   }
-  if (!isTableLine) {
+  if (!isTableLine && !tableFlagKnown) {
     const tableSearchRoot = visualSpan || lineDiv;
     if (typeof tableSearchRoot.querySelector === 'function') {
       isTableLine = Boolean(tableSearchRoot.querySelector('.md-table-cell-align'));

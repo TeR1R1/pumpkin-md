@@ -1416,6 +1416,7 @@ export const MemoizedEditorLine = React.memo(
         data-line-idx={lineIdx}
         data-line-num={lineIdx + 1}
         data-line-focused={isLineFocused ? 'true' : undefined}
+        data-line-table={tableMeta ? 'true' : 'false'}
         style={
           codeLineRole && exactCodeLineHeightPx
             ? { lineHeight: `${exactCodeLineHeightPx}px` }

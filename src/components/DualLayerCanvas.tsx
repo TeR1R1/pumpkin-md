@@ -33,6 +33,7 @@ export interface DualLayerCanvasProps {
 
   // Syntax-highlighted <pre> layer
   highlightPreRef: React.RefObject<HTMLPreElement | null>;
+  snapMeasureHostRef?: React.RefObject<HTMLPreElement | null>;
   fontSize: number;
   exactLineHeightPx: number;
   tabSize: number;
@@ -100,6 +101,7 @@ export const DualLayerCanvas = React.memo(function DualLayerCanvas({
   isEmpty = false,
   emptyPlaceholder,
   highlightPreRef,
+  snapMeasureHostRef,
   fontSize,
   exactLineHeightPx,
   tabSize,
@@ -186,6 +188,27 @@ export const DualLayerCanvas = React.memo(function DualLayerCanvas({
         >
           {highlightedNodes}
         </pre>
+
+        {/* 离屏隔离稳态测高宿主：与主 <pre> 1:1 同步排版样式，受 contain: layout style 隔离，禁止污染主布局树 */}
+        <pre
+          ref={snapMeasureHostRef}
+          aria-hidden="true"
+          data-snap-measure-host="true"
+          style={{
+            fontSize: `${fontSize}px`,
+            lineHeight: `${exactLineHeightPx}px`,
+            tabSize: tabSize,
+            contain: 'layout style',
+            visibility: 'hidden',
+            pointerEvents: 'none',
+            transition: 'none',
+          }}
+          className={`editor-sync-layer pointer-events-none select-none absolute left-0 right-0 top-0 h-0 m-0 px-8 overflow-hidden -z-10 ${fontClass} ${
+            wordWrap
+              ? 'whitespace-pre-wrap break-words'
+              : 'whitespace-pre'
+          }`}
+        />
 
         {undoSpotlight && (
           <div
