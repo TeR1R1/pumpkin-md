@@ -309,13 +309,27 @@ export function handleEditorShortcutKey<TSlashItem, TWikilinkItem = unknown>(
       return true;
     }
 
-    // Inside a Markdown table, reorder data rows safely while protecting header & separator rows
+    // 在 Markdown 表格内安全交换数据行顺序（保护表头行与分隔行），并写入 swap-lines 动效元数据
     if (start === end && isMarkdownTableLine(lines[startLineIdx] || '')) {
       const direction = e.key === 'ArrowUp' ? 'up' : 'down';
+      const recordTableRowSwapPush = () => {
+        if (!expPushAnim) return;
+        const targetLineIdx = direction === 'up' ? startLineIdx - 1 : startLineIdx + 1;
+        lastPushActionRef.current = {
+          type: 'swap-lines',
+          subKind: 'typing',
+          lineIdx: targetLineIdx,
+          endLineIdx: targetLineIdx,
+          direction,
+          movedCount: 1,
+          timestamp: performance.now(),
+        };
+      };
       const cached = getCachedTableAdvancedHelpers();
       if (cached) {
         const tableMove = cached.moveTableRow(val, start, direction);
         if (tableMove) {
+          recordTableRowSwapPush();
           applyEditorEdit(
             tableMove.content,
             tableMove.selectionStart,
@@ -329,6 +343,7 @@ export function handleEditorShortcutKey<TSlashItem, TWikilinkItem = unknown>(
         if (ctx.ta.value !== val) return;
         const tableMove = moveTableRow(val, start, direction);
         if (tableMove) {
+          recordTableRowSwapPush();
           applyEditorEdit(
             tableMove.content,
             tableMove.selectionStart,

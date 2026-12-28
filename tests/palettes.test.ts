@@ -359,15 +359,15 @@ describe('semantic palettes WCAG 2.1 AA contrast', () => {
     );
 
     const lineNumRuleMatch = css.match(
-      /\.has-line-numbers\s*>\s*div\[data-line-idx\]::before\s*\{[\s\S]*?color:\s*var\(--text-muted\);/
+      /\.has-line-numbers\s*>\s*div\s*>\s*\[data-line-motion="true"\]::before\s*\{[\s\S]*?color:\s*var\(--text-muted\);/
     );
     assert.ok(
       lineNumRuleMatch,
-      'Editor line numbers (.has-line-numbers > div[data-line-idx]::before) must use color: var(--text-muted);'
+      'Editor line numbers (.has-line-numbers > div > [data-line-motion="true"]::before) must use color: var(--text-muted);'
     );
     assert.doesNotMatch(
       css,
-      /\.light-mode\s+\.has-line-numbers\s*>\s*div\[data-line-idx\]::before/,
+      /\.light-mode\s+\.has-line-numbers\s*>\s*div(?:\[data-line-idx\])?(?:\s*>\s*\[data-line-motion="true"\])?::before/,
       'Redundant .light-mode low-opacity override for editor line numbers should be removed'
     );
 

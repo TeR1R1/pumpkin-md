@@ -282,6 +282,37 @@ describe('折行 FLIP（wrap morph）与交换行（swap-lines）视口协调', 
     assert.equal(plan.useMonotonicEasing, true);
   });
 
+  it('传入实测 blockHeightPx / neighborHeightPx 时，行交换位移精确匹配非标准行高元素', () => {
+    // 软折行 3 视觉行段落（96px）向下越过大字号 H1 标题（56px）
+    const wrappedVsHeading = computeSwapLinesViewportPlan({
+      direction: 'down',
+      movedCount: 1,
+      exactLineHeightPx: 32,
+      pushAnimScale: 1.0,
+      actualScrollDelta: 0,
+      expTypewriterScroll: false,
+      blockHeightPx: 96,
+      neighborHeightPx: 56,
+    });
+    assert.equal(wrappedVsHeading.blockStartY, -56);
+    assert.equal(wrappedVsHeading.neighborStartY, 96);
+    assert.equal(wrappedVsHeading.otherLinesStartY, 0);
+
+    // 代码块行（26px）向上越过 H1 标题（56px）
+    const codeVsHeading = computeSwapLinesViewportPlan({
+      direction: 'up',
+      movedCount: 1,
+      exactLineHeightPx: 32,
+      pushAnimScale: 1.0,
+      actualScrollDelta: 0,
+      expTypewriterScroll: false,
+      blockHeightPx: 26,
+      neighborHeightPx: 56,
+    });
+    assert.equal(codeVsHeading.blockStartY, 56);
+    assert.equal(codeVsHeading.neighborStartY, -26);
+  });
+
   it('caretVisualStore 正确维护 suppressSmoothTransition 瞬态标记', () => {
     caretVisualStore.reset();
     assert.equal(caretVisualStore.getSnapshot().suppressSmoothTransition, false);

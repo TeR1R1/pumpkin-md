@@ -192,6 +192,10 @@ export interface SwapLinesViewportPlanInput {
   pushAnimScale: number;
   actualScrollDelta: number;
   expTypewriterScroll: boolean;
+  /** 被移动块（单行或多行选区）的实测渲染总高度（px），未提供时回退至固定行高估算 */
+  blockHeightPx?: number;
+  /** 被越过邻居行的实测渲染高度（px），未提供时回退至单行标准行高估算 */
+  neighborHeightPx?: number;
 }
 
 export interface SwapLinesViewportPlan {
@@ -203,6 +207,8 @@ export interface SwapLinesViewportPlan {
 
 /**
  * 计算 Alt+Up / Alt+Down 交换行在视口坐标系中的 FLIP 初始位移。
+ * 当传入实测渲染高度 blockHeightPx / neighborHeightPx 时，按真实物理高度计算移动块与邻行位移；
+ * 未传入时严格回退至既有固定单行标准行高估算，保持完全向后兼容。
  */
 export function computeSwapLinesViewportPlan({
   direction,
@@ -211,14 +217,25 @@ export function computeSwapLinesViewportPlan({
   pushAnimScale,
   actualScrollDelta,
   expTypewriterScroll,
+  blockHeightPx,
+  neighborHeightPx,
 }: SwapLinesViewportPlanInput): SwapLinesViewportPlan {
   const hasScrollSync = Math.abs(actualScrollDelta) >= 1;
   const scaleMult = hasScrollSync ? 1.0 : pushAnimScale || 1.0;
-  const blockStepY = Math.max(10, Math.round(exactLineHeightPx * scaleMult));
-  const neighborStepY = Math.max(
-    10,
-    Math.round(exactLineHeightPx * Math.min(8, Math.max(1, movedCount)) * scaleMult)
-  );
+  const resolvedNeighborHeightPx =
+    typeof neighborHeightPx === 'number' &&
+    Number.isFinite(neighborHeightPx) &&
+    neighborHeightPx > 0
+      ? neighborHeightPx
+      : exactLineHeightPx;
+  const resolvedBlockHeightPx =
+    typeof blockHeightPx === 'number' &&
+    Number.isFinite(blockHeightPx) &&
+    blockHeightPx > 0
+      ? blockHeightPx
+      : exactLineHeightPx * Math.min(8, Math.max(1, movedCount));
+  const blockStepY = Math.max(10, Math.round(resolvedNeighborHeightPx * scaleMult));
+  const neighborStepY = Math.max(10, Math.round(resolvedBlockHeightPx * scaleMult));
 
   // 被移动块在文档中的实际位移（up 为负、down 为正）
   const blockDomShift = direction === 'up' ? -blockStepY : blockStepY;
@@ -233,4 +250,117 @@ export function computeSwapLinesViewportPlan({
     otherLinesStartY: hasScrollSync ? snapZero(actualScrollDelta) : 0,
     useMonotonicEasing: expTypewriterScroll || hasScrollSync,
   };
+}
+
+export interface WrapMorphAnimationLike {
+  cancel: () => void;
+  onfinish: ((this: any, ev: any) => any) | null;
+  oncancel: ((this: any, ev: any) => any) | null;
+}
+
+export interface WrapMorphLineDivLike {
+  setAttribute: (name: string, value: string) => void;
+  removeAttribute: (name: string) => void;
+  style: {
+    minHeight: string;
+    height: string;
+    overflow: string;
+  };
+}
+
+export interface WrapMorphMotionLayerLike {
+  getAnimations?: () => WrapMorphAnimationLike[];
+  animate: (
+    keyframes: Keyframe[] | PropertyIndexedKeyframes | null,
+    options?: number | KeyframeAnimationOptions
+  ) => WrapMorphAnimationLike;
+}
+
+export interface RunWrapMorphAnimationInput {
+  div: WrapMorphLineDivLike;
+  motionLayer: WrapMorphMotionLayerLike;
+  shiftY: number;
+  clipBottom: number;
+  isMorphLine: boolean;
+  deltaH: number;
+  newH: number;
+  durationMs: number;
+  easing: string;
+}
+
+/** 自动折行 Morph 动画代际令牌映射，阻断旧动画异步 oncancel 回调清空新动画保护样式 */
+const wrapMorphGenerationMap = new WeakMap<object, number>();
+
+/**
+ * 执行单行自动折行 WAAPI 合成层动画并维护代际令牌守卫。
+ * 连续触发折行时，取消旧动画前先清空旧回调，并在 cleanup 中校验当前令牌是否仍为最新代际。
+ */
+export function runWrapMorphAnimation({
+  div,
+  motionLayer,
+  shiftY,
+  clipBottom,
+  isMorphLine,
+  deltaH,
+  newH,
+  durationMs,
+  easing,
+}: RunWrapMorphAnimationInput): WrapMorphAnimationLike {
+  const existingAnims = motionLayer.getAnimations?.() ?? [];
+  let token = 0;
+
+  if (isMorphLine) {
+    token = (wrapMorphGenerationMap.get(div) ?? 0) + 1;
+    wrapMorphGenerationMap.set(div, token);
+    for (let i = 0; i < existingAnims.length; i++) {
+      const oldAnim = existingAnims[i];
+      oldAnim.onfinish = null;
+      oldAnim.oncancel = null;
+      oldAnim.cancel();
+    }
+    div.setAttribute('data-line-wrap-morph', 'true');
+    if (deltaH > 0) {
+      div.style.minHeight = `${newH}px`;
+      div.style.height = '';
+      div.style.overflow = '';
+    } else if (deltaH < 0) {
+      div.style.minHeight = '';
+      div.style.height = `${newH}px`;
+      div.style.overflow = 'visible';
+    }
+  } else {
+    for (let i = 0; i < existingAnims.length; i++) {
+      existingAnims[i].cancel();
+    }
+  }
+
+  const fromFrame: Keyframe = { overflowX: 'visible' };
+  const toFrame: Keyframe = { overflowX: 'visible' };
+  if (shiftY !== 0) {
+    fromFrame.transform = `translateY(${shiftY}px)`;
+    toFrame.transform = 'translateY(0px)';
+  }
+  if (clipBottom > 0) {
+    fromFrame.clipPath = `inset(0 -120px ${clipBottom}px -120px)`;
+    toFrame.clipPath = 'inset(0 -120px 0px -120px)';
+  }
+
+  const anim = motionLayer.animate([fromFrame, toFrame], {
+    duration: durationMs,
+    easing,
+  });
+
+  if (isMorphLine) {
+    const cleanup = () => {
+      if (wrapMorphGenerationMap.get(div) !== token) return;
+      div.removeAttribute('data-line-wrap-morph');
+      div.style.minHeight = '';
+      div.style.height = '';
+      div.style.overflow = '';
+    };
+    anim.onfinish = cleanup;
+    anim.oncancel = cleanup;
+  }
+
+  return anim;
 }

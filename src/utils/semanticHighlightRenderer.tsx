@@ -1428,7 +1428,6 @@ export const MemoizedEditorLine = React.memo(
     return (
       <div
         data-line-idx={lineIdx}
-        data-line-num={lineIdx + 1}
         data-line-focused={isLineFocused ? 'true' : undefined}
         data-line-table={tableMeta ? 'true' : 'false'}
         style={
@@ -1447,8 +1446,12 @@ export const MemoizedEditorLine = React.memo(
           lineWrapStyle={lineWrapStyle}
         />
 
-        {/* Unified Line Motion Layer: keeps block/line backdrops, heading controls, and rendered text in 100% GPU lockstep */}
-        <div data-line-motion="true" className="relative h-full m-0 p-0">
+        {/* 统一垂直运动层：挂载行号、块级背景、折叠触发器与正文视觉层，保证全垂直动效同频合成 */}
+        <div
+          data-line-motion="true"
+          data-line-num={lineIdx + 1}
+          className="relative h-full m-0 p-0"
+        >
           {frontmatterPos && (
             <FrontmatterLineBackdrop
               frontmatterPos={frontmatterPos}

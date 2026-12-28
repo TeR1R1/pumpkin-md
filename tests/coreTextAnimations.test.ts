@@ -195,10 +195,16 @@ describe('core text animation guards against accidental removal or degradation',
     assert.match(editorViewSrc, /data-push-no-morph/);
 
     // FLIP compositor wrap transition (no per-frame height layout animation)
-    assert.match(editorViewSrc, /data-line-wrap-morph/);
+    const motionHelpersSrc = fs.readFileSync(
+      path.resolve('src/utils/typewriterMotionHelpers.ts'),
+      'utf8'
+    );
+    assert.match(editorViewSrc, /runWrapMorphAnimation\(/);
+    assert.match(motionHelpersSrc, /data-line-wrap-morph/);
     assert.doesNotMatch(editorViewSrc, /height:\s*`\$\{oldH\}px`/);
-    assert.match(editorViewSrc, /fromFrame\.transform\s*=\s*`translateY\(\$\{task\.shiftY\}px\)`/);
-    assert.match(editorViewSrc, /fromFrame\.clipPath\s*=\s*`inset\(/);
+    assert.doesNotMatch(motionHelpersSrc, /height:\s*`\$\{oldH\}px`/);
+    assert.match(motionHelpersSrc, /fromFrame\.transform\s*=\s*`translateY\(\$\{shiftY\}px\)`/);
+    assert.match(motionHelpersSrc, /fromFrame\.clipPath\s*=\s*`inset\(/);
 
     // Compositor translateX inline & merge push (no per-frame marginLeft layout animation)
     assert.doesNotMatch(editorViewSrc, /marginLeft:\s*`\$\{shiftPx\}px`/);
@@ -345,11 +351,19 @@ describe('text motion & block backdrop synchronization (zero misalignment)', () 
   });
 
   it('targets [data-line-motion="true"] for vertical-lines, swap-lines, and quote tab-lines, and avoids horizontal clipping during wrap morph', () => {
-    assert.match(rendererSrc, /<div data-line-motion="true" className="relative h-full m-0 p-0">/);
+    const motionHelpersSrc = fs.readFileSync(
+      path.resolve('src/utils/typewriterMotionHelpers.ts'),
+      'utf8'
+    );
+    assert.match(
+      rendererSrc,
+      /<div[\s\S]*?data-line-motion="true"[\s\S]*?data-line-num=\{lineIdx \+ 1\}[\s\S]*?className="relative h-full m-0 p-0"\s*>/
+    );
     assert.match(editorViewSrc, /div\.querySelector<HTMLElement>\('\[data-line-motion="true"\]'\)/);
     assert.match(editorViewSrc, /\[data-line-backdrop="quote"\]/);
-    assert.match(editorViewSrc, /overflowX:\s*'visible'/);
-    assert.match(editorViewSrc, /clipPath\s*=/);
+    assert.match(editorViewSrc, /runWrapMorphAnimation/);
+    assert.match(motionHelpersSrc, /overflowX:\s*'visible'/);
+    assert.match(motionHelpersSrc, /clipPath\s*=/);
     assert.doesNotMatch(editorViewSrc, /overflow:\s*'hidden'/);
     assert.match(editorViewSrc, /action\.type\s*===\s*'swap-lines'/);
     assert.match(editorViewSrc, /recentAction\.type\s*===\s*'swap-lines'/);
