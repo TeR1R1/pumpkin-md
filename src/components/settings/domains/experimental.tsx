@@ -1,6 +1,6 @@
 import type { Transition } from 'motion/react';
 import { ArrowUpRight, Info, Sparkles } from 'lucide-react';
-import type { FocusGranularity } from '../../../types/editor';
+import type { FocusGranularity, StatusBarMode } from '../../../types/editor';
 import { WORD_GOAL_PRESETS } from '../../../utils/focusAndGoalHelpers';
 import { FOCUS_PRISM_PRESETS } from '../../../utils/focusPrismHelpers';
 import { SegmentedControl, SegmentedOption } from '../SegmentedControl';
@@ -60,6 +60,7 @@ export interface ExperimentalDomainParams {
   uiSpring: Transition;
   updatePref: UpdatePrefFn;
   expFocusDimming: boolean;
+  statusBarMode: StatusBarMode;
   onJumpToSettingItem?: (
     category: Exclude<SettingsCategoryId, 'all'>,
     itemId: string
@@ -72,6 +73,7 @@ export function buildExperimentalItems({
   uiSpring,
   updatePref,
   expFocusDimming,
+  statusBarMode,
   onJumpToSettingItem,
 }: ExperimentalDomainParams): SettingItemDescriptor[] {
   const {
@@ -274,8 +276,11 @@ export function buildExperimentalItems({
       cardTitle: '实验选项',
       category: 'experimental',
       label: '光学液位写作目标管',
-      desc: '平时无感隐身，不常驻状态栏；开启后可通过 Ctrl+K 或悬停底栏词数随时唤出实体玻璃试管',
-      keywords: '液位 写作 目标 字数 进度 玻璃 试管 拟物 word goal vial',
+      desc:
+        statusBarMode === 'full'
+          ? '实体玻璃试管按需弹出、不常驻编辑区；当前完整状态栏下底栏常驻轻量唤出按钮，也可按 Ctrl+K 唤出'
+          : '实体玻璃试管按需弹出、不常驻编辑区；当前精简状态栏下底栏入口静置隐藏，悬停底栏或按 Ctrl+K 随时唤出',
+      keywords: '液位 写作 目标 字数 进度 玻璃 试管 拟物 状态栏 word goal vial',
       checked: expWordGoalVial,
       onToggle: () => updatePref('experimental', 'expWordGoalVial', (v) => !v),
       renderExtra: (scopePrefix: string) => (
@@ -310,9 +315,30 @@ export function buildExperimentalItems({
                 darkMode ? 'bg-[#D7AEFB]' : 'bg-[#0B57D0]'
               }`}
             />
-            <p className="text-[11px] text-[var(--text-muted)]">
-              平时完全隐身，按 Ctrl+K 搜索「试管」或悬停底栏词数即可随时唤出把玩
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
+              <p className="text-[11px] text-[var(--text-muted)] leading-relaxed flex-1 min-w-[160px]">
+                {statusBarMode === 'full'
+                  ? '试管本体始终非常驻编辑区；完整模式下底栏常驻轻量「试管」按钮，也可按 Ctrl+K 搜索「试管」随时唤出。'
+                  : '试管本体始终非常驻编辑区；精简模式下底栏入口静置隐藏，悬停底栏或按 Ctrl+K 搜索「试管」即可唤出。'}
+              </p>
+              {onJumpToSettingItem && (
+                <button
+                  type="button"
+                  data-testid="word-goal-jump-statusbar-mode"
+                  onClick={() =>
+                    onJumpToSettingItem('workspace', 'item:statusbar-mode')
+                  }
+                  className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[11px] font-medium transition-colors cursor-pointer shrink-0 ${
+                    darkMode
+                      ? 'bg-[#A8C7FA]/18 text-[#A8C7FA] hover:bg-[#A8C7FA]/28'
+                      : 'bg-[#D3E3FD] text-[#0B57D0] hover:bg-[#0B57D0]/20'
+                  }`}
+                >
+                  <span>状态栏模式</span>
+                  <ArrowUpRight className="w-3 h-3" />
+                </button>
+              )}
+            </div>
           </div>
         </SmoothCollapse>
       ),
@@ -323,8 +349,11 @@ export function buildExperimentalItems({
       cardTitle: '实验选项',
       category: 'experimental',
       label: '光学心流计时棱镜',
-      desc: '平时无感隐身，不常驻状态栏；开启后可通过 Ctrl+K 或悬停底栏词数唤出多面体光学棱镜台',
-      keywords: '棱镜 心流 计时 专注 番茄钟 倒计时 光学 拟物 focus prism timer',
+      desc:
+        statusBarMode === 'full'
+          ? '实体棱镜台按需弹出、不常驻编辑区；当前完整状态栏下底栏常驻轻量唤出按钮，也可按 Ctrl+K 唤出'
+          : '实体棱镜台按需弹出、不常驻编辑区；当前精简状态栏下底栏入口静置隐藏，悬停底栏或按 Ctrl+K 随时唤出',
+      keywords: '棱镜 心流 计时 专注 番茄钟 倒计时 光学 拟物 状态栏 focus prism timer',
       checked: expFocusPrism,
       onToggle: () => updatePref('experimental', 'expFocusPrism', (v) => !v),
       renderExtra: (scopePrefix: string) => (
@@ -359,9 +388,30 @@ export function buildExperimentalItems({
                 darkMode ? 'bg-[#D7AEFB]' : 'bg-[#0B57D0]'
               }`}
             />
-            <p className="text-[11px] text-[var(--text-muted)]">
-              按 Ctrl+K 搜索「棱镜」或悬停底栏词数随时唤出，计时中收起将在后台静默运行
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
+              <p className="text-[11px] text-[var(--text-muted)] leading-relaxed flex-1 min-w-[160px]">
+                {statusBarMode === 'full'
+                  ? '棱镜台本体始终非常驻编辑区；完整模式下底栏常驻轻量「棱镜」按钮，按 Ctrl+K 搜索「棱镜」也可唤出，收起后计时将在后台静默运行。'
+                  : '棱镜台本体始终非常驻编辑区；精简模式下底栏入口静置隐藏，悬停底栏或按 Ctrl+K 搜索「棱镜」即可唤出，收起后计时将在后台静默运行。'}
+              </p>
+              {onJumpToSettingItem && (
+                <button
+                  type="button"
+                  data-testid="focus-prism-jump-statusbar-mode"
+                  onClick={() =>
+                    onJumpToSettingItem('workspace', 'item:statusbar-mode')
+                  }
+                  className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[11px] font-medium transition-colors cursor-pointer shrink-0 ${
+                    darkMode
+                      ? 'bg-[#A8C7FA]/18 text-[#A8C7FA] hover:bg-[#A8C7FA]/28'
+                      : 'bg-[#D3E3FD] text-[#0B57D0] hover:bg-[#0B57D0]/20'
+                  }`}
+                >
+                  <span>状态栏模式</span>
+                  <ArrowUpRight className="w-3 h-3" />
+                </button>
+              )}
+            </div>
           </div>
         </SmoothCollapse>
       ),

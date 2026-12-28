@@ -16,7 +16,7 @@ import type {
   FileNode, OpenFileTab, FontStyleId, ColorPresetId, AnimPresetId,
   PageTransitionStyleId, MdCollapseStyleId, KeySoundProfileId, TableVisualStyleId,
   CodeBlockStyleId, QuoteBlockStyleId, CaretStyleId, SplitViewMode, FocusGranularity,
-  StatusBarMode, HeadingCollapseHintMode,
+  StatusBarMode, HeadingCollapseHintMode, FrontmatterDisplayMode,
 } from '../types/editor';
 import { DEFAULT_CN_PUNCT_RULES, DEFAULT_AUTO_PAIR_RULES } from '../utils/textHelpers';
 import { normalizeWordGoalTarget } from '../utils/focusAndGoalHelpers';
@@ -93,6 +93,12 @@ export function useEditorStateAndPrefs() {
   const [statusBarShowFontSize, setStatusBarShowFontSize] = useState<boolean>(() => parseBooleanPref(safeGetItem('teriri_ui_sb_font_size'), false));
   const [statusBarShowReadingProgress, setStatusBarShowReadingProgress] = useState<boolean>(() => parseBooleanPref(safeGetItem('teriri_ui_sb_progress'), true));
   const [headingCollapseHintMode, setHeadingCollapseHintMode] = useState<HeadingCollapseHintMode>(() => safeGetItem('teriri_ui_heading_collapse_hint') === 'hover' ? 'hover' : 'always');
+  const [showFootnotePreview, setShowFootnotePreview] = useState<boolean>(() => parseBooleanPref(safeGetItem('teriri_ui_footnote_preview'), true));
+  const [showRichPreviewDock, setShowRichPreviewDock] = useState<boolean>(() => parseBooleanPref(safeGetItem('teriri_ui_rich_preview_dock'), true));
+  const [frontmatterDisplayMode, setFrontmatterDisplayMode] = useState<FrontmatterDisplayMode>(() => {
+    const v = safeGetItem('teriri_ui_frontmatter_display');
+    return v === 'expanded' || v === 'hidden' ? v : 'collapsed';
+  });
   const [wordWrap, setWordWrap] = useState<boolean>(() => parseBooleanPref(safeGetItem('teriri_word_wrap'), true));
   const [tabSize, setTabSize] = useState<number>(() => parseBoundedNumericPref('tabSize', safeGetItem('teriri_tab_size')));
   const [autoPair, setAutoPair] = useState<boolean>(() => parseBooleanPref(safeGetItem('teriri_auto_pair'), true));
@@ -168,6 +174,7 @@ export function useEditorStateAndPrefs() {
   const [expWordHighlight, setExpWordHighlight] = useState<boolean>(() => parseBooleanPref(safeGetItem('teriri_exp_word_highlight'), true));
   const [expUrlQuickOpen, setExpUrlQuickOpen] = useState<boolean>(() => parseBooleanPref(safeGetItem('teriri_exp_url_open'), true));
   const [expTableAlign, setExpTableAlign] = useState<boolean>(() => parseBooleanPref(safeGetItem('teriri_exp_table_align'), true));
+  const [expTableToolbar, setExpTableToolbar] = useState<boolean>(() => parseBooleanPref(safeGetItem('teriri_exp_table_toolbar'), true));
   const [expCnToEnPunctuation, setExpCnToEnPunctuation] = useState<boolean>(() => safeGetItem('teriri_exp_cn_to_en_punct') === 'true');
   const [cnPunctuationRules, setCnPunctuationRules] = useState<Record<string, boolean>>(() => {
     const saved = safeGetJSON<Record<string, boolean> | null>('teriri_cn_punct_rules', null);
@@ -262,6 +269,9 @@ export function useEditorStateAndPrefs() {
       ['teriri_ui_sb_font_size', String(statusBarShowFontSize)],
       ['teriri_ui_sb_progress', String(statusBarShowReadingProgress)],
       ['teriri_ui_heading_collapse_hint', headingCollapseHintMode],
+      ['teriri_ui_footnote_preview', String(showFootnotePreview)],
+      ['teriri_ui_rich_preview_dock', String(showRichPreviewDock)],
+      ['teriri_ui_frontmatter_display', frontmatterDisplayMode],
       ['teriri_live_md', String(liveMarkdown)],
       ['teriri_readable_md', String(readableMdMode)],
       ['teriri_explorer_pinned', String(explorerPinned)],
@@ -312,6 +322,7 @@ export function useEditorStateAndPrefs() {
       ['teriri_exp_word_highlight', String(expWordHighlight)],
       ['teriri_exp_url_open', String(expUrlQuickOpen)],
       ['teriri_exp_table_align', String(expTableAlign)],
+      ['teriri_exp_table_toolbar', String(expTableToolbar)],
       ['teriri_exp_cn_to_en_punct', String(expCnToEnPunctuation)],
       ['teriri_cn_punct_rules', JSON.stringify(cnPunctuationRules)],
       ['teriri_exp_smooth_caret', String(expSmoothCaret)],
@@ -348,7 +359,7 @@ export function useEditorStateAndPrefs() {
     wordWrap, tabSize, zenWidth, showOutlineRail, topBarShowCloudSync, topBarShowSplitToggle,
     topBarShowFocusToggle, statusBarMode, statusBarShowSaveState, statusBarShowCursorPos,
     statusBarShowWordCount, statusBarShowCharCount, statusBarShowReadingTime, statusBarShowFontSize,
-    statusBarShowReadingProgress, headingCollapseHintMode, liveMarkdown, readableMdMode,
+    statusBarShowReadingProgress, headingCollapseHintMode, showFootnotePreview, showRichPreviewDock, frontmatterDisplayMode, liveMarkdown, readableMdMode,
     activeWorkspace.id, activeTabPath, openTabPathsSig,
     expandedDirs, explorerPinned, outlinePinned, autoPair,
     autoPairRules, themeMode, darkMode, splitViewMode, splitViewWidthPct, animPreset,
@@ -359,7 +370,7 @@ export function useEditorStateAndPrefs() {
     focusPrismMinutes, expSentenceFocus, sentenceFocusGranularity, expWikilinkPreview,
     expWikilinkAstrolabe, expPushAnim, pushAnimTyping, pushAnimDelete, pushAnimVertical,
     pushAnimIndent, pushAnimScale, pushAnimBounce, splitViewPath, expCleanCopy,
-    expSlashCommand, expInlineMath, expWordHighlight, expUrlQuickOpen, expTableAlign,
+    expSlashCommand, expInlineMath, expWordHighlight, expUrlQuickOpen, expTableAlign, expTableToolbar,
     expCnToEnPunctuation, cnPunctuationRules, expSmoothCaret, caretStyle, expCaretTrail,
     expCaretBeacon, pinnedQuickSettingIds,
   ]);
@@ -384,11 +395,11 @@ export function useEditorStateAndPrefs() {
   const smartEditingPrefs = useMemo(
     () => ({
       expCnToEnPunctuation, cnPunctuationRules, expSlashCommand, expInlineMath, expUrlQuickOpen,
-      expSelectionBar, expTableAlign, expWordHighlight, expSmartPaste, expCleanCopy,
+      expSelectionBar, expTableAlign, expTableToolbar, expWordHighlight, expSmartPaste, expCleanCopy,
     }),
     [
       expCnToEnPunctuation, cnPunctuationRules, expSlashCommand, expInlineMath, expUrlQuickOpen,
-      expSelectionBar, expTableAlign, expWordHighlight, expSmartPaste, expCleanCopy,
+      expSelectionBar, expTableAlign, expTableToolbar, expWordHighlight, expSmartPaste, expCleanCopy,
     ]
   );
   const workspacePrefs = useMemo(
@@ -398,7 +409,7 @@ export function useEditorStateAndPrefs() {
       keySoundVolume, topBarShowCloudSync, topBarShowSplitToggle, topBarShowFocusToggle,
       statusBarMode, statusBarShowSaveState, statusBarShowCursorPos, statusBarShowWordCount,
       statusBarShowCharCount, statusBarShowReadingTime, statusBarShowFontSize, statusBarShowReadingProgress,
-      headingCollapseHintMode,
+      headingCollapseHintMode, showFootnotePreview, showRichPreviewDock, frontmatterDisplayMode,
     }),
     [
       liveMarkdown, expTypewriterScroll, expFocusDimming, showOutlineRail, zenWidth,
@@ -406,7 +417,7 @@ export function useEditorStateAndPrefs() {
       keySoundVolume, topBarShowCloudSync, topBarShowSplitToggle, topBarShowFocusToggle,
       statusBarMode, statusBarShowSaveState, statusBarShowCursorPos, statusBarShowWordCount,
       statusBarShowCharCount, statusBarShowReadingTime, statusBarShowFontSize, statusBarShowReadingProgress,
-      headingCollapseHintMode,
+      headingCollapseHintMode, showFootnotePreview, showRichPreviewDock, frontmatterDisplayMode,
     ]
   );
   const experimentalPrefs = useMemo(
@@ -454,8 +465,8 @@ export function useEditorStateAndPrefs() {
         smartEditing: {
           expCnToEnPunctuation: setExpCnToEnPunctuation, cnPunctuationRules: setCnPunctuationRules,
           expSlashCommand: setExpSlashCommand, expInlineMath: setExpInlineMath, expUrlQuickOpen: setExpUrlQuickOpen,
-          expSelectionBar: setExpSelectionBar, expTableAlign: setExpTableAlign, expWordHighlight: setExpWordHighlight,
-          expSmartPaste: setExpSmartPaste, expCleanCopy: setExpCleanCopy,
+          expSelectionBar: setExpSelectionBar, expTableAlign: setExpTableAlign, expTableToolbar: setExpTableToolbar,
+          expWordHighlight: setExpWordHighlight, expSmartPaste: setExpSmartPaste, expCleanCopy: setExpCleanCopy,
         },
         workspace: {
           liveMarkdown: setLiveMarkdown, expTypewriterScroll: setExpTypewriterScroll, expFocusDimming: setExpFocusDimming,
@@ -469,6 +480,8 @@ export function useEditorStateAndPrefs() {
           statusBarShowReadingTime: setStatusBarShowReadingTime,
           statusBarShowFontSize: setStatusBarShowFontSize, statusBarShowReadingProgress: setStatusBarShowReadingProgress,
           headingCollapseHintMode: setHeadingCollapseHintMode,
+          showFootnotePreview: setShowFootnotePreview, showRichPreviewDock: setShowRichPreviewDock,
+          frontmatterDisplayMode: setFrontmatterDisplayMode,
         },
         experimental: {
           expPushAnim: setExpPushAnim, pushAnimTyping: setPushAnimTyping, pushAnimDelete: setPushAnimDelete,
@@ -531,7 +544,9 @@ export function useEditorStateAndPrefs() {
     statusBarShowWordCount, setStatusBarShowWordCount, statusBarShowCharCount, setStatusBarShowCharCount,
     statusBarShowReadingTime, setStatusBarShowReadingTime,
     statusBarShowFontSize, setStatusBarShowFontSize, statusBarShowReadingProgress, setStatusBarShowReadingProgress,
-    headingCollapseHintMode, setHeadingCollapseHintMode, outlinePinned, setOutlinePinned,
+    headingCollapseHintMode, setHeadingCollapseHintMode, showFootnotePreview, setShowFootnotePreview,
+    showRichPreviewDock, setShowRichPreviewDock, frontmatterDisplayMode, setFrontmatterDisplayMode,
+    outlinePinned, setOutlinePinned,
     explorerPinned, setExplorerPinned, wordWrap, setWordWrap, tabSize, setTabSize,
     autoPair, setAutoPair, autoPairRules, setAutoPairRules,
     animPreset, setAnimPreset, animStiffness, setAnimStiffness, animDamping, setAnimDamping,
@@ -555,7 +570,7 @@ export function useEditorStateAndPrefs() {
     splitViewWidthPct, setSplitViewWidthPct, collapsedHeadingsByDoc, setCollapsedHeadingsByDoc,
     expCleanCopy, setExpCleanCopy, expSlashCommand, setExpSlashCommand,
     expInlineMath, setExpInlineMath, expWordHighlight, setExpWordHighlight,
-    expUrlQuickOpen, setExpUrlQuickOpen, expTableAlign, setExpTableAlign,
+    expUrlQuickOpen, setExpUrlQuickOpen, expTableAlign, setExpTableAlign, expTableToolbar, setExpTableToolbar,
     expCnToEnPunctuation, setExpCnToEnPunctuation, cnPunctuationRules, setCnPunctuationRules,
     expSmoothCaret, setExpSmoothCaret, caretStyle, setCaretStyle,
     expCaretTrail, setExpCaretTrail, expCaretBeacon, setExpCaretBeacon,

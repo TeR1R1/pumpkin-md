@@ -169,6 +169,7 @@ export default function App() {
     codeBlockStyle,
     quoteBlockStyle,
     expSelectionBar,
+    expTableToolbar,
     expCleanCopy,
     expSlashCommand,
     settingsMaximized,
@@ -417,7 +418,11 @@ export default function App() {
     Boolean(isDocumentEditorView && findOpen && currentDoc)
   );
   const tableToolbarVisible = Boolean(
-    isDocumentEditorView && activeTableInfo && tableToolbarAnchor && !contextMenu
+    isDocumentEditorView &&
+      expTableToolbar &&
+      activeTableInfo &&
+      tableToolbarAnchor &&
+      !contextMenu
   );
   const tableToolbarMounted = useHasActivated(tableToolbarVisible);
   const selectionToolbarMounted = useHasActivated(

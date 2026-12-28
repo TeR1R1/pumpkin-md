@@ -76,6 +76,7 @@ export type SplitViewMode = 'live-preview' | 'reference';
 export type FocusGranularity = 'line' | 'sentence' | 'paragraph';
 export type StatusBarMode = 'full' | 'compact';
 export type HeadingCollapseHintMode = 'always' | 'hover';
+export type FrontmatterDisplayMode = 'collapsed' | 'expanded' | 'hidden';
 
 export interface SemanticPalette {
   name: string;

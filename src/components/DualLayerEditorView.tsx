@@ -419,6 +419,9 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     docBlockMeta,
     currentCollapsedHeadingSet,
     headingCollapseHintMode,
+    showFootnotePreview,
+    showRichPreviewDock,
+    frontmatterDisplayMode,
     toggleHeadingCollapse,
     setActiveTagFilter,
     setLightboxImage,
@@ -1910,9 +1913,16 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
       if (expWikilinkPreview) {
         handleWikilinkDelegatedMouseOver(e);
       }
-      handleFootnoteDelegatedMouseOver(e);
+      if (showFootnotePreview) {
+        handleFootnoteDelegatedMouseOver(e);
+      }
     },
-    [expWikilinkPreview, handleWikilinkDelegatedMouseOver, handleFootnoteDelegatedMouseOver]
+    [
+      expWikilinkPreview,
+      showFootnotePreview,
+      handleWikilinkDelegatedMouseOver,
+      handleFootnoteDelegatedMouseOver,
+    ]
   );
 
   const handleCombinedDelegatedMouseOut = useCallback(
@@ -1920,9 +1930,16 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
       if (expWikilinkPreview) {
         handleWikilinkDelegatedMouseOut(e);
       }
-      handleFootnoteDelegatedMouseOut(e);
+      if (showFootnotePreview) {
+        handleFootnoteDelegatedMouseOut(e);
+      }
     },
-    [expWikilinkPreview, handleWikilinkDelegatedMouseOut, handleFootnoteDelegatedMouseOut]
+    [
+      expWikilinkPreview,
+      showFootnotePreview,
+      handleWikilinkDelegatedMouseOut,
+      handleFootnoteDelegatedMouseOut,
+    ]
   );
 
   const handleJumpToFootnoteDefInEditor = useCallback(
@@ -2168,12 +2185,12 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [footnotePreviewState, dismissFootnotePreview]);
 
-  // Dismiss footnote preview on scroll, mode switch, or document switch
+  // Dismiss footnote preview on scroll, mode switch, document switch, or when toggle is disabled
   useEffect(() => {
-    if (isScrolling) {
+    if (isScrolling || !showFootnotePreview) {
       dismissFootnotePreview();
     }
-  }, [isScrolling, readableMdMode, currentDoc?.path, dismissFootnotePreview]);
+  }, [isScrolling, showFootnotePreview, readableMdMode, currentDoc?.path, dismissFootnotePreview]);
 
   useEffect(() => {
     return () => {
@@ -2260,6 +2277,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
                           collapsedHeadingLines={currentCollapsedHeadingSet}
                           docBlockMeta={docBlockMeta}
                           headingCollapseHintMode={headingCollapseHintMode}
+                          frontmatterDisplayMode={frontmatterDisplayMode}
                           onToggleHeadingCollapse={toggleHeadingCollapse}
                           onTagClick={setActiveTagFilter}
                           onImageClick={setLightboxImage}
@@ -2350,7 +2368,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
                   />
                 )}
               </AnimatePresence>
-              {!readableMdMode && (
+              {!readableMdMode && showRichPreviewDock && (
                 <EditorRichPreviewDock
                   items={activeLineRichPreviewItems}
                   docPath={currentDoc.path}
@@ -2373,7 +2391,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
                   />
                 </Suspense>
               )}
-              {footnotePreviewMounted && (
+              {footnotePreviewMounted && showFootnotePreview && (
                 <Suspense fallback={null}>
                   <FootnotePreviewCard
                     state={footnotePreviewState}

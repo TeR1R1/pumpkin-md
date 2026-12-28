@@ -2,6 +2,10 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import {
+  computeStatusBarVisibility,
+  type StatusBarVisibilityInput,
+} from '../src/utils/statusBarVisibility';
 
 function readSrc(relPath: string): string {
   return fs.readFileSync(path.resolve(process.cwd(), relPath), 'utf-8');
@@ -301,5 +305,188 @@ describe('UI visibility, zero idle dimming, and configurable workspace invariant
     assert.doesNotMatch(body, /min-w-\[30px\]/);
     assert.doesNotMatch(body, /min-w-\[48px\]/);
     assert.match(body, /font-editorial-mono tabular-nums/);
+  });
+
+  it('computes compact status bar fallback anchors in priority order and prevents empty containers', () => {
+    const baseInput: StatusBarVisibilityInput = {
+      statusBarMode: 'compact',
+      detailsExpanded: false,
+      saveState: 'saved',
+      isDirty: false,
+      focusMode: false,
+      statusBarShowSaveState: false,
+      statusBarShowCursorPos: false,
+      statusBarShowWordCount: false,
+      statusBarShowCharCount: false,
+      statusBarShowReadingTime: false,
+      statusBarShowFontSize: false,
+      expWordGoalVial: false,
+      expFocusPrism: false,
+    };
+
+    // 全部关闭且非专注非脏态 -> 卸载底栏
+    const allOff = computeStatusBarVisibility(baseInput);
+    assert.equal(allOff.compactAnchor, null);
+    assert.equal(allOff.hasAnyStatusContent, false);
+
+    // 逐级兜底优先级：字数统计 → 阅读时间 → 字符数 → 光标行列 → 当前字号 → 同步状态 → 写作目标管 → 专注棱镜
+    const withWordCount = computeStatusBarVisibility({
+      ...baseInput,
+      statusBarShowWordCount: true,
+      statusBarShowReadingTime: true,
+    });
+    assert.equal(withWordCount.compactAnchor, 'wordCount');
+    assert.equal(withWordCount.visibleWordCountItem, true);
+    assert.equal(withWordCount.visibleReadingTimeItem, false);
+    assert.equal(withWordCount.hasAnyStatusContent, true);
+
+    const fallbackReadingTime = computeStatusBarVisibility({
+      ...baseInput,
+      statusBarShowReadingTime: true,
+      statusBarShowCharCount: true,
+      statusBarShowCursorPos: true,
+    });
+    assert.equal(fallbackReadingTime.compactAnchor, 'readingTime');
+    assert.equal(fallbackReadingTime.visibleReadingTimeItem, true);
+    assert.equal(fallbackReadingTime.visibleCharCountItem, false);
+    assert.equal(fallbackReadingTime.hasSecondaryDetails, true);
+    assert.equal(fallbackReadingTime.hasAnyStatusContent, true);
+
+    const fallbackCharCount = computeStatusBarVisibility({
+      ...baseInput,
+      statusBarShowCharCount: true,
+      statusBarShowCursorPos: true,
+    });
+    assert.equal(fallbackCharCount.compactAnchor, 'charCount');
+    assert.equal(fallbackCharCount.visibleCharCountItem, true);
+    assert.equal(fallbackCharCount.visibleCursorItem, false);
+
+    const fallbackCursor = computeStatusBarVisibility({
+      ...baseInput,
+      statusBarShowCursorPos: true,
+      statusBarShowFontSize: true,
+    });
+    assert.equal(fallbackCursor.compactAnchor, 'cursorPos');
+    assert.equal(fallbackCursor.visibleCursorItem, true);
+    assert.equal(fallbackCursor.visibleFontSizeItem, false);
+
+    const fallbackFontSize = computeStatusBarVisibility({
+      ...baseInput,
+      statusBarShowFontSize: true,
+      statusBarShowSaveState: true,
+    });
+    assert.equal(fallbackFontSize.compactAnchor, 'fontSize');
+    assert.equal(fallbackFontSize.visibleFontSizeItem, true);
+    assert.equal(fallbackFontSize.visibleSaveItem, false);
+
+    const fallbackSaveState = computeStatusBarVisibility({
+      ...baseInput,
+      statusBarShowSaveState: true,
+      expWordGoalVial: true,
+    });
+    assert.equal(fallbackSaveState.compactAnchor, 'saveState');
+    assert.equal(fallbackSaveState.visibleSaveItem, true);
+    assert.equal(fallbackSaveState.visibleWordGoalSummon, false);
+
+    // 仅开启实验入口时，静置态必有可见内容（不再出现空容器）
+    const fallbackWordGoal = computeStatusBarVisibility({
+      ...baseInput,
+      expWordGoalVial: true,
+      expFocusPrism: true,
+    });
+    assert.equal(fallbackWordGoal.compactAnchor, 'wordGoal');
+    assert.equal(fallbackWordGoal.visibleWordGoalSummon, true);
+    assert.equal(fallbackWordGoal.visibleFocusPrismSummon, false);
+    assert.equal(fallbackWordGoal.hasAnyStatusContent, true);
+
+    const fallbackFocusPrism = computeStatusBarVisibility({
+      ...baseInput,
+      expFocusPrism: true,
+    });
+    assert.equal(fallbackFocusPrism.compactAnchor, 'focusPrism');
+    assert.equal(fallbackFocusPrism.visibleFocusPrismSummon, true);
+    assert.equal(fallbackFocusPrism.hasAnyStatusContent, true);
+
+    // 精简态悬停展开后，所有已开启项同时显示
+    const expandedCompact = computeStatusBarVisibility({
+      ...baseInput,
+      detailsExpanded: true,
+      statusBarShowReadingTime: true,
+      statusBarShowCursorPos: true,
+      expFocusPrism: true,
+    });
+    assert.equal(expandedCompact.compactAnchor, null);
+    assert.equal(expandedCompact.visibleReadingTimeItem, true);
+    assert.equal(expandedCompact.visibleCursorItem, true);
+    assert.equal(expandedCompact.visibleFocusPrismSummon, true);
+
+    // 完整态下无回归：所有已开启项静置即全部显示
+    const fullMode = computeStatusBarVisibility({
+      ...baseInput,
+      statusBarMode: 'full',
+      statusBarShowReadingTime: true,
+      statusBarShowFontSize: true,
+      expWordGoalVial: true,
+    });
+    assert.equal(fullMode.compactAnchor, null);
+    assert.equal(fullMode.showFullDetails, true);
+    assert.equal(fullMode.visibleReadingTimeItem, true);
+    assert.equal(fullMode.visibleFontSizeItem, true);
+    assert.equal(fullMode.visibleWordGoalSummon, true);
+
+    // 文档未保存或专注模式下，即使全部指标关闭也保持挂载
+    const dirtyOnly = computeStatusBarVisibility({ ...baseInput, isDirty: true });
+    assert.equal(dirtyOnly.visibleSaveItem, true);
+    assert.equal(dirtyOnly.hasAnyStatusContent, true);
+
+    const focusOnly = computeStatusBarVisibility({ ...baseInput, focusMode: true });
+    assert.equal(focusOnly.hasAnyStatusContent, true);
+  });
+
+  it('routes status bar custom settings button directly to Settings Center item:statusbar-mode', () => {
+    const statusSrc = readSrc('src/components/OutlineAndStatusBar.tsx');
+    assert.match(
+      statusSrc,
+      /data-testid="status-bar-open-settings"[\s\S]{0,300}openSettingsAt\('workspace', 'item:statusbar-mode'\)/
+    );
+
+    const settingsViewSrc = readSrc('src/components/settings/MaximizedSettingsView.tsx');
+    assert.match(settingsViewSrc, /props\.initialSettingsItemId/);
+    assert.match(settingsViewSrc, /handleJumpToSettingItem\(initialCat, initialItemId\)/);
+
+    const workspaceSyncSrc = readSrc('src/hooks/useWorkspaceSync.ts');
+    assert.match(workspaceSyncSrc, /const openSettingsAt = useCallback/);
+    assert.match(workspaceSyncSrc, /setInitialSettingsItemId\(itemId \?\? null\)/);
+  });
+
+  it('persists and wires all four auxiliary overlay toggles cleanly', () => {
+    const prefsSrc = readSrc('src/hooks/useEditorStateAndPrefs.ts');
+    const storageKeys = [
+      'teriri_exp_table_toolbar',
+      'teriri_ui_footnote_preview',
+      'teriri_ui_rich_preview_dock',
+      'teriri_ui_frontmatter_display',
+    ];
+    for (const key of storageKeys) {
+      assert.match(prefsSrc, new RegExp(`safeGetItem\\('${key}'\\)`));
+      assert.match(prefsSrc, new RegExp(`\\['${key}',`));
+    }
+
+    const appSrc = readSrc('src/App.tsx');
+    assert.match(appSrc, /tableToolbarVisible = Boolean\([\s\S]*?expTableToolbar/);
+
+    const editorViewSrc = readSrc('src/components/DualLayerEditorView.tsx');
+    assert.match(editorViewSrc, /!readableMdMode && showRichPreviewDock &&/);
+    assert.match(editorViewSrc, /footnotePreviewMounted && showFootnotePreview &&/);
+    assert.match(editorViewSrc, /if \(showFootnotePreview\) \{\s*handleFootnoteDelegatedMouseOver/);
+    assert.match(editorViewSrc, /frontmatterDisplayMode=\{frontmatterDisplayMode\}/);
+
+    const rendererSrc = readSrc('src/utils/readableMarkdownRenderer.tsx');
+    assert.match(rendererSrc, /frontmatterDisplayMode !== 'hidden'/);
+    assert.match(rendererSrc, /defaultExpanded=\{frontmatterDisplayMode === 'expanded'\}/);
+
+    const fmCardSrc = readSrc('src/components/FrontmatterCollapsibleCard.tsx');
+    assert.match(fmCardSrc, /defaultExpanded = false/);
+    assert.match(fmCardSrc, /setExpanded\(defaultExpanded\)/);
   });
 });

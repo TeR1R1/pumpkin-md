@@ -2,11 +2,11 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
 import {defineConfig} from 'vite';
-import {createVitePrecompressPlugin} from './server/vitePrecompressPlugin.ts';
+import {createPrecompressAssetsPlugin} from './server/vitePrecompressPlugin.ts';
 
 export default defineConfig(() => {
   return {
-    plugins: [react(), tailwindcss(), createVitePrecompressPlugin()],
+    plugins: [react(), tailwindcss(), createPrecompressAssetsPlugin()],
     resolve: {
       alias: {
         '@': path.resolve(import.meta.dirname, '.'),

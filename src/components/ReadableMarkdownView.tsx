@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import type {
   CodeBlockStyleId,
+  FrontmatterDisplayMode,
   HeadingCollapseHintMode,
   QuoteBlockStyleId,
   SemanticPalette,
@@ -28,6 +29,7 @@ export interface ReadableMarkdownViewProps {
   collapsedHeadingLines: Set<number>;
   docBlockMeta: DocumentBlockMeta;
   headingCollapseHintMode: HeadingCollapseHintMode;
+  frontmatterDisplayMode?: FrontmatterDisplayMode;
   onToggleHeadingCollapse: (lineIdx: number) => void;
   onTagClick: (tag: string) => void;
   onImageClick: (img: LightboxImageState) => void;
@@ -54,6 +56,7 @@ export const ReadableMarkdownView = React.memo(function ReadableMarkdownView({
   collapsedHeadingLines,
   docBlockMeta,
   headingCollapseHintMode,
+  frontmatterDisplayMode = 'collapsed',
   onToggleHeadingCollapse,
   onTagClick,
   onImageClick,
@@ -83,6 +86,7 @@ export const ReadableMarkdownView = React.memo(function ReadableMarkdownView({
           collapsedHeadingLines,
           headingSections: docBlockMeta.headingSections,
           headingCollapseHintMode,
+          frontmatterDisplayMode,
           frontmatter: docBlockMeta.frontmatter,
           footnotesIndex: docBlockMeta.footnotesIndex,
           onToggleHeadingCollapse,
@@ -113,6 +117,7 @@ export const ReadableMarkdownView = React.memo(function ReadableMarkdownView({
       docBlockMeta.frontmatter,
       docBlockMeta.footnotesIndex,
       headingCollapseHintMode,
+      frontmatterDisplayMode,
       onToggleHeadingCollapse,
       onTagClick,
       onImageClick,

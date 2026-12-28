@@ -89,7 +89,7 @@ export async function createServerInstance(
   const isProdBuild = config.isProd && fsSync.existsSync(distDir);
 
   if (isProdBuild) {
-    // 带哈希的构建产物优先直出预压缩 .br/.gz 旁路文件，并启用一年 immutable 强缓存；禁用 fallthrough 防止缺失资源回退为 HTML
+    // 带哈希的构建产物优先直出预压缩 .br/.gz 产物并启用一年 immutable 强缓存，禁用 fallthrough 防止缺失资源回退为 HTML
     app.use(
       '/assets',
       createPrecompressedStaticMiddleware(distAssetsDir),

@@ -3,19 +3,32 @@ import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
-  getOrderedCompressionEncodings,
+  getPreferredCompressionEncodings,
   selectCompressionEncoding,
   type SupportedCompressionEncoding,
 } from './compressionMiddleware';
 
-/** 预压缩直出响应头使用的不可变强缓存策略 */
-const IMMUTABLE_CACHE_CONTROL = 'public, max-age=31536000, immutable';
+export interface PrecompressedStaticMiddlewareOptions {
+  /** 响应 Cache-Control 头（默认一年 immutable 强缓存） */
+  cacheControl?: string;
+  /** 有界元信息缓存的最大命中条目数（默认 512） */
+  maxCacheEntries?: number;
+  /** 有界未命中缓存的最大条目数（默认 256） */
+  maxMissCacheEntries?: number;
+}
 
-/** 进程内元信息缓存默认上限，防止异常路径导致内存无限增长 */
+interface PrecompressedAssetMeta {
+  size: number;
+  mtimeMs: number;
+  lastModified: string;
+  etag: string;
+}
+
+const DEFAULT_CACHE_CONTROL = 'public, max-age=31536000, immutable';
 const DEFAULT_MAX_CACHE_ENTRIES = 512;
+const DEFAULT_MAX_MISS_CACHE_ENTRIES = 256;
 
-/** 可直出预压缩旁路文件的原始资源扩展名与对应 Content-Type 映射 */
-const PRECOMPRESSED_CONTENT_TYPES: Readonly<Record<string, string>> = {
+const CONTENT_TYPE_BY_EXT: Readonly<Record<string, string>> = {
   '.js': 'application/javascript; charset=utf-8',
   '.mjs': 'application/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -24,99 +37,10 @@ const PRECOMPRESSED_CONTENT_TYPES: Readonly<Record<string, string>> = {
   '.txt': 'text/plain; charset=utf-8',
 };
 
-const ENCODING_FILE_SUFFIX: Readonly<Record<SupportedCompressionEncoding, string>> = {
+const ENCODING_EXTENSION: Readonly<Record<SupportedCompressionEncoding, string>> = {
   br: '.br',
   gzip: '.gz',
 };
-
-export interface PrecompressedStaticMiddlewareOptions {
-  /** 进程内元信息缓存最大条目数（默认 512） */
-  maxCacheEntries?: number;
-}
-
-interface PrecompressedFileMeta {
-  filePath: string;
-  size: number;
-  lastModified: string;
-  etag: string;
-}
-
-/**
- * 规范化并校验请求路径，确保目标文件严格位于 assetsDir 目录内部，
- * 拦截编码目录穿越（如 %2e%2e）、空字节、反斜杠及非法 percent-encoding。
- */
-function resolveSafeAssetPath(resolvedAssetsDir: string, rawRequestPath: string): string | null {
-  if (!rawRequestPath || rawRequestPath.includes('\0')) {
-    return null;
-  }
-
-  let decodedPath: string;
-  try {
-    decodedPath = decodeURIComponent(rawRequestPath);
-  } catch {
-    return null;
-  }
-
-  if (!decodedPath || decodedPath.includes('\0') || decodedPath.includes('\\')) {
-    return null;
-  }
-
-  const relativePath = decodedPath.replace(/^\/+/, '');
-  if (!relativePath) {
-    return null;
-  }
-
-  const candidatePath = path.resolve(resolvedAssetsDir, relativePath);
-  const rel = path.relative(resolvedAssetsDir, candidatePath);
-  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
-    return null;
-  }
-
-  return candidatePath;
-}
-
-/**
- * 按编码区分生成弱 ETag，确保 br、gzip 与未压缩响应的实体标签互不冲突。
- */
-function buildEncodedEtag(
-  size: number,
-  mtimeMs: number,
-  encoding: SupportedCompressionEncoding
-): string {
-  return `W/"${size.toString(16)}-${Math.floor(mtimeMs).toString(16)}-${encoding}"`;
-}
-
-/**
- * 校验 If-None-Match 请求头是否命中当前 ETag（遵循 RFC 9110 弱比较规则）。
- */
-function isIfNoneMatchMatched(
-  ifNoneMatchHeader: string | string[] | undefined,
-  currentEtag: string
-): boolean {
-  if (!ifNoneMatchHeader) {
-    return false;
-  }
-  const raw = Array.isArray(ifNoneMatchHeader)
-    ? ifNoneMatchHeader.join(',')
-    : ifNoneMatchHeader;
-  const trimmed = raw.trim();
-  if (!trimmed) {
-    return false;
-  }
-  if (trimmed === '*') {
-    return true;
-  }
-
-  const normalizeTag = (tag: string): string => tag.trim().replace(/^W\//, '');
-  const expected = normalizeTag(currentEtag);
-
-  for (const part of trimmed.split(',')) {
-    if (normalizeTag(part) === expected) {
-      return true;
-    }
-  }
-  return false;
-}
 
 function appendVaryAcceptEncoding(res: express.Response): void {
   const existing = res.getHeader('Vary');
@@ -136,84 +60,116 @@ function appendVaryAcceptEncoding(res: express.Response): void {
   res.setHeader('Vary', tokens.join(', '));
 }
 
-function applyPrecompressedHeaders(
-  res: express.Response,
-  contentType: string,
-  encoding: SupportedCompressionEncoding,
-  meta: PrecompressedFileMeta
-): void {
-  res.setHeader('Content-Type', contentType);
-  res.setHeader('Content-Encoding', encoding);
-  appendVaryAcceptEncoding(res);
-  res.setHeader('Cache-Control', IMMUTABLE_CACHE_CONTROL);
-  res.setHeader('ETag', meta.etag);
-  res.setHeader('Last-Modified', meta.lastModified);
+function formatEncodedWeakEtag(
+  size: number,
+  mtimeMs: number,
+  encoding: SupportedCompressionEncoding
+): string {
+  return `W/"${size.toString(16)}-${Math.trunc(mtimeMs).toString(16)}-${encoding}"`;
+}
+
+function normalizeEtagForWeakMatch(rawTag: string): string {
+  const trimmed = rawTag.trim();
+  return trimmed.startsWith('W/') ? trimmed.slice(2).trim() : trimmed;
+}
+
+function matchesIfNoneMatch(
+  ifNoneMatchHeader: string | string[] | undefined,
+  currentEtag: string
+): boolean {
+  if (!ifNoneMatchHeader) return false;
+  const raw = Array.isArray(ifNoneMatchHeader) ? ifNoneMatchHeader.join(',') : ifNoneMatchHeader;
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  if (trimmed === '*') return true;
+
+  const target = normalizeEtagForWeakMatch(currentEtag);
+  for (const candidate of trimmed.split(',')) {
+    const normalized = normalizeEtagForWeakMatch(candidate);
+    if (normalized && normalized === target) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function setBoundedMapEntry<K, V>(map: Map<K, V>, key: K, value: V, maxEntries: number): void {
+  if (maxEntries <= 0) return;
+  if (map.has(key)) {
+    map.delete(key);
+  } else if (map.size >= maxEntries) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey !== undefined) {
+      map.delete(oldestKey);
+    }
+  }
+  map.set(key, value);
 }
 
 /**
- * 生产环境 /assets 预压缩静态资源直出中间件。
- * 在 express.static 之前拦截无 Range 的 GET 请求，按 Accept-Encoding 直接流式返回 .br / .gz 旁路文件，
- * 避免外层动态压缩中间件重复压缩并保留精确 Content-Length；未命中或异常时透明 next() 回退。
+ * 生产环境 `/assets` 预压缩静态文件直出中间件。
+ * - 挂载于 `express.static(distAssetsDir, ...)` 之前
+ * - 仅处理非 Range 的 GET 请求，HEAD / Range / identity / 缺失文件透明回退至 next()
+ * - 复用 `selectCompressionEncoding` / `getPreferredCompressionEncodings` 协商编码（br 优先，磁盘仅存 .gz 时优雅降级）
+ * - 命中旁路 .br/.gz 文件时携带原始 Content-Type、Content-Encoding、Vary、immutable Cache-Control、
+ *   按编码区分的 ETag、Last-Modified 与精确 Content-Length 直接流式输出
+ * - 外层动态压缩中间件检测到已有 Content-Encoding 会自动跳过二次压缩
  */
 export function createPrecompressedStaticMiddleware(
   assetsDir: string,
   options: PrecompressedStaticMiddlewareOptions = {}
 ): express.RequestHandler {
-  const resolvedAssetsDir = path.resolve(assetsDir);
-  const maxCacheEntries = Math.max(0, options.maxCacheEntries ?? DEFAULT_MAX_CACHE_ENTRIES);
-  const metaCache = new Map<string, PrecompressedFileMeta>();
+  const normalizedRoot = path.resolve(assetsDir);
+  const cacheControl = options.cacheControl ?? DEFAULT_CACHE_CONTROL;
+  const maxCacheEntries = options.maxCacheEntries ?? DEFAULT_MAX_CACHE_ENTRIES;
+  const maxMissCacheEntries = options.maxMissCacheEntries ?? DEFAULT_MAX_MISS_CACHE_ENTRIES;
 
-  const setCachedMeta = (key: string, meta: PrecompressedFileMeta): void => {
-    if (maxCacheEntries <= 0) {
-      return;
-    }
-    if (metaCache.has(key)) {
-      metaCache.delete(key);
-    } else if (metaCache.size >= maxCacheEntries) {
-      const oldestKey = metaCache.keys().next().value;
-      if (oldestKey !== undefined) {
-        metaCache.delete(oldestKey);
-      }
-    }
-    metaCache.set(key, meta);
-  };
+  const hitCache = new Map<string, PrecompressedAssetMeta>();
+  const missCache = new Map<string, true>();
 
-  const resolvePrecompressedMeta = async (
-    baseFilePath: string,
+  async function lookupSidecarMeta(
+    sidecarPath: string,
     encoding: SupportedCompressionEncoding
-  ): Promise<PrecompressedFileMeta | null> => {
-    const encodedFilePath = `${baseFilePath}${ENCODING_FILE_SUFFIX[encoding]}`;
-    const cached = metaCache.get(encodedFilePath);
+  ): Promise<PrecompressedAssetMeta | null> {
+    const cached = hitCache.get(sidecarPath);
     if (cached) {
       return cached;
     }
-
-    try {
-      const stat = await fs.stat(encodedFilePath);
-      if (!stat.isFile()) {
-        return null;
-      }
-      const meta: PrecompressedFileMeta = {
-        filePath: encodedFilePath,
-        size: stat.size,
-        lastModified: stat.mtime.toUTCString(),
-        etag: buildEncodedEtag(stat.size, stat.mtimeMs, encoding),
-      };
-      setCachedMeta(encodedFilePath, meta);
-      return meta;
-    } catch {
+    if (missCache.has(sidecarPath)) {
       return null;
     }
-  };
+
+    try {
+      const stat = await fs.lstat(sidecarPath);
+      if (!stat.isFile()) {
+        setBoundedMapEntry(missCache, sidecarPath, true, maxMissCacheEntries);
+        return null;
+      }
+      const meta: PrecompressedAssetMeta = {
+        size: stat.size,
+        mtimeMs: stat.mtimeMs,
+        lastModified: stat.mtime.toUTCString(),
+        etag: formatEncodedWeakEtag(stat.size, stat.mtimeMs, encoding),
+      };
+      setBoundedMapEntry(hitCache, sidecarPath, meta, maxCacheEntries);
+      return meta;
+    } catch {
+      setBoundedMapEntry(missCache, sidecarPath, true, maxMissCacheEntries);
+      return null;
+    }
+  }
 
   return (req, res, next) => {
-    // 仅处理无 Range 头的 GET 请求；HEAD、Range 或其他方法透明回退至 express.static
-    if (req.method !== 'GET' || req.headers.range) {
+    if (req.method !== 'GET') {
       next();
       return;
     }
 
-    // 快速校验客户端是否接受压缩编码（复用 selectCompressionEncoding 保持协商规则一致）
+    if (req.headers.range) {
+      next();
+      return;
+    }
+
     const acceptEncoding = req.headers['accept-encoding'];
     const primaryEncoding = selectCompressionEncoding(acceptEncoding);
     if (!primaryEncoding) {
@@ -221,85 +177,127 @@ export function createPrecompressedStaticMiddleware(
       return;
     }
 
-    // 校验路径合法性与目录边界，防止编码路径穿越与越界读取
-    const baseFilePath = resolveSafeAssetPath(resolvedAssetsDir, req.path);
-    if (!baseFilePath) {
+    let decodedPath: string;
+    try {
+      decodedPath = decodeURIComponent(req.path);
+    } catch {
       next();
       return;
     }
 
-    // 仅对允许预压缩的原始文本扩展名尝试直出（直接请求 .br/.gz 或二进制资源直接回退）
-    const ext = path.extname(baseFilePath).toLowerCase();
-    const contentType = PRECOMPRESSED_CONTENT_TYPES[ext];
+    if (
+      !decodedPath ||
+      decodedPath.includes('\0') ||
+      decodedPath.includes('\\') ||
+      decodedPath.endsWith('/')
+    ) {
+      next();
+      return;
+    }
+
+    const ext = path.extname(decodedPath).toLowerCase();
+    if (!ext || ext === '.br' || ext === '.gz') {
+      next();
+      return;
+    }
+
+    const contentType = CONTENT_TYPE_BY_EXT[ext];
     if (!contentType) {
       next();
       return;
     }
 
-    const candidateEncodings = getOrderedCompressionEncodings(acceptEncoding);
+    const relativePath = decodedPath.replace(/^\/+/, '');
+    if (!relativePath) {
+      next();
+      return;
+    }
+
+    const resolvedAssetPath = path.resolve(normalizedRoot, relativePath);
+    const relFromRoot = path.relative(normalizedRoot, resolvedAssetPath);
+    if (!relFromRoot || relFromRoot.startsWith('..') || path.isAbsolute(relFromRoot)) {
+      next();
+      return;
+    }
+
+    const candidateEncodings = getPreferredCompressionEncodings(acceptEncoding);
 
     void (async () => {
       let matchedEncoding: SupportedCompressionEncoding | null = null;
-      let matchedMeta: PrecompressedFileMeta | null = null;
+      let matchedSidecarPath: string | null = null;
+      let matchedMeta: PrecompressedAssetMeta | null = null;
 
       for (const encoding of candidateEncodings) {
-        const meta = await resolvePrecompressedMeta(baseFilePath, encoding);
+        const sidecarPath = `${resolvedAssetPath}${ENCODING_EXTENSION[encoding]}`;
+        const meta = await lookupSidecarMeta(sidecarPath, encoding);
         if (meta) {
           matchedEncoding = encoding;
+          matchedSidecarPath = sidecarPath;
           matchedMeta = meta;
           break;
         }
       }
 
-      if (!matchedEncoding || !matchedMeta) {
+      if (!matchedEncoding || !matchedSidecarPath || !matchedMeta) {
         next();
         return;
       }
 
-      // 命中 If-None-Match 时返回 304 Not Modified，避免重复传输预压缩内容
-      if (isIfNoneMatchMatched(req.headers['if-none-match'], matchedMeta.etag)) {
-        applyPrecompressedHeaders(res, contentType, matchedEncoding, matchedMeta);
+      if (res.headersSent || res.destroyed) {
+        return;
+      }
+
+      if (matchesIfNoneMatch(req.headers['if-none-match'], matchedMeta.etag)) {
+        res.setHeader('Cache-Control', cacheControl);
+        res.setHeader('ETag', matchedMeta.etag);
+        res.setHeader('Last-Modified', matchedMeta.lastModified);
+        appendVaryAcceptEncoding(res);
         res.status(304).end();
         return;
       }
 
-      const stream = fsSync.createReadStream(matchedMeta.filePath);
-      let opened = false;
-
+      const stream = fsSync.createReadStream(matchedSidecarPath);
       const cleanupStream = (): void => {
         if (!stream.destroyed) {
           stream.destroy();
         }
       };
 
-      stream.once('open', () => {
-        opened = true;
-        if (res.destroyed || res.writableEnded) {
+      res.on('close', cleanupStream);
+      req.on('close', () => {
+        if (!res.writableEnded) {
+          cleanupStream();
+        }
+      });
+
+      stream.on('open', () => {
+        if (res.headersSent || res.destroyed) {
           cleanupStream();
           return;
         }
-        applyPrecompressedHeaders(res, contentType, matchedEncoding, matchedMeta);
+        res.statusCode = 200;
+        res.setHeader('Content-Type', contentType);
+        res.setHeader('Content-Encoding', matchedEncoding);
+        appendVaryAcceptEncoding(res);
+        res.setHeader('Cache-Control', cacheControl);
+        res.setHeader('ETag', matchedMeta.etag);
+        res.setHeader('Last-Modified', matchedMeta.lastModified);
         res.setHeader('Content-Length', String(matchedMeta.size));
-        res.status(200);
         stream.pipe(res);
       });
 
-      stream.once('error', () => {
-        metaCache.delete(matchedMeta.filePath);
+      stream.on('error', () => {
+        hitCache.delete(matchedSidecarPath);
         cleanupStream();
-        if (!opened && !res.headersSent) {
+        if (!res.headersSent) {
           next();
-          return;
-        }
-        if (!res.destroyed) {
+        } else if (!res.destroyed) {
           res.destroy();
         }
       });
-
-      res.once('close', cleanupStream);
-    })().catch(() => {
+    })().catch((err) => {
       if (!res.headersSent) {
-        next();
+        next(err);
       }
     });
   };

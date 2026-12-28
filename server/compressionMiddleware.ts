@@ -82,12 +82,12 @@ export function hasNoTransformDirective(cacheControlHeader: unknown): boolean {
 }
 
 /**
- * 解析客户端 Accept-Encoding 请求头，返回按优先级排序的可用压缩编码列表：
+ * 解析客户端 Accept-Encoding 请求头，按权重返回所有可接受的编码列表（降序排列）：
  * - 尊重 q=0 显式禁用（如 br;q=0）
  * - 权重相同时优先选择 br，其次 gzip
  * - 未携带 Accept-Encoding、仅接受 identity 或均被禁用时返回空数组
  */
-export function getOrderedCompressionEncodings(
+export function getPreferredCompressionEncodings(
   acceptEncodingHeader: string | string[] | undefined
 ): SupportedCompressionEncoding[] {
   const raw = Array.isArray(acceptEncodingHeader)
@@ -158,7 +158,7 @@ export function getOrderedCompressionEncodings(
 export function selectCompressionEncoding(
   acceptEncodingHeader: string | string[] | undefined
 ): SupportedCompressionEncoding | null {
-  return getOrderedCompressionEncodings(acceptEncodingHeader)[0] ?? null;
+  return getPreferredCompressionEncodings(acceptEncodingHeader)[0] ?? null;
 }
 
 function appendVaryAcceptEncoding(res: express.Response): void {

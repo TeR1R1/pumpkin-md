@@ -106,6 +106,7 @@ export function useSettingsRegistry(
         uiSpring,
         updatePref,
         expFocusDimming: workspace.expFocusDimming,
+        statusBarMode: workspace.statusBarMode,
         onJumpToSettingItem,
       }),
     ];
