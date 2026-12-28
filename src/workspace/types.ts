@@ -96,6 +96,8 @@ export interface WorkspaceChangeEvent {
   oldPath?: string;
   newPath?: string;
   content?: string;
+  contentOmitted?: boolean;
+  size?: number;
   mtimeMs?: number;
   capabilities?: WorkspaceChangeCapabilities;
 }

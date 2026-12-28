@@ -254,6 +254,8 @@ export class ServerWorkspaceProvider implements WorkspaceProvider {
           oldPath?: unknown;
           newPath?: unknown;
           content?: unknown;
+          contentOmitted?: unknown;
+          size?: unknown;
           mtimeMs?: unknown;
           capabilities?: unknown;
         };
@@ -300,6 +302,10 @@ export class ServerWorkspaceProvider implements WorkspaceProvider {
               type: 'file-updated',
               path: typeof payload.path === 'string' ? payload.path : undefined,
               content: typeof payload.content === 'string' ? payload.content : undefined,
+              ...(typeof payload.contentOmitted === 'boolean'
+                ? { contentOmitted: payload.contentOmitted }
+                : {}),
+              ...(typeof payload.size === 'number' ? { size: payload.size } : {}),
               mtimeMs: typeof payload.mtimeMs === 'number' ? payload.mtimeMs : Date.now(),
             });
           }
