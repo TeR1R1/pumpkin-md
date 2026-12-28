@@ -6,7 +6,12 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { buildPageTransitionVariants, buildMotionTokens, INSTANT_TRANSITION } from '../src/theme';
 import { buildAnimationCards } from '../src/components/settings/domains/animation';
-import { resolveResponsiveMaxHeight } from '../src/components/MotionPrimitives';
+import {
+  SmoothExpandablePill,
+  resolveResponsiveMaxHeight,
+  resolveRetainedValue,
+} from '../src/components/MotionPrimitives';
+import { MotionConfigProvider } from '../src/contexts/MotionConfigContext';
 import { resolveAnimateOnMount } from '../src/hooks/useHasActivated';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -27,7 +32,7 @@ test('MotionPrimitives exports reusable reduced-motion-aware motion and zero-shi
   assert.match(src, /col-start-1 row-start-1 invisible pointer-events-none/);
 });
 
-test('Zero Layout Shift: EditorTopBar settings button and cloud sync pill expand smoothly with StableLabelSlot', () => {
+test('Zero Layout Shift: EditorTopBar settings button and cloud sync pill expand smoothly with SmoothExpandablePill and StableLabelSlot', () => {
   const src = readSource('src/components/EditorTopBar.tsx');
 
   assert.doesNotMatch(
@@ -35,10 +40,19 @@ test('Zero Layout Shift: EditorTopBar settings button and cloud sync pill expand
     /width:\s*controlCenterOpen\s*&&\s*!settingsMaximized\s*\?\s*86\s*:\s*72/,
     'Settings button must NOT dynamically animate width between 72px and 86px'
   );
-  assert.match(src, /data-testid="topbar-settings-button"/);
-  assert.match(src, /isSettingsExpanded \? 'h-8 px-3' : 'h-8 w-8'/);
+  assert.doesNotMatch(
+    src,
+    /isSettingsExpanded \? 'h-8 px-3' : 'h-8 w-8'/,
+    'Settings button must NOT hard-toggle h-8 px-3 and h-8 w-8 on root'
+  );
+  assert.doesNotMatch(
+    src,
+    /isCloudSyncActionable \? 'h-8 px-3' : 'h-8 w-8'/,
+    'Cloud sync button must NOT hard-toggle h-8 px-3 and h-8 w-8 on root'
+  );
+  assert.match(src, /<SmoothExpandablePill[\s\S]*?expanded=\{isCloudSyncActionable\}[\s\S]*?data-testid="topbar-cloud-sync-toggle"/);
+  assert.match(src, /<SmoothExpandablePill[\s\S]*?expanded=\{isSettingsExpanded\}[\s\S]*?data-testid="topbar-settings-button"/);
   assert.match(src, /reserveLabels=\{\['最大化', '返回'\]\}/);
-  assert.match(src, /isCloudSyncActionable \? 'h-8 px-3' : 'h-8 w-8'/);
   assert.match(src, /tabular-nums/);
 });
 
@@ -686,5 +700,119 @@ test('统一 7 处高频浮层与弹窗平滑尺寸/折叠过渡及字数目标�
   assert.match(
     statusBarMatch[0],
     /\{expWordGoalVial\s*&&\s*\(\s*<WordGoalVial[\s\S]*?open=\{wordGoalShowcaseOpen && isDocumentEditorView && hasCurrentDoc\}/
+  );
+});
+
+test('平滑展开胶囊原语 SmoothExpandablePill、退场值保留 useRetainedValue 与三处动态宽度过渡统一治理', () => {
+  // 1. resolveRetainedValue 在激活态返回新值，退场态保留上次激活态值（不闪现 0 或空串）
+  assert.equal(resolveRetainedValue('24:59', true, '25:00'), '24:59');
+  assert.equal(resolveRetainedValue('00:00', false, '24:59'), '24:59');
+  assert.equal(resolveRetainedValue('', false, '同步中'), '同步中');
+  assert.equal(resolveRetainedValue(3, true, 1), 3);
+  assert.equal(resolveRetainedValue(0, false, 3), 3);
+
+  // 2. MotionPrimitives 导出 SmoothExpandablePill 与 useRetainedValue，使用固定几何与 reducedMotion 降级
+  const primitivesSrc = readSource('src/components/MotionPrimitives.tsx');
+  assert.match(primitivesSrc, /export function useRetainedValue<T>/);
+  assert.match(primitivesSrc, /export function SmoothExpandablePill\(/);
+  assert.match(primitivesSrc, /root:\s*'h-8 px-2'[\s\S]*?iconSlot:\s*'w-4 h-4'/);
+  assert.match(primitivesSrc, /root:\s*'h-6 px-1\.5'[\s\S]*?iconSlot:\s*'w-3 h-3'/);
+  assert.match(
+    primitivesSrc,
+    /export function SmoothExpandablePill[\s\S]*?useMotionConfig\(\)[\s\S]*?INSTANT_TRANSITION[\s\S]*?<SmoothHorizontalCollapse/
+  );
+
+  // 3. SmoothExpandablePill SSR 渲染校验：md 为 h-8 px-2 + w-4 h-4，sm 为 h-6 px-1.5 + w-3 h-3，reducedMotion 下正常渲染
+  const idleMdHtml = renderToStaticMarkup(
+    React.createElement(SmoothExpandablePill, {
+      expanded: false,
+      size: 'md',
+      'data-testid': 'test-pill-md',
+      icon: React.createElement('span', null, 'I'),
+      children: React.createElement('span', null, '展开文案'),
+    })
+  );
+  assert.match(idleMdHtml, /data-testid="test-pill-md"/);
+  assert.match(idleMdHtml, /data-pill-expanded="false"/);
+  assert.match(idleMdHtml, /\bh-8 px-2\b/);
+  assert.match(idleMdHtml, /\bw-4 h-4\b/);
+  assert.doesNotMatch(idleMdHtml, /展开文案/);
+
+  const expandedSmReducedHtml = renderToStaticMarkup(
+    React.createElement(MotionConfigProvider, {
+      animPreset: 'minimal',
+      uiSpring: INSTANT_TRANSITION,
+      uiPopoverTransition: INSTANT_TRANSITION,
+      reducedMotion: true,
+      children: React.createElement(SmoothExpandablePill, {
+        expanded: true,
+        size: 'sm',
+        'data-testid': 'test-pill-sm',
+        icon: React.createElement('span', null, 'R'),
+        children: React.createElement('span', null, '恢复默认'),
+      }),
+    })
+  );
+  assert.match(expandedSmReducedHtml, /data-testid="test-pill-sm"/);
+  assert.match(expandedSmReducedHtml, /data-pill-expanded="true"/);
+  assert.match(expandedSmReducedHtml, /\bh-6 px-1\.5\b/);
+  assert.match(expandedSmReducedHtml, /\bw-3 h-3\b/);
+  assert.match(expandedSmReducedHtml, /恢复默认/);
+
+  // 4. 顶栏云同步与设置胶囊按钮禁止硬切 h-8 px-3 / h-8 w-8 与根节点 overflow-hidden
+  const topBarSrc = readSource('src/components/EditorTopBar.tsx');
+  assert.doesNotMatch(topBarSrc, /h-8 px-3'\s*:\s*'h-8 w-8/);
+  assert.match(topBarSrc, /useRetainedValue\(/);
+  const settingsBtnIdx = topBarSrc.indexOf('data-testid="topbar-settings-button"');
+  assert.ok(settingsBtnIdx !== -1);
+  const settingsBtnEnd = topBarSrc.indexOf('</SmoothExpandablePill>', settingsBtnIdx);
+  assert.ok(settingsBtnEnd !== -1);
+  assert.doesNotMatch(
+    topBarSrc.slice(settingsBtnIdx, settingsBtnEnd),
+    /\boverflow-hidden\b/,
+    '顶栏设置按钮根节点不应带有会裁切退场文字的 overflow-hidden'
+  );
+
+  // 5. 底部状态栏专注棱镜使用 SmoothHorizontalCollapse + useRetainedValue + tabular-nums，保持无胶囊样式
+  const statusBarSrc = readSource('src/components/OutlineAndStatusBar.tsx');
+  const prismBtnMatch = statusBarSrc.match(
+    /const StatusBarFocusPrismButton =[\s\S]*?(?=export const StatusBarMetadata =)/
+  );
+  assert.ok(prismBtnMatch, 'Could not locate StatusBarFocusPrismButton');
+  const prismBtnSrc = prismBtnMatch[0];
+  assert.match(prismBtnSrc, /useRetainedValue\(\s*focusPrismLiveSummary\.formattedTime,\s*prismActiveInBackground\s*\)/);
+  assert.match(
+    prismBtnSrc,
+    /<SmoothHorizontalCollapse[\s\S]*?as="span"[\s\S]*?open=\{prismActiveInBackground\}[\s\S]*?font-editorial-mono tabular-nums/
+  );
+  assert.doesNotMatch(prismBtnSrc, /`棱镜 \$\{focusPrismLiveSummary\.formattedTime\}`/);
+  assert.doesNotMatch(prismBtnSrc, /rounded-full|bg-\[|border\b/);
+
+  // 6. 最大化设置页单卡重置按钮与顶栏修改计数徽章平滑过渡
+  const maxSettingsSrc = readSource('src/components/settings/MaximizedSettingsView.tsx');
+  assert.match(
+    maxSettingsSrc,
+    /<SmoothExpandablePill[\s\S]*?size="sm"[\s\S]*?expanded=\{cardModified\}[\s\S]*?data-testid=\{`card-reset-\$\{card\.id\}`\}/
+  );
+  assert.doesNotMatch(
+    maxSettingsSrc,
+    /px-2 py-1[\s\S]{0,160}p-1\.5 text-\[var\(--text-muted\)\]\/75/,
+    '单卡恢复默认按钮不应硬切 px-2 py-1 与 p-1.5'
+  );
+  assert.match(
+    maxSettingsSrc,
+    /useRetainedValue\(\s*modifiedPrefCount,\s*hasModifiedPrefs\s*\)/
+  );
+  assert.match(
+    maxSettingsSrc,
+    /data-testid="settings-reset-all-btn"[\s\S]*?<SmoothHorizontalCollapse[\s\S]*?as="span"[\s\S]*?open=\{hasModifiedPrefs\}[\s\S]*?\{retainedModifiedPrefCount\}/
+  );
+  const resetAllBtnIdx = maxSettingsSrc.indexOf('data-testid="settings-reset-all-btn"');
+  assert.ok(resetAllBtnIdx !== -1);
+  const resetAllBtnTag = maxSettingsSrc.slice(resetAllBtnIdx, maxSettingsSrc.indexOf('>', resetAllBtnIdx));
+  assert.doesNotMatch(
+    resetAllBtnTag,
+    /\bgap-1\.5\b/,
+    '顶栏全局重置按钮根节点不应依赖 gap-1.5 控制尾部徽章间距'
   );
 });

@@ -201,6 +201,12 @@ describe('UI visibility, zero idle dimming, and configurable workspace invariant
     );
 
     // Search, Cloud Sync idle, Split, Focus, M button, and Settings idle all share idleIconClass & rounded-full
+    const motionPrimitivesSrc = readSrc('src/components/MotionPrimitives.tsx');
+    assert.match(
+      motionPrimitivesSrc,
+      /export function SmoothExpandablePill[\s\S]*?rounded-full/,
+      'SmoothExpandablePill must render rounded-full'
+    );
     for (const testId of [
       'topbar-search-toggle',
       'topbar-cloud-sync-toggle',
@@ -211,14 +217,25 @@ describe('UI visibility, zero idle dimming, and configurable workspace invariant
     ]) {
       const idx = topBarSrc.indexOf(`data-testid="${testId}"`);
       assert.ok(idx !== -1, `Could not locate ${testId} in EditorTopBar.tsx`);
-      const endIdx = topBarSrc.indexOf('</motion.button>', idx);
+      const nextMotionClose = topBarSrc.indexOf('</motion.button>', idx);
+      const nextPillClose = topBarSrc.indexOf('</SmoothExpandablePill>', idx);
+      const endIdx =
+        nextMotionClose === -1
+          ? nextPillClose
+          : nextPillClose === -1
+          ? nextMotionClose
+          : Math.min(nextMotionClose, nextPillClose);
       assert.ok(endIdx !== -1, `Could not locate closing tag for ${testId}`);
       const snippet = topBarSrc.slice(idx, endIdx);
-      assert.match(snippet, /rounded-full/, `${testId} must use rounded-full`);
+      const usesExpandablePill =
+        nextPillClose !== -1 && (nextMotionClose === -1 || nextPillClose < nextMotionClose);
+      if (!usesExpandablePill) {
+        assert.match(snippet, /rounded-full/, `${testId} must use rounded-full`);
+      }
       assert.match(snippet, /:\s*idleIconClass/, `${testId} must use unified idleIconClass at rest`);
     }
 
-    // Idle settings & cloud sync no longer occupy fixed wide text pills at rest
+    // Idle settings & cloud sync no longer occupy fixed wide text pills at rest or hard-toggle h-8 px-3 / h-8 w-8
     assert.doesNotMatch(
       topBarSrc,
       /\bw-\[86px\]\b/,
@@ -229,25 +246,25 @@ describe('UI visibility, zero idle dimming, and configurable workspace invariant
       /\bmin-w-\[92px\]\b/,
       'Cloud sync button should not hardcode min-w-[92px] idle text pill'
     );
-    assert.match(
+    assert.doesNotMatch(
       topBarSrc,
       /isCloudSyncActionable \? 'h-8 px-3' : 'h-8 w-8'/,
-      'Cloud sync button should collapse to h-8 w-8 at rest and expand on actionable states'
+      'Cloud sync button should not hard-toggle h-8 px-3 and h-8 w-8'
     );
-    assert.match(
+    assert.doesNotMatch(
       topBarSrc,
       /isSettingsExpanded \? 'h-8 px-3' : 'h-8 w-8'/,
-      'Settings button should collapse to h-8 w-8 at rest and expand when settings popover or full view is open'
+      'Settings button should not hard-toggle h-8 px-3 and h-8 w-8'
     );
     assert.match(
       topBarSrc,
-      /<SmoothHorizontalCollapse as="span" open=\{isCloudSyncActionable\}>/,
-      'Cloud sync label should expand smoothly only in actionable states'
+      /<SmoothExpandablePill[\s\S]*?size="md"[\s\S]*?expanded=\{isCloudSyncActionable\}[\s\S]*?data-testid="topbar-cloud-sync-toggle"/,
+      'Cloud sync button should use SmoothExpandablePill (32x32 idle) and expand smoothly on actionable states'
     );
     assert.match(
       topBarSrc,
-      /<SmoothHorizontalCollapse as="span" open=\{isSettingsExpanded\}>/,
-      'Settings button label should expand smoothly only when active'
+      /<SmoothExpandablePill[\s\S]*?size="md"[\s\S]*?expanded=\{isSettingsExpanded\}[\s\S]*?data-testid="topbar-settings-button"/,
+      'Settings button should use SmoothExpandablePill (32x32 idle) and expand smoothly when active'
     );
 
     // Gemini split pill avoids harsh two-tone inactive split fills
