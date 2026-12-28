@@ -1,21 +1,27 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import type express from 'express';
 import {
   createServerInstance,
   type CreateServerOptions,
   type ServerInstance,
 } from '../server.ts';
+import { createSseHub } from '../server/sseHub.ts';
 import { ServerWorkspaceProvider } from '../src/workspace/serverWorkspaceProvider.ts';
 import type { WorkspaceChangeEvent } from '../src/workspace/types.ts';
+import type { FileNode, OpenFileTab } from '../src/types/editor.ts';
+import type { DocCorpusUpdateEvent } from '../src/utils/workspacePerfHelpers.ts';
 import {
   resolveSseExternalWatchSupport,
   shouldTriggerVisibilitySync,
 } from '../src/hooks/useWorkspaceSync.ts';
+import { createWorkspaceLiveSyncEventHandler } from '../src/hooks/useWorkspaceLiveSync.ts';
 
 interface SseMessage {
   type?: string;
@@ -24,6 +30,8 @@ interface SseMessage {
   oldPath?: string;
   newPath?: string;
   content?: string;
+  contentOmitted?: boolean;
+  size?: number;
   mtimeMs?: number;
   capabilities?: {
     apiMutations?: boolean;
@@ -33,12 +41,17 @@ interface SseMessage {
 }
 
 interface SseClientHandle {
+  headers: http.IncomingHttpHeaders;
+  closed: Promise<void>;
   nextEvent: (timeoutMs?: number) => Promise<SseMessage>;
   expectNoEvent: (waitMs?: number) => Promise<void>;
   close: () => void;
 }
 
-function connectSse(url: string): Promise<SseClientHandle> {
+function connectSse(
+  url: string,
+  options?: { headers?: Record<string, string>; body?: string }
+): Promise<SseClientHandle> {
   return new Promise((resolve, reject) => {
     const queue: SseMessage[] = [];
     const waiters: Array<{
@@ -47,83 +60,106 @@ function connectSse(url: string): Promise<SseClientHandle> {
       timer: ReturnType<typeof setTimeout>;
     }> = [];
 
-    const req = http.get(url, (res) => {
-      if (res.statusCode !== 200) {
-        reject(new Error(`Unexpected SSE status: ${res.statusCode}`));
-        return;
-      }
-      res.setEncoding('utf8');
-      let buffer = '';
-
-      const pushMessage = (msg: SseMessage) => {
-        const waiter = waiters.shift();
-        if (waiter) {
-          clearTimeout(waiter.timer);
-          waiter.resolve(msg);
-        } else {
-          queue.push(msg);
+    const parsedUrl = new URL(url);
+    const req = http.request(
+      {
+        protocol: parsedUrl.protocol,
+        hostname: parsedUrl.hostname,
+        port: parsedUrl.port,
+        path: `${parsedUrl.pathname}${parsedUrl.search}`,
+        method: 'GET',
+        headers: options?.headers,
+      },
+      (res) => {
+        if (res.statusCode !== 200) {
+          reject(new Error(`Unexpected SSE status: ${res.statusCode}`));
+          return;
         }
-      };
+        res.setEncoding('utf8');
+        let buffer = '';
+        let resolveClosed!: () => void;
+        const closed = new Promise<void>((r) => {
+          resolveClosed = r;
+        });
+        res.once('end', resolveClosed);
+        res.once('close', resolveClosed);
 
-      res.on('data', (chunk: string) => {
-        buffer += chunk;
-        let sepIndex = buffer.indexOf('\n\n');
-        while (sepIndex !== -1) {
-          const rawBlock = buffer.slice(0, sepIndex);
-          buffer = buffer.slice(sepIndex + 2);
-          sepIndex = buffer.indexOf('\n\n');
-
-          const dataLines = rawBlock
-            .split('\n')
-            .filter((line) => line.startsWith('data:'))
-            .map((line) => line.slice(5).trim());
-          if (dataLines.length === 0) continue;
-          try {
-            const parsed = JSON.parse(dataLines.join('\n')) as SseMessage;
-            pushMessage(parsed);
-          } catch {
-            // ignore non-JSON frames
-          }
-        }
-      });
-
-      const handle: SseClientHandle = {
-        nextEvent: (timeoutMs = 1500) => {
-          const queued = queue.shift();
-          if (queued) {
-            return Promise.resolve(queued);
-          }
-          return new Promise<SseMessage>((resWait, rejWait) => {
-            const timer = setTimeout(() => {
-              const idx = waiters.findIndex((w) => w.timer === timer);
-              if (idx >= 0) waiters.splice(idx, 1);
-              rejWait(new Error(`Timed out waiting for SSE event after ${timeoutMs}ms`));
-            }, timeoutMs);
-            waiters.push({ resolve: resWait, reject: rejWait, timer });
-          });
-        },
-        expectNoEvent: async (waitMs = 150) => {
-          if (queue.length > 0) {
-            throw new Error(`Expected no SSE event, but queue already had: ${JSON.stringify(queue)}`);
-          }
-          await new Promise((r) => setTimeout(r, waitMs));
-          if (queue.length > 0) {
-            throw new Error(`Expected no SSE event, but received: ${JSON.stringify(queue)}`);
-          }
-        },
-        close: () => {
-          for (const waiter of waiters.splice(0)) {
+        const pushMessage = (msg: SseMessage) => {
+          const waiter = waiters.shift();
+          if (waiter) {
             clearTimeout(waiter.timer);
+            waiter.resolve(msg);
+          } else {
+            queue.push(msg);
           }
-          res.destroy();
-          req.destroy();
-        },
-      };
+        };
 
-      resolve(handle);
-    });
+        res.on('data', (chunk: string) => {
+          buffer += chunk;
+          let sepIndex = buffer.indexOf('\n\n');
+          while (sepIndex !== -1) {
+            const rawBlock = buffer.slice(0, sepIndex);
+            buffer = buffer.slice(sepIndex + 2);
+            sepIndex = buffer.indexOf('\n\n');
+
+            const dataLines = rawBlock
+              .split('\n')
+              .filter((line) => line.startsWith('data:'))
+              .map((line) => line.slice(5).trim());
+            if (dataLines.length === 0) continue;
+            try {
+              const parsed = JSON.parse(dataLines.join('\n')) as SseMessage;
+              pushMessage(parsed);
+            } catch {
+              // ignore non-JSON frames
+            }
+          }
+        });
+
+        const handle: SseClientHandle = {
+          headers: res.headers,
+          closed,
+          nextEvent: (timeoutMs = 1500) => {
+            const queued = queue.shift();
+            if (queued) {
+              return Promise.resolve(queued);
+            }
+            return new Promise<SseMessage>((resWait, rejWait) => {
+              const timer = setTimeout(() => {
+                const idx = waiters.findIndex((w) => w.timer === timer);
+                if (idx >= 0) waiters.splice(idx, 1);
+                rejWait(new Error(`Timed out waiting for SSE event after ${timeoutMs}ms`));
+              }, timeoutMs);
+              waiters.push({ resolve: resWait, reject: rejWait, timer });
+            });
+          },
+          expectNoEvent: async (waitMs = 150) => {
+            if (queue.length > 0) {
+              throw new Error(`Expected no SSE event, but queue already had: ${JSON.stringify(queue)}`);
+            }
+            await new Promise((r) => setTimeout(r, waitMs));
+            if (queue.length > 0) {
+              throw new Error(`Expected no SSE event, but received: ${JSON.stringify(queue)}`);
+            }
+          },
+          close: () => {
+            for (const waiter of waiters.splice(0)) {
+              clearTimeout(waiter.timer);
+            }
+            res.destroy();
+            req.destroy();
+          },
+        };
+
+        resolve(handle);
+      }
+    );
 
     req.on('error', reject);
+    if (options?.body !== undefined) {
+      req.write(options.body);
+    }
+    req.end();
   });
 }
 
@@ -701,5 +737,586 @@ describe('Frontend SSE provider parsing & visibility sync state machine', () => 
     } finally {
       globalThis.fetch = originalFetch;
     }
+  });
+});
+
+// 构造模拟 SSE 响应流，用于验证背压水位淘汰、心跳淘汰与销毁行为
+class MockSseResponse extends EventEmitter {
+  headers: Record<string, string> = {};
+  chunks: string[] = [];
+  writableEnded = false;
+  destroyed = false;
+  writableLength = 0;
+  nextWriteResult = true;
+  writeIncrementBytes = 0;
+  endCalled = false;
+  destroyCalled = false;
+
+  setHeader(name: string, value: string): void {
+    this.headers[name.toLowerCase()] = value;
+  }
+
+  flushHeaders(): void {
+    // 模拟响应头刷出
+  }
+
+  write(chunk: string): boolean {
+    this.chunks.push(chunk);
+    if (this.writeIncrementBytes > 0) {
+      this.writableLength += this.writeIncrementBytes;
+    }
+    return this.nextWriteResult;
+  }
+
+  end(): void {
+    this.endCalled = true;
+    this.writableEnded = true;
+    this.emit('close');
+  }
+
+  destroy(): void {
+    this.destroyCalled = true;
+    this.destroyed = true;
+    this.emit('close');
+  }
+}
+
+function createMockSseReq(clientId?: string): express.Request {
+  return {
+    query: clientId ? { clientId } : {},
+  } as unknown as express.Request;
+}
+
+describe('SSE 连接限额、背压淘汰、大文档元数据广播与重连补偿同步', () => {
+  it('返回 X-Accel-Buffering: no 响应头且在 Node 22 带 JSON 请求体的 GET /api/fs/watch 下保持存活', async () => {
+    const server = await createIsolatedServer({
+      isProd: true,
+      enableVite: false,
+      enableWatchers: false,
+    });
+    let watchSse: SseClientHandle | null = null;
+    let hotReloadSse: SseClientHandle | null = null;
+
+    try {
+      const jsonBody = JSON.stringify({ probe: 'node22-json-get' });
+      const reqHeaders = {
+        'Content-Type': 'application/json',
+        'Content-Length': String(Buffer.byteLength(jsonBody, 'utf8')),
+      };
+
+      watchSse = await connectSse(`${server.baseUrl}/api/fs/watch`, {
+        headers: reqHeaders,
+        body: jsonBody,
+      });
+      assert.equal(watchSse.headers['x-accel-buffering'], 'no');
+      assert.equal(watchSse.headers['content-type'], 'text/event-stream');
+      assert.equal(watchSse.headers['cache-control'], 'no-cache, no-transform');
+
+      const connectedWatch = await watchSse.nextEvent(500);
+      assert.equal(connectedWatch.type, 'connected');
+      assert.equal(server.instance.sseHub.getClientCount(), 1);
+
+      hotReloadSse = await connectSse(`${server.baseUrl}/api/hot-reload`, {
+        headers: reqHeaders,
+        body: jsonBody,
+      });
+      assert.equal(hotReloadSse.headers['x-accel-buffering'], 'no');
+      assert.equal((await hotReloadSse.nextEvent(500)).type, 'connected');
+      assert.equal(server.instance.sseHub.getClientCount(), 2);
+
+      // 验证写入文件后两个带 JSON 请求体的 GET SSE 连接均能正常收到广播
+      const writeRes = await fetch(`${server.baseUrl}/api/file`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          path: "/TeRiRi's Home/node22-alive.md",
+          content: '# Node 22 Alive',
+        }),
+      });
+      assert.equal(writeRes.status, 200);
+
+      const [evt1, evt2] = await Promise.all([
+        watchSse.nextEvent(500),
+        hotReloadSse.nextEvent(500),
+      ]);
+      assert.equal(evt1.content, '# Node 22 Alive');
+      assert.equal(evt2.content, '# Node 22 Alive');
+
+      // 仅在响应流真正关闭后才归零
+      watchSse.close();
+      watchSse = null;
+      hotReloadSse.close();
+      hotReloadSse = null;
+      await new Promise((r) => setTimeout(r, 80));
+      assert.equal(server.instance.sseHub.getClientCount(), 0);
+    } finally {
+      watchSse?.close();
+      hotReloadSse?.close();
+      await server.cleanup();
+    }
+  });
+
+  it('同 clientId 重复建连时替换并关闭旧连接，且全局活跃连接数严格受 sseMaxClients 限制', async () => {
+    const server = await createIsolatedServer({
+      isProd: true,
+      enableVite: false,
+      enableWatchers: false,
+      sseMaxClients: 2,
+    });
+    let clientA1: SseClientHandle | null = null;
+    let clientA2: SseClientHandle | null = null;
+    let clientB: SseClientHandle | null = null;
+    let clientC: SseClientHandle | null = null;
+
+    try {
+      // 1. 相同 clientId 重连：旧连接应立即被关闭，活跃计数保持 1
+      clientA1 = await connectSse(`${server.baseUrl}/api/hot-reload?clientId=dup-alpha`);
+      assert.equal((await clientA1.nextEvent(500)).type, 'connected');
+      assert.equal(server.instance.sseHub.getClientCount(), 1);
+
+      clientA2 = await connectSse(`${server.baseUrl}/api/hot-reload?clientId=dup-alpha`);
+      assert.equal((await clientA2.nextEvent(500)).type, 'connected');
+      await Promise.race([
+        clientA1.closed,
+        new Promise((_, rej) => setTimeout(() => rej(new Error('旧连接未被及时关闭')), 500)),
+      ]);
+      assert.equal(server.instance.sseHub.getClientCount(), 1);
+
+      // 2. 达到上限 2 后再连第 3 个客户端，应淘汰最早建立的活跃连接 clientA2
+      clientB = await connectSse(`${server.baseUrl}/api/hot-reload?clientId=beta`);
+      assert.equal((await clientB.nextEvent(500)).type, 'connected');
+      assert.equal(server.instance.sseHub.getClientCount(), 2);
+
+      clientC = await connectSse(`${server.baseUrl}/api/hot-reload?clientId=gamma`);
+      assert.equal((await clientC.nextEvent(500)).type, 'connected');
+      await Promise.race([
+        clientA2.closed,
+        new Promise((_, rej) => setTimeout(() => rej(new Error('最早连接未被上限策略淘汰')), 500)),
+      ]);
+      assert.equal(server.instance.sseHub.getClientCount(), 2);
+
+      // 仅存活的 clientB 与 clientC 接收后续广播
+      server.instance.sseHub.broadcastHotReload(
+        "/TeRiRi's Home/cap-test.md",
+        '# Cap OK',
+        Date.now()
+      );
+      const [evtB, evtC] = await Promise.all([
+        clientB.nextEvent(500),
+        clientC.nextEvent(500),
+      ]);
+      assert.equal(evtB.content, '# Cap OK');
+      assert.equal(evtC.content, '# Cap OK');
+    } finally {
+      clientA1?.close();
+      clientA2?.close();
+      clientB?.close();
+      clientC?.close();
+      await server.cleanup();
+    }
+  });
+
+  it('慢客户端写缓冲超水位或持续无法排空时被淘汰并销毁底层流，不影响健康客户端', async () => {
+    const hub = createSseHub({
+      heartbeatIntervalMs: 30,
+      sseMaxBackpressureBytes: 128,
+      sseMaxClients: 8,
+    });
+
+    try {
+      const healthy = new MockSseResponse();
+      const highWatermarkSlow = new MockSseResponse();
+      const nonDrainingSlow = new MockSseResponse();
+
+      hub.registerClient(createMockSseReq('healthy'), healthy as unknown as express.Response);
+      hub.registerClient(
+        createMockSseReq('slow-watermark'),
+        highWatermarkSlow as unknown as express.Response
+      );
+      hub.registerClient(
+        createMockSseReq('slow-nodrain'),
+        nonDrainingSlow as unknown as express.Response
+      );
+
+      assert.equal(hub.getClientCount(), 3);
+      assert.equal(healthy.headers['x-accel-buffering'], 'no');
+
+      // 场景 1：写入后 writableLength 超过 128 字节阈值 -> 立即移除并销毁
+      highWatermarkSlow.writeIncrementBytes = 200;
+      // 场景 2：write 返回 false 且不触发 drain -> 第一次标记背压，第二次写入/心跳时淘汰
+      nonDrainingSlow.nextWriteResult = false;
+
+      hub.broadcastHotReload("/TeRiRi's Home/bp.md", 'first-broadcast', 1001);
+      assert.equal(highWatermarkSlow.destroyCalled, true);
+      assert.equal(nonDrainingSlow.destroyCalled, false);
+      assert.equal(hub.getClientCount(), 2);
+
+      // 第二次广播或心跳时，持续无法排空的 nonDrainingSlow 立即被淘汰
+      hub.broadcastHotReload("/TeRiRi's Home/bp.md", 'second-broadcast', 1002);
+      assert.equal(nonDrainingSlow.destroyCalled, true);
+      assert.equal(hub.getClientCount(), 1);
+
+      // 健康客户端持续接收后续广播与心跳
+      const beforeHealthyChunks = healthy.chunks.length;
+      hub.broadcastHotReload("/TeRiRi's Home/bp.md", 'third-broadcast', 1003);
+      assert.equal(healthy.chunks.length, beforeHealthyChunks + 1);
+      assert.match(healthy.chunks[healthy.chunks.length - 1], /third-broadcast/);
+      assert.equal(healthy.destroyCalled, false);
+
+      // 等待心跳触发，确认已淘汰客户端的心跳定时器不会继续写入
+      const slowChunkCountAfterEvict = highWatermarkSlow.chunks.length;
+      await new Promise((r) => setTimeout(r, 70));
+      assert.equal(highWatermarkSlow.chunks.length, slowChunkCountAfterEvict);
+      assert.ok(healthy.chunks.some((chunk) => chunk === ': ping\n\n'));
+    } finally {
+      hub.close();
+    }
+  });
+
+  it('超过 sseInlineContentMaxBytes 的大文档仅广播元数据通知并由前端 Provider 透传', async () => {
+    const server = await createIsolatedServer({
+      isProd: true,
+      enableVite: false,
+      enableWatchers: false,
+      sseInlineContentMaxBytes: 128,
+    });
+    let sse: SseClientHandle | null = null;
+
+    try {
+      sse = await connectSse(`${server.baseUrl}/api/hot-reload`);
+      assert.equal((await sse.nextEvent(500)).type, 'connected');
+
+      // 1. 小文档保持全量内联正文
+      const smallContent = '短文档内容';
+      const smallRes = await fetch(`${server.baseUrl}/api/file`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          path: "/TeRiRi's Home/small.md",
+          content: smallContent,
+        }),
+      });
+      assert.equal(smallRes.status, 200);
+      const smallEvt = await sse.nextEvent(500);
+      assert.equal(smallEvt.content, smallContent);
+      assert.equal(smallEvt.contentOmitted, undefined);
+
+      // 2. 超过 128 字节的大文档省略 content，附带 contentOmitted: true 与精确 UTF-8 字节大小
+      const largeContent = '中文大文档内容段落'.repeat(30);
+      const expectedBytes = Buffer.byteLength(largeContent, 'utf8');
+      assert.ok(expectedBytes > 128);
+
+      const largeRes = await fetch(`${server.baseUrl}/api/file`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          path: "/TeRiRi's Home/large.md",
+          content: largeContent,
+        }),
+      });
+      assert.equal(largeRes.status, 200);
+      const largeEvt = await sse.nextEvent(500);
+      assert.equal(largeEvt.event, 'file-updated');
+      assert.equal(largeEvt.path, "/TeRiRi's Home/large.md");
+      assert.equal(largeEvt.content, undefined);
+      assert.equal(largeEvt.contentOmitted, true);
+      assert.equal(largeEvt.size, expectedBytes);
+
+      // 3. 验证 ServerWorkspaceProvider 透传 contentOmitted 与 size
+      class MockEventSource {
+        static latest: MockEventSource | null = null;
+        onerror: (() => void) | null = null;
+        onmessage: ((event: { data: string }) => void) | null = null;
+        constructor(_url: string) {
+          MockEventSource.latest = this;
+        }
+        close() {
+          // no-op
+        }
+      }
+      const originalEventSource = globalThis.EventSource;
+      (globalThis as unknown as { EventSource: typeof MockEventSource }).EventSource =
+        MockEventSource;
+      try {
+        const provider = new ServerWorkspaceProvider();
+        const forwarded: WorkspaceChangeEvent[] = [];
+        const unsubscribe = provider.subscribeChanges((evt) => forwarded.push(evt));
+        MockEventSource.latest?.onmessage?.({
+          data: JSON.stringify({
+            type: 'change',
+            event: 'file-updated',
+            path: "/TeRiRi's Home/large.md",
+            contentOmitted: true,
+            size: expectedBytes,
+            mtimeMs: 99999,
+          }),
+        });
+        assert.deepEqual(forwarded[0], {
+          type: 'file-updated',
+          path: "/TeRiRi's Home/large.md",
+          content: undefined,
+          contentOmitted: true,
+          size: expectedBytes,
+          mtimeMs: 99999,
+        });
+        unsubscribe();
+      } finally {
+        if (originalEventSource === undefined) {
+          delete (globalThis as unknown as { EventSource?: unknown }).EventSource;
+        } else {
+          globalThis.EventSource = originalEventSource;
+        }
+      }
+    } finally {
+      sse?.close();
+      await server.cleanup();
+    }
+  });
+
+  it('前端状态机支持大文档按需拉取（干净页/脏页/未打开/去重竞态/工作区切换/失败降级）与断连重连补偿同步', async () => {
+    const makeTab = (filePath: string, content: string, savedContent = content): OpenFileTab => ({
+      path: filePath,
+      name: filePath.split('/').pop() || filePath,
+      content,
+      savedContent,
+      mtimeMs: 1000,
+      history: [{ content, selectionStart: 0, selectionEnd: 0 }],
+      historyIndex: 0,
+    });
+
+    const tree: FileNode[] = [
+      { name: 'clean.md', path: "/TeRiRi's Home/clean.md", type: 'file', mtimeMs: 1000, size: 2 },
+      { name: 'dirty.md', path: "/TeRiRi's Home/dirty.md", type: 'file', mtimeMs: 1000, size: 8 },
+    ];
+    let activeWorkspaceId = 'server:default';
+    let tabs: OpenFileTab[] = [
+      makeTab("/TeRiRi's Home/clean.md", 'v1'),
+      makeTab("/TeRiRi's Home/dirty.md", 'local-draft', 'saved-v1'),
+    ];
+    let saveState: 'saved' | 'saving' | 'unsaved' | 'synced' = 'saved';
+    let reconnectSyncCount = 0;
+    let treeRefreshCount = 0;
+    let currentTime = 10_000;
+    const toasts: string[] = [];
+    const cacheWrites: Array<{ path: string; content: string; mtimeMs: number; wsId: string }> = [];
+    const corpusUpdates: DocCorpusUpdateEvent[] = [];
+    const pullWarnings: Array<{ path: string; error: unknown }> = [];
+
+    const pendingResolvers: Array<{
+      path: string;
+      resolve: (res: { path: string; content: string; mtimeMs: number; size: number }) => void;
+      reject: (err: Error) => void;
+    }> = [];
+    const readFileCalls: string[] = [];
+
+    const controller = createWorkspaceLiveSyncEventHandler({
+      workspaceId: 'server:default',
+      getActiveWorkspaceId: () => activeWorkspaceId,
+      getTabs: () => tabs,
+      treeRef: { current: tree },
+      provider: {
+        readFile: (filePath: string) => {
+          readFileCalls.push(filePath);
+          return new Promise((resolve, reject) => {
+            pendingResolvers.push({ path: filePath, resolve, reject });
+          });
+        },
+      },
+      onSseConnectedChange: () => {
+        // no-op
+      },
+      onExternalWatchSupportChange: () => {
+        // no-op
+      },
+      scheduleTreeRefresh: () => {
+        treeRefreshCount += 1;
+      },
+      triggerReconnectSync: () => {
+        reconnectSyncCount += 1;
+      },
+      writeCache: (p, content, mtimeMs, wsId) => {
+        cacheWrites.push({ path: p, content, mtimeMs, wsId });
+      },
+      emitDocCorpusUpdate: (evt) => {
+        corpusUpdates.push(evt);
+      },
+      setTabs: (updater) => {
+        tabs = updater(tabs);
+      },
+      setSaveState: (next) => {
+        saveState = next;
+      },
+      showToast: (msg) => {
+        toasts.push(msg);
+      },
+      now: () => currentTime,
+      warnCooldownMs: 15_000,
+      onPullWarning: (_msg, details) => {
+        pullWarnings.push({ path: details.path, error: details.error });
+      },
+    });
+
+    // 1. 首次 connected 不触发重连补偿同步；disconnected -> connected 立即触发一次补偿同步
+    controller.handleEvent({ type: 'connected', capabilities: { externalWatch: false } });
+    assert.equal(reconnectSyncCount, 0);
+    controller.handleEvent({ type: 'disconnected' });
+    controller.handleEvent({ type: 'connected', capabilities: { externalWatch: false } });
+    assert.equal(reconnectSyncCount, 1);
+    // 连续 connected 不重复触发
+    controller.handleEvent({ type: 'connected', capabilities: { externalWatch: false } });
+    assert.equal(reconnectSyncCount, 1);
+
+    // 2. 脏标签页收到省略正文通知：绝不拉取、绝不覆盖草稿，直接提示外部已更新
+    controller.handleEvent({
+      type: 'file-updated',
+      path: "/TeRiRi's Home/dirty.md",
+      contentOmitted: true,
+      size: 120_000,
+      mtimeMs: 2000,
+    });
+    assert.equal(readFileCalls.length, 0);
+    assert.equal(tabs[1].content, 'local-draft');
+    assert.ok(toasts.some((t) => t.includes('dirty.md') && t.includes('保留未保存编辑')));
+
+    // 3. 未打开文件收到省略正文通知：不拉取全文，仅对不在目录树的新文件触发目录树刷新
+    controller.handleEvent({
+      type: 'file-updated',
+      path: "/TeRiRi's Home/unopened-large.md",
+      contentOmitted: true,
+      size: 200_000,
+      mtimeMs: 2100,
+    });
+    assert.equal(readFileCalls.length, 0);
+    assert.equal(treeRefreshCount, 1);
+
+    // 4. 干净页连续收到两次省略正文通知：去重合并在途请求，首请求完成后自动补拉最新一次
+    controller.handleEvent({
+      type: 'file-updated',
+      path: "/TeRiRi's Home/clean.md",
+      contentOmitted: true,
+      size: 150_000,
+      mtimeMs: 3000,
+    });
+    controller.handleEvent({
+      type: 'file-updated',
+      path: "/TeRiRi's Home/clean.md",
+      contentOmitted: true,
+      size: 160_000,
+      mtimeMs: 3100,
+    });
+    assert.equal(readFileCalls.length, 1);
+    assert.equal(pendingResolvers.length, 1);
+
+    pendingResolvers.shift()!.resolve({
+      path: "/TeRiRi's Home/clean.md",
+      content: 'v2-pulled',
+      mtimeMs: 3000,
+      size: 9,
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    // 首请求完成后自动发起合并后的第二次拉取
+    assert.equal(readFileCalls.length, 2);
+    assert.equal(tabs[0].content, 'v2-pulled');
+    assert.equal(saveState, 'synced');
+
+    pendingResolvers.shift()!.resolve({
+      path: "/TeRiRi's Home/clean.md",
+      content: 'v3-pulled',
+      mtimeMs: 3100,
+      size: 9,
+    });
+    await controller.waitForPendingPulls();
+    assert.equal(tabs[0].content, 'v3-pulled');
+    assert.equal(tabs[0].savedContent, 'v3-pulled');
+    assert.equal(cacheWrites[cacheWrites.length - 1]?.content, 'v3-pulled');
+    assert.equal(corpusUpdates[corpusUpdates.length - 1]?.content, 'v3-pulled');
+
+    // 5. 单路径竞态保护：拉取在途时若收到更新的内联正文，旧拉取返回后不得覆盖新内容
+    controller.handleEvent({
+      type: 'file-updated',
+      path: "/TeRiRi's Home/clean.md",
+      contentOmitted: true,
+      size: 170_000,
+      mtimeMs: 4000,
+    });
+    assert.equal(pendingResolvers.length, 1);
+    const staleResolver = pendingResolvers.shift()!;
+
+    controller.handleEvent({
+      type: 'file-updated',
+      path: "/TeRiRi's Home/clean.md",
+      content: 'v4-inline-newer',
+      mtimeMs: 4100,
+    });
+    assert.equal(tabs[0].content, 'v4-inline-newer');
+
+    staleResolver.resolve({
+      path: "/TeRiRi's Home/clean.md",
+      content: 'v3.5-stale-pull',
+      mtimeMs: 4000,
+      size: 15,
+    });
+    await controller.waitForPendingPulls();
+    assert.equal(tabs[0].content, 'v4-inline-newer');
+
+    // 6. 拉取失败时静默降级并按冷却期打印告警，不崩溃也不覆盖内容
+    controller.handleEvent({
+      type: 'file-updated',
+      path: "/TeRiRi's Home/clean.md",
+      contentOmitted: true,
+      size: 180_000,
+      mtimeMs: 5000,
+    });
+    pendingResolvers.shift()!.reject(new Error('network timeout'));
+    await controller.waitForPendingPulls();
+    assert.equal(pullWarnings.length, 1);
+    assert.equal(tabs[0].content, 'v4-inline-newer');
+
+    // 冷却期内再次失败不重复告警
+    currentTime += 5_000;
+    controller.handleEvent({
+      type: 'file-updated',
+      path: "/TeRiRi's Home/clean.md",
+      contentOmitted: true,
+      size: 180_000,
+      mtimeMs: 5100,
+    });
+    pendingResolvers.shift()!.reject(new Error('network timeout 2'));
+    await controller.waitForPendingPulls();
+    assert.equal(pullWarnings.length, 1);
+
+    // 超过冷却期后再次失败正常告警
+    currentTime += 15_000;
+    controller.handleEvent({
+      type: 'file-updated',
+      path: "/TeRiRi's Home/clean.md",
+      contentOmitted: true,
+      size: 180_000,
+      mtimeMs: 5200,
+    });
+    pendingResolvers.shift()!.reject(new Error('network timeout 3'));
+    await controller.waitForPendingPulls();
+    assert.equal(pullWarnings.length, 2);
+
+    // 7. 拉取在途时切换工作区，结果必须被丢弃
+    controller.handleEvent({
+      type: 'file-updated',
+      path: "/TeRiRi's Home/clean.md",
+      contentOmitted: true,
+      size: 190_000,
+      mtimeMs: 6000,
+    });
+    const wsSwitchResolver = pendingResolvers.shift()!;
+    activeWorkspaceId = 'local-fs:other';
+    wsSwitchResolver.resolve({
+      path: "/TeRiRi's Home/clean.md",
+      content: 'should-be-ignored-after-ws-switch',
+      mtimeMs: 6000,
+      size: 33,
+    });
+    await controller.waitForPendingPulls();
+    assert.equal(tabs[0].content, 'v4-inline-newer');
+
+    controller.dispose();
   });
 });

@@ -10,6 +10,9 @@ export interface ServerConfigOptions {
   homeDirName?: string;
   jsonBodyLimit?: string;
   sseHeartbeatIntervalMs?: number;
+  sseMaxClients?: number;
+  sseMaxBackpressureBytes?: number;
+  sseInlineContentMaxBytes?: number;
   reconcilePollIntervalMs?: number;
   reconcileDebounceMs?: number;
   mirrorSaveDebounceMs?: number;
@@ -30,6 +33,9 @@ export interface ServerConfig {
   host: string;
   jsonBodyLimit: string;
   sseHeartbeatIntervalMs: number;
+  sseMaxClients: number;
+  sseMaxBackpressureBytes: number;
+  sseInlineContentMaxBytes: number;
   reconcilePollIntervalMs: number;
   reconcileDebounceMs: number;
   mirrorSaveDebounceMs: number;
@@ -57,6 +63,12 @@ export const PORT = Number(process.env.PORT) || 3000;
 export const DEFAULT_HOST = '0.0.0.0';
 export const JSON_BODY_LIMIT = '10mb';
 export const SSE_HEARTBEAT_INTERVAL_MS = 15000;
+// SSE 活跃连接数上限，防止僵尸连接或恶意建连无限占用内存与定时器
+export const SSE_MAX_CLIENTS = 64;
+// SSE 单连接写缓冲背压高水位（默认 256 KiB），超过阈值立即淘汰慢客户端
+export const SSE_MAX_BACKPRESSURE_BYTES = 262144;
+// SSE 广播内联正文体积上限（默认 64 KiB），超过阈值仅推送元数据由前端按需拉取
+export const SSE_INLINE_CONTENT_MAX_BYTES = 65536;
 export const RECONCILE_POLL_INTERVAL_MS = 5000;
 export const RECONCILE_DEBOUNCE_MS = 20;
 export const MIRROR_SAVE_DEBOUNCE_MS = 150;
@@ -95,6 +107,9 @@ export function createServerConfig(options: ServerConfigOptions = {}): ServerCon
     host: options.host ?? DEFAULT_HOST,
     jsonBodyLimit: options.jsonBodyLimit ?? JSON_BODY_LIMIT,
     sseHeartbeatIntervalMs: options.sseHeartbeatIntervalMs ?? SSE_HEARTBEAT_INTERVAL_MS,
+    sseMaxClients: options.sseMaxClients ?? SSE_MAX_CLIENTS,
+    sseMaxBackpressureBytes: options.sseMaxBackpressureBytes ?? SSE_MAX_BACKPRESSURE_BYTES,
+    sseInlineContentMaxBytes: options.sseInlineContentMaxBytes ?? SSE_INLINE_CONTENT_MAX_BYTES,
     reconcilePollIntervalMs: options.reconcilePollIntervalMs ?? RECONCILE_POLL_INTERVAL_MS,
     reconcileDebounceMs: options.reconcileDebounceMs ?? RECONCILE_DEBOUNCE_MS,
     mirrorSaveDebounceMs: options.mirrorSaveDebounceMs ?? MIRROR_SAVE_DEBOUNCE_MS,

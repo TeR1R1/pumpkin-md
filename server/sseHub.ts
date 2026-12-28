@@ -1,5 +1,10 @@
 import type express from 'express';
-import { SSE_HEARTBEAT_INTERVAL_MS } from './config';
+import {
+  SSE_HEARTBEAT_INTERVAL_MS,
+  SSE_INLINE_CONTENT_MAX_BYTES,
+  SSE_MAX_BACKPRESSURE_BYTES,
+  SSE_MAX_CLIENTS,
+} from './config';
 
 export interface SseCapabilities {
   apiMutations: boolean;
@@ -8,6 +13,9 @@ export interface SseCapabilities {
 
 export interface SseHubOptions {
   heartbeatIntervalMs?: number;
+  sseMaxClients?: number;
+  sseMaxBackpressureBytes?: number;
+  sseInlineContentMaxBytes?: number;
   capabilities?: Partial<SseCapabilities>;
 }
 
@@ -47,6 +55,17 @@ function normalizeClientId(raw: unknown): string | undefined {
   return trimmed;
 }
 
+function normalizePositiveInt(value: number | undefined, fallback: number, min: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.max(min, Math.floor(value));
+}
+
+function getWritableLength(res: express.Response): number {
+  return typeof res.writableLength === 'number' && Number.isFinite(res.writableLength)
+    ? res.writableLength
+    : 0;
+}
+
 export function createSseHub(
   optionsOrHeartbeat: number | SseHubOptions = SSE_HEARTBEAT_INTERVAL_MS
 ): SseHub {
@@ -54,20 +73,44 @@ export function createSseHub(
     typeof optionsOrHeartbeat === 'number'
       ? { heartbeatIntervalMs: optionsOrHeartbeat }
       : optionsOrHeartbeat;
-  const heartbeatIntervalMs = options.heartbeatIntervalMs ?? SSE_HEARTBEAT_INTERVAL_MS;
+  const heartbeatIntervalMs = normalizePositiveInt(
+    options.heartbeatIntervalMs,
+    SSE_HEARTBEAT_INTERVAL_MS,
+    10
+  );
+  const sseMaxClients = normalizePositiveInt(options.sseMaxClients, SSE_MAX_CLIENTS, 1);
+  const sseMaxBackpressureBytes = normalizePositiveInt(
+    options.sseMaxBackpressureBytes,
+    SSE_MAX_BACKPRESSURE_BYTES,
+    1
+  );
+  const sseInlineContentMaxBytes = normalizePositiveInt(
+    options.sseInlineContentMaxBytes,
+    SSE_INLINE_CONTENT_MAX_BYTES,
+    0
+  );
   const capabilities: SseCapabilities = {
     apiMutations: options.capabilities?.apiMutations ?? true,
     externalWatch: options.capabilities?.externalWatch ?? true,
   };
 
-  // Connected SSE clients for instant <30ms text hot-reload without page refresh
+  // 活跃 SSE 客户端集合（Set 保持插入顺序，便于按最早建立顺序淘汰）
   const sseClients = new Set<express.Response>();
   const clientHeartbeats = new Map<express.Response, ReturnType<typeof setInterval>>();
   const clientIds = new Map<express.Response, string>();
+  const clientsById = new Map<string, express.Response>();
+  const backpressuredClients = new Set<express.Response>();
 
   const removeClient = (res: express.Response): void => {
     sseClients.delete(res);
-    clientIds.delete(res);
+    backpressuredClients.delete(res);
+    const existingId = clientIds.get(res);
+    if (existingId !== undefined) {
+      clientIds.delete(res);
+      if (clientsById.get(existingId) === res) {
+        clientsById.delete(existingId);
+      }
+    }
     const heartbeat = clientHeartbeats.get(res);
     if (heartbeat) {
       clearInterval(heartbeat);
@@ -75,61 +118,126 @@ export function createSseHub(
     }
   };
 
-  const broadcastPayload = (payload: string, excludeClientId?: string): void => {
-    for (const client of sseClients) {
-      if (client.writableEnded || client.destroyed) {
-        removeClient(client);
-        continue;
+  const evictClient = (res: express.Response, forceDestroy = false): void => {
+    removeClient(res);
+    if (res.writableEnded || res.destroyed) return;
+    try {
+      if (forceDestroy) {
+        if (typeof res.destroy === 'function') {
+          res.destroy();
+        } else if (typeof res.end === 'function') {
+          res.end();
+        }
+        return;
       }
+      if (typeof res.end === 'function') {
+        res.end();
+      } else if (typeof res.destroy === 'function') {
+        res.destroy();
+      }
+    } catch {
+      // 预期分支：清理或淘汰 SSE 客户端时忽略底层流已关闭导致的二次异常
+    }
+  };
+
+  const writeToClient = (client: express.Response, chunk: string): boolean => {
+    if (client.writableEnded || client.destroyed) {
+      removeClient(client);
+      return false;
+    }
+    if (getWritableLength(client) >= sseMaxBackpressureBytes) {
+      evictClient(client, true);
+      return false;
+    }
+    try {
+      const canContinue = client.write(chunk);
+      const postWritableLength = getWritableLength(client);
+      if (postWritableLength >= sseMaxBackpressureBytes) {
+        evictClient(client, true);
+        return false;
+      }
+      if (!canContinue) {
+        // 若此前已出现写入背压且仍未排空，立即淘汰该慢客户端并销毁底层流
+        if (backpressuredClients.has(client)) {
+          evictClient(client, true);
+          return false;
+        }
+        backpressuredClients.add(client);
+        client.once?.('drain', () => {
+          backpressuredClients.delete(client);
+        });
+      } else {
+        backpressuredClients.delete(client);
+      }
+      return true;
+    } catch {
+      // 预期分支：SSE 客户端连接已失效，移除并销毁失效连接以免影响其他客户端广播
+      evictClient(client, true);
+      return false;
+    }
+  };
+
+  const broadcastPayload = (payload: string, excludeClientId?: string): void => {
+    const frame = `data: ${payload}\n\n`;
+    for (const client of Array.from(sseClients)) {
       if (excludeClientId && clientIds.get(client) === excludeClientId) {
         continue;
       }
-      try {
-        client.write(`data: ${payload}\n\n`);
-      } catch {
-        // 预期分支：SSE 客户端连接已失效，移除失效连接以免影响其他客户端广播
-        removeClient(client);
-      }
+      writeToClient(client, frame);
     }
   };
 
   const registerClient = (req: express.Request, res: express.Response): void => {
+    if (res.writableEnded || res.destroyed) return;
+
+    const clientId = normalizeClientId(req.query?.clientId);
+    // 相同 clientId 重连时先释放并关闭旧连接，避免无效句柄累积
+    if (clientId) {
+      const previous = clientsById.get(clientId);
+      if (previous && previous !== res) {
+        evictClient(previous, getWritableLength(previous) >= sseMaxBackpressureBytes);
+      }
+    }
+
+    // 活跃连接数达到上限时，按建立顺序淘汰最早的活跃连接
+    while (sseClients.size >= sseMaxClients) {
+      const oldest = sseClients.values().next().value;
+      if (!oldest) break;
+      evictClient(oldest, getWritableLength(oldest) >= sseMaxBackpressureBytes);
+    }
+
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
     res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
     res.flushHeaders?.();
 
-    res.write(
-      `data: ${JSON.stringify({
-        type: 'connected',
-        capabilities,
-        timestamp: Date.now(),
-      })}\n\n`
-    );
     sseClients.add(res);
-
-    const clientId = normalizeClientId(req.query?.clientId);
     if (clientId) {
       clientIds.set(res, clientId);
+      clientsById.set(clientId, res);
+    }
+
+    const handleDisconnect = (): void => {
+      removeClient(res);
+    };
+    // 监听响应流 close 与 error 而非 req close，避免 Node 22 读取带请求体 GET 后误删活跃连接
+    res.once('close', handleDisconnect);
+    res.once('error', handleDisconnect);
+
+    const handshakeFrame = `data: ${JSON.stringify({
+      type: 'connected',
+      capabilities,
+      timestamp: Date.now(),
+    })}\n\n`;
+    if (!writeToClient(res, handshakeFrame)) {
+      return;
     }
 
     const heartbeat = setInterval(() => {
-      if (res.writableEnded || res.destroyed) {
-        removeClient(res);
-        return;
-      }
-      try {
-        res.write(': ping\n\n');
-      } catch {
-        // 预期分支：SSE 客户端已断开连接，写入心跳失败后立即移除连接并清理定时器
-        removeClient(res);
-      }
+      writeToClient(res, ': ping\n\n');
     }, heartbeatIntervalMs);
     clientHeartbeats.set(res, heartbeat);
-
-    req.on('close', () => {
-      removeClient(res);
-    });
   };
 
   const broadcastHotReload = (
@@ -138,11 +246,13 @@ export function createSseHub(
     mtimeMs: number,
     originClientId?: string
   ): void => {
+    const size = Buffer.byteLength(content, 'utf8');
+    const contentOmitted = size > sseInlineContentMaxBytes;
     const payload = JSON.stringify({
       type: 'change',
       event: 'file-updated',
       path: vPath,
-      content,
+      ...(contentOmitted ? { contentOmitted: true, size } : { content }),
       updatedAt: mtimeMs,
       mtimeMs,
       timestamp: Date.now(),
@@ -168,13 +278,7 @@ export function createSseHub(
 
   const close = (): void => {
     for (const client of Array.from(sseClients)) {
-      removeClient(client);
-      if (client.writableEnded || client.destroyed) continue;
-      try {
-        client.end();
-      } catch {
-        // 预期分支：服务关闭时忽略已断开流的二次关闭异常
-      }
+      evictClient(client, false);
     }
   };
 

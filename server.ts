@@ -51,6 +51,9 @@ export async function createServerInstance(
   const config = createServerConfig(options);
   const sseHub = createSseHub({
     heartbeatIntervalMs: config.sseHeartbeatIntervalMs,
+    sseMaxClients: config.sseMaxClients,
+    sseMaxBackpressureBytes: config.sseMaxBackpressureBytes,
+    sseInlineContentMaxBytes: config.sseInlineContentMaxBytes,
     capabilities: {
       apiMutations: true,
       externalWatch: !config.isProd && config.enableWatchers,
