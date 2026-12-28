@@ -126,7 +126,22 @@ export function createWorkspaceLocalAdapter({
   return {
     async listLocalFiles(): Promise<LocalFileDescriptor[]> {
       const { tree } = await provider.listTree();
-      return collectHomeFiles(tree || [], rootPath);
+      const files = collectHomeFiles(tree || [], rootPath);
+      if (activeWorkspaceIdRef.current !== wsId) {
+        return files;
+      }
+      // 标记存在未保存编辑的打开标签页，确保同步引擎强制绕过元数据快路径
+      const dirtyPaths = new Set(
+        tabsRef.current
+          .filter((t) => t.content !== t.savedContent)
+          .map((t) => t.path)
+      );
+      if (dirtyPaths.size === 0) {
+        return files;
+      }
+      return files.map((file) =>
+        dirtyPaths.has(file.path) ? { ...file, isDirty: true } : file
+      );
     },
     async readLocalFile(filePath: string) {
       if (activeWorkspaceIdRef.current === wsId) {
@@ -159,6 +174,10 @@ export function createWorkspaceLocalAdapter({
 
       const writeRes = await provider.writeFile(filePath, content);
       const mtimeMs = typeof writeRes.mtimeMs === 'number' ? writeRes.mtimeMs : Date.now();
+      const size =
+        typeof writeRes.size === 'number'
+          ? writeRes.size
+          : new TextEncoder().encode(content).byteLength;
 
       if (!allowOverwriteDirtyTabs) {
         const dirtyTabAfterWrite = findDirtyOpenTab(filePath);
@@ -197,7 +216,7 @@ export function createWorkspaceLocalAdapter({
         );
       }
 
-      return { mtimeMs };
+      return { mtimeMs, size };
     },
     async deleteLocalFile(filePath: string): Promise<LocalDeleteResult> {
       if (!allowOverwriteDirtyTabs) {

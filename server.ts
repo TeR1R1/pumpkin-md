@@ -75,7 +75,8 @@ export async function createServerInstance(
   app.get(['/api/fs/watch', '/api/hot-reload'], sseHub.registerClient);
 
   // Controlled anti-CORS WebDAV proxy with SSRF protection (credentials forwarded in-memory only)
-  app.post('/api/sync/webdav-proxy', createWebDavProxyHandler(config.isProd));
+  const webdavProxyHandler = createWebDavProxyHandler(config.isProd);
+  app.post('/api/sync/webdav-proxy', webdavProxyHandler);
 
   // Prevent unknown /api/* routes from falling through to Vite's SPA HTML fallback
   app.use('/api', apiNotFoundMiddleware);
@@ -201,6 +202,7 @@ export async function createServerInstance(
       if (closePromise) return closePromise;
       closePromise = (async () => {
         sseHub.close();
+        webdavProxyHandler.close();
 
         if (instance.httpServer) {
           const serverToClose = instance.httpServer;

@@ -222,20 +222,37 @@ export function parseWebDavMultistatusXml(xmlText: string): ParsedDavEntry[] {
   return entries;
 }
 
+const DEFAULT_WEBDAV_LIST_CONCURRENCY = 4;
+
+export interface WebDavStorageProviderOptions {
+  /** 目录列举（PROPFIND）有界并发上限，默认为 4 */
+  listConcurrency?: number;
+}
+
 export class WebDavStorageProvider implements RemoteStorageProvider {
   readonly id = 'webdav' as const;
   private readonly config: WebDavConfig;
   private readonly password: string;
   private readonly transport: WebDavTransportFn;
+  private readonly listConcurrency: number;
+  /** 已确认存在的远端目录 URL 缓存，避免重复发送 MKCOL */
+  private readonly ensuredDirs = new Set<string>();
+  /** 进行中的 MKCOL Promise 去重表，合并同一目录的并发创建请求 */
+  private readonly inFlightMkcol = new Map<string, Promise<void>>();
 
   constructor(
     config: WebDavConfig,
     password: string,
-    transport: WebDavTransportFn = defaultWebDavProxyTransport
+    transport: WebDavTransportFn = defaultWebDavProxyTransport,
+    options?: WebDavStorageProviderOptions
   ) {
     this.config = config;
     this.password = password;
     this.transport = transport;
+    this.listConcurrency = Math.max(
+      1,
+      Math.floor(options?.listConcurrency ?? DEFAULT_WEBDAV_LIST_CONCURRENCY)
+    );
   }
 
   private getAuthHeaders(extra?: Record<string, string>): Record<string, string> {
@@ -280,15 +297,39 @@ export class WebDavStorageProvider implements RemoteStorageProvider {
     for (const seg of [...rootSegs, ...relSegs]) {
       accumulated.push(seg);
       const dirUrl = `${base}${encodePathSegments(accumulated)}/`;
-      const res = await this.transport({
-        url: dirUrl,
-        method: 'MKCOL',
-        headers: this.getAuthHeaders(),
-      });
-      // 201 Created, 405 Method Not Allowed (already exists), 301/409 (exists)
-      if (res.status === 401 || res.status === 403) {
-        throw new RemoteSyncAuthError('WebDAV 鉴权失败或无创建目录权限');
+      if (this.ensuredDirs.has(dirUrl)) {
+        continue;
       }
+
+      let pending = this.inFlightMkcol.get(dirUrl);
+      if (!pending) {
+        pending = (async () => {
+          const res = await this.transport({
+            url: dirUrl,
+            method: 'MKCOL',
+            headers: this.getAuthHeaders(),
+          });
+          // 201 Created、405 Method Not Allowed（目录已存在）、301/409（目录已存在）均视为目录已就绪
+          if (res.status === 401 || res.status === 403) {
+            throw new RemoteSyncAuthError('WebDAV 鉴权失败或无创建目录权限');
+          }
+          if (
+            res.status === 200 ||
+            res.status === 201 ||
+            res.status === 204 ||
+            res.status === 301 ||
+            res.status === 405 ||
+            res.status === 409
+          ) {
+            this.ensuredDirs.add(dirUrl);
+          }
+        })().finally(() => {
+          this.inFlightMkcol.delete(dirUrl);
+        });
+        this.inFlightMkcol.set(dirUrl, pending);
+      }
+
+      await pending;
     }
   }
 
@@ -373,65 +414,109 @@ export class WebDavStorageProvider implements RemoteStorageProvider {
     const files: RemoteFileEntry[] = [];
     const queue: string[] = [''];
     const visited = new Set<string>(['']);
+    const waiters: Array<() => void> = [];
+    let activeWorkers = 0;
+    let rootNotFound = false;
+    let hasFatalError = false;
+    let fatalError: unknown = null;
 
-    while (queue.length > 0) {
-      const currentRelDir = queue.shift()!;
-      const dirUrl = this.buildUrl(currentRelDir, true);
-      const currentDecodedDir = decodeHrefPathname(dirUrl);
-
-      const res = await this.transport({
-        url: dirUrl,
-        method: 'PROPFIND',
-        headers: this.getAuthHeaders({
-          Depth: '1',
-          'Content-Type': 'application/xml; charset=utf-8',
-        }),
-        body: PROPFIND_BODY,
-      });
-
-      if (res.status === 404 && currentRelDir === '') {
-        // Remote root directory hasn't been created yet -> empty remote workspace
-        return [];
+    const wakeAllWaiters = () => {
+      while (waiters.length > 0) {
+        waiters.shift()!();
       }
-      if (res.status === 401 || res.status === 403) {
-        throw new RemoteSyncAuthError('WebDAV 鉴权失败，请检查用户名与应用密码');
-      }
-      if (res.status !== 207 && !(res.status >= 200 && res.status < 300)) {
-        throw new Error(`列举 WebDAV 目录失败 (HTTP ${res.status})`);
-      }
+    };
 
-      const entries = parseWebDavMultistatusXml(res.body);
-      for (const entry of entries) {
-        const entryPath = entry.hrefPath;
-        if (entryPath === currentDecodedDir) continue;
-
-        let relPath = '';
-        if (rootDecoded === '/') {
-          relPath = entryPath.replace(/^\/+/, '');
-        } else if (entryPath.startsWith(`${rootDecoded}/`)) {
-          relPath = entryPath.slice(rootDecoded.length + 1);
-        } else {
+    const runWorker = async () => {
+      while (!hasFatalError && !rootNotFound) {
+        if (queue.length === 0) {
+          if (activeWorkers === 0) {
+            return;
+          }
+          await new Promise<void>((resolve) => {
+            waiters.push(resolve);
+          });
           continue;
         }
-        relPath = relPath.replace(/^\/+|\/+$/g, '');
-        if (!relPath) continue;
 
-        if (entry.isCollection) {
-          if (!visited.has(relPath)) {
-            visited.add(relPath);
-            queue.push(relPath);
-          }
-        } else {
-          files.push({
-            relPath,
-            version: entry.etag || `${entry.mtimeMs}:${entry.size}`,
-            size: entry.size,
-            mtimeMs: entry.mtimeMs,
+        const currentRelDir = queue.shift()!;
+        activeWorkers++;
+        try {
+          const dirUrl = this.buildUrl(currentRelDir, true);
+          const currentDecodedDir = decodeHrefPathname(dirUrl);
+
+          const res = await this.transport({
+            url: dirUrl,
+            method: 'PROPFIND',
+            headers: this.getAuthHeaders({
+              Depth: '1',
+              'Content-Type': 'application/xml; charset=utf-8',
+            }),
+            body: PROPFIND_BODY,
           });
+
+          if (res.status === 404 && currentRelDir === '') {
+            // 远端根目录尚未创建时返回空文件列表
+            rootNotFound = true;
+            return;
+          }
+          if (res.status === 401 || res.status === 403) {
+            throw new RemoteSyncAuthError('WebDAV 鉴权失败，请检查用户名与应用密码');
+          }
+          if (res.status !== 207 && !(res.status >= 200 && res.status < 300)) {
+            throw new Error(`列举 WebDAV 目录失败 (HTTP ${res.status})`);
+          }
+
+          const entries = parseWebDavMultistatusXml(res.body);
+          for (const entry of entries) {
+            const entryPath = entry.hrefPath;
+            if (entryPath === currentDecodedDir) continue;
+
+            let relPath = '';
+            if (rootDecoded === '/') {
+              relPath = entryPath.replace(/^\/+/, '');
+            } else if (entryPath.startsWith(`${rootDecoded}/`)) {
+              relPath = entryPath.slice(rootDecoded.length + 1);
+            } else {
+              continue;
+            }
+            relPath = relPath.replace(/^\/+|\/+$/g, '');
+            if (!relPath) continue;
+
+            if (entry.isCollection) {
+              if (!visited.has(relPath)) {
+                visited.add(relPath);
+                queue.push(relPath);
+              }
+            } else {
+              files.push({
+                relPath,
+                version: entry.etag || `${entry.mtimeMs}:${entry.size}`,
+                size: entry.size,
+                mtimeMs: entry.mtimeMs,
+              });
+            }
+          }
+        } catch (err) {
+          if (!hasFatalError) {
+            hasFatalError = true;
+            fatalError = err;
+          }
+          return;
+        } finally {
+          activeWorkers--;
+          wakeAllWaiters();
         }
       }
-    }
+    };
 
+    await Promise.all(Array.from({ length: this.listConcurrency }, () => runWorker()));
+
+    if (hasFatalError) {
+      throw fatalError;
+    }
+    if (rootNotFound) {
+      return [];
+    }
     return files;
   }
 

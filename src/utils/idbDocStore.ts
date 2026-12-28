@@ -20,6 +20,10 @@ export interface SyncBaselineRecord {
   localContentHash: string;
   lastSyncedAt: number;
   remoteMtimeMs?: number;
+  /** 上次同步确认的本地文件修改时间戳（毫秒），用于零变更元数据快路径 */
+  localMtimeMs?: number;
+  /** 上次同步确认的本地文件大小，用于零变更元数据快路径 */
+  localSize?: number;
 }
 
 export interface PendingSyncOpRecord {
