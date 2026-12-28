@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react';
 import { safeGetItem } from '../../utils/safeStorage';
-import type { ColorPresetId, FontStyleId, ThemeMode } from '../../types/editor';
+import type { ColorPresetId, FontStyleId, SemanticPalette, ThemeMode } from '../../types/editor';
 import { getActivePalette } from '../../theme';
 import { runThemeTransition, type ThemeTransitionOrigin } from '../../utils/themeTransition';
 
@@ -13,6 +13,21 @@ export function applyDocumentThemeClass(isDark: boolean): void {
   if (typeof document === 'undefined') return;
   document.documentElement.classList.toggle('light-mode', !isDark);
   document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
+}
+
+/**
+ * 将当前激活的语义调色盘（4 套调色盘 × 深浅双模式）同步至 `:root` CSS 变量，
+ * 供 `.md-hr-line-bar`、聚焦行号、无序列表圆点、任务复选框等纯 CSS 规则实时响应。
+ */
+export function applyDocumentPaletteCssVars(palette: SemanticPalette): void {
+  if (typeof document === 'undefined') return;
+  const rootStyle = document.documentElement.style;
+  rootStyle.setProperty('--md-heading', palette.heading);
+  rootStyle.setProperty('--md-list-marker', palette.listMarker);
+  rootStyle.setProperty('--md-quote', palette.quote);
+  rootStyle.setProperty('--md-dialogue', palette.dialogue);
+  rootStyle.setProperty('--md-code', palette.code);
+  rootStyle.setProperty('--md-url', palette.url);
 }
 
 export function useThemeAndPaletteState({
@@ -126,6 +141,10 @@ export function useThemeAndPaletteState({
     () => getActivePalette(darkMode, colorPreset),
     [darkMode, colorPreset]
   );
+
+  useLayoutEffect(() => {
+    applyDocumentPaletteCssVars(activePalette);
+  }, [activePalette]);
 
   // On-demand Noto Serif SC stylesheet injection (PR #20)
   useEffect(() => {

@@ -397,7 +397,7 @@ test('renderRichLiveMarkdown renders memoized block/line elements accurately and
   assert.ok(plainText.includes('Col1'));
   assert.ok(plainText.includes('Completed task'));
   assert.ok(plainText.includes('Plain list item'));
-  assert.ok(html.includes('bg-gradient-to-r'));
+  assert.ok(html.includes('linear-gradient(90deg,'));
 
   // Split sidebar virtualization constants & useDeferredValue guard
   assert.equal(SPLIT_SIDEBAR_VIRTUAL_THRESHOLD, 100);

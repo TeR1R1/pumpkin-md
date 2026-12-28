@@ -209,6 +209,25 @@
   --word-highlight-underline: #A8C7FA;
   --cadence-long-underline: rgba(242, 139, 130, 0.56);
 
+  /* Markdown 语义排版与块级表面令牌（默认对应 aistudio，运行时随 4 套调色盘动态同步） */
+  --md-heading: #A8C7FA;
+  --md-list-marker: #FDD663;
+  --md-quote: #78D9EC;
+  --md-dialogue: #81C995;
+  --md-code: #FFB4AB;
+  --md-url: #78D9EC;
+  --md-code-block-bg: color-mix(in srgb, var(--surface-base) 76%, #24262B);
+  --md-code-block-terminal-bg: color-mix(in srgb, var(--surface-base) 84%, #090A0C);
+  --md-code-block-minimal-bg: rgba(255, 255, 255, 0.02);
+  --md-code-block-border: rgba(255, 255, 255, 0.075);
+  --md-code-line-focus-bg: color-mix(in srgb, var(--md-heading, var(--accent-primary)) 8%, transparent);
+  --md-table-bg: rgba(255, 255, 255, 0.018);
+  --md-table-header-bg: rgba(255, 255, 255, 0.036);
+  --md-table-stripe-bg: rgba(255, 255, 255, 0.022);
+  --md-table-border: rgba(255, 255, 255, 0.08);
+  --md-table-row-border: rgba(255, 255, 255, 0.055);
+  --md-task-check-on-done: #131314;
+
   /* Desktop UI Three-Tier Typography Scale (strict 11px floor) */
   --text-ui-micro: 11px;
   --text-ui-secondary: 12px;
@@ -270,6 +289,25 @@
   --word-highlight-bg: rgba(11, 87, 208, 0.14);
   --word-highlight-underline: #0B57D0;
   --cadence-long-underline: rgba(197, 34, 31, 0.44);
+
+  /* Markdown 语义排版与块级表面令牌（浅色对称默认，运行时随 4 套调色盘动态同步） */
+  --md-heading: #0B57D0;
+  --md-list-marker: #B45309;
+  --md-quote: #0F766E;
+  --md-dialogue: #15803D;
+  --md-code: #BE123C;
+  --md-url: #0369A1;
+  --md-code-block-bg: color-mix(in srgb, var(--surface-base) 74%, #E8EEF5);
+  --md-code-block-terminal-bg: color-mix(in srgb, var(--surface-base) 68%, #DFE6F0);
+  --md-code-block-minimal-bg: rgba(15, 23, 42, 0.022);
+  --md-code-block-border: rgba(15, 23, 42, 0.08);
+  --md-code-line-focus-bg: color-mix(in srgb, var(--md-heading, var(--accent-primary)) 7%, transparent);
+  --md-table-bg: rgba(15, 23, 42, 0.015);
+  --md-table-header-bg: rgba(15, 23, 42, 0.034);
+  --md-table-stripe-bg: rgba(15, 23, 42, 0.02);
+  --md-table-border: rgba(15, 23, 42, 0.085);
+  --md-table-row-border: rgba(15, 23, 42, 0.055);
+  --md-task-check-on-done: #FFFFFF;
 }
 
 /* 同源画布轻雾化融合与极轻盈环境光晕：让浮层如画布表面自然浮起的文字层 */
@@ -439,7 +477,7 @@
 .md-task-svg-expanded {
   width: 1.05em;
   height: 1.05em;
-  margin-right: 0.42em;
+  margin-right: 0.48em;
   opacity: 1;
   transform: scale(1);
 }
@@ -545,7 +583,7 @@
 }
 .md-task-box-left,
 .md-task-box-right {
-  stroke: var(--task-accent, #FDD663);
+  stroke: var(--task-accent, var(--md-list-marker));
   transition:
     transform var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1)),
     stroke var(--md-morph-ms, 160ms) ease;
@@ -562,7 +600,7 @@
 }
 
 .md-task-box-fill {
-  fill: var(--task-accent, #81C995);
+  fill: var(--task-accent, var(--md-dialogue));
   opacity: 0;
   transform: scale(0.6);
   transform-origin: center;
@@ -576,7 +614,7 @@
 }
 
 .md-task-check {
-  stroke: var(--task-accent, #81C995);
+  stroke: var(--task-accent, var(--md-dialogue));
   stroke-dasharray: 16;
   stroke-dashoffset: 16;
   transition: stroke-dashoffset var(--md-morph-ms, 170ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1));
@@ -585,32 +623,46 @@
   stroke-dashoffset: 0;
 }
 
-/* Bullet hyphen (- / *) morphs into a centered circular dot on inactive lines with bidirectional transition */
+/* Bullet hyphen (- / *) morphs into a crisp geometric dot on inactive lines with generous text breathing room and zero glyph width shift */
 .md-bullet-token {
   position: relative;
   display: inline;
   transition: color var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1));
 }
 .md-bullet-token::after {
-  content: '•';
+  content: '';
   position: absolute;
-  left: 0;
+  left: -0.22em;
   top: 50%;
+  width: 0.34em;
+  height: 0.34em;
+  border-radius: 9999px;
+  background-color: var(--bullet-color, var(--md-list-marker));
+  box-sizing: border-box;
   opacity: 0;
-  transform: translateY(-50%) scale(0.45);
-  color: var(--bullet-color, #FDD663);
-  line-height: 1;
+  transform: translateY(-50%) scale(0.35);
   pointer-events: none;
   transition:
     opacity var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1)),
-    transform var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1));
+    transform var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    background-color var(--md-morph-ms, 160ms) ease,
+    border-color var(--md-morph-ms, 160ms) ease;
+}
+.md-bullet-token[data-bullet-level="1"]::after {
+  background-color: transparent;
+  border: 1.5px solid var(--bullet-color, var(--md-list-marker));
+}
+.md-bullet-token[data-bullet-level="2"]::after {
+  width: 0.3em;
+  height: 0.3em;
+  border-radius: 2px;
 }
 .md-bullet-inactive {
   color: transparent !important;
 }
 .md-bullet-inactive::after {
   opacity: 1;
-  transform: translateY(-50%) scale(1.18);
+  transform: translateY(-50%) scale(1);
 }
 
 /* Blockquote '>' morphs into a sleek, unbroken full-height vertical accent bar across consecutive quote lines */
@@ -655,12 +707,7 @@
 }
 
 .has-line-numbers > div[data-line-focused="true"] > [data-line-motion="true"]::before {
-  color: #A8C7FA !important;
-  font-weight: 500;
-}
-
-.light-mode .has-line-numbers > div[data-line-focused="true"] > [data-line-motion="true"]::before {
-  color: #0B57D0 !important;
+  color: var(--md-heading, var(--accent-primary)) !important;
   font-weight: 500;
 }
 
@@ -818,10 +865,20 @@
   transition:
     opacity var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1)),
     transform var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1));
-  background: linear-gradient(90deg, rgba(168, 199, 250, 0.34), rgba(255, 255, 255, 0.08) 70%, transparent);
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--md-heading, var(--accent-primary)) 34%, transparent),
+    var(--border-subtle) 70%,
+    transparent
+  );
 }
 .light-mode .md-hr-line-bar {
-  background: linear-gradient(90deg, rgba(11, 87, 208, 0.28), rgba(0, 0, 0, 0.08) 70%, transparent);
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--md-heading, var(--accent-primary)) 28%, transparent),
+    var(--border-subtle) 70%,
+    transparent
+  );
 }
 
 /* Minimalist Canvas-Integrated Heading Fold Controls */
