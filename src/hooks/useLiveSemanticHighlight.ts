@@ -8,9 +8,11 @@ import {
 } from '../utils/textHelpers';
 import { renderSemanticHighlightedDocument } from '../utils/markdownRenderer';
 import { computeLongSentenceRangesByLine } from '../utils/proseCadenceHelpers';
+import type { InlineSettingSnapshot } from '../utils/inlineSettingLinks';
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
 
 export interface LiveSemanticHighlightDeps {
+  inlineSettingSnapshot?: InlineSettingSnapshot;
   editorState: Pick<
     EditorStateAndPrefs,
     | 'editorFocused'
@@ -63,7 +65,10 @@ export interface LiveSemanticHighlightDeps {
  * 负责选区语法展开边界计算、同词高亮派生、窗口化语义高亮节点渲染、
  * 活动 Markdown 表格检测以及轻量展示派生样式（字体类名、禅模式边距与大纲展开态）。
  */
-export function useLiveSemanticHighlight({ editorState }: LiveSemanticHighlightDeps) {
+export function useLiveSemanticHighlight({
+  editorState,
+  inlineSettingSnapshot,
+}: LiveSemanticHighlightDeps) {
   const {
     editorFocused,
     liveMarkdown,
@@ -238,7 +243,8 @@ export function useLiveSemanticHighlight({ editorState }: LiveSemanticHighlightD
       focusCursorCol0,
       headingCollapseHintMode,
       copiedCodeBlockStartLine,
-      longSentenceRangesByLine
+      longSentenceRangesByLine,
+      inlineSettingSnapshot
     );
   }, [
     currentDoc?.content,
@@ -265,6 +271,7 @@ export function useLiveSemanticHighlight({ editorState }: LiveSemanticHighlightD
     headingCollapseHintMode,
     copiedCodeBlockStartLine,
     longSentenceRangesByLine,
+    inlineSettingSnapshot,
     viewportLineRange.start,
     viewportLineRange.end,
     docLayoutHeights,

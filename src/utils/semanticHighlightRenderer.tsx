@@ -68,6 +68,12 @@ import {
   applyLongSentenceUnderlineToNode,
   applySentenceFocusToNode,
 } from './sentenceDimmer';
+import {
+  isInlineProtocolUrl,
+  parseInlineProtocolUrl,
+  resolveInlineCommandVisualState,
+  type InlineSettingSnapshot,
+} from './inlineSettingLinks';
 
 const CODE_TOKEN_REGEX_G =
   /([├└│─┌┐┘┤┬┴┼▶▼→←]+|──+>|->|=>)|([\w\u4e00-\u9fa5'.-]+\/)|(\b[\w-]+\.(?:tsx|ts|jsx|js|css|json|md|txt|html)\b)|("[^"\n]*"|'[^'\n]*'|`[^`\n]*`|“[^”\n]*”|「[^」\n]*」|『[^』\n]*』)|(【[^】\n]*】|\[[^\]\n]*\])|(（[^）\n]*）|\([^)\n]*\))|(\b(?:export|import|from|function|return|const|let|var|interface|type|async|await|if|else|true|false|null|undefined)\b)|(\b\d+(?:\.\d+)?%?\b)/g;
@@ -575,7 +581,8 @@ export function renderInlineTokens(
   highlightWord?: string,
   skipLabelPrefix = false,
   pushAnchorOffset = -1,
-  darkMode = true
+  darkMode = true,
+  inlineSettingSnapshot?: InlineSettingSnapshot
 ): React.ReactNode {
   if (!text) return null;
 
@@ -889,7 +896,8 @@ export function renderInlineTokens(
       case 'link': {
         // Markdown 链接 [label](url) 按区间透传推挤锚点，并递归传递至 label 内部行内语法
         const linkLabel = token.linkLabel || '';
-        const linkClose = `](${token.linkUrl || ''})`;
+        const linkUrl = token.linkUrl || '';
+        const linkClose = `](${linkUrl})`;
         const labelEnd = 1 + linkLabel.length;
         const openAnchor = tokenAnchor >= 0 && tokenAnchor < 1 ? tokenAnchor : -1;
         const labelAnchor =
@@ -900,6 +908,63 @@ export function renderInlineTokens(
           labelAnchor === -1 && tokenAnchor >= labelEnd && tokenAnchor <= full.length
             ? tokenAnchor - labelEnd
             : -1;
+
+        // 受控 setting:/action: 协议分支：严格白名单校验，激活行 1:1 零偏移，非激活行通过纯 CSS 伪元素展现实时状态
+        if (isInlineProtocolUrl(linkUrl)) {
+          const parsedCmd = parseInlineProtocolUrl(linkUrl);
+          if (!parsedCmd) {
+            // 未通过白名单校验：惰性纯文本降级，不赋予点击态与副作用
+            parts.push(
+              <span key={k} data-inline-cmd-invalid="true" style={pStyles.aside}>
+                {highlightWordInPlainSegment(full, highlightWord, `${k}-inv`, tokenAnchor)}
+              </span>
+            );
+            break;
+          }
+          const visual = resolveInlineCommandVisualState(parsedCmd, inlineSettingSnapshot);
+          const isCollapsedVisual = liveMarkdown && !isLineActive;
+          const cmdClass = isCollapsedVisual
+            ? 'md-inline-cmd md-inline-cmd-inactive pointer-events-auto cursor-pointer'
+            : 'md-inline-cmd pointer-events-auto cursor-pointer';
+          parts.push(
+            <span
+              key={k}
+              data-inline-cmd-url={parsedCmd.rawUrl}
+              data-inline-cmd-kind={visual.kind}
+              data-inline-cmd-active={visual.active ? 'true' : 'false'}
+              data-inline-cmd-state={visual.stateText}
+              title={
+                isLineActive
+                  ? `${visual.tooltip}（编辑行按 Ctrl/Cmd+点击 或 Enter 触发）`
+                  : visual.tooltip
+              }
+              className={cmdClass}
+            >
+              <span className={delimClass} style={pStyles.bracket}>
+                {highlightWordInPlainSegment('[', undefined, `${k}-lo`, openAnchor)}
+              </span>
+              <span className="md-inline-cmd-label">
+                {renderInlineTokens(
+                  linkLabel,
+                  palette,
+                  `${k}-lnk`,
+                  isLineActive,
+                  liveMarkdown,
+                  highlightWord,
+                  true,
+                  labelAnchor,
+                  darkMode,
+                  inlineSettingSnapshot
+                )}
+              </span>
+              <span className={delimClass} style={pStyles.aside}>
+                {highlightWordInPlainSegment(linkClose, highlightWord, `${k}-lc`, closeAnchor)}
+              </span>
+            </span>
+          );
+          break;
+        }
+
         parts.push(
           <span key={k}>
             <span className={delimClass} style={pStyles.bracket}>
@@ -915,7 +980,8 @@ export function renderInlineTokens(
                 highlightWord,
                 true,
                 labelAnchor,
-                darkMode
+                darkMode,
+                inlineSettingSnapshot
               )}
             </span>
             <span className={delimClass} style={pStyles.aside}>
@@ -1252,6 +1318,7 @@ interface EditorLineVisualLayerProps {
   sentenceFocusEnd: number;
   longSentenceRanges?: readonly TextRange[] | null;
   lineWrapStyle?: React.CSSProperties;
+  inlineSettingSnapshot?: InlineSettingSnapshot;
 }
 
 function areLongSentenceRangesEqual(
@@ -1291,6 +1358,7 @@ const MemoizedEditorLineVisual = React.memo(
     sentenceFocusEnd,
     longSentenceRanges,
     lineWrapStyle,
+    inlineSettingSnapshot,
   }: EditorLineVisualLayerProps) {
     const effectiveAnchorCol = pushAnchorCol === 0 ? -1 : pushAnchorCol;
     const hasSentenceFocus =
@@ -1306,11 +1374,46 @@ const MemoizedEditorLineVisual = React.memo(
       !frontmatterRole &&
       !tableMeta &&
       Boolean(longSentenceRanges && longSentenceRanges.length > 0);
+    const hasInlineProtocol =
+      !codeLineRole &&
+      !frontmatterRole &&
+      (line.includes('setting:') || line.includes('action:'));
+
+    const lineCallbacks: EditorLineRenderCallbacks =
+      hasInlineProtocol && inlineSettingSnapshot
+        ? {
+            ...EDITOR_LINE_CALLBACKS,
+            renderInline: (
+              text,
+              pal,
+              keyPrefix,
+              active,
+              liveMd,
+              hlWord,
+              skipLabel,
+              pushAnchor,
+              isDark
+            ) =>
+              renderInlineTokens(
+                text,
+                pal,
+                keyPrefix,
+                active,
+                liveMd,
+                hlWord,
+                skipLabel,
+                pushAnchor,
+                isDark,
+                inlineSettingSnapshot
+              ),
+          }
+        : EDITOR_LINE_CALLBACKS;
 
     const canUseVisualCache =
       pushAnchorCol === -1 &&
       !hasSentenceFocus &&
       !hasLongSentenceWave &&
+      !hasInlineProtocol &&
       line.length <= LINE_VISUAL_CACHE_MAX_LEN;
 
     let visualNode: React.ReactNode;
@@ -1375,7 +1478,7 @@ const MemoizedEditorLineVisual = React.memo(
         darkMode,
         tableMeta,
         effectiveAnchorCol,
-        callbacks: EDITOR_LINE_CALLBACKS,
+        callbacks: lineCallbacks,
       });
 
       if (pushAnchorCol === 0 && line.length > 0) {
@@ -1446,7 +1549,8 @@ const MemoizedEditorLineVisual = React.memo(
     prev.sentenceFocusEnd === next.sentenceFocusEnd &&
     areLongSentenceRangesEqual(prev.longSentenceRanges, next.longSentenceRanges) &&
     prev.lineWrapStyle?.paddingLeft === next.lineWrapStyle?.paddingLeft &&
-    prev.lineWrapStyle?.textIndent === next.lineWrapStyle?.textIndent
+    prev.lineWrapStyle?.textIndent === next.lineWrapStyle?.textIndent &&
+    prev.inlineSettingSnapshot === next.inlineSettingSnapshot
 );
 
 export interface EditorLineProps {
@@ -1482,6 +1586,7 @@ export interface EditorLineProps {
   sentenceFocusStart?: number;
   sentenceFocusEnd?: number;
   longSentenceRanges?: readonly TextRange[] | null;
+  inlineSettingSnapshot?: InlineSettingSnapshot;
 }
 
 export const MemoizedEditorLine = React.memo(
@@ -1518,6 +1623,7 @@ export const MemoizedEditorLine = React.memo(
     sentenceFocusStart = -1,
     sentenceFocusEnd = -1,
     longSentenceRanges = null,
+    inlineSettingSnapshot,
   }: EditorLineProps) {
     const dimClass = dimmed ? 'md-focus-line md-focus-dimmed' : 'md-focus-line';
 
@@ -1695,6 +1801,7 @@ export const MemoizedEditorLine = React.memo(
             sentenceFocusEnd={sentenceFocusEnd}
             longSentenceRanges={longSentenceRanges}
             lineWrapStyle={lineWrapStyle}
+            inlineSettingSnapshot={inlineSettingSnapshot}
           />
         </div>
       </div>
@@ -1734,7 +1841,8 @@ export const MemoizedEditorLine = React.memo(
     (prev.pushAnchorCol ?? -1) === (next.pushAnchorCol ?? -1) &&
     (prev.sentenceFocusStart ?? -1) === (next.sentenceFocusStart ?? -1) &&
     (prev.sentenceFocusEnd ?? -1) === (next.sentenceFocusEnd ?? -1) &&
-    areLongSentenceRangesEqual(prev.longSentenceRanges, next.longSentenceRanges)
+    areLongSentenceRangesEqual(prev.longSentenceRanges, next.longSentenceRanges) &&
+    prev.inlineSettingSnapshot === next.inlineSettingSnapshot
 );
 
 export interface DocumentBlockMeta {
@@ -2630,7 +2738,8 @@ export function renderSemanticHighlightedDocument(
   focusCursorCol0 = -1,
   headingCollapseHintMode: HeadingCollapseHintMode = 'always',
   copiedCodeBlockStartLine: number | null = null,
-  longSentenceRangesByLine: ReadonlyMap<number, readonly TextRange[]> | null = null
+  longSentenceRangesByLine: ReadonlyMap<number, readonly TextRange[]> | null = null,
+  inlineSettingSnapshot?: InlineSettingSnapshot
 ) {
   const lines = precomputedLines || content.split('\n');
   const totalLines = lines.length;
@@ -2813,6 +2922,13 @@ export function renderSemanticHighlightedDocument(
         sentenceFocusEnd={sentenceFocusEnd}
         longSentenceRanges={
           longSentenceRangesByLine ? longSentenceRangesByLine.get(lineIdx) ?? null : null
+        }
+        inlineSettingSnapshot={
+          !codeLineRole &&
+          !frontmatterRole &&
+          (line.includes('setting:') || line.includes('action:'))
+            ? inlineSettingSnapshot
+            : undefined
         }
       />
     );

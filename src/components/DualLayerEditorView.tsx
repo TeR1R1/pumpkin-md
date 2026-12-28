@@ -711,6 +711,8 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     activeCompletionListboxId,
     activeCompletionDescendantId,
     openCursorPreviewCardRef,
+    inlineSettingSnapshot,
+    handleExecuteInlineCommand,
   } = slice;
 
   const { reducedMotion } = useMotionConfig();
@@ -2230,6 +2232,8 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
                           headingCollapseHintMode={headingCollapseHintMode}
                           frontmatterDisplayMode={frontmatterDisplayMode}
                           embedContext={wikilinkEmbedContext}
+                          inlineSettingSnapshot={inlineSettingSnapshot}
+                          onExecuteInlineCommand={handleExecuteInlineCommand}
                           onToggleHeadingCollapse={toggleHeadingCollapse}
                           onTagClick={setActiveTagFilter}
                           onImageClick={setLightboxImage}

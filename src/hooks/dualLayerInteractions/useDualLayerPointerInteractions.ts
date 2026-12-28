@@ -27,6 +27,7 @@ export type DualLayerPointerInteractionsDeps = Pick<
   > &
   Pick<EditorCommandsState, 'applyEditorEdit'> & {
     handleOpenWikilink: (rawTarget: string) => void;
+    handleExecuteInlineCommand?: (rawUrl: string) => void;
   };
 
 /** 管理双层编辑器的指针点击、标题折叠触发、双链转发、RAF 节流拖拽选区、悬停检测与右键菜单 */
@@ -41,7 +42,7 @@ export function useDualLayerPointerInteractions({
   mouseDragStateRef, docLineIndexRef, docBlockMetaRef, markCodeBlockCopied,
   showToast, getSelectionBoundingBox, updateCursorAndSelectionMetrics,
   findHoverTargetsAtClientPoint, getRawOffsetFromVisualPoint,
-  applyEditorEdit, handleOpenWikilink,
+  applyEditorEdit, handleOpenWikilink, handleExecuteInlineCommand,
 }: DualLayerPointerInteractionsDeps) {
   const hoverMoveRafRef = useRef<number | null>(null);
   const lastHoverPointRef = useRef<{ clientX: number; clientY: number } | null>(null);
@@ -121,36 +122,25 @@ export function useDualLayerPointerInteractions({
         }
       }
 
-      // 0a. 检测 [[双链]] 交互令牌点击（编辑行需 Ctrl/Cmd+点击，非编辑行直接点击）
-      const wikilinkTrigger = targetEl?.closest?.('[data-wikilink-target]') as HTMLElement | null;
-      if (wikilinkTrigger && currentDoc) {
-        const wikilinkTarget = wikilinkTrigger.getAttribute('data-wikilink-target');
-        const lineContainer = wikilinkTrigger.closest?.('[data-line-idx]') as HTMLElement | null;
-        const clickedLineIdx = lineContainer ? Number(lineContainer.getAttribute('data-line-idx')) : -1;
-        const isLineCurrentlyEditing = editorFocused && clickedLineIdx === cursorLine - 1;
-        if (wikilinkTarget && (!isLineCurrentlyEditing || e.ctrlKey || e.metaKey)) {
-          e.preventDefault();
-          e.stopPropagation();
-          isMouseSelectingRef.current = false;
-          handleOpenWikilink(wikilinkTarget);
-          return;
-        }
-      }
-
-      // 0b. 检测 #标签 交互令牌点击（非编辑行直接点击或 Ctrl/Cmd+点击打开标签聚合）
-      const tagTrigger = targetEl?.closest?.('[data-rich-tag]') as HTMLElement | null;
-      if (tagTrigger && currentDoc) {
-        const tagValue = tagTrigger.getAttribute('data-rich-tag');
-        const lineContainer = tagTrigger.closest?.('[data-line-idx]') as HTMLElement | null;
-        const clickedLineIdx = lineContainer ? Number(lineContainer.getAttribute('data-line-idx')) : -1;
-        const isLineCurrentlyEditing = editorFocused && clickedLineIdx === cursorLine - 1;
-        if (tagValue && (!isLineCurrentlyEditing || e.ctrlKey || e.metaKey)) {
-          e.preventDefault();
-          e.stopPropagation();
-          isMouseSelectingRef.current = false;
-          setActiveTagFilter(tagValue);
-          return;
-        }
+      // 0a-0c. 检测 [[双链]] / #标签 / setting:&action: 交互令牌点击（非编辑行直接点击，编辑行 Ctrl/Cmd+点击）
+      const canTriggerTokenOnEl = (el: HTMLElement) => {
+        const lineEl = el.closest?.('[data-line-idx]') as HTMLElement | null;
+        const clickedLineIdx = lineEl ? Number(lineEl.getAttribute('data-line-idx')) : -1;
+        return !(editorFocused && clickedLineIdx === cursorLine - 1) || e.ctrlKey || e.metaKey;
+      };
+      const triggerToken = (el: HTMLElement | null, attr: string, run: (val: string) => void) => {
+        const val = el?.getAttribute(attr);
+        if (!el || !val || !canTriggerTokenOnEl(el)) return false;
+        e.preventDefault();
+        e.stopPropagation();
+        isMouseSelectingRef.current = false;
+        run(val);
+        return true;
+      };
+      if (currentDoc) {
+        if (triggerToken(targetEl?.closest?.('[data-wikilink-target]') as HTMLElement | null, 'data-wikilink-target', handleOpenWikilink)) return;
+        if (triggerToken(targetEl?.closest?.('[data-rich-tag]') as HTMLElement | null, 'data-rich-tag', setActiveTagFilter)) return;
+        if (handleExecuteInlineCommand && triggerToken(targetEl?.closest?.('[data-inline-cmd-url]') as HTMLElement | null, 'data-inline-cmd-url', handleExecuteInlineCommand)) return;
       }
 
       // 1. 单次二分命中检测 SVG 任务复选框与代码块右上角「复制」徽章
@@ -293,6 +283,7 @@ export function useDualLayerPointerInteractions({
       setCollapsedHeadingsByDoc,
       setActiveTagFilter,
       handleOpenWikilink,
+      handleExecuteInlineCommand,
     ]
   );
 

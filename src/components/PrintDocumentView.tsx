@@ -217,6 +217,7 @@ export const PrintDocumentView = React.memo(function PrintDocumentView({
           docPath: job.docPath,
           codeBlockLineHeight,
           codeBlockIndent,
+          staticInlineCommands: true,
         }
       ),
     [

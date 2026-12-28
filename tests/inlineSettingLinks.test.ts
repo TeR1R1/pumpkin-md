@@ -1,0 +1,432 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  extractInlineProtocolUrls,
+  findInlineCommandTokenAtColumn,
+  isInlineProtocolUrl,
+  parseInlineProtocolUrl,
+  resolveInlineCommandVisualState,
+  type InlineSettingSnapshot,
+} from '../src/utils/inlineSettingLinks';
+import {
+  executeInlineProtocolCommand,
+  type InlineCommandHandlers,
+} from '../src/utils/inlineSettingExecutor';
+import { tokenizeInlineMarkdown } from '../src/utils/markdownGrammar';
+import { buildStandaloneHtml } from '../src/workspace/htmlExport';
+import { handleInlineCommandKey } from '../src/hooks/editorKeyHandlers';
+import type { EditorKeyHandlerContext } from '../src/hooks/editorKeyHandlers/types';
+import { DEFAULT_WELCOME_CONTENT } from '../server/config';
+
+function createSnapshot(
+  overrides: Partial<InlineSettingSnapshot> = {}
+): InlineSettingSnapshot {
+  return {
+    darkMode: true,
+    themeMode: 'dark',
+    colorPreset: 'aistudio',
+    fontStyle: 'serif',
+    focusMode: false,
+    expFocusDimming: false,
+    expSentenceFocus: false,
+    expTypewriterScroll: false,
+    zenWidth: true,
+    showLineNumbers: false,
+    showOutlineRail: true,
+    liveMarkdown: true,
+    readableMdMode: false,
+    wordWrap: true,
+    tableVisualStyle: 'minimal',
+    codeBlockStyle: 'card',
+    quoteBlockStyle: 'accent-bar',
+    animPreset: 'spring',
+    reducedMotion: false,
+    expSplitView: false,
+    expKeySound: false,
+    expSoundscapeResonator: false,
+    expProseCadenceSpectrometer: false,
+    expWritingHeatmapMatrix: false,
+    expWordGoalVial: false,
+    expFocusPrism: false,
+    expWikilinkAstrolabe: false,
+    expWikilinkPreview: true,
+    expLongSentenceHint: false,
+    expPushAnim: true,
+    expSmoothCaret: true,
+    ...overrides,
+  };
+}
+
+function createRecordedHandlers() {
+  const calls: Array<{ name: string; args: unknown[] }> = [];
+  const rec = (name: string) => (...args: unknown[]) => {
+    calls.push({ name, args });
+  };
+  const handlers: InlineCommandHandlers = {
+    handleThemeModeChange: rec('handleThemeModeChange'),
+    setColorPreset: rec('setColorPreset'),
+    setFontStyle: rec('setFontStyle'),
+    toggleFocusMode: rec('toggleFocusMode'),
+    setExpFocusDimming: rec('setExpFocusDimming'),
+    setExpSentenceFocus: rec('setExpSentenceFocus'),
+    setExpTypewriterScroll: rec('setExpTypewriterScroll'),
+    setZenWidth: rec('setZenWidth'),
+    setShowLineNumbers: rec('setShowLineNumbers'),
+    setShowOutlineRail: rec('setShowOutlineRail'),
+    setLiveMarkdown: rec('setLiveMarkdown'),
+    setReadableMdMode: rec('setReadableMdMode'),
+    setWordWrap: rec('setWordWrap'),
+    setTableVisualStyle: rec('setTableVisualStyle'),
+    setCodeBlockStyle: rec('setCodeBlockStyle'),
+    setQuoteBlockStyle: rec('setQuoteBlockStyle'),
+    setAnimPreset: rec('setAnimPreset'),
+    setExpSplitView: rec('setExpSplitView'),
+    setExpKeySound: rec('setExpKeySound'),
+    setExpSoundscapeResonator: rec('setExpSoundscapeResonator'),
+    setExpProseCadenceSpectrometer: rec('setExpProseCadenceSpectrometer'),
+    setExpWritingHeatmapMatrix: rec('setExpWritingHeatmapMatrix'),
+    setExpWordGoalVial: rec('setExpWordGoalVial'),
+    setExpFocusPrism: rec('setExpFocusPrism'),
+    setExpWikilinkAstrolabe: rec('setExpWikilinkAstrolabe'),
+    setExpWikilinkPreview: rec('setExpWikilinkPreview'),
+    setExpLongSentenceHint: rec('setExpLongSentenceHint'),
+    setExpPushAnim: rec('setExpPushAnim'),
+    setExpSmoothCaret: rec('setExpSmoothCaret'),
+    openCommandPalette: rec('openCommandPalette'),
+    openSettingsPopover: rec('openSettingsPopover'),
+    openSettingsCenter: rec('openSettingsCenter'),
+    openShortcutsModal: rec('openShortcutsModal'),
+    openDailyNote: rec('openDailyNote'),
+    openVersionHistory: rec('openVersionHistory'),
+    openSoundscapeShowcase: rec('openSoundscapeShowcase'),
+    openAstrolabeShowcase: rec('openAstrolabeShowcase'),
+    openCadenceShowcase: rec('openCadenceShowcase'),
+    openHeatmapShowcase: rec('openHeatmapShowcase'),
+    openWordGoalShowcase: rec('openWordGoalShowcase'),
+    openPomodoroShowcase: rec('openPomodoroShowcase'),
+    showToast: rec('showToast'),
+  };
+  return { handlers, calls };
+}
+
+describe('内联设置与功能超链接协议 (setting: / action:)', () => {
+  describe('白名单解析与安全拦截', () => {
+    it('解析合法的 setting: 布尔、枚举与别名指令', () => {
+      assert.deepEqual(parseInlineProtocolUrl('setting:theme=toggle'), {
+        kind: 'setting',
+        key: 'theme',
+        value: 'toggle',
+        rawUrl: 'setting:theme=toggle',
+      });
+      assert.deepEqual(parseInlineProtocolUrl('setting:palette=aurora'), {
+        kind: 'setting',
+        key: 'palette',
+        value: 'aurora',
+        rawUrl: 'setting:palette=aurora',
+      });
+      assert.deepEqual(parseInlineProtocolUrl('setting:font=mono'), {
+        kind: 'setting',
+        key: 'fontStyle',
+        value: 'mono',
+        rawUrl: 'setting:font=mono',
+      });
+      assert.deepEqual(parseInlineProtocolUrl('setting:focusDimming'), {
+        kind: 'setting',
+        key: 'focusDimming',
+        rawUrl: 'setting:focusDimming',
+      });
+      assert.deepEqual(parseInlineProtocolUrl('setting:showLineNumbers=true'), {
+        kind: 'setting',
+        key: 'showLineNumbers',
+        value: 'true',
+        rawUrl: 'setting:showLineNumbers=true',
+      });
+      assert.deepEqual(parseInlineProtocolUrl('setting:tableVisualStyle=striped'), {
+        kind: 'setting',
+        key: 'tableVisualStyle',
+        value: 'striped',
+        rawUrl: 'setting:tableVisualStyle=striped',
+      });
+    });
+
+    it('解析合法的 action: 指令', () => {
+      assert.deepEqual(parseInlineProtocolUrl('action:openCommandPalette'), {
+        kind: 'action',
+        action: 'openCommandPalette',
+        rawUrl: 'action:openCommandPalette',
+      });
+      assert.deepEqual(parseInlineProtocolUrl('action:openSoundscape'), {
+        kind: 'action',
+        action: 'openSoundscape',
+        rawUrl: 'action:openSoundscape',
+      });
+      assert.deepEqual(parseInlineProtocolUrl('action:toggleReadMode'), {
+        kind: 'action',
+        action: 'toggleReadMode',
+        rawUrl: 'action:toggleReadMode',
+      });
+    });
+
+    it('严格拦截未注册键名、非法枚举值、危险协议与控制字符', () => {
+      const invalidUrls = [
+        '',
+        'https://example.com',
+        'mailto:user@example.com',
+        '#heading-anchor',
+        'javascript:alert(1)',
+        'data:text/html,<script>alert(1)</script>',
+        'setting:',
+        'action:',
+        'setting:unknownKey',
+        'setting:theme=neon',
+        'setting:palette=rainbow',
+        'setting:font=comic-sans',
+        'setting:focusMode=maybe',
+        'setting:theme=dark\n',
+        'setting:theme=dark extra',
+        'action:evalSomething',
+        'action:openSettings=1',
+      ];
+      for (const url of invalidUrls) {
+        assert.equal(
+          parseInlineProtocolUrl(url),
+          null,
+          `应拦截 ${JSON.stringify(url)}`
+        );
+      }
+      assert.equal(isInlineProtocolUrl('https://example.com'), false);
+      assert.equal(isInlineProtocolUrl('setting:theme=dark'), true);
+      assert.equal(isInlineProtocolUrl('action:openSettings'), true);
+    });
+  });
+
+  describe('Markdown 行内词法识别', () => {
+    it('在不影响普通 http(s) 外链的前提下识别 setting: 与 action: 链接', () => {
+      const line =
+        '试试 [切换深浅](setting:theme=toggle) 与 [声景](action:openSoundscape) 和 [官网](https://example.com)';
+      const links = tokenizeInlineMarkdown(line).filter((t) => t.type === 'link');
+      assert.deepEqual(
+        links.map((l) => ({ label: l.linkLabel, url: l.linkUrl })),
+        [
+          { label: '切换深浅', url: 'setting:theme=toggle' },
+          { label: '声景', url: 'action:openSoundscape' },
+          { label: '官网', url: 'https://example.com' },
+        ]
+      );
+    });
+  });
+
+  describe('执行器与实时状态同步', () => {
+    it('执行 setting: 与 action: 指令时调用真实回调并返回中文 Toast 反馈', () => {
+      const { handlers, calls } = createRecordedHandlers();
+      const darkSnap = createSnapshot({ darkMode: true, themeMode: 'dark' });
+
+      const r1 = executeInlineProtocolCommand('setting:theme=toggle', darkSnap, handlers);
+      assert.equal(r1.executed, true);
+      assert.deepEqual(
+        calls.find((c) => c.name === 'handleThemeModeChange')?.args,
+        ['light']
+      );
+      assert.deepEqual(
+        calls.find((c) => c.name === 'showToast')?.args,
+        ['已切换主题：浅色']
+      );
+
+      const r2 = executeInlineProtocolCommand('setting:palette=aurora', darkSnap, handlers);
+      assert.equal(r2.executed, true);
+      assert.deepEqual(
+        calls.find((c) => c.name === 'setColorPreset')?.args,
+        ['aurora']
+      );
+
+      const r3 = executeInlineProtocolCommand('action:openSoundscape', darkSnap, handlers);
+      assert.equal(r3.executed, true);
+      assert.equal(
+        calls.filter((c) => c.name === 'openSoundscapeShowcase').length,
+        1
+      );
+
+      const r4 = executeInlineProtocolCommand('setting:focusDimming', darkSnap, handlers);
+      assert.equal(r4.executed, true);
+      assert.deepEqual(
+        calls.find((c) => c.name === 'setExpFocusDimming')?.args,
+        [true]
+      );
+    });
+
+    it('拦截非法协议执行，不触发任何副作用或 Toast', () => {
+      const { handlers, calls } = createRecordedHandlers();
+      const snap = createSnapshot();
+      const res = executeInlineProtocolCommand('javascript:alert(1)', snap, handlers);
+      assert.deepEqual(res, { executed: false });
+      assert.equal(calls.length, 0);
+    });
+
+    it('当外部设置状态变更时，视觉状态胶囊实时同步更新', () => {
+      const cmdThemeDark = parseInlineProtocolUrl('setting:theme=dark')!;
+      const cmdFocusDim = parseInlineProtocolUrl('setting:focusDimming')!;
+      const cmdReadMode = parseInlineProtocolUrl('action:toggleReadMode')!;
+
+      const s1 = resolveInlineCommandVisualState(
+        cmdThemeDark,
+        createSnapshot({ darkMode: true, themeMode: 'dark' })
+      );
+      assert.equal(s1.active, true);
+      assert.equal(s1.stateText, '当前');
+
+      const s2 = resolveInlineCommandVisualState(
+        cmdThemeDark,
+        createSnapshot({ darkMode: false, themeMode: 'light' })
+      );
+      assert.equal(s2.active, false);
+
+      const fOff = resolveInlineCommandVisualState(
+        cmdFocusDim,
+        createSnapshot({ expFocusDimming: false })
+      );
+      const fOn = resolveInlineCommandVisualState(
+        cmdFocusDim,
+        createSnapshot({ expFocusDimming: true })
+      );
+      assert.equal(fOff.active, false);
+      assert.equal(fOff.stateText, '未开启');
+      assert.equal(fOn.active, true);
+      assert.equal(fOn.stateText, '已开启');
+
+      const readOff = resolveInlineCommandVisualState(
+        cmdReadMode,
+        createSnapshot({ readableMdMode: false })
+      );
+      const readOn = resolveInlineCommandVisualState(
+        cmdReadMode,
+        createSnapshot({ readableMdMode: true })
+      );
+      assert.equal(readOff.stateText, '编辑态');
+      assert.equal(readOn.stateText, '阅读态');
+    });
+  });
+
+  describe('独立 HTML 导出安全降级', () => {
+    it('将 setting: 与 action: 降级为静态徽标且保留普通 https 外链', async () => {
+      const md = [
+        '点击 [切换深浅模式](setting:theme=toggle) 或 [声景共鸣器](action:openSoundscape)。',
+        '普通外链：[访问官网](https://example.com)。',
+      ].join('\n\n');
+
+      const { html } = await buildStandaloneHtml({
+        title: '导出测试',
+        content: md,
+        darkMode: true,
+        colorPreset: 'aistudio',
+        fontStyle: 'serif',
+        fontSize: 17,
+        lineHeight: 1.8,
+        tableVisualStyle: 'minimal',
+        codeBlockStyle: 'card',
+        quoteBlockStyle: 'accent-bar',
+      });
+
+      assert.equal(html.includes('href="setting:'), false);
+      assert.equal(html.includes('href="action:'), false);
+      assert.equal(html.includes('data-inline-cmd-kind="setting"'), true);
+      assert.equal(html.includes('data-inline-cmd-kind="action"'), true);
+      assert.equal(html.includes('class="md-inline-cmd-badge"'), true);
+      assert.equal(html.includes('切换深浅模式'), true);
+      assert.equal(html.includes('声景共鸣器'), true);
+      assert.equal(html.includes('href="https://example.com/"'), true);
+    });
+  });
+
+  describe('编辑态键盘触发 (Enter / URL 段 Space)', () => {
+    function makeKeyCtx(
+      line: string,
+      col: number,
+      key: string,
+      executeInlineCommand: (rawUrl: string) => void,
+      mods: { isMod?: boolean; altKey?: boolean; shiftKey?: boolean } = {}
+    ): { ctx: EditorKeyHandlerContext; getPreventCount: () => number } {
+      let preventCount = 0;
+      const ctx = {
+        e: {
+          key,
+          keyCode: key === 'Enter' ? 13 : 32,
+          ctrlKey: Boolean(mods.isMod),
+          metaKey: false,
+          shiftKey: Boolean(mods.shiftKey),
+          altKey: Boolean(mods.altKey),
+          preventDefault: () => {
+            preventCount += 1;
+          },
+        },
+        start: col,
+        end: col,
+        isMod: Boolean(mods.isMod),
+        docLineIndex: {
+          lines: [line],
+          lineStartOffsets: [0],
+          getLineAndColFromOffset: (offset: number) => ({
+            lineIdx: 0,
+            colIdx: offset,
+            lineNum: 1,
+            colNum: offset + 1,
+          }),
+        },
+        executeInlineCommand,
+      } as unknown as EditorKeyHandlerContext;
+      return { ctx, getPreventCount: () => preventCount };
+    }
+
+    it('光标位于令牌内部按 Enter 触发执行；位于令牌末尾按 Enter 不拦截正常换行', () => {
+      const line = '试试 [显示行号](setting:showLineNumbers)';
+      const hit = findInlineCommandTokenAtColumn(line, 6);
+      assert.notEqual(hit, null);
+
+      const triggered: string[] = [];
+      const inside = makeKeyCtx(line, hit!.index + 3, 'Enter', (u) => triggered.push(u));
+      assert.equal(handleInlineCommandKey(inside.ctx), true);
+      assert.equal(inside.getPreventCount(), 1);
+      assert.deepEqual(triggered, ['setting:showLineNumbers']);
+
+      const atEnd = makeKeyCtx(line, line.length, 'Enter', (u) => triggered.push(u));
+      assert.equal(handleInlineCommandKey(atEnd.ctx), false);
+      assert.equal(atEnd.getPreventCount(), 0);
+    });
+
+    it('光标位于协议 URL 段按 Space 触发执行，位于文案段按 Space 保留正常空格输入', () => {
+      const line = '试试 [显示行号](setting:showLineNumbers)';
+      const hit = findInlineCommandTokenAtColumn(line, 6)!;
+
+      const triggered: string[] = [];
+      const inLabel = makeKeyCtx(line, hit.index + 2, ' ', (u) => triggered.push(u));
+      assert.equal(handleInlineCommandKey(inLabel.ctx), false);
+      assert.equal(triggered.length, 0);
+
+      const inUrl = makeKeyCtx(line, hit.urlStartCol + 4, ' ', (u) => triggered.push(u));
+      assert.equal(handleInlineCommandKey(inUrl.ctx), true);
+      assert.equal(inUrl.getPreventCount(), 1);
+      assert.deepEqual(triggered, ['setting:showLineNumbers']);
+    });
+  });
+
+  describe('「欢迎使用.txt」内容同步与全量链接校验', () => {
+    it("TeRiRi's Home/欢迎使用.txt 与 server/config.ts 的 DEFAULT_WELCOME_CONTENT 完全一致", () => {
+      const welcomeFilePath = path.resolve(
+        process.cwd(),
+        "TeRiRi's Home",
+        '欢迎使用.txt'
+      );
+      assert.equal(fs.existsSync(welcomeFilePath), true);
+      const diskContent = fs.readFileSync(welcomeFilePath, 'utf-8').replace(/\r\n/g, '\n');
+      assert.equal(diskContent, DEFAULT_WELCOME_CONTENT);
+    });
+
+    it('欢迎文档内嵌的每一条 setting: / action: 链接均通过白名单校验', () => {
+      const extracted = extractInlineProtocolUrls(DEFAULT_WELCOME_CONTENT);
+      assert.ok(extracted.length >= 25, `期望至少 25 条协议链接，实际 ${extracted.length}`);
+      const invalid = extracted.filter((item) => item.parsed === null);
+      assert.deepEqual(invalid, []);
+    });
+  });
+});

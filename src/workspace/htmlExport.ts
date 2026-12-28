@@ -44,6 +44,11 @@ import {
 import { getActivePalette, LIGHT_PALETTES } from '../theme/palettes';
 import { FONT_STYLE_PRESETS } from '../theme/fonts';
 import { renderKatexFormula, type KatexRenderResult } from '../utils/katexLoader';
+import {
+  isInlineProtocolUrl,
+  parseInlineProtocolUrl,
+  resolveInlineCommandVisualState,
+} from '../utils/inlineSettingLinks';
 import { triggerBlobDownload } from './zipExportLoader';
 
 export interface StandaloneHtmlExportOptions {
@@ -420,8 +425,21 @@ function renderInlineHtml(
         break;
       }
       case 'link': {
-        const safeHref = sanitizeExportUrl(token.linkUrl || '');
-        const label = escapeHtml(token.linkLabel || token.linkUrl || '');
+        const rawUrl = token.linkUrl || '';
+        const label = escapeHtml(token.linkLabel || rawUrl);
+        if (isInlineProtocolUrl(rawUrl)) {
+          const parsedCmd = parseInlineProtocolUrl(rawUrl);
+          if (parsedCmd) {
+            const visual = resolveInlineCommandVisualState(parsedCmd);
+            parts.push(
+              `<span class="md-inline-cmd-badge" data-inline-cmd-kind="${visual.kind}" title="${escapeHtml(visual.tooltip)}">${label}</span>`
+            );
+          } else {
+            parts.push(`<span class="md-link-blocked">${label}</span>`);
+          }
+          break;
+        }
+        const safeHref = sanitizeExportUrl(rawUrl);
         if (safeHref) {
           parts.push(
             `<a class="md-link" href="${escapeHtml(safeHref)}" target="_blank" rel="noopener noreferrer">${label}</a>`
@@ -1033,6 +1051,18 @@ function buildStandaloneStylesheet(
       text-align: center;
     }
     .md-math-inline { display: inline-block; vertical-align: baseline; margin: 0 0.15em; }
+    .md-inline-cmd-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 0.08em 0.45em;
+      border-radius: 6px;
+      border: 1px solid var(--border-subtle);
+      background-color: var(--surface-code-minimal);
+      color: var(--md-text);
+      font-size: 0.92em;
+      font-weight: 500;
+      vertical-align: baseline;
+    }
     ${katexCss}
 
     @media print {

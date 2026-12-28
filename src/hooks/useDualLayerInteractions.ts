@@ -14,6 +14,7 @@ export interface DualLayerInteractionsDeps {
   metrics: DualLayerMetricsState;
   editorCommands: EditorCommandsState;
   createMilestoneSnapshot?: () => void | Promise<boolean>;
+  handleExecuteInlineCommand?: (rawUrl: string) => void;
 }
 
 /** 双层编辑器交互薄门面：按最小依赖切片依次组合五个职责独立的交互子钩子 */
@@ -23,6 +24,7 @@ export function useDualLayerInteractions({
   metrics,
   editorCommands,
   createMilestoneSnapshot,
+  handleExecuteInlineCommand,
 }: DualLayerInteractionsDeps) {
   const clipboard = useDualLayerClipboard({
     expSmartPaste: editorState.expSmartPaste,
@@ -165,6 +167,7 @@ export function useDualLayerInteractions({
       editorState.setCommandPaletteMode('commands');
       editorState.setCommandPaletteOpen(true);
     },
+    handleExecuteInlineCommand,
   });
 
   const pointer = useDualLayerPointerInteractions({
@@ -202,6 +205,7 @@ export function useDualLayerInteractions({
     getRawOffsetFromVisualPoint: metrics.getRawOffsetFromVisualPoint,
     applyEditorEdit: editorCommands.applyEditorEdit,
     handleOpenWikilink: completionAndKeys.handleOpenWikilink,
+    handleExecuteInlineCommand,
   });
 
   return {

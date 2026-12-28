@@ -72,12 +72,21 @@ import {
   type YamlFrontmatterBlock,
   type FootnotesIndex,
 } from './frontmatterAndFootnoteHelpers';
+import {
+  isInlineProtocolUrl,
+  parseInlineProtocolUrl,
+  resolveInlineCommandVisualState,
+  type InlineSettingSnapshot,
+} from './inlineSettingLinks';
 
 export interface RichInlineContext {
   darkMode?: boolean;
   docPath?: string;
   footnotesIndex?: FootnotesIndex;
   embedContext?: WikilinkEmbedContext;
+  inlineSettingSnapshot?: InlineSettingSnapshot;
+  staticInlineCommands?: boolean;
+  onExecuteInlineCommand?: (rawUrl: string) => void;
   onTagClick?: (tag: string) => void;
   onImageClick?: (img: LightboxImageState) => void;
   onWikilinkClick?: (target: string) => void;
@@ -95,6 +104,9 @@ export interface RichMarkdownRenderOptions {
   frontmatterDisplayMode?: FrontmatterDisplayMode;
   footnotesIndex?: FootnotesIndex;
   embedContext?: WikilinkEmbedContext;
+  inlineSettingSnapshot?: InlineSettingSnapshot;
+  staticInlineCommands?: boolean;
+  onExecuteInlineCommand?: (rawUrl: string) => void;
   onToggleHeadingCollapse?: (lineIdx: number) => void;
   onTagClick?: (tag: string) => void;
   onImageClick?: (img: LightboxImageState) => void;
@@ -453,21 +465,111 @@ export function renderRichInlineTokens(
         );
         break;
       }
-      case 'link':
-        // Markdown link [label](url)
+      case 'link': {
+        const linkUrl = token.linkUrl || '';
+        const linkLabel = token.linkLabel || '';
+
+        if (isInlineProtocolUrl(linkUrl)) {
+          const parsedCmd = parseInlineProtocolUrl(linkUrl);
+          if (!parsedCmd) {
+            parts.push(
+              <span
+                key={k}
+                data-inline-cmd-invalid="true"
+                style={{ color: palette.aside }}
+                className="px-1.5 py-0.5 mx-0.5 rounded-full text-[0.9em] bg-[var(--surface-control)]"
+              >
+                {linkLabel || linkUrl}
+              </span>
+            );
+            break;
+          }
+          const visual = resolveInlineCommandVisualState(
+            parsedCmd,
+            inlineCtx?.inlineSettingSnapshot
+          );
+
+          // 打印预览或无执行器时优雅降级为安全静态纯文本徽章
+          if (inlineCtx?.staticInlineCommands || !inlineCtx?.onExecuteInlineCommand) {
+            parts.push(
+              <span
+                key={k}
+                data-inline-cmd-static="true"
+                data-inline-cmd-kind={visual.kind}
+                className="inline-flex items-center gap-1.5 px-2 py-0.5 mx-0.5 rounded-full text-[0.88em] leading-snug font-medium border border-[var(--border-subtle)] bg-[var(--surface-control)] text-[var(--text-primary)]"
+              >
+                <span>{linkLabel}</span>
+                <span className="text-[0.82em] text-[var(--text-muted)]">
+                  {visual.stateText}
+                </span>
+              </span>
+            );
+            break;
+          }
+
+          parts.push(
+            <button
+              key={k}
+              type="button"
+              data-inline-cmd-url={parsedCmd.rawUrl}
+              data-inline-cmd-kind={visual.kind}
+              data-inline-cmd-active={visual.active ? 'true' : 'false'}
+              data-inline-cmd-state={visual.stateText}
+              aria-label={visual.ariaLabel}
+              aria-pressed={visual.isToggleable ? visual.active : undefined}
+              title={visual.tooltip}
+              onClick={(e) => {
+                e.stopPropagation();
+                inlineCtx.onExecuteInlineCommand?.(parsedCmd.rawUrl);
+              }}
+              className={`md-inline-cmd-pill inline-flex items-center gap-1.5 px-2.5 py-0.5 mx-0.5 rounded-full text-[0.88em] leading-snug font-medium align-baseline cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary-ring)] ${
+                visual.active
+                  ? 'bg-[var(--accent-primary-soft)] hover:bg-[var(--accent-primary-soft-hover)] text-[var(--accent-primary)] border border-[var(--accent-primary-ring)]'
+                  : 'bg-[var(--surface-control)] hover:bg-[var(--surface-hover)] text-[var(--text-primary)] border border-[var(--border-subtle)]'
+              }`}
+            >
+              <span
+                aria-hidden="true"
+                className={`w-1.5 h-1.5 rounded-full shrink-0 transition-colors ${
+                  visual.kind === 'action'
+                    ? 'bg-[var(--accent-primary)]'
+                    : visual.active
+                    ? 'bg-[var(--accent-primary)]'
+                    : 'bg-[var(--text-muted)] opacity-55'
+                }`}
+              />
+              <span>
+                {renderRichInlineTokens(linkLabel, palette, `${k}-lnk`, true, inlineCtx)}
+              </span>
+              <span
+                className={`text-[0.78em] leading-none px-1.5 py-0.5 rounded-full font-editorial-mono ${
+                  visual.active
+                    ? 'bg-[var(--accent-primary-soft-hover)] text-[var(--accent-primary)]'
+                    : 'bg-[var(--surface-hover)] text-[var(--text-muted)]'
+                }`}
+              >
+                {visual.stateText}
+              </span>
+            </button>
+          );
+          break;
+        }
+
+        // Standard Markdown link [label](https://...)
         parts.push(
           <a
             key={k}
-            href={token.linkUrl}
+            href={linkUrl}
             target="_blank"
             rel="noopener noreferrer"
             style={{ color: palette.url }}
             className="underline underline-offset-4 hover:opacity-80 transition-opacity"
           >
-            {renderRichInlineTokens(token.linkLabel || '', palette, `${k}-lnk`, true, inlineCtx)}
+            {renderRichInlineTokens(linkLabel, palette, `${k}-lnk`, true, inlineCtx)}
           </a>
         );
         break;
+      }
       case 'dialogue':
         parts.push(
           <span key={k} style={{ color: palette.dialogue }}>
@@ -758,6 +860,9 @@ interface RichTableBlockProps {
   tableVisualStyle: TableVisualStyleId;
   docPath?: string;
   footnotesIndex?: FootnotesIndex;
+  inlineSettingSnapshot?: InlineSettingSnapshot;
+  staticInlineCommands?: boolean;
+  onExecuteInlineCommand?: (rawUrl: string) => void;
   onDoubleClickLine?: (lineNumber: number) => void;
   onTagClick?: (tag: string) => void;
   onImageClick?: (img: LightboxImageState) => void;
@@ -775,6 +880,9 @@ const MemoizedRichTableBlock = React.memo(
     tableVisualStyle,
     docPath,
     footnotesIndex,
+    inlineSettingSnapshot,
+    staticInlineCommands,
+    onExecuteInlineCommand,
     onDoubleClickLine,
     onTagClick,
     onImageClick,
@@ -801,6 +909,9 @@ const MemoizedRichTableBlock = React.memo(
       darkMode,
       docPath,
       footnotesIndex,
+      inlineSettingSnapshot,
+      staticInlineCommands,
+      onExecuteInlineCommand,
       onTagClick,
       onImageClick,
       onWikilinkClick,
@@ -891,6 +1002,9 @@ const MemoizedRichTableBlock = React.memo(
     prev.tableVisualStyle === next.tableVisualStyle &&
     prev.docPath === next.docPath &&
     prev.footnotesIndex === next.footnotesIndex &&
+    prev.inlineSettingSnapshot === next.inlineSettingSnapshot &&
+    prev.staticInlineCommands === next.staticInlineCommands &&
+    prev.onExecuteInlineCommand === next.onExecuteInlineCommand &&
     prev.onDoubleClickLine === next.onDoubleClickLine &&
     prev.onTagClick === next.onTagClick &&
     prev.onImageClick === next.onImageClick &&
@@ -909,6 +1023,9 @@ interface RichQuoteOrCalloutBlockProps {
   readableTypography: boolean;
   docPath?: string;
   footnotesIndex?: FootnotesIndex;
+  inlineSettingSnapshot?: InlineSettingSnapshot;
+  staticInlineCommands?: boolean;
+  onExecuteInlineCommand?: (rawUrl: string) => void;
   onDoubleClickLine?: (lineNumber: number) => void;
   onTagClick?: (tag: string) => void;
   onImageClick?: (img: LightboxImageState) => void;
@@ -927,6 +1044,9 @@ const MemoizedRichQuoteOrCalloutBlock = React.memo(
     readableTypography,
     docPath,
     footnotesIndex,
+    inlineSettingSnapshot,
+    staticInlineCommands,
+    onExecuteInlineCommand,
     onDoubleClickLine,
     onTagClick,
     onImageClick,
@@ -937,6 +1057,9 @@ const MemoizedRichQuoteOrCalloutBlock = React.memo(
       darkMode,
       docPath,
       footnotesIndex,
+      inlineSettingSnapshot,
+      staticInlineCommands,
+      onExecuteInlineCommand,
       onTagClick,
       onImageClick,
       onWikilinkClick,
@@ -1035,6 +1158,9 @@ const MemoizedRichQuoteOrCalloutBlock = React.memo(
     prev.readableTypography === next.readableTypography &&
     prev.docPath === next.docPath &&
     prev.footnotesIndex === next.footnotesIndex &&
+    prev.inlineSettingSnapshot === next.inlineSettingSnapshot &&
+    prev.staticInlineCommands === next.staticInlineCommands &&
+    prev.onExecuteInlineCommand === next.onExecuteInlineCommand &&
     prev.onDoubleClickLine === next.onDoubleClickLine &&
     prev.onTagClick === next.onTagClick &&
     prev.onImageClick === next.onImageClick &&
@@ -1056,6 +1182,9 @@ interface RichLineBlockProps {
   docPath?: string;
   footnotesIndex?: FootnotesIndex;
   embedContext?: WikilinkEmbedContext;
+  inlineSettingSnapshot?: InlineSettingSnapshot;
+  staticInlineCommands?: boolean;
+  onExecuteInlineCommand?: (rawUrl: string) => void;
   onToggleTaskLine?: (lineIdx: number) => void;
   onDoubleClickLine?: (lineNumber: number) => void;
   onToggleHeadingCollapse?: (lineIdx: number) => void;
@@ -1078,6 +1207,9 @@ const MemoizedRichLineBlock = React.memo(
     docPath,
     footnotesIndex,
     embedContext,
+    inlineSettingSnapshot,
+    staticInlineCommands,
+    onExecuteInlineCommand,
     onToggleTaskLine,
     onDoubleClickLine,
     onToggleHeadingCollapse,
@@ -1101,6 +1233,9 @@ const MemoizedRichLineBlock = React.memo(
       docPath,
       footnotesIndex,
       embedContext,
+      inlineSettingSnapshot,
+      staticInlineCommands,
+      onExecuteInlineCommand,
       onTagClick,
       onImageClick,
       onWikilinkClick,
@@ -1483,6 +1618,9 @@ const MemoizedRichLineBlock = React.memo(
     prev.docPath === next.docPath &&
     prev.footnotesIndex === next.footnotesIndex &&
     prev.embedContext === next.embedContext &&
+    prev.inlineSettingSnapshot === next.inlineSettingSnapshot &&
+    prev.staticInlineCommands === next.staticInlineCommands &&
+    prev.onExecuteInlineCommand === next.onExecuteInlineCommand &&
     prev.onToggleTaskLine === next.onToggleTaskLine &&
     prev.onDoubleClickLine === next.onDoubleClickLine &&
     prev.onToggleHeadingCollapse === next.onToggleHeadingCollapse &&
@@ -1533,6 +1671,9 @@ export function renderRichLiveMarkdown(
   const onWikilinkClick = options?.onWikilinkClick;
   const onFootnoteRefClick = options?.onFootnoteRefClick;
   const onFootnoteBackClick = options?.onFootnoteBackClick;
+  const inlineSettingSnapshot = options?.inlineSettingSnapshot;
+  const staticInlineCommands = options?.staticInlineCommands;
+  const onExecuteInlineCommand = options?.onExecuteInlineCommand;
 
   const frontmatter =
     options?.frontmatter !== undefined
@@ -1679,6 +1820,13 @@ export function renderRichLiveMarkdown(
             tableVisualStyle={tableVisualStyle}
             docPath={docPath}
             footnotesIndex={tableHasFootnoteRef ? footnotesIndex : undefined}
+            inlineSettingSnapshot={
+              tableLines.some((tl) => tl.includes('setting:') || tl.includes('action:'))
+                ? inlineSettingSnapshot
+                : undefined
+            }
+            staticInlineCommands={staticInlineCommands}
+            onExecuteInlineCommand={onExecuteInlineCommand}
             onDoubleClickLine={onDoubleClickLine}
             onTagClick={onTagClick}
             onImageClick={onImageClick}
@@ -1718,6 +1866,13 @@ export function renderRichLiveMarkdown(
           readableTypography={readableTypography}
           docPath={docPath}
           footnotesIndex={quoteHasFootnoteRef ? footnotesIndex : undefined}
+          inlineSettingSnapshot={
+            quoteTexts.some((qt) => qt.includes('setting:') || qt.includes('action:'))
+              ? inlineSettingSnapshot
+              : undefined
+          }
+          staticInlineCommands={staticInlineCommands}
+          onExecuteInlineCommand={onExecuteInlineCommand}
           onDoubleClickLine={onDoubleClickLine}
           onTagClick={onTagClick}
           onImageClick={onImageClick}
@@ -1752,6 +1907,13 @@ export function renderRichLiveMarkdown(
         docPath={docPath}
         footnotesIndex={lineHasFootnoteRef ? footnotesIndex : undefined}
         embedContext={lineHasEmbed ? options?.embedContext : undefined}
+        inlineSettingSnapshot={
+          line.includes('setting:') || line.includes('action:')
+            ? inlineSettingSnapshot
+            : undefined
+        }
+        staticInlineCommands={staticInlineCommands}
+        onExecuteInlineCommand={onExecuteInlineCommand}
         onToggleTaskLine={onToggleTaskLine}
         onDoubleClickLine={onDoubleClickLine}
         onToggleHeadingCollapse={onToggleHeadingCollapse}
@@ -1775,6 +1937,9 @@ export function renderRichLiveMarkdown(
         darkMode,
         docPath,
         footnotesIndex,
+        inlineSettingSnapshot,
+        staticInlineCommands,
+        onExecuteInlineCommand,
         onTagClick,
         onImageClick,
         onWikilinkClick,

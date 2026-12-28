@@ -76,6 +76,7 @@ export type DualLayerCompletionAndKeysDeps = Pick<
     createMilestoneSnapshot?: () => void | Promise<boolean>;
     toggleFocusMode?: () => void;
     openCommandPalette?: () => void;
+    handleExecuteInlineCommand?: (rawUrl: string) => void;
   };
 
 /** 管理双链跳转与缺失文档创建、斜杠与双链补全、行内数学/URL 快捷助手及键盘事件分发 */
@@ -132,6 +133,7 @@ export function useDualLayerCompletionAndKeys({
   createMilestoneSnapshot,
   toggleFocusMode,
   openCommandPalette,
+  handleExecuteInlineCommand,
 }: DualLayerCompletionAndKeysDeps) {
   const missingWikilinkTimerRef = useRef<number | null>(null);
 
@@ -407,6 +409,7 @@ export function useDualLayerCompletionAndKeys({
       handleRedo,
       executeSlashCommand,
       executeWikilinkCandidate,
+      executeInlineCommand: handleExecuteInlineCommand,
       showToast,
       setSlashMenuState,
       setWikilinkMenuState,

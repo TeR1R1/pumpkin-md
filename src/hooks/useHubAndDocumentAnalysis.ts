@@ -19,6 +19,7 @@ import {
   useDocumentMetricsAndBacklinks,
 } from './useDocumentMetricsAndBacklinks';
 import { useLiveSemanticHighlight } from './useLiveSemanticHighlight';
+import type { InlineSettingSnapshot } from '../utils/inlineSettingLinks';
 
 export { stabilizeHeadingsReference, stabilizeHeadingSectionsReference };
 
@@ -81,6 +82,7 @@ export interface HubAndDocumentAnalysisDeps {
   metrics: DualLayerMetricsState;
   editorCommands: EditorCommandsState;
   interactions: DualLayerInteractionsState;
+  inlineSettingSnapshot?: InlineSettingSnapshot;
 }
 
 /**
@@ -94,6 +96,7 @@ export function useHubAndDocumentAnalysis({
   metrics,
   editorCommands,
   interactions,
+  inlineSettingSnapshot,
 }: HubAndDocumentAnalysisDeps) {
   const {
     editorFocused,
@@ -176,6 +179,7 @@ export function useHubAndDocumentAnalysis({
   // 3. 实时语义高亮、活动表格检测与轻量展示派生子钩子
   const liveHighlight = useLiveSemanticHighlight({
     editorState,
+    inlineSettingSnapshot,
   });
   const { activeTableInfo } = liveHighlight;
   hasActiveTableRef.current = Boolean(activeTableInfo);

@@ -47,6 +47,7 @@ import { WritingHeatmapMatrix } from './components/WritingHeatmapMatrix';
 import { Z_CLASS } from './constants/zIndex';
 import { SmoothCollapse } from './components/MotionPrimitives';
 import { focusActiveEditorContextToolbar } from './utils/editorOverlayKeyboardNav';
+import { useInlineSettingLinks } from './hooks/useInlineSettingLinks';
 
 const ShortcutsModal = lazy(() =>
   import('./components/ShortcutsModal').then((m) => ({ default: m.ShortcutsModal }))
@@ -161,12 +162,19 @@ export default function App() {
     editorState,
     workspaceSync,
   });
+  const { inlineSettingSnapshot, handleExecuteInlineCommand } = useInlineSettingLinks({
+    editorState,
+    workspaceSync,
+    versionHistory,
+  });
+
   const interactions = useDualLayerInteractions({
     editorState,
     workspaceSync,
     metrics,
     editorCommands,
     createMilestoneSnapshot: versionHistory.createMilestoneSnapshot,
+    handleExecuteInlineCommand,
   });
   const hubAnalysis = useHubAndDocumentAnalysis({
     editorState,
@@ -174,6 +182,7 @@ export default function App() {
     metrics,
     editorCommands,
     interactions,
+    inlineSettingSnapshot,
   });
   jumpToMatchRef.current = hubAnalysis.jumpToMatch;
   const documentExport = useDocumentExport({
@@ -207,6 +216,8 @@ export default function App() {
     documentExport,
     versionHistory,
     openCursorPreviewCardRef,
+    inlineSettingSnapshot,
+    handleExecuteInlineCommand,
   });
 
   const {
