@@ -12,11 +12,71 @@ export const CARET_TRAIL_CLEANUP_MS = 200;
 /** Short settle window for far-jump caret convergence before restoring 72ms smooth glide. */
 export const CARET_FAR_JUMP_DURATION_MS = 64;
 
+/** 编辑器普通失焦时选区、环境光晕与主光标平滑淡出的保持时长（毫秒） */
+export const CARET_BLUR_FADE_MS = 110;
+
 /** Cross-line delta threshold considered a far jump when repositioning via click/navigation. */
 export const CARET_FAR_JUMP_LINE_THRESHOLD = 4;
 
 /** Euclidean pixel distance threshold considered a far jump when repositioning via click/navigation. */
 export const CARET_FAR_JUMP_DIST_PX = 220;
+
+export type CaretBlurFadeAction = 'start-fade' | 'cancel-fade' | 'hide-immediately' | 'noop';
+
+export interface CaretBlurFadeTransitionInput {
+  wasOverlayActive: boolean;
+  isOverlayActive: boolean;
+  reducedMotion: boolean;
+  hasLastSnapshot: boolean;
+}
+
+/**
+ * 判定覆盖层活跃态切换时是否应进入 110ms 失焦淡出、取消淡出或立即隐藏。
+ */
+export function resolveCaretBlurFadeTransition({
+  wasOverlayActive,
+  isOverlayActive,
+  reducedMotion,
+  hasLastSnapshot,
+}: CaretBlurFadeTransitionInput): CaretBlurFadeAction {
+  if (isOverlayActive) {
+    return 'cancel-fade';
+  }
+  if (!wasOverlayActive) {
+    return 'noop';
+  }
+  if (reducedMotion || !hasLastSnapshot) {
+    return 'hide-immediately';
+  }
+  return 'start-fade';
+}
+
+/**
+ * 取消正在进行的失焦淡出清理计时器。
+ */
+export function cancelCaretBlurFadeCleanup(
+  timerRef: React.MutableRefObject<number | null>
+): void {
+  if (timerRef.current !== null) {
+    globalThis.clearTimeout(timerRef.current);
+    timerRef.current = null;
+  }
+}
+
+/**
+ * 调度 110ms 失焦淡出结束后的节点卸载回调，若存在旧计时器则先清理。
+ */
+export function scheduleCaretBlurFadeCleanup(
+  timerRef: React.MutableRefObject<number | null>,
+  onFadeComplete: () => void,
+  delayMs: number = CARET_BLUR_FADE_MS
+): void {
+  cancelCaretBlurFadeCleanup(timerRef);
+  timerRef.current = globalThis.setTimeout(() => {
+    timerRef.current = null;
+    onFadeComplete();
+  }, delayMs) as unknown as number;
+}
 
 /**
  * Marks the caret as actively moving and schedules its return to idle breathing
