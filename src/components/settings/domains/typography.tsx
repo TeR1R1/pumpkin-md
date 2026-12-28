@@ -26,6 +26,7 @@ export interface TypographyDomainParams {
   darkMode: boolean;
   uiSpring: Transition;
   updatePref: UpdatePrefFn;
+  reducedMotion?: boolean;
 }
 
 export function buildTypographyCards({
@@ -33,6 +34,7 @@ export function buildTypographyCards({
   darkMode,
   uiSpring,
   updatePref,
+  reducedMotion = false,
 }: TypographyDomainParams): SettingCardDescriptor[] {
   const { fontStyle, fontSize, lineHeight, codeBlockLineHeight } = typography;
 
@@ -83,7 +85,7 @@ export function buildTypographyCards({
             <span className="text-xs font-medium text-[var(--text-muted)]">字号</span>
             <div className="flex items-center gap-1.5">
               <motion.button
-                whileTap={{ scale: 0.9 }}
+                whileTap={reducedMotion ? undefined : { scale: 0.9 }}
                 type="button"
                 onClick={() =>
                   updatePref('typography', 'fontSize', (s) => Math.max(12, s - 1))
@@ -96,7 +98,7 @@ export function buildTypographyCards({
                 {fontSize}px
               </span>
               <motion.button
-                whileTap={{ scale: 0.9 }}
+                whileTap={reducedMotion ? undefined : { scale: 0.9 }}
                 type="button"
                 onClick={() =>
                   updatePref('typography', 'fontSize', (s) => Math.min(36, s + 1))

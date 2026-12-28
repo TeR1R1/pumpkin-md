@@ -16,7 +16,10 @@ import {
 } from '../src/theme';
 import { MAC_SPRING, MAC_POPOVER_TRANSITION } from '../src/constants/themes';
 import { MotionConfigProvider } from '../src/contexts/MotionConfigContext';
-import { SmoothResizeContainer } from '../src/components/MotionPrimitives';
+import {
+  SmoothResizeContainer,
+  getOpticalBeamTransition,
+} from '../src/components/MotionPrimitives';
 import { MacSwitch } from '../src/components/MacSwitch';
 import { SegmentedControl } from '../src/components/settings/SegmentedControl';
 import { CodeBlockLineBackdrop } from '../src/utils/editorLineBlocks';
@@ -394,5 +397,42 @@ describe('Static audit closure: zero hardcoded scrims, zero split transition-all
     assert.match(metricsSrc, /if\s*\(!reducedMotion\s*&&\s*expCaretTrail/);
     assert.match(metricsSrc, /if\s*\(!reducedMotion\s*&&\s*expCaretBeacon/);
     assert.match(metricsSrc, /reducedMotion\s*\|\|\s*\(isVerticalLineAction/);
+  });
+
+  it('scales getOpticalBeamTransition mass with animDurationScale and degrades to INSTANT_TRANSITION under reducedMotion', () => {
+    // 减弱动效模式下必须直接退化为 INSTANT_TRANSITION
+    assert.deepEqual(getOpticalBeamTransition(true), INSTANT_TRANSITION);
+    assert.deepEqual(getOpticalBeamTransition(true, 2), INSTANT_TRANSITION);
+
+    // 常规模式下完整保留 INSTRUMENT_SPRING_BASE 刚度与阻尼，并按速率缩放质量
+    assert.deepEqual(getOpticalBeamTransition(false), {
+      ...INSTRUMENT_SPRING_BASE,
+      mass: INSTRUMENT_SPRING_BASE.mass,
+    });
+    assert.deepEqual(getOpticalBeamTransition(false, 1.5), {
+      ...INSTRUMENT_SPRING_BASE,
+      mass: 1.27,
+    });
+
+    // 极小缩放倍数受 0.1 质量下限保护，非法值回退至默认倍率 1
+    assert.deepEqual(getOpticalBeamTransition(false, 0.05), {
+      ...INSTRUMENT_SPRING_BASE,
+      mass: 0.1,
+    });
+    assert.deepEqual(getOpticalBeamTransition(false, Number.NaN), {
+      ...INSTRUMENT_SPRING_BASE,
+      mass: INSTRUMENT_SPRING_BASE.mass,
+    });
+  });
+
+  it('syncs data-md-instant-morph and --md-anim-scale on documentElement and passes uiResizeTransition from useMotionAndSoundEffects to App', () => {
+    const motionHookSrc = readSource('src/hooks/editorState/useMotionAndSoundEffects.ts');
+    assert.match(motionHookSrc, /root\.style\.setProperty\('--md-anim-scale',\s*String\(animDurationScale\)\)/);
+    assert.match(motionHookSrc, /root\.setAttribute\('data-md-instant-morph',\s*'true'\)/);
+    assert.match(motionHookSrc, /root\.removeAttribute\('data-md-instant-morph'\)/);
+    assert.match(motionHookSrc, /uiResizeTransition,/);
+
+    const appSrc = readSource('src/App.tsx');
+    assert.match(appSrc, /uiResizeTransition=\{uiResizeTransition\}/);
   });
 });

@@ -219,6 +219,7 @@ export default function App() {
     uiPopoverTransition,
     uiScrimTransition,
     uiFastSwapTransition,
+    uiResizeTransition,
     subtleRevealTransition,
     instrumentSpring,
     pressDetent,
@@ -495,6 +496,7 @@ export default function App() {
       uiPopoverTransition={uiPopoverTransition}
       uiScrimTransition={uiScrimTransition}
       uiFastSwapTransition={uiFastSwapTransition}
+      uiResizeTransition={uiResizeTransition}
       subtleRevealTransition={subtleRevealTransition}
       instrumentSpring={instrumentSpring}
       pressDetent={pressDetent}

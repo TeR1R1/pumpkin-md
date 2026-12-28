@@ -127,7 +127,7 @@ const EXPECTED_FACADE_KEYS: readonly string[] = [
   'caretFarJumpTimerRef', 'lastCaretPosRef', 'trailIdCounterRef', 'isDraggingTabRef',
   'isMouseSelectingRef', 'lastMouseDownPosRef', 'mouseDragStateRef',
   'exactLineHeightPx', 'exactCodeLineHeightPx', 'tabsRef',
-  'uiSpring', 'uiPopoverTransition', 'uiScrimTransition', 'uiFastSwapTransition',
+  'uiSpring', 'uiPopoverTransition', 'uiScrimTransition', 'uiFastSwapTransition', 'uiResizeTransition',
   'subtleRevealTransition', 'instrumentSpring', 'pressDetent',
   'copiedCodeBlockStartLine', 'markCodeBlockCopied', 'pageTransitionVariants',
   'currentDoc', 'docLineIndex', 'docLineIndexRef', 'bindProxyTextarea',

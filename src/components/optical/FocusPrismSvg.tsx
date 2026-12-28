@@ -75,7 +75,8 @@ export const FocusPrismSvg = React.memo(function FocusPrismSvg({
   }, [clampedProgress, isRunning]);
 
   const { instrumentSpring } = useMotionConfig();
-  const beamTransition = instrumentSpring ?? getOpticalBeamTransition(reducedMotion);
+  const beamTransition =
+    instrumentSpring ?? getOpticalBeamTransition(reducedMotion, animDurationScale);
   const auraFadeTransition = reducedMotion
     ? INSTANT_TRANSITION
     : {

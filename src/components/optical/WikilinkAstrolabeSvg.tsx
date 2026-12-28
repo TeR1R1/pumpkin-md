@@ -98,10 +98,10 @@ export const WikilinkAstrolabeSvg = React.memo(function WikilinkAstrolabeSvg({
   );
 
   const activeFocusId = hoveredNodeId ?? selectedNodeId;
-  const { instrumentSpring } = useMotionConfig();
+  const { instrumentSpring, animDurationScale } = useMotionConfig();
   const beamTransition = useMemo(
-    () => instrumentSpring ?? getOpticalBeamTransition(reducedMotion),
-    [instrumentSpring, reducedMotion]
+    () => instrumentSpring ?? getOpticalBeamTransition(reducedMotion, animDurationScale),
+    [instrumentSpring, reducedMotion, animDurationScale]
   );
 
   const activeFocusNode = useMemo(() => {
@@ -410,7 +410,9 @@ export const WikilinkAstrolabeSvg = React.memo(function WikilinkAstrolabeSvg({
           <g
             transform={`translate(${domeOptics.specularShiftX}, ${domeOptics.specularShiftY})`}
             style={{
-              transition: reducedMotion ? undefined : 'transform 160ms ease-out',
+              transition: reducedMotion
+                ? undefined
+                : `transform ${Math.round(160 * animDurationScale)}ms ease-out`,
             }}
           >
             <path
@@ -657,7 +659,7 @@ export const WikilinkAstrolabeSvg = React.memo(function WikilinkAstrolabeSvg({
                   initial={{ strokeDashoffset: 36, opacity: 0.88 }}
                   animate={{ strokeDashoffset: 0, opacity: 0.92 }}
                   transition={{
-                    duration: 1.15,
+                    duration: Number((1.15 * animDurationScale).toFixed(3)),
                     repeat: Infinity,
                     ease: 'linear',
                   }}

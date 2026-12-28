@@ -217,9 +217,9 @@ export const WikilinkPreviewCard = React.memo(function WikilinkPreviewCard({
                 </div>
               ) : state.loading ? (
                 <div className="space-y-1.5 py-1" aria-live="polite">
-                  <div className="h-3 w-4/5 rounded-full bg-[var(--surface-control)] animate-pulse" />
-                  <div className="h-3 w-full rounded-full bg-[var(--surface-control)] animate-pulse" />
-                  <div className="h-3 w-2/3 rounded-full bg-[var(--surface-control)] animate-pulse" />
+                  <div className={`h-3 w-4/5 rounded-full bg-[var(--surface-control)] ${reducedMotion ? '' : 'animate-pulse'}`} />
+                  <div className={`h-3 w-full rounded-full bg-[var(--surface-control)] ${reducedMotion ? '' : 'animate-pulse'}`} />
+                  <div className={`h-3 w-2/3 rounded-full bg-[var(--surface-control)] ${reducedMotion ? '' : 'animate-pulse'}`} />
                 </div>
               ) : state.error ? (
                 <p className="text-[12px] leading-relaxed text-[var(--accent-danger)]">
