@@ -29,6 +29,18 @@ import {
   type VialMilestonePulseItem,
   type WordGoalVialWaveFrame,
 } from './WordGoalVialSvg';
+import {
+  DetachedWordGoalVial,
+  type DetachedVialSpawnConfig,
+} from './DetachedWordGoalVial';
+import {
+  VIAL_COM_X,
+  VIAL_COM_Y,
+  VIAL_DRAG_DETACH_THRESHOLD_PX,
+  VIAL_SVG_HEIGHT,
+  VIAL_SVG_WIDTH,
+  shouldDismissVialPopoverOnOutsidePointerDown,
+} from '../../utils/vialRigidBodyPhysics';
 import { useSmoothNumber } from './useSmoothNumber';
 import '../../styles/optical-instruments.css';
 
@@ -55,6 +67,7 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
   const [milestonePulses, setMilestonePulses] = useState<VialMilestonePulseItem[]>([]);
   const [isStageHovered, setIsStageHovered] = useState(false);
   const [isPopoverPresent, setIsPopoverPresent] = useState(open);
+  const [detachedSpawn, setDetachedSpawn] = useState<DetachedVialSpawnConfig | null>(null);
   const [waveFrame, setWaveFrame] = useState<WordGoalVialWaveFrame>(() => ({
     phase: 0.4,
     amplitude: 1.35,
@@ -62,6 +75,11 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
     visualFill: computeWordGoalMetrics(wordCount, targetWords).fillPercent,
     hoverOffsetX: 0,
   }));
+
+  const popoverRef = useRef<HTMLDivElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const detachedInstanceIdRef = useRef<number>(0);
+  const pendingDragCleanupRef = useRef<(() => void) | null>(null);
 
   const prevWordCountRef = useRef<number>(wordCount);
   const prevVisualFillRef = useRef<number>(
@@ -176,6 +194,8 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
 
   useEffect(() => {
     return () => {
+      pendingDragCleanupRef.current?.();
+      pendingDragCleanupRef.current = null;
       for (const id of cleanupTimersRef.current) {
         window.clearTimeout(id);
       }
@@ -362,6 +382,92 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
     };
   }, [open, onClose]);
 
+  // 点击浮层外部任意页面区域自动平滑关闭（排除触发按钮与已拖出物理试管，防止双切换或闪烁）
+  useEffect(() => {
+    if (!open) return undefined;
+    const handleDocumentPointerDown = (e: PointerEvent) => {
+      if (
+        shouldDismissVialPopoverOnOutsidePointerDown(
+          e.target,
+          popoverRef.current
+        )
+      ) {
+        onClose();
+      }
+    };
+    document.addEventListener('pointerdown', handleDocumentPointerDown, true);
+    return () => {
+      document.removeEventListener('pointerdown', handleDocumentPointerDown, true);
+    };
+  }, [open, onClose]);
+
+  const handleDismissDetachedComplete = useCallback(() => {
+    setDetachedSpawn(null);
+  }, []);
+
+  // 按住浮层内试管本体并拖拽超过阈值后，在当前精确屏幕坐标脱离浮层化为可把玩 2D 刚体物理试管
+  const handleStagePointerDown = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (e.button !== 0) return;
+
+      pendingDragCleanupRef.current?.();
+      const pointerId = e.pointerId;
+      const startX = e.clientX;
+      const startY = e.clientY;
+
+      const cleanup = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onEnd);
+        window.removeEventListener('pointercancel', onEnd);
+        if (pendingDragCleanupRef.current === cleanup) {
+          pendingDragCleanupRef.current = null;
+        }
+      };
+
+      const onMove = (moveEvt: PointerEvent) => {
+        if (moveEvt.pointerId !== pointerId) return;
+        const dist = Math.hypot(moveEvt.clientX - startX, moveEvt.clientY - startY);
+        if (dist < VIAL_DRAG_DETACH_THRESHOLD_PX) return;
+
+        cleanup();
+
+        const svgEl = stageRef.current?.querySelector('svg');
+        const rect = svgEl?.getBoundingClientRect() ?? stageRef.current?.getBoundingClientRect();
+        const scaleX = rect && rect.width > 0 ? rect.width / VIAL_SVG_WIDTH : 1;
+        const scaleY = rect && rect.height > 0 ? rect.height / VIAL_SVG_HEIGHT : 1;
+        const initialX = rect ? rect.left + VIAL_COM_X * scaleX : startX;
+        const initialY = rect ? rect.top + VIAL_COM_Y * scaleY : startY;
+
+        detachedInstanceIdRef.current += 1;
+        setDetachedSpawn({
+          instanceId: detachedInstanceIdRef.current,
+          initialX,
+          initialY,
+          initialGrab: {
+            localX: startX - initialX,
+            localY: startY - initialY,
+            targetX: moveEvt.clientX,
+            targetY: moveEvt.clientY,
+          },
+          initialVisualFill: physicsRef.current.visualFill,
+          initialPhase: physicsRef.current.phase,
+        });
+        onClose();
+      };
+
+      const onEnd = (endEvt: PointerEvent) => {
+        if (endEvt.pointerId !== pointerId) return;
+        cleanup();
+      };
+
+      pendingDragCleanupRef.current = cleanup;
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onEnd);
+      window.addEventListener('pointercancel', onEnd);
+    },
+    [onClose]
+  );
+
   const computeNormalizedStageX = (
     clientX: number,
     el: HTMLDivElement
@@ -454,10 +560,12 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
     : `距目标还差 ${animatedRemainingWords} 词`;
 
   return (
-    <AnimatePresence onExitComplete={handleExitComplete}>
-      {open && (
-        <motion.div
-          data-testid="word-goal-vial-popover"
+    <>
+      <AnimatePresence onExitComplete={handleExitComplete}>
+        {open && (
+          <motion.div
+            ref={popoverRef}
+            data-testid="word-goal-vial-popover"
           role="dialog"
           aria-label="写作目标实体玻璃试管"
           initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 12, scale: 0.95 }}
@@ -511,13 +619,19 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
           <div className="grid grid-cols-[128px_1fr] gap-3.5 items-stretch">
             {/* Left Specimen Stage: Vertical Laboratory Borosilicate Glass Vial */}
             <div
+              ref={stageRef}
               data-testid="word-goal-vial-stage"
               data-hovered={isStageHovered ? 'true' : 'false'}
               onMouseEnter={handleStageMouseEnter}
               onMouseMove={handleStageMouseMove}
               onMouseLeave={handleStageMouseLeave}
-              title={reducedMotion ? '写作目标液位管' : '悬停或划过试管可轻晃管内液面'}
-              className={`relative flex items-center justify-center ${UI_RADIUS_CLASSES.card} py-1 cursor-pointer ${UI_TOKEN_CLASSES.opticalStage}`}
+              onPointerDown={handleStagePointerDown}
+              title={
+                reducedMotion
+                  ? '按住可拖出试管到界面上把玩'
+                  : '悬停轻晃液面 · 按住拖拽可取出实体物理试管'
+              }
+              className={`relative flex items-center justify-center ${UI_RADIUS_CLASSES.card} py-1 cursor-grab active:cursor-grabbing touch-none ${UI_TOKEN_CLASSES.opticalStage}`}
             >
               <WordGoalVialSvg
                 fillPercent={metrics.fillPercent}
@@ -656,8 +770,8 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
                   </motion.button>
                 </form>
                 {!reducedMotion && (
-                  <p className="mt-2 text-[11px] text-[var(--text-muted)] leading-snug">
-                    在试管上轻移指针可轻晃液面
+                  <p className="mt-2 text-[11px] text-[var(--text-muted)] leading-snug whitespace-nowrap">
+                    轻移晃动液面 · 按住拖出把玩
                   </p>
                 )}
               </div>
@@ -665,7 +779,18 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
           </div>
         </motion.div>
       )}
-    </AnimatePresence>
+      </AnimatePresence>
+
+      <DetachedWordGoalVial
+        spawn={detachedSpawn}
+        fillPercent={metrics.fillPercent}
+        reached={metrics.reached}
+        celebrationKey={celebrationKey}
+        tokens={tokens}
+        darkMode={darkMode}
+        onDismissComplete={handleDismissDetachedComplete}
+      />
+    </>
   );
 });
 
