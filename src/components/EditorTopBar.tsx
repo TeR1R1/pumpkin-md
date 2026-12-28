@@ -29,6 +29,7 @@ import {
 import { Z_CLASS, Z_INDEX } from '../constants/zIndex';
 import { SURFACE_SHADOW_VARS } from '../theme';
 import { useMotionConfig } from '../contexts/MotionConfigContext';
+import { computeNextTabIndex, computeTabFocusAfterClose } from '../utils/tabKeyboardNav';
 export const EditorTopBar = React.memo(function EditorTopBar({
   slice,
 }: {
@@ -80,6 +81,42 @@ export const EditorTopBar = React.memo(function EditorTopBar({
   const tapDetent = reducedMotion ? undefined : { scale: pressDetent.scale };
 
   const tabPaths = React.useMemo(() => tabs.map((t) => t.path), [tabs]);
+  const tabRefs = React.useRef<Map<string, HTMLElement>>(new Map());
+  const [rovingTabPath, setRovingTabPath] = React.useState<string>(activeTabPath);
+
+  React.useEffect(() => {
+    setRovingTabPath(activeTabPath);
+  }, [activeTabPath]);
+
+  const effectiveRovingTabPath = React.useMemo(() => {
+    if (rovingTabPath && tabPaths.includes(rovingTabPath)) return rovingTabPath;
+    if (activeTabPath && tabPaths.includes(activeTabPath)) return activeTabPath;
+    return tabPaths[0] ?? '';
+  }, [rovingTabPath, activeTabPath, tabPaths]);
+
+  const focusTabByPath = React.useCallback((targetPath: string | null) => {
+    if (!targetPath) return;
+    setRovingTabPath(targetPath);
+    const el = tabRefs.current.get(targetPath);
+    if (el) {
+      el.focus({ preventScroll: true });
+      el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  }, []);
+
+  const handleCloseTabWithFocus = React.useCallback(
+    (closingPath: string, closingIdx: number) => {
+      const nextFocusPath = computeTabFocusAfterClose(tabPaths, closingIdx);
+      closeTabByPath(closingPath);
+      if (nextFocusPath) {
+        setRovingTabPath(nextFocusPath);
+        window.requestAnimationFrame(() => {
+          tabRefs.current.get(nextFocusPath)?.focus({ preventScroll: true });
+        });
+      }
+    },
+    [tabPaths, closeTabByPath]
+  );
 
   const isCloudSyncActionable =
     cloudSync.status === 'syncing' ||
@@ -174,19 +211,32 @@ export const EditorTopBar = React.memo(function EditorTopBar({
           {/* Draggable & Reorderable File Tabs (Clicking switches tab, dragging reorders smoothly) */}
           <Reorder.Group
             as="nav"
+            role="tablist"
+            aria-label="已打开文档标签"
             axis="x"
             values={tabPaths}
             onReorder={onReorderTabPaths}
             className="flex items-center gap-1 overflow-x-auto no-scrollbar"
           >
-            {tabs.map((tab) => {
+            {tabs.map((tab, tabIdx) => {
               const isCurrent = tab.path === activeTabPath;
+              const isRovingTab = tab.path === effectiveRovingTabPath;
               const isDirty = tab.isDirty;
               return (
                 <Reorder.Item
                   key={tab.path}
+                  ref={(el: HTMLDivElement | null) => {
+                    if (el) {
+                      tabRefs.current.set(tab.path, el);
+                    } else {
+                      tabRefs.current.delete(tab.path);
+                    }
+                  }}
                   value={tab.path}
                   as="div"
+                  role="tab"
+                  aria-selected={isCurrent}
+                  tabIndex={isRovingTab ? 0 : -1}
                   layout="position"
                   transition={uiSpring}
                   whileDrag={{
@@ -202,13 +252,35 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                       isDraggingTabRef.current = false;
                     }, 60);
                   }}
+                  onFocus={() => setRovingTabPath(tab.path)}
+                  onKeyDown={(e: React.KeyboardEvent<HTMLDivElement>) => {
+                    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                    if (e.ctrlKey || e.metaKey || e.altKey) return;
+                    const nextIdx = computeNextTabIndex(tabIdx, tabs.length, e.key);
+                    if (nextIdx !== -1) {
+                      e.preventDefault();
+                      focusTabByPath(tabs[nextIdx]?.path ?? null);
+                      return;
+                    }
+                    if (e.target !== e.currentTarget) return;
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      if (!settingsMaximized && tab.path === activeTabPath) return;
+                      switchToTabByPath(tab.path);
+                      return;
+                    }
+                    if (e.key === 'Delete' && tabs.length > 1) {
+                      e.preventDefault();
+                      handleCloseTabWithFocus(tab.path, tabIdx);
+                    }
+                  }}
                   onClick={() => {
                     if (isDraggingTabRef.current) return;
                     if (!settingsMaximized && tab.path === activeTabPath) return;
                     switchToTabByPath(tab.path);
                   }}
                   title="点击切换文档，按住左右拖动可自由排序"
-                  className={`group relative inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full text-xs font-medium leading-none cursor-grab active:cursor-grabbing transition-colors duration-100 shrink-0 whitespace-nowrap select-none ${
+                  className={`group relative inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full text-xs font-medium leading-none cursor-grab active:cursor-grabbing transition-colors duration-100 shrink-0 whitespace-nowrap select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent-primary)]/70 ${
                     isCurrent
                       ? darkMode
                         ? 'text-[#E3E3E3]'
@@ -235,16 +307,18 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                     }`}
                   />
                   {tabs.length > 1 && (
-                    <span
+                    <button
+                      type="button"
+                      aria-label={`关闭 ${tab.name}`}
                       onPointerDown={(e) => e.stopPropagation()}
                       onClick={(e) => {
                         e.stopPropagation();
-                        closeTabByPath(tab.path);
+                        handleCloseTabWithFocus(tab.path, tabIdx);
                       }}
-                      className="relative z-10 opacity-0 group-hover:opacity-70 hover:!opacity-100 inline-flex items-center justify-center w-4 h-4 shrink-0 rounded-full transition-opacity cursor-pointer"
+                      className="relative z-10 opacity-0 group-hover:opacity-70 group-focus-within:opacity-70 focus-visible:opacity-100 hover:!opacity-100 inline-flex items-center justify-center w-4 h-4 shrink-0 rounded-full transition-opacity cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/70"
                     >
                       <X className="w-3 h-3" />
-                    </span>
+                    </button>
                   )}
                 </Reorder.Item>
               );

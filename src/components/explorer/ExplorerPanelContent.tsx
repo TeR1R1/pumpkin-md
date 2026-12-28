@@ -21,12 +21,19 @@ import { WorkspaceSwitcher, WorkspaceStatusBanner } from '../WorkspaceSwitcher';
 import { SmoothCollapse, SmoothSwap, StableLabelSlot } from '../MotionPrimitives';
 import { ExplorerFileTree } from './ExplorerFileTree';
 import { ExplorerContextMenu, type ExplorerContextMenuState } from './ExplorerContextMenu';
+import {
+  flattenVisibleTree,
+  resolveActiveTreePath,
+  type VisibleTreeEntry,
+} from './treeKeyboardNav';
 
 interface ExplorerPanelContentProps {
   slice: ExplorerSlice;
   variant: 'floating' | 'pinned';
   ctxMenu: ExplorerContextMenuState | null;
+  ctxMenuTriggerRef: React.RefObject<HTMLElement | null>;
   onOpenContextMenu: (e: React.MouseEvent, node: FileNode | null) => void;
+  onOpenContextMenuAtElement: (el: HTMLElement | null, node: FileNode | null) => void;
   onCloseContextMenu: () => void;
 }
 
@@ -34,11 +41,14 @@ export const ExplorerPanelContent = React.memo(function ExplorerPanelContent({
   slice,
   variant,
   ctxMenu,
+  ctxMenuTriggerRef,
   onOpenContextMenu,
+  onOpenContextMenuAtElement,
   onCloseContextMenu,
 }: ExplorerPanelContentProps) {
   const {
     tree,
+    expandedDirs,
     setExpandedDirs,
     starredFilePaths,
     activeTabPath,
@@ -92,6 +102,51 @@ export const ExplorerPanelContent = React.memo(function ExplorerPanelContent({
   const [dragOverDirPath, setDragOverDirPath] = useState<string | null>(null);
   const [externalDragOverDirPath, setExternalDragOverDirPath] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+  const [activeTreePath, setActiveTreePath] = useState<string | null>(null);
+  const treeNodeElementsRef = useRef<Map<string, HTMLDivElement>>(new Map());
+
+  const visibleTreeEntries = useMemo(
+    () => flattenVisibleTree(tree, expandedDirs),
+    [tree, expandedDirs]
+  );
+
+  const visibleEntryByPath = useMemo(() => {
+    const map = new Map<string, VisibleTreeEntry>();
+    for (const entry of visibleTreeEntries) {
+      map.set(entry.path, entry);
+    }
+    return map;
+  }, [visibleTreeEntries]);
+
+  const effectiveActiveTreePath = useMemo(
+    () => resolveActiveTreePath(visibleTreeEntries, activeTreePath, activeTabPath),
+    [visibleTreeEntries, activeTreePath, activeTabPath]
+  );
+
+  const registerTreeNodeElement = useCallback((nodePath: string, el: HTMLDivElement | null) => {
+    if (el) {
+      treeNodeElementsRef.current.set(nodePath, el);
+    } else {
+      treeNodeElementsRef.current.delete(nodePath);
+    }
+  }, []);
+
+  const focusTreeNodeByPath = useCallback((targetPath: string, fallbackPath?: string) => {
+    const targetEl =
+      treeNodeElementsRef.current.get(targetPath) ??
+      (fallbackPath ? treeNodeElementsRef.current.get(fallbackPath) : undefined);
+    const resolvedPath =
+      treeNodeElementsRef.current.has(targetPath)
+        ? targetPath
+        : fallbackPath && treeNodeElementsRef.current.has(fallbackPath)
+        ? fallbackPath
+        : targetPath;
+    setActiveTreePath(resolvedPath);
+    if (targetEl) {
+      targetEl.focus({ preventScroll: true });
+      targetEl.scrollIntoView({ block: 'nearest' });
+    }
+  }, []);
 
   const clearHoverExpandTimer = useCallback(() => {
     if (hoverExpandTimerRef.current) {
@@ -397,12 +452,29 @@ export const ExplorerPanelContent = React.memo(function ExplorerPanelContent({
                   <div
                     key={`starred:${node.path}`}
                     data-testid="explorer-starred-row"
+                    role="button"
+                    tabIndex={0}
+                    aria-current={isActive ? 'page' : undefined}
                     onClick={() => {
                       openFile(node.path);
                       if (!explorerPinned) setExplorerPopoverOpen(false);
                     }}
+                    onKeyDown={(e) => {
+                      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                      if (e.target !== e.currentTarget) return;
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        openFile(node.path);
+                        if (!explorerPinned) setExplorerPopoverOpen(false);
+                        return;
+                      }
+                      if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+                        e.preventDefault();
+                        onOpenContextMenuAtElement(e.currentTarget, node);
+                      }
+                    }}
                     onContextMenu={(e) => onOpenContextMenu(e, node)}
-                    className={`group relative flex items-center justify-between pl-3 pr-2.5 py-1.5 rounded-xl text-xs cursor-pointer transition-colors duration-100 ${
+                    className={`group relative flex items-center justify-between pl-3 pr-2.5 py-1.5 rounded-xl text-xs cursor-pointer transition-colors duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/70 ${
                       isActive
                         ? darkMode
                           ? 'text-[#A8C7FA]'
@@ -439,7 +511,7 @@ export const ExplorerPanelContent = React.memo(function ExplorerPanelContent({
                         e.stopPropagation();
                         toggleStarredFile(node.path);
                       }}
-                      className={`relative z-10 p-1 rounded-lg opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-150 cursor-pointer shrink-0 ml-1 ${
+                      className={`relative z-10 p-1 rounded-lg opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity duration-150 cursor-pointer shrink-0 ml-1 ${
                         darkMode
                           ? 'hover:bg-white/10 text-[#FDD663]'
                           : 'hover:bg-black/[0.06] text-[#B45309]'
@@ -453,22 +525,31 @@ export const ExplorerPanelContent = React.memo(function ExplorerPanelContent({
             </div>
           </div>
         </SmoothCollapse>
-        <ExplorerFileTree
-          slice={slice}
-          nodes={tree}
-          activeRootPath={activeRootPath}
-          draggedPath={draggedPath}
-          setDraggedPath={setDraggedPath}
-          dragOverDirPath={dragOverDirPath}
-          setDragOverDirPath={setDragOverDirPath}
-          externalDragOverDirPath={externalDragOverDirPath}
-          setExternalDragOverDirPath={setExternalDragOverDirPath}
-          isExternalFileDrag={isExternalFileDrag}
-          handleExternalDropFiles={handleExternalDropFiles}
-          clearHoverExpandTimer={clearHoverExpandTimer}
-          scheduleHoverExpand={scheduleHoverExpand}
-          onOpenContextMenu={onOpenContextMenu}
-        />
+        <div role="tree" aria-label="工作区文件树">
+          <ExplorerFileTree
+            slice={slice}
+            nodes={tree}
+            activeRootPath={activeRootPath}
+            draggedPath={draggedPath}
+            setDraggedPath={setDraggedPath}
+            dragOverDirPath={dragOverDirPath}
+            setDragOverDirPath={setDragOverDirPath}
+            externalDragOverDirPath={externalDragOverDirPath}
+            setExternalDragOverDirPath={setExternalDragOverDirPath}
+            isExternalFileDrag={isExternalFileDrag}
+            handleExternalDropFiles={handleExternalDropFiles}
+            clearHoverExpandTimer={clearHoverExpandTimer}
+            scheduleHoverExpand={scheduleHoverExpand}
+            onOpenContextMenu={onOpenContextMenu}
+            onOpenContextMenuAtElement={onOpenContextMenuAtElement}
+            visibleEntries={visibleTreeEntries}
+            visibleEntryByPath={visibleEntryByPath}
+            activeTreePath={effectiveActiveTreePath}
+            setActiveTreePath={setActiveTreePath}
+            registerTreeNodeElement={registerTreeNodeElement}
+            focusTreeNodeByPath={focusTreeNodeByPath}
+          />
+        </div>
         <AnimatePresence initial={false}>
           {externalDragOverDirPath && (
             <motion.div
@@ -500,6 +581,7 @@ export const ExplorerPanelContent = React.memo(function ExplorerPanelContent({
         slice={slice}
         activeRootPath={activeRootPath}
         ctxMenu={ctxMenu}
+        triggerElRef={ctxMenuTriggerRef}
         onClose={onCloseContextMenu}
       />
     </>

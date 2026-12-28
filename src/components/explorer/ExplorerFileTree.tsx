@@ -16,6 +16,7 @@ import { FileNode } from '../../types/editor';
 import { useMotionConfig } from '../../contexts/MotionConfigContext';
 import type { ExplorerSlice } from '../../hooks/useAppSlices';
 import { SmoothCollapse } from '../MotionPrimitives';
+import { computeTreeKeyAction, type VisibleTreeEntry } from './treeKeyboardNav';
 
 interface ExplorerFileTreeProps {
   slice: ExplorerSlice;
@@ -33,6 +34,13 @@ interface ExplorerFileTreeProps {
   clearHoverExpandTimer: () => void;
   scheduleHoverExpand: (dirPath: string) => void;
   onOpenContextMenu: (e: React.MouseEvent, node: FileNode | null) => void;
+  onOpenContextMenuAtElement: (el: HTMLElement | null, node: FileNode | null) => void;
+  visibleEntries: readonly VisibleTreeEntry[];
+  visibleEntryByPath: ReadonlyMap<string, VisibleTreeEntry>;
+  activeTreePath: string | null;
+  setActiveTreePath: React.Dispatch<React.SetStateAction<string | null>>;
+  registerTreeNodeElement: (nodePath: string, el: HTMLDivElement | null) => void;
+  focusTreeNodeByPath: (targetPath: string, fallbackPath?: string) => void;
   starredPathSet?: ReadonlySet<string>;
 }
 
@@ -52,6 +60,13 @@ export const ExplorerFileTree = React.memo(function ExplorerFileTree({
   clearHoverExpandTimer,
   scheduleHoverExpand,
   onOpenContextMenu,
+  onOpenContextMenuAtElement,
+  visibleEntries,
+  visibleEntryByPath,
+  activeTreePath,
+  setActiveTreePath,
+  registerTreeNodeElement,
+  focusTreeNodeByPath,
   starredPathSet: starredPathSetProp,
 }: ExplorerFileTreeProps) {
   const {
@@ -91,6 +106,7 @@ export const ExplorerFileTree = React.memo(function ExplorerFileTree({
         const isActive = activeTabPath === node.path;
         const isStarred = !isDir && starredPathSet.has(node.path);
         const isRenaming = renamingItem?.oldPath === node.path;
+        const isRovingActive = activeTreePath === node.path;
         const canDrag = !isRootHome && !isRenaming;
         const targetDirForDrop = isDir
           ? node.path
@@ -101,9 +117,74 @@ export const ExplorerFileTree = React.memo(function ExplorerFileTree({
             externalDragOverDirPath === node.path);
 
         return (
-          <div key={node.path}>
+          <div key={node.path} role="none">
             <div
+              ref={(el) => registerTreeNodeElement(node.path, el)}
+              role="treeitem"
+              aria-level={depth + 1}
+              aria-selected={isActive}
+              aria-expanded={isDir ? isExpanded : undefined}
+              tabIndex={isRovingActive ? 0 : -1}
+              data-tree-path={node.path}
               draggable={canDrag}
+              onFocus={() => setActiveTreePath(node.path)}
+              onKeyDown={(e) => {
+                const entry = visibleEntryByPath.get(node.path);
+                if (!entry) return;
+                const targetEl = e.target as HTMLElement | null;
+                const isFromInput = Boolean(
+                  targetEl &&
+                    (targetEl.tagName === 'INPUT' ||
+                      targetEl.tagName === 'TEXTAREA' ||
+                      targetEl.isContentEditable)
+                );
+                const action = computeTreeKeyAction(
+                  {
+                    key: e.key,
+                    keyCode: e.keyCode,
+                    isComposing: e.nativeEvent.isComposing,
+                    shiftKey: e.shiftKey,
+                    ctrlKey: e.ctrlKey,
+                    metaKey: e.metaKey,
+                    altKey: e.altKey,
+                    isFromInput,
+                    isFromInnerControl: e.target !== e.currentTarget,
+                  },
+                  entry,
+                  visibleEntries,
+                  activeRootPath
+                );
+                if (!action) return;
+                e.preventDefault();
+                e.stopPropagation();
+                switch (action.type) {
+                  case 'focus':
+                    focusTreeNodeByPath(action.path);
+                    break;
+                  case 'expand':
+                    setExpandedDirs((prev) => ({ ...prev, [action.path]: true }));
+                    break;
+                  case 'collapse':
+                    setExpandedDirs((prev) => ({ ...prev, [action.path]: false }));
+                    break;
+                  case 'toggleDir':
+                    setExpandedDirs((prev) => ({ ...prev, [action.path]: !prev[action.path] }));
+                    break;
+                  case 'openFile':
+                    openFile(action.path);
+                    if (!explorerPinned) setExplorerPopoverOpen(false);
+                    break;
+                  case 'rename':
+                    setRenamingItem({ oldPath: action.node.path, name: action.node.name });
+                    break;
+                  case 'delete':
+                    void handleDeleteNode(action.node, e);
+                    break;
+                  case 'contextMenu':
+                    onOpenContextMenuAtElement(e.currentTarget, action.node);
+                    break;
+                }
+              }}
               onDragStart={(e) => {
                 if (!canDrag) {
                   e.preventDefault();
@@ -185,6 +266,7 @@ export const ExplorerFileTree = React.memo(function ExplorerFileTree({
               }}
               onContextMenu={(e) => onOpenContextMenu(e, node)}
               onClick={() => {
+                setActiveTreePath(node.path);
                 if (isDir) {
                   setExpandedDirs((prev) => ({ ...prev, [node.path]: !prev[node.path] }));
                 } else {
@@ -193,7 +275,7 @@ export const ExplorerFileTree = React.memo(function ExplorerFileTree({
                 }
               }}
               style={{ paddingLeft: `${depth * 14 + 12}px` }}
-              className={`group relative flex items-center justify-between pr-2.5 py-1.5 rounded-xl text-xs cursor-pointer transition-colors duration-100 ${
+              className={`group relative flex items-center justify-between pr-2.5 py-1.5 rounded-xl text-xs cursor-pointer transition-colors duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/70 ${
                 isDropTarget
                   ? darkMode
                     ? 'ring-1 ring-[#A8C7FA]/75 bg-[#A8C7FA]/16 text-[#E3E3E3]'
@@ -249,17 +331,38 @@ export const ExplorerFileTree = React.memo(function ExplorerFileTree({
                 {isRenaming ? (
                   <input
                     autoFocus
+                    aria-label={`重命名 ${node.name}`}
                     value={renamingItem.name}
                     onChange={(e) =>
                       setRenamingItem({ ...renamingItem, name: e.target.value })
                     }
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter') handleConfirmRename();
-                      if (e.key === 'Escape') setRenamingItem(null);
+                      e.stopPropagation();
+                      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        const trimmed = renamingItem.name.trim();
+                        const parentPrefix = node.path.slice(0, node.path.lastIndexOf('/'));
+                        const nextPath =
+                          trimmed && trimmed !== node.name
+                            ? parentPrefix
+                              ? `${parentPrefix}/${trimmed}`
+                              : trimmed
+                            : node.path;
+                        void Promise.resolve(handleConfirmRename()).finally(() => {
+                          window.requestAnimationFrame(() =>
+                            focusTreeNodeByPath(nextPath, node.path)
+                          );
+                        });
+                      } else if (e.key === 'Escape') {
+                        e.preventDefault();
+                        setRenamingItem(null);
+                        window.requestAnimationFrame(() => focusTreeNodeByPath(node.path));
+                      }
                     }}
                     onBlur={handleConfirmRename}
                     onClick={(e) => e.stopPropagation()}
-                    className="w-full h-6 px-2 text-xs leading-6 rounded-md bg-[var(--surface-input)] text-[var(--text-primary)] outline-none ring-1 ring-[var(--accent-primary)]"
+                    className="w-full h-6 px-2 text-xs leading-6 rounded-md bg-[var(--surface-input)] text-[var(--text-primary)] ring-1 ring-[var(--accent-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                   />
                 ) : (
                   <span className="truncate leading-6">{node.name}</span>
@@ -270,7 +373,9 @@ export const ExplorerFileTree = React.memo(function ExplorerFileTree({
                 <div className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 flex items-center gap-0.5 transition-opacity duration-150">
                   {!isDir && (
                     <button
+                      type="button"
                       title="复制文件路径指令"
+                      aria-label={`复制 ${node.name} 文件路径指令`}
                       onClick={(e) => {
                         e.stopPropagation();
                         copyToClipboard(
@@ -279,7 +384,7 @@ export const ExplorerFileTree = React.memo(function ExplorerFileTree({
                           `已复制 ${node.name} 的引用指令`
                         );
                       }}
-                      className="p-1 rounded-lg hover:bg-[var(--surface-hover)] text-[var(--text-muted)] hover:text-[var(--accent-primary)]"
+                      className="p-1 rounded-lg hover:bg-[var(--surface-hover)] text-[var(--text-muted)] hover:text-[var(--accent-primary)] focus-visible:opacity-100"
                     >
                       <Copy className="w-3.5 h-3.5" />
                     </button>
@@ -287,7 +392,9 @@ export const ExplorerFileTree = React.memo(function ExplorerFileTree({
                   {isDir && (
                     <>
                       <button
+                        type="button"
                         title="在此新建文档"
+                        aria-label={`在 ${node.name} 新建文档`}
                         onClick={(e) => {
                           e.stopPropagation();
                           setExpandedDirs((prev) => ({ ...prev, [node.path]: true }));
@@ -297,12 +404,14 @@ export const ExplorerFileTree = React.memo(function ExplorerFileTree({
                             name: '',
                           });
                         }}
-                        className="p-1 rounded-lg hover:bg-[var(--surface-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        className="p-1 rounded-lg hover:bg-[var(--surface-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)] focus-visible:opacity-100"
                       >
                         <FilePlus className="w-3.5 h-3.5" />
                       </button>
                       <button
+                        type="button"
                         title="在此新建子文件夹"
+                        aria-label={`在 ${node.name} 新建子文件夹`}
                         onClick={(e) => {
                           e.stopPropagation();
                           setExpandedDirs((prev) => ({ ...prev, [node.path]: true }));
@@ -312,7 +421,7 @@ export const ExplorerFileTree = React.memo(function ExplorerFileTree({
                             name: '',
                           });
                         }}
-                        className="p-1 rounded-lg hover:bg-[var(--surface-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        className="p-1 rounded-lg hover:bg-[var(--surface-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)] focus-visible:opacity-100"
                       >
                         <FolderPlus className="w-3.5 h-3.5" />
                       </button>
@@ -321,19 +430,23 @@ export const ExplorerFileTree = React.memo(function ExplorerFileTree({
                   {!isRootHome && (
                     <>
                       <button
+                        type="button"
                         title="重命名"
+                        aria-label={`重命名 ${node.name}`}
                         onClick={(e) => {
                           e.stopPropagation();
                           setRenamingItem({ oldPath: node.path, name: node.name });
                         }}
-                        className="p-1 rounded-lg hover:bg-[var(--surface-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        className="p-1 rounded-lg hover:bg-[var(--surface-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)] focus-visible:opacity-100"
                       >
                         <Edit3 className="w-3.5 h-3.5" />
                       </button>
                       <button
+                        type="button"
                         title="删除"
+                        aria-label={`删除 ${node.name}`}
                         onClick={(e) => handleDeleteNode(node, e)}
-                        className="p-1 rounded-lg hover:bg-[var(--accent-danger-soft-hover)] text-[var(--text-muted)] hover:text-[var(--accent-danger)]"
+                        className="p-1 rounded-lg hover:bg-[var(--accent-danger-soft-hover)] text-[var(--text-muted)] hover:text-[var(--accent-danger)] focus-visible:opacity-100"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -359,8 +472,8 @@ export const ExplorerFileTree = React.memo(function ExplorerFileTree({
                           ? 'opacity-100 text-[#FDD663] hover:bg-white/10'
                           : 'opacity-100 text-[#B45309] hover:bg-black/[0.06]'
                         : darkMode
-                        ? 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 text-[var(--text-muted)] hover:text-[#FDD663] hover:bg-white/10'
-                        : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 text-[var(--text-muted)] hover:text-[#B45309] hover:bg-black/[0.06]'
+                        ? 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 text-[var(--text-muted)] hover:text-[#FDD663] hover:bg-white/10'
+                        : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 text-[var(--text-muted)] hover:text-[#B45309] hover:bg-black/[0.06]'
                     }`}
                   >
                     <motion.span
@@ -396,6 +509,7 @@ export const ExplorerFileTree = React.memo(function ExplorerFileTree({
                   )}
                   <input
                     autoFocus
+                    aria-label={creatingItem.type === 'file' ? '新建文件名' : '新建文件夹名'}
                     placeholder={
                       creatingItem.type === 'file' ? '新文件名 (回车创建)' : '新文件夹名 (回车创建)'
                     }
@@ -404,11 +518,31 @@ export const ExplorerFileTree = React.memo(function ExplorerFileTree({
                       setCreatingItem({ ...creatingItem, name: e.target.value })
                     }
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter') handleConfirmCreate();
-                      if (e.key === 'Escape') setCreatingItem(null);
+                      e.stopPropagation();
+                      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        const trimmed = creatingItem.name.trim();
+                        const createdName =
+                          creatingItem.type === 'file' && trimmed && !trimmed.includes('.')
+                            ? `${trimmed}.md`
+                            : trimmed;
+                        const createdPath = createdName
+                          ? `${node.path}/${createdName}`
+                          : node.path;
+                        void Promise.resolve(handleConfirmCreate()).finally(() => {
+                          window.requestAnimationFrame(() =>
+                            focusTreeNodeByPath(createdPath, node.path)
+                          );
+                        });
+                      } else if (e.key === 'Escape') {
+                        e.preventDefault();
+                        setCreatingItem(null);
+                        window.requestAnimationFrame(() => focusTreeNodeByPath(node.path));
+                      }
                     }}
                     onBlur={handleConfirmCreate}
-                    className="w-full px-2 py-1 text-xs rounded-lg bg-[var(--surface-input)] text-[var(--text-primary)] outline-none ring-1 ring-[var(--accent-primary)]"
+                    className="w-full px-2 py-1 text-xs rounded-lg bg-[var(--surface-input)] text-[var(--text-primary)] ring-1 ring-[var(--accent-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
                   />
                 </div>
               )}
@@ -416,24 +550,33 @@ export const ExplorerFileTree = React.memo(function ExplorerFileTree({
 
             <SmoothCollapse open={Boolean(isDir && isExpanded && node.children)}>
               {isDir && isExpanded && node.children ? (
-                <ExplorerFileTree
-                  slice={slice}
-                  nodes={node.children}
-                  depth={depth + 1}
-                  activeRootPath={activeRootPath}
-                  draggedPath={draggedPath}
-                  setDraggedPath={setDraggedPath}
-                  dragOverDirPath={dragOverDirPath}
-                  setDragOverDirPath={setDragOverDirPath}
-                  externalDragOverDirPath={externalDragOverDirPath}
-                  setExternalDragOverDirPath={setExternalDragOverDirPath}
-                  isExternalFileDrag={isExternalFileDrag}
-                  handleExternalDropFiles={handleExternalDropFiles}
-                  clearHoverExpandTimer={clearHoverExpandTimer}
-                  scheduleHoverExpand={scheduleHoverExpand}
-                  onOpenContextMenu={onOpenContextMenu}
-                  starredPathSet={starredPathSet}
-                />
+                <div role="group">
+                  <ExplorerFileTree
+                    slice={slice}
+                    nodes={node.children}
+                    depth={depth + 1}
+                    activeRootPath={activeRootPath}
+                    draggedPath={draggedPath}
+                    setDraggedPath={setDraggedPath}
+                    dragOverDirPath={dragOverDirPath}
+                    setDragOverDirPath={setDragOverDirPath}
+                    externalDragOverDirPath={externalDragOverDirPath}
+                    setExternalDragOverDirPath={setExternalDragOverDirPath}
+                    isExternalFileDrag={isExternalFileDrag}
+                    handleExternalDropFiles={handleExternalDropFiles}
+                    clearHoverExpandTimer={clearHoverExpandTimer}
+                    scheduleHoverExpand={scheduleHoverExpand}
+                    onOpenContextMenu={onOpenContextMenu}
+                    onOpenContextMenuAtElement={onOpenContextMenuAtElement}
+                    visibleEntries={visibleEntries}
+                    visibleEntryByPath={visibleEntryByPath}
+                    activeTreePath={activeTreePath}
+                    setActiveTreePath={setActiveTreePath}
+                    registerTreeNodeElement={registerTreeNodeElement}
+                    focusTreeNodeByPath={focusTreeNodeByPath}
+                    starredPathSet={starredPathSet}
+                  />
+                </div>
               ) : null}
             </SmoothCollapse>
           </div>

@@ -384,8 +384,8 @@ export function useFileTreeOperations({
     }
   };
 
-  const handleDeleteNode = async (node: FileNode, e: React.MouseEvent) => {
-    e.stopPropagation();
+  const handleDeleteNode = async (node: FileNode, e?: React.SyntheticEvent) => {
+    e?.stopPropagation();
     const provider = workspaceProviderRef.current;
     const wsId = activeWorkspaceIdRef.current;
     if (node.path === activeWorkspaceRootPath) {
