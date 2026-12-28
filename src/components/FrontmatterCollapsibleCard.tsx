@@ -1,7 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, SlidersHorizontal } from 'lucide-react';
 import { motion } from 'motion/react';
-import type { SemanticPalette } from '../types/editor';
+import type { FrontmatterDisplayMode, SemanticPalette } from '../types/editor';
 import type {
   FrontmatterEntry,
   YamlFrontmatterBlock,
@@ -13,6 +13,7 @@ export interface FrontmatterCollapsibleCardProps {
   frontmatter: YamlFrontmatterBlock;
   darkMode: boolean;
   palette: SemanticPalette;
+  displayMode?: Exclude<FrontmatterDisplayMode, 'hidden'>;
   onTagClick?: (tag: string) => void;
   onDoubleClickLine?: (lineNumber: number) => void;
 }
@@ -91,11 +92,16 @@ function buildSummaryChips(entries: readonly FrontmatterEntry[]): SummaryChip[] 
 export const FrontmatterCollapsibleCard = React.memo(function FrontmatterCollapsibleCard({
   frontmatter,
   palette,
+  displayMode = 'collapsed',
   onTagClick,
   onDoubleClickLine,
 }: FrontmatterCollapsibleCardProps) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(displayMode === 'expanded');
   const { uiSpring, reducedMotion } = useMotionConfig();
+
+  useEffect(() => {
+    setExpanded(displayMode === 'expanded');
+  }, [displayMode]);
 
   const summaryChips = useMemo(
     () => buildSummaryChips(frontmatter.entries),

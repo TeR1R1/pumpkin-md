@@ -110,6 +110,27 @@ describe('Settings Center: DEFAULT_EDITOR_PREFS & 100% reset coverage', () => {
     assert.equal(isCardModified('card:font-family', prefs), false);
     assert.equal(isCardModified('card:cloud-sync', prefs), false);
     assert.equal(countModifiedPrefs(prefs), 4);
+
+    // Verify all 4 new auxiliary overlay preferences participate in per-card modification & count tracking
+    prefs.smartEditing.expTableToolbar = false;
+    prefs.workspace.showFootnotePreview = false;
+    prefs.workspace.showRichPreviewDock = false;
+    prefs.workspace.frontmatterDisplayMode = 'expanded';
+
+    assert.equal(isCardModified('card:selection-table', prefs), true);
+    assert.equal(isCardModified('card:interface-display', prefs), true);
+    assert.equal(countModifiedPrefs(prefs), 8);
+  });
+
+  it('links word-goal-vial and focus-prism descriptions to statusBarMode and provides statusbar-mode jump buttons', () => {
+    const registrySrc = readSrc('src/components/settings/useSettingsRegistry.tsx');
+    assert.match(registrySrc, /statusBarMode:\s*workspace\.statusBarMode/);
+
+    const expSrc = readSrc('src/components/settings/domains/experimental.tsx');
+    assert.match(expSrc, /statusBarMode === 'full'/);
+    assert.match(expSrc, /data-testid="exp-word-goal-goto-statusbar"/);
+    assert.match(expSrc, /data-testid="exp-focus-prism-goto-statusbar"/);
+    assert.match(expSrc, /onJumpToSettingItem\('workspace',\s*'item:statusbar-mode'\)/);
   });
 });
 

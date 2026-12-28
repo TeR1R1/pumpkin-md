@@ -25,6 +25,7 @@ import {
   FocusGranularity,
   StatusBarMode,
   HeadingCollapseHintMode,
+  FrontmatterDisplayMode,
   SemanticPalette,
   OpenFileTab,
   PageTransitionVariants,
@@ -89,6 +90,7 @@ export interface SmartEditingPrefs {
   expUrlQuickOpen: boolean;
   expSelectionBar: boolean;
   expTableAlign: boolean;
+  expTableToolbar: boolean;
   expWordHighlight: boolean;
   expSmartPaste: boolean;
   expCleanCopy: boolean;
@@ -120,6 +122,9 @@ export interface WorkspacePrefs {
   statusBarShowFontSize: boolean;
   statusBarShowReadingProgress: boolean;
   headingCollapseHintMode: HeadingCollapseHintMode;
+  showFootnotePreview: boolean;
+  showRichPreviewDock: boolean;
+  frontmatterDisplayMode: FrontmatterDisplayMode;
 }
 
 export interface ExperimentalPrefs {
@@ -187,6 +192,9 @@ export interface SettingsSharedProps {
   currentDoc: OpenFileTab | null;
   cloudSync?: CloudSyncController;
   initialSettingsCategory?: SettingsCategoryId;
+  initialSettingsItemId?: string | null;
+  initialSettingsJumpNonce?: number;
+  openSettingsAt?: (category: SettingsCategoryId, itemId?: string | null) => void;
   activeWorkspaceName?: string;
   exportWorkspaceZip?: (targetPath?: string) => Promise<void>;
 }

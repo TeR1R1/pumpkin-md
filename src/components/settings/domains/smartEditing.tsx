@@ -25,6 +25,7 @@ const SMART_INPUT_ITEM_IDS = [
 const SELECTION_TABLE_ITEM_IDS = [
   'item:selection-bar',
   'item:table-align',
+  'item:table-toolbar',
   'item:word-highlight',
   'item:smart-paste',
   'item:clean-copy',
@@ -55,6 +56,7 @@ export function buildSmartEditingItems({
     expUrlQuickOpen,
     expSelectionBar,
     expTableAlign,
+    expTableToolbar,
     expWordHighlight,
     expSmartPaste,
     expCleanCopy,
@@ -246,6 +248,17 @@ export function buildSmartEditingItems({
       keywords: '表格 对齐 列宽 table align',
       checked: expTableAlign,
       onToggle: () => updatePref('smartEditing', 'expTableAlign', (v) => !v),
+    },
+    {
+      id: 'item:table-toolbar',
+      cardId: 'card:selection-table',
+      cardTitle: '选区与表格',
+      category: 'smart-editing',
+      label: '表格浮动工具条',
+      desc: '光标位于表格内时在表头上方弹出对齐与增删行列工具条',
+      keywords: '表格 浮动 工具条 表头 行列 对齐 table floating toolbar',
+      checked: expTableToolbar,
+      onToggle: () => updatePref('smartEditing', 'expTableToolbar', (v) => !v),
     },
     {
       id: 'item:word-highlight',

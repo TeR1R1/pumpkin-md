@@ -18,6 +18,7 @@ import {
   QuoteBlockStyleId,
   TableColumnAlign,
   HeadingCollapseHintMode,
+  FrontmatterDisplayMode,
 } from '../types/editor';
 import {
   getStatusBadgeStyle,
@@ -81,6 +82,7 @@ export interface RichMarkdownRenderOptions {
   headingSections?: Map<number, HeadingSectionRange>;
   headingCollapseHintMode?: HeadingCollapseHintMode;
   frontmatter?: YamlFrontmatterBlock | null;
+  frontmatterDisplayMode?: FrontmatterDisplayMode;
   footnotesIndex?: FootnotesIndex;
   onToggleHeadingCollapse?: (lineIdx: number) => void;
   onTagClick?: (tag: string) => void;
@@ -1403,6 +1405,8 @@ export function renderRichLiveMarkdown(
       : null;
   const headingCollapseHintMode: HeadingCollapseHintMode =
     options?.headingCollapseHintMode ?? 'always';
+  const frontmatterDisplayMode: FrontmatterDisplayMode =
+    options?.frontmatterDisplayMode ?? 'collapsed';
   const docPath = options?.docPath;
   const onToggleHeadingCollapse = options?.onToggleHeadingCollapse;
   const onTagClick = options?.onTagClick;
@@ -1435,13 +1439,14 @@ export function renderRichLiveMarkdown(
 
   // Leading YAML Frontmatter Collapsible Capsule (intercepted before HR_LINE_REGEX)
   if (frontmatter) {
-    if (vStart === 0) {
+    if (vStart === 0 && frontmatterDisplayMode !== 'hidden') {
       elements.push(
         <FrontmatterCollapsibleCard
           key="rmd-frontmatter"
           frontmatter={frontmatter}
           darkMode={darkMode}
           palette={palette}
+          displayMode={frontmatterDisplayMode}
           onTagClick={onTagClick}
           onDoubleClickLine={onDoubleClickLine}
         />

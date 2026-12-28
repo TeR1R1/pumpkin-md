@@ -53,6 +53,7 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     setActiveTabPath,
     setSaveState,
     setToastMessage,
+    settingsMaximized,
     setSettingsMaximized,
     setControlCenterOpen,
     setExplorerPopoverOpen,
@@ -90,7 +91,19 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
   >(null);
   const [initialSettingsCategory, setInitialSettingsCategory] =
     useState<SettingsCategoryId>('all');
+  const [initialSettingsItemId, setInitialSettingsItemId] = useState<string | null>(null);
+  const [initialSettingsJumpNonce, setInitialSettingsJumpNonce] = useState<number>(0);
+  const prevSettingsMaximizedRef = useRef<boolean>(settingsMaximized);
   const errorToastCooldownRef = useRef<Map<string, number>>(new Map());
+
+  // 关闭设置中心后清理上一次的定向跳转目标，避免后续常规打开时重复跳转
+  useEffect(() => {
+    if (prevSettingsMaximizedRef.current && !settingsMaximized) {
+      setInitialSettingsCategory('all');
+      setInitialSettingsItemId(null);
+    }
+    prevSettingsMaximizedRef.current = settingsMaximized;
+  }, [settingsMaximized]);
 
   // Snapshot the currently mounted scroll container's scrollTop for the active document before any tab/page switch or auto-save
   const snapshotCurrentDocScroll = useCallback(() => {
@@ -1009,18 +1022,27 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
   });
   cloudSyncRecordRef.current = cloudSync.recordLocalChange;
 
+  const openSettingsAt = useCallback(
+    (category: SettingsCategoryId, itemId?: string | null) => {
+      void flushDirtyDocs(false);
+      setInitialSettingsCategory(category);
+      setInitialSettingsItemId(itemId ?? null);
+      setInitialSettingsJumpNonce((n) => n + 1);
+      setControlCenterOpen(false);
+      setExplorerPopoverOpen(false);
+      setSettingsMaximized(true);
+    },
+    [
+      flushDirtyDocs,
+      setControlCenterOpen,
+      setExplorerPopoverOpen,
+      setSettingsMaximized,
+    ]
+  );
+
   const openCloudSyncSettings = useCallback(() => {
-    void flushDirtyDocs(false);
-    setInitialSettingsCategory('workspace');
-    setControlCenterOpen(false);
-    setExplorerPopoverOpen(false);
-    setSettingsMaximized(true);
-  }, [
-    flushDirtyDocs,
-    setControlCenterOpen,
-    setExplorerPopoverOpen,
-    setSettingsMaximized,
-  ]);
+    openSettingsAt('workspace', null);
+  }, [openSettingsAt]);
 
   return {
     showToast,
@@ -1035,6 +1057,10 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     cloudSync,
     initialSettingsCategory,
     setInitialSettingsCategory,
+    initialSettingsItemId,
+    setInitialSettingsItemId,
+    initialSettingsJumpNonce,
+    openSettingsAt,
     openCloudSyncSettings,
     switchToServerWorkspace,
     openLocalDirectoryPicker,
