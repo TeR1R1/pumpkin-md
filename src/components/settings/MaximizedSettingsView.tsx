@@ -47,7 +47,13 @@ import {
   UI_TOKEN_CLASSES,
   getSurfaceClass,
 } from '../../theme';
-import { SmoothPresence, SmoothSwap } from '../MotionPrimitives';
+import {
+  SmoothExpandablePill,
+  SmoothHorizontalCollapse,
+  SmoothPresence,
+  SmoothSwap,
+  useRetainedValue,
+} from '../MotionPrimitives';
 
 function getResponsiveColumnCount(): number {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
@@ -610,8 +616,9 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
 
           <div className="flex items-center gap-1 shrink-0">
             {canResetCard && (
-              <button
-                type="button"
+              <SmoothExpandablePill
+                size="sm"
+                expanded={cardModified}
                 disabled={!cardModified}
                 data-testid={`card-reset-${card.id}`}
                 onClick={(e) => {
@@ -624,17 +631,17 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
                     ? `恢复「${card.title}」默认设置`
                     : '当前已是默认设置'
                 }
-                className={`inline-flex items-center gap-1 rounded-full text-[11px] font-medium transition-colors shrink-0 ${
+                className={`text-[11px] font-medium transition-colors ${
                   cardModified
                     ? darkMode
-                      ? 'px-2 py-1 bg-[#FDD663]/14 text-[#FDD663] hover:bg-[#FDD663]/22 cursor-pointer'
-                      : 'px-2 py-1 bg-[#D3E3FD] text-[#0B57D0] hover:bg-[#0B57D0]/20 cursor-pointer'
-                    : 'p-1.5 text-[var(--text-muted)]/75 cursor-default'
+                      ? 'bg-[#FDD663]/14 text-[#FDD663] hover:bg-[#FDD663]/22 cursor-pointer'
+                      : 'bg-[#D3E3FD] text-[#0B57D0] hover:bg-[#0B57D0]/20 cursor-pointer'
+                    : 'text-[var(--text-muted)]/75 cursor-default'
                 }`}
+                icon={<RotateCcw className="w-3 h-3 shrink-0" />}
               >
-                <RotateCcw className="w-3 h-3" />
-                {cardModified && <span>恢复默认</span>}
-              </button>
+                <span>恢复默认</span>
+              </SmoothExpandablePill>
             )}
 
             <button
@@ -689,6 +696,13 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
         : '已恢复全部默认设置'
     );
   }, [resetAllPrefs, alsoResetPinned, setPinnedQuickSettingIds, showToast]);
+
+  const hasModifiedPrefs = modifiedPrefCount > 0;
+  // 归零退场期间保留上次非零计数，避免收起动画中途闪现 0
+  const retainedModifiedPrefCount = useRetainedValue(
+    modifiedPrefCount,
+    hasModifiedPrefs
+  );
 
   return (
     <motion.main
@@ -763,21 +777,29 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
                   setResetAllModalOpen(true);
                 }}
                 data-testid="settings-reset-all-btn"
-                className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-xs font-medium transition-colors cursor-pointer shrink-0 ${
-                  modifiedPrefCount > 0
+                className={`inline-flex items-center h-8 px-3 rounded-full text-xs font-medium transition-colors cursor-pointer shrink-0 ${
+                  hasModifiedPrefs
                     ? 'bg-[var(--accent-danger-soft)] hover:bg-[var(--accent-danger-soft-hover)] text-[var(--accent-danger)]'
                     : darkMode
                     ? 'bg-white/[0.06] hover:bg-white/[0.11] text-[#C4C7C5]'
                     : 'bg-black/[0.04] hover:bg-black/[0.08] text-[#444746]'
                 }`}
               >
-                <RotateCcw className="w-3.5 h-3.5" />
+                <RotateCcw className="w-3.5 h-3.5 mr-1.5 shrink-0" />
                 <span>恢复全部默认设置</span>
-                {modifiedPrefCount > 0 && (
-                  <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-[11px] font-editorial-mono tabular-nums bg-[var(--accent-danger-soft-hover)] text-[var(--accent-danger)]">
-                    {modifiedPrefCount}
+                <SmoothHorizontalCollapse
+                  as="span"
+                  open={hasModifiedPrefs}
+                  data-testid="settings-reset-all-count-collapse"
+                  contentClassName="pl-1.5 inline-flex items-center"
+                >
+                  <span
+                    data-testid="settings-reset-all-count-badge"
+                    className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-[11px] font-editorial-mono tabular-nums bg-[var(--accent-danger-soft-hover)] text-[var(--accent-danger)]"
+                  >
+                    {retainedModifiedPrefCount}
                   </span>
-                )}
+                </SmoothHorizontalCollapse>
               </button>
             )}
           </div>

@@ -33,7 +33,14 @@ import {
   setStatusBarPopoverState,
   useStatusBarPopoverState,
 } from '../stores/statusBarPopoverStore';
-import { SmoothCollapse, SmoothHorizontalCollapse, SmoothResizeContainer, SmoothSwap, StableLabelSlot } from './MotionPrimitives';
+import {
+  SmoothCollapse,
+  SmoothHorizontalCollapse,
+  SmoothResizeContainer,
+  SmoothSwap,
+  StableLabelSlot,
+  useRetainedValue,
+} from './MotionPrimitives';
 import {
   computeStatusBarVisibility,
   type StatusBarAnchorKind,
@@ -312,6 +319,11 @@ const StatusBarFocusPrismButton = React.memo(function StatusBarFocusPrismButton(
   const prismActiveInBackground =
     focusPrismLiveSummary.status === 'running' ||
     focusPrismLiveSummary.status === 'paused';
+  // 退场收起期间保留最后一次格式化倒计时，避免收起中途闪现空值或重置时间
+  const retainedCountdown = useRetainedValue(
+    focusPrismLiveSummary.formattedTime,
+    prismActiveInBackground
+  );
 
   return (
     <button
@@ -324,18 +336,22 @@ const StatusBarFocusPrismButton = React.memo(function StatusBarFocusPrismButton(
           ? `点击唤出心流专注棱镜（当前剩余 ${focusPrismLiveSummary.formattedTime}）`
           : '按需唤出心流专注光学棱镜'
       }
-      className={`inline-flex items-center gap-1 cursor-pointer transition-colors ${
+      className={`inline-flex items-center cursor-pointer transition-colors ${
         focusPrismShowcaseOpen || focusPrismLiveSummary.status === 'running'
           ? 'text-[var(--accent-primary)] font-medium'
           : 'hover:text-[var(--text-primary)]'
       }`}
     >
-      <Sparkles className="w-3 h-3 shrink-0" />
-      <span className="tabular-nums">
-        {prismActiveInBackground
-          ? `棱镜 ${focusPrismLiveSummary.formattedTime}`
-          : '棱镜'}
-      </span>
+      <Sparkles className="w-3 h-3 shrink-0 mr-1" />
+      <span>棱镜</span>
+      <SmoothHorizontalCollapse
+        as="span"
+        open={prismActiveInBackground}
+        data-testid="status-focus-prism-countdown"
+        contentClassName="pl-1 font-editorial-mono tabular-nums"
+      >
+        {retainedCountdown}
+      </SmoothHorizontalCollapse>
     </button>
   );
 });

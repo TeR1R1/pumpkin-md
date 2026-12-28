@@ -19,7 +19,13 @@ import {
 import type { TopBarSlice } from '../hooks/useAppSlices';
 import { WorkspaceKindIcon } from './WorkspaceKindIcon';
 import { loadExplorerSidebar } from '../utils/explorerSidebarLoader';
-import { SmoothHorizontalCollapse, SmoothPresence, SmoothSwap, StableLabelSlot } from './MotionPrimitives';
+import {
+  SmoothExpandablePill,
+  SmoothPresence,
+  SmoothSwap,
+  StableLabelSlot,
+  useRetainedValue,
+} from './MotionPrimitives';
 import { Z_CLASS, Z_INDEX } from '../constants/zIndex';
 import { SURFACE_SHADOW_VARS } from '../theme';
 export const EditorTopBar = React.memo(function EditorTopBar({
@@ -82,6 +88,31 @@ export const EditorTopBar = React.memo(function EditorTopBar({
   const showSplitControl = topBarShowSplitToggle || expSplitView;
   const showFocusControl = topBarShowFocusToggle || focusMode;
   const isSettingsExpanded = controlCenterOpen || settingsMaximized;
+  // 退场收起期间保留上一次激活态文案与 key，避免收起中途闪现回退标签
+  const cloudSyncActiveLabel =
+    cloudSync.status === 'syncing'
+      ? '同步中'
+      : cloudSync.status === 'conflict'
+      ? `冲突 (${cloudSync.conflicts.length})`
+      : cloudSync.status === 'offline-pending'
+      ? `待同步 (${cloudSync.pendingCount})`
+      : '同步异常';
+  const retainedCloudSyncLabel = useRetainedValue(
+    cloudSyncActiveLabel,
+    isCloudSyncActionable
+  );
+  const retainedCloudSyncLabelKey = useRetainedValue(
+    `${cloudSync.status}-${cloudSync.conflicts.length}-${cloudSync.pendingCount}`,
+    isCloudSyncActionable
+  );
+  const retainedSettingsLabelKey = useRetainedValue(
+    settingsMaximized ? 'return' : 'maximize',
+    isSettingsExpanded
+  );
+  const retainedSettingsLabel = useRetainedValue(
+    settingsMaximized ? '返回' : '最大化',
+    isSettingsExpanded
+  );
   const idleIconClass = darkMode
     ? 'text-[#C4C7C5] hover:text-[#E3E3E3] hover:bg-white/[0.06]'
     : 'text-[#444746] hover:text-[#1F1F1F] hover:bg-black/[0.05]';
@@ -305,11 +336,13 @@ export const EditorTopBar = React.memo(function EditorTopBar({
             )}
           </AnimatePresence>
 
-          {/* Cloud Sync Quick Entry & Live Status (icon-only at rest, expands short label on actionable states) */}
+          {/* 云同步快捷入口与实时状态（空闲态为 32×32 正圆图标，激活态平滑展开短标签） */}
           <AnimatePresence mode="popLayout">
             {showCloudSyncControl && (
-              <motion.button
+              <SmoothExpandablePill
                 key="topbar-cloud-sync-pill"
+                size="md"
+                expanded={isCloudSyncActionable}
                 data-testid="topbar-cloud-sync-toggle"
                 layout="position"
                 initial={{ opacity: 0, scale: 0.9, x: 6 }}
@@ -355,9 +388,7 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                     ? '正在执行云端增量同步'
                     : '点击立即执行云端增量同步'
                 }
-                className={`inline-flex items-center justify-center rounded-full text-xs font-medium leading-none transition-colors duration-150 whitespace-nowrap cursor-pointer shrink-0 tabular-nums ${
-                  isCloudSyncActionable ? 'h-8 px-3' : 'h-8 w-8'
-                } ${
+                className={`text-xs font-medium transition-colors duration-150 cursor-pointer tabular-nums ${
                   cloudSync.status === 'syncing'
                     ? darkMode
                       ? 'bg-[#A8C7FA]/20 text-[#A8C7FA]'
@@ -380,37 +411,27 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                       : 'bg-red-100 text-red-700 hover:bg-red-200'
                     : idleIconClass
                 }`}
+                icon={
+                  <SmoothSwap swapKey={cloudSync.status} className="inline-flex items-center">
+                    {cloudSync.status === 'syncing' ? (
+                      <RefreshCw className="w-[15px] h-[15px] animate-spin shrink-0" />
+                    ) : cloudSync.status === 'conflict' ? (
+                      <AlertTriangle className="w-[15px] h-[15px] shrink-0" />
+                    ) : cloudSync.status === 'error' ? (
+                      <CloudOff className="w-[15px] h-[15px] shrink-0" />
+                    ) : (
+                      <Cloud className="w-[15px] h-[15px] shrink-0" />
+                    )}
+                  </SmoothSwap>
+                }
               >
-                <SmoothSwap swapKey={cloudSync.status} className="inline-flex items-center">
-                  {cloudSync.status === 'syncing' ? (
-                    <RefreshCw className="w-[15px] h-[15px] animate-spin shrink-0" />
-                  ) : cloudSync.status === 'conflict' ? (
-                    <AlertTriangle className="w-[15px] h-[15px] shrink-0" />
-                  ) : cloudSync.status === 'error' ? (
-                    <CloudOff className="w-[15px] h-[15px] shrink-0" />
-                  ) : (
-                    <Cloud className="w-[15px] h-[15px] shrink-0" />
-                  )}
-                </SmoothSwap>
-                <SmoothHorizontalCollapse as="span" open={isCloudSyncActionable}>
-                  <span className="pl-1.5 inline-flex items-center">
-                    <StableLabelSlot
-                      activeKey={`${cloudSync.status}-${cloudSync.conflicts.length}-${cloudSync.pendingCount}`}
-                      label={
-                        cloudSync.status === 'syncing'
-                          ? '同步中'
-                          : cloudSync.status === 'conflict'
-                          ? `冲突 (${cloudSync.conflicts.length})`
-                          : cloudSync.status === 'offline-pending'
-                          ? `待同步 (${cloudSync.pendingCount})`
-                          : '同步异常'
-                      }
-                      reserveLabels={['同步中', '同步异常', '待同步 (99)', '冲突 (99)']}
-                      className="tabular-nums"
-                    />
-                  </span>
-                </SmoothHorizontalCollapse>
-              </motion.button>
+                <StableLabelSlot
+                  activeKey={retainedCloudSyncLabelKey}
+                  label={retainedCloudSyncLabel}
+                  reserveLabels={['同步中', '同步异常', '待同步 (99)', '冲突 (99)']}
+                  className="tabular-nums"
+                />
+              </SmoothExpandablePill>
             )}
           </AnimatePresence>
 
@@ -585,11 +606,13 @@ export const EditorTopBar = React.memo(function EditorTopBar({
             </motion.svg>
           </motion.button>
 
-          {/* Two-Stage Settings Button:
-              1. Idle -> Pure h-8 w-8 icon button; Click opens Quick Settings Popover, button expands into "最大化"
-              2. Quick Settings Open -> Click expands Full-Canvas Maximized Settings View, button morphs into "返回"
-              3. Maximized Settings Active -> Click returns to normal Document Editor & collapses back to pure icon */}
-          <motion.button
+          {/* 两段式设置入口胶囊：
+              1. 空闲态 -> 32×32 纯图标按钮；点击打开快捷设置浮层并平滑展开为「最大化」
+              2. 快捷设置展开态 -> 再次点击进入全屏设置中心，文案切换为「返回」
+              3. 全屏设置态 -> 点击返回文档编辑画布并平滑收拢回 32×32 正圆图标 */}
+          <SmoothExpandablePill
+            size="md"
+            expanded={isSettingsExpanded}
             layout="position"
             data-testid="topbar-settings-button"
             whileHover={{ scale: isSettingsExpanded ? 1.02 : 1.08 }}
@@ -621,9 +644,7 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                 ? '再次点击最大化设置'
                 : '快捷设置（再次点击最大化）'
             }
-            className={`inline-flex items-center justify-center rounded-full text-xs font-medium leading-none transition-colors duration-150 whitespace-nowrap cursor-pointer box-border overflow-hidden shrink-0 ${
-              isSettingsExpanded ? 'h-8 px-3' : 'h-8 w-8'
-            } ${
+            className={`text-xs font-medium transition-colors duration-150 cursor-pointer ${
               settingsMaximized
                 ? darkMode
                   ? 'bg-[#A8C7FA] text-[#062E6F]'
@@ -634,27 +655,25 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                   : 'bg-[#D3E3FD] text-[#0B57D0]'
                 : idleIconClass
             }`}
+            icon={
+              <SmoothSwap
+                swapKey={controlCenterOpen && !settingsMaximized ? 'maximize' : 'settings'}
+                className="inline-flex items-center"
+              >
+                {controlCenterOpen && !settingsMaximized ? (
+                  <Maximize2 className="w-[15px] h-[15px] shrink-0" />
+                ) : (
+                  <SlidersHorizontal className="w-[15px] h-[15px] shrink-0" />
+                )}
+              </SmoothSwap>
+            }
           >
-            <SmoothSwap
-              swapKey={controlCenterOpen && !settingsMaximized ? 'maximize' : 'settings'}
-              className="inline-flex items-center"
-            >
-              {controlCenterOpen && !settingsMaximized ? (
-                <Maximize2 className="w-[15px] h-[15px] shrink-0" />
-              ) : (
-                <SlidersHorizontal className="w-[15px] h-[15px] shrink-0" />
-              )}
-            </SmoothSwap>
-            <SmoothHorizontalCollapse as="span" open={isSettingsExpanded}>
-              <span className="pl-1.5 inline-flex items-center">
-                <StableLabelSlot
-                  activeKey={settingsMaximized ? 'return' : 'maximize'}
-                  label={settingsMaximized ? '返回' : '最大化'}
-                  reserveLabels={['最大化', '返回']}
-                />
-              </span>
-            </SmoothHorizontalCollapse>
-          </motion.button>
+            <StableLabelSlot
+              activeKey={retainedSettingsLabelKey}
+              label={retainedSettingsLabel}
+              reserveLabels={['最大化', '返回']}
+            />
+          </SmoothExpandablePill>
         </motion.div>
       </header>
   );

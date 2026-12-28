@@ -300,6 +300,159 @@ export function StableLabelSlot({
   );
 }
 
+/**
+ * 纯函数：根据当前激活状态决定展示值。
+ * 激活时返回最新 `value`；退场过渡期间保留上一次激活态缓存值 `previousRetained`，
+ * 避免收起动画中途闪现空值、`0` 或回退文案。
+ */
+export function resolveRetainedValue<T>(
+  value: T,
+  active: boolean,
+  previousRetained: T
+): T {
+  return active ? value : previousRetained;
+}
+
+/**
+ * 退场值保留辅助 Hook：在 `active` 为 true 时缓存最新值，
+ * 当 `active` 转为 false 进入收起动画期间持续返回最后一次激活态的有效值。
+ */
+export function useRetainedValue<T>(value: T, active: boolean): T {
+  const [retained, setRetained] = useState<T>(value);
+  if (active && !Object.is(retained, value)) {
+    setRetained(value);
+  }
+  return resolveRetainedValue(value, active, retained);
+}
+
+export type SmoothExpandablePillSize = 'sm' | 'md';
+
+const PILL_SIZE_PRESETS: Record<
+  SmoothExpandablePillSize,
+  { root: string; iconSlot: string; expandedContent: string }
+> = {
+  // 32×32 正圆空闲态（8px + 16px + 8px = 32px），展开区右侧自带呼吸留白
+  md: {
+    root: 'h-8 px-2',
+    iconSlot: 'w-4 h-4',
+    expandedContent: 'pl-1.5 pr-1 inline-flex items-center',
+  },
+  // 24×24 正圆空闲态（6px + 12px + 6px = 24px），与置顶图标按钮等高
+  sm: {
+    root: 'h-6 px-1.5',
+    iconSlot: 'w-3 h-3',
+    expandedContent: 'pl-1 pr-0.5 inline-flex items-center',
+  },
+};
+
+export interface SmoothExpandablePillProps {
+  /** 是否展开尾部文案/内容区 */
+  expanded: boolean;
+  /** 固定占位的基础图标内容（支持静态图标或 SmoothSwap 图标） */
+  icon: React.ReactNode;
+  /** 展开区内容，由 SmoothHorizontalCollapse 水平平滑驱动 */
+  children: React.ReactNode;
+  /** 基础尺寸规格：'md'（32×32）或 'sm'（24×24），默认 'md' */
+  size?: SmoothExpandablePillSize;
+  /** 自定义展开区内部容器类名（默认使用尺寸预设的呼吸留白） */
+  expandedContentClassName?: string;
+  /** 自定义展开/收起过渡参数，默认使用 MotionConfigContext 中的 uiPopoverTransition */
+  collapseTransition?: Transition;
+  /** 是否启用位置布局补间 */
+  layout?: boolean | 'position' | 'size' | 'preserve-aspect';
+  /** 可选入场/常驻/退场状态（用于外层 AnimatePresence 场景） */
+  initial?: React.ComponentProps<typeof motion.button>['initial'];
+  animate?: React.ComponentProps<typeof motion.button>['animate'];
+  exit?: React.ComponentProps<typeof motion.button>['exit'];
+  /** 可选悬停/按压弹簧态，reducedMotion 或 disabled 时自动降级禁用 */
+  whileHover?: React.ComponentProps<typeof motion.button>['whileHover'];
+  whileTap?: React.ComponentProps<typeof motion.button>['whileTap'];
+  /** 根节点弹簧过渡参数，默认使用 MotionConfigContext 中的 uiSpring */
+  transition?: Transition;
+  ref?: React.Ref<HTMLButtonElement>;
+  type?: 'button' | 'submit' | 'reset';
+  disabled?: boolean;
+  onClick?: React.MouseEventHandler<HTMLButtonElement>;
+  onMouseDown?: React.MouseEventHandler<HTMLButtonElement>;
+  'aria-label'?: string;
+  title?: string;
+  'data-testid'?: string;
+  className?: string;
+}
+
+/**
+ * 平滑展开胶囊原语：固定基础图标槽、恒定高度与外层基础内边距，
+ * 禁止在根节点切换固定宽度类名或非对称内边距类名；
+ * 展开区统一交由 `SmoothHorizontalCollapse` 驱动，自动响应 `animDurationScale` 与 `reducedMotion`。
+ */
+export function SmoothExpandablePill({
+  expanded,
+  icon,
+  children,
+  size = 'md',
+  expandedContentClassName,
+  collapseTransition,
+  layout,
+  initial,
+  animate,
+  exit,
+  whileHover,
+  whileTap,
+  transition,
+  ref,
+  type = 'button',
+  disabled = false,
+  onClick,
+  onMouseDown,
+  'aria-label': ariaLabel,
+  title,
+  'data-testid': dataTestId,
+  className = '',
+}: SmoothExpandablePillProps) {
+  const { uiSpring, uiPopoverTransition, reducedMotion } = useMotionConfig();
+  const preset = PILL_SIZE_PRESETS[size];
+  const rootTransition = reducedMotion ? INSTANT_TRANSITION : transition ?? uiSpring;
+  const resolvedCollapseTransition = reducedMotion
+    ? INSTANT_TRANSITION
+    : collapseTransition ?? uiPopoverTransition;
+
+  return (
+    <motion.button
+      ref={ref}
+      type={type}
+      disabled={disabled}
+      data-testid={dataTestId}
+      data-pill-expanded={expanded ? 'true' : 'false'}
+      layout={reducedMotion ? undefined : layout}
+      initial={initial}
+      animate={animate}
+      exit={exit}
+      whileHover={reducedMotion || disabled ? undefined : whileHover}
+      whileTap={reducedMotion || disabled ? undefined : whileTap}
+      transition={rootTransition}
+      onClick={onClick}
+      onMouseDown={onMouseDown}
+      aria-label={ariaLabel}
+      title={title}
+      className={`inline-flex items-center justify-center rounded-full leading-none whitespace-nowrap shrink-0 box-border ${preset.root} ${className}`}
+    >
+      <span
+        className={`inline-flex items-center justify-center shrink-0 ${preset.iconSlot}`}
+      >
+        {icon}
+      </span>
+      <SmoothHorizontalCollapse
+        as="span"
+        open={expanded}
+        transition={resolvedCollapseTransition}
+        contentClassName={expandedContentClassName ?? preset.expandedContent}
+      >
+        {children}
+      </SmoothHorizontalCollapse>
+    </motion.button>
+  );
+}
+
 export interface SmoothResizeContainerProps {
   children: React.ReactNode;
   /** Which dimension(s) to smoothly animate when content size changes. Default: 'height'. */
