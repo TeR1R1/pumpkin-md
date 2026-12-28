@@ -30,6 +30,7 @@ import {
   type WordGoalVialWaveFrame,
 } from './WordGoalVialSvg';
 import { useSmoothNumber } from './useSmoothNumber';
+import '../../styles/optical-instruments.css';
 
 export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
   open,

@@ -1,0 +1,199 @@
+/* 懒加载光学仪器弹窗（字数目标量瓶、专注棱镜计时器、双链星盘仪）专属动效与减弱动效降级规则 */
+
+/* 光学字数目标量瓶：弯月面波纹、里程碑脉冲、上升微气泡与达成光扫 */
+@keyframes vialMeniscusPulse {
+  0% {
+    opacity: 0.78;
+    transform: scaleY(1);
+  }
+  50% {
+    opacity: 0.42;
+    transform: scaleY(1.6);
+  }
+  100% {
+    opacity: 0;
+    transform: scaleY(2.1);
+  }
+}
+
+.vial-meniscus-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: vialMeniscusPulse var(--vial-ripple-duration, 460ms) cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes vialMilestonePulse {
+  0% {
+    opacity: 0.92;
+    transform: scale(0.7);
+  }
+  55% {
+    opacity: 0.56;
+    transform: scale(1.65);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.25);
+  }
+}
+
+.vial-milestone-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: vialMilestonePulse var(--vial-milestone-duration, 560ms) cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes vialBubbleRise {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.75);
+    opacity: 0;
+  }
+  15% {
+    opacity: var(--bubble-opacity, 0.56);
+  }
+  80% {
+    opacity: var(--bubble-opacity, 0.56);
+  }
+  100% {
+    transform: translate3d(var(--bubble-drift, 2px), -148px, 0) scale(1.08);
+    opacity: 0;
+  }
+}
+
+.vial-bubble-rise {
+  animation: vialBubbleRise var(--bubble-duration, 3.2s) ease-in-out infinite;
+  animation-delay: var(--bubble-delay, 0s);
+}
+
+@keyframes vialGoalSweep {
+  0% {
+    transform: translateY(180px);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.92;
+  }
+  82% {
+    opacity: 0.86;
+  }
+  100% {
+    transform: translateY(-48px);
+    opacity: 0;
+  }
+}
+
+.vial-goal-sweep {
+  animation: vialGoalSweep var(--vial-sweep-duration, 920ms) cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* 光学专注棱镜计时器：运行呼吸光晕、焦散流动、完成光扫与入射光线 */
+@keyframes prismRunningPulse {
+  0%, 100% {
+    opacity: 0.34;
+  }
+  50% {
+    opacity: 0.86;
+  }
+}
+
+.prism-running-pulse {
+  animation: prismRunningPulse var(--prism-pulse-duration, 2.6s) ease-in-out infinite;
+}
+
+@keyframes prismCausticFlow {
+  0%, 100% {
+    transform: translateX(-8px);
+    opacity: 0.36;
+  }
+  50% {
+    transform: translateX(8px);
+    opacity: 0.72;
+  }
+}
+
+.prism-caustic-flow {
+  animation: prismCausticFlow var(--prism-caustic-duration, 4.2s) ease-in-out infinite;
+}
+
+@keyframes prismCompleteSweep {
+  0% {
+    transform: translateX(-60px);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.94;
+  }
+  82% {
+    opacity: 0.88;
+  }
+  100% {
+    transform: translateX(260px);
+    opacity: 0;
+  }
+}
+
+.prism-complete-sweep {
+  animation: prismCompleteSweep var(--prism-sweep-duration, 920ms) cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes prismIncidentRay {
+  0%, 100% {
+    opacity: 0.72;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.prism-incident-ray {
+  animation: prismIncidentRay 2.2s ease-in-out infinite;
+}
+
+/* 光学双链星盘仪：焦点中心柔光呼吸 */
+@keyframes astrolabeCenterBreathe {
+  0%, 100% {
+    opacity: 0.74;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.astrolabe-center-breathe {
+  animation: astrolabeCenterBreathe 3.8s ease-in-out infinite;
+}
+
+/* 极简预设与减弱动效下同步降级光学仪器持续动画 */
+[data-md-instant-morph="true"] .vial-meniscus-pulse,
+[data-md-instant-morph="true"] .vial-goal-sweep,
+[data-md-instant-morph="true"] .prism-running-pulse,
+[data-md-instant-morph="true"] .prism-complete-sweep {
+  animation: none !important;
+  opacity: 0 !important;
+}
+
+[data-md-instant-morph="true"] .vial-milestone-pulse,
+[data-md-instant-morph="true"] .vial-bubble-rise,
+[data-md-instant-morph="true"] .prism-caustic-flow,
+[data-md-instant-morph="true"] .prism-incident-ray,
+[data-md-instant-morph="true"] .astrolabe-center-breathe {
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vial-meniscus-pulse,
+  .vial-goal-sweep,
+  .prism-running-pulse,
+  .prism-complete-sweep {
+    animation: none !important;
+    opacity: 0 !important;
+  }
+
+  .vial-milestone-pulse,
+  .vial-bubble-rise,
+  .prism-caustic-flow,
+  .prism-incident-ray,
+  .astrolabe-center-breathe {
+    animation: none !important;
+  }
+}
