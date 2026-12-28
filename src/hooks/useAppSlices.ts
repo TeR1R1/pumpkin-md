@@ -1303,6 +1303,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       openVersionHistory: actions.openVersionHistory,
       createMilestoneSnapshot: actions.createMilestoneSnapshot,
       showToast: actions.showToast,
+      textareaRef: editorState.textareaRef,
       uiSpring: editorState.uiSpring,
       uiPopoverTransition: editorState.uiPopoverTransition,
     }),
@@ -1371,6 +1372,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       editorState.setExpandedDirs,
       editorState.uiSpring,
       editorState.uiPopoverTransition,
+      editorState.textareaRef,
       actions,
     ]
   );

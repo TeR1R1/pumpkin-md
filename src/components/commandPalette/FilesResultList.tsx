@@ -1,6 +1,7 @@
 import { motion, type Transition } from 'motion/react';
 import { FileText, Star } from 'lucide-react';
 import type { FilteredPaletteFile } from './types';
+import { getPaletteOptionId } from './keyboardController';
 
 export interface FilesResultListProps {
   files: readonly FilteredPaletteFile[];
@@ -42,7 +43,11 @@ export function FilesResultList({
         return (
           <button
             key={file.path}
+            id={getPaletteOptionId('files', idx)}
             type="button"
+            role="option"
+            aria-selected={isSelected}
+            tabIndex={-1}
             data-palette-idx={idx}
             onMouseEnter={() => onHoverIndex(idx)}
             onClick={() => onSelectIndex(idx)}

@@ -21,6 +21,20 @@ import { FilesResultList } from './commandPalette/FilesResultList';
 import { CommandsResultList } from './commandPalette/CommandsResultList';
 import { SearchResultList } from './commandPalette/SearchResultList';
 import { TodosResultList } from './commandPalette/TodosResultList';
+import {
+  PALETTE_LISTBOX_ID,
+  PALETTE_MODE_ORDER,
+  computeNextFocusTrapIndex,
+  cyclePaletteMode,
+  getFocusableElements,
+  getPaletteOptionId,
+  getPaletteTabId,
+  isImeComposingEvent,
+  isInteractiveButtonTarget,
+  resolveAltDigitMode,
+  resolveFocusRestoreTarget,
+  shouldSwitchModeOnHorizontalArrow,
+} from './commandPalette/keyboardController';
 
 const MODE_TABS: { id: CommandPaletteMode; label: string; prefix: string; icon: React.ReactNode }[] = [
   { id: 'files', label: '文件', prefix: '', icon: <FileText className="w-3.5 h-3.5" /> },
@@ -45,7 +59,7 @@ export const CommandPalette = React.memo(function CommandPalette({
     tree, tabs, activeTabPath, recentFilePaths, starredFilePaths,
     activeWorkspace, dailyNoteFolder, dailyNoteDateFormat,
     workspaceProviderRef, emitDocCorpusUpdate, subscribeDocCorpusUpdates, toggleWorkspaceTodoItem,
-    darkMode, openFile, openFileAtLocation, uiSpring, uiPopoverTransition,
+    darkMode, openFile, openFileAtLocation, textareaRef, uiSpring, uiPopoverTransition,
   } = slice;
 
   const { uiScrimTransition, reducedMotion } = useMotionConfig();
@@ -54,11 +68,15 @@ export const CommandPalette = React.memo(function CommandPalette({
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [todoFilter, setTodoFilter] = useState<TodoFilterStatus>('pending');
 
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
+  const tabButtonRefs = useRef<Partial<Record<CommandPaletteMode, HTMLButtonElement | null>>>({});
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const wasOpenRef = useRef(false);
   const composingRef = useRef(false);
   const skipFocusRestoreRef = useRef(false);
+  const preserveTabFocusOnModeChangeRef = useRef(false);
 
   const closePalette = useCallback((restoreFocus = true) => {
     skipFocusRestoreRef.current = !restoreFocus;
@@ -72,32 +90,46 @@ export const CommandPalette = React.memo(function CommandPalette({
     commandPaletteOpen, commandPaletteMode, query, tabs,
   });
 
-  // Capture previous focus on open & restore on close if appropriate
+  // Capture previous focus on open & restore on close (falling back to main editor textarea if unmounted)
   useEffect(() => {
     if (commandPaletteOpen) {
+      wasOpenRef.current = true;
       skipFocusRestoreRef.current = false;
+      preserveTabFocusOnModeChangeRef.current = false;
       previousFocusRef.current = document.activeElement as HTMLElement | null;
       setQuery('');
       setSelectedIndex(0);
       setTodoFilter('pending');
       requestAnimationFrame(() => inputRef.current?.focus());
-    } else if (!skipFocusRestoreRef.current && previousFocusRef.current) {
-      const el = previousFocusRef.current;
+    } else if (wasOpenRef.current) {
+      wasOpenRef.current = false;
+      const prevEl = previousFocusRef.current;
       previousFocusRef.current = null;
-      if (el.isConnected && typeof el.focus === 'function') {
-        requestAnimationFrame(() => el.focus({ preventScroll: true }));
+      if (!skipFocusRestoreRef.current) {
+        const target = resolveFocusRestoreTarget(
+          prevEl,
+          textareaRef?.current ?? null,
+          typeof document !== 'undefined' ? document : null
+        );
+        if (target) {
+          requestAnimationFrame(() => target.focus?.({ preventScroll: true }));
+        }
       }
     }
-  }, [commandPaletteOpen]);
+  }, [commandPaletteOpen, textareaRef]);
 
   useEffect(() => {
     setSelectedIndex(0);
   }, [commandPaletteMode, query, searchCaseSensitive, searchUseRegex, todoFilter]);
 
   useEffect(() => {
-    if (commandPaletteOpen) {
-      requestAnimationFrame(() => inputRef.current?.focus());
+    if (!commandPaletteOpen) return;
+    if (preserveTabFocusOnModeChangeRef.current) {
+      preserveTabFocusOnModeChangeRef.current = false;
+      requestAnimationFrame(() => tabButtonRefs.current[commandPaletteMode]?.focus());
+      return;
     }
+    requestAnimationFrame(() => inputRef.current?.focus());
   }, [commandPaletteMode, commandPaletteOpen]);
 
   const openTabMap = useMemo(() => buildOpenTabMap(tabs), [tabs]);
@@ -227,34 +259,167 @@ export const CommandPalette = React.memo(function CommandPalette({
     setQuery(val);
   };
 
-  const handleInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (composingRef.current || e.nativeEvent.isComposing) return;
+  const handleDialogKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (isImeComposingEvent(e, composingRef.current)) return;
+
     if (e.key === 'Escape') {
       e.preventDefault();
+      e.stopPropagation();
+      e.nativeEvent.stopPropagation?.();
+      e.nativeEvent.stopImmediatePropagation?.();
       closePalette(true);
-    } else if (e.key === 'Backspace' && query === '' && commandPaletteMode !== 'files') {
+      return;
+    }
+
+    // Ctrl + Tab / Ctrl + Shift + Tab: 全状态循环切页
+    if (e.key === 'Tab' && e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault();
+      e.stopPropagation();
+      preserveTabFocusOnModeChangeRef.current = false;
+      setCommandPaletteMode(cyclePaletteMode(commandPaletteMode, e.shiftKey ? -1 : 1));
+      return;
+    }
+
+    // 标准 Tab / Shift + Tab 对话框焦点陷阱
+    if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      const focusables = getFocusableElements(dialogRef.current);
+      if (focusables.length === 0) {
+        inputRef.current?.focus();
+        return;
+      }
+      const activeEl = document.activeElement as HTMLElement | null;
+      const currentIdx = activeEl ? focusables.indexOf(activeEl) : -1;
+      const nextIdx = computeNextFocusTrapIndex(currentIdx, focusables.length, e.shiftKey);
+      focusables[nextIdx]?.focus();
+      return;
+    }
+
+    // Alt + 1/2/3/4: 按实际模式顺序直达切页
+    if (e.altKey && !e.ctrlKey && !e.metaKey) {
+      const targetMode = resolveAltDigitMode(e.key, e.code);
+      if (targetMode) {
+        e.preventDefault();
+        e.stopPropagation();
+        preserveTabFocusOnModeChangeRef.current = false;
+        setCommandPaletteMode(targetMode);
+        requestAnimationFrame(() => inputRef.current?.focus());
+        return;
+      }
+    }
+
+    const targetEl = e.target as HTMLElement | null;
+    const isOnInput = targetEl === inputRef.current;
+    const isOnModeTab = Boolean(targetEl?.closest?.('[data-palette-mode-tablist="true"]'));
+
+    // 智能左右方向键切页（文本中间或存在选区时保留原生编辑行为）
+    if (
+      (e.key === 'ArrowLeft' || e.key === 'ArrowRight') &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey &&
+      !e.shiftKey
+    ) {
+      const inputEl = inputRef.current;
+      if (
+        shouldSwitchModeOnHorizontalArrow({
+          key: e.key,
+          isOnModeTab,
+          isOnInput,
+          inputValue: inputEl?.value ?? query,
+          selectionStart: inputEl ? inputEl.selectionStart : null,
+          selectionEnd: inputEl ? inputEl.selectionEnd : null,
+        })
+      ) {
+        e.preventDefault();
+        preserveTabFocusOnModeChangeRef.current = isOnModeTab;
+        setCommandPaletteMode(
+          cyclePaletteMode(commandPaletteMode, e.key === 'ArrowRight' ? 1 : -1)
+        );
+        return;
+      }
+    }
+
+    // Home / End: 模式胶囊栏跳转首尾标签；空输入或非输入框聚焦时跳转首尾结果项
+    if (
+      (e.key === 'Home' || e.key === 'End') &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey &&
+      !e.shiftKey
+    ) {
+      if (isOnModeTab) {
+        e.preventDefault();
+        preserveTabFocusOnModeChangeRef.current = true;
+        setCommandPaletteMode(
+          e.key === 'Home'
+            ? PALETTE_MODE_ORDER[0]
+            : PALETTE_MODE_ORDER[PALETTE_MODE_ORDER.length - 1]
+        );
+        return;
+      }
+      if (!isOnInput || query === '') {
+        e.preventDefault();
+        if (activeItemCount > 0) {
+          setSelectedIndex(e.key === 'Home' ? 0 : activeItemCount - 1);
+        }
+        return;
+      }
+    }
+
+    if (e.key === 'Backspace' && isOnInput && query === '' && commandPaletteMode !== 'files') {
+      e.preventDefault();
+      preserveTabFocusOnModeChangeRef.current = false;
       setCommandPaletteMode('files');
-    } else if (e.key === 'ArrowDown') {
+      return;
+    }
+
+    if (e.key === 'ArrowDown') {
       e.preventDefault();
       if (activeItemCount > 0) setSelectedIndex((prev) => (prev + 1) % activeItemCount);
-    } else if (e.key === 'ArrowUp') {
+      return;
+    }
+
+    if (e.key === 'ArrowUp') {
       e.preventDefault();
       if (activeItemCount > 0) setSelectedIndex((prev) => (prev - 1 + activeItemCount) % activeItemCount);
-    } else if (
+      return;
+    }
+
+    const onInteractiveButton = !isOnInput && isInteractiveButtonTarget(e.target);
+    if (onInteractiveButton && (e.key === 'Enter' || e.key === ' ')) {
+      return;
+    }
+
+    if (
       commandPaletteMode === 'todos' &&
-      ((e.key === ' ' && query === '') || (e.key === 'Enter' && (e.ctrlKey || e.metaKey)))
+      ((e.key === ' ' && isOnInput && query === '') || (e.key === 'Enter' && (e.ctrlKey || e.metaKey)))
     ) {
       e.preventDefault();
       const item = todoAggregation.flatItems[clampedSelectedIndex];
       if (item) {
         void handleToggleTodo(item);
       }
-    } else if (e.key === 'Enter') {
+      return;
+    }
+
+    if (e.key === 'Enter') {
       e.preventDefault();
       if (activeItemCount > 0) executeActiveItem(clampedSelectedIndex);
     }
   };
+
+  const activeOptionId =
+    activeItemCount > 0 ? getPaletteOptionId(commandPaletteMode, clampedSelectedIndex) : undefined;
+
+  const listboxAriaLabel =
+    commandPaletteMode === 'files'
+      ? '文件结果列表'
+      : commandPaletteMode === 'commands'
+      ? '指令结果列表'
+      : commandPaletteMode === 'todos'
+      ? '待办结果列表'
+      : '全库搜索结果列表';
 
   const placeholderText =
     commandPaletteMode === 'files'
@@ -284,6 +449,21 @@ export const CommandPalette = React.memo(function CommandPalette({
 
   useEffect(() => {
     if (!commandPaletteOpen || typeof window === 'undefined') return;
+    const handleFallbackEscape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (isImeComposingEvent(e, composingRef.current)) return;
+      if (dialogRef.current?.contains(e.target as Node | null)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      closePalette(true);
+    };
+    window.addEventListener('keydown', handleFallbackEscape, true);
+    return () => window.removeEventListener('keydown', handleFallbackEscape, true);
+  }, [commandPaletteOpen, closePalette]);
+
+  useEffect(() => {
+    if (!commandPaletteOpen || typeof window === 'undefined') return;
     const updateMaxHeight = () => {
       setMaxListHeight(Math.max(180, Math.floor(window.innerHeight * 0.72) - 168));
     };
@@ -302,24 +482,44 @@ export const CommandPalette = React.memo(function CommandPalette({
           className={`fixed inset-0 ${Z_CLASS.modal} flex items-start justify-center pt-[11vh] px-4 ${getSurfaceClass('scrim', darkMode)}`}
         >
           <motion.div
+            ref={dialogRef}
             role="dialog" aria-modal="true" aria-label="全局命令面板"
+            tabIndex={-1}
             data-testid="command-palette-dialog"
             initial={reducedMotion ? { opacity: 0, scale: 1, y: 0 } : { opacity: 0, scale: 0.96, y: -12 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={reducedMotion ? { opacity: 0, scale: 1, y: 0 } : { opacity: 0, scale: 0.96, y: -8 }}
             transition={uiPopoverTransition}
             onClick={(e) => e.stopPropagation()}
-            className={`origin-top w-full max-w-[640px] ${FLOATING_RADIUS_CLASSES.panel} overflow-hidden flex flex-col max-h-[72vh] ${getSurfaceClass('panel', darkMode)}`}
+            onKeyDown={handleDialogKeyDown}
+            className={`origin-top w-full max-w-[640px] ${FLOATING_RADIUS_CLASSES.panel} overflow-hidden flex flex-col max-h-[72vh] outline-none ${getSurfaceClass('panel', darkMode)}`}
           >
             {/* Header: Mode Switcher Capsules + Close */}
             <div className="shrink-0 flex items-center justify-between gap-3 px-4 pt-3.5 pb-2">
-              <div className={`inline-flex items-center gap-0.5 p-1 rounded-full shrink-0 ${pillGroupClass}`}>
+              <div
+                role="tablist"
+                aria-label="命令面板模式"
+                data-palette-mode-tablist="true"
+                className={`inline-flex items-center gap-0.5 p-1 rounded-full shrink-0 ${pillGroupClass}`}
+              >
                 {MODE_TABS.map((tab) => {
                   const isActive = commandPaletteMode === tab.id;
                   return (
                     <button
-                      key={tab.id} type="button"
-                      onClick={() => setCommandPaletteMode(tab.id)}
+                      key={tab.id}
+                      ref={(el) => {
+                        tabButtonRefs.current[tab.id] = el;
+                      }}
+                      id={getPaletteTabId(tab.id)}
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      aria-controls={PALETTE_LISTBOX_ID}
+                      tabIndex={isActive ? 0 : -1}
+                      onClick={() => {
+                        preserveTabFocusOnModeChangeRef.current = false;
+                        setCommandPaletteMode(tab.id);
+                      }}
                       className={`relative inline-flex items-center gap-1.5 h-7 px-3 rounded-full text-xs font-medium whitespace-nowrap transition-colors cursor-pointer select-none ${
                         isActive
                           ? darkMode ? 'text-[#062E6F]' : 'text-[#0B57D0]'
@@ -345,10 +545,10 @@ export const CommandPalette = React.memo(function CommandPalette({
               <div className="flex items-center gap-2 shrink-0">
                 <SmoothPresence show={commandPaletteMode === 'search'} as="div">
                   <div className={`inline-flex items-center gap-0.5 p-0.5 rounded-full whitespace-nowrap ${pillGroupClass}`}>
-                    <button type="button" onClick={() => { setSearchCaseSensitive((v) => !v); inputRef.current?.focus(); }} title="区分大小写" className={searchToggleClass(searchCaseSensitive)}>
+                    <button type="button" aria-pressed={searchCaseSensitive} onClick={() => { setSearchCaseSensitive((v) => !v); inputRef.current?.focus(); }} title="区分大小写" className={searchToggleClass(searchCaseSensitive)}>
                       <CaseSensitive className="w-3.5 h-3.5" /><span>大小写</span>
                     </button>
-                    <button type="button" onClick={() => { setSearchUseRegex((v) => !v); inputRef.current?.focus(); }} title="启用正则表达式" className={searchToggleClass(searchUseRegex)}>
+                    <button type="button" aria-pressed={searchUseRegex} onClick={() => { setSearchUseRegex((v) => !v); inputRef.current?.focus(); }} title="启用正则表达式" className={searchToggleClass(searchUseRegex)}>
                       <Regex className="w-3.5 h-3.5" /><span>正则</span>
                     </button>
                   </div>
@@ -365,6 +565,7 @@ export const CommandPalette = React.memo(function CommandPalette({
                         <button
                           key={fTab.id}
                           type="button"
+                          aria-pressed={active}
                           onClick={() => {
                             setTodoFilter(fTab.id);
                             inputRef.current?.focus();
@@ -379,7 +580,7 @@ export const CommandPalette = React.memo(function CommandPalette({
                 </SmoothPresence>
 
                 <button
-                  type="button" onClick={() => closePalette(true)} title="关闭 (Esc)"
+                  type="button" onClick={() => closePalette(true)} title="关闭 (Esc)" aria-label="关闭命令面板"
                   className={`h-7 w-7 shrink-0 rounded-full inline-flex items-center justify-center transition-colors cursor-pointer text-[var(--text-muted)] ${
                     darkMode ? 'hover:bg-white/10 hover:text-[#E3E3E3]' : 'hover:bg-black/[0.06] hover:text-[#1F1F1F]'
                   }`}
@@ -417,7 +618,12 @@ export const CommandPalette = React.memo(function CommandPalette({
 
                 <input
                   ref={inputRef} type="text" value={query}
-                  onChange={handleInputChange} onKeyDown={handleInputKeyDown}
+                  role="combobox"
+                  aria-autocomplete="list"
+                  aria-expanded="true"
+                  aria-controls={PALETTE_LISTBOX_ID}
+                  aria-activedescendant={activeOptionId}
+                  onChange={handleInputChange}
                   onCompositionStart={() => { composingRef.current = true; }}
                   onCompositionEnd={() => { composingRef.current = false; }}
                   placeholder={placeholderText} spellCheck={false} autoComplete="off"
@@ -429,7 +635,7 @@ export const CommandPalette = React.memo(function CommandPalette({
                 <span className="w-6 h-6 shrink-0 inline-flex items-center justify-center">
                   <SmoothPresence show={Boolean(query)} className="inline-flex items-center justify-center">
                     <button
-                      type="button" onClick={() => { setQuery(''); inputRef.current?.focus(); }} title="清空输入"
+                      type="button" onClick={() => { setQuery(''); inputRef.current?.focus(); }} title="清空输入" aria-label="清空输入"
                       className={`w-6 h-6 rounded-full inline-flex items-center justify-center transition-colors cursor-pointer text-[var(--text-muted)] ${
                         darkMode ? 'hover:text-[#E3E3E3] hover:bg-white/10' : 'hover:text-[#1F1F1F] hover:bg-black/[0.06]'
                       }`}
@@ -479,6 +685,7 @@ export const CommandPalette = React.memo(function CommandPalette({
                           <button
                             key={tag}
                             type="button"
+                            aria-pressed={isTagActive}
                             onClick={() => handleSelectTodoTag(tag)}
                             className={`px-1.5 py-0.5 rounded-full text-[11px] font-medium truncate max-w-[92px] transition-colors cursor-pointer ${
                               isTagActive
@@ -503,6 +710,9 @@ export const CommandPalette = React.memo(function CommandPalette({
             {/* Results List */}
             <SmoothResizeContainer
               containerRef={listRef}
+              id={PALETTE_LISTBOX_ID}
+              role="listbox"
+              aria-label={listboxAriaLabel}
               axis="height"
               minHeight={180}
               maxHeight={maxListHeight}
@@ -558,16 +768,17 @@ export const CommandPalette = React.memo(function CommandPalette({
             </SmoothResizeContainer>
 
             {/* 底部轻量快捷键提示（去除异色色带，与画布浮层自然融合） */}
-            <div className="shrink-0 px-4 pt-1.5 pb-3 flex items-center justify-between text-[11px] select-none text-[var(--text-muted)]">
-              <div className="flex items-center gap-3">
+            <div className="shrink-0 px-4 pt-1.5 pb-3 flex items-center justify-between gap-2 text-[11px] select-none whitespace-nowrap text-[var(--text-muted)]">
+              <div className="flex items-center gap-2.5 shrink-0">
                 <span className="inline-flex items-center gap-1"><kbd className="font-editorial-mono">↑↓</kbd> 选择</span>
+                <span className="inline-flex items-center gap-1"><kbd className="font-editorial-mono">←→</kbd> 切页</span>
                 <span className="inline-flex items-center gap-1"><CornerDownLeft className="w-3 h-3" /> {commandPaletteMode === 'todos' ? '跳转' : '确认'}</span>
                 {commandPaletteMode === 'todos' && (
                   <span className="inline-flex items-center gap-1"><kbd className="font-editorial-mono">Space</kbd> 勾选</span>
                 )}
                 <span className="inline-flex items-center gap-1"><kbd className="font-editorial-mono">Esc</kbd> 关闭</span>
               </div>
-              <div className="flex items-center gap-2 font-editorial-mono text-[11px]">
+              <div className="flex items-center gap-1.5 font-editorial-mono text-[11px] shrink-0">
                 <span>&gt; 指令</span><span>·</span><span>? 全库搜索</span><span>·</span><span>! 待办</span>
               </div>
             </div>

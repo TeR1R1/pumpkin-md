@@ -2,6 +2,7 @@ import { motion, type Transition } from 'motion/react';
 import { FileText, Loader2 } from 'lucide-react';
 import type { FullTextSearchMatch } from '../../types/editor';
 import type { MergedSearchResult } from './types';
+import { getPaletteOptionId } from './keyboardController';
 
 function renderHighlightedSnippet(match: FullTextSearchMatch, darkMode: boolean) {
   const { snippet, matchStartInSnippet, matchLengthInSnippet } = match;
@@ -130,7 +131,11 @@ export function SearchResultList({
                 return (
                   <button
                     key={`${group.path}:${match.offset}:${mIdx}`}
+                    id={getPaletteOptionId('search', flatIdx)}
                     type="button"
+                    role="option"
+                    aria-selected={isSelected}
+                    tabIndex={-1}
                     data-palette-idx={flatIdx}
                     onMouseEnter={() => onHoverIndex(flatIdx)}
                     onClick={() => onSelectIndex(flatIdx)}
