@@ -22,6 +22,7 @@ import { useEditorCommands } from './hooks/useEditorCommands';
 import { useDualLayerInteractions } from './hooks/useDualLayerInteractions';
 import { useHubAndDocumentAnalysis } from './hooks/useHubAndDocumentAnalysis';
 import { useDocumentExport } from './hooks/useDocumentExport';
+import { useVersionHistory } from './hooks/useVersionHistory';
 import { useAppSlices } from './hooks/useAppSlices';
 import { loadExplorerSidebar } from './utils/explorerSidebarLoader';
 import { EditorTopBar } from './components/EditorTopBar';
@@ -119,6 +120,11 @@ const ImageLightboxModal = lazy(() =>
     default: m.ImageLightboxModal,
   }))
 );
+const VersionHistoryDialog = lazy(() =>
+  import('./components/VersionHistoryDialog').then((m) => ({
+    default: m.VersionHistoryDialog,
+  }))
+);
 
 export default function App() {
   const editorState = useEditorStateAndPrefs();
@@ -143,6 +149,10 @@ export default function App() {
     editorState,
     showToast: workspaceSync.showToast,
   });
+  const versionHistory = useVersionHistory({
+    editorState,
+    workspaceSync,
+  });
   const {
     actions,
     editorViewSlice,
@@ -165,6 +175,7 @@ export default function App() {
     interactions,
     hubAnalysis,
     documentExport,
+    versionHistory,
   });
 
   const {
@@ -481,6 +492,9 @@ export default function App() {
   const shortcutsModalMounted = useHasActivated(shortcutsOpen);
   const commandPaletteMounted = useHasActivated(commandPaletteOpen);
   const cloudSyncConflictMounted = useHasActivated(cloudSync.conflictModalOpen);
+  const versionHistoryMounted = useHasActivated(
+    Boolean(versionHistory.versionHistoryTargetPath)
+  );
   // 资源管理器浮层/固定侧边栏与图片灯箱按激活状态懒加载；若已持久化开启 explorerPinned 则首屏自动激活挂载
   const floatingExplorerMounted = useHasActivated(
     Boolean(explorerSlice.explorerPopoverOpen && !explorerSlice.explorerPinned)
@@ -841,6 +855,23 @@ export default function App() {
             onResolve={cloudSync.resolveConflict}
             darkMode={darkMode}
             uiPopoverTransition={uiPopoverTransition}
+          />
+        </Suspense>
+      )}
+      {/* Local IndexedDB Version History & LCS Diff Dialog (Lazy-Loaded) */}
+      {versionHistoryMounted && (
+        <Suspense fallback={null}>
+          <VersionHistoryDialog
+            open={Boolean(versionHistory.versionHistoryTargetPath)}
+            docPath={versionHistory.versionHistoryTargetPath}
+            workspaceId={editorState.activeWorkspace.id}
+            snapshotRevision={versionHistory.snapshotRevision}
+            darkMode={darkMode}
+            onClose={versionHistory.closeVersionHistory}
+            onCreateMilestone={versionHistory.createMilestoneSnapshot}
+            onRestoreSnapshot={versionHistory.restoreSnapshot}
+            loadCurrentContent={versionHistory.loadDocumentContentForHistory}
+            showToast={actions.showToast}
           />
         </Suspense>
       )}

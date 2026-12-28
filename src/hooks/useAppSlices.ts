@@ -9,6 +9,7 @@ import type { EditorCommandsState } from './useEditorCommands';
 import type { DualLayerInteractionsState } from './useDualLayerInteractions';
 import type { HubAndDocumentAnalysisState } from './useHubAndDocumentAnalysis';
 import type { DocumentExportState } from './useDocumentExport';
+import type { VersionHistoryState } from './useVersionHistory';
 import type { SettingsSharedProps } from '../components/SettingsPopover';
 
 const EMPTY_ASTROLABE_DOCS: readonly WikilinkAstrolabeDocEntry[] = Object.freeze([]);
@@ -85,6 +86,7 @@ export interface AppDomainBundle {
   interactions: DualLayerInteractionsState;
   hubAnalysis: HubAndDocumentAnalysisState;
   documentExport: DocumentExportState;
+  versionHistory: VersionHistoryState;
 }
 
 /**
@@ -311,6 +313,12 @@ export function useAppSlices(domains: AppDomainBundle) {
       printDocument: (
         ...args: Parameters<DocumentExportState['printDocument']>
       ) => latestRef.current.documentExport.printDocument(...args),
+      openVersionHistory: (
+        ...args: Parameters<VersionHistoryState['openVersionHistory']>
+      ) => latestRef.current.versionHistory.openVersionHistory(...args),
+      createMilestoneSnapshot: (
+        ...args: Parameters<VersionHistoryState['createMilestoneSnapshot']>
+      ) => latestRef.current.versionHistory.createMilestoneSnapshot(...args),
 
       // Find & Replace actions
       jumpToMatch: (...args: Parameters<HubAndDocumentAnalysisState['jumpToMatch']>) =>
@@ -717,6 +725,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       exportWorkspaceZip: actions.exportWorkspaceZip,
       exportDocumentAsHtml: actions.exportDocumentAsHtml,
       printDocument: actions.printDocument,
+      openVersionHistory: actions.openVersionHistory,
     }),
     [
       editorState.tree,
@@ -1112,6 +1121,8 @@ export function useAppSlices(domains: AppDomainBundle) {
       openFileAtLocation: actions.openFileAtLocation,
       exportDocumentAsHtml: actions.exportDocumentAsHtml,
       printDocument: actions.printDocument,
+      openVersionHistory: actions.openVersionHistory,
+      createMilestoneSnapshot: actions.createMilestoneSnapshot,
       showToast: actions.showToast,
       uiSpring: editorState.uiSpring,
       uiPopoverTransition: editorState.uiPopoverTransition,
