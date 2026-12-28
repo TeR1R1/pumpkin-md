@@ -6,6 +6,8 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { buildPageTransitionVariants, buildMotionTokens, INSTANT_TRANSITION } from '../src/theme';
 import { buildAnimationCards } from '../src/components/settings/domains/animation';
+import { resolveResponsiveMaxHeight } from '../src/components/MotionPrimitives';
+import { resolveAnimateOnMount } from '../src/hooks/useHasActivated';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 
@@ -508,4 +510,181 @@ test('Minimal Preset Gating & Global Anim Scale: CSS rules, overlays, optical as
   assert.doesNotMatch(resizeSrc, /setCanAnimate\(/);
   assert.match(resizeSrc, /style=\{\{\s*contain:\s*'layout style'\s*\}\}/);
   assert.doesNotMatch(resizeSrc, /contain:\s*'[^']*(?:paint|size)/);
+});
+
+test('SmoothResizeContainer 视口比例上限（maxHeightRatio）动态钳制与懒挂载首次入场生命周期门控', () => {
+  // 1. resolveResponsiveMaxHeight 精确计算视口比例与像素扣减，并与固定 maxHeight 取较小值
+  assert.equal(
+    resolveResponsiveMaxHeight({ maxHeightRatio: 0.75, viewportHeight: 800 }),
+    600
+  );
+  assert.equal(
+    resolveResponsiveMaxHeight({ maxHeightRatio: 0.68, viewportHeight: 1000 }),
+    680
+  );
+  assert.equal(
+    resolveResponsiveMaxHeight({
+      maxHeightRatio: 0.84,
+      maxHeightOffsetPx: 172,
+      viewportHeight: 900,
+    }),
+    584
+  );
+  assert.equal(
+    resolveResponsiveMaxHeight({
+      maxHeight: 500,
+      maxHeightRatio: 0.86,
+      viewportHeight: 1000,
+    }),
+    500
+  );
+  assert.equal(
+    resolveResponsiveMaxHeight({
+      maxHeight: 900,
+      maxHeightRatio: 0.86,
+      viewportHeight: 800,
+    }),
+    688
+  );
+  assert.equal(resolveResponsiveMaxHeight({}), undefined);
+
+  // 2. SmoothResizeContainer 源码监听 window.resize 联动有效上限，且保持纯状态更新契约
+  const primitivesSrc = readSource('src/components/MotionPrimitives.tsx');
+  assert.match(primitivesSrc, /maxHeightRatio\?:\s*number;/);
+  assert.match(primitivesSrc, /maxHeightOffsetPx\?:\s*number;/);
+  assert.match(primitivesSrc, /window\.addEventListener\('resize',\s*handleResize\)/);
+  assert.match(primitivesSrc, /resolveResponsiveMaxHeight\(\{/);
+
+  // 3. useActivationLifecycle 区分首屏持久化恢复（不播放入场）与首次交互激活（播放入场）
+  assert.equal(resolveAnimateOnMount(true), false, '首屏持久化恢复时不应播放多余入场滑入');
+  assert.equal(resolveAnimateOnMount(false), true, '冷启动后用户首次激活时应完整播放入场动效');
+
+  const hookSrc = readSource('src/hooks/useHasActivated.ts');
+  assert.match(hookSrc, /export function useHasActivated\(active: boolean\): boolean/);
+  assert.match(hookSrc, /export function useActivationLifecycle\(active: boolean\): ActivationLifecycleState/);
+
+  const appSrc = readSource('src/App.tsx');
+  assert.match(
+    appSrc,
+    /const splitSidebarLifecycle = useActivationLifecycle\(Boolean\(splitRefSlice\.expSplitView\)\);/
+  );
+  assert.match(
+    appSrc,
+    /const pinnedExplorerLifecycle = useActivationLifecycle\(Boolean\(explorerSlice\.explorerPinned\)\);/
+  );
+  assert.match(
+    appSrc,
+    /<PinnedExplorerSidebar[\s\S]*?animateOnMount=\{pinnedExplorerLifecycle\.animateOnMount\}/
+  );
+  assert.match(
+    appSrc,
+    /<SplitReferenceSidebar[\s\S]*?animateOnMount=\{splitSidebarLifecycle\.animateOnMount\}/
+  );
+
+  // 4. 固定文件树与分屏侧栏均使用 AnimatePresence initial={animateOnMount}
+  const explorerSrc = readSource('src/components/ExplorerSidebar.tsx');
+  const pinnedMatch = explorerSrc.match(/export const PinnedExplorerSidebar =[\s\S]*$/);
+  assert.ok(pinnedMatch, 'Could not locate PinnedExplorerSidebar');
+  assert.match(pinnedMatch[0], /animateOnMount\s*=\s*false/);
+  assert.match(pinnedMatch[0], /<AnimatePresence\s+initial=\{animateOnMount\}>/);
+
+  const splitSrc = readSource('src/components/SplitReferenceSidebar.tsx');
+  assert.match(splitSrc, /animateOnMount\s*=\s*false/);
+  assert.match(splitSrc, /<AnimatePresence\s+initial=\{animateOnMount\}>/);
+  assert.match(splitSrc, /transition=\{isResizing \|\| reducedMotion \? INSTANT_TRANSITION : uiSpring\}/);
+});
+
+test('统一 7 处高频浮层与弹窗平滑尺寸/折叠过渡及字数目标瓶退场生命周期回归', () => {
+  // 1. FloatingExplorerPopover（75vh）接入 SmoothResizeContainer
+  const explorerSrc = readSource('src/components/ExplorerSidebar.tsx');
+  const floatingMatch = explorerSrc.match(
+    /export const FloatingExplorerPopover =[\s\S]*?(?=export const PinnedExplorerSidebar =)/
+  );
+  assert.ok(floatingMatch, 'Could not locate FloatingExplorerPopover');
+  assert.match(
+    floatingMatch[0],
+    /<SmoothResizeContainer[\s\S]*?axis="height"[\s\S]*?maxHeightRatio=\{0\.75\}[\s\S]*?scrollable/
+  );
+
+  // 2. OutlineRailView（68vh）接入 SmoothResizeContainer 且反向引用区使用 SmoothCollapse
+  const outlineStatusSrc = readSource('src/components/OutlineAndStatusBar.tsx');
+  const outlineMatch = outlineStatusSrc.match(
+    /export const OutlineRailView =[\s\S]*?(?=export const StatusBarMetadata =)/
+  );
+  assert.ok(outlineMatch, 'Could not locate OutlineRailView');
+  assert.match(
+    outlineMatch[0],
+    /<SmoothResizeContainer[\s\S]*?axis="height"[\s\S]*?maxHeightRatio=\{0\.68\}[\s\S]*?scrollable/
+  );
+  assert.match(
+    outlineMatch[0],
+    /<SmoothCollapse\s+open=\{backlinks\.length > 0\}>[\s\S]*?data-testid="outline-backlinks-section"/
+  );
+
+  // 3. SettingsPopover（84vh）列表与空态切换接入 SmoothResizeContainer 与 SmoothSwap
+  const settingsPopoverSrc = readSource('src/components/settings/SettingsPopover.tsx');
+  assert.match(
+    settingsPopoverSrc,
+    /<SmoothResizeContainer[\s\S]*?axis="height"[\s\S]*?maxHeightRatio=\{0\.84\}[\s\S]*?scrollable/
+  );
+  assert.match(
+    settingsPopoverSrc,
+    /<SmoothSwap[\s\S]*?swapKey=\{pinnedQuickSettingIds\.length === 0 \? 'empty' : 'list'\}/
+  );
+
+  // 4. WorkspaceSwitcher 菜单主体接入 SmoothResizeContainer，权限恢复条与最近本地工作区接入 SmoothCollapse
+  const switcherSrc = readSource('src/components/WorkspaceSwitcher.tsx');
+  assert.match(
+    switcherSrc,
+    /data-testid="workspace-switcher-menu"[\s\S]*?<SmoothResizeContainer[\s\S]*?axis="height"[\s\S]*?maxHeightRatio=\{0\.75\}/
+  );
+  assert.match(
+    switcherSrc,
+    /<SmoothCollapse\s+open=\{Boolean\(pendingPermissionWorkspace\)\}>/
+  );
+  assert.match(
+    switcherSrc,
+    /<SmoothCollapse\s+open=\{recentWorkspaces\.length > 0\}>/
+  );
+
+  // 5. FootnotePreviewCard 底部跳转操作栏并入 SmoothResizeContainer 并包裹 SmoothCollapse
+  const footnoteSrc = readSource('src/components/FootnotePreviewCard.tsx');
+  assert.match(
+    footnoteSrc,
+    /<SmoothResizeContainer\s+axis="height"[\s\S]*?<SmoothCollapse\s+open=\{Boolean\(state\.definition\)\}>[\s\S]*?data-testid="footnote-preview-jump-btn"[\s\S]*?<\/SmoothCollapse>\s*<\/SmoothResizeContainer>/
+  );
+
+  // 6. FloatingToast 动态文案槽位接入水平 SmoothResizeContainer + SmoothSwap，保留忙碌图标与避让位移
+  const toastMatch = outlineStatusSrc.match(/export const FloatingToast =[\s\S]*$/);
+  assert.ok(toastMatch, 'Could not locate FloatingToast');
+  assert.match(
+    toastMatch[0],
+    /<SmoothResizeContainer[\s\S]*?axis="width"[\s\S]*?<SmoothSwap[\s\S]*?swapKey=\{toastMessage\}/
+  );
+  assert.match(toastMatch[0], /<SmoothSwap\s+swapKey=\{isBusyToast \? 'busy' : 'done'\}/);
+
+  // 7. CloudSyncConflictModal（86vh）多文件标签接入 reducedMotion 门控 layoutId 滑块，详情区接入 SmoothResizeContainer + SmoothSwap
+  const conflictSrc = readSource('src/components/CloudSyncConflictModal.tsx');
+  assert.match(
+    conflictSrc,
+    /layoutId=\{reducedMotion \? undefined : 'cloudSyncConflictTabPill'\}/
+  );
+  assert.match(
+    conflictSrc,
+    /<SmoothResizeContainer[\s\S]*?axis="height"[\s\S]*?maxHeightRatio=\{0\.86\}[\s\S]*?<SmoothSwap[\s\S]*?swapKey=\{activeConflict\.id\}/
+  );
+
+  // 8. WordGoalVial 统一退场生命周期：外层不再因 isDocumentEditorView / hasCurrentDoc 硬卸载
+  const statusBarMatch = outlineStatusSrc.match(
+    /export const StatusBarMetadata =[\s\S]*?(?=export const FloatingToast =)/
+  );
+  assert.ok(statusBarMatch, 'Could not locate StatusBarMetadata');
+  assert.doesNotMatch(
+    statusBarMatch[0],
+    /\{isDocumentEditorView\s*&&\s*hasCurrentDoc\s*&&\s*expWordGoalVial\s*&&\s*\(\s*<WordGoalVial/
+  );
+  assert.match(
+    statusBarMatch[0],
+    /\{expWordGoalVial\s*&&\s*\(\s*<WordGoalVial[\s\S]*?open=\{wordGoalShowcaseOpen && isDocumentEditorView && hasCurrentDoc\}/
+  );
 });

@@ -33,7 +33,7 @@ import {
   setStatusBarPopoverState,
   useStatusBarPopoverState,
 } from '../stores/statusBarPopoverStore';
-import { SmoothHorizontalCollapse, SmoothResizeContainer, SmoothSwap, StableLabelSlot } from './MotionPrimitives';
+import { SmoothCollapse, SmoothHorizontalCollapse, SmoothResizeContainer, SmoothSwap, StableLabelSlot } from './MotionPrimitives';
 import {
   computeStatusBarVisibility,
   type StatusBarAnchorKind,
@@ -97,13 +97,19 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                 {outlineExpanded && (
                   <motion.div
                     data-testid="outline-rail-popover"
-                    initial={{ opacity: 0, scale: 0.94, x: 10 }}
+                    initial={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.94, x: 10 }}
                     animate={{ opacity: 1, scale: 1, x: 0 }}
-                    exit={{ opacity: 0, scale: 0.94, x: 10 }}
+                    exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.94, x: 10 }}
                     transition={uiPopoverTransition}
                     style={{ transformOrigin: 'center right', contain: 'layout paint' }}
-                    className={`mr-2 w-60 max-h-[68vh] flex flex-col ${FLOATING_RADIUS_CLASSES.popover} p-3.5 ${getSurfaceClass('popover', darkMode)}`}
+                    className={`mr-2 w-60 max-h-[68vh] flex flex-col ${FLOATING_RADIUS_CLASSES.popover} overflow-hidden ${getSurfaceClass('popover', darkMode)}`}
                   >
+                    <SmoothResizeContainer
+                      axis="height"
+                      maxHeightRatio={0.68}
+                      scrollable
+                      contentClassName="flex flex-col p-3.5"
+                    >
                     <div className="flex items-center justify-between px-2 pb-2 mb-1">
                       <span className="text-[11px] font-medium tabular-nums text-[var(--text-muted)]">
                         {headings.length > 0
@@ -167,8 +173,8 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                       </div>
                     )}
 
-                    {/* Minimalist Backlinks Section: only shown when actual backlinks exist */}
-                    {backlinks.length > 0 && (
+                    {/* 反向引用区块：使用 SmoothCollapse 平滑展开/收起，消除从无到有或清零时的硬跳 */}
+                    <SmoothCollapse open={backlinks.length > 0}>
                       <div
                         data-testid="outline-backlinks-section"
                         className={headings.length > 0 ? 'mt-3 pt-2' : ''}
@@ -213,7 +219,8 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                           ))}
                         </div>
                       </div>
-                    )}
+                    </SmoothCollapse>
+                    </SmoothResizeContainer>
                   </motion.div>
                 )}
               </AnimatePresence>
@@ -846,10 +853,10 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
         )}
       </AnimatePresence>
 
-      {/* On-Demand Non-Persistent Desktop Optical Instruments (invisible at rest; timer persists in background when closed) */}
-      {isDocumentEditorView && hasCurrentDoc && expWordGoalVial && (
+      {/* 参照 FocusPrismTimer 将 isDocumentEditorView 与 hasCurrentDoc 合并至 open 属性，避免切换视图或关闭文档时硬卸载截断退场动效 */}
+      {expWordGoalVial && (
         <WordGoalVial
-          open={wordGoalShowcaseOpen}
+          open={wordGoalShowcaseOpen && isDocumentEditorView && hasCurrentDoc}
           onClose={handleCloseWordGoalShowcase}
           wordCount={wordCount}
           targetWords={wordGoalTarget}
@@ -1033,12 +1040,21 @@ export const FloatingToast = React.memo(function FloatingToast({
               <Check className="w-3.5 h-3.5 shrink-0" />
             )}
           </SmoothSwap>
-          <StableLabelSlot
-            activeKey={toastMessage}
-            label={<span>{toastMessage}</span>}
-            reserveLabels={[toastMessage]}
-            align="start"
-          />
+          <SmoothResizeContainer
+            axis="width"
+            className="inline-flex items-center"
+            contentClassName="inline-flex items-center whitespace-nowrap"
+          >
+            <SmoothSwap
+              swapKey={toastMessage}
+              as="span"
+              y={2}
+              scale={0.98}
+              className="inline-block whitespace-nowrap"
+            >
+              {toastMessage}
+            </SmoothSwap>
+          </SmoothResizeContainer>
         </motion.div>
       )}
     </AnimatePresence>

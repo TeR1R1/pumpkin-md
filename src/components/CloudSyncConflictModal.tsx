@@ -14,7 +14,8 @@ import type {
 } from '../services/cloudSync/types';
 import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
-import { useMotionConfig } from '../contexts/MotionConfigContext';
+import { INSTANT_TRANSITION, useMotionConfig } from '../contexts/MotionConfigContext';
+import { SmoothResizeContainer, SmoothSwap } from './MotionPrimitives';
 
 interface CloudSyncConflictModalProps {
   open: boolean;
@@ -91,7 +92,7 @@ export function CloudSyncConflictModal({
     }
   };
 
-  const { uiScrimTransition } = useMotionConfig();
+  const { uiScrimTransition, uiSpring, reducedMotion } = useMotionConfig();
 
   return (
     <AnimatePresence>
@@ -107,9 +108,9 @@ export function CloudSyncConflictModal({
           />
 
           <motion.div
-            initial={{ opacity: 0, scale: 0.96, y: 8 }}
+            initial={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: 8 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.96, y: 8 }}
+            exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: 8 }}
             transition={uiPopoverTransition}
             className={`relative z-10 w-full max-w-3xl max-h-[86vh] flex flex-col ${FLOATING_RADIUS_CLASSES.panel} overflow-hidden ${getSurfaceClass('panel', darkMode)}`}
           >
@@ -152,33 +153,61 @@ export function CloudSyncConflictModal({
               </button>
             </div>
 
-            {/* Multiple conflicts file tabs */}
+            {/* 多冲突文件标签：受 reducedMotion 门控的共享布局滑块指示 */}
             {conflicts.length > 1 && (
-              <div className="flex items-center gap-1.5 px-6 pb-2 overflow-x-auto no-scrollbar shrink-0">
-                {conflicts.map((item, idx) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setSelectedIdx(idx)}
-                    className={`inline-flex items-center gap-1.5 h-7 px-3 rounded-full text-xs font-medium whitespace-nowrap cursor-pointer transition-colors ${
-                      idx === safeIdx
-                        ? darkMode
-                          ? 'bg-[#A8C7FA] text-[#062E6F]'
-                          : 'bg-[#0B57D0] text-white'
-                        : darkMode
-                        ? 'bg-white/[0.06] text-[#C4C7C5] hover:bg-white/[0.1]'
-                        : 'bg-black/[0.05] text-[#444746] hover:bg-black/[0.09]'
-                    }`}
-                  >
-                    <FileText className="w-3 h-3" />
-                    <span>{item.relPath}</span>
-                  </button>
-                ))}
+              <div
+                data-testid="cloud-sync-conflict-tabs"
+                className="flex items-center gap-1.5 px-6 pb-2 overflow-x-auto no-scrollbar shrink-0"
+              >
+                {conflicts.map((item, idx) => {
+                  const isActive = idx === safeIdx;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setSelectedIdx(idx)}
+                      className={`relative inline-flex items-center gap-1.5 h-7 px-3 rounded-full text-xs font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                        isActive
+                          ? darkMode
+                            ? 'text-[#062E6F]'
+                            : 'text-white'
+                          : darkMode
+                          ? 'bg-white/[0.06] text-[#C4C7C5] hover:bg-white/[0.1]'
+                          : 'bg-black/[0.05] text-[#444746] hover:bg-black/[0.09]'
+                      }`}
+                    >
+                      {isActive && (
+                        <motion.span
+                          layoutId={reducedMotion ? undefined : 'cloudSyncConflictTabPill'}
+                          transition={reducedMotion ? INSTANT_TRANSITION : uiSpring}
+                          className={`absolute inset-0 rounded-full pointer-events-none ${
+                            darkMode ? 'bg-[#A8C7FA]' : 'bg-[#0B57D0]'
+                          }`}
+                        />
+                      )}
+                      <FileText className="relative z-10 w-3 h-3" />
+                      <span className="relative z-10">{item.relPath}</span>
+                    </button>
+                  );
+                })}
               </div>
             )}
 
-            {/* Conflict Detail & Side-by-Side Comparison */}
-            <div className="flex-1 overflow-y-auto px-6 py-3 space-y-4">
+            {/* 冲突详情与差异摘要区域：平滑高度容器 + SmoothSwap 柔和切换 */}
+            <SmoothResizeContainer
+              axis="height"
+              maxHeightRatio={0.86}
+              maxHeightOffsetPx={conflicts.length > 1 ? 176 : 140}
+              scrollable
+              contentClassName="px-6 py-3"
+            >
+              <SmoothSwap
+                swapKey={activeConflict.id}
+                as="div"
+                y={4}
+                scale={0.99}
+                className="space-y-4"
+              >
               <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-xs bg-[var(--surface-input-subtle)]">
                 <div className="font-editorial-mono font-medium truncate">
                   {activeConflict.path}
@@ -280,7 +309,8 @@ export function CloudSyncConflictModal({
                   </div>
                 </div>
               )}
-            </div>
+              </SmoothSwap>
+            </SmoothResizeContainer>
 
             {/* Footer Resolution Actions */}
             <div className="flex flex-wrap items-center justify-end gap-2 px-6 py-4 shrink-0">

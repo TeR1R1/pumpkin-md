@@ -40,7 +40,10 @@ describe('Non-persistent desktop optical instruments (WordGoalVial & FocusPrismT
     assert.match(detailsMatch[0], /data-testid="status-summon-focus-prism"/);
 
     // Independent showcase components are mounted as controlled overlays with background timer callback
-    assert.match(body, /<WordGoalVial[\s\S]*open=\{wordGoalShowcaseOpen\}/);
+    assert.match(
+      body,
+      /<WordGoalVial[\s\S]*open=\{wordGoalShowcaseOpen && isDocumentEditorView && hasCurrentDoc\}/
+    );
     assert.match(
       body,
       /<FocusPrismTimer[\s\S]*open=\{focusPrismShowcaseOpen && isDocumentEditorView\}[\s\S]*onStatusChange=\{setFocusPrismLiveSummary\}/

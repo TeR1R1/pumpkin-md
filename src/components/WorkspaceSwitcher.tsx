@@ -19,7 +19,8 @@ import {
 import type { ExplorerSlice } from '../hooks/useAppSlices';
 import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
-import { SmoothCollapse, SmoothPresence } from './MotionPrimitives';
+import { useMotionConfig } from '../contexts/MotionConfigContext';
+import { SmoothCollapse, SmoothPresence, SmoothResizeContainer } from './MotionPrimitives';
 import { WorkspaceKindIcon } from './WorkspaceKindIcon';
 
 export { WorkspaceKindIcon } from './WorkspaceKindIcon';
@@ -52,6 +53,11 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuPos, setMenuPos] = useState<{ left: number; top: number }>({ left: 16, top: 64 });
   const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const lastPendingWorkspaceNameRef = useRef('');
+  if (pendingPermissionWorkspace) {
+    lastPendingWorkspaceNameRef.current = pendingPermissionWorkspace.descriptor.name;
+  }
+  const { reducedMotion } = useMotionConfig();
   const fsaSupported = isFileSystemAccessSupported();
 
   const toggleMenu = (e: React.MouseEvent) => {
@@ -131,15 +137,21 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
           {menuOpen && (
             <motion.div
               key="workspace-switcher-menu"
-              initial={{ opacity: 0, scale: 0.96, y: -4 }}
+              initial={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: -4 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.96, y: -4 }}
+              exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: -4 }}
               transition={uiPopoverTransition}
               onMouseDown={(e) => e.stopPropagation()}
               style={{ left: `${menuPos.left}px`, top: `${menuPos.top}px` }}
               data-testid="workspace-switcher-menu"
-              className={`fixed ${Z_CLASS.popoverSubmenu} w-[264px] p-1.5 ${FLOATING_RADIUS_CLASSES.popover} select-none ${getSurfaceClass('popover', darkMode)}`}
+              className={`fixed ${Z_CLASS.popoverSubmenu} w-[264px] ${FLOATING_RADIUS_CLASSES.popover} overflow-hidden select-none ${getSurfaceClass('popover', darkMode)}`}
             >
+              <SmoothResizeContainer
+                axis="height"
+                maxHeightRatio={0.75}
+                scrollable
+                contentClassName="p-1.5"
+              >
               <div
                 className={`px-2.5 pt-1 pb-1.5 text-[11px] font-medium tracking-wide ${
                   darkMode ? 'text-[var(--text-muted)]' : 'text-[#5F6368]'
@@ -179,8 +191,8 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
                 )}
               </button>
 
-              {/* Pending Permission Resume Item */}
-              {pendingPermissionWorkspace && (
+              {/* 权限恢复条目：使用 SmoothCollapse 平滑展开/收缩 */}
+              <SmoothCollapse open={Boolean(pendingPermissionWorkspace)}>
                 <button
                   type="button"
                   onClick={() => {
@@ -196,14 +208,14 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
                   <span className="flex items-center gap-2 min-w-0">
                     <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
                     <span className="truncate">
-                      恢复「{pendingPermissionWorkspace.descriptor.name}」权限
+                      恢复「{pendingPermissionWorkspace?.descriptor.name ?? lastPendingWorkspaceNameRef.current}」权限
                     </span>
                   </span>
                 </button>
-              )}
+              </SmoothCollapse>
 
-              {/* Recent Local Workspaces */}
-              {recentWorkspaces.length > 0 && (
+              {/* 最近本地工作区列表：使用 SmoothCollapse 平滑收缩 */}
+              <SmoothCollapse open={recentWorkspaces.length > 0}>
                 <div className="mt-1.5 pt-1.5 space-y-0.5">
                   <div
                     className={`px-2.5 pb-1 text-[11px] font-medium tracking-wide ${
@@ -269,7 +281,7 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
                     );
                   })}
                 </div>
-              )}
+              </SmoothCollapse>
 
               {/* Actions */}
               <div className="mt-3 space-y-0.5">
@@ -327,6 +339,7 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
                   </span>
                 </button>
               </div>
+              </SmoothResizeContainer>
             </motion.div>
           )}
         </AnimatePresence>,

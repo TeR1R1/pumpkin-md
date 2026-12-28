@@ -16,7 +16,7 @@ import {
 } from '../utils/semanticHighlightRenderer';
 import { renderRichLiveMarkdown } from '../utils/readableMarkdownRenderer';
 import { Z_CLASS } from '../constants/zIndex';
-import { useMotionConfig } from '../contexts/MotionConfigContext';
+import { INSTANT_TRANSITION, useMotionConfig } from '../contexts/MotionConfigContext';
 import { SmoothSwap } from './MotionPrimitives';
 import type { SplitRefSlice } from '../hooks/useAppSlices';
 
@@ -32,8 +32,10 @@ function escapeCssAttrValue(value: string): string {
 
 export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
   slice,
+  animateOnMount = false,
 }: {
   slice: SplitRefSlice;
+  animateOnMount?: boolean;
 }) {
   const {
     hasRefDoc,
@@ -496,7 +498,7 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
   ]);
 
   return (
-    <AnimatePresence initial={false}>
+    <AnimatePresence initial={animateOnMount}>
       {expSplitView && (
         <motion.aside
           key="split-reference-sidebar"
@@ -505,7 +507,7 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
           initial={{ width: 0, opacity: 0 }}
           animate={{ width: `${splitViewWidthPct}%`, opacity: 1 }}
           exit={{ width: 0, opacity: 0 }}
-          transition={isResizing ? { duration: 0 } : uiSpring}
+          transition={isResizing || reducedMotion ? INSTANT_TRANSITION : uiSpring}
           style={{ contain: 'layout paint' }}
           className={`relative shrink-0 h-full flex flex-col overflow-hidden ${
             darkMode ? 'bg-[#131314]' : 'bg-[#F8FAFD]'
@@ -682,5 +684,5 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
   if (!prev.slice.expSplitView && !next.slice.expSplitView) {
     return true;
   }
-  return prev.slice === next.slice;
+  return prev.slice === next.slice && prev.animateOnMount === next.animateOnMount;
 });

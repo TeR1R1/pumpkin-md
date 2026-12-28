@@ -4,7 +4,7 @@ import { ArrowDownRight, Bookmark } from 'lucide-react';
 import { useMotionConfig } from '../contexts/MotionConfigContext';
 import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
-import { SmoothResizeContainer, SmoothSwap } from './MotionPrimitives';
+import { SmoothCollapse, SmoothResizeContainer, SmoothSwap } from './MotionPrimitives';
 import {
   computePreviewPopoverPosition,
   type PopoverAnchorRect,
@@ -54,6 +54,10 @@ export const FootnotePreviewCard = React.memo(function FootnotePreviewCard({
 }: FootnotePreviewCardProps) {
   const { uiSpring, uiPopoverTransition, reducedMotion } = useMotionConfig();
   const cardRef = useRef<HTMLDivElement | null>(null);
+  const lastDefinitionLineRef = useRef<number>(1);
+  if (state?.definition) {
+    lastDefinitionLineRef.current = state.definition.startLineIdx + 1;
+  }
   const [measuredSize, setMeasuredSize] = useState<{ width: number; height: number } | null>(null);
 
   useLayoutEffect(() => {
@@ -165,7 +169,7 @@ export const FootnotePreviewCard = React.memo(function FootnotePreviewCard({
             </span>
           </div>
 
-          {/* Body */}
+          {/* 正文与底部跳转操作栏统一纳入平滑尺寸容器，消除连续悬停已定义/未定义脚注时的二次高度硬跳 */}
           <SmoothResizeContainer axis="height" className="mt-2.5">
             <SmoothSwap swapKey={`${state.id}-${state.definition ? 'def' : 'missing'}`} as="div" y={3} scale={0.99}>
             {state.definition ? (
@@ -205,30 +209,30 @@ export const FootnotePreviewCard = React.memo(function FootnotePreviewCard({
               </div>
             )}
             </SmoothSwap>
-          </SmoothResizeContainer>
 
-          {/* Footer Action */}
-          {state.definition && (
-            <div className="mt-3 flex items-center justify-between gap-2">
-              <button
-                type="button"
-                data-testid="footnote-preview-jump-btn"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onJumpToDefinition(state.id);
-                }}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[12px] font-medium bg-[var(--accent-primary-soft)] hover:bg-[var(--accent-primary-soft-hover)] text-[var(--accent-primary)] transition-colors cursor-pointer"
-              >
-                <ArrowDownRight className="w-3.5 h-3.5" />
-                <span>
-                  {state.sourceMode === 'editor' ? '跳转至定义行' : '跳转至文末定义'}
+            {/* Footer Action */}
+            <SmoothCollapse open={Boolean(state.definition)}>
+              <div className="mt-3 flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  data-testid="footnote-preview-jump-btn"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onJumpToDefinition(state.id);
+                  }}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[12px] font-medium bg-[var(--accent-primary-soft)] hover:bg-[var(--accent-primary-soft-hover)] text-[var(--accent-primary)] transition-colors cursor-pointer"
+                >
+                  <ArrowDownRight className="w-3.5 h-3.5" />
+                  <span>
+                    {state.sourceMode === 'editor' ? '跳转至定义行' : '跳转至文末定义'}
+                  </span>
+                </button>
+                <span className="text-[11px] font-editorial-mono tabular-nums text-[var(--text-muted)]">
+                  第 {state.definition ? state.definition.startLineIdx + 1 : lastDefinitionLineRef.current} 行
                 </span>
-              </button>
-              <span className="text-[11px] font-editorial-mono tabular-nums text-[var(--text-muted)]">
-                第 {state.definition.startLineIdx + 1} 行
-              </span>
-            </div>
-          )}
+              </div>
+            </SmoothCollapse>
+          </SmoothResizeContainer>
         </motion.div>
       )}
     </AnimatePresence>
