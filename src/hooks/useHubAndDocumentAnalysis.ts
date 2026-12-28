@@ -1,6 +1,11 @@
 import { useEffect, useRef } from 'react';
 
 import { shouldPreserveSelectionOverlay } from '../utils/caretMotionHelpers';
+import {
+  isTableAnchorWithinThreshold,
+  measureTableToolbarAnchor,
+  type TableToolbarAnchor,
+} from '../utils/tableToolbarPosition';
 import { caretVisualStore } from '../stores/caretVisualStore';
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
 import type { WorkspaceSyncState } from './useWorkspaceSync';
@@ -109,6 +114,7 @@ export function useHubAndDocumentAnalysis({
     viewportLineRange,
     textareaRef,
     highlightPreRef,
+    editorScrollRef,
     isComposingRef,
     imeAnchorRectRef,
     lineHeight,
@@ -133,11 +139,12 @@ export function useHubAndDocumentAnalysis({
   const prevActiveTableSigRef = useRef<string>('');
   const tableToolbarAnchorRef = useRef(tableToolbarAnchor);
   tableToolbarAnchorRef.current = tableToolbarAnchor;
+  const hasActiveTableRef = useRef<boolean>(false);
 
-  // 持久布局观察器（ResizeObserver/transition/fonts）与轻量光标选区同步副作用共享的调度引用
+  // 持久布局观察器（ResizeObserver/transition/fonts/scroll/resize）与轻量光标选区同步副作用共享的调度引用
   type GeometrySnapshot = {
     caret: { left: number; top: number; height: number; charWidth: number } | null;
-    table: { left: number; top: number } | null;
+    table: TableToolbarAnchor | null;
   };
   const computeCaretAndSelectionRef = useRef<() => GeometrySnapshot>(() => ({
     caret: null,
@@ -169,6 +176,7 @@ export function useHubAndDocumentAnalysis({
     editorState,
   });
   const { activeTableInfo } = liveHighlight;
+  hasActiveTableRef.current = Boolean(activeTableInfo);
 
   const isOverlayHostActive = Boolean(
     currentDoc &&
@@ -186,7 +194,7 @@ export function useHubAndDocumentAnalysis({
     const lines = docLineIndex.lines;
     const lineOffsets = docLineIndex.lineStartOffsets;
 
-    let measuredTable: { left: number; top: number } | null = null;
+    let measuredTable: TableToolbarAnchor | null = null;
     let measuredCaret: {
       left: number;
       top: number;
@@ -194,18 +202,19 @@ export function useHubAndDocumentAnalysis({
       charWidth: number;
     } | null = null;
 
-    // 1. Update Table Floating Toolbar Anchor (Top-left of table header line)
+    // 1. Update Table Floating Toolbar Anchor (Header rect + table bottom + scroll container bounds)
     if (editorFocused && activeTableInfo) {
-      const headerLineDiv = getLineDomElement(preEl, activeTableInfo.startLineIdx);
-      if (headerLineDiv) {
-        const hRect = headerLineDiv.getBoundingClientRect();
-        measuredTable = { left: hRect.left, top: hRect.top };
+      const nextAnchor = measureTableToolbarAnchor(
+        preEl,
+        activeTableInfo.startLineIdx,
+        activeTableInfo.endLineIdx,
+        getLineDomElement,
+        editorScrollRef.current
+      );
+      if (nextAnchor) {
+        measuredTable = nextAnchor;
         setTableToolbarAnchor((prev) =>
-          prev &&
-          Math.abs(prev.left - hRect.left) < 0.5 &&
-          Math.abs(prev.top - hRect.top) < 0.5
-            ? prev
-            : { left: hRect.left, top: hRect.top }
+          isTableAnchorWithinThreshold(prev, nextAnchor, 0.5) ? prev : nextAnchor
         );
       } else {
         setTableToolbarAnchor((prev) => (prev === null ? prev : null));
@@ -407,13 +416,7 @@ export function useHubAndDocumentAnalysis({
             Math.abs(a.caret.top - b.caret.top) < 0.25 &&
             Math.abs(a.caret.height - b.caret.height) < 0.25 &&
             Math.abs(a.caret.charWidth - b.caret.charWidth) < 0.25;
-      const tableSame =
-        a.table === null && b.table === null
-          ? true
-          : a.table !== null &&
-            b.table !== null &&
-            Math.abs(a.table.left - b.table.left) < 0.25 &&
-            Math.abs(a.table.top - b.table.top) < 0.25;
+      const tableSame = isTableAnchorWithinThreshold(a.table, b.table, 0.25);
       return caretSame && tableSame;
     };
 
@@ -438,7 +441,14 @@ export function useHubAndDocumentAnalysis({
     let stableFrames = 0;
     let prevSnapshot: GeometrySnapshot | null = null;
     let attachedPre: HTMLPreElement | null = null;
+    let attachedScrollEl: HTMLDivElement | null = null;
     let resizeObserver: ResizeObserver | null = null;
+
+    const handleTableViewportSync = () => {
+      if (hasActiveTableRef.current || tableToolbarAnchorRef.current !== null) {
+        scheduleSingleMeasure();
+      }
+    };
 
     const stopBoundedTracking = () => {
       if (trackRafId) {
@@ -454,6 +464,10 @@ export function useHubAndDocumentAnalysis({
         attachedPre.removeEventListener('transitionend', handleTransitionEnd);
         attachedPre = null;
       }
+      if (attachedScrollEl) {
+        attachedScrollEl.removeEventListener('scroll', handleTableViewportSync);
+        attachedScrollEl = null;
+      }
       if (resizeObserver) {
         resizeObserver.disconnect();
         resizeObserver = null;
@@ -462,16 +476,35 @@ export function useHubAndDocumentAnalysis({
 
     const ensurePreObserversAttached = (): boolean => {
       const curPre = highlightPreRef.current;
+      const curScrollEl = editorScrollRef.current;
       if (!curPre) {
-        if (attachedPre) {
+        if (attachedPre || attachedScrollEl) {
           detachPreObservers();
         }
         return false;
       }
+      if (curScrollEl !== attachedScrollEl) {
+        if (attachedScrollEl) {
+          attachedScrollEl.removeEventListener('scroll', handleTableViewportSync);
+        }
+        attachedScrollEl = curScrollEl;
+        if (attachedScrollEl) {
+          attachedScrollEl.addEventListener('scroll', handleTableViewportSync, {
+            passive: true,
+          });
+        }
+      }
       if (curPre === attachedPre) {
         return true;
       }
-      detachPreObservers();
+      if (attachedPre) {
+        attachedPre.removeEventListener('transitionstart', handleTransitionStart);
+        attachedPre.removeEventListener('transitionend', handleTransitionEnd);
+      }
+      if (resizeObserver) {
+        resizeObserver.disconnect();
+        resizeObserver = null;
+      }
       attachedPre = curPre;
       curPre.addEventListener('transitionstart', handleTransitionStart);
       curPre.addEventListener('transitionend', handleTransitionEnd);
@@ -575,6 +608,10 @@ export function useHubAndDocumentAnalysis({
       startAttachWait();
     }
 
+    if (typeof window !== 'undefined') {
+      window.addEventListener('resize', handleTableViewportSync, { passive: true });
+    }
+
     if (
       typeof document !== 'undefined' &&
       document.fonts &&
@@ -591,6 +628,9 @@ export function useHubAndDocumentAnalysis({
       disposed = true;
       scheduleSingleMeasureRef.current = () => {};
       startBoundedTrackingRef.current = () => {};
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('resize', handleTableViewportSync);
+      }
       if (singleRafId) cancelAnimationFrame(singleRafId);
       if (attachWaitRafId) cancelAnimationFrame(attachWaitRafId);
       stopBoundedTracking();
@@ -600,6 +640,7 @@ export function useHubAndDocumentAnalysis({
     isOverlayHostActive,
     readableMdMode,
     highlightPreRef,
+    editorScrollRef,
   ]);
 
   // Event-Driven Caret & Selection Sync Trigger: deduplicates rAF against synchronous updateCursorAndSelectionMetrics

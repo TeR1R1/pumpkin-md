@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence, type Transition } from 'motion/react';
 import {
   AlignLeft,
@@ -18,12 +18,17 @@ import { TableColumnAlign, TableVisualStyleId } from '../types/editor';
 import { ActiveTableInfo } from '../utils/textHelpers';
 import { useMotionConfig } from '../contexts/MotionConfigContext';
 import { shallowEqualProps } from '../utils/memoHelpers';
-import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../theme';
+import { FLOATING_RADIUS_CLASSES, UI_RADIUS_CLASSES, getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
+import {
+  computeTableToolbarPosition,
+  type TableToolbarAnchor,
+  type TableToolbarSize,
+} from '../utils/tableToolbarPosition';
 
 interface TableFloatingToolbarProps {
   visible: boolean;
-  anchorPos: { top: number; left: number } | null;
+  anchorPos: TableToolbarAnchor | null;
   tableInfo: ActiveTableInfo | null;
   darkMode: boolean;
   uiPopoverTransition?: Transition;
@@ -59,6 +64,11 @@ const STYLE_OPTIONS: { id: TableVisualStyleId; label: string }[] = [
   { id: 'striped', label: '斑马纹' },
 ];
 
+const DEFAULT_TOOLBAR_SIZE: TableToolbarSize = {
+  width: 456,
+  height: 84,
+};
+
 export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
   visible,
   anchorPos,
@@ -88,28 +98,79 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
     ? ctxPopoverTransition
     : uiPopoverTransitionProp ?? ctxPopoverTransition;
 
-  const pillGroupClass = darkMode
-    ? 'bg-white/[0.025]'
-    : 'bg-black/[0.022]';
+  const toolbarRef = useRef<HTMLDivElement | null>(null);
+  const [toolbarSize, setToolbarSize] = useState<TableToolbarSize>(DEFAULT_TOOLBAR_SIZE);
+  const [viewportSize, setViewportSize] = useState(() => ({
+    width: typeof window !== 'undefined' ? window.innerWidth : 1280,
+    height: typeof window !== 'undefined' ? window.innerHeight : 800,
+  }));
+
+  const isShown = Boolean(visible && anchorPos && tableInfo);
+
+  useLayoutEffect(() => {
+    if (!isShown || !toolbarRef.current) return;
+    const el = toolbarRef.current;
+
+    const measure = () => {
+      const rect = el.getBoundingClientRect();
+      const measuredW = el.offsetWidth || rect.width;
+      const measuredH = el.offsetHeight || rect.height;
+      if (measuredW > 0 && measuredH > 0) {
+        setToolbarSize((prev) =>
+          Math.abs(prev.width - measuredW) > 1 || Math.abs(prev.height - measuredH) > 1
+            ? { width: measuredW, height: measuredH }
+            : prev
+        );
+      }
+    };
+
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [isShown, tableInfo?.activeColIdx, tableInfo?.colCount]);
+
+  useEffect(() => {
+    if (!isShown || typeof window === 'undefined') return;
+    const handleResize = () => {
+      setViewportSize((prev) =>
+        prev.width === window.innerWidth && prev.height === window.innerHeight
+          ? prev
+          : { width: window.innerWidth, height: window.innerHeight }
+      );
+    };
+    handleResize();
+    window.addEventListener('resize', handleResize, { passive: true });
+    return () => window.removeEventListener('resize', handleResize);
+  }, [isShown]);
+
+  const segmentedTrackClass = darkMode
+    ? 'bg-white/[0.035]'
+    : 'bg-black/[0.03]';
+
+  const groupLabelClass = 'text-[11px] font-medium text-[var(--text-muted)] shrink-0 select-none';
 
   const getCapsuleClass = (active = false, danger = false, usesLayoutPill = false) =>
-    `relative h-6 px-2 rounded-lg text-[11px] font-medium flex items-center justify-center gap-1 shrink-0 whitespace-nowrap transition-[color,background-color,transform] duration-100 cursor-pointer select-none ${
+    `relative h-7 px-2.5 ${UI_RADIUS_CLASSES.control} text-[11px] font-medium flex items-center justify-center gap-1 shrink-0 whitespace-nowrap transition-[color,background-color,transform] duration-100 cursor-pointer select-none ${
       active
         ? usesLayoutPill
-          ? darkMode
-            ? 'text-[#062E6F]'
-            : 'text-white'
-          : darkMode
-          ? 'bg-[#A8C7FA] text-[#062E6F]'
-          : 'bg-[#0B57D0] text-white'
+          ? 'text-[var(--accent-on-primary)]'
+          : 'bg-[var(--accent-primary)] text-[var(--accent-on-primary)]'
         : danger
         ? darkMode
-          ? 'text-[#F28B82] hover:bg-[#F28B82]/15 active:scale-95'
-          : 'text-red-600 hover:bg-red-50 active:scale-95'
+          ? 'text-[#F28B82] hover:bg-[#F28B82]/14 active:scale-95'
+          : 'text-[#B3261E] hover:bg-[#B3261E]/10 active:scale-95'
         : darkMode
-        ? 'text-[#C4C7C5] hover:bg-white/[0.09] hover:text-[#E3E3E3] active:scale-95'
+        ? 'text-[#C4C7C5] hover:bg-white/[0.08] hover:text-[#E3E3E3] active:scale-95'
         : 'text-[#444746] hover:bg-[var(--surface-hover)] hover:text-[#1F1F1F] active:scale-95'
     }`;
+
+  const iconOnlyCapsuleClass = `relative h-7 w-7 ${UI_RADIUS_CLASSES.control} text-[11px] font-medium flex items-center justify-center shrink-0 transition-[color,background-color,transform] duration-100 cursor-pointer select-none disabled:opacity-35 disabled:pointer-events-none ${
+    darkMode
+      ? 'text-[#C4C7C5] hover:bg-white/[0.08] hover:text-[#E3E3E3] active:scale-95'
+      : 'text-[#444746] hover:bg-[var(--surface-hover)] hover:text-[#1F1F1F] active:scale-95'
+  }`;
 
   const currentColAlign: TableColumnAlign =
     tableInfo?.alignments[tableInfo.activeColIdx] || 'left';
@@ -135,8 +196,15 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
     tableInfo && tableInfo.activeColIdx < tableInfo.colCount - 1
   );
 
-  const targetX = anchorPos ? Math.round(anchorPos.left) : 0;
-  const targetY = anchorPos ? Math.round(anchorPos.top) : 0;
+  const computedPos = anchorPos
+    ? computeTableToolbarPosition(anchorPos, toolbarSize, viewportSize)
+    : { left: 0, top: 0, placement: 'above' as const };
+
+  const targetX = computedPos.left;
+  const targetY = computedPos.top;
+  const placement = computedPos.placement;
+  const slideOffset = reducedMotion ? 0 : placement === 'above' ? 6 : -6;
+
   const coordinateTransition = reducedMotion
     ? popoverTransition
     : {
@@ -148,14 +216,17 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
 
   return (
     <AnimatePresence>
-      {visible && anchorPos && tableInfo && (
+      {isShown && anchorPos && tableInfo && (
         <motion.div
+          ref={toolbarRef}
           key="table-floating-toolbar"
+          data-testid="table-floating-toolbar"
+          data-placement={placement}
           initial={{
             opacity: 0,
             scale: reducedMotion ? 1 : 0.94,
             x: targetX,
-            y: reducedMotion ? targetY : targetY + 6,
+            y: targetY + slideOffset,
           }}
           animate={{
             opacity: 1,
@@ -167,7 +238,7 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
             opacity: 0,
             scale: reducedMotion ? 1 : 0.94,
             x: targetX,
-            y: reducedMotion ? targetY : targetY + 6,
+            y: targetY + slideOffset,
           }}
           transition={coordinateTransition}
           onMouseDown={(e) => {
@@ -177,181 +248,194 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
           style={{
             top: 0,
             left: 0,
-            transformOrigin: 'bottom left',
+            transformOrigin: placement === 'above' ? 'bottom left' : 'top left',
             contain: 'layout paint',
           }}
-          className={`fixed ${Z_CLASS.editorToolbar} flex flex-wrap items-center gap-1.5 max-w-[calc(100vw-24px)] ${FLOATING_RADIUS_CLASSES.popover} px-2 py-1.5 select-none will-change-transform ${getSurfaceClass('popover', darkMode)}`}
+          className={`fixed ${Z_CLASS.editorToolbar} flex flex-col gap-2 max-w-[calc(100vw-24px)] ${FLOATING_RADIUS_CLASSES.popover} px-3 py-2.5 select-none will-change-transform ${getSurfaceClass('popover', darkMode)}`}
         >
-          {/* Active Column Badge */}
+          {/* Row 1: Column Context · Alignment · Visual Style · Format */}
           <div
-            className={`flex items-center gap-1 px-2 h-6 rounded-full text-[11px] font-editorial-mono tabular-nums shrink-0 ${
-              darkMode ? 'text-[#A8C7FA] bg-[#A8C7FA]/12' : 'text-[#0B57D0] bg-[#D3E3FD]/70'
-            }`}
+            data-testid="table-toolbar-row-primary"
+            className="flex flex-wrap items-center gap-x-3 gap-y-1.5"
           >
-            <Table2 className="w-3 h-3 shrink-0" />
-            <span>第 {tableInfo.activeColIdx + 1} 列</span>
-          </div>
+            {/* Active Column Badge */}
+            <div
+              className={`flex items-center gap-1.5 px-2.5 h-7 ${UI_RADIUS_CLASSES.pill} text-[11px] font-medium font-editorial-mono tabular-nums shrink-0 bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]`}
+            >
+              <Table2 className="w-3.5 h-3.5 shrink-0" />
+              <span>第 {tableInfo.activeColIdx + 1} 列</span>
+            </div>
 
-          {/* Group 1: Column Alignment Controls */}
-          <div className={`flex items-center gap-0.5 p-0.5 rounded-xl shrink-0 ${pillGroupClass}`}>
-            {ALIGN_OPTIONS.map(({ id, label, title, Icon }) => {
-              const isActive = currentColAlign === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => onSetColumnAlign(id)}
-                  title={title}
-                  className={getCapsuleClass(isActive, false, true)}
-                >
-                  {isActive && (
-                    <motion.div
-                      layoutId={reducedMotion ? undefined : 'tableToolbarAlignPill'}
-                      transition={uiSpring}
-                      className={`absolute inset-0 rounded-lg shadow-2xs pointer-events-none ${
-                        darkMode ? 'bg-[#A8C7FA]' : 'bg-[#0B57D0]'
-                      }`}
-                    />
-                  )}
-                  <Icon className="w-3 h-3 relative z-10" />
-                  <span className="relative z-10">{label}</span>
-                </button>
-              );
-            })}
-          </div>
+            {/* Group 1: Column Alignment */}
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span className={groupLabelClass}>对齐</span>
+              <div className={`flex items-center gap-0.5 p-0.5 ${UI_RADIUS_CLASSES.pill} ${segmentedTrackClass}`}>
+                {ALIGN_OPTIONS.map(({ id, label, title, Icon }) => {
+                  const isActive = currentColAlign === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => onSetColumnAlign(id)}
+                      title={title}
+                      className={getCapsuleClass(isActive, false, true)}
+                    >
+                      {isActive && (
+                        <motion.div
+                          layoutId={reducedMotion ? undefined : 'tableToolbarAlignPill'}
+                          transition={uiSpring}
+                          className={`absolute inset-0 ${UI_RADIUS_CLASSES.control} shadow-2xs pointer-events-none bg-[var(--accent-primary)]`}
+                        />
+                      )}
+                      <Icon className="w-3 h-3 relative z-10" />
+                      <span className="relative z-10">{label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
-          {/* Group 2: Table Visual Style Controls */}
-          <div className={`flex items-center gap-0.5 p-0.5 rounded-xl shrink-0 ${pillGroupClass}`}>
-            {STYLE_OPTIONS.map((st) => {
-              const isActive = tableVisualStyle === st.id;
-              return (
-                <button
-                  key={st.id}
-                  type="button"
-                  onClick={() => setTableVisualStyle(st.id)}
-                  title={`切换表格样式：${st.label}`}
-                  className={getCapsuleClass(isActive, false, true)}
-                >
-                  {isActive && (
-                    <motion.div
-                      layoutId={reducedMotion ? undefined : 'tableToolbarStylePill'}
-                      transition={uiSpring}
-                      className={`absolute inset-0 rounded-lg shadow-2xs pointer-events-none ${
-                        darkMode ? 'bg-[#A8C7FA]' : 'bg-[#0B57D0]'
-                      }`}
-                    />
-                  )}
-                  <span className="relative z-10">{st.label}</span>
-                </button>
-              );
-            })}
-          </div>
+            {/* Group 2: Table Visual Style */}
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span className={groupLabelClass}>样式</span>
+              <div className={`flex items-center gap-0.5 p-0.5 ${UI_RADIUS_CLASSES.pill} ${segmentedTrackClass}`}>
+                {STYLE_OPTIONS.map((st) => {
+                  const isActive = tableVisualStyle === st.id;
+                  return (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => setTableVisualStyle(st.id)}
+                      title={`切换表格样式：${st.label}`}
+                      className={getCapsuleClass(isActive, false, true)}
+                    >
+                      {isActive && (
+                        <motion.div
+                          layoutId={reducedMotion ? undefined : 'tableToolbarStylePill'}
+                          transition={uiSpring}
+                          className={`absolute inset-0 ${UI_RADIUS_CLASSES.control} shadow-2xs pointer-events-none bg-[var(--accent-primary)]`}
+                        />
+                      )}
+                      <span className="relative z-10">{st.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
-          {/* Group 3: Quick Row & Column Operations + Format */}
-          <div className={`flex items-center gap-0.5 p-0.5 rounded-xl shrink-0 ${pillGroupClass}`}>
-            <button
-              type="button"
-              onClick={onInsertRow}
-              title="在下方新增一行"
-              className={getCapsuleClass(false)}
-            >
-              <Plus className="w-3 h-3 text-[var(--accent-success)]" />
-              <span>行</span>
-            </button>
-            <button
-              type="button"
-              onClick={onDeleteRow}
-              title="删除当前行"
-              className={getCapsuleClass(false, true)}
-            >
-              <Minus className="w-3 h-3" />
-              <span>行</span>
-            </button>
-            <button
-              type="button"
-              onClick={onInsertCol}
-              title="在当前列右侧新增一列"
-              className={`${getCapsuleClass(false)} ml-1`}
-            >
-              <Plus className="w-3 h-3 text-[var(--accent-success)]" />
-              <span>列</span>
-            </button>
-            <button
-              type="button"
-              onClick={onDeleteCol}
-              disabled={tableInfo.colCount <= 1}
-              title="删除当前列"
-              className={`${getCapsuleClass(false, true)} disabled:opacity-35 disabled:pointer-events-none`}
-            >
-              <Minus className="w-3 h-3" />
-              <span>列</span>
-            </button>
-            <span className="w-px h-3 bg-[var(--border-subtle)] mx-0.5" />
+            {/* Format Table */}
             <button
               type="button"
               onClick={onFormatTable}
               title="一键规范化当前表格竖线与空格"
-              className={getCapsuleClass(false)}
+              className={`ml-auto h-7 px-2.5 ${UI_RADIUS_CLASSES.control} text-[11px] font-medium flex items-center justify-center gap-1 shrink-0 whitespace-nowrap transition-[color,background-color,transform] duration-100 cursor-pointer select-none bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft-hover)] active:scale-95`}
             >
-              <Wand2 className="w-3 h-3 text-[var(--accent-primary)]" />
-              <span>对齐</span>
+              <Wand2 className="w-3 h-3 shrink-0" />
+              <span>规范化</span>
             </button>
           </div>
 
-          {/* Group 4: Row/Column Reorder & Duplicate Row */}
-          <div className={`flex items-center gap-0.5 p-0.5 rounded-xl shrink-0 ${pillGroupClass}`}>
-            <button
-              type="button"
-              onClick={onMoveRowUp}
-              disabled={!canMoveRowUp}
-              title="上移当前行 (Alt+↑)"
-              aria-label="上移当前行"
-              className={`${getCapsuleClass(false)} px-1.5 disabled:opacity-35 disabled:pointer-events-none`}
-            >
-              <ArrowUp className="w-3 h-3" />
-            </button>
-            <button
-              type="button"
-              onClick={onMoveRowDown}
-              disabled={!canMoveRowDown}
-              title="下移当前行 (Alt+↓)"
-              aria-label="下移当前行"
-              className={`${getCapsuleClass(false)} px-1.5 disabled:opacity-35 disabled:pointer-events-none`}
-            >
-              <ArrowDown className="w-3 h-3" />
-            </button>
-            <span className="w-px h-3 bg-[var(--border-subtle)] mx-0.5" />
-            <button
-              type="button"
-              onClick={onMoveColLeft}
-              disabled={!canMoveColLeft}
-              title="左移当前列"
-              aria-label="左移当前列"
-              className={`${getCapsuleClass(false)} px-1.5 disabled:opacity-35 disabled:pointer-events-none`}
-            >
-              <ArrowLeft className="w-3 h-3" />
-            </button>
-            <button
-              type="button"
-              onClick={onMoveColRight}
-              disabled={!canMoveColRight}
-              title="右移当前列"
-              aria-label="右移当前列"
-              className={`${getCapsuleClass(false)} px-1.5 disabled:opacity-35 disabled:pointer-events-none`}
-            >
-              <ArrowRight className="w-3 h-3" />
-            </button>
-            <span className="w-px h-3 bg-[var(--border-subtle)] mx-0.5" />
-            <button
-              type="button"
-              onClick={onDuplicateRow}
-              title="复制当前行到下方"
-              aria-label="复制当前行"
-              className={`${getCapsuleClass(false)} px-1.5`}
-            >
-              <CopyPlus className="w-3 h-3 text-[var(--accent-primary)]" />
-              <span>复制行</span>
-            </button>
+          {/* Row 2: Row & Column Structure · Reorder */}
+          <div
+            data-testid="table-toolbar-row-actions"
+            className="flex flex-wrap items-center gap-x-3 gap-y-1.5"
+          >
+            {/* Group 3: Row & Column Insert / Delete / Duplicate */}
+            <div className="flex items-center gap-1 shrink-0">
+              <span className={`${groupLabelClass} mr-0.5`}>行列</span>
+              <button
+                type="button"
+                onClick={onInsertRow}
+                title="在下方新增一行"
+                className={getCapsuleClass(false)}
+              >
+                <Plus className="w-3 h-3 text-[var(--accent-success)]" />
+                <span>行</span>
+              </button>
+              <button
+                type="button"
+                onClick={onDeleteRow}
+                title="删除当前行"
+                className={getCapsuleClass(false, true)}
+              >
+                <Minus className="w-3 h-3" />
+                <span>行</span>
+              </button>
+              <button
+                type="button"
+                onClick={onInsertCol}
+                title="在当前列右侧新增一列"
+                className={getCapsuleClass(false)}
+              >
+                <Plus className="w-3 h-3 text-[var(--accent-success)]" />
+                <span>列</span>
+              </button>
+              <button
+                type="button"
+                onClick={onDeleteCol}
+                disabled={tableInfo.colCount <= 1}
+                title="删除当前列"
+                className={`${getCapsuleClass(false, true)} disabled:opacity-35 disabled:pointer-events-none`}
+              >
+                <Minus className="w-3 h-3" />
+                <span>列</span>
+              </button>
+              <button
+                type="button"
+                onClick={onDuplicateRow}
+                title="复制当前行到下方"
+                aria-label="复制当前行"
+                className={getCapsuleClass(false)}
+              >
+                <CopyPlus className="w-3 h-3 text-[var(--accent-primary)]" />
+                <span>复制行</span>
+              </button>
+            </div>
+
+            {/* Group 4: Row & Column Reorder */}
+            <div className="flex items-center gap-0.5 shrink-0 ml-auto">
+              <span className={`${groupLabelClass} mr-1`}>移动</span>
+              <button
+                type="button"
+                onClick={onMoveRowUp}
+                disabled={!canMoveRowUp}
+                title="上移当前行 (Alt+↑)"
+                aria-label="上移当前行"
+                className={iconOnlyCapsuleClass}
+              >
+                <ArrowUp className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={onMoveRowDown}
+                disabled={!canMoveRowDown}
+                title="下移当前行 (Alt+↓)"
+                aria-label="下移当前行"
+                className={iconOnlyCapsuleClass}
+              >
+                <ArrowDown className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={onMoveColLeft}
+                disabled={!canMoveColLeft}
+                title="左移当前列"
+                aria-label="左移当前列"
+                className={iconOnlyCapsuleClass}
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={onMoveColRight}
+                disabled={!canMoveColRight}
+                title="右移当前列"
+                aria-label="右移当前列"
+                className={iconOnlyCapsuleClass}
+              >
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
         </motion.div>
       )}
