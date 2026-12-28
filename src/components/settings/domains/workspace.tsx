@@ -639,9 +639,17 @@ export function buildWorkspaceItems({
             />
 
             <div className="flex items-center justify-between gap-2.5 text-[11px]">
-              <span className="text-[var(--text-muted)] shrink-0">音量</span>
+              <label
+                htmlFor={`${scopePrefix}-key-sound-volume`}
+                className="text-[var(--text-muted)] shrink-0"
+              >
+                音量
+              </label>
               <input
+                id={`${scopePrefix}-key-sound-volume`}
                 type="range"
+                aria-label="打字音效音量"
+                aria-valuetext={`${Math.round(keySoundVolume * 100)}%`}
                 min={0.1}
                 max={3.0}
                 step={0.05}
@@ -661,6 +669,7 @@ export function buildWorkspaceItems({
               >
                 <input
                   type="number"
+                  aria-label="打字音效音量百分比"
                   min={1}
                   max={500}
                   value={Math.round(keySoundVolume * 100)}

@@ -42,6 +42,7 @@ import { usePinContextMenu } from './usePinContextMenu';
 import { PinContextMenuPortal } from './PinContextMenuPortal';
 import { useOverlayLayer } from '../../hooks/useOverlayLayer';
 import { useFocusTrapAndRestore } from '../../hooks/useFocusTrapAndRestore';
+import { computeNextVerticalIndex } from '../../utils/settingsKeyboardNav';
 import { Z_CLASS } from '../../constants/zIndex';
 import {
   FLOATING_RADIUS_CLASSES,
@@ -275,6 +276,11 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
   }, [searchQuery, performSmoothScrollToCategory]);
 
   const resetModalRef = useRef<HTMLDivElement | null>(null);
+  const categoryTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const activeCategoryIndex = useMemo(() => {
+    const idx = CATEGORY_META.findIndex((cat) => cat.id === activeCategory);
+    return idx >= 0 ? idx : 0;
+  }, [activeCategory]);
 
   useOverlayLayer({
     id: 'maximized-settings-reset-modal',
@@ -660,6 +666,12 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
                     : `已固定「${card.title}」`
                 );
               }}
+              aria-label={
+                isCardPinned
+                  ? `取消固定「${card.title}」卡片`
+                  : `固定「${card.title}」卡片至快捷设置`
+              }
+              aria-pressed={isCardPinned}
               title={isCardPinned ? '取消固定卡片' : '固定卡片至快捷设置'}
               className={`p-1.5 rounded-full text-[11px] transition-colors cursor-pointer shrink-0 ${
                 isCardPinned
@@ -742,6 +754,7 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="搜索设置..."
+                aria-label="搜索设置项"
                 data-testid="settings-search-input"
                 className="w-full bg-transparent text-xs outline-none placeholder:text-[var(--text-muted)]"
               />
@@ -814,8 +827,13 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
         <div className="flex-1 flex min-h-0 overflow-hidden">
           {/* Left Category Navigation Rail (Unified Canvas Sidebar) */}
           <aside className="w-48 shrink-0 p-3 flex flex-col justify-between overflow-y-auto bg-[var(--surface-base)]">
-            <div className="space-y-1">
-              {CATEGORY_META.map((cat) => {
+            <div
+              role="tablist"
+              aria-orientation="vertical"
+              aria-label="设置分类"
+              className="space-y-1"
+            >
+              {CATEGORY_META.map((cat, idx) => {
                 const Icon = cat.icon;
                 const active = activeCategory === cat.id;
                 const count =
@@ -825,10 +843,30 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
                 return (
                   <button
                     key={cat.id}
+                    ref={(el) => {
+                      categoryTabRefs.current[idx] = el;
+                    }}
                     type="button"
+                    role="tab"
+                    aria-selected={active}
+                    tabIndex={idx === activeCategoryIndex ? 0 : -1}
                     data-testid={`settings-category-${cat.id}`}
                     data-active={active ? 'true' : 'false'}
                     onClick={() => handleSelectCategory(cat.id)}
+                    onKeyDown={(e) => {
+                      const nextIdx = computeNextVerticalIndex(
+                        idx,
+                        CATEGORY_META.length,
+                        e.key
+                      );
+                      if (nextIdx < 0) return;
+                      e.preventDefault();
+                      const nextCat = CATEGORY_META[nextIdx];
+                      if (nextCat) {
+                        handleSelectCategory(nextCat.id);
+                        categoryTabRefs.current[nextIdx]?.focus();
+                      }
+                    }}
                     className={`relative w-full flex items-center justify-between px-3 py-2 rounded-lg text-left transition-colors cursor-pointer ${
                       active
                         ? darkMode

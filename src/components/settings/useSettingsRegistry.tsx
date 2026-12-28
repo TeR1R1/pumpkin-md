@@ -42,6 +42,8 @@ export function useSettingsRegistry(
     reducedMotion,
     osReducedMotion,
     pinnedQuickSettingIds,
+    togglePinQuickSetting,
+    showToast,
     onOpenWritingHeatmap,
   } = props;
 
@@ -212,6 +214,17 @@ export function useSettingsRegistry(
     onOpenWritingHeatmap,
   ]);
 
+  const handleTogglePinItem = useCallback(
+    (item: SettingItemDescriptor) => {
+      const currentlyPinned = pinnedQuickSettingIds.includes(item.id);
+      togglePinQuickSetting(item.id);
+      showToast(
+        currentlyPinned ? `已移除「${item.label}」` : `已固定「${item.label}」`
+      );
+    },
+    [pinnedQuickSettingIds, togglePinQuickSetting, showToast]
+  );
+
   const renderToggleItemRow: RenderToggleItemRowFn = useCallback(
     (itemId, scopePrefix, onItemContextMenu, options) => {
       const item = itemsMap[itemId];
@@ -225,6 +238,7 @@ export function useSettingsRegistry(
           uiSpring={uiSpring}
           scopePrefix={scopePrefix}
           onItemContextMenu={onItemContextMenu}
+          onTogglePinItem={handleTogglePinItem}
           highlightQuery={options?.highlightQuery}
           isSearchMatched={options?.isSearchMatched}
           isHighlightedTarget={
@@ -235,7 +249,14 @@ export function useSettingsRegistry(
         />
       );
     },
-    [itemsMap, pinnedQuickSettingIds, darkMode, uiSpring, highlightedItemId]
+    [
+      itemsMap,
+      pinnedQuickSettingIds,
+      darkMode,
+      uiSpring,
+      highlightedItemId,
+      handleTogglePinItem,
+    ]
   );
 
   // 2. 按规范顺序构建已加载设置域的卡片注册表

@@ -194,6 +194,7 @@ export function buildAppearanceCards({
               transition={uiSpring}
               darkMode={darkMode}
               columns={2}
+              ariaLabel="主题配色方案"
               containerClassName="grid grid-cols-2 gap-1.5 mb-3"
               buttonClassName={`p-2.5 rounded-xl text-left transition-colors ${
                 darkMode ? 'hover:bg-white/[0.04]' : 'hover:bg-black/[0.03]'

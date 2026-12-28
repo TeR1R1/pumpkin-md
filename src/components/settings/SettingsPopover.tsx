@@ -28,12 +28,17 @@ import { useMotionConfig } from '../../contexts/MotionConfigContext';
 import { SmoothResizeContainer, SmoothSwap } from '../MotionPrimitives';
 import { useOverlayLayer } from '../../hooks/useOverlayLayer';
 import { useFocusTrapAndRestore } from '../../hooks/useFocusTrapAndRestore';
+import { reorderListByOffset } from '../../utils/settingsKeyboardNav';
 
 interface PinnedQuickCardItemProps {
   entryId: string;
   card: SettingCardDescriptor;
   darkMode: boolean;
   uiSpring: Transition;
+  index: number;
+  total: number;
+  registerDragHandleRef: (entryId: string, el: HTMLButtonElement | null) => void;
+  onKeyboardReorder: (entryId: string, label: string, delta: -1 | 1) => void;
   onContextMenu: (e: React.MouseEvent, targetId: string, targetLabel: string) => void;
   onUnpin: (targetId: string, targetLabel: string) => void;
 }
@@ -47,6 +52,10 @@ function PinnedQuickCardItem({
   card,
   darkMode,
   uiSpring,
+  index,
+  total,
+  registerDragHandleRef,
+  onKeyboardReorder,
   onContextMenu,
   onUnpin,
 }: PinnedQuickCardItemProps) {
@@ -83,6 +92,7 @@ function PinnedQuickCardItem({
           <button
             type="button"
             title="取消固定"
+            aria-label={`取消固定「${card.title}」`}
             onClick={(e) => {
               e.stopPropagation();
               onUnpin(card.id, card.title);
@@ -91,17 +101,32 @@ function PinnedQuickCardItem({
           >
             <PinOff className="w-3 h-3" />
           </button>
-          <span
-            title="上下拖动排序"
+          <button
+            ref={(el) => registerDragHandleRef(entryId, el)}
+            type="button"
+            title="上下拖动排序（聚焦后按 ↑/↓ 或 Alt+↑/↓ 调整顺序）"
+            aria-label={`调整「${card.title}」顺序（当前第 ${index + 1} / ${total} 项），按上下方向键移动`}
+            aria-roledescription="可重排手柄"
             data-testid={`quick-drag-handle-${entryId}`}
             onPointerDown={(e) => {
               e.stopPropagation();
               dragControls.start(e);
             }}
-            className="p-1 text-[var(--text-muted)]/80 group-hover/qcard:text-[var(--text-muted)] cursor-grab active:cursor-grabbing touch-none"
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                e.stopPropagation();
+                onKeyboardReorder(entryId, card.title, -1);
+              } else if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                e.stopPropagation();
+                onKeyboardReorder(entryId, card.title, 1);
+              }
+            }}
+            className="p-1 rounded-md text-[var(--text-muted)]/80 group-hover/qcard:text-[var(--text-muted)] cursor-grab active:cursor-grabbing touch-none"
           >
             <GripVertical className="w-3.5 h-3.5" />
-          </span>
+          </button>
         </div>
       </div>
       {card.renderCardBody('quick')}
@@ -114,6 +139,10 @@ interface PinnedQuickSingleItemProps {
   singleItem: SettingItemDescriptor;
   darkMode: boolean;
   uiSpring: Transition;
+  index: number;
+  total: number;
+  registerDragHandleRef: (entryId: string, el: HTMLButtonElement | null) => void;
+  onKeyboardReorder: (entryId: string, label: string, delta: -1 | 1) => void;
   renderToggleItemRow: RenderToggleItemRowFn;
   onContextMenu: (e: React.MouseEvent, targetId: string, targetLabel: string) => void;
   onUnpin: (targetId: string, targetLabel: string) => void;
@@ -128,6 +157,10 @@ function PinnedQuickSingleItem({
   singleItem,
   darkMode,
   uiSpring,
+  index,
+  total,
+  registerDragHandleRef,
+  onKeyboardReorder,
   renderToggleItemRow,
   onContextMenu,
   onUnpin,
@@ -158,6 +191,7 @@ function PinnedQuickSingleItem({
           <button
             type="button"
             title="取消固定"
+            aria-label={`取消固定「${singleItem.label}」`}
             onClick={(e) => {
               e.stopPropagation();
               onUnpin(singleItem.id, singleItem.label);
@@ -166,17 +200,32 @@ function PinnedQuickSingleItem({
           >
             <PinOff className="w-3 h-3" />
           </button>
-          <span
-            title="上下拖动排序"
+          <button
+            ref={(el) => registerDragHandleRef(entryId, el)}
+            type="button"
+            title="上下拖动排序（聚焦后按 ↑/↓ 或 Alt+↑/↓ 调整顺序）"
+            aria-label={`调整「${singleItem.label}」顺序（当前第 ${index + 1} / ${total} 项），按上下方向键移动`}
+            aria-roledescription="可重排手柄"
             data-testid={`quick-drag-handle-${entryId}`}
             onPointerDown={(e) => {
               e.stopPropagation();
               dragControls.start(e);
             }}
-            className="p-1 text-[var(--text-muted)]/80 group-hover/qitem:text-[var(--text-muted)] cursor-grab active:cursor-grabbing touch-none"
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                e.stopPropagation();
+                onKeyboardReorder(entryId, singleItem.label, -1);
+              } else if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                e.stopPropagation();
+                onKeyboardReorder(entryId, singleItem.label, 1);
+              }
+            }}
+            className="p-1 rounded-md text-[var(--text-muted)]/80 group-hover/qitem:text-[var(--text-muted)] cursor-grab active:cursor-grabbing touch-none"
           >
             <GripVertical className="w-3.5 h-3.5" />
-          </span>
+          </button>
         </div>
       </div>
       {renderToggleItemRow(singleItem.id, 'quick', undefined, {
@@ -214,7 +263,44 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
 
   const [punctDrawerOpen, setPunctDrawerOpen] = useState<boolean>(false);
   const [autoPairDrawerOpen, setAutoPairDrawerOpen] = useState<boolean>(false);
+  const [reorderAnnouncement, setReorderAnnouncement] = useState<string>('');
+  const dragHandleRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const { ctxMenu, openContextMenu, closeContextMenu } = usePinContextMenu();
+
+  const registerDragHandleRef = useCallback(
+    (entryId: string, el: HTMLButtonElement | null) => {
+      if (el) {
+        dragHandleRefs.current[entryId] = el;
+      } else {
+        delete dragHandleRefs.current[entryId];
+      }
+    },
+    []
+  );
+
+  const handleKeyboardReorder = useCallback(
+    (entryId: string, label: string, delta: -1 | 1) => {
+      const result = reorderListByOffset(pinnedQuickSettingIds, entryId, delta);
+      if (!result) {
+        setReorderAnnouncement(
+          delta < 0 ? `「${label}」已位于顶部` : `「${label}」已位于底部`
+        );
+        return;
+      }
+      setPinnedQuickSettingIds(result.nextItems);
+      setReorderAnnouncement(
+        `已将「${label}」移至第 ${result.toIndex + 1} 项，共 ${result.nextItems.length} 项`
+      );
+      window.requestAnimationFrame(() => {
+        const handleEl = dragHandleRefs.current[entryId];
+        if (handleEl) {
+          handleEl.focus();
+          handleEl.scrollIntoView?.({ block: 'nearest' });
+        }
+      });
+    },
+    [pinnedQuickSettingIds, setPinnedQuickSettingIds]
+  );
 
   // 从快捷浮层触发跨项跳转时，关闭浮层并直达全屏设置中心的目标分类与设置项
   const handleJumpToSettingItem = useCallback(
@@ -315,6 +401,14 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
                   </span>
                 </div>
               </div>
+              <div
+                role="status"
+                aria-live="polite"
+                aria-atomic="true"
+                className="sr-only"
+              >
+                {reorderAnnouncement}
+              </div>
 
               {/* Reorderable Pinned Quick Settings List（平滑高度过渡与空态切换，预留拖拽缩放边距防裁剪） */}
               <SmoothResizeContainer
@@ -375,7 +469,7 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
                       onReorder={setPinnedQuickSettingIds}
                       className="space-y-2.5"
                     >
-                      {pinnedQuickSettingIds.map((entryId) => {
+                      {pinnedQuickSettingIds.map((entryId, index) => {
                         const card = cardsMap[entryId];
                         if (card) {
                           return (
@@ -385,6 +479,10 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
                               card={card}
                               darkMode={darkMode}
                               uiSpring={uiSpring}
+                              index={index}
+                              total={pinnedQuickSettingIds.length}
+                              registerDragHandleRef={registerDragHandleRef}
+                              onKeyboardReorder={handleKeyboardReorder}
                               onContextMenu={openQuickContextMenu}
                               onUnpin={handleUnpin}
                             />
@@ -400,6 +498,10 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
                               singleItem={singleItem}
                               darkMode={darkMode}
                               uiSpring={uiSpring}
+                              index={index}
+                              total={pinnedQuickSettingIds.length}
+                              registerDragHandleRef={registerDragHandleRef}
+                              onKeyboardReorder={handleKeyboardReorder}
                               renderToggleItemRow={renderToggleItemRow}
                               onContextMenu={openQuickContextMenu}
                               onUnpin={handleUnpin}
