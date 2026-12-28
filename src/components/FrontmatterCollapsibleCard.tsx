@@ -7,7 +7,8 @@ import type {
   YamlFrontmatterBlock,
 } from '../utils/frontmatterAndFootnoteHelpers';
 import { INSTANT_TRANSITION, useMotionConfig } from '../contexts/MotionConfigContext';
-import { SmoothCollapse } from './MotionPrimitives';
+import { INLINE_BLOCK_RADIUS_CLASS } from '../theme';
+import { SmoothCollapse, SmoothPresence } from './MotionPrimitives';
 
 export interface FrontmatterCollapsibleCardProps {
   frontmatter: YamlFrontmatterBlock;
@@ -119,12 +120,10 @@ export const FrontmatterCollapsibleCard = React.memo(function FrontmatterCollaps
         e.stopPropagation();
         onDoubleClickLine?.(1);
       }}
-      className={`mb-5 border border-[var(--border-subtle)] bg-[var(--surface-control)] transition-[border-radius,background-color] duration-200 ${
-        expanded ? 'rounded-2xl w-full' : 'rounded-full inline-flex max-w-full'
-      }`}
+      className={`mb-5 w-full ${INLINE_BLOCK_RADIUS_CLASS} border border-[var(--border-subtle)] bg-[var(--surface-control)] transition-colors duration-200`}
     >
-      <div className={expanded ? 'w-full' : 'max-w-full'}>
-        {/* Toggle Capsule Header */}
+      <div className="w-full">
+        {/* 固定全宽标题切换栏，避免展开收起时发生宽度与圆角瞬切 */}
         <button
           type="button"
           data-testid="frontmatter-toggle-btn"
@@ -134,10 +133,8 @@ export const FrontmatterCollapsibleCard = React.memo(function FrontmatterCollaps
             setExpanded((prev) => !prev);
           }}
           title={expanded ? '收起文档属性（双击跳转源码编辑）' : '展开文档属性（双击跳转源码编辑）'}
-          className={`flex items-center gap-2 text-left cursor-pointer select-none transition-colors hover:bg-[var(--surface-hover)] ${
-            expanded
-              ? 'w-full justify-between px-4 py-2.5 rounded-t-2xl'
-              : 'px-3.5 py-1.5 rounded-full max-w-full'
+          className={`w-full flex items-center justify-between gap-2 px-4 py-2.5 text-left cursor-pointer select-none transition-colors hover:bg-[var(--surface-hover)] ${
+            expanded ? 'rounded-t-xl' : INLINE_BLOCK_RADIUS_CLASS
           }`}
         >
           <span className="flex items-center gap-2 min-w-0">
@@ -149,23 +146,26 @@ export const FrontmatterCollapsibleCard = React.memo(function FrontmatterCollaps
               {count} 项
             </span>
 
-            {!expanded && summaryChips.length > 0 && (
-              <span className="flex items-center gap-1.5 min-w-0 overflow-hidden ml-0.5">
-                {summaryChips.map((chip) => (
-                  <span
-                    key={chip.key}
-                    style={chip.isTag ? { color: palette.label } : undefined}
-                    className={`px-2 py-0.5 rounded-full text-[11px] leading-tight truncate max-w-[140px] ${
-                      chip.isTag
-                        ? 'bg-[var(--accent-primary-soft)] font-medium'
-                        : 'bg-[var(--surface-input-subtle)] text-[var(--text-muted)]'
-                    } ${chip.isMono ? 'font-editorial-mono tabular-nums' : ''}`}
-                  >
-                    {chip.label}
-                  </span>
-                ))}
-              </span>
-            )}
+            <SmoothPresence
+              show={!expanded && summaryChips.length > 0}
+              as="span"
+              scale={0.96}
+              className="flex items-center gap-1.5 min-w-0 overflow-hidden ml-0.5"
+            >
+              {summaryChips.map((chip) => (
+                <span
+                  key={chip.key}
+                  style={chip.isTag ? { color: palette.label } : undefined}
+                  className={`px-2 py-0.5 rounded-full text-[11px] leading-tight truncate max-w-[140px] ${
+                    chip.isTag
+                      ? 'bg-[var(--accent-primary-soft)] font-medium'
+                      : 'bg-[var(--surface-input-subtle)] text-[var(--text-muted)]'
+                  } ${chip.isMono ? 'font-editorial-mono tabular-nums' : ''}`}
+                >
+                  {chip.label}
+                </span>
+              ))}
+            </SmoothPresence>
           </span>
 
           <motion.span
@@ -177,9 +177,9 @@ export const FrontmatterCollapsibleCard = React.memo(function FrontmatterCollaps
           </motion.span>
         </button>
 
-        {/* Smoothly Collapsible Key-Value Grid */}
+        {/* 平滑展开键值网格，以克制留白替代硬分割线 */}
         <SmoothCollapse open={expanded}>
-          <div className="px-4 pb-3.5 pt-2.5 border-t border-[var(--border-divider)]">
+          <div className="px-4 pt-1 pb-3.5">
             {count === 0 ? (
               <p className="text-[12px] text-[var(--text-muted)] italic">
                 暂无属性条目，双击可返回源码首行编辑。

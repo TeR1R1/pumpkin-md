@@ -27,6 +27,28 @@ export const FLOATING_RADIUS_CLASSES = {
 } as const;
 
 /**
+ * 文档流内联块级容器统一圆角令牌（12px），用于正文代码块、表格、引用块、
+ * Callout、块级公式、富媒体本体与占位条及前置属性卡片，保持编辑态与阅读态严格对称。
+ */
+export const INLINE_BLOCK_RADIUS_CLASS = 'rounded-xl' as const;
+
+/**
+ * 文档内联嵌套媒体圆角令牌（8px，与 `UI_RADIUS_CLASSES.card` 一致），
+ * 用于灯箱等 `rounded-xl` 浮层内部的媒体内容，形成同心嵌套、避免圆角倒挂。
+ */
+export const INLINE_NESTED_MEDIA_RADIUS_CLASS = 'rounded-lg' as const;
+
+/**
+ * 文档流内联柔底表面令牌（不含 `surface-shadow-*` 与 `backdrop-filter`），
+ * 基于 `:root` / `.light-mode` 同源语义变量驱动，保证深浅双主题严格对称。
+ */
+export const INLINE_SURFACE_CLASSES = {
+  /** 正文内联加载/失败/不兼容等状态提示条柔底表面 */
+  notice:
+    'bg-[var(--surface-input-subtle)] border border-[var(--border-subtle)] text-[var(--text-secondary)]',
+} as const;
+
+/**
  * 基于 `:root` / `.light-mode` 同源画布变量驱动的浮动表面类名，
  * 与 `SURFACE_CLASSES` 保持完全一致，深浅主题严格对称。
  */

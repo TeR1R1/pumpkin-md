@@ -7,10 +7,19 @@ import {
   SURFACE_VAR_CLASSES,
   SURFACE_SHADOW_VARS,
   FLOATING_RADIUS_CLASSES,
+  INLINE_BLOCK_RADIUS_CLASS,
+  INLINE_NESTED_MEDIA_RADIUS_CLASS,
+  INLINE_SURFACE_CLASSES,
   UI_TOKEN_CLASSES,
   getSurfaceClass,
   type SurfaceTier,
 } from '../src/theme/surfaces';
+import {
+  INLINE_BLOCK_RADIUS_CLASS as THEME_INLINE_BLOCK_RADIUS_CLASS,
+  INLINE_NESTED_MEDIA_RADIUS_CLASS as THEME_INLINE_NESTED_MEDIA_RADIUS_CLASS,
+  INLINE_SURFACE_CLASSES as THEME_INLINE_SURFACE_CLASSES,
+  UI_RADIUS_CLASSES,
+} from '../src/theme';
 
 const ELEVATED_TIERS: SurfaceTier[] = ['panel', 'popover', 'pill'];
 
@@ -194,7 +203,8 @@ describe('同源画布融合浮动表面令牌（canvas-blended editorial surfac
 
     const richMediaSrc = readSrc('src/components/RichMediaBlocks.tsx');
     assert.doesNotMatch(richMediaSrc, /#1E1F20/i);
-    assert.match(richMediaSrc, /SURFACE_VAR_CLASSES\.panel/);
+    assert.doesNotMatch(richMediaSrc, /SURFACE_VAR_CLASSES\.panel/);
+    assert.match(richMediaSrc, /INLINE_SURFACE_CLASSES\.notice/);
 
     const maxSettingsSrc = readSrc('src/components/settings/MaximizedSettingsView.tsx');
     assert.doesNotMatch(maxSettingsSrc, /bg-\[#17181A\]/);
@@ -255,5 +265,73 @@ describe('同源画布融合浮动表面令牌（canvas-blended editorial surfac
       paletteSrc,
       /font-editorial-mono tabular-nums[\s\S]*?mergedSearchResult\.groups\.length/
     );
+  });
+
+  it('导出文档内联块统一表面与圆角令牌，并守卫富媒体、双态块级容器与前置属性卡片不回退', () => {
+    // 1. 内联令牌定义与 src/theme/index.ts 统一导出校验
+    assert.equal(INLINE_BLOCK_RADIUS_CLASS, 'rounded-xl');
+    assert.equal(INLINE_NESTED_MEDIA_RADIUS_CLASS, 'rounded-lg');
+    assert.equal(INLINE_NESTED_MEDIA_RADIUS_CLASS, UI_RADIUS_CLASSES.card);
+    assert.equal(THEME_INLINE_BLOCK_RADIUS_CLASS, INLINE_BLOCK_RADIUS_CLASS);
+    assert.equal(THEME_INLINE_NESTED_MEDIA_RADIUS_CLASS, INLINE_NESTED_MEDIA_RADIUS_CLASS);
+    assert.equal(THEME_INLINE_SURFACE_CLASSES, INLINE_SURFACE_CLASSES);
+
+    for (const cls of Object.values(INLINE_SURFACE_CLASSES)) {
+      assert.match(cls, /bg-\[var\(--surface-input-subtle\)\]/);
+      assert.match(cls, /border-\[var\(--border-subtle\)\]/);
+      assert.match(cls, /text-\[var\(--text-secondary\)\]/);
+      assert.doesNotMatch(cls, /surface-shadow-/);
+      assert.doesNotMatch(cls, /backdrop-blur/);
+      assert.doesNotMatch(cls, /#[0-9a-fA-F]{3,8}/);
+    }
+
+    const readSrc = (rel: string) =>
+      fs.readFileSync(path.resolve(process.cwd(), rel), 'utf-8');
+
+    // 2. 富媒体内联占位条脱离浮层重投影，灯箱内外圆角同心嵌套无倒挂
+    const richMediaSrc = readSrc('src/components/RichMediaBlocks.tsx');
+    assert.doesNotMatch(richMediaSrc, /SURFACE_VAR_CLASSES\.panel/);
+    assert.doesNotMatch(richMediaSrc, /\brounded-2xl\b/);
+    assert.match(richMediaSrc, /INLINE_SURFACE_CLASSES\.notice/);
+    assert.match(richMediaSrc, /INLINE_BLOCK_RADIUS_CLASS/);
+    assert.match(richMediaSrc, /INLINE_NESTED_MEDIA_RADIUS_CLASS/);
+    const lightboxBlock = richMediaSrc.match(
+      /data-testid="image-lightbox-modal"[\s\S]*?<\/AnimatePresence>/
+    )?.[0] ?? '';
+    assert.ok(lightboxBlock.length > 0, '未能定位 ImageLightboxModal 标记片段');
+    assert.match(lightboxBlock, /FLOATING_RADIUS_CLASSES\.panel/);
+    assert.match(lightboxBlock, /INLINE_NESTED_MEDIA_RADIUS_CLASS/);
+    assert.doesNotMatch(lightboxBlock, /\brounded-2xl\b/);
+
+    // 3. 阅读态与编辑态块级容器圆角统一至 12px（rounded-xl），防止回退 rounded-2xl
+    const previewSrc = readSrc('src/utils/readableMarkdownRenderer.tsx');
+    assert.match(previewSrc, /INLINE_BLOCK_RADIUS_CLASS/);
+    assert.doesNotMatch(previewSrc, /\brounded-2xl\b/);
+
+    const lineBlocksSrc = readSrc('src/utils/editorLineBlocks.tsx');
+    assert.match(
+      lineBlocksSrc,
+      /tableMeta\.tableVisualStyle === 'bordered' && tableMeta\.isHeader \? 'rounded-t-xl' : ''/
+    );
+    assert.match(
+      lineBlocksSrc,
+      /tableMeta\.tableVisualStyle === 'bordered' && tableMeta\.isLastRow \? 'rounded-b-xl' : ''/
+    );
+
+    // 4. 前置属性卡片固定全宽与 12px 圆角、无硬分割线且保留全部平滑动效
+    const fmCardSrc = readSrc('src/components/FrontmatterCollapsibleCard.tsx');
+    assert.match(fmCardSrc, /INLINE_BLOCK_RADIUS_CLASS/);
+    assert.match(fmCardSrc, /SmoothCollapse/);
+    assert.match(fmCardSrc, /SmoothPresence/);
+    assert.match(fmCardSrc, /animate=\{\{ rotate: expanded \? 180 : 0 \}\}/);
+    assert.doesNotMatch(fmCardSrc, /\bborder-t\b/);
+    assert.doesNotMatch(fmCardSrc, /\brounded-2xl\b/);
+    const fmCardOuter = fmCardSrc.match(
+      /data-frontmatter-card="true"[\s\S]*?data-testid="frontmatter-toggle-btn"/
+    )?.[0] ?? '';
+    assert.ok(fmCardOuter.length > 0, '未能定位 FrontmatterCollapsibleCard 外层容器');
+    assert.match(fmCardOuter, /\bw-full\b/);
+    assert.doesNotMatch(fmCardOuter, /\binline-flex\b/);
+    assert.doesNotMatch(fmCardOuter, /\brounded-full\b/);
   });
 });

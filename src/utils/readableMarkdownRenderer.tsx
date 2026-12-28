@@ -58,6 +58,7 @@ import {
   SafeVideoPreview,
   type LightboxImageState,
 } from '../components/RichMediaBlocks';
+import { INLINE_BLOCK_RADIUS_CLASS } from '../theme';
 import { FrontmatterCollapsibleCard } from '../components/FrontmatterCollapsibleCard';
 import {
   parseYamlFrontmatterBlock,
@@ -624,12 +625,12 @@ const MemoizedRichCodeBlock = React.memo(
                   : 'bg-black/[0.02] border-black/[0.07]'
               }`
             : codeBlockStyle === 'terminal'
-            ? `rounded-2xl border ${
+            ? `${INLINE_BLOCK_RADIUS_CLASS} border ${
                 darkMode
                   ? 'bg-[#0F1012] border-white/[0.09]'
                   : 'bg-[#EEF2F6] border-black/[0.09]'
               }`
-            : `rounded-2xl border ${
+            : `${INLINE_BLOCK_RADIUS_CLASS} border ${
                 darkMode
                   ? 'bg-[#18191B] border-white/[0.07]'
                   : 'bg-[#F1F5F9] border-black/[0.07]'
@@ -786,7 +787,7 @@ const MemoizedRichTableBlock = React.memo(
             ? darkMode
               ? 'border-y border-white/[0.08]'
               : 'border-y border-black/[0.08]'
-            : `rounded-2xl border ${
+            : `${INLINE_BLOCK_RADIUS_CLASS} border ${
                 darkMode
                   ? 'border-white/[0.08] bg-white/[0.02]'
                   : 'border-black/[0.08] bg-black/[0.015]'
@@ -945,7 +946,7 @@ const MemoizedRichQuoteOrCalloutBlock = React.memo(
             borderColor: border,
             borderLeftColor: accent,
           }}
-          className={`border border-l-[3px] rounded-2xl ${
+          className={`border border-l-[3px] ${INLINE_BLOCK_RADIUS_CLASS} ${
             readableTypography ? 'px-4 py-3 my-3.5' : 'px-3.5 py-2.5 my-2.5'
           }`}
         >
@@ -1001,7 +1002,7 @@ const MemoizedRichQuoteOrCalloutBlock = React.memo(
         }}
         className={`border-l-[3px] pl-4 ${
           quoteBlockStyle === 'card'
-            ? `rounded-xl border ${
+            ? `${INLINE_BLOCK_RADIUS_CLASS} border ${
                 darkMode ? 'border-white/[0.08]' : 'border-black/[0.08]'
               }`
             : 'rounded-r-xl'
