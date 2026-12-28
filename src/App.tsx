@@ -134,11 +134,16 @@ export default function App() {
   const fileTreeOps = useFileTreeOperations({ editorState, workspaceSync });
   const metrics = useDualLayerMetrics(editorState);
   const editorCommands = useEditorCommands({ editorState, metrics });
+  const versionHistory = useVersionHistory({
+    editorState,
+    workspaceSync,
+  });
   const interactions = useDualLayerInteractions({
     editorState,
     workspaceSync,
     metrics,
     editorCommands,
+    createMilestoneSnapshot: versionHistory.createMilestoneSnapshot,
   });
   const hubAnalysis = useHubAndDocumentAnalysis({
     editorState,
@@ -150,10 +155,6 @@ export default function App() {
   const documentExport = useDocumentExport({
     editorState,
     showToast: workspaceSync.showToast,
-  });
-  const versionHistory = useVersionHistory({
-    editorState,
-    workspaceSync,
   });
   const {
     actions,
@@ -470,7 +471,6 @@ export default function App() {
       isDocumentEditorView &&
         expSlashCommand &&
         slashMenuState?.open &&
-        filteredSlashItems.length > 0 &&
         currentDoc
     )
   );
@@ -741,6 +741,11 @@ export default function App() {
               darkMode={darkMode}
               uiPopoverTransition={uiPopoverTransition}
               executeSlashCommand={actions.executeSlashCommand}
+              onSelectGroup={(group) =>
+                editorState.setSlashMenuState((prev) =>
+                  prev ? { ...prev, activeGroup: group, selectedIndex: 0 } : null
+                )
+              }
             />
           </Suspense>
         )}

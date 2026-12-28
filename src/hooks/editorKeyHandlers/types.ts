@@ -1,5 +1,6 @@
 import type React from 'react';
 import type { PushActionSnapshot } from '../../types/editor';
+import type { SlashCommandFilterTab } from '../../utils/slashCommands';
 
 export interface EditorKeyEventLike {
   key: string;
@@ -30,7 +31,9 @@ export interface SlashMenuStateSnapshot {
   query: string;
   x: number;
   y: number;
+  anchorTop?: number;
   selectedIndex: number;
+  activeGroup?: SlashCommandFilterTab;
   isEmbed?: boolean;
 }
 

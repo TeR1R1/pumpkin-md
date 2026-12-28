@@ -1,9 +1,19 @@
 import type { EditorKeyHandlerContext } from './types';
+import type { SlashCommandFilterTab } from '../../utils/slashCommands';
 import { isMarkdownTableLine } from '../../utils/markdownGrammar';
 import {
   getCachedTableAdvancedHelpers,
   loadTableAdvancedHelpers,
 } from '../../utils/tableAdvancedLoader';
+
+const SLASH_KEY_TAB_ORDER: readonly SlashCommandFilterTab[] = [
+  'all',
+  'recent',
+  'structure',
+  'rich',
+  'template',
+  'action',
+] as const;
 
 /**
  * Handles Mod+A select-all directly on the virtual textarea proxy.
@@ -98,7 +108,46 @@ export function handleSlashMenuKey<TSlashItem, TWikilinkItem = unknown>(
     executeSlashCommand,
   } = ctx;
 
-  if (!slashMenuState?.open || filteredSlashItems.length === 0) {
+  if (!slashMenuState?.open) {
+    return false;
+  }
+
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    setSlashMenuState(null);
+    return true;
+  }
+
+  // 空查询状态下支持 ArrowLeft / ArrowRight 平滑切换分组胶囊（不干扰有查询文本时的左右光标移动）
+  if (
+    slashMenuState.query === '' &&
+    !e.ctrlKey &&
+    !e.metaKey &&
+    !e.altKey &&
+    !e.shiftKey &&
+    (e.key === 'ArrowLeft' || e.key === 'ArrowRight')
+  ) {
+    e.preventDefault();
+    const delta = e.key === 'ArrowRight' ? 1 : -1;
+    setSlashMenuState((prev) => {
+      if (!prev) return null;
+      const currentTab = prev.activeGroup ?? 'all';
+      const idx = SLASH_KEY_TAB_ORDER.indexOf(currentTab);
+      const safeIdx = idx === -1 ? 0 : idx;
+      const nextTab =
+        SLASH_KEY_TAB_ORDER[
+          (safeIdx + delta + SLASH_KEY_TAB_ORDER.length) % SLASH_KEY_TAB_ORDER.length
+        ];
+      return {
+        ...prev,
+        activeGroup: nextTab,
+        selectedIndex: 0,
+      };
+    });
+    return true;
+  }
+
+  if (filteredSlashItems.length === 0) {
     return false;
   }
 
@@ -128,16 +177,35 @@ export function handleSlashMenuKey<TSlashItem, TWikilinkItem = unknown>(
     );
     return true;
   }
+  if (e.key === 'Home' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+    e.preventDefault();
+    setSlashMenuState((prev) =>
+      prev
+        ? {
+            ...prev,
+            selectedIndex: 0,
+          }
+        : null
+    );
+    return true;
+  }
+  if (e.key === 'End' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+    e.preventDefault();
+    setSlashMenuState((prev) =>
+      prev
+        ? {
+            ...prev,
+            selectedIndex: filteredSlashItems.length - 1,
+          }
+        : null
+    );
+    return true;
+  }
   if (e.key === 'Enter' || e.key === 'Tab') {
     e.preventDefault();
     const chosen =
       filteredSlashItems[slashMenuState.selectedIndex] || filteredSlashItems[0];
     if (chosen) executeSlashCommand(chosen);
-    return true;
-  }
-  if (e.key === 'Escape') {
-    e.preventDefault();
-    setSlashMenuState(null);
     return true;
   }
   return false;

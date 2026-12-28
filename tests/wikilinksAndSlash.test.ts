@@ -1,5 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { tokenizeInlineMarkdown } from '../src/utils/markdownGrammar';
 import {
   extractWikilinksFromContent,
@@ -11,10 +13,17 @@ import {
 import {
   createSlashCommandItems,
   filterSlashCommands,
+  getRecentSlashCommands,
+  recordSlashCommandUsage,
   resolveSlashCommandInsert,
   resolveSlashCommandHint,
+  scoreSlashCommand,
   SLASH_GROUP_ORDER,
+  type SlashCommandUsageMap,
 } from '../src/utils/slashCommands';
+import { SlashCommandMenu } from '../src/components/SlashAndLineHelperPopovers';
+import { MotionConfigProvider } from '../src/contexts/MotionConfigContext';
+import { buildMotionTokens } from '../src/theme';
 import {
   dispatchEditorKeyDown,
   type EditorKeyEventLike,
@@ -200,6 +209,144 @@ describe('slash command registry & dynamic timestamp evaluation', () => {
 
     const wikiMatches = filterSlashCommands(items, '双链');
     assert.ok(wikiMatches.some((c) => c.id === 'wikilink'));
+  });
+
+  it('covers 4 core groups with 30+ commands and complete metadata', () => {
+    const items = createSlashCommandItems(() => new Date(2026, 4, 15, 9, 30, 0));
+    assert.ok(items.length >= 30, `Expected 30+ slash commands, got ${items.length}`);
+    assert.deepEqual([...SLASH_GROUP_ORDER], ['structure', 'rich', 'template', 'action']);
+
+    const ids = new Set(items.map((item) => item.id));
+    assert.equal(ids.size, items.length, 'Slash command IDs must be unique');
+
+    const requiredIds = [
+      'h1', 'h2', 'h3', 'h4', 'ul', 'ol', 'todo', 'quote', 'details', 'hr', 'frontmatter',
+      'callout-note', 'callout-tip', 'callout-important', 'callout-warning', 'callout-caution',
+      'code', 'code-ts', 'code-py', 'code-bash', 'code-json', 'table', 'table-3',
+      'math', 'mermaid-flow', 'mermaid-seq', 'link', 'image',
+      'wikilink', 'wikilink-embed', 'footnote', 'date-short', 'time', 'date',
+      'template-meeting', 'template-rfc', 'template-book',
+      'action-daily-note', 'action-milestone', 'action-focus-mode', 'action-command-palette',
+    ];
+    for (const id of requiredIds) {
+      assert.ok(ids.has(id), `Missing required slash command: ${id}`);
+    }
+
+    for (const item of items) {
+      assert.ok(item.label.trim().length > 0, `Empty label for ${item.id}`);
+      assert.ok(item.description.trim().length > 0, `Empty description for ${item.id}`);
+      assert.ok(item.icon.trim().length > 0, `Empty icon for ${item.id}`);
+      assert.ok(item.pinyin.trim().length > 0, `Empty pinyin for ${item.id}`);
+      if (item.group === 'action') {
+        assert.ok(item.actionId, `Action command ${item.id} must define actionId`);
+      }
+    }
+  });
+
+  it('ranks pinyin initials, exact IDs, and fuzzy subsequences accurately', () => {
+    const items = createSlashCommandItems();
+
+    assert.equal(filterSlashCommands(items, 'bt')[0]?.id, 'h1');
+    assert.equal(filterSlashCommands(items, 'dm')[0]?.id, 'code');
+    assert.equal(filterSlashCommands(items, 'bg')[0]?.id, 'table');
+    assert.equal(filterSlashCommands(items, 'db')[0]?.id, 'todo');
+    assert.equal(filterSlashCommands(items, 'zd')[0]?.id, 'details');
+    assert.equal(filterSlashCommands(items, 'sl')[0]?.id, 'wikilink');
+    assert.equal(filterSlashCommands(items, 'hy')[0]?.id, 'template-meeting');
+    assert.equal(filterSlashCommands(items, 'jinri')[0]?.id, 'action-daily-note');
+
+    // Exact ID beats prefix/pinyin
+    const exactCodeTs = filterSlashCommands(items, 'code-ts');
+    assert.equal(exactCodeTs[0]?.id, 'code-ts');
+
+    // Fuzzy subsequence matching works
+    const fuzzyMermaid = filterSlashCommands(items, 'mseq');
+    assert.ok(fuzzyMermaid.some((item) => item.id === 'mermaid-seq'));
+
+    // Exact ID score > pinyin prefix score > fuzzy score
+    const codeItem = items.find((i) => i.id === 'code')!;
+    assert.ok(scoreSlashCommand(codeItem, 'code') > scoreSlashCommand(codeItem, 'dm'));
+    assert.ok(scoreSlashCommand(codeItem, 'dm') > scoreSlashCommand(codeItem, 'cde'));
+  });
+
+  it('tracks usage frequency cleanly and powers recent pinning without overriding exact ID', () => {
+    const items = createSlashCommandItems();
+    let usage: SlashCommandUsageMap = {};
+    usage = recordSlashCommandUsage('table', 1000, usage);
+    usage = recordSlashCommandUsage('mermaid-flow', 2000, usage);
+    usage = recordSlashCommandUsage('mermaid-flow', 3000, usage);
+    usage = recordSlashCommandUsage('code-ts', 4000, usage);
+    usage = recordSlashCommandUsage('code-ts', 5000, usage);
+    usage = recordSlashCommandUsage('code-ts', 6000, usage);
+
+    const recent = getRecentSlashCommands(items, usage, 5);
+    assert.deepEqual(
+      recent.map((i) => i.id),
+      ['code-ts', 'mermaid-flow', 'table']
+    );
+
+    const recentGroupResults = filterSlashCommands(items, '', { group: 'recent', usage });
+    assert.deepEqual(
+      recentGroupResults.map((i) => i.id),
+      ['code-ts', 'mermaid-flow', 'table']
+    );
+
+    // Same-tier tie breaker: frequent h3 rises above h2 when searching '标题'
+    const boostedUsage: SlashCommandUsageMap = { h3: { count: 8, lastUsedAt: 9000 } };
+    const headingMatches = filterSlashCommands(items, '标题', { usage: boostedUsage });
+    assert.equal(headingMatches[0]?.id, 'h3');
+  });
+
+  it('renders SlashCommandMenu with group capsules, restrained empty state, and upward flip', () => {
+    const tokens = buildMotionTokens({
+      animPreset: 'spring',
+      animDurationScale: 1,
+      reducedMotion: false,
+    });
+    const sampleDoc = {
+      path: '/notes/demo.md',
+      name: 'demo.md',
+      content: '/xyz',
+      savedContent: '/xyz',
+      mtimeMs: 0,
+      isDirty: false,
+      history: [],
+      historyIndex: 0,
+    };
+
+    const emptyHtml = renderToStaticMarkup(
+      React.createElement(MotionConfigProvider, {
+        animPreset: 'spring',
+        uiSpring: tokens.uiSpring,
+        uiPopoverTransition: tokens.uiPopoverTransition,
+        reducedMotion: false,
+        children: React.createElement(SlashCommandMenu, {
+          expSlashCommand: true,
+          slashMenuState: {
+            open: true,
+            x: 120,
+            y: 760,
+            anchorTop: 730,
+            triggerIndex: 0,
+            query: 'zzzznotfound',
+            selectedIndex: 0,
+            activeGroup: 'all',
+          },
+          filteredSlashItems: [],
+          currentDoc: sampleDoc,
+          darkMode: true,
+          uiPopoverTransition: tokens.uiPopoverTransition,
+          executeSlashCommand: () => {},
+        }),
+      })
+    );
+
+    assert.match(emptyHtml, /data-testid="slash-command-menu"/);
+    assert.match(emptyHtml, /data-testid="slash-group-tabs"/);
+    assert.match(emptyHtml, /data-testid="slash-command-empty"/);
+    assert.match(emptyHtml, /未找到匹配指令 · 按 Esc 退出/);
+    assert.match(emptyHtml, /data-slash-placement="top"/);
+    assert.match(emptyHtml, /w-80/);
   });
 });
 

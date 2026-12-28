@@ -519,7 +519,7 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
           setWikilinkMenuState(null);
           if (expSlashCommand) {
             const slashMatch = currentLineBeforeCursor.match(
-              /(?:^|\s)\/([a-zA-Z0-9\u4e00-\u9fa5]*)$/
+              /(?:^|\s)\/([a-zA-Z0-9\u4e00-\u9fa5_-]*)$/
             );
             if (slashMatch) {
               const query = slashMatch[1] || '';
@@ -527,21 +527,31 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
               const rect = getLineScreenAnchor(sLine);
               const xPos = rect
                 ? Math.min(
-                    window.innerWidth - 260,
-                    Math.max(32, rect.left + Math.min(360, (sCol - 1) * (fontSize * 0.58)))
+                    window.innerWidth - 336,
+                    Math.max(16, rect.left + Math.min(360, (sCol - 1) * (fontSize * 0.58)))
                   )
                 : window.innerWidth / 2;
-              const yPos = rect
-                ? Math.min(window.innerHeight - 280, rect.bottom + 6)
-                : window.innerHeight / 2;
-              setSlashMenuState((prev) => ({
-                open: true,
-                x: xPos,
-                y: yPos,
-                triggerIndex: slashIdx,
-                query,
-                selectedIndex: prev?.open && prev.query === query ? prev.selectedIndex : 0,
-              }));
+              const yPos = rect ? rect.bottom + 6 : window.innerHeight / 2;
+              const anchorTop = rect ? rect.top : undefined;
+              setSlashMenuState((prev) => {
+                const sameQuery = Boolean(prev?.open && prev.query === query);
+                const nextGroup =
+                  query.length > 0 && !sameQuery
+                    ? 'all'
+                    : prev?.open
+                    ? prev.activeGroup ?? 'all'
+                    : 'all';
+                return {
+                  open: true,
+                  x: xPos,
+                  y: yPos,
+                  anchorTop,
+                  triggerIndex: slashIdx,
+                  query,
+                  activeGroup: nextGroup,
+                  selectedIndex: sameQuery ? prev!.selectedIndex : 0,
+                };
+              });
             } else {
               setSlashMenuState(null);
             }
