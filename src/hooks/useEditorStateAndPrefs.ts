@@ -32,7 +32,7 @@ import type {
   FileNode, OpenFileTab, FontStyleId, ColorPresetId, AnimPresetId,
   PageTransitionStyleId, MdCollapseStyleId, KeySoundProfileId, TableVisualStyleId,
   CodeBlockStyleId, QuoteBlockStyleId, CaretStyleId, SplitViewMode, FocusGranularity,
-  StatusBarMode, HeadingCollapseHintMode, FrontmatterDisplayMode,
+  StatusBarMode, HeadingCollapseHintMode, FrontmatterDisplayMode, ToastAction,
 } from '../types/editor';
 import { DEFAULT_CN_PUNCT_RULES, DEFAULT_AUTO_PAIR_RULES } from '../utils/textHelpers';
 import {
@@ -106,6 +106,7 @@ export function useEditorStateAndPrefs() {
   activeTabPathRef.current = activeTabPath;
   const [saveState, setSaveState] = useState<'saved' | 'saving' | 'unsaved' | 'synced'>('saved');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [toastAction, setToastAction] = useState<ToastAction | null>(null);
   const [editorFocused, setEditorFocused] = useState<boolean>(false);
 
   // Persisted visual & editor preferences
@@ -147,6 +148,9 @@ export function useEditorStateAndPrefs() {
   );
   const [dailyNoteUseTemplate, setDailyNoteUseTemplate] = useState<boolean>(() =>
     parseBooleanPref(safeGetItem('teriri_daily_note_use_template'), true)
+  );
+  const [autoUpdateWikilinks, setAutoUpdateWikilinks] = useState<boolean>(() =>
+    parseBooleanPref(safeGetItem('teriri_auto_update_wikilinks'), true)
   );
   const [wordWrap, setWordWrap] = useState<boolean>(() => parseBooleanPref(safeGetItem('teriri_word_wrap'), true));
   const [tabSize, setTabSize] = useState<number>(() => parseBoundedNumericPref('tabSize', safeGetItem('teriri_tab_size')));
@@ -367,6 +371,7 @@ export function useEditorStateAndPrefs() {
       ['teriri_daily_note_folder', normalizeDailyNoteFolderPref(dailyNoteFolder)],
       ['teriri_daily_note_date_format', normalizeDailyNoteDateFormatPref(dailyNoteDateFormat)],
       ['teriri_daily_note_use_template', String(dailyNoteUseTemplate)],
+      ['teriri_auto_update_wikilinks', String(autoUpdateWikilinks)],
       ['teriri_live_md', String(liveMarkdown)],
       ['teriri_readable_md', String(readableMdMode)],
       ['teriri_explorer_pinned', String(explorerPinned)],
@@ -459,7 +464,7 @@ export function useEditorStateAndPrefs() {
     topBarShowFocusToggle, statusBarMode, statusBarShowSaveState, statusBarShowCursorPos,
     statusBarShowWordCount, statusBarShowCharCount, statusBarShowReadingTime, statusBarShowFontSize,
     statusBarShowReadingProgress, headingCollapseHintMode, showFootnotePreview, showRichPreviewDock, frontmatterDisplayMode,
-    dailyNoteFolder, dailyNoteDateFormat, dailyNoteUseTemplate, liveMarkdown, readableMdMode,
+    dailyNoteFolder, dailyNoteDateFormat, dailyNoteUseTemplate, autoUpdateWikilinks, liveMarkdown, readableMdMode,
     activeWorkspace.id, activeTabPath, openTabPathsSig,
     expandedDirs, starredFilePaths, explorerPinned, outlinePinned, autoPair,
     autoPairRules, themeMode, darkMode, splitViewMode, splitViewWidthPct, animPreset,
@@ -486,7 +491,7 @@ export function useEditorStateAndPrefs() {
       setStatusBarShowWordCount, setStatusBarShowCharCount, setStatusBarShowReadingTime,
       setStatusBarShowFontSize, setStatusBarShowReadingProgress, setHeadingCollapseHintMode,
       setShowFootnotePreview, setShowRichPreviewDock, setFrontmatterDisplayMode,
-      setDailyNoteFolder, setDailyNoteDateFormat, setDailyNoteUseTemplate,
+      setDailyNoteFolder, setDailyNoteDateFormat, setDailyNoteUseTemplate, setAutoUpdateWikilinks,
       setLiveMarkdown, setReadableMdMode, setExplorerPinned, setOutlinePinned,
       setAutoPair, setAutoPairRules, setThemeMode, setSplitViewMode, setSplitViewWidthPct,
       setAnimPreset, setAnimStiffness, setAnimDamping, setAnimDurationScale,
@@ -562,7 +567,7 @@ export function useEditorStateAndPrefs() {
       statusBarMode, statusBarShowSaveState, statusBarShowCursorPos, statusBarShowWordCount,
       statusBarShowCharCount, statusBarShowReadingTime, statusBarShowFontSize, statusBarShowReadingProgress,
       headingCollapseHintMode, showFootnotePreview, showRichPreviewDock, frontmatterDisplayMode,
-      dailyNoteFolder, dailyNoteDateFormat, dailyNoteUseTemplate,
+      dailyNoteFolder, dailyNoteDateFormat, dailyNoteUseTemplate, autoUpdateWikilinks,
     }),
     [
       liveMarkdown, expTypewriterScroll, expFocusDimming, showOutlineRail, zenWidth,
@@ -571,7 +576,7 @@ export function useEditorStateAndPrefs() {
       statusBarMode, statusBarShowSaveState, statusBarShowCursorPos, statusBarShowWordCount,
       statusBarShowCharCount, statusBarShowReadingTime, statusBarShowFontSize, statusBarShowReadingProgress,
       headingCollapseHintMode, showFootnotePreview, showRichPreviewDock, frontmatterDisplayMode,
-      dailyNoteFolder, dailyNoteDateFormat, dailyNoteUseTemplate,
+      dailyNoteFolder, dailyNoteDateFormat, dailyNoteUseTemplate, autoUpdateWikilinks,
     ]
   );
   const experimentalPrefs = useMemo(
@@ -640,6 +645,7 @@ export function useEditorStateAndPrefs() {
           frontmatterDisplayMode: setFrontmatterDisplayMode,
           dailyNoteFolder: setDailyNoteFolder, dailyNoteDateFormat: setDailyNoteDateFormat,
           dailyNoteUseTemplate: setDailyNoteUseTemplate,
+          autoUpdateWikilinks: setAutoUpdateWikilinks,
         },
         experimental: {
           expPushAnim: setExpPushAnim, pushAnimTyping: setPushAnimTyping, pushAnimDelete: setPushAnimDelete,
@@ -695,7 +701,7 @@ export function useEditorStateAndPrefs() {
     ...motionAndSound,
     settingsPrefs, updatePref, resetAllPrefs, resetCardPrefs,
     tree, setTree, expandedDirs, setExpandedDirs, starredFilePaths, setStarredFilePaths, tabs, setTabs, activeTabPath, setActiveTabPath,
-    saveState, setSaveState, toastMessage, setToastMessage,
+    saveState, setSaveState, toastMessage, setToastMessage, toastAction, setToastAction,
     editorFocused, setEditorFocused,
     liveMarkdown, setLiveMarkdown, readableMdMode, setReadableMdMode,
     fontSize, setFontSize, lineHeight, setLineHeight, codeBlockLineHeight, setCodeBlockLineHeight,
@@ -710,7 +716,7 @@ export function useEditorStateAndPrefs() {
     headingCollapseHintMode, setHeadingCollapseHintMode, showFootnotePreview, setShowFootnotePreview,
     showRichPreviewDock, setShowRichPreviewDock, frontmatterDisplayMode, setFrontmatterDisplayMode,
     dailyNoteFolder, setDailyNoteFolder, dailyNoteDateFormat, setDailyNoteDateFormat,
-    dailyNoteUseTemplate, setDailyNoteUseTemplate,
+    dailyNoteUseTemplate, setDailyNoteUseTemplate, autoUpdateWikilinks, setAutoUpdateWikilinks,
     outlinePinned, setOutlinePinned,
     explorerPinned, setExplorerPinned, wordWrap, setWordWrap, tabSize, setTabSize,
     autoPair, setAutoPair, autoPairRules, setAutoPairRules,

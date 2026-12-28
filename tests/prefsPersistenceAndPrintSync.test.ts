@@ -170,6 +170,7 @@ function createRecordingSetters() {
     setDailyNoteFolder: makeSetter('dailyNoteFolder'),
     setDailyNoteDateFormat: makeSetter('dailyNoteDateFormat'),
     setDailyNoteUseTemplate: makeSetter('dailyNoteUseTemplate'),
+    setAutoUpdateWikilinks: makeSetter('autoUpdateWikilinks'),
     setLiveMarkdown: makeSetter('liveMarkdown'),
     setReadableMdMode: makeSetter('readableMdMode'),
     setExplorerPinned: makeSetter('explorerPinned'),

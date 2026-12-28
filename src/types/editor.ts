@@ -138,3 +138,13 @@ export interface PendingLocationJump {
   /** 定位完成后是否触发一次克制的合成层高亮脉冲 */
   pulseHighlight?: boolean;
 }
+
+export interface ToastAction {
+  label: string;
+  onClick: () => void | Promise<void>;
+}
+
+export interface ShowToastOptions {
+  durationMs?: number;
+  action?: ToastAction;
+}
