@@ -10,6 +10,7 @@ import {
 } from '../utils/idbDocStore';
 import { removeDocCache, writeDocCache } from '../utils/docCache';
 import { safeGetJSON, safeSetJSON } from '../utils/safeStorage';
+import { appendTabHistorySnapshot } from '../utils/workspaceSyncRaces';
 import {
   isSupportedTextFileName,
   WorkspaceProvider,
@@ -200,21 +201,24 @@ export function createWorkspaceLocalAdapter({
 
       if (activeWorkspaceIdRef.current === wsId) {
         setTabs((prev) =>
-          prev.map((t) =>
-            t.path === filePath && (allowOverwriteDirtyTabs || t.content === t.savedContent)
-              ? {
-                  ...t,
-                  content,
-                  savedContent: content,
-                  mtimeMs,
-                  history: [
-                    ...t.history.slice(0, t.historyIndex + 1),
-                    { content, selectionStart: 0, selectionEnd: 0 },
-                  ],
-                  historyIndex: t.historyIndex + 1,
-                }
-              : t
-          )
+          prev.map((t) => {
+            if (t.path !== filePath || !(allowOverwriteDirtyTabs || t.content === t.savedContent)) {
+              return t;
+            }
+            const nextHistoryState = appendTabHistorySnapshot(t.history, t.historyIndex, {
+              content,
+              selectionStart: 0,
+              selectionEnd: 0,
+            });
+            return {
+              ...t,
+              content,
+              savedContent: content,
+              mtimeMs,
+              history: nextHistoryState.history,
+              historyIndex: nextHistoryState.historyIndex,
+            };
+          })
         );
       }
 

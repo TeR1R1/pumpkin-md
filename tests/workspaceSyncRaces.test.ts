@@ -2,6 +2,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { OpenFileTab } from '../src/types/editor.ts';
 import {
+  DEFAULT_MAX_TAB_HISTORY,
+  appendTabHistorySnapshot,
   applyDraftWriteBackSuccessToTabs,
   applyTextInsertToBackgroundTab,
   isOpenFileRequestValid,
@@ -511,5 +513,80 @@ describe('background draft write-back dirty state preservation', () => {
     });
     assert.equal(resStaleEpoch.updated, false);
     assert.equal(resStaleEpoch.tabs[0].savedContent, serverContent);
+  });
+});
+
+describe('统一标签页历史快照追加与 60 步上限截断', () => {
+  it('连续追加超过 60 次时历史长度固定为 60 且 historyIndex 始终等于 history.length - 1', () => {
+    assert.equal(DEFAULT_MAX_TAB_HISTORY, 60);
+
+    let history = [{ content: 'v0', selectionStart: 0, selectionEnd: 0 }];
+    let historyIndex = 0;
+
+    for (let i = 1; i <= 75; i++) {
+      const next = appendTabHistorySnapshot(history, historyIndex, {
+        content: `v${i}`,
+        selectionStart: i,
+        selectionEnd: i,
+      });
+      history = next.history;
+      historyIndex = next.historyIndex;
+      assert.ok(history.length <= DEFAULT_MAX_TAB_HISTORY);
+      assert.equal(historyIndex, history.length - 1);
+    }
+
+    assert.equal(history.length, DEFAULT_MAX_TAB_HISTORY);
+    assert.equal(historyIndex, DEFAULT_MAX_TAB_HISTORY - 1);
+    assert.equal(history[0].content, 'v16');
+    assert.equal(history[history.length - 1].content, 'v75');
+  });
+
+  it('在历史中间位置追加时会丢弃旧重做分支并正确处理边界索引与最小上限', () => {
+    const initial = [0, 1, 2, 3, 4].map((n) => ({
+      content: `step-${n}`,
+      selectionStart: n,
+      selectionEnd: n,
+    }));
+
+    // 位于索引 2 处追加新快照，应丢弃 step-3 与 step-4
+    const branched = appendTabHistorySnapshot(initial, 2, {
+      content: 'step-new',
+      selectionStart: 9,
+      selectionEnd: 9,
+    });
+    assert.deepEqual(
+      branched.history.map((item) => item.content),
+      ['step-0', 'step-1', 'step-2', 'step-new']
+    );
+    assert.equal(branched.historyIndex, 3);
+
+    // 边界：空历史与负索引安全追加
+    const fromEmpty = appendTabHistorySnapshot([], -1, {
+      content: 'first',
+      selectionStart: 0,
+      selectionEnd: 0,
+    });
+    assert.equal(fromEmpty.history.length, 1);
+    assert.equal(fromEmpty.historyIndex, 0);
+
+    // 边界：越界索引与 maxHistory <= 0 时至少保留最新 1 条且索引不越界
+    const clampedMin = appendTabHistorySnapshot(
+      initial,
+      999,
+      { content: 'latest', selectionStart: 0, selectionEnd: 0 },
+      0
+    );
+    assert.equal(clampedMin.history.length, 1);
+    assert.equal(clampedMin.history[0].content, 'latest');
+    assert.equal(clampedMin.historyIndex, 0);
+  });
+
+  it('后台标签页文本插入复用默认 60 步历史上限', () => {
+    let tab = makeTab("/TeRiRi's Home/bg-cap.md", 'start', 'start');
+    for (let i = 0; i < 65; i++) {
+      tab = applyTextInsertToBackgroundTab(tab, tab.content.length, tab.content.length, 'x').tab;
+    }
+    assert.equal(tab.history.length, DEFAULT_MAX_TAB_HISTORY);
+    assert.equal(tab.historyIndex, DEFAULT_MAX_TAB_HISTORY - 1);
   });
 });

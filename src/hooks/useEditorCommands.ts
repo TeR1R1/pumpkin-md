@@ -1,7 +1,11 @@
 import { useCallback } from 'react';
 import { stripMarkdownSyntax } from '../utils/textHelpers';
 import { writeDocCache } from '../utils/docCache';
-import { shouldFlushDebouncedDocCache } from '../utils/workspaceSyncRaces';
+import {
+  DEFAULT_MAX_TAB_HISTORY,
+  appendTabHistorySnapshot,
+  shouldFlushDebouncedDocCache,
+} from '../utils/workspaceSyncRaces';
 import { scheduleCaretIdleReset } from '../utils/caretMotionHelpers';
 import { caretVisualStore } from '../stores/caretVisualStore';
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
@@ -139,28 +143,29 @@ export function useEditorCommands({ editorState, metrics }: EditorCommandsDeps) 
             shouldCoalesce &&
             t.historyIndex === t.history.length - 1 &&
             t.history.length > 1;
-          const nextHistory = canReplaceTop
-            ? [
-                ...t.history.slice(0, t.historyIndex),
-                {
-                  content: newContent,
-                  selectionStart: selStart,
-                  selectionEnd: selEnd,
-                },
-              ]
-            : [
-                ...t.history.slice(0, t.historyIndex + 1),
-                {
-                  content: newContent,
-                  selectionStart: selStart,
-                  selectionEnd: selEnd,
-                },
-              ].slice(-60);
+          const snapshot = {
+            content: newContent,
+            selectionStart: selStart,
+            selectionEnd: selEnd,
+          };
+          const nextHistoryState = canReplaceTop
+            ? appendTabHistorySnapshot(
+                t.history,
+                t.historyIndex - 1,
+                snapshot,
+                DEFAULT_MAX_TAB_HISTORY
+              )
+            : appendTabHistorySnapshot(
+                t.history,
+                t.historyIndex,
+                snapshot,
+                DEFAULT_MAX_TAB_HISTORY
+              );
           return {
             ...t,
             content: newContent,
-            history: nextHistory,
-            historyIndex: nextHistory.length - 1,
+            history: nextHistoryState.history,
+            historyIndex: nextHistoryState.historyIndex,
           };
         })
       );
