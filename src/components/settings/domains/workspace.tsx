@@ -113,6 +113,7 @@ const CORE_WORKSPACE_ITEM_IDS = [
   'item:tab-size',
   'item:auto-pair',
   'item:daily-note',
+  'item:auto-update-wikilinks',
 ];
 
 export interface WorkspaceDomainParams {
@@ -173,6 +174,7 @@ export function buildWorkspaceItems({
     dailyNoteFolder,
     dailyNoteDateFormat,
     dailyNoteUseTemplate,
+    autoUpdateWikilinks,
   } = workspace;
 
   const dailyFolderCheck = validateDailyNoteFolder(dailyNoteFolder);
@@ -583,6 +585,17 @@ export function buildWorkspaceItems({
           )}
         </div>
       ),
+    },
+    {
+      id: 'item:auto-update-wikilinks',
+      cardId: 'card:core-workspace',
+      cardTitle: '阅读与视图',
+      category: 'workspace',
+      label: '重命名或移动时自动更新双链',
+      desc: '重命名或拖拽移动文档与文件夹时，自动同步改写全库 [[双链]] 与 ![[嵌入]] 引用',
+      keywords: '双链 自动更新 重命名 移动 反向链接 同步 wikilink rename move backlink',
+      checked: autoUpdateWikilinks,
+      onToggle: () => updatePref('workspace', 'autoUpdateWikilinks', (v) => !v),
     },
     {
       id: 'item:key-sound',

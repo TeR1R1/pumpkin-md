@@ -1,5 +1,5 @@
 import type React from 'react';
-import type { FileNode } from '../types/editor';
+import type { FileNode, OpenFileTab } from '../types/editor';
 import { migrateDocCachePath, removeDocCacheTree } from '../utils/docCache';
 import {
   migrateDocSnapshotsPrefix,
@@ -11,9 +11,19 @@ import {
   writeWorkspaceJson,
 } from '../workspace';
 import {
+  collectTreeFilePaths,
   migrateStarredPathsOnRename,
   removeStarredPathsOnDelete,
 } from '../utils/starredPathsHelpers';
+import { appendTabHistorySnapshot } from '../utils/workspaceSyncRaces';
+import {
+  executeWorkspaceWikilinkRewrite,
+  formatWikilinkUndoToastMessage,
+  formatWikilinkUpdateToastMessage,
+  undoWorkspaceWikilinkRewrite,
+  type WikilinkBatchUndoRecord,
+} from '../utils/wikilinkBatchUpdater';
+import { requestImmediateOutlineAnalysis } from './useDocumentMetricsAndBacklinks';
 
 let externalImportPromise: Promise<typeof import('../workspace/externalImport')> | null = null;
 
@@ -34,6 +44,59 @@ export interface FileTreeOperationsDeps {
   workspaceSync: WorkspaceSyncState;
 }
 
+function migrateTabPathsSnapshot(
+  tabs: readonly OpenFileTab[],
+  oldPath: string,
+  newPath: string,
+  renamedName?: string
+): OpenFileTab[] {
+  const folderPrefix = `${oldPath}/`;
+  return tabs.map((t) => {
+    if (t.path === oldPath) {
+      return renamedName ? { ...t, path: newPath, name: renamedName } : { ...t, path: newPath };
+    }
+    if (t.path.startsWith(folderPrefix)) {
+      return { ...t, path: `${newPath}${t.path.slice(oldPath.length)}` };
+    }
+    return t;
+  });
+}
+
+function applyBatchContentUpdatesToTabs(
+  prevTabs: readonly OpenFileTab[],
+  updatesByPath: ReadonlyMap<string, { content: string; mtimeMs: number }>
+): OpenFileTab[] {
+  let changed = false;
+  const nextTabs = prevTabs.map((tab) => {
+    const upd = updatesByPath.get(tab.path);
+    if (!upd || tab.content === upd.content) {
+      return tab;
+    }
+    changed = true;
+    const prevEntry = tab.history[tab.historyIndex] ?? tab.history[tab.history.length - 1];
+    const clampedStart = Math.min(prevEntry?.selectionStart ?? upd.content.length, upd.content.length);
+    const clampedEnd = Math.min(prevEntry?.selectionEnd ?? upd.content.length, upd.content.length);
+    const { history, historyIndex } = appendTabHistorySnapshot(
+      tab.history,
+      tab.historyIndex,
+      {
+        content: upd.content,
+        selectionStart: clampedStart,
+        selectionEnd: clampedEnd,
+      }
+    );
+    return {
+      ...tab,
+      content: upd.content,
+      savedContent: upd.content,
+      mtimeMs: upd.mtimeMs,
+      history,
+      historyIndex,
+    };
+  });
+  return changed ? nextTabs : (prevTabs as OpenFileTab[]);
+}
+
 /**
  * Dedicated workspace file-tree CRUD domain hook (create, rename, delete, move, duplicate).
  * Extracted from `useHubAndDocumentAnalysis` so file-tree mutations live alongside workspace sync.
@@ -47,7 +110,9 @@ export function useFileTreeOperations({
     setExpandedDirs,
     setStarredFilePaths,
     setTabs,
+    tabsRef,
     activeTabPath,
+    activeTabPathRef,
     setActiveTabPath,
     creatingItem,
     setCreatingItem,
@@ -57,11 +122,140 @@ export function useFileTreeOperations({
     activeWorkspace,
     workspaceProviderRef,
     activeWorkspaceIdRef,
+    workspaceEpochRef,
+    autoUpdateWikilinks,
   } = editorState;
 
-  const { showToast, openFile, fetchTree, cloudSync } = workspaceSync;
+  const { showToast, openFile, fetchTree, cloudSync, emitDocCorpusUpdate } = workspaceSync;
 
   const activeWorkspaceRootPath = tree[0]?.path || activeWorkspace.rootPath;
+
+  const runWikilinkAutoUpdateAndNotify = async (params: {
+    wsId: string;
+    epoch: number;
+    oldPath: string;
+    newPath: string;
+    preMoveWorkspacePaths: readonly string[];
+    migratedOpenTabs: readonly OpenFileTab[];
+    baseSuccessMessage: string;
+  }) => {
+    const {
+      wsId,
+      epoch,
+      oldPath,
+      newPath,
+      preMoveWorkspacePaths,
+      migratedOpenTabs,
+      baseSuccessMessage,
+    } = params;
+
+    if (!autoUpdateWikilinks || preMoveWorkspacePaths.length === 0) {
+      showToast(baseSuccessMessage);
+      return;
+    }
+
+    const provider = workspaceProviderRef.current;
+    const isStillValid = () =>
+      activeWorkspaceIdRef.current === wsId && workspaceEpochRef.current === epoch;
+
+    const rewriteResult = await executeWorkspaceWikilinkRewrite({
+      provider,
+      workspaceId: wsId,
+      workspaceEpoch: epoch,
+      workspaceRootPath: activeWorkspaceRootPath,
+      oldPath,
+      newPath,
+      preMoveWorkspacePaths,
+      openTabs: migratedOpenTabs,
+      isStillValid,
+      onRecordCloudChange: (docPath, op) => cloudSync.recordLocalChange(docPath, op),
+      onEmitDocCorpusUpdate: emitDocCorpusUpdate,
+    });
+
+    if (rewriteResult.aborted) {
+      return;
+    }
+
+    if (rewriteResult.updatedDocs.length > 0) {
+      const updatesByPath = new Map<string, { content: string; mtimeMs: number }>();
+      for (const doc of rewriteResult.updatedDocs) {
+        updatesByPath.set(doc.path, { content: doc.afterContent, mtimeMs: doc.mtimeMs });
+      }
+      setTabs((prev) => applyBatchContentUpdatesToTabs(prev, updatesByPath));
+
+      const currentActivePath = activeTabPathRef.current;
+      const activeUpdate = currentActivePath ? updatesByPath.get(currentActivePath) : undefined;
+      if (activeUpdate && currentActivePath) {
+        requestImmediateOutlineAnalysis(currentActivePath, activeUpdate.content);
+      }
+
+      await fetchTree(false);
+    }
+
+    const toastMsg = formatWikilinkUpdateToastMessage({
+      baseMessage: baseSuccessMessage,
+      updatedDocCount: rewriteResult.updatedDocs.length,
+      totalReplacements: rewriteResult.totalReplacements,
+      failedPaths: rewriteResult.failedPaths,
+    });
+
+    const undoRecord: WikilinkBatchUndoRecord | null = rewriteResult.undoRecord;
+    if (undoRecord) {
+      let undoInFlight = false;
+      showToast(toastMsg, {
+        durationMs: 6500,
+        action: {
+          label: '撤销',
+          onClick: async () => {
+            if (undoInFlight) return;
+            undoInFlight = true;
+            if (
+              activeWorkspaceIdRef.current !== undoRecord.workspaceId ||
+              workspaceEpochRef.current !== undoRecord.workspaceEpoch
+            ) {
+              showToast('工作区已切换，无法撤销上次双链更新');
+              return;
+            }
+            const undoRes = await undoWorkspaceWikilinkRewrite({
+              provider: workspaceProviderRef.current,
+              record: undoRecord,
+              isStillValid: () =>
+                activeWorkspaceIdRef.current === undoRecord.workspaceId &&
+                workspaceEpochRef.current === undoRecord.workspaceEpoch,
+              onRecordCloudChange: (docPath, op) => cloudSync.recordLocalChange(docPath, op),
+              onEmitDocCorpusUpdate: emitDocCorpusUpdate,
+            });
+            if (undoRes.aborted) {
+              return;
+            }
+            if (undoRes.restoredDocs.length > 0) {
+              const restoredByPath = new Map<string, { content: string; mtimeMs: number }>();
+              for (const doc of undoRes.restoredDocs) {
+                restoredByPath.set(doc.path, { content: doc.content, mtimeMs: doc.mtimeMs });
+              }
+              setTabs((prev) => applyBatchContentUpdatesToTabs(prev, restoredByPath));
+
+              const curActive = activeTabPathRef.current;
+              const activeRestored = curActive ? restoredByPath.get(curActive) : undefined;
+              if (activeRestored && curActive) {
+                requestImmediateOutlineAnalysis(curActive, activeRestored.content);
+              }
+              await fetchTree(false);
+            }
+            showToast(
+              formatWikilinkUndoToastMessage({
+                restoredDocCount: undoRes.restoredDocs.length,
+                totalReplacements: undoRecord.totalReplacements,
+                failedPaths: undoRes.failedPaths,
+              })
+            );
+          },
+        },
+      });
+    } else {
+      showToast(toastMsg);
+    }
+  };
 
   const handleConfirmCreate = async () => {
     if (!creatingItem || !creatingItem.name.trim()) {
@@ -116,6 +310,7 @@ export function useFileTreeOperations({
     }
     const provider = workspaceProviderRef.current;
     const wsId = activeWorkspaceIdRef.current;
+    const epoch = workspaceEpochRef.current;
     const oldPath = renamingItem.oldPath;
     const parentDir = oldPath.slice(0, oldPath.lastIndexOf('/'));
     const newName = renamingItem.name.trim();
@@ -124,6 +319,8 @@ export function useFileTreeOperations({
       setRenamingItem(null);
       return;
     }
+    const preMoveWorkspacePaths = Array.from(collectTreeFilePaths(tree));
+    const migratedOpenTabs = migrateTabPathsSnapshot(tabsRef.current, oldPath, newPath, newName);
     try {
       await provider.renameItem(oldPath, newPath);
       if (localStorageDebounceTimerRef.current) {
@@ -136,17 +333,7 @@ export function useFileTreeOperations({
       const nextDel = parsedDel.filter((p) => p !== newPath && !p.startsWith(`${newPath}/`));
       if (!nextDel.includes(oldPath)) nextDel.push(oldPath);
       writeWorkspaceJson(wsId, 'deleted_paths', nextDel);
-      setTabs((prev) =>
-        prev.map((t) => {
-          if (t.path === oldPath) {
-            return { ...t, path: newPath, name: newName };
-          }
-          if (t.path.startsWith(`${oldPath}/`)) {
-            return { ...t, path: `${newPath}${t.path.slice(oldPath.length)}` };
-          }
-          return t;
-        })
-      );
+      setTabs((prev) => migrateTabPathsSnapshot(prev, oldPath, newPath, newName));
       if (activeTabPath === oldPath) {
         setActiveTabPath(newPath);
       } else if (activeTabPath.startsWith(`${oldPath}/`)) {
@@ -155,7 +342,15 @@ export function useFileTreeOperations({
       setStarredFilePaths((prev) => migrateStarredPathsOnRename(prev, oldPath, newPath));
       await fetchTree(false);
       void cloudSync.recordLocalChange(oldPath, 'rename', newPath);
-      showToast(`已重命名为 ${newName}`);
+      await runWikilinkAutoUpdateAndNotify({
+        wsId,
+        epoch,
+        oldPath,
+        newPath,
+        preMoveWorkspacePaths,
+        migratedOpenTabs,
+        baseSuccessMessage: `已重命名为 ${newName}`,
+      });
     } catch (err: unknown) {
       if (err instanceof WorkspaceProviderError && err.code === 'CONFLICT') {
         showToast(`重命名失败：目标「${newName}」已存在`);
@@ -209,6 +404,7 @@ export function useFileTreeOperations({
   const handleMoveNode = async (sourcePath: string, targetDirPath: string) => {
     const provider = workspaceProviderRef.current;
     const wsId = activeWorkspaceIdRef.current;
+    const epoch = workspaceEpochRef.current;
     if (
       !sourcePath ||
       !targetDirPath ||
@@ -229,6 +425,9 @@ export function useFileTreeOperations({
     const newPath = `${targetDirPath}/${baseName}`;
     if (newPath === sourcePath) return;
 
+    const preMoveWorkspacePaths = Array.from(collectTreeFilePaths(tree));
+    const migratedOpenTabs = migrateTabPathsSnapshot(tabsRef.current, sourcePath, newPath);
+
     try {
       await provider.renameItem(sourcePath, newPath);
 
@@ -244,17 +443,7 @@ export function useFileTreeOperations({
       if (!nextDel.includes(sourcePath)) nextDel.push(sourcePath);
       writeWorkspaceJson(wsId, 'deleted_paths', nextDel);
 
-      setTabs((prev) =>
-        prev.map((t) => {
-          if (t.path === sourcePath) {
-            return { ...t, path: newPath };
-          }
-          if (t.path.startsWith(`${sourcePath}/`)) {
-            return { ...t, path: `${newPath}${t.path.slice(sourcePath.length)}` };
-          }
-          return t;
-        })
-      );
+      setTabs((prev) => migrateTabPathsSnapshot(prev, sourcePath, newPath));
       if (activeTabPath === sourcePath) {
         setActiveTabPath(newPath);
       } else if (activeTabPath.startsWith(`${sourcePath}/`)) {
@@ -265,7 +454,15 @@ export function useFileTreeOperations({
       await fetchTree(false);
       void cloudSync.recordLocalChange(sourcePath, 'rename', newPath);
       const targetFolderName = targetDirPath.split('/').pop() || targetDirPath;
-      showToast(`已移动至「${targetFolderName}」`);
+      await runWikilinkAutoUpdateAndNotify({
+        wsId,
+        epoch,
+        oldPath: sourcePath,
+        newPath,
+        preMoveWorkspacePaths,
+        migratedOpenTabs,
+        baseSuccessMessage: `已移动至「${targetFolderName}」`,
+      });
     } catch (err: unknown) {
       if (err instanceof WorkspaceProviderError && err.code === 'CONFLICT') {
         showToast(`移动失败：目标文件夹中已存在「${baseName}」`);

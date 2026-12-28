@@ -93,6 +93,7 @@ export const DEFAULT_EDITOR_PREFS: EditorSettingsPrefs = {
     dailyNoteFolder: DEFAULT_DAILY_NOTE_FOLDER,
     dailyNoteDateFormat: DEFAULT_DAILY_NOTE_DATE_FORMAT,
     dailyNoteUseTemplate: true,
+    autoUpdateWikilinks: true,
   },
   experimental: {
     expPushAnim: true,
@@ -233,6 +234,7 @@ export const CARD_PREF_MAPPING: Record<
     { group: 'workspace', key: 'dailyNoteFolder' },
     { group: 'workspace', key: 'dailyNoteDateFormat' },
     { group: 'workspace', key: 'dailyNoteUseTemplate' },
+    { group: 'workspace', key: 'autoUpdateWikilinks' },
   ],
   'card:interface-display': [
     { group: 'workspace', key: 'topBarShowCloudSync' },

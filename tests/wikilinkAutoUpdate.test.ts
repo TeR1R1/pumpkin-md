@@ -1,0 +1,559 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+
+import {
+  buildWikilinkRenameMappings,
+  computeShortestUniqueWikilinkTarget,
+  isWikilinkScannableDoc,
+  rewriteWikilinksInContent,
+} from '../src/utils/wikilinkHelpers';
+import {
+  executeWorkspaceWikilinkRewrite,
+  formatWikilinkUndoToastMessage,
+  formatWikilinkUpdateToastMessage,
+  undoWorkspaceWikilinkRewrite,
+} from '../src/utils/wikilinkBatchUpdater';
+import {
+  CARD_PREF_MAPPING,
+  DEFAULT_EDITOR_PREFS,
+  createDefaultEditorPrefs,
+} from '../src/components/settings/defaultPrefs';
+import { SETTING_ENTRY_DOMAIN_MAP } from '../src/components/settings/settingsDomainIndex';
+import { buildWorkspaceItems } from '../src/components/settings/domains/workspace';
+import { buildManagedPrefSyncHandlers } from '../src/hooks/prefsStorageSync';
+import type { OpenFileTab } from '../src/types/editor';
+import type { DocCorpusUpdateEvent } from '../src/utils/workspacePerfHelpers';
+
+function readSrc(relPath: string): string {
+  return fs.readFileSync(path.resolve(process.cwd(), relPath), 'utf-8');
+}
+
+describe('双链精准重写引擎（wikilinkHelpers）', () => {
+  it('单文件重命名时同步更新普通双链、章节锚点、显示别名、嵌入语法及强调包裹双链，且保留格式', () => {
+    const prePaths = [
+      "/TeRiRi's Home/架构草案.md",
+      "/TeRiRi's Home/总览.md",
+    ];
+    const mappings = buildWikilinkRenameMappings(
+      "/TeRiRi's Home/架构草案.md",
+      "/TeRiRi's Home/系统架构定稿.md",
+      prePaths
+    );
+    assert.deepEqual(mappings, [
+      {
+        oldPath: "/TeRiRi's Home/架构草案.md",
+        newPath: "/TeRiRi's Home/系统架构定稿.md",
+      },
+    ]);
+
+    const content = [
+      '参见 [[架构草案]] 与 [[架构草案#核心流程]]。',
+      '带别名：[[架构草案|旧版说明]]、[[架构草案#核心流程|流程概览]]。',
+      '嵌入式：![[架构草案]]、![[架构草案#核心流程|嵌入概览]]。',
+      '带扩展名：[[架构草案.md]]；加粗包裹：**[[架构草案]]**；同文档锚点：[[#当前小节]]。',
+    ].join('\n');
+
+    const res = rewriteWikilinksInContent(content, {
+      mappings,
+      preMoveWorkspacePaths: prePaths,
+      sourceDocPath: "/TeRiRi's Home/总览.md",
+      workspaceRootPath: "/TeRiRi's Home",
+    });
+
+    assert.equal(res.changed, true);
+    assert.equal(res.replacementCount, 8);
+    assert.equal(
+      res.content,
+      [
+        '参见 [[系统架构定稿]] 与 [[系统架构定稿#核心流程]]。',
+        '带别名：[[系统架构定稿|旧版说明]]、[[系统架构定稿#核心流程|流程概览]]。',
+        '嵌入式：![[系统架构定稿]]、![[系统架构定稿#核心流程|嵌入概览]]。',
+        '带扩展名：[[系统架构定稿.md]]；加粗包裹：**[[系统架构定稿]]**；同文档锚点：[[#当前小节]]。',
+      ].join('\n')
+    );
+  });
+
+  it('严格跳过围栏代码块（``` 与 ~~~）及行内代码（`...`）中的双链字面量', () => {
+    const prePaths = [
+      "/TeRiRi's Home/架构草案.md",
+      "/TeRiRi's Home/示例.md",
+    ];
+    const mappings = buildWikilinkRenameMappings(
+      "/TeRiRi's Home/架构草案.md",
+      "/TeRiRi's Home/系统架构定稿.md",
+      prePaths
+    );
+
+    const content = [
+      '真实引用：[[架构草案]]。',
+      '行内代码：`[[架构草案]]` 和 `![[架构草案#章节|别名]]` 不应改动。',
+      '```markdown',
+      '[[架构草案]]',
+      '![[架构草案#核心流程]]',
+      '```',
+      '~~~md',
+      '[[架构草案|波浪号围栏]]',
+      '~~~',
+      '结尾真实引用：![[架构草案#总结]]。',
+    ].join('\n');
+
+    const res = rewriteWikilinksInContent(content, {
+      mappings,
+      preMoveWorkspacePaths: prePaths,
+      sourceDocPath: "/TeRiRi's Home/示例.md",
+      workspaceRootPath: "/TeRiRi's Home",
+    });
+
+    assert.equal(res.changed, true);
+    assert.equal(res.replacementCount, 2);
+    assert.equal(
+      res.content,
+      [
+        '真实引用：[[系统架构定稿]]。',
+        '行内代码：`[[架构草案]]` 和 `![[架构草案#章节|别名]]` 不应改动。',
+        '```markdown',
+        '[[架构草案]]',
+        '![[架构草案#核心流程]]',
+        '```',
+        '~~~md',
+        '[[架构草案|波浪号围栏]]',
+        '~~~',
+        '结尾真实引用：![[系统架构定稿#总结]]。',
+      ].join('\n')
+    );
+  });
+
+  it('文件夹批量移动时更新路径限定双链，同时保持无重名歧义短链简洁不拉长', () => {
+    const prePaths = [
+      "/TeRiRi's Home/projects/v1/接口规范.md",
+      "/TeRiRi's Home/projects/v1/数据结构.md",
+      "/TeRiRi's Home/README.md",
+    ];
+    const mappings = buildWikilinkRenameMappings(
+      "/TeRiRi's Home/projects/v1",
+      "/TeRiRi's Home/archive/v1",
+      prePaths
+    );
+    assert.equal(mappings.length, 2);
+
+    const content = [
+      '路径引用：[[projects/v1/接口规范]] 与 ![[projects/v1/数据结构#模型|模型]]。',
+      '无歧义短链保持简洁：[[接口规范]] 和 [[数据结构#字段]]。',
+    ].join('\n');
+
+    const res = rewriteWikilinksInContent(content, {
+      mappings,
+      preMoveWorkspacePaths: prePaths,
+      sourceDocPath: "/TeRiRi's Home/README.md",
+      workspaceRootPath: "/TeRiRi's Home",
+    });
+
+    assert.equal(res.changed, true);
+    assert.equal(res.replacementCount, 2);
+    assert.equal(
+      res.content,
+      [
+        '路径引用：[[archive/v1/接口规范]] 与 ![[archive/v1/数据结构#模型|模型]]。',
+        '无歧义短链保持简洁：[[接口规范]] 和 [[数据结构#字段]]。',
+      ].join('\n')
+    );
+  });
+
+  it('存在同名文件歧义时自动采用最短无歧义相对路径，且不误伤未移动的同名文件', () => {
+    const prePaths = [
+      "/TeRiRi's Home/projects/v1/接口规范.md",
+      "/TeRiRi's Home/projects/v2/接口规范.md",
+      "/TeRiRi's Home/index.md",
+    ];
+    const mappings = buildWikilinkRenameMappings(
+      "/TeRiRi's Home/projects/v1/接口规范.md",
+      "/TeRiRi's Home/archive/v1/接口规范.md",
+      prePaths
+    );
+    const postPaths = [
+      "/TeRiRi's Home/archive/v1/接口规范.md",
+      "/TeRiRi's Home/projects/v2/接口规范.md",
+      "/TeRiRi's Home/index.md",
+    ];
+
+    // v1/接口规范 与 v2/接口规范 的最短无歧义路径为 v1/接口规范
+    assert.equal(
+      computeShortestUniqueWikilinkTarget(
+        "/TeRiRi's Home/archive/v1/接口规范.md",
+        postPaths,
+        { workspaceRootPath: "/TeRiRi's Home" }
+      ),
+      'v1/接口规范'
+    );
+
+    // 若同时存在 projects/v1/接口规范.md 与 archive/v1/接口规范.md，则需 3 段路径消歧
+    assert.equal(
+      computeShortestUniqueWikilinkTarget(
+        "/TeRiRi's Home/archive/v1/接口规范.md",
+        [
+          "/TeRiRi's Home/archive/v1/接口规范.md",
+          "/TeRiRi's Home/projects/v1/接口规范.md",
+        ],
+        { workspaceRootPath: "/TeRiRi's Home" }
+      ),
+      'archive/v1/接口规范'
+    );
+
+    const content = [
+      'v1 路径：[[projects/v1/接口规范#鉴权]]',
+      'v2 路径（未移动，不应改动）：[[projects/v2/接口规范#鉴权]]',
+    ].join('\n');
+
+    const res = rewriteWikilinksInContent(content, {
+      mappings,
+      preMoveWorkspacePaths: prePaths,
+      postMoveWorkspacePaths: postPaths,
+      sourceDocPath: "/TeRiRi's Home/index.md",
+      workspaceRootPath: "/TeRiRi's Home",
+    });
+
+    assert.equal(res.changed, true);
+    assert.equal(res.replacementCount, 1);
+    assert.equal(
+      res.content,
+      [
+        'v1 路径：[[archive/v1/接口规范#鉴权]]',
+        'v2 路径（未移动，不应改动）：[[projects/v2/接口规范#鉴权]]',
+      ].join('\n')
+    );
+  });
+
+  it('重命名为已存在同名文件（不同目录）时，短链自动升级为最短无歧义相对路径', () => {
+    const prePaths = [
+      "/TeRiRi's Home/drafts/临时笔记.md",
+      "/TeRiRi's Home/archive/周报.md",
+      "/TeRiRi's Home/index.md",
+    ];
+    const mappings = buildWikilinkRenameMappings(
+      "/TeRiRi's Home/drafts/临时笔记.md",
+      "/TeRiRi's Home/drafts/周报.md",
+      prePaths
+    );
+
+    const res = rewriteWikilinksInContent('参考 [[临时笔记#本周进展]]', {
+      mappings,
+      preMoveWorkspacePaths: prePaths,
+      sourceDocPath: "/TeRiRi's Home/index.md",
+      workspaceRootPath: "/TeRiRi's Home",
+    });
+
+    assert.equal(res.changed, true);
+    assert.equal(res.replacementCount, 1);
+    assert.equal(res.content, '参考 [[drafts/周报#本周进展]]');
+  });
+
+  it('isWikilinkScannableDoc 仅匹配 Markdown/文本文档并跳过图片与二进制资源', () => {
+    assert.equal(isWikilinkScannableDoc('/ws/note.md'), true);
+    assert.equal(isWikilinkScannableDoc('/ws/note.markdown'), true);
+    assert.equal(isWikilinkScannableDoc('/ws/note.mdx'), true);
+    assert.equal(isWikilinkScannableDoc('/ws/note.txt'), true);
+    assert.equal(isWikilinkScannableDoc('/ws/assets/cover.png'), false);
+    assert.equal(isWikilinkScannableDoc('/ws/assets/demo.mp4'), false);
+    assert.equal(isWikilinkScannableDoc('/ws/data.json'), false);
+    assert.equal(isWikilinkScannableDoc('/ws/archive.zip'), false);
+  });
+});
+
+describe('全库批量双链更新与一键撤销协调器（wikilinkBatchUpdater）', () => {
+  it('优先使用已打开标签页内存内容、跳过非文本资源、同步云队列与反链语料，并支持一键撤销', async () => {
+    const disk = new Map<string, string>([
+      ["/ws/系统架构定稿.md", '# 系统架构定稿\n自引用 [[架构草案#目标]]'],
+      ["/ws/总览.md", '磁盘旧内容 [[架构草案]]'],
+      ["/ws/背景.txt", '关联 ![[架构草案|架构图]] 与 `[[架构草案]]`'],
+    ]);
+    const readPaths: string[] = [];
+    const cloudChanges: Array<{ path: string; op: string }> = [];
+    const corpusEvents: DocCorpusUpdateEvent[] = [];
+
+    const provider = {
+      async readFile(filePath: string) {
+        readPaths.push(filePath);
+        const content = disk.get(filePath);
+        if (content === undefined) {
+          throw new Error(`Not found: ${filePath}`);
+        }
+        return { path: filePath, content, mtimeMs: 1000, size: content.length };
+      },
+      async writeFile(filePath: string, content: string) {
+        disk.set(filePath, content);
+        return { path: filePath, mtimeMs: 2000, size: content.length };
+      },
+    };
+
+    const openTabs: OpenFileTab[] = [
+      {
+        path: '/ws/总览.md',
+        name: '总览.md',
+        content: '内存未保存编辑：[[架构草案]] 与 [[架构草案#核心]]',
+        savedContent: '磁盘旧内容 [[架构草案]]',
+        mtimeMs: 1000,
+        history: [],
+        historyIndex: 0,
+      },
+    ];
+
+    const preMovePaths = [
+      '/ws/架构草案.md',
+      '/ws/总览.md',
+      '/ws/背景.txt',
+      '/ws/assets/logo.png',
+    ];
+
+    const rewriteRes = await executeWorkspaceWikilinkRewrite({
+      provider,
+      workspaceId: 'test:ws',
+      workspaceEpoch: 1,
+      workspaceRootPath: '/ws',
+      oldPath: '/ws/架构草案.md',
+      newPath: '/ws/系统架构定稿.md',
+      preMoveWorkspacePaths: preMovePaths,
+      openTabs,
+      onRecordCloudChange: (p, op) => {
+        cloudChanges.push({ path: p, op });
+      },
+      onEmitDocCorpusUpdate: (ev) => {
+        corpusEvents.push(ev);
+      },
+    });
+
+    assert.equal(rewriteRes.aborted, false);
+    assert.equal(rewriteRes.failedPaths.length, 0);
+    assert.equal(rewriteRes.updatedDocs.length, 3);
+    assert.equal(rewriteRes.totalReplacements, 4);
+    assert.ok(rewriteRes.undoRecord);
+
+    // 未读取非 Markdown/二进制资源，也未覆盖打开标签页的内存最新内容
+    assert.equal(readPaths.includes('/ws/assets/logo.png'), false);
+    assert.equal(readPaths.includes('/ws/总览.md'), false);
+    assert.equal(
+      disk.get('/ws/总览.md'),
+      '内存未保存编辑：[[系统架构定稿]] 与 [[系统架构定稿#核心]]'
+    );
+    assert.equal(
+      disk.get('/ws/背景.txt'),
+      '关联 ![[系统架构定稿|架构图]] 与 `[[架构草案]]`'
+    );
+    assert.equal(
+      disk.get('/ws/系统架构定稿.md'),
+      '# 系统架构定稿\n自引用 [[系统架构定稿#目标]]'
+    );
+    assert.equal(cloudChanges.length, 3);
+    assert.equal(corpusEvents.length, 3);
+
+    // 验证 Toast 文案
+    const msg = formatWikilinkUpdateToastMessage({
+      baseMessage: '已重命名为 系统架构定稿.md',
+      updatedDocCount: rewriteRes.updatedDocs.length,
+      totalReplacements: rewriteRes.totalReplacements,
+      failedPaths: rewriteRes.failedPaths,
+    });
+    assert.equal(msg, '已重命名为 系统架构定稿.md，并同步更新 3 篇文档中的 4 处双链');
+
+    // 一键撤销恢复全部文档内容
+    const undoRes = await undoWorkspaceWikilinkRewrite({
+      provider,
+      record: rewriteRes.undoRecord,
+      onRecordCloudChange: (p, op) => {
+        cloudChanges.push({ path: p, op });
+      },
+      onEmitDocCorpusUpdate: (ev) => {
+        corpusEvents.push(ev);
+      },
+    });
+
+    assert.equal(undoRes.aborted, false);
+    assert.equal(undoRes.failedPaths.length, 0);
+    assert.equal(undoRes.restoredDocs.length, 3);
+    assert.equal(
+      disk.get('/ws/总览.md'),
+      '内存未保存编辑：[[架构草案]] 与 [[架构草案#核心]]'
+    );
+    assert.equal(
+      disk.get('/ws/背景.txt'),
+      '关联 ![[架构草案|架构图]] 与 `[[架构草案]]`'
+    );
+    assert.equal(
+      disk.get('/ws/系统架构定稿.md'),
+      '# 系统架构定稿\n自引用 [[架构草案#目标]]'
+    );
+    assert.equal(
+      formatWikilinkUndoToastMessage({
+        restoredDocCount: undoRes.restoredDocs.length,
+        totalReplacements: rewriteRes.undoRecord.totalReplacements,
+        failedPaths: undoRes.failedPaths,
+      }),
+      '已撤销 3 篇文档中的 4 处双链更新'
+    );
+  });
+
+  it('单次批量写入部分失败时记录失败文件并在轻提示中如实告知，不静默丢数据', async () => {
+    const disk = new Map<string, string>([
+      ['/ws/新文档.md', '# 新文档'],
+      ['/ws/正常文档.md', '引用 [[旧文档]]'],
+      ['/ws/只读文档.md', '引用 [[旧文档#A]]'],
+    ]);
+
+    const provider = {
+      async readFile(filePath: string) {
+        const content = disk.get(filePath) ?? '';
+        return { path: filePath, content, mtimeMs: 1000, size: content.length };
+      },
+      async writeFile(filePath: string, content: string) {
+        if (filePath === '/ws/只读文档.md') {
+          throw new Error('EACCES: permission denied');
+        }
+        disk.set(filePath, content);
+        return { path: filePath, mtimeMs: 2000, size: content.length };
+      },
+    };
+
+    const res = await executeWorkspaceWikilinkRewrite({
+      provider,
+      workspaceId: 'test:ws',
+      workspaceEpoch: 1,
+      workspaceRootPath: '/ws',
+      oldPath: '/ws/旧文档.md',
+      newPath: '/ws/新文档.md',
+      preMoveWorkspacePaths: ['/ws/旧文档.md', '/ws/正常文档.md', '/ws/只读文档.md'],
+      openTabs: [],
+    });
+
+    assert.equal(res.updatedDocs.length, 1);
+    assert.equal(res.updatedDocs[0].path, '/ws/正常文档.md');
+    assert.deepEqual(res.failedPaths, ['/ws/只读文档.md']);
+    assert.equal(disk.get('/ws/正常文档.md'), '引用 [[新文档]]');
+    assert.equal(disk.get('/ws/只读文档.md'), '引用 [[旧文档#A]]');
+
+    const toastMsg = formatWikilinkUpdateToastMessage({
+      baseMessage: '已重命名为 新文档.md',
+      updatedDocCount: res.updatedDocs.length,
+      totalReplacements: res.totalReplacements,
+      failedPaths: res.failedPaths,
+    });
+    assert.match(toastMsg, /同步更新 1 篇文档中的 1 处双链/);
+    assert.match(toastMsg, /1 篇写入失败：只读文档\.md/);
+  });
+
+  it('工作区切换或 epoch 失效时安全中止批量重写与撤销', async () => {
+    let valid = false;
+    const provider = {
+      async readFile() {
+        throw new Error('should not read when aborted');
+      },
+      async writeFile() {
+        throw new Error('should not write when aborted');
+      },
+    };
+
+    const rewriteRes = await executeWorkspaceWikilinkRewrite({
+      provider,
+      workspaceId: 'ws:1',
+      workspaceEpoch: 1,
+      workspaceRootPath: '/ws',
+      oldPath: '/ws/a.md',
+      newPath: '/ws/b.md',
+      preMoveWorkspacePaths: ['/ws/a.md', '/ws/c.md'],
+      openTabs: [],
+      isStillValid: () => valid,
+    });
+    assert.equal(rewriteRes.aborted, true);
+
+    const undoRes = await undoWorkspaceWikilinkRewrite({
+      provider,
+      record: {
+        id: 'u1',
+        workspaceId: 'ws:1',
+        workspaceEpoch: 1,
+        entries: [{ path: '/ws/c.md', beforeContent: '[[a]]', afterContent: '[[b]]' }],
+        totalReplacements: 1,
+      },
+      isStillValid: () => valid,
+    });
+    assert.equal(undoRes.aborted, true);
+  });
+});
+
+describe('设置开关、跨标签页同步与无阻断 Toast 交互守卫', () => {
+  it('默认开启「重命名或移动时自动更新双链」并完整接入设置注册表与重置映射', () => {
+    assert.equal(DEFAULT_EDITOR_PREFS.workspace.autoUpdateWikilinks, true);
+    assert.equal(SETTING_ENTRY_DOMAIN_MAP['item:auto-update-wikilinks'], 'workspace');
+    assert.ok(
+      CARD_PREF_MAPPING['card:core-workspace'].some(
+        (ref) => ref.group === 'workspace' && ref.key === 'autoUpdateWikilinks'
+      )
+    );
+
+    const prefs = createDefaultEditorPrefs();
+    let toggledTo: boolean | null = null;
+    const items = buildWorkspaceItems({
+      workspace: prefs.workspace,
+      darkMode: true,
+      uiSpring: { type: 'spring', stiffness: 400, damping: 30 },
+      updatePref: (group, key, value) => {
+        if (group === 'workspace' && key === 'autoUpdateWikilinks') {
+          toggledTo =
+            typeof value === 'function'
+              ? (value as (prev: boolean) => boolean)(prefs.workspace.autoUpdateWikilinks)
+              : Boolean(value);
+        }
+      },
+      autoPairDrawerOpen: false,
+      setAutoPairDrawerOpen: () => {},
+      expSentenceFocus: false,
+      sentenceFocusGranularity: 'sentence',
+    });
+
+    const autoUpdateItem = items.find((it) => it.id === 'item:auto-update-wikilinks');
+    assert.ok(autoUpdateItem, '设置中心应注册 item:auto-update-wikilinks');
+    assert.equal(autoUpdateItem.label, '重命名或移动时自动更新双链');
+    assert.equal(autoUpdateItem.checked, true);
+    autoUpdateItem.onToggle();
+    assert.equal(toggledTo, false);
+  });
+
+  it('prefsStorageSync 支持 teriri_auto_update_wikilinks 的跨标签页解析与默认回退', () => {
+    let latestValue = true;
+    const noop = () => {};
+    const setters = new Proxy(
+      {
+        setAutoUpdateWikilinks: (v: boolean | ((prev: boolean) => boolean)) => {
+          latestValue = typeof v === 'function' ? v(latestValue) : v;
+        },
+      },
+      {
+        get(target, prop) {
+          if (prop in target) {
+            return target[prop as keyof typeof target];
+          }
+          return noop;
+        },
+      }
+    ) as unknown as Parameters<typeof buildManagedPrefSyncHandlers>[0];
+
+    const handlers = buildManagedPrefSyncHandlers(setters);
+    const cache = new Map<string, string>();
+    assert.ok(handlers.teriri_auto_update_wikilinks);
+    assert.equal(handlers.teriri_auto_update_wikilinks.apply('false', cache), 'false');
+    assert.equal(latestValue, false);
+    assert.equal(handlers.teriri_auto_update_wikilinks.apply(null, cache), 'true');
+    assert.equal(latestValue, true);
+  });
+
+  it('文件树操作开关关闭时跳过双链重写，且全程无阻断确认弹窗并保留底部轻提示撤销按钮', () => {
+    const fileTreeSrc = readSrc('src/hooks/useFileTreeOperations.ts');
+    assert.match(fileTreeSrc, /if \(!autoUpdateWikilinks \|\| preMoveWorkspacePaths\.length === 0\)/);
+    assert.match(fileTreeSrc, /label:\s*'撤销'/);
+    assert.doesNotMatch(fileTreeSrc, /\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/);
+
+    const toastSrc = readSrc('src/components/OutlineAndStatusBar.tsx');
+    assert.match(toastSrc, /data-testid="floating-toast-action"/);
+    assert.match(toastSrc, /toastAction\.label/);
+  });
+});

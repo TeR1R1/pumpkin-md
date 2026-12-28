@@ -1106,9 +1106,10 @@ export function useAppSlices(domains: AppDomainBundle) {
   const toastSlice = useMemo(
     () => ({
       toastMessage: editorState.toastMessage,
+      toastAction: editorState.toastAction,
       uiSpring: editorState.uiSpring,
     }),
-    [editorState.toastMessage, editorState.uiSpring]
+    [editorState.toastMessage, editorState.toastAction, editorState.uiSpring]
   );
 
   // 9. DocumentLoadingOverlay slice

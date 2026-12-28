@@ -109,6 +109,7 @@ export interface ManagedPrefSetters {
   setDailyNoteFolder: React.Dispatch<React.SetStateAction<string>>;
   setDailyNoteDateFormat: React.Dispatch<React.SetStateAction<string>>;
   setDailyNoteUseTemplate: React.Dispatch<React.SetStateAction<boolean>>;
+  setAutoUpdateWikilinks: React.Dispatch<React.SetStateAction<boolean>>;
   setLiveMarkdown: React.Dispatch<React.SetStateAction<boolean>>;
   setReadableMdMode: React.Dispatch<React.SetStateAction<boolean>>;
   setExplorerPinned: React.Dispatch<React.SetStateAction<boolean>>;
@@ -290,6 +291,7 @@ export function buildManagedPrefSyncHandlers(
       },
     },
     teriri_daily_note_use_template: makeBoolHandler(setters.setDailyNoteUseTemplate, true),
+    teriri_auto_update_wikilinks: makeBoolHandler(setters.setAutoUpdateWikilinks, true),
     teriri_live_md: makeBoolHandler(setters.setLiveMarkdown, true),
     teriri_readable_md: makeBoolHandler(setters.setReadableMdMode, false),
     teriri_explorer_pinned: makeBoolHandler(setters.setExplorerPinned, false),

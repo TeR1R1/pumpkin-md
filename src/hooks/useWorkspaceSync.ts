@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { FileNode, OpenFileTab } from '../types/editor';
+import { FileNode, OpenFileTab, type ShowToastOptions } from '../types/editor';
 import {
   DEFAULT_CLEAN_CACHE_MAX_LENGTH,
   listCachedDocsAsync,
@@ -73,6 +73,7 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     setActiveTabPath,
     setSaveState,
     setToastMessage,
+    setToastAction,
     settingsMaximized,
     setSettingsMaximized,
     setControlCenterOpen,
@@ -168,16 +169,24 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     };
   }, []);
 
-  const showToast = useCallback((msg: string) => {
+  const showToast = useCallback((msg: string, options?: ShowToastOptions) => {
     setToastMessage(msg);
+    setToastAction(options?.action ?? null);
     if (toastTimerRef.current !== null) {
       window.clearTimeout(toastTimerRef.current);
     }
+    const durationMs =
+      typeof options?.durationMs === 'number' && options.durationMs > 0
+        ? options.durationMs
+        : options?.action
+        ? 6500
+        : 2400;
     toastTimerRef.current = window.setTimeout(() => {
       toastTimerRef.current = null;
       setToastMessage(null);
-    }, 2400);
-  }, [setToastMessage]);
+      setToastAction(null);
+    }, durationMs);
+  }, [setToastMessage, setToastAction]);
 
   const showThrottledErrorToast = useCallback(
     (throttleKey: string, msg: string, cooldownMs = 6000) => {
@@ -1270,6 +1279,7 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     removeRecentWorkspace,
     exportWorkspaceZip,
     subscribeDocCorpusUpdates,
+    emitDocCorpusUpdate,
   };
 }
 

@@ -29,6 +29,7 @@ import {
   SemanticPalette,
   OpenFileTab,
   PageTransitionVariants,
+  ShowToastOptions,
 } from '../../types/editor';
 import type { CloudSyncController } from '../../hooks/useCloudSync';
 import type { SoundscapeMix } from '../../utils/experimentalPrefsHelpers';
@@ -129,6 +130,7 @@ export interface WorkspacePrefs {
   dailyNoteFolder: string;
   dailyNoteDateFormat: string;
   dailyNoteUseTemplate: boolean;
+  autoUpdateWikilinks: boolean;
 }
 
 export interface ExperimentalPrefs {
@@ -191,7 +193,7 @@ export interface SettingsSharedProps {
   pinnedQuickSettingIds: string[];
   setPinnedQuickSettingIds: React.Dispatch<React.SetStateAction<string[]>>;
   togglePinQuickSetting: (settingId: string) => void;
-  showToast: (msg: string) => void;
+  showToast: (msg: string, options?: ShowToastOptions) => void;
   pageTransitionVariants?: PageTransitionVariants;
   uiPopoverTransition: Transition;
   uiSpring: Transition;

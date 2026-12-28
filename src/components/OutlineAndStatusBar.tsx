@@ -1454,7 +1454,7 @@ export const FloatingToast = React.memo(function FloatingToast({
 }: {
   slice: ToastSlice;
 }) {
-  const { toastMessage, uiSpring } = slice;
+  const { toastMessage, toastAction, uiSpring } = slice;
   const { reducedMotion } = useMotionConfig();
   const popoverAvoidance = useStatusBarPopoverState();
   const toastRef = React.useRef<HTMLDivElement | null>(null);
@@ -1486,7 +1486,7 @@ export const FloatingToast = React.memo(function FloatingToast({
     if (measured > 0 && measured !== toastHeight) {
       setToastHeight(measured);
     }
-  }, [toastMessage, toastHeight]);
+  }, [toastMessage, toastAction, toastHeight]);
 
   const avoidanceShiftPx = computeToastAvoidanceShiftPx({
     open: popoverAvoidance.open,
@@ -1519,7 +1519,7 @@ export const FloatingToast = React.memo(function FloatingToast({
           transition={reducedMotion ? INSTANT_TRANSITION : uiSpring}
           data-testid="floating-toast"
           data-toast-avoidance-offset={String(avoidanceShiftPx)}
-          className={`print-hide fixed bottom-12 right-6 ${Z_CLASS.toast} px-3.5 py-2 ${FLOATING_RADIUS_CLASSES.pill} text-xs font-medium flex items-center gap-2 ${SURFACE_VAR_CLASSES.pill} !text-[var(--accent-primary)]`}
+          className={`print-hide fixed bottom-12 right-6 max-w-[min(92vw,680px)] ${Z_CLASS.toast} px-3.5 py-2 ${FLOATING_RADIUS_CLASSES.pill} text-xs font-medium flex items-center gap-2 ${SURFACE_VAR_CLASSES.pill} !text-[var(--accent-primary)]`}
         >
           <SmoothSwap swapKey={isBusyToast ? 'busy' : 'done'} className="inline-flex items-center shrink-0">
             {isBusyToast ? (
@@ -1530,7 +1530,7 @@ export const FloatingToast = React.memo(function FloatingToast({
           </SmoothSwap>
           <SmoothResizeContainer
             axis="width"
-            className="inline-flex items-center"
+            className="inline-flex items-center min-w-0"
             contentClassName="inline-flex items-center whitespace-nowrap"
           >
             <SmoothSwap
@@ -1543,6 +1543,18 @@ export const FloatingToast = React.memo(function FloatingToast({
               {toastMessage}
             </SmoothSwap>
           </SmoothResizeContainer>
+          {toastAction && (
+            <button
+              type="button"
+              data-testid="floating-toast-action"
+              onClick={() => {
+                void toastAction.onClick();
+              }}
+              className="ml-0.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] hover:bg-[var(--accent-primary)] hover:text-[var(--accent-on-primary)] transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+            >
+              {toastAction.label}
+            </button>
+          )}
         </motion.div>
       )}
     </AnimatePresence>

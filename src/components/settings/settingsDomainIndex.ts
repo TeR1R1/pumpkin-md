@@ -63,6 +63,7 @@ export const SETTING_ENTRY_DOMAIN_MAP: Readonly<Record<string, SettingsDomainId>
   'item:tab-size': 'workspace',
   'item:auto-pair': 'workspace',
   'item:daily-note': 'workspace',
+  'item:auto-update-wikilinks': 'workspace',
   'item:key-sound': 'workspace',
   'item:topbar-cloud-sync': 'workspace',
   'item:topbar-split-toggle': 'workspace',
