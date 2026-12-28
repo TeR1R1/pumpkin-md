@@ -818,3 +818,44 @@ test('平滑展开胶囊原语 SmoothExpandablePill、退场值保留 useRetaine
     '顶栏全局重置按钮根节点不应依赖 gap-1.5 控制尾部徽章间距'
   );
 });
+
+test('全仓补全浮层弹簧定位、共享 layoutId 高亮滑块与 7 处浮层 reducedMotion 统一门控', () => {
+  // 1. SlashCommandMenu 与 WikilinkSuggestMenu：弹簧定位 + 独立命名空间 layoutId + reducedMotion 门控
+  const slashSrc = readSource('src/components/SlashAndLineHelperPopovers.tsx');
+  assert.match(slashSrc, /useMotionConfig\(\)/);
+  assert.match(slashSrc, /layoutId="slashCommandActiveRow"/);
+  assert.match(slashSrc, /layoutId="wikilinkSuggestActiveRow"/);
+  assert.match(slashSrc, /data-slash-active-pill="static"/);
+  assert.match(slashSrc, /data-wikilink-active-pill="static"/);
+  assert.match(slashSrc, /left:\s*0,\s*top:\s*0,/);
+  assert.doesNotMatch(slashSrc, /left:\s*`\$\{slashMenuState\.x\}px`/);
+  assert.doesNotMatch(slashSrc, /left:\s*`\$\{wikilinkMenuState\.x\}px`/);
+
+  // 2. TagAggregationPopover：独立 layoutId 标签胶囊 + 顶部标题计数 SmoothSwap + reducedMotion 门控
+  const tagSrc = readSource('src/components/TagAggregationPopover.tsx');
+  assert.match(tagSrc, /useMotionConfig\(\)/);
+  assert.match(tagSrc, /layoutId="tagAggregationActivePill"/);
+  assert.match(tagSrc, /data-tag-pill="static"/);
+  assert.match(tagSrc, /<SmoothSwap[\s\S]*?swapKey=\{`\$\{activeTag\}-\$\{activeGroup\?\.count \?\? 0\}`\}/);
+  assert.match(tagSrc, /initial=\{reducedMotion \? \{ opacity: 0 \} : \{ opacity: 0, y: 10, scale: 0\.96 \}\}/);
+
+  // 3. ShortcutsModal、RichMediaBlocks、CloudSyncConflictModal、WorkspaceSwitcher、ExplorerContextMenu 均按 reducedMotion 消除位移缩放
+  const shortcutsSrc = readSource('src/components/ShortcutsModal.tsx');
+  assert.match(shortcutsSrc, /const \{ uiScrimTransition, reducedMotion \} = useMotionConfig\(\);/);
+  assert.match(shortcutsSrc, /initial=\{reducedMotion \? \{ opacity: 0 \} : \{ opacity: 0, scale: 0\.94, y: 8 \}\}/);
+
+  const richMediaSrc = readSource('src/components/RichMediaBlocks.tsx');
+  assert.match(richMediaSrc, /const \{ uiScrimTransition, reducedMotion \} = useMotionConfig\(\);/);
+  assert.match(richMediaSrc, /initial=\{reducedMotion \? \{ opacity: 0 \} : \{ opacity: 0, y: 10, scale: 0\.96 \}\}/);
+
+  const explorerCtxSrc = readSource('src/components/explorer/ExplorerContextMenu.tsx');
+  assert.match(explorerCtxSrc, /const \{ reducedMotion \} = useMotionConfig\(\);/);
+  assert.match(explorerCtxSrc, /initial=\{reducedMotion \? \{ opacity: 0 \} : \{ opacity: 0, scale: 0\.95, y: -4 \}\}/);
+
+  const switcherSrc = readSource('src/components/WorkspaceSwitcher.tsx');
+  assert.match(switcherSrc, /initial=\{reducedMotion \? \{ opacity: 0 \} : \{ opacity: 0, scale: 0\.96, y: -4 \}\}/);
+
+  const conflictSrc = readSource('src/components/CloudSyncConflictModal.tsx');
+  assert.match(conflictSrc, /initial=\{reducedMotion \? \{ opacity: 0 \} : \{ opacity: 0, scale: 0\.96, y: 8 \}\}/);
+});
+

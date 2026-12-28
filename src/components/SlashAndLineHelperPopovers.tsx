@@ -5,6 +5,7 @@ import { ContextMenuState, OpenFileTab } from '../types/editor';
 import { shallowEqualProps } from '../utils/memoHelpers';
 import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
+import { useMotionConfig } from '../contexts/MotionConfigContext';
 import { SmoothResizeContainer } from './MotionPrimitives';
 import {
   SLASH_GROUP_LABELS,
@@ -60,6 +61,7 @@ export const SlashCommandMenu = React.memo(function SlashCommandMenu({
   uiPopoverTransition,
   executeSlashCommand,
 }: SlashCommandMenuProps) {
+  const { uiSpring, reducedMotion } = useMotionConfig();
   const groupedSections = React.useMemo(() => {
     const groups: Array<{
       group: SlashCommandGroup;
@@ -84,6 +86,23 @@ export const SlashCommandMenu = React.memo(function SlashCommandMenu({
     return groups;
   }, [filteredSlashItems]);
 
+  const targetX = slashMenuState ? Math.round(slashMenuState.x) : 0;
+  const targetY = slashMenuState
+    ? Math.round(
+        typeof window !== 'undefined'
+          ? Math.max(12, Math.min(slashMenuState.y, window.innerHeight - 348))
+          : slashMenuState.y
+      )
+    : 0;
+  const menuTransition = reducedMotion
+    ? uiPopoverTransition
+    : {
+        opacity: uiPopoverTransition,
+        scale: uiPopoverTransition,
+        x: uiSpring,
+        y: uiSpring,
+      };
+
   return (
     <AnimatePresence>
       {expSlashCommand &&
@@ -92,17 +111,25 @@ export const SlashCommandMenu = React.memo(function SlashCommandMenu({
         currentDoc && (
           <motion.div
             data-testid="slash-command-menu"
-            initial={{ opacity: 0, y: -4, scale: 0.95 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -4, scale: 0.95 }}
-            transition={uiPopoverTransition}
+            initial={
+              reducedMotion
+                ? { opacity: 0, x: targetX, y: targetY }
+                : { opacity: 0, x: targetX, y: targetY - 4, scale: 0.95 }
+            }
+            animate={
+              reducedMotion
+                ? { opacity: 1, x: targetX, y: targetY }
+                : { opacity: 1, x: targetX, y: targetY, scale: 1 }
+            }
+            exit={
+              reducedMotion
+                ? { opacity: 0, x: targetX, y: targetY }
+                : { opacity: 0, x: targetX, y: targetY - 4, scale: 0.95 }
+            }
+            transition={menuTransition}
             style={{
-              left: `${slashMenuState.x}px`,
-              top: `${
-                typeof window !== 'undefined'
-                  ? Math.max(12, Math.min(slashMenuState.y, window.innerHeight - 348))
-                  : slashMenuState.y
-              }px`,
+              left: 0,
+              top: 0,
               contain: 'layout paint',
             }}
             className={`fixed ${Z_CLASS.contextMenu} w-64 ${FLOATING_RADIUS_CLASSES.popover} p-1.5 select-none ${getSurfaceClass('popover', darkMode)}`}
@@ -132,16 +159,34 @@ export const SlashCommandMenu = React.memo(function SlashCommandMenu({
                         data-slash-item={item.id}
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={() => executeSlashCommand(item)}
-                        className={`w-full px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                        className={`relative w-full px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
                           isSelected
                             ? darkMode
-                              ? 'bg-[#A8C7FA]/20 text-[#A8C7FA]'
-                              : 'bg-[#D3E3FD] text-[#0B57D0]'
+                              ? 'text-[#A8C7FA]'
+                              : 'text-[#0B57D0]'
                             : 'hover:bg-[var(--surface-hover)]'
                         }`}
                       >
-                        <span className="font-medium truncate">{item.label}</span>
-                        <code className="text-[11px] font-editorial-mono tabular-nums text-[var(--text-muted)] shrink-0">
+                        {isSelected &&
+                          (reducedMotion ? (
+                            <span
+                              data-slash-active-pill="static"
+                              className={`absolute inset-0 rounded-lg pointer-events-none ${
+                                darkMode ? 'bg-[#A8C7FA]/20' : 'bg-[#D3E3FD]'
+                              }`}
+                            />
+                          ) : (
+                            <motion.span
+                              data-slash-active-pill="animated"
+                              layoutId="slashCommandActiveRow"
+                              transition={uiSpring}
+                              className={`absolute inset-0 rounded-lg pointer-events-none ${
+                                darkMode ? 'bg-[#A8C7FA]/20' : 'bg-[#D3E3FD]'
+                              }`}
+                            />
+                          ))}
+                        <span className="relative z-10 font-medium truncate">{item.label}</span>
+                        <code className="relative z-10 text-[11px] font-editorial-mono tabular-nums text-[var(--text-muted)] shrink-0">
                           {hintText}
                         </code>
                       </button>
@@ -188,12 +233,23 @@ export const WikilinkSuggestMenu = React.memo(function WikilinkSuggestMenu({
   uiPopoverTransition,
   executeWikilinkCandidate,
 }: WikilinkSuggestMenuProps) {
+  const { uiSpring, reducedMotion } = useMotionConfig();
   const isEmbedMode = Boolean(wikilinkMenuState?.isEmbed);
   const isHeadingMode = Boolean(
     wikilinkMenuState?.query.includes('#') ||
       filteredWikilinkItems.some((item) => item.kind === 'heading')
   );
   const queryPrefix = isEmbedMode ? '![[' : '[[';
+  const targetX = wikilinkMenuState ? Math.round(wikilinkMenuState.x) : 0;
+  const targetY = wikilinkMenuState ? Math.round(wikilinkMenuState.y) : 0;
+  const menuTransition = reducedMotion
+    ? uiPopoverTransition
+    : {
+        opacity: uiPopoverTransition,
+        scale: uiPopoverTransition,
+        x: uiSpring,
+        y: uiSpring,
+      };
 
   return (
     <AnimatePresence>
@@ -203,13 +259,25 @@ export const WikilinkSuggestMenu = React.memo(function WikilinkSuggestMenu({
           <motion.div
             data-testid="wikilink-suggest-menu"
             data-wikilink-mode={isHeadingMode ? 'heading' : isEmbedMode ? 'embed' : 'doc'}
-            initial={{ opacity: 0, y: -4, scale: 0.95 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -4, scale: 0.95 }}
-            transition={uiPopoverTransition}
+            initial={
+              reducedMotion
+                ? { opacity: 0, x: targetX, y: targetY }
+                : { opacity: 0, x: targetX, y: targetY - 4, scale: 0.95 }
+            }
+            animate={
+              reducedMotion
+                ? { opacity: 1, x: targetX, y: targetY }
+                : { opacity: 1, x: targetX, y: targetY, scale: 1 }
+            }
+            exit={
+              reducedMotion
+                ? { opacity: 0, x: targetX, y: targetY }
+                : { opacity: 0, x: targetX, y: targetY - 4, scale: 0.95 }
+            }
+            transition={menuTransition}
             style={{
-              left: `${wikilinkMenuState.x}px`,
-              top: `${wikilinkMenuState.y}px`,
+              left: 0,
+              top: 0,
               contain: 'layout paint',
             }}
             className={`fixed ${Z_CLASS.contextMenu} w-72 ${FLOATING_RADIUS_CLASSES.popover} p-1.5 select-none ${getSurfaceClass('popover', darkMode)}`}
@@ -257,15 +325,33 @@ export const WikilinkSuggestMenu = React.memo(function WikilinkSuggestMenu({
                     data-wikilink-candidate-kind={isHeading ? 'heading' : 'doc'}
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => executeWikilinkCandidate(candidate)}
-                    className={`w-full px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                    className={`relative w-full px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
                       isSelected
                         ? darkMode
-                          ? 'bg-[#A8C7FA]/20 text-[#A8C7FA]'
-                          : 'bg-[#D3E3FD] text-[#0B57D0]'
+                          ? 'text-[#A8C7FA]'
+                          : 'text-[#0B57D0]'
                         : 'hover:bg-[var(--surface-hover)]'
                     }`}
                   >
-                    <span className="flex items-center gap-1.5 min-w-0">
+                    {isSelected &&
+                      (reducedMotion ? (
+                        <span
+                          data-wikilink-active-pill="static"
+                          className={`absolute inset-0 rounded-lg pointer-events-none ${
+                            darkMode ? 'bg-[#A8C7FA]/20' : 'bg-[#D3E3FD]'
+                          }`}
+                        />
+                      ) : (
+                        <motion.span
+                          data-wikilink-active-pill="animated"
+                          layoutId="wikilinkSuggestActiveRow"
+                          transition={uiSpring}
+                          className={`absolute inset-0 rounded-lg pointer-events-none ${
+                            darkMode ? 'bg-[#A8C7FA]/20' : 'bg-[#D3E3FD]'
+                          }`}
+                        />
+                      ))}
+                    <span className="relative z-10 flex items-center gap-1.5 min-w-0">
                       {isHeading ? (
                         <span
                           className={`inline-flex items-center justify-center px-1.5 py-0.5 rounded-full text-[11px] leading-none font-editorial-mono font-medium shrink-0 ${
@@ -290,7 +376,7 @@ export const WikilinkSuggestMenu = React.memo(function WikilinkSuggestMenu({
                       </span>
                     </span>
                     {candidate.folderHint && (
-                      <span className="text-[11px] font-editorial-mono tabular-nums text-[var(--text-muted)] truncate max-w-24 shrink-0">
+                      <span className="relative z-10 text-[11px] font-editorial-mono tabular-nums text-[var(--text-muted)] truncate max-w-24 shrink-0">
                         {candidate.folderHint}
                       </span>
                     )}
@@ -332,14 +418,16 @@ export const MissingWikilinkPromptPill = React.memo(function MissingWikilinkProm
   onCreateAndOpen,
   onDismiss,
 }: MissingWikilinkPromptPillProps) {
+  const { reducedMotion } = useMotionConfig();
+
   return (
     <AnimatePresence>
       {prompt && (
         <motion.div
           data-testid="missing-wikilink-prompt"
-          initial={{ opacity: 0, y: 10, scale: 0.95 }}
+          initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 10, scale: 0.95 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: 6, scale: 0.95 }}
+          exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.95 }}
           transition={uiPopoverTransition}
           className={`fixed bottom-12 left-1/2 -translate-x-1/2 ${Z_CLASS.toast} pl-3.5 pr-2 py-1.5 ${FLOATING_RADIUS_CLASSES.pill} text-xs flex items-center gap-2.5 select-none ${getSurfaceClass('pill', darkMode)}`}
         >
@@ -399,6 +487,8 @@ export const LineHelperChip = React.memo(function LineHelperChip({
   applyEditorEdit,
   copyToClipboard,
 }: LineHelperChipProps) {
+  const { reducedMotion } = useMotionConfig();
+
   return (
     <AnimatePresence>
       {editorFocused &&
@@ -407,9 +497,9 @@ export const LineHelperChip = React.memo(function LineHelperChip({
         !contextMenu &&
         currentDoc && (
           <motion.div
-            initial={{ opacity: 0, y: 6, scale: 0.95 }}
+            initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 6, scale: 0.95 }}
+            exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.95 }}
             transition={uiPopoverTransition}
             className={`fixed bottom-12 left-6 ${Z_CLASS.editorToolbar} px-3 py-1.5 ${FLOATING_RADIUS_CLASSES.pill} text-xs select-none ${getSurfaceClass('pill', darkMode)}`}
           >

@@ -454,7 +454,7 @@ export const ImageLightboxModal = React.memo(function ImageLightboxModal({
   darkMode: boolean;
   uiPopoverTransition: Transition;
 }) {
-  const { uiScrimTransition } = useMotionConfig();
+  const { uiScrimTransition, reducedMotion } = useMotionConfig();
 
   return (
     <AnimatePresence>
@@ -469,9 +469,9 @@ export const ImageLightboxModal = React.memo(function ImageLightboxModal({
           className={`fixed inset-0 ${Z_CLASS.modal} flex items-center justify-center p-6 ${getSurfaceClass('scrim', darkMode)}`}
         >
           <motion.div
-            initial={{ opacity: 0, scale: 0.94, y: 8 }}
+            initial={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.94, y: 8 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: 6 }}
+            exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: 6 }}
             transition={uiPopoverTransition}
             onClick={(e) => e.stopPropagation()}
             className={`relative max-w-[90vw] max-h-[88vh] flex flex-col ${FLOATING_RADIUS_CLASSES.panel} p-4 ${getSurfaceClass('panel', darkMode)}`}
@@ -559,15 +559,17 @@ export const EditorRichPreviewDock = React.memo(function EditorRichPreviewDock({
   palette?: SemanticPalette;
   onWikilinkClick?: (target: string) => void;
 }) {
+  const { reducedMotion } = useMotionConfig();
+
   return (
     <AnimatePresence>
       {items.length > 0 && (
         <motion.div
           key="editor-rich-preview-dock"
           data-testid="editor-rich-preview-dock"
-          initial={{ opacity: 0, y: 10, scale: 0.96 }}
+          initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 10, scale: 0.96 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: 8, scale: 0.96 }}
+          exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.96 }}
           transition={uiPopoverTransition}
           className={`fixed bottom-12 left-6 ${Z_CLASS.editorToolbar} max-w-md max-h-[42vh] overflow-auto ${FLOATING_RADIUS_CLASSES.popover} p-3.5 ${getSurfaceClass('popover', darkMode)}`}
         >

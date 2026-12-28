@@ -19,6 +19,7 @@ import {
 import { FileNode } from '../../types/editor';
 import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../../theme';
 import { Z_CLASS } from '../../constants/zIndex';
+import { useMotionConfig } from '../../contexts/MotionConfigContext';
 import type { ExplorerSlice } from '../../hooks/useAppSlices';
 
 export interface ExplorerContextMenuState {
@@ -64,6 +65,7 @@ export const ExplorerContextMenu = React.memo(function ExplorerContextMenu({
     printDocument,
     openVersionHistory,
   } = slice;
+  const { reducedMotion } = useMotionConfig();
 
   useEffect(() => {
     if (!ctxMenu) return;
@@ -114,9 +116,9 @@ export const ExplorerContextMenu = React.memo(function ExplorerContextMenu({
       {ctxMenu && (
         <motion.div
           key="explorer-ctx-menu"
-          initial={{ opacity: 0, scale: 0.95, y: -4 }}
+          initial={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: -4 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.95, y: -4 }}
+          exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: -4 }}
           transition={uiPopoverTransition}
           onMouseDown={(e) => e.stopPropagation()}
           onContextMenu={(e) => e.preventDefault()}

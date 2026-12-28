@@ -146,7 +146,7 @@
 }
 
 .prism-incident-ray {
-  animation: prismIncidentRay 2.2s ease-in-out infinite;
+  animation: prismIncidentRay calc(2.2s * var(--md-anim-scale, 1)) ease-in-out infinite;
 }
 
 /* 光学双链星盘仪：焦点中心柔光呼吸 */
@@ -160,7 +160,7 @@
 }
 
 .astrolabe-center-breathe {
-  animation: astrolabeCenterBreathe 3.8s ease-in-out infinite;
+  animation: astrolabeCenterBreathe calc(3.8s * var(--md-anim-scale, 1)) ease-in-out infinite;
 }
 
 /* 极简预设与减弱动效下同步降级光学仪器持续动画 */

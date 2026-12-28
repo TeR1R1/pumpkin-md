@@ -41,7 +41,6 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
     isWorkspaceSwitching,
     darkMode,
     uiPopoverTransition,
-    uiSpring,
     switchToServerWorkspace,
     openLocalDirectoryPicker,
     switchToRecentWorkspace,
@@ -57,7 +56,7 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
   if (pendingPermissionWorkspace) {
     lastPendingWorkspaceNameRef.current = pendingPermissionWorkspace.descriptor.name;
   }
-  const { reducedMotion } = useMotionConfig();
+  const { reducedMotion, pressDetent } = useMotionConfig();
   const fsaSupported = isFileSystemAccessSupported();
 
   const toggleMenu = (e: React.MouseEvent) => {
@@ -101,8 +100,8 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
       <motion.button
         ref={triggerRef}
         type="button"
-        whileTap={{ scale: 0.97 }}
-        transition={uiSpring}
+        whileTap={reducedMotion ? undefined : { scale: pressDetent.scale }}
+        transition={pressDetent.transition}
         disabled={isWorkspaceSwitching}
         onClick={toggleMenu}
         title={`当前工作区：${activeWorkspace.name}（点击切换工作区）`}

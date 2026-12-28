@@ -50,7 +50,6 @@ export const WikilinkAstrolabeDialog = React.memo(function WikilinkAstrolabeDial
 }: WikilinkAstrolabeProps) {
   const {
     animDurationScale,
-    uiSpring,
     instrumentSpring,
     pressDetent,
     uiPopoverTransition,
@@ -363,8 +362,8 @@ export const WikilinkAstrolabeDialog = React.memo(function WikilinkAstrolabeDial
                     type="button"
                     data-testid="astrolabe-reset-center"
                     onClick={handleResetToCurrentDoc}
-                    whileTap={reducedMotion ? undefined : { scale: 0.94 }}
-                    transition={uiSpring}
+                    whileTap={reducedMotion ? undefined : { scale: pressDetent.scale }}
+                    transition={pressDetent.transition}
                     className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium cursor-pointer transition-colors ${UI_TOKEN_CLASSES.controlButton}`}
                   >
                     <RotateCcw className="w-3 h-3" />
@@ -376,8 +375,8 @@ export const WikilinkAstrolabeDialog = React.memo(function WikilinkAstrolabeDial
                   type="button"
                   data-testid="wikilink-astrolabe-close"
                   onClick={onClose}
-                  whileTap={reducedMotion ? undefined : { scale: 0.92 }}
-                  transition={uiSpring}
+                  whileTap={reducedMotion ? undefined : { scale: pressDetent.scale }}
+                  transition={pressDetent.transition}
                   title="收起星盘仪 (Esc)"
                   aria-label="收起光学双链星盘仪"
                   className="p-1.5 rounded-full text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
@@ -594,8 +593,8 @@ export const WikilinkAstrolabeDialog = React.memo(function WikilinkAstrolabeDial
                         type="button"
                         data-testid="astrolabe-action-recenter"
                         onClick={() => handleRecenterOnNode(inspectedNode)}
-                        whileTap={reducedMotion ? undefined : { scale: 0.94 }}
-                        transition={uiSpring}
+                        whileTap={reducedMotion ? undefined : { scale: pressDetent.scale }}
+                        transition={pressDetent.transition}
                         className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-medium cursor-pointer transition-colors ${UI_TOKEN_CLASSES.controlButton}`}
                       >
                         <LocateFixed className="w-3.5 h-3.5" />
@@ -609,8 +608,8 @@ export const WikilinkAstrolabeDialog = React.memo(function WikilinkAstrolabeDial
                           type="button"
                           data-testid="astrolabe-action-split"
                           onClick={() => handleOpenInSplit(inspectedNode)}
-                          whileTap={reducedMotion ? undefined : { scale: 0.94 }}
-                          transition={uiSpring}
+                          whileTap={reducedMotion ? undefined : { scale: pressDetent.scale }}
+                          transition={pressDetent.transition}
                           className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-medium cursor-pointer transition-colors ${UI_TOKEN_CLASSES.controlButton}`}
                         >
                           <Columns2 className="w-3.5 h-3.5" />
@@ -620,8 +619,8 @@ export const WikilinkAstrolabeDialog = React.memo(function WikilinkAstrolabeDial
                           type="button"
                           data-testid="astrolabe-action-open"
                           onClick={() => handleActivateNode(inspectedNode)}
-                          whileTap={reducedMotion ? undefined : { scale: 0.94 }}
-                          transition={uiSpring}
+                          whileTap={reducedMotion ? undefined : { scale: pressDetent.scale }}
+                          transition={pressDetent.transition}
                           className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[11px] font-medium cursor-pointer transition-colors ${UI_TOKEN_CLASSES.primaryButton}`}
                         >
                           <CornerDownLeft className="w-3.5 h-3.5" />
@@ -635,8 +634,8 @@ export const WikilinkAstrolabeDialog = React.memo(function WikilinkAstrolabeDial
                         type="button"
                         data-testid="astrolabe-action-create"
                         onClick={() => handleActivateNode(inspectedNode)}
-                        whileTap={reducedMotion ? undefined : { scale: 0.94 }}
-                        transition={uiSpring}
+                        whileTap={reducedMotion ? undefined : { scale: pressDetent.scale }}
+                        transition={pressDetent.transition}
                         className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[11px] font-medium cursor-pointer transition-colors ${UI_TOKEN_CLASSES.primaryButton}`}
                       >
                         <FilePlus2 className="w-3.5 h-3.5" />

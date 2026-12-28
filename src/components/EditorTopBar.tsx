@@ -28,6 +28,7 @@ import {
 } from './MotionPrimitives';
 import { Z_CLASS, Z_INDEX } from '../constants/zIndex';
 import { SURFACE_SHADOW_VARS } from '../theme';
+import { useMotionConfig } from '../contexts/MotionConfigContext';
 export const EditorTopBar = React.memo(function EditorTopBar({
   slice,
 }: {
@@ -74,6 +75,9 @@ export const EditorTopBar = React.memo(function EditorTopBar({
     activeWorkspace,
     pendingPermissionWorkspace,
   } = slice;
+
+  const { pressDetent, reducedMotion } = useMotionConfig();
+  const tapDetent = reducedMotion ? undefined : { scale: pressDetent.scale };
 
   const tabPaths = React.useMemo(() => tabs.map((t) => t.path), [tabs]);
 
@@ -125,8 +129,8 @@ export const EditorTopBar = React.memo(function EditorTopBar({
         {/* Zone 1: File Switcher & Seamless Sliding Tabs */}
         <div className="flex items-center gap-2 min-w-0">
           <motion.button
-            whileHover={{ scale: 1.02 }}
-            whileTap={{ scale: 0.96 }}
+            whileHover={reducedMotion ? undefined : { scale: 1.02 }}
+            whileTap={tapDetent}
             transition={uiSpring}
             onClick={() => setExplorerPopoverOpen((v) => !v)}
             onMouseEnter={() => {
@@ -257,8 +261,8 @@ export const EditorTopBar = React.memo(function EditorTopBar({
           {/* Minimalist Borderless Search / Command Palette Trigger (Ctrl+K) */}
           <motion.button
             layout="position"
-            whileHover={{ scale: 1.06 }}
-            whileTap={{ scale: 0.94 }}
+            whileHover={reducedMotion ? undefined : { scale: 1.06 }}
+            whileTap={tapDetent}
             transition={uiSpring}
             onClick={() => {
               setControlCenterOpen(false);
@@ -288,8 +292,8 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                 initial={{ opacity: 0, scale: 0.9, x: 6 }}
                 animate={{ opacity: 1, scale: 1, x: 0 }}
                 exit={{ opacity: 0, scale: 0.9, x: 6 }}
-                whileHover={{ scale: 1.03 }}
-                whileTap={{ scale: 0.95 }}
+                whileHover={reducedMotion ? undefined : { scale: 1.03 }}
+                whileTap={tapDetent}
                 transition={uiSpring}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => saveCurrentDocNow()}
@@ -314,8 +318,8 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                 initial={{ opacity: 0, scale: 0.9, x: 10 }}
                 animate={{ opacity: 1, scale: 1, x: 0 }}
                 exit={{ opacity: 0, scale: 0.9, x: 10 }}
-                whileHover={{ scale: 1.02 }}
-                whileTap={{ scale: 0.96 }}
+                whileHover={reducedMotion ? undefined : { scale: 1.02 }}
+                whileTap={tapDetent}
                 transition={uiSpring}
                 onClick={() => {
                   const latestDoc = getCurrentDoc();
@@ -348,8 +352,8 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                 initial={{ opacity: 0, scale: 0.9, x: 6 }}
                 animate={{ opacity: 1, scale: 1, x: 0 }}
                 exit={{ opacity: 0, scale: 0.9, x: 6 }}
-                whileHover={{ scale: isCloudSyncActionable ? 1.02 : 1.08 }}
-                whileTap={{ scale: isCloudSyncActionable ? 0.96 : 0.92 }}
+                whileHover={reducedMotion ? undefined : { scale: isCloudSyncActionable ? 1.02 : 1.08 }}
+                whileTap={tapDetent}
                 transition={uiSpring}
                 onClick={() => {
                   if (!cloudSync.isConfigured) {
@@ -444,8 +448,8 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                 initial={{ opacity: 0, scale: 0.85 }}
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0, scale: 0.85 }}
-                whileHover={{ scale: 1.08 }}
-                whileTap={{ scale: 0.92 }}
+                whileHover={reducedMotion ? undefined : { scale: 1.08 }}
+                whileTap={tapDetent}
                 transition={uiSpring}
                 onClick={() => {
                   setExpSplitView((prev) => {
@@ -488,8 +492,8 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                 initial={{ opacity: 0, scale: 0.85 }}
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0, scale: 0.85 }}
-                whileHover={{ scale: 1.08 }}
-                whileTap={{ scale: 0.92 }}
+                whileHover={reducedMotion ? undefined : { scale: 1.08 }}
+                whileTap={tapDetent}
                 transition={uiSpring}
                 onClick={() => toggleFocusMode()}
                 data-testid="topbar-focus-toggle"
@@ -515,8 +519,8 @@ export const EditorTopBar = React.memo(function EditorTopBar({
           {/* Borderless Animated SVG "M" Button — Toggles Enhanced Readable Markdown Typography */}
           <motion.button
             layout="position"
-            whileHover={{ scale: 1.12, y: -0.5 }}
-            whileTap={{ scale: 0.9 }}
+            whileHover={reducedMotion ? undefined : { scale: 1.12, y: -0.5 }}
+            whileTap={tapDetent}
             transition={uiSpring}
             onClick={() => {
               setReadableMdMode((v) => {
@@ -615,8 +619,8 @@ export const EditorTopBar = React.memo(function EditorTopBar({
             expanded={isSettingsExpanded}
             layout="position"
             data-testid="topbar-settings-button"
-            whileHover={{ scale: isSettingsExpanded ? 1.02 : 1.08 }}
-            whileTap={{ scale: isSettingsExpanded ? 0.96 : 0.92 }}
+            whileHover={reducedMotion ? undefined : { scale: isSettingsExpanded ? 1.02 : 1.08 }}
+            whileTap={tapDetent}
             transition={uiSpring}
             onClick={() => {
               if (settingsMaximized) {

@@ -133,6 +133,7 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
   const {
     uiSpring: ctxUiSpring,
     uiPopoverTransition: ctxPopoverTransition,
+    uiScrimTransition,
     reducedMotion,
   } = useMotionConfig();
   const uiSpring = reducedMotion ? ctxUiSpring : uiSpringProp ?? ctxUiSpring;
@@ -989,7 +990,7 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: reducedMotion ? 0.01 : 0.14 }}
+            transition={uiScrimTransition}
             onClick={() => setResetAllModalOpen(false)}
             className={`fixed inset-0 ${Z_CLASS.modal} flex items-center justify-center p-4 ${getSurfaceClass('scrim', darkMode)}`}
           >
