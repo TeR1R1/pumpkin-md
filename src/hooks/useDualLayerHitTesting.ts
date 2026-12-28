@@ -3,8 +3,8 @@ import { useCallback } from 'react';
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
 
 /**
- * 双层编辑器只读命中测试子钩子的窄依赖接口，仅接收 9 个只读字段，
- * 不持有任何光标动效、状态变更或滚动副作用。
+ * 双层编辑器只读指针命中测试与字符偏移反算子钩子的最小只读依赖集合。
+ * 仅消费文档索引、布局高度缓存与行 DOM 查询能力，不持有任何光标动效或滚动副作用。
  */
 export type DualLayerHitTestingDeps = Pick<
   EditorStateAndPrefs,
@@ -20,8 +20,9 @@ export type DualLayerHitTestingDeps = Pick<
 >;
 
 /**
- * 双层编辑器纯只读指针命中测试与源码字符偏移反算子钩子。
- * 从 `useDualLayerMetrics` 抽离，与光标几何测量、动效及打字机视口协调彻底解耦。
+ * 双层编辑器只读指针命中测试子钩子：
+ * 负责基于 <pre> 渲染行执行 O(log N) 二分查找定位行号、统一检测任务复选框与代码块复制徽章悬停目标，
+ * 以及将屏幕视觉坐标反算为底层 <textarea> 的精确原始字符偏移。
  */
 export function useDualLayerHitTesting(deps: DualLayerHitTestingDeps) {
   const {
@@ -36,7 +37,7 @@ export function useDualLayerHitTesting(deps: DualLayerHitTestingDeps) {
     getLineDomElement,
   } = deps;
 
-  // 在 <pre> 已渲染行节点上执行 O(log N) 二分查找（兼容完整 DOM、虚拟滚动占位符与折叠标题）
+  // 对 <pre> 渲染行执行 O(log N) 二分查找（兼容完整 DOM、虚拟滚动占位符与折叠标题）
   const findLineIdxAtClientY = useCallback(
     (
       pre: HTMLPreElement,
@@ -204,8 +205,8 @@ export function useDualLayerHitTesting(deps: DualLayerHitTestingDeps) {
     []
   );
 
-  // 统一的单次二分查找悬停/点击命中检测（任务复选框与代码块复制徽章），
-  // 每帧至多执行一次 findLineIdxAtClientY 二分查找与一次 getLineDomElement 查询。
+  // 统一单次二分查找的任务复选框与代码块复制徽章悬停/点击命中测试：
+  // 每帧最多执行一次 findLineIdxAtClientY 二分查找与一次 getLineDomElement 查询。
   const findHoverTargetsAtClientPoint = useCallback(
     (
       clientX: number,
@@ -285,8 +286,8 @@ export function useDualLayerHitTesting(deps: DualLayerHitTestingDeps) {
     [liveMarkdown, currentDoc, findLineIdxAtClientY, getLineDomElement]
   );
 
-  // 将任意视口坐标 (clientX, clientY) 映射回 <textarea> 中的精确原始字符偏移，
-  // 结合 <pre> 渲染行的 O(log N) 二分查找与 O(1) 预计算 lineStartOffsets。
+  // 将屏幕视觉坐标 (clientX, clientY) 直接反算为 <textarea> 中的精确原始字符索引，
+  // 结合对 <pre> 渲染行的 O(log N) 二分查找与 O(1) 预计算 lineStartOffsets。
   const getRawOffsetFromVisualPoint = useCallback(
     (
       clientX: number,
@@ -306,7 +307,7 @@ export function useDualLayerHitTesting(deps: DualLayerHitTestingDeps) {
         return { rawOffset: 0, lineIdx: 0 };
       }
 
-      // 1. 通过 O(log N) 二分查找定位包含 clientY 的目标行容器
+      // 1. 通过 O(log N) 二分查找定位包含 clientY 的行容器
       const lineHit = findLineIdxAtClientY(pre, clientY, lineCount);
       if (!lineHit) {
         return { rawOffset: 0, lineIdx: 0 };
@@ -341,7 +342,8 @@ export function useDualLayerHitTesting(deps: DualLayerHitTestingDeps) {
         (lineDiv.children[1] as HTMLElement | undefined) ||
         lineDiv;
 
-      // 拖拽选区或当前行无折叠语法时直接测量原始 strut，绕过进行中的 160ms CSS 展开过渡以保证 0.00px 选区精度
+      // 在拖拽选区或当前行已展开（无折叠语法）时直接使用原始 strut 节点，
+      // 绕过进行中的 160ms CSS 展开过渡以保证 0.00px 级选区精度。
       const hasCollapsedElements = Boolean(
         lineDiv.querySelector(
           '.md-syntax-hidden, .md-heading-hash-inactive, .md-table-cell-align'
@@ -350,7 +352,7 @@ export function useDualLayerHitTesting(deps: DualLayerHitTestingDeps) {
       const useStrut = Boolean(strutSpan && (preferRawStrut || !hasCollapsedElements));
       const measureRoot = useStrut && strutSpan ? strutSpan : visualSpan;
 
-      // 2. 长折行段落使用原始 strut 单文本节点时的 O(log M) 二分查找快速路径
+      // 2. 长折行段落的原始 strut 单文本节点 O(log M) 二分查找快速路径
       const range = document.createRange();
       const singleStrutTextNode =
         useStrut &&
@@ -398,7 +400,7 @@ export function useDualLayerHitTesting(deps: DualLayerHitTestingDeps) {
         }
       }
 
-      // 短行或含折叠语法行的多节点 TreeWalker 标准测量路径
+      // 短行或含折叠语法行使用标准多文本节点 TreeWalker 逐段测量
       const walker = document.createTreeWalker(measureRoot, NodeFilter.SHOW_TEXT);
 
       interface CharMetric {
@@ -428,7 +430,7 @@ export function useDualLayerHitTesting(deps: DualLayerHitTestingDeps) {
         if (isHiddenSyntax) {
           rawCol += nodeText.length;
         } else if (nodeText.length > 36) {
-          // 对超长单文本节点执行二分查找，避免千字节点退化为 O(M) 逐字遍历
+          // 对超长单文本节点内部执行二分查找，避免千字级节点退化为 O(M) 遍历
           let lo = 0;
           let hi = nodeText.length - 1;
           let bestIdx = 0;
@@ -498,7 +500,7 @@ export function useDualLayerHitTesting(deps: DualLayerHitTestingDeps) {
         };
       }
 
-      // 3. 筛选与 clientY 匹配的视觉折行字符集
+      // 3. 过滤出与 clientY 匹配的视觉折行字符集合
       let bestRowChars = visibleChars.filter(
         (c) => clientY >= c.top - 4 && clientY <= c.bottom + 4
       );
@@ -518,7 +520,7 @@ export function useDualLayerHitTesting(deps: DualLayerHitTestingDeps) {
         );
       }
 
-      // 4. 按水平中点定位 clientX 对应的精确字符列号
+      // 4. 在目标折行内按字符水平中点确定最终字符列
       let chosenCol = lineText.length;
       let foundInRow = false;
 
@@ -553,3 +555,5 @@ export function useDualLayerHitTesting(deps: DualLayerHitTestingDeps) {
     getRawOffsetFromVisualPoint,
   };
 }
+
+export type DualLayerHitTestingState = ReturnType<typeof useDualLayerHitTesting>;

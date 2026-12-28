@@ -754,7 +754,6 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
     };
   }, [editorFocused, updateCursorAndSelectionMetrics]);
 
-  // 组合只读指针命中测试与源码偏移反算子钩子，保持对外 DualLayerMetricsState 契约兼容
   const {
     findLineIdxAtClientY,
     findHoverTargetsAtClientPoint,

@@ -1,9 +1,31 @@
 import type { ColorPresetId } from '../types/editor';
+import {
+  DEFAULT_WORD_GOAL_TARGET,
+  MIN_WORD_GOAL_TARGET,
+  MAX_WORD_GOAL_TARGET,
+  normalizeWordGoalTarget,
+} from './experimentalPrefsHelpers';
+import {
+  computeParagraphRange,
+  extractLineSentenceRanges,
+  computeSentenceRange,
+  type TextRange,
+  type ParagraphLineRange,
+} from './focusRangeHelpers';
+
+export {
+  DEFAULT_WORD_GOAL_TARGET,
+  MIN_WORD_GOAL_TARGET,
+  MAX_WORD_GOAL_TARGET,
+  normalizeWordGoalTarget,
+  computeParagraphRange,
+  extractLineSentenceRanges,
+  computeSentenceRange,
+  type TextRange,
+  type ParagraphLineRange,
+};
 
 export const WORD_GOAL_PRESETS = [300, 500, 1000, 2000] as const;
-export const DEFAULT_WORD_GOAL_TARGET = 500;
-export const MIN_WORD_GOAL_TARGET = 50;
-export const MAX_WORD_GOAL_TARGET = 100000;
 
 export interface WordGoalMetrics {
   wordCount: number;
@@ -18,20 +40,6 @@ export interface WordGoalMetrics {
   remainingWords: number;
   /** Whether the word goal has been reached (`wordCount >= targetWords`) */
   reached: boolean;
-}
-
-export interface TextRange {
-  /** Inclusive 0-based start character index */
-  start: number;
-  /** Exclusive 0-based end character index */
-  end: number;
-}
-
-export interface ParagraphLineRange {
-  /** Inclusive 0-based start line index */
-  startLineIdx: number;
-  /** Inclusive 0-based end line index */
-  endLineIdx: number;
 }
 
 export interface VialThemeTokens {
@@ -528,17 +536,6 @@ export function getVialThemeTokens(
 }
 
 /**
- * Sanitizes and clamps a raw word goal value into [MIN_WORD_GOAL_TARGET, MAX_WORD_GOAL_TARGET].
- */
-export function normalizeWordGoalTarget(raw: unknown): number {
-  const n = typeof raw === 'number' ? raw : Number(raw);
-  if (!Number.isFinite(n) || n <= 0) {
-    return DEFAULT_WORD_GOAL_TARGET;
-  }
-  return Math.max(MIN_WORD_GOAL_TARGET, Math.min(MAX_WORD_GOAL_TARGET, Math.round(n)));
-}
-
-/**
  * Computes fluid fill level and progress metadata for the optical word goal vial.
  */
 export function computeWordGoalMetrics(
@@ -562,162 +559,4 @@ export function computeWordGoalMetrics(
     remainingWords,
     reached,
   };
-}
-
-/**
- * Computes the 0-based inclusive line range of the contiguous non-empty paragraph
- * containing `cursorLineIdx`. Blank / whitespace-only lines separate paragraphs;
- * if the cursor sits on a blank line, only that single line is returned.
- */
-export function computeParagraphRange(
-  lines: readonly string[],
-  cursorLineIdx: number
-): ParagraphLineRange {
-  if (lines.length === 0) {
-    return { startLineIdx: 0, endLineIdx: 0 };
-  }
-  const clamped = Math.max(0, Math.min(lines.length - 1, Math.floor(cursorLineIdx)));
-  if (lines[clamped].trim().length === 0) {
-    return { startLineIdx: clamped, endLineIdx: clamped };
-  }
-
-  let startLineIdx = clamped;
-  while (startLineIdx > 0 && lines[startLineIdx - 1].trim().length > 0) {
-    startLineIdx--;
-  }
-
-  let endLineIdx = clamped;
-  while (endLineIdx < lines.length - 1 && lines[endLineIdx + 1].trim().length > 0) {
-    endLineIdx++;
-  }
-
-  return { startLineIdx, endLineIdx };
-}
-
-const SENTENCE_END_PUNCT = new Set(['。', '！', '？', '.', '!', '?', '…']);
-const CLOSING_ENCLOSURES = new Set([
-  '”',
-  '’',
-  '」',
-  '』',
-  '"',
-  "'",
-  '）',
-  ')',
-  ']',
-  '】',
-  '》',
-]);
-
-function isNonTerminatingDot(line: string, idx: number): boolean {
-  if (line[idx] !== '.') return false;
-  const prev = idx > 0 ? line[idx - 1] : '';
-  const next = idx + 1 < line.length ? line[idx + 1] : '';
-  // Protect decimal numbers (3.14), version numbers (v2.0), domains (example.com), and filenames (index.ts)
-  return /[A-Za-z0-9]/.test(prev) && /[A-Za-z0-9]/.test(next);
-}
-
-function isSentenceTerminatorAt(line: string, idx: number): boolean {
-  const ch = line[idx];
-  if (!SENTENCE_END_PUNCT.has(ch)) return false;
-  if (ch === '.' && isNonTerminatingDot(line, idx)) return false;
-  return true;
-}
-
-/**
- * Extracts all sentence spans `[start, end)` within a single line.
- * Handles Chinese & English sentence-ending punctuation (`。！？.!?…`),
- * consecutive punctuation clusters (`...`, `？！`, `……`), trailing closing quotes/brackets,
- * and decimal numbers (`3.14`).
- */
-export function extractLineSentenceRanges(line: string): TextRange[] {
-  const len = line.length;
-  if (len === 0) return [];
-
-  const spans: TextRange[] = [];
-  let cursor = 0;
-
-  while (cursor < len) {
-    while (cursor < len && /\s/.test(line[cursor])) {
-      cursor++;
-    }
-    if (cursor >= len) break;
-
-    const start = cursor;
-    let i = start;
-    while (i < len) {
-      if (isSentenceTerminatorAt(line, i)) {
-        // Consume consecutive sentence terminators (e.g. "?!", "...", "……")
-        while (i < len && isSentenceTerminatorAt(line, i)) {
-          i++;
-        }
-        // Attach immediately following closing quotes/brackets (e.g. "！”", ".)")
-        while (i < len && CLOSING_ENCLOSURES.has(line[i])) {
-          i++;
-        }
-        break;
-      }
-      i++;
-    }
-
-    // Trim trailing whitespace on the last unterminated sentence
-    let end = i;
-    while (end > start && /\s/.test(line[end - 1])) {
-      end--;
-    }
-    if (end > start) {
-      spans.push({ start, end });
-    }
-    cursor = i;
-  }
-
-  return spans;
-}
-
-/**
- * Computes the active sentence character range `[start, end)` on `line`
- * for a 0-based cursor column `cursorCol0`.
- */
-export function computeSentenceRange(line: string, cursorCol0: number): TextRange {
-  const len = line.length;
-  if (len === 0) {
-    return { start: 0, end: 0 };
-  }
-
-  const spans = extractLineSentenceRanges(line);
-  if (spans.length === 0) {
-    return { start: 0, end: len };
-  }
-
-  const col = Math.max(0, Math.min(len, Math.floor(cursorCol0)));
-
-  // 1. Primary match: cursor sits inside [start, end)
-  for (let i = 0; i < spans.length; i++) {
-    const s = spans[i];
-    if (col >= s.start && col < s.end) {
-      return s;
-    }
-  }
-
-  // 2. Boundary match: cursor sits immediately at the end of a sentence (e.g. right after '.' or at EOL)
-  for (let i = 0; i < spans.length; i++) {
-    const s = spans[i];
-    if (col === s.end) {
-      return s;
-    }
-  }
-
-  // 3. Leading whitespace before the first sentence
-  if (col < spans[0].start) {
-    return spans[0];
-  }
-
-  // 4. Whitespace gap between sentences: snap to the next sentence if available, else previous
-  for (let i = 0; i < spans.length; i++) {
-    if (col < spans[i].start) {
-      return spans[i];
-    }
-  }
-
-  return spans[spans.length - 1];
 }

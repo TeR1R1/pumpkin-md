@@ -328,8 +328,26 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
     [reducedMotion]
   );
 
-  // 打开设置中心或目标变更时，支持直达指定设置项并滚动高亮，否则按初始分区定位
+  const registryExtraOptions = useMemo(
+    () => ({
+      onJumpToSettingItem: handleJumpToSettingItem,
+      highlightedItemId,
+    }),
+    [handleJumpToSettingItem, highlightedItemId]
+  );
+
+  const { itemsMap, cardsList, isLoadingDomains } = useSettingsRegistry(
+    props,
+    punctDrawerOpen,
+    setPunctDrawerOpen,
+    autoPairDrawerOpen,
+    setAutoPairDrawerOpen,
+    registryExtraOptions
+  );
+
+  // 首次打开设置中心时等待全部设置域异步加载完毕，再执行初始分区定位或跨项跳转高亮
   useEffect(() => {
+    if (isLoadingDomains) return;
     const initialCat = props.initialSettingsCategory;
     const initialItemId = props.initialSettingsItemId;
     if (initialItemId && initialCat && initialCat !== 'all') {
@@ -343,29 +361,13 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
     });
     return () => window.cancelAnimationFrame(rafId);
   }, [
+    isLoadingDomains,
     props.initialSettingsCategory,
     props.initialSettingsItemId,
     props.initialSettingsJumpNonce,
     handleJumpToSettingItem,
     performSmoothScrollToCategory,
   ]);
-
-  const registryExtraOptions = useMemo(
-    () => ({
-      onJumpToSettingItem: handleJumpToSettingItem,
-      highlightedItemId,
-    }),
-    [handleJumpToSettingItem, highlightedItemId]
-  );
-
-  const { itemsMap, cardsList } = useSettingsRegistry(
-    props,
-    punctDrawerOpen,
-    setPunctDrawerOpen,
-    autoPairDrawerOpen,
-    setAutoPairDrawerOpen,
-    registryExtraOptions
-  );
 
   const modifiedPrefCount = useMemo(() => countModifiedPrefs(prefs), [prefs]);
 

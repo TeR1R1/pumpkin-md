@@ -12,7 +12,6 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Sparkles } from 'lucide-react';
 
 import { DualLayerCanvas } from './DualLayerCanvas';
-import { EditorRichPreviewDock } from './RichMediaBlocks';
 import type { WikilinkPreviewCardState } from './WikilinkPreviewCard';
 import type { FootnotePreviewCardState } from './FootnotePreviewCard';
 import { extractLineRichPreviewItems } from '../utils/richBlockHelpers';
@@ -75,6 +74,9 @@ const WikilinkPreviewCard = lazy(() =>
 );
 const FootnotePreviewCard = lazy(() =>
   import('./FootnotePreviewCard').then((m) => ({ default: m.FootnotePreviewCard }))
+);
+const EditorRichPreviewDock = lazy(() =>
+  import('./RichMediaBlocks').then((m) => ({ default: m.EditorRichPreviewDock }))
 );
 
 let wikilinkPreviewHelpersPromise: Promise<
@@ -2210,6 +2212,10 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
   const footnotePreviewMounted = useHasActivated(
     showFootnotePreview && Boolean(footnotePreviewState)
   );
+  // 仅当当前行存在富媒体预览项时按需加载富媒体预览停靠栏，保留后续退场动画
+  const richPreviewDockMounted = useHasActivated(
+    !readableMdMode && showRichPreviewDock && activeLineRichPreviewItems.length > 0
+  );
 
   // 关闭脚注悬停预览开关时立即收起当前浮卡
   useEffect(() => {
@@ -2414,14 +2420,16 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
                   />
                 )}
               </AnimatePresence>
-              {!readableMdMode && showRichPreviewDock && (
-                <EditorRichPreviewDock
-                  items={activeLineRichPreviewItems}
-                  docPath={currentDoc.path}
-                  darkMode={darkMode}
-                  uiPopoverTransition={uiPopoverTransition}
-                  onOpenLightbox={(img) => setLightboxImage(img)}
-                />
+              {!readableMdMode && showRichPreviewDock && richPreviewDockMounted && (
+                <Suspense fallback={null}>
+                  <EditorRichPreviewDock
+                    items={activeLineRichPreviewItems}
+                    docPath={currentDoc.path}
+                    darkMode={darkMode}
+                    uiPopoverTransition={uiPopoverTransition}
+                    onOpenLightbox={(img) => setLightboxImage(img)}
+                  />
+                </Suspense>
               )}
               {wikilinkPreviewMounted && (
                 <Suspense fallback={null}>
