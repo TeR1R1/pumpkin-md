@@ -445,3 +445,64 @@ test('Animation Settings Card: renders reduced-motion override banner under mini
   assert.match(osHtml, /data-reduced-motion-source="os"/);
   assert.match(osHtml, /系统已开启「减弱动态效果」/);
 });
+
+test('Minimal Preset Gating & Global Anim Scale: CSS rules, overlays, optical astrolabe, and pure SmoothResizeContainer', () => {
+  // 1. index.css 极简门控补齐选区、输入法光标、脚注脉冲与光学持续动画，且标题折叠联动 --md-anim-scale
+  const css = readSource('src/index.css');
+  assert.match(css, /\[data-md-instant-morph="true"\]\s+\.editor-selection-rect/);
+  assert.match(
+    css,
+    /\[data-md-instant-morph="true"\]\s+\.editor-custom-caret\.is-composing\s*\{[\s\S]*?animation:\s*none\s*!important;[\s\S]*?opacity:\s*1\s*!important;/
+  );
+  assert.match(
+    css,
+    /\[data-md-instant-morph="true"\]\s+\.md-footnote-target-pulse\s*\{[\s\S]*?animation:\s*none\s*!important;/
+  );
+  assert.match(css, /\[data-md-instant-morph="true"\]\s+\.astrolabe-center-breathe/);
+  assert.match(css, /\.md-heading-fold-trigger\s*\{[\s\S]*?calc\(150ms \* var\(--md-anim-scale, 1\)\)/);
+  assert.match(css, /\.md-heading-fold-chevron\s*\{[\s\S]*?calc\(160ms \* var\(--md-anim-scale, 1\)\)/);
+  assert.match(css, /\.md-heading-fold-summary\s*\{[\s\S]*?calc\(150ms \* var\(--md-anim-scale, 1\)\)[\s\S]*?calc\(190ms \* var\(--md-anim-scale, 1\)\)/);
+
+  // 2. 浮层、设置控件、骨架屏与同步图标均按 reducedMotion 门控
+  const settingsPopoverSrc = readSource('src/components/settings/SettingsPopover.tsx');
+  assert.match(settingsPopoverSrc, /const \{ uiScrimTransition, reducedMotion, pressDetent \} = useMotionConfig\(\);/);
+  assert.match(settingsPopoverSrc, /initial=\{reducedMotion \? \{ opacity: 0 \} : \{ opacity: 0, scale: 0\.95, y: -6 \}\}/);
+  assert.match(settingsPopoverSrc, /exit=\{reducedMotion \? \{ opacity: 0 \} : \{ opacity: 0, scale: 0\.95, y: -6 \}\}/);
+  assert.match(settingsPopoverSrc, /reducedMotion \? undefined : \{ scale: pressDetent\.scale \}/);
+  assert.doesNotMatch(settingsPopoverSrc, /whileTap=\{\{\s*scale:\s*0\.96\s*\}\}/);
+
+  const pinMenuSrc = readSource('src/components/settings/PinContextMenuPortal.tsx');
+  assert.match(pinMenuSrc, /const \{ reducedMotion \} = useMotionConfig\(\);/);
+  assert.match(pinMenuSrc, /initial=\{reducedMotion \? \{ opacity: 0 \} : \{ opacity: 0, scale: 0\.94, y: -4 \}\}/);
+  assert.match(pinMenuSrc, /exit=\{reducedMotion \? \{ opacity: 0 \} : \{ opacity: 0, scale: 0\.94, y: -4 \}\}/);
+
+  const typographySrc = readSource('src/components/settings/domains/typography.tsx');
+  assert.match(typographySrc, /whileTap=\{reducedMotion \? undefined : \{ scale: 0\.9 \}\}/);
+  assert.doesNotMatch(typographySrc, /whileTap=\{\{\s*scale:\s*0\.9\s*\}\}/);
+
+  const registrySrc = readSource('src/components/settings/useSettingsRegistry.tsx');
+  assert.match(registrySrc, /buildTypographyCards\(\{[\s\S]*?reducedMotion,[\s\S]*?\}\)/);
+
+  const wikilinkCardSrc = readSource('src/components/WikilinkPreviewCard.tsx');
+  assert.match(wikilinkCardSrc, /\$\{reducedMotion \? '' : 'animate-pulse'\}/);
+
+  const cloudSyncCardSrc = readSource('src/components/settings/CloudSyncCard.tsx');
+  assert.match(cloudSyncCardSrc, /const \{ reducedMotion \} = useMotionConfig\(\);/);
+  assert.match(cloudSyncCardSrc, /isTestingConnection && !reducedMotion \? 'animate-pulse' : ''/);
+  assert.match(cloudSyncCardSrc, /status === 'syncing' && !reducedMotion \? 'animate-spin' : ''/);
+
+  // 3. 双链星盘仪接入 animDurationScale
+  const astrolabeSvgSrc = readSource('src/components/optical/WikilinkAstrolabeSvg.tsx');
+  assert.match(astrolabeSvgSrc, /const \{ instrumentSpring, animDurationScale \} = useMotionConfig\(\);/);
+  assert.match(astrolabeSvgSrc, /`transform \$\{Math\.round\(160 \* animDurationScale\)\}ms ease-out`/);
+  assert.match(astrolabeSvgSrc, /duration:\s*Number\(\(1\.15 \* animDurationScale\)\.toFixed\(3\)\)/);
+
+  // 4. SmoothResizeContainer 纯状态更新：使用 lastMeasuredRef 且不在 setMeasured updater 内调用 setCanAnimate(true)
+  const primitivesSrc = readSource('src/components/MotionPrimitives.tsx');
+  const resizeSectionMatch = primitivesSrc.match(/export function SmoothResizeContainer[\s\S]*$/);
+  assert.ok(resizeSectionMatch, 'Expected SmoothResizeContainer implementation');
+  const resizeSrc = resizeSectionMatch[0];
+  assert.match(resizeSrc, /const lastMeasuredRef = useRef<\{ width\?: number; height\?: number \}>\(\{\}\);/);
+  assert.doesNotMatch(resizeSrc, /setMeasured\(\(prev\)\s*=>[\s\S]*?setCanAnimate\(true\)/);
+  assert.match(resizeSrc, /lastMeasuredRef\.current = nextSize;\s*setMeasured\(nextSize\);\s*setCanAnimate\(true\);/);
+});

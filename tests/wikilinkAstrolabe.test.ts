@@ -315,7 +315,7 @@ describe('Optical Wikilink Astrolabe: non-persistent & lazy chunk guardrails', (
     assert.match(dialogSrc, /SmoothSwap/);
     assert.match(dialogSrc, /layoutId="astrolabeFilterActivePill"/);
     assert.match(dialogSrc, /data-testid="astrolabe-azimuth-readout"/);
-    assert.match(svgSrc, /getOpticalBeamTransition\(reducedMotion\)/);
+    assert.match(svgSrc, /getOpticalBeamTransition\(reducedMotion,\s*animDurationScale\)/);
     assert.match(svgSrc, /computeMagneticOffset/);
     assert.match(svgSrc, /computeAstrolabeDomeOptics/);
     assert.match(svgSrc, /computeAlidadeAzimuthDeg/);

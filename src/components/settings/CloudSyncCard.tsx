@@ -28,6 +28,7 @@ import {
   SmoothSwap,
   StableLabelSlot,
 } from '../MotionPrimitives';
+import { useMotionConfig } from '../../contexts/MotionConfigContext';
 
 const PROVIDER_OPTIONS: readonly SegmentedOption<'webdav' | 'github'>[] = [
   { value: 'webdav', label: 'WebDAV 云盘' },
@@ -86,6 +87,7 @@ export function CloudSyncCard({
     setConflictModalOpen,
   } = cloudSync;
 
+  const { reducedMotion } = useMotionConfig();
   const [showSecret, setShowSecret] = useState(false);
   const [ignoreInput, setIgnoreInput] = useState(() => config.ignorePatterns.join(', '));
   const [confirmPullOverwrite, setConfirmPullOverwrite] = useState(false);
@@ -539,7 +541,7 @@ export function CloudSyncCard({
               : 'bg-black/[0.06] hover:bg-black/[0.11] text-[#1F1F1F]'
           }`}
         >
-          <Cloud className={`w-3.5 h-3.5 shrink-0 ${isTestingConnection ? 'animate-pulse' : ''}`} />
+          <Cloud className={`w-3.5 h-3.5 shrink-0 ${isTestingConnection && !reducedMotion ? 'animate-pulse' : ''}`} />
           <StableLabelSlot
             activeKey={isTestingConnection ? 'testing' : 'idle'}
             label={isTestingConnection ? '测试中...' : '测试连接'}
@@ -557,7 +559,7 @@ export function CloudSyncCard({
               : 'bg-[#0B57D0] text-white hover:bg-[#0842A0]'
           }`}
         >
-          <RefreshCw className={`w-3.5 h-3.5 ${status === 'syncing' ? 'animate-spin' : ''}`} />
+          <RefreshCw className={`w-3.5 h-3.5 ${status === 'syncing' && !reducedMotion ? 'animate-spin' : ''}`} />
           <span>立即双向同步</span>
         </button>
 

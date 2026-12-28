@@ -87,6 +87,7 @@ export function useMotionAndSoundEffects({
     uiPopoverTransition,
     uiScrimTransition,
     uiFastSwapTransition,
+    uiResizeTransition,
     subtleRevealTransition,
     instrumentSpring,
     pressDetent,
@@ -127,14 +128,20 @@ export function useMotionAndSoundEffects({
     [reducedMotion, animPreset, animStiffness, animDamping, animDurationScale, pageTransitionStyle]
   );
 
-  // Sync CSS custom properties for Live Markdown syntax collapse animation
+  // 同步根节点 Markdown 变形、全局动效速率缩放与极简减弱动效属性
   useEffect(() => {
     const root = document.documentElement;
     const morphMs = reducedMotion ? 0 : Math.round(160 * animDurationScale);
     root.style.setProperty('--md-morph-ms', `${morphMs}ms`);
     root.style.setProperty('--md-morph-ease', 'cubic-bezier(0.22, 1, 0.36, 1)');
     root.style.setProperty('--md-collapse-scale', mdCollapseStyle === 'scale' ? '0' : '0.88');
+    root.style.setProperty('--md-anim-scale', String(animDurationScale));
     root.setAttribute('data-md-collapse-style', mdCollapseStyle);
+    if (reducedMotion) {
+      root.setAttribute('data-md-instant-morph', 'true');
+    } else {
+      root.removeAttribute('data-md-instant-morph');
+    }
   }, [reducedMotion, animDurationScale, mdCollapseStyle]);
 
   // Global Key Sound Engine supporting BOTH English AND Chinese IME composition!
@@ -197,6 +204,7 @@ export function useMotionAndSoundEffects({
     uiPopoverTransition,
     uiScrimTransition,
     uiFastSwapTransition,
+    uiResizeTransition,
     subtleRevealTransition,
     instrumentSpring,
     pressDetent,

@@ -269,7 +269,8 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
     });
   };
 
-  const { uiScrimTransition } = useMotionConfig();
+  const { uiScrimTransition, reducedMotion, pressDetent } = useMotionConfig();
+  const footerTapScale = reducedMotion ? undefined : { scale: pressDetent.scale };
 
   return (
     <>
@@ -283,9 +284,9 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
       />
       <motion.div
         data-testid="settings-popover"
-        initial={{ opacity: 0, scale: 0.95, y: -6 }}
+        initial={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: -6 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.95, y: -6 }}
+        exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: -6 }}
         transition={uiPopoverTransition}
         style={{ transformOrigin: 'top right', contain: 'layout paint' }}
         className={`fixed top-14 right-6 ${Z_CLASS.topBarPopover} w-96 max-h-[84vh] flex flex-col ${FLOATING_RADIUS_CLASSES.panel} p-4 ${getSurfaceClass('panel', darkMode)}`}
@@ -386,7 +387,7 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
               <div className="pt-2.5 mt-1 space-y-2 shrink-0">
                 <div className="flex items-center justify-between gap-1.5">
                   <motion.button
-                    whileTap={{ scale: 0.96 }}
+                    whileTap={footerTapScale}
                     type="button"
                     onClick={() => {
                       setFindOpen(true);
@@ -402,7 +403,7 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
                     <span>查找替换</span>
                   </motion.button>
                   <motion.button
-                    whileTap={{ scale: 0.96 }}
+                    whileTap={footerTapScale}
                     type="button"
                     onClick={() => {
                       setShortcutsOpen(true);
@@ -419,7 +420,7 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
                   </motion.button>
                   {currentDoc && (
                     <motion.button
-                      whileTap={{ scale: 0.96 }}
+                      whileTap={footerTapScale}
                       type="button"
                       onClick={() => {
                         const blob = new Blob([currentDoc.content], {
@@ -444,7 +445,7 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
                   )}
                   {exportWorkspaceZip && (
                     <motion.button
-                      whileTap={{ scale: 0.96 }}
+                      whileTap={footerTapScale}
                       type="button"
                       onClick={() => {
                         setControlCenterOpen(false);

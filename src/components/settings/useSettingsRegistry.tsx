@@ -246,6 +246,7 @@ export function useSettingsRegistry(
           darkMode,
           uiSpring,
           updatePref,
+          reducedMotion,
         })
       );
     }

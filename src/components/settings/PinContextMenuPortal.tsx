@@ -5,6 +5,7 @@ import { Pin, PinOff, RotateCcw, Check, LayoutTemplate } from 'lucide-react';
 import { DEFAULT_PINNED_QUICK_SETTING_IDS, PinContextMenuState } from './types';
 import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../../theme';
 import { Z_CLASS } from '../../constants/zIndex';
+import { useMotionConfig } from '../../contexts/MotionConfigContext';
 
 export interface PinContextMenuPortalProps {
   mode: 'quick' | 'maximized';
@@ -29,6 +30,7 @@ export function PinContextMenuPortal({
   togglePinQuickSetting,
   showToast,
 }: PinContextMenuPortalProps) {
+  const { reducedMotion } = useMotionConfig();
   if (typeof document === 'undefined') return null;
 
   const isQuick = mode === 'quick';
@@ -40,9 +42,9 @@ export function PinContextMenuPortal({
       {ctxMenu && (
         <motion.div
           key={menuKey}
-          initial={{ opacity: 0, scale: 0.94, y: -4 }}
+          initial={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.94, y: -4 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.94, y: -4 }}
+          exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.94, y: -4 }}
           transition={uiPopoverTransition}
           onMouseDown={(e) => e.stopPropagation()}
           onContextMenu={(e) => e.preventDefault()}

@@ -14,14 +14,28 @@ export const FAST_SWAP_TRANSITION: Transition = FAST_SWAP_TRANSITION_BASE;
  */
 export const OPTICAL_BEAM_SPRING: Transition = INSTRUMENT_SPRING_BASE;
 
-export const OPTICAL_BEAM_REDUCED_TRANSITION: Transition = {
-  type: 'tween',
-  duration: 0.14,
-  ease: 'easeOut',
-};
+export const OPTICAL_BEAM_REDUCED_TRANSITION: Transition = INSTANT_TRANSITION;
 
-export function getOpticalBeamTransition(reducedMotion: boolean): Transition {
-  return reducedMotion ? OPTICAL_BEAM_REDUCED_TRANSITION : OPTICAL_BEAM_SPRING;
+/**
+ * 获取光学仪器光束/指针的弹簧过渡参数：
+ * - `reducedMotion` 为 true 时立即退化为 `INSTANT_TRANSITION`；
+ * - 常规模式下复用 `INSTRUMENT_SPRING_BASE` 并按全局 `animDurationScale` 缩放质量（下限 0.1）。
+ */
+export function getOpticalBeamTransition(
+  reducedMotion: boolean,
+  animDurationScale = 1
+): Transition {
+  if (reducedMotion) {
+    return INSTANT_TRANSITION;
+  }
+  const safeScale =
+    typeof animDurationScale === 'number' && Number.isFinite(animDurationScale)
+      ? animDurationScale
+      : 1;
+  return {
+    ...INSTRUMENT_SPRING_BASE,
+    mass: Math.max(0.1, Number((INSTRUMENT_SPRING_BASE.mass * safeScale).toFixed(2))),
+  };
 }
 
 /**
@@ -350,6 +364,7 @@ export function SmoothResizeContainer({
   const { uiResizeTransition, reducedMotion } = useMotionConfig();
   const contentRef = useRef<HTMLDivElement | null>(null);
   const hasMeasuredRef = useRef(false);
+  const lastMeasuredRef = useRef<{ width?: number; height?: number }>({});
   const [measured, setMeasured] = useState<{ width?: number; height?: number }>({});
   const [canAnimate, setCanAnimate] = useState(false);
 
@@ -373,28 +388,33 @@ export function SmoothResizeContainer({
 
       if (!hasMeasuredRef.current) {
         hasMeasuredRef.current = true;
-        setMeasured({ width: nextWidth, height: nextHeight });
+        const initialSize = { width: nextWidth, height: nextHeight };
+        lastMeasuredRef.current = initialSize;
+        setMeasured(initialSize);
         return;
       }
 
-      setMeasured((prev) => {
-        const heightChanged =
-          trackHeight &&
-          nextHeight !== undefined &&
-          (prev.height === undefined || Math.abs(prev.height - nextHeight) > 0.5);
-        const widthChanged =
-          trackWidth &&
-          nextWidth !== undefined &&
-          (prev.width === undefined || Math.abs(prev.width - nextWidth) > 0.5);
-        if (!heightChanged && !widthChanged) {
-          return prev;
-        }
-        setCanAnimate(true);
-        return {
-          width: trackWidth ? nextWidth : prev.width,
-          height: trackHeight ? nextHeight : prev.height,
-        };
-      });
+      // 在 measure() 顶层比对上次有效尺寸，避免在 setMeasured updater 内触发其他状态副作用
+      const prev = lastMeasuredRef.current;
+      const heightChanged =
+        trackHeight &&
+        nextHeight !== undefined &&
+        (prev.height === undefined || Math.abs(prev.height - nextHeight) > 0.5);
+      const widthChanged =
+        trackWidth &&
+        nextWidth !== undefined &&
+        (prev.width === undefined || Math.abs(prev.width - nextWidth) > 0.5);
+      if (!heightChanged && !widthChanged) {
+        return;
+      }
+
+      const nextSize = {
+        width: trackWidth ? nextWidth : prev.width,
+        height: trackHeight ? nextHeight : prev.height,
+      };
+      lastMeasuredRef.current = nextSize;
+      setMeasured(nextSize);
+      setCanAnimate(true);
     };
 
     measure();

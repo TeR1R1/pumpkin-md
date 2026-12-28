@@ -121,7 +121,7 @@ describe('Non-persistent desktop optical instruments (WordGoalVial & FocusPrismT
 
     // Pointer-reactive optics, centralized zIndex, matte surface, tactile motion buttons, centralized beam spring token & reducedMotion
     assert.match(prismSvgSrc, /computePrismOptics/);
-    assert.match(prismSvgSrc, /getOpticalBeamTransition\(reducedMotion\)/);
+    assert.match(prismSvgSrc, /getOpticalBeamTransition\(reducedMotion,\s*animDurationScale\)/);
     assert.doesNotMatch(prismSvgSrc, /stiffness:\s*170/);
     assert.doesNotMatch(prismDialogSrc, /stiffness:\s*170/);
     assert.match(prismDialogSrc, /onPointerMove=\{handleStagePointerMove\}/);
