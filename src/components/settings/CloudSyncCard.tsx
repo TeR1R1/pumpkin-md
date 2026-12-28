@@ -29,6 +29,7 @@ import {
   StableLabelSlot,
 } from '../MotionPrimitives';
 import { useMotionConfig } from '../../contexts/MotionConfigContext';
+import { UI_RADIUS_CLASSES, UI_TOKEN_CLASSES } from '../../theme';
 
 const PROVIDER_OPTIONS: readonly SegmentedOption<'webdav' | 'github'>[] = [
   { value: 'webdav', label: 'WebDAV 云盘' },
@@ -92,11 +93,7 @@ export function CloudSyncCard({
   const [ignoreInput, setIgnoreInput] = useState(() => config.ignorePatterns.join(', '));
   const [confirmPullOverwrite, setConfirmPullOverwrite] = useState(false);
 
-  const inputClass = `w-full h-8 px-3 rounded-xl text-xs transition-colors ${
-    darkMode
-      ? 'bg-[#131314] text-[#E3E3E3] placeholder:text-[var(--text-muted)] border border-white/[0.08] focus:border-[#A8C7FA]/60'
-      : 'bg-[#F8FAFD] text-[#1F1F1F] placeholder:text-[var(--text-muted)] border border-black/[0.08] focus:border-[#0B57D0]/60'
-  }`;
+  const inputClass = `w-full h-8 px-3 rounded-xl text-xs transition-colors ${UI_TOKEN_CLASSES.formInput}`;
 
   const labelClass = `block text-[11px] font-medium mb-1 ${
     darkMode ? 'text-[#C4C7C5]' : 'text-[#444746]'
@@ -234,11 +231,9 @@ export function CloudSyncCard({
                   key={preset.id}
                   type="button"
                   onClick={() => handleSelectWebDavPreset(preset.id)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
+                  className={`px-2.5 py-1 ${UI_RADIUS_CLASSES.control} text-[11px] font-medium transition-colors cursor-pointer ${
                     active
-                      ? darkMode
-                        ? 'bg-[#A8C7FA] text-[#062E6F]'
-                        : 'bg-[#0B57D0] text-white'
+                      ? UI_TOKEN_CLASSES.primaryButton
                       : darkMode
                       ? 'bg-white/[0.06] text-[#C4C7C5] hover:bg-white/[0.11]'
                       : 'bg-black/[0.05] text-[#444746] hover:bg-black/[0.09]'
@@ -420,11 +415,7 @@ export function CloudSyncCard({
           <button
             type="button"
             onClick={() => void clearCredentials()}
-            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
-              darkMode
-                ? 'text-[#F28B82] hover:bg-[#F28B82]/15'
-                : 'text-red-600 hover:bg-red-50'
-            }`}
+            className={`inline-flex items-center gap-1 px-2 py-0.5 ${UI_RADIUS_CLASSES.control} text-[11px] font-medium transition-colors cursor-pointer text-[var(--accent-danger)] hover:bg-[var(--accent-danger-soft)]`}
           >
             <Trash2 className="w-3 h-3" />
             <span>一键清除凭据</span>
@@ -535,7 +526,7 @@ export function CloudSyncCard({
           type="button"
           disabled={isTestingConnection}
           onClick={() => void testConnection()}
-          className={`inline-flex items-center justify-center gap-1.5 h-8 min-w-[96px] px-3.5 rounded-lg text-xs font-medium transition-colors cursor-pointer disabled:opacity-50 ${
+          className={`inline-flex items-center justify-center gap-1.5 h-8 min-w-[96px] px-3.5 ${UI_RADIUS_CLASSES.control} text-xs font-medium transition-colors cursor-pointer disabled:opacity-50 ${
             darkMode
               ? 'bg-white/[0.08] hover:bg-white/[0.14] text-[#E3E3E3]'
               : 'bg-black/[0.06] hover:bg-black/[0.11] text-[#1F1F1F]'
@@ -553,11 +544,7 @@ export function CloudSyncCard({
           type="button"
           disabled={status === 'syncing' || !config.enabled}
           onClick={() => void syncNow(false)}
-          className={`inline-flex items-center gap-1.5 h-8 px-3.5 rounded-lg text-xs font-medium transition-colors cursor-pointer disabled:opacity-45 ${
-            darkMode
-              ? 'bg-[#A8C7FA] text-[#062E6F] hover:bg-[#BBD4FB]'
-              : 'bg-[#0B57D0] text-white hover:bg-[#0842A0]'
-          }`}
+          className={`inline-flex items-center gap-1.5 h-8 px-3.5 ${UI_RADIUS_CLASSES.control} text-xs font-medium transition-colors cursor-pointer disabled:opacity-45 hover:opacity-90 ${UI_TOKEN_CLASSES.primaryButton}`}
         >
           <RefreshCw className={`w-3.5 h-3.5 ${status === 'syncing' && !reducedMotion ? 'animate-spin' : ''}`} />
           <span>立即双向同步</span>
@@ -569,7 +556,7 @@ export function CloudSyncCard({
               type="button"
               disabled={status === 'syncing' || !config.enabled}
               onClick={() => setConfirmPullOverwrite(true)}
-              className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-medium transition-colors cursor-pointer disabled:opacity-45 ${
+              className={`inline-flex items-center gap-1.5 h-8 px-3 ${UI_RADIUS_CLASSES.control} text-xs font-medium transition-colors cursor-pointer disabled:opacity-45 ${
                 darkMode
                   ? 'bg-white/[0.06] hover:bg-white/[0.12] text-[#C4C7C5]'
                   : 'bg-black/[0.05] hover:bg-black/[0.09] text-[#444746]'
@@ -586,14 +573,14 @@ export function CloudSyncCard({
                   setConfirmPullOverwrite(false);
                   void pullOverwriteLocal();
                 }}
-                className="inline-flex items-center h-8 px-3 rounded-lg text-xs font-medium bg-[var(--accent-danger)] text-[var(--accent-on-danger)] hover:opacity-90 cursor-pointer"
+                className={`inline-flex items-center h-8 px-3 ${UI_RADIUS_CLASSES.control} text-xs font-medium bg-[var(--accent-danger)] text-[var(--accent-on-danger)] hover:opacity-90 cursor-pointer`}
               >
                 确认拉取覆盖
               </button>
               <button
                 type="button"
                 onClick={() => setConfirmPullOverwrite(false)}
-                className={`inline-flex items-center h-8 px-2.5 rounded-lg text-xs cursor-pointer ${mutedTextClass}`}
+                className={`inline-flex items-center h-8 px-2.5 ${UI_RADIUS_CLASSES.control} text-xs cursor-pointer ${mutedTextClass}`}
               >
                 取消
               </button>
@@ -605,11 +592,7 @@ export function CloudSyncCard({
           <button
             type="button"
             onClick={() => setConflictModalOpen(true)}
-            className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-medium cursor-pointer tabular-nums ${
-              darkMode
-                ? 'bg-[#F28B82]/20 text-[#F28B82] hover:bg-[#F28B82]/30'
-                : 'bg-red-100 text-red-700 hover:bg-red-200'
-            }`}
+            className={`inline-flex items-center gap-1.5 h-8 px-3 ${UI_RADIUS_CLASSES.control} text-xs font-medium cursor-pointer tabular-nums bg-[var(--accent-danger-soft)] hover:bg-[var(--accent-danger-soft-hover)] text-[var(--accent-danger)]`}
           >
             <AlertTriangle className="w-3.5 h-3.5" />
             <span>处理冲突 ({conflicts.length})</span>

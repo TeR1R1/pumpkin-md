@@ -12,7 +12,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { FileNode } from '../../types/editor';
-import { getSurfaceClass } from '../../theme';
+import { UI_RADIUS_CLASSES, getSurfaceClass } from '../../theme';
 import { Z_CLASS } from '../../constants/zIndex';
 import type { ExplorerSlice } from '../../hooks/useAppSlices';
 import { WorkspaceSwitcher, WorkspaceStatusBanner } from '../WorkspaceSwitcher';
@@ -379,18 +379,12 @@ export const ExplorerPanelContent = React.memo(function ExplorerPanelContent({
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.98 }}
               transition={uiPopoverTransition}
-              className={`pointer-events-none absolute inset-1.5 ${Z_CLASS.editorToolbar} rounded-2xl border-2 border-dashed flex flex-col items-center justify-center gap-2 px-4 text-center ${getSurfaceClass(
+              className={`pointer-events-none absolute inset-1.5 ${Z_CLASS.editorToolbar} ${UI_RADIUS_CLASSES.card} border-2 border-dashed border-[var(--accent-primary)] flex flex-col items-center justify-center gap-2 px-4 text-center ${getSurfaceClass(
                 'panel',
                 darkMode
-              )} ${
-                darkMode ? 'border-[#A8C7FA]' : 'border-[#0B57D0]'
-              }`}
+              )}`}
             >
-              <div
-                className={`w-9 h-9 rounded-full flex items-center justify-center ${
-                  darkMode ? 'bg-[#A8C7FA]/16 text-[#A8C7FA]' : 'bg-[#D3E3FD] text-[#0B57D0]'
-                }`}
-              >
+              <div className="w-9 h-9 rounded-full flex items-center justify-center bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]">
                 <Upload className="w-4 h-4" />
               </div>
               <div className="text-xs font-medium text-[var(--text-primary)]">

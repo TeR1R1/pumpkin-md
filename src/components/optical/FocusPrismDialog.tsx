@@ -3,7 +3,12 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Play, Pause, RotateCcw, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
 import type { ColorPresetId } from '../../types/editor';
 import { INSTANT_TRANSITION, useMotionConfig } from '../../contexts/MotionConfigContext';
-import { getSurfaceClass, UI_TOKEN_CLASSES } from '../../theme';
+import {
+  FLOATING_RADIUS_CLASSES,
+  UI_RADIUS_CLASSES,
+  getSurfaceClass,
+  UI_TOKEN_CLASSES,
+} from '../../theme';
 import { Z_CLASS } from '../../constants/zIndex';
 import { SmoothSwap, StableLabelSlot } from '../MotionPrimitives';
 import {
@@ -304,7 +309,7 @@ export const FocusPrismDialog = React.memo(function FocusPrismDialog({
           exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.96 }}
           transition={reducedMotion ? uiPopoverTransition : instrumentSpring}
           style={{ transformOrigin: 'bottom right' }}
-          className={`fixed bottom-12 right-6 w-[356px] rounded-2xl p-4 select-none ${Z_CLASS.topBarPopover} ${getSurfaceClass('popover', darkMode)}`}
+          className={`fixed bottom-12 right-6 w-[356px] ${FLOATING_RADIUS_CLASSES.popover} p-4 select-none ${Z_CLASS.topBarPopover} ${getSurfaceClass('popover', darkMode)}`}
         >
           {/* Header */}
           <div className="flex items-center justify-between gap-2 mb-3">
@@ -389,11 +394,7 @@ export const FocusPrismDialog = React.memo(function FocusPrismDialog({
             onPointerMove={handleStagePointerMove}
             onPointerLeave={handleStagePointerLeave}
             title={reducedMotion ? '光学心流计时棱镜' : '移动指针可微调棱镜高光与色散角度'}
-            className={`relative flex items-center justify-center rounded-2xl overflow-hidden mb-3 cursor-pointer transition-colors ${
-              darkMode
-                ? 'bg-[#131314]/85 border border-white/[0.06] hover:border-white/[0.11]'
-                : 'bg-[#F8FAFD] border border-black/[0.06] hover:border-black/[0.11]'
-            }`}
+            className={`relative flex items-center justify-center ${UI_RADIUS_CLASSES.card} overflow-hidden mb-3 cursor-pointer ${UI_TOKEN_CLASSES.opticalStage}`}
           >
             <FocusPrismSvg
               pointerNorm={pointerNorm}
@@ -410,7 +411,7 @@ export const FocusPrismDialog = React.memo(function FocusPrismDialog({
           </div>
 
           {/* Precision Countdown Readout & Session Net Word Delta */}
-          <div className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-2xl bg-[var(--surface-input-subtle)] border border-[var(--border-subtle)] mb-3">
+          <div className={`flex items-center justify-between gap-2 px-3 py-2.5 ${UI_RADIUS_CLASSES.card} bg-[var(--surface-input-subtle)] border border-[var(--border-subtle)] mb-3`}>
             <div className="flex items-baseline gap-2 min-w-0">
               <span
                 data-testid="focus-prism-countdown"

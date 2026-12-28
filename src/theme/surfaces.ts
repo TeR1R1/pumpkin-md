@@ -116,4 +116,10 @@ export const UI_TOKEN_CLASSES = {
     'bg-[var(--surface-track)] accent-[var(--accent-primary)]',
   dividerTop:
     'border-t border-[var(--border-divider)]',
+  /** 光学器件内部展示舞台的柔和语义底色（无硬边框） */
+  opticalStage:
+    'bg-[var(--surface-input-subtle)] hover:bg-[var(--surface-hover)] transition-colors',
+  /** 设置表单输入框的语义表面类名 */
+  formInput:
+    'bg-[var(--surface-input)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)]',
 } as const;

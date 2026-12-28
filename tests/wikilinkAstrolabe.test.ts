@@ -304,13 +304,13 @@ describe('Optical Wikilink Astrolabe: non-persistent & lazy chunk guardrails', (
     assert.doesNotMatch(statusSrc, /WikilinkAstrolabe/);
   });
 
-  it('uses centralized Z_CLASS.modal, panel surface, rounded-3xl, tabular-nums, and reducedMotion degradation in dialog & SVG', () => {
+  it('uses centralized Z_CLASS.modal, panel surface, FLOATING_RADIUS_CLASSES.panel, tabular-nums, and reducedMotion degradation in dialog & SVG', () => {
     const dialogSrc = readSrc('src/components/optical/WikilinkAstrolabeDialog.tsx');
     const svgSrc = readSrc('src/components/optical/WikilinkAstrolabeSvg.tsx');
 
     assert.match(dialogSrc, /Z_CLASS\.modal/);
     assert.match(dialogSrc, /getSurfaceClass\('panel',\s*darkMode\)/);
-    assert.match(dialogSrc, /\brounded-3xl\b/);
+    assert.match(dialogSrc, /FLOATING_RADIUS_CLASSES\.panel/);
     assert.match(dialogSrc, /font-editorial-mono tabular-nums/);
     assert.match(dialogSrc, /SmoothSwap/);
     assert.match(dialogSrc, /layoutId="astrolabeFilterActivePill"/);
