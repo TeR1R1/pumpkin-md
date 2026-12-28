@@ -16,16 +16,28 @@ import {
 import { useMotionConfig } from '../contexts/MotionConfigContext';
 import { FLOATING_RADIUS_CLASSES, getSurfaceClass, SURFACE_VAR_CLASSES } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
-import { computeStatusBarVisibility } from '../utils/statusBarVisibility';
 import { WordGoalVial } from './WordGoalVial';
 import { FocusPrismTimer } from './FocusPrismTimer';
 import { focusPrismStore, useFocusPrismSummary } from '../stores/focusPrismStore';
 import { SmoothHorizontalCollapse, SmoothResizeContainer, SmoothSwap, StableLabelSlot } from './MotionPrimitives';
+import {
+  computeStatusBarVisibility,
+  type StatusBarAnchorKind,
+  type StatusBarVisibilityInput,
+  type StatusBarVisibilityResult,
+} from '../utils/statusBarVisibility';
 import type {
   OutlineSlice,
   StatusBarSlice,
   ToastSlice,
 } from '../hooks/useAppSlices';
+
+export {
+  computeStatusBarVisibility,
+  type StatusBarAnchorKind,
+  type StatusBarVisibilityInput,
+  type StatusBarVisibilityResult,
+};
 
 
 export const OutlineRailView = React.memo(function OutlineRailView({
@@ -319,8 +331,8 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
     hasCurrentDoc,
     isDirty,
     saveCurrentDocNow,
-    saveState,
     openSettingsAt,
+    saveState,
     cursorLine,
     cursorCol,
     lineCount,
@@ -422,6 +434,7 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
 
   const isCompactMode = statusBarMode === 'compact';
   const showFullDetails = !isCompactMode || detailsExpanded;
+
   const {
     compactAnchor,
     visibleSaveItem,
@@ -441,15 +454,15 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
     detailsExpanded,
     saveState,
     isDirty,
+    focusMode,
     statusBarShowSaveState,
-    statusBarShowWordCount,
-    statusBarShowReadingTime,
-    statusBarShowCharCount,
     statusBarShowCursorPos,
+    statusBarShowWordCount,
+    statusBarShowCharCount,
+    statusBarShowReadingTime,
     statusBarShowFontSize,
     expWordGoalVial,
     expFocusPrism,
-    focusMode,
   });
 
   const saveLabelKey =
@@ -493,8 +506,8 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
             key="status-bar-metadata-root"
             data-testid="status-bar-metadata"
             data-statusbar-mode={statusBarMode}
+            data-statusbar-anchor={compactAnchor ?? ''}
             data-statusbar-expanded={showFullDetails ? 'true' : 'false'}
-            data-compact-anchor={compactAnchor ?? undefined}
             initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 6 }}

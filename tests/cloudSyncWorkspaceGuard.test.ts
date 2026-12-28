@@ -9,6 +9,7 @@ import {
 import {
   computeContentHash,
   DEFAULT_CLOUD_SYNC_CONFIG,
+  RemoteSyncAuthError,
   resolveSyncConflictItem,
   runIncrementalSync,
   toRelativePath,
@@ -19,6 +20,11 @@ import {
   type RemoteStorageProvider,
   type SyncConflictItem,
 } from '../src/services/cloudSync/index.ts';
+import {
+  WebDavStorageProvider,
+  type WebDavProxyRequest,
+  type WebDavProxyResponse,
+} from '../src/services/cloudSync/providers/webdavProvider.ts';
 import {
   clearAllPendingOps,
   clearAllSyncBaselines,
@@ -1095,5 +1101,449 @@ describe('Cloud sync WorkspaceProvider unification, flush ordering, dirty-tab gu
     await clearAllPendingOps(DEFAULT_SERVER_WORKSPACE_ID);
     assert.equal((await getAllPendingOps(DEFAULT_SERVER_WORKSPACE_ID)).length, 0);
     assert.equal((await getAllPendingOps(localIdbId)).length, 1);
+  });
+
+  it('skips local.readLocalFile on zero-change sync via metadata fast-path, falls back on mtime/size change or dirty tab, and upgrades legacy baselines', async () => {
+    const wsDesc: WorkspaceDescriptor = {
+      id: 'local-idb:fastpath-ws',
+      kind: 'local-idb',
+      name: 'FastPath',
+      rootPath: '/FastPath',
+      supportsLiveReload: false,
+      lastOpenedAt: Date.now(),
+    };
+    const vPathA = '/FastPath/a.md';
+    const vPathB = '/FastPath/b.md';
+    const contentA = 'alpha content';
+    const contentB = 'beta content';
+    const hashA = await computeContentHash(contentA);
+    const hashB = await computeContentHash(contentB);
+
+    // 预置两条基线：a.md 为带完整元数据的新基线，b.md 为缺少 localMtimeMs/localSize 的旧版基线
+    await putSyncBaseline(
+      {
+        path: vPathA,
+        relPath: 'a.md',
+        baseVersion: 'v-a1',
+        localContentHash: hashA,
+        lastSyncedAt: 1000,
+        remoteMtimeMs: 1000,
+        localMtimeMs: 1000,
+        localSize: contentA.length,
+      },
+      wsDesc.id
+    );
+    await putSyncBaseline(
+      {
+        path: vPathB,
+        relPath: 'b.md',
+        baseVersion: 'v-b1',
+        localContentHash: hashB,
+        lastSyncedAt: 1000,
+        remoteMtimeMs: 1000,
+      },
+      wsDesc.id
+    );
+
+    const wsProvider = createMemoryWorkspaceProvider(wsDesc, {
+      [vPathA]: { content: contentA, mtimeMs: 1000 },
+      [vPathB]: { content: contentB, mtimeMs: 1500 },
+    });
+    const remoteProvider = createMemoryRemoteProvider({
+      'a.md': { content: contentA, version: 'v-a1', mtimeMs: 1000 },
+      'b.md': { content: contentB, version: 'v-b1', mtimeMs: 1000 },
+    });
+    const { tabsRef, setTabs } = createTabsState([]);
+
+    const local = createWorkspaceLocalAdapter({
+      provider: wsProvider,
+      wsId: wsDesc.id,
+      allowOverwriteDirtyTabs: false,
+      tabsRef,
+      activeWorkspaceIdRef: { current: wsDesc.id },
+      setTabs,
+      showToast: () => {},
+    });
+
+    // 第 1 次同步：a.md 命中快路径（0 次读取），b.md 为旧基线回退校验并自动回填元数据
+    const run1 = await runIncrementalSync({
+      mode: 'bidirectional',
+      config: ENABLED_CONFIG,
+      provider: remoteProvider,
+      local,
+      rootPath: wsDesc.rootPath,
+    });
+    assert.equal(run1.skipped, 2);
+    assert.deepEqual(wsProvider.calls.readFile, [vPathB]);
+
+    const upgradedBaselines = await getAllSyncBaselines(wsDesc.id);
+    assert.equal(upgradedBaselines[vPathB]?.localMtimeMs, 1500);
+    assert.equal(upgradedBaselines[vPathB]?.localSize, contentB.length);
+
+    // 第 2 次零变更同步：a.md 与已升级的 b.md 均命中快路径，local.readLocalFile 调用次数为 0
+    wsProvider.calls.readFile.length = 0;
+    const run2 = await runIncrementalSync({
+      mode: 'bidirectional',
+      config: ENABLED_CONFIG,
+      provider: remoteProvider,
+      local,
+      rootPath: wsDesc.rootPath,
+    });
+    assert.equal(run2.skipped, 2);
+    assert.equal(wsProvider.calls.readFile.length, 0);
+
+    // 修改 a.md 的 mtimeMs（内容不变），应回退哈希校验并更新基线 mtimeMs
+    wsProvider.files.set(vPathA, { content: contentA, mtimeMs: 2200 });
+    const run3 = await runIncrementalSync({
+      mode: 'bidirectional',
+      config: ENABLED_CONFIG,
+      provider: remoteProvider,
+      local,
+      rootPath: wsDesc.rootPath,
+    });
+    assert.equal(run3.skipped, 2);
+    assert.deepEqual(wsProvider.calls.readFile, [vPathA]);
+    assert.equal((await getAllSyncBaselines(wsDesc.id))[vPathA]?.localMtimeMs, 2200);
+
+    // 脏标签页场景：即使磁盘 mtimeMs/size 未变，存在未保存编辑时必须绕过快路径并上传最新内存内容
+    wsProvider.calls.readFile.length = 0;
+    setTabs([makeTab(vPathA, 'alpha unsaved edit', contentA, 2200)]);
+    const run4 = await runIncrementalSync({
+      mode: 'bidirectional',
+      config: ENABLED_CONFIG,
+      provider: remoteProvider,
+      local,
+      rootPath: wsDesc.rootPath,
+    });
+    assert.deepEqual(run4.uploaded, [vPathA]);
+    assert.equal(remoteProvider.files.get('a.md')?.content, 'alpha unsaved edit');
+  });
+
+  it('bounds concurrency for pull-overwrite and bidirectional sync, enforces serial writes on github, and aborts on auth error', async () => {
+    const wsDesc: WorkspaceDescriptor = {
+      id: 'local-idb:concurrency-ws',
+      kind: 'local-idb',
+      name: 'Concurrency',
+      rootPath: '/Concurrency',
+      supportsLiveReload: false,
+      lastOpenedAt: Date.now(),
+    };
+
+    // 1. 验证 pull-overwrite 有界并发（上限 4）
+    const remoteEntries: Record<string, { content: string; version: string; mtimeMs: number }> = {};
+    for (let i = 0; i < 10; i++) {
+      remoteEntries[`doc-${i}.md`] = {
+        content: `remote content ${i}`,
+        version: `v-${i}`,
+        mtimeMs: 1000 + i,
+      };
+    }
+
+    let inFlightReads = 0;
+    let maxInFlightReads = 0;
+    const baseRemote = createMemoryRemoteProvider(remoteEntries);
+    const delayedRemote: RemoteStorageProvider = {
+      ...baseRemote,
+      async readFile(relPath: string) {
+        inFlightReads++;
+        maxInFlightReads = Math.max(maxInFlightReads, inFlightReads);
+        await new Promise((r) => setTimeout(r, 15));
+        try {
+          return await baseRemote.readFile(relPath);
+        } finally {
+          inFlightReads--;
+        }
+      },
+    };
+
+    const wsProvider = createMemoryWorkspaceProvider(wsDesc, {});
+    const { tabsRef, setTabs } = createTabsState([]);
+    const local = createWorkspaceLocalAdapter({
+      provider: wsProvider,
+      wsId: wsDesc.id,
+      allowOverwriteDirtyTabs: true,
+      tabsRef,
+      activeWorkspaceIdRef: { current: wsDesc.id },
+      setTabs,
+      showToast: () => {},
+    });
+
+    const pullSummary = await runIncrementalSync({
+      mode: 'pull-overwrite',
+      config: ENABLED_CONFIG,
+      provider: delayedRemote,
+      local,
+      rootPath: wsDesc.rootPath,
+      concurrency: 4,
+    });
+    assert.equal(pullSummary.downloaded.length, 10);
+    assert.ok(maxInFlightReads > 1, `期望 pull-overwrite 并发执行，实际最大并发=${maxInFlightReads}`);
+    assert.ok(maxInFlightReads <= 4, `期望 pull-overwrite 并发不超过 4，实际最大并发=${maxInFlightReads}`);
+
+    // 2. 验证 GitHub 提供方远端写入与删除强制串行（并发度 1）
+    const ghWsDesc: WorkspaceDescriptor = {
+      ...wsDesc,
+      id: 'local-idb:github-serial-ws',
+      rootPath: '/GithubSerial',
+    };
+    const localInitial: Record<string, { content: string; mtimeMs: number }> = {};
+    for (let i = 0; i < 6; i++) {
+      localInitial[`/GithubSerial/up-${i}.md`] = { content: `upload ${i}`, mtimeMs: 2000 + i };
+    }
+    const ghWsProvider = createMemoryWorkspaceProvider(ghWsDesc, localInitial);
+    const ghLocal = createWorkspaceLocalAdapter({
+      provider: ghWsProvider,
+      wsId: ghWsDesc.id,
+      allowOverwriteDirtyTabs: false,
+      tabsRef,
+      activeWorkspaceIdRef: { current: ghWsDesc.id },
+      setTabs,
+      showToast: () => {},
+    });
+
+    // 预置 2 个远端待删除基线
+    for (let i = 0; i < 2; i++) {
+      await putSyncBaseline(
+        {
+          path: `/GithubSerial/del-${i}.md`,
+          relPath: `del-${i}.md`,
+          baseVersion: `sha-del-${i}`,
+          localContentHash: 'old-hash',
+          lastSyncedAt: 1000,
+        },
+        ghWsDesc.id
+      );
+    }
+
+    let inFlightMutations = 0;
+    let maxInFlightMutations = 0;
+    const ghBaseRemote = createMemoryRemoteProvider({
+      'del-0.md': { content: 'd0', version: 'sha-del-0', mtimeMs: 1000 },
+      'del-1.md': { content: 'd1', version: 'sha-del-1', mtimeMs: 1000 },
+    });
+    const githubProvider: RemoteStorageProvider = {
+      ...ghBaseRemote,
+      id: 'github',
+      async writeFile(relPath, content, options) {
+        inFlightMutations++;
+        maxInFlightMutations = Math.max(maxInFlightMutations, inFlightMutations);
+        await new Promise((r) => setTimeout(r, 12));
+        try {
+          return await ghBaseRemote.writeFile(relPath, content, options);
+        } finally {
+          inFlightMutations--;
+        }
+      },
+      async deleteFile(relPath, options) {
+        inFlightMutations++;
+        maxInFlightMutations = Math.max(maxInFlightMutations, inFlightMutations);
+        await new Promise((r) => setTimeout(r, 12));
+        try {
+          return await ghBaseRemote.deleteFile(relPath, options);
+        } finally {
+          inFlightMutations--;
+        }
+      },
+    };
+
+    const ghSummary = await runIncrementalSync({
+      mode: 'bidirectional',
+      config: ENABLED_CONFIG,
+      provider: githubProvider,
+      local: ghLocal,
+      rootPath: ghWsDesc.rootPath,
+      concurrency: 4,
+    });
+    assert.equal(ghSummary.uploaded.length, 6);
+    assert.equal(ghSummary.deletedRemote.length, 2);
+    assert.equal(maxInFlightMutations, 1, 'GitHub 远端写入与删除必须严格串行（并发度 1）');
+
+    // 3. 验证遇到 RemoteSyncAuthError 及时中止队列并向外抛出
+    let readAttempts = 0;
+    const authFailProvider: RemoteStorageProvider = {
+      ...baseRemote,
+      async listFiles() {
+        return Array.from({ length: 12 }, (_, i) => ({
+          relPath: `auth-${i}.md`,
+          version: `v-${i}`,
+          size: 10,
+          mtimeMs: 1000,
+        }));
+      },
+      async readFile(relPath: string) {
+        readAttempts++;
+        await new Promise((r) => setTimeout(r, 10));
+        if (relPath === 'auth-0.md') {
+          throw new RemoteSyncAuthError('令牌已失效');
+        }
+        return { relPath, content: 'ok', version: 'v', mtimeMs: 1000 };
+      },
+    };
+
+    await assert.rejects(
+      () =>
+        runIncrementalSync({
+          mode: 'pull-overwrite',
+          config: ENABLED_CONFIG,
+          provider: authFailProvider,
+          local: ghLocal,
+          rootPath: ghWsDesc.rootPath,
+          concurrency: 2,
+        }),
+      (err: unknown) => err instanceof RemoteSyncAuthError
+    );
+    assert.ok(readAttempts < 12, `遇到鉴权致命错误应提前中止，实际发起读取次数=${readAttempts}`);
+  });
+
+  it('traverses nested WebDAV directories with bounded concurrent BFS and deduplicates concurrent MKCOL requests', async () => {
+    const buildMultistatusXml = (
+      items: Array<{ href: string; isCollection?: boolean; etag?: string; size?: number }>
+    ): string => {
+      const responses = items
+        .map(
+          (item) => `<d:response>
+            <d:href>${item.href}</d:href>
+            <d:propstat>
+              <d:prop>
+                <d:resourcetype>${item.isCollection ? '<d:collection/>' : ''}</d:resourcetype>
+                ${item.etag ? `<d:getetag>"${item.etag}"</d:getetag>` : ''}
+                <d:getcontentlength>${item.size ?? 12}</d:getcontentlength>
+                <d:getlastmodified>Mon, 01 Jan 2024 00:00:00 GMT</d:getlastmodified>
+              </d:prop>
+              <d:status>HTTP/1.1 200 OK</d:status>
+            </d:propstat>
+          </d:response>`
+        )
+        .join('');
+      return `<?xml version="1.0" encoding="utf-8"?><d:multistatus xmlns:d="DAV:">${responses}</d:multistatus>`;
+    };
+
+    const dirListings: Record<string, string> = {
+      '/dav/root/': buildMultistatusXml([
+        { href: '/dav/root/', isCollection: true },
+        { href: '/dav/root/dir1/', isCollection: true },
+        { href: '/dav/root/dir2/', isCollection: true },
+        { href: '/dav/root/dir3/', isCollection: true },
+        { href: '/dav/root/dir4/', isCollection: true },
+        { href: '/dav/root/dir5/', isCollection: true },
+        { href: '/dav/root/dir6/', isCollection: true },
+        { href: '/dav/root/index.md', etag: 'e-root' },
+      ]),
+      '/dav/root/dir1/': buildMultistatusXml([
+        { href: '/dav/root/dir1/', isCollection: true },
+        { href: '/dav/root/dir1/nested/', isCollection: true },
+        { href: '/dav/root/dir1/a.md', etag: 'e-1' },
+      ]),
+      '/dav/root/dir1/nested/': buildMultistatusXml([
+        { href: '/dav/root/dir1/nested/', isCollection: true },
+        { href: '/dav/root/dir1/nested/deep.md', etag: 'e-deep' },
+      ]),
+    };
+    for (let i = 2; i <= 6; i++) {
+      dirListings[`/dav/root/dir${i}/`] = buildMultistatusXml([
+        { href: `/dav/root/dir${i}/`, isCollection: true },
+        { href: `/dav/root/dir${i}/file${i}.md`, etag: `e-${i}` },
+      ]);
+    }
+
+    let inFlightPropfind = 0;
+    let maxInFlightPropfind = 0;
+    const mkcolCounts = new Map<string, number>();
+
+    const transport = async (req: WebDavProxyRequest): Promise<WebDavProxyResponse> => {
+      const pathname = new URL(req.url).pathname;
+      if (req.method === 'PROPFIND') {
+        inFlightPropfind++;
+        maxInFlightPropfind = Math.max(maxInFlightPropfind, inFlightPropfind);
+        await new Promise((r) => setTimeout(r, 15));
+        try {
+          const xml = dirListings[pathname];
+          if (!xml) {
+            return { status: 404, statusText: 'Not Found', headers: {}, body: '' };
+          }
+          return { status: 207, statusText: 'Multi-Status', headers: {}, body: xml };
+        } finally {
+          inFlightPropfind--;
+        }
+      }
+
+      if (req.method === 'MKCOL') {
+        await new Promise((r) => setTimeout(r, 15));
+        mkcolCounts.set(pathname, (mkcolCounts.get(pathname) ?? 0) + 1);
+        return { status: 201, statusText: 'Created', headers: {}, body: '' };
+      }
+
+      if (req.method === 'PUT') {
+        return {
+          status: 201,
+          statusText: 'Created',
+          headers: { etag: '"put-v1"' },
+          body: '',
+        };
+      }
+
+      return { status: 200, statusText: 'OK', headers: {}, body: '' };
+    };
+
+    const provider = new WebDavStorageProvider(
+      {
+        preset: 'custom',
+        serverUrl: 'https://dav.example.com/dav/',
+        username: 'u',
+        rootPath: '/root',
+      },
+      'p',
+      transport,
+      { listConcurrency: 4 }
+    );
+
+    const listed = await provider.listFiles();
+    const listedPaths = listed.map((f) => f.relPath).sort();
+    assert.deepEqual(listedPaths, [
+      'dir1/a.md',
+      'dir1/nested/deep.md',
+      'dir2/file2.md',
+      'dir3/file3.md',
+      'dir4/file4.md',
+      'dir5/file5.md',
+      'dir6/file6.md',
+      'index.md',
+    ]);
+    assert.ok(maxInFlightPropfind > 1, `期望 PROPFIND 并发执行，实际最大并发=${maxInFlightPropfind}`);
+    assert.ok(maxInFlightPropfind <= 4, `期望 PROPFIND 并发不超过 4，实际最大并发=${maxInFlightPropfind}`);
+
+    // 并发写入同目录多个文件：每级目录仅应发送 1 次 MKCOL
+    await Promise.all([
+      provider.writeFile('sub/deep/1.md', 'one'),
+      provider.writeFile('sub/deep/2.md', 'two'),
+      provider.writeFile('sub/deep/3.md', 'three'),
+    ]);
+    assert.equal(mkcolCounts.get('/dav/root/'), 1);
+    assert.equal(mkcolCounts.get('/dav/root/sub/'), 1);
+    assert.equal(mkcolCounts.get('/dav/root/sub/deep/'), 1);
+
+    // 再次写入同目录文件：命中已确认目录缓存，不再发送任何 MKCOL
+    await provider.writeFile('sub/deep/4.md', 'four');
+    assert.equal(mkcolCounts.get('/dav/root/'), 1);
+    assert.equal(mkcolCounts.get('/dav/root/sub/'), 1);
+    assert.equal(mkcolCounts.get('/dav/root/sub/deep/'), 1);
+
+    // 验证根目录 404 返回空数组与 401 抛出 RemoteSyncAuthError
+    const emptyProvider = new WebDavStorageProvider(
+      { preset: 'custom', serverUrl: 'https://dav.example.com/dav/', username: 'u', rootPath: '/missing' },
+      'p',
+      async () => ({ status: 404, statusText: 'Not Found', headers: {}, body: '' })
+    );
+    assert.deepEqual(await emptyProvider.listFiles(), []);
+
+    const authErrProvider = new WebDavStorageProvider(
+      { preset: 'custom', serverUrl: 'https://dav.example.com/dav/', username: 'u', rootPath: '/root' },
+      'p',
+      async () => ({ status: 401, statusText: 'Unauthorized', headers: {}, body: '' })
+    );
+    await assert.rejects(
+      () => authErrProvider.listFiles(),
+      (err: unknown) => err instanceof RemoteSyncAuthError
+    );
   });
 });

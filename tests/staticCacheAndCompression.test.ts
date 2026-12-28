@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
@@ -11,10 +12,12 @@ import {
   type ServerInstance,
 } from '../server.ts';
 import {
+  getPreferredCompressionEncodings,
   hasNoTransformDirective,
   isCompressibleContentType,
   selectCompressionEncoding,
 } from '../server/compressionMiddleware.ts';
+import { precompressStaticAssets } from '../server/vitePrecompressPlugin.ts';
 
 interface RawHttpResponse {
   statusCode: number;
@@ -599,6 +602,284 @@ describe('Production layered static caching & node:zlib compression', () => {
       assert.equal(svgRes.headers['content-encoding'], 'br');
       assert.match(String(svgRes.headers['vary'] ?? ''), /Accept-Encoding/i);
       assert.equal(zlib.brotliDecompressSync(svgRes.body).toString('utf-8'), svgContent);
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+});
+
+describe('Build-time static asset precompression plugin (node:zlib)', () => {
+  it('generates .br and .gz sidecars for >=1024B text assets, skips small/binary/incompressible files, and keeps originals', async () => {
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'pumpkin-md-precompress-'));
+    try {
+      const assetsDir = path.join(tempDir, 'assets');
+      await fs.mkdir(assetsDir, { recursive: true });
+
+      const appJs = `export const msg = ${JSON.stringify('pumpkin-md-precompress-'.repeat(160))};\n`;
+      const chunkMjs = `export function run() { return ${JSON.stringify('module-chunk-'.repeat(140))}; }\n`;
+      const styleCss = Array.from(
+        { length: 50 },
+        (_, i) => `.card-${i} { background: #fbf8f3; color: #2b241d; padding: 12px; }`
+      ).join('\n');
+      const iconSvg = `<svg xmlns="http://www.w3.org/2000/svg">${'<path d="M0 0h10v10H0z" />'.repeat(60)}</svg>`;
+      const manifestJson = JSON.stringify(
+        Array.from({ length: 80 }, (_, i) => ({ id: i, label: `item-${i}`, active: true })),
+        null,
+        2
+      );
+      const notesTxt = 'Pumpkin MD build-time precompression text fixture.\n'.repeat(40);
+      const tinyJs = 'export const tiny = 1;\n';
+      const pngBytes = Buffer.concat([
+        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+        Buffer.alloc(4096, 0x33),
+      ]);
+      // High-entropy pseudo-random bytes saved as .txt -> compression will not shrink it
+      const incompressibleTxt = crypto.randomBytes(2048);
+
+      await Promise.all([
+        fs.writeFile(path.join(assetsDir, 'app-hash.js'), appJs, 'utf-8'),
+        fs.writeFile(path.join(assetsDir, 'chunk-hash.mjs'), chunkMjs, 'utf-8'),
+        fs.writeFile(path.join(assetsDir, 'style-hash.css'), styleCss, 'utf-8'),
+        fs.writeFile(path.join(assetsDir, 'icon-hash.svg'), iconSvg, 'utf-8'),
+        fs.writeFile(path.join(assetsDir, 'manifest-hash.json'), manifestJson, 'utf-8'),
+        fs.writeFile(path.join(assetsDir, 'notes-hash.txt'), notesTxt, 'utf-8'),
+        fs.writeFile(path.join(assetsDir, 'tiny-hash.js'), tinyJs, 'utf-8'),
+        fs.writeFile(path.join(assetsDir, 'image-hash.png'), pngBytes),
+        fs.writeFile(path.join(assetsDir, 'random-hash.txt'), incompressibleTxt),
+      ]);
+
+      const report = await precompressStaticAssets(assetsDir);
+      assert.equal(report.compressedFiles, 6);
+      assert.equal(report.brWritten, 6);
+      assert.equal(report.gzWritten, 6);
+
+      const expectedTextFiles: Array<[string, string]> = [
+        ['app-hash.js', appJs],
+        ['chunk-hash.mjs', chunkMjs],
+        ['style-hash.css', styleCss],
+        ['icon-hash.svg', iconSvg],
+        ['manifest-hash.json', manifestJson],
+        ['notes-hash.txt', notesTxt],
+      ];
+
+      for (const [fileName, expectedContent] of expectedTextFiles) {
+        const origPath = path.join(assetsDir, fileName);
+        const [origBuf, brBuf, gzBuf] = await Promise.all([
+          fs.readFile(origPath),
+          fs.readFile(`${origPath}.br`),
+          fs.readFile(`${origPath}.gz`),
+        ]);
+        assert.equal(origBuf.toString('utf-8'), expectedContent);
+        assert.ok(brBuf.byteLength < origBuf.byteLength, `${fileName}.br should be smaller`);
+        assert.ok(gzBuf.byteLength < origBuf.byteLength, `${fileName}.gz should be smaller`);
+        assert.equal(zlib.brotliDecompressSync(brBuf).toString('utf-8'), expectedContent);
+        assert.equal(zlib.gunzipSync(gzBuf).toString('utf-8'), expectedContent);
+      }
+
+      // Small file, PNG binary, and incompressible file must not produce sidecars
+      for (const skippedName of ['tiny-hash.js', 'image-hash.png', 'random-hash.txt']) {
+        await assert.rejects(() => fs.access(path.join(assetsDir, `${skippedName}.br`)));
+        await assert.rejects(() => fs.access(path.join(assetsDir, `${skippedName}.gz`)));
+      }
+    } finally {
+      await fs.rm(tempDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('Production server precompressed /assets direct serving', () => {
+  it('serves precompressed .br/.gz directly with exact Content-Length, original Content-Type, distinct ETags, 304, fallbacks, and traversal protection', async () => {
+    const ctx = await createProdDistServer();
+
+    try {
+      // Precompress dist/assets fixtures using the build-time precompression helper
+      const report = await precompressStaticAssets(ctx.assetsDir);
+      assert.ok(report.brWritten >= 3);
+      assert.ok(report.gzWritten >= 3);
+
+      // Add a fixture with ONLY .gz sidecar to test graceful degradation from br -> gzip
+      const gzOnlyJs = `export const gzOnly = ${JSON.stringify('gzip-only-fallback-'.repeat(120))};\n`;
+      const gzOnlyPath = path.join(ctx.assetsDir, 'gzonly-abc123.js');
+      const gzOnlyBuf = zlib.gzipSync(Buffer.from(gzOnlyJs, 'utf-8'), { level: 9 });
+      await Promise.all([
+        fs.writeFile(gzOnlyPath, gzOnlyJs, 'utf-8'),
+        fs.writeFile(`${gzOnlyPath}.gz`, gzOnlyBuf),
+      ]);
+
+      // Add a fixture with NO sidecar files to test transparent fallback to dynamic compression
+      const dynamicOnlyJs = `export const dynOnly = ${JSON.stringify('dynamic-fallback-'.repeat(120))};\n`;
+      await fs.writeFile(path.join(ctx.assetsDir, 'dynonly-abc123.js'), dynamicOnlyJs, 'utf-8');
+
+      // Add a secret file outside dist/assets to verify traversal protection
+      await fs.writeFile(path.join(ctx.distDir, 'secret.txt'), 'top-secret-outside-assets', 'utf-8');
+
+      const [diskAppBr, diskAppGz, diskCssGz, diskSvgBr] = await Promise.all([
+        fs.readFile(path.join(ctx.assetsDir, 'app-abc123.js.br')),
+        fs.readFile(path.join(ctx.assetsDir, 'app-abc123.js.gz')),
+        fs.readFile(path.join(ctx.assetsDir, 'style-abc123.css.gz')),
+        fs.readFile(path.join(ctx.assetsDir, 'icon-abc123.svg.br')),
+      ]);
+
+      // 1. Precompressed .br hit: exact bytes, exact Content-Length, original Content-Type, immutable Cache-Control
+      const jsBr = await rawRequest(ctx.baseUrl, '/assets/app-abc123.js', {
+        headers: { 'Accept-Encoding': 'gzip, deflate, br' },
+      });
+      assert.equal(jsBr.statusCode, 200);
+      assert.equal(jsBr.headers['content-encoding'], 'br');
+      assert.equal(jsBr.headers['content-length'], String(diskAppBr.byteLength));
+      assert.match(String(jsBr.headers['content-type'] ?? ''), /javascript/i);
+      assert.equal(jsBr.headers['cache-control'], 'public, max-age=31536000, immutable');
+      assert.match(String(jsBr.headers['vary'] ?? ''), /Accept-Encoding/i);
+      assert.ok(jsBr.headers['last-modified']);
+      assert.deepEqual(jsBr.body, diskAppBr);
+      assert.equal(zlib.brotliDecompressSync(jsBr.body).toString('utf-8'), ctx.fixtures.appJs);
+
+      // 2. Precompressed .gz hit: exact bytes, exact Content-Length, distinct ETag from .br
+      const jsGz = await rawRequest(ctx.baseUrl, '/assets/app-abc123.js', {
+        headers: { 'Accept-Encoding': 'gzip' },
+      });
+      assert.equal(jsGz.statusCode, 200);
+      assert.equal(jsGz.headers['content-encoding'], 'gzip');
+      assert.equal(jsGz.headers['content-length'], String(diskAppGz.byteLength));
+      assert.match(String(jsGz.headers['content-type'] ?? ''), /javascript/i);
+      assert.deepEqual(jsGz.body, diskAppGz);
+      assert.equal(zlib.gunzipSync(jsGz.body).toString('utf-8'), ctx.fixtures.appJs);
+
+      const brEtag = String(jsBr.headers['etag'] ?? '');
+      const gzEtag = String(jsGz.headers['etag'] ?? '');
+      assert.ok(brEtag.length > 0);
+      assert.ok(gzEtag.length > 0);
+      assert.notEqual(brEtag, gzEtag);
+
+      // 3. CSS & SVG precompressed direct hits preserve original MIME types and exact Content-Length
+      const cssGz = await rawRequest(ctx.baseUrl, '/assets/style-abc123.css', {
+        headers: { 'Accept-Encoding': 'gzip' },
+      });
+      assert.equal(cssGz.statusCode, 200);
+      assert.equal(cssGz.headers['content-encoding'], 'gzip');
+      assert.equal(cssGz.headers['content-length'], String(diskCssGz.byteLength));
+      assert.match(String(cssGz.headers['content-type'] ?? ''), /text\/css/i);
+      assert.deepEqual(cssGz.body, diskCssGz);
+
+      const svgBr = await rawRequest(ctx.baseUrl, '/assets/icon-abc123.svg', {
+        headers: { 'Accept-Encoding': 'br' },
+      });
+      assert.equal(svgBr.statusCode, 200);
+      assert.equal(svgBr.headers['content-encoding'], 'br');
+      assert.equal(svgBr.headers['content-length'], String(diskSvgBr.byteLength));
+      assert.match(String(svgBr.headers['content-type'] ?? ''), /image\/svg\+xml/i);
+      assert.deepEqual(svgBr.body, diskSvgBr);
+
+      // 4. Conditional If-None-Match: matching br ETag -> 304; mismatched gzip ETag on br request -> 200
+      const brNotModified = await rawRequest(ctx.baseUrl, '/assets/app-abc123.js', {
+        headers: {
+          'Accept-Encoding': 'br, gzip',
+          'If-None-Match': brEtag,
+        },
+      });
+      assert.equal(brNotModified.statusCode, 304);
+      assert.equal(brNotModified.headers['etag'], brEtag);
+      assert.equal(brNotModified.headers['cache-control'], 'public, max-age=31536000, immutable');
+      assert.match(String(brNotModified.headers['vary'] ?? ''), /Accept-Encoding/i);
+      assert.equal(brNotModified.body.byteLength, 0);
+
+      const crossEncodingEtag = await rawRequest(ctx.baseUrl, '/assets/app-abc123.js', {
+        headers: {
+          'Accept-Encoding': 'br, gzip',
+          'If-None-Match': gzEtag,
+        },
+      });
+      assert.equal(crossEncodingEtag.statusCode, 200);
+      assert.equal(crossEncodingEtag.headers['content-encoding'], 'br');
+      assert.equal(crossEncodingEtag.headers['etag'], brEtag);
+      assert.deepEqual(crossEncodingEtag.body, diskAppBr);
+
+      // 5. Client accepts br + gzip, disk only has .gz -> degrades gracefully to .gz direct serving
+      assert.deepEqual(getPreferredCompressionEncodings('gzip, deflate, br'), ['br', 'gzip']);
+      const gzDegraded = await rawRequest(ctx.baseUrl, '/assets/gzonly-abc123.js', {
+        headers: { 'Accept-Encoding': 'gzip, deflate, br' },
+      });
+      assert.equal(gzDegraded.statusCode, 200);
+      assert.equal(gzDegraded.headers['content-encoding'], 'gzip');
+      assert.equal(gzDegraded.headers['content-length'], String(gzOnlyBuf.byteLength));
+      assert.deepEqual(gzDegraded.body, gzOnlyBuf);
+
+      // 6. Missing sidecar files -> transparently falls back to express.static + dynamic compression
+      const dynFallback = await rawRequest(ctx.baseUrl, '/assets/dynonly-abc123.js', {
+        headers: { 'Accept-Encoding': 'br, gzip' },
+      });
+      assert.equal(dynFallback.statusCode, 200);
+      assert.equal(dynFallback.headers['content-encoding'], 'br');
+      assert.equal(dynFallback.headers['content-length'], undefined);
+      assert.equal(zlib.brotliDecompressSync(dynFallback.body).toString('utf-8'), dynamicOnlyJs);
+
+      // 7. Range / HEAD / identity / br;q=0 -> falls back to original uncompressed file
+      const rangeRes = await rawRequest(ctx.baseUrl, '/assets/app-abc123.js', {
+        headers: { 'Accept-Encoding': 'br, gzip', Range: 'bytes=0-15' },
+      });
+      assert.equal(rangeRes.statusCode, 206);
+      assert.equal(rangeRes.headers['content-encoding'], undefined);
+      assert.equal(rangeRes.body.toString('utf-8'), ctx.fixtures.appJs.slice(0, 16));
+
+      const headRes = await rawRequest(ctx.baseUrl, '/assets/app-abc123.js', {
+        method: 'HEAD',
+        headers: { 'Accept-Encoding': 'br, gzip' },
+      });
+      assert.equal(headRes.statusCode, 200);
+      assert.equal(headRes.headers['content-encoding'], undefined);
+      assert.equal(headRes.body.byteLength, 0);
+
+      for (const headers of [
+        { 'Accept-Encoding': 'identity' },
+        { 'Accept-Encoding': 'br;q=0' },
+      ] as http.OutgoingHttpHeaders[]) {
+        const plainRes = await rawRequest(ctx.baseUrl, '/assets/app-abc123.js', { headers });
+        assert.equal(plainRes.statusCode, 200);
+        assert.equal(plainRes.headers['content-encoding'], undefined);
+        assert.equal(plainRes.body.toString('utf-8'), ctx.fixtures.appJs);
+        assert.notEqual(String(plainRes.headers['etag'] ?? ''), brEtag);
+        assert.notEqual(String(plainRes.headers['etag'] ?? ''), gzEtag);
+      }
+
+      // 8. Directory traversal & missing asset protection -> blocked / 404 plain text + no-store
+      // Note: pass raw path directly to http.request so WHATWG URL does not normalize %2e%2e client-side
+      const baseParsed = new URL(ctx.baseUrl);
+      const traversalRes = await new Promise<RawHttpResponse>((resolve, reject) => {
+        const req = http.request(
+          {
+            hostname: baseParsed.hostname,
+            port: Number(baseParsed.port),
+            path: '/assets/%2e%2e/secret.txt',
+            method: 'GET',
+            headers: { 'Accept-Encoding': 'br, gzip' },
+          },
+          (res) => {
+            const chunks: Buffer[] = [];
+            res.on('data', (chunk: Buffer) => chunks.push(chunk));
+            res.on('end', () =>
+              resolve({
+                statusCode: res.statusCode ?? 0,
+                headers: res.headers,
+                body: Buffer.concat(chunks),
+              })
+            );
+            res.on('error', reject);
+          }
+        );
+        req.on('error', reject);
+        req.end();
+      });
+      assert.ok(traversalRes.statusCode === 403 || traversalRes.statusCode === 404);
+      assert.equal(traversalRes.headers['cache-control'], 'no-store');
+      assert.match(String(traversalRes.headers['content-type'] ?? ''), /text\/plain/i);
+      assert.doesNotMatch(traversalRes.body.toString('utf-8'), /top-secret-outside-assets/);
+
+      const missingBrRes = await rawRequest(ctx.baseUrl, '/assets/missing-deadbeef.js.br', {
+        headers: { 'Accept-Encoding': 'br, gzip' },
+      });
+      assert.equal(missingBrRes.statusCode, 404);
+      assert.equal(missingBrRes.headers['cache-control'], 'no-store');
+      assert.match(String(missingBrRes.headers['content-type'] ?? ''), /text\/plain/i);
     } finally {
       await ctx.cleanup();
     }

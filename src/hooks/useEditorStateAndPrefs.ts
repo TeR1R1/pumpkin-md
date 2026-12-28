@@ -96,8 +96,8 @@ export function useEditorStateAndPrefs() {
   const [showFootnotePreview, setShowFootnotePreview] = useState<boolean>(() => parseBooleanPref(safeGetItem('teriri_ui_footnote_preview'), true));
   const [showRichPreviewDock, setShowRichPreviewDock] = useState<boolean>(() => parseBooleanPref(safeGetItem('teriri_ui_rich_preview_dock'), true));
   const [frontmatterDisplayMode, setFrontmatterDisplayMode] = useState<FrontmatterDisplayMode>(() => {
-    const raw = safeGetItem('teriri_ui_frontmatter_display');
-    return raw === 'expanded' || raw === 'hidden' ? raw : 'collapsed';
+    const v = safeGetItem('teriri_ui_frontmatter_display');
+    return v === 'expanded' || v === 'hidden' ? v : 'collapsed';
   });
   const [wordWrap, setWordWrap] = useState<boolean>(() => parseBooleanPref(safeGetItem('teriri_word_wrap'), true));
   const [tabSize, setTabSize] = useState<number>(() => parseBoundedNumericPref('tabSize', safeGetItem('teriri_tab_size')));
@@ -359,8 +359,7 @@ export function useEditorStateAndPrefs() {
     wordWrap, tabSize, zenWidth, showOutlineRail, topBarShowCloudSync, topBarShowSplitToggle,
     topBarShowFocusToggle, statusBarMode, statusBarShowSaveState, statusBarShowCursorPos,
     statusBarShowWordCount, statusBarShowCharCount, statusBarShowReadingTime, statusBarShowFontSize,
-    statusBarShowReadingProgress, headingCollapseHintMode, showFootnotePreview, showRichPreviewDock,
-    frontmatterDisplayMode, liveMarkdown, readableMdMode,
+    statusBarShowReadingProgress, headingCollapseHintMode, showFootnotePreview, showRichPreviewDock, frontmatterDisplayMode, liveMarkdown, readableMdMode,
     activeWorkspace.id, activeTabPath, openTabPathsSig,
     expandedDirs, explorerPinned, outlinePinned, autoPair,
     autoPairRules, themeMode, darkMode, splitViewMode, splitViewWidthPct, animPreset,
@@ -545,9 +544,9 @@ export function useEditorStateAndPrefs() {
     statusBarShowWordCount, setStatusBarShowWordCount, statusBarShowCharCount, setStatusBarShowCharCount,
     statusBarShowReadingTime, setStatusBarShowReadingTime,
     statusBarShowFontSize, setStatusBarShowFontSize, statusBarShowReadingProgress, setStatusBarShowReadingProgress,
-    headingCollapseHintMode, setHeadingCollapseHintMode,
-    showFootnotePreview, setShowFootnotePreview, showRichPreviewDock, setShowRichPreviewDock,
-    frontmatterDisplayMode, setFrontmatterDisplayMode, outlinePinned, setOutlinePinned,
+    headingCollapseHintMode, setHeadingCollapseHintMode, showFootnotePreview, setShowFootnotePreview,
+    showRichPreviewDock, setShowRichPreviewDock, frontmatterDisplayMode, setFrontmatterDisplayMode,
+    outlinePinned, setOutlinePinned,
     explorerPinned, setExplorerPinned, wordWrap, setWordWrap, tabSize, setTabSize,
     autoPair, setAutoPair, autoPairRules, setAutoPairRules,
     animPreset, setAnimPreset, animStiffness, setAnimStiffness, animDamping, setAnimDamping,

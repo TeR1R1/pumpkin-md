@@ -328,7 +328,7 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
     [reducedMotion]
   );
 
-  // 打开设置中心时按需直达指定分区或滚动高亮目标设置项
+  // 打开设置中心或目标变更时，支持直达指定设置项并滚动高亮，否则按初始分区定位
   useEffect(() => {
     const initialCat = props.initialSettingsCategory;
     const initialItemId = props.initialSettingsItemId;

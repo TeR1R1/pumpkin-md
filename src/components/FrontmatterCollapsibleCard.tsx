@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, SlidersHorizontal } from 'lucide-react';
 import { motion } from 'motion/react';
-import type { FrontmatterDisplayMode, SemanticPalette } from '../types/editor';
+import type { SemanticPalette } from '../types/editor';
 import type {
   FrontmatterEntry,
   YamlFrontmatterBlock,
@@ -13,7 +13,7 @@ export interface FrontmatterCollapsibleCardProps {
   frontmatter: YamlFrontmatterBlock;
   darkMode: boolean;
   palette: SemanticPalette;
-  displayMode?: Exclude<FrontmatterDisplayMode, 'hidden'>;
+  defaultExpanded?: boolean;
   onTagClick?: (tag: string) => void;
   onDoubleClickLine?: (lineNumber: number) => void;
 }
@@ -92,16 +92,17 @@ function buildSummaryChips(entries: readonly FrontmatterEntry[]): SummaryChip[] 
 export const FrontmatterCollapsibleCard = React.memo(function FrontmatterCollapsibleCard({
   frontmatter,
   palette,
-  displayMode = 'collapsed',
+  defaultExpanded = false,
   onTagClick,
   onDoubleClickLine,
 }: FrontmatterCollapsibleCardProps) {
-  const [expanded, setExpanded] = useState(displayMode === 'expanded');
+  const [expanded, setExpanded] = useState(defaultExpanded);
   const { uiSpring, reducedMotion } = useMotionConfig();
 
+  // 当设置在折叠/展开模式间切换时，同步重置卡片的初始展开状态
   useEffect(() => {
-    setExpanded(displayMode === 'expanded');
-  }, [displayMode]);
+    setExpanded(defaultExpanded);
+  }, [defaultExpanded]);
 
   const summaryChips = useMemo(
     () => buildSummaryChips(frontmatter.entries),

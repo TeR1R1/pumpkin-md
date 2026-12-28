@@ -326,6 +326,10 @@ describe('UI visibility, zero idle dimming, and configurable workspace invariant
     const viewSrc = readSrc('src/components/settings/MaximizedSettingsView.tsx');
     assert.match(viewSrc, /props\.initialSettingsItemId/);
     assert.match(viewSrc, /handleJumpToSettingItem\(initialCat,\s*initialItemId\)/);
+
+    const workspaceSyncSrc = readSrc('src/hooks/useWorkspaceSync.ts');
+    assert.match(workspaceSyncSrc, /const openSettingsAt = useCallback/);
+    assert.match(workspaceSyncSrc, /setInitialSettingsItemId\(itemId \?\? null\)/);
   });
 
   it('persists and wires all four auxiliary overlay toggles across settings and consumers', () => {
@@ -362,17 +366,18 @@ describe('UI visibility, zero idle dimming, and configurable workspace invariant
 
     const dualLayerSrc = readSrc('src/components/DualLayerEditorView.tsx');
     assert.match(dualLayerSrc, /!readableMdMode && showRichPreviewDock &&/);
+    assert.match(dualLayerSrc, /footnotePreviewMounted && showFootnotePreview &&/);
     assert.match(dualLayerSrc, /if \(showFootnotePreview\)\s*\{\s*handleFootnoteDelegatedMouseOver\(e\)/);
     assert.match(dualLayerSrc, /state=\{showFootnotePreview \? footnotePreviewState : null\}/);
     assert.match(dualLayerSrc, /frontmatterDisplayMode=\{frontmatterDisplayMode\}/);
 
     const rendererSrc = readSrc('src/utils/readableMarkdownRenderer.tsx');
     assert.match(rendererSrc, /vStart === 0 && frontmatterDisplayMode !== 'hidden'/);
-    assert.match(rendererSrc, /displayMode=\{frontmatterDisplayMode\}/);
+    assert.match(rendererSrc, /defaultExpanded=\{frontmatterDisplayMode === 'expanded'\}/);
 
     const fmCardSrc = readSrc('src/components/FrontmatterCollapsibleCard.tsx');
-    assert.match(fmCardSrc, /useState\(displayMode === 'expanded'\)/);
-    assert.match(fmCardSrc, /setExpanded\(displayMode === 'expanded'\)/);
+    assert.match(fmCardSrc, /defaultExpanded = false/);
+    assert.match(fmCardSrc, /setExpanded\(defaultExpanded\)/);
   });
 });
 

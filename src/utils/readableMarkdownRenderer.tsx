@@ -1446,7 +1446,7 @@ export function renderRichLiveMarkdown(
           frontmatter={frontmatter}
           darkMode={darkMode}
           palette={palette}
-          displayMode={frontmatterDisplayMode}
+          defaultExpanded={frontmatterDisplayMode === 'expanded'}
           onTagClick={onTagClick}
           onDoubleClickLine={onDoubleClickLine}
         />

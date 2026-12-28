@@ -2194,12 +2194,12 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [footnotePreviewState, dismissFootnotePreview]);
 
-  // Dismiss footnote preview on scroll, mode switch, or document switch
+  // Dismiss footnote preview on scroll, mode switch, document switch, or when toggle is disabled
   useEffect(() => {
-    if (isScrolling) {
+    if (isScrolling || !showFootnotePreview) {
       dismissFootnotePreview();
     }
-  }, [isScrolling, readableMdMode, currentDoc?.path, dismissFootnotePreview]);
+  }, [isScrolling, showFootnotePreview, readableMdMode, currentDoc?.path, dismissFootnotePreview]);
 
   useEffect(() => {
     return () => {
@@ -2400,7 +2400,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
                   />
                 </Suspense>
               )}
-              {footnotePreviewMounted && (
+              {footnotePreviewMounted && showFootnotePreview && (
                 <Suspense fallback={null}>
                   <FootnotePreviewCard
                     state={showFootnotePreview ? footnotePreviewState : null}

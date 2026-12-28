@@ -7,6 +7,7 @@ import { fileURLToPath } from 'url';
 import type { ViteDevServer } from 'vite';
 import { createWebDavProxyHandler } from './server/webdavProxy';
 import { createCompressionMiddleware } from './server/compressionMiddleware';
+import { createPrecompressedStaticMiddleware } from './server/precompressedStaticMiddleware';
 import {
   createServerConfig,
   type ServerConfig,
@@ -74,7 +75,8 @@ export async function createServerInstance(
   app.get(['/api/fs/watch', '/api/hot-reload'], sseHub.registerClient);
 
   // Controlled anti-CORS WebDAV proxy with SSRF protection (credentials forwarded in-memory only)
-  app.post('/api/sync/webdav-proxy', createWebDavProxyHandler(config.isProd));
+  const webdavProxyHandler = createWebDavProxyHandler(config.isProd);
+  app.post('/api/sync/webdav-proxy', webdavProxyHandler);
 
   // Prevent unknown /api/* routes from falling through to Vite's SPA HTML fallback
   app.use('/api', apiNotFoundMiddleware);
@@ -88,9 +90,10 @@ export async function createServerInstance(
   const isProdBuild = config.isProd && fsSync.existsSync(distDir);
 
   if (isProdBuild) {
-    // 带哈希的构建产物启用一年 immutable 强缓存，并禁用 fallthrough 防止缺失资源回退为 HTML
+    // 带哈希的构建产物优先直出预压缩 .br/.gz 产物并启用一年 immutable 强缓存，禁用 fallthrough 防止缺失资源回退为 HTML
     app.use(
       '/assets',
+      createPrecompressedStaticMiddleware(distAssetsDir),
       express.static(distAssetsDir, {
         etag: true,
         lastModified: true,
@@ -199,6 +202,7 @@ export async function createServerInstance(
       if (closePromise) return closePromise;
       closePromise = (async () => {
         sseHub.close();
+        webdavProxyHandler.close();
 
         if (instance.httpServer) {
           const serverToClose = instance.httpServer;

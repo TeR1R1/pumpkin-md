@@ -326,7 +326,7 @@ export function useAppSlices(domains: AppDomainBundle) {
         });
       },
 
-      // Settings & Cloud sync navigation actions
+      // Cloud sync & Settings direct navigation actions
       openSettingsAt: (
         ...args: Parameters<WorkspaceSyncState['openSettingsAt']>
       ) => latestRef.current.workspaceSync.openSettingsAt(...args),
@@ -891,8 +891,8 @@ export function useAppSlices(domains: AppDomainBundle) {
       statusBarShowReadingProgress: editorState.statusBarShowReadingProgress,
       readingProgressFillRef: editorState.readingProgressFillRef,
       saveCurrentDocNow: actions.saveCurrentDocNow,
-      setControlCenterOpen: editorState.setControlCenterOpen,
       openSettingsAt: actions.openSettingsAt,
+      setControlCenterOpen: editorState.setControlCenterOpen,
       expWordGoalVial: editorState.expWordGoalVial,
       wordGoalTarget: editorState.wordGoalTarget,
       setWordGoalTarget: editorState.setWordGoalTarget,

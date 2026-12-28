@@ -91,12 +91,13 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
   >(null);
   const [initialSettingsCategory, setInitialSettingsCategory] =
     useState<SettingsCategoryId>('all');
-  const [initialSettingsItemId, setInitialSettingsItemId] = useState<string | null>(null);
+  const [initialSettingsItemId, setInitialSettingsItemId] =
+    useState<string | null>(null);
   const [initialSettingsJumpNonce, setInitialSettingsJumpNonce] = useState<number>(0);
   const prevSettingsMaximizedRef = useRef<boolean>(settingsMaximized);
   const errorToastCooldownRef = useRef<Map<string, number>>(new Map());
 
-  // 关闭设置中心后清理上一次的定向跳转目标，避免后续常规打开时重复跳转
+  // 退出设置中心时自动清理定向跳转目标，避免下次从顶栏普通打开时误触发高亮
   useEffect(() => {
     if (prevSettingsMaximizedRef.current && !settingsMaximized) {
       setInitialSettingsCategory('all');
@@ -1023,7 +1024,7 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
   cloudSyncRecordRef.current = cloudSync.recordLocalChange;
 
   const openSettingsAt = useCallback(
-    (category: SettingsCategoryId, itemId?: string | null) => {
+    (category: SettingsCategoryId = 'all', itemId?: string | null) => {
       void flushDirtyDocs(false);
       setInitialSettingsCategory(category);
       setInitialSettingsItemId(itemId ?? null);

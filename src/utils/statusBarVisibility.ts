@@ -10,27 +10,29 @@ export type StatusBarAnchorKey =
   | 'wordGoal'
   | 'focusPrism';
 
+export type StatusBarAnchorKind = StatusBarAnchorKey | null;
+
 export interface StatusBarVisibilityInput {
   statusBarMode: StatusBarMode;
   detailsExpanded: boolean;
   saveState: 'saved' | 'saving' | 'unsaved' | 'synced';
   isDirty: boolean;
+  focusMode: boolean;
   statusBarShowSaveState: boolean;
-  statusBarShowWordCount: boolean;
-  statusBarShowReadingTime: boolean;
-  statusBarShowCharCount: boolean;
   statusBarShowCursorPos: boolean;
+  statusBarShowWordCount: boolean;
+  statusBarShowCharCount: boolean;
+  statusBarShowReadingTime: boolean;
   statusBarShowFontSize: boolean;
   expWordGoalVial: boolean;
   expFocusPrism: boolean;
-  focusMode: boolean;
 }
 
 export interface StatusBarVisibilityResult {
   showSaveAction: boolean;
   isCompactMode: boolean;
   showFullDetails: boolean;
-  compactAnchor: StatusBarAnchorKey | null;
+  compactAnchor: StatusBarAnchorKind;
   visibleSaveItem: boolean;
   visibleWordCountItem: boolean;
   visibleReadingTimeItem: boolean;
@@ -46,8 +48,8 @@ export interface StatusBarVisibilityResult {
 }
 
 /**
- * 统一计算底部状态栏各项的可见性、精简态静置兜底锚点与整栏挂载判定。
- * 精简模式未展开时按固定优先级挑选首个已开启项作为静置锚点：
+ * 纯函数：统一计算状态栏各项的可见性、精简态静置兜底锚点以及整条底栏是否需要挂载。
+ * 当 `statusBarMode === 'compact'` 且未悬停/聚焦展开时，按优先级顺序挑选首个已开启项作为静置锚点：
  * 字数统计 → 阅读时间 → 字符数 → 光标行列 → 当前字号 → 同步状态 → 写作目标管入口 → 专注棱镜入口。
  */
 export function computeStatusBarVisibility(
@@ -58,23 +60,23 @@ export function computeStatusBarVisibility(
     detailsExpanded,
     saveState,
     isDirty,
+    focusMode,
     statusBarShowSaveState,
-    statusBarShowWordCount,
-    statusBarShowReadingTime,
-    statusBarShowCharCount,
     statusBarShowCursorPos,
+    statusBarShowWordCount,
+    statusBarShowCharCount,
+    statusBarShowReadingTime,
     statusBarShowFontSize,
     expWordGoalVial,
     expFocusPrism,
-    focusMode,
   } = input;
 
   const showSaveAction = saveState === 'saving' || isDirty;
   const isCompactMode = statusBarMode === 'compact';
   const showFullDetails = !isCompactMode || detailsExpanded;
 
-  let compactAnchor: StatusBarAnchorKey | null = null;
-  if (!showFullDetails) {
+  let compactAnchor: StatusBarAnchorKind = null;
+  if (isCompactMode && !detailsExpanded) {
     if (statusBarShowWordCount) {
       compactAnchor = 'wordCount';
     } else if (statusBarShowReadingTime) {
@@ -94,45 +96,35 @@ export function computeStatusBarVisibility(
     }
   }
 
-  const visibleSaveItem = showFullDetails
-    ? showSaveAction || statusBarShowSaveState
-    : showSaveAction || compactAnchor === 'saveState';
-  const visibleWordCountItem = showFullDetails
-    ? statusBarShowWordCount
-    : compactAnchor === 'wordCount';
-  const visibleReadingTimeItem = showFullDetails
-    ? statusBarShowReadingTime
-    : compactAnchor === 'readingTime';
-  const visibleCharCountItem = showFullDetails
-    ? statusBarShowCharCount
-    : compactAnchor === 'charCount';
-  const visibleCursorItem = showFullDetails
-    ? statusBarShowCursorPos
-    : compactAnchor === 'cursorPos';
-  const visibleFontSizeItem = showFullDetails
-    ? statusBarShowFontSize
-    : compactAnchor === 'fontSize';
-  const visibleWordGoalSummon = showFullDetails
-    ? expWordGoalVial
-    : compactAnchor === 'wordGoal';
-  const visibleFocusPrismSummon = showFullDetails
-    ? expFocusPrism
-    : compactAnchor === 'focusPrism';
+  const visibleSaveItem =
+    showSaveAction ||
+    (statusBarShowSaveState && (showFullDetails || compactAnchor === 'saveState'));
+  const visibleWordCountItem =
+    statusBarShowWordCount && (showFullDetails || compactAnchor === 'wordCount');
+  const visibleReadingTimeItem =
+    statusBarShowReadingTime && (showFullDetails || compactAnchor === 'readingTime');
+  const visibleCharCountItem =
+    statusBarShowCharCount && (showFullDetails || compactAnchor === 'charCount');
+  const visibleCursorItem =
+    statusBarShowCursorPos && (showFullDetails || compactAnchor === 'cursorPos');
+  const visibleFontSizeItem =
+    statusBarShowFontSize && (showFullDetails || compactAnchor === 'fontSize');
+  const visibleWordGoalSummon =
+    expWordGoalVial && (showFullDetails || compactAnchor === 'wordGoal');
+  const visibleFocusPrismSummon =
+    expFocusPrism && (showFullDetails || compactAnchor === 'focusPrism');
 
   const hasMetaInSecondary =
-    visibleReadingTimeItem ||
-    visibleCharCountItem ||
     visibleCursorItem ||
+    visibleCharCountItem ||
+    visibleReadingTimeItem ||
     visibleFontSizeItem;
   const hasSecondaryDetails =
     hasMetaInSecondary || visibleWordGoalSummon || visibleFocusPrismSummon;
   const hasSecondaryBeforeWordCount = visibleSaveItem || hasSecondaryDetails;
 
   const hasAnyStatusContent =
-    visibleSaveItem ||
-    visibleWordCountItem ||
-    hasSecondaryDetails ||
-    focusMode;
+    hasSecondaryBeforeWordCount || visibleWordCountItem || focusMode;
 
   return {
     showSaveAction,

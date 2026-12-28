@@ -51,7 +51,7 @@ const HEADING_COLLAPSE_HINT_OPTIONS: readonly SegmentedOption<HeadingCollapseHin
   { value: 'hover', label: '悬停' },
 ];
 
-const FRONTMATTER_DISPLAY_OPTIONS: readonly SegmentedOption<FrontmatterDisplayMode>[] = [
+const FRONTMATTER_DISPLAY_MODE_OPTIONS: readonly SegmentedOption<FrontmatterDisplayMode>[] = [
   { value: 'collapsed', label: '折叠' },
   { value: 'expanded', label: '展开' },
   { value: 'hidden', label: '隐藏' },
@@ -724,8 +724,8 @@ export function buildWorkspaceItems({
       cardTitle: '界面与信息展示',
       category: 'workspace',
       label: '脚注悬停预览',
-      desc: '鼠标悬停脚注引用标记时弹出浮动卡片预览注释内容',
-      keywords: '脚注 悬停 预览 注释 浮层 footnote preview',
+      desc: '悬停脚注引用标记时弹出浮动卡片预览脚注正文',
+      keywords: '脚注 悬停 预览 浮层 卡片 footnote preview',
       checked: showFootnotePreview,
       onToggle: () => updatePref('workspace', 'showFootnotePreview', (v) => !v),
     },
@@ -735,8 +735,8 @@ export function buildWorkspaceItems({
       cardTitle: '界面与信息展示',
       category: 'workspace',
       label: '底左富媒体停靠栏',
-      desc: '编辑含公式或图片的当前行时在左下角显示轻量实时预览浮卡',
-      keywords: '富媒体 停靠栏 公式 图片 实时预览 浮层 rich preview dock',
+      desc: '编辑含公式或图片的当前行时在左下角弹出实时渲染预览',
+      keywords: '底左 富媒体 停靠栏 公式 图片 预览 dock rich preview',
       checked: showRichPreviewDock,
       onToggle: () => updatePref('workspace', 'showRichPreviewDock', (v) => !v),
     },
@@ -747,7 +747,7 @@ export function buildWorkspaceItems({
       category: 'workspace',
       label: '阅读态前置属性',
       desc: '控制阅读模式下文档顶部 YAML 属性卡片的默认展示形态',
-      keywords: '前置属性 frontmatter yaml 折叠 展开 隐藏 文档属性 阅读态',
+      keywords: '阅读态 前置属性 frontmatter yaml 胶囊 折叠 展开 隐藏',
       checked: frontmatterDisplayMode !== 'hidden',
       onToggle: () =>
         updatePref('workspace', 'frontmatterDisplayMode', (m) =>
@@ -755,17 +755,17 @@ export function buildWorkspaceItems({
         ),
       renderControl: (scopePrefix: string) => (
         <SegmentedControl
-          options={FRONTMATTER_DISPLAY_OPTIONS}
+          options={FRONTMATTER_DISPLAY_MODE_OPTIONS}
           value={frontmatterDisplayMode}
           onChange={(val) => updatePref('workspace', 'frontmatterDisplayMode', val)}
-          layoutId={`${scopePrefix}-frontmatterDisplayPill`}
+          layoutId={`${scopePrefix}-frontmatterDisplayModePill`}
           transition={uiSpring}
           darkMode={darkMode}
           columns={3}
           containerClassName={`grid grid-cols-3 p-0.5 rounded-full w-36 shrink-0 ${
             darkMode ? 'bg-[#131314]/80' : 'bg-black/[0.05]'
           }`}
-          buttonClassName="py-1 px-1.5 rounded-full text-[11px] font-medium text-center whitespace-nowrap transition-colors"
+          buttonClassName="py-1 px-2 rounded-full text-[11px] font-medium text-center whitespace-nowrap transition-colors"
           pillClassName={`rounded-full ${
             darkMode ? 'bg-[#A8C7FA]' : 'bg-[#0B57D0]'
           }`}
@@ -834,9 +834,9 @@ export function buildWorkspaceCards(
       id: 'card:interface-display',
       category: 'workspace',
       title: '界面与信息展示',
-      subtitle: '顶栏、状态栏与辅助浮层',
+      subtitle: '顶栏快捷入口、状态栏与辅助浮层',
       keywords:
-        '界面 信息展示 顶栏 云同步 分屏 专注 状态栏 完整 精简 同步状态 行列 字数 阅读时间 字号 阅读进度条 标题折叠 脚注 悬停 预览 富媒体 停靠栏 前置属性 frontmatter',
+        '界面 信息展示 顶栏 云同步 分屏 专注 状态栏 完整 精简 同步状态 行列 字数 阅读时间 字号 阅读进度条 标题折叠 脚注预览 富媒体停靠栏 前置属性 frontmatter',
       icon: <PanelTop className="w-3.5 h-3.5 text-[var(--accent-primary)]" />,
       accentColor: 'text-[var(--accent-primary)]',
       itemIds: INTERFACE_DISPLAY_ITEM_IDS,
