@@ -60,7 +60,7 @@ import {
 import {
   computeParagraphRange,
   computeSentenceRange,
-} from './focusAndGoalHelpers';
+} from './focusRangeHelpers';
 import { applySentenceFocusToNode } from './sentenceDimmer';
 
 const CODE_TOKEN_REGEX_G =

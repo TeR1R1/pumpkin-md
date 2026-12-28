@@ -1,4 +1,4 @@
-import React, { useMemo, useCallback } from 'react';
+import React, { useMemo, useCallback, useState, useEffect } from 'react';
 import {
   RenderToggleItemRowFn,
   SettingCardDescriptor,
@@ -7,28 +7,13 @@ import {
   SettingsSharedProps,
 } from './types';
 import { SettingToggleRow } from './SettingToggleRow';
-import { buildTypographyCards } from './domains/typography';
 import {
-  buildAppearanceItems,
-  buildAppearanceCards,
-} from './domains/appearance';
-import { buildAnimationCards } from './domains/animation';
-import {
-  buildCursorMotionItems,
-  buildCursorMotionCards,
-} from './domains/cursorMotion';
-import {
-  buildSmartEditingItems,
-  buildSmartEditingCards,
-} from './domains/smartEditing';
-import {
-  buildWorkspaceItems,
-  buildWorkspaceCards,
-} from './domains/workspace';
-import {
-  buildExperimentalItems,
-  buildExperimentalCards,
-} from './domains/experimental';
+  ALL_SETTINGS_DOMAINS,
+  getLoadedSettingsDomainsSnapshot,
+  loadSettingsDomain,
+  type LoadedSettingsDomains,
+  type SettingsDomainId,
+} from './settingsDomainIndex';
 
 export interface SettingsRegistryExtraOptions {
   onJumpToSettingItem?: (
@@ -36,6 +21,8 @@ export interface SettingsRegistryExtraOptions {
     itemId: string
   ) => void;
   highlightedItemId?: string | null;
+  /** 按需加载的目标设置域列表；缺省时并行加载全部 7 个设置域（供全屏设置中心全量搜索与跳转） */
+  requiredDomains?: readonly SettingsDomainId[];
 }
 
 export function useSettingsRegistry(
@@ -70,46 +57,134 @@ export function useSettingsRegistry(
   const darkMode = appearance.darkMode;
   const onJumpToSettingItem = extraOptions?.onJumpToSettingItem;
   const highlightedItemId = extraOptions?.highlightedItemId ?? null;
+  const requiredDomains = extraOptions?.requiredDomains ?? ALL_SETTINGS_DOMAINS;
 
-  // 1. Individual Toggle Items Registry (across appearance, cursor-motion, smart-editing, workspace, experimental)
+  const requiredDomainsKey = requiredDomains.join(',');
+  const normalizedDomains = useMemo<readonly SettingsDomainId[]>(
+    () => (requiredDomainsKey ? (requiredDomainsKey.split(',') as SettingsDomainId[]) : []),
+    [requiredDomainsKey]
+  );
+
+  // 优先同步读取模块级缓存，避免再次打开设置浮层/设置中心时闪烁
+  const [loadedDomains, setLoadedDomains] = useState<LoadedSettingsDomains>(() =>
+    getLoadedSettingsDomainsSnapshot(normalizedDomains)
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    const snapshot = getLoadedSettingsDomainsSnapshot(normalizedDomains);
+    const missing = normalizedDomains.filter((domain) => !snapshot[domain]);
+
+    setLoadedDomains((prev) => {
+      let changed = false;
+      const next: LoadedSettingsDomains = { ...prev };
+      for (const domain of normalizedDomains) {
+        const mod = snapshot[domain];
+        if (mod && next[domain] !== mod) {
+          (next as Record<string, unknown>)[domain] = mod;
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+
+    if (missing.length === 0) {
+      return undefined;
+    }
+
+    void Promise.all(
+      missing.map((domain) =>
+        loadSettingsDomain(domain).then((mod) => [domain, mod] as const)
+      )
+    )
+      .then((entries) => {
+        if (cancelled) return;
+        setLoadedDomains((prev) => {
+          const next: LoadedSettingsDomains = { ...prev };
+          for (const [domain, mod] of entries) {
+            (next as Record<string, unknown>)[domain] = mod;
+          }
+          return next;
+        });
+      })
+      .catch(() => {
+        // 单个域加载异常时交由后续交互重试，不阻塞其它已就绪设置域渲染
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [normalizedDomains]);
+
+  const isLoadingDomains = useMemo(
+    () => normalizedDomains.some((domain) => !loadedDomains[domain]),
+    [normalizedDomains, loadedDomains]
+  );
+
+  // 1. 按已加载设置域构建单项开关注册表
   const itemsMap = useMemo(() => {
-    const list: SettingItemDescriptor[] = [
-      ...buildAppearanceItems({
-        appearance,
-        onChangeThemeMode,
-        uiSpring,
-        updatePref,
-      }),
-      ...buildCursorMotionItems({ cursorMotion, darkMode, uiSpring, updatePref }),
-      ...buildSmartEditingItems({
-        smartEditing,
-        darkMode,
-        uiSpring,
-        updatePref,
-        punctDrawerOpen,
-        setPunctDrawerOpen,
-      }),
-      ...buildWorkspaceItems({
-        workspace,
-        darkMode,
-        uiSpring,
-        updatePref,
-        autoPairDrawerOpen,
-        setAutoPairDrawerOpen,
-        expSentenceFocus: experimental.expSentenceFocus,
-        sentenceFocusGranularity: experimental.sentenceFocusGranularity,
-        onJumpToSettingItem,
-      }),
-      ...buildExperimentalItems({
-        experimental,
-        darkMode,
-        uiSpring,
-        updatePref,
-        expFocusDimming: workspace.expFocusDimming,
-        statusBarMode: workspace.statusBarMode,
-        onJumpToSettingItem,
-      }),
-    ];
+    const list: SettingItemDescriptor[] = [];
+
+    if (loadedDomains.appearance) {
+      list.push(
+        ...loadedDomains.appearance.buildAppearanceItems({
+          appearance,
+          onChangeThemeMode,
+          uiSpring,
+          updatePref,
+        })
+      );
+    }
+    if (loadedDomains['cursor-motion']) {
+      list.push(
+        ...loadedDomains['cursor-motion'].buildCursorMotionItems({
+          cursorMotion,
+          darkMode,
+          uiSpring,
+          updatePref,
+        })
+      );
+    }
+    if (loadedDomains['smart-editing']) {
+      list.push(
+        ...loadedDomains['smart-editing'].buildSmartEditingItems({
+          smartEditing,
+          darkMode,
+          uiSpring,
+          updatePref,
+          punctDrawerOpen,
+          setPunctDrawerOpen,
+        })
+      );
+    }
+    if (loadedDomains.workspace) {
+      list.push(
+        ...loadedDomains.workspace.buildWorkspaceItems({
+          workspace,
+          darkMode,
+          uiSpring,
+          updatePref,
+          autoPairDrawerOpen,
+          setAutoPairDrawerOpen,
+          expSentenceFocus: experimental.expSentenceFocus,
+          sentenceFocusGranularity: experimental.sentenceFocusGranularity,
+          onJumpToSettingItem,
+        })
+      );
+    }
+    if (loadedDomains.experimental) {
+      list.push(
+        ...loadedDomains.experimental.buildExperimentalItems({
+          experimental,
+          darkMode,
+          uiSpring,
+          updatePref,
+          expFocusDimming: workspace.expFocusDimming,
+          statusBarMode: workspace.statusBarMode,
+          onJumpToSettingItem,
+        })
+      );
+    }
 
     const map: Record<string, SettingItemDescriptor> = {};
     for (const item of list) {
@@ -117,6 +192,7 @@ export function useSettingsRegistry(
     }
     return map;
   }, [
+    loadedDomains,
     appearance,
     cursorMotion,
     smartEditing,
@@ -159,48 +235,83 @@ export function useSettingsRegistry(
     [itemsMap, pinnedQuickSettingIds, darkMode, uiSpring, highlightedItemId]
   );
 
-  // 2. Setting Cards Registry (12 preference cards + optional cloud-sync card in canonical order)
-  const cardsList: SettingCardDescriptor[] = useMemo(
-    () => [
-      ...buildTypographyCards({ typography, darkMode, uiSpring, updatePref }),
-      ...buildAppearanceCards({
-        appearance,
-        activePalette,
-        uiSpring,
-        updatePref,
-        renderToggleItemRow,
-      }),
-      ...buildAnimationCards({
-        animation,
-        darkMode,
-        uiSpring,
-        updatePref,
-        reducedMotion,
-        osReducedMotion,
-      }),
-      ...buildCursorMotionCards(renderToggleItemRow),
-      ...buildSmartEditingCards(renderToggleItemRow),
-      ...buildWorkspaceCards(renderToggleItemRow, {
-        cloudSync: props.cloudSync,
-        darkMode,
-        uiSpring,
-      }),
-      ...buildExperimentalCards(renderToggleItemRow),
-    ],
-    [
-      typography,
-      appearance,
-      activePalette,
-      animation,
-      darkMode,
-      uiSpring,
-      reducedMotion,
-      osReducedMotion,
-      updatePref,
-      renderToggleItemRow,
-      props.cloudSync,
-    ]
-  );
+  // 2. 按规范顺序构建已加载设置域的卡片注册表
+  const cardsList: SettingCardDescriptor[] = useMemo(() => {
+    const list: SettingCardDescriptor[] = [];
+
+    if (loadedDomains.typography) {
+      list.push(
+        ...loadedDomains.typography.buildTypographyCards({
+          typography,
+          darkMode,
+          uiSpring,
+          updatePref,
+        })
+      );
+    }
+    if (loadedDomains.appearance) {
+      list.push(
+        ...loadedDomains.appearance.buildAppearanceCards({
+          appearance,
+          activePalette,
+          uiSpring,
+          updatePref,
+          renderToggleItemRow,
+        })
+      );
+    }
+    if (loadedDomains.animation) {
+      list.push(
+        ...loadedDomains.animation.buildAnimationCards({
+          animation,
+          darkMode,
+          uiSpring,
+          updatePref,
+          reducedMotion,
+          osReducedMotion,
+        })
+      );
+    }
+    if (loadedDomains['cursor-motion']) {
+      list.push(
+        ...loadedDomains['cursor-motion'].buildCursorMotionCards(renderToggleItemRow)
+      );
+    }
+    if (loadedDomains['smart-editing']) {
+      list.push(
+        ...loadedDomains['smart-editing'].buildSmartEditingCards(renderToggleItemRow)
+      );
+    }
+    if (loadedDomains.workspace) {
+      list.push(
+        ...loadedDomains.workspace.buildWorkspaceCards(renderToggleItemRow, {
+          cloudSync: props.cloudSync,
+          darkMode,
+          uiSpring,
+        })
+      );
+    }
+    if (loadedDomains.experimental) {
+      list.push(
+        ...loadedDomains.experimental.buildExperimentalCards(renderToggleItemRow)
+      );
+    }
+
+    return list;
+  }, [
+    loadedDomains,
+    typography,
+    appearance,
+    activePalette,
+    animation,
+    darkMode,
+    uiSpring,
+    reducedMotion,
+    osReducedMotion,
+    updatePref,
+    renderToggleItemRow,
+    props.cloudSync,
+  ]);
 
   const cardsMap = useMemo(() => {
     const map: Record<string, SettingCardDescriptor> = {};
@@ -215,5 +326,6 @@ export function useSettingsRegistry(
     cardsList,
     cardsMap,
     renderToggleItemRow,
+    isLoadingDomains,
   };
 }

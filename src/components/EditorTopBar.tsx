@@ -17,7 +17,8 @@ import {
 } from 'lucide-react';
 
 import type { TopBarSlice } from '../hooks/useAppSlices';
-import { WorkspaceKindIcon } from './WorkspaceSwitcher';
+import { WorkspaceKindIcon } from './WorkspaceKindIcon';
+import { loadExplorerSidebar } from '../utils/explorerSidebarLoader';
 import { SmoothHorizontalCollapse, SmoothPresence, SmoothSwap, StableLabelSlot } from './MotionPrimitives';
 import { Z_CLASS, Z_INDEX } from '../constants/zIndex';
 import { SURFACE_SHADOW_VARS } from '../theme';
@@ -97,6 +98,12 @@ export const EditorTopBar = React.memo(function EditorTopBar({
             whileTap={{ scale: 0.96 }}
             transition={uiSpring}
             onClick={() => setExplorerPopoverOpen((v) => !v)}
+            onMouseEnter={() => {
+              void loadExplorerSidebar();
+            }}
+            onFocus={() => {
+              void loadExplorerSidebar();
+            }}
             title="打开工作区文档目录 (Ctrl + B)"
             className={`inline-flex items-center gap-2 h-8 px-3 rounded-full text-xs font-medium leading-none transition-colors duration-100 whitespace-nowrap shrink-0 cursor-pointer ${
               explorerPopoverOpen || explorerPinned

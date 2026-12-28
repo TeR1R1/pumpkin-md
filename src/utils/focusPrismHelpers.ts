@@ -1,21 +1,29 @@
 import type { ColorPresetId } from '../types/editor';
 import { safeGetItem, safeSetItem } from './safeStorage';
+import {
+  DEFAULT_FOCUS_PRISM_MINUTES,
+  MIN_FOCUS_PRISM_MINUTES,
+  MAX_FOCUS_PRISM_MINUTES,
+  FOCUS_PRISM_CHIME_MUTED_STORAGE_KEY,
+  normalizeFocusPrismMinutes,
+  formatCountdown,
+  type FocusPrismStatus,
+  type FocusPrismLiveSummary,
+} from './experimentalPrefsHelpers';
+
+export {
+  DEFAULT_FOCUS_PRISM_MINUTES,
+  MIN_FOCUS_PRISM_MINUTES,
+  MAX_FOCUS_PRISM_MINUTES,
+  FOCUS_PRISM_CHIME_MUTED_STORAGE_KEY,
+  normalizeFocusPrismMinutes,
+  formatCountdown,
+  type FocusPrismStatus,
+  type FocusPrismLiveSummary,
+};
 
 export const FOCUS_PRISM_PRESETS = [15, 25, 45, 60] as const;
 export type FocusPrismPresetMinutes = (typeof FOCUS_PRISM_PRESETS)[number];
-
-export const DEFAULT_FOCUS_PRISM_MINUTES = 25;
-export const MIN_FOCUS_PRISM_MINUTES = 1;
-export const MAX_FOCUS_PRISM_MINUTES = 180;
-export const FOCUS_PRISM_CHIME_MUTED_STORAGE_KEY = 'teriri_focus_prism_chime_muted';
-
-export type FocusPrismStatus = 'idle' | 'running' | 'paused' | 'completed';
-
-export interface FocusPrismLiveSummary {
-  status: FocusPrismStatus;
-  remainingSeconds: number;
-  formattedTime: string;
-}
 
 export interface PrismBenchTick {
   percent: number;
@@ -452,35 +460,6 @@ export function getPrismThemeTokens(
 ): PrismThemeTokens {
   const modeMap = darkMode ? PRISM_THEME_TOKENS.dark : PRISM_THEME_TOKENS.light;
   return modeMap[colorPreset] ?? modeMap.aistudio;
-}
-
-/**
- * Normalizes a raw focus duration value (in minutes) into [MIN_FOCUS_PRISM_MINUTES, MAX_FOCUS_PRISM_MINUTES].
- * Falls back to DEFAULT_FOCUS_PRISM_MINUTES (25) when invalid or non-positive.
- */
-export function normalizeFocusPrismMinutes(val: unknown): number {
-  const n = typeof val === 'number' ? val : Number(val);
-  if (!Number.isFinite(n) || n <= 0) {
-    return DEFAULT_FOCUS_PRISM_MINUTES;
-  }
-  return Math.max(
-    MIN_FOCUS_PRISM_MINUTES,
-    Math.min(MAX_FOCUS_PRISM_MINUTES, Math.round(n))
-  );
-}
-
-/**
- * Formats a countdown duration in seconds as zero-padded `MM:SS` (e.g. `25:00`, `04:09`, `00:00`).
- * Clamps negative, NaN, or non-finite inputs safely to `00:00`.
- */
-export function formatCountdown(remainingSeconds: number): string {
-  const safeSeconds =
-    Number.isFinite(remainingSeconds) && remainingSeconds > 0
-      ? Math.floor(remainingSeconds)
-      : 0;
-  const mins = Math.floor(safeSeconds / 60);
-  const secs = safeSeconds % 60;
-  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
 /**

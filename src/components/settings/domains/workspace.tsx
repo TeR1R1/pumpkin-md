@@ -2,7 +2,10 @@ import React from 'react';
 import type { Transition } from 'motion/react';
 import { ArrowUpRight, Cloud, Info, LayoutTemplate, PanelTop, Volume2 } from 'lucide-react';
 import type { CloudSyncController } from '../../../hooks/useCloudSync';
-import { CloudSyncCard } from '../CloudSyncCard';
+
+const CloudSyncCard = React.lazy(() =>
+  import('../CloudSyncCard').then((m) => ({ default: m.CloudSyncCard }))
+);
 import {
   FocusGranularity,
   FrontmatterDisplayMode,
@@ -797,12 +800,16 @@ export function buildWorkspaceCards(
       icon: <Cloud className="w-3.5 h-3.5 text-[var(--accent-primary)]" />,
       accentColor: 'text-[var(--accent-primary)]',
       renderCardBody: (scopePrefix) => (
-        <CloudSyncCard
-          cloudSync={cloudSync}
-          darkMode={options.darkMode}
-          uiSpring={options.uiSpring}
-          scopePrefix={scopePrefix}
-        />
+        <React.Suspense
+          fallback={<div className="min-h-[140px]" aria-hidden="true" />}
+        >
+          <CloudSyncCard
+            cloudSync={cloudSync}
+            darkMode={options.darkMode}
+            uiSpring={options.uiSpring}
+            scopePrefix={scopePrefix}
+          />
+        </React.Suspense>
       ),
     });
   }

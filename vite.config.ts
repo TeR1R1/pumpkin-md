@@ -32,6 +32,11 @@ export default defineConfig(() => {
                 test: /node_modules[\\/]lucide-react[\\/]/,
                 priority: 10,
               },
+              {
+                name: 'shared-core',
+                test: /src[\\/](theme|constants|contexts)[\\/]|src[\\/]utils[\\/](textHelpers|codeSyntaxTokenizer|markdownGrammar|prefValidation|safeStorage|wikilinkHelpers|headingFoldHelpers)\.ts$|src[\\/]components[\\/]MotionPrimitives\.tsx$/,
+                priority: 5,
+              },
             ],
           },
         },

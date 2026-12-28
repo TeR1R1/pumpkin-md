@@ -18,6 +18,7 @@ import {
   SettingsSharedProps,
 } from './types';
 import { useSettingsRegistry } from './useSettingsRegistry';
+import { resolveDomainsForEntryIds } from './settingsDomainIndex';
 import { usePinContextMenu } from './usePinContextMenu';
 import { PinContextMenuPortal } from './PinContextMenuPortal';
 import { shallowEqualProps } from '../../utils/memoHelpers';
@@ -225,11 +226,17 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
     [openSettingsAt, setControlCenterOpen, setSettingsMaximized]
   );
 
+  const requiredDomains = useMemo(
+    () => resolveDomainsForEntryIds(pinnedQuickSettingIds),
+    [pinnedQuickSettingIds]
+  );
+
   const registryExtraOptions = useMemo(
     () => ({
       onJumpToSettingItem: handleJumpToSettingItem,
+      requiredDomains,
     }),
-    [handleJumpToSettingItem]
+    [handleJumpToSettingItem, requiredDomains]
   );
 
   const { itemsMap, cardsMap, renderToggleItemRow } = useSettingsRegistry(

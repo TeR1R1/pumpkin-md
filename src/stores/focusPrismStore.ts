@@ -3,7 +3,7 @@ import {
   DEFAULT_FOCUS_PRISM_MINUTES,
   formatCountdown,
   type FocusPrismLiveSummary,
-} from '../utils/focusPrismHelpers';
+} from '../utils/experimentalPrefsHelpers';
 
 type Listener = () => void;
 
