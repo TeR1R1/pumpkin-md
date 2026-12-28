@@ -74,7 +74,7 @@ export default defineConfig(() => {
               },
               {
                 name: 'shared-core',
-                test: /src[\\/](theme|constants|contexts)[\\/]|src[\\/]utils[\\/](textHelpers|codeSyntaxTokenizer|markdownGrammar|prefValidation|safeStorage|wikilinkHelpers|headingFoldHelpers|idbDocStore|frontmatterAndFootnoteHelpers|proseCadenceHelpers|settingsKeyboardNav|tabKeyboardNav)\.ts$|src[\\/]components[\\/]MotionPrimitives\.tsx$/,
+                test: /src[\\/](theme|constants|contexts)[\\/]|src[\\/]utils[\\/](textHelpers|codeSyntaxTokenizer|markdownGrammar|prefValidation|safeStorage|wikilinkHelpers|headingFoldHelpers|tableMotionHelpers|idbDocStore|frontmatterAndFootnoteHelpers|proseCadenceHelpers|settingsKeyboardNav|tabKeyboardNav)\.ts$|src[\\/]components[\\/]MotionPrimitives\.tsx$/,
                 priority: 5,
               },
             ],

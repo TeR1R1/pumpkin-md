@@ -584,6 +584,9 @@ textarea[data-editor-proxy="true"]:focus-visible {
 [data-md-instant-morph="true"] .md-focus-sentence-active,
 [data-md-instant-morph="true"] .md-focus-sentence-dim,
 [data-md-instant-morph="true"] .md-table-cell-align,
+[data-md-instant-morph="true"] .md-table-cell-content,
+[data-md-instant-morph="true"] .md-table-row-backdrop,
+[data-md-instant-morph="true"] .md-table-pipe,
 [data-md-instant-morph="true"] .has-line-numbers > div > [data-line-motion="true"]::before,
 [data-md-instant-morph="true"] .md-task-box-left,
 [data-md-instant-morph="true"] .md-task-box-right,
@@ -643,6 +646,9 @@ textarea[data-editor-proxy="true"]:focus-visible {
   .md-focus-sentence-active,
   .md-focus-sentence-dim,
   .md-table-cell-align,
+  .md-table-cell-content,
+  .md-table-row-backdrop,
+  .md-table-pipe,
   .has-line-numbers > div > [data-line-motion="true"]::before {
     transition: none !important;
     animation: none !important;
@@ -766,12 +772,30 @@ textarea[data-editor-proxy="true"]:focus-visible {
   display: inline-block;
   vertical-align: top;
   box-sizing: border-box;
+  border-radius: 4px;
   overflow-wrap: break-word;
   word-break: break-word;
   transition:
     width var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1)),
     min-width var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1)),
     max-width var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.md-table-cell-content {
+  display: inline-block;
+  vertical-align: top;
+  max-width: 100%;
+  white-space: inherit;
+  overflow-wrap: inherit;
+  word-break: inherit;
+}
+.md-table-row-backdrop {
+  transition:
+    background-color var(--md-table-style-ms, 220ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    border-color var(--md-table-style-ms, 220ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    border-radius var(--md-table-style-ms, 220ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.md-table-pipe {
+  transition: opacity var(--md-table-style-ms, 220ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
 /* 统一垂直运动层行号：挂载在 [data-line-motion="true"] 伪元素上，随正文与块级背景同频平移且外层容器 0px 静止 */

@@ -7,14 +7,27 @@ export interface ContextMenuState {
   selectedText: string;
 }
 
+export type TableEditPushType =
+  | 'table-align'
+  | 'table-col-swap'
+  | 'table-col-insert'
+  | 'table-col-delete'
+  | 'table-row-insert'
+  | 'table-row-delete'
+  | 'table-format';
+
 export interface PushActionSnapshot {
-  type: 'inline' | 'vertical-lines' | 'tab-lines' | 'swap-lines';
+  type: 'inline' | 'vertical-lines' | 'tab-lines' | 'swap-lines' | TableEditPushType;
   subKind?: 'typing' | 'space' | 'delete';
   lineIdx: number;
   endLineIdx?: number;
-  direction?: 'up' | 'down';
+  direction?: 'up' | 'down' | 'left' | 'right';
   movedCount?: number;
   colIdx?: number;
+  targetColIdx?: number;
+  tableAlignFrom?: TableColumnAlign;
+  tableAlignTo?: TableColumnAlign;
+  isTableRowSwap?: boolean;
   deltaCols?: number;
   deltaPx?: number;
   linesAdded?: number;

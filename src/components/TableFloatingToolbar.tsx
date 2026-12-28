@@ -370,6 +370,7 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
                     <button
                       key={id}
                       type="button"
+                      aria-pressed={isActive}
                       onClick={() => onSetColumnAlign(id)}
                       title={title}
                       className={getCapsuleClass(isActive, false, true)}
@@ -399,6 +400,7 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
                     <button
                       key={st.id}
                       type="button"
+                      aria-pressed={isActive}
                       onClick={() => setTableVisualStyle(st.id)}
                       title={`切换表格样式：${st.label}`}
                       className={getCapsuleClass(isActive, false, true)}
