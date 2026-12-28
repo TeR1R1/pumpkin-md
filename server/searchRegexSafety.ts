@@ -1,6 +1,7 @@
 export const MAX_SEARCH_REGEX_LENGTH = 256;
 export const MAX_REGEX_GROUP_DEPTH = 8;
 export const MAX_REGEX_QUANTIFIER_COUNT = 100;
+export const MAX_REGEX_EXPANSION_PRODUCT = 1000;
 
 export type SearchRegexErrorCode = 'REGEX_TOO_LONG' | 'UNSAFE_REGEX';
 
@@ -15,11 +16,15 @@ interface CharSet {
 
 interface BranchAtom {
   firstSet: CharSet;
+  matchSet: CharSet;
   nullable: boolean;
+  isVariableQuantified: boolean;
+  maxExpansion: number;
 }
 
 interface GroupFrame {
   hasVariableQuantifier: boolean;
+  maxExpansion: number;
   branches: BranchAtom[][];
 }
 
@@ -295,17 +300,29 @@ function tryParseQuantifier(pattern: string, startIdx: number): ParsedQuantifier
   };
 }
 
-function summarizeBranch(atoms: BranchAtom[]): { firstSet: CharSet; nullable: boolean } {
+function summarizeBranch(atoms: BranchAtom[]): {
+  firstSet: CharSet;
+  matchSet: CharSet;
+  nullable: boolean;
+  maxExpansion: number;
+} {
   const firstSet = createEmptyCharSet();
+  const matchSet = createEmptyCharSet();
   let nullable = true;
+  let maxExpansion = 1;
   for (const atom of atoms) {
-    mergeCharSet(firstSet, atom.firstSet);
-    if (!atom.nullable) {
-      nullable = false;
-      break;
+    if (nullable) {
+      mergeCharSet(firstSet, atom.firstSet);
+      if (!atom.nullable) {
+        nullable = false;
+      }
+    }
+    mergeCharSet(matchSet, atom.matchSet);
+    if (atom.maxExpansion > maxExpansion) {
+      maxExpansion = atom.maxExpansion;
     }
   }
-  return { firstSet, nullable };
+  return { firstSet, matchSet, nullable, maxExpansion };
 }
 
 function hasOverlappingBranches(branches: BranchAtom[][]): boolean {
@@ -342,7 +359,7 @@ export function validateSearchRegex(pattern: string): SearchRegexValidationResul
   }
 
   // Root frame represents the top-level pattern
-  const stack: GroupFrame[] = [{ hasVariableQuantifier: false, branches: [[]] }];
+  const stack: GroupFrame[] = [{ hasVariableQuantifier: false, maxExpansion: 1, branches: [[]] }];
 
   const currentFrame = () => stack[stack.length - 1];
   const currentBranch = () => {
@@ -377,7 +394,14 @@ export function validateSearchRegex(pattern: string): SearchRegexValidationResul
 
       // Word boundary assertions (\b, \B) are zero-width and non-quantifiable
       if (esc === 'b' || esc === 'B') {
-        const atom: BranchAtom = { firstSet: createEmptyCharSet(), nullable: true };
+        const emptySet = createEmptyCharSet();
+        const atom: BranchAtom = {
+          firstSet: emptySet,
+          matchSet: emptySet,
+          nullable: true,
+          isVariableQuantified: false,
+          maxExpansion: 1,
+        };
         currentBranch().push(atom);
         lastAtom = null;
         lastClosedGroup = null;
@@ -394,7 +418,13 @@ export function validateSearchRegex(pattern: string): SearchRegexValidationResul
       } else {
         cs.wildcard = true;
       }
-      const atom: BranchAtom = { firstSet: cs, nullable: false };
+      const atom: BranchAtom = {
+        firstSet: cs,
+        matchSet: cs,
+        nullable: false,
+        isVariableQuantified: false,
+        maxExpansion: 1,
+      };
       currentBranch().push(atom);
       lastAtom = atom;
       lastClosedGroup = null;
@@ -405,7 +435,13 @@ export function validateSearchRegex(pattern: string): SearchRegexValidationResul
     // 2. Character classes [...]
     if (ch === '[') {
       const parsed = parseCharacterClass(pattern, i);
-      const atom: BranchAtom = { firstSet: parsed.firstSet, nullable: false };
+      const atom: BranchAtom = {
+        firstSet: parsed.firstSet,
+        matchSet: parsed.firstSet,
+        nullable: false,
+        isVariableQuantified: false,
+        maxExpansion: 1,
+      };
       currentBranch().push(atom);
       lastAtom = atom;
       lastClosedGroup = null;
@@ -450,7 +486,7 @@ export function validateSearchRegex(pattern: string): SearchRegexValidationResul
         return UNSAFE_RESULT;
       }
 
-      stack.push({ hasVariableQuantifier: false, branches: [[]] });
+      stack.push({ hasVariableQuantifier: false, maxExpansion: 1, branches: [[]] });
       lastAtom = null;
       lastClosedGroup = null;
       continue;
@@ -476,18 +512,34 @@ export function validateSearchRegex(pattern: string): SearchRegexValidationResul
       }
       const closed = stack.pop()!;
       const groupFirstSet = createEmptyCharSet();
+      const groupMatchSet = createEmptyCharSet();
       let groupNullable = false;
+      let groupMaxExpansion = 1;
       for (const branch of closed.branches) {
         const summary = summarizeBranch(branch);
         mergeCharSet(groupFirstSet, summary.firstSet);
+        mergeCharSet(groupMatchSet, summary.matchSet);
         if (summary.nullable) {
           groupNullable = true;
         }
+        if (summary.maxExpansion > groupMaxExpansion) {
+          groupMaxExpansion = summary.maxExpansion;
+        }
       }
+      closed.maxExpansion = groupMaxExpansion;
       if (closed.hasVariableQuantifier) {
         currentFrame().hasVariableQuantifier = true;
       }
-      const atom: BranchAtom = { firstSet: groupFirstSet, nullable: groupNullable };
+      if (groupMaxExpansion > currentFrame().maxExpansion) {
+        currentFrame().maxExpansion = groupMaxExpansion;
+      }
+      const atom: BranchAtom = {
+        firstSet: groupFirstSet,
+        matchSet: groupMatchSet,
+        nullable: groupNullable,
+        isVariableQuantified: false,
+        maxExpansion: groupMaxExpansion,
+      };
       currentBranch().push(atom);
       lastAtom = atom;
       lastClosedGroup = closed;
@@ -515,6 +567,33 @@ export function validateSearchRegex(pattern: string): SearchRegexValidationResul
             currentFrame().hasVariableQuantifier = true;
           }
 
+          // 校验有限量词累计展开乘积，拦截如 (((a{100}){100}){100}) 的嵌套固定量词爆炸
+          if (Number.isFinite(q.max)) {
+            const expanded = lastAtom.maxExpansion * q.max;
+            if (expanded > MAX_REGEX_EXPANSION_PRODUCT) {
+              return UNSAFE_RESULT;
+            }
+            lastAtom.maxExpansion = expanded;
+            if (expanded > currentFrame().maxExpansion) {
+              currentFrame().maxExpansion = expanded;
+            }
+          }
+
+          // 校验同级分支中相邻重叠的可变重复量词（跳过中间可空原子），拦截如 .*.*.*.*.*!@#
+          if (q.isVariable && q.isRepeating) {
+            lastAtom.isVariableQuantified = true;
+            const branch = currentBranch();
+            for (let idx = branch.length - 2; idx >= 0; idx--) {
+              const prev = branch[idx];
+              if (prev.isVariableQuantified && charSetsOverlap(prev.matchSet, lastAtom.matchSet)) {
+                return UNSAFE_RESULT;
+              }
+              if (!prev.nullable) {
+                break;
+              }
+            }
+          }
+
           if (lastClosedGroup !== null && q.isRepeating) {
             // Nested quantifier: e.g. (a+)+, (a*)*, ([a-z]+){2,}, ([a-z]+)*$, (a?)+
             if (lastClosedGroup.hasVariableQuantifier) {
@@ -537,7 +616,14 @@ export function validateSearchRegex(pattern: string): SearchRegexValidationResul
 
     // 7. Anchors (^, $)
     if (ch === '^' || ch === '$') {
-      const atom: BranchAtom = { firstSet: createEmptyCharSet(), nullable: true };
+      const emptySet = createEmptyCharSet();
+      const atom: BranchAtom = {
+        firstSet: emptySet,
+        matchSet: emptySet,
+        nullable: true,
+        isVariableQuantified: false,
+        maxExpansion: 1,
+      };
       currentBranch().push(atom);
       lastAtom = null;
       lastClosedGroup = null;
@@ -547,7 +633,14 @@ export function validateSearchRegex(pattern: string): SearchRegexValidationResul
 
     // 8. Wildcard '.'
     if (ch === '.') {
-      const atom: BranchAtom = { firstSet: createWildcardCharSet(), nullable: false };
+      const wildcardSet = createWildcardCharSet();
+      const atom: BranchAtom = {
+        firstSet: wildcardSet,
+        matchSet: wildcardSet,
+        nullable: false,
+        isVariableQuantified: false,
+        maxExpansion: 1,
+      };
       currentBranch().push(atom);
       lastAtom = atom;
       lastClosedGroup = null;
@@ -556,7 +649,14 @@ export function validateSearchRegex(pattern: string): SearchRegexValidationResul
     }
 
     // 9. Ordinary literal character
-    const atom: BranchAtom = { firstSet: createSingleCharSet(ch), nullable: false };
+    const literalSet = createSingleCharSet(ch);
+    const atom: BranchAtom = {
+      firstSet: literalSet,
+      matchSet: literalSet,
+      nullable: false,
+      isVariableQuantified: false,
+      maxExpansion: 1,
+    };
     currentBranch().push(atom);
     lastAtom = atom;
     lastClosedGroup = null;

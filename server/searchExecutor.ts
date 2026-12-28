@@ -12,9 +12,9 @@ export const MAX_SEARCH_DURATION_MS = 2000;
 export const SEARCH_READ_CONCURRENCY = 12;
 
 export const BINARY_EXTENSIONS = new Set([
-  '.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.ico', '.svg',
+  '.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.bmp', '.ico', '.svg',
   '.pdf', '.zip', '.tar', '.gz', '.7z', '.rar',
-  '.mp3', '.wav', '.ogg', '.mp4', '.webm', '.mov',
+  '.mp3', '.wav', '.ogg', '.ogv', '.mp4', '.m4v', '.webm', '.mov',
   '.woff', '.woff2', '.ttf', '.eot', '.otf',
   '.exe', '.dll', '.so', '.dylib', '.bin', '.wasm', '.pyc', '.sqlite', '.db',
 ]);
@@ -218,12 +218,46 @@ export async function executeWorkspaceSearch(
     ? rawQuery
     : rawQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-  let searchRegex: RegExp;
-  try {
-    searchRegex = new RegExp(patternSource, flags);
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : '请检查语法';
-    throw new SearchExecutionError('INVALID_REGEX', `正则表达式语法无效：${message}`, 400);
+  let searchRegex: RegExp | null = null;
+  let regexVmContext: vm.Context | null = null;
+  if (useRegex) {
+    // 统一在受超时约束的 VM 上下文中完成正则语法校验与编译，避免主线程无超时编译及空目录漏检语法错误
+    regexVmContext = vm.createContext({
+      patternSource,
+      flags,
+      compiledRegex: null,
+      content: '',
+      maxPerFileMatches,
+      remainingTotalMatches: maxTotalMatches,
+    });
+    try {
+      REGEX_COMPILE_SCRIPT.runInContext(regexVmContext, {
+        timeout: maxRegexFileMs,
+      });
+    } catch (err: unknown) {
+      const errCode = (err as { code?: string } | null)?.code;
+      if (errCode === 'ERR_SCRIPT_EXECUTION_TIMEOUT') {
+        throw new SearchExecutionError(
+          'REGEX_TIMEOUT',
+          '正则表达式编译超时，请简化表达式后重试',
+          400
+        );
+      }
+      // VM 隔离域抛出的 SyntaxError 不一定满足宿主域 instanceof Error，需直接读取 message 字段
+      const rawMessage = (err as { message?: unknown } | null)?.message;
+      const message =
+        typeof rawMessage === 'string' && rawMessage.trim().length > 0
+          ? rawMessage
+          : '请检查语法';
+      throw new SearchExecutionError('INVALID_REGEX', `正则表达式语法无效：${message}`, 400);
+    }
+  } else {
+    try {
+      searchRegex = new RegExp(patternSource, flags);
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : '请检查语法';
+      throw new SearchExecutionError('INVALID_REGEX', `正则表达式语法无效：${message}`, 400);
+    }
   }
 
   await reconcileHomeDirectoryWithMirror();
@@ -274,21 +308,6 @@ export async function executeWorkspaceSearch(
   const groups: ServerSearchGroup[] = [];
   let totalMatches = 0;
   let truncated = false;
-
-  let regexVmContext: vm.Context | null = null;
-  if (useRegex && candidateFiles.length > 0) {
-    regexVmContext = vm.createContext({
-      patternSource,
-      flags,
-      compiledRegex: null,
-      content: '',
-      maxPerFileMatches,
-      remainingTotalMatches: maxTotalMatches,
-    });
-    REGEX_COMPILE_SCRIPT.runInContext(regexVmContext, {
-      timeout: maxRegexFileMs,
-    });
-  }
 
   const realConfinementRoot =
     candidateFiles.length > 0 ? await fs.realpath(CONFINEMENT_ROOT) : '';
@@ -426,7 +445,8 @@ export async function executeWorkspaceSearch(
     }
 
     let stopSearch = false;
-    for (const prepared of preparedBatch) {
+    for (let fileIdx = 0; fileIdx < preparedBatch.length; fileIdx++) {
+      const prepared = preparedBatch[fileIdx];
       if (isAborted()) return createEmptyResult(rawQuery, true);
       if (totalMatches >= maxTotalMatches) {
         truncated = true;
@@ -474,7 +494,7 @@ export async function executeWorkspaceSearch(
         if (vmResult.fileTruncated || vmResult.totalLimitHit) {
           truncated = true;
         }
-      } else {
+      } else if (searchRegex) {
         searchRegex.lastIndex = 0;
         let m: RegExpExecArray | null;
 
@@ -517,6 +537,22 @@ export async function executeWorkspaceSearch(
         truncated = true;
         stopSearch = true;
         break;
+      }
+
+      // 单批正则匹配循环内每完成一个文件后让出事件循环，防止最多 12 个文件连续同步阻塞主线程
+      if (
+        useRegex &&
+        regexVmContext &&
+        fileIdx + 1 < preparedBatch.length &&
+        totalMatches < maxTotalMatches
+      ) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        if (isAborted()) return createEmptyResult(rawQuery, true);
+        if (isBudgetExceeded()) {
+          truncated = true;
+          stopSearch = true;
+          break;
+        }
       }
     }
 
