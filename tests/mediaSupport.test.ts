@@ -104,8 +104,8 @@ describe('Media MIME & extension allowlists', () => {
   });
 });
 
-describe('HTTP Range header parser (RFC 7233)', () => {
-  it('parses closed, open-ended, suffix, and clamped ranges accurately', () => {
+describe('HTTP Range header parser (RFC 9110)', () => {
+  it('parses closed, open-ended, suffix, clamped, and syntactically invalid ranges accurately', () => {
     assert.deepEqual(parseByteRangeHeader(undefined, 100), { kind: 'none' });
     assert.deepEqual(parseByteRangeHeader('bytes=0-15', 100), { kind: 'range', start: 0, end: 15 });
     assert.deepEqual(parseByteRangeHeader('bytes=50-', 100), { kind: 'range', start: 50, end: 99 });
@@ -114,15 +114,19 @@ describe('HTTP Range header parser (RFC 7233)', () => {
     assert.deepEqual(parseByteRangeHeader('bytes=90-500', 100), { kind: 'range', start: 90, end: 99 });
     assert.deepEqual(parseByteRangeHeader('items=0-10', 100), { kind: 'none' });
     assert.deepEqual(parseByteRangeHeader('bytes=0-10, 20-30', 100), { kind: 'none' });
+    // 按 RFC 9110，语法非法的 Range 头应忽略并回退 200 完整响应
+    assert.deepEqual(parseByteRangeHeader('bytes=-', 100), { kind: 'none' });
+    assert.deepEqual(parseByteRangeHeader('bytes=abc-def', 100), { kind: 'none' });
+    assert.deepEqual(parseByteRangeHeader('bytes=10', 100), { kind: 'none' });
+    assert.deepEqual(parseByteRangeHeader('bytes=0-abc', 100), { kind: 'none' });
+    assert.deepEqual(parseByteRangeHeader('bytes=abc-def', 0), { kind: 'none' });
   });
 
-  it('flags unsatisfiable and malformed ranges for 416 responses', () => {
+  it('flags syntactically valid but unsatisfiable ranges for 416 responses', () => {
     assert.deepEqual(parseByteRangeHeader('bytes=100-120', 100), { kind: 'unsatisfiable' });
     assert.deepEqual(parseByteRangeHeader('bytes=50-20', 100), { kind: 'unsatisfiable' });
     assert.deepEqual(parseByteRangeHeader('bytes=-0', 100), { kind: 'unsatisfiable' });
     assert.deepEqual(parseByteRangeHeader('bytes=0-0', 0), { kind: 'unsatisfiable' });
-    assert.deepEqual(parseByteRangeHeader('bytes=-', 100), { kind: 'unsatisfiable' });
-    assert.deepEqual(parseByteRangeHeader('bytes=abc-def', 100), { kind: 'unsatisfiable' });
   });
 });
 
@@ -362,6 +366,50 @@ describe('Server /api/fs/asset Range streaming, GIF/AVIF support & security', ()
       assert.equal(invalidRange.status, 416);
       assert.equal(invalidRange.headers.get('content-range'), `bytes */${videoBytes.length}`);
 
+      // 语法非法 Range 按 RFC 9110 回退 200 返回完整资产内容
+      for (const malformedRange of ['bytes=-', 'bytes=abc-def']) {
+        const fallbackRes = await fetch(videoUrl, {
+          headers: { Range: malformedRange },
+        });
+        assert.equal(fallbackRes.status, 200, `Expected 200 fallback for ${malformedRange}`);
+        assert.deepEqual(Buffer.from(await fallbackRes.arrayBuffer()), videoBytes);
+      }
+
+      // If-Range 校验：过时 HTTP-date 与弱 ETag 均回退 200，匹配 HTTP-date 返回 206
+      const lastModified = fullRes.headers.get('last-modified');
+      const weakEtag = fullRes.headers.get('etag');
+      assert.ok(lastModified);
+      assert.ok(weakEtag);
+      assert.ok(weakEtag.startsWith('W/'));
+
+      const staleIfRange = await fetch(videoUrl, {
+        headers: {
+          Range: 'bytes=0-63',
+          'If-Range': 'Mon, 01 Jan 2020 00:00:00 GMT',
+        },
+      });
+      assert.equal(staleIfRange.status, 200);
+      assert.deepEqual(Buffer.from(await staleIfRange.arrayBuffer()), videoBytes);
+
+      const weakEtagIfRange = await fetch(videoUrl, {
+        headers: {
+          Range: 'bytes=0-63',
+          'If-Range': weakEtag,
+        },
+      });
+      assert.equal(weakEtagIfRange.status, 200);
+      assert.deepEqual(Buffer.from(await weakEtagIfRange.arrayBuffer()), videoBytes);
+
+      const matchedDateIfRange = await fetch(videoUrl, {
+        headers: {
+          Range: 'bytes=0-63',
+          'If-Range': lastModified,
+        },
+      });
+      assert.equal(matchedDateIfRange.status, 206);
+      assert.equal(matchedDateIfRange.headers.get('content-range'), `bytes 0-63/${videoBytes.length}`);
+      assert.deepEqual(Buffer.from(await matchedDateIfRange.arrayBuffer()), videoBytes.subarray(0, 64));
+
       // HEAD request returns metadata with empty body
       const headRes = await fetch(videoUrl, { method: 'HEAD' });
       assert.equal(headRes.status, 200);
@@ -370,7 +418,16 @@ describe('Server /api/fs/asset Range streaming, GIF/AVIF support & security', ()
       assert.equal(headRes.headers.get('content-length'), String(videoBytes.length));
       assert.equal((await headRes.arrayBuffer()).byteLength, 0);
 
-      // 4. Security: blocks traversal, unsupported .mkv, and POST upload of .mp4
+      // 4. Security: blocks traversal, symlink allowlist bypass, unsupported .mkv, and POST upload of .mp4
+      const secretMdPath = path.join(ctx.workspaceRoot, "TeRiRi's Home", 'secret.md');
+      await fs.writeFile(secretMdPath, '# Top Secret', 'utf-8');
+      await fs.symlink(secretMdPath, path.join(assetsDir, 'fake.png'));
+
+      const symlinkBypass = await fetch(
+        `${ctx.baseUrl}/api/fs/asset?path=${encodeURIComponent("/TeRiRi's Home/assets/fake.png")}`
+      );
+      assert.equal(symlinkBypass.status, 403);
+      assert.equal((await symlinkBypass.text()).includes('Top Secret'), false);
       const traversal = await fetch(
         `${ctx.baseUrl}/api/fs/asset?path=${encodeURIComponent("/TeRiRi's Home/../../outside.mp4")}`
       );

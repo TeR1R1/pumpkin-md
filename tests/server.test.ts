@@ -22,6 +22,8 @@ import {
   MAX_SEARCH_REGEX_LENGTH,
   validateSearchRegex,
 } from '../server/searchRegexSafety.ts';
+import { MAX_TEXT_FILE_BYTES } from '../server/routes/fsRoutes.ts';
+import { MAX_ASSET_COLLISION_ATTEMPTS } from '../server/routes/assetRoutes.ts';
 
 interface TestServerContext {
   tempRoot: string;
@@ -1386,6 +1388,237 @@ describe('Bounded-concurrency scanDirectory, cached resolveSafePath & regex reus
       assert.equal(findNodeByPath(treeBody.tree, "/TeRiRi's Home/.hidden-secret.md"), undefined);
       assert.equal(findNodeByPath(treeBody.tree, "/TeRiRi's Home/.hidden-folder"), undefined);
       assert.ok(findNodeByPath(treeBody.tree, "/TeRiRi's Home/visible.md"));
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+});
+
+describe('Server file & asset hardening regressions', () => {
+  it('supports 228-byte Chinese filenames and returns sanitized 400 without path or PID leaks when exceeding 255 bytes', async () => {
+    const ctx = await createIsolatedTestServer({ isProd: true });
+    try {
+      // 75 个汉字（225 字节）+ ".md"（3 字节）= 228 字节，合法且可正常原子写入
+      const validLongName = `${'测'.repeat(75)}.md`;
+      assert.equal(Buffer.byteLength(validLongName, 'utf-8'), 228);
+      const validVPath = `/TeRiRi's Home/${validLongName}`;
+      const expectedContent = '# 中文长文件名保存与读取测试';
+
+      const saveRes = await fetch(`${ctx.baseUrl}/api/fs/file`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: validVPath, content: expectedContent }),
+      });
+      assert.equal(saveRes.status, 200);
+
+      const readRes = await fetch(
+        `${ctx.baseUrl}/api/fs/file?path=${encodeURIComponent(validVPath)}`
+      );
+      assert.equal(readRes.status, 200);
+      const readBody = (await readRes.json()) as { content: string };
+      assert.equal(readBody.content, expectedContent);
+
+      const homeDir = path.join(ctx.workspaceRoot, "TeRiRi's Home");
+      assert.deepEqual(
+        (await fs.readdir(homeDir)).filter((name) => name.endsWith('.tmp')),
+        []
+      );
+
+      // 86 个汉字（258 字节）+ ".md"（3 字节）= 261 字节，触发 ENAMETOOLONG 并返回脱敏 400
+      const tooLongName = `${'长'.repeat(86)}.md`;
+      assert.ok(Buffer.byteLength(tooLongName, 'utf-8') > 255);
+      const tooLongRes = await fetch(`${ctx.baseUrl}/api/fs/file`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          path: `/TeRiRi's Home/${tooLongName}`,
+          content: 'should fail with 400',
+        }),
+      });
+      assert.equal(tooLongRes.status, 400);
+      const tooLongBody = (await tooLongRes.json()) as { error: string };
+      assert.equal(tooLongBody.error.includes(ctx.workspaceRoot), false);
+      assert.equal(tooLongBody.error.includes(ctx.tempRoot), false);
+      assert.equal(tooLongBody.error.includes(String(process.pid)), false);
+      assert.equal(tooLongBody.error.includes('.tmp'), false);
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+
+  it('blocks POST /api/fs/file and POST /api/append to protected paths without leaving .tmp files outside confinement root', async () => {
+    const ctx = await createIsolatedTestServer({ isProd: true });
+    try {
+      const writeProtected = await fetch(`${ctx.baseUrl}/api/fs/file`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          path: "/TeRiRi's Home",
+          content: 'should not write protected root',
+        }),
+      });
+      assert.equal(writeProtected.status, 403);
+
+      const appendProtected = await fetch(`${ctx.baseUrl}/api/append`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          path: "/TeRiRi's Home",
+          snippet: 'should not append protected root',
+        }),
+      });
+      assert.equal(appendProtected.status, 403);
+
+      // 隔离根目录外层不得残留任何 .tmp 临时文件
+      const workspaceEntries = await fs.readdir(ctx.workspaceRoot);
+      assert.deepEqual(
+        workspaceEntries.filter((name) => name.endsWith('.tmp')),
+        []
+      );
+      const tempEntries = await fs.readdir(ctx.tempRoot);
+      assert.deepEqual(
+        tempEntries.filter((name) => name.endsWith('.tmp')),
+        []
+      );
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+
+  it('rejects binary files with 415 and oversized text reads, writes, and appends with 413', async () => {
+    // 放宽 JSON 请求体上限，确保直接命中路由层的 MAX_TEXT_FILE_BYTES 体积护栏
+    const ctx = await createIsolatedTestServer({ isProd: true, jsonBodyLimit: '15mb' });
+    try {
+      const homeDir = path.join(ctx.workspaceRoot, "TeRiRi's Home");
+      const mp4Path = path.join(homeDir, 'clip.mp4');
+      const zipPath = path.join(homeDir, 'archive.zip');
+      await fs.writeFile(mp4Path, Buffer.from([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70]));
+      await fs.writeFile(zipPath, Buffer.from([0x50, 0x4b, 0x03, 0x04]));
+      // 通过工作区内符号链接指向二进制文件也必须按真实路径后缀返回 415
+      await fs.symlink(mp4Path, path.join(homeDir, 'disguised.md'));
+
+      for (const binaryVPath of [
+        "/TeRiRi's Home/clip.mp4",
+        "/TeRiRi's Home/archive.zip",
+        "/TeRiRi's Home/disguised.md",
+      ]) {
+        const res = await fetch(
+          `${ctx.baseUrl}/api/fs/file?path=${encodeURIComponent(binaryVPath)}`
+        );
+        assert.equal(res.status, 415, `Expected 415 for binary path: ${binaryVPath}`);
+      }
+
+      // 超大文本文件读取返回 413
+      const hugeTextPath = path.join(homeDir, 'huge.md');
+      await fs.writeFile(hugeTextPath, Buffer.alloc(MAX_TEXT_FILE_BYTES + 16, 0x61));
+      const hugeReadRes = await fetch(
+        `${ctx.baseUrl}/api/fs/file?path=${encodeURIComponent("/TeRiRi's Home/huge.md")}`
+      );
+      assert.equal(hugeReadRes.status, 413);
+
+      // 超大文本直接写入返回 413
+      const hugeWriteRes = await fetch(`${ctx.baseUrl}/api/fs/file`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          path: "/TeRiRi's Home/too-big-write.md",
+          content: 'a'.repeat(MAX_TEXT_FILE_BYTES + 16),
+        }),
+      });
+      assert.equal(hugeWriteRes.status, 413);
+
+      // 新文件首次追加（ENOENT 按 0 字节处理）应正常成功
+      const newAppendRes = await fetch(`${ctx.baseUrl}/api/append`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          path: "/TeRiRi's Home/fresh-append.md",
+          snippet: '首次追加内容',
+        }),
+      });
+      assert.equal(newAppendRes.status, 200);
+
+      // 累计体积超限的追加返回 413 且保持原文件不被破坏
+      const nearLimitPath = path.join(homeDir, 'near-limit.md');
+      const nearLimitContent = 'b'.repeat(MAX_TEXT_FILE_BYTES - 8);
+      await fs.writeFile(nearLimitPath, nearLimitContent, 'utf-8');
+      const overflowAppendRes = await fetch(`${ctx.baseUrl}/api/append`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          path: "/TeRiRi's Home/near-limit.md",
+          snippet: '0123456789abcdef',
+        }),
+      });
+      assert.equal(overflowAppendRes.status, 413);
+      assert.equal((await fs.stat(nearLimitPath)).size, nearLimitContent.length);
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+
+  it('normalizes backslashes consistently in resolveSafePath', async () => {
+    const ctx = await createIsolatedTestServer();
+    try {
+      const config = createServerConfig({
+        workspaceRoot: ctx.workspaceRoot,
+        mirrorStatePath: ctx.mirrorStatePath,
+        isProd: false,
+      });
+      const fsUtils = createFsUtils(config);
+
+      const expected = await fsUtils.resolveSafePath("/TeRiRi's Home/nested/note.md");
+      const fromBackslash = await fsUtils.resolveSafePath("\\TeRiRi's Home\\nested\\note.md");
+      const fromMixed = await fsUtils.resolveSafePath("/TeRiRi's Home\\nested/note.md");
+      assert.equal(fromBackslash, expected);
+      assert.equal(fromMixed, expected);
+
+      await assert.rejects(
+        () => fsUtils.resolveSafePath('..\\outside.md'),
+        (err: unknown) => err instanceof PathSecurityError && err.statusCode === 403
+      );
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+
+  it('returns 409 and preserves original asset when avoidCollision exhausts all attempts', async () => {
+    const ctx = await createIsolatedTestServer({ isProd: true });
+    try {
+      const assetsDir = path.join(ctx.workspaceRoot, "TeRiRi's Home", 'assets');
+      await fs.mkdir(assetsDir, { recursive: true });
+
+      const originalBytes = Buffer.from('ORIGINAL_ASSET_BYTES');
+      await fs.writeFile(path.join(assetsDir, 'busy.png'), originalBytes);
+
+      // 批量预占 1..999 全部冲突候选文件，使 1000 次避让尝试全部耗尽
+      const batchSize = 100;
+      for (let start = 1; start < MAX_ASSET_COLLISION_ATTEMPTS; start += batchSize) {
+        const end = Math.min(start + batchSize, MAX_ASSET_COLLISION_ATTEMPTS);
+        const batch: Array<Promise<void>> = [];
+        for (let i = start; i < end; i += 1) {
+          batch.push(fs.writeFile(path.join(assetsDir, `busy-${i}.png`), 'x'));
+        }
+        await Promise.all(batch);
+      }
+
+      const newPngBase64 =
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+      const uploadRes = await fetch(`${ctx.baseUrl}/api/fs/asset`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          path: "/TeRiRi's Home/assets/busy.png",
+          dataBase64: newPngBase64,
+          mimeType: 'image/png',
+          avoidCollision: true,
+        }),
+      });
+      assert.equal(uploadRes.status, 409);
+
+      // 确认原始资产未被静默覆盖
+      const afterBytes = await fs.readFile(path.join(assetsDir, 'busy.png'));
+      assert.deepEqual(afterBytes, originalBytes);
     } finally {
       await ctx.cleanup();
     }
