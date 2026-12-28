@@ -24,6 +24,8 @@ import {
   type CadenceBandId,
 } from '../../utils/proseCadenceHelpers';
 import { useDampedPointerParallax } from '../../hooks/useDampedPointerParallax';
+import { overlayStackManager, useOverlayLayer } from '../../hooks/useOverlayLayer';
+import { useFocusTrapAndRestore } from '../../hooks/useFocusTrapAndRestore';
 import { getSpectrometerThemeTokens } from './spectrometerThemeTokens';
 import { ProseCadenceSpectrometerSvg } from './ProseCadenceSpectrometerSvg';
 import '../../styles/optical-instruments.css';
@@ -64,7 +66,6 @@ export const ProseCadenceSpectrometerDialog = React.memo(
     const [hoveredBandId, setHoveredBandId] = useState<CadenceBandId | null>(null);
 
     const dialogRef = useRef<HTMLDivElement | null>(null);
-    const previousFocusRef = useRef<HTMLElement | null>(null);
 
     const tokens = useMemo(
       () => getSpectrometerThemeTokens(darkMode, colorPreset),
@@ -92,21 +93,17 @@ export const ProseCadenceSpectrometerDialog = React.memo(
       setSelectedBandId(dominant);
     }, [open, report.veryLongSentences.length, report.bands]);
 
-    // 焦点捕获与关闭恢复
-    useEffect(() => {
-      if (open) {
-        previousFocusRef.current = document.activeElement as HTMLElement | null;
-        requestAnimationFrame(() => {
-          dialogRef.current?.focus({ preventScroll: true });
-        });
-      } else if (previousFocusRef.current) {
-        const prev = previousFocusRef.current;
-        previousFocusRef.current = null;
-        if (prev.isConnected && typeof prev.focus === 'function') {
-          requestAnimationFrame(() => prev.focus({ preventScroll: true }));
-        }
-      }
-    }, [open]);
+    useOverlayLayer({
+      id: 'prose-cadence-spectrometer-dialog',
+      open,
+      onClose,
+    });
+
+    useFocusTrapAndRestore({
+      open,
+      containerRef: dialogRef,
+      overlayId: 'prose-cadence-spectrometer-dialog',
+    });
 
     const activeBandId = hoveredBandId ?? selectedBandId;
     const activeBandStat = useMemo(
@@ -124,14 +121,11 @@ export const ProseCadenceSpectrometerDialog = React.memo(
       [onClose, onJumpToLine]
     );
 
-    // 键盘交互：左右方向键滑动游标波段，Esc 关闭
+    // 键盘交互：左右方向键滑动游标波段（仅当本弹窗位于浮层栈顶时生效，避免拦截上层命令面板）
     useEffect(() => {
       if (!open) return undefined;
       const handleKeyDown = (e: KeyboardEvent) => {
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          e.stopPropagation();
-          onClose();
+        if (!overlayStackManager.isTopMost('prose-cadence-spectrometer-dialog')) {
           return;
         }
         if (e.key === 'ArrowRight') {
@@ -158,7 +152,7 @@ export const ProseCadenceSpectrometerDialog = React.memo(
       return () => {
         document.removeEventListener('keydown', handleKeyDown, true);
       };
-    }, [open, onClose]);
+    }, [open]);
 
     const activeBandTheme = tokens.bandColors[activeBandId];
 

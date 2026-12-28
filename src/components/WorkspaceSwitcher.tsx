@@ -22,6 +22,8 @@ import { Z_CLASS } from '../constants/zIndex';
 import { useMotionConfig } from '../contexts/MotionConfigContext';
 import { SmoothCollapse, SmoothPresence, SmoothResizeContainer } from './MotionPrimitives';
 import { WorkspaceKindIcon } from './WorkspaceKindIcon';
+import { useOverlayLayer } from '../hooks/useOverlayLayer';
+import { useFocusTrapAndRestore } from '../hooks/useFocusTrapAndRestore';
 
 export { WorkspaceKindIcon } from './WorkspaceKindIcon';
 
@@ -52,6 +54,7 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuPos, setMenuPos] = useState<{ left: number; top: number }>({ left: 16, top: 64 });
   const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
   const lastPendingWorkspaceNameRef = useRef('');
   if (pendingPermissionWorkspace) {
     lastPendingWorkspaceNameRef.current = pendingPermissionWorkspace.descriptor.name;
@@ -75,17 +78,25 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
     setMenuOpen(true);
   };
 
+  useOverlayLayer({
+    id: 'workspace-switcher-menu',
+    open: menuOpen,
+    onClose: () => setMenuOpen(false),
+  });
+
+  useFocusTrapAndRestore({
+    open: menuOpen,
+    containerRef: menuRef,
+    restoreFocusRef: triggerRef,
+    overlayId: 'workspace-switcher-menu',
+  });
+
   useEffect(() => {
     if (!menuOpen) return;
     const onClose = () => setMenuOpen(false);
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMenuOpen(false);
-    };
     window.addEventListener('mousedown', onClose);
-    window.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener('mousedown', onClose);
-      window.removeEventListener('keydown', onKey);
     };
   }, [menuOpen]);
 
@@ -100,6 +111,8 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
       <motion.button
         ref={triggerRef}
         type="button"
+        aria-haspopup="menu"
+        aria-expanded={menuOpen}
         whileTap={reducedMotion ? undefined : { scale: pressDetent.scale }}
         transition={pressDetent.transition}
         disabled={isWorkspaceSwitching}
@@ -136,6 +149,10 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
           {menuOpen && (
             <motion.div
               key="workspace-switcher-menu"
+              ref={menuRef}
+              role="menu"
+              aria-label="切换工作区"
+              tabIndex={-1}
               initial={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: -4 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: -4 }}
@@ -143,7 +160,7 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
               onMouseDown={(e) => e.stopPropagation()}
               style={{ left: `${menuPos.left}px`, top: `${menuPos.top}px` }}
               data-testid="workspace-switcher-menu"
-              className={`fixed ${Z_CLASS.popoverSubmenu} w-[264px] ${FLOATING_RADIUS_CLASSES.popover} overflow-hidden select-none ${getSurfaceClass('popover', darkMode)}`}
+              className={`fixed ${Z_CLASS.popoverSubmenu} w-[264px] ${FLOATING_RADIUS_CLASSES.popover} overflow-hidden outline-none select-none ${getSurfaceClass('popover', darkMode)}`}
             >
               <SmoothResizeContainer
                 axis="height"

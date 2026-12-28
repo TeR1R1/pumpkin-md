@@ -1,0 +1,300 @@
+import { useEffect, useRef, type RefObject } from 'react';
+import { overlayStackManager } from './useOverlayLayer';
+
+const TRAP_FOCUSABLE_SELECTOR = [
+  'button:not([disabled])',
+  'input:not([disabled])',
+  'textarea:not([disabled])',
+  'select:not([disabled])',
+  'a[href]',
+  '[tabindex]:not([tabindex="-1"])',
+].join(', ');
+
+export interface TrapFocusableElementLike {
+  tabIndex?: number;
+  disabled?: boolean;
+  hidden?: boolean | string;
+  isConnected?: boolean;
+  getAttribute?: (name: string) => string | null;
+  closest?: (selector: string) => unknown;
+  getClientRects?: () => { length: number };
+  focus?: (options?: { preventScroll?: boolean }) => void;
+}
+
+export interface TrapDocumentLike {
+  body?: unknown;
+  activeElement?: unknown;
+  querySelector?: (selector: string) => TrapFocusableElementLike | null;
+}
+
+export interface TrapKeyDownEventLike {
+  key: string;
+  shiftKey: boolean;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  altKey: boolean;
+  isComposing?: boolean;
+  keyCode?: number;
+  target?: unknown;
+  preventDefault: () => void;
+}
+
+function isElementHiddenOrDisabled(el: TrapFocusableElementLike): boolean {
+  if (el.disabled || Boolean(el.hidden)) return true;
+  if (el.getAttribute?.('aria-hidden') === 'true') return true;
+  if (el.getAttribute?.('aria-disabled') === 'true') return true;
+  if (el.closest?.('[hidden], [aria-hidden="true"], [inert]')) return true;
+  return false;
+}
+
+/**
+ * 过滤可参与 Tab 环形陷阱的可见交互元素（严格跳过隐藏、禁用与 tabIndex < 0 元素）。
+ */
+export function filterTrapFocusableElements<T extends TrapFocusableElementLike>(
+  candidates: readonly T[],
+  getComputedStyleFn?: ((el: T) => { display?: string; visibility?: string }) | null
+): T[] {
+  return candidates.filter((el) => {
+    if (typeof el.tabIndex === 'number' && el.tabIndex < 0) return false;
+    if (isElementHiddenOrDisabled(el)) return false;
+    if (getComputedStyleFn) {
+      const style = getComputedStyleFn(el);
+      if (style.display === 'none' || style.visibility === 'hidden') return false;
+    }
+    if (typeof el.getClientRects === 'function' && el.getClientRects().length === 0) {
+      return false;
+    }
+    return true;
+  });
+}
+
+/**
+ * 扫描容器内当前可见且可通过 Tab 访问的元素列表。
+ */
+export function getTrapFocusableElements(container: HTMLElement | null): HTMLElement[] {
+  if (!container) return [];
+  const candidates = Array.from(container.querySelectorAll<HTMLElement>(TRAP_FOCUSABLE_SELECTOR));
+  const styleFn =
+    typeof window !== 'undefined' && typeof window.getComputedStyle === 'function'
+      ? (el: HTMLElement) => window.getComputedStyle(el)
+      : null;
+  return filterTrapFocusableElements(candidates, styleFn);
+}
+
+/**
+ * 计算环形焦点陷阱中下一个待聚焦元素的索引。
+ */
+export function computeNextTrapIndex(
+  currentIndex: number,
+  total: number,
+  shiftKey: boolean
+): number {
+  if (total <= 0) return -1;
+  if (currentIndex < 0 || currentIndex >= total) {
+    return shiftKey ? total - 1 : 0;
+  }
+  return shiftKey ? (currentIndex - 1 + total) % total : (currentIndex + 1) % total;
+}
+
+/**
+ * 解析浮层关闭后的焦点归位目标：
+ * 1. 若显式指定 restoreTarget 或打开前记录的 previousEl 仍挂载于 DOM（isConnected）且可聚焦，优先归位；
+ * 2. 否则兜底归位至 fallbackTarget（如编辑器 textareaRef）或页面主编辑器 textarea。
+ */
+export function resolveRestoreFocusTarget<T extends TrapFocusableElementLike>(
+  previousEl: T | null | undefined,
+  fallbackEl?: T | null | undefined,
+  doc?: TrapDocumentLike | null
+): T | null {
+  const canFocus = (el: TrapFocusableElementLike | null | undefined): el is T => {
+    if (!el) return false;
+    if (doc?.body && el === doc.body) return false;
+    if (el.isConnected === false) return false;
+    if (typeof el.focus !== 'function') return false;
+    if (isElementHiddenOrDisabled(el)) return false;
+    return true;
+  };
+
+  if (canFocus(previousEl)) {
+    return previousEl;
+  }
+  if (canFocus(fallbackEl)) {
+    return fallbackEl;
+  }
+
+  const proxyTextarea = doc?.querySelector?.('textarea[data-editor-proxy="true"]') as
+    | T
+    | null
+    | undefined;
+  if (canFocus(proxyTextarea)) {
+    return proxyTextarea;
+  }
+
+  const anyTextarea = doc?.querySelector?.('textarea') as T | null | undefined;
+  if (canFocus(anyTextarea)) {
+    return anyTextarea;
+  }
+
+  return null;
+}
+
+/**
+ * 处理 Tab / Shift+Tab 环形焦点陷阱（纯逻辑入口，便于在 Node 单元测试中直接验证）。
+ */
+export function handleFocusTrapTabKey<T extends TrapFocusableElementLike>(
+  e: TrapKeyDownEventLike,
+  focusables: readonly T[],
+  activeElement: T | null,
+  fallbackContainer?: T | null
+): boolean {
+  if (e.key !== 'Tab' || e.ctrlKey || e.metaKey || e.altKey) return false;
+  if (e.isComposing || e.keyCode === 229) return false;
+
+  e.preventDefault();
+  if (focusables.length === 0) {
+    fallbackContainer?.focus?.({ preventScroll: true });
+    return true;
+  }
+
+  const currentIdx = activeElement ? focusables.indexOf(activeElement) : -1;
+  const nextIdx = computeNextTrapIndex(currentIdx, focusables.length, e.shiftKey);
+  focusables[nextIdx]?.focus?.({ preventScroll: true });
+  return true;
+}
+
+function scheduleRaf(fn: () => void): (() => void) | null {
+  if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+    const id = window.requestAnimationFrame(fn);
+    return () => window.cancelAnimationFrame(id);
+  }
+  fn();
+  return null;
+}
+
+export interface UseFocusTrapAndRestoreOptions {
+  /** 浮层是否打开 */
+  open: boolean;
+  /** 浮层主容器 ref */
+  containerRef: RefObject<HTMLElement | null>;
+  /** 可选指定初始聚焦元素；缺省时自动聚焦容器内首个可聚焦元素或容器本身 */
+  initialFocusRef?: RefObject<HTMLElement | null>;
+  /** 可选指定关闭时优先归位的触发元素（例如按钮 triggerRef） */
+  restoreFocusRef?: RefObject<HTMLElement | null>;
+  /** 原触发元素已卸载时的兜底聚焦目标（缺省自动回退至主编辑器 textarea） */
+  fallbackFocusRef?: RefObject<HTMLElement | null>;
+  /** 是否启用 Tab / Shift+Tab 环形焦点陷阱（默认 true） */
+  trapTab?: boolean;
+  /** 对应的浮层栈 ID；当存在嵌套浮层时仅栈顶浮层拦截 Tab */
+  overlayId?: string;
+  /** 关闭时是否自动归位焦点（默认 true） */
+  restoreFocus?: boolean;
+}
+
+/**
+ * 可复用浮层焦点生命周期闭环 Hook：
+ * - 打开时记录 document.activeElement，并自动聚焦 initialFocusRef 或容器内首个可聚焦元素
+ * - 打开期间拦截 Tab / Shift+Tab 实现环形焦点陷阱，禁止焦点逃逸至背景页面
+ * - 关闭或卸载时在 rAF 中校验 isConnected 并无滚动归位（preventScroll: true），原元素已卸载则兜底聚焦主编辑器 textarea
+ */
+export function useFocusTrapAndRestore({
+  open,
+  containerRef,
+  initialFocusRef,
+  restoreFocusRef,
+  fallbackFocusRef,
+  trapTab = true,
+  overlayId,
+  restoreFocus = true,
+}: UseFocusTrapAndRestoreOptions): void {
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const wasOpenRef = useRef<boolean>(false);
+  const restoreFocusOptionRef = useRef<boolean>(restoreFocus);
+  restoreFocusOptionRef.current = restoreFocus;
+
+  const restoreFocusNow = () => {
+    const prevEl = previousFocusRef.current;
+    previousFocusRef.current = null;
+    if (!restoreFocusOptionRef.current) return;
+
+    const preferredTarget = restoreFocusRef?.current ?? prevEl;
+    const fallbackEl = fallbackFocusRef?.current ?? null;
+    scheduleRaf(() => {
+      const target = resolveRestoreFocusTarget(
+        preferredTarget,
+        fallbackEl,
+        typeof document !== 'undefined' ? document : null
+      );
+      target?.focus?.({ preventScroll: true });
+    });
+  };
+
+  // 打开时记录原焦点并自动移入浮层；关闭时归位焦点
+  useEffect(() => {
+    if (open) {
+      wasOpenRef.current = true;
+      if (typeof document !== 'undefined') {
+        previousFocusRef.current = document.activeElement as HTMLElement | null;
+      }
+
+      const cancelRaf = scheduleRaf(() => {
+        const preferredInitial = initialFocusRef?.current;
+        if (preferredInitial && preferredInitial.isConnected) {
+          preferredInitial.focus({ preventScroll: true });
+          return;
+        }
+        const container = containerRef.current;
+        if (!container) return;
+        const focusables = getTrapFocusableElements(container);
+        if (focusables.length > 0) {
+          focusables[0].focus({ preventScroll: true });
+        } else if (typeof container.focus === 'function') {
+          container.focus({ preventScroll: true });
+        }
+      });
+
+      return () => {
+        cancelRaf?.();
+      };
+    }
+
+    if (wasOpenRef.current) {
+      wasOpenRef.current = false;
+      restoreFocusNow();
+    }
+    return undefined;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  // 组件在打开态直接卸载（如外层 AnimatePresence 条件卸载）时同样执行一次焦点归位
+  useEffect(() => {
+    return () => {
+      if (wasOpenRef.current) {
+        wasOpenRef.current = false;
+        restoreFocusNow();
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // 打开期间拦截 Tab / Shift+Tab 环形焦点陷阱
+  useEffect(() => {
+    if (!open || !trapTab || typeof document === 'undefined') return undefined;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab' || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (overlayId && overlayStackManager.hasLayer(overlayId) && !overlayStackManager.isTopMost(overlayId)) {
+        return;
+      }
+      const container = containerRef.current;
+      if (!container) return;
+      const focusables = getTrapFocusableElements(container);
+      const activeEl = document.activeElement as HTMLElement | null;
+      handleFocusTrapTabKey(e, focusables, activeEl, container);
+    };
+
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [open, trapTab, overlayId, containerRef]);
+}

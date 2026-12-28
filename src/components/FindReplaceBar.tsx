@@ -18,6 +18,7 @@ import { shallowEqualProps } from '../utils/memoHelpers';
 import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
 import { SmoothCollapse, SmoothPresence } from './MotionPrimitives';
+import { useOverlayLayer } from '../hooks/useOverlayLayer';
 
 interface FindReplaceBarProps {
   findOpen: boolean;
@@ -127,6 +128,12 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
       textareaRef?.current?.focus({ preventScroll: true });
     }
   };
+
+  useOverlayLayer({
+    id: 'find-replace-bar',
+    open: Boolean(findOpen && currentDoc),
+    onClose: handleCloseFind,
+  });
 
   const handleContainerKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.nativeEvent.isComposing || e.keyCode === 229) return;

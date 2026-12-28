@@ -42,13 +42,20 @@ export function handleWikilinkMenuKey<TSlashItem, TWikilinkItem>(
     executeWikilinkCandidate,
   } = ctx;
 
-  if (
-    !wikilinkMenuState?.open ||
-    !filteredWikilinkItems ||
-    filteredWikilinkItems.length === 0 ||
-    !setWikilinkMenuState ||
-    !executeWikilinkCandidate
-  ) {
+  if (!wikilinkMenuState?.open || !setWikilinkMenuState) {
+    return false;
+  }
+
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    e.stopPropagation?.();
+    e.nativeEvent?.stopPropagation?.();
+    e.nativeEvent?.stopImmediatePropagation?.();
+    setWikilinkMenuState(null);
+    return true;
+  }
+
+  if (!filteredWikilinkItems || filteredWikilinkItems.length === 0 || !executeWikilinkCandidate) {
     return false;
   }
 
@@ -86,11 +93,6 @@ export function handleWikilinkMenuKey<TSlashItem, TWikilinkItem>(
     if (chosen) executeWikilinkCandidate(chosen);
     return true;
   }
-  if (e.key === 'Escape') {
-    e.preventDefault();
-    setWikilinkMenuState(null);
-    return true;
-  }
   return false;
 }
 
@@ -114,6 +116,9 @@ export function handleSlashMenuKey<TSlashItem, TWikilinkItem = unknown>(
 
   if (e.key === 'Escape') {
     e.preventDefault();
+    e.stopPropagation?.();
+    e.nativeEvent?.stopPropagation?.();
+    e.nativeEvent?.stopImmediatePropagation?.();
     setSlashMenuState(null);
     return true;
   }

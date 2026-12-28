@@ -1,0 +1,583 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  createOverlayStackManager,
+  isOverlayImeComposingEvent,
+  type OverlayEscapeEventLike,
+  type OverlayStackEventTarget,
+} from '../src/hooks/useOverlayLayer.ts';
+import {
+  computeNextTrapIndex,
+  filterTrapFocusableElements,
+  handleFocusTrapTabKey,
+  resolveRestoreFocusTarget,
+  type TrapFocusableElementLike,
+  type TrapKeyDownEventLike,
+} from '../src/hooks/useFocusTrapAndRestore.ts';
+import {
+  handleSlashMenuKey,
+  handleWikilinkMenuKey,
+} from '../src/hooks/editorKeyHandlers/slashAndShortcutHandlers.ts';
+import type { EditorKeyHandlerContext } from '../src/hooks/editorKeyHandlers/types.ts';
+
+function readSrc(relPath: string): string {
+  return fs.readFileSync(path.resolve(process.cwd(), relPath), 'utf8');
+}
+
+function makeEscapeEvent(overrides: Partial<OverlayEscapeEventLike> = {}) {
+  const state = {
+    prevented: false,
+    stopped: false,
+    immediateStopped: false,
+  };
+  const event: OverlayEscapeEventLike = {
+    key: 'Escape',
+    keyCode: 27,
+    isComposing: false,
+    preventDefault: () => {
+      state.prevented = true;
+    },
+    stopPropagation: () => {
+      state.stopped = true;
+    },
+    stopImmediatePropagation: () => {
+      state.immediateStopped = true;
+    },
+    ...overrides,
+  };
+  return { event, state };
+}
+
+function makeMockWindowTarget() {
+  const listeners: Array<{
+    type: string;
+    listener: (e: KeyboardEvent) => void;
+    capture: boolean;
+  }> = [];
+  let addCount = 0;
+  let removeCount = 0;
+
+  const target: OverlayStackEventTarget = {
+    addEventListener: (type, listener, options) => {
+      addCount++;
+      listeners.push({
+        type,
+        listener,
+        capture: typeof options === 'boolean' ? options : Boolean(options?.capture),
+      });
+    },
+    removeEventListener: (type, listener, options) => {
+      removeCount++;
+      const capture = typeof options === 'boolean' ? options : Boolean(options?.capture);
+      const idx = listeners.findIndex(
+        (item) => item.type === type && item.listener === listener && item.capture === capture
+      );
+      if (idx !== -1) listeners.splice(idx, 1);
+    },
+  };
+
+  return {
+    target,
+    listeners,
+    get addCount() {
+      return addCount;
+    },
+    get removeCount() {
+      return removeCount;
+    },
+  };
+}
+
+describe('useOverlayLayer: LIFO global overlay stack manager', () => {
+  it('registers a single window capture keydown listener lazily and removes it when stack empties', () => {
+    const win = makeMockWindowTarget();
+    const manager = createOverlayStackManager(win.target);
+
+    assert.equal(manager.isListening, false);
+    assert.equal(win.listeners.length, 0);
+
+    const disposeA = manager.register({ id: 'layer-a', onClose: () => {} });
+    assert.equal(manager.isListening, true);
+    assert.equal(win.addCount, 1);
+    assert.equal(win.listeners.length, 1);
+    assert.equal(win.listeners[0].capture, true);
+
+    const disposeB = manager.register({ id: 'layer-b', onClose: () => {} });
+    assert.equal(win.addCount, 1, 'Must reuse single capture listener when adding more layers');
+    assert.equal(win.listeners.length, 1);
+
+    disposeB();
+    assert.equal(manager.isListening, true);
+    assert.equal(win.removeCount, 0);
+
+    disposeA();
+    assert.equal(manager.isListening, false);
+    assert.equal(win.removeCount, 1);
+    assert.equal(win.listeners.length, 0);
+  });
+
+  it('closes stacked SettingsPopover + PinContextMenu strictly in LIFO order', () => {
+    const manager = createOverlayStackManager(null);
+    const closed: string[] = [];
+
+    const popSettings = manager.register({
+      id: 'settings-popover',
+      onClose: () => {
+        closed.push('settings-popover');
+        popSettings();
+      },
+    });
+    const popPinMenu = manager.register({
+      id: 'pin-context-menu',
+      onClose: () => {
+        closed.push('pin-context-menu');
+        popPinMenu();
+      },
+    });
+
+    const first = makeEscapeEvent();
+    assert.equal(manager.dispatchKeyDown(first.event), true);
+    assert.deepEqual(closed, ['pin-context-menu']);
+    assert.equal(first.state.prevented, true);
+    assert.equal(first.state.stopped, true);
+    assert.equal(first.state.immediateStopped, true);
+    assert.equal(manager.hasLayer('settings-popover'), true);
+
+    const second = makeEscapeEvent();
+    assert.equal(manager.dispatchKeyDown(second.event), true);
+    assert.deepEqual(closed, ['pin-context-menu', 'settings-popover']);
+    assert.equal(manager.size, 0);
+  });
+
+  it('closes FloatingExplorer + ExplorerContextMenu/WorkspaceSwitcher in LIFO order and blocks close during inline rename/create without falling through to focusMode', () => {
+    const manager = createOverlayStackManager(null);
+    const closed: string[] = [];
+    let isInlineEditing = false;
+
+    const popFocus = manager.register({
+      id: 'focus-mode',
+      priority: -10,
+      onClose: () => {
+        closed.push('focus-mode');
+        popFocus();
+      },
+    });
+    const popExplorer = manager.register({
+      id: 'explorer-popover',
+      canClose: () => !isInlineEditing,
+      onClose: () => {
+        closed.push('explorer-popover');
+        popExplorer();
+      },
+    });
+    const popCtxMenu = manager.register({
+      id: 'explorer-context-menu',
+      onClose: () => {
+        closed.push('explorer-context-menu');
+        popCtxMenu();
+      },
+    });
+
+    // 1st Esc closes context menu only
+    assert.equal(manager.dispatchKeyDown(makeEscapeEvent().event), true);
+    assert.deepEqual(closed, ['explorer-context-menu']);
+
+    // While inline rename/create input is active, Esc must NOT close explorer or focusMode
+    isInlineEditing = true;
+    const blockedEv = makeEscapeEvent();
+    assert.equal(manager.dispatchKeyDown(blockedEv.event), false);
+    assert.equal(blockedEv.state.prevented, false);
+    assert.equal(blockedEv.state.stopped, false);
+    assert.deepEqual(closed, ['explorer-context-menu']);
+
+    // Once inline editing ends, Esc closes explorer first, then focusMode
+    isInlineEditing = false;
+    assert.equal(manager.dispatchKeyDown(makeEscapeEvent().event), true);
+    assert.deepEqual(closed, ['explorer-context-menu', 'explorer-popover']);
+
+    assert.equal(manager.dispatchKeyDown(makeEscapeEvent().event), true);
+    assert.deepEqual(closed, ['explorer-context-menu', 'explorer-popover', 'focus-mode']);
+  });
+
+  it('closes MaximizedSettingsView reset confirmation modal before exiting MaximizedSettingsView', () => {
+    const manager = createOverlayStackManager(null);
+    const closed: string[] = [];
+
+    const popMax = manager.register({
+      id: 'maximized-settings',
+      onClose: () => {
+        closed.push('maximized-settings');
+        popMax();
+      },
+    });
+    const popReset = manager.register({
+      id: 'maximized-settings-reset-modal',
+      onClose: () => {
+        closed.push('maximized-settings-reset-modal');
+        popReset();
+      },
+    });
+
+    assert.equal(manager.dispatchKeyDown(makeEscapeEvent().event), true);
+    assert.deepEqual(closed, ['maximized-settings-reset-modal']);
+
+    assert.equal(manager.dispatchKeyDown(makeEscapeEvent().event), true);
+    assert.deepEqual(closed, ['maximized-settings-reset-modal', 'maximized-settings']);
+  });
+
+  it('closes CommandPalette opened on top of an optical dialog before closing the optical dialog', () => {
+    const manager = createOverlayStackManager(null);
+    const closed: string[] = [];
+
+    const popOptical = manager.register({
+      id: 'wikilink-astrolabe-dialog',
+      onClose: () => {
+        closed.push('wikilink-astrolabe-dialog');
+        popOptical();
+      },
+    });
+    const popPalette = manager.register({
+      id: 'command-palette',
+      onClose: () => {
+        closed.push('command-palette');
+        popPalette();
+      },
+    });
+
+    assert.equal(manager.isTopMost('command-palette'), true);
+    assert.equal(manager.isTopMost('wikilink-astrolabe-dialog'), false);
+
+    assert.equal(manager.dispatchKeyDown(makeEscapeEvent().event), true);
+    assert.deepEqual(closed, ['command-palette']);
+    assert.equal(manager.isTopMost('wikilink-astrolabe-dialog'), true);
+
+    assert.equal(manager.dispatchKeyDown(makeEscapeEvent().event), true);
+    assert.deepEqual(closed, ['command-palette', 'wikilink-astrolabe-dialog']);
+  });
+
+  it('strictly skips Escape during IME composition (isComposing, keyCode 229, or custom ref)', () => {
+    assert.equal(isOverlayImeComposingEvent({ isComposing: true, keyCode: 27 }), true);
+    assert.equal(isOverlayImeComposingEvent({ isComposing: false, keyCode: 229 }), true);
+    assert.equal(isOverlayImeComposingEvent({ isComposing: false, keyCode: 27 }, () => true), true);
+    assert.equal(isOverlayImeComposingEvent({ isComposing: false, keyCode: 27 }, () => false), false);
+
+    const manager = createOverlayStackManager(null);
+    let composing = false;
+    let closeCalls = 0;
+
+    manager.register({
+      id: 'command-palette',
+      isComposing: () => composing,
+      onClose: () => {
+        closeCalls++;
+      },
+    });
+
+    assert.equal(manager.dispatchKeyDown(makeEscapeEvent({ isComposing: true }).event), false);
+    assert.equal(manager.dispatchKeyDown(makeEscapeEvent({ keyCode: 229 }).event), false);
+
+    composing = true;
+    assert.equal(manager.dispatchKeyDown(makeEscapeEvent().event), false);
+    assert.equal(closeCalls, 0);
+
+    composing = false;
+    assert.equal(manager.dispatchKeyDown(makeEscapeEvent().event), true);
+    assert.equal(closeCalls, 1);
+  });
+
+  it('pops closing layers immediately so rapid double-Esc never gets stuck on an exiting AnimatePresence layer', () => {
+    const manager = createOverlayStackManager(null);
+    const closed: string[] = [];
+
+    const popLower = manager.register({
+      id: 'settings-popover',
+      onClose: () => {
+        closed.push('settings-popover');
+        popLower();
+      },
+    });
+    const popUpper = manager.register({
+      id: 'pin-context-menu',
+      onClose: () => {
+        closed.push('pin-context-menu');
+        // 模拟 open 状态立即变为 false 触发 effect cleanup 出栈（早于退场动画结束）
+        popUpper();
+      },
+    });
+
+    // Rapid consecutive Escape keydowns
+    manager.dispatchKeyDown(makeEscapeEvent().event);
+    manager.dispatchKeyDown(makeEscapeEvent().event);
+
+    assert.deepEqual(closed, ['pin-context-menu', 'settings-popover']);
+    assert.equal(manager.size, 0);
+  });
+});
+
+describe('useFocusTrapAndRestore: focus trap cycle and disconnected restore fallback', () => {
+  function makeFocusable(
+    id: string,
+    overrides: Partial<TrapFocusableElementLike> = {}
+  ): TrapFocusableElementLike & { id: string; focusCalls: Array<{ preventScroll?: boolean } | undefined> } {
+    const focusCalls: Array<{ preventScroll?: boolean } | undefined> = [];
+    return {
+      id,
+      tabIndex: 0,
+      disabled: false,
+      hidden: false,
+      isConnected: true,
+      getClientRects: () => ({ length: 1 }),
+      focus: (opts) => {
+        focusCalls.push(opts);
+      },
+      focusCalls,
+      ...overrides,
+    };
+  }
+
+  it('filters out disabled, hidden, aria-hidden, tabIndex < 0, and zero-rect elements', () => {
+    const okBtn = makeFocusable('ok');
+    const disabledBtn = makeFocusable('disabled', { disabled: true });
+    const hiddenBtn = makeFocusable('hidden', { hidden: true });
+    const negTab = makeFocusable('neg-tab', { tabIndex: -1 });
+    const ariaHidden = makeFocusable('aria-hidden', {
+      getAttribute: (name) => (name === 'aria-hidden' ? 'true' : null),
+    });
+    const zeroRect = makeFocusable('zero-rect', { getClientRects: () => ({ length: 0 }) });
+    const cssHidden = makeFocusable('css-hidden');
+
+    const result = filterTrapFocusableElements(
+      [okBtn, disabledBtn, hiddenBtn, negTab, ariaHidden, zeroRect, cssHidden],
+      (el) => (el.id === 'css-hidden' ? { display: 'none' } : { display: 'block', visibility: 'visible' })
+    );
+
+    assert.deepEqual(
+      result.map((el) => el.id),
+      ['ok']
+    );
+  });
+
+  it('cycles Tab and Shift+Tab circularly inside modal focusables without escaping', () => {
+    assert.equal(computeNextTrapIndex(0, 3, false), 1);
+    assert.equal(computeNextTrapIndex(2, 3, false), 0);
+    assert.equal(computeNextTrapIndex(0, 3, true), 2);
+    assert.equal(computeNextTrapIndex(-1, 3, false), 0);
+    assert.equal(computeNextTrapIndex(-1, 3, true), 2);
+
+    const a = makeFocusable('a');
+    const b = makeFocusable('b');
+    const c = makeFocusable('c');
+    const focusables = [a, b, c];
+
+    let prevented = false;
+    const makeTab = (shiftKey: boolean, extra: Partial<TrapKeyDownEventLike> = {}): TrapKeyDownEventLike => ({
+      key: 'Tab',
+      shiftKey,
+      ctrlKey: false,
+      metaKey: false,
+      altKey: false,
+      preventDefault: () => {
+        prevented = true;
+      },
+      ...extra,
+    });
+
+    // Wrap last -> first on Tab
+    prevented = false;
+    assert.equal(handleFocusTrapTabKey(makeTab(false), focusables, c), true);
+    assert.equal(prevented, true);
+    assert.deepEqual(a.focusCalls, [{ preventScroll: true }]);
+
+    // Wrap first -> last on Shift+Tab
+    prevented = false;
+    assert.equal(handleFocusTrapTabKey(makeTab(true), focusables, a), true);
+    assert.equal(prevented, true);
+    assert.deepEqual(c.focusCalls, [{ preventScroll: true }]);
+
+    // Ignore Ctrl+Tab
+    prevented = false;
+    assert.equal(handleFocusTrapTabKey(makeTab(false, { ctrlKey: true }), focusables, a), false);
+    assert.equal(prevented, false);
+  });
+
+  it('restores focus to connected trigger or falls back to editor textarea when unmounted', () => {
+    const body = makeFocusable('body');
+    const trigger = makeFocusable('trigger', { isConnected: true });
+    const disconnectedTrigger = makeFocusable('gone', { isConnected: false });
+    const fallbackTextarea = makeFocusable('editor-textarea', { isConnected: true });
+    const queriedProxy = makeFocusable('proxy-textarea', { isConnected: true });
+
+    const doc = {
+      body,
+      querySelector: (sel: string) =>
+        sel === 'textarea[data-editor-proxy="true"]' ? queriedProxy : null,
+    };
+
+    // Connected trigger wins
+    assert.equal(resolveRestoreFocusTarget(trigger, fallbackTextarea, doc), trigger);
+
+    // Disconnected trigger falls back to explicit fallbackTextarea
+    assert.equal(
+      resolveRestoreFocusTarget(disconnectedTrigger, fallbackTextarea, doc),
+      fallbackTextarea
+    );
+
+    // Disconnected trigger with no explicit fallback queries editor proxy textarea
+    assert.equal(resolveRestoreFocusTarget(disconnectedTrigger, null, doc), queriedProxy);
+
+    // document.body is never treated as a valid restore target
+    assert.equal(resolveRestoreFocusTarget(body, null, doc), queriedProxy);
+  });
+});
+
+describe('Slash and Wikilink menu Escape propagation stop', () => {
+  function makeEditorCtx(overrides: Partial<EditorKeyHandlerContext> = {}) {
+    let prevented = false;
+    let stopped = false;
+    let nativeStopped = false;
+    let nativeImmediateStopped = false;
+    let slashClosed = false;
+    let wikilinkClosed = false;
+
+    const ctx = {
+      e: {
+        key: 'Escape',
+        keyCode: 27,
+        ctrlKey: false,
+        metaKey: false,
+        shiftKey: false,
+        altKey: false,
+        preventDefault: () => {
+          prevented = true;
+        },
+        stopPropagation: () => {
+          stopped = true;
+        },
+        nativeEvent: {
+          isComposing: false,
+          stopPropagation: () => {
+            nativeStopped = true;
+          },
+          stopImmediatePropagation: () => {
+            nativeImmediateStopped = true;
+          },
+        },
+      },
+      slashMenuState: { open: true, triggerIndex: 0, query: '', x: 0, y: 0, selectedIndex: 0 },
+      filteredSlashItems: [],
+      setSlashMenuState: (next: unknown) => {
+        if (next === null) slashClosed = true;
+      },
+      executeSlashCommand: () => {},
+      wikilinkMenuState: { open: true, triggerIndex: 0, query: '', x: 0, y: 0, selectedIndex: 0 },
+      filteredWikilinkItems: [],
+      setWikilinkMenuState: (next: unknown) => {
+        if (next === null) wikilinkClosed = true;
+      },
+      executeWikilinkCandidate: () => {},
+      ...overrides,
+    } as unknown as EditorKeyHandlerContext;
+
+    return {
+      ctx,
+      get flags() {
+        return { prevented, stopped, nativeStopped, nativeImmediateStopped, slashClosed, wikilinkClosed };
+      },
+    };
+  }
+
+  it('consumes Escape and stops propagation in handleSlashMenuKey', () => {
+    const h = makeEditorCtx();
+    assert.equal(handleSlashMenuKey(h.ctx), true);
+    assert.deepEqual(h.flags, {
+      prevented: true,
+      stopped: true,
+      nativeStopped: true,
+      nativeImmediateStopped: true,
+      slashClosed: true,
+      wikilinkClosed: false,
+    });
+  });
+
+  it('consumes Escape and stops propagation in handleWikilinkMenuKey even when candidates are empty', () => {
+    const h = makeEditorCtx();
+    assert.equal(handleWikilinkMenuKey(h.ctx), true);
+    assert.deepEqual(h.flags, {
+      prevented: true,
+      stopped: true,
+      nativeStopped: true,
+      nativeImmediateStopped: true,
+      slashClosed: false,
+      wikilinkClosed: true,
+    });
+  });
+});
+
+describe('Site-wide overlay stack, ARIA semantics, and motion preservation contracts', () => {
+  it('removes all document-capture Escape hijacks from optical dialogs and wires useOverlayLayer + useFocusTrapAndRestore', () => {
+    const opticalDialogs = [
+      'src/components/optical/FocusPrismDialog.tsx',
+      'src/components/optical/WordGoalVialDialog.tsx',
+      'src/components/optical/ProseCadenceSpectrometerDialog.tsx',
+      'src/components/optical/WikilinkAstrolabeDialog.tsx',
+      'src/components/optical/SoundscapeResonatorDialog.tsx',
+      'src/components/optical/WritingHeatmapMatrixDialog.tsx',
+    ];
+
+    for (const file of opticalDialogs) {
+      const src = readSrc(file);
+      assert.match(src, /useOverlayLayer\(/, `${file} must wire useOverlayLayer`);
+      assert.match(src, /useFocusTrapAndRestore\(/, `${file} must wire useFocusTrapAndRestore`);
+      assert.match(src, /role="dialog"/, `${file} must declare role="dialog"`);
+      assert.match(src, /aria-modal="true"/, `${file} must declare aria-modal="true"`);
+      assert.doesNotMatch(
+        src,
+        /e\.key === 'Escape'[\s\S]*?onClose\(\)/,
+        `${file} must not keep legacy document-capture Escape hijack`
+      );
+      assert.match(src, /<AnimatePresence/, `${file} must preserve AnimatePresence`);
+    }
+  });
+
+  it('wires useOverlayLayer and ARIA dialog/menu semantics across all modals, popovers, and context menus without removing motion', () => {
+    const dialogFiles = [
+      'src/components/settings/SettingsPopover.tsx',
+      'src/components/ShortcutsModal.tsx',
+      'src/components/VersionHistoryDialog.tsx',
+      'src/components/CloudSyncConflictModal.tsx',
+      'src/components/settings/MaximizedSettingsView.tsx',
+    ];
+
+    for (const file of dialogFiles) {
+      const src = readSrc(file);
+      assert.match(src, /useOverlayLayer\(/, `${file} must wire useOverlayLayer`);
+      assert.match(src, /useFocusTrapAndRestore\(/, `${file} must wire useFocusTrapAndRestore`);
+      assert.match(src, /role="dialog"/, `${file} must declare role="dialog"`);
+      assert.match(src, /aria-modal="true"/, `${file} must declare aria-modal="true"`);
+      assert.match(src, /<AnimatePresence/, `${file} must preserve AnimatePresence`);
+    }
+
+    const menuFiles = [
+      'src/components/ContextMenuPopover.tsx',
+      'src/components/WorkspaceSwitcher.tsx',
+      'src/components/explorer/ExplorerContextMenu.tsx',
+      'src/components/settings/PinContextMenuPortal.tsx',
+    ];
+
+    for (const file of menuFiles) {
+      const src = readSrc(file);
+      assert.match(src, /useFocusTrapAndRestore\(/, `${file} must wire useFocusTrapAndRestore`);
+      assert.match(src, /role="menu"/, `${file} must declare role="menu"`);
+      assert.match(src, /<AnimatePresence/, `${file} must preserve AnimatePresence`);
+      assert.match(src, /uiPopoverTransition/, `${file} must preserve uiPopoverTransition`);
+    }
+
+    // usePinContextMenu, FindReplaceBar, CommandPalette, and useGlobalShortcuts all integrate useOverlayLayer
+    assert.match(readSrc('src/components/settings/usePinContextMenu.ts'), /useOverlayLayer\(/);
+    assert.match(readSrc('src/components/FindReplaceBar.tsx'), /useOverlayLayer\(/);
+    assert.match(readSrc('src/components/CommandPalette.tsx'), /useOverlayLayer\(/);
+    assert.match(readSrc('src/hooks/useGlobalShortcuts.ts'), /useOverlayLayer\(/);
+  });
+});

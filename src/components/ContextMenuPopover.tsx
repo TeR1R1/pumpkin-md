@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { motion, AnimatePresence, type Transition } from 'motion/react';
 import { ContextMenuState, OpenFileTab } from '../types/editor';
 import { stripMarkdownSyntax } from '../utils/textHelpers';
@@ -6,6 +6,8 @@ import { shallowEqualProps } from '../utils/memoHelpers';
 import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
 import { INSTANT_TRANSITION, useMotionConfig } from '../contexts/MotionConfigContext';
+import { useOverlayLayer } from '../hooks/useOverlayLayer';
+import { useFocusTrapAndRestore } from '../hooks/useFocusTrapAndRestore';
 
 interface ContextMenuPopoverProps {
   contextMenu: ContextMenuState | null;
@@ -60,6 +62,20 @@ export const ContextMenuPopover = React.memo(function ContextMenuPopover({
   const backdropTransition = uiScrimTransition;
   const panelTransition = reducedMotion ? INSTANT_TRANSITION : uiPopoverTransition;
   const isOpen = Boolean(contextMenu && currentDoc);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  useOverlayLayer({
+    id: 'editor-context-menu',
+    open: isOpen,
+    onClose: () => setContextMenu(null),
+  });
+
+  useFocusTrapAndRestore({
+    open: isOpen,
+    containerRef: menuRef,
+    fallbackFocusRef: textareaRef,
+    overlayId: 'editor-context-menu',
+  });
 
   return (
     <AnimatePresence>
@@ -81,6 +97,10 @@ export const ContextMenuPopover = React.memo(function ContextMenuPopover({
       {isOpen && contextMenu && currentDoc && (
         <motion.div
           key="context-menu-panel"
+          ref={menuRef}
+          role="menu"
+          aria-label="编辑器右键菜单"
+          tabIndex={-1}
           initial={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.94, y: 4 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: 2 }}
@@ -91,7 +111,7 @@ export const ContextMenuPopover = React.memo(function ContextMenuPopover({
             transformOrigin: 'top left',
             contain: 'layout paint',
           }}
-          className={`fixed ${Z_CLASS.contextMenu} w-60 ${FLOATING_RADIUS_CLASSES.popover} p-2 select-none text-xs ${getSurfaceClass('popover', darkMode)}`}
+          className={`fixed ${Z_CLASS.contextMenu} w-60 ${FLOATING_RADIUS_CLASSES.popover} p-2 outline-none select-none text-xs ${getSurfaceClass('popover', darkMode)}`}
         >
             {/* 第一行：轻量行内格式快捷条（无嵌套底色块，自然融入浮层） */}
             <div className="grid grid-cols-5 gap-0.5 mb-2">

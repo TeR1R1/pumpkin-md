@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, type Transition } from 'motion/react';
 import {
   AlertTriangle,
@@ -16,6 +16,8 @@ import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
 import { INSTANT_TRANSITION, useMotionConfig } from '../contexts/MotionConfigContext';
 import { SmoothResizeContainer, SmoothSwap } from './MotionPrimitives';
+import { useOverlayLayer } from '../hooks/useOverlayLayer';
+import { useFocusTrapAndRestore } from '../hooks/useFocusTrapAndRestore';
 
 interface CloudSyncConflictModalProps {
   open: boolean;
@@ -93,6 +95,20 @@ export function CloudSyncConflictModal({
   };
 
   const { uiScrimTransition, uiSpring, reducedMotion } = useMotionConfig();
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const isModalOpen = Boolean(open && activeConflict);
+
+  useOverlayLayer({
+    id: 'cloud-sync-conflict-modal',
+    open: isModalOpen,
+    onClose,
+  });
+
+  useFocusTrapAndRestore({
+    open: isModalOpen,
+    containerRef: dialogRef,
+    overlayId: 'cloud-sync-conflict-modal',
+  });
 
   return (
     <AnimatePresence>
@@ -108,11 +124,16 @@ export function CloudSyncConflictModal({
           />
 
           <motion.div
+            ref={dialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label="云端同步版本冲突对比"
+            tabIndex={-1}
             initial={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: 8 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: 8 }}
             transition={uiPopoverTransition}
-            className={`relative z-10 w-full max-w-3xl max-h-[86vh] flex flex-col ${FLOATING_RADIUS_CLASSES.panel} overflow-hidden ${getSurfaceClass('panel', darkMode)}`}
+            className={`relative z-10 w-full max-w-3xl max-h-[86vh] flex flex-col ${FLOATING_RADIUS_CLASSES.panel} overflow-hidden outline-none ${getSurfaceClass('panel', darkMode)}`}
           >
             {/* Modal Header */}
             <div className="flex items-center justify-between gap-3 px-6 pt-5 pb-3 shrink-0">

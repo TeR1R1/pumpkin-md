@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useMemo } from 'react';
+import React, { useState, useCallback, useMemo, useRef } from 'react';
 import { motion, AnimatePresence, Reorder, useDragControls, type Transition } from 'motion/react';
 import {
   SlidersHorizontal,
@@ -26,6 +26,8 @@ import { FLOATING_RADIUS_CLASSES, getSurfaceClass, SURFACE_SHADOW_VARS } from '.
 import { Z_CLASS, Z_INDEX } from '../../constants/zIndex';
 import { useMotionConfig } from '../../contexts/MotionConfigContext';
 import { SmoothResizeContainer, SmoothSwap } from '../MotionPrimitives';
+import { useOverlayLayer } from '../../hooks/useOverlayLayer';
+import { useFocusTrapAndRestore } from '../../hooks/useFocusTrapAndRestore';
 
 interface PinnedQuickCardItemProps {
   entryId: string;
@@ -272,6 +274,13 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
 
   const { uiScrimTransition, reducedMotion, pressDetent } = useMotionConfig();
   const footerTapScale = reducedMotion ? undefined : { scale: pressDetent.scale };
+  const popoverPanelRef = useRef<HTMLDivElement | null>(null);
+
+  useFocusTrapAndRestore({
+    open: props.controlCenterOpen,
+    containerRef: popoverPanelRef,
+    overlayId: 'settings-popover',
+  });
 
   return (
     <>
@@ -284,13 +293,18 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
         onClick={() => setControlCenterOpen(false)}
       />
       <motion.div
+        ref={popoverPanelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="快捷设置"
+        tabIndex={-1}
         data-testid="settings-popover"
         initial={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: -6 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: -6 }}
         transition={uiPopoverTransition}
         style={{ transformOrigin: 'top right', contain: 'layout paint' }}
-        className={`fixed top-14 right-6 ${Z_CLASS.topBarPopover} w-96 max-h-[84vh] flex flex-col ${FLOATING_RADIUS_CLASSES.panel} p-4 ${getSurfaceClass('panel', darkMode)}`}
+        className={`fixed top-14 right-6 ${Z_CLASS.topBarPopover} w-96 max-h-[84vh] flex flex-col ${FLOATING_RADIUS_CLASSES.panel} p-4 outline-none ${getSurfaceClass('panel', darkMode)}`}
       >
               {/* Header (Maximizing happens via the top-bar Settings button) */}
               <div className="flex items-center justify-between px-1 pb-2.5 shrink-0">
@@ -507,6 +521,12 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
  */
 export const SettingsPopover = React.memo(
   function SettingsPopover(props: SettingsSharedProps) {
+    useOverlayLayer({
+      id: 'settings-popover',
+      open: props.controlCenterOpen,
+      onClose: () => props.setControlCenterOpen(false),
+    });
+
     return (
       <AnimatePresence>
         {props.controlCenterOpen && (
