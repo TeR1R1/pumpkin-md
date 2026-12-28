@@ -14,6 +14,7 @@ export interface ServerConfigOptions {
   reconcileDebounceMs?: number;
   mirrorSaveDebounceMs?: number;
   maxStaleHashes?: number;
+  maxMirrorFileBytes?: number;
   enableVite?: boolean;
   enableWatchers?: boolean;
 }
@@ -33,6 +34,7 @@ export interface ServerConfig {
   reconcileDebounceMs: number;
   mirrorSaveDebounceMs: number;
   maxStaleHashes: number;
+  maxMirrorFileBytes: number;
   enableVite: boolean;
   enableWatchers: boolean;
   confinementRoot: string;
@@ -59,6 +61,8 @@ export const RECONCILE_POLL_INTERVAL_MS = 5000;
 export const RECONCILE_DEBOUNCE_MS = 20;
 export const MIRROR_SAVE_DEBOUNCE_MS = 150;
 export const MAX_STALE_HASHES = 32;
+// 防覆盖镜像单文件体积上限（默认 2 MiB），超过上限的文件跳过镜像跟踪
+export const MAX_MIRROR_FILE_BYTES = 2 * 1024 * 1024;
 
 export function createServerConfig(options: ServerConfigOptions = {}): ServerConfig {
   const isProd = options.isProd ?? process.env.NODE_ENV === 'production';
@@ -95,6 +99,7 @@ export function createServerConfig(options: ServerConfigOptions = {}): ServerCon
     reconcileDebounceMs: options.reconcileDebounceMs ?? RECONCILE_DEBOUNCE_MS,
     mirrorSaveDebounceMs: options.mirrorSaveDebounceMs ?? MIRROR_SAVE_DEBOUNCE_MS,
     maxStaleHashes: options.maxStaleHashes ?? MAX_STALE_HASHES,
+    maxMirrorFileBytes: options.maxMirrorFileBytes ?? MAX_MIRROR_FILE_BYTES,
     enableVite: options.enableVite ?? true,
     enableWatchers: options.enableWatchers ?? true,
     confinementRoot: isProd ? homeDirPath : activeWorkspaceRoot,

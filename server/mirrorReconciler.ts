@@ -13,6 +13,11 @@ import {
   type FsUtils,
 } from './fsUtils';
 import type { SseHub } from './sseHub';
+import {
+  isKnownBinaryExtension,
+  readEligibleMirrorTextFile,
+  stringContainsNullByte,
+} from './binaryGuard';
 
 export interface MirrorFileRecord {
   currentContent: string;
@@ -146,8 +151,9 @@ export function createMirrorReconciler(
     files: {},
   };
 
-  // In-memory stat cache (mtimeMs + size) so reconciliation never re-reads unchanged multi-MB files
+  // 内存 stat 缓存（mtimeMs + size），避免未变更文本文件与已跳过的二进制/大文件在对账轮询时重复读盘
   const fileStatCache = new Map<string, FileStatInfo>();
+  const skippedBinaryStatCache = new Map<string, FileStatInfo>();
 
   let activeInternalWriteCount = 0;
   let activeReconcilePromise: Promise<FileNode[] | null> | null = null;
@@ -285,7 +291,19 @@ export function createMirrorReconciler(
       }
       mirrorSaveDirty = false;
 
-      const payload = JSON.stringify(mirrorState);
+      let payload: string;
+      try {
+        payload = JSON.stringify(mirrorState);
+      } catch (err) {
+        console.warn('[mirrorReconciler] 序列化镜像状态失败，已中止本轮写入:', {
+          targetPath: config.mirrorStatePath,
+          fileCount: Object.keys(mirrorState.files).length,
+          code: getErrnoCode(err),
+          error: getErrorMessage(err),
+        });
+        continue;
+      }
+
       const dir = path.dirname(config.mirrorStatePath);
       const base = path.basename(config.mirrorStatePath);
       mirrorSaveSeq += 1;
@@ -349,7 +367,13 @@ export function createMirrorReconciler(
     }
     mirrorSaveTimer = setTimeout(() => {
       mirrorSaveTimer = null;
-      void flushMirrorStateToTmp();
+      void flushMirrorStateToTmp().catch((err) => {
+        console.warn('[mirrorReconciler] 异步刷盘镜像状态失败:', {
+          targetPath: config.mirrorStatePath,
+          code: getErrnoCode(err),
+          error: getErrorMessage(err),
+        });
+      });
     }, config.mirrorSaveDebounceMs);
   };
 
@@ -373,6 +397,15 @@ export function createMirrorReconciler(
             }
             const typedRecord = normalized.record;
             const canonicalKey = normalizeVirtualPath(rawKey);
+            // 清理历史镜像中已污染的二进制扩展名、含空字节或超限条目，并标记迁移刷盘
+            if (
+              isKnownBinaryExtension(canonicalKey) ||
+              stringContainsNullByte(typedRecord.currentContent) ||
+              Buffer.byteLength(typedRecord.currentContent, 'utf-8') > config.maxMirrorFileBytes
+            ) {
+              needsMigrationSave = true;
+              continue;
+            }
             if (canonicalKey !== rawKey) {
               needsMigrationSave = true;
             }
@@ -436,6 +469,7 @@ export function createMirrorReconciler(
       staleHashes: Array.from(staleSet).slice(-config.maxStaleHashes),
       updatedByUserAt: Date.now(),
     };
+    skippedBinaryStatCache.delete(vPath);
     if (stat) {
       fileStatCache.set(vPath, { mtimeMs: stat.mtimeMs, size: stat.size });
     }
@@ -452,6 +486,11 @@ export function createMirrorReconciler(
         fileStatCache.delete(key);
       }
     }
+    for (const key of Array.from(skippedBinaryStatCache.keys())) {
+      if (key === vPath || key.startsWith(prefix)) {
+        skippedBinaryStatCache.delete(key);
+      }
+    }
     saveMirrorStateToTmp();
   };
 
@@ -464,17 +503,25 @@ export function createMirrorReconciler(
     for (const key of Object.keys(mirrorState.files)) {
       if (key === oldV || key.startsWith(prefix)) {
         const targetKey = key === oldV ? newV : `${newV}${key.slice(oldV.length)}`;
-        mirrorState.files[targetKey] = {
-          ...mirrorState.files[key],
-          updatedByUserAt: Date.now(),
-        };
+        const prevRecord = mirrorState.files[key];
         delete mirrorState.files[key];
         const cachedStat = fileStatCache.get(key);
-        if (cachedStat) {
-          fileStatCache.set(targetKey, cachedStat);
-          fileStatCache.delete(key);
+        fileStatCache.delete(key);
+        if (!isKnownBinaryExtension(targetKey)) {
+          mirrorState.files[targetKey] = {
+            ...prevRecord,
+            updatedByUserAt: Date.now(),
+          };
+          if (cachedStat) {
+            fileStatCache.set(targetKey, cachedStat);
+          }
         }
         changed = true;
+      }
+    }
+    for (const key of Array.from(skippedBinaryStatCache.keys())) {
+      if (key === oldV || key.startsWith(prefix)) {
+        skippedBinaryStatCache.delete(key);
       }
     }
     if (changed) {
@@ -595,19 +642,9 @@ export function createMirrorReconciler(
           } else if (entry.isFile()) {
             let finalMtimeMs = st.mtimeMs;
             let finalSize = st.size;
-            const entryExt = path.extname(entry.name).toLowerCase();
-            const isBinaryAsset =
-              entryExt === '.png' ||
-              entryExt === '.jpg' ||
-              entryExt === '.jpeg' ||
-              entryExt === '.gif' ||
-              entryExt === '.webp' ||
-              entryExt === '.bmp' ||
-              entryExt === '.ico' ||
-              entryExt === '.pdf' ||
-              entryExt === '.zip';
+            let fileRemovedDuringReconcile = false;
 
-            if (!isBinaryAsset) {
+            if (!isKnownBinaryExtension(entry.name)) {
               try {
                 const absPath = await fsUtils.resolveSafePath(virtualPath);
                 const vPath = fsUtils.toCanonicalVirtualPath(absPath);
@@ -615,103 +652,176 @@ export function createMirrorReconciler(
 
                 const rec = mirrorState.files[vPath];
                 const cachedStat = fileStatCache.get(vPath);
+                const skippedStat = skippedBinaryStatCache.get(vPath);
+                const hasQueuedPathTask = pathWriteQueues.has(vPath);
 
-                // Fast path: if we already have this file in mirror AND its mtimeMs & byte size haven't changed, skip reading disk!
-                if (
-                  !(
-                    rec &&
-                    cachedStat &&
-                    cachedStat.mtimeMs === st.mtimeMs &&
-                    cachedStat.size === st.size
-                  )
-                ) {
-                  const diskContent = await fs.readFile(absPath, 'utf-8');
+                // 空闲快速路径：路径无排队任务且 stat 未变更（或已判定为跳过的大文件/二进制），零磁盘内容读取
+                const isUnchangedMirrored =
+                  !hasQueuedPathTask &&
+                  Boolean(rec) &&
+                  Boolean(cachedStat) &&
+                  cachedStat!.mtimeMs === st.mtimeMs &&
+                  cachedStat!.size === st.size;
+                const isUnchangedSkipped =
+                  !hasQueuedPathTask &&
+                  !rec &&
+                  Boolean(skippedStat) &&
+                  skippedStat!.mtimeMs === st.mtimeMs &&
+                  skippedStat!.size === st.size;
 
-                if (!rec) {
-                  // First time seeing this file on disk
-                  const diskHash = sha256(diskContent);
-                  mirrorState.files[vPath] = {
-                    currentContent: diskContent,
-                    baselineHash: diskHash,
-                    staleHashes: diskContent === '' ? [] : [EMPTY_CONTENT_HASH],
-                    updatedByUserAt: 0,
-                  };
-                  fileStatCache.set(vPath, { mtimeMs: st.mtimeMs, size: st.size });
-                  stateChanged = true;
-                  sseHub.broadcastHotReload(vPath, diskContent, st.mtimeMs);
-                } else if (diskContent === rec.currentContent) {
-                  fileStatCache.set(vPath, { mtimeMs: st.mtimeMs, size: st.size });
-                } else if (activeInternalWriteCount > 0) {
-                  interruptedByInternalWrite = true;
-                  reconcileDeferredByInternalWrite = true;
-                } else {
-                  // Disk content differs from rec.currentContent!
-                  // Was it reverted to a known stale snapshot hash (or empty string when user had non-empty content)?
-                  const diskHash = sha256(diskContent);
-                  const isRevertedToStale =
-                    rec.staleHashes.includes(diskHash) ||
-                    (diskContent === '' &&
-                      rec.currentContent.length > 0 &&
-                      rec.updatedByUserAt > 0);
-
-                  if (isRevertedToStale) {
-                    // AI Studio control-plane overwrote the file with a stale browser snapshot!
-                    // Immediately restore the user's latest content back to disk.
-                    await fs.writeFile(absPath, rec.currentContent, 'utf-8');
-                    try {
-                      const restoredStat = await fs.stat(absPath);
-                      finalMtimeMs = restoredStat.mtimeMs;
-                      finalSize = restoredStat.size;
-                      fileStatCache.set(vPath, {
-                        mtimeMs: restoredStat.mtimeMs,
-                        size: restoredStat.size,
-                      });
-                    } catch (err) {
-                      console.warn('[mirrorReconciler] 恢复防覆盖文件后读取 stat 失败:', {
-                        path: vPath,
-                        code: getErrnoCode(err),
-                        error: getErrorMessage(err),
-                      });
-                    }
+                if (!isUnchangedMirrored && !isUnchangedSkipped) {
+                  if (!hasQueuedPathTask && !rec && st.size > config.maxMirrorFileBytes) {
+                    skippedBinaryStatCache.set(vPath, { mtimeMs: st.mtimeMs, size: st.size });
                   } else {
-                    // Genuinely new content written externally on the server side!
-                    const staleSet = new Set<string>(rec.staleHashes);
-                    const prevCurrentHash = sha256(rec.currentContent);
-                    if (rec.baselineHash !== diskHash) staleSet.add(rec.baselineHash);
-                    if (prevCurrentHash !== diskHash) staleSet.add(prevCurrentHash);
-                    staleSet.delete(diskHash);
+                    // 将单文件读取、快照比对与必要时的恢复回写纳入路径队列，与用户写入严格串行
+                    await enqueuePathTask(vPath, async () => {
+                      let currentStat: fsSync.Stats;
+                      try {
+                        currentStat = await fs.stat(absPath);
+                      } catch (statErr) {
+                        if (getErrnoCode(statErr) === 'ENOENT') {
+                          fileRemovedDuringReconcile = true;
+                          diskSet.delete(vPath);
+                          return;
+                        }
+                        throw statErr;
+                      }
+                      if (!currentStat.isFile()) {
+                        fileRemovedDuringReconcile = true;
+                        diskSet.delete(vPath);
+                        return;
+                      }
 
-                    mirrorState.files[vPath] = {
-                      currentContent: diskContent,
-                      baselineHash: diskHash,
-                      staleHashes: Array.from(staleSet).slice(-config.maxStaleHashes),
-                      updatedByUserAt: rec.updatedByUserAt,
-                    };
-                    fileStatCache.set(vPath, { mtimeMs: st.mtimeMs, size: st.size });
-                    stateChanged = true;
-                    sseHub.broadcastHotReload(vPath, diskContent, st.mtimeMs);
+                      finalMtimeMs = currentStat.mtimeMs;
+                      finalSize = currentStat.size;
+
+                      const latestRec = mirrorState.files[vPath];
+                      const latestCachedStat = fileStatCache.get(vPath);
+                      const latestSkippedStat = skippedBinaryStatCache.get(vPath);
+
+                      if (
+                        latestRec &&
+                        latestCachedStat &&
+                        latestCachedStat.mtimeMs === currentStat.mtimeMs &&
+                        latestCachedStat.size === currentStat.size
+                      ) {
+                        return;
+                      }
+                      if (
+                        !latestRec &&
+                        latestSkippedStat &&
+                        latestSkippedStat.mtimeMs === currentStat.mtimeMs &&
+                        latestSkippedStat.size === currentStat.size
+                      ) {
+                        return;
+                      }
+                      if (activeInternalWriteCount > 0) {
+                        interruptedByInternalWrite = true;
+                        reconcileDeferredByInternalWrite = true;
+                        return;
+                      }
+
+                      const probe = await readEligibleMirrorTextFile(absPath, {
+                        maxBytes: config.maxMirrorFileBytes,
+                        stat: { mtimeMs: currentStat.mtimeMs, size: currentStat.size },
+                      });
+                      if (!probe.eligible) {
+                        skippedBinaryStatCache.set(vPath, {
+                          mtimeMs: currentStat.mtimeMs,
+                          size: currentStat.size,
+                        });
+                        return;
+                      }
+                      skippedBinaryStatCache.delete(vPath);
+
+                      // await 返回后复检内部写入状态与最新镜像快照，彻底消除 TOCTOU 竞态窗口
+                      if (activeInternalWriteCount > 0) {
+                        interruptedByInternalWrite = true;
+                        reconcileDeferredByInternalWrite = true;
+                        return;
+                      }
+
+                      const postReadRec = mirrorState.files[vPath];
+                      const diskContent = probe.content;
+
+                      if (!postReadRec) {
+                        const diskHash = sha256(diskContent);
+                        mirrorState.files[vPath] = {
+                          currentContent: diskContent,
+                          baselineHash: diskHash,
+                          staleHashes: diskContent === '' ? [] : [EMPTY_CONTENT_HASH],
+                          updatedByUserAt: 0,
+                        };
+                        fileStatCache.set(vPath, probe.stat);
+                        stateChanged = true;
+                        sseHub.broadcastHotReload(vPath, diskContent, probe.stat.mtimeMs);
+                      } else if (diskContent === postReadRec.currentContent) {
+                        fileStatCache.set(vPath, probe.stat);
+                      } else {
+                        const diskHash = sha256(diskContent);
+                        const isRevertedToStale =
+                          postReadRec.staleHashes.includes(diskHash) ||
+                          (diskContent === '' &&
+                            postReadRec.currentContent.length > 0 &&
+                            postReadRec.updatedByUserAt > 0);
+
+                        if (isRevertedToStale) {
+                          // 控制面回滚为旧快照或空内容：复用原子写盘恢复用户最新内容
+                          const restoredStat = await fsUtils.writeFileWithStat(
+                            absPath,
+                            postReadRec.currentContent,
+                            (statInfo) => {
+                              fileStatCache.set(vPath, statInfo);
+                            }
+                          );
+                          finalMtimeMs = restoredStat.mtimeMs;
+                          finalSize = restoredStat.size;
+                        } else {
+                          const staleSet = new Set<string>(postReadRec.staleHashes);
+                          const prevCurrentHash = sha256(postReadRec.currentContent);
+                          if (postReadRec.baselineHash !== diskHash) {
+                            staleSet.add(postReadRec.baselineHash);
+                          }
+                          if (prevCurrentHash !== diskHash) {
+                            staleSet.add(prevCurrentHash);
+                          }
+                          staleSet.delete(diskHash);
+
+                          mirrorState.files[vPath] = {
+                            currentContent: diskContent,
+                            baselineHash: diskHash,
+                            staleHashes: Array.from(staleSet).slice(-config.maxStaleHashes),
+                            updatedByUserAt: postReadRec.updatedByUserAt,
+                          };
+                          fileStatCache.set(vPath, probe.stat);
+                          stateChanged = true;
+                          sseHub.broadcastHotReload(vPath, diskContent, probe.stat.mtimeMs);
+                        }
+                      }
+                    });
                   }
                 }
+              } catch (err) {
+                if (getErrnoCode(err) !== 'ENOENT') {
+                  console.warn('[mirrorReconciler] 单文件镜像对账失败，已跳过:', {
+                    path: virtualPath,
+                    code: getErrnoCode(err),
+                    error: getErrorMessage(err),
+                  });
+                }
               }
-            } catch (err) {
-              if (getErrnoCode(err) !== 'ENOENT') {
-                console.warn('[mirrorReconciler] 单文件镜像对账失败，已跳过:', {
-                  path: virtualPath,
-                  code: getErrnoCode(err),
-                  error: getErrorMessage(err),
-                });
-              }
-            }
             }
 
-            nodes.push({
-              name: entry.name,
-              path: virtualPath,
-              type: 'file',
-              updatedAt: finalMtimeMs,
-              mtimeMs: finalMtimeMs,
-              size: finalSize,
-            });
+            if (!fileRemovedDuringReconcile) {
+              nodes.push({
+                name: entry.name,
+                path: virtualPath,
+                type: 'file',
+                updatedAt: finalMtimeMs,
+                mtimeMs: finalMtimeMs,
+                size: finalSize,
+              });
+            }
           }
         }
 
@@ -723,36 +833,54 @@ export function createMirrorReconciler(
         `/${config.homeDirName}`
       );
 
-      // Check if any user-created file in mirror was removed by control-plane sync
+      // 检查是否有用户创建的镜像文档被控制面误删，按单文件串行原子恢复并做异常隔离
       if (!interruptedByInternalWrite) {
-        for (const [vPath, rec] of Object.entries(mirrorState.files)) {
+        for (const vPath of Object.keys(mirrorState.files)) {
           if (activeInternalWriteCount > 0) {
             reconcileDeferredByInternalWrite = true;
             break;
           }
+          const initialRec = mirrorState.files[vPath];
           if (
-            vPath.startsWith(`/${config.homeDirName}/`) &&
-            !diskSet.has(vPath) &&
-            rec.updatedByUserAt > 0
+            !initialRec ||
+            !vPath.startsWith(`/${config.homeDirName}/`) ||
+            diskSet.has(vPath) ||
+            initialRec.updatedByUserAt <= 0
           ) {
-            const absPath = await fsUtils.resolveSafePath(vPath);
-            await fs.mkdir(path.dirname(absPath), { recursive: true });
-            await fs.writeFile(absPath, rec.currentContent, 'utf-8');
-            try {
-              const restoredStat = await fs.stat(absPath);
-              const statInfo: FileStatInfo = {
-                mtimeMs: restoredStat.mtimeMs,
-                size: restoredStat.size,
-              };
-              fileStatCache.set(vPath, statInfo);
-              insertRestoredFileNode(homeNodes, vPath, statInfo);
-            } catch (err) {
-              console.warn('[mirrorReconciler] 恢复被删用户文件后读取 stat 失败:', {
-                path: vPath,
-                code: getErrnoCode(err),
-                error: getErrorMessage(err),
-              });
-            }
+            continue;
+          }
+
+          try {
+            await enqueuePathTask(vPath, async () => {
+              if (activeInternalWriteCount > 0) {
+                reconcileDeferredByInternalWrite = true;
+                return;
+              }
+              const latestRec = mirrorState.files[vPath];
+              if (
+                !latestRec ||
+                latestRec.updatedByUserAt <= 0 ||
+                isKnownBinaryExtension(vPath) ||
+                stringContainsNullByte(latestRec.currentContent)
+              ) {
+                return;
+              }
+              const absPath = await fsUtils.resolveSafePath(vPath);
+              const restoredStat = await fsUtils.writeFileWithStat(
+                absPath,
+                latestRec.currentContent,
+                (statInfo) => {
+                  fileStatCache.set(vPath, statInfo);
+                }
+              );
+              insertRestoredFileNode(homeNodes, vPath, restoredStat);
+            });
+          } catch (err) {
+            console.warn('[mirrorReconciler] 恢复被删用户文件失败，已跳过:', {
+              path: vPath,
+              code: getErrnoCode(err),
+              error: getErrorMessage(err),
+            });
           }
         }
       }
@@ -814,7 +942,13 @@ export function createMirrorReconciler(
         reconcilePendingAfterCurrent = true;
         return;
       }
-      void reconcileHomeDirectoryWithMirror();
+      void reconcileHomeDirectoryWithMirror().catch((err) => {
+        console.warn('[mirrorReconciler] 调度镜像对账异常:', {
+          homeDirPath: config.homeDirPath,
+          code: getErrnoCode(err),
+          error: getErrorMessage(err),
+        });
+      });
     }, delayMs);
   };
 
@@ -872,9 +1006,30 @@ export function createMirrorReconciler(
     if (config.isProd || isClosed) return;
     stopMirrorWatcher();
     try {
-      fsWatcher = fsSync.watch(config.homeDirPath, { recursive: true }, () => {
+      const watcher = fsSync.watch(config.homeDirPath, { recursive: true }, () => {
         scheduleReconcile(config.reconcileDebounceMs);
       });
+      // 注册异步 error 监听，防止目录被移除或系统触发 ENOSPC/EACCES 时导致 Node 进程崩溃
+      watcher.on('error', (err: unknown) => {
+        console.warn('[mirrorReconciler] 目录监听器发生异步错误，已关闭监听器并降级为低频轮询:', {
+          homeDirPath: config.homeDirPath,
+          code: getErrnoCode(err),
+          error: getErrorMessage(err),
+        });
+        if (fsWatcher === watcher) {
+          fsWatcher = null;
+        }
+        try {
+          watcher.close();
+        } catch (closeErr) {
+          console.warn('[mirrorReconciler] 关闭异常目录监听器失败:', {
+            homeDirPath: config.homeDirPath,
+            code: getErrnoCode(closeErr),
+            error: getErrorMessage(closeErr),
+          });
+        }
+      });
+      fsWatcher = watcher;
     } catch (err) {
       // 预期降级：部分 Linux/容器环境不支持 fs.watch({ recursive: true })，由下方低频轮询兜底
       if (!loggedRecursiveWatchFallback) {
@@ -888,7 +1043,13 @@ export function createMirrorReconciler(
     }
 
     reconcilePollInterval = setInterval(() => {
-      void reconcileHomeDirectoryWithMirror();
+      void reconcileHomeDirectoryWithMirror().catch((err) => {
+        console.warn('[mirrorReconciler] 低频轮询镜像对账异常:', {
+          homeDirPath: config.homeDirPath,
+          code: getErrnoCode(err),
+          error: getErrorMessage(err),
+        });
+      });
     }, config.reconcilePollIntervalMs);
   };
 
