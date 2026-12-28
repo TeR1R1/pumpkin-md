@@ -70,7 +70,17 @@ function loadTodoHelpers() {
   return todoHelpersPromise;
 }
 
-export function useWorkspaceSync(state: EditorStateAndPrefs) {
+export interface WorkspaceSyncOptions {
+  requestFindFocus?: (target?: 'find' | 'replace') => void;
+  jumpToMatchRef?: {
+    current: ((direction: 'next' | 'prev', options?: { preserveFocus?: boolean }) => void) | null;
+  };
+}
+
+export function useWorkspaceSync(
+  state: EditorStateAndPrefs,
+  options?: WorkspaceSyncOptions
+) {
   const {
     tree,
     setTree,
@@ -1366,6 +1376,8 @@ export function useWorkspaceSync(state: EditorStateAndPrefs) {
     flushPendingDocCache,
     snapshotCurrentDocScroll,
     openDailyNote,
+    requestFindFocus: options?.requestFindFocus,
+    jumpToMatchRef: options?.jumpToMatchRef,
   });
 
   const cloudSync = useCloudSync({

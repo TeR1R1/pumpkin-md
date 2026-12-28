@@ -24,6 +24,8 @@ export const HISTORY_COALESCE_WINDOW_MS = 320;
 export interface ApplyEditorEditOptions {
   /** 跳过 320ms 历史合并窗口，强制记录独立单步撤销快照 */
   bypassHistoryCoalesce?: boolean;
+  /** 保持当前焦点不抢回主编辑器 textarea（例如查找替换栏内执行单次替换） */
+  preserveFocus?: boolean;
 }
 
 /**
@@ -257,7 +259,9 @@ export function useEditorCommands({ editorState, metrics }: EditorCommandsDeps) 
         scheduleCaretIdleReset(caretMoveTimerRef, caretVisualStore.setIsCaretMoving);
 
         if (ta) {
-          ta.focus({ preventScroll: true });
+          if (!options?.preserveFocus) {
+            ta.focus({ preventScroll: true });
+          }
           ta.setSelectionRange(selStart, selEnd);
         }
       } else if (ta && newSelectionStart !== undefined) {
