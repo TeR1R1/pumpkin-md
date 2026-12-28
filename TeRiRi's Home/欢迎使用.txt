@@ -1,0 +1,102 @@
+# 欢迎来到 TeRiRi's Home
+
+这是一份**可以边读边点**的交互式写作指南。文档中的胶囊链接均直接接入编辑器真实状态——点击即可实时切换主题、开关仪器或唤起面板，无需离开正文。
+
+> [!TIP]
+> **如何触发内嵌胶囊**：在阅读模式或编辑态的**非当前行**中直接单击即可生效；当光标位于该行进入编辑态时，可用 `Ctrl / Cmd + 点击` 或在链接内按 `Enter` 触发，编辑源码依然保持 1:1 零偏移对齐。
+
+---
+
+## 一、外观、配色与沉浸模式
+
+编辑器内置 4 套深浅自适应色板与 3 套精选字体，点击下方胶囊即可实时预览切换：
+
+- **明暗切换**：[切换深浅模式](setting:theme=toggle) · [深色夜幕](setting:theme=dark) · [浅色纸面](setting:theme=light) · [跟随系统](setting:theme=system)
+- **四套色板**：[AI Studio 星夜](setting:palette=aistudio) · [极光森林](setting:palette=aurora) · [暖金文学](setting:palette=editorial) · [极简银灰](setting:palette=mono)
+- **排版字体**：[文艺衬线](setting:font=serif) · [现代无衬线](setting:font=sans) · [极客等宽](setting:font=mono)
+
+按需组合你的沉浸写作姿态：
+
+- **视口与专注**：[进入专注模式](setting:focusMode) · [居中禅模式](setting:zenMode) · [打字机居中滚动](setting:typewriterMode) · [实时分屏预览](setting:expSplitView)
+- **聚焦与辅助**：[段落专注淡化](setting:focusDimming) · [单句聚焦](setting:sentenceFocus) · [显示行号](setting:showLineNumbers) · [大纲导航轨](setting:showOutlineRail) · [切换阅读模式](action:toggleReadMode)
+
+---
+
+## 二、零偏移编辑、语义分色与手感动效
+
+编辑态采用统一单一滚动容器与双层零偏移渲染：光标所在行自动展开原始 Markdown 语法，其余行即时呈现排版样式，同时保留丝滑的光标推移与字符落键手感。
+
+- **行内排版**：**粗体** · *斜体* · ==暖金高亮== · ~~删除线~~ · `行内代码` · [普通外部链接](https://example.com)
+- **动效与手感**：[动效 · 弹性](setting:animPreset=spring) · [动效 · 丝滑](setting:animPreset=smooth) · [动效 · 利落](setting:animPreset=snappy) · [动效 · 极简](setting:animPreset=minimal) · [机械按键音](setting:expKeySound) · [实时排版开关](setting:liveMarkdown) · [超长句柔和提示](setting:expLongSentenceHint)
+
+中文语义分色会在输入时自动识别不同语境：
+
+角色：“双引号与「直角引号」会被自动识别为对话。”（括号内的旁白与注释会自动柔化）
+摘要：【重点标签】与《书名号》自动着重，百分比 100% 与网址 https://example.com 自动高亮。
+// 以双斜杠开头的行级注释会自动降噪弱化
+
+---
+
+## 三、命令流、大纲与文档安全
+
+在任意空行输入 `/` 可唤出斜杠指令菜单；按 `Ctrl + K`（Mac 为 `Cmd + K`）可打开四标签命令面板，一键切换「命令 / 文件 / 全文搜索 / 待办」：
+
+- **快捷入口**：[打开命令面板](action:openCommandPalette) · [快速文件跳转](action:openFileSearch) · [全库全文检索](action:openFullTextSearch) · [快捷键速查表](action:openShortcuts)
+- **日记与快照**：[打开今日日记](action:openDailyNote) · [查看本地版本历史](action:openVersionHistory)
+- **大纲重排**：开启左侧大纲轨后，可直接拖拽任意章节标题重排文档结构，支持 `Ctrl + Z` 一键撤销。
+
+---
+
+## 四、双链知识网络与跨文档待办
+
+输入 `[[` 即可唤起全库双链补全，支持 `[[文档名]]` 跨文档跳转、`[[#三、命令流、大纲与文档安全]]` 同文档章节锚点，以及 `![[文档名]]` 嵌入式实时引用卡片。
+
+- **知识联动**：[开启双链悬浮预览](setting:expWikilinkPreview) · [打开跨文档待办清单](action:openTodoPanel)
+- [ ] 点击左侧复选框可直接完成本条待办，并同步更新待办汇总
+- [x] 体验至少一个交互式设置胶囊并观察右侧状态徽标实时同步
+
+---
+
+## 五、结构化排版：引用、代码块与表格
+
+引用块、代码块与 Markdown 表格均支持一键切换视觉风格，并在编辑态提供上下文悬浮工具条：
+
+- **引用样式**：[竖线强调](setting:quoteBlockStyle=accent-bar) · [浮雕卡片](setting:quoteBlockStyle=card) · [书卷斜体](setting:quoteBlockStyle=editorial)
+- **代码样式**：[卡片风格](setting:codeBlockStyle=card) · [极简边框](setting:codeBlockStyle=minimal) · [终端窗口](setting:codeBlockStyle=terminal)
+- **表格样式**：[极简横线](setting:tableVisualStyle=minimal) · [边框网格](setting:tableVisualStyle=bordered) · [斑马纹](setting:tableVisualStyle=striped)
+
+> 这是一段引用块示例。点击上方「引用样式」胶囊即可实时感受竖线、卡片与书卷三种质感。
+
+```ts
+// 代码块内置语法高亮、行号统计与右上角一键复制
+export function greet(studio: string): string {
+  return `Welcome to ${studio} — 零偏移写作体验`;
+}
+```
+
+将光标移入下方表格任意单元格，即可自动唤出**双排悬浮表格工具栏**，支持列对齐、增删行列、列宽自动对齐、`Tab / Shift+Tab` 跳格与 `Alt + ← / →` 整列平移：
+
+| 核心模块 | 快捷触发 | 说明与即时体验 |
+| :--- | :---: | ---: |
+| 命令面板 | `Ctrl + K` | [打开命令面板](action:openCommandPalette) |
+| 阅读 / 编辑态 | `Ctrl + E` | [切换阅读模式](action:toggleReadMode) |
+| 实时分屏 | 顶栏分屏按钮 | [切换分屏视图](action:toggleSplitView) |
+| 自动换行 | 设置中心 | [切换自动换行](setting:wordWrap) |
+
+---
+
+## 六、五座按需光学微仪器
+
+所有进阶写作仪器均采用按需加载设计，平时保持零负担，点击下方胶囊即可点亮并展开对应面板：
+
+- **听觉与节律**：[声景共鸣器](action:openSoundscape)（白噪音 / 雨声 / 炉火混音） · [专注棱镜](action:openPomodoro)（番茄钟计时器）
+- **进度与分析**：[字数目标瓶](action:openWordGoal)（字数目标追踪） · [韵律光谱仪](action:openCadence)（句长分布与节奏分析）
+- **回顾与图谱**：[写作热力矩阵](action:openHeatmap)（每日创作活跃度） · [知识星盘](action:openAstrolabe)（全库双链关系星图）
+
+---
+
+## 七、导出安全与完整设置
+
+当你使用「导出独立 HTML」或「打印 / 导出 PDF」时，文档中的 `setting:` 与 `action:` 交互胶囊会自动降级为简洁的静态文字徽标，不会留下任何失效死链。
+
+需要微调更多细节？直接 [打开快捷偏好面板](action:openSettings) 或进入 [全屏设置中心](action:openSettingsCenter) 开始定制你的写作空间。

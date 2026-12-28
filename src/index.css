@@ -1049,6 +1049,80 @@ textarea[data-editor-proxy="true"]:focus-visible {
   opacity: 0.28;
   transition: opacity var(--md-morph-ms, 140ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1));
 }
+
+/* ============================================================================
+ * Inline Setting / Action Protocol Links (Zero-Offset Active + Frosted Inactive)
+ * - Active line: ZERO padding, ZERO margin, ZERO pseudo-elements (strict 1:1 lock)
+ * - Inactive line: Pure CSS ::before status dot & ::after state badge (0 extra TEXT_NODEs)
+ * ============================================================================ */
+.md-inline-cmd {
+  display: inline;
+  padding: 0;
+  margin: 0;
+  border-radius: 5px;
+  color: var(--accent-primary);
+  background-color: var(--accent-primary-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-primary) 28%, transparent);
+  transition:
+    background-color calc(150ms * var(--md-anim-scale, 1)) ease,
+    color calc(150ms * var(--md-anim-scale, 1)) ease,
+    box-shadow calc(150ms * var(--md-anim-scale, 1)) ease;
+}
+
+.md-inline-cmd[data-inline-cmd-active="false"][data-inline-cmd-kind="setting"] {
+  color: var(--text-primary);
+  background-color: var(--surface-control);
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
+}
+
+.md-inline-cmd:hover {
+  background-color: var(--accent-primary-soft-hover);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-primary) 48%, transparent);
+}
+
+.md-inline-cmd-label {
+  display: inline;
+  padding: 0;
+  margin: 0;
+}
+
+/* Non-active line collapsed visual state: soft dot + compact state label via CSS pseudo-elements only */
+.md-inline-cmd-inactive {
+  border-radius: 9999px;
+}
+
+.md-inline-cmd-inactive::before {
+  content: '';
+  display: inline-block;
+  width: 0.42em;
+  height: 0.42em;
+  border-radius: 9999px;
+  margin: 0 0.36em 0.08em 0.46em;
+  vertical-align: middle;
+  background-color: var(--accent-primary);
+  pointer-events: none;
+}
+
+.md-inline-cmd-inactive[data-inline-cmd-active="false"][data-inline-cmd-kind="setting"]::before {
+  background-color: var(--text-muted);
+  opacity: 0.55;
+}
+
+.md-inline-cmd-inactive::after {
+  content: attr(data-inline-cmd-state);
+  display: inline;
+  margin: 0 0.48em 0 0.36em;
+  font-size: 0.78em;
+  opacity: 0.78;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .md-inline-cmd,
+  .md-inline-cmd-pill {
+    transition: none !important;
+  }
+}
 /* 超长句柔和波浪提示：零盒模型增量、严格保持 .editor-sync-layer 字符坐标锁定 */
 .md-long-sentence-wave {
   display: inline;

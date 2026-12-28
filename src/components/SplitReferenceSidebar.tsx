@@ -79,6 +79,8 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
     setActiveTagFilter,
     setLightboxImage,
     handleOpenWikilink,
+    inlineSettingSnapshot,
+    handleExecuteInlineCommand,
   } = slice;
 
   const isLivePreview = splitViewMode === 'live-preview';
@@ -422,6 +424,8 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
           frontmatter: effectiveRefBlockMeta?.frontmatter,
           frontmatterDisplayMode,
           footnotesIndex: effectiveRefBlockMeta?.footnotesIndex,
+          inlineSettingSnapshot,
+          onExecuteInlineCommand: handleExecuteInlineCommand,
           onToggleHeadingCollapse: toggleHeadingCollapse,
           onTagClick: setActiveTagFilter,
           onImageClick: setLightboxImage,
@@ -453,6 +457,8 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
             frontmatter: effectiveRefBlockMeta?.frontmatter,
             frontmatterDisplayMode,
             footnotesIndex: effectiveRefBlockMeta?.footnotesIndex,
+            inlineSettingSnapshot,
+            onExecuteInlineCommand: handleExecuteInlineCommand,
             onImageClick: setLightboxImage,
             onWikilinkClick: handleOpenWikilink,
             onFootnoteRefClick: handleSplitFootnoteRefClick,
@@ -507,6 +513,8 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
     setActiveTagFilter,
     setLightboxImage,
     handleOpenWikilink,
+    inlineSettingSnapshot,
+    handleExecuteInlineCommand,
     handleSplitFootnoteRefClick,
     handleSplitFootnoteBackClick,
   ]);

@@ -9,6 +9,7 @@ import type {
 } from '../types/editor';
 import type { DocumentBlockMeta } from '../utils/semanticHighlightRenderer';
 import { renderRichLiveMarkdown } from '../utils/readableMarkdownRenderer';
+import type { InlineSettingSnapshot } from '../utils/inlineSettingLinks';
 import type { LightboxImageState } from './RichMediaBlocks';
 import type { WikilinkEmbedContext } from './WikilinkEmbedCard';
 
@@ -32,6 +33,8 @@ export interface ReadableMarkdownViewProps {
   headingCollapseHintMode: HeadingCollapseHintMode;
   frontmatterDisplayMode?: FrontmatterDisplayMode;
   embedContext?: WikilinkEmbedContext;
+  inlineSettingSnapshot?: InlineSettingSnapshot;
+  onExecuteInlineCommand?: (rawUrl: string) => void;
   onToggleHeadingCollapse: (lineIdx: number) => void;
   onTagClick: (tag: string) => void;
   onImageClick: (img: LightboxImageState) => void;
@@ -60,6 +63,8 @@ export const ReadableMarkdownView = React.memo(function ReadableMarkdownView({
   headingCollapseHintMode,
   frontmatterDisplayMode = 'collapsed',
   embedContext,
+  inlineSettingSnapshot,
+  onExecuteInlineCommand,
   onToggleHeadingCollapse,
   onTagClick,
   onImageClick,
@@ -93,6 +98,8 @@ export const ReadableMarkdownView = React.memo(function ReadableMarkdownView({
           frontmatterDisplayMode,
           footnotesIndex: docBlockMeta.footnotesIndex,
           embedContext,
+          inlineSettingSnapshot,
+          onExecuteInlineCommand,
           onToggleHeadingCollapse,
           onTagClick,
           onImageClick,
@@ -123,6 +130,8 @@ export const ReadableMarkdownView = React.memo(function ReadableMarkdownView({
       headingCollapseHintMode,
       frontmatterDisplayMode,
       embedContext,
+      inlineSettingSnapshot,
+      onExecuteInlineCommand,
       onToggleHeadingCollapse,
       onTagClick,
       onImageClick,

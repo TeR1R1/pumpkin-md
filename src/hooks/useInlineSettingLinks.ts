@@ -1,0 +1,195 @@
+import { useCallback, useMemo, useRef } from 'react';
+import type { InlineSettingSnapshot } from '../utils/inlineSettingLinks';
+import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
+import type { WorkspaceSyncState } from './useWorkspaceSync';
+import type { VersionHistoryState } from './useVersionHistory';
+
+export interface InlineSettingLinksHookDeps {
+  editorState: EditorStateAndPrefs;
+  workspaceSync: WorkspaceSyncState;
+  versionHistory: VersionHistoryState;
+}
+
+/**
+ * 构建文本内嵌 `setting:` / `action:` 协议所需的实时状态快照与稳定执行器。
+ * 协议执行器 `inlineSettingExecutor` 采用按需动态导入，零主包体积负担。
+ */
+export function useInlineSettingLinks({
+  editorState,
+  workspaceSync,
+  versionHistory,
+}: InlineSettingLinksHookDeps) {
+  const inlineSettingSnapshot = useMemo<InlineSettingSnapshot>(
+    () => ({
+      darkMode: editorState.darkMode,
+      themeMode: editorState.themeMode,
+      colorPreset: editorState.colorPreset,
+      fontStyle: editorState.fontStyle,
+      focusMode: editorState.focusMode,
+      expFocusDimming: editorState.expFocusDimming,
+      expSentenceFocus: editorState.expSentenceFocus,
+      expTypewriterScroll: editorState.expTypewriterScroll,
+      zenWidth: editorState.zenWidth,
+      showLineNumbers: editorState.showLineNumbers,
+      showOutlineRail: editorState.showOutlineRail,
+      liveMarkdown: editorState.liveMarkdown,
+      readableMdMode: editorState.readableMdMode,
+      wordWrap: editorState.wordWrap,
+      tableVisualStyle: editorState.tableVisualStyle,
+      codeBlockStyle: editorState.codeBlockStyle,
+      quoteBlockStyle: editorState.quoteBlockStyle,
+      animPreset: editorState.animPreset,
+      reducedMotion: editorState.reducedMotion,
+      expSplitView: editorState.expSplitView,
+      expKeySound: editorState.expKeySound,
+      expSoundscapeResonator: editorState.expSoundscapeResonator,
+      expProseCadenceSpectrometer: editorState.expProseCadenceSpectrometer,
+      expWritingHeatmapMatrix: editorState.expWritingHeatmapMatrix,
+      expWordGoalVial: editorState.expWordGoalVial,
+      expFocusPrism: editorState.expFocusPrism,
+      expWikilinkAstrolabe: editorState.expWikilinkAstrolabe,
+      expWikilinkPreview: editorState.expWikilinkPreview,
+      expLongSentenceHint: editorState.expLongSentenceHint,
+      expPushAnim: editorState.expPushAnim,
+      expSmoothCaret: editorState.expSmoothCaret,
+    }),
+    [
+      editorState.darkMode,
+      editorState.themeMode,
+      editorState.colorPreset,
+      editorState.fontStyle,
+      editorState.focusMode,
+      editorState.expFocusDimming,
+      editorState.expSentenceFocus,
+      editorState.expTypewriterScroll,
+      editorState.zenWidth,
+      editorState.showLineNumbers,
+      editorState.showOutlineRail,
+      editorState.liveMarkdown,
+      editorState.readableMdMode,
+      editorState.wordWrap,
+      editorState.tableVisualStyle,
+      editorState.codeBlockStyle,
+      editorState.quoteBlockStyle,
+      editorState.animPreset,
+      editorState.reducedMotion,
+      editorState.expSplitView,
+      editorState.expKeySound,
+      editorState.expSoundscapeResonator,
+      editorState.expProseCadenceSpectrometer,
+      editorState.expWritingHeatmapMatrix,
+      editorState.expWordGoalVial,
+      editorState.expFocusPrism,
+      editorState.expWikilinkAstrolabe,
+      editorState.expWikilinkPreview,
+      editorState.expLongSentenceHint,
+      editorState.expPushAnim,
+      editorState.expSmoothCaret,
+    ]
+  );
+
+  const runtimeRef = useRef({
+    editorState,
+    workspaceSync,
+    versionHistory,
+    inlineSettingSnapshot,
+  });
+  runtimeRef.current = {
+    editorState,
+    workspaceSync,
+    versionHistory,
+    inlineSettingSnapshot,
+  };
+
+  const handleExecuteInlineCommand = useCallback((rawUrl: string) => {
+    void import('../utils/inlineSettingExecutor').then(({ executeInlineProtocolCommand }) => {
+      const {
+        editorState: es,
+        workspaceSync: ws,
+        versionHistory: vh,
+        inlineSettingSnapshot: snap,
+      } = runtimeRef.current;
+      executeInlineProtocolCommand(rawUrl, snap, {
+        handleThemeModeChange: es.handleThemeModeChange,
+        setColorPreset: es.setColorPreset,
+        setFontStyle: es.setFontStyle,
+        toggleFocusMode: (force) =>
+          es.setFocusMode((prev) => (typeof force === 'boolean' ? force : !prev)),
+        setExpFocusDimming: es.setExpFocusDimming,
+        setExpSentenceFocus: es.setExpSentenceFocus,
+        setExpTypewriterScroll: es.setExpTypewriterScroll,
+        setZenWidth: es.setZenWidth,
+        setShowLineNumbers: es.setShowLineNumbers,
+        setShowOutlineRail: es.setShowOutlineRail,
+        setLiveMarkdown: es.setLiveMarkdown,
+        setReadableMdMode: es.setReadableMdMode,
+        setWordWrap: es.setWordWrap,
+        setTableVisualStyle: es.setTableVisualStyle,
+        setCodeBlockStyle: es.setCodeBlockStyle,
+        setQuoteBlockStyle: es.setQuoteBlockStyle,
+        setAnimPreset: es.setAnimPreset,
+        setExpSplitView: es.setExpSplitView,
+        setExpKeySound: es.setExpKeySound,
+        setExpSoundscapeResonator: es.setExpSoundscapeResonator,
+        setExpProseCadenceSpectrometer: es.setExpProseCadenceSpectrometer,
+        setExpWritingHeatmapMatrix: es.setExpWritingHeatmapMatrix,
+        setExpWordGoalVial: es.setExpWordGoalVial,
+        setExpFocusPrism: es.setExpFocusPrism,
+        setExpWikilinkAstrolabe: es.setExpWikilinkAstrolabe,
+        setExpWikilinkPreview: es.setExpWikilinkPreview,
+        setExpLongSentenceHint: es.setExpLongSentenceHint,
+        setExpPushAnim: es.setExpPushAnim,
+        setExpSmoothCaret: es.setExpSmoothCaret,
+        openCommandPalette: (mode) => {
+          es.setCommandPaletteMode(mode);
+          es.setCommandPaletteOpen(true);
+        },
+        openSettingsPopover: () => {
+          es.setSettingsMaximized(false);
+          es.setControlCenterOpen(true);
+        },
+        openSettingsCenter: () => {
+          es.setControlCenterOpen(false);
+          es.setSettingsMaximized(true);
+        },
+        openShortcutsModal: () => {
+          es.setShortcutsOpen(true);
+        },
+        openDailyNote: () => ws.openDailyNote(),
+        openVersionHistory: () => {
+          vh.openVersionHistory();
+        },
+        openSoundscapeShowcase: () => {
+          es.setExpSoundscapeResonator(true);
+          es.setSoundscapeShowcaseOpen(true);
+        },
+        openAstrolabeShowcase: () => {
+          es.setExpWikilinkAstrolabe(true);
+          es.setAstrolabeShowcaseOpen(true);
+        },
+        openCadenceShowcase: () => {
+          es.setExpProseCadenceSpectrometer(true);
+          es.setCadenceShowcaseOpen(true);
+        },
+        openHeatmapShowcase: () => {
+          es.setExpWritingHeatmapMatrix(true);
+          es.setWritingHeatmapShowcaseOpen(true);
+        },
+        openWordGoalShowcase: () => {
+          es.setExpWordGoalVial(true);
+          es.setWordGoalShowcaseOpen(true);
+        },
+        openPomodoroShowcase: () => {
+          es.setExpFocusPrism(true);
+          es.setFocusPrismShowcaseOpen(true);
+        },
+        showToast: ws.showToast,
+      });
+    });
+  }, []);
+
+  return {
+    inlineSettingSnapshot,
+    handleExecuteInlineCommand,
+  };
+}

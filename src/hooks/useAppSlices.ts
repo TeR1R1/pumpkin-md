@@ -11,6 +11,7 @@ import type { HubAndDocumentAnalysisState } from './useHubAndDocumentAnalysis';
 import { requestImmediateOutlineAnalysis } from './useDocumentMetricsAndBacklinks';
 import type { DocumentExportState } from './useDocumentExport';
 import type { VersionHistoryState } from './useVersionHistory';
+import type { InlineSettingSnapshot } from '../utils/inlineSettingLinks';
 import type { SettingsSharedProps } from '../components/SettingsPopover';
 import { resolveDailyNoteTarget } from '../utils/dailyNoteHelpers';
 import { parseLocalDateKey } from '../utils/writingHeatmapCore';
@@ -96,6 +97,8 @@ export interface AppDomainBundle {
   documentExport: DocumentExportState;
   versionHistory: VersionHistoryState;
   openCursorPreviewCardRef?: { current: (() => boolean) | null };
+  inlineSettingSnapshot?: InlineSettingSnapshot;
+  handleExecuteInlineCommand?: (rawUrl: string) => void;
 }
 
 /**
@@ -662,6 +665,8 @@ export function useAppSlices(domains: AppDomainBundle) {
       activeCompletionListboxId,
       activeCompletionDescendantId,
       openCursorPreviewCardRef: domains.openCursorPreviewCardRef,
+      inlineSettingSnapshot: domains.inlineSettingSnapshot,
+      handleExecuteInlineCommand: domains.handleExecuteInlineCommand,
     }),
     [
       editorState.editorFocused,
@@ -747,6 +752,8 @@ export function useAppSlices(domains: AppDomainBundle) {
       activeCompletionListboxId,
       activeCompletionDescendantId,
       domains.openCursorPreviewCardRef,
+      domains.inlineSettingSnapshot,
+      domains.handleExecuteInlineCommand,
       actions,
     ]
   );
@@ -1002,6 +1009,8 @@ export function useAppSlices(domains: AppDomainBundle) {
       setActiveTagFilter: editorState.setActiveTagFilter,
       setLightboxImage: editorState.setLightboxImage,
       handleOpenWikilink: actions.handleOpenWikilink,
+      inlineSettingSnapshot: domains.inlineSettingSnapshot,
+      handleExecuteInlineCommand: domains.handleExecuteInlineCommand,
     }),
     [
       editorState.expSplitView,
@@ -1039,6 +1048,8 @@ export function useAppSlices(domains: AppDomainBundle) {
       editorState.frontmatterDisplayMode,
       editorState.setActiveTagFilter,
       editorState.setLightboxImage,
+      domains.inlineSettingSnapshot,
+      domains.handleExecuteInlineCommand,
       actions,
     ]
   );
