@@ -4,6 +4,7 @@ import { Hash, X } from 'lucide-react';
 import type { TagGroupInfo } from '../utils/richBlockHelpers';
 import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
+import { useMotionConfig } from '../contexts/MotionConfigContext';
 import { SmoothResizeContainer, SmoothSwap } from './MotionPrimitives';
 
 export const TagAggregationPopover = React.memo(function TagAggregationPopover({
@@ -23,6 +24,7 @@ export const TagAggregationPopover = React.memo(function TagAggregationPopover({
   onJumpToLine: (line: number) => void;
   onClose: () => void;
 }) {
+  const { uiSpring, reducedMotion } = useMotionConfig();
   const activeGroup = activeTag
     ? tagList.find((g) => g.tag === activeTag) || null
     : null;
@@ -33,9 +35,9 @@ export const TagAggregationPopover = React.memo(function TagAggregationPopover({
         <motion.div
           key="tag-aggregation-popover"
           data-testid="tag-aggregation-popover"
-          initial={{ opacity: 0, y: 10, scale: 0.96 }}
+          initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 10, scale: 0.96 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: 6, scale: 0.96 }}
+          exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.96 }}
           transition={uiPopoverTransition}
           className={`fixed top-16 right-6 ${Z_CLASS.topBarPopover} w-80 max-h-[68vh] flex flex-col ${FLOATING_RADIUS_CLASSES.popover} p-3.5 ${getSurfaceClass('popover', darkMode)}`}
         >
@@ -46,18 +48,26 @@ export const TagAggregationPopover = React.memo(function TagAggregationPopover({
                   darkMode ? 'text-[#A8C7FA]' : 'text-[#0B57D0]'
                 }`}
               />
-              <span className="text-xs font-semibold truncate">
-                {activeTag.replace(/^#/, '')}
-              </span>
-              <span
-                className={`px-1.5 py-0.5 rounded-full text-[11px] font-editorial-mono tabular-nums ${
-                  darkMode
-                    ? 'bg-[#A8C7FA]/15 text-[#A8C7FA]'
-                    : 'bg-[#D3E3FD] text-[#0B57D0]'
-                }`}
+              <SmoothSwap
+                swapKey={`${activeTag}-${activeGroup?.count ?? 0}`}
+                as="div"
+                y={2}
+                scale={0.98}
+                className="flex items-center gap-1.5 min-w-0"
               >
-                {activeGroup?.count ?? 0} 处
-              </span>
+                <span className="text-xs font-semibold truncate">
+                  {activeTag.replace(/^#/, '')}
+                </span>
+                <span
+                  className={`px-1.5 py-0.5 rounded-full text-[11px] font-editorial-mono tabular-nums shrink-0 ${
+                    darkMode
+                      ? 'bg-[#A8C7FA]/15 text-[#A8C7FA]'
+                      : 'bg-[#D3E3FD] text-[#0B57D0]'
+                  }`}
+                >
+                  {activeGroup?.count ?? 0} 处
+                </span>
+              </SmoothSwap>
             </div>
             <button
               type="button"
@@ -82,18 +92,36 @@ export const TagAggregationPopover = React.memo(function TagAggregationPopover({
                     key={item.tag}
                     type="button"
                     onClick={() => onSelectTag(item.tag)}
-                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] transition-colors cursor-pointer ${
+                    className={`relative inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] transition-colors cursor-pointer ${
                       isSelected
                         ? darkMode
-                          ? 'bg-[#A8C7FA] text-[#062E6F] font-medium'
-                          : 'bg-[#0B57D0] text-white font-medium'
+                          ? 'text-[#062E6F] font-medium'
+                          : 'text-white font-medium'
                         : darkMode
                         ? 'bg-white/[0.06] text-[#C4C7C5] hover:bg-white/[0.12]'
                         : 'bg-black/[0.05] text-[#444746] hover:bg-black/[0.09]'
                     }`}
                   >
-                    <span>{item.tag}</span>
-                    <span className="font-editorial-mono tabular-nums opacity-70">
+                    {isSelected &&
+                      (reducedMotion ? (
+                        <span
+                          data-tag-pill="static"
+                          className={`absolute inset-0 rounded-full pointer-events-none ${
+                            darkMode ? 'bg-[#A8C7FA]' : 'bg-[#0B57D0]'
+                          }`}
+                        />
+                      ) : (
+                        <motion.span
+                          data-tag-pill="animated"
+                          layoutId="tagAggregationActivePill"
+                          transition={uiSpring}
+                          className={`absolute inset-0 rounded-full pointer-events-none ${
+                            darkMode ? 'bg-[#A8C7FA]' : 'bg-[#0B57D0]'
+                          }`}
+                        />
+                      ))}
+                    <span className="relative z-10">{item.tag}</span>
+                    <span className="relative z-10 font-editorial-mono tabular-nums opacity-70">
                       {item.count}
                     </span>
                   </button>

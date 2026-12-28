@@ -56,16 +56,34 @@ export const WikilinkPreviewCard = React.memo(function WikilinkPreviewCard({
       setMeasuredSize(null);
       return;
     }
-    const rect = cardRef.current.getBoundingClientRect();
-    if (rect.width > 0 && rect.height > 0) {
-      setMeasuredSize((prev) =>
-        prev &&
-        Math.abs(prev.width - rect.width) < 1 &&
-        Math.abs(prev.height - rect.height) < 1
-          ? prev
-          : { width: rect.width, height: rect.height }
-      );
+    const el = cardRef.current;
+    const measure = () => {
+      // 使用不受入场 scale(0.97) 影响的布局尺寸，避免缩放态单次测量引起边缘跳位
+      const width = el.offsetWidth;
+      const height = el.offsetHeight;
+      if (width > 0 && height > 0) {
+        setMeasuredSize((prev) =>
+          prev &&
+          Math.abs(prev.width - width) < 1 &&
+          Math.abs(prev.height - height) < 1
+            ? prev
+            : { width, height }
+        );
+      }
+    };
+
+    measure();
+
+    if (typeof ResizeObserver === 'undefined') {
+      return;
     }
+    const observer = new ResizeObserver(() => {
+      measure();
+    });
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+    };
   }, [visible, state]);
 
   const viewport =

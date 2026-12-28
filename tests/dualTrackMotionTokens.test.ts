@@ -212,6 +212,12 @@ describe('Micro-controls tactility, theme accent sync & reducedMotion degradatio
     const switchSrc = readSource('src/components/MacSwitch.tsx');
     assert.match(switchSrc, /useMotionConfig\(\)/);
     assert.match(switchSrc, /INSTANT_TRANSITION/);
+    assert.match(switchSrc, /animate=\{\{\s*width:\s*thumbWidth\s*\}\}/);
+    assert.doesNotMatch(
+      switchSrc,
+      /style=\{\{\s*width:\s*thumbWidth\s*\}\}/,
+      'MacSwitch 滑块不得设置内联 style.width 覆盖弹簧补间'
+    );
     assert.doesNotMatch(switchSrc, /#A8C7FA|#0B57D0/);
   });
 
@@ -346,6 +352,7 @@ describe('Static audit closure: zero hardcoded scrims, zero split transition-all
       'src/components/RichMediaBlocks.tsx',
       'src/components/ShortcutsModal.tsx',
       'src/components/settings/SettingsPopover.tsx',
+      'src/components/settings/MaximizedSettingsView.tsx',
       'src/components/ContextMenuPopover.tsx',
       'src/components/optical/WikilinkAstrolabeDialog.tsx',
     ];
@@ -354,8 +361,23 @@ describe('Static audit closure: zero hardcoded scrims, zero split transition-all
       assert.match(src, /uiScrimTransition/, `${file} must consume uiScrimTransition`);
       assert.doesNotMatch(
         src,
-        /duration:\s*0\.(?:09|12|14)\b/,
+        /duration:\s*(?:reducedMotion\s*\?\s*0\.01\s*:\s*)?0\.(?:09|12|14)\b/,
         `${file} must not hardcode scrim duration 0.09/0.12/0.14`
+      );
+    }
+
+    // 顶栏、工作区切换器与双链星盘仪按压反馈统一收敛至 pressDetent，消除离散硬编码缩放
+    for (const pressFile of [
+      'src/components/EditorTopBar.tsx',
+      'src/components/WorkspaceSwitcher.tsx',
+      'src/components/optical/WikilinkAstrolabeDialog.tsx',
+    ]) {
+      const src = readSource(pressFile);
+      assert.match(src, /pressDetent/, `${pressFile} 必须消费 pressDetent 令牌`);
+      assert.doesNotMatch(
+        src,
+        /whileTap=\{\s*(?:reducedMotion\s*\?\s*undefined\s*:\s*)?\{\s*scale:\s*(?:0\.9\d?|is[A-Za-z]+\s*\?\s*0\.9\d?\s*:\s*0\.9\d?)\s*\}\s*\}/,
+        `${pressFile} 不得硬编码离散 whileTap 缩放值`
       );
     }
 
@@ -372,9 +394,17 @@ describe('Static audit closure: zero hardcoded scrims, zero split transition-all
     assert.doesNotMatch(css, /\.md-task-svg-box-right/);
 
     // [data-md-instant-morph="true"] selectors
+    assert.match(css, /\[data-md-instant-morph="true"\]\s+\.editor-custom-caret,/);
     assert.match(css, /\[data-md-instant-morph="true"\]\s+\.editor-custom-caret\.is-smooth/);
+    assert.match(css, /\[data-md-instant-morph="true"\]\s+\.editor-code-card-sync/);
+    assert.match(css, /\[data-md-instant-morph="true"\]\s+\.md-focus-line/);
     assert.match(css, /\[data-md-instant-morph="true"\]\s+\.md-focus-sentence-active/);
     assert.match(css, /\[data-md-instant-morph="true"\]\s+\.md-focus-sentence-dim/);
+    assert.match(css, /\[data-md-instant-morph="true"\]\s+\.md-table-cell-align/);
+    assert.match(
+      css,
+      /\[data-md-instant-morph="true"\]\s+\.has-line-numbers\s*>\s*div\s*>\s*\[data-line-motion="true"\]::before/
+    );
     assert.match(css, /\[data-md-instant-morph="true"\]\s+\.md-task-box-left/);
     assert.match(css, /\[data-md-instant-morph="true"\]\s+\.md-task-box-right/);
     assert.match(css, /\[data-md-instant-morph="true"\]\s+\.md-task-box-fill/);
@@ -389,12 +419,34 @@ describe('Static audit closure: zero hardcoded scrims, zero split transition-all
     const reducedMediaMatch = css.match(/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[\s\S]*?\n\}/);
     assert.ok(reducedMediaMatch, 'Expected @media (prefers-reduced-motion: reduce) block');
     const reducedBlock = reducedMediaMatch[0];
+    assert.match(reducedBlock, /\.editor-custom-caret,/);
+    assert.match(reducedBlock, /\.editor-code-card-sync/);
+    assert.match(reducedBlock, /\.md-focus-line/);
+    assert.match(reducedBlock, /\.md-table-cell-align/);
+    assert.match(
+      reducedBlock,
+      /\.has-line-numbers\s*>\s*div\s*>\s*\[data-line-motion="true"\]::before/
+    );
     assert.match(reducedBlock, /\.md-task-box-left/);
     assert.match(reducedBlock, /\.md-task-box-right/);
     assert.match(reducedBlock, /\.md-task-box-fill/);
     assert.match(reducedBlock, /\.md-task-check/);
     assert.match(reducedBlock, /\.editor-caret-beacon-ring/);
     assert.match(reducedBlock, /\.editor-undo-spotlight/);
+
+    // 全局样式表时长缩放联动 var(--md-anim-scale, 1)
+    assert.match(css, /\.theme-fallback-transition\s+\.app-theme-root\s*\{[\s\S]*?calc\(200ms \* var\(--md-anim-scale, 1\)\)/);
+    assert.match(css, /\.editor-selection-rect\s*\{[\s\S]*?calc\(110ms \* var\(--md-anim-scale, 1\)\)/);
+    assert.match(css, /\.editor-custom-caret\.is-smooth\s*\{[\s\S]*?calc\(72ms \* var\(--md-anim-scale, 1\)\)/);
+    assert.match(css, /\.editor-custom-caret\.is-far-jump[\s\S]*?calc\(28ms \* var\(--md-anim-scale, 1\)\)/);
+    assert.match(css, /\.editor-caret-trail-ghost\s*\{[\s\S]*?calc\(180ms \* var\(--md-anim-scale, 1\)\)/);
+    assert.match(css, /\.editor-caret-beacon-ring\s*\{[\s\S]*?calc\(420ms \* var\(--md-anim-scale, 1\)\)/);
+    assert.match(css, /\.editor-undo-spotlight\s*\{[\s\S]*?calc\(760ms \* var\(--md-anim-scale, 1\)\)/);
+    assert.match(css, /\.md-footnote-target-pulse\s*\{[\s\S]*?calc\(1\.1s \* var\(--md-anim-scale, 1\)\)/);
+
+    const opticalCss = readSource('src/styles/optical-instruments.css');
+    assert.match(opticalCss, /\.prism-incident-ray\s*\{[\s\S]*?calc\(2\.2s \* var\(--md-anim-scale, 1\)\)/);
+    assert.match(opticalCss, /\.astrolabe-center-breathe\s*\{[\s\S]*?calc\(3\.8s \* var\(--md-anim-scale, 1\)\)/);
 
     // Preserved PR #76 & #79 baseline rules（打印样式已拆离至按需加载的 src/styles/print.css）
     const printCss = readSource('src/styles/print.css');

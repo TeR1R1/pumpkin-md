@@ -37,6 +37,7 @@ export function MacSwitch({
     >
       <motion.span
         layout={!reducedMotion}
+        initial={false}
         animate={{ width: thumbWidth }}
         transition={activeTransition}
         className={`h-4 rounded-full shadow-xs ${
@@ -44,7 +45,6 @@ export function MacSwitch({
             ? 'ml-auto bg-[var(--accent-on-primary)]'
             : 'ml-0 bg-white'
         }`}
-        style={{ width: thumbWidth }}
       />
     </button>
   );

@@ -211,5 +211,27 @@ describe('wikilink preview helpers', () => {
         /useEffect\(\(\)\s*=>\s*\{\s*dismissWikilinkPreview\(\);\s*\},\s*\[readableMdMode,\s*currentDoc\?\.path,\s*dismissWikilinkPreview\]\)/
       );
     });
+
+    it('WikilinkPreviewCard 与 FootnotePreviewCard 均采用 offsetWidth/offsetHeight 配合 1px 防抖 ResizeObserver 持续重测', () => {
+      for (const relPath of [
+        'src/components/WikilinkPreviewCard.tsx',
+        'src/components/FootnotePreviewCard.tsx',
+      ]) {
+        const src = fs.readFileSync(path.resolve(relPath), 'utf8');
+        assert.doesNotMatch(
+          src,
+          /cardRef\.current\.getBoundingClientRect\(\)/,
+          `${relPath} 不应直接对入场缩放态元素调用 getBoundingClientRect()`
+        );
+        assert.match(src, /el\.offsetWidth/);
+        assert.match(src, /el\.offsetHeight/);
+        assert.match(src, /typeof ResizeObserver === 'undefined'/);
+        assert.match(src, /new ResizeObserver\(/);
+        assert.match(src, /observer\.observe\(el\)/);
+        assert.match(src, /observer\.disconnect\(\)/);
+        assert.match(src, /Math\.abs\(prev\.width - width\) < 1/);
+        assert.match(src, /Math\.abs\(prev\.height - height\) < 1/);
+      }
+    });
   });
 });

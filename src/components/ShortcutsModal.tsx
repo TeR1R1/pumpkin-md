@@ -58,7 +58,7 @@ export const ShortcutsModal = React.memo(function ShortcutsModal({
   darkMode,
   uiPopoverTransition,
 }: ShortcutsModalProps) {
-  const { uiScrimTransition } = useMotionConfig();
+  const { uiScrimTransition, reducedMotion } = useMotionConfig();
 
   return (
     <AnimatePresence>
@@ -72,9 +72,9 @@ export const ShortcutsModal = React.memo(function ShortcutsModal({
           className={`fixed inset-0 ${Z_CLASS.modal} flex items-center justify-center p-4 ${getSurfaceClass('scrim', darkMode)}`}
         >
           <motion.div
-            initial={{ opacity: 0, scale: 0.94, y: 8 }}
+            initial={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.94, y: 8 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: 6 }}
+            exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: 6 }}
             transition={uiPopoverTransition}
             onClick={(e) => e.stopPropagation()}
             className={`w-full max-w-lg max-h-[80vh] flex flex-col ${FLOATING_RADIUS_CLASSES.panel} p-6 ${getSurfaceClass('panel', darkMode)}`}
