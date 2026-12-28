@@ -36,6 +36,9 @@ import {
 } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
 import { SmoothResizeContainer } from './MotionPrimitives';
+import { WikilinkEmbedCard, type WikilinkEmbedContext } from './WikilinkEmbedCard';
+import type { SemanticPalette } from '../types/editor';
+import { renderRichLiveMarkdown } from '../utils/readableMarkdownRenderer';
 
 export interface LightboxImageState {
   src: string;
@@ -543,18 +546,25 @@ export const EditorRichPreviewDock = React.memo(function EditorRichPreviewDock({
   darkMode,
   uiPopoverTransition,
   onOpenLightbox,
+  embedContext,
+  palette,
+  onWikilinkClick,
 }: {
   items: LineRichPreviewItem[];
   docPath?: string;
   darkMode: boolean;
   uiPopoverTransition: Transition;
   onOpenLightbox?: (img: LightboxImageState) => void;
+  embedContext?: WikilinkEmbedContext;
+  palette?: SemanticPalette;
+  onWikilinkClick?: (target: string) => void;
 }) {
   return (
     <AnimatePresence>
       {items.length > 0 && (
         <motion.div
           key="editor-rich-preview-dock"
+          data-testid="editor-rich-preview-dock"
           initial={{ opacity: 0, y: 10, scale: 0.96 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: 8, scale: 0.96 }}
@@ -594,6 +604,42 @@ export const EditorRichPreviewDock = React.memo(function EditorRichPreviewDock({
                   docPath={docPath}
                   darkMode={darkMode}
                   compact
+                />
+              ) : item.kind === 'wikilink-embed' && (item.target || item.heading) && palette ? (
+                <WikilinkEmbedCard
+                  key={`dock-embed-${idx}-${item.target ?? ''}-${item.heading ?? ''}`}
+                  target={item.target || ''}
+                  heading={item.heading}
+                  alias={item.alias}
+                  currentDocPath={docPath}
+                  darkMode={darkMode}
+                  compact
+                  embedContext={embedContext}
+                  onWikilinkClick={onWikilinkClick}
+                  renderEmbeddedMarkdown={(md, nextCtx, resolvedPath) =>
+                    renderRichLiveMarkdown(
+                      md,
+                      palette,
+                      darkMode,
+                      undefined,
+                      false,
+                      undefined,
+                      'minimal',
+                      'card',
+                      'accent-bar',
+                      undefined,
+                      0,
+                      Number.MAX_SAFE_INTEGER,
+                      0,
+                      0,
+                      {
+                        docPath: resolvedPath,
+                        embedContext: nextCtx,
+                        frontmatterDisplayMode: 'hidden',
+                        onWikilinkClick,
+                      }
+                    )
+                  }
                 />
               ) : null
             )}

@@ -22,6 +22,9 @@ import { useMotionConfig } from '../contexts/MotionConfigContext';
 import { useHasActivated } from '../hooks/useHasActivated';
 import { useWikilinkHoverPreview } from '../hooks/useWikilinkHoverPreview';
 import { useFootnotePreviewAndJump } from '../hooks/useFootnotePreviewAndJump';
+import { readDocCacheAsync } from '../utils/docCache';
+import { buildEmbedCycleKey } from '../utils/wikilinkHelpers';
+import type { WikilinkEmbedContext } from './WikilinkEmbedCard';
 import {
   computeSwapLinesViewportPlan,
   computeVerticalPushViewportPlan,
@@ -498,6 +501,68 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     if (!currentDoc || readableMdMode || !editorFocused) return [];
     return extractLineRichPreviewItems(docLineIndex.lines, Math.max(0, cursorLine - 1));
   }, [currentDoc, readableMdMode, editorFocused, docLineIndex.lines, cursorLine]);
+
+  // 嵌入式双链渲染上下文：优先读取已打开标签页实时正文与内存缓存，未命中时按需异步读取并带 3 层循环熔断
+  const embedContentCacheRef = useRef<
+    Map<string, { workspaceId: string; content: string; cachedAt: number }>
+  >(new Map());
+  const wikilinkEmbedContext = useMemo<WikilinkEmbedContext>(() => {
+    const curPath = currentDoc?.path;
+    const curContent = currentDoc?.content;
+    return {
+      workspacePaths: regularFilesList,
+      depth: 0,
+      visitedPaths: curPath ? [buildEmbedCycleKey(curPath)] : [],
+      getSyncDocContent: (docPath: string) => {
+        if (curPath && docPath === curPath && typeof curContent === 'string') {
+          return curContent;
+        }
+        const openTab = tabsRef.current.find((t) => t.path === docPath);
+        if (openTab) return openTab.content;
+        const wsId = activeWorkspaceIdRef.current;
+        const cached = embedContentCacheRef.current.get(docPath);
+        if (cached && cached.workspaceId === wsId && Date.now() - cached.cachedAt < 30_000) {
+          return cached.content;
+        }
+        return undefined;
+      },
+      loadDocContent: async (docPath: string) => {
+        const wsId = activeWorkspaceIdRef.current;
+        const openTab = tabsRef.current.find((t) => t.path === docPath);
+        if (openTab) return openTab.content;
+        const idbCached = await readDocCacheAsync(docPath, wsId);
+        let content: string | null = idbCached?.dirty ? idbCached.content : null;
+        if (content === null) {
+          try {
+            const res = await workspaceProviderRef.current.readFile(docPath);
+            content = typeof res.content === 'string' ? res.content : '';
+          } catch {
+            content = idbCached?.content ?? null;
+          }
+        }
+        if (content !== null) {
+          const cache = embedContentCacheRef.current;
+          if (cache.size >= 60) {
+            const oldest = cache.keys().next().value;
+            if (oldest !== undefined) cache.delete(oldest);
+          }
+          cache.set(docPath, {
+            workspaceId: wsId,
+            content,
+            cachedAt: Date.now(),
+          });
+        }
+        return content;
+      },
+    };
+  }, [
+    regularFilesList,
+    currentDoc?.path,
+    currentDoc?.content,
+    tabsRef,
+    activeWorkspaceIdRef,
+    workspaceProviderRef,
+  ]);
 
   // Lock this DualLayerEditorView instance to the document path it mounted with so exiting views
   // (during AnimatePresence mode="wait") never overwrite the outgoing or incoming document's scroll memory!
@@ -1725,6 +1790,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
                           docBlockMeta={docBlockMeta}
                           headingCollapseHintMode={headingCollapseHintMode}
                           frontmatterDisplayMode={frontmatterDisplayMode}
+                          embedContext={wikilinkEmbedContext}
                           onToggleHeadingCollapse={toggleHeadingCollapse}
                           onTagClick={setActiveTagFilter}
                           onImageClick={setLightboxImage}
@@ -1824,6 +1890,9 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
                     darkMode={darkMode}
                     uiPopoverTransition={uiPopoverTransition}
                     onOpenLightbox={(img) => setLightboxImage(img)}
+                    embedContext={wikilinkEmbedContext}
+                    palette={activePalette}
+                    onWikilinkClick={handleOpenWikilink}
                   />
                 </Suspense>
               )}

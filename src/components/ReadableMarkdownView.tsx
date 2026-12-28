@@ -10,6 +10,7 @@ import type {
 import type { DocumentBlockMeta } from '../utils/semanticHighlightRenderer';
 import { renderRichLiveMarkdown } from '../utils/readableMarkdownRenderer';
 import type { LightboxImageState } from './RichMediaBlocks';
+import type { WikilinkEmbedContext } from './WikilinkEmbedCard';
 
 export interface ReadableMarkdownViewProps {
   content: string;
@@ -30,6 +31,7 @@ export interface ReadableMarkdownViewProps {
   docBlockMeta: DocumentBlockMeta;
   headingCollapseHintMode: HeadingCollapseHintMode;
   frontmatterDisplayMode?: FrontmatterDisplayMode;
+  embedContext?: WikilinkEmbedContext;
   onToggleHeadingCollapse: (lineIdx: number) => void;
   onTagClick: (tag: string) => void;
   onImageClick: (img: LightboxImageState) => void;
@@ -57,6 +59,7 @@ export const ReadableMarkdownView = React.memo(function ReadableMarkdownView({
   docBlockMeta,
   headingCollapseHintMode,
   frontmatterDisplayMode = 'collapsed',
+  embedContext,
   onToggleHeadingCollapse,
   onTagClick,
   onImageClick,
@@ -89,6 +92,7 @@ export const ReadableMarkdownView = React.memo(function ReadableMarkdownView({
           frontmatter: docBlockMeta.frontmatter,
           frontmatterDisplayMode,
           footnotesIndex: docBlockMeta.footnotesIndex,
+          embedContext,
           onToggleHeadingCollapse,
           onTagClick,
           onImageClick,
@@ -118,6 +122,7 @@ export const ReadableMarkdownView = React.memo(function ReadableMarkdownView({
       docBlockMeta.footnotesIndex,
       headingCollapseHintMode,
       frontmatterDisplayMode,
+      embedContext,
       onToggleHeadingCollapse,
       onTagClick,
       onImageClick,

@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion, AnimatePresence, type Transition } from 'motion/react';
-import { FilePlus2, FileText, Link2, X } from 'lucide-react';
+import { FilePlus2, FileText, Hash, Layers, Link2, X } from 'lucide-react';
 import { ContextMenuState, OpenFileTab } from '../types/editor';
 import { shallowEqualProps } from '../utils/memoHelpers';
 import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../theme';
@@ -26,7 +26,9 @@ export interface SlashMenuState {
   selectedIndex: number;
 }
 
-export type WikilinkMenuState = SlashMenuState;
+export interface WikilinkMenuState extends SlashMenuState {
+  isEmbed?: boolean;
+}
 
 export type LineHelperAction =
   | {
@@ -186,6 +188,13 @@ export const WikilinkSuggestMenu = React.memo(function WikilinkSuggestMenu({
   uiPopoverTransition,
   executeWikilinkCandidate,
 }: WikilinkSuggestMenuProps) {
+  const isEmbedMode = Boolean(wikilinkMenuState?.isEmbed);
+  const isHeadingMode = Boolean(
+    wikilinkMenuState?.query.includes('#') ||
+      filteredWikilinkItems.some((item) => item.kind === 'heading')
+  );
+  const queryPrefix = isEmbedMode ? '![[' : '[[';
+
   return (
     <AnimatePresence>
       {wikilinkMenuState?.open &&
@@ -193,6 +202,7 @@ export const WikilinkSuggestMenu = React.memo(function WikilinkSuggestMenu({
         currentDoc && (
           <motion.div
             data-testid="wikilink-suggest-menu"
+            data-wikilink-mode={isHeadingMode ? 'heading' : isEmbedMode ? 'embed' : 'doc'}
             initial={{ opacity: 0, y: -4, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -4, scale: 0.95 }}
@@ -202,15 +212,28 @@ export const WikilinkSuggestMenu = React.memo(function WikilinkSuggestMenu({
               top: `${wikilinkMenuState.y}px`,
               contain: 'layout paint',
             }}
-            className={`fixed ${Z_CLASS.contextMenu} w-64 ${FLOATING_RADIUS_CLASSES.popover} p-1.5 select-none ${getSurfaceClass('popover', darkMode)}`}
+            className={`fixed ${Z_CLASS.contextMenu} w-72 ${FLOATING_RADIUS_CLASSES.popover} p-1.5 select-none ${getSurfaceClass('popover', darkMode)}`}
           >
             <div className="px-2.5 py-1 text-[11px] font-medium text-[var(--text-muted)] flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1">
-                <Link2 className="w-3 h-3 shrink-0" />
-                <span>双向链接 (↑↓选择)</span>
+              <span className="inline-flex items-center gap-1 shrink-0">
+                {isHeadingMode ? (
+                  <Hash className="w-3 h-3 shrink-0" />
+                ) : isEmbedMode ? (
+                  <Layers className="w-3 h-3 shrink-0" />
+                ) : (
+                  <Link2 className="w-3 h-3 shrink-0" />
+                )}
+                <span>
+                  {isHeadingMode
+                    ? '章节锚点 (↑↓选择)'
+                    : isEmbedMode
+                    ? '嵌入文档 (↑↓选择)'
+                    : '双向链接 (↑↓选择)'}
+                </span>
               </span>
-              <span className="font-editorial-mono truncate max-w-24">
-                [[{wikilinkMenuState.query}
+              <span className="font-editorial-mono truncate max-w-28">
+                {queryPrefix}
+                {wikilinkMenuState.query}
               </span>
             </div>
             <SmoothResizeContainer
@@ -221,11 +244,17 @@ export const WikilinkSuggestMenu = React.memo(function WikilinkSuggestMenu({
             >
               {filteredWikilinkItems.map((candidate, idx) => {
                 const isSelected = idx === wikilinkMenuState.selectedIndex;
+                const isHeading = candidate.kind === 'heading';
                 return (
                   <button
-                    key={candidate.path || `create:${candidate.title}`}
+                    key={
+                      isHeading
+                        ? `heading:${candidate.path}:${candidate.headingLine ?? idx}:${candidate.headingText ?? candidate.title}`
+                        : candidate.path || `create:${candidate.title}`
+                    }
                     type="button"
                     data-wikilink-candidate={candidate.title}
+                    data-wikilink-candidate-kind={isHeading ? 'heading' : 'doc'}
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => executeWikilinkCandidate(candidate)}
                     className={`w-full px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
@@ -237,19 +266,31 @@ export const WikilinkSuggestMenu = React.memo(function WikilinkSuggestMenu({
                     }`}
                   >
                     <span className="flex items-center gap-1.5 min-w-0">
-                      {candidate.isCreateNew ? (
+                      {isHeading ? (
+                        <span
+                          className={`inline-flex items-center justify-center px-1.5 py-0.5 rounded-full text-[11px] leading-none font-editorial-mono font-medium shrink-0 ${
+                            isSelected
+                              ? darkMode
+                                ? 'bg-[#A8C7FA]/20 text-[#A8C7FA]'
+                                : 'bg-[#0B57D0]/12 text-[#0B57D0]'
+                              : 'bg-[var(--surface-control)] text-[var(--text-muted)]'
+                          }`}
+                        >
+                          H{candidate.headingLevel ?? 1}
+                        </span>
+                      ) : candidate.isCreateNew ? (
                         <FilePlus2 className="w-3.5 h-3.5 shrink-0 opacity-80" />
                       ) : (
                         <FileText className="w-3.5 h-3.5 shrink-0 opacity-70" />
                       )}
                       <span className="font-medium truncate">
                         {candidate.isCreateNew
-                          ? `链接至「${candidate.title}」`
+                          ? `${isEmbedMode ? '嵌入' : '链接至'}「${candidate.title}」`
                           : candidate.title}
                       </span>
                     </span>
                     {candidate.folderHint && (
-                      <span className="text-[11px] text-[var(--text-muted)] truncate max-w-24 shrink-0">
+                      <span className="text-[11px] font-editorial-mono tabular-nums text-[var(--text-muted)] truncate max-w-24 shrink-0">
                         {candidate.folderHint}
                       </span>
                     )}

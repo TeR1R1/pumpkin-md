@@ -485,12 +485,13 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
         }
       }
 
-      // Check for "[[" Wikilink autocomplete & "/" Slash Command triggers on the current line when typing
+      // Check for "[[" / "![[" Wikilink autocomplete & "/" Slash Command triggers on the current line when typing
       if (isTypingEvent && start === end) {
-        const wikilinkMatch = currentLineBeforeCursor.match(/\[\[([^\[\]|\n]*)$/);
+        const wikilinkMatch = currentLineBeforeCursor.match(/(!?)\[\[([^\[\]|\n]*)$/);
         if (wikilinkMatch) {
-          const query = wikilinkMatch[1] || '';
-          const triggerIdx = start - query.length - 2;
+          const isEmbed = wikilinkMatch[1] === '!';
+          const query = wikilinkMatch[2] || '';
+          const triggerIdx = start - query.length - (isEmbed ? 3 : 2);
           const rect = getLineScreenAnchor(sLine);
           const xPos = rect
             ? Math.min(
@@ -508,7 +509,11 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
             y: yPos,
             triggerIndex: triggerIdx,
             query,
-            selectedIndex: prev?.open && prev.query === query ? prev.selectedIndex : 0,
+            isEmbed,
+            selectedIndex:
+              prev?.open && prev.query === query && Boolean(prev.isEmbed) === isEmbed
+                ? prev.selectedIndex
+                : 0,
           }));
         } else {
           setWikilinkMenuState(null);

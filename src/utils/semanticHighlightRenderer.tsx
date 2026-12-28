@@ -793,12 +793,20 @@ export function renderInlineTokens(
         break;
       }
       case 'wikilink': {
-        // Wikilink [[target]] or [[target|alias]] — zero-padding inline morph for 1:1 coordinate lock
-        const inner = full.slice(2, -2);
+        // Wikilink [[target#heading|alias]] 或嵌入 ![[target#heading]] — 保持零 padding 行内变形以严格锁定 1:1 坐标
+        const isEmbed = Boolean(token.wikilinkIsEmbed) || full.startsWith('![[');
+        const prefixLen = isEmbed ? 3 : 2;
+        const inner = full.slice(prefixLen, -2);
         const pipeIdx = inner.indexOf('|');
+        const rawRefText = pipeIdx >= 0 ? inner.slice(0, pipeIdx).trim() : inner.trim();
         const targetText =
-          token.wikilinkTarget || (pipeIdx >= 0 ? inner.slice(0, pipeIdx).trim() : inner.trim());
-        const openDelim = pipeIdx >= 0 ? full.slice(0, 2 + pipeIdx + 1) : '[[';
+          token.wikilinkHeading
+            ? token.wikilinkTarget
+              ? `${token.wikilinkTarget}#${token.wikilinkHeading}`
+              : `#${token.wikilinkHeading}`
+            : token.wikilinkTarget || rawRefText;
+        const openDelim =
+          pipeIdx >= 0 ? full.slice(0, prefixLen + pipeIdx + 1) : full.slice(0, prefixLen);
         const displayRaw = pipeIdx >= 0 ? inner.slice(pipeIdx + 1) : inner;
         const openLen = openDelim.length;
         const wlAnchor =
@@ -811,7 +819,12 @@ export function renderInlineTokens(
           <span
             key={k}
             data-wikilink-target={targetText}
-            title={`跳转至「${targetText}」(编辑行按 Ctrl/Cmd+Click)`}
+            data-wikilink-embed={isEmbed ? 'true' : undefined}
+            title={
+              isEmbed
+                ? `嵌入「${targetText}」(编辑行按 Ctrl/Cmd+Click 跳转)`
+                : `跳转至「${targetText}」(编辑行按 Ctrl/Cmd+Click)`
+            }
             style={WIKILINK_WRAP_STYLE}
             className="pointer-events-auto cursor-pointer"
           >

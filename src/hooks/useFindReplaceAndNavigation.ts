@@ -7,6 +7,7 @@ import {
   remapCollapsedHeadingLines,
 } from '../utils/headingFoldHelpers';
 import { getErrorMessage } from '../utils/errorHelpers';
+import { findHeadingLineInContent } from '../utils/wikilinkHelpers';
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
 import type { WorkspaceSyncState } from './useWorkspaceSync';
 import type { DualLayerMetricsState } from './useDualLayerMetrics';
@@ -95,7 +96,13 @@ export interface FindReplaceAndNavigationDeps {
     | 'settingsMaximized'
     | 'docLoadingInfo'
     | 'commandPaletteOpen'
-  >;
+  > &
+    Partial<
+      Pick<
+        EditorStateAndPrefs,
+        'highlightPreRef' | 'getLineDomElement' | 'reducedMotion' | 'animDurationScale'
+      >
+    >;
   workspaceSync: Pick<WorkspaceSyncState, 'showToast' | 'saveFileToDisk'>;
   metrics: Pick<DualLayerMetricsState, 'updateCursorAndSelectionMetrics'>;
   editorCommands: Pick<EditorCommandsState, 'applyEditorEdit'>;
@@ -137,9 +144,13 @@ export function useFindReplaceAndNavigation({
     setCopiedId,
     setViewportLineRange,
     textareaRef,
+    highlightPreRef,
     editorScrollRef,
     readableScrollRef,
     exactLineHeightPx,
+    reducedMotion,
+    animDurationScale,
+    getLineDomElement,
     currentDoc,
     docLineIndex,
     docBlockMeta,
@@ -648,18 +659,92 @@ export function useFindReplaceAndNavigation({
     ]
   );
 
-  // 目标文档与视口就绪后执行挂起的跨文档定位跳转（例如来自命令面板全文搜索）
+  // 章节锚点定位后的高亮脉冲清理追踪
+  const anchorPulseTimerRef = useRef<number | null>(null);
+  const anchorPulsedElRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (anchorPulseTimerRef.current !== null) {
+        window.clearTimeout(anchorPulseTimerRef.current);
+        anchorPulseTimerRef.current = null;
+      }
+      if (anchorPulsedElRef.current) {
+        anchorPulsedElRef.current.classList.remove('md-heading-anchor-pulse');
+        anchorPulsedElRef.current.style.removeProperty('--anchor-pulse-duration');
+        anchorPulsedElRef.current = null;
+      }
+    };
+  }, []);
+
+  const triggerHeadingAnchorPulse = useCallback(
+    (el: HTMLElement | null) => {
+      if (!el) return;
+      if (anchorPulseTimerRef.current !== null) {
+        window.clearTimeout(anchorPulseTimerRef.current);
+        anchorPulseTimerRef.current = null;
+      }
+      if (anchorPulsedElRef.current && anchorPulsedElRef.current !== el) {
+        anchorPulsedElRef.current.classList.remove('md-heading-anchor-pulse');
+        anchorPulsedElRef.current.style.removeProperty('--anchor-pulse-duration');
+      }
+      el.classList.remove('md-heading-anchor-pulse');
+      const safeScale =
+        typeof animDurationScale === 'number' && Number.isFinite(animDurationScale)
+          ? Math.max(0.25, animDurationScale)
+          : 1;
+      const durationMs = reducedMotion ? 750 : Math.round(1050 * safeScale);
+      el.style.setProperty('--anchor-pulse-duration', `${durationMs}ms`);
+      // 触发重排以重新播放同元素脉冲
+      void el.offsetWidth;
+      el.classList.add('md-heading-anchor-pulse');
+      anchorPulsedElRef.current = el;
+      anchorPulseTimerRef.current = window.setTimeout(() => {
+        anchorPulseTimerRef.current = null;
+        el.classList.remove('md-heading-anchor-pulse');
+        el.style.removeProperty('--anchor-pulse-duration');
+        if (anchorPulsedElRef.current === el) {
+          anchorPulsedElRef.current = null;
+        }
+      }, durationMs + 60);
+    },
+    [animDurationScale, reducedMotion]
+  );
+
+  // 目标文档与视口就绪后执行挂起的跨文档定位跳转（例如来自命令面板全文搜索或 [[文档#标题]] 章节锚点）
   useEffect(() => {
     if (!pendingLocationJump) return;
-    if (commandPaletteOpen || settingsMaximized || docLoadingInfo?.active || readableMdMode) return;
+    if (commandPaletteOpen || settingsMaximized || docLoadingInfo?.active) return;
+    if (readableMdMode && !pendingLocationJump.heading) return;
     if (!currentDoc || currentDoc.path !== pendingLocationJump.path) return;
 
     const target = pendingLocationJump;
-    const contentLen = currentDoc.content.length;
-    const start = Math.max(0, Math.min(contentLen, target.offset));
-    const end = Math.max(start, Math.min(contentLen, start + Math.max(0, target.length)));
     const lines = docLineIndex.lines;
-    const targetIdx = Math.max(0, Math.min(Math.max(0, lines.length - 1), target.line - 1));
+    const contentLen = currentDoc.content.length;
+
+    let resolvedLine = target.line;
+    let resolvedOffset = target.offset;
+    let resolvedLength = target.length;
+
+    if (target.heading) {
+      const headingItem = findHeadingLineInContent(currentDoc.content, target.heading);
+      if (!headingItem) {
+        showToast(`未找到章节「${target.heading}」`);
+        setPendingLocationJump(null);
+        return;
+      }
+      resolvedLine = headingItem.line;
+      const lineStart = docLineIndex.lineStartOffsets[headingItem.lineIdx] ?? 0;
+      const lineLen = lines[headingItem.lineIdx]?.length ?? 0;
+      resolvedOffset = lineStart + lineLen;
+      resolvedLength = 0;
+    }
+
+    const start = Math.max(0, Math.min(contentLen, resolvedOffset));
+    const end = Math.max(start, Math.min(contentLen, start + Math.max(0, resolvedLength)));
+    const targetIdx = Math.max(0, Math.min(Math.max(0, lines.length - 1), resolvedLine - 1));
+
+    const didExpandAncestor = expandHeadingContainingLineRef.current(targetIdx);
 
     if (lines.length > 260) {
       setViewportLineRange({
@@ -671,26 +756,65 @@ export function useFindReplaceAndNavigation({
     let cancelled = false;
     let raf1 = 0;
     let raf2 = 0;
+    let raf3 = 0;
 
-    raf1 = requestAnimationFrame(() => {
-      raf2 = requestAnimationFrame(() => {
-        if (cancelled) return;
-        const ta = textareaRef.current;
-        if (ta) {
-          ta.focus({ preventScroll: true });
-          ta.setSelectionRange(start, end);
-          updateCursorAndSelectionMetrics(ta, true);
-          // 同步将滚动容器定位到目标行附近居中区域
-          const scrollEl = editorScrollRef.current;
-          if (scrollEl) {
+    const executeJump = () => {
+      if (cancelled) return;
+      const scrollBehavior: ScrollBehavior = reducedMotion ? 'auto' : 'smooth';
+
+      if (readableMdMode) {
+        const readableEl = readableScrollRef.current;
+        if (readableEl) {
+          const headingNode = readableEl.querySelector<HTMLElement>(
+            `[data-rmd-line="${targetIdx + 1}"]`
+          );
+          if (headingNode) {
+            headingNode.scrollIntoView({ behavior: scrollBehavior, block: 'center' });
+            if (target.pulseHighlight) {
+              triggerHeadingAnchorPulse(headingNode);
+            }
+          } else {
             const lineTop =
               docLayoutHeightsRef.current.lineTopOffsets[targetIdx] ??
               targetIdx * exactLineHeightPx;
-            const desiredTop = Math.max(0, lineTop - scrollEl.clientHeight * 0.35);
-            scrollEl.scrollTo({ top: desiredTop, behavior: 'smooth' });
+            const desiredTop = Math.max(0, lineTop - readableEl.clientHeight * 0.35);
+            readableEl.scrollTo({ top: desiredTop, behavior: scrollBehavior });
           }
         }
+        setCursorLine(targetIdx + 1);
         setPendingLocationJump(null);
+        return;
+      }
+
+      const ta = textareaRef.current;
+      if (ta) {
+        ta.focus({ preventScroll: true });
+        ta.setSelectionRange(start, end);
+        updateCursorAndSelectionMetrics(ta, true);
+        // 同步将滚动容器定位到目标行附近居中区域
+        const scrollEl = editorScrollRef.current;
+        if (scrollEl) {
+          const lineTop =
+            docLayoutHeightsRef.current.lineTopOffsets[targetIdx] ??
+            targetIdx * exactLineHeightPx;
+          const desiredTop = Math.max(0, lineTop - scrollEl.clientHeight * 0.35);
+          scrollEl.scrollTo({ top: desiredTop, behavior: scrollBehavior });
+        }
+        if (target.pulseHighlight && highlightPreRef?.current && getLineDomElement) {
+          const lineEl = getLineDomElement(highlightPreRef.current, targetIdx);
+          triggerHeadingAnchorPulse(lineEl);
+        }
+      }
+      setPendingLocationJump(null);
+    };
+
+    raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        if (didExpandAncestor) {
+          raf3 = requestAnimationFrame(executeJump);
+        } else {
+          executeJump();
+        }
       });
     });
 
@@ -698,6 +822,7 @@ export function useFindReplaceAndNavigation({
       cancelled = true;
       cancelAnimationFrame(raf1);
       cancelAnimationFrame(raf2);
+      cancelAnimationFrame(raf3);
     };
   }, [
     pendingLocationJump,
@@ -707,13 +832,21 @@ export function useFindReplaceAndNavigation({
     readableMdMode,
     currentDoc,
     docLineIndex.lines,
+    docLineIndex.lineStartOffsets,
     exactLineHeightPx,
+    reducedMotion,
     textareaRef,
+    highlightPreRef,
     editorScrollRef,
+    readableScrollRef,
     docLayoutHeightsRef,
+    getLineDomElement,
+    setCursorLine,
     setViewportLineRange,
     updateCursorAndSelectionMetrics,
     setPendingLocationJump,
+    showToast,
+    triggerHeadingAnchorPulse,
   ]);
 
   return {

@@ -1,7 +1,12 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import type React from 'react';
 import type { WikilinkPreviewCardState } from '../components/WikilinkPreviewCard';
-import { getDocDisplayTitle, resolveWikilinkPath } from '../utils/wikilinkHelpers';
+import {
+  extractWikilinkSectionContent,
+  getDocDisplayTitle,
+  parseWikilinkTarget,
+  resolveWikilinkPath,
+} from '../utils/wikilinkHelpers';
 import { readDocCacheAsync } from '../utils/docCache';
 import type { EditorViewSlice } from './useAppSlices';
 
@@ -118,8 +123,17 @@ export function useWikilinkHoverPreview({
         width: rect.width,
         height: rect.height,
       };
-      const resolvedPath = resolveWikilinkPath(target, regularFilesList, currentDocPath);
+      const { target: docTarget, heading } = parseWikilinkTarget(target);
+      const resolvedPath = docTarget
+        ? resolveWikilinkPath(docTarget, regularFilesList, currentDocPath)
+        : currentDocPath ?? null;
       const seq = ++previewRequestSeqRef.current;
+
+      const resolvePreviewContent = (rawContent: string) => {
+        if (!heading) return rawContent;
+        const sec = extractWikilinkSectionContent(rawContent, heading);
+        return sec.found && sec.content ? sec.content : rawContent;
+      };
 
       if (!resolvedPath) {
         setWikilinkPreviewState({
@@ -144,7 +158,7 @@ export function useWikilinkHoverPreview({
           anchorRect,
           loading: false,
           error: null,
-          summary: buildWikilinkPreviewSummary(openTab.content),
+          summary: buildWikilinkPreviewSummary(resolvePreviewContent(openTab.content)),
         });
         return;
       }
@@ -161,7 +175,7 @@ export function useWikilinkHoverPreview({
           anchorRect,
           loading: false,
           error: null,
-          summary: buildWikilinkPreviewSummary(cached.content),
+          summary: buildWikilinkPreviewSummary(resolvePreviewContent(cached.content)),
         });
         return;
       }
@@ -218,7 +232,7 @@ export function useWikilinkHoverPreview({
           anchorRect,
           loading: false,
           error: null,
-          summary: buildWikilinkPreviewSummary(content ?? ''),
+          summary: buildWikilinkPreviewSummary(resolvePreviewContent(content ?? '')),
         });
       } catch {
         if (previewRequestSeqRef.current !== seq) return;
@@ -302,10 +316,10 @@ export function useWikilinkHoverPreview({
   const handlePreviewOpenDoc = useCallback(
     (target: string, resolvedPath: string) => {
       dismissWikilinkPreview();
-      if (resolvedPath) {
-        void openFile(resolvedPath, true);
-      } else {
+      if (target.includes('#') || !resolvedPath) {
         handleOpenWikilink(target);
+      } else {
+        void openFile(resolvedPath, true);
       }
     },
     [dismissWikilinkPreview, openFile, handleOpenWikilink]
