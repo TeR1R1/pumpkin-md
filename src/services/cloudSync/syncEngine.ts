@@ -20,10 +20,14 @@ export interface LocalFileDescriptor {
   relPath: string; // e.g. "notes.md"
   mtimeMs: number;
   size: number;
+  /** 编辑器打开标签页是否存在未保存修改，为 true 时强制绕过元数据快路径 */
+  isDirty?: boolean;
 }
 
 export interface LocalWriteResult {
   mtimeMs: number;
+  /** 写入后本地文件大小，用于同步回填基线元数据 */
+  size?: number;
   skippedDirtyTab?: boolean;
   localContent?: string;
   localMtimeMs?: number;
@@ -145,6 +149,136 @@ export interface RunSyncOptions {
   provider: RemoteStorageProvider;
   local: LocalWorkspaceAdapter;
   rootPath?: string;
+  /** 同步引擎有界并发上限，默认为 4 */
+  concurrency?: number;
+}
+
+const DEFAULT_SYNC_CONCURRENCY = 4;
+
+/** 计算文本内容的 UTF-8 字节长度，作为未返回 size 时的兜底值 */
+function getUtf8ByteLength(content: string): number {
+  return new TextEncoder().encode(content).byteLength;
+}
+
+/** 构造本地文件元数据快照；脏标签页不落盘元数据以避免后续误命中快路径 */
+function extractLocalBaselineMeta(
+  localFile: LocalFileDescriptor
+): Pick<SyncBaselineRecord, 'localMtimeMs' | 'localSize'> {
+  if (localFile.isDirty || !(localFile.mtimeMs > 0) || !(localFile.size >= 0)) {
+    return {};
+  }
+  return {
+    localMtimeMs: localFile.mtimeMs,
+    localSize: localFile.size,
+  };
+}
+
+/** 从本地写入结果提取基线元数据 */
+function extractWriteBaselineMeta(
+  writeRes: LocalWriteResult,
+  content: string
+): Pick<SyncBaselineRecord, 'localMtimeMs' | 'localSize'> {
+  if (!(writeRes.mtimeMs > 0)) {
+    return {};
+  }
+  const resolvedSize =
+    typeof writeRes.size === 'number' && writeRes.size >= 0
+      ? writeRes.size
+      : getUtf8ByteLength(content);
+  return {
+    localMtimeMs: writeRes.mtimeMs,
+    localSize: resolvedSize,
+  };
+}
+
+/** 判断本地文件是否满足安全元数据快路径条件 */
+function canUseMetadataFastPath(
+  localFile: LocalFileDescriptor,
+  baseline: SyncBaselineRecord | undefined
+): boolean {
+  return Boolean(
+    baseline &&
+      !localFile.isDirty &&
+      localFile.mtimeMs > 0 &&
+      typeof baseline.localMtimeMs === 'number' &&
+      baseline.localMtimeMs > 0 &&
+      typeof baseline.localSize === 'number' &&
+      baseline.localSize >= 0 &&
+      baseline.localMtimeMs === localFile.mtimeMs &&
+      baseline.localSize === localFile.size
+  );
+}
+
+interface AbortSignalState {
+  aborted: boolean;
+  error: unknown;
+}
+
+/** 零依赖轻量有界并发执行器：遇到致命错误时立即停止派发新任务并向外抛出首个错误 */
+async function runWithConcurrency<T>(
+  items: readonly T[],
+  concurrency: number,
+  worker: (item: T) => Promise<void>,
+  abortState: AbortSignalState
+): Promise<void> {
+  if (items.length === 0) return;
+  const limit = Math.max(1, Math.min(Math.floor(concurrency), items.length));
+  let nextIndex = 0;
+
+  const runWorker = async () => {
+    while (!abortState.aborted) {
+      const idx = nextIndex++;
+      if (idx >= items.length) {
+        return;
+      }
+      try {
+        await worker(items[idx]);
+      } catch (err) {
+        if (!abortState.aborted) {
+          abortState.aborted = true;
+          abortState.error = err;
+        }
+        return;
+      }
+    }
+  };
+
+  await Promise.all(Array.from({ length: limit }, () => runWorker()));
+
+  if (abortState.aborted) {
+    throw abortState.error;
+  }
+}
+
+/** 有界异步互斥/限流队列：用于约束 GitHub 写操作严格串行（并发度 1）与 WebDAV 写操作有界并发 */
+function createAsyncQueue(limit: number, abortState: AbortSignalState) {
+  let active = 0;
+  const waiters: Array<() => void> = [];
+  const maxConcurrency = Math.max(1, Math.floor(limit));
+
+  return async function run<T>(task: () => Promise<T>): Promise<T> {
+    if (abortState.aborted) {
+      throw abortState.error;
+    }
+    if (active >= maxConcurrency) {
+      await new Promise<void>((resolve) => {
+        waiters.push(resolve);
+      });
+    }
+    if (abortState.aborted) {
+      const next = waiters.shift();
+      if (next) next();
+      throw abortState.error;
+    }
+    active++;
+    try {
+      return await task();
+    } finally {
+      active--;
+      const next = waiters.shift();
+      if (next) next();
+    }
+  };
 }
 
 /**
@@ -160,6 +294,7 @@ export async function runIncrementalSync({
   provider,
   local,
   rootPath = WORKSPACE_HOME_PREFIX,
+  concurrency = DEFAULT_SYNC_CONCURRENCY,
 }: RunSyncOptions): Promise<SyncRunSummary> {
   const uploaded: string[] = [];
   const downloaded: string[] = [];
@@ -167,6 +302,12 @@ export async function runIncrementalSync({
   const deletedRemote: string[] = [];
   const conflicts: SyncConflictItem[] = [];
   let skipped = 0;
+
+  const effectiveConcurrency = Math.max(1, Math.floor(concurrency || DEFAULT_SYNC_CONCURRENCY));
+  // GitHub Contents API 并发更新分支引用易触发 409 冲突，远端写入与删除强制串行
+  const remoteMutationLimit = provider.id === 'github' ? 1 : effectiveConcurrency;
+  const abortState: AbortSignalState = { aborted: false, error: null };
+  const runRemoteMutation = createAsyncQueue(remoteMutationLimit, abortState);
 
   const [localFilesRaw, remoteFilesRaw, baselines] = await Promise.all([
     local.listLocalFiles(),
@@ -198,30 +339,42 @@ export async function runIncrementalSync({
 
   // Mode: Pull remote and overwrite local workspace
   if (mode === 'pull-overwrite') {
-    for (const [relPath, remoteEntry] of remoteMap.entries()) {
-      const vPath = toVirtualPath(relPath, rootPath);
-      const remoteData = await provider.readFile(relPath);
-      await local.writeLocalFile(vPath, remoteData.content);
-      const hash = await computeContentHash(remoteData.content);
-      await local.putBaseline({
-        path: vPath,
-        relPath,
-        baseVersion: remoteData.version || remoteEntry.version,
-        localContentHash: hash,
-        lastSyncedAt: Date.now(),
-        remoteMtimeMs: remoteData.mtimeMs || remoteEntry.mtimeMs,
-      });
-      downloaded.push(vPath);
-    }
+    await runWithConcurrency(
+      Array.from(remoteMap.entries()),
+      effectiveConcurrency,
+      async ([relPath, remoteEntry]) => {
+        const vPath = toVirtualPath(relPath, rootPath);
+        const remoteData = await provider.readFile(relPath);
+        const writeRes = await local.writeLocalFile(vPath, remoteData.content);
+        const hash = await computeContentHash(remoteData.content);
+        await local.putBaseline({
+          path: vPath,
+          relPath,
+          baseVersion: remoteData.version || remoteEntry.version,
+          localContentHash: hash,
+          lastSyncedAt: Date.now(),
+          remoteMtimeMs: remoteData.mtimeMs || remoteEntry.mtimeMs,
+          ...extractWriteBaselineMeta(writeRes, remoteData.content),
+        });
+        downloaded.push(vPath);
+      },
+      abortState
+    );
 
-    // Remove local files that do not exist on remote
-    for (const [relPath, lf] of localMap.entries()) {
-      if (!remoteMap.has(relPath)) {
+    // 清理本地存在但远端已不存在的文件
+    const staleLocalEntries = Array.from(localMap.entries()).filter(
+      ([relPath]) => !remoteMap.has(relPath)
+    );
+    await runWithConcurrency(
+      staleLocalEntries,
+      effectiveConcurrency,
+      async ([, lf]) => {
         await local.deleteLocalFile(lf.path);
         await local.deleteBaseline(lf.path);
         deletedLocal.push(lf.path);
-      }
-    }
+      },
+      abortState
+    );
 
     return {
       uploaded,
@@ -235,78 +388,120 @@ export async function runIncrementalSync({
   }
 
   // Mode: Bidirectional 3-way incremental sync
-  for (const relPath of allRelPaths) {
-    const vPath = toVirtualPath(relPath, rootPath);
-    const localFile = localMap.get(relPath);
-    const remoteFile = remoteMap.get(relPath);
-    const baseline = baselines[vPath];
+  await runWithConcurrency(
+    Array.from(allRelPaths),
+    effectiveConcurrency,
+    async (relPath) => {
+      const vPath = toVirtualPath(relPath, rootPath);
+      const localFile = localMap.get(relPath);
+      const remoteFile = remoteMap.get(relPath);
+      const baseline = baselines[vPath];
 
-    // Case 1: Only exists in baseline (both sides deleted)
-    if (!localFile && !remoteFile) {
-      if (baseline) {
-        await local.deleteBaseline(vPath);
+      // Case 1: Only exists in baseline (both sides deleted)
+      if (!localFile && !remoteFile) {
+        if (baseline) {
+          await local.deleteBaseline(vPath);
+        }
+        skipped++;
+        return;
       }
-      skipped++;
-      continue;
-    }
 
-    // Case 2: Exists locally, absent remotely
-    if (localFile && !remoteFile) {
-      const { content: localContent, mtimeMs: localMtimeMs } =
-        await local.readLocalFile(vPath);
-      const localHash = await computeContentHash(localContent);
+      // Case 2: Exists locally, absent remotely
+      if (localFile && !remoteFile) {
+        const { content: localContent, mtimeMs: localMtimeMs } =
+          await local.readLocalFile(vPath);
+        const localHash = await computeContentHash(localContent);
 
-      if (baseline) {
-        // File was previously synced, now deleted remotely
-        if (localHash === baseline.localContentHash) {
-          // Local unchanged -> propagate remote deletion (unless tab became dirty mid-sync)
-          const deleteRes = await local.deleteLocalFile(vPath);
-          if (deleteRes && deleteRes.skippedDirtyTab) {
-            skipped++;
+        if (baseline) {
+          // File was previously synced, now deleted remotely
+          if (localHash === baseline.localContentHash) {
+            // Local unchanged -> propagate remote deletion (unless tab became dirty mid-sync)
+            const deleteRes = await local.deleteLocalFile(vPath);
+            if (deleteRes && deleteRes.skippedDirtyTab) {
+              skipped++;
+            } else {
+              await local.deleteBaseline(vPath);
+              deletedLocal.push(vPath);
+            }
           } else {
-            await local.deleteBaseline(vPath);
-            deletedLocal.push(vPath);
+            // Local modified while remote deleted -> re-upload local copy so work isn't lost
+            const writeRes = await runRemoteMutation(() =>
+              provider.writeFile(relPath, localContent)
+            );
+            await local.putBaseline({
+              path: vPath,
+              relPath,
+              baseVersion: writeRes.version,
+              localContentHash: localHash,
+              lastSyncedAt: Date.now(),
+              remoteMtimeMs: writeRes.mtimeMs || localMtimeMs,
+              ...extractLocalBaselineMeta(localFile),
+            });
+            uploaded.push(vPath);
           }
         } else {
-          // Local modified while remote deleted -> re-upload local copy so work isn't lost
-          const writeRes = await provider.writeFile(relPath, localContent);
+          // Brand new local file -> upload
+          const writeRes = await runRemoteMutation(() =>
+            provider.writeFile(relPath, localContent)
+          );
           await local.putBaseline({
             path: vPath,
             relPath,
             baseVersion: writeRes.version,
             localContentHash: localHash,
             lastSyncedAt: Date.now(),
-            remoteMtimeMs: writeRes.mtimeMs || localMtimeMs,
+            remoteMtimeMs: writeRes.mtimeMs,
+            ...extractLocalBaselineMeta(localFile),
           });
           uploaded.push(vPath);
         }
-      } else {
-        // Brand new local file -> upload
-        const writeRes = await provider.writeFile(relPath, localContent);
-        await local.putBaseline({
-          path: vPath,
-          relPath,
-          baseVersion: writeRes.version,
-          localContentHash: localHash,
-          lastSyncedAt: Date.now(),
-          remoteMtimeMs: writeRes.mtimeMs,
-        });
-        uploaded.push(vPath);
+        return;
       }
-      continue;
-    }
 
-    // Case 3: Exists remotely, absent locally
-    if (!localFile && remoteFile) {
-      if (baseline) {
-        // Previously synced, now deleted locally
-        if (remoteFile.version === baseline.baseVersion) {
-          // Remote unchanged -> propagate local deletion
-          await provider.deleteFile(relPath, { expectedVersion: remoteFile.version });
-          await local.deleteBaseline(vPath);
-          deletedRemote.push(vPath);
+      // Case 3: Exists remotely, absent locally
+      if (!localFile && remoteFile) {
+        if (baseline) {
+          // Previously synced, now deleted locally
+          if (remoteFile.version === baseline.baseVersion) {
+            // Remote unchanged -> propagate local deletion
+            await runRemoteMutation(() =>
+              provider.deleteFile(relPath, { expectedVersion: remoteFile.version })
+            );
+            await local.deleteBaseline(vPath);
+            deletedRemote.push(vPath);
+          } else {
+            // Remote changed while local deleted -> restore remote version to avoid data loss
+            const remoteData = await provider.readFile(relPath);
+            const writeRes = await local.writeLocalFile(vPath, remoteData.content);
+            if (writeRes.skippedDirtyTab) {
+              conflicts.push({
+                id: `${vPath}:${Date.now()}`,
+                path: vPath,
+                relPath,
+                localContent: writeRes.localContent ?? '',
+                remoteContent: remoteData.content,
+                localUpdatedAt: writeRes.localMtimeMs ?? Date.now(),
+                remoteUpdatedAt: remoteData.mtimeMs || remoteFile.mtimeMs,
+                baseVersion: baseline?.baseVersion,
+                remoteVersion: remoteData.version || remoteFile.version,
+                reason: '同步期间该文档在编辑器中存在未保存修改，已保留本地编辑',
+              });
+            } else {
+              const hash = await computeContentHash(remoteData.content);
+              await local.putBaseline({
+                path: vPath,
+                relPath,
+                baseVersion: remoteData.version || remoteFile.version,
+                localContentHash: hash,
+                lastSyncedAt: Date.now(),
+                remoteMtimeMs: remoteData.mtimeMs || remoteFile.mtimeMs,
+                ...extractWriteBaselineMeta(writeRes, remoteData.content),
+              });
+              downloaded.push(vPath);
+            }
+          }
         } else {
-          // Remote changed while local deleted -> restore remote version to avoid data loss
+          // Brand new remote file -> download
           const remoteData = await provider.readFile(relPath);
           const writeRes = await local.writeLocalFile(vPath, remoteData.content);
           if (writeRes.skippedDirtyTab) {
@@ -318,7 +513,7 @@ export async function runIncrementalSync({
               remoteContent: remoteData.content,
               localUpdatedAt: writeRes.localMtimeMs ?? Date.now(),
               remoteUpdatedAt: remoteData.mtimeMs || remoteFile.mtimeMs,
-              baseVersion: baseline?.baseVersion,
+              baseVersion: undefined,
               remoteVersion: remoteData.version || remoteFile.version,
               reason: '同步期间该文档在编辑器中存在未保存修改，已保留本地编辑',
             });
@@ -331,64 +526,194 @@ export async function runIncrementalSync({
               localContentHash: hash,
               lastSyncedAt: Date.now(),
               remoteMtimeMs: remoteData.mtimeMs || remoteFile.mtimeMs,
+              ...extractWriteBaselineMeta(writeRes, remoteData.content),
             });
             downloaded.push(vPath);
           }
         }
-      } else {
-        // Brand new remote file -> download
-        const remoteData = await provider.readFile(relPath);
-        const writeRes = await local.writeLocalFile(vPath, remoteData.content);
-        if (writeRes.skippedDirtyTab) {
-          conflicts.push({
-            id: `${vPath}:${Date.now()}`,
-            path: vPath,
-            relPath,
-            localContent: writeRes.localContent ?? '',
-            remoteContent: remoteData.content,
-            localUpdatedAt: writeRes.localMtimeMs ?? Date.now(),
-            remoteUpdatedAt: remoteData.mtimeMs || remoteFile.mtimeMs,
-            baseVersion: undefined,
-            remoteVersion: remoteData.version || remoteFile.version,
-            reason: '同步期间该文档在编辑器中存在未保存修改，已保留本地编辑',
-          });
-        } else {
-          const hash = await computeContentHash(remoteData.content);
+        return;
+      }
+
+      // Case 4: Exists on BOTH local and remote
+      if (localFile && remoteFile) {
+        const remoteChanged = !baseline || remoteFile.version !== baseline.baseVersion;
+        const hitFastPath = canUseMetadataFastPath(localFile, baseline);
+
+        // 安全元数据快路径：基线元数据完全一致且非脏标签页，跳过本地读取与哈希计算
+        if (hitFastPath && baseline) {
+          if (!remoteChanged) {
+            skipped++;
+            return;
+          }
+
+          // 仅远端发生变更：直接拉取远端并与基线哈希比对
+          const remoteData = await provider.readFile(relPath);
+          const remoteHash = await computeContentHash(remoteData.content);
+          let nextLocalMeta = extractLocalBaselineMeta(localFile);
+          if (remoteHash !== baseline.localContentHash) {
+            const writeRes = await local.writeLocalFile(vPath, remoteData.content);
+            if (writeRes.skippedDirtyTab) {
+              conflicts.push({
+                id: `${vPath}:${Date.now()}`,
+                path: vPath,
+                relPath,
+                localContent: writeRes.localContent ?? '',
+                remoteContent: remoteData.content,
+                localUpdatedAt: writeRes.localMtimeMs ?? localFile.mtimeMs,
+                remoteUpdatedAt: remoteData.mtimeMs || remoteFile.mtimeMs,
+                baseVersion: baseline.baseVersion,
+                remoteVersion: remoteData.version || remoteFile.version,
+                reason: '同步期间该文档在编辑器中存在未保存修改，已保留本地编辑',
+              });
+              return;
+            }
+            nextLocalMeta = extractWriteBaselineMeta(writeRes, remoteData.content);
+            downloaded.push(vPath);
+          } else {
+            skipped++;
+          }
           await local.putBaseline({
             path: vPath,
             relPath,
             baseVersion: remoteData.version || remoteFile.version,
-            localContentHash: hash,
+            localContentHash: remoteHash,
             lastSyncedAt: Date.now(),
             remoteMtimeMs: remoteData.mtimeMs || remoteFile.mtimeMs,
+            ...nextLocalMeta,
           });
-          downloaded.push(vPath);
+          return;
         }
-      }
-      continue;
-    }
 
-    // Case 4: Exists on BOTH local and remote
-    if (localFile && remoteFile) {
-      const { content: localContent, mtimeMs: localMtimeMs } =
-        await local.readLocalFile(vPath);
-      const localHash = await computeContentHash(localContent);
+        const { content: localContent, mtimeMs: localMtimeMs } =
+          await local.readLocalFile(vPath);
+        const localHash = await computeContentHash(localContent);
+        const localChanged = !baseline || localHash !== baseline.localContentHash;
 
-      const localChanged = !baseline || localHash !== baseline.localContentHash;
-      const remoteChanged = !baseline || remoteFile.version !== baseline.baseVersion;
+        // 双端均无内容变更：若旧基线缺少或过期了本地元数据，回填最新元数据以启用后续快路径
+        if (!localChanged && !remoteChanged) {
+          if (
+            baseline &&
+            !localFile.isDirty &&
+            localFile.mtimeMs > 0 &&
+            (baseline.localMtimeMs !== localFile.mtimeMs ||
+              baseline.localSize !== localFile.size)
+          ) {
+            await local.putBaseline({
+              ...baseline,
+              localMtimeMs: localFile.mtimeMs,
+              localSize: localFile.size,
+            });
+          }
+          skipped++;
+          return;
+        }
 
-      // Neither side changed -> zero transfer!
-      if (!localChanged && !remoteChanged) {
-        skipped++;
-        continue;
-      }
+        // Only local changed -> incremental upload
+        if (localChanged && !remoteChanged) {
+          try {
+            const writeRes = await runRemoteMutation(() =>
+              provider.writeFile(relPath, localContent, {
+                expectedVersion: remoteFile.version,
+              })
+            );
+            await local.putBaseline({
+              path: vPath,
+              relPath,
+              baseVersion: writeRes.version,
+              localContentHash: localHash,
+              lastSyncedAt: Date.now(),
+              remoteMtimeMs: writeRes.mtimeMs,
+              ...extractLocalBaselineMeta(localFile),
+            });
+            uploaded.push(vPath);
+          } catch (err) {
+            if (err instanceof RemoteSyncConflictError) {
+              // Remote mutated between listFiles and writeFile -> treat as conflict
+              const latestRemote = await provider.readFile(relPath);
+              conflicts.push({
+                id: `${vPath}:${Date.now()}`,
+                path: vPath,
+                relPath,
+                localContent,
+                remoteContent: latestRemote.content,
+                localUpdatedAt: localMtimeMs,
+                remoteUpdatedAt: latestRemote.mtimeMs,
+                baseVersion: baseline?.baseVersion,
+                remoteVersion: latestRemote.version,
+                reason: '推送期间远端文件已被其他设备更新',
+              });
+            } else {
+              throw err;
+            }
+          }
+          return;
+        }
 
-      // Only local changed -> incremental upload
-      if (localChanged && !remoteChanged) {
-        try {
-          const writeRes = await provider.writeFile(relPath, localContent, {
-            expectedVersion: remoteFile.version,
+        // Only remote changed -> incremental download
+        if (!localChanged && remoteChanged) {
+          const remoteData = await provider.readFile(relPath);
+          const remoteHash = await computeContentHash(remoteData.content);
+          let nextLocalMeta = extractLocalBaselineMeta(localFile);
+          if (remoteHash !== localHash) {
+            const writeRes = await local.writeLocalFile(vPath, remoteData.content);
+            if (writeRes.skippedDirtyTab) {
+              conflicts.push({
+                id: `${vPath}:${Date.now()}`,
+                path: vPath,
+                relPath,
+                localContent: writeRes.localContent ?? localContent,
+                remoteContent: remoteData.content,
+                localUpdatedAt: writeRes.localMtimeMs ?? localMtimeMs,
+                remoteUpdatedAt: remoteData.mtimeMs || remoteFile.mtimeMs,
+                baseVersion: baseline?.baseVersion,
+                remoteVersion: remoteData.version || remoteFile.version,
+                reason: '同步期间该文档在编辑器中存在未保存修改，已保留本地编辑',
+              });
+              return;
+            }
+            nextLocalMeta = extractWriteBaselineMeta(writeRes, remoteData.content);
+            downloaded.push(vPath);
+          } else {
+            skipped++;
+          }
+          await local.putBaseline({
+            path: vPath,
+            relPath,
+            baseVersion: remoteData.version || remoteFile.version,
+            localContentHash: remoteHash,
+            lastSyncedAt: Date.now(),
+            remoteMtimeMs: remoteData.mtimeMs || remoteFile.mtimeMs,
+            ...nextLocalMeta,
           });
+          return;
+        }
+
+        // Both changed (or first-time merge without baseline)
+        const remoteData = await provider.readFile(relPath);
+        const remoteHash = await computeContentHash(remoteData.content);
+
+        if (remoteHash === localHash) {
+          // Content is identical on both ends -> fast-forward baseline without conflict!
+          await local.putBaseline({
+            path: vPath,
+            relPath,
+            baseVersion: remoteData.version || remoteFile.version,
+            localContentHash: localHash,
+            lastSyncedAt: Date.now(),
+            remoteMtimeMs: remoteData.mtimeMs || remoteFile.mtimeMs,
+            ...extractLocalBaselineMeta(localFile),
+          });
+          skipped++;
+          return;
+        }
+
+        // Genuine concurrent divergence!
+        if (config.conflictPolicy === 'local') {
+          const writeRes = await runRemoteMutation(() =>
+            provider.writeFile(relPath, localContent, {
+              expectedVersion: remoteData.version || remoteFile.version,
+            })
+          );
           await local.putBaseline({
             path: vPath,
             relPath,
@@ -396,36 +721,10 @@ export async function runIncrementalSync({
             localContentHash: localHash,
             lastSyncedAt: Date.now(),
             remoteMtimeMs: writeRes.mtimeMs,
+            ...extractLocalBaselineMeta(localFile),
           });
           uploaded.push(vPath);
-        } catch (err) {
-          if (err instanceof RemoteSyncConflictError) {
-            // Remote mutated between listFiles and writeFile -> treat as conflict
-            const latestRemote = await provider.readFile(relPath);
-            conflicts.push({
-              id: `${vPath}:${Date.now()}`,
-              path: vPath,
-              relPath,
-              localContent,
-              remoteContent: latestRemote.content,
-              localUpdatedAt: localMtimeMs,
-              remoteUpdatedAt: latestRemote.mtimeMs,
-              baseVersion: baseline?.baseVersion,
-              remoteVersion: latestRemote.version,
-              reason: '推送期间远端文件已被其他设备更新',
-            });
-          } else {
-            throw err;
-          }
-        }
-        continue;
-      }
-
-      // Only remote changed -> incremental download
-      if (!localChanged && remoteChanged) {
-        const remoteData = await provider.readFile(relPath);
-        const remoteHash = await computeContentHash(remoteData.content);
-        if (remoteHash !== localHash) {
+        } else if (config.conflictPolicy === 'remote') {
           const writeRes = await local.writeLocalFile(vPath, remoteData.content);
           if (writeRes.skippedDirtyTab) {
             conflicts.push({
@@ -440,126 +739,71 @@ export async function runIncrementalSync({
               remoteVersion: remoteData.version || remoteFile.version,
               reason: '同步期间该文档在编辑器中存在未保存修改，已保留本地编辑',
             });
-            continue;
+            return;
           }
+          await local.putBaseline({
+            path: vPath,
+            relPath,
+            baseVersion: remoteData.version || remoteFile.version,
+            localContentHash: remoteHash,
+            lastSyncedAt: Date.now(),
+            remoteMtimeMs: remoteData.mtimeMs || remoteFile.mtimeMs,
+            ...extractWriteBaselineMeta(writeRes, remoteData.content),
+          });
           downloaded.push(vPath);
+        } else if (config.conflictPolicy === 'copy') {
+          const copyRelPath = buildConflictCopyRelPath(relPath);
+          const copyVPath = toVirtualPath(copyRelPath, rootPath);
+          const copyLocalWrite = await local.writeLocalFile(copyVPath, remoteData.content);
+          const copyWrite = await runRemoteMutation(() =>
+            provider.writeFile(copyRelPath, remoteData.content)
+          );
+          await local.putBaseline({
+            path: copyVPath,
+            relPath: copyRelPath,
+            baseVersion: copyWrite.version,
+            localContentHash: remoteHash,
+            lastSyncedAt: Date.now(),
+            remoteMtimeMs: copyWrite.mtimeMs,
+            ...extractWriteBaselineMeta(copyLocalWrite, remoteData.content),
+          });
+          const localWrite = await runRemoteMutation(() =>
+            provider.writeFile(relPath, localContent, {
+              expectedVersion: remoteData.version || remoteFile.version,
+            })
+          );
+          await local.putBaseline({
+            path: vPath,
+            relPath,
+            baseVersion: localWrite.version,
+            localContentHash: localHash,
+            lastSyncedAt: Date.now(),
+            remoteMtimeMs: localWrite.mtimeMs,
+            ...extractLocalBaselineMeta(localFile),
+          });
+          downloaded.push(copyVPath);
+          uploaded.push(vPath);
         } else {
-          skipped++;
-        }
-        await local.putBaseline({
-          path: vPath,
-          relPath,
-          baseVersion: remoteData.version || remoteFile.version,
-          localContentHash: remoteHash,
-          lastSyncedAt: Date.now(),
-          remoteMtimeMs: remoteData.mtimeMs || remoteFile.mtimeMs,
-        });
-        continue;
-      }
-
-      // Both changed (or first-time merge without baseline)
-      const remoteData = await provider.readFile(relPath);
-      const remoteHash = await computeContentHash(remoteData.content);
-
-      if (remoteHash === localHash) {
-        // Content is identical on both ends -> fast-forward baseline without conflict!
-        await local.putBaseline({
-          path: vPath,
-          relPath,
-          baseVersion: remoteData.version || remoteFile.version,
-          localContentHash: localHash,
-          lastSyncedAt: Date.now(),
-          remoteMtimeMs: remoteData.mtimeMs || remoteFile.mtimeMs,
-        });
-        skipped++;
-        continue;
-      }
-
-      // Genuine concurrent divergence!
-      if (config.conflictPolicy === 'local') {
-        const writeRes = await provider.writeFile(relPath, localContent, {
-          expectedVersion: remoteData.version || remoteFile.version,
-        });
-        await local.putBaseline({
-          path: vPath,
-          relPath,
-          baseVersion: writeRes.version,
-          localContentHash: localHash,
-          lastSyncedAt: Date.now(),
-          remoteMtimeMs: writeRes.mtimeMs,
-        });
-        uploaded.push(vPath);
-      } else if (config.conflictPolicy === 'remote') {
-        const writeRes = await local.writeLocalFile(vPath, remoteData.content);
-        if (writeRes.skippedDirtyTab) {
+          // Policy 'ask' (default): pause overwrite and surface conflict modal
           conflicts.push({
             id: `${vPath}:${Date.now()}`,
             path: vPath,
             relPath,
-            localContent: writeRes.localContent ?? localContent,
+            localContent,
             remoteContent: remoteData.content,
-            localUpdatedAt: writeRes.localMtimeMs ?? localMtimeMs,
+            localUpdatedAt: localMtimeMs,
             remoteUpdatedAt: remoteData.mtimeMs || remoteFile.mtimeMs,
             baseVersion: baseline?.baseVersion,
             remoteVersion: remoteData.version || remoteFile.version,
-            reason: '同步期间该文档在编辑器中存在未保存修改，已保留本地编辑',
+            reason: baseline
+              ? '本地与远端均自上次同步后发生修改'
+              : '首次双向合并时本地与远端内容不一致',
           });
-          continue;
         }
-        await local.putBaseline({
-          path: vPath,
-          relPath,
-          baseVersion: remoteData.version || remoteFile.version,
-          localContentHash: remoteHash,
-          lastSyncedAt: Date.now(),
-          remoteMtimeMs: remoteData.mtimeMs || remoteFile.mtimeMs,
-        });
-        downloaded.push(vPath);
-      } else if (config.conflictPolicy === 'copy') {
-        const copyRelPath = buildConflictCopyRelPath(relPath);
-        const copyVPath = toVirtualPath(copyRelPath, rootPath);
-        await local.writeLocalFile(copyVPath, remoteData.content);
-        const copyWrite = await provider.writeFile(copyRelPath, remoteData.content);
-        await local.putBaseline({
-          path: copyVPath,
-          relPath: copyRelPath,
-          baseVersion: copyWrite.version,
-          localContentHash: remoteHash,
-          lastSyncedAt: Date.now(),
-          remoteMtimeMs: copyWrite.mtimeMs,
-        });
-        const localWrite = await provider.writeFile(relPath, localContent, {
-          expectedVersion: remoteData.version || remoteFile.version,
-        });
-        await local.putBaseline({
-          path: vPath,
-          relPath,
-          baseVersion: localWrite.version,
-          localContentHash: localHash,
-          lastSyncedAt: Date.now(),
-          remoteMtimeMs: localWrite.mtimeMs,
-        });
-        downloaded.push(copyVPath);
-        uploaded.push(vPath);
-      } else {
-        // Policy 'ask' (default): pause overwrite and surface conflict modal
-        conflicts.push({
-          id: `${vPath}:${Date.now()}`,
-          path: vPath,
-          relPath,
-          localContent,
-          remoteContent: remoteData.content,
-          localUpdatedAt: localMtimeMs,
-          remoteUpdatedAt: remoteData.mtimeMs || remoteFile.mtimeMs,
-          baseVersion: baseline?.baseVersion,
-          remoteVersion: remoteData.version || remoteFile.version,
-          reason: baseline
-            ? '本地与远端均自上次同步后发生修改'
-            : '首次双向合并时本地与远端内容不一致',
-        });
       }
-    }
-  }
+    },
+    abortState
+  );
 
   return {
     uploaded,
@@ -602,7 +846,7 @@ export async function resolveSyncConflictItem({
   }
 
   if (resolution === 'use-remote') {
-    await local.writeLocalFile(conflict.path, conflict.remoteContent);
+    const writeRes = await local.writeLocalFile(conflict.path, conflict.remoteContent);
     const remoteHash = await computeContentHash(conflict.remoteContent);
     await local.putBaseline({
       path: conflict.path,
@@ -611,6 +855,7 @@ export async function resolveSyncConflictItem({
       localContentHash: remoteHash,
       lastSyncedAt: Date.now(),
       remoteMtimeMs: conflict.remoteUpdatedAt,
+      ...extractWriteBaselineMeta(writeRes, conflict.remoteContent),
     });
     return { affectedPaths: [conflict.path] };
   }
@@ -618,7 +863,7 @@ export async function resolveSyncConflictItem({
   // 'save-copy': save remote version as conflict copy, push local version as primary
   const copyRelPath = buildConflictCopyRelPath(conflict.relPath);
   const copyVPath = toVirtualPath(copyRelPath, rootPath);
-  await local.writeLocalFile(copyVPath, conflict.remoteContent);
+  const copyLocalWrite = await local.writeLocalFile(copyVPath, conflict.remoteContent);
   const copyWrite = await provider.writeFile(copyRelPath, conflict.remoteContent);
   const remoteHash = await computeContentHash(conflict.remoteContent);
   await local.putBaseline({
@@ -628,6 +873,7 @@ export async function resolveSyncConflictItem({
     localContentHash: remoteHash,
     lastSyncedAt: Date.now(),
     remoteMtimeMs: copyWrite.mtimeMs,
+    ...extractWriteBaselineMeta(copyLocalWrite, conflict.remoteContent),
   });
 
   const primaryWrite = await provider.writeFile(conflict.relPath, conflict.localContent, {

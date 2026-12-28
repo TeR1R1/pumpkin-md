@@ -30,6 +30,11 @@ const ALLOWED_FORWARD_HEADERS = new Set([
 const MAX_PROXY_REQUEST_BODY_BYTES = 5 * 1024 * 1024; // 5MB
 const MAX_PROXY_RESPONSE_BODY_BYTES = 10 * 1024 * 1024; // 10MB
 const PROXY_TIMEOUT_MS = 20_000;
+const DEFAULT_DNS_CACHE_TTL_MS = 30_000;
+const DEFAULT_DNS_CACHE_MAX_ENTRIES = 128;
+const DEFAULT_PROXY_AGENT_MAX_SOCKETS = 16;
+const DEFAULT_PROXY_AGENT_MAX_FREE_SOCKETS = 8;
+const DEFAULT_PROXY_AGENT_TIMEOUT_MS = 30_000;
 
 export class ProxySecurityError extends Error {
   statusCode: number;
@@ -62,6 +67,8 @@ export interface ProxyValidationOptions {
   allowInsecureDev?: boolean;
   skipDnsLookup?: boolean;
   dnsLookup?: DnsLookupAllFn;
+  /** 可选短 TTL 安全 DNS 缓存实例，仅缓存已通过私网拦截校验的公网地址 */
+  dnsCache?: SafeDnsCache;
 }
 
 export interface ResolvedProxyTarget {
@@ -82,6 +89,125 @@ export interface WebDavProxyHandlerOptions {
   allowInsecureDev?: boolean;
   httpRequest?: ProxyHttpRequestFn;
   httpsRequest?: ProxyHttpRequestFn;
+  /** DNS 缓存存活时间（毫秒），默认 30 秒 */
+  dnsCacheTtlMs?: number;
+  /** DNS 缓存最大条目数，默认 128 条 */
+  dnsCacheMaxEntries?: number;
+  /** 自定义时钟函数，便于单元测试确定性验证 TTL 过期行为 */
+  now?: () => number;
+}
+
+export interface WebDavProxyHandler extends express.RequestHandler {
+  /** 销毁代理实例持有的 Keep-Alive 连接池并清空 DNS 缓存 */
+  close: () => void;
+}
+
+interface DnsCacheEntry {
+  addresses: PinnedAddress[];
+  expiresAt: number;
+}
+
+/**
+ * 短 TTL、有界容量的安全 DNS 缓存：
+ * 仅缓存全部通过 isBlockedIpAddress 校验的公网 PinnedAddress[]，
+ * 绝不缓存私网/回环/元数据地址、拦截结果或解析错误。
+ */
+export class SafeDnsCache {
+  private readonly entries = new Map<string, DnsCacheEntry>();
+  private readonly ttlMs: number;
+  private readonly maxEntries: number;
+  private readonly now: () => number;
+
+  constructor(options?: { ttlMs?: number; maxEntries?: number; now?: () => number }) {
+    this.ttlMs = options?.ttlMs ?? DEFAULT_DNS_CACHE_TTL_MS;
+    this.maxEntries = Math.max(1, Math.floor(options?.maxEntries ?? DEFAULT_DNS_CACHE_MAX_ENTRIES));
+    this.now = options?.now ?? (() => Date.now());
+  }
+
+  private normalizeKey(hostname: string): string {
+    return hostname.trim().toLowerCase().replace(/\.$/, '');
+  }
+
+  get(hostname: string): PinnedAddress[] | null {
+    if (this.ttlMs <= 0) return null;
+    const key = this.normalizeKey(hostname);
+    if (!key) return null;
+    const entry = this.entries.get(key);
+    if (!entry) return null;
+    if (this.now() >= entry.expiresAt) {
+      this.entries.delete(key);
+      return null;
+    }
+    // 命中时刷新 LRU 顺序
+    this.entries.delete(key);
+    this.entries.set(key, entry);
+    return entry.addresses.map((addr) => ({ ...addr }));
+  }
+
+  set(hostname: string, addresses: readonly PinnedAddress[]): void {
+    if (this.ttlMs <= 0 || addresses.length === 0) return;
+    // 二次安全兜底：绝不缓存任何受限地址
+    if (addresses.some((addr) => isBlockedIpAddress(addr.address))) {
+      return;
+    }
+    const key = this.normalizeKey(hostname);
+    if (!key) return;
+    if (this.entries.has(key)) {
+      this.entries.delete(key);
+    } else if (this.entries.size >= this.maxEntries) {
+      const currentTime = this.now();
+      for (const [existingKey, existingEntry] of this.entries) {
+        if (currentTime >= existingEntry.expiresAt) {
+          this.entries.delete(existingKey);
+        }
+      }
+      while (this.entries.size >= this.maxEntries) {
+        const oldestKey = this.entries.keys().next().value;
+        if (oldestKey === undefined) break;
+        this.entries.delete(oldestKey);
+      }
+    }
+    this.entries.set(key, {
+      addresses: addresses.map((addr) => ({ ...addr })),
+      expiresAt: this.now() + this.ttlMs,
+    });
+  }
+
+  clear(): void {
+    this.entries.clear();
+  }
+
+  get size(): number {
+    return this.entries.size;
+  }
+}
+
+/** 将固定目标 IP 列表编码为稳定的连接池区分键 */
+export function buildPinnedAddressKey(pinnedAddresses: readonly PinnedAddress[]): string {
+  if (pinnedAddresses.length === 0) return '';
+  return pinnedAddresses.map((entry) => `${entry.family}:${entry.address}`).join(',');
+}
+
+interface PinnedAgentRequestOptions extends https.RequestOptions {
+  pinnedIpKey?: string;
+}
+
+/** 覆写 getName 将固定目标 IP 列表纳入 HTTP Keep-Alive 连接池键，防止 DNS 变更后复用旧 IP 套接字 */
+export class PinnedHttpAgent extends http.Agent {
+  override getName(options: http.ClientRequestArgs & { pinnedIpKey?: string } = {}): string {
+    const baseName = super.getName(options);
+    const pinnedKey = typeof options.pinnedIpKey === 'string' ? options.pinnedIpKey : '';
+    return `${baseName}:pinned=${pinnedKey}`;
+  }
+}
+
+/** 覆写 getName 将固定目标 IP 列表纳入 HTTPS Keep-Alive 连接池键，与 SNI 双重隔离复用 */
+export class PinnedHttpsAgent extends https.Agent {
+  override getName(options: https.RequestOptions & { pinnedIpKey?: string } = {}): string {
+    const baseName = super.getName(options);
+    const pinnedKey = typeof options.pinnedIpKey === 'string' ? options.pinnedIpKey : '';
+    return `${baseName}:pinned=${pinnedKey}`;
+  }
 }
 
 function parseIpv4ToInt(ip: string): number | null {
@@ -219,28 +345,39 @@ export async function resolveProxyTarget(
 
     const bareHost = parsed.hostname.replace(/^\[|\]$/g, '');
     if (!options.skipDnsLookup && net.isIP(bareHost) === 0) {
-      const lookupFn: DnsLookupAllFn =
-        options.dnsLookup ?? ((host, opts) => dns.lookup(host, opts));
-      let records: Array<{ address: string; family: number }>;
-      try {
-        records = await lookupFn(parsed.hostname, { all: true });
-      } catch {
-        throw new ProxySecurityError('无法解析目标主机域名，请检查服务器地址', 400);
-      }
-      if (!records || records.length === 0) {
-        throw new ProxySecurityError('目标主机 DNS 解析结果为空', 400);
-      }
-      for (const rec of records) {
-        if (isBlockedIpAddress(rec.address)) {
-          throw new ProxySecurityError('目标域名解析至受限内网或回环地址，已拦截', 403);
+      const cachedAddresses = options.dnsCache?.get(parsed.hostname);
+      if (
+        cachedAddresses &&
+        cachedAddresses.length > 0 &&
+        cachedAddresses.every((entry) => !isBlockedIpAddress(entry.address))
+      ) {
+        pinnedAddresses.push(...cachedAddresses);
+      } else {
+        const lookupFn: DnsLookupAllFn =
+          options.dnsLookup ?? ((host, opts) => dns.lookup(host, opts));
+        let records: Array<{ address: string; family: number }>;
+        try {
+          records = await lookupFn(parsed.hostname, { all: true });
+        } catch {
+          throw new ProxySecurityError('无法解析目标主机域名，请检查服务器地址', 400);
         }
-        const detectedFamily = net.isIP(rec.address.trim().replace(/^\[|\]$/g, '').split('%')[0]);
-        const family: 4 | 6 =
-          detectedFamily === 6 || (detectedFamily !== 4 && rec.family === 6) ? 6 : 4;
-        pinnedAddresses.push({
-          address: rec.address,
-          family,
-        });
+        if (!records || records.length === 0) {
+          throw new ProxySecurityError('目标主机 DNS 解析结果为空', 400);
+        }
+        for (const rec of records) {
+          if (isBlockedIpAddress(rec.address)) {
+            throw new ProxySecurityError('目标域名解析至受限内网或回环地址，已拦截', 403);
+          }
+          const detectedFamily = net.isIP(rec.address.trim().replace(/^\[|\]$/g, '').split('%')[0]);
+          const family: 4 | 6 =
+            detectedFamily === 6 || (detectedFamily !== 4 && rec.family === 6) ? 6 : 4;
+          pinnedAddresses.push({
+            address: rec.address,
+            family,
+          });
+        }
+        // 仅当全部解析记录通过公网安全校验后才写入短 TTL 缓存
+        options.dnsCache?.set(parsed.hostname, pinnedAddresses);
       }
     }
   }
@@ -324,6 +461,7 @@ function performUpstreamRequest(params: {
   body?: string;
   maxResponseBytes: number;
   timeoutMs: number;
+  agent: http.Agent | https.Agent;
   httpRequest?: ProxyHttpRequestFn;
   httpsRequest?: ProxyHttpRequestFn;
 }): Promise<UpstreamResponseResult> {
@@ -335,6 +473,7 @@ function performUpstreamRequest(params: {
     body,
     maxResponseBytes,
     timeoutMs,
+    agent,
     httpRequest,
     httpsRequest,
   } = params;
@@ -347,11 +486,12 @@ function performUpstreamRequest(params: {
   const controller = new AbortController();
   let abortReason: 'timeout' | 'size_limit' | null = null;
 
-  const requestOptions: https.RequestOptions = {
+  const requestOptions: PinnedAgentRequestOptions = {
     method,
     headers,
-    agent: false,
+    agent,
     signal: controller.signal,
+    pinnedIpKey: buildPinnedAddressKey(pinnedAddresses),
   };
 
   if (pinnedAddresses.length > 0) {
@@ -367,9 +507,23 @@ function performUpstreamRequest(params: {
 
   return new Promise<UpstreamResponseResult>((resolve, reject) => {
     let settled = false;
+    let activeUpstreamRes: http.IncomingMessage | null = null;
+    let upstreamReqRef: http.ClientRequest | null = null;
 
     const cleanupTimeout = () => {
       clearTimeout(timeout);
+    };
+
+    /** 异常中止时彻底销毁上游响应与请求套接字，防止受污染连接回流 Keep-Alive 空闲池 */
+    const destroyUpstreamConnection = () => {
+      if (activeUpstreamRes) {
+        activeUpstreamRes.destroy();
+        activeUpstreamRes.socket?.destroy();
+      }
+      if (upstreamReqRef) {
+        upstreamReqRef.destroy();
+        upstreamReqRef.socket?.destroy();
+      }
     };
 
     const settleResolve = (result: UpstreamResponseResult) => {
@@ -389,15 +543,16 @@ function performUpstreamRequest(params: {
     const timeout = setTimeout(() => {
       abortReason = 'timeout';
       controller.abort();
+      destroyUpstreamConnection();
     }, timeoutMs);
 
     const upstreamReq = requestFn(targetUrl, requestOptions, (upstreamRes) => {
+      activeUpstreamRes = upstreamRes;
       const contentLength = parseContentLength(upstreamRes.headers['content-length']);
       if (contentLength !== null && contentLength > maxResponseBytes) {
         abortReason = 'size_limit';
         controller.abort();
-        upstreamRes.destroy();
-        upstreamReq.destroy();
+        destroyUpstreamConnection();
         settleReject(new ProxyResponseTooLargeError());
         return;
       }
@@ -413,8 +568,7 @@ function performUpstreamRequest(params: {
           abortReason = 'size_limit';
           chunks.length = 0;
           controller.abort();
-          upstreamRes.destroy();
-          upstreamReq.destroy();
+          destroyUpstreamConnection();
           settleReject(new ProxyResponseTooLargeError());
           return;
         }
@@ -471,6 +625,8 @@ function performUpstreamRequest(params: {
       });
     });
 
+    upstreamReqRef = upstreamReq;
+
     upstreamReq.on('error', (err) => {
       if (abortReason === 'size_limit') {
         settleReject(new ProxyResponseTooLargeError());
@@ -496,8 +652,27 @@ function performUpstreamRequest(params: {
 export function createWebDavProxyHandler(
   isProd: boolean,
   options: WebDavProxyHandlerOptions = {}
-): express.RequestHandler {
-  return async (req, res) => {
+): WebDavProxyHandler {
+  // 在处理器实例作用域内创建受控 Keep-Alive 连接池与短 TTL 安全 DNS 缓存，避免跨实例共享污染
+  const httpAgent = new PinnedHttpAgent({
+    keepAlive: true,
+    maxSockets: DEFAULT_PROXY_AGENT_MAX_SOCKETS,
+    maxFreeSockets: DEFAULT_PROXY_AGENT_MAX_FREE_SOCKETS,
+    timeout: DEFAULT_PROXY_AGENT_TIMEOUT_MS,
+  });
+  const httpsAgent = new PinnedHttpsAgent({
+    keepAlive: true,
+    maxSockets: DEFAULT_PROXY_AGENT_MAX_SOCKETS,
+    maxFreeSockets: DEFAULT_PROXY_AGENT_MAX_FREE_SOCKETS,
+    timeout: DEFAULT_PROXY_AGENT_TIMEOUT_MS,
+  });
+  const dnsCache = new SafeDnsCache({
+    ttlMs: options.dnsCacheTtlMs,
+    maxEntries: options.dnsCacheMaxEntries,
+    now: options.now,
+  });
+
+  const handler: WebDavProxyHandler = async (req, res) => {
     try {
       const { url, method, headers, body } = req.body ?? {};
       const normalizedMethod =
@@ -517,6 +692,7 @@ export function createWebDavProxyHandler(
       const { url: targetUrl, pinnedAddresses } = await resolveProxyTarget(url, {
         allowInsecureDev,
         dnsLookup: options.dnsLookup,
+        dnsCache,
       });
 
       if (body !== undefined && body !== null && typeof body !== 'string') {
@@ -545,6 +721,7 @@ export function createWebDavProxyHandler(
             await validateProxyTargetUrl(rawVal, {
               allowInsecureDev,
               dnsLookup: options.dnsLookup,
+              dnsCache,
             });
           }
           forwardHeaders[rawKey] = rawVal;
@@ -562,6 +739,7 @@ export function createWebDavProxyHandler(
             : bodyString,
         maxResponseBytes,
         timeoutMs,
+        agent: targetUrl.protocol === 'https:' ? httpsAgent : httpAgent,
         httpRequest: options.httpRequest,
         httpsRequest: options.httpsRequest,
       });
@@ -599,4 +777,12 @@ export function createWebDavProxyHandler(
       });
     }
   };
+
+  handler.close = () => {
+    httpAgent.destroy();
+    httpsAgent.destroy();
+    dnsCache.clear();
+  };
+
+  return handler;
 }
