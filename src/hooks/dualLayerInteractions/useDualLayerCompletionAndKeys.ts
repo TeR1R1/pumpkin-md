@@ -1,0 +1,429 @@
+import React, { useEffect, useRef, useCallback, useMemo, useState } from 'react';
+import { caretVisualStore } from '../../stores/caretVisualStore';
+import { evaluateInlineMathExpression } from '../../utils/textHelpers';
+import {
+  WorkspaceProviderError,
+  readWorkspaceJson,
+  writeWorkspaceJson,
+} from '../../workspace';
+import type { SlashCommandItem } from '../../utils/slashCommands';
+import {
+  getCachedSlashCommands,
+  loadSlashCommands,
+} from '../../utils/slashCommandsLoader';
+import {
+  filterWikilinkCandidates,
+  getDocParentDir,
+  resolveWikilinkPath,
+  type WikilinkCandidate,
+} from '../../utils/wikilinkHelpers';
+import type { EditorStateAndPrefs } from '../useEditorStateAndPrefs';
+import type { WorkspaceSyncState } from '../useWorkspaceSync';
+import type { DualLayerMetricsState } from '../useDualLayerMetrics';
+import type { EditorCommandsState } from '../useEditorCommands';
+import { dispatchEditorKeyDown } from '../editorKeyHandlers';
+
+/** 双链跳转、斜杠/双链补全、行内助手与键盘分发子钩子所需的最小依赖切片 */
+export type DualLayerCompletionAndKeysDeps = Pick<
+  EditorStateAndPrefs,
+  | 'currentDoc'
+  | 'regularFilesList'
+  | 'tree'
+  | 'activeWorkspace'
+  | 'docLineIndex'
+  | 'cursorLine'
+  | 'tabSize'
+  | 'autoPair'
+  | 'autoPairRules'
+  | 'expPushAnim'
+  | 'expTableAlign'
+  | 'expInlineMath'
+  | 'expUrlQuickOpen'
+  | 'exactLineHeightPx'
+  | 'slashMenuState'
+  | 'wikilinkMenuState'
+  | 'setMissingWikilinkPrompt'
+  | 'setSlashMenuState'
+  | 'setWikilinkMenuState'
+  | 'setExplorerPopoverOpen'
+  | 'setFindOpen'
+  | 'setReplaceOpen'
+  | 'setFindQuery'
+  | 'setFontSize'
+  | 'workspaceProviderRef'
+  | 'activeWorkspaceIdRef'
+  | 'textareaRef'
+  | 'isComposingRef'
+  | 'desiredCaretXRef'
+  | 'lastPushActionRef'
+  | 'editorScrollRef'
+  | 'highlightPreRef'
+> &
+  Pick<WorkspaceSyncState, 'openFile' | 'fetchTree' | 'showToast' | 'saveFileToDisk'> &
+  Pick<
+    DualLayerMetricsState,
+    | 'updateCursorAndSelectionMetrics'
+    | 'measureSingleLineCaretRect'
+    | 'getRawOffsetFromVisualPoint'
+  > &
+  Pick<
+    EditorCommandsState,
+    'applyEditorEdit' | 'wrapEditorSelection' | 'toggleLineQuote' | 'deleteCurrentLine'
+  > & {
+    handleUndo: () => void;
+    handleRedo: () => void;
+    markPlainTextPasteIntent: () => void;
+  };
+
+/** 管理双链跳转与缺失文档创建、斜杠与双链补全、行内数学/URL 快捷助手及键盘事件分发 */
+export function useDualLayerCompletionAndKeys({
+  currentDoc,
+  regularFilesList,
+  tree,
+  activeWorkspace,
+  docLineIndex,
+  cursorLine,
+  tabSize,
+  autoPair,
+  autoPairRules,
+  expPushAnim,
+  expTableAlign,
+  expInlineMath,
+  expUrlQuickOpen,
+  exactLineHeightPx,
+  slashMenuState,
+  wikilinkMenuState,
+  setMissingWikilinkPrompt,
+  setSlashMenuState,
+  setWikilinkMenuState,
+  setExplorerPopoverOpen,
+  setFindOpen,
+  setReplaceOpen,
+  setFindQuery,
+  setFontSize,
+  workspaceProviderRef,
+  activeWorkspaceIdRef,
+  textareaRef,
+  isComposingRef,
+  desiredCaretXRef,
+  lastPushActionRef,
+  editorScrollRef,
+  highlightPreRef,
+  openFile,
+  fetchTree,
+  showToast,
+  saveFileToDisk,
+  updateCursorAndSelectionMetrics,
+  measureSingleLineCaretRect,
+  getRawOffsetFromVisualPoint,
+  applyEditorEdit,
+  wrapEditorSelection,
+  toggleLineQuote,
+  deleteCurrentLine,
+  handleUndo,
+  handleRedo,
+  markPlainTextPasteIntent,
+}: DualLayerCompletionAndKeysDeps) {
+  const missingWikilinkTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (missingWikilinkTimerRef.current !== null) {
+        window.clearTimeout(missingWikilinkTimerRef.current);
+        missingWikilinkTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const handleOpenWikilink = useCallback(
+    (rawTarget: string) => {
+      const target = rawTarget.trim();
+      if (!target) return;
+      const resolved = resolveWikilinkPath(target, regularFilesList, currentDoc?.path);
+      if (resolved) {
+        if (missingWikilinkTimerRef.current !== null) {
+          window.clearTimeout(missingWikilinkTimerRef.current);
+          missingWikilinkTimerRef.current = null;
+        }
+        setMissingWikilinkPrompt(null);
+        void openFile(resolved, true);
+        return;
+      }
+
+      setMissingWikilinkPrompt({ target });
+      if (missingWikilinkTimerRef.current !== null) {
+        window.clearTimeout(missingWikilinkTimerRef.current);
+      }
+      missingWikilinkTimerRef.current = window.setTimeout(() => {
+        missingWikilinkTimerRef.current = null;
+        setMissingWikilinkPrompt(null);
+      }, 6500);
+    },
+    [regularFilesList, currentDoc?.path, openFile, setMissingWikilinkPrompt]
+  );
+
+  const handleCreateMissingWikilinkDoc = useCallback(
+    async (rawTarget: string) => {
+      const sanitized = rawTarget
+        .trim()
+        .replace(/\\/g, '/')
+        .replace(/^\/+|\/+$/g, '')
+        .replace(/\.\./g, '');
+      if (!sanitized) return;
+
+      const provider = workspaceProviderRef.current;
+      const wsId = activeWorkspaceIdRef.current;
+      const rootPath = tree[0]?.path || activeWorkspace.rootPath;
+      const currentParent = currentDoc?.path
+        ? getDocParentDir(currentDoc.path)
+        : '';
+      const baseDir =
+        sanitized.includes('/') || !currentParent ? rootPath : currentParent;
+      const defaultExt = provider.descriptor.kind === 'server' ? '.txt' : '.md';
+      const hasExt = /\.[a-zA-Z0-9]{1,8}$/.test(sanitized);
+      const finalPath = `${baseDir}/${hasExt ? sanitized : `${sanitized}${defaultExt}`}`;
+      const displayTitle =
+        sanitized.split('/').pop()?.replace(/\.(?:md|markdown|txt)$/i, '') || sanitized;
+
+      try {
+        await provider.writeFile(finalPath, `# ${displayTitle}\n\n`);
+        const deleted = readWorkspaceJson<string[]>(wsId, 'deleted_paths', []);
+        if (deleted.includes(finalPath)) {
+          writeWorkspaceJson(
+            wsId,
+            'deleted_paths',
+            deleted.filter((p) => p !== finalPath)
+          );
+        }
+        if (missingWikilinkTimerRef.current !== null) {
+          window.clearTimeout(missingWikilinkTimerRef.current);
+          missingWikilinkTimerRef.current = null;
+        }
+        setMissingWikilinkPrompt(null);
+        await fetchTree(false);
+        await openFile(finalPath, true);
+        showToast(`已创建并打开 ${displayTitle}`);
+      } catch (err: unknown) {
+        const errMsg = err instanceof WorkspaceProviderError ? err.message : null;
+        showToast(errMsg ? `创建文档失败：${errMsg}` : '创建文档失败');
+      }
+    },
+    [
+      workspaceProviderRef,
+      activeWorkspaceIdRef,
+      tree,
+      activeWorkspace.rootPath,
+      currentDoc?.path,
+      setMissingWikilinkPrompt,
+      fetchTree,
+      openFile,
+      showToast,
+    ]
+  );
+
+  // 斜杠命令快捷菜单（仅在 "/" 菜单打开时按需加载模块）
+  const [slashMod, setSlashMod] = useState<typeof import('../../utils/slashCommands') | null>(() =>
+    getCachedSlashCommands()
+  );
+
+  useEffect(() => {
+    if (!slashMenuState?.open || slashMod) return;
+    let cancelled = false;
+    void loadSlashCommands().then((mod) => {
+      if (!cancelled) {
+        setSlashMod(mod);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [slashMenuState?.open, slashMod]);
+
+  const slashCommandItems = useMemo<SlashCommandItem[]>(
+    () => (slashMod ? slashMod.createSlashCommandItems() : []),
+    [slashMod]
+  );
+
+  const filteredSlashItems = useMemo(() => {
+    if (!slashMenuState?.open || !slashMod) return [];
+    return slashMod.filterSlashCommands(slashCommandItems, slashMenuState.query);
+  }, [slashMenuState, slashCommandItems, slashMod]);
+
+  const executeSlashCommand = useCallback(
+    (item: SlashCommandItem) => {
+      if (!currentDoc || !textareaRef.current || !slashMenuState) return;
+      const ta = textareaRef.current;
+      const val = currentDoc.content;
+      const replaceStart = slashMenuState.triggerIndex;
+      const replaceEnd = ta.selectionStart;
+      const prevMenuPos = { x: slashMenuState.x, y: slashMenuState.y };
+      const applyResolved = (mod: typeof import('../../utils/slashCommands')) => {
+        const { text: insertedText, cursorOffset } = mod.resolveSlashCommandInsert(item);
+        const nextVal = val.slice(0, replaceStart) + insertedText + val.slice(replaceEnd);
+        const nextCursor = replaceStart + cursorOffset;
+        setSlashMenuState(null);
+        applyEditorEdit(nextVal, nextCursor, nextCursor, true);
+        if (item.id === 'wikilink') {
+          setWikilinkMenuState({
+            open: true,
+            x: prevMenuPos.x,
+            y: prevMenuPos.y,
+            triggerIndex: replaceStart,
+            query: '',
+            selectedIndex: 0,
+          });
+        }
+      };
+      const cached = slashMod ?? getCachedSlashCommands();
+      if (cached) {
+        applyResolved(cached);
+        return;
+      }
+      void loadSlashCommands().then((mod) => {
+        if (textareaRef.current?.value !== val) return;
+        applyResolved(mod);
+      });
+    },
+    [currentDoc, slashMenuState, slashMod, applyEditorEdit, setSlashMenuState, setWikilinkMenuState]
+  );
+
+  const filteredWikilinkItems = useMemo<WikilinkCandidate[]>(() => {
+    if (!wikilinkMenuState?.open) return [];
+    return filterWikilinkCandidates(
+      wikilinkMenuState.query,
+      regularFilesList,
+      currentDoc?.path
+    );
+  }, [wikilinkMenuState, regularFilesList, currentDoc?.path]);
+
+  const executeWikilinkCandidate = useCallback(
+    (candidate: WikilinkCandidate) => {
+      if (!currentDoc || !textareaRef.current || !wikilinkMenuState) return;
+      const ta = textareaRef.current;
+      const val = currentDoc.content;
+      const replaceStart = wikilinkMenuState.triggerIndex;
+      let replaceEnd = ta.selectionStart;
+      // 吞并光标后自动配对的闭合中括号，防止生成 [[doc]]]]
+      if (val.slice(replaceEnd, replaceEnd + 2) === ']]') {
+        replaceEnd += 2;
+      } else if (val[replaceEnd] === ']') {
+        replaceEnd += 1;
+      }
+      const inserted = `[[${candidate.title}]]`;
+      const nextVal = val.slice(0, replaceStart) + inserted + val.slice(replaceEnd);
+      const nextCursor = replaceStart + inserted.length;
+      setWikilinkMenuState(null);
+      applyEditorEdit(nextVal, nextCursor, nextCursor, true);
+    },
+    [currentDoc, wikilinkMenuState, applyEditorEdit, setWikilinkMenuState]
+  );
+
+  // 检测当前行是否包含可求值的行内数学表达式或可快速打开的 URL
+  const currentLineHelperAction = useMemo(() => {
+    if (!currentDoc) return null;
+    const lineText = docLineIndex.lines[cursorLine - 1] || '';
+
+    if (expInlineMath) {
+      const mathRes = evaluateInlineMathExpression(lineText);
+      if (mathRes) {
+        return {
+          type: 'math' as const,
+          expression: mathRes.expression,
+          result: mathRes.result,
+        };
+      }
+    }
+
+    if (expUrlQuickOpen) {
+      const urlMatch = lineText.match(/https?:\/\/[^\s)\]]+/i);
+      if (urlMatch) {
+        return {
+          type: 'url' as const,
+          url: urlMatch[0],
+        };
+      }
+    }
+    return null;
+  }, [currentDoc, docLineIndex.lines, cursorLine, expInlineMath, expUrlQuickOpen]);
+
+  // 键盘事件分发入口（桥接 ../editorKeyHandlers）
+  const handleEditorKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (
+      !currentDoc ||
+      isComposingRef.current ||
+      e.nativeEvent.isComposing ||
+      e.key === 'Process' ||
+      e.keyCode === 229
+    ) {
+      return;
+    }
+    if (
+      (e.ctrlKey || e.metaKey) &&
+      e.shiftKey &&
+      !e.altKey &&
+      e.key.toLowerCase() === 'v'
+    ) {
+      markPlainTextPasteIntent();
+    }
+    const ta = e.currentTarget;
+    dispatchEditorKeyDown({
+      e,
+      ta,
+      docPath: currentDoc.path,
+      val: currentDoc.content,
+      start: ta.selectionStart,
+      end: ta.selectionEnd,
+      tabSize,
+      indentStr: ' '.repeat(tabSize),
+      isMod: e.ctrlKey || e.metaKey,
+      autoPair,
+      autoPairRules,
+      expPushAnim,
+      expTableAlign,
+      expInlineMath,
+      exactLineHeightPx,
+      slashMenuState,
+      filteredSlashItems,
+      wikilinkMenuState,
+      filteredWikilinkItems,
+      docLineIndex,
+      visualCaretRect: caretVisualStore.getSnapshot().visualCaretRect,
+      desiredCaretXRef,
+      lastPushActionRef,
+      editorScrollRef,
+      highlightPreRef,
+      applyEditorEdit,
+      updateCursorAndSelectionMetrics,
+      saveFileToDisk,
+      wrapEditorSelection,
+      toggleLineQuote,
+      deleteCurrentLine,
+      handleUndo,
+      handleRedo,
+      executeSlashCommand,
+      executeWikilinkCandidate,
+      showToast,
+      setSlashMenuState,
+      setWikilinkMenuState,
+      setExplorerPopoverOpen,
+      setFindOpen,
+      setReplaceOpen,
+      setFindQuery,
+      setFontSize,
+      measureSingleLineCaretRect,
+      getRawOffsetFromVisualPoint,
+    });
+  };
+
+  return {
+    slashCommandItems,
+    filteredSlashItems,
+    executeSlashCommand,
+    filteredWikilinkItems,
+    executeWikilinkCandidate,
+    handleOpenWikilink,
+    handleCreateMissingWikilinkDoc,
+    currentLineHelperAction,
+    handleEditorKeyDown,
+  };
+}
