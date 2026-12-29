@@ -130,9 +130,129 @@ export interface VersionHistoryDeps {
   workspaceSync: WorkspaceSyncState;
 }
 
-interface SnapshotTrackEntry {
+export interface SnapshotTrackEntry {
   contentHash: string;
   lastSnapshotAt: number;
+  lastContent?: string;
+}
+
+export interface EvaluateAutoSnapshotPollParams {
+  isDocumentHidden: boolean;
+  content: string;
+  prev?: SnapshotTrackEntry;
+  now: number;
+  intervalMs: number;
+  computeHashFn?: (content: string) => string;
+}
+
+export interface EvaluateAutoSnapshotPollResult {
+  shouldSchedule: boolean;
+  contentHash?: string;
+  reason:
+    | 'hidden'
+    | 'interval-not-elapsed'
+    | 'same-content-ref'
+    | 'empty-content'
+    | 'same-content-hash'
+    | 'changed';
+}
+
+/**
+ * 60 秒自动快照后台巡检的纯判定逻辑：
+ * 依次执行页面可见性守卫、时间间隔检查、O(1) 正文引用相等短路与非空检查，
+ * 仅在确实需要时才执行同步内容哈希计算。
+ */
+export function evaluateAutoSnapshotPoll({
+  isDocumentHidden,
+  content,
+  prev,
+  now,
+  intervalMs,
+  computeHashFn = computeQuickContentHash,
+}: EvaluateAutoSnapshotPollParams): EvaluateAutoSnapshotPollResult {
+  if (isDocumentHidden) {
+    return { shouldSchedule: false, reason: 'hidden' };
+  }
+
+  const elapsedEnough = !prev || now - prev.lastSnapshotAt >= intervalMs;
+  if (!elapsedEnough) {
+    return { shouldSchedule: false, reason: 'interval-not-elapsed' };
+  }
+
+  if (prev && prev.lastContent === content) {
+    return { shouldSchedule: false, reason: 'same-content-ref' };
+  }
+
+  if (content.trim().length === 0) {
+    return { shouldSchedule: false, reason: 'empty-content' };
+  }
+
+  const contentHash = computeHashFn(content);
+  if (prev && prev.contentHash === contentHash) {
+    return { shouldSchedule: false, contentHash, reason: 'same-content-hash' };
+  }
+
+  return { shouldSchedule: true, contentHash, reason: 'changed' };
+}
+
+export interface VisibilityAwareIntervalOptions {
+  intervalMs: number;
+  onTick: () => void;
+  setIntervalFn?: (fn: () => void, ms: number) => ReturnType<typeof setInterval>;
+  clearIntervalFn?: (id: ReturnType<typeof setInterval>) => void;
+  doc?: Pick<Document, 'hidden' | 'addEventListener' | 'removeEventListener'> | null;
+}
+
+/**
+ * 绑定感知页面可见性（document.hidden / visibilitychange）的轮询定时器：
+ * 页面隐藏时清除定时器避免无效唤醒，切回前台时重启定时器。
+ */
+export function bindVisibilityAwareInterval({
+  intervalMs,
+  onTick,
+  setIntervalFn = (fn, ms) => window.setInterval(fn, ms) as unknown as ReturnType<typeof setInterval>,
+  clearIntervalFn = (id) => window.clearInterval(id as unknown as number),
+  doc = typeof document !== 'undefined' ? document : null,
+}: VisibilityAwareIntervalOptions): () => void {
+  let timer: ReturnType<typeof setInterval> | null = null;
+
+  const stopTimer = () => {
+    if (timer !== null) {
+      clearIntervalFn(timer);
+      timer = null;
+    }
+  };
+
+  const startTimer = () => {
+    if (timer !== null) return;
+    timer = setIntervalFn(() => {
+      if (doc && doc.hidden) return;
+      onTick();
+    }, intervalMs);
+  };
+
+  const handleVisibilityChange = () => {
+    if (doc && doc.hidden) {
+      stopTimer();
+    } else {
+      startTimer();
+    }
+  };
+
+  if (!doc || !doc.hidden) {
+    startTimer();
+  }
+
+  if (doc) {
+    doc.addEventListener('visibilitychange', handleVisibilityChange);
+  }
+
+  return () => {
+    stopTimer();
+    if (doc) {
+      doc.removeEventListener('visibilitychange', handleVisibilityChange);
+    }
+  };
 }
 
 export interface ReadDocumentContentForRestoreParams {
@@ -342,6 +462,7 @@ export async function executeRestoreSnapshot({
       trackByDocKeyRef.current.set(`${originWorkspaceId}::${docPath}`, {
         contentHash: computeQuickContentHash(nextContent),
         lastSnapshotAt: Date.now(),
+        lastContent: nextContent,
       });
       emitDocCorpusUpdate({
         workspaceId: originWorkspaceId,
@@ -374,6 +495,7 @@ export async function executeRestoreSnapshot({
     trackByDocKeyRef.current.set(`${originWorkspaceId}::${docPath}`, {
       contentHash: computeQuickContentHash(snapshot.content),
       lastSnapshotAt: Date.now(),
+      lastContent: snapshot.content,
     });
     bumpRevision();
     showToast(
@@ -431,12 +553,19 @@ export function useVersionHistory({ editorState, workspaceSync }: VersionHistory
   }, []);
 
   const scheduleAutoSnapshot = useCallback(
-    (docPath: string, content: string, workspaceId: string) => {
+    (docPath: string, content: string, workspaceId: string, precomputedHash?: string) => {
       if (!autoSnapshotEnabled || !docPath) return;
       const trackKey = `${workspaceId}::${docPath}`;
-      const contentHash = computeQuickContentHash(content);
       const prev = trackByDocKeyRef.current.get(trackKey);
+      if (prev && prev.lastContent === content) {
+        return;
+      }
+      const contentHash = precomputedHash ?? computeQuickContentHash(content);
       if (prev && prev.contentHash === contentHash) {
+        trackByDocKeyRef.current.set(trackKey, {
+          ...prev,
+          lastContent: content,
+        });
         return;
       }
 
@@ -457,6 +586,7 @@ export function useVersionHistory({ editorState, workspaceSync }: VersionHistory
               trackByDocKeyRef.current.set(trackKey, {
                 contentHash,
                 lastSnapshotAt: res.record?.createdAt ?? Date.now(),
+                lastContent: content,
               });
             }
             if (res.saved) {
@@ -497,31 +627,42 @@ export function useVersionHistory({ editorState, workspaceSync }: VersionHistory
   }, [autoSnapshotEnabled, subscribeDocCorpusUpdates, scheduleAutoSnapshot]);
 
   // 2. 开启自动快照时，超过配置间隔且活动文档正文存在实质变化时，在空闲回调中静默写入自动快照
+  // 页面隐藏（document.hidden）时暂停定时器、切回前台时重启，避免后台标签页空转。
   useEffect(() => {
     if (!autoSnapshotEnabled || !activeTabPath || typeof window === 'undefined') return;
-    const timer = window.setInterval(() => {
-      const wsId = activeWorkspaceIdRef.current;
-      const activeTab = tabsRef.current.find((t) => t.path === activeTabPath);
-      if (!activeTab) return;
-      const content = activeTab.content;
-      if (content.trim().length === 0) return;
+    return bindVisibilityAwareInterval({
+      intervalMs: AUTO_SNAPSHOT_POLL_MS,
+      onTick: () => {
+        const isHidden = typeof document !== 'undefined' && document.hidden;
+        if (isHidden) return;
+        const wsId = activeWorkspaceIdRef.current;
+        const activeTab = tabsRef.current.find((t) => t.path === activeTabPath);
+        if (!activeTab) return;
 
-      const trackKey = `${wsId}::${activeTab.path}`;
-      const prev = trackByDocKeyRef.current.get(trackKey);
-      const now = Date.now();
-      const contentHash = computeQuickContentHash(content);
+        const content = activeTab.content;
+        const trackKey = `${wsId}::${activeTab.path}`;
+        const prev = trackByDocKeyRef.current.get(trackKey);
+        const pollRes = evaluateAutoSnapshotPoll({
+          isDocumentHidden: false,
+          content,
+          prev,
+          now: Date.now(),
+          intervalMs: autoSnapshotIntervalMs,
+        });
 
-      const elapsedEnough = !prev || now - prev.lastSnapshotAt >= autoSnapshotIntervalMs;
-      const contentChanged = !prev || prev.contentHash !== contentHash;
+        if (pollRes.reason === 'same-content-hash' && prev) {
+          trackByDocKeyRef.current.set(trackKey, {
+            ...prev,
+            lastContent: content,
+          });
+          return;
+        }
 
-      if (elapsedEnough && contentChanged) {
-        scheduleAutoSnapshot(activeTab.path, content, wsId);
-      }
-    }, AUTO_SNAPSHOT_POLL_MS);
-
-    return () => {
-      window.clearInterval(timer);
-    };
+        if (pollRes.shouldSchedule) {
+          scheduleAutoSnapshot(activeTab.path, content, wsId, pollRes.contentHash);
+        }
+      },
+    });
   }, [autoSnapshotEnabled, autoSnapshotIntervalMs, activeTabPath, activeWorkspaceIdRef, tabsRef, scheduleAutoSnapshot]);
 
   const openVersionHistory = useCallback(
@@ -580,6 +721,7 @@ export function useVersionHistory({ editorState, workspaceSync }: VersionHistory
         trackByDocKeyRef.current.set(`${wsId}::${targetPath}`, {
           contentHash: computeQuickContentHash(content),
           lastSnapshotAt: res.record.createdAt,
+          lastContent: content,
         });
         bumpRevision();
         const fileName = targetPath.split('/').pop() || targetPath;

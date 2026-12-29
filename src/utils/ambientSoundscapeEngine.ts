@@ -35,6 +35,12 @@ const FADE_OUT_SEC = 0.38;
 const PARAM_TIME_CONSTANT_SEC = 0.045;
 const NOISE_LOOP_SECONDS = 3.2;
 const CROSSFADE_SAMPLES = 2048;
+const CHANNEL_ACTIVE_EPSILON = 0.001;
+const TRANSIENT_MIN_LEVEL = 0.08;
+const CHANNEL_TEARDOWN_DELAY_MS = 260;
+const SILENT_SUSPEND_DELAY_MS = Math.round((FADE_OUT_SEC + 0.04) * 1000);
+
+const CHANNEL_IDS: readonly SoundscapeChannelId[] = ['rain', 'brown', 'wind', 'fire'];
 
 // 各通道基础响度标定，使四路推子满载叠加时仍保持舒适动态余量且不削波
 const CHANNEL_BASE_GAIN: Readonly<Record<SoundscapeChannelId, number>> = {
@@ -51,12 +57,18 @@ const ZERO_SPECTRUM: SoundscapeSpectrumEnvelope = Object.freeze({
   overall: 0,
 });
 
+interface ChannelSubgraph {
+  gainNode: GainNode;
+  sources: AudioScheduledSourceNode[];
+  nodes: AudioNode[];
+  teardownTimer: ReturnType<typeof setTimeout> | null;
+}
+
 interface ActiveSoundscapeGraph {
   ctx: AudioContext;
   masterGain: GainNode;
   analyser: AnalyserNode;
-  channelGains: Record<SoundscapeChannelId, GainNode>;
-  sources: AudioScheduledSourceNode[];
+  channels: Partial<Record<SoundscapeChannelId, ChannelSubgraph>>;
   nodes: AudioNode[];
   rainDropTimer: ReturnType<typeof setTimeout> | null;
   fireCrackleTimer: ReturnType<typeof setTimeout> | null;
@@ -68,6 +80,7 @@ let cachedBufferSampleRate = 0;
 
 let activeGraph: ActiveSoundscapeGraph | null = null;
 let pendingTeardownTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingSilentSuspendTimer: ReturnType<typeof setTimeout> | null = null;
 let hasAcquiredHold = false;
 let freqDataScratch: Uint8Array<ArrayBuffer> | null = null;
 
@@ -93,6 +106,27 @@ function clearPendingTeardown(): void {
     clearTimeout(pendingTeardownTimer);
     pendingTeardownTimer = null;
   }
+}
+
+function clearPendingSilentSuspend(): void {
+  if (pendingSilentSuspendTimer !== null) {
+    clearTimeout(pendingSilentSuspendTimer);
+    pendingSilentSuspendTimer = null;
+  }
+}
+
+function isChannelActive(level: number): boolean {
+  return level > CHANNEL_ACTIVE_EPSILON;
+}
+
+/**
+ * 判定当前声景是否处于有效静音状态（静音、总音量不大于阈值或四路推子均不大于阈值）。
+ */
+function isEffectivelySilent(): boolean {
+  if (currentMuted || currentMasterVolume <= CHANNEL_ACTIVE_EPSILON) {
+    return true;
+  }
+  return !CHANNEL_IDS.some((ch) => isChannelActive(currentMix[ch]));
 }
 
 function ensureHoldAcquired(): void {
@@ -192,12 +226,13 @@ function computeChannelGain(channel: SoundscapeChannelId, level: number): number
 }
 
 /**
- * 触发一滴轻柔的檐滴水珠共振脉冲（仅当 rain 通道开启且处于播放态时调度）。
+ * 触发一滴轻柔的檐滴水珠共振脉冲（仅当 rain 通道开启且处于有效发声态时调度）。
  */
 function triggerRainDropPulse(graph: ActiveSoundscapeGraph): void {
-  if (activeGraph !== graph || currentStatus !== 'playing') return;
+  if (activeGraph !== graph || currentStatus !== 'playing' || isEffectivelySilent()) return;
   const rainLevel = currentMix.rain;
-  if (rainLevel < 0.08 || currentMuted) return;
+  const rainChannel = graph.channels.rain;
+  if (!rainChannel || rainLevel < TRANSIENT_MIN_LEVEL) return;
 
   try {
     const { ctx } = graph;
@@ -216,7 +251,7 @@ function triggerRainDropPulse(graph: ActiveSoundscapeGraph): void {
     gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.068);
 
     osc.connect(gain);
-    gain.connect(graph.channelGains.rain);
+    gain.connect(rainChannel.gainNode);
     osc.start(now);
     osc.stop(now + 0.075);
   } catch {
@@ -228,9 +263,10 @@ function triggerRainDropPulse(graph: ActiveSoundscapeGraph): void {
  * 触发一次低密度壁炉木柴高通噼啪瞬态脉冲（泊松间隔调度）。
  */
 function triggerFireCracklePulse(graph: ActiveSoundscapeGraph): void {
-  if (activeGraph !== graph || currentStatus !== 'playing') return;
+  if (activeGraph !== graph || currentStatus !== 'playing' || isEffectivelySilent()) return;
   const fireLevel = currentMix.fire;
-  if (fireLevel < 0.08 || currentMuted) return;
+  const fireChannel = graph.channels.fire;
+  if (!fireChannel || fireLevel < TRANSIENT_MIN_LEVEL) return;
 
   try {
     const { ctx } = graph;
@@ -254,7 +290,7 @@ function triggerFireCracklePulse(graph: ActiveSoundscapeGraph): void {
     const offset = Math.random() * Math.max(0.1, pink.duration - 0.1);
     src.connect(filter);
     filter.connect(gain);
-    gain.connect(graph.channelGains.fire);
+    gain.connect(fireChannel.gainNode);
     src.start(now, offset, duration + 0.01);
     src.stop(now + duration + 0.012);
   } catch {
@@ -262,28 +298,103 @@ function triggerFireCracklePulse(graph: ActiveSoundscapeGraph): void {
   }
 }
 
+function shouldScheduleRainDrop(graph: ActiveSoundscapeGraph): boolean {
+  return (
+    activeGraph === graph &&
+    currentStatus === 'playing' &&
+    !isEffectivelySilent() &&
+    currentMix.rain >= TRANSIENT_MIN_LEVEL &&
+    Boolean(graph.channels.rain)
+  );
+}
+
+function shouldScheduleFireCrackle(graph: ActiveSoundscapeGraph): boolean {
+  return (
+    activeGraph === graph &&
+    currentStatus === 'playing' &&
+    !isEffectivelySilent() &&
+    currentMix.fire >= TRANSIENT_MIN_LEVEL &&
+    Boolean(graph.channels.fire)
+  );
+}
+
 function scheduleRainDropLoop(graph: ActiveSoundscapeGraph): void {
-  if (activeGraph !== graph || currentStatus !== 'playing') return;
+  if (!shouldScheduleRainDrop(graph)) return;
   const delayMs = Math.round(650 + Math.random() * 1850);
   graph.rainDropTimer = setTimeout(() => {
     graph.rainDropTimer = null;
-    if (activeGraph !== graph || currentStatus !== 'playing') return;
+    if (!shouldScheduleRainDrop(graph)) return;
     triggerRainDropPulse(graph);
     scheduleRainDropLoop(graph);
   }, delayMs);
 }
 
 function scheduleFireCrackleLoop(graph: ActiveSoundscapeGraph): void {
-  if (activeGraph !== graph || currentStatus !== 'playing') return;
+  if (!shouldScheduleFireCrackle(graph)) return;
   // 泊松分布间隔模拟木柴自然偶发轻爆
   const meanMs = 420;
   const delayMs = Math.max(95, Math.min(1800, Math.round(-Math.log(1 - Math.random() * 0.96) * meanMs)));
   graph.fireCrackleTimer = setTimeout(() => {
     graph.fireCrackleTimer = null;
-    if (activeGraph !== graph || currentStatus !== 'playing') return;
+    if (!shouldScheduleFireCrackle(graph)) return;
     triggerFireCracklePulse(graph);
     scheduleFireCrackleLoop(graph);
   }, delayMs);
+}
+
+/**
+ * 按当前播放态、有效静音态与雨声/壁炉通道推子阈值精确启停瞬态脉冲定时器。
+ */
+function syncTransientTimers(graph: ActiveSoundscapeGraph | null): void {
+  if (!graph) return;
+  if (shouldScheduleRainDrop(graph)) {
+    if (graph.rainDropTimer === null) {
+      scheduleRainDropLoop(graph);
+    }
+  } else if (graph.rainDropTimer !== null) {
+    clearTimeout(graph.rainDropTimer);
+    graph.rainDropTimer = null;
+  }
+
+  if (shouldScheduleFireCrackle(graph)) {
+    if (graph.fireCrackleTimer === null) {
+      scheduleFireCrackleLoop(graph);
+    }
+  } else if (graph.fireCrackleTimer !== null) {
+    clearTimeout(graph.fireCrackleTimer);
+    graph.fireCrackleTimer = null;
+  }
+}
+
+function clearChannelTeardownTimer(sub: ChannelSubgraph): void {
+  if (sub.teardownTimer !== null) {
+    clearTimeout(sub.teardownTimer);
+    sub.teardownTimer = null;
+  }
+}
+
+function teardownChannelSubgraphImmediate(sub: ChannelSubgraph | undefined): void {
+  if (!sub) return;
+  clearChannelTeardownTimer(sub);
+  for (const src of sub.sources) {
+    try {
+      src.stop();
+    } catch {
+      // 忽略已停止节点异常
+    }
+    try {
+      src.disconnect();
+    } catch {
+      // 忽略断开异常
+    }
+  }
+  for (const node of sub.nodes) {
+    try {
+      node.disconnect();
+    } catch {
+      // 忽略断开异常
+    }
+  }
 }
 
 function teardownGraphImmediate(graph: ActiveSoundscapeGraph | null): void {
@@ -296,16 +407,11 @@ function teardownGraphImmediate(graph: ActiveSoundscapeGraph | null): void {
     clearTimeout(graph.fireCrackleTimer);
     graph.fireCrackleTimer = null;
   }
-  for (const src of graph.sources) {
-    try {
-      src.stop();
-    } catch {
-      // 忽略已停止节点异常
-    }
-    try {
-      src.disconnect();
-    } catch {
-      // 忽略断开异常
+  for (const ch of CHANNEL_IDS) {
+    const sub = graph.channels[ch];
+    if (sub) {
+      delete graph.channels[ch];
+      teardownChannelSubgraphImmediate(sub);
     }
   }
   for (const node of graph.nodes) {
@@ -317,16 +423,165 @@ function teardownGraphImmediate(graph: ActiveSoundscapeGraph | null): void {
   }
 }
 
+function buildChannelSubgraph(
+  ctx: AudioContext,
+  masterGain: GainNode,
+  channel: SoundscapeChannelId,
+  targetGain: number
+): ChannelSubgraph {
+  const now = ctx.currentTime;
+  const sources: AudioScheduledSourceNode[] = [];
+  const nodes: AudioNode[] = [];
+  let gainNode: GainNode;
+
+  if (channel === 'rain') {
+    // 1. 细雨檐滴通道 (rain)：粉红噪声 -> 带通 + 低通双级滤波 + 极低频 LFO 调制明暗
+    const pinkBuffer = getOrCreatePinkNoiseBuffer(ctx);
+    const rainSource = ctx.createBufferSource();
+    rainSource.buffer = pinkBuffer;
+    rainSource.loop = true;
+
+    const rainBandpass = ctx.createBiquadFilter();
+    rainBandpass.type = 'bandpass';
+    rainBandpass.frequency.setValueAtTime(1250, now);
+    rainBandpass.Q.setValueAtTime(0.62, now);
+
+    const rainLowpass = ctx.createBiquadFilter();
+    rainLowpass.type = 'lowpass';
+    rainLowpass.frequency.setValueAtTime(3400, now);
+    rainLowpass.Q.setValueAtTime(0.5, now);
+
+    const rainLfo = ctx.createOscillator();
+    rainLfo.type = 'sine';
+    rainLfo.frequency.setValueAtTime(0.08, now);
+    const rainLfoDepth = ctx.createGain();
+    rainLfoDepth.gain.setValueAtTime(580, now);
+    rainLfo.connect(rainLfoDepth);
+    rainLfoDepth.connect(rainLowpass.frequency);
+
+    gainNode = ctx.createGain();
+    gainNode.gain.setValueAtTime(0.0001, now);
+    gainNode.gain.setTargetAtTime(Math.max(0.0001, targetGain), now, PARAM_TIME_CONSTANT_SEC);
+
+    rainSource.connect(rainBandpass);
+    rainBandpass.connect(rainLowpass);
+    rainLowpass.connect(gainNode);
+    gainNode.connect(masterGain);
+
+    sources.push(rainSource, rainLfo);
+    nodes.push(rainBandpass, rainLowpass, rainLfoDepth, gainNode);
+  } else if (channel === 'brown') {
+    // 2. 暖棕低噪通道 (brown)：1/f² 布朗噪声 -> 温暖低通滤波抑制高频毛刺
+    const brownBuffer = getOrCreateBrownNoiseBuffer(ctx);
+    const brownSource = ctx.createBufferSource();
+    brownSource.buffer = brownBuffer;
+    brownSource.loop = true;
+
+    const brownLowpass = ctx.createBiquadFilter();
+    brownLowpass.type = 'lowpass';
+    brownLowpass.frequency.setValueAtTime(330, now);
+    brownLowpass.Q.setValueAtTime(0.65, now);
+
+    gainNode = ctx.createGain();
+    gainNode.gain.setValueAtTime(0.0001, now);
+    gainNode.gain.setTargetAtTime(Math.max(0.0001, targetGain), now, PARAM_TIME_CONSTANT_SEC);
+
+    brownSource.connect(brownLowpass);
+    brownLowpass.connect(gainNode);
+    gainNode.connect(masterGain);
+
+    sources.push(brownSource);
+    nodes.push(brownLowpass, gainNode);
+  } else if (channel === 'wind') {
+    // 3. 林间微风通道 (wind)：双共振带通滤波粉红噪声 + 错相慢速正弦 LFO 扫频
+    const pinkBuffer = getOrCreatePinkNoiseBuffer(ctx);
+    const windSource = ctx.createBufferSource();
+    windSource.buffer = pinkBuffer;
+    windSource.loop = true;
+
+    const windBandA = ctx.createBiquadFilter();
+    windBandA.type = 'bandpass';
+    windBandA.frequency.setValueAtTime(380, now);
+    windBandA.Q.setValueAtTime(3.0, now);
+
+    const windBandB = ctx.createBiquadFilter();
+    windBandB.type = 'bandpass';
+    windBandB.frequency.setValueAtTime(740, now);
+    windBandB.Q.setValueAtTime(3.6, now);
+
+    const windLfoA = ctx.createOscillator();
+    windLfoA.type = 'sine';
+    windLfoA.frequency.setValueAtTime(0.09, now);
+    const windLfoDepthA = ctx.createGain();
+    windLfoDepthA.gain.setValueAtTime(145, now);
+    windLfoA.connect(windLfoDepthA);
+    windLfoDepthA.connect(windBandA.frequency);
+
+    const windLfoB = ctx.createOscillator();
+    windLfoB.type = 'sine';
+    windLfoB.frequency.setValueAtTime(0.145, now);
+    const windLfoDepthB = ctx.createGain();
+    windLfoDepthB.gain.setValueAtTime(210, now);
+    windLfoB.connect(windLfoDepthB);
+    windLfoDepthB.connect(windBandB.frequency);
+
+    gainNode = ctx.createGain();
+    gainNode.gain.setValueAtTime(0.0001, now);
+    gainNode.gain.setTargetAtTime(Math.max(0.0001, targetGain), now, PARAM_TIME_CONSTANT_SEC);
+
+    windSource.connect(windBandA);
+    windSource.connect(windBandB);
+    windBandA.connect(gainNode);
+    windBandB.connect(gainNode);
+    gainNode.connect(masterGain);
+
+    sources.push(windSource, windLfoA, windLfoB);
+    nodes.push(windBandA, windBandB, windLfoDepthA, windLfoDepthB, gainNode);
+  } else {
+    // 4. 书房壁炉通道 (fire)：低频暖底噪 + 泊松间隔高通噼啪瞬态脉冲
+    const brownBuffer = getOrCreateBrownNoiseBuffer(ctx);
+    const fireSource = ctx.createBufferSource();
+    fireSource.buffer = brownBuffer;
+    fireSource.loop = true;
+
+    const fireLowpass = ctx.createBiquadFilter();
+    fireLowpass.type = 'lowpass';
+    fireLowpass.frequency.setValueAtTime(210, now);
+    fireLowpass.Q.setValueAtTime(0.8, now);
+
+    const fireBedGain = ctx.createGain();
+    fireBedGain.gain.setValueAtTime(0.55, now);
+
+    gainNode = ctx.createGain();
+    gainNode.gain.setValueAtTime(0.0001, now);
+    gainNode.gain.setTargetAtTime(Math.max(0.0001, targetGain), now, PARAM_TIME_CONSTANT_SEC);
+
+    fireSource.connect(fireLowpass);
+    fireLowpass.connect(fireBedGain);
+    fireBedGain.connect(gainNode);
+    gainNode.connect(masterGain);
+
+    sources.push(fireSource);
+    nodes.push(fireLowpass, fireBedGain, gainNode);
+  }
+
+  for (const src of sources) {
+    src.start(now);
+  }
+
+  return {
+    gainNode,
+    sources,
+    nodes,
+    teardownTimer: null,
+  };
+}
+
 function buildActiveSoundscapeGraph(
   ctx: AudioContext,
   destination: AudioNode
 ): ActiveSoundscapeGraph {
   const now = ctx.currentTime;
-  const pinkBuffer = getOrCreatePinkNoiseBuffer(ctx);
-  const brownBuffer = getOrCreateBrownNoiseBuffer(ctx);
-
-  const sources: AudioScheduledSourceNode[] = [];
-  const nodes: AudioNode[] = [];
 
   const masterGain = ctx.createGain();
   masterGain.gain.setValueAtTime(0.0001, now);
@@ -337,148 +592,138 @@ function buildActiveSoundscapeGraph(
 
   masterGain.connect(analyser);
   analyser.connect(destination);
-  nodes.push(masterGain, analyser);
-
-  // 1. 细雨檐滴通道 (rain)：粉红噪声 -> 带通 + 低通双级滤波 + 极低频 LFO 调制明暗
-  const rainSource = ctx.createBufferSource();
-  rainSource.buffer = pinkBuffer;
-  rainSource.loop = true;
-
-  const rainBandpass = ctx.createBiquadFilter();
-  rainBandpass.type = 'bandpass';
-  rainBandpass.frequency.setValueAtTime(1250, now);
-  rainBandpass.Q.setValueAtTime(0.62, now);
-
-  const rainLowpass = ctx.createBiquadFilter();
-  rainLowpass.type = 'lowpass';
-  rainLowpass.frequency.setValueAtTime(3400, now);
-  rainLowpass.Q.setValueAtTime(0.5, now);
-
-  const rainLfo = ctx.createOscillator();
-  rainLfo.type = 'sine';
-  rainLfo.frequency.setValueAtTime(0.08, now);
-  const rainLfoDepth = ctx.createGain();
-  rainLfoDepth.gain.setValueAtTime(580, now);
-  rainLfo.connect(rainLfoDepth);
-  rainLfoDepth.connect(rainLowpass.frequency);
-
-  const rainGain = ctx.createGain();
-  rainGain.gain.setValueAtTime(computeChannelGain('rain', currentMix.rain), now);
-
-  rainSource.connect(rainBandpass);
-  rainBandpass.connect(rainLowpass);
-  rainLowpass.connect(rainGain);
-  rainGain.connect(masterGain);
-
-  sources.push(rainSource, rainLfo);
-  nodes.push(rainBandpass, rainLowpass, rainLfoDepth, rainGain);
-
-  // 2. 暖棕低噪通道 (brown)：1/f² 布朗噪声 -> 温暖低通滤波抑制高频毛刺
-  const brownSource = ctx.createBufferSource();
-  brownSource.buffer = brownBuffer;
-  brownSource.loop = true;
-
-  const brownLowpass = ctx.createBiquadFilter();
-  brownLowpass.type = 'lowpass';
-  brownLowpass.frequency.setValueAtTime(330, now);
-  brownLowpass.Q.setValueAtTime(0.65, now);
-
-  const brownGain = ctx.createGain();
-  brownGain.gain.setValueAtTime(computeChannelGain('brown', currentMix.brown), now);
-
-  brownSource.connect(brownLowpass);
-  brownLowpass.connect(brownGain);
-  brownGain.connect(masterGain);
-
-  sources.push(brownSource);
-  nodes.push(brownLowpass, brownGain);
-
-  // 3. 林间微风通道 (wind)：双共振带通滤波粉红噪声 + 错相慢速正弦 LFO 扫频
-  const windSource = ctx.createBufferSource();
-  windSource.buffer = pinkBuffer;
-  windSource.loop = true;
-
-  const windBandA = ctx.createBiquadFilter();
-  windBandA.type = 'bandpass';
-  windBandA.frequency.setValueAtTime(380, now);
-  windBandA.Q.setValueAtTime(3.0, now);
-
-  const windBandB = ctx.createBiquadFilter();
-  windBandB.type = 'bandpass';
-  windBandB.frequency.setValueAtTime(740, now);
-  windBandB.Q.setValueAtTime(3.6, now);
-
-  const windLfoA = ctx.createOscillator();
-  windLfoA.type = 'sine';
-  windLfoA.frequency.setValueAtTime(0.09, now);
-  const windLfoDepthA = ctx.createGain();
-  windLfoDepthA.gain.setValueAtTime(145, now);
-  windLfoA.connect(windLfoDepthA);
-  windLfoDepthA.connect(windBandA.frequency);
-
-  const windLfoB = ctx.createOscillator();
-  windLfoB.type = 'sine';
-  windLfoB.frequency.setValueAtTime(0.145, now);
-  const windLfoDepthB = ctx.createGain();
-  windLfoDepthB.gain.setValueAtTime(210, now);
-  windLfoB.connect(windLfoDepthB);
-  windLfoDepthB.connect(windBandB.frequency);
-
-  const windGain = ctx.createGain();
-  windGain.gain.setValueAtTime(computeChannelGain('wind', currentMix.wind), now);
-
-  windSource.connect(windBandA);
-  windSource.connect(windBandB);
-  windBandA.connect(windGain);
-  windBandB.connect(windGain);
-  windGain.connect(masterGain);
-
-  sources.push(windSource, windLfoA, windLfoB);
-  nodes.push(windBandA, windBandB, windLfoDepthA, windLfoDepthB, windGain);
-
-  // 4. 书房壁炉通道 (fire)：低频暖底噪 + 泊松间隔高通噼啪瞬态脉冲
-  const fireSource = ctx.createBufferSource();
-  fireSource.buffer = brownBuffer;
-  fireSource.loop = true;
-
-  const fireLowpass = ctx.createBiquadFilter();
-  fireLowpass.type = 'lowpass';
-  fireLowpass.frequency.setValueAtTime(210, now);
-  fireLowpass.Q.setValueAtTime(0.8, now);
-
-  const fireBedGain = ctx.createGain();
-  fireBedGain.gain.setValueAtTime(0.55, now);
-
-  const fireGain = ctx.createGain();
-  fireGain.gain.setValueAtTime(computeChannelGain('fire', currentMix.fire), now);
-
-  fireSource.connect(fireLowpass);
-  fireLowpass.connect(fireBedGain);
-  fireBedGain.connect(fireGain);
-  fireGain.connect(masterGain);
-
-  sources.push(fireSource);
-  nodes.push(fireLowpass, fireBedGain, fireGain);
-
-  for (const src of sources) {
-    src.start(now);
-  }
 
   return {
     ctx,
     masterGain,
     analyser,
-    channelGains: {
-      rain: rainGain,
-      brown: brownGain,
-      wind: windGain,
-      fire: fireGain,
-    },
-    sources,
-    nodes,
+    channels: {},
+    nodes: [masterGain, analyser],
     rainDropTimer: null,
     fireCrackleTimer: null,
   };
+}
+
+/**
+ * 按当前各通道推子权重按需启停 DSP 通道子图：
+ * - 推子大于阈值且非有效静音：创建新子图（从 0.0001 平滑淡入）或取消待销毁定时器并平滑回升增益；
+ * - 推子不大于阈值：平滑衰减至 0.0001 并在约 260ms 后延迟销毁。
+ */
+function syncChannelSubgraphs(graph: ActiveSoundscapeGraph): void {
+  const now = graph.ctx.currentTime;
+  const silent = isEffectivelySilent();
+
+  for (const ch of CHANNEL_IDS) {
+    const level = currentMix[ch];
+    const existing = graph.channels[ch];
+
+    if (isChannelActive(level) && !silent) {
+      const targetGain = computeChannelGain(ch, level);
+      if (existing) {
+        clearChannelTeardownTimer(existing);
+        existing.gainNode.gain.setTargetAtTime(
+          Math.max(0.0001, targetGain),
+          now,
+          PARAM_TIME_CONSTANT_SEC
+        );
+      } else {
+        graph.channels[ch] = buildChannelSubgraph(graph.ctx, graph.masterGain, ch, targetGain);
+      }
+    } else if (existing) {
+      existing.gainNode.gain.setTargetAtTime(0.0001, now, PARAM_TIME_CONSTANT_SEC);
+      if (existing.teardownTimer === null) {
+        existing.teardownTimer = setTimeout(() => {
+          existing.teardownTimer = null;
+          if (graph.channels[ch] !== existing) return;
+          if (
+            currentStatus === 'playing' &&
+            !isEffectivelySilent() &&
+            isChannelActive(currentMix[ch])
+          ) {
+            return;
+          }
+          delete graph.channels[ch];
+          teardownChannelSubgraphImmediate(existing);
+        }, CHANNEL_TEARDOWN_DELAY_MS);
+      }
+    }
+  }
+}
+
+/**
+ * 在 playing 态进入有效静音时平滑淡出并延迟休眠释放 AudioContext 持锁。
+ */
+function scheduleSilentSuspend(graph: ActiveSoundscapeGraph): void {
+  syncTransientTimers(graph);
+  try {
+    const now = graph.ctx.currentTime;
+    graph.masterGain.gain.cancelScheduledValues(now);
+    graph.masterGain.gain.setTargetAtTime(0.0001, now, PARAM_TIME_CONSTANT_SEC);
+  } catch {
+    // 忽略静音淡出调度异常
+  }
+
+  if (pendingSilentSuspendTimer !== null) return;
+  pendingSilentSuspendTimer = setTimeout(() => {
+    pendingSilentSuspendTimer = null;
+    if (currentStatus !== 'playing' || !isEffectivelySilent()) return;
+    if (activeGraph === graph) {
+      activeGraph = null;
+    }
+    teardownGraphImmediate(graph);
+    ensureHoldReleased();
+  }, SILENT_SUSPEND_DELAY_MS);
+}
+
+/**
+ * 在 playing 态从有效静音恢复发声（或淡出窗口内回拉）时无缝恢复音频图与瞬态调度。
+ */
+function resumeFromSilentSuspend(): void {
+  clearPendingSilentSuspend();
+  if (activeGraph) {
+    try {
+      ensureHoldAcquired();
+      syncChannelSubgraphs(activeGraph);
+      const now = activeGraph.ctx.currentTime;
+      activeGraph.masterGain.gain.cancelScheduledValues(now);
+      activeGraph.masterGain.gain.setTargetAtTime(
+        computeEffectiveMasterGain(),
+        now,
+        PARAM_TIME_CONSTANT_SEC
+      );
+      syncTransientTimers(activeGraph);
+    } catch {
+      // 忽略参数恢复异常
+    }
+    return;
+  }
+
+  try {
+    const audio = getAudioContext();
+    if (!audio) return;
+    const { ctx, destination } = audio;
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {
+        // 静默处理浏览器自动播放策略限制
+      });
+    }
+
+    activeGraph = buildActiveSoundscapeGraph(ctx, destination);
+    syncChannelSubgraphs(activeGraph);
+
+    const now = ctx.currentTime;
+    activeGraph.masterGain.gain.cancelScheduledValues(now);
+    activeGraph.masterGain.gain.setValueAtTime(0.0001, now);
+    activeGraph.masterGain.gain.linearRampToValueAtTime(
+      computeEffectiveMasterGain(),
+      now + FADE_IN_SEC
+    );
+
+    ensureHoldAcquired();
+    syncTransientTimers(activeGraph);
+  } catch {
+    // 静默兜底恢复发声异常
+  }
 }
 
 /**
@@ -501,9 +746,24 @@ export function startSoundscape(
 
   try {
     clearPendingTeardown();
+    clearPendingSilentSuspend();
+
+    if (isEffectivelySilent()) {
+      currentStatus = 'playing';
+      if (activeGraph) {
+        syncChannelSubgraphs(activeGraph);
+        scheduleSilentSuspend(activeGraph);
+      } else {
+        ensureHoldReleased();
+      }
+      publishStoreSnapshot();
+      return true;
+    }
+
     const audio = getAudioContext();
     if (!audio) {
       currentStatus = 'idle';
+      ensureHoldReleased();
       publishStoreSnapshot();
       return false;
     }
@@ -518,16 +778,10 @@ export function startSoundscape(
     if (!activeGraph || activeGraph.ctx !== ctx) {
       teardownGraphImmediate(activeGraph);
       activeGraph = buildActiveSoundscapeGraph(ctx, destination);
-    } else {
-      const now = ctx.currentTime;
-      for (const ch of ['rain', 'brown', 'wind', 'fire'] as const) {
-        activeGraph.channelGains[ch].gain.setTargetAtTime(
-          computeChannelGain(ch, currentMix[ch]),
-          now,
-          PARAM_TIME_CONSTANT_SEC
-        );
-      }
     }
+
+    currentStatus = 'playing';
+    syncChannelSubgraphs(activeGraph);
 
     const now = ctx.currentTime;
     const targetMaster = computeEffectiveMasterGain();
@@ -536,14 +790,8 @@ export function startSoundscape(
     activeGraph.masterGain.gain.setValueAtTime(currentGainVal, now);
     activeGraph.masterGain.gain.linearRampToValueAtTime(targetMaster, now + FADE_IN_SEC);
 
-    currentStatus = 'playing';
     ensureHoldAcquired();
-    if (activeGraph.rainDropTimer === null) {
-      scheduleRainDropLoop(activeGraph);
-    }
-    if (activeGraph.fireCrackleTimer === null) {
-      scheduleFireCrackleLoop(activeGraph);
-    }
+    syncTransientTimers(activeGraph);
     publishStoreSnapshot();
     return true;
   } catch {
@@ -573,6 +821,7 @@ function stopSoundscapeInternal(
   immediate: boolean
 ): void {
   clearPendingTeardown();
+  clearPendingSilentSuspend();
   currentStatus = nextStatus;
 
   const graph = activeGraph;
@@ -582,14 +831,7 @@ function stopSoundscapeInternal(
     return;
   }
 
-  if (graph.rainDropTimer !== null) {
-    clearTimeout(graph.rainDropTimer);
-    graph.rainDropTimer = null;
-  }
-  if (graph.fireCrackleTimer !== null) {
-    clearTimeout(graph.fireCrackleTimer);
-    graph.fireCrackleTimer = null;
-  }
+  syncTransientTimers(graph);
 
   if (immediate) {
     activeGraph = null;
@@ -619,66 +861,60 @@ function stopSoundscapeInternal(
     }
     teardownGraphImmediate(graph);
     ensureHoldReleased();
-  }, Math.round((FADE_OUT_SEC + 0.04) * 1000));
+  }, SILENT_SUSPEND_DELAY_MS);
 }
 
 /**
- * 平滑更新 4 路声景通道混音权重（使用 setTargetAtTime 避免爆音）。
+ * 平滑更新 4 路声景通道混音权重（使用 setTargetAtTime 避免爆音并按需启停通道子图）。
  */
 export function updateSoundscapeMix(mix: SoundscapeMix): void {
   currentMix = normalizeSoundscapeMix(mix);
-  if (activeGraph && currentStatus === 'playing') {
-    try {
-      const now = activeGraph.ctx.currentTime;
-      for (const ch of ['rain', 'brown', 'wind', 'fire'] as const) {
-        activeGraph.channelGains[ch].gain.setTargetAtTime(
-          computeChannelGain(ch, currentMix[ch]),
-          now,
-          PARAM_TIME_CONSTANT_SEC
-        );
+  if (currentStatus === 'playing') {
+    if (isEffectivelySilent()) {
+      if (activeGraph) {
+        try {
+          syncChannelSubgraphs(activeGraph);
+        } catch {
+          // 忽略通道更新异常
+        }
+        scheduleSilentSuspend(activeGraph);
       }
-    } catch {
-      // 忽略参数更新异常
+    } else {
+      resumeFromSilentSuspend();
     }
   }
   publishStoreSnapshot();
 }
 
 /**
- * 平滑更新总音量（使用 setTargetAtTime 避免爆音）。
+ * 平滑更新总音量（使用 setTargetAtTime 避免爆音，零音量时自动休眠释放 AudioContext 持锁）。
  */
 export function updateSoundscapeMasterVolume(volume: number): void {
   currentMasterVolume = normalizeSoundscapeVolume(volume, currentMasterVolume);
-  if (activeGraph && currentStatus === 'playing') {
-    try {
-      const now = activeGraph.ctx.currentTime;
-      activeGraph.masterGain.gain.setTargetAtTime(
-        computeEffectiveMasterGain(),
-        now,
-        PARAM_TIME_CONSTANT_SEC
-      );
-    } catch {
-      // 忽略总音量更新异常
+  if (currentStatus === 'playing') {
+    if (isEffectivelySilent()) {
+      if (activeGraph) {
+        scheduleSilentSuspend(activeGraph);
+      }
+    } else {
+      resumeFromSilentSuspend();
     }
   }
   publishStoreSnapshot();
 }
 
 /**
- * 平滑切换静音状态（保留播放状态与各通道推子权重）。
+ * 平滑切换静音状态（保留播放状态与各通道推子权重，静音后自动休眠释放 AudioContext 持锁）。
  */
 export function setSoundscapeMuted(muted: boolean): void {
   currentMuted = Boolean(muted);
-  if (activeGraph && currentStatus === 'playing') {
-    try {
-      const now = activeGraph.ctx.currentTime;
-      activeGraph.masterGain.gain.setTargetAtTime(
-        computeEffectiveMasterGain(),
-        now,
-        PARAM_TIME_CONSTANT_SEC
-      );
-    } catch {
-      // 忽略静音切换异常
+  if (currentStatus === 'playing') {
+    if (isEffectivelySilent()) {
+      if (activeGraph) {
+        scheduleSilentSuspend(activeGraph);
+      }
+    } else {
+      resumeFromSilentSuspend();
     }
   }
   publishStoreSnapshot();
@@ -688,7 +924,7 @@ export function setSoundscapeMuted(muted: boolean): void {
  * 从轻量 AnalyserNode 采样低/中/高频归一化能量包络，供光学共鸣器展开且非 reducedMotion 时驱动驻波振幅。
  */
 export function sampleSoundscapeSpectrum(): SoundscapeSpectrumEnvelope {
-  if (!activeGraph || currentStatus !== 'playing' || currentMuted) {
+  if (!activeGraph || currentStatus !== 'playing' || isEffectivelySilent()) {
     return ZERO_SPECTRUM;
   }
   try {
