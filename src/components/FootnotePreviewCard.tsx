@@ -2,7 +2,7 @@ import React, { useLayoutEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ArrowDownRight, Bookmark } from 'lucide-react';
 import { useMotionConfig } from '../contexts/MotionConfigContext';
-import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../theme';
+import { EDITOR_RADIUS_CLASSES, getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
 import { SmoothCollapse, SmoothResizeContainer, SmoothSwap } from './MotionPrimitives';
 import {
@@ -178,7 +178,7 @@ export const FootnotePreviewCard = React.memo(function FootnotePreviewCard({
             top: 0,
             contain: 'layout paint',
           }}
-          className={`fixed ${Z_CLASS.contextMenu} w-[340px] max-w-[calc(100vw-24px)] ${FLOATING_RADIUS_CLASSES.popover} p-3.5 select-text outline-none ${getSurfaceClass(
+          className={`fixed ${Z_CLASS.contextMenu} w-[340px] max-w-[calc(100vw-24px)] ${EDITOR_RADIUS_CLASSES.overlay} p-3.5 select-text outline-none ${getSurfaceClass(
             'popover',
             darkMode
           )}`}
@@ -187,7 +187,7 @@ export const FootnotePreviewCard = React.memo(function FootnotePreviewCard({
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <span
-                className={`w-6 h-6 rounded-xl shrink-0 inline-flex items-center justify-center ${
+                className={`w-6 h-6 ${EDITOR_RADIUS_CLASSES.control} shrink-0 inline-flex items-center justify-center ${
                   isMissing
                     ? 'bg-[var(--surface-control)] text-[var(--accent-warning)]'
                     : 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
@@ -198,7 +198,7 @@ export const FootnotePreviewCard = React.memo(function FootnotePreviewCard({
               <span className="text-[13px] font-semibold text-[var(--text-primary)] truncate">
                 脚注 {state.displayNumber ? `#${state.displayNumber}` : ''}
               </span>
-              <span className="px-2 py-0.5 rounded-full text-[11px] font-editorial-mono tabular-nums bg-[var(--surface-control)] text-[var(--text-muted)] shrink-0">
+              <span className={`px-2 py-0.5 ${EDITOR_RADIUS_CLASSES.badge} text-[11px] font-editorial-mono tabular-nums bg-[var(--surface-control)] text-[var(--text-muted)] shrink-0`}>
                 [^{state.id}]
               </span>
             </div>
@@ -237,7 +237,7 @@ export const FootnotePreviewCard = React.memo(function FootnotePreviewCard({
                 </p>
               )
             ) : (
-              <div className="rounded-xl px-3 py-2 bg-[var(--surface-hover)] text-[12px] leading-relaxed text-[var(--text-secondary)]">
+              <div className={`${EDITOR_RADIUS_CLASSES.control} px-3 py-2 bg-[var(--surface-hover)] text-[12px] leading-relaxed text-[var(--text-secondary)]`}>
                 <p className="font-medium text-[var(--text-primary)]">
                   未找到 [^{state.id}] 的脚注定义
                 </p>
@@ -259,7 +259,7 @@ export const FootnotePreviewCard = React.memo(function FootnotePreviewCard({
                     e.stopPropagation();
                     onJumpToDefinition(state.id);
                   }}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[12px] font-medium bg-[var(--accent-primary-soft)] hover:bg-[var(--accent-primary-soft-hover)] text-[var(--accent-primary)] transition-colors cursor-pointer"
+                  className={`inline-flex items-center gap-1 px-3 py-1.5 ${EDITOR_RADIUS_CLASSES.control} text-[12px] font-medium bg-[var(--accent-primary-soft)] hover:bg-[var(--accent-primary-soft-hover)] text-[var(--accent-primary)] transition-colors cursor-pointer`}
                 >
                   <ArrowDownRight className="w-3.5 h-3.5" />
                   <span>

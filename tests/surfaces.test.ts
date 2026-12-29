@@ -7,6 +7,7 @@ import {
   SURFACE_VAR_CLASSES,
   SURFACE_SHADOW_VARS,
   FLOATING_RADIUS_CLASSES,
+  EDITOR_RADIUS_CLASSES,
   INLINE_BLOCK_RADIUS_CLASS,
   INLINE_NESTED_MEDIA_RADIUS_CLASS,
   INLINE_SURFACE_CLASSES,
@@ -15,6 +16,7 @@ import {
   type SurfaceTier,
 } from '../src/theme/surfaces';
 import {
+  EDITOR_RADIUS_CLASSES as THEME_EDITOR_RADIUS_CLASSES,
   INLINE_BLOCK_RADIUS_CLASS as THEME_INLINE_BLOCK_RADIUS_CLASS,
   INLINE_NESTED_MEDIA_RADIUS_CLASS as THEME_INLINE_NESTED_MEDIA_RADIUS_CLASS,
   INLINE_SURFACE_CLASSES as THEME_INLINE_SURFACE_CLASSES,
@@ -242,12 +244,12 @@ describe('同源画布融合浮动表面令牌（canvas-blended editorial surfac
       fs.readFileSync(path.resolve(process.cwd(), rel), 'utf-8');
 
     const lineBlocksSrc = readSrc('src/utils/editorLineBlocks.tsx');
-    assert.match(lineBlocksSrc, /rounded-r-xl rounded-l-\[2px\]/);
-    assert.match(lineBlocksSrc, /rounded-tr-xl rounded-tl-\[2px\]/);
-    assert.match(lineBlocksSrc, /rounded-br-xl rounded-bl-\[2px\]/);
+    assert.match(lineBlocksSrc, /rounded-r-lg rounded-l-\[2px\]/);
+    assert.match(lineBlocksSrc, /rounded-tr-lg rounded-tl-\[2px\]/);
+    assert.match(lineBlocksSrc, /rounded-br-lg rounded-bl-\[2px\]/);
     assert.match(
       lineBlocksSrc,
-      /data-code-copy-start=\{codeBlockStartLine\}[\s\S]*?rounded-full/
+      /data-code-copy-start=\{codeBlockStartLine\}[\s\S]*?rounded\b/
     );
 
     const highlightSrc = readSrc('src/utils/semanticHighlightRenderer.tsx');
@@ -283,7 +285,12 @@ describe('同源画布融合浮动表面令牌（canvas-blended editorial surfac
 
   it('导出文档内联块统一表面与圆角令牌，并守卫富媒体、双态块级容器与前置属性卡片不回退', () => {
     // 1. 内联令牌定义与 src/theme/index.ts 统一导出校验
-    assert.equal(INLINE_BLOCK_RADIUS_CLASS, 'rounded-xl');
+    assert.equal(EDITOR_RADIUS_CLASSES.block, 'rounded-lg');
+    assert.equal(EDITOR_RADIUS_CLASSES.overlay, 'rounded-lg');
+    assert.equal(EDITOR_RADIUS_CLASSES.control, 'rounded-md');
+    assert.equal(EDITOR_RADIUS_CLASSES.badge, 'rounded');
+    assert.equal(THEME_EDITOR_RADIUS_CLASSES, EDITOR_RADIUS_CLASSES);
+    assert.equal(INLINE_BLOCK_RADIUS_CLASS, 'rounded-lg');
     assert.equal(INLINE_NESTED_MEDIA_RADIUS_CLASS, 'rounded-lg');
     assert.equal(INLINE_NESTED_MEDIA_RADIUS_CLASS, UI_RADIUS_CLASSES.card);
     assert.equal(THEME_INLINE_BLOCK_RADIUS_CLASS, INLINE_BLOCK_RADIUS_CLASS);
@@ -317,20 +324,21 @@ describe('同源画布融合浮动表面令牌（canvas-blended editorial surfac
     assert.match(lightboxBlock, /INLINE_NESTED_MEDIA_RADIUS_CLASS/);
     assert.doesNotMatch(lightboxBlock, /\brounded-2xl\b/);
 
-    // 3. 阅读态与编辑态块级容器圆角统一至 12px（rounded-xl），防止回退 rounded-2xl
+    // 3. 阅读态与编辑态块级容器圆角统一至 8px（rounded-lg），防止回退 rounded-xl / rounded-2xl
     const previewSrc = readSrc('src/utils/readableMarkdownRenderer.tsx');
     assert.match(previewSrc, /INLINE_BLOCK_RADIUS_CLASS/);
-    assert.doesNotMatch(previewSrc, /\brounded-2xl\b/);
+    assert.doesNotMatch(previewSrc, /\brounded-(?:xl|2xl|3xl)\b/);
 
     const lineBlocksSrc = readSrc('src/utils/editorLineBlocks.tsx');
     assert.match(
       lineBlocksSrc,
-      /tableMeta\.tableVisualStyle === 'bordered' && tableMeta\.isHeader \? 'rounded-t-xl' : ''/
+      /tableMeta\.tableVisualStyle === 'bordered' && tableMeta\.isHeader \? 'rounded-t-lg' : ''/
     );
     assert.match(
       lineBlocksSrc,
-      /tableMeta\.tableVisualStyle === 'bordered' && tableMeta\.isLastRow \? 'rounded-b-xl' : ''/
+      /tableMeta\.tableVisualStyle === 'bordered' && tableMeta\.isLastRow \? 'rounded-b-lg' : ''/
     );
+    assert.doesNotMatch(lineBlocksSrc, /\brounded-(?:[tblr]{1,2}-)?(?:xl|2xl|3xl)\b/);
 
     // 4. 前置属性卡片固定全宽与 12px 圆角、无硬分割线且保留全部平滑动效
     const fmCardSrc = readSrc('src/components/FrontmatterCollapsibleCard.tsx');

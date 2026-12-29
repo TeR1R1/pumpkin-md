@@ -47,7 +47,7 @@ import {
 } from 'lucide-react';
 import { ContextMenuState, OpenFileTab } from '../types/editor';
 import { shallowEqualProps } from '../utils/memoHelpers';
-import { FLOATING_RADIUS_CLASSES, UI_RADIUS_CLASSES, getSurfaceClass } from '../theme';
+import { EDITOR_RADIUS_CLASSES, getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
 import { useMotionConfig } from '../contexts/MotionConfigContext';
 import { SmoothResizeContainer } from './MotionPrimitives';
@@ -291,7 +291,7 @@ export const SlashCommandMenu = React.memo(function SlashCommandMenu({
             top: 0,
             contain: 'layout paint',
           }}
-          className={`fixed ${Z_CLASS.contextMenu} w-80 ${FLOATING_RADIUS_CLASSES.popover} p-2 select-none ${getSurfaceClass('popover', darkMode)}`}
+          className={`fixed ${Z_CLASS.contextMenu} w-80 ${EDITOR_RADIUS_CLASSES.overlay} p-2 select-none ${getSurfaceClass('popover', darkMode)}`}
         >
           {/* 顶部查询与极简快捷键提示 */}
           <div className="px-2 pb-1.5 text-[11px] font-medium text-[var(--text-muted)] flex items-center justify-between gap-2">
@@ -303,12 +303,12 @@ export const SlashCommandMenu = React.memo(function SlashCommandMenu({
             </span>
           </div>
 
-          {/* 紧凑分组胶囊栏（复用 layoutId 弹性滑块，深浅双模式对称） */}
+          {/* 紧凑分组切换栏（复用 layoutId 弹性滑块，深浅双模式对称） */}
           <div
             role="tablist"
             aria-label="斜杠指令分组"
             data-testid="slash-group-tabs"
-            className={`mb-1.5 p-0.5 rounded-full flex items-center gap-0.5 ${
+            className={`mb-1.5 p-0.5 ${EDITOR_RADIUS_CLASSES.control} flex items-center gap-0.5 ${
               darkMode ? 'bg-white/[0.05]' : 'bg-black/[0.04]'
             }`}
           >
@@ -324,7 +324,7 @@ export const SlashCommandMenu = React.memo(function SlashCommandMenu({
                   data-slash-group-tab={tab}
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => onSelectGroup?.(tab)}
-                  className={`relative flex-1 h-6 px-1.5 rounded-full text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer flex items-center justify-center gap-0.5 ${
+                  className={`relative flex-1 h-6 px-1.5 ${EDITOR_RADIUS_CLASSES.badge} text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer flex items-center justify-center gap-0.5 ${
                     isTabActive
                       ? darkMode
                         ? 'text-[#062E6F]'
@@ -338,7 +338,7 @@ export const SlashCommandMenu = React.memo(function SlashCommandMenu({
                     (reducedMotion ? (
                       <span
                         data-slash-group-pill="static"
-                        className={`absolute inset-0 rounded-full pointer-events-none ${
+                        className={`absolute inset-0 ${EDITOR_RADIUS_CLASSES.badge} pointer-events-none ${
                           darkMode ? 'bg-[#A8C7FA]' : 'bg-[#D3E3FD]'
                         }`}
                       />
@@ -347,7 +347,7 @@ export const SlashCommandMenu = React.memo(function SlashCommandMenu({
                         data-slash-group-pill="animated"
                         layoutId="slashCommandGroupPill"
                         transition={uiSpring}
-                        className={`absolute inset-0 rounded-full pointer-events-none ${
+                        className={`absolute inset-0 ${EDITOR_RADIUS_CLASSES.badge} pointer-events-none ${
                           darkMode ? 'bg-[#A8C7FA]' : 'bg-[#D3E3FD]'
                         }`}
                       />
@@ -407,7 +407,7 @@ export const SlashCommandMenu = React.memo(function SlashCommandMenu({
                         data-slash-selected={isSelected ? 'true' : 'false'}
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={() => executeSlashCommand(item)}
-                        className={`relative w-full px-2.5 py-1.5 ${UI_RADIUS_CLASSES.card} text-left flex items-center justify-between gap-2.5 transition-colors cursor-pointer ${
+                        className={`relative w-full px-2.5 py-1.5 ${EDITOR_RADIUS_CLASSES.control} text-left flex items-center justify-between gap-2.5 transition-colors cursor-pointer ${
                           isSelected
                             ? darkMode
                               ? 'text-[#A8C7FA]'
@@ -419,7 +419,7 @@ export const SlashCommandMenu = React.memo(function SlashCommandMenu({
                           (reducedMotion ? (
                             <span
                               data-slash-active-pill="static"
-                              className={`absolute inset-0 ${UI_RADIUS_CLASSES.card} pointer-events-none ${
+                              className={`absolute inset-0 ${EDITOR_RADIUS_CLASSES.control} pointer-events-none ${
                                 darkMode ? 'bg-[#A8C7FA]/20' : 'bg-[#D3E3FD]'
                               }`}
                             />
@@ -428,14 +428,14 @@ export const SlashCommandMenu = React.memo(function SlashCommandMenu({
                               data-slash-active-pill="animated"
                               layoutId="slashCommandActiveRow"
                               transition={uiSpring}
-                              className={`absolute inset-0 ${UI_RADIUS_CLASSES.card} pointer-events-none ${
+                              className={`absolute inset-0 ${EDITOR_RADIUS_CLASSES.control} pointer-events-none ${
                                 darkMode ? 'bg-[#A8C7FA]/20' : 'bg-[#D3E3FD]'
                               }`}
                             />
                           ))}
                         <span className="relative z-10 flex items-center gap-2.5 min-w-0 flex-1">
                           <span
-                            className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                            className={`w-6 h-6 ${EDITOR_RADIUS_CLASSES.badge} flex items-center justify-center shrink-0 transition-colors ${
                               isSelected
                                 ? darkMode
                                   ? 'bg-[#A8C7FA]/15 text-[#A8C7FA]'
@@ -578,7 +578,7 @@ export const WikilinkSuggestMenu = React.memo(function WikilinkSuggestMenu({
               top: 0,
               contain: 'layout paint',
             }}
-            className={`fixed ${Z_CLASS.contextMenu} w-72 ${FLOATING_RADIUS_CLASSES.popover} p-1.5 select-none ${getSurfaceClass('popover', darkMode)}`}
+            className={`fixed ${Z_CLASS.contextMenu} w-72 ${EDITOR_RADIUS_CLASSES.overlay} p-1.5 select-none ${getSurfaceClass('popover', darkMode)}`}
           >
             <div className="px-2.5 py-1 text-[11px] font-medium text-[var(--text-muted)] flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1 shrink-0">
@@ -639,7 +639,7 @@ export const WikilinkSuggestMenu = React.memo(function WikilinkSuggestMenu({
                     data-wikilink-candidate-kind={isHeading ? 'heading' : 'doc'}
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => executeWikilinkCandidate(candidate)}
-                    className={`relative w-full px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                    className={`relative w-full px-2.5 py-1.5 ${EDITOR_RADIUS_CLASSES.control} text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
                       isSelected
                         ? darkMode
                           ? 'text-[#A8C7FA]'
@@ -651,7 +651,7 @@ export const WikilinkSuggestMenu = React.memo(function WikilinkSuggestMenu({
                       (reducedMotion ? (
                         <span
                           data-wikilink-active-pill="static"
-                          className={`absolute inset-0 rounded-lg pointer-events-none ${
+                          className={`absolute inset-0 ${EDITOR_RADIUS_CLASSES.control} pointer-events-none ${
                             darkMode ? 'bg-[#A8C7FA]/20' : 'bg-[#D3E3FD]'
                           }`}
                         />
@@ -660,7 +660,7 @@ export const WikilinkSuggestMenu = React.memo(function WikilinkSuggestMenu({
                           data-wikilink-active-pill="animated"
                           layoutId="wikilinkSuggestActiveRow"
                           transition={uiSpring}
-                          className={`absolute inset-0 rounded-lg pointer-events-none ${
+                          className={`absolute inset-0 ${EDITOR_RADIUS_CLASSES.control} pointer-events-none ${
                             darkMode ? 'bg-[#A8C7FA]/20' : 'bg-[#D3E3FD]'
                           }`}
                         />
@@ -668,7 +668,7 @@ export const WikilinkSuggestMenu = React.memo(function WikilinkSuggestMenu({
                     <span className="relative z-10 flex items-center gap-1.5 min-w-0">
                       {isHeading ? (
                         <span
-                          className={`inline-flex items-center justify-center px-1.5 py-0.5 rounded-full text-[11px] leading-none font-editorial-mono font-medium shrink-0 ${
+                          className={`inline-flex items-center justify-center px-1.5 py-0.5 ${EDITOR_RADIUS_CLASSES.badge} text-[11px] leading-none font-editorial-mono font-medium shrink-0 ${
                             isSelected
                               ? darkMode
                                 ? 'bg-[#A8C7FA]/20 text-[#A8C7FA]'
@@ -744,7 +744,7 @@ export const MissingWikilinkPromptPill = React.memo(function MissingWikilinkProm
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.95 }}
           transition={uiPopoverTransition}
-          className={`fixed bottom-12 left-1/2 -translate-x-1/2 ${Z_CLASS.toast} pl-3.5 pr-2 py-1.5 ${FLOATING_RADIUS_CLASSES.pill} text-xs flex items-center gap-2.5 select-none ${getSurfaceClass('pill', darkMode)}`}
+          className={`fixed bottom-12 left-1/2 -translate-x-1/2 ${Z_CLASS.toast} pl-3.5 pr-2 py-1.5 ${EDITOR_RADIUS_CLASSES.overlay} text-xs flex items-center gap-2.5 select-none ${getSurfaceClass('pill', darkMode)}`}
         >
           <span className="text-[var(--text-secondary)] max-w-60 truncate">
             文档「<strong className="font-medium text-[var(--text-primary)]">{prompt.target}</strong>」不存在
@@ -753,7 +753,7 @@ export const MissingWikilinkPromptPill = React.memo(function MissingWikilinkProm
             type="button"
             data-testid="create-missing-wikilink-btn"
             onClick={() => onCreateAndOpen(prompt.target)}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium cursor-pointer transition-colors bg-[var(--accent-primary)] text-[var(--accent-on-primary)] hover:opacity-90"
+            className={`inline-flex items-center gap-1 px-2.5 py-1 ${EDITOR_RADIUS_CLASSES.control} text-[11px] font-medium cursor-pointer transition-colors bg-[var(--accent-primary)] text-[var(--accent-on-primary)] hover:opacity-90`}
           >
             <FilePlus2 className="w-3 h-3 shrink-0" />
             <span>一键新建并打开</span>
@@ -762,7 +762,7 @@ export const MissingWikilinkPromptPill = React.memo(function MissingWikilinkProm
             type="button"
             aria-label="关闭提示"
             onClick={onDismiss}
-            className="p-1 rounded-full text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] cursor-pointer transition-colors"
+            className={`p-1 ${EDITOR_RADIUS_CLASSES.control} text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] cursor-pointer transition-colors`}
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -908,7 +908,7 @@ export const LineHelperChip = React.memo(function LineHelperChip({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.95 }}
             transition={uiPopoverTransition}
-            className={`fixed bottom-12 left-6 ${Z_CLASS.editorToolbar} px-3 py-1.5 ${FLOATING_RADIUS_CLASSES.pill} text-xs select-none ${getSurfaceClass('pill', darkMode)}`}
+            className={`fixed bottom-12 left-6 ${Z_CLASS.editorToolbar} px-3 py-1.5 ${EDITOR_RADIUS_CLASSES.overlay} text-xs select-none ${getSurfaceClass('pill', darkMode)}`}
           >
             <SmoothResizeContainer axis="width" contentClassName="flex items-center gap-2">
             {currentLineHelperAction.type === 'math' ? (
@@ -938,7 +938,7 @@ export const LineHelperChip = React.memo(function LineHelperChip({
                     onToolbarFocusChange?.(false);
                     applyEditorEdit(nextVal, pos, pos, true);
                   }}
-                  className="px-2 py-0.5 rounded-full bg-[var(--accent-success-soft)] text-[var(--accent-success)] text-[11px] font-medium hover:bg-[var(--accent-success-soft-hover)] cursor-pointer"
+                  className={`px-2 py-0.5 ${EDITOR_RADIUS_CLASSES.control} bg-[var(--accent-success-soft)] text-[var(--accent-success)] text-[11px] font-medium hover:bg-[var(--accent-success-soft-hover)] cursor-pointer`}
                 >
                   按 Tab 填入结果
                 </button>
@@ -958,7 +958,7 @@ export const LineHelperChip = React.memo(function LineHelperChip({
                       '已复制该行网址'
                     );
                   }}
-                  className="px-2 py-0.5 rounded-full bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] text-[11px] cursor-pointer"
+                  className={`px-2 py-0.5 ${EDITOR_RADIUS_CLASSES.control} bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] text-[11px] cursor-pointer`}
                 >
                   复制网址
                 </button>
@@ -967,7 +967,7 @@ export const LineHelperChip = React.memo(function LineHelperChip({
                   target="_blank"
                   rel="noopener noreferrer"
                   onMouseDown={(e) => e.stopPropagation()}
-                  className="px-2 py-0.5 rounded-full bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft-hover)] text-[11px] font-medium cursor-pointer"
+                  className={`px-2 py-0.5 ${EDITOR_RADIUS_CLASSES.control} bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft-hover)] text-[11px] font-medium cursor-pointer`}
                 >
                   打开链接 ↗
                 </a>

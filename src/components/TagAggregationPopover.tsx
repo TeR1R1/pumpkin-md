@@ -2,7 +2,7 @@ import React, { useRef } from 'react';
 import { AnimatePresence, motion, type Transition } from 'motion/react';
 import { Hash, X } from 'lucide-react';
 import type { TagGroupInfo } from '../utils/richBlockHelpers';
-import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../theme';
+import { EDITOR_RADIUS_CLASSES, getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
 import { useMotionConfig } from '../contexts/MotionConfigContext';
 import { SmoothResizeContainer, SmoothSwap } from './MotionPrimitives';
@@ -52,7 +52,7 @@ export const TagAggregationPopover = React.memo(function TagAggregationPopover({
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.96 }}
           transition={uiPopoverTransition}
-          className={`fixed top-16 right-6 ${Z_CLASS.topBarPopover} w-80 max-h-[68vh] flex flex-col ${FLOATING_RADIUS_CLASSES.popover} p-3.5 ${getSurfaceClass('popover', darkMode)}`}
+          className={`fixed top-16 right-6 ${Z_CLASS.topBarPopover} w-80 max-h-[68vh] flex flex-col ${EDITOR_RADIUS_CLASSES.overlay} p-3.5 ${getSurfaceClass('popover', darkMode)}`}
         >
           <div className="flex items-center justify-between gap-2 pb-2.5">
             <div className="flex items-center gap-1.5 min-w-0">
@@ -72,7 +72,7 @@ export const TagAggregationPopover = React.memo(function TagAggregationPopover({
                   {activeTag.replace(/^#/, '')}
                 </span>
                 <span
-                  className={`px-1.5 py-0.5 rounded-full text-[11px] font-editorial-mono tabular-nums shrink-0 ${
+                  className={`px-1.5 py-0.5 ${EDITOR_RADIUS_CLASSES.badge} text-[11px] font-editorial-mono tabular-nums shrink-0 ${
                     darkMode
                       ? 'bg-[#A8C7FA]/15 text-[#A8C7FA]'
                       : 'bg-[#D3E3FD] text-[#0B57D0]'
@@ -86,7 +86,7 @@ export const TagAggregationPopover = React.memo(function TagAggregationPopover({
               type="button"
               onClick={onClose}
               title="关闭标签筛选 (Esc)"
-              className={`p-1 rounded-lg transition-colors cursor-pointer ${
+              className={`p-1 ${EDITOR_RADIUS_CLASSES.control} transition-colors cursor-pointer ${
                 darkMode
                   ? 'text-[var(--text-muted)] hover:text-[#E3E3E3] hover:bg-white/10'
                   : 'text-[var(--text-muted)] hover:text-[#1F1F1F] hover:bg-black/5'
@@ -105,7 +105,7 @@ export const TagAggregationPopover = React.memo(function TagAggregationPopover({
                     key={item.tag}
                     type="button"
                     onClick={() => onSelectTag(item.tag)}
-                    className={`relative inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] transition-colors cursor-pointer ${
+                    className={`relative inline-flex items-center gap-1 px-2 py-0.5 ${EDITOR_RADIUS_CLASSES.badge} text-[11px] transition-colors cursor-pointer ${
                       isSelected
                         ? darkMode
                           ? 'text-[#062E6F] font-medium'
@@ -119,7 +119,7 @@ export const TagAggregationPopover = React.memo(function TagAggregationPopover({
                       (reducedMotion ? (
                         <span
                           data-tag-pill="static"
-                          className={`absolute inset-0 rounded-full pointer-events-none ${
+                          className={`absolute inset-0 ${EDITOR_RADIUS_CLASSES.badge} pointer-events-none ${
                             darkMode ? 'bg-[#A8C7FA]' : 'bg-[#0B57D0]'
                           }`}
                         />
@@ -128,7 +128,7 @@ export const TagAggregationPopover = React.memo(function TagAggregationPopover({
                           data-tag-pill="animated"
                           layoutId="tagAggregationActivePill"
                           transition={uiSpring}
-                          className={`absolute inset-0 rounded-full pointer-events-none ${
+                          className={`absolute inset-0 ${EDITOR_RADIUS_CLASSES.badge} pointer-events-none ${
                             darkMode ? 'bg-[#A8C7FA]' : 'bg-[#0B57D0]'
                           }`}
                         />
@@ -153,7 +153,7 @@ export const TagAggregationPopover = React.memo(function TagAggregationPopover({
                     onClick={() => {
                       onJumpToLine(occ.line);
                     }}
-                    className={`w-full text-left px-2.5 py-2 rounded-xl text-xs transition-colors cursor-pointer flex items-start justify-between gap-2.5 ${
+                    className={`w-full text-left px-2.5 py-2 ${EDITOR_RADIUS_CLASSES.control} text-xs transition-colors cursor-pointer flex items-start justify-between gap-2.5 ${
                       darkMode
                         ? 'hover:bg-white/[0.06] text-[#C4C7C5] hover:text-[#E3E3E3]'
                         : 'hover:bg-black/[0.05] text-[#444746] hover:text-[#1F1F1F]'
@@ -163,7 +163,7 @@ export const TagAggregationPopover = React.memo(function TagAggregationPopover({
                       {occ.snippet}
                     </span>
                     <span
-                      className={`shrink-0 font-editorial-mono tabular-nums text-[11px] px-1.5 py-0.5 rounded-full ${
+                      className={`shrink-0 font-editorial-mono tabular-nums text-[11px] px-1.5 py-0.5 ${EDITOR_RADIUS_CLASSES.badge} ${
                         darkMode
                           ? 'bg-white/[0.06] text-[#A8C7FA]'
                           : 'bg-black/[0.05] text-[#0B57D0]'

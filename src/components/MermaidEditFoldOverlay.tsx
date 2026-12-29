@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { Maximize2, Pencil, Workflow } from 'lucide-react';
 import type { ColorPresetId, SemanticPalette } from '../types/editor';
 import { useMotionConfig } from '../contexts/MotionConfigContext';
-import { UI_RADIUS_CLASSES } from '../theme';
+import { EDITOR_RADIUS_CLASSES, INLINE_BLOCK_RADIUS_CLASS } from '../theme';
 import {
   extractMermaidFenceBlocks,
   type MermaidFenceBlock,
@@ -110,7 +110,7 @@ const FoldedMermaidCard = React.memo(function FoldedMermaidCard({
         }
       }}
       aria-label="点击切换回 Mermaid 源码编辑"
-      className={`group absolute z-10 pointer-events-auto flex flex-col overflow-hidden ${UI_RADIUS_CLASSES.card} border ${
+      className={`group absolute z-10 pointer-events-auto flex flex-col overflow-hidden ${INLINE_BLOCK_RADIUS_CLASS} border ${
         darkMode
           ? 'border-white/[0.08] hover:border-white/[0.16]'
           : 'border-black/[0.08] hover:border-black/[0.16]'
@@ -137,7 +137,7 @@ const FoldedMermaidCard = React.memo(function FoldedMermaidCard({
                   title: 'Mermaid 矢量图表',
                 });
               }}
-              className={`${UI_RADIUS_CLASSES.control} p-1 transition-colors cursor-pointer ${
+              className={`${EDITOR_RADIUS_CLASSES.control} p-1 transition-colors cursor-pointer ${
                 darkMode
                   ? 'hover:bg-white/[0.08] text-[var(--text-secondary)]'
                   : 'hover:bg-black/[0.06] text-[var(--text-secondary)]'

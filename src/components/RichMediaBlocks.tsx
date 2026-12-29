@@ -30,6 +30,7 @@ import { useMotionConfig } from '../contexts/MotionConfigContext';
 import { useOverlayLayer } from '../hooks/useOverlayLayer';
 import { useFocusTrapAndRestore } from '../hooks/useFocusTrapAndRestore';
 import {
+  EDITOR_RADIUS_CLASSES,
   FLOATING_RADIUS_CLASSES,
   INLINE_BLOCK_RADIUS_CLASS,
   INLINE_NESTED_MEDIA_RADIUS_CLASS,
@@ -296,7 +297,7 @@ export const SafeImagePreview = React.memo(function SafeImagePreview({
         <span
           aria-hidden="true"
           data-testid="safe-image-lightbox-badge"
-          className={`pointer-events-none absolute top-2 right-2 p-1.5 rounded-full opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity ${getSurfaceClass('pill', darkMode)}`}
+          className={`pointer-events-none absolute top-2 right-2 p-1.5 ${EDITOR_RADIUS_CLASSES.control} opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity ${getSurfaceClass('pill', darkMode)}`}
         >
           <Maximize2 className="w-3.5 h-3.5" />
         </span>
@@ -612,7 +613,7 @@ export const EditorRichPreviewDock = React.memo(function EditorRichPreviewDock({
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.96 }}
           transition={uiPopoverTransition}
-          className={`fixed bottom-12 left-6 ${Z_CLASS.editorToolbar} max-w-md max-h-[42vh] overflow-auto ${FLOATING_RADIUS_CLASSES.popover} p-3.5 ${getSurfaceClass('popover', darkMode)}`}
+          className={`fixed bottom-12 left-6 ${Z_CLASS.editorToolbar} max-w-md max-h-[42vh] overflow-auto ${EDITOR_RADIUS_CLASSES.overlay} p-3.5 ${getSurfaceClass('popover', darkMode)}`}
         >
           <SmoothResizeContainer axis="height">
           <div className="flex items-center gap-1.5 text-[11px] font-medium mb-2 opacity-65 select-none">

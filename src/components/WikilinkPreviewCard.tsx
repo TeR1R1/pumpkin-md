@@ -2,7 +2,7 @@ import React, { useLayoutEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Columns2, FilePlus2, FileText, ArrowUpRight, FolderOpen } from 'lucide-react';
 import { useMotionConfig } from '../contexts/MotionConfigContext';
-import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../theme';
+import { EDITOR_RADIUS_CLASSES, getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
 import { SmoothPresence, SmoothResizeContainer, SmoothSwap } from './MotionPrimitives';
 import { getDocDisplayTitle } from '../utils/wikilinkHelpers';
@@ -181,7 +181,7 @@ export const WikilinkPreviewCard = React.memo(function WikilinkPreviewCard({
             top: 0,
             contain: 'layout paint',
           }}
-          className={`fixed ${Z_CLASS.contextMenu} w-[348px] max-w-[calc(100vw-24px)] ${FLOATING_RADIUS_CLASSES.popover} p-3.5 select-text outline-none ${getSurfaceClass(
+          className={`fixed ${Z_CLASS.contextMenu} w-[348px] max-w-[calc(100vw-24px)] ${EDITOR_RADIUS_CLASSES.overlay} p-3.5 select-text outline-none ${getSurfaceClass(
             'popover',
             darkMode
           )}`}
@@ -190,7 +190,7 @@ export const WikilinkPreviewCard = React.memo(function WikilinkPreviewCard({
           <div className="flex items-start justify-between gap-2.5">
             <div className="flex items-center gap-2 min-w-0">
               <span
-                className={`w-7 h-7 rounded-xl shrink-0 inline-flex items-center justify-center ${
+                className={`w-7 h-7 ${EDITOR_RADIUS_CLASSES.control} shrink-0 inline-flex items-center justify-center ${
                   isMissing
                     ? 'bg-[var(--surface-control)] text-[var(--accent-warning)]'
                     : 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
@@ -221,7 +221,7 @@ export const WikilinkPreviewCard = React.memo(function WikilinkPreviewCard({
 
             <SmoothPresence show={Boolean(!isMissing && !state.loading && state.summary)}>
               {state.summary && (
-                <span className="shrink-0 px-2 py-0.5 rounded-full text-[11px] font-editorial-mono tabular-nums bg-[var(--surface-control)] text-[var(--text-secondary)]">
+                <span className={`shrink-0 px-2 py-0.5 ${EDITOR_RADIUS_CLASSES.badge} text-[11px] font-editorial-mono tabular-nums bg-[var(--surface-control)] text-[var(--text-secondary)]`}>
                   {state.summary.wordCount} 词
                 </span>
               )}
@@ -247,7 +247,7 @@ export const WikilinkPreviewCard = React.memo(function WikilinkPreviewCard({
               scale={0.99}
             >
               {isMissing ? (
-                <div className="rounded-xl px-3 py-2.5 bg-[var(--surface-hover)] text-[12px] leading-relaxed text-[var(--text-secondary)]">
+                <div className={`${EDITOR_RADIUS_CLASSES.control} px-3 py-2.5 bg-[var(--surface-hover)] text-[12px] leading-relaxed text-[var(--text-secondary)]`}>
                   <p className="font-medium text-[var(--text-primary)]">尚未创建该笔记</p>
                   <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
                     目标「{state.target}」尚未建立，点击下方按钮可立即创建并打开。
@@ -255,9 +255,9 @@ export const WikilinkPreviewCard = React.memo(function WikilinkPreviewCard({
                 </div>
               ) : state.loading ? (
                 <div className="space-y-1.5 py-1" aria-live="polite">
-                  <div className={`h-3 w-4/5 rounded-full bg-[var(--surface-control)] ${reducedMotion ? '' : 'animate-pulse'}`} />
-                  <div className={`h-3 w-full rounded-full bg-[var(--surface-control)] ${reducedMotion ? '' : 'animate-pulse'}`} />
-                  <div className={`h-3 w-2/3 rounded-full bg-[var(--surface-control)] ${reducedMotion ? '' : 'animate-pulse'}`} />
+                  <div className={`h-3 w-4/5 ${EDITOR_RADIUS_CLASSES.badge} bg-[var(--surface-control)] ${reducedMotion ? '' : 'animate-pulse'}`} />
+                  <div className={`h-3 w-full ${EDITOR_RADIUS_CLASSES.badge} bg-[var(--surface-control)] ${reducedMotion ? '' : 'animate-pulse'}`} />
+                  <div className={`h-3 w-2/3 ${EDITOR_RADIUS_CLASSES.badge} bg-[var(--surface-control)] ${reducedMotion ? '' : 'animate-pulse'}`} />
                 </div>
               ) : state.error ? (
                 <p className="text-[12px] leading-relaxed text-[var(--accent-danger)]">
@@ -299,7 +299,7 @@ export const WikilinkPreviewCard = React.memo(function WikilinkPreviewCard({
                   e.stopPropagation();
                   onCreateDoc(state.target);
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-medium bg-[var(--accent-primary)] text-[var(--accent-on-primary)] hover:opacity-90 transition-opacity cursor-pointer"
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 ${EDITOR_RADIUS_CLASSES.control} text-[12px] font-medium bg-[var(--accent-primary)] text-[var(--accent-on-primary)] hover:opacity-90 transition-opacity cursor-pointer`}
               >
                 <FilePlus2 className="w-3.5 h-3.5" />
                 <span>创建并打开</span>
@@ -316,7 +316,7 @@ export const WikilinkPreviewCard = React.memo(function WikilinkPreviewCard({
                       onOpenDoc(state.target, state.resolvedPath);
                     }
                   }}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[12px] font-medium bg-[var(--accent-primary)] text-[var(--accent-on-primary)] hover:opacity-90 transition-opacity cursor-pointer"
+                  className={`inline-flex items-center gap-1 px-3 py-1.5 ${EDITOR_RADIUS_CLASSES.control} text-[12px] font-medium bg-[var(--accent-primary)] text-[var(--accent-on-primary)] hover:opacity-90 transition-opacity cursor-pointer`}
                 >
                   <ArrowUpRight className="w-3.5 h-3.5" />
                   <span>打开文档</span>
@@ -330,7 +330,7 @@ export const WikilinkPreviewCard = React.memo(function WikilinkPreviewCard({
                       onOpenInSplit(state.target, state.resolvedPath);
                     }
                   }}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[12px] font-medium bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] text-[var(--text-primary)] transition-colors cursor-pointer"
+                  className={`inline-flex items-center gap-1 px-3 py-1.5 ${EDITOR_RADIUS_CLASSES.control} text-[12px] font-medium bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] text-[var(--text-primary)] transition-colors cursor-pointer`}
                 >
                   <Columns2 className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
                   <span>双栏对照打开</span>

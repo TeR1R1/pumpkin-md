@@ -27,10 +27,24 @@ export const FLOATING_RADIUS_CLASSES = {
 } as const;
 
 /**
- * 文档流内联块级容器统一圆角令牌（12px），用于正文代码块、表格、引用块、
+ * 编辑器及阅读/分屏预览内部微圆角令牌（4px–8px），保持正文画布纸墨利落感：
+ * - `block`   (`rounded-lg`, 8px): 正文块级容器（代码块、表格、引用块、Callout、媒体/Mermaid/双链嵌入卡、Frontmatter 卡片）
+ * - `overlay` (`rounded-lg`, 8px): 编辑器内部浮动工具条、斜杠/双链菜单、查找替换栏与悬浮预览卡
+ * - `control` (`rounded-md`, 6px): 编辑器内部浮条按钮、菜单选项行、输入框与内嵌操作控件
+ * - `badge`   (`rounded`, 4px):    正文与浮层内紧凑徽章、标签、代码复制按钮、脚标与行内指示器
+ */
+export const EDITOR_RADIUS_CLASSES = {
+  block: 'rounded-lg',
+  overlay: 'rounded-lg',
+  control: 'rounded-md',
+  badge: 'rounded',
+} as const;
+
+/**
+ * 文档流内联块级容器统一圆角令牌（8px），用于正文代码块、表格、引用块、
  * Callout、块级公式、富媒体本体与占位条及前置属性卡片，保持编辑态与阅读态严格对称。
  */
-export const INLINE_BLOCK_RADIUS_CLASS = 'rounded-xl' as const;
+export const INLINE_BLOCK_RADIUS_CLASS = EDITOR_RADIUS_CLASSES.block;
 
 /**
  * 文档内联嵌套媒体圆角令牌（8px，与 `UI_RADIUS_CLASSES.card` 一致），

@@ -435,7 +435,7 @@ export function renderRichInlineTokens(
                 e.stopPropagation();
                 inlineCtx?.onFootnoteRefClick?.(fnId, anchorId);
               }}
-              className="inline-flex items-center justify-center min-w-[1.35em] px-1.5 py-[1px] rounded-full text-[0.72em] leading-tight font-editorial-mono font-medium tabular-nums transition-colors cursor-pointer bg-[var(--accent-primary-soft)] hover:bg-[var(--accent-primary-soft-hover)] text-[var(--accent-primary)]"
+              className="inline-flex items-center justify-center min-w-[1.35em] px-1.5 py-[1px] rounded text-[0.72em] leading-tight font-editorial-mono font-medium tabular-nums transition-colors cursor-pointer bg-[var(--accent-primary-soft)] hover:bg-[var(--accent-primary-soft-hover)] text-[var(--accent-primary)]"
             >
               {displayNum ?? fnId}
             </button>
@@ -514,7 +514,7 @@ export function renderRichInlineTokens(
               e.stopPropagation();
               inlineCtx?.onWikilinkClick?.(fullRef);
             }}
-            className="inline-flex items-center gap-1 px-2 py-0.5 mx-0.5 rounded-full text-[0.9em] leading-snug font-medium align-baseline transition-colors cursor-pointer bg-[var(--accent-primary-soft)] hover:bg-[var(--accent-primary-soft-hover)] text-[var(--accent-primary)]"
+            className="inline-flex items-center gap-1 px-2 py-0.5 mx-0.5 rounded-md text-[0.9em] leading-snug font-medium align-baseline transition-colors cursor-pointer bg-[var(--accent-primary-soft)] hover:bg-[var(--accent-primary-soft-hover)] text-[var(--accent-primary)]"
           >
             <Link2 className="w-3 h-3 shrink-0 opacity-85" />
             <span>{displayLabel}</span>
@@ -534,7 +534,7 @@ export function renderRichInlineTokens(
                 key={k}
                 data-inline-cmd-invalid="true"
                 style={{ color: palette.aside }}
-                className="px-1.5 py-0.5 mx-0.5 rounded-full text-[0.9em] bg-[var(--surface-control)]"
+                className="px-1.5 py-0.5 mx-0.5 rounded text-[0.9em] bg-[var(--surface-control)]"
               >
                 {linkLabel || linkUrl}
               </span>
@@ -558,7 +558,7 @@ export function renderRichInlineTokens(
                 className={
                   visual.controlType === 'action'
                     ? 'inline-flex items-center gap-0.5 px-1 mx-0.5 text-[0.9em] leading-snug font-medium text-[var(--accent-primary)] border-b border-[var(--accent-primary-ring)]'
-                    : 'inline-flex items-center gap-1.5 px-2 py-[1px] mx-0.5 rounded-full text-[0.88em] leading-snug font-medium border border-[var(--border-subtle)] bg-[var(--surface-control)] text-[var(--text-primary)]'
+                    : 'inline-flex items-center gap-1.5 px-2 py-[1px] mx-0.5 rounded-md text-[0.88em] leading-snug font-medium border border-[var(--border-subtle)] bg-[var(--surface-control)] text-[var(--text-primary)]'
                 }
               >
                 <span>{linkLabel}</span>
@@ -760,7 +760,7 @@ export function renderRichInlineTokens(
                   inlineCtx.onTagClick?.(tokenBody);
                 }}
                 style={{ color: palette.label }}
-                className="inline-flex items-center px-2 py-0.5 rounded-full text-[0.78em] leading-snug font-medium align-baseline transition-colors cursor-pointer bg-[var(--surface-control)] hover:bg-[var(--accent-primary-soft)]"
+                className="inline-flex items-center px-2 py-0.5 rounded text-[0.78em] leading-snug font-medium align-baseline transition-colors cursor-pointer bg-[var(--surface-control)] hover:bg-[var(--accent-primary-soft)]"
               >
                 {tokenBody}
               </button>
@@ -910,7 +910,7 @@ const RichCodeCopyButton = React.memo(function RichCodeCopyButton({
       aria-label={copied ? '已复制代码' : '复制代码'}
       onClick={handleCopyCode}
       onDoubleClick={(e) => e.stopPropagation()}
-      className={`inline-flex items-center justify-center gap-1 min-w-[60px] px-2 py-0.5 rounded-full text-[11px] leading-none font-editorial-mono border transition-colors cursor-pointer ${
+      className={`inline-flex items-center justify-center gap-1 min-w-[60px] px-2 py-0.5 rounded text-[11px] leading-none font-editorial-mono border transition-colors cursor-pointer ${
         copied
           ? 'bg-[var(--accent-primary-soft)] border-[var(--accent-primary-ring)] text-[var(--accent-primary)]'
           : 'bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -1375,7 +1375,7 @@ const MemoizedRichQuoteOrCalloutBlock = React.memo(
         className={`border-l-[3px] pl-5 ${
           quoteBlockStyle === 'card'
             ? `${INLINE_BLOCK_RADIUS_CLASS} border border-[var(--border-subtle)]`
-            : 'rounded-r-xl'
+            : 'rounded-r-lg'
         } ${quoteBlockStyle === 'editorial' ? 'italic' : ''} ${
           readableTypography
             ? 'py-3 pr-5 my-5 space-y-2 leading-[1.82]'
@@ -1643,7 +1643,7 @@ const MemoizedRichLineBlock = React.memo(
                   onToggleHeadingCollapse?.(lineIdx);
                 }}
                 title={isCollapsed ? '展开章节' : '折叠章节'}
-                className={`md-heading-fold-trigger inline-flex items-center justify-center w-[18px] h-[18px] rounded-full shrink-0 cursor-pointer ${
+                className={`md-heading-fold-trigger inline-flex items-center justify-center w-[18px] h-[18px] rounded shrink-0 cursor-pointer ${
                   isCollapsed
                     ? 'opacity-100 text-[var(--md-heading)] hover:bg-[var(--accent-primary-soft)]'
                     : headingCollapseHintMode === 'always'
@@ -1677,7 +1677,7 @@ const MemoizedRichLineBlock = React.memo(
                   e.stopPropagation();
                   onToggleHeadingCollapse?.(lineIdx);
                 }}
-                className="md-heading-fold-summary ml-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] leading-none font-normal font-editorial-mono tabular-nums shrink-0 cursor-pointer bg-[var(--surface-control)] text-[var(--text-muted)] hover:bg-[var(--accent-primary-soft)] hover:text-[var(--md-heading)]"
+                className="md-heading-fold-summary ml-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] leading-none font-normal font-editorial-mono tabular-nums shrink-0 cursor-pointer bg-[var(--surface-control)] text-[var(--text-muted)] hover:bg-[var(--accent-primary-soft)] hover:text-[var(--md-heading)]"
               >
                 <span aria-hidden="true" className="tracking-[0.08em] opacity-75">···</span>
                 <span>{headingHiddenCount}</span>
@@ -2226,7 +2226,7 @@ export function renderRichLiveMarkdown(
         >
           <div className="mb-3 flex items-center gap-2 text-[12px] font-medium text-[var(--text-muted)] select-none">
             <span>脚注</span>
-            <span className="px-1.5 py-0.5 rounded-full text-[11px] font-editorial-mono tabular-nums bg-[var(--surface-control)]">
+            <span className="px-1.5 py-0.5 rounded text-[11px] font-editorial-mono tabular-nums bg-[var(--surface-control)]">
               {definedFootnotes.length}
             </span>
           </div>
@@ -2238,9 +2238,9 @@ export function renderRichLiveMarkdown(
                   key={`rmd-fndef-${def.id}`}
                   data-footnote-def-id={def.id}
                   onDoubleClick={() => onDoubleClickLine?.(def.startLineIdx + 1)}
-                  className="flex items-baseline gap-2.5 px-2.5 py-1.5 -mx-2.5 rounded-xl text-[0.92em] leading-[1.7] transition-colors"
+                  className="flex items-baseline gap-2.5 px-2.5 py-1.5 -mx-2.5 rounded-md text-[0.92em] leading-[1.7] transition-colors"
                 >
-                  <span className="inline-flex items-center justify-center min-w-[1.6em] px-1.5 py-0.5 rounded-full text-[11px] font-editorial-mono font-medium tabular-nums shrink-0 bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] select-none">
+                  <span className="inline-flex items-center justify-center min-w-[1.6em] px-1.5 py-0.5 rounded text-[11px] font-editorial-mono font-medium tabular-nums shrink-0 bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] select-none">
                     {def.displayNumber}
                   </span>
                   <div
@@ -2266,7 +2266,7 @@ export function renderRichLiveMarkdown(
                           e.stopPropagation();
                           onFootnoteBackClick?.(def.id);
                         }}
-                        className="inline-flex items-center justify-center ml-2 px-1.5 py-0.5 rounded-full text-[11px] align-baseline bg-[var(--surface-control)] hover:bg-[var(--accent-primary-soft)] text-[var(--text-muted)] hover:text-[var(--accent-primary)] transition-colors cursor-pointer"
+                        className="inline-flex items-center justify-center ml-2 px-1.5 py-0.5 rounded text-[11px] align-baseline bg-[var(--surface-control)] hover:bg-[var(--accent-primary-soft)] text-[var(--text-muted)] hover:text-[var(--accent-primary)] transition-colors cursor-pointer"
                       >
                         <CornerUpLeft className="w-3 h-3" />
                       </button>

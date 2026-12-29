@@ -240,7 +240,7 @@ export const DualLayerCanvas = React.memo(function DualLayerCanvas({
                 ? '2px solid rgba(168, 199, 250, 0.72)'
                 : '2px solid rgba(11, 87, 208, 0.65)',
             }}
-            className="editor-undo-spotlight absolute left-5 right-5 rounded-xl z-[5]"
+            className="editor-undo-spotlight absolute left-5 right-5 rounded-md z-[5]"
           />
         )}
 
