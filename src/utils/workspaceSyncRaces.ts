@@ -312,3 +312,69 @@ export function applyDraftWriteBackSuccessToTabs(
     updated,
   };
 }
+
+export type CleanTabHotSyncAction =
+  | 'abort_workspace_changed'
+  | 'skip_tab_closed'
+  | 'preserve_dirty_notify'
+  | 'skip_dirty_unchanged'
+  | 'apply_sync'
+  | 'update_mtime_only';
+
+export interface CleanTabHotSyncInput {
+  originWorkspaceId: string;
+  originWorkspaceEpoch: number;
+  currentWorkspaceId: string;
+  currentWorkspaceEpoch: number;
+  targetPath: string;
+  latestTabs: readonly OpenFileTab[];
+  normalizedDiskContent: string | null;
+}
+
+/**
+ * 热同步读盘返回后，基于最新工作区代次与打开标签页状态判定后续动作：
+ * - `abort_workspace_changed`: 工作区 ID 或代次已变化，立即中止整轮热同步；
+ * - `skip_tab_closed`: 目标标签页在读盘期间已被关闭，跳过；
+ * - `preserve_dirty_notify`: 目标标签页在读盘期间变脏且磁盘内容与 `savedContent` 不同，保留草稿并提示用户；
+ * - `skip_dirty_unchanged`: 目标标签页已变脏但磁盘内容未较 `savedContent` 变化，静默跳过；
+ * - `apply_sync`: 标签页仍打开且保持干净且磁盘内容有变化，允许回写缓存并热更新标签页；
+ * - `update_mtime_only`: 标签页仍打开且保持干净且磁盘内容一致，仅更新 `mtimeMs`。
+ */
+export function evaluateCleanTabHotSyncAction(
+  input: CleanTabHotSyncInput
+): CleanTabHotSyncAction {
+  if (
+    !isWorkspaceEpochValid(
+      input.originWorkspaceId,
+      input.originWorkspaceEpoch,
+      input.currentWorkspaceId,
+      input.currentWorkspaceEpoch
+    )
+  ) {
+    return 'abort_workspace_changed';
+  }
+
+  const latestTab = input.latestTabs.find((tab) => tab.path === input.targetPath);
+  if (!latestTab) {
+    return 'skip_tab_closed';
+  }
+
+  if (latestTab.content !== latestTab.savedContent) {
+    if (
+      input.normalizedDiskContent !== null &&
+      input.normalizedDiskContent !== latestTab.savedContent
+    ) {
+      return 'preserve_dirty_notify';
+    }
+    return 'skip_dirty_unchanged';
+  }
+
+  if (
+    input.normalizedDiskContent !== null &&
+    input.normalizedDiskContent !== latestTab.content
+  ) {
+    return 'apply_sync';
+  }
+
+  return 'update_mtime_only';
+}

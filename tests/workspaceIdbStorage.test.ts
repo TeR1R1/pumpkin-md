@@ -161,10 +161,17 @@ class FakeIDBTransaction {
   private pendingOps = 0;
   private completed = false;
   private autoCompleteScheduled = false;
+  private readonly holdCompleteGate: Promise<void> | null;
 
   constructor(db: FakeIDBDatabase, mode: IDBTransactionMode) {
     this.db = db;
     this.mode = mode;
+    if (mode === 'readwrite' && db.factory.delayNextWriteTxGate) {
+      this.holdCompleteGate = db.factory.delayNextWriteTxGate;
+      db.factory.delayNextWriteTxGate = null;
+    } else {
+      this.holdCompleteGate = null;
+    }
     this.scheduleCheckComplete();
   }
 
@@ -189,6 +196,15 @@ class FakeIDBTransaction {
     queueMicrotask(() => {
       this.autoCompleteScheduled = false;
       if (!this.completed && this.pendingOps === 0 && !this.error) {
+        if (this.holdCompleteGate) {
+          void this.holdCompleteGate.then(() => {
+            if (!this.completed && !this.error) {
+              this.completed = true;
+              this.oncomplete?.(new Event('complete'));
+            }
+          });
+          return;
+        }
         if (this.mode === 'readwrite' && this.db.factory.abortNextWriteTxError) {
           const abortErr = this.db.factory.abortNextWriteTxError;
           this.db.factory.abortNextWriteTxError = null;
@@ -388,6 +404,7 @@ class FakeIndexedDB {
   closeCount = 0;
   blockNextOpenOnce = false;
   abortNextWriteTxError: Error | null = null;
+  delayNextWriteTxGate: Promise<void> | null = null;
 
   seedDatabase(name: string, version: number): FakeDbState {
     const state: FakeDbState = { name, version, stores: new Map() };
@@ -1082,5 +1099,82 @@ describe('IndexedDB v2 virtual workspace storage, connection reuse, dispose() & 
     assert.equal(dirEntriesVisited, 0);
 
     fsProvider.dispose();
+  });
+
+  it('preserves concurrent writeFile, writeBinaryAsset, and createFolder updates during LocalIdbWorkspaceProvider.renameItem', async () => {
+    const baseTime = Date.now() - 1000;
+    const imgBytes = new Uint8Array([137, 80, 78, 71, 9, 8, 7]);
+    const initialRecord: StoredVirtualWorkspaceRecord = {
+      id: 'local-idb:concurrent-rename-ws',
+      name: 'concurrent-rename-ws',
+      rootPath: '/race-ws',
+      files: {
+        '/race-ws/docs/a.md': { content: '# Doc A', mtimeMs: baseTime, size: 7 },
+        '/race-ws/docs-2/sibling.md': { content: '# Sibling', mtimeMs: baseTime, size: 9 },
+      },
+      assets: {
+        '/race-ws/docs/pic.png': {
+          blob: new Blob([imgBytes], { type: 'image/png' }),
+          mimeType: 'image/png',
+          mtimeMs: baseTime,
+          size: imgBytes.byteLength,
+        },
+      },
+      folders: ['/race-ws', '/race-ws/docs', '/race-ws/docs-2'],
+      lastOpenedAt: baseTime,
+    };
+
+    await saveVirtualWorkspaceRecord(initialRecord);
+    const provider = new LocalIdbWorkspaceProvider(initialRecord);
+
+    // 挂起 renameItem 的 IndexedDB 事务提交，模拟重命名期间发生并发写入
+    let releaseRenameTx!: () => void;
+    fakeIdb.delayNextWriteTxGate = new Promise<void>((resolve) => {
+      releaseRenameTx = resolve;
+    });
+
+    const renamePromise = provider.renameItem('/race-ws/docs', '/race-ws/docs-renamed');
+    // 让出微任务，确保 renameVirtualWorkspaceEntries 先创建并持有挂起事务
+    await Promise.resolve();
+
+    // 等待 renameItem 事务挂起的同时并发执行 writeFile、writeBinaryAsset 与 createFolder
+    await provider.writeFile('/race-ws/concurrent/new.md', '# Concurrent Note');
+    await provider.writeBinaryAsset('/race-ws/assets/concurrent.png', imgBytes, {
+      mimeType: 'image/png',
+    });
+    await provider.createFolder('/race-ws/concurrent-dir');
+
+    // 放行 renameItem 事务完成
+    releaseRenameTx();
+    await renamePromise;
+
+    // 1. 重命名目标目录内文件与资源已迁移到新路径，旧路径不再存在
+    assert.equal((await provider.readFile('/race-ws/docs-renamed/a.md')).content, '# Doc A');
+    await assert.rejects(() => provider.readFile('/race-ws/docs/a.md'), /文件不存在/);
+    assert.ok(await provider.resolveAssetUrl('/race-ws/docs-renamed/pic.png'));
+    assert.equal(await provider.resolveAssetUrl('/race-ws/docs/pic.png'), null);
+
+    // 2. 同前缀兄弟目录 /race-ws/docs-2 不受影响
+    assert.equal((await provider.readFile('/race-ws/docs-2/sibling.md')).content, '# Sibling');
+
+    // 3. 并发写入的新文件、二进制资源与目录均完整保留在内存索引中
+    assert.equal(
+      (await provider.readFile('/race-ws/concurrent/new.md')).content,
+      '# Concurrent Note'
+    );
+    assert.ok(await provider.resolveAssetUrl('/race-ws/assets/concurrent.png'));
+
+    const treeResult = await provider.listTree();
+    const topDirs = (treeResult.tree[0].children || [])
+      .filter((node) => node.type === 'directory')
+      .map((node) => node.path);
+    assert.ok(topDirs.includes('/race-ws/docs-renamed'));
+    assert.ok(topDirs.includes('/race-ws/docs-2'));
+    assert.ok(topDirs.includes('/race-ws/concurrent'));
+    assert.ok(topDirs.includes('/race-ws/concurrent-dir'));
+    assert.equal(topDirs.includes('/race-ws/docs'), false);
+    assert.equal(new Set(topDirs).size, topDirs.length);
+
+    provider.dispose();
   });
 });
