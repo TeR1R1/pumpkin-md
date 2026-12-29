@@ -517,4 +517,97 @@ describe('分屏切片按模式门控与对照模式零重解析守卫', () => {
     const semanticSrc = readSrc('src/utils/semanticHighlightRenderer.tsx');
     assert.ok(semanticSrc.includes('data-line-table'));
   });
+
+  it('SplitReferenceSidebar 在实时预览与跨文档对照双模式下均透传 codeBlockLineHeight 与 codeBlockIndent 并保留 PR #189 无障碍语义', () => {
+    const slicesSrc = readSrc('src/hooks/useAppSlices.ts');
+    const splitSliceStart = slicesSrc.indexOf('const splitRefSlice = useMemo(');
+    const outlineSliceStart = slicesSrc.indexOf('const outlineSlice = useMemo(');
+    const splitSliceBlock = slicesSrc.slice(splitSliceStart, outlineSliceStart);
+    assert.match(splitSliceBlock, /codeBlockLineHeight:\s*editorState\.codeBlockLineHeight/);
+    assert.match(splitSliceBlock, /codeBlockIndent:\s*editorState\.codeBlockIndent/);
+    assert.match(splitSliceBlock, /focusEditor:\s*actions\.focusEditor/);
+
+    const sidebarSrc = readSrc('src/components/SplitReferenceSidebar.tsx');
+    assert.match(sidebarSrc, /role="region"/);
+    assert.match(sidebarSrc, /tabIndex=\{0\}/);
+
+    const codeDoc = '# 分屏代码测试\n\n```ts\nconst greeting = "hello";\n```\n';
+    const baseSlice = {
+      expSplitView: true,
+      setExpSplitView: () => {},
+      splitViewPath: 'ref.md',
+      setSplitViewPath: () => {},
+      splitViewMode: 'live-preview' as const,
+      setSplitViewMode: () => {},
+      splitViewWidthPct: 44,
+      setSplitViewWidthPct: () => {},
+      hasRefDoc: true,
+      refDocContent: codeDoc,
+      refDocPath: 'ref.md',
+      docLineIndex: { lines: codeDoc.split('\n') },
+      docBlockMeta: computeDocumentBlockMeta(codeDoc.split('\n'), false),
+      docLayoutHeightsRef: { current: new Map() },
+      exactLineHeightPx: 28,
+      liveMarkdown: true,
+      readableMdMode: false,
+      fontSize: 18,
+      lineHeight: 1.75,
+      darkMode: false,
+      tableVisualStyle: 'minimal' as const,
+      codeBlockStyle: 'card' as const,
+      codeBlockLineHeight: 2.15,
+      codeBlockIndent: 2,
+      quoteBlockStyle: 'accent-bar' as const,
+      editorScrollRef: { current: null },
+      splitScrollRef: { current: null },
+      scrollSyncLockRef: { current: null },
+      uiSpring: INSTANT_TRANSITION,
+      activePalette: LIGHT_PALETTES.aistudio,
+      regularFilesList: [],
+      tabsRef: { current: [] },
+      workspaceProviderRef: { current: null },
+      activeWorkspaceIdRef: { current: 'default' },
+      showWikilinkEmbeds: false,
+      wikilinkEmbedDefaultCollapsed: false,
+      openFile: () => {},
+      focusEditor: () => {},
+      fontClass: 'font-editorial-sans',
+      handleToggleDocTaskLine: () => {},
+      handleLineJumpInner: () => {},
+      currentCollapsedHeadingSet: new Set<number>(),
+      headingCollapseHintMode: 'always' as const,
+      frontmatterDisplayMode: 'collapsed' as const,
+      toggleHeadingCollapse: () => {},
+      setActiveTagFilter: () => {},
+      setLightboxImage: () => {},
+      handleOpenWikilink: () => {},
+      inlineSettingSnapshot: undefined,
+      handleExecuteInlineCommand: undefined,
+    } as unknown as SplitRefSlice;
+
+    // 1. 实时预览分支
+    const liveHtml = renderWithMotion(
+      React.createElement(SplitReferenceSidebar, { slice: baseSlice })
+    );
+    assert.match(liveHtml, /data-code-line-height="2\.15"/);
+    assert.match(liveHtml, /data-code-indent="2"/);
+    assert.match(liveHtml, /line-height:2\.15/);
+    assert.match(liveHtml, /padding-left:1\.8em/);
+
+    // 2. 跨文档对照分支
+    const compareHtml = renderWithMotion(
+      React.createElement(SplitReferenceSidebar, {
+        slice: {
+          ...baseSlice,
+          splitViewMode: 'compare',
+          codeBlockLineHeight: 1.45,
+          codeBlockIndent: 3,
+        } as unknown as SplitRefSlice,
+      })
+    );
+    assert.match(compareHtml, /data-code-line-height="1\.45"/);
+    assert.match(compareHtml, /data-code-indent="3"/);
+    assert.match(compareHtml, /line-height:1\.45/);
+    assert.match(compareHtml, /padding-left:2\.7em/);
+  });
 });

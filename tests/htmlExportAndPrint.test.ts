@@ -306,4 +306,69 @@ describe('Publication-grade @media print, lazy loading, and UI restraint invaria
       /exportDocumentAsHtml|printDocument|导出独立 HTML|打印 \/ 导出 PDF/
     );
   });
+
+  it('propagates codeBlockLineHeight, codeBlockIndent, and frontmatterDisplayMode (hidden/collapsed/expanded) with HTML escaping in standalone HTML export', async () => {
+    const mdWithFrontmatter = [
+      '---',
+      'title: <script>alert("fm")</script>',
+      'author: TeRiRi & <img onerror=alert(1)>',
+      'tags:',
+      '  - 设计',
+      '  - <b>安全</b>',
+      '---',
+      '# 导出正文',
+      '',
+      '```ts',
+      'const x = 1;',
+      '```',
+    ].join('\n');
+
+    // 1. 自定义代码块行高与缩进 + collapsed 模式
+    const collapsed = await buildStandaloneHtml(
+      makeBaseOptions({
+        content: mdWithFrontmatter,
+        codeBlockLineHeight: 2.05,
+        codeBlockIndent: 2,
+        frontmatterDisplayMode: 'collapsed',
+      })
+    );
+    assert.ok(collapsed.html.includes('--doc-code-line-height: 2.05;'));
+    assert.ok(collapsed.html.includes('--doc-code-indent: 1.8em;'));
+    assert.ok(collapsed.html.includes('line-height: var(--doc-code-line-height, 1.65);'));
+    assert.ok(collapsed.html.includes('padding-left: var(--doc-code-indent, 0em);'));
+    assert.ok(collapsed.html.includes('<details class="md-frontmatter" data-frontmatter-mode="collapsed">'));
+    assert.ok(!collapsed.html.includes('data-frontmatter-mode="collapsed" open'));
+    assert.ok(!collapsed.html.includes('<script>'), 'Frontmatter must not emit raw <script>');
+    assert.ok(collapsed.html.includes('&lt;script&gt;alert(&quot;fm&quot;)&lt;/script&gt;'));
+    assert.ok(collapsed.html.includes('&lt;b&gt;安全&lt;/b&gt;'));
+    assert.ok(!collapsed.html.includes('<p class="md-paragraph">author:'), 'Raw YAML lines must be skipped');
+
+    // 2. expanded 模式（<details open>）
+    const expanded = await buildStandaloneHtml(
+      makeBaseOptions({
+        content: mdWithFrontmatter,
+        frontmatterDisplayMode: 'expanded',
+      })
+    );
+    assert.ok(expanded.html.includes('<details class="md-frontmatter" data-frontmatter-mode="expanded" open>'));
+    assert.ok(expanded.html.includes('--doc-code-line-height: 1.65;'));
+    assert.ok(expanded.html.includes('--doc-code-indent: 0em;'));
+
+    // 3. hidden 模式不渲染 Frontmatter 卡片也不泄漏原始 YAML 行
+    const hidden = await buildStandaloneHtml(
+      makeBaseOptions({
+        content: mdWithFrontmatter,
+        frontmatterDisplayMode: 'hidden',
+      })
+    );
+    assert.ok(!hidden.html.includes('<details class="md-frontmatter"'));
+    assert.ok(!hidden.html.includes('author: TeRiRi'));
+    assert.ok(hidden.html.includes('导出正文'));
+
+    // 4. useDocumentExport 完整透传三项偏好
+    const exportHookSrc = readSrc('src/hooks/useDocumentExport.ts');
+    assert.match(exportHookSrc, /codeBlockLineHeight:\s*es\.codeBlockLineHeight/);
+    assert.match(exportHookSrc, /codeBlockIndent:\s*es\.codeBlockIndent/);
+    assert.match(exportHookSrc, /frontmatterDisplayMode:\s*es\.frontmatterDisplayMode/);
+  });
 });

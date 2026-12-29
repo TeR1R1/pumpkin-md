@@ -207,6 +207,7 @@ export function handleVerticalVisualNavKey<TSlashItem, TWikilinkItem = unknown>(
     start,
     end,
     isMod,
+    expSlashCommand = true,
     slashMenuState,
     wikilinkMenuState,
     highlightPreRef,
@@ -223,7 +224,7 @@ export function handleVerticalVisualNavKey<TSlashItem, TWikilinkItem = unknown>(
     (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') ||
     isMod ||
     e.altKey ||
-    slashMenuState?.open ||
+    Boolean(expSlashCommand && slashMenuState?.open) ||
     wikilinkMenuState?.open ||
     !highlightPreRef.current
   ) {

@@ -85,9 +85,12 @@ export function useDocumentExport({
           fontStyle: es.fontStyle,
           fontSize: es.fontSize,
           lineHeight: es.lineHeight,
+          codeBlockLineHeight: es.codeBlockLineHeight,
           tableVisualStyle: es.tableVisualStyle,
           codeBlockStyle: es.codeBlockStyle,
+          codeBlockIndent: es.codeBlockIndent,
           quoteBlockStyle: es.quoteBlockStyle,
+          frontmatterDisplayMode: es.frontmatterDisplayMode,
         });
         toast(`已导出 ${result.filename}`);
       } catch (err) {

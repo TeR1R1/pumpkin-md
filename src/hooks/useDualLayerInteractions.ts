@@ -125,6 +125,7 @@ export function useDualLayerInteractions({
     autoPairRules: editorState.autoPairRules,
     expPushAnim: editorState.expPushAnim,
     expTableAlign: editorState.expTableAlign,
+    expSlashCommand: editorState.expSlashCommand,
     expInlineMath: editorState.expInlineMath,
     expUrlQuickOpen: editorState.expUrlQuickOpen,
     exactLineHeightPx: editorState.exactLineHeightPx,

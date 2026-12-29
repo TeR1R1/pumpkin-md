@@ -12,6 +12,7 @@ import {
 import type { SlashMenuStateSnapshot } from '../editorKeyHandlers/types';
 
 export interface UseSlashCommandStateDeps {
+  expSlashCommand: boolean;
   currentDoc: OpenFileTab | null;
   slashMenuState: SlashMenuStateSnapshot | null;
   textareaRef: React.RefObject<HTMLTextAreaElement | null>;
@@ -31,6 +32,7 @@ export interface UseSlashCommandStateDeps {
 
 /** 管理 `/` 斜杠菜单按需懒加载、拼音/模糊过滤、高频频次记录与动作/插值执行 */
 export function useSlashCommandState({
+  expSlashCommand,
   currentDoc,
   slashMenuState,
   textareaRef,
@@ -50,8 +52,15 @@ export function useSlashCommandState({
     return cached ? cached.loadSlashCommandUsage() : {};
   });
 
+  // 关闭斜杠指令开关时立即清空残留菜单状态，避免隐形菜单继续拦截键盘与浮层栈
   useEffect(() => {
-    if (!slashMenuState?.open || slashMod) return;
+    if (!expSlashCommand && slashMenuState !== null) {
+      setSlashMenuState(null);
+    }
+  }, [expSlashCommand, slashMenuState, setSlashMenuState]);
+
+  useEffect(() => {
+    if (!expSlashCommand || !slashMenuState?.open || slashMod) return;
     let cancelled = false;
     void loadSlashCommands().then((mod) => {
       if (!cancelled) {
@@ -62,7 +71,7 @@ export function useSlashCommandState({
     return () => {
       cancelled = true;
     };
-  }, [slashMenuState?.open, slashMod]);
+  }, [expSlashCommand, slashMenuState?.open, slashMod]);
 
   const slashCommandItems = useMemo<SlashCommandItem[]>(
     () => (slashMod ? slashMod.createSlashCommandItems() : []),
@@ -70,12 +79,12 @@ export function useSlashCommandState({
   );
 
   const filteredSlashItems = useMemo(() => {
-    if (!slashMenuState?.open || !slashMod) return [];
+    if (!expSlashCommand || !slashMenuState?.open || !slashMod) return [];
     return slashMod.filterSlashCommands(slashCommandItems, slashMenuState.query, {
       group: slashMenuState.activeGroup ?? 'all',
       usage: slashUsage,
     });
-  }, [slashMenuState, slashCommandItems, slashMod, slashUsage]);
+  }, [expSlashCommand, slashMenuState, slashCommandItems, slashMod, slashUsage]);
 
   const executeSlashCommand = useCallback(
     (item: SlashCommandItem) => {

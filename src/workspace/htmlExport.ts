@@ -2,6 +2,7 @@ import type {
   CodeBlockStyleId,
   ColorPresetId,
   FontStyleId,
+  FrontmatterDisplayMode,
   QuoteBlockStyleId,
   SemanticPalette,
   TableColumnAlign,
@@ -50,6 +51,10 @@ import {
   resolveInlineCommandVisualState,
 } from '../utils/inlineSettingLinks';
 import { triggerBlobDownload } from './zipExportLoader';
+import {
+  parseYamlFrontmatterBlock,
+  type YamlFrontmatterBlock,
+} from '../utils/frontmatterAndFootnoteHelpers';
 
 export interface StandaloneHtmlExportOptions {
   title: string;
@@ -59,9 +64,12 @@ export interface StandaloneHtmlExportOptions {
   fontStyle: FontStyleId;
   fontSize: number;
   lineHeight: number;
+  codeBlockLineHeight?: number;
   tableVisualStyle: TableVisualStyleId;
   codeBlockStyle: CodeBlockStyleId;
+  codeBlockIndent?: number;
   quoteBlockStyle: QuoteBlockStyleId;
+  frontmatterDisplayMode?: FrontmatterDisplayMode;
   docPath?: string;
   exportedAt?: Date;
   renderMath?: (expr: string, displayMode: boolean) => Promise<KatexRenderResult>;
@@ -156,7 +164,8 @@ export function extractMathExpressions(content: string): MathFormulaItem[] {
     items.push({ expr: trimmed, displayMode });
   };
 
-  let i = 0;
+  const frontmatter = parseYamlFrontmatterBlock(lines);
+  let i = frontmatter ? frontmatter.endLineIdx + 1 : 0;
   while (i < lines.length) {
     const trimmed = lines[i].trim();
 
@@ -548,6 +557,41 @@ function renderCodeBlockHtml(
 </div>`;
 }
 
+function renderFrontmatterHtml(
+  frontmatter: YamlFrontmatterBlock,
+  mode: 'collapsed' | 'expanded'
+): string {
+  const openAttr = mode === 'expanded' ? ' open' : '';
+  const rowsHtml = frontmatter.entries
+    .map((entry) => {
+      const safeKey = escapeHtml(entry.key);
+      let valHtml: string;
+      if (entry.kind === 'list') {
+        valHtml =
+          entry.values.length > 0
+            ? `<span class="md-frontmatter-chips">${entry.values
+                .map((v) => `<span class="md-frontmatter-chip">${escapeHtml(v)}</span>`)
+                .join('')}</span>`
+            : '<span class="md-frontmatter-empty">—</span>';
+      } else {
+        const scalar = entry.values[0] ?? entry.rawValue;
+        valHtml = scalar
+          ? `<span class="md-frontmatter-value">${escapeHtml(scalar)}</span>`
+          : '<span class="md-frontmatter-empty">—</span>';
+      }
+      return `<div class="md-frontmatter-row"><span class="md-frontmatter-key">${safeKey}</span>${valHtml}</div>`;
+    })
+    .join('');
+
+  return `<details class="md-frontmatter" data-frontmatter-mode="${mode}"${openAttr}>
+  <summary class="md-frontmatter-summary">
+    <span class="md-frontmatter-title">文档属性</span>
+    <span class="md-frontmatter-count">${frontmatter.entries.length} 项</span>
+  </summary>
+  <div class="md-frontmatter-body">${rowsHtml}</div>
+</details>`;
+}
+
 function renderMarkdownBodyHtml(
   content: string,
   options: StandaloneHtmlExportOptions,
@@ -563,6 +607,16 @@ function renderMarkdownBodyHtml(
   };
 
   let i = 0;
+  const frontmatter = parseYamlFrontmatterBlock(lines);
+  const frontmatterDisplayMode: FrontmatterDisplayMode =
+    options.frontmatterDisplayMode ?? 'collapsed';
+  if (frontmatter) {
+    if (frontmatterDisplayMode !== 'hidden') {
+      blocks.push(renderFrontmatterHtml(frontmatter, frontmatterDisplayMode));
+    }
+    i = frontmatter.endLineIdx + 1;
+  }
+
   while (i < lines.length) {
     const line = lines[i];
     const trimmed = line.trim();
@@ -834,6 +888,20 @@ function buildStandaloneStylesheet(
   const monoFontFamily =
     FONT_STYLE_PRESETS.find((f) => f.id === 'mono')?.fontFamily ??
     "'JetBrains Mono', 'SF Mono', monospace";
+  const codeBlockLineHeight =
+    typeof options.codeBlockLineHeight === 'number' &&
+    Number.isFinite(options.codeBlockLineHeight) &&
+    options.codeBlockLineHeight > 0
+      ? options.codeBlockLineHeight
+      : 1.65;
+  const codeBlockIndent =
+    typeof options.codeBlockIndent === 'number' &&
+    Number.isFinite(options.codeBlockIndent) &&
+    options.codeBlockIndent > 0
+      ? options.codeBlockIndent
+      : 0;
+  const codeBlockIndentEm =
+    codeBlockIndent > 0 ? Math.round(codeBlockIndent * 0.9 * 100) / 100 : 0;
 
   return `
     :root {
@@ -843,6 +911,8 @@ function buildStandaloneStylesheet(
       --doc-mono-family: ${monoFontFamily};
       --doc-font-size: ${options.fontSize}px;
       --doc-line-height: ${options.lineHeight};
+      --doc-code-line-height: ${codeBlockLineHeight};
+      --doc-code-indent: ${codeBlockIndentEm}em;
     }
 
     *, *::before, *::after { box-sizing: border-box; }
@@ -926,7 +996,7 @@ function buildStandaloneStylesheet(
       padding: 0.9rem 1.25rem;
       font-family: var(--doc-mono-family);
       font-size: 0.86em;
-      line-height: 1.65;
+      line-height: var(--doc-code-line-height, 1.65);
       overflow-x: auto;
     }
     .md-code-card {
@@ -958,9 +1028,49 @@ function buildStandaloneStylesheet(
     .md-code-dot-green { background: rgba(129, 201, 149, 0.55); }
     .md-code-lang { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--md-aside); }
     .md-code-count { font-size: 11px; color: var(--md-aside); font-variant-numeric: tabular-nums; }
-    .md-code-pre { margin: 0; white-space: pre; overflow-x: auto; font-family: var(--doc-mono-family); color: var(--md-text); }
+    .md-code-pre { margin: 0; padding-left: var(--doc-code-indent, 0em); white-space: pre; overflow-x: auto; font-family: var(--doc-mono-family); color: var(--md-text); }
     .md-code-line { min-height: 1.4em; }
     .md-code-comment { font-style: italic; }
+
+    .md-frontmatter {
+      margin: 0 0 1.25rem;
+      border-radius: 0.85rem;
+      border: 1px solid var(--border-subtle);
+      background-color: var(--surface-code-minimal);
+      font-size: 0.86em;
+    }
+    .md-frontmatter-summary {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0.6rem 0.9rem;
+      cursor: pointer;
+      color: var(--md-aside);
+      font-weight: 500;
+      user-select: none;
+    }
+    .md-frontmatter-title { color: var(--md-heading); }
+    .md-frontmatter-count { font-family: var(--doc-mono-family); font-size: 11px; font-variant-numeric: tabular-nums; }
+    .md-frontmatter-body {
+      border-top: 1px solid var(--border-subtle);
+      padding: 0.65rem 0.9rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.4rem;
+    }
+    .md-frontmatter-row { display: flex; align-items: baseline; gap: 0.75rem; line-height: 1.5; }
+    .md-frontmatter-key { min-width: 5.5rem; color: var(--md-aside); font-family: var(--doc-mono-family); font-size: 0.9em; flex-shrink: 0; }
+    .md-frontmatter-value { color: var(--md-text); word-break: break-word; }
+    .md-frontmatter-empty { color: var(--md-aside); }
+    .md-frontmatter-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+    .md-frontmatter-chip {
+      display: inline-block;
+      padding: 0.08em 0.5em;
+      border-radius: 9999px;
+      background-color: var(--md-emphasis-bg);
+      color: var(--md-heading);
+      font-size: 0.9em;
+    }
 
     .md-table-wrap { margin: 0.95rem 0; overflow-x: auto; }
     .md-table-minimal { border-top: 1px solid var(--border-subtle); border-bottom: 1px solid var(--border-subtle); }
@@ -1140,7 +1250,7 @@ function buildStandaloneStylesheet(
       }
 
       .md-heading { break-after: avoid; page-break-after: avoid; }
-      .md-code-block, .md-table-wrap, .md-callout, .md-quote, .md-math-block, .md-image-figure, .md-image-placeholder {
+      .md-code-block, .md-table-wrap, .md-callout, .md-quote, .md-math-block, .md-image-figure, .md-image-placeholder, .md-frontmatter {
         break-inside: avoid;
         page-break-inside: avoid;
       }

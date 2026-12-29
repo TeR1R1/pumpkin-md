@@ -3,6 +3,7 @@ import type {
   CodeBlockStyleId,
   ColorPresetId,
   FontStyleId,
+  FrontmatterDisplayMode,
   QuoteBlockStyleId,
   TableVisualStyleId,
 } from '../types/editor';
@@ -42,6 +43,7 @@ export interface PrintDocumentViewProps {
   codeBlockStyle: CodeBlockStyleId;
   codeBlockIndent: number;
   quoteBlockStyle: QuoteBlockStyleId;
+  frontmatterDisplayMode?: FrontmatterDisplayMode;
   onPrintComplete: () => void;
 }
 
@@ -108,6 +110,7 @@ export const PrintDocumentView = React.memo(function PrintDocumentView({
   codeBlockStyle,
   codeBlockIndent,
   quoteBlockStyle,
+  frontmatterDisplayMode = 'collapsed',
   onPrintComplete,
 }: PrintDocumentViewProps) {
   const lines = useMemo(() => job.content.split('\n'), [job.content]);
@@ -217,6 +220,7 @@ export const PrintDocumentView = React.memo(function PrintDocumentView({
           docPath: job.docPath,
           codeBlockLineHeight,
           codeBlockIndent,
+          frontmatterDisplayMode,
           staticInlineCommands: true,
         }
       ),
@@ -229,6 +233,7 @@ export const PrintDocumentView = React.memo(function PrintDocumentView({
       codeBlockLineHeight,
       codeBlockIndent,
       quoteBlockStyle,
+      frontmatterDisplayMode,
       lines,
       mathReady,
     ]

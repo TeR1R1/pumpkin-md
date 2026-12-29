@@ -797,4 +797,50 @@ describe('Site-wide overlay stack, ARIA semantics, and motion preservation contr
       'ExplorerContextMenu must set skipNextRestoreRef before creating file, creating directory, and renaming'
     );
   });
+
+  it('gates slash-menu with expSlashCommand and outline-rail-focus with showOutlineRail while clearing stale outline focus', () => {
+    const shortcutsSrc = readSrc('src/hooks/useGlobalShortcuts.ts');
+    assert.match(
+      shortcutsSrc,
+      /id:\s*'slash-menu',\s*\n\s*open:\s*Boolean\(expSlashCommand\s*&&\s*slashMenuState\?\.open\)/
+    );
+
+    const outlineSrc = readSrc('src/components/OutlineAndStatusBar.tsx');
+    assert.match(
+      outlineSrc,
+      /id:\s*'outline-rail-focus',\s*\n\s*open:\s*Boolean\(showOutlineRail\s*&&\s*!outlinePinned\s*&&\s*outlineFocused\)/
+    );
+    assert.match(
+      outlineSrc,
+      /if\s*\(!showOutlineRail\s*\|\|\s*\(!canShowOutlineRail\s*&&\s*!outlinePinnedRef\.current\)\)\s*\{\s*setOutlineHovered\(false\);\s*setOutlineFocused\(false\);/
+    );
+    // 完整保留 PR #189 的无障碍结构与浮层接入
+    assert.match(outlineSrc, /flex-row-reverse/);
+    assert.match(outlineSrc, /id:\s*'status-bar-details-popover'/);
+
+    // 验证浮层出栈后单次 Escape 直接命中下层有效浮层
+    const win = makeMockWindowTarget();
+    const manager = createOverlayStackManager(win.target);
+    const closed: string[] = [];
+
+    const disposeFocusMode = manager.register({
+      id: 'focus-mode',
+      priority: -10,
+      onClose: () => closed.push('focus-mode'),
+    });
+    const disposeOutline = manager.register({
+      id: 'outline-rail-focus',
+      onClose: () => closed.push('outline-rail-focus'),
+    });
+
+    // 关闭 showOutlineRail 后 outline-rail-focus 立即出栈
+    disposeOutline();
+
+    const { event, state } = makeEscapeEvent();
+    win.listeners[0].listener(event as unknown as KeyboardEvent);
+    assert.equal(state.prevented, true);
+    assert.deepEqual(closed, ['focus-mode']);
+
+    disposeFocusMode();
+  });
 });

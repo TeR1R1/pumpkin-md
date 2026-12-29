@@ -31,6 +31,10 @@ import {
   type SoundscapeResonatorProps,
 } from '../src/components/SoundscapeResonator';
 import {
+  createAmbientSoundscapeLoader,
+  type AmbientSoundscapeModule,
+} from '../src/utils/ambientSoundscapeLoader';
+import {
   CARD_PREF_MAPPING,
   createDefaultEditorPrefs,
   DEFAULT_EDITOR_PREFS,
@@ -222,7 +226,7 @@ describe('光学声景共鸣器 8 主题令牌与光学渲染计算', () => {
 });
 
 describe('渲染隔离、架构不变量与设置/快捷键接线', () => {
-  it('areSoundscapeResonatorPropsEqual 在弹窗关闭且开关未变时短路重渲染', () => {
+  it('areSoundscapeResonatorPropsEqual 在弹窗关闭且开关未变时放行后台音频控制属性并继续屏蔽无关视觉属性', () => {
     const base: SoundscapeResonatorProps = {
       enabled: true,
       open: false,
@@ -235,17 +239,36 @@ describe('渲染隔离、架构不变量与设置/快捷键接线', () => {
       onChangeMix: () => {},
     };
 
-    // 关闭态下即使主题、混音或回调引用变化，也直接短路
+    // 关闭态下无关视觉属性、回调引用或等值 mix 浅拷贝变化时继续短路
     assert.equal(
       areSoundscapeResonatorPropsEqual(base, {
         ...base,
         darkMode: false,
         colorPreset: 'mono',
-        masterVolume: 0.8,
-        mix: { rain: 0.9, brown: 0.1, wind: 0.2, fire: 0.3 },
+        mix: { ...DEFAULT_SOUNDSCAPE_MIX },
         onClose: () => {},
+        onChangeMasterVolume: () => {},
+        onChangeMix: () => {},
       }),
       true,
+    );
+
+    // 关闭态下修改总音量必须放行以实时同步后台音频引擎
+    assert.equal(
+      areSoundscapeResonatorPropsEqual(base, {
+        ...base,
+        masterVolume: 0.8,
+      }),
+      false,
+    );
+
+    // 关闭态下修改混音预设或重置混音必须放行以实时同步后台音频引擎
+    assert.equal(
+      areSoundscapeResonatorPropsEqual(base, {
+        ...base,
+        mix: { rain: 0.9, brown: 0.1, wind: 0.2, fire: 0.3 },
+      }),
+      false,
     );
 
     // open 变为 true 时必须重渲染
@@ -259,6 +282,79 @@ describe('渲染隔离、架构不变量与设置/快捷键接线', () => {
       areSoundscapeResonatorPropsEqual(base, { ...base, enabled: false }),
       false,
     );
+  });
+
+  it('ambientSoundscapeLoader 在首次异步加载完成前支持代际取消并同步加载期间最新音频参数，且未起播时不加载 chunk', async () => {
+    const createMockEngine = () => {
+      const calls: Array<{ fn: string; args: unknown[] }> = [];
+      const mod = {
+        startSoundscape: (...args: unknown[]) => calls.push({ fn: 'start', args }),
+        pauseSoundscape: () => calls.push({ fn: 'pause', args: [] }),
+        stopSoundscape: (immediate?: boolean) => calls.push({ fn: 'stop', args: [immediate] }),
+        updateSoundscapeMix: (mix: unknown) => calls.push({ fn: 'mix', args: [mix] }),
+        updateSoundscapeMasterVolume: (vol: unknown) => calls.push({ fn: 'volume', args: [vol] }),
+        setSoundscapeMuted: (muted: unknown) => calls.push({ fn: 'muted', args: [muted] }),
+        sampleSoundscapeSpectrum: () => ({ low: 0.2, mid: 0.3, high: 0.1, overall: 0.25 }),
+      } as unknown as AmbientSoundscapeModule;
+      return { calls, mod };
+    };
+
+    // 1. 未触发播放时 stop/pause 不加载 chunk
+    let idleImportCalls = 0;
+    const idleLoader = createAmbientSoundscapeLoader(() => {
+      idleImportCalls += 1;
+      return Promise.resolve(createMockEngine().mod);
+    });
+    idleLoader.stopSoundscape(false);
+    idleLoader.pauseSoundscape();
+    assert.equal(idleImportCalls, 0);
+    assert.equal(idleLoader.isSoundscapeEngineLoaded(), false);
+
+    // 2. 加载期间调用 stopSoundscape 立即作废在途起播
+    let resolveStop!: (m: AmbientSoundscapeModule) => void;
+    const stopMock = createMockEngine();
+    const stopLoader = createAmbientSoundscapeLoader(
+      () => new Promise<AmbientSoundscapeModule>((resolve) => { resolveStop = resolve; })
+    );
+    stopLoader.startSoundscape(DEFAULT_SOUNDSCAPE_MIX, 0.55, false);
+    assert.equal(stopLoader.isSoundscapeEngineLoaded(), false);
+    stopLoader.stopSoundscape(false);
+    resolveStop(stopMock.mod);
+    await stopLoader.loadAmbientSoundscapeEngine();
+    await Promise.resolve();
+    assert.equal(stopLoader.isSoundscapeEngineLoaded(), true);
+    assert.equal(stopMock.calls.length, 0, '加载完成前已 stop，加载后不应起播');
+
+    // 3. 加载期间调用 pauseSoundscape 同样作废在途起播
+    let resolvePause!: (m: AmbientSoundscapeModule) => void;
+    const pauseMock = createMockEngine();
+    const pauseLoader = createAmbientSoundscapeLoader(
+      () => new Promise<AmbientSoundscapeModule>((resolve) => { resolvePause = resolve; })
+    );
+    pauseLoader.startSoundscape(DEFAULT_SOUNDSCAPE_MIX, 0.6, false);
+    pauseLoader.pauseSoundscape();
+    resolvePause(pauseMock.mod);
+    await pauseLoader.loadAmbientSoundscapeEngine();
+    await Promise.resolve();
+    assert.equal(pauseMock.calls.length, 0, '加载完成前已 pause，加载后不应起播');
+
+    // 4. 加载期间调节音量/混音/静音，引擎就绪后应以最新参数起播
+    let resolveSync!: (m: AmbientSoundscapeModule) => void;
+    const syncMock = createMockEngine();
+    const syncLoader = createAmbientSoundscapeLoader(
+      () => new Promise<AmbientSoundscapeModule>((resolve) => { resolveSync = resolve; })
+    );
+    const updatedMix = { rain: 0.85, brown: 0.15, wind: 0.25, fire: 0.05 };
+    syncLoader.startSoundscape(DEFAULT_SOUNDSCAPE_MIX, 0.4, false);
+    syncLoader.updateSoundscapeMasterVolume(0.88);
+    syncLoader.updateSoundscapeMix(updatedMix);
+    syncLoader.setSoundscapeMuted(true);
+    resolveSync(syncMock.mod);
+    await syncLoader.loadAmbientSoundscapeEngine();
+    await Promise.resolve();
+    assert.equal(syncMock.calls.length, 1);
+    assert.equal(syncMock.calls[0].fn, 'start');
+    assert.deepEqual(syncMock.calls[0].args, [updatedMix, 0.88, true]);
   });
 
   it('默认关闭且纳入实验选项卡片一键重置映射', () => {

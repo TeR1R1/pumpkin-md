@@ -45,10 +45,7 @@ import {
   normalizeWordGoalTarget,
   type SoundscapeMix,
 } from '../utils/experimentalPrefsHelpers';
-import {
-  isSoundscapeEngineLoaded,
-  stopSoundscape,
-} from '../utils/ambientSoundscapeLoader';
+import { stopSoundscape } from '../utils/ambientSoundscapeLoader';
 import { soundscapeStore } from '../stores/soundscapeStore';
 import {
   normalizeDailyNoteDateFormatPref,
@@ -225,9 +222,7 @@ export function useEditorStateAndPrefs() {
   useEffect(() => {
     if (!expSoundscapeResonator) {
       setSoundscapeShowcaseOpen(false);
-      if (isSoundscapeEngineLoaded()) {
-        stopSoundscape(false);
-      }
+      stopSoundscape(false);
       soundscapeStore.reset();
     }
   }, [expSoundscapeResonator]);

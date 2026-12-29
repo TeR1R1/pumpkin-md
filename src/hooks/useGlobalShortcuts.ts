@@ -559,6 +559,7 @@ export function useGlobalShortcuts({
     setWritingHeatmapShowcaseOpen,
     setWordGoalShowcaseOpen,
     setFocusPrismShowcaseOpen,
+    expSlashCommand,
     slashMenuState,
     setSlashMenuState,
     wikilinkMenuState,
@@ -758,7 +759,7 @@ export function useGlobalShortcuts({
 
   useOverlayLayer({
     id: 'slash-menu',
-    open: Boolean(slashMenuState?.open),
+    open: Boolean(expSlashCommand && slashMenuState?.open),
     onClose: () => setSlashMenuState(null),
     isComposing: isImeComposing,
   });
