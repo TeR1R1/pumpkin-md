@@ -32,6 +32,7 @@ import {
   ChevronsUpDown,
   CheckSquare,
   Copy,
+  Image as ImageIcon,
   Presentation,
 } from 'lucide-react';
 import type { CommandPaletteSlice } from '../../hooks/useAppSlices';
@@ -147,6 +148,7 @@ export type BuildCommandItemsParams = Pick<
   | 'setShortcutsOpen'
   | 'exportDocumentAsHtml'
   | 'printDocument'
+  | 'openExcerptCardStudio'
   | 'openVersionHistory'
   | 'createMilestoneSnapshot'
   | 'toggleStarredFile'
@@ -221,6 +223,7 @@ export function buildCommandItems({
   setShortcutsOpen,
   exportDocumentAsHtml,
   printDocument,
+  openExcerptCardStudio,
   openVersionHistory,
   createMilestoneSnapshot,
   toggleStarredFile,
@@ -781,6 +784,18 @@ export function buildCommandItems({
       run: () => {
         closePalette(true);
         void createMilestoneSnapshot();
+      },
+    },
+    {
+      id: 'open-excerpt-card-studio',
+      title: '生成书摘长图卡片',
+      subtitle: '唤出独立书摘卡片工坊，自定义 8 套色盘、出版字体与画幅，输出 2x 高清 PNG 或复制到剪贴板',
+      keywords: '书摘 卡片 长图 导出 图片 分享 金句 png excerpt card studio share image',
+      badge: '按需唤出',
+      icon: <ImageIcon className="w-4 h-4" />,
+      run: () => {
+        closePalette(false);
+        openExcerptCardStudio();
       },
     },
     {
