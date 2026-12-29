@@ -8,6 +8,11 @@ import {
   type EditorTextareaLike,
   type SlashMenuStateSnapshot,
 } from '../src/hooks/editorKeyHandlers';
+import {
+  dispatchGlobalKeyDown,
+  type GlobalKeyDownEventLike,
+  type GlobalShortcutsContext,
+} from '../src/hooks/useGlobalShortcuts';
 import { DEFAULT_AUTO_PAIR_RULES } from '../src/utils/textHelpers';
 import type { PushActionSnapshot } from '../src/types/editor';
 
@@ -379,16 +384,21 @@ describe('editorKeyHandlers (dispatchEditorKeyDown)', () => {
       key: 'b',
       ctrlKey: true,
     });
+    assert.equal(boldSelected.handled, true);
+    assert.equal(boldSelected.prevented, true);
     assert.deepEqual(boldSelected.calls, ['wrap:**']);
 
-    const toggleExplorer = createKeyHarness({
+    // 无选区时编辑器层放行，交由全局快捷键层统一开关 / 收起工作区文件树
+    const noSelectionCtrlB = createKeyHarness({
       val: 'hello',
       start: 2,
       end: 2,
       key: 'b',
       ctrlKey: true,
     });
-    assert.equal(toggleExplorer.getExplorerOpen(), true);
+    assert.equal(noSelectionCtrlB.handled, false);
+    assert.equal(noSelectionCtrlB.prevented, false);
+    assert.equal(noSelectionCtrlB.getExplorerOpen(), false);
 
     const undo = createKeyHarness({ val: 'hello', start: 0, key: 'z', metaKey: true });
     assert.deepEqual(undo.calls, ['undo']);
@@ -481,5 +491,117 @@ describe('editorKeyHandlers (dispatchEditorKeyDown)', () => {
 
     const homeToLineStart = createKeyHarness({ val: '    hello', start: 4, key: 'Home' });
     assert.equal(homeToLineStart.ta.selectionStart, 0);
+  });
+
+  it('handles global Ctrl+B / Cmd+B across workspace, collapses pinned explorer, and yields to editor selection bold', () => {
+    let explorerPopoverOpen = false;
+    let explorerPinned = false;
+
+    const makeGlobalCtx = (overrides: Partial<GlobalShortcutsContext> = {}): GlobalShortcutsContext => ({
+      isComposingRef: { current: false },
+      lightboxImage: null,
+      setLightboxImage: () => {},
+      shortcutsOpen: false,
+      setShortcutsOpen: () => {},
+      activeTagFilter: null,
+      setActiveTagFilter: () => {},
+      explorerPopoverOpen,
+      setExplorerPopoverOpen: (v) => {
+        explorerPopoverOpen = typeof v === 'function' ? v(explorerPopoverOpen) : v;
+      },
+      explorerPinned,
+      setExplorerPinned: (v) => {
+        explorerPinned = typeof v === 'function' ? v(explorerPinned) : v;
+      },
+      creatingItem: null,
+      renamingItem: null,
+      controlCenterOpen: false,
+      setControlCenterOpen: () => {},
+      focusMode: false,
+      findOpen: false,
+      commandPaletteOpen: false,
+      setCommandPaletteOpen: () => {},
+      commandPaletteMode: 'files',
+      setCommandPaletteMode: () => {},
+      activeTabPath: '',
+      tabsRef: { current: [] },
+      readableMdMode: false,
+      setReadableMdMode: () => {},
+      setExpSplitView: () => {},
+      settingsMaximized: false,
+      setSettingsMaximized: () => {},
+      toggleFocusMode: () => {},
+      saveFileToDisk: async () => true,
+      showToast: () => {},
+      ...overrides,
+    });
+
+    const makeGlobalEvent = (
+      overrides: Partial<GlobalKeyDownEventLike> = {}
+    ): GlobalKeyDownEventLike & { prevented: boolean } => {
+      const ev = {
+        key: 'b',
+        keyCode: 66,
+        isComposing: false,
+        ctrlKey: true,
+        metaKey: false,
+        shiftKey: false,
+        altKey: false,
+        defaultPrevented: false,
+        prevented: false,
+        preventDefault() {
+          ev.prevented = true;
+        },
+        ...overrides,
+      };
+      return ev;
+    };
+
+    // 1. 焦点在空工作区 / 编辑器外：Ctrl+B 切换浮层文件树
+    const openEv = makeGlobalEvent();
+    assert.equal(dispatchGlobalKeyDown(openEv, makeGlobalCtx()), true);
+    assert.equal(openEv.prevented, true);
+    assert.equal(explorerPopoverOpen, true);
+
+    const closeEv = makeGlobalEvent({ ctrlKey: false, metaKey: true });
+    assert.equal(dispatchGlobalKeyDown(closeEv, makeGlobalCtx()), true);
+    assert.equal(closeEv.prevented, true);
+    assert.equal(explorerPopoverOpen, false);
+
+    // 2. 固定态：Ctrl+B 直接收起固定侧栏并保持浮层关闭
+    explorerPinned = true;
+    explorerPopoverOpen = true;
+    const unpinEv = makeGlobalEvent();
+    assert.equal(dispatchGlobalKeyDown(unpinEv, makeGlobalCtx()), true);
+    assert.equal(unpinEv.prevented, true);
+    assert.equal(explorerPinned, false);
+    assert.equal(explorerPopoverOpen, false);
+
+    // 3. 编辑器有非空选区：全局层放行（不切换侧栏）
+    const taWithSelection = {
+      value: 'hello world',
+      selectionStart: 0,
+      selectionEnd: 5,
+    } as unknown as HTMLTextAreaElement;
+    const boldEv = makeGlobalEvent();
+    assert.equal(
+      dispatchGlobalKeyDown(
+        boldEv,
+        makeGlobalCtx({ textareaRef: { current: taWithSelection } })
+      ),
+      false
+    );
+    assert.equal(boldEv.prevented, false);
+    assert.equal(explorerPopoverOpen, false);
+
+    // 4. 编辑器已消费并阻止默认事件时同样放行
+    const alreadyHandledEv = makeGlobalEvent({ defaultPrevented: true });
+    assert.equal(dispatchGlobalKeyDown(alreadyHandledEv, makeGlobalCtx()), false);
+    assert.equal(explorerPopoverOpen, false);
+
+    // 5. Ctrl+Shift+B 不误触文件树切换
+    const shiftEv = makeGlobalEvent({ shiftKey: true });
+    assert.equal(dispatchGlobalKeyDown(shiftEv, makeGlobalCtx()), false);
+    assert.equal(explorerPopoverOpen, false);
   });
 });

@@ -41,7 +41,10 @@ import { useSettingsRegistry } from './useSettingsRegistry';
 import { usePinContextMenu } from './usePinContextMenu';
 import { PinContextMenuPortal } from './PinContextMenuPortal';
 import { useOverlayLayer } from '../../hooks/useOverlayLayer';
-import { useFocusTrapAndRestore } from '../../hooks/useFocusTrapAndRestore';
+import {
+  getTrapFocusableElements,
+  useFocusTrapAndRestore,
+} from '../../hooks/useFocusTrapAndRestore';
 import { computeNextVerticalIndex } from '../../utils/settingsKeyboardNav';
 import { Z_CLASS } from '../../constants/zIndex';
 import {
@@ -275,12 +278,57 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
     return () => window.cancelAnimationFrame(rafId);
   }, [searchQuery, performSmoothScrollToCategory]);
 
+  const mainContainerRef = useRef<HTMLElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const resetModalRef = useRef<HTMLDivElement | null>(null);
   const categoryTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const activeCategoryIndex = useMemo(() => {
     const idx = CATEGORY_META.findIndex((cat) => cat.id === activeCategory);
     return idx >= 0 ? idx : 0;
   }, [activeCategory]);
+
+  useFocusTrapAndRestore({
+    open: props.settingsMaximized,
+    containerRef: mainContainerRef,
+    initialFocusRef: searchInputRef,
+    overlayId: 'maximized-settings',
+  });
+
+  const handleSearchInputKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLInputElement>) => {
+      if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      if (e.key !== 'ArrowDown') return;
+
+      const container = scrollContainerRef.current;
+      if (!container) return;
+
+      let target: HTMLElement | null = null;
+      const settingItems = Array.from(
+        container.querySelectorAll<HTMLElement>('[data-setting-item-id]')
+      );
+      for (const itemEl of settingItems) {
+        const focusables = getTrapFocusableElements(itemEl);
+        if (focusables.length > 0) {
+          target = focusables[0];
+          break;
+        }
+      }
+      if (!target) {
+        const fallbackFocusables = getTrapFocusableElements(container);
+        target = fallbackFocusables[0] ?? null;
+      }
+      if (!target) return;
+
+      e.preventDefault();
+      target.scrollIntoView?.({
+        block: 'nearest',
+        behavior: reducedMotion ? 'auto' : 'smooth',
+      });
+      target.focus({ preventScroll: true });
+    },
+    [reducedMotion]
+  );
 
   useOverlayLayer({
     id: 'maximized-settings-reset-modal',
@@ -723,6 +771,8 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
 
   return (
     <motion.main
+      ref={mainContainerRef}
+      tabIndex={-1}
       initial={pageTransitionVariants?.initial}
       animate={pageTransitionVariants?.animate}
       exit={pageTransitionVariants?.exit}
@@ -757,6 +807,8 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
                 aria-label="搜索设置项"
                 data-testid="settings-search-input"
                 className="w-full bg-transparent text-xs focus-ring-inner placeholder:text-[var(--text-muted)]"
+                ref={searchInputRef}
+                onKeyDown={handleSearchInputKeyDown}
               />
               <SmoothPresence show={Boolean(searchQuery)} className="inline-flex shrink-0">
                 <button

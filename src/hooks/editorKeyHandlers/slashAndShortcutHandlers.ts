@@ -236,7 +236,6 @@ export function handleEditorShortcutKey<TSlashItem, TWikilinkItem = unknown>(
     lastPushActionRef,
     saveFileToDisk,
     wrapEditorSelection,
-    setExplorerPopoverOpen,
     setFontSize,
     handleUndo,
     handleRedo,
@@ -252,14 +251,13 @@ export function handleEditorShortcutKey<TSlashItem, TWikilinkItem = unknown>(
     saveFileToDisk(docPath, val, true);
     return true;
   }
-  if (isMod && lowerKey === 'b') {
-    e.preventDefault();
+  if (isMod && lowerKey === 'b' && !e.shiftKey && !e.altKey) {
     if (start !== end) {
+      e.preventDefault();
       wrapEditorSelection('**');
-    } else {
-      setExplorerPopoverOpen((v) => !v);
+      return true;
     }
-    return true;
+    return false;
   }
   if (isMod && lowerKey === 'i' && !e.shiftKey) {
     if (start !== end) {

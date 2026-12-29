@@ -13,6 +13,7 @@ import {
   filterTrapFocusableElements,
   handleFocusTrapTabKey,
   resolveRestoreFocusTarget,
+  shouldAbortRestoreFocus,
   type TrapFocusableElementLike,
   type TrapKeyDownEventLike,
 } from '../src/hooks/useFocusTrapAndRestore.ts';
@@ -430,6 +431,47 @@ describe('useFocusTrapAndRestore: focus trap cycle and disconnected restore fall
     // document.body is never treated as a valid restore target
     assert.equal(resolveRestoreFocusTarget(body, null, doc), queriedProxy);
   });
+
+  it('aborts async focus restoration when another overlay is active or focus moved into another dialog/menu', () => {
+    const body = makeFocusable('body');
+    const closingDialog = makeFocusable('closing-dialog');
+    const nextDialog = makeFocusable('next-dialog');
+    const inNextDialog = makeFocusable('in-next-dialog', {
+      closest: (sel) => (sel.includes('role="dialog"') ? nextDialog : null),
+    });
+    const inClosingDialog = makeFocusable('in-closing-dialog', {
+      closest: (sel) => (sel.includes('role="dialog"') ? closingDialog : null),
+    });
+    const topbarBtn = makeFocusable('topbar-btn', {
+      closest: () => null,
+    });
+
+    // Another overlay is open in stack -> must abort
+    assert.equal(
+      shouldAbortRestoreFocus(1, { body, activeElement: body }, closingDialog),
+      true
+    );
+
+    // Stack empty, but focus already moved into another dialog/menu -> must abort
+    assert.equal(
+      shouldAbortRestoreFocus(0, { body, activeElement: inNextDialog }, closingDialog),
+      true
+    );
+
+    // Stack empty and activeElement is body, topbar button, or inside closing container -> allow restore
+    assert.equal(
+      shouldAbortRestoreFocus(0, { body, activeElement: body }, closingDialog),
+      false
+    );
+    assert.equal(
+      shouldAbortRestoreFocus(0, { body, activeElement: topbarBtn }, closingDialog),
+      false
+    );
+    assert.equal(
+      shouldAbortRestoreFocus(0, { body, activeElement: inClosingDialog }, closingDialog),
+      false
+    );
+  });
 });
 
 describe('Slash and Wikilink menu Escape propagation stop', () => {
@@ -579,5 +621,30 @@ describe('Site-wide overlay stack, ARIA semantics, and motion preservation contr
     assert.match(readSrc('src/components/FindReplaceBar.tsx'), /useOverlayLayer\(/);
     assert.match(readSrc('src/components/CommandPalette.tsx'), /useOverlayLayer\(/);
     assert.match(readSrc('src/hooks/useGlobalShortcuts.ts'), /useOverlayLayer\(/);
+
+    // TagAggregationPopover & FloatingExplorerPopover complete dialog semantics and focus trap while preserving motion
+    const tagPopoverSrc = readSrc('src/components/TagAggregationPopover.tsx');
+    assert.match(tagPopoverSrc, /role="dialog"/);
+    assert.match(tagPopoverSrc, /aria-modal="true"/);
+    assert.match(tagPopoverSrc, /aria-label="标签聚合筛选"/);
+    assert.match(tagPopoverSrc, /tabIndex=\{-1\}/);
+    assert.match(tagPopoverSrc, /useFocusTrapAndRestore\(/);
+    assert.match(tagPopoverSrc, /overlayId:\s*'active-tag-filter'/);
+    assert.match(tagPopoverSrc, /SmoothSwap/);
+    assert.match(tagPopoverSrc, /SmoothResizeContainer/);
+    assert.match(tagPopoverSrc, /tagAggregationActivePill/);
+
+    const explorerSidebarSrc = readSrc('src/components/ExplorerSidebar.tsx');
+    assert.match(explorerSidebarSrc, /role="dialog"/);
+    assert.match(explorerSidebarSrc, /aria-modal="true"/);
+    assert.match(explorerSidebarSrc, /aria-label="工作区文件树"/);
+    assert.match(explorerSidebarSrc, /tabIndex=\{-1\}/);
+    assert.match(explorerSidebarSrc, /useFocusTrapAndRestore\(/);
+    assert.match(explorerSidebarSrc, /overlayId:\s*'explorer-popover'/);
+
+    const pinMenuSrc = readSrc('src/components/settings/PinContextMenuPortal.tsx');
+    assert.match(pinMenuSrc, /useMenuKeyboardNav\(/);
+    assert.match(pinMenuSrc, /onKeyDown=\{onMenuKeyDown\}/);
+    assert.equal((pinMenuSrc.match(/role="menuitem"/g) ?? []).length, 4);
   });
 });

@@ -12,6 +12,7 @@ export interface GlobalKeyDownEventLike {
   metaKey: boolean;
   shiftKey: boolean;
   altKey: boolean;
+  defaultPrevented?: boolean;
   preventDefault: () => void;
 }
 
@@ -25,6 +26,8 @@ export interface GlobalShortcutsContext {
   setActiveTagFilter: EditorStateAndPrefs['setActiveTagFilter'];
   explorerPopoverOpen: EditorStateAndPrefs['explorerPopoverOpen'];
   setExplorerPopoverOpen: EditorStateAndPrefs['setExplorerPopoverOpen'];
+  explorerPinned?: EditorStateAndPrefs['explorerPinned'];
+  setExplorerPinned?: EditorStateAndPrefs['setExplorerPinned'];
   creatingItem: EditorStateAndPrefs['creatingItem'];
   renamingItem: EditorStateAndPrefs['renamingItem'];
   controlCenterOpen: EditorStateAndPrefs['controlCenterOpen'];
@@ -208,6 +211,20 @@ export function dispatchGlobalKeyDown(
   const isMod = e.ctrlKey || e.metaKey;
   if (!isMod) return false;
   const key = e.key.toLowerCase();
+
+  if (key === 'b' && !e.shiftKey && !e.altKey) {
+    if (e.defaultPrevented || getActiveEditorSelectionText(ctx).length > 0) {
+      return false;
+    }
+    e.preventDefault();
+    if (ctx.explorerPinned && ctx.setExplorerPinned) {
+      ctx.setExplorerPinned(false);
+      ctx.setExplorerPopoverOpen(false);
+    } else {
+      ctx.setExplorerPopoverOpen((v) => !v);
+    }
+    return true;
+  }
 
   if (key === 'f' && !e.shiftKey && !e.altKey) {
     if (!ctx.activeTabPath || ctx.settingsMaximized) return false;
@@ -442,6 +459,8 @@ export function useGlobalShortcuts({
     setControlCenterOpen,
     explorerPopoverOpen,
     setExplorerPopoverOpen,
+    explorerPinned,
+    setExplorerPinned,
     creatingItem,
     renamingItem,
     readableMdMode,
@@ -532,6 +551,8 @@ export function useGlobalShortcuts({
     setActiveTagFilter,
     explorerPopoverOpen,
     setExplorerPopoverOpen,
+    explorerPinned,
+    setExplorerPinned,
     creatingItem,
     renamingItem,
     controlCenterOpen,
@@ -595,6 +616,8 @@ export function useGlobalShortcuts({
     setActiveTagFilter,
     explorerPopoverOpen,
     setExplorerPopoverOpen,
+    explorerPinned,
+    setExplorerPinned,
     creatingItem,
     renamingItem,
     controlCenterOpen,
@@ -667,7 +690,7 @@ export function useGlobalShortcuts({
 
   useOverlayLayer({
     id: 'explorer-popover',
-    open: Boolean(explorerPopoverOpen),
+    open: Boolean(explorerPopoverOpen && !explorerPinned),
     canClose: () => !latestRef.current.creatingItem && !latestRef.current.renamingItem,
     onClose: () => latestRef.current.setExplorerPopoverOpen(false),
     isComposing: isImeComposing,

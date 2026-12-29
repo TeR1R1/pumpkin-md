@@ -8,6 +8,7 @@ import { INSTANT_TRANSITION, useMotionConfig } from '../contexts/MotionConfigCon
 import { SmoothResizeContainer } from './MotionPrimitives';
 import { ExplorerPanelContent } from './explorer/ExplorerPanelContent';
 import type { ExplorerContextMenuState } from './explorer/ExplorerContextMenu';
+import { useFocusTrapAndRestore } from '../hooks/useFocusTrapAndRestore';
 
 function useExplorerContextMenu() {
   const [ctxMenu, setCtxMenu] = useState<ExplorerContextMenuState | null>(null);
@@ -77,6 +78,13 @@ export const FloatingExplorerPopover = React.memo(function FloatingExplorerPopov
   const backdropTransition = uiScrimTransition;
   const panelTransition = reducedMotion ? INSTANT_TRANSITION : uiPopoverTransition;
   const isFloatingOpen = explorerPopoverOpen && !explorerPinned;
+  const panelRef = useRef<HTMLDivElement | null>(null);
+
+  useFocusTrapAndRestore({
+    open: isFloatingOpen,
+    containerRef: panelRef,
+    overlayId: 'explorer-popover',
+  });
 
   return (
     <AnimatePresence>
@@ -97,6 +105,11 @@ export const FloatingExplorerPopover = React.memo(function FloatingExplorerPopov
       {isFloatingOpen && (
         <motion.div
           key="floating-explorer-panel"
+          ref={panelRef}
+          role="dialog"
+          aria-modal="true"
+          aria-label="工作区文件树"
+          tabIndex={-1}
           initial={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: -6 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: -6 }}
