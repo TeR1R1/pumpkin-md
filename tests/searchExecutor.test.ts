@@ -174,7 +174,7 @@ describe('Pure searchExecutor unit tests (without Express)', () => {
     }
   });
 
-  it('rejects unsafe/invalid regexes and interrupts slow regex via node:vm 100ms timeout', async () => {
+  it('rejects unsafe/invalid regexes and interrupts slow regex via node:vm 100ms timeout', async (t) => {
     const ws = await createSearchWorkspace();
     try {
       await fs.writeFile(path.join(ws.homeDir, 'slow.txt'), `${'a'.repeat(8000)}!`, 'utf-8');
@@ -195,10 +195,32 @@ describe('Pure searchExecutor unit tests (without Express)', () => {
           err.statusCode === 400
       );
 
+      // 模拟 VM 匹配阶段执行超时（编译阶段放行，匹配阶段抛出 ERR_SCRIPT_EXECUTION_TIMEOUT）
+      const originalRunInContext = vm.Script.prototype.runInContext;
+      t.mock.method(
+        vm.Script.prototype,
+        'runInContext',
+        function (
+          this: vm.Script,
+          contextifiedObject: vm.Context,
+          options?: vm.RunningScriptOptions
+        ) {
+          const isMatchCall =
+            typeof (contextifiedObject as { content?: unknown }).content === 'string' &&
+            (contextifiedObject as { content: string }).content.length > 0;
+          if (isMatchCall) {
+            const timeoutErr = new Error('Script execution timed out.') as Error & { code: string };
+            timeoutErr.code = 'ERR_SCRIPT_EXECUTION_TIMEOUT';
+            throw timeoutErr;
+          }
+          return originalRunInContext.call(this, contextifiedObject, options);
+        }
+      );
+
       await assert.rejects(
         () =>
           executeWorkspaceSearch(ws.deps, {
-            query: 'a.*a.*a.*a.*a.*a.*a.*b',
+            query: 'a.*b',
             useRegex: true,
             maxRegexFileMs: 100,
           }),
@@ -280,17 +302,27 @@ describe('Pure searchExecutor unit tests (without Express)', () => {
     }
   });
 
-  it('拦截相邻重叠可变重复量词与嵌套固定量词展开乘积爆炸，且不误伤合法正则与既有超时测试模式', async () => {
+  it('拦截嵌套重叠分支、分组通配符、高阶字符分隔通配符与嵌套固定量词展开爆炸，且不误伤合法正则', async () => {
     const ws = await createSearchWorkspace();
     try {
       await fs.writeFile(
         path.join(ws.homeDir, 'patterns.md'),
-        'hello world\n12-34-56-\nfoo middle bar tail baz\n',
+        'hello world\n12-34-56-\nfoo middle bar tail baz\nalpha-beta-gamma\n',
         'utf-8'
       );
 
-      // 拦截相邻重叠可变重复量词与嵌套固定量词乘积爆炸
-      for (const unsafePattern of ['.*.*.*.*.*!@#', 'a+b*a+', '(((a{100}){100}){100})']) {
+      // 拦截相邻重叠可变重复量词、嵌套重叠分支、相邻分组可变重复量词、3段及以上字符分隔重叠通配符与嵌套固定量词乘积爆炸
+      for (const unsafePattern of [
+        '.*.*.*.*.*!@#',
+        'a+b*a+',
+        '(((a{100}){100}){100})',
+        '((a|aa))+!',
+        '(?:(a|aa))+!',
+        '(.*)(.*)(.*)(.*)(.*)!',
+        '(\\w+)(\\w+)',
+        '.*a.*a.*a.*a.*!',
+        'a.*a.*a.*a.*a.*a.*a.*b',
+      ]) {
         const staticRes = validateSearchRegex(unsafePattern);
         assert.equal(staticRes.safe, false, `预期拦截高风险正则：${unsafePattern}`);
         if (!staticRes.safe) {
@@ -306,17 +338,18 @@ describe('Pure searchExecutor unit tests (without Express)', () => {
         );
       }
 
-      // 合法正则与既有 VM 匹配超时用例模式不应被静态校验误杀
+      // 常用合法正则不应被静态校验误杀
       for (const safePattern of [
         '\\w+\\s+\\w+',
         '(\\d{2}-){3}',
         'foo.*bar.*baz',
-        'a.*a.*a.*a.*a.*a.*a.*b',
+        '\\w+-\\w+-\\w+',
+        '((foo|bar))+',
       ]) {
         assert.deepEqual(
           validateSearchRegex(safePattern),
           { safe: true },
-          `预期放行合法或既有超时测试正则：${safePattern}`
+          `预期放行合法正则：${safePattern}`
         );
       }
 

@@ -2,6 +2,7 @@ export const MAX_SEARCH_REGEX_LENGTH = 256;
 export const MAX_REGEX_GROUP_DEPTH = 8;
 export const MAX_REGEX_QUANTIFIER_COUNT = 100;
 export const MAX_REGEX_EXPANSION_PRODUCT = 1000;
+export const MAX_OVERLAPPING_QUANTIFIER_CHAIN = 2;
 
 export type SearchRegexErrorCode = 'REGEX_TOO_LONG' | 'UNSAFE_REGEX';
 
@@ -18,12 +19,15 @@ interface BranchAtom {
   firstSet: CharSet;
   matchSet: CharSet;
   nullable: boolean;
-  isVariableQuantified: boolean;
+  hasVariableRepeatingQuantifier: boolean;
+  hasOverlappingAlternation: boolean;
   maxExpansion: number;
 }
 
 interface GroupFrame {
   hasVariableQuantifier: boolean;
+  hasVariableRepeatingQuantifier: boolean;
+  hasOverlappingAlternation: boolean;
   maxExpansion: number;
   branches: BranchAtom[][];
 }
@@ -343,6 +347,59 @@ function hasOverlappingBranches(branches: BranchAtom[][]): boolean {
   return false;
 }
 
+function hasUnsafeSiblingOverlap(branch: BranchAtom[]): boolean {
+  if (branch.length < 2) return false;
+  const current = branch[branch.length - 1];
+  if (!current.hasVariableRepeatingQuantifier) return false;
+
+  let chainCount = 1;
+  let rightMatchSet = current.matchSet;
+  let separatorAtoms: BranchAtom[] = [];
+
+  for (let idx = branch.length - 2; idx >= 0; idx--) {
+    const prev = branch[idx];
+    if (prev.hasVariableRepeatingQuantifier) {
+      if (separatorAtoms.length === 0) {
+        // 相邻（或仅隔可空原子）的重叠可变重复量词直接拦截，如 .*.*、a+b*a+、(.*)(.*)、(\w+)(\w+)
+        if (charSetsOverlap(prev.matchSet, rightMatchSet)) {
+          return true;
+        }
+        if (!prev.nullable) {
+          break;
+        }
+        continue;
+      }
+
+      // 存在非空分隔原子：仅当每个分隔原子均与前驱或当前量词字符集重叠，且两侧量词本身字符集重叠时，累计重叠链段数
+      const separatorsBridge = separatorAtoms.every(
+        (sep) => charSetsOverlap(sep.matchSet, rightMatchSet) || charSetsOverlap(sep.matchSet, prev.matchSet)
+      );
+      if (separatorsBridge && charSetsOverlap(prev.matchSet, rightMatchSet)) {
+        chainCount += 1;
+        if (chainCount > MAX_OVERLAPPING_QUANTIFIER_CHAIN) {
+          return true;
+        }
+        rightMatchSet = prev.matchSet;
+        separatorAtoms = [];
+        continue;
+      }
+
+      // 分隔原子与两侧均无交集或两侧量词无交集：终止当前重叠链回溯传播
+      if (!separatorsBridge || !prev.nullable) {
+        chainCount = 1;
+        break;
+      }
+      continue;
+    }
+
+    if (!prev.nullable) {
+      separatorAtoms.push(prev);
+    }
+  }
+
+  return false;
+}
+
 const UNSAFE_RESULT: SearchRegexValidationResult = {
   safe: false,
   code: 'UNSAFE_REGEX',
@@ -359,7 +416,15 @@ export function validateSearchRegex(pattern: string): SearchRegexValidationResul
   }
 
   // Root frame represents the top-level pattern
-  const stack: GroupFrame[] = [{ hasVariableQuantifier: false, maxExpansion: 1, branches: [[]] }];
+  const stack: GroupFrame[] = [
+    {
+      hasVariableQuantifier: false,
+      hasVariableRepeatingQuantifier: false,
+      hasOverlappingAlternation: false,
+      maxExpansion: 1,
+      branches: [[]],
+    },
+  ];
 
   const currentFrame = () => stack[stack.length - 1];
   const currentBranch = () => {
@@ -399,7 +464,8 @@ export function validateSearchRegex(pattern: string): SearchRegexValidationResul
           firstSet: emptySet,
           matchSet: emptySet,
           nullable: true,
-          isVariableQuantified: false,
+          hasVariableRepeatingQuantifier: false,
+          hasOverlappingAlternation: false,
           maxExpansion: 1,
         };
         currentBranch().push(atom);
@@ -422,7 +488,8 @@ export function validateSearchRegex(pattern: string): SearchRegexValidationResul
         firstSet: cs,
         matchSet: cs,
         nullable: false,
-        isVariableQuantified: false,
+        hasVariableRepeatingQuantifier: false,
+        hasOverlappingAlternation: false,
         maxExpansion: 1,
       };
       currentBranch().push(atom);
@@ -439,7 +506,8 @@ export function validateSearchRegex(pattern: string): SearchRegexValidationResul
         firstSet: parsed.firstSet,
         matchSet: parsed.firstSet,
         nullable: false,
-        isVariableQuantified: false,
+        hasVariableRepeatingQuantifier: false,
+        hasOverlappingAlternation: false,
         maxExpansion: 1,
       };
       currentBranch().push(atom);
@@ -486,7 +554,13 @@ export function validateSearchRegex(pattern: string): SearchRegexValidationResul
         return UNSAFE_RESULT;
       }
 
-      stack.push({ hasVariableQuantifier: false, maxExpansion: 1, branches: [[]] });
+      stack.push({
+        hasVariableQuantifier: false,
+        hasVariableRepeatingQuantifier: false,
+        hasOverlappingAlternation: false,
+        maxExpansion: 1,
+        branches: [[]],
+      });
       lastAtom = null;
       lastClosedGroup = null;
       continue;
@@ -527,8 +601,17 @@ export function validateSearchRegex(pattern: string): SearchRegexValidationResul
         }
       }
       closed.maxExpansion = groupMaxExpansion;
+      const groupHasOverlappingAlternation =
+        closed.hasOverlappingAlternation || hasOverlappingBranches(closed.branches);
+      closed.hasOverlappingAlternation = groupHasOverlappingAlternation;
       if (closed.hasVariableQuantifier) {
         currentFrame().hasVariableQuantifier = true;
+      }
+      if (closed.hasVariableRepeatingQuantifier) {
+        currentFrame().hasVariableRepeatingQuantifier = true;
+      }
+      if (groupHasOverlappingAlternation) {
+        currentFrame().hasOverlappingAlternation = true;
       }
       if (groupMaxExpansion > currentFrame().maxExpansion) {
         currentFrame().maxExpansion = groupMaxExpansion;
@@ -537,10 +620,14 @@ export function validateSearchRegex(pattern: string): SearchRegexValidationResul
         firstSet: groupFirstSet,
         matchSet: groupMatchSet,
         nullable: groupNullable,
-        isVariableQuantified: false,
+        hasVariableRepeatingQuantifier: closed.hasVariableRepeatingQuantifier,
+        hasOverlappingAlternation: groupHasOverlappingAlternation,
         maxExpansion: groupMaxExpansion,
       };
       currentBranch().push(atom);
+      if (atom.hasVariableRepeatingQuantifier && hasUnsafeSiblingOverlap(currentBranch())) {
+        return UNSAFE_RESULT;
+      }
       lastAtom = atom;
       lastClosedGroup = closed;
       i += 1;
@@ -579,18 +666,12 @@ export function validateSearchRegex(pattern: string): SearchRegexValidationResul
             }
           }
 
-          // 校验同级分支中相邻重叠的可变重复量词（跳过中间可空原子），拦截如 .*.*.*.*.*!@#
+          // 校验同级分支中相邻重叠或字符分隔超限的可变重复量词，拦截如 .*.*.*.*.*!@#、.*a.*a.*a.*a.*!
           if (q.isVariable && q.isRepeating) {
-            lastAtom.isVariableQuantified = true;
-            const branch = currentBranch();
-            for (let idx = branch.length - 2; idx >= 0; idx--) {
-              const prev = branch[idx];
-              if (prev.isVariableQuantified && charSetsOverlap(prev.matchSet, lastAtom.matchSet)) {
-                return UNSAFE_RESULT;
-              }
-              if (!prev.nullable) {
-                break;
-              }
+            lastAtom.hasVariableRepeatingQuantifier = true;
+            currentFrame().hasVariableRepeatingQuantifier = true;
+            if (hasUnsafeSiblingOverlap(currentBranch())) {
+              return UNSAFE_RESULT;
             }
           }
 
@@ -599,8 +680,8 @@ export function validateSearchRegex(pattern: string): SearchRegexValidationResul
             if (lastClosedGroup.hasVariableQuantifier) {
               return UNSAFE_RESULT;
             }
-            // Repeated group with overlapping alternation branches: e.g. (a|aa)+
-            if (hasOverlappingBranches(lastClosedGroup.branches)) {
+            // Repeated group with overlapping alternation branches (including nested): e.g. (a|aa)+, ((a|aa))+!, (?:(a|aa))+!
+            if (lastClosedGroup.hasOverlappingAlternation) {
               return UNSAFE_RESULT;
             }
           }
@@ -621,7 +702,8 @@ export function validateSearchRegex(pattern: string): SearchRegexValidationResul
         firstSet: emptySet,
         matchSet: emptySet,
         nullable: true,
-        isVariableQuantified: false,
+        hasVariableRepeatingQuantifier: false,
+        hasOverlappingAlternation: false,
         maxExpansion: 1,
       };
       currentBranch().push(atom);
@@ -638,7 +720,8 @@ export function validateSearchRegex(pattern: string): SearchRegexValidationResul
         firstSet: wildcardSet,
         matchSet: wildcardSet,
         nullable: false,
-        isVariableQuantified: false,
+        hasVariableRepeatingQuantifier: false,
+        hasOverlappingAlternation: false,
         maxExpansion: 1,
       };
       currentBranch().push(atom);
@@ -654,7 +737,8 @@ export function validateSearchRegex(pattern: string): SearchRegexValidationResul
       firstSet: literalSet,
       matchSet: literalSet,
       nullable: false,
-      isVariableQuantified: false,
+      hasVariableRepeatingQuantifier: false,
+      hasOverlappingAlternation: false,
       maxExpansion: 1,
     };
     currentBranch().push(atom);

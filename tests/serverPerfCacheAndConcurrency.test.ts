@@ -262,6 +262,118 @@ describe('全文搜索有界文本 LRU 缓存、目录扫描缓存与并发治�
     }
   });
 
+  it('并发写操作触发 invalidateDirectoryScan() 后，滞后返回的旧目录扫描不得污染缓存，后续搜索立即命中新文件', async () => {
+    // 1. 单元测试 SearchCache 代际号校验与向后兼容性
+    const unitCache = createSearchCache({ dirScanTtlMs: 3000 });
+    const gen0 = unitCache.getDirectoryScanGeneration();
+    assert.equal(gen0, 0);
+    // 向后兼容：省略 expectedGeneration 时仍可写入并返回 true
+    assert.equal(unitCache.setDirectoryScan([], 3000, 1000), true);
+    assert.deepEqual(unitCache.getDirectoryScan(1000), []);
+
+    // 失效后代际号单调递增，持旧代际号写回被静默放弃且返回 false
+    unitCache.invalidateDirectoryScan();
+    const gen1 = unitCache.getDirectoryScanGeneration();
+    assert.equal(gen1, gen0 + 1);
+    assert.equal(unitCache.getDirectoryScan(1000), null);
+    assert.equal(unitCache.setDirectoryScan([], 3000, 1000, gen0), false);
+    assert.equal(unitCache.getDirectoryScan(1000), null);
+    assert.equal(unitCache.setDirectoryScan([], 3000, 1000, gen1), true);
+    assert.deepEqual(unitCache.getDirectoryScan(1000), []);
+
+    // 2. 端到端并发回归：搜索 A 在 scanDirectory 挂起期间触发写操作失效缓存，旧快照不得写回
+    const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'pumpkin-md-dir-gen-'));
+    const workspaceRoot = path.join(tempRoot, 'workspace');
+    await fs.mkdir(workspaceRoot, { recursive: true });
+
+    const config = createServerConfig({
+      workspaceRoot,
+      mirrorStatePath: path.join(tempRoot, 'mirror.json'),
+      isProd: true,
+      enableVite: false,
+      enableWatchers: false,
+      searchDirCacheTtlMs: 60_000,
+    });
+    const sseHub = createSseHub({ heartbeatIntervalMs: 60_000 });
+    const fsUtils = createFsUtils(config);
+    const mirror = createMirrorReconciler(config, fsUtils, sseHub);
+    await mirror.ensureHomeDirectory();
+    await fsUtils.warmupRootRealPaths();
+
+    try {
+      await fs.writeFile(path.join(config.homeDirPath, 'old.md'), 'STALE_SNAPSHOT_TOKEN', 'utf-8');
+      const searchCache = createSearchCache({ dirScanTtlMs: 60_000 });
+
+      let scanCalls = 0;
+      let scanAStarted!: () => void;
+      const scanAStartedPromise = new Promise<void>((resolve) => {
+        scanAStarted = resolve;
+      });
+      let releaseScanA!: () => void;
+      const scanAGate = new Promise<void>((resolve) => {
+        releaseScanA = resolve;
+      });
+
+      const origScan = fsUtils.scanDirectory;
+      const wrappedFsUtils = {
+        ...fsUtils,
+        scanDirectory: async (
+          dirAbsPath: string,
+          relPrefix: string,
+          filterSystem?: boolean,
+          excludeNames?: ReadonlySet<string>
+        ) => {
+          scanCalls += 1;
+          const callSeq = scanCalls;
+          // 在扫描开始前捕获当前目录列表（搜索 A 仅看到 old.md）
+          const snapshot = await origScan(dirAbsPath, relPrefix, filterSystem, excludeNames);
+          if (callSeq === 1) {
+            scanAStarted();
+            await scanAGate;
+          }
+          return snapshot;
+        },
+      };
+
+      const fixedNow = () => 50_000;
+
+      // 搜索 A 启动并在 scanDirectory 处挂起（此时 scanGeneration = 0，快照只含 old.md）
+      const searchAPromise = executeWorkspaceSearch(
+        { config, fsUtils: wrappedFsUtils, mirror, searchCache },
+        { query: 'STALE_SNAPSHOT_TOKEN', now: fixedNow }
+      );
+      await scanAStartedPromise;
+
+      // 并发写操作新建文件并触发目录缓存失效（dirScanGeneration 递增为 1）
+      await fs.writeFile(
+        path.join(config.homeDirPath, 'fresh-new.md'),
+        'FRESH_CONCURRENT_WRITE_TOKEN',
+        'utf-8'
+      );
+      searchCache.invalidateDirectoryScan();
+
+      // 放行搜索 A：其旧快照不得写入缓存
+      releaseScanA();
+      const resA = await searchAPromise;
+      assert.equal(resA.totalMatches, 1);
+      assert.equal(searchCache.getDirectoryScan(fixedNow()), null, '预期滞后返回的旧扫描快照不写回缓存');
+
+      // 搜索 B 立即执行：缓存未命中，触发第 2 次 scanDirectory 并立即命中新写入文件
+      const resB = await executeWorkspaceSearch(
+        { config, fsUtils: wrappedFsUtils, mirror, searchCache },
+        { query: 'FRESH_CONCURRENT_WRITE_TOKEN', now: fixedNow }
+      );
+      assert.equal(scanCalls, 2, '预期搜索 B 立即触发新一轮目录扫描');
+      assert.equal(resB.totalMatches, 1);
+      assert.equal(resB.groups[0].path, "/TeRiRi's Home/fresh-new.md");
+      assert.ok(searchCache.getDirectoryScan(fixedNow()) !== null, '预期搜索 B 完成后正常缓存最新目录快照');
+    } finally {
+      sseHub.close();
+      await mirror.close();
+      await fs.rm(tempRoot, { recursive: true, force: true });
+    }
+  });
+
   it('有界文本 LRU 缓存严格执行字节上限、条目上限与超限跳过策略', () => {
     const cache = createSearchCache({ maxBytes: 20, maxEntries: 2 });
 
