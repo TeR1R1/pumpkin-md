@@ -51,8 +51,7 @@ function renderTaskTextWithTags(
       return (
         <span
           key={`${part}-${idx}`}
-          role="button"
-          tabIndex={-1}
+          data-todo-inline-tag={part}
           title={`按 ${part} 筛选`}
           onClick={(e) => {
             e.stopPropagation();

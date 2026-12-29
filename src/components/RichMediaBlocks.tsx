@@ -291,15 +291,13 @@ export const SafeImagePreview = React.memo(function SafeImagePreview({
         />
       )}
       {canOpenLightbox && (
-        <button
-          type="button"
-          onClick={handleTriggerLightbox}
-          title="放大查看图片"
-          aria-label={alt ? `放大查看图片：${alt}` : '放大查看图片'}
-          className={`absolute top-2 right-2 p-1.5 rounded-full opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 focus-ring-surface transition-opacity cursor-pointer ${getSurfaceClass('pill', darkMode)}`}
+        <span
+          aria-hidden="true"
+          data-testid="safe-image-lightbox-badge"
+          className={`pointer-events-none absolute top-2 right-2 p-1.5 rounded-full opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity ${getSurfaceClass('pill', darkMode)}`}
         >
           <Maximize2 className="w-3.5 h-3.5" />
-        </button>
+        </span>
       )}
       {alt && !compact && (
         <span

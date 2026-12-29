@@ -24,6 +24,7 @@ export interface DualLayerCanvasProps {
   onMouseMove: React.MouseEventHandler<HTMLDivElement>;
   onMouseUp: React.MouseEventHandler<HTMLDivElement>;
   onContextMenu: React.MouseEventHandler<HTMLDivElement>;
+  onSurfaceKeyDown?: React.KeyboardEventHandler<HTMLDivElement>;
   hoveringCheckbox: boolean;
   hoveringCodeCopy: boolean;
 
@@ -100,6 +101,7 @@ export const DualLayerCanvas = React.memo(function DualLayerCanvas({
   onMouseMove,
   onMouseUp,
   onContextMenu,
+  onSurfaceKeyDown,
   hoveringCheckbox,
   hoveringCodeCopy,
   isEmpty = false,
@@ -160,6 +162,7 @@ export const DualLayerCanvas = React.memo(function DualLayerCanvas({
         onMouseMove={onMouseMove}
         onMouseUp={onMouseUp}
         onContextMenu={onContextMenu}
+        onKeyDown={onSurfaceKeyDown}
         data-md-instant-morph={disableInlineMorph ? 'true' : undefined}
         className={`flex-1 relative min-h-full min-w-0 select-none ${
           hoveringCheckbox || hoveringCodeCopy ? 'cursor-pointer' : 'cursor-text'

@@ -7,6 +7,7 @@ import { useDualLayerInputAndHistory } from './dualLayerInteractions/useDualLaye
 import { useDualLayerViewportScroll } from './dualLayerInteractions/useDualLayerViewportScroll';
 import { useDualLayerCompletionAndKeys } from './dualLayerInteractions/useDualLayerCompletionAndKeys';
 import { useDualLayerPointerInteractions } from './dualLayerInteractions/useDualLayerPointerInteractions';
+import { useEditorInlineActions } from './dualLayerInteractions/editorInlineActions';
 
 export interface DualLayerInteractionsDeps {
   editorState: EditorStateAndPrefs;
@@ -111,6 +112,7 @@ export function useDualLayerInteractions({
     getSelectionBoundingBox: metrics.getSelectionBoundingBox,
   });
 
+  const inlineActions = useEditorInlineActions({ editorState, workspaceSync, editorCommands });
   const completionAndKeys = useDualLayerCompletionAndKeys({
     currentDoc: editorState.currentDoc,
     regularFilesList: editorState.regularFilesList,
@@ -168,6 +170,7 @@ export function useDualLayerInteractions({
       editorState.setCommandPaletteOpen(true);
     },
     handleExecuteInlineCommand,
+    ...inlineActions,
   });
 
   const pointer = useDualLayerPointerInteractions({

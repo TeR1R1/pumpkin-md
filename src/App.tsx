@@ -25,6 +25,7 @@ import { useFileTreeOperations } from './hooks/useFileTreeOperations';
 import { useDualLayerMetrics } from './hooks/useDualLayerMetrics';
 import { useEditorCommands } from './hooks/useEditorCommands';
 import { useDualLayerInteractions } from './hooks/useDualLayerInteractions';
+import { useEditorInlineActions } from './hooks/dualLayerInteractions/editorInlineActions';
 import { useHubAndDocumentAnalysis } from './hooks/useHubAndDocumentAnalysis';
 import { useDocumentExport } from './hooks/useDocumentExport';
 import { useVersionHistory } from './hooks/useVersionHistory';
@@ -166,6 +167,12 @@ export default function App() {
     editorState,
     workspaceSync,
     versionHistory,
+  });
+
+  const commandPaletteEditorInlineActions = useEditorInlineActions({
+    editorState,
+    workspaceSync,
+    editorCommands,
   });
 
   const interactions = useDualLayerInteractions({
@@ -1110,7 +1117,10 @@ export default function App() {
       {/* Global Frosted-Glass Command Palette & Full-Text Search */}
       {commandPaletteMounted && (
         <Suspense fallback={null}>
-          <CommandPalette slice={commandPaletteSlice} />
+          <CommandPalette
+            slice={commandPaletteSlice}
+            editorInlineActions={commandPaletteEditorInlineActions}
+          />
         </Suspense>
       )}
 

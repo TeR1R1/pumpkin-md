@@ -4,6 +4,7 @@ import type { SlashCommandFilterTab } from '../../utils/slashCommands';
 
 export interface EditorKeyEventLike {
   key: string;
+  code?: string;
   keyCode: number;
   ctrlKey: boolean;
   metaKey: boolean;
@@ -116,6 +117,9 @@ export interface EditorKeyHandlerContext<TSlashItem = unknown, TWikilinkItem = u
   executeSlashCommand: (item: TSlashItem) => void;
   executeWikilinkCandidate?: (item: TWikilinkItem) => void;
   executeInlineCommand?: (rawUrl: string) => void;
+  toggleCurrentHeadingFold?: () => void;
+  toggleCurrentTaskLine?: () => void;
+  copyCurrentCodeBlock?: () => void;
   showToast: (msg: string) => void;
   setSlashMenuState: React.Dispatch<React.SetStateAction<SlashMenuStateSnapshot | null>>;
   setWikilinkMenuState?: React.Dispatch<React.SetStateAction<SlashMenuStateSnapshot | null>>;

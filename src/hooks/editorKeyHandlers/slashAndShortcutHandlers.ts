@@ -242,9 +242,34 @@ export function handleEditorShortcutKey<TSlashItem, TWikilinkItem = unknown>(
     deleteCurrentLine,
     applyEditorEdit,
     toggleLineQuote,
+    toggleCurrentHeadingFold,
+    toggleCurrentTaskLine,
+    copyCurrentCodeBlock,
   } = ctx;
 
+  if (e.nativeEvent?.isComposing || e.key === 'Process' || e.keyCode === 229) {
+    return false;
+  }
+
   const lowerKey = e.key.toLowerCase();
+
+  if (isMod && e.altKey && !e.shiftKey) {
+    if ((e.key === '[' || e.code === 'BracketLeft') && toggleCurrentHeadingFold) {
+      e.preventDefault();
+      toggleCurrentHeadingFold();
+      return true;
+    }
+    if ((lowerKey === 'l' || e.code === 'KeyL') && toggleCurrentTaskLine) {
+      e.preventDefault();
+      toggleCurrentTaskLine();
+      return true;
+    }
+    if ((lowerKey === 'c' || e.code === 'KeyC') && copyCurrentCodeBlock) {
+      e.preventDefault();
+      copyCurrentCodeBlock();
+      return true;
+    }
+  }
 
   if (isMod && lowerKey === 's') {
     e.preventDefault();

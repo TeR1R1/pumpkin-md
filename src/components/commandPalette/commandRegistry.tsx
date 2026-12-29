@@ -29,6 +29,9 @@ import {
   Grid2x2,
   Star,
   ListTodo,
+  ChevronsUpDown,
+  CheckSquare,
+  Copy,
 } from 'lucide-react';
 import type { CommandPaletteSlice } from '../../hooks/useAppSlices';
 import { useFocusPrismSummary } from '../../stores/focusPrismStore';
@@ -147,6 +150,9 @@ export type BuildCommandItemsParams = Pick<
 > & {
   closePalette: (restoreFocus?: boolean) => void;
   openTodosMode?: () => void;
+  toggleCurrentHeadingFold?: () => void;
+  toggleCurrentTaskLine?: () => void;
+  copyCurrentCodeBlock?: () => void;
 };
 
 export function buildCommandItems({
@@ -212,6 +218,9 @@ export function buildCommandItems({
   openDailyNote,
   showToast,
   openTodosMode,
+  toggleCurrentHeadingFold,
+  toggleCurrentTaskLine,
+  copyCurrentCodeBlock,
 }: BuildCommandItemsParams): CommandItem[] {
   const isCurrentDocStarred = Boolean(activeTabPath && starredFilePaths.includes(activeTabPath));
   const currentDocName = activeTabPath ? activeTabPath.split('/').pop() || activeTabPath : '';
@@ -648,6 +657,54 @@ export function buildCommandItems({
           parentPath: "/TeRiRi's Home",
           name: '',
         });
+      },
+    },
+    {
+      id: 'toggle-current-heading-fold',
+      title: '折叠 / 展开当前标题章节',
+      subtitle: '免离手折叠或展开光标所在标题章节（光标位于折叠区时自动归位至标题行尾）',
+      keywords: '折叠 展开 标题 章节 fold unfold collapse heading section',
+      shortcut: 'Ctrl+Alt+[',
+      icon: <ChevronsUpDown className="w-4 h-4" />,
+      run: () => {
+        closePalette(true);
+        if (!activeTabPath) {
+          showToast('当前没有打开中的文档');
+          return;
+        }
+        toggleCurrentHeadingFold?.();
+      },
+    },
+    {
+      id: 'toggle-current-task-line',
+      title: '切换当前行任务勾选状态',
+      subtitle: '在编辑态快速勾选或取消勾选光标所在行的 Markdown 任务复选框',
+      keywords: '任务 待办 勾选 复选框 切换 task todo checkbox toggle',
+      shortcut: 'Ctrl+Alt+L',
+      icon: <CheckSquare className="w-4 h-4" />,
+      run: () => {
+        closePalette(true);
+        if (!activeTabPath) {
+          showToast('当前没有打开中的文档');
+          return;
+        }
+        toggleCurrentTaskLine?.();
+      },
+    },
+    {
+      id: 'copy-current-code-block',
+      title: '复制当前代码块',
+      subtitle: '复制光标所在围栏代码块的完整正文内容到剪贴板',
+      keywords: '复制 代码块 代码 copy code block fence',
+      shortcut: 'Ctrl+Alt+C',
+      icon: <Copy className="w-4 h-4" />,
+      run: () => {
+        closePalette(true);
+        if (!activeTabPath) {
+          showToast('当前没有打开中的文档');
+          return;
+        }
+        copyCurrentCodeBlock?.();
       },
     },
     {

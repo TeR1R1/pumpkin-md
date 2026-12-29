@@ -605,3 +605,104 @@ describe('editorKeyHandlers (dispatchEditorKeyDown)', () => {
     assert.equal(explorerPopoverOpen, false);
   });
 });
+
+describe('Editor inline action shortcuts (Mod+Alt+[, Mod+Alt+L, Mod+Alt+C) & IME guard', () => {
+  it('dispatches heading fold, task toggle, and code block copy shortcuts across key & macOS e.code, and ignores IME composing', () => {
+    const triggered: string[] = [];
+    const runShortcut = (opts: {
+      key: string;
+      code?: string;
+      keyCode?: number;
+      isComposing?: boolean;
+      shiftKey?: boolean;
+    }) => {
+      let prevented = false;
+      const val = '# 标题\n- [ ] 待办\n```ts\nconst x = 1;\n```';
+      const ta: EditorTextareaLike = {
+        value: val,
+        selectionStart: 0,
+        selectionEnd: 0,
+        selectionDirection: 'none',
+        setSelectionRange() {},
+      };
+      const ctx: EditorKeyHandlerContext<{ id: string }> = {
+        e: {
+          key: opts.key,
+          code: opts.code,
+          keyCode: opts.keyCode ?? 0,
+          ctrlKey: true,
+          metaKey: false,
+          shiftKey: Boolean(opts.shiftKey),
+          altKey: true,
+          nativeEvent: { isComposing: Boolean(opts.isComposing) },
+          preventDefault: () => {
+            prevented = true;
+          },
+        },
+        ta,
+        docPath: 'notes/test.md',
+        val,
+        start: 0,
+        end: 0,
+        tabSize: 2,
+        indentStr: '  ',
+        isMod: true,
+        autoPair: true,
+        autoPairRules: { ...DEFAULT_AUTO_PAIR_RULES },
+        expPushAnim: false,
+        expTableAlign: true,
+        expInlineMath: true,
+        exactLineHeightPx: 28,
+        slashMenuState: null,
+        filteredSlashItems: [],
+        docLineIndex: buildLineIndex(val),
+        visualCaretRect: null,
+        desiredCaretXRef: { current: null },
+        lastPushActionRef: { current: null },
+        editorScrollRef: { current: null },
+        highlightPreRef: { current: null },
+        applyEditorEdit: () => {},
+        updateCursorAndSelectionMetrics: () => {},
+        saveFileToDisk: () => {},
+        wrapEditorSelection: () => {},
+        toggleLineQuote: () => {},
+        deleteCurrentLine: () => {},
+        handleUndo: () => {},
+        handleRedo: () => {},
+        executeSlashCommand: () => {},
+        toggleCurrentHeadingFold: () => triggered.push('fold'),
+        toggleCurrentTaskLine: () => triggered.push('task'),
+        copyCurrentCodeBlock: () => triggered.push('copy'),
+        showToast: () => {},
+        setSlashMenuState: () => {},
+        setExplorerPopoverOpen: () => {},
+        setFindOpen: () => {},
+        setReplaceOpen: () => {},
+        setFindQuery: () => {},
+        setFontSize: () => {},
+        measureSingleLineCaretRect: () => null,
+        getRawOffsetFromVisualPoint: () => null,
+      };
+      const handled = dispatchEditorKeyDown(ctx);
+      return { handled, prevented };
+    };
+
+    // Standard keys
+    assert.deepEqual(runShortcut({ key: '[' }), { handled: true, prevented: true });
+    assert.deepEqual(runShortcut({ key: 'l' }), { handled: true, prevented: true });
+    assert.deepEqual(runShortcut({ key: 'c' }), { handled: true, prevented: true });
+
+    // macOS Option+key produces non-ASCII e.key while preserving e.code
+    assert.deepEqual(runShortcut({ key: '“', code: 'BracketLeft' }), { handled: true, prevented: true });
+    assert.deepEqual(runShortcut({ key: '¬', code: 'KeyL' }), { handled: true, prevented: true });
+    assert.deepEqual(runShortcut({ key: 'ç', code: 'KeyC' }), { handled: true, prevented: true });
+
+    assert.deepEqual(triggered, ['fold', 'task', 'copy', 'fold', 'task', 'copy']);
+
+    // IME composing (isComposing / keyCode 229 / key Process) must not trigger
+    assert.deepEqual(runShortcut({ key: '[', isComposing: true }), { handled: false, prevented: false });
+    assert.deepEqual(runShortcut({ key: 'l', keyCode: 229 }), { handled: false, prevented: false });
+    assert.deepEqual(runShortcut({ key: 'Process', code: 'KeyC' }), { handled: false, prevented: false });
+    assert.equal(triggered.length, 6);
+  });
+});

@@ -416,4 +416,55 @@ describe('CommandPalette WAI-ARIA semantics, focus trap, and motion preservation
       /role="checkbox"[\s\S]*?tabIndex=\{-1\}/
     );
   });
+
+  it('prevents Home/End focus-flag leak on boundary tabs, expands >4 todo tags, removes inline #tag pseudo-buttons, and documents Ctrl/⌘+Enter & editor inline commands', () => {
+    const paletteSrc = readSrc('src/components/CommandPalette.tsx');
+    const todosSrc = readSrc('src/components/commandPalette/TodosResultList.tsx');
+    const registrySrc = readSrc('src/components/commandPalette/commandRegistry.tsx');
+    const shortcutsSrc = readSrc('src/components/ShortcutsModal.tsx');
+
+    // Home/End only preserves tab focus when targetMode !== commandPaletteMode
+    assert.match(
+      paletteSrc,
+      /if \(targetMode !== commandPaletteMode\) \{[\s\S]*?preserveTabFocusOnModeChangeRef\.current = true;[\s\S]*?setCommandPaletteMode\(targetMode\);/
+    );
+    // Prefix switch (>, ?, !) and input onFocus explicitly clear preserveTabFocusOnModeChangeRef
+    assert.match(
+      paletteSrc,
+      /if \(val\.startsWith\('>'\)\) \{[\s\S]*?preserveTabFocusOnModeChangeRef\.current = false;/
+    );
+    assert.match(
+      paletteSrc,
+      /if \(val\.startsWith\('\?'\)\) \{[\s\S]*?preserveTabFocusOnModeChangeRef\.current = false;/
+    );
+    assert.match(
+      paletteSrc,
+      /if \(val\.startsWith\('!'\)\) \{[\s\S]*?preserveTabFocusOnModeChangeRef\.current = false;/
+    );
+    assert.match(
+      paletteSrc,
+      /onFocus=\{\(\) => \{[\s\S]*?preserveTabFocusOnModeChangeRef\.current = false;/
+    );
+
+    // Overflow todo tags expansion toggle (>4 tags) with aria-expanded
+    assert.match(paletteSrc, /totalTags > 4/);
+    assert.match(paletteSrc, /data-testid="command-palette-todo-tags-toggle"/);
+    assert.match(paletteSrc, /aria-expanded=\{todoTagsExpanded\}/);
+
+    // Footer hint documents Ctrl/⌘+Enter for non-empty query todo toggling
+    assert.match(paletteSrc, /data-testid="command-palette-todo-toggle-hint"/);
+    assert.match(paletteSrc, /Ctrl\/⌘\+Enter/);
+
+    // Inline #tag chips in TodosResultList no longer carry pseudo-button role or tabIndex={-1}
+    assert.match(todosSrc, /data-todo-inline-tag=\{part\}/);
+    assert.doesNotMatch(todosSrc, /<span[\s\S]{0,120}role="button"/);
+
+    // New editor inline commands synced in commandRegistry & ShortcutsModal
+    assert.match(registrySrc, /id:\s*'toggle-current-heading-fold'/);
+    assert.match(registrySrc, /id:\s*'toggle-current-task-line'/);
+    assert.match(registrySrc, /id:\s*'copy-current-code-block'/);
+    assert.match(shortcutsSrc, /Ctrl \/ Cmd \+ Alt \+ \[/);
+    assert.match(shortcutsSrc, /Ctrl \/ Cmd \+ Alt \+ L/);
+    assert.match(shortcutsSrc, /Ctrl \/ Cmd \+ Alt \+ C/);
+  });
 });
