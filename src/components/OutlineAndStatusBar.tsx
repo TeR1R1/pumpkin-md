@@ -518,6 +518,7 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                     className={`mr-2 w-60 max-h-[68vh] flex flex-col ${FLOATING_RADIUS_CLASSES.popover} overflow-hidden ${getSurfaceClass('popover', darkMode)}`}
                   >
                     <SmoothResizeContainer
+                      containerRef={headingsListRef}
                       axis="height"
                       maxHeightRatio={0.68}
                       scrollable
@@ -550,10 +551,9 @@ export const OutlineRailView = React.memo(function OutlineRailView({
 
                     {headings.length > 0 && (
                       <div
-                        ref={headingsListRef}
                         role="list"
                         aria-label="章节大纲列表"
-                        className={`flex-1 min-h-0 overflow-y-auto space-y-0.5 -mx-1 px-1 ${
+                        className={`space-y-0.5 -mx-1 px-1 ${
                           isDraggingSection &&
                           dragState?.rejectReason === 'target_inside_source'
                             ? 'cursor-not-allowed'
@@ -606,25 +606,30 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                               transition={itemLayoutTransition}
                               className="relative"
                             >
-                              {showIndicatorBefore && (
-                                <motion.div
-                                  data-testid="outline-drop-indicator"
-                                  data-drop-placement="before"
-                                  data-drop-valid={indicatorValid ? 'true' : 'false'}
-                                  initial={reducedMotion ? { opacity: 1 } : { opacity: 0, scaleX: 0.92 }}
-                                  animate={{ opacity: 1, scaleX: 1 }}
-                                  transition={itemLayoutTransition}
-                                  style={{ transformOrigin: 'left center' }}
-                                  className="pointer-events-none absolute left-1.5 right-1.5 top-0 -translate-y-1/2 z-20 flex items-center"
-                                >
-                                  <span
-                                    className={`w-2 h-2 rounded-full shrink-0 ${indicatorColorClass}`}
-                                  />
-                                  <span
-                                    className={`h-[2px] flex-1 rounded-full ${indicatorColorClass}`}
-                                  />
-                                </motion.div>
-                              )}
+                              <AnimatePresence initial={false}>
+                                {showIndicatorBefore && (
+                                  <motion.div
+                                    key="outline-drop-indicator-before"
+                                    layoutId={reducedMotion ? undefined : 'outlineDropIndicator'}
+                                    data-testid="outline-drop-indicator"
+                                    data-drop-placement="before"
+                                    data-drop-valid={indicatorValid ? 'true' : 'false'}
+                                    initial={reducedMotion ? { opacity: 0 } : { opacity: 0, scaleX: 0.92 }}
+                                    animate={{ opacity: 1, scaleX: 1 }}
+                                    exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scaleX: 0.92 }}
+                                    transition={itemLayoutTransition}
+                                    style={{ transformOrigin: 'left center' }}
+                                    className="pointer-events-none absolute left-1.5 right-1.5 top-0 -translate-y-1/2 z-20 flex items-center"
+                                  >
+                                    <span
+                                      className={`w-2 h-2 rounded-full shrink-0 ${indicatorColorClass}`}
+                                    />
+                                    <span
+                                      className={`h-[2px] flex-1 rounded-full ${indicatorColorClass}`}
+                                    />
+                                  </motion.div>
+                                )}
+                              </AnimatePresence>
 
                               <button
                                 type="button"
@@ -696,49 +701,69 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                                   </span>
                                   <span className="truncate">{h.text}</span>
                                 </span>
-                                {isDraggingThis ? (
-                                  <span
-                                    data-testid="outline-drag-line-count"
-                                    className={`relative z-10 px-1.5 py-0.5 rounded-full text-[11px] leading-none font-editorial-mono tabular-nums shrink-0 ${
-                                      isInvalidDropSelfSubtree
+                                <StableLabelSlot
+                                  align="end"
+                                  activeKey={
+                                    isDraggingThis
+                                      ? isInvalidDropSelfSubtree
+                                        ? 'invalid'
+                                        : `drag-${sectionLineCount}`
+                                      : `line-${h.line}`
+                                  }
+                                  reserveLabels={[
+                                    String(h.line),
+                                    `${sectionLineCount} 行`,
+                                    '不可放置',
+                                  ]}
+                                  label={
+                                    isDraggingThis ? (
+                                      <span data-testid="outline-drag-line-count">
+                                        {isInvalidDropSelfSubtree
+                                          ? '不可放置'
+                                          : `${sectionLineCount} 行`}
+                                      </span>
+                                    ) : (
+                                      <span>{h.line}</span>
+                                    )
+                                  }
+                                  className={`relative z-10 px-1.5 py-0.5 rounded-full text-[11px] leading-none font-editorial-mono tabular-nums shrink-0 transition-colors duration-150 ${
+                                    isDraggingThis
+                                      ? isInvalidDropSelfSubtree
                                         ? darkMode
                                           ? 'bg-[#F28B82]/20 text-[#F28B82]'
                                           : 'bg-[#B3261E]/15 text-[#B3261E]'
                                         : darkMode
                                         ? 'bg-[#A8C7FA]/18 text-[#A8C7FA]'
                                         : 'bg-[#D3E3FD] text-[#0B57D0]'
-                                    }`}
-                                  >
-                                    {isInvalidDropSelfSubtree
-                                      ? '不可放置'
-                                      : `${sectionLineCount} 行`}
-                                  </span>
-                                ) : (
-                                  <span className="relative z-10 text-[11px] font-editorial-mono tabular-nums text-[var(--text-muted)] shrink-0">
-                                    {h.line}
-                                  </span>
-                                )}
+                                      : 'text-[var(--text-muted)]'
+                                  }`}
+                                />
                               </button>
 
-                              {showIndicatorAfter && (
-                                <motion.div
-                                  data-testid="outline-drop-indicator"
-                                  data-drop-placement="after"
-                                  data-drop-valid={indicatorValid ? 'true' : 'false'}
-                                  initial={reducedMotion ? { opacity: 1 } : { opacity: 0, scaleX: 0.92 }}
-                                  animate={{ opacity: 1, scaleX: 1 }}
-                                  transition={itemLayoutTransition}
-                                  style={{ transformOrigin: 'left center' }}
-                                  className="pointer-events-none absolute left-1.5 right-1.5 bottom-0 translate-y-1/2 z-20 flex items-center"
-                                >
-                                  <span
-                                    className={`w-2 h-2 rounded-full shrink-0 ${indicatorColorClass}`}
-                                  />
-                                  <span
-                                    className={`h-[2px] flex-1 rounded-full ${indicatorColorClass}`}
-                                  />
-                                </motion.div>
-                              )}
+                              <AnimatePresence initial={false}>
+                                {showIndicatorAfter && (
+                                  <motion.div
+                                    key="outline-drop-indicator-after"
+                                    layoutId={reducedMotion ? undefined : 'outlineDropIndicator'}
+                                    data-testid="outline-drop-indicator"
+                                    data-drop-placement="after"
+                                    data-drop-valid={indicatorValid ? 'true' : 'false'}
+                                    initial={reducedMotion ? { opacity: 0 } : { opacity: 0, scaleX: 0.92 }}
+                                    animate={{ opacity: 1, scaleX: 1 }}
+                                    exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scaleX: 0.92 }}
+                                    transition={itemLayoutTransition}
+                                    style={{ transformOrigin: 'left center' }}
+                                    className="pointer-events-none absolute left-1.5 right-1.5 bottom-0 translate-y-1/2 z-20 flex items-center"
+                                  >
+                                    <span
+                                      className={`w-2 h-2 rounded-full shrink-0 ${indicatorColorClass}`}
+                                    />
+                                    <span
+                                      className={`h-[2px] flex-1 rounded-full ${indicatorColorClass}`}
+                                    />
+                                  </motion.div>
+                                )}
+                              </AnimatePresence>
                             </motion.div>
                           );
                         })}
@@ -1600,6 +1625,7 @@ export const FloatingToast = React.memo(function FloatingToast({
   const isBusyToast = Boolean(
     toastMessage && (toastMessage.includes('正在') || toastMessage.endsWith('...'))
   );
+  const retainedToastAction = useRetainedValue(toastAction, Boolean(toastAction));
 
   return (
     <AnimatePresence>
@@ -1644,18 +1670,24 @@ export const FloatingToast = React.memo(function FloatingToast({
               {toastMessage}
             </SmoothSwap>
           </SmoothResizeContainer>
-          {toastAction && (
-            <button
-              type="button"
-              data-testid="floating-toast-action"
-              onClick={() => {
-                void toastAction.onClick();
-              }}
-              className="ml-0.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] hover:bg-[var(--accent-primary)] hover:text-[var(--accent-on-primary)] transition-colors cursor-pointer shrink-0 whitespace-nowrap"
-            >
-              {toastAction.label}
-            </button>
-          )}
+          <SmoothHorizontalCollapse
+            open={Boolean(toastAction)}
+            contentClassName="pl-0.5 inline-flex items-center"
+          >
+            {retainedToastAction && (
+              <button
+                type="button"
+                data-testid="floating-toast-action"
+                disabled={!toastAction}
+                onClick={() => {
+                  void toastAction?.onClick();
+                }}
+                className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] hover:bg-[var(--accent-primary)] hover:text-[var(--accent-on-primary)] transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+              >
+                {retainedToastAction.label}
+              </button>
+            )}
+          </SmoothHorizontalCollapse>
         </motion.div>
       )}
     </AnimatePresence>

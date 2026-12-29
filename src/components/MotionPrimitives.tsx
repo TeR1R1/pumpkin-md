@@ -668,8 +668,8 @@ export function SmoothResizeContainer({
       ? INSTANT_TRANSITION
       : transition ?? uiResizeTransition;
 
-  const overflowClass =
-    scrollable && trackHeight ? 'overflow-y-auto overflow-x-hidden' : 'overflow-hidden';
+  const isScrollable = scrollable && trackHeight;
+  const overflowClass = isScrollable ? 'overflow-y-auto overflow-x-hidden' : 'overflow-hidden';
 
   return (
     <motion.div
@@ -679,6 +679,7 @@ export function SmoothResizeContainer({
       aria-label={ariaLabel}
       data-testid={dataTestId}
       data-smooth-resize={axis}
+      layoutScroll={isScrollable || undefined}
       initial={false}
       animate={animateTarget}
       transition={activeTransition}

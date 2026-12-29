@@ -17,7 +17,7 @@ import { useMotionConfig } from '../contexts/MotionConfigContext';
 import { shallowEqualProps } from '../utils/memoHelpers';
 import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
-import { SmoothCollapse, SmoothPresence } from './MotionPrimitives';
+import { SmoothCollapse, SmoothPresence, useRetainedValue } from './MotionPrimitives';
 import { useOverlayLayer } from '../hooks/useOverlayLayer';
 
 interface FindReplaceBarProps {
@@ -169,6 +169,10 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
     activeMatchOrdinal >= 0 && activeMatchOrdinal < findMatches.length
       ? findMatches[activeMatchOrdinal]
       : null;
+  const retainedActiveLine = useRetainedValue(
+    activeMatch?.line ?? null,
+    Boolean(activeMatch)
+  );
 
   return (
     <AnimatePresence>
@@ -240,18 +244,20 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
                 className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-1"
               >
                 <SmoothPresence show={Boolean(activeMatch)} className="inline-flex">
-                  {activeMatch && (
-                    <span
-                      title={`当前匹配位于第 ${activeMatch.line} 行`}
-                      className={`px-1.5 py-0.5 rounded-lg text-[11px] font-editorial-mono tabular-nums pointer-events-none ${
-                        darkMode
-                          ? 'bg-white/[0.06] text-[var(--text-muted)]'
-                          : 'bg-black/[0.05] text-[#5F6368]'
-                      }`}
-                    >
-                      L{activeMatch.line}
-                    </span>
-                  )}
+                  <span
+                    title={
+                      retainedActiveLine !== null
+                        ? `当前匹配位于第 ${retainedActiveLine} 行`
+                        : undefined
+                    }
+                    className={`px-1.5 py-0.5 rounded-lg text-[11px] font-editorial-mono tabular-nums pointer-events-none ${
+                      darkMode
+                        ? 'bg-white/[0.06] text-[var(--text-muted)]'
+                        : 'bg-black/[0.05] text-[#5F6368]'
+                    }`}
+                  >
+                    L{retainedActiveLine ?? ''}
+                  </span>
                 </SmoothPresence>
                 <button
                   type="button"

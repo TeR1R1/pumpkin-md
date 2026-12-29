@@ -110,7 +110,7 @@ test('Zero-Snap Motion: conditional panels, context menus, banners, and mode swi
   assert.match(switcher, /<SmoothCollapse open=\{showPermission \|\| showCompat\}>/);
 
   const palette = readSource('src/components/CommandPalette.tsx');
-  assert.match(palette, /<SmoothPresence show=\{commandPaletteMode === 'search'\}/);
+  assert.match(palette, /<SmoothHorizontalCollapse open=\{hasHeaderFilterGroup\}>/);
   assert.match(palette, /<SmoothCollapse[\s\S]*mergedSearchResult\.error/);
   assert.match(palette, /<SmoothSwap swapKey=\{commandPaletteMode\}/);
 
@@ -857,5 +857,84 @@ test('全仓补全浮层弹簧定位、共享 layoutId 高亮滑块与 7 处浮�
 
   const conflictSrc = readSource('src/components/CloudSyncConflictModal.tsx');
   assert.match(conflictSrc, /initial=\{reducedMotion \? \{ opacity: 0 \} : \{ opacity: 0, scale: 0\.96, y: 8 \}\}/);
+});
+
+test('统一浮层滚动投影契约与全高频面板零瞬移精修：layoutScroll、大纲单层滚动、版本历史与折叠退场', () => {
+  // 1. 共享可滚动容器投影契约：SmoothResizeContainer 在 scrollable && trackHeight 为真时传入 layoutScroll
+  const primitivesSrc = readSource('src/components/MotionPrimitives.tsx');
+  const resizeSection = primitivesSrc.slice(primitivesSrc.indexOf('export function SmoothResizeContainer'));
+  assert.match(resizeSection, /const isScrollable = scrollable && trackHeight;/);
+  assert.match(resizeSection, /layoutScroll=\{isScrollable \|\| undefined\}/);
+
+  // 2. 悬浮大纲单层滚动、放置指示线 AnimatePresence + layoutId、拖拽右侧槽位与 FloatingToast 撤销按钮
+  const outlineSrc = readSource('src/components/OutlineAndStatusBar.tsx');
+  assert.match(
+    outlineSrc,
+    /<SmoothResizeContainer[\s\S]*?containerRef=\{headingsListRef\}[\s\S]*?axis="height"[\s\S]*?maxHeightRatio=\{0\.68\}[\s\S]*?scrollable/
+  );
+  const headingsListBlock = outlineSrc.match(
+    /role="list"[\s\S]{0,220}aria-label="章节大纲列表"[\s\S]{0,220}/
+  )?.[0] ?? '';
+  assert.ok(headingsListBlock, '应能定位章节大纲列表节点');
+  assert.doesNotMatch(
+    headingsListBlock,
+    /overflow-y-auto/,
+    '内层章节大纲列表不应再声明重复的 overflow-y-auto'
+  );
+  assert.match(outlineSrc, /key="outline-drop-indicator-before"[\s\S]*?layoutId=\{reducedMotion \? undefined : 'outlineDropIndicator'\}/);
+  assert.match(outlineSrc, /key="outline-drop-indicator-after"[\s\S]*?layoutId=\{reducedMotion \? undefined : 'outlineDropIndicator'\}/);
+  assert.match(outlineSrc, /<StableLabelSlot[\s\S]*?reserveLabels=\{\[\s*String\(h\.line\),\s*`\$\{sectionLineCount\} 行`,\s*'不可放置',\s*\]\}/);
+  assert.match(outlineSrc, /const retainedToastAction = useRetainedValue\(toastAction, Boolean\(toastAction\)\);/);
+  assert.match(outlineSrc, /<SmoothHorizontalCollapse[\s\S]*?open=\{Boolean\(toastAction\)\}[\s\S]*?data-testid="floating-toast-action"/);
+
+  // 3. 版本历史浮窗退场、时间轴 layoutScroll/SmoothSwap/layoutId/popLayout、按钮 StableLabelSlot 与柔和差异区
+  const historySrc = readSource('src/components/VersionHistoryDialog.tsx');
+  assert.match(historySrc, /<AnimatePresence>\s*\{open && docPath && \(\s*<motion\.div\s+key="version-history-modal-root"/);
+  assert.match(historySrc, /<motion\.div\s+layoutScroll\s+role="listbox"/);
+  assert.match(historySrc, /<SmoothSwap\s+swapKey=\{timelineStateKey\}/);
+  assert.match(historySrc, /<AnimatePresence mode="popLayout" initial=\{false\}>/);
+  assert.match(historySrc, /layoutId=\{reducedMotion \? undefined : 'versionHistoryActiveSnapshot'\}/);
+  assert.match(historySrc, /reserveLabels=\{\['创建里程碑', '正在创建…'\]\}/);
+  assert.match(historySrc, /reserveLabels=\{\['复制快照内容', '已复制'\]\}/);
+  assert.match(historySrc, /reserveLabels=\{\['恢复为当前内容', '正在恢复…'\]\}/);
+  assert.match(historySrc, /<SmoothSwap\s+swapKey=\{`\$\{selectedSnapshot\.id\}-\$\{viewMode\}`\}[\s\S]*?scale=\{0\.995\}[\s\S]*?y=\{4\}/);
+
+  // 4. 命令面板顶栏互斥与底部 Space 提示、待办列表平滑折叠
+  const paletteSrc = readSource('src/components/CommandPalette.tsx');
+  assert.match(paletteSrc, /<SmoothHorizontalCollapse open=\{hasHeaderFilterGroup\}>[\s\S]*?<SmoothSwap[\s\S]*?swapKey=\{activeHeaderFilterMode\}/);
+  assert.match(paletteSrc, /<SmoothHorizontalCollapse as="span" open=\{commandPaletteMode === 'todos'\}>[\s\S]*?Space<\/kbd> 勾选/);
+
+  const todosListSrc = readSource('src/components/commandPalette/TodosResultList.tsx');
+  assert.match(todosListSrc, /<AnimatePresence initial=\{false\}>/);
+  assert.match(todosListSrc, /layout=\{reducedMotion \? false : 'position'\}/);
+  assert.match(todosListSrc, /exit=\{\{\s*opacity:\s*0,\s*height:\s*0\s*\}\}/);
+
+  // 5. 文件树折叠去重与箭头过渡、收藏列表 layoutScroll + AnimatePresence、查找替换栏 useRetainedValue
+  const fileTreeSrc = readSource('src/components/explorer/ExplorerFileTree.tsx');
+  assert.match(fileTreeSrc, /data-testid="explorer-folder-chevron"[\s\S]*?transition-transform duration-150/);
+  assert.match(
+    fileTreeSrc,
+    /<SmoothCollapse open=\{Boolean\(isDir && isExpanded && node\.children\)\}>\s*\{isDir && node\.children \? \(/
+  );
+  assert.doesNotMatch(
+    fileTreeSrc,
+    /<SmoothCollapse open=\{Boolean\(isDir && isExpanded && node\.children\)\}>\s*\{isDir && isExpanded && node\.children/,
+    'SmoothCollapse 内不应重复判断 isExpanded 以免截断收起动画'
+  );
+
+  const explorerPanelSrc = readSource('src/components/explorer/ExplorerPanelContent.tsx');
+  assert.match(explorerPanelSrc, /<motion\.div\s+layoutScroll\s+onDragOver=/);
+  assert.match(
+    explorerPanelSrc,
+    /<AnimatePresence initial=\{false\}>\s*\{starredNodes\.map\(\(node\) => \{[\s\S]*?layout=\{reducedMotion \? false : 'position'\}/
+  );
+
+  const findBarSrc = readSource('src/components/FindReplaceBar.tsx');
+  assert.match(findBarSrc, /const retainedActiveLine = useRetainedValue\(/);
+  assert.doesNotMatch(
+    findBarSrc,
+    /<SmoothPresence show=\{Boolean\(activeMatch\)\}[^>]*>\s*\{activeMatch &&/,
+    'SmoothPresence 内不应重复判断 activeMatch && 以免退场空壳瞬闪'
+  );
 });
 

@@ -365,7 +365,9 @@ describe('Global shortcut and UI guardrails for CommandPalette Todo view', () =>
     );
     assert.doesNotMatch(todosListSrc, /stiffness:\s*520/);
     assert.doesNotMatch(todosListSrc, /stiffness:\s*560/);
-    assert.match(todosListSrc, /opacity calc\(280ms \* var\(--md-anim-scale, 1\)\) ease-out/);
+    assert.match(todosListSrc, /<AnimatePresence initial=\{false\}>/);
+    assert.match(todosListSrc, /layout=\{reducedMotion \? false : 'position'\}/);
+    assert.match(todosListSrc, /exit=\{\{\s*opacity:\s*0,\s*height:\s*0\s*\}\}/);
     assert.match(todosListSrc, /transition=\{reducedMotion \? \{ duration: 0 \} : uiSpring\}/);
   });
 });
