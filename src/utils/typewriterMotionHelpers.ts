@@ -254,8 +254,8 @@ export function computeSwapLinesViewportPlan({
 
 export interface WrapMorphAnimationLike {
   cancel: () => void;
-  onfinish: ((this: any, ev: any) => any) | null;
-  oncancel: ((this: any, ev: any) => any) | null;
+  onfinish: ((this: Animation, ev: AnimationPlaybackEvent) => unknown) | null;
+  oncancel: ((this: Animation, ev: AnimationPlaybackEvent) => unknown) | null;
 }
 
 export interface WrapMorphLineDivLike {

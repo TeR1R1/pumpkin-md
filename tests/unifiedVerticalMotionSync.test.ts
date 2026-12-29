@@ -70,6 +70,9 @@ describe('统一垂直运动层与折叠幕布行号契约', () => {
 });
 
 describe('自动折行 WAAPI 动画代际守卫（runWrapMorphAnimation）', () => {
+  const asAnimationTarget = (anim: WrapMorphAnimationLike): Animation =>
+    anim as unknown as Animation;
+
   function createMockElements() {
     const attrs = new Map<string, string>();
     const div: WrapMorphLineDivLike & { getAttribute: (k: string) => string | undefined } = {
@@ -102,7 +105,7 @@ describe('自动折行 WAAPI 动画代际守卫（runWrapMorphAnimation）', () 
             // 模拟 WAAPI 规范：cancel() 将 oncancel 排入异步任务队列
             const capturedCancel = anim.oncancel;
             deferredCancels.push(() => {
-              capturedCancel?.call(anim, {} as AnimationPlaybackEvent);
+              capturedCancel?.call(asAnimationTarget(anim), {} as AnimationPlaybackEvent);
             });
           },
         };
@@ -157,7 +160,7 @@ describe('自动折行 WAAPI 动画代际守卫（runWrapMorphAnimation）', () 
     while (deferredCancels.length > 0) {
       deferredCancels.shift()?.();
     }
-    staleOnCancelBeforeClear.call(anim1, {} as AnimationPlaybackEvent);
+    staleOnCancelBeforeClear.call(asAnimationTarget(anim1), {} as AnimationPlaybackEvent);
 
     assert.equal(div.getAttribute('data-line-wrap-morph'), 'true');
     assert.equal(div.style.minHeight, '');
@@ -165,7 +168,7 @@ describe('自动折行 WAAPI 动画代际守卫（runWrapMorphAnimation）', () 
     assert.equal(div.style.overflow, 'visible');
 
     // 最新动画正常结束时，保护样式被完整清理
-    anim2.onfinish?.call(anim2, {} as AnimationPlaybackEvent);
+    anim2.onfinish?.call(asAnimationTarget(anim2), {} as AnimationPlaybackEvent);
     assert.equal(div.getAttribute('data-line-wrap-morph'), undefined);
     assert.equal(div.style.minHeight, '');
     assert.equal(div.style.height, '');
@@ -205,7 +208,7 @@ describe('自动折行 WAAPI 动画代际守卫（runWrapMorphAnimation）', () 
     assert.equal(div.style.height, '');
     assert.equal(div.style.overflow, '');
 
-    anim2.onfinish?.call(anim2, {} as AnimationPlaybackEvent);
+    anim2.onfinish?.call(asAnimationTarget(anim2), {} as AnimationPlaybackEvent);
     assert.equal(div.getAttribute('data-line-wrap-morph'), undefined);
     assert.equal(div.style.minHeight, '');
   });
