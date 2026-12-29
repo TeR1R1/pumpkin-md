@@ -194,3 +194,154 @@ export const statusBarPopoverStore = {
   setState: setStatusBarPopoverState,
   reset: resetStatusBarPopoverStore,
 };
+
+/** 实时分屏开启时，大纲轨保留可见所需的左侧主编辑区最小宽度（像素） */
+export const OUTLINE_SPLIT_MIN_EDITOR_WIDTH_PX = 520;
+
+/** 分屏下大纲轨相对 right-5(20px) 向分隔线贴近的微调量（14px -> 距分隔线留 6px，完整落入左侧编辑区右缘留白槽而不遮挡正文） */
+export const OUTLINE_SPLIT_RIGHT_INSET_DELTA_PX = 14;
+
+/** FloatingToast 默认距视口右边偏移（对应 Tailwind `right-6` = 24px） */
+export const TOAST_BASE_RIGHT_PX = 24;
+
+/** 分屏模式下 FloatingToast 在左侧编辑区两侧保留的安全留白（像素） */
+export const TOAST_SPLIT_SAFE_MARGIN_PX = 16;
+
+/** 未实测到 Toast 宽度时的保守默认值（像素） */
+export const DEFAULT_TOAST_WIDTH_PX = 220;
+
+export interface OutlineRailSplitLayoutInput {
+  expSplitView: boolean;
+  splitViewWidthPct: number;
+  viewportWidthPx: number;
+}
+
+export interface OutlineRailSplitLayoutResult {
+  hiddenForNarrowSplit: boolean;
+  splitShiftXPx: number;
+}
+
+function clampSplitPct(pct: number): number {
+  if (!Number.isFinite(pct)) return 45;
+  return Math.max(0, Math.min(80, pct));
+}
+
+/**
+ * 计算迷你大纲轨在实时分屏模式下的水平避让位移（GPU translateX，负值向左迁移至分屏分隔线左侧）
+ * 以及窄编辑区下的自动平滑退场标志。
+ */
+export function computeOutlineRailSplitLayout({
+  expSplitView,
+  splitViewWidthPct,
+  viewportWidthPx,
+}: OutlineRailSplitLayoutInput): OutlineRailSplitLayoutResult {
+  if (!expSplitView) {
+    return { hiddenForNarrowSplit: false, splitShiftXPx: 0 };
+  }
+  const safeViewportWidth =
+    Number.isFinite(viewportWidthPx) && viewportWidthPx > 0 ? viewportWidthPx : 1280;
+  const pct = clampSplitPct(splitViewWidthPct);
+  const splitWidthPx = Math.round((safeViewportWidth * pct) / 100);
+  const leftEditorWidthPx = Math.max(0, safeViewportWidth - splitWidthPx);
+  return {
+    hiddenForNarrowSplit: leftEditorWidthPx < OUTLINE_SPLIT_MIN_EDITOR_WIDTH_PX,
+    splitShiftXPx: -Math.max(0, splitWidthPx - OUTLINE_SPLIT_RIGHT_INSET_DELTA_PX),
+  };
+}
+
+export interface FloatingToastSplitLayoutInput {
+  expSplitView: boolean;
+  splitViewWidthPct: number;
+  viewportWidthPx: number;
+  toastWidthPx?: number;
+}
+
+export interface FloatingToastSplitLayoutResult {
+  rightPx: number;
+  maxWidthPx: number;
+}
+
+/**
+ * 计算 FloatingToast 在普通模式与实时分屏模式下的右侧定位与最大宽度：
+ * - 非分屏：保持默认 right-6 (24px) 与 max-w-[min(92vw,680px)]；
+ * - 分屏开启：锚定至左侧主编辑区底部居中安全区，严禁跨越分屏分隔线或贴边裁切。
+ */
+export function computeFloatingToastSplitLayout({
+  expSplitView,
+  splitViewWidthPct,
+  viewportWidthPx,
+  toastWidthPx = DEFAULT_TOAST_WIDTH_PX,
+}: FloatingToastSplitLayoutInput): FloatingToastSplitLayoutResult {
+  const safeViewportWidth =
+    Number.isFinite(viewportWidthPx) && viewportWidthPx > 0 ? viewportWidthPx : 1280;
+
+  if (!expSplitView) {
+    return {
+      rightPx: TOAST_BASE_RIGHT_PX,
+      maxWidthPx: Math.min(680, Math.floor(safeViewportWidth * 0.92)),
+    };
+  }
+
+  const pct = clampSplitPct(splitViewWidthPct);
+  const splitWidthPx = (safeViewportWidth * pct) / 100;
+  const leftEditorWidthPx = Math.max(0, safeViewportWidth - splitWidthPx);
+  const maxWidthPx = Math.max(
+    180,
+    Math.min(680, Math.floor(leftEditorWidthPx - TOAST_SPLIT_SAFE_MARGIN_PX * 2))
+  );
+  const safeToastWidth =
+    Number.isFinite(toastWidthPx) && toastWidthPx > 0
+      ? Math.ceil(toastWidthPx)
+      : DEFAULT_TOAST_WIDTH_PX;
+  const effectiveToastWidth = Math.min(safeToastWidth, maxWidthPx);
+  const centeredLeftOffset = Math.max(
+    TOAST_SPLIT_SAFE_MARGIN_PX,
+    Math.floor((leftEditorWidthPx - effectiveToastWidth) / 2)
+  );
+  const rightPx = Math.round(splitWidthPx + centeredLeftOffset);
+
+  return { rightPx, maxWidthPx };
+}
+
+let splitSidebarResizing = false;
+const splitResizeListeners = new Set<Listener>();
+
+function emitSplitResizeChange(): void {
+  splitResizeListeners.forEach((listener) => {
+    listener();
+  });
+}
+
+export function subscribeSplitSidebarResizing(listener: Listener): () => void {
+  splitResizeListeners.add(listener);
+  return () => {
+    splitResizeListeners.delete(listener);
+  };
+}
+
+export function getSplitSidebarResizingSnapshot(): boolean {
+  return splitSidebarResizing;
+}
+
+export function getSplitSidebarResizingServerSnapshot(): boolean {
+  return false;
+}
+
+export function setSplitSidebarResizing(resizing: boolean): void {
+  const next = Boolean(resizing);
+  if (splitSidebarResizing === next) return;
+  splitSidebarResizing = next;
+  emitSplitResizeChange();
+}
+
+export function resetSplitSidebarResizing(): void {
+  setSplitSidebarResizing(false);
+}
+
+export function useSplitSidebarResizing(): boolean {
+  return useSyncExternalStore(
+    subscribeSplitSidebarResizing,
+    getSplitSidebarResizingSnapshot,
+    getSplitSidebarResizingServerSnapshot
+  );
+}

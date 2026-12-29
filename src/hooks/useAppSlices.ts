@@ -1055,11 +1055,28 @@ export function useAppSlices(domains: AppDomainBundle) {
   );
 
   // 6. OutlineRailView slice
+  const hasActiveModal = Boolean(
+    editorState.commandPaletteOpen ||
+      editorState.wordGoalShowcaseOpen ||
+      editorState.focusPrismShowcaseOpen ||
+      (editorState.expWikilinkAstrolabe && editorState.astrolabeShowcaseOpen) ||
+      (editorState.expProseCadenceSpectrometer && editorState.cadenceShowcaseOpen) ||
+      (editorState.expSoundscapeResonator && editorState.soundscapeShowcaseOpen) ||
+      (editorState.expWritingHeatmapMatrix && editorState.writingHeatmapShowcaseOpen) ||
+      domains.versionHistory.versionHistoryTargetPath ||
+      editorState.shortcutsOpen ||
+      editorState.lightboxImage ||
+      workspaceSync.cloudSync.conflictModalOpen
+  );
+
   const outlineSlice = useMemo(
     () => ({
       isDocumentEditorView,
       showOutlineRail: editorState.showOutlineRail,
       focusMode: editorState.focusMode,
+      expSplitView: editorState.expSplitView,
+      splitViewWidthPct: editorState.splitViewWidthPct,
+      hasActiveModal,
       outlinePinned: editorState.outlinePinned,
       setOutlinePinned: editorState.setOutlinePinned,
       setOutlineHovered: editorState.setOutlineHovered,
@@ -1085,6 +1102,9 @@ export function useAppSlices(domains: AppDomainBundle) {
       isDocumentEditorView,
       editorState.showOutlineRail,
       editorState.focusMode,
+      editorState.expSplitView,
+      editorState.splitViewWidthPct,
+      hasActiveModal,
       editorState.outlinePinned,
       editorState.setOutlinePinned,
       editorState.setOutlineHovered,
@@ -1197,8 +1217,16 @@ export function useAppSlices(domains: AppDomainBundle) {
       toastMessage: editorState.toastMessage,
       toastAction: editorState.toastAction,
       uiSpring: editorState.uiSpring,
+      expSplitView: editorState.expSplitView,
+      splitViewWidthPct: editorState.splitViewWidthPct,
     }),
-    [editorState.toastMessage, editorState.toastAction, editorState.uiSpring]
+    [
+      editorState.toastMessage,
+      editorState.toastAction,
+      editorState.uiSpring,
+      editorState.expSplitView,
+      editorState.splitViewWidthPct,
+    ]
   );
 
   // 9. DocumentLoadingOverlay slice

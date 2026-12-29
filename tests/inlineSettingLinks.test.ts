@@ -548,4 +548,36 @@ describe('内联设置与功能超链接协议 (setting: / action:)', () => {
       assert.equal(readModeSpec.maxSlotWidthEm, 3);
     });
   });
+
+  describe('非激活行伪元素缩进隔离与激活行零偏移不变量', () => {
+    it('index.css 为 .md-inline-cmd-inactive 及其 ::after 与 action::after 显式重置 text-indent: 0，且不触碰激活行 .md-inline-cmd', () => {
+      const css = fs.readFileSync(path.resolve(process.cwd(), 'src/index.css'), 'utf-8');
+
+      const inactiveBase = css.match(/\.md-inline-cmd-inactive\s*\{[^}]*\}/);
+      assert.ok(inactiveBase, '未找到 .md-inline-cmd-inactive 基础规则');
+      assert.match(inactiveBase[0], /text-indent:\s*0\s*;/);
+
+      const inactiveAfterBlocks = [
+        ...css.matchAll(/\.md-inline-cmd-inactive::after\s*\{[^}]*\}/g),
+      ].map((m) => m[0]);
+      assert.ok(
+        inactiveAfterBlocks.some((block) => /text-indent:\s*0\s*;/.test(block)),
+        '未找到声明 text-indent: 0 的 .md-inline-cmd-inactive::after 防御性规则'
+      );
+
+      const actionAfter = css.match(
+        /\.md-inline-cmd-inactive\[data-inline-cmd-type="action"\]::after\s*\{[^}]*\}/
+      );
+      assert.ok(actionAfter, '未找到 .md-inline-cmd-inactive[data-inline-cmd-type="action"]::after 规则');
+      assert.match(actionAfter[0], /text-indent:\s*0\s*;/);
+
+      // 激活行 .md-inline-cmd 必须严格保持零 padding/margin/border 且不挂载伪元素
+      const activeRule = css.match(/\.md-inline-cmd\s*\{[^}]*\}/);
+      assert.ok(activeRule, '未找到 .md-inline-cmd 激活行规则');
+      assert.match(activeRule[0], /padding:\s*0\s*;/);
+      assert.match(activeRule[0], /margin:\s*0\s*;/);
+      assert.match(activeRule[0], /border:\s*0\s*;/);
+      assert.doesNotMatch(css, /\.md-inline-cmd(?:\[[^\]]+\])?::(?:before|after)\b/);
+    });
+  });
 });
