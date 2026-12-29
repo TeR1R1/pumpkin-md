@@ -26,6 +26,7 @@ import {
   useWritingHeatmapDays,
   writingHeatmapStore,
 } from '../../stores/writingHeatmapStore';
+import { exportWritingHeatmapSummaryJson } from '../../utils/writingHeatmapExport';
 import {
   buildHeatmapMatrixGrid,
   computeHeatmapSummaryMetrics,
@@ -163,7 +164,7 @@ export const WritingHeatmapMatrixDialog = React.memo(
 
     const handleExportSummary = useCallback(() => {
       try {
-        const json = writingHeatmapStore.exportSummaryJson(todayKey);
+        const json = exportWritingHeatmapSummaryJson(todayKey);
         const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');

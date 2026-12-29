@@ -73,8 +73,18 @@ export default defineConfig(() => {
                 priority: 10,
               },
               {
+                name: 'editor-renderer',
+                test: /src[\\/]utils[\\/](semanticHighlightRenderer|editorLineBlocks)\.tsx$|src[\\/]utils[\\/](codeSyntaxTokenizer|inlineSettingLinks|longSentenceHelpers)\.ts$/,
+                priority: 8,
+              },
+              {
+                name: 'editor-canvas',
+                test: /src[\\/]components[\\/](DualLayerEditorView|DualLayerCanvas|CustomCaretOverlay)\.tsx$|src[\\/]utils[\\/](typewriterMotionHelpers|caretDomMeasure)\.ts$/,
+                priority: 7,
+              },
+              {
                 name: 'shared-core',
-                test: /src[\\/](theme|constants|contexts)[\\/]|src[\\/]utils[\\/](textHelpers|codeSyntaxTokenizer|markdownGrammar|prefValidation|safeStorage|wikilinkHelpers|headingFoldHelpers|tableMotionHelpers|idbDocStore|frontmatterAndFootnoteHelpers|proseCadenceHelpers|settingsKeyboardNav|tabKeyboardNav|inlineSettingLinks)\.ts$|src[\\/]hooks[\\/]useInlineSettingLinks\.ts$|src[\\/]components[\\/]MotionPrimitives\.tsx$/,
+                test: /src[\\/](theme|constants|contexts)[\\/]|src[\\/]utils[\\/](textHelpers|markdownGrammar|prefValidation|safeStorage|wikilinkHelpers|headingFoldHelpers|frontmatterAndFootnoteHelpers|tabKeyboardNav)\.ts$|src[\\/]components[\\/]MotionPrimitives\.tsx$/,
                 priority: 5,
               },
             ],

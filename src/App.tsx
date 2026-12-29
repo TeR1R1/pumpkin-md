@@ -14,9 +14,9 @@ import {
   deleteTableColumn,
 } from './utils/textHelpers';
 import {
-  buildTableAlignActionSnapshot,
-  buildTableColSwapActionSnapshot,
-} from './utils/tableMotionHelpers';
+  getCachedTableMotionHelpers,
+  loadTableMotionHelpers,
+} from './utils/tableMotionLoader';
 import { loadTableAdvancedHelpers } from './utils/tableAdvancedLoader';
 import { useActivationLifecycle, useHasActivated } from './hooks/useHasActivated';
 import { useEditorStateAndPrefs } from './hooks/useEditorStateAndPrefs';
@@ -303,6 +303,7 @@ export default function App() {
   useEffect(() => {
     if (hasActiveTable) {
       void loadTableAdvancedHelpers();
+      void loadTableMotionHelpers();
     }
   }, [hasActiveTable]);
 
@@ -312,31 +313,56 @@ export default function App() {
       const tableInfo = latestActiveTableInfoRef.current;
       if (!doc || !textareaRef.current || !tableInfo) return;
       const prevAlign = tableInfo.alignments[tableInfo.activeColIdx] || 'left';
-      const res = setTableColumnAlignment(
-        doc.content,
-        textareaRef.current.selectionStart,
-        tableInfo.activeColIdx,
-        align
-      );
-      if (res) {
-        const snap = buildTableAlignActionSnapshot({
-          startLineIdx: tableInfo.startLineIdx,
-          endLineIdx: tableInfo.endLineIdx,
-          separatorLineIdx: tableInfo.separatorLineIdx,
-          colIdx: tableInfo.activeColIdx,
-          prevAlign,
-          nextAlign: align,
-          timestamp: performance.now(),
-        });
-        if (snap) {
-          lastPushActionRef.current = snap;
-        }
-        actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
-        actions.showToast(
-          `已设置当前列为${
-            align === 'center' ? '居中对齐' : align === 'right' ? '右对齐' : '左对齐'
-          }`
+      const cursorPos = textareaRef.current.selectionStart;
+      const expectedPath = doc.path;
+      const expectedContent = doc.content;
+
+      const applyWithMotion = (
+        buildAlignSnap?: typeof import('./utils/tableMotionHelpers').buildTableAlignActionSnapshot
+      ) => {
+        const current = latestCurrentDocRef.current;
+        if (!current || current.path !== expectedPath || current.content !== expectedContent) return;
+        const res = setTableColumnAlignment(
+          current.content,
+          cursorPos,
+          tableInfo.activeColIdx,
+          align
         );
+        if (res) {
+          if (buildAlignSnap) {
+            const snap = buildAlignSnap({
+              startLineIdx: tableInfo.startLineIdx,
+              endLineIdx: tableInfo.endLineIdx,
+              separatorLineIdx: tableInfo.separatorLineIdx,
+              colIdx: tableInfo.activeColIdx,
+              prevAlign,
+              nextAlign: align,
+              timestamp: performance.now(),
+            });
+            if (snap) {
+              lastPushActionRef.current = snap;
+            }
+          }
+          actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
+          actions.showToast(
+            `已设置当前列为${
+              align === 'center' ? '居中对齐' : align === 'right' ? '右对齐' : '左对齐'
+            }`
+          );
+        }
+      };
+
+      const cachedMotion = getCachedTableMotionHelpers();
+      if (cachedMotion) {
+        applyWithMotion(cachedMotion.buildTableAlignActionSnapshot);
+      } else {
+        void loadTableMotionHelpers()
+          .then(({ buildTableAlignActionSnapshot }) => {
+            applyWithMotion(buildTableAlignActionSnapshot);
+          })
+          .catch(() => {
+            applyWithMotion(undefined);
+          });
       }
     },
     [textareaRef, lastPushActionRef, actions]
@@ -569,26 +595,28 @@ export default function App() {
     const expectedPath = doc.path;
     const expectedContent = doc.content;
     const cursorPos = textareaRef.current.selectionStart;
-    void loadTableAdvancedHelpers().then(({ moveTableColumn }) => {
-      const current = latestCurrentDocRef.current;
-      if (!current || current.path !== expectedPath || current.content !== expectedContent) return;
-      const info = getActiveTableInfo(current.content, cursorPos);
-      const res = moveTableColumn(current.content, cursorPos, 'left');
-      if (res) {
-        if (info) {
-          const snap = buildTableColSwapActionSnapshot({
-            startLineIdx: info.startLineIdx,
-            endLineIdx: info.endLineIdx,
-            fromCol: info.activeColIdx,
-            direction: 'left',
-            colCount: info.colCount,
-            timestamp: performance.now(),
-          });
-          if (snap) lastPushActionRef.current = snap;
+    void Promise.all([loadTableAdvancedHelpers(), loadTableMotionHelpers()]).then(
+      ([{ moveTableColumn }, { buildTableColSwapActionSnapshot }]) => {
+        const current = latestCurrentDocRef.current;
+        if (!current || current.path !== expectedPath || current.content !== expectedContent) return;
+        const info = getActiveTableInfo(current.content, cursorPos);
+        const res = moveTableColumn(current.content, cursorPos, 'left');
+        if (res) {
+          if (info) {
+            const snap = buildTableColSwapActionSnapshot({
+              startLineIdx: info.startLineIdx,
+              endLineIdx: info.endLineIdx,
+              fromCol: info.activeColIdx,
+              direction: 'left',
+              colCount: info.colCount,
+              timestamp: performance.now(),
+            });
+            if (snap) lastPushActionRef.current = snap;
+          }
+          actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
         }
-        actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
       }
-    });
+    );
   }, [textareaRef, lastPushActionRef, actions]);
 
   const handleMoveTableColRight = useCallback(() => {
@@ -597,26 +625,28 @@ export default function App() {
     const expectedPath = doc.path;
     const expectedContent = doc.content;
     const cursorPos = textareaRef.current.selectionStart;
-    void loadTableAdvancedHelpers().then(({ moveTableColumn }) => {
-      const current = latestCurrentDocRef.current;
-      if (!current || current.path !== expectedPath || current.content !== expectedContent) return;
-      const info = getActiveTableInfo(current.content, cursorPos);
-      const res = moveTableColumn(current.content, cursorPos, 'right');
-      if (res) {
-        if (info) {
-          const snap = buildTableColSwapActionSnapshot({
-            startLineIdx: info.startLineIdx,
-            endLineIdx: info.endLineIdx,
-            fromCol: info.activeColIdx,
-            direction: 'right',
-            colCount: info.colCount,
-            timestamp: performance.now(),
-          });
-          if (snap) lastPushActionRef.current = snap;
+    void Promise.all([loadTableAdvancedHelpers(), loadTableMotionHelpers()]).then(
+      ([{ moveTableColumn }, { buildTableColSwapActionSnapshot }]) => {
+        const current = latestCurrentDocRef.current;
+        if (!current || current.path !== expectedPath || current.content !== expectedContent) return;
+        const info = getActiveTableInfo(current.content, cursorPos);
+        const res = moveTableColumn(current.content, cursorPos, 'right');
+        if (res) {
+          if (info) {
+            const snap = buildTableColSwapActionSnapshot({
+              startLineIdx: info.startLineIdx,
+              endLineIdx: info.endLineIdx,
+              fromCol: info.activeColIdx,
+              direction: 'right',
+              colCount: info.colCount,
+              timestamp: performance.now(),
+            });
+            if (snap) lastPushActionRef.current = snap;
+          }
+          actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
         }
-        actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
       }
-    });
+    );
   }, [textareaRef, lastPushActionRef, actions]);
 
   const handleDuplicateTableRow = useCallback(() => {

@@ -1,11 +1,4 @@
-import {
-  listAllIdbDocCache,
-  migrateIdbDocCachePrefix,
-  readIdbDocCache,
-  removeIdbDocCache,
-  removeIdbDocCachePrefix,
-  writeIdbDocCache,
-} from './idbDocStore';
+import { loadIdbDocStore } from './idbDocStoreLoader';
 import {
   safeGetItem,
   safeGetStorageKeys,
@@ -93,6 +86,7 @@ export async function readDocCacheAsync(
   filePath: string,
   workspaceId?: string
 ): Promise<ParsedDocCache | null> {
+  const { readIdbDocCache, writeIdbDocCache } = await loadIdbDocStore();
   const idbRecord = await readIdbDocCache(filePath, workspaceId);
   if (idbRecord) {
     return {
@@ -126,12 +120,13 @@ function removeLegacyLocalStorageCache(filePath: string, workspaceId?: string): 
 
 export function removeDocCache(filePath: string, workspaceId?: string): void {
   removeLegacyLocalStorageCache(filePath, workspaceId);
-  void removeIdbDocCache(filePath, workspaceId);
+  void loadIdbDocStore().then(({ removeIdbDocCache }) => removeIdbDocCache(filePath, workspaceId));
 }
 
 export async function listCachedDocsAsync(
   workspaceId?: string
 ): Promise<Array<{ path: string; content: string; dirty: boolean; updatedAt: number }>> {
+  const { listAllIdbDocCache } = await loadIdbDocStore();
   const idbDocs = await listAllIdbDocCache(workspaceId);
   const byPath = new Map<
     string,
@@ -182,11 +177,15 @@ export function writeDocCache(
   }
 
   // Always write full-length document to IndexedDB asynchronously (no 120k truncation)
-  void writeIdbDocCache(filePath, content, { dirty, updatedAt }, workspaceId).then((ok) => {
-    if (ok) {
-      removeLegacyLocalStorageCache(filePath, workspaceId);
-    }
-  });
+  void loadIdbDocStore()
+    .then(({ writeIdbDocCache }) =>
+      writeIdbDocCache(filePath, content, { dirty, updatedAt }, workspaceId)
+    )
+    .then((ok) => {
+      if (ok) {
+        removeLegacyLocalStorageCache(filePath, workspaceId);
+      }
+    });
 
   // If IndexedDB is unavailable (e.g. non-browser test env), fall back gracefully
   if (typeof indexedDB === 'undefined') {
@@ -211,7 +210,9 @@ export function migrateDocCachePath(
   newPath: string,
   workspaceId?: string
 ): void {
-  void migrateIdbDocCachePrefix(oldPath, newPath, workspaceId);
+  void loadIdbDocStore().then(({ migrateIdbDocCachePrefix }) =>
+    migrateIdbDocCachePrefix(oldPath, newPath, workspaceId)
+  );
   const exactOldKey = getDocCacheKey(oldPath, workspaceId);
   const exactNewKey = getDocCacheKey(newPath, workspaceId);
   const folderPrefix = `${exactOldKey}/`;
@@ -237,7 +238,9 @@ export function migrateDocCachePath(
 }
 
 export function removeDocCacheTree(targetPath: string, workspaceId?: string): void {
-  void removeIdbDocCachePrefix(targetPath, workspaceId);
+  void loadIdbDocStore().then(({ removeIdbDocCachePrefix }) =>
+    removeIdbDocCachePrefix(targetPath, workspaceId)
+  );
   const exactKey = getDocCacheKey(targetPath, workspaceId);
   const folderPrefix = `${exactKey}/`;
   for (const k of safeGetStorageKeys(exactKey)) {

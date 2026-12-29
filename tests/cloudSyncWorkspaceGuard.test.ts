@@ -5,7 +5,7 @@ import {
   collectHomeFiles,
   createWorkspaceLocalAdapter,
   executeCloudSyncRun,
-} from '../src/hooks/useCloudSync.ts';
+} from '../src/services/cloudSync/cloudSyncExecutor.ts';
 import {
   computeContentHash,
   DEFAULT_CLOUD_SYNC_CONFIG,
