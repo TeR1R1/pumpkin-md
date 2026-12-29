@@ -197,10 +197,21 @@ describe('同源画布融合浮动表面令牌（canvas-blended editorial surfac
 
     const settingsPopoverSrc = readSrc('src/components/settings/SettingsPopover.tsx');
     const editorTopBarSrc = readSrc('src/components/EditorTopBar.tsx');
+    const outlineStatusBarSrc = readSrc('src/components/OutlineAndStatusBar.tsx');
     assert.doesNotMatch(settingsPopoverSrc, /rgba\(0,\s*0,\s*0,\s*0\.35\)/);
     assert.doesNotMatch(editorTopBarSrc, /rgba\(0,\s*0,\s*0,\s*0\.35\)/);
     assert.match(settingsPopoverSrc, /SURFACE_SHADOW_VARS\.drag/);
     assert.match(editorTopBarSrc, /SURFACE_SHADOW_VARS\.drag/);
+    assert.doesNotMatch(
+      outlineStatusBarSrc,
+      /\bshadow-md\b/,
+      'OutlineAndStatusBar 拖拽态不应残留裸 shadow-md'
+    );
+    assert.match(
+      outlineStatusBarSrc,
+      /shadow-\[var\(--shadow-surface-drag\)\]|SURFACE_SHADOW_VARS\.drag/,
+      'OutlineAndStatusBar 拖拽态应消费 --shadow-surface-drag 语义阴影令牌'
+    );
 
     const richMediaSrc = readSrc('src/components/RichMediaBlocks.tsx');
     assert.doesNotMatch(richMediaSrc, /#1E1F20/i);

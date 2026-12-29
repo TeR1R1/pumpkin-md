@@ -177,11 +177,11 @@ describe('UI typography scale & semantic border-radius system', () => {
     assert.match(syncLayerBlock, /box-sizing:\s*border-box\s*!important/);
   });
 
-  it('将三款光学器件弹窗纳入 FLOATING_RADIUS_CLASSES 覆盖检查，并防止嵌套圆角倒挂与按钮圆角回退', () => {
+  it('将全部六款光学器件弹窗与次级浮层菜单纳入圆角护栏，防止嵌套圆角倒挂与 rounded-md/按钮圆角回退', () => {
     const readSrc = (rel: string) =>
       fs.readFileSync(path.resolve(process.cwd(), rel), 'utf-8');
 
-    // 1. 三款光学器件弹窗外框消费 FLOATING_RADIUS_CLASSES，禁止残留 rounded-2xl / rounded-3xl
+    // 1. 全部六款光学器件弹窗外框消费 FLOATING_RADIUS_CLASSES，禁止残留 rounded-2xl / rounded-3xl
     const opticalRadiusSpecs = [
       {
         rel: 'src/components/optical/FocusPrismDialog.tsx',
@@ -192,7 +192,19 @@ describe('UI typography scale & semantic border-radius system', () => {
         expectedToken: /FLOATING_RADIUS_CLASSES\.popover/,
       },
       {
+        rel: 'src/components/optical/SoundscapeResonatorDialog.tsx',
+        expectedToken: /FLOATING_RADIUS_CLASSES\.popover/,
+      },
+      {
         rel: 'src/components/optical/WikilinkAstrolabeDialog.tsx',
+        expectedToken: /FLOATING_RADIUS_CLASSES\.panel/,
+      },
+      {
+        rel: 'src/components/optical/WritingHeatmapMatrixDialog.tsx',
+        expectedToken: /FLOATING_RADIUS_CLASSES\.panel/,
+      },
+      {
+        rel: 'src/components/optical/ProseCadenceSpectrometerDialog.tsx',
         expectedToken: /FLOATING_RADIUS_CLASSES\.panel/,
       },
     ];
@@ -204,7 +216,55 @@ describe('UI typography scale & semantic border-radius system', () => {
       assert.doesNotMatch(content, /\brounded-3xl\b/, `${rel} 不应残留 rounded-3xl`);
     }
 
-    // 2. 重置确认弹窗内部警示底盒与安全说明区禁止使用 rounded-2xl，避免内层大于外框 12px 倒挂
+    // 2. 4 处 10px 次级浮层菜单内部选项行收口为 UI_RADIUS_CLASSES.card（8px），禁止内层 rounded-xl 倒挂
+    const secondaryMenuSpecs = [
+      {
+        rel: 'src/components/SlashAndLineHelperPopovers.tsx',
+        extract: (src: string) =>
+          src.match(/id="slash-command-listbox"[\s\S]*?<\/SmoothResizeContainer>/)?.[0] ?? '',
+      },
+      {
+        rel: 'src/components/explorer/ExplorerContextMenu.tsx',
+        extract: (src: string) => src,
+      },
+      {
+        rel: 'src/components/WorkspaceSwitcher.tsx',
+        extract: (src: string) =>
+          src.match(/const itemCls[\s\S]*?export const WorkspaceStatusBanner/)?.[0] ?? '',
+      },
+      {
+        rel: 'src/components/ContextMenuPopover.tsx',
+        extract: (src: string) => src,
+      },
+    ];
+    for (const { rel, extract } of secondaryMenuSpecs) {
+      const fullSrc = readSrc(rel);
+      assert.match(fullSrc, /FLOATING_RADIUS_CLASSES\.popover/, `${rel} 外框应消费 FLOATING_RADIUS_CLASSES.popover`);
+      const menuSection = extract(fullSrc);
+      assert.ok(menuSection.length > 0, `未能定位 ${rel} 菜单项片段`);
+      assert.match(menuSection, /UI_RADIUS_CLASSES\.card/, `${rel} 菜单项应消费 UI_RADIUS_CLASSES.card`);
+      assert.doesNotMatch(
+        menuSection,
+        /\brounded-xl\b/,
+        `${rel} 10px 浮层内部不应存在 rounded-xl（12px）造成同心圆角倒挂`
+      );
+    }
+
+    // 3. 清理非令牌 rounded-md 残留（目标交互控件与设置/资源管理器目录）
+    const noRoundedMdFiles = [
+      'src/components/explorer/ExplorerFileTree.tsx',
+      'src/components/settings/SettingsPopover.tsx',
+      'src/components/settings/domains/workspace.tsx',
+    ];
+    for (const rel of noRoundedMdFiles) {
+      assert.doesNotMatch(
+        readSrc(rel),
+        /\brounded-md\b/,
+        `${rel} 不应残留非令牌 rounded-md，应统一使用 UI_RADIUS_CLASSES.card`
+      );
+    }
+
+    // 4. 重置确认弹窗内部警示底盒与安全说明区禁止使用 rounded-2xl，避免内层大于外框 12px 倒挂
     const maxSettingsSrc = readSrc('src/components/settings/MaximizedSettingsView.tsx');
     const resetModalBlock =
       maxSettingsSrc.match(/data-testid="reset-all-prefs-modal"[\s\S]*?data-testid="reset-all-confirm-btn"/)?.[0] ?? '';

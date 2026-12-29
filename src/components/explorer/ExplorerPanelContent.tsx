@@ -559,7 +559,7 @@ export const ExplorerPanelContent = React.memo(function ExplorerPanelContent({
                               onOpenContextMenuAtElement(e.currentTarget, node);
                             }
                           }}
-                          className="relative z-10 flex items-center gap-2 min-w-0 flex-1 pl-3 pr-1.5 py-1.5 rounded-xl text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent-primary)]/70"
+                          className="relative z-10 flex items-center gap-2 min-w-0 flex-1 pl-3 pr-1.5 py-1.5 rounded-xl text-left cursor-pointer focus-ring-inset"
                         >
                           <Star
                             className={`w-3.5 h-3.5 shrink-0 fill-current ${
@@ -578,7 +578,7 @@ export const ExplorerPanelContent = React.memo(function ExplorerPanelContent({
                             e.stopPropagation();
                             handleUnstarWithFocus(node.path, e.detail === 0);
                           }}
-                          className={`relative z-10 p-1 rounded-lg opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity duration-150 cursor-pointer shrink-0 ml-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/70 ${
+                          className={`relative z-10 p-1 rounded-lg opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity duration-150 cursor-pointer shrink-0 ml-1 ${
                             darkMode
                               ? 'hover:bg-white/10 text-[#FDD663]'
                               : 'hover:bg-black/[0.06] text-[#B45309]'

@@ -205,7 +205,7 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
 
   const pillGroupClass = 'bg-transparent';
 
-  const toolBtnClass = `h-6 px-2 rounded-lg text-[11px] font-medium flex items-center justify-center gap-1 transition-[color,background-color,transform] duration-100 cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent-primary)]/70 ${
+  const toolBtnClass = `h-6 px-2 rounded-lg text-[11px] font-medium flex items-center justify-center gap-1 transition-[color,background-color,transform] duration-100 cursor-pointer ${
     darkMode
       ? 'text-[#C4C7C5] hover:bg-white/[0.09] hover:text-[#E3E3E3] active:scale-95'
       : 'text-[#444746] hover:bg-[var(--surface-hover)] hover:text-[#1F1F1F] active:scale-95'
@@ -422,7 +422,7 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
                   onEscapeToEditor?.();
                 }}
                 title="复制选中内容"
-                className={`h-6 px-2.5 rounded-lg text-[11px] font-medium flex items-center gap-1 transition-[color,background-color,transform] duration-100 cursor-pointer active:scale-95 focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent-primary)]/70 ${
+                className={`h-6 px-2.5 rounded-lg text-[11px] font-medium flex items-center gap-1 transition-[color,background-color,transform] duration-100 cursor-pointer active:scale-95 ${
                   darkMode
                     ? 'bg-white/[0.06] hover:bg-white/[0.12] text-[#C4C7C5] hover:text-[#E3E3E3]'
                     : 'bg-black/[0.05] hover:bg-black/[0.09] text-[#444746] hover:text-[#1F1F1F]'
@@ -446,7 +446,7 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
                   onEscapeToEditor?.();
                 }}
                 title="生成针对该行号范围的精准修改指令"
-                className={`h-6 px-2.5 rounded-lg text-[11px] font-medium flex items-center gap-1 transition-[color,background-color,transform] duration-100 cursor-pointer active:scale-95 focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent-primary)]/70 ${
+                className={`h-6 px-2.5 rounded-lg text-[11px] font-medium flex items-center gap-1 transition-[color,background-color,transform] duration-100 cursor-pointer active:scale-95 ${
                   darkMode
                     ? 'bg-[#FDD663]/14 hover:bg-[#FDD663]/24 text-[#FDD663]'
                     : 'bg-amber-100 hover:bg-amber-200 text-amber-800'

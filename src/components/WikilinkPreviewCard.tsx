@@ -299,7 +299,7 @@ export const WikilinkPreviewCard = React.memo(function WikilinkPreviewCard({
                   e.stopPropagation();
                   onCreateDoc(state.target);
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-medium bg-[var(--accent-primary)] text-[var(--accent-on-primary)] hover:opacity-90 transition-opacity cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/70 focus-visible:ring-offset-1 focus-visible:ring-offset-transparent"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-medium bg-[var(--accent-primary)] text-[var(--accent-on-primary)] hover:opacity-90 transition-opacity cursor-pointer"
               >
                 <FilePlus2 className="w-3.5 h-3.5" />
                 <span>创建并打开</span>
@@ -316,7 +316,7 @@ export const WikilinkPreviewCard = React.memo(function WikilinkPreviewCard({
                       onOpenDoc(state.target, state.resolvedPath);
                     }
                   }}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[12px] font-medium bg-[var(--accent-primary)] text-[var(--accent-on-primary)] hover:opacity-90 transition-opacity cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/70 focus-visible:ring-offset-1 focus-visible:ring-offset-transparent"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[12px] font-medium bg-[var(--accent-primary)] text-[var(--accent-on-primary)] hover:opacity-90 transition-opacity cursor-pointer"
                 >
                   <ArrowUpRight className="w-3.5 h-3.5" />
                   <span>打开文档</span>
@@ -330,7 +330,7 @@ export const WikilinkPreviewCard = React.memo(function WikilinkPreviewCard({
                       onOpenInSplit(state.target, state.resolvedPath);
                     }
                   }}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[12px] font-medium bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] text-[var(--text-primary)] transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/70 focus-visible:ring-offset-1 focus-visible:ring-offset-transparent"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[12px] font-medium bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] text-[var(--text-primary)] transition-colors cursor-pointer"
                 >
                   <Columns2 className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
                   <span>双栏对照打开</span>

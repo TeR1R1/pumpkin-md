@@ -18,7 +18,7 @@ import {
   Star,
 } from 'lucide-react';
 import { FileNode } from '../../types/editor';
-import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../../theme';
+import { FLOATING_RADIUS_CLASSES, UI_RADIUS_CLASSES, getSurfaceClass } from '../../theme';
 import { Z_CLASS } from '../../constants/zIndex';
 import { useMotionConfig } from '../../contexts/MotionConfigContext';
 import type { ExplorerSlice } from '../../hooks/useAppSlices';
@@ -136,7 +136,7 @@ export const ExplorerContextMenu = React.memo(function ExplorerContextMenu({
       : node.path.slice(0, node.path.lastIndexOf('/')) || activeRootPath
     : activeRootPath;
 
-  const itemCls = `w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/70 ${
+  const itemCls = `w-full flex items-center justify-between gap-2 px-2.5 py-1.5 ${UI_RADIUS_CLASSES.card} text-xs transition-colors cursor-pointer ${
     darkMode
       ? 'text-[#E3E3E3] hover:bg-white/[0.08]'
       : 'text-[#1F1F1F] hover:bg-black/[0.06]'
@@ -457,7 +457,7 @@ export const ExplorerContextMenu = React.memo(function ExplorerContextMenu({
                   handleDeleteNode(node, e);
                   onClose();
                 }}
-                className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-xs transition-colors cursor-pointer text-[var(--accent-danger)] hover:bg-[var(--accent-danger-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/70"
+                className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 ${UI_RADIUS_CLASSES.card} text-xs transition-colors cursor-pointer text-[var(--accent-danger)] hover:bg-[var(--accent-danger-soft)]`}
               >
                 <span className="flex items-center gap-2">
                   <Trash2 className="w-3.5 h-3.5" />

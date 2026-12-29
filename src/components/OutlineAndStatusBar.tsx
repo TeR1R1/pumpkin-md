@@ -709,15 +709,15 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                                       ? 'scale(1.02)'
                                       : undefined,
                                 }}
-                                className={`group/outline-item relative w-full text-left pr-2.5 py-1.5 rounded-xl text-xs transition-[color,background-color,box-shadow,transform] duration-150 flex items-center justify-between gap-1.5 select-none focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent-primary)]/60 ${
+                                className={`group/outline-item relative w-full text-left pr-2.5 py-1.5 rounded-xl text-xs transition-[color,background-color,box-shadow,transform] duration-150 flex items-center justify-between gap-1.5 select-none ${
                                   isDraggingThis
                                     ? isInvalidDropSelfSubtree
                                       ? darkMode
-                                        ? 'bg-[#F28B82]/14 text-[#F28B82] ring-1 ring-[#F28B82]/50 shadow-md z-10 cursor-not-allowed'
-                                        : 'bg-[#B3261E]/10 text-[#B3261E] ring-1 ring-[#B3261E]/40 shadow-md z-10 cursor-not-allowed'
+                                        ? 'bg-[#F28B82]/14 text-[#F28B82] ring-1 ring-[#F28B82]/50 shadow-[var(--shadow-surface-drag)] z-10 cursor-not-allowed'
+                                        : 'bg-[#B3261E]/10 text-[#B3261E] ring-1 ring-[#B3261E]/40 shadow-[var(--shadow-surface-drag)] z-10 cursor-not-allowed'
                                       : darkMode
-                                      ? 'bg-white/[0.08] text-[#E3E3E3] ring-1 ring-[#A8C7FA]/50 shadow-md z-10 cursor-grabbing'
-                                      : 'bg-black/[0.04] text-[#1F1F1F] ring-1 ring-[#0B57D0]/40 shadow-md z-10 cursor-grabbing'
+                                      ? 'bg-white/[0.08] text-[#E3E3E3] ring-1 ring-[#A8C7FA]/50 shadow-[var(--shadow-surface-drag)] z-10 cursor-grabbing'
+                                      : 'bg-black/[0.04] text-[#1F1F1F] ring-1 ring-[#0B57D0]/40 shadow-[var(--shadow-surface-drag)] z-10 cursor-grabbing'
                                     : isCurrentSection
                                     ? darkMode
                                       ? 'text-[#A8C7FA] font-medium cursor-pointer'

@@ -17,7 +17,7 @@ import {
   isFileSystemAccessSupported,
 } from '../workspace';
 import type { ExplorerSlice } from '../hooks/useAppSlices';
-import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../theme';
+import { FLOATING_RADIUS_CLASSES, UI_RADIUS_CLASSES, getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
 import { useMotionConfig } from '../contexts/MotionConfigContext';
 import { SmoothCollapse, SmoothPresence, SmoothResizeContainer } from './MotionPrimitives';
@@ -110,10 +110,7 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
     };
   }, [menuOpen]);
 
-  const itemFocusCls =
-    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/70';
-
-  const itemCls = `w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs transition-colors cursor-pointer ${itemFocusCls} ${
+  const itemCls = `w-full flex items-center justify-between gap-2 px-2.5 py-2 ${UI_RADIUS_CLASSES.card} text-xs transition-colors cursor-pointer ${
     darkMode
       ? 'text-[#E3E3E3] hover:bg-white/[0.06]'
       : 'text-[#1F1F1F] hover:bg-black/[0.05]'
@@ -238,7 +235,7 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
                     setMenuOpen(false);
                     void resumePendingLocalWorkspace();
                   }}
-                  className={`w-full mt-1 flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs transition-colors cursor-pointer ${itemFocusCls} ${
+                  className={`w-full mt-1 flex items-center justify-between gap-2 px-2.5 py-2 ${UI_RADIUS_CLASSES.card} text-xs transition-colors cursor-pointer ${
                     darkMode
                       ? 'bg-[#FDD663]/10 hover:bg-[#FDD663]/18 text-[#FDD663]'
                       : 'bg-amber-50 hover:bg-amber-100 text-amber-800'
@@ -268,7 +265,7 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
                     return (
                       <div
                         key={ws.id}
-                        className={`group/ws flex items-center gap-1 rounded-xl transition-colors ${
+                        className={`group/ws flex items-center gap-1 ${UI_RADIUS_CLASSES.card} transition-colors ${
                           darkMode ? 'hover:bg-white/[0.06]' : 'hover:bg-black/[0.05]'
                         }`}
                       >
@@ -279,7 +276,7 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
                             setMenuOpen(false);
                             void switchToRecentWorkspace(ws);
                           }}
-                          className={`flex-1 flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-xs text-left min-w-0 cursor-pointer ${itemFocusCls}`}
+                          className={`flex-1 flex items-center justify-between gap-2 px-2.5 py-1.5 ${UI_RADIUS_CLASSES.card} text-xs text-left min-w-0 cursor-pointer`}
                         >
                           <span className="flex items-center gap-2 min-w-0">
                             <WorkspaceKindIcon kind={ws.kind} className="w-3.5 h-3.5 shrink-0" />
@@ -310,7 +307,7 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
                             e.stopPropagation();
                             void removeRecentWorkspace(ws.id);
                           }}
-                          className={`opacity-0 group-hover/ws:opacity-100 group-focus-within/ws:opacity-100 focus-visible:opacity-100 p-1.5 mr-1 rounded-lg transition-opacity cursor-pointer ${itemFocusCls} ${
+                          className={`opacity-0 group-hover/ws:opacity-100 group-focus-within/ws:opacity-100 focus-visible:opacity-100 p-1.5 mr-1 rounded-lg transition-opacity cursor-pointer ${
                             darkMode
                               ? 'text-[var(--text-muted)] hover:text-[#F28B82] hover:bg-white/[0.08]'
                               : 'text-[var(--text-muted)] hover:text-red-600 hover:bg-black/[0.06]'
@@ -338,7 +335,7 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
                       void openLocalDirectoryPicker();
                     }}
                     data-testid="open-local-folder-btn"
-                    className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${itemFocusCls} ${
+                    className={`w-full flex items-center gap-2 px-2.5 py-2 ${UI_RADIUS_CLASSES.card} text-xs font-medium transition-colors cursor-pointer ${
                       darkMode
                         ? 'text-[#A8C7FA] hover:bg-[#A8C7FA]/12'
                         : 'text-[#0B57D0] hover:bg-[#D3E3FD]/70'
@@ -356,7 +353,7 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
                       onTriggerFallbackImport();
                     }}
                     data-testid="import-local-folder-fallback-btn"
-                    className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${itemFocusCls} ${
+                    className={`w-full flex items-center gap-2 px-2.5 py-2 ${UI_RADIUS_CLASSES.card} text-xs font-medium transition-colors cursor-pointer ${
                       darkMode
                         ? 'text-[#FDD663] hover:bg-[#FDD663]/12'
                         : 'text-amber-700 hover:bg-amber-100/80'
