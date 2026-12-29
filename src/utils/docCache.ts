@@ -123,7 +123,7 @@ export function removeDocCache(filePath: string, workspaceId?: string): void {
   void loadIdbDocStore()
     .then(({ removeIdbDocCache }) => removeIdbDocCache(filePath, workspaceId))
     .catch((err) => {
-      console.warn('[docCache] 删除 IndexedDB 文档缓存失败:', {
+      console.warn('[docCache] 移除 IndexedDB 文档缓存失败:', {
         filePath,
         workspaceId,
         error: err,
@@ -236,7 +236,7 @@ export function writeDocCache(
       }
     })
     .catch((err) => {
-      console.warn('[docCache] 写入 IndexedDB 文档缓存失败，保留本地降级缓存:', {
+      console.warn('[docCache] 写入 IndexedDB 文档缓存失败:', {
         filePath,
         workspaceId,
         error: err,
@@ -294,7 +294,7 @@ export function migrateDocCachePath(
       migrateIdbDocCachePrefix(oldPath, newPath, workspaceId)
     )
     .catch((err) => {
-      console.warn('[docCache] 迁移 IndexedDB 文档缓存路径失败，已降级保留本地迁移结果:', {
+      console.warn('[docCache] 迁移 IndexedDB 文档缓存路径失败:', {
         oldPath,
         newPath,
         workspaceId,
@@ -307,7 +307,7 @@ export function removeDocCacheTree(targetPath: string, workspaceId?: string): vo
   void loadIdbDocStore()
     .then(({ removeIdbDocCachePrefix }) => removeIdbDocCachePrefix(targetPath, workspaceId))
     .catch((err) => {
-      console.warn('[docCache] 清理 IndexedDB 目录缓存失败:', {
+      console.warn('[docCache] 批量移除 IndexedDB 文档缓存失败:', {
         targetPath,
         workspaceId,
         error: err,

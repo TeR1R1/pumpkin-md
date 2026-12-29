@@ -416,7 +416,7 @@ export function useFileTreeOperations({
           migrateDocSnapshotsPrefix(oldPath, newPath, wsId)
         )
         .catch((err) => {
-          console.warn('[useFileTreeOperations] 重命名后迁移版本快照路径失败:', {
+          console.warn('[useFileTreeOperations] 重命名后迁移文档版本快照失败:', {
             oldPath,
             newPath,
             wsId,
@@ -467,9 +467,11 @@ export function useFileTreeOperations({
       await provider.deleteItem(node.path);
       removeDocCacheTree(node.path, wsId);
       void loadIdbDocStore()
-        .then(({ removeDocSnapshotsPrefix }) => removeDocSnapshotsPrefix(node.path, wsId))
+        .then(({ removeDocSnapshotsPrefix }) =>
+          removeDocSnapshotsPrefix(node.path, wsId)
+        )
         .catch((err) => {
-          console.warn('[useFileTreeOperations] 删除节点后清理版本快照失败:', {
+          console.warn('[useFileTreeOperations] 删除文件后清理文档版本快照失败:', {
             path: node.path,
             wsId,
             error: err,
@@ -542,7 +544,7 @@ export function useFileTreeOperations({
           migrateDocSnapshotsPrefix(sourcePath, newPath, wsId)
         )
         .catch((err) => {
-          console.warn('[useFileTreeOperations] 移动节点后迁移版本快照路径失败:', {
+          console.warn('[useFileTreeOperations] 移动后迁移文档版本快照失败:', {
             sourcePath,
             newPath,
             wsId,

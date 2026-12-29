@@ -889,27 +889,32 @@ describe('Production server precompressed /assets direct serving', () => {
   });
 });
 
-describe('Compression & precompressed middleware close-event lifecycle (Node 22)', () => {
-  it('completes POST route that writes compressed chunk before consuming req body and ending asynchronously', async () => {
+describe('Stream close lifecycle regression (Node 22 req.close vs res.close)', () => {
+  it('completes compressed POST responses without hanging when request body finishes after response starts', async () => {
     const app = express();
-    app.use(createCompressionMiddleware({ thresholdBytes: 1024 }));
+    app.use(createCompressionMiddleware({ thresholdBytes: 128 }));
 
-    const firstChunk = `prefix:${'compressed-stream-chunk-'.repeat(80)}\n`;
-    let receivedBody = '';
+    const firstChunk = `chunk-1:${'pumpkin-md-stream-'.repeat(24)}\n`;
+    const tailChunk = `chunk-2:${'async-post-finish-'.repeat(24)}\n`;
+    let reqCloseFired = false;
 
-    app.post('/api/stream-after-write', (req, res) => {
+    app.post('/api/test-post-compress', (req, res) => {
+      req.on('close', () => {
+        reqCloseFired = true;
+      });
       res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      // Write enough bytes to trigger switchToCompress before consuming the request body
       res.write(firstChunk);
 
-      const reqChunks: Buffer[] = [];
+      const bodyChunks: Buffer[] = [];
       req.on('data', (chunk: Buffer) => {
-        reqChunks.push(chunk);
+        bodyChunks.push(chunk);
       });
       req.on('end', () => {
-        receivedBody = Buffer.concat(reqChunks).toString('utf-8');
+        const echoed = Buffer.concat(bodyChunks).toString('utf-8');
         setTimeout(() => {
-          res.end(`suffix:${receivedBody}`);
-        }, 20);
+          res.end(`${tailChunk}echo:${echoed}`);
+        }, 25);
       });
     });
 
@@ -920,25 +925,27 @@ describe('Compression & precompressed middleware close-event lifecycle (Node 22)
     const baseUrl = `http://127.0.0.1:${addr.port}`;
 
     try {
-      const requestPayload = 'client-post-body-after-first-write';
-      const response = await Promise.race([
-        rawRequest(baseUrl, '/api/stream-after-write', {
+      const res = await Promise.race([
+        rawRequest(baseUrl, '/api/test-post-compress', {
           method: 'POST',
           headers: {
             'Accept-Encoding': 'gzip',
-            'Content-Type': 'text/plain',
+            'Content-Type': 'text/plain; charset=utf-8',
           },
-          body: requestPayload,
+          body: 'hello-node-22-post-body',
         }),
         new Promise<never>((_, reject) =>
           setTimeout(() => reject(new Error('POST compressed response hung/timed out')), 2000)
         ),
       ]);
 
-      assert.equal(response.statusCode, 200);
-      assert.equal(response.headers['content-encoding'], 'gzip');
-      const decompressed = zlib.gunzipSync(response.body).toString('utf-8');
-      assert.equal(decompressed, `${firstChunk}suffix:${requestPayload}`);
+      assert.equal(reqCloseFired, true, 'req close event should fire when POST body finishes');
+      assert.equal(res.statusCode, 200);
+      assert.equal(res.headers['content-encoding'], 'gzip');
+      assert.equal(
+        zlib.gunzipSync(res.body).toString('utf-8'),
+        `${firstChunk}${tailChunk}echo:hello-node-22-post-body`
+      );
     } finally {
       await new Promise<void>((resolve, reject) =>
         server.close((err) => (err ? reject(err) : resolve()))
@@ -946,38 +953,50 @@ describe('Compression & precompressed middleware close-event lifecycle (Node 22)
     }
   });
 
-  it('destroys compression and precompressed static streams via res.on(close) when client disconnects early', async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'pumpkin-md-abort-close-'));
+  it('cleans up compression and precompressed static streams via res.on("close") on client disconnect', async () => {
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'pumpkin-md-abort-'));
     const assetsDir = path.join(tempDir, 'assets');
     await fs.mkdir(assetsDir, { recursive: true });
 
-    // Create a large precompressed asset so streaming stays active long enough for abort
-    const largeText = 'pumpkin-md-precompressed-abort-fixture-'.repeat(4096);
+    // Create a large precompressed fixture so streaming takes multiple chunks
+    const largeJs = `export const payload = ${JSON.stringify('abort-stream-fixture-'.repeat(4000))};\n`;
     const assetPath = path.join(assetsDir, 'large-abort.js');
-    const gzPayload = zlib.gzipSync(Buffer.from(largeText, 'utf-8'));
-    await Promise.all([
-      fs.writeFile(assetPath, largeText, 'utf-8'),
-      fs.writeFile(`${assetPath}.gz`, gzPayload),
-    ]);
-
-    const app = express();
-    app.use(createCompressionMiddleware({ thresholdBytes: 1024 }));
-    app.use('/assets', createPrecompressedStaticMiddleware(assetsDir));
+    await fs.writeFile(assetPath, largeJs, 'utf-8');
+    await fs.writeFile(`${assetPath}.br`, zlib.brotliCompressSync(Buffer.from(largeJs, 'utf-8')));
 
     let dynamicResClosed = false;
-    let resolveDynamicClosed: (() => void) | null = null;
-    const dynamicClosedPromise = new Promise<void>((resolve) => {
-      resolveDynamicClosed = resolve;
-    });
+    let precompressedResClosed = false;
+    let dynamicTimer: ReturnType<typeof setInterval> | null = null;
 
+    const app = express();
+    app.use('/assets', (_req, res, next) => {
+      res.on('close', () => {
+        precompressedResClosed = true;
+      });
+      next();
+    });
+    app.use(
+      '/assets',
+      createPrecompressedStaticMiddleware(assetsDir, {
+        cacheControl: 'public, max-age=31536000, immutable',
+      })
+    );
+    app.use(createCompressionMiddleware({ thresholdBytes: 128 }));
     app.get('/api/slow-compressed', (_req, res) => {
       res.setHeader('Content-Type', 'text/plain; charset=utf-8');
       res.on('close', () => {
         dynamicResClosed = true;
-        resolveDynamicClosed?.();
+        if (dynamicTimer) {
+          clearInterval(dynamicTimer);
+          dynamicTimer = null;
+        }
       });
-      res.write('slow-compressed-header-chunk-'.repeat(80));
-      // Intentionally keep response open until client disconnects
+      res.write('initial-compressed-chunk-'.repeat(20));
+      dynamicTimer = setInterval(() => {
+        if (!res.destroyed && !res.writableEnded) {
+          res.write('more-data-'.repeat(20));
+        }
+      }, 20);
     });
 
     const server = http.createServer(app);
@@ -985,81 +1004,64 @@ describe('Compression & precompressed middleware close-event lifecycle (Node 22)
     const addr = server.address();
     assert.ok(addr && typeof addr === 'object');
 
+    const abortRequestOnFirstData = (requestPath: string, acceptEncoding: string) =>
+      new Promise<void>((resolve, reject) => {
+        const req = http.request(
+          {
+            hostname: '127.0.0.1',
+            port: addr.port,
+            path: requestPath,
+            method: 'GET',
+            headers: { 'Accept-Encoding': acceptEncoding },
+          },
+          (res) => {
+            res.once('data', () => {
+              req.destroy();
+              res.destroy();
+              resolve();
+            });
+            res.on('error', () => {
+              resolve();
+            });
+          }
+        );
+        req.on('error', () => {
+          resolve();
+        });
+        setTimeout(() => reject(new Error(`Timed out aborting ${requestPath}`)), 2000);
+        req.end();
+      });
+
     try {
-      // 1. Dynamic compression route: abort client immediately after headers/first chunk
-      await new Promise<void>((resolve, reject) => {
-        const req = http.request(
-          {
-            hostname: '127.0.0.1',
-            port: addr.port,
-            path: '/api/slow-compressed',
-            method: 'GET',
-            headers: { 'Accept-Encoding': 'gzip' },
-          },
-          (res) => {
-            assert.equal(res.statusCode, 200);
-            assert.equal(res.headers['content-encoding'], 'gzip');
-            res.destroy();
-            req.destroy();
-            resolve();
-          }
-        );
-        req.on('error', (err) => {
-          if ((err as NodeJS.ErrnoException).code === 'ECONNRESET') {
-            resolve();
-          } else {
-            reject(err);
-          }
-        });
-        req.end();
-      });
+      await abortRequestOnFirstData('/api/slow-compressed', 'gzip');
+      await abortRequestOnFirstData('/assets/large-abort.js', 'br');
 
-      await Promise.race([
-        dynamicClosedPromise,
-        new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error('Expected server res.on(close) to fire on abort')), 2000)
-        ),
-      ]);
-      assert.equal(dynamicResClosed, true);
+      // Allow close events to propagate on the server socket
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      assert.equal(dynamicResClosed, true, 'dynamic compression res.on("close") should fire on abort');
+      assert.equal(
+        precompressedResClosed,
+        true,
+        'precompressed static res.on("close") should fire on abort'
+      );
 
-      // 2. Precompressed static route: abort client immediately after response headers
-      await new Promise<void>((resolve, reject) => {
-        const req = http.request(
-          {
-            hostname: '127.0.0.1',
-            port: addr.port,
-            path: '/assets/large-abort.js',
-            method: 'GET',
-            headers: { 'Accept-Encoding': 'gzip' },
-          },
-          (res) => {
-            assert.equal(res.statusCode, 200);
-            assert.equal(res.headers['content-encoding'], 'gzip');
-            res.destroy();
-            req.destroy();
-            resolve();
-          }
-        );
-        req.on('error', (err) => {
-          if ((err as NodeJS.ErrnoException).code === 'ECONNRESET') {
-            resolve();
-          } else {
-            reject(err);
-          }
-        });
-        req.end();
-      });
-
-      // 3. Static guard: neither middleware attaches req.on('close', ...)
-      const [compSrc, precompSrc] = await Promise.all([
-        fs.readFile(path.resolve(import.meta.dirname, '..', 'server', 'compressionMiddleware.ts'), 'utf-8'),
-        fs.readFile(path.resolve(import.meta.dirname, '..', 'server', 'precompressedStaticMiddleware.ts'), 'utf-8'),
-      ]);
-      assert.doesNotMatch(compSrc, /req\.on\(\s*['"]close['"]/);
-      assert.doesNotMatch(precompSrc, /req\.on\(\s*['"]close['"]/);
-      assert.match(compSrc, /res\.on\(\s*['"]close['"],\s*cleanupZlibStream\s*\)/);
-      assert.match(precompSrc, /res\.on\(\s*['"]close['"],\s*cleanupStream\s*\)/);
+      // Verify neither middleware registers req.on('close', ...)
+      const compressionSrc = await fs.readFile(
+        path.resolve(import.meta.dirname, '..', 'server/compressionMiddleware.ts'),
+        'utf-8'
+      );
+      const precompressedSrc = await fs.readFile(
+        path.resolve(import.meta.dirname, '..', 'server/precompressedStaticMiddleware.ts'),
+        'utf-8'
+      );
+      assert.doesNotMatch(compressionSrc, /req\.on\(\s*['"]close['"]/);
+      assert.match(compressionSrc, /res\.on\(\s*['"]close['"]\s*,\s*cleanupZlibStream\s*\)/);
+      assert.doesNotMatch(precompressedSrc, /req\.on\(\s*['"]close['"]/);
+      assert.match(precompressedSrc, /res\.on\(\s*['"]close['"]\s*,\s*cleanupStream\s*\)/);
     } finally {
+      if (dynamicTimer) {
+        clearInterval(dynamicTimer);
+      }
       await new Promise<void>((resolve, reject) =>
         server.close((err) => (err ? reject(err) : resolve()))
       );

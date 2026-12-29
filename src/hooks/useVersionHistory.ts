@@ -449,7 +449,7 @@ export function useVersionHistory({ editorState, workspaceSync }: VersionHistory
             }
           })
           .catch((err) => {
-            console.warn('[useVersionHistory] 空闲自动快照写入失败:', {
+            console.warn('[useVersionHistory] 后台自动快照保存失败:', {
               docPath,
               workspaceId,
               error: err,

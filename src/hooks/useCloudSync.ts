@@ -145,7 +145,7 @@ export function useCloudSync({
         }
       })
       .catch((err) => {
-        console.warn('[useCloudSync] 加载待同步操作队列计数失败:', {
+        console.warn('[useCloudSync] 加载待同步变更计数失败:', {
           workspaceId: effectiveWorkspaceId,
           error: err,
         });
