@@ -603,14 +603,14 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
         key={card.id}
         data-setting-card-id={card.id}
         onContextMenu={(e) => handleCardContextMenu(e, card)}
-        className={`rounded-2xl px-4 py-4 border transition-colors ${
+        className={`${UI_RADIUS_CLASSES.panel} px-4 py-4 border transition-colors ${
           card.isExperimental
             ? darkMode
               ? 'bg-[#D7AEFB]/[0.045] border-[#D7AEFB]/[0.12] hover:bg-[#D7AEFB]/[0.075] hover:border-[#D7AEFB]/[0.18]'
               : 'bg-[#7E22CE]/[0.035] border-[#7E22CE]/[0.10] hover:bg-[#7E22CE]/[0.055] hover:border-[#7E22CE]/[0.15]'
             : darkMode
             ? 'bg-white/[0.035] border-white/[0.06] hover:bg-white/[0.055] hover:border-white/[0.10]'
-            : 'bg-white/85 border-black/[0.06] shadow-[0_1px_2px_rgba(15,23,42,0.03)] hover:bg-white hover:border-black/[0.10]'
+            : 'bg-black/[0.025] border-black/[0.06] hover:bg-black/[0.045] hover:border-black/[0.10]'
         }`}
       >
         {/* Card Header */}
@@ -626,13 +626,7 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
                 />
               </span>
               {card.isExperimental && (
-                <span
-                  className={`inline-flex items-center px-1.5 py-0.5 rounded-full text-[11px] leading-none font-medium ${
-                    darkMode
-                      ? 'bg-[#D7AEFB]/12 text-[#D7AEFB]'
-                      : 'bg-purple-100/80 text-[#7E22CE]'
-                  }`}
-                >
+                <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[11px] leading-none font-medium bg-[var(--accent-purple-soft)] text-[var(--accent-purple)]">
                   实验性
                 </span>
               )}

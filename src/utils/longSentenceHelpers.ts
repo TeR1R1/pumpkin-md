@@ -79,19 +79,28 @@ function isLatinWordConnector(code: number): boolean {
 }
 
 /**
- * 统计单句有效词长：剥离 Markdown 链接地址与行内装饰符后，
- * 中文按汉字数累加，英文/数字按完整词累加，中英混合自然相加。
+ * 剥离行内 Markdown 语法装饰（图片、链接地址、双链路径、行内公式装饰及加粗/斜体/代码/删除线符号），
+ * 保留可读纯文本，供词长统计与超长句摘要共同复用。
  */
-export function countSentenceWords(rawSentence: string): number {
-  if (!rawSentence) return 0;
-  // 去掉行内链接的 URL 目标与双链路径前缀，仅保留可读文本
-  const cleaned = rawSentence
+export function stripInlineMarkdownForProse(rawSentence: string): string {
+  if (!rawSentence) return '';
+  return rawSentence
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
     .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, '$2')
     .replace(/\[\[([^\]]+)\]\]/g, '$1')
     .replace(/\$[^$\n]+\$/g, ' ')
     .replace(/[`*_~]/g, '');
+}
+
+/**
+ * 统计单句有效词长：剥离 Markdown 链接地址与行内装饰符后，
+ * 中文按汉字数累加，英文/数字按完整词累加，中英混合自然相加。
+ */
+export function countSentenceWords(rawSentence: string): number {
+  if (!rawSentence) return 0;
+  // 去掉行内链接的 URL 目标与双链路径前缀，仅保留可读文本
+  const cleaned = stripInlineMarkdownForProse(rawSentence);
 
   let cjkCount = 0;
   let enWords = 0;
@@ -148,6 +157,8 @@ function isSentenceTerminatorAt(text: string, idx: number): boolean {
   const ch = text[idx];
   if (!SENTENCE_END_PUNCT.has(ch)) return false;
   if (ch === '.' && isNonTerminatingDot(text, idx)) return false;
+  // 保护行内 Markdown 图片语法 ![alt](url)，避免将 `!` 误判为感叹号断句
+  if (ch === '!' && text[idx + 1] === '[') return false;
   return true;
 }
 

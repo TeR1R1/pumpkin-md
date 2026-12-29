@@ -247,6 +247,9 @@ textarea[data-editor-proxy="true"]:focus-visible {
   --accent-on-danger: #3B0A08;
   --accent-info: #78D9EC;
   --accent-purple: #D7AEFB;
+  --accent-purple-soft: rgba(215, 174, 251, 0.16);
+  --accent-purple-soft-hover: rgba(215, 174, 251, 0.24);
+  --accent-on-purple: #2D0946;
   --accent-code: #FFB4AB;
   --word-highlight-bg: rgba(168, 199, 250, 0.22);
   --word-highlight-underline: #A8C7FA;
@@ -331,6 +334,9 @@ textarea[data-editor-proxy="true"]:focus-visible {
   --accent-on-danger: #FFFFFF;
   --accent-info: #0369A1;
   --accent-purple: #7E22CE;
+  --accent-purple-soft: rgba(126, 34, 206, 0.12);
+  --accent-purple-soft-hover: rgba(126, 34, 206, 0.18);
+  --accent-on-purple: #FFFFFF;
   --accent-code: #BE123C;
   --word-highlight-bg: rgba(11, 87, 208, 0.14);
   --word-highlight-underline: #0B57D0;

@@ -132,7 +132,6 @@ export function buildTypographyCards({
             darkMode={darkMode}
             labelClassName="text-xs font-medium text-[var(--text-muted)]"
             buttonClassName="py-1 rounded-full text-xs font-editorial-mono font-medium transition-colors duration-100 text-center"
-            pillClassName={`rounded-full ${darkMode ? 'bg-[#81C995]' : 'bg-[#0B57D0]'}`}
           />
         </div>
       ),

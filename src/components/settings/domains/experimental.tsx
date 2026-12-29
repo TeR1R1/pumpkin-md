@@ -198,9 +198,7 @@ export function buildExperimentalItems({
                   onClick={sub.toggle}
                   className={`px-2 py-1 rounded-lg text-[11px] font-medium flex items-center justify-between transition-colors cursor-pointer ${
                     sub.active
-                      ? darkMode
-                        ? 'bg-[#D7AEFB]/20 text-[#E3E3E3]'
-                        : 'bg-[#0B57D0]/12 text-[#0B57D0]'
+                      ? 'bg-[var(--accent-purple-soft)] text-[var(--accent-purple)] hover:bg-[var(--accent-purple-soft-hover)]'
                       : darkMode
                       ? 'bg-white/[0.03] text-[var(--text-muted)] hover:text-[#C4C7C5]'
                       : 'bg-black/[0.03] text-[var(--text-muted)] hover:text-[#1F1F1F]'
@@ -210,9 +208,7 @@ export function buildExperimentalItems({
                   <span
                     className={`w-1.5 h-1.5 rounded-full transition-colors ${
                       sub.active
-                        ? darkMode
-                          ? 'bg-[#D7AEFB]'
-                          : 'bg-[#0B57D0]'
+                        ? 'bg-[var(--accent-purple)]'
                         : 'bg-[var(--surface-track)]'
                     }`}
                   />
@@ -237,10 +233,8 @@ export function buildExperimentalItems({
                   darkMode ? 'bg-black/40' : 'bg-black/[0.05]'
                 }`}
                 buttonClassName="py-0.5 rounded-full font-editorial-mono text-center"
-                activeTextClassName={darkMode ? 'text-[#2D0946]' : 'text-white'}
-                pillClassName={`rounded-full ${
-                  darkMode ? 'bg-[#D7AEFB]' : 'bg-[#0B57D0]'
-                }`}
+                activeTextClassName="text-[var(--accent-on-purple)]"
+                pillClassName="rounded-full bg-[var(--accent-purple)]"
               />
             </div>
 
@@ -261,10 +255,8 @@ export function buildExperimentalItems({
                   darkMode ? 'bg-black/40' : 'bg-black/[0.05]'
                 }`}
                 buttonClassName="py-0.5 rounded-full font-medium text-center"
-                activeTextClassName={darkMode ? 'text-[#2D0946]' : 'text-white'}
-                pillClassName={`rounded-full ${
-                  darkMode ? 'bg-[#D7AEFB]' : 'bg-[#0B57D0]'
-                }`}
+                activeTextClassName="text-[var(--accent-on-purple)]"
+                pillClassName="rounded-full bg-[var(--accent-purple)]"
               />
             </div>
           </div>
@@ -386,10 +378,8 @@ export function buildExperimentalItems({
                 darkMode ? 'bg-black/40' : 'bg-black/[0.05]'
               }`}
               buttonClassName="py-1 rounded-full text-[11px] font-editorial-mono tabular-nums text-center"
-              activeTextClassName={darkMode ? 'text-[#2D0946]' : 'text-white'}
-              pillClassName={`rounded-full ${
-                darkMode ? 'bg-[#D7AEFB]' : 'bg-[#0B57D0]'
-              }`}
+              activeTextClassName="text-[var(--accent-on-purple)]"
+              pillClassName="rounded-full bg-[var(--accent-purple)]"
             />
             <div className="flex items-center justify-between gap-2 text-[11px]">
               <span className="text-[var(--text-muted)] shrink-0">微调</span>
@@ -464,10 +454,8 @@ export function buildExperimentalItems({
                 darkMode ? 'bg-black/40' : 'bg-black/[0.05]'
               }`}
               buttonClassName="py-1 rounded-full text-[11px] font-medium text-center"
-              activeTextClassName={darkMode ? 'text-[#2D0946]' : 'text-white'}
-              pillClassName={`rounded-full ${
-                darkMode ? 'bg-[#D7AEFB]' : 'bg-[#0B57D0]'
-              }`}
+              activeTextClassName="text-[var(--accent-on-purple)]"
+              pillClassName="rounded-full bg-[var(--accent-purple)]"
             />
             <div className="flex items-center justify-between gap-2 text-[11px]">
               <span className="text-[var(--text-muted)] shrink-0">总音量</span>
@@ -634,10 +622,8 @@ export function buildExperimentalItems({
                 darkMode ? 'bg-black/40' : 'bg-black/[0.05]'
               }`}
               buttonClassName="py-1 rounded-full text-[11px] font-editorial-mono tabular-nums text-center"
-              activeTextClassName={darkMode ? 'text-[#2D0946]' : 'text-white'}
-              pillClassName={`rounded-full ${
-                darkMode ? 'bg-[#D7AEFB]' : 'bg-[#0B57D0]'
-              }`}
+              activeTextClassName="text-[var(--accent-on-purple)]"
+              pillClassName="rounded-full bg-[var(--accent-purple)]"
             />
             <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
               <p className="text-[11px] text-[var(--text-muted)] leading-relaxed flex-1 min-w-[160px]">
@@ -707,10 +693,8 @@ export function buildExperimentalItems({
                 darkMode ? 'bg-black/40' : 'bg-black/[0.05]'
               }`}
               buttonClassName="py-1 rounded-full text-[11px] font-editorial-mono tabular-nums text-center"
-              activeTextClassName={darkMode ? 'text-[#2D0946]' : 'text-white'}
-              pillClassName={`rounded-full ${
-                darkMode ? 'bg-[#D7AEFB]' : 'bg-[#0B57D0]'
-              }`}
+              activeTextClassName="text-[var(--accent-on-purple)]"
+              pillClassName="rounded-full bg-[var(--accent-purple)]"
             />
             <div
               data-testid="settings-focus-prism-chime-muted"
@@ -795,10 +779,8 @@ export function buildExperimentalItems({
                   darkMode ? 'bg-black/40' : 'bg-black/[0.05]'
                 }`}
                 buttonClassName="py-0.5 rounded-full font-medium text-center"
-                activeTextClassName={darkMode ? 'text-[#2D0946]' : 'text-white'}
-                pillClassName={`rounded-full ${
-                  darkMode ? 'bg-[#D7AEFB]' : 'bg-[#0B57D0]'
-                }`}
+                activeTextClassName="text-[var(--accent-on-purple)]"
+                pillClassName="rounded-full bg-[var(--accent-purple)]"
               />
             </div>
             <div className="min-h-[32px] flex items-start">

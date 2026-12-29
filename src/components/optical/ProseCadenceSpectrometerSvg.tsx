@@ -35,7 +35,7 @@ const CAVITY_H = 192;
 // 四档垂直玻璃折射光柱槽几何参数
 const COLUMN_WIDTH = 72;
 const COLUMN_TOP = 54;
-const COLUMN_BOTTOM = 186;
+const COLUMN_BOTTOM = 181;
 const COLUMN_HEIGHT = COLUMN_BOTTOM - COLUMN_TOP;
 const COLUMN_CENTERS: readonly number[] = [152, 260, 368, 476] as const;
 
@@ -586,7 +586,7 @@ export const ProseCadenceSpectrometerSvg = React.memo(function ProseCadenceSpect
                   {/* 槽内底部波段名称与百分比读数 */}
                   <text
                     x={col.centerX}
-                    y={COLUMN_BOTTOM + 16}
+                    y={COLUMN_BOTTOM + 15}
                     textAnchor="middle"
                     fill={isSelected ? palette.text : tokens.scaleLabel}
                     fontSize="11"
@@ -598,7 +598,7 @@ export const ProseCadenceSpectrometerSvg = React.memo(function ProseCadenceSpect
                   </text>
                   <text
                     x={col.centerX}
-                    y={COLUMN_BOTTOM + 29}
+                    y={COLUMN_BOTTOM + 28}
                     textAnchor="middle"
                     fill={tokens.scaleLabel}
                     fontSize="9.5"

@@ -64,9 +64,6 @@ export function buildCursorMotionItems({
               darkMode ? 'bg-[#131314]/80' : 'bg-black/[0.05]'
             }`}
             buttonClassName="py-1 rounded-full text-[11px] font-medium text-center transition-colors"
-            pillClassName={`rounded-full ${
-              darkMode ? 'bg-[#81C995]' : 'bg-[#0B57D0]'
-            }`}
           />
         </SmoothCollapse>
       ),
