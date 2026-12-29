@@ -859,3 +859,77 @@ test('全仓补全浮层弹簧定位、共享 layoutId 高亮滑块与 7 处浮�
   assert.match(conflictSrc, /initial=\{reducedMotion \? \{ opacity: 0 \} : \{ opacity: 0, scale: 0\.96, y: 8 \}\}/);
 });
 
+test('内嵌设置控件极简预设降级闭环、等宽防抖、轮换一次性旋转与编辑态激活行零偏移防线', () => {
+  const readableCss = readSource('src/styles/readableInlineControls.css');
+  const indexCss = readSource('src/index.css');
+  const readableRenderer = readSource('src/utils/readableMarkdownRenderer.tsx');
+  const semanticRenderer = readSource('src/utils/semanticHighlightRenderer.tsx');
+
+  // 1. 阅读态/分屏内嵌控件完整覆盖 [data-md-instant-morph="true"] 与 prefers-reduced-motion，且重置 :active 缩放
+  assert.match(readableCss, /\[data-md-instant-morph="true"\]\s+\.md-inline-cmd-pill/);
+  assert.match(readableCss, /\[data-md-instant-morph="true"\]\s+\.md-inline-cycle-icon-wrap\.is-spinning/);
+  assert.match(readableCss, /\[data-md-instant-morph="true"\]\s+\.md-inline-option-check/);
+  assert.match(
+    readableCss,
+    /\[data-md-instant-morph="true"\]\s+\.md-inline-cmd-pill:active\s*\{\s*transform:\s*none\s*!important;\s*\}/
+  );
+  assert.match(
+    readableCss,
+    /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.md-inline-cmd-pill:active\s*\{\s*transform:\s*none\s*!important;\s*\}/
+  );
+
+  // 2. 移除绑定在 :active 的 rotate(180deg)，改为状态切换触发的一次性关键帧旋转
+  assert.doesNotMatch(
+    readableCss,
+    /\.md-inline-cmd-cycle:active\s+\.md-inline-cycle-icon\s*\{[\s\S]*?rotate\(180deg\)/,
+    '轮换图标不得将 rotate(180deg) 绑定在 :active 上，避免松手半程倒转'
+  );
+  assert.match(readableCss, /@keyframes\s+mdInlineCycleSpin/);
+  assert.match(
+    readableCss,
+    /\.md-inline-cycle-icon-wrap\.is-spinning\s*\{[\s\S]*?animation:\s*mdInlineCycleSpin\s+calc\(/
+  );
+
+  // 3. 阅读态/分屏定值选项改为常驻固定宽槽位，轮换器接入 StableLabelSlot 与 InlineCycleSpinIcon
+  assert.match(readableRenderer, /import\s*\{\s*StableLabelSlot\s*\}\s*from\s*'\.\.\/components\/MotionPrimitives'/);
+  assert.match(readableRenderer, /className="md-inline-option-check-slot"/);
+  assert.match(readableRenderer, /data-inline-option-checked=\{visual\.active \? 'true' : 'false'\}/);
+  assert.match(
+    readableRenderer,
+    /<StableLabelSlot[\s\S]*?activeKey=\{visual\.stateText\}[\s\S]*?reserveLabels=\{cycleSlotSpec\?\.candidateLabels/
+  );
+  assert.match(readableRenderer, /<InlineCycleSpinIcon\s+stateKey=\{visual\.stateText\}\s*\/>/);
+
+  // 4. 编辑态激活行 (.md-inline-cmd) 严格保持零偏移防线（0 padding / 0 margin / 0 border / 无 transform）
+  const activeRuleMatch = indexCss.match(/\.md-inline-cmd\s*\{[^}]*\}/);
+  assert.ok(activeRuleMatch, '未找到 .md-inline-cmd 基础规则');
+  assert.match(activeRuleMatch[0], /display:\s*inline;/);
+  assert.match(activeRuleMatch[0], /padding:\s*0;/);
+  assert.match(activeRuleMatch[0], /margin:\s*0;/);
+  assert.match(activeRuleMatch[0], /border:\s*0;/);
+  assert.doesNotMatch(activeRuleMatch[0], /transform:/);
+
+  // 5. 编辑态非激活行：等宽槽位变量、常驻定值勾选槽位、按压微反馈及极简预设降级
+  assert.match(semanticRenderer, /'--inline-cycle-slot-w':/);
+  assert.match(
+    indexCss,
+    /\.md-inline-cmd-inactive\[data-inline-cmd-type="cycle"\]\[data-inline-cmd-variant="cycle"\]::after\s*\{[\s\S]*?min-width:\s*calc\(var\(--inline-cycle-slot-w/
+  );
+  assert.match(
+    indexCss,
+    /\.md-inline-cmd-inactive\[data-inline-cmd-type="cycle"\]\[data-inline-cmd-variant="option"\]::after\s*\{[\s\S]*?width:\s*1\.05em;[\s\S]*?opacity:\s*0;/
+  );
+  assert.match(indexCss, /\.md-inline-cmd-inactive:active\s*\{\s*transform:\s*scale\(0\.975\);\s*\}/);
+  assert.match(indexCss, /\[data-md-instant-morph="true"\]\s+\.md-inline-cmd,/);
+  assert.match(indexCss, /\[data-md-instant-morph="true"\]\s+\.md-inline-cmd-inactive::after/);
+  assert.match(
+    indexCss,
+    /\[data-md-instant-morph="true"\]\s+\.md-inline-cmd-inactive:active[\s\S]*?transform:\s*none\s*!important;/
+  );
+  assert.match(
+    indexCss,
+    /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.md-inline-cmd-inactive:active[\s\S]*?transform:\s*none\s*!important;/
+  );
+});
+
+

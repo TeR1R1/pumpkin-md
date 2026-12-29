@@ -69,6 +69,7 @@ import {
   applySentenceFocusToNode,
 } from './sentenceDimmer';
 import {
+  getInlineCycleSlotSpec,
   isInlineProtocolUrl,
   parseInlineProtocolUrl,
   resolveInlineCommandVisualState,
@@ -926,6 +927,14 @@ export function renderInlineTokens(
           const cmdClass = isCollapsedVisual
             ? 'md-inline-cmd md-inline-cmd-inactive pointer-events-auto cursor-pointer'
             : 'md-inline-cmd pointer-events-auto cursor-pointer';
+          const inactiveSlotStyle =
+            isCollapsedVisual &&
+            visual.controlType === 'cycle' &&
+            visual.cycleVariant === 'cycle'
+              ? ({
+                  '--inline-cycle-slot-w': `${getInlineCycleSlotSpec(parsedCmd, visual.stateText).maxSlotWidthEm}em`,
+                } as React.CSSProperties)
+              : undefined;
           parts.push(
             <span
               key={k}
@@ -935,6 +944,7 @@ export function renderInlineTokens(
               data-inline-cmd-variant={visual.cycleVariant}
               data-inline-cmd-active={visual.active ? 'true' : 'false'}
               data-inline-cmd-state={visual.stateText}
+              style={inactiveSlotStyle}
               title={
                 isLineActive
                   ? `${visual.tooltip}（编辑行按 Ctrl/Cmd+点击 或 Enter 触发）`
