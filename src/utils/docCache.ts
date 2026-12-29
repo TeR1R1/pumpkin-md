@@ -120,7 +120,15 @@ function removeLegacyLocalStorageCache(filePath: string, workspaceId?: string): 
 
 export function removeDocCache(filePath: string, workspaceId?: string): void {
   removeLegacyLocalStorageCache(filePath, workspaceId);
-  void loadIdbDocStore().then(({ removeIdbDocCache }) => removeIdbDocCache(filePath, workspaceId));
+  void loadIdbDocStore()
+    .then(({ removeIdbDocCache }) => removeIdbDocCache(filePath, workspaceId))
+    .catch((err) => {
+      console.warn('[docCache] 移除 IndexedDB 文档缓存失败:', {
+        filePath,
+        workspaceId,
+        error: err,
+      });
+    });
 }
 
 export async function listCachedDocsAsync(
@@ -226,6 +234,13 @@ export function writeDocCache(
       if (ok) {
         removeLegacyLocalStorageCache(filePath, workspaceId);
       }
+    })
+    .catch((err) => {
+      console.warn('[docCache] 写入 IndexedDB 文档缓存失败:', {
+        filePath,
+        workspaceId,
+        error: err,
+      });
     });
 
   // If IndexedDB is unavailable (e.g. non-browser test env), fall back gracefully
@@ -250,10 +265,7 @@ export function migrateDocCachePath(
   oldPath: string,
   newPath: string,
   workspaceId?: string
-): void {
-  void loadIdbDocStore().then(({ migrateIdbDocCachePrefix }) =>
-    migrateIdbDocCachePrefix(oldPath, newPath, workspaceId)
-  );
+): Promise<void> {
   const exactOldKey = getDocCacheKey(oldPath, workspaceId);
   const exactNewKey = getDocCacheKey(newPath, workspaceId);
   const folderPrefix = `${exactOldKey}/`;
@@ -276,12 +288,31 @@ export function migrateDocCachePath(
     safeRemoveItem(m.oldKey);
     safeSetItem(m.newKey, m.val);
   }
+
+  return loadIdbDocStore()
+    .then(({ migrateIdbDocCachePrefix }) =>
+      migrateIdbDocCachePrefix(oldPath, newPath, workspaceId)
+    )
+    .catch((err) => {
+      console.warn('[docCache] 迁移 IndexedDB 文档缓存路径失败:', {
+        oldPath,
+        newPath,
+        workspaceId,
+        error: err,
+      });
+    });
 }
 
 export function removeDocCacheTree(targetPath: string, workspaceId?: string): void {
-  void loadIdbDocStore().then(({ removeIdbDocCachePrefix }) =>
-    removeIdbDocCachePrefix(targetPath, workspaceId)
-  );
+  void loadIdbDocStore()
+    .then(({ removeIdbDocCachePrefix }) => removeIdbDocCachePrefix(targetPath, workspaceId))
+    .catch((err) => {
+      console.warn('[docCache] 批量移除 IndexedDB 文档缓存失败:', {
+        targetPath,
+        workspaceId,
+        error: err,
+      });
+    });
   const exactKey = getDocCacheKey(targetPath, workspaceId);
   const folderPrefix = `${exactKey}/`;
   for (const k of safeGetStorageKeys(exactKey)) {

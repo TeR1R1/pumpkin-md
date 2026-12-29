@@ -410,10 +410,19 @@ export function useFileTreeOperations({
         window.clearTimeout(localStorageDebounceTimerRef.current);
         localStorageDebounceTimerRef.current = null;
       }
-      migrateDocCachePath(oldPath, newPath, wsId);
-      void loadIdbDocStore().then(({ migrateDocSnapshotsPrefix }) =>
-        migrateDocSnapshotsPrefix(oldPath, newPath, wsId)
-      );
+      await migrateDocCachePath(oldPath, newPath, wsId);
+      void loadIdbDocStore()
+        .then(({ migrateDocSnapshotsPrefix }) =>
+          migrateDocSnapshotsPrefix(oldPath, newPath, wsId)
+        )
+        .catch((err) => {
+          console.warn('[useFileTreeOperations] 重命名后迁移文档版本快照失败:', {
+            oldPath,
+            newPath,
+            wsId,
+            error: err,
+          });
+        });
       const parsedDel = readWorkspaceJson<string[]>(wsId, 'deleted_paths', []);
       const nextDel = parsedDel.filter((p) => p !== newPath && !p.startsWith(`${newPath}/`));
       if (!nextDel.includes(oldPath)) nextDel.push(oldPath);
@@ -457,9 +466,17 @@ export function useFileTreeOperations({
     try {
       await provider.deleteItem(node.path);
       removeDocCacheTree(node.path, wsId);
-      void loadIdbDocStore().then(({ removeDocSnapshotsPrefix }) =>
-        removeDocSnapshotsPrefix(node.path, wsId)
-      );
+      void loadIdbDocStore()
+        .then(({ removeDocSnapshotsPrefix }) =>
+          removeDocSnapshotsPrefix(node.path, wsId)
+        )
+        .catch((err) => {
+          console.warn('[useFileTreeOperations] 删除文件后清理文档版本快照失败:', {
+            path: node.path,
+            wsId,
+            error: err,
+          });
+        });
       const parsed = readWorkspaceJson<string[]>(wsId, 'deleted_paths', []);
       if (!parsed.includes(node.path)) {
         parsed.push(node.path);
@@ -521,10 +538,19 @@ export function useFileTreeOperations({
         localStorageDebounceTimerRef.current = null;
       }
 
-      migrateDocCachePath(sourcePath, newPath, wsId);
-      void loadIdbDocStore().then(({ migrateDocSnapshotsPrefix }) =>
-        migrateDocSnapshotsPrefix(sourcePath, newPath, wsId)
-      );
+      await migrateDocCachePath(sourcePath, newPath, wsId);
+      void loadIdbDocStore()
+        .then(({ migrateDocSnapshotsPrefix }) =>
+          migrateDocSnapshotsPrefix(sourcePath, newPath, wsId)
+        )
+        .catch((err) => {
+          console.warn('[useFileTreeOperations] 移动后迁移文档版本快照失败:', {
+            sourcePath,
+            newPath,
+            wsId,
+            error: err,
+          });
+        });
       const parsedDel = readWorkspaceJson<string[]>(wsId, 'deleted_paths', []);
       const nextDel = parsedDel.filter((p) => p !== newPath && !p.startsWith(`${newPath}/`));
       if (!nextDel.includes(sourcePath)) nextDel.push(sourcePath);

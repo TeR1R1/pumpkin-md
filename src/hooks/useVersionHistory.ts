@@ -438,16 +438,23 @@ export function useVersionHistory({ editorState, workspaceSync }: VersionHistory
             })
           )
           .then((res) => {
-          if (res.saved || res.deduplicated) {
-            trackByDocKeyRef.current.set(trackKey, {
-              contentHash,
-              lastSnapshotAt: res.record?.createdAt ?? Date.now(),
+            if (res.saved || res.deduplicated) {
+              trackByDocKeyRef.current.set(trackKey, {
+                contentHash,
+                lastSnapshotAt: res.record?.createdAt ?? Date.now(),
+              });
+            }
+            if (res.saved) {
+              bumpRevision();
+            }
+          })
+          .catch((err) => {
+            console.warn('[useVersionHistory] 后台自动快照保存失败:', {
+              docPath,
+              workspaceId,
+              error: err,
             });
-          }
-          if (res.saved) {
-            bumpRevision();
-          }
-        });
+          });
       });
 
       pendingIdleHandlesRef.current.add(handle);
