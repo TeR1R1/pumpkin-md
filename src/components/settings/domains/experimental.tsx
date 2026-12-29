@@ -1,6 +1,10 @@
 import type { Transition } from 'motion/react';
 import { ArrowUpRight, Info, Sparkles } from 'lucide-react';
-import type { FocusGranularity, StatusBarMode } from '../../../types/editor';
+import type {
+  FocusGranularity,
+  SlideProjectorSplitMode,
+  StatusBarMode,
+} from '../../../types/editor';
 import { WORD_GOAL_PRESETS } from '../../../utils/focusAndGoalHelpers';
 import { FOCUS_PRISM_PRESETS } from '../../../utils/focusPrismHelpers';
 import {
@@ -69,6 +73,11 @@ const LONG_SENTENCE_THRESHOLD_PRESET_OPTIONS: readonly SegmentedOption<number>[]
   { value: 80, label: '80 词' },
 ];
 
+const SLIDE_PROJECTOR_SPLIT_MODE_OPTIONS: readonly SegmentedOption<SlideProjectorSplitMode>[] = [
+  { value: 'hr', label: '仅 --- 分隔线' },
+  { value: 'hr-or-h2', label: '--- 或 ## 标题' },
+];
+
 const EXPERIMENTAL_ITEM_IDS = [
   'item:push-anim',
   'item:split-view',
@@ -78,6 +87,7 @@ const EXPERIMENTAL_ITEM_IDS = [
   'item:long-sentence-hint',
   'item:soundscape-resonator',
   'item:writing-heatmap-matrix',
+  'item:optical-slide-projector',
   'item:word-goal-vial',
   'item:focus-prism',
   'item:sentence-focus',
@@ -134,6 +144,8 @@ export function buildExperimentalItems({
     expWritingHeatmapMatrix,
     writingHeatmapBgCollect,
     writingHeatmapSyncWordGoal,
+    expOpticalSlideProjector,
+    slideProjectorSplitMode,
   } = experimental;
 
   const normalizedLongSentenceThreshold =
@@ -578,6 +590,58 @@ export function buildExperimentalItems({
                 </button>
               )}
             </div>
+          </div>
+        </SmoothCollapse>
+      ),
+    },
+    {
+      id: 'item:optical-slide-projector',
+      cardId: 'card:experimental-lab',
+      cardTitle: '实验选项',
+      category: 'experimental',
+      label: '光学幻灯片放映器',
+      desc: '平时无感隐身，不常驻顶栏与底栏；开启后按 Ctrl+K 搜索「幻灯片」或按 Ctrl+Alt+P 随时进入全屏演示与激光指引',
+      keywords:
+        '幻灯片 放映 演示 投影 激光 演示文稿 切页 总览 光学 拟物 PPT slide projector presentation deck laser',
+      checked: expOpticalSlideProjector,
+      onToggle: () =>
+        updatePref('experimental', 'expOpticalSlideProjector', (v) => !v),
+      renderExtra: (scopePrefix: string) => (
+        <SmoothCollapse open={expOpticalSlideProjector} transition={uiSpring}>
+          <div
+            data-testid="settings-optical-slide-projector-panel"
+            className={`p-2 rounded-xl space-y-2 mt-1.5 ${
+              darkMode ? 'bg-[#131314]/75' : 'bg-black/[0.04]'
+            }`}
+          >
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="text-[var(--text-muted)]">切页策略</span>
+              <span className="text-[var(--text-secondary)] font-medium">
+                {slideProjectorSplitMode === 'hr-or-h2'
+                  ? '优先 ---，缺失时按 ##'
+                  : '仅按 --- 分隔线'}
+              </span>
+            </div>
+            <SegmentedControl
+              options={SLIDE_PROJECTOR_SPLIT_MODE_OPTIONS}
+              value={slideProjectorSplitMode}
+              onChange={(val) =>
+                updatePref('experimental', 'slideProjectorSplitMode', val)
+              }
+              layoutId={`${scopePrefix}-slideProjectorSplitModePill`}
+              transition={uiSpring}
+              darkMode={darkMode}
+              columns={2}
+              containerClassName={`grid grid-cols-2 p-0.5 rounded-full w-full ${
+                darkMode ? 'bg-black/40' : 'bg-black/[0.05]'
+              }`}
+              buttonClassName="py-1 rounded-full text-[11px] font-medium text-center"
+              activeTextClassName="text-[var(--accent-on-purple)]"
+              pillClassName="rounded-full bg-[var(--accent-purple)]"
+            />
+            <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+              自动跳过前置 YAML Frontmatter 与代码块内的分隔线；按 Ctrl+K 搜索「幻灯片」或按 Ctrl+Alt+P 唤出，放映态支持方向键翻页、G 键总览网格与 L 键柔和激光指示点。
+            </p>
           </div>
         </SmoothCollapse>
       ),

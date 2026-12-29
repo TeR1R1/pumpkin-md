@@ -26,6 +26,7 @@ import {
   StatusBarMode,
   HeadingCollapseHintMode,
   FrontmatterDisplayMode,
+  SlideProjectorSplitMode,
   SemanticPalette,
   OpenFileTab,
   PageTransitionVariants,
@@ -167,6 +168,8 @@ export interface ExperimentalPrefs {
   expWritingHeatmapMatrix: boolean;
   writingHeatmapBgCollect: boolean;
   writingHeatmapSyncWordGoal: boolean;
+  expOpticalSlideProjector: boolean;
+  slideProjectorSplitMode: SlideProjectorSplitMode;
 }
 
 export interface EditorSettingsPrefs {

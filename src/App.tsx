@@ -45,6 +45,7 @@ import { WikilinkAstrolabe } from './components/WikilinkAstrolabe';
 import { ProseCadenceSpectrometer } from './components/ProseCadenceSpectrometer';
 import { SoundscapeResonator } from './components/SoundscapeResonator';
 import { WritingHeatmapMatrix } from './components/WritingHeatmapMatrix';
+import { OpticalSlideProjector } from './components/OpticalSlideProjector';
 import { Z_CLASS } from './constants/zIndex';
 import { SmoothCollapse } from './components/MotionPrimitives';
 import {
@@ -285,6 +286,7 @@ export default function App() {
     cadenceSpectrometerSlice,
     soundscapeResonatorSlice,
     writingHeatmapSlice,
+    slideProjectorSlice,
   } = useAppSlices({
     editorState,
     workspaceSync,
@@ -1239,6 +1241,9 @@ export default function App() {
 
       {/* 按需非常驻光学写作热力晶阵（React.lazy 独立拆包，平时完全隐身零开销） */}
       <WritingHeatmapMatrix {...writingHeatmapSlice} />
+
+      {/* 按需非常驻光学幻灯片放映器（React.lazy 独立拆包，平时完全隐身零开销） */}
+      <OpticalSlideProjector {...slideProjectorSlice} />
 
       {/* Animated Shortcuts Modal */}
       {shortcutsModalMounted && (

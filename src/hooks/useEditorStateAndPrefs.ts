@@ -308,6 +308,11 @@ export function useEditorStateAndPrefs() {
 
   // Compose cohesive domain sub-hooks
   const coreFeaturePrefs = useCoreFeaturePrefs();
+  useEffect(() => {
+    if (!coreFeaturePrefs.expOpticalSlideProjector || wordGoalShowcaseOpen || focusPrismShowcaseOpen) {
+      coreFeaturePrefs.setSlideProjectorShowcaseOpen(false);
+    }
+  }, [coreFeaturePrefs.expOpticalSlideProjector, wordGoalShowcaseOpen, focusPrismShowcaseOpen]);
   const themeState = useThemeAndPaletteState({ colorPreset, fontStyle });
   const quickSettingPinsAndDrafts = useQuickSettingPinsAndDrafts();
   const uiOverlayState = useUiOverlayState();
@@ -484,6 +489,7 @@ export function useEditorStateAndPrefs() {
     coreFeaturePrefs.showWikilinkEmbeds, coreFeaturePrefs.wikilinkEmbedDefaultCollapsed, coreFeaturePrefs.longSentenceThreshold,
     coreFeaturePrefs.writingHeatmapBgCollect, coreFeaturePrefs.writingHeatmapSyncWordGoal,
     coreFeaturePrefs.dailyNoteCustomTemplate, coreFeaturePrefs.dailyNoteAutoOpenOnStart,
+    coreFeaturePrefs.expOpticalSlideProjector, coreFeaturePrefs.slideProjectorSplitMode,
   ]);
 
   // 跨标签页 storage 事件实时同步：复用统一校验器更新状态并同步回填 lastPersistedPrefsRef 防止回写循环
@@ -519,6 +525,7 @@ export function useEditorStateAndPrefs() {
       setShowWikilinkEmbeds: coreFeaturePrefs.setShowWikilinkEmbeds, setWikilinkEmbedDefaultCollapsed: coreFeaturePrefs.setWikilinkEmbedDefaultCollapsed,
       setLongSentenceThreshold: coreFeaturePrefs.setLongSentenceThreshold, setWritingHeatmapBgCollect: coreFeaturePrefs.setWritingHeatmapBgCollect, setWritingHeatmapSyncWordGoal: coreFeaturePrefs.setWritingHeatmapSyncWordGoal,
       setDailyNoteCustomTemplate: coreFeaturePrefs.setDailyNoteCustomTemplate, setDailyNoteAutoOpenOnStart: coreFeaturePrefs.setDailyNoteAutoOpenOnStart,
+      setExpOpticalSlideProjector: coreFeaturePrefs.setExpOpticalSlideProjector, setSlideProjectorSplitMode: coreFeaturePrefs.setSlideProjectorSplitMode,
     });
 
     const handleStorage = (event: StorageEvent) => {
@@ -600,6 +607,7 @@ export function useEditorStateAndPrefs() {
       expFocusPrism, focusPrismMinutes, focusPrismChimeMuted, expSentenceFocus, sentenceFocusGranularity,
       expWikilinkPreview, expWikilinkAstrolabe, expProseCadenceSpectrometer, expLongSentenceHint, longSentenceThreshold: coreFeaturePrefs.longSentenceThreshold,
       expSoundscapeResonator, soundscapeMasterVolume, soundscapeMix, expWritingHeatmapMatrix, writingHeatmapBgCollect: coreFeaturePrefs.writingHeatmapBgCollect, writingHeatmapSyncWordGoal: coreFeaturePrefs.writingHeatmapSyncWordGoal,
+      expOpticalSlideProjector: coreFeaturePrefs.expOpticalSlideProjector, slideProjectorSplitMode: coreFeaturePrefs.slideProjectorSplitMode,
     }),
     [
       expPushAnim, pushAnimTyping, pushAnimDelete, pushAnimVertical, pushAnimIndent,
@@ -607,6 +615,7 @@ export function useEditorStateAndPrefs() {
       expFocusPrism, focusPrismMinutes, focusPrismChimeMuted, expSentenceFocus, sentenceFocusGranularity,
       expWikilinkPreview, expWikilinkAstrolabe, expProseCadenceSpectrometer, expLongSentenceHint, coreFeaturePrefs.longSentenceThreshold,
       expSoundscapeResonator, soundscapeMasterVolume, soundscapeMix, expWritingHeatmapMatrix, coreFeaturePrefs.writingHeatmapBgCollect, coreFeaturePrefs.writingHeatmapSyncWordGoal,
+      coreFeaturePrefs.expOpticalSlideProjector, coreFeaturePrefs.slideProjectorSplitMode,
     ]
   );
   const settingsPrefs: EditorSettingsPrefs = useMemo(
@@ -675,6 +684,7 @@ export function useEditorStateAndPrefs() {
           soundscapeMasterVolume: setSoundscapeMasterVolume,
           soundscapeMix: setSoundscapeMix,
           expWritingHeatmapMatrix: setExpWritingHeatmapMatrix, writingHeatmapBgCollect: coreFeaturePrefs.setWritingHeatmapBgCollect, writingHeatmapSyncWordGoal: coreFeaturePrefs.setWritingHeatmapSyncWordGoal,
+          expOpticalSlideProjector: coreFeaturePrefs.setExpOpticalSlideProjector, slideProjectorSplitMode: coreFeaturePrefs.setSlideProjectorSplitMode,
         },
       };
       const setter = setters[group][key] as React.Dispatch<React.SetStateAction<EditorSettingsPrefs[G][K]>>;

@@ -209,11 +209,32 @@
   animation: heatmapTodayHalo calc(3.4s * var(--md-anim-scale, 1)) ease-in-out infinite;
 }
 
+/* 光学幻灯片放映器：柔和激光指示点呼吸光晕与余晖渐隐 */
+@keyframes slideLaserHaloBreathe {
+  0%, 100% {
+    opacity: 0.72;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.16);
+  }
+}
+
+.slide-projector-laser-halo {
+  animation: slideLaserHaloBreathe calc(2.2s * var(--md-anim-scale, 1)) ease-in-out infinite;
+}
+
+.slide-projector-laser-trail {
+  transition: opacity calc(180ms * var(--md-anim-scale, 1)) ease-out;
+}
+
 /* 极简预设与减弱动效下同步降级光学仪器持续动画 */
 [data-md-instant-morph="true"] .vial-meniscus-pulse,
 [data-md-instant-morph="true"] .vial-goal-sweep,
 [data-md-instant-morph="true"] .prism-running-pulse,
-[data-md-instant-morph="true"] .prism-complete-sweep {
+[data-md-instant-morph="true"] .prism-complete-sweep,
+[data-md-instant-morph="true"] .slide-projector-laser-trail {
   animation: none !important;
   opacity: 0 !important;
 }
@@ -225,7 +246,8 @@
 [data-md-instant-morph="true"] .astrolabe-center-breathe,
 [data-md-instant-morph="true"] .spectrometer-beam-breathe,
 [data-md-instant-morph="true"] .heatmap-prism-reveal,
-[data-md-instant-morph="true"] .heatmap-today-halo {
+[data-md-instant-morph="true"] .heatmap-today-halo,
+[data-md-instant-morph="true"] .slide-projector-laser-halo {
   animation: none !important;
 }
 
@@ -233,7 +255,8 @@
   .vial-meniscus-pulse,
   .vial-goal-sweep,
   .prism-running-pulse,
-  .prism-complete-sweep {
+  .prism-complete-sweep,
+  .slide-projector-laser-trail {
     animation: none !important;
     opacity: 0 !important;
   }
@@ -245,7 +268,8 @@
   .astrolabe-center-breathe,
   .spectrometer-beam-breathe,
   .heatmap-prism-reveal,
-  .heatmap-today-halo {
+  .heatmap-today-halo,
+  .slide-projector-laser-halo {
     animation: none !important;
   }
 }

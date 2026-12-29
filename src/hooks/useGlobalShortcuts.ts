@@ -72,6 +72,10 @@ export interface GlobalShortcutsContext {
   setExpWritingHeatmapMatrix?: EditorStateAndPrefs['setExpWritingHeatmapMatrix'];
   writingHeatmapShowcaseOpen?: EditorStateAndPrefs['writingHeatmapShowcaseOpen'];
   setWritingHeatmapShowcaseOpen?: EditorStateAndPrefs['setWritingHeatmapShowcaseOpen'];
+  expOpticalSlideProjector?: EditorStateAndPrefs['expOpticalSlideProjector'];
+  setExpOpticalSlideProjector?: EditorStateAndPrefs['setExpOpticalSlideProjector'];
+  slideProjectorShowcaseOpen?: EditorStateAndPrefs['slideProjectorShowcaseOpen'];
+  setSlideProjectorShowcaseOpen?: EditorStateAndPrefs['setSlideProjectorShowcaseOpen'];
   setWordGoalShowcaseOpen?: EditorStateAndPrefs['setWordGoalShowcaseOpen'];
   setFocusPrismShowcaseOpen?: EditorStateAndPrefs['setFocusPrismShowcaseOpen'];
   toggleFocusMode: (force?: boolean) => void;
@@ -145,6 +149,11 @@ export function dispatchGlobalKeyDown(
     if (ctx.soundscapeShowcaseOpen && ctx.setSoundscapeShowcaseOpen) {
       e.preventDefault();
       ctx.setSoundscapeShowcaseOpen(false);
+      return true;
+    }
+    if (ctx.slideProjectorShowcaseOpen && ctx.setSlideProjectorShowcaseOpen) {
+      e.preventDefault();
+      ctx.setSlideProjectorShowcaseOpen(false);
       return true;
     }
     if (ctx.findOpen && ctx.setFindOpen) {
@@ -335,6 +344,7 @@ export function dispatchGlobalKeyDown(
     ctx.setCadenceShowcaseOpen?.(false);
     ctx.setSoundscapeShowcaseOpen?.(false);
     ctx.setWritingHeatmapShowcaseOpen?.(false);
+    ctx.setSlideProjectorShowcaseOpen?.(false);
     ctx.setAstrolabeShowcaseOpen((v) => !v);
     return true;
   }
@@ -352,6 +362,7 @@ export function dispatchGlobalKeyDown(
     ctx.setAstrolabeShowcaseOpen?.(false);
     ctx.setSoundscapeShowcaseOpen?.(false);
     ctx.setWritingHeatmapShowcaseOpen?.(false);
+    ctx.setSlideProjectorShowcaseOpen?.(false);
     ctx.setCadenceShowcaseOpen((v) => !v);
     return true;
   }
@@ -369,6 +380,7 @@ export function dispatchGlobalKeyDown(
     ctx.setAstrolabeShowcaseOpen?.(false);
     ctx.setCadenceShowcaseOpen?.(false);
     ctx.setWritingHeatmapShowcaseOpen?.(false);
+    ctx.setSlideProjectorShowcaseOpen?.(false);
     ctx.setSoundscapeShowcaseOpen((v) => !v);
     return true;
   }
@@ -386,7 +398,26 @@ export function dispatchGlobalKeyDown(
     ctx.setAstrolabeShowcaseOpen?.(false);
     ctx.setCadenceShowcaseOpen?.(false);
     ctx.setSoundscapeShowcaseOpen?.(false);
+    ctx.setSlideProjectorShowcaseOpen?.(false);
     ctx.setWritingHeatmapShowcaseOpen((v) => !v);
+    return true;
+  }
+
+  if (key === 'p' && e.altKey && !e.shiftKey && ctx.setSlideProjectorShowcaseOpen) {
+    e.preventDefault();
+    if (!ctx.expOpticalSlideProjector && ctx.setExpOpticalSlideProjector) {
+      ctx.setExpOpticalSlideProjector(true);
+    }
+    ctx.setCommandPaletteOpen(false);
+    ctx.setControlCenterOpen(false);
+    ctx.setExplorerPopoverOpen(false);
+    ctx.setWordGoalShowcaseOpen?.(false);
+    ctx.setFocusPrismShowcaseOpen?.(false);
+    ctx.setAstrolabeShowcaseOpen?.(false);
+    ctx.setCadenceShowcaseOpen?.(false);
+    ctx.setSoundscapeShowcaseOpen?.(false);
+    ctx.setWritingHeatmapShowcaseOpen?.(false);
+    ctx.setSlideProjectorShowcaseOpen((v) => !v);
     return true;
   }
 
@@ -557,6 +588,10 @@ export function useGlobalShortcuts({
     setExpWritingHeatmapMatrix,
     writingHeatmapShowcaseOpen,
     setWritingHeatmapShowcaseOpen,
+    expOpticalSlideProjector,
+    setExpOpticalSlideProjector,
+    slideProjectorShowcaseOpen,
+    setSlideProjectorShowcaseOpen,
     setWordGoalShowcaseOpen,
     setFocusPrismShowcaseOpen,
     expSlashCommand,
@@ -649,6 +684,10 @@ export function useGlobalShortcuts({
     setExpWritingHeatmapMatrix,
     writingHeatmapShowcaseOpen,
     setWritingHeatmapShowcaseOpen,
+    expOpticalSlideProjector,
+    setExpOpticalSlideProjector,
+    slideProjectorShowcaseOpen,
+    setSlideProjectorShowcaseOpen,
     setWordGoalShowcaseOpen,
     setFocusPrismShowcaseOpen,
     toggleFocusMode,
@@ -717,6 +756,10 @@ export function useGlobalShortcuts({
     setExpWritingHeatmapMatrix,
     writingHeatmapShowcaseOpen,
     setWritingHeatmapShowcaseOpen,
+    expOpticalSlideProjector,
+    setExpOpticalSlideProjector,
+    slideProjectorShowcaseOpen,
+    setSlideProjectorShowcaseOpen,
     setWordGoalShowcaseOpen,
     setFocusPrismShowcaseOpen,
     toggleFocusMode,

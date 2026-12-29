@@ -5,10 +5,12 @@ import {
   parseBoundedNumericPref,
 } from '../../utils/prefValidation';
 import { normalizeDailyNoteCustomTemplatePref } from '../../utils/dailyNoteHelpers';
+import { normalizeSlideProjectorSplitMode } from '../../utils/experimentalPrefsHelpers';
+import type { SlideProjectorSplitMode } from '../../types/editor';
 import type { PrefEntry } from '../prefsPersistence';
 
 /**
- * 近期五项核心功能（本地版本快照、跨文档嵌入卡片、超长句阈值、热力晶阵、今日笔记扩展）
+ * 近期核心功能（本地版本快照、跨文档嵌入卡片、超长句阈值、热力晶阵、今日笔记扩展、光学幻灯片放映器）
  * 的持久化偏好状态子钩子。独立承载以保持主状态门面精简可维护（< 800 行）。
  */
 export function useCoreFeaturePrefs() {
@@ -48,6 +50,13 @@ export function useCoreFeaturePrefs() {
   const [dailyNoteAutoOpenOnStart, setDailyNoteAutoOpenOnStart] = useState<boolean>(() =>
     parseBooleanPref(safeGetItem('teriri_daily_note_auto_open_on_start'), false)
   );
+  const [expOpticalSlideProjector, setExpOpticalSlideProjector] = useState<boolean>(() =>
+    safeGetItem('teriri_exp_optical_slide_projector') === 'true'
+  );
+  const [slideProjectorSplitMode, setSlideProjectorSplitMode] = useState<SlideProjectorSplitMode>(
+    () => normalizeSlideProjectorSplitMode(safeGetItem('teriri_slide_projector_split_mode'))
+  );
+  const [slideProjectorShowcaseOpen, setSlideProjectorShowcaseOpen] = useState<boolean>(false);
 
   return {
     versionHistoryAutoSnapshot,
@@ -70,6 +79,12 @@ export function useCoreFeaturePrefs() {
     setDailyNoteCustomTemplate,
     dailyNoteAutoOpenOnStart,
     setDailyNoteAutoOpenOnStart,
+    expOpticalSlideProjector,
+    setExpOpticalSlideProjector,
+    slideProjectorSplitMode,
+    setSlideProjectorSplitMode,
+    slideProjectorShowcaseOpen,
+    setSlideProjectorShowcaseOpen,
   };
 }
 
@@ -88,6 +103,8 @@ export function buildCoreFeaturePrefEntries(
     | 'writingHeatmapSyncWordGoal'
     | 'dailyNoteCustomTemplate'
     | 'dailyNoteAutoOpenOnStart'
+    | 'expOpticalSlideProjector'
+    | 'slideProjectorSplitMode'
   >
 ): PrefEntry[] {
   return [
@@ -117,5 +134,10 @@ export function buildCoreFeaturePrefEntries(
       normalizeDailyNoteCustomTemplatePref(prefs.dailyNoteCustomTemplate),
     ],
     ['teriri_daily_note_auto_open_on_start', String(prefs.dailyNoteAutoOpenOnStart)],
+    ['teriri_exp_optical_slide_projector', String(prefs.expOpticalSlideProjector)],
+    [
+      'teriri_slide_projector_split_mode',
+      normalizeSlideProjectorSplitMode(prefs.slideProjectorSplitMode),
+    ],
   ];
 }

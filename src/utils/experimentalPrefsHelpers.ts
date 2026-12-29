@@ -240,3 +240,16 @@ export function summarizeActiveSoundscapeChannels(
       : topLabels.join(' · ');
   return { summary, activeCount: active.length };
 }
+
+/**
+ * 光学幻灯片放映器切页策略默认值与归一化辅助。
+ */
+export type SlideProjectorSplitModePref = 'hr' | 'hr-or-h2';
+
+export const DEFAULT_SLIDE_PROJECTOR_SPLIT_MODE: SlideProjectorSplitModePref = 'hr';
+
+export function normalizeSlideProjectorSplitMode(
+  raw: unknown
+): SlideProjectorSplitModePref {
+  return raw === 'hr-or-h2' ? 'hr-or-h2' : DEFAULT_SLIDE_PROJECTOR_SPLIT_MODE;
+}
