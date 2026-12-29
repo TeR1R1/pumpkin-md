@@ -42,6 +42,7 @@ import {
   toggleTaskCheckboxAtLine,
 } from '../src/hooks/dualLayerInteractions/editorInlineActions.ts';
 import { loadSlashCommands } from '../src/utils/slashCommandsLoader.ts';
+import { registerHtmlToMarkdown } from '../src/utils/htmlToMarkdownLoader.ts';
 import { caretVisualStore } from '../src/stores/caretVisualStore.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -356,6 +357,10 @@ describe('剪贴板子钩子（useDualLayerClipboard）核心行为', () => {
   function createClipboardHarness(overrides: Partial<DualLayerClipboardDeps> = {}) {
     const edits: Array<{ val: string; start?: number; end?: number; push?: boolean }> = [];
     const toasts: string[] = [];
+    const toastCalls: Array<{
+      msg: string;
+      action?: { label: string; onClick: () => void | Promise<void> };
+    }> = [];
     const base = createMockFacadeDeps('Hello **bold** world');
     const deps: DualLayerClipboardDeps = {
       expSmartPaste: true,
@@ -369,8 +374,9 @@ describe('剪贴板子钩子（useDualLayerClipboard）核心行为', () => {
       workspaceEpochRef: base.editorState.workspaceEpochRef,
       activeTabPathRef: base.editorState.activeTabPathRef,
       tabsRef: base.editorState.tabsRef,
-      showToast: (msg) => {
+      showToast: (msg, options) => {
         toasts.push(msg);
+        toastCalls.push({ msg, action: options?.action });
       },
       fetchTree: async () => {},
       applyEditorEdit: (val, start, end, push) => {
@@ -379,7 +385,7 @@ describe('剪贴板子钩子（useDualLayerClipboard）核心行为', () => {
       ...overrides,
     };
     const api = renderHook(() => useDualLayerClipboard(deps));
-    return { api, edits, toasts };
+    return { api, edits, toasts, toastCalls, deps };
   }
 
   it('开启智能粘贴时将粘贴的 URL 转为 Markdown 链接，并在纯文本意图标记时跳过表格转换', () => {
@@ -455,6 +461,150 @@ describe('剪贴板子钩子（useDualLayerClipboard）核心行为', () => {
     assert.equal(edits[0].val, 'Hello  world');
     assert.equal(edits[0].start, 6);
     assert.equal(edits[0].end, 6);
+  });
+
+  it('开启智能粘贴时将富文本 HTML 转为 Markdown，并支持通过轻提示按钮一键还原为纯文本', () => {
+    try {
+      registerHtmlToMarkdown({
+        MAX_HTML_INPUT_CHARS: 250_000,
+        MAX_DOM_DEPTH: 48,
+        MAX_DOM_NODES: 6_000,
+        sanitizeLinkUrl: (u) => u ?? null,
+        sanitizeImageUrl: (u) => u ?? null,
+        convertHtmlToMarkdown: (html) =>
+          html.includes('<h2>')
+            ? { triggered: true, markdown: '## 摘录标题\n\n**关键结论**' }
+            : { triggered: false, markdown: '' },
+      });
+
+      const doc = makeTab("/TeRiRi's Home/note.md", '前缀 ');
+      const tabsRef = { current: [doc] };
+      const ta = makeFakeTextarea('前缀 ', 3, 3);
+      const { api, edits, toastCalls } = createClipboardHarness({
+        currentDoc: doc,
+        tabsRef,
+        activeTabPathRef: { current: doc.path },
+        textareaRef: { current: ta as unknown as HTMLTextAreaElement },
+        applyEditorEdit: (val, start, end, push) => {
+          edits.push({ val, start, end, push });
+          doc.content = val;
+          ta.value = val;
+        },
+      });
+
+      api.handleEditorPaste({
+        preventDefault: () => {},
+        currentTarget: ta,
+        clipboardData: {
+          items: [],
+          files: [],
+          getData: (type: string) =>
+            type === 'text/html'
+              ? '<h2>摘录标题</h2><p><strong>关键结论</strong></p>'
+              : type === 'text/plain'
+              ? '摘录标题\r\n关键结论'
+              : '',
+        },
+      } as unknown as React.ClipboardEvent<HTMLTextAreaElement>);
+
+      assert.equal(edits.length, 1);
+      assert.equal(edits[0].val, '前缀 ## 摘录标题\n\n**关键结论**');
+      assert.equal(edits[0].push, true);
+      assert.equal(toastCalls[0].msg, '已智能转换为 Markdown');
+      assert.equal(toastCalls[0].action?.label, '改用纯文本');
+
+      // 点击「改用纯文本」精准还原为规范化 text/plain
+      toastCalls[0].action?.onClick();
+      assert.equal(edits.length, 2);
+      assert.equal(edits[1].val, '前缀 摘录标题\n关键结论');
+      assert.equal(edits[1].push, true);
+      assert.equal(toastCalls[1].msg, '已还原为纯文本');
+
+      // 再次点击（此时粘贴区间已被还原/改写）应安全忽略，不破坏文档
+      toastCalls[0].action?.onClick();
+      assert.equal(edits.length, 2);
+    } finally {
+      registerHtmlToMarkdown(null);
+    }
+  });
+
+  it('代码块上下文与 Ctrl/Cmd+Shift+V 纯文本意图同时跳过富文本转换与单网址自动转链接', () => {
+    try {
+      registerHtmlToMarkdown({
+        MAX_HTML_INPUT_CHARS: 250_000,
+        MAX_DOM_DEPTH: 48,
+        MAX_DOM_NODES: 6_000,
+        sanitizeLinkUrl: (u) => u ?? null,
+        sanitizeImageUrl: (u) => u ?? null,
+        convertHtmlToMarkdown: () => ({ triggered: true, markdown: '**SHOULD_NOT_TRIGGER**' }),
+      });
+
+      // 1. 围栏代码块内粘贴富文本与单网址均应保持原始纯文本
+      const codeContent = '```ts\n\n```';
+      const codeDoc = makeTab("/TeRiRi's Home/code.md", codeContent);
+      const codeTa = makeFakeTextarea(codeContent, 6, 6);
+      const codeHarness = createClipboardHarness({
+        currentDoc: codeDoc,
+        tabsRef: { current: [codeDoc] },
+        activeTabPathRef: { current: codeDoc.path },
+        textareaRef: { current: codeTa as unknown as HTMLTextAreaElement },
+      });
+
+      codeHarness.api.handleEditorPaste({
+        preventDefault: () => {},
+        currentTarget: codeTa,
+        clipboardData: {
+          items: [],
+          files: [],
+          getData: (type: string) =>
+            type === 'text/html'
+              ? '<strong>const x = 1;</strong>'
+              : type === 'text/plain'
+              ? 'const x = 1;'
+              : '',
+        },
+      } as unknown as React.ClipboardEvent<HTMLTextAreaElement>);
+
+      assert.equal(codeHarness.edits[0].val, '```ts\nconst x = 1;\n```');
+      assert.equal(codeHarness.toasts.length, 0);
+
+      codeHarness.api.handleEditorPaste({
+        preventDefault: () => {},
+        currentTarget: codeTa,
+        clipboardData: {
+          items: [],
+          files: [],
+          getData: (type: string) =>
+            type === 'text/plain' ? 'https://example.com/api' : '',
+        },
+      } as unknown as React.ClipboardEvent<HTMLTextAreaElement>);
+
+      assert.equal(codeHarness.edits[1].val, '```ts\nhttps://example.com/api\n```');
+      assert.equal(codeHarness.toasts.length, 0);
+
+      // 2. Ctrl/Cmd+Shift+V 标记纯文本意图后，跳过富文本转换与单网址自动转链接
+      const plainHarness = createClipboardHarness();
+      plainHarness.api.markPlainTextPasteIntent();
+      plainHarness.api.handleEditorPaste({
+        preventDefault: () => {},
+        currentTarget: makeFakeTextarea('Hello **bold** world', 0, 0),
+        clipboardData: {
+          items: [],
+          files: [],
+          getData: (type: string) =>
+            type === 'text/html'
+              ? '<a href="https://example.com">https://example.com</a>'
+              : type === 'text/plain'
+              ? 'https://example.com'
+              : '',
+        },
+      } as unknown as React.ClipboardEvent<HTMLTextAreaElement>);
+
+      assert.equal(plainHarness.edits[0].val, 'https://example.comHello **bold** world');
+      assert.equal(plainHarness.toasts.length, 0);
+    } finally {
+      registerHtmlToMarkdown(null);
+    }
   });
 });
 

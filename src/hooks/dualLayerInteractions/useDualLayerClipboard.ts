@@ -14,6 +14,10 @@ import {
   loadTableAdvancedHelpers,
 } from '../../utils/tableAdvancedLoader';
 import {
+  getCachedHtmlToMarkdown,
+  loadHtmlToMarkdown,
+} from '../../utils/htmlToMarkdownLoader';
+import {
   MAX_ASSET_FILE_BYTES,
   WorkspaceProviderError,
   buildTimestampedImageFilename,
@@ -208,19 +212,23 @@ export function useDualLayerClipboard({
       }
 
       const pasted = e.clipboardData.getData('text/plain');
-      if (!pasted) return;
+      const pastedHtml = e.clipboardData.getData('text/html');
+      if (!pasted && (!expSmartPaste || !pastedHtml.trim())) return;
       e.preventDefault();
       const ta = e.currentTarget;
       const start = ta.selectionStart;
       const end = ta.selectionEnd;
       const val = currentDoc.content;
+      const targetDocPath = currentDoc.path;
       const trimmed = pasted.trim();
       const isPlainTextPaste =
         performance.now() - plainTextPasteTimestampRef.current < 450;
       plainTextPasteTimestampRef.current = 0;
+      const bypassSmartTransform = isPlainTextPaste || isCursorInCodeContext(val, start);
 
       const applyPlainOrSmartPaste = () => {
-        if (expSmartPaste && /^https?:\/\/\S+$/i.test(trimmed)) {
+        if (!pasted) return;
+        if (expSmartPaste && !bypassSmartTransform && /^https?:\/\/\S+$/i.test(trimmed)) {
           if (start !== end) {
             const selected = val.slice(start, end);
             const mdLink = `[${selected}](${trimmed})`;
@@ -243,7 +251,7 @@ export function useDualLayerClipboard({
         }
 
         const normalized =
-          expSmartPaste && /\n{3,}/.test(pasted)
+          expSmartPaste && !bypassSmartTransform && /\n{3,}/.test(pasted)
             ? pasted.replace(/\r\n/g, '\n').replace(/\n{3,}/g, '\n\n')
             : pasted.replace(/\r\n/g, '\n');
         const nextVal = val.slice(0, start) + normalized + val.slice(end);
@@ -251,46 +259,114 @@ export function useDualLayerClipboard({
         applyEditorEdit(nextVal, pos, pos, true);
       };
 
-      const looksDelimitedTable =
-        !isPlainTextPaste &&
-        /\r?\n/.test(pasted) &&
-        (pasted.includes('\t') || pasted.includes(',')) &&
-        !isCursorInCodeContext(val, start);
+      const applyFallbackPaste = () => {
+        const looksDelimitedTable =
+          !bypassSmartTransform &&
+          /\r?\n/.test(pasted) &&
+          (pasted.includes('\t') || pasted.includes(','));
 
-      if (looksDelimitedTable) {
-        const cachedTableHelpers = getCachedTableAdvancedHelpers();
-        if (cachedTableHelpers) {
-          const mdTable = cachedTableHelpers.parseDelimitedToMarkdownTable(pasted);
-          if (mdTable) {
-            const nextVal = val.slice(0, start) + mdTable + val.slice(end);
-            const pos = start + mdTable.length;
-            applyEditorEdit(nextVal, pos, pos, true);
-            showToast('已智能转换为 Markdown 表格（Ctrl+Z 可撤销）');
+        if (looksDelimitedTable) {
+          const cachedTableHelpers = getCachedTableAdvancedHelpers();
+          if (cachedTableHelpers) {
+            const mdTable = cachedTableHelpers.parseDelimitedToMarkdownTable(pasted);
+            if (mdTable) {
+              const nextVal = val.slice(0, start) + mdTable + val.slice(end);
+              const pos = start + mdTable.length;
+              applyEditorEdit(nextVal, pos, pos, true);
+              showToast('已智能转换为 Markdown 表格（Ctrl+Z 可撤销）');
+              return;
+            }
+          } else {
+            void loadTableAdvancedHelpers()
+              .then(({ parseDelimitedToMarkdownTable }) => {
+                if (textareaRef.current?.value !== val) return;
+                const mdTable = parseDelimitedToMarkdownTable(pasted);
+                if (mdTable) {
+                  const nextVal = val.slice(0, start) + mdTable + val.slice(end);
+                  const pos = start + mdTable.length;
+                  applyEditorEdit(nextVal, pos, pos, true);
+                  showToast('已智能转换为 Markdown 表格（Ctrl+Z 可撤销）');
+                  return;
+                }
+                applyPlainOrSmartPaste();
+              })
+              .catch(() => {
+                if (textareaRef.current?.value !== val) return;
+                applyPlainOrSmartPaste();
+              });
+            return;
+          }
+        }
+
+        applyPlainOrSmartPaste();
+      };
+
+      const applyConvertedHtml = (markdown: string) => {
+        const nextVal = val.slice(0, start) + markdown + val.slice(end);
+        const pos = start + markdown.length;
+        applyEditorEdit(nextVal, pos, pos, true);
+
+        const normalizedPlain = pasted.replace(/\r\n/g, '\n');
+        if (!normalizedPlain) {
+          showToast('已智能转换为 Markdown');
+          return;
+        }
+
+        showToast('已智能转换为 Markdown', {
+          action: {
+            label: '改用纯文本',
+            onClick: () => {
+              if (activeTabPathRef.current !== targetDocPath) return;
+              const latestTab = tabsRef.current.find((t) => t.path === targetDocPath);
+              const latestContent = latestTab ? latestTab.content : textareaRef.current?.value;
+              if (
+                typeof latestContent !== 'string' ||
+                latestContent.slice(start, start + markdown.length) !== markdown
+              ) {
+                return;
+              }
+              const revertedVal =
+                latestContent.slice(0, start) +
+                normalizedPlain +
+                latestContent.slice(start + markdown.length);
+              const revertedPos = start + normalizedPlain.length;
+              applyEditorEdit(revertedVal, revertedPos, revertedPos, true);
+              showToast('已还原为纯文本');
+            },
+          },
+        });
+      };
+
+      if (expSmartPaste && !bypassSmartTransform && pastedHtml.trim().length > 0) {
+        const cachedHtmlConverter = getCachedHtmlToMarkdown();
+        if (cachedHtmlConverter) {
+          const result = cachedHtmlConverter.convertHtmlToMarkdown(pastedHtml, {
+            plainText: pasted,
+          });
+          if (result.triggered) {
+            applyConvertedHtml(result.markdown);
             return;
           }
         } else {
-          void loadTableAdvancedHelpers()
-            .then(({ parseDelimitedToMarkdownTable }) => {
+          void loadHtmlToMarkdown()
+            .then(({ convertHtmlToMarkdown }) => {
               if (textareaRef.current?.value !== val) return;
-              const mdTable = parseDelimitedToMarkdownTable(pasted);
-              if (mdTable) {
-                const nextVal = val.slice(0, start) + mdTable + val.slice(end);
-                const pos = start + mdTable.length;
-                applyEditorEdit(nextVal, pos, pos, true);
-                showToast('已智能转换为 Markdown 表格（Ctrl+Z 可撤销）');
+              const result = convertHtmlToMarkdown(pastedHtml, { plainText: pasted });
+              if (result.triggered) {
+                applyConvertedHtml(result.markdown);
                 return;
               }
-              applyPlainOrSmartPaste();
+              applyFallbackPaste();
             })
             .catch(() => {
               if (textareaRef.current?.value !== val) return;
-              applyPlainOrSmartPaste();
+              applyFallbackPaste();
             });
           return;
         }
       }
 
-      applyPlainOrSmartPaste();
+      applyFallbackPaste();
     },
     [
       expSmartPaste,
