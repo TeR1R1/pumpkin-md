@@ -387,3 +387,76 @@ test('src/index.css restricts Tailwind v4 scan to ../src and splits readableInli
     );
   }
 });
+
+test('all fire-and-forget loadIdbDocStore() chains include .catch() and migrateDocCachePath is awaitable', async () => {
+  const targetFiles = [
+    'src/utils/docCache.ts',
+    'src/hooks/useVersionHistory.ts',
+    'src/hooks/useFileTreeOperations.ts',
+    'src/hooks/useCloudSync.ts',
+    'src/services/cloudSync/cloudSyncExecutor.ts',
+  ];
+
+  const extractChainedStatement = (src: string, startIndex: number): string => {
+    let parenDepth = 0;
+    let braceDepth = 0;
+    for (let i = startIndex; i < src.length; i++) {
+      const ch = src[i];
+      if (ch === '(') parenDepth++;
+      else if (ch === ')') parenDepth--;
+      else if (ch === '{') braceDepth++;
+      else if (ch === '}') braceDepth--;
+      else if (ch === ';' && parenDepth === 0 && braceDepth === 0) {
+        return src.slice(startIndex, i + 1);
+      }
+    }
+    return src.slice(startIndex);
+  };
+
+  for (const relPath of targetFiles) {
+    const src = readSource(relPath);
+    const voidCallRegex = /void\s+loadIdbDocStore\(\)/g;
+    let match: RegExpExecArray | null;
+    while ((match = voidCallRegex.exec(src)) !== null) {
+      const stmt = extractChainedStatement(src, match.index);
+      assert.match(
+        stmt,
+        /\.catch\(/,
+        `${relPath} 中的异步链缺少 .catch() 兜底处理:\n${stmt}`
+      );
+    }
+  }
+
+  // docCache.ts 中 migrateDocCachePath 必须返回 Promise<void> 且带有 .catch() 兜底
+  const docCacheSrc = readSource('src/utils/docCache.ts');
+  const migrateFnMatch = docCacheSrc.match(
+    /export\s+function\s+migrateDocCachePath\([\s\S]*?\n\}/
+  );
+  assert.ok(migrateFnMatch, 'src/utils/docCache.ts 必须导出 migrateDocCachePath');
+  assert.match(migrateFnMatch[0], /\):\s*Promise<void>/, 'migrateDocCachePath 必须返回 Promise<void>');
+  assert.match(migrateFnMatch[0], /return\s+loadIdbDocStore\(\)[\s\S]*?\.catch\(/);
+
+  // useFileTreeOperations.ts 中 handleConfirmRename 与 handleMoveNode 必须 await migrateDocCachePath
+  const fileTreeSrc = readSource('src/hooks/useFileTreeOperations.ts');
+  const renameBlock = fileTreeSrc.match(/const\s+handleConfirmRename\s*=\s*async[\s\S]*?runWikilinkAutoUpdateAndNotify/);
+  assert.ok(renameBlock, 'handleConfirmRename 必须存在');
+  assert.match(
+    renameBlock[0],
+    /await\s+migrateDocCachePath\(/,
+    'handleConfirmRename 必须在调用 runWikilinkAutoUpdateAndNotify 前 await migrateDocCachePath'
+  );
+
+  const moveBlock = fileTreeSrc.match(/const\s+handleMoveNode\s*=\s*async[\s\S]*?runWikilinkAutoUpdateAndNotify/);
+  assert.ok(moveBlock, 'handleMoveNode 必须存在');
+  assert.match(
+    moveBlock[0],
+    /await\s+migrateDocCachePath\(/,
+    'handleMoveNode 必须在调用 runWikilinkAutoUpdateAndNotify 前 await migrateDocCachePath'
+  );
+
+  // 运行时校验：在无 indexedDB 的 Node 环境下，migrateDocCachePath 返回 Promise 并安全 resolve
+  const { migrateDocCachePath } = await import('../src/utils/docCache');
+  const result = migrateDocCachePath('/old-note.md', '/new-note.md', 'server:default');
+  assert.ok(result instanceof Promise, 'migrateDocCachePath 运行时必须返回 Promise');
+  await assert.doesNotReject(() => result);
+});
