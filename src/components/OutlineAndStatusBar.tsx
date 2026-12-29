@@ -34,10 +34,14 @@ const FocusPrismTimer = React.lazy(() =>
   import('./FocusPrismTimer').then((m) => ({ default: m.FocusPrismTimer }))
 );
 import {
+  computeFloatingToastSplitLayout,
+  computeOutlineRailSplitLayout,
   computeStatusBarOccupiedHeightPx,
   computeToastAvoidanceShiftPx,
+  DEFAULT_TOAST_WIDTH_PX,
   resetStatusBarPopoverStore,
   setStatusBarPopoverState,
+  useSplitSidebarResizing,
   useStatusBarPopoverState,
 } from '../stores/statusBarPopoverStore';
 import {
@@ -89,6 +93,9 @@ export const OutlineRailView = React.memo(function OutlineRailView({
     isDocumentEditorView,
     showOutlineRail,
     focusMode,
+    expSplitView,
+    splitViewWidthPct,
+    hasActiveModal,
     outlinePinned,
     setOutlinePinned,
     setOutlineHovered,
@@ -109,6 +116,45 @@ export const OutlineRailView = React.memo(function OutlineRailView({
     outlineExpanded,
   } = slice;
   const { uiSpring, uiPopoverTransition, reducedMotion } = useMotionConfig();
+  const isSplitResizing = useSplitSidebarResizing();
+  const [viewportWidth, setViewportWidth] = React.useState<number>(() =>
+    typeof window !== 'undefined' ? window.innerWidth : 1280
+  );
+
+  React.useEffect(() => {
+    if (!expSplitView || typeof window === 'undefined') {
+      return;
+    }
+    const handleResize = () => {
+      setViewportWidth(window.innerWidth);
+    };
+    handleResize();
+    window.addEventListener('resize', handleResize);
+    return () => {
+      window.removeEventListener('resize', handleResize);
+    };
+  }, [expSplitView]);
+
+  const outlineSplitLayout = computeOutlineRailSplitLayout({
+    expSplitView,
+    splitViewWidthPct,
+    viewportWidthPx: viewportWidth,
+  });
+  const canShowOutlineRail =
+    isDocumentEditorView &&
+    !focusMode &&
+    !hasActiveModal &&
+    !outlineSplitLayout.hiddenForNarrowSplit &&
+    showOutlineRail &&
+    (headings.length > 0 || backlinks.length > 0) &&
+    hasCurrentDoc;
+
+  React.useEffect(() => {
+    if (!canShowOutlineRail && !outlinePinnedRef.current) {
+      setOutlineHovered(false);
+      setOutlineFocused(false);
+    }
+  }, [canShowOutlineRail, setOutlineHovered, setOutlineFocused]);
 
   const [dragState, setDragState] = React.useState<OutlineDragState | null>(null);
   const isDraggingSection = dragState !== null;
@@ -473,16 +519,15 @@ export const OutlineRailView = React.memo(function OutlineRailView({
 
   const effectiveOutlineExpanded = outlineExpanded || isDraggingSection;
   const itemLayoutTransition = reducedMotion ? INSTANT_TRANSITION : uiSpring;
+  const railTransition = isSplitResizing || reducedMotion ? INSTANT_TRANSITION : uiSpring;
 
   return (
         <AnimatePresence>
-          {isDocumentEditorView &&
-            !focusMode &&
-            showOutlineRail &&
-            (headings.length > 0 || backlinks.length > 0) &&
-            hasCurrentDoc && (
+          {canShowOutlineRail && (
             <motion.div
               ref={railContainerRef}
+              data-testid="outline-rail"
+              data-outline-split-shifted={expSplitView ? 'true' : 'false'}
               onMouseEnter={() => setOutlineHovered(true)}
               onMouseLeave={() => {
                 if (!isDraggingSectionRef.current) {
@@ -499,10 +544,18 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                   setOutlineFocused(false);
                 }
               }}
-              initial={{ opacity: 0, x: 16 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: 16 }}
-              transition={uiSpring}
+              initial={
+                reducedMotion
+                  ? { opacity: 0, x: outlineSplitLayout.splitShiftXPx }
+                  : { opacity: 0, x: outlineSplitLayout.splitShiftXPx + 16 }
+              }
+              animate={{ opacity: 1, x: outlineSplitLayout.splitShiftXPx }}
+              exit={
+                reducedMotion
+                  ? { opacity: 0, x: outlineSplitLayout.splitShiftXPx }
+                  : { opacity: 0, x: outlineSplitLayout.splitShiftXPx + 16 }
+              }
+              transition={railTransition}
               className={`fixed right-5 top-1/2 -translate-y-1/2 ${Z_CLASS.ambientOverlay} flex items-center`}
             >
               <AnimatePresence>
@@ -1580,47 +1633,63 @@ export const FloatingToast = React.memo(function FloatingToast({
 }: {
   slice: ToastSlice;
 }) {
-  const { toastMessage, toastAction, uiSpring } = slice;
+  const { toastMessage, toastAction, uiSpring, expSplitView, splitViewWidthPct } = slice;
   const { reducedMotion } = useMotionConfig();
   const popoverAvoidance = useStatusBarPopoverState();
+  const isSplitResizing = useSplitSidebarResizing();
   const toastRef = React.useRef<HTMLDivElement | null>(null);
   const [viewportHeight, setViewportHeight] = React.useState<number>(() =>
     typeof window !== 'undefined' ? window.innerHeight : 800
   );
+  const [viewportWidth, setViewportWidth] = React.useState<number>(() =>
+    typeof window !== 'undefined' ? window.innerWidth : 1280
+  );
   const [toastHeight, setToastHeight] = React.useState<number>(36);
+  const [toastWidth, setToastWidth] = React.useState<number>(DEFAULT_TOAST_WIDTH_PX);
 
-  // 仅在统计浮层展开时监听窗口尺寸变化，低矮视口下实时钳制最大避让位移
+  // 仅在统计浮层展开或分屏开启时监听窗口尺寸变化，实时更新安全避让定位
   React.useEffect(() => {
-    if (!popoverAvoidance.open || typeof window === 'undefined') {
+    if ((!popoverAvoidance.open && !expSplitView) || typeof window === 'undefined') {
       return;
     }
     const handleResize = () => {
       setViewportHeight(window.innerHeight);
+      setViewportWidth(window.innerWidth);
     };
     handleResize();
     window.addEventListener('resize', handleResize);
     return () => {
       window.removeEventListener('resize', handleResize);
     };
-  }, [popoverAvoidance.open]);
+  }, [popoverAvoidance.open, expSplitView]);
 
   React.useLayoutEffect(() => {
     if (!toastMessage || !toastRef.current) {
       return;
     }
-    const measured = Math.ceil(toastRef.current.offsetHeight);
-    if (measured > 0 && measured !== toastHeight) {
-      setToastHeight(measured);
+    const measuredH = Math.ceil(toastRef.current.offsetHeight);
+    if (measuredH > 0 && measuredH !== toastHeight) {
+      setToastHeight(measuredH);
     }
-  }, [toastMessage, toastAction, toastHeight]);
+    const measuredW = Math.ceil(toastRef.current.offsetWidth);
+    if (measuredW > 0 && measuredW !== toastWidth) {
+      setToastWidth(measuredW);
+    }
+  }, [toastMessage, toastAction, toastHeight, toastWidth]);
 
   const avoidanceShiftPx = computeToastAvoidanceShiftPx({
-    open: popoverAvoidance.open,
+    open: !expSplitView && popoverAvoidance.open,
     occupiedHeightPx: popoverAvoidance.occupiedHeightPx,
     viewportHeightPx: viewportHeight,
     toastHeightPx: toastHeight,
   });
   const avoidanceOffsetY = -avoidanceShiftPx;
+  const toastSplitLayout = computeFloatingToastSplitLayout({
+    expSplitView,
+    splitViewWidthPct,
+    viewportWidthPx: viewportWidth,
+    toastWidthPx: toastWidth,
+  });
 
   const isBusyToast = Boolean(
     toastMessage && (toastMessage.includes('正在') || toastMessage.endsWith('...'))
@@ -1644,8 +1713,17 @@ export const FloatingToast = React.memo(function FloatingToast({
               : { opacity: 0, y: avoidanceOffsetY + 6, scale: 0.95 }
           }
           transition={reducedMotion ? INSTANT_TRANSITION : uiSpring}
+          style={{
+            right: `${toastSplitLayout.rightPx}px`,
+            maxWidth: `${toastSplitLayout.maxWidthPx}px`,
+            transition:
+              isSplitResizing || reducedMotion
+                ? 'none'
+                : 'right 260ms cubic-bezier(0.22, 1, 0.36, 1), max-width 260ms cubic-bezier(0.22, 1, 0.36, 1)',
+          }}
           data-testid="floating-toast"
           data-toast-avoidance-offset={String(avoidanceShiftPx)}
+          data-toast-split-anchored={expSplitView ? 'true' : 'false'}
           className={`print-hide fixed bottom-12 right-6 max-w-[min(92vw,680px)] ${Z_CLASS.toast} px-3.5 py-2 ${FLOATING_RADIUS_CLASSES.pill} text-xs font-medium flex items-center gap-2 ${SURFACE_VAR_CLASSES.pill} !text-[var(--accent-primary)]`}
         >
           <SmoothSwap swapKey={isBusyToast ? 'busy' : 'done'} className="inline-flex items-center shrink-0">

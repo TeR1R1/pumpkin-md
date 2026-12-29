@@ -4,17 +4,29 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   DEFAULT_STATUS_BAR_HEIGHT_PX,
+  DEFAULT_TOAST_WIDTH_PX,
+  OUTLINE_SPLIT_MIN_EDITOR_WIDTH_PX,
+  OUTLINE_SPLIT_RIGHT_INSET_DELTA_PX,
   POPOVER_MARGIN_BOTTOM_PX,
   STATUS_BAR_BOTTOM_PX,
   TOAST_AVOIDANCE_GAP_PX,
   TOAST_BASE_BOTTOM_PX,
+  TOAST_BASE_RIGHT_PX,
+  TOAST_SPLIT_SAFE_MARGIN_PX,
   TOP_BAR_SAFE_CLEARANCE_PX,
+  computeFloatingToastSplitLayout,
+  computeOutlineRailSplitLayout,
   computeStatusBarOccupiedHeightPx,
   computeToastAvoidanceShiftPx,
+  getSplitSidebarResizingServerSnapshot,
+  getSplitSidebarResizingSnapshot,
   getStatusBarPopoverServerSnapshot,
   getStatusBarPopoverSnapshot,
+  resetSplitSidebarResizing,
   resetStatusBarPopoverStore,
+  setSplitSidebarResizing,
   setStatusBarPopoverState,
+  subscribeSplitSidebarResizing,
   subscribeStatusBarPopoverStore,
 } from '../src/stores/statusBarPopoverStore';
 
@@ -25,6 +37,7 @@ function readSrc(relPath: string): string {
 describe('分屏底部画布安全渐变与右下角浮层动态避让', () => {
   beforeEach(() => {
     resetStatusBarPopoverStore();
+    resetSplitSidebarResizing();
   });
 
   it('statusBarPopoverStore 支持订阅通知、同值去重与重置归零', () => {
@@ -191,5 +204,134 @@ describe('分屏底部画布安全渐变与右下角浮层动态避让', () => {
     assert.match(toastSrc, /animate=\{\{\s*opacity:\s*1,\s*y:\s*avoidanceOffsetY,\s*scale:\s*1\s*\}\}/);
     assert.match(toastSrc, /transition=\{reducedMotion \? INSTANT_TRANSITION : uiSpring\}/);
     assert.match(toastSrc, /data-toast-avoidance-offset=\{String\(avoidanceShiftPx\)\}/);
+  });
+
+  it('splitResizeStore 支持订阅通知、同值去重与重置，并与 SplitReferenceSidebar 同步', () => {
+    let calls = 0;
+    const unsubscribe = subscribeSplitSidebarResizing(() => {
+      calls += 1;
+    });
+
+    assert.equal(getSplitSidebarResizingSnapshot(), false);
+    assert.equal(getSplitSidebarResizingServerSnapshot(), false);
+
+    setSplitSidebarResizing(true);
+    assert.equal(calls, 1);
+    assert.equal(getSplitSidebarResizingSnapshot(), true);
+
+    setSplitSidebarResizing(true);
+    assert.equal(calls, 1);
+
+    resetSplitSidebarResizing();
+    assert.equal(calls, 2);
+    assert.equal(getSplitSidebarResizingSnapshot(), false);
+
+    unsubscribe();
+
+    const splitSrc = readSrc('src/components/SplitReferenceSidebar.tsx');
+    assert.match(splitSrc, /setSplitSidebarResizing\(true\)/);
+    assert.match(splitSrc, /setSplitSidebarResizing\(false\)/);
+  });
+
+  it('computeOutlineRailSplitLayout 在分屏下将大纲轨迁移至左侧编辑区右缘并在窄编辑区平滑退场', () => {
+    assert.deepEqual(
+      computeOutlineRailSplitLayout({
+        expSplitView: false,
+        splitViewWidthPct: 45,
+        viewportWidthPx: 1280,
+      }),
+      { hiddenForNarrowSplit: false, splitShiftXPx: 0 }
+    );
+
+    // 1280px 视口 + 45% 分屏：右侧 576px，左侧编辑区 704px >= 520px
+    assert.deepEqual(
+      computeOutlineRailSplitLayout({
+        expSplitView: true,
+        splitViewWidthPct: 45,
+        viewportWidthPx: 1280,
+      }),
+      {
+        hiddenForNarrowSplit: false,
+        splitShiftXPx: -(576 - OUTLINE_SPLIT_RIGHT_INSET_DELTA_PX),
+      }
+    );
+
+    // 1280px 视口 + 65% 分屏：左侧编辑区仅 448px < 520px，自动平滑退场避免挤压正文
+    const narrowByDrag = computeOutlineRailSplitLayout({
+      expSplitView: true,
+      splitViewWidthPct: 65,
+      viewportWidthPx: 1280,
+    });
+    assert.equal(narrowByDrag.hiddenForNarrowSplit, true);
+    assert.equal(narrowByDrag.splitShiftXPx, -(832 - OUTLINE_SPLIT_RIGHT_INSET_DELTA_PX));
+
+    // 900px 窄视口 + 45% 分屏：左侧编辑区 495px < OUTLINE_SPLIT_MIN_EDITOR_WIDTH_PX
+    const narrowViewport = computeOutlineRailSplitLayout({
+      expSplitView: true,
+      splitViewWidthPct: 45,
+      viewportWidthPx: 900,
+    });
+    assert.equal(900 - Math.round(900 * 0.45) < OUTLINE_SPLIT_MIN_EDITOR_WIDTH_PX, true);
+    assert.equal(narrowViewport.hiddenForNarrowSplit, true);
+  });
+
+  it('computeFloatingToastSplitLayout 在分屏 25%–65% 范围内将提示条锚定于左侧编辑区安全居中区且不跨越分隔线', () => {
+    // 非分屏保持默认 right-6 (24px)
+    assert.deepEqual(
+      computeFloatingToastSplitLayout({
+        expSplitView: false,
+        splitViewWidthPct: 45,
+        viewportWidthPx: 1280,
+        toastWidthPx: DEFAULT_TOAST_WIDTH_PX,
+      }),
+      { rightPx: TOAST_BASE_RIGHT_PX, maxWidthPx: 680 }
+    );
+
+    // 1280px 视口下遍历 25%–65% 分屏宽度
+    for (const pct of [25, 35, 45, 55, 65]) {
+      const viewportW = 1280;
+      const toastW = 240;
+      const layout = computeFloatingToastSplitLayout({
+        expSplitView: true,
+        splitViewWidthPct: pct,
+        viewportWidthPx: viewportW,
+        toastWidthPx: toastW,
+      });
+      const dividerX = viewportW - (viewportW * pct) / 100;
+      const toastRightX = viewportW - layout.rightPx;
+      const toastLeftX = toastRightX - Math.min(toastW, layout.maxWidthPx);
+
+      assert.ok(
+        toastRightX <= dividerX - TOAST_SPLIT_SAFE_MARGIN_PX + 1,
+        `分屏 ${pct}% 下 Toast 右缘 (${toastRightX}px) 不应越过分隔线 (${dividerX}px)`
+      );
+      assert.ok(
+        toastLeftX >= TOAST_SPLIT_SAFE_MARGIN_PX - 1,
+        `分屏 ${pct}% 下 Toast 左缘 (${toastLeftX}px) 应保留左侧安全边距`
+      );
+    }
+  });
+
+  it('useAppSlices 与 OutlineAndStatusBar 透传分屏状态与全局模态活跃标识，实现大纲轨弹窗退场与分屏同步避让', () => {
+    const slicesSrc = readSrc('src/hooks/useAppSlices.ts');
+    assert.match(slicesSrc, /const hasActiveModal = Boolean\(/);
+    assert.match(slicesSrc, /editorState\.commandPaletteOpen/);
+    assert.match(slicesSrc, /editorState\.wordGoalShowcaseOpen/);
+    assert.match(slicesSrc, /editorState\.focusPrismShowcaseOpen/);
+    assert.match(slicesSrc, /editorState\.astrolabeShowcaseOpen/);
+    assert.match(slicesSrc, /editorState\.cadenceShowcaseOpen/);
+    assert.match(slicesSrc, /editorState\.soundscapeShowcaseOpen/);
+    assert.match(slicesSrc, /editorState\.writingHeatmapShowcaseOpen/);
+    assert.match(slicesSrc, /versionHistory\.versionHistoryTargetPath/);
+    assert.match(slicesSrc, /editorState\.shortcutsOpen/);
+    assert.match(slicesSrc, /editorState\.lightboxImage/);
+    assert.match(slicesSrc, /workspaceSync\.cloudSync\.conflictModalOpen/);
+
+    const statusSrc = readSrc('src/components/OutlineAndStatusBar.tsx');
+    assert.match(statusSrc, /computeOutlineRailSplitLayout\(/);
+    assert.match(statusSrc, /computeFloatingToastSplitLayout\(/);
+    assert.match(statusSrc, /!hasActiveModal/);
+    assert.match(statusSrc, /data-testid="outline-rail"/);
+    assert.match(statusSrc, /data-toast-split-anchored=\{expSplitView \? 'true' : 'false'\}/);
   });
 });

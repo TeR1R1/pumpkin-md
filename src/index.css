@@ -1131,11 +1131,17 @@ textarea[data-editor-proxy="true"]:focus-visible {
   line-height: 1.35;
   vertical-align: baseline;
   white-space: nowrap;
+  text-indent: 0;
   transition:
     background-color calc(150ms * var(--md-anim-scale, 1)) ease,
     color calc(150ms * var(--md-anim-scale, 1)) ease,
     box-shadow calc(150ms * var(--md-anim-scale, 1)) ease,
     transform calc(120ms * var(--md-anim-scale, 1)) cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* 阻断列表/引用行负悬挂缩进继承至 inline-block 伪元素 */
+.md-inline-cmd-inactive::after {
+  text-indent: 0;
 }
 
 .md-inline-cmd-inactive:active {
@@ -1296,6 +1302,7 @@ textarea[data-editor-proxy="true"]:focus-visible {
 .md-inline-cmd-inactive[data-inline-cmd-type="action"]::after {
   content: '↗';
   display: inline-block;
+  text-indent: 0;
   margin-left: 0.16em;
   font-size: 0.8em;
   line-height: 1;

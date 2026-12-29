@@ -20,6 +20,7 @@ import { INSTANT_TRANSITION, useMotionConfig } from '../contexts/MotionConfigCon
 import { SmoothSwap } from './MotionPrimitives';
 import type { SplitRefSlice } from '../hooks/useAppSlices';
 import { computeNextSplitWidthPct } from '../utils/editorOverlayKeyboardNav';
+import { setSplitSidebarResizing } from '../stores/statusBarPopoverStore';
 
 export const SPLIT_SIDEBAR_VIRTUAL_THRESHOLD = 100;
 export const SPLIT_SIDEBAR_VIRTUAL_OVERSCAN = 24;
@@ -149,6 +150,7 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
       if (parentRect.width <= 0) return;
 
       setIsResizing(true);
+      setSplitSidebarResizing(true);
       const onPointerMove = (moveEvent: PointerEvent) => {
         const rightWidthPx = parentRect.right - moveEvent.clientX;
         const rawPct = (rightWidthPx / parentRect.width) * 100;
@@ -157,6 +159,7 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
       };
       const onPointerUp = () => {
         setIsResizing(false);
+        setSplitSidebarResizing(false);
         window.removeEventListener('pointermove', onPointerMove);
         window.removeEventListener('pointerup', onPointerUp);
         window.removeEventListener('pointercancel', onPointerUp);
@@ -167,6 +170,12 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
     },
     [setSplitViewWidthPct]
   );
+
+  useEffect(() => {
+    return () => {
+      setSplitSidebarResizing(false);
+    };
+  }, []);
 
   const handleResizeKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -699,10 +708,10 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
             data-testid="split-bottom-fade-buffer"
             style={{
               background: darkMode
-                ? 'linear-gradient(to top, #131314 0%, #131314 48%, rgba(19, 19, 20, 0.84) 72%, rgba(19, 19, 20, 0) 100%)'
-                : 'linear-gradient(to top, #F8FAFD 0%, #F8FAFD 48%, rgba(248, 250, 253, 0.84) 72%, rgba(248, 250, 253, 0) 100%)',
+                ? 'linear-gradient(to top, #131314 0%, #131314 50%, rgba(19, 19, 20, 0.88) 76%, rgba(19, 19, 20, 0) 100%)'
+                : 'linear-gradient(to top, #F8FAFD 0%, #F8FAFD 50%, rgba(248, 250, 253, 0.88) 76%, rgba(248, 250, 253, 0) 100%)',
             }}
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-20"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-24"
           />
         </motion.aside>
       )}
