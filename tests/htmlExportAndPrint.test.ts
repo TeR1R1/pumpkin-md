@@ -371,4 +371,42 @@ describe('Publication-grade @media print, lazy loading, and UI restraint invaria
     assert.match(exportHookSrc, /codeBlockIndent:\s*es\.codeBlockIndent/);
     assert.match(exportHookSrc, /frontmatterDisplayMode:\s*es\.frontmatterDisplayMode/);
   });
+
+  it('splits htmlExport into <600-line sub-modules with zero circular imports, zero explicit any, and preserved lazy boundary', () => {
+    const modulePaths = [
+      'src/workspace/htmlExport.ts',
+      'src/workspace/htmlExport/sanitizeAndMath.ts',
+      'src/workspace/htmlExport/markdownToHtml.ts',
+      'src/workspace/htmlExport/offlineStylesheet.ts',
+    ];
+
+    for (const relPath of modulePaths) {
+      const content = readSrc(relPath);
+      const lineCount = content.split('\n').length;
+      assert.ok(
+        lineCount < 600,
+        `Expected ${relPath} to be < 600 lines, got ${lineCount}`
+      );
+      assert.doesNotMatch(
+        content,
+        /:\s*any\b|\bas\s+any\b|<any>/,
+        `Expected ${relPath} to contain zero explicit any`
+      );
+    }
+
+    const sanitizeSrc = readSrc('src/workspace/htmlExport/sanitizeAndMath.ts');
+    const markdownSrc = readSrc('src/workspace/htmlExport/markdownToHtml.ts');
+    const stylesheetSrc = readSrc('src/workspace/htmlExport/offlineStylesheet.ts');
+
+    // Enforce acyclic DAG: htmlExport.ts -> {sanitizeAndMath, markdownToHtml, offlineStylesheet}, markdownToHtml -> sanitizeAndMath
+    assert.doesNotMatch(sanitizeSrc, /from\s+['"](?:\.\.\/htmlExport|\.\/)/);
+    assert.doesNotMatch(stylesheetSrc, /from\s+['"](?:\.\.\/htmlExport|\.\/)/);
+    assert.doesNotMatch(markdownSrc, /from\s+['"](?:\.\.\/htmlExport|\.\/offlineStylesheet)/);
+
+    // Ensure main-bundle files never statically import htmlExport sub-modules either
+    const appSrc = readSrc('src/App.tsx');
+    const wsSrc = readSrc('src/hooks/useWorkspaceSync.ts');
+    assert.doesNotMatch(appSrc, /import\s+[\s\S]*?from\s+['"][^'"]*htmlExport(?:\/[^'"]*)?['"]/);
+    assert.doesNotMatch(wsSrc, /import\s+[\s\S]*?from\s+['"][^'"]*htmlExport(?:\/[^'"]*)?['"]/);
+  });
 });
