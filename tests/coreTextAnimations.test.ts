@@ -307,7 +307,10 @@ describe('text motion & block backdrop synchronization (zero misalignment)', () 
       false,
       undefined,
       true,
-      true
+      true,
+      true,
+      19,
+      'bordered'
     );
     const html = renderToStaticMarkup(React.createElement(React.Fragment, null, nodes));
 
@@ -350,7 +353,7 @@ describe('text motion & block backdrop synchronization (zero misalignment)', () 
       assert.ok(bPos > mPos && bPos < vPos, `code line ${cIdx} backdrop must be inside data-line-motion`);
     }
 
-    // Table row backdrops live inside data-line-motion
+    // Table row backdrops live inside data-line-motion (bordered renders all rows)
     for (const tIdx of [6, 7, 8]) {
       const tChunk = lineChunks[tIdx];
       const mPos = tChunk.indexOf('data-line-motion="true"');

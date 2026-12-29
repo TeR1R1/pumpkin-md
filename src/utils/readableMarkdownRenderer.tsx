@@ -829,6 +829,100 @@ const MemoizedRichMathBlock = React.memo(
     prev.onDoubleClickLine === next.onDoubleClickLine
 );
 
+const RICH_BLOCK_CACHE_MAX = 512;
+const richCodeBlockBodyCacheByPalette = new WeakMap<
+  SemanticPalette,
+  Map<string, React.ReactNode>
+>();
+const richTableBlockCacheByPalette = new WeakMap<
+  SemanticPalette,
+  Map<string, React.ReactNode>
+>();
+const richTableCallbackIds = new WeakMap<Function, number>();
+let nextRichTableCallbackId = 1;
+
+function getRichTableCallbackId(fn?: Function): number {
+  if (!fn) return 0;
+  let id = richTableCallbackIds.get(fn);
+  if (id === undefined) {
+    id = nextRichTableCallbackId++;
+    richTableCallbackIds.set(fn, id);
+  }
+  return id;
+}
+
+export function clearRichBlockCaches(palette?: SemanticPalette): void {
+  if (palette) {
+    richCodeBlockBodyCacheByPalette.delete(palette);
+    richTableBlockCacheByPalette.delete(palette);
+  }
+}
+
+const RichCodeCopyButton = React.memo(function RichCodeCopyButton({
+  codeText,
+}: {
+  codeText: string;
+}) {
+  const [copied, setCopied] = useState(false);
+  const copyResetTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyResetTimerRef.current !== null) {
+        window.clearTimeout(copyResetTimerRef.current);
+        copyResetTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const handleCopyCode = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    const markCopied = () => {
+      setCopied(true);
+      if (copyResetTimerRef.current !== null) {
+        window.clearTimeout(copyResetTimerRef.current);
+      }
+      copyResetTimerRef.current = window.setTimeout(() => {
+        copyResetTimerRef.current = null;
+        setCopied(false);
+      }, 1600);
+    };
+    void copyTextToClipboard(codeText).then((copiedOk) => {
+      if (copiedOk) {
+        markCopied();
+      }
+    });
+  };
+
+  return (
+    <button
+      type="button"
+      data-testid="preview-code-copy-button"
+      data-copied={copied ? 'true' : 'false'}
+      aria-label={copied ? '已复制代码' : '复制代码'}
+      onClick={handleCopyCode}
+      onDoubleClick={(e) => e.stopPropagation()}
+      className={`inline-flex items-center justify-center gap-1 min-w-[60px] px-2 py-0.5 rounded-full text-[11px] leading-none font-editorial-mono border transition-colors cursor-pointer ${
+        copied
+          ? 'bg-[var(--accent-primary-soft)] border-[var(--accent-primary-ring)] text-[var(--accent-primary)]'
+          : 'bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+      }`}
+    >
+      {copied ? (
+        <>
+          <Check className="w-2.5 h-2.5 shrink-0" />
+          <span>已复制</span>
+        </>
+      ) : (
+        <>
+          <Copy className="w-2.5 h-2.5 shrink-0" />
+          <span>复制</span>
+        </>
+      )}
+    </button>
+  );
+});
+
 interface RichCodeBlockProps {
   blockKey: string;
   lang: string;
@@ -844,7 +938,7 @@ interface RichCodeBlockProps {
 
 const MemoizedRichCodeBlock = React.memo(
   function RichCodeBlock({
-    blockKey,
+    blockKey: _blockKey,
     lang,
     codeLines,
     startLineNum,
@@ -855,37 +949,29 @@ const MemoizedRichCodeBlock = React.memo(
     codeBlockIndent,
     onDoubleClickLine,
   }: RichCodeBlockProps) {
-    const [copied, setCopied] = useState(false);
-    const copyResetTimerRef = useRef<number | null>(null);
-
-    useEffect(() => {
-      return () => {
-        if (copyResetTimerRef.current !== null) {
-          window.clearTimeout(copyResetTimerRef.current);
-          copyResetTimerRef.current = null;
-        }
-      };
-    }, []);
-
-    const handleCopyCode = (e: React.MouseEvent<HTMLButtonElement>) => {
-      e.stopPropagation();
-      const textToCopy = codeLines.join('\n');
-      const markCopied = () => {
-        setCopied(true);
-        if (copyResetTimerRef.current !== null) {
-          window.clearTimeout(copyResetTimerRef.current);
-        }
-        copyResetTimerRef.current = window.setTimeout(() => {
-          copyResetTimerRef.current = null;
-          setCopied(false);
-        }, 1600);
-      };
-      void copyTextToClipboard(textToCopy).then((copiedOk) => {
-        if (copiedOk) {
-          markCopied();
-        }
-      });
-    };
+    const codeText = codeLines.join('\n');
+    const codeCacheKey = `${lang}\0${codeText}`;
+    let paletteCache = richCodeBlockBodyCacheByPalette.get(palette);
+    if (!paletteCache) {
+      paletteCache = new Map<string, React.ReactNode>();
+      richCodeBlockBodyCacheByPalette.set(palette, paletteCache);
+    }
+    let renderedCodeLines = paletteCache.get(codeCacheKey);
+    if (renderedCodeLines !== undefined) {
+      paletteCache.delete(codeCacheKey);
+      paletteCache.set(codeCacheKey, renderedCodeLines);
+    } else {
+      renderedCodeLines = codeLines.map((cl, cIdx) => (
+        <div key={`rc-${cIdx}`} className="min-h-[1.4em]">
+          {renderCodeBlockLineTokens(cl, palette, `rc-${cIdx}`, undefined, -1, lang)}
+        </div>
+      ));
+      if (paletteCache.size >= RICH_BLOCK_CACHE_MAX) {
+        const oldestKey = paletteCache.keys().next().value;
+        if (oldestKey !== undefined) paletteCache.delete(oldestKey);
+      }
+      paletteCache.set(codeCacheKey, renderedCodeLines);
+    }
 
     return (
       <div
@@ -919,31 +1005,7 @@ const MemoizedRichCodeBlock = React.memo(
             <span className="text-[11px] font-editorial-mono text-[var(--text-muted)] tabular-nums">
               {codeLines.length} 行
             </span>
-            <button
-              type="button"
-              data-testid="preview-code-copy-button"
-              data-copied={copied ? 'true' : 'false'}
-              aria-label={copied ? '已复制代码' : '复制代码'}
-              onClick={handleCopyCode}
-              onDoubleClick={(e) => e.stopPropagation()}
-              className={`inline-flex items-center justify-center gap-1 min-w-[60px] px-2 py-0.5 rounded-full text-[11px] leading-none font-editorial-mono border transition-colors cursor-pointer ${
-                copied
-                  ? 'bg-[var(--accent-primary-soft)] border-[var(--accent-primary-ring)] text-[var(--accent-primary)]'
-                  : 'bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              {copied ? (
-                <>
-                  <Check className="w-2.5 h-2.5 shrink-0" />
-                  <span>已复制</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="w-2.5 h-2.5 shrink-0" />
-                  <span>复制</span>
-                </>
-              )}
-            </button>
+            <RichCodeCopyButton codeText={codeText} />
           </div>
         </div>
         <pre
@@ -959,11 +1021,7 @@ const MemoizedRichCodeBlock = React.memo(
               : {}),
           }}
         >
-          {codeLines.map((cl, cIdx) => (
-            <div key={`${blockKey}-cl-${cIdx}`} className="min-h-[1.4em]">
-              {renderCodeBlockLineTokens(cl, palette, `${blockKey}-cl-${cIdx}`, undefined, -1, lang)}
-            </div>
-          ))}
+          {renderedCodeLines}
         </pre>
       </div>
     );
@@ -1001,7 +1059,7 @@ interface RichTableBlockProps {
 
 const MemoizedRichTableBlock = React.memo(
   function RichTableBlock({
-    blockKey,
+    blockKey: _blockKey,
     tableLines,
     startLineNum,
     palette,
@@ -1018,36 +1076,148 @@ const MemoizedRichTableBlock = React.memo(
     onWikilinkClick,
     onFootnoteRefClick,
   }: RichTableBlockProps) {
-    let colAligns: TableColumnAlign[] = [];
-    const rows: string[][] = [];
+    const tableText = tableLines.join('\n');
+    const hasDynamicFootnote = Boolean(footnotesIndex) && tableText.includes('[^');
+    const hasDynamicInlineSetting =
+      Boolean(inlineSettingSnapshot) &&
+      (tableText.includes('setting:') || tableText.includes('action:'));
+    const canUseTableCache = !hasDynamicFootnote && !hasDynamicInlineSetting;
 
-    for (const tl of tableLines) {
-      const { cells: rawCells } = parseMarkdownTableRow(tl);
-      if (isMarkdownTableSeparatorCells(rawCells)) {
-        if (colAligns.length === 0) {
-          colAligns = rawCells.map(parseTableAlignmentCell);
-        }
-      } else {
-        rows.push(rawCells);
+    let tableNode: React.ReactNode | undefined;
+    let paletteCache: Map<string, React.ReactNode> | undefined;
+    let tableCacheKey = '';
+
+    if (canUseTableCache) {
+      paletteCache = richTableBlockCacheByPalette.get(palette);
+      if (!paletteCache) {
+        paletteCache = new Map<string, React.ReactNode>();
+        richTableBlockCacheByPalette.set(palette, paletteCache);
+      }
+      tableCacheKey = `${darkMode ? 1 : 0}|${tableVisualStyle}|${docPath || ''}|${
+        staticInlineCommands ? 1 : 0
+      }|${getRichTableCallbackId(onExecuteInlineCommand)}|${getRichTableCallbackId(
+        onTagClick
+      )}|${getRichTableCallbackId(onImageClick)}|${getRichTableCallbackId(
+        onWikilinkClick
+      )}|${getRichTableCallbackId(onFootnoteRefClick)}\0${tableText}`;
+      const cached = paletteCache.get(tableCacheKey);
+      if (cached !== undefined) {
+        paletteCache.delete(tableCacheKey);
+        paletteCache.set(tableCacheKey, cached);
+        tableNode = cached;
       }
     }
 
-    if (rows.length === 0) return null;
+    if (tableNode === undefined) {
+      let colAligns: TableColumnAlign[] = [];
+      const rows: string[][] = [];
 
-    const inlineCtx: RichInlineContext = {
-      darkMode,
-      docPath,
-      footnotesIndex,
-      inlineSettingSnapshot,
-      staticInlineCommands,
-      onExecuteInlineCommand,
-      onTagClick,
-      onImageClick,
-      onWikilinkClick,
-      onFootnoteRefClick,
-    };
-    const headerRow = rows[0];
-    const bodyRows = rows.slice(1);
+      for (const tl of tableLines) {
+        const { cells: rawCells } = parseMarkdownTableRow(tl);
+        if (isMarkdownTableSeparatorCells(rawCells)) {
+          if (colAligns.length === 0) {
+            colAligns = rawCells.map(parseTableAlignmentCell);
+          }
+        } else {
+          rows.push(rawCells);
+        }
+      }
+
+      if (rows.length === 0) {
+        tableNode = null;
+      } else {
+        const inlineCtx: RichInlineContext = {
+          darkMode,
+          docPath,
+          footnotesIndex,
+          inlineSettingSnapshot,
+          staticInlineCommands,
+          onExecuteInlineCommand,
+          onTagClick,
+          onImageClick,
+          onWikilinkClick,
+          onFootnoteRefClick,
+        };
+        const headerRow = rows[0];
+        const bodyRows = rows.slice(1);
+
+        tableNode = (
+          <table className="w-full text-left border-collapse text-[0.92em]">
+            <thead>
+              <tr
+                className={
+                  tableVisualStyle === 'minimal'
+                    ? 'border-b border-[var(--md-table-border)]'
+                    : 'border-b border-[var(--md-table-border)] bg-[var(--md-table-header-bg)]'
+                }
+              >
+                {headerRow.map((hCell, cIdx) => (
+                  <th
+                    key={`rt-th-${cIdx}`}
+                    style={{
+                      color: palette.heading,
+                      textAlign: colAligns[cIdx] || 'left',
+                    }}
+                    className={`px-4 py-3 font-semibold ${
+                      tableVisualStyle === 'bordered'
+                        ? 'border-r last:border-r-0 border-[var(--md-table-row-border)]'
+                        : ''
+                    }`}
+                  >
+                    {renderRichInlineTokens(hCell, palette, `rt-th-${cIdx}`, true, inlineCtx)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {bodyRows.map((bRow, rIdx) => (
+                <tr
+                  key={`rt-tr-${rIdx}`}
+                  className={`border-b last:border-b-0 border-[var(--md-table-row-border)] ${
+                    tableVisualStyle === 'striped' && rIdx % 2 === 1
+                      ? 'bg-[var(--md-table-stripe-bg)]'
+                      : ''
+                  }`}
+                >
+                  {bRow.map((bCell, cIdx) => (
+                    <td
+                      key={`rt-td-${rIdx}-${cIdx}`}
+                      style={{
+                        color: palette.text,
+                        textAlign: colAligns[cIdx] || 'left',
+                      }}
+                      className={`px-4 py-2.5 leading-[1.65] break-words ${
+                        tableVisualStyle === 'bordered'
+                          ? 'border-r last:border-r-0 border-[var(--md-table-row-border)]'
+                          : ''
+                      }`}
+                    >
+                      {renderRichInlineTokens(
+                        bCell,
+                        palette,
+                        `rt-td-${rIdx}-${cIdx}`,
+                        true,
+                        inlineCtx
+                      )}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        );
+      }
+
+      if (canUseTableCache && paletteCache) {
+        if (paletteCache.size >= RICH_BLOCK_CACHE_MAX) {
+          const oldestKey = paletteCache.keys().next().value;
+          if (oldestKey !== undefined) paletteCache.delete(oldestKey);
+        }
+        paletteCache.set(tableCacheKey, tableNode);
+      }
+    }
+
+    if (tableNode === null) return null;
 
     return (
       <div
@@ -1058,69 +1228,7 @@ const MemoizedRichTableBlock = React.memo(
             : `${INLINE_BLOCK_RADIUS_CLASS} border border-[var(--md-table-border)] bg-[var(--md-table-bg)]`
         }`}
       >
-        <table className="w-full text-left border-collapse text-[0.92em]">
-          <thead>
-            <tr
-              className={
-                tableVisualStyle === 'minimal'
-                  ? 'border-b border-[var(--md-table-border)]'
-                  : 'border-b border-[var(--md-table-border)] bg-[var(--md-table-header-bg)]'
-              }
-            >
-              {headerRow.map((hCell, cIdx) => (
-                <th
-                  key={`${blockKey}-th-${cIdx}`}
-                  style={{
-                    color: palette.heading,
-                    textAlign: colAligns[cIdx] || 'left',
-                  }}
-                  className={`px-4 py-3 font-semibold ${
-                    tableVisualStyle === 'bordered'
-                      ? 'border-r last:border-r-0 border-[var(--md-table-row-border)]'
-                      : ''
-                  }`}
-                >
-                  {renderRichInlineTokens(hCell, palette, `${blockKey}-th-${cIdx}`, true, inlineCtx)}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {bodyRows.map((bRow, rIdx) => (
-              <tr
-                key={`${blockKey}-tr-${rIdx}`}
-                className={`border-b last:border-b-0 border-[var(--md-table-row-border)] ${
-                  tableVisualStyle === 'striped' && rIdx % 2 === 1
-                    ? 'bg-[var(--md-table-stripe-bg)]'
-                    : ''
-                }`}
-              >
-                {bRow.map((bCell, cIdx) => (
-                  <td
-                    key={`${blockKey}-td-${rIdx}-${cIdx}`}
-                    style={{
-                      color: palette.text,
-                      textAlign: colAligns[cIdx] || 'left',
-                    }}
-                    className={`px-4 py-2.5 leading-[1.65] break-words ${
-                      tableVisualStyle === 'bordered'
-                        ? 'border-r last:border-r-0 border-[var(--md-table-row-border)]'
-                        : ''
-                    }`}
-                  >
-                    {renderRichInlineTokens(
-                      bCell,
-                      palette,
-                      `${blockKey}-td-${rIdx}-${cIdx}`,
-                      true,
-                      inlineCtx
-                    )}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        {tableNode}
       </div>
     );
   },

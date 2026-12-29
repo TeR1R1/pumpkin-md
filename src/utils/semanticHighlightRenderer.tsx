@@ -58,6 +58,7 @@ import {
   getCodeTokenColor,
   normalizeCodeLanguage,
   tokenizeCodeLine,
+  type CodeTokenType,
 } from './codeSyntaxTokenizer';
 import {
   computeParagraphRange,
@@ -344,6 +345,33 @@ export function highlightWordInPlainSegment(
   return out;
 }
 
+const codeTokenStyleCacheByPalette = new WeakMap<
+  SemanticPalette,
+  Record<CodeTokenType, React.CSSProperties>
+>();
+
+function getCodeTokenStyles(
+  palette: SemanticPalette
+): Record<CodeTokenType, React.CSSProperties> {
+  let styles = codeTokenStyleCacheByPalette.get(palette);
+  if (!styles) {
+    styles = {
+      keyword: { color: getCodeTokenColor('keyword', palette) },
+      comment: { color: getCodeTokenColor('comment', palette) },
+      string: { color: getCodeTokenColor('string', palette) },
+      number: { color: getCodeTokenColor('number', palette) },
+      type: { color: getCodeTokenColor('type', palette) },
+      decorator: { color: getCodeTokenColor('decorator', palette) },
+      operator: { color: getCodeTokenColor('operator', palette) },
+      property: { color: getCodeTokenColor('property', palette) },
+      punctuation: { color: getCodeTokenColor('punctuation', palette) },
+      plain: { color: getCodeTokenColor('plain', palette) },
+    };
+    codeTokenStyleCacheByPalette.set(palette, styles);
+  }
+  return styles;
+}
+
 /**
  * 1:1 Character-preserving syntax highlighter for lines inside a fenced code block (``` ... ```).
  * Colors ASCII tree branches (├──, │, └──), file/folder paths, and trailing # or // comments
@@ -362,32 +390,58 @@ export function renderCodeBlockLineTokens(
   const normalizedLang = normalizeCodeLanguage(lang);
   if (normalizedLang !== 'plain') {
     const tokens = tokenizeCodeLine(line, normalizedLang);
+    const tokenStyles = getCodeTokenStyles(palette);
+    const nodes: React.ReactNode[] = [];
     let offset = 0;
     let remAnchor = pushAnchorCol;
-    return tokens.map((tok, idx) => {
+    let i = 0;
+    while (i < tokens.length) {
+      const tok = tokens[i];
+      if (tok.type === 'plain') {
+        const start = offset;
+        let plainText = tok.text;
+        offset += tok.text.length;
+        const firstIdx = i;
+        i++;
+        while (i < tokens.length && tokens[i].type === 'plain') {
+          plainText += tokens[i].text;
+          offset += tokens[i].text.length;
+          i++;
+        }
+        const end = offset;
+        const segAnchor = remAnchor >= start && remAnchor <= end ? remAnchor - start : -1;
+        if (segAnchor !== -1) remAnchor = -1;
+        nodes.push(
+          highlightWordInPlainSegment(
+            plainText,
+            highlightWord,
+            `${keyPrefix}-lang-${firstIdx}`,
+            segAnchor
+          )
+        );
+        continue;
+      }
+
       const start = offset;
       const end = start + tok.text.length;
       offset = end;
       const tokAnchor = remAnchor >= start && remAnchor <= end ? remAnchor - start : -1;
       if (tokAnchor !== -1) remAnchor = -1;
-      const k = `${keyPrefix}-lang-${idx}`;
+      const k = `${keyPrefix}-lang-${i}`;
       const content = highlightWordInPlainSegment(
         tok.text,
-        tok.type === 'plain' || tok.type === 'string' || tok.type === 'comment'
-          ? highlightWord
-          : undefined,
+        tok.type === 'string' || tok.type === 'comment' ? highlightWord : undefined,
         k,
         tokAnchor
       );
-      if (tok.type === 'plain') {
-        return <React.Fragment key={k}>{content}</React.Fragment>;
-      }
-      return (
-        <span key={k} style={{ color: getCodeTokenColor(tok.type, palette) }}>
+      nodes.push(
+        <span key={k} style={tokenStyles[tok.type]}>
           {content}
         </span>
       );
-    });
+      i++;
+    }
+    return nodes;
   }
 
   const pStyles = getInlinePaletteStyles(palette);
@@ -1268,7 +1322,7 @@ const EDITOR_LINE_CALLBACKS: EditorLineRenderCallbacks = {
   highlightPlain: highlightWordInPlainSegment,
 };
 
-const LINE_VISUAL_CACHE_MAX = 1024;
+const LINE_VISUAL_CACHE_MAX = 4096;
 const LINE_VISUAL_CACHE_MAX_LEN = 2048;
 const editorLineVisualCacheByPalette = new WeakMap<
   SemanticPalette,
@@ -1445,6 +1499,8 @@ const MemoizedEditorLineVisual = React.memo(
 
       const cached = paletteCache.get(cacheKey);
       if (cached !== undefined) {
+        paletteCache.delete(cacheKey);
+        paletteCache.set(cacheKey, cached);
         visualNode = cached;
       } else {
         visualNode = renderEditorLineVisual({
@@ -1600,6 +1656,7 @@ export interface EditorLineProps {
   sentenceFocusEnd?: number;
   longSentenceRanges?: readonly TextRange[] | null;
   inlineSettingSnapshot?: InlineSettingSnapshot;
+  readOnly?: boolean;
 }
 
 export const MemoizedEditorLine = React.memo(
@@ -1638,6 +1695,7 @@ export const MemoizedEditorLine = React.memo(
     sentenceFocusEnd = -1,
     longSentenceRanges = null,
     inlineSettingSnapshot,
+    readOnly = false,
   }: EditorLineProps) {
     const dimClass = dimmed ? 'md-focus-line md-focus-dimmed' : 'md-focus-line';
 
@@ -1695,11 +1753,13 @@ export const MemoizedEditorLine = React.memo(
         } ${headingSection && headingSection.hiddenCount > 0 ? 'group/heading' : ''}`}
       >
         {/* 1:1 Invisible Raw Text Strut: Untransformed sibling so caret/selection/hit-test stay 0.00px locked during motion! */}
-        <MemoizedEditorLineStrut
-          line={line}
-          codeLineRole={codeLineRole}
-          lineWrapStyle={lineWrapStyle}
-        />
+        {!readOnly && (
+          <MemoizedEditorLineStrut
+            line={line}
+            codeLineRole={codeLineRole}
+            lineWrapStyle={lineWrapStyle}
+          />
+        )}
 
         {/* 统一垂直运动层：挂载行号、块级背景、折叠触发器与正文视觉层，保证全垂直动效同频合成 */}
         <div
@@ -1878,7 +1938,8 @@ export const MemoizedEditorLine = React.memo(
     (prev.sentenceFocusStart ?? -1) === (next.sentenceFocusStart ?? -1) &&
     (prev.sentenceFocusEnd ?? -1) === (next.sentenceFocusEnd ?? -1) &&
     areLongSentenceRangesEqual(prev.longSentenceRanges, next.longSentenceRanges) &&
-    prev.inlineSettingSnapshot === next.inlineSettingSnapshot
+    prev.inlineSettingSnapshot === next.inlineSettingSnapshot &&
+    Boolean(prev.readOnly) === Boolean(next.readOnly)
 );
 
 export interface DocumentBlockMeta {
@@ -2775,7 +2836,8 @@ export function renderSemanticHighlightedDocument(
   headingCollapseHintMode: HeadingCollapseHintMode = 'always',
   copiedCodeBlockStartLine: number | null = null,
   longSentenceRangesByLine: ReadonlyMap<number, readonly TextRange[]> | null = null,
-  inlineSettingSnapshot?: InlineSettingSnapshot
+  inlineSettingSnapshot?: InlineSettingSnapshot,
+  readOnly = false
 ) {
   const lines = precomputedLines || content.split('\n');
   const totalLines = lines.length;
@@ -2966,6 +3028,7 @@ export function renderSemanticHighlightedDocument(
             ? inlineSettingSnapshot
             : undefined
         }
+        readOnly={readOnly}
       />
     );
   }
