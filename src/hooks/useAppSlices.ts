@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { OpenFileTab } from '../types/editor';
+import type { ExcerptCardSourceKind } from '../components/ExcerptCardStudio';
 import type { WikilinkAstrolabeDocEntry } from '../components/WikilinkAstrolabe';
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
 import type { WorkspaceSyncState } from './useWorkspaceSync';
@@ -172,6 +173,19 @@ export function useAppSlices(domains: AppDomainBundle) {
 
   const sectionJumpRafRef = useRef<number | null>(null);
   const sectionSpotlightTimerRef = useRef<number | null>(null);
+  const [excerptCardSession, setExcerptCardSession] = useState<{
+    open: boolean;
+    excerptText: string;
+    sourceKind: ExcerptCardSourceKind;
+    docTitle: string;
+    docPath?: string;
+  }>({
+    open: false,
+    excerptText: '',
+    sourceKind: 'selection',
+    docTitle: '未命名文档',
+    docPath: undefined,
+  });
 
   useEffect(() => {
     return () => {
@@ -464,6 +478,84 @@ export function useAppSlices(domains: AppDomainBundle) {
       printDocument: (
         ...args: Parameters<DocumentExportState['printDocument']>
       ) => latestRef.current.documentExport.printDocument(...args),
+      openExcerptCardStudio: (payload?: {
+        text?: string;
+        docTitle?: string;
+        docPath?: string;
+        source?: ExcerptCardSourceKind;
+      }) => {
+        const { editorState: curEditor, workspaceSync: curSync } = latestRef.current;
+        const activeDoc = curEditor.currentDoc;
+        const explicitText = payload?.text?.trim();
+        if (explicitText) {
+          setExcerptCardSession({
+            open: true,
+            excerptText: payload?.text ?? explicitText,
+            sourceKind: payload?.source ?? 'selection',
+            docTitle: payload?.docTitle ?? activeDoc?.name ?? '未命名文档',
+            docPath: payload?.docPath ?? activeDoc?.path,
+          });
+          return;
+        }
+
+        // 无显式载荷时（如命令面板唤出）：优先提取当前编辑器选区，其次自动载入当前文档摘录
+        let selectedText = '';
+        const ta = curEditor.textareaRef.current;
+        if (
+          activeDoc &&
+          ta &&
+          typeof ta.selectionStart === 'number' &&
+          typeof ta.selectionEnd === 'number' &&
+          ta.selectionEnd > ta.selectionStart
+        ) {
+          selectedText = activeDoc.content.slice(ta.selectionStart, ta.selectionEnd);
+        } else if (curEditor.selectionRange.text.trim().length > 0) {
+          selectedText = curEditor.selectionRange.text;
+        }
+
+        if (selectedText.trim().length > 0) {
+          setExcerptCardSession({
+            open: true,
+            excerptText: selectedText,
+            sourceKind: 'selection',
+            docTitle: activeDoc?.name ?? '未命名文档',
+            docPath: activeDoc?.path,
+          });
+          return;
+        }
+
+        if (!activeDoc || !activeDoc.content.trim()) {
+          curSync.showToast('当前没有可生成卡片的文档内容');
+          return;
+        }
+
+        const docTitle = activeDoc.name;
+        const docPath = activeDoc.path;
+        const docContent = activeDoc.content;
+        void import('../utils/excerptCardMarkdown')
+          .then(({ extractDocumentExcerpt }) => {
+            const excerpt = extractDocumentExcerpt(docContent);
+            if (!excerpt.text) {
+              curSync.showToast('当前没有可生成卡片的文档内容');
+              return;
+            }
+            setExcerptCardSession({
+              open: true,
+              excerptText: excerpt.text,
+              sourceKind: 'document',
+              docTitle,
+              docPath,
+            });
+            curSync.showToast(
+              excerpt.truncated
+                ? `已载入当前文档前段摘录（共 ${excerpt.charCount} 字）`
+                : `已载入当前文档全文（共 ${excerpt.charCount} 字）`
+            );
+          })
+          .catch(() => {
+            curSync.showToast('加载书摘卡片工坊失败，请重试');
+          });
+      },
       openVersionHistory: (
         ...args: Parameters<VersionHistoryState['openVersionHistory']>
       ) => latestRef.current.versionHistory.openVersionHistory(...args),
@@ -1114,6 +1206,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       (editorState.expSoundscapeResonator && editorState.soundscapeShowcaseOpen) ||
       (editorState.expWritingHeatmapMatrix && editorState.writingHeatmapShowcaseOpen) ||
       (editorState.expOpticalSlideProjector && editorState.slideProjectorShowcaseOpen) ||
+      excerptCardSession.open ||
       domains.versionHistory.versionHistoryTargetPath ||
       editorState.shortcutsOpen ||
       editorState.lightboxImage ||
@@ -1473,6 +1566,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       openDailyNote: actions.openDailyNote,
       exportDocumentAsHtml: actions.exportDocumentAsHtml,
       printDocument: actions.printDocument,
+      openExcerptCardStudio: actions.openExcerptCardStudio,
       openVersionHistory: actions.openVersionHistory,
       createMilestoneSnapshot: actions.createMilestoneSnapshot,
       showToast: actions.showToast,
@@ -1849,6 +1943,33 @@ export function useAppSlices(domains: AppDomainBundle) {
     ]
   );
 
+  const handleExcerptCardClose = useCallback(() => {
+    setExcerptCardSession((prev) => (prev.open ? { ...prev, open: false } : prev));
+  }, []);
+
+  const excerptCardSlice = useMemo(
+    () => ({
+      open: excerptCardSession.open,
+      onClose: handleExcerptCardClose,
+      excerptText: excerptCardSession.open ? excerptCardSession.excerptText : '',
+      sourceKind: excerptCardSession.sourceKind,
+      docTitle: excerptCardSession.open ? excerptCardSession.docTitle : '',
+      docPath: excerptCardSession.open ? excerptCardSession.docPath : undefined,
+      darkMode: editorState.darkMode,
+      colorPreset: editorState.colorPreset,
+      fontStyle: editorState.fontStyle,
+      showToast: actions.showToast,
+    }),
+    [
+      excerptCardSession,
+      handleExcerptCardClose,
+      editorState.darkMode,
+      editorState.colorPreset,
+      editorState.fontStyle,
+      actions.showToast,
+    ]
+  );
+
   return {
     actions,
     editorViewSlice,
@@ -1866,6 +1987,7 @@ export function useAppSlices(domains: AppDomainBundle) {
     soundscapeResonatorSlice,
     writingHeatmapSlice,
     slideProjectorSlice,
+    excerptCardSlice,
   };
 }
 

@@ -7,6 +7,7 @@ import {
   Eraser,
   Code2,
   Heading2,
+  Image as ImageIcon,
   Quote,
 } from 'lucide-react';
 import { ContextMenuState, OpenFileTab } from '../types/editor';
@@ -53,6 +54,12 @@ interface SelectionToolbarProps {
   clearSelectionFormatting: () => void;
   expCleanCopy: boolean;
   copyToClipboard: (text: string, id: string, msg?: string) => Promise<void>;
+  onOpenExcerptCardStudio?: (payload: {
+    text: string;
+    docTitle: string;
+    docPath?: string;
+    source: 'selection';
+  }) => void;
   toolbarFocused?: boolean;
   onToolbarFocusChange?: (focused: boolean) => void;
   onEscapeToEditor?: () => void;
@@ -75,6 +82,7 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
   clearSelectionFormatting,
   expCleanCopy,
   copyToClipboard,
+  onOpenExcerptCardStudio,
   toolbarFocused = false,
   onToolbarFocusChange,
   onEscapeToEditor,
@@ -431,6 +439,32 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
                 <Copy className="w-3 h-3" />
                 <span>{expCleanCopy ? '净复制' : '复制'}</span>
               </TactileButton>
+
+              {onOpenExcerptCardStudio && (
+                <TactileButton
+                  type="button"
+                  data-testid="selection-toolbar-excerpt-card-btn"
+                  onClick={() => {
+                    onOpenExcerptCardStudio({
+                      text: selectionRange.text,
+                      docTitle: currentDoc.name,
+                      docPath: currentDoc.path,
+                      source: 'selection',
+                    });
+                    onToolbarFocusChange?.(false);
+                    setSelectionPopupPos(null);
+                  }}
+                  title="将选中内容生成 2x 高清书摘长图卡片"
+                  className={`h-6 px-2.5 rounded-lg text-[11px] font-medium flex items-center gap-1 transition-colors duration-100 cursor-pointer ${
+                    darkMode
+                      ? 'bg-[#A8C7FA]/14 hover:bg-[#A8C7FA]/24 text-[#A8C7FA]'
+                      : 'bg-[#D3E3FD]/80 hover:bg-[#D3E3FD] text-[#0B57D0]'
+                  }`}
+                >
+                  <ImageIcon className="w-3 h-3" />
+                  <span>卡片</span>
+                </TactileButton>
+              )}
 
               <TactileButton
                 type="button"

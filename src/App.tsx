@@ -46,6 +46,7 @@ import { ProseCadenceSpectrometer } from './components/ProseCadenceSpectrometer'
 import { SoundscapeResonator } from './components/SoundscapeResonator';
 import { WritingHeatmapMatrix } from './components/WritingHeatmapMatrix';
 import { OpticalSlideProjector } from './components/OpticalSlideProjector';
+import { ExcerptCardStudio } from './components/ExcerptCardStudio';
 import { Z_CLASS } from './constants/zIndex';
 import { SmoothCollapse } from './components/MotionPrimitives';
 import {
@@ -287,6 +288,7 @@ export default function App() {
     soundscapeResonatorSlice,
     writingHeatmapSlice,
     slideProjectorSlice,
+    excerptCardSlice,
   } = useAppSlices({
     editorState,
     workspaceSync,
@@ -1103,6 +1105,7 @@ export default function App() {
               clearSelectionFormatting={actions.clearSelectionFormatting}
               expCleanCopy={expCleanCopy}
               copyToClipboard={actions.copyToClipboard}
+              onOpenExcerptCardStudio={actions.openExcerptCardStudio}
               toolbarFocused={selectionToolbarFocused}
               onToolbarFocusChange={handleSelectionToolbarFocusChange}
               onEscapeToEditor={handleEscapeToolbarToEditor}
@@ -1244,6 +1247,9 @@ export default function App() {
 
       {/* 按需非常驻光学幻灯片放映器（React.lazy 独立拆包，平时完全隐身零开销） */}
       <OpticalSlideProjector {...slideProjectorSlice} />
+
+      {/* 按需非常驻书摘长图卡片工坊（React.lazy 独立拆包，闭合态短路零开销） */}
+      <ExcerptCardStudio {...excerptCardSlice} />
 
       {/* Animated Shortcuts Modal */}
       {shortcutsModalMounted && (
