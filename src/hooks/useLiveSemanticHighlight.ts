@@ -7,7 +7,7 @@ import {
   getActiveTableInfo,
 } from '../utils/textHelpers';
 import { renderSemanticHighlightedDocument } from '../utils/markdownRenderer';
-import { computeLongSentenceRangesByLine } from '../utils/proseCadenceHelpers';
+import { computeLongSentenceRangesByLine } from '../utils/longSentenceHelpers';
 import type { InlineSettingSnapshot } from '../utils/inlineSettingLinks';
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
 

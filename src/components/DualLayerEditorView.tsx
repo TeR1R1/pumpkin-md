@@ -32,11 +32,10 @@ import {
   runWrapMorphAnimation,
 } from '../utils/typewriterMotionHelpers';
 import {
-  computeTableMotionDuration,
+  getCachedTableMotionHelpers,
   isTableEditPushAction,
-  playTableLandingPulse,
-  runTableEditMotion,
-} from '../utils/tableMotionHelpers';
+  loadTableMotionHelpers,
+} from '../utils/tableMotionLoader';
 import { resolveLineMeasureTargets } from '../utils/caretDomMeasure';
 import { caretVisualStore } from '../stores/caretVisualStore';
 import { findPreviewTargetAtCursor } from '../utils/editorOverlayKeyboardNav';
@@ -1498,7 +1497,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     }
 
     if (isTableEditPushAction(action)) {
-      activeTableMotionAnimsRef.current = runTableEditMotion({
+      const tableMotionParams = {
         action,
         preEl,
         getLineDomElement,
@@ -1508,7 +1507,15 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
         animDurationScale,
         reducedMotion,
         viewportEndIdx: viewportLineRangeRef.current.end,
-      });
+      };
+      const cachedTableMotion = getCachedTableMotionHelpers();
+      if (cachedTableMotion) {
+        activeTableMotionAnimsRef.current = cachedTableMotion.runTableEditMotion(tableMotionParams);
+      } else {
+        void loadTableMotionHelpers().then((mod) => {
+          activeTableMotionAnimsRef.current = mod.runTableEditMotion(tableMotionParams);
+        });
+      }
       return scheduleNoMorphCleanup();
     }
 
@@ -1525,15 +1532,30 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
               )
             )
           : [];
-        const anims: Animation[] = [];
-        playTableLandingPulse({
-          elements: cells,
-          accentColor: 'transparent',
-          durationMs: 110,
-          reducedMotion: true,
-          anims,
-        });
-        activeTableMotionAnimsRef.current = anims;
+        const cachedTableMotion = getCachedTableMotionHelpers();
+        if (cachedTableMotion) {
+          const anims: Animation[] = [];
+          cachedTableMotion.playTableLandingPulse({
+            elements: cells,
+            accentColor: 'transparent',
+            durationMs: 110,
+            reducedMotion: true,
+            anims,
+          });
+          activeTableMotionAnimsRef.current = anims;
+        } else {
+          void loadTableMotionHelpers().then((mod) => {
+            const anims: Animation[] = [];
+            mod.playTableLandingPulse({
+              elements: cells,
+              accentColor: 'transparent',
+              durationMs: 110,
+              reducedMotion: true,
+              anims,
+            });
+            activeTableMotionAnimsRef.current = anims;
+          });
+        }
       }
       return scheduleNoMorphCleanup();
     }
@@ -1726,8 +1748,11 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
       }
 
       // Write phase
+      const cachedTableMotion = isTableRowSwapAction ? getCachedTableMotionHelpers() : null;
       const swapDur = isTableRowSwapAction
-        ? computeTableMotionDuration(195, animDurationScale, false)
+        ? cachedTableMotion
+          ? cachedTableMotion.computeTableMotionDuration(195, animDurationScale, false)
+          : Math.max(110, Math.min(320, Math.round(195 * (Number.isFinite(animDurationScale) && animDurationScale > 0 ? animDurationScale : 1))))
         : dur;
       for (let i = 0; i < swapTargets.length; i++) {
         const { motionLayer, startY } = swapTargets[i];
@@ -1757,13 +1782,25 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
             ? window.getComputedStyle(preEl).getPropertyValue('--accent-primary-soft').trim() ||
               'rgba(168, 199, 250, 0.16)'
             : 'rgba(168, 199, 250, 0.16)';
-        playTableLandingPulse({
-          elements: movedCells,
-          accentColor,
-          durationMs: computeTableMotionDuration(340, animDurationScale, false),
-          reducedMotion: false,
-          anims: activeTableMotionAnimsRef.current,
-        });
+        if (cachedTableMotion) {
+          cachedTableMotion.playTableLandingPulse({
+            elements: movedCells,
+            accentColor,
+            durationMs: cachedTableMotion.computeTableMotionDuration(340, animDurationScale, false),
+            reducedMotion: false,
+            anims: activeTableMotionAnimsRef.current,
+          });
+        } else {
+          void loadTableMotionHelpers().then((mod) => {
+            mod.playTableLandingPulse({
+              elements: movedCells,
+              accentColor,
+              durationMs: mod.computeTableMotionDuration(340, animDurationScale, false),
+              reducedMotion: false,
+              anims: activeTableMotionAnimsRef.current,
+            });
+          });
+        }
       }
     } else if (action.type === 'tab-lines') {
       const endLine = action.endLineIdx ?? action.lineIdx;

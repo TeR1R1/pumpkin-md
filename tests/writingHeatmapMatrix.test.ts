@@ -22,13 +22,13 @@ import {
 } from '../src/utils/writingHeatmapHelpers';
 import {
   clearWritingHeatmapStore,
-  exportWritingHeatmapSummaryJson,
   flushPendingWritingHeatmapWrites,
   getWritingHeatmapSnapshot,
   observeDocWordCountInHeatmap,
   recordFocusMinutesInHeatmap,
   resetWritingHeatmapStoreForTests,
 } from '../src/stores/writingHeatmapStore';
+import { exportWritingHeatmapSummaryJson } from '../src/utils/writingHeatmapExport';
 import { getHeatmapMatrixThemeTokens } from '../src/components/optical/heatmapMatrixThemeTokens';
 import {
   areWritingHeatmapMatrixPropsEqual,

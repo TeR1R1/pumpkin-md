@@ -1,10 +1,7 @@
 import type React from 'react';
 import type { FileNode, OpenFileTab } from '../types/editor';
 import { migrateDocCachePath, removeDocCacheTree } from '../utils/docCache';
-import {
-  migrateDocSnapshotsPrefix,
-  removeDocSnapshotsPrefix,
-} from '../utils/idbDocStore';
+import { loadIdbDocStore } from '../utils/idbDocStoreLoader';
 import {
   WorkspaceProviderError,
   readWorkspaceJson,
@@ -349,7 +346,9 @@ export function useFileTreeOperations({
         localStorageDebounceTimerRef.current = null;
       }
       migrateDocCachePath(oldPath, newPath, wsId);
-      void migrateDocSnapshotsPrefix(oldPath, newPath, wsId);
+      void loadIdbDocStore().then(({ migrateDocSnapshotsPrefix }) =>
+        migrateDocSnapshotsPrefix(oldPath, newPath, wsId)
+      );
       const parsedDel = readWorkspaceJson<string[]>(wsId, 'deleted_paths', []);
       const nextDel = parsedDel.filter((p) => p !== newPath && !p.startsWith(`${newPath}/`));
       if (!nextDel.includes(oldPath)) nextDel.push(oldPath);
@@ -394,7 +393,9 @@ export function useFileTreeOperations({
     try {
       await provider.deleteItem(node.path);
       removeDocCacheTree(node.path, wsId);
-      void removeDocSnapshotsPrefix(node.path, wsId);
+      void loadIdbDocStore().then(({ removeDocSnapshotsPrefix }) =>
+        removeDocSnapshotsPrefix(node.path, wsId)
+      );
       const parsed = readWorkspaceJson<string[]>(wsId, 'deleted_paths', []);
       if (!parsed.includes(node.path)) {
         parsed.push(node.path);
@@ -458,7 +459,9 @@ export function useFileTreeOperations({
       }
 
       migrateDocCachePath(sourcePath, newPath, wsId);
-      void migrateDocSnapshotsPrefix(sourcePath, newPath, wsId);
+      void loadIdbDocStore().then(({ migrateDocSnapshotsPrefix }) =>
+        migrateDocSnapshotsPrefix(sourcePath, newPath, wsId)
+      );
       const parsedDel = readWorkspaceJson<string[]>(wsId, 'deleted_paths', []);
       const nextDel = parsedDel.filter((p) => p !== newPath && !p.startsWith(`${newPath}/`));
       if (!nextDel.includes(sourcePath)) nextDel.push(sourcePath);

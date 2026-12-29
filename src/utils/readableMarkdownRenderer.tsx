@@ -1,5 +1,21 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { copyTextToClipboard } from './clipboardHelpers';
+
+let readableInlineControlsCssPromise: Promise<unknown> | null = null;
+
+/** 仅在浏览器环境中按需加载阅读/分屏专用内联控件样式，同时兼容 Node SSR 单测 */
+function ensureReadableInlineControlsCssLoaded(): void {
+  if (typeof document === 'undefined') {
+    return;
+  }
+  if (!readableInlineControlsCssPromise) {
+    readableInlineControlsCssPromise = import('../styles/readableInlineControls.css');
+  }
+}
+
+if (typeof document !== 'undefined') {
+  ensureReadableInlineControlsCssLoaded();
+}
 import {
   AlertTriangle,
   ArrowLeftRight,

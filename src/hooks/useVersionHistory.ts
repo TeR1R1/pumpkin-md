@@ -1,13 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  computeSnapshotContentHash,
-  saveDocSnapshot,
-  type DocSnapshotRecord,
-  type SaveDocSnapshotResult,
+import type {
+  DocSnapshotRecord,
+  SaveDocSnapshotResult,
+  saveDocSnapshot as SaveDocSnapshotFn,
 } from '../utils/idbDocStore';
+import { loadIdbDocStore } from '../utils/idbDocStoreLoader';
 import { appendTabHistorySnapshot } from '../utils/workspaceSyncRaces';
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
 import type { WorkspaceSyncState } from './useWorkspaceSync';
+
+function computeQuickContentHash(content: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < content.length; i++) {
+    hash ^= content.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return `${content.length}:${(hash >>> 0).toString(16)}`;
+}
 
 /** 自动节流快照时间间隔：5 分钟 */
 export const AUTO_SNAPSHOT_INTERVAL_MS = 5 * 60 * 1000;
@@ -53,7 +62,7 @@ export interface RestoreSnapshotBackupParams {
   currentContent: string;
   targetSnapshot: Pick<DocSnapshotRecord, 'content'>;
   workspaceId?: string;
-  saveSnapshotFn?: typeof saveDocSnapshot;
+  saveSnapshotFn?: typeof SaveDocSnapshotFn;
   applyContentFn: (nextContent: string) => Promise<boolean> | boolean;
 }
 
@@ -74,7 +83,7 @@ export async function restoreSnapshotWithAutoBackup({
   currentContent,
   targetSnapshot,
   workspaceId,
-  saveSnapshotFn = saveDocSnapshot,
+  saveSnapshotFn,
   applyContentFn,
 }: RestoreSnapshotBackupParams): Promise<RestoreSnapshotBackupResult> {
   if (currentContent === targetSnapshot.content) {
@@ -86,7 +95,8 @@ export async function restoreSnapshotWithAutoBackup({
     };
   }
 
-  const backupRes: SaveDocSnapshotResult = await saveSnapshotFn({
+  const effectiveSaveSnapshot = saveSnapshotFn ?? (await loadIdbDocStore()).saveDocSnapshot;
+  const backupRes: SaveDocSnapshotResult = await effectiveSaveSnapshot({
     docPath,
     content: currentContent,
     label: 'pre-restore',
@@ -143,7 +153,7 @@ export function useVersionHistory({ editorState, workspaceSync }: VersionHistory
     (docPath: string, content: string, workspaceId: string) => {
       if (!docPath) return;
       const trackKey = `${workspaceId}::${docPath}`;
-      const contentHash = computeSnapshotContentHash(content);
+      const contentHash = computeQuickContentHash(content);
       const prev = trackByDocKeyRef.current.get(trackKey);
       if (prev && prev.contentHash === contentHash) {
         return;
@@ -151,12 +161,16 @@ export function useVersionHistory({ editorState, workspaceSync }: VersionHistory
 
       const handle = scheduleIdleSnapshotTask(() => {
         pendingIdleHandlesRef.current.delete(handle);
-        void saveDocSnapshot({
-          docPath,
-          content,
-          label: 'auto',
-          workspaceId,
-        }).then((res) => {
+        void loadIdbDocStore()
+          .then(({ saveDocSnapshot }) =>
+            saveDocSnapshot({
+              docPath,
+              content,
+              label: 'auto',
+              workspaceId,
+            })
+          )
+          .then((res) => {
           if (res.saved || res.deduplicated) {
             trackByDocKeyRef.current.set(trackKey, {
               contentHash,
@@ -205,7 +219,7 @@ export function useVersionHistory({ editorState, workspaceSync }: VersionHistory
       const trackKey = `${wsId}::${activeTab.path}`;
       const prev = trackByDocKeyRef.current.get(trackKey);
       const now = Date.now();
-      const contentHash = computeSnapshotContentHash(content);
+      const contentHash = computeQuickContentHash(content);
 
       const elapsedEnough = !prev || now - prev.lastSnapshotAt >= AUTO_SNAPSHOT_INTERVAL_MS;
       const contentChanged = !prev || prev.contentHash !== contentHash;
@@ -262,6 +276,7 @@ export function useVersionHistory({ editorState, workspaceSync }: VersionHistory
         }
       }
 
+      const { saveDocSnapshot } = await loadIdbDocStore();
       const res = await saveDocSnapshot({
         docPath: targetPath,
         content,
@@ -272,7 +287,7 @@ export function useVersionHistory({ editorState, workspaceSync }: VersionHistory
 
       if (res.saved && res.record) {
         trackByDocKeyRef.current.set(`${wsId}::${targetPath}`, {
-          contentHash: res.record.contentHash,
+          contentHash: computeQuickContentHash(content),
           lastSnapshotAt: res.record.createdAt,
         });
         bumpRevision();
@@ -349,7 +364,7 @@ export function useVersionHistory({ editorState, workspaceSync }: VersionHistory
 
       if (result.restored) {
         trackByDocKeyRef.current.set(`${wsId}::${docPath}`, {
-          contentHash: computeSnapshotContentHash(snapshot.content),
+          contentHash: computeQuickContentHash(snapshot.content),
           lastSnapshotAt: Date.now(),
         });
         bumpRevision();

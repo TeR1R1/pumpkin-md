@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { OpenFileTab } from '../src/types/editor.ts';
-import { executeConflictResolution } from '../src/hooks/useCloudSync.ts';
+import { executeConflictResolution } from '../src/services/cloudSync/cloudSyncExecutor.ts';
 import {
   buildConflictCopyRelPath,
   computeContentHash,

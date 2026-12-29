@@ -251,3 +251,126 @@ test('Vite build plugin strips legacy KaTeX .woff/.ttf font fallbacks while reta
     assert.deepEqual(legacyFonts, [], '构建产物 dist/assets/ 不应包含冗余的 KaTeX_*.woff 或 KaTeX_*.ttf');
   }
 });
+
+test('shared-core narrows out lazy/on-demand modules and entry hooks avoid static heavy imports', async () => {
+  const viteConfig = readSource('vite.config.ts');
+  const sharedCoreMatch = viteConfig.match(/name:\s*'shared-core'[\s\S]*?test:\s*\/([^\n]+)\//);
+  assert.ok(sharedCoreMatch, 'vite.config.ts 必须保留 shared-core 分组配置');
+  const sharedCoreRegexSrc = sharedCoreMatch[1];
+  for (const excluded of [
+    'settingsKeyboardNav',
+    'proseCadenceHelpers',
+    'idbDocStore',
+    'tableMotionHelpers',
+    'inlineSettingLinks',
+    'useInlineSettingLinks',
+    'codeSyntaxTokenizer',
+  ]) {
+    assert.equal(
+      sharedCoreRegexSrc.includes(excluded),
+      false,
+      `shared-core 分组正则不应再包含非首屏或纯懒加载模块 ${excluded}`
+    );
+  }
+
+  // writingHeatmapStore 解耦 writingHeatmapHelpers
+  const heatmapStore = readSource('src/stores/writingHeatmapStore.ts');
+  assert.doesNotMatch(
+    heatmapStore,
+    /^import\s+(?!type\b).*from\s+['"]\.\.\/utils\/writingHeatmapHelpers['"]/m
+  );
+
+  // useLiveSemanticHighlight 使用轻量 longSentenceHelpers，proseCadenceHelpers 保留重导出
+  const liveHighlight = readSource('src/hooks/useLiveSemanticHighlight.ts');
+  assert.doesNotMatch(
+    liveHighlight,
+    /^import\s+(?!type\b).*from\s+['"]\.\.\/utils\/proseCadenceHelpers['"]/m
+  );
+  assert.match(liveHighlight, /from\s+['"]\.\.\/utils\/longSentenceHelpers['"]/);
+  const proseCadence = readSource('src/utils/proseCadenceHelpers.ts');
+  assert.match(proseCadence, /computeLongSentenceRangesByLine/);
+
+  // App.tsx 与 DualLayerEditorView.tsx 均不再静态导入 tableMotionHelpers
+  const appSrc = readSource('src/App.tsx');
+  assert.doesNotMatch(
+    appSrc,
+    /^import\s+(?!type\b).*from\s+['"]\.\/utils\/tableMotionHelpers['"]/m
+  );
+  const dualLayerSrc = readSource('src/components/DualLayerEditorView.tsx');
+  assert.doesNotMatch(
+    dualLayerSrc,
+    /^import\s+(?!type\b).*from\s+['"]\.\.\/utils\/tableMotionHelpers['"]/m
+  );
+
+  const tableMotionLoader = await import('../src/utils/tableMotionLoader');
+  const tm1 = tableMotionLoader.loadTableMotionHelpers();
+  const tm2 = tableMotionLoader.loadTableMotionHelpers();
+  assert.strictEqual(tm1, tm2, 'loadTableMotionHelpers 必须缓存模块级 Promise');
+  const tmMod = await tm1;
+  assert.equal(typeof tmMod.buildTableAlignActionSnapshot, 'function');
+  assert.equal(typeof tmMod.buildTableColSwapActionSnapshot, 'function');
+  assert.equal(typeof tmMod.runTableEditMotion, 'function');
+  assert.strictEqual(tableMotionLoader.getCachedTableMotionHelpers(), tmMod);
+
+  // idbDocStore 改为按需动态加载
+  for (const relPath of [
+    'src/utils/docCache.ts',
+    'src/hooks/useVersionHistory.ts',
+    'src/hooks/useFileTreeOperations.ts',
+    'src/hooks/useCloudSync.ts',
+  ]) {
+    const src = readSource(relPath);
+    assert.doesNotMatch(
+      src,
+      /^import\s+(?!type\b).*from\s+['"](?:\.|\.\.\/utils)\/idbDocStore['"]/m,
+      `${relPath} 不应静态导入 idbDocStore`
+    );
+  }
+  const idbLoader = await import('../src/utils/idbDocStoreLoader');
+  const idb1 = idbLoader.loadIdbDocStore();
+  const idb2 = idbLoader.loadIdbDocStore();
+  assert.strictEqual(idb1, idb2, 'loadIdbDocStore 必须缓存模块级 Promise');
+  const idbMod = await idb1;
+  assert.equal(typeof idbMod.saveDocSnapshot, 'function');
+});
+
+test('src/index.css restricts Tailwind v4 scan to ../src and splits readableInlineControls.css', () => {
+  const indexCss = readSource('src/index.css');
+  assert.match(indexCss, /^@import\s+"tailwindcss"\s+source\("\.\.\/src"\);/);
+  assert.doesNotMatch(indexCss, /\.md-inline-cmd-pill\b/);
+  assert.doesNotMatch(indexCss, /@keyframes\s+mdInlineCyclePop\b/);
+
+  const readableInlineCss = readSource('src/styles/readableInlineControls.css');
+  assert.match(readableInlineCss, /\.md-inline-cmd-pill\b/);
+  assert.match(readableInlineCss, /\.md-inline-cmd-toggle\b/);
+  assert.match(readableInlineCss, /\.md-inline-cmd-cycle\b/);
+  assert.match(readableInlineCss, /\.md-inline-cmd-action\b/);
+  assert.match(readableInlineCss, /@keyframes\s+mdInlineCyclePop\b/);
+  assert.match(readableInlineCss, /@media\s*\(prefers-reduced-motion:\s*reduce\)/);
+
+  const rendererSrc = readSource('src/utils/readableMarkdownRenderer.tsx');
+  assert.match(rendererSrc, /import\(['"]\.\.\/styles\/readableInlineControls\.css['"]\)/);
+
+  // 若本地已执行生产构建，校验首屏 CSS 不含测试泄漏类与阅读内联控件类，且主入口 < 400 kB
+  const distAssetsDir = path.join(ROOT, 'dist', 'assets');
+  if (fs.existsSync(distAssetsDir)) {
+    const assetFiles = fs.readdirSync(distAssetsDir);
+    const indexCssFile = assetFiles.find((f) => /^index-.*\.css$/.test(f));
+    const readableCssFile = assetFiles.find((f) => /^readableInlineControls-.*\.css$/.test(f));
+    const indexJsFile = assetFiles.find((f) => /^index-.*\.js$/.test(f));
+    assert.ok(indexCssFile, '构建产物应包含首屏 index-*.css');
+    assert.ok(readableCssFile, '构建产物应包含异步 readableInlineControls-*.css');
+    assert.ok(indexJsFile, '构建产物应包含主入口 index-*.js');
+
+    const builtIndexCss = fs.readFileSync(path.join(distAssetsDir, indexCssFile), 'utf8');
+    assert.equal(builtIndexCss.includes('w-\\[86px\\]'), false, '首屏 CSS 不应包含 tests/ 泄漏类 w-[86px]');
+    assert.equal(builtIndexCss.includes('min-w-\\[92px\\]'), false, '首屏 CSS 不应包含 tests/ 泄漏类 min-w-[92px]');
+    assert.equal(builtIndexCss.includes('.md-inline-cmd-pill'), false, '首屏 CSS 不应包含阅读模式 .md-inline-cmd-pill');
+
+    const indexJsSizeBytes = fs.statSync(path.join(distAssetsDir, indexJsFile)).size;
+    assert.ok(
+      indexJsSizeBytes < 400_000,
+      `主入口 ${indexJsFile} 体积 (${(indexJsSizeBytes / 1000).toFixed(2)} kB) 必须小于 400 kB`
+    );
+  }
+});

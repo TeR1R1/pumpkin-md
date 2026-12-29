@@ -11,7 +11,6 @@ import {
   type WritingHeatmapDayMap,
   type WritingHeatmapStorePayload,
 } from '../utils/writingHeatmapCore';
-import { buildHeatmapExportSummary } from '../utils/writingHeatmapHelpers';
 
 type Listener = () => void;
 
@@ -207,13 +206,6 @@ export function clearWritingHeatmapStore(): void {
   emitChange();
 }
 
-export function exportWritingHeatmapSummaryJson(dateKey?: string): string {
-  flushPendingWritingHeatmapWrites(dateKey);
-  ensureInitialized();
-  const summary = buildHeatmapExportSummary(currentDays, dateKey ?? formatLocalDateKey());
-  return JSON.stringify(summary, null, 2);
-}
-
 export function subscribeWritingHeatmapStore(listener: Listener): () => void {
   ensureInitialized();
   listeners.add(listener);
@@ -259,5 +251,4 @@ export const writingHeatmapStore = {
   recordFocusMinutes: recordFocusMinutesInHeatmap,
   flush: flushPendingWritingHeatmapWrites,
   clearAll: clearWritingHeatmapStore,
-  exportSummaryJson: exportWritingHeatmapSummaryJson,
 };
