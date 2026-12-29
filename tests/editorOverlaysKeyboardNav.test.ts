@@ -15,6 +15,7 @@ import {
   getWikilinkOptionId,
   handleToolbarKeyDown,
   isToolbarControlEnabled,
+  resolveNearestEnabledToolbarControl,
   resolveOutlineRovingIndex,
   syncToolbarRovingTabIndex,
   type OutlineHeadingEntryLike,
@@ -233,6 +234,26 @@ describe('editorOverlayKeyboardNav: toolbar roving tabindex & keyboard navigatio
       ),
       false
     );
+  });
+
+  it('recovers nearest enabled toolbar control when focused boundary button becomes disabled', () => {
+    const b0 = createFakeButton(false);
+    const b1 = createFakeButton(true); // e.g. Move Row Up disabled at top boundary
+    const b2 = createFakeButton(false); // e.g. Move Row Down enabled
+    const b3 = createFakeButton(true); // e.g. Move Col Right disabled at right boundary
+    const all = [b0, b1, b2, b3];
+    const enabled = [b0, b2];
+
+    // Disabled middle button prefers right enabled sibling (b2)
+    assert.equal(resolveNearestEnabledToolbarControl(all, enabled, b1), b2);
+    // Disabled trailing button falls back to nearest left enabled sibling (b2)
+    assert.equal(resolveNearestEnabledToolbarControl(all, enabled, b3), b2);
+    // Numeric index fallback works even if button node was replaced
+    assert.equal(resolveNearestEnabledToolbarControl(all, enabled, 3), b2);
+    // Enabled button stays selected
+    assert.equal(resolveNearestEnabledToolbarControl(all, enabled, b0), b0);
+    // Empty enabled list returns null
+    assert.equal(resolveNearestEnabledToolbarControl(all, [], b0), null);
   });
 });
 
@@ -661,5 +682,38 @@ describe('Source contracts: ARIA semantics, overlay stack, and animation preserv
     assert.match(shortcuts, /Alt \+ I/);
     assert.match(shortcuts, /Alt \+ O/);
     assert.match(shortcuts, /Alt \+ \\\\/);
+  });
+
+  it('preserves toolbar focus across all 11 table callbacks and guards disabled boundary controls', () => {
+    const appSrc = readSrc('src/App.tsx');
+    const tableCallbacks = [
+      'handleSetTableColumnAlign',
+      'handleInsertTableRow',
+      'handleDeleteTableRow',
+      'handleInsertTableCol',
+      'handleDeleteTableCol',
+      'handleFormatTable',
+      'handleMoveTableRowUp',
+      'handleMoveTableRowDown',
+      'handleMoveTableColLeft',
+      'handleMoveTableColRight',
+      'handleDuplicateTableRow',
+    ];
+
+    for (const cbName of tableCallbacks) {
+      const startIdx = appSrc.indexOf(`const ${cbName} = useCallback(`);
+      assert.ok(startIdx > 0, `未找到表格回调 ${cbName}`);
+      const slice = appSrc.slice(startIdx, startIdx + 2200);
+      assert.match(
+        slice,
+        /actions\.applyEditorEdit\([\s\S]{0,160}\{\s*preserveFocus:\s*true,?\s*\}\s*\)/,
+        `${cbName} 调用 actions.applyEditorEdit 时必须传入 { preserveFocus: true }`
+      );
+    }
+
+    const toolbarSrc = readSrc('src/components/TableFloatingToolbar.tsx');
+    assert.match(toolbarSrc, /resolveNearestEnabledToolbarControl\(/);
+    assert.match(toolbarSrc, /if\s*\(!isShown\s*&&\s*toolbarFocused\)[\s\S]{0,420}onEscapeToEditor\?\.\(\)/);
+    assert.match(toolbarSrc, /blurredTarget\?\.disabled/);
   });
 });

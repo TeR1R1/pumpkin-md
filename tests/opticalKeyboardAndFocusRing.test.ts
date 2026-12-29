@@ -372,4 +372,39 @@ describe('同源轻雾化 8 套配色焦点光环与全站裸 outline-none 清�
       `发现非豁免组件手写 focus/focus-visible:outline-none 绕过全局双层焦点光环:\n${outlineBypassViolations.join('\n')}`
     );
   });
+
+  it('内嵌交互胶囊豁免全局 button:focus-visible 并具备三类复合焦点光环与图标聚焦微动效', () => {
+    const indexCss = readSrc('src/index.css');
+    assert.match(
+      indexCss,
+      /button:focus-visible[^,{]*:not\(\[data-inline-cmd-type\]\)/,
+      'src/index.css 全局 button:focus-visible 必须豁免内嵌指令按钮 [data-inline-cmd-type]'
+    );
+
+    const inlineCss = readSrc('src/styles/readableInlineControls.css');
+    assert.match(
+      inlineCss,
+      /\.md-inline-cmd-pill:focus-visible\s*\{[\s\S]*?outline:\s*1\.5px solid var\(--focus-ring-color\);[\s\S]*?outline-offset:\s*1\.5px;[\s\S]*?box-shadow:\s*0 0 0 3px var\(--focus-ring-glow\);/
+    );
+
+    const compositeSelectors = [
+      /\.md-inline-cmd-toggle:focus-visible\s*\{[\s\S]*?box-shadow:[\s\S]*?inset 0 0 0 1px[\s\S]*?0 0 0 3px var\(--focus-ring-glow\);/,
+      /\.md-inline-cmd-toggle\[data-inline-cmd-active="true"\]:focus-visible\s*\{[\s\S]*?box-shadow:[\s\S]*?inset 0 0 0 1px[\s\S]*?0 0 0 3px var\(--focus-ring-glow\);/,
+      /\.md-inline-cmd-cycle:focus-visible\s*\{[\s\S]*?box-shadow:[\s\S]*?inset 0 0 0 1px[\s\S]*?0 0 0 3px var\(--focus-ring-glow\);/,
+      /\.md-inline-cmd-cycle\[data-inline-cmd-variant="option"\]\[data-inline-cmd-active="false"\]:focus-visible\s*\{[\s\S]*?box-shadow:[\s\S]*?inset 0 0 0 1px[\s\S]*?0 0 0 3px var\(--focus-ring-glow\);/,
+      /\.md-inline-cmd-cycle\[data-inline-cmd-variant="option"\]\[data-inline-cmd-active="true"\]:focus-visible\s*\{[\s\S]*?box-shadow:[\s\S]*?inset 0 0 0 1px[\s\S]*?0 0 0 3px var\(--focus-ring-glow\);/,
+      /\.md-inline-cmd-action:focus-visible\s*\{[\s\S]*?box-shadow:[\s\S]*?inset 0 -1px 0[\s\S]*?0 0 0 3px var\(--focus-ring-glow\);/,
+    ];
+    for (const pattern of compositeSelectors) {
+      assert.match(
+        inlineCss,
+        pattern,
+        `readableInlineControls.css 缺少复合 :focus-visible 规则: ${pattern}`
+      );
+    }
+
+    assert.match(inlineCss, /\.md-inline-cmd-cycle:focus-visible\s+\.md-inline-cycle-icon/);
+    assert.match(inlineCss, /\.md-inline-cmd-action:focus-visible\s+\.md-inline-action-icon/);
+    assert.match(inlineCss, /@media\s*\(prefers-reduced-motion:\s*reduce\)/);
+  });
 });

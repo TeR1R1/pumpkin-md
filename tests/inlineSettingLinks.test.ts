@@ -28,7 +28,10 @@ import {
 } from '../src/utils/inlineSettingExecutor';
 import { tokenizeInlineMarkdown } from '../src/utils/markdownGrammar';
 import { buildStandaloneHtml } from '../src/workspace/htmlExport';
-import { handleInlineCommandKey } from '../src/hooks/editorKeyHandlers';
+import {
+  dispatchEditorKeyDown,
+  handleInlineCommandKey,
+} from '../src/hooks/editorKeyHandlers';
 import type { EditorKeyHandlerContext } from '../src/hooks/editorKeyHandlers/types';
 import { DEFAULT_WELCOME_CONTENT } from '../server/config';
 
@@ -489,6 +492,103 @@ describe('内联设置与功能超链接协议 (setting: / action:)', () => {
       assert.equal(handleInlineCommandKey(inUrl.ctx), true);
       assert.equal(inUrl.getPreventCount(), 1);
       assert.deepEqual(triggered, ['setting:showLineNumbers']);
+    });
+
+    it('dispatchEditorKeyDown 全链路优先分发 Ctrl/Cmd+Enter 触发内嵌指令，并在普通文本/Shift/选区场景回落至上下插行', () => {
+      const line = '试试 [显示行号](setting:showLineNumbers) 与 [快捷键](action:openShortcuts)';
+      const hit = findInlineCommandTokenAtColumn(line, 6)!;
+      assert.ok(hit);
+
+      function makeDispatchCtx(
+        val: string,
+        start: number,
+        end: number,
+        mods: { isMod?: boolean; shiftKey?: boolean } = {}
+      ) {
+        const triggered: string[] = [];
+        const edits: Array<{ nextVal: string; selStart: number; selEnd: number }> = [];
+        let preventCount = 0;
+        const lastPushActionRef: { current: unknown } = { current: null };
+        const ctx = {
+          e: {
+            key: 'Enter',
+            keyCode: 13,
+            ctrlKey: Boolean(mods.isMod),
+            metaKey: false,
+            shiftKey: Boolean(mods.shiftKey),
+            altKey: false,
+            preventDefault: () => {
+              preventCount += 1;
+            },
+          },
+          val,
+          start,
+          end,
+          isMod: Boolean(mods.isMod),
+          docLineIndex: {
+            lines: [val],
+            lineStartOffsets: [0],
+            getLineAndColFromOffset: (offset: number) => ({
+              lineIdx: 0,
+              colIdx: offset,
+              lineNum: 1,
+              colNum: offset + 1,
+            }),
+          },
+          slashMenuState: { open: false, query: '', selectedIndex: 0 },
+          wikilinkMenuState: { open: false, query: '', selectedIndex: 0 },
+          filteredSlashItems: [],
+          filteredWikilinkItems: [],
+          expPushAnim: true,
+          lastPushActionRef,
+          desiredCaretXRef: { current: null },
+          executeInlineCommand: (rawUrl: string) => triggered.push(rawUrl),
+          applyEditorEdit: (nextVal: string, selStart: number, selEnd: number) => {
+            edits.push({ nextVal, selStart, selEnd });
+          },
+        } as unknown as EditorKeyHandlerContext;
+        return { ctx, triggered, edits, lastPushActionRef, getPreventCount: () => preventCount };
+      }
+
+      // 1. 光标位于内嵌指令边界或内部 + Ctrl/Cmd+Enter -> 优先触发指令且不插行
+      const onBoundary = makeDispatchCtx(line, hit.endIndex, hit.endIndex, { isMod: true });
+      assert.equal(dispatchEditorKeyDown(onBoundary.ctx), true);
+      assert.equal(onBoundary.getPreventCount(), 1);
+      assert.deepEqual(onBoundary.triggered, ['setting:showLineNumbers']);
+      assert.equal(onBoundary.edits.length, 0);
+
+      // 2. 光标位于普通文本 + Ctrl/Cmd+Enter -> 回落至 handleEditorShortcutKey 下方插行并保留推拉动效
+      const plainText = makeDispatchCtx('普通文本行', 2, 2, { isMod: true });
+      assert.equal(dispatchEditorKeyDown(plainText.ctx), true);
+      assert.equal(plainText.triggered.length, 0);
+      assert.equal(plainText.edits.length, 1);
+      assert.equal(plainText.edits[0].nextVal, '普通文本行\n');
+      assert.ok(plainText.lastPushActionRef.current);
+
+      // 3. 光标位于内嵌指令内但按下 Shift (Ctrl/Cmd+Shift+Enter) -> 回落至上方插行
+      const withShift = makeDispatchCtx(line, hit.index + 2, hit.index + 2, {
+        isMod: true,
+        shiftKey: true,
+      });
+      assert.equal(dispatchEditorKeyDown(withShift.ctx), true);
+      assert.equal(withShift.triggered.length, 0);
+      assert.equal(withShift.edits.length, 1);
+      assert.equal(withShift.edits[0].nextVal, '\n' + line);
+
+      // 4. 存在选区 + Ctrl/Cmd+Enter -> 回落至下方插行
+      const withSelection = makeDispatchCtx(line, hit.index, hit.index + 4, { isMod: true });
+      assert.equal(dispatchEditorKeyDown(withSelection.ctx), true);
+      assert.equal(withSelection.triggered.length, 0);
+      assert.equal(withSelection.edits.length, 1);
+    });
+
+    it('ShortcutsModal 文档编辑分组包含内嵌设置/动作链接键盘触发说明', () => {
+      const shortcutsSrc = fs.readFileSync(
+        path.resolve(process.cwd(), 'src/components/ShortcutsModal.tsx'),
+        'utf-8'
+      );
+      assert.match(shortcutsSrc, /内嵌设置 \/ 动作链接/);
+      assert.match(shortcutsSrc, /Ctrl \/ Cmd \+ Enter · Space/);
     });
   });
 

@@ -135,6 +135,42 @@ export function handleToolbarKeyDown<T extends ToolbarControlElementLike>(
 }
 
 /**
+ * 当工具条内当前聚焦按钮因状态变更变为 disabled 时，基于其在全部候选控件中的原索引
+ * 就近选择同工具条内最近的可用控件（优先同侧邻近项，其次另一侧，兜底首个可用控件）。
+ */
+export function resolveNearestEnabledToolbarControl<T extends ToolbarControlElementLike>(
+  allControls: readonly T[],
+  enabledControls: readonly T[],
+  previousControlOrIndex: T | number | null
+): T | null {
+  if (enabledControls.length === 0) return null;
+  const enabledSet = new Set(enabledControls);
+  const prevIdx =
+    typeof previousControlOrIndex === 'number'
+      ? previousControlOrIndex
+      : previousControlOrIndex
+        ? allControls.indexOf(previousControlOrIndex)
+        : -1;
+
+  if (prevIdx >= 0 && prevIdx < allControls.length) {
+    if (enabledSet.has(allControls[prevIdx])) {
+      return allControls[prevIdx];
+    }
+    for (let offset = 1; offset < allControls.length; offset++) {
+      const right = prevIdx + offset;
+      if (right < allControls.length && enabledSet.has(allControls[right])) {
+        return allControls[right];
+      }
+      const left = prevIdx - offset;
+      if (left >= 0 && enabledSet.has(allControls[left])) {
+        return allControls[left];
+      }
+    }
+  }
+  return enabledControls[0] ?? null;
+}
+
+/**
  * 将焦点送入指定工具条容器内的首个可用控件，并同步 roving tabIndex。
  */
 export function focusFirstToolbarControl(container: HTMLElement | null): boolean {

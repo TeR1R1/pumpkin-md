@@ -31,6 +31,7 @@ import { useOverlayLayer } from '../hooks/useOverlayLayer';
 import {
   getNavigableToolbarControls,
   handleToolbarKeyDown,
+  resolveNearestEnabledToolbarControl,
   syncToolbarRovingTabIndex,
 } from '../utils/editorOverlayKeyboardNav';
 
@@ -113,6 +114,8 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
     : uiPopoverTransitionProp ?? ctxPopoverTransition;
 
   const toolbarRef = useRef<HTMLDivElement | null>(null);
+  const lastFocusedControlRef = useRef<HTMLElement | null>(null);
+  const lastFocusedControlIndexRef = useRef<number>(-1);
   const [toolbarSize, setToolbarSize] = useState<TableToolbarSize>(DEFAULT_TOOLBAR_SIZE);
   const [hasMeasuredSize, setHasMeasuredSize] = useState<boolean>(false);
   const prevCommittedPosRef = useRef<{
@@ -126,24 +129,93 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
 
   const isShown = Boolean(visible && anchorPos && tableInfo);
 
+  const firstDataLineIdx = tableInfo
+    ? tableInfo.separatorLineIdx !== -1
+      ? tableInfo.separatorLineIdx + 1
+      : tableInfo.startLineIdx + 1
+    : 0;
+  const isDataRow = Boolean(
+    tableInfo &&
+      tableInfo.focusLineIdx >= firstDataLineIdx &&
+      tableInfo.focusLineIdx <= tableInfo.endLineIdx
+  );
+  const canMoveRowUp = Boolean(
+    tableInfo && isDataRow && tableInfo.focusLineIdx > firstDataLineIdx
+  );
+  const canMoveRowDown = Boolean(
+    tableInfo && isDataRow && tableInfo.focusLineIdx < tableInfo.endLineIdx
+  );
+  const canMoveColLeft = Boolean(tableInfo && tableInfo.activeColIdx > 0);
+  const canMoveColRight = Boolean(
+    tableInfo && tableInfo.activeColIdx < tableInfo.colCount - 1
+  );
+
   useEffect(() => {
     if (!isShown && toolbarFocused) {
       onToolbarFocusChange?.(false);
+      const activeEl =
+        typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
+      const shouldRestoreEditor =
+        !activeEl ||
+        activeEl === document.body ||
+        activeEl === document.documentElement ||
+        Boolean(toolbarRef.current?.contains(activeEl));
+      if (shouldRestoreEditor) {
+        onEscapeToEditor?.();
+      }
     }
-  }, [isShown, toolbarFocused, onToolbarFocusChange]);
+  }, [isShown, toolbarFocused, onToolbarFocusChange, onEscapeToEditor]);
 
   useEffect(() => {
     if (!isShown || !toolbarRef.current) return;
-    const controls = getNavigableToolbarControls(toolbarRef.current);
+    const container = toolbarRef.current;
+    const allControls = Array.from(
+      container.querySelectorAll<HTMLElement>('button, a[href], [role="button"]')
+    );
+    const controls = getNavigableToolbarControls(container);
     const activeEl =
       typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
-    syncToolbarRovingTabIndex(
-      controls,
-      activeEl && toolbarRef.current.contains(activeEl) && controls.includes(activeEl)
-        ? activeEl
-        : controls[0]
+    const isActiveValid = Boolean(
+      activeEl && container.contains(activeEl) && controls.includes(activeEl)
     );
-  }, [isShown, tableInfo?.activeColIdx, tableInfo?.colCount, tableInfo?.focusLineIdx]);
+
+    if (isActiveValid && activeEl) {
+      lastFocusedControlRef.current = activeEl;
+      lastFocusedControlIndexRef.current = allControls.indexOf(activeEl);
+      syncToolbarRovingTabIndex(controls, activeEl);
+      return;
+    }
+
+    if (toolbarFocused && controls.length > 0) {
+      const prevControl = lastFocusedControlRef.current;
+      const fallback = resolveNearestEnabledToolbarControl(
+        allControls,
+        controls,
+        prevControl && allControls.includes(prevControl)
+          ? prevControl
+          : lastFocusedControlIndexRef.current
+      );
+      if (fallback) {
+        lastFocusedControlRef.current = fallback;
+        lastFocusedControlIndexRef.current = allControls.indexOf(fallback);
+        syncToolbarRovingTabIndex(controls, fallback);
+        fallback.focus({ preventScroll: true });
+        return;
+      }
+    }
+
+    syncToolbarRovingTabIndex(controls, controls[0]);
+  }, [
+    isShown,
+    toolbarFocused,
+    canMoveRowUp,
+    canMoveRowDown,
+    canMoveColLeft,
+    canMoveColRight,
+    tableInfo?.activeColIdx,
+    tableInfo?.colCount,
+    tableInfo?.focusLineIdx,
+  ]);
 
   useOverlayLayer({
     id: 'table-toolbar-focus',
@@ -159,9 +231,14 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
       onToolbarFocusChange?.(true);
       const container = toolbarRef.current;
       if (!container) return;
+      const allControls = Array.from(
+        container.querySelectorAll<HTMLElement>('button, a[href], [role="button"]')
+      );
       const controls = getNavigableToolbarControls(container);
       const target = e.target as HTMLElement | null;
       if (target && controls.includes(target)) {
+        lastFocusedControlRef.current = target;
+        lastFocusedControlIndexRef.current = allControls.indexOf(target);
         syncToolbarRovingTabIndex(controls, target);
       }
     },
@@ -173,6 +250,26 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
       const nextTarget = e.relatedTarget as Node | null;
       if (nextTarget && e.currentTarget.contains(nextTarget)) {
         return;
+      }
+      const blurredTarget = e.target instanceof HTMLButtonElement ? e.target : null;
+      if (!nextTarget && blurredTarget?.disabled && toolbarRef.current) {
+        const container = toolbarRef.current;
+        const allControls = Array.from(
+          container.querySelectorAll<HTMLElement>('button, a[href], [role="button"]')
+        );
+        const controls = getNavigableToolbarControls(container);
+        const fallback = resolveNearestEnabledToolbarControl(
+          allControls,
+          controls,
+          blurredTarget
+        );
+        if (fallback) {
+          lastFocusedControlRef.current = fallback;
+          lastFocusedControlIndexRef.current = allControls.indexOf(fallback);
+          syncToolbarRovingTabIndex(controls, fallback);
+          fallback.focus({ preventScroll: true });
+          return;
+        }
       }
       onToolbarFocusChange?.(false);
     },
@@ -276,27 +373,6 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
 
   const currentColAlign: TableColumnAlign =
     tableInfo?.alignments[tableInfo.activeColIdx] || 'left';
-
-  const firstDataLineIdx = tableInfo
-    ? tableInfo.separatorLineIdx !== -1
-      ? tableInfo.separatorLineIdx + 1
-      : tableInfo.startLineIdx + 1
-    : 0;
-  const isDataRow = Boolean(
-    tableInfo &&
-      tableInfo.focusLineIdx >= firstDataLineIdx &&
-      tableInfo.focusLineIdx <= tableInfo.endLineIdx
-  );
-  const canMoveRowUp = Boolean(
-    tableInfo && isDataRow && tableInfo.focusLineIdx > firstDataLineIdx
-  );
-  const canMoveRowDown = Boolean(
-    tableInfo && isDataRow && tableInfo.focusLineIdx < tableInfo.endLineIdx
-  );
-  const canMoveColLeft = Boolean(tableInfo && tableInfo.activeColIdx > 0);
-  const canMoveColRight = Boolean(
-    tableInfo && tableInfo.activeColIdx < tableInfo.colCount - 1
-  );
 
   const computedPos = anchorPos
     ? computeTableToolbarPosition(anchorPos, toolbarSize, viewportSize)
