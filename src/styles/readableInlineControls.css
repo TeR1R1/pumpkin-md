@@ -20,6 +20,12 @@
   transform: scale(0.975);
 }
 
+.md-inline-cmd-pill:focus-visible {
+  outline: 1.5px solid var(--focus-ring-color);
+  outline-offset: 1.5px;
+  box-shadow: 0 0 0 3px var(--focus-ring-glow);
+}
+
 /* 1. Toggle Switch Pill (Readable / Split) */
 .md-inline-cmd-toggle {
   gap: 0.42em;
@@ -35,6 +41,13 @@
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-muted) 28%, transparent);
 }
 
+.md-inline-cmd-toggle:focus-visible {
+  background-color: color-mix(in srgb, var(--text-primary) 8%, transparent);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--text-muted) 28%, transparent),
+    0 0 0 3px var(--focus-ring-glow);
+}
+
 .md-inline-cmd-toggle[data-inline-cmd-active="true"] {
   color: var(--accent-primary);
   background-color: color-mix(in srgb, var(--accent-primary) 10%, transparent);
@@ -44,6 +57,13 @@
 .md-inline-cmd-toggle[data-inline-cmd-active="true"]:hover {
   background-color: color-mix(in srgb, var(--accent-primary) 15%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-primary) 38%, transparent);
+}
+
+.md-inline-cmd-toggle[data-inline-cmd-active="true"]:focus-visible {
+  background-color: color-mix(in srgb, var(--accent-primary) 15%, transparent);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--accent-primary) 38%, transparent),
+    0 0 0 3px var(--focus-ring-glow);
 }
 
 .md-inline-switch-track {
@@ -96,6 +116,14 @@
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-primary) 34%, transparent);
 }
 
+.md-inline-cmd-cycle:focus-visible {
+  color: var(--accent-primary);
+  background-color: color-mix(in srgb, var(--accent-primary) 14%, transparent);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--accent-primary) 34%, transparent),
+    0 0 0 3px var(--focus-ring-glow);
+}
+
 .md-inline-cmd-cycle[data-inline-cmd-variant="option"][data-inline-cmd-active="false"] {
   color: var(--text-secondary);
   background-color: transparent;
@@ -108,10 +136,26 @@
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-muted) 26%, transparent);
 }
 
+.md-inline-cmd-cycle[data-inline-cmd-variant="option"][data-inline-cmd-active="false"]:focus-visible {
+  color: var(--text-primary);
+  background-color: var(--surface-hover);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--text-muted) 26%, transparent),
+    0 0 0 3px var(--focus-ring-glow);
+}
+
 .md-inline-cmd-cycle[data-inline-cmd-variant="option"][data-inline-cmd-active="true"] {
   color: var(--accent-primary);
   background-color: color-mix(in srgb, var(--accent-primary) 12%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-primary) 28%, transparent);
+}
+
+.md-inline-cmd-cycle[data-inline-cmd-variant="option"][data-inline-cmd-active="true"]:focus-visible {
+  color: var(--accent-primary);
+  background-color: color-mix(in srgb, var(--accent-primary) 12%, transparent);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--accent-primary) 28%, transparent),
+    0 0 0 3px var(--focus-ring-glow);
 }
 
 .md-inline-cycle-sep {
@@ -148,7 +192,8 @@
     opacity calc(150ms * var(--md-anim-scale, 1)) ease;
 }
 
-.md-inline-cmd-cycle:hover .md-inline-cycle-icon {
+.md-inline-cmd-cycle:hover .md-inline-cycle-icon,
+.md-inline-cmd-cycle:focus-visible .md-inline-cycle-icon {
   opacity: 1;
   transform: scale(1.08);
 }
@@ -214,6 +259,13 @@
   box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--accent-primary) 64%, transparent);
 }
 
+.md-inline-cmd-action:focus-visible {
+  background-color: color-mix(in srgb, var(--accent-primary) 9%, transparent);
+  box-shadow:
+    inset 0 -1px 0 color-mix(in srgb, var(--accent-primary) 64%, transparent),
+    0 0 0 3px var(--focus-ring-glow);
+}
+
 .md-inline-action-icon {
   width: 0.84em;
   height: 0.84em;
@@ -224,7 +276,8 @@
     opacity calc(160ms * var(--md-anim-scale, 1)) ease;
 }
 
-.md-inline-cmd-action:hover .md-inline-action-icon {
+.md-inline-cmd-action:hover .md-inline-action-icon,
+.md-inline-cmd-action:focus-visible .md-inline-action-icon {
   transform: translate(1.5px, -1.5px);
   opacity: 1;
 }

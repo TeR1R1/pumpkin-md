@@ -412,7 +412,9 @@ export default function App() {
               lastPushActionRef.current = snap;
             }
           }
-          actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
+          actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true, {
+            preserveFocus: true,
+          });
           actions.showToast(
             `已设置当前列为${
               align === 'center' ? '居中对齐' : align === 'right' ? '右对齐' : '左对齐'
@@ -457,7 +459,9 @@ export default function App() {
           timestamp: performance.now(),
         };
       }
-      actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
+      actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true, {
+        preserveFocus: true,
+      });
     }
   }, [textareaRef, lastPushActionRef, actions]);
 
@@ -496,7 +500,9 @@ export default function App() {
           timestamp: performance.now(),
         };
       }
-      actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
+      actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true, {
+        preserveFocus: true,
+      });
       actions.showToast('已删除当前表格行');
     }
   }, [textareaRef, lastPushActionRef, actions, editorState.highlightPreRef, editorState.getLineDomElement]);
@@ -517,7 +523,9 @@ export default function App() {
           timestamp: performance.now(),
         };
       }
-      actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
+      actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true, {
+        preserveFocus: true,
+      });
     }
   }, [textareaRef, lastPushActionRef, actions]);
 
@@ -556,7 +564,9 @@ export default function App() {
           timestamp: performance.now(),
         };
       }
-      actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
+      actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true, {
+        preserveFocus: true,
+      });
       actions.showToast('已删除当前表格列');
     }
   }, [textareaRef, lastPushActionRef, actions, editorState.highlightPreRef, editorState.getLineDomElement]);
@@ -580,7 +590,9 @@ export default function App() {
           timestamp: performance.now(),
         };
       }
-      actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
+      actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true, {
+        preserveFocus: true,
+      });
       actions.showToast('已自动对齐表格列宽');
     }
   }, [textareaRef, lastPushActionRef, actions]);
@@ -657,7 +669,9 @@ export default function App() {
             timestamp: performance.now(),
           };
         }
-        actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
+        actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true, {
+          preserveFocus: true,
+        });
       }
     });
   }, [textareaRef, lastPushActionRef, actions]);
@@ -687,7 +701,9 @@ export default function App() {
             timestamp: performance.now(),
           };
         }
-        actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
+        actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true, {
+          preserveFocus: true,
+        });
       }
     });
   }, [textareaRef, lastPushActionRef, actions]);
@@ -716,7 +732,9 @@ export default function App() {
             });
             if (snap) lastPushActionRef.current = snap;
           }
-          actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
+          actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true, {
+            preserveFocus: true,
+          });
         }
       }
     );
@@ -746,7 +764,9 @@ export default function App() {
             });
             if (snap) lastPushActionRef.current = snap;
           }
-          actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
+          actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true, {
+            preserveFocus: true,
+          });
         }
       }
     );
@@ -779,7 +799,9 @@ export default function App() {
             timestamp: performance.now(),
           };
         }
-        actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
+        actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true, {
+          preserveFocus: true,
+        });
       }
     });
   }, [textareaRef, lastPushActionRef, actions]);

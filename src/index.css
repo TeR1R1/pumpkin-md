@@ -42,7 +42,7 @@
    - 外层：3px 低透明度弥散柔光（--focus-ring-glow）
    - 严格保护主编辑器透明代理层与显式委托外层 focus-within 的内嵌输入框
    ============================================================================ */
-button:focus-visible:not(.focus-ring-inner):not(.focus-ring-inset):not(.focus-visible\:outline-none),
+button:focus-visible:not(.focus-ring-inner):not(.focus-ring-inset):not(.focus-visible\:outline-none):not([data-inline-cmd-type]),
 a:focus-visible:not(.focus-ring-inner):not(.focus-ring-inset):not(.focus-visible\:outline-none),
 input:focus-visible:not(.focus-ring-inner):not(.focus-ring-inset):not(.focus-visible\:outline-none),
 select:focus-visible:not(.focus-ring-inner):not(.focus-ring-inset):not(.focus-visible\:outline-none),

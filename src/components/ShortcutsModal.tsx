@@ -38,6 +38,7 @@ const SHORTCUT_GROUPS: { title: string; items: [string, string][] }[] = [
       ['Ctrl / Cmd + I', '选中文本斜体包裹'],
       ['Ctrl / Cmd + Z / Y', '撤销 / 重做（也支持 Ctrl + Shift + Z）'],
       ['Ctrl / Cmd + Enter', '在下方插入新行（加 Shift 在上方插入）'],
+      ['Ctrl / Cmd + Enter · Space', '触发光标处内嵌设置 / 动作链接（链接内 Enter 或协议段 Space 亦可）'],
       ['Enter', '继承缩进 / 自动延续列表 / 空项回车退出列表'],
       ['Tab / Shift + Tab', '单行或多行整体缩进 / 退格'],
       ['Alt + ↑ / ↓', '当前行或选中行整体上移 / 下移'],
