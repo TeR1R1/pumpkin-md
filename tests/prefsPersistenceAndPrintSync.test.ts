@@ -553,4 +553,65 @@ describe('PrintDocumentView 代码块排版偏好透传', () => {
     assert.match(html, /line-height:1\.3/);
     assert.doesNotMatch(html, /padding-left:/);
   });
+
+  it('将 frontmatterDisplayMode（hidden/collapsed/expanded）透传至打印渲染并在 App.tsx 接线', () => {
+    const fmContent = [
+      '---',
+      'title: 打印属性测试',
+      'author: TeRiRi',
+      '---',
+      '# 章节正文',
+    ].join('\n');
+
+    const baseProps = {
+      job: {
+        title: 'Frontmatter 打印测试',
+        content: fmContent,
+      },
+      colorPreset: 'aistudio' as const,
+      fontStyle: 'sans' as const,
+      fontSize: 18,
+      lineHeight: 1.8,
+      codeBlockLineHeight: 1.6,
+      tableVisualStyle: 'minimal' as const,
+      codeBlockStyle: 'card' as const,
+      codeBlockIndent: 1,
+      quoteBlockStyle: 'accent-bar' as const,
+      onPrintComplete: () => {},
+    };
+
+    const hiddenHtml = renderToStaticMarkup(
+      React.createElement(PrintDocumentView, {
+        ...baseProps,
+        frontmatterDisplayMode: 'hidden',
+      })
+    );
+    assert.doesNotMatch(hiddenHtml, /data-frontmatter-card="true"/);
+    assert.match(hiddenHtml, /章节正文/);
+
+    const collapsedHtml = renderToStaticMarkup(
+      React.createElement(PrintDocumentView, {
+        ...baseProps,
+        frontmatterDisplayMode: 'collapsed',
+      })
+    );
+    assert.match(collapsedHtml, /data-frontmatter-card="true"/);
+    assert.match(collapsedHtml, /data-frontmatter-expanded="false"/);
+
+    const expandedHtml = renderToStaticMarkup(
+      React.createElement(PrintDocumentView, {
+        ...baseProps,
+        frontmatterDisplayMode: 'expanded',
+      })
+    );
+    assert.match(expandedHtml, /data-frontmatter-card="true"/);
+    assert.match(expandedHtml, /data-frontmatter-expanded="true"/);
+    assert.match(expandedHtml, /TeRiRi/);
+
+    const appSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf-8');
+    assert.match(
+      appSrc,
+      /<PrintDocumentView[\s\S]*?frontmatterDisplayMode=\{editorState\.frontmatterDisplayMode\}/
+    );
+  });
 });

@@ -1283,6 +1283,7 @@ export default function App() {
             codeBlockStyle={codeBlockStyle}
             codeBlockIndent={editorState.codeBlockIndent}
             quoteBlockStyle={quoteBlockStyle}
+            frontmatterDisplayMode={editorState.frontmatterDisplayMode}
             onPrintComplete={documentExport.clearPrintJob}
           />
         </Suspense>

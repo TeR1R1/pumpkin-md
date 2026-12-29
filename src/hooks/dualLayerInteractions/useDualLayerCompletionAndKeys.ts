@@ -57,7 +57,7 @@ export type DualLayerCompletionAndKeysDeps = Pick<
   | 'editorScrollRef'
   | 'highlightPreRef'
 > &
-  Partial<Pick<EditorStateAndPrefs, 'setPendingLocationJump' | 'tabsRef'>> &
+  Partial<Pick<EditorStateAndPrefs, 'setPendingLocationJump' | 'tabsRef' | 'expSlashCommand'>> &
   Pick<WorkspaceSyncState, 'openFile' | 'fetchTree' | 'showToast' | 'saveFileToDisk'> &
   Pick<
     DualLayerMetricsState,
@@ -95,6 +95,7 @@ export function useDualLayerCompletionAndKeys({
   autoPairRules,
   expPushAnim,
   expTableAlign,
+  expSlashCommand = true,
   expInlineMath,
   expUrlQuickOpen,
   exactLineHeightPx,
@@ -282,6 +283,7 @@ export function useDualLayerCompletionAndKeys({
   );
 
   const { slashCommandItems, filteredSlashItems, executeSlashCommand } = useSlashCommandState({
+    expSlashCommand,
     currentDoc,
     slashMenuState,
     textareaRef,
@@ -393,6 +395,7 @@ export function useDualLayerCompletionAndKeys({
       autoPairRules,
       expPushAnim,
       expTableAlign,
+      expSlashCommand,
       expInlineMath,
       exactLineHeightPx,
       slashMenuState,

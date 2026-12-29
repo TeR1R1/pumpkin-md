@@ -154,11 +154,11 @@ export const OutlineRailView = React.memo(function OutlineRailView({
     hasCurrentDoc;
 
   React.useEffect(() => {
-    if (!canShowOutlineRail && !outlinePinnedRef.current) {
+    if (!showOutlineRail || (!canShowOutlineRail && !outlinePinnedRef.current)) {
       setOutlineHovered(false);
       setOutlineFocused(false);
     }
-  }, [canShowOutlineRail, setOutlineHovered, setOutlineFocused]);
+  }, [showOutlineRail, canShowOutlineRail, setOutlineHovered, setOutlineFocused]);
 
   const [dragState, setDragState] = React.useState<OutlineDragState | null>(null);
   const isDraggingSection = dragState !== null;
@@ -198,7 +198,7 @@ export const OutlineRailView = React.memo(function OutlineRailView({
 
   useOverlayLayer({
     id: 'outline-rail-focus',
-    open: Boolean(!outlinePinned && outlineFocused),
+    open: Boolean(showOutlineRail && !outlinePinned && outlineFocused),
     onClose: () => {
       setOutlineFocused(false);
       setOutlineHovered(false);

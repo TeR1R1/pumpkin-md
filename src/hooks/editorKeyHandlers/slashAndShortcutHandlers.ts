@@ -104,13 +104,14 @@ export function handleSlashMenuKey<TSlashItem, TWikilinkItem = unknown>(
 ): boolean {
   const {
     e,
+    expSlashCommand = true,
     slashMenuState,
     filteredSlashItems,
     setSlashMenuState,
     executeSlashCommand,
   } = ctx;
 
-  if (!slashMenuState?.open) {
+  if (!expSlashCommand || !slashMenuState?.open) {
     return false;
   }
 

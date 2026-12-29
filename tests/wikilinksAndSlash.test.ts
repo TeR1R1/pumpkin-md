@@ -1,5 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { tokenizeInlineMarkdown } from '../src/utils/markdownGrammar';
@@ -495,5 +497,25 @@ describe('editorKeyHandlers wikilink autocomplete navigation', () => {
     );
     assert.equal(esc.handled, true);
     assert.equal(esc.state, null);
+  });
+});
+
+describe('slash command toggle cleanup & dual-guard invariants', () => {
+  it('clears residual slashMenuState when expSlashCommand turns false and wires flag to key handlers', () => {
+    const readSrc = (relPath: string) =>
+      fs.readFileSync(path.resolve(process.cwd(), relPath), 'utf8');
+
+    const slashStateSrc = readSrc('src/hooks/dualLayerInteractions/useSlashCommandState.ts');
+    assert.match(slashStateSrc, /expSlashCommand:\s*boolean/);
+    assert.match(slashStateSrc, /if\s*\(!expSlashCommand\s*&&\s*slashMenuState\s*!==\s*null\)\s*\{\s*setSlashMenuState\(null\);/);
+    assert.match(slashStateSrc, /if\s*\(!expSlashCommand\s*\|\|\s*!slashMenuState\?\.open/);
+
+    const completionKeysSrc = readSrc('src/hooks/dualLayerInteractions/useDualLayerCompletionAndKeys.ts');
+    assert.match(completionKeysSrc, /expSlashCommand/);
+    assert.match(completionKeysSrc, /useSlashCommandState\(\{[\s\S]*?expSlashCommand,/);
+    assert.match(completionKeysSrc, /dispatchEditorKeyDown\(\{[\s\S]*?expSlashCommand,/);
+
+    const dualLayerSrc = readSrc('src/hooks/useDualLayerInteractions.ts');
+    assert.match(dualLayerSrc, /expSlashCommand:\s*editorState\.expSlashCommand/);
   });
 });

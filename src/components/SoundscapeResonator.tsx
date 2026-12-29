@@ -4,10 +4,7 @@ import {
   areSoundscapeMixesEqual,
   type SoundscapeMix,
 } from '../utils/experimentalPrefsHelpers';
-import {
-  isSoundscapeEngineLoaded,
-  stopSoundscape,
-} from '../utils/ambientSoundscapeLoader';
+import { stopSoundscape } from '../utils/ambientSoundscapeLoader';
 import { soundscapeStore } from '../stores/soundscapeStore';
 
 export interface SoundscapeResonatorProps {
@@ -30,7 +27,8 @@ const LazySoundscapeResonatorDialog = lazy(() =>
 
 /**
  * 光学声景共鸣器宿主 React.memo 自定义比较器：
- * 闭合态且开关未变化时直接短路跳过重渲染；
+ * 闭合态且开关未变化时，仅在后台音频参数（masterVolume / mix）未变化时短路跳过重渲染，
+ * 确保后台播放态下设置中心/预设/重置操作实时同步至音频引擎，同时继续屏蔽无关视觉属性更新；
  * 展开、开关切换或开闭切换时按全字段比较立即放行。
  */
 export function areSoundscapeResonatorPropsEqual(
@@ -41,7 +39,10 @@ export function areSoundscapeResonatorPropsEqual(
     return false;
   }
   if (!prev.open && !next.open) {
-    return true;
+    return (
+      prev.masterVolume === next.masterVolume &&
+      areSoundscapeMixesEqual(prev.mix, next.mix)
+    );
   }
   return (
     prev.open === next.open &&
@@ -67,22 +68,18 @@ export const SoundscapeResonator = React.memo(function SoundscapeResonator(
     }
   }, [open, enabled]);
 
-  // 关闭实验开关时平滑淡出停止后台声景并复位外部 Store，未曾加载引擎时零 chunk 开销
+  // 关闭实验开关时递增代际取消在途加载并平滑淡出停止后台声景，未曾加载引擎时零 chunk 开销
   useEffect(() => {
     if (!enabled) {
-      if (isSoundscapeEngineLoaded()) {
-        stopSoundscape(false);
-      }
+      stopSoundscape(false);
       soundscapeStore.reset();
     }
   }, [enabled]);
 
-  // 组件彻底卸载时立即释放音频节点与状态
+  // 组件彻底卸载时递增代际取消在途加载并立即释放音频节点与状态
   useEffect(() => {
     return () => {
-      if (isSoundscapeEngineLoaded()) {
-        stopSoundscape(true);
-      }
+      stopSoundscape(true);
       soundscapeStore.reset();
     };
   }, []);

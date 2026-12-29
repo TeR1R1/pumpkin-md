@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { syncPersistedPrefs, type PrefStorageAdapter } from '../src/hooks/prefsPersistence';
 import {
   dispatchEditorKeyDown,
+  handleSlashMenuKey,
   type EditorKeyEventLike,
   type EditorKeyHandlerContext,
   type EditorTextareaLike,
@@ -61,6 +62,7 @@ interface HarnessOptions {
   tabSize?: number;
   autoPair?: boolean;
   expTableAlign?: boolean;
+  expSlashCommand?: boolean;
   expInlineMath?: boolean;
   slashMenuState?: SlashMenuStateSnapshot | null;
   filteredSlashItems?: Array<{ id: string }>;
@@ -123,6 +125,7 @@ function createKeyHarness(opts: HarnessOptions) {
     autoPairRules: { ...DEFAULT_AUTO_PAIR_RULES },
     expPushAnim: false,
     expTableAlign: opts.expTableAlign ?? true,
+    expSlashCommand: opts.expSlashCommand ?? true,
     expInlineMath: opts.expInlineMath ?? true,
     exactLineHeightPx: 28,
     slashMenuState: slashState,
@@ -704,5 +707,185 @@ describe('Editor inline action shortcuts (Mod+Alt+[, Mod+Alt+L, Mod+Alt+C) & IME
     assert.deepEqual(runShortcut({ key: 'l', keyCode: 229 }), { handled: false, prevented: false });
     assert.deepEqual(runShortcut({ key: 'Process', code: 'KeyC' }), { handled: false, prevented: false });
     assert.equal(triggered.length, 6);
+  });
+
+  it('does not intercept slash keys or block vertical visual navigation when expSlashCommand is false despite stale slashMenuState', () => {
+    const staleSlashState: SlashMenuStateSnapshot = {
+      open: true,
+      triggerIndex: 0,
+      query: '',
+      x: 120,
+      y: 160,
+      selectedIndex: 0,
+      activeGroup: 'all',
+    };
+    const items = [{ id: 'h1' }, { id: 'code' }];
+
+    for (const key of ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'Enter', 'Tab', 'Escape']) {
+      let slashPrevented = false;
+      let slashExecuted = false;
+      let slashStateMutated = false;
+      const slashTa: EditorTextareaLike = {
+        value: '/hello\nworld',
+        selectionStart: 1,
+        selectionEnd: 1,
+        selectionDirection: 'none',
+        setSelectionRange() {},
+      };
+      const slashCtx: EditorKeyHandlerContext<{ id: string }> = {
+        e: {
+          key,
+          keyCode: 0,
+          ctrlKey: false,
+          metaKey: false,
+          shiftKey: false,
+          altKey: false,
+          preventDefault: () => {
+            slashPrevented = true;
+          },
+        },
+        ta: slashTa,
+        docPath: 'notes/test.md',
+        val: '/hello\nworld',
+        start: 1,
+        end: 1,
+        tabSize: 2,
+        indentStr: '  ',
+        isMod: false,
+        autoPair: true,
+        autoPairRules: { ...DEFAULT_AUTO_PAIR_RULES },
+        expPushAnim: false,
+        expTableAlign: true,
+        expSlashCommand: false,
+        expInlineMath: true,
+        exactLineHeightPx: 28,
+        slashMenuState: staleSlashState,
+        filteredSlashItems: items,
+        docLineIndex: buildLineIndex('/hello\nworld'),
+        visualCaretRect: null,
+        desiredCaretXRef: { current: null },
+        lastPushActionRef: { current: null },
+        editorScrollRef: { current: null },
+        highlightPreRef: { current: null },
+        applyEditorEdit: () => {},
+        updateCursorAndSelectionMetrics: () => {},
+        saveFileToDisk: () => {},
+        wrapEditorSelection: () => {},
+        toggleLineQuote: () => {},
+        deleteCurrentLine: () => {},
+        handleUndo: () => {},
+        handleRedo: () => {},
+        executeSlashCommand: () => {
+          slashExecuted = true;
+        },
+        showToast: () => {},
+        setSlashMenuState: () => {
+          slashStateMutated = true;
+        },
+        setExplorerPopoverOpen: () => {},
+        setFindOpen: () => {},
+        setReplaceOpen: () => {},
+        setFindQuery: () => {},
+        setFontSize: () => {},
+        measureSingleLineCaretRect: () => null,
+        getRawOffsetFromVisualPoint: () => null,
+      };
+      assert.equal(
+        handleSlashMenuKey(slashCtx),
+        false,
+        `handleSlashMenuKey must not intercept ${key} when expSlashCommand is false`
+      );
+      assert.equal(slashPrevented, false);
+      assert.equal(slashExecuted, false);
+      assert.equal(slashStateMutated, false);
+    }
+
+    // Vertical visual navigation must proceed even with stale slashMenuState.open when expSlashCommand is false
+    let navPrevented = false;
+    const navVal = 'line one\nline two';
+    const navTa: EditorTextareaLike = {
+      value: navVal,
+      selectionStart: 2,
+      selectionEnd: 2,
+      selectionDirection: 'none',
+      setSelectionRange(s, e, dir = 'none') {
+        this.selectionStart = s ?? 0;
+        this.selectionEnd = e ?? 0;
+        this.selectionDirection = dir;
+      },
+    };
+    const navCtx: EditorKeyHandlerContext<{ id: string }> = {
+      e: {
+        key: 'ArrowDown',
+        keyCode: 40,
+        ctrlKey: false,
+        metaKey: false,
+        shiftKey: false,
+        altKey: false,
+        preventDefault: () => {
+          navPrevented = true;
+        },
+      },
+      ta: navTa,
+      docPath: 'notes/test.md',
+      val: navVal,
+      start: 2,
+      end: 2,
+      tabSize: 2,
+      indentStr: '  ',
+      isMod: false,
+      autoPair: true,
+      autoPairRules: { ...DEFAULT_AUTO_PAIR_RULES },
+      expPushAnim: false,
+      expTableAlign: true,
+      expSlashCommand: false,
+      expInlineMath: true,
+      exactLineHeightPx: 28,
+      slashMenuState: staleSlashState,
+      filteredSlashItems: items,
+      docLineIndex: buildLineIndex(navVal),
+      visualCaretRect: { left: 16, top: 0, height: 28 },
+      desiredCaretXRef: { current: null },
+      lastPushActionRef: { current: null },
+      editorScrollRef: { current: null },
+      highlightPreRef: {
+        current: {
+          getBoundingClientRect: () => ({
+            left: 10,
+            top: 20,
+            right: 410,
+            bottom: 220,
+            width: 400,
+            height: 200,
+          }),
+        } as unknown as HTMLPreElement,
+      },
+      applyEditorEdit: () => {},
+      updateCursorAndSelectionMetrics: () => {},
+      saveFileToDisk: () => {},
+      wrapEditorSelection: () => {},
+      toggleLineQuote: () => {},
+      deleteCurrentLine: () => {},
+      handleUndo: () => {},
+      handleRedo: () => {},
+      executeSlashCommand: () => {
+        throw new Error('executeSlashCommand must not fire when expSlashCommand is false');
+      },
+      showToast: () => {},
+      setSlashMenuState: () => {},
+      setExplorerPopoverOpen: () => {},
+      setFindOpen: () => {},
+      setReplaceOpen: () => {},
+      setFindQuery: () => {},
+      setFontSize: () => {},
+      measureSingleLineCaretRect: () => ({ left: 16, top: 0, height: 28 }),
+      getRawOffsetFromVisualPoint: () => ({ rawOffset: 11, lineIdx: 1 }),
+    };
+
+    const navHandled = dispatchEditorKeyDown(navCtx);
+    assert.equal(navHandled, true);
+    assert.equal(navPrevented, true);
+    assert.equal(navTa.selectionStart, 11);
+    assert.equal(navTa.selectionEnd, 11);
   });
 });

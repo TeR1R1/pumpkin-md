@@ -76,6 +76,7 @@ export interface EditorKeyHandlerContext<TSlashItem = unknown, TWikilinkItem = u
   autoPairRules: Record<string, boolean>;
   expPushAnim: boolean;
   expTableAlign: boolean;
+  expSlashCommand?: boolean;
   expInlineMath: boolean;
   exactLineHeightPx: number;
 
