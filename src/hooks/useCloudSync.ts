@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import type { OpenFileTab } from '../types/editor';
+import type { PendingSyncOpRecord } from '../utils/idbDocStore';
 import { loadIdbDocStore } from '../utils/idbDocStoreLoader';
 import { safeGetJSON, safeSetJSON } from '../utils/safeStorage';
 import type { WorkspaceProvider } from '../workspace/types';
@@ -96,6 +97,7 @@ export function useCloudSync({
   const [pendingCount, setPendingCount] = useState(0);
 
   const isSyncingRef = useRef(false);
+  const conflictPendingOpsSnapshotRef = useRef<PendingSyncOpRecord[]>([]);
   const configRef = useRef(config);
   configRef.current = config;
   const secretsRef = useRef(secrets);
@@ -127,6 +129,7 @@ export function useCloudSync({
   const effectiveWorkspaceId = activeWorkspaceId || activeWorkspaceIdRef.current;
   useEffect(() => {
     let cancelled = false;
+    conflictPendingOpsSnapshotRef.current = [];
     setConflicts([]);
     setConflictModalOpen(false);
     setLastError(null);
@@ -140,6 +143,12 @@ export function useCloudSync({
         if (!cancelled) {
           setPendingCount(ops.length);
         }
+      })
+      .catch((err) => {
+        console.warn('[useCloudSync] 加载待同步变更计数失败:', {
+          workspaceId: effectiveWorkspaceId,
+          error: err,
+        });
       });
     return () => {
       cancelled = true;
@@ -253,10 +262,13 @@ export function useCloudSync({
       setLastError(null);
 
       try {
-        const [remoteProvider, { executeCloudSyncRun: runExecutor }] = await Promise.all([
-          createRemoteStorageProviderAsync(configRef.current, secretsRef.current),
-          loadCloudSyncExecutor(),
-        ]);
+        const wsIdAtStart = workspaceProviderRef.current.descriptor.id;
+        const [remoteProvider, { executeCloudSyncRun: runExecutor }, pendingOpsSnapshot] =
+          await Promise.all([
+            createRemoteStorageProviderAsync(configRef.current, secretsRef.current),
+            loadCloudSyncExecutor(),
+            loadIdbDocStore().then(({ getAllPendingOps }) => getAllPendingOps(wsIdAtStart)),
+          ]);
         const runResult = await runExecutor({
           mode,
           config: configRef.current,
@@ -283,10 +295,14 @@ export function useCloudSync({
         }
 
         const { summary, wsId } = runResult;
+        const effectiveSnapshot = wsId === wsIdAtStart ? pendingOpsSnapshot : [];
 
+        let remainingPendingCount = 0;
         if (summary.conflicts.length === 0) {
-          const { clearAllPendingOps } = await loadIdbDocStore();
-          await clearAllPendingOps(wsId);
+          conflictPendingOpsSnapshotRef.current = [];
+          const { prunePendingOpsSnapshot } = await loadIdbDocStore();
+          const remainingOps = await prunePendingOpsSnapshot(effectiveSnapshot, wsId);
+          remainingPendingCount = remainingOps.length;
         }
 
         if (activeWorkspaceIdRef.current !== wsId) {
@@ -296,15 +312,16 @@ export function useCloudSync({
         await fetchTree(false);
 
         if (summary.conflicts.length > 0) {
+          conflictPendingOpsSnapshotRef.current = effectiveSnapshot;
           setConflicts(summary.conflicts);
           setConflictModalOpen(true);
           setStatus('conflict');
           showToast(`检测到 ${summary.conflicts.length} 个文件存在并发修改冲突，请处理`);
         } else {
           setConflicts([]);
-          setPendingCount(0);
+          setPendingCount(remainingPendingCount);
           setLastSyncedAt(summary.completedAt);
-          setStatus('synced');
+          setStatus(remainingPendingCount > 0 ? 'offline-pending' : 'synced');
 
           const totalChanges =
             summary.uploaded.length +
@@ -371,7 +388,8 @@ export function useCloudSync({
             createRemoteStorageProviderAsync(configRef.current, secretsRef.current),
             loadCloudSyncExecutor(),
           ]);
-        await runConflictResolution({
+        const remainingConflictCount = conflicts.filter((c) => c.id !== target.id).length;
+        const resolutionResult = await runConflictResolution({
           conflict: target,
           resolution,
           remoteProvider,
@@ -386,7 +404,11 @@ export function useCloudSync({
           setLastSyncedAt,
           setPendingCount,
           showToast,
+          pendingOpsSnapshot: conflictPendingOpsSnapshotRef.current,
         });
+        if (resolutionResult?.resolved && remainingConflictCount === 0) {
+          conflictPendingOpsSnapshotRef.current = [];
+        }
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : '解决冲突失败';
         setLastError(msg);

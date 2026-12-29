@@ -1,5 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 
 import { tokenizeInlineMarkdown } from '../src/utils/markdownGrammar';
 import {
@@ -325,5 +327,29 @@ describe('编辑器富块实时预览提取与斜杠命令注册', () => {
     assert.equal(embedCmd.group, 'template');
     assert.equal(embedCmd.insert, '![[]]');
     assert.equal(embedCmd.cursorOffset, 3);
+  });
+
+  it('WikilinkEmbedCard 接入 SmoothResizeContainer（常规 380 / 紧凑 208 / scrollable）与 pressDetent 触感按钮', () => {
+    const cardPath = path.resolve(process.cwd(), 'src/components/WikilinkEmbedCard.tsx');
+    const src = fs.readFileSync(cardPath, 'utf-8');
+
+    assert.match(src, /import\s*\{\s*SmoothCollapse,\s*SmoothResizeContainer\s*\}\s*from\s*'\.\/MotionPrimitives'/);
+    assert.match(src, /const\s*\{\s*uiSpring,\s*pressDetent,\s*reducedMotion\s*\}\s*=\s*useMotionConfig\(\)/);
+
+    // 顶部折叠与跳转按钮升级为 motion.button 并接入 pressDetent（reducedMotion 下自动静默）
+    assert.match(
+      src,
+      /<motion\.button[\s\S]*?data-testid="wikilink-embed-toggle"[\s\S]*?whileTap=\{reducedMotion \? undefined : \{ scale: pressDetent\.scale \}\}[\s\S]*?transition=\{reducedMotion \? INSTANT_TRANSITION : pressDetent\.transition\}/
+    );
+    assert.match(
+      src,
+      /<motion\.button[\s\S]*?data-testid="wikilink-embed-jump-btn"[\s\S]*?whileTap=\{reducedMotion \? undefined : \{ scale: pressDetent\.scale \}\}[\s\S]*?transition=\{reducedMotion \? INSTANT_TRANSITION : pressDetent\.transition\}/
+    );
+
+    // SmoothCollapse 内由 SmoothResizeContainer 包裹异步加载与正文分支
+    assert.match(
+      src,
+      /<SmoothCollapse\s+open=\{expanded\}>\s*<SmoothResizeContainer[\s\S]*?axis="height"[\s\S]*?maxHeight=\{compact \? 208 : 380\}[\s\S]*?scrollable/
+    );
   });
 });

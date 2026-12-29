@@ -247,11 +247,6 @@ export function createPrecompressedStaticMiddleware(
       };
 
       res.on('close', cleanupStream);
-      req.on('close', () => {
-        if (!res.writableEnded) {
-          cleanupStream();
-        }
-      });
 
       stream.on('open', () => {
         if (res.headersSent || res.destroyed) {

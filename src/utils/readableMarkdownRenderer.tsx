@@ -91,11 +91,42 @@ import {
   type FootnotesIndex,
 } from './frontmatterAndFootnoteHelpers';
 import {
+  getInlineCycleSlotSpec,
   isInlineProtocolUrl,
   parseInlineProtocolUrl,
   resolveInlineCommandVisualState,
   type InlineSettingSnapshot,
 } from './inlineSettingLinks';
+import { StableLabelSlot } from '../components/MotionPrimitives';
+
+/** 状态切换触发的一次性 180deg 轮换图标（首次挂载不误播，松手不倒转） */
+const InlineCycleSpinIcon = React.memo(function InlineCycleSpinIcon({
+  stateKey,
+}: {
+  stateKey: string;
+}) {
+  const prevStateRef = useRef(stateKey);
+  const [spinSeq, setSpinSeq] = useState(0);
+
+  useEffect(() => {
+    if (prevStateRef.current !== stateKey) {
+      prevStateRef.current = stateKey;
+      setSpinSeq((seq) => seq + 1);
+    }
+  }, [stateKey]);
+
+  return (
+    <span
+      key={spinSeq}
+      className={
+        spinSeq > 0 ? 'md-inline-cycle-icon-wrap is-spinning' : 'md-inline-cycle-icon-wrap'
+      }
+      aria-hidden="true"
+    >
+      <ArrowLeftRight className="md-inline-cycle-icon" aria-hidden="true" />
+    </span>
+  );
+});
 
 export interface RichInlineContext {
   darkMode?: boolean;
@@ -581,6 +612,9 @@ export function renderRichInlineTokens(
 
           if (visual.controlType === 'cycle') {
             const isOption = visual.cycleVariant === 'option';
+            const cycleSlotSpec = isOption
+              ? null
+              : getInlineCycleSlotSpec(parsedCmd, visual.stateText);
             parts.push(
               <button
                 key={k}
@@ -602,16 +636,23 @@ export function renderRichInlineTokens(
               >
                 <span>{renderedLabel}</span>
                 {isOption ? (
-                  visual.active ? (
+                  <span
+                    className="md-inline-option-check-slot"
+                    data-inline-option-checked={visual.active ? 'true' : 'false'}
+                    aria-hidden="true"
+                  >
                     <Check className="md-inline-option-check" aria-hidden="true" />
-                  ) : null
+                  </span>
                 ) : (
                   <>
                     <span className="md-inline-cycle-sep" aria-hidden="true">·</span>
-                    <span key={visual.stateText} className="md-inline-cycle-val">
-                      {visual.stateText}
-                    </span>
-                    <ArrowLeftRight className="md-inline-cycle-icon" aria-hidden="true" />
+                    <StableLabelSlot
+                      activeKey={visual.stateText}
+                      label={visual.stateText}
+                      reserveLabels={cycleSlotSpec?.candidateLabels ?? [visual.stateText]}
+                      className="md-inline-cycle-val"
+                    />
+                    <InlineCycleSpinIcon stateKey={visual.stateText} />
                   </>
                 )}
               </button>

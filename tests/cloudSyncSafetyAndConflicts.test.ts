@@ -878,7 +878,7 @@ describe('resolveSyncConflictItem 与 useCloudSync 冲突解决并发刷新', ()
     assert.equal(status, 'synced');
     assert.equal(conflictsState.length, 0);
     assert.ok(lastSyncedAt !== null);
-    assert.equal(pendingCount, 1); // 无全局 IndexedDB 时由回调异步清理，状态流转正常
+    assert.equal(pendingCount, 0); // 冲突解决完成时已等待按快照边界条件清理并同步更新 pendingCount
 
     // 直接验证 resolveSyncConflictItem 在 save-copy 主文档推送冲突时返回 refreshedConflict 且保留副本路径
     const localAdapter = createMemoryLocalAdapter({ 'doc.md': { content: 'local draft' } }, {}, '/Vault');
@@ -905,5 +905,93 @@ describe('resolveSyncConflictItem 与 useCloudSync 冲突解决并发刷新', ()
     assert.ok(saveCopyRes.copyPath?.startsWith('/Vault/'));
     assert.equal(saveCopyRes.refreshedConflict?.remoteContent, 'remote v5 latest');
     assert.equal(saveCopyRes.refreshedConflict?.remoteVersion, 'v-5');
+  });
+
+  it('keep-local 与 save-copy 解决冲突后同步回写本地磁盘与基线元数据，且下一次 runIncrementalSync 零覆盖收敛', async () => {
+    for (const resolution of ['keep-local', 'save-copy'] as const) {
+      const vPath = toVirtualPath('notes.md');
+      const localDraft = '本地保留版本内容 v2';
+      const remoteVersionContent = '远端并发修改内容 v2';
+      const expectedLocalHash = await computeContentHash(localDraft);
+      const expectedLocalBytes = new TextEncoder().encode(localDraft).byteLength;
+
+      let localWriteCalls = 0;
+      const baseLocal = createMemoryLocalAdapter({
+        'notes.md': { content: remoteVersionContent, mtimeMs: 1200 },
+      });
+      const local: LocalWorkspaceAdapter & typeof baseLocal = {
+        ...baseLocal,
+        async writeLocalFile(targetPath: string, content: string) {
+          if (targetPath === vPath) {
+            localWriteCalls += 1;
+          }
+          return baseLocal.writeLocalFile(targetPath, content);
+        },
+      };
+
+      const remote = createMemoryRemote({
+        'notes.md': { content: remoteVersionContent, version: 'etag-r2', mtimeMs: 2200 },
+      });
+
+      const conflict: SyncConflictItem = {
+        id: `${vPath}:keep-local-test`,
+        path: vPath,
+        relPath: 'notes.md',
+        localContent: localDraft,
+        remoteContent: remoteVersionContent,
+        localUpdatedAt: 2100,
+        remoteUpdatedAt: 2200,
+        baseVersion: 'etag-r1',
+        remoteVersion: 'etag-r2',
+        reason: '本地与远端均自上次同步后发生修改',
+      };
+
+      const resolveRes = await resolveSyncConflictItem({
+        conflict,
+        resolution,
+        provider: remote,
+        local,
+      });
+
+      assert.equal(resolveRes.resolved, true, `${resolution} 应成功解决冲突`);
+      assert.equal(localWriteCalls, 1, `${resolution} 必须调用 local.writeLocalFile 回写主文档磁盘`);
+      assert.equal(local.files.get(vPath)?.content, localDraft, `${resolution} 磁盘内容应与本地保留版本一致`);
+      assert.equal(remote.files.get('notes.md')?.content, localDraft, `${resolution} 远端内容应与本地保留版本一致`);
+
+      const baseline = local.baselines.get(vPath);
+      assert.ok(baseline, `${resolution} 必须写入主文档基线`);
+      assert.equal(baseline.localContentHash, expectedLocalHash);
+      assert.equal(baseline.localSize, expectedLocalBytes);
+      assert.equal(typeof baseline.localMtimeMs, 'number');
+      assert.ok((baseline.localMtimeMs ?? 0) > 0);
+      assert.equal(baseline.baseVersion, remote.files.get('notes.md')?.version);
+
+      if (resolution === 'save-copy') {
+        assert.ok(resolveRes.copyPath, 'save-copy 应返回冲突副本路径');
+        assert.equal(local.files.get(resolveRes.copyPath)?.content, remoteVersionContent);
+      }
+
+      // 紧接着再次执行增量同步：主文档（及副本）应全部跳过，远端与本地均保持用户保留的版本
+      let readLocalCount = 0;
+      const origReadLocal = local.readLocalFile.bind(local);
+      local.readLocalFile = async (p: string) => {
+        readLocalCount += 1;
+        return origReadLocal(p);
+      };
+
+      const nextSummary = await runIncrementalSync({
+        mode: 'bidirectional',
+        config: ENABLED_CONFIG,
+        provider: remote,
+        local,
+      });
+      assert.equal(nextSummary.conflicts.length, 0);
+      assert.equal(nextSummary.uploaded.length, 0);
+      assert.equal(nextSummary.downloaded.length, 0);
+      assert.equal(nextSummary.skipped, resolution === 'save-copy' ? 2 : 1);
+      assert.equal(readLocalCount, 0, `${resolution} 回填基线元数据后下次增量同步应命中快路径`);
+      assert.equal(local.files.get(vPath)?.content, localDraft);
+      assert.equal(remote.files.get('notes.md')?.content, localDraft);
+    }
   });
 });
