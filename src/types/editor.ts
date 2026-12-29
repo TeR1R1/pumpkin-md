@@ -94,6 +94,7 @@ export type FocusGranularity = 'line' | 'sentence' | 'paragraph';
 export type StatusBarMode = 'full' | 'compact';
 export type HeadingCollapseHintMode = 'always' | 'hover';
 export type FrontmatterDisplayMode = 'collapsed' | 'expanded' | 'hidden';
+export type SlideProjectorSplitMode = 'hr' | 'hr-or-h2';
 
 export interface SemanticPalette {
   name: string;

@@ -1113,6 +1113,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       (editorState.expProseCadenceSpectrometer && editorState.cadenceShowcaseOpen) ||
       (editorState.expSoundscapeResonator && editorState.soundscapeShowcaseOpen) ||
       (editorState.expWritingHeatmapMatrix && editorState.writingHeatmapShowcaseOpen) ||
+      (editorState.expOpticalSlideProjector && editorState.slideProjectorShowcaseOpen) ||
       domains.versionHistory.versionHistoryTargetPath ||
       editorState.shortcutsOpen ||
       editorState.lightboxImage ||
@@ -1452,6 +1453,10 @@ export function useAppSlices(domains: AppDomainBundle) {
       setExpWritingHeatmapMatrix: editorState.setExpWritingHeatmapMatrix,
       writingHeatmapShowcaseOpen: editorState.writingHeatmapShowcaseOpen,
       setWritingHeatmapShowcaseOpen: editorState.setWritingHeatmapShowcaseOpen,
+      expOpticalSlideProjector: editorState.expOpticalSlideProjector,
+      setExpOpticalSlideProjector: editorState.setExpOpticalSlideProjector,
+      slideProjectorShowcaseOpen: editorState.slideProjectorShowcaseOpen,
+      setSlideProjectorShowcaseOpen: editorState.setSlideProjectorShowcaseOpen,
       focusMode: editorState.focusMode,
       toggleFocusMode: actions.toggleFocusMode,
       cloudSync: workspaceSync.cloudSync,
@@ -1530,6 +1535,10 @@ export function useAppSlices(domains: AppDomainBundle) {
       editorState.setExpWritingHeatmapMatrix,
       editorState.writingHeatmapShowcaseOpen,
       editorState.setWritingHeatmapShowcaseOpen,
+      editorState.expOpticalSlideProjector,
+      editorState.setExpOpticalSlideProjector,
+      editorState.slideProjectorShowcaseOpen,
+      editorState.setSlideProjectorShowcaseOpen,
       editorState.focusMode,
       workspaceSync.cloudSync,
       editorState.setControlCenterOpen,
@@ -1785,6 +1794,61 @@ export function useAppSlices(domains: AppDomainBundle) {
     ]
   );
 
+  // 16. 光学幻灯片放映器切片（按需懒加载，闭合态零文档订阅开销）
+  const slideProjectorOpen =
+    editorState.expOpticalSlideProjector && editorState.slideProjectorShowcaseOpen;
+
+  const handleSlideProjectorClose = useCallback(() => {
+    editorState.setSlideProjectorShowcaseOpen(false);
+  }, [editorState.setSlideProjectorShowcaseOpen]);
+
+  const slideProjectorSlice = useMemo(
+    () => ({
+      open: slideProjectorOpen,
+      onClose: handleSlideProjectorClose,
+      docTitle: slideProjectorOpen ? editorState.currentDoc?.name ?? '未命名文档' : '',
+      docContent: slideProjectorOpen ? editorState.currentDoc?.content ?? '' : '',
+      docPath: slideProjectorOpen ? editorState.currentDoc?.path : undefined,
+      cursorLine: slideProjectorOpen ? editorState.cursorLine : 1,
+      darkMode: editorState.darkMode,
+      colorPreset: editorState.colorPreset,
+      activePalette: editorState.activePalette,
+      fontStyle: editorState.fontStyle,
+      fontSize: editorState.fontSize,
+      lineHeight: editorState.lineHeight,
+      codeBlockLineHeight: editorState.codeBlockLineHeight,
+      tableVisualStyle: editorState.tableVisualStyle,
+      codeBlockStyle: editorState.codeBlockStyle,
+      codeBlockIndent: editorState.codeBlockIndent,
+      quoteBlockStyle: editorState.quoteBlockStyle,
+      splitMode: editorState.slideProjectorSplitMode,
+      onChangeSplitMode: editorState.setSlideProjectorSplitMode,
+      showToast: actions.showToast,
+    }),
+    [
+      slideProjectorOpen,
+      handleSlideProjectorClose,
+      editorState.currentDoc?.name,
+      editorState.currentDoc?.content,
+      editorState.currentDoc?.path,
+      editorState.cursorLine,
+      editorState.darkMode,
+      editorState.colorPreset,
+      editorState.activePalette,
+      editorState.fontStyle,
+      editorState.fontSize,
+      editorState.lineHeight,
+      editorState.codeBlockLineHeight,
+      editorState.tableVisualStyle,
+      editorState.codeBlockStyle,
+      editorState.codeBlockIndent,
+      editorState.quoteBlockStyle,
+      editorState.slideProjectorSplitMode,
+      editorState.setSlideProjectorSplitMode,
+      actions.showToast,
+    ]
+  );
+
   return {
     actions,
     editorViewSlice,
@@ -1801,6 +1865,7 @@ export function useAppSlices(domains: AppDomainBundle) {
     cadenceSpectrometerSlice,
     soundscapeResonatorSlice,
     writingHeatmapSlice,
+    slideProjectorSlice,
   };
 }
 

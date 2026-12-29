@@ -83,6 +83,11 @@ export default defineConfig(() => {
                 priority: 7,
               },
               {
+                name: 'editor-state',
+                test: /src[\\/]hooks[\\/]editorState[\\/]|src[\\/]hooks[\\/]prefsStorageSync\.ts$/,
+                priority: 6,
+              },
+              {
                 name: 'shared-core',
                 test: /src[\\/](theme|constants|contexts)[\\/]|src[\\/]utils[\\/](textHelpers|markdownGrammar|prefValidation|safeStorage|wikilinkHelpers|headingFoldHelpers|frontmatterAndFootnoteHelpers|tabKeyboardNav|editorOverlayKeyboardNav|experimentalPrefsHelpers|dailyNoteHelpers|ambientSoundscapeLoader)\.ts$|src[\\/]components[\\/]MotionPrimitives\.tsx$/,
                 priority: 5,

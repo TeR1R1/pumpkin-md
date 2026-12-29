@@ -30,6 +30,7 @@ import type {
   MdCollapseStyleId,
   PageTransitionStyleId,
   QuoteBlockStyleId,
+  SlideProjectorSplitMode,
   SplitViewMode,
   StatusBarMode,
   TableVisualStyleId,
@@ -41,6 +42,7 @@ import {
   DEFAULT_SOUNDSCAPE_MASTER_VOLUME,
   FOCUS_PRISM_CHIME_MUTED_STORAGE_KEY,
   normalizeFocusPrismMinutes,
+  normalizeSlideProjectorSplitMode,
   normalizeSoundscapeMix,
   normalizeSoundscapeVolume,
   normalizeWordGoalTarget,
@@ -154,6 +156,8 @@ export interface ManagedPrefSetters {
   setExpWritingHeatmapMatrix: React.Dispatch<React.SetStateAction<boolean>>;
   setWritingHeatmapBgCollect: React.Dispatch<React.SetStateAction<boolean>>;
   setWritingHeatmapSyncWordGoal: React.Dispatch<React.SetStateAction<boolean>>;
+  setExpOpticalSlideProjector: React.Dispatch<React.SetStateAction<boolean>>;
+  setSlideProjectorSplitMode: React.Dispatch<React.SetStateAction<SlideProjectorSplitMode>>;
   setExpPushAnim: React.Dispatch<React.SetStateAction<boolean>>;
   setPushAnimTyping: React.Dispatch<React.SetStateAction<boolean>>;
   setPushAnimDelete: React.Dispatch<React.SetStateAction<boolean>>;
@@ -511,6 +515,14 @@ export function buildManagedPrefSyncHandlers(
     teriri_exp_writing_heatmap_matrix: makeBoolHandler(setters.setExpWritingHeatmapMatrix, false),
     teriri_writing_heatmap_bg_collect: makeBoolHandler(setters.setWritingHeatmapBgCollect, true),
     teriri_writing_heatmap_sync_word_goal: makeBoolHandler(setters.setWritingHeatmapSyncWordGoal, false),
+    teriri_exp_optical_slide_projector: makeBoolHandler(setters.setExpOpticalSlideProjector, false),
+    teriri_slide_projector_split_mode: {
+      apply: (raw) => {
+        const next = normalizeSlideProjectorSplitMode(raw);
+        setters.setSlideProjectorSplitMode(next);
+        return next;
+      },
+    },
     teriri_exp_push_anim: makeBoolHandler(setters.setExpPushAnim, true),
     teriri_push_anim_typing: makeBoolHandler(setters.setPushAnimTyping, true),
     teriri_push_anim_delete: makeBoolHandler(setters.setPushAnimDelete, true),

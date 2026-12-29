@@ -32,6 +32,7 @@ import {
   ChevronsUpDown,
   CheckSquare,
   Copy,
+  Presentation,
 } from 'lucide-react';
 import type { CommandPaletteSlice } from '../../hooks/useAppSlices';
 import { useFocusPrismSummary } from '../../stores/focusPrismStore';
@@ -109,6 +110,8 @@ export type BuildCommandItemsParams = Pick<
   | 'soundscapeShowcaseOpen'
   | 'expWritingHeatmapMatrix'
   | 'writingHeatmapShowcaseOpen'
+  | 'expOpticalSlideProjector'
+  | 'slideProjectorShowcaseOpen'
   | 'focusMode'
   | 'cloudSync'
   | 'toggleFocusMode'
@@ -136,6 +139,8 @@ export type BuildCommandItemsParams = Pick<
   | 'setSoundscapeShowcaseOpen'
   | 'setExpWritingHeatmapMatrix'
   | 'setWritingHeatmapShowcaseOpen'
+  | 'setExpOpticalSlideProjector'
+  | 'setSlideProjectorShowcaseOpen'
   | 'setExpandedDirs'
   | 'setCreatingItem'
   | 'setFindOpen'
@@ -178,6 +183,8 @@ export function buildCommandItems({
   soundscapeShowcaseOpen,
   expWritingHeatmapMatrix,
   writingHeatmapShowcaseOpen,
+  expOpticalSlideProjector,
+  slideProjectorShowcaseOpen,
   focusMode,
   cloudSync,
   closePalette,
@@ -206,6 +213,8 @@ export function buildCommandItems({
   setSoundscapeShowcaseOpen,
   setExpWritingHeatmapMatrix,
   setWritingHeatmapShowcaseOpen,
+  setExpOpticalSlideProjector,
+  setSlideProjectorShowcaseOpen,
   setExpandedDirs,
   setCreatingItem,
   setFindOpen,
@@ -441,6 +450,7 @@ export function buildCommandItems({
         setCadenceShowcaseOpen(false);
         setSoundscapeShowcaseOpen(false);
         setWritingHeatmapShowcaseOpen(false);
+        setSlideProjectorShowcaseOpen(false);
         setWordGoalShowcaseOpen((v) => !v);
         closePalette(false);
       },
@@ -466,6 +476,7 @@ export function buildCommandItems({
         setCadenceShowcaseOpen(false);
         setSoundscapeShowcaseOpen(false);
         setWritingHeatmapShowcaseOpen(false);
+        setSlideProjectorShowcaseOpen(false);
         setFocusPrismShowcaseOpen((v) => !v);
         closePalette(false);
       },
@@ -491,6 +502,7 @@ export function buildCommandItems({
         setCadenceShowcaseOpen(false);
         setSoundscapeShowcaseOpen(false);
         setWritingHeatmapShowcaseOpen(false);
+        setSlideProjectorShowcaseOpen(false);
         setAstrolabeShowcaseOpen((v) => !v);
         closePalette(false);
       },
@@ -516,6 +528,7 @@ export function buildCommandItems({
         setAstrolabeShowcaseOpen(false);
         setSoundscapeShowcaseOpen(false);
         setWritingHeatmapShowcaseOpen(false);
+        setSlideProjectorShowcaseOpen(false);
         setCadenceShowcaseOpen((v) => !v);
         closePalette(false);
       },
@@ -542,6 +555,7 @@ export function buildCommandItems({
         setAstrolabeShowcaseOpen(false);
         setCadenceShowcaseOpen(false);
         setWritingHeatmapShowcaseOpen(false);
+        setSlideProjectorShowcaseOpen(false);
         setSoundscapeShowcaseOpen((v) => !v);
         closePalette(false);
       },
@@ -567,7 +581,35 @@ export function buildCommandItems({
         setAstrolabeShowcaseOpen(false);
         setCadenceShowcaseOpen(false);
         setSoundscapeShowcaseOpen(false);
+        setSlideProjectorShowcaseOpen(false);
         setWritingHeatmapShowcaseOpen((v) => !v);
+        closePalette(false);
+      },
+    },
+    {
+      id: 'summon-optical-slide-projector',
+      title: '光学幻灯片放映器（全屏演示）',
+      subtitle: '按需唤出全屏同源画布放映器，支持按 --- / ## 自动切页、总览网格与柔和激光指示点',
+      keywords:
+        '幻灯片 放映 演示 投影 激光 演示文稿 切页 总览 光学 拟物 PPT slide projector presentation deck laser',
+      shortcut: 'Ctrl+Alt+P',
+      badge: slideProjectorShowcaseOpen
+        ? '已展开'
+        : expOpticalSlideProjector
+        ? '按需唤出'
+        : '启用并唤出',
+      icon: <Presentation className="w-4 h-4" />,
+      run: () => {
+        if (!expOpticalSlideProjector) {
+          setExpOpticalSlideProjector(true);
+        }
+        setWordGoalShowcaseOpen(false);
+        setFocusPrismShowcaseOpen(false);
+        setAstrolabeShowcaseOpen(false);
+        setCadenceShowcaseOpen(false);
+        setSoundscapeShowcaseOpen(false);
+        setWritingHeatmapShowcaseOpen(false);
+        setSlideProjectorShowcaseOpen((v) => !v);
         closePalette(false);
       },
     },

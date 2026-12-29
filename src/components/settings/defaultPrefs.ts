@@ -5,6 +5,7 @@ import {
 } from '../../utils/textHelpers';
 import {
   DEFAULT_FOCUS_PRISM_MINUTES,
+  DEFAULT_SLIDE_PROJECTOR_SPLIT_MODE,
   DEFAULT_SOUNDSCAPE_MASTER_VOLUME,
   DEFAULT_SOUNDSCAPE_MIX,
 } from '../../utils/experimentalPrefsHelpers';
@@ -129,6 +130,8 @@ export const DEFAULT_EDITOR_PREFS: EditorSettingsPrefs = {
     expWritingHeatmapMatrix: false,
     writingHeatmapBgCollect: true,
     writingHeatmapSyncWordGoal: false,
+    expOpticalSlideProjector: false,
+    slideProjectorSplitMode: DEFAULT_SLIDE_PROJECTOR_SPLIT_MODE,
   },
 };
 
@@ -303,6 +306,8 @@ export const CARD_PREF_MAPPING: Record<
     { group: 'experimental', key: 'expWritingHeatmapMatrix' },
     { group: 'experimental', key: 'writingHeatmapBgCollect' },
     { group: 'experimental', key: 'writingHeatmapSyncWordGoal' },
+    { group: 'experimental', key: 'expOpticalSlideProjector' },
+    { group: 'experimental', key: 'slideProjectorSplitMode' },
   ],
 };
 
