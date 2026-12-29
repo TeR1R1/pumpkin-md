@@ -60,6 +60,23 @@ describe('sentence boundary extraction & cursor range', () => {
     ]);
   });
 
+  it('protects common English abbreviations (Dr., e.g., Fig.) and inline Markdown images in focus mode', () => {
+    const line =
+      'Dr. Smith presented e.g. demo results in Fig. 1 with ![preview](img.png) today. Next sentence!';
+    const spans = extractLineSentenceRanges(line);
+    const sentences = spans.map((s) => line.slice(s.start, s.end));
+    assert.deepEqual(sentences, [
+      'Dr. Smith presented e.g. demo results in Fig. 1 with ![preview](img.png) today.',
+      'Next sentence!',
+    ]);
+
+    const cursorOnAbbrev = computeSentenceRange(line, line.indexOf('demo'));
+    assert.equal(
+      line.slice(cursorOnAbbrev.start, cursorOnAbbrev.end),
+      'Dr. Smith presented e.g. demo results in Fig. 1 with ![preview](img.png) today.'
+    );
+  });
+
   it('handles mixed CN/EN sentences and boundary cursor positions accurately', () => {
     const line = '第一句。Second sentence! 第三句？';
     // Cursor at start (col 0) -> first sentence

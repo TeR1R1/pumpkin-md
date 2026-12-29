@@ -1,3 +1,9 @@
+import {
+  isCjkIdeographCharCode,
+  isLatinAlnumCharCode,
+  isLatinWordConnector,
+} from './textSegmentationHelpers';
+
 export type CalloutType = 'NOTE' | 'TIP' | 'WARNING' | 'IMPORTANT' | 'CAUTION';
 
 export interface CalloutTheme {
@@ -183,26 +189,6 @@ function isWhitespaceCharCode(code: number): boolean {
   );
 }
 
-function isCjkCharCode(code: number): boolean {
-  return (
-    (code >= 0x4e00 && code <= 0x9fff) ||
-    (code >= 0x3400 && code <= 0x4dbf) ||
-    (code >= 0xf900 && code <= 0xfaff)
-  );
-}
-
-function isLatinAlnumCharCode(code: number): boolean {
-  return (
-    (code >= 65 && code <= 90) || // A-Z
-    (code >= 97 && code <= 122) || // a-z
-    (code >= 48 && code <= 57) // 0-9
-  );
-}
-
-function isLatinWordConnector(code: number): boolean {
-  return code === 39 /* ' */ || code === 0x2019 /* ’ */ || code === 45 /* - */;
-}
-
 export function analyzeWordCountAndTags(lines: string[]): EnhancedDocStats {
   let nonSpaceChars = 0;
   let cjkChars = 0;
@@ -271,7 +257,7 @@ export function analyzeWordCountAndTags(lines: string[]): EnhancedDocStats {
 
       inLatinWord = false;
 
-      if (code >= 0x3400 && isCjkCharCode(code)) {
+      if (code >= 0x3400 && isCjkIdeographCharCode(code)) {
         cjkChars++;
       }
     }

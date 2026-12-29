@@ -4,16 +4,7 @@ import type { FootnotePreviewCardState } from '../components/FootnotePreviewCard
 import type { EditorViewSlice } from './useAppSlices';
 import { useOverlayLayer } from './useOverlayLayer';
 import type { PopoverAnchorRect } from '../utils/wikilinkPreviewHelpers';
-
-/**
- * 转义用于 CSS 属性选择器的值，兼容无 CSS.escape 的运行环境。
- */
-function escapeCssAttrValue(value: string): string {
-  if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
-    return CSS.escape(value);
-  }
-  return value.replace(/["\\]/g, '\\$&');
-}
+import { escapeCssAttrValue } from '../utils/domSelectorHelpers';
 
 export interface UseFootnotePreviewAndJumpParams {
   showFootnotePreview: boolean;

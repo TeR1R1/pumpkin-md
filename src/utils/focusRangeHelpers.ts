@@ -4,6 +4,11 @@
  * 避免首屏入口产生对 focusAndGoalHelpers 的冗余预加载。
  */
 
+import {
+  CLOSING_ENCLOSURES,
+  isSentenceTerminatorAt,
+} from './textSegmentationHelpers';
+
 export interface TextRange {
   /** 0-based 闭区间起始字符索引 */
   start: number;
@@ -47,39 +52,9 @@ export function computeParagraphRange(
   return { startLineIdx, endLineIdx };
 }
 
-const SENTENCE_END_PUNCT = new Set(['。', '！', '？', '.', '!', '?', '…']);
-const CLOSING_ENCLOSURES = new Set([
-  '”',
-  '’',
-  '」',
-  '』',
-  '"',
-  "'",
-  '）',
-  ')',
-  ']',
-  '】',
-  '》',
-]);
-
-function isNonTerminatingDot(line: string, idx: number): boolean {
-  if (line[idx] !== '.') return false;
-  const prev = idx > 0 ? line[idx - 1] : '';
-  const next = idx + 1 < line.length ? line[idx + 1] : '';
-  // 保护小数（3.14）、版本号（v2.0）、域名（example.com）与文件名（index.ts）
-  return /[A-Za-z0-9]/.test(prev) && /[A-Za-z0-9]/.test(next);
-}
-
-function isSentenceTerminatorAt(line: string, idx: number): boolean {
-  const ch = line[idx];
-  if (!SENTENCE_END_PUNCT.has(ch)) return false;
-  if (ch === '.' && isNonTerminatingDot(line, idx)) return false;
-  return true;
-}
-
 /**
  * 提取单行内所有句子字符范围 `[start, end)`，
- * 兼容中英文句末标点、连续标点簇、后随闭合引号/括号及小数点保护。
+ * 兼容中英文句末标点、连续标点簇、后随闭合引号/括号、小数点及英文常见缩写保护。
  */
 export function extractLineSentenceRanges(line: string): TextRange[] {
   const len = line.length;

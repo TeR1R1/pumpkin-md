@@ -1,4 +1,11 @@
 import type { TextRange } from './focusRangeHelpers';
+import {
+  CLOSING_ENCLOSURES,
+  isCjkIdeographCharCode,
+  isLatinAlnumCharCode,
+  isLatinWordConnector,
+  isSentenceTerminatorAt,
+} from './textSegmentationHelpers';
 
 export const CADENCE_MEDIUM_MAX = 28;
 export const MIN_VERY_LONG_SENTENCE_THRESHOLD = 25;
@@ -16,39 +23,6 @@ export function normalizeVeryLongSentenceThreshold(
   );
 }
 
-const SENTENCE_END_PUNCT = new Set(['。', '！', '？', '.', '!', '?', '…']);
-const CLOSING_ENCLOSURES = new Set([
-  '”',
-  '’',
-  '」',
-  '』',
-  '"',
-  "'",
-  '）',
-  ')',
-  ']',
-  '】',
-  '》',
-]);
-
-const COMMON_EN_ABBREVIATIONS = new Set([
-  'mr',
-  'mrs',
-  'ms',
-  'dr',
-  'prof',
-  'sr',
-  'jr',
-  'st',
-  'vs',
-  'etc',
-  'eg',
-  'ie',
-  'fig',
-  'no',
-  'vol',
-]);
-
 const ATX_HEADING_RE = /^\s{0,3}#{1,6}(?:\s|$)/;
 const HORIZONTAL_RULE_RE = /^\s{0,3}(?:(?:\*\s*){3,}|(?:-\s*){3,}|(?:_\s*){3,})$/;
 const PURE_IMAGE_LINE_RE = /^\s*!\[[^\]]*\]\([^)]*\)\s*$/;
@@ -57,26 +31,6 @@ const TABLE_SEP_RE = /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/;
 const FENCE_OPEN_RE = /^\s{0,3}(`{3,}|~{3,})/;
 const LINE_PREFIX_STRIP_RE =
   /^(?:\s*(?:>\s*)+|\s*(?:[-*+]\s+(?:\[[ xX]\]\s+)?|\d{1,4}[.)]\s+))+/;
-
-function isCjkCharCode(code: number): boolean {
-  return (
-    (code >= 0x4e00 && code <= 0x9fff) ||
-    (code >= 0x3400 && code <= 0x4dbf) ||
-    (code >= 0xf900 && code <= 0xfaff)
-  );
-}
-
-function isLatinAlnumCharCode(code: number): boolean {
-  return (
-    (code >= 65 && code <= 90) ||
-    (code >= 97 && code <= 122) ||
-    (code >= 48 && code <= 57)
-  );
-}
-
-function isLatinWordConnector(code: number): boolean {
-  return code === 39 || code === 0x2019 || code === 45;
-}
 
 /**
  * 剥离行内 Markdown 语法装饰（图片、链接地址、双链路径、行内公式装饰及加粗/斜体/代码/删除线符号），
@@ -108,7 +62,7 @@ export function countSentenceWords(rawSentence: string): number {
 
   for (let i = 0; i < cleaned.length; i++) {
     const code = cleaned.charCodeAt(i);
-    if (isCjkCharCode(code)) {
+    if (isCjkIdeographCharCode(code)) {
       cjkCount += 1;
       inLatinWord = false;
     } else if (isLatinAlnumCharCode(code)) {
@@ -129,37 +83,6 @@ export function countSentenceWords(rawSentence: string): number {
   }
 
   return cjkCount + enWords;
-}
-
-function isNonTerminatingDot(text: string, idx: number): boolean {
-  if (text[idx] !== '.') return false;
-  const prev = idx > 0 ? text[idx - 1] : '';
-  const next = idx + 1 < text.length ? text[idx + 1] : '';
-  // 保护小数（3.14）、版本号（v2.0）、域名（example.com）与文件名（index.ts）
-  if (/[A-Za-z0-9]/.test(prev) && /[A-Za-z0-9]/.test(next)) {
-    return true;
-  }
-  // 保护英文常见缩写（如 Dr. / e.g. / Mr. / Fig.）
-  if (/[A-Za-z]/.test(prev)) {
-    let start = idx - 1;
-    while (start > 0 && /[A-Za-z.]/.test(text[start - 1])) {
-      start--;
-    }
-    const token = text.slice(start, idx).replace(/\./g, '').toLowerCase();
-    if (token.length === 1 || COMMON_EN_ABBREVIATIONS.has(token)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function isSentenceTerminatorAt(text: string, idx: number): boolean {
-  const ch = text[idx];
-  if (!SENTENCE_END_PUNCT.has(ch)) return false;
-  if (ch === '.' && isNonTerminatingDot(text, idx)) return false;
-  // 保护行内 Markdown 图片语法 ![alt](url)，避免将 `!` 误判为感叹号断句
-  if (ch === '!' && text[idx + 1] === '[') return false;
-  return true;
 }
 
 /**
