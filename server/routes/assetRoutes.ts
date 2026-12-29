@@ -365,55 +365,104 @@ export function registerAssetRoutes(
       }
 
       const initialAbsPath = await resolveSafePath(targetPath);
+      // 解析符号链接得到真实物理路径后复检扩展名白名单，阻断工作区内符号链接绕过（如 fake.png -> target.svg）
+      const resolvedExt = path.extname(initialAbsPath).toLowerCase();
+      if (!ALLOWED_UPLOAD_IMAGE_EXTS.has(resolvedExt)) {
+        res.status(403).json({ error: 'Unsupported image asset extension' });
+        return;
+      }
       await assertNotProtectedPaths([initialAbsPath], 'Cannot overwrite protected path');
       const initialVPath = toCanonicalVirtualPath(initialAbsPath);
 
-      const writeResult = await enqueuePathTask(initialVPath, async () => {
-        return withInternalWriteGuard(async () => {
-          let finalAbsPath = initialAbsPath;
-          if (avoidCollision === true) {
-            const dir = path.dirname(initialAbsPath);
-            const parsed = path.parse(initialAbsPath);
-            let suffix = 0;
-            let foundAvailablePath = false;
-            while (suffix < MAX_ASSET_COLLISION_ATTEMPTS) {
-              const candidate =
-                suffix === 0
-                  ? initialAbsPath
-                  : path.join(dir, `${parsed.name}-${suffix}${parsed.ext}`);
-              try {
-                await fs.lstat(candidate);
-                suffix += 1;
-              } catch (err: unknown) {
-                const code = (err as NodeJS.ErrnoException | null)?.code;
-                if (code === 'ENOENT') {
-                  finalAbsPath = candidate;
-                  foundAvailablePath = true;
-                  break;
-                }
+      type AssetWriteResult =
+        | {
+            status: 200;
+            payload: {
+              path: string;
+              name: string;
+              mtimeMs: number;
+              size: number;
+            };
+          }
+        | {
+            status: 409;
+            error: string;
+          };
+
+      let writeResult: AssetWriteResult;
+      if (avoidCollision === true) {
+        const dir = path.dirname(initialAbsPath);
+        const parsed = path.parse(initialAbsPath);
+        let suffix = 0;
+        let resolvedResult: AssetWriteResult | null = null;
+        while (suffix < MAX_ASSET_COLLISION_ATTEMPTS) {
+          const candidate =
+            suffix === 0
+              ? initialAbsPath
+              : path.join(dir, `${parsed.name}-${suffix}${parsed.ext}`);
+          // 先快速跳过已存在路径，仅在遇到 ENOENT 时对单个候选路径加锁，避免与多路径 rename 锁死锁
+          try {
+            await fs.lstat(candidate);
+            suffix += 1;
+            continue;
+          } catch (err: unknown) {
+            const code = (err as NodeJS.ErrnoException | null)?.code;
+            if (code !== 'ENOENT') {
+              throw err;
+            }
+          }
+
+          const candidateVPath = toCanonicalVirtualPath(candidate);
+          const attemptResult = await enqueuePathTask(candidateVPath, async () => {
+            try {
+              await fs.lstat(candidate);
+              return { status: 'retry' as const };
+            } catch (err: unknown) {
+              const code = (err as NodeJS.ErrnoException | null)?.code;
+              if (code !== 'ENOENT') {
                 throw err;
               }
             }
-            if (!foundAvailablePath) {
+            return withInternalWriteGuard(async () => {
+              const stat = await writeFileWithStat(candidate, buffer);
               return {
-                status: 409 as const,
-                error: 'Asset filename collision limit reached',
+                status: 200 as const,
+                payload: {
+                  path: candidateVPath,
+                  name: path.basename(candidateVPath),
+                  mtimeMs: stat.mtimeMs,
+                  size: stat.size,
+                },
               };
-            }
+            });
+          });
+
+          if (attemptResult.status === 200) {
+            resolvedResult = attemptResult;
+            break;
           }
-          const finalVPath = toCanonicalVirtualPath(finalAbsPath);
-          const stat = await writeFileWithStat(finalAbsPath, buffer);
-          return {
-            status: 200 as const,
-            payload: {
-              path: finalVPath,
-              name: path.basename(finalVPath),
-              mtimeMs: stat.mtimeMs,
-              size: stat.size,
-            },
-          };
+          suffix += 1;
+        }
+        writeResult = resolvedResult ?? {
+          status: 409 as const,
+          error: 'Asset filename collision limit reached',
+        };
+      } else {
+        writeResult = await enqueuePathTask(initialVPath, async () => {
+          return withInternalWriteGuard(async () => {
+            const stat = await writeFileWithStat(initialAbsPath, buffer);
+            return {
+              status: 200 as const,
+              payload: {
+                path: initialVPath,
+                name: path.basename(initialVPath),
+                mtimeMs: stat.mtimeMs,
+                size: stat.size,
+              },
+            };
+          });
         });
-      });
+      }
 
       if (writeResult.status !== 200) {
         res.status(writeResult.status).json({ error: writeResult.error });

@@ -604,4 +604,162 @@ describe('对账路径串行化、原子恢复与批量恢复单文件异常隔�
       await fs.rm(tempRoot, { recursive: true, force: true });
     }
   });
+
+  it('recordUserWrite 补齐三层守卫并在小文件增长超限时驱逐旧镜像且不再复活旧版', async (t) => {
+    const ctx = await createIsolatedTestServer({
+      maxMirrorFileBytes: 1024,
+      mirrorSaveDebounceMs: 10,
+    });
+    const noteVPath = "/TeRiRi's Home/growing-note.md";
+    const noteAbsPath = path.join(ctx.homeDir, 'growing-note.md');
+
+    try {
+      // 1. 直接调用 recordUserWrite 写入二进制后缀、含空字节、超限内容均被拒绝入镜
+      ctx.instance.mirror.recordUserWrite("/TeRiRi's Home/direct.png", 'not-really-png');
+      ctx.instance.mirror.recordUserWrite("/TeRiRi's Home/direct-null.txt", 'abc\0def');
+      ctx.instance.mirror.recordUserWrite("/TeRiRi's Home/direct-huge.md", 'X'.repeat(2048));
+      assert.equal(ctx.instance.mirror.hasMirrorFile("/TeRiRi's Home/direct.png"), false);
+      assert.equal(ctx.instance.mirror.hasMirrorFile("/TeRiRi's Home/direct-null.txt"), false);
+      assert.equal(ctx.instance.mirror.hasMirrorFile("/TeRiRi's Home/direct-huge.md"), false);
+
+      // 2. 先通过 API 写入小文件（正常进入镜像），再通过 API 增长至超过 maxMirrorFileBytes
+      const smallSave = await fetch(`${ctx.baseUrl}/api/fs/file`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: noteVPath, content: 'AAAAAAAA' }),
+      });
+      assert.equal(smallSave.status, 200);
+      assert.equal(ctx.instance.mirror.getMirrorFileContent(noteVPath), 'AAAAAAAA');
+
+      const hugeContent = 'B'.repeat(2048);
+      const hugeSave = await fetch(`${ctx.baseUrl}/api/fs/file`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: noteVPath, content: hugeContent }),
+      });
+      assert.equal(hugeSave.status, 200);
+      assert.equal(await fs.readFile(noteAbsPath, 'utf-8'), hugeContent);
+
+      // 超限写入必须立即从镜像中驱逐旧记录并刷盘清理
+      assert.equal(ctx.instance.mirror.hasMirrorFile(noteVPath), false);
+      await ctx.instance.mirror.flushMirrorStateToTmp();
+      const persisted = JSON.parse(await fs.readFile(ctx.mirrorStatePath, 'utf-8')) as {
+        files: Record<string, unknown>;
+      };
+      assert.equal(noteVPath in persisted.files, false);
+
+      // 因为已写入 skippedBinaryStatCache，后续空闲对账对超限文件零 fs.readFile 读取
+      let readFileCalls = 0;
+      const origReadFile = fs.readFile;
+      const readSpy = t.mock.method(fs, 'readFile', (...args: Parameters<typeof fs.readFile>) => {
+        if (args[0] === noteAbsPath) {
+          readFileCalls += 1;
+        }
+        return origReadFile(...args);
+      });
+      try {
+        await ctx.instance.mirror.reconcileHomeDirectoryWithMirror();
+        assert.equal(readFileCalls, 0, '驱逐后已缓存 stat 的超限文件对账不应重读磁盘');
+      } finally {
+        readSpy.mock.restore();
+      }
+
+      // 3. 外部删除该超限文件后对账，绝不能复活过期旧版 AAAAAAAA
+      await fs.unlink(noteAbsPath);
+      await ctx.instance.mirror.reconcileHomeDirectoryWithMirror();
+      await assert.rejects(
+        () => fs.lstat(noteAbsPath),
+        (err: NodeJS.ErrnoException) => err.code === 'ENOENT'
+      );
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+
+  it('外部将已入镜文件改大超限后对账自动驱逐旧快照，且被删恢复分支拦截超限条目并清理', async () => {
+    const ctx = await createIsolatedTestServer({
+      maxMirrorFileBytes: 1024,
+      mirrorSaveDebounceMs: 10,
+    });
+    const externalGrowVPath = "/TeRiRi's Home/external-grow.md";
+    const externalGrowAbs = path.join(ctx.homeDir, 'external-grow.md');
+
+    try {
+      // 1. 用户先保存小文件入镜
+      const saveRes = await fetch(`${ctx.baseUrl}/api/fs/file`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: externalGrowVPath, content: 'OLD_SMALL_SNAPSHOT' }),
+      });
+      assert.equal(saveRes.status, 200);
+      assert.equal(ctx.instance.mirror.hasMirrorFile(externalGrowVPath), true);
+
+      // 2. 外部进程将其改写为 2048 字节超限文件，对账时 probe.eligible === false 应驱逐旧快照
+      await fs.writeFile(externalGrowAbs, 'Z'.repeat(2048), 'utf-8');
+      await ctx.instance.mirror.reconcileHomeDirectoryWithMirror();
+      assert.equal(ctx.instance.mirror.hasMirrorFile(externalGrowVPath), false);
+
+      await ctx.instance.mirror.flushMirrorStateToTmp();
+      const persistedAfterGrow = JSON.parse(await fs.readFile(ctx.mirrorStatePath, 'utf-8')) as {
+        files: Record<string, unknown>;
+      };
+      assert.equal(externalGrowVPath in persistedAfterGrow.files, false);
+
+      // 3. 外部删除后再次对账，绝不能复活 OLD_SMALL_SNAPSHOT
+      await fs.unlink(externalGrowAbs);
+      await ctx.instance.mirror.reconcileHomeDirectoryWithMirror();
+      await assert.rejects(
+        () => fs.lstat(externalGrowAbs),
+        (err: NodeJS.ErrnoException) => err.code === 'ENOENT'
+      );
+    } finally {
+      await ctx.cleanup();
+    }
+
+    // 4. 独立验证被删用户文件恢复分支：即使内存中残留超限条目（例如配置阈值调小），恢复时也必须跳过并清理
+    const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'pumpkin-recover-oversized-'));
+    const workspaceRoot = path.join(tempRoot, 'workspace');
+    const homeDir = path.join(workspaceRoot, "TeRiRi's Home");
+    const mirrorStatePath = path.join(tempRoot, 'mirror-state.json');
+    await fs.mkdir(homeDir, { recursive: true });
+
+    const config = createServerConfig({
+      workspaceRoot,
+      mirrorStatePath,
+      isProd: false,
+      enableVite: false,
+      enableWatchers: false,
+      maxMirrorFileBytes: 1024,
+      mirrorSaveDebounceMs: 10,
+    });
+    const fsUtils = createFsUtils(config);
+    const sseHub = createSseHub({ heartbeatIntervalMs: 60000 });
+    const mirror = createMirrorReconciler(config, fsUtils, sseHub);
+
+    try {
+      const targetVPath = "/TeRiRi's Home/shrink-threshold.md";
+      const targetAbs = path.join(homeDir, 'shrink-threshold.md');
+      mirror.recordUserWrite(targetVPath, 'C'.repeat(512));
+      assert.equal(mirror.hasMirrorFile(targetVPath), true);
+
+      // 模拟运行中阈值降低到 256 字节后文件被删除
+      (config as { maxMirrorFileBytes: number }).maxMirrorFileBytes = 256;
+      await mirror.reconcileHomeDirectoryWithMirror();
+
+      assert.equal(mirror.hasMirrorFile(targetVPath), false, '恢复分支应清理超限条目');
+      await assert.rejects(
+        () => fs.lstat(targetAbs),
+        (err: NodeJS.ErrnoException) => err.code === 'ENOENT'
+      );
+      await mirror.flushMirrorStateToTmp();
+      const persisted = JSON.parse(await fs.readFile(mirrorStatePath, 'utf-8')) as {
+        files: Record<string, unknown>;
+      };
+      assert.equal(targetVPath in persisted.files, false);
+    } finally {
+      await mirror.close();
+      sseHub.close();
+      await fs.rm(tempRoot, { recursive: true, force: true });
+    }
+  });
 });

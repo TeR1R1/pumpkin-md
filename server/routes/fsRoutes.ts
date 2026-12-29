@@ -5,7 +5,11 @@ import type { ServerConfig } from '../config';
 import { PathSecurityError, type FileNode, type FileStatInfo, type FsUtils } from '../fsUtils';
 import type { MirrorReconciler } from '../mirrorReconciler';
 import type { SseHub } from '../sseHub';
-import { isKnownBinaryExtension, readEligibleMirrorTextFile } from '../binaryGuard';
+import {
+  bufferContainsNullByte,
+  isKnownBinaryExtension,
+  readEligibleMirrorTextFile,
+} from '../binaryGuard';
 import { buildWeakEtag, ifNoneMatchMatches } from '../httpCacheUtils';
 import { getOrCreateSearchCache } from '../searchExecutor';
 import { registerAssetRoutes } from './assetRoutes';
@@ -271,6 +275,10 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
         return;
       }
       const absPath = await resolveSafePath(targetPath);
+      if (isKnownBinaryExtension(absPath)) {
+        res.status(415).json({ error: 'Unsupported binary file type for text writing' });
+        return;
+      }
       await fsUtils.assertNotProtectedPaths([absPath], 'Cannot overwrite protected path');
       const vPath = toCanonicalVirtualPath(absPath);
 
@@ -305,6 +313,10 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
         return;
       }
       const absPath = await resolveSafePath(targetPath);
+      if (isKnownBinaryExtension(absPath)) {
+        res.status(415).json({ error: 'Unsupported binary file type for text appending' });
+        return;
+      }
       await fsUtils.assertNotProtectedPaths([absPath], 'Cannot overwrite protected path');
       const vPath = toCanonicalVirtualPath(absPath);
 
@@ -337,7 +349,14 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
 
             if (fileExists) {
               try {
-                existing = await fs.readFile(absPath, 'utf-8');
+                const existingBuffer = await fs.readFile(absPath);
+                if (bufferContainsNullByte(existingBuffer)) {
+                  return {
+                    status: 415 as const,
+                    error: 'Unsupported binary file type for text appending',
+                  };
+                }
+                existing = existingBuffer.toString('utf-8');
               } catch (err) {
                 const code = (err as NodeJS.ErrnoException | null)?.code;
                 if (code === 'ENOENT') {
