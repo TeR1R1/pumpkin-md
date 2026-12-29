@@ -12,6 +12,7 @@ import { normalizeDocumentContent } from '../utils/markdownGrammar';
 import {
   appendTabHistorySnapshot,
   applyDraftWriteBackSuccessToTabs,
+  evaluateCleanTabHotSyncAction,
   isOpenFileRequestValid,
   isWorkspaceEpochValid,
   resolveInitialTabSavedContent,
@@ -710,8 +711,18 @@ export function useWorkspaceSync(
       mtimes: Record<string, { mtimeMs: number; size: number }>
     ) => {
       const wsId = provider.descriptor.id;
+      const originEpoch = workspaceEpochRef.current;
       for (const tab of tabsRef.current) {
-        if (activeWorkspaceIdRef.current !== wsId) return;
+        if (
+          !isWorkspaceEpochValid(
+            wsId,
+            originEpoch,
+            activeWorkspaceIdRef.current,
+            workspaceEpochRef.current
+          )
+        ) {
+          return;
+        }
         const diskMeta = mtimes[tab.path];
         if (!diskMeta || diskMeta.mtimeMs <= tab.mtimeMs + 150) continue;
 
@@ -722,12 +733,32 @@ export function useWorkspaceSync(
 
         try {
           const fileData = await provider.readFile(tab.path);
-          if (activeWorkspaceIdRef.current !== wsId) return;
           const normalizedDiskContent =
             typeof fileData.content === 'string'
               ? normalizeDocumentContent(fileData.content)
               : null;
-          if (normalizedDiskContent !== null && normalizedDiskContent !== tab.content) {
+          const action = evaluateCleanTabHotSyncAction({
+            originWorkspaceId: wsId,
+            originWorkspaceEpoch: originEpoch,
+            currentWorkspaceId: activeWorkspaceIdRef.current,
+            currentWorkspaceEpoch: workspaceEpochRef.current,
+            targetPath: tab.path,
+            latestTabs: tabsRef.current,
+            normalizedDiskContent,
+          });
+
+          if (action === 'abort_workspace_changed') {
+            return;
+          }
+          if (action === 'skip_tab_closed' || action === 'skip_dirty_unchanged') {
+            continue;
+          }
+          if (action === 'preserve_dirty_notify') {
+            showToast(`⚠️ 外部已更新 ${tab.name}，当前保留未保存编辑`);
+            continue;
+          }
+
+          if (action === 'apply_sync' && normalizedDiskContent !== null) {
             const diskMtimeMs = fileData.mtimeMs ?? Date.now();
             writeDocCache(
               tab.path,
@@ -770,7 +801,9 @@ export function useWorkspaceSync(
           } else {
             setTabs((prev) =>
               prev.map((t) =>
-                t.path === tab.path ? { ...t, mtimeMs: fileData.mtimeMs } : t
+                t.path === tab.path && t.content === t.savedContent
+                  ? { ...t, mtimeMs: fileData.mtimeMs }
+                  : t
               )
             );
           }
@@ -783,7 +816,15 @@ export function useWorkspaceSync(
         }
       }
     },
-    [tabsRef, activeWorkspaceIdRef, setTabs, setSaveState, showToast, emitDocCorpusUpdate]
+    [
+      tabsRef,
+      activeWorkspaceIdRef,
+      workspaceEpochRef,
+      setTabs,
+      setSaveState,
+      showToast,
+      emitDocCorpusUpdate,
+    ]
   );
 
   // Track recently visited files (persisted in localStorage) for Command Palette priority sorting

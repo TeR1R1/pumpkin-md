@@ -340,54 +340,68 @@ export class LocalIdbWorkspaceProvider implements WorkspaceProvider {
     }
 
     const now = Date.now();
-    const nextFiles: Record<string, StoredVirtualFile> = {};
-    for (const [k, v] of Object.entries(this.record.files)) {
-      if (k === oldNorm) {
-        nextFiles[newNorm] = { ...v, mtimeMs: now };
-      } else if (k.startsWith(`${oldNorm}/`)) {
-        nextFiles[`${newNorm}${k.slice(oldNorm.length)}`] = v;
-      } else {
-        nextFiles[k] = v;
-      }
-    }
+    const metaFolders = Array.from(
+      new Set(
+        this.record.folders.map((f) => {
+          if (f === oldNorm) return newNorm;
+          if (f.startsWith(`${oldNorm}/`)) return `${newNorm}${f.slice(oldNorm.length)}`;
+          return f;
+        })
+      )
+    );
 
-    let nextAssets: Record<string, StoredVirtualAsset> | undefined;
-    if (this.record.assets) {
-      nextAssets = {};
-      for (const [k, v] of Object.entries(this.record.assets)) {
-        if (k === oldNorm) {
-          nextAssets[newNorm] = { ...v, mtimeMs: now };
-        } else if (k.startsWith(`${oldNorm}/`)) {
-          nextAssets[`${newNorm}${k.slice(oldNorm.length)}`] = v;
-        } else {
-          nextAssets[k] = v;
-        }
-      }
-    }
-
-    const nextFolders = this.record.folders.map((f) => {
-      if (f === oldNorm) return newNorm;
-      if (f.startsWith(`${oldNorm}/`)) return `${newNorm}${f.slice(oldNorm.length)}`;
-      return f;
-    });
-
-    // 先等待 IndexedDB 重命名事务完成，再提交内存快照与 Object URL 缓存迁移
+    // 先等待 IndexedDB 重命名事务完成，再基于最新内存态做增量键迁移与 Object URL 缓存迁移，
+    // 避免覆盖事务等待期间由并发 writeFile / writeBinaryAsset / createFolder 写入的新条目
     await this.runStorageOp('renameItem', () =>
       renameVirtualWorkspaceEntries(
         this.record.id,
         oldNorm,
         newNorm,
-        this.buildMeta(now, nextFolders),
+        this.buildMeta(now, metaFolders),
         now
       )
     );
 
-    this.record.files = nextFiles;
-    if (nextAssets) {
-      this.record.assets = nextAssets;
+    const fileMoves: Array<[string, StoredVirtualFile]> = [];
+    for (const k of Object.keys(this.record.files)) {
+      if (k === oldNorm) {
+        fileMoves.push([newNorm, { ...this.record.files[k], mtimeMs: now }]);
+        delete this.record.files[k];
+      } else if (k.startsWith(`${oldNorm}/`)) {
+        fileMoves.push([`${newNorm}${k.slice(oldNorm.length)}`, this.record.files[k]]);
+        delete this.record.files[k];
+      }
     }
-    this.record.folders = nextFolders;
-    this.record.lastOpenedAt = now;
+    for (const [nextKey, nextFile] of fileMoves) {
+      this.record.files[nextKey] = nextFile;
+    }
+
+    if (this.record.assets) {
+      const assetMoves: Array<[string, StoredVirtualAsset]> = [];
+      for (const k of Object.keys(this.record.assets)) {
+        if (k === oldNorm) {
+          assetMoves.push([newNorm, { ...this.record.assets[k], mtimeMs: now }]);
+          delete this.record.assets[k];
+        } else if (k.startsWith(`${oldNorm}/`)) {
+          assetMoves.push([`${newNorm}${k.slice(oldNorm.length)}`, this.record.assets[k]]);
+          delete this.record.assets[k];
+        }
+      }
+      for (const [nextKey, nextAsset] of assetMoves) {
+        this.record.assets[nextKey] = nextAsset;
+      }
+    }
+
+    this.record.folders = Array.from(
+      new Set(
+        this.record.folders.map((f) => {
+          if (f === oldNorm) return newNorm;
+          if (f.startsWith(`${oldNorm}/`)) return `${newNorm}${f.slice(oldNorm.length)}`;
+          return f;
+        })
+      )
+    );
+    this.record.lastOpenedAt = Math.max(this.record.lastOpenedAt, now);
 
     const cacheMoves: Array<[string, { url: string; mtimeMs: number; size: number }]> = [];
     for (const [k, cached] of Array.from(this.assetUrlCache.entries())) {

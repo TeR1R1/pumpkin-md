@@ -6,6 +6,7 @@ import {
   appendTabHistorySnapshot,
   applyDraftWriteBackSuccessToTabs,
   applyTextInsertToBackgroundTab,
+  evaluateCleanTabHotSyncAction,
   isOpenFileRequestValid,
   isWorkspaceEpochValid,
   resolveImagePasteWriteRoute,
@@ -588,5 +589,230 @@ describe('统一标签页历史快照追加与 60 步上限截断', () => {
     }
     assert.equal(tab.history.length, DEFAULT_MAX_TAB_HISTORY);
     assert.equal(tab.historyIndex, DEFAULT_MAX_TAB_HISTORY - 1);
+  });
+});
+
+describe('clean tab hot-sync post-read race guards', () => {
+  it('evaluates workspace epoch, closed tab, dirty tab, and clean tab states accurately', () => {
+    const filePath = "/TeRiRi's Home/sync-doc.md";
+    const cleanTab = makeTab(filePath, '# V1', '# V1');
+    const dirtyTab = makeTab(filePath, '# User Draft', '# V1');
+
+    // 1. 正常工作区且干净标签页内容有变 -> apply_sync
+    assert.equal(
+      evaluateCleanTabHotSyncAction({
+        originWorkspaceId: 'server:default',
+        originWorkspaceEpoch: 1,
+        currentWorkspaceId: 'server:default',
+        currentWorkspaceEpoch: 1,
+        targetPath: filePath,
+        latestTabs: [cleanTab],
+        normalizedDiskContent: '# V2 External',
+      }),
+      'apply_sync'
+    );
+
+    // 2. 正常工作区且干净标签页内容一致 -> update_mtime_only
+    assert.equal(
+      evaluateCleanTabHotSyncAction({
+        originWorkspaceId: 'server:default',
+        originWorkspaceEpoch: 1,
+        currentWorkspaceId: 'server:default',
+        currentWorkspaceEpoch: 1,
+        targetPath: filePath,
+        latestTabs: [cleanTab],
+        normalizedDiskContent: '# V1',
+      }),
+      'update_mtime_only'
+    );
+
+    // 3. 读盘期间标签页变脏且磁盘内容有变化 -> preserve_dirty_notify
+    assert.equal(
+      evaluateCleanTabHotSyncAction({
+        originWorkspaceId: 'server:default',
+        originWorkspaceEpoch: 1,
+        currentWorkspaceId: 'server:default',
+        currentWorkspaceEpoch: 1,
+        targetPath: filePath,
+        latestTabs: [dirtyTab],
+        normalizedDiskContent: '# V2 External',
+      }),
+      'preserve_dirty_notify'
+    );
+
+    // 4. 读盘期间标签页变脏但磁盘内容未较 savedContent 变化 -> skip_dirty_unchanged
+    assert.equal(
+      evaluateCleanTabHotSyncAction({
+        originWorkspaceId: 'server:default',
+        originWorkspaceEpoch: 1,
+        currentWorkspaceId: 'server:default',
+        currentWorkspaceEpoch: 1,
+        targetPath: filePath,
+        latestTabs: [dirtyTab],
+        normalizedDiskContent: '# V1',
+      }),
+      'skip_dirty_unchanged'
+    );
+
+    // 5. 读盘期间标签页被关闭 -> skip_tab_closed
+    assert.equal(
+      evaluateCleanTabHotSyncAction({
+        originWorkspaceId: 'server:default',
+        originWorkspaceEpoch: 1,
+        currentWorkspaceId: 'server:default',
+        currentWorkspaceEpoch: 1,
+        targetPath: filePath,
+        latestTabs: [],
+        normalizedDiskContent: '# V2 External',
+      }),
+      'skip_tab_closed'
+    );
+
+    // 6. 读盘期间工作区切换（不同 ID 或 A -> B -> A 纪元递增） -> abort_workspace_changed
+    assert.equal(
+      evaluateCleanTabHotSyncAction({
+        originWorkspaceId: 'server:default',
+        originWorkspaceEpoch: 1,
+        currentWorkspaceId: 'local-idb:other',
+        currentWorkspaceEpoch: 2,
+        targetPath: filePath,
+        latestTabs: [cleanTab],
+        normalizedDiskContent: '# V2 External',
+      }),
+      'abort_workspace_changed'
+    );
+    assert.equal(
+      evaluateCleanTabHotSyncAction({
+        originWorkspaceId: 'server:default',
+        originWorkspaceEpoch: 1,
+        currentWorkspaceId: 'server:default',
+        currentWorkspaceEpoch: 3,
+        targetPath: filePath,
+        latestTabs: [cleanTab],
+        normalizedDiskContent: '# V2 External',
+      }),
+      'abort_workspace_changed'
+    );
+  });
+
+  it('prevents docCache overwrite and synced toast when tab becomes dirty, closes, or workspace epoch changes during readFile', async () => {
+    const filePath = "/TeRiRi's Home/hot-sync.md";
+
+    const runHotSyncSimulation = async (
+      mutateWhileReading: (state: {
+        setTabs: (next: OpenFileTab[]) => void;
+        setWorkspace: (id: string, epoch: number) => void;
+      }) => void,
+      diskContent = '# Disk V2'
+    ) => {
+      let currentWorkspaceId = 'server:default';
+      let currentWorkspaceEpoch = 1;
+      let tabs: OpenFileTab[] = [makeTab(filePath, '# V1', '# V1')];
+      const docCacheWrites: Array<{ path: string; content: string; dirty: boolean }> = [];
+      const corpusUpdates: string[] = [];
+      const toasts: string[] = [];
+      let saveState: 'idle' | 'synced' | 'dirty' = 'idle';
+
+      let resolveRead!: (content: string) => void;
+      const readPromise = new Promise<string>((resolve) => {
+        resolveRead = resolve;
+      });
+
+      const syncTask = (async () => {
+        const originWsId = currentWorkspaceId;
+        const originEpoch = currentWorkspaceEpoch;
+        const tab = tabs[0];
+        const content = await readPromise;
+        const action = evaluateCleanTabHotSyncAction({
+          originWorkspaceId: originWsId,
+          originWorkspaceEpoch: originEpoch,
+          currentWorkspaceId,
+          currentWorkspaceEpoch,
+          targetPath: tab.path,
+          latestTabs: tabs,
+          normalizedDiskContent: content,
+        });
+
+        if (action === 'abort_workspace_changed') return;
+        if (action === 'skip_tab_closed' || action === 'skip_dirty_unchanged') return;
+        if (action === 'preserve_dirty_notify') {
+          toasts.push(`⚠️ 外部已更新 ${tab.name}，当前保留未保存编辑`);
+          return;
+        }
+        if (action === 'apply_sync') {
+          docCacheWrites.push({ path: tab.path, content, dirty: false });
+          corpusUpdates.push(tab.path);
+          tabs = tabs.map((t) =>
+            t.path !== tab.path || t.content !== t.savedContent
+              ? t
+              : { ...t, content, savedContent: content, mtimeMs: 1700000009999 }
+          );
+          saveState = 'synced';
+          toasts.push(`⚡ 已同步外部更改：${tab.name}`);
+        } else {
+          tabs = tabs.map((t) =>
+            t.path === tab.path && t.content === t.savedContent
+              ? { ...t, mtimeMs: 1700000009999 }
+              : t
+          );
+        }
+      })();
+
+      mutateWhileReading({
+        setTabs: (next) => {
+          tabs = next;
+        },
+        setWorkspace: (id, epoch) => {
+          currentWorkspaceId = id;
+          currentWorkspaceEpoch = epoch;
+        },
+      });
+
+      resolveRead(diskContent);
+      await syncTask;
+      return { tabs, docCacheWrites, corpusUpdates, toasts, saveState };
+    };
+
+    // 场景 1：读盘期间用户开始编辑（标签页变脏） -> 不覆写 docCache、不置 synced、不弹已同步提示，保留草稿并提示
+    const dirtyRes = await runHotSyncSimulation(({ setTabs }) => {
+      setTabs([makeTab(filePath, '# Unsaved User Edit', '# V1')]);
+    });
+    assert.equal(dirtyRes.docCacheWrites.length, 0);
+    assert.equal(dirtyRes.corpusUpdates.length, 0);
+    assert.equal(dirtyRes.saveState, 'idle');
+    assert.equal(dirtyRes.tabs[0].content, '# Unsaved User Edit');
+    assert.equal(dirtyRes.tabs[0].savedContent, '# V1');
+    assert.deepEqual(dirtyRes.toasts, ['⚠️ 外部已更新 hot-sync.md，当前保留未保存编辑']);
+
+    // 场景 2：读盘期间标签页被关闭 -> 跳过所有写入与提示
+    const closedRes = await runHotSyncSimulation(({ setTabs }) => {
+      setTabs([]);
+    });
+    assert.equal(closedRes.docCacheWrites.length, 0);
+    assert.equal(closedRes.corpusUpdates.length, 0);
+    assert.equal(closedRes.saveState, 'idle');
+    assert.equal(closedRes.toasts.length, 0);
+
+    // 场景 3：读盘期间工作区 A -> B -> A 往返切换（同 ID 但纪元递增） -> 中止且无副作用
+    const epochRes = await runHotSyncSimulation(({ setWorkspace }) => {
+      setWorkspace('local-idb:other', 2);
+      setWorkspace('server:default', 3);
+    });
+    assert.equal(epochRes.docCacheWrites.length, 0);
+    assert.equal(epochRes.corpusUpdates.length, 0);
+    assert.equal(epochRes.saveState, 'idle');
+    assert.equal(epochRes.tabs[0].content, '# V1');
+    assert.equal(epochRes.toasts.length, 0);
+
+    // 场景 4：正常干净标签页热同步 -> 写入 docCache、更新标签页与语料、设置 synced 并提示已同步
+    const cleanRes = await runHotSyncSimulation(() => {});
+    assert.deepEqual(cleanRes.docCacheWrites, [
+      { path: filePath, content: '# Disk V2', dirty: false },
+    ]);
+    assert.deepEqual(cleanRes.corpusUpdates, [filePath]);
+    assert.equal(cleanRes.saveState, 'synced');
+    assert.equal(cleanRes.tabs[0].content, '# Disk V2');
+    assert.equal(cleanRes.tabs[0].savedContent, '# Disk V2');
+    assert.deepEqual(cleanRes.toasts, ['⚡ 已同步外部更改：hot-sync.md']);
   });
 });
