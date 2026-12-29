@@ -206,3 +206,40 @@ export function computeTableToolbarPosition(
     placement: 'above',
   };
 }
+
+export type TableToolbarMotionScene =
+  | 'initial-measure'
+  | 'viewport-sync'
+  | 'table-or-placement-switch';
+
+export interface TableToolbarMotionSceneInput {
+  hasMeasuredSize: boolean;
+  prevCommitted: { tableStartLine: number; placement: TableToolbarPlacement } | null;
+  tableStartLine: number;
+  placement: TableToolbarPlacement;
+}
+
+/**
+ * 划分表格浮动工具条的坐标更新物理场景：
+ * - `initial-measure`：首次挂载测量或首次以真实尺寸落位，零时长锁定真实坐标，消除二次水平横跳；
+ * - `table-or-placement-switch`：跨表格切换或上下翻转（`placement` 改变），保留 `uiSpring` 弹簧过渡；
+ * - `viewport-sync`：同表同方位下的视口滚动或窗口尺寸同步，采用零时长直连坐标更新，消除橡皮筋拖尾。
+ */
+export function resolveTableToolbarMotionScene({
+  hasMeasuredSize,
+  prevCommitted,
+  tableStartLine,
+  placement,
+}: TableToolbarMotionSceneInput): TableToolbarMotionScene {
+  if (!hasMeasuredSize || !prevCommitted) {
+    return 'initial-measure';
+  }
+  if (
+    prevCommitted.tableStartLine !== tableStartLine ||
+    prevCommitted.placement !== placement
+  ) {
+    return 'table-or-placement-switch';
+  }
+  return 'viewport-sync';
+}
+

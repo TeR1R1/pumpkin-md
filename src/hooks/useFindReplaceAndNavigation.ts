@@ -3,9 +3,12 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { playKeySound } from '../utils/soundEngineLoader';
 import { cursorMetricsStore } from '../stores/cursorMetricsStore';
 import {
+  captureHeadingFoldCurtainSnapshot,
   consumeHeadingFoldRemapped,
   getExpandedHeadingsForLine,
+  peekPendingHeadingFoldCurtain,
   remapCollapsedHeadingLines,
+  stagePendingHeadingFoldCurtain,
 } from '../utils/headingFoldHelpers';
 import { getErrorMessage } from '../utils/errorHelpers';
 import { findHeadingLineInContent } from '../utils/wikilinkHelpers';
@@ -478,6 +481,30 @@ export function useFindReplaceAndNavigation({
       const docPath = currentDoc.path;
       const sec = docBlockMeta.headingSections.get(headingLineIdx);
       const isCurrentlyCollapsed = currentCollapsedHeadingSet.has(headingLineIdx);
+      if (!isCurrentlyCollapsed && !reducedMotion && !readableMdMode && sec && getLineDomElement) {
+        const existingCurtain = peekPendingHeadingFoldCurtain();
+        const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        const hasFreshSameCurtain = Boolean(
+          existingCurtain &&
+            existingCurtain.docPath === docPath &&
+            existingCurtain.headingLineIdx === headingLineIdx &&
+            now - existingCurtain.timestamp < 240
+        );
+        if (!hasFreshSameCurtain) {
+          const snap = captureHeadingFoldCurtainSnapshot({
+            docPath,
+            headingLineIdx,
+            section: sec,
+            preEl: highlightPreRef?.current ?? null,
+            getLineDomElement,
+            reducedMotion: Boolean(reducedMotion),
+            now,
+          });
+          if (snap) {
+            stagePendingHeadingFoldCurtain(snap);
+          }
+        }
+      }
       if (
         !isCurrentlyCollapsed &&
         sec &&
@@ -521,6 +548,9 @@ export function useFindReplaceAndNavigation({
       cursorLine,
       docLineIndex,
       textareaRef,
+      highlightPreRef,
+      getLineDomElement,
+      reducedMotion,
       readableMdMode,
       setCursorLine,
       setCursorCol,

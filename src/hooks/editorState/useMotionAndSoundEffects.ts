@@ -132,7 +132,9 @@ export function useMotionAndSoundEffects({
   useEffect(() => {
     const root = document.documentElement;
     const morphMs = reducedMotion ? 0 : Math.round(160 * animDurationScale);
+    const tableStyleMs = reducedMotion ? 0 : Math.round(220 * animDurationScale);
     root.style.setProperty('--md-morph-ms', `${morphMs}ms`);
+    root.style.setProperty('--md-table-style-ms', `${tableStyleMs}ms`);
     root.style.setProperty('--md-morph-ease', 'cubic-bezier(0.22, 1, 0.36, 1)');
     root.style.setProperty('--md-collapse-scale', mdCollapseStyle === 'scale' ? '0' : '0.88');
     root.style.setProperty('--md-anim-scale', String(animDurationScale));

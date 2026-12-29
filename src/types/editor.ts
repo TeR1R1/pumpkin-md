@@ -32,6 +32,10 @@ export interface PushActionSnapshot {
   deltaPx?: number;
   linesAdded?: number;
   inlineMergedPx?: number;
+  /** 删行前测得的目标行真实 DOM 高度（px），用于软折行多行表格删行精确位移 */
+  removedRowHeightPx?: number;
+  /** 删列前测得的目标列真实 DOM 宽度（px），用于不等宽列删除精确补位 */
+  removedColWidthPx?: number;
   timestamp: number;
 }
 

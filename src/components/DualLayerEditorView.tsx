@@ -13,8 +13,13 @@ import { Sparkles } from 'lucide-react';
 import { DualLayerCanvas } from './DualLayerCanvas';
 import { extractLineRichPreviewItems } from '../utils/richBlockHelpers';
 import {
+  captureHeadingFoldCurtainSnapshot,
+  clearPendingHeadingFoldCurtain,
   computeHeadingFoldTransitionPlan,
   computeHiddenLineSet,
+  consumePendingHeadingFoldCurtain,
+  stagePendingHeadingFoldCurtain,
+  type PendingHeadingFoldCurtainSnapshot,
 } from '../utils/headingFoldHelpers';
 import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
@@ -35,6 +40,8 @@ import {
   getCachedTableMotionHelpers,
   isTableEditPushAction,
   loadTableMotionHelpers,
+  prewarmTableMotionHelpers,
+  shouldApplyAsyncTableMotion,
 } from '../utils/tableMotionLoader';
 import { resolveLineMeasureTargets } from '../utils/caretDomMeasure';
 import { caretVisualStore } from '../stores/caretVisualStore';
@@ -810,14 +817,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
   totalLinesCountRef.current = docLineIndex.lines.length;
   const activeInlinePushCleanupRef = useRef<(() => void) | null>(null);
   const activeFoldCurtainCleanupRef = useRef<(() => void) | null>(null);
-  const pendingFoldCurtainRef = useRef<{
-    docPath: string;
-    headingLineIdx: number;
-    curtainTopPx: number;
-    curtainHeightPx: number;
-    fragment: DocumentFragment;
-    timestamp: number;
-  } | null>(null);
+  const pendingFoldCurtainRef = useRef<PendingHeadingFoldCurtainSnapshot | null>(null);
 
   useEffect(() => {
     return () => {
@@ -826,6 +826,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
       activeFoldCurtainCleanupRef.current?.();
       activeFoldCurtainCleanupRef.current = null;
       pendingFoldCurtainRef.current = null;
+      clearPendingHeadingFoldCurtain();
     };
   }, []);
 
@@ -899,8 +900,12 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
   const snapMeasureHostRef = useRef<HTMLPreElement | null>(null);
   const prevEditorFocusedRef = useRef<boolean>(false);
   const activeTableMotionAnimsRef = useRef<Animation[]>([]);
+  const tableMotionGenerationRef = useRef<number>(0);
+  const currentDocPathRef = useRef<string>(currentDoc?.path || '');
+  currentDocPathRef.current = currentDoc?.path || '';
 
   const cancelActiveTableMotionAnims = useCallback(() => {
+    tableMotionGenerationRef.current += 1;
     const active = activeTableMotionAnimsRef.current;
     if (active.length === 0) return;
     for (let i = 0; i < active.length; i++) {
@@ -914,6 +919,36 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
   }, []);
 
   useEffect(() => cancelActiveTableMotionAnims, [cancelActiveTableMotionAnims]);
+
+  // 文档包含表格时立即预热表格动效模块，否则在编辑器空闲期按需预热以消除首次操作冷启动延迟
+  const docHasTable = docBlockMeta.tableMetaMap.size > 0;
+  useEffect(() => {
+    if (isExitingView || !currentDoc?.path) return;
+    if (docHasTable) {
+      prewarmTableMotionHelpers();
+      return;
+    }
+    if (typeof window === 'undefined') return;
+    const ric = (
+      window as unknown as {
+        requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+        cancelIdleCallback?: (id: number) => void;
+      }
+    ).requestIdleCallback;
+    const cic = (
+      window as unknown as {
+        cancelIdleCallback?: (id: number) => void;
+      }
+    ).cancelIdleCallback;
+    if (typeof ric === 'function') {
+      const idleId = ric(() => prewarmTableMotionHelpers(), { timeout: 1500 });
+      return () => {
+        if (typeof cic === 'function') cic(idleId);
+      };
+    }
+    const timerId = window.setTimeout(() => prewarmTableMotionHelpers(), 600);
+    return () => window.clearTimeout(timerId);
+  }, [isExitingView, currentDoc?.path, docHasTable]);
 
   // Synchronously measure Caret after React commits updated <pre> DOM, animate line-wrap height changes when syntax unfolds/collapses, and run smooth text movement transition
   useLayoutEffect(() => {
@@ -1101,8 +1136,10 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     if (didCollapseChange) {
       activeFoldCurtainCleanupRef.current?.();
       activeFoldCurtainCleanupRef.current = null;
-      const pendingCurtain = pendingFoldCurtainRef.current;
+      const localCurtain = pendingFoldCurtainRef.current;
       pendingFoldCurtainRef.current = null;
+      const stagedCurtain = consumePendingHeadingFoldCurtain();
+      const pendingCurtain = localCurtain ?? stagedCurtain;
 
       const foldPlan = computeHeadingFoldTransitionPlan(
         prevHiddenRecord.set,
@@ -1497,6 +1534,8 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     }
 
     if (isTableEditPushAction(action)) {
+      cancelActiveTableMotionAnims();
+      const expectedGeneration = tableMotionGenerationRef.current;
       const tableMotionParams = {
         action,
         preEl,
@@ -1512,9 +1551,24 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
       if (cachedTableMotion) {
         activeTableMotionAnimsRef.current = cachedTableMotion.runTableEditMotion(tableMotionParams);
       } else {
-        void loadTableMotionHelpers().then((mod) => {
-          activeTableMotionAnimsRef.current = mod.runTableEditMotion(tableMotionParams);
-        });
+        void loadTableMotionHelpers()
+          .then((mod) => {
+            if (
+              !shouldApplyAsyncTableMotion({
+                expectedGeneration,
+                currentGeneration: tableMotionGenerationRef.current,
+                expectedDocPath: docPath,
+                currentDocPath: currentDocPathRef.current,
+                actionTimestamp: action.timestamp,
+                now: performance.now(),
+                isHostConnected: preEl.isConnected !== false,
+              })
+            ) {
+              return;
+            }
+            activeTableMotionAnimsRef.current = mod.runTableEditMotion(tableMotionParams);
+          })
+          .catch(() => {});
       }
       return scheduleNoMorphCleanup();
     }
@@ -1524,6 +1578,8 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     );
     if (reducedMotion) {
       if (isTableRowSwapAction) {
+        cancelActiveTableMotionAnims();
+        const expectedGeneration = tableMotionGenerationRef.current;
         const movedDiv = getLineDomElement(preEl, action.lineIdx);
         const cells = movedDiv
           ? Array.from(
@@ -1538,23 +1594,38 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
           cachedTableMotion.playTableLandingPulse({
             elements: cells,
             accentColor: 'transparent',
-            durationMs: 110,
+            durationMs: cachedTableMotion.computeTableMotionDuration(280, animDurationScale, true),
             reducedMotion: true,
             anims,
           });
           activeTableMotionAnimsRef.current = anims;
         } else {
-          void loadTableMotionHelpers().then((mod) => {
-            const anims: Animation[] = [];
-            mod.playTableLandingPulse({
-              elements: cells,
-              accentColor: 'transparent',
-              durationMs: 110,
-              reducedMotion: true,
-              anims,
-            });
-            activeTableMotionAnimsRef.current = anims;
-          });
+          void loadTableMotionHelpers()
+            .then((mod) => {
+              if (
+                !shouldApplyAsyncTableMotion({
+                  expectedGeneration,
+                  currentGeneration: tableMotionGenerationRef.current,
+                  expectedDocPath: docPath,
+                  currentDocPath: currentDocPathRef.current,
+                  actionTimestamp: action.timestamp,
+                  now: performance.now(),
+                  isHostConnected: preEl.isConnected !== false,
+                })
+              ) {
+                return;
+              }
+              const anims: Animation[] = [];
+              mod.playTableLandingPulse({
+                elements: cells,
+                accentColor: 'transparent',
+                durationMs: mod.computeTableMotionDuration(280, animDurationScale, true),
+                reducedMotion: true,
+                anims,
+              });
+              activeTableMotionAnimsRef.current = anims;
+            })
+            .catch(() => {});
         }
       }
       return scheduleNoMorphCleanup();
@@ -1791,15 +1862,31 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
             anims: activeTableMotionAnimsRef.current,
           });
         } else {
-          void loadTableMotionHelpers().then((mod) => {
-            mod.playTableLandingPulse({
-              elements: movedCells,
-              accentColor,
-              durationMs: mod.computeTableMotionDuration(340, animDurationScale, false),
-              reducedMotion: false,
-              anims: activeTableMotionAnimsRef.current,
-            });
-          });
+          const expectedGeneration = tableMotionGenerationRef.current;
+          void loadTableMotionHelpers()
+            .then((mod) => {
+              if (
+                !shouldApplyAsyncTableMotion({
+                  expectedGeneration,
+                  currentGeneration: tableMotionGenerationRef.current,
+                  expectedDocPath: docPath,
+                  currentDocPath: currentDocPathRef.current,
+                  actionTimestamp: action.timestamp,
+                  now: performance.now(),
+                  isHostConnected: preEl.isConnected !== false,
+                })
+              ) {
+                return;
+              }
+              mod.playTableLandingPulse({
+                elements: movedCells,
+                accentColor,
+                durationMs: mod.computeTableMotionDuration(340, animDurationScale, false),
+                reducedMotion: false,
+                anims: activeTableMotionAnimsRef.current,
+              });
+            })
+            .catch(() => {});
         }
       }
     } else if (action.type === 'tab-lines') {
@@ -2129,36 +2216,17 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
             collapseTrigger.getAttribute('aria-expanded') === 'false' ||
             currentCollapsedHeadingSet.has(collapseLineIdx);
           if (Number.isFinite(collapseLineIdx) && !isExpandingClick) {
-            const sec = docBlockMeta.headingSections.get(collapseLineIdx);
-            const preEl = highlightPreRef.current;
-            if (sec && sec.hiddenCount > 0 && preEl) {
-              const frag = document.createDocumentFragment();
-              let firstTop = -1;
-              let lastBottom = 0;
-              const maxCloneEnd = Math.min(sec.endLineIdx, sec.lineIdx + 48);
-              for (let idx = sec.lineIdx + 1; idx <= maxCloneEnd; idx++) {
-                const lineDiv = getLineDomElement(preEl, idx);
-                if (!lineDiv) continue;
-                if (firstTop < 0) {
-                  firstTop = lineDiv.offsetTop;
-                }
-                lastBottom = Math.max(lastBottom, lineDiv.offsetTop + lineDiv.offsetHeight);
-                const clone = lineDiv.cloneNode(true) as HTMLElement;
-                clone.removeAttribute('data-line-idx');
-                clone.removeAttribute('data-push-no-morph');
-                clone.style.pointerEvents = 'none';
-                frag.appendChild(clone);
-              }
-              if (firstTop >= 0 && lastBottom > firstTop) {
-                pendingFoldCurtainRef.current = {
-                  docPath: currentDoc.path,
-                  headingLineIdx: collapseLineIdx,
-                  curtainTopPx: firstTop,
-                  curtainHeightPx: lastBottom - firstTop,
-                  fragment: frag,
-                  timestamp: performance.now(),
-                };
-              }
+            const snap = captureHeadingFoldCurtainSnapshot({
+              docPath: currentDoc.path,
+              headingLineIdx: collapseLineIdx,
+              section: docBlockMeta.headingSections.get(collapseLineIdx),
+              preEl: highlightPreRef.current,
+              getLineDomElement,
+              reducedMotion,
+            });
+            if (snap) {
+              pendingFoldCurtainRef.current = snap;
+              stagePendingHeadingFoldCurtain(snap);
             }
           }
         }

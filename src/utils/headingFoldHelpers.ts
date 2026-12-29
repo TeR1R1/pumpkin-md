@@ -778,3 +778,104 @@ export function consumeHeadingFoldRemapped(path: string, content: string): boole
   return false;
 }
 
+export interface PendingHeadingFoldCurtainSnapshot {
+  docPath: string;
+  headingLineIdx: number;
+  curtainTopPx: number;
+  curtainHeightPx: number;
+  fragment: DocumentFragment;
+  timestamp: number;
+}
+
+export interface CaptureHeadingFoldCurtainInput<TPre extends HTMLElement = HTMLElement> {
+  docPath: string;
+  headingLineIdx: number;
+  section: HeadingSectionRange | undefined;
+  preEl: TPre | null;
+  getLineDomElement: (preEl: TPre | null, lineIdx: number) => HTMLElement | null;
+  reducedMotion: boolean;
+  now?: number;
+}
+
+/**
+ * 在标题折叠状态提交之前同步克隆即将收起的可见行视觉快照，供 DualLayerEditorView 渲染统一的折叠幕布动画。
+ * 鼠标点击、键盘快捷键、大纲点击与分屏侧栏共享此采集方法。
+ */
+export function captureHeadingFoldCurtainSnapshot<TPre extends HTMLElement = HTMLElement>({
+  docPath,
+  headingLineIdx,
+  section,
+  preEl,
+  getLineDomElement,
+  reducedMotion,
+  now = typeof performance !== 'undefined' ? performance.now() : Date.now(),
+}: CaptureHeadingFoldCurtainInput<TPre>): PendingHeadingFoldCurtainSnapshot | null {
+  if (
+    reducedMotion ||
+    !docPath ||
+    !section ||
+    section.hiddenCount <= 0 ||
+    !preEl ||
+    typeof document === 'undefined' ||
+    typeof document.createDocumentFragment !== 'function'
+  ) {
+    return null;
+  }
+
+  const frag = document.createDocumentFragment();
+  let firstTop = -1;
+  let lastBottom = 0;
+  const maxCloneEnd = Math.min(section.endLineIdx, section.lineIdx + 48);
+  for (let idx = section.lineIdx + 1; idx <= maxCloneEnd; idx++) {
+    const lineDiv = getLineDomElement(preEl, idx);
+    if (!lineDiv) continue;
+    if (firstTop < 0) {
+      firstTop = lineDiv.offsetTop;
+    }
+    lastBottom = Math.max(lastBottom, lineDiv.offsetTop + lineDiv.offsetHeight);
+    const clone = lineDiv.cloneNode(true) as HTMLElement;
+    clone.removeAttribute('data-line-idx');
+    clone.removeAttribute('data-push-no-morph');
+    if (clone.style) {
+      clone.style.pointerEvents = 'none';
+    }
+    frag.appendChild(clone);
+  }
+
+  if (firstTop < 0 || lastBottom <= firstTop) {
+    return null;
+  }
+
+  return {
+    docPath,
+    headingLineIdx,
+    curtainTopPx: firstTop,
+    curtainHeightPx: lastBottom - firstTop,
+    fragment: frag,
+    timestamp: now,
+  };
+}
+
+let pendingHeadingFoldCurtain: PendingHeadingFoldCurtainSnapshot | null = null;
+
+export function stagePendingHeadingFoldCurtain(
+  snapshot: PendingHeadingFoldCurtainSnapshot | null
+): void {
+  pendingHeadingFoldCurtain = snapshot;
+}
+
+export function peekPendingHeadingFoldCurtain(): PendingHeadingFoldCurtainSnapshot | null {
+  return pendingHeadingFoldCurtain;
+}
+
+export function consumePendingHeadingFoldCurtain(): PendingHeadingFoldCurtainSnapshot | null {
+  const current = pendingHeadingFoldCurtain;
+  pendingHeadingFoldCurtain = null;
+  return current;
+}
+
+export function clearPendingHeadingFoldCurtain(): void {
+  pendingHeadingFoldCurtain = null;
+}
+
+

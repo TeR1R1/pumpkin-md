@@ -14,6 +14,7 @@ import {
   resolveTableMotionMode,
   runTableEditMotion,
 } from '../src/utils/tableMotionHelpers';
+import { shouldApplyAsyncTableMotion } from '../src/utils/tableMotionLoader';
 
 interface RecordedAnim {
   keyframes: Keyframe[];
@@ -23,7 +24,8 @@ interface RecordedAnim {
 
 function createMockElement(opts?: {
   clientWidth?: number;
-  rect?: { left: number; right: number; width: number };
+  offsetHeight?: number;
+  rect?: { left: number; right: number; width: number; height?: number };
   role?: string;
   col?: number;
   queryMap?: Record<string, HTMLElement | null>;
@@ -37,13 +39,14 @@ function createMockElement(opts?: {
 
   const el = {
     clientWidth: opts?.clientWidth ?? rect.width,
+    offsetHeight: opts?.offsetHeight ?? rect.height ?? 0,
     getBoundingClientRect: () => ({
       left: rect.left,
       right: rect.right,
       width: rect.width,
       top: 0,
-      bottom: 24,
-      height: 24,
+      bottom: rect.height ?? 24,
+      height: rect.height ?? 24,
       x: rect.left,
       y: 0,
       toJSON: () => ({}),
@@ -401,6 +404,174 @@ describe('runTableEditMotion WAAPI execution & reducedMotion degradation', () =>
       assert.equal(movedCell.__animations[0].cancelled, true);
     });
   });
+
+  it('uses real DOM offsetHeight on table-row-insert, removedRowHeightPx on table-row-delete, and removedColWidthPx on wide table-col-delete', () => {
+    withMockElementPrototype(() => {
+      const preEl = createMockElement();
+
+      // 1. 软折行多行新行（offsetHeight = 84px，远大于单行 exactLineHeightPx = 28px）
+      const newRowMotion = createMockElement();
+      const belowRowMotion = createMockElement();
+      const newRowDiv = createMockElement({
+        offsetHeight: 84,
+        queryMap: { '[data-line-motion="true"]': newRowMotion },
+        queryAllMap: { '.md-table-cell-align': [] },
+      });
+      const belowRowDiv = createMockElement({
+        offsetHeight: 28,
+        queryMap: { '[data-line-motion="true"]': belowRowMotion },
+      });
+      runTableEditMotion({
+        action: { type: 'table-row-insert', lineIdx: 2, endLineIdx: 3, linesAdded: 1, timestamp: 10 },
+        preEl,
+        getLineDomElement: (_pre, idx) => (idx === 2 ? newRowDiv : idx === 3 ? belowRowDiv : null),
+        curLineCount: 4,
+        exactLineHeightPx: 28,
+        fontSize: 16,
+        animDurationScale: 1,
+        reducedMotion: false,
+        viewportEndIdx: 10,
+      });
+      assert.equal(belowRowMotion.__animations.length, 1);
+      assert.equal(belowRowMotion.__animations[0].keyframes[0].transform, 'translate3d(0, -84px, 0)');
+
+      // 2. 删除多行软折行目标行（快照记录 removedRowHeightPx = 92px）
+      const shiftedMotion = createMockElement();
+      const shiftedDiv = createMockElement({
+        queryMap: { '[data-line-motion="true"]': shiftedMotion },
+        queryAllMap: { '.md-table-cell-align:not([data-table-cell-role="sep"])': [] },
+      });
+      runTableEditMotion({
+        action: {
+          type: 'table-row-delete',
+          lineIdx: 2,
+          linesAdded: -1,
+          removedRowHeightPx: 92,
+          timestamp: 20,
+        },
+        preEl,
+        getLineDomElement: (_pre, idx) => (idx === 2 ? shiftedDiv : null),
+        curLineCount: 3,
+        exactLineHeightPx: 28,
+        fontSize: 16,
+        animDurationScale: 1,
+        reducedMotion: false,
+        viewportEndIdx: 10,
+      });
+      assert.equal(shiftedMotion.__animations.length, 1);
+      assert.equal(shiftedMotion.__animations[0].keyframes[0].transform, 'translate3d(0, 92px, 0)');
+
+      // 3. 删除超宽列（快照记录 removedColWidthPx = 240px，不被 120px 截断也不退回约 50px 估算）
+      const col0 = createMockElement({ rect: { left: 0, right: 90, width: 90 }, role: 'body', col: 0 });
+      const col1 = createMockElement({ rect: { left: 100, right: 200, width: 100 }, role: 'body', col: 1 });
+      const rowDiv = createMockElement({
+        queryAllMap: { '.md-table-cell-align': [col0, col1] },
+      });
+      runTableEditMotion({
+        action: {
+          type: 'table-col-delete',
+          lineIdx: 0,
+          endLineIdx: 0,
+          colIdx: 1,
+          removedColWidthPx: 240,
+          timestamp: 30,
+        },
+        preEl,
+        getLineDomElement: () => rowDiv,
+        curLineCount: 1,
+        exactLineHeightPx: 28,
+        fontSize: 16,
+        animDurationScale: 1,
+        reducedMotion: false,
+        viewportEndIdx: 10,
+      });
+      assert.equal(col1.__animations[0].keyframes[0].transform, 'translate3d(240px, 0, 0)');
+
+      // 4. 减弱动效统一使用 computeTableMotionDuration（100ms），不再硬编码 110ms
+      const reducedRowMotion = createMockElement();
+      const reducedRowDiv = createMockElement({
+        offsetHeight: 28,
+        queryMap: { '[data-line-motion="true"]': reducedRowMotion },
+        queryAllMap: { '.md-table-cell-align': [] },
+      });
+      runTableEditMotion({
+        action: { type: 'table-row-insert', lineIdx: 1, endLineIdx: 1, linesAdded: 1, timestamp: 40 },
+        preEl,
+        getLineDomElement: () => reducedRowDiv,
+        curLineCount: 2,
+        exactLineHeightPx: 28,
+        fontSize: 16,
+        animDurationScale: 1,
+        reducedMotion: true,
+        viewportEndIdx: 10,
+      });
+      assert.equal(reducedRowMotion.__animations[0].options.duration, 100);
+    });
+  });
+
+  it('guards async cold-start table motion against stale generation, doc switch, timeout, and disconnected host', () => {
+    assert.equal(
+      shouldApplyAsyncTableMotion({
+        expectedGeneration: 3,
+        currentGeneration: 3,
+        expectedDocPath: '/notes/a.md',
+        currentDocPath: '/notes/a.md',
+        actionTimestamp: 1000,
+        now: 1120,
+        isHostConnected: true,
+      }),
+      true
+    );
+    // 后续编辑递增代际号 -> 静默放弃
+    assert.equal(
+      shouldApplyAsyncTableMotion({
+        expectedGeneration: 3,
+        currentGeneration: 4,
+        expectedDocPath: '/notes/a.md',
+        currentDocPath: '/notes/a.md',
+        actionTimestamp: 1000,
+        now: 1050,
+      }),
+      false
+    );
+    // 切换文档 -> 静默放弃
+    assert.equal(
+      shouldApplyAsyncTableMotion({
+        expectedGeneration: 3,
+        currentGeneration: 3,
+        expectedDocPath: '/notes/a.md',
+        currentDocPath: '/notes/b.md',
+        actionTimestamp: 1000,
+        now: 1050,
+      }),
+      false
+    );
+    // 超过冷启动时间窗 -> 静默放弃
+    assert.equal(
+      shouldApplyAsyncTableMotion({
+        expectedGeneration: 3,
+        currentGeneration: 3,
+        expectedDocPath: '/notes/a.md',
+        currentDocPath: '/notes/a.md',
+        actionTimestamp: 1000,
+        now: 1250,
+      }),
+      false
+    );
+    // 宿主节点已卸载 -> 静默放弃
+    assert.equal(
+      shouldApplyAsyncTableMotion({
+        expectedGeneration: 3,
+        currentGeneration: 3,
+        expectedDocPath: '/notes/a.md',
+        currentDocPath: '/notes/a.md',
+        actionTimestamp: 1000,
+        now: 1050,
+        isHostConnected: false,
+      }),
+      false
+    );
+  });
 });
 
 describe('table edit animation CSS & zero-offset invariants', () => {
@@ -422,7 +593,7 @@ describe('table edit animation CSS & zero-offset invariants', () => {
     assert.match(reducedBlock, /\.md-table-pipe/);
   });
 
-  it('cancels active table animations before measuring caret in DualLayerEditorView', () => {
+  it('cancels active table animations before measuring caret in DualLayerEditorView and eliminates hardcoded 110ms / static 220ms style transitions', () => {
     const viewPath = path.resolve(process.cwd(), 'src/components/DualLayerEditorView.tsx');
     const src = fs.readFileSync(viewPath, 'utf8');
     const cancelIdx = src.indexOf('cancelActiveTableMotionAnims();');
@@ -430,5 +601,24 @@ describe('table edit animation CSS & zero-offset invariants', () => {
     assert.notEqual(cancelIdx, -1);
     assert.notEqual(measureIdx, -1);
     assert.ok(cancelIdx < measureIdx, '必须先清理进行中的表格动效再执行光标坐标测量');
+    assert.match(src, /tableMotionGenerationRef/);
+    assert.match(src, /shouldApplyAsyncTableMotion/);
+    assert.match(src, /prewarmTableMotionHelpers/);
+    assert.doesNotMatch(src, /durationMs:\s*110\b/);
+
+    const helpersSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/utils/tableMotionHelpers.ts'),
+      'utf8'
+    );
+    assert.doesNotMatch(helpersSrc, /duration:\s*110\b/);
+
+    const motionEffectsSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/hooks/editorState/useMotionAndSoundEffects.ts'),
+      'utf8'
+    );
+    assert.match(motionEffectsSrc, /root\.style\.setProperty\('--md-table-style-ms'/);
+
+    const cssSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/index.css'), 'utf8');
+    assert.match(cssSrc, /var\(--md-table-style-ms,\s*calc\(220ms \* var\(--md-anim-scale,\s*1\)\)\)/);
   });
 });
