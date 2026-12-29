@@ -2249,6 +2249,54 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     ]
   );
 
+  const handleEditorSurfaceKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLDivElement>) => {
+      if (e.nativeEvent.isComposing || e.key === 'Process' || e.keyCode === 229) return;
+      if ((e.key !== 'Enter' && e.key !== ' ') || !currentDoc) return;
+      const targetEl = e.target as HTMLElement | null;
+      const collapseTrigger = targetEl?.closest?.(
+        '[data-heading-collapse-line]'
+      ) as HTMLElement | null;
+      if (!collapseTrigger) return;
+      const collapseLineIdx = Number(
+        collapseTrigger.getAttribute('data-heading-collapse-line')
+      );
+      if (!Number.isFinite(collapseLineIdx)) return;
+
+      e.preventDefault();
+      e.stopPropagation();
+
+      const isExpanding =
+        collapseTrigger.getAttribute('data-heading-fold-summary') === 'true' ||
+        collapseTrigger.getAttribute('aria-expanded') === 'false' ||
+        currentCollapsedHeadingSet.has(collapseLineIdx);
+      if (!isExpanding && !reducedMotion) {
+        const snap = captureHeadingFoldCurtainSnapshot({
+          docPath: currentDoc.path,
+          headingLineIdx: collapseLineIdx,
+          section: docBlockMeta.headingSections.get(collapseLineIdx),
+          preEl: highlightPreRef.current,
+          getLineDomElement,
+          reducedMotion,
+        });
+        if (snap) {
+          pendingFoldCurtainRef.current = snap;
+          stagePendingHeadingFoldCurtain(snap);
+        }
+      }
+      toggleHeadingCollapse(collapseLineIdx);
+    },
+    [
+      currentDoc,
+      currentCollapsedHeadingSet,
+      reducedMotion,
+      docBlockMeta.headingSections,
+      highlightPreRef,
+      getLineDomElement,
+      toggleHeadingCollapse,
+    ]
+  );
+
   const wikilinkPreviewMounted = useHasActivated(
     expWikilinkPreview && Boolean(wikilinkPreviewState)
   );
@@ -2366,6 +2414,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
                     onMouseMove={handleEditorMouseMove}
                     onMouseUp={handleEditorMouseUp}
                     onContextMenu={handleEditorContextMenu}
+                    onSurfaceKeyDown={handleEditorSurfaceKeyDown}
                     hoveringCheckbox={hoveringCheckbox}
                     hoveringCodeCopy={hoveringCodeCopy}
                     isEmpty={currentDoc.content.length === 0}

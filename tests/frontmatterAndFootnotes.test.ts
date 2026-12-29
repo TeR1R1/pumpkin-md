@@ -25,6 +25,7 @@ import {
   renderSemanticHighlightedDocument,
 } from '../src/utils/semanticHighlightRenderer';
 import { renderRichLiveMarkdown } from '../src/utils/readableMarkdownRenderer';
+import { SafeImagePreview } from '../src/components/RichMediaBlocks';
 import {
   createSlashCommandItems,
   filterSlashCommands,
@@ -359,5 +360,112 @@ describe('Slash commands: /frontmatter & /footnote', () => {
     const fnResolved = resolveSlashCommandInsert(fnMatches[0]);
     assert.equal(fnResolved.text, '[^1]\n\n[^1]: ');
     assert.equal(fnResolved.cursorOffset, fnResolved.text.length);
+  });
+});
+
+describe('Keyboard accessibility for editor heading fold controls, reader checkboxes, lightbox images, and frontmatter card', () => {
+  it('renders focusable heading fold trigger & collapsed summary badge with tabIndex=0 and focus-visible:opacity-100', () => {
+    const content = '# 主标题\n第一段\n## 子标题\n子段落';
+    const lines = content.split('\n');
+    const meta = computeDocumentBlockMeta(lines);
+    const html = renderToStaticMarkup(
+      React.createElement(
+        'pre',
+        null,
+        renderSemanticHighlightedDocument(
+          content,
+          Object.values(DARK_PALETTES)[0],
+          -1,
+          -1,
+          true,
+          false,
+          undefined,
+          true,
+          false,
+          true,
+          19,
+          'minimal',
+          'card',
+          'accent-bar',
+          lines,
+          meta,
+          0,
+          Number.MAX_SAFE_INTEGER,
+          0,
+          0,
+          -1,
+          undefined,
+          1,
+          new Set([2]),
+          'line',
+          -1,
+          'hover'
+        )
+      )
+    );
+
+    // Left fold trigger is keyboard-focusable and reveals on focus-visible
+    assert.match(html, /data-heading-fold-trigger="true"[^>]*role="button"[^>]*tabindex="0"/);
+    assert.match(html, /focus-visible:opacity-100/);
+    assert.match(html, /focus-ring-surface/);
+    // Collapsed right summary badge is also keyboard-focusable
+    assert.match(html, /data-heading-fold-summary="true"[^>]*role="button"[^>]*tabindex="0"/);
+  });
+
+  it('renders reading-mode task checkboxes with role="checkbox", aria-checked, and descriptive aria-label, plus keyboard source-jump button on FrontmatterCollapsibleCard', () => {
+    const content = [
+      '---',
+      'title: 无障碍测试',
+      '---',
+      '- [ ] 待完成事项',
+      '- [x] 已完成事项',
+    ].join('\n');
+
+    const html = renderWithMotion(
+      React.createElement(
+        'div',
+        null,
+        renderRichLiveMarkdown(
+          content,
+          Object.values(LIGHT_PALETTES)[0],
+          false,
+          undefined,
+          true,
+          () => {}
+        )
+      )
+    );
+
+    // Frontmatter card provides sibling native "编辑源码" button alongside toggle button
+    assert.ok(html.includes('data-testid="frontmatter-toggle-btn"'));
+    assert.ok(html.includes('data-testid="frontmatter-edit-source-btn"'));
+    assert.ok(html.includes('编辑源码'));
+    assert.ok(html.includes('aria-label="编辑文档属性源码"'));
+
+    // Reading-mode checkboxes declare role="checkbox", aria-checked, and aria-label
+    assert.match(
+      html,
+      /role="checkbox"[^>]*aria-checked="false"[^>]*aria-label="勾选完成任务：待完成事项"/
+    );
+    assert.match(
+      html,
+      /role="checkbox"[^>]*aria-checked="true"[^>]*aria-label="取消勾选任务：已完成事项"/
+    );
+  });
+
+  it('renders SafeImagePreview with exactly one focusable button Tab stop for lightbox images', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(SafeImagePreview, {
+        alt: '架构示意图',
+        rawUrl: 'https://example.com/diagram.png',
+        darkMode: true,
+        onOpenLightbox: () => {},
+      })
+    );
+
+    const buttonMatches = html.match(/<button\b/g) || [];
+    assert.equal(buttonMatches.length, 1, '每张支持灯箱的图片仅应包含 1 个可聚焦 button 停靠点');
+    assert.ok(html.includes('data-testid="safe-image-lightbox-trigger"'));
+    assert.match(html, /<span[^>]*aria-hidden="true"[^>]*data-testid="safe-image-lightbox-badge"/);
   });
 });

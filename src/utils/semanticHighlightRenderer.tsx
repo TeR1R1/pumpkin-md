@@ -1593,6 +1593,7 @@ export interface EditorLineProps {
   headingSection?: HeadingSectionRange | null;
   isHeadingCollapsed?: boolean;
   headingCollapseHintMode?: HeadingCollapseHintMode;
+  onToggleHeadingCollapse?: (lineIdx: number) => void;
   tableMeta: TableLineMeta | null;
   pushAnchorCol?: number;
   sentenceFocusStart?: number;
@@ -1630,6 +1631,7 @@ export const MemoizedEditorLine = React.memo(
     headingSection = null,
     isHeadingCollapsed = false,
     headingCollapseHintMode = 'always',
+    onToggleHeadingCollapse,
     tableMeta,
     pushAnchorCol = -1,
     sentenceFocusStart = -1,
@@ -1757,15 +1759,26 @@ export const MemoizedEditorLine = React.memo(
               data-heading-collapse-line={lineIdx}
               data-heading-fold-trigger="true"
               role="button"
+              tabIndex={0}
               aria-expanded={!isHeadingCollapsed}
               aria-label={isHeadingCollapsed ? '展开章节' : '折叠章节'}
               title={isHeadingCollapsed ? '展开章节' : '折叠章节'}
-              className={`md-heading-fold-trigger pointer-events-auto cursor-pointer select-none absolute -left-6 top-1/2 -translate-y-1/2 inline-flex items-center justify-center w-[18px] h-[18px] rounded-full z-20 ${
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || e.key === 'Process' || e.keyCode === 229) return;
+                if (e.key === 'Enter' || e.key === ' ') {
+                  if (onToggleHeadingCollapse) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onToggleHeadingCollapse(lineIdx);
+                  }
+                }
+              }}
+              className={`md-heading-fold-trigger pointer-events-auto cursor-pointer select-none absolute -left-6 top-1/2 -translate-y-1/2 inline-flex items-center justify-center w-[18px] h-[18px] rounded-full z-20 focus-ring-surface ${
                 isHeadingCollapsed
                   ? 'opacity-100 text-[var(--md-heading)] hover:bg-[var(--accent-primary-soft)]'
                   : headingCollapseHintMode === 'always' || isLineActive
                   ? 'opacity-100 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
-                  : 'opacity-0 group-hover/heading:opacity-100 hover:opacity-100 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
+                  : 'opacity-0 group-hover/heading:opacity-100 hover:opacity-100 focus-visible:opacity-100 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
               }`}
             >
               <ChevronRight
@@ -1782,9 +1795,20 @@ export const MemoizedEditorLine = React.memo(
               data-heading-collapse-line={lineIdx}
               data-heading-fold-summary="true"
               role="button"
+              tabIndex={0}
               aria-label={`展开已折叠的 ${headingSection.hiddenCount} 行`}
               title={`点击展开已折叠的 ${headingSection.hiddenCount} 行`}
-              className="md-heading-fold-summary pointer-events-auto cursor-pointer select-none absolute right-0 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] leading-none font-editorial-mono tabular-nums z-20 bg-[var(--surface-control)] text-[var(--text-muted)] hover:bg-[var(--accent-primary-soft)] hover:text-[var(--md-heading)]"
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || e.key === 'Process' || e.keyCode === 229) return;
+                if (e.key === 'Enter' || e.key === ' ') {
+                  if (onToggleHeadingCollapse) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onToggleHeadingCollapse(lineIdx);
+                  }
+                }
+              }}
+              className="md-heading-fold-summary pointer-events-auto cursor-pointer select-none absolute right-0 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] leading-none font-editorial-mono tabular-nums z-20 bg-[var(--surface-control)] text-[var(--text-muted)] hover:bg-[var(--accent-primary-soft)] hover:text-[var(--md-heading)] focus-ring-surface"
             >
               <span aria-hidden="true" className="tracking-[0.08em] opacity-75">···</span>
               <span>{headingSection.hiddenCount}</span>

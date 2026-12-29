@@ -1,11 +1,14 @@
 import React, { useEffect, useRef, useCallback } from 'react';
-import { playKeySound } from '../../utils/soundEngineLoader';
 import { copyTextToClipboard } from '../../utils/clipboardHelpers';
-import { cursorMetricsStore } from '../../stores/cursorMetricsStore';
 import type { EditorStateAndPrefs } from '../useEditorStateAndPrefs';
 import type { WorkspaceSyncState } from '../useWorkspaceSync';
 import type { DualLayerMetricsState } from '../useDualLayerMetrics';
 import type { EditorCommandsState } from '../useEditorCommands';
+import {
+  copyFencedCodeBlockAtLine,
+  toggleHeadingFoldSection,
+  toggleTaskCheckboxAtLine,
+} from './editorInlineActions';
 
 /** 指针点击、拖拽选区、悬停检测与右键菜单子钩子所需的最小依赖切片 */
 export type DualLayerPointerInteractionsDeps = Pick<
@@ -87,36 +90,18 @@ export function useDualLayerPointerInteractions({
           const isExpandingClick =
             collapseTrigger.getAttribute('data-heading-fold-summary') === 'true' ||
             collapseTrigger.getAttribute('aria-expanded') === 'false';
-          const sec = docBlockMetaRef.current.headingSections.get(collapseLineIdx);
-          if (
-            !isExpandingClick &&
-            sec &&
-            cursorLine - 1 > sec.lineIdx &&
-            cursorLine - 1 <= sec.endLineIdx
-          ) {
-            const headingLineText = docLineIndexRef.current.lines[collapseLineIdx] || '';
-            const headingEndOffset =
-              (docLineIndexRef.current.lineStartOffsets[collapseLineIdx] ?? 0) +
-              headingLineText.length;
-            ta.setSelectionRange(headingEndOffset, headingEndOffset);
-            setCursorLine(collapseLineIdx + 1);
-            setCursorCol(headingLineText.length + 1);
-            cursorMetricsStore.setCursorPosition(collapseLineIdx + 1, headingLineText.length + 1);
-            setSelectionRange({
-              start: headingEndOffset,
-              end: headingEndOffset,
-              startLine: collapseLineIdx + 1,
-              endLine: collapseLineIdx + 1,
-              text: '',
-            });
-          }
-          setCollapsedHeadingsByDoc((prev) => {
-            const list = prev[currentDoc.path] || [];
-            const exists = list.includes(collapseLineIdx);
-            const nextList = exists
-              ? list.filter((x) => x !== collapseLineIdx)
-              : [...list, collapseLineIdx];
-            return { ...prev, [currentDoc.path]: nextList };
+          toggleHeadingFoldSection({
+            currentDoc,
+            collapseLineIdx,
+            cursorLine,
+            docLineIndexRef,
+            docBlockMetaRef,
+            textareaRef,
+            setCursorLine,
+            setCursorCol,
+            setSelectionRange,
+            setCollapsedHeadingsByDoc,
+            isExpandingHint: isExpandingClick,
           });
           return;
         }
@@ -149,17 +134,15 @@ export function useDualLayerPointerInteractions({
       if (hitLineIdx !== null && currentDoc) {
         e.preventDefault();
         isMouseSelectingRef.current = false;
-        const lines = [...docLineIndexRef.current.lines];
-        const targetLine = lines[hitLineIdx];
-        if (/^(\s*[-*+]\s+)\[ \]/.test(targetLine)) {
-          lines[hitLineIdx] = targetLine.replace(/^(\s*[-*+]\s+)\[ \]/, '$1[x]');
-        } else {
-          lines[hitLineIdx] = targetLine.replace(/^(\s*[-*+]\s+)\[[xX]\]/, '$1[ ]');
-        }
-        applyEditorEdit(lines.join('\n'), undefined, undefined, false);
-        if (expKeySound) {
-          playKeySound('Space', keySoundProfile, keySoundVolume);
-        }
+        toggleTaskCheckboxAtLine({
+          currentDoc,
+          lineIdx: hitLineIdx,
+          docLineIndexRef,
+          applyEditorEdit,
+          expKeySound,
+          keySoundProfile,
+          keySoundVolume,
+        });
         return;
       }
 
@@ -167,23 +150,14 @@ export function useDualLayerPointerInteractions({
       if (hitCodeStartIdx !== null && currentDoc) {
         e.preventDefault();
         isMouseSelectingRef.current = false;
-        const lines = docLineIndexRef.current.lines;
-        const codeLines: string[] = [];
-        for (let i = hitCodeStartIdx + 1; i < lines.length; i++) {
-          if (/^\s*```/.test(lines[i])) break;
-          codeLines.push(lines[i]);
-        }
-        const textToCopy = codeLines.join('\n');
-        const onSuccess = () => {
-          markCodeBlockCopied(hitCodeStartIdx);
-          showToast('已复制代码块内容');
-        };
-        void copyTextToClipboard(textToCopy).then((copiedOk) => {
-          if (copiedOk) {
-            onSuccess();
-          } else {
-            showToast('复制失败');
-          }
+        copyFencedCodeBlockAtLine({
+          currentDoc,
+          targetLineIdx: hitCodeStartIdx,
+          docLineIndexRef,
+          docBlockMetaRef,
+          markCodeBlockCopied,
+          showToast,
+          copyFn: copyTextToClipboard,
         });
         return;
       }
