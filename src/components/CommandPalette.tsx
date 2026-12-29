@@ -31,7 +31,6 @@ import { SearchResultList } from './commandPalette/SearchResultList';
 import { TodosResultList } from './commandPalette/TodosResultList';
 import {
   PALETTE_LISTBOX_ID,
-  PALETTE_MODE_ORDER,
   computeNextFocusTrapIndex,
   cyclePaletteMode,
   getFocusableElements,
@@ -41,6 +40,7 @@ import {
   isInteractiveButtonTarget,
   resolveAltDigitMode,
   resolveFocusRestoreTarget,
+  resolveModeTabBoundaryTarget,
   shouldSwitchModeOnHorizontalArrow,
 } from './commandPalette/keyboardController';
 
@@ -75,6 +75,7 @@ export const CommandPalette = React.memo(function CommandPalette({
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [todoFilter, setTodoFilter] = useState<TodoFilterStatus>('pending');
+  const [todoTagsExpanded, setTodoTagsExpanded] = useState(false);
   const hasHeaderFilterGroup =
     commandPaletteMode === 'search' || commandPaletteMode === 'todos';
   const activeHeaderFilterMode = useRetainedValue<'search' | 'todos'>(
@@ -114,6 +115,7 @@ export const CommandPalette = React.memo(function CommandPalette({
       setQuery('');
       setSelectedIndex(0);
       setTodoFilter('pending');
+      setTodoTagsExpanded(false);
       requestAnimationFrame(() => inputRef.current?.focus());
     } else if (wasOpenRef.current) {
       wasOpenRef.current = false;
@@ -135,6 +137,12 @@ export const CommandPalette = React.memo(function CommandPalette({
   useEffect(() => {
     setSelectedIndex(0);
   }, [commandPaletteMode, query, searchCaseSensitive, searchUseRegex, todoFilter]);
+
+  useEffect(() => {
+    if (commandPaletteMode !== 'todos') {
+      setTodoTagsExpanded(false);
+    }
+  }, [commandPaletteMode]);
 
   useEffect(() => {
     if (!commandPaletteOpen) return;
@@ -255,16 +263,19 @@ export const CommandPalette = React.memo(function CommandPalette({
     const val = e.target.value;
     if (!composingRef.current && commandPaletteMode === 'files') {
       if (val.startsWith('>')) {
+        preserveTabFocusOnModeChangeRef.current = false;
         setCommandPaletteMode('commands');
         setQuery(val.slice(1).trimStart());
         return;
       }
       if (val.startsWith('?')) {
+        preserveTabFocusOnModeChangeRef.current = false;
         setCommandPaletteMode('search');
         setQuery(val.slice(1).trimStart());
         return;
       }
       if (val.startsWith('!')) {
+        preserveTabFocusOnModeChangeRef.current = false;
         setCommandPaletteMode('todos');
         setQuery(val.slice(1).trimStart());
         return;
@@ -364,12 +375,11 @@ export const CommandPalette = React.memo(function CommandPalette({
     ) {
       if (isOnModeTab) {
         e.preventDefault();
-        preserveTabFocusOnModeChangeRef.current = true;
-        setCommandPaletteMode(
-          e.key === 'Home'
-            ? PALETTE_MODE_ORDER[0]
-            : PALETTE_MODE_ORDER[PALETTE_MODE_ORDER.length - 1]
-        );
+        const targetMode = resolveModeTabBoundaryTarget(e.key, commandPaletteMode);
+        if (targetMode !== null) {
+          preserveTabFocusOnModeChangeRef.current = true;
+          setCommandPaletteMode(targetMode);
+        }
         return;
       }
       if (!isOnInput || query === '') {
@@ -441,7 +451,7 @@ export const CommandPalette = React.memo(function CommandPalette({
       : commandPaletteMode === 'commands'
       ? '搜索编辑器指令与设置项…（例如：主题、大纲、分屏、待办）'
       : commandPaletteMode === 'todos'
-      ? '筛选全库待办或输入 #标签 过滤…（空格勾选，回车跳转）'
+      ? '筛选全库待办或输入 #标签 过滤…（空输入空格或 Ctrl/⌘+Enter 勾选，回车跳转）'
       : searchUseRegex
       ? '输入正则表达式进行全库全文检索…'
       : '输入关键词进行全库全文检索…';
@@ -637,6 +647,9 @@ export const CommandPalette = React.memo(function CommandPalette({
                   aria-expanded="true"
                   aria-controls={PALETTE_LISTBOX_ID}
                   aria-activedescendant={activeOptionId}
+                  onFocus={() => {
+                    preserveTabFocusOnModeChangeRef.current = false;
+                  }}
                   onChange={handleInputChange}
                   onCompositionStart={() => { composingRef.current = true; }}
                   onCompositionEnd={() => { composingRef.current = false; }}
@@ -682,41 +695,74 @@ export const CommandPalette = React.memo(function CommandPalette({
               </SmoothCollapse>
 
               <SmoothCollapse open={commandPaletteMode === 'todos' && !todoLoading}>
-                <div className="mt-2 px-1 flex items-center justify-between gap-2 text-[11px] tabular-nums text-[var(--text-muted)]">
+                <div className="mt-2 px-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 text-[11px] tabular-nums text-[var(--text-muted)]">
                   <span className="shrink-0">
                     未完成 <strong className={`font-editorial-mono tabular-nums ${darkMode ? 'text-[#E3E3E3]' : 'text-[#1F1F1F]'}`}>{todoAggregation.counts.pending}</strong>
                     {' · '}已完成 <strong className={`font-editorial-mono tabular-nums ${darkMode ? 'text-[#E3E3E3]' : 'text-[#1F1F1F]'}`}>{todoAggregation.counts.completed}</strong>
                     {' · '}共 <strong className={`font-editorial-mono tabular-nums ${darkMode ? 'text-[#E3E3E3]' : 'text-[#1F1F1F]'}`}>{todoAggregation.counts.docCount}</strong> 篇文档
                   </span>
-                  {todoAggregation.availableTags.length > 0 && (
-                    <div className="flex items-center gap-1 min-w-0 overflow-hidden">
-                      {todoAggregation.availableTags.slice(0, 4).map((tag) => {
-                        const isTagActive = query
-                          .trim()
-                          .split(/\s+/)
-                          .some((t) => t.toLowerCase() === tag.toLowerCase());
-                        return (
+                  {todoAggregation.availableTags.length > 0 && (() => {
+                    const hasOverflowTags = todoAggregation.availableTags.length > 4;
+                    const visibleTags =
+                      todoTagsExpanded || !hasOverflowTags
+                        ? todoAggregation.availableTags
+                        : todoAggregation.availableTags.slice(0, 4);
+                    const hiddenCount = Math.max(0, todoAggregation.availableTags.length - 4);
+                    return (
+                      <div
+                        data-testid="command-palette-todo-tags-bar"
+                        className={`flex items-center gap-1 min-w-0 ${
+                          todoTagsExpanded ? 'flex-wrap basis-full' : 'overflow-hidden'
+                        }`}
+                      >
+                        {visibleTags.map((tag) => {
+                          const isTagActive = query
+                            .trim()
+                            .split(/\s+/)
+                            .some((t) => t.toLowerCase() === tag.toLowerCase());
+                          return (
+                            <button
+                              key={tag}
+                              type="button"
+                              aria-pressed={isTagActive}
+                              onClick={() => handleSelectTodoTag(tag)}
+                              className={`px-1.5 py-0.5 rounded-full text-[11px] font-medium truncate max-w-[92px] transition-colors cursor-pointer ${
+                                isTagActive
+                                  ? darkMode
+                                    ? 'bg-[#A8C7FA] text-[#062E6F]'
+                                    : 'bg-[#0B57D0] text-white'
+                                  : darkMode
+                                  ? 'bg-white/[0.06] text-[#C4C7C5] hover:bg-white/[0.12]'
+                                  : 'bg-black/[0.05] text-[#444746] hover:bg-black/[0.09]'
+                              }`}
+                            >
+                              {tag}
+                            </button>
+                          );
+                        })}
+                        {hasOverflowTags && (
                           <button
-                            key={tag}
                             type="button"
-                            aria-pressed={isTagActive}
-                            onClick={() => handleSelectTodoTag(tag)}
-                            className={`px-1.5 py-0.5 rounded-full text-[11px] font-medium truncate max-w-[92px] transition-colors cursor-pointer ${
-                              isTagActive
-                                ? darkMode
-                                  ? 'bg-[#A8C7FA] text-[#062E6F]'
-                                  : 'bg-[#0B57D0] text-white'
-                                : darkMode
-                                ? 'bg-white/[0.06] text-[#C4C7C5] hover:bg-white/[0.12]'
-                                : 'bg-black/[0.05] text-[#444746] hover:bg-black/[0.09]'
+                            data-testid="command-palette-todo-tags-toggle"
+                            aria-expanded={todoTagsExpanded}
+                            aria-label={
+                              todoTagsExpanded
+                                ? '收起全部待办标签'
+                                : `展开其余 ${hiddenCount} 个待办标签`
+                            }
+                            onClick={() => setTodoTagsExpanded((v) => !v)}
+                            className={`px-2 py-0.5 rounded-full text-[11px] font-medium shrink-0 transition-colors cursor-pointer ${
+                              darkMode
+                                ? 'bg-white/[0.08] text-[#A8C7FA] hover:bg-white/[0.14]'
+                                : 'bg-[#D3E3FD]/70 text-[#0B57D0] hover:bg-[#D3E3FD]'
                             }`}
                           >
-                            {tag}
+                            {todoTagsExpanded ? '收起标签' : `+${hiddenCount} 更多`}
                           </button>
-                        );
-                      })}
-                    </div>
-                  )}
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               </SmoothCollapse>
             </div>
@@ -788,8 +834,21 @@ export const CommandPalette = React.memo(function CommandPalette({
                 <span className="inline-flex items-center gap-1"><kbd className="font-editorial-mono">←→</kbd> 切页</span>
                 <span className="inline-flex items-center gap-1"><CornerDownLeft className="w-3 h-3" /> {commandPaletteMode === 'todos' ? '跳转' : '确认'}</span>
                 <SmoothHorizontalCollapse as="span" open={commandPaletteMode === 'todos'}>
-                  <span className="inline-flex items-center gap-1">
-                    <kbd className="font-editorial-mono">Space</kbd> 勾选
+                  <span
+                    data-testid="command-palette-todo-toggle-hint"
+                    className="inline-flex items-center gap-1"
+                  >
+                    {query.length > 0 ? (
+                      <>
+                        <kbd className="font-editorial-mono">Ctrl/⌘+Enter</kbd> 勾选
+                      </>
+                    ) : (
+                      <>
+                        <kbd className="font-editorial-mono">Space</kbd> 勾选
+                        <span className="opacity-70">/</span>
+                        <kbd className="font-editorial-mono">Ctrl/⌘+Enter</kbd>
+                      </>
+                    )}
                   </span>
                 </SmoothHorizontalCollapse>
                 <span className="inline-flex items-center gap-1"><kbd className="font-editorial-mono">Esc</kbd> 关闭</span>

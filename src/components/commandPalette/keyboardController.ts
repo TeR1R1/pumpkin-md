@@ -58,6 +58,20 @@ export function cyclePaletteMode(
 }
 
 /**
+ * 解析模式胶囊栏按 Home / End 时的目标模式：
+ * 仅当目标模式与当前模式不同时返回目标模式；若已位于首/尾边界则返回 null，避免无意义置位焦点保持标记。
+ */
+export function resolveModeTabBoundaryTarget(
+  key: 'Home' | 'End',
+  currentMode: CommandPaletteMode,
+  modes: readonly CommandPaletteMode[] = PALETTE_MODE_ORDER
+): CommandPaletteMode | null {
+  if (modes.length === 0) return null;
+  const targetMode = key === 'Home' ? modes[0] : modes[modes.length - 1];
+  return targetMode !== currentMode ? targetMode : null;
+}
+
+/**
  * 解析 Alt + 1/2/3/4 直达模式快捷键（同时兼容 e.key 与 macOS Alt 组合产生的 e.code = Digit1..Digit4）。
  */
 export function resolveAltDigitMode(

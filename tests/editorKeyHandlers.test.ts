@@ -604,4 +604,119 @@ describe('editorKeyHandlers (dispatchEditorKeyDown)', () => {
     assert.equal(dispatchGlobalKeyDown(shiftEv, makeGlobalCtx()), false);
     assert.equal(explorerPopoverOpen, false);
   });
+
+  it('handles Mod+Alt+[, Mod+Alt+L, and Mod+Alt+C embedded editor shortcuts with macOS e.code fallback and IME protection', () => {
+    const triggered: string[] = [];
+    const runShortcut = (overrides: Partial<EditorKeyEventLike>) => {
+      let prevented = false;
+      const val = '# 标题\n- [ ] 任务\n```ts\nconst x = 1;\n```';
+      const ta: EditorTextareaLike = {
+        value: val,
+        selectionStart: 0,
+        selectionEnd: 0,
+        selectionDirection: 'none',
+        setSelectionRange() {},
+      };
+      const e: EditorKeyEventLike = {
+        key: '[',
+        keyCode: 0,
+        ctrlKey: true,
+        metaKey: false,
+        shiftKey: false,
+        altKey: true,
+        preventDefault: () => {
+          prevented = true;
+        },
+        ...overrides,
+      };
+      const ctx: EditorKeyHandlerContext<{ id: string }> = {
+        e,
+        ta,
+        docPath: 'notes/test.md',
+        val,
+        start: 0,
+        end: 0,
+        tabSize: 2,
+        indentStr: '  ',
+        isMod: e.ctrlKey || e.metaKey,
+        autoPair: true,
+        autoPairRules: { ...DEFAULT_AUTO_PAIR_RULES },
+        expPushAnim: false,
+        expTableAlign: false,
+        expInlineMath: false,
+        exactLineHeightPx: 28,
+        slashMenuState: null,
+        filteredSlashItems: [],
+        docLineIndex: buildLineIndex(val),
+        visualCaretRect: null,
+        desiredCaretXRef: { current: null },
+        lastPushActionRef: { current: null },
+        editorScrollRef: { current: null },
+        highlightPreRef: { current: null },
+        applyEditorEdit: () => {},
+        updateCursorAndSelectionMetrics: () => {},
+        saveFileToDisk: () => {},
+        wrapEditorSelection: () => {},
+        toggleLineQuote: () => {},
+        deleteCurrentLine: () => {},
+        handleUndo: () => {},
+        handleRedo: () => {},
+        executeSlashCommand: () => {},
+        toggleHeadingFoldAtCursor: () => {
+          triggered.push('fold');
+          return true;
+        },
+        toggleTaskCheckboxAtCursor: () => {
+          triggered.push('task');
+          return true;
+        },
+        copyCodeBlockAtCursor: () => {
+          triggered.push('copy');
+          return true;
+        },
+        showToast: () => {},
+        setSlashMenuState: () => {},
+        setExplorerPopoverOpen: () => {},
+        setFindOpen: () => {},
+        setReplaceOpen: () => {},
+        setFindQuery: () => {},
+        setFontSize: () => {},
+        measureSingleLineCaretRect: () => null,
+        getRawOffsetFromVisualPoint: () => null,
+      };
+      const handled = dispatchEditorKeyDown(ctx);
+      return { handled, prevented };
+    };
+
+    // Standard Ctrl+Alt+[ / L / C
+    assert.deepEqual(runShortcut({ key: '[' }), { handled: true, prevented: true });
+    assert.deepEqual(runShortcut({ key: 'l' }), { handled: true, prevented: true });
+    assert.deepEqual(runShortcut({ key: 'c' }), { handled: true, prevented: true });
+
+    // macOS Cmd+Option produces symbol in e.key while preserving physical e.code
+    assert.deepEqual(
+      runShortcut({ ctrlKey: false, metaKey: true, key: '“', code: 'BracketLeft' }),
+      { handled: true, prevented: true }
+    );
+    assert.deepEqual(
+      runShortcut({ ctrlKey: false, metaKey: true, key: '¬', code: 'KeyL' }),
+      { handled: true, prevented: true }
+    );
+    assert.deepEqual(
+      runShortcut({ ctrlKey: false, metaKey: true, key: 'ç', code: 'KeyC' }),
+      { handled: true, prevented: true }
+    );
+    assert.deepEqual(triggered, ['fold', 'task', 'copy', 'fold', 'task', 'copy']);
+
+    // IME composition (isComposing or keyCode === 229) must pass through untouched
+    assert.deepEqual(
+      runShortcut({ key: 'l', nativeEvent: { isComposing: true } }),
+      { handled: false, prevented: false }
+    );
+    assert.deepEqual(
+      runShortcut({ key: 'c', keyCode: 229 }),
+      { handled: false, prevented: false }
+    );
+    assert.equal(triggered.length, 6);
+  });
 });

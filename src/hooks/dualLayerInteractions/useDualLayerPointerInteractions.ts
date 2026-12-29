@@ -1,7 +1,10 @@
 import React, { useEffect, useRef, useCallback } from 'react';
-import { playKeySound } from '../../utils/soundEngineLoader';
 import { copyTextToClipboard } from '../../utils/clipboardHelpers';
-import { cursorMetricsStore } from '../../stores/cursorMetricsStore';
+import {
+  copyFencedCodeBlockShared,
+  toggleHeadingCollapseShared,
+  toggleTaskCheckboxShared,
+} from './editorEmbeddedActions';
 import type { EditorStateAndPrefs } from '../useEditorStateAndPrefs';
 import type { WorkspaceSyncState } from '../useWorkspaceSync';
 import type { DualLayerMetricsState } from '../useDualLayerMetrics';
@@ -75,7 +78,7 @@ export function useDualLayerPointerInteractions({
       isMouseSelectingRef.current = true;
       lastMouseDownPosRef.current = { x: e.clientX, y: e.clientY };
 
-      // 0. 检测标题折叠触发器或折叠摘要徽章点击
+      // 0. 检测标题折叠触发器或折叠摘要徽章点击（复用共享折叠动作）
       const targetEl = e.target as HTMLElement | null;
       const collapseTrigger = targetEl?.closest?.('[data-heading-collapse-line]') as HTMLElement | null;
       if (collapseTrigger && currentDoc) {
@@ -87,36 +90,18 @@ export function useDualLayerPointerInteractions({
           const isExpandingClick =
             collapseTrigger.getAttribute('data-heading-fold-summary') === 'true' ||
             collapseTrigger.getAttribute('aria-expanded') === 'false';
-          const sec = docBlockMetaRef.current.headingSections.get(collapseLineIdx);
-          if (
-            !isExpandingClick &&
-            sec &&
-            cursorLine - 1 > sec.lineIdx &&
-            cursorLine - 1 <= sec.endLineIdx
-          ) {
-            const headingLineText = docLineIndexRef.current.lines[collapseLineIdx] || '';
-            const headingEndOffset =
-              (docLineIndexRef.current.lineStartOffsets[collapseLineIdx] ?? 0) +
-              headingLineText.length;
-            ta.setSelectionRange(headingEndOffset, headingEndOffset);
-            setCursorLine(collapseLineIdx + 1);
-            setCursorCol(headingLineText.length + 1);
-            cursorMetricsStore.setCursorPosition(collapseLineIdx + 1, headingLineText.length + 1);
-            setSelectionRange({
-              start: headingEndOffset,
-              end: headingEndOffset,
-              startLine: collapseLineIdx + 1,
-              endLine: collapseLineIdx + 1,
-              text: '',
-            });
-          }
-          setCollapsedHeadingsByDoc((prev) => {
-            const list = prev[currentDoc.path] || [];
-            const exists = list.includes(collapseLineIdx);
-            const nextList = exists
-              ? list.filter((x) => x !== collapseLineIdx)
-              : [...list, collapseLineIdx];
-            return { ...prev, [currentDoc.path]: nextList };
+          toggleHeadingCollapseShared({
+            docPath: currentDoc.path,
+            collapseLineIdx,
+            cursorLine,
+            isExpandingHint: isExpandingClick,
+            docLineIndex: docLineIndexRef.current,
+            headingSections: docBlockMetaRef.current.headingSections,
+            ta,
+            setCursorLine,
+            setCursorCol,
+            setSelectionRange,
+            setCollapsedHeadingsByDoc,
           });
           return;
         }
@@ -143,47 +128,33 @@ export function useDualLayerPointerInteractions({
         if (handleExecuteInlineCommand && triggerToken(targetEl?.closest?.('[data-inline-cmd-url]') as HTMLElement | null, 'data-inline-cmd-url', handleExecuteInlineCommand)) return;
       }
 
-      // 1. 单次二分命中检测 SVG 任务复选框与代码块右上角「复制」徽章
+      // 1. 单次二分命中检测 SVG 任务复选框与代码块右上角「复制」徽章（复用共享动作）
       const { taskLineIdx: hitLineIdx, codeCopyStartIdx: hitCodeStartIdx } =
         findHoverTargetsAtClientPoint(e.clientX, e.clientY);
       if (hitLineIdx !== null && currentDoc) {
         e.preventDefault();
         isMouseSelectingRef.current = false;
-        const lines = [...docLineIndexRef.current.lines];
-        const targetLine = lines[hitLineIdx];
-        if (/^(\s*[-*+]\s+)\[ \]/.test(targetLine)) {
-          lines[hitLineIdx] = targetLine.replace(/^(\s*[-*+]\s+)\[ \]/, '$1[x]');
-        } else {
-          lines[hitLineIdx] = targetLine.replace(/^(\s*[-*+]\s+)\[[xX]\]/, '$1[ ]');
-        }
-        applyEditorEdit(lines.join('\n'), undefined, undefined, false);
-        if (expKeySound) {
-          playKeySound('Space', keySoundProfile, keySoundVolume);
-        }
+        toggleTaskCheckboxShared({
+          lines: docLineIndexRef.current.lines,
+          lineIdx: hitLineIdx,
+          applyEditorEdit,
+          expKeySound,
+          keySoundProfile,
+          keySoundVolume,
+        });
         return;
       }
 
-      // 1b. 检测代码块右上角「复制」徽章点击
+      // 1b. 检测代码块右上角「复制」徽章点击（复用共享动作）
       if (hitCodeStartIdx !== null && currentDoc) {
         e.preventDefault();
         isMouseSelectingRef.current = false;
-        const lines = docLineIndexRef.current.lines;
-        const codeLines: string[] = [];
-        for (let i = hitCodeStartIdx + 1; i < lines.length; i++) {
-          if (/^\s*```/.test(lines[i])) break;
-          codeLines.push(lines[i]);
-        }
-        const textToCopy = codeLines.join('\n');
-        const onSuccess = () => {
-          markCodeBlockCopied(hitCodeStartIdx);
-          showToast('已复制代码块内容');
-        };
-        void copyTextToClipboard(textToCopy).then((copiedOk) => {
-          if (copiedOk) {
-            onSuccess();
-          } else {
-            showToast('复制失败');
-          }
+        copyFencedCodeBlockShared({
+          lines: docLineIndexRef.current.lines,
+          codeStartIdx: hitCodeStartIdx,
+          markCodeBlockCopied,
+          showToast,
+          copyFn: copyTextToClipboard,
         });
         return;
       }

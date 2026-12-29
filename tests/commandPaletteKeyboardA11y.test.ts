@@ -13,6 +13,7 @@ import {
   isInteractiveButtonTarget,
   resolveAltDigitMode,
   resolveFocusRestoreTarget,
+  resolveModeTabBoundaryTarget,
   shouldSwitchModeOnHorizontalArrow,
   type FocusableElementLike,
 } from '../src/components/commandPalette/keyboardController';
@@ -415,5 +416,50 @@ describe('CommandPalette WAI-ARIA semantics, focus trap, and motion preservation
       todosSrc,
       /role="checkbox"[\s\S]*?tabIndex=\{-1\}/
     );
+  });
+
+  it('guards Home/End boundary tab focus leak, exposes full todo tags toggle, removes inline pseudo-buttons, and shows Ctrl/⌘+Enter hint', () => {
+    // 1. Pure boundary target helper returns null on boundary to prevent stale preserveTabFocusOnModeChangeRef
+    assert.equal(resolveModeTabBoundaryTarget('Home', 'files'), null);
+    assert.equal(resolveModeTabBoundaryTarget('End', 'todos'), null);
+    assert.equal(resolveModeTabBoundaryTarget('Home', 'todos'), 'files');
+    assert.equal(resolveModeTabBoundaryTarget('End', 'files'), 'todos');
+    assert.equal(resolveModeTabBoundaryTarget('Home', 'search'), 'files');
+    assert.equal(resolveModeTabBoundaryTarget('End', 'commands'), 'todos');
+
+    // 2. CommandPalette guards Home/End, resets flag on prefix switch & input focus
+    const paletteSrc = readSrc('src/components/CommandPalette.tsx');
+    assert.match(paletteSrc, /resolveModeTabBoundaryTarget\(e\.key,\s*commandPaletteMode\)/);
+    assert.match(
+      paletteSrc,
+      /if\s*\(val\.startsWith\('>'\)\)\s*\{\s*preserveTabFocusOnModeChangeRef\.current\s*=\s*false;/
+    );
+    assert.match(
+      paletteSrc,
+      /if\s*\(val\.startsWith\('\?'\)\)\s*\{\s*preserveTabFocusOnModeChangeRef\.current\s*=\s*false;/
+    );
+    assert.match(
+      paletteSrc,
+      /if\s*\(val\.startsWith\('!'\)\)\s*\{\s*preserveTabFocusOnModeChangeRef\.current\s*=\s*false;/
+    );
+    assert.match(
+      paletteSrc,
+      /onFocus=\{\(\)\s*=>\s*\{\s*preserveTabFocusOnModeChangeRef\.current\s*=\s*false;/
+    );
+
+    // 3. Full todo tags expand/collapse native button with aria-expanded
+    assert.match(paletteSrc, /data-testid="command-palette-todo-tags-toggle"/);
+    assert.match(paletteSrc, /aria-expanded=\{todoTagsExpanded\}/);
+    assert.match(paletteSrc, /todoAggregation\.availableTags\.length > 4/);
+
+    // 4. Footer hint includes Ctrl/⌘+Enter for non-empty query toggle
+    assert.match(paletteSrc, /data-testid="command-palette-todo-toggle-hint"/);
+    assert.match(paletteSrc, /Ctrl\/⌘\+Enter<\/kbd>/);
+
+    // 5. TodosResultList inline #tag chips no longer use pseudo-button role="button" tabIndex={-1}
+    const todosSrc = readSrc('src/components/commandPalette/TodosResultList.tsx');
+    assert.match(todosSrc, /data-todo-inline-tag=\{part\}/);
+    assert.doesNotMatch(todosSrc, /data-todo-inline-tag[\s\S]*?role="button"/);
+    assert.doesNotMatch(todosSrc, /role="button"[\s\S]*?tabIndex=\{-1\}[\s\S]*?按 \$\{part\} 筛选/);
   });
 });

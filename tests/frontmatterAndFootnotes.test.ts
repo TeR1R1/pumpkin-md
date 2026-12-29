@@ -335,6 +335,74 @@ describe('Readable mode renderer: FrontmatterCollapsibleCard & Footnotes section
     assert.ok(html.includes('data-footnote-back-id="note"'));
     assert.ok(html.includes('富文本'));
   });
+
+  it('renders keyboard-focusable Edit Source button on FrontmatterCollapsibleCard when onDoubleClickLine is provided', () => {
+    const content = ['---', 'title: 键盘可访问属性卡', 'tags: [键盘]', '---', '# 正文'].join('\n');
+    const htmlWithEdit = renderWithMotion(
+      React.createElement(
+        'div',
+        null,
+        renderRichLiveMarkdown(
+          content,
+          Object.values(DARK_PALETTES)[0],
+          true,
+          undefined,
+          true,
+          () => {}
+        )
+      )
+    );
+    assert.ok(htmlWithEdit.includes('data-testid="frontmatter-edit-source-btn"'));
+    assert.ok(htmlWithEdit.includes('aria-label="编辑文档属性源码"'));
+    assert.ok(htmlWithEdit.includes('编辑源码'));
+    // Must not nest button inside button: toggle button closes before edit-source sibling opens
+    assert.ok(
+      htmlWithEdit.includes('</button><button type="button" data-testid="frontmatter-edit-source-btn"'),
+      '编辑源码按钮应作为独立同级 <button> 渲染，而非嵌套在折叠按钮内部'
+    );
+  });
+
+  it('renders focusable heading collapse trigger & summary badge with tabIndex=0 and focus-visible:opacity-100 in edit mode', () => {
+    const content = ['# 章节一', '段落一', '段落二'].join('\n');
+    const lines = content.split('\n');
+    const meta = computeDocumentBlockMeta(lines);
+    const htmlCollapsed = renderToStaticMarkup(
+      React.createElement(
+        'pre',
+        null,
+        renderSemanticHighlightedDocument(
+          content,
+          Object.values(DARK_PALETTES)[0],
+          -1,
+          -1,
+          true,
+          false,
+          undefined,
+          true,
+          false,
+          true,
+          19,
+          'minimal',
+          'card',
+          'accent-bar',
+          lines,
+          meta,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          1,
+          new Set([0])
+        )
+      )
+    );
+    assert.match(htmlCollapsed, /data-heading-fold-trigger="true"[^>]*tabindex="0"/);
+    assert.match(htmlCollapsed, /data-heading-fold-trigger="true"[^>]*focus-visible:opacity-100/);
+    assert.match(htmlCollapsed, /data-heading-fold-summary="true"[^>]*tabindex="0"/);
+    assert.match(htmlCollapsed, /data-heading-fold-summary="true"[^>]*focus-visible:opacity-100/);
+  });
 });
 
 describe('Slash commands: /frontmatter & /footnote', () => {

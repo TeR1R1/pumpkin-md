@@ -1757,10 +1757,11 @@ export const MemoizedEditorLine = React.memo(
               data-heading-collapse-line={lineIdx}
               data-heading-fold-trigger="true"
               role="button"
+              tabIndex={0}
               aria-expanded={!isHeadingCollapsed}
               aria-label={isHeadingCollapsed ? '展开章节' : '折叠章节'}
               title={isHeadingCollapsed ? '展开章节' : '折叠章节'}
-              className={`md-heading-fold-trigger pointer-events-auto cursor-pointer select-none absolute -left-6 top-1/2 -translate-y-1/2 inline-flex items-center justify-center w-[18px] h-[18px] rounded-full z-20 ${
+              className={`md-heading-fold-trigger focus-ring-surface pointer-events-auto cursor-pointer select-none absolute -left-6 top-1/2 -translate-y-1/2 inline-flex items-center justify-center w-[18px] h-[18px] rounded-full z-20 focus-visible:opacity-100 focus-visible:!outline focus-visible:!outline-[1.5px] focus-visible:!outline-[var(--focus-ring-color)] focus-visible:!outline-offset-[1.5px] focus-visible:!shadow-[0_0_0_3px_var(--focus-ring-glow)] ${
                 isHeadingCollapsed
                   ? 'opacity-100 text-[var(--md-heading)] hover:bg-[var(--accent-primary-soft)]'
                   : headingCollapseHintMode === 'always' || isLineActive
@@ -1782,9 +1783,10 @@ export const MemoizedEditorLine = React.memo(
               data-heading-collapse-line={lineIdx}
               data-heading-fold-summary="true"
               role="button"
+              tabIndex={0}
               aria-label={`展开已折叠的 ${headingSection.hiddenCount} 行`}
               title={`点击展开已折叠的 ${headingSection.hiddenCount} 行`}
-              className="md-heading-fold-summary pointer-events-auto cursor-pointer select-none absolute right-0 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] leading-none font-editorial-mono tabular-nums z-20 bg-[var(--surface-control)] text-[var(--text-muted)] hover:bg-[var(--accent-primary-soft)] hover:text-[var(--md-heading)]"
+              className="md-heading-fold-summary focus-ring-surface pointer-events-auto cursor-pointer select-none absolute right-0 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] leading-none font-editorial-mono tabular-nums z-20 bg-[var(--surface-control)] text-[var(--text-muted)] hover:bg-[var(--accent-primary-soft)] hover:text-[var(--md-heading)] focus-visible:opacity-100 focus-visible:!outline focus-visible:!outline-[1.5px] focus-visible:!outline-[var(--focus-ring-color)] focus-visible:!outline-offset-[1.5px] focus-visible:!shadow-[0_0_0_3px_var(--focus-ring-glow)]"
             >
               <span aria-hidden="true" className="tracking-[0.08em] opacity-75">···</span>
               <span>{headingSection.hiddenCount}</span>

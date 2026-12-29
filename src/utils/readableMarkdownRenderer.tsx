@@ -1579,6 +1579,10 @@ const MemoizedRichLineBlock = React.memo(
         if (taskMatch) {
           const indentLevel = Math.floor(taskMatch[1].replace(/\t/g, '  ').length / 2);
           const isDone = taskMatch[3].toLowerCase() === 'x';
+          const taskSummary = taskMatch[4].trim().replace(/\s+/g, ' ').slice(0, 60);
+          const taskAriaLabel = isDone
+            ? `取消勾选任务：${taskSummary || '空白待办'}`
+            : `勾选完成任务：${taskSummary || '空白待办'}`;
           return (
             <div
               onDoubleClick={() => onDoubleClickLine?.(startLineNum)}
@@ -1596,6 +1600,9 @@ const MemoizedRichLineBlock = React.memo(
               >
                 <button
                   type="button"
+                  role="checkbox"
+                  aria-checked={isDone}
+                  aria-label={taskAriaLabel}
                   onClick={() => onToggleTaskLine?.(lineIdx)}
                   style={{
                     borderColor: isDone ? palette.dialogue : palette.listMarker,

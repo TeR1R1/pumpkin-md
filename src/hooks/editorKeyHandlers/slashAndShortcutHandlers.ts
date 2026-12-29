@@ -242,9 +242,35 @@ export function handleEditorShortcutKey<TSlashItem, TWikilinkItem = unknown>(
     deleteCurrentLine,
     applyEditorEdit,
     toggleLineQuote,
+    toggleHeadingFoldAtCursor,
+    toggleTaskCheckboxAtCursor,
+    copyCodeBlockAtCursor,
   } = ctx;
 
+  if (e.nativeEvent?.isComposing || e.key === 'Process' || e.keyCode === 229) {
+    return false;
+  }
+
   const lowerKey = e.key.toLowerCase();
+
+  // 编辑态内嵌操作纯键盘闭环：折叠/展开当前标题章节 (Mod+Alt+[)、切换当前行任务复选框 (Mod+Alt+L)、复制当前代码块 (Mod+Alt+C)
+  if (isMod && e.altKey && !e.shiftKey) {
+    if ((e.key === '[' || e.code === 'BracketLeft') && toggleHeadingFoldAtCursor) {
+      e.preventDefault();
+      toggleHeadingFoldAtCursor();
+      return true;
+    }
+    if ((lowerKey === 'l' || e.code === 'KeyL') && toggleTaskCheckboxAtCursor) {
+      e.preventDefault();
+      toggleTaskCheckboxAtCursor();
+      return true;
+    }
+    if ((lowerKey === 'c' || e.code === 'KeyC') && copyCodeBlockAtCursor) {
+      e.preventDefault();
+      copyCodeBlockAtCursor();
+      return true;
+    }
+  }
 
   if (isMod && lowerKey === 's') {
     e.preventDefault();

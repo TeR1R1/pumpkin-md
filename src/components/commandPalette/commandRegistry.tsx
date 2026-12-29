@@ -29,8 +29,12 @@ import {
   Grid2x2,
   Star,
   ListTodo,
+  ChevronsDownUp,
+  CheckSquare,
+  Copy,
 } from 'lucide-react';
 import type { CommandPaletteSlice } from '../../hooks/useAppSlices';
+import { invokeActiveEditorEmbeddedAction } from '../../hooks/dualLayerInteractions/editorEmbeddedActions';
 import { useFocusPrismSummary } from '../../stores/focusPrismStore';
 import { useSoundscapeSummary } from '../../stores/soundscapeStore';
 import { fuzzyScoreText } from '../../utils/searchHelpers';
@@ -704,6 +708,54 @@ export function buildCommandItems({
       run: () => {
         closePalette(true);
         void printDocument();
+      },
+    },
+    {
+      id: 'toggle-current-heading-fold',
+      title: '折叠 / 展开当前标题章节',
+      subtitle: '在编辑态免离手折叠或展开光标所在标题章节（光标位于折叠区时自动归位至标题行尾）',
+      keywords: '折叠 展开 标题 章节 fold collapse expand heading section',
+      shortcut: 'Ctrl+Alt+[',
+      icon: <ChevronsDownUp className="w-4 h-4" />,
+      run: () => {
+        closePalette(true);
+        if (!activeTabPath || readableMdMode) {
+          showToast('请在编辑态文档中使用章节折叠');
+          return;
+        }
+        invokeActiveEditorEmbeddedAction('toggle-heading-fold');
+      },
+    },
+    {
+      id: 'toggle-current-task-checkbox',
+      title: '切换当前行任务复选框',
+      subtitle: '在编辑态快速勾选或取消勾选光标所在行的 Markdown 待办任务项',
+      keywords: '待办 任务 复选框 勾选 切换 task checkbox todo toggle check',
+      shortcut: 'Ctrl+Alt+L',
+      icon: <CheckSquare className="w-4 h-4" />,
+      run: () => {
+        closePalette(true);
+        if (!activeTabPath || readableMdMode) {
+          showToast('请在编辑态文档中使用任务勾选');
+          return;
+        }
+        invokeActiveEditorEmbeddedAction('toggle-task-checkbox');
+      },
+    },
+    {
+      id: 'copy-current-code-block',
+      title: '复制光标所在代码块',
+      subtitle: '提取并复制编辑态光标所在围栏代码块的纯代码正文内容',
+      keywords: '复制 代码块 围栏 copy code block fenced clipboard',
+      shortcut: 'Ctrl+Alt+C',
+      icon: <Copy className="w-4 h-4" />,
+      run: () => {
+        closePalette(true);
+        if (!activeTabPath || readableMdMode) {
+          showToast('请在编辑态文档中使用代码块复制');
+          return;
+        }
+        invokeActiveEditorEmbeddedAction('copy-code-block');
       },
     },
     {

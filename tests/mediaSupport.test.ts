@@ -696,3 +696,44 @@ describe('Standalone HTML export media handling', () => {
     assert.match(html, /data-video-placeholder="unsupported"/);
   });
 });
+
+describe('Read-mode accessibility: single image Tab stop & task checkbox ARIA semantics', () => {
+  it('renders exactly one focusable button per lightbox image and marks top-right zoom badge aria-hidden', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(SafeImagePreview, {
+        alt: '架构示意图',
+        rawUrl: 'https://example.com/diagram.png',
+        darkMode: true,
+        onOpenLightbox: () => {},
+      })
+    );
+    const buttonMatches = html.match(/<button\b/g) || [];
+    assert.equal(buttonMatches.length, 1, '每张可放大图片应仅渲染 1 个可聚焦 button（消除双重 Tab 停靠）');
+    assert.match(html, /data-testid="safe-image-lightbox-trigger"/);
+    assert.match(html, /aria-label="放大查看图片：架构示意图"/);
+    assert.match(html, /<span[^>]*aria-hidden="true"[^>]*pointer-events-none/);
+  });
+
+  it('emits role="checkbox", aria-checked, and descriptive aria-label on read-mode task items', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(
+        'div',
+        null,
+        renderRichLiveMarkdown(
+          '- [ ] 完成无障碍校验\n- [x] 发布版本说明',
+          getActivePalette(true, 'aistudio'),
+          true,
+          () => {}
+        )
+      )
+    );
+    assert.match(
+      html,
+      /<button[^>]*role="checkbox"[^>]*aria-checked="false"[^>]*aria-label="勾选完成任务：完成无障碍校验"/
+    );
+    assert.match(
+      html,
+      /<button[^>]*role="checkbox"[^>]*aria-checked="true"[^>]*aria-label="取消勾选任务：发布版本说明"/
+    );
+  });
+});

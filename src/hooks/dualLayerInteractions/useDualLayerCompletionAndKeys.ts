@@ -20,6 +20,7 @@ import type { DualLayerMetricsState } from '../useDualLayerMetrics';
 import type { EditorCommandsState } from '../useEditorCommands';
 import { dispatchEditorKeyDown } from '../editorKeyHandlers';
 import { useSlashCommandState } from './useSlashCommandState';
+import { useEditorEmbeddedActions } from './editorEmbeddedActions';
 
 /** 双链跳转、斜杠/双链补全、行内助手与键盘分发子钩子所需的最小依赖切片 */
 export type DualLayerCompletionAndKeysDeps = Pick<
@@ -57,7 +58,24 @@ export type DualLayerCompletionAndKeysDeps = Pick<
   | 'editorScrollRef'
   | 'highlightPreRef'
 > &
-  Partial<Pick<EditorStateAndPrefs, 'setPendingLocationJump' | 'tabsRef'>> &
+  Partial<
+    Pick<
+      EditorStateAndPrefs,
+      | 'setPendingLocationJump'
+      | 'tabsRef'
+      | 'docBlockMetaRef'
+      | 'setCursorLine'
+      | 'setCursorCol'
+      | 'setSelectionRange'
+      | 'setCollapsedHeadingsByDoc'
+      | 'expKeySound'
+      | 'keySoundProfile'
+      | 'keySoundVolume'
+      | 'markCodeBlockCopied'
+      | 'reducedMotion'
+      | 'getLineDomElement'
+    >
+  > &
   Pick<WorkspaceSyncState, 'openFile' | 'fetchTree' | 'showToast' | 'saveFileToDisk'> &
   Pick<
     DualLayerMetricsState,
@@ -107,6 +125,17 @@ export function useDualLayerCompletionAndKeys({
   setFindQuery,
   setFontSize,
   tabsRef,
+  docBlockMetaRef,
+  setCursorLine,
+  setCursorCol,
+  setSelectionRange,
+  setCollapsedHeadingsByDoc,
+  expKeySound = false,
+  keySoundProfile,
+  keySoundVolume = 0.5,
+  markCodeBlockCopied,
+  reducedMotion = false,
+  getLineDomElement,
   workspaceProviderRef,
   activeWorkspaceIdRef,
   textareaRef,
@@ -353,6 +382,17 @@ export function useDualLayerCompletionAndKeys({
     return null;
   }, [currentDoc, docLineIndex.lines, cursorLine, expInlineMath, expUrlQuickOpen]);
 
+  const {
+    toggleHeadingFoldAtCursor,
+    toggleTaskCheckboxAtCursor,
+    copyCodeBlockAtCursor,
+  } = useEditorEmbeddedActions({
+    currentDoc, docLineIndex, cursorLine, textareaRef, highlightPreRef, docBlockMetaRef,
+    setCursorLine, setCursorCol, setSelectionRange, setCollapsedHeadingsByDoc,
+    expKeySound, keySoundProfile, keySoundVolume, markCodeBlockCopied,
+    reducedMotion, getLineDomElement, applyEditorEdit, showToast,
+  });
+
   // 键盘事件分发入口（桥接 ../editorKeyHandlers）
   const handleEditorKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (
@@ -410,6 +450,9 @@ export function useDualLayerCompletionAndKeys({
       executeSlashCommand,
       executeWikilinkCandidate,
       executeInlineCommand: handleExecuteInlineCommand,
+      toggleHeadingFoldAtCursor,
+      toggleTaskCheckboxAtCursor,
+      copyCodeBlockAtCursor,
       showToast,
       setSlashMenuState,
       setWikilinkMenuState,

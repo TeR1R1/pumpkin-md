@@ -11,6 +11,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Sparkles } from 'lucide-react';
 
 import { DualLayerCanvas } from './DualLayerCanvas';
+import { invokeActiveEditorHeadingFoldAtLine } from '../hooks/dualLayerInteractions/editorEmbeddedActions';
 import { extractLineRichPreviewItems } from '../utils/richBlockHelpers';
 import {
   captureHeadingFoldCurtainSnapshot,
@@ -2249,6 +2250,26 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     ]
   );
 
+  const handleEditorContainerKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLDivElement>) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
+      const targetEl = e.target as HTMLElement | null;
+      const collapseTrigger = targetEl?.closest?.(
+        '[data-heading-collapse-line]'
+      ) as HTMLElement | null;
+      if (!collapseTrigger || !currentDoc) return;
+      const collapseLineIdx = Number(
+        collapseTrigger.getAttribute('data-heading-collapse-line')
+      );
+      if (!Number.isFinite(collapseLineIdx)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      invokeActiveEditorHeadingFoldAtLine(collapseLineIdx);
+    },
+    [currentDoc]
+  );
+
   const wikilinkPreviewMounted = useHasActivated(
     expWikilinkPreview && Boolean(wikilinkPreviewState)
   );
@@ -2366,6 +2387,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
                     onMouseMove={handleEditorMouseMove}
                     onMouseUp={handleEditorMouseUp}
                     onContextMenu={handleEditorContextMenu}
+                    onContainerKeyDown={handleEditorContainerKeyDown}
                     hoveringCheckbox={hoveringCheckbox}
                     hoveringCodeCopy={hoveringCodeCopy}
                     isEmpty={currentDoc.content.length === 0}

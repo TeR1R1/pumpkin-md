@@ -34,6 +34,13 @@ import {
   useDualLayerPointerInteractions,
   type DualLayerPointerInteractionsDeps,
 } from '../src/hooks/dualLayerInteractions/useDualLayerPointerInteractions.ts';
+import {
+  copyFencedCodeBlockShared,
+  findCollapsibleHeadingLineForCursor,
+  findFencedCodeBlockStartLineForCursor,
+  toggleHeadingCollapseShared,
+  toggleTaskCheckboxShared,
+} from '../src/hooks/dualLayerInteractions/editorEmbeddedActions.ts';
 import { loadSlashCommands } from '../src/utils/slashCommandsLoader.ts';
 import { caretVisualStore } from '../src/stores/caretVisualStore.ts';
 
@@ -112,9 +119,9 @@ function makeFakeTextarea(value = '', start = 0, end = 0) {
     focus() {
       ta.focused = true;
     },
-    setSelectionRange(s: number, e: number, dir?: 'none' | 'forward' | 'backward') {
-      ta.selectionStart = s;
-      ta.selectionEnd = e;
+    setSelectionRange(s: number | null, e: number | null, dir?: 'none' | 'forward' | 'backward') {
+      ta.selectionStart = s ?? 0;
+      ta.selectionEnd = e ?? 0;
       ta.selectionDirection = dir ?? 'none';
     },
   };
@@ -1122,5 +1129,103 @@ describe('指针交互子钩子（useDualLayerPointerInteractions）核心行为
     } finally {
       (globalThis as Record<string, unknown>).window = prevWindow;
     }
+  });
+
+  it('shares heading collapse (with caret relocation), task checkbox toggle, and fenced code copy across pointer and keyboard paths', async () => {
+    const content = [
+      '# 一级标题',
+      '## 二级标题',
+      '- [ ] 键盘待办任务',
+      '```ts',
+      'const answer = 42;',
+      'console.log(answer);',
+      '```',
+    ].join('\n');
+    const docLineIndex = buildDocLineIndex(content);
+    const headingSections = new Map([
+      [0, { lineIdx: 0, endLineIdx: 6, hiddenCount: 6, level: 1 }],
+      [1, { lineIdx: 1, endLineIdx: 6, hiddenCount: 5, level: 2 }],
+    ]);
+
+    // 1. 最内层可折叠标题解析与折叠时光标自动归位至标题行尾
+    assert.equal(findCollapsibleHeadingLineForCursor(headingSections, 0), 0);
+    assert.equal(findCollapsibleHeadingLineForCursor(headingSections, 1), 1);
+    assert.equal(findCollapsibleHeadingLineForCursor(headingSections, 4), 1);
+
+    const ta = makeFakeTextarea(content, docLineIndex.lineStartOffsets[4], docLineIndex.lineStartOffsets[4]);
+    let collapsedMap: Record<string, number[]> = {};
+    let movedCursorLine = 5;
+    let movedCursorCol = 1;
+    toggleHeadingCollapseShared({
+      docPath: "/TeRiRi's Home/note.md",
+      collapseLineIdx: 1,
+      cursorLine: 5,
+      docLineIndex,
+      headingSections,
+      ta,
+      setCursorLine: (v) => {
+        movedCursorLine = typeof v === 'function' ? v(movedCursorLine) : v;
+      },
+      setCursorCol: (v) => {
+        movedCursorCol = typeof v === 'function' ? v(movedCursorCol) : v;
+      },
+      setSelectionRange: () => {},
+      setCollapsedHeadingsByDoc: (updater) => {
+        collapsedMap = typeof updater === 'function' ? updater(collapsedMap) : updater;
+      },
+    });
+    assert.deepEqual(collapsedMap["/TeRiRi's Home/note.md"], [1]);
+    assert.equal(movedCursorLine, 2);
+    assert.equal(movedCursorCol, '## 二级标题'.length + 1);
+    assert.equal(ta.selectionStart, docLineIndex.lineStartOffsets[1] + '## 二级标题'.length);
+
+    // 2. 当前行任务复选框切换（含非任务行安全拒绝）
+    const edits: string[] = [];
+    assert.equal(
+      toggleTaskCheckboxShared({
+        lines: docLineIndex.lines,
+        lineIdx: 2,
+        applyEditorEdit: (next) => edits.push(next),
+        expKeySound: false,
+        keySoundVolume: 0.5,
+      }),
+      true
+    );
+    assert.ok(edits[0].includes('- [x] 键盘待办任务'));
+    assert.equal(
+      toggleTaskCheckboxShared({
+        lines: docLineIndex.lines,
+        lineIdx: 0,
+        applyEditorEdit: (next) => edits.push(next),
+        expKeySound: false,
+        keySoundVolume: 0.5,
+      }),
+      false
+    );
+
+    // 3. 光标所在围栏代码块定位与复制（含 markCodeBlockCopied 与 Toast 反馈）
+    assert.equal(findFencedCodeBlockStartLineForCursor(docLineIndex.lines, new Map(), 4), 3);
+    assert.equal(findFencedCodeBlockStartLineForCursor(docLineIndex.lines, new Map(), 2), null);
+
+    let copiedText = '';
+    const copiedMarks: number[] = [];
+    const toasts: string[] = [];
+    assert.equal(
+      copyFencedCodeBlockShared({
+        lines: docLineIndex.lines,
+        codeStartIdx: 3,
+        markCodeBlockCopied: (idx) => copiedMarks.push(idx),
+        showToast: (msg) => toasts.push(msg),
+        copyFn: async (text) => {
+          copiedText = text;
+          return true;
+        },
+      }),
+      true
+    );
+    await Promise.resolve();
+    assert.equal(copiedText, 'const answer = 42;\nconsole.log(answer);');
+    assert.deepEqual(copiedMarks, [3]);
+    assert.deepEqual(toasts, ['已复制代码块内容']);
   });
 });
