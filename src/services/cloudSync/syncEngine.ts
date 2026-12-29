@@ -76,6 +76,9 @@ export async function computeContentHash(content: string): Promise<string> {
   return `${(h2 >>> 0).toString(16).padStart(8, '0')}${(h1 >>> 0).toString(16).padStart(8, '0')}`;
 }
 
+const MAX_COMPILED_IGNORE_CACHE_ENTRIES = 64;
+const compiledIgnorePatternsCache = new Map<string, readonly RegExp[]>();
+
 function globToRegExp(pattern: string): RegExp {
   const escaped = pattern
     .trim()
@@ -86,12 +89,40 @@ function globToRegExp(pattern: string): RegExp {
 }
 
 /**
- * Protects hidden directories/files (.git, .*),
- * temporary files (*.tmp, *.swp, ~*), and user-defined ignore patterns.
+ * 预编译并缓存云同步忽略规则正则列表，避免在路径过滤热路径中重复构造 RegExp。
  */
-export function shouldIgnoreRelPath(
+export function compileIgnorePatterns(patterns?: readonly string[]): readonly RegExp[] {
+  const effectivePatterns =
+    patterns && patterns.length > 0 ? patterns : DEFAULT_IGNORE_PATTERNS;
+
+  const trimmed: string[] = [];
+  for (const rawPattern of effectivePatterns) {
+    const p = rawPattern.trim();
+    if (p) trimmed.push(p);
+  }
+
+  const cacheKey = trimmed.join('\0');
+  const cached = compiledIgnorePatternsCache.get(cacheKey);
+  if (cached) {
+    // Refresh LRU recency
+    compiledIgnorePatternsCache.delete(cacheKey);
+    compiledIgnorePatternsCache.set(cacheKey, cached);
+    return cached;
+  }
+
+  const compiled = trimmed.map((p) => globToRegExp(p));
+  compiledIgnorePatternsCache.set(cacheKey, compiled);
+  while (compiledIgnorePatternsCache.size > MAX_COMPILED_IGNORE_CACHE_ENTRIES) {
+    const oldestKey = compiledIgnorePatternsCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    compiledIgnorePatternsCache.delete(oldestKey);
+  }
+  return compiled;
+}
+
+function matchesCompiledIgnorePatterns(
   relPath: string,
-  config: Pick<CloudSyncConfig, 'ignorePatterns'>
+  compiledPatterns: readonly RegExp[]
 ): boolean {
   const normalized = relPath.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
   if (!normalized) return true;
@@ -104,16 +135,8 @@ export function shouldIgnoreRelPath(
     if (seg === '..') return true;
   }
 
-  const patterns =
-    config.ignorePatterns && config.ignorePatterns.length > 0
-      ? config.ignorePatterns
-      : DEFAULT_IGNORE_PATTERNS;
-
   const fileName = segments[segments.length - 1] || normalized;
-  for (const rawPattern of patterns) {
-    const p = rawPattern.trim();
-    if (!p) continue;
-    const regex = globToRegExp(p);
+  for (const regex of compiledPatterns) {
     if (regex.test(normalized) || regex.test(fileName)) {
       return true;
     }
@@ -123,6 +146,27 @@ export function shouldIgnoreRelPath(
   }
 
   return false;
+}
+
+/**
+ * 基于已预编译正则创建路径忽略判定器，供单次同步流程高效复用。
+ */
+export function createIgnorePathMatcher(
+  config: Pick<CloudSyncConfig, 'ignorePatterns'>
+): (relPath: string) => boolean {
+  const compiledPatterns = compileIgnorePatterns(config.ignorePatterns);
+  return (relPath: string) => matchesCompiledIgnorePatterns(relPath, compiledPatterns);
+}
+
+/**
+ * Protects hidden directories/files (.git, .*),
+ * temporary files (*.tmp, *.swp, ~*), and user-defined ignore patterns.
+ */
+export function shouldIgnoreRelPath(
+  relPath: string,
+  config: Pick<CloudSyncConfig, 'ignorePatterns'>
+): boolean {
+  return matchesCompiledIgnorePatterns(relPath, compileIgnorePatterns(config.ignorePatterns));
 }
 
 let lastConflictCopyStamp = '';
@@ -389,16 +433,18 @@ export async function runIncrementalSync({
     local.getAllBaselines(),
   ]);
 
+  const isIgnoredRelPath = createIgnorePathMatcher(config);
+
   const localMap = new Map<string, LocalFileDescriptor>();
   for (const lf of localFilesRaw) {
-    if (!shouldIgnoreRelPath(lf.relPath, config)) {
+    if (!isIgnoredRelPath(lf.relPath)) {
       localMap.set(lf.relPath, lf);
     }
   }
 
   const remoteMap = new Map<string, RemoteFileEntry>();
   for (const rf of remoteFilesRaw) {
-    if (!shouldIgnoreRelPath(rf.relPath, config)) {
+    if (!isIgnoredRelPath(rf.relPath)) {
       remoteMap.set(rf.relPath, rf);
     }
   }
@@ -408,7 +454,7 @@ export async function runIncrementalSync({
     ...remoteMap.keys(),
     ...Object.values(baselines)
       .map((b) => b.relPath)
-      .filter((rel) => !shouldIgnoreRelPath(rel, config)),
+      .filter((rel) => !isIgnoredRelPath(rel)),
   ]);
   const knownRelPaths = new Set<string>(allRelPaths);
 

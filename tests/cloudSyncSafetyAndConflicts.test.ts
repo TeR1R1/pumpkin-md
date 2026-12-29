@@ -4,6 +4,7 @@ import type { OpenFileTab } from '../src/types/editor.ts';
 import { executeConflictResolution } from '../src/services/cloudSync/cloudSyncExecutor.ts';
 import {
   buildConflictCopyRelPath,
+  compileIgnorePatterns,
   computeContentHash,
   DEFAULT_CLOUD_SYNC_CONFIG,
   RemoteSyncAuthError,
@@ -11,6 +12,7 @@ import {
   RemoteSyncNotFoundError,
   resolveSyncConflictItem,
   runIncrementalSync,
+  shouldIgnoreRelPath,
   toVirtualPath,
   type CloudSyncConfig,
   type LocalFileDescriptor,
@@ -992,6 +994,79 @@ describe('resolveSyncConflictItem 与 useCloudSync 冲突解决并发刷新', ()
       assert.equal(readLocalCount, 0, `${resolution} 回填基线元数据后下次增量同步应命中快路径`);
       assert.equal(local.files.get(vPath)?.content, localDraft);
       assert.equal(remote.files.get('notes.md')?.content, localDraft);
+    }
+  });
+
+  it('预编译并缓存云同步忽略规则正则，多路径过滤仅编译一次且保持 .git、.. 与通配符语义一致', async () => {
+    const customPatterns = ['*.tmp', 'draft-*.md', 'cache?/*', '  archive-secret  '];
+    const customConfig: CloudSyncConfig = {
+      ...ENABLED_CONFIG,
+      ignorePatterns: customPatterns,
+    };
+
+    const OriginalRegExp = globalThis.RegExp;
+    let compiledCount = 0;
+    const SpyRegExp = new Proxy(OriginalRegExp, {
+      construct(target, args, newTarget) {
+        compiledCount += 1;
+        return Reflect.construct(target, args, newTarget);
+      },
+    });
+
+    (globalThis as Record<string, unknown>).RegExp = SpyRegExp;
+    try {
+      // 首次调用 compileIgnorePatterns 对 4 条自定义规则各编译一次
+      const firstCompiled = compileIgnorePatterns(customPatterns);
+      assert.equal(firstCompiled.length, 4);
+      assert.equal(compiledCount, 4);
+
+      // 相同规则（即便传入新数组实例）直接命中预编译缓存，不再构造新 RegExp
+      const secondCompiled = compileIgnorePatterns([...customPatterns]);
+      assert.equal(secondCompiled, firstCompiled);
+      assert.equal(compiledCount, 4);
+
+      // 独立调用 shouldIgnoreRelPath 过滤多条路径时零额外正则编译
+      assert.equal(shouldIgnoreRelPath('.git/config', customConfig), true);
+      assert.equal(shouldIgnoreRelPath('notes/.DS_Store', customConfig), true);
+      assert.equal(shouldIgnoreRelPath('../escape.md', customConfig), true);
+      assert.equal(shouldIgnoreRelPath('dir/../../secret.md', customConfig), true);
+      assert.equal(shouldIgnoreRelPath('sub/temp.TMP', customConfig), true);
+      assert.equal(shouldIgnoreRelPath('notes/draft-2026.md', customConfig), true);
+      assert.equal(shouldIgnoreRelPath('cache1/item.md', customConfig), true);
+      assert.equal(shouldIgnoreRelPath('archive-secret/doc.md', customConfig), true);
+      assert.equal(shouldIgnoreRelPath('notes/normal.md', customConfig), false);
+      assert.equal(shouldIgnoreRelPath('cache12/item.md', customConfig), false);
+      assert.equal(compiledCount, 4, '多次调用 shouldIgnoreRelPath 不得重复构造 RegExp');
+
+      // 在 runIncrementalSync 中过滤本地、远端与基线多条路径同样复用预编译结果
+      const local = createMemoryLocalAdapter({
+        'keep-1.md': { content: 'A', mtimeMs: 1000 },
+        'keep-2.md': { content: 'B', mtimeMs: 1000 },
+        '.git/HEAD': { content: 'ref', mtimeMs: 1000 },
+        'draft-ignored.md': { content: 'draft', mtimeMs: 1000 },
+        'sub/temp.tmp': { content: 'tmp', mtimeMs: 1000 },
+      });
+      const remote = createMemoryRemote({
+        'remote-only.md': { content: 'R', version: 'v1', mtimeMs: 2000 },
+        'cache9/skip.md': { content: 'S', version: 'v2', mtimeMs: 2000 },
+      });
+
+      const summary = await runIncrementalSync({
+        mode: 'bidirectional',
+        config: customConfig,
+        provider: remote,
+        local,
+      });
+
+      assert.equal(compiledCount, 4, 'runIncrementalSync 过滤全部路径期间不得重复构造 RegExp');
+      assert.equal(summary.uploaded.length, 2);
+      assert.equal(summary.downloaded.length, 1);
+      assert.equal(remote.files.has('.git/HEAD'), false);
+      assert.equal(remote.files.has('draft-ignored.md'), false);
+      assert.equal(remote.files.has('sub/temp.tmp'), false);
+      assert.equal(local.files.has(toVirtualPath('cache9/skip.md')), false);
+    } finally {
+      (globalThis as Record<string, unknown>).RegExp = OriginalRegExp;
     }
   });
 });
