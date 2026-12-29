@@ -337,8 +337,20 @@ test('shared-core narrows out lazy/on-demand modules and entry hooks avoid stati
 test('src/index.css restricts Tailwind v4 scan to ../src and splits readableInlineControls.css', () => {
   const indexCss = readSource('src/index.css');
   assert.match(indexCss, /^@import\s+"tailwindcss"\s+source\("\.\.\/src"\);/);
+  assert.match(
+    indexCss,
+    /::selection\s*\{[^}]*background-color:\s*color-mix\([^;]*var\(--accent-primary[^)]*\)[^;]*\);/,
+    'src/index.css 必须在 @layer base 中声明基于 --accent-primary 的语义化全局 ::selection 规则'
+  );
   assert.doesNotMatch(indexCss, /\.md-inline-cmd-pill\b/);
   assert.doesNotMatch(indexCss, /@keyframes\s+mdInlineCyclePop\b/);
+
+  const indexHtml = readSource('index.html');
+  assert.equal(
+    indexHtml.includes('selection:bg-[#A8C7FA]/25'),
+    false,
+    'index.html 不应再残留因 source("../src") 失效的 selection:bg-[#A8C7FA]/25 类名'
+  );
 
   const readableInlineCss = readSource('src/styles/readableInlineControls.css');
   assert.match(readableInlineCss, /\.md-inline-cmd-pill\b/);
@@ -351,7 +363,7 @@ test('src/index.css restricts Tailwind v4 scan to ../src and splits readableInli
   const rendererSrc = readSource('src/utils/readableMarkdownRenderer.tsx');
   assert.match(rendererSrc, /import\(['"]\.\.\/styles\/readableInlineControls\.css['"]\)/);
 
-  // 若本地已执行生产构建，校验首屏 CSS 不含测试泄漏类与阅读内联控件类，且主入口 < 400 kB
+  // 若本地已执行生产构建，校验首屏 CSS 不含测试泄漏类与阅读内联控件类、保留全局 ::selection，且主入口 < 400 kB
   const distAssetsDir = path.join(ROOT, 'dist', 'assets');
   if (fs.existsSync(distAssetsDir)) {
     const assetFiles = fs.readdirSync(distAssetsDir);
@@ -363,6 +375,7 @@ test('src/index.css restricts Tailwind v4 scan to ../src and splits readableInli
     assert.ok(indexJsFile, '构建产物应包含主入口 index-*.js');
 
     const builtIndexCss = fs.readFileSync(path.join(distAssetsDir, indexCssFile), 'utf8');
+    assert.equal(builtIndexCss.includes('::selection'), true, '首屏 CSS 必须包含全局 ::selection 规则');
     assert.equal(builtIndexCss.includes('w-\\[86px\\]'), false, '首屏 CSS 不应包含 tests/ 泄漏类 w-[86px]');
     assert.equal(builtIndexCss.includes('min-w-\\[92px\\]'), false, '首屏 CSS 不应包含 tests/ 泄漏类 min-w-[92px]');
     assert.equal(builtIndexCss.includes('.md-inline-cmd-pill'), false, '首屏 CSS 不应包含阅读模式 .md-inline-cmd-pill');
