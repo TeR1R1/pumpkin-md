@@ -18,7 +18,7 @@ import {
   UI_TOKEN_CLASSES,
 } from '../../theme';
 import { Z_CLASS } from '../../constants/zIndex';
-import { SmoothCollapse, SmoothSwap } from '../MotionPrimitives';
+import { SmoothCollapse, SmoothSwap, useRetainedValue } from '../MotionPrimitives';
 import { useDampedPointerParallax } from '../../hooks/useDampedPointerParallax';
 import { useOverlayLayer } from '../../hooks/useOverlayLayer';
 import { useFocusTrapAndRestore } from '../../hooks/useFocusTrapAndRestore';
@@ -93,6 +93,10 @@ export const WritingHeatmapMatrixDialog = React.memo(
     const [hoveredDateKey, setHoveredDateKey] = useState<string | null>(null);
     const [pendingCreateDateKey, setPendingCreateDateKey] = useState<string | null>(null);
     const [confirmClearOpen, setConfirmClearOpen] = useState<boolean>(false);
+    const retainedPendingCreateDateKey = useRetainedValue(
+      pendingCreateDateKey,
+      Boolean(pendingCreateDateKey)
+    );
 
     const dialogRef = useRef<HTMLDivElement | null>(null);
 
@@ -256,15 +260,17 @@ export const WritingHeatmapMatrixDialog = React.memo(
                   </div>
                 </div>
 
-                <button
+                <motion.button
                   type="button"
                   data-testid="writing-heatmap-close"
                   aria-label="关闭光学写作热力晶阵"
+                  whileTap={reducedMotion ? undefined : { scale: pressDetent.scale }}
+                  transition={pressDetent.transition}
                   onClick={onClose}
                   className="p-1.5 rounded-full hover:bg-[var(--surface-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer shrink-0"
                 >
                   <X className="w-4 h-4" />
-                </button>
+                </motion.button>
               </div>
 
               {/* 核心指标读数槽 */}
@@ -369,12 +375,17 @@ export const WritingHeatmapMatrixDialog = React.memo(
                     </span>
                   </SmoothSwap>
 
-                  <span
-                    className="text-[11px] shrink-0 font-medium"
-                    style={{ color: tokens.accentText }}
+                  <SmoothSwap
+                    swapKey={activeNoteExists ? 'open-note' : 'create-note'}
+                    className="inline-flex shrink-0"
                   >
-                    {activeNoteExists ? '单击打开日笔记' : '单击创建日笔记'}
-                  </span>
+                    <span
+                      className="text-[11px] shrink-0 font-medium"
+                      style={{ color: tokens.accentText }}
+                    >
+                      {activeNoteExists ? '单击打开日笔记' : '单击创建日笔记'}
+                    </span>
+                  </SmoothSwap>
                 </div>
               </div>
 
@@ -395,51 +406,49 @@ export const WritingHeatmapMatrixDialog = React.memo(
                 />
               </div>
 
-              {/* 未创建日期笔记的一键创建提示条 */}
+              {/* 未创建日期笔记的一键创建提示条（useRetainedValue 保留退场文案防折叠塌陷） */}
               <div className="px-5">
                 <SmoothCollapse open={Boolean(pendingCreateDateKey)} transition={uiSpring}>
-                  {pendingCreateDateKey && (
-                    <div
-                      data-testid="heatmap-missing-daily-note-bar"
-                      className={`mb-3 px-3.5 py-2 rounded-2xl flex items-center justify-between gap-3 text-xs ${
-                        darkMode
-                          ? 'bg-white/[0.04] border border-white/[0.08]'
-                          : 'bg-black/[0.03] border border-black/[0.08]'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0 text-[var(--text-secondary)]">
-                        <FilePlus2
-                          className="w-3.5 h-3.5 shrink-0"
-                          style={{ color: tokens.accentText }}
-                        />
-                        <span className="truncate">
-                          <strong className="font-editorial-mono tabular-nums text-[var(--text-primary)]">
-                            {pendingCreateDateKey}
-                          </strong>{' '}
-                          对应日期笔记尚未创建
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <motion.button
-                          type="button"
-                          data-testid="heatmap-create-daily-note-btn"
-                          whileTap={reducedMotion ? undefined : { scale: pressDetent.scale }}
-                          transition={pressDetent.transition}
-                          onClick={handleConfirmCreateDailyNote}
-                          className={`px-3 py-1 rounded-full text-[11px] font-medium cursor-pointer ${UI_TOKEN_CLASSES.primaryButton}`}
-                        >
-                          一键创建并打开
-                        </motion.button>
-                        <button
-                          type="button"
-                          onClick={() => setPendingCreateDateKey(null)}
-                          className="px-2.5 py-1 rounded-full text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
-                        >
-                          取消
-                        </button>
-                      </div>
+                  <div
+                    data-testid="heatmap-missing-daily-note-bar"
+                    className={`mb-3 px-3.5 py-2 rounded-2xl flex items-center justify-between gap-3 text-xs ${
+                      darkMode
+                        ? 'bg-white/[0.04] border border-white/[0.08]'
+                        : 'bg-black/[0.03] border border-black/[0.08]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0 text-[var(--text-secondary)]">
+                      <FilePlus2
+                        className="w-3.5 h-3.5 shrink-0"
+                        style={{ color: tokens.accentText }}
+                      />
+                      <span className="truncate">
+                        <strong className="font-editorial-mono tabular-nums text-[var(--text-primary)]">
+                          {retainedPendingCreateDateKey ?? ''}
+                        </strong>{' '}
+                        对应日期笔记尚未创建
+                      </span>
                     </div>
-                  )}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <motion.button
+                        type="button"
+                        data-testid="heatmap-create-daily-note-btn"
+                        whileTap={reducedMotion ? undefined : { scale: pressDetent.scale }}
+                        transition={pressDetent.transition}
+                        onClick={handleConfirmCreateDailyNote}
+                        className={`px-3 py-1 rounded-full text-[11px] font-medium cursor-pointer ${UI_TOKEN_CLASSES.primaryButton}`}
+                      >
+                        一键创建并打开
+                      </motion.button>
+                      <button
+                        type="button"
+                        onClick={() => setPendingCreateDateKey(null)}
+                        className="px-2.5 py-1 rounded-full text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+                      >
+                        取消
+                      </button>
+                    </div>
+                  </div>
                 </SmoothCollapse>
               </div>
 
@@ -478,43 +487,48 @@ export const WritingHeatmapMatrixDialog = React.memo(
                     <span>导出摘要</span>
                   </motion.button>
 
-                  {!confirmClearOpen ? (
-                    <button
-                      type="button"
-                      data-testid="heatmap-clear-trigger-btn"
-                      onClick={() => setConfirmClearOpen(true)}
-                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
-                        darkMode
-                          ? 'bg-white/[0.04] text-[var(--text-muted)] hover:bg-[#F28B82]/15 hover:text-[#F28B82]'
-                          : 'bg-black/[0.04] text-[var(--text-muted)] hover:bg-red-500/12 hover:text-red-600'
-                      }`}
-                    >
-                      <Trash2 className="w-3 h-3" />
-                      <span>清空轨迹</span>
-                    </button>
-                  ) : (
-                    <div className="inline-flex items-center gap-1">
+                  <SmoothSwap
+                    swapKey={confirmClearOpen ? 'confirm-clear' : 'idle-clear'}
+                    className="inline-flex items-center"
+                  >
+                    {!confirmClearOpen ? (
                       <button
                         type="button"
-                        data-testid="heatmap-clear-confirm-btn"
-                        onClick={handleClearTrajectory}
-                        className={`px-2.5 py-1 rounded-full text-[11px] font-medium cursor-pointer transition-colors ${
+                        data-testid="heatmap-clear-trigger-btn"
+                        onClick={() => setConfirmClearOpen(true)}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
                           darkMode
-                            ? 'bg-[#F28B82]/22 text-[#F28B82] hover:bg-[#F28B82]/32'
-                            : 'bg-red-600 text-white hover:bg-red-700'
+                            ? 'bg-white/[0.04] text-[var(--text-muted)] hover:bg-[#F28B82]/15 hover:text-[#F28B82]'
+                            : 'bg-black/[0.04] text-[var(--text-muted)] hover:bg-red-500/12 hover:text-red-600'
                         }`}
                       >
-                        确认清空
+                        <Trash2 className="w-3 h-3" />
+                        <span>清空轨迹</span>
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmClearOpen(false)}
-                        className="px-2 py-1 rounded-full text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
-                      >
-                        取消
-                      </button>
-                    </div>
-                  )}
+                    ) : (
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          data-testid="heatmap-clear-confirm-btn"
+                          onClick={handleClearTrajectory}
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-medium cursor-pointer transition-colors ${
+                            darkMode
+                              ? 'bg-[#F28B82]/22 text-[#F28B82] hover:bg-[#F28B82]/32'
+                              : 'bg-red-600 text-white hover:bg-red-700'
+                          }`}
+                        >
+                          确认清空
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmClearOpen(false)}
+                          className="px-2 py-1 rounded-full text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                        >
+                          取消
+                        </button>
+                      </div>
+                    )}
+                  </SmoothSwap>
                 </div>
               </div>
             </motion.div>

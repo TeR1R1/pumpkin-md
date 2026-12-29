@@ -74,16 +74,10 @@ export const FocusPrismSvg = React.memo(function FocusPrismSvg({
     return Math.max(20, Math.min(CRYSTAL_SPAN, clampedProgress * CRYSTAL_SPAN));
   }, [clampedProgress, isRunning]);
 
-  const { instrumentSpring } = useMotionConfig();
+  const { instrumentSpring, uiResizeTransition } = useMotionConfig();
   const beamTransition =
     instrumentSpring ?? getOpticalBeamTransition(reducedMotion, animDurationScale);
-  const auraFadeTransition = reducedMotion
-    ? INSTANT_TRANSITION
-    : {
-        type: 'tween' as const,
-        duration: Number((0.36 * animDurationScale).toFixed(3)),
-        ease: 'easeOut' as const,
-      };
+  const auraFadeTransition = reducedMotion ? INSTANT_TRANSITION : uiResizeTransition;
   const pulseDurationSec = (2.6 * animDurationScale).toFixed(2);
   const causticDurationSec = (4.2 * animDurationScale).toFixed(2);
   const sweepDurationMs = Math.round(920 * animDurationScale);
@@ -518,7 +512,7 @@ export const FocusPrismSvg = React.memo(function FocusPrismSvg({
             }
           />
 
-          {/* 次级色散带由单一 rAF 阻尼源直接驱动，不叠加 CSS transform 过渡 */}
+          {/* 次级色散带由单一 rAF 阻尼源直接驱动位移，补齐 opacity 平滑过渡 */}
           <g
             transform={`translate(${optics.spectralShiftX}, ${optics.specularShiftY * 0.35})`}
           >
@@ -526,6 +520,11 @@ export const FocusPrismSvg = React.memo(function FocusPrismSvg({
               points="108,18 176,18 232,124 148,124"
               fill={`url(#${spectralSecondaryGradId})`}
               opacity={isRunning ? 0.82 : isHovered ? 0.66 : 0.38}
+              style={{
+                transition: reducedMotion
+                  ? undefined
+                  : `opacity ${Math.round(240 * animDurationScale)}ms ease-out`,
+              }}
             />
           </g>
 
@@ -760,12 +759,16 @@ export const FocusPrismSvg = React.memo(function FocusPrismSvg({
         />
 
         {/* Crown apex & central prism optical vertex glints */}
-        <circle
+        <motion.circle
           cx={158 + optics.specularShiftX * 0.22}
           cy={64 + optics.specularShiftY * 0.18}
-          r={isRunning ? 2.6 : 1.9}
+          initial={false}
+          animate={{
+            r: isRunning ? 2.6 : 1.9,
+            opacity: isRunning ? 0.94 : 0.68,
+          }}
+          transition={auraFadeTransition}
           fill={tokens.beamGlow}
-          opacity={isRunning ? 0.94 : 0.68}
         />
         <circle
           cx={158}
@@ -773,6 +776,11 @@ export const FocusPrismSvg = React.memo(function FocusPrismSvg({
           r={1.4}
           fill="#FFFFFF"
           opacity={isHovered || isRunning ? 0.9 : 0.62}
+          style={{
+            transition: reducedMotion
+              ? undefined
+              : `opacity ${Math.round(200 * animDurationScale)}ms ease-out`,
+          }}
         />
       </g>
 
@@ -882,6 +890,11 @@ export const FocusPrismSvg = React.memo(function FocusPrismSvg({
                 strokeWidth={tick.isMajor ? 1.15 : 0.75}
                 strokeLinecap="round"
                 opacity={isLit ? 0.95 : tick.isMajor ? 0.85 : 0.55}
+                style={{
+                  transition: reducedMotion
+                    ? undefined
+                    : `stroke ${Math.round(220 * animDurationScale)}ms ease-out, opacity ${Math.round(220 * animDurationScale)}ms ease-out`,
+                }}
               />
             );
           })}

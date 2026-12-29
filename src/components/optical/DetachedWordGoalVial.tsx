@@ -22,6 +22,7 @@ import {
   type VialRigidBodyState,
 } from '../../utils/vialRigidBodyPhysics';
 import { WordGoalVialSvg, type WordGoalVialWaveFrame } from './WordGoalVialSvg';
+import { computeScaledPhysicsDt } from './opticalPhysicsHelpers';
 
 export interface DetachedVialSpawnConfig {
   /** 每次拖出递增的实例标识，用于重新生成新实例 */
@@ -56,7 +57,7 @@ export const DetachedWordGoalVial = React.memo(function DetachedWordGoalVial({
   darkMode,
   onDismissComplete,
 }: DetachedWordGoalVialProps) {
-  const { animDurationScale, uiPopoverTransition, reducedMotion } = useMotionConfig();
+  const { animDurationScale, uiResizeTransition, reducedMotion } = useMotionConfig();
 
   const [isVisible, setIsVisible] = useState(Boolean(spawn));
   const [isDragging, setIsDragging] = useState(Boolean(spawn));
@@ -198,8 +199,8 @@ export const DetachedWordGoalVial = React.memo(function DetachedWordGoalVial({
     };
   }, [isVisible]);
 
-  // 独立 2D 刚体物理与重力液面联动 rAF 循环（仅在物理试管存在期间运行，卸载时彻底清理）
-  const isPhysicsLoopActive = Boolean(spawn) && isVisible;
+  // 独立 2D 刚体物理与重力液面联动 rAF 循环（退场消散期间持续运行，直至 onExitComplete 销毁 spawn 后终止）
+  const isPhysicsLoopActive = Boolean(spawn);
   useEffect(() => {
     if (!isPhysicsLoopActive) return undefined;
 
@@ -207,7 +208,7 @@ export const DetachedWordGoalVial = React.memo(function DetachedWordGoalVial({
     let lastTime = performance.now();
 
     const tick = (now: number) => {
-      const dt = Math.min(0.033, Math.max(0.004, (now - lastTime) / 1000));
+      const dt = computeScaledPhysicsDt((now - lastTime) / 1000, animDurationScale);
       lastTime = now;
 
       const viewportW = window.innerWidth || 1280;
@@ -225,12 +226,19 @@ export const DetachedWordGoalVial = React.memo(function DetachedWordGoalVial({
       visualFillRef.current +=
         (targetFillRef.current - visualFillRef.current) * Math.min(1, dt * 7.5);
 
-      const nextSlosh = stepVialLiquidSlosh(
-        sloshRef.current,
-        nextBody,
-        dt,
-        visualFillRef.current > 0
-      );
+      const nextSlosh = reducedMotion
+        ? {
+            sloshAngle: 0,
+            sloshVel: 0,
+            phase: sloshRef.current.phase,
+            amplitude: 0,
+          }
+        : stepVialLiquidSlosh(
+            sloshRef.current,
+            nextBody,
+            dt,
+            visualFillRef.current > 0
+          );
       sloshRef.current = nextSlosh;
 
       // 计算贴地动态投影：越靠近视口底边，投影越清晰宽实
@@ -265,7 +273,9 @@ export const DetachedWordGoalVial = React.memo(function DetachedWordGoalVial({
           tilt: Math.max(-5.5, Math.min(5.5, nextSlosh.sloshAngle * 10)),
           visualFill: visualFillRef.current,
           hoverOffsetX: specularOffset,
-          gravityAngleRad: nextBody.angle + nextSlosh.sloshAngle,
+          gravityAngleRad: reducedMotion
+            ? nextBody.angle
+            : nextBody.angle + nextSlosh.sloshAngle,
         },
       });
 
@@ -276,7 +286,7 @@ export const DetachedWordGoalVial = React.memo(function DetachedWordGoalVial({
     return () => {
       window.cancelAnimationFrame(rafId);
     };
-  }, [isPhysicsLoopActive, darkMode]);
+  }, [isPhysicsLoopActive, darkMode, animDurationScale, reducedMotion]);
 
   // 再次按住落地试管本体时，精确记录鼠标点击处相对刚体质心的局部坐标作为物理受力点
   const handleBodyPointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
@@ -322,16 +332,7 @@ export const DetachedWordGoalVial = React.memo(function DetachedWordGoalVial({
     [reducedMotion, fillPercent, renderPose.waveFrame.visualFill]
   );
 
-  const dismissTransition = useMemo(
-    () =>
-      reducedMotion
-        ? uiPopoverTransition
-        : {
-            duration: Number((0.24 * animDurationScale).toFixed(3)),
-            ease: [0.22, 1, 0.36, 1] as const,
-          },
-    [reducedMotion, uiPopoverTransition, animDurationScale]
-  );
+  const dismissTransition = uiResizeTransition;
 
   return (
     <div

@@ -81,6 +81,18 @@ export const ProseCadenceSpectrometerSvg = React.memo(function ProseCadenceSpect
     () => instrumentSpring ?? getOpticalBeamTransition(reducedMotion, animDurationScale),
     [instrumentSpring, reducedMotion, animDurationScale]
   );
+  const attrDurationMs = Math.round(200 * animDurationScale);
+  const slotFrameTransitionStyle = reducedMotion
+    ? undefined
+    : {
+        transition: `stroke ${attrDurationMs}ms ease-out, stroke-width ${attrDurationMs}ms ease-out, stroke-opacity ${attrDurationMs}ms ease-out`,
+      };
+  const labelTransitionStyle = reducedMotion
+    ? undefined
+    : { transition: `fill ${attrDurationMs}ms ease-out` };
+  const cursorAccentTransitionStyle = reducedMotion
+    ? undefined
+    : { transition: `stroke ${attrDurationMs}ms ease-out, fill ${attrDurationMs}ms ease-out` };
 
   const maxBandRatio = useMemo(() => {
     let maxR = 0;
@@ -396,12 +408,12 @@ export const ProseCadenceSpectrometerSvg = React.memo(function ProseCadenceSpect
                     x2: col.x + 2,
                     y2: col.beamTargetY,
                     opacity: isSelected ? 0.65 : 0.16,
+                    strokeWidth: isSelected ? 2 : 1,
                   }}
                   transition={reducedMotion ? INSTANT_TRANSITION : beamTransition}
                   x1={PRISM_TIP_X + 6}
                   y1={PRISM_MID_Y}
                   stroke={palette.end}
-                  strokeWidth={isSelected ? 2 : 1}
                   strokeLinecap="round"
                 />
               );
@@ -493,6 +505,7 @@ export const ProseCadenceSpectrometerSvg = React.memo(function ProseCadenceSpect
                     stroke={isSelected ? palette.end : tokens.glassRim}
                     strokeWidth={isSelected ? 1.4 : 0.9}
                     strokeOpacity={isSelected ? 0.95 : 0.55}
+                    style={slotFrameTransitionStyle}
                   />
 
                   {/* 选中波段柔和背光辉光 */}
@@ -578,6 +591,7 @@ export const ProseCadenceSpectrometerSvg = React.memo(function ProseCadenceSpect
                     fill={isSelected ? palette.text : tokens.scaleLabel}
                     fontSize="11"
                     fontWeight={isSelected ? 600 : 500}
+                    style={labelTransitionStyle}
                     pointerEvents="none"
                   >
                     {col.band.label}
@@ -637,6 +651,7 @@ export const ProseCadenceSpectrometerSvg = React.memo(function ProseCadenceSpect
               fill={darkMode ? '#1E2430' : '#FFFFFF'}
               stroke={activeBandColor.end}
               strokeWidth={1.15}
+              style={cursorAccentTransitionStyle}
             />
             {/* 游标中心菱形棱镜读数尖端 */}
             <polygon
@@ -646,6 +661,7 @@ export const ProseCadenceSpectrometerSvg = React.memo(function ProseCadenceSpect
               fill={activeBandColor.end}
               stroke={tokens.cursorStroke}
               strokeWidth={0.7}
+              style={cursorAccentTransitionStyle}
             />
           </motion.g>
 

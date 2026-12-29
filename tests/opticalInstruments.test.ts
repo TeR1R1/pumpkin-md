@@ -140,6 +140,16 @@ describe('Non-persistent desktop optical instruments (WordGoalVial & FocusPrismT
     assert.match(prismSvgSrc, /data-testid="focus-prism-collimators"/);
     assert.match(prismSvgSrc, /data-testid="focus-prism-vernier"/);
     assert.match(prismSvgSrc, /PRISM_BENCH_TICKS/);
+    assert.doesNotMatch(prismSvgSrc, /0\.36 \* animDurationScale/);
+  });
+
+  it('reuses global motion tokens without local hardcoded 0.36s aura tweens across vial and prism SVGs', () => {
+    const vialSvgSrc = readSrc('src/components/optical/WordGoalVialSvg.tsx');
+    const prismSvgSrc = readSrc('src/components/optical/FocusPrismSvg.tsx');
+    assert.doesNotMatch(vialSvgSrc, /0\.36 \* animDurationScale/);
+    assert.doesNotMatch(prismSvgSrc, /0\.36 \* animDurationScale/);
+    assert.match(vialSvgSrc, /useMotionConfig\(\)/);
+    assert.match(prismSvgSrc, /uiResizeTransition/);
   });
 
   it('computes valid dual-layer sine-wave SVG paths and handles empty/full/clamped liquid levels', () => {

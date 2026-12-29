@@ -15,6 +15,13 @@ import {
   VIAL_BUBBLE_HOVER_PLAYBACK_RATE,
   syncBubbleContainerPlaybackRate,
 } from '../src/components/optical/WordGoalVialSvg';
+import {
+  DETACHED_VIAL_MAX_PHYSICS_DT_SEC,
+  SOUNDSCAPE_SILENCE_EPSILON,
+  computeScaledPhysicsDt,
+  stepDampedSoundscapeMix,
+  stepSoundscapeEnergyEnvelope,
+} from '../src/components/optical/opticalPhysicsHelpers';
 import { computeVialMilestoneStates } from '../src/utils/focusAndGoalHelpers';
 
 function readSrc(relPath: string): string {
@@ -263,5 +270,184 @@ describe('光学双链星盘仪、心流专注棱镜与写作目标试管同步�
     assert.match(dialogSrc, /<AnimatePresence onExitComplete=\{handleExitComplete\}>/);
     assert.match(dialogSrc, /const isFluidLoopActive = open \|\| isPopoverPresent;/);
     assert.match(dialogSrc, /if \(reducedMotion \|\| \(!open && !isPopoverPresent\)\)/);
+  });
+
+  it('独立物理试管退场期保持 rAF 物理演进、dt 响应 animDurationScale 且复用全局退场令牌', () => {
+    // 常规速率下 dt 保持原值；加速（scale=0.5）步长翻倍且不超过 0.033s；减速（scale=2）步长减半
+    const normalDt = computeScaledPhysicsDt(0.016, 1);
+    const fastDt = computeScaledPhysicsDt(0.016, 0.5);
+    const slowDt = computeScaledPhysicsDt(0.016, 2);
+    assert.ok(fastDt > normalDt && normalDt > slowDt);
+    assert.ok(fastDt <= DETACHED_VIAL_MAX_PHYSICS_DT_SEC);
+
+    // 极端低帧率与极端缩放倍数下仍严格钳制在安全上限 <= 0.033s，防止刚体穿墙或阻尼发散
+    assert.equal(computeScaledPhysicsDt(0.25, 0.25), DETACHED_VIAL_MAX_PHYSICS_DT_SEC);
+    assert.equal(computeScaledPhysicsDt(Number.NaN, Number.NaN), 1 / 60);
+
+    const detachedSrc = readSrc('src/components/optical/DetachedWordGoalVial.tsx');
+    // 物理 rAF 存活条件仅依赖 Boolean(spawn)，与 isVisible 解耦
+    assert.match(detachedSrc, /const isPhysicsLoopActive = Boolean\(spawn\);/);
+    assert.doesNotMatch(detachedSrc, /const isPhysicsLoopActive = Boolean\(spawn\) && isVisible;/);
+    assert.match(detachedSrc, /computeScaledPhysicsDt\(/);
+    // 退场过渡复用全局动效令牌，无硬编码 0.24 * animDurationScale
+    assert.match(detachedSrc, /const dismissTransition = uiResizeTransition;/);
+    assert.doesNotMatch(detachedSrc, /0\.24 \* animDurationScale/);
+  });
+
+  it('写作目标试管拖出瞬间隐藏槽内本体防重影，且 reducedMotion 保留静态重力液面切线与纵深渐变', () => {
+    const dialogSrc = readSrc('src/components/optical/WordGoalVialDialog.tsx');
+    const svgSrc = readSrc('src/components/optical/WordGoalVialSvg.tsx');
+
+    // 拖出同帧置位隐藏槽内本体并保留几何占位，浮层重新打开时恢复显示
+    assert.match(dialogSrc, /const \[isSlotVialHidden, setIsSlotVialHidden\] = useState\(false\);/);
+    assert.match(dialogSrc, /setIsSlotVialHidden\(true\);[\s\S]*?setDetachedSpawn\(/);
+    assert.match(dialogSrc, /data-testid="word-goal-vial-slot-body"/);
+    assert.match(dialogSrc, /invisible opacity-0 pointer-events-none/);
+
+    // reducedMotion 仅冻结正弦波动与晃动，保留 waveFrame.gravityAngleRad 驱动液面切线与渐变方向
+    assert.match(svgSrc, /gravityAngleRad:\s*waveFrame\.gravityAngleRad,/);
+    assert.match(svgSrc, /const gAngle = waveFrame\.gravityAngleRad;/);
+    assert.doesNotMatch(svgSrc, /reducedMotion \? undefined : waveFrame\.gravityAngleRad/);
+    // 满额光晕接入全局动效令牌，消除 0.36 * animDurationScale 硬编码
+    assert.doesNotMatch(svgSrc, /0\.36 \* animDurationScale/);
+    assert.match(svgSrc, /const reachedAuraTransition = reducedMotion \? INSTANT_TRANSITION : uiResizeTransition;/);
+  });
+
+  it('写作热力晶阵使用 useRetainedValue 防折叠塌陷，补齐 pressDetent、SmoothSwap 与晶格聚焦过渡', () => {
+    const dialogSrc = readSrc('src/components/optical/WritingHeatmapMatrixDialog.tsx');
+    const svgSrc = readSrc('src/components/optical/WritingHeatmapMatrixSvg.tsx');
+
+    assert.match(dialogSrc, /useRetainedValue\(/);
+    assert.match(dialogSrc, /retainedPendingCreateDateKey/);
+    // 移除 SmoothCollapse 内部重复的条件渲染，防止收起时内容抢先卸载塌陷
+    assert.doesNotMatch(
+      dialogSrc,
+      /<SmoothCollapse open=\{Boolean\(pendingCreateDateKey\)\}[^>]*>\s*\{pendingCreateDateKey &&/
+    );
+    // 关闭按钮接入 pressDetent，悬停操作提示与清空二次确认接入 SmoothSwap
+    assert.match(
+      dialogSrc,
+      /<motion\.button[\s\S]*?data-testid="writing-heatmap-close"[\s\S]*?pressDetent\.scale/
+    );
+    assert.match(dialogSrc, /<SmoothSwap[\s\S]*?swapKey=\{activeNoteExists \? 'open-note' : 'create-note'\}/);
+    assert.match(dialogSrc, /<SmoothSwap[\s\S]*?swapKey=\{confirmClearOpen \? 'confirm-clear' : 'idle-clear'\}/);
+
+    // 晶格柔晕、棱晶描边与聚焦内晕框接入平滑过渡（reducedMotion 下为 undefined 瞬时响应）
+    assert.match(svgSrc, /glowTransitionStyle/);
+    assert.match(svgSrc, /prismStrokeTransitionStyle/);
+    assert.match(svgSrc, /opacity=\{isHovered \|\| isSelected \? 1 : 0\}/);
+  });
+
+  it('声景共鸣器暂停/静音后连续阻尼能量包络平滑衰减并自动停表，预设/快捷开关推子阻尼插值且手动拖动零延迟', () => {
+    // 1. 验证暂停/静音后能量包络与频谱逐帧单调衰减，最终收敛至 0 且 settled=true 触发停表
+    let env = 1;
+    let spec = { low: 0.8, mid: 0.7, high: 0.6, overall: 0.7 };
+    let hover = 1;
+    let settled = false;
+    let steps = 0;
+
+    while (!settled && steps < 180) {
+      const next = stepSoundscapeEnergyEnvelope({
+        currentEnvelope: env,
+        targetEnvelope: 0,
+        currentSpectrum: spec,
+        targetSpectrum: { low: 0, mid: 0, high: 0, overall: 0 },
+        currentHoverWeight: hover,
+        targetHoverWeight: 0,
+        dtSec: 0.016,
+        animDurationScale: 1,
+      });
+      assert.ok(next.envelope <= env, '能量包络应单调衰减');
+      assert.ok(next.spectrum.overall <= spec.overall, '频谱包络应单调衰减');
+      env = next.envelope;
+      spec = next.spectrum;
+      hover = next.hoverWeight;
+      settled = next.settled;
+      steps += 1;
+    }
+    assert.equal(settled, true, '暂停/静音衰减应在有限帧内收敛并自动停表');
+    assert.equal(env, 0);
+    assert.equal(spec.overall, 0);
+    assert.equal(hover, 0);
+    assert.ok(steps > 5, '能量衰减应为多帧连续平滑过程而非单帧硬归零');
+
+    // 验证 animDurationScale 缩放单步步长与限幅保护
+    const fastEnv = stepSoundscapeEnergyEnvelope({
+      currentEnvelope: 1,
+      targetEnvelope: 0,
+      currentSpectrum: { low: 0.5, mid: 0.5, high: 0.5, overall: 0.5 },
+      targetSpectrum: { low: 0, mid: 0, high: 0, overall: 0 },
+      currentHoverWeight: 0,
+      targetHoverWeight: 0,
+      dtSec: 0.016,
+      animDurationScale: 0.5,
+    });
+    const slowEnv = stepSoundscapeEnergyEnvelope({
+      currentEnvelope: 1,
+      targetEnvelope: 0,
+      currentSpectrum: { low: 0.5, mid: 0.5, high: 0.5, overall: 0.5 },
+      targetSpectrum: { low: 0, mid: 0, high: 0, overall: 0 },
+      currentHoverWeight: 0,
+      targetHoverWeight: 0,
+      dtSec: 0.016,
+      animDurationScale: 2,
+    });
+    assert.ok(fastEnv.envelope < slowEnv.envelope);
+    assert.ok(fastEnv.scaledDt <= 0.05);
+    assert.ok(SOUNDSCAPE_SILENCE_EPSILON > 0 && SOUNDSCAPE_SILENCE_EPSILON < 0.01);
+
+    // 2. 验证预设切换推子平滑阻尼插值最终精确收敛至目标值
+    let curMix = { rain: 0, brown: 0, wind: 0, fire: 0 };
+    const targetMix = { rain: 0.72, brown: 0.35, wind: 0.2, fire: 0.85 };
+    let mixSettled = false;
+    let mixSteps = 0;
+    while (!mixSettled && mixSteps < 150) {
+      const next = stepDampedSoundscapeMix({
+        current: curMix,
+        target: targetMix,
+        dtSec: 0.016,
+        animDurationScale: 1,
+      });
+      curMix = next.mix;
+      mixSettled = next.settled;
+      mixSteps += 1;
+    }
+    assert.equal(mixSettled, true);
+    assert.deepEqual(curMix, targetMix);
+    assert.ok(mixSteps > 3, '预设切换应平滑插值多帧收敛');
+
+    // 3. 验证组件源码契约：顶部摘要 SmoothSwap、手动拖动零延迟、SVG 连续包络驱动
+    const dialogSrc = readSrc('src/components/optical/SoundscapeResonatorDialog.tsx');
+    const svgSrc = readSrc('src/components/optical/SoundscapeResonatorSvg.tsx');
+    assert.match(dialogSrc, /<SmoothSwap[\s\S]*?swapKey=\{summary\.activeSummary\}/);
+    assert.match(dialogSrc, /handleChannelChange\(channel\.id, Number\(e\.target\.value\), 'instant'\)/);
+    assert.match(dialogSrc, /handleChannelChange\(channelId, nextLevel, 'damped'\)/);
+    assert.match(dialogSrc, /energyEnvelope=\{energyEnvelope\}/);
+    assert.match(dialogSrc, /hoverWeight=\{hoverWeight\}/);
+    assert.match(svgSrc, /resolvedEnvelope/);
+    assert.match(svgSrc, /resolvedHoverWeight/);
+    assert.doesNotMatch(svgSrc, /isPlaying && !muted \? 5 \+ lowEnergy \* 16 : 2\.5/);
+  });
+
+  it('韵律光谱仪、双链星盘与专注棱镜完成属性平滑过渡、2-hop 退场动画与全局动效令牌统一', () => {
+    const specSrc = readSrc('src/components/optical/ProseCadenceSpectrometerSvg.tsx');
+    const astroSrc = readSrc('src/components/optical/WikilinkAstrolabeSvg.tsx');
+    const prismSrc = readSrc('src/components/optical/FocusPrismSvg.tsx');
+
+    // 韵律光谱仪：散射光丝 strokeWidth 纳入 animate，槽框、标签、游标接入平滑过渡
+    assert.match(specSrc, /strokeWidth:\s*isSelected \? 2 : 1/);
+    assert.match(specSrc, /slotFrameTransitionStyle/);
+    assert.match(specSrc, /labelTransitionStyle/);
+    assert.match(specSrc, /cursorAccentTransitionStyle/);
+
+    // 双链星盘：2-hop 外轨虚线平滑过渡 + 外圈星体节点 AnimatePresence 退场动画
+    assert.match(astroSrc, /<motion\.circle[\s\S]*?data-testid="astrolabe-outer-orbit-ring"/);
+    assert.match(astroSrc, /<AnimatePresence initial=\{false\}>[\s\S]*?visibleNodes\.map/);
+    assert.match(astroSrc, /exit=\{\s*reducedMotion\s*\?\s*\{\s*opacity:\s*0\s*\}/);
+
+    // 专注棱镜：消除 0.36 * animDurationScale 硬编码，补齐次级色散带、顶点高光与游标刻度过渡
+    assert.doesNotMatch(prismSrc, /0\.36 \* animDurationScale/);
+    assert.match(prismSrc, /const auraFadeTransition = reducedMotion \? INSTANT_TRANSITION : uiResizeTransition;/);
+    assert.match(prismSrc, /<motion\.circle[\s\S]*?r:\s*isRunning \? 2\.6 : 1\.9/);
   });
 });

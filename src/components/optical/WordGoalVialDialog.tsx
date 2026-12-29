@@ -69,6 +69,7 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
   const [milestonePulses, setMilestonePulses] = useState<VialMilestonePulseItem[]>([]);
   const [isStageHovered, setIsStageHovered] = useState(false);
   const [isPopoverPresent, setIsPopoverPresent] = useState(open);
+  const [isSlotVialHidden, setIsSlotVialHidden] = useState(false);
   const [detachedSpawn, setDetachedSpawn] = useState<DetachedVialSpawnConfig | null>(null);
   const [waveFrame, setWaveFrame] = useState<WordGoalVialWaveFrame>(() => ({
     phase: 0.4,
@@ -162,10 +163,11 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
     [reducedMotion, open, animDurationScale]
   );
 
-  // 弹窗开启时立即标记浮层在场，确保退场动画期间流体仍持续自然衰减
+  // 弹窗开启时立即标记浮层在场并恢复槽内试管可见，确保退场动画期间流体仍持续自然衰减
   useEffect(() => {
     if (open) {
       setIsPopoverPresent(true);
+      setIsSlotVialHidden(false);
     }
   }, [open]);
 
@@ -208,6 +210,7 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
   // 弹窗完全退场后再归零液面波幅、倾角与瞬态脉冲，避免退场中途液面突然冻结
   const handleExitComplete = useCallback(() => {
     setIsPopoverPresent(false);
+    setIsSlotVialHidden(false);
     setRipples([]);
     setMilestonePulses([]);
     setIsStageHovered(false);
@@ -439,6 +442,7 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
         const initialY = rect ? rect.top + VIAL_COM_Y * scaleY : startY;
 
         detachedInstanceIdRef.current += 1;
+        setIsSlotVialHidden(true);
         setDetachedSpawn({
           instanceId: detachedInstanceIdRef.current,
           initialX,
@@ -635,20 +639,27 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
               }
               className={`relative flex items-center justify-center ${UI_RADIUS_CLASSES.card} py-1 cursor-grab active:cursor-grabbing touch-none ${UI_TOKEN_CLASSES.opticalStage}`}
             >
-              <WordGoalVialSvg
-                fillPercent={metrics.fillPercent}
-                reached={metrics.reached}
-                celebrationKey={celebrationKey}
-                waveFrame={waveFrame}
-                ripples={ripples}
-                milestones={milestones}
-                milestonePulses={milestonePulses}
-                animDurationScale={animDurationScale}
-                tokens={tokens}
-                darkMode={darkMode}
-                reducedMotion={reducedMotion}
-                isHovered={isStageHovered}
-              />
+              <div
+                data-testid="word-goal-vial-slot-body"
+                data-detached-hidden={isSlotVialHidden ? 'true' : 'false'}
+                aria-hidden={isSlotVialHidden || undefined}
+                className={isSlotVialHidden ? 'invisible opacity-0 pointer-events-none' : undefined}
+              >
+                <WordGoalVialSvg
+                  fillPercent={metrics.fillPercent}
+                  reached={metrics.reached}
+                  celebrationKey={celebrationKey}
+                  waveFrame={waveFrame}
+                  ripples={ripples}
+                  milestones={milestones}
+                  milestonePulses={milestonePulses}
+                  animDurationScale={animDurationScale}
+                  tokens={tokens}
+                  darkMode={darkMode}
+                  reducedMotion={reducedMotion}
+                  isHovered={isStageHovered}
+                />
+              </div>
             </div>
 
             {/* Right Column: Precision Telemetry & Goal Controls */}

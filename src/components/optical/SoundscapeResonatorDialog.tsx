@@ -42,6 +42,12 @@ import {
   type SoundscapePresetId,
 } from '../../utils/soundscapeResonatorHelpers';
 import { SoundscapeResonatorSvg } from './SoundscapeResonatorSvg';
+import {
+  SOUNDSCAPE_SILENCE_EPSILON,
+  ZERO_SOUNDSCAPE_SPECTRUM as ZERO_SPECTRUM,
+  stepDampedSoundscapeMix,
+  stepSoundscapeEnergyEnvelope,
+} from './opticalPhysicsHelpers';
 import '../../styles/optical-instruments.css';
 
 export interface SoundscapeResonatorDialogProps {
@@ -54,13 +60,6 @@ export interface SoundscapeResonatorDialogProps {
   darkMode: boolean;
   colorPreset: ColorPresetId;
 }
-
-const ZERO_SPECTRUM: SoundscapeSpectrumEnvelope = Object.freeze({
-  low: 0,
-  mid: 0,
-  high: 0,
-  overall: 0,
-});
 
 const CHANNEL_ICON_MAP: Readonly<
   Record<SoundscapeChannelId, React.ComponentType<{ className?: string }>>
@@ -118,32 +117,156 @@ export const SoundscapeResonatorDialog = React.memo(function SoundscapeResonator
     animDurationScale,
   });
 
+  const isActiveAudio = isPlaying && !isMuted;
   const [spectrum, setSpectrum] = useState<SoundscapeSpectrumEnvelope>(ZERO_SPECTRUM);
+  const [energyEnvelope, setEnergyEnvelope] = useState<number>(() =>
+    reducedMotion && isActiveAudio ? 1 : 0
+  );
+  const [hoverWeight, setHoverWeight] = useState<number>(0);
   const [phaseRad, setPhaseRad] = useState<number>(0);
 
-  // 仅当浮层展开、正在播放、未静音且未开启 reducedMotion 时运行 rAF 频谱与驻波采样循环
+  const envelopeStateRef = useRef<{
+    envelope: number;
+    spectrum: SoundscapeSpectrumEnvelope;
+    hoverWeight: number;
+    phaseRad: number;
+  }>({
+    envelope: reducedMotion && isActiveAudio ? 1 : 0,
+    spectrum: ZERO_SPECTRUM,
+    hoverWeight: 0,
+    phaseRad: 0,
+  });
+
+  const [displayedMix, setDisplayedMix] = useState<SoundscapeMix>(normalizedMix);
+  const displayedMixRef = useRef<SoundscapeMix>(normalizedMix);
+  const mixTransitionModeRef = useRef<'instant' | 'damped'>('instant');
+
+  // 连续阻尼能量包络、悬停高光权重与相位循环：暂停/静音后平滑衰减至静默阈值并自动停表 rAF
   useEffect(() => {
-    if (!open || !isPlaying || isMuted || reducedMotion) {
+    if (!open || reducedMotion) {
+      const staticEnv = reducedMotion && isActiveAudio ? 1 : 0;
+      envelopeStateRef.current.envelope = staticEnv;
+      envelopeStateRef.current.spectrum = ZERO_SPECTRUM;
+      envelopeStateRef.current.hoverWeight = 0;
+      setEnergyEnvelope(staticEnv);
       setSpectrum(ZERO_SPECTRUM);
+      setHoverWeight(0);
+      return undefined;
+    }
+
+    const targetEnvelope = isActiveAudio ? 1 : 0;
+    const targetHoverWeight = isStageHovered ? 1 : 0;
+    const cur = envelopeStateRef.current;
+
+    if (
+      !isActiveAudio &&
+      cur.envelope <= SOUNDSCAPE_SILENCE_EPSILON &&
+      cur.spectrum.overall <= SOUNDSCAPE_SILENCE_EPSILON &&
+      Math.abs(cur.hoverWeight - targetHoverWeight) <= SOUNDSCAPE_SILENCE_EPSILON
+    ) {
+      if (cur.envelope !== 0 || cur.spectrum.overall !== 0 || cur.hoverWeight !== targetHoverWeight) {
+        cur.envelope = 0;
+        cur.spectrum = ZERO_SPECTRUM;
+        cur.hoverWeight = targetHoverWeight;
+        setEnergyEnvelope(0);
+        setSpectrum(ZERO_SPECTRUM);
+        setHoverWeight(targetHoverWeight);
+      }
       return undefined;
     }
 
     let rafId = 0;
     let lastTs = performance.now();
+
     const tick = (nowTs: number) => {
-      const dtSec = Math.min(0.05, Math.max(0.001, (nowTs - lastTs) / 1000));
+      const dtSec = (nowTs - lastTs) / 1000;
       lastTs = nowTs;
-      const sampled = sampleSoundscapeSpectrumSync();
-      setSpectrum(sampled);
-      setPhaseRad((prev) => (prev + dtSec * (2.2 + sampled.overall * 2.4)) % (Math.PI * 20));
+      const sampled = isActiveAudio ? sampleSoundscapeSpectrumSync() : ZERO_SPECTRUM;
+      const state = envelopeStateRef.current;
+
+      const stepped = stepSoundscapeEnergyEnvelope({
+        currentEnvelope: state.envelope,
+        targetEnvelope,
+        currentSpectrum: state.spectrum,
+        targetSpectrum: sampled,
+        currentHoverWeight: state.hoverWeight,
+        targetHoverWeight,
+        dtSec,
+        animDurationScale,
+      });
+
+      state.envelope = stepped.envelope;
+      state.spectrum = stepped.spectrum;
+      state.hoverWeight = stepped.hoverWeight;
+
+      if (stepped.envelope > 0) {
+        state.phaseRad =
+          (state.phaseRad +
+            stepped.scaledDt *
+              (2.2 + stepped.spectrum.overall * 2.4) *
+              Math.max(0.2, stepped.envelope)) %
+          (Math.PI * 20);
+        setPhaseRad(state.phaseRad);
+      }
+
+      setEnergyEnvelope(stepped.envelope);
+      setSpectrum(stepped.spectrum);
+      setHoverWeight(stepped.hoverWeight);
+
+      if (!isActiveAudio && stepped.settled) {
+        rafId = 0;
+        return;
+      }
+
       rafId = window.requestAnimationFrame(tick);
     };
 
     rafId = window.requestAnimationFrame(tick);
     return () => {
-      window.cancelAnimationFrame(rafId);
+      if (rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+      }
     };
-  }, [open, isPlaying, isMuted, reducedMotion]);
+  }, [open, isActiveAudio, isStageHovered, reducedMotion, animDurationScale]);
+
+  // 预设切换与通道快捷开关触发推子平滑阻尼插值；手动拖动与 reducedMotion 下零延迟直达
+  useEffect(() => {
+    if (!open || reducedMotion || mixTransitionModeRef.current === 'instant') {
+      displayedMixRef.current = normalizedMix;
+      setDisplayedMix(normalizedMix);
+      return undefined;
+    }
+
+    let rafId = 0;
+    let lastTs = performance.now();
+
+    const tickMix = (nowTs: number) => {
+      const dtSec = (nowTs - lastTs) / 1000;
+      lastTs = nowTs;
+      const stepped = stepDampedSoundscapeMix({
+        current: displayedMixRef.current,
+        target: normalizedMix,
+        dtSec,
+        animDurationScale,
+      });
+      displayedMixRef.current = stepped.mix;
+      setDisplayedMix(stepped.mix);
+
+      if (stepped.settled) {
+        mixTransitionModeRef.current = 'instant';
+        rafId = 0;
+        return;
+      }
+      rafId = window.requestAnimationFrame(tickMix);
+    };
+
+    rafId = window.requestAnimationFrame(tickMix);
+    return () => {
+      if (rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+      }
+    };
+  }, [normalizedMix, open, reducedMotion, animDurationScale]);
 
   // 外部设置中心调节总音量或预设时同步至运行中的声景引擎
   useEffect(() => {
@@ -185,6 +308,7 @@ export const SoundscapeResonatorDialog = React.memo(function SoundscapeResonator
     (presetId: SoundscapePresetId) => {
       const preset = SOUNDSCAPE_PRESETS.find((p) => p.id === presetId);
       if (!preset) return;
+      mixTransitionModeRef.current = 'damped';
       const nextMix: SoundscapeMix = { ...preset.mix };
       onChangeMix(nextMix);
       if (isPlaying) {
@@ -198,12 +322,21 @@ export const SoundscapeResonatorDialog = React.memo(function SoundscapeResonator
   );
 
   const handleChannelChange = useCallback(
-    (channelId: SoundscapeChannelId, nextValue: number) => {
+    (
+      channelId: SoundscapeChannelId,
+      nextValue: number,
+      mode: 'instant' | 'damped' = 'instant'
+    ) => {
       const clamped = normalizeSoundscapeVolume(nextValue, 0);
       const nextMix: SoundscapeMix = {
         ...normalizedMix,
         [channelId]: clamped,
       };
+      mixTransitionModeRef.current = mode;
+      if (mode === 'instant') {
+        displayedMixRef.current = nextMix;
+        setDisplayedMix(nextMix);
+      }
       onChangeMix(nextMix);
       updateSoundscapeMix(nextMix);
     },
@@ -214,7 +347,7 @@ export const SoundscapeResonatorDialog = React.memo(function SoundscapeResonator
     (channelId: SoundscapeChannelId) => {
       const current = normalizedMix[channelId];
       const nextLevel = current >= 0.05 ? 0 : 0.55;
-      handleChannelChange(channelId, nextLevel);
+      handleChannelChange(channelId, nextLevel, 'damped');
     },
     [normalizedMix, handleChannelChange]
   );
@@ -268,7 +401,12 @@ export const SoundscapeResonatorDialog = React.memo(function SoundscapeResonator
                   光学声景共鸣器
                 </div>
                 <div className="text-[11px] text-[var(--text-muted)] leading-tight mt-0.5 truncate">
-                  {summary.activeSummary} · 本地零依赖合成
+                  <SmoothSwap
+                    swapKey={summary.activeSummary}
+                    className="inline-block truncate max-w-full align-bottom"
+                  >
+                    {summary.activeSummary} · 本地零依赖合成
+                  </SmoothSwap>
                 </div>
               </div>
             </div>
@@ -343,9 +481,11 @@ export const SoundscapeResonatorDialog = React.memo(function SoundscapeResonator
               isHovered={isStageHovered}
               isPlaying={isPlaying}
               muted={isMuted}
+              energyEnvelope={energyEnvelope}
+              hoverWeight={hoverWeight}
               spectrum={spectrum}
               phaseRad={phaseRad}
-              mix={normalizedMix}
+              mix={displayedMix}
               masterVolume={normalizedMasterVolume}
               tokens={tokens}
               darkMode={darkMode}
@@ -442,8 +582,9 @@ export const SoundscapeResonatorDialog = React.memo(function SoundscapeResonator
           >
             {SOUNDSCAPE_CHANNEL_META.map((channel) => {
               const Icon = CHANNEL_ICON_MAP[channel.id];
-              const level = normalizedMix[channel.id];
-              const isChannelActive = level >= 0.05;
+              const targetLevel = normalizedMix[channel.id];
+              const displayLevel = displayedMix[channel.id];
+              const isChannelActive = targetLevel >= 0.05;
               const channelColor = tokens.channelColors[channel.id];
 
               return (
@@ -483,16 +624,16 @@ export const SoundscapeResonatorDialog = React.memo(function SoundscapeResonator
                     min={0}
                     max={1}
                     step={0.01}
-                    value={level}
+                    value={displayLevel}
                     onChange={(e) =>
-                      handleChannelChange(channel.id, Number(e.target.value))
+                      handleChannelChange(channel.id, Number(e.target.value), 'instant')
                     }
                     style={{ accentColor: channelColor }}
                     className="flex-1 min-w-0 h-1.5 cursor-pointer"
                   />
 
                   <span className="text-[11px] font-editorial-mono tabular-nums text-[var(--text-secondary)] w-8 text-right shrink-0">
-                    {Math.round(level * 100)}%
+                    {Math.round(displayLevel * 100)}%
                   </span>
                 </div>
               );
