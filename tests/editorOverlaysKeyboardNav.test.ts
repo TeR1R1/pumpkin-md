@@ -5,14 +5,17 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
+  computeNextOutlineTickIndex,
   computeNextSplitWidthPct,
   computeNextToolbarIndex,
   computeOutlineHeadingKeyAction,
   findPreviewTargetAtCursor,
+  focusOutlinePopoverTarget,
   getSlashOptionId,
   getWikilinkOptionId,
   handleToolbarKeyDown,
   isToolbarControlEnabled,
+  resolveOutlineRovingIndex,
   syncToolbarRovingTabIndex,
   type OutlineHeadingEntryLike,
   type ToolbarControlElementLike,
@@ -293,6 +296,27 @@ describe('editorOverlayKeyboardNav: outline heading keyboard navigation', () => 
       { type: 'focus', index: 1 }
     );
   });
+
+  it('computes roving tabindex index and vertical tick navigation for outline rail ticks & headings', () => {
+    assert.equal(resolveOutlineRovingIndex(0, 0, 0), -1);
+    assert.equal(resolveOutlineRovingIndex(44, 12, 3), 12);
+    assert.equal(resolveOutlineRovingIndex(44, -1, 7), 7);
+    assert.equal(resolveOutlineRovingIndex(44, 50, 7), 7);
+    assert.equal(resolveOutlineRovingIndex(44, -1, -1), 0);
+    assert.equal(resolveOutlineRovingIndex(44, -1, 100), 0);
+
+    assert.equal(computeNextOutlineTickIndex(0, 44, 'ArrowDown'), 1);
+    assert.equal(computeNextOutlineTickIndex(43, 44, 'ArrowDown'), 43);
+    assert.equal(computeNextOutlineTickIndex(0, 44, 'ArrowUp'), 0);
+    assert.equal(computeNextOutlineTickIndex(10, 44, 'ArrowUp'), 9);
+    assert.equal(computeNextOutlineTickIndex(15, 44, 'Home'), 0);
+    assert.equal(computeNextOutlineTickIndex(15, 44, 'End'), 43);
+    assert.equal(computeNextOutlineTickIndex(15, 44, 'Enter'), -1);
+    assert.equal(computeNextOutlineTickIndex(0, 0, 'ArrowDown'), -1);
+
+    // focusOutlinePopoverTarget returns false cleanly when rail/popover is absent
+    assert.equal(focusOutlinePopoverTarget(null), false);
+  });
 });
 
 describe('editorOverlayKeyboardNav: split handle width calculation', () => {
@@ -451,6 +475,67 @@ describe('useGlobalShortcuts: Alt+F10 and Alt+I overlay shortcuts', () => {
     );
     assert.equal(called, 0);
   });
+
+  it('dispatches Alt+O and Alt+\\ (including macOS e.code fallback) and guards IME / settingsMaximized', () => {
+    let outlineCalls = 0;
+    let splitCalls = 0;
+    const ctx = createBaseGlobalCtx({
+      toggleOutlineFocus: () => {
+        outlineCalls += 1;
+        return true;
+      },
+      toggleSplitPaneFocus: () => {
+        splitCalls += 1;
+        return true;
+      },
+    });
+
+    // Alt+O standard & macOS Option+O (produces 'ø' with code KeyO)
+    const evO = createKeyEvent({ key: 'o', code: 'KeyO', altKey: true });
+    assert.equal(dispatchGlobalKeyDown(evO, ctx), true);
+    assert.equal(evO.defaultPrevented, true);
+
+    const evMacO = createKeyEvent({ key: 'ø', code: 'KeyO', altKey: true });
+    assert.equal(dispatchGlobalKeyDown(evMacO, ctx), true);
+    assert.equal(evMacO.defaultPrevented, true);
+    assert.equal(outlineCalls, 2);
+
+    // Alt+\ standard & macOS Option+\ (produces '«' with code Backslash)
+    const evSlash = createKeyEvent({ key: '\\', code: 'Backslash', altKey: true });
+    assert.equal(dispatchGlobalKeyDown(evSlash, ctx), true);
+    assert.equal(evSlash.defaultPrevented, true);
+
+    const evMacSlash = createKeyEvent({ key: '«', code: 'Backslash', altKey: true });
+    assert.equal(dispatchGlobalKeyDown(evMacSlash, ctx), true);
+    assert.equal(evMacSlash.defaultPrevented, true);
+    assert.equal(splitCalls, 2);
+
+    // IME composing / keyCode 229 / settingsMaximized must be ignored
+    assert.equal(
+      dispatchGlobalKeyDown(createKeyEvent({ key: 'o', code: 'KeyO', altKey: true, isComposing: true }), ctx),
+      false
+    );
+    assert.equal(
+      dispatchGlobalKeyDown(createKeyEvent({ key: '\\', code: 'Backslash', altKey: true, keyCode: 229 }), ctx),
+      false
+    );
+    assert.equal(
+      dispatchGlobalKeyDown(
+        createKeyEvent({ key: 'o', code: 'KeyO', altKey: true }),
+        createBaseGlobalCtx({ settingsMaximized: true, toggleOutlineFocus: () => true })
+      ),
+      false
+    );
+    assert.equal(
+      dispatchGlobalKeyDown(
+        createKeyEvent({ key: '\\', code: 'Backslash', altKey: true }),
+        createBaseGlobalCtx({ settingsMaximized: true, toggleSplitPaneFocus: () => true })
+      ),
+      false
+    );
+    assert.equal(outlineCalls, 2);
+    assert.equal(splitCalls, 2);
+  });
 });
 
 describe('Source contracts: ARIA semantics, overlay stack, and animation preservation', () => {
@@ -494,12 +579,40 @@ describe('Source contracts: ARIA semantics, overlay stack, and animation preserv
     assert.match(canvas, /aria-haspopup=/);
   });
 
-  it('wires outline keyboard focus expansion, native rail buttons, and split handle keyboard resize', () => {
+  it('wires outline keyboard focus expansion, DOM order, roving tabindex, status bar Esc stack, and split sidebar ARIA semantics', () => {
     const outline = readSrc('src/components/OutlineAndStatusBar.tsx');
     assert.match(outline, /id:\s*'outline-rail-focus'/);
+    assert.match(outline, /id:\s*'status-bar-details-popover'/);
     assert.match(outline, /'activeOutlineRailTick'/);
+    assert.match(outline, /'activeOutlineHeadingPill'/);
+    assert.match(outline, /shadow-\[var\(--shadow-surface-drag\)\]/);
+    assert.match(outline, /flex flex-row-reverse items-center/);
     assert.match(outline, /aria-expanded=\{isCollapsible \? !isCollapsed : undefined\}/);
     assert.match(outline, /aria-label=\{`跳转到「/);
+    assert.match(outline, /aria-pressed=\{outlinePinned\}/);
+    assert.match(outline, /resolveOutlineRovingIndex\(/);
+    assert.match(outline, /computeNextOutlineTickIndex\(/);
+    assert.match(outline, /tabIndex=\{i === rovingTickIdx \? 0 : -1\}/);
+    assert.match(outline, /tabIndex=\{headingIdx === rovingHeadingIndex \? 0 : -1\}/);
+
+    // Outline DOM order: outline-rail-ticks must precede outline-rail-popover
+    const ticksIdx = outline.indexOf('data-testid="outline-rail-ticks"');
+    const outlinePopoverIdx = outline.indexOf('data-testid="outline-rail-popover"');
+    assert.ok(ticksIdx > 0 && outlinePopoverIdx > ticksIdx, 'outline-rail-ticks must precede outline-rail-popover in DOM');
+
+    // Status bar DOM order: status-bar-details-popover must follow word-count and secondary triggers
+    const wordCountIdx = outline.indexOf('data-testid="status-word-count"');
+    const secondaryIdx = outline.indexOf('data-testid="status-secondary-details"');
+    const statusPopoverIdx = outline.indexOf('data-testid="status-bar-details-popover"');
+    assert.ok(
+      wordCountIdx > 0 && secondaryIdx > wordCountIdx && statusPopoverIdx > secondaryIdx,
+      'status-bar-details-popover must appear after status-word-count and status-secondary-details in DOM'
+    );
+    assert.doesNotMatch(
+      outline,
+      /window\.addEventListener\('keydown',\s*onKeyDown\)/,
+      'StatusBarMetadata must not attach raw window keydown listener for Escape'
+    );
 
     const split = readSrc('src/components/SplitReferenceSidebar.tsx');
     assert.match(split, /data-testid="split-resize-handle"/);
@@ -508,6 +621,20 @@ describe('Source contracts: ARIA semantics, overlay stack, and animation preserv
     assert.match(split, /aria-valuemin=\{25\}/);
     assert.match(split, /aria-valuemax=\{65\}/);
     assert.match(split, /computeNextSplitWidthPct/);
+    assert.match(split, /role="group"[\s\S]{0,80}aria-label="分屏显示模式"/);
+    assert.match(split, /aria-pressed=\{isLivePreview\}/);
+    assert.match(split, /aria-pressed=\{!isLivePreview\}/);
+    assert.match(split, /aria-label="选择对照参考文档"/);
+    assert.match(split, /aria-label="关闭分屏视图"/);
+    assert.match(split, /focusEditor\(\)/);
+    assert.match(split, /role="region"[\s\S]{0,160}data-testid="split-scroll-container"/);
+    assert.match(split, /splitViewModePill/);
+    assert.match(split, /\bfocus-ring-inset\b/);
+    assert.doesNotMatch(
+      split,
+      /\b(?:focus|focus-visible):outline-none\b|\bfocus-visible:ring-[12]\b/,
+      'SplitReferenceSidebar must inherit global focus ring without focus-visible:ring-1/2 or outline-none'
+    );
   });
 
   it('routes preview card Escape through useOverlayLayer and traps focus on keyboard trigger', () => {
@@ -532,5 +659,7 @@ describe('Source contracts: ARIA semantics, overlay stack, and animation preserv
     const shortcuts = readSrc('src/components/ShortcutsModal.tsx');
     assert.match(shortcuts, /Alt \+ F10/);
     assert.match(shortcuts, /Alt \+ I/);
+    assert.match(shortcuts, /Alt \+ O/);
+    assert.match(shortcuts, /Alt \+ \\\\/);
   });
 });

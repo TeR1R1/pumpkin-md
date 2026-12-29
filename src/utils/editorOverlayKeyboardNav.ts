@@ -262,6 +262,67 @@ export function computeOutlineHeadingKeyAction(
   return null;
 }
 
+/**
+ * 解析大纲刻度条或标题列表的唯一 roving tabindex 目标索引：
+ * 优先保留当前/上次聚焦项，其次回落到当前激活章节，最终兜底至首项 0。
+ */
+export function resolveOutlineRovingIndex(
+  total: number,
+  preferredIndex: number,
+  fallbackIndex = -1
+): number {
+  if (total <= 0) return -1;
+  if (preferredIndex >= 0 && preferredIndex < total) {
+    return preferredIndex;
+  }
+  if (fallbackIndex >= 0 && fallbackIndex < total) {
+    return fallbackIndex;
+  }
+  return 0;
+}
+
+/**
+ * 计算右侧大纲刻度条内 ArrowUp / ArrowDown / Home / End 的目标索引（边界钳制，不触发页面滚动）。
+ */
+export function computeNextOutlineTickIndex(
+  currentIndex: number,
+  total: number,
+  key: string
+): number {
+  if (total <= 0) return -1;
+  if (key === 'Home') return 0;
+  if (key === 'End') return total - 1;
+  if (key === 'ArrowDown') {
+    if (currentIndex < 0) return 0;
+    return Math.min(total - 1, currentIndex + 1);
+  }
+  if (key === 'ArrowUp') {
+    if (currentIndex < 0) return total - 1;
+    return Math.max(0, currentIndex - 1);
+  }
+  return -1;
+}
+
+/**
+ * 在已展开的右侧大纲浮层内按优先级聚焦目标项：
+ * 当前激活标题 > roving tabIndex=0 标题 > 首个标题 > 首个反向引用 > 任意按钮（如固定按钮）。
+ */
+export function focusOutlinePopoverTarget(railEl: HTMLElement | null): boolean {
+  if (!railEl) return false;
+  const popover = railEl.querySelector<HTMLElement>('[data-testid="outline-rail-popover"]');
+  if (!popover) return false;
+  const target =
+    popover.querySelector<HTMLElement>('[data-outline-line-idx][aria-current="location"]') ??
+    popover.querySelector<HTMLElement>('[data-outline-line-idx][tabindex="0"]') ??
+    popover.querySelector<HTMLElement>('[data-outline-line-idx]') ??
+    popover.querySelector<HTMLElement>('[data-backlink-source]') ??
+    popover.querySelector<HTMLElement>('button');
+  if (!target) return false;
+  target.focus({ preventScroll: true });
+  target.scrollIntoView?.({ block: 'nearest' });
+  return true;
+}
+
 export type CursorPreviewTarget =
   | {
       kind: 'wikilink';

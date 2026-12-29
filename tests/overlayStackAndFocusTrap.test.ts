@@ -316,6 +316,40 @@ describe('useOverlayLayer: LIFO global overlay stack manager', () => {
     assert.deepEqual(closed, ['pin-context-menu', 'settings-popover']);
     assert.equal(manager.size, 0);
   });
+
+  it('closes status-bar-details-popover (priority 0) before exiting focus-mode (priority -10) without Escape fallthrough', () => {
+    const manager = createOverlayStackManager(null);
+    const closed: string[] = [];
+
+    const popFocusMode = manager.register({
+      id: 'focus-mode',
+      priority: -10,
+      onClose: () => {
+        closed.push('focus-mode');
+        popFocusMode();
+      },
+    });
+    const popStatusPopover = manager.register({
+      id: 'status-bar-details-popover',
+      onClose: () => {
+        closed.push('status-bar-details-popover');
+        popStatusPopover();
+      },
+    });
+
+    const firstEsc = makeEscapeEvent();
+    assert.equal(manager.dispatchKeyDown(firstEsc.event), true);
+    assert.equal(firstEsc.state.prevented, true);
+    assert.equal(firstEsc.state.stopped, true);
+    assert.equal(firstEsc.state.immediateStopped, true);
+    assert.deepEqual(closed, ['status-bar-details-popover']);
+    assert.equal(manager.hasLayer('focus-mode'), true);
+
+    const secondEsc = makeEscapeEvent();
+    assert.equal(manager.dispatchKeyDown(secondEsc.event), true);
+    assert.deepEqual(closed, ['status-bar-details-popover', 'focus-mode']);
+    assert.equal(manager.size, 0);
+  });
 });
 
 describe('useFocusTrapAndRestore: focus trap cycle and disconnected restore fallback', () => {

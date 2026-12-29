@@ -39,6 +39,7 @@ export interface GlobalShortcutsContext {
   findQuery?: EditorStateAndPrefs['findQuery'];
   setFindQuery?: EditorStateAndPrefs['setFindQuery'];
   textareaRef?: EditorStateAndPrefs['textareaRef'];
+  splitScrollRef?: EditorStateAndPrefs['splitScrollRef'];
   requestFindFocus?: (target?: 'find' | 'replace') => void;
   jumpToMatch?: (direction: 'next' | 'prev', options?: { preserveFocus?: boolean }) => void;
   jumpToMatchRef?: {
@@ -80,6 +81,8 @@ export interface GlobalShortcutsContext {
   focusActiveContextToolbar?: () => boolean;
   openCursorPreviewCard?: () => boolean;
   openCursorPreviewCardRef?: { current: (() => boolean) | null };
+  toggleOutlineFocus?: () => boolean;
+  toggleSplitPaneFocus?: () => boolean;
 }
 
 function getActiveEditorSelectionText(ctx: GlobalShortcutsContext): string {
@@ -202,6 +205,36 @@ export function dispatchGlobalKeyDown(
     if (!ctx.activeTabPath || ctx.settingsMaximized) return false;
     const openFn = ctx.openCursorPreviewCard ?? ctx.openCursorPreviewCardRef?.current;
     if (openFn?.()) {
+      e.preventDefault();
+      return true;
+    }
+    return false;
+  }
+
+  if (
+    e.altKey &&
+    !e.ctrlKey &&
+    !e.metaKey &&
+    !e.shiftKey &&
+    (e.code === 'KeyO' || e.key.toLowerCase() === 'o')
+  ) {
+    if (!ctx.activeTabPath || ctx.settingsMaximized) return false;
+    if (ctx.toggleOutlineFocus?.()) {
+      e.preventDefault();
+      return true;
+    }
+    return false;
+  }
+
+  if (
+    e.altKey &&
+    !e.ctrlKey &&
+    !e.metaKey &&
+    !e.shiftKey &&
+    (e.code === 'Backslash' || e.key === '\\')
+  ) {
+    if (!ctx.activeTabPath || ctx.settingsMaximized) return false;
+    if (ctx.toggleSplitPaneFocus?.()) {
       e.preventDefault();
       return true;
     }
@@ -357,12 +390,28 @@ export function dispatchGlobalKeyDown(
     return true;
   }
 
-  if (e.key === '\\' && !e.shiftKey && !e.altKey) {
+  if ((e.key === '\\' || e.code === 'Backslash') && !e.shiftKey && !e.altKey) {
     e.preventDefault();
+    const focusInSplit =
+      typeof document !== 'undefined' &&
+      Boolean(
+        document.activeElement &&
+          (ctx.splitScrollRef?.current?.contains(document.activeElement) ||
+            (document.activeElement as Element).closest?.('[data-testid="split-sidebar"]'))
+      );
     ctx.setExpSplitView((prev) => {
       const next = !prev;
       if (next && ctx.readableMdMode) {
         ctx.setReadableMdMode(false);
+      }
+      if (!next && focusInSplit) {
+        if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+          window.requestAnimationFrame(() => {
+            ctx.textareaRef?.current?.focus({ preventScroll: true });
+          });
+        } else {
+          ctx.textareaRef?.current?.focus({ preventScroll: true });
+        }
       }
       ctx.showToast(next ? '已开启实时分屏视图' : '已关闭分屏视图');
       return next;
@@ -436,6 +485,8 @@ export interface UseGlobalShortcutsParams {
   };
   focusActiveContextToolbar?: () => boolean;
   openCursorPreviewCardRef?: { current: (() => boolean) | null };
+  toggleOutlineFocus?: () => boolean;
+  toggleSplitPaneFocus?: () => boolean;
 }
 
 export function useGlobalShortcuts({
@@ -450,6 +501,8 @@ export function useGlobalShortcuts({
   jumpToMatchRef,
   focusActiveContextToolbar,
   openCursorPreviewCardRef,
+  toggleOutlineFocus,
+  toggleSplitPaneFocus,
 }: UseGlobalShortcutsParams) {
   const {
     activeTabPath,
@@ -485,6 +538,7 @@ export function useGlobalShortcuts({
     findQuery,
     setFindQuery,
     textareaRef,
+    splitScrollRef,
     shortcutsOpen,
     setShortcutsOpen,
     expWikilinkAstrolabe,
@@ -564,6 +618,7 @@ export function useGlobalShortcuts({
     findQuery,
     setFindQuery,
     textareaRef,
+    splitScrollRef,
     requestFindFocus,
     jumpToMatchRef,
     commandPaletteOpen,
@@ -601,6 +656,8 @@ export function useGlobalShortcuts({
     openDailyNote,
     focusActiveContextToolbar,
     openCursorPreviewCardRef,
+    toggleOutlineFocus,
+    toggleSplitPaneFocus,
   });
 
   latestRef.current = {
@@ -629,6 +686,7 @@ export function useGlobalShortcuts({
     findQuery,
     setFindQuery,
     textareaRef,
+    splitScrollRef,
     requestFindFocus,
     jumpToMatchRef,
     commandPaletteOpen,
@@ -666,6 +724,8 @@ export function useGlobalShortcuts({
     openDailyNote,
     focusActiveContextToolbar,
     openCursorPreviewCardRef,
+    toggleOutlineFocus,
+    toggleSplitPaneFocus,
   };
 
   const isImeComposing = useCallback(

@@ -47,7 +47,10 @@ import { SoundscapeResonator } from './components/SoundscapeResonator';
 import { WritingHeatmapMatrix } from './components/WritingHeatmapMatrix';
 import { Z_CLASS } from './constants/zIndex';
 import { SmoothCollapse } from './components/MotionPrimitives';
-import { focusActiveEditorContextToolbar } from './utils/editorOverlayKeyboardNav';
+import {
+  focusActiveEditorContextToolbar,
+  focusOutlinePopoverTarget,
+} from './utils/editorOverlayKeyboardNav';
 import { useInlineSettingLinks } from './hooks/useInlineSettingLinks';
 
 const ShortcutsModal = lazy(() =>
@@ -150,11 +153,69 @@ export default function App() {
     ((direction: 'next' | 'prev', options?: { preserveFocus?: boolean }) => void) | null
   >(null);
   const openCursorPreviewCardRef = useRef<(() => boolean) | null>(null);
+  const shortcutFocusStateRef = useRef({
+    outlinePinned: editorState.outlinePinned,
+    expSplitView: editorState.expSplitView,
+  });
+  shortcutFocusStateRef.current = {
+    outlinePinned: editorState.outlinePinned,
+    expSplitView: editorState.expSplitView,
+  };
+
+  const toggleOutlineFocus = useCallback((): boolean => {
+    if (typeof document === 'undefined') return false;
+    const railEl = document.querySelector<HTMLElement>('[data-testid="outline-rail"]');
+    if (!railEl) return false;
+    const activeEl = document.activeElement as Node | null;
+    if (activeEl && railEl.contains(activeEl)) {
+      if (!shortcutFocusStateRef.current.outlinePinned) {
+        editorState.setOutlineFocused(false);
+        editorState.setOutlineHovered(false);
+      }
+      editorState.textareaRef.current?.focus({ preventScroll: true });
+      return true;
+    }
+    editorState.setOutlineFocused(true);
+    if (!focusOutlinePopoverTarget(railEl)) {
+      requestAnimationFrame(() => {
+        const latestRail = document.querySelector<HTMLElement>('[data-testid="outline-rail"]');
+        if (!focusOutlinePopoverTarget(latestRail)) {
+          requestAnimationFrame(() => {
+            focusOutlinePopoverTarget(
+              document.querySelector<HTMLElement>('[data-testid="outline-rail"]')
+            );
+          });
+        }
+      });
+    }
+    return true;
+  }, [editorState.setOutlineFocused, editorState.setOutlineHovered, editorState.textareaRef]);
+
+  const toggleSplitPaneFocus = useCallback((): boolean => {
+    if (typeof document === 'undefined') return false;
+    if (!shortcutFocusStateRef.current.expSplitView) return false;
+    const splitScrollEl = editorState.splitScrollRef.current;
+    if (!splitScrollEl) return false;
+    const activeEl = document.activeElement as Element | null;
+    const isInsideSplit = Boolean(
+      activeEl &&
+        (splitScrollEl.contains(activeEl) || activeEl.closest?.('[data-testid="split-sidebar"]'))
+    );
+    if (isInsideSplit) {
+      editorState.textareaRef.current?.focus({ preventScroll: true });
+    } else {
+      splitScrollEl.focus({ preventScroll: true });
+    }
+    return true;
+  }, [editorState.splitScrollRef, editorState.textareaRef]);
+
   const workspaceSync = useWorkspaceSync(editorState, {
     requestFindFocus,
     jumpToMatchRef,
     focusActiveContextToolbar: focusActiveEditorContextToolbar,
     openCursorPreviewCardRef,
+    toggleOutlineFocus,
+    toggleSplitPaneFocus,
   });
   const fileTreeOps = useFileTreeOperations({ editorState, workspaceSync });
   const metrics = useDualLayerMetrics(editorState);

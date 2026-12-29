@@ -64,7 +64,11 @@ import type {
   ToastSlice,
 } from '../hooks/useAppSlices';
 import { useOverlayLayer } from '../hooks/useOverlayLayer';
-import { computeOutlineHeadingKeyAction } from '../utils/editorOverlayKeyboardNav';
+import {
+  computeNextOutlineTickIndex,
+  computeOutlineHeadingKeyAction,
+  resolveOutlineRovingIndex,
+} from '../utils/editorOverlayKeyboardNav';
 
 export {
   computeStatusBarVisibility,
@@ -162,9 +166,22 @@ export const OutlineRailView = React.memo(function OutlineRailView({
   isDraggingSectionRef.current = isDraggingSection;
 
   const railContainerRef = React.useRef<HTMLDivElement | null>(null);
+  const ticksContainerRef = React.useRef<HTMLDivElement | null>(null);
   const headingsListRef = React.useRef<HTMLDivElement | null>(null);
   const suppressClickRef = React.useRef(false);
   const activeDragCleanupRef = React.useRef<(() => void) | null>(null);
+  const [focusedTickIdx, setFocusedTickIdx] = React.useState<number | null>(null);
+  const [focusedHeadingLineIdx, setFocusedHeadingLineIdx] = React.useState<number | null>(null);
+
+  React.useEffect(() => {
+    const activeEl = typeof document !== 'undefined' ? (document.activeElement as Node | null) : null;
+    if (!activeEl || !ticksContainerRef.current?.contains(activeEl)) {
+      setFocusedTickIdx(null);
+    }
+    if (!activeEl || !headingsListRef.current?.contains(activeEl)) {
+      setFocusedHeadingLineIdx(null);
+    }
+  }, [activeHeadingLine]);
 
   const headingSectionsRef = React.useRef(headingSections);
   headingSectionsRef.current = headingSections;
@@ -466,6 +483,7 @@ export const OutlineRailView = React.memo(function OutlineRailView({
         );
         if (result?.moved) {
           const nextLineIdx = result.newHeadingLineIdx;
+          setFocusedHeadingLineIdx(nextLineIdx);
           // 焦点跟随搬移后的条目，支持连续按 Alt+上/下方向键微调
           requestAnimationFrame(() => {
             const nextBtn = headingsListRef.current?.querySelector<HTMLButtonElement>(
@@ -508,6 +526,7 @@ export const OutlineRailView = React.memo(function OutlineRailView({
 
       const targetEntry = entries[action.index];
       if (!targetEntry) return;
+      setFocusedHeadingLineIdx(targetEntry.lineIdx);
       const targetBtn = headingsListRef.current?.querySelector<HTMLButtonElement>(
         `[data-outline-line-idx="${targetEntry.lineIdx}"]`
       );
@@ -515,6 +534,54 @@ export const OutlineRailView = React.memo(function OutlineRailView({
       targetBtn?.scrollIntoView?.({ block: 'nearest' });
     },
     []
+  );
+
+  const handleTickKeyDown = React.useCallback(
+    (e: React.KeyboardEvent<HTMLButtonElement>, currentIdx: number, totalTicks: number) => {
+      if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+      const nextIdx = computeNextOutlineTickIndex(currentIdx, totalTicks, e.key);
+      if (nextIdx < 0) return;
+
+      e.preventDefault();
+      e.stopPropagation();
+      setFocusedTickIdx(nextIdx);
+      const targetBtn = ticksContainerRef.current?.querySelector<HTMLButtonElement>(
+        `[data-outline-tick-idx="${nextIdx}"]`
+      );
+      targetBtn?.focus({ preventScroll: true });
+    },
+    []
+  );
+
+  const handleRailKeyDown = React.useCallback(
+    (e: React.KeyboardEvent<HTMLDivElement>) => {
+      if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
+      if (e.key === 'Escape' && !isDraggingSectionRef.current) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!outlinePinnedRef.current) {
+          setOutlineFocused(false);
+          setOutlineHovered(false);
+        }
+        focusEditorRef.current?.();
+      }
+    },
+    [setOutlineFocused, setOutlineHovered]
+  );
+
+  const activeHeadingIndex = keyedHeadings.findIndex(
+    (item) => item.heading.line === activeHeadingLine
+  );
+  const focusedHeadingIndex =
+    focusedHeadingLineIdx !== null
+      ? keyedHeadings.findIndex((item) => item.lineIdx === focusedHeadingLineIdx)
+      : -1;
+  const rovingHeadingIndex = resolveOutlineRovingIndex(
+    keyedHeadings.length,
+    focusedHeadingIndex,
+    activeHeadingIndex
   );
 
   const effectiveOutlineExpanded = outlineExpanded || isDraggingSection;
@@ -535,6 +602,7 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                 }
               }}
               onFocus={() => setOutlineFocused(true)}
+              onKeyDown={handleRailKeyDown}
               onBlur={(e) => {
                 const nextTarget = e.relatedTarget as Node | null;
                 if (nextTarget && e.currentTarget.contains(nextTarget)) {
@@ -556,8 +624,93 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                   : { opacity: 0, x: outlineSplitLayout.splitShiftXPx + 16 }
               }
               transition={railTransition}
-              className={`fixed right-5 top-1/2 -translate-y-1/2 ${Z_CLASS.ambientOverlay} flex items-center`}
+              className={`fixed right-5 top-1/2 -translate-y-1/2 ${Z_CLASS.ambientOverlay} flex flex-row-reverse items-center`}
             >
+              <div
+                ref={ticksContainerRef}
+                data-testid="outline-rail-ticks"
+                className="py-3 px-1.5 flex flex-col items-end gap-2 cursor-pointer"
+              >
+                {(() => {
+                  const allHeadings = headings;
+                  if (allHeadings.length === 0) {
+                    return (
+                      <button
+                        type="button"
+                        aria-label={`展开反向引用大纲 (${backlinks.length})`}
+                        onClick={() => setOutlineFocused(true)}
+                        className="relative h-[2px] w-5 flex items-center justify-end cursor-pointer rounded-full focus-ring-surface"
+                      >
+                        <span
+                          className={`h-[2px] w-3.5 rounded-full ${
+                            darkMode ? 'bg-[#A8C7FA]/80' : 'bg-[#0B57D0]/80'
+                          }`}
+                        />
+                      </button>
+                    );
+                  }
+                  const maxTicks = 44;
+                  const sampled =
+                    allHeadings.length <= maxTicks
+                      ? allHeadings
+                      : Array.from({ length: maxTicks }, (_, idx) => {
+                          const targetIdx = Math.min(
+                            allHeadings.length - 1,
+                            Math.round((idx * (allHeadings.length - 1)) / (maxTicks - 1))
+                          );
+                          return allHeadings[targetIdx];
+                        });
+                  let activeTickIdx = sampled.findIndex((h) => h.line === activeHeadingLine);
+                  if (activeTickIdx === -1 && activeHeadingLine !== null && sampled.length > 0) {
+                    for (let idx = sampled.length - 1; idx >= 0; idx--) {
+                      if (sampled[idx].line <= activeHeadingLine) {
+                        activeTickIdx = idx;
+                        break;
+                      }
+                    }
+                  }
+                  const rovingTickIdx = resolveOutlineRovingIndex(
+                    sampled.length,
+                    focusedTickIdx ?? -1,
+                    activeTickIdx
+                  );
+                  return sampled.map((h, i) => {
+                    const isCurrentSection = i === activeTickIdx;
+                    const widthClass =
+                      h.level === 1 ? 'w-4' : h.level === 2 ? 'w-3' : 'w-2';
+                    return (
+                      <button
+                        key={`tick-${h.line}-${i}`}
+                        type="button"
+                        data-outline-tick-idx={i}
+                        tabIndex={i === rovingTickIdx ? 0 : -1}
+                        aria-label={`跳转到「${h.text}」(第 ${h.line} 行)`}
+                        aria-current={isCurrentSection ? 'location' : undefined}
+                        onFocus={() => setFocusedTickIdx(i)}
+                        onKeyDown={(e) => handleTickKeyDown(e, i, sampled.length)}
+                        onClick={() => handleLineJump(h.line)}
+                        className="relative h-[2px] w-5 flex items-center justify-end cursor-pointer rounded-full focus-ring-surface"
+                      >
+                        <span
+                          className={`h-[2px] rounded-full transition-colors duration-150 ${widthClass} bg-[var(--text-muted)]/85 ${
+                            darkMode ? 'hover:bg-[#E3E3E3]' : 'hover:bg-[#1F1F1F]'
+                          }`}
+                        />
+                        {isCurrentSection && (
+                          <motion.div
+                            layoutId={reducedMotion ? undefined : 'activeOutlineRailTick'}
+                            transition={uiSpring}
+                            className={`absolute right-0 top-0 h-[2px] w-5 rounded-full pointer-events-none ${
+                              darkMode ? 'bg-[#A8C7FA]' : 'bg-[#0B57D0]'
+                            }`}
+                          />
+                        )}
+                      </button>
+                    );
+                  });
+                })()}
+              </div>
+
               <AnimatePresence>
                 {effectiveOutlineExpanded && (
                   <motion.div
@@ -584,6 +737,9 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                           : `反向引用 (${backlinks.length})`}
                       </span>
                       <button
+                        type="button"
+                        aria-pressed={outlinePinned}
+                        aria-label={outlinePinned ? '取消常驻展开大纲' : '固定展开大纲'}
                         onClick={() => setOutlinePinned((v) => !v)}
                         title={outlinePinned ? '取消常驻展开' : '固定展开大纲'}
                         className={`p-1 rounded-full transition-colors cursor-pointer ${
@@ -615,7 +771,7 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                             : ''
                         }`}
                       >
-                        {keyedHeadings.map(({ heading: h, lineIdx, stableKey }) => {
+                        {keyedHeadings.map(({ heading: h, lineIdx, stableKey }, headingIdx) => {
                           const isCurrentSection = h.line === activeHeadingLine;
                           const sectionInfo = headingSections.get(lineIdx);
                           const isDraggable = Boolean(sectionInfo);
@@ -686,12 +842,14 @@ export const OutlineRailView = React.memo(function OutlineRailView({
 
                               <button
                                 type="button"
+                                tabIndex={headingIdx === rovingHeadingIndex ? 0 : -1}
                                 data-outline-line-idx={lineIdx}
                                 data-outline-draggable={isDraggable ? 'true' : 'false'}
                                 data-outline-dragging={isDraggingThis ? 'true' : 'false'}
                                 aria-label={ariaLabel}
                                 aria-expanded={isCollapsible ? !isCollapsed : undefined}
                                 aria-current={isCurrentSection ? 'location' : undefined}
+                                onFocus={() => setFocusedHeadingLineIdx(lineIdx)}
                                 onPointerDown={
                                   isDraggable
                                     ? (e) => handleHeadingPointerDown(e, lineIdx)
@@ -874,81 +1032,6 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                   </motion.div>
                 )}
               </AnimatePresence>
-
-              <div
-                data-testid="outline-rail-ticks"
-                className="py-3 px-1.5 flex flex-col items-end gap-2 cursor-pointer"
-              >
-                {(() => {
-                  const allHeadings = headings;
-                  if (allHeadings.length === 0) {
-                    return (
-                      <button
-                        type="button"
-                        aria-label={`展开反向引用大纲 (${backlinks.length})`}
-                        onClick={() => setOutlineFocused(true)}
-                        className="relative h-[2px] w-5 flex items-center justify-end cursor-pointer rounded-full focus-ring-surface"
-                      >
-                        <span
-                          className={`h-[2px] w-3.5 rounded-full ${
-                            darkMode ? 'bg-[#A8C7FA]/80' : 'bg-[#0B57D0]/80'
-                          }`}
-                        />
-                      </button>
-                    );
-                  }
-                  const maxTicks = 44;
-                  const sampled =
-                    allHeadings.length <= maxTicks
-                      ? allHeadings
-                      : Array.from({ length: maxTicks }, (_, idx) => {
-                          const targetIdx = Math.min(
-                            allHeadings.length - 1,
-                            Math.round((idx * (allHeadings.length - 1)) / (maxTicks - 1))
-                          );
-                          return allHeadings[targetIdx];
-                        });
-                  let activeTickIdx = sampled.findIndex((h) => h.line === activeHeadingLine);
-                  if (activeTickIdx === -1 && activeHeadingLine !== null && sampled.length > 0) {
-                    for (let idx = sampled.length - 1; idx >= 0; idx--) {
-                      if (sampled[idx].line <= activeHeadingLine) {
-                        activeTickIdx = idx;
-                        break;
-                      }
-                    }
-                  }
-                  return sampled.map((h, i) => {
-                    const isCurrentSection = i === activeTickIdx;
-                    const widthClass =
-                      h.level === 1 ? 'w-4' : h.level === 2 ? 'w-3' : 'w-2';
-                    return (
-                      <button
-                        key={`tick-${h.line}-${i}`}
-                        type="button"
-                        aria-label={`跳转到「${h.text}」(第 ${h.line} 行)`}
-                        aria-current={isCurrentSection ? 'location' : undefined}
-                        onClick={() => handleLineJump(h.line)}
-                        className="relative h-[2px] w-5 flex items-center justify-end cursor-pointer rounded-full focus-ring-surface"
-                      >
-                        <span
-                          className={`h-[2px] rounded-full transition-colors duration-150 ${widthClass} bg-[var(--text-muted)]/85 ${
-                            darkMode ? 'hover:bg-[#E3E3E3]' : 'hover:bg-[#1F1F1F]'
-                          }`}
-                        />
-                        {isCurrentSection && (
-                          <motion.div
-                            layoutId={reducedMotion ? undefined : 'activeOutlineRailTick'}
-                            transition={uiSpring}
-                            className={`absolute right-0 top-0 h-[2px] w-5 rounded-full pointer-events-none ${
-                              darkMode ? 'bg-[#A8C7FA]' : 'bg-[#0B57D0]'
-                            }`}
-                          />
-                        )}
-                      </button>
-                    );
-                  });
-                })()}
-              </div>
             </motion.div>
           )}
         </AnimatePresence>
@@ -1062,6 +1145,7 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
   const [popoverPinned, setPopoverPinned] = React.useState(false);
   const rootRef = React.useRef<HTMLDivElement | null>(null);
   const popoverRef = React.useRef<HTMLDivElement | null>(null);
+  const lastTriggerRef = React.useRef<HTMLButtonElement | null>(null);
   const hoverTimerRef = React.useRef<number | null>(null);
 
   const clearHoverTimer = React.useCallback(() => {
@@ -1082,17 +1166,9 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
         setPopoverPinned(false);
       }
     };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setPopoverPinned(false);
-        setPopoverHovered(false);
-      }
-    };
     window.addEventListener('mousedown', onPointerDown);
-    window.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener('mousedown', onPointerDown);
-      window.removeEventListener('keydown', onKeyDown);
     };
   }, [popoverPinned]);
 
@@ -1182,12 +1258,40 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
     setFocusPrismChimeMuted((prev) => !prev);
   }, [setFocusPrismChimeMuted]);
 
-  const handleToggleStatsPopover = React.useCallback(() => {
-    clearHoverTimer();
-    setPopoverPinned((v) => !v);
-  }, [clearHoverTimer]);
+  const handleToggleStatsPopover = React.useCallback(
+    (e: React.MouseEvent<HTMLButtonElement>) => {
+      lastTriggerRef.current = e.currentTarget;
+      clearHoverTimer();
+      setPopoverPinned((v) => !v);
+    },
+    [clearHoverTimer]
+  );
 
   const isStatusBarVisible = isDocumentEditorView && hasCurrentDoc && hasAnyStatusContent;
+
+  useOverlayLayer({
+    id: 'status-bar-details-popover',
+    open: Boolean(isStatusBarVisible && popoverOpen),
+    onClose: () => {
+      const activeEl =
+        typeof document !== 'undefined' ? (document.activeElement as Node | null) : null;
+      const focusWasInsidePopover = Boolean(activeEl && popoverRef.current?.contains(activeEl));
+      clearHoverTimer();
+      setPopoverPinned(false);
+      setPopoverHovered(false);
+      if (focusWasInsidePopover) {
+        const trigger = lastTriggerRef.current;
+        if (trigger && trigger.isConnected) {
+          trigger.focus({ preventScroll: true });
+        } else {
+          const fallbackBtn = rootRef.current?.querySelector<HTMLButtonElement>(
+            'button[aria-expanded]'
+          );
+          fallbackBtn?.focus({ preventScroll: true });
+        }
+      }
+    },
+  });
 
   // 统计浮层展开时同步测量其布局高度至外部协调 store，收起或状态栏隐藏时立即清零
   React.useLayoutEffect(() => {
@@ -1264,104 +1368,6 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
             }}
             className={`fixed bottom-4 right-6 ${Z_CLASS.ambientOverlay} flex items-center text-[11.5px] leading-none font-editorial-mono tabular-nums bg-transparent text-[var(--text-muted)] transition-colors duration-150 select-none`}
           >
-              {/* Floating Full-Stats Matte Popover (appears cleanly above status bar on hover/click) */}
-              <AnimatePresence>
-                {popoverOpen && (
-                  <motion.div
-                    ref={popoverRef}
-                    key="status-bar-details-popover"
-                    data-testid="status-bar-details-popover"
-                    initial={{ opacity: 0, y: 6, scale: 0.97 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, y: 4, scale: 0.97 }}
-                    transition={uiPopoverTransition}
-                    style={{ transformOrigin: 'bottom right', contain: 'layout paint' }}
-                    className={`absolute bottom-full right-0 mb-2.5 w-64 ${FLOATING_RADIUS_CLASSES.popover} p-3.5 text-xs ${getSurfaceClass('popover', darkMode)}`}
-                  >
-                    <SmoothResizeContainer axis="height">
-                    <div className="flex items-center justify-between mb-2.5">
-                      <span className="text-[11px] font-medium tracking-wide text-[var(--text-muted)]">
-                        文档统计
-                      </span>
-                      <span
-                        className={`text-[11px] font-editorial-mono tabular-nums ${
-                          isDirty
-                            ? 'text-[var(--accent-warning)]'
-                            : 'text-[var(--text-muted)]'
-                        }`}
-                      >
-                        {saveLabelText}
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-[11.5px]">
-                      <div className="flex flex-col gap-0.5">
-                        <span className="text-[11px] text-[var(--text-muted)]">总词数</span>
-                        <span className="font-editorial-mono tabular-nums font-medium text-[var(--text-primary)]">
-                          {wordCount} 词
-                        </span>
-                      </div>
-                      <div className="flex flex-col gap-0.5">
-                        <span className="text-[11px] text-[var(--text-muted)]">预计阅读</span>
-                        <span className="font-editorial-mono tabular-nums font-medium text-[var(--text-primary)]">
-                          约 {readingTimeMinutes} 分钟
-                        </span>
-                      </div>
-                      <div className="flex flex-col gap-0.5">
-                        <span className="text-[11px] text-[var(--text-muted)]">非空字符</span>
-                        <span className="font-editorial-mono tabular-nums text-[var(--text-secondary)]">
-                          {nonSpaceChars} 字符
-                        </span>
-                      </div>
-                      <div className="flex flex-col gap-0.5">
-                        <span className="text-[11px] text-[var(--text-muted)]">中文 / 英文</span>
-                        <span className="font-editorial-mono tabular-nums text-[var(--text-secondary)]">
-                          {cjkChars} / {enWords}
-                        </span>
-                      </div>
-                      <StatusBarPopoverCursorPosLeaf />
-                      <StatusBarPopoverLineCountLeaf fontSize={fontSize} />
-                    </div>
-
-                    <div className="mt-3.5 pt-1 flex items-center justify-between gap-2">
-                      {isDirty ? (
-                        <button
-                          type="button"
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => {
-                            saveCurrentDocNow();
-                            setPopoverPinned(false);
-                          }}
-                          className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent-warning)] hover:underline cursor-pointer"
-                        >
-                          <Save className="w-3 h-3 shrink-0" />
-                          <span>立即保存</span>
-                        </button>
-                      ) : (
-                        <span className="text-[11px] text-[var(--text-muted)]">
-                          Ctrl + S 保存
-                        </span>
-                      )}
-                      <button
-                        type="button"
-                        data-testid="status-bar-open-settings"
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => {
-                          setPopoverPinned(false);
-                          setPopoverHovered(false);
-                          openSettingsAt('workspace', 'item:statusbar-mode');
-                        }}
-                        className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-primary)] transition-colors cursor-pointer"
-                      >
-                        <SlidersHorizontal className="w-3 h-3 shrink-0" />
-                        <span>自定义状态栏</span>
-                      </button>
-                    </div>
-                    </SmoothResizeContainer>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-
               {/* Sync / Save Status (surfaces immediately when saving/dirty, or when enabled in settings) */}
               <SmoothHorizontalCollapse open={visibleSaveItem} data-testid="status-save-state">
                 <button
@@ -1499,6 +1505,104 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
                   />
                 </SmoothHorizontalCollapse>
               </SmoothHorizontalCollapse>
+
+              {/* Floating Full-Stats Matte Popover (placed after triggers in DOM for forward Tab navigation; visually anchored above status bar via absolute positioning) */}
+              <AnimatePresence>
+                {popoverOpen && (
+                  <motion.div
+                    ref={popoverRef}
+                    key="status-bar-details-popover"
+                    data-testid="status-bar-details-popover"
+                    initial={{ opacity: 0, y: 6, scale: 0.97 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 4, scale: 0.97 }}
+                    transition={uiPopoverTransition}
+                    style={{ transformOrigin: 'bottom right', contain: 'layout paint' }}
+                    className={`absolute bottom-full right-0 mb-2.5 w-64 ${FLOATING_RADIUS_CLASSES.popover} p-3.5 text-xs ${getSurfaceClass('popover', darkMode)}`}
+                  >
+                    <SmoothResizeContainer axis="height">
+                    <div className="flex items-center justify-between mb-2.5">
+                      <span className="text-[11px] font-medium tracking-wide text-[var(--text-muted)]">
+                        文档统计
+                      </span>
+                      <span
+                        className={`text-[11px] font-editorial-mono tabular-nums ${
+                          isDirty
+                            ? 'text-[var(--accent-warning)]'
+                            : 'text-[var(--text-muted)]'
+                        }`}
+                      >
+                        {saveLabelText}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-[11.5px]">
+                      <div className="flex flex-col gap-0.5">
+                        <span className="text-[11px] text-[var(--text-muted)]">总词数</span>
+                        <span className="font-editorial-mono tabular-nums font-medium text-[var(--text-primary)]">
+                          {wordCount} 词
+                        </span>
+                      </div>
+                      <div className="flex flex-col gap-0.5">
+                        <span className="text-[11px] text-[var(--text-muted)]">预计阅读</span>
+                        <span className="font-editorial-mono tabular-nums font-medium text-[var(--text-primary)]">
+                          约 {readingTimeMinutes} 分钟
+                        </span>
+                      </div>
+                      <div className="flex flex-col gap-0.5">
+                        <span className="text-[11px] text-[var(--text-muted)]">非空字符</span>
+                        <span className="font-editorial-mono tabular-nums text-[var(--text-secondary)]">
+                          {nonSpaceChars} 字符
+                        </span>
+                      </div>
+                      <div className="flex flex-col gap-0.5">
+                        <span className="text-[11px] text-[var(--text-muted)]">中文 / 英文</span>
+                        <span className="font-editorial-mono tabular-nums text-[var(--text-secondary)]">
+                          {cjkChars} / {enWords}
+                        </span>
+                      </div>
+                      <StatusBarPopoverCursorPosLeaf />
+                      <StatusBarPopoverLineCountLeaf fontSize={fontSize} />
+                    </div>
+
+                    <div className="mt-3.5 pt-1 flex items-center justify-between gap-2">
+                      {isDirty ? (
+                        <button
+                          type="button"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => {
+                            saveCurrentDocNow();
+                            setPopoverPinned(false);
+                          }}
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent-warning)] hover:underline cursor-pointer"
+                        >
+                          <Save className="w-3 h-3 shrink-0" />
+                          <span>立即保存</span>
+                        </button>
+                      ) : (
+                        <span className="text-[11px] text-[var(--text-muted)]">
+                          Ctrl + S 保存
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        data-testid="status-bar-open-settings"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => {
+                          setPopoverPinned(false);
+                          setPopoverHovered(false);
+                          openSettingsAt('workspace', 'item:statusbar-mode');
+                        }}
+                        className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-primary)] transition-colors cursor-pointer"
+                      >
+                        <SlidersHorizontal className="w-3 h-3 shrink-0" />
+                        <span>自定义状态栏</span>
+                      </button>
+                    </div>
+                    </SmoothResizeContainer>
+                  </motion.div>
+                )}
+              </AnimatePresence>
 
               {/* Focus Mode Escape Hatch: borderless accent text when Focus Mode is active */}
               <SmoothHorizontalCollapse open={focusMode} data-testid="status-focus-exit">

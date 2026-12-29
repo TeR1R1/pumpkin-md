@@ -27,6 +27,7 @@ const SHORTCUT_GROUPS: { title: string; items: [string, string][] }[] = [
       ['Ctrl / Cmd + Alt + D', '打开或创建今日笔记'],
       ['Ctrl / Cmd + ,', '开关快捷设置面板'],
       ['Ctrl / Cmd + B', '全局开关 / 收起工作区文件树（编辑器有选区时加粗）'],
+      ['Alt + O', '展开并聚焦右侧章节大纲（焦点在大纲内时返回主编辑器）'],
       ['Ctrl / Cmd + S', '立即保存当前文档到磁盘'],
     ],
   },
@@ -54,6 +55,7 @@ const SHORTCUT_GROUPS: { title: string; items: [string, string][] }[] = [
     title: '视图与排版',
     items: [
       ['Ctrl / Cmd + \\', '开启 / 关闭实时分屏视图'],
+      ['Alt + \\', '分屏开启时在主编辑器与分屏对照栏之间往返切换焦点'],
       ['Ctrl / Cmd + Alt + F', '开启 / 退出沉浸专注模式 (Esc 退出)'],
       ['Ctrl / Cmd + Alt + A', '唤出 / 收起光学声景共鸣器（收起后后台持续播放）'],
       ['Ctrl / Cmd + Alt + H', '唤出 / 收起光学写作热力晶阵（近 12 周写作轨迹）'],

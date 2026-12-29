@@ -79,6 +79,8 @@ export interface WorkspaceSyncOptions {
   };
   focusActiveContextToolbar?: () => boolean;
   openCursorPreviewCardRef?: { current: (() => boolean) | null };
+  toggleOutlineFocus?: () => boolean;
+  toggleSplitPaneFocus?: () => boolean;
 }
 
 export function useWorkspaceSync(
@@ -1475,6 +1477,8 @@ export function useWorkspaceSync(
     jumpToMatchRef: options?.jumpToMatchRef,
     focusActiveContextToolbar: options?.focusActiveContextToolbar,
     openCursorPreviewCardRef: options?.openCursorPreviewCardRef,
+    toggleOutlineFocus: options?.toggleOutlineFocus,
+    toggleSplitPaneFocus: options?.toggleSplitPaneFocus,
   });
 
   const cloudSync = useCloudSync({
