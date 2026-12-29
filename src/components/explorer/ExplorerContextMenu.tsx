@@ -75,6 +75,13 @@ export const ExplorerContextMenu = React.memo(function ExplorerContextMenu({
   } = slice;
   const { reducedMotion } = useMotionConfig();
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const skipNextRestoreRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    if (ctxMenu) {
+      skipNextRestoreRef.current = false;
+    }
+  }, [ctxMenu]);
 
   useOverlayLayer({
     id: 'explorer-context-menu',
@@ -87,6 +94,7 @@ export const ExplorerContextMenu = React.memo(function ExplorerContextMenu({
     containerRef: menuRef,
     restoreFocusRef: triggerElRef,
     overlayId: 'explorer-context-menu',
+    shouldRestoreFocus: () => !skipNextRestoreRef.current,
   });
 
   const { onMenuKeyDown } = useMenuKeyboardNav({
@@ -296,6 +304,7 @@ export const ExplorerContextMenu = React.memo(function ExplorerContextMenu({
             type="button"
             role="menuitem"
             onClick={() => {
+              skipNextRestoreRef.current = true;
               setExpandedDirs((prev) => ({ ...prev, [parentDir]: true }));
               setCreatingItem({
                 type: 'file',
@@ -316,6 +325,7 @@ export const ExplorerContextMenu = React.memo(function ExplorerContextMenu({
             type="button"
             role="menuitem"
             onClick={() => {
+              skipNextRestoreRef.current = true;
               setExpandedDirs((prev) => ({ ...prev, [parentDir]: true }));
               setCreatingItem({
                 type: 'directory',
@@ -429,6 +439,7 @@ export const ExplorerContextMenu = React.memo(function ExplorerContextMenu({
                 type="button"
                 role="menuitem"
                 onClick={() => {
+                  skipNextRestoreRef.current = true;
                   setRenamingItem({ oldPath: node.path, name: node.name });
                   onClose();
                 }}

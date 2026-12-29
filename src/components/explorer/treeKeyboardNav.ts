@@ -159,3 +159,16 @@ export function computeTreeKeyAction(
       return null;
   }
 }
+
+/**
+ * 计算取消收藏指定索引项后应承接焦点的相邻收藏文档路径（优先下一收藏项，其次上一收藏项，全部清空时返回 null 由调用方回退至文件树活动节点）。
+ */
+export function computeStarredFocusAfterRemove(
+  starredPaths: readonly string[],
+  removedIndex: number
+): string | null {
+  if (starredPaths.length <= 1 || removedIndex < 0 || removedIndex >= starredPaths.length) {
+    return null;
+  }
+  return starredPaths[removedIndex + 1] ?? starredPaths[removedIndex - 1] ?? null;
+}

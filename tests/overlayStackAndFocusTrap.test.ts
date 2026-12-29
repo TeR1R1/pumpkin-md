@@ -472,6 +472,61 @@ describe('useFocusTrapAndRestore: focus trap cycle and disconnected restore fall
       false
     );
   });
+
+  it('aborts async focus restoration when shouldRestoreFocus returns false or focus moved to an external editable input', () => {
+    const body = makeFocusable('body');
+    const inlineInput = makeFocusable('inline-rename-input', {
+      tagName: 'INPUT',
+      closest: () => null,
+    });
+    const externalTextarea = makeFocusable('external-textarea', {
+      tagName: 'TEXTAREA',
+      closest: () => null,
+    });
+    const externalEditable = makeFocusable('external-ce', {
+      tagName: 'DIV',
+      isContentEditable: true,
+      closest: () => null,
+    });
+    const insideClosingInput = makeFocusable('inside-closing-input', {
+      tagName: 'INPUT',
+      closest: () => null,
+    });
+    const closingMenu = makeFocusable('closing-menu', {
+      contains: (node) => node === insideClosingInput,
+    });
+
+    // Explicit shouldRestoreFocus returning false -> must abort
+    assert.equal(
+      shouldAbortRestoreFocus(0, { body, activeElement: body }, closingMenu, () => false),
+      true
+    );
+    // Explicit shouldRestoreFocus returning true with body active -> allow restore
+    assert.equal(
+      shouldAbortRestoreFocus(0, { body, activeElement: body }, closingMenu, () => true),
+      false
+    );
+
+    // Focus moved to external INPUT / TEXTAREA / contenteditable -> must abort
+    assert.equal(
+      shouldAbortRestoreFocus(0, { body, activeElement: inlineInput }, closingMenu),
+      true
+    );
+    assert.equal(
+      shouldAbortRestoreFocus(0, { body, activeElement: externalTextarea }, closingMenu),
+      true
+    );
+    assert.equal(
+      shouldAbortRestoreFocus(0, { body, activeElement: externalEditable }, closingMenu),
+      true
+    );
+
+    // Input still inside the closing container itself -> allow restore out of closing overlay
+    assert.equal(
+      shouldAbortRestoreFocus(0, { body, activeElement: insideClosingInput }, closingMenu),
+      false
+    );
+  });
 });
 
 describe('Slash and Wikilink menu Escape propagation stop', () => {
@@ -646,5 +701,15 @@ describe('Site-wide overlay stack, ARIA semantics, and motion preservation contr
     assert.match(pinMenuSrc, /useMenuKeyboardNav\(/);
     assert.match(pinMenuSrc, /onKeyDown=\{onMenuKeyDown\}/);
     assert.equal((pinMenuSrc.match(/role="menuitem"/g) ?? []).length, 4);
+
+    // ExplorerContextMenu suppresses focus restore when handing off to inline create/rename inputs
+    const explorerMenuSrc = readSrc('src/components/explorer/ExplorerContextMenu.tsx');
+    assert.match(explorerMenuSrc, /skipNextRestoreRef/);
+    assert.match(explorerMenuSrc, /shouldRestoreFocus:\s*\(\)\s*=>\s*!skipNextRestoreRef\.current/);
+    assert.equal(
+      (explorerMenuSrc.match(/skipNextRestoreRef\.current = true;/g) ?? []).length,
+      3,
+      'ExplorerContextMenu must set skipNextRestoreRef before creating file, creating directory, and renaming'
+    );
   });
 });

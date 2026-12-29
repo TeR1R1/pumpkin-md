@@ -22,6 +22,7 @@ import { SmoothCollapse, SmoothSwap, StableLabelSlot } from '../MotionPrimitives
 import { ExplorerFileTree } from './ExplorerFileTree';
 import { ExplorerContextMenu, type ExplorerContextMenuState } from './ExplorerContextMenu';
 import {
+  computeStarredFocusAfterRemove,
   flattenVisibleTree,
   resolveActiveTreePath,
   type VisibleTreeEntry,
@@ -104,6 +105,9 @@ export const ExplorerPanelContent = React.memo(function ExplorerPanelContent({
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [activeTreePath, setActiveTreePath] = useState<string | null>(null);
   const treeNodeElementsRef = useRef<Map<string, HTMLDivElement>>(new Map());
+  const starredButtonElementsRef = useRef<Map<string, HTMLButtonElement>>(new Map());
+
+  const starredPaths = useMemo(() => starredNodes.map((n) => n.path), [starredNodes]);
 
   const visibleTreeEntries = useMemo(
     () => flattenVisibleTree(tree, expandedDirs),
@@ -131,6 +135,17 @@ export const ExplorerPanelContent = React.memo(function ExplorerPanelContent({
     }
   }, []);
 
+  const registerStarredButtonElement = useCallback(
+    (nodePath: string, el: HTMLButtonElement | null) => {
+      if (el) {
+        starredButtonElementsRef.current.set(nodePath, el);
+      } else {
+        starredButtonElementsRef.current.delete(nodePath);
+      }
+    },
+    []
+  );
+
   const focusTreeNodeByPath = useCallback((targetPath: string, fallbackPath?: string) => {
     const targetEl =
       treeNodeElementsRef.current.get(targetPath) ??
@@ -147,6 +162,31 @@ export const ExplorerPanelContent = React.memo(function ExplorerPanelContent({
       targetEl.scrollIntoView({ block: 'nearest' });
     }
   }, []);
+
+  const handleUnstarWithFocus = useCallback(
+    (nodePath: string, migrateFocus: boolean) => {
+      const removedIndex = starredPaths.indexOf(nodePath);
+      const nextStarredPath = migrateFocus
+        ? computeStarredFocusAfterRemove(starredPaths, removedIndex)
+        : null;
+      toggleStarredFile(nodePath);
+      if (!migrateFocus) return;
+      window.requestAnimationFrame(() => {
+        if (nextStarredPath) {
+          const nextBtn = starredButtonElementsRef.current.get(nextStarredPath);
+          if (nextBtn) {
+            nextBtn.focus({ preventScroll: true });
+            nextBtn.scrollIntoView({ block: 'nearest' });
+            return;
+          }
+        }
+        if (effectiveActiveTreePath) {
+          focusTreeNodeByPath(effectiveActiveTreePath);
+        }
+      });
+    },
+    [starredPaths, toggleStarredFile, effectiveActiveTreePath, focusTreeNodeByPath]
+  );
 
   const clearHoverExpandTimer = useCallback(() => {
     if (hoverExpandTimerRef.current) {
@@ -332,7 +372,9 @@ export const ExplorerPanelContent = React.memo(function ExplorerPanelContent({
         />
         <div className="flex items-center gap-0.5 shrink-0">
           <button
+            type="button"
             title="新建文档"
+            aria-label="新建文档"
             onClick={() => {
               setExpandedDirs((prev) => ({ ...prev, [activeRootPath]: true }));
               setCreatingItem({
@@ -346,7 +388,9 @@ export const ExplorerPanelContent = React.memo(function ExplorerPanelContent({
             <FilePlus className="w-3.5 h-3.5" />
           </button>
           <button
+            type="button"
             title="新建文件夹"
+            aria-label="新建文件夹"
             onClick={() => {
               setExpandedDirs((prev) => ({ ...prev, [activeRootPath]: true }));
               setCreatingItem({
@@ -360,7 +404,9 @@ export const ExplorerPanelContent = React.memo(function ExplorerPanelContent({
             <FolderPlus className="w-3.5 h-3.5" />
           </button>
           <button
+            type="button"
             title="刷新目录"
+            aria-label="刷新目录"
             onClick={handleManualRefresh}
             className={iconBtnCls}
           >
@@ -372,7 +418,9 @@ export const ExplorerPanelContent = React.memo(function ExplorerPanelContent({
           </button>
           {isFloating ? (
             <button
+              type="button"
               title="固定在页面左侧"
+              aria-label="固定在页面左侧"
               onClick={() => {
                 setExplorerPinned(true);
                 setExplorerPopoverOpen(false);
@@ -383,7 +431,9 @@ export const ExplorerPanelContent = React.memo(function ExplorerPanelContent({
             </button>
           ) : (
             <button
+              type="button"
               title="取消固定，隐藏为悬浮窗"
+              aria-label="取消固定，隐藏为悬浮窗"
               onClick={() => setExplorerPinned(false)}
               className={`p-1 rounded-lg cursor-pointer transition-colors ${
                 darkMode
@@ -446,13 +496,14 @@ export const ExplorerPanelContent = React.memo(function ExplorerPanelContent({
               <span>已收藏</span>
               <span className="tabular-nums opacity-75">{starredNodes.length}</span>
             </div>
-            <div className="space-y-0.5">
+            <div role="list" aria-label="已收藏文档" className="space-y-0.5">
               <AnimatePresence initial={false}>
                 {starredNodes.map((node) => {
                   const isActive = activeTabPath === node.path;
                   return (
                     <motion.div
                       key={`starred:${node.path}`}
+                      role="listitem"
                       layout={reducedMotion ? false : 'position'}
                       initial={reducedMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
                       animate={{ opacity: 1, height: 'auto' }}
@@ -462,29 +513,8 @@ export const ExplorerPanelContent = React.memo(function ExplorerPanelContent({
                     >
                       <div
                         data-testid="explorer-starred-row"
-                        role="button"
-                        tabIndex={0}
-                        aria-current={isActive ? 'page' : undefined}
-                        onClick={() => {
-                          openFile(node.path);
-                          if (!explorerPinned) setExplorerPopoverOpen(false);
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-                          if (e.target !== e.currentTarget) return;
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            openFile(node.path);
-                            if (!explorerPinned) setExplorerPopoverOpen(false);
-                            return;
-                          }
-                          if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
-                            e.preventDefault();
-                            onOpenContextMenuAtElement(e.currentTarget, node);
-                          }
-                        }}
                         onContextMenu={(e) => onOpenContextMenu(e, node)}
-                        className={`group relative flex items-center justify-between pl-3 pr-2.5 py-1.5 rounded-xl text-xs cursor-pointer transition-colors duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/70 ${
+                        className={`group relative flex items-center justify-between pr-2 rounded-xl text-xs transition-colors duration-100 ${
                           isActive
                             ? darkMode
                               ? 'text-[#A8C7FA]'
@@ -503,14 +533,41 @@ export const ExplorerPanelContent = React.memo(function ExplorerPanelContent({
                             }`}
                           />
                         )}
-                        <div className="relative z-10 flex items-center gap-2 min-w-0 flex-1">
+                        <button
+                          ref={(el) => registerStarredButtonElement(node.path, el)}
+                          type="button"
+                          aria-current={isActive ? 'page' : undefined}
+                          onClick={() => {
+                            openFile(node.path);
+                            if (!explorerPinned) setExplorerPopoverOpen(false);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                            if (
+                              e.key === 'Delete' &&
+                              !e.ctrlKey &&
+                              !e.metaKey &&
+                              !e.altKey &&
+                              !e.shiftKey
+                            ) {
+                              e.preventDefault();
+                              handleUnstarWithFocus(node.path, true);
+                              return;
+                            }
+                            if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+                              e.preventDefault();
+                              onOpenContextMenuAtElement(e.currentTarget, node);
+                            }
+                          }}
+                          className="relative z-10 flex items-center gap-2 min-w-0 flex-1 pl-3 pr-1.5 py-1.5 rounded-xl text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent-primary)]/70"
+                        >
                           <Star
                             className={`w-3.5 h-3.5 shrink-0 fill-current ${
                               darkMode ? 'text-[#FDD663]' : 'text-[#B45309]'
                             }`}
                           />
                           <span className="truncate leading-6">{node.name}</span>
-                        </div>
+                        </button>
                         <motion.button
                           type="button"
                           title="取消收藏"
@@ -519,9 +576,9 @@ export const ExplorerPanelContent = React.memo(function ExplorerPanelContent({
                           transition={pressDetent.transition}
                           onClick={(e) => {
                             e.stopPropagation();
-                            toggleStarredFile(node.path);
+                            handleUnstarWithFocus(node.path, e.detail === 0);
                           }}
-                          className={`relative z-10 p-1 rounded-lg opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity duration-150 cursor-pointer shrink-0 ml-1 ${
+                          className={`relative z-10 p-1 rounded-lg opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity duration-150 cursor-pointer shrink-0 ml-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/70 ${
                             darkMode
                               ? 'hover:bg-white/10 text-[#FDD663]'
                               : 'hover:bg-black/[0.06] text-[#B45309]'
