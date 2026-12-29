@@ -97,6 +97,25 @@ export function computeNextTrapIndex(
 }
 
 /**
+ * 判断是否应放弃旧浮层的异步焦点归位，消除跨浮层跳转时的 rAF 抢焦竞态：
+ * - 若浮层栈中已有处于打开态的浮层（activeOverlayCount > 0），则放弃归位；
+ * - 若当前 document.activeElement 非 document.body 且已落入其他 dialog/menu 容器内，同样放弃归位。
+ */
+export function shouldAbortRestoreFocus(
+  activeOverlayCount: number,
+  doc?: TrapDocumentLike | null,
+  closingContainer?: TrapFocusableElementLike | null
+): boolean {
+  if (activeOverlayCount > 0) return true;
+  const activeEl = doc?.activeElement as TrapFocusableElementLike | null | undefined;
+  if (!activeEl || (doc?.body && activeEl === doc.body)) return false;
+  const activeOverlay = activeEl.closest?.('[role="dialog"], [role="menu"]');
+  if (!activeOverlay) return false;
+  if (closingContainer && activeOverlay === closingContainer) return false;
+  return true;
+}
+
+/**
  * 解析浮层关闭后的焦点归位目标：
  * 1. 若显式指定 restoreTarget 或打开前记录的 previousEl 仍挂载于 DOM（isConnected）且可聚焦，优先归位；
  * 2. 否则兜底归位至 fallbackTarget（如编辑器 textareaRef）或页面主编辑器 textarea。
@@ -218,12 +237,18 @@ export function useFocusTrapAndRestore({
 
     const preferredTarget = restoreFocusRef?.current ?? prevEl;
     const fallbackEl = fallbackFocusRef?.current ?? null;
+    const closingContainer = containerRef.current;
     scheduleRaf(() => {
-      const target = resolveRestoreFocusTarget(
-        preferredTarget,
-        fallbackEl,
-        typeof document !== 'undefined' ? document : null
-      );
+      const topLayer = overlayStackManager.getTopLayer();
+      const activeOverlayCount =
+        overlayStackManager.size > 0 && (!topLayer || topLayer.priority >= 0)
+          ? overlayStackManager.size
+          : 0;
+      const doc = typeof document !== 'undefined' ? document : null;
+      if (shouldAbortRestoreFocus(activeOverlayCount, doc, closingContainer)) {
+        return;
+      }
+      const target = resolveRestoreFocusTarget(preferredTarget, fallbackEl, doc);
       target?.focus?.({ preventScroll: true });
     });
   };

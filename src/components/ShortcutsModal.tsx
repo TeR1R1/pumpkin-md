@@ -26,7 +26,7 @@ const SHORTCUT_GROUPS: { title: string; items: [string, string][] }[] = [
       ['Ctrl / Cmd + Alt + T', '打开全库待办清单与双向勾选视图'],
       ['Ctrl / Cmd + Alt + D', '打开或创建今日笔记'],
       ['Ctrl / Cmd + ,', '开关快捷设置面板'],
-      ['Ctrl / Cmd + B', '呼出工作区文件菜单（选中文本时加粗）'],
+      ['Ctrl / Cmd + B', '全局开关 / 收起工作区文件树（编辑器有选区时加粗）'],
       ['Ctrl / Cmd + S', '立即保存当前文档到磁盘'],
     ],
   },

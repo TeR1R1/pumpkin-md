@@ -7,6 +7,7 @@ import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../../theme';
 import { Z_CLASS } from '../../constants/zIndex';
 import { useMotionConfig } from '../../contexts/MotionConfigContext';
 import { useFocusTrapAndRestore } from '../../hooks/useFocusTrapAndRestore';
+import { useMenuKeyboardNav } from '../../hooks/useMenuKeyboardNav';
 
 export interface PinContextMenuPortalProps {
   mode: 'quick' | 'maximized';
@@ -40,6 +41,11 @@ export function PinContextMenuPortal({
     overlayId: 'pin-context-menu',
   });
 
+  const { onMenuKeyDown } = useMenuKeyboardNav({
+    open: Boolean(ctxMenu),
+    containerRef: menuRef,
+  });
+
   if (typeof document === 'undefined') return null;
 
   const isQuick = mode === 'quick';
@@ -55,6 +61,7 @@ export function PinContextMenuPortal({
           role="menu"
           aria-label="快捷固定操作菜单"
           tabIndex={-1}
+          onKeyDown={onMenuKeyDown}
           initial={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.94, y: -4 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.94, y: -4 }}
@@ -72,6 +79,7 @@ export function PinContextMenuPortal({
             <>
               <button
                 type="button"
+                role="menuitem"
                 onClick={() => {
                   togglePinQuickSetting(ctxMenu.targetId);
                   showToast(`已移除「${ctxMenu.targetLabel}」`);
@@ -84,6 +92,7 @@ export function PinContextMenuPortal({
               </button>
               <button
                 type="button"
+                role="menuitem"
                 onClick={() => {
                   setPinnedQuickSettingIds([...DEFAULT_PINNED_QUICK_SETTING_IDS]);
                   showToast('已恢复默认快捷项');
@@ -101,6 +110,7 @@ export function PinContextMenuPortal({
             <>
               <button
                 type="button"
+                role="menuitem"
                 onClick={() => {
                   const currentlyPinned = pinnedQuickSettingIds.includes(ctxMenu.targetId);
                   togglePinQuickSetting(ctxMenu.targetId);
@@ -135,6 +145,7 @@ export function PinContextMenuPortal({
               {ctxMenu.parentCardId && ctxMenu.parentCardLabel && (
                 <button
                   type="button"
+                  role="menuitem"
                   onClick={() => {
                     const cardId = ctxMenu.parentCardId!;
                     const cardLabel = ctxMenu.parentCardLabel!;

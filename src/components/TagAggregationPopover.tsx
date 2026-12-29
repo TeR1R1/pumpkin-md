@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { AnimatePresence, motion, type Transition } from 'motion/react';
 import { Hash, X } from 'lucide-react';
 import type { TagGroupInfo } from '../utils/richBlockHelpers';
@@ -6,6 +6,7 @@ import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
 import { useMotionConfig } from '../contexts/MotionConfigContext';
 import { SmoothResizeContainer, SmoothSwap } from './MotionPrimitives';
+import { useFocusTrapAndRestore } from '../hooks/useFocusTrapAndRestore';
 
 export const TagAggregationPopover = React.memo(function TagAggregationPopover({
   activeTag,
@@ -25,15 +26,27 @@ export const TagAggregationPopover = React.memo(function TagAggregationPopover({
   onClose: () => void;
 }) {
   const { uiSpring, reducedMotion } = useMotionConfig();
+  const popoverRef = useRef<HTMLDivElement | null>(null);
   const activeGroup = activeTag
     ? tagList.find((g) => g.tag === activeTag) || null
     : null;
+
+  useFocusTrapAndRestore({
+    open: Boolean(activeTag),
+    containerRef: popoverRef,
+    overlayId: 'active-tag-filter',
+  });
 
   return (
     <AnimatePresence>
       {activeTag && (
         <motion.div
           key="tag-aggregation-popover"
+          ref={popoverRef}
+          role="dialog"
+          aria-modal="true"
+          aria-label="标签聚合筛选"
+          tabIndex={-1}
           data-testid="tag-aggregation-popover"
           initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 10, scale: 0.96 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}

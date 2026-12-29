@@ -30,6 +30,21 @@ import { useOverlayLayer } from '../../hooks/useOverlayLayer';
 import { useFocusTrapAndRestore } from '../../hooks/useFocusTrapAndRestore';
 import { reorderListByOffset } from '../../utils/settingsKeyboardNav';
 
+/**
+ * 计算快捷设置移除某条目后的继任聚焦条目 ID：
+ * 优先取同位置下一项，若移除的是末项则取前一项，若列表清空则返回 null（交由空态「恢复默认」按钮承接焦点）。
+ */
+export function resolveUnpinSuccessorId(
+  ids: readonly string[],
+  targetId: string
+): string | null {
+  const currentIndex = ids.indexOf(targetId);
+  const remaining = ids.filter((id) => id !== targetId);
+  if (remaining.length === 0) return null;
+  const clampedIndex = Math.min(Math.max(0, currentIndex), remaining.length - 1);
+  return remaining[clampedIndex] ?? null;
+}
+
 interface PinnedQuickCardItemProps {
   entryId: string;
   card: SettingCardDescriptor;
@@ -265,7 +280,24 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
   const [autoPairDrawerOpen, setAutoPairDrawerOpen] = useState<boolean>(false);
   const [reorderAnnouncement, setReorderAnnouncement] = useState<string>('');
   const dragHandleRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const emptyRestoreDefaultBtnRef = useRef<HTMLButtonElement | null>(null);
+  const pendingFocusEmptyRestoreRef = useRef<boolean>(false);
   const { ctxMenu, openContextMenu, closeContextMenu } = usePinContextMenu();
+
+  const registerEmptyRestoreBtnRef = useCallback(
+    (el: HTMLButtonElement | null) => {
+      emptyRestoreDefaultBtnRef.current = el;
+      if (el && pendingFocusEmptyRestoreRef.current) {
+        pendingFocusEmptyRestoreRef.current = false;
+        window.requestAnimationFrame(() => {
+          if (el.isConnected) {
+            el.focus({ preventScroll: true });
+          }
+        });
+      }
+    },
+    []
+  );
 
   const registerDragHandleRef = useCallback(
     (entryId: string, el: HTMLButtonElement | null) => {
@@ -339,10 +371,36 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
 
   const handleUnpin = useCallback(
     (targetId: string, targetLabel: string) => {
+      const nextEntryId = resolveUnpinSuccessorId(pinnedQuickSettingIds, targetId);
       togglePinQuickSetting(targetId);
       showToast(`已移除「${targetLabel}」`);
+
+      if (nextEntryId) {
+        pendingFocusEmptyRestoreRef.current = false;
+        window.requestAnimationFrame(() => {
+          const nextHandle = dragHandleRefs.current[nextEntryId];
+          if (nextHandle && nextHandle.isConnected) {
+            nextHandle.focus({ preventScroll: true });
+            nextHandle.scrollIntoView?.({ block: 'nearest' });
+          } else {
+            popoverPanelRef.current?.focus({ preventScroll: true });
+          }
+        });
+      } else {
+        pendingFocusEmptyRestoreRef.current = true;
+        window.requestAnimationFrame(() => {
+          const restoreBtn = emptyRestoreDefaultBtnRef.current;
+          if (restoreBtn && restoreBtn.isConnected) {
+            pendingFocusEmptyRestoreRef.current = false;
+            restoreBtn.focus({ preventScroll: true });
+          } else {
+            // SmoothSwap mode="wait" 退场期间先保持焦点在浮层容器内，待空态挂载后由 ref 回调无缝接管
+            popoverPanelRef.current?.focus({ preventScroll: true });
+          }
+        });
+      }
     },
-    [togglePinQuickSetting, showToast]
+    [pinnedQuickSettingIds, togglePinQuickSetting, showToast]
   );
 
   const openQuickContextMenu = (
@@ -439,6 +497,7 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
                       </div>
                       <div className="flex items-center justify-center gap-2 pt-1">
                         <button
+                          ref={registerEmptyRestoreBtnRef}
                           type="button"
                           onClick={() => {
                             setPinnedQuickSettingIds([

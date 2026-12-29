@@ -7,6 +7,7 @@ import {
   computeNextVerticalIndex,
   reorderListByOffset,
 } from '../src/utils/settingsKeyboardNav';
+import { resolveUnpinSuccessorId } from '../src/components/settings/SettingsPopover';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 
@@ -99,7 +100,7 @@ test('SegmentedControl implements radiogroup/radio ARIA semantics and preserves 
   assert.match(src, /whileTap=\{reducedMotion \? undefined : \{ scale: pressDetent\.scale \}\}/);
 });
 
-test('MaximizedSettingsView implements vertical tablist navigation and accessible search label', () => {
+test('MaximizedSettingsView implements vertical tablist navigation, main focus trap, and search ArrowDown jump', () => {
   const src = readSource('src/components/settings/MaximizedSettingsView.tsx');
   assert.match(src, /aria-label="搜索设置项"/);
   assert.match(src, /role="tablist"/);
@@ -108,15 +109,30 @@ test('MaximizedSettingsView implements vertical tablist navigation and accessibl
   assert.match(src, /role="tab"/);
   assert.match(src, /aria-selected=\{active\}/);
   assert.match(src, /computeNextVerticalIndex/);
+  // 主视图焦点闭环与搜索框 ArrowDown 直达首个匹配设置项
+  assert.match(src, /overlayId:\s*'maximized-settings'/);
+  assert.match(src, /initialFocusRef:\s*searchInputRef/);
+  assert.match(src, /onKeyDown=\{handleSearchInputKeyDown\}/);
+  assert.match(src, /e\.key !== 'ArrowDown'/);
+  assert.match(src, /e\.nativeEvent\?\.isComposing \|\| e\.keyCode === 229/);
+  assert.match(src, /focus\(\{\s*preventScroll:\s*true\s*\}\)/);
   // 保留既有 data-testid 与分类滑动胶囊
   assert.match(src, /data-testid=\{`settings-category-\$\{cat\.id\}`\}/);
   assert.match(src, /maximizedSettingsCategoryPill/);
 });
 
-test('SettingsPopover upgrades drag handles to focusable buttons with keyboard reordering and live status', () => {
+test('SettingsPopover upgrades drag handles to focusable buttons, keyboard reordering, and unpin focus continuation', () => {
+  assert.equal(resolveUnpinSuccessorId(['a', 'b', 'c'], 'a'), 'b');
+  assert.equal(resolveUnpinSuccessorId(['a', 'b', 'c'], 'b'), 'c');
+  assert.equal(resolveUnpinSuccessorId(['a', 'b', 'c'], 'c'), 'b');
+  assert.equal(resolveUnpinSuccessorId(['only'], 'only'), null);
+  assert.equal(resolveUnpinSuccessorId([], 'missing'), null);
+
   const src = readSource('src/components/settings/SettingsPopover.tsx');
   assert.match(src, /aria-roledescription="可重排手柄"/);
   assert.match(src, /reorderListByOffset/);
+  assert.match(src, /resolveUnpinSuccessorId/);
+  assert.match(src, /registerEmptyRestoreBtnRef/);
   assert.match(src, /role="status"/);
   assert.match(src, /aria-live="polite"/);
   // 两个条目组件的手柄均为 <button> 且保留 data-testid 与指针拖拽
@@ -124,6 +140,14 @@ test('SettingsPopover upgrades drag handles to focusable buttons with keyboard r
   assert.equal(handleButtonMatches.length, 2);
   assert.match(src, /dragControls\.start\(e\)/);
   assert.match(src, /whileDrag=\{\{/);
+});
+
+test('PinContextMenuPortal exposes role="menuitem" on all actions and wires useMenuKeyboardNav', () => {
+  const src = readSource('src/components/settings/PinContextMenuPortal.tsx');
+  assert.match(src, /role="menu"/);
+  assert.match(src, /useMenuKeyboardNav\(/);
+  assert.match(src, /onKeyDown=\{onMenuKeyDown\}/);
+  assert.equal((src.match(/role="menuitem"/g) ?? []).length, 4);
 });
 
 test('SettingToggleRow, MacSwitch, and setting domain sliders expose accessible labels and keyboard pinning', () => {
