@@ -9,6 +9,7 @@ import {
   countSentenceWords,
   DEFAULT_VERY_LONG_SENTENCE_THRESHOLD,
   splitProseSentences,
+  stripInlineMarkdownForProse,
 } from '../src/utils/proseCadenceHelpers';
 import { getSpectrometerThemeTokens } from '../src/components/optical/spectrometerThemeTokens';
 import {
@@ -241,6 +242,66 @@ describe('光学写作韵律仪 8 套主题配色与架构不变量', () => {
     assert.equal(
       areProseCadenceSpectrometerPropsEqual(baseProps, { ...baseProps, open: true }),
       false
+    );
+  });
+
+  it('超长句摘要剥离加粗、斜体、代码、删除线、链接、图片与双链语法符号且精确保持原始 startCol / endCol 偏移', () => {
+    const rawSentence =
+      '当我们审阅 **核心架构**、*交互细节*、`ProseCadence`、~~旧版草稿~~、![配图说明](https://example.com/a.png)、[设计规范](https://example.com/spec) 以及 [[notes/arch|双链别名]] 与行内公式 $E=mc^2$ 时，如果把所有限定条件全部塞进同一句而不做适当断句就会让读者明显感到呼吸紧绷。';
+    const rawLine = `> ${rawSentence}`;
+
+    const stripped = stripInlineMarkdownForProse(rawSentence);
+    assert.ok(!stripped.includes('**'));
+    assert.ok(!stripped.includes('*'));
+    assert.ok(!stripped.includes('`'));
+    assert.ok(!stripped.includes('~~'));
+    assert.ok(!stripped.includes('https://example.com'));
+    assert.ok(!stripped.includes('[['));
+    assert.ok(stripped.includes('核心架构'));
+    assert.ok(stripped.includes('设计规范'));
+    assert.ok(stripped.includes('双链别名'));
+
+    const report = analyzeProseCadence(rawLine, { veryLongThreshold: 35, maxExcerptChars: 140 });
+    assert.equal(report.veryLongSentences.length, 1);
+    const item = report.veryLongSentences[0];
+
+    // 原始行内列偏移必须完全对应未剥离 Markdown 的原文区间（去除 `> ` 前缀后为 [2, rawLine.length)）
+    assert.equal(item.startCol, 2);
+    assert.equal(item.endCol, rawLine.length);
+    assert.equal(rawLine.slice(item.startCol, item.endCol), rawSentence);
+
+    // 展示摘要应为干净纯文本，不含原始 Markdown 装饰符号或 URL
+    assert.ok(!item.excerpt.includes('**'));
+    assert.ok(!item.excerpt.includes('*'));
+    assert.ok(!item.excerpt.includes('`'));
+    assert.ok(!item.excerpt.includes('~~'));
+    assert.ok(!item.excerpt.includes('https://example.com'));
+    assert.ok(!item.excerpt.includes('[['));
+    assert.ok(item.excerpt.includes('核心架构'));
+    assert.ok(item.excerpt.includes('交互细节'));
+    assert.ok(item.excerpt.includes('ProseCadence'));
+    assert.ok(item.excerpt.includes('设计规范'));
+    assert.ok(item.excerpt.includes('双链别名'));
+  });
+
+  it('分光仪玻璃内腔底部读数基线距内腔底边与裁剪边界至少保留 7px 留白', () => {
+    const svgSrc = readSrc('src/components/optical/ProseCadenceSpectrometerSvg.tsx');
+    const cavityY = Number(svgSrc.match(/const CAVITY_Y = (\d+);/)?.[1]);
+    const cavityH = Number(svgSrc.match(/const CAVITY_H = (\d+);/)?.[1]);
+    const columnBottom = Number(svgSrc.match(/const COLUMN_BOTTOM = (\d+);/)?.[1]);
+    const bottomTextOffset = Number(
+      svgSrc.match(/y=\{COLUMN_BOTTOM \+ (\d+)\}[\s\S]*?\{col\.band\.count\} 句/)?.[1]
+    );
+
+    assert.ok(Number.isFinite(cavityY) && Number.isFinite(cavityH));
+    assert.ok(Number.isFinite(columnBottom) && Number.isFinite(bottomTextOffset));
+
+    const cavityBottom = cavityY + cavityH;
+    const bottomTextBaselineY = columnBottom + bottomTextOffset;
+    const clearance = cavityBottom - bottomTextBaselineY;
+    assert.ok(
+      clearance >= 7,
+      `预期分光仪底部读数距内腔底边留白 >= 7px，当前为 ${clearance}px (cavityBottom=${cavityBottom}, textY=${bottomTextBaselineY})`
     );
   });
 });

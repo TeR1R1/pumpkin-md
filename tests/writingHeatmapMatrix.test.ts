@@ -388,4 +388,26 @@ describe('实验开关、按需拆包、快捷键与非常驻底线', () => {
     const shortcutsSrc = readSrc('src/components/ShortcutsModal.tsx');
     assert.match(shortcutsSrc, /Ctrl \/ Cmd \+ Alt \+ H/);
   });
+
+  it('清空轨迹触发态与二次确认态统一消费柔和警示语义令牌与平滑水平过渡且保留连续天数徽章绑定', () => {
+    const dialogSrc = readSrc('src/components/optical/WritingHeatmapMatrixDialog.tsx');
+
+    // 确认清空按钮与触发态统一消费 --accent-danger* 柔和警示胶囊，禁止浅色刺眼实心红
+    assert.match(dialogSrc, /hover:bg-\[var\(--accent-danger-soft\)\]\s+hover:text-\[var\(--accent-danger\)\]/);
+    assert.match(
+      dialogSrc,
+      /bg-\[var\(--accent-danger-soft\)\]\s+text-\[var\(--accent-danger\)\]\s+hover:bg-\[var\(--accent-danger-soft-hover\)\]/
+    );
+    assert.doesNotMatch(dialogSrc, /\bbg-red-600\b/);
+    assert.doesNotMatch(dialogSrc, /\bhover:bg-red-700\b/);
+
+    // 状态切换由 SmoothSwap 包裹，保证平滑过渡且自动尊重 reducedMotion
+    assert.match(
+      dialogSrc,
+      /<SmoothSwap[\s\S]*?swapKey=\{confirmClearOpen \? 'confirm-clear' : 'idle-clear'\}/
+    );
+
+    // 保留 PR #188 新增的连续天数徽章背景绑定
+    assert.match(dialogSrc, /backgroundColor:\s*tokens\.streakBg/);
+  });
 });

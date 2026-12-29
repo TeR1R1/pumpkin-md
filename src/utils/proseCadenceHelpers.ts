@@ -10,6 +10,7 @@ import {
   MIN_VERY_LONG_SENTENCE_THRESHOLD,
   normalizeVeryLongSentenceThreshold,
   splitProseSentences,
+  stripInlineMarkdownForProse,
 } from './longSentenceHelpers';
 
 export {
@@ -22,6 +23,7 @@ export {
   MIN_VERY_LONG_SENTENCE_THRESHOLD,
   normalizeVeryLongSentenceThreshold,
   splitProseSentences,
+  stripInlineMarkdownForProse,
 };
 
 /** 句长四档波段标识 */
@@ -134,7 +136,8 @@ export function classifySentenceBand(
 }
 
 function buildExcerpt(text: string, maxChars: number): string {
-  const normalized = text.replace(/\s+/g, ' ').trim();
+  const cleaned = stripInlineMarkdownForProse(text);
+  const normalized = (cleaned || text).replace(/\s+/g, ' ').trim();
   if (normalized.length <= maxChars) return normalized;
   return `${normalized.slice(0, Math.max(12, maxChars - 1)).trimEnd()}…`;
 }

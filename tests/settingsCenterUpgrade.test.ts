@@ -429,7 +429,7 @@ describe('Settings Center: Architectural & design-system invariants', () => {
     // Cards must have visible layered background (not bg-transparent) across dark & light modes
     assert.doesNotMatch(viewSrc, /data-setting-card-id=\{card\.id\}[\s\S]{0,200}bg-transparent/);
     assert.match(viewSrc, /bg-white\/\[0\.035\]/);
-    assert.match(viewSrc, /bg-white\/85/);
+    assert.match(viewSrc, /bg-black\/\[0\.025\]/);
 
     // Anchored category sections + smooth container.scrollTo + scroll-spy lock
     assert.match(viewSrc, /data-settings-section=\{section\.category\}/);
@@ -703,5 +703,46 @@ describe('Settings Center: 搜索分层、漏词补齐、快捷浮层与文案�
 
     const switcherSrc = readSrc('src/components/WorkspaceSwitcher.tsx');
     assert.doesNotMatch(switcherSrc, /支持联动/);
+  });
+
+  it('设置中心紫色语义令牌、实验/排版/光标分段强调色与常规卡片材质/圆角在深浅双模式下严格对称', () => {
+    const cssSrc = readSrc('src/index.css');
+    // 深浅双主题均定义完整紫色语义变量且保留 PR #187 / PR #188 修复
+    assert.match(cssSrc, /--accent-purple:\s*#D7AEFB;/);
+    assert.match(cssSrc, /--accent-purple-soft:\s*rgba\(215,\s*174,\s*251,\s*0\.16\);/);
+    assert.match(cssSrc, /--accent-purple-soft-hover:\s*rgba\(215,\s*174,\s*251,\s*0\.24\);/);
+    assert.match(cssSrc, /--accent-on-purple:\s*#2D0946;/);
+    assert.match(cssSrc, /--accent-purple:\s*#7E22CE;/);
+    assert.match(cssSrc, /--accent-purple-soft:\s*rgba\(126,\s*34,\s*206,\s*0\.12\);/);
+    assert.match(cssSrc, /--accent-purple-soft-hover:\s*rgba\(126,\s*34,\s*206,\s*0\.18\);/);
+    assert.match(cssSrc, /--accent-on-purple:\s*#FFFFFF;/);
+    assert.match(cssSrc, /\.focus-ring-inset/);
+    assert.match(cssSrc, /\.md-inline-cmd-inactive[\s\S]*?opacity:\s*1;/);
+
+    // 实验选项 4 个子开关与全部分段控件统一消费 --accent-purple* 语义令牌
+    const expSrc = readSrc('src/components/settings/domains/experimental.tsx');
+    assert.match(expSrc, /bg-\[var\(--accent-purple-soft\)\]/);
+    assert.match(expSrc, /hover:bg-\[var\(--accent-purple-soft-hover\)\]/);
+    assert.match(expSrc, /activeTextClassName="text-\[var\(--accent-on-purple\)\]"/);
+    assert.match(expSrc, /pillClassName="rounded-full bg-\[var\(--accent-purple\)\]"/);
+    assert.doesNotMatch(expSrc, /bg-\[#D7AEFB\]/);
+    assert.doesNotMatch(expSrc, /pillClassName=\{`rounded-full \$\{[\s\S]*?bg-\[#0B57D0\]/);
+
+    // 代码行距与光标样式移除硬编码薄荷绿/蓝覆写，默认复用 --accent-primary
+    const typoSrc = readSrc('src/components/settings/domains/typography.tsx');
+    assert.doesNotMatch(typoSrc, /bg-\[#81C995\]|bg-\[#0B57D0\]/);
+    const cursorSrc = readSrc('src/components/settings/domains/cursorMotion.tsx');
+    assert.doesNotMatch(cursorSrc, /bg-\[#81C995\]|bg-\[#0B57D0\]/);
+
+    // 全屏设置中心常规卡片浅色采用同源半透明底且圆角对齐 UI_RADIUS_CLASSES.panel，并保留 PR #188 恢复默认修复
+    const maxSrc = readSrc('src/components/settings/MaximizedSettingsView.tsx');
+    assert.match(maxSrc, /\$\{UI_RADIUS_CLASSES\.panel\} px-4 py-4 border transition-colors/);
+    assert.match(
+      maxSrc,
+      /bg-black\/\[0\.025\] border-black\/\[0\.06\] hover:bg-black\/\[0\.045\] hover:border-black\/\[0\.10\]/
+    );
+    assert.doesNotMatch(maxSrc, /bg-white\/85/);
+    assert.doesNotMatch(maxSrc, /shadow-\[0_1px_2px_rgba\(15,23,42,0\.03\)\]/);
+    assert.match(maxSrc, /text-\[var\(--text-muted\)\] cursor-default disabled:opacity-100/);
   });
 });

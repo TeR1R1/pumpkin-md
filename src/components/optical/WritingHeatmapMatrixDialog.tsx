@@ -506,10 +506,8 @@ export const WritingHeatmapMatrixDialog = React.memo(
                         data-testid="heatmap-clear-trigger-btn"
                         onClick={() => setConfirmClearOpen(true)}
                         className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
-                          darkMode
-                            ? 'bg-white/[0.04] text-[var(--text-muted)] hover:bg-[#F28B82]/15 hover:text-[#F28B82]'
-                            : 'bg-black/[0.04] text-[var(--text-muted)] hover:bg-red-500/12 hover:text-red-600'
-                        }`}
+                          darkMode ? 'bg-white/[0.04]' : 'bg-black/[0.04]'
+                        } text-[var(--text-muted)] hover:bg-[var(--accent-danger-soft)] hover:text-[var(--accent-danger)]`}
                       >
                         <Trash2 className="w-3 h-3" />
                         <span>清空轨迹</span>
@@ -520,18 +518,14 @@ export const WritingHeatmapMatrixDialog = React.memo(
                           type="button"
                           data-testid="heatmap-clear-confirm-btn"
                           onClick={handleClearTrajectory}
-                          className={`px-2.5 py-1 rounded-full text-[11px] font-medium cursor-pointer transition-colors ${
-                            darkMode
-                              ? 'bg-[#F28B82]/22 text-[#F28B82] hover:bg-[#F28B82]/32'
-                              : 'bg-red-600 text-white hover:bg-red-700'
-                          }`}
+                          className="px-2.5 py-1 rounded-full text-[11px] font-medium cursor-pointer transition-colors bg-[var(--accent-danger-soft)] text-[var(--accent-danger)] hover:bg-[var(--accent-danger-soft-hover)]"
                         >
                           确认清空
                         </button>
                         <button
                           type="button"
                           onClick={() => setConfirmClearOpen(false)}
-                          className="px-2 py-1 rounded-full text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                          className="px-2 py-1 rounded-full text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
                         >
                           取消
                         </button>
