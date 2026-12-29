@@ -15,6 +15,7 @@ import {
   parsePinnedQuickSettingIds,
   parseQuoteBlockStylePref,
   parseTableVisualStylePref,
+  parseThemeModePref,
 } from '../utils/prefValidation';
 import type {
   AnimPresetId,
@@ -58,16 +59,6 @@ function parseJsonOrNull(raw: string | null): unknown {
   } catch {
     return null;
   }
-}
-
-function parseSplitViewWidthPct(raw: string | null): number {
-  if (raw === null || raw.trim() === '') return 44;
-  const parsed = Number(raw);
-  return Number.isFinite(parsed) && parsed >= 25 && parsed <= 65 ? Math.round(parsed) : 44;
-}
-
-function parseThemeMode(raw: string | null): ThemeMode {
-  return raw === 'dark' || raw === 'light' || raw === 'system' ? raw : 'dark';
 }
 
 function resolveEffectiveDarkMode(mode: ThemeMode): boolean {
@@ -307,7 +298,7 @@ export function buildManagedPrefSyncHandlers(
     },
     teriri_theme_mode: {
       apply: (raw, cache) => {
-        const next = parseThemeMode(raw);
+        const next = parseThemeModePref(raw);
         setters.setThemeMode(next);
         cache.set('teriri_dark_mode', String(resolveEffectiveDarkMode(next)));
         return next;
@@ -315,8 +306,8 @@ export function buildManagedPrefSyncHandlers(
     },
     teriri_dark_mode: {
       apply: (raw, cache) => {
-        const isDark = parseBooleanPref(raw, true);
-        const nextMode: ThemeMode = isDark ? 'dark' : 'light';
+        const nextMode = parseThemeModePref(null, raw);
+        const isDark = nextMode === 'dark';
         // 仅当未处于 system 模式时才按旧键同步主题模式，避免覆盖外部 system 设置
         if (cache.get('teriri_theme_mode') !== 'system') {
           setters.setThemeMode(nextMode);
@@ -334,7 +325,7 @@ export function buildManagedPrefSyncHandlers(
     },
     teriri_split_view_width_pct: {
       apply: (raw) => {
-        const next = parseSplitViewWidthPct(raw);
+        const next = parseBoundedNumericPref('splitViewWidthPct', raw);
         setters.setSplitViewWidthPct(next);
         return String(next);
       },

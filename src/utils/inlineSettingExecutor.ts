@@ -243,6 +243,9 @@ export function executeInlineProtocolCommand(
     case 'reducedMotion': {
       const next = resolveNextBoolean(snapshot.reducedMotion, cmd.value);
       handlers.setAnimPreset(next ? 'minimal' : 'spring');
+      if (!next && snapshot.osReducedMotion) {
+        return notify('已切回应用内弹性预设，但当前仍受系统「减弱动态效果」设置覆盖');
+      }
       return notify(next ? '已开启减弱动效（极简模式）' : '已恢复丝滑弹簧动效');
     }
     case 'focusMode': {

@@ -11,6 +11,7 @@ import {
 export {
   formatLocalDateKey,
   hashDocId,
+  mergeHeatmapDays,
   normalizeHeatmapDays,
   parseLocalDateKey,
   pruneHeatmapDays,

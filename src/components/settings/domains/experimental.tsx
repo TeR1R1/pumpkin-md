@@ -10,6 +10,7 @@ import {
   type SoundscapePresetId,
 } from '../../../utils/experimentalPrefsHelpers';
 import { SegmentedControl, SegmentedOption } from '../SegmentedControl';
+import { MacSwitch } from '../../../utils/markdownRenderer';
 import { SmoothCollapse, SmoothSwap } from '../../MotionPrimitives';
 import { renderSearchableItemList } from '../SettingToggleRow';
 import {
@@ -107,6 +108,7 @@ export function buildExperimentalItems({
     wordGoalTarget,
     expFocusPrism,
     focusPrismMinutes,
+    focusPrismChimeMuted,
     expSentenceFocus,
     sentenceFocusGranularity,
     expWikilinkPreview,
@@ -120,8 +122,7 @@ export function buildExperimentalItems({
   } = experimental;
 
   const normalizedSoundscapeVolume = normalizeSoundscapeVolume(soundscapeMasterVolume);
-  const matchedSoundscapePreset =
-    matchSoundscapePresetId(soundscapeMix) ?? SOUNDSCAPE_PRESETS[0].id;
+  const matchedSoundscapePreset = matchSoundscapePresetId(soundscapeMix);
 
   return [
     {
@@ -538,7 +539,7 @@ export function buildExperimentalItems({
         statusBarMode === 'full'
           ? '实体棱镜台按需弹出、不常驻编辑区；当前完整状态栏下底栏常驻轻量唤出按钮，也可按 Ctrl+K 唤出'
           : '实体棱镜台按需弹出、不常驻编辑区；当前精简状态栏下底栏入口静置隐藏，悬停底栏或按 Ctrl+K 随时唤出',
-      keywords: '棱镜 心流 计时 专注 番茄钟 倒计时 光学 拟物 状态栏 focus prism timer',
+      keywords: '棱镜 心流 计时 专注 番茄钟 倒计时 光学 拟物 状态栏 静音 提示音 铃声 focus prism timer chime mute',
       checked: expFocusPrism,
       onToggle: () => updatePref('experimental', 'expFocusPrism', (v) => !v),
       renderExtra: (scopePrefix: string) => (
@@ -573,6 +574,28 @@ export function buildExperimentalItems({
                 darkMode ? 'bg-[#D7AEFB]' : 'bg-[#0B57D0]'
               }`}
             />
+            <div
+              data-testid="settings-focus-prism-chime-muted"
+              className="flex items-center justify-between gap-2 pt-0.5 text-[11px]"
+            >
+              <div className="min-w-0">
+                <div className="text-[var(--text-secondary)] font-medium">
+                  结束提示音静音
+                </div>
+                <div className="text-[var(--text-muted)]">
+                  开启后专注倒计时结束时不播放铃声提示音
+                </div>
+              </div>
+              <MacSwitch
+                checked={focusPrismChimeMuted}
+                onChange={() =>
+                  updatePref('experimental', 'focusPrismChimeMuted', (v) => !v)
+                }
+                darkMode={darkMode}
+                transition={uiSpring}
+                ariaLabel="心流棱镜结束提示音静音"
+              />
+            </div>
             <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
               <p className="text-[11px] text-[var(--text-muted)] leading-relaxed flex-1 min-w-[160px]">
                 {statusBarMode === 'full'

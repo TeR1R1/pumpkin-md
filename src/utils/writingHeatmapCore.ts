@@ -193,6 +193,69 @@ export function recordDailyWordDelta(
 }
 
 /**
+ * 按自然日合并两份写作热力图记录（累加净增字数与专注分钟，并去重合并活跃文档 ID/计数），
+ * 同时执行 180 天滚动裁剪，用于多标签页并发写入合并。
+ */
+export function mergeHeatmapDays(
+  base: WritingHeatmapDayMap,
+  delta: WritingHeatmapDayMap,
+  retentionDays: number = WRITING_HEATMAP_RETENTION_DAYS
+): WritingHeatmapDayMap {
+  const allKeys = new Set<string>([...Object.keys(base), ...Object.keys(delta)]);
+  if (allKeys.size === 0) return {};
+
+  const merged: WritingHeatmapDayMap = {};
+  for (const key of allKeys) {
+    if (!parseLocalDateKey(key)) continue;
+    const a = base[key];
+    const b = delta[key];
+    if (!a && !b) continue;
+
+    const netWords = sanitizeNonNegativeInt(a?.netWords) + sanitizeNonNegativeInt(b?.netWords);
+    const focusMinutes =
+      sanitizeNonNegativeInt(a?.focusMinutes) + sanitizeNonNegativeInt(b?.focusMinutes);
+
+    const docIdSet = new Set<string>();
+    const collectDocIds = (ids?: string[]) => {
+      if (!Array.isArray(ids)) return;
+      for (const id of ids) {
+        if (typeof id === 'string' && id.length > 0 && id.length <= 24) {
+          docIdSet.add(id);
+          if (docIdSet.size >= MAX_TRACKED_DOC_IDS_PER_DAY) break;
+        }
+      }
+    };
+    collectDocIds(a?.activeDocIds);
+    if (docIdSet.size < MAX_TRACKED_DOC_IDS_PER_DAY) {
+      collectDocIds(b?.activeDocIds);
+    }
+
+    const mergedDocIds = Array.from(docIdSet);
+    const activeDocs = Math.max(
+      sanitizeNonNegativeInt(a?.activeDocs),
+      sanitizeNonNegativeInt(b?.activeDocs),
+      mergedDocIds.length
+    );
+
+    if (netWords === 0 && focusMinutes === 0 && activeDocs === 0) continue;
+
+    merged[key] = {
+      date: key,
+      netWords,
+      activeDocs,
+      ...(mergedDocIds.length > 0 ? { activeDocIds: mergedDocIds } : {}),
+      focusMinutes,
+    };
+  }
+
+  return pruneHeatmapDays(
+    merged,
+    resolvePruneAnchorKey(merged, formatLocalDateKey()),
+    retentionDays
+  );
+}
+
+/**
  * 累加当日心流棱镜专注完成分钟数，并执行 180 天滚动裁剪。
  */
 export function recordDailyFocusMinutes(

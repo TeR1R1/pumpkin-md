@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react';
 import { safeGetItem } from '../../utils/safeStorage';
+import { parseThemeModePref } from '../../utils/prefValidation';
 import type { ColorPresetId, FontStyleId, SemanticPalette, ThemeMode } from '../../types/editor';
 import { getActivePalette } from '../../theme';
 import { runThemeTransition, type ThemeTransitionOrigin } from '../../utils/themeTransition';
@@ -43,17 +44,9 @@ export function useThemeAndPaletteState({
   colorPreset,
   fontStyle,
 }: UseThemeAndPaletteStateOptions) {
-  const [themeMode, setThemeModeState] = useState<ThemeMode>(() => {
-    const savedMode = safeGetItem('teriri_theme_mode');
-    if (savedMode === 'dark' || savedMode === 'light' || savedMode === 'system') {
-      return savedMode;
-    }
-    const legacyDark = safeGetItem('teriri_dark_mode');
-    if (legacyDark !== null) {
-      return legacyDark === 'true' ? 'dark' : 'light';
-    }
-    return 'dark';
-  });
+  const [themeMode, setThemeModeState] = useState<ThemeMode>(() =>
+    parseThemeModePref(safeGetItem('teriri_theme_mode'), safeGetItem('teriri_dark_mode'))
+  );
 
   const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(() => {
     if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {

@@ -3,10 +3,10 @@ import { safeGetJSON, safeRemoveItem, safeSetJSON } from '../utils/safeStorage';
 import {
   formatLocalDateKey,
   hashDocId,
+  mergeHeatmapDays,
   normalizeHeatmapDays,
+  parseLocalDateKey,
   pruneHeatmapDays,
-  recordDailyFocusMinutes,
-  recordDailyWordDelta,
   WRITING_HEATMAP_STORAGE_KEY,
   type WritingHeatmapDayMap,
   type WritingHeatmapStorePayload,
@@ -28,6 +28,11 @@ let pendingWordDelta = 0;
 const pendingDocIds = new Set<string>();
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 let lifecycleListenersBound = false;
+let storageListenerBound = false;
+
+let boundBeforeUnloadHandler: (() => void) | null = null;
+let boundVisibilityChangeHandler: (() => void) | null = null;
+let boundStorageHandler: ((e: StorageEvent) => void) | null = null;
 
 function emitChange(): void {
   listeners.forEach((listener) => {
@@ -35,20 +40,58 @@ function emitChange(): void {
   });
 }
 
-function loadFromStorage(): WritingHeatmapDayMap {
-  const raw = safeGetJSON<Partial<WritingHeatmapStorePayload> | null>(
-    WRITING_HEATMAP_STORAGE_KEY,
-    null
-  );
+function normalizeAndPrunePayload(
+  raw: Partial<WritingHeatmapStorePayload> | null,
+  anchorDateKey?: string
+): WritingHeatmapDayMap {
   if (!raw || typeof raw !== 'object') {
     return EMPTY_DAYS;
   }
   const normalized = normalizeHeatmapDays(raw.days);
-  const pruned = pruneHeatmapDays(normalized, formatLocalDateKey());
+  let anchor = anchorDateKey ?? formatLocalDateKey();
+  for (const key of Object.keys(normalized)) {
+    if (parseLocalDateKey(key) && key > anchor) {
+      anchor = key;
+    }
+  }
+  const pruned = pruneHeatmapDays(normalized, anchor);
   return Object.keys(pruned).length === 0 ? EMPTY_DAYS : pruned;
 }
 
+function loadFromStorage(anchorDateKey?: string): WritingHeatmapDayMap {
+  const raw = safeGetJSON<Partial<WritingHeatmapStorePayload> | null>(
+    WRITING_HEATMAP_STORAGE_KEY,
+    null
+  );
+  return normalizeAndPrunePayload(raw, anchorDateKey);
+}
+
+function parseStorageRawValue(rawValue: string | null): WritingHeatmapDayMap {
+  if (rawValue === null) return EMPTY_DAYS;
+  try {
+    const parsed = JSON.parse(rawValue) as Partial<WritingHeatmapStorePayload> | null;
+    return normalizeAndPrunePayload(parsed);
+  } catch {
+    return EMPTY_DAYS;
+  }
+}
+
+function bindStorageSyncOnce(): void {
+  if (storageListenerBound || typeof window === 'undefined') return;
+  storageListenerBound = true;
+  boundStorageHandler = (e: StorageEvent) => {
+    if (e.key !== null && e.key !== WRITING_HEATMAP_STORAGE_KEY) return;
+    initialized = true;
+    const next = e.key === null ? EMPTY_DAYS : parseStorageRawValue(e.newValue);
+    if (JSON.stringify(next) === JSON.stringify(currentDays)) return;
+    currentDays = next;
+    emitChange();
+  };
+  window.addEventListener('storage', boundStorageHandler);
+}
+
 function ensureInitialized(): void {
+  bindStorageSyncOnce();
   if (initialized) return;
   initialized = true;
   currentDays = loadFromStorage();
@@ -83,58 +126,41 @@ export function flushPendingWritingHeatmapWrites(dateKey?: string): void {
   pendingWordDelta = 0;
   pendingDocIds.clear();
 
-  let next = currentDays;
-  if (docIdsToApply.length === 0) {
-    next = recordDailyWordDelta(next, {
-      dateKey: effectiveDateKey,
-      wordDelta: deltaToApply,
-    });
-  } else {
-    // 首个文档携带净增字数，其余并发编辑文档仅补记活跃文档数
-    next = recordDailyWordDelta(next, {
-      dateKey: effectiveDateKey,
-      wordDelta: deltaToApply,
-      docId: docIdsToApply[0],
-    });
-    for (let i = 1; i < docIdsToApply.length; i++) {
-      const rec = next[effectiveDateKey];
-      if (rec) {
-        const ids = rec.activeDocIds ? [...rec.activeDocIds] : [];
-        if (!ids.includes(docIdsToApply[i]) && ids.length < 64) {
-          ids.push(docIdsToApply[i]);
-          next = {
-            ...next,
-            [effectiveDateKey]: {
-              ...rec,
-              activeDocIds: ids,
-              activeDocs: Math.max(rec.activeDocs, ids.length),
-            },
-          };
-        }
-      }
-    }
-  }
+  if (!parseLocalDateKey(effectiveDateKey)) return;
 
-  if (next !== currentDays) {
-    currentDays = next;
-    persistDays(next);
-    emitChange();
-  }
+  // 写前读取 localStorage 最新快照并与本次增量合并，防止多标签页并发互相覆盖丢数
+  const latestPersisted = loadFromStorage(effectiveDateKey);
+  const deltaMap: WritingHeatmapDayMap = {
+    [effectiveDateKey]: {
+      date: effectiveDateKey,
+      netWords: deltaToApply,
+      activeDocs: docIdsToApply.length,
+      ...(docIdsToApply.length > 0 ? { activeDocIds: docIdsToApply } : {}),
+      focusMinutes: 0,
+    },
+  };
+  const next = mergeHeatmapDays(latestPersisted, deltaMap);
+
+  currentDays = Object.keys(next).length === 0 ? EMPTY_DAYS : next;
+  persistDays(currentDays);
+  emitChange();
 }
 
 function bindLifecycleFlushOnce(): void {
+  bindStorageSyncOnce();
   if (lifecycleListenersBound || typeof window === 'undefined') return;
   lifecycleListenersBound = true;
-  const handleFlush = () => {
+  boundBeforeUnloadHandler = () => {
     flushPendingWritingHeatmapWrites();
   };
-  window.addEventListener('beforeunload', handleFlush);
+  window.addEventListener('beforeunload', boundBeforeUnloadHandler);
   if (typeof document !== 'undefined') {
-    document.addEventListener('visibilitychange', () => {
+    boundVisibilityChangeHandler = () => {
       if (document.visibilityState === 'hidden') {
-        handleFlush();
+        flushPendingWritingHeatmapWrites();
       }
-    });
+    };
+    document.addEventListener('visibilitychange', boundVisibilityChangeHandler);
   }
 }
 
@@ -178,22 +204,29 @@ export function observeDocWordCountInHeatmap(
 }
 
 /**
- * 记录一次完成的心流棱镜专注时长（分钟），立即持久化并通知打开中的热力晶阵。
+ * 记录一次完成的心流棱镜专注时长（分钟），写前先合并最新持久化快照并通知打开中的热力晶阵。
  */
 export function recordFocusMinutesInHeatmap(minutes: number, dateKey?: string): void {
   const safeMinutes = Number.isFinite(minutes) ? Math.max(0, Math.floor(minutes)) : 0;
   if (safeMinutes <= 0) return;
   ensureInitialized();
   const effectiveDateKey = dateKey ?? formatLocalDateKey();
-  const next = recordDailyFocusMinutes(currentDays, {
-    dateKey: effectiveDateKey,
-    minutes: safeMinutes,
-  });
-  if (next !== currentDays) {
-    currentDays = next;
-    persistDays(next);
-    emitChange();
-  }
+  if (!parseLocalDateKey(effectiveDateKey)) return;
+
+  const latestPersisted = loadFromStorage(effectiveDateKey);
+  const deltaMap: WritingHeatmapDayMap = {
+    [effectiveDateKey]: {
+      date: effectiveDateKey,
+      netWords: 0,
+      activeDocs: 0,
+      focusMinutes: safeMinutes,
+    },
+  };
+  const next = mergeHeatmapDays(latestPersisted, deltaMap);
+
+  currentDays = Object.keys(next).length === 0 ? EMPTY_DAYS : next;
+  persistDays(currentDays);
+  emitChange();
 }
 
 export function clearWritingHeatmapStore(): void {
@@ -234,6 +267,22 @@ export function useWritingHeatmapDays(): WritingHeatmapDayMap {
 /** 仅供单元测试重置模块内存态 */
 export function resetWritingHeatmapStoreForTests(): void {
   clearFlushTimer();
+  if (typeof window !== 'undefined') {
+    if (boundBeforeUnloadHandler) {
+      window.removeEventListener('beforeunload', boundBeforeUnloadHandler);
+      boundBeforeUnloadHandler = null;
+    }
+    if (boundStorageHandler) {
+      window.removeEventListener('storage', boundStorageHandler);
+      boundStorageHandler = null;
+    }
+  }
+  if (typeof document !== 'undefined' && boundVisibilityChangeHandler) {
+    document.removeEventListener('visibilitychange', boundVisibilityChangeHandler);
+    boundVisibilityChangeHandler = null;
+  }
+  lifecycleListenersBound = false;
+  storageListenerBound = false;
   initialized = false;
   currentDays = EMPTY_DAYS;
   lastObservedDocPath = null;

@@ -20,6 +20,8 @@ import {
 } from '../../../utils/textHelpers';
 import {
   DAILY_NOTE_DATE_FORMAT_PRESETS,
+  normalizeDailyNoteDateFormatPref,
+  normalizeDailyNoteFolderPref,
   resolveDailyNoteTarget,
   validateDailyNoteDateFormat,
   validateDailyNoteFolder,
@@ -489,7 +491,21 @@ export function buildWorkspaceItems({
       keywords: '今日笔记 日记 每日 存放目录 日期格式 模板 daily note journal',
       checked: dailyNoteUseTemplate,
       onToggle: () => updatePref('workspace', 'dailyNoteUseTemplate', (v) => !v),
-      renderExtra: () => (
+      renderExtra: () => {
+        const commitDailyNoteFolder = (raw: string) => {
+          const normalized = normalizeDailyNoteFolderPref(raw);
+          if (normalized !== dailyNoteFolder) {
+            updatePref('workspace', 'dailyNoteFolder', normalized);
+          }
+        };
+        const commitDailyNoteDateFormat = (raw: string) => {
+          const normalized = normalizeDailyNoteDateFormatPref(raw);
+          if (normalized !== dailyNoteDateFormat) {
+            updatePref('workspace', 'dailyNoteDateFormat', normalized);
+          }
+        };
+
+        return (
         <div
           data-testid="setting-daily-note-panel"
           className={`mt-2 p-2.5 rounded-xl space-y-2.5 ${
@@ -506,12 +522,18 @@ export function buildWorkspaceItems({
             <input
               type="text"
               data-testid="setting-daily-note-folder-input"
+              className="w-full px-2.5 py-1.5 rounded-xl text-xs font-editorial-mono transition-colors bg-[var(--surface-input)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] border border-[var(--border-subtle)] focus-ring-surface"
               value={dailyNoteFolder}
               placeholder="Daily"
               onChange={(e) =>
                 updatePref('workspace', 'dailyNoteFolder', e.target.value)
               }
-              className="w-full px-2.5 py-1.5 rounded-xl text-xs font-editorial-mono transition-colors bg-[var(--surface-input)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] border border-[var(--border-subtle)] focus-ring-surface"
+              onBlur={(e) => commitDailyNoteFolder(e.currentTarget.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                  commitDailyNoteFolder(e.currentTarget.value);
+                }
+              }}
             />
             {!dailyFolderCheck.valid && (
               <div className="text-[11px] text-[var(--accent-danger)]">
@@ -556,12 +578,18 @@ export function buildWorkspaceItems({
             <input
               type="text"
               data-testid="setting-daily-note-format-input"
+              className="w-full px-2.5 py-1.5 rounded-xl text-xs font-editorial-mono transition-colors bg-[var(--surface-input)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] border border-[var(--border-subtle)] focus-ring-surface"
               value={dailyNoteDateFormat}
               placeholder="YYYY-MM-DD"
               onChange={(e) =>
                 updatePref('workspace', 'dailyNoteDateFormat', e.target.value)
               }
-              className="w-full px-2.5 py-1.5 rounded-xl text-xs font-editorial-mono transition-colors bg-[var(--surface-input)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] border border-[var(--border-subtle)] focus-ring-surface"
+              onBlur={(e) => commitDailyNoteDateFormat(e.currentTarget.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                  commitDailyNoteDateFormat(e.currentTarget.value);
+                }
+              }}
             />
             {!dailyFormatCheck.valid && (
               <div className="text-[11px] text-[var(--accent-danger)]">
@@ -576,7 +604,8 @@ export function buildWorkspaceItems({
             </div>
           )}
         </div>
-      ),
+        );
+      },
     },
     {
       id: 'item:auto-update-wikilinks',
