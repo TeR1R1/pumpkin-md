@@ -400,11 +400,6 @@ export function createCompressionMiddleware(
       });
 
       res.on('close', cleanupZlibStream);
-      req.on('close', () => {
-        if (!res.writableEnded) {
-          cleanupZlibStream();
-        }
-      });
 
       if (bufferedChunks.length > 0) {
         const chunks = bufferedChunks;

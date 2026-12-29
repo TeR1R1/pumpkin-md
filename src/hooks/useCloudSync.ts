@@ -143,6 +143,12 @@ export function useCloudSync({
         if (!cancelled) {
           setPendingCount(ops.length);
         }
+      })
+      .catch((err) => {
+        console.warn('[useCloudSync] 加载待同步操作队列计数失败:', {
+          workspaceId: effectiveWorkspaceId,
+          error: err,
+        });
       });
     return () => {
       cancelled = true;
