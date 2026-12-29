@@ -12,7 +12,6 @@ import {
   migrateStarredPathsOnRename,
   removeStarredPathsOnDelete,
 } from '../utils/starredPathsHelpers';
-import { appendTabHistorySnapshot } from '../utils/workspaceSyncRaces';
 import type { WikilinkBatchUndoRecord } from '../utils/wikilinkBatchUpdater';
 import { requestImmediateOutlineAnalysis } from './useDocumentMetricsAndBacklinks';
 
@@ -65,39 +64,20 @@ function migrateTabPathsSnapshot(
   });
 }
 
-function applyBatchContentUpdatesToTabs(
-  prevTabs: readonly OpenFileTab[],
-  updatesByPath: ReadonlyMap<string, { content: string; mtimeMs: number }>
-): OpenFileTab[] {
-  let changed = false;
-  const nextTabs = prevTabs.map((tab) => {
-    const upd = updatesByPath.get(tab.path);
-    if (!upd || tab.content === upd.content) {
-      return tab;
+function mergeUniquePaths(
+  first: readonly string[],
+  second: readonly string[]
+): string[] {
+  if (second.length === 0) return [...first];
+  const seen = new Set(first);
+  const merged = [...first];
+  for (const p of second) {
+    if (!seen.has(p)) {
+      seen.add(p);
+      merged.push(p);
     }
-    changed = true;
-    const prevEntry = tab.history[tab.historyIndex] ?? tab.history[tab.history.length - 1];
-    const clampedStart = Math.min(prevEntry?.selectionStart ?? upd.content.length, upd.content.length);
-    const clampedEnd = Math.min(prevEntry?.selectionEnd ?? upd.content.length, upd.content.length);
-    const { history, historyIndex } = appendTabHistorySnapshot(
-      tab.history,
-      tab.historyIndex,
-      {
-        content: upd.content,
-        selectionStart: clampedStart,
-        selectionEnd: clampedEnd,
-      }
-    );
-    return {
-      ...tab,
-      content: upd.content,
-      savedContent: upd.content,
-      mtimeMs: upd.mtimeMs,
-      history,
-      historyIndex,
-    };
-  });
-  return changed ? nextTabs : (prevTabs as OpenFileTab[]);
+  }
+  return merged;
 }
 
 /**
@@ -139,7 +119,6 @@ export function useFileTreeOperations({
     oldPath: string;
     newPath: string;
     preMoveWorkspacePaths: readonly string[];
-    migratedOpenTabs: readonly OpenFileTab[];
     baseSuccessMessage: string;
   }) => {
     const {
@@ -148,18 +127,20 @@ export function useFileTreeOperations({
       oldPath,
       newPath,
       preMoveWorkspacePaths,
-      migratedOpenTabs,
       baseSuccessMessage,
     } = params;
 
+    const isStillValid = () =>
+      activeWorkspaceIdRef.current === wsId && workspaceEpochRef.current === epoch;
+
     if (!autoUpdateWikilinks || preMoveWorkspacePaths.length === 0) {
-      showToast(baseSuccessMessage);
+      if (isStillValid()) {
+        showToast(baseSuccessMessage);
+      }
       return;
     }
 
     const provider = workspaceProviderRef.current;
-    const isStillValid = () =>
-      activeWorkspaceIdRef.current === wsId && workspaceEpochRef.current === epoch;
 
     let wikilinkBatchUpdater: typeof import('../utils/wikilinkBatchUpdater');
     try {
@@ -184,30 +165,70 @@ export function useFileTreeOperations({
       oldPath,
       newPath,
       preMoveWorkspacePaths,
-      openTabs: migratedOpenTabs,
+      getLatestOpenTabs: () => tabsRef.current,
       isStillValid,
       onRecordCloudChange: (docPath, op) => cloudSync.recordLocalChange(docPath, op),
       onEmitDocCorpusUpdate: emitDocCorpusUpdate,
     });
 
-    if (rewriteResult.aborted) {
+    if (rewriteResult.aborted || !isStillValid()) {
       return;
     }
 
+    let skippedConflictPaths = [...rewriteResult.skippedConflictPaths];
+
     if (rewriteResult.updatedDocs.length > 0) {
-      const updatesByPath = new Map<string, { content: string; mtimeMs: number }>();
+      const updatesByPath = new Map<
+        string,
+        { expectedBeforeContent: string; content: string; mtimeMs: number }
+      >();
       for (const doc of rewriteResult.updatedDocs) {
-        updatesByPath.set(doc.path, { content: doc.afterContent, mtimeMs: doc.mtimeMs });
+        updatesByPath.set(doc.path, {
+          expectedBeforeContent: doc.beforeContent,
+          content: doc.afterContent,
+          mtimeMs: doc.mtimeMs,
+        });
       }
-      setTabs((prev) => applyBatchContentUpdatesToTabs(prev, updatesByPath));
+
+      const tabPreview = wikilinkBatchUpdater.applyBatchContentUpdatesToTabs(
+        tabsRef.current,
+        updatesByPath
+      );
+      skippedConflictPaths = mergeUniquePaths(
+        skippedConflictPaths,
+        tabPreview.skippedConflictPaths
+      );
+
+      if (!isStillValid()) {
+        return;
+      }
+
+      setTabs((prev) => {
+        if (!isStillValid()) {
+          return prev;
+        }
+        return wikilinkBatchUpdater.applyBatchContentUpdatesToTabs(prev, updatesByPath).tabs;
+      });
 
       const currentActivePath = activeTabPathRef.current;
       const activeUpdate = currentActivePath ? updatesByPath.get(currentActivePath) : undefined;
-      if (activeUpdate && currentActivePath) {
+      if (
+        isStillValid() &&
+        activeUpdate &&
+        currentActivePath &&
+        tabPreview.updatedPaths.includes(currentActivePath)
+      ) {
         requestImmediateOutlineAnalysis(currentActivePath, activeUpdate.content);
       }
 
+      if (!isStillValid()) {
+        return;
+      }
       await fetchTree(false);
+    }
+
+    if (!isStillValid()) {
+      return;
     }
 
     const toastMsg = wikilinkBatchUpdater.formatWikilinkUpdateToastMessage({
@@ -215,6 +236,7 @@ export function useFileTreeOperations({
       updatedDocCount: rewriteResult.updatedDocs.length,
       totalReplacements: rewriteResult.totalReplacements,
       failedPaths: rewriteResult.failedPaths,
+      skippedConflictPaths,
     });
 
     const undoRecord: WikilinkBatchUndoRecord | null = rewriteResult.undoRecord;
@@ -227,44 +249,88 @@ export function useFileTreeOperations({
           onClick: async () => {
             if (undoInFlight) return;
             undoInFlight = true;
-            if (
-              activeWorkspaceIdRef.current !== undoRecord.workspaceId ||
-              workspaceEpochRef.current !== undoRecord.workspaceEpoch
-            ) {
+            const isUndoStillValid = () =>
+              activeWorkspaceIdRef.current === undoRecord.workspaceId &&
+              workspaceEpochRef.current === undoRecord.workspaceEpoch;
+            if (!isUndoStillValid()) {
               showToast('工作区已切换，无法撤销上次双链更新');
               return;
             }
             const undoRes = await wikilinkBatchUpdater.undoWorkspaceWikilinkRewrite({
               provider: workspaceProviderRef.current,
               record: undoRecord,
-              isStillValid: () =>
-                activeWorkspaceIdRef.current === undoRecord.workspaceId &&
-                workspaceEpochRef.current === undoRecord.workspaceEpoch,
+              getLatestOpenTabs: () => tabsRef.current,
+              isStillValid: isUndoStillValid,
               onRecordCloudChange: (docPath, op) => cloudSync.recordLocalChange(docPath, op),
               onEmitDocCorpusUpdate: emitDocCorpusUpdate,
             });
-            if (undoRes.aborted) {
+            if (undoRes.aborted || !isUndoStillValid()) {
               return;
             }
+
+            let undoSkippedConflictPaths = [...undoRes.skippedConflictPaths];
+
             if (undoRes.restoredDocs.length > 0) {
-              const restoredByPath = new Map<string, { content: string; mtimeMs: number }>();
+              const restoredByPath = new Map<
+                string,
+                { expectedBeforeContent: string; content: string; mtimeMs: number }
+              >();
               for (const doc of undoRes.restoredDocs) {
-                restoredByPath.set(doc.path, { content: doc.content, mtimeMs: doc.mtimeMs });
+                restoredByPath.set(doc.path, {
+                  expectedBeforeContent: doc.expectedBeforeContent,
+                  content: doc.content,
+                  mtimeMs: doc.mtimeMs,
+                });
               }
-              setTabs((prev) => applyBatchContentUpdatesToTabs(prev, restoredByPath));
+
+              const undoTabPreview = wikilinkBatchUpdater.applyBatchContentUpdatesToTabs(
+                tabsRef.current,
+                restoredByPath
+              );
+              undoSkippedConflictPaths = mergeUniquePaths(
+                undoSkippedConflictPaths,
+                undoTabPreview.skippedConflictPaths
+              );
+
+              if (!isUndoStillValid()) {
+                return;
+              }
+
+              setTabs((prev) => {
+                if (!isUndoStillValid()) {
+                  return prev;
+                }
+                return wikilinkBatchUpdater.applyBatchContentUpdatesToTabs(prev, restoredByPath)
+                  .tabs;
+              });
 
               const curActive = activeTabPathRef.current;
               const activeRestored = curActive ? restoredByPath.get(curActive) : undefined;
-              if (activeRestored && curActive) {
+              if (
+                isUndoStillValid() &&
+                activeRestored &&
+                curActive &&
+                undoTabPreview.updatedPaths.includes(curActive)
+              ) {
                 requestImmediateOutlineAnalysis(curActive, activeRestored.content);
+              }
+
+              if (!isUndoStillValid()) {
+                return;
               }
               await fetchTree(false);
             }
+
+            if (!isUndoStillValid()) {
+              return;
+            }
+
             showToast(
               wikilinkBatchUpdater.formatWikilinkUndoToastMessage({
                 restoredDocCount: undoRes.restoredDocs.length,
                 totalReplacements: undoRecord.totalReplacements,
                 failedPaths: undoRes.failedPaths,
+                skippedConflictPaths: undoSkippedConflictPaths,
               })
             );
           },
@@ -338,7 +404,6 @@ export function useFileTreeOperations({
       return;
     }
     const preMoveWorkspacePaths = Array.from(collectTreeFilePaths(tree));
-    const migratedOpenTabs = migrateTabPathsSnapshot(tabsRef.current, oldPath, newPath, newName);
     try {
       await provider.renameItem(oldPath, newPath);
       if (localStorageDebounceTimerRef.current) {
@@ -368,7 +433,6 @@ export function useFileTreeOperations({
         oldPath,
         newPath,
         preMoveWorkspacePaths,
-        migratedOpenTabs,
         baseSuccessMessage: `已重命名为 ${newName}`,
       });
     } catch (err: unknown) {
@@ -448,7 +512,6 @@ export function useFileTreeOperations({
     if (newPath === sourcePath) return;
 
     const preMoveWorkspacePaths = Array.from(collectTreeFilePaths(tree));
-    const migratedOpenTabs = migrateTabPathsSnapshot(tabsRef.current, sourcePath, newPath);
 
     try {
       await provider.renameItem(sourcePath, newPath);
@@ -484,7 +547,6 @@ export function useFileTreeOperations({
         oldPath: sourcePath,
         newPath,
         preMoveWorkspacePaths,
-        migratedOpenTabs,
         baseSuccessMessage: `已移动至「${targetFolderName}」`,
       });
     } catch (err: unknown) {

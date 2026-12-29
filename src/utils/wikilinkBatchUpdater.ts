@@ -14,6 +14,7 @@ import {
 } from './wikilinkHelpers';
 import type { OpenFileTab } from '../types/editor';
 import type { DocCorpusUpdateEvent } from './workspacePerfHelpers';
+import { appendTabHistorySnapshot } from './workspaceSyncRaces';
 import type { WorkspaceProvider } from '../workspace';
 
 export interface WikilinkUpdatedDocRecord {
@@ -39,6 +40,18 @@ export interface WikilinkBatchUndoRecord {
   totalReplacements: number;
 }
 
+export interface BatchTabContentUpdate {
+  expectedBeforeContent: string;
+  content: string;
+  mtimeMs: number;
+}
+
+export interface ApplyBatchContentUpdatesResult {
+  tabs: OpenFileTab[];
+  updatedPaths: string[];
+  skippedConflictPaths: string[];
+}
+
 export interface ExecuteWorkspaceWikilinkRewriteParams {
   provider: Pick<WorkspaceProvider, 'readFile' | 'writeFile'>;
   workspaceId: string;
@@ -47,7 +60,8 @@ export interface ExecuteWorkspaceWikilinkRewriteParams {
   oldPath: string;
   newPath: string;
   preMoveWorkspacePaths: readonly string[];
-  openTabs: readonly OpenFileTab[];
+  openTabs?: readonly OpenFileTab[];
+  getLatestOpenTabs?: () => readonly OpenFileTab[];
   isStillValid?: () => boolean;
   onRecordCloudChange?: (path: string, op: 'upsert') => void | Promise<void>;
   onEmitDocCorpusUpdate?: (event: DocCorpusUpdateEvent) => void;
@@ -60,12 +74,16 @@ export interface ExecuteWorkspaceWikilinkRewriteResult {
   updatedDocs: WikilinkUpdatedDocRecord[];
   totalReplacements: number;
   failedPaths: string[];
+  skippedConflictPaths: string[];
   undoRecord: WikilinkBatchUndoRecord | null;
 }
 
 export interface UndoWorkspaceWikilinkRewriteParams {
-  provider: Pick<WorkspaceProvider, 'writeFile'>;
+  provider: Pick<WorkspaceProvider, 'writeFile'> &
+    Partial<Pick<WorkspaceProvider, 'readFile'>>;
   record: WikilinkBatchUndoRecord;
+  openTabs?: readonly OpenFileTab[];
+  getLatestOpenTabs?: () => readonly OpenFileTab[];
   isStillValid?: () => boolean;
   onRecordCloudChange?: (path: string, op: 'upsert') => void | Promise<void>;
   onEmitDocCorpusUpdate?: (event: DocCorpusUpdateEvent) => void;
@@ -73,8 +91,85 @@ export interface UndoWorkspaceWikilinkRewriteParams {
 
 export interface UndoWorkspaceWikilinkRewriteResult {
   aborted: boolean;
-  restoredDocs: Array<{ path: string; content: string; mtimeMs: number }>;
+  restoredDocs: Array<{
+    path: string;
+    content: string;
+    expectedBeforeContent: string;
+    mtimeMs: number;
+  }>;
   failedPaths: string[];
+  skippedConflictPaths: string[];
+}
+
+function buildOpenTabMap(tabs: readonly OpenFileTab[]): Map<string, OpenFileTab> {
+  const openTabByPath = new Map<string, OpenFileTab>();
+  for (const tab of tabs) {
+    openTabByPath.set(tab.path, tab);
+  }
+  return openTabByPath;
+}
+
+function findOpenTabByPath(
+  tabs: readonly OpenFileTab[],
+  docPath: string
+): OpenFileTab | undefined {
+  return tabs.find((tab) => tab.path === docPath);
+}
+
+/**
+ * 基于内容基线（Compare-And-Swap）将批量双链更新或撤销结果安全回写到已打开标签页：
+ * 仅当 `tab.content === upd.expectedBeforeContent` 时才更新正文、`savedContent`、`mtimeMs` 与撤销历史；
+ * 若期间用户继续编辑导致正文偏离预期基线，则保持原标签页与脏状态不变，并将冲突路径记入 `skippedConflictPaths`。
+ */
+export function applyBatchContentUpdatesToTabs(
+  prevTabs: readonly OpenFileTab[],
+  updatesByPath: ReadonlyMap<string, BatchTabContentUpdate>
+): ApplyBatchContentUpdatesResult {
+  let changed = false;
+  const updatedPaths: string[] = [];
+  const skippedConflictPaths: string[] = [];
+
+  const nextTabs = prevTabs.map((tab) => {
+    const upd = updatesByPath.get(tab.path);
+    if (!upd) {
+      return tab;
+    }
+    if (tab.content !== upd.expectedBeforeContent) {
+      skippedConflictPaths.push(tab.path);
+      return tab;
+    }
+    if (tab.content === upd.content) {
+      return tab;
+    }
+    changed = true;
+    updatedPaths.push(tab.path);
+    const prevEntry = tab.history[tab.historyIndex] ?? tab.history[tab.history.length - 1];
+    const clampedStart = Math.min(prevEntry?.selectionStart ?? upd.content.length, upd.content.length);
+    const clampedEnd = Math.min(prevEntry?.selectionEnd ?? upd.content.length, upd.content.length);
+    const { history, historyIndex } = appendTabHistorySnapshot(
+      tab.history,
+      tab.historyIndex,
+      {
+        content: upd.content,
+        selectionStart: clampedStart,
+        selectionEnd: clampedEnd,
+      }
+    );
+    return {
+      ...tab,
+      content: upd.content,
+      savedContent: upd.content,
+      mtimeMs: upd.mtimeMs,
+      history,
+      historyIndex,
+    };
+  });
+
+  return {
+    tabs: changed ? nextTabs : (prevTabs as OpenFileTab[]),
+    updatedPaths,
+    skippedConflictPaths,
+  };
 }
 
 function applyMappingsToWorkspacePaths(
@@ -114,11 +209,15 @@ export async function executeWorkspaceWikilinkRewrite(
     newPath,
     preMoveWorkspacePaths,
     openTabs,
+    getLatestOpenTabs,
     isStillValid,
     onRecordCloudChange,
     onEmitDocCorpusUpdate,
     concurrency = 8,
   } = params;
+
+  const readOpenTabs = (): readonly OpenFileTab[] =>
+    getLatestOpenTabs ? getLatestOpenTabs() : (openTabs ?? []);
 
   const mappings = buildWikilinkRenameMappings(oldPath, newPath, preMoveWorkspacePaths);
   if (mappings.length === 0) {
@@ -128,6 +227,7 @@ export async function executeWorkspaceWikilinkRewrite(
       updatedDocs: [],
       totalReplacements: 0,
       failedPaths: [],
+      skippedConflictPaths: [],
       undoRecord: null,
     };
   }
@@ -146,13 +246,9 @@ export async function executeWorkspaceWikilinkRewrite(
       updatedDocs: [],
       totalReplacements: 0,
       failedPaths: [],
+      skippedConflictPaths: [],
       undoRecord: null,
     };
-  }
-
-  const openTabByPath = new Map<string, OpenFileTab>();
-  for (const tab of openTabs) {
-    openTabByPath.set(tab.path, tab);
   }
 
   const cachedByPath = new Map<string, ParsedDocCache>();
@@ -180,6 +276,7 @@ export async function executeWorkspaceWikilinkRewrite(
       updatedDocs: [],
       totalReplacements: 0,
       failedPaths: [],
+      skippedConflictPaths: [],
       undoRecord: null,
     };
   }
@@ -194,6 +291,7 @@ export async function executeWorkspaceWikilinkRewrite(
 
   const plannedUpdates: PlannedUpdate[] = [];
   const failedPaths: string[] = [];
+  const skippedConflictPaths: string[] = [];
   const batchSize = Math.max(1, concurrency);
 
   for (let i = 0; i < scannablePaths.length; i += batchSize) {
@@ -204,10 +302,12 @@ export async function executeWorkspaceWikilinkRewrite(
         updatedDocs: [],
         totalReplacements: 0,
         failedPaths: [],
+        skippedConflictPaths: [],
         undoRecord: null,
       };
     }
 
+    const openTabByPath = buildOpenTabMap(readOpenTabs());
     const chunk = scannablePaths.slice(i, i + batchSize);
     const results = await Promise.all(
       chunk.map(async (docPath) => {
@@ -277,19 +377,33 @@ export async function executeWorkspaceWikilinkRewrite(
       updatedDocs: [],
       totalReplacements: 0,
       failedPaths: [],
+      skippedConflictPaths: [],
       undoRecord: null,
     };
   }
 
   const updatedDocs: WikilinkUpdatedDocRecord[] = [];
   let totalReplacements = 0;
+  let aborted = false;
 
   for (const plan of plannedUpdates) {
     if (isStillValid && !isStillValid()) {
+      aborted = true;
       break;
     }
+
+    const latestTab = findOpenTabByPath(readOpenTabs(), plan.path);
+    if (latestTab && latestTab.content !== plan.beforeContent) {
+      skippedConflictPaths.push(plan.path);
+      continue;
+    }
+
     try {
       const writeRes = await provider.writeFile(plan.path, plan.afterContent);
+      if (isStillValid && !isStillValid()) {
+        aborted = true;
+        break;
+      }
       const mtimeMs =
         writeRes && typeof writeRes.mtimeMs === 'number' ? writeRes.mtimeMs : Date.now();
       writeDocCache(
@@ -323,8 +437,24 @@ export async function executeWorkspaceWikilinkRewrite(
       });
       totalReplacements += plan.replacementCount;
     } catch {
+      if (isStillValid && !isStillValid()) {
+        aborted = true;
+        break;
+      }
       failedPaths.push(plan.path);
     }
+  }
+
+  if (aborted) {
+    return {
+      aborted: true,
+      mappings,
+      updatedDocs,
+      totalReplacements,
+      failedPaths,
+      skippedConflictPaths,
+      undoRecord: null,
+    };
   }
 
   const undoRecord: WikilinkBatchUndoRecord | null =
@@ -348,12 +478,13 @@ export async function executeWorkspaceWikilinkRewrite(
     updatedDocs,
     totalReplacements,
     failedPaths,
+    skippedConflictPaths,
     undoRecord,
   };
 }
 
 /**
- * 一键撤销最近一次批量双链更新：将全部受影响文档恢复至变更前内容，
+ * 一键撤销最近一次批量双链更新：将全部未发生二次编辑的受影响文档恢复至变更前内容，
  * 并同步写回文件存储、docCache、云同步队列与反链语料索引。
  */
 export async function undoWorkspaceWikilinkRewrite(
@@ -362,24 +493,74 @@ export async function undoWorkspaceWikilinkRewrite(
   const {
     provider,
     record,
+    openTabs,
+    getLatestOpenTabs,
     isStillValid,
     onRecordCloudChange,
     onEmitDocCorpusUpdate,
   } = params;
 
+  const readOpenTabs = (): readonly OpenFileTab[] =>
+    getLatestOpenTabs ? getLatestOpenTabs() : (openTabs ?? []);
+
   if (isStillValid && !isStillValid()) {
-    return { aborted: true, restoredDocs: [], failedPaths: [] };
+    return {
+      aborted: true,
+      restoredDocs: [],
+      failedPaths: [],
+      skippedConflictPaths: [],
+    };
   }
 
-  const restoredDocs: Array<{ path: string; content: string; mtimeMs: number }> = [];
+  const restoredDocs: Array<{
+    path: string;
+    content: string;
+    expectedBeforeContent: string;
+    mtimeMs: number;
+  }> = [];
   const failedPaths: string[] = [];
+  const skippedConflictPaths: string[] = [];
 
   for (const entry of record.entries) {
     if (isStillValid && !isStillValid()) {
-      return { aborted: true, restoredDocs, failedPaths };
+      return { aborted: true, restoredDocs, failedPaths, skippedConflictPaths };
     }
+
+    const latestTab = findOpenTabByPath(readOpenTabs(), entry.path);
+    if (latestTab) {
+      if (latestTab.content !== entry.afterContent) {
+        skippedConflictPaths.push(entry.path);
+        continue;
+      }
+    } else if (provider.readFile) {
+      try {
+        const readRes = await provider.readFile(entry.path);
+        if (isStillValid && !isStillValid()) {
+          return { aborted: true, restoredDocs, failedPaths, skippedConflictPaths };
+        }
+        const postReadTab = findOpenTabByPath(readOpenTabs(), entry.path);
+        if (postReadTab && postReadTab.content !== entry.afterContent) {
+          skippedConflictPaths.push(entry.path);
+          continue;
+        }
+        if (typeof readRes.content === 'string' && readRes.content !== entry.afterContent) {
+          skippedConflictPaths.push(entry.path);
+          continue;
+        }
+      } catch {
+        if (isStillValid && !isStillValid()) {
+          return { aborted: true, restoredDocs, failedPaths, skippedConflictPaths };
+        }
+        failedPaths.push(entry.path);
+        continue;
+      }
+    }
+
     try {
       const writeRes = await provider.writeFile(entry.path, entry.beforeContent);
+      if (isStillValid && !isStillValid()) {
+        return { aborted: true, restoredDocs, failedPaths, skippedConflictPaths };
+      }
       const mtimeMs =
         writeRes && typeof writeRes.mtimeMs === 'number' ? writeRes.mtimeMs : Date.now();
       writeDocCache(
@@ -406,9 +587,13 @@ export async function undoWorkspaceWikilinkRewrite(
       restoredDocs.push({
         path: entry.path,
         content: entry.beforeContent,
+        expectedBeforeContent: entry.afterContent,
         mtimeMs,
       });
     } catch {
+      if (isStillValid && !isStillValid()) {
+        return { aborted: true, restoredDocs, failedPaths, skippedConflictPaths };
+      }
       failedPaths.push(entry.path);
     }
   }
@@ -417,11 +602,12 @@ export async function undoWorkspaceWikilinkRewrite(
     aborted: false,
     restoredDocs,
     failedPaths,
+    skippedConflictPaths,
   };
 }
 
-function formatFailedFileNames(failedPaths: readonly string[], maxShow = 2): string {
-  const names = failedPaths.map((p) => getDocFileName(p));
+function formatFileNamesSummary(paths: readonly string[], maxShow = 2): string {
+  const names = paths.map((p) => getDocFileName(p));
   if (names.length <= maxShow) {
     return names.join('、');
   }
@@ -436,18 +622,42 @@ export function formatWikilinkUpdateToastMessage(params: {
   updatedDocCount: number;
   totalReplacements: number;
   failedPaths: readonly string[];
+  skippedConflictPaths?: readonly string[];
 }): string {
-  const { baseMessage, updatedDocCount, totalReplacements, failedPaths } = params;
+  const {
+    baseMessage,
+    updatedDocCount,
+    totalReplacements,
+    failedPaths,
+    skippedConflictPaths = [],
+  } = params;
   const failedCount = failedPaths.length;
+  const skippedCount = skippedConflictPaths.length;
 
-  if (updatedDocCount > 0 && failedCount > 0) {
-    return `${baseMessage}，同步更新 ${updatedDocCount} 篇文档中的 ${totalReplacements} 处双链（${failedCount} 篇写入失败：${formatFailedFileNames(failedPaths)}）`;
-  }
   if (updatedDocCount > 0) {
-    return `${baseMessage}，并同步更新 ${updatedDocCount} 篇文档中的 ${totalReplacements} 处双链`;
+    if (failedCount === 0 && skippedCount === 0) {
+      return `${baseMessage}，并同步更新 ${updatedDocCount} 篇文档中的 ${totalReplacements} 处双链`;
+    }
+    const details: string[] = [];
+    if (skippedCount > 0) {
+      details.push(
+        `${skippedCount} 篇因并发编辑已跳过：${formatFileNamesSummary(skippedConflictPaths)}`
+      );
+    }
+    if (failedCount > 0) {
+      details.push(`${failedCount} 篇写入失败：${formatFileNamesSummary(failedPaths)}`);
+    }
+    return `${baseMessage}，同步更新 ${updatedDocCount} 篇文档中的 ${totalReplacements} 处双链（${details.join('；')}）`;
+  }
+
+  if (skippedCount > 0 && failedCount > 0) {
+    return `${baseMessage}，但 ${skippedCount} 篇因并发编辑已跳过（${formatFileNamesSummary(skippedConflictPaths)}），${failedCount} 篇写入失败（${formatFileNamesSummary(failedPaths)}）`;
+  }
+  if (skippedCount > 0) {
+    return `${baseMessage}，但 ${skippedCount} 篇文档因并发编辑已跳过双链同步：${formatFileNamesSummary(skippedConflictPaths)}`;
   }
   if (failedCount > 0) {
-    return `${baseMessage}，但 ${failedCount} 篇文档双链同步失败：${formatFailedFileNames(failedPaths)}`;
+    return `${baseMessage}，但 ${failedCount} 篇文档双链同步失败：${formatFileNamesSummary(failedPaths)}`;
   }
   return baseMessage;
 }
@@ -459,18 +669,41 @@ export function formatWikilinkUndoToastMessage(params: {
   restoredDocCount: number;
   totalReplacements: number;
   failedPaths: readonly string[];
+  skippedConflictPaths?: readonly string[];
 }): string {
-  const { restoredDocCount, totalReplacements, failedPaths } = params;
+  const {
+    restoredDocCount,
+    totalReplacements,
+    failedPaths,
+    skippedConflictPaths = [],
+  } = params;
   const failedCount = failedPaths.length;
+  const skippedCount = skippedConflictPaths.length;
 
-  if (restoredDocCount > 0 && failedCount > 0) {
-    return `已撤销 ${restoredDocCount} 篇文档的双链更新（${failedCount} 篇恢复失败：${formatFailedFileNames(failedPaths)}）`;
-  }
   if (restoredDocCount > 0) {
-    return `已撤销 ${restoredDocCount} 篇文档中的 ${totalReplacements} 处双链更新`;
+    if (failedCount === 0 && skippedCount === 0) {
+      return `已撤销 ${restoredDocCount} 篇文档中的 ${totalReplacements} 处双链更新`;
+    }
+    const details: string[] = [];
+    if (skippedCount > 0) {
+      details.push(
+        `${skippedCount} 篇因已被编辑跳过：${formatFileNamesSummary(skippedConflictPaths)}`
+      );
+    }
+    if (failedCount > 0) {
+      details.push(`${failedCount} 篇恢复失败：${formatFileNamesSummary(failedPaths)}`);
+    }
+    return `已撤销 ${restoredDocCount} 篇文档的双链更新（${details.join('；')}）`;
+  }
+
+  if (skippedCount > 0 && failedCount > 0) {
+    return `未撤销双链更新：${skippedCount} 篇因已被编辑跳过（${formatFileNamesSummary(skippedConflictPaths)}），${failedCount} 篇恢复失败（${formatFileNamesSummary(failedPaths)}）`;
+  }
+  if (skippedCount > 0) {
+    return `已跳过撤销：${skippedCount} 篇文档在更新后已被编辑（${formatFileNamesSummary(skippedConflictPaths)}）`;
   }
   if (failedCount > 0) {
-    return `撤销双链更新失败：${formatFailedFileNames(failedPaths)}`;
+    return `撤销双链更新失败：${formatFileNamesSummary(failedPaths)}`;
   }
   return '没有可撤销的双链更新';
 }

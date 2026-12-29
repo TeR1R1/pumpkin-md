@@ -10,6 +10,7 @@ import {
   rewriteWikilinksInContent,
 } from '../src/utils/wikilinkHelpers';
 import {
+  applyBatchContentUpdatesToTabs,
   executeWorkspaceWikilinkRewrite,
   formatWikilinkUndoToastMessage,
   formatWikilinkUpdateToastMessage,
@@ -477,6 +478,341 @@ describe('全库批量双链更新与一键撤销协调器（wikilinkBatchUpdate
       isStillValid: () => valid,
     });
     assert.equal(undoRes.aborted, true);
+  });
+
+  it('写入第 1 篇文档后进入第 2 篇前失效时，返回 aborted=true 且 undoRecord=null，不再继续写盘与推送语料', async () => {
+    const disk = new Map<string, string>([
+      ['/ws/新目标.md', '# 新目标'],
+      ['/ws/doc1.md', '引用 [[旧目标]]'],
+      ['/ws/doc2.md', '同样引用 [[旧目标]]'],
+    ]);
+    let valid = true;
+    const writtenPaths: string[] = [];
+    const cloudChanges: string[] = [];
+    const corpusEvents: DocCorpusUpdateEvent[] = [];
+
+    const provider = {
+      async readFile(filePath: string) {
+        const content = disk.get(filePath) ?? '';
+        return { path: filePath, content, mtimeMs: 1000, size: content.length };
+      },
+      async writeFile(filePath: string, content: string) {
+        writtenPaths.push(filePath);
+        disk.set(filePath, content);
+        return { path: filePath, mtimeMs: 2000, size: content.length };
+      },
+    };
+
+    const res = await executeWorkspaceWikilinkRewrite({
+      provider,
+      workspaceId: 'ws:A',
+      workspaceEpoch: 1,
+      workspaceRootPath: '/ws',
+      oldPath: '/ws/旧目标.md',
+      newPath: '/ws/新目标.md',
+      preMoveWorkspacePaths: ['/ws/旧目标.md', '/ws/doc1.md', '/ws/doc2.md'],
+      getLatestOpenTabs: () => [],
+      isStillValid: () => valid,
+      onRecordCloudChange: (p) => {
+        cloudChanges.push(p);
+      },
+      onEmitDocCorpusUpdate: (ev) => {
+        corpusEvents.push(ev);
+        // 模拟第 1 篇文档写完后、进入第 2 篇文档前工作区切换
+        valid = false;
+      },
+    });
+
+    assert.equal(res.aborted, true);
+    assert.equal(res.undoRecord, null);
+    assert.deepEqual(writtenPaths, ['/ws/doc1.md']);
+    assert.deepEqual(cloudChanges, ['/ws/doc1.md']);
+    assert.equal(corpusEvents.length, 1);
+    assert.equal(disk.get('/ws/doc2.md'), '同样引用 [[旧目标]]');
+  });
+
+  it('await writeFile 返回后失效时，立即中止并跳过本次及后续云队列、反链语料与剩余写入', async () => {
+    const disk = new Map<string, string>([
+      ['/ws/新目标.md', '# 新目标'],
+      ['/ws/doc1.md', '引用 [[旧目标]]'],
+      ['/ws/doc2.md', '同样引用 [[旧目标]]'],
+    ]);
+    let valid = true;
+    const writtenPaths: string[] = [];
+    const cloudChanges: string[] = [];
+    const corpusEvents: DocCorpusUpdateEvent[] = [];
+
+    const provider = {
+      async readFile(filePath: string) {
+        const content = disk.get(filePath) ?? '';
+        return { path: filePath, content, mtimeMs: 1000, size: content.length };
+      },
+      async writeFile(filePath: string, content: string) {
+        writtenPaths.push(filePath);
+        disk.set(filePath, content);
+        // 模拟 writeFile 异步耗时期间工作区发生切换
+        valid = false;
+        return { path: filePath, mtimeMs: 2000, size: content.length };
+      },
+    };
+
+    const res = await executeWorkspaceWikilinkRewrite({
+      provider,
+      workspaceId: 'ws:A',
+      workspaceEpoch: 1,
+      workspaceRootPath: '/ws',
+      oldPath: '/ws/旧目标.md',
+      newPath: '/ws/新目标.md',
+      preMoveWorkspacePaths: ['/ws/旧目标.md', '/ws/doc1.md', '/ws/doc2.md'],
+      getLatestOpenTabs: () => [],
+      isStillValid: () => valid,
+      onRecordCloudChange: (p) => {
+        cloudChanges.push(p);
+      },
+      onEmitDocCorpusUpdate: (ev) => {
+        corpusEvents.push(ev);
+      },
+    });
+
+    assert.equal(res.aborted, true);
+    assert.equal(res.undoRecord, null);
+    assert.equal(res.updatedDocs.length, 0);
+    assert.deepEqual(writtenPaths, ['/ws/doc1.md']);
+    assert.equal(cloudChanges.length, 0);
+    assert.equal(corpusEvents.length, 0);
+    assert.equal(disk.get('/ws/doc2.md'), '同样引用 [[旧目标]]');
+  });
+
+  it('重命名异步窗口内用户修改已打开引用文档时，写盘前与标签页 CAS 守卫均拒绝覆写并保留用户输入与脏状态', async () => {
+    const disk = new Map<string, string>([
+      ['/ws/新目标.md', '# 新目标'],
+      ['/ws/并发编辑.md', '原文 [[旧目标]]'],
+      ['/ws/静默文档.md', '静态引用 [[旧目标]]'],
+    ]);
+    let liveTabs: OpenFileTab[] = [
+      {
+        path: '/ws/并发编辑.md',
+        name: '并发编辑.md',
+        content: '原文 [[旧目标]]',
+        savedContent: '原文 [[旧目标]]',
+        mtimeMs: 1000,
+        history: [{ content: '原文 [[旧目标]]', selectionStart: 0, selectionEnd: 0 }],
+        historyIndex: 0,
+      },
+    ];
+    const writtenPaths: string[] = [];
+
+    const provider = {
+      async readFile(filePath: string) {
+        // 模拟扫描静默文档期间，用户在已打开标签页「并发编辑.md」中继续输入了新段落
+        if (filePath === '/ws/静默文档.md') {
+          liveTabs = [
+            {
+              ...liveTabs[0],
+              content: '原文 [[旧目标]]\n用户刚输入的最新段落',
+            },
+          ];
+        }
+        const content = disk.get(filePath) ?? '';
+        return { path: filePath, content, mtimeMs: 1000, size: content.length };
+      },
+      async writeFile(filePath: string, content: string) {
+        writtenPaths.push(filePath);
+        disk.set(filePath, content);
+        return { path: filePath, mtimeMs: 2000, size: content.length };
+      },
+    };
+
+    const res = await executeWorkspaceWikilinkRewrite({
+      provider,
+      workspaceId: 'ws:1',
+      workspaceEpoch: 1,
+      workspaceRootPath: '/ws',
+      oldPath: '/ws/旧目标.md',
+      newPath: '/ws/新目标.md',
+      preMoveWorkspacePaths: ['/ws/旧目标.md', '/ws/并发编辑.md', '/ws/静默文档.md'],
+      getLatestOpenTabs: () => liveTabs,
+    });
+
+    assert.equal(res.aborted, false);
+    assert.deepEqual(res.skippedConflictPaths, ['/ws/并发编辑.md']);
+    assert.deepEqual(writtenPaths, ['/ws/静默文档.md']);
+    assert.equal(disk.get('/ws/并发编辑.md'), '原文 [[旧目标]]');
+    assert.equal(disk.get('/ws/静默文档.md'), '静态引用 [[新目标]]');
+
+    // 验证纯函数 applyBatchContentUpdatesToTabs 的 CAS 守卫
+    const prevTabs: OpenFileTab[] = [
+      {
+        path: '/ws/并发编辑.md',
+        name: '并发编辑.md',
+        content: '原文 [[旧目标]]\n用户刚输入的最新段落',
+        savedContent: '原文 [[旧目标]]',
+        mtimeMs: 1000,
+        history: [{ content: '原文 [[旧目标]]', selectionStart: 0, selectionEnd: 0 }],
+        historyIndex: 0,
+      },
+      {
+        path: '/ws/未编辑.md',
+        name: '未编辑.md',
+        content: '静态引用 [[旧目标]]',
+        savedContent: '静态引用 [[旧目标]]',
+        mtimeMs: 1000,
+        history: [{ content: '静态引用 [[旧目标]]', selectionStart: 0, selectionEnd: 0 }],
+        historyIndex: 0,
+      },
+    ];
+    const updates = new Map([
+      [
+        '/ws/并发编辑.md',
+        {
+          expectedBeforeContent: '原文 [[旧目标]]',
+          content: '原文 [[新目标]]',
+          mtimeMs: 2000,
+        },
+      ],
+      [
+        '/ws/未编辑.md',
+        {
+          expectedBeforeContent: '静态引用 [[旧目标]]',
+          content: '静态引用 [[新目标]]',
+          mtimeMs: 2000,
+        },
+      ],
+    ]);
+
+    const applied = applyBatchContentUpdatesToTabs(prevTabs, updates);
+    assert.deepEqual(applied.updatedPaths, ['/ws/未编辑.md']);
+    assert.deepEqual(applied.skippedConflictPaths, ['/ws/并发编辑.md']);
+    // 冲突标签页保持原引用与用户最新输入、脏状态（content !== savedContent）
+    assert.equal(applied.tabs[0], prevTabs[0]);
+    assert.equal(applied.tabs[0].content, '原文 [[旧目标]]\n用户刚输入的最新段落');
+    assert.equal(applied.tabs[0].savedContent, '原文 [[旧目标]]');
+    // 未冲突标签页正常更新并追加历史快照
+    assert.equal(applied.tabs[1].content, '静态引用 [[新目标]]');
+    assert.equal(applied.tabs[1].savedContent, '静态引用 [[新目标]]');
+    assert.equal(applied.tabs[1].mtimeMs, 2000);
+    assert.equal(applied.tabs[1].history.length, 2);
+  });
+
+  it('双链更新后用户二次编辑文档再触发一键撤销时，跳过已修改文档且不覆写磁盘，未修改文档正常恢复', async () => {
+    const disk = new Map<string, string>([
+      ['/ws/已二次编辑标签.md', '链接 [[新目标]]'],
+      ['/ws/磁盘已被修改.md', '链接 [[新目标]]\n外部新增内容'],
+      ['/ws/未修改文档.md', '链接 [[新目标]]'],
+    ]);
+    const liveTabs: OpenFileTab[] = [
+      {
+        path: '/ws/已二次编辑标签.md',
+        name: '已二次编辑标签.md',
+        content: '链接 [[新目标]]\n用户二次补充的段落',
+        savedContent: '链接 [[新目标]]',
+        mtimeMs: 2000,
+        history: [],
+        historyIndex: 0,
+      },
+    ];
+    const writtenPaths: string[] = [];
+
+    const provider = {
+      async readFile(filePath: string) {
+        const content = disk.get(filePath) ?? '';
+        return { path: filePath, content, mtimeMs: 2000, size: content.length };
+      },
+      async writeFile(filePath: string, content: string) {
+        writtenPaths.push(filePath);
+        disk.set(filePath, content);
+        return { path: filePath, mtimeMs: 3000, size: content.length };
+      },
+    };
+
+    const undoRes = await undoWorkspaceWikilinkRewrite({
+      provider,
+      record: {
+        id: 'undo-conflict-1',
+        workspaceId: 'ws:1',
+        workspaceEpoch: 1,
+        entries: [
+          {
+            path: '/ws/已二次编辑标签.md',
+            beforeContent: '链接 [[旧目标]]',
+            afterContent: '链接 [[新目标]]',
+          },
+          {
+            path: '/ws/磁盘已被修改.md',
+            beforeContent: '链接 [[旧目标]]',
+            afterContent: '链接 [[新目标]]',
+          },
+          {
+            path: '/ws/未修改文档.md',
+            beforeContent: '链接 [[旧目标]]',
+            afterContent: '链接 [[新目标]]',
+          },
+        ],
+        totalReplacements: 3,
+      },
+      getLatestOpenTabs: () => liveTabs,
+    });
+
+    assert.equal(undoRes.aborted, false);
+    assert.deepEqual(undoRes.skippedConflictPaths, [
+      '/ws/已二次编辑标签.md',
+      '/ws/磁盘已被修改.md',
+    ]);
+    assert.deepEqual(writtenPaths, ['/ws/未修改文档.md']);
+    assert.equal(undoRes.restoredDocs.length, 1);
+    assert.equal(undoRes.restoredDocs[0].path, '/ws/未修改文档.md');
+    assert.equal(undoRes.restoredDocs[0].expectedBeforeContent, '链接 [[新目标]]');
+    assert.equal(disk.get('/ws/已二次编辑标签.md'), '链接 [[新目标]]');
+    assert.equal(disk.get('/ws/磁盘已被修改.md'), '链接 [[新目标]]\n外部新增内容');
+    assert.equal(disk.get('/ws/未修改文档.md'), '链接 [[旧目标]]');
+  });
+
+  it('存在 skippedConflictPaths 时，更新与撤销轻提示文案清晰展示被跳过的冲突文件名', () => {
+    const partialUpdateMsg = formatWikilinkUpdateToastMessage({
+      baseMessage: '已重命名为 新目标.md',
+      updatedDocCount: 2,
+      totalReplacements: 3,
+      failedPaths: [],
+      skippedConflictPaths: ['/ws/并发编辑.md'],
+    });
+    assert.equal(
+      partialUpdateMsg,
+      '已重命名为 新目标.md，同步更新 2 篇文档中的 3 处双链（1 篇因并发编辑已跳过：并发编辑.md）'
+    );
+
+    const allSkippedUpdateMsg = formatWikilinkUpdateToastMessage({
+      baseMessage: '已重命名为 新目标.md',
+      updatedDocCount: 0,
+      totalReplacements: 0,
+      failedPaths: [],
+      skippedConflictPaths: ['/ws/a.md', '/ws/b.md', '/ws/c.md'],
+    });
+    assert.equal(
+      allSkippedUpdateMsg,
+      '已重命名为 新目标.md，但 3 篇文档因并发编辑已跳过双链同步：a.md、b.md 等 3 个文件'
+    );
+
+    const partialUndoMsg = formatWikilinkUndoToastMessage({
+      restoredDocCount: 1,
+      totalReplacements: 2,
+      failedPaths: ['/ws/只读.md'],
+      skippedConflictPaths: ['/ws/已编辑.md'],
+    });
+    assert.equal(
+      partialUndoMsg,
+      '已撤销 1 篇文档的双链更新（1 篇因已被编辑跳过：已编辑.md；1 篇恢复失败：只读.md）'
+    );
+
+    const allSkippedUndoMsg = formatWikilinkUndoToastMessage({
+      restoredDocCount: 0,
+      totalReplacements: 1,
+      failedPaths: [],
+      skippedConflictPaths: ['/ws/已编辑.md'],
+    });
+    assert.equal(
+      allSkippedUndoMsg,
+      '已跳过撤销：1 篇文档在更新后已被编辑（已编辑.md）'
+    );
   });
 });
 
