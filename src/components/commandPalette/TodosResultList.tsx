@@ -1,6 +1,7 @@
 import React from 'react';
-import { motion, type Transition } from 'motion/react';
+import { AnimatePresence, motion, type Transition } from 'motion/react';
 import { CalendarDays, Check, CheckCircle2, FileText, Loader2, Star } from 'lucide-react';
+import { INSTANT_TRANSITION } from '../../contexts/MotionConfigContext';
 import type {
   TodoFilterStatus,
   WorkspaceTodoAggregationResult,
@@ -88,212 +89,230 @@ export function TodosResultList({
   reducedMotion,
 }: TodosResultListProps) {
   const { groups, groupStartIndices, counts } = aggregation;
+  const collapseTransition = reducedMotion ? INSTANT_TRANSITION : uiSpring;
 
   if (groups.length > 0) {
     return (
       <div className="space-y-3 pt-1" data-testid="command-palette-todo-list">
-        {groups.map((group, gIdx) => {
-          const baseIdx = groupStartIndices[gIdx] ?? 0;
-          return (
-            <div key={group.path} className="space-y-0.5">
-              {/* Document group header */}
-              <div className="px-2.5 py-1 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  {group.isTodayDailyNote ? (
-                    <CalendarDays
-                      className={`w-3.5 h-3.5 shrink-0 ${
-                        darkMode ? 'text-[#A8C7FA]' : 'text-[#0B57D0]'
-                      }`}
-                    />
-                  ) : group.isStarred ? (
-                    <Star
-                      className={`w-3.5 h-3.5 shrink-0 ${
-                        darkMode
-                          ? 'text-[#FDD663] fill-[#FDD663]'
-                          : 'text-[#B45309] fill-[#B45309]'
-                      }`}
-                    />
-                  ) : (
-                    <FileText
-                      className={`w-3.5 h-3.5 shrink-0 ${
-                        darkMode ? 'text-[#A8C7FA]' : 'text-[#0B57D0]'
-                      }`}
-                    />
-                  )}
-                  <span
-                    className={`text-xs font-semibold truncate ${
-                      darkMode ? 'text-[#E3E3E3]' : 'text-[#1F1F1F]'
-                    }`}
-                  >
-                    {group.name}
-                  </span>
-                  {group.isTodayDailyNote && (
-                    <span
-                      className={`px-1.5 py-0.5 rounded-full text-[11px] font-medium shrink-0 ${
-                        darkMode
-                          ? 'bg-[#A8C7FA]/16 text-[#A8C7FA]'
-                          : 'bg-[#D3E3FD]/80 text-[#0B57D0]'
-                      }`}
-                    >
-                      今日笔记
-                    </span>
-                  )}
-                  {!group.isTodayDailyNote && group.isStarred && (
-                    <span
-                      className={`px-1.5 py-0.5 rounded-full text-[11px] font-medium shrink-0 ${
-                        darkMode
-                          ? 'bg-[#FDD663]/14 text-[#FDD663]'
-                          : 'bg-amber-100 text-amber-800'
-                      }`}
-                    >
-                      收藏
-                    </span>
-                  )}
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {group.isDirty && (
-                    <span
-                      className={`px-1.5 py-0.5 rounded-full text-[11px] font-medium ${
-                        darkMode
-                          ? 'bg-[#FDD663]/15 text-[#FDD663]'
-                          : 'bg-amber-100 text-amber-800'
-                      }`}
-                    >
-                      未保存
-                    </span>
-                  )}
-                  <span className="text-[11px] font-editorial-mono tabular-nums text-[var(--text-muted)]">
-                    {group.items.length} 项
-                  </span>
-                </div>
-              </div>
-
-              {/* Tasks within this document */}
-              {group.items.map((item, itemIdx) => {
-                const flatIdx = baseIdx + itemIdx;
-                const isSelected = flatIdx === selectedIndex;
-                const override = recentToggleOverrides[item.id];
-                const effectiveChecked = override ? override.checked : item.checked;
-                const isExiting = Boolean(override?.exiting);
-                const isBusy = Boolean(inFlightIds[item.id]);
-
-                return (
-                  <div
-                    key={item.id}
-                    id={getPaletteOptionId('todos', flatIdx)}
-                    role="option"
-                    aria-selected={isSelected}
-                    tabIndex={-1}
-                    data-palette-idx={flatIdx}
-                    data-testid="command-palette-todo-row"
-                    onMouseEnter={() => onHoverIndex(flatIdx)}
-                    onClick={() => onSelectIndex(flatIdx)}
-                    className="relative w-full text-left px-2.5 py-2 rounded-xl flex items-center gap-2.5 cursor-pointer select-none"
-                    style={{
-                      opacity: isExiting ? 0.45 : 1,
-                      transition: reducedMotion
-                        ? 'none'
-                        : 'opacity calc(280ms * var(--md-anim-scale, 1)) ease-out',
-                    }}
-                  >
-                    {isSelected && (
-                      <motion.div
-                        layoutId="commandPaletteActiveRow"
-                        transition={uiSpring}
-                        className={`absolute inset-0 rounded-xl ${
-                          darkMode ? 'bg-white/[0.08]' : 'bg-[#D3E3FD]/55'
+        <AnimatePresence initial={false}>
+          {groups.map((group, gIdx) => {
+            const baseIdx = groupStartIndices[gIdx] ?? 0;
+            return (
+              <motion.div
+                key={group.path}
+                layout={reducedMotion ? false : 'position'}
+                initial={false}
+                animate={{ opacity: 1, height: 'auto' }}
+                exit={{ opacity: 0, height: 0 }}
+                transition={collapseTransition}
+                className="overflow-hidden"
+              >
+                <div className="space-y-0.5">
+                  {/* Document group header */}
+                  <div className="px-2.5 py-1 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      {group.isTodayDailyNote ? (
+                        <CalendarDays
+                          className={`w-3.5 h-3.5 shrink-0 ${
+                            darkMode ? 'text-[#A8C7FA]' : 'text-[#0B57D0]'
+                          }`}
+                        />
+                      ) : group.isStarred ? (
+                        <Star
+                          className={`w-3.5 h-3.5 shrink-0 ${
+                            darkMode
+                              ? 'text-[#FDD663] fill-[#FDD663]'
+                              : 'text-[#B45309] fill-[#B45309]'
+                          }`}
+                        />
+                      ) : (
+                        <FileText
+                          className={`w-3.5 h-3.5 shrink-0 ${
+                            darkMode ? 'text-[#A8C7FA]' : 'text-[#0B57D0]'
+                          }`}
+                        />
+                      )}
+                      <span
+                        className={`text-xs font-semibold truncate ${
+                          darkMode ? 'text-[#E3E3E3]' : 'text-[#1F1F1F]'
                         }`}
-                      />
-                    )}
-
-                    {/* Indentation wrapper preserving Markdown task nesting */}
-                    <div
-                      className="relative z-10 flex items-center gap-2.5 min-w-0 flex-1"
-                      style={
-                        item.indentLevel > 0
-                          ? { paddingLeft: `${item.indentLevel * 14}px` }
-                          : undefined
-                      }
-                    >
-                      {/* Interactive Checkbox */}
-                      <motion.button
-                        type="button"
-                        role="checkbox"
-                        tabIndex={-1}
-                        aria-checked={effectiveChecked}
-                        aria-label={
-                          effectiveChecked
-                            ? `取消勾选待办：${item.text || '空白待办'}`
-                            : `勾选完成待办：${item.text || '空白待办'}`
-                        }
-                        data-testid="command-palette-todo-checkbox"
-                        disabled={isBusy}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onToggleTodo(item);
-                        }}
-                        whileTap={reducedMotion ? undefined : { scale: 0.86 }}
-                        animate={
-                          reducedMotion
-                            ? { scale: 1 }
-                            : effectiveChecked
-                            ? { scale: [0.85, 1.1, 1] }
-                            : { scale: 1 }
-                        }
-                        transition={reducedMotion ? { duration: 0 } : uiSpring}
-                        className={`w-[18px] h-[18px] shrink-0 rounded-[6px] border flex items-center justify-center transition-colors cursor-pointer ${
-                          effectiveChecked
-                            ? darkMode
-                              ? 'bg-[#A8C7FA] border-[#A8C7FA] text-[#062E6F]'
-                              : 'bg-[#0B57D0] border-[#0B57D0] text-white'
-                            : darkMode
-                            ? 'border-white/25 hover:border-[#A8C7FA]/80 bg-transparent'
-                            : 'border-black/25 hover:border-[#0B57D0]/75 bg-transparent'
-                        } ${isBusy ? 'opacity-60' : ''}`}
                       >
-                        <motion.span
-                          initial={false}
-                          animate={{
-                            scale: effectiveChecked ? 1 : 0.4,
-                            opacity: effectiveChecked ? 1 : 0,
-                          }}
-                          transition={reducedMotion ? { duration: 0 } : uiSpring}
-                          className="inline-flex items-center justify-center"
+                        {group.name}
+                      </span>
+                      {group.isTodayDailyNote && (
+                        <span
+                          className={`px-1.5 py-0.5 rounded-full text-[11px] font-medium shrink-0 ${
+                            darkMode
+                              ? 'bg-[#A8C7FA]/16 text-[#A8C7FA]'
+                              : 'bg-[#D3E3FD]/80 text-[#0B57D0]'
+                          }`}
                         >
-                          <Check className="w-3 h-3 stroke-[2.75]" />
-                        </motion.span>
-                      </motion.button>
-
-                      {/* Task Content + Inline Tags */}
-                      <div
-                        className={`min-w-0 flex-1 text-[13px] leading-snug truncate transition-[color,opacity] duration-200 ${
-                          effectiveChecked
-                            ? 'line-through text-[var(--text-muted)] opacity-75'
-                            : darkMode
-                            ? 'text-[#E3E3E3]'
-                            : 'text-[#1F1F1F]'
-                        }`}
-                      >
-                        {renderTaskTextWithTags(item.text, item.tags, darkMode, onSelectTag)}
-                      </div>
+                          今日笔记
+                        </span>
+                      )}
+                      {!group.isTodayDailyNote && group.isStarred && (
+                        <span
+                          className={`px-1.5 py-0.5 rounded-full text-[11px] font-medium shrink-0 ${
+                            darkMode
+                              ? 'bg-[#FDD663]/14 text-[#FDD663]'
+                              : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
+                          收藏
+                        </span>
+                      )}
                     </div>
-
-                    {/* Line Number Pill */}
-                    <span
-                      className={`relative z-10 px-1.5 py-0.5 rounded-lg text-[11px] font-editorial-mono tabular-nums shrink-0 ${
-                        darkMode
-                          ? 'bg-white/[0.06] text-[#A8C7FA]'
-                          : 'bg-black/[0.05] text-[#0B57D0]'
-                      }`}
-                    >
-                      L{item.line}
-                    </span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {group.isDirty && (
+                        <span
+                          className={`px-1.5 py-0.5 rounded-full text-[11px] font-medium ${
+                            darkMode
+                              ? 'bg-[#FDD663]/15 text-[#FDD663]'
+                              : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
+                          未保存
+                        </span>
+                      )}
+                      <span className="text-[11px] font-editorial-mono tabular-nums text-[var(--text-muted)]">
+                        {group.items.length} 项
+                      </span>
+                    </div>
                   </div>
-                );
-              })}
-            </div>
-          );
-        })}
+
+                  {/* Tasks within this document */}
+                  <AnimatePresence initial={false}>
+                    {group.items.map((item, itemIdx) => {
+                      const flatIdx = baseIdx + itemIdx;
+                      const isSelected = flatIdx === selectedIndex;
+                      const override = recentToggleOverrides[item.id];
+                      const effectiveChecked = override ? override.checked : item.checked;
+                      const isExiting = Boolean(override?.exiting);
+                      const isBusy = Boolean(inFlightIds[item.id]);
+
+                      return (
+                        <motion.div
+                          key={item.id}
+                          layout={reducedMotion ? false : 'position'}
+                          initial={false}
+                          animate={{ opacity: isExiting ? 0.72 : 1, height: 'auto' }}
+                          exit={{ opacity: 0, height: 0 }}
+                          transition={collapseTransition}
+                          className="overflow-hidden"
+                        >
+                          <div
+                            id={getPaletteOptionId('todos', flatIdx)}
+                            role="option"
+                            aria-selected={isSelected}
+                            tabIndex={-1}
+                            data-palette-idx={flatIdx}
+                            data-testid="command-palette-todo-row"
+                            onMouseEnter={() => onHoverIndex(flatIdx)}
+                            onClick={() => onSelectIndex(flatIdx)}
+                            className="relative w-full text-left px-2.5 py-2 rounded-xl flex items-center gap-2.5 cursor-pointer select-none"
+                          >
+                            {isSelected && (
+                              <motion.div
+                                layoutId="commandPaletteActiveRow"
+                                transition={collapseTransition}
+                                className={`absolute inset-0 rounded-xl ${
+                                  darkMode ? 'bg-white/[0.08]' : 'bg-[#D3E3FD]/55'
+                                }`}
+                              />
+                            )}
+
+                            {/* Indentation wrapper preserving Markdown task nesting */}
+                            <div
+                              className="relative z-10 flex items-center gap-2.5 min-w-0 flex-1"
+                              style={
+                                item.indentLevel > 0
+                                  ? { paddingLeft: `${item.indentLevel * 14}px` }
+                                  : undefined
+                              }
+                            >
+                              {/* Interactive Checkbox */}
+                              <motion.button
+                                type="button"
+                                role="checkbox"
+                                tabIndex={-1}
+                                aria-checked={effectiveChecked}
+                                aria-label={
+                                  effectiveChecked
+                                    ? `取消勾选待办：${item.text || '空白待办'}`
+                                    : `勾选完成待办：${item.text || '空白待办'}`
+                                }
+                                data-testid="command-palette-todo-checkbox"
+                                disabled={isBusy}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onToggleTodo(item);
+                                }}
+                                whileTap={reducedMotion ? undefined : { scale: 0.86 }}
+                                animate={
+                                  reducedMotion
+                                    ? { scale: 1 }
+                                    : effectiveChecked
+                                    ? { scale: [0.85, 1.1, 1] }
+                                    : { scale: 1 }
+                                }
+                                transition={reducedMotion ? { duration: 0 } : uiSpring}
+                                className={`w-[18px] h-[18px] shrink-0 rounded-[6px] border flex items-center justify-center transition-colors cursor-pointer ${
+                                  effectiveChecked
+                                    ? darkMode
+                                      ? 'bg-[#A8C7FA] border-[#A8C7FA] text-[#062E6F]'
+                                      : 'bg-[#0B57D0] border-[#0B57D0] text-white'
+                                    : darkMode
+                                    ? 'border-white/25 hover:border-[#A8C7FA]/80 bg-transparent'
+                                    : 'border-black/25 hover:border-[#0B57D0]/75 bg-transparent'
+                                } ${isBusy ? 'opacity-60' : ''}`}
+                              >
+                                <motion.span
+                                  initial={false}
+                                  animate={{
+                                    scale: effectiveChecked ? 1 : 0.4,
+                                    opacity: effectiveChecked ? 1 : 0,
+                                  }}
+                                  transition={reducedMotion ? { duration: 0 } : uiSpring}
+                                  className="inline-flex items-center justify-center"
+                                >
+                                  <Check className="w-3 h-3 stroke-[2.75]" />
+                                </motion.span>
+                              </motion.button>
+
+                              {/* Task Content + Inline Tags */}
+                              <div
+                                className={`min-w-0 flex-1 text-[13px] leading-snug truncate transition-[color,opacity] duration-200 ${
+                                  effectiveChecked
+                                    ? 'line-through text-[var(--text-muted)] opacity-75'
+                                    : darkMode
+                                    ? 'text-[#E3E3E3]'
+                                    : 'text-[#1F1F1F]'
+                                }`}
+                              >
+                                {renderTaskTextWithTags(item.text, item.tags, darkMode, onSelectTag)}
+                              </div>
+                            </div>
+
+                            {/* Line Number Pill */}
+                            <span
+                              className={`relative z-10 px-1.5 py-0.5 rounded-lg text-[11px] font-editorial-mono tabular-nums shrink-0 ${
+                                darkMode
+                                  ? 'bg-white/[0.06] text-[#A8C7FA]'
+                                  : 'bg-black/[0.05] text-[#0B57D0]'
+                              }`}
+                            >
+                              L{item.line}
+                            </span>
+                          </div>
+                        </motion.div>
+                      );
+                    })}
+                  </AnimatePresence>
+                </div>
+              </motion.div>
+            );
+          })}
+        </AnimatePresence>
       </div>
     );
   }

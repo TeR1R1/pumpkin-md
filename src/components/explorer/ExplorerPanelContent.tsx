@@ -15,7 +15,7 @@ import {
 import { FileNode } from '../../types/editor';
 import { UI_RADIUS_CLASSES, getSurfaceClass } from '../../theme';
 import { Z_CLASS } from '../../constants/zIndex';
-import { useMotionConfig } from '../../contexts/MotionConfigContext';
+import { INSTANT_TRANSITION, useMotionConfig } from '../../contexts/MotionConfigContext';
 import type { ExplorerSlice } from '../../hooks/useAppSlices';
 import { WorkspaceSwitcher, WorkspaceStatusBanner } from '../WorkspaceSwitcher';
 import { SmoothCollapse, SmoothSwap, StableLabelSlot } from '../MotionPrimitives';
@@ -406,7 +406,8 @@ export const ExplorerPanelContent = React.memo(function ExplorerPanelContent({
         </div>
       </SmoothCollapse>
       <WorkspaceStatusBanner slice={slice} />
-      <div
+      <motion.div
+        layoutScroll
         onDragOver={(e) => {
           if (isExternalFileDrag(e.dataTransfer)) {
             e.preventDefault();
@@ -446,82 +447,93 @@ export const ExplorerPanelContent = React.memo(function ExplorerPanelContent({
               <span className="tabular-nums opacity-75">{starredNodes.length}</span>
             </div>
             <div className="space-y-0.5">
-              {starredNodes.map((node) => {
-                const isActive = activeTabPath === node.path;
-                return (
-                  <div
-                    key={`starred:${node.path}`}
-                    data-testid="explorer-starred-row"
-                    role="button"
-                    tabIndex={0}
-                    aria-current={isActive ? 'page' : undefined}
-                    onClick={() => {
-                      openFile(node.path);
-                      if (!explorerPinned) setExplorerPopoverOpen(false);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-                      if (e.target !== e.currentTarget) return;
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        openFile(node.path);
-                        if (!explorerPinned) setExplorerPopoverOpen(false);
-                        return;
-                      }
-                      if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
-                        e.preventDefault();
-                        onOpenContextMenuAtElement(e.currentTarget, node);
-                      }
-                    }}
-                    onContextMenu={(e) => onOpenContextMenu(e, node)}
-                    className={`group relative flex items-center justify-between pl-3 pr-2.5 py-1.5 rounded-xl text-xs cursor-pointer transition-colors duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/70 ${
-                      isActive
-                        ? darkMode
-                          ? 'text-[#A8C7FA]'
-                          : 'text-[#0B57D0]'
-                        : darkMode
-                        ? 'text-[#C4C7C5] hover:bg-white/[0.05] hover:text-[#E3E3E3]'
-                        : 'text-[#444746] hover:bg-black/[0.04] hover:text-[#1F1F1F]'
-                    }`}
-                  >
-                    {isActive && (
-                      <motion.div
-                        layoutId="activeStarredExplorerItem"
-                        transition={uiSpring}
-                        className={`absolute inset-0 rounded-xl pointer-events-none ${
-                          darkMode ? 'bg-[#A8C7FA]/14' : 'bg-[#D3E3FD]/80'
-                        }`}
-                      />
-                    )}
-                    <div className="relative z-10 flex items-center gap-2 min-w-0 flex-1">
-                      <Star
-                        className={`w-3.5 h-3.5 shrink-0 fill-current ${
-                          darkMode ? 'text-[#FDD663]' : 'text-[#B45309]'
-                        }`}
-                      />
-                      <span className="truncate leading-6">{node.name}</span>
-                    </div>
-                    <motion.button
-                      type="button"
-                      title="取消收藏"
-                      aria-label={`取消收藏 ${node.name}`}
-                      whileTap={reducedMotion ? undefined : { scale: pressDetent.scale }}
-                      transition={pressDetent.transition}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        toggleStarredFile(node.path);
-                      }}
-                      className={`relative z-10 p-1 rounded-lg opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity duration-150 cursor-pointer shrink-0 ml-1 ${
-                        darkMode
-                          ? 'hover:bg-white/10 text-[#FDD663]'
-                          : 'hover:bg-black/[0.06] text-[#B45309]'
-                      }`}
+              <AnimatePresence initial={false}>
+                {starredNodes.map((node) => {
+                  const isActive = activeTabPath === node.path;
+                  return (
+                    <motion.div
+                      key={`starred:${node.path}`}
+                      layout={reducedMotion ? false : 'position'}
+                      initial={reducedMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: 'auto' }}
+                      exit={{ opacity: 0, height: 0 }}
+                      transition={reducedMotion ? INSTANT_TRANSITION : uiSpring}
+                      className="overflow-hidden"
                     >
-                      <Star className="w-3.5 h-3.5 fill-current" />
-                    </motion.button>
-                  </div>
-                );
-              })}
+                      <div
+                        data-testid="explorer-starred-row"
+                        role="button"
+                        tabIndex={0}
+                        aria-current={isActive ? 'page' : undefined}
+                        onClick={() => {
+                          openFile(node.path);
+                          if (!explorerPinned) setExplorerPopoverOpen(false);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                          if (e.target !== e.currentTarget) return;
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            openFile(node.path);
+                            if (!explorerPinned) setExplorerPopoverOpen(false);
+                            return;
+                          }
+                          if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+                            e.preventDefault();
+                            onOpenContextMenuAtElement(e.currentTarget, node);
+                          }
+                        }}
+                        onContextMenu={(e) => onOpenContextMenu(e, node)}
+                        className={`group relative flex items-center justify-between pl-3 pr-2.5 py-1.5 rounded-xl text-xs cursor-pointer transition-colors duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/70 ${
+                          isActive
+                            ? darkMode
+                              ? 'text-[#A8C7FA]'
+                              : 'text-[#0B57D0]'
+                            : darkMode
+                            ? 'text-[#C4C7C5] hover:bg-white/[0.05] hover:text-[#E3E3E3]'
+                            : 'text-[#444746] hover:bg-black/[0.04] hover:text-[#1F1F1F]'
+                        }`}
+                      >
+                        {isActive && (
+                          <motion.div
+                            layoutId="activeStarredExplorerItem"
+                            transition={reducedMotion ? INSTANT_TRANSITION : uiSpring}
+                            className={`absolute inset-0 rounded-xl pointer-events-none ${
+                              darkMode ? 'bg-[#A8C7FA]/14' : 'bg-[#D3E3FD]/80'
+                            }`}
+                          />
+                        )}
+                        <div className="relative z-10 flex items-center gap-2 min-w-0 flex-1">
+                          <Star
+                            className={`w-3.5 h-3.5 shrink-0 fill-current ${
+                              darkMode ? 'text-[#FDD663]' : 'text-[#B45309]'
+                            }`}
+                          />
+                          <span className="truncate leading-6">{node.name}</span>
+                        </div>
+                        <motion.button
+                          type="button"
+                          title="取消收藏"
+                          aria-label={`取消收藏 ${node.name}`}
+                          whileTap={reducedMotion ? undefined : { scale: pressDetent.scale }}
+                          transition={pressDetent.transition}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleStarredFile(node.path);
+                          }}
+                          className={`relative z-10 p-1 rounded-lg opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity duration-150 cursor-pointer shrink-0 ml-1 ${
+                            darkMode
+                              ? 'hover:bg-white/10 text-[#FDD663]'
+                              : 'hover:bg-black/[0.06] text-[#B45309]'
+                          }`}
+                        >
+                          <Star className="w-3.5 h-3.5 fill-current" />
+                        </motion.button>
+                      </div>
+                    </motion.div>
+                  );
+                })}
+              </AnimatePresence>
             </div>
           </div>
         </SmoothCollapse>
@@ -576,7 +588,7 @@ export const ExplorerPanelContent = React.memo(function ExplorerPanelContent({
             </motion.div>
           )}
         </AnimatePresence>
-      </div>
+      </motion.div>
       <ExplorerContextMenu
         slice={slice}
         activeRootPath={activeRootPath}

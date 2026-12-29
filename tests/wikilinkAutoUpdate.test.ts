@@ -890,6 +890,6 @@ describe('设置开关、跨标签页同步与无阻断 Toast 交互守卫', () 
 
     const toastSrc = readSrc('src/components/OutlineAndStatusBar.tsx');
     assert.match(toastSrc, /data-testid="floating-toast-action"/);
-    assert.match(toastSrc, /toastAction\.label/);
+    assert.match(toastSrc, /retainedToastAction\.label/);
   });
 });

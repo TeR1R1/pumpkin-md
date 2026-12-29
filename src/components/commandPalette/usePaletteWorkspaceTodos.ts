@@ -392,6 +392,7 @@ export function usePaletteWorkspaceTodos({
       }
 
       if (shouldAnimateExit) {
+        // 保留短暂勾选确认节拍后移除覆写，交由 AnimatePresence 平滑折叠高度与重排
         const timerId = window.setTimeout(() => {
           exitTimersRef.current.delete(item.id);
           setRecentToggleOverrides((prev) => {
@@ -400,7 +401,7 @@ export function usePaletteWorkspaceTodos({
             delete next[item.id];
             return next;
           });
-        }, 360);
+        }, 140);
         exitTimersRef.current.set(item.id, timerId);
       }
     },

@@ -31,7 +31,7 @@ import {
 } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
 import { INSTANT_TRANSITION, useMotionConfig } from '../contexts/MotionConfigContext';
-import { SmoothResizeContainer, SmoothSwap } from './MotionPrimitives';
+import { SmoothResizeContainer, SmoothSwap, StableLabelSlot } from './MotionPrimitives';
 import { useOverlayLayer } from '../hooks/useOverlayLayer';
 import { useFocusTrapAndRestore } from '../hooks/useFocusTrapAndRestore';
 import { computeNextVerticalIndex } from '../utils/settingsKeyboardNav';
@@ -239,11 +239,22 @@ export const VersionHistoryDialog = React.memo(function VersionHistoryDialog({
   const panelTransition = reducedMotion ? INSTANT_TRANSITION : uiPopoverTransition;
   const springTransition = reducedMotion ? INSTANT_TRANSITION : uiSpring;
   const isCopied = Boolean(selectedSnapshot && copiedId === selectedSnapshot.id);
+  const timelineStateKey =
+    loading && snapshots.length === 0
+      ? 'loading'
+      : snapshots.length === 0
+      ? 'empty'
+      : 'list';
 
   return (
     <AnimatePresence>
       {open && docPath && (
-        <div
+        <motion.div
+          key="version-history-modal-root"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={uiScrimTransition}
           className={`fixed inset-0 ${Z_CLASS.modal} flex items-center justify-center p-4 sm:p-6`}
         >
           {/* 同源轻雾化背景遮罩 */}
@@ -311,7 +322,11 @@ export const VersionHistoryDialog = React.memo(function VersionHistoryDialog({
                   className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-xs font-medium transition-colors cursor-pointer disabled:opacity-50 ${UI_TOKEN_CLASSES.controlButton}`}
                 >
                   <BookmarkPlus className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                  <span>{creatingMilestone ? '正在创建…' : '创建里程碑'}</span>
+                  <StableLabelSlot
+                    activeKey={creatingMilestone ? 'creating' : 'idle'}
+                    label={creatingMilestone ? '正在创建…' : '创建里程碑'}
+                    reserveLabels={['创建里程碑', '正在创建…']}
+                  />
                 </button>
                 <button
                   type="button"
@@ -344,125 +359,148 @@ export const VersionHistoryDialog = React.memo(function VersionHistoryDialog({
                     <span className="tabular-nums">保留最近 30 条</span>
                   </div>
 
-                  <div
+                  <motion.div
+                    layoutScroll
                     role="listbox"
                     aria-label="版本快照时间轴"
                     className="flex-1 overflow-y-auto space-y-1 pr-0.5"
                     data-testid="version-history-timeline"
                   >
-                    {loading && snapshots.length === 0 ? (
-                      <div className="py-10 text-center text-xs text-[var(--text-muted)]">
-                        正在读取本地快照…
-                      </div>
-                    ) : snapshots.length === 0 ? (
-                      <div className="py-10 px-3 text-center space-y-3">
-                        <Clock className="w-6 h-6 mx-auto text-[var(--text-muted)] opacity-60" />
-                        <div className="text-xs text-[var(--text-secondary)]">
-                          该文档暂无本地版本快照
+                    <SmoothSwap
+                      swapKey={timelineStateKey}
+                      as="div"
+                      y={4}
+                      scale={0.995}
+                      className="space-y-1"
+                    >
+                      {timelineStateKey === 'loading' ? (
+                        <div className="py-10 text-center text-xs text-[var(--text-muted)]">
+                          正在读取本地快照…
                         </div>
-                        <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
-                          保存文档或间隔 5 分钟编辑后将自动静默归档，也可以立即手动创建一个里程碑快照。
-                        </p>
-                      </div>
-                    ) : (
-                      snapshots.map((snap, idx) => {
-                        const isSelected = selectedSnapshot?.id === snap.id;
-                        const olderSnap = snapshots[idx + 1] ?? null;
-                        const charDelta = olderSnap
-                          ? snap.charCount - olderSnap.charCount
-                          : null;
-                        const labelMeta = SNAPSHOT_LABEL_META[snap.label];
-
-                        return (
-                          <div
-                            key={snap.id}
-                            className="group relative"
-                          >
-                            <div
-                              ref={(el) => {
-                                snapshotOptionRefs.current[idx] = el;
-                              }}
-                              role="option"
-                              aria-selected={isSelected}
-                              tabIndex={idx === selectedSnapshotIndex ? 0 : -1}
-                              data-testid="version-history-item"
-                              data-selected={isSelected ? 'true' : 'false'}
-                              onClick={() => setSelectedId(snap.id)}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter' || e.key === ' ') {
-                                  e.preventDefault();
-                                  setSelectedId(snap.id);
-                                  return;
-                                }
-                                const nextIdx = computeNextVerticalIndex(
-                                  idx,
-                                  snapshots.length,
-                                  e.key
-                                );
-                                if (nextIdx < 0) return;
-                                e.preventDefault();
-                                const targetSnap = snapshots[nextIdx];
-                                if (targetSnap) {
-                                  setSelectedId(targetSnap.id);
-                                  snapshotOptionRefs.current[nextIdx]?.focus();
-                                }
-                              }}
-                              className={`rounded-lg px-2.5 py-2 transition-colors cursor-pointer select-none ${
-                                isSelected
-                                  ? 'bg-[var(--accent-primary-soft)] text-[var(--text-primary)]'
-                                  : 'hover:bg-[var(--surface-hover)] text-[var(--text-secondary)]'
-                              }`}
-                            >
-                              <div className="flex items-center justify-between gap-1.5 pr-6">
-                                <span
-                                  className={`inline-flex items-center px-1.5 py-0.5 rounded-full text-[11px] font-medium ${labelMeta.badgeClass}`}
-                                >
-                                  {labelMeta.text}
-                                </span>
-                                <span className="text-[11px] tabular-nums text-[var(--text-muted)]">
-                                  {formatRelativeSnapshotTime(snap.createdAt)}
-                                </span>
-                              </div>
-
-                              <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] font-editorial-mono tabular-nums">
-                                <span className="text-[var(--text-muted)] truncate">
-                                  {formatSnapshotTimestamp(snap.createdAt)}
-                                </span>
-                                <span className="shrink-0 text-[var(--text-secondary)]">
-                                  {snap.charCount.toLocaleString()} 字
-                                  {charDelta !== null && charDelta !== 0 && (
-                                    <span
-                                      className={`ml-1 ${
-                                        charDelta > 0
-                                          ? 'text-[var(--accent-success)]'
-                                          : 'text-[var(--accent-danger)]'
-                                      }`}
-                                    >
-                                      {charDelta > 0 ? `+${charDelta}` : charDelta}
-                                    </span>
-                                  )}
-                                </span>
-                              </div>
-                            </div>
-                            <button
-                              type="button"
-                              aria-label="删除此快照"
-                              title="删除此快照"
-                              onClick={(e) => void handleDeleteSnapshot(snap, e)}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter' || e.key === ' ') {
-                                  e.stopPropagation();
-                                }
-                              }}
-                              className="absolute top-1.5 right-1.5 z-10 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1 rounded-full hover:bg-[var(--accent-danger-soft)] text-[var(--text-muted)] hover:text-[var(--accent-danger)] transition-opacity cursor-pointer"
-                            >
-                              <Trash2 className="w-3 h-3" />
-                            </button>
+                      ) : timelineStateKey === 'empty' ? (
+                        <div className="py-10 px-3 text-center space-y-3">
+                          <Clock className="w-6 h-6 mx-auto text-[var(--text-muted)] opacity-60" />
+                          <div className="text-xs text-[var(--text-secondary)]">
+                            该文档暂无本地版本快照
                           </div>
-                        );
-                      })
-                    )}
-                  </div>
+                          <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
+                            保存文档或间隔 5 分钟编辑后将自动静默归档，也可以立即手动创建一个里程碑快照。
+                          </p>
+                        </div>
+                      ) : (
+                        <AnimatePresence mode="popLayout" initial={false}>
+                          {snapshots.map((snap, idx) => {
+                            const isSelected = selectedSnapshot?.id === snap.id;
+                            const olderSnap = snapshots[idx + 1] ?? null;
+                            const charDelta = olderSnap
+                              ? snap.charCount - olderSnap.charCount
+                              : null;
+                            const labelMeta = SNAPSHOT_LABEL_META[snap.label];
+
+                            return (
+                              <motion.div
+                                key={snap.id}
+                                layout={reducedMotion ? false : 'position'}
+                                initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: -4 }}
+                                transition={springTransition}
+                                className="group relative"
+                              >
+                                <div
+                                  ref={(el) => {
+                                    snapshotOptionRefs.current[idx] = el;
+                                  }}
+                                  role="option"
+                                  aria-selected={isSelected}
+                                  tabIndex={idx === selectedSnapshotIndex ? 0 : -1}
+                                  data-testid="version-history-item"
+                                  data-selected={isSelected ? 'true' : 'false'}
+                                  onClick={() => setSelectedId(snap.id)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter' || e.key === ' ') {
+                                      e.preventDefault();
+                                      setSelectedId(snap.id);
+                                      return;
+                                    }
+                                    const nextIdx = computeNextVerticalIndex(
+                                      idx,
+                                      snapshots.length,
+                                      e.key
+                                    );
+                                    if (nextIdx < 0) return;
+                                    e.preventDefault();
+                                    const targetSnap = snapshots[nextIdx];
+                                    if (targetSnap) {
+                                      setSelectedId(targetSnap.id);
+                                      snapshotOptionRefs.current[nextIdx]?.focus();
+                                    }
+                                  }}
+                                  className={`relative rounded-lg px-2.5 py-2 transition-colors cursor-pointer select-none ${
+                                    isSelected
+                                      ? 'text-[var(--text-primary)]'
+                                      : 'hover:bg-[var(--surface-hover)] text-[var(--text-secondary)]'
+                                  }`}
+                                >
+                                  {isSelected && (
+                                    <motion.div
+                                      layoutId={reducedMotion ? undefined : 'versionHistoryActiveSnapshot'}
+                                      transition={springTransition}
+                                      className="absolute inset-0 rounded-lg bg-[var(--accent-primary-soft)] pointer-events-none"
+                                    />
+                                  )}
+                                  <div className="relative z-10 flex items-center justify-between gap-1.5 pr-6">
+                                    <span
+                                      className={`inline-flex items-center px-1.5 py-0.5 rounded-full text-[11px] font-medium ${labelMeta.badgeClass}`}
+                                    >
+                                      {labelMeta.text}
+                                    </span>
+                                    <span className="text-[11px] tabular-nums text-[var(--text-muted)]">
+                                      {formatRelativeSnapshotTime(snap.createdAt)}
+                                    </span>
+                                  </div>
+
+                                  <div className="relative z-10 mt-1.5 flex items-center justify-between gap-2 text-[11px] font-editorial-mono tabular-nums">
+                                    <span className="text-[var(--text-muted)] truncate">
+                                      {formatSnapshotTimestamp(snap.createdAt)}
+                                    </span>
+                                    <span className="shrink-0 text-[var(--text-secondary)]">
+                                      {snap.charCount.toLocaleString()} 字
+                                      {charDelta !== null && charDelta !== 0 && (
+                                        <span
+                                          className={`ml-1 ${
+                                            charDelta > 0
+                                              ? 'text-[var(--accent-success)]'
+                                              : 'text-[var(--accent-danger)]'
+                                          }`}
+                                        >
+                                          {charDelta > 0 ? `+${charDelta}` : charDelta}
+                                        </span>
+                                      )}
+                                    </span>
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  aria-label="删除此快照"
+                                  title="删除此快照"
+                                  onClick={(e) => void handleDeleteSnapshot(snap, e)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter' || e.key === ' ') {
+                                      e.stopPropagation();
+                                    }
+                                  }}
+                                  className="absolute top-1.5 right-1.5 z-10 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1 rounded-full hover:bg-[var(--accent-danger-soft)] text-[var(--text-muted)] hover:text-[var(--accent-danger)] transition-opacity cursor-pointer"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              </motion.div>
+                            );
+                          })}
+                        </AnimatePresence>
+                      )}
+                    </SmoothSwap>
+                  </motion.div>
                 </aside>
 
                 {/* 右侧：行级差异对比 / 完整只读预览 */}
@@ -555,12 +593,18 @@ export const VersionHistoryDialog = React.memo(function VersionHistoryDialog({
                           data-testid="version-history-copy"
                           className={`inline-flex items-center gap-1.5 h-7 px-3 rounded-full text-xs font-medium transition-colors cursor-pointer ${UI_TOKEN_CLASSES.controlButton}`}
                         >
-                          {isCopied ? (
-                            <Check className="w-3.5 h-3.5 text-[var(--accent-success)]" />
-                          ) : (
-                            <Copy className="w-3.5 h-3.5" />
-                          )}
-                          <span>{isCopied ? '已复制' : '复制快照内容'}</span>
+                          <SmoothSwap swapKey={isCopied ? 'copied' : 'copy'} className="inline-flex">
+                            {isCopied ? (
+                              <Check className="w-3.5 h-3.5 text-[var(--accent-success)]" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5" />
+                            )}
+                          </SmoothSwap>
+                          <StableLabelSlot
+                            activeKey={isCopied ? 'copied' : 'copy'}
+                            label={isCopied ? '已复制' : '复制快照内容'}
+                            reserveLabels={['复制快照内容', '已复制']}
+                          />
                         </button>
 
                         <button
@@ -572,11 +616,15 @@ export const VersionHistoryDialog = React.memo(function VersionHistoryDialog({
                           className={`inline-flex items-center gap-1.5 h-7 px-3.5 rounded-full text-xs font-medium transition-opacity cursor-pointer hover:opacity-90 disabled:opacity-50 ${UI_TOKEN_CLASSES.primaryButton}`}
                         >
                           <RotateCcw className="w-3.5 h-3.5" />
-                          <span>
-                            {restoringId === selectedSnapshot.id
-                              ? '正在恢复…'
-                              : '恢复为当前内容'}
-                          </span>
+                          <StableLabelSlot
+                            activeKey={restoringId === selectedSnapshot.id ? 'restoring' : 'idle'}
+                            label={
+                              restoringId === selectedSnapshot.id
+                                ? '正在恢复…'
+                                : '恢复为当前内容'
+                            }
+                            reserveLabels={['恢复为当前内容', '正在恢复…']}
+                          />
                         </button>
                       </div>
                     )}
@@ -602,6 +650,8 @@ export const VersionHistoryDialog = React.memo(function VersionHistoryDialog({
                       <SmoothSwap
                         swapKey={`${selectedSnapshot.id}-${viewMode}`}
                         as="div"
+                        scale={0.995}
+                        y={4}
                         className="h-full"
                       >
                         {viewMode === 'diff' && diffResult ? (
@@ -695,7 +745,7 @@ export const VersionHistoryDialog = React.memo(function VersionHistoryDialog({
               </div>
             </SmoothResizeContainer>
           </motion.div>
-        </div>
+        </motion.div>
       )}
     </AnimatePresence>
   );

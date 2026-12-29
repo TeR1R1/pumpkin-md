@@ -5,7 +5,14 @@ import {
 } from 'lucide-react';
 import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
-import { SmoothCollapse, SmoothPresence, SmoothResizeContainer, SmoothSwap } from './MotionPrimitives';
+import {
+  SmoothCollapse,
+  SmoothHorizontalCollapse,
+  SmoothPresence,
+  SmoothResizeContainer,
+  SmoothSwap,
+  useRetainedValue,
+} from './MotionPrimitives';
 import { useMotionConfig } from '../contexts/MotionConfigContext';
 import { useOverlayLayer } from '../hooks/useOverlayLayer';
 import type { CommandPaletteMode } from '../types/editor';
@@ -68,6 +75,12 @@ export const CommandPalette = React.memo(function CommandPalette({
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [todoFilter, setTodoFilter] = useState<TodoFilterStatus>('pending');
+  const hasHeaderFilterGroup =
+    commandPaletteMode === 'search' || commandPaletteMode === 'todos';
+  const activeHeaderFilterMode = useRetainedValue<'search' | 'todos'>(
+    commandPaletteMode === 'todos' ? 'todos' : 'search',
+    hasHeaderFilterGroup
+  );
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -536,41 +549,49 @@ export const CommandPalette = React.memo(function CommandPalette({
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
-                <SmoothPresence show={commandPaletteMode === 'search'} as="div">
-                  <div className={`inline-flex items-center gap-0.5 p-0.5 rounded-full whitespace-nowrap ${pillGroupClass}`}>
-                    <button type="button" aria-pressed={searchCaseSensitive} onClick={() => { setSearchCaseSensitive((v) => !v); inputRef.current?.focus(); }} title="区分大小写" className={searchToggleClass(searchCaseSensitive)}>
-                      <CaseSensitive className="w-3.5 h-3.5" /><span>大小写</span>
-                    </button>
-                    <button type="button" aria-pressed={searchUseRegex} onClick={() => { setSearchUseRegex((v) => !v); inputRef.current?.focus(); }} title="启用正则表达式" className={searchToggleClass(searchUseRegex)}>
-                      <Regex className="w-3.5 h-3.5" /><span>正则</span>
-                    </button>
-                  </div>
-                </SmoothPresence>
-
-                <SmoothPresence show={commandPaletteMode === 'todos'} as="div">
-                  <div
-                    data-testid="command-palette-todo-filters"
-                    className={`inline-flex items-center gap-0.5 p-0.5 rounded-full whitespace-nowrap ${pillGroupClass}`}
+                <SmoothHorizontalCollapse open={hasHeaderFilterGroup}>
+                  <SmoothSwap
+                    swapKey={activeHeaderFilterMode}
+                    as="div"
+                    y={2}
+                    scale={0.98}
+                    className="inline-flex items-center"
                   >
-                    {TODO_FILTER_TABS.map((fTab) => {
-                      const active = todoFilter === fTab.id;
-                      return (
-                        <button
-                          key={fTab.id}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() => {
-                            setTodoFilter(fTab.id);
-                            inputRef.current?.focus();
-                          }}
-                          className={searchToggleClass(active)}
-                        >
-                          <span>{fTab.label}</span>
+                    {activeHeaderFilterMode === 'search' ? (
+                      <div className={`inline-flex items-center gap-0.5 p-0.5 rounded-full whitespace-nowrap ${pillGroupClass}`}>
+                        <button type="button" aria-pressed={searchCaseSensitive} onClick={() => { setSearchCaseSensitive((v) => !v); inputRef.current?.focus(); }} title="区分大小写" className={searchToggleClass(searchCaseSensitive)}>
+                          <CaseSensitive className="w-3.5 h-3.5" /><span>大小写</span>
                         </button>
-                      );
-                    })}
-                  </div>
-                </SmoothPresence>
+                        <button type="button" aria-pressed={searchUseRegex} onClick={() => { setSearchUseRegex((v) => !v); inputRef.current?.focus(); }} title="启用正则表达式" className={searchToggleClass(searchUseRegex)}>
+                          <Regex className="w-3.5 h-3.5" /><span>正则</span>
+                        </button>
+                      </div>
+                    ) : (
+                      <div
+                        data-testid="command-palette-todo-filters"
+                        className={`inline-flex items-center gap-0.5 p-0.5 rounded-full whitespace-nowrap ${pillGroupClass}`}
+                      >
+                        {TODO_FILTER_TABS.map((fTab) => {
+                          const active = todoFilter === fTab.id;
+                          return (
+                            <button
+                              key={fTab.id}
+                              type="button"
+                              aria-pressed={active}
+                              onClick={() => {
+                                setTodoFilter(fTab.id);
+                                inputRef.current?.focus();
+                              }}
+                              className={searchToggleClass(active)}
+                            >
+                              <span>{fTab.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </SmoothSwap>
+                </SmoothHorizontalCollapse>
 
                 <button
                   type="button" onClick={() => closePalette(true)} title="关闭 (Esc)" aria-label="关闭命令面板"
@@ -766,9 +787,11 @@ export const CommandPalette = React.memo(function CommandPalette({
                 <span className="inline-flex items-center gap-1"><kbd className="font-editorial-mono">↑↓</kbd> 选择</span>
                 <span className="inline-flex items-center gap-1"><kbd className="font-editorial-mono">←→</kbd> 切页</span>
                 <span className="inline-flex items-center gap-1"><CornerDownLeft className="w-3 h-3" /> {commandPaletteMode === 'todos' ? '跳转' : '确认'}</span>
-                {commandPaletteMode === 'todos' && (
-                  <span className="inline-flex items-center gap-1"><kbd className="font-editorial-mono">Space</kbd> 勾选</span>
-                )}
+                <SmoothHorizontalCollapse as="span" open={commandPaletteMode === 'todos'}>
+                  <span className="inline-flex items-center gap-1">
+                    <kbd className="font-editorial-mono">Space</kbd> 勾选
+                  </span>
+                </SmoothHorizontalCollapse>
                 <span className="inline-flex items-center gap-1"><kbd className="font-editorial-mono">Esc</kbd> 关闭</span>
               </div>
               <div className="flex items-center gap-1.5 font-editorial-mono text-[11px] shrink-0">

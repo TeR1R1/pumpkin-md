@@ -303,7 +303,9 @@ export const ExplorerFileTree = React.memo(function ExplorerFileTree({
                 {isDir ? (
                   <span
                     data-testid="explorer-folder-chevron"
-                    className={`inline-flex shrink-0 ${isExpanded ? 'rotate-90' : ''}`}
+                    className={`inline-flex shrink-0 ${
+                      reducedMotion ? '' : 'transition-transform duration-150'
+                    } ${isExpanded ? 'rotate-90' : ''}`}
                   >
                     <ChevronRight className="w-3.5 h-3.5 text-[var(--text-muted)]" />
                   </span>
@@ -549,7 +551,7 @@ export const ExplorerFileTree = React.memo(function ExplorerFileTree({
             </SmoothCollapse>
 
             <SmoothCollapse open={Boolean(isDir && isExpanded && node.children)}>
-              {isDir && isExpanded && node.children ? (
+              {isDir && node.children ? (
                 <div role="group">
                   <ExplorerFileTree
                     slice={slice}
