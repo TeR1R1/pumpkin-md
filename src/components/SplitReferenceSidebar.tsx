@@ -76,6 +76,7 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
     showWikilinkEmbeds,
     wikilinkEmbedDefaultCollapsed,
     openFile,
+    focusEditor,
     fontClass,
     handleToggleDocTaskLine,
     handleLineJumpInner,
@@ -597,6 +598,8 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
             <div className="flex items-center gap-2 min-w-0">
               {/* Segmented Mode Switcher: Live M Preview vs Reference */}
               <div
+                role="group"
+                aria-label="分屏显示模式"
                 className={`inline-flex items-center p-0.5 rounded-full text-[11px] font-medium shrink-0 ${
                   darkMode ? 'bg-white/[0.05]' : 'bg-black/[0.05]'
                 }`}
@@ -604,6 +607,7 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
                 <button
                   type="button"
                   data-testid="split-mode-live"
+                  aria-pressed={isLivePreview}
                   onClick={() => setSplitViewMode('live-preview')}
                   className={`relative px-2.5 py-1 rounded-full transition-colors cursor-pointer ${
                     isLivePreview
@@ -629,6 +633,7 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
                 <button
                   type="button"
                   data-testid="split-mode-reference"
+                  aria-pressed={!isLivePreview}
                   onClick={() => setSplitViewMode('reference')}
                   className={`relative px-2.5 py-1 rounded-full transition-colors cursor-pointer ${
                     !isLivePreview
@@ -657,6 +662,7 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
                 <SmoothSwap swapKey={isLivePreview ? 'live' : 'ref'} className="inline-flex items-center min-w-0">
                   {!isLivePreview ? (
                     <select
+                      aria-label="选择对照参考文档"
                       value={splitViewPath}
                       onChange={(e) => {
                         const nextP = e.target.value;
@@ -692,7 +698,15 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
 
             <button
               type="button"
-              onClick={() => setExpSplitView(false)}
+              aria-label="关闭分屏视图"
+              onClick={() => {
+                setExpSplitView(false);
+                if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+                  window.requestAnimationFrame(() => focusEditor());
+                } else {
+                  focusEditor();
+                }
+              }}
               title="关闭分屏视图 (Ctrl + \\)"
               className={`p-1 rounded-full transition-colors cursor-pointer ${
                 darkMode
@@ -705,13 +719,16 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
           </div>
           <div
             ref={bindSplitScrollRef}
+            tabIndex={0}
+            role="region"
+            aria-label={isLivePreview ? '分屏实时预览内容' : '分屏跨文档对照内容'}
             data-testid="split-scroll-container"
             onScroll={handleSidebarScroll}
             style={{
               fontSize: `${sidebarFontSize}px`,
               lineHeight: lineHeight,
             }}
-            className={`flex-1 overflow-y-auto px-6 pt-3 pb-28 select-text whitespace-pre-wrap break-words ${fontClass}`}
+            className={`flex-1 overflow-y-auto px-6 pt-3 pb-28 select-text whitespace-pre-wrap break-words focus-ring-inset ${fontClass}`}
           >
             {!hasRefDoc ? (
               <div className="text-xs text-[var(--text-muted)]">

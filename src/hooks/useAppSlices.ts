@@ -1008,6 +1008,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       showWikilinkEmbeds: editorState.showWikilinkEmbeds,
       wikilinkEmbedDefaultCollapsed: editorState.wikilinkEmbedDefaultCollapsed,
       openFile: actions.openFile,
+      focusEditor: actions.focusEditor,
       fontClass: hubAnalysis.fontClass,
       handleToggleDocTaskLine: actions.handleToggleDocTaskLine,
       handleLineJumpInner: actions.handleLineJumpInner,
