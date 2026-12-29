@@ -22,17 +22,11 @@ import type { SplitRefSlice } from '../hooks/useAppSlices';
 import { useWikilinkEmbedContext } from '../hooks/useWikilinkEmbedContext';
 import { hasInlineProtocolPrefix } from '../hooks/useInlineSettingLinks';
 import { computeNextSplitWidthPct } from '../utils/editorOverlayKeyboardNav';
+import { escapeCssAttrValue } from '../utils/domSelectorHelpers';
 import { setSplitSidebarResizing } from '../stores/statusBarPopoverStore';
 
 export const SPLIT_SIDEBAR_VIRTUAL_THRESHOLD = 100;
 export const SPLIT_SIDEBAR_VIRTUAL_OVERSCAN = 24;
-
-function escapeCssAttrValue(value: string): string {
-  if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
-    return CSS.escape(value);
-  }
-  return value.replace(/["\\]/g, '\\$&');
-}
 
 export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
   slice,

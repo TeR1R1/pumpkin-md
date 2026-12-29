@@ -15,6 +15,7 @@ import {
 } from './fsUtils';
 import type { MirrorReconciler } from './mirrorReconciler';
 import { validateSearchRegex, type SearchRegexErrorCode } from './searchRegexSafety';
+import { buildSnippet } from '../src/utils/searchSnippet';
 
 export const MAX_SEARCH_FILE_BYTES = 2 * 1024 * 1024; // 2MB
 export const MAX_REGEX_FILE_MS = 100;
@@ -351,35 +352,6 @@ interface PreparedSearchFile {
   fileNode: FileNode;
   vPath: string;
   content: string;
-}
-
-function buildSnippet(
-  lineText: string,
-  colIdx: number,
-  matchLen: number
-): { snippet: string; matchStartInSnippet: number; matchLengthInSnippet: number } {
-  const maxLen = 140;
-  const clampedMatchLen = Math.max(1, Math.min(matchLen, lineText.length - colIdx));
-  if (lineText.length <= maxLen) {
-    return {
-      snippet: lineText,
-      matchStartInSnippet: colIdx,
-      matchLengthInSnippet: clampedMatchLen,
-    };
-  }
-  const contextBefore = 42;
-  const sliceStart = Math.max(0, colIdx - contextBefore);
-  const sliceEnd = Math.min(lineText.length, sliceStart + maxLen);
-  const prefix = sliceStart > 0 ? '…' : '';
-  const suffix = sliceEnd < lineText.length ? '…' : '';
-  const body = lineText.slice(sliceStart, sliceEnd);
-  const startInSnippet = prefix.length + (colIdx - sliceStart);
-  const lenInSnippet = Math.min(clampedMatchLen, body.length - (colIdx - sliceStart));
-  return {
-    snippet: `${prefix}${body}${suffix}`,
-    matchStartInSnippet: startInSnippet,
-    matchLengthInSnippet: Math.max(1, lenInSnippet),
-  };
 }
 
 function createEmptyResult(query: string, aborted = false): WorkspaceSearchResult {

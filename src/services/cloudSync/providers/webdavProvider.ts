@@ -10,6 +10,7 @@ import {
   RemoteWriteResult,
   WebDavConfig,
 } from '../types';
+import { getUtf8ByteLength } from '../utf8Helpers';
 
 export interface WebDavProxyRequest {
   url: string;
@@ -71,11 +72,6 @@ const LEGACY_STAT_VERSION_REGEX = /^\d+:\d+$/;
 function cleanEtag(raw: string | undefined): string {
   if (!raw) return '';
   return raw.trim().replace(/^W\//i, '').replace(/^"|"$/g, '');
-}
-
-/** 计算文本的 UTF-8 字节长度，与 WebDAV getcontentlength 口径保持一致 */
-function getUtf8ByteLength(text: string): number {
-  return new TextEncoder().encode(text).byteLength;
 }
 
 /** 生成无 ETag 时的显式回退版本指纹，避免与含冒号的合法 ETag 混淆 */

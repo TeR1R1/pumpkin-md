@@ -6,6 +6,7 @@ import {
   RemoteSyncConflictError,
   RemoteSyncNotFoundError,
 } from '../types';
+import { getUtf8ByteLength } from '../utf8Helpers';
 
 export const DEFAULT_SYNC_CONCURRENCY = 4;
 
@@ -267,11 +268,6 @@ export async function fetchLatestRemoteForConflict(
     }
     throw readErr;
   }
-}
-
-/** 计算文本内容的 UTF-8 字节长度，作为未返回 size 时的兜底值 */
-function getUtf8ByteLength(content: string): number {
-  return new TextEncoder().encode(content).byteLength;
 }
 
 /** 构造本地文件元数据快照；脏标签页不落盘元数据以避免后续误命中快路径 */
