@@ -1044,6 +1044,7 @@ export async function resolveSyncConflictItem({
       const writeRes = await provider.writeFile(conflict.relPath, conflict.localContent, {
         expectedVersion: conflict.remoteVersion,
       });
+      const localWriteRes = await local.writeLocalFile(conflict.path, conflict.localContent);
       const localHash = await computeContentHash(conflict.localContent);
       await local.putBaseline({
         path: conflict.path,
@@ -1052,6 +1053,9 @@ export async function resolveSyncConflictItem({
         localContentHash: localHash,
         lastSyncedAt: Date.now(),
         remoteMtimeMs: writeRes.mtimeMs,
+        ...(localWriteRes.skippedDirtyTab
+          ? {}
+          : extractWriteBaselineMeta(localWriteRes, conflict.localContent)),
       });
       return { resolved: true, affectedPaths: [conflict.path] };
     } catch (err) {
@@ -1138,6 +1142,7 @@ export async function resolveSyncConflictItem({
     const primaryWrite = await provider.writeFile(conflict.relPath, conflict.localContent, {
       expectedVersion: conflict.remoteVersion,
     });
+    const primaryLocalWrite = await local.writeLocalFile(conflict.path, conflict.localContent);
     const localHash = await computeContentHash(conflict.localContent);
     await local.putBaseline({
       path: conflict.path,
@@ -1146,6 +1151,9 @@ export async function resolveSyncConflictItem({
       localContentHash: localHash,
       lastSyncedAt: Date.now(),
       remoteMtimeMs: primaryWrite.mtimeMs,
+      ...(primaryLocalWrite.skippedDirtyTab
+        ? {}
+        : extractWriteBaselineMeta(primaryLocalWrite, conflict.localContent)),
     });
 
     return { resolved: true, affectedPaths: [conflict.path, copyVPath], copyPath: copyVPath };

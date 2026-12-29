@@ -478,6 +478,7 @@ export async function clearAllSyncBaselines(workspaceId?: string): Promise<void>
 // ============================================================================
 
 export async function getAllPendingOps(workspaceId?: string): Promise<PendingSyncOpRecord[]> {
+  if (!isIndexedDbAvailable()) return [];
   if (!workspaceId || workspaceId === DEFAULT_SERVER_WORKSPACE_ID) {
     const list = await runStoreRequest<PendingSyncOpRecord[]>(
       STORE_PENDING_OPS,
@@ -489,11 +490,12 @@ export async function getAllPendingOps(workspaceId?: string): Promise<PendingSyn
   }
 
   const prefix = `ws::${workspaceId}::`;
-  const range = IDBKeyRange.bound(prefix, `${prefix}\uffff`);
+  const range =
+    typeof IDBKeyRange !== 'undefined' ? IDBKeyRange.bound(prefix, `${prefix}\uffff`) : undefined;
   const list = await runStoreRequest<PendingSyncOpRecord[]>(
     STORE_PENDING_OPS,
     'readonly',
-    (store) => store.getAll(range)
+    (store) => (range ? store.getAll(range) : store.getAll())
   );
   const scoped = Array.isArray(list) ? list : [];
   return scoped
@@ -522,6 +524,107 @@ export async function deletePendingOp(path: string, workspaceId?: string): Promi
 
 export async function clearAllPendingOps(workspaceId?: string): Promise<void> {
   await clearScopedStoreRecords(STORE_PENDING_OPS, workspaceId);
+}
+
+/**
+ * 在单个 readwrite 事务中按启动快照边界条件清理待传队列：
+ * 仅删除路径存在于 snapshot 中且当前记录 updatedAt <= snapshotUpdatedAt 的条目，
+ * 返回清理后仍保留在队列中的待传记录（已还原为无工作区前缀路径）。
+ */
+export async function prunePendingOpsSnapshot(
+  snapshot: ReadonlyArray<Pick<PendingSyncOpRecord, 'path' | 'updatedAt'>>,
+  workspaceId?: string
+): Promise<PendingSyncOpRecord[]> {
+  const db = await openWorkspaceDb();
+  if (!db) return [];
+
+  const snapshotMap = new Map<string, number>();
+  for (const entry of snapshot) {
+    if (!entry || typeof entry.path !== 'string' || typeof entry.updatedAt !== 'number') {
+      continue;
+    }
+    const prev = snapshotMap.get(entry.path);
+    if (prev === undefined || entry.updatedAt > prev) {
+      snapshotMap.set(entry.path, entry.updatedAt);
+    }
+  }
+
+  const isDefault = !workspaceId || workspaceId === DEFAULT_SERVER_WORKSPACE_ID;
+  const prefix = isDefault ? '' : `ws::${workspaceId}::`;
+
+  return new Promise<PendingSyncOpRecord[]>((resolve) => {
+    let settled = false;
+    const finish = (value: PendingSyncOpRecord[]) => {
+      if (settled) return;
+      settled = true;
+      resolve(value);
+    };
+
+    try {
+      const tx = db.transaction(STORE_PENDING_OPS, 'readwrite');
+      const store = tx.objectStore(STORE_PENDING_OPS);
+      const readReq =
+        isDefault || typeof IDBKeyRange === 'undefined'
+          ? store.getAll()
+          : store.getAll(IDBKeyRange.bound(prefix, `${prefix}\uffff`));
+
+      let remaining: PendingSyncOpRecord[] = [];
+
+      readReq.onsuccess = () => {
+        const rawList = Array.isArray(readReq.result)
+          ? (readReq.result as PendingSyncOpRecord[])
+          : [];
+        const nextRemaining: PendingSyncOpRecord[] = [];
+
+        for (const item of rawList) {
+          if (!item || typeof item.path !== 'string') continue;
+          if (isDefault) {
+            if (item.path.startsWith('ws::')) continue;
+          } else if (!item.path.startsWith(prefix)) {
+            continue;
+          }
+
+          const rawKey = item.path;
+          const unprefixedPath = isDefault ? rawKey : rawKey.slice(prefix.length);
+          const snapshotUpdatedAt = snapshotMap.get(unprefixedPath);
+
+          if (
+            snapshotUpdatedAt !== undefined &&
+            typeof item.updatedAt === 'number' &&
+            item.updatedAt <= snapshotUpdatedAt
+          ) {
+            store.delete(rawKey);
+          } else {
+            nextRemaining.push({
+              ...item,
+              path: unprefixedPath,
+            });
+          }
+        }
+
+        remaining = nextRemaining;
+      };
+
+      readReq.onerror = () => {
+        finish([]);
+      };
+      tx.oncomplete = () => {
+        finish(remaining);
+      };
+      tx.onerror = () => {
+        finish([]);
+      };
+      tx.onabort = () => {
+        finish([]);
+      };
+    } catch (err) {
+      console.warn('[idbDocStore] 按快照边界条件清理待传队列失败:', {
+        workspaceId,
+        error: err,
+      });
+      finish([]);
+    }
+  });
 }
 
 // ============================================================================

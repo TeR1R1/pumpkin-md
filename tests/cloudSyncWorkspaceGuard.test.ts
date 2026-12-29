@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import type { FileNode, OpenFileTab } from '../src/types/editor.ts';
@@ -5,6 +6,7 @@ import {
   collectHomeFiles,
   createWorkspaceLocalAdapter,
   executeCloudSyncRun,
+  executeConflictResolution,
 } from '../src/services/cloudSync/cloudSyncExecutor.ts';
 import {
   computeContentHash,
@@ -19,6 +21,7 @@ import {
   type RemoteFileEntry,
   type RemoteStorageProvider,
   type SyncConflictItem,
+  type SyncStatus,
 } from '../src/services/cloudSync/index.ts';
 import {
   WebDavStorageProvider,
@@ -33,6 +36,7 @@ import {
   getAllPendingOps,
   getAllSyncBaselines,
   listAllIdbDocCache,
+  prunePendingOpsSnapshot,
   putPendingOp,
   putSyncBaseline,
   STORE_DOC_CACHE,
@@ -1545,5 +1549,436 @@ describe('Cloud sync WorkspaceProvider unification, flush ordering, dirty-tab gu
       () => authErrProvider.listFiles(),
       (err: unknown) => err instanceof RemoteSyncAuthError
     );
+  });
+
+  it('rolls back disk content (or removes newly created file) when open tab becomes dirty during provider.writeFile async window, and handles rollback failure gracefully', async () => {
+    const wsDesc: WorkspaceDescriptor = {
+      id: 'local-fs:rollback-ws',
+      kind: 'local-fs',
+      name: 'RollbackWs',
+      rootPath: '/RollbackWs',
+      supportsLiveReload: false,
+      lastOpenedAt: Date.now(),
+    };
+
+    // 场景 A：已存在文件在 provider.writeFile 异步窗口内标签页变脏 -> 回滚至写前原内容且返回 skippedDirtyTab: true
+    {
+      const vPath = '/RollbackWs/existing.md';
+      const baseContent = 'disk original v1';
+      const baseHash = await computeContentHash(baseContent);
+
+      await putSyncBaseline(
+        {
+          path: vPath,
+          relPath: 'existing.md',
+          baseVersion: 'v-1',
+          localContentHash: baseHash,
+          lastSyncedAt: 1000,
+          remoteMtimeMs: 1000,
+        },
+        wsDesc.id
+      );
+
+      const baseProvider = createMemoryWorkspaceProvider(wsDesc, {
+        [vPath]: { content: baseContent, mtimeMs: 1000 },
+      });
+      const { tabsRef, setTabs } = createTabsState([makeTab(vPath, baseContent, baseContent, 1000)]);
+      let writeCount = 0;
+      const racingProvider: WorkspaceProvider = {
+        ...baseProvider,
+        async writeFile(filePath: string, content: string) {
+          writeCount += 1;
+          const res = await baseProvider.writeFile(filePath, content);
+          if (writeCount === 1) {
+            // 模拟写盘异步窗口内用户编辑打开标签页
+            setTabs((prev) =>
+              prev.map((t) =>
+                t.path === vPath ? { ...t, content: 'user edited during writeFile' } : t
+              )
+            );
+          }
+          return res;
+        },
+      };
+
+      const remoteProvider = createMemoryRemoteProvider({
+        'existing.md': { content: 'remote v2 content', version: 'v-2', mtimeMs: 3000 },
+      });
+      const toasts: string[] = [];
+
+      const runRes = await executeCloudSyncRun({
+        mode: 'bidirectional',
+        config: ENABLED_CONFIG,
+        remoteProvider,
+        workspaceProviderRef: { current: racingProvider },
+        activeWorkspaceIdRef: { current: wsDesc.id },
+        tabsRef,
+        setTabs,
+        flushDirtyDocs: async () => ({ ok: true, failedPaths: [] }),
+        showToast: (m) => toasts.push(m),
+      });
+
+      assert.equal(runRes.status, 'completed');
+      if (runRes.status === 'completed') {
+        assert.equal(runRes.summary.downloaded.length, 0);
+        assert.equal(runRes.summary.conflicts.length, 1);
+        assert.equal(runRes.summary.conflicts[0].localContent, 'user edited during writeFile');
+        assert.equal(runRes.summary.conflicts[0].remoteContent, 'remote v2 content');
+      }
+      assert.equal(baseProvider.files.get(vPath)?.content, baseContent, '磁盘必须回滚为写前原内容');
+      assert.equal(tabsRef.current[0].content, 'user edited during writeFile');
+      assert.equal(tabsRef.current[0].savedContent, baseContent);
+      assert.equal((await getAllSyncBaselines(wsDesc.id))[vPath]?.baseVersion, 'v-1');
+      assert.ok(toasts.some((t) => t.includes('未保存编辑')));
+    }
+
+    // 场景 B：写前文件原本不存在，写盘异步窗口内标签页变脏 -> 清理误建磁盘文件
+    {
+      const vPath = '/RollbackWs/new-file.md';
+      const baseProvider = createMemoryWorkspaceProvider(wsDesc, {});
+      const { tabsRef, setTabs } = createTabsState([]);
+      const racingProvider: WorkspaceProvider = {
+        ...baseProvider,
+        async writeFile(filePath: string, content: string) {
+          const res = await baseProvider.writeFile(filePath, content);
+          setTabs([makeTab(vPath, 'unsaved new tab draft', '', 2000)]);
+          return res;
+        },
+      };
+      const toasts: string[] = [];
+      const adapter = createWorkspaceLocalAdapter({
+        provider: racingProvider,
+        wsId: wsDesc.id,
+        allowOverwriteDirtyTabs: false,
+        tabsRef,
+        activeWorkspaceIdRef: { current: wsDesc.id },
+        setTabs,
+        showToast: (m) => toasts.push(m),
+      });
+
+      const writeRes = await adapter.writeLocalFile(vPath, 'remote newly created');
+      assert.equal(writeRes.skippedDirtyTab, true);
+      assert.equal(writeRes.localContent, 'unsaved new tab draft');
+      assert.equal(baseProvider.files.has(vPath), false, '原不存在的文件写后回滚应清理误建磁盘文件');
+      assert.equal(tabsRef.current[0].content, 'unsaved new tab draft');
+    }
+
+    // 场景 C：回滚磁盘失败时捕获异常并输出明确 Toast 提示，不中断同步且不写入错误基线
+    {
+      const vPath = '/RollbackWs/rollback-fail.md';
+      const baseContent = 'before remote write';
+      const baseProvider = createMemoryWorkspaceProvider(wsDesc, {
+        [vPath]: { content: baseContent, mtimeMs: 1000 },
+      });
+      const { tabsRef, setTabs } = createTabsState([makeTab(vPath, baseContent, baseContent, 1000)]);
+      let writeCalls = 0;
+      const failRollbackProvider: WorkspaceProvider = {
+        ...baseProvider,
+        async writeFile(filePath: string, content: string) {
+          writeCalls += 1;
+          if (writeCalls === 1) {
+            const res = await baseProvider.writeFile(filePath, content);
+            setTabs((prev) =>
+              prev.map((t) => (t.path === vPath ? { ...t, content: 'dirty during write' } : t))
+            );
+            return res;
+          }
+          throw new Error('disk busy during rollback');
+        },
+      };
+      const toasts: string[] = [];
+      const adapter = createWorkspaceLocalAdapter({
+        provider: failRollbackProvider,
+        wsId: wsDesc.id,
+        allowOverwriteDirtyTabs: false,
+        tabsRef,
+        activeWorkspaceIdRef: { current: wsDesc.id },
+        setTabs,
+        showToast: (m) => toasts.push(m),
+      });
+
+      const writeRes = await adapter.writeLocalFile(vPath, 'remote overwrite');
+      assert.equal(writeRes.skippedDirtyTab, true);
+      assert.equal(writeRes.localContent, 'dirty during write');
+      assert.ok(toasts.some((t) => t.includes('回滚磁盘原内容失败')));
+    }
+  });
+
+  it('performs controlled conflict writeback on keep-local and preserves newer unsaved edits typed while conflict modal is open', async () => {
+    const wsDesc: WorkspaceDescriptor = {
+      id: 'local-idb:controlled-writeback-ws',
+      kind: 'local-idb',
+      name: 'ControlledWs',
+      rootPath: '/ControlledWs',
+      supportsLiveReload: false,
+      lastOpenedAt: Date.now(),
+    };
+    const vPath = '/ControlledWs/article.md';
+
+    // 场景 1：弹窗期间用户未再编辑（tab.content === conflict.localContent）-> 落盘并同步更新 savedContent 与 docCache
+    {
+      const wsProvider = createMemoryWorkspaceProvider(wsDesc, {
+        [vPath]: { content: 'stale disk v1', mtimeMs: 1000 },
+      });
+      const { tabsRef, setTabs } = createTabsState([
+        makeTab(vPath, 'local conflict draft', 'stale disk v1', 1000),
+      ]);
+      const remoteProvider = createMemoryRemoteProvider({
+        'article.md': { content: 'remote v2', version: 'v-2', mtimeMs: 2000 },
+      });
+      const conflict: SyncConflictItem = {
+        id: `${vPath}:c1`,
+        path: vPath,
+        relPath: 'article.md',
+        localContent: 'local conflict draft',
+        remoteContent: 'remote v2',
+        localUpdatedAt: 1500,
+        remoteUpdatedAt: 2000,
+        baseVersion: 'v-1',
+        remoteVersion: 'v-2',
+        reason: '并发冲突',
+      };
+
+      let conflictsState: SyncConflictItem[] = [conflict];
+      let modalOpen = true;
+      let status: SyncStatus = 'conflict';
+      let lastSyncedAt: number | null = null;
+      let pendingCount = 1;
+
+      await putPendingOp({ path: vPath, op: 'upsert', updatedAt: 1500 }, wsDesc.id);
+
+      const res = await executeConflictResolution({
+        conflict,
+        resolution: 'keep-local',
+        remoteProvider,
+        wsProvider,
+        activeWorkspaceIdRef: { current: wsDesc.id },
+        tabsRef,
+        setTabs,
+        fetchTree: async () => {},
+        setConflicts: (u) => {
+          conflictsState = typeof u === 'function' ? u(conflictsState) : u;
+        },
+        setConflictModalOpen: (u) => {
+          modalOpen = typeof u === 'function' ? u(modalOpen) : u;
+        },
+        setStatus: (u) => {
+          status = typeof u === 'function' ? u(status) : u;
+        },
+        setLastSyncedAt: (u) => {
+          lastSyncedAt = typeof u === 'function' ? u(lastSyncedAt) : u;
+        },
+        setPendingCount: (u) => {
+          pendingCount = typeof u === 'function' ? u(pendingCount) : u;
+        },
+        showToast: () => {},
+      });
+
+      assert.equal(res?.resolved, true);
+      assert.equal(modalOpen, false);
+      assert.equal(status, 'synced');
+      assert.equal(pendingCount, 0);
+      assert.ok(lastSyncedAt !== null);
+      assert.equal(wsProvider.files.get(vPath)?.content, 'local conflict draft');
+      assert.equal(tabsRef.current[0].content, 'local conflict draft');
+      assert.equal(tabsRef.current[0].savedContent, 'local conflict draft');
+      await new Promise((r) => setTimeout(r, 15));
+      const cached = await listAllIdbDocCache(wsDesc.id);
+      assert.equal(cached.find((c) => c.path === vPath)?.content, 'local conflict draft');
+      assert.equal(cached.find((c) => c.path === vPath)?.dirty, false);
+    }
+
+    // 场景 2：弹窗期间用户又输入了更新的未保存内容 -> 绝不覆盖编辑器内容，保留脏态并重新记录待传变更
+    {
+      const wsProvider = createMemoryWorkspaceProvider(wsDesc, {
+        [vPath]: { content: 'stale disk v1', mtimeMs: 1000 },
+      });
+      const { tabsRef, setTabs } = createTabsState([
+        makeTab(vPath, 'newer unsaved edit while modal open', 'stale disk v1', 1000),
+      ]);
+      const remoteProvider = createMemoryRemoteProvider({
+        'article.md': { content: 'remote v2', version: 'v-2', mtimeMs: 2000 },
+      });
+      const conflict: SyncConflictItem = {
+        id: `${vPath}:c2`,
+        path: vPath,
+        relPath: 'article.md',
+        localContent: 'local conflict draft',
+        remoteContent: 'remote v2',
+        localUpdatedAt: 1500,
+        remoteUpdatedAt: 2000,
+        baseVersion: 'v-1',
+        remoteVersion: 'v-2',
+        reason: '并发冲突',
+      };
+
+      await clearAllPendingOps(wsDesc.id);
+      await putPendingOp({ path: vPath, op: 'upsert', updatedAt: 1500 }, wsDesc.id);
+
+      let conflictsState: SyncConflictItem[] = [conflict];
+      let status: SyncStatus = 'conflict';
+      let pendingCount = 1;
+
+      const res = await executeConflictResolution({
+        conflict,
+        resolution: 'keep-local',
+        remoteProvider,
+        wsProvider,
+        activeWorkspaceIdRef: { current: wsDesc.id },
+        tabsRef,
+        setTabs,
+        fetchTree: async () => {},
+        setConflicts: (u) => {
+          conflictsState = typeof u === 'function' ? u(conflictsState) : u;
+        },
+        setConflictModalOpen: () => {},
+        setStatus: (u) => {
+          status = typeof u === 'function' ? u(status) : u;
+        },
+        setLastSyncedAt: () => {},
+        setPendingCount: (u) => {
+          pendingCount = typeof u === 'function' ? u(pendingCount) : u;
+        },
+        showToast: () => {},
+      });
+
+      assert.equal(res?.resolved, true);
+      // 编辑器最新未保存内容绝不被覆盖且保持脏态
+      assert.equal(tabsRef.current[0].content, 'newer unsaved edit while modal open');
+      assert.notEqual(tabsRef.current[0].content, tabsRef.current[0].savedContent);
+      // 应重新记录待传变更，且清理快照后仍保留该条记录，状态保持 offline-pending
+      const remainingOps = await getAllPendingOps(wsDesc.id);
+      assert.equal(remainingOps.length, 1);
+      assert.equal(remainingOps[0].path, vPath);
+      assert.equal(pendingCount, 1);
+      assert.equal(status, 'offline-pending');
+    }
+  });
+
+  it('prunes only snapshot-bounded pending ops in a single transaction while preserving concurrent new/updated ops across runSync and executeConflictResolution', async () => {
+    const wsId = 'local-idb:queue-prune-ws';
+    const otherWsId = 'local-idb:other-ws';
+
+    // 1. 直接验证 prunePendingOpsSnapshot 的事务级条件清理与工作区隔离
+    await putPendingOp({ path: '/QueueWs/old.md', op: 'upsert', updatedAt: 1000 }, wsId);
+    await putPendingOp({ path: '/QueueWs/updated-during-sync.md', op: 'upsert', updatedAt: 1000 }, wsId);
+    await putPendingOp({ path: '/OtherWs/keep.md', op: 'upsert', updatedAt: 500 }, otherWsId);
+
+    const startupSnapshot = await getAllPendingOps(wsId);
+    assert.equal(startupSnapshot.length, 2);
+
+    // 模拟同步期间并发更新已有条目时间戳 + 新增另一篇文档的待传记录
+    await putPendingOp({ path: '/QueueWs/updated-during-sync.md', op: 'upsert', updatedAt: 2500 }, wsId);
+    await putPendingOp({ path: '/QueueWs/new-during-sync.md', op: 'upsert', updatedAt: 2600 }, wsId);
+
+    const remaining = await prunePendingOpsSnapshot(startupSnapshot, wsId);
+    const remainingPaths = remaining.map((r) => r.path).sort();
+    assert.deepEqual(remainingPaths, ['/QueueWs/new-during-sync.md', '/QueueWs/updated-during-sync.md']);
+    assert.equal(
+      remaining.find((r) => r.path === '/QueueWs/updated-during-sync.md')?.updatedAt,
+      2500
+    );
+
+    // 再次读取 IDB 确认持久化结果一致且不影响其他工作区
+    assert.deepEqual(
+      (await getAllPendingOps(wsId)).map((r) => r.path).sort(),
+      ['/QueueWs/new-during-sync.md', '/QueueWs/updated-during-sync.md']
+    );
+    assert.deepEqual(
+      (await getAllPendingOps(otherWsId)).map((r) => r.path),
+      ['/OtherWs/keep.md']
+    );
+
+    // 2. 验证 executeConflictResolution 解决最后一个冲突时按启动快照边界精准清理，保留并发新增待传项并置为 offline-pending
+    const wsDesc: WorkspaceDescriptor = {
+      id: 'local-idb:conflict-prune-ws',
+      kind: 'local-idb',
+      name: 'ConflictPrune',
+      rootPath: '/ConflictPrune',
+      supportsLiveReload: false,
+      lastOpenedAt: Date.now(),
+    };
+    const conflictPath = '/ConflictPrune/conflict.md';
+    const concurrentPath = '/ConflictPrune/other-saved-mid-conflict.md';
+    await putPendingOp({ path: conflictPath, op: 'upsert', updatedAt: 1000 }, wsDesc.id);
+    const preConflictSnapshot = await getAllPendingOps(wsDesc.id);
+
+    const wsProvider = createMemoryWorkspaceProvider(wsDesc, {
+      [conflictPath]: { content: 'local keep', mtimeMs: 1000 },
+    });
+    const { tabsRef, setTabs } = createTabsState([]);
+    const baseRemote = createMemoryRemoteProvider({
+      'conflict.md': { content: 'remote v2', version: 'v-2', mtimeMs: 1500 },
+    });
+    const remoteProvider: RemoteStorageProvider = {
+      ...baseRemote,
+      async writeFile(relPath: string, content: string, options) {
+        // 模拟解决冲突网络写入期间用户保存了另一篇文档
+        await putPendingOp({ path: concurrentPath, op: 'upsert', updatedAt: 3000 }, wsDesc.id);
+        return baseRemote.writeFile(relPath, content, options);
+      },
+    };
+
+    const conflict: SyncConflictItem = {
+      id: `${conflictPath}:1`,
+      path: conflictPath,
+      relPath: 'conflict.md',
+      localContent: 'local keep',
+      remoteContent: 'remote v2',
+      localUpdatedAt: 1000,
+      remoteUpdatedAt: 1500,
+      baseVersion: 'v-1',
+      remoteVersion: 'v-2',
+      reason: '并发冲突',
+    };
+    let conflictsState: SyncConflictItem[] = [conflict];
+    let status: SyncStatus = 'conflict';
+    let pendingCount = 1;
+
+    await executeConflictResolution({
+      conflict,
+      resolution: 'keep-local',
+      remoteProvider,
+      wsProvider,
+      activeWorkspaceIdRef: { current: wsDesc.id },
+      tabsRef,
+      setTabs,
+      fetchTree: async () => {},
+      setConflicts: (u) => {
+        conflictsState = typeof u === 'function' ? u(conflictsState) : u;
+      },
+      setConflictModalOpen: () => {},
+      setStatus: (u) => {
+        status = typeof u === 'function' ? u(status) : u;
+      },
+      setLastSyncedAt: () => {},
+      setPendingCount: (u) => {
+        pendingCount = typeof u === 'function' ? u(pendingCount) : u;
+      },
+      showToast: () => {},
+      pendingOpsSnapshot: preConflictSnapshot,
+    });
+
+    const afterOps = await getAllPendingOps(wsDesc.id);
+    assert.deepEqual(
+      afterOps.map((o) => o.path),
+      [concurrentPath]
+    );
+    assert.equal(pendingCount, 1);
+    assert.equal(status, 'offline-pending');
+
+    // 3. 静态契约护栏：确保 useCloudSync.ts 与 cloudSyncExecutor.ts 均不再调用无条件 clearAllPendingOps
+    const useCloudSyncSrc = readFileSync(
+      new URL('../src/hooks/useCloudSync.ts', import.meta.url),
+      'utf-8'
+    );
+    const executorSrc = readFileSync(
+      new URL('../src/services/cloudSync/cloudSyncExecutor.ts', import.meta.url),
+      'utf-8'
+    );
+    assert.doesNotMatch(useCloudSyncSrc, /clearAllPendingOps/);
+    assert.match(useCloudSyncSrc, /prunePendingOpsSnapshot/);
+    assert.doesNotMatch(executorSrc, /clearAllPendingOps/);
+    assert.match(executorSrc, /prunePendingOpsSnapshot/);
   });
 });

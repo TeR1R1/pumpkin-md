@@ -1,5 +1,6 @@
 import type React from 'react';
 import type { FileNode, OpenFileTab } from '../../types/editor';
+import type { PendingSyncOpRecord } from '../../utils/idbDocStore';
 import { loadIdbDocStore } from '../../utils/idbDocStoreLoader';
 import { removeDocCache, writeDocCache } from '../../utils/docCache';
 import { appendTabHistorySnapshot } from '../../utils/workspaceSyncRaces';
@@ -56,6 +57,13 @@ export function collectHomeFiles(
   return out;
 }
 
+export interface ControlledConflictWritebackOption {
+  path: string;
+  expectedLocalContent: string;
+  /** 可选：确保重新记录的待传变更时间戳严格大于本次快照边界 */
+  minPendingOpUpdatedAt?: number;
+}
+
 export interface CreateWorkspaceLocalAdapterParams {
   provider: WorkspaceProvider;
   wsId: string;
@@ -64,6 +72,7 @@ export interface CreateWorkspaceLocalAdapterParams {
   activeWorkspaceIdRef: React.MutableRefObject<string>;
   setTabs: React.Dispatch<React.SetStateAction<OpenFileTab[]>>;
   showToast: (msg: string) => void;
+  controlledWriteback?: ControlledConflictWritebackOption;
 }
 
 export function createWorkspaceLocalAdapter({
@@ -74,14 +83,41 @@ export function createWorkspaceLocalAdapter({
   activeWorkspaceIdRef,
   setTabs,
   showToast,
+  controlledWriteback,
 }: CreateWorkspaceLocalAdapterParams): LocalWorkspaceAdapter {
   const rootPath = provider.descriptor.rootPath;
 
-  const findDirtyOpenTab = (filePath: string): OpenFileTab | undefined => {
+  const findOpenTab = (filePath: string): OpenFileTab | undefined => {
     if (activeWorkspaceIdRef.current !== wsId) return undefined;
-    return tabsRef.current.find(
-      (t) => t.path === filePath && t.content !== t.savedContent
-    );
+    return tabsRef.current.find((t) => t.path === filePath);
+  };
+
+  const findDirtyOpenTab = (filePath: string): OpenFileTab | undefined => {
+    const tab = findOpenTab(filePath);
+    return tab && tab.content !== tab.savedContent ? tab : undefined;
+  };
+
+  const recordControlledPendingOp = async (filePath: string): Promise<void> => {
+    try {
+      const { putPendingOp } = await loadIdbDocStore();
+      const updatedAt = Math.max(
+        Date.now(),
+        (controlledWriteback?.minPendingOpUpdatedAt ?? 0) + 1
+      );
+      await putPendingOp(
+        {
+          path: filePath,
+          op: 'upsert',
+          updatedAt,
+        },
+        wsId
+      );
+    } catch (err) {
+      console.warn('[cloudSyncExecutor] 受控冲突回写重新记录待传变更失败:', {
+        filePath,
+        error: err,
+      });
+    }
   };
 
   return {
@@ -118,6 +154,121 @@ export function createWorkspaceLocalAdapter({
       };
     },
     async writeLocalFile(filePath: string, content: string): Promise<LocalWriteResult> {
+      const isControlledTarget = Boolean(
+        controlledWriteback &&
+          controlledWriteback.path === filePath &&
+          content === controlledWriteback.expectedLocalContent
+      );
+
+      if (isControlledTarget) {
+        const openTabBeforeWrite = findOpenTab(filePath);
+        if (openTabBeforeWrite && openTabBeforeWrite.content !== content) {
+          // 冲突弹窗期间用户又编辑了更新的内容：绝不覆盖编辑器最新内容
+          const isDirty = openTabBeforeWrite.content !== openTabBeforeWrite.savedContent;
+          if (!isDirty) {
+            // 用户已保存更新内容到磁盘，不以旧冲突快照覆写磁盘
+            await recordControlledPendingOp(filePath);
+            return {
+              mtimeMs: openTabBeforeWrite.mtimeMs || Date.now(),
+              skippedDirtyTab: true,
+              localContent: openTabBeforeWrite.content,
+              localMtimeMs: openTabBeforeWrite.mtimeMs || Date.now(),
+            };
+          }
+
+          // 标签页仍为脏态：落盘本次已推送至远端的冲突版本，保留编辑器最新未保存内容与脏态，并重新记录待传变更
+          const writeRes = await provider.writeFile(filePath, content);
+          const mtimeMs = typeof writeRes.mtimeMs === 'number' ? writeRes.mtimeMs : Date.now();
+          const size =
+            typeof writeRes.size === 'number'
+              ? writeRes.size
+              : new TextEncoder().encode(content).byteLength;
+
+          if (activeWorkspaceIdRef.current === wsId) {
+            setTabs((prev) =>
+              prev.map((t) => {
+                if (t.path !== filePath || t.content === content) {
+                  return t;
+                }
+                return {
+                  ...t,
+                  savedContent: content,
+                  mtimeMs,
+                };
+              })
+            );
+          }
+
+          await recordControlledPendingOp(filePath);
+          const latestTab = findOpenTab(filePath) ?? openTabBeforeWrite;
+          return {
+            mtimeMs,
+            size,
+            skippedDirtyTab: true,
+            localContent: latestTab.content,
+            localMtimeMs: latestTab.mtimeMs || mtimeMs,
+          };
+        }
+
+        const writeRes = await provider.writeFile(filePath, content);
+        const mtimeMs = typeof writeRes.mtimeMs === 'number' ? writeRes.mtimeMs : Date.now();
+        const size =
+          typeof writeRes.size === 'number'
+            ? writeRes.size
+            : new TextEncoder().encode(content).byteLength;
+
+        const openTabAfterWrite = findOpenTab(filePath);
+        if (openTabAfterWrite && openTabAfterWrite.content !== content) {
+          // 写盘异步窗口内用户又输入了更新内容：绝不覆盖编辑器内容与 docCache，保留脏态并重新记录待传变更
+          if (
+            activeWorkspaceIdRef.current === wsId &&
+            openTabAfterWrite.content !== openTabAfterWrite.savedContent
+          ) {
+            setTabs((prev) =>
+              prev.map((t) => {
+                if (t.path !== filePath || t.content === content) {
+                  return t;
+                }
+                return {
+                  ...t,
+                  savedContent: content,
+                  mtimeMs,
+                };
+              })
+            );
+          }
+          await recordControlledPendingOp(filePath);
+          return {
+            mtimeMs,
+            size,
+            skippedDirtyTab: true,
+            localContent: openTabAfterWrite.content,
+            localMtimeMs: openTabAfterWrite.mtimeMs || mtimeMs,
+          };
+        }
+
+        writeDocCache(filePath, content, { dirty: false, updatedAt: mtimeMs }, wsId);
+
+        if (activeWorkspaceIdRef.current === wsId) {
+          setTabs((prev) =>
+            prev.map((t) => {
+              if (t.path !== filePath || t.content !== content) {
+                return t;
+              }
+              return {
+                ...t,
+                savedContent: content,
+                mtimeMs,
+              };
+            })
+          );
+        }
+
+        return { mtimeMs, size };
+      }
+
+      let preWriteSnapshot: { existed: true; content: string } | { existed: false } | null = null;
+
       if (!allowOverwriteDirtyTabs) {
         const dirtyTab = findDirtyOpenTab(filePath);
         if (dirtyTab) {
@@ -129,6 +280,37 @@ export function createWorkspaceLocalAdapter({
             skippedDirtyTab: true,
             localContent: dirtyTab.content,
             localMtimeMs: dirtyTab.mtimeMs || Date.now(),
+          };
+        }
+
+        try {
+          const existing = await provider.readFile(filePath);
+          preWriteSnapshot = {
+            existed: true,
+            content: typeof existing.content === 'string' ? existing.content : '',
+          };
+        } catch (err: unknown) {
+          if (err instanceof WorkspaceProviderError && err.code === 'NOT_FOUND') {
+            preWriteSnapshot = { existed: false };
+          } else {
+            console.warn('[cloudSyncExecutor] 拉取写盘前读取磁盘快照失败:', {
+              filePath,
+              error: err,
+            });
+            preWriteSnapshot = null;
+          }
+        }
+
+        const dirtyTabBeforeWrite = findDirtyOpenTab(filePath);
+        if (dirtyTabBeforeWrite) {
+          showToast(
+            `⚠️ 同步期间「${dirtyTabBeforeWrite.name}」存在未保存编辑，已保留本地内容并转为冲突处理`
+          );
+          return {
+            mtimeMs: dirtyTabBeforeWrite.mtimeMs || Date.now(),
+            skippedDirtyTab: true,
+            localContent: dirtyTabBeforeWrite.content,
+            localMtimeMs: dirtyTabBeforeWrite.mtimeMs || Date.now(),
           };
         }
       }
@@ -143,9 +325,55 @@ export function createWorkspaceLocalAdapter({
       if (!allowOverwriteDirtyTabs) {
         const dirtyTabAfterWrite = findDirtyOpenTab(filePath);
         if (dirtyTabAfterWrite) {
-          showToast(
-            `⚠️ 同步期间「${dirtyTabAfterWrite.name}」存在未保存编辑，已保留本地内容并转为冲突处理`
-          );
+          let rollbackSucceeded = false;
+          if (preWriteSnapshot?.existed === true) {
+            try {
+              await provider.writeFile(filePath, preWriteSnapshot.content);
+              rollbackSucceeded = true;
+            } catch (rollbackErr) {
+              console.warn('[cloudSyncExecutor] 脏标签页写后回滚磁盘原内容失败:', {
+                filePath,
+                error: rollbackErr,
+              });
+              showToast(
+                `⚠️ 同步期间「${dirtyTabAfterWrite.name}」存在未保存编辑，但回滚磁盘原内容失败，请手动保存当前编辑`
+              );
+            }
+          } else if (preWriteSnapshot?.existed === false) {
+            try {
+              await provider.deleteItem(filePath);
+              rollbackSucceeded = true;
+            } catch (rollbackErr) {
+              if (
+                rollbackErr instanceof WorkspaceProviderError &&
+                rollbackErr.code === 'NOT_FOUND'
+              ) {
+                rollbackSucceeded = true;
+              } else {
+                console.warn('[cloudSyncExecutor] 脏标签页写后清理误建磁盘文件失败:', {
+                  filePath,
+                  error: rollbackErr,
+                });
+                showToast(
+                  `⚠️ 同步期间「${dirtyTabAfterWrite.name}」存在未保存编辑，但清理误建磁盘文件失败，请手动保存当前编辑`
+                );
+              }
+            }
+          } else {
+            console.warn('[cloudSyncExecutor] 缺少写前磁盘快照，无法自动回滚脏标签页对应的磁盘文件:', {
+              filePath,
+            });
+            showToast(
+              `⚠️ 同步期间「${dirtyTabAfterWrite.name}」存在未保存编辑，但缺少写前快照无法自动回滚磁盘，请手动保存当前编辑`
+            );
+          }
+
+          if (rollbackSucceeded) {
+            showToast(
+              `⚠️ 同步期间「${dirtyTabAfterWrite.name}」存在未保存编辑，已保留本地内容并转为冲突处理`
+            );
+          }
+
           return {
             mtimeMs: dirtyTabAfterWrite.mtimeMs || mtimeMs,
             skippedDirtyTab: true,
@@ -329,6 +557,7 @@ export interface ExecuteConflictResolutionParams {
   setPendingCount: React.Dispatch<React.SetStateAction<number>>;
   showToast: (msg: string) => void;
   resolveSyncConflictItemFn?: typeof ResolveSyncConflictItemFn;
+  pendingOpsSnapshot?: ReadonlyArray<Pick<PendingSyncOpRecord, 'path' | 'updatedAt'>>;
 }
 
 export async function executeConflictResolution({
@@ -347,9 +576,22 @@ export async function executeConflictResolution({
   setPendingCount,
   showToast,
   resolveSyncConflictItemFn,
+  pendingOpsSnapshot,
 }: ExecuteConflictResolutionParams): Promise<ResolveSyncConflictResult | null> {
   const wsId = wsProvider.descriptor.id;
-  const resolveFn = resolveSyncConflictItemFn ?? (await loadSyncEngine()).resolveSyncConflictItem;
+  const [resolveFn, idbStore] = await Promise.all([
+    resolveSyncConflictItemFn
+      ? Promise.resolve(resolveSyncConflictItemFn)
+      : loadSyncEngine().then((m) => m.resolveSyncConflictItem),
+    loadIdbDocStore(),
+  ]);
+  const effectivePendingSnapshot =
+    pendingOpsSnapshot !== undefined ? pendingOpsSnapshot : await idbStore.getAllPendingOps(wsId);
+  const maxSnapshotUpdatedAt = effectivePendingSnapshot.reduce(
+    (max, item) => Math.max(max, item.updatedAt),
+    0
+  );
+
   const local = createWorkspaceLocalAdapter({
     provider: wsProvider,
     wsId,
@@ -358,6 +600,14 @@ export async function executeConflictResolution({
     activeWorkspaceIdRef,
     setTabs,
     showToast,
+    controlledWriteback:
+      resolution === 'keep-local' || resolution === 'save-copy'
+        ? {
+            path: conflict.path,
+            expectedLocalContent: conflict.localContent,
+            minPendingOpUpdatedAt: maxSnapshotUpdatedAt,
+          }
+        : undefined,
   });
 
   const result = await resolveFn({
@@ -388,22 +638,32 @@ export async function executeConflictResolution({
     return result;
   }
 
+  let prunePromise: Promise<void> | null = null;
   setConflicts((prev) => {
     const next = prev.filter((c) => c.id !== conflict.id);
     if (next.length === 0) {
       setConflictModalOpen(false);
-      setStatus('synced');
       setLastSyncedAt(Date.now());
-      void loadIdbDocStore()
-        .then(({ clearAllPendingOps }) => clearAllPendingOps(wsId))
-        .then(() => {
-          if (activeWorkspaceIdRef.current === wsId) {
-            setPendingCount(0);
-          }
+      prunePromise = idbStore
+        .prunePendingOpsSnapshot(effectivePendingSnapshot, wsId)
+        .then((remainingOps) => {
+          if (activeWorkspaceIdRef.current !== wsId) return;
+          setPendingCount(remainingOps.length);
+          setStatus(remainingOps.length > 0 ? 'offline-pending' : 'synced');
+        })
+        .catch((err) => {
+          console.warn('[cloudSyncExecutor] 冲突解决后条件清理待传队列失败:', {
+            wsId,
+            error: err,
+          });
         });
     }
     return next;
   });
+
+  if (prunePromise) {
+    await prunePromise;
+  }
 
   if (resolution === 'keep-local') {
     showToast(`已保留本地版本并推送 ${conflict.relPath}`);
