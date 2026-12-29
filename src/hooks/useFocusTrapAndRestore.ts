@@ -107,6 +107,37 @@ function isEditableInputElement(el: TrapFocusableElementLike): boolean {
   return ce === '' || ce === 'true';
 }
 
+export interface TopOverlayLayerLike {
+  id: string;
+  priority: number;
+  order?: number;
+}
+
+/**
+ * 判断当前浮层栈顶是否存在应阻断旧浮层焦点归位的活跃新浮层：
+ * - 忽略 priority < 0 的背景层（如 focus-mode，priority = -10），防止背景专注模式误阻断快捷设置关闭后的正常归位；
+ * - 若栈顶浮层与当前正在关闭的 overlayId 相同，不视为另一活跃浮层接管；
+ * - 若传入 closingOverlayOrder 且栈顶层 order 更小（即早于当前关闭浮层打开的父级祖先浮层，如 PinContextMenu 下方的 SettingsPopover），
+ *   允许嵌套子浮层正常归位焦点回父浮层或其 fallbackFocusRef。
+ */
+export function hasBlockingActiveOverlay(
+  topLayer: TopOverlayLayerLike | null | undefined,
+  closingOverlayId?: string,
+  closingOverlayOrder?: number | null
+): boolean {
+  if (!topLayer) return false;
+  if (topLayer.priority < 0) return false;
+  if (closingOverlayId && topLayer.id === closingOverlayId) return false;
+  if (
+    typeof closingOverlayOrder === 'number' &&
+    typeof topLayer.order === 'number' &&
+    topLayer.order < closingOverlayOrder
+  ) {
+    return false;
+  }
+  return true;
+}
+
 /**
  * 判断是否应放弃旧浮层的异步焦点归位，消除跨浮层跳转或行内编辑交接时的 rAF 抢焦竞态：
  * - 若调用方通过 shouldRestoreFocus 显式返回 false，则放弃归位；
@@ -253,6 +284,7 @@ export function useFocusTrapAndRestore({
 }: UseFocusTrapAndRestoreOptions): void {
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const wasOpenRef = useRef<boolean>(false);
+  const openedOverlayOrderRef = useRef<number | null>(null);
   const restoreFocusOptionRef = useRef<boolean>(restoreFocus);
   restoreFocusOptionRef.current = restoreFocus;
   const shouldRestoreFocusRef = useRef<(() => boolean) | undefined>(shouldRestoreFocus);
@@ -261,6 +293,8 @@ export function useFocusTrapAndRestore({
   const restoreFocusNow = () => {
     const prevEl = previousFocusRef.current;
     previousFocusRef.current = null;
+    const openedOrder = openedOverlayOrderRef.current;
+    openedOverlayOrderRef.current = null;
     if (!restoreFocusOptionRef.current) return;
     if (shouldRestoreFocusRef.current?.() === false) return;
 
@@ -269,10 +303,13 @@ export function useFocusTrapAndRestore({
     const closingContainer = containerRef.current;
     scheduleRaf(() => {
       const topLayer = overlayStackManager.getTopLayer();
-      const activeOverlayCount =
-        overlayStackManager.size > 0 && (!topLayer || topLayer.priority >= 0)
-          ? overlayStackManager.size
-          : 0;
+      const activeOverlayCount = hasBlockingActiveOverlay(
+        topLayer,
+        overlayId,
+        openedOrder
+      )
+        ? Math.max(1, overlayStackManager.size)
+        : 0;
       const doc = typeof document !== 'undefined' ? document : null;
       if (
         shouldAbortRestoreFocus(
@@ -293,6 +330,11 @@ export function useFocusTrapAndRestore({
   useEffect(() => {
     if (open) {
       wasOpenRef.current = true;
+      const snapshot = overlayStackManager.getStackSnapshot();
+      const selfLayer = overlayId
+        ? snapshot.find((item) => item.id === overlayId)
+        : overlayStackManager.getTopLayer();
+      openedOverlayOrderRef.current = selfLayer?.order ?? null;
       if (typeof document !== 'undefined') {
         previousFocusRef.current = document.activeElement as HTMLElement | null;
       }

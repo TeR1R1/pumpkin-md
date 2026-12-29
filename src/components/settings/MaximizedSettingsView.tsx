@@ -1198,6 +1198,7 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
         setPinnedQuickSettingIds={setPinnedQuickSettingIds}
         togglePinQuickSetting={togglePinQuickSetting}
         showToast={showToast}
+        fallbackFocusRef={mainContainerRef}
       />
     </motion.main>
   );

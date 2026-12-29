@@ -19,6 +19,7 @@ export interface PinContextMenuPortalProps {
   setPinnedQuickSettingIds: React.Dispatch<React.SetStateAction<string[]>>;
   togglePinQuickSetting: (settingId: string) => void;
   showToast: (msg: string) => void;
+  fallbackFocusRef?: React.RefObject<HTMLElement | null>;
 }
 
 export function PinContextMenuPortal({
@@ -31,6 +32,7 @@ export function PinContextMenuPortal({
   setPinnedQuickSettingIds,
   togglePinQuickSetting,
   showToast,
+  fallbackFocusRef,
 }: PinContextMenuPortalProps) {
   const { reducedMotion } = useMotionConfig();
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -38,6 +40,7 @@ export function PinContextMenuPortal({
   useFocusTrapAndRestore({
     open: Boolean(ctxMenu),
     containerRef: menuRef,
+    fallbackFocusRef,
     overlayId: 'pin-context-menu',
   });
 

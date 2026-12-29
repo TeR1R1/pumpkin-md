@@ -12,6 +12,7 @@ import {
   computeNextTrapIndex,
   filterTrapFocusableElements,
   handleFocusTrapTabKey,
+  hasBlockingActiveOverlay,
   resolveRestoreFocusTarget,
   shouldAbortRestoreFocus,
   type TrapFocusableElementLike,
@@ -527,6 +528,48 @@ describe('useFocusTrapAndRestore: focus trap cycle and disconnected restore fall
       false
     );
   });
+
+  it('distinguishes priority >= 0 new overlays from priority < 0 background layers and parent overlays via hasBlockingActiveOverlay', () => {
+    // 栈空：不阻断归位
+    assert.equal(hasBlockingActiveOverlay(null, 'settings-popover', 1), false);
+
+    // 背景专注模式（priority < 0）：不得误阻断快捷设置关闭后的正常焦点归位
+    assert.equal(
+      hasBlockingActiveOverlay({ id: 'focus-mode', priority: -10, order: 1 }, 'settings-popover', 2),
+      false
+    );
+    assert.equal(
+      hasBlockingActiveOverlay({ id: 'focus-mode', priority: -10, order: 5 }, 'settings-popover', 2),
+      false
+    );
+
+    // 切换到新弹窗（非当前 overlayId 且 priority >= 0）：必须阻断旧浮层归位防止覆盖新弹窗聚焦
+    assert.equal(
+      hasBlockingActiveOverlay({ id: 'shortcuts-modal', priority: 0, order: 3 }, 'settings-popover', 2),
+      true
+    );
+    assert.equal(
+      hasBlockingActiveOverlay({ id: 'maximized-settings', priority: 0, order: 3 }, 'settings-popover', 2),
+      true
+    );
+
+    // 同一 overlayId：不视为另一活跃新浮层
+    assert.equal(
+      hasBlockingActiveOverlay({ id: 'settings-popover', priority: 0, order: 2 }, 'settings-popover', 2),
+      false
+    );
+
+    // 嵌套右键菜单关闭回到早先已打开的父级快捷设置/设置中心（topLayer.order < closingOverlayOrder）：
+    // 允许归位回父浮层内的触发项或 fallbackFocusRef，防止焦点跌落至主编辑器
+    assert.equal(
+      hasBlockingActiveOverlay({ id: 'settings-popover', priority: 0, order: 1 }, 'pin-context-menu', 2),
+      false
+    );
+    assert.equal(
+      hasBlockingActiveOverlay({ id: 'maximized-settings', priority: 0, order: 1 }, 'pin-context-menu', 2),
+      false
+    );
+  });
 });
 
 describe('Slash and Wikilink menu Escape propagation stop', () => {
@@ -700,7 +743,15 @@ describe('Site-wide overlay stack, ARIA semantics, and motion preservation contr
     const pinMenuSrc = readSrc('src/components/settings/PinContextMenuPortal.tsx');
     assert.match(pinMenuSrc, /useMenuKeyboardNav\(/);
     assert.match(pinMenuSrc, /onKeyDown=\{onMenuKeyDown\}/);
+    assert.match(pinMenuSrc, /fallbackFocusRef\?:\s*React\.RefObject<HTMLElement \| null>/);
+    assert.match(pinMenuSrc, /fallbackFocusRef,/);
     assert.equal((pinMenuSrc.match(/role="menuitem"/g) ?? []).length, 4);
+
+    // SettingsPopover & MaximizedSettingsView forward panel container ref as fallbackFocusRef to PinContextMenuPortal
+    const settingsPopoverSrc = readSrc('src/components/settings/SettingsPopover.tsx');
+    assert.match(settingsPopoverSrc, /fallbackFocusRef=\{popoverPanelRef\}/);
+    const maximizedSettingsSrc = readSrc('src/components/settings/MaximizedSettingsView.tsx');
+    assert.match(maximizedSettingsSrc, /fallbackFocusRef=\{mainContainerRef\}/);
 
     // ExplorerContextMenu suppresses focus restore when handing off to inline create/rename inputs
     const explorerMenuSrc = readSrc('src/components/explorer/ExplorerContextMenu.tsx');
