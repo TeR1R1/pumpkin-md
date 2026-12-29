@@ -18,7 +18,7 @@ const GRID_COLS_CLASS: Record<2 | 3 | 4 | 5, string> = {
 
 export interface SegmentedControlProps<T> {
   options: readonly SegmentedOption<T>[];
-  value: T;
+  value: T | null;
   onChange: (value: T, event?: React.MouseEvent<HTMLButtonElement>) => void;
   layoutId: string;
   transition?: Transition;
@@ -55,7 +55,7 @@ export function SegmentedControl<T extends string | number | boolean>({
   const activeTransition = reducedMotion ? INSTANT_TRANSITION : transition ?? uiSpring;
   const buttonRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
-  const activeIndex = options.findIndex((opt) => opt.value === value);
+  const activeIndex = value === null ? -1 : options.findIndex((opt) => opt.value === value);
   const rovingIndex = activeIndex >= 0 ? activeIndex : 0;
 
   const resolvedContainerClass =

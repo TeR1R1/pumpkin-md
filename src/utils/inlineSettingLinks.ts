@@ -103,6 +103,7 @@ export interface InlineSettingSnapshot {
   quoteBlockStyle: QuoteBlockStyleId;
   animPreset: AnimPresetId;
   reducedMotion: boolean;
+  osReducedMotion?: boolean;
   expSplitView: boolean;
   expKeySound: boolean;
   expSoundscapeResonator: boolean;
@@ -280,16 +281,16 @@ export const ACTION_LABELS: Readonly<Record<InlineActionName, string>> = {
 export const ENUM_VALUE_LABELS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   theme: { dark: '深色', light: '浅色', system: '跟随系统' },
   palette: {
-    aistudio: '星夜',
-    aurora: '极光',
-    editorial: '暖金',
-    mono: '银灰',
+    aistudio: 'AI Studio 星夜',
+    aurora: '极光森林',
+    editorial: '暖金文学',
+    mono: '极简银灰',
   },
   fontStyle: { sans: '无衬线', serif: '衬线', mono: '等宽' },
   tableVisualStyle: { minimal: '极简', bordered: '线框', striped: '斑马纹' },
   codeBlockStyle: { card: '卡片', minimal: '极简', terminal: '终端' },
   quoteBlockStyle: { 'accent-bar': '竖线', card: '卡片', editorial: '书卷' },
-  animPreset: { spring: '弹簧', smooth: '柔和', snappy: '利落', minimal: '极简' },
+  animPreset: { spring: '弹性', smooth: '平滑', snappy: '快速', minimal: '关闭' },
 };
 
 export interface InlineCycleSlotSpec {
@@ -660,7 +661,12 @@ export function resolveInlineCommandVisualState(
         isToggleable: true,
       };
     }
-    const modeLabel = snapshot.darkMode ? '深色' : '浅色';
+    const modeLabel =
+      snapshot.themeMode === 'system'
+        ? ENUM_VALUE_LABELS.theme.system
+        : snapshot.darkMode
+        ? ENUM_VALUE_LABELS.theme.dark
+        : ENUM_VALUE_LABELS.theme.light;
     return {
       kind: 'setting',
       controlType,

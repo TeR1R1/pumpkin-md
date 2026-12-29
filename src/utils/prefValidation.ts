@@ -9,6 +9,7 @@ import type {
   PageTransitionStyleId,
   QuoteBlockStyleId,
   TableVisualStyleId,
+  ThemeMode,
 } from '../types/editor';
 
 export interface NumericPrefBounds {
@@ -29,6 +30,7 @@ export const PREF_NUMERIC_BOUNDS = {
   codeBlockIndent: { fallback: 1, min: 0, max: 3, integer: true },
   keySoundVolume: { fallback: 1.0, min: 0.01, max: 5.0 },
   pushAnimScale: { fallback: 1.0, min: 0.6, max: 1.4 },
+  splitViewWidthPct: { fallback: 44, min: 25, max: 65, integer: true },
 } as const satisfies Record<string, NumericPrefBounds>;
 
 export type NumericPrefKey = keyof typeof PREF_NUMERIC_BOUNDS;
@@ -157,6 +159,29 @@ export function parseKeySoundProfilePref(
 
 export function parseCaretStylePref(raw: string | null | undefined): CaretStyleId {
   return parseEnumPref(raw, PREF_ENUM_ALLOWLISTS.caretStyle, 'bar');
+}
+
+/**
+ * 统一解析主题模式偏好：
+ * - 优先识别合法 `teriri_theme_mode`（'dark' | 'light' | 'system'）；
+ * - 仅当 `teriri_theme_mode` 缺失（null/undefined）时按 `parseBooleanPref` 兼容旧键 `teriri_dark_mode`；
+ * - 任意非法值统一回退为 `'dark'`。
+ */
+export function parseThemeModePref(
+  savedMode: string | null | undefined,
+  legacyDark?: string | null | undefined
+): ThemeMode {
+  if (savedMode === 'dark' || savedMode === 'light' || savedMode === 'system') {
+    return savedMode;
+  }
+  if (
+    (savedMode === null || savedMode === undefined) &&
+    legacyDark !== null &&
+    legacyDark !== undefined
+  ) {
+    return parseBooleanPref(legacyDark, true) ? 'dark' : 'light';
+  }
+  return 'dark';
 }
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {

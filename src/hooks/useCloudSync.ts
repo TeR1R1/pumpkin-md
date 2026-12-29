@@ -8,12 +8,16 @@ import type { FlushDirtyResult } from './useWorkspaceSync';
 import {
   DEFAULT_CLOUD_SYNC_CONFIG,
   toRelativePath,
+  type CloudProviderType,
   type CloudSyncConfig,
   type CloudSyncSecrets,
+  type ConflictDefaultPolicy,
   type ConnectionTestResult,
+  type CredentialStorageMode,
   type SyncConflictItem,
   type SyncConflictResolution,
   type SyncStatus,
+  type WebDavPresetId,
 } from '../services/cloudSync/types';
 import {
   createRemoteStorageProviderAsync,
@@ -33,31 +37,154 @@ function loadCloudSyncExecutor() {
   return cloudSyncExecutorPromise;
 }
 
-const CLOUD_SYNC_CONFIG_KEY = 'teriri_cloud_sync_config_v1';
+export const CLOUD_SYNC_CONFIG_KEY = 'teriri_cloud_sync_config_v1';
 
-function loadStoredConfig(): CloudSyncConfig {
-  const parsed = safeGetJSON<Partial<CloudSyncConfig> | null>(CLOUD_SYNC_CONFIG_KEY, null);
-  if (!parsed || typeof parsed !== 'object') return DEFAULT_CLOUD_SYNC_CONFIG;
+const ALLOWED_PROVIDERS: readonly CloudProviderType[] = ['webdav', 'github'];
+const ALLOWED_WEBDAV_PRESETS: readonly WebDavPresetId[] = [
+  'jianguoyun',
+  'nextcloud',
+  'alist',
+  'infinicloud',
+  'custom',
+];
+const ALLOWED_CREDENTIAL_STORAGE_MODES: readonly CredentialStorageMode[] = [
+  'session',
+  'encrypted-local',
+];
+const ALLOWED_CONFLICT_POLICIES: readonly ConflictDefaultPolicy[] = [
+  'ask',
+  'local',
+  'remote',
+  'copy',
+];
+const ALLOWED_AUTO_SYNC_INTERVALS: readonly number[] = [0, 1, 5, 15];
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    return false;
+  }
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+function createDefaultCloudSyncConfig(): CloudSyncConfig {
   return {
-    ...DEFAULT_CLOUD_SYNC_CONFIG,
-    ...parsed,
+    enabled: DEFAULT_CLOUD_SYNC_CONFIG.enabled,
+    provider: DEFAULT_CLOUD_SYNC_CONFIG.provider,
+    webdav: { ...DEFAULT_CLOUD_SYNC_CONFIG.webdav },
+    github: { ...DEFAULT_CLOUD_SYNC_CONFIG.github },
+    credentialStorageMode: DEFAULT_CLOUD_SYNC_CONFIG.credentialStorageMode,
+    autoSyncIntervalMinutes: DEFAULT_CLOUD_SYNC_CONFIG.autoSyncIntervalMinutes,
+    conflictPolicy: DEFAULT_CLOUD_SYNC_CONFIG.conflictPolicy,
+    ignorePatterns: [...DEFAULT_CLOUD_SYNC_CONFIG.ignorePatterns],
+  };
+}
+
+/**
+ * 对本地持久化的云端同步配置执行逐字段白名单与类型校验，非法值安全回退默认值，
+ * 并严格过滤未知键（凭据 CloudSyncSecrets 永不落盘 localStorage）。
+ */
+export function sanitizeCloudSyncConfig(raw: unknown): CloudSyncConfig {
+  const defaults = createDefaultCloudSyncConfig();
+  if (!isPlainRecord(raw)) {
+    return defaults;
+  }
+
+  const rawWebdav = isPlainRecord(raw.webdav) ? raw.webdav : null;
+  const rawGithub = isPlainRecord(raw.github) ? raw.github : null;
+
+  const provider =
+    typeof raw.provider === 'string' &&
+    (ALLOWED_PROVIDERS as readonly string[]).includes(raw.provider)
+      ? (raw.provider as CloudProviderType)
+      : defaults.provider;
+
+  const credentialStorageMode =
+    typeof raw.credentialStorageMode === 'string' &&
+    (ALLOWED_CREDENTIAL_STORAGE_MODES as readonly string[]).includes(raw.credentialStorageMode)
+      ? (raw.credentialStorageMode as CredentialStorageMode)
+      : defaults.credentialStorageMode;
+
+  const conflictPolicy =
+    typeof raw.conflictPolicy === 'string' &&
+    (ALLOWED_CONFLICT_POLICIES as readonly string[]).includes(raw.conflictPolicy)
+      ? (raw.conflictPolicy as ConflictDefaultPolicy)
+      : defaults.conflictPolicy;
+
+  const autoSyncIntervalMinutes =
+    typeof raw.autoSyncIntervalMinutes === 'number' &&
+    Number.isFinite(raw.autoSyncIntervalMinutes) &&
+    ALLOWED_AUTO_SYNC_INTERVALS.includes(raw.autoSyncIntervalMinutes)
+      ? raw.autoSyncIntervalMinutes
+      : defaults.autoSyncIntervalMinutes;
+
+  const webdavPreset =
+    rawWebdav &&
+    typeof rawWebdav.preset === 'string' &&
+    (ALLOWED_WEBDAV_PRESETS as readonly string[]).includes(rawWebdav.preset)
+      ? (rawWebdav.preset as WebDavPresetId)
+      : defaults.webdav.preset;
+
+  const ignorePatterns = Array.isArray(raw.ignorePatterns)
+    ? raw.ignorePatterns.filter((item): item is string => typeof item === 'string')
+    : defaults.ignorePatterns;
+
+  return {
+    enabled: typeof raw.enabled === 'boolean' ? raw.enabled : defaults.enabled,
+    provider,
     webdav: {
-      ...DEFAULT_CLOUD_SYNC_CONFIG.webdav,
-      ...(parsed.webdav || {}),
+      preset: webdavPreset,
+      serverUrl:
+        rawWebdav && typeof rawWebdav.serverUrl === 'string'
+          ? rawWebdav.serverUrl
+          : defaults.webdav.serverUrl,
+      username:
+        rawWebdav && typeof rawWebdav.username === 'string'
+          ? rawWebdav.username
+          : defaults.webdav.username,
+      rootPath:
+        rawWebdav && typeof rawWebdav.rootPath === 'string'
+          ? rawWebdav.rootPath
+          : defaults.webdav.rootPath,
     },
     github: {
-      ...DEFAULT_CLOUD_SYNC_CONFIG.github,
-      ...(parsed.github || {}),
+      repo:
+        rawGithub && typeof rawGithub.repo === 'string'
+          ? rawGithub.repo
+          : defaults.github.repo,
+      branch:
+        rawGithub && typeof rawGithub.branch === 'string'
+          ? rawGithub.branch
+          : defaults.github.branch,
+      rootPath:
+        rawGithub && typeof rawGithub.rootPath === 'string'
+          ? rawGithub.rootPath
+          : defaults.github.rootPath,
     },
-    ignorePatterns: Array.isArray(parsed.ignorePatterns)
-      ? parsed.ignorePatterns
-      : [...DEFAULT_CLOUD_SYNC_CONFIG.ignorePatterns],
+    credentialStorageMode,
+    autoSyncIntervalMinutes,
+    conflictPolicy,
+    ignorePatterns,
   };
+}
+
+export function parseCloudSyncConfigJson(raw: string | null): CloudSyncConfig {
+  if (raw === null) return createDefaultCloudSyncConfig();
+  try {
+    return sanitizeCloudSyncConfig(JSON.parse(raw));
+  } catch {
+    return createDefaultCloudSyncConfig();
+  }
+}
+
+function loadStoredConfig(): CloudSyncConfig {
+  const parsed = safeGetJSON<unknown>(CLOUD_SYNC_CONFIG_KEY, null);
+  return sanitizeCloudSyncConfig(parsed);
 }
 
 function saveStoredConfig(config: CloudSyncConfig): void {
   // Only non-secret configuration is stored in localStorage
-  safeSetJSON(CLOUD_SYNC_CONFIG_KEY, config);
+  safeSetJSON(CLOUD_SYNC_CONFIG_KEY, sanitizeCloudSyncConfig(config));
 }
 
 export interface UseCloudSyncParams {
@@ -155,10 +282,33 @@ export function useCloudSync({
     };
   }, [effectiveWorkspaceId, config.enabled]);
 
-  // Persist non-secret config to localStorage
+  // Persist non-secret config to localStorage (skip redundant write when synced from another tab)
+  const lastPersistedConfigJsonRef = useRef<string | null>(null);
   useEffect(() => {
+    const serialized = JSON.stringify(config);
+    if (serialized === lastPersistedConfigJsonRef.current) return;
+    lastPersistedConfigJsonRef.current = serialized;
     saveStoredConfig(config);
   }, [config]);
+
+  // Cross-tab synchronization for non-secret cloud sync config
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key !== null && e.key !== CLOUD_SYNC_CONFIG_KEY) return;
+      const next =
+        e.key === null ? createDefaultCloudSyncConfig() : parseCloudSyncConfigJson(e.newValue);
+      const nextSerialized = JSON.stringify(next);
+      lastPersistedConfigJsonRef.current = nextSerialized;
+      if (nextSerialized === JSON.stringify(configRef.current)) return;
+      setConfig(next);
+      setLastTestResult(null);
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      window.removeEventListener('storage', handleStorage);
+    };
+  }, []);
 
   const isConfigured = useMemo(() => {
     if (!config.enabled) return false;

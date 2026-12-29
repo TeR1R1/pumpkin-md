@@ -254,10 +254,9 @@ export function useEditorStateAndPrefs() {
   const [pushAnimBounce, setPushAnimBounce] = useState<boolean>(() => safeGetItem('teriri_push_anim_bounce') === 'true');
   const [splitViewPath, setSplitViewPath] = useState<string>(() => safeGetItem('teriri_split_view_path') || '');
   const [splitViewMode, setSplitViewMode] = useState<SplitViewMode>(() => safeGetItem('teriri_split_view_mode') === 'reference' ? 'reference' : 'live-preview');
-  const [splitViewWidthPct, setSplitViewWidthPct] = useState<number>(() => {
-    const raw = Number(safeGetItem('teriri_split_view_width_pct'));
-    return Number.isFinite(raw) && raw >= 25 && raw <= 65 ? raw : 44;
-  });
+  const [splitViewWidthPct, setSplitViewWidthPct] = useState<number>(() =>
+    parseBoundedNumericPref('splitViewWidthPct', safeGetItem('teriri_split_view_width_pct'))
+  );
   const [collapsedHeadingsByDoc, setCollapsedHeadingsByDoc] = useState<Record<string, number[]>>({});
   const [expCleanCopy, setExpCleanCopy] = useState<boolean>(() => safeGetItem('teriri_exp_clean_copy') === 'true');
   const [expSlashCommand, setExpSlashCommand] = useState<boolean>(() => parseBooleanPref(safeGetItem('teriri_exp_slash_cmd'), true));
