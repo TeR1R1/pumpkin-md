@@ -43,7 +43,12 @@ export function MacSwitch({
       onPointerLeave={() => setIsPressed(false)}
       onPointerCancel={() => setIsPressed(false)}
       onBlur={() => setIsPressed(false)}
-      className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full p-0.5 transition-colors duration-100 ${
+      style={{
+        transitionDuration: reducedMotion
+          ? '0ms'
+          : 'calc(100ms * var(--md-anim-scale, 1))',
+      }}
+      className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full p-0.5 transition-colors ${
         checked ? 'bg-[var(--accent-primary)]' : 'bg-[var(--surface-track)]'
       }`}
     >

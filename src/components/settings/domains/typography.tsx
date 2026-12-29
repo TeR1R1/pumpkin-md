@@ -1,5 +1,6 @@
-import { motion, type Transition } from 'motion/react';
+import type { Transition } from 'motion/react';
 import { Type, SlidersHorizontal, Minus, Plus } from 'lucide-react';
+import { TactileButton } from '../../MotionPrimitives';
 import { FontStyleId } from '../../../types/editor';
 import {
   SegmentedControl,
@@ -84,8 +85,8 @@ export function buildTypographyCards({
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-[var(--text-muted)]">字号</span>
             <div className="flex items-center gap-1.5">
-              <motion.button
-                whileTap={reducedMotion ? undefined : { scale: 0.9 }}
+              <TactileButton
+                reducedMotion={reducedMotion}
                 type="button"
                 onClick={() =>
                   updatePref('typography', 'fontSize', (s) => Math.max(12, s - 1))
@@ -93,12 +94,12 @@ export function buildTypographyCards({
                 className="p-1.5 rounded-full bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] cursor-pointer"
               >
                 <Minus className="w-3.5 h-3.5" />
-              </motion.button>
+              </TactileButton>
               <span className="text-xs font-editorial-mono w-12 text-center">
                 {fontSize}px
               </span>
-              <motion.button
-                whileTap={reducedMotion ? undefined : { scale: 0.9 }}
+              <TactileButton
+                reducedMotion={reducedMotion}
                 type="button"
                 onClick={() =>
                   updatePref('typography', 'fontSize', (s) => Math.min(36, s + 1))
@@ -106,7 +107,7 @@ export function buildTypographyCards({
                 className="p-1.5 rounded-full bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
-              </motion.button>
+              </TactileButton>
             </div>
           </div>
 

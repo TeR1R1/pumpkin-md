@@ -17,7 +17,7 @@ import { useMotionConfig } from '../contexts/MotionConfigContext';
 import { shallowEqualProps } from '../utils/memoHelpers';
 import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
-import { SmoothCollapse, SmoothPresence, useRetainedValue } from './MotionPrimitives';
+import { SmoothCollapse, SmoothPresence, TactileButton, useRetainedValue } from './MotionPrimitives';
 import { useOverlayLayer } from '../hooks/useOverlayLayer';
 
 interface FindReplaceBarProps {
@@ -149,20 +149,20 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
     : 'bg-black/[0.022]';
 
   const getOptionCapsuleClass = (active: boolean) =>
-    `h-6 px-2.5 rounded-full text-[11px] font-medium flex items-center justify-center gap-1 shrink-0 whitespace-nowrap transition-[color,background-color,transform] duration-100 cursor-pointer select-none ${
+    `h-6 px-2.5 rounded-full text-[11px] font-medium flex items-center justify-center gap-1 shrink-0 whitespace-nowrap transition-colors duration-100 cursor-pointer select-none ${
       active
         ? darkMode
           ? 'bg-[#A8C7FA] text-[#062E6F]'
           : 'bg-[#0B57D0] text-white'
         : darkMode
-        ? 'text-[#C4C7C5] hover:bg-white/[0.09] hover:text-[#E3E3E3] active:scale-95'
-        : 'text-[#444746] hover:bg-[var(--surface-hover)] hover:text-[#1F1F1F] active:scale-95'
+        ? 'text-[#C4C7C5] hover:bg-white/[0.09] hover:text-[#E3E3E3]'
+        : 'text-[#444746] hover:bg-[var(--surface-hover)] hover:text-[#1F1F1F]'
     }`;
 
-  const navBtnClass = `h-6 w-6 rounded-full text-[11px] font-medium flex items-center justify-center shrink-0 transition-[color,background-color,transform] duration-100 cursor-pointer ${
+  const navBtnClass = `h-6 w-6 rounded-full text-[11px] font-medium flex items-center justify-center shrink-0 transition-colors duration-100 cursor-pointer ${
     darkMode
-      ? 'text-[#C4C7C5] hover:bg-white/[0.09] hover:text-[#E3E3E3] active:scale-90'
-      : 'text-[#444746] hover:bg-[var(--surface-hover)] hover:text-[#1F1F1F] active:scale-90'
+      ? 'text-[#C4C7C5] hover:bg-white/[0.09] hover:text-[#E3E3E3]'
+      : 'text-[#444746] hover:bg-[var(--surface-hover)] hover:text-[#1F1F1F]'
   }`;
 
   const activeMatch =
@@ -191,7 +191,7 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
         >
           {/* Row 1: Expand Toggle + Search Input (with inline Line Badge) + Close */}
           <div className="flex items-center gap-1.5 px-0.5 py-0.5">
-            <button
+            <TactileButton
               type="button"
               onClick={() => setReplaceOpen((v) => !v)}
               aria-expanded={replaceOpen}
@@ -213,9 +213,17 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
               >
                 <ChevronRight className="w-3.5 h-3.5" />
               </motion.div>
-            </button>
+            </TactileButton>
 
-            <div className="relative flex-1 min-w-0">
+            <div
+              className={`relative flex-1 min-w-0 rounded-xl border bg-[var(--surface-input-subtle)] ${
+                regexError
+                  ? 'border-[var(--accent-danger)] ring-1 ring-[var(--accent-danger-ring)]'
+                  : darkMode
+                  ? 'border-white/[0.06] focus-ring-within'
+                  : 'border-black/[0.06] focus-ring-within'
+              }`}
+            >
               <input
                 ref={findInputRef}
                 value={findQuery}
@@ -230,12 +238,8 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
                 aria-label="查找文档内容"
                 aria-invalid={Boolean(regexError)}
                 placeholder={useRegex ? '输入正则表达式...' : '查找文档内容...'}
-                className={`w-full pl-3 pr-16 py-1.5 text-xs rounded-xl transition-colors border bg-[var(--surface-input-subtle)] outline-none focus:outline-none focus-visible:outline-none ${
-                  regexError
-                    ? 'border-[var(--accent-danger)] ring-1 ring-[var(--accent-danger-ring)]'
-                    : darkMode
-                    ? 'border-white/[0.06] focus:border-[#A8C7FA] focus:ring-1 focus:ring-[#A8C7FA]/55 text-[#E3E3E3] placeholder:text-[var(--text-muted)]'
-                    : 'border-black/[0.06] focus:border-[#0B57D0] focus:ring-1 focus:ring-[#0B57D0]/45 text-[#1F1F1F] placeholder:text-[var(--text-muted)]'
+                className={`w-full pl-3 pr-16 py-1.5 text-xs rounded-xl bg-transparent focus-ring-inner placeholder:text-[var(--text-muted)] ${
+                  darkMode ? 'text-[#E3E3E3]' : 'text-[#1F1F1F]'
                 }`}
               />
               <SmoothPresence
@@ -259,7 +263,7 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
                     L{retainedActiveLine ?? ''}
                   </span>
                 </SmoothPresence>
-                <button
+                <TactileButton
                   type="button"
                   onClick={() => setFindQuery('')}
                   aria-label="清空查找词"
@@ -267,11 +271,11 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
                   className="p-0.5 rounded-full text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
                 >
                   <X className="w-3 h-3" />
-                </button>
+                </TactileButton>
               </SmoothPresence>
             </div>
 
-            <button
+            <TactileButton
               type="button"
               onClick={handleCloseFind}
               aria-label="关闭查找"
@@ -283,7 +287,7 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
               }`}
             >
               <X className="w-3.5 h-3.5" />
-            </button>
+            </TactileButton>
           </div>
 
           {/* Row 2: Segmented Search Mode Capsules & Match Navigation Capsules */}
@@ -292,7 +296,7 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
             <div
               className={`flex items-center gap-0.5 p-0.5 rounded-full shrink-0 whitespace-nowrap ${pillGroupClass}`}
             >
-              <button
+              <TactileButton
                 type="button"
                 onClick={() => setCaseSensitive((v) => !v)}
                 aria-pressed={caseSensitive}
@@ -301,8 +305,8 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
               >
                 <CaseSensitive className="w-3.5 h-3.5 shrink-0" />
                 <span>大小写</span>
-              </button>
-              <button
+              </TactileButton>
+              <TactileButton
                 type="button"
                 onClick={() => setWholeWord((v) => !v)}
                 aria-pressed={wholeWord}
@@ -311,8 +315,8 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
               >
                 <WholeWord className="w-3.5 h-3.5 shrink-0" />
                 <span>全词</span>
-              </button>
-              <button
+              </TactileButton>
+              <TactileButton
                 type="button"
                 onClick={() => setUseRegex((v) => !v)}
                 aria-pressed={useRegex}
@@ -321,7 +325,7 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
               >
                 <Regex className="w-3.5 h-3.5 shrink-0" />
                 <span>正则</span>
-              </button>
+              </TactileButton>
             </div>
 
             {/* Right Capsule Group: Stable Tabular Match Counter + Up/Down Navigation */}
@@ -352,7 +356,7 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
                   <span className="font-editorial-mono tabular-nums text-[var(--text-muted)]">0/0</span>
                 )}
               </span>
-              <button
+              <TactileButton
                 type="button"
                 onClick={() => jumpToMatch('prev', { preserveFocus: true })}
                 disabled={findMatches.length === 0}
@@ -361,8 +365,8 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
                 className={`${navBtnClass} disabled:opacity-35 disabled:pointer-events-none`}
               >
                 <ArrowUp className="w-3 h-3" />
-              </button>
-              <button
+              </TactileButton>
+              <TactileButton
                 type="button"
                 onClick={() => jumpToMatch('next', { preserveFocus: true })}
                 disabled={findMatches.length === 0}
@@ -371,7 +375,7 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
                 className={`${navBtnClass} disabled:opacity-35 disabled:pointer-events-none`}
               >
                 <ArrowDown className="w-3 h-3" />
-              </button>
+              </TactileButton>
             </div>
           </div>
 
@@ -380,7 +384,11 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
           <SmoothCollapse open={replaceOpen} transition={uiSpring}>
             <div className="pt-2.5 pb-1.5 px-1 space-y-2 mt-1.5">
                   {/* Row 3: Replace Input (Full Unclipped Border & Focus Ring) */}
-                  <div className="relative flex items-center">
+                  <div
+                    className={`relative flex items-center rounded-xl border bg-[var(--surface-input-subtle)] focus-ring-within ${
+                      darkMode ? 'border-white/[0.06]' : 'border-black/[0.06]'
+                    }`}
+                  >
                     <input
                       ref={replaceInputRef}
                       value={replaceQuery}
@@ -398,17 +406,15 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
                       }}
                       aria-label="替换为"
                       placeholder="替换为... (支持 \n 换行)"
-                      className={`w-full pl-3 pr-7 py-1.5 text-xs rounded-xl transition-colors border bg-[var(--surface-input-subtle)] outline-none focus:outline-none focus-visible:outline-none ${
-                        darkMode
-                          ? 'border-white/[0.06] focus:border-[#A8C7FA] focus:ring-1 focus:ring-[#A8C7FA]/55 text-[#E3E3E3] placeholder:text-[var(--text-muted)]'
-                          : 'border-black/[0.06] focus:border-[#0B57D0] focus:ring-1 focus:ring-[#0B57D0]/45 text-[#1F1F1F] placeholder:text-[var(--text-muted)]'
+                      className={`w-full pl-3 pr-7 py-1.5 text-xs rounded-xl bg-transparent focus-ring-inner placeholder:text-[var(--text-muted)] ${
+                        darkMode ? 'text-[#E3E3E3]' : 'text-[#1F1F1F]'
                       }`}
                     />
                     <SmoothPresence
                       show={Boolean(replaceQuery)}
                       className="absolute right-2 top-1/2 -translate-y-1/2 inline-flex"
                     >
-                      <button
+                      <TactileButton
                         type="button"
                         onClick={() => setReplaceQuery('')}
                         aria-label="清空替换词"
@@ -416,7 +422,7 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
                         className="p-0.5 rounded-full text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
                       >
                         <X className="w-3 h-3" />
-                      </button>
+                      </TactileButton>
                     </SmoothPresence>
                   </div>
 
@@ -424,30 +430,30 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
                   <div className="flex items-center justify-between gap-1.5">
                     {/* Left Batch Capsule: Delete Matched Lines */}
                     <div className={`flex items-center p-0.5 rounded-full ${pillGroupClass}`}>
-                      <button
+                      <TactileButton
                         type="button"
                         onClick={handleDeleteMatchedLines}
                         disabled={findMatches.length === 0}
                         title="一键删除包含当前查找词的所有行"
-                        className={`h-6 px-2.5 rounded-full text-[11px] font-medium flex items-center gap-1 transition-[color,background-color,transform,opacity] duration-100 cursor-pointer disabled:opacity-35 disabled:pointer-events-none ${
+                        className={`h-6 px-2.5 rounded-full text-[11px] font-medium flex items-center gap-1 transition-[color,background-color,opacity] duration-100 cursor-pointer disabled:opacity-35 disabled:pointer-events-none ${
                           darkMode
-                            ? 'text-[#F28B82] hover:bg-[#F28B82]/15 active:scale-95'
-                            : 'text-red-600 hover:bg-red-50 active:scale-95'
+                            ? 'text-[#F28B82] hover:bg-[#F28B82]/15'
+                            : 'text-red-600 hover:bg-red-50'
                         }`}
                       >
                         <Trash2 className="w-3 h-3" />
                         <span>删匹配行</span>
-                      </button>
+                      </TactileButton>
                     </div>
 
                     {/* Right Primary Replace Capsules */}
                     <div className="flex items-center gap-1">
-                      <button
+                      <TactileButton
                         type="button"
                         onClick={() => handleReplaceSingle({ preserveFocus: true })}
                         disabled={findMatches.length === 0}
                         title="替换当前选中匹配项并跳至下一处 (Enter)"
-                        className={`h-6 px-2.5 rounded-full text-[11px] font-medium flex items-center gap-1 transition-[color,background-color,transform,opacity] duration-100 cursor-pointer active:scale-95 disabled:opacity-35 disabled:pointer-events-none ${
+                        className={`h-6 px-2.5 rounded-full text-[11px] font-medium flex items-center gap-1 transition-[color,background-color,opacity] duration-100 cursor-pointer disabled:opacity-35 disabled:pointer-events-none ${
                           darkMode
                             ? 'bg-white/[0.07] hover:bg-white/[0.13] text-[#E3E3E3]'
                             : 'bg-black/[0.06] hover:bg-black/[0.11] text-[#1F1F1F]'
@@ -455,14 +461,14 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
                       >
                         <Replace className="w-3 h-3 text-[var(--accent-primary)]" />
                         <span>替换</span>
-                      </button>
+                      </TactileButton>
 
-                      <button
+                      <TactileButton
                         type="button"
                         onClick={handleReplaceAll}
                         disabled={findMatches.length === 0}
                         title="一次性替换全文所有匹配项 (Ctrl + Enter)"
-                        className={`h-6 px-3 rounded-full text-[11px] font-medium flex items-center gap-1 transition-[color,background-color,transform,opacity] duration-100 cursor-pointer active:scale-95 shadow-2xs disabled:opacity-35 disabled:pointer-events-none ${
+                        className={`h-6 px-3 rounded-full text-[11px] font-medium flex items-center gap-1 transition-[color,background-color,opacity] duration-100 cursor-pointer shadow-2xs disabled:opacity-35 disabled:pointer-events-none ${
                           darkMode
                             ? 'bg-[#A8C7FA] hover:bg-[#BBD4FB] text-[#062E6F]'
                             : 'bg-[#0B57D0] hover:bg-[#0842A0] text-white'
@@ -470,7 +476,7 @@ export const FindReplaceBar = React.memo(function FindReplaceBar({
                       >
                         <ReplaceAll className="w-3 h-3" />
                         <span>全部替换</span>
-                      </button>
+                      </TactileButton>
                     </div>
                   </div>
                 </div>

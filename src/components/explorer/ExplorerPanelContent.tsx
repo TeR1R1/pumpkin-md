@@ -316,7 +316,7 @@ export const ExplorerPanelContent = React.memo(function ExplorerPanelContent({
       >
         <SmoothSwap swapKey={st} className="inline-flex items-center">
           <IconComp
-            className={`w-3 h-3 shrink-0 ${st === 'syncing' ? 'animate-pulse' : ''}`}
+            className={`w-3 h-3 shrink-0 ${st === 'syncing' && !reducedMotion ? 'animate-pulse' : ''}`}
           />
         </SmoothSwap>
         <StableLabelSlot
@@ -412,7 +412,9 @@ export const ExplorerPanelContent = React.memo(function ExplorerPanelContent({
           >
             <RefreshCw
               className={`w-3.5 h-3.5 transition-transform duration-300 ${
-                isRefreshing ? 'animate-spin text-[var(--accent-primary)]' : ''
+                isRefreshing
+                  ? `${reducedMotion ? '' : 'animate-spin '}text-[var(--accent-primary)]`
+                  : ''
               }`}
             />
           </button>

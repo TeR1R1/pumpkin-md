@@ -53,6 +53,17 @@ video:focus-visible:not(.focus-ring-inner):not(.focus-ring-inset):not(.focus-vis
   outline: 1.5px solid var(--focus-ring-color);
   outline-offset: 1.5px;
   box-shadow: 0 0 0 3px var(--focus-ring-glow);
+  transition:
+    outline-color calc(120ms * var(--md-anim-scale, 1)) ease-out,
+    outline-offset calc(120ms * var(--md-anim-scale, 1)) ease-out,
+    box-shadow calc(120ms * var(--md-anim-scale, 1)) ease-out;
+}
+
+.focus-ring-surface {
+  transition:
+    outline-color calc(120ms * var(--md-anim-scale, 1)) ease-out,
+    outline-offset calc(120ms * var(--md-anim-scale, 1)) ease-out,
+    box-shadow calc(120ms * var(--md-anim-scale, 1)) ease-out;
 }
 
 .focus-ring-surface:focus-visible {
@@ -65,6 +76,18 @@ video:focus-visible:not(.focus-ring-inner):not(.focus-ring-inset):not(.focus-vis
   outline: 1.5px solid var(--focus-ring-color);
   outline-offset: -1.5px;
   box-shadow: inset 0 0 0 3px var(--focus-ring-glow);
+  transition:
+    outline-color calc(120ms * var(--md-anim-scale, 1)) ease-out,
+    outline-offset calc(120ms * var(--md-anim-scale, 1)) ease-out,
+    box-shadow calc(120ms * var(--md-anim-scale, 1)) ease-out;
+}
+
+.focus-ring-within {
+  transition:
+    border-color calc(120ms * var(--md-anim-scale, 1)) ease-out,
+    outline-color calc(120ms * var(--md-anim-scale, 1)) ease-out,
+    outline-offset calc(120ms * var(--md-anim-scale, 1)) ease-out,
+    box-shadow calc(120ms * var(--md-anim-scale, 1)) ease-out;
 }
 
 .focus-ring-within:focus-within {
@@ -78,10 +101,25 @@ video:focus-visible:not(.focus-ring-inner):not(.focus-ring-inset):not(.focus-vis
   box-shadow: none;
 }
 
+.focus-ring-svg {
+  transition:
+    outline-color calc(120ms * var(--md-anim-scale, 1)) ease-out,
+    outline-offset calc(120ms * var(--md-anim-scale, 1)) ease-out,
+    filter calc(120ms * var(--md-anim-scale, 1)) ease-out;
+}
+
 .focus-ring-svg:focus-visible {
   outline: 1.5px solid var(--focus-ring-color);
   outline-offset: 2px;
   filter: drop-shadow(0 0 5px var(--focus-ring-glow));
+}
+
+.md-readable-task-checkbox {
+  transition: transform calc(100ms * var(--md-anim-scale, 1)) cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.md-readable-task-checkbox:active {
+  transform: scale(0.95);
 }
 
 /* Never draw a redundant outer focus ring on the main editor's transparent input layer */
@@ -618,13 +656,27 @@ textarea[data-editor-proxy="true"]:focus-visible {
 [data-md-instant-morph="true"] .md-heading-fold-summary,
 [data-md-instant-morph="true"] .md-inline-cmd,
 [data-md-instant-morph="true"] .md-inline-cmd-inactive,
-[data-md-instant-morph="true"] .md-inline-cmd-inactive::after {
+[data-md-instant-morph="true"] .md-inline-cmd-inactive::after,
+[data-md-instant-morph="true"] .focus-ring-surface,
+[data-md-instant-morph="true"] .focus-ring-inset:focus-visible,
+[data-md-instant-morph="true"] .focus-ring-within,
+[data-md-instant-morph="true"] .focus-ring-svg,
+[data-md-instant-morph="true"] .md-readable-task-checkbox,
+[data-md-instant-morph="true"] button:focus-visible,
+[data-md-instant-morph="true"] a:focus-visible,
+[data-md-instant-morph="true"] input:focus-visible,
+[data-md-instant-morph="true"] select:focus-visible,
+[data-md-instant-morph="true"] summary:focus-visible,
+[data-md-instant-morph="true"] video:focus-visible,
+[data-md-instant-morph="true"] [role="button"]:focus-visible,
+[data-md-instant-morph="true"] [tabindex]:not([tabindex="-1"]):focus-visible {
   transition: none !important;
   animation: none !important;
 }
 
 [data-md-instant-morph="true"] .md-inline-cmd-inactive:active,
-[data-md-instant-morph="true"] .md-inline-cmd-inactive:active::after {
+[data-md-instant-morph="true"] .md-inline-cmd-inactive:active::after,
+[data-md-instant-morph="true"] .md-readable-task-checkbox:active {
   transform: none !important;
 }
 
@@ -673,9 +725,25 @@ textarea[data-editor-proxy="true"]:focus-visible {
   .md-table-cell-content,
   .md-table-row-backdrop,
   .md-table-pipe,
-  .has-line-numbers > div > [data-line-motion="true"]::before {
+  .has-line-numbers > div > [data-line-motion="true"]::before,
+  .focus-ring-surface,
+  .focus-ring-inset:focus-visible,
+  .focus-ring-within,
+  .focus-ring-svg,
+  .md-readable-task-checkbox,
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  summary:focus-visible,
+  video:focus-visible,
+  [role="button"]:focus-visible,
+  [tabindex]:not([tabindex="-1"]):focus-visible {
     transition: none !important;
     animation: none !important;
+  }
+  .md-readable-task-checkbox:active {
+    transform: none !important;
   }
   .editor-custom-caret:not(.is-fading-out),
   .editor-custom-caret.is-composing {

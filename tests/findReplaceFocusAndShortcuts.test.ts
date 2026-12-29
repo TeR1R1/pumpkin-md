@@ -396,9 +396,12 @@ describe('FindReplaceBar container Escape, ARIA semantics, single focus ring, an
     assert.match(src, /aria-pressed=\{useRegex\}/);
     assert.match(src, /aria-live="polite"/);
 
-    // Single-layer focus ring (removes double outline from global input:focus-visible)
-    const outlineResetMatches = src.match(/outline-none focus:outline-none focus-visible:outline-none/g) ?? [];
-    assert.equal(outlineResetMatches.length, 2, 'Both find and replace inputs must disable redundant outer outline');
+    // Unified semantic focus ring (.focus-ring-within + .focus-ring-inner) without hardcoded blue focus colors
+    const focusWithinMatches = src.match(/\bfocus-ring-within\b/g) ?? [];
+    const focusInnerMatches = src.match(/\bfocus-ring-inner\b/g) ?? [];
+    assert.ok(focusWithinMatches.length >= 2, 'Both find and replace input wrappers must use .focus-ring-within');
+    assert.equal(focusInnerMatches.length, 2, 'Both find and replace inputs must use .focus-ring-inner');
+    assert.doesNotMatch(src, /\bfocus:(?:border|ring)-\[#(?:A8C7FA|0B57D0)\]/, 'FindReplaceBar inputs must not hardcode blue focus colors');
 
     // Intact motion primitives (zero motion degradation)
     assert.match(src, /<SmoothCollapse open=\{replaceOpen\} transition=\{uiSpring\}>/);

@@ -16,7 +16,7 @@ import type { ColorPresetId } from '../../types/editor';
 import { INSTANT_TRANSITION, useMotionConfig } from '../../contexts/MotionConfigContext';
 import { FLOATING_RADIUS_CLASSES, UI_RADIUS_CLASSES, UI_TOKEN_CLASSES, getSurfaceClass } from '../../theme';
 import { Z_CLASS } from '../../constants/zIndex';
-import { SmoothCollapse, SmoothSwap, StableLabelSlot } from '../MotionPrimitives';
+import { SmoothCollapse, SmoothSwap, StableLabelSlot, TactileButton } from '../MotionPrimitives';
 import { useDampedPointerParallax } from '../../hooks/useDampedPointerParallax';
 import { useOverlayLayer } from '../../hooks/useOverlayLayer';
 import { useFocusTrapAndRestore } from '../../hooks/useFocusTrapAndRestore';
@@ -593,7 +593,7 @@ export const SoundscapeResonatorDialog = React.memo(function SoundscapeResonator
                   data-testid={`soundscape-channel-${channel.id}`}
                   className="flex items-center gap-2"
                 >
-                  <button
+                  <TactileButton
                     type="button"
                     onClick={() => handleToggleChannelQuick(channel.id)}
                     title={
@@ -615,7 +615,7 @@ export const SoundscapeResonatorDialog = React.memo(function SoundscapeResonator
                       <Icon className="w-3.5 h-3.5" />
                     </span>
                     <span className="truncate">{channel.label}</span>
-                  </button>
+                  </TactileButton>
 
                   <input
                     type="range"

@@ -31,7 +31,7 @@ import {
 } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
 import { INSTANT_TRANSITION, useMotionConfig } from '../contexts/MotionConfigContext';
-import { SmoothResizeContainer, SmoothSwap, StableLabelSlot } from './MotionPrimitives';
+import { SmoothResizeContainer, SmoothSwap, StableLabelSlot, TactileButton } from './MotionPrimitives';
 import { useOverlayLayer } from '../hooks/useOverlayLayer';
 import { useFocusTrapAndRestore } from '../hooks/useFocusTrapAndRestore';
 import { computeNextVerticalIndex } from '../utils/settingsKeyboardNav';
@@ -329,7 +329,7 @@ export const VersionHistoryDialog = React.memo(function VersionHistoryDialog({
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
-                <button
+                <TactileButton
                   type="button"
                   disabled={creatingMilestone}
                   onClick={() => void handleCreateMilestone()}
@@ -342,8 +342,8 @@ export const VersionHistoryDialog = React.memo(function VersionHistoryDialog({
                     label={creatingMilestone ? '正在创建…' : '创建里程碑'}
                     reserveLabels={['创建里程碑', '正在创建…']}
                   />
-                </button>
-                <button
+                </TactileButton>
+                <TactileButton
                   type="button"
                   onClick={onClose}
                   aria-label="关闭版本历史浮窗"
@@ -351,7 +351,7 @@ export const VersionHistoryDialog = React.memo(function VersionHistoryDialog({
                   className="p-1.5 rounded-full hover:bg-[var(--surface-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
                 >
                   <X className="w-4 h-4" />
-                </button>
+                </TactileButton>
               </div>
             </div>
 
@@ -518,7 +518,7 @@ export const VersionHistoryDialog = React.memo(function VersionHistoryDialog({
                                     </span>
                                   </div>
                                 </div>
-                                <button
+                                <TactileButton
                                   type="button"
                                   aria-label="删除此快照"
                                   title="删除此快照"
@@ -531,7 +531,7 @@ export const VersionHistoryDialog = React.memo(function VersionHistoryDialog({
                                   className="absolute top-1.5 right-1.5 z-10 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1 rounded-full hover:bg-[var(--accent-danger-soft)] text-[var(--text-muted)] hover:text-[var(--accent-danger)] transition-opacity cursor-pointer"
                                 >
                                   <Trash2 className="w-3 h-3" />
-                                </button>
+                                </TactileButton>
                               </motion.div>
                             );
                           })}
@@ -561,7 +561,7 @@ export const VersionHistoryDialog = React.memo(function VersionHistoryDialog({
                           const active = viewMode === tab.id;
                           const Icon = tab.icon;
                           return (
-                            <button
+                            <TactileButton
                               key={tab.id}
                               ref={(el) => {
                                 viewModeTabRefs.current[tabIdx] = el;
@@ -592,16 +592,23 @@ export const VersionHistoryDialog = React.memo(function VersionHistoryDialog({
                                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                               }`}
                             >
-                              {active && (
-                                <motion.span
-                                  layoutId="versionHistoryViewModePill"
-                                  transition={springTransition}
-                                  className="absolute inset-0 rounded-full bg-[var(--accent-primary)]"
-                                />
-                              )}
+                              {active &&
+                                (reducedMotion ? (
+                                  <span
+                                    data-segmented-pill="static"
+                                    className="absolute inset-0 rounded-full bg-[var(--accent-primary)]"
+                                  />
+                                ) : (
+                                  <motion.span
+                                    data-segmented-pill="animated"
+                                    layoutId="versionHistoryViewModePill"
+                                    transition={springTransition}
+                                    className="absolute inset-0 rounded-full bg-[var(--accent-primary)]"
+                                  />
+                                ))}
                               <Icon className="relative z-10 w-3.5 h-3.5" />
                               <span className="relative z-10">{tab.label}</span>
-                            </button>
+                            </TactileButton>
                           );
                         })}
                       </div>
@@ -625,7 +632,7 @@ export const VersionHistoryDialog = React.memo(function VersionHistoryDialog({
                     {/* 复制与一键恢复 */}
                     {selectedSnapshot && (
                       <div className="flex items-center gap-2">
-                        <button
+                        <TactileButton
                           type="button"
                           onClick={() => void handleCopySnapshot()}
                           data-testid="version-history-copy"
@@ -643,9 +650,9 @@ export const VersionHistoryDialog = React.memo(function VersionHistoryDialog({
                             label={isCopied ? '已复制' : '复制快照内容'}
                             reserveLabels={['复制快照内容', '已复制']}
                           />
-                        </button>
+                        </TactileButton>
 
-                        <button
+                        <TactileButton
                           type="button"
                           disabled={restoringId !== null}
                           onClick={() => void handleRestore()}
@@ -663,7 +670,7 @@ export const VersionHistoryDialog = React.memo(function VersionHistoryDialog({
                             }
                             reserveLabels={['恢复为当前内容', '正在恢复…']}
                           />
-                        </button>
+                        </TactileButton>
                       </div>
                     )}
                   </div>

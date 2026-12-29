@@ -336,12 +336,6 @@ describe('同源轻雾化 8 套配色焦点光环与全站裸 outline-none 清�
       return out;
     };
 
-    // 显式放行 CommandPalette 与 FindReplaceBar 内嵌搜索输入框的既有焦点环豁免契约
-    const EXEMPT_OUTLINE_NONE_FILES = new Set([
-      'src/components/CommandPalette.tsx',
-      'src/components/FindReplaceBar.tsx',
-    ]);
-
     const componentsDir = path.resolve(process.cwd(), 'src/components');
     const ringViolations: string[] = [];
     const outlineBypassViolations: string[] = [];
@@ -353,10 +347,7 @@ describe('同源轻雾化 8 套配色焦点光环与全站裸 outline-none 清�
       if (/\bfocus-visible:ring-[12]\b/.test(content)) {
         ringViolations.push(rel);
       }
-      if (
-        !EXEMPT_OUTLINE_NONE_FILES.has(rel) &&
-        /\b(?:focus|focus-visible):outline-none\b/.test(content)
-      ) {
+      if (/\b(?:focus|focus-visible):outline-none\b/.test(content)) {
         outlineBypassViolations.push(rel);
       }
     }

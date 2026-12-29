@@ -1,5 +1,6 @@
 import { motion, type Transition } from 'motion/react';
 import { FileText, Loader2 } from 'lucide-react';
+import { useMotionConfig } from '../../contexts/MotionConfigContext';
 import type { FullTextSearchMatch } from '../../types/editor';
 import type { MergedSearchResult } from './types';
 import { getPaletteOptionId } from './keyboardController';
@@ -55,6 +56,7 @@ export function SearchResultList({
   darkMode,
   uiSpring,
 }: SearchResultListProps) {
+  const { reducedMotion } = useMotionConfig();
   if (!query.trim()) {
     return (
       <div
@@ -179,7 +181,7 @@ export function SearchResultList({
           darkMode ? 'text-[var(--text-muted)]' : 'text-[var(--text-muted)]'
         }`}
       >
-        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+        <Loader2 className={`w-3.5 h-3.5 ${reducedMotion ? '' : 'animate-spin'}`} />
         <span>正在检索工作区文档…</span>
       </div>
     );

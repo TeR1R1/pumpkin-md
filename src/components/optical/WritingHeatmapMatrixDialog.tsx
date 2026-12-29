@@ -19,7 +19,7 @@ import {
   UI_TOKEN_CLASSES,
 } from '../../theme';
 import { Z_CLASS } from '../../constants/zIndex';
-import { SmoothCollapse, SmoothSwap, useRetainedValue } from '../MotionPrimitives';
+import { SmoothCollapse, SmoothSwap, TactileButton, useRetainedValue } from '../MotionPrimitives';
 import { useDampedPointerParallax } from '../../hooks/useDampedPointerParallax';
 import { useOverlayLayer } from '../../hooks/useOverlayLayer';
 import { useFocusTrapAndRestore } from '../../hooks/useFocusTrapAndRestore';
@@ -449,13 +449,13 @@ export const WritingHeatmapMatrixDialog = React.memo(
                       >
                         一键创建并打开
                       </motion.button>
-                      <button
+                      <TactileButton
                         type="button"
                         onClick={() => setPendingCreateDateKey(null)}
                         className="px-2.5 py-1 rounded-full text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
                       >
                         取消
-                      </button>
+                      </TactileButton>
                     </div>
                   </div>
                 </SmoothCollapse>
@@ -501,7 +501,7 @@ export const WritingHeatmapMatrixDialog = React.memo(
                     className="inline-flex items-center"
                   >
                     {!confirmClearOpen ? (
-                      <button
+                      <TactileButton
                         type="button"
                         data-testid="heatmap-clear-trigger-btn"
                         onClick={() => setConfirmClearOpen(true)}
@@ -511,24 +511,24 @@ export const WritingHeatmapMatrixDialog = React.memo(
                       >
                         <Trash2 className="w-3 h-3" />
                         <span>清空轨迹</span>
-                      </button>
+                      </TactileButton>
                     ) : (
                       <div className="inline-flex items-center gap-1">
-                        <button
+                        <TactileButton
                           type="button"
                           data-testid="heatmap-clear-confirm-btn"
                           onClick={handleClearTrajectory}
                           className="px-2.5 py-1 rounded-full text-[11px] font-medium cursor-pointer transition-colors bg-[var(--accent-danger-soft)] text-[var(--accent-danger)] hover:bg-[var(--accent-danger-soft-hover)]"
                         >
                           确认清空
-                        </button>
-                        <button
+                        </TactileButton>
+                        <TactileButton
                           type="button"
                           onClick={() => setConfirmClearOpen(false)}
                           className="px-2 py-1 rounded-full text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
                         >
                           取消
-                        </button>
+                        </TactileButton>
                       </div>
                     )}
                   </SmoothSwap>
