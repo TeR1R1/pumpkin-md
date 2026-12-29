@@ -40,6 +40,7 @@ export interface HeatmapMatrixThemeTokens {
   badgeBg: string;
   badgeIcon: string;
   accentText: string;
+  streakBg: string;
   streakText: string;
 }
 
@@ -103,6 +104,7 @@ const DARK_TOKENS: Record<ColorPresetId, HeatmapMatrixThemeTokens> = {
     badgeBg: 'rgba(168, 199, 250, 0.16)',
     badgeIcon: '#A8C7FA',
     accentText: '#A8C7FA',
+    streakBg: 'rgba(253, 214, 99, 0.14)',
     streakText: '#FDD663',
   },
   aurora: {
@@ -164,6 +166,7 @@ const DARK_TOKENS: Record<ColorPresetId, HeatmapMatrixThemeTokens> = {
     badgeBg: 'rgba(120, 217, 236, 0.16)',
     badgeIcon: '#78D9EC',
     accentText: '#78D9EC',
+    streakBg: 'rgba(129, 201, 149, 0.15)',
     streakText: '#81C995',
   },
   editorial: {
@@ -225,6 +228,7 @@ const DARK_TOKENS: Record<ColorPresetId, HeatmapMatrixThemeTokens> = {
     badgeBg: 'rgba(253, 214, 99, 0.16)',
     badgeIcon: '#FDD663',
     accentText: '#FDD663',
+    streakBg: 'rgba(253, 214, 99, 0.16)',
     streakText: '#FFE08A',
   },
   mono: {
@@ -286,6 +290,7 @@ const DARK_TOKENS: Record<ColorPresetId, HeatmapMatrixThemeTokens> = {
     badgeBg: 'rgba(255, 255, 255, 0.12)',
     badgeIcon: '#E6EAF0',
     accentText: '#E6EAF0',
+    streakBg: 'rgba(255, 255, 255, 0.12)',
     streakText: '#FFFFFF',
   },
 };
@@ -350,7 +355,8 @@ const LIGHT_TOKENS: Record<ColorPresetId, HeatmapMatrixThemeTokens> = {
     badgeBg: 'rgba(11, 87, 208, 0.10)',
     badgeIcon: '#0B57D0',
     accentText: '#0B57D0',
-    streakText: '#B45309',
+    streakBg: 'rgba(180, 83, 9, 0.10)',
+    streakText: '#92400E',
   },
   aurora: {
     chassisStart: '#BCCAC6',
@@ -411,7 +417,8 @@ const LIGHT_TOKENS: Record<ColorPresetId, HeatmapMatrixThemeTokens> = {
     badgeBg: 'rgba(15, 118, 110, 0.11)',
     badgeIcon: '#0F766E',
     accentText: '#0F766E',
-    streakText: '#15803D',
+    streakBg: 'rgba(21, 128, 61, 0.10)',
+    streakText: '#166534',
   },
   editorial: {
     chassisStart: '#CEC4B7',
@@ -472,7 +479,8 @@ const LIGHT_TOKENS: Record<ColorPresetId, HeatmapMatrixThemeTokens> = {
     badgeBg: 'rgba(154, 52, 18, 0.10)',
     badgeIcon: '#9A3412',
     accentText: '#9A3412',
-    streakText: '#B45309',
+    streakBg: 'rgba(154, 52, 18, 0.10)',
+    streakText: '#9A3412',
   },
   mono: {
     chassisStart: '#C5C9CF',
@@ -533,6 +541,7 @@ const LIGHT_TOKENS: Record<ColorPresetId, HeatmapMatrixThemeTokens> = {
     badgeBg: 'rgba(31, 41, 55, 0.09)',
     badgeIcon: '#1F2937',
     accentText: '#0B57D0',
+    streakBg: 'rgba(31, 41, 55, 0.09)',
     streakText: '#0B57D0',
   },
 };

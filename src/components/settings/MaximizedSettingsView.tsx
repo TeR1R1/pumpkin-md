@@ -695,7 +695,7 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
                     ? darkMode
                       ? 'bg-[#FDD663]/14 text-[#FDD663] hover:bg-[#FDD663]/22 cursor-pointer'
                       : 'bg-[#D3E3FD] text-[#0B57D0] hover:bg-[#0B57D0]/20 cursor-pointer'
-                    : 'text-[var(--text-muted)]/75 cursor-default'
+                    : 'text-[var(--text-muted)] cursor-default disabled:opacity-100'
                 }`}
                 icon={<RotateCcw className="w-3 h-3 shrink-0" />}
               >

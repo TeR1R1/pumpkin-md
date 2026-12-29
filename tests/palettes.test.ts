@@ -13,6 +13,7 @@ import {
   LIGHT_STATUS_BADGE_STYLES,
   getStatusBadgeStyle,
 } from '../src/utils/markdownGrammar';
+import { getHeatmapMatrixThemeTokens } from '../src/components/optical/heatmapMatrixThemeTokens';
 import type { ColorPresetId, SemanticPalette } from '../src/types/editor';
 
 type Rgb = readonly [number, number, number];
@@ -475,10 +476,6 @@ describe('semantic palettes WCAG 2.1 AA contrast', () => {
     const nonTextChecks: Array<[string, Rgba, Rgb]> = [
       ['dark outline rail tick (/85)', withAlpha(darkMuted, 0.85), darkCanvas],
       ['light outline rail tick (/85)', withAlpha(lightMuted, 0.85), lightCanvas],
-      ['dark disabled reset icon (/75 on elevated)', withAlpha(darkMuted, 0.75), darkElevated],
-      ['dark disabled reset icon (/75 on card)', withAlpha(darkMuted, 0.75), darkCardBg],
-      ['light disabled reset icon (/75 on canvas)', withAlpha(lightMuted, 0.75), lightCanvas],
-      ['light disabled reset icon (/75 on card)', withAlpha(lightMuted, 0.75), lightCardBg],
       ['dark empty/drag icon (/80)', withAlpha(darkMuted, 0.8), darkElevated],
       ['light empty/drag icon (/80)', withAlpha(lightMuted, 0.8), lightElevated],
     ];
@@ -487,6 +484,21 @@ describe('semantic palettes WCAG 2.1 AA contrast', () => {
       assert.ok(
         ratio >= WCAG_AA_UI_NON_TEXT,
         `${label} composited contrast is ${ratio.toFixed(2)}:1 (< ${WCAG_AA_UI_NON_TEXT}:1)`
+      );
+    }
+
+    // 未修改态「恢复默认」胶囊已升级为不透明 --text-muted（>= 4.5:1）
+    const opaqueResetChecks: Array<[string, Rgb, Rgb]> = [
+      ['dark unmodified reset pill (opaque --text-muted on elevated)', darkMuted, darkElevated],
+      ['dark unmodified reset pill (opaque --text-muted on card)', darkMuted, darkCardBg],
+      ['light unmodified reset pill (opaque --text-muted on canvas)', lightMuted, lightCanvas],
+      ['light unmodified reset pill (opaque --text-muted on card)', lightMuted, lightCardBg],
+    ];
+    for (const [label, fg, bg] of opaqueResetChecks) {
+      const ratio = contrastRatio(fg, bg);
+      assert.ok(
+        ratio >= WCAG_AA_NORMAL_TEXT,
+        `${label} contrast is ${ratio.toFixed(2)}:1 (< ${WCAG_AA_NORMAL_TEXT}:1)`
       );
     }
 
@@ -561,5 +573,223 @@ describe('semantic palettes WCAG 2.1 AA contrast', () => {
       'utf-8'
     );
     assert.doesNotMatch(smartEditingSrc, /className="opacity-70 text-\[11px\]">→</);
+  });
+
+  it('verifies WCAG 2.1 AA composited contrast (>= 4.5:1) for slash menu, inline settings, version history, heatmap streak badges, and static source guards', () => {
+    const cssPath = path.resolve(process.cwd(), 'src/index.css');
+    const css = fs.readFileSync(cssPath, 'utf-8');
+    const rootVars = extractCssVars(css.match(/:root\s*\{([\s\S]*?)\n\}/)?.[1] ?? '');
+    const lightVars = extractCssVars(css.match(/\.light-mode\s*\{([\s\S]*?)\n\}/)?.[1] ?? '');
+
+    const darkCanvas = parseHexColor(DARK_CANVAS_BG);
+    const darkElevated = parseHexColor(DARK_ELEVATED_BG);
+    const lightCanvas = parseHexColor(LIGHT_CANVAS_BG);
+    const lightElevated = parseHexColor(LIGHT_ELEVATED_BG);
+
+    // 1. 斜杠快捷菜单深浅选中态（无透明度衰减）
+    const slashLightBg = parseHexColor('#D3E3FD');
+    const slashLightFg = parseHexColor('#0B57D0');
+    assert.ok(
+      contrastRatio(slashLightFg, slashLightBg) >= WCAG_AA_NORMAL_TEXT,
+      `Light slash selected text contrast is ${contrastRatio(slashLightFg, slashLightBg).toFixed(2)}:1`
+    );
+    const slashDarkTabBg = parseHexColor('#A8C7FA');
+    const slashDarkTabFg = parseHexColor('#062E6F');
+    assert.ok(
+      contrastRatio(slashDarkTabFg, slashDarkTabBg) >= WCAG_AA_NORMAL_TEXT,
+      `Dark slash active tab contrast is ${contrastRatio(slashDarkTabFg, slashDarkTabBg).toFixed(2)}:1`
+    );
+    const slashDarkRowBg = compositeOver([168, 199, 250, 0.2], darkElevated);
+    const slashDarkRowFg = parseHexColor('#A8C7FA');
+    assert.ok(
+      contrastRatio(slashDarkRowFg, slashDarkRowBg) >= WCAG_AA_NORMAL_TEXT,
+      `Dark slash selected row contrast is ${contrastRatio(slashDarkRowFg, slashDarkRowBg).toFixed(2)}:1`
+    );
+
+    // 2. 内嵌设置超链接伪元素在深浅双主题下的合成对比度
+    const inlinePseudoRules: Array<{ name: string; regex: RegExp; tintAlpha: number }> = [
+      {
+        name: 'cycle ::after',
+        regex:
+          /\.md-inline-cmd-inactive\[data-inline-cmd-type="cycle"\]\[data-inline-cmd-variant="cycle"\]::after\s*\{([^}]*)\}/,
+        tintAlpha: 0.08,
+      },
+      {
+        name: 'option active ::after',
+        regex:
+          /\.md-inline-cmd-inactive\[data-inline-cmd-type="cycle"\]\[data-inline-cmd-variant="option"\]\[data-inline-cmd-active="true"\]::after\s*\{([^}]*)\}/,
+        tintAlpha: 0.12,
+      },
+      {
+        name: 'action ::after',
+        regex: /\.md-inline-cmd-inactive\[data-inline-cmd-type="action"\]::after\s*\{([^}]*)\}/,
+        tintAlpha: 0,
+      },
+    ];
+    for (const rule of inlinePseudoRules) {
+      const match = css.match(rule.regex);
+      assert.ok(match, `Missing CSS rule for inline command ${rule.name}`);
+      const opacityMatch = match[1].match(/opacity:\s*([\d.]+)/);
+      const alpha = opacityMatch ? Number(opacityMatch[1]) : 1;
+      for (const [modeLabel, vars, baseBg] of [
+        ['dark', rootVars, darkCanvas],
+        ['light', lightVars, lightCanvas],
+      ] as const) {
+        const accent = parseHexColor(vars['--accent-primary']);
+        const pillBg =
+          rule.tintAlpha > 0
+            ? compositeOver([accent[0], accent[1], accent[2], rule.tintAlpha], baseBg)
+            : baseBg;
+        const compositedFg = compositeOver([accent[0], accent[1], accent[2], alpha], pillBg);
+        const ratio = contrastRatio(compositedFg, pillBg);
+        assert.ok(
+          ratio >= WCAG_AA_NORMAL_TEXT,
+          `${modeLabel} inline command ${rule.name} (opacity ${alpha}) contrast is ${ratio.toFixed(2)}:1 (< ${WCAG_AA_NORMAL_TEXT}:1)`
+        );
+      }
+    }
+
+    // 3. 版本历史弹窗选中卡片（徽章、时间戳）与 Diff 行号/删除符号
+    for (const [modeLabel, vars, panelBg, delMarkerHex] of [
+      ['dark', rootVars, darkElevated, rootVars['--accent-danger']],
+      ['light', lightVars, lightCanvas, '#B31412'],
+    ] as const) {
+      const selectedCardBg = compositeOver(parseRgbaColor(vars['--accent-primary-soft']), panelBg);
+      const secondaryFg = parseHexColor(vars['--text-secondary']);
+      assert.ok(
+        contrastRatio(secondaryFg, selectedCardBg) >= WCAG_AA_NORMAL_TEXT,
+        `${modeLabel} VersionHistory selected timestamp contrast is ${contrastRatio(secondaryFg, selectedCardBg).toFixed(2)}:1`
+      );
+
+      // 选中态里程碑实底反色徽章
+      const milestoneBg = parseHexColor(vars['--accent-primary']);
+      const milestoneFg = parseHexColor(vars['--accent-on-primary']);
+      assert.ok(
+        contrastRatio(milestoneFg, milestoneBg) >= WCAG_AA_NORMAL_TEXT,
+        `${modeLabel} VersionHistory selected milestone badge contrast is ${contrastRatio(milestoneFg, milestoneBg).toFixed(2)}:1`
+      );
+
+      // Diff 新增/删除行底色与行号/符号
+      const inputSubtleBg = compositeOver(parseRgbaColor(vars['--surface-input-subtle']), panelBg);
+      const addRowBg = compositeOver(parseRgbaColor(vars['--accent-success-soft']), inputSubtleBg);
+      const delRowBg = compositeOver(parseRgbaColor(vars['--accent-danger-soft']), inputSubtleBg);
+      assert.ok(
+        contrastRatio(secondaryFg, addRowBg) >= WCAG_AA_NORMAL_TEXT,
+        `${modeLabel} VersionHistory diff add line number contrast is ${contrastRatio(secondaryFg, addRowBg).toFixed(2)}:1`
+      );
+      assert.ok(
+        contrastRatio(secondaryFg, delRowBg) >= WCAG_AA_NORMAL_TEXT,
+        `${modeLabel} VersionHistory diff remove line number contrast is ${contrastRatio(secondaryFg, delRowBg).toFixed(2)}:1`
+      );
+      assert.ok(
+        contrastRatio(parseHexColor(vars['--accent-success']), addRowBg) >= WCAG_AA_NORMAL_TEXT,
+        `${modeLabel} VersionHistory diff + marker contrast is ${contrastRatio(parseHexColor(vars['--accent-success']), addRowBg).toFixed(2)}:1`
+      );
+      assert.ok(
+        contrastRatio(parseHexColor(delMarkerHex), delRowBg) >= WCAG_AA_NORMAL_TEXT,
+        `${modeLabel} VersionHistory diff − marker (${delMarkerHex}) contrast is ${contrastRatio(parseHexColor(delMarkerHex), delRowBg).toFixed(2)}:1`
+      );
+    }
+
+    // 4. 光学热力晶阵「连续 N 天」徽章（4 套预设 × 深浅双主题）
+    for (const presetId of PRESET_IDS) {
+      for (const [darkMode, surfaces] of [
+        [true, [darkCanvas, darkElevated] as const],
+        [false, [lightCanvas, lightElevated] as const],
+      ] as const) {
+        const tokens = getHeatmapMatrixThemeTokens(darkMode, presetId);
+        const fg = parseHexColor(tokens.streakText);
+        const streakBgRgba = parseRgbaColor(tokens.streakBg);
+        for (const surface of surfaces) {
+          const compositedBg = compositeOver(streakBgRgba, surface);
+          const ratio = contrastRatio(fg, compositedBg);
+          assert.ok(
+            ratio >= WCAG_AA_NORMAL_TEXT,
+            `Heatmap streak badge (${darkMode ? 'dark' : 'light'} ${presetId}: ${tokens.streakText} on ${tokens.streakBg}) contrast is ${ratio.toFixed(2)}:1 (< ${WCAG_AA_NORMAL_TEXT}:1)`
+          );
+        }
+      }
+    }
+
+    // 5. 源码静态守卫：防止再次引入 --text-muted 透明叠加或浅色选中态降透明写法
+    const slashSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/SlashAndLineHelperPopovers.tsx'),
+      'utf-8'
+    );
+    assert.doesNotMatch(
+      slashSrc,
+      /text-\[#(?:0B57D0|A8C7FA)\]\/(?:80|90)\b/,
+      'SlashAndLineHelperPopovers.tsx must not attenuate selected text with /80 or /90'
+    );
+    assert.doesNotMatch(
+      slashSrc,
+      /tabular-nums\s+opacity-75/,
+      'SlashAndLineHelperPopovers.tsx must not apply opacity-75 to recentCount badge'
+    );
+
+    const todosSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/commandPalette/TodosResultList.tsx'),
+      'utf-8'
+    );
+    assert.doesNotMatch(
+      todosSrc,
+      /text-\[var\(--text-muted\)\]\s+opacity-(?:60|75)\b|opacity-(?:60|75)\s+text-\[var\(--text-muted\)\]/,
+      'TodosResultList.tsx must not stack opacity-60/75 onto --text-muted'
+    );
+    assert.doesNotMatch(
+      todosSrc,
+      /<p\s+className="[^"]*\bopacity-75\b/,
+      'TodosResultList.tsx empty/hint paragraphs must not apply opacity-75 on --text-muted'
+    );
+
+    const explorerSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/explorer/ExplorerPanelContent.tsx'),
+      'utf-8'
+    );
+    assert.doesNotMatch(
+      explorerSrc,
+      /<span\s+className="tabular-nums opacity-75">\{starredNodes\.length\}<\/span>/,
+      'ExplorerPanelContent.tsx must not apply opacity-75 to starred section count'
+    );
+
+    const maxSettingsSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/settings/MaximizedSettingsView.tsx'),
+      'utf-8'
+    );
+    assert.doesNotMatch(
+      maxSettingsSrc,
+      /text-\[var\(--text-muted\)\]\/75\b/,
+      'MaximizedSettingsView.tsx must not apply /75 to --text-muted on unmodified reset pill'
+    );
+    assert.match(
+      maxSettingsSrc,
+      /text-\[var\(--text-muted\)\]\s+cursor-default\s+disabled:opacity-100/,
+      'MaximizedSettingsView.tsx unmodified reset pill should keep disabled:opacity-100'
+    );
+
+    const versionHistorySrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/VersionHistoryDialog.tsx'),
+      'utf-8'
+    );
+    assert.match(
+      versionHistorySrc,
+      /selectedBadgeClass:/,
+      'VersionHistoryDialog.tsx must define selectedBadgeClass to avoid double-stacking --accent-primary-soft'
+    );
+    assert.match(
+      versionHistorySrc,
+      /text-\[#B31412\]/,
+      'VersionHistoryDialog.tsx must use high-contrast #B31412 for light-mode diff remove marker'
+    );
+
+    const heatmapDialogSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/optical/WritingHeatmapMatrixDialog.tsx'),
+      'utf-8'
+    );
+    assert.match(
+      heatmapDialogSrc,
+      /backgroundColor:\s*tokens\.streakBg/,
+      'WritingHeatmapMatrixDialog.tsx must bind heatmap-streak-badge background to tokens.streakBg'
+    );
   });
 });

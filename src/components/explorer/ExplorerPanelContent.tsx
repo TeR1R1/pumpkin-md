@@ -494,7 +494,7 @@ export const ExplorerPanelContent = React.memo(function ExplorerPanelContent({
           <div data-testid="explorer-starred-section" className="pb-2.5">
             <div className="flex items-center justify-between px-3 py-1 text-[11px] font-medium text-[var(--text-muted)] select-none">
               <span>已收藏</span>
-              <span className="tabular-nums opacity-75">{starredNodes.length}</span>
+              <span className="tabular-nums">{starredNodes.length}</span>
             </div>
             <div role="list" aria-label="已收藏文档" className="space-y-0.5">
               <AnimatePresence initial={false}>

@@ -61,19 +61,22 @@ type DetailViewMode = 'diff' | 'preview';
 
 const SNAPSHOT_LABEL_META: Record<
   DocSnapshotLabel,
-  { text: string; badgeClass: string }
+  { text: string; badgeClass: string; selectedBadgeClass: string }
 > = {
   milestone: {
     text: '里程碑',
     badgeClass: 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]',
+    selectedBadgeClass: 'bg-[var(--accent-primary)] text-[var(--accent-on-primary)]',
   },
   'pre-restore': {
     text: '恢复前备份',
     badgeClass: 'bg-[var(--surface-hover)] text-[var(--accent-warning)]',
+    selectedBadgeClass: 'bg-[var(--surface-elevated)] text-[var(--accent-warning)]',
   },
   auto: {
     text: '自动快照',
-    badgeClass: 'bg-[var(--surface-hover)] text-[var(--text-muted)]',
+    badgeClass: 'bg-[var(--surface-hover)] text-[var(--text-secondary)]',
+    selectedBadgeClass: 'bg-[var(--surface-elevated)] text-[var(--text-secondary)]',
   },
 };
 
@@ -470,17 +473,33 @@ export const VersionHistoryDialog = React.memo(function VersionHistoryDialog({
                                   )}
                                   <div className="relative z-10 flex items-center justify-between gap-1.5 pr-6">
                                     <span
-                                      className={`inline-flex items-center px-1.5 py-0.5 rounded-full text-[11px] font-medium ${labelMeta.badgeClass}`}
+                                      className={`inline-flex items-center px-1.5 py-0.5 rounded-full text-[11px] font-medium ${
+                                        isSelected
+                                          ? labelMeta.selectedBadgeClass
+                                          : labelMeta.badgeClass
+                                      }`}
                                     >
                                       {labelMeta.text}
                                     </span>
-                                    <span className="text-[11px] tabular-nums text-[var(--text-muted)]">
+                                    <span
+                                      className={`text-[11px] tabular-nums ${
+                                        isSelected
+                                          ? 'text-[var(--text-secondary)]'
+                                          : 'text-[var(--text-muted)]'
+                                      }`}
+                                    >
                                       {formatRelativeSnapshotTime(snap.createdAt)}
                                     </span>
                                   </div>
 
                                   <div className="relative z-10 mt-1.5 flex items-center justify-between gap-2 text-[11px] font-editorial-mono tabular-nums">
-                                    <span className="text-[var(--text-muted)] truncate">
+                                    <span
+                                      className={`truncate ${
+                                        isSelected
+                                          ? 'text-[var(--text-secondary)]'
+                                          : 'text-[var(--text-muted)]'
+                                      }`}
+                                    >
                                       {formatSnapshotTimestamp(snap.createdAt)}
                                     </span>
                                     <span className="shrink-0 text-[var(--text-secondary)]">
@@ -704,8 +723,14 @@ export const VersionHistoryDialog = React.memo(function VersionHistoryDialog({
                                 const markerCls = isAdd
                                   ? 'text-[var(--accent-success)] font-semibold'
                                   : isRemove
-                                  ? 'text-[var(--accent-danger)] font-semibold'
+                                  ? darkMode
+                                    ? 'text-[var(--accent-danger)] font-semibold'
+                                    : 'text-[#B31412] font-semibold'
                                   : 'text-[var(--text-muted)]';
+                                const lineNumCls =
+                                  isAdd || isRemove
+                                    ? 'text-[var(--text-secondary)]'
+                                    : 'text-[var(--text-muted)]';
                                 const textCls =
                                   isAdd || isRemove
                                     ? 'text-[var(--text-primary)]'
@@ -716,10 +741,14 @@ export const VersionHistoryDialog = React.memo(function VersionHistoryDialog({
                                     key={`${row.type}-${row.oldLineNumber ?? 'n'}-${row.newLineNumber ?? 'n'}-${idx}`}
                                     className={`flex items-start px-2 py-0.5 ${rowBg}`}
                                   >
-                                    <span className="w-9 shrink-0 text-right pr-2 select-none tabular-nums text-[11px] text-[var(--text-muted)]">
+                                    <span
+                                      className={`w-9 shrink-0 text-right pr-2 select-none tabular-nums text-[11px] ${lineNumCls}`}
+                                    >
                                       {row.oldLineNumber ?? ''}
                                     </span>
-                                    <span className="w-9 shrink-0 text-right pr-2 select-none tabular-nums text-[11px] text-[var(--text-muted)]">
+                                    <span
+                                      className={`w-9 shrink-0 text-right pr-2 select-none tabular-nums text-[11px] ${lineNumCls}`}
+                                    >
                                       {row.newLineNumber ?? ''}
                                     </span>
                                     <span

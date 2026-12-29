@@ -255,7 +255,7 @@ export const WritingHeatmapMatrixDialog = React.memo(
                         data-testid="heatmap-streak-badge"
                         className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium font-editorial-mono tabular-nums shrink-0"
                         style={{
-                          backgroundColor: tokens.badgeBg,
+                          backgroundColor: tokens.streakBg,
                           color: tokens.streakText,
                         }}
                       >
