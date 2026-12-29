@@ -13,6 +13,10 @@ export interface SoundscapeResonatorSvgProps {
   isHovered: boolean;
   isPlaying: boolean;
   muted: boolean;
+  /** 连续阻尼能量包络 [0, 1]，消除启停/静音单帧硬跳 */
+  energyEnvelope?: number;
+  /** 连续阻尼悬停权重 [0, 1]，平滑驱动顶部镜面高光增强 */
+  hoverWeight?: number;
   spectrum: SoundscapeSpectrumEnvelope;
   phaseRad: number;
   mix: SoundscapeMix;
@@ -58,6 +62,8 @@ export const SoundscapeResonatorSvg = React.memo(function SoundscapeResonatorSvg
   isHovered,
   isPlaying,
   muted,
+  energyEnvelope,
+  hoverWeight,
   spectrum,
   phaseRad,
   mix,
@@ -73,8 +79,20 @@ export const SoundscapeResonatorSvg = React.memo(function SoundscapeResonatorSvg
     [pointerNorm.x, pointerNorm.y, reducedMotion, isHovered]
   );
 
-  // 播放且未静音时融合频谱包络与通道权重；reducedMotion 下保持柔和稳态几何，零 rAF 抖动
-  const activeEnergy = isPlaying && !muted ? Math.max(0.14, masterVolume) : 0;
+  // 由连续阻尼能量包络与平滑悬停权重驱动驻波、干涉环与镜面高光，彻底消除布尔三元单帧硬跳
+  const resolvedEnvelope =
+    typeof energyEnvelope === 'number' && Number.isFinite(energyEnvelope)
+      ? Math.max(0, Math.min(1, energyEnvelope))
+      : isPlaying && !muted
+      ? 1
+      : 0;
+  const resolvedHoverWeight = reducedMotion
+    ? 0
+    : typeof hoverWeight === 'number' && Number.isFinite(hoverWeight)
+    ? Math.max(0, Math.min(1, hoverWeight))
+    : optics.hoverBoost;
+
+  const activeEnergy = resolvedEnvelope * Math.max(0.14, masterVolume);
   const lowEnergy = reducedMotion
     ? activeEnergy * (0.28 + mix.brown * 0.45 + mix.fire * 0.25)
     : activeEnergy * (0.18 + spectrum.low * 0.85 + mix.brown * 0.25);
@@ -94,11 +112,11 @@ export const SoundscapeResonatorSvg = React.memo(function SoundscapeResonatorSvg
         48,
         276,
         CY,
-        isPlaying && !muted ? 5 + lowEnergy * 16 : 2.5,
+        2.5 + resolvedEnvelope * 2.5 + lowEnergy * 16,
         2,
         effectivePhase * 0.75
       ),
-    [isPlaying, muted, lowEnergy, effectivePhase]
+    [resolvedEnvelope, lowEnergy, effectivePhase]
   );
 
   const waveMidPath = useMemo(
@@ -107,11 +125,11 @@ export const SoundscapeResonatorSvg = React.memo(function SoundscapeResonatorSvg
         48,
         276,
         CY,
-        isPlaying && !muted ? 4 + midEnergy * 13 : 1.8,
+        1.8 + resolvedEnvelope * 2.2 + midEnergy * 13,
         3.5,
         -effectivePhase * 1.1 + 1.2
       ),
-    [isPlaying, muted, midEnergy, effectivePhase]
+    [resolvedEnvelope, midEnergy, effectivePhase]
   );
 
   const waveHighPath = useMemo(
@@ -120,11 +138,11 @@ export const SoundscapeResonatorSvg = React.memo(function SoundscapeResonatorSvg
         48,
         276,
         CY,
-        isPlaying && !muted ? 3 + highEnergy * 10 : 1.2,
+        1.2 + resolvedEnvelope * 1.8 + highEnergy * 10,
         6,
         effectivePhase * 1.6 + 2.4
       ),
-    [isPlaying, muted, highEnergy, effectivePhase]
+    [resolvedEnvelope, highEnergy, effectivePhase]
   );
 
   const cavityClipId = `resonator-cavity-${uid}`;
@@ -174,8 +192,8 @@ export const SoundscapeResonatorSvg = React.memo(function SoundscapeResonatorSvg
         </linearGradient>
 
         <radialGradient id={coreGlowId} cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stopColor={tokens.coreGlow} stopOpacity={isPlaying && !muted ? 0.85 : 0.25} />
-          <stop offset="55%" stopColor={tokens.coreGlow} stopOpacity={isPlaying && !muted ? 0.28 : 0.08} />
+          <stop offset="0%" stopColor={tokens.coreGlow} stopOpacity={0.25 + resolvedEnvelope * 0.6} />
+          <stop offset="55%" stopColor={tokens.coreGlow} stopOpacity={0.08 + resolvedEnvelope * 0.2} />
           <stop offset="100%" stopColor={tokens.coreGlow} stopOpacity="0" />
         </radialGradient>
 
@@ -218,7 +236,7 @@ export const SoundscapeResonatorSvg = React.memo(function SoundscapeResonatorSvg
           rx={56 + lowEnergy * 18}
           ry={38 + lowEnergy * 12}
           fill={`url(#${dispCoolId})`}
-          opacity={isPlaying && !muted ? 0.55 + overallEnergy * 0.45 : 0.22}
+          opacity={0.22 + resolvedEnvelope * 0.33 + overallEnergy * 0.45}
         />
         <ellipse
           cx={CX + 26 - optics.dispersionShiftX}
@@ -226,7 +244,7 @@ export const SoundscapeResonatorSvg = React.memo(function SoundscapeResonatorSvg
           rx={52 + highEnergy * 16}
           ry={34 + highEnergy * 10}
           fill={`url(#${dispWarmId})`}
-          opacity={isPlaying && !muted ? 0.5 + overallEnergy * 0.45 : 0.18}
+          opacity={0.18 + resolvedEnvelope * 0.32 + overallEnergy * 0.45}
         />
 
         {/* 核心声场辉光 */}
@@ -255,7 +273,7 @@ export const SoundscapeResonatorSvg = React.memo(function SoundscapeResonatorSvg
           stroke={tokens.waveLow}
           strokeWidth="2.1"
           strokeLinecap="round"
-          opacity={isPlaying && !muted ? 0.78 : 0.28}
+          opacity={0.28 + resolvedEnvelope * 0.5}
         />
         <path
           d={waveMidPath}
@@ -263,7 +281,7 @@ export const SoundscapeResonatorSvg = React.memo(function SoundscapeResonatorSvg
           stroke={tokens.waveMid}
           strokeWidth="1.5"
           strokeLinecap="round"
-          opacity={isPlaying && !muted ? 0.72 : 0.24}
+          opacity={0.24 + resolvedEnvelope * 0.48}
         />
         <path
           d={waveHighPath}
@@ -271,7 +289,7 @@ export const SoundscapeResonatorSvg = React.memo(function SoundscapeResonatorSvg
           stroke={tokens.waveHigh}
           strokeWidth="1.1"
           strokeLinecap="round"
-          opacity={isPlaying && !muted ? 0.65 : 0.2}
+          opacity={0.2 + resolvedEnvelope * 0.45}
         />
 
         {/* 蚀刻精密微刻度环与多层光学驻波干涉环 */}
@@ -316,9 +334,9 @@ export const SoundscapeResonatorSvg = React.memo(function SoundscapeResonatorSvg
             r={outerRingR}
             fill="none"
             stroke={tokens.waveLow}
-            strokeWidth={isPlaying && !muted ? 1.6 : 1.0}
+            strokeWidth={1.0 + resolvedEnvelope * 0.6}
             strokeDasharray="6 4"
-            opacity={isPlaying && !muted ? 0.55 + lowEnergy * 0.35 : 0.22}
+            opacity={0.22 + resolvedEnvelope * 0.33 + lowEnergy * 0.35}
           />
           <circle
             cx={CX}
@@ -326,8 +344,8 @@ export const SoundscapeResonatorSvg = React.memo(function SoundscapeResonatorSvg
             r={midRingR}
             fill="none"
             stroke={tokens.waveMid}
-            strokeWidth={isPlaying && !muted ? 1.5 : 0.95}
-            opacity={isPlaying && !muted ? 0.62 + midEnergy * 0.32 : 0.26}
+            strokeWidth={0.95 + resolvedEnvelope * 0.55}
+            opacity={0.26 + resolvedEnvelope * 0.36 + midEnergy * 0.32}
           />
           <circle
             cx={CX}
@@ -335,8 +353,8 @@ export const SoundscapeResonatorSvg = React.memo(function SoundscapeResonatorSvg
             r={innerRingR}
             fill="none"
             stroke={tokens.waveHigh}
-            strokeWidth={isPlaying && !muted ? 1.4 : 0.9}
-            opacity={isPlaying && !muted ? 0.68 + highEnergy * 0.28 : 0.28}
+            strokeWidth={0.9 + resolvedEnvelope * 0.5}
+            opacity={0.28 + resolvedEnvelope * 0.4 + highEnergy * 0.28}
           />
 
           {/* 中心光学共鸣核 */}
@@ -345,18 +363,18 @@ export const SoundscapeResonatorSvg = React.memo(function SoundscapeResonatorSvg
             cy={CY}
             r={5.5 + overallEnergy * 2.8}
             fill={tokens.waveMid}
-            opacity={isPlaying && !muted ? 0.9 : 0.38}
+            opacity={0.38 + resolvedEnvelope * 0.52}
           />
           <circle
             cx={CX}
             cy={CY}
             r="2.4"
             fill={darkMode ? '#FFFFFF' : '#F8FAFD'}
-            opacity={isPlaying && !muted ? 0.95 : 0.55}
+            opacity={0.55 + resolvedEnvelope * 0.4}
           />
         </g>
 
-        {/* 石英玻璃顶部弧面镜面高光带（随指针轻柔滑移） */}
+        {/* 石英玻璃顶部弧面镜面高光带（随指针与平滑悬停权重轻柔滑移） */}
         <rect
           x={62 + optics.specularShiftX}
           y={25 + optics.specularShiftY * 0.35}
@@ -364,7 +382,7 @@ export const SoundscapeResonatorSvg = React.memo(function SoundscapeResonatorSvg
           height="24"
           rx="12"
           fill={`url(#${specGradId})`}
-          opacity={0.7 + optics.hoverBoost * 0.16}
+          opacity={0.7 + resolvedHoverWeight * 0.16}
         />
         {/* 底部玻璃内反射微弧光 */}
         <path

@@ -1,4 +1,5 @@
 import React, { useId } from 'react';
+import { useMotionConfig } from '../../contexts/MotionConfigContext';
 import type { HeatmapMatrixThemeTokens } from './heatmapMatrixThemeTokens';
 import type {
   HeatmapIntensityLevel,
@@ -51,8 +52,18 @@ export const WritingHeatmapMatrixSvg = React.memo(function WritingHeatmapMatrixS
   onStagePointerLeave,
 }: WritingHeatmapMatrixSvgProps) {
   const uid = useId().replace(/:/g, '');
+  const { animDurationScale } = useMotionConfig();
   const sheenOffsetX = reducedMotion ? 0 : pointerNorm.x * 16;
   const sheenOffsetY = reducedMotion ? 0 : pointerNorm.y * 8;
+  const focusDurationMs = Math.round(180 * animDurationScale);
+  const glowTransitionStyle = reducedMotion
+    ? undefined
+    : { transition: `opacity ${focusDurationMs}ms ease-out` };
+  const prismStrokeTransitionStyle = reducedMotion
+    ? undefined
+    : {
+        transition: `stroke ${focusDurationMs}ms ease-out, stroke-width ${focusDurationMs}ms ease-out`,
+      };
 
   // 提取第 0 列 7 行的真实星期缩略标签（每行跨列同星期）
   const rowWeekdayLabels = [0, 1, 2, 3, 4, 5, 6].map((row) => {
@@ -304,6 +315,7 @@ export const WritingHeatmapMatrixSvg = React.memo(function WritingHeatmapMatrixS
                     fill={levelToken.glow}
                     filter={`url(#${uid}-soft-glow)`}
                     opacity={isHovered ? 0.95 : 0.58}
+                    style={glowTransitionStyle}
                     pointerEvents="none"
                   />
                 )}
@@ -318,6 +330,7 @@ export const WritingHeatmapMatrixSvg = React.memo(function WritingHeatmapMatrixS
                   fill={`url(#${uid}-lvl-${cell.level})`}
                   stroke={isHovered || isSelected ? tokens.hoverStroke : levelToken.border}
                   strokeWidth={isHovered || isSelected ? 1.35 : 0.85}
+                  style={prismStrokeTransitionStyle}
                 />
 
                 {/* 棱晶左上光学切面高光条 */}
@@ -328,20 +341,20 @@ export const WritingHeatmapMatrixSvg = React.memo(function WritingHeatmapMatrixS
                   pointerEvents="none"
                 />
 
-                {/* 悬停态克制光学内晕边框 */}
-                {(isHovered || isSelected) && (
-                  <rect
-                    x={x + 1.5}
-                    y={y + 1.5}
-                    width={CELL_W - 3}
-                    height={CELL_H - 3}
-                    rx={4}
-                    fill="none"
-                    stroke={tokens.hoverGlow}
-                    strokeWidth={1.6}
-                    pointerEvents="none"
-                  />
-                )}
+                {/* 悬停/选中态克制光学聚焦内晕边框（平滑透明度阻尼过渡） */}
+                <rect
+                  x={x + 1.5}
+                  y={y + 1.5}
+                  width={CELL_W - 3}
+                  height={CELL_H - 3}
+                  rx={4}
+                  fill="none"
+                  stroke={tokens.hoverGlow}
+                  strokeWidth={1.6}
+                  opacity={isHovered || isSelected ? 1 : 0}
+                  style={glowTransitionStyle}
+                  pointerEvents="none"
+                />
 
                 {/* 当日焦点微光环 */}
                 {cell.isToday && (

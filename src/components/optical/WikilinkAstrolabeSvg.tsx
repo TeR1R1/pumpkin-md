@@ -560,7 +560,8 @@ export const WikilinkAstrolabeSvg = React.memo(function WikilinkAstrolabeSvg({
             stroke={tokens.orbitRing1}
             strokeWidth={1.2}
           />
-          <circle
+          <motion.circle
+            data-testid="astrolabe-outer-orbit-ring"
             cx={ASTROLABE_CENTER}
             cy={ASTROLABE_CENTER}
             r={ASTROLABE_RING2_RADIUS}
@@ -568,7 +569,9 @@ export const WikilinkAstrolabeSvg = React.memo(function WikilinkAstrolabeSvg({
             stroke={tokens.orbitRing2}
             strokeWidth={1}
             strokeDasharray="3 4"
-            opacity={showTwoHop ? 1 : 0.35}
+            initial={false}
+            animate={{ opacity: showTwoHop ? 1 : 0.35 }}
+            transition={reducedMotion ? INSTANT_TRANSITION : beamTransition}
           />
 
           {/* Ambient Center Optical Halo */}
@@ -747,7 +750,8 @@ export const WikilinkAstrolabeSvg = React.memo(function WikilinkAstrolabeSvg({
 
       {/* === FACETED JEWEL NODES WITH POLAR SPRING RE-CENTERING & DAMPED MAGNETIC HOVER === */}
       <g>
-        {visibleNodes.map((node) => {
+        <AnimatePresence initial={false}>
+          {visibleNodes.map((node) => {
           const isCenter = node.hop === 0;
           const isSelected = node.id === selectedNodeId;
           const isHovered = node.id === hoveredNodeId;
@@ -799,6 +803,11 @@ export const WikilinkAstrolabeSvg = React.memo(function WikilinkAstrolabeSvg({
                 y: targetY,
                 opacity: isConnected ? 1 : 0.36,
               }}
+              exit={
+                reducedMotion
+                  ? { opacity: 0 }
+                  : { x: ASTROLABE_CENTER, y: ASTROLABE_CENTER, opacity: 0, scale: 0.72 }
+              }
               transition={beamTransition}
               onPointerEnter={() => onHoverNode(node.id)}
               onPointerLeave={() => {
@@ -930,7 +939,8 @@ export const WikilinkAstrolabeSvg = React.memo(function WikilinkAstrolabeSvg({
               )}
             </motion.g>
           );
-        })}
+          })}
+        </AnimatePresence>
       </g>
 
       {/* Isolated Star Guidance Copy inside Empty Dial */}

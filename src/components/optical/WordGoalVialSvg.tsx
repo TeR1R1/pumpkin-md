@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useMemo, useRef } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { INSTANT_TRANSITION } from '../../contexts/MotionConfigContext';
+import { INSTANT_TRANSITION, useMotionConfig } from '../../contexts/MotionConfigContext';
 import {
   VIAL_BUBBLE_SPECS,
   VIAL_GRADUATION_TICKS,
@@ -107,6 +107,7 @@ export const WordGoalVialSvg = React.memo(function WordGoalVialSvg({
   hidePedestalShadow = false,
 }: WordGoalVialSvgProps) {
   const uid = useId().replace(/:/g, '');
+  const { uiResizeTransition } = useMotionConfig();
   const bubbleContainerRef = useRef<SVGGElement | null>(null);
   const milestoneMap = useMemo(() => {
     const map = new Map<number, VialMilestoneState>();
@@ -120,17 +121,7 @@ export const WordGoalVialSvg = React.memo(function WordGoalVialSvg({
   const milestonePulseDurationMs = Math.round(560 * animDurationScale);
   const sweepDurationMs = Math.round(920 * animDurationScale);
   const specularShiftX = reducedMotion ? 0 : (waveFrame.hoverOffsetX ?? 0) * 3.4;
-  const reachedAuraTransition = useMemo(
-    () =>
-      reducedMotion
-        ? INSTANT_TRANSITION
-        : {
-            type: 'tween' as const,
-            duration: Number((0.36 * animDurationScale).toFixed(3)),
-            ease: 'easeOut' as const,
-          },
-    [reducedMotion, animDurationScale]
-  );
+  const reachedAuraTransition = reducedMotion ? INSTANT_TRANSITION : uiResizeTransition;
 
   const waves = useMemo(
     () =>
@@ -144,7 +135,7 @@ export const WordGoalVialSvg = React.memo(function WordGoalVialSvg({
         amplitude: reducedMotion ? 0 : waveFrame.amplitude,
         tilt: reducedMotion ? 0 : waveFrame.tilt,
         segments: 20,
-        gravityAngleRad: reducedMotion ? undefined : waveFrame.gravityAngleRad,
+        gravityAngleRad: waveFrame.gravityAngleRad,
       }),
     [
       reducedMotion,
@@ -157,9 +148,9 @@ export const WordGoalVialSvg = React.memo(function WordGoalVialSvg({
     ]
   );
 
-  // 液体纵深渐变沿重力方向自动旋转，倾斜/平躺时保持由底向液面的光学层次
+  // 液体纵深渐变沿重力方向自动旋转，倾斜/平躺时（含 reducedMotion 静态重力态）保持由底向液面的光学层次
   const liquidGradVector = useMemo(() => {
-    const gAngle = reducedMotion ? undefined : waveFrame.gravityAngleRad;
+    const gAngle = waveFrame.gravityAngleRad;
     if (typeof gAngle !== 'number' || !Number.isFinite(gAngle)) {
       return { x1: '0%', y1: '100%', x2: '0%', y2: '0%' };
     }
@@ -171,7 +162,7 @@ export const WordGoalVialSvg = React.memo(function WordGoalVialSvg({
       x2: `${(50 - gx * 50).toFixed(1)}%`,
       y2: `${(50 - gy * 50).toFixed(1)}%`,
     };
-  }, [reducedMotion, waveFrame.gravityAngleRad]);
+  }, [waveFrame.gravityAngleRad]);
 
   const showBubbles = !reducedMotion && waves.liquidHeight > 14;
 
