@@ -7,7 +7,13 @@ import {
   shouldFlushDebouncedDocCache,
 } from '../utils/workspaceSyncRaces';
 import { scheduleCaretIdleReset } from '../utils/caretMotionHelpers';
-import { computeEditPushAction } from '../utils/editPushDiffHelpers';
+import {
+  computeEditDiffBounds,
+  computeEditPushAction,
+  resolveLineInfoWithIndex,
+  type EditDiffBounds,
+} from '../utils/editPushDiffHelpers';
+import type { DocLineIndex } from './editorState/useDocumentDerivedMetrics';
 import {
   markHeadingFoldRemapped,
   moveHeadingSectionLines,
@@ -54,38 +60,68 @@ export interface SelectionLineColResult {
   eLine: number;
 }
 
+export interface SelectionLineColContext {
+  docLineIndex?: DocLineIndex | null;
+  oldContent?: string;
+  editDiff?: EditDiffBounds | null;
+}
+
 /**
- * 零拷贝扫描文本中的换行符，直接计算选区起止行号（1-based）、起始列号（1-based）
- * 以及 `selStart` 之前最后一个换行符的索引（未找到时为 -1），避免分配光标前全文切片字符串。
+ * 计算选区起止行号（1-based）、起始列号（1-based）以及 `selStart` 之前最后一个换行符的索引（未找到时为 -1）。
+ * 优先复用传入的 `DocLineIndex`（匹配当前内容或编辑前内容时均为 O(log N + Δ)）；
+ * 未传入索引或索引内容不匹配时优雅回退至零拷贝线性换行符扫描。
  */
 export function computeSelectionLineCol(
   content: string,
   selStart: number,
-  selEnd: number
+  selEnd: number,
+  lineIndexOrContext?: DocLineIndex | SelectionLineColContext | null
 ): SelectionLineColResult {
   const len = content.length;
   const clampedStart = Math.max(0, Math.min(len, selStart));
   const clampedEnd = Math.max(clampedStart, Math.min(len, selEnd));
 
-  let sLine = 1;
-  let lastNl = -1;
-  let pos = content.indexOf('\n', 0);
-  while (pos !== -1 && pos < clampedStart) {
-    sLine++;
-    lastNl = pos;
-    pos = content.indexOf('\n', pos + 1);
-  }
-  const sCol = clampedStart - lastNl;
-
-  let eLine = sLine;
-  if (clampedEnd > clampedStart) {
-    while (pos !== -1 && pos < clampedEnd) {
-      eLine++;
-      pos = content.indexOf('\n', pos + 1);
+  let opts: { docLineIndex?: DocLineIndex | null; oldContent?: string; editDiff?: EditDiffBounds | null } | undefined;
+  let hasIndex = false;
+  if (lineIndexOrContext) {
+    const isDirect = 'getLineAndColFromOffset' in lineIndexOrContext;
+    const docLineIndex = isDirect ? lineIndexOrContext : lineIndexOrContext.docLineIndex;
+    const oldContent = isDirect ? undefined : lineIndexOrContext.oldContent;
+    if (
+      docLineIndex &&
+      (docLineIndex.content === content ||
+        (oldContent !== undefined && docLineIndex.content === oldContent))
+    ) {
+      hasIndex = true;
+      opts = {
+        docLineIndex,
+        oldContent,
+        editDiff:
+          docLineIndex.content === content
+            ? null
+            : (!isDirect ? lineIndexOrContext.editDiff : null) ??
+              computeEditDiffBounds(oldContent!, content),
+      };
     }
   }
 
-  return { sLine, lastNl, sCol, eLine };
+  const s = resolveLineInfoWithIndex(content, clampedStart, opts);
+  let eLine = s.lineNum;
+  if (clampedEnd > clampedStart) {
+    if (hasIndex) {
+      eLine = resolveLineInfoWithIndex(content, clampedEnd, opts).lineNum;
+    } else {
+      for (
+        let pos = content.indexOf('\n', clampedStart);
+        pos !== -1 && pos < clampedEnd;
+        pos = content.indexOf('\n', pos + 1)
+      ) {
+        eLine++;
+      }
+    }
+  }
+
+  return { sLine: s.lineNum, lastNl: s.lastNl, sCol: s.colNum, eLine };
 }
 
 /**
@@ -112,6 +148,7 @@ export function useEditorCommands({ editorState, metrics }: EditorCommandsDeps) 
     lastPushActionRef,
     tabsRef,
     currentDoc,
+    docLineIndexRef,
     collapsedHeadingsByDoc,
     setCollapsedHeadingsByDoc,
     pendingTypingCaretSyncRef,
@@ -221,18 +258,30 @@ export function useEditorCommands({ editorState, metrics }: EditorCommandsDeps) 
         lastMetricsTicketRef.current = `${newContent.length}:${selStart}:${selEnd}:none`;
         pendingTypingCaretSyncRef.current = true;
 
+        const activeLineIndex = docLineIndexRef.current;
+        const shouldComputePushAction =
+          expPushAnim &&
+          oldContent !== newContent &&
+          (!lastPushActionRef.current || now - lastPushActionRef.current.timestamp > 80);
+        const sharedEditDiff =
+          oldContent !== newContent &&
+          (shouldComputePushAction || activeLineIndex?.content === oldContent)
+            ? computeEditDiffBounds(oldContent, newContent)
+            : null;
+
         const { sLine, sCol, eLine } = computeSelectionLineCol(
           newContent,
           selStart,
-          selEnd
+          selEnd,
+          {
+            docLineIndex: activeLineIndex,
+            oldContent,
+            editDiff: sharedEditDiff,
+          }
         );
 
         // 通用文本位移动效检测（覆盖打字、退格、带选区格式化、单/多行前缀切换与行复制）
-        if (
-          expPushAnim &&
-          oldContent !== newContent &&
-          (!lastPushActionRef.current || now - lastPushActionRef.current.timestamp > 80)
-        ) {
+        if (shouldComputePushAction) {
           const pushAction = computeEditPushAction({
             oldContent,
             newContent,
@@ -240,6 +289,8 @@ export function useEditorCommands({ editorState, metrics }: EditorCommandsDeps) 
             selEnd,
             fontSize,
             timestamp: now,
+            docLineIndex: activeLineIndex,
+            editDiff: sharedEditDiff,
           });
           if (pushAction) {
             lastPushActionRef.current = pushAction;

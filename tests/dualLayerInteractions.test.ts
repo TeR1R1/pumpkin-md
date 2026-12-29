@@ -1246,3 +1246,26 @@ describe('编辑态鼠标与键盘共享内嵌动作（editorInlineActions）', 
     assert.deepEqual(toasts, ['已复制代码块内容']);
   });
 });
+
+describe('DualLayerCanvas 滚动回调引用稳定化守卫', () => {
+  it('useDualLayerViewportScroll 使用 useCallback 与 latestScrollStateRef 稳定化滚动回调，避免易变 UI 状态击穿 React.memo', () => {
+    const viewportSrc = readSrc(
+      'src/hooks/dualLayerInteractions/useDualLayerViewportScroll.ts'
+    );
+    assert.match(viewportSrc, /const latestScrollStateRef = useRef\(/);
+    assert.match(viewportSrc, /const handleEditorContainerScroll = useCallback\(/);
+    assert.match(viewportSrc, /const handleReadableContainerScroll = useCallback\(/);
+
+    // 验证易变状态（selectionPopupPos、contextMenu、currentDoc）未出现在 handleEditorContainerScroll 依赖数组中
+    const editorScrollStart = viewportSrc.indexOf('const handleEditorContainerScroll = useCallback(');
+    const readableScrollStart = viewportSrc.indexOf('const handleReadableContainerScroll = useCallback(');
+    assert.ok(editorScrollStart > -1 && readableScrollStart > editorScrollStart);
+    const editorScrollBlock = viewportSrc.slice(editorScrollStart, readableScrollStart);
+    const depsMatch = editorScrollBlock.match(/,\s*\[([\s\S]*?)\]\s*\);/);
+    assert.ok(depsMatch, '预期 handleEditorContainerScroll 存在显式依赖数组');
+    const depsText = depsMatch[1];
+    assert.doesNotMatch(depsText, /\bselectionPopupPos\b/);
+    assert.doesNotMatch(depsText, /\bcontextMenu\b/);
+    assert.doesNotMatch(depsText, /\bcurrentDoc\b/);
+  });
+});

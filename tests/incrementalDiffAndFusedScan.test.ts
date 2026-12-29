@@ -7,12 +7,14 @@ import { performance } from 'node:perf_hooks';
 import {
   buildDocLayoutHeights,
   buildDocLayoutHeightsIncremental,
+  buildDocLineIndex,
   computeOpenTabPathsSigIncremental,
   type BuildDocLayoutHeightsParams,
   type DocLayoutHeights,
   type DocLayoutHeightsIncrementalContext,
 } from '../src/hooks/editorState/useDocumentDerivedMetrics';
 import { computeSelectionLineCol } from '../src/hooks/useEditorCommands';
+import { computeEditPushAction } from '../src/utils/editPushDiffHelpers';
 import {
   EMPTY_FOOTNOTES_INDEX,
   areFootnotesIndexesEqual,
@@ -581,6 +583,153 @@ describe('零拷贝光标行列计算与 openTabPathsSig 稳定性', () => {
         computeSelectionLineCol(text, start, end),
         legacySliceLineCol(text, start, end),
         `文本 ${JSON.stringify(text)} [${start}, ${end}] 不一致`
+      );
+    }
+  });
+
+  it('computeSelectionLineCol 与 computeEditPushAction 复用 oldLineIndex / newLineIndex 二分查找与线性回退结果完全等价', () => {
+    const longPrefix = Array.from({ length: 1200 }, (_, i) => `第 ${i + 1} 行正文内容 alpha beta`).join('\n');
+    const longOld = `${longPrefix}\n末尾待编辑行 foo bar\n尾部行`;
+    const longInsertPos = longOld.indexOf('foo') + 3;
+    const longNew = `${longOld.slice(0, longInsertPos)}XYZ${longOld.slice(longInsertPos)}`;
+
+    const scenarios: Array<{
+      name: string;
+      oldContent: string;
+      newContent: string;
+      selStart: number;
+      selEnd: number;
+    }> = [
+      {
+        name: '单行中段插入字符',
+        oldContent: '第一行\nhello world\n第三行',
+        newContent: '第一行\nhello XYZ world\n第三行',
+        selStart: 14,
+        selEnd: 14,
+      },
+      {
+        name: '单行中段删除字符',
+        oldContent: '第一行\nhello XYZ world\n第三行',
+        newContent: '第一行\nhello world\n第三行',
+        selStart: 10,
+        selEnd: 10,
+      },
+      {
+        name: '多行插入并带跨行选区（覆盖 pfx 前、变更中、公共后缀三区间）',
+        oldContent: 'a\nbc\ndef\nghi',
+        newContent: 'a\nb1\n2\n3c\ndef\nghi',
+        selStart: 4,
+        selEnd: 15,
+      },
+      {
+        name: '删行合并（带光标位于合并行内）',
+        oldContent: 'line1\nline2\nline3\nline4',
+        newContent: 'line1\nline2line3\nline4',
+        selStart: 11,
+        selEnd: 11,
+      },
+      {
+        name: '删行合并且选区落在公共后缀不同行',
+        oldContent: 'line1\nline2\nline3\nline4\nline5',
+        newContent: 'line1\nline2line3\nline4\nline5',
+        selStart: 14,
+        selEnd: 26,
+      },
+      {
+        name: '替换含换行块且选区起始位于公共前缀之前',
+        oldContent: 'aa\nbb\ncc\ndd',
+        newContent: 'aa\n11\n22\n33\ndd',
+        selStart: 1,
+        selEnd: 13,
+      },
+      {
+        name: '长文档末尾单行插入',
+        oldContent: longOld,
+        newContent: longNew,
+        selStart: longInsertPos + 3,
+        selEnd: longInsertPos + 3,
+      },
+      {
+        name: '长文档末尾回车换行',
+        oldContent: longOld,
+        newContent: `${longOld.slice(0, longInsertPos)}\n${longOld.slice(longInsertPos)}`,
+        selStart: longInsertPos + 1,
+        selEnd: longInsertPos + 1,
+      },
+    ];
+
+    for (const sc of scenarios) {
+      const oldIdxRaw = buildDocLineIndex(sc.oldContent);
+      const newIdxRaw = buildDocLineIndex(sc.newContent);
+      const staleIdx = buildDocLineIndex('完全不匹配的陈旧索引内容\n第二行');
+
+      let oldBinaryLookups = 0;
+      const oldIdx = {
+        ...oldIdxRaw,
+        getLineAndColFromOffset: (offset: number) => {
+          oldBinaryLookups += 1;
+          return oldIdxRaw.getLineAndColFromOffset(offset);
+        },
+      };
+      let newBinaryLookups = 0;
+      const newIdx = {
+        ...newIdxRaw,
+        getLineAndColFromOffset: (offset: number) => {
+          newBinaryLookups += 1;
+          return newIdxRaw.getLineAndColFromOffset(offset);
+        },
+      };
+
+      const expectedLineCol = computeSelectionLineCol(sc.newContent, sc.selStart, sc.selEnd);
+      assert.deepEqual(
+        computeSelectionLineCol(sc.newContent, sc.selStart, sc.selEnd, newIdx),
+        expectedLineCol,
+        `${sc.name}: newLineIndex 结果不匹配`
+      );
+      assert.ok(newBinaryLookups > 0, `${sc.name}: newLineIndex 必须命中二分查找`);
+
+      assert.deepEqual(
+        computeSelectionLineCol(sc.newContent, sc.selStart, sc.selEnd, {
+          docLineIndex: oldIdx,
+          oldContent: sc.oldContent,
+        }),
+        expectedLineCol,
+        `${sc.name}: oldLineIndex 结果不匹配`
+      );
+      assert.ok(oldBinaryLookups > 0, `${sc.name}: oldLineIndex 必须命中二分查找`);
+
+      assert.deepEqual(
+        computeSelectionLineCol(sc.newContent, sc.selStart, sc.selEnd, {
+          docLineIndex: staleIdx,
+          oldContent: sc.oldContent,
+        }),
+        expectedLineCol,
+        `${sc.name}: 失配索引应回退线性扫描并保持结果等价`
+      );
+
+      const basePushInput = {
+        oldContent: sc.oldContent,
+        newContent: sc.newContent,
+        selStart: sc.selStart,
+        selEnd: sc.selEnd,
+        fontSize: 16,
+        timestamp: 1000,
+      };
+      const expectedPush = computeEditPushAction(basePushInput);
+      assert.deepEqual(
+        computeEditPushAction({ ...basePushInput, docLineIndex: oldIdx }),
+        expectedPush,
+        `${sc.name}: computeEditPushAction(oldLineIndex) 与回退路径不一致`
+      );
+      assert.deepEqual(
+        computeEditPushAction({ ...basePushInput, docLineIndex: newIdx }),
+        expectedPush,
+        `${sc.name}: computeEditPushAction(newLineIndex) 与回退路径不一致`
+      );
+      assert.deepEqual(
+        computeEditPushAction({ ...basePushInput, docLineIndex: staleIdx }),
+        expectedPush,
+        `${sc.name}: computeEditPushAction(staleIndex) 与回退路径不一致`
       );
     }
   });

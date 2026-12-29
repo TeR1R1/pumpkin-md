@@ -1,4 +1,29 @@
 import type { PushActionSnapshot } from '../types/editor';
+import type { DocLineIndex } from '../hooks/editorState/useDocumentDerivedMetrics';
+
+export interface EditDiffBounds {
+  pfx: number;
+  oldEnd: number;
+  newEnd: number;
+  removedSlice: string;
+  insertedSlice: string;
+  removedNl: number;
+  insertedNl: number;
+  deltaLines: number;
+  deltaChars: number;
+}
+
+export interface LineInfoAtOffset {
+  lineNum: number;
+  lastNl: number;
+  colNum: number;
+}
+
+export interface ResolveLineInfoOptions {
+  docLineIndex?: DocLineIndex | null;
+  oldContent?: string;
+  editDiff?: EditDiffBounds | null;
+}
 
 export interface ComputeEditPushActionInput {
   oldContent: string;
@@ -7,6 +32,10 @@ export interface ComputeEditPushActionInput {
   selEnd: number;
   fontSize: number;
   timestamp: number;
+  /** 可选复用既有 DocLineIndex（匹配 newContent 或编辑前 oldContent 时以 O(log N + Δ) 替代线性行扫描） */
+  docLineIndex?: DocLineIndex | null;
+  /** 可选复用已计算好的前后缀 diff 边界，避免单次编辑中重复扫描 */
+  editDiff?: EditDiffBounds | null;
 }
 
 /** 估算文本片段的视觉像素宽度，用于行内水平推拉动效的起始位移 */
@@ -33,7 +62,7 @@ function countNewlinesInSlice(str: string): number {
 function getLineInfoAtOffset(
   content: string,
   offset: number
-): { lineNum: number; lastNl: number; colNum: number } {
+): LineInfoAtOffset {
   const clamped = Math.max(0, Math.min(content.length, offset));
   let lineNum = 1;
   let lastNl = -1;
@@ -50,24 +79,11 @@ function getLineInfoAtOffset(
   };
 }
 
-/**
- * 共享文本位移 Diff 计算器：
- * 根据编辑前后内容、变更后选区与字号计算标准化的 `PushActionSnapshot`，
- * 统一覆盖常规打字退格、带选区格式化/引用/任务列表切换、单/多行复制以及撤销重做历史恢复。
- */
-export function computeEditPushAction({
-  oldContent,
-  newContent,
-  selStart,
-  selEnd,
-  fontSize,
-  timestamp,
-}: ComputeEditPushActionInput): PushActionSnapshot | null {
-  if (oldContent === newContent) return null;
-
-  const clampedStart = Math.max(0, Math.min(newContent.length, selStart));
-  const clampedEnd = Math.max(clampedStart, Math.min(newContent.length, selEnd));
-
+/** 计算编辑前后文本的公共前缀/后缀边界与变更切片换行增量 */
+export function computeEditDiffBounds(
+  oldContent: string,
+  newContent: string
+): EditDiffBounds {
   let pfx = 0;
   const minLen = Math.min(oldContent.length, newContent.length);
   while (pfx < minLen && oldContent.charCodeAt(pfx) === newContent.charCodeAt(pfx)) {
@@ -88,13 +104,114 @@ export function computeEditPushAction({
   const insertedSlice = newContent.slice(pfx, newEnd);
   const removedNl = countNewlinesInSlice(removedSlice);
   const insertedNl = countNewlinesInSlice(insertedSlice);
-  const deltaLines = insertedNl - removedNl;
 
-  const { lineNum: sLine, lastNl, colNum: sCol } = getLineInfoAtOffset(
+  return {
+    pfx,
+    oldEnd,
+    newEnd,
+    removedSlice,
+    insertedSlice,
+    removedNl,
+    insertedNl,
+    deltaLines: insertedNl - removedNl,
+    deltaChars: newEnd - oldEnd,
+  };
+}
+
+function lookupInIndex(idx: DocLineIndex, offset: number): LineInfoAtOffset {
+  const pos = idx.getLineAndColFromOffset(offset);
+  return { lineNum: pos.lineNum, lastNl: idx.lineStartOffsets[pos.lineIdx] - 1, colNum: pos.colNum };
+}
+
+/**
+ * 基于可选的 `DocLineIndex` 在 `O(log N + Δ)` 内解析 `content` 中任意偏移的 1-based 行列号及上一换行符索引：
+ * - 若 `docLineIndex` 匹配 `content`，直接执行 `O(log N)` 二分查找；
+ * - 若 `docLineIndex` 匹配编辑前的 `oldContent`，利用公共前缀 `pfx` 与后缀不变性结合 `editDiff` 精确推导；
+ * - 无索引或内容不匹配时优雅回退至既有线性扫描。
+ */
+export function resolveLineInfoWithIndex(
+  content: string,
+  offset: number,
+  options?: ResolveLineInfoOptions
+): LineInfoAtOffset {
+  const clamped = Math.max(0, Math.min(content.length, offset));
+  const idx = options?.docLineIndex;
+  if (idx && idx.content === content) return lookupInIndex(idx, clamped);
+
+  const oldContent = options?.oldContent;
+  if (idx && oldContent !== undefined && idx.content === oldContent) {
+    const { pfx, oldEnd, newEnd, insertedNl, deltaLines, deltaChars } =
+      options?.editDiff ?? computeEditDiffBounds(oldContent, content);
+    if (clamped <= pfx) return lookupInIndex(idx, clamped);
+    if (clamped <= newEnd) {
+      let { lineNum, lastNl } = lookupInIndex(idx, pfx);
+      for (let i = pfx; i < clamped; i++) {
+        if (content.charCodeAt(i) === 10) {
+          lineNum++;
+          lastNl = i;
+        }
+      }
+      return { lineNum, lastNl, colNum: clamped - lastNl };
+    }
+    const oldInfo = lookupInIndex(idx, clamped - deltaChars);
+    const lineNum = oldInfo.lineNum + deltaLines;
+    let lastNl = oldInfo.lastNl >= oldEnd ? oldInfo.lastNl + deltaChars : -1;
+    if (oldInfo.lastNl < oldEnd) {
+      if (insertedNl > 0) {
+        for (let i = newEnd - 1; i >= pfx; i--) {
+          if (content.charCodeAt(i) === 10) {
+            lastNl = i;
+            break;
+          }
+        }
+      } else {
+        lastNl = lookupInIndex(idx, pfx).lastNl;
+      }
+    }
+    return { lineNum, lastNl, colNum: clamped - lastNl };
+  }
+
+  return getLineInfoAtOffset(content, clamped);
+}
+
+/**
+ * 共享文本位移 Diff 计算器：
+ * 根据编辑前后内容、变更后选区与字号计算标准化的 `PushActionSnapshot`，
+ * 统一覆盖常规打字退格、带选区格式化/引用/任务列表切换、单/多行复制以及撤销重做历史恢复。
+ */
+export function computeEditPushAction({
+  oldContent,
+  newContent,
+  selStart,
+  selEnd,
+  fontSize,
+  timestamp,
+  docLineIndex,
+  editDiff,
+}: ComputeEditPushActionInput): PushActionSnapshot | null {
+  if (oldContent === newContent) return null;
+
+  const clampedStart = Math.max(0, Math.min(newContent.length, selStart));
+  const clampedEnd = Math.max(clampedStart, Math.min(newContent.length, selEnd));
+
+  const diff = editDiff ?? computeEditDiffBounds(oldContent, newContent);
+  const { pfx, oldEnd, newEnd, removedSlice, insertedSlice, insertedNl, deltaLines } = diff;
+
+  const lineInfoOpts: ResolveLineInfoOptions = {
+    docLineIndex,
+    oldContent,
+    editDiff: diff,
+  };
+  const { lineNum: sLine, lastNl, colNum: sCol } = resolveLineInfoWithIndex(
     newContent,
-    clampedStart
+    clampedStart,
+    lineInfoOpts
   );
-  const diffStartLineIdx = Math.max(0, getLineInfoAtOffset(newContent, pfx).lineNum - 1);
+  const pfxInfo =
+    clampedStart === pfx
+      ? { lineNum: sLine, lastNl, colNum: sCol }
+      : resolveLineInfoWithIndex(newContent, pfx, lineInfoOpts);
+  const diffStartLineIdx = Math.max(0, pfxInfo.lineNum - 1);
   const isCollapsed = clampedStart === clampedEnd;
 
   if (deltaLines > 0) {
@@ -205,7 +322,7 @@ export function computeEditPushAction({
   }
 
   // 单行编辑（含折叠光标输入/退格、带选区包裹/清除格式、单行引用/任务列表切换及同行撤销重做）
-  const diffLineStart = pfx === 0 ? 0 : newContent.lastIndexOf('\n', pfx - 1) + 1;
+  const diffLineStart = pfxInfo.lastNl + 1;
   const diffLineEndIdx = newContent.indexOf('\n', pfx);
   const diffLineEnd = diffLineEndIdx === -1 ? newContent.length : diffLineEndIdx;
   const diffLineLen = diffLineEnd - diffLineStart;
