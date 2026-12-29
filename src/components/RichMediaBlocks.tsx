@@ -39,7 +39,9 @@ import {
 import { Z_CLASS } from '../constants/zIndex';
 import { SmoothResizeContainer } from './MotionPrimitives';
 import { WikilinkEmbedCard, type WikilinkEmbedContext } from './WikilinkEmbedCard';
-import type { SemanticPalette } from '../types/editor';
+import { MermaidDiagramBlock } from './MermaidDiagramBlock';
+import type { ColorPresetId, SemanticPalette } from '../types/editor';
+import type { MermaidViewerState } from '../utils/mermaidLoader';
 import { renderRichLiveMarkdown } from '../utils/readableMarkdownRenderer';
 
 export interface LightboxImageState {
@@ -579,8 +581,10 @@ export const EditorRichPreviewDock = React.memo(function EditorRichPreviewDock({
   items,
   docPath,
   darkMode,
+  colorPreset = 'aistudio',
   uiPopoverTransition,
   onOpenLightbox,
+  onOpenMermaidViewer,
   embedContext,
   palette,
   onWikilinkClick,
@@ -588,8 +592,10 @@ export const EditorRichPreviewDock = React.memo(function EditorRichPreviewDock({
   items: LineRichPreviewItem[];
   docPath?: string;
   darkMode: boolean;
+  colorPreset?: ColorPresetId;
   uiPopoverTransition: Transition;
   onOpenLightbox?: (img: LightboxImageState) => void;
+  onOpenMermaidViewer?: (state: MermaidViewerState) => void;
   embedContext?: WikilinkEmbedContext;
   palette?: SemanticPalette;
   onWikilinkClick?: (target: string) => void;
@@ -641,6 +647,16 @@ export const EditorRichPreviewDock = React.memo(function EditorRichPreviewDock({
                   docPath={docPath}
                   darkMode={darkMode}
                   compact
+                />
+              ) : item.kind === 'mermaid' && item.mermaidCode && palette ? (
+                <MermaidDiagramBlock
+                  key={`dock-mermaid-${idx}-${item.fenceStartLine ?? 0}`}
+                  source={item.mermaidCode}
+                  palette={palette}
+                  darkMode={darkMode}
+                  colorPreset={colorPreset}
+                  compact
+                  onOpenViewer={onOpenMermaidViewer}
                 />
               ) : item.kind === 'wikilink-embed' && (item.target || item.heading) && palette ? (
                 <WikilinkEmbedCard

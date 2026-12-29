@@ -520,8 +520,114 @@ export function parseHtmlVideoTag(line: string): ParsedHtmlVideoTag | null {
   return { src, poster, title };
 }
 
+export interface MermaidFenceBlock {
+  startLine: number;
+  endLine: number;
+  lang: string;
+  source: string;
+}
+
+const MERMAID_FENCE_OPEN_RE = /^`{3,}\s*(mermaid|mmd)(?:\s|$)/i;
+const ANY_FENCE_LINE_RE = /^`{3,}/;
+
+/**
+ * 提取文档中所有已闭合的 Mermaid 代码围栏（支持 ```mermaid 与 ```mmd）。
+ */
+export function extractMermaidFenceBlocks(lines: string[]): MermaidFenceBlock[] {
+  const blocks: MermaidFenceBlock[] = [];
+  let i = 0;
+  while (i < lines.length) {
+    const trimmed = lines[i].trim();
+    if (ANY_FENCE_LINE_RE.test(trimmed)) {
+      const mmdMatch = trimmed.match(MERMAID_FENCE_OPEN_RE);
+      const startLine = i;
+      i += 1;
+      const bodyLines: string[] = [];
+      let closed = false;
+      while (i < lines.length) {
+        if (ANY_FENCE_LINE_RE.test(lines[i].trim())) {
+          closed = true;
+          break;
+        }
+        bodyLines.push(lines[i]);
+        i += 1;
+      }
+      if (mmdMatch && closed) {
+        const source = bodyLines.join('\n').trim();
+        if (source) {
+          blocks.push({
+            startLine,
+            endLine: i,
+            lang: mmdMatch[1].toLowerCase(),
+            source,
+          });
+        }
+      }
+      i += 1;
+      continue;
+    }
+    i += 1;
+  }
+  return blocks;
+}
+
+function findEnclosingMermaidFence(
+  lines: string[],
+  lineIdx: number
+): MermaidFenceBlock | null {
+  if (lineIdx < 0 || lineIdx >= lines.length) return null;
+  let inFence = false;
+  let fenceStart = -1;
+  let fenceLang: string | null = null;
+
+  for (let i = 0; i < lines.length; i++) {
+    const trimmed = lines[i].trim();
+    if (ANY_FENCE_LINE_RE.test(trimmed)) {
+      if (!inFence) {
+        inFence = true;
+        fenceStart = i;
+        const mmdMatch = trimmed.match(MERMAID_FENCE_OPEN_RE);
+        fenceLang = mmdMatch ? mmdMatch[1].toLowerCase() : null;
+      } else {
+        const fenceEnd = i;
+        if (fenceLang && lineIdx >= fenceStart && lineIdx <= fenceEnd) {
+          const source = lines.slice(fenceStart + 1, fenceEnd).join('\n').trim();
+          if (source) {
+            return {
+              startLine: fenceStart,
+              endLine: fenceEnd,
+              lang: fenceLang,
+              source,
+            };
+          }
+          return null;
+        }
+        inFence = false;
+        fenceStart = -1;
+        fenceLang = null;
+        if (i > lineIdx) return null;
+      }
+    }
+  }
+
+  // 光标位于尚未输入闭合 ``` 的 Mermaid 围栏内时也实时预览
+  if (inFence && fenceLang && lineIdx >= fenceStart) {
+    const source = lines.slice(fenceStart + 1).join('\n').trim();
+    if (source) {
+      return {
+        startLine: fenceStart,
+        endLine: lines.length - 1,
+        lang: fenceLang,
+        source,
+      };
+    }
+  }
+
+  return null;
+}
+
 export interface LineRichPreviewItem {
-  kind: 'math' | 'image' | 'video' | 'wikilink-embed';
+  kind: 'math' | 'image' | 'video' | 'wikilink-embed' | 'mermaid';
   displayMode?: boolean;
   expr?: string;
   alt?: string;
@@ -530,6 +636,9 @@ export interface LineRichPreviewItem {
   target?: string;
   heading?: string;
   alias?: string;
+  mermaidCode?: string;
+  fenceStartLine?: number;
+  fenceEndLine?: number;
 }
 
 export function extractLineRichPreviewItems(
@@ -537,6 +646,21 @@ export function extractLineRichPreviewItems(
   lineIdx: number
 ): LineRichPreviewItem[] {
   const line = lines[lineIdx];
+  if (line === undefined) return [];
+
+  // 0. Check enclosing ```mermaid / ```mmd fenced block
+  const enclosingMermaid = findEnclosingMermaidFence(lines, lineIdx);
+  if (enclosingMermaid) {
+    return [
+      {
+        kind: 'mermaid',
+        mermaidCode: enclosingMermaid.source,
+        fenceStartLine: enclosingMermaid.startLine,
+        fenceEndLine: enclosingMermaid.endLine,
+      },
+    ];
+  }
+
   if (!line) return [];
   const items: LineRichPreviewItem[] = [];
 

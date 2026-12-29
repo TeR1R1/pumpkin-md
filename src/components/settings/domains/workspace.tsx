@@ -195,6 +195,8 @@ export function buildWorkspaceItems({
     showRichPreviewDock,
     showWikilinkEmbeds,
     wikilinkEmbedDefaultCollapsed,
+    showMermaidDiagrams,
+    mermaidEditFoldPreview,
     frontmatterDisplayMode,
     dailyNoteFolder,
     dailyNoteDateFormat,
@@ -1114,6 +1116,52 @@ export function buildWorkspaceItems({
                 darkMode={darkMode}
                 transition={uiSpring}
                 ariaLabel="嵌入卡片默认折叠"
+              />
+            </div>
+          </div>
+        </SmoothCollapse>
+      ),
+    },
+    {
+      id: 'item:mermaid-diagrams',
+      cardId: 'card:interface-display',
+      cardTitle: '界面与信息展示',
+      category: 'workspace',
+      label: 'Mermaid 矢量图表渲染',
+      desc: '按需懒加载 Mermaid 引擎，在阅读模式、分屏预览、编辑区预览与导出中渲染流程图与时序图',
+      keywords:
+        'mermaid 图表 流程图 时序图 矢量 svg 折叠 预览 看图器 diagram flowchart sequence',
+      checked: showMermaidDiagrams,
+      onToggle: () => updatePref('workspace', 'showMermaidDiagrams', (v) => !v),
+      renderExtra: () => (
+        <SmoothCollapse open={showMermaidDiagrams} transition={uiSpring}>
+          <div
+            data-testid="setting-mermaid-diagrams-panel"
+            className={`mt-1.5 p-2.5 rounded-xl ${
+              darkMode ? 'bg-[#131314]/70' : 'bg-black/[0.04]'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <div className="min-w-0">
+                <div className="text-[var(--text-secondary)] font-medium">
+                  编辑态失焦平滑折叠预览
+                </div>
+                <div className="text-[var(--text-muted)]">
+                  光标离开 Mermaid 代码块后平滑折叠为矢量图表卡片，点击随时回切源码编辑
+                </div>
+              </div>
+              <MacSwitch
+                checked={mermaidEditFoldPreview}
+                onChange={() =>
+                  updatePref(
+                    'workspace',
+                    'mermaidEditFoldPreview',
+                    (v) => !v
+                  )
+                }
+                darkMode={darkMode}
+                transition={uiSpring}
+                ariaLabel="编辑态失焦平滑折叠预览"
               />
             </div>
           </div>

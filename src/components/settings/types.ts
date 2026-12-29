@@ -139,6 +139,8 @@ export interface WorkspacePrefs {
   versionHistoryMaxSnapshots: number;
   showWikilinkEmbeds: boolean;
   wikilinkEmbedDefaultCollapsed: boolean;
+  showMermaidDiagrams: boolean;
+  mermaidEditFoldPreview: boolean;
 }
 
 export interface ExperimentalPrefs {

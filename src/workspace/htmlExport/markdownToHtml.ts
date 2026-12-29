@@ -25,34 +25,13 @@ import {
   parseTableAlignmentCell,
   tokenizeInlineMarkdown,
 } from '../../utils/markdownGrammar';
-import {
-  getCodeTokenColor,
-  normalizeCodeLanguage,
-  tokenizeCodeLine,
-} from '../../utils/codeSyntaxTokenizer';
-import {
-  CALLOUT_THEMES,
-  parseCalloutHeaderText,
-  parseHtmlVideoTag,
-  type CalloutType,
-} from '../../utils/richBlockHelpers';
+import { getCodeTokenColor, normalizeCodeLanguage, tokenizeCodeLine } from '../../utils/codeSyntaxTokenizer';
+import { CALLOUT_THEMES, parseCalloutHeaderText, parseHtmlVideoTag, type CalloutType } from '../../utils/richBlockHelpers';
 import type { KatexRenderResult } from '../../utils/katexLoader';
-import {
-  isInlineProtocolUrl,
-  parseInlineProtocolUrl,
-  resolveInlineCommandVisualState,
-} from '../../utils/inlineSettingLinks';
-import {
-  parseYamlFrontmatterBlock,
-  type YamlFrontmatterBlock,
-} from '../../utils/frontmatterAndFootnoteHelpers';
-import {
-  escapeHtml,
-  renderImageHtml,
-  renderMathHtml,
-  renderVideoHtml,
-  sanitizeExportUrl,
-} from './sanitizeAndMath';
+import type { MermaidRenderResult } from '../../utils/mermaidLoader';
+import { isInlineProtocolUrl, parseInlineProtocolUrl, resolveInlineCommandVisualState } from '../../utils/inlineSettingLinks';
+import { parseYamlFrontmatterBlock, type YamlFrontmatterBlock } from '../../utils/frontmatterAndFootnoteHelpers';
+import { escapeHtml, renderImageHtml, renderMathHtml, renderMermaidSvgOrFallbackHtml, renderVideoHtml, sanitizeExportUrl } from './sanitizeAndMath';
 
 export interface MarkdownToHtmlOptions {
   darkMode: boolean;
@@ -354,7 +333,8 @@ export function renderMarkdownBodyHtml(
   content: string,
   options: MarkdownToHtmlOptions,
   palette: SemanticPalette,
-  mathMap: Map<string, KatexRenderResult>
+  mathMap: Map<string, KatexRenderResult>,
+  mermaidMap?: Map<string, MermaidRenderResult>
 ): string {
   const lines = content.split('\n');
   const blocks: string[] = [];
@@ -412,7 +392,12 @@ export function renderMarkdownBodyHtml(
         i++;
       }
       i++; // skip closing fence
-      blocks.push(renderCodeBlockHtml(codeLines, lang, palette, options.codeBlockStyle));
+      const codeBlockHtml = renderCodeBlockHtml(codeLines, lang, palette, options.codeBlockStyle);
+      blocks.push(
+        normalizeCodeLanguage(lang) === 'mermaid' && mermaidMap
+          ? renderMermaidSvgOrFallbackHtml(codeLines.join('\n'), codeBlockHtml, mermaidMap)
+          : codeBlockHtml
+      );
       continue;
     }
 

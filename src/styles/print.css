@@ -67,16 +67,22 @@
     page-break-after: avoid;
   }
 
-  /* 防止代码块、表格、提示块、引用、数学公式块与图注被跨页截断 */
+  /* 防止代码块、表格、提示块、引用、数学公式块、Mermaid 图表与图注被跨页截断 */
   .print-document-root pre,
   .print-document-root table,
   .print-document-root blockquote,
   .print-document-root figure,
   .print-document-root [data-callout-type],
   .print-document-root [data-katex-block="true"],
+  .print-document-root [data-mermaid-block="true"],
   .print-document-root .border-l-\[3px\] {
     break-inside: avoid;
     page-break-inside: avoid;
+  }
+
+  .print-document-root [data-mermaid-block="true"] svg {
+    max-width: 100% !important;
+    height: auto !important;
   }
 
   .print-document-root pre {

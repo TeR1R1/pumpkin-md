@@ -12,6 +12,8 @@ import { getFontClass } from '../theme/fonts';
 import { renderRichLiveMarkdown } from '../utils/readableMarkdownRenderer';
 import { CODE_FENCE_LINE_REGEX, tokenizeInlineMarkdown } from '../utils/markdownGrammar';
 import { renderKatexFormula } from '../utils/katexLoader';
+import { extractMermaidFenceBlocks } from '../utils/richBlockHelpers';
+import { renderMermaidDiagram } from '../utils/mermaidLoader';
 
 let printStylesPromise: Promise<unknown> | null = null;
 
@@ -99,6 +101,19 @@ function collectMathForPrint(lines: string[]): Array<{ expr: string; displayMode
   return items;
 }
 
+function collectMermaidForPrint(lines: string[]): string[] {
+  const blocks = extractMermaidFenceBlocks(lines);
+  const seen = new Set<string>();
+  const uniqueSources: string[] = [];
+  for (const b of blocks) {
+    if (!seen.has(b.source)) {
+      seen.add(b.source);
+      uniqueSources.push(b.source);
+    }
+  }
+  return uniqueSources;
+}
+
 export const PrintDocumentView = React.memo(function PrintDocumentView({
   job,
   colorPreset,
@@ -115,7 +130,9 @@ export const PrintDocumentView = React.memo(function PrintDocumentView({
 }: PrintDocumentViewProps) {
   const lines = useMemo(() => job.content.split('\n'), [job.content]);
   const mathItems = useMemo(() => collectMathForPrint(lines), [lines]);
+  const mermaidItems = useMemo(() => collectMermaidForPrint(lines), [lines]);
   const [mathReady, setMathReady] = useState(mathItems.length === 0);
+  const [mermaidReady, setMermaidReady] = useState(mermaidItems.length === 0);
   const [stylesReady, setStylesReady] = useState(typeof document === 'undefined');
   const printTriggeredRef = useRef(false);
 
@@ -160,9 +177,35 @@ export const PrintDocumentView = React.memo(function PrintDocumentView({
     };
   }, [mathItems]);
 
-  // Trigger window.print() once print styles and full content (and KaTeX) have painted, then unmount on afterprint
+  // Preload Mermaid diagrams in light theme before opening the browser print dialog
   useEffect(() => {
-    if (!stylesReady || !mathReady || printTriggeredRef.current) return;
+    let cancelled = false;
+    if (mermaidItems.length === 0) {
+      setMermaidReady(true);
+      return;
+    }
+    setMermaidReady(false);
+    Promise.all(
+      mermaidItems.map((source) =>
+        renderMermaidDiagram(source, { darkMode: false, colorPreset })
+      )
+    )
+      .catch(() => {
+        // Fallback to raw highlighted source if Mermaid fails
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setMermaidReady(true);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [mermaidItems, colorPreset]);
+
+  // Trigger window.print() once print styles and full content (KaTeX + Mermaid) have painted, then unmount on afterprint
+  useEffect(() => {
+    if (!stylesReady || !mathReady || !mermaidReady || printTriggeredRef.current) return;
     printTriggeredRef.current = true;
 
     let cleanedUp = false;
@@ -193,7 +236,7 @@ export const PrintDocumentView = React.memo(function PrintDocumentView({
       window.cancelAnimationFrame(raf2);
       window.removeEventListener('afterprint', finish);
     };
-  }, [stylesReady, mathReady, onPrintComplete]);
+  }, [stylesReady, mathReady, mermaidReady, onPrintComplete]);
 
   // Publication-grade paper palette: always use high-contrast LIGHT_PALETTES[colorPreset]
   const printPalette = LIGHT_PALETTES[colorPreset] ?? LIGHT_PALETTES.aistudio;
@@ -218,15 +261,19 @@ export const PrintDocumentView = React.memo(function PrintDocumentView({
         0,
         {
           docPath: job.docPath,
+          colorPreset,
           codeBlockLineHeight,
           codeBlockIndent,
           frontmatterDisplayMode,
           staticInlineCommands: true,
+          showMermaidDiagrams: true,
+          isPrintMode: true,
         }
       ),
     [
       job.content,
       job.docPath,
+      colorPreset,
       printPalette,
       tableVisualStyle,
       codeBlockStyle,
@@ -236,6 +283,7 @@ export const PrintDocumentView = React.memo(function PrintDocumentView({
       frontmatterDisplayMode,
       lines,
       mathReady,
+      mermaidReady,
     ]
   );
 

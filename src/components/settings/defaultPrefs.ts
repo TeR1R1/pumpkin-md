@@ -102,6 +102,8 @@ export const DEFAULT_EDITOR_PREFS: EditorSettingsPrefs = {
     versionHistoryMaxSnapshots: PREF_NUMERIC_BOUNDS.versionHistoryMaxSnapshots.fallback,
     showWikilinkEmbeds: true,
     wikilinkEmbedDefaultCollapsed: false,
+    showMermaidDiagrams: true,
+    mermaidEditFoldPreview: true,
   },
   experimental: {
     expPushAnim: true,
@@ -272,6 +274,8 @@ export const CARD_PREF_MAPPING: Record<
     { group: 'workspace', key: 'showRichPreviewDock' },
     { group: 'workspace', key: 'showWikilinkEmbeds' },
     { group: 'workspace', key: 'wikilinkEmbedDefaultCollapsed' },
+    { group: 'workspace', key: 'showMermaidDiagrams' },
+    { group: 'workspace', key: 'mermaidEditFoldPreview' },
     { group: 'workspace', key: 'frontmatterDisplayMode' },
   ],
   'card:key-sound': [
