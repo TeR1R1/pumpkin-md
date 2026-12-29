@@ -3,6 +3,7 @@ import {
   computeLongSentenceRangesByLine,
   computeSkippedProseLineFlags,
   countSentenceWords,
+  createLongSentenceLineCache,
   DEFAULT_VERY_LONG_SENTENCE_THRESHOLD,
   extractProseLinePrefixLength,
   isNonProseSingleLine,
@@ -11,6 +12,8 @@ import {
   normalizeVeryLongSentenceThreshold,
   splitProseSentences,
   stripInlineMarkdownForProse,
+  type LongSentenceBlockMetaInput,
+  type LongSentenceLineCache,
 } from './longSentenceHelpers';
 
 export {
@@ -18,12 +21,15 @@ export {
   computeLongSentenceRangesByLine,
   computeSkippedProseLineFlags,
   countSentenceWords,
+  createLongSentenceLineCache,
   DEFAULT_VERY_LONG_SENTENCE_THRESHOLD,
   MAX_VERY_LONG_SENTENCE_THRESHOLD,
   MIN_VERY_LONG_SENTENCE_THRESHOLD,
   normalizeVeryLongSentenceThreshold,
   splitProseSentences,
   stripInlineMarkdownForProse,
+  type LongSentenceBlockMetaInput,
+  type LongSentenceLineCache,
 };
 
 /** 句长四档波段标识 */

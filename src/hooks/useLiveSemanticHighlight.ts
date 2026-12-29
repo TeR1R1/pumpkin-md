@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useRef } from 'react';
 
 import type { FocusGranularity } from '../types/editor';
 import { getFontClass } from '../theme';
@@ -7,8 +7,13 @@ import {
   getActiveTableInfo,
 } from '../utils/textHelpers';
 import { renderSemanticHighlightedDocument } from '../utils/markdownRenderer';
-import { computeLongSentenceRangesByLine } from '../utils/longSentenceHelpers';
+import {
+  computeLongSentenceRangesByLine,
+  createLongSentenceLineCache,
+  type LongSentenceLineCache,
+} from '../utils/longSentenceHelpers';
 import type { InlineSettingSnapshot } from '../utils/inlineSettingLinks';
+import { hasInlineProtocolPrefix } from './useInlineSettingLinks';
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
 
 export interface LiveSemanticHighlightDeps {
@@ -188,15 +193,41 @@ export function useLiveSemanticHighlight({
       ? Math.max(0, cursorCol - 1)
       : -1;
 
-  // 仅当用户主动开启「超长句柔和波浪提示」时按需计算超长句行区间；关闭时直接短路，零开销
+  const longSentenceLineCacheRef = useRef<LongSentenceLineCache>(
+    createLongSentenceLineCache()
+  );
+
+  // 仅当用户主动开启「超长句柔和波浪提示」且非阅读模式时按需增量计算超长句行区间；关闭或阅读态直接短路
   const longSentenceRangesByLine = useMemo(() => {
     if (!expLongSentenceHint || !currentDoc) return null;
-    const map = computeLongSentenceRangesByLine(docLineIndex.lines, longSentenceThreshold);
+    if (readableMdMode) return null;
+    const map = computeLongSentenceRangesByLine(
+      docLineIndex.lines,
+      longSentenceThreshold,
+      docBlockMeta,
+      longSentenceLineCacheRef.current
+    );
     return map.size > 0 ? map : null;
-  }, [expLongSentenceHint, longSentenceThreshold, currentDoc, docLineIndex.lines]);
+  }, [
+    expLongSentenceHint,
+    longSentenceThreshold,
+    currentDoc,
+    readableMdMode,
+    docLineIndex.lines,
+    docBlockMeta,
+  ]);
+
+  // 轻量协议前缀检测：不含 `setting:` / `action:` 的普通文档传递 undefined，阻断无关全局设置击穿高亮缓存
+  const docHasInlineProtocol = useMemo(
+    () => hasInlineProtocolPrefix(currentDoc?.content),
+    [currentDoc?.content]
+  );
+  const effectiveInlineSettingSnapshot = docHasInlineProtocol
+    ? inlineSettingSnapshot
+    : undefined;
 
   const highlightedNodes = useMemo(() => {
-    if (!currentDoc) return null;
+    if (!currentDoc || readableMdMode) return null;
     const totalLines = docLineIndex.lines.length;
     const useWindowing = totalLines > 260;
     const vStart = useWindowing
@@ -246,10 +277,11 @@ export function useLiveSemanticHighlight({
       headingCollapseHintMode,
       copiedCodeBlockStartLine,
       longSentenceRangesByLine,
-      inlineSettingSnapshot
+      effectiveInlineSettingSnapshot
     );
   }, [
     currentDoc?.content,
+    readableMdMode,
     activePalette,
     activeSyntaxStartLine,
     activeSyntaxEndLine,
@@ -273,7 +305,7 @@ export function useLiveSemanticHighlight({
     headingCollapseHintMode,
     copiedCodeBlockStartLine,
     longSentenceRangesByLine,
-    inlineSettingSnapshot,
+    effectiveInlineSettingSnapshot,
     viewportLineRange.start,
     viewportLineRange.end,
     docLayoutHeights,

@@ -20,6 +20,7 @@ import { INSTANT_TRANSITION, useMotionConfig } from '../contexts/MotionConfigCon
 import { SmoothSwap } from './MotionPrimitives';
 import type { SplitRefSlice } from '../hooks/useAppSlices';
 import { useWikilinkEmbedContext } from '../hooks/useWikilinkEmbedContext';
+import { hasInlineProtocolPrefix } from '../hooks/useInlineSettingLinks';
 import { computeNextSplitWidthPct } from '../utils/editorOverlayKeyboardNav';
 import { setSplitSidebarResizing } from '../stores/statusBarPopoverStore';
 
@@ -404,6 +405,14 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
     [reducedMotion]
   );
 
+  const refDocHasInlineProtocol = useMemo(
+    () => hasInlineProtocolPrefix(effectiveRefDocContent),
+    [effectiveRefDocContent]
+  );
+  const effectiveInlineSettingSnapshot = refDocHasInlineProtocol
+    ? inlineSettingSnapshot
+    : undefined;
+
   const renderedRefContent = useMemo(() => {
     if (!expSplitView || effectiveRefDocContent === undefined) {
       return null;
@@ -456,7 +465,7 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
           frontmatterDisplayMode,
           footnotesIndex: effectiveRefBlockMeta?.footnotesIndex,
           embedContext: splitEmbedContext,
-          inlineSettingSnapshot,
+          inlineSettingSnapshot: effectiveInlineSettingSnapshot,
           onExecuteInlineCommand: handleExecuteInlineCommand,
           onToggleHeadingCollapse: toggleHeadingCollapse,
           onTagClick: setActiveTagFilter,
@@ -492,7 +501,7 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
             frontmatterDisplayMode,
             footnotesIndex: effectiveRefBlockMeta?.footnotesIndex,
             embedContext: splitEmbedContext,
-            inlineSettingSnapshot,
+            inlineSettingSnapshot: effectiveInlineSettingSnapshot,
             onExecuteInlineCommand: handleExecuteInlineCommand,
             onImageClick: setLightboxImage,
             onWikilinkClick: handleOpenWikilink,
@@ -551,7 +560,7 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
     setLightboxImage,
     handleOpenWikilink,
     splitEmbedContext,
-    inlineSettingSnapshot,
+    effectiveInlineSettingSnapshot,
     handleExecuteInlineCommand,
     handleSplitFootnoteRefClick,
     handleSplitFootnoteBackClick,

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { OpenFileTab } from '../types/editor';
 import type { WikilinkAstrolabeDocEntry } from '../components/WikilinkAstrolabe';
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
@@ -12,6 +12,7 @@ import { requestImmediateOutlineAnalysis } from './useDocumentMetricsAndBacklink
 import type { DocumentExportState } from './useDocumentExport';
 import type { VersionHistoryState } from './useVersionHistory';
 import type { InlineSettingSnapshot } from '../utils/inlineSettingLinks';
+import { hasInlineProtocolPrefix } from './useInlineSettingLinks';
 import type { SettingsSharedProps } from '../components/SettingsPopover';
 import { resolveDailyNoteTarget } from '../utils/dailyNoteHelpers';
 import { parseLocalDateKey } from '../utils/writingHeatmapCore';
@@ -22,6 +23,8 @@ import {
 } from '../utils/editorOverlayKeyboardNav';
 
 const EMPTY_ASTROLABE_DOCS: readonly WikilinkAstrolabeDocEntry[] = Object.freeze([]);
+const EMPTY_COMMAND_PALETTE_TABS: OpenFileTab[] = [];
+const CADENCE_SLICE_DEBOUNCE_MS = 200;
 
 export interface TopBarTabMeta {
   path: string;
@@ -110,6 +113,23 @@ export interface AppDomainBundle {
  * All action callbacks exposed on slices are backed by `latestRef` so their
  * identities remain 100% stable across renders without stale closures.
  */
+/**
+ * 按分屏开关门控参考文档引用：分屏关闭时统一返回 undefined，
+ * 避免常驻挂载的 SplitReferenceSidebar 在关闭态因实时击键击穿 splitRefSlice。
+ */
+export function resolveSplitRefDoc(
+  expSplitView: boolean,
+  isSplitLivePreview: boolean,
+  currentDoc: OpenFileTab | null,
+  tabs: readonly OpenFileTab[],
+  splitViewPath: string
+): OpenFileTab | undefined {
+  if (!expSplitView) return undefined;
+  return isSplitLivePreview
+    ? currentDoc ?? undefined
+    : tabs.find((t) => t.path === splitViewPath);
+}
+
 /**
  * 按分屏模式门控活动文档衍生依赖：仅当分屏侧栏开启且处于实时预览模式时透传，
  * 对照参考模式或侧栏关闭时统一返回 undefined，避免主编辑区击键击穿 splitRefSlice 的 useMemo。
@@ -952,12 +972,23 @@ export function useAppSlices(domains: AppDomainBundle) {
 
   // 5. SplitReferenceSidebar slice (preserves fine-grained content check & closed-state isolation)
   const isSplitLivePreview = editorState.splitViewMode === 'live-preview';
-  const splitRefDoc = isSplitLivePreview
-    ? editorState.currentDoc ?? undefined
-    : editorState.tabs.find((t) => t.path === editorState.splitViewPath);
-  const splitHasRefDoc = Boolean(splitRefDoc);
-  const splitRefDocContent = splitRefDoc?.content;
-  const splitRefDocPath = splitRefDoc?.path;
+  const splitRefDoc = resolveSplitRefDoc(
+    editorState.expSplitView,
+    isSplitLivePreview,
+    editorState.currentDoc,
+    editorState.tabs,
+    editorState.splitViewPath
+  );
+  const splitHasRefDoc = editorState.expSplitView && Boolean(splitRefDoc);
+  const splitRefDocContent = editorState.expSplitView ? splitRefDoc?.content : undefined;
+  const splitRefDocPath = editorState.expSplitView ? splitRefDoc?.path : undefined;
+  const splitRefHasInlineProtocol = useMemo(
+    () => hasInlineProtocolPrefix(splitRefDocContent),
+    [splitRefDocContent]
+  );
+  const splitEffectiveInlineSettingSnapshot = splitRefHasInlineProtocol
+    ? domains.inlineSettingSnapshot
+    : undefined;
   // 仅在分屏开启且处于实时预览模式时传递活动文档衍生索引，避免对照模式下主编辑区击键击穿侧栏 memo
   const {
     docLineIndex: splitDocLineIndex,
@@ -1021,7 +1052,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       setActiveTagFilter: editorState.setActiveTagFilter,
       setLightboxImage: editorState.setLightboxImage,
       handleOpenWikilink: actions.handleOpenWikilink,
-      inlineSettingSnapshot: domains.inlineSettingSnapshot,
+      inlineSettingSnapshot: splitEffectiveInlineSettingSnapshot,
       handleExecuteInlineCommand: domains.handleExecuteInlineCommand,
     }),
     [
@@ -1067,7 +1098,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       editorState.frontmatterDisplayMode,
       editorState.setActiveTagFilter,
       editorState.setLightboxImage,
-      domains.inlineSettingSnapshot,
+      splitEffectiveInlineSettingSnapshot,
       domains.handleExecuteInlineCommand,
       actions,
     ]
@@ -1281,6 +1312,11 @@ export function useAppSlices(domains: AppDomainBundle) {
   ]);
 
   // 10. SettingsSharedProps (memoized for SettingsPopover & MaximizedSettingsView)
+  // 设置浮层与最大化设置均关闭时屏蔽实时 currentDoc，避免每次击键重建 settingsSharedProps
+  const settingsSurfaceOpen =
+    editorState.controlCenterOpen || editorState.settingsMaximized;
+  const settingsCurrentDoc = settingsSurfaceOpen ? editorState.currentDoc : null;
+
   const settingsSharedProps: SettingsSharedProps = useMemo(
     () => ({
       prefs: editorState.settingsPrefs,
@@ -1304,7 +1340,8 @@ export function useAppSlices(domains: AppDomainBundle) {
       osReducedMotion: editorState.prefersReducedMotion,
       setFindOpen: editorState.setFindOpen,
       setShortcutsOpen: editorState.setShortcutsOpen,
-      currentDoc: editorState.currentDoc,
+      currentDoc: settingsCurrentDoc,
+      getCurrentDoc: actions.getCurrentDoc,
       cloudSync: workspaceSync.cloudSync,
       initialSettingsCategory: workspaceSync.initialSettingsCategory,
       initialSettingsItemId: workspaceSync.initialSettingsItemId,
@@ -1335,7 +1372,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       editorState.prefersReducedMotion,
       editorState.setFindOpen,
       editorState.setShortcutsOpen,
-      editorState.currentDoc,
+      settingsCurrentDoc,
       workspaceSync.cloudSync,
       workspaceSync.initialSettingsCategory,
       workspaceSync.initialSettingsItemId,
@@ -1347,15 +1384,24 @@ export function useAppSlices(domains: AppDomainBundle) {
   );
 
   // 11. CommandPalette slice (replaces monolithic ctx pass-through so CommandPalette's React.memo works!)
+  // 命令面板关闭态门控 tabs 与 activeTabPath，阻断击键期间 commandPaletteSlice 引用频繁失效
+  const commandPaletteOpen = editorState.commandPaletteOpen;
+  const commandPaletteTabs = commandPaletteOpen
+    ? editorState.tabs
+    : EMPTY_COMMAND_PALETTE_TABS;
+  const commandPaletteActiveTabPath = commandPaletteOpen
+    ? editorState.activeTabPath
+    : '';
+
   const commandPaletteSlice = useMemo(
     () => ({
-      commandPaletteOpen: editorState.commandPaletteOpen,
+      commandPaletteOpen,
       setCommandPaletteOpen: editorState.setCommandPaletteOpen,
       commandPaletteMode: editorState.commandPaletteMode,
       setCommandPaletteMode: editorState.setCommandPaletteMode,
       tree: editorState.tree,
-      tabs: editorState.tabs,
-      activeTabPath: editorState.activeTabPath,
+      tabs: commandPaletteTabs,
+      activeTabPath: commandPaletteActiveTabPath,
       recentFilePaths: editorState.recentFilePaths,
       starredFilePaths: editorState.starredFilePaths,
       activeWorkspace: editorState.activeWorkspace,
@@ -1430,13 +1476,13 @@ export function useAppSlices(domains: AppDomainBundle) {
       uiPopoverTransition: editorState.uiPopoverTransition,
     }),
     [
-      editorState.commandPaletteOpen,
+      commandPaletteOpen,
       editorState.setCommandPaletteOpen,
       editorState.commandPaletteMode,
       editorState.setCommandPaletteMode,
       editorState.tree,
-      editorState.tabs,
-      editorState.activeTabPath,
+      commandPaletteTabs,
+      commandPaletteActiveTabPath,
       editorState.recentFilePaths,
       editorState.starredFilePaths,
       editorState.activeWorkspace,
@@ -1563,12 +1609,39 @@ export function useAppSlices(domains: AppDomainBundle) {
     ]
   );
 
-  // 13. 光学写作韵律仪切片（按需懒加载，闭合态屏蔽正文内容变动以保持主编辑链路零开销）
+  // 13. 光学写作韵律仪切片（按需懒加载，闭合态屏蔽正文内容变动；打开瞬间同步透传，打开后编辑 200ms 防抖刷新）
   const cadenceSpectrometerOpen =
     editorState.expProseCadenceSpectrometer && editorState.cadenceShowcaseOpen;
-  const cadenceDocContent = cadenceSpectrometerOpen
+  const rawCadenceDocContent = cadenceSpectrometerOpen
     ? editorState.currentDoc?.content ?? ''
     : '';
+  const prevCadenceOpenRef = useRef<boolean>(cadenceSpectrometerOpen);
+  const [debouncedCadenceDocContent, setDebouncedCadenceDocContent] = useState<string>(
+    rawCadenceDocContent
+  );
+
+  const cadenceJustOpened = cadenceSpectrometerOpen && !prevCadenceOpenRef.current;
+  const cadenceDocContent = !cadenceSpectrometerOpen
+    ? ''
+    : cadenceJustOpened
+    ? rawCadenceDocContent
+    : debouncedCadenceDocContent;
+
+  useEffect(() => {
+    const wasOpen = prevCadenceOpenRef.current;
+    prevCadenceOpenRef.current = cadenceSpectrometerOpen;
+    if (!cadenceSpectrometerOpen) return undefined;
+    if (!wasOpen) {
+      setDebouncedCadenceDocContent(rawCadenceDocContent);
+      return undefined;
+    }
+    if (rawCadenceDocContent === debouncedCadenceDocContent) return undefined;
+    const timer = window.setTimeout(() => {
+      setDebouncedCadenceDocContent(rawCadenceDocContent);
+    }, CADENCE_SLICE_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [cadenceSpectrometerOpen, rawCadenceDocContent, debouncedCadenceDocContent]);
+
   const cadenceDocTitle = cadenceSpectrometerOpen
     ? editorState.currentDoc?.name ?? ''
     : '';

@@ -335,47 +335,267 @@ export function extractProseLinePrefixLength(rawLine: string): number {
 }
 
 /**
+ * 可复用的文档块级元数据子集（与 `DocumentBlockMeta` 结构兼容），
+ * 用于跳过 Frontmatter、围栏代码块、Markdown 表格与脚注定义行，避免重复扫描全文块边界。
+ */
+export interface LongSentenceBlockMetaInput {
+  isFenceLineFlags?: readonly boolean[];
+  inCodeFlags?: readonly boolean[];
+  tableMetaMap?: ReadonlyMap<number, unknown>;
+  frontmatter?: { startLineIdx: number; endLineIdx: number } | null;
+  footnoteDefLineMap?: ReadonlyMap<number, unknown>;
+}
+
+/**
+ * 按行增量超长句缓存：记录上一次扫描的阈值、原文行、非散文跳过标记与每行超长句区间。
+ * 单行或多行编辑时仅对发生变化或跳过状态翻转的散文行重新执行切句与计词。
+ */
+export interface LongSentenceLineCache {
+  threshold: number;
+  lines: string[];
+  skippedFlags: Uint8Array;
+  rangesByIndex: (TextRange[] | null)[];
+  /** 最近一次调用实际执行切句计词的行数（用于增量命中观测与单测验证） */
+  lastRecomputedLines: number;
+}
+
+export function createLongSentenceLineCache(): LongSentenceLineCache {
+  return {
+    threshold: -1,
+    lines: [],
+    skippedFlags: new Uint8Array(0),
+    rangesByIndex: [],
+    lastRecomputedLines: 0,
+  };
+}
+
+/**
+ * 复用 `docBlockMeta` 的代码块/表格/Frontmatter/脚注元数据并叠加轻量块级公式（`$$`）扫描，
+ * 生成与 `computeSkippedProseLineFlags` 语义完全一致的非散文行跳过掩码。
+ */
+function computeSkippedProseLineFlagsWithBlockMeta(
+  lines: readonly string[],
+  blockMeta: LongSentenceBlockMetaInput
+): Uint8Array {
+  const total = lines.length;
+  const skipped = new Uint8Array(total);
+  if (total === 0) return skipped;
+
+  const fm = blockMeta.frontmatter;
+  const fmEnd = fm && fm.startLineIdx === 0 ? Math.min(total - 1, fm.endLineIdx) : -1;
+  if (fmEnd >= 0) {
+    for (let i = 0; i <= fmEnd; i++) {
+      skipped[i] = 1;
+    }
+  }
+
+  const isFenceLineFlags = blockMeta.isFenceLineFlags;
+  const inCodeFlags = blockMeta.inCodeFlags;
+  const tableMetaMap = blockMeta.tableMetaMap;
+  const footnoteDefLineMap = blockMeta.footnoteDefLineMap;
+
+  let inMathBlock = false;
+  let inTableBlock = false;
+
+  for (let i = fmEnd + 1; i < total; i++) {
+    if (isFenceLineFlags?.[i] || inCodeFlags?.[i]) {
+      inTableBlock = false;
+      skipped[i] = 1;
+      continue;
+    }
+
+    const line = lines[i];
+
+    // 块级数学公式（$$ ... $$）：仅当处于公式块内或行内包含 `$$` 时才执行 trim 检查
+    if (inMathBlock) {
+      skipped[i] = 1;
+      if (line.includes('$$') && line.trim().endsWith('$$')) {
+        inMathBlock = false;
+      }
+      continue;
+    }
+
+    if (line.includes('$$')) {
+      const trimmed = line.trim();
+      if (trimmed.startsWith('$$')) {
+        inTableBlock = false;
+        skipped[i] = 1;
+        if (!(trimmed.length > 2 && trimmed.endsWith('$$'))) {
+          inMathBlock = true;
+        }
+        continue;
+      }
+    }
+
+    if (tableMetaMap?.has(i)) {
+      inTableBlock = true;
+      skipped[i] = 1;
+      continue;
+    }
+
+    if (inTableBlock) {
+      if (looksLikeTableRow(line)) {
+        skipped[i] = 1;
+        continue;
+      }
+      inTableBlock = false;
+    }
+
+    if (
+      line.includes('|') &&
+      looksLikeTableRow(line) &&
+      i + 1 < total &&
+      TABLE_SEP_RE.test(lines[i + 1])
+    ) {
+      inTableBlock = true;
+      skipped[i] = 1;
+      continue;
+    }
+
+    if (
+      footnoteDefLineMap?.has(i) ||
+      (line.includes('-') && line.includes('|') && TABLE_SEP_RE.test(line))
+    ) {
+      skipped[i] = 1;
+    }
+  }
+
+  return skipped;
+}
+
+function computeLongSentenceRangesForSingleLine(
+  rawLine: string,
+  normalizedThreshold: number
+): TextRange[] | null {
+  if (isNonProseSingleLine(rawLine)) return null;
+
+  const prefixLen = extractProseLinePrefixLength(rawLine);
+  const body = rawLine.slice(prefixLen);
+  if (body.trim().length === 0) return null;
+
+  const spans = splitProseSentences(body);
+  let ranges: TextRange[] | null = null;
+  for (let s = 0; s < spans.length; s++) {
+    const span = spans[s];
+    const text = body.slice(span.start, span.end);
+    const wordLength = countSentenceWords(text);
+    if (wordLength < normalizedThreshold) continue;
+
+    const range: TextRange = {
+      start: prefixLen + span.start,
+      end: prefixLen + span.end,
+    };
+    if (ranges) {
+      ranges.push(range);
+    } else {
+      ranges = [range];
+    }
+  }
+
+  return ranges;
+}
+
+/**
  * 轻量按行提取超长句原始偏移区间映射，仅在用户主动开启「超长句柔和波浪提示」时调用。
+ * 支持复用 `docBlockMeta` 跳过非散文块，并支持传入 `cache` 按行增量复用未变更行的切句计词结果。
  * 返回 `Map<0-based lineIdx, TextRange[]>`，无超长句时返回空 Map。
  */
 export function computeLongSentenceRangesByLine(
   lines: readonly string[],
-  veryLongThreshold = DEFAULT_VERY_LONG_SENTENCE_THRESHOLD
+  veryLongThreshold = DEFAULT_VERY_LONG_SENTENCE_THRESHOLD,
+  blockMeta?: LongSentenceBlockMetaInput | null,
+  cache?: LongSentenceLineCache | null
 ): Map<number, TextRange[]> {
   const result = new Map<number, TextRange[]>();
-  if (lines.length === 0) return result;
+  const total = lines.length;
+  if (total === 0) {
+    if (cache) {
+      cache.threshold = normalizeVeryLongSentenceThreshold(veryLongThreshold);
+      cache.lines = [];
+      cache.skippedFlags = new Uint8Array(0);
+      cache.rangesByIndex = [];
+      cache.lastRecomputedLines = 0;
+    }
+    return result;
+  }
 
   const normalizedThreshold = normalizeVeryLongSentenceThreshold(veryLongThreshold);
-  const skippedFlags = computeSkippedProseLineFlags(lines);
+  const hasReusableBlockMeta = Boolean(
+    blockMeta &&
+      blockMeta.isFenceLineFlags &&
+      blockMeta.inCodeFlags &&
+      blockMeta.isFenceLineFlags.length === total &&
+      blockMeta.inCodeFlags.length === total
+  );
+  const skippedFlags = hasReusableBlockMeta
+    ? computeSkippedProseLineFlagsWithBlockMeta(lines, blockMeta!)
+    : computeSkippedProseLineFlags(lines);
 
-  for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
-    if (skippedFlags[lineIdx]) continue;
+  const canUseCache = Boolean(cache && cache.threshold === normalizedThreshold);
+  const prevLines = canUseCache ? cache!.lines : null;
+  const prevSkipped = canUseCache ? cache!.skippedFlags : null;
+  const prevRanges = canUseCache ? cache!.rangesByIndex : null;
+  const prevTotal = prevLines ? prevLines.length : 0;
 
-    const rawLine = lines[lineIdx];
-    if (isNonProseSingleLine(rawLine)) continue;
+  let prefixMatchLen = 0;
+  let suffixMatchLen = 0;
+  if (prevLines && prevTotal > 0) {
+    const minLen = Math.min(total, prevTotal);
+    while (prefixMatchLen < minLen && lines[prefixMatchLen] === prevLines[prefixMatchLen]) {
+      prefixMatchLen++;
+    }
+    const maxSuffix = minLen - prefixMatchLen;
+    while (
+      suffixMatchLen < maxSuffix &&
+      lines[total - 1 - suffixMatchLen] === prevLines[prevTotal - 1 - suffixMatchLen]
+    ) {
+      suffixMatchLen++;
+    }
+  }
+  const suffixStart = total - suffixMatchLen;
 
-    const prefixLen = extractProseLinePrefixLength(rawLine);
-    const body = rawLine.slice(prefixLen);
-    if (body.trim().length === 0) continue;
+  const nextRangesByIndex: (TextRange[] | null)[] | null = cache ? new Array(total) : null;
+  let recomputedLines = 0;
 
-    const spans = splitProseSentences(body);
-    for (let s = 0; s < spans.length; s++) {
-      const span = spans[s];
-      const text = body.slice(span.start, span.end);
-      const wordLength = countSentenceWords(text);
-      if (wordLength < normalizedThreshold) continue;
+  for (let lineIdx = 0; lineIdx < total; lineIdx++) {
+    if (skippedFlags[lineIdx]) {
+      if (nextRangesByIndex) nextRangesByIndex[lineIdx] = null;
+      continue;
+    }
 
-      const range: TextRange = {
-        start: prefixLen + span.start,
-        end: prefixLen + span.end,
-      };
-      const existing = result.get(lineIdx);
-      if (existing) {
-        existing.push(range);
-      } else {
-        result.set(lineIdx, [range]);
+    let ranges: TextRange[] | null;
+    let prevIdx = -1;
+    if (prevLines && prevSkipped && prevRanges) {
+      if (lineIdx < prefixMatchLen) {
+        prevIdx = lineIdx;
+      } else if (lineIdx >= suffixStart) {
+        prevIdx = prevTotal - (total - lineIdx);
+      } else if (total === prevTotal && lines[lineIdx] === prevLines[lineIdx]) {
+        prevIdx = lineIdx;
       }
     }
+
+    if (prevIdx !== -1 && prevSkipped![prevIdx] === 0) {
+      ranges = prevRanges![prevIdx];
+    } else {
+      ranges = computeLongSentenceRangesForSingleLine(lines[lineIdx], normalizedThreshold);
+      recomputedLines++;
+    }
+
+    if (nextRangesByIndex) {
+      nextRangesByIndex[lineIdx] = ranges;
+    }
+    if (ranges) {
+      result.set(lineIdx, ranges);
+    }
+  }
+
+  if (cache && nextRangesByIndex) {
+    cache.threshold = normalizedThreshold;
+    cache.lines = lines.slice();
+    cache.skippedFlags = skippedFlags;
+    cache.rangesByIndex = nextRangesByIndex;
+    cache.lastRecomputedLines = recomputedLines;
   }
 
   return result;
