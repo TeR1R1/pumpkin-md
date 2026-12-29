@@ -96,10 +96,17 @@ export function createSseHub(
 
   // 活跃 SSE 客户端集合（Set 保持插入顺序，便于按最早建立顺序淘汰）
   const sseClients = new Set<express.Response>();
-  const clientHeartbeats = new Map<express.Response, ReturnType<typeof setInterval>>();
   const clientIds = new Map<express.Response, string>();
   const clientsById = new Map<string, express.Response>();
   const backpressuredClients = new Set<express.Response>();
+  let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+
+  const stopHeartbeat = (): void => {
+    if (heartbeatTimer !== null) {
+      clearInterval(heartbeatTimer);
+      heartbeatTimer = null;
+    }
+  };
 
   const removeClient = (res: express.Response): void => {
     sseClients.delete(res);
@@ -111,10 +118,8 @@ export function createSseHub(
         clientsById.delete(existingId);
       }
     }
-    const heartbeat = clientHeartbeats.get(res);
-    if (heartbeat) {
-      clearInterval(heartbeat);
-      clientHeartbeats.delete(res);
+    if (sseClients.size === 0) {
+      stopHeartbeat();
     }
   };
 
@@ -177,6 +182,24 @@ export function createSseHub(
     }
   };
 
+  const ensureHeartbeatStarted = (): void => {
+    if (heartbeatTimer !== null || sseClients.size === 0) {
+      return;
+    }
+    heartbeatTimer = setInterval(() => {
+      if (sseClients.size === 0) {
+        stopHeartbeat();
+        return;
+      }
+      for (const client of Array.from(sseClients)) {
+        writeToClient(client, ': ping\n\n');
+      }
+      if (sseClients.size === 0) {
+        stopHeartbeat();
+      }
+    }, heartbeatIntervalMs);
+  };
+
   const broadcastPayload = (payload: string, excludeClientId?: string): void => {
     const frame = `data: ${payload}\n\n`;
     for (const client of Array.from(sseClients)) {
@@ -234,10 +257,7 @@ export function createSseHub(
       return;
     }
 
-    const heartbeat = setInterval(() => {
-      writeToClient(res, ': ping\n\n');
-    }, heartbeatIntervalMs);
-    clientHeartbeats.set(res, heartbeat);
+    ensureHeartbeatStarted();
   };
 
   const broadcastHotReload = (
@@ -277,9 +297,11 @@ export function createSseHub(
   };
 
   const close = (): void => {
+    stopHeartbeat();
     for (const client of Array.from(sseClients)) {
       evictClient(client, false);
     }
+    stopHeartbeat();
   };
 
   const getClientCount = (): number => sseClients.size;

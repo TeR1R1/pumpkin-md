@@ -63,6 +63,7 @@ export async function createServerInstance(
   const mirror = createMirrorReconciler(config, fsUtils, sseHub);
 
   await mirror.ensureHomeDirectory();
+  await fsUtils.warmupRootRealPaths();
   if (config.enableWatchers) {
     mirror.startMirrorWatcher();
   }

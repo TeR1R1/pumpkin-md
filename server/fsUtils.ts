@@ -1,5 +1,4 @@
 import fs from 'fs/promises';
-import fsSync from 'fs';
 import path from 'path';
 import { randomUUID } from 'node:crypto';
 import {
@@ -37,6 +36,7 @@ export interface ResolveSafePathOptions {
 }
 
 export interface FsUtils {
+  warmupRootRealPaths(): Promise<void>;
   toCanonicalVirtualPath(absPath: string): string;
   resolveSafePath(relativePath: string, options?: ResolveSafePathOptions): Promise<string>;
   isProtectedPath(absPath: string): Promise<boolean>;
@@ -264,22 +264,87 @@ export async function collectFileMtimes(
 }
 
 export function createFsUtils(config: ServerConfig): FsUtils {
+  // 仅缓存已成功解析的不变根目录真实路径（不缓存 ENOENT 或异常，确保目录首次创建后可按需回填）
+  const cachedRealPaths = new Map<string, string>();
+  const pendingRealPathLookups = new Map<string, Promise<string | null>>();
+
+  const getCachedRealPathIfExists = async (
+    targetPath: string,
+    label: string
+  ): Promise<string | null> => {
+    const cached = cachedRealPaths.get(targetPath);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const pending = pendingRealPathLookups.get(targetPath);
+    if (pending) {
+      return pending;
+    }
+    const lookupPromise = (async (): Promise<string | null> => {
+      try {
+        const resolved = await fs.realpath(targetPath);
+        cachedRealPaths.set(targetPath, resolved);
+        return resolved;
+      } catch (err) {
+        if (getErrnoCode(err) !== 'ENOENT') {
+          console.warn('[fsUtils] 解析受保护路径 realpath 失败:', {
+            label,
+            path: targetPath,
+            code: getErrnoCode(err),
+            error: getErrorMessage(err),
+          });
+        }
+        return null;
+      } finally {
+        pendingRealPathLookups.delete(targetPath);
+      }
+    })();
+    pendingRealPathLookups.set(targetPath, lookupPromise);
+    return lookupPromise;
+  };
+
+  const getCachedRequiredRealConfinementRoot = async (): Promise<string> => {
+    const targetPath = config.confinementRoot;
+    const cached = cachedRealPaths.get(targetPath);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const resolved = await fs.realpath(targetPath);
+    cachedRealPaths.set(targetPath, resolved);
+    return resolved;
+  };
+
+  const warmupRootRealPaths = async (): Promise<void> => {
+    const targets: Array<{ targetPath: string; label: string }> = [
+      { targetPath: config.activeWorkspaceRoot, label: 'activeWorkspaceRoot' },
+      { targetPath: config.homeDirPath, label: 'homeDirPath' },
+      { targetPath: config.confinementRoot, label: 'confinementRoot' },
+    ];
+    const seen = new Set<string>();
+    const tasks: Array<Promise<string | null>> = [];
+    for (const { targetPath, label } of targets) {
+      if (seen.has(targetPath)) continue;
+      seen.add(targetPath);
+      tasks.push(getCachedRealPathIfExists(targetPath, label));
+    }
+    await Promise.all(tasks);
+  };
+
   const toCanonicalVirtualPath = (absPath: string): string => {
     const resolvedAbs = path.resolve(absPath);
     let baseRoot = config.activeWorkspaceRoot;
     if (!isPathWithin(resolvedAbs, baseRoot)) {
-      try {
-        const realRoot = fsSync.realpathSync(config.activeWorkspaceRoot);
-        if (isPathWithin(resolvedAbs, realRoot)) {
-          baseRoot = realRoot;
-        }
-      } catch (err) {
-        if (getErrnoCode(err) !== 'ENOENT') {
-          console.warn('[fsUtils] 解析工作区真实路径失败，已回退配置路径:', {
-            path: config.activeWorkspaceRoot,
-            code: getErrnoCode(err),
-            error: getErrorMessage(err),
-          });
+      const cachedRealWorkspace = cachedRealPaths.get(config.activeWorkspaceRoot);
+      if (cachedRealWorkspace && isPathWithin(resolvedAbs, cachedRealWorkspace)) {
+        baseRoot = cachedRealWorkspace;
+      } else {
+        const cachedRealHome = cachedRealPaths.get(config.homeDirPath);
+        if (cachedRealHome && isPathWithin(resolvedAbs, cachedRealHome)) {
+          const relFromHome = path.relative(cachedRealHome, resolvedAbs);
+          const posixRelFromHome = relFromHome.split(path.sep).join('/').replace(/^\/+/, '');
+          return posixRelFromHome
+            ? `/${config.homeDirName}/${posixRelFromHome}`
+            : `/${config.homeDirName}`;
         }
       }
     }
@@ -319,7 +384,7 @@ export function createFsUtils(config: ServerConfig): FsUtils {
     assertSegmentsAllowed(confinementRoot, resolved);
 
     const realConfinementRoot =
-      options?.realConfinementRoot || (await fs.realpath(confinementRoot));
+      options?.realConfinementRoot || (await getCachedRequiredRealConfinementRoot());
 
     let current = resolved;
     const trailingSegments: string[] = [];
@@ -373,25 +438,6 @@ export function createFsUtils(config: ServerConfig): FsUtils {
     }
   };
 
-  const resolveRealPathIfExists = async (
-    targetPath: string,
-    label: string
-  ): Promise<string | null> => {
-    try {
-      return await fs.realpath(targetPath);
-    } catch (err) {
-      if (getErrnoCode(err) !== 'ENOENT') {
-        console.warn('[fsUtils] 解析受保护路径 realpath 失败:', {
-          label,
-          path: targetPath,
-          code: getErrnoCode(err),
-          error: getErrorMessage(err),
-        });
-      }
-      return null;
-    }
-  };
-
   const isProtectedPath = async (absPath: string): Promise<boolean> => {
     const normalized = path.resolve(absPath);
     const confinementRoot = config.confinementRoot;
@@ -401,7 +447,7 @@ export function createFsUtils(config: ServerConfig): FsUtils {
       confinementRoot,
     ]);
 
-    const realWorkspace = await resolveRealPathIfExists(
+    const realWorkspace = await getCachedRealPathIfExists(
       config.activeWorkspaceRoot,
       'activeWorkspaceRoot'
     );
@@ -411,12 +457,12 @@ export function createFsUtils(config: ServerConfig): FsUtils {
       protectedPaths.add(realHomeFromWorkspace);
     }
 
-    const realHome = await resolveRealPathIfExists(config.homeDirPath, 'homeDirPath');
+    const realHome = await getCachedRealPathIfExists(config.homeDirPath, 'homeDirPath');
     if (realHome) {
       protectedPaths.add(realHome);
     }
 
-    const realConfinement = await resolveRealPathIfExists(confinementRoot, 'confinementRoot');
+    const realConfinement = await getCachedRealPathIfExists(confinementRoot, 'confinementRoot');
     if (realConfinement) {
       protectedPaths.add(realConfinement);
     }
@@ -436,6 +482,7 @@ export function createFsUtils(config: ServerConfig): FsUtils {
   };
 
   return {
+    warmupRootRealPaths,
     toCanonicalVirtualPath,
     resolveSafePath,
     isProtectedPath,
