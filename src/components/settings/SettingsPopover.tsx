@@ -670,6 +670,7 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
         setPinnedQuickSettingIds={setPinnedQuickSettingIds}
         togglePinQuickSetting={togglePinQuickSetting}
         showToast={showToast}
+        fallbackFocusRef={popoverPanelRef}
       />
     </>
   );

@@ -9,11 +9,14 @@ import {
 import {
   VIAL_COM_X,
   VIAL_COM_Y,
+  VIAL_REST_FILL_DELTA_THRESHOLD,
+  VIAL_REST_SETTLE_FRAMES,
   VIAL_SVG_HEIGHT,
   VIAL_SVG_WIDTH,
   clampVialBodyToViewport,
   createVialRigidBody,
   getWorldHullVertices,
+  isVialRigidBodyAtRest,
   stepVialLiquidSlosh,
   stepVialRigidBody,
   worldToLocalPoint,
@@ -77,6 +80,8 @@ export const DetachedWordGoalVial = React.memo(function DetachedWordGoalVial({
   const visualFillRef = useRef<number>(spawn?.initialVisualFill ?? fillPercent);
   const targetFillRef = useRef<number>(fillPercent);
   const isDismissingRef = useRef<boolean>(false);
+  const wakeLoopRef = useRef<(() => void) | null>(null);
+  const isMotionDisabled = reducedMotion || animDurationScale <= 0;
 
   const [renderPose, setRenderPose] = useState<{
     x: number;
@@ -105,7 +110,22 @@ export const DetachedWordGoalVial = React.memo(function DetachedWordGoalVial({
 
   useEffect(() => {
     targetFillRef.current = fillPercent;
+    if (Math.abs(visualFillRef.current - fillPercent) > VIAL_REST_FILL_DELTA_THRESHOLD) {
+      wakeLoopRef.current?.();
+    }
   }, [fillPercent]);
+
+  // 运行中切换至减弱动效或零倍率时主动中止拖拽并收起独立物理试管
+  useEffect(() => {
+    if (!isMotionDisabled || !spawn) return;
+    isDismissingRef.current = true;
+    grabRef.current = null;
+    activePointerIdRef.current = null;
+    setIsDragging(false);
+    setIsHovered(false);
+    setIsVisible(false);
+    onDismissComplete();
+  }, [isMotionDisabled, spawn, onDismissComplete]);
 
   // 每次从浮层拖出新实例时重置刚体位置、受力点与可见性
   useEffect(() => {
@@ -147,6 +167,7 @@ export const DetachedWordGoalVial = React.memo(function DetachedWordGoalVial({
         gravityAngleRad: 0,
       },
     });
+    wakeLoopRef.current?.();
   }, [spawn]);
 
   // 全局指针移动与抬起监听：驱动受力点弹簧牵引与松手释放
@@ -185,6 +206,7 @@ export const DetachedWordGoalVial = React.memo(function DetachedWordGoalVial({
         height: window.innerHeight,
         padding: 4,
       });
+      wakeLoopRef.current?.();
     };
 
     window.addEventListener('pointermove', handleWindowPointerMove);
@@ -199,12 +221,14 @@ export const DetachedWordGoalVial = React.memo(function DetachedWordGoalVial({
     };
   }, [isVisible]);
 
-  // 独立 2D 刚体物理与重力液面联动 rAF 循环（退场消散期间持续运行，直至 onExitComplete 销毁 spawn 后终止）
-  const isPhysicsLoopActive = Boolean(spawn);
+  // 独立 2D 刚体物理与重力液面联动 rAF 循环（受减弱动效与倍率门控，落地静止收敛后自动休眠并按需唤醒）
+  const isPhysicsLoopActive = Boolean(spawn) && !reducedMotion && animDurationScale > 0;
   useEffect(() => {
     if (!isPhysicsLoopActive) return undefined;
 
     let rafId = 0;
+    let isLoopRunning = false;
+    let restFrameCount = 0;
     let lastTime = performance.now();
 
     const tick = (now: number) => {
@@ -213,32 +237,22 @@ export const DetachedWordGoalVial = React.memo(function DetachedWordGoalVial({
 
       const viewportW = window.innerWidth || 1280;
       const viewportH = window.innerHeight || 800;
+      const bounds = { width: viewportW, height: viewportH, padding: 4 };
+      const activeGrab = isDismissingRef.current ? null : grabRef.current;
 
-      const nextBody = stepVialRigidBody(
-        bodyRef.current,
-        dt,
-        { width: viewportW, height: viewportH, padding: 4 },
-        isDismissingRef.current ? null : grabRef.current
-      );
+      const nextBody = stepVialRigidBody(bodyRef.current, dt, bounds, activeGrab);
       bodyRef.current = nextBody;
 
       // 实时追随文档字数变化对应的液面目标高度
       visualFillRef.current +=
         (targetFillRef.current - visualFillRef.current) * Math.min(1, dt * 7.5);
 
-      const nextSlosh = reducedMotion
-        ? {
-            sloshAngle: 0,
-            sloshVel: 0,
-            phase: sloshRef.current.phase,
-            amplitude: 0,
-          }
-        : stepVialLiquidSlosh(
-            sloshRef.current,
-            nextBody,
-            dt,
-            visualFillRef.current > 0
-          );
+      const nextSlosh = stepVialLiquidSlosh(
+        sloshRef.current,
+        nextBody,
+        dt,
+        visualFillRef.current > 0
+      );
       sloshRef.current = nextSlosh;
 
       // 计算贴地动态投影：越靠近视口底边，投影越清晰宽实
@@ -260,6 +274,22 @@ export const DetachedWordGoalVial = React.memo(function DetachedWordGoalVial({
       // 光影随试管物理倾角产生微妙 Fresnel 折射偏移
       const specularOffset = Math.max(-1, Math.min(1, Math.sin(nextBody.angle) * 0.85));
 
+      const atRest =
+        !isDismissingRef.current &&
+        isVialRigidBodyAtRest({
+          body: nextBody,
+          slosh: nextSlosh,
+          bounds,
+          grab: activeGrab,
+          visualFill: visualFillRef.current,
+          targetFill: targetFillRef.current,
+        });
+      restFrameCount = atRest ? restFrameCount + 1 : 0;
+      const shouldSleep = restFrameCount >= VIAL_REST_SETTLE_FRAMES;
+      if (shouldSleep) {
+        visualFillRef.current = targetFillRef.current;
+      }
+
       setRenderPose({
         x: nextBody.x,
         y: nextBody.y,
@@ -273,24 +303,39 @@ export const DetachedWordGoalVial = React.memo(function DetachedWordGoalVial({
           tilt: Math.max(-5.5, Math.min(5.5, nextSlosh.sloshAngle * 10)),
           visualFill: visualFillRef.current,
           hoverOffsetX: specularOffset,
-          gravityAngleRad: reducedMotion
-            ? nextBody.angle
-            : nextBody.angle + nextSlosh.sloshAngle,
+          gravityAngleRad: nextBody.angle + nextSlosh.sloshAngle,
         },
       });
+
+      if (shouldSleep) {
+        isLoopRunning = false;
+        rafId = 0;
+        return;
+      }
 
       rafId = window.requestAnimationFrame(tick);
     };
 
-    rafId = window.requestAnimationFrame(tick);
+    const startLoop = () => {
+      if (isLoopRunning) return;
+      isLoopRunning = true;
+      restFrameCount = 0;
+      lastTime = performance.now();
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    wakeLoopRef.current = startLoop;
+    startLoop();
     return () => {
+      wakeLoopRef.current = null;
+      isLoopRunning = false;
       window.cancelAnimationFrame(rafId);
     };
   }, [isPhysicsLoopActive, darkMode, animDurationScale, reducedMotion]);
 
   // 再次按住落地试管本体时，精确记录鼠标点击处相对刚体质心的局部坐标作为物理受力点
   const handleBodyPointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0 || isDismissingRef.current) return;
+    if (e.button !== 0 || isDismissingRef.current || isMotionDisabled) return;
     e.preventDefault();
     e.stopPropagation();
 
@@ -303,7 +348,8 @@ export const DetachedWordGoalVial = React.memo(function DetachedWordGoalVial({
     };
     activePointerIdRef.current = e.pointerId;
     setIsDragging(true);
-  }, []);
+    wakeLoopRef.current?.();
+  }, [isMotionDisabled]);
 
   // 右键点击物理试管：阻止默认浏览器右键菜单并触发平滑光学消散退场
   const handleBodyContextMenu = useCallback((e: React.MouseEvent<HTMLDivElement>) => {

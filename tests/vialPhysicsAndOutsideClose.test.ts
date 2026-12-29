@@ -6,10 +6,12 @@ import {
   DEFAULT_VIAL_PHYSICS_CONFIG,
   VIAL_DRAG_DETACH_THRESHOLD_PX,
   VIAL_LOCAL_HULL,
+  VIAL_REST_SETTLE_FRAMES,
   clampVialBodyToViewport,
   computeGrabForceAndTorque,
   createVialRigidBody,
   getWorldHullVertices,
+  isVialRigidBodyAtRest,
   localToWorldPoint,
   shouldDismissVialPopoverOnOutsidePointerDown,
   stepVialLiquidSlosh,
@@ -224,7 +226,124 @@ describe('写作目标物理试管：2D 刚体物理、真实受力点力矩与�
     assert.ok(VIAL_DRAG_DETACH_THRESHOLD_PX >= 6 && VIAL_DRAG_DETACH_THRESHOLD_PX <= 20);
   });
 
-  it('组件契约：外部点击关闭、pointer-events-none 外层容器、右键清除阻止默认菜单与 rAF 清理完整', () => {
+  it('静止休眠判定：落地收敛后允许休眠，半空最高点瞬时零速、抓握中、液面晃动或液位未追平时严禁误休眠', () => {
+    const bounds = { width: 1280, height: 800, padding: 4 };
+    // 底座局部顶点 y = 91，视口底边 maxY = 796 => 竖直贴地时质心 y = 705
+    const groundedCalm = createVialRigidBody(640, 705, { vx: 0, vy: 0, angle: 0, omega: 0 });
+    const calmSlosh = { sloshAngle: 0, sloshVel: 0 };
+
+    assert.equal(
+      isVialRigidBodyAtRest({
+        body: groundedCalm,
+        slosh: calmSlosh,
+        bounds,
+        grab: null,
+        visualFill: 50,
+        targetFill: 50,
+      }),
+      true,
+      '无拖拽、双顶点贴地、速度与液面均收敛且液位追平时应判定为静止'
+    );
+
+    // 半空最高点瞬时零速（远离底边）严禁误休眠
+    const midAirApex = createVialRigidBody(640, 260, { vx: 0, vy: 0, angle: 0, omega: 0 });
+    assert.equal(
+      isVialRigidBodyAtRest({
+        body: midAirApex,
+        slosh: calmSlosh,
+        bounds,
+        grab: null,
+        visualFill: 50,
+        targetFill: 50,
+      }),
+      false,
+      '半空最高点瞬时零速不得误触发休眠'
+    );
+
+    // 活跃抓握约束不得休眠
+    assert.equal(
+      isVialRigidBodyAtRest({
+        body: groundedCalm,
+        slosh: calmSlosh,
+        bounds,
+        grab: { localX: 0, localY: -60, targetX: 640, targetY: 645 },
+        visualFill: 50,
+        targetFill: 50,
+      }),
+      false,
+      '抓握拖拽期间不得休眠'
+    );
+
+    // 液面摆角或摆速尚未收敛不得休眠
+    assert.equal(
+      isVialRigidBodyAtRest({
+        body: groundedCalm,
+        slosh: { sloshAngle: 0.08, sloshVel: 0 },
+        bounds,
+        grab: null,
+        visualFill: 50,
+        targetFill: 50,
+      }),
+      false,
+      '液面摆角未收敛不得休眠'
+    );
+    assert.equal(
+      isVialRigidBodyAtRest({
+        body: groundedCalm,
+        slosh: { sloshAngle: 0, sloshVel: 0.2 },
+        bounds,
+        grab: null,
+        visualFill: 50,
+        targetFill: 50,
+      }),
+      false,
+      '液面摆速未收敛不得休眠'
+    );
+
+    // visualFill 尚未追平 targetFill 不得休眠（字数变化唤醒）
+    assert.equal(
+      isVialRigidBodyAtRest({
+        body: groundedCalm,
+        slosh: calmSlosh,
+        bounds,
+        grab: null,
+        visualFill: 42,
+        targetFill: 60,
+      }),
+      false,
+      '液位补差未完成不得休眠'
+    );
+
+    // 完整模拟下落着地并衰减：最终能够连续满足静止帧数触发休眠
+    let simBody = createVialRigidBody(640, 560, { vx: 18, vy: 0, angle: 0.03 });
+    let simSlosh = { sloshAngle: 0.12, sloshVel: 0.4, phase: 0.4, amplitude: 2.2 };
+    let consecutiveRestFrames = 0;
+    for (let i = 0; i < 420; i++) {
+      simBody = stepVialRigidBody(simBody, 1 / 60, bounds, null);
+      simSlosh = stepVialLiquidSlosh(simSlosh, simBody, 1 / 60, true);
+      if (
+        isVialRigidBodyAtRest({
+          body: simBody,
+          slosh: simSlosh,
+          bounds,
+          grab: null,
+          visualFill: 55,
+          targetFill: 55,
+        })
+      ) {
+        consecutiveRestFrames += 1;
+        if (consecutiveRestFrames >= VIAL_REST_SETTLE_FRAMES) break;
+      } else {
+        consecutiveRestFrames = 0;
+      }
+    }
+    assert.ok(
+      consecutiveRestFrames >= VIAL_REST_SETTLE_FRAMES,
+      `期望落地衰减后连续满足 ${VIAL_REST_SETTLE_FRAMES} 帧静止休眠阈值，实际 ${consecutiveRestFrames}`
+    );
+  });
+
+  it('组件契约：外部点击关闭、减弱动效门控、休眠唤醒、pointer-events-none 外层容器与 rAF 清理完整', () => {
     const dialogSrc = readSrc('src/components/optical/WordGoalVialDialog.tsx');
     const detachedSrc = readSrc('src/components/optical/DetachedWordGoalVial.tsx');
 
@@ -233,9 +352,18 @@ describe('写作目标物理试管：2D 刚体物理、真实受力点力矩与�
     assert.match(dialogSrc, /document\.addEventListener\('pointerdown', handleDocumentPointerDown, true\)/);
     assert.match(dialogSrc, /document\.removeEventListener\('pointerdown', handleDocumentPointerDown, true\)/);
 
-    // 物理试管外层容器不拦截页面点击，使用集中 Z_CLASS，右键阻止默认菜单并彻底 cancelAnimationFrame
+    // 减弱动效与零倍率门控：禁止拖出物理试管并清理在途状态
+    assert.match(dialogSrc, /if \(e\.button !== 0 \|\| reducedMotion \|\| animDurationScale <= 0\) return;/);
+    assert.match(dialogSrc, /setDetachedSpawn\(null\)/);
+    assert.match(dialogSrc, /pendingDragCleanupRef\.current\?\.\(\)/);
+
+    // 物理试管外层容器不拦截页面点击，接入减弱动效门控、静止休眠与按需唤醒，右键阻止默认菜单并彻底 cancelAnimationFrame
     assert.match(detachedSrc, /fixed inset-0 pointer-events-none/);
     assert.match(detachedSrc, /Z_CLASS\.topBarPopover/);
+    assert.match(detachedSrc, /Boolean\(spawn\) && !reducedMotion && animDurationScale > 0/);
+    assert.match(detachedSrc, /isVialRigidBodyAtRest\(/);
+    assert.match(detachedSrc, /VIAL_REST_SETTLE_FRAMES/);
+    assert.match(detachedSrc, /wakeLoopRef\.current\?\.\(\)/);
     assert.match(detachedSrc, /onContextMenu=\{handleBodyContextMenu\}/);
     assert.match(detachedSrc, /e\.preventDefault\(\)/);
     assert.match(detachedSrc, /window\.cancelAnimationFrame\(rafId\)/);

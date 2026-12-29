@@ -536,6 +536,74 @@ export function stepVialLiquidSlosh(
   };
 }
 
+/**
+ * 2D 刚体落地静止休眠判定阈值常量（需同时满足无拖拽、多顶点贴地支撑、速度/液面与液位收敛，避免半空最高点误休眠）。
+ */
+export const VIAL_REST_FLOOR_TOLERANCE_PX = 2.5;
+export const VIAL_REST_LINEAR_SPEED_THRESHOLD = 3.0;
+export const VIAL_REST_ANGULAR_SPEED_THRESHOLD = 0.06;
+export const VIAL_REST_SLOSH_ANGLE_THRESHOLD = 0.015;
+export const VIAL_REST_SLOSH_VEL_THRESHOLD = 0.05;
+export const VIAL_REST_FILL_DELTA_THRESHOLD = 0.08;
+export const VIAL_REST_SETTLE_FRAMES = 12;
+
+export interface VialRestCheckInput {
+  body: Pick<VialRigidBodyState, 'x' | 'y' | 'vx' | 'vy' | 'angle' | 'omega' | 'ax' | 'ay'>;
+  slosh: Pick<VialLiquidSloshState, 'sloshAngle' | 'sloshVel'>;
+  bounds: VialViewportBounds;
+  grab: VialGrabConstraint | null;
+  visualFill: number;
+  targetFill: number;
+  hull?: readonly Vec2[];
+}
+
+/**
+ * 纯函数判定 2D 物理试管是否已满足落地静止休眠条件：
+ * - 无活跃拖拽约束；
+ * - 刚体凸包至少 2 个顶点贴近视口底边支撑面（防止半空最高点瞬时零速误休眠）；
+ * - 线速度、角速度低于静止阈值，液面摆角已收敛至当前姿态平衡角且摆速低于阈值；
+ * - 视觉液面 visualFill 已追平目标液面 targetFill。
+ */
+export function isVialRigidBodyAtRest({
+  body,
+  slosh,
+  bounds,
+  grab,
+  visualFill,
+  targetFill,
+  hull = VIAL_LOCAL_HULL,
+}: VialRestCheckInput): boolean {
+  if (grab) return false;
+  if (!Number.isFinite(bounds.height) || bounds.height <= 0) return false;
+
+  const pad = Math.max(0, bounds.padding ?? 0);
+  const maxY = bounds.height - pad;
+  const verts = getWorldHullVertices(body, hull);
+  let groundedCount = 0;
+  for (const v of verts) {
+    if (v.y >= maxY - VIAL_REST_FLOOR_TOLERANCE_PX) {
+      groundedCount += 1;
+    }
+  }
+  if (groundedCount < 2) return false;
+
+  if (Math.hypot(body.vx, body.vy) > VIAL_REST_LINEAR_SPEED_THRESHOLD) return false;
+  if (Math.abs(body.omega) > VIAL_REST_ANGULAR_SPEED_THRESHOLD) return false;
+
+  const lateralAccel = body.ax * Math.cos(body.angle) + body.ay * Math.sin(body.angle);
+  const equilibriumSlosh = Math.max(
+    -0.42,
+    Math.min(0.42, -lateralAccel / 4800 - body.omega * 0.045)
+  );
+  if (Math.abs(slosh.sloshAngle - equilibriumSlosh) > VIAL_REST_SLOSH_ANGLE_THRESHOLD) {
+    return false;
+  }
+  if (Math.abs(slosh.sloshVel) > VIAL_REST_SLOSH_VEL_THRESHOLD) return false;
+  if (Math.abs(visualFill - targetFill) > VIAL_REST_FILL_DELTA_THRESHOLD) return false;
+
+  return true;
+}
+
 export interface OutsideClickCheckTarget {
   closest?: (selector: string) => Element | null;
 }

@@ -11,6 +11,7 @@ import {
   computeTableColSwapFlipDeltas,
   computeTableMotionDuration,
   isTableEditPushAction,
+  playTableLandingPulse,
   resolveTableMotionMode,
   runTableEditMotion,
 } from '../src/utils/tableMotionHelpers';
@@ -250,7 +251,9 @@ describe('tableMotionHelpers pure calculations', () => {
     assert.equal(computeTableMotionDuration(210, 1, false), 210);
     assert.equal(computeTableMotionDuration(210, 0.5, false), 110);
     assert.equal(computeTableMotionDuration(210, 2, false), 320);
-    assert.equal(computeTableMotionDuration(210, 1, true), 100);
+    assert.equal(computeTableMotionDuration(210, 1, true), 0);
+    assert.equal(computeTableMotionDuration(210, 0, false), 0);
+    assert.equal(computeTableMotionDuration(210, -1, false), 0);
     assert.equal(isTableEditPushAction({ type: 'inline', lineIdx: 0, timestamp: 1 }), false);
   });
 });
@@ -315,7 +318,7 @@ describe('runTableEditMotion WAAPI execution & reducedMotion degradation', () =>
       assert.equal(contentEl.__animations[0].options.fill, undefined);
       assert.equal(cellEl.__animations.length, 1);
 
-      // 减弱动效模式：零位移 transform，仅极轻透明度反馈
+      // 减弱动效模式与 animDurationScale <= 0：直接跳过所有 WAAPI 动画并返回空数组
       const reducedContent = createMockElement({ rect: { left: 0, right: 40, width: 40 } });
       const reducedCell = createMockElement({
         clientWidth: 120,
@@ -351,9 +354,51 @@ describe('runTableEditMotion WAAPI execution & reducedMotion degradation', () =>
       });
 
       assert.equal(reducedContent.__animations.length, 0);
-      assert.equal(reducedAnims.length, 1);
-      assert.equal(reducedCell.__animations[0].keyframes[0].transform, undefined);
-      assert.equal(reducedCell.__animations[0].keyframes[0].opacity, 0.84);
+      assert.equal(reducedCell.__animations.length, 0);
+      assert.equal(reducedAnims.length, 0);
+
+      const zeroScaleAnims = runTableEditMotion({
+        action: {
+          type: 'table-align',
+          lineIdx: 0,
+          endLineIdx: 0,
+          colIdx: 1,
+          tableAlignFrom: 'left',
+          tableAlignTo: 'right',
+          timestamp: 11,
+        },
+        preEl,
+        getLineDomElement: () => reducedLine,
+        curLineCount: 1,
+        exactLineHeightPx: 28,
+        fontSize: 16,
+        animDurationScale: 0,
+        reducedMotion: false,
+        viewportEndIdx: 10,
+      });
+
+      assert.equal(zeroScaleAnims.length, 0);
+      assert.equal(reducedContent.__animations.length, 0);
+      assert.equal(reducedCell.__animations.length, 0);
+
+      // playTableLandingPulse 在 reducedMotion 或 durationMs <= 0 时同样不发起 WAAPI 动画
+      const pulseAnims: Animation[] = [];
+      playTableLandingPulse({
+        elements: [reducedCell],
+        accentColor: 'rgba(168, 199, 250, 0.16)',
+        durationMs: 200,
+        reducedMotion: true,
+        anims: pulseAnims,
+      });
+      playTableLandingPulse({
+        elements: [reducedCell],
+        accentColor: 'rgba(168, 199, 250, 0.16)',
+        durationMs: 0,
+        reducedMotion: false,
+        anims: pulseAnims,
+      });
+      assert.equal(pulseAnims.length, 0);
+      assert.equal(reducedCell.__animations.length, 0);
     });
   });
 
@@ -487,14 +532,14 @@ describe('runTableEditMotion WAAPI execution & reducedMotion degradation', () =>
       });
       assert.equal(col1.__animations[0].keyframes[0].transform, 'translate3d(240px, 0, 0)');
 
-      // 4. 减弱动效统一使用 computeTableMotionDuration（100ms），不再硬编码 110ms
+      // 4. 减弱动效下 table-row-insert 直接跳过 WAAPI 动画并返回空数组
       const reducedRowMotion = createMockElement();
       const reducedRowDiv = createMockElement({
         offsetHeight: 28,
         queryMap: { '[data-line-motion="true"]': reducedRowMotion },
         queryAllMap: { '.md-table-cell-align': [] },
       });
-      runTableEditMotion({
+      const reducedRowAnims = runTableEditMotion({
         action: { type: 'table-row-insert', lineIdx: 1, endLineIdx: 1, linesAdded: 1, timestamp: 40 },
         preEl,
         getLineDomElement: () => reducedRowDiv,
@@ -505,7 +550,8 @@ describe('runTableEditMotion WAAPI execution & reducedMotion degradation', () =>
         reducedMotion: true,
         viewportEndIdx: 10,
       });
-      assert.equal(reducedRowMotion.__animations[0].options.duration, 100);
+      assert.equal(reducedRowAnims.length, 0);
+      assert.equal(reducedRowMotion.__animations.length, 0);
     });
   });
 

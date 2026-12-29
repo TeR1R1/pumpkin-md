@@ -180,9 +180,16 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
     }
   }, [open]);
 
-  // 减弱动效模式下立即清空瞬态涟漪、里程碑脉冲与定时器
+  const isMotionDisabled = reducedMotion || animDurationScale <= 0;
+  const isDragDetachEnabled = !isMotionDisabled;
+
+  // 减弱动效模式下立即清空瞬态涟漪、里程碑脉冲、在途拖拽监听、独立物理试管与定时器
   useEffect(() => {
-    if (!reducedMotion) return undefined;
+    if (!isMotionDisabled) return undefined;
+    pendingDragCleanupRef.current?.();
+    pendingDragCleanupRef.current = null;
+    setDetachedSpawn(null);
+    setIsSlotVialHidden(false);
     setRipples([]);
     setMilestonePulses([]);
     setIsStageHovered(false);
@@ -194,7 +201,7 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
     }
     cleanupTimersRef.current = [];
     return undefined;
-  }, [reducedMotion]);
+  }, [isMotionDisabled]);
 
   useEffect(() => {
     return () => {
@@ -411,7 +418,7 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
   // 按住浮层内试管本体并拖拽超过阈值后，在当前精确屏幕坐标脱离浮层化为可把玩 2D 刚体物理试管
   const handleStagePointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
-      if (e.button !== 0) return;
+      if (e.button !== 0 || reducedMotion || animDurationScale <= 0) return;
 
       pendingDragCleanupRef.current?.();
       const pointerId = e.pointerId;
@@ -469,7 +476,7 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
       window.addEventListener('pointerup', onEnd);
       window.addEventListener('pointercancel', onEnd);
     },
-    [onClose]
+    [onClose, reducedMotion, animDurationScale]
   );
 
   const computeNormalizedStageX = (
@@ -633,11 +640,15 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
               onMouseLeave={handleStageMouseLeave}
               onPointerDown={handleStagePointerDown}
               title={
-                reducedMotion
-                  ? '按住可拖出试管到界面上把玩'
-                  : '悬停轻晃液面 · 按住拖拽可取出实体物理试管'
+                isDragDetachEnabled
+                  ? '悬停轻晃液面 · 按住拖拽可取出实体物理试管'
+                  : undefined
               }
-              className={`relative flex items-center justify-center ${UI_RADIUS_CLASSES.card} py-1 cursor-grab active:cursor-grabbing touch-none ${UI_TOKEN_CLASSES.opticalStage}`}
+              className={`relative flex items-center justify-center ${UI_RADIUS_CLASSES.card} py-1 ${
+                isDragDetachEnabled
+                  ? 'cursor-grab active:cursor-grabbing touch-none'
+                  : 'cursor-default'
+              } ${UI_TOKEN_CLASSES.opticalStage}`}
             >
               <div
                 data-testid="word-goal-vial-slot-body"
@@ -782,7 +793,7 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
                     <span>应用</span>
                   </motion.button>
                 </form>
-                {!reducedMotion && (
+                {isDragDetachEnabled && (
                   <p className="mt-2 text-[11px] text-[var(--text-muted)] leading-snug whitespace-nowrap">
                     轻移晃动液面 · 按住拖出把玩
                   </p>

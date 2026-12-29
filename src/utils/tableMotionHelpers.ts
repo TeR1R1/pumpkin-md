@@ -81,8 +81,8 @@ export function computeTableMotionDuration(
   animDurationScale: number,
   reducedMotion: boolean
 ): number {
-  if (reducedMotion) {
-    return 100;
+  if (reducedMotion || (Number.isFinite(animDurationScale) && animDurationScale <= 0)) {
+    return 0;
   }
   const safeScale =
     Number.isFinite(animDurationScale) && animDurationScale > 0
@@ -268,29 +268,20 @@ export function playTableLandingPulse(params: {
   anims: Animation[];
 }): void {
   const { elements, accentColor, durationMs, reducedMotion, delayMs = 0, anims } = params;
-  if (elements.length === 0) return;
+  if (elements.length === 0 || reducedMotion || durationMs <= 0) return;
 
   for (let i = 0; i < elements.length; i++) {
     const el = elements[i];
-    if (reducedMotion) {
-      trackAnim(
-        anims,
-        el,
-        [{ opacity: 0.84 }, { opacity: 1 }],
-        { duration: durationMs, easing: 'ease-out', delay: delayMs }
-      );
-    } else {
-      trackAnim(
-        anims,
-        el,
-        [
-          { backgroundColor: accentColor },
-          { backgroundColor: accentColor, offset: 0.25 },
-          { backgroundColor: 'transparent' },
-        ],
-        { duration: durationMs, easing: TABLE_MOTION_EASING, delay: delayMs }
-      );
-    }
+    trackAnim(
+      anims,
+      el,
+      [
+        { backgroundColor: accentColor },
+        { backgroundColor: accentColor, offset: 0.25 },
+        { backgroundColor: 'transparent' },
+      ],
+      { duration: durationMs, easing: TABLE_MOTION_EASING, delay: delayMs }
+    );
   }
 }
 
@@ -314,6 +305,10 @@ export function runTableEditMotion<TPre extends HTMLElement = HTMLElement>(
     reducedMotion,
     viewportEndIdx,
   } = params;
+
+  if (reducedMotion || (Number.isFinite(animDurationScale) && animDurationScale <= 0)) {
+    return [];
+  }
 
   if (typeof Element === 'undefined' || typeof Element.prototype.animate !== 'function') {
     return [];
@@ -490,23 +485,16 @@ export function runTableEditMotion<TPre extends HTMLElement = HTMLElement>(
       }
     }
 
-    if (newRowMotion) {
-      if (reducedMotion) {
-        trackAnim(anims, newRowMotion, [{ opacity: 0.6 }, { opacity: 1 }], {
-          duration: dur,
-          easing: 'ease-out',
-        });
-      } else {
-        trackAnim(
-          anims,
-          newRowMotion,
-          [
-            { opacity: 0, transform: 'translate3d(0, -6px, 0) scaleY(0.96)' },
-            { opacity: 1, transform: 'translate3d(0, 0, 0) scaleY(1)' },
-          ],
-          { duration: dur, easing: TABLE_MOTION_EASING }
-        );
-      }
+    if (newRowMotion && dur > 0) {
+      trackAnim(
+        anims,
+        newRowMotion,
+        [
+          { opacity: 0, transform: 'translate3d(0, -6px, 0) scaleY(0.96)' },
+          { opacity: 1, transform: 'translate3d(0, 0, 0) scaleY(1)' },
+        ],
+        { duration: dur, easing: TABLE_MOTION_EASING }
+      );
     }
     for (let i = 0; i < belowMotions.length; i++) {
       trackAnim(
@@ -623,14 +611,8 @@ export function runTableEditMotion<TPre extends HTMLElement = HTMLElement>(
 
     for (let i = 0; i < cellTasks.length; i++) {
       const { el, deltaX, isNewCell } = cellTasks[i];
-      if (reducedMotion) {
-        if (isNewCell) {
-          trackAnim(anims, el, [{ opacity: 0.65 }, { opacity: 1 }], {
-            duration: dur,
-            easing: 'ease-out',
-          });
-        }
-      } else if (isNewCell) {
+      if (dur <= 0) continue;
+      if (isNewCell) {
         trackAnim(
           anims,
           el,

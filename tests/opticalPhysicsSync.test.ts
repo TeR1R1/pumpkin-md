@@ -285,8 +285,11 @@ describe('光学双链星盘仪、心流专注棱镜与写作目标试管同步�
     assert.equal(computeScaledPhysicsDt(Number.NaN, Number.NaN), 1 / 60);
 
     const detachedSrc = readSrc('src/components/optical/DetachedWordGoalVial.tsx');
-    // 物理 rAF 存活条件仅依赖 Boolean(spawn)，与 isVisible 解耦
-    assert.match(detachedSrc, /const isPhysicsLoopActive = Boolean\(spawn\);/);
+    // 物理 rAF 存活条件接入减弱动效与倍率门控，且仍与 isVisible 解耦以支持退场期演进
+    assert.match(
+      detachedSrc,
+      /const isPhysicsLoopActive = Boolean\(spawn\) && !reducedMotion && animDurationScale > 0;/
+    );
     assert.doesNotMatch(detachedSrc, /const isPhysicsLoopActive = Boolean\(spawn\) && isVisible;/);
     assert.match(detachedSrc, /computeScaledPhysicsDt\(/);
     // 退场过渡复用全局动效令牌，无硬编码 0.24 * animDurationScale
