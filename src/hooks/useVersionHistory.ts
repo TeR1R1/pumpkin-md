@@ -1,11 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
+import type { OpenFileTab } from '../types/editor';
+import {
+  DEFAULT_CLEAN_CACHE_MAX_LENGTH,
+  writeDocCacheAsync,
+} from '../utils/docCache';
 import type {
   DocSnapshotRecord,
   SaveDocSnapshotResult,
   saveDocSnapshot as SaveDocSnapshotFn,
 } from '../utils/idbDocStore';
 import { loadIdbDocStore } from '../utils/idbDocStoreLoader';
-import { appendTabHistorySnapshot } from '../utils/workspaceSyncRaces';
+import {
+  appendTabHistorySnapshot,
+  isWorkspaceEpochValid,
+} from '../utils/workspaceSyncRaces';
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
 import type { WorkspaceSyncState } from './useWorkspaceSync';
 
@@ -123,6 +132,256 @@ interface SnapshotTrackEntry {
   lastSnapshotAt: number;
 }
 
+export interface ReadDocumentContentForRestoreParams {
+  docPath: string;
+  tabs: readonly Pick<OpenFileTab, 'path' | 'content'>[];
+  readFile: (docPath: string) => Promise<{ content?: string }>;
+}
+
+/**
+ * 恢复快照前的严格文档正文读取：
+ * - 已打开文档直接读取内存标签页正文；
+ * - 未打开文档通过 provider.readFile 读取磁盘内容，读取失败时明确抛出错误，
+ *   严禁静默返回空字符串导致写入空 pre-restore 备份并覆写原文档。
+ */
+export async function readDocumentContentForRestore({
+  docPath,
+  tabs,
+  readFile,
+}: ReadDocumentContentForRestoreParams): Promise<string> {
+  const openTab = tabs.find((t) => t.path === docPath);
+  if (openTab) {
+    return openTab.content;
+  }
+  const data = await readFile(docPath);
+  return typeof data.content === 'string' ? data.content : '';
+}
+
+export interface ExecuteRestoreSnapshotParams {
+  docPath: string;
+  snapshot: Pick<DocSnapshotRecord, 'content'>;
+  tabsRef: MutableRefObject<OpenFileTab[]>;
+  setTabs: Dispatch<SetStateAction<OpenFileTab[]>>;
+  activeWorkspaceIdRef: MutableRefObject<string>;
+  workspaceEpochRef: MutableRefObject<number>;
+  provider: {
+    readFile: (docPath: string) => Promise<{ content?: string }>;
+    writeFile: (docPath: string, content: string) => Promise<{ mtimeMs?: number }>;
+  };
+  saveFileToDisk: (filePath: string, content: string, showConfirm?: boolean) => Promise<boolean>;
+  openFile: (filePath: string, switchMode?: boolean) => Promise<void>;
+  emitDocCorpusUpdate: (event: {
+    workspaceId: string;
+    path: string;
+    content: string;
+    mtimeMs: number;
+  }) => void;
+  recordCloudSyncChange: (docPath: string, op: 'upsert') => Promise<void> | void;
+  trackByDocKeyRef: MutableRefObject<Map<string, SnapshotTrackEntry>>;
+  bumpRevision: () => void;
+  showToast: (message: string) => void;
+  saveSnapshotFn?: typeof SaveDocSnapshotFn;
+  writeDocCacheFn?: typeof writeDocCacheAsync;
+}
+
+/**
+ * 执行带读盘失败拦截、工作区代际校验、未打开文档缓存刷净与已打开文档失败回滚的完整恢复流程。
+ */
+export async function executeRestoreSnapshot({
+  docPath,
+  snapshot,
+  tabsRef,
+  setTabs,
+  activeWorkspaceIdRef,
+  workspaceEpochRef,
+  provider,
+  saveFileToDisk,
+  openFile,
+  emitDocCorpusUpdate,
+  recordCloudSyncChange,
+  trackByDocKeyRef,
+  bumpRevision,
+  showToast,
+  saveSnapshotFn,
+  writeDocCacheFn = writeDocCacheAsync,
+}: ExecuteRestoreSnapshotParams): Promise<boolean> {
+  const originWorkspaceId = activeWorkspaceIdRef.current;
+  const originWorkspaceEpoch = workspaceEpochRef.current;
+  const isOriginEpochValid = () =>
+    isWorkspaceEpochValid(
+      originWorkspaceId,
+      originWorkspaceEpoch,
+      activeWorkspaceIdRef.current,
+      workspaceEpochRef.current
+    );
+
+  let currentContent: string;
+  try {
+    currentContent = await readDocumentContentForRestore({
+      docPath,
+      tabs: tabsRef.current,
+      readFile: (targetPath) => provider.readFile(targetPath),
+    });
+  } catch (err) {
+    console.warn('[useVersionHistory] 恢复前读取原文档失败，已中止恢复:', {
+      path: docPath,
+      workspaceId: originWorkspaceId,
+      error: err,
+    });
+    if (isOriginEpochValid()) {
+      showToast('读取原文档内容失败，已中止恢复以保护原文档');
+    }
+    return false;
+  }
+
+  if (!isOriginEpochValid()) {
+    return false;
+  }
+
+  let abortedByWorkspaceSwitch = false;
+
+  const result = await restoreSnapshotWithAutoBackup({
+    docPath,
+    currentContent,
+    targetSnapshot: snapshot,
+    workspaceId: originWorkspaceId,
+    saveSnapshotFn,
+    applyContentFn: async (nextContent) => {
+      if (!isOriginEpochValid()) {
+        abortedByWorkspaceSwitch = true;
+        return false;
+      }
+
+      const openTab = tabsRef.current.find((t) => t.path === docPath);
+      if (openTab) {
+        const previousTabSnapshot = {
+          content: openTab.content,
+          history: openTab.history,
+          historyIndex: openTab.historyIndex,
+        };
+
+        setTabs((prev) =>
+          prev.map((t) => {
+            if (t.path !== docPath) return t;
+            const nextHist = appendTabHistorySnapshot(t.history, t.historyIndex, {
+              content: nextContent,
+              selectionStart: 0,
+              selectionEnd: 0,
+            });
+            return {
+              ...t,
+              content: nextContent,
+              history: nextHist.history,
+              historyIndex: nextHist.historyIndex,
+            };
+          })
+        );
+
+        const saved = await saveFileToDisk(docPath, nextContent, false);
+        if (!isOriginEpochValid()) {
+          abortedByWorkspaceSwitch = true;
+          return false;
+        }
+        if (!saved) {
+          setTabs((prev) =>
+            prev.map((t) => {
+              if (t.path !== docPath || t.content !== nextContent) return t;
+              return {
+                ...t,
+                content: previousTabSnapshot.content,
+                history: previousTabSnapshot.history,
+                historyIndex: previousTabSnapshot.historyIndex,
+              };
+            })
+          );
+          return false;
+        }
+        return true;
+      }
+
+      let writeRes: { mtimeMs?: number };
+      try {
+        writeRes = await provider.writeFile(docPath, nextContent);
+      } catch (err) {
+        console.warn('[useVersionHistory] 恢复未打开文档写盘失败:', {
+          path: docPath,
+          workspaceId: originWorkspaceId,
+          error: err,
+        });
+        return false;
+      }
+
+      if (!isOriginEpochValid()) {
+        abortedByWorkspaceSwitch = true;
+        return false;
+      }
+
+      const savedMtimeMs = writeRes?.mtimeMs ?? Date.now();
+      await writeDocCacheFn(
+        docPath,
+        nextContent,
+        {
+          dirty: false,
+          updatedAt: savedMtimeMs,
+          maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
+        },
+        originWorkspaceId
+      );
+
+      if (!isOriginEpochValid()) {
+        abortedByWorkspaceSwitch = true;
+        return false;
+      }
+
+      trackByDocKeyRef.current.set(`${originWorkspaceId}::${docPath}`, {
+        contentHash: computeQuickContentHash(nextContent),
+        lastSnapshotAt: Date.now(),
+      });
+      emitDocCorpusUpdate({
+        workspaceId: originWorkspaceId,
+        path: docPath,
+        content: nextContent,
+        mtimeMs: savedMtimeMs,
+      });
+      void recordCloudSyncChange(docPath, 'upsert');
+
+      if (!isOriginEpochValid()) {
+        abortedByWorkspaceSwitch = true;
+        return false;
+      }
+
+      await openFile(docPath, true);
+      return true;
+    },
+  });
+
+  if (abortedByWorkspaceSwitch || !isOriginEpochValid()) {
+    return false;
+  }
+
+  if (result.unchanged) {
+    showToast('当前文档正文已与该版本快照完全一致');
+    return false;
+  }
+
+  if (result.restored) {
+    trackByDocKeyRef.current.set(`${originWorkspaceId}::${docPath}`, {
+      contentHash: computeQuickContentHash(snapshot.content),
+      lastSnapshotAt: Date.now(),
+    });
+    bumpRevision();
+    showToast(
+      result.backupSaved
+        ? '已恢复所选版本，并已自动备份恢复前内容'
+        : '已恢复所选版本内容'
+    );
+    return true;
+  }
+
+  showToast('恢复版本失败，请稍后重试');
+  return false;
+}
+
 /**
  * 文档本地版本快照与差异回溯状态钩子：
  * - 监听文档保存成功事件，在空闲回调中静默归档自动快照（内容哈希去重）；
@@ -135,9 +394,17 @@ export function useVersionHistory({ editorState, workspaceSync }: VersionHistory
     setTabs,
     activeTabPath,
     activeWorkspaceIdRef,
+    workspaceEpochRef,
     workspaceProviderRef,
   } = editorState;
-  const { showToast, saveFileToDisk, openFile, subscribeDocCorpusUpdates } = workspaceSync;
+  const {
+    showToast,
+    saveFileToDisk,
+    openFile,
+    subscribeDocCorpusUpdates,
+    emitDocCorpusUpdate,
+    cloudSync,
+  } = workspaceSync;
 
   const [versionHistoryTargetPath, setVersionHistoryTargetPath] = useState<string | null>(null);
   const [snapshotRevision, setSnapshotRevision] = useState(0);
@@ -321,72 +588,33 @@ export function useVersionHistory({ editorState, workspaceSync }: VersionHistory
 
   const restoreSnapshot = useCallback(
     async (docPath: string, snapshot: DocSnapshotRecord): Promise<boolean> => {
-      const wsId = activeWorkspaceIdRef.current;
-      const currentContent = await loadDocumentContentForHistory(docPath);
-
-      const result = await restoreSnapshotWithAutoBackup({
+      return await executeRestoreSnapshot({
         docPath,
-        currentContent,
-        targetSnapshot: snapshot,
-        workspaceId: wsId,
-        applyContentFn: async (nextContent) => {
-          const openTab = tabsRef.current.find((t) => t.path === docPath);
-          if (openTab) {
-            setTabs((prev) =>
-              prev.map((t) => {
-                if (t.path !== docPath) return t;
-                const nextHist = appendTabHistorySnapshot(t.history, t.historyIndex, {
-                  content: nextContent,
-                  selectionStart: 0,
-                  selectionEnd: 0,
-                });
-                return {
-                  ...t,
-                  content: nextContent,
-                  history: nextHist.history,
-                  historyIndex: nextHist.historyIndex,
-                };
-              })
-            );
-            return await saveFileToDisk(docPath, nextContent, false);
-          }
-
-          await workspaceProviderRef.current.writeFile(docPath, nextContent);
-          await openFile(docPath, true);
-          return true;
-        },
+        snapshot,
+        tabsRef,
+        setTabs,
+        activeWorkspaceIdRef,
+        workspaceEpochRef,
+        provider: workspaceProviderRef.current,
+        saveFileToDisk,
+        openFile,
+        emitDocCorpusUpdate,
+        recordCloudSyncChange: (targetPath, op) => cloudSync.recordLocalChange(targetPath, op),
+        trackByDocKeyRef,
+        bumpRevision,
+        showToast,
       });
-
-      if (result.unchanged) {
-        showToast('当前文档正文已与该版本快照完全一致');
-        return false;
-      }
-
-      if (result.restored) {
-        trackByDocKeyRef.current.set(`${wsId}::${docPath}`, {
-          contentHash: computeQuickContentHash(snapshot.content),
-          lastSnapshotAt: Date.now(),
-        });
-        bumpRevision();
-        showToast(
-          result.backupSaved
-            ? '已恢复所选版本，并已自动备份恢复前内容'
-            : '已恢复所选版本内容'
-        );
-        return true;
-      }
-
-      showToast('恢复版本失败，请稍后重试');
-      return false;
     },
     [
       activeWorkspaceIdRef,
-      loadDocumentContentForHistory,
+      workspaceEpochRef,
       tabsRef,
       setTabs,
       saveFileToDisk,
       workspaceProviderRef,
       openFile,
+      emitDocCorpusUpdate,
+      cloudSync,
       bumpRevision,
       showToast,
     ]

@@ -155,6 +155,47 @@ export async function listCachedDocsAsync(
   return Array.from(byPath.values());
 }
 
+export async function writeDocCacheAsync(
+  filePath: string,
+  content: string,
+  options: WriteDocCacheOptions,
+  workspaceId?: string
+): Promise<boolean> {
+  const { dirty, updatedAt = Date.now(), maxLength } = options;
+
+  if (maxLength !== undefined && Number.isFinite(maxLength) && content.length > maxLength) {
+    // Never leave a stale dirty draft cached when syncing/saving an oversized clean document.
+    if (!dirty) {
+      removeLegacyLocalStorageCache(filePath, workspaceId);
+      const { removeIdbDocCache } = await loadIdbDocStore();
+      await removeIdbDocCache(filePath, workspaceId);
+    }
+    return false;
+  }
+
+  // If IndexedDB is unavailable (e.g. non-browser test env), fall back gracefully
+  if (typeof indexedDB === 'undefined') {
+    const record: SerializedDocCacheRecord = {
+      __teririDocCache: 1,
+      content,
+      dirty,
+      updatedAt,
+    };
+    const ok = safeSetItem(getDocCacheKey(filePath, workspaceId), JSON.stringify(record));
+    if (!ok && !dirty) {
+      removeLegacyLocalStorageCache(filePath, workspaceId);
+    }
+    return ok;
+  }
+
+  const { writeIdbDocCache } = await loadIdbDocStore();
+  const ok = await writeIdbDocCache(filePath, content, { dirty, updatedAt }, workspaceId);
+  if (ok) {
+    removeLegacyLocalStorageCache(filePath, workspaceId);
+  }
+  return ok;
+}
+
 /**
  * Persists full-length document cache (including >120,000-char documents) into IndexedDB,
  * isolated by workspaceId. Removes any legacy localStorage document blob so localStorage

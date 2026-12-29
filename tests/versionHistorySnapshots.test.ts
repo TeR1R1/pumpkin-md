@@ -20,9 +20,18 @@ import {
   formatSnapshotTimestamp,
 } from '../src/utils/lineDiff';
 import {
+  executeRestoreSnapshot,
+  readDocumentContentForRestore,
   restoreSnapshotWithAutoBackup,
   scheduleIdleSnapshotTask,
 } from '../src/hooks/useVersionHistory';
+import {
+  getDocCacheKey,
+  readDocCacheAsync,
+  resolveServerFirstContent,
+  writeDocCacheAsync,
+} from '../src/utils/docCache';
+import type { OpenFileTab } from '../src/types/editor';
 
 // ============================================================================
 // 支持复合索引的轻量内存 IndexedDB 测试桩
@@ -172,6 +181,15 @@ class MockIDBObjectStore {
         return req;
       },
     };
+  }
+
+  get(key: string): MockIDBRequest<unknown> {
+    const req = new MockIDBRequest<unknown>();
+    this.tx.track(() => {
+      req.result = this.data.records.get(String(key));
+      req.onsuccess?.(new Event('success'));
+    });
+    return req;
   }
 
   put(value: Record<string, unknown>): MockIDBRequest<string> {
@@ -643,5 +661,464 @@ describe('版本历史入口收口与懒加载拆包静态守卫', () => {
     assert.match(dialogSrc, /copyTextToClipboard/);
     assert.match(dialogSrc, /useMotionConfig/);
     assert.doesNotMatch(dialogSrc, /bg-\[#1E1F20\]|shadow-2xl/);
+  });
+});
+
+describe('版本历史恢复缓存同步、读盘失败拦截与工作区代际校验回归', () => {
+  const originalIndexedDb = (globalThis as Record<string, unknown>).indexedDB;
+  const originalKeyRange = (globalThis as Record<string, unknown>).IDBKeyRange;
+  const originalLocalStorage = (globalThis as Record<string, unknown>).localStorage;
+  let mockIdb: MockIndexedDB;
+  let storageMap: Map<string, string>;
+
+  const createMockStorage = (backing: Map<string, string>) => ({
+    get length() {
+      return backing.size;
+    },
+    key(index: number) {
+      return Array.from(backing.keys())[index] ?? null;
+    },
+    getItem(key: string) {
+      return backing.has(key) ? backing.get(key)! : null;
+    },
+    setItem(key: string, value: string) {
+      backing.set(key, String(value));
+    },
+    removeItem(key: string) {
+      backing.delete(key);
+    },
+    clear() {
+      backing.clear();
+    },
+  });
+
+  const makeTab = (docPath: string, content: string): OpenFileTab => ({
+    path: docPath,
+    name: docPath.split('/').pop() || docPath,
+    content,
+    savedContent: content,
+    mtimeMs: 1000,
+    history: [{ content, selectionStart: 0, selectionEnd: 0 }],
+    historyIndex: 0,
+  });
+
+  const makeTabsHarness = (initialTabs: OpenFileTab[]) => {
+    const tabsRef = { current: initialTabs };
+    const setTabs = (updater: OpenFileTab[] | ((prev: OpenFileTab[]) => OpenFileTab[])) => {
+      tabsRef.current = typeof updater === 'function' ? updater(tabsRef.current) : updater;
+    };
+    return { tabsRef, setTabs };
+  };
+
+  beforeEach(() => {
+    mockIdb = new MockIndexedDB();
+    storageMap = new Map<string, string>();
+    (globalThis as Record<string, unknown>).indexedDB = mockIdb;
+    (globalThis as Record<string, unknown>).IDBKeyRange = MockIDBKeyRange;
+    (globalThis as Record<string, unknown>).localStorage = createMockStorage(storageMap);
+  });
+
+  afterEach(() => {
+    mockIdb.closeAll();
+    if (originalIndexedDb === undefined) {
+      delete (globalThis as Record<string, unknown>).indexedDB;
+    } else {
+      (globalThis as Record<string, unknown>).indexedDB = originalIndexedDb;
+    }
+    if (originalKeyRange === undefined) {
+      delete (globalThis as Record<string, unknown>).IDBKeyRange;
+    } else {
+      (globalThis as Record<string, unknown>).IDBKeyRange = originalKeyRange;
+    }
+    if (originalLocalStorage === undefined) {
+      delete (globalThis as Record<string, unknown>).localStorage;
+    } else {
+      (globalThis as Record<string, unknown>).localStorage = originalLocalStorage;
+    }
+  });
+
+  it('未打开文档读盘失败时立即中止恢复，不写入空 pre-restore 备份且不覆写原磁盘文件', async () => {
+    const docPath = "/TeRiRi's Home/important.md";
+    const { tabsRef, setTabs } = makeTabsHarness([]);
+    const toasts: string[] = [];
+    let backupCalled = false;
+    let writeCalled = false;
+    let openCalled = false;
+
+    await assert.rejects(
+      () =>
+        readDocumentContentForRestore({
+          docPath,
+          tabs: [],
+          readFile: async () => {
+            throw new Error('EACCES: read failed');
+          },
+        }),
+      /EACCES/
+    );
+
+    const ok = await executeRestoreSnapshot({
+      docPath,
+      snapshot: { content: '旧版本正文' },
+      tabsRef,
+      setTabs,
+      activeWorkspaceIdRef: { current: 'server:default' },
+      workspaceEpochRef: { current: 1 },
+      provider: {
+        readFile: async () => {
+          throw new Error('EACCES: read failed');
+        },
+        writeFile: async () => {
+          writeCalled = true;
+          return { mtimeMs: 2000 };
+        },
+      },
+      saveFileToDisk: async () => true,
+      openFile: async () => {
+        openCalled = true;
+      },
+      emitDocCorpusUpdate: () => {},
+      recordCloudSyncChange: () => {},
+      trackByDocKeyRef: { current: new Map() },
+      bumpRevision: () => {},
+      showToast: (msg) => toasts.push(msg),
+      saveSnapshotFn: async () => {
+        backupCalled = true;
+        return { saved: true, deduplicated: false, prunedCount: 0, record: null };
+      },
+    });
+
+    assert.equal(ok, false);
+    assert.equal(backupCalled, false, '读盘失败时严禁写入 pre-restore 备份');
+    assert.equal(writeCalled, false, '读盘失败时严禁覆写原磁盘文件');
+    assert.equal(openCalled, false, '读盘失败时不应继续打开文档');
+    assert.equal(toasts.length, 1);
+    assert.match(toasts[0], /读取原文档内容失败/);
+  });
+
+  it('未打开文档恢复为空快照时同步刷净脏草稿缓存并通知语料与云同步，openFile 不再回滚旧草稿', async () => {
+    const docPath = "/TeRiRi's Home/notes.md";
+    const workspaceId = 'server:default';
+    const restoredContent = '';
+    const diskMtimeMs = 50_000;
+
+    // 预埋一份时间戳更新且非空的脏草稿（同时存在于 IDB 与旧版 localStorage）
+    await writeDocCacheAsync(
+      docPath,
+      '残留未保存脏草稿内容',
+      { dirty: true, updatedAt: diskMtimeMs + 60_000 },
+      workspaceId
+    );
+    storageMap.set(
+      getDocCacheKey(docPath, workspaceId),
+      JSON.stringify({
+        __teririDocCache: 1,
+        content: '旧版 localStorage 脏草稿',
+        dirty: true,
+        updatedAt: diskMtimeMs + 90_000,
+      })
+    );
+
+    const { tabsRef, setTabs } = makeTabsHarness([]);
+    const trackByDocKeyRef = { current: new Map<string, { contentHash: string; lastSnapshotAt: number }>() };
+    const callOrder: string[] = [];
+    const corpusEvents: Array<{ workspaceId: string; path: string; content: string; mtimeMs: number }> = [];
+    const cloudOps: Array<{ path: string; op: string }> = [];
+    let diskContent = '当前磁盘上的正文';
+    let trackSetBeforeCorpusEmit = false;
+
+    const ok = await executeRestoreSnapshot({
+      docPath,
+      snapshot: { content: restoredContent },
+      tabsRef,
+      setTabs,
+      activeWorkspaceIdRef: { current: workspaceId },
+      workspaceEpochRef: { current: 3 },
+      provider: {
+        readFile: async () => ({ content: diskContent }),
+        writeFile: async (_p, nextContent) => {
+          callOrder.push('writeFile');
+          diskContent = nextContent;
+          return { mtimeMs: diskMtimeMs };
+        },
+      },
+      saveFileToDisk: async () => true,
+      emitDocCorpusUpdate: (event) => {
+        callOrder.push('emitDocCorpusUpdate');
+        trackSetBeforeCorpusEmit = trackByDocKeyRef.current.has(`${workspaceId}::${docPath}`);
+        corpusEvents.push(event);
+      },
+      recordCloudSyncChange: (targetPath, op) => {
+        callOrder.push('recordCloudSyncChange');
+        cloudOps.push({ path: targetPath, op });
+      },
+      openFile: async (targetPath, switchMode) => {
+        callOrder.push(`openFile:${switchMode}`);
+        const cached = await readDocCacheAsync(targetPath, workspaceId);
+        assert.ok(cached, 'openFile 时应已读到刷净后的干净缓存');
+        assert.equal(cached.dirty, false);
+        assert.equal(cached.content, restoredContent);
+        assert.equal(cached.updatedAt, diskMtimeMs);
+        const resolution = resolveServerFirstContent(diskContent, diskMtimeMs, cached);
+        assert.equal(resolution.shouldWriteBackToServer, false, '严禁触发旧脏草稿回写服务端');
+        assert.equal(resolution.content, restoredContent);
+      },
+      trackByDocKeyRef,
+      bumpRevision: () => {
+        callOrder.push('bumpRevision');
+      },
+      showToast: () => {},
+    });
+
+    assert.equal(ok, true);
+    assert.equal(diskContent, restoredContent);
+    assert.equal(storageMap.has(getDocCacheKey(docPath, workspaceId)), false, '应清理旧版 localStorage 键');
+    assert.equal(trackSetBeforeCorpusEmit, true, '应在 emitDocCorpusUpdate 前更新去重追踪表');
+    assert.deepEqual(corpusEvents, [
+      { workspaceId, path: docPath, content: restoredContent, mtimeMs: diskMtimeMs },
+    ]);
+    assert.deepEqual(cloudOps, [{ path: docPath, op: 'upsert' }]);
+    assert.deepEqual(callOrder, [
+      'writeFile',
+      'emitDocCorpusUpdate',
+      'recordCloudSyncChange',
+      'openFile:true',
+      'bumpRevision',
+    ]);
+  });
+
+  it('未打开文档写盘失败时返回 false 并提示错误，不刷新缓存也不打开文档', async () => {
+    const docPath = "/TeRiRi's Home/readonly.md";
+    const { tabsRef, setTabs } = makeTabsHarness([]);
+    const toasts: string[] = [];
+    let cacheCalled = false;
+    let openCalled = false;
+
+    const ok = await executeRestoreSnapshot({
+      docPath,
+      snapshot: { content: '目标历史内容' },
+      tabsRef,
+      setTabs,
+      activeWorkspaceIdRef: { current: 'server:default' },
+      workspaceEpochRef: { current: 1 },
+      provider: {
+        readFile: async () => ({ content: '当前磁盘内容' }),
+        writeFile: async () => {
+          throw new Error('EROFS: read-only file system');
+        },
+      },
+      saveFileToDisk: async () => true,
+      openFile: async () => {
+        openCalled = true;
+      },
+      emitDocCorpusUpdate: () => {},
+      recordCloudSyncChange: () => {},
+      trackByDocKeyRef: { current: new Map() },
+      bumpRevision: () => {},
+      showToast: (msg) => toasts.push(msg),
+      writeDocCacheFn: async () => {
+        cacheCalled = true;
+        return true;
+      },
+    });
+
+    assert.equal(ok, false);
+    assert.equal(cacheCalled, false);
+    assert.equal(openCalled, false);
+    assert.deepEqual(toasts, ['恢复版本失败，请稍后重试']);
+  });
+
+  it('工作区代际在异步边界切换（含 A->B->A 同 ID 不同 epoch）时静默中止恢复与 openFile', async () => {
+    const docPath = "/TeRiRi's Home/race.md";
+
+    // 场景 1：读盘期间工作区 A->B->A（ID 相同但 epoch 递增）
+    {
+      const { tabsRef, setTabs } = makeTabsHarness([]);
+      const activeWorkspaceIdRef = { current: 'server:default' };
+      const workspaceEpochRef = { current: 10 };
+      let backupCalled = false;
+      let writeCalled = false;
+      let openCalled = false;
+      const toasts: string[] = [];
+
+      const ok = await executeRestoreSnapshot({
+        docPath,
+        snapshot: { content: '恢复目标' },
+        tabsRef,
+        setTabs,
+        activeWorkspaceIdRef,
+        workspaceEpochRef,
+        provider: {
+          readFile: async () => {
+            workspaceEpochRef.current = 12;
+            return { content: '原始内容' };
+          },
+          writeFile: async () => {
+            writeCalled = true;
+            return { mtimeMs: 3000 };
+          },
+        },
+        saveFileToDisk: async () => true,
+        openFile: async () => {
+          openCalled = true;
+        },
+        emitDocCorpusUpdate: () => {},
+        recordCloudSyncChange: () => {},
+        trackByDocKeyRef: { current: new Map() },
+        bumpRevision: () => {},
+        showToast: (msg) => toasts.push(msg),
+        saveSnapshotFn: async () => {
+          backupCalled = true;
+          return { saved: true, deduplicated: false, prunedCount: 0, record: null };
+        },
+      });
+
+      assert.equal(ok, false);
+      assert.equal(backupCalled, false);
+      assert.equal(writeCalled, false);
+      assert.equal(openCalled, false);
+      assert.deepEqual(toasts, []);
+    }
+
+    // 场景 2：写盘期间工作区切换至 B，写盘返回后静默中止，不触发语料/云同步/openFile
+    {
+      const { tabsRef, setTabs } = makeTabsHarness([]);
+      const activeWorkspaceIdRef = { current: 'server:default' };
+      const workspaceEpochRef = { current: 20 };
+      let corpusCalled = false;
+      let cloudCalled = false;
+      let openCalled = false;
+      const toasts: string[] = [];
+
+      const ok = await executeRestoreSnapshot({
+        docPath,
+        snapshot: { content: '恢复目标' },
+        tabsRef,
+        setTabs,
+        activeWorkspaceIdRef,
+        workspaceEpochRef,
+        provider: {
+          readFile: async () => ({ content: '原始内容' }),
+          writeFile: async () => {
+            activeWorkspaceIdRef.current = 'local-fs:workspace-b';
+            workspaceEpochRef.current = 21;
+            return { mtimeMs: 4000 };
+          },
+        },
+        saveFileToDisk: async () => true,
+        openFile: async () => {
+          openCalled = true;
+        },
+        emitDocCorpusUpdate: () => {
+          corpusCalled = true;
+        },
+        recordCloudSyncChange: () => {
+          cloudCalled = true;
+        },
+        trackByDocKeyRef: { current: new Map() },
+        bumpRevision: () => {},
+        showToast: (msg) => toasts.push(msg),
+      });
+
+      assert.equal(ok, false);
+      assert.equal(corpusCalled, false);
+      assert.equal(cloudCalled, false);
+      assert.equal(openCalled, false);
+      assert.deepEqual(toasts, []);
+    }
+  });
+
+  it('已打开文档 saveFileToDisk 失败时回滚标签页状态；若期间用户产生新输入则保留新输入', async () => {
+    const docPath = "/TeRiRi's Home/open-doc.md";
+
+    // 场景 1：保存失败且期间无新输入 -> 回滚 content / history / historyIndex
+    {
+      const initialTab = makeTab(docPath, '恢复前的原正文');
+      const { tabsRef, setTabs } = makeTabsHarness([initialTab]);
+      const toasts: string[] = [];
+
+      const ok = await executeRestoreSnapshot({
+        docPath,
+        snapshot: { content: '目标历史版本' },
+        tabsRef,
+        setTabs,
+        activeWorkspaceIdRef: { current: 'server:default' },
+        workspaceEpochRef: { current: 1 },
+        provider: {
+          readFile: async () => ({ content: '不应被调用' }),
+          writeFile: async () => ({ mtimeMs: 1000 }),
+        },
+        saveFileToDisk: async () => {
+          assert.equal(tabsRef.current[0].content, '目标历史版本');
+          return false;
+        },
+        openFile: async () => {},
+        emitDocCorpusUpdate: () => {},
+        recordCloudSyncChange: () => {},
+        trackByDocKeyRef: { current: new Map() },
+        bumpRevision: () => {},
+        showToast: (msg) => toasts.push(msg),
+      });
+
+      assert.equal(ok, false);
+      assert.equal(tabsRef.current[0].content, '恢复前的原正文');
+      assert.deepEqual(tabsRef.current[0].history, initialTab.history);
+      assert.equal(tabsRef.current[0].historyIndex, initialTab.historyIndex);
+      assert.deepEqual(toasts, ['恢复版本失败，请稍后重试']);
+    }
+
+    // 场景 2：保存失败期间用户继续输入 -> 不覆盖用户新输入
+    {
+      const initialTab = makeTab(docPath, '恢复前的原正文');
+      const { tabsRef, setTabs } = makeTabsHarness([initialTab]);
+
+      const ok = await executeRestoreSnapshot({
+        docPath,
+        snapshot: { content: '目标历史版本' },
+        tabsRef,
+        setTabs,
+        activeWorkspaceIdRef: { current: 'server:default' },
+        workspaceEpochRef: { current: 1 },
+        provider: {
+          readFile: async () => ({ content: '不应被调用' }),
+          writeFile: async () => ({ mtimeMs: 1000 }),
+        },
+        saveFileToDisk: async () => {
+          // 模拟保存异步进行期间用户输入了新正文
+          setTabs((prev) =>
+            prev.map((t) => (t.path === docPath ? { ...t, content: '用户刚输入的新内容' } : t))
+          );
+          return false;
+        },
+        openFile: async () => {},
+        emitDocCorpusUpdate: () => {},
+        recordCloudSyncChange: () => {},
+        trackByDocKeyRef: { current: new Map() },
+        bumpRevision: () => {},
+        showToast: () => {},
+      });
+
+      assert.equal(ok, false);
+      assert.equal(tabsRef.current[0].content, '用户刚输入的新内容');
+    }
+  });
+
+  it('writeDocCacheAsync 在无 IndexedDB 环境下平滑回退至 localStorage', async () => {
+    mockIdb.closeAll();
+    delete (globalThis as Record<string, unknown>).indexedDB;
+
+    const docPath = "/TeRiRi's Home/fallback.md";
+    const ok = await writeDocCacheAsync(
+      docPath,
+      '离线回退正文',
+      { dirty: false, updatedAt: 12345 },
+      'server:default'
+    );
+    assert.equal(ok, true);
+    const cached = await readDocCacheAsync(docPath, 'server:default');
+    assert.ok(cached);
+    assert.equal(cached.content, '离线回退正文');
+    assert.equal(cached.dirty, false);
+    assert.equal(cached.updatedAt, 12345);
   });
 });
