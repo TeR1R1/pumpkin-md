@@ -20,6 +20,9 @@ import {
   formatSnapshotTimestamp,
 } from '../src/utils/lineDiff';
 import {
+  AUTO_SNAPSHOT_INTERVAL_MS,
+  bindVisibilityAwareInterval,
+  evaluateAutoSnapshotPoll,
   executeRestoreSnapshot,
   readDocumentContentForRestore,
   restoreSnapshotWithAutoBackup,
@@ -1120,5 +1123,171 @@ describe('版本历史恢复缓存同步、读盘失败拦截与工作区代际�
     assert.equal(cached.content, '离线回退正文');
     assert.equal(cached.dirty, false);
     assert.equal(cached.updatedAt, 12345);
+  });
+});
+
+describe('自动快照 60 秒后台巡检：document.hidden 暂停与正文引用 O(1) 短路', () => {
+  it('evaluateAutoSnapshotPoll 在页面隐藏、未满 5 分钟或正文引用未变时严格短路，不触发同步哈希计算', () => {
+    let hashCalls = 0;
+    const trackedHash = (text: string) => {
+      hashCalls += 1;
+      return computeSnapshotContentHash(text);
+    };
+
+    const baseContent = '# 静态文档\n内容没有发生变化';
+    const baseHash = computeSnapshotContentHash(baseContent);
+    const t0 = 1_000_000;
+    const prev = {
+      contentHash: baseHash,
+      lastSnapshotAt: t0,
+      lastContent: baseContent,
+    };
+
+    // 1. 页面隐藏时直接跳过，不计算哈希
+    const hiddenRes = evaluateAutoSnapshotPoll({
+      isDocumentHidden: true,
+      content: '# 变更后的正文',
+      prev,
+      now: t0 + AUTO_SNAPSHOT_INTERVAL_MS + 10_000,
+      intervalMs: AUTO_SNAPSHOT_INTERVAL_MS,
+      computeHashFn: trackedHash,
+    });
+    assert.equal(hiddenRes.shouldSchedule, false);
+    assert.equal(hiddenRes.reason, 'hidden');
+    assert.equal(hashCalls, 0);
+
+    // 2. 未满 5 分钟间隔时短路，不计算哈希
+    const tooEarlyRes = evaluateAutoSnapshotPoll({
+      isDocumentHidden: false,
+      content: '# 变更后的正文',
+      prev,
+      now: t0 + AUTO_SNAPSHOT_INTERVAL_MS - 1,
+      intervalMs: AUTO_SNAPSHOT_INTERVAL_MS,
+      computeHashFn: trackedHash,
+    });
+    assert.equal(tooEarlyRes.shouldSchedule, false);
+    assert.equal(tooEarlyRes.reason, 'interval-not-elapsed');
+    assert.equal(hashCalls, 0);
+
+    // 3. 满 5 分钟但正文引用未变时 O(1) 短路，不计算哈希
+    const sameRefRes = evaluateAutoSnapshotPoll({
+      isDocumentHidden: false,
+      content: baseContent,
+      prev,
+      now: t0 + AUTO_SNAPSHOT_INTERVAL_MS + 60_000,
+      intervalMs: AUTO_SNAPSHOT_INTERVAL_MS,
+      computeHashFn: trackedHash,
+    });
+    assert.equal(sameRefRes.shouldSchedule, false);
+    assert.equal(sameRefRes.reason, 'same-content-ref');
+    assert.equal(hashCalls, 0);
+
+    // 4. 满 5 分钟但仅为空白文本时跳过，不计算哈希
+    const emptyRes = evaluateAutoSnapshotPoll({
+      isDocumentHidden: false,
+      content: '   \n\t  ',
+      prev,
+      now: t0 + AUTO_SNAPSHOT_INTERVAL_MS + 60_000,
+      intervalMs: AUTO_SNAPSHOT_INTERVAL_MS,
+      computeHashFn: trackedHash,
+    });
+    assert.equal(emptyRes.shouldSchedule, false);
+    assert.equal(emptyRes.reason, 'empty-content');
+    assert.equal(hashCalls, 0);
+
+    // 5. 满 5 分钟且正文变更时仅计算 1 次哈希并放行入队
+    const changedContent = '# 静态文档\n新增第二段内容';
+    const changedRes = evaluateAutoSnapshotPoll({
+      isDocumentHidden: false,
+      content: changedContent,
+      prev,
+      now: t0 + AUTO_SNAPSHOT_INTERVAL_MS + 60_000,
+      intervalMs: AUTO_SNAPSHOT_INTERVAL_MS,
+      computeHashFn: trackedHash,
+    });
+    assert.equal(changedRes.shouldSchedule, true);
+    assert.equal(changedRes.reason, 'changed');
+    assert.equal(changedRes.contentHash, computeSnapshotContentHash(changedContent));
+    assert.equal(hashCalls, 1);
+  });
+
+  it('bindVisibilityAwareInterval 在页面隐藏时清除定时器、切回前台重启并在卸载时完整清理', () => {
+    let nextTimerId = 1;
+    const activeTimers = new Map<number, () => void>();
+    const listeners = new Set<() => void>();
+    const mockDoc = {
+      hidden: false,
+      addEventListener(type: string, cb: EventListenerOrEventListenerObject) {
+        if (type === 'visibilitychange' && typeof cb === 'function') {
+          listeners.add(cb as () => void);
+        }
+      },
+      removeEventListener(type: string, cb: EventListenerOrEventListenerObject) {
+        if (type === 'visibilitychange' && typeof cb === 'function') {
+          listeners.delete(cb as () => void);
+        }
+      },
+    };
+
+    let ticks = 0;
+    const cleanup = bindVisibilityAwareInterval({
+      intervalMs: 60_000,
+      onTick: () => {
+        ticks += 1;
+      },
+      setIntervalFn: (fn) => {
+        const id = nextTimerId++;
+        activeTimers.set(id, fn);
+        return id as unknown as ReturnType<typeof setInterval>;
+      },
+      clearIntervalFn: (id) => {
+        activeTimers.delete(id as unknown as number);
+      },
+      doc: mockDoc as unknown as Document,
+    });
+
+    // 初始可见：已启动 1 个定时器，触发回调正常计数
+    assert.equal(activeTimers.size, 1);
+    assert.equal(listeners.size, 1);
+    for (const fn of activeTimers.values()) fn();
+    assert.equal(ticks, 1);
+
+    // 切入后台（document.hidden = true）：立即清除定时器
+    mockDoc.hidden = true;
+    for (const listener of listeners) listener();
+    assert.equal(activeTimers.size, 0, '页面隐藏时必须暂停巡检定时器');
+
+    // 切回前台（document.hidden = false）：重新启动定时器
+    mockDoc.hidden = false;
+    for (const listener of listeners) listener();
+    assert.equal(activeTimers.size, 1, '切回前台时必须重启巡检定时器');
+    for (const fn of activeTimers.values()) fn();
+    assert.equal(ticks, 2);
+
+    // 卸载清理：清除定时器并移除事件监听
+    cleanup();
+    assert.equal(activeTimers.size, 0);
+    assert.equal(listeners.size, 0);
+
+    // 初始即隐藏时不启动定时器
+    mockDoc.hidden = true;
+    const cleanupHidden = bindVisibilityAwareInterval({
+      intervalMs: 60_000,
+      onTick: () => {
+        ticks += 1;
+      },
+      setIntervalFn: (fn) => {
+        const id = nextTimerId++;
+        activeTimers.set(id, fn);
+        return id as unknown as ReturnType<typeof setInterval>;
+      },
+      clearIntervalFn: (id) => {
+        activeTimers.delete(id as unknown as number);
+      },
+      doc: mockDoc as unknown as Document,
+    });
+    assert.equal(activeTimers.size, 0, '初始隐藏状态不应创建定时器');
+    cleanupHidden();
+    assert.equal(listeners.size, 0);
   });
 });
