@@ -1,5 +1,6 @@
-import { useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, type Transition } from 'motion/react';
+import { shallowEqualProps } from '../utils/memoHelpers';
 import {
   AlertTriangle,
   X,
@@ -66,7 +67,7 @@ function buildDiffSummary(localContent: string, remoteContent: string): DiffSumm
   };
 }
 
-export function CloudSyncConflictModal({
+export const CloudSyncConflictModal = React.memo(function CloudSyncConflictModal({
   open,
   onClose,
   conflicts,
@@ -414,4 +415,7 @@ export function CloudSyncConflictModal({
       )}
     </AnimatePresence>
   );
-}
+}, (prev, next) => {
+  if (!prev.open && !next.open) return true;
+  return shallowEqualProps(prev, next);
+});

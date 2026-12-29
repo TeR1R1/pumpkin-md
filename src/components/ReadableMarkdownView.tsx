@@ -10,6 +10,7 @@ import type {
 import type { DocumentBlockMeta } from '../utils/semanticHighlightRenderer';
 import { renderRichLiveMarkdown } from '../utils/readableMarkdownRenderer';
 import type { InlineSettingSnapshot } from '../utils/inlineSettingLinks';
+import { hasInlineProtocolPrefix } from '../hooks/useInlineSettingLinks';
 import type { LightboxImageState } from './RichMediaBlocks';
 import type { WikilinkEmbedContext } from './WikilinkEmbedCard';
 
@@ -72,6 +73,14 @@ export const ReadableMarkdownView = React.memo(function ReadableMarkdownView({
   onFootnoteRefClick,
   onFootnoteBackClick,
 }: ReadableMarkdownViewProps) {
+  const docHasInlineProtocol = useMemo(
+    () => hasInlineProtocolPrefix(content),
+    [content]
+  );
+  const effectiveInlineSettingSnapshot = docHasInlineProtocol
+    ? inlineSettingSnapshot
+    : undefined;
+
   const rendered = useMemo(
     () =>
       renderRichLiveMarkdown(
@@ -98,7 +107,7 @@ export const ReadableMarkdownView = React.memo(function ReadableMarkdownView({
           frontmatterDisplayMode,
           footnotesIndex: docBlockMeta.footnotesIndex,
           embedContext,
-          inlineSettingSnapshot,
+          inlineSettingSnapshot: effectiveInlineSettingSnapshot,
           onExecuteInlineCommand,
           onToggleHeadingCollapse,
           onTagClick,
@@ -130,7 +139,7 @@ export const ReadableMarkdownView = React.memo(function ReadableMarkdownView({
       headingCollapseHintMode,
       frontmatterDisplayMode,
       embedContext,
-      inlineSettingSnapshot,
+      effectiveInlineSettingSnapshot,
       onExecuteInlineCommand,
       onToggleHeadingCollapse,
       onTagClick,

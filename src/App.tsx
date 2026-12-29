@@ -53,6 +53,17 @@ import {
 } from './utils/editorOverlayKeyboardNav';
 import { useInlineSettingLinks } from './hooks/useInlineSettingLinks';
 
+const EMPTY_SELECTION_RANGE = Object.freeze({
+  start: 0,
+  end: 0,
+  startLine: 1,
+  endLine: 1,
+  text: '',
+});
+const EMPTY_SLASH_ITEMS: never[] = [];
+const EMPTY_WIKILINK_ITEMS: never[] = [];
+const EMPTY_SYNC_CONFLICTS: never[] = [];
+
 const ShortcutsModal = lazy(() =>
   import('./components/ShortcutsModal').then((m) => ({ default: m.ShortcutsModal }))
 );
@@ -811,9 +822,8 @@ export default function App() {
   const tagPopoverMounted = useHasActivated(Boolean(isDocumentEditorView && activeTagFilter));
 
   const settingsPopoverMounted = useHasActivated(settingsSharedProps.controlCenterOpen);
-  const findReplaceMounted = useHasActivated(
-    Boolean(isDocumentEditorView && findOpen && currentDoc)
-  );
+  const findReplaceActive = Boolean(isDocumentEditorView && findOpen && currentDoc);
+  const findReplaceMounted = useHasActivated(findReplaceActive);
   const tableToolbarVisible = Boolean(
     isDocumentEditorView &&
       expTableToolbar &&
@@ -825,47 +835,39 @@ export default function App() {
   const selectionToolbarFocused = activeContextToolbar === 'selection';
   const tableToolbarFocused = activeContextToolbar === 'table';
   const lineHelperFocused = activeContextToolbar === 'line-helper';
-  const selectionToolbarMounted = useHasActivated(
-    Boolean(
-      isDocumentEditorView &&
-        expSelectionBar &&
-        (editorFocused || selectionToolbarFocused) &&
-        selectionRange.text.trim().length > 0 &&
-        selectionPopupPos !== null &&
-        !contextMenu &&
-        currentDoc !== null
-    )
+  const selectionToolbarActive = Boolean(
+    isDocumentEditorView &&
+      expSelectionBar &&
+      (editorFocused || selectionToolbarFocused) &&
+      selectionRange.text.trim().length > 0 &&
+      selectionPopupPos !== null &&
+      !contextMenu &&
+      currentDoc !== null
   );
-  const contextMenuMounted = useHasActivated(
-    Boolean(isDocumentEditorView && contextMenu && currentDoc)
+  const selectionToolbarMounted = useHasActivated(selectionToolbarActive);
+  const contextMenuActive = Boolean(isDocumentEditorView && contextMenu && currentDoc);
+  const contextMenuMounted = useHasActivated(contextMenuActive);
+  const slashMenuActive = Boolean(
+    isDocumentEditorView && expSlashCommand && slashMenuState?.open && currentDoc
   );
-  const slashMenuMounted = useHasActivated(
-    Boolean(
-      isDocumentEditorView &&
-        expSlashCommand &&
-        slashMenuState?.open &&
-        currentDoc
-    )
+  const slashMenuMounted = useHasActivated(slashMenuActive);
+  const wikilinkMenuActive = Boolean(
+    isDocumentEditorView &&
+      wikilinkMenuState?.open &&
+      filteredWikilinkItems.length > 0 &&
+      currentDoc
   );
-  const wikilinkMenuMounted = useHasActivated(
-    Boolean(
-      isDocumentEditorView &&
-        wikilinkMenuState?.open &&
-        filteredWikilinkItems.length > 0 &&
-        currentDoc
-    )
-  );
+  const wikilinkMenuMounted = useHasActivated(wikilinkMenuActive);
   const missingWikilinkMounted = useHasActivated(Boolean(missingWikilinkPrompt));
-  const lineHelperMounted = useHasActivated(
-    Boolean(
-      isDocumentEditorView &&
-        (editorFocused || lineHelperFocused) &&
-        currentLineHelperAction &&
-        !selectionRange.text &&
-        !contextMenu &&
-        currentDoc
-    )
+  const lineHelperActive = Boolean(
+    isDocumentEditorView &&
+      (editorFocused || lineHelperFocused) &&
+      currentLineHelperAction &&
+      !selectionRange.text &&
+      !contextMenu &&
+      currentDoc
   );
+  const lineHelperMounted = useHasActivated(lineHelperActive);
   const shortcutsModalMounted = useHasActivated(shortcutsOpen);
   const commandPaletteMounted = useHasActivated(commandPaletteOpen);
   const cloudSyncConflictMounted = useHasActivated(cloudSync.conflictModalOpen);
@@ -878,6 +880,31 @@ export default function App() {
   );
   const pinnedExplorerLifecycle = useActivationLifecycle(Boolean(explorerSlice.explorerPinned));
   const lightboxMounted = useHasActivated(Boolean(lightboxImage));
+
+  // 为常驻懒挂载浮层提取稳定回调引用，避免闭合态因内联箭头函数击穿 React.memo
+  const handleSelectSlashGroup = useCallback(
+    (group: NonNullable<typeof slashMenuState>['activeGroup']) => {
+      editorState.setSlashMenuState((prev) =>
+        prev ? { ...prev, activeGroup: group, selectedIndex: 0 } : null
+      );
+    },
+    [editorState.setSlashMenuState]
+  );
+
+  const handleCreateMissingWikilinkAndOpen = useCallback(
+    (target: string) => {
+      void actions.handleCreateMissingWikilinkDoc(target);
+    },
+    [actions]
+  );
+
+  const handleDismissMissingWikilinkPrompt = useCallback(() => {
+    setMissingWikilinkPrompt(null);
+  }, [setMissingWikilinkPrompt]);
+
+  const handleCloseCloudSyncConflictModal = useCallback(() => {
+    cloudSync.setConflictModalOpen(false);
+  }, [cloudSync.setConflictModalOpen]);
 
   return (
     <MotionConfigProvider
@@ -968,9 +995,9 @@ export default function App() {
         {findReplaceMounted && (
           <Suspense fallback={null}>
             <FindReplaceBar
-              findOpen={isDocumentEditorView && findOpen}
+              findOpen={findReplaceActive}
               setFindOpen={setFindOpen}
-              currentDoc={currentDoc}
+              currentDoc={findReplaceActive ? currentDoc : null}
               darkMode={darkMode}
               replaceOpen={replaceOpen}
               setReplaceOpen={setReplaceOpen}
@@ -1059,12 +1086,12 @@ export default function App() {
           <Suspense fallback={null}>
             <SelectionToolbar
               expSelectionBar={expSelectionBar}
-              editorFocused={isDocumentEditorView && editorFocused}
-              selectionRange={selectionRange}
-              selectionPopupPos={selectionPopupPos}
+              editorFocused={selectionToolbarActive && editorFocused}
+              selectionRange={selectionToolbarActive ? selectionRange : EMPTY_SELECTION_RANGE}
+              selectionPopupPos={selectionToolbarActive ? selectionPopupPos : null}
               setSelectionPopupPos={setSelectionPopupPos}
-              contextMenu={contextMenu}
-              currentDoc={isDocumentEditorView ? currentDoc : null}
+              contextMenu={selectionToolbarActive ? contextMenu : null}
+              currentDoc={selectionToolbarActive ? currentDoc : null}
               darkMode={darkMode}
               uiPopoverTransition={uiPopoverTransition}
               wrapEditorSelection={actions.wrapEditorSelection}
@@ -1087,13 +1114,13 @@ export default function App() {
         {contextMenuMounted && (
           <Suspense fallback={null}>
             <ContextMenuPopover
-              contextMenu={isDocumentEditorView ? contextMenu : null}
+              contextMenu={contextMenuActive ? contextMenu : null}
               setContextMenu={setContextMenu}
-              currentDoc={isDocumentEditorView ? currentDoc : null}
+              currentDoc={contextMenuActive ? currentDoc : null}
               darkMode={darkMode}
               uiPopoverTransition={uiPopoverTransition}
               textareaRef={textareaRef}
-              cursorLine={cursorLine}
+              cursorLine={contextMenuActive ? cursorLine : 1}
               wrapEditorSelection={actions.wrapEditorSelection}
               applyEditorEdit={actions.applyEditorEdit}
               showToast={actions.showToast}
@@ -1116,17 +1143,13 @@ export default function App() {
           <Suspense fallback={null}>
             <SlashCommandMenu
               expSlashCommand={expSlashCommand}
-              slashMenuState={isDocumentEditorView ? slashMenuState : null}
-              filteredSlashItems={filteredSlashItems}
-              currentDoc={isDocumentEditorView ? currentDoc : null}
+              slashMenuState={slashMenuActive ? slashMenuState : null}
+              filteredSlashItems={slashMenuActive ? filteredSlashItems : EMPTY_SLASH_ITEMS}
+              currentDoc={slashMenuActive ? currentDoc : null}
               darkMode={darkMode}
               uiPopoverTransition={uiPopoverTransition}
               executeSlashCommand={actions.executeSlashCommand}
-              onSelectGroup={(group) =>
-                editorState.setSlashMenuState((prev) =>
-                  prev ? { ...prev, activeGroup: group, selectedIndex: 0 } : null
-                )
-              }
+              onSelectGroup={handleSelectSlashGroup}
             />
           </Suspense>
         )}
@@ -1135,9 +1158,9 @@ export default function App() {
         {wikilinkMenuMounted && (
           <Suspense fallback={null}>
             <WikilinkSuggestMenu
-              wikilinkMenuState={isDocumentEditorView ? wikilinkMenuState : null}
-              filteredWikilinkItems={filteredWikilinkItems}
-              currentDoc={isDocumentEditorView ? currentDoc : null}
+              wikilinkMenuState={wikilinkMenuActive ? wikilinkMenuState : null}
+              filteredWikilinkItems={wikilinkMenuActive ? filteredWikilinkItems : EMPTY_WIKILINK_ITEMS}
+              currentDoc={wikilinkMenuActive ? currentDoc : null}
               darkMode={darkMode}
               uiPopoverTransition={uiPopoverTransition}
               executeWikilinkCandidate={actions.executeWikilinkCandidate}
@@ -1152,10 +1175,8 @@ export default function App() {
               prompt={missingWikilinkPrompt}
               darkMode={darkMode}
               uiPopoverTransition={uiPopoverTransition}
-              onCreateAndOpen={(target) => {
-                void actions.handleCreateMissingWikilinkDoc(target);
-              }}
-              onDismiss={() => setMissingWikilinkPrompt(null)}
+              onCreateAndOpen={handleCreateMissingWikilinkAndOpen}
+              onDismiss={handleDismissMissingWikilinkPrompt}
             />
           </Suspense>
         )}
@@ -1166,11 +1187,11 @@ export default function App() {
         {lineHelperMounted && (
           <Suspense fallback={null}>
             <LineHelperChip
-              editorFocused={isDocumentEditorView && editorFocused}
-              currentLineHelperAction={isDocumentEditorView ? currentLineHelperAction : null}
-              selectionRangeText={selectionRange.text}
-              contextMenu={contextMenu}
-              currentDoc={isDocumentEditorView ? currentDoc : null}
+              editorFocused={lineHelperActive && editorFocused}
+              currentLineHelperAction={lineHelperActive ? currentLineHelperAction : null}
+              selectionRangeText={lineHelperActive ? selectionRange.text : ''}
+              contextMenu={lineHelperActive ? contextMenu : null}
+              currentDoc={lineHelperActive ? currentDoc : null}
               darkMode={darkMode}
               uiPopoverTransition={uiPopoverTransition}
               textareaRef={textareaRef}
@@ -1261,8 +1282,8 @@ export default function App() {
         <Suspense fallback={null}>
           <CloudSyncConflictModal
             open={cloudSync.conflictModalOpen}
-            onClose={() => cloudSync.setConflictModalOpen(false)}
-            conflicts={cloudSync.conflicts}
+            onClose={handleCloseCloudSyncConflictModal}
+            conflicts={cloudSync.conflictModalOpen ? cloudSync.conflicts : EMPTY_SYNC_CONFLICTS}
             onResolve={cloudSync.resolveConflict}
             darkMode={darkMode}
             uiPopoverTransition={uiPopoverTransition}

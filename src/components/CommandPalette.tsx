@@ -156,17 +156,20 @@ export const CommandPalette = React.memo(function CommandPalette({
     requestAnimationFrame(() => inputRef.current?.focus());
   }, [commandPaletteMode, commandPaletteOpen]);
 
-  const openTabMap = useMemo(() => buildOpenTabMap(tabs), [tabs]);
+  const openTabMap = useMemo(
+    () => (commandPaletteOpen ? buildOpenTabMap(tabs) : new Map()),
+    [commandPaletteOpen, tabs]
+  );
   const recentRankMap = useMemo(() => buildRecentRankMap(recentFilePaths), [recentFilePaths]);
   const starredPathSet = useMemo(() => new Set(starredFilePaths), [starredFilePaths]);
   const allFiles = useMemo(() => flattenFileTree(tree), [tree]);
 
   const filteredFiles = useMemo(() => {
-    if (commandPaletteMode !== 'files') return [];
+    if (!commandPaletteOpen || commandPaletteMode !== 'files') return [];
     return filterAndRankPaletteFiles({
       allFiles, query, activeTabPath, openTabMap, recentRankMap, starredPathSet,
     });
-  }, [commandPaletteMode, query, allFiles, activeTabPath, openTabMap, recentRankMap, starredPathSet]);
+  }, [commandPaletteOpen, commandPaletteMode, query, allFiles, activeTabPath, openTabMap, recentRankMap, starredPathSet]);
 
   const openTodosMode = useCallback(() => {
     setQuery('');
@@ -174,13 +177,19 @@ export const CommandPalette = React.memo(function CommandPalette({
   }, [setCommandPaletteMode]);
 
   const allCommands = useMemo(
-    () => buildCommandItems({ ...slice, ...editorInlineActions, closePalette, openTodosMode }),
-    [slice, editorInlineActions, closePalette, openTodosMode]
+    () =>
+      commandPaletteOpen
+        ? buildCommandItems({ ...slice, ...editorInlineActions, closePalette, openTodosMode })
+        : [],
+    [commandPaletteOpen, slice, editorInlineActions, closePalette, openTodosMode]
   );
 
   const filteredCommands = useMemo(
-    () => (commandPaletteMode === 'commands' ? filterCommands(allCommands, query) : []),
-    [commandPaletteMode, query, allCommands]
+    () =>
+      commandPaletteOpen && commandPaletteMode === 'commands'
+        ? filterCommands(allCommands, query)
+        : [],
+    [commandPaletteOpen, commandPaletteMode, query, allCommands]
   );
 
   const {

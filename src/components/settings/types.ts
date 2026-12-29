@@ -213,6 +213,7 @@ export interface SettingsSharedProps {
   setFindOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setShortcutsOpen: React.Dispatch<React.SetStateAction<boolean>>;
   currentDoc: OpenFileTab | null;
+  getCurrentDoc?: () => OpenFileTab | null;
   cloudSync?: CloudSyncController;
   initialSettingsCategory?: SettingsCategoryId;
   initialSettingsItemId?: string | null;

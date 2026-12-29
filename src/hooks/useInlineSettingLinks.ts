@@ -4,6 +4,29 @@ import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
 import type { WorkspaceSyncState } from './useWorkspaceSync';
 import type { VersionHistoryState } from './useVersionHistory';
 
+const INLINE_PROTOCOL_PREFIX_RE = /(?:setting|action):/i;
+
+/**
+ * 轻量特征预检：判断文档正文是否可能包含内嵌 `setting:` 或 `action:` 协议前缀。
+ * 不含协议前缀的普通文档可直接向渲染器传递 `undefined` 作为有效设置快照，
+ * 避免 31 键全局设置变化击穿主编辑器、分屏侧栏与阅读模式整屏渲染缓存。
+ */
+export function hasInlineProtocolPrefix(content: string | undefined | null): boolean {
+  if (!content) return false;
+  return INLINE_PROTOCOL_PREFIX_RE.test(content);
+}
+
+/**
+ * 按文档内容门控内嵌设置快照：不含 `setting:` / `action:` 前缀时返回 `undefined`。
+ */
+export function resolveEffectiveInlineSettingSnapshot(
+  content: string | undefined | null,
+  snapshot: InlineSettingSnapshot | undefined
+): InlineSettingSnapshot | undefined {
+  if (!snapshot) return undefined;
+  return hasInlineProtocolPrefix(content) ? snapshot : undefined;
+}
+
 export interface InlineSettingLinksHookDeps {
   editorState: EditorStateAndPrefs;
   workspaceSync: WorkspaceSyncState;
