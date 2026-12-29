@@ -903,8 +903,32 @@ export async function deleteDocSnapshot(snapshotId: string): Promise<boolean> {
   });
 }
 
+function getSnapshotWsDocIndex(store: IDBObjectStore): IDBIndex | null {
+  const hasIndex =
+    typeof store.index === 'function' &&
+    store.indexNames &&
+    typeof store.indexNames.contains === 'function' &&
+    store.indexNames.contains(SNAPSHOT_WS_DOC_INDEX);
+  if (!hasIndex || typeof IDBKeyRange === 'undefined') {
+    return null;
+  }
+  return store.index(SNAPSHOT_WS_DOC_INDEX);
+}
+
+function buildSnapshotPrefixRanges(wsId: string, pathPrefix: string): [IDBKeyRange, IDBKeyRange] {
+  const exactKey = [wsId, pathPrefix];
+  const exactRange =
+    typeof IDBKeyRange.only === 'function'
+      ? IDBKeyRange.only(exactKey)
+      : IDBKeyRange.bound(exactKey, exactKey);
+  const childPrefix = `${pathPrefix}/`;
+  const childRange = IDBKeyRange.bound([wsId, childPrefix], [wsId, `${childPrefix}\uffff`]);
+  return [exactRange, childRange];
+}
+
 /**
  * 文档或目录删除时，同步清理对应路径及其子路径下的全部快照。
+ * 优先复用 `SNAPSHOT_WS_DOC_INDEX` 复合索引范围游标，避免全表 `store.getAll()`。
  */
 export async function removeDocSnapshotsPrefix(
   pathPrefix: string,
@@ -920,9 +944,9 @@ export async function removeDocSnapshotsPrefix(
     try {
       const tx = db.transaction(STORE_DOC_SNAPSHOTS, 'readwrite');
       const store = tx.objectStore(STORE_DOC_SNAPSHOTS);
-      const getAllReq = store.getAll();
-      getAllReq.onsuccess = () => {
-        const list = Array.isArray(getAllReq.result) ? getAllReq.result : [];
+      const idx = getSnapshotWsDocIndex(store);
+
+      const deleteMatchingItems = (list: unknown[]) => {
         for (const item of list) {
           if (
             isValidSnapshotRecord(item) &&
@@ -933,6 +957,44 @@ export async function removeDocSnapshotsPrefix(
           }
         }
       };
+
+      if (idx) {
+        const ranges = buildSnapshotPrefixRanges(wsId, pathPrefix);
+        if (typeof idx.openKeyCursor === 'function') {
+          for (const range of ranges) {
+            const cursorReq = idx.openKeyCursor(range);
+            cursorReq.onsuccess = () => {
+              const cursor = cursorReq.result;
+              if (!cursor) return;
+              store.delete(cursor.primaryKey);
+              cursor.continue();
+            };
+          }
+        } else if (typeof idx.openCursor === 'function') {
+          for (const range of ranges) {
+            const cursorReq = idx.openCursor(range);
+            cursorReq.onsuccess = () => {
+              const cursor = cursorReq.result;
+              if (!cursor) return;
+              store.delete(cursor.primaryKey);
+              cursor.continue();
+            };
+          }
+        } else {
+          for (const range of ranges) {
+            const rangeReq = idx.getAll(range);
+            rangeReq.onsuccess = () => {
+              deleteMatchingItems(Array.isArray(rangeReq.result) ? rangeReq.result : []);
+            };
+          }
+        }
+      } else {
+        const getAllReq = store.getAll();
+        getAllReq.onsuccess = () => {
+          deleteMatchingItems(Array.isArray(getAllReq.result) ? getAllReq.result : []);
+        };
+      }
+
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
       tx.onabort = () => resolve();
@@ -949,6 +1011,8 @@ export async function removeDocSnapshotsPrefix(
 
 /**
  * 文档或目录重命名/移动时，同步迁移对应路径及其子路径下的全部快照路径。
+ * 优先复用 `SNAPSHOT_WS_DOC_INDEX` 复合索引范围游标，先收集待更新记录再在同一事务内回写，
+ * 避免嵌套重命名（如 `/notes` -> `/notes/archive`）触发索引游标重复扫描。
  */
 export async function migrateDocSnapshotsPrefix(
   oldPath: string,
@@ -965,21 +1029,79 @@ export async function migrateDocSnapshotsPrefix(
     try {
       const tx = db.transaction(STORE_DOC_SNAPSHOTS, 'readwrite');
       const store = tx.objectStore(STORE_DOC_SNAPSHOTS);
-      const getAllReq = store.getAll();
-      getAllReq.onsuccess = () => {
-        const list = Array.isArray(getAllReq.result) ? getAllReq.result : [];
-        for (const item of list) {
-          if (!isValidSnapshotRecord(item) || item.workspaceId !== wsId) continue;
-          if (item.docPath === oldPath) {
-            store.put({ ...item, docPath: newPath });
-          } else if (item.docPath.startsWith(childPrefix)) {
-            store.put({
-              ...item,
-              docPath: `${newPath}${item.docPath.slice(oldPath.length)}`,
-            });
-          }
+      const idx = getSnapshotWsDocIndex(store);
+
+      const pendingUpdates: DocSnapshotRecord[] = [];
+      const seenIds = new Set<string>();
+      const collectRecord = (item: unknown) => {
+        if (!isValidSnapshotRecord(item) || item.workspaceId !== wsId) return;
+        if (seenIds.has(item.id)) return;
+        if (item.docPath === oldPath) {
+          seenIds.add(item.id);
+          pendingUpdates.push({ ...item, docPath: newPath });
+        } else if (item.docPath.startsWith(childPrefix)) {
+          seenIds.add(item.id);
+          pendingUpdates.push({
+            ...item,
+            docPath: `${newPath}${item.docPath.slice(oldPath.length)}`,
+          });
         }
       };
+
+      const flushPendingUpdates = () => {
+        for (const updated of pendingUpdates) {
+          store.put(updated);
+        }
+      };
+
+      if (idx) {
+        const ranges = buildSnapshotPrefixRanges(wsId, oldPath);
+        let remaining = ranges.length;
+        const onRangeDone = () => {
+          remaining -= 1;
+          if (remaining === 0) {
+            flushPendingUpdates();
+          }
+        };
+
+        if (typeof idx.openCursor === 'function') {
+          for (const range of ranges) {
+            const cursorReq = idx.openCursor(range);
+            cursorReq.onsuccess = () => {
+              const cursor = cursorReq.result;
+              if (!cursor) {
+                onRangeDone();
+                return;
+              }
+              collectRecord(cursor.value);
+              cursor.continue();
+            };
+            cursorReq.onerror = onRangeDone;
+          }
+        } else {
+          for (const range of ranges) {
+            const rangeReq = idx.getAll(range);
+            rangeReq.onsuccess = () => {
+              const list = Array.isArray(rangeReq.result) ? rangeReq.result : [];
+              for (const item of list) {
+                collectRecord(item);
+              }
+              onRangeDone();
+            };
+            rangeReq.onerror = onRangeDone;
+          }
+        }
+      } else {
+        const getAllReq = store.getAll();
+        getAllReq.onsuccess = () => {
+          const list = Array.isArray(getAllReq.result) ? getAllReq.result : [];
+          for (const item of list) {
+            collectRecord(item);
+          }
+          flushPendingUpdates();
+        };
+      }
+
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
       tx.onabort = () => resolve();

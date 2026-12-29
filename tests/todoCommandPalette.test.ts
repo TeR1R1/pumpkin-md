@@ -3,9 +3,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  aggregateParsedWorkspaceTodos,
   buildWorkspaceTodoGroups,
   parseMarkdownTodos,
+  parseWorkspaceDocsTodos,
   toggleTaskLineInContent,
+  type CachedDocTodos,
   type WorkspaceTodoDocInput,
 } from '../src/utils/todoHelpers';
 import {
@@ -249,6 +252,71 @@ describe('Cross-document todo aggregation, sorting, and filtering', () => {
     assert.equal(result.flatItems[0].text, '整理发布清单 #work #ops');
     assert.equal(result.counts.pending, 1);
     assert.equal(result.counts.completed, 0);
+  });
+
+  it('caches per-doc parseMarkdownTodos results across query/filter/exiting changes and prunes removed docs', () => {
+    const parseCache = new Map<string, CachedDocTodos>();
+    const parseCalls = new Map<string, number>();
+    const countingParser = (content: string) => {
+      parseCalls.set(content, (parseCalls.get(content) ?? 0) + 1);
+      return parseMarkdownTodos(content);
+    };
+
+    const starredPathSet = new Set(["/TeRiRi's Home/starred.md"]);
+    const todayPath = "/TeRiRi's Home/Daily/2026-12-27.md";
+
+    // 首次解析：4 篇文档各解析一次
+    const parsed1 = parseWorkspaceDocsTodos(docs, parseCache, countingParser);
+    assert.equal(parsed1.length, 4);
+    assert.equal(parseCache.size, 4);
+    for (const doc of docs) {
+      assert.equal(parseCalls.get(doc.content), 1);
+    }
+
+    // 多次变更 query、filter 与 exitingOverrides，不再触发任何重新解析
+    const pendingWithExit = aggregateParsedWorkspaceTodos({
+      parsedDocs: parsed1,
+      starredPathSet,
+      todayDailyNotePath: todayPath,
+      filter: 'pending',
+      query: '',
+      exitingOverrides: {
+        "/TeRiRi's Home/starred.md:1": { checked: true, exiting: true },
+      },
+    });
+    // starred.md 的第 2 行虽已 checked=true，但因处于 exiting 过渡中仍保留展示
+    const starredGroup = pendingWithExit.groups.find((g) => g.name === 'starred.md');
+    assert.ok(starredGroup);
+    assert.equal(starredGroup.items.length, 2);
+    assert.equal(pendingWithExit.counts.pending, 5);
+    assert.equal(pendingWithExit.counts.completed, 2);
+    assert.equal(pendingWithExit.counts.all, 7);
+    assert.equal(pendingWithExit.flatItems.length, 6);
+
+    const completedWithQuery = aggregateParsedWorkspaceTodos({
+      parsedDocs: parsed1,
+      starredPathSet,
+      todayDailyNotePath: todayPath,
+      filter: 'completed',
+      query: '#ops',
+    });
+    assert.equal(completedWithQuery.flatItems.length, 1);
+    assert.equal(completedWithQuery.flatItems[0].text, '已完成归档 #ops');
+
+    // 仅修改 1 篇文档内容并移除 1 篇文档：未变更文档命中缓存（解析次数仍为 1），被移除文档缓存键被清理
+    const updatedContent = '- [x] 优化动画帧率 #perf\n- [ ] 新增验证任务 #perf';
+    const nextDocs: WorkspaceTodoDocInput[] = [
+      docs[0],
+      { ...docs[1], content: updatedContent },
+      docs[2],
+    ];
+    const parsed2 = parseWorkspaceDocsTodos(nextDocs, parseCache, countingParser);
+    assert.equal(parsed2.length, 3);
+    assert.equal(parseCache.size, 3);
+    assert.equal(parseCache.has(todayPath), false, '已移除文档的缓存键必须被清理');
+    assert.equal(parseCalls.get(docs[0].content), 1, '未变更文档不应重复解析');
+    assert.equal(parseCalls.get(docs[2].content), 1, '未变更文档不应重复解析');
+    assert.equal(parseCalls.get(updatedContent), 1, '变更文档仅重新解析一次');
   });
 });
 

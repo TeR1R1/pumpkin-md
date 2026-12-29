@@ -512,6 +512,7 @@ describe('全库批量双链更新与一键撤销协调器（wikilinkBatchUpdate
       newPath: '/ws/新目标.md',
       preMoveWorkspacePaths: ['/ws/旧目标.md', '/ws/doc1.md', '/ws/doc2.md'],
       getLatestOpenTabs: () => [],
+      concurrency: 1,
       isStillValid: () => valid,
       onRecordCloudChange: (p) => {
         cloudChanges.push(p);
@@ -529,6 +530,115 @@ describe('全库批量双链更新与一键撤销协调器（wikilinkBatchUpdate
     assert.deepEqual(cloudChanges, ['/ws/doc1.md']);
     assert.equal(corpusEvents.length, 1);
     assert.equal(disk.get('/ws/doc2.md'), '同样引用 [[旧目标]]');
+  });
+
+  it('多文档回写按受控并发分批执行，单文件失败不影响同批/后续文件与 undoRecord，中途失效时停止后续批次', async () => {
+    const disk = new Map<string, string>([
+      ['/ws/新目标.md', '# 新目标'],
+      ['/ws/d1.md', '引用 [[旧目标]]'],
+      ['/ws/d2.md', '引用 [[旧目标]]'],
+      ['/ws/d3.md', '引用 [[旧目标]]'],
+      ['/ws/d4.md', '引用 [[旧目标]]'],
+      ['/ws/d5.md', '引用 [[旧目标]]'],
+    ]);
+    let inFlightWrites = 0;
+    let maxInFlightWrites = 0;
+
+    const provider = {
+      async readFile(filePath: string) {
+        const content = disk.get(filePath) ?? '';
+        return { path: filePath, content, mtimeMs: 1000, size: content.length };
+      },
+      async writeFile(filePath: string, content: string) {
+        inFlightWrites += 1;
+        maxInFlightWrites = Math.max(maxInFlightWrites, inFlightWrites);
+        await new Promise((r) => setTimeout(r, 8));
+        inFlightWrites -= 1;
+        if (filePath === '/ws/d3.md') {
+          throw new Error('EIO');
+        }
+        disk.set(filePath, content);
+        return { path: filePath, mtimeMs: 2000, size: content.length };
+      },
+    };
+
+    const res = await executeWorkspaceWikilinkRewrite({
+      provider,
+      workspaceId: 'ws:batch',
+      workspaceEpoch: 1,
+      workspaceRootPath: '/ws',
+      oldPath: '/ws/旧目标.md',
+      newPath: '/ws/新目标.md',
+      preMoveWorkspacePaths: [
+        '/ws/旧目标.md',
+        '/ws/d1.md',
+        '/ws/d2.md',
+        '/ws/d3.md',
+        '/ws/d4.md',
+        '/ws/d5.md',
+      ],
+      openTabs: [],
+      concurrency: 2,
+    });
+
+    assert.equal(res.aborted, false);
+    assert.equal(maxInFlightWrites, 2, '写回阶段应按 concurrency=2 并发分批执行');
+    assert.deepEqual(res.failedPaths, ['/ws/d3.md']);
+    assert.deepEqual(
+      res.updatedDocs.map((d) => d.path),
+      ['/ws/d1.md', '/ws/d2.md', '/ws/d4.md', '/ws/d5.md']
+    );
+    assert.ok(res.undoRecord);
+    assert.equal(res.undoRecord.entries.length, 4);
+    assert.equal(disk.get('/ws/d3.md'), '引用 [[旧目标]]');
+    assert.equal(disk.get('/ws/d5.md'), '引用 [[新目标]]');
+
+    // 验证第 1 批完成后失效时，第 2 批及后续批次不会被执行
+    const disk2 = new Map<string, string>([
+      ['/ws/新目标.md', '# 新目标'],
+      ['/ws/b1.md', '引用 [[旧目标]]'],
+      ['/ws/b2.md', '引用 [[旧目标]]'],
+      ['/ws/b3.md', '引用 [[旧目标]]'],
+      ['/ws/b4.md', '引用 [[旧目标]]'],
+    ]);
+    let stillValid = true;
+    const batchWritten: string[] = [];
+    const provider2 = {
+      async readFile(filePath: string) {
+        const content = disk2.get(filePath) ?? '';
+        return { path: filePath, content, mtimeMs: 1000, size: content.length };
+      },
+      async writeFile(filePath: string, content: string) {
+        batchWritten.push(filePath);
+        await new Promise((r) => setTimeout(r, 5));
+        disk2.set(filePath, content);
+        return { path: filePath, mtimeMs: 2000, size: content.length };
+      },
+    };
+
+    const abortedRes = await executeWorkspaceWikilinkRewrite({
+      provider: provider2,
+      workspaceId: 'ws:batch-abort',
+      workspaceEpoch: 1,
+      workspaceRootPath: '/ws',
+      oldPath: '/ws/旧目标.md',
+      newPath: '/ws/新目标.md',
+      preMoveWorkspacePaths: ['/ws/旧目标.md', '/ws/b1.md', '/ws/b2.md', '/ws/b3.md', '/ws/b4.md'],
+      openTabs: [],
+      concurrency: 2,
+      isStillValid: () => stillValid,
+      onEmitDocCorpusUpdate: (ev) => {
+        if (ev.path === '/ws/b2.md') {
+          stillValid = false;
+        }
+      },
+    });
+
+    assert.equal(abortedRes.aborted, true);
+    assert.equal(abortedRes.undoRecord, null);
+    assert.deepEqual(batchWritten, ['/ws/b1.md', '/ws/b2.md']);
+    assert.equal(disk2.get('/ws/b3.md'), '引用 [[旧目标]]');
+    assert.equal(disk2.get('/ws/b4.md'), '引用 [[旧目标]]');
   });
 
   it('await writeFile 返回后失效时，立即中止并跳过本次及后续云队列、反链语料与剩余写入', async () => {

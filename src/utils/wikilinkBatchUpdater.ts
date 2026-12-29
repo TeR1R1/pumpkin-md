@@ -386,26 +386,60 @@ export async function executeWorkspaceWikilinkRewrite(
   let totalReplacements = 0;
   let aborted = false;
 
-  for (const plan of plannedUpdates) {
+  for (let i = 0; i < plannedUpdates.length; i += batchSize) {
     if (isStillValid && !isStillValid()) {
       aborted = true;
       break;
     }
 
-    const latestTab = findOpenTabByPath(readOpenTabs(), plan.path);
-    if (latestTab && latestTab.content !== plan.beforeContent) {
-      skippedConflictPaths.push(plan.path);
-      continue;
+    const openTabByPath = buildOpenTabMap(readOpenTabs());
+    const chunk = plannedUpdates.slice(i, i + batchSize);
+    const writeResults = await Promise.all(
+      chunk.map(async (plan) => {
+        if (isStillValid && !isStillValid()) {
+          return { kind: 'aborted' as const, plan };
+        }
+
+        const latestTab = openTabByPath.get(plan.path);
+        if (latestTab && latestTab.content !== plan.beforeContent) {
+          return { kind: 'conflict' as const, plan };
+        }
+
+        try {
+          const writeRes = await provider.writeFile(plan.path, plan.afterContent);
+          const mtimeMs =
+            writeRes && typeof writeRes.mtimeMs === 'number' ? writeRes.mtimeMs : Date.now();
+          return { kind: 'written' as const, plan, mtimeMs };
+        } catch {
+          return { kind: 'failed' as const, plan };
+        }
+      })
+    );
+
+    if (isStillValid && !isStillValid()) {
+      aborted = true;
+      break;
     }
 
-    try {
-      const writeRes = await provider.writeFile(plan.path, plan.afterContent);
+    for (const res of writeResults) {
       if (isStillValid && !isStillValid()) {
         aborted = true;
         break;
       }
-      const mtimeMs =
-        writeRes && typeof writeRes.mtimeMs === 'number' ? writeRes.mtimeMs : Date.now();
+      if (res.kind === 'aborted') {
+        aborted = true;
+        break;
+      }
+      if (res.kind === 'conflict') {
+        skippedConflictPaths.push(res.plan.path);
+        continue;
+      }
+      if (res.kind === 'failed') {
+        failedPaths.push(res.plan.path);
+        continue;
+      }
+
+      const { plan, mtimeMs } = res;
       writeDocCache(
         plan.path,
         plan.afterContent,
@@ -436,12 +470,10 @@ export async function executeWorkspaceWikilinkRewrite(
         wasOpenTab: plan.wasOpenTab,
       });
       totalReplacements += plan.replacementCount;
-    } catch {
-      if (isStillValid && !isStillValid()) {
-        aborted = true;
-        break;
-      }
-      failedPaths.push(plan.path);
+    }
+
+    if (aborted) {
+      break;
     }
   }
 

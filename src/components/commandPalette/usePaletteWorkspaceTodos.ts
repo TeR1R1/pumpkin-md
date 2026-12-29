@@ -12,7 +12,10 @@ import { getWorkspaceCorpusSnapshot } from '../../hooks/useDocumentMetricsAndBac
 import { normalizeDocumentContent } from '../../utils/markdownGrammar';
 import { resolveDailyNoteTarget } from '../../utils/dailyNoteHelpers';
 import {
-  buildWorkspaceTodoGroups,
+  aggregateParsedWorkspaceTodos,
+  parseWorkspaceDocsTodos,
+  type CachedDocTodos,
+  type ParsedWorkspaceTodoDoc,
   type TodoFilterStatus,
   type WorkspaceTodoAggregationResult,
   type WorkspaceTodoDocInput,
@@ -76,14 +79,16 @@ export function usePaletteWorkspaceTodos({
   const [inFlightIds, setInFlightIds] = useState<Record<string, boolean>>({});
   const exitTimersRef = useRef<Map<string, number>>(new Map());
   const localFetchedRef = useRef<Map<string, string>>(new Map());
+  const parsedTodoCacheRef = useRef<Map<string, CachedDocTodos>>(new Map());
   const localWorkspaceIdRef = useRef<string>(activeWorkspace.id);
   const [corpusVersion, setCorpusVersion] = useState(0);
 
-  // Clear local fallback map on workspace switch
+  // Clear local fallback map and per-doc todo parse cache on workspace switch
   useEffect(() => {
     if (localWorkspaceIdRef.current !== activeWorkspace.id) {
       localWorkspaceIdRef.current = activeWorkspace.id;
       localFetchedRef.current = new Map();
+      parsedTodoCacheRef.current.clear();
       setRecentToggleOverrides({});
       setInFlightIds({});
       exitTimersRef.current.forEach((timerId) => window.clearTimeout(timerId));
@@ -284,64 +289,28 @@ export function usePaletteWorkspaceTodos({
     return docs;
   }, [isTodosActive, activeWorkspace.id, allFiles, tabs, corpusVersion]);
 
+  const parsedDocs = useMemo<ParsedWorkspaceTodoDoc[]>(() => {
+    if (!isTodosActive) return [];
+    return parseWorkspaceDocsTodos(mergedDocs, parsedTodoCacheRef.current);
+  }, [isTodosActive, mergedDocs]);
+
   const todoAggregation = useMemo<WorkspaceTodoAggregationResult>(() => {
     if (!isTodosActive) return EMPTY_RESULT;
 
     // When we have active exit animations in filtered modes ('pending' / 'completed'),
-    // build with 'all' first so exiting items remain visible during their 360ms transition
+    // pass exitingOverrides so exiting items remain visible during their 360ms transition
     const hasExiting = Object.keys(recentToggleOverrides).length > 0;
-    if (!hasExiting || todoFilter === 'all') {
-      return buildWorkspaceTodoGroups({
-        docs: mergedDocs,
-        starredPathSet,
-        todayDailyNotePath,
-        filter: todoFilter,
-        query,
-      });
-    }
-
-    const allAgg = buildWorkspaceTodoGroups({
-      docs: mergedDocs,
+    return aggregateParsedWorkspaceTodos({
+      parsedDocs,
       starredPathSet,
       todayDailyNotePath,
-      filter: 'all',
+      filter: todoFilter,
       query,
+      exitingOverrides: hasExiting && todoFilter !== 'all' ? recentToggleOverrides : undefined,
     });
-
-    const filteredGroups = allAgg.groups
-      .map((group) => {
-        const visibleItems = group.items.filter((item) => {
-          const override = recentToggleOverrides[item.id];
-          if (override?.exiting) return true;
-          return todoFilter === 'pending' ? !item.checked : item.checked;
-        });
-        if (visibleItems.length === 0) return null;
-        return { ...group, items: visibleItems };
-      })
-      .filter((g): g is NonNullable<typeof g> => g !== null);
-
-    const flatItems: WorkspaceTodoItem[] = [];
-    const groupStartIndices: number[] = [];
-    for (const group of filteredGroups) {
-      groupStartIndices.push(flatItems.length);
-      for (const item of group.items) {
-        flatItems.push(item);
-      }
-    }
-
-    return {
-      groups: filteredGroups,
-      flatItems,
-      groupStartIndices,
-      counts: {
-        ...allAgg.counts,
-        docCount: filteredGroups.length,
-      },
-      availableTags: allAgg.availableTags,
-    };
   }, [
     isTodosActive,
-    mergedDocs,
+    parsedDocs,
     starredPathSet,
     todayDailyNotePath,
     todoFilter,

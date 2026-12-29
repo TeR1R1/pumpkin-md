@@ -53,6 +53,29 @@ export async function requestDirectoryReadWritePermission(
 }
 
 const MAX_ASSET_URL_CACHE_ENTRIES = 64;
+const LOCAL_FS_SCAN_CONCURRENCY = 8;
+
+function createConcurrencyLimiter(limit: number) {
+  let active = 0;
+  const waiters: Array<() => void> = [];
+  const maxConcurrency = Math.max(1, Math.floor(limit));
+
+  return async function run<T>(task: () => Promise<T>): Promise<T> {
+    if (active >= maxConcurrency) {
+      await new Promise<void>((resolve) => {
+        waiters.push(resolve);
+      });
+    }
+    active += 1;
+    try {
+      return await task();
+    } finally {
+      active -= 1;
+      const next = waiters.shift();
+      if (next) next();
+    }
+  };
+}
 
 export class LocalFsWorkspaceProvider implements WorkspaceProvider {
   readonly descriptor: WorkspaceDescriptor;
@@ -199,44 +222,69 @@ export class LocalFsWorkspaceProvider implements WorkspaceProvider {
   async listTree(): Promise<WorkspaceTreeResult> {
     await this.ensurePermission();
     const mtimes: Record<string, { mtimeMs: number; size: number }> = {};
+    const limitIo = createConcurrencyLimiter(LOCAL_FS_SCAN_CONCURRENCY);
 
     const walk = async (
       dirHandle: FsaDirectoryHandle,
       currentPath: string
     ): Promise<FileNode[]> => {
-      const nodes: FileNode[] = [];
-      for await (const [entryName, entryHandle] of dirHandle.entries()) {
-        if (isIgnoredEntryName(entryName)) continue;
-        const entryPath = `${currentPath}/${entryName}`;
-        if (entryHandle.kind === 'directory') {
-          const children = await walk(entryHandle, entryPath);
-          nodes.push({
-            name: entryName,
-            path: entryPath,
-            type: 'directory',
-            mtimeMs: 0,
-            size: 0,
-            children,
-          });
-        } else {
-          try {
-            const file = await entryHandle.getFile();
-            if (!isSupportedTextFileName(entryName, file.size)) continue;
-            mtimes[entryPath] = { mtimeMs: file.lastModified, size: file.size };
-            nodes.push({
-              name: entryName,
-              path: entryPath,
-              type: 'file',
-              mtimeMs: file.lastModified,
-              size: file.size,
-            });
-          } catch (err) {
-            console.warn('[LocalFsWorkspaceProvider] 读取本地文件元信息失败，已跳过:', {
-              path: entryPath,
-              error: err,
-            });
+      const dirEntries: Array<{ name: string; path: string; handle: FsaDirectoryHandle }> = [];
+      const fileEntries: Array<{ name: string; path: string; handle: FsaFileHandle }> = [];
+
+      await limitIo(async () => {
+        for await (const [entryName, entryHandle] of dirHandle.entries()) {
+          if (isIgnoredEntryName(entryName)) continue;
+          const entryPath = `${currentPath}/${entryName}`;
+          if (entryHandle.kind === 'directory') {
+            dirEntries.push({ name: entryName, path: entryPath, handle: entryHandle });
+          } else if (isSupportedTextFileName(entryName)) {
+            // 先按文件名/扩展名预过滤，跳过图片、视频、压缩包等非文本文件的 getFile() 调用
+            fileEntries.push({ name: entryName, path: entryPath, handle: entryHandle });
           }
         }
+      });
+
+      const [dirNodes, fileNodes] = await Promise.all([
+        Promise.all(
+          dirEntries.map(async (entry): Promise<FileNode> => {
+            const children = await walk(entry.handle, entry.path);
+            return {
+              name: entry.name,
+              path: entry.path,
+              type: 'directory',
+              mtimeMs: 0,
+              size: 0,
+              children,
+            };
+          })
+        ),
+        Promise.all(
+          fileEntries.map(async (entry): Promise<FileNode | null> => {
+            try {
+              const file = await limitIo(() => entry.handle.getFile());
+              if (!isSupportedTextFileName(entry.name, file.size)) return null;
+              mtimes[entry.path] = { mtimeMs: file.lastModified, size: file.size };
+              return {
+                name: entry.name,
+                path: entry.path,
+                type: 'file',
+                mtimeMs: file.lastModified,
+                size: file.size,
+              };
+            } catch (err) {
+              console.warn('[LocalFsWorkspaceProvider] 读取本地文件元信息失败，已跳过:', {
+                path: entry.path,
+                error: err,
+              });
+              return null;
+            }
+          })
+        ),
+      ]);
+
+      const nodes: FileNode[] = [...dirNodes];
+      for (const node of fileNodes) {
+        if (node) nodes.push(node);
       }
       return sortFileNodes(nodes);
     };

@@ -349,26 +349,78 @@ function matchesTodoQuery(item: WorkspaceTodoItem, docPath: string, tokens: read
   return true;
 }
 
-export interface BuildWorkspaceTodoGroupsParams {
-  docs: readonly WorkspaceTodoDocInput[];
+export interface CachedDocTodos {
+  content: string;
+  todos: ParsedMarkdownTodo[];
+}
+
+export interface ParsedWorkspaceTodoDoc extends WorkspaceTodoDocInput {
+  parsedTodos: readonly ParsedMarkdownTodo[];
+}
+
+/**
+ * 按 `(doc.path, doc.content)` 复用缓存解析工作区文档待办，并清理已移除文档的过期缓存键。
+ */
+export function parseWorkspaceDocsTodos(
+  docs: readonly WorkspaceTodoDocInput[],
+  cache: Map<string, CachedDocTodos>,
+  parser: (content: string) => ParsedMarkdownTodo[] = parseMarkdownTodos
+): ParsedWorkspaceTodoDoc[] {
+  const activePaths = new Set<string>();
+  const parsedDocs: ParsedWorkspaceTodoDoc[] = [];
+
+  for (const doc of docs) {
+    activePaths.add(doc.path);
+    if (!doc.content) {
+      cache.delete(doc.path);
+      continue;
+    }
+
+    const cached = cache.get(doc.path);
+    let parsed: ParsedMarkdownTodo[];
+    if (cached && cached.content === doc.content) {
+      parsed = cached.todos;
+    } else {
+      parsed = parser(doc.content);
+      cache.set(doc.path, { content: doc.content, todos: parsed });
+    }
+
+    if (parsed.length > 0) {
+      parsedDocs.push({ ...doc, parsedTodos: parsed });
+    }
+  }
+
+  for (const key of cache.keys()) {
+    if (!activePaths.has(key)) {
+      cache.delete(key);
+    }
+  }
+
+  return parsedDocs;
+}
+
+export interface AggregateParsedWorkspaceTodosParams {
+  parsedDocs: readonly ParsedWorkspaceTodoDoc[];
   starredPathSet: ReadonlySet<string>;
   todayDailyNotePath: string | null;
   filter: TodoFilterStatus;
   query: string;
+  /** 可选退出过渡覆写表，用于在过滤视图中短暂保留正在执行 360ms 退出动效的待办项 */
+  exitingOverrides?: Readonly<Record<string, { checked: boolean; exiting: boolean }>>;
 }
 
 /**
- * Aggregates tasks across workspace documents, filters by query (`#tag` + fuzzy keywords)
- * and status (`pending` / `all` / `completed`), and sorts document groups by:
- * Today's Daily Note > Starred Documents > Recently Modified.
+ * 基于已解析的文档待办执行查询过滤、状态筛选（含退出过渡保留）与分组排序：
+ * 今日日记 > 星标文档 > 最近修改。
  */
-export function buildWorkspaceTodoGroups({
-  docs,
+export function aggregateParsedWorkspaceTodos({
+  parsedDocs,
   starredPathSet,
   todayDailyNotePath,
   filter,
   query,
-}: BuildWorkspaceTodoGroupsParams): WorkspaceTodoAggregationResult {
+  exitingOverrides,
+}: AggregateParsedWorkspaceTodosParams): WorkspaceTodoAggregationResult {
   const queryTokens = query
     .trim()
     .split(/\s+/)
@@ -380,13 +432,11 @@ export function buildWorkspaceTodoGroups({
 
   const candidateGroups: WorkspaceTodoDocGroup[] = [];
 
-  for (const doc of docs) {
-    if (!doc.content) continue;
-    const parsed = parseMarkdownTodos(doc.content);
-    if (parsed.length === 0) continue;
+  for (const doc of parsedDocs) {
+    if (doc.parsedTodos.length === 0) continue;
 
     const queryMatchedItems: WorkspaceTodoItem[] = [];
-    for (const todo of parsed) {
+    for (const todo of doc.parsedTodos) {
       for (const tag of todo.tags) {
         tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1);
       }
@@ -416,9 +466,9 @@ export function buildWorkspaceTodoGroups({
 
     const visibleItems =
       filter === 'pending'
-        ? queryMatchedItems.filter((item) => !item.checked)
+        ? queryMatchedItems.filter((item) => Boolean(exitingOverrides?.[item.id]?.exiting) || !item.checked)
         : filter === 'completed'
-        ? queryMatchedItems.filter((item) => item.checked)
+        ? queryMatchedItems.filter((item) => Boolean(exitingOverrides?.[item.id]?.exiting) || item.checked)
         : queryMatchedItems;
 
     if (visibleItems.length === 0) continue;
@@ -474,4 +524,36 @@ export function buildWorkspaceTodoGroups({
     },
     availableTags,
   };
+}
+
+export interface BuildWorkspaceTodoGroupsParams {
+  docs: readonly WorkspaceTodoDocInput[];
+  starredPathSet: ReadonlySet<string>;
+  todayDailyNotePath: string | null;
+  filter: TodoFilterStatus;
+  query: string;
+  parseCache?: Map<string, CachedDocTodos>;
+}
+
+/**
+ * Aggregates tasks across workspace documents, filters by query (`#tag` + fuzzy keywords)
+ * and status (`pending` / `all` / `completed`), and sorts document groups by:
+ * Today's Daily Note > Starred Documents > Recently Modified.
+ */
+export function buildWorkspaceTodoGroups({
+  docs,
+  starredPathSet,
+  todayDailyNotePath,
+  filter,
+  query,
+  parseCache,
+}: BuildWorkspaceTodoGroupsParams): WorkspaceTodoAggregationResult {
+  const parsedDocs = parseWorkspaceDocsTodos(docs, parseCache ?? new Map());
+  return aggregateParsedWorkspaceTodos({
+    parsedDocs,
+    starredPathSet,
+    todayDailyNotePath,
+    filter,
+    query,
+  });
 }

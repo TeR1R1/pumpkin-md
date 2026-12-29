@@ -21,10 +21,16 @@ import {
   type FsaFileHandle,
 } from '../src/workspace/types.ts';
 import {
+  SNAPSHOT_WS_DOC_INDEX,
+  STORE_DOC_SNAPSHOTS,
   listAllIdbDocCache,
+  listDocSnapshots,
+  migrateDocSnapshotsPrefix,
   migrateIdbDocCachePrefix,
   openWorkspaceDb,
+  removeDocSnapshotsPrefix,
   removeIdbDocCachePrefix,
+  saveDocSnapshot,
   writeIdbDocCache,
 } from '../src/utils/idbDocStore.ts';
 
@@ -61,6 +67,10 @@ class FakeIDBKeyRange {
     this.upperOpen = upperOpen;
   }
 
+  static only(value: IdbKey): FakeIDBKeyRange {
+    return new FakeIDBKeyRange(value, value, false, false);
+  }
+
   static bound(
     lower: IdbKey,
     upper: IdbKey,
@@ -86,12 +96,16 @@ interface FakeStoreStats {
   getAllBoundedCount: number;
   openCursorCount: number;
   openKeyCursorCount: number;
+  indexGetAllCount: number;
+  indexOpenCursorCount: number;
+  indexOpenKeyCursorCount: number;
 }
 
 class FakeStoreData {
   readonly name: string;
   readonly keyPath: string | string[];
   readonly records = new Map<string, { key: IdbKey; value: unknown }>();
+  readonly indexes = new Map<string, string | string[]>();
   readonly stats: FakeStoreStats = {
     putCount: 0,
     deleteCount: 0,
@@ -99,6 +113,9 @@ class FakeStoreData {
     getAllBoundedCount: 0,
     openCursorCount: 0,
     openKeyCursorCount: 0,
+    indexGetAllCount: 0,
+    indexOpenCursorCount: 0,
+    indexOpenKeyCursorCount: 0,
   };
 
   constructor(name: string, keyPath: string | string[]) {
@@ -106,11 +123,23 @@ class FakeStoreData {
     this.keyPath = keyPath;
   }
 
+  createIndex(name: string, keyPath: string | string[]): void {
+    this.indexes.set(name, keyPath);
+  }
+
   extractKey(value: Record<string, unknown>): IdbKey {
     if (Array.isArray(this.keyPath)) {
       return this.keyPath.map((k) => value[k] as IdbKey);
     }
     return value[this.keyPath] as IdbKey;
+  }
+
+  extractIndexKey(indexName: string, value: Record<string, unknown>): IdbKey {
+    const kp = this.indexes.get(indexName);
+    if (Array.isArray(kp)) {
+      return kp.map((k) => value[k] as IdbKey);
+    }
+    return value[kp as string] as IdbKey;
   }
 
   serializeKey(key: IdbKey): string {
@@ -125,6 +154,23 @@ class FakeStoreData {
     return entries;
   }
 
+  sortedIndexEntries(
+    indexName: string,
+    range?: FakeIDBKeyRange
+  ): Array<{ indexKey: IdbKey; primaryKey: IdbKey; value: unknown }> {
+    const entries = Array.from(this.records.values())
+      .map((entry) => ({
+        indexKey: this.extractIndexKey(indexName, entry.value as Record<string, unknown>),
+        primaryKey: entry.key,
+        value: entry.value,
+      }))
+      .filter((entry) => (range ? range.includes(entry.indexKey) : true));
+    entries.sort(
+      (a, b) => compareIdbKeys(a.indexKey, b.indexKey) || compareIdbKeys(a.primaryKey, b.primaryKey)
+    );
+    return entries;
+  }
+
   resetStats(): void {
     this.stats.putCount = 0;
     this.stats.deleteCount = 0;
@@ -132,6 +178,9 @@ class FakeStoreData {
     this.stats.getAllBoundedCount = 0;
     this.stats.openCursorCount = 0;
     this.stats.openKeyCursorCount = 0;
+    this.stats.indexGetAllCount = 0;
+    this.stats.indexOpenCursorCount = 0;
+    this.stats.indexOpenKeyCursorCount = 0;
   }
 }
 
@@ -235,6 +284,89 @@ class FakeIDBObjectStore {
   constructor(store: FakeStoreData, tx: FakeIDBTransaction) {
     this.store = store;
     this.tx = tx;
+  }
+
+  get indexNames(): { contains: (name: string) => boolean } {
+    return {
+      contains: (name: string) => this.store.indexes.has(name),
+    };
+  }
+
+  index(name: string) {
+    return {
+      getAll: (range?: FakeIDBKeyRange): FakeIDBRequest<unknown[]> => {
+        const req = new FakeIDBRequest<unknown[]>();
+        this.tx.trackRequest(() => {
+          this.store.stats.indexGetAllCount += 1;
+          req.result = this.store.sortedIndexEntries(name, range).map((e) => e.value);
+          req.onsuccess?.(new Event('success'));
+        });
+        return req;
+      },
+      openCursor: (range?: FakeIDBKeyRange): FakeIDBRequest<unknown> => {
+        const req = new FakeIDBRequest<unknown>();
+        this.store.stats.indexOpenCursorCount += 1;
+        const entries = this.store.sortedIndexEntries(name, range);
+        let idx = 0;
+
+        const advance = () => {
+          this.tx.trackRequest(() => {
+            if (idx >= entries.length) {
+              req.result = null;
+              req.onsuccess?.(new Event('success'));
+              return;
+            }
+            const current = entries[idx];
+            idx += 1;
+            const cursor = {
+              key: current.indexKey,
+              primaryKey: current.primaryKey,
+              value: current.value,
+              update: (nextVal: Record<string, unknown>) => this.put(nextVal),
+              delete: () => this.delete(current.primaryKey),
+              continue: () => {
+                advance();
+              },
+            };
+            req.result = cursor;
+            req.onsuccess?.(new Event('success'));
+          });
+        };
+
+        advance();
+        return req;
+      },
+      openKeyCursor: (range?: FakeIDBKeyRange): FakeIDBRequest<unknown> => {
+        const req = new FakeIDBRequest<unknown>();
+        this.store.stats.indexOpenKeyCursorCount += 1;
+        const entries = this.store.sortedIndexEntries(name, range);
+        let idx = 0;
+
+        const advance = () => {
+          this.tx.trackRequest(() => {
+            if (idx >= entries.length) {
+              req.result = null;
+              req.onsuccess?.(new Event('success'));
+              return;
+            }
+            const current = entries[idx];
+            idx += 1;
+            const cursor = {
+              key: current.indexKey,
+              primaryKey: current.primaryKey,
+              continue: () => {
+                advance();
+              },
+            };
+            req.result = cursor;
+            req.onsuccess?.(new Event('success'));
+          });
+        };
+
+        advance();
+        return req;
+      },
+    };
   }
 
   put(value: Record<string, unknown>): FakeIDBRequest<IdbKey> {
@@ -1176,5 +1308,177 @@ describe('IndexedDB v2 virtual workspace storage, connection reuse, dispose() & 
     assert.equal(new Set(topDirs).size, topDirs.length);
 
     provider.dispose();
+  });
+
+  it('uses SNAPSHOT_WS_DOC_INDEX range cursors for removeDocSnapshotsPrefix and migrateDocSnapshotsPrefix with strict sibling & workspace isolation', async () => {
+    // 种子数据：同一工作区内的精确路径、子路径、同前缀兄弟路径，以及其他工作区的同名路径
+    await saveDocSnapshot({ docPath: '/doc', content: 'root-v1', workspaceId: 'ws:A', createdAt: 100 });
+    await saveDocSnapshot({ docPath: '/doc/sub.md', content: 'sub-v1', workspaceId: 'ws:A', createdAt: 101 });
+    await saveDocSnapshot({ docPath: '/doc/deep/a.md', content: 'deep-v1', workspaceId: 'ws:A', createdAt: 102 });
+    await saveDocSnapshot({ docPath: '/doc-2', content: 'sibling-exact', workspaceId: 'ws:A', createdAt: 103 });
+    await saveDocSnapshot({ docPath: '/doc-2/keep.md', content: 'sibling-child', workspaceId: 'ws:A', createdAt: 104 });
+    await saveDocSnapshot({ docPath: '/doc/sub.md', content: 'other-ws-sub', workspaceId: 'ws:B', createdAt: 105 });
+
+    const docDb = fakeIdb.databases.get('teriri_workspace_db')!;
+    const snapshotStore = docDb.stores.get(STORE_DOC_SNAPSHOTS)!;
+    assert.equal(snapshotStore.indexes.has(SNAPSHOT_WS_DOC_INDEX), true);
+
+    // 1. 嵌套目录迁移（/doc -> /doc/archive）必须走复合索引游标、不触发 store.getAll() 且不发生重入死循环
+    snapshotStore.resetStats();
+    await migrateDocSnapshotsPrefix('/doc', '/doc/archive', 'ws:A');
+    assert.equal(snapshotStore.stats.getAllCount, 0, 'migrateDocSnapshotsPrefix 不得执行全表 store.getAll()');
+    assert.equal(snapshotStore.stats.indexOpenCursorCount, 2);
+
+    assert.equal((await listDocSnapshots('/doc', 'ws:A')).length, 0);
+    assert.equal((await listDocSnapshots('/doc/sub.md', 'ws:A')).length, 0);
+    assert.equal((await listDocSnapshots('/doc/archive', 'ws:A'))[0]?.content, 'root-v1');
+    assert.equal((await listDocSnapshots('/doc/archive/sub.md', 'ws:A'))[0]?.content, 'sub-v1');
+    assert.equal((await listDocSnapshots('/doc/archive/deep/a.md', 'ws:A'))[0]?.content, 'deep-v1');
+    // 同前缀兄弟路径与其他工作区不受影响
+    assert.equal((await listDocSnapshots('/doc-2', 'ws:A'))[0]?.content, 'sibling-exact');
+    assert.equal((await listDocSnapshots('/doc-2/keep.md', 'ws:A'))[0]?.content, 'sibling-child');
+    assert.equal((await listDocSnapshots('/doc/sub.md', 'ws:B'))[0]?.content, 'other-ws-sub');
+
+    // 2. 前缀清理必须优先走复合索引 openKeyCursor（store.getAll() 为 0）且不误删兄弟路径与其他工作区
+    snapshotStore.resetStats();
+    await removeDocSnapshotsPrefix('/doc/archive', 'ws:A');
+    assert.equal(snapshotStore.stats.getAllCount, 0, 'removeDocSnapshotsPrefix 不得执行全表 store.getAll()');
+    assert.equal(snapshotStore.stats.indexOpenKeyCursorCount, 2);
+
+    assert.equal((await listDocSnapshots('/doc/archive', 'ws:A')).length, 0);
+    assert.equal((await listDocSnapshots('/doc/archive/sub.md', 'ws:A')).length, 0);
+    assert.equal((await listDocSnapshots('/doc/archive/deep/a.md', 'ws:A')).length, 0);
+    assert.equal((await listDocSnapshots('/doc-2', 'ws:A'))[0]?.content, 'sibling-exact');
+    assert.equal((await listDocSnapshots('/doc-2/keep.md', 'ws:A'))[0]?.content, 'sibling-child');
+    assert.equal((await listDocSnapshots('/doc/sub.md', 'ws:B'))[0]?.content, 'other-ws-sub');
+
+    // 3. 降级验证：无索引环境仍安全回退至全表过滤并正确执行迁移与删除
+    snapshotStore.indexes.delete(SNAPSHOT_WS_DOC_INDEX);
+    snapshotStore.resetStats();
+    await migrateDocSnapshotsPrefix('/doc-2', '/doc-3', 'ws:A');
+    assert.equal(snapshotStore.stats.getAllCount, 1);
+    assert.equal((await listDocSnapshots('/doc-3/keep.md', 'ws:A'))[0]?.content, 'sibling-child');
+    assert.equal((await listDocSnapshots('/doc-2/keep.md', 'ws:A')).length, 0);
+
+    snapshotStore.resetStats();
+    await removeDocSnapshotsPrefix('/doc-3', 'ws:A');
+    assert.equal(snapshotStore.stats.getAllCount, 1);
+    assert.equal((await listDocSnapshots('/doc-3', 'ws:A')).length, 0);
+    assert.equal((await listDocSnapshots('/doc-3/keep.md', 'ws:A')).length, 0);
+    assert.equal((await listDocSnapshots('/doc/sub.md', 'ws:B'))[0]?.content, 'other-ws-sub');
+  });
+
+  it('pre-filters non-text files before getFile() and applies bounded concurrency in LocalFsWorkspaceProvider.listTree()', async () => {
+    let activeGetFile = 0;
+    let maxConcurrentGetFile = 0;
+    const getFileCalledFor: string[] = [];
+
+    const makeMockFileHandle = (name: string, size: number, lastModified: number): FsaFileHandle => ({
+      kind: 'file',
+      name,
+      async getFile() {
+        getFileCalledFor.push(name);
+        activeGetFile += 1;
+        maxConcurrentGetFile = Math.max(maxConcurrentGetFile, activeGetFile);
+        await new Promise((r) => setTimeout(r, 5));
+        activeGetFile -= 1;
+        return {
+          name,
+          size,
+          lastModified,
+          type: 'text/plain',
+          text: async () => '',
+          arrayBuffer: async () => new ArrayBuffer(0),
+        } as unknown as File;
+      },
+      async createWritable() {
+        return { write: async () => {}, close: async () => {} };
+      },
+    });
+
+    const subDirEntries: Array<[string, FsaFileHandle]> = [];
+    for (let i = 1; i <= 12; i++) {
+      subDirEntries.push([`note-${i}.md`, makeMockFileHandle(`note-${i}.md`, 100 + i, 2000 + i)]);
+    }
+    subDirEntries.push(['photo.png', makeMockFileHandle('photo.png', 4096, 3000)]);
+    subDirEntries.push(['clip.mp4', makeMockFileHandle('clip.mp4', 8192, 3001)]);
+    subDirEntries.push(['bundle.zip', makeMockFileHandle('bundle.zip', 16384, 3002)]);
+
+    const subDirHandle: FsaDirectoryHandle = {
+      kind: 'directory',
+      name: 'notes',
+      async *entries() {
+        for (const pair of subDirEntries) {
+          yield pair;
+        }
+      },
+      async getFileHandle() {
+        throw Object.assign(new Error('NotFound'), { name: 'NotFoundError' });
+      },
+      async getDirectoryHandle() {
+        throw Object.assign(new Error('NotFound'), { name: 'NotFoundError' });
+      },
+      async removeEntry() {},
+    };
+
+    const rootEntries: Array<[string, FsaDirectoryHandle | FsaFileHandle]> = [
+      ['notes', subDirHandle],
+      ['cover.png', makeMockFileHandle('cover.png', 2048, 1000)],
+      ['LICENSE', makeMockFileHandle('LICENSE', 512, 1001)],
+      ['BIG_EXTENSIONLESS', makeMockFileHandle('BIG_EXTENSIONLESS', 3 * 1024 * 1024, 1002)],
+      ['huge.md', makeMockFileHandle('huge.md', 12 * 1024 * 1024, 1003)],
+      ['alpha.md', makeMockFileHandle('alpha.md', 64, 1004)],
+    ];
+
+    const rootHandle: FsaDirectoryHandle = {
+      kind: 'directory',
+      name: 'Vault',
+      async queryPermission() {
+        return 'granted';
+      },
+      async *entries() {
+        for (const pair of rootEntries) {
+          yield pair;
+        }
+      },
+      async getFileHandle() {
+        throw Object.assign(new Error('NotFound'), { name: 'NotFoundError' });
+      },
+      async getDirectoryHandle() {
+        throw Object.assign(new Error('NotFound'), { name: 'NotFoundError' });
+      },
+      async removeEntry() {},
+    };
+
+    const fsProvider = new LocalFsWorkspaceProvider(rootHandle, 'local-fs:list-perf');
+    const result = await fsProvider.listTree();
+
+    // 1. 非文本文件（.png / .mp4 / .zip）绝不调用 getFile()
+    assert.equal(getFileCalledFor.includes('cover.png'), false);
+    assert.equal(getFileCalledFor.includes('photo.png'), false);
+    assert.equal(getFileCalledFor.includes('clip.mp4'), false);
+    assert.equal(getFileCalledFor.includes('bundle.zip'), false);
+
+    // 2. 受控并发：并发执行（> 1）且严格不超过上限 8
+    assert.ok(maxConcurrentGetFile > 1, `应以受控并发读取文件元信息，实际并发度=${maxConcurrentGetFile}`);
+    assert.ok(maxConcurrentGetFile <= 8, `并发度不应超过 8，实际=${maxConcurrentGetFile}`);
+
+    // 3. 仍正确校验超大文本文件与无扩展名文件体积上限，排序与 mtimes 一致
+    const rootChildren = result.tree[0].children ?? [];
+    assert.deepEqual(
+      rootChildren.map((n) => n.name),
+      ['notes', 'alpha.md', 'LICENSE']
+    );
+    assert.equal(result.mtimes['/Vault/alpha.md']?.mtimeMs, 1004);
+    assert.equal(result.mtimes['/Vault/LICENSE']?.size, 512);
+    assert.equal(result.mtimes['/Vault/huge.md'], undefined);
+    assert.equal(result.mtimes['/Vault/BIG_EXTENSIONLESS'], undefined);
+
+    const noteNames = rootChildren[0].children?.map((n) => n.name) ?? [];
+    assert.equal(noteNames.length, 12);
+    assert.equal(noteNames[0], 'note-1.md');
+    assert.equal(noteNames[11], 'note-12.md');
+
+    fsProvider.dispose();
   });
 });
