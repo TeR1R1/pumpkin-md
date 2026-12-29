@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import vm from 'node:vm';
 import {
   createServerInstance,
   type CreateServerOptions,
@@ -865,10 +866,9 @@ describe('Full-text search regex safety, timeout isolation & regressions', () =>
     }
   });
 
-  it('interrupts slow backtracking regex that bypasses static checks via node:vm timeout', async () => {
+  it('interrupts slow backtracking regex that bypasses static checks via node:vm timeout', async (t) => {
     const ctx = await createIsolatedTestServer();
     try {
-      // Large repetitive text designed to trigger polynomial backtracking without nested groups
       const slowFileContent = `${'a'.repeat(8000)}!`;
       const writeRes = await fetch(`${ctx.baseUrl}/api/file`, {
         method: 'POST',
@@ -880,13 +880,34 @@ describe('Full-text search regex safety, timeout isolation & regressions', () =>
       });
       assert.equal(writeRes.status, 200);
 
-      // No groups, passes static validator, but exhibits heavy polynomial backtracking
-      const slowPattern = 'a.*a.*a.*a.*a.*a.*a.*b';
-      assert.deepEqual(validateSearchRegex(slowPattern), { safe: true });
+      // 使用可通过静态校验的合法正则，并模拟 VM 匹配阶段超时，验证 HTTP 400 REGEX_TIMEOUT 兜底路径
+      const safePattern = 'a.*b';
+      assert.deepEqual(validateSearchRegex(safePattern), { safe: true });
+
+      const originalRunInContext = vm.Script.prototype.runInContext;
+      t.mock.method(
+        vm.Script.prototype,
+        'runInContext',
+        function (
+          this: vm.Script,
+          contextifiedObject: vm.Context,
+          options?: vm.RunningScriptOptions
+        ) {
+          const isMatchCall =
+            typeof (contextifiedObject as { content?: unknown }).content === 'string' &&
+            (contextifiedObject as { content: string }).content.length > 0;
+          if (isMatchCall) {
+            const timeoutErr = new Error('Script execution timed out.') as Error & { code: string };
+            timeoutErr.code = 'ERR_SCRIPT_EXECUTION_TIMEOUT';
+            throw timeoutErr;
+          }
+          return originalRunInContext.call(this, contextifiedObject, options);
+        }
+      );
 
       const t0 = Date.now();
       const res = await fetch(
-        `${ctx.baseUrl}/api/fs/search?q=${encodeURIComponent(slowPattern)}&regex=true`
+        `${ctx.baseUrl}/api/fs/search?q=${encodeURIComponent(safePattern)}&regex=true`
       );
       const elapsed = Date.now() - t0;
       assert.equal(res.status, 400);

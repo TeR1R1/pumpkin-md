@@ -47,8 +47,14 @@ export interface SearchCache {
   setText(vPath: string, entry: SearchTextCacheEntry): void;
   deleteText(vPath: string): void;
   deleteTextPrefix(vPathPrefix: string): void;
+  getDirectoryScanGeneration(): number;
   getDirectoryScan(nowMs?: number): FileNode[] | null;
-  setDirectoryScan(nodes: FileNode[], ttlMs?: number, nowMs?: number): void;
+  setDirectoryScan(
+    nodes: FileNode[],
+    ttlMs?: number,
+    nowMs?: number,
+    expectedGeneration?: number
+  ): boolean;
   invalidateDirectoryScan(): void;
   clear(): void;
   getStats(): SearchCacheStats;
@@ -73,6 +79,7 @@ export function createSearchCache(options: SearchCacheOptions = {}): SearchCache
 
   let cachedDirNodes: FileNode[] | null = null;
   let cachedDirExpiresAt = 0;
+  let dirScanGeneration = 0;
 
   const deleteText = (vPath: string): void => {
     const key = normalizeVirtualPath(vPath);
@@ -144,6 +151,8 @@ export function createSearchCache(options: SearchCacheOptions = {}): SearchCache
     totalBytes += entry.byteLength;
   };
 
+  const getDirectoryScanGeneration = (): number => dirScanGeneration;
+
   const getDirectoryScan = (nowMs = Date.now()): FileNode[] | null => {
     if (!cachedDirNodes) return null;
     if (nowMs >= cachedDirExpiresAt) {
@@ -157,18 +166,24 @@ export function createSearchCache(options: SearchCacheOptions = {}): SearchCache
   const setDirectoryScan = (
     nodes: FileNode[],
     ttlMs = defaultDirScanTtlMs,
-    nowMs = Date.now()
-  ): void => {
+    nowMs = Date.now(),
+    expectedGeneration?: number
+  ): boolean => {
+    if (expectedGeneration !== undefined && expectedGeneration !== dirScanGeneration) {
+      return false;
+    }
     if (ttlMs <= 0) {
       cachedDirNodes = null;
       cachedDirExpiresAt = 0;
-      return;
+      return false;
     }
     cachedDirNodes = nodes;
     cachedDirExpiresAt = nowMs + ttlMs;
+    return true;
   };
 
   const invalidateDirectoryScan = (): void => {
+    dirScanGeneration += 1;
     cachedDirNodes = null;
     cachedDirExpiresAt = 0;
   };
@@ -192,6 +207,7 @@ export function createSearchCache(options: SearchCacheOptions = {}): SearchCache
     setText,
     deleteText,
     deleteTextPrefix,
+    getDirectoryScanGeneration,
     getDirectoryScan,
     setDirectoryScan,
     invalidateDirectoryScan,
@@ -478,9 +494,10 @@ export async function executeWorkspaceSearch(
       homeChildren = cachedHome;
       dirScanFromCache = true;
     } else {
+      const scanGeneration = searchCache.getDirectoryScanGeneration();
       homeChildren = await scanDirectory(HOME_DIR_PATH, `/${HOME_DIR_NAME}`, false);
       if (isAborted()) return createEmptyResult(rawQuery, true);
-      searchCache.setDirectoryScan(homeChildren, dirScanCacheTtlMs, now());
+      searchCache.setDirectoryScan(homeChildren, dirScanCacheTtlMs, now(), scanGeneration);
     }
   } else {
     homeChildren = await scanDirectory(HOME_DIR_PATH, `/${HOME_DIR_NAME}`, false);
