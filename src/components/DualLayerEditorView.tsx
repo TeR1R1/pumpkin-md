@@ -138,6 +138,11 @@ const FootnotePreviewCard = lazy(() =>
 const EditorRichPreviewDock = lazy(() =>
   import('./RichMediaBlocks').then((m) => ({ default: m.EditorRichPreviewDock }))
 );
+const MermaidEditFoldOverlay = lazy(() =>
+  import('./MermaidEditFoldOverlay').then((m) => ({
+    default: m.MermaidEditFoldOverlay,
+  }))
+);
 
 let wikilinkPreviewHelpersPromise: Promise<
   typeof import('../utils/wikilinkPreviewHelpers')
@@ -697,10 +702,14 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     showRichPreviewDock,
     showWikilinkEmbeds,
     wikilinkEmbedDefaultCollapsed,
+    showMermaidDiagrams,
+    mermaidEditFoldPreview,
+    colorPreset,
     frontmatterDisplayMode,
     toggleHeadingCollapse,
     setActiveTagFilter,
     setLightboxImage,
+    setMermaidViewer,
     handleOpenWikilink,
     handleCreateMissingWikilinkDoc,
     expWikilinkPreview,
@@ -731,7 +740,11 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
       Math.max(0, cursorLine - 1)
     );
     return rawItems.filter((item) =>
-      item.kind === 'wikilink-embed' ? showWikilinkEmbeds : showRichPreviewDock
+      item.kind === 'wikilink-embed'
+        ? showWikilinkEmbeds
+        : item.kind === 'mermaid'
+        ? showRichPreviewDock && showMermaidDiagrams
+        : showRichPreviewDock
     );
   }, [
     currentDoc,
@@ -739,9 +752,21 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     editorFocused,
     showRichPreviewDock,
     showWikilinkEmbeds,
+    showMermaidDiagrams,
     docLineIndex.lines,
     cursorLine,
   ]);
+
+  const docHasMermaidFence = useMemo(
+    () =>
+      Boolean(
+        currentDoc &&
+          showMermaidDiagrams &&
+          mermaidEditFoldPreview &&
+          /^`{3,}\s*(?:mermaid|mmd)(?:\s|$)/im.test(currentDoc.content)
+      ),
+    [currentDoc, showMermaidDiagrams, mermaidEditFoldPreview]
+  );
 
   // 嵌入式双链渲染上下文：受 showWikilinkEmbeds 独立开关与默认折叠偏好控制
   const wikilinkEmbedContext = useWikilinkEmbedContext({
@@ -2401,6 +2426,8 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
                           docPath={currentDoc.path}
                           activePalette={activePalette}
                           darkMode={darkMode}
+                          colorPreset={colorPreset}
+                          showMermaidDiagrams={showMermaidDiagrams}
                           onToggleTaskLine={handleToggleDocTaskLine}
                           onLineClick={handleReadableLineClick}
                           tableVisualStyle={tableVisualStyle}
@@ -2421,6 +2448,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
                           onToggleHeadingCollapse={toggleHeadingCollapse}
                           onTagClick={setActiveTagFilter}
                           onImageClick={setLightboxImage}
+                          onMermaidClick={setMermaidViewer}
                           onWikilinkClick={handleOpenWikilink}
                           onFootnoteRefClick={handleFootnoteRefClick}
                           onFootnoteBackClick={handleFootnoteBackClick}
@@ -2491,6 +2519,23 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
                     onCompositionEnd={handleEditorCompositionEnd}
                     isComposingRef={isComposingRef}
                     imeAnchorRectRef={imeAnchorRectRef}
+                    overlaySlot={
+                      docHasMermaidFence ? (
+                        <Suspense fallback={null}>
+                          <MermaidEditFoldOverlay
+                            lines={docLineIndex.lines}
+                            cursorLine={cursorLine}
+                            editorFocused={editorFocused}
+                            highlightPreRef={highlightPreRef}
+                            darkMode={darkMode}
+                            colorPreset={colorPreset}
+                            palette={activePalette}
+                            onJumpToLine={handleLineJumpInner}
+                            onOpenViewer={setMermaidViewer}
+                          />
+                        </Suspense>
+                      ) : undefined
+                    }
                   />
                 )}
               </AnimatePresence>
@@ -2502,8 +2547,10 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
                     items={activeLineRichPreviewItems}
                     docPath={currentDoc.path}
                     darkMode={darkMode}
+                    colorPreset={colorPreset}
                     uiPopoverTransition={uiPopoverTransition}
                     onOpenLightbox={(img) => setLightboxImage(img)}
+                    onOpenMermaidViewer={setMermaidViewer}
                     embedContext={wikilinkEmbedContext}
                     palette={activePalette}
                     onWikilinkClick={handleOpenWikilink}

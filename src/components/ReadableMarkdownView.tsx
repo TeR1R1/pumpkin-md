@@ -1,12 +1,14 @@
 import React, { useMemo } from 'react';
 import type {
   CodeBlockStyleId,
+  ColorPresetId,
   FrontmatterDisplayMode,
   HeadingCollapseHintMode,
   QuoteBlockStyleId,
   SemanticPalette,
   TableVisualStyleId,
 } from '../types/editor';
+import type { MermaidViewerState } from '../utils/mermaidLoader';
 import type { DocumentBlockMeta } from '../utils/semanticHighlightRenderer';
 import { renderRichLiveMarkdown } from '../utils/readableMarkdownRenderer';
 import type { InlineSettingSnapshot } from '../utils/inlineSettingLinks';
@@ -19,6 +21,8 @@ export interface ReadableMarkdownViewProps {
   docPath: string;
   activePalette: SemanticPalette;
   darkMode: boolean;
+  colorPreset?: ColorPresetId;
+  showMermaidDiagrams?: boolean;
   onToggleTaskLine: (lineIdx: number) => void;
   onLineClick: (lineIdx: number) => void;
   tableVisualStyle: TableVisualStyleId;
@@ -39,6 +43,7 @@ export interface ReadableMarkdownViewProps {
   onToggleHeadingCollapse: (lineIdx: number) => void;
   onTagClick: (tag: string) => void;
   onImageClick: (img: LightboxImageState) => void;
+  onMermaidClick?: (state: MermaidViewerState) => void;
   onWikilinkClick: (target: string) => void;
   onFootnoteRefClick: (fnId: string, anchorId: string) => void;
   onFootnoteBackClick: (fnId: string) => void;
@@ -49,6 +54,8 @@ export const ReadableMarkdownView = React.memo(function ReadableMarkdownView({
   docPath,
   activePalette,
   darkMode,
+  colorPreset = 'aistudio',
+  showMermaidDiagrams = true,
   onToggleTaskLine,
   onLineClick,
   tableVisualStyle,
@@ -69,6 +76,7 @@ export const ReadableMarkdownView = React.memo(function ReadableMarkdownView({
   onToggleHeadingCollapse,
   onTagClick,
   onImageClick,
+  onMermaidClick,
   onWikilinkClick,
   onFootnoteRefClick,
   onFootnoteBackClick,
@@ -100,6 +108,7 @@ export const ReadableMarkdownView = React.memo(function ReadableMarkdownView({
         bottomSpacerPx,
         {
           docPath,
+          colorPreset,
           collapsedHeadingLines,
           headingSections: docBlockMeta.headingSections,
           headingCollapseHintMode,
@@ -108,10 +117,12 @@ export const ReadableMarkdownView = React.memo(function ReadableMarkdownView({
           footnotesIndex: docBlockMeta.footnotesIndex,
           embedContext,
           inlineSettingSnapshot: effectiveInlineSettingSnapshot,
+          showMermaidDiagrams,
           onExecuteInlineCommand,
           onToggleHeadingCollapse,
           onTagClick,
           onImageClick,
+          onMermaidClick,
           onWikilinkClick,
           onFootnoteRefClick,
           onFootnoteBackClick,
@@ -120,8 +131,10 @@ export const ReadableMarkdownView = React.memo(function ReadableMarkdownView({
     [
       content,
       docPath,
+      colorPreset,
       activePalette,
       darkMode,
+      showMermaidDiagrams,
       onToggleTaskLine,
       onLineClick,
       tableVisualStyle,
@@ -144,6 +157,7 @@ export const ReadableMarkdownView = React.memo(function ReadableMarkdownView({
       onToggleHeadingCollapse,
       onTagClick,
       onImageClick,
+      onMermaidClick,
       onWikilinkClick,
       onFootnoteRefClick,
       onFootnoteBackClick,

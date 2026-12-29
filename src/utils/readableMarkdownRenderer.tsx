@@ -32,6 +32,7 @@ import {
 } from 'lucide-react';
 import {
   SemanticPalette,
+  ColorPresetId,
   TableVisualStyleId,
   CodeBlockStyleId,
   QuoteBlockStyleId,
@@ -60,6 +61,9 @@ import {
   parseMarkdownTableRow,
 } from './markdownGrammar';
 import { renderCodeBlockLineTokens } from './semanticHighlightRenderer';
+import { normalizeCodeLanguage } from './codeSyntaxTokenizer';
+import { MermaidDiagramBlock } from '../components/MermaidDiagramBlock';
+import type { MermaidViewerState } from './mermaidLoader';
 import {
   CALLOUT_THEMES,
   computeHeadingSections,
@@ -144,6 +148,7 @@ export interface RichInlineContext {
 
 export interface RichMarkdownRenderOptions {
   docPath?: string;
+  colorPreset?: ColorPresetId;
   codeBlockLineHeight?: number;
   codeBlockIndent?: number;
   collapsedHeadingLines?: Set<number>;
@@ -155,10 +160,13 @@ export interface RichMarkdownRenderOptions {
   embedContext?: WikilinkEmbedContext;
   inlineSettingSnapshot?: InlineSettingSnapshot;
   staticInlineCommands?: boolean;
+  showMermaidDiagrams?: boolean;
+  isPrintMode?: boolean;
   onExecuteInlineCommand?: (rawUrl: string) => void;
   onToggleHeadingCollapse?: (lineIdx: number) => void;
   onTagClick?: (tag: string) => void;
   onImageClick?: (img: LightboxImageState) => void;
+  onMermaidClick?: (state: MermaidViewerState) => void;
   onWikilinkClick?: (target: string) => void;
   onFootnoteRefClick?: (id: string, anchorId: string) => void;
   onFootnoteBackClick?: (id: string) => void;
@@ -2013,21 +2021,40 @@ export function renderRichLiveMarkdown(
           i++;
         }
         i++; // skip closing ```
-        elements.push(
-          <MemoizedRichCodeBlock
-            key={key}
-            blockKey={key}
-            lang={lang}
-            codeLines={codeLines}
-            startLineNum={startLineNum}
-            palette={palette}
-            darkMode={darkMode}
-            codeBlockStyle={codeBlockStyle}
-            codeBlockLineHeight={options?.codeBlockLineHeight}
-            codeBlockIndent={options?.codeBlockIndent}
-            onDoubleClickLine={onDoubleClickLine}
-          />
-        );
+        if (
+          normalizeCodeLanguage(lang) === 'mermaid' &&
+          options?.showMermaidDiagrams !== false
+        ) {
+          elements.push(
+            <MermaidDiagramBlock
+              key={key}
+              source={codeLines.join('\n')}
+              palette={palette}
+              darkMode={darkMode}
+              colorPreset={options?.colorPreset}
+              isPrintMode={options?.isPrintMode}
+              startLineNum={startLineNum}
+              onDoubleClickLine={onDoubleClickLine}
+              onOpenViewer={options?.onMermaidClick}
+            />
+          );
+        } else {
+          elements.push(
+            <MemoizedRichCodeBlock
+              key={key}
+              blockKey={key}
+              lang={lang}
+              codeLines={codeLines}
+              startLineNum={startLineNum}
+              palette={palette}
+              darkMode={darkMode}
+              codeBlockStyle={codeBlockStyle}
+              codeBlockLineHeight={options?.codeBlockLineHeight}
+              codeBlockIndent={options?.codeBlockIndent}
+              onDoubleClickLine={onDoubleClickLine}
+            />
+          );
+        }
         continue;
       }
     }

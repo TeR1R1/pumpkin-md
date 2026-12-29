@@ -82,6 +82,7 @@ export interface DualLayerCanvasProps {
   ariaControls?: string;
   ariaExpanded?: boolean;
   ariaHasPopup?: 'listbox';
+  overlaySlot?: React.ReactNode;
 }
 
 /**
@@ -147,6 +148,7 @@ export const DualLayerCanvas = React.memo(function DualLayerCanvas({
   ariaControls,
   ariaExpanded,
   ariaHasPopup,
+  overlaySlot,
 }: DualLayerCanvasProps) {
   const scrollContainerClassName = `flex-1 h-full w-full overflow-y-scroll overscroll-contain relative ${
     isScrolling ? 'is-scrolling' : ''
@@ -199,6 +201,8 @@ export const DualLayerCanvas = React.memo(function DualLayerCanvas({
         >
           {highlightedNodes}
         </pre>
+
+        {overlaySlot}
 
         {/* 离屏隔离稳态测高宿主：与主 <pre> 1:1 同步排版样式，受 contain: layout style 隔离，禁止污染主布局树 */}
         <pre

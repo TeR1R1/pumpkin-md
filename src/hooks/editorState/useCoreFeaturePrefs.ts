@@ -35,6 +35,12 @@ export function useCoreFeaturePrefs() {
   const [wikilinkEmbedDefaultCollapsed, setWikilinkEmbedDefaultCollapsed] = useState<boolean>(() =>
     parseBooleanPref(safeGetItem('teriri_ui_wikilink_embed_collapsed'), false)
   );
+  const [showMermaidDiagrams, setShowMermaidDiagrams] = useState<boolean>(() =>
+    parseBooleanPref(safeGetItem('teriri_ui_mermaid_diagrams'), true)
+  );
+  const [mermaidEditFoldPreview, setMermaidEditFoldPreview] = useState<boolean>(() =>
+    parseBooleanPref(safeGetItem('teriri_ui_mermaid_edit_fold'), true)
+  );
   const [longSentenceThreshold, setLongSentenceThreshold] = useState<number>(() =>
     parseBoundedNumericPref('longSentenceThreshold', safeGetItem('teriri_long_sentence_threshold'))
   );
@@ -69,6 +75,10 @@ export function useCoreFeaturePrefs() {
     setShowWikilinkEmbeds,
     wikilinkEmbedDefaultCollapsed,
     setWikilinkEmbedDefaultCollapsed,
+    showMermaidDiagrams,
+    setShowMermaidDiagrams,
+    mermaidEditFoldPreview,
+    setMermaidEditFoldPreview,
     longSentenceThreshold,
     setLongSentenceThreshold,
     writingHeatmapBgCollect,
@@ -98,6 +108,8 @@ export function buildCoreFeaturePrefEntries(
     | 'versionHistoryMaxSnapshots'
     | 'showWikilinkEmbeds'
     | 'wikilinkEmbedDefaultCollapsed'
+    | 'showMermaidDiagrams'
+    | 'mermaidEditFoldPreview'
     | 'longSentenceThreshold'
     | 'writingHeatmapBgCollect'
     | 'writingHeatmapSyncWordGoal'
@@ -123,6 +135,8 @@ export function buildCoreFeaturePrefEntries(
     ],
     ['teriri_ui_wikilink_embeds', String(prefs.showWikilinkEmbeds)],
     ['teriri_ui_wikilink_embed_collapsed', String(prefs.wikilinkEmbedDefaultCollapsed)],
+    ['teriri_ui_mermaid_diagrams', String(prefs.showMermaidDiagrams)],
+    ['teriri_ui_mermaid_edit_fold', String(prefs.mermaidEditFoldPreview)],
     [
       'teriri_long_sentence_threshold',
       String(parseBoundedNumericPref('longSentenceThreshold', prefs.longSentenceThreshold)),

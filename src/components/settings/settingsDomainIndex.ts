@@ -74,6 +74,7 @@ export const SETTING_ENTRY_DOMAIN_MAP: Readonly<Record<string, SettingsDomainId>
   'item:footnote-preview': 'workspace',
   'item:rich-preview-dock': 'workspace',
   'item:wikilink-embeds': 'workspace',
+  'item:mermaid-diagrams': 'workspace',
   'item:frontmatter-display': 'workspace',
   'card:cloud-sync': 'workspace',
   'card:core-workspace': 'workspace',

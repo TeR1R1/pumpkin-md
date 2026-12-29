@@ -5,6 +5,7 @@ import type {
   PendingLocationJump,
 } from '../../types/editor';
 import type { LightboxImageState } from '../../components/RichMediaBlocks';
+import type { MermaidViewerState } from '../../utils/mermaidLoader';
 import type { SelectionBoxRect } from '../../components/SelectionToolbar';
 import type { TableToolbarAnchor } from '../../utils/tableToolbarPosition';
 
@@ -117,6 +118,7 @@ export function useUiOverlayState() {
   const [focusTopBarRevealed, setFocusTopBarRevealed] = useState<boolean>(false);
   const [activeTagFilter, setActiveTagFilterRaw] = useState<string | null>(null);
   const [lightboxImage, setLightboxImage] = useState<LightboxImageState | null>(null);
+  const [mermaidViewer, setMermaidViewer] = useState<MermaidViewerState | null>(null);
 
   // Popover & Maximized Settings states (raw setters coordinated below for mutual exclusion)
   const [explorerPopoverOpen, setExplorerPopoverOpenRaw] = useState<boolean>(false);
@@ -307,6 +309,8 @@ export function useUiOverlayState() {
     setActiveTagFilter,
     lightboxImage,
     setLightboxImage,
+    mermaidViewer,
+    setMermaidViewer,
     explorerPopoverOpen,
     setExplorerPopoverOpen,
     controlCenterOpen,

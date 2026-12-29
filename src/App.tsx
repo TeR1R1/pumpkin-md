@@ -147,6 +147,11 @@ const ImageLightboxModal = lazy(() =>
     default: m.ImageLightboxModal,
   }))
 );
+const MermaidOpticalViewerDialog = lazy(() =>
+  import('./components/optical/MermaidOpticalViewerDialog').then((m) => ({
+    default: m.MermaidOpticalViewerDialog,
+  }))
+);
 const VersionHistoryDialog = lazy(() =>
   import('./components/VersionHistoryDialog').then((m) => ({
     default: m.VersionHistoryDialog,
@@ -371,6 +376,8 @@ export default function App() {
     setActiveTagFilter,
     lightboxImage,
     setLightboxImage,
+    mermaidViewer,
+    setMermaidViewer,
   } = editorState;
 
   const { cloudSync } = workspaceSync;
@@ -625,6 +632,10 @@ export default function App() {
   const handleCloseLightbox = useCallback(
     () => setLightboxImage(null),
     [setLightboxImage]
+  );
+  const handleCloseMermaidViewer = useCallback(
+    () => setMermaidViewer(null),
+    [setMermaidViewer]
   );
 
   const handleEscapeToolbarToEditor = useCallback(() => {
@@ -884,6 +895,7 @@ export default function App() {
   );
   const pinnedExplorerLifecycle = useActivationLifecycle(Boolean(explorerSlice.explorerPinned));
   const lightboxMounted = useHasActivated(Boolean(lightboxImage));
+  const mermaidViewerMounted = useHasActivated(Boolean(mermaidViewer));
 
   // 为常驻懒挂载浮层提取稳定回调引用，避免闭合态因内联箭头函数击穿 React.memo
   const handleSelectSlashGroup = useCallback(
@@ -1285,6 +1297,17 @@ export default function App() {
             onClose={handleCloseLightbox}
             darkMode={darkMode}
             uiPopoverTransition={uiPopoverTransition}
+          />
+        </Suspense>
+      )}
+      {/* Mermaid Interactive Optical Diagram Viewer (Lazy-Loaded on demand) */}
+      {mermaidViewerMounted && (
+        <Suspense fallback={null}>
+          <MermaidOpticalViewerDialog
+            viewer={mermaidViewer}
+            onClose={handleCloseMermaidViewer}
+            darkMode={darkMode}
+            colorPreset={colorPreset}
           />
         </Suspense>
       )}

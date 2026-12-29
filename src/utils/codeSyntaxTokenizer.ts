@@ -10,6 +10,7 @@ export type NormalizedCodeLang =
   | 'json'
   | 'css'
   | 'html'
+  | 'mermaid'
   | 'plain';
 
 export type CodeTokenType =
@@ -68,6 +69,8 @@ const LANG_ALIAS_MAP: Record<string, NormalizedCodeLang> = {
   xml: 'html',
   svg: 'html',
   xhtml: 'html',
+  mermaid: 'mermaid',
+  mmd: 'mermaid',
 };
 
 export function normalizeCodeLanguage(rawLang?: string | null): NormalizedCodeLang {
@@ -913,6 +916,211 @@ function tokenizeHtmlLine(line: string): CodeToken[] {
   return tokens;
 }
 
+const MERMAID_DIAGRAM_KEYWORDS = new Set([
+  'graph',
+  'flowchart',
+  'sequenceDiagram',
+  'classDiagram',
+  'stateDiagram',
+  'stateDiagram-v2',
+  'erDiagram',
+  'gantt',
+  'pie',
+  'journey',
+  'gitGraph',
+  'mindmap',
+  'timeline',
+  'quadrantChart',
+  'requirementDiagram',
+  'C4Context',
+  'C4Container',
+  'C4Component',
+  'sankey-beta',
+  'xychart-beta',
+  'block-beta',
+]);
+
+const MERMAID_KEYWORDS = new Set([
+  'subgraph',
+  'end',
+  'participant',
+  'actor',
+  'loop',
+  'alt',
+  'else',
+  'opt',
+  'par',
+  'and',
+  'critical',
+  'option',
+  'break',
+  'rect',
+  'note',
+  'Note',
+  'over',
+  'activate',
+  'deactivate',
+  'autonumber',
+  'class',
+  'classDef',
+  'style',
+  'linkStyle',
+  'click',
+  'direction',
+  'section',
+  'title',
+  'dateFormat',
+  'axisFormat',
+  'state',
+  'as',
+  'left',
+  'right',
+  'of',
+  'commit',
+  'branch',
+  'checkout',
+  'merge',
+]);
+
+const MERMAID_DIRECTIONS = new Set(['TD', 'TB', 'BT', 'RL', 'LR']);
+
+const MERMAID_ARROW_RE =
+  /^(?:<-->|<->|o--o|x--x|-\.->|-\.-|==>|<==>|-->|-->>|--x|--\)|->>|-x|-\)|->|--o|--x|---|===|~~~|\|\|--o\{|\}o--\|\||\|\|--\|\||:::)/;
+
+function tokenizeMermaidLine(line: string): CodeToken[] {
+  const tokens: CodeToken[] = [];
+  const len = line.length;
+  let i = 0;
+
+  while (i < len) {
+    const ch = line[i];
+
+    // Whitespace
+    if (ch === ' ' || ch === '\t') {
+      const start = i;
+      while (i < len && (line[i] === ' ' || line[i] === '\t')) i++;
+      pushToken(tokens, 'plain', line.slice(start, i));
+      continue;
+    }
+
+    // Mermaid comments & %%{init:...}%% directives
+    if (ch === '%' && line[i + 1] === '%') {
+      if (line[i + 2] === '{') {
+        const closeIdx = line.indexOf('}%%', i + 3);
+        if (closeIdx !== -1) {
+          pushToken(tokens, 'decorator', line.slice(i, closeIdx + 3));
+          i = closeIdx + 3;
+          continue;
+        }
+      }
+      pushToken(tokens, 'comment', line.slice(i));
+      break;
+    }
+
+    // Quoted string labels
+    if (ch === '"' || ch === "'") {
+      const quote = ch;
+      const start = i;
+      i++;
+      while (i < len) {
+        if (line[i] === '\\' && i + 1 < len) {
+          i += 2;
+          continue;
+        }
+        if (line[i] === quote) {
+          i++;
+          break;
+        }
+        i++;
+      }
+      pushToken(tokens, 'string', line.slice(start, i));
+      continue;
+    }
+
+    // Edge label pipes: |label text|
+    if (ch === '|') {
+      const closePipe = line.indexOf('|', i + 1);
+      if (closePipe > i + 1) {
+        pushToken(tokens, 'punctuation', '|');
+        pushToken(tokens, 'string', line.slice(i + 1, closePipe));
+        pushToken(tokens, 'punctuation', '|');
+        i = closePipe + 1;
+        continue;
+      }
+      pushToken(tokens, 'operator', '|');
+      i++;
+      continue;
+    }
+
+    // Multi-character arrow / connector operators
+    const arrowMatch = MERMAID_ARROW_RE.exec(line.slice(i));
+    if (arrowMatch) {
+      pushToken(tokens, 'operator', arrowMatch[0]);
+      i += arrowMatch[0].length;
+      continue;
+    }
+
+    // Node label containers: [text], (text), {text}
+    if (ch === '[' || ch === '(' || ch === '{') {
+      const openChar = ch;
+      const closeChar = openChar === '[' ? ']' : openChar === '(' ? ')' : '}';
+      let openCount = 1;
+      while (i + openCount < len && line[i + openCount] === openChar && openCount < 2) {
+        openCount++;
+      }
+      const closeSeq = closeChar.repeat(openCount);
+      const closeIdx = line.indexOf(closeSeq, i + openCount);
+      if (closeIdx > i + openCount) {
+        pushToken(tokens, 'punctuation', line.slice(i, i + openCount));
+        pushToken(tokens, 'string', line.slice(i + openCount, closeIdx));
+        pushToken(tokens, 'punctuation', closeSeq);
+        i = closeIdx + openCount;
+        continue;
+      }
+      pushToken(tokens, 'punctuation', ch);
+      i++;
+      continue;
+    }
+
+    // Numbers
+    if (ch >= '0' && ch <= '9') {
+      const start = i;
+      while (i < len && /[0-9._]/.test(line[i])) i++;
+      pushToken(tokens, 'number', line.slice(start, i));
+      continue;
+    }
+
+    // Identifiers, diagram headers & keywords (supports hyphenated headers like stateDiagram-v2)
+    if (/[A-Za-z_]/.test(ch)) {
+      const start = i;
+      while (i < len && /[A-Za-z0-9_-]/.test(line[i])) i++;
+      const word = line.slice(start, i);
+      if (MERMAID_DIAGRAM_KEYWORDS.has(word)) {
+        pushToken(tokens, 'keyword', word);
+      } else if (MERMAID_KEYWORDS.has(word)) {
+        pushToken(tokens, 'keyword', word);
+      } else if (MERMAID_DIRECTIONS.has(word)) {
+        pushToken(tokens, 'type', word);
+      } else {
+        pushToken(tokens, 'plain', word);
+      }
+      continue;
+    }
+
+    // Punctuation & colons
+    if (ch === ':' || ch === ';' || ch === ',' || ch === ']' || ch === ')' || ch === '}') {
+      pushToken(tokens, 'punctuation', ch);
+      i++;
+      continue;
+    }
+
+    pushToken(tokens, 'plain', ch);
+    i++;
+  }
+
+  return tokens;
+}
+
 const LINE_TOKEN_CACHE_MAX = 1024;
 const lineTokenCache = new Map<string, CodeToken[]>();
 
@@ -956,6 +1164,9 @@ export function tokenizeCodeLine(line: string, rawLang?: string | null): CodeTok
       break;
     case 'html':
       tokens = tokenizeHtmlLine(line);
+      break;
+    case 'mermaid':
+      tokens = tokenizeMermaidLine(line);
       break;
   }
 

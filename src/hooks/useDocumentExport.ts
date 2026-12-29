@@ -91,6 +91,7 @@ export function useDocumentExport({
           codeBlockIndent: es.codeBlockIndent,
           quoteBlockStyle: es.quoteBlockStyle,
           frontmatterDisplayMode: es.frontmatterDisplayMode,
+          showMermaidDiagrams: es.showMermaidDiagrams,
         });
         toast(`已导出 ${result.filename}`);
       } catch (err) {

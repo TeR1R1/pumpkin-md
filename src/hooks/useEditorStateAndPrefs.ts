@@ -486,7 +486,7 @@ export function useEditorStateAndPrefs() {
     expCnToEnPunctuation, cnPunctuationRules, expSmoothCaret, caretStyle, expCaretTrail,
     expCaretBeacon, pinnedQuickSettingIds,
     coreFeaturePrefs.versionHistoryAutoSnapshot, coreFeaturePrefs.versionHistoryIntervalMinutes, coreFeaturePrefs.versionHistoryMaxSnapshots,
-    coreFeaturePrefs.showWikilinkEmbeds, coreFeaturePrefs.wikilinkEmbedDefaultCollapsed, coreFeaturePrefs.longSentenceThreshold,
+    coreFeaturePrefs.showWikilinkEmbeds, coreFeaturePrefs.wikilinkEmbedDefaultCollapsed, coreFeaturePrefs.showMermaidDiagrams, coreFeaturePrefs.mermaidEditFoldPreview, coreFeaturePrefs.longSentenceThreshold,
     coreFeaturePrefs.writingHeatmapBgCollect, coreFeaturePrefs.writingHeatmapSyncWordGoal,
     coreFeaturePrefs.dailyNoteCustomTemplate, coreFeaturePrefs.dailyNoteAutoOpenOnStart,
     coreFeaturePrefs.expOpticalSlideProjector, coreFeaturePrefs.slideProjectorSplitMode,
@@ -586,7 +586,7 @@ export function useEditorStateAndPrefs() {
       headingCollapseHintMode, showFootnotePreview, showRichPreviewDock, frontmatterDisplayMode,
       dailyNoteFolder, dailyNoteDateFormat, dailyNoteUseTemplate, dailyNoteCustomTemplate: coreFeaturePrefs.dailyNoteCustomTemplate, dailyNoteAutoOpenOnStart: coreFeaturePrefs.dailyNoteAutoOpenOnStart,
       autoUpdateWikilinks, versionHistoryAutoSnapshot: coreFeaturePrefs.versionHistoryAutoSnapshot, versionHistoryIntervalMinutes: coreFeaturePrefs.versionHistoryIntervalMinutes, versionHistoryMaxSnapshots: coreFeaturePrefs.versionHistoryMaxSnapshots,
-      showWikilinkEmbeds: coreFeaturePrefs.showWikilinkEmbeds, wikilinkEmbedDefaultCollapsed: coreFeaturePrefs.wikilinkEmbedDefaultCollapsed,
+      showWikilinkEmbeds: coreFeaturePrefs.showWikilinkEmbeds, wikilinkEmbedDefaultCollapsed: coreFeaturePrefs.wikilinkEmbedDefaultCollapsed, showMermaidDiagrams: coreFeaturePrefs.showMermaidDiagrams, mermaidEditFoldPreview: coreFeaturePrefs.mermaidEditFoldPreview,
     }),
     [
       liveMarkdown, expTypewriterScroll, expFocusDimming, showOutlineRail, zenWidth,
@@ -597,7 +597,7 @@ export function useEditorStateAndPrefs() {
       headingCollapseHintMode, showFootnotePreview, showRichPreviewDock, frontmatterDisplayMode,
       dailyNoteFolder, dailyNoteDateFormat, dailyNoteUseTemplate, coreFeaturePrefs.dailyNoteCustomTemplate, coreFeaturePrefs.dailyNoteAutoOpenOnStart,
       autoUpdateWikilinks, coreFeaturePrefs.versionHistoryAutoSnapshot, coreFeaturePrefs.versionHistoryIntervalMinutes, coreFeaturePrefs.versionHistoryMaxSnapshots,
-      coreFeaturePrefs.showWikilinkEmbeds, coreFeaturePrefs.wikilinkEmbedDefaultCollapsed,
+      coreFeaturePrefs.showWikilinkEmbeds, coreFeaturePrefs.wikilinkEmbedDefaultCollapsed, coreFeaturePrefs.showMermaidDiagrams, coreFeaturePrefs.mermaidEditFoldPreview,
     ]
   );
   const experimentalPrefs = useMemo(
@@ -669,7 +669,7 @@ export function useEditorStateAndPrefs() {
           dailyNoteFolder: setDailyNoteFolder, dailyNoteDateFormat: setDailyNoteDateFormat,
           dailyNoteUseTemplate: setDailyNoteUseTemplate, dailyNoteCustomTemplate: coreFeaturePrefs.setDailyNoteCustomTemplate, dailyNoteAutoOpenOnStart: coreFeaturePrefs.setDailyNoteAutoOpenOnStart,
           autoUpdateWikilinks: setAutoUpdateWikilinks, versionHistoryAutoSnapshot: coreFeaturePrefs.setVersionHistoryAutoSnapshot, versionHistoryIntervalMinutes: coreFeaturePrefs.setVersionHistoryIntervalMinutes, versionHistoryMaxSnapshots: coreFeaturePrefs.setVersionHistoryMaxSnapshots,
-          showWikilinkEmbeds: coreFeaturePrefs.setShowWikilinkEmbeds, wikilinkEmbedDefaultCollapsed: coreFeaturePrefs.setWikilinkEmbedDefaultCollapsed,
+          showWikilinkEmbeds: coreFeaturePrefs.setShowWikilinkEmbeds, wikilinkEmbedDefaultCollapsed: coreFeaturePrefs.setWikilinkEmbedDefaultCollapsed, showMermaidDiagrams: coreFeaturePrefs.setShowMermaidDiagrams, mermaidEditFoldPreview: coreFeaturePrefs.setMermaidEditFoldPreview,
         },
         experimental: {
           expPushAnim: setExpPushAnim, pushAnimTyping: setPushAnimTyping, pushAnimDelete: setPushAnimDelete,

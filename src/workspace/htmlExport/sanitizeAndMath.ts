@@ -3,12 +3,17 @@ import {
   tokenizeInlineMarkdown,
 } from '../../utils/markdownGrammar';
 import {
+  extractMermaidFenceBlocks,
   getUrlExtensionLabel,
   isSafeImageUrl,
   isUnsupportedVideoUrl,
   isVideoUrl,
 } from '../../utils/richBlockHelpers';
 import type { KatexRenderResult } from '../../utils/katexLoader';
+import {
+  sanitizeMermaidSvg,
+  type MermaidRenderResult,
+} from '../../utils/mermaidLoader';
 import { parseYamlFrontmatterBlock } from '../../utils/frontmatterAndFootnoteHelpers';
 
 export interface MathFormulaItem {
@@ -80,6 +85,29 @@ export function buildHtmlExportFilename(rawTitle: string, date = new Date()): st
 
 export function getMathCacheKey(expr: string, displayMode: boolean): string {
   return `${displayMode ? 'D' : 'I'}:${expr.trim()}`;
+}
+
+export function getMermaidCacheKey(source: string): string {
+  return source.trim();
+}
+
+/**
+ * 提取 Markdown 文档中去重后的全部 Mermaid 代码围栏源码（支持 ```mermaid 与 ```mmd）。
+ */
+export function extractMermaidBlocks(content: string): string[] {
+  const lines = content.split('\n');
+  const frontmatter = parseYamlFrontmatterBlock(lines);
+  const effectiveLines = frontmatter ? lines.slice(frontmatter.endLineIdx + 1) : lines;
+  const blocks = extractMermaidFenceBlocks(effectiveLines);
+  const seen = new Set<string>();
+  const uniqueSources: string[] = [];
+  for (const block of blocks) {
+    const key = getMermaidCacheKey(block.source);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    uniqueSources.push(key);
+  }
+  return uniqueSources;
 }
 
 /**
@@ -238,4 +266,25 @@ export function renderMathHtml(
     return `<div class="md-math-block md-math-fallback" data-katex-block="true"><code>$$ ${escapedExpr} $$</code></div>`;
   }
   return `<span class="md-math-inline md-math-fallback" data-katex-inline="true"><code>$${escapedExpr}$</code></span>`;
+}
+
+export function renderMermaidSvgOrFallbackHtml(
+  source: string,
+  fallbackCodeHtml: string,
+  mermaidMap?: Map<string, MermaidRenderResult>
+): string {
+  const key = getMermaidCacheKey(source);
+  const rendered = mermaidMap?.get(key);
+  const safeSvg = rendered?.svg ? sanitizeMermaidSvg(rendered.svg) : '';
+  if (safeSvg) {
+    return `<figure class="md-mermaid-block" data-mermaid-block="true">${safeSvg}</figure>`;
+  }
+  if (rendered?.error) {
+    const escapedError = escapeHtml(rendered.error);
+    return `<div class="md-mermaid-fallback" data-mermaid-fallback="true">
+  <div class="md-mermaid-fallback-note">Mermaid 图表渲染失败，已回退为源码：${escapedError}</div>
+  ${fallbackCodeHtml}
+</div>`;
+  }
+  return fallbackCodeHtml;
 }

@@ -348,6 +348,32 @@ export function buildStandaloneStylesheet(
       text-align: center;
     }
     .md-math-inline { display: inline-block; vertical-align: baseline; margin: 0 0.15em; }
+    .md-mermaid-block {
+      margin: 1.15rem 0;
+      padding: 1rem;
+      border-radius: 0.75rem;
+      border: 1px solid var(--border-subtle);
+      background-color: transparent;
+      display: flex;
+      justify-content: center;
+      overflow-x: auto;
+    }
+    .md-mermaid-block svg {
+      max-width: 100%;
+      height: auto;
+      display: block;
+    }
+    .md-mermaid-fallback {
+      margin: 1.15rem 0;
+    }
+    .md-mermaid-fallback-note {
+      margin-bottom: 0.45rem;
+      padding: 0.45rem 0.75rem;
+      border-radius: 0.5rem;
+      border: 1px solid var(--border-subtle);
+      font-size: 0.84em;
+      color: var(--md-aside);
+    }
     .md-inline-cmd-badge {
       display: inline-flex;
       align-items: center;
@@ -426,7 +452,7 @@ export function buildStandaloneStylesheet(
       }
 
       .md-heading { break-after: avoid; page-break-after: avoid; }
-      .md-code-block, .md-table-wrap, .md-callout, .md-quote, .md-math-block, .md-image-figure, .md-image-placeholder, .md-frontmatter {
+      .md-code-block, .md-table-wrap, .md-callout, .md-quote, .md-math-block, .md-mermaid-block, .md-image-figure, .md-image-placeholder, .md-frontmatter {
         break-inside: avoid;
         page-break-inside: avoid;
       }
