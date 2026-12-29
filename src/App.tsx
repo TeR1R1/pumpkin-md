@@ -183,6 +183,7 @@ export default function App() {
     editorCommands,
     interactions,
     inlineSettingSnapshot,
+    tableToolbarFocused: editorState.activeContextToolbar === 'table',
   });
   jumpToMatchRef.current = hubAnalysis.jumpToMatch;
   const documentExport = useDocumentExport({
@@ -267,6 +268,8 @@ export default function App() {
     useRegex,
     setUseRegex,
     textareaRef,
+    highlightPreRef,
+    getLineDomElement,
     lastPushActionRef,
     animPreset,
     animDurationScale,
@@ -397,25 +400,37 @@ export default function App() {
     if (!doc || !textareaRef.current) return;
     const cursorPos = textareaRef.current.selectionStart;
     const info = getActiveTableInfo(doc.content, cursorPos);
+    const targetIdx = info
+      ? info.focusLineIdx === info.separatorLineIdx
+        ? info.separatorLineIdx + 1
+        : info.focusLineIdx
+      : -1;
+    let deletedRowHeightPx: number | undefined;
+    if (info && targetIdx >= 0 && highlightPreRef.current) {
+      const rowEl = getLineDomElement(highlightPreRef.current, targetIdx);
+      if (rowEl) {
+        const measured = rowEl.offsetHeight || Math.round(rowEl.getBoundingClientRect().height);
+        if (measured > 0) {
+          deletedRowHeightPx = measured;
+        }
+      }
+    }
     const res = deleteTableRow(doc.content, cursorPos);
     if (res) {
       if (info) {
         const wasRemoved = res.content.split('\n').length < doc.content.split('\n').length;
-        const targetIdx =
-          info.focusLineIdx === info.separatorLineIdx
-            ? info.separatorLineIdx + 1
-            : info.focusLineIdx;
         lastPushActionRef.current = {
           type: 'table-row-delete',
           lineIdx: Math.min(targetIdx, Math.max(0, res.content.split('\n').length - 1)),
           linesAdded: wasRemoved ? -1 : 0,
+          deletedRowHeightPx,
           timestamp: performance.now(),
         };
       }
       actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
       actions.showToast('已删除当前表格行');
     }
-  }, [textareaRef, lastPushActionRef, actions]);
+  }, [textareaRef, highlightPreRef, getLineDomElement, lastPushActionRef, actions]);
 
   const handleInsertTableCol = useCallback(() => {
     const doc = latestCurrentDocRef.current;
@@ -442,6 +457,24 @@ export default function App() {
     if (!doc || !textareaRef.current) return;
     const cursorPos = textareaRef.current.selectionStart;
     const info = getActiveTableInfo(doc.content, cursorPos);
+    let deletedColWidthPx: number | undefined;
+    if (info && highlightPreRef.current) {
+      const preEl = highlightPreRef.current;
+      const candidateLines = [info.focusLineIdx, info.startLineIdx];
+      for (let i = 0; i < candidateLines.length; i++) {
+        const lineEl = getLineDomElement(preEl, candidateLines[i]);
+        const cellEl = lineEl?.querySelector<HTMLElement>(
+          `.md-table-cell-align[data-table-col="${info.activeColIdx}"]`
+        );
+        if (cellEl) {
+          const measuredW = Math.round(cellEl.getBoundingClientRect().width);
+          if (measuredW > 0) {
+            deletedColWidthPx = measuredW;
+            break;
+          }
+        }
+      }
+    }
     const res = deleteTableColumn(doc.content, cursorPos);
     if (res) {
       if (info) {
@@ -450,13 +483,14 @@ export default function App() {
           lineIdx: info.startLineIdx,
           endLineIdx: info.endLineIdx,
           colIdx: info.activeColIdx,
+          deletedColWidthPx,
           timestamp: performance.now(),
         };
       }
       actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
       actions.showToast('已删除当前表格列');
     }
-  }, [textareaRef, lastPushActionRef, actions]);
+  }, [textareaRef, highlightPreRef, getLineDomElement, lastPushActionRef, actions]);
 
   const handleFormatTable = useCallback(() => {
     const doc = latestCurrentDocRef.current;

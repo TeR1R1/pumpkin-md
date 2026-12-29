@@ -6,6 +6,7 @@ import {
   computeTableToolbarPosition,
   isTableAnchorVisibleInContainer,
   isTableAnchorWithinThreshold,
+  resolveTableToolbarCoordinateMotionMode,
   type TableToolbarAnchor,
 } from '../src/utils/tableToolbarPosition';
 
@@ -194,5 +195,101 @@ describe('TableFloatingToolbar 双行分组布局、视觉规范与滚动同步�
     assert.match(hubSrc, /isTableAnchorWithinThreshold/);
     assert.match(hubSrc, /attachedScrollEl\.addEventListener\('scroll',\s*handleTableViewportSync/);
     assert.match(hubSrc, /window\.addEventListener\('resize',\s*handleTableViewportSync/);
+  });
+
+  it('分场景决策工具条坐标物理模式：首次测量前锁位、滚动零延迟直连、仅跨表或上下翻转保留弹簧', () => {
+    // 1. 首次测量完成前保持 instant，锁死坐标避免二次水平横跳
+    assert.equal(
+      resolveTableToolbarCoordinateMotionMode({
+        isMeasured: false,
+        wasMeasured: false,
+        prevTableStartLineIdx: null,
+        nextTableStartLineIdx: 4,
+        prevPlacement: null,
+        nextPlacement: 'above',
+        reducedMotion: false,
+      }),
+      'instant'
+    );
+
+    // 2. 完成首次真实尺寸测量的入场帧走 entrance（x 零延迟锁位，y/opacity/scale 丝滑入场）
+    assert.equal(
+      resolveTableToolbarCoordinateMotionMode({
+        isMeasured: true,
+        wasMeasured: false,
+        prevTableStartLineIdx: null,
+        nextTableStartLineIdx: 4,
+        prevPlacement: null,
+        nextPlacement: 'above',
+        reducedMotion: false,
+      }),
+      'entrance'
+    );
+
+    // 3. 同表同方位下视口滚动或窗口尺寸变化采用 instant 零时长直连，消除橡皮筋拖尾
+    assert.equal(
+      resolveTableToolbarCoordinateMotionMode({
+        isMeasured: true,
+        wasMeasured: true,
+        prevTableStartLineIdx: 4,
+        nextTableStartLineIdx: 4,
+        prevPlacement: 'above',
+        nextPlacement: 'above',
+        reducedMotion: false,
+      }),
+      'instant'
+    );
+
+    // 4. 跨表格切换保留 uiSpring 弹簧过渡
+    assert.equal(
+      resolveTableToolbarCoordinateMotionMode({
+        isMeasured: true,
+        wasMeasured: true,
+        prevTableStartLineIdx: 4,
+        nextTableStartLineIdx: 20,
+        prevPlacement: 'above',
+        nextPlacement: 'above',
+        reducedMotion: false,
+      }),
+      'spring'
+    );
+
+    // 5. placement 上下翻转保留 uiSpring 弹簧过渡
+    assert.equal(
+      resolveTableToolbarCoordinateMotionMode({
+        isMeasured: true,
+        wasMeasured: true,
+        prevTableStartLineIdx: 4,
+        nextTableStartLineIdx: 4,
+        prevPlacement: 'above',
+        nextPlacement: 'below',
+        reducedMotion: false,
+      }),
+      'spring'
+    );
+
+    // 6. 减弱动效模式下坐标更新直接 instant
+    assert.equal(
+      resolveTableToolbarCoordinateMotionMode({
+        isMeasured: true,
+        wasMeasured: true,
+        prevTableStartLineIdx: 4,
+        nextTableStartLineIdx: 20,
+        prevPlacement: 'above',
+        nextPlacement: 'below',
+        reducedMotion: true,
+      }),
+      'instant'
+    );
+
+    assert.match(toolbarSrc, /resolveTableToolbarCoordinateMotionMode/);
+    assert.match(toolbarSrc, /visibility:\s*hasMeasuredSize\s*\?\s*'visible'\s*:\s*'hidden'/);
+  });
+
+  it('键盘聚焦表格工具条期间保持覆盖层与 tableToolbarAnchor 测量活跃', () => {
+    const appSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf-8');
+    assert.match(appSrc, /tableToolbarFocused:\s*editorState\.activeContextToolbar === 'table'/);
+    assert.match(hubSrc, /tableToolbarFocused\?: boolean/);
+    assert.match(hubSrc, /\(editorFocused \|\| isTableToolbarFocused\) && activeTableInfo/);
   });
 });

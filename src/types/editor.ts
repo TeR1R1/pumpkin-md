@@ -28,6 +28,8 @@ export interface PushActionSnapshot {
   tableAlignFrom?: TableColumnAlign;
   tableAlignTo?: TableColumnAlign;
   isTableRowSwap?: boolean;
+  deletedRowHeightPx?: number;
+  deletedColWidthPx?: number;
   deltaCols?: number;
   deltaPx?: number;
   linesAdded?: number;

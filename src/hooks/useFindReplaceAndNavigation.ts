@@ -3,6 +3,7 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { playKeySound } from '../utils/soundEngineLoader';
 import { cursorMetricsStore } from '../stores/cursorMetricsStore';
 import {
+  captureHeadingFoldCurtainSnapshot,
   consumeHeadingFoldRemapped,
   getExpandedHeadingsForLine,
   remapCollapsedHeadingLines,
@@ -505,6 +506,16 @@ export function useFindReplaceAndNavigation({
           text: '',
         });
       }
+      if (!isCurrentlyCollapsed && !readableMdMode && highlightPreRef?.current && getLineDomElement) {
+        captureHeadingFoldCurtainSnapshot({
+          docPath,
+          headingLineIdx,
+          section: sec,
+          preEl: highlightPreRef.current,
+          getLineDomElement,
+          reducedMotion: Boolean(reducedMotion),
+        });
+      }
       setCollapsedHeadingsByDoc((prev) => {
         const list = prev[docPath] || [];
         const exists = list.includes(headingLineIdx);
@@ -521,6 +532,9 @@ export function useFindReplaceAndNavigation({
       cursorLine,
       docLineIndex,
       textareaRef,
+      highlightPreRef,
+      getLineDomElement,
+      reducedMotion,
       readableMdMode,
       setCursorLine,
       setCursorCol,

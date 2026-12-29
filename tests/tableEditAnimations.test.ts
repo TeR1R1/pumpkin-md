@@ -431,4 +431,140 @@ describe('table edit animation CSS & zero-offset invariants', () => {
     assert.notEqual(measureIdx, -1);
     assert.ok(cancelIdx < measureIdx, '必须先清理进行中的表格动效再执行光标坐标测量');
   });
+
+  it('uses real DOM offsetHeight/deletedRowHeightPx/deletedColWidthPx for row/col insert & delete and scales reducedMotion durations', () => {
+    const origElement = globalThis.Element;
+    (globalThis as unknown as { Element: unknown }).Element = {
+      prototype: { animate: () => ({ cancel: () => {} }) },
+    };
+    try {
+      // 1. reducedMotion 遵循 animDurationScale，不再锁死 110ms
+      assert.equal(computeTableMotionDuration(210, 1.5, true), 150);
+      assert.equal(computeTableMotionDuration(210, 0.5, true), 60);
+
+      // 2. 插入软折行多行表格行（真实高度 84px）时，下方行按 -84px 而非 exactLineHeightPx(28px) 推移
+      const newRowMotion = createMockElement();
+      const belowMotion = createMockElement();
+      const newRowDiv = Object.assign(
+        createMockElement({
+          queryMap: { '[data-line-motion="true"]': newRowMotion },
+          queryAllMap: { '.md-table-cell-align': [] },
+        }),
+        { offsetHeight: 84 }
+      );
+      const belowRowDiv = createMockElement({
+        queryMap: { '[data-line-motion="true"]': belowMotion },
+      });
+      const preEl = createMockElement();
+
+      runTableEditMotion({
+        action: { type: 'table-row-insert', lineIdx: 2, endLineIdx: 4, linesAdded: 1, timestamp: 10 },
+        preEl,
+        getLineDomElement: (_pre, idx) => (idx === 2 ? newRowDiv : idx === 3 ? belowRowDiv : null),
+        curLineCount: 4,
+        exactLineHeightPx: 28,
+        fontSize: 16,
+        animDurationScale: 1,
+        reducedMotion: false,
+        viewportEndIdx: 10,
+      });
+      assert.equal(belowMotion.__animations[0].keyframes[0].transform, 'translate3d(0, -84px, 0)');
+
+      // 3. 删除软折行多行表格行优先采用快照记录的 deletedRowHeightPx(76px)
+      const shiftedMotion = createMockElement();
+      const shiftedRowDiv = createMockElement({
+        queryMap: { '[data-line-motion="true"]': shiftedMotion },
+        queryAllMap: { '.md-table-cell-align:not([data-table-cell-role="sep"])': [] },
+      });
+      runTableEditMotion({
+        action: {
+          type: 'table-row-delete',
+          lineIdx: 2,
+          linesAdded: -1,
+          deletedRowHeightPx: 76,
+          timestamp: 10,
+        },
+        preEl,
+        getLineDomElement: (_pre, idx) => (idx === 2 ? shiftedRowDiv : null),
+        curLineCount: 3,
+        exactLineHeightPx: 28,
+        fontSize: 16,
+        animDurationScale: 1,
+        reducedMotion: false,
+        viewportEndIdx: 10,
+      });
+      assert.equal(shiftedMotion.__animations[0].keyframes[0].transform, 'translate3d(0, 76px, 0)');
+
+      // 4. 删除超宽列（deletedColWidthPx: 220px）时，右侧剩余列按真实 220px 补位而非 50px 估算或 120px 截断
+      const col0 = createMockElement({ rect: { left: 0, right: 80, width: 80 }, role: 'body', col: 0 });
+      const col1 = createMockElement({ rect: { left: 90, right: 170, width: 80 }, role: 'body', col: 1 });
+      const colLineDiv = createMockElement({
+        queryAllMap: { '.md-table-cell-align': [col0, col1] },
+      });
+      runTableEditMotion({
+        action: {
+          type: 'table-col-delete',
+          lineIdx: 0,
+          endLineIdx: 0,
+          colIdx: 1,
+          deletedColWidthPx: 220,
+          timestamp: 10,
+        },
+        preEl,
+        getLineDomElement: () => colLineDiv,
+        curLineCount: 1,
+        exactLineHeightPx: 28,
+        fontSize: 16,
+        animDurationScale: 1,
+        reducedMotion: false,
+        viewportEndIdx: 10,
+      });
+      assert.equal(col1.__animations[0].keyframes[0].transform, 'translate3d(220px, 0, 0)');
+
+      // 5. reducedMotion 下行插入与列插入脉冲时长遵循 computeTableMotionDuration（scale=1.5 -> 150ms）
+      const reducedRowMotion = createMockElement();
+      const reducedRowDiv = createMockElement({
+        queryMap: { '[data-line-motion="true"]': reducedRowMotion },
+        queryAllMap: { '.md-table-cell-align': [] },
+      });
+      runTableEditMotion({
+        action: { type: 'table-row-insert', lineIdx: 1, endLineIdx: 2, linesAdded: 1, timestamp: 10 },
+        preEl,
+        getLineDomElement: (_pre, idx) => (idx === 1 ? reducedRowDiv : null),
+        curLineCount: 3,
+        exactLineHeightPx: 28,
+        fontSize: 16,
+        animDurationScale: 1.5,
+        reducedMotion: true,
+        viewportEndIdx: 10,
+      });
+      assert.equal(reducedRowMotion.__animations[0].options.duration, 150);
+    } finally {
+      (globalThis as unknown as { Element: unknown }).Element = origElement;
+    }
+  });
+
+  it('guards cold-start async table motion with generation/docPath/timeout, preheats loader, and syncs --md-table-style-ms', () => {
+    const viewSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/DualLayerEditorView.tsx'),
+      'utf8'
+    );
+    const appSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+    const motionHookSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/hooks/editorState/useMotionAndSoundEffects.ts'),
+      'utf8'
+    );
+    const cssSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/index.css'), 'utf8');
+
+    assert.match(viewSrc, /tableMotionGenRef/);
+    assert.match(viewSrc, /TABLE_MOTION_ASYNC_TIMEOUT_MS/);
+    assert.match(viewSrc, /preheatTableMotionHelpers/);
+    assert.doesNotMatch(viewSrc, /durationMs:\s*110\b/, 'DualLayerEditorView 不应再硬编码 durationMs: 110');
+
+    assert.match(appSrc, /deletedRowHeightPx/);
+    assert.match(appSrc, /deletedColWidthPx/);
+
+    assert.match(motionHookSrc, /setProperty\('--md-table-style-ms'/);
+    assert.match(cssSrc, /var\(--md-table-style-ms,\s*calc\(220ms \* var\(--md-anim-scale, 1\)\)\)/);
+  });
 });

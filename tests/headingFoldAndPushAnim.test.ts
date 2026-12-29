@@ -3,8 +3,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import {
+  captureHeadingFoldCurtainSnapshot,
+  clearPendingHeadingFoldCurtain,
   computeHeadingSections,
   computeHiddenLineSet,
+  consumePendingHeadingFoldCurtain,
   getExpandedHeadingsForLine,
   parseCodeFenceLine,
   remapCollapsedHeadingLines,
@@ -246,5 +249,109 @@ describe('Task 1 & Task 2 structural guards', () => {
       cssSrc,
       /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[\s\S]*?\.md-heading-fold-chevron/
     );
+  });
+
+  it('captures and consumes unified heading fold curtain snapshots across mouse, keyboard, outline, and split sidebar entries', () => {
+    const origDocument = globalThis.document;
+    const appendedNodes: unknown[] = [];
+    (globalThis as unknown as { document: unknown }).document = {
+      createDocumentFragment: () => ({
+        children: appendedNodes,
+        appendChild: (node: unknown) => {
+          appendedNodes.push(node);
+          return node;
+        },
+      }),
+    };
+
+    try {
+      clearPendingHeadingFoldCurtain();
+      const makeMockLineDiv = (offsetTop: number, offsetHeight: number) => {
+        const removedAttrs: string[] = [];
+        const style: Record<string, string> = {};
+        return {
+          offsetTop,
+          offsetHeight,
+          cloneNode: () => ({
+            removedAttrs,
+            style,
+            removeAttribute: (name: string) => removedAttrs.push(name),
+          }),
+        } as unknown as HTMLElement;
+      };
+
+      const line1 = makeMockLineDiv(40, 28);
+      const line2 = makeMockLineDiv(68, 56);
+      const preEl = {} as HTMLElement;
+      const section = { lineIdx: 0, level: 1, endLineIdx: 2, hiddenCount: 2 };
+
+      // reducedMotion 下不采集幕布快照
+      assert.equal(
+        captureHeadingFoldCurtainSnapshot({
+          docPath: '/doc.md',
+          headingLineIdx: 0,
+          section,
+          preEl,
+          getLineDomElement: (_pre, idx) => (idx === 1 ? line1 : idx === 2 ? line2 : null),
+          reducedMotion: true,
+          now: 1000,
+        }),
+        null
+      );
+
+      // 常规模式采集可见行并计算真实幕布高度（40 -> 124 = 84px）
+      const snap = captureHeadingFoldCurtainSnapshot({
+        docPath: '/doc.md',
+        headingLineIdx: 0,
+        section,
+        preEl,
+        getLineDomElement: (_pre, idx) => (idx === 1 ? line1 : idx === 2 ? line2 : null),
+        reducedMotion: false,
+        now: 1000,
+      });
+      assert.ok(snap);
+      assert.equal(snap.curtainTopPx, 40);
+      assert.equal(snap.curtainHeightPx, 84);
+      assert.equal(appendedNodes.length, 2);
+
+      // 120ms 内重复触发（mousedown 后紧接 click -> toggleHeadingCollapse）直接复用同一快照不重复克隆
+      const dedupSnap = captureHeadingFoldCurtainSnapshot({
+        docPath: '/doc.md',
+        headingLineIdx: 0,
+        section,
+        preEl,
+        getLineDomElement: (_pre, idx) => (idx === 1 ? line1 : idx === 2 ? line2 : null),
+        reducedMotion: false,
+        now: 1050,
+      });
+      assert.strictEqual(dedupSnap, snap);
+      assert.equal(appendedNodes.length, 2);
+
+      // consume 一次后自动清空
+      assert.strictEqual(consumePendingHeadingFoldCurtain(), snap);
+      assert.equal(consumePendingHeadingFoldCurtain(), null);
+    } finally {
+      clearPendingHeadingFoldCurtain();
+      (globalThis as unknown as { document: unknown }).document = origDocument;
+    }
+
+    // 结构守卫：toggleHeadingCollapse 在状态提交前采集快照，DualLayerEditorView 统一消费
+    const navSrc = fs.readFileSync(
+      path.resolve('src/hooks/useFindReplaceAndNavigation.ts'),
+      'utf8'
+    );
+    const captureIdx = navSrc.indexOf('captureHeadingFoldCurtainSnapshot(');
+    const setCollapsedIdx = navSrc.indexOf('setCollapsedHeadingsByDoc((prev) => {', captureIdx);
+    assert.ok(captureIdx > -1, 'useFindReplaceAndNavigation.ts 必须调用 captureHeadingFoldCurtainSnapshot');
+    assert.ok(
+      setCollapsedIdx > captureIdx,
+      'captureHeadingFoldCurtainSnapshot 必须在 setCollapsedHeadingsByDoc 之前同步执行'
+    );
+
+    const viewSrc = fs.readFileSync(
+      path.resolve('src/components/DualLayerEditorView.tsx'),
+      'utf8'
+    );
+    assert.match(viewSrc, /consumePendingHeadingFoldCurtain\(\)/);
   });
 });

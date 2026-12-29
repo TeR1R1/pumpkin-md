@@ -38,6 +38,7 @@ export interface TableColShiftPlanInput {
   targetColIdx: number;
   colCount: number;
   insertedWidthPx?: number;
+  deletedWidthPx?: number;
   fallbackWidthPx: number;
 }
 
@@ -80,13 +81,13 @@ export function computeTableMotionDuration(
   animDurationScale: number,
   reducedMotion: boolean
 ): number {
-  if (reducedMotion) {
-    return 100;
-  }
   const safeScale =
     Number.isFinite(animDurationScale) && animDurationScale > 0
       ? animDurationScale
       : 1;
+  if (reducedMotion) {
+    return Math.max(60, Math.min(160, Math.round(100 * safeScale)));
+  }
   return Math.max(110, Math.min(320, Math.round(baseMs * safeScale)));
 }
 
@@ -144,12 +145,19 @@ export function computeTableColShiftPlan({
   targetColIdx,
   colCount,
   insertedWidthPx,
+  deletedWidthPx,
   fallbackWidthPx,
 }: TableColShiftPlanInput): TableColShiftEntry[] {
   if (colCount <= 0 || targetColIdx < 0) return [];
+  const measuredWidthPx =
+    kind === 'delete'
+      ? deletedWidthPx && deletedWidthPx > 0
+        ? deletedWidthPx
+        : insertedWidthPx
+      : insertedWidthPx;
   const shiftMag = Math.max(
     16,
-    Math.min(120, Math.round(insertedWidthPx && insertedWidthPx > 0 ? insertedWidthPx : fallbackWidthPx))
+    Math.min(480, Math.round(measuredWidthPx && measuredWidthPx > 0 ? measuredWidthPx : fallbackWidthPx))
   );
   const entries: TableColShiftEntry[] = [];
 
@@ -270,7 +278,7 @@ export function playTableLandingPulse(params: {
         anims,
         el,
         [{ opacity: 0.84 }, { opacity: 1 }],
-        { duration: 110, easing: 'ease-out', delay: delayMs }
+        { duration: durationMs, easing: 'ease-out', delay: delayMs }
       );
     } else {
       trackAnim(
@@ -464,6 +472,12 @@ export function runTableEditMotion<TPre extends HTMLElement = HTMLElement>(
       ? Array.from(newRowDiv.querySelectorAll<HTMLElement>('.md-table-cell-align'))
       : [];
 
+    const measuredNewRowHeight = newRowDiv
+      ? newRowDiv.offsetHeight || Math.round(newRowDiv.getBoundingClientRect().height)
+      : 0;
+    const rowShiftPx =
+      measuredNewRowHeight > 0 ? Math.round(measuredNewRowHeight) : Math.round(exactLineHeightPx);
+
     const belowMotions: HTMLElement[] = [];
     if (!reducedMotion) {
       const maxIdx = Math.min(curLineCount - 1, Math.max(viewportEndIdx + 8, startLine + 40));
@@ -479,7 +493,7 @@ export function runTableEditMotion<TPre extends HTMLElement = HTMLElement>(
     if (newRowMotion) {
       if (reducedMotion) {
         trackAnim(anims, newRowMotion, [{ opacity: 0.6 }, { opacity: 1 }], {
-          duration: 110,
+          duration: dur,
           easing: 'ease-out',
         });
       } else {
@@ -499,7 +513,7 @@ export function runTableEditMotion<TPre extends HTMLElement = HTMLElement>(
         anims,
         belowMotions[i],
         [
-          { transform: `translate3d(0, ${-Math.round(exactLineHeightPx)}px, 0)` },
+          { transform: `translate3d(0, ${-rowShiftPx}px, 0)` },
           { transform: 'translate3d(0, 0, 0)' },
         ],
         { duration: dur, easing: TABLE_MOTION_EASING }
@@ -528,6 +542,10 @@ export function runTableEditMotion<TPre extends HTMLElement = HTMLElement>(
       : [];
 
     if (!reducedMotion && wasRemoved) {
+      const rowShiftPx =
+        action.deletedRowHeightPx && action.deletedRowHeightPx > 0
+          ? Math.round(action.deletedRowHeightPx)
+          : Math.round(exactLineHeightPx);
       const maxIdx = Math.min(curLineCount - 1, Math.max(viewportEndIdx + 8, startLine + 40));
       const shiftedMotions: HTMLElement[] = [];
       for (let r = startLine; r <= maxIdx; r++) {
@@ -542,7 +560,7 @@ export function runTableEditMotion<TPre extends HTMLElement = HTMLElement>(
           anims,
           shiftedMotions[i],
           [
-            { transform: `translate3d(0, ${Math.round(exactLineHeightPx)}px, 0)` },
+            { transform: `translate3d(0, ${rowShiftPx}px, 0)` },
             { transform: 'translate3d(0, 0, 0)' },
           ],
           { duration: dur, easing: TABLE_MOTION_EASING }
@@ -577,11 +595,16 @@ export function runTableEditMotion<TPre extends HTMLElement = HTMLElement>(
       const targetCell = cells[targetColIdx];
       const insertedWidthPx =
         kind === 'insert' && targetCell ? targetCell.getBoundingClientRect().width : undefined;
+      const deletedWidthPx =
+        kind === 'delete' && action.deletedColWidthPx && action.deletedColWidthPx > 0
+          ? action.deletedColWidthPx
+          : undefined;
       const plan = computeTableColShiftPlan({
         kind,
         targetColIdx,
         colCount: cells.length,
         insertedWidthPx,
+        deletedWidthPx,
         fallbackWidthPx,
       });
       for (let j = 0; j < plan.length; j++) {
@@ -603,7 +626,7 @@ export function runTableEditMotion<TPre extends HTMLElement = HTMLElement>(
       if (reducedMotion) {
         if (isNewCell) {
           trackAnim(anims, el, [{ opacity: 0.65 }, { opacity: 1 }], {
-            duration: 110,
+            duration: dur,
             easing: 'ease-out',
           });
         }

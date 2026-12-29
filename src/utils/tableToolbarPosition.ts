@@ -206,3 +206,57 @@ export function computeTableToolbarPosition(
     placement: 'above',
   };
 }
+
+export type TableToolbarCoordinateMotionMode = 'instant' | 'entrance' | 'spring';
+
+export interface TableToolbarCoordinateMotionInput {
+  /** 当前是否已完成首次真实宽高测量 */
+  isMeasured: boolean;
+  /** 上一渲染周期是否已完成首次真实宽高测量 */
+  wasMeasured: boolean;
+  /** 上一次渲染所属表格的起始行索引（首次挂载时为 null） */
+  prevTableStartLineIdx: number | null;
+  /** 当前表格的起始行索引 */
+  nextTableStartLineIdx: number | null;
+  /** 上一次渲染的工具条放置方位（首次挂载时为 null） */
+  prevPlacement: TableToolbarPlacement | null;
+  /** 当前工具条放置方位 */
+  nextPlacement: TableToolbarPlacement;
+  /** 是否开启减弱动效 */
+  reducedMotion: boolean;
+}
+
+/**
+ * 决策表格浮动工具条坐标更新的物理模式：
+ * - `'instant'`：首次测量前锁定坐标，以及同表同方位下视口滚动/尺寸变化同步（零时长直连，消除二次横跳与橡皮筋拖尾）；
+ * - `'entrance'`：首次完成真实尺寸测量后的入场帧（x 零时长锁位，y/opacity/scale 走入场淡入与轻柔浮入）；
+ * - `'spring'`：跨表格切换或 placement 上下翻转时保留 uiSpring 弹簧过渡。
+ */
+export function resolveTableToolbarCoordinateMotionMode({
+  isMeasured,
+  wasMeasured,
+  prevTableStartLineIdx,
+  nextTableStartLineIdx,
+  prevPlacement,
+  nextPlacement,
+  reducedMotion,
+}: TableToolbarCoordinateMotionInput): TableToolbarCoordinateMotionMode {
+  if (!isMeasured) {
+    return 'instant';
+  }
+  if (!wasMeasured) {
+    return 'entrance';
+  }
+  if (reducedMotion) {
+    return 'instant';
+  }
+  const switchedTable =
+    prevTableStartLineIdx !== null &&
+    nextTableStartLineIdx !== null &&
+    prevTableStartLineIdx !== nextTableStartLineIdx;
+  const flippedPlacement = prevPlacement !== null && prevPlacement !== nextPlacement;
+  if (switchedTable || flippedPlacement) {
+    return 'spring';
+  }
+  return 'instant';
+}

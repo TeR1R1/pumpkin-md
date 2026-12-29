@@ -802,12 +802,12 @@ textarea[data-editor-proxy="true"]:focus-visible {
 }
 .md-table-row-backdrop {
   transition:
-    background-color var(--md-table-style-ms, 220ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1)),
-    border-color var(--md-table-style-ms, 220ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1)),
-    border-radius var(--md-table-style-ms, 220ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1));
+    background-color var(--md-table-style-ms, calc(220ms * var(--md-anim-scale, 1))) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    border-color var(--md-table-style-ms, calc(220ms * var(--md-anim-scale, 1))) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    border-radius var(--md-table-style-ms, calc(220ms * var(--md-anim-scale, 1))) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1));
 }
 .md-table-pipe {
-  transition: opacity var(--md-table-style-ms, 220ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1));
+  transition: opacity var(--md-table-style-ms, calc(220ms * var(--md-anim-scale, 1))) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
 /* 统一垂直运动层行号：挂载在 [data-line-motion="true"] 伪元素上，随正文与块级背景同频平移且外层容器 0px 静止 */

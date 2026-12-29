@@ -778,3 +778,103 @@ export function consumeHeadingFoldRemapped(path: string, content: string): boole
   return false;
 }
 
+export interface PendingHeadingFoldCurtain {
+  docPath: string;
+  headingLineIdx: number;
+  curtainTopPx: number;
+  curtainHeightPx: number;
+  fragment: DocumentFragment;
+  timestamp: number;
+}
+
+export interface CaptureHeadingFoldCurtainInput<TPre extends HTMLElement = HTMLElement> {
+  docPath: string;
+  headingLineIdx: number;
+  section: HeadingSectionRange | undefined;
+  preEl: TPre | null;
+  getLineDomElement: (pre: TPre | null, lineIdx: number) => HTMLElement | null;
+  reducedMotion: boolean;
+  now?: number;
+}
+
+let pendingHeadingFoldCurtain: PendingHeadingFoldCurtain | null = null;
+
+/**
+ * 统一采集待折叠标题区域的可见行视觉快照（供鼠标点击、键盘快捷键、大纲点击与分屏侧栏复用）。
+ * 在折叠状态提交前同步克隆最多 48 个可见行节点到 DocumentFragment，供 DualLayerEditorView 播放折叠幕布动画。
+ */
+export function captureHeadingFoldCurtainSnapshot<TPre extends HTMLElement = HTMLElement>({
+  docPath,
+  headingLineIdx,
+  section,
+  preEl,
+  getLineDomElement,
+  reducedMotion,
+  now,
+}: CaptureHeadingFoldCurtainInput<TPre>): PendingHeadingFoldCurtain | null {
+  if (
+    reducedMotion ||
+    !docPath ||
+    !section ||
+    section.hiddenCount <= 0 ||
+    !preEl ||
+    typeof document === 'undefined' ||
+    typeof document.createDocumentFragment !== 'function'
+  ) {
+    return null;
+  }
+
+  const ts = now ?? (typeof performance !== 'undefined' ? performance.now() : Date.now());
+  // 若鼠标 mousedown 已在 120ms 内为同一标题采集了新鲜快照，直接复用避免重复克隆 DOM
+  if (
+    pendingHeadingFoldCurtain &&
+    pendingHeadingFoldCurtain.docPath === docPath &&
+    pendingHeadingFoldCurtain.headingLineIdx === headingLineIdx &&
+    ts - pendingHeadingFoldCurtain.timestamp < 120
+  ) {
+    return pendingHeadingFoldCurtain;
+  }
+
+  const frag = document.createDocumentFragment();
+  let firstTop = -1;
+  let lastBottom = 0;
+  const maxCloneEnd = Math.min(section.endLineIdx, section.lineIdx + 48);
+  for (let idx = section.lineIdx + 1; idx <= maxCloneEnd; idx++) {
+    const lineDiv = getLineDomElement(preEl, idx);
+    if (!lineDiv) continue;
+    if (firstTop < 0) {
+      firstTop = lineDiv.offsetTop;
+    }
+    lastBottom = Math.max(lastBottom, lineDiv.offsetTop + lineDiv.offsetHeight);
+    const clone = lineDiv.cloneNode(true) as HTMLElement;
+    clone.removeAttribute('data-line-idx');
+    clone.removeAttribute('data-push-no-morph');
+    clone.style.pointerEvents = 'none';
+    frag.appendChild(clone);
+  }
+
+  if (firstTop >= 0 && lastBottom > firstTop) {
+    pendingHeadingFoldCurtain = {
+      docPath,
+      headingLineIdx,
+      curtainTopPx: firstTop,
+      curtainHeightPx: lastBottom - firstTop,
+      fragment: frag,
+      timestamp: ts,
+    };
+    return pendingHeadingFoldCurtain;
+  }
+
+  return null;
+}
+
+export function consumePendingHeadingFoldCurtain(): PendingHeadingFoldCurtain | null {
+  const snapshot = pendingHeadingFoldCurtain;
+  pendingHeadingFoldCurtain = null;
+  return snapshot;
+}
+
+export function clearPendingHeadingFoldCurtain(): void {
+  pendingHeadingFoldCurtain = null;
+}
+

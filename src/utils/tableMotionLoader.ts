@@ -52,3 +52,14 @@ export function getCachedTableMotionHelpers(): TableMotionModule | null {
 export function registerTableMotionHelpers(mod: TableMotionModule): void {
   cachedTableMotion = mod;
 }
+
+/**
+ * 幂等预热 `tableMotionHelpers` 分包，用于在文档包含表格或编辑器空闲期提前解析模块，
+ * 消除首次表格编辑时的冷启动异步等待。
+ */
+export function preheatTableMotionHelpers(): void {
+  if (cachedTableMotion || tableMotionPromise) return;
+  void loadTableMotionHelpers().catch(() => {
+    // 预热失败时静默忽略，后续真实操作会按需重试
+  });
+}
