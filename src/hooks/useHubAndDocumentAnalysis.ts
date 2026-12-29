@@ -83,6 +83,7 @@ export interface HubAndDocumentAnalysisDeps {
   editorCommands: EditorCommandsState;
   interactions: DualLayerInteractionsState;
   inlineSettingSnapshot?: InlineSettingSnapshot;
+  tableToolbarFocused?: boolean;
 }
 
 /**
@@ -97,6 +98,7 @@ export function useHubAndDocumentAnalysis({
   editorCommands,
   interactions,
   inlineSettingSnapshot,
+  tableToolbarFocused,
 }: HubAndDocumentAnalysisDeps) {
   const {
     editorFocused,
@@ -136,7 +138,8 @@ export function useHubAndDocumentAnalysis({
   const { measureSingleLineCaretRect } = metrics;
 
   const hasContextMenu = Boolean(contextMenu);
-  const hasContextToolbarFocus = Boolean(activeContextToolbar);
+  const isTableToolbarFocused = tableToolbarFocused ?? activeContextToolbar === 'table';
+  const hasContextToolbarFocus = Boolean(activeContextToolbar) || isTableToolbarFocused;
 
   // 记录排版布局签名、视图焦点签名与当前激活表格身份签名，仅在必要边界时触发有界追踪或单次 rAF 测量
   const prevGeometryLayoutSigRef = useRef<string>('');
@@ -193,7 +196,8 @@ export function useHubAndDocumentAnalysis({
   // Keep latest measurement closure in ref so persistent observers never tear down on keystrokes
   computeCaretAndSelectionRef.current = (): GeometrySnapshot => {
     const preEl = highlightPreRef.current;
-    const shouldKeepOverlay = shouldPreserveSelectionOverlay(editorFocused, hasContextMenu);
+    const shouldKeepOverlay =
+      shouldPreserveSelectionOverlay(editorFocused, hasContextMenu) || hasContextToolbarFocus;
     if (!preEl || !shouldKeepOverlay || !isOverlayHostActive) {
       return { caret: null, table: null };
     }
@@ -209,7 +213,7 @@ export function useHubAndDocumentAnalysis({
     } | null = null;
 
     // 1. Update Table Floating Toolbar Anchor (Header rect + table bottom + scroll container bounds)
-    if (editorFocused && activeTableInfo) {
+    if ((editorFocused || isTableToolbarFocused) && activeTableInfo) {
       const nextAnchor = measureTableToolbarAnchor(
         preEl,
         activeTableInfo.startLineIdx,
@@ -674,7 +678,7 @@ export function useHubAndDocumentAnalysis({
       prevGeometryLayoutSigRef.current !== layoutSig;
     prevGeometryLayoutSigRef.current = layoutSig;
 
-    const overlayContextSig = `${currentDoc?.path ?? ''}:${editorFocused ? 1 : 0}:${hasContextMenu || hasContextToolbarFocus ? 1 : 0}:${readableMdMode ? 1 : 0}`;
+    const overlayContextSig = `${currentDoc?.path ?? ''}:${editorFocused ? 1 : 0}:${hasContextMenu || hasContextToolbarFocus ? 1 : 0}:${isTableToolbarFocused ? 1 : 0}:${readableMdMode ? 1 : 0}`;
     const overlayContextChanged = prevOverlayContextSigRef.current !== overlayContextSig;
     prevOverlayContextSigRef.current = overlayContextSig;
 
@@ -726,6 +730,7 @@ export function useHubAndDocumentAnalysis({
     editorFocused,
     hasContextMenu,
     hasContextToolbarFocus,
+    isTableToolbarFocused,
     currentDoc?.path,
     readableMdMode,
     cursorLine,

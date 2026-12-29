@@ -13,6 +13,10 @@ import { computeDocumentBlockMeta } from '../src/utils/semanticHighlightRenderer
 import { LIGHT_PALETTES } from '../src/theme';
 import type { OpenFileTab } from '../src/types/editor';
 import {
+  clearPendingHeadingFoldCurtain,
+  consumePendingHeadingFoldCurtain,
+} from '../src/utils/headingFoldHelpers';
+import {
   useFindReplaceAndNavigation,
   type FindReplaceAndNavigationDeps,
   type FindReplaceAndNavigationState,
@@ -262,13 +266,47 @@ describe('useFindReplaceAndNavigation 子钩子行为验证', () => {
     assert.ok(invalidState.regexError && invalidState.regexError.length > 0);
   });
 
-  it('正确切换标题折叠并按需展开包含目标行的折叠标题', () => {
+  it('正确切换标题折叠、在非鼠标入口自动暂存幕布快照并按需展开包含目标行的折叠标题', () => {
     const content = '# 第一章\n正文行 1\n正文行 2';
-    const harness = createFindDeps(content, { cursorLine: 2 });
-    const state = renderHookOnce(() => useFindReplaceAndNavigation(harness.deps));
+    const origDocument = globalThis.document;
+    (globalThis as unknown as { document: unknown }).document = {
+      createDocumentFragment: () => ({
+        appendChild: (node: unknown) => node,
+      }),
+    };
+    try {
+      clearPendingHeadingFoldCurtain();
+      const mockLine1 = {
+        offsetTop: 28,
+        offsetHeight: 28,
+        cloneNode: () => ({ style: {}, removeAttribute: () => {} }),
+      } as unknown as HTMLElement;
+      const mockLine2 = {
+        offsetTop: 56,
+        offsetHeight: 28,
+        cloneNode: () => ({ style: {}, removeAttribute: () => {} }),
+      } as unknown as HTMLElement;
+      const mockPre = {} as HTMLPreElement;
+      const harness = createFindDeps(content, {
+        cursorLine: 2,
+        reducedMotion: false,
+        highlightPreRef: { current: mockPre },
+        getLineDomElement: (_pre, idx) => (idx === 1 ? mockLine1 : idx === 2 ? mockLine2 : null),
+      });
+      const state = renderHookOnce(() => useFindReplaceAndNavigation(harness.deps));
 
-    state.toggleHeadingCollapse(0);
-    assert.deepEqual(harness.getCollapsedByDoc()['/notes/demo.md'], [0]);
+      state.toggleHeadingCollapse(0);
+      assert.deepEqual(harness.getCollapsedByDoc()['/notes/demo.md'], [0]);
+      const staged = consumePendingHeadingFoldCurtain();
+      assert.ok(staged, '通过键盘/大纲调用 toggleHeadingCollapse 必须自动采集并暂存折叠幕布快照');
+      assert.equal(staged.docPath, '/notes/demo.md');
+      assert.equal(staged.headingLineIdx, 0);
+      assert.equal(staged.curtainTopPx, 28);
+      assert.equal(staged.curtainHeightPx, 56);
+    } finally {
+      clearPendingHeadingFoldCurtain();
+      (globalThis as unknown as { document: unknown }).document = origDocument;
+    }
 
     const expandHarness = createFindDeps(content, {
       currentCollapsedHeadingSet: new Set([0]),

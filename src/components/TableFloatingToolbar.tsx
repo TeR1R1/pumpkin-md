@@ -22,7 +22,9 @@ import { FLOATING_RADIUS_CLASSES, UI_RADIUS_CLASSES, getSurfaceClass } from '../
 import { Z_CLASS } from '../constants/zIndex';
 import {
   computeTableToolbarPosition,
+  resolveTableToolbarMotionScene,
   type TableToolbarAnchor,
+  type TableToolbarPlacement,
   type TableToolbarSize,
 } from '../utils/tableToolbarPosition';
 import { useOverlayLayer } from '../hooks/useOverlayLayer';
@@ -112,6 +114,11 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
 
   const toolbarRef = useRef<HTMLDivElement | null>(null);
   const [toolbarSize, setToolbarSize] = useState<TableToolbarSize>(DEFAULT_TOOLBAR_SIZE);
+  const [hasMeasuredSize, setHasMeasuredSize] = useState<boolean>(false);
+  const prevCommittedPosRef = useRef<{
+    tableStartLine: number;
+    placement: TableToolbarPlacement;
+  } | null>(null);
   const [viewportSize, setViewportSize] = useState(() => ({
     width: typeof window !== 'undefined' ? window.innerWidth : 1280,
     height: typeof window !== 'undefined' ? window.innerHeight : 800,
@@ -196,7 +203,13 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
   }, []);
 
   useLayoutEffect(() => {
-    if (!isShown || !toolbarRef.current) return;
+    if (!isShown || !toolbarRef.current) {
+      if (!isShown) {
+        setHasMeasuredSize(false);
+        prevCommittedPosRef.current = null;
+      }
+      return;
+    }
     const el = toolbarRef.current;
 
     const measure = () => {
@@ -210,6 +223,7 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
             : prev
         );
       }
+      setHasMeasuredSize(true);
     };
 
     measure();
@@ -292,14 +306,44 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
   const targetY = computedPos.top;
   const placement = computedPos.placement;
   const slideOffset = reducedMotion ? 0 : placement === 'above' ? 6 : -6;
+  const tableStartLine = tableInfo?.startLineIdx ?? -1;
 
-  const coordinateTransition = reducedMotion
-    ? popoverTransition
+  const motionScene = resolveTableToolbarMotionScene({
+    hasMeasuredSize,
+    prevCommitted: prevCommittedPosRef.current,
+    tableStartLine,
+    placement,
+  });
+
+  useLayoutEffect(() => {
+    if (isShown && hasMeasuredSize && tableInfo) {
+      prevCommittedPosRef.current = {
+        tableStartLine: tableInfo.startLineIdx,
+        placement,
+      };
+    }
+  }, [isShown, hasMeasuredSize, tableInfo, placement]);
+
+  const instantCoordTransition: Transition = { duration: 0 };
+  const coordAxisTransition: Transition =
+    !reducedMotion && motionScene === 'table-or-placement-switch'
+      ? uiSpring
+      : instantCoordTransition;
+
+  const coordinateTransition: Transition = !hasMeasuredSize
+    ? instantCoordTransition
+    : reducedMotion
+    ? {
+        opacity: popoverTransition,
+        scale: popoverTransition,
+        x: instantCoordTransition,
+        y: instantCoordTransition,
+      }
     : {
         opacity: popoverTransition,
         scale: popoverTransition,
-        x: uiSpring,
-        y: uiSpring,
+        x: coordAxisTransition,
+        y: coordAxisTransition,
       };
 
   return (
@@ -313,6 +357,7 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
           data-testid="table-floating-toolbar"
           data-editor-context-toolbar="table"
           data-placement={placement}
+          data-motion-scene={motionScene}
           onFocus={handleContainerFocus}
           onBlur={handleContainerBlur}
           onKeyDown={handleContainerKeyDown}
@@ -320,11 +365,11 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
             opacity: 0,
             scale: reducedMotion ? 1 : 0.94,
             x: targetX,
-            y: targetY + slideOffset,
+            y: targetY,
           }}
           animate={{
-            opacity: 1,
-            scale: 1,
+            opacity: hasMeasuredSize ? 1 : 0,
+            scale: hasMeasuredSize ? 1 : reducedMotion ? 1 : 0.94,
             x: targetX,
             y: targetY,
           }}
@@ -333,6 +378,7 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
             scale: reducedMotion ? 1 : 0.94,
             x: targetX,
             y: targetY + slideOffset,
+            transition: popoverTransition,
           }}
           transition={coordinateTransition}
           onMouseDown={(e) => {
@@ -342,6 +388,7 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
           style={{
             top: 0,
             left: 0,
+            pointerEvents: hasMeasuredSize ? 'auto' : 'none',
             transformOrigin: placement === 'above' ? 'bottom left' : 'top left',
             contain: 'layout paint',
           }}

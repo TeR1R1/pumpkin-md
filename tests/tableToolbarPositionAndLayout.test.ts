@@ -6,6 +6,7 @@ import {
   computeTableToolbarPosition,
   isTableAnchorVisibleInContainer,
   isTableAnchorWithinThreshold,
+  resolveTableToolbarMotionScene,
   type TableToolbarAnchor,
 } from '../src/utils/tableToolbarPosition';
 
@@ -139,6 +140,58 @@ describe('TableFloatingToolbar 防遮挡几何定位解算', () => {
     assert.equal(isTableAnchorWithinThreshold(null, null, 0.5), true);
     assert.equal(isTableAnchorWithinThreshold(a, null, 0.5), false);
   });
+
+  it('分场景精确区分首次测量落位、视口滚动直连与跨表/翻转弹簧切换', () => {
+    // 首次未测量或尚未提交过真实坐标 -> initial-measure（零时长锁定）
+    assert.equal(
+      resolveTableToolbarMotionScene({
+        hasMeasuredSize: false,
+        prevCommitted: null,
+        tableStartLine: 4,
+        placement: 'above',
+      }),
+      'initial-measure'
+    );
+    assert.equal(
+      resolveTableToolbarMotionScene({
+        hasMeasuredSize: true,
+        prevCommitted: null,
+        tableStartLine: 4,
+        placement: 'above',
+      }),
+      'initial-measure'
+    );
+    // 同表格且同 placement（视口滚动/缩放） -> viewport-sync（零时长直连，无拖尾）
+    assert.equal(
+      resolveTableToolbarMotionScene({
+        hasMeasuredSize: true,
+        prevCommitted: { tableStartLine: 4, placement: 'above' },
+        tableStartLine: 4,
+        placement: 'above',
+      }),
+      'viewport-sync'
+    );
+    // 上下翻转（placement 改变） -> table-or-placement-switch（保留 uiSpring）
+    assert.equal(
+      resolveTableToolbarMotionScene({
+        hasMeasuredSize: true,
+        prevCommitted: { tableStartLine: 4, placement: 'above' },
+        tableStartLine: 4,
+        placement: 'below',
+      }),
+      'table-or-placement-switch'
+    );
+    // 跨表格切换（startLineIdx 改变） -> table-or-placement-switch（保留 uiSpring）
+    assert.equal(
+      resolveTableToolbarMotionScene({
+        hasMeasuredSize: true,
+        prevCommitted: { tableStartLine: 4, placement: 'above' },
+        tableStartLine: 18,
+        placement: 'above',
+      }),
+      'table-or-placement-switch'
+    );
+  });
 });
 
 describe('TableFloatingToolbar 双行分组布局、视觉规范与滚动同步守卫', () => {
@@ -189,10 +242,16 @@ describe('TableFloatingToolbar 双行分组布局、视觉规范与滚动同步�
     assert.match(toolbarSrc, /AnimatePresence/);
   });
 
-  it('useHubAndDocumentAnalysis 同步监听编辑器滚动与窗口尺寸变化以实时更新表格锚点', () => {
+  it('useHubAndDocumentAnalysis 同步监听编辑器滚动与窗口尺寸变化，且在键盘聚焦工具条期间保持表格锚点活跃', () => {
     assert.match(hubSrc, /measureTableToolbarAnchor/);
     assert.match(hubSrc, /isTableAnchorWithinThreshold/);
     assert.match(hubSrc, /attachedScrollEl\.addEventListener\('scroll',\s*handleTableViewportSync/);
     assert.match(hubSrc, /window\.addEventListener\('resize',\s*handleTableViewportSync/);
+    assert.match(hubSrc, /tableToolbarFocused\?:\s*boolean/);
+    assert.match(hubSrc, /\(editorFocused \|\| isTableToolbarFocused\) && activeTableInfo/);
+
+    assert.match(toolbarSrc, /resolveTableToolbarMotionScene/);
+    assert.match(toolbarSrc, /hasMeasuredSize/);
+    assert.match(toolbarSrc, /motionScene === 'table-or-placement-switch'/);
   });
 });

@@ -183,6 +183,7 @@ export default function App() {
     editorCommands,
     interactions,
     inlineSettingSnapshot,
+    tableToolbarFocused: editorState.activeContextToolbar === 'table',
   });
   jumpToMatchRef.current = hubAnalysis.jumpToMatch;
   const documentExport = useDocumentExport({
@@ -405,17 +406,32 @@ export default function App() {
           info.focusLineIdx === info.separatorLineIdx
             ? info.separatorLineIdx + 1
             : info.focusLineIdx;
+        let removedRowHeightPx: number | undefined;
+        if (wasRemoved && editorState.highlightPreRef.current) {
+          const targetLineDiv = editorState.getLineDomElement(
+            editorState.highlightPreRef.current,
+            targetIdx
+          );
+          if (targetLineDiv) {
+            const measuredH =
+              targetLineDiv.offsetHeight || targetLineDiv.getBoundingClientRect().height;
+            if (measuredH > 0) {
+              removedRowHeightPx = Math.round(measuredH);
+            }
+          }
+        }
         lastPushActionRef.current = {
           type: 'table-row-delete',
           lineIdx: Math.min(targetIdx, Math.max(0, res.content.split('\n').length - 1)),
           linesAdded: wasRemoved ? -1 : 0,
+          removedRowHeightPx,
           timestamp: performance.now(),
         };
       }
       actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
       actions.showToast('已删除当前表格行');
     }
-  }, [textareaRef, lastPushActionRef, actions]);
+  }, [textareaRef, lastPushActionRef, actions, editorState.highlightPreRef, editorState.getLineDomElement]);
 
   const handleInsertTableCol = useCallback(() => {
     const doc = latestCurrentDocRef.current;
@@ -445,18 +461,37 @@ export default function App() {
     const res = deleteTableColumn(doc.content, cursorPos);
     if (res) {
       if (info) {
+        let removedColWidthPx: number | undefined;
+        const preEl = editorState.highlightPreRef.current;
+        if (preEl) {
+          const candidateLines = [info.focusLineIdx, info.startLineIdx];
+          for (let i = 0; i < candidateLines.length; i++) {
+            const lineDiv = editorState.getLineDomElement(preEl, candidateLines[i]);
+            const cellEl = lineDiv?.querySelector<HTMLElement>(
+              `.md-table-cell-align[data-table-col="${info.activeColIdx}"]`
+            );
+            if (cellEl) {
+              const measuredW = cellEl.getBoundingClientRect().width;
+              if (measuredW > 0) {
+                removedColWidthPx = Math.round(measuredW);
+                break;
+              }
+            }
+          }
+        }
         lastPushActionRef.current = {
           type: 'table-col-delete',
           lineIdx: info.startLineIdx,
           endLineIdx: info.endLineIdx,
           colIdx: info.activeColIdx,
+          removedColWidthPx,
           timestamp: performance.now(),
         };
       }
       actions.applyEditorEdit(res.content, res.selectionStart, res.selectionEnd, true);
       actions.showToast('已删除当前表格列');
     }
-  }, [textareaRef, lastPushActionRef, actions]);
+  }, [textareaRef, lastPushActionRef, actions, editorState.highlightPreRef, editorState.getLineDomElement]);
 
   const handleFormatTable = useCallback(() => {
     const doc = latestCurrentDocRef.current;

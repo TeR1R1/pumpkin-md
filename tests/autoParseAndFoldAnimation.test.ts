@@ -14,9 +14,13 @@ import {
   renderSemanticHighlightedDocument,
 } from '../src/utils/semanticHighlightRenderer';
 import {
+  captureHeadingFoldCurtainSnapshot,
+  clearPendingHeadingFoldCurtain,
   computeHeadingFoldTransitionPlan,
   computeHeadingSections,
   computeHiddenLineSet,
+  consumePendingHeadingFoldCurtain,
+  stagePendingHeadingFoldCurtain,
 } from '../src/utils/headingFoldHelpers';
 
 const minimalCallbacks: EditorLineRenderCallbacks = {
@@ -269,6 +273,91 @@ describe('标题折叠与展开动画过渡计划及降级保障', () => {
     );
     assert.equal(docSwitchPlan.kind, 'none');
     assert.equal(docSwitchPlan.durationMs, 0);
+  });
+
+  it('跨入口折叠幕布快照采集与消费支持键盘/大纲/分屏侧栏触发并遵循 reducedMotion 降级', () => {
+    const origDocument = globalThis.document;
+    const appendedNodes: unknown[] = [];
+    (globalThis as unknown as { document: unknown }).document = {
+      createDocumentFragment: () => ({
+        appendChild: (node: unknown) => {
+          appendedNodes.push(node);
+          return node;
+        },
+      }),
+    };
+    try {
+      clearPendingHeadingFoldCurtain();
+      const removedAttrs: string[] = [];
+      const mockLine1 = {
+        offsetTop: 56,
+        offsetHeight: 28,
+        cloneNode: () => ({
+          style: {} as Record<string, string>,
+          removeAttribute: (name: string) => removedAttrs.push(name),
+        }),
+      } as unknown as HTMLElement;
+      const mockLine2 = {
+        offsetTop: 84,
+        offsetHeight: 32,
+        cloneNode: () => ({
+          style: {} as Record<string, string>,
+          removeAttribute: (name: string) => removedAttrs.push(name),
+        }),
+      } as unknown as HTMLElement;
+      const mockPre = {} as HTMLElement;
+      const sec = sections.get(2); // ## 第一章子节 -> 隐藏 3, 4
+
+      const snap = captureHeadingFoldCurtainSnapshot({
+        docPath: '/notes/demo.md',
+        headingLineIdx: 2,
+        section: sec,
+        preEl: mockPre,
+        getLineDomElement: (_pre, idx) => (idx === 3 ? mockLine1 : idx === 4 ? mockLine2 : null),
+        reducedMotion: false,
+        now: 500,
+      });
+      assert.ok(snap);
+      assert.equal(snap.docPath, '/notes/demo.md');
+      assert.equal(snap.headingLineIdx, 2);
+      assert.equal(snap.curtainTopPx, 56);
+      assert.equal(snap.curtainHeightPx, 60);
+      assert.equal(appendedNodes.length, 2);
+      assert.ok(removedAttrs.includes('data-line-idx'));
+      assert.ok(removedAttrs.includes('data-push-no-morph'));
+
+      stagePendingHeadingFoldCurtain(snap);
+      assert.equal(consumePendingHeadingFoldCurtain(), snap);
+      assert.equal(consumePendingHeadingFoldCurtain(), null);
+
+      // reducedMotion 时不采集幕布快照
+      const reducedSnap = captureHeadingFoldCurtainSnapshot({
+        docPath: '/notes/demo.md',
+        headingLineIdx: 2,
+        section: sec,
+        preEl: mockPre,
+        getLineDomElement: (_pre, idx) => (idx === 3 ? mockLine1 : null),
+        reducedMotion: true,
+        now: 600,
+      });
+      assert.equal(reducedSnap, null);
+    } finally {
+      clearPendingHeadingFoldCurtain();
+      (globalThis as unknown as { document: unknown }).document = origDocument;
+    }
+
+    const navSrc = fs.readFileSync(
+      path.resolve('src/hooks/useFindReplaceAndNavigation.ts'),
+      'utf8'
+    );
+    assert.match(navSrc, /captureHeadingFoldCurtainSnapshot/);
+    assert.match(navSrc, /stagePendingHeadingFoldCurtain/);
+
+    const editorSrc = fs.readFileSync(
+      path.resolve('src/components/DualLayerEditorView.tsx'),
+      'utf8'
+    );
+    assert.match(editorSrc, /consumePendingHeadingFoldCurtain/);
   });
 
   it('DualLayerEditorView 折叠幕布挂载在 pre 外部同级容器且 CSS 支持减弱动效降级', () => {
