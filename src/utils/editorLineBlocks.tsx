@@ -224,40 +224,46 @@ function renderTableLineVisual(
     opacity: pipeOpacity,
   };
 
+  const cellRole = tableMeta.isSeparator ? 'sep' : tableMeta.isHeader ? 'header' : 'body';
+  const cellColor = tableMeta.isSeparator
+    ? palette.comment
+    : tableMeta.isHeader
+    ? palette.heading
+    : palette.text;
+  const cellClassName = tableMeta.isHeader
+    ? 'md-table-cell-align md-synthetic-bold'
+    : 'md-table-cell-align';
+  const inactiveAttr = tableMeta.isSeparator && !isLineActive ? 'true' : undefined;
+
   const cellNodes: React.ReactNode[] = rawCells.map((rawCell, cIdx) => {
     const targetColEm = tableMeta.colTargetEm[cIdx] || 4.0;
     const widthCss = `${targetColEm.toFixed(2)}em`;
     const colAlign: TableColumnAlign = tableMeta.colAlignments[cIdx] || 'left';
+    const textAlign = tableMeta.isSeparator ? 'center' : colAlign;
+    const cellStyle: React.CSSProperties =
+      textAlign !== 'left'
+        ? {
+            width: widthCss,
+            minWidth: widthCss,
+            maxWidth: widthCss,
+            textAlign,
+            color: cellColor,
+          }
+        : {
+            width: widthCss,
+            minWidth: widthCss,
+            maxWidth: widthCss,
+            color: cellColor,
+          };
 
     return (
       <React.Fragment key={`${keyPrefix}-tc-${cIdx}`}>
         <span
           data-table-col={cIdx}
-          data-table-cell-role={
-            tableMeta.isSeparator ? 'sep' : tableMeta.isHeader ? 'header' : 'body'
-          }
-          className={`md-table-cell-align ${
-            tableMeta.isHeader ? 'md-synthetic-bold' : ''
-          }`}
-          style={{
-            display: 'inline-block',
-            verticalAlign: 'top',
-            width: widthCss,
-            minWidth: widthCss,
-            maxWidth: widthCss,
-            paddingLeft: '0.28em',
-            paddingRight: '0.62em',
-            whiteSpace: 'pre-wrap',
-            overflowWrap: 'break-word',
-            wordBreak: 'break-word',
-            textAlign: tableMeta.isSeparator ? 'center' : colAlign,
-            color: tableMeta.isSeparator
-              ? palette.comment
-              : tableMeta.isHeader
-              ? palette.heading
-              : palette.text,
-            opacity: tableMeta.isSeparator && !isLineActive ? 0.42 : 1,
-          }}
+          data-table-cell-role={cellRole}
+          data-table-inactive={inactiveAttr}
+          className={cellClassName}
+          style={cellStyle}
         >
           <span className="md-table-cell-content" data-table-cell-content="true">
             {tableMeta.isSeparator
@@ -1067,15 +1073,15 @@ export function TableRowBackdrop({
   darkMode: boolean;
   borderColor: string;
 }) {
+  if (tableMeta.tableVisualStyle === 'minimal' && !tableMeta.isHeader) {
+    return null;
+  }
+
   return (
     <div
       aria-hidden="true"
       data-line-backdrop="table"
       style={{
-        left: '-10px',
-        right: '-10px',
-        top: '0px',
-        bottom: '0px',
         backgroundColor: tableMeta.isHeader
           ? tableMeta.tableVisualStyle === 'minimal'
             ? 'transparent'

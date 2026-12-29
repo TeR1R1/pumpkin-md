@@ -529,7 +529,18 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
           vStart,
           vEnd,
           topSpacerPx,
-          bottomSpacerPx
+          bottomSpacerPx,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          true
         );
   }, [
     expSplitView,
