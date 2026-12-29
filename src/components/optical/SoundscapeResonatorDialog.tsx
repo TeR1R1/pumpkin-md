@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import type { ColorPresetId } from '../../types/editor';
 import { INSTANT_TRANSITION, useMotionConfig } from '../../contexts/MotionConfigContext';
-import { UI_RADIUS_CLASSES, UI_TOKEN_CLASSES, getSurfaceClass } from '../../theme';
+import { FLOATING_RADIUS_CLASSES, UI_RADIUS_CLASSES, UI_TOKEN_CLASSES, getSurfaceClass } from '../../theme';
 import { Z_CLASS } from '../../constants/zIndex';
 import { SmoothCollapse, SmoothSwap, StableLabelSlot } from '../MotionPrimitives';
 import { useDampedPointerParallax } from '../../hooks/useDampedPointerParallax';
@@ -382,7 +382,7 @@ export const SoundscapeResonatorDialog = React.memo(function SoundscapeResonator
           exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.96 }}
           transition={reducedMotion ? uiPopoverTransition : instrumentSpring}
           style={{ transformOrigin: 'bottom right' }}
-          className={`fixed bottom-12 right-6 w-[364px] rounded-2xl p-4 outline-none select-none ${Z_CLASS.topBarPopover} ${getSurfaceClass('popover', darkMode)}`}
+          className={`fixed bottom-12 right-6 w-[364px] ${FLOATING_RADIUS_CLASSES.popover} p-4 outline-none select-none ${Z_CLASS.topBarPopover} ${getSurfaceClass('popover', darkMode)}`}
         >
           {/* 顶部标题栏 */}
           <div className="flex items-center justify-between gap-2 mb-3">

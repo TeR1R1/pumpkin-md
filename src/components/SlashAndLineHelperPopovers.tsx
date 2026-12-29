@@ -47,7 +47,7 @@ import {
 } from 'lucide-react';
 import { ContextMenuState, OpenFileTab } from '../types/editor';
 import { shallowEqualProps } from '../utils/memoHelpers';
-import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../theme';
+import { FLOATING_RADIUS_CLASSES, UI_RADIUS_CLASSES, getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
 import { useMotionConfig } from '../contexts/MotionConfigContext';
 import { SmoothResizeContainer } from './MotionPrimitives';
@@ -407,7 +407,7 @@ export const SlashCommandMenu = React.memo(function SlashCommandMenu({
                         data-slash-selected={isSelected ? 'true' : 'false'}
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={() => executeSlashCommand(item)}
-                        className={`relative w-full px-2.5 py-1.5 rounded-xl text-left flex items-center justify-between gap-2.5 transition-colors cursor-pointer ${
+                        className={`relative w-full px-2.5 py-1.5 ${UI_RADIUS_CLASSES.card} text-left flex items-center justify-between gap-2.5 transition-colors cursor-pointer ${
                           isSelected
                             ? darkMode
                               ? 'text-[#A8C7FA]'
@@ -419,7 +419,7 @@ export const SlashCommandMenu = React.memo(function SlashCommandMenu({
                           (reducedMotion ? (
                             <span
                               data-slash-active-pill="static"
-                              className={`absolute inset-0 rounded-xl pointer-events-none ${
+                              className={`absolute inset-0 ${UI_RADIUS_CLASSES.card} pointer-events-none ${
                                 darkMode ? 'bg-[#A8C7FA]/20' : 'bg-[#D3E3FD]'
                               }`}
                             />
@@ -428,7 +428,7 @@ export const SlashCommandMenu = React.memo(function SlashCommandMenu({
                               data-slash-active-pill="animated"
                               layoutId="slashCommandActiveRow"
                               transition={uiSpring}
-                              className={`absolute inset-0 rounded-xl pointer-events-none ${
+                              className={`absolute inset-0 ${UI_RADIUS_CLASSES.card} pointer-events-none ${
                                 darkMode ? 'bg-[#A8C7FA]/20' : 'bg-[#D3E3FD]'
                               }`}
                             />
@@ -938,7 +938,7 @@ export const LineHelperChip = React.memo(function LineHelperChip({
                     onToolbarFocusChange?.(false);
                     applyEditorEdit(nextVal, pos, pos, true);
                   }}
-                  className="px-2 py-0.5 rounded-full bg-[var(--accent-success-soft)] text-[var(--accent-success)] text-[11px] font-medium hover:bg-[var(--accent-success-soft-hover)] cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent-primary)]/70"
+                  className="px-2 py-0.5 rounded-full bg-[var(--accent-success-soft)] text-[var(--accent-success)] text-[11px] font-medium hover:bg-[var(--accent-success-soft-hover)] cursor-pointer"
                 >
                   按 Tab 填入结果
                 </button>
@@ -958,7 +958,7 @@ export const LineHelperChip = React.memo(function LineHelperChip({
                       '已复制该行网址'
                     );
                   }}
-                  className="px-2 py-0.5 rounded-full bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] text-[11px] cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent-primary)]/70"
+                  className="px-2 py-0.5 rounded-full bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] text-[11px] cursor-pointer"
                 >
                   复制网址
                 </button>
@@ -967,7 +967,7 @@ export const LineHelperChip = React.memo(function LineHelperChip({
                   target="_blank"
                   rel="noopener noreferrer"
                   onMouseDown={(e) => e.stopPropagation()}
-                  className="px-2 py-0.5 rounded-full bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft-hover)] text-[11px] font-medium cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent-primary)]/70"
+                  className="px-2 py-0.5 rounded-full bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft-hover)] text-[11px] font-medium cursor-pointer"
                 >
                   打开链接 ↗
                 </a>

@@ -323,7 +323,7 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                       switchToTabByPath(tab.path);
                     }}
                     title="点击切换文档，按住左右拖动或按 Alt+Shift+←/→ 排序"
-                    className={`relative z-10 inline-flex items-center gap-1.5 h-full rounded-full cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent-primary)]/70 ${
+                    className={`relative z-10 inline-flex items-center gap-1.5 h-full rounded-full cursor-grab active:cursor-grabbing focus-ring-inset ${
                       tabs.length > 1 ? 'pl-3.5 pr-1.5' : 'px-3.5'
                     }`}
                   >
@@ -345,7 +345,7 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                         e.stopPropagation();
                         handleCloseTabWithFocus(tab.path, tabIdx);
                       }}
-                      className="relative z-10 opacity-0 group-hover:opacity-70 group-focus-within:opacity-70 focus-visible:opacity-100 hover:!opacity-100 inline-flex items-center justify-center w-4 h-4 shrink-0 rounded-full transition-opacity cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/70"
+                      className="relative z-10 opacity-0 group-hover:opacity-70 group-focus-within:opacity-70 focus-visible:opacity-100 hover:!opacity-100 inline-flex items-center justify-center w-4 h-4 shrink-0 rounded-full transition-opacity cursor-pointer"
                     >
                       <X className="w-3 h-3" />
                     </button>

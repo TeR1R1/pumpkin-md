@@ -259,7 +259,7 @@ export const FootnotePreviewCard = React.memo(function FootnotePreviewCard({
                     e.stopPropagation();
                     onJumpToDefinition(state.id);
                   }}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[12px] font-medium bg-[var(--accent-primary-soft)] hover:bg-[var(--accent-primary-soft-hover)] text-[var(--accent-primary)] transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/70 focus-visible:ring-offset-1 focus-visible:ring-offset-transparent"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[12px] font-medium bg-[var(--accent-primary-soft)] hover:bg-[var(--accent-primary-soft-hover)] text-[var(--accent-primary)] transition-colors cursor-pointer"
                 >
                   <ArrowDownRight className="w-3.5 h-3.5" />
                   <span>

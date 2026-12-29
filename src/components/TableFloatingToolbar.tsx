@@ -254,7 +254,7 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
   const groupLabelClass = 'text-[11px] font-medium text-[var(--text-muted)] shrink-0 select-none';
 
   const getCapsuleClass = (active = false, danger = false, usesLayoutPill = false) =>
-    `relative h-7 px-2.5 ${UI_RADIUS_CLASSES.control} text-[11px] font-medium flex items-center justify-center gap-1 shrink-0 whitespace-nowrap transition-[color,background-color,transform] duration-100 cursor-pointer select-none focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent-primary)]/70 ${
+    `relative h-7 px-2.5 ${UI_RADIUS_CLASSES.control} text-[11px] font-medium flex items-center justify-center gap-1 shrink-0 whitespace-nowrap transition-[color,background-color,transform] duration-100 cursor-pointer select-none ${
       active
         ? usesLayoutPill
           ? 'text-[var(--accent-on-primary)]'
@@ -268,7 +268,7 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
         : 'text-[#444746] hover:bg-[var(--surface-hover)] hover:text-[#1F1F1F] active:scale-95'
     }`;
 
-  const iconOnlyCapsuleClass = `relative h-7 w-7 ${UI_RADIUS_CLASSES.control} text-[11px] font-medium flex items-center justify-center shrink-0 transition-[color,background-color,transform] duration-100 cursor-pointer select-none disabled:opacity-35 disabled:pointer-events-none focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent-primary)]/70 ${
+  const iconOnlyCapsuleClass = `relative h-7 w-7 ${UI_RADIUS_CLASSES.control} text-[11px] font-medium flex items-center justify-center shrink-0 transition-[color,background-color,transform] duration-100 cursor-pointer select-none disabled:opacity-35 disabled:pointer-events-none ${
     darkMode
       ? 'text-[#C4C7C5] hover:bg-white/[0.08] hover:text-[#E3E3E3] active:scale-95'
       : 'text-[#444746] hover:bg-[var(--surface-hover)] hover:text-[#1F1F1F] active:scale-95'
@@ -471,7 +471,7 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
               type="button"
               onClick={onFormatTable}
               title="一键规范化当前表格竖线与空格"
-              className={`ml-auto h-7 px-2.5 ${UI_RADIUS_CLASSES.control} text-[11px] font-medium flex items-center justify-center gap-1 shrink-0 whitespace-nowrap transition-[color,background-color,transform] duration-100 cursor-pointer select-none bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft-hover)] active:scale-95 focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent-primary)]/70`}
+              className={`ml-auto h-7 px-2.5 ${UI_RADIUS_CLASSES.control} text-[11px] font-medium flex items-center justify-center gap-1 shrink-0 whitespace-nowrap transition-[color,background-color,transform] duration-100 cursor-pointer select-none bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft-hover)] active:scale-95`}
             >
               <Wand2 className="w-3 h-3 shrink-0" />
               <span>规范化</span>

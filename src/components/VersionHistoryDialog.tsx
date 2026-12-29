@@ -658,7 +658,7 @@ export const VersionHistoryDialog = React.memo(function VersionHistoryDialog({
                         ? '版本行级差异对比内容'
                         : '版本快照完整只读预览'
                     }
-                    className="flex-1 min-h-0 overflow-y-auto px-3.5 pb-3.5 rounded-b-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent-primary)]/70"
+                    className="flex-1 min-h-0 overflow-y-auto px-3.5 pb-3.5 rounded-b-lg focus-ring-inset"
                   >
                     {!selectedSnapshot ? (
                       <div className="h-full flex flex-col items-center justify-center text-center gap-2 text-xs text-[var(--text-muted)]">

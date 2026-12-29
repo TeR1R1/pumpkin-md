@@ -265,6 +265,11 @@ describe('同源轻雾化 8 套配色焦点光环与全站裸 outline-none 清�
     assert.match(css, /--focus-ring-glow:/);
     assert.match(css, /--focus-ring-offset-color:/);
     assert.match(css, /\.focus-ring-surface:focus-visible/);
+    assert.match(
+      css,
+      /\.focus-ring-inset:focus-visible\s*\{[\s\S]*?outline:\s*1\.5px solid var\(--focus-ring-color\);[\s\S]*?outline-offset:\s*-1\.5px;[\s\S]*?box-shadow:\s*inset 0 0 0 3px var\(--focus-ring-glow\);/
+    );
+    assert.match(css, /:not\(\.focus-ring-inset\)/);
     assert.match(css, /\.focus-ring-within:focus-within/);
     assert.match(css, /\.focus-ring-svg:focus-visible/);
 
@@ -310,5 +315,61 @@ describe('同源轻雾化 8 套配色焦点光环与全站裸 outline-none 清�
     assert.match(workspaceSrc, /setting-daily-note-folder-input[\s\S]{0,500}focus-ring-surface/);
     assert.match(workspaceSrc, /setting-daily-note-format-input[\s\S]{0,500}focus-ring-surface/);
     assert.match(workspaceSrc, /focus-ring-within[\s\S]{0,400}打字音效音量百分比[\s\S]{0,1200}focus-ring-inner/);
+
+    // 溢出裁剪容器消费 .focus-ring-inset
+    assert.match(readSrc('src/components/VersionHistoryDialog.tsx'), /\bfocus-ring-inset\b/);
+    assert.match(readSrc('src/components/EditorTopBar.tsx'), /\bfocus-ring-inset\b/);
+    assert.match(readSrc('src/components/explorer/ExplorerPanelContent.tsx'), /\bfocus-ring-inset\b/);
+  });
+
+  it('全站交互组件禁止手写 focus-visible:ring-1 / focus-visible:ring-2 绕过全局双层焦点光环', () => {
+    const collectTsx = (dir: string): string[] => {
+      const out: string[] = [];
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          out.push(...collectTsx(full));
+        } else if (entry.isFile() && /\.(ts|tsx)$/.test(entry.name)) {
+          out.push(full);
+        }
+      }
+      return out;
+    };
+
+    // 显式放行 CommandPalette 与 FindReplaceBar 内嵌搜索输入框的既有焦点环豁免契约
+    const EXEMPT_OUTLINE_NONE_FILES = new Set([
+      'src/components/CommandPalette.tsx',
+      'src/components/FindReplaceBar.tsx',
+    ]);
+
+    const componentsDir = path.resolve(process.cwd(), 'src/components');
+    const ringViolations: string[] = [];
+    const outlineBypassViolations: string[] = [];
+
+    for (const file of collectTsx(componentsDir)) {
+      const rel = path.relative(process.cwd(), file).replace(/\\/g, '/');
+      const content = fs.readFileSync(file, 'utf-8');
+
+      if (/\bfocus-visible:ring-[12]\b/.test(content)) {
+        ringViolations.push(rel);
+      }
+      if (
+        !EXEMPT_OUTLINE_NONE_FILES.has(rel) &&
+        /\b(?:focus|focus-visible):outline-none\b/.test(content)
+      ) {
+        outlineBypassViolations.push(rel);
+      }
+    }
+
+    assert.deepEqual(
+      ringViolations,
+      [],
+      `发现组件手写 focus-visible:ring-1/2 绕过全局双层焦点光环:\n${ringViolations.join('\n')}`
+    );
+    assert.deepEqual(
+      outlineBypassViolations,
+      [],
+      `发现非豁免组件手写 focus/focus-visible:outline-none 绕过全局双层焦点光环:\n${outlineBypassViolations.join('\n')}`
+    );
   });
 });

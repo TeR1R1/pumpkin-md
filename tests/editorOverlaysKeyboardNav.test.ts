@@ -455,6 +455,10 @@ describe('useGlobalShortcuts: Alt+F10 and Alt+I overlay shortcuts', () => {
 
 describe('Source contracts: ARIA semantics, overlay stack, and animation preservation', () => {
   it('preserves motion primitives and wires role="toolbar" + useOverlayLayer on context toolbars', () => {
+    const indexCss = readSrc('src/index.css');
+    assert.match(indexCss, /button:focus-visible/, 'src/index.css must define global button:focus-visible ring');
+    assert.match(indexCss, /a:focus-visible/, 'src/index.css must define global a:focus-visible ring');
+
     for (const file of [
       'src/components/SelectionToolbar.tsx',
       'src/components/TableFloatingToolbar.tsx',
@@ -466,7 +470,11 @@ describe('Source contracts: ARIA semantics, overlay stack, and animation preserv
       assert.match(src, /useOverlayLayer\(/, `${file} must register with useOverlayLayer`);
       assert.match(src, /AnimatePresence/, `${file} must preserve AnimatePresence`);
       assert.match(src, /motion\.div/, `${file} must preserve motion.div`);
-      assert.match(src, /focus-visible:/, `${file} must include focus-visible styling`);
+      assert.doesNotMatch(
+        src,
+        /\b(?:focus|focus-visible):outline-none\b|\bfocus-visible:ring-[12]\b/,
+        `${file} must inherit global :focus-visible ring without outline-none/ring bypass`
+      );
     }
   });
 

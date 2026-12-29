@@ -14,6 +14,7 @@ import type { WritingHeatmapMatrixProps } from '../WritingHeatmapMatrix';
 import { useMotionConfig } from '../../contexts/MotionConfigContext';
 import {
   FLOATING_RADIUS_CLASSES,
+  UI_RADIUS_CLASSES,
   getSurfaceClass,
   UI_TOKEN_CLASSES,
 } from '../../theme';
@@ -284,7 +285,7 @@ export const WritingHeatmapMatrixDialog = React.memo(
               {/* 核心指标读数槽 */}
               <div className="px-5 pb-3 grid grid-cols-3 gap-2.5">
                 <div
-                  className={`px-3.5 py-2.5 rounded-2xl ${
+                  className={`px-3.5 py-2.5 ${UI_RADIUS_CLASSES.card} ${
                     darkMode ? 'bg-white/[0.03]' : 'bg-black/[0.025]'
                   }`}
                 >
@@ -306,7 +307,7 @@ export const WritingHeatmapMatrixDialog = React.memo(
                 </div>
 
                 <div
-                  className={`px-3.5 py-2.5 rounded-2xl ${
+                  className={`px-3.5 py-2.5 ${UI_RADIUS_CLASSES.card} ${
                     darkMode ? 'bg-white/[0.03]' : 'bg-black/[0.025]'
                   }`}
                 >
@@ -328,7 +329,7 @@ export const WritingHeatmapMatrixDialog = React.memo(
                 </div>
 
                 <div
-                  className={`px-3.5 py-2.5 rounded-2xl ${
+                  className={`px-3.5 py-2.5 ${UI_RADIUS_CLASSES.card} ${
                     darkMode ? 'bg-white/[0.03]' : 'bg-black/[0.025]'
                   }`}
                 >
@@ -353,7 +354,7 @@ export const WritingHeatmapMatrixDialog = React.memo(
               {/* 悬停单日明细平滑读数条（SmoothSwap 零抖动切换） */}
               <div className="px-5 pb-2.5">
                 <div
-                  className={`px-3.5 py-2 rounded-2xl flex items-center justify-between gap-3 min-h-[38px] ${
+                  className={`px-3.5 py-2 ${UI_RADIUS_CLASSES.card} flex items-center justify-between gap-3 min-h-[38px] ${
                     darkMode ? 'bg-white/[0.03]' : 'bg-black/[0.025]'
                   }`}
                 >
@@ -419,7 +420,7 @@ export const WritingHeatmapMatrixDialog = React.memo(
                 <SmoothCollapse open={Boolean(pendingCreateDateKey)} transition={uiSpring}>
                   <div
                     data-testid="heatmap-missing-daily-note-bar"
-                    className={`mb-3 px-3.5 py-2 rounded-2xl flex items-center justify-between gap-3 text-xs ${
+                    className={`mb-3 px-3.5 py-2 ${UI_RADIUS_CLASSES.card} flex items-center justify-between gap-3 text-xs ${
                       darkMode
                         ? 'bg-white/[0.04] border border-white/[0.08]'
                         : 'bg-black/[0.03] border border-black/[0.08]'

@@ -2,6 +2,7 @@ import React from 'react';
 import type { Transition } from 'motion/react';
 import { ArrowUpRight, Cloud, Info, LayoutTemplate, PanelTop, Volume2 } from 'lucide-react';
 import type { CloudSyncController } from '../../../hooks/useCloudSync';
+import { UI_RADIUS_CLASSES } from '../../../theme';
 
 const CloudSyncCard = React.lazy(() =>
   import('../CloudSyncCard').then((m) => ({ default: m.CloudSyncCard }))
@@ -849,7 +850,7 @@ export function buildWorkspaceItems({
                 }}
                 className="flex-1 h-1.5 rounded-lg appearance-none bg-[var(--surface-track)] accent-[var(--accent-primary)] cursor-pointer"
               />
-              <div className="flex items-center rounded-md px-1.5 py-0.5 bg-[var(--surface-input-subtle)] border border-[var(--border-subtle)] focus-ring-within transition-colors">
+              <div className={`flex items-center ${UI_RADIUS_CLASSES.card} px-1.5 py-0.5 bg-[var(--surface-input-subtle)] border border-[var(--border-subtle)] focus-ring-within transition-colors`}>
                 <input
                   type="number"
                   aria-label="打字音效音量百分比"

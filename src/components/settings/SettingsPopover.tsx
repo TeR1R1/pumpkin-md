@@ -22,7 +22,7 @@ import { resolveDomainsForEntryIds } from './settingsDomainIndex';
 import { usePinContextMenu } from './usePinContextMenu';
 import { PinContextMenuPortal } from './PinContextMenuPortal';
 import { shallowEqualProps } from '../../utils/memoHelpers';
-import { FLOATING_RADIUS_CLASSES, getSurfaceClass, SURFACE_SHADOW_VARS } from '../../theme';
+import { FLOATING_RADIUS_CLASSES, UI_RADIUS_CLASSES, getSurfaceClass, SURFACE_SHADOW_VARS } from '../../theme';
 import { Z_CLASS, Z_INDEX } from '../../constants/zIndex';
 import { useMotionConfig } from '../../contexts/MotionConfigContext';
 import { SmoothResizeContainer, SmoothSwap } from '../MotionPrimitives';
@@ -138,7 +138,7 @@ function PinnedQuickCardItem({
                 onKeyboardReorder(entryId, card.title, 1);
               }
             }}
-            className="p-1 rounded-md text-[var(--text-muted)]/80 group-hover/qcard:text-[var(--text-muted)] cursor-grab active:cursor-grabbing touch-none"
+            className={`p-1 ${UI_RADIUS_CLASSES.card} text-[var(--text-muted)]/80 group-hover/qcard:text-[var(--text-muted)] cursor-grab active:cursor-grabbing touch-none`}
           >
             <GripVertical className="w-3.5 h-3.5" />
           </button>
@@ -237,7 +237,7 @@ function PinnedQuickSingleItem({
                 onKeyboardReorder(entryId, singleItem.label, 1);
               }
             }}
-            className="p-1 rounded-md text-[var(--text-muted)]/80 group-hover/qitem:text-[var(--text-muted)] cursor-grab active:cursor-grabbing touch-none"
+            className={`p-1 ${UI_RADIUS_CLASSES.card} text-[var(--text-muted)]/80 group-hover/qitem:text-[var(--text-muted)] cursor-grab active:cursor-grabbing touch-none`}
           >
             <GripVertical className="w-3.5 h-3.5" />
           </button>

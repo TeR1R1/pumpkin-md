@@ -16,6 +16,7 @@ import { FileNode } from '../../types/editor';
 import { useMotionConfig } from '../../contexts/MotionConfigContext';
 import type { ExplorerSlice } from '../../hooks/useAppSlices';
 import { SmoothCollapse } from '../MotionPrimitives';
+import { UI_RADIUS_CLASSES } from '../../theme';
 import { computeTreeKeyAction, type VisibleTreeEntry } from './treeKeyboardNav';
 
 interface ExplorerFileTreeProps {
@@ -275,7 +276,7 @@ export const ExplorerFileTree = React.memo(function ExplorerFileTree({
                 }
               }}
               style={{ paddingLeft: `${depth * 14 + 12}px` }}
-              className={`group relative flex items-center justify-between pr-2.5 py-1.5 rounded-xl text-xs cursor-pointer transition-colors duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/70 ${
+              className={`group relative flex items-center justify-between pr-2.5 py-1.5 rounded-xl text-xs cursor-pointer transition-colors duration-100 ${
                 isDropTarget
                   ? darkMode
                     ? 'ring-1 ring-[#A8C7FA]/75 bg-[#A8C7FA]/16 text-[#E3E3E3]'
@@ -364,7 +365,7 @@ export const ExplorerFileTree = React.memo(function ExplorerFileTree({
                     }}
                     onBlur={handleConfirmRename}
                     onClick={(e) => e.stopPropagation()}
-                    className="w-full h-6 px-2 text-xs leading-6 rounded-md bg-[var(--surface-input)] text-[var(--text-primary)] ring-1 ring-[var(--focus-ring-color)] focus-ring-surface"
+                    className={`w-full h-6 px-2 text-xs leading-6 ${UI_RADIUS_CLASSES.card} bg-[var(--surface-input)] text-[var(--text-primary)] ring-1 ring-[var(--focus-ring-color)] focus-ring-surface`}
                   />
                 ) : (
                   <span className="truncate leading-6">{node.name}</span>

@@ -578,7 +578,7 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
             onPointerDown={handleResizePointerDown}
             onKeyDown={handleResizeKeyDown}
             title="拖拽或按 ←/→ 键调节分屏宽度 (25%–65%，按住 Shift 步进 5%)"
-            className={`group absolute left-0 top-0 bottom-0 w-2 -ml-1 ${Z_CLASS.editorToolbar} cursor-col-resize flex items-center justify-center select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/70 rounded-full`}
+            className={`group absolute left-0 top-0 bottom-0 w-2 -ml-1 ${Z_CLASS.editorToolbar} cursor-col-resize flex items-center justify-center select-none rounded-full`}
           >
             <div
               className={`w-[2px] h-12 rounded-full transition-[height,background-color] duration-150 ${
