@@ -1,4 +1,4 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useRef } from 'react';
 import type { EditorStateAndPrefs } from '../useEditorStateAndPrefs';
 import type { DualLayerMetricsState } from '../useDualLayerMetrics';
 
@@ -32,32 +32,24 @@ export type DualLayerViewportScrollDeps = Pick<
   Pick<DualLayerMetricsState, 'getSelectionBoundingBox'>;
 
 /** 管理 O(log N) 视口虚拟化行区间同步、编辑器滚动监听及阅读/分屏比例滚动联动 */
-export function useDualLayerViewportScroll({
-  readableMdMode,
-  expSplitView,
-  splitViewMode,
-  exactLineHeightPx,
-  currentDoc,
-  selectionPopupPos,
-  contextMenu,
-  setViewportLineRange,
-  setSelectionPopupPos,
-  setContextMenu,
-  editorScrollRef,
-  readableScrollRef,
-  splitScrollRef,
-  scrollSyncLockRef,
-  viewportScrollRafRef,
-  selectionScrollRestoreTimerRef,
-  virtualTaRef,
-  isMouseSelectingRef,
-  docLineIndexRef,
-  docLayoutHeightsRef,
-  saveDocScrollPosition,
-  markScrollContainerActive,
-  updateReadingProgress,
-  getSelectionBoundingBox,
-}: DualLayerViewportScrollDeps) {
+export function useDualLayerViewportScroll(deps: DualLayerViewportScrollDeps) {
+  const {
+    readableMdMode,
+    setViewportLineRange,
+    setSelectionPopupPos,
+    setContextMenu,
+    editorScrollRef,
+    readableScrollRef,
+    splitScrollRef,
+    scrollSyncLockRef,
+    viewportScrollRafRef,
+    selectionScrollRestoreTimerRef,
+    virtualTaRef,
+    isMouseSelectingRef,
+    docLineIndexRef,
+    docLayoutHeightsRef,
+  } = deps;
+
   // 基于内存高度表以 O(log N) 计算可见行区间与上下缓冲（零强制 DOM 重排）
   const syncViewportLineRange = useCallback(
     (overrideEl?: HTMLElement | null) => {
@@ -106,34 +98,44 @@ export function useDualLayerViewportScroll({
     [readableMdMode]
   );
 
-  const handleEditorContainerScroll = (e?: React.UIEvent<HTMLElement>) => {
-    const scrollEl = e?.currentTarget || editorScrollRef.current;
-    if (selectionPopupPos) {
-      setSelectionPopupPos(null);
-    }
-    if (contextMenu) {
-      setContextMenu(null);
-    }
+  // 将易变瞬时 UI 状态与文档路径收口到 ref，确保 onScroll 回调引用稳定以维持 DualLayerCanvas 的 React.memo
+  const latestScrollStateRef = useRef(deps);
+  latestScrollStateRef.current = deps;
+  const syncViewportLineRangeRef = useRef(syncViewportLineRange);
+  syncViewportLineRangeRef.current = syncViewportLineRange;
+
+  const recordScroll = (scrollEl: HTMLElement | null, mode: 'editor' | 'readable') => {
+    const d = latestScrollStateRef.current;
     if (scrollEl && scrollEl.getAttribute('data-restoring-scroll') !== 'true') {
-      const domDocPath = scrollEl.getAttribute('data-doc-path') || currentDoc?.path;
-      if (domDocPath && domDocPath === currentDoc?.path) {
-        saveDocScrollPosition(domDocPath, 'editor', scrollEl.scrollTop);
+      const curPath = d.currentDoc?.path;
+      const domDocPath = scrollEl.getAttribute('data-doc-path') || curPath;
+      if (domDocPath && domDocPath === curPath) {
+        d.saveDocScrollPosition(domDocPath, mode, scrollEl.scrollTop);
       }
     }
-    markScrollContainerActive(scrollEl);
-    updateReadingProgress(scrollEl);
+    d.markScrollContainerActive(scrollEl);
+    d.updateReadingProgress(scrollEl);
+  };
+
+  const handleEditorContainerScroll = useCallback((e?: React.UIEvent<HTMLElement>) => {
+    const d = latestScrollStateRef.current;
+    const scrollEl = e?.currentTarget || editorScrollRef.current;
+    if (d.selectionPopupPos) setSelectionPopupPos(null);
+    if (d.contextMenu) setContextMenu(null);
+    recordScroll(scrollEl, 'editor');
 
     if (viewportScrollRafRef.current === null) {
       viewportScrollRafRef.current = requestAnimationFrame(() => {
         viewportScrollRafRef.current = null;
-        syncViewportLineRange();
+        const rd = latestScrollStateRef.current;
+        syncViewportLineRangeRef.current();
 
         // 双向行比例同步：左侧编辑器 -> 右侧实时预览
         if (
           scrollEl &&
-          expSplitView &&
-          splitViewMode === 'live-preview' &&
-          !readableMdMode &&
+          rd.expSplitView &&
+          rd.splitViewMode === 'live-preview' &&
+          !rd.readableMdMode &&
           splitScrollRef.current &&
           scrollSyncLockRef.current.source !== 'split'
         ) {
@@ -151,7 +153,7 @@ export function useDualLayerViewportScroll({
               const topY = Math.max(0, scrollEl.scrollTop - 24);
               const maxTopY = Math.max(1, maxLeft - 24);
               const lineIdx = layout.getLineAtY(topY);
-              const lineH = Math.max(1, layout.lineHeights[lineIdx] || exactLineHeightPx);
+              const lineH = Math.max(1, layout.lineHeights[lineIdx] || rd.exactLineHeightPx);
               const fracLine =
                 lineIdx + Math.max(0, (topY - layout.lineTopOffsets[lineIdx]) / lineH);
               const maxTopLine = Math.max(1, layout.getLineAtY(maxTopY));
@@ -159,16 +161,13 @@ export function useDualLayerViewportScroll({
             }
             const targetRightTop = ratio * maxRight;
             if (Math.abs(rightEl.scrollTop - targetRightTop) > 1.5) {
-              scrollSyncLockRef.current.source = 'editor';
-              if (scrollSyncLockRef.current.timer !== null) {
-                window.clearTimeout(scrollSyncLockRef.current.timer);
-              }
+              const lock = scrollSyncLockRef.current;
+              lock.source = 'editor';
+              if (lock.timer !== null) window.clearTimeout(lock.timer);
               rightEl.scrollTop = targetRightTop;
-              scrollSyncLockRef.current.timer = window.setTimeout(() => {
-                if (scrollSyncLockRef.current.source === 'editor') {
-                  scrollSyncLockRef.current.source = null;
-                }
-                scrollSyncLockRef.current.timer = null;
+              lock.timer = window.setTimeout(() => {
+                if (lock.source === 'editor') lock.source = null;
+                lock.timer = null;
               }, 90);
             }
           }
@@ -181,51 +180,40 @@ export function useDualLayerViewportScroll({
       window.clearTimeout(selectionScrollRestoreTimerRef.current);
       selectionScrollRestoreTimerRef.current = null;
     }
-    const selStart = virtualTaRef.current.start;
-    const selEnd = virtualTaRef.current.end;
-    if (selStart !== selEnd && !isMouseSelectingRef.current) {
+    const vta = virtualTaRef.current;
+    if (vta.start !== vta.end && !isMouseSelectingRef.current) {
       selectionScrollRestoreTimerRef.current = window.setTimeout(() => {
         selectionScrollRestoreTimerRef.current = null;
-        const curStart = virtualTaRef.current.start;
-        const curEnd = virtualTaRef.current.end;
-        const fullVal = virtualTaRef.current.value;
+        const { start: curStart, end: curEnd, value: fullVal } = virtualTaRef.current;
         const activeScrollEl = editorScrollRef.current;
         if (
           curStart !== curEnd &&
           activeScrollEl &&
           fullVal.slice(curStart, curEnd).trim().length > 0
         ) {
-          const box = getSelectionBoundingBox(curStart, curEnd, fullVal);
+          const box = latestScrollStateRef.current.getSelectionBoundingBox(
+            curStart,
+            curEnd,
+            fullVal
+          );
           const scrollRect = activeScrollEl.getBoundingClientRect();
-          if (
-            box &&
-            box.bottom > scrollRect.top + 16 &&
-            box.top < scrollRect.bottom - 16
-          ) {
+          if (box && box.bottom > scrollRect.top + 16 && box.top < scrollRect.bottom - 16) {
             setSelectionPopupPos(box);
           }
         }
       }, 150);
     }
-  };
+  }, []);
 
-  const handleReadableContainerScroll = (e?: React.UIEvent<HTMLElement>) => {
-    const scrollEl = e?.currentTarget || readableScrollRef.current;
-    if (scrollEl && scrollEl.getAttribute('data-restoring-scroll') !== 'true') {
-      const domDocPath = scrollEl.getAttribute('data-doc-path') || currentDoc?.path;
-      if (domDocPath && domDocPath === currentDoc?.path) {
-        saveDocScrollPosition(domDocPath, 'readable', scrollEl.scrollTop);
-      }
-    }
-    markScrollContainerActive(scrollEl);
-    updateReadingProgress(scrollEl);
+  const handleReadableContainerScroll = useCallback((e?: React.UIEvent<HTMLElement>) => {
+    recordScroll(e?.currentTarget || readableScrollRef.current, 'readable');
     if (viewportScrollRafRef.current === null) {
       viewportScrollRafRef.current = requestAnimationFrame(() => {
         viewportScrollRafRef.current = null;
-        syncViewportLineRange();
+        syncViewportLineRangeRef.current();
       });
     }
-  };
+  }, []);
 
   return {
     syncViewportLineRange,

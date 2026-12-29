@@ -453,6 +453,9 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
       // Synchronously update caret visual coordinates so arrow keys and IME composition never lag or lose anchor
       let measuredCaretRect: { left: number; top: number; height: number; charWidth: number } | null =
         null;
+      // 将代理 <textarea> 的内联样式写入延后至全部几何读取完成后统一提交，避免读写交错触发强制同步回流
+      let pendingProxyLeft = '';
+      let pendingProxyTop = '';
       if (highlightPreRef.current && (start === end || isComposingRef.current)) {
         const lines = val === idxObj.content ? idxObj.lines : val.split('\n');
         const syncRect = measureSingleLineCaretRect(
@@ -466,10 +469,8 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
           caretVisualStore.setVisualCaretRect(syncRect);
           if (!isComposingRef.current) {
             imeAnchorRectRef.current = syncRect;
-            if (textareaRef.current) {
-              textareaRef.current.style.left = `${Math.max(0, syncRect.left)}px`;
-              textareaRef.current.style.top = `${Math.max(0, syncRect.top)}px`;
-            }
+            pendingProxyLeft = `${Math.max(0, syncRect.left)}px`;
+            pendingProxyTop = `${Math.max(0, syncRect.top)}px`;
           }
           triggerCaretVisualActivity(syncRect, activeCursorLine, isTypingEvent);
         }
@@ -681,6 +682,13 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
             suppressSmoothCaretForCurrentFrame();
           }
         }
+      }
+
+      // 统一写阶段：所有同步几何读取完成后再落盘代理 <textarea> 坐标，且仅在目标像素值变化时写入
+      if (pendingProxyLeft && textareaRef.current) {
+        const s = textareaRef.current.style;
+        if (s.left !== pendingProxyLeft) s.left = pendingProxyLeft;
+        if (s.top !== pendingProxyTop) s.top = pendingProxyTop;
       }
     },
     [

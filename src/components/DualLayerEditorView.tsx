@@ -1052,6 +1052,8 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     cancelActiveTableMotionAnims();
     const scrollEl = editorScrollRef.current;
     const scrollTopBeforeSync = scrollEl ? scrollEl.scrollTop : 0;
+    // 在代理 <textarea> 样式写入前先读取 <pre> 净高度，消除提交阶段的读写交错同步回流
+    const curPreHeightBeforeSync = preEl ? preEl.offsetHeight : 0;
     if (pendingTypingCaretSyncRef.current && textareaRef.current) {
       pendingTypingCaretSyncRef.current = false;
       updateCursorAndSelectionMetrics(textareaRef.current, true, true);
@@ -1072,7 +1074,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     let prevPreHeightForFold = 0;
     let curPreHeightForFold = 0;
     if (preEl) {
-      const curPreHeight = preEl.offsetHeight;
+      const curPreHeight = curPreHeightBeforeSync;
       curPreHeightForFold = curPreHeight;
       const prevH = prevPreHeightRef.current;
       if (prevH.path === docPath && prevH.height > 0) {
@@ -2275,6 +2277,68 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
       activeLineRichPreviewItems.length > 0
   );
 
+  const blurHandlerDepsRef = useRef({
+    currentDoc,
+    saveDocScrollPosition,
+    saveFileToDisk,
+  });
+  blurHandlerDepsRef.current = {
+    currentDoc,
+    saveDocScrollPosition,
+    saveFileToDisk,
+  };
+
+  const handleProxyTextareaBlur = useCallback(
+    (e: React.FocusEvent<HTMLTextAreaElement>) => {
+      const {
+        currentDoc: latestDoc,
+        saveDocScrollPosition: latestSaveDocScrollPosition,
+        saveFileToDisk: latestSaveFileToDisk,
+      } = blurHandlerDepsRef.current;
+      const scrollEl = editorScrollRef.current;
+      const docPath = mountedDocPathRef.current || latestDoc?.path;
+      if (
+        scrollEl &&
+        docPath &&
+        scrollEl.getAttribute('data-restoring-scroll') !== 'true' &&
+        scrollEl.getAttribute('data-doc-path') === docPath
+      ) {
+        latestSaveDocScrollPosition(docPath, 'editor', scrollEl.scrollTop);
+      }
+      const nextTarget = e.relatedTarget as HTMLElement | null;
+      const nextToolbarEl = nextTarget?.closest?.(
+        '[data-editor-context-toolbar]'
+      ) as HTMLElement | null;
+      const nextToolbarId = nextToolbarEl?.getAttribute(
+        'data-editor-context-toolbar'
+      ) as 'table' | 'selection' | 'line-helper' | null;
+      if (nextToolbarId) {
+        setActiveContextToolbar(nextToolbarId);
+      }
+      setEditorFocused(false);
+      isComposingRef.current = false;
+      setIsComposing(false);
+      if (!nextToolbarId) {
+        setSelectionPopupPos(null);
+      }
+      setSlashMenuState(null);
+      setWikilinkMenuState(null);
+      if (latestDoc && latestDoc.content !== latestDoc.savedContent) {
+        latestSaveFileToDisk(latestDoc.path, latestDoc.content, false);
+      }
+    },
+    [
+      editorScrollRef,
+      isComposingRef,
+      setActiveContextToolbar,
+      setEditorFocused,
+      setIsComposing,
+      setSelectionPopupPos,
+      setSlashMenuState,
+      setWikilinkMenuState,
+    ]
+  );
+
   const readableTotalLines = docLineIndex.lines.length;
   // Never degrade core inline Markdown morph animations on large documents;
   // only disable when user explicitly chooses minimal preset or OS prefers-reduced-motion.
@@ -2413,39 +2477,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
                     bindProxyTextarea={bindProxyTextarea}
                     setEditorFocused={setEditorFocused}
                     updateCursorAndSelectionMetrics={updateCursorAndSelectionMetrics}
-                    onBlur={(e) => {
-                      const scrollEl = editorScrollRef.current;
-                      const docPath = mountedDocPathRef.current || currentDoc.path;
-                      if (
-                        scrollEl &&
-                        docPath &&
-                        scrollEl.getAttribute('data-restoring-scroll') !== 'true' &&
-                        scrollEl.getAttribute('data-doc-path') === docPath
-                      ) {
-                        saveDocScrollPosition(docPath, 'editor', scrollEl.scrollTop);
-                      }
-                      const nextTarget = e.relatedTarget as HTMLElement | null;
-                      const nextToolbarEl = nextTarget?.closest?.(
-                        '[data-editor-context-toolbar]'
-                      ) as HTMLElement | null;
-                      const nextToolbarId = nextToolbarEl?.getAttribute(
-                        'data-editor-context-toolbar'
-                      ) as 'table' | 'selection' | 'line-helper' | null;
-                      if (nextToolbarId) {
-                        setActiveContextToolbar(nextToolbarId);
-                      }
-                      setEditorFocused(false);
-                      isComposingRef.current = false;
-                      setIsComposing(false);
-                      if (!nextToolbarId) {
-                        setSelectionPopupPos(null);
-                      }
-                      setSlashMenuState(null);
-                      setWikilinkMenuState(null);
-                      if (currentDoc.content !== currentDoc.savedContent) {
-                        saveFileToDisk(currentDoc.path, currentDoc.content, false);
-                      }
-                    }}
+                    onBlur={handleProxyTextareaBlur}
                     ariaActiveDescendant={activeCompletionDescendantId}
                     ariaControls={activeCompletionListboxId}
                     ariaExpanded={Boolean(activeCompletionListboxId)}
