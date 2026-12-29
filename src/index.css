@@ -603,9 +603,17 @@ textarea[data-editor-proxy="true"]:focus-visible {
 [data-md-instant-morph="true"] .md-hr-line-bar,
 [data-md-instant-morph="true"] .md-heading-fold-trigger,
 [data-md-instant-morph="true"] .md-heading-fold-chevron,
-[data-md-instant-morph="true"] .md-heading-fold-summary {
+[data-md-instant-morph="true"] .md-heading-fold-summary,
+[data-md-instant-morph="true"] .md-inline-cmd,
+[data-md-instant-morph="true"] .md-inline-cmd-inactive,
+[data-md-instant-morph="true"] .md-inline-cmd-inactive::after {
   transition: none !important;
   animation: none !important;
+}
+
+[data-md-instant-morph="true"] .md-inline-cmd-inactive:active,
+[data-md-instant-morph="true"] .md-inline-cmd-inactive:active::after {
+  transform: none !important;
 }
 
 [data-md-instant-morph="true"] .editor-custom-caret:not(.is-fading-out),
@@ -1119,7 +1127,19 @@ textarea[data-editor-proxy="true"]:focus-visible {
 
 /* --- Editor Inactive Line: Atomic Non-Wrapping Controls --- */
 .md-inline-cmd-inactive {
+  display: inline-block;
+  line-height: 1.35;
+  vertical-align: baseline;
   white-space: nowrap;
+  transition:
+    background-color calc(150ms * var(--md-anim-scale, 1)) ease,
+    color calc(150ms * var(--md-anim-scale, 1)) ease,
+    box-shadow calc(150ms * var(--md-anim-scale, 1)) ease,
+    transform calc(120ms * var(--md-anim-scale, 1)) cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.md-inline-cmd-inactive:active {
+  transform: scale(0.975);
 }
 
 /* --- Editor Inactive Line: Toggle (Miniature Sliding Pill Switch) --- */
@@ -1199,11 +1219,25 @@ textarea[data-editor-proxy="true"]:focus-visible {
 
 .md-inline-cmd-inactive[data-inline-cmd-type="cycle"][data-inline-cmd-variant="cycle"]::after {
   content: ' · ' attr(data-inline-cmd-state) ' ⇄';
-  display: inline;
+  display: inline-block;
+  min-width: calc(var(--inline-cycle-slot-w, 2em) + 3.2em);
+  text-align: center;
   font-size: 0.82em;
   color: var(--accent-primary);
   opacity: 0.88;
   pointer-events: none;
+  transition:
+    opacity calc(160ms * var(--md-anim-scale, 1)) ease,
+    color calc(160ms * var(--md-anim-scale, 1)) ease,
+    transform calc(160ms * var(--md-anim-scale, 1)) cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.md-inline-cmd-inactive[data-inline-cmd-type="cycle"][data-inline-cmd-variant="cycle"]:hover::after {
+  opacity: 1;
+}
+
+.md-inline-cmd-inactive[data-inline-cmd-type="cycle"][data-inline-cmd-variant="cycle"]:active::after {
+  transform: scale(0.96);
 }
 
 .md-inline-cmd-inactive[data-inline-cmd-type="cycle"][data-inline-cmd-variant="option"][data-inline-cmd-active="false"] {
@@ -1224,13 +1258,25 @@ textarea[data-editor-proxy="true"]:focus-visible {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-primary) 28%, transparent);
 }
 
-.md-inline-cmd-inactive[data-inline-cmd-type="cycle"][data-inline-cmd-variant="option"][data-inline-cmd-active="true"]::after {
-  content: ' ✓';
-  display: inline;
+.md-inline-cmd-inactive[data-inline-cmd-type="cycle"][data-inline-cmd-variant="option"]::after {
+  content: '✓';
+  display: inline-block;
+  width: 1.05em;
+  margin-left: 0.14em;
+  text-align: center;
   font-size: 0.8em;
   color: var(--accent-primary);
-  opacity: 0.9;
+  opacity: 0;
+  transform: scale(0.65);
   pointer-events: none;
+  transition:
+    opacity calc(160ms * var(--md-anim-scale, 1)) ease,
+    transform calc(180ms * var(--md-anim-scale, 1)) cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.md-inline-cmd-inactive[data-inline-cmd-type="cycle"][data-inline-cmd-variant="option"][data-inline-cmd-active="true"]::after {
+  opacity: 0.92;
+  transform: scale(1);
 }
 
 /* --- Editor Inactive Line: Action (Borderless Frosted Micro-Trigger) --- */
@@ -1267,8 +1313,14 @@ textarea[data-editor-proxy="true"]:focus-visible {
 
 @media (prefers-reduced-motion: reduce) {
   .md-inline-cmd,
+  .md-inline-cmd-inactive,
   .md-inline-cmd-inactive::after {
     transition: none !important;
+    animation: none !important;
+  }
+  .md-inline-cmd-inactive:active,
+  .md-inline-cmd-inactive:active::after {
+    transform: none !important;
   }
 }
 /* 超长句柔和波浪提示：零盒模型增量、严格保持 .editor-sync-layer 字符坐标锁定 */

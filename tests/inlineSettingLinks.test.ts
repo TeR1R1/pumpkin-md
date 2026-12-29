@@ -4,12 +4,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   ACTION_LABELS,
+  ENUM_VALUE_LABELS,
   SETTING_ENUM_ALLOWLIST,
   SETTING_LABELS,
   classifyInlineCommandControlType,
   extractInlineProtocolUrls,
   findInlineCommandTokenAtColumn,
+  getInlineCommandCandidateLabels,
+  getInlineCycleSlotSpec,
+  getInlineSettingCandidateLabels,
   isInlineProtocolUrl,
+  measureInlineLabelSlotWidthEm,
+  measureInlineLabelWidthEm,
   parseInlineProtocolUrl,
   resolveInlineCommandVisualState,
   type InlineActionName,
@@ -503,6 +509,43 @@ describe('内联设置与功能超链接协议 (setting: / action:)', () => {
       assert.ok(extracted.length >= 25, `期望至少 25 条协议链接，实际 ${extracted.length}`);
       const invalid = extracted.filter((item) => item.parsed === null);
       assert.deepEqual(invalid, []);
+    });
+  });
+
+  describe('等宽防抖候选标签与槽位宽度纯函数计算', () => {
+    it('按设置键返回全量候选中文展示标签（覆盖 ENUM_VALUE_LABELS 与主题模式标签）', () => {
+      assert.deepEqual(getInlineSettingCandidateLabels('theme'), ['深色', '浅色', '跟随系统']);
+      assert.deepEqual(getInlineSettingCandidateLabels('fontStyle'), ['无衬线', '衬线', '等宽']);
+      assert.deepEqual(getInlineSettingCandidateLabels('tableVisualStyle'), ['极简', '线框', '斑马纹']);
+      assert.deepEqual(getInlineSettingCandidateLabels('showLineNumbers'), []);
+
+      for (const enumKey of Object.keys(ENUM_VALUE_LABELS) as InlineSettingKey[]) {
+        const labels = getInlineSettingCandidateLabels(enumKey);
+        assert.deepEqual(labels, Object.values(ENUM_VALUE_LABELS[enumKey]));
+      }
+    });
+
+    it('正确度量中英文标签宽度并计算轮换控件最大等宽槽位', () => {
+      assert.equal(measureInlineLabelWidthEm('深色'), 2);
+      assert.equal(measureInlineLabelWidthEm('无衬线'), 3);
+      assert.equal(measureInlineLabelWidthEm('跟随系统'), 4);
+      assert.equal(measureInlineLabelSlotWidthEm(['深色', '浅色', '跟随系统']), 4);
+      assert.equal(measureInlineLabelSlotWidthEm(['极简', '线框', '斑马纹']), 3);
+
+      const themeCmd = parseInlineProtocolUrl('setting:theme=toggle')!;
+      const themeSpec = getInlineCycleSlotSpec(themeCmd, '深色');
+      assert.deepEqual(themeSpec.candidateLabels, ['深色', '浅色', '跟随系统']);
+      assert.equal(themeSpec.maxSlotWidthEm, 4);
+
+      const fontCmd = parseInlineProtocolUrl('setting:fontStyle')!;
+      const fontSpec = getInlineCycleSlotSpec(fontCmd, '衬线');
+      assert.deepEqual(fontSpec.candidateLabels, ['无衬线', '衬线', '等宽']);
+      assert.equal(fontSpec.maxSlotWidthEm, 3);
+
+      const readModeCmd = parseInlineProtocolUrl('action:toggleReadMode')!;
+      assert.deepEqual(getInlineCommandCandidateLabels(readModeCmd), ['阅读态', '编辑态']);
+      const readModeSpec = getInlineCycleSlotSpec(readModeCmd, '阅读态');
+      assert.equal(readModeSpec.maxSlotWidthEm, 3);
     });
   });
 });

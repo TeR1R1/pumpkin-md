@@ -18,7 +18,7 @@ import {
   resolveWikilinkPath,
   type WikilinkEmbedResolveResult,
 } from '../utils/wikilinkHelpers';
-import { SmoothCollapse } from './MotionPrimitives';
+import { SmoothCollapse, SmoothResizeContainer } from './MotionPrimitives';
 
 export interface WikilinkEmbedContext {
   /** 当前工作区全部常规文档路径 */
@@ -76,7 +76,7 @@ export const WikilinkEmbedCard = React.memo(function WikilinkEmbedCard({
     content: string | null;
     loading: boolean;
   } | null>(null);
-  const { uiSpring, reducedMotion } = useMotionConfig();
+  const { uiSpring, pressDetent, reducedMotion } = useMotionConfig();
 
   const fullRef = useMemo(() => formatWikilinkRef(target, heading), [target, heading]);
 
@@ -223,10 +223,12 @@ export const WikilinkEmbedCard = React.memo(function WikilinkEmbedCard({
           compact ? 'px-3 py-1.5' : 'px-3.5 py-2'
         } select-none`}
       >
-        <button
+        <motion.button
           type="button"
           data-testid="wikilink-embed-toggle"
           aria-expanded={expanded}
+          whileTap={reducedMotion ? undefined : { scale: pressDetent.scale }}
+          transition={reducedMotion ? INSTANT_TRANSITION : pressDetent.transition}
           onClick={(e) => {
             e.stopPropagation();
             setExpanded((prev) => !prev);
@@ -253,12 +255,14 @@ export const WikilinkEmbedCard = React.memo(function WikilinkEmbedCard({
               </span>
             </>
           )}
-        </button>
+        </motion.button>
 
         {onWikilinkClick && fullRef && (
-          <button
+          <motion.button
             type="button"
             data-testid="wikilink-embed-jump-btn"
+            whileTap={reducedMotion ? undefined : { scale: pressDetent.scale }}
+            transition={reducedMotion ? INSTANT_TRANSITION : pressDetent.transition}
             onClick={(e) => {
               e.stopPropagation();
               onWikilinkClick(fullRef);
@@ -268,16 +272,19 @@ export const WikilinkEmbedCard = React.memo(function WikilinkEmbedCard({
           >
             <span>{displayHeadingLabel ? '定位章节' : '打开原文档'}</span>
             <ArrowUpRight className="w-3 h-3 shrink-0" />
-          </button>
+          </motion.button>
         )}
       </div>
 
-      {/* 平滑折叠嵌入正文区域 */}
+      {/* 平滑折叠与异步加载平滑展开嵌入正文区域 */}
       <SmoothCollapse open={expanded}>
-        <div
-          className={`${
-            compact ? 'px-3 pt-0.5 pb-2.5 text-[13px] max-h-52' : 'px-4 pt-1 pb-3.5 text-[0.94em] max-h-[380px]'
-          } overflow-y-auto`}
+        <SmoothResizeContainer
+          axis="height"
+          maxHeight={compact ? 208 : 380}
+          scrollable
+          contentClassName={
+            compact ? 'px-3 pt-0.5 pb-2.5 text-[13px]' : 'px-4 pt-1 pb-3.5 text-[0.94em]'
+          }
         >
           {!embedContext ? (
             <div className="flex items-center gap-1.5 text-xs text-[var(--text-muted)] py-1">
@@ -324,7 +331,7 @@ export const WikilinkEmbedCard = React.memo(function WikilinkEmbedCard({
               {displayHeadingLabel ? '该章节暂无正文内容' : '目标文档暂无正文内容'}
             </div>
           )}
-        </div>
+        </SmoothResizeContainer>
       </SmoothCollapse>
     </div>
   );

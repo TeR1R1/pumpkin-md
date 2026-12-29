@@ -292,6 +292,106 @@ export const ENUM_VALUE_LABELS: Readonly<Record<string, Readonly<Record<string, 
   animPreset: { spring: '弹簧', smooth: '柔和', snappy: '利落', minimal: '极简' },
 };
 
+export interface InlineCycleSlotSpec {
+  /** 当前控件所有可能出现的中文候选状态标签（用于等宽占位与零偏移切换） */
+  readonly candidateLabels: readonly string[];
+  /** 所有候选标签中的最大等宽槽位度量值（单位 em） */
+  readonly maxSlotWidthEm: number;
+}
+
+const READ_MODE_ACTION_LABELS: readonly string[] = ['阅读态', '编辑态'];
+
+/**
+ * 按设置键返回全部候选中文展示标签（覆盖 ENUM_VALUE_LABELS 与主题模式标签）。
+ * 非枚举设置键返回空数组。
+ */
+export function getInlineSettingCandidateLabels(key: InlineSettingKey): readonly string[] {
+  const enumLabels = ENUM_VALUE_LABELS[key];
+  if (!enumLabels) return [];
+  const seen = new Set<string>();
+  const labels: string[] = [];
+  for (const label of Object.values(enumLabels)) {
+    if (label && !seen.has(label)) {
+      seen.add(label);
+      labels.push(label);
+    }
+  }
+  return labels;
+}
+
+/**
+ * 按解析后的内嵌协议指令返回轮换态所有候选中文展示标签。
+ */
+export function getInlineCommandCandidateLabels(
+  cmd: ParsedInlineProtocolCommand
+): readonly string[] {
+  if (cmd.kind === 'action') {
+    return cmd.action === 'toggleReadMode' ? READ_MODE_ACTION_LABELS : [];
+  }
+  return getInlineSettingCandidateLabels(cmd.key);
+}
+
+/**
+ * 计算单个展示标签的近似等宽排版度量值（单位 em）：
+ * 全角/CJK 字符记 1.0em，空格记 0.35em，其余半角字符记 0.58em。
+ */
+export function measureInlineLabelWidthEm(label: string): number {
+  let width = 0;
+  for (const ch of label) {
+    const code = ch.codePointAt(0) ?? 0;
+    if (ch === ' ') {
+      width += 0.35;
+    } else if (
+      (code >= 0x2e80 && code <= 0x9fff) ||
+      (code >= 0xac00 && code <= 0xd7af) ||
+      (code >= 0xf900 && code <= 0xfaff) ||
+      (code >= 0xff00 && code <= 0xffef)
+    ) {
+      width += 1;
+    } else {
+      width += 0.58;
+    }
+  }
+  return Number(width.toFixed(2));
+}
+
+/**
+ * 计算候选标签集合的最长等宽槽位度量值（单位 em）。
+ */
+export function measureInlineLabelSlotWidthEm(labels: readonly string[]): number {
+  let maxWidth = 0;
+  for (const label of labels) {
+    const w = measureInlineLabelWidthEm(label);
+    if (w > maxWidth) {
+      maxWidth = w;
+    }
+  }
+  return maxWidth;
+}
+
+/**
+ * 返回轮换类内嵌控件的候选标签列表及最长等宽槽位宽度，供阅读态 StableLabelSlot
+ * 与编辑态非激活行 ::after 共用，保证切换时横向 0px 位移。
+ */
+export function getInlineCycleSlotSpec(
+  cmd: ParsedInlineProtocolCommand,
+  fallbackStateText?: string
+): InlineCycleSlotSpec {
+  const baseLabels = getInlineCommandCandidateLabels(cmd);
+  const candidateLabels =
+    fallbackStateText && !baseLabels.includes(fallbackStateText)
+      ? [...baseLabels, fallbackStateText]
+      : baseLabels.length > 0
+      ? baseLabels
+      : fallbackStateText
+      ? [fallbackStateText]
+      : [];
+  return {
+    candidateLabels,
+    maxSlotWidthEm: measureInlineLabelSlotWidthEm(candidateLabels),
+  };
+}
+
 /** 判断字符串是否以 `setting:` 或 `action:` 受控协议开头 */
 export function isInlineProtocolUrl(rawUrl: string | undefined | null): boolean {
   if (!rawUrl || typeof rawUrl !== 'string') return false;
