@@ -34,6 +34,7 @@ import {
 } from '../workspace';
 import {
   buildDailyNoteInitialContent,
+  hasExplicitDocDeepLink,
   resolveDailyNoteTarget,
 } from '../utils/dailyNoteHelpers';
 import {
@@ -93,6 +94,8 @@ export function useWorkspaceSync(
     dailyNoteFolder,
     dailyNoteDateFormat,
     dailyNoteUseTemplate,
+    dailyNoteCustomTemplate,
+    dailyNoteAutoOpenOnStart,
     setTabs,
     activeTabPath,
     setActiveTabPath,
@@ -260,6 +263,21 @@ export function useWorkspaceSync(
 
   const treeRef = useRef<FileNode[]>(tree);
   treeRef.current = tree;
+
+  const dailyNoteAutoOpenOnStartRef = useRef<boolean>(dailyNoteAutoOpenOnStart);
+  dailyNoteAutoOpenOnStartRef.current = dailyNoteAutoOpenOnStart;
+  const autoOpenDailyNoteTriggeredRef = useRef<boolean>(false);
+  const autoOpenDailyNoteTimerRef = useRef<number | null>(null);
+  const openDailyNoteRef = useRef<((targetDate?: Date) => Promise<void>) | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (autoOpenDailyNoteTimerRef.current !== null) {
+        window.clearTimeout(autoOpenDailyNoteTimerRef.current);
+        autoOpenDailyNoteTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const docCorpusListenersRef = useRef<Set<(event: DocCorpusUpdateEvent) => void>>(new Set());
   const subscribeDocCorpusUpdates = useCallback(
@@ -1069,6 +1087,7 @@ export function useWorkspaceSync(
         const nextTreeSig = computeTreeSignature(nextTree, mtimesMap);
         if (restoreSavedSession || nextTreeSig !== lastTreeSigRef.current) {
           lastTreeSigRef.current = nextTreeSig;
+          treeRef.current = nextTree;
           setTree(nextTree);
         }
         const existingFileSet = collectTreeFilePaths(nextTree);
@@ -1077,6 +1096,28 @@ export function useWorkspaceSync(
         if (syncOpenCleanTabs) {
           await syncOpenCleanTabsWithMtimes(provider, mtimesMap);
         }
+
+        const scheduleStartupDailyNoteAutoOpen = (): boolean => {
+          if (
+            !restoreSavedSession ||
+            autoOpenDailyNoteTriggeredRef.current ||
+            !dailyNoteAutoOpenOnStartRef.current ||
+            activeWorkspaceIdRef.current !== wsId
+          ) {
+            return false;
+          }
+          autoOpenDailyNoteTriggeredRef.current = true;
+          if (hasExplicitDocDeepLink()) return false;
+          if (autoOpenDailyNoteTimerRef.current !== null) {
+            window.clearTimeout(autoOpenDailyNoteTimerRef.current);
+          }
+          autoOpenDailyNoteTimerRef.current = window.setTimeout(() => {
+            autoOpenDailyNoteTimerRef.current = null;
+            if (activeWorkspaceIdRef.current !== wsId) return;
+            void openDailyNoteRef.current?.();
+          }, 0);
+          return true;
+        };
 
         if (restoreSavedSession && data.tree?.length > 0) {
           const parsedSavedPaths = readWorkspaceJson<unknown>(wsId, 'open_tab_paths', null);
@@ -1091,6 +1132,7 @@ export function useWorkspaceSync(
             setTabs([]);
             setActiveTabPath('');
             hydratedWorkspaceIdRef.current = wsId;
+            scheduleStartupDailyNoteAutoOpen();
             return;
           }
 
@@ -1233,6 +1275,7 @@ export function useWorkspaceSync(
               window.setTimeout(() => {
                 setDocLoadingInfo(null);
               }, 160);
+              scheduleStartupDailyNoteAutoOpen();
               return;
             }
             setDocLoadingInfo(null);
@@ -1240,7 +1283,9 @@ export function useWorkspaceSync(
 
           const firstNormalFile = findFirstFileInTree(data.tree);
           hydratedWorkspaceIdRef.current = wsId;
-          if (firstNormalFile) {
+          if (scheduleStartupDailyNoteAutoOpen()) {
+            // 启用“启动时自动打开今日笔记”时，直接由每日笔记接管首屏文档
+          } else if (firstNormalFile) {
             openFile(firstNormalFile.path, true);
           } else {
             setTabs([]);
@@ -1248,6 +1293,7 @@ export function useWorkspaceSync(
           }
         } else if (restoreSavedSession) {
           hydratedWorkspaceIdRef.current = wsId;
+          scheduleStartupDailyNoteAutoOpen();
         }
       } catch (err) {
         console.warn('[useWorkspaceSync] 获取工作区目录树失败:', {
@@ -1369,7 +1415,11 @@ export function useWorkspaceSync(
         }
       }
 
-      const initial = buildDailyNoteInitialContent(target.dateTitle, dailyNoteUseTemplate);
+      const initial = buildDailyNoteInitialContent(
+        target.dateTitle,
+        dailyNoteUseTemplate,
+        dailyNoteCustomTemplate
+      );
       await provider.writeFile(target.filePath, initial.content);
 
       const deleted = readWorkspaceJson<string[]>(wsId, 'deleted_paths', []);
@@ -1404,12 +1454,14 @@ export function useWorkspaceSync(
     dailyNoteFolder,
     dailyNoteDateFormat,
     dailyNoteUseTemplate,
+    dailyNoteCustomTemplate,
     openFile,
     openFileAtLocation,
     fetchTree,
     setExpandedDirs,
     showToast,
   ]);
+  openDailyNoteRef.current = openDailyNote;
 
   const { toggleFocusMode } = useGlobalShortcuts({
     state,

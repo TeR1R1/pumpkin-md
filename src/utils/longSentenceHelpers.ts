@@ -1,7 +1,20 @@
 import type { TextRange } from './focusRangeHelpers';
 
 export const CADENCE_MEDIUM_MAX = 28;
+export const MIN_VERY_LONG_SENTENCE_THRESHOLD = 25;
+export const MAX_VERY_LONG_SENTENCE_THRESHOLD = 120;
 export const DEFAULT_VERY_LONG_SENTENCE_THRESHOLD = 49;
+
+/** 统一校验并夹紧超长句阈值至 [25, 120] 整数区间 */
+export function normalizeVeryLongSentenceThreshold(
+  raw: number = DEFAULT_VERY_LONG_SENTENCE_THRESHOLD
+): number {
+  if (!Number.isFinite(raw)) return DEFAULT_VERY_LONG_SENTENCE_THRESHOLD;
+  return Math.max(
+    MIN_VERY_LONG_SENTENCE_THRESHOLD,
+    Math.min(MAX_VERY_LONG_SENTENCE_THRESHOLD, Math.round(raw))
+  );
+}
 
 const SENTENCE_END_PUNCT = new Set(['。', '！', '？', '.', '!', '?', '…']);
 const CLOSING_ENCLOSURES = new Set([
@@ -321,10 +334,7 @@ export function computeLongSentenceRangesByLine(
   const result = new Map<number, TextRange[]>();
   if (lines.length === 0) return result;
 
-  const normalizedThreshold = Math.max(
-    CADENCE_MEDIUM_MAX + 2,
-    Math.floor(veryLongThreshold)
-  );
+  const normalizedThreshold = normalizeVeryLongSentenceThreshold(veryLongThreshold);
   const skippedFlags = computeSkippedProseLineFlags(lines);
 
   for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {

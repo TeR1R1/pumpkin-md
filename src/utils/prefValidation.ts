@@ -31,6 +31,9 @@ export const PREF_NUMERIC_BOUNDS = {
   keySoundVolume: { fallback: 1.0, min: 0.01, max: 5.0 },
   pushAnimScale: { fallback: 1.0, min: 0.6, max: 1.4 },
   splitViewWidthPct: { fallback: 44, min: 25, max: 65, integer: true },
+  versionHistoryIntervalMinutes: { fallback: 5, min: 1, max: 60, integer: true },
+  versionHistoryMaxSnapshots: { fallback: 30, min: 5, max: 200, integer: true },
+  longSentenceThreshold: { fallback: 49, min: 25, max: 120, integer: true },
 } as const satisfies Record<string, NumericPrefBounds>;
 
 export type NumericPrefKey = keyof typeof PREF_NUMERIC_BOUNDS;

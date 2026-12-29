@@ -126,7 +126,9 @@ export interface DocumentMetricsAndBacklinksDeps {
     | 'activeWorkspace'
     | 'regularFilesList'
     | 'workspaceProviderRef'
-  >;
+  > & {
+    writingHeatmapBgCollect?: boolean;
+  };
   workspaceSync: Pick<WorkspaceSyncState, 'subscribeDocCorpusUpdates'>;
 }
 
@@ -152,6 +154,7 @@ export function useDocumentMetricsAndBacklinks({
     activeWorkspace,
     regularFilesList,
     workspaceProviderRef,
+    writingHeatmapBgCollect = true,
   } = editorState;
 
   const { subscribeDocCorpusUpdates } = workspaceSync;
@@ -308,10 +311,11 @@ export function useDocumentMetricsAndBacklinks({
     cursorMetricsStore.setLineCount(docLineCount);
   }, [docLineCount]);
 
-  // 后台防抖记录当日净增字数与活跃文档数（完全解耦打字主线程，不触发主编辑器重渲染）
+  // 后台防抖记录当日净增字数与活跃文档数（受 writingHeatmapBgCollect 开关门控，完全解耦打字主线程）
   useEffect(() => {
+    if (!writingHeatmapBgCollect) return;
     observeDocWordCountInHeatmap(currentDocPath, deferredHeavyMetrics.wordCount);
-  }, [currentDocPath, deferredHeavyMetrics.wordCount]);
+  }, [writingHeatmapBgCollect, currentDocPath, deferredHeavyMetrics.wordCount]);
 
   // 文档切换、视图模式切换时立即刷新阅读进度条；行数变化时在节流窗口内调度，避免每字符输入触发 DOM 布局读取
   const prevReadingProgressContextRef = useRef<string>('');

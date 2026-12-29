@@ -130,7 +130,14 @@ export interface WorkspacePrefs {
   dailyNoteFolder: string;
   dailyNoteDateFormat: string;
   dailyNoteUseTemplate: boolean;
+  dailyNoteCustomTemplate: string;
+  dailyNoteAutoOpenOnStart: boolean;
   autoUpdateWikilinks: boolean;
+  versionHistoryAutoSnapshot: boolean;
+  versionHistoryIntervalMinutes: number;
+  versionHistoryMaxSnapshots: number;
+  showWikilinkEmbeds: boolean;
+  wikilinkEmbedDefaultCollapsed: boolean;
 }
 
 export interface ExperimentalPrefs {
@@ -153,10 +160,13 @@ export interface ExperimentalPrefs {
   expWikilinkAstrolabe: boolean;
   expProseCadenceSpectrometer: boolean;
   expLongSentenceHint: boolean;
+  longSentenceThreshold: number;
   expSoundscapeResonator: boolean;
   soundscapeMasterVolume: number;
   soundscapeMix: SoundscapeMix;
   expWritingHeatmapMatrix: boolean;
+  writingHeatmapBgCollect: boolean;
+  writingHeatmapSyncWordGoal: boolean;
 }
 
 export interface EditorSettingsPrefs {

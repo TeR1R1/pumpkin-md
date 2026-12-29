@@ -382,7 +382,10 @@ describe('UI visibility, zero idle dimming, and configurable workspace invariant
     );
 
     const dualLayerSrc = readSrc('src/components/DualLayerEditorView.tsx');
-    assert.match(dualLayerSrc, /!readableMdMode && showRichPreviewDock &&/);
+    assert.match(
+      dualLayerSrc,
+      /!readableMdMode &&\s*\(showRichPreviewDock \|\| showWikilinkEmbeds\) &&/
+    );
     assert.match(dualLayerSrc, /footnotePreviewMounted && showFootnotePreview &&/);
     assert.match(dualLayerSrc, /if \(showFootnotePreview\)\s*\{\s*handleFootnoteDelegatedMouseOver\(e\)/);
     assert.match(dualLayerSrc, /state=\{showFootnotePreview \? footnotePreviewState : null\}/);

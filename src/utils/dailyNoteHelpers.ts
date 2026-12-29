@@ -1,5 +1,6 @@
 export const DEFAULT_DAILY_NOTE_FOLDER = 'Daily';
 export const DEFAULT_DAILY_NOTE_DATE_FORMAT = 'YYYY-MM-DD';
+export const MAX_DAILY_NOTE_CUSTOM_TEMPLATE_LENGTH = 4000;
 
 export const DAILY_NOTE_DATE_FORMAT_PRESETS = [
   'YYYY-MM-DD',
@@ -240,11 +241,75 @@ export interface DailyNoteInitialContent {
 }
 
 /**
+ * 规范化持久化的今日笔记自定义模板内容：
+ * - 非字符串或缺失时回退为空字符串（使用内置默认模板）；
+ * - 统一换行符为 LF 并钳位至 4000 字符上限，防止 localStorage 配额溢出。
+ */
+export function normalizeDailyNoteCustomTemplatePref(
+  raw: string | null | undefined
+): string {
+  if (typeof raw !== 'string') return '';
+  const normalized = raw.replace(/\r\n?/g, '\n');
+  if (normalized.length > MAX_DAILY_NOTE_CUSTOM_TEMPLATE_LENGTH) {
+    return normalized.slice(0, MAX_DAILY_NOTE_CUSTOM_TEMPLATE_LENGTH);
+  }
+  return normalized;
+}
+
+/**
+ * 检测当前 URL 是否通过显式深链参数指定了目标文档（例如 `?doc=...`、`?file=...`、`?path=...`、`?note=...` 或对应 hash）。
+ */
+export function hasExplicitDocDeepLink(
+  locationLike?: { search?: string; hash?: string } | null
+): boolean {
+  const loc =
+    locationLike !== undefined
+      ? locationLike
+      : typeof window !== 'undefined'
+      ? window.location
+      : null;
+  if (!loc) return false;
+  const search = typeof loc.search === 'string' ? loc.search : '';
+  if (search) {
+    try {
+      const params = new URLSearchParams(search);
+      for (const key of ['doc', 'file', 'path', 'note']) {
+        const val = params.get(key);
+        if (val && val.trim().length > 0) {
+          return true;
+        }
+      }
+    } catch {
+      // ignore malformed search string
+    }
+  }
+  const hash = typeof loc.hash === 'string' ? loc.hash : '';
+  if (hash && /^#(?:(?:doc|file|path|note)=.+|\/.+)/i.test(hash.trim())) {
+    return true;
+  }
+  return false;
+}
+
+function computeLineNumberAtOffset(content: string, offset: number): number {
+  const clamped = Math.max(0, Math.min(content.length, offset));
+  let line = 1;
+  for (let i = 0; i < clamped; i++) {
+    if (content.charCodeAt(i) === 10) {
+      line += 1;
+    }
+  }
+  return line;
+}
+
+/**
  * 生成新建今日笔记的初始 Markdown 内容及正文初始光标位置。
+ * 当 `useTemplate` 为 true 且 `customTemplate` 非空时，渲染自定义模板并替换 `{{date}}` 占位符；
+ * 留空时平滑回退至内置默认模板。
  */
 export function buildDailyNoteInitialContent(
   dateTitle: string,
-  useTemplate: boolean
+  useTemplate: boolean,
+  customTemplate?: string
 ): DailyNoteInitialContent {
   if (!useTemplate) {
     const content = `# ${dateTitle}\n\n`;
@@ -254,6 +319,20 @@ export function buildDailyNoteInitialContent(
       cursorOffset: content.length,
     };
   }
+
+  const sanitizedCustom = normalizeDailyNoteCustomTemplatePref(customTemplate);
+  if (sanitizedCustom.trim().length > 0) {
+    const content = sanitizedCustom.replace(/\{\{date\}\}/g, dateTitle);
+    const taskMarker = '- [ ] ';
+    const taskIdx = content.indexOf(taskMarker);
+    const cursorOffset = taskIdx >= 0 ? taskIdx + taskMarker.length : content.length;
+    return {
+      content,
+      cursorLine: computeLineNumberAtOffset(content, cursorOffset),
+      cursorOffset,
+    };
+  }
+
   const content = `# ${dateTitle}\n\n## 今日待办\n\n- [ ] \n\n## 随手记录\n\n`;
   const taskMarker = '- [ ] ';
   const cursorOffset = content.indexOf(taskMarker) + taskMarker.length;

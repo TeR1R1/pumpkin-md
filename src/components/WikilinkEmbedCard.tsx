@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowUpRight,
@@ -31,6 +31,8 @@ export interface WikilinkEmbedContext {
   depth: number;
   /** 已访问的文档/章节引用键栈，用于循环引用检测 */
   visitedPaths: readonly string[];
+  /** 是否默认折叠嵌入卡片（默认 false，兼容既有展开行为） */
+  defaultCollapsed?: boolean;
 }
 
 export interface WikilinkEmbedCardProps {
@@ -70,7 +72,15 @@ export const WikilinkEmbedCard = React.memo(function WikilinkEmbedCard({
   startLineNum,
   renderEmbeddedMarkdown,
 }: WikilinkEmbedCardProps) {
-  const [expanded, setExpanded] = useState(true);
+  const defaultCollapsed = Boolean(embedContext?.defaultCollapsed);
+  const [expanded, setExpanded] = useState<boolean>(() => !defaultCollapsed);
+  const prevDefaultCollapsedRef = useRef<boolean>(defaultCollapsed);
+  useEffect(() => {
+    if (prevDefaultCollapsedRef.current !== defaultCollapsed) {
+      prevDefaultCollapsedRef.current = defaultCollapsed;
+      setExpanded(!defaultCollapsed);
+    }
+  }, [defaultCollapsed]);
   const [asyncContent, setAsyncContent] = useState<{
     path: string;
     content: string | null;

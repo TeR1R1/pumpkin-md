@@ -19,6 +19,7 @@ import { Z_CLASS } from '../constants/zIndex';
 import { INSTANT_TRANSITION, useMotionConfig } from '../contexts/MotionConfigContext';
 import { SmoothSwap } from './MotionPrimitives';
 import type { SplitRefSlice } from '../hooks/useAppSlices';
+import { useWikilinkEmbedContext } from '../hooks/useWikilinkEmbedContext';
 import { computeNextSplitWidthPct } from '../utils/editorOverlayKeyboardNav';
 import { setSplitSidebarResizing } from '../stores/statusBarPopoverStore';
 
@@ -69,6 +70,11 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
     uiSpring,
     activePalette,
     regularFilesList,
+    tabsRef,
+    workspaceProviderRef,
+    activeWorkspaceIdRef,
+    showWikilinkEmbeds,
+    wikilinkEmbedDefaultCollapsed,
     openFile,
     fontClass,
     handleToggleDocTaskLine,
@@ -121,6 +127,17 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
   const effectiveRefLines = isLivePreview ? deferredRefLines : refLines;
   const effectiveRefBlockMeta = isLivePreview ? deferredRefBlockMeta : refBlockMeta;
   const effectiveRefDocContent = isLivePreview ? deferredRefDocContent : refDocContent;
+
+  const splitEmbedContext = useWikilinkEmbedContext({
+    enabled: expSplitView && showWikilinkEmbeds,
+    defaultCollapsed: wikilinkEmbedDefaultCollapsed,
+    currentDocPath: refDocPath,
+    currentDocContent: effectiveRefDocContent,
+    regularFilesList,
+    tabsRef,
+    workspaceProviderRef,
+    activeWorkspaceIdRef,
+  });
 
   const asideRef = useRef<HTMLElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -433,6 +450,7 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
           frontmatter: effectiveRefBlockMeta?.frontmatter,
           frontmatterDisplayMode,
           footnotesIndex: effectiveRefBlockMeta?.footnotesIndex,
+          embedContext: splitEmbedContext,
           inlineSettingSnapshot,
           onExecuteInlineCommand: handleExecuteInlineCommand,
           onToggleHeadingCollapse: toggleHeadingCollapse,
@@ -466,6 +484,7 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
             frontmatter: effectiveRefBlockMeta?.frontmatter,
             frontmatterDisplayMode,
             footnotesIndex: effectiveRefBlockMeta?.footnotesIndex,
+            embedContext: splitEmbedContext,
             inlineSettingSnapshot,
             onExecuteInlineCommand: handleExecuteInlineCommand,
             onImageClick: setLightboxImage,
@@ -522,6 +541,7 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
     setActiveTagFilter,
     setLightboxImage,
     handleOpenWikilink,
+    splitEmbedContext,
     inlineSettingSnapshot,
     handleExecuteInlineCommand,
     handleSplitFootnoteRefClick,

@@ -174,18 +174,29 @@ export function computeDayActivityScore(record: WritingHeatmapDayRecord | undefi
 
 /**
  * 将单日活跃分值映射至 5 级光学棱晶亮度梯度（0..4）。
+ * 当传入有效的正数 `targetFullScore`（如联动字数目标瓶）时，以该目标作为满档参考基准；
+ * 否则默认以 84 天窗口最大值与 600 字基线的较大值作为满档基准。
  */
 export function computeHeatmapCellIntensity(
   score: number,
-  maxScore: number
+  maxScore: number,
+  targetFullScore?: number
 ): HeatmapIntensityLevel {
   if (!Number.isFinite(score) || score <= 0) return 0;
-  const referenceMax = Math.max(maxScore, 600);
+  const referenceMax =
+    typeof targetFullScore === 'number' && Number.isFinite(targetFullScore) && targetFullScore > 0
+      ? targetFullScore
+      : Math.max(maxScore, 600);
   const ratio = score / referenceMax;
   if (ratio <= 0.2) return 1;
   if (ratio <= 0.48) return 2;
   if (ratio <= 0.78) return 3;
   return 4;
+}
+
+export interface BuildHeatmapMatrixGridOptions {
+  /** 可选满档目标基准值（联动字数目标瓶时传入 wordGoalTarget） */
+  targetFullScore?: number;
 }
 
 /**
@@ -195,7 +206,8 @@ export function computeHeatmapCellIntensity(
 export function buildHeatmapMatrixGrid(
   days: WritingHeatmapDayMap,
   todayKey: string = formatLocalDateKey(),
-  weeks: number = WRITING_HEATMAP_WEEKS
+  weeks: number = WRITING_HEATMAP_WEEKS,
+  options?: BuildHeatmapMatrixGridOptions
 ): HeatmapMatrixGrid {
   const safeWeeks = Math.max(1, Math.floor(weeks));
   const totalDays = safeWeeks * 7;
@@ -260,7 +272,7 @@ export function buildHeatmapMatrixGrid(
       activeDocs: item.record?.activeDocs ?? 0,
       focusMinutes: item.record?.focusMinutes ?? 0,
       score: item.score,
-      level: computeHeatmapCellIntensity(item.score, maxScore),
+      level: computeHeatmapCellIntensity(item.score, maxScore, options?.targetFullScore),
     };
   });
 

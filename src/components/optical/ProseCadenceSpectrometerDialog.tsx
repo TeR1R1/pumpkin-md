@@ -39,6 +39,7 @@ export const ProseCadenceSpectrometerDialog = React.memo(
     darkMode,
     colorPreset,
     expLongSentenceHint,
+    longSentenceThreshold,
     onToggleLongSentenceHint,
     onJumpToLine,
   }: ProseCadenceSpectrometerProps) {
@@ -72,7 +73,10 @@ export const ProseCadenceSpectrometerDialog = React.memo(
       [darkMode, colorPreset]
     );
 
-    const report = useMemo(() => analyzeProseCadence(docContent), [docContent]);
+    const report = useMemo(
+      () => analyzeProseCadence(docContent, { veryLongThreshold: longSentenceThreshold }),
+      [docContent, longSentenceThreshold]
+    );
 
     // 打开时自动聚焦到占比最高或存在超长句的波段
     useEffect(() => {

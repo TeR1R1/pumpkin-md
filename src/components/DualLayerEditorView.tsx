@@ -27,9 +27,7 @@ import { useMotionConfig } from '../contexts/MotionConfigContext';
 import { useHasActivated } from '../hooks/useHasActivated';
 import { useWikilinkHoverPreview } from '../hooks/useWikilinkHoverPreview';
 import { useFootnotePreviewAndJump } from '../hooks/useFootnotePreviewAndJump';
-import { readDocCacheAsync } from '../utils/docCache';
-import { buildEmbedCycleKey } from '../utils/wikilinkHelpers';
-import type { WikilinkEmbedContext } from './WikilinkEmbedCard';
+import { useWikilinkEmbedContext } from '../hooks/useWikilinkEmbedContext';
 import {
   computeSwapLinesViewportPlan,
   computeVerticalPushViewportPlan,
@@ -697,6 +695,8 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     headingCollapseHintMode,
     showFootnotePreview,
     showRichPreviewDock,
+    showWikilinkEmbeds,
+    wikilinkEmbedDefaultCollapsed,
     frontmatterDisplayMode,
     toggleHeadingCollapse,
     setActiveTagFilter,
@@ -725,70 +725,35 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
 
   const activeLineRichPreviewItems = useMemo(() => {
     if (!currentDoc || readableMdMode || !editorFocused) return [];
-    return extractLineRichPreviewItems(docLineIndex.lines, Math.max(0, cursorLine - 1));
-  }, [currentDoc, readableMdMode, editorFocused, docLineIndex.lines, cursorLine]);
-
-  // 嵌入式双链渲染上下文：优先读取已打开标签页实时正文与内存缓存，未命中时按需异步读取并带 3 层循环熔断
-  const embedContentCacheRef = useRef<
-    Map<string, { workspaceId: string; content: string; cachedAt: number }>
-  >(new Map());
-  const wikilinkEmbedContext = useMemo<WikilinkEmbedContext>(() => {
-    const curPath = currentDoc?.path;
-    const curContent = currentDoc?.content;
-    return {
-      workspacePaths: regularFilesList,
-      depth: 0,
-      visitedPaths: curPath ? [buildEmbedCycleKey(curPath)] : [],
-      getSyncDocContent: (docPath: string) => {
-        if (curPath && docPath === curPath && typeof curContent === 'string') {
-          return curContent;
-        }
-        const openTab = tabsRef.current.find((t) => t.path === docPath);
-        if (openTab) return openTab.content;
-        const wsId = activeWorkspaceIdRef.current;
-        const cached = embedContentCacheRef.current.get(docPath);
-        if (cached && cached.workspaceId === wsId && Date.now() - cached.cachedAt < 30_000) {
-          return cached.content;
-        }
-        return undefined;
-      },
-      loadDocContent: async (docPath: string) => {
-        const wsId = activeWorkspaceIdRef.current;
-        const openTab = tabsRef.current.find((t) => t.path === docPath);
-        if (openTab) return openTab.content;
-        const idbCached = await readDocCacheAsync(docPath, wsId);
-        let content: string | null = idbCached?.dirty ? idbCached.content : null;
-        if (content === null) {
-          try {
-            const res = await workspaceProviderRef.current.readFile(docPath);
-            content = typeof res.content === 'string' ? res.content : '';
-          } catch {
-            content = idbCached?.content ?? null;
-          }
-        }
-        if (content !== null) {
-          const cache = embedContentCacheRef.current;
-          if (cache.size >= 60) {
-            const oldest = cache.keys().next().value;
-            if (oldest !== undefined) cache.delete(oldest);
-          }
-          cache.set(docPath, {
-            workspaceId: wsId,
-            content,
-            cachedAt: Date.now(),
-          });
-        }
-        return content;
-      },
-    };
+    if (!showRichPreviewDock && !showWikilinkEmbeds) return [];
+    const rawItems = extractLineRichPreviewItems(
+      docLineIndex.lines,
+      Math.max(0, cursorLine - 1)
+    );
+    return rawItems.filter((item) =>
+      item.kind === 'wikilink-embed' ? showWikilinkEmbeds : showRichPreviewDock
+    );
   }, [
-    regularFilesList,
-    currentDoc?.path,
-    currentDoc?.content,
-    tabsRef,
-    activeWorkspaceIdRef,
-    workspaceProviderRef,
+    currentDoc,
+    readableMdMode,
+    editorFocused,
+    showRichPreviewDock,
+    showWikilinkEmbeds,
+    docLineIndex.lines,
+    cursorLine,
   ]);
+
+  // 嵌入式双链渲染上下文：受 showWikilinkEmbeds 独立开关与默认折叠偏好控制
+  const wikilinkEmbedContext = useWikilinkEmbedContext({
+    enabled: showWikilinkEmbeds,
+    defaultCollapsed: wikilinkEmbedDefaultCollapsed,
+    currentDocPath: currentDoc?.path,
+    currentDocContent: currentDoc?.content,
+    regularFilesList,
+    tabsRef,
+    workspaceProviderRef,
+    activeWorkspaceIdRef,
+  });
 
   // Lock this DualLayerEditorView instance to the document path it mounted with so exiting views
   // (during AnimatePresence mode="wait") never overwrite the outgoing or incoming document's scroll memory!
@@ -2255,9 +2220,11 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
   const footnotePreviewMounted = useHasActivated(
     showFootnotePreview && Boolean(footnotePreviewState)
   );
-  // 仅当当前行存在富媒体预览项时按需加载富媒体预览停靠栏，保留后续退场动画
+  // 仅当当前行存在富媒体预览项或嵌入式双链项时按需加载停靠栏，保留后续退场动画
   const richPreviewDockMounted = useHasActivated(
-    !readableMdMode && showRichPreviewDock && activeLineRichPreviewItems.length > 0
+    !readableMdMode &&
+      (showRichPreviewDock || showWikilinkEmbeds) &&
+      activeLineRichPreviewItems.length > 0
   );
 
   const readableTotalLines = docLineIndex.lines.length;
@@ -2446,7 +2413,9 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
                   />
                 )}
               </AnimatePresence>
-              {!readableMdMode && showRichPreviewDock && richPreviewDockMounted && (
+              {!readableMdMode &&
+                (showRichPreviewDock || showWikilinkEmbeds) &&
+                richPreviewDockMounted && (
                 <Suspense fallback={null}>
                   <EditorRichPreviewDock
                     items={activeLineRichPreviewItems}

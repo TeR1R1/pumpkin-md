@@ -9,6 +9,7 @@ export interface ProseCadenceSpectrometerProps {
   darkMode: boolean;
   colorPreset: ColorPresetId;
   expLongSentenceHint: boolean;
+  longSentenceThreshold?: number;
   onToggleLongSentenceHint: () => void;
   onJumpToLine: (line: number) => void;
 }
@@ -39,6 +40,7 @@ export function areProseCadenceSpectrometerPropsEqual(
     prev.darkMode === next.darkMode &&
     prev.colorPreset === next.colorPreset &&
     prev.expLongSentenceHint === next.expLongSentenceHint &&
+    prev.longSentenceThreshold === next.longSentenceThreshold &&
     prev.onToggleLongSentenceHint === next.onToggleLongSentenceHint &&
     prev.onJumpToLine === next.onJumpToLine
   );

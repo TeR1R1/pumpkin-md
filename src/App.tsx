@@ -1184,6 +1184,9 @@ export default function App() {
             docPath={versionHistory.versionHistoryTargetPath}
             workspaceId={editorState.activeWorkspace.id}
             snapshotRevision={versionHistory.snapshotRevision}
+            autoSnapshotEnabled={editorState.versionHistoryAutoSnapshot}
+            autoSnapshotIntervalMinutes={editorState.versionHistoryIntervalMinutes}
+            maxSnapshots={editorState.versionHistoryMaxSnapshots}
             darkMode={darkMode}
             onClose={versionHistory.closeVersionHistory}
             onCreateMilestone={versionHistory.createMilestoneSnapshot}

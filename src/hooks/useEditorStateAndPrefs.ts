@@ -73,6 +73,7 @@ import { useDocumentDerivedMetrics } from './editorState/useDocumentDerivedMetri
 import { useUiOverlayState } from './editorState/useUiOverlayState';
 import { useMotionAndSoundEffects } from './editorState/useMotionAndSoundEffects';
 import { useQuickSettingPinsAndDrafts } from './editorState/useQuickSettingPinsAndDrafts';
+import { buildCoreFeaturePrefEntries, useCoreFeaturePrefs } from './editorState/useCoreFeaturePrefs';
 
 export function useEditorStateAndPrefs() {
   // Unified Workspace Provider state (defaults to AI Studio Server Workspace)
@@ -310,7 +311,8 @@ export function useEditorStateAndPrefs() {
   const tabsRef = useRef<OpenFileTab[]>(tabs);
   tabsRef.current = tabs;
 
-  // Compose 7 cohesive domain sub-hooks
+  // Compose cohesive domain sub-hooks
+  const coreFeaturePrefs = useCoreFeaturePrefs();
   const themeState = useThemeAndPaletteState({ colorPreset, fontStyle });
   const quickSettingPinsAndDrafts = useQuickSettingPinsAndDrafts();
   const uiOverlayState = useUiOverlayState();
@@ -440,6 +442,7 @@ export function useEditorStateAndPrefs() {
       ['teriri_exp_caret_trail', String(expCaretTrail)],
       ['teriri_exp_caret_beacon', String(expCaretBeacon)],
       ['teriri_pinned_quick_settings_v1', JSON.stringify(pinnedQuickSettingIds)],
+      ...buildCoreFeaturePrefEntries(coreFeaturePrefs),
     ];
 
     if (hydratedWorkspaceIdRef.current === activeWorkspace.id) {
@@ -482,6 +485,10 @@ export function useEditorStateAndPrefs() {
     expSlashCommand, expInlineMath, expWordHighlight, expUrlQuickOpen, expTableAlign, expTableToolbar,
     expCnToEnPunctuation, cnPunctuationRules, expSmoothCaret, caretStyle, expCaretTrail,
     expCaretBeacon, pinnedQuickSettingIds,
+    coreFeaturePrefs.versionHistoryAutoSnapshot, coreFeaturePrefs.versionHistoryIntervalMinutes, coreFeaturePrefs.versionHistoryMaxSnapshots,
+    coreFeaturePrefs.showWikilinkEmbeds, coreFeaturePrefs.wikilinkEmbedDefaultCollapsed, coreFeaturePrefs.longSentenceThreshold,
+    coreFeaturePrefs.writingHeatmapBgCollect, coreFeaturePrefs.writingHeatmapSyncWordGoal,
+    coreFeaturePrefs.dailyNoteCustomTemplate, coreFeaturePrefs.dailyNoteAutoOpenOnStart,
   ]);
 
   // 跨标签页 storage 事件实时同步：复用统一校验器更新状态并同步回填 lastPersistedPrefsRef 防止回写循环
@@ -513,6 +520,10 @@ export function useEditorStateAndPrefs() {
       setExpUrlQuickOpen, setExpTableAlign, setExpTableToolbar, setExpCnToEnPunctuation,
       setCnPunctuationRules, setExpSmoothCaret, setCaretStyle, setExpCaretTrail,
       setExpCaretBeacon, setPinnedQuickSettingIds,
+      setVersionHistoryAutoSnapshot: coreFeaturePrefs.setVersionHistoryAutoSnapshot, setVersionHistoryIntervalMinutes: coreFeaturePrefs.setVersionHistoryIntervalMinutes, setVersionHistoryMaxSnapshots: coreFeaturePrefs.setVersionHistoryMaxSnapshots,
+      setShowWikilinkEmbeds: coreFeaturePrefs.setShowWikilinkEmbeds, setWikilinkEmbedDefaultCollapsed: coreFeaturePrefs.setWikilinkEmbedDefaultCollapsed,
+      setLongSentenceThreshold: coreFeaturePrefs.setLongSentenceThreshold, setWritingHeatmapBgCollect: coreFeaturePrefs.setWritingHeatmapBgCollect, setWritingHeatmapSyncWordGoal: coreFeaturePrefs.setWritingHeatmapSyncWordGoal,
+      setDailyNoteCustomTemplate: coreFeaturePrefs.setDailyNoteCustomTemplate, setDailyNoteAutoOpenOnStart: coreFeaturePrefs.setDailyNoteAutoOpenOnStart,
     });
 
     const handleStorage = (event: StorageEvent) => {
@@ -571,7 +582,9 @@ export function useEditorStateAndPrefs() {
       statusBarMode, statusBarShowSaveState, statusBarShowCursorPos, statusBarShowWordCount,
       statusBarShowCharCount, statusBarShowReadingTime, statusBarShowFontSize, statusBarShowReadingProgress,
       headingCollapseHintMode, showFootnotePreview, showRichPreviewDock, frontmatterDisplayMode,
-      dailyNoteFolder, dailyNoteDateFormat, dailyNoteUseTemplate, autoUpdateWikilinks,
+      dailyNoteFolder, dailyNoteDateFormat, dailyNoteUseTemplate, dailyNoteCustomTemplate: coreFeaturePrefs.dailyNoteCustomTemplate, dailyNoteAutoOpenOnStart: coreFeaturePrefs.dailyNoteAutoOpenOnStart,
+      autoUpdateWikilinks, versionHistoryAutoSnapshot: coreFeaturePrefs.versionHistoryAutoSnapshot, versionHistoryIntervalMinutes: coreFeaturePrefs.versionHistoryIntervalMinutes, versionHistoryMaxSnapshots: coreFeaturePrefs.versionHistoryMaxSnapshots,
+      showWikilinkEmbeds: coreFeaturePrefs.showWikilinkEmbeds, wikilinkEmbedDefaultCollapsed: coreFeaturePrefs.wikilinkEmbedDefaultCollapsed,
     }),
     [
       liveMarkdown, expTypewriterScroll, expFocusDimming, showOutlineRail, zenWidth,
@@ -580,7 +593,9 @@ export function useEditorStateAndPrefs() {
       statusBarMode, statusBarShowSaveState, statusBarShowCursorPos, statusBarShowWordCount,
       statusBarShowCharCount, statusBarShowReadingTime, statusBarShowFontSize, statusBarShowReadingProgress,
       headingCollapseHintMode, showFootnotePreview, showRichPreviewDock, frontmatterDisplayMode,
-      dailyNoteFolder, dailyNoteDateFormat, dailyNoteUseTemplate, autoUpdateWikilinks,
+      dailyNoteFolder, dailyNoteDateFormat, dailyNoteUseTemplate, coreFeaturePrefs.dailyNoteCustomTemplate, coreFeaturePrefs.dailyNoteAutoOpenOnStart,
+      autoUpdateWikilinks, coreFeaturePrefs.versionHistoryAutoSnapshot, coreFeaturePrefs.versionHistoryIntervalMinutes, coreFeaturePrefs.versionHistoryMaxSnapshots,
+      coreFeaturePrefs.showWikilinkEmbeds, coreFeaturePrefs.wikilinkEmbedDefaultCollapsed,
     ]
   );
   const experimentalPrefs = useMemo(
@@ -588,15 +603,15 @@ export function useEditorStateAndPrefs() {
       expPushAnim, pushAnimTyping, pushAnimDelete, pushAnimVertical, pushAnimIndent,
       pushAnimScale, pushAnimBounce, expSplitView, expWordGoalVial, wordGoalTarget,
       expFocusPrism, focusPrismMinutes, focusPrismChimeMuted, expSentenceFocus, sentenceFocusGranularity,
-      expWikilinkPreview, expWikilinkAstrolabe, expProseCadenceSpectrometer, expLongSentenceHint,
-      expSoundscapeResonator, soundscapeMasterVolume, soundscapeMix, expWritingHeatmapMatrix,
+      expWikilinkPreview, expWikilinkAstrolabe, expProseCadenceSpectrometer, expLongSentenceHint, longSentenceThreshold: coreFeaturePrefs.longSentenceThreshold,
+      expSoundscapeResonator, soundscapeMasterVolume, soundscapeMix, expWritingHeatmapMatrix, writingHeatmapBgCollect: coreFeaturePrefs.writingHeatmapBgCollect, writingHeatmapSyncWordGoal: coreFeaturePrefs.writingHeatmapSyncWordGoal,
     }),
     [
       expPushAnim, pushAnimTyping, pushAnimDelete, pushAnimVertical, pushAnimIndent,
       pushAnimScale, pushAnimBounce, expSplitView, expWordGoalVial, wordGoalTarget,
       expFocusPrism, focusPrismMinutes, focusPrismChimeMuted, expSentenceFocus, sentenceFocusGranularity,
-      expWikilinkPreview, expWikilinkAstrolabe, expProseCadenceSpectrometer, expLongSentenceHint,
-      expSoundscapeResonator, soundscapeMasterVolume, soundscapeMix, expWritingHeatmapMatrix,
+      expWikilinkPreview, expWikilinkAstrolabe, expProseCadenceSpectrometer, expLongSentenceHint, coreFeaturePrefs.longSentenceThreshold,
+      expSoundscapeResonator, soundscapeMasterVolume, soundscapeMix, expWritingHeatmapMatrix, coreFeaturePrefs.writingHeatmapBgCollect, coreFeaturePrefs.writingHeatmapSyncWordGoal,
     ]
   );
   const settingsPrefs: EditorSettingsPrefs = useMemo(
@@ -648,8 +663,9 @@ export function useEditorStateAndPrefs() {
           showFootnotePreview: setShowFootnotePreview, showRichPreviewDock: setShowRichPreviewDock,
           frontmatterDisplayMode: setFrontmatterDisplayMode,
           dailyNoteFolder: setDailyNoteFolder, dailyNoteDateFormat: setDailyNoteDateFormat,
-          dailyNoteUseTemplate: setDailyNoteUseTemplate,
-          autoUpdateWikilinks: setAutoUpdateWikilinks,
+          dailyNoteUseTemplate: setDailyNoteUseTemplate, dailyNoteCustomTemplate: coreFeaturePrefs.setDailyNoteCustomTemplate, dailyNoteAutoOpenOnStart: coreFeaturePrefs.setDailyNoteAutoOpenOnStart,
+          autoUpdateWikilinks: setAutoUpdateWikilinks, versionHistoryAutoSnapshot: coreFeaturePrefs.setVersionHistoryAutoSnapshot, versionHistoryIntervalMinutes: coreFeaturePrefs.setVersionHistoryIntervalMinutes, versionHistoryMaxSnapshots: coreFeaturePrefs.setVersionHistoryMaxSnapshots,
+          showWikilinkEmbeds: coreFeaturePrefs.setShowWikilinkEmbeds, wikilinkEmbedDefaultCollapsed: coreFeaturePrefs.setWikilinkEmbedDefaultCollapsed,
         },
         experimental: {
           expPushAnim: setExpPushAnim, pushAnimTyping: setPushAnimTyping, pushAnimDelete: setPushAnimDelete,
@@ -659,11 +675,11 @@ export function useEditorStateAndPrefs() {
           focusPrismChimeMuted: setFocusPrismChimeMuted,
           expSentenceFocus: setExpSentenceFocus, sentenceFocusGranularity: setSentenceFocusGranularity,
           expWikilinkPreview: setExpWikilinkPreview, expWikilinkAstrolabe: setExpWikilinkAstrolabe,
-          expProseCadenceSpectrometer: setExpProseCadenceSpectrometer, expLongSentenceHint: setExpLongSentenceHint,
+          expProseCadenceSpectrometer: setExpProseCadenceSpectrometer, expLongSentenceHint: setExpLongSentenceHint, longSentenceThreshold: coreFeaturePrefs.setLongSentenceThreshold,
           expSoundscapeResonator: setExpSoundscapeResonator,
           soundscapeMasterVolume: setSoundscapeMasterVolume,
           soundscapeMix: setSoundscapeMix,
-          expWritingHeatmapMatrix: setExpWritingHeatmapMatrix,
+          expWritingHeatmapMatrix: setExpWritingHeatmapMatrix, writingHeatmapBgCollect: coreFeaturePrefs.setWritingHeatmapBgCollect, writingHeatmapSyncWordGoal: coreFeaturePrefs.setWritingHeatmapSyncWordGoal,
         },
       };
       const setter = setters[group][key] as React.Dispatch<React.SetStateAction<EditorSettingsPrefs[G][K]>>;
@@ -697,6 +713,7 @@ export function useEditorStateAndPrefs() {
   }, [applyPrefResetRefs]);
 
   return {
+    ...coreFeaturePrefs,
     ...themeState,
     ...quickSettingPinsAndDrafts,
     ...uiOverlayState,
