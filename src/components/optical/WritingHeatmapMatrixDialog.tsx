@@ -46,6 +46,8 @@ export const WritingHeatmapMatrixDialog = React.memo(
     onClose,
     darkMode,
     colorPreset,
+    syncWordGoal = false,
+    wordGoalTarget,
     checkDailyNoteExists,
     onOpenDailyNoteForDate,
     showToast,
@@ -80,8 +82,14 @@ export const WritingHeatmapMatrixDialog = React.memo(
     );
 
     const grid = useMemo(
-      () => buildHeatmapMatrixGrid(days, todayKey),
-      [days, todayKey]
+      () =>
+        buildHeatmapMatrixGrid(
+          days,
+          todayKey,
+          undefined,
+          syncWordGoal ? { targetFullScore: wordGoalTarget } : undefined
+        ),
+      [days, todayKey, syncWordGoal, wordGoalTarget]
     );
 
     const summary = useMemo(

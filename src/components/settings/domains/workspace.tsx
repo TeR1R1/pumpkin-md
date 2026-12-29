@@ -20,12 +20,15 @@ import {
 } from '../../../utils/textHelpers';
 import {
   DAILY_NOTE_DATE_FORMAT_PRESETS,
+  MAX_DAILY_NOTE_CUSTOM_TEMPLATE_LENGTH,
+  normalizeDailyNoteCustomTemplatePref,
   normalizeDailyNoteDateFormatPref,
   normalizeDailyNoteFolderPref,
   resolveDailyNoteTarget,
   validateDailyNoteDateFormat,
   validateDailyNoteFolder,
 } from '../../../utils/dailyNoteHelpers';
+import { MacSwitch } from '../../../utils/markdownRenderer';
 import { SegmentedControl, SegmentedOption } from '../SegmentedControl';
 import { SmoothCollapse } from '../../MotionPrimitives';
 import { renderSearchableItemList } from '../SettingToggleRow';
@@ -73,6 +76,21 @@ const TAB_SIZE_OPTIONS: readonly SegmentedOption<number>[] = [
   { value: 4, label: '4 空格' },
 ];
 
+const VERSION_HISTORY_INTERVAL_OPTIONS: readonly SegmentedOption<number>[] = [
+  { value: 2, label: '2m' },
+  { value: 5, label: '5m' },
+  { value: 10, label: '10m' },
+  { value: 15, label: '15m' },
+  { value: 30, label: '30m' },
+];
+
+const VERSION_HISTORY_MAX_SNAPSHOTS_OPTIONS: readonly SegmentedOption<number>[] = [
+  { value: 10, label: '10 条' },
+  { value: 30, label: '30 条' },
+  { value: 50, label: '50 条' },
+  { value: 100, label: '100 条' },
+];
+
 const STATUS_BAR_ITEM_META: readonly {
   key:
     | 'statusBarShowSaveState'
@@ -101,6 +119,7 @@ const INTERFACE_DISPLAY_ITEM_IDS = [
   'item:heading-collapse-hint',
   'item:footnote-preview',
   'item:rich-preview-dock',
+  'item:wikilink-embeds',
   'item:frontmatter-display',
 ];
 
@@ -115,6 +134,7 @@ const CORE_WORKSPACE_ITEM_IDS = [
   'item:tab-size',
   'item:auto-pair',
   'item:daily-note',
+  'item:version-history',
   'item:auto-update-wikilinks',
 ];
 
@@ -172,10 +192,17 @@ export function buildWorkspaceItems({
     headingCollapseHintMode,
     showFootnotePreview,
     showRichPreviewDock,
+    showWikilinkEmbeds,
+    wikilinkEmbedDefaultCollapsed,
     frontmatterDisplayMode,
     dailyNoteFolder,
     dailyNoteDateFormat,
     dailyNoteUseTemplate,
+    dailyNoteCustomTemplate,
+    dailyNoteAutoOpenOnStart,
+    versionHistoryAutoSnapshot,
+    versionHistoryIntervalMinutes,
+    versionHistoryMaxSnapshots,
     autoUpdateWikilinks,
   } = workspace;
 
@@ -488,7 +515,8 @@ export function buildWorkspaceItems({
       category: 'workspace',
       label: '今日笔记默认模板',
       desc: '新建今日笔记时自动写入日期标题与待办骨架（Ctrl / Cmd + Alt + D）',
-      keywords: '今日笔记 日记 每日 存放目录 日期格式 模板 daily note journal',
+      keywords:
+        '今日笔记 日记 每日 存放目录 日期格式 模板 自定义模板 启动 自动打开 daily note journal template startup auto open',
       checked: dailyNoteUseTemplate,
       onToggle: () => updatePref('workspace', 'dailyNoteUseTemplate', (v) => !v),
       renderExtra: () => {
@@ -603,9 +631,147 @@ export function buildWorkspaceItems({
               示例路径：{dailyPreview.relativePath}
             </div>
           )}
+
+          <div className="space-y-1.5 pt-1 border-t border-[var(--border-subtle)]">
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <span className="text-[var(--text-muted)]">
+                自定义骨架模板（支持 <code className="font-editorial-mono">{'{{date}}'}</code>）
+              </span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <span className="font-editorial-mono tabular-nums text-[var(--text-muted)]">
+                  {dailyNoteCustomTemplate.length}/{MAX_DAILY_NOTE_CUSTOM_TEMPLATE_LENGTH}
+                </span>
+                {dailyNoteCustomTemplate.length > 0 && (
+                  <button
+                    type="button"
+                    data-testid="setting-daily-note-template-reset"
+                    onClick={() => updatePref('workspace', 'dailyNoteCustomTemplate', '')}
+                    className="px-1.5 py-0.5 rounded-full text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-primary)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+                  >
+                    恢复内置
+                  </button>
+                )}
+              </div>
+            </div>
+            <textarea
+              rows={4}
+              data-testid="setting-daily-note-custom-template-input"
+              maxLength={MAX_DAILY_NOTE_CUSTOM_TEMPLATE_LENGTH}
+              className="w-full px-2.5 py-1.5 rounded-xl text-xs font-editorial-mono leading-relaxed resize-y min-h-[76px] transition-colors bg-[var(--surface-input)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] border border-[var(--border-subtle)] focus-ring-surface"
+              value={dailyNoteCustomTemplate}
+              placeholder={'留空则使用内置模板，例如：\n# {{date}}\n\n## 今日重点\n- [ ] \n\n## 随手记\n'}
+              onChange={(e) =>
+                updatePref(
+                  'workspace',
+                  'dailyNoteCustomTemplate',
+                  normalizeDailyNoteCustomTemplatePref(e.target.value)
+                )
+              }
+            />
+          </div>
+
+          <div
+            data-testid="setting-daily-note-auto-open"
+            className="flex items-center justify-between gap-2 pt-1 border-t border-[var(--border-subtle)] text-[11px]"
+          >
+            <div className="min-w-0">
+              <div className="text-[var(--text-secondary)] font-medium">
+                启动时自动打开今日笔记
+              </div>
+              <div className="text-[var(--text-muted)]">
+                无指定文档深链时，启动并装载工作区后自动打开或创建今日笔记
+              </div>
+            </div>
+            <MacSwitch
+              checked={dailyNoteAutoOpenOnStart}
+              onChange={() =>
+                updatePref('workspace', 'dailyNoteAutoOpenOnStart', (v) => !v)
+              }
+              darkMode={darkMode}
+              transition={uiSpring}
+              ariaLabel="启动时自动打开今日笔记"
+            />
+          </div>
         </div>
         );
       },
+    },
+    {
+      id: 'item:version-history',
+      cardId: 'card:core-workspace',
+      cardTitle: '阅读与视图',
+      category: 'workspace',
+      label: '本地版本历史自动快照',
+      desc: '后台定时与失焦时自动留存文档快照，关闭后仍可手动创建里程碑与回滚',
+      keywords:
+        '本地版本历史 版本 快照 自动快照 间隔 保留上限 里程碑 回滚 version history snapshot interval retention milestone backup',
+      checked: versionHistoryAutoSnapshot,
+      onToggle: () =>
+        updatePref('workspace', 'versionHistoryAutoSnapshot', (v) => !v),
+      renderExtra: (scopePrefix: string) => (
+        <div
+          data-testid="setting-version-history-panel"
+          className={`mt-1.5 p-2.5 rounded-xl space-y-2.5 ${
+            darkMode ? 'bg-[#131314]/70' : 'bg-black/[0.04]'
+          }`}
+        >
+          <SmoothCollapse open={versionHistoryAutoSnapshot} transition={uiSpring}>
+            <div className="space-y-1.5 pb-1">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="text-[var(--text-muted)]">自动快照间隔</span>
+                <span className="font-editorial-mono tabular-nums text-[var(--text-secondary)]">
+                  每 {versionHistoryIntervalMinutes} 分钟
+                </span>
+              </div>
+              <SegmentedControl
+                options={VERSION_HISTORY_INTERVAL_OPTIONS}
+                value={versionHistoryIntervalMinutes}
+                onChange={(val) =>
+                  updatePref('workspace', 'versionHistoryIntervalMinutes', val)
+                }
+                layoutId={`${scopePrefix}-versionHistoryIntervalPill`}
+                transition={uiSpring}
+                darkMode={darkMode}
+                columns={5}
+                containerClassName={`grid grid-cols-5 p-0.5 rounded-full w-full ${
+                  darkMode ? 'bg-black/40' : 'bg-black/[0.05]'
+                }`}
+                buttonClassName="py-1 rounded-full text-[11px] font-editorial-mono tabular-nums text-center"
+                pillClassName={`rounded-full ${
+                  darkMode ? 'bg-[#A8C7FA]' : 'bg-[#0B57D0]'
+                }`}
+              />
+            </div>
+          </SmoothCollapse>
+
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="text-[var(--text-muted)]">单文档保留上限</span>
+              <span className="font-editorial-mono tabular-nums text-[var(--text-secondary)]">
+                最近 {versionHistoryMaxSnapshots} 条
+              </span>
+            </div>
+            <SegmentedControl
+              options={VERSION_HISTORY_MAX_SNAPSHOTS_OPTIONS}
+              value={versionHistoryMaxSnapshots}
+              onChange={(val) =>
+                updatePref('workspace', 'versionHistoryMaxSnapshots', val)
+              }
+              layoutId={`${scopePrefix}-versionHistoryMaxSnapshotsPill`}
+              transition={uiSpring}
+              darkMode={darkMode}
+              columns={4}
+              containerClassName={`grid grid-cols-4 p-0.5 rounded-full w-full ${
+                darkMode ? 'bg-black/40' : 'bg-black/[0.05]'
+              }`}
+              buttonClassName="py-1 rounded-full text-[11px] font-editorial-mono tabular-nums text-center"
+              pillClassName={`rounded-full ${
+                darkMode ? 'bg-[#A8C7FA]' : 'bg-[#0B57D0]'
+              }`}
+            />
+          </div>
+        </div>
+      ),
     },
     {
       id: 'item:auto-update-wikilinks',
@@ -906,6 +1072,52 @@ export function buildWorkspaceItems({
       keywords: '底左 富媒体 富媒体停靠栏 停靠栏 公式 图片 预览 dock rich preview',
       checked: showRichPreviewDock,
       onToggle: () => updatePref('workspace', 'showRichPreviewDock', (v) => !v),
+    },
+    {
+      id: 'item:wikilink-embeds',
+      cardId: 'card:interface-display',
+      cardTitle: '界面与信息展示',
+      category: 'workspace',
+      label: '跨文档嵌入式双链卡片',
+      desc: '渲染 ![[笔记]] 跨文档实时嵌入卡片，适用于阅读模式、双栏预览与编辑区预览',
+      keywords:
+        '嵌入式双链 嵌入 卡片 跨文档 transclusion 折叠 双链预览 wikilink embed card collapse ![[',
+      checked: showWikilinkEmbeds,
+      onToggle: () => updatePref('workspace', 'showWikilinkEmbeds', (v) => !v),
+      renderExtra: () => (
+        <SmoothCollapse open={showWikilinkEmbeds} transition={uiSpring}>
+          <div
+            data-testid="setting-wikilink-embeds-panel"
+            className={`mt-1.5 p-2.5 rounded-xl ${
+              darkMode ? 'bg-[#131314]/70' : 'bg-black/[0.04]'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <div className="min-w-0">
+                <div className="text-[var(--text-secondary)] font-medium">
+                  嵌入卡片默认折叠
+                </div>
+                <div className="text-[var(--text-muted)]">
+                  开启后嵌入卡片默认仅显示标题栏，单击随时展开正文
+                </div>
+              </div>
+              <MacSwitch
+                checked={wikilinkEmbedDefaultCollapsed}
+                onChange={() =>
+                  updatePref(
+                    'workspace',
+                    'wikilinkEmbedDefaultCollapsed',
+                    (v) => !v
+                  )
+                }
+                darkMode={darkMode}
+                transition={uiSpring}
+                ariaLabel="嵌入卡片默认折叠"
+              />
+            </div>
+          </div>
+        </SmoothCollapse>
+      ),
     },
     {
       id: 'item:frontmatter-display',

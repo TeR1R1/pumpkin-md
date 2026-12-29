@@ -6,6 +6,9 @@ import {
   DEFAULT_VERY_LONG_SENTENCE_THRESHOLD,
   extractProseLinePrefixLength,
   isNonProseSingleLine,
+  MAX_VERY_LONG_SENTENCE_THRESHOLD,
+  MIN_VERY_LONG_SENTENCE_THRESHOLD,
+  normalizeVeryLongSentenceThreshold,
   splitProseSentences,
 } from './longSentenceHelpers';
 
@@ -15,6 +18,9 @@ export {
   computeSkippedProseLineFlags,
   countSentenceWords,
   DEFAULT_VERY_LONG_SENTENCE_THRESHOLD,
+  MAX_VERY_LONG_SENTENCE_THRESHOLD,
+  MIN_VERY_LONG_SENTENCE_THRESHOLD,
+  normalizeVeryLongSentenceThreshold,
   splitProseSentences,
 };
 
@@ -120,14 +126,11 @@ export function classifySentenceBand(
   wordLength: number,
   veryLongThreshold = DEFAULT_VERY_LONG_SENTENCE_THRESHOLD
 ): CadenceBandId {
-  const normalizedThreshold = Math.max(
-    CADENCE_MEDIUM_MAX + 2,
-    Math.floor(veryLongThreshold)
-  );
+  const normalizedThreshold = normalizeVeryLongSentenceThreshold(veryLongThreshold);
   if (wordLength <= CADENCE_SHORT_MAX) return 'short';
+  if (wordLength >= normalizedThreshold) return 'veryLong';
   if (wordLength <= CADENCE_MEDIUM_MAX) return 'medium';
-  if (wordLength < normalizedThreshold) return 'long';
-  return 'veryLong';
+  return 'long';
 }
 
 function buildExcerpt(text: string, maxChars: number): string {
@@ -274,9 +277,8 @@ export function analyzeProseCadence(
   content: string,
   options: AnalyzeProseCadenceOptions = {}
 ): ProseCadenceReport {
-  const veryLongThreshold = Math.max(
-    CADENCE_MEDIUM_MAX + 2,
-    Math.floor(options.veryLongThreshold ?? DEFAULT_VERY_LONG_SENTENCE_THRESHOLD)
+  const veryLongThreshold = normalizeVeryLongSentenceThreshold(
+    options.veryLongThreshold
   );
   const maxExcerptChars = options.maxExcerptChars ?? 68;
   const lines = content ? content.split('\n') : [];
@@ -336,15 +338,21 @@ export function analyzeProseCadence(
   const coeffOfVariation =
     avgSentenceLength > 0 ? Number((stdDev / avgSentenceLength).toFixed(2)) : 0;
 
+  const mediumUpper = Math.min(CADENCE_MEDIUM_MAX, veryLongThreshold - 1);
+  const longRangeLabel =
+    veryLongThreshold - 1 >= CADENCE_MEDIUM_MAX + 1
+      ? `${CADENCE_MEDIUM_MAX + 1}–${veryLongThreshold - 1} 词`
+      : '—';
+
   const bandMeta: Record<CadenceBandId, { label: string; rangeLabel: string }> = {
     short: { label: '短句', rangeLabel: `1–${CADENCE_SHORT_MAX} 词` },
     medium: {
       label: '中句',
-      rangeLabel: `${CADENCE_SHORT_MAX + 1}–${CADENCE_MEDIUM_MAX} 词`,
+      rangeLabel: `${CADENCE_SHORT_MAX + 1}–${mediumUpper} 词`,
     },
     long: {
       label: '长句',
-      rangeLabel: `${CADENCE_MEDIUM_MAX + 1}–${veryLongThreshold - 1} 词`,
+      rangeLabel: longRangeLabel,
     },
     veryLong: { label: '超长句', rangeLabel: `${veryLongThreshold}+ 词` },
   };

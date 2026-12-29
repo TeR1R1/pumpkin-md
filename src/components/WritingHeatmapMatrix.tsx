@@ -6,6 +6,8 @@ export interface WritingHeatmapMatrixProps {
   onClose: () => void;
   darkMode: boolean;
   colorPreset: ColorPresetId;
+  syncWordGoal?: boolean;
+  wordGoalTarget?: number;
   checkDailyNoteExists: (dateKey: string) => boolean;
   onOpenDailyNoteForDate: (dateKey: string) => Promise<void> | void;
   showToast: (msg: string) => void;
@@ -34,6 +36,8 @@ export function areWritingHeatmapMatrixPropsEqual(
     prev.onClose === next.onClose &&
     prev.darkMode === next.darkMode &&
     prev.colorPreset === next.colorPreset &&
+    prev.syncWordGoal === next.syncWordGoal &&
+    prev.wordGoalTarget === next.wordGoalTarget &&
     prev.checkDailyNoteExists === next.checkDailyNoteExists &&
     prev.onOpenDailyNoteForDate === next.onOpenDailyNoteForDate &&
     prev.showToast === next.showToast

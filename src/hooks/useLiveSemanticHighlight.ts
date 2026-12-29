@@ -55,6 +55,7 @@ export interface LiveSemanticHighlightDeps {
     | 'activePalette'
   > & {
     expLongSentenceHint?: boolean;
+    longSentenceThreshold?: number;
     outlineFocused?: EditorStateAndPrefs['outlineFocused'];
     activeContextToolbar?: EditorStateAndPrefs['activeContextToolbar'];
   };
@@ -90,6 +91,7 @@ export function useLiveSemanticHighlight({
     expSentenceFocus,
     sentenceFocusGranularity,
     expLongSentenceHint,
+    longSentenceThreshold,
     expWordHighlight,
     expTableAlign,
     expPushAnim,
@@ -189,9 +191,9 @@ export function useLiveSemanticHighlight({
   // 仅当用户主动开启「超长句柔和波浪提示」时按需计算超长句行区间；关闭时直接短路，零开销
   const longSentenceRangesByLine = useMemo(() => {
     if (!expLongSentenceHint || !currentDoc) return null;
-    const map = computeLongSentenceRangesByLine(docLineIndex.lines);
+    const map = computeLongSentenceRangesByLine(docLineIndex.lines, longSentenceThreshold);
     return map.size > 0 ? map : null;
-  }, [expLongSentenceHint, currentDoc, docLineIndex.lines]);
+  }, [expLongSentenceHint, longSentenceThreshold, currentDoc, docLineIndex.lines]);
 
   const highlightedNodes = useMemo(() => {
     if (!currentDoc) return null;

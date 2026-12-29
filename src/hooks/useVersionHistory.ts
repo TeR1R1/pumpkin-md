@@ -71,6 +71,7 @@ export interface RestoreSnapshotBackupParams {
   currentContent: string;
   targetSnapshot: Pick<DocSnapshotRecord, 'content'>;
   workspaceId?: string;
+  maxSnapshots?: number;
   saveSnapshotFn?: typeof SaveDocSnapshotFn;
   applyContentFn: (nextContent: string) => Promise<boolean> | boolean;
 }
@@ -92,6 +93,7 @@ export async function restoreSnapshotWithAutoBackup({
   currentContent,
   targetSnapshot,
   workspaceId,
+  maxSnapshots,
   saveSnapshotFn,
   applyContentFn,
 }: RestoreSnapshotBackupParams): Promise<RestoreSnapshotBackupResult> {
@@ -110,6 +112,7 @@ export async function restoreSnapshotWithAutoBackup({
     content: currentContent,
     label: 'pre-restore',
     workspaceId,
+    ...(typeof maxSnapshots === 'number' ? { maxSnapshots } : {}),
     force: true,
   });
 
@@ -180,6 +183,7 @@ export interface ExecuteRestoreSnapshotParams {
   trackByDocKeyRef: MutableRefObject<Map<string, SnapshotTrackEntry>>;
   bumpRevision: () => void;
   showToast: (message: string) => void;
+  maxSnapshots?: number;
   saveSnapshotFn?: typeof SaveDocSnapshotFn;
   writeDocCacheFn?: typeof writeDocCacheAsync;
 }
@@ -202,6 +206,7 @@ export async function executeRestoreSnapshot({
   trackByDocKeyRef,
   bumpRevision,
   showToast,
+  maxSnapshots,
   saveSnapshotFn,
   writeDocCacheFn = writeDocCacheAsync,
 }: ExecuteRestoreSnapshotParams): Promise<boolean> {
@@ -245,6 +250,7 @@ export async function executeRestoreSnapshot({
     currentContent,
     targetSnapshot: snapshot,
     workspaceId: originWorkspaceId,
+    maxSnapshots,
     saveSnapshotFn,
     applyContentFn: async (nextContent) => {
       if (!isOriginEpochValid()) {
@@ -396,6 +402,9 @@ export function useVersionHistory({ editorState, workspaceSync }: VersionHistory
     activeWorkspaceIdRef,
     workspaceEpochRef,
     workspaceProviderRef,
+    versionHistoryAutoSnapshot,
+    versionHistoryIntervalMinutes,
+    versionHistoryMaxSnapshots,
   } = editorState;
   const {
     showToast,
@@ -405,6 +414,11 @@ export function useVersionHistory({ editorState, workspaceSync }: VersionHistory
     emitDocCorpusUpdate,
     cloudSync,
   } = workspaceSync;
+
+  const autoSnapshotEnabled = versionHistoryAutoSnapshot !== false;
+  const autoSnapshotIntervalMs =
+    Math.max(1, Math.round(versionHistoryIntervalMinutes || 5)) * 60 * 1000;
+  const maxSnapshotsLimit = Math.max(5, Math.round(versionHistoryMaxSnapshots || 30));
 
   const [versionHistoryTargetPath, setVersionHistoryTargetPath] = useState<string | null>(null);
   const [snapshotRevision, setSnapshotRevision] = useState(0);
@@ -418,7 +432,7 @@ export function useVersionHistory({ editorState, workspaceSync }: VersionHistory
 
   const scheduleAutoSnapshot = useCallback(
     (docPath: string, content: string, workspaceId: string) => {
-      if (!docPath) return;
+      if (!autoSnapshotEnabled || !docPath) return;
       const trackKey = `${workspaceId}::${docPath}`;
       const contentHash = computeQuickContentHash(content);
       const prev = trackByDocKeyRef.current.get(trackKey);
@@ -435,6 +449,7 @@ export function useVersionHistory({ editorState, workspaceSync }: VersionHistory
               content,
               label: 'auto',
               workspaceId,
+              maxSnapshots: maxSnapshotsLimit,
             })
           )
           .then((res) => {
@@ -459,7 +474,7 @@ export function useVersionHistory({ editorState, workspaceSync }: VersionHistory
 
       pendingIdleHandlesRef.current.add(handle);
     },
-    [bumpRevision]
+    [autoSnapshotEnabled, maxSnapshotsLimit, bumpRevision]
   );
 
   // 卸载时清理尚未执行的空闲回调
@@ -473,16 +488,17 @@ export function useVersionHistory({ editorState, workspaceSync }: VersionHistory
     };
   }, []);
 
-  // 1. 文档保存成功（或外部同步落盘）时，通过空闲回调静默写入自动快照
+  // 1. 文档保存成功（或外部同步落盘）时，仅在开启自动快照时通过空闲回调静默写入自动快照
   useEffect(() => {
+    if (!autoSnapshotEnabled) return;
     return subscribeDocCorpusUpdates((event) => {
       scheduleAutoSnapshot(event.path, event.content, event.workspaceId);
     });
-  }, [subscribeDocCorpusUpdates, scheduleAutoSnapshot]);
+  }, [autoSnapshotEnabled, subscribeDocCorpusUpdates, scheduleAutoSnapshot]);
 
-  // 2. 超过 5 分钟且活动文档正文存在实质变化时，在空闲回调中静默写入自动快照
+  // 2. 开启自动快照时，超过配置间隔且活动文档正文存在实质变化时，在空闲回调中静默写入自动快照
   useEffect(() => {
-    if (!activeTabPath || typeof window === 'undefined') return;
+    if (!autoSnapshotEnabled || !activeTabPath || typeof window === 'undefined') return;
     const timer = window.setInterval(() => {
       const wsId = activeWorkspaceIdRef.current;
       const activeTab = tabsRef.current.find((t) => t.path === activeTabPath);
@@ -495,7 +511,7 @@ export function useVersionHistory({ editorState, workspaceSync }: VersionHistory
       const now = Date.now();
       const contentHash = computeQuickContentHash(content);
 
-      const elapsedEnough = !prev || now - prev.lastSnapshotAt >= AUTO_SNAPSHOT_INTERVAL_MS;
+      const elapsedEnough = !prev || now - prev.lastSnapshotAt >= autoSnapshotIntervalMs;
       const contentChanged = !prev || prev.contentHash !== contentHash;
 
       if (elapsedEnough && contentChanged) {
@@ -506,7 +522,7 @@ export function useVersionHistory({ editorState, workspaceSync }: VersionHistory
     return () => {
       window.clearInterval(timer);
     };
-  }, [activeTabPath, activeWorkspaceIdRef, tabsRef, scheduleAutoSnapshot]);
+  }, [autoSnapshotEnabled, autoSnapshotIntervalMs, activeTabPath, activeWorkspaceIdRef, tabsRef, scheduleAutoSnapshot]);
 
   const openVersionHistory = useCallback(
     (docPath?: string) => {
@@ -556,6 +572,7 @@ export function useVersionHistory({ editorState, workspaceSync }: VersionHistory
         content,
         label: 'milestone',
         workspaceId: wsId,
+        maxSnapshots: maxSnapshotsLimit,
         force: true,
       });
 
@@ -573,7 +590,7 @@ export function useVersionHistory({ editorState, workspaceSync }: VersionHistory
       showToast('当前环境不支持本地版本存储，未能保存快照');
       return false;
     },
-    [activeTabPath, activeWorkspaceIdRef, tabsRef, workspaceProviderRef, bumpRevision, showToast]
+    [activeTabPath, activeWorkspaceIdRef, tabsRef, workspaceProviderRef, maxSnapshotsLimit, bumpRevision, showToast]
   );
 
   const loadDocumentContentForHistory = useCallback(
@@ -610,6 +627,7 @@ export function useVersionHistory({ editorState, workspaceSync }: VersionHistory
         trackByDocKeyRef,
         bumpRevision,
         showToast,
+        maxSnapshots: maxSnapshotsLimit,
       });
     },
     [
@@ -622,6 +640,7 @@ export function useVersionHistory({ editorState, workspaceSync }: VersionHistory
       openFile,
       emitDocCorpusUpdate,
       cloudSync,
+      maxSnapshotsLimit,
       bumpRevision,
       showToast,
     ]

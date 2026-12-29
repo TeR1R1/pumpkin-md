@@ -44,6 +44,12 @@ export interface VersionHistoryDialogProps {
   /** 外部快照版本计数，用于保存/创建里程碑/恢复后自动刷新列表 */
   snapshotRevision: number;
   darkMode: boolean;
+  /** 是否开启自动版本快照（默认 true） */
+  autoSnapshotEnabled?: boolean;
+  /** 自动快照间隔分钟数（默认 5） */
+  autoSnapshotIntervalMinutes?: number;
+  /** 单文档保留快照上限（默认 30） */
+  maxSnapshots?: number;
   onClose: () => void;
   onCreateMilestone: (docPath?: string) => Promise<boolean>;
   onRestoreSnapshot: (docPath: string, snapshot: DocSnapshotRecord) => Promise<boolean>;
@@ -77,6 +83,9 @@ export const VersionHistoryDialog = React.memo(function VersionHistoryDialog({
   workspaceId,
   snapshotRevision,
   darkMode,
+  autoSnapshotEnabled = true,
+  autoSnapshotIntervalMinutes = 5,
+  maxSnapshots = 30,
   onClose,
   onCreateMilestone,
   onRestoreSnapshot,
@@ -303,8 +312,11 @@ export const VersionHistoryDialog = React.memo(function VersionHistoryDialog({
                     <h2 className="text-sm font-semibold tracking-tight truncate">
                       本地版本历史
                     </h2>
-                    <span className="text-[11px] font-editorial-mono tabular-nums px-2 py-0.5 rounded-full bg-[var(--surface-input-subtle)] text-[var(--text-muted)] shrink-0">
-                      {snapshots.length} / 30
+                    <span
+                      data-testid="version-history-count-badge"
+                      className="text-[11px] font-editorial-mono tabular-nums px-2 py-0.5 rounded-full bg-[var(--surface-input-subtle)] text-[var(--text-muted)] shrink-0"
+                    >
+                      {snapshots.length} / {maxSnapshots}
                     </span>
                   </div>
                   <p className="text-[11px] font-editorial-mono truncate text-[var(--text-muted)] mt-0.5">
@@ -356,7 +368,9 @@ export const VersionHistoryDialog = React.memo(function VersionHistoryDialog({
                 >
                   <div className="px-2 py-1.5 flex items-center justify-between text-[11px] font-medium text-[var(--text-muted)] shrink-0">
                     <span>时间轴快照</span>
-                    <span className="tabular-nums">保留最近 30 条</span>
+                    <span className="tabular-nums" data-testid="version-history-retention-hint">
+                      保留最近 {maxSnapshots} 条
+                    </span>
                   </div>
 
                   <motion.div
@@ -383,8 +397,13 @@ export const VersionHistoryDialog = React.memo(function VersionHistoryDialog({
                           <div className="text-xs text-[var(--text-secondary)]">
                             该文档暂无本地版本快照
                           </div>
-                          <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
-                            保存文档或间隔 5 分钟编辑后将自动静默归档，也可以立即手动创建一个里程碑快照。
+                          <p
+                            data-testid="version-history-empty-hint"
+                            className="text-[11px] leading-relaxed text-[var(--text-muted)]"
+                          >
+                            {autoSnapshotEnabled
+                              ? `保存文档或间隔 ${autoSnapshotIntervalMinutes} 分钟编辑后将自动静默归档，也可以立即手动创建一个里程碑快照。`
+                              : '自动快照当前已关闭，你仍可以随时手动创建里程碑快照并回溯恢复既有版本。'}
                           </p>
                         </div>
                       ) : (

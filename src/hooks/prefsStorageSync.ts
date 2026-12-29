@@ -48,6 +48,7 @@ import {
 } from '../utils/experimentalPrefsHelpers';
 import { DEFAULT_PINNED_QUICK_SETTING_IDS } from '../components/settings/types';
 import {
+  normalizeDailyNoteCustomTemplatePref,
   normalizeDailyNoteDateFormatPref,
   normalizeDailyNoteFolderPref,
 } from '../utils/dailyNoteHelpers';
@@ -100,7 +101,14 @@ export interface ManagedPrefSetters {
   setDailyNoteFolder: React.Dispatch<React.SetStateAction<string>>;
   setDailyNoteDateFormat: React.Dispatch<React.SetStateAction<string>>;
   setDailyNoteUseTemplate: React.Dispatch<React.SetStateAction<boolean>>;
+  setDailyNoteCustomTemplate: React.Dispatch<React.SetStateAction<string>>;
+  setDailyNoteAutoOpenOnStart: React.Dispatch<React.SetStateAction<boolean>>;
   setAutoUpdateWikilinks: React.Dispatch<React.SetStateAction<boolean>>;
+  setVersionHistoryAutoSnapshot: React.Dispatch<React.SetStateAction<boolean>>;
+  setVersionHistoryIntervalMinutes: React.Dispatch<React.SetStateAction<number>>;
+  setVersionHistoryMaxSnapshots: React.Dispatch<React.SetStateAction<number>>;
+  setShowWikilinkEmbeds: React.Dispatch<React.SetStateAction<boolean>>;
+  setWikilinkEmbedDefaultCollapsed: React.Dispatch<React.SetStateAction<boolean>>;
   setLiveMarkdown: React.Dispatch<React.SetStateAction<boolean>>;
   setReadableMdMode: React.Dispatch<React.SetStateAction<boolean>>;
   setExplorerPinned: React.Dispatch<React.SetStateAction<boolean>>;
@@ -139,10 +147,13 @@ export interface ManagedPrefSetters {
   setExpWikilinkAstrolabe: React.Dispatch<React.SetStateAction<boolean>>;
   setExpProseCadenceSpectrometer: React.Dispatch<React.SetStateAction<boolean>>;
   setExpLongSentenceHint: React.Dispatch<React.SetStateAction<boolean>>;
+  setLongSentenceThreshold: React.Dispatch<React.SetStateAction<number>>;
   setExpSoundscapeResonator: React.Dispatch<React.SetStateAction<boolean>>;
   setSoundscapeMasterVolume: React.Dispatch<React.SetStateAction<number>>;
   setSoundscapeMix: React.Dispatch<React.SetStateAction<SoundscapeMix>>;
   setExpWritingHeatmapMatrix: React.Dispatch<React.SetStateAction<boolean>>;
+  setWritingHeatmapBgCollect: React.Dispatch<React.SetStateAction<boolean>>;
+  setWritingHeatmapSyncWordGoal: React.Dispatch<React.SetStateAction<boolean>>;
   setExpPushAnim: React.Dispatch<React.SetStateAction<boolean>>;
   setPushAnimTyping: React.Dispatch<React.SetStateAction<boolean>>;
   setPushAnimDelete: React.Dispatch<React.SetStateAction<boolean>>;
@@ -283,7 +294,32 @@ export function buildManagedPrefSyncHandlers(
       },
     },
     teriri_daily_note_use_template: makeBoolHandler(setters.setDailyNoteUseTemplate, true),
+    teriri_daily_note_custom_template: {
+      apply: (raw) => {
+        const next = normalizeDailyNoteCustomTemplatePref(raw);
+        setters.setDailyNoteCustomTemplate(next);
+        return next;
+      },
+    },
+    teriri_daily_note_auto_open_on_start: makeBoolHandler(setters.setDailyNoteAutoOpenOnStart, false),
     teriri_auto_update_wikilinks: makeBoolHandler(setters.setAutoUpdateWikilinks, true),
+    teriri_version_history_auto_snapshot: makeBoolHandler(setters.setVersionHistoryAutoSnapshot, true),
+    teriri_version_history_interval_min: {
+      apply: (raw) => {
+        const next = parseBoundedNumericPref('versionHistoryIntervalMinutes', raw);
+        setters.setVersionHistoryIntervalMinutes(next);
+        return String(next);
+      },
+    },
+    teriri_version_history_max_snapshots: {
+      apply: (raw) => {
+        const next = parseBoundedNumericPref('versionHistoryMaxSnapshots', raw);
+        setters.setVersionHistoryMaxSnapshots(next);
+        return String(next);
+      },
+    },
+    teriri_ui_wikilink_embeds: makeBoolHandler(setters.setShowWikilinkEmbeds, true),
+    teriri_ui_wikilink_embed_collapsed: makeBoolHandler(setters.setWikilinkEmbedDefaultCollapsed, false),
     teriri_live_md: makeBoolHandler(setters.setLiveMarkdown, true),
     teriri_readable_md: makeBoolHandler(setters.setReadableMdMode, false),
     teriri_explorer_pinned: makeBoolHandler(setters.setExplorerPinned, false),
@@ -450,6 +486,13 @@ export function buildManagedPrefSyncHandlers(
     teriri_exp_wikilink_astrolabe: makeBoolHandler(setters.setExpWikilinkAstrolabe, false),
     teriri_exp_prose_cadence_spectrometer: makeBoolHandler(setters.setExpProseCadenceSpectrometer, false),
     teriri_exp_long_sentence_hint: makeBoolHandler(setters.setExpLongSentenceHint, false),
+    teriri_long_sentence_threshold: {
+      apply: (raw) => {
+        const next = parseBoundedNumericPref('longSentenceThreshold', raw);
+        setters.setLongSentenceThreshold(next);
+        return String(next);
+      },
+    },
     teriri_exp_soundscape_resonator: makeBoolHandler(setters.setExpSoundscapeResonator, false),
     teriri_soundscape_master_volume: {
       apply: (raw) => {
@@ -466,6 +509,8 @@ export function buildManagedPrefSyncHandlers(
       },
     },
     teriri_exp_writing_heatmap_matrix: makeBoolHandler(setters.setExpWritingHeatmapMatrix, false),
+    teriri_writing_heatmap_bg_collect: makeBoolHandler(setters.setWritingHeatmapBgCollect, true),
+    teriri_writing_heatmap_sync_word_goal: makeBoolHandler(setters.setWritingHeatmapSyncWordGoal, false),
     teriri_exp_push_anim: makeBoolHandler(setters.setExpPushAnim, true),
     teriri_push_anim_typing: makeBoolHandler(setters.setPushAnimTyping, true),
     teriri_push_anim_delete: makeBoolHandler(setters.setPushAnimDelete, true),
