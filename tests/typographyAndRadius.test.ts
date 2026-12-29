@@ -6,6 +6,7 @@ import {
   UI_TYPOGRAPHY_SCALE,
   UI_TYPOGRAPHY_CLASSES,
   UI_RADIUS_CLASSES,
+  EDITOR_RADIUS_CLASSES,
 } from '../src/theme';
 
 function collectSourceFiles(dir: string): string[] {
@@ -38,6 +39,10 @@ describe('UI typography scale & semantic border-radius system', () => {
       '--radius-card',
       '--radius-control',
       '--radius-pill',
+      '--radius-editor-block',
+      '--radius-editor-overlay',
+      '--radius-editor-control',
+      '--radius-editor-badge',
     ];
 
     for (const cssVar of requiredVars) {
@@ -52,6 +57,10 @@ describe('UI typography scale & semantic border-radius system', () => {
     assert.match(rootBlock, /--radius-card:\s*0\.5rem/);
     assert.match(rootBlock, /--radius-control:\s*9999px/);
     assert.match(rootBlock, /--radius-pill:\s*9999px/);
+    assert.match(rootBlock, /--radius-editor-block:\s*0\.5rem/);
+    assert.match(rootBlock, /--radius-editor-overlay:\s*0\.5rem/);
+    assert.match(rootBlock, /--radius-editor-control:\s*0\.375rem/);
+    assert.match(rootBlock, /--radius-editor-badge:\s*0\.25rem/);
   });
 
   it('exports strict 11px-floor typography tokens and four-tier semantic radius tokens', () => {
@@ -67,6 +76,10 @@ describe('UI typography scale & semantic border-radius system', () => {
     assert.equal(UI_RADIUS_CLASSES.card, 'rounded-lg');
     assert.equal(UI_RADIUS_CLASSES.control, 'rounded-full');
     assert.equal(UI_RADIUS_CLASSES.pill, 'rounded-full');
+    assert.equal(EDITOR_RADIUS_CLASSES.block, 'rounded-lg');
+    assert.equal(EDITOR_RADIUS_CLASSES.overlay, 'rounded-lg');
+    assert.equal(EDITOR_RADIUS_CLASSES.control, 'rounded-md');
+    assert.equal(EDITOR_RADIUS_CLASSES.badge, 'rounded');
   });
 
   it('contains zero sub-11px microtext classes (integer or fractional < 11px) across src/', () => {
@@ -216,13 +229,8 @@ describe('UI typography scale & semantic border-radius system', () => {
       assert.doesNotMatch(content, /\brounded-3xl\b/, `${rel} 不应残留 rounded-3xl`);
     }
 
-    // 2. 4 处 10px 次级浮层菜单内部选项行收口为 UI_RADIUS_CLASSES.card（8px），禁止内层 rounded-xl 倒挂
-    const secondaryMenuSpecs = [
-      {
-        rel: 'src/components/SlashAndLineHelperPopovers.tsx',
-        extract: (src: string) =>
-          src.match(/id="slash-command-listbox"[\s\S]*?<\/SmoothResizeContainer>/)?.[0] ?? '',
-      },
+    // 2. 外围 10px 次级浮层菜单内部选项行收口为 UI_RADIUS_CLASSES.card（8px），禁止内层 rounded-xl 倒挂
+    const outerSecondaryMenuSpecs = [
       {
         rel: 'src/components/explorer/ExplorerContextMenu.tsx',
         extract: (src: string) => src,
@@ -232,12 +240,8 @@ describe('UI typography scale & semantic border-radius system', () => {
         extract: (src: string) =>
           src.match(/const itemCls[\s\S]*?export const WorkspaceStatusBanner/)?.[0] ?? '',
       },
-      {
-        rel: 'src/components/ContextMenuPopover.tsx',
-        extract: (src: string) => src,
-      },
     ];
-    for (const { rel, extract } of secondaryMenuSpecs) {
+    for (const { rel, extract } of outerSecondaryMenuSpecs) {
       const fullSrc = readSrc(rel);
       assert.match(fullSrc, /FLOATING_RADIUS_CLASSES\.popover/, `${rel} 外框应消费 FLOATING_RADIUS_CLASSES.popover`);
       const menuSection = extract(fullSrc);
@@ -248,6 +252,24 @@ describe('UI typography scale & semantic border-radius system', () => {
         /\brounded-xl\b/,
         `${rel} 10px 浮层内部不应存在 rounded-xl（12px）造成同心圆角倒挂`
       );
+    }
+
+    // 2b. 编辑器内部浮层与菜单统一收口至 EDITOR_RADIUS_CLASSES（外框 8px / 控件 6px），禁止大圆角回退
+    const editorInternalOverlays = [
+      'src/components/SlashAndLineHelperPopovers.tsx',
+      'src/components/ContextMenuPopover.tsx',
+      'src/components/FindReplaceBar.tsx',
+      'src/components/SelectionToolbar.tsx',
+      'src/components/TableFloatingToolbar.tsx',
+      'src/components/WikilinkPreviewCard.tsx',
+      'src/components/FootnotePreviewCard.tsx',
+      'src/components/TagAggregationPopover.tsx',
+    ];
+    for (const rel of editorInternalOverlays) {
+      const fullSrc = readSrc(rel);
+      assert.match(fullSrc, /EDITOR_RADIUS_CLASSES\.overlay/, `${rel} 外框应消费 EDITOR_RADIUS_CLASSES.overlay`);
+      assert.match(fullSrc, /EDITOR_RADIUS_CLASSES\.control/, `${rel} 内部交互控件应消费 EDITOR_RADIUS_CLASSES.control`);
+      assert.doesNotMatch(fullSrc, /\brounded-(?:xl|2xl|3xl)\b/, `${rel} 不应残留大圆角 rounded-xl/2xl/3xl`);
     }
 
     // 3. 清理非令牌 rounded-md 残留（目标交互控件与设置/资源管理器目录）

@@ -14,6 +14,7 @@ export {
 export type { FontStylePreset } from './fonts';
 
 export {
+  EDITOR_RADIUS_CLASSES,
   FLOATING_RADIUS_CLASSES,
   INLINE_BLOCK_RADIUS_CLASS,
   INLINE_NESTED_MEDIA_RADIUS_CLASS,

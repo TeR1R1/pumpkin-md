@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import type { ColorPresetId, SemanticPalette } from '../types/editor';
 import { useMotionConfig } from '../contexts/MotionConfigContext';
-import { INLINE_BLOCK_RADIUS_CLASS, UI_RADIUS_CLASSES } from '../theme';
+import { EDITOR_RADIUS_CLASSES, INLINE_BLOCK_RADIUS_CLASS } from '../theme';
 import { copyTextToClipboard } from '../utils/clipboardHelpers';
 import {
   getCodeTokenColor,
@@ -190,7 +190,7 @@ export const MermaidDiagramBlock = React.memo(function MermaidDiagramBlock({
   }, [source, palette]);
 
   const borderClass = darkMode ? 'border-white/[0.08]' : 'border-black/[0.08]';
-  const actionBtnClass = `${UI_RADIUS_CLASSES.control} inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+  const actionBtnClass = `${EDITOR_RADIUS_CLASSES.control} inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
     darkMode
       ? 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-white/[0.08]'
       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-black/[0.06]'
@@ -241,7 +241,7 @@ export const MermaidDiagramBlock = React.memo(function MermaidDiagramBlock({
           {frame.isStale && (
             <span
               data-testid="mermaid-stale-badge"
-              className={`inline-flex items-center gap-1 px-1.5 py-0.5 ${UI_RADIUS_CLASSES.pill} text-[11px] ${
+              className={`inline-flex items-center gap-1 px-1.5 py-0.5 ${EDITOR_RADIUS_CLASSES.badge} text-[11px] ${
                 darkMode
                   ? 'bg-[#FDD663]/15 text-[#FDD663]'
                   : 'bg-[#B45309]/10 text-[#B45309]'
@@ -363,7 +363,7 @@ export const MermaidDiagramBlock = React.memo(function MermaidDiagramBlock({
         <div className="p-3.5 space-y-2.5">
           <div
             data-testid="mermaid-error-banner"
-            className={`flex items-start gap-2 px-3 py-2 ${UI_RADIUS_CLASSES.card} text-[12px] ${
+            className={`flex items-start gap-2 px-3 py-2 ${EDITOR_RADIUS_CLASSES.control} text-[12px] ${
               darkMode
                 ? 'bg-[#F28B82]/10 text-[#F28B82] border border-[#F28B82]/20'
                 : 'bg-[#B91C1C]/8 text-[#B91C1C] border border-[#B91C1C]/15'

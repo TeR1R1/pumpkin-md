@@ -18,7 +18,7 @@ import { TableColumnAlign, TableVisualStyleId } from '../types/editor';
 import { ActiveTableInfo } from '../utils/textHelpers';
 import { useMotionConfig } from '../contexts/MotionConfigContext';
 import { shallowEqualProps } from '../utils/memoHelpers';
-import { FLOATING_RADIUS_CLASSES, UI_RADIUS_CLASSES, getSurfaceClass } from '../theme';
+import { EDITOR_RADIUS_CLASSES, getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
 import { TactileButton } from './MotionPrimitives';
 import {
@@ -352,7 +352,7 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
   const groupLabelClass = 'text-[11px] font-medium text-[var(--text-muted)] shrink-0 select-none';
 
   const getCapsuleClass = (active = false, danger = false, usesLayoutPill = false) =>
-    `relative h-7 px-2.5 ${UI_RADIUS_CLASSES.control} text-[11px] font-medium flex items-center justify-center gap-1 shrink-0 whitespace-nowrap transition-colors duration-100 cursor-pointer select-none ${
+    `relative h-7 px-2.5 ${EDITOR_RADIUS_CLASSES.control} text-[11px] font-medium flex items-center justify-center gap-1 shrink-0 whitespace-nowrap transition-colors duration-100 cursor-pointer select-none ${
       active
         ? usesLayoutPill
           ? 'text-[var(--accent-on-primary)]'
@@ -366,7 +366,7 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
         : 'text-[#444746] hover:bg-[var(--surface-hover)] hover:text-[#1F1F1F]'
     }`;
 
-  const iconOnlyCapsuleClass = `relative h-7 w-7 ${UI_RADIUS_CLASSES.control} text-[11px] font-medium flex items-center justify-center shrink-0 transition-colors duration-100 cursor-pointer select-none disabled:opacity-35 disabled:pointer-events-none ${
+  const iconOnlyCapsuleClass = `relative h-7 w-7 ${EDITOR_RADIUS_CLASSES.control} text-[11px] font-medium flex items-center justify-center shrink-0 transition-colors duration-100 cursor-pointer select-none disabled:opacity-35 disabled:pointer-events-none ${
     darkMode
       ? 'text-[#C4C7C5] hover:bg-white/[0.08] hover:text-[#E3E3E3]'
       : 'text-[#444746] hover:bg-[var(--surface-hover)] hover:text-[#1F1F1F]'
@@ -469,7 +469,7 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
             transformOrigin: placement === 'above' ? 'bottom left' : 'top left',
             contain: 'layout paint',
           }}
-          className={`fixed ${Z_CLASS.editorToolbar} flex flex-col gap-2 max-w-[calc(100vw-24px)] ${FLOATING_RADIUS_CLASSES.popover} px-3 py-2.5 select-none will-change-transform ${getSurfaceClass('popover', darkMode)}`}
+          className={`fixed ${Z_CLASS.editorToolbar} flex flex-col gap-2 max-w-[calc(100vw-24px)] ${EDITOR_RADIUS_CLASSES.overlay} px-3 py-2.5 select-none will-change-transform ${getSurfaceClass('popover', darkMode)}`}
         >
           {/* Row 1: Column Context · Alignment · Visual Style · Format */}
           <div
@@ -478,7 +478,7 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
           >
             {/* Active Column Badge */}
             <div
-              className={`flex items-center gap-1.5 px-2.5 h-7 ${UI_RADIUS_CLASSES.pill} text-[11px] font-medium font-editorial-mono tabular-nums shrink-0 bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]`}
+              className={`flex items-center gap-1.5 px-2.5 h-7 ${EDITOR_RADIUS_CLASSES.control} text-[11px] font-medium font-editorial-mono tabular-nums shrink-0 bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]`}
             >
               <Table2 className="w-3.5 h-3.5 shrink-0" />
               <span>第 {tableInfo.activeColIdx + 1} 列</span>
@@ -487,7 +487,7 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
             {/* Group 1: Column Alignment */}
             <div className="flex items-center gap-1.5 shrink-0">
               <span className={groupLabelClass}>对齐</span>
-              <div className={`flex items-center gap-0.5 p-0.5 ${UI_RADIUS_CLASSES.pill} ${segmentedTrackClass}`}>
+              <div className={`flex items-center gap-0.5 p-0.5 ${EDITOR_RADIUS_CLASSES.control} ${segmentedTrackClass}`}>
                 {ALIGN_OPTIONS.map(({ id, label, title, Icon }) => {
                   const isActive = currentColAlign === id;
                   return (
@@ -503,7 +503,7 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
                         <motion.div
                           layoutId={reducedMotion ? undefined : 'tableToolbarAlignPill'}
                           transition={uiSpring}
-                          className={`absolute inset-0 ${UI_RADIUS_CLASSES.control} shadow-2xs pointer-events-none bg-[var(--accent-primary)]`}
+                          className={`absolute inset-0 ${EDITOR_RADIUS_CLASSES.control} shadow-2xs pointer-events-none bg-[var(--accent-primary)]`}
                         />
                       )}
                       <Icon className="w-3 h-3 relative z-10" />
@@ -517,7 +517,7 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
             {/* Group 2: Table Visual Style */}
             <div className="flex items-center gap-1.5 shrink-0">
               <span className={groupLabelClass}>样式</span>
-              <div className={`flex items-center gap-0.5 p-0.5 ${UI_RADIUS_CLASSES.pill} ${segmentedTrackClass}`}>
+              <div className={`flex items-center gap-0.5 p-0.5 ${EDITOR_RADIUS_CLASSES.control} ${segmentedTrackClass}`}>
                 {STYLE_OPTIONS.map((st) => {
                   const isActive = tableVisualStyle === st.id;
                   return (
@@ -533,7 +533,7 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
                         <motion.div
                           layoutId={reducedMotion ? undefined : 'tableToolbarStylePill'}
                           transition={uiSpring}
-                          className={`absolute inset-0 ${UI_RADIUS_CLASSES.control} shadow-2xs pointer-events-none bg-[var(--accent-primary)]`}
+                          className={`absolute inset-0 ${EDITOR_RADIUS_CLASSES.control} shadow-2xs pointer-events-none bg-[var(--accent-primary)]`}
                         />
                       )}
                       <span className="relative z-10">{st.label}</span>
@@ -548,7 +548,7 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
               type="button"
               onClick={onFormatTable}
               title="一键规范化当前表格竖线与空格"
-              className={`ml-auto h-7 px-2.5 ${UI_RADIUS_CLASSES.control} text-[11px] font-medium flex items-center justify-center gap-1 shrink-0 whitespace-nowrap transition-colors duration-100 cursor-pointer select-none bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft-hover)]`}
+              className={`ml-auto h-7 px-2.5 ${EDITOR_RADIUS_CLASSES.control} text-[11px] font-medium flex items-center justify-center gap-1 shrink-0 whitespace-nowrap transition-colors duration-100 cursor-pointer select-none bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft-hover)]`}
             >
               <Wand2 className="w-3 h-3 shrink-0" />
               <span>规范化</span>

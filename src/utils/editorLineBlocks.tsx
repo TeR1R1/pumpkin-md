@@ -951,7 +951,7 @@ export function CodeBlockLineBackdrop({
           borderBottom: '1px dashed var(--border-divider)',
         }}
         className={`pointer-events-none select-none absolute editor-code-card-sync ${
-          codeBlockStyle === 'minimal' ? '' : 'rounded-t-xl'
+          codeBlockStyle === 'minimal' ? '' : 'rounded-t-lg'
         } flex items-center justify-between px-3.5 overflow-hidden`}
       >
         <div className="flex items-center gap-1.5">
@@ -989,7 +989,7 @@ export function CodeBlockLineBackdrop({
             data-code-copy-start={codeBlockStartLine}
             data-code-copied={isCopied ? 'true' : 'false'}
             style={isCopied ? undefined : { color: palette.heading }}
-            className={`inline-flex items-center justify-center gap-1 min-w-[60px] px-2 py-0.5 rounded-full text-[11px] leading-none border transition-colors ${
+            className={`inline-flex items-center justify-center gap-1 min-w-[60px] px-2 py-0.5 rounded text-[11px] leading-none border transition-colors ${
               isCopied
                 ? 'bg-[var(--accent-primary-soft)] border-[var(--accent-primary-ring)] text-[var(--accent-primary)]'
                 : 'bg-[var(--surface-control)] border-[var(--border-subtle)]'
@@ -1049,7 +1049,7 @@ export function CodeBlockLineBackdrop({
         borderRight: codeBlockStyle === 'minimal' ? 'none' : `1px solid ${borderColor}`,
       }}
       className={`pointer-events-none select-none absolute editor-code-card-sync ${
-        codeBlockStyle === 'minimal' ? '' : 'rounded-b-xl'
+        codeBlockStyle === 'minimal' ? '' : 'rounded-b-lg'
       } flex items-center justify-end px-3.5 overflow-hidden`}
     >
       <span
@@ -1109,9 +1109,9 @@ export function TableRowBackdrop({
         }`,
       }}
       className={`md-table-row-backdrop pointer-events-none select-none absolute ${
-        tableMeta.tableVisualStyle === 'bordered' && tableMeta.isHeader ? 'rounded-t-xl' : ''
+        tableMeta.tableVisualStyle === 'bordered' && tableMeta.isHeader ? 'rounded-t-lg' : ''
       } ${
-        tableMeta.tableVisualStyle === 'bordered' && tableMeta.isLastRow ? 'rounded-b-xl' : ''
+        tableMeta.tableVisualStyle === 'bordered' && tableMeta.isLastRow ? 'rounded-b-lg' : ''
       }`}
     />
   );
@@ -1143,8 +1143,8 @@ export function FrontmatterLineBackdrop({
         borderRight: '1px solid var(--border-subtle)',
       }}
       className={`pointer-events-none select-none absolute ${
-        isStart ? 'rounded-t-xl flex items-center justify-end px-3' : ''
-      } ${isEnd ? 'rounded-b-xl' : ''}`}
+        isStart ? 'rounded-t-lg flex items-center justify-end px-3' : ''
+      } ${isEnd ? 'rounded-b-lg' : ''}`}
     >
       {isStart && (
         <span
@@ -1234,11 +1234,11 @@ export function QuoteLineBackdrop({
         isLineActive ? 'opacity-45' : 'opacity-100'
       } ${
         quoteLineRole === 'single'
-          ? 'rounded-r-xl rounded-l-[2px]'
+          ? 'rounded-r-lg rounded-l-[2px]'
           : quoteLineRole === 'start'
-          ? 'rounded-tr-xl rounded-tl-[2px]'
+          ? 'rounded-tr-lg rounded-tl-[2px]'
           : quoteLineRole === 'end'
-          ? 'rounded-br-xl rounded-bl-[2px]'
+          ? 'rounded-br-lg rounded-bl-[2px]'
           : ''
       }`}
     />

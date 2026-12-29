@@ -1833,7 +1833,7 @@ export const MemoizedEditorLine = React.memo(
                   }
                 }
               }}
-              className={`md-heading-fold-trigger pointer-events-auto cursor-pointer select-none absolute -left-6 top-1/2 -translate-y-1/2 inline-flex items-center justify-center w-[18px] h-[18px] rounded-full z-20 focus-ring-surface ${
+              className={`md-heading-fold-trigger pointer-events-auto cursor-pointer select-none absolute -left-6 top-1/2 -translate-y-1/2 inline-flex items-center justify-center w-[18px] h-[18px] rounded z-20 focus-ring-surface ${
                 isHeadingCollapsed
                   ? 'opacity-100 text-[var(--md-heading)] hover:bg-[var(--accent-primary-soft)]'
                   : headingCollapseHintMode === 'always' || isLineActive
@@ -1868,7 +1868,7 @@ export const MemoizedEditorLine = React.memo(
                   }
                 }
               }}
-              className="md-heading-fold-summary pointer-events-auto cursor-pointer select-none absolute right-0 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] leading-none font-editorial-mono tabular-nums z-20 bg-[var(--surface-control)] text-[var(--text-muted)] hover:bg-[var(--accent-primary-soft)] hover:text-[var(--md-heading)] focus-ring-surface"
+              className="md-heading-fold-summary pointer-events-auto cursor-pointer select-none absolute right-0 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] leading-none font-editorial-mono tabular-nums z-20 bg-[var(--surface-control)] text-[var(--text-muted)] hover:bg-[var(--accent-primary-soft)] hover:text-[var(--md-heading)] focus-ring-surface"
             >
               <span aria-hidden="true" className="tracking-[0.08em] opacity-75">···</span>
               <span>{headingSection.hiddenCount}</span>

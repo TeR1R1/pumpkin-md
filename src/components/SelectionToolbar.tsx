@@ -14,7 +14,7 @@ import { ContextMenuState, OpenFileTab } from '../types/editor';
 import { stripMarkdownSyntax } from '../utils/textHelpers';
 import { useMotionConfig } from '../contexts/MotionConfigContext';
 import { shallowEqualProps } from '../utils/memoHelpers';
-import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../theme';
+import { EDITOR_RADIUS_CLASSES, getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
 import { SmoothResizeContainer, TactileButton } from './MotionPrimitives';
 import { useOverlayLayer } from '../hooks/useOverlayLayer';
@@ -213,7 +213,7 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
 
   const pillGroupClass = 'bg-transparent';
 
-  const toolBtnClass = `h-6 px-2 rounded-lg text-[11px] font-medium flex items-center justify-center gap-1 transition-colors duration-100 cursor-pointer ${
+  const toolBtnClass = `h-6 px-2 ${EDITOR_RADIUS_CLASSES.control} text-[11px] font-medium flex items-center justify-center gap-1 transition-colors duration-100 cursor-pointer ${
     darkMode
       ? 'text-[#C4C7C5] hover:bg-white/[0.09] hover:text-[#E3E3E3]'
       : 'text-[#444746] hover:bg-[var(--surface-hover)] hover:text-[#1F1F1F]'
@@ -309,13 +309,13 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
             // Prevent losing textarea selection when clicking toolbar buttons
             e.preventDefault();
           }}
-          className={`fixed ${Z_CLASS.contextMenu} p-1.5 ${FLOATING_RADIUS_CLASSES.popover} select-none will-change-transform ${getSurfaceClass('popover', darkMode)}`}
+          className={`fixed ${Z_CLASS.contextMenu} p-1.5 ${EDITOR_RADIUS_CLASSES.overlay} select-none will-change-transform ${getSurfaceClass('popover', darkMode)}`}
         >
           <SmoothResizeContainer axis="both" contentClassName="flex flex-col gap-1.5">
-          {/* Row 1: Segmented Typography & Structure Capsules */}
+          {/* Row 1: Segmented Typography & Structure Controls */}
           <div className="flex items-center gap-1.5">
-            {/* Capsule Group 1: Inline Text Styling */}
-            <div className={`flex items-center gap-0.5 p-0.5 rounded-lg ${pillGroupClass}`}>
+            {/* Group 1: Inline Text Styling */}
+            <div className={`flex items-center gap-0.5 p-0.5 ${EDITOR_RADIUS_CLASSES.control} ${pillGroupClass}`}>
               <TactileButton
                 type="button"
                 onClick={() => wrapEditorSelection('**')}
@@ -360,8 +360,8 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
               </TactileButton>
             </div>
 
-            {/* Capsule Group 2: Block Structure & Clean */}
-            <div className={`flex items-center gap-0.5 p-0.5 rounded-lg ${pillGroupClass}`}>
+            {/* Group 2: Block Structure & Clean */}
+            <div className={`flex items-center gap-0.5 p-0.5 ${EDITOR_RADIUS_CLASSES.control} ${pillGroupClass}`}>
               <TactileButton
                 type="button"
                 onClick={cycleLineHeading}
@@ -430,7 +430,7 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
                   onEscapeToEditor?.();
                 }}
                 title="复制选中内容"
-                className={`h-6 px-2.5 rounded-lg text-[11px] font-medium flex items-center gap-1 transition-colors duration-100 cursor-pointer ${
+                className={`h-6 px-2.5 ${EDITOR_RADIUS_CLASSES.control} text-[11px] font-medium flex items-center gap-1 transition-colors duration-100 cursor-pointer ${
                   darkMode
                     ? 'bg-white/[0.06] hover:bg-white/[0.12] text-[#C4C7C5] hover:text-[#E3E3E3]'
                     : 'bg-black/[0.05] hover:bg-black/[0.09] text-[#444746] hover:text-[#1F1F1F]'
@@ -455,7 +455,7 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
                     setSelectionPopupPos(null);
                   }}
                   title="将选中内容生成 2x 高清书摘长图卡片"
-                  className={`h-6 px-2.5 rounded-lg text-[11px] font-medium flex items-center gap-1 transition-colors duration-100 cursor-pointer ${
+                  className={`h-6 px-2.5 ${EDITOR_RADIUS_CLASSES.control} text-[11px] font-medium flex items-center gap-1 transition-colors duration-100 cursor-pointer ${
                     darkMode
                       ? 'bg-[#A8C7FA]/14 hover:bg-[#A8C7FA]/24 text-[#A8C7FA]'
                       : 'bg-[#D3E3FD]/80 hover:bg-[#D3E3FD] text-[#0B57D0]'
@@ -480,7 +480,7 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
                   onEscapeToEditor?.();
                 }}
                 title="生成针对该行号范围的精准修改指令"
-                className={`h-6 px-2.5 rounded-lg text-[11px] font-medium flex items-center gap-1 transition-colors duration-100 cursor-pointer ${
+                className={`h-6 px-2.5 ${EDITOR_RADIUS_CLASSES.control} text-[11px] font-medium flex items-center gap-1 transition-colors duration-100 cursor-pointer ${
                   darkMode
                     ? 'bg-[#FDD663]/14 hover:bg-[#FDD663]/24 text-[#FDD663]'
                     : 'bg-amber-100 hover:bg-amber-200 text-amber-800'

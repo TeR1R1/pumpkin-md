@@ -204,14 +204,14 @@ describe('TableFloatingToolbar 双行分组布局、视觉规范与滚动同步�
     'utf-8'
   );
 
-  it('采用双行语义分组布局、胶囊按钮、同源轻雾化浮层表面且无硬分割线', () => {
+  it('采用双行语义分组布局、编辑器克制微圆角控件、同源轻雾化浮层表面且无硬分割线', () => {
     assert.match(toolbarSrc, /data-testid="table-floating-toolbar"/);
     assert.match(toolbarSrc, /data-testid="table-toolbar-row-primary"/);
     assert.match(toolbarSrc, /data-testid="table-toolbar-row-actions"/);
     assert.match(toolbarSrc, /flex flex-col gap-2/);
-    assert.match(toolbarSrc, /FLOATING_RADIUS_CLASSES\.popover/);
+    assert.match(toolbarSrc, /EDITOR_RADIUS_CLASSES\.overlay/);
     assert.match(toolbarSrc, /getSurfaceClass\('popover',\s*darkMode\)/);
-    assert.match(toolbarSrc, /UI_RADIUS_CLASSES\.control/);
+    assert.match(toolbarSrc, /EDITOR_RADIUS_CLASSES\.control/);
     assert.doesNotMatch(toolbarSrc, /\bw-px\b/, '工具条内部不应使用生硬的 w-px 硬分割线');
     assert.doesNotMatch(toolbarSrc, /\btransition-all\b/, '禁止使用 transition-all');
   });

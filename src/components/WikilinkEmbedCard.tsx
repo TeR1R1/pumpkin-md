@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { INSTANT_TRANSITION, useMotionConfig } from '../contexts/MotionConfigContext';
-import { INLINE_BLOCK_RADIUS_CLASS } from '../theme';
+import { EDITOR_RADIUS_CLASSES, INLINE_BLOCK_RADIUS_CLASS } from '../theme';
 import {
   MAX_EMBED_DEPTH,
   buildEmbedCycleKey,
@@ -278,7 +278,7 @@ export const WikilinkEmbedCard = React.memo(function WikilinkEmbedCard({
               onWikilinkClick(fullRef);
             }}
             title={`跳转至「${fullRef}」`}
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium shrink-0 cursor-pointer transition-colors text-[var(--text-muted)] hover:text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft)]"
+            className={`inline-flex items-center gap-1 px-2 py-0.5 ${EDITOR_RADIUS_CLASSES.control} text-[11px] font-medium shrink-0 cursor-pointer transition-colors text-[var(--text-muted)] hover:text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft)]`}
           >
             <span>{displayHeadingLabel ? '定位章节' : '打开原文档'}</span>
             <ArrowUpRight className="w-3 h-3 shrink-0" />
