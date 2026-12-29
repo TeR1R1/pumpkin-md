@@ -354,7 +354,7 @@ export const SlashCommandMenu = React.memo(function SlashCommandMenu({
                     ))}
                   <span className="relative z-10">{label}</span>
                   {tab === 'recent' && recentCount > 0 && (
-                    <span className="relative z-10 text-[11px] font-editorial-mono tabular-nums opacity-75">
+                    <span className="relative z-10 text-[11px] font-editorial-mono tabular-nums">
                       {recentCount}
                     </span>
                   )}
@@ -456,8 +456,8 @@ export const SlashCommandMenu = React.memo(function SlashCommandMenu({
                                 className={`block text-[11px] leading-tight truncate ${
                                   isSelected
                                     ? darkMode
-                                      ? 'text-[#A8C7FA]/80'
-                                      : 'text-[#0B57D0]/80'
+                                      ? 'text-[#A8C7FA]'
+                                      : 'text-[#0B57D0]'
                                     : 'text-[var(--text-muted)]'
                                 }`}
                               >
@@ -470,8 +470,8 @@ export const SlashCommandMenu = React.memo(function SlashCommandMenu({
                           className={`relative z-10 text-[11px] font-editorial-mono tabular-nums shrink-0 ${
                             isSelected
                               ? darkMode
-                                ? 'text-[#A8C7FA]/90'
-                                : 'text-[#0B57D0]/90'
+                                ? 'text-[#A8C7FA]'
+                                : 'text-[#0B57D0]'
                               : 'text-[var(--text-muted)]'
                           }`}
                         >

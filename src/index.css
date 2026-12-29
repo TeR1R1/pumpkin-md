@@ -1236,7 +1236,7 @@ textarea[data-editor-proxy="true"]:focus-visible {
   text-align: center;
   font-size: 0.82em;
   color: var(--accent-primary);
-  opacity: 0.88;
+  opacity: 1;
   pointer-events: none;
   transition:
     opacity calc(160ms * var(--md-anim-scale, 1)) ease,
@@ -1287,7 +1287,7 @@ textarea[data-editor-proxy="true"]:focus-visible {
 }
 
 .md-inline-cmd-inactive[data-inline-cmd-type="cycle"][data-inline-cmd-variant="option"][data-inline-cmd-active="true"]::after {
-  opacity: 0.92;
+  opacity: 1;
   transform: scale(1);
 }
 
@@ -1312,7 +1312,7 @@ textarea[data-editor-proxy="true"]:focus-visible {
   margin-left: 0.16em;
   font-size: 0.8em;
   line-height: 1;
-  opacity: 0.76;
+  opacity: 1;
   pointer-events: none;
   transition:
     transform calc(160ms * var(--md-anim-scale, 1)) cubic-bezier(0.22, 1, 0.36, 1),

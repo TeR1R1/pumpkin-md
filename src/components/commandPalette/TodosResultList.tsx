@@ -34,7 +34,7 @@ function renderTaskTextWithTags(
 ) {
   if (!text) {
     return (
-      <span className="italic opacity-60 text-[var(--text-muted)]">
+      <span className="italic text-[var(--text-muted)]">
         （空白待办）
       </span>
     );
@@ -282,7 +282,7 @@ export function TodosResultList({
                               <div
                                 className={`min-w-0 flex-1 text-[13px] leading-snug truncate transition-[color,opacity] duration-200 ${
                                   effectiveChecked
-                                    ? 'line-through text-[var(--text-muted)] opacity-75'
+                                    ? 'line-through text-[var(--text-muted)]'
                                     : darkMode
                                     ? 'text-[#E3E3E3]'
                                     : 'text-[#1F1F1F]'
@@ -329,7 +329,7 @@ export function TodosResultList({
     return (
       <div className="py-12 text-center text-xs space-y-1 text-[var(--text-muted)]">
         <p>未找到匹配「{query.trim()}」的待办任务</p>
-        <p className="opacity-75">试试切换上方状态筛选或更换关键词 / #标签</p>
+        <p>试试切换上方状态筛选或更换关键词 / #标签</p>
       </div>
     );
   }
@@ -341,7 +341,7 @@ export function TodosResultList({
           <CheckCircle2 className={`w-4 h-4 ${darkMode ? 'text-[#81C995]' : 'text-[#15803D]'}`} />
           <span>全库待办均已完成</span>
         </div>
-        <p className="opacity-75 tabular-nums">
+        <p className="tabular-nums">
           可切换至「已完成（{counts.completed}）」或「全部」回顾历史记录
         </p>
       </div>
@@ -352,7 +352,7 @@ export function TodosResultList({
     return (
       <div className="py-12 text-center text-xs space-y-1 text-[var(--text-muted)]">
         <p>暂无已完成待办</p>
-        <p className="opacity-75 tabular-nums">
+        <p className="tabular-nums">
           当前还有 {counts.pending} 项未完成任务，可切回「未完成」查看
         </p>
       </div>
@@ -362,7 +362,7 @@ export function TodosResultList({
   return (
     <div className="py-12 text-center text-xs space-y-1.5 text-[var(--text-muted)]">
       <p>当前工作区文档中暂无待办任务</p>
-      <p className="opacity-75">
+      <p>
         在任意 Markdown 文档中写入 <code className="font-editorial-mono">- [ ] 任务内容</code> 即可自动聚合至此
       </p>
     </div>
