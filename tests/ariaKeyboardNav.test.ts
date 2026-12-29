@@ -7,9 +7,11 @@ import {
   flattenVisibleTree,
   resolveActiveTreePath,
   computeTreeKeyAction,
+  computeStarredFocusAfterRemove,
 } from '../src/components/explorer/treeKeyboardNav.ts';
 import {
   computeNextTabIndex,
+  computeReorderedTabPaths,
   computeTabFocusAfterClose,
 } from '../src/utils/tabKeyboardNav.ts';
 import {
@@ -206,6 +208,17 @@ describe('WAI-ARIA TreeView keyboard navigation (treeKeyboardNav)', () => {
       null
     );
   });
+
+  it('computes adjacent starred focus target after removing a starred file', () => {
+    const starred = ['/ws/a.md', '/ws/b.md', '/ws/c.md'];
+    assert.equal(computeStarredFocusAfterRemove(starred, 0), '/ws/b.md');
+    assert.equal(computeStarredFocusAfterRemove(starred, 1), '/ws/c.md');
+    assert.equal(computeStarredFocusAfterRemove(starred, 2), '/ws/b.md');
+    assert.equal(computeStarredFocusAfterRemove(['/ws/only.md'], 0), null);
+    assert.equal(computeStarredFocusAfterRemove([], 0), null);
+    assert.equal(computeStarredFocusAfterRemove(starred, -1), null);
+    assert.equal(computeStarredFocusAfterRemove(starred, 3), null);
+  });
 });
 
 describe('WAI-ARIA Tabs keyboard navigation (tabKeyboardNav)', () => {
@@ -225,6 +238,19 @@ describe('WAI-ARIA Tabs keyboard navigation (tabKeyboardNav)', () => {
     assert.equal(computeTabFocusAfterClose(tabs, 1), '/c.md');
     assert.equal(computeTabFocusAfterClose(tabs, 2), '/b.md');
     assert.equal(computeTabFocusAfterClose(['/only.md'], 0), null);
+  });
+
+  it('computes boundary-safe adjacent tab reordering for Alt+Shift+ArrowLeft/ArrowRight', () => {
+    const tabs = ['/a.md', '/b.md', '/c.md'];
+    assert.deepEqual(computeReorderedTabPaths(tabs, 1, 'ArrowLeft'), ['/b.md', '/a.md', '/c.md']);
+    assert.deepEqual(computeReorderedTabPaths(tabs, 1, 'ArrowRight'), ['/a.md', '/c.md', '/b.md']);
+    assert.deepEqual(tabs, ['/a.md', '/b.md', '/c.md'], 'Must not mutate input array');
+    assert.equal(computeReorderedTabPaths(tabs, 0, 'ArrowLeft'), null);
+    assert.equal(computeReorderedTabPaths(tabs, 2, 'ArrowRight'), null);
+    assert.equal(computeReorderedTabPaths(tabs, 1, 'Home'), null);
+    assert.equal(computeReorderedTabPaths(['/only.md'], 0, 'ArrowRight'), null);
+    assert.equal(computeReorderedTabPaths(tabs, -1, 'ArrowRight'), null);
+    assert.equal(computeReorderedTabPaths(tabs, 3, 'ArrowLeft'), null);
   });
 });
 
@@ -332,7 +358,31 @@ describe('WAI-ARIA keyboard navigation & motion preservation source contracts', 
     assert.match(treeSrc, /focus-visible:opacity-100/);
     assert.match(treeSrc, /layoutId="activeExplorerItem"/);
     assert.match(panelSrc, /layoutId="activeStarredExplorerItem"/);
-    assert.match(panelSrc, /role="button"/);
+    // ExplorerFileTree keeps all 6 inline hover action + star buttons out of Tab order
+    assert.equal(
+      (treeSrc.match(/tabIndex=\{-1\}/g) ?? []).length,
+      6,
+      'ExplorerFileTree must set tabIndex={-1} on all 5 hover action buttons and the star button'
+    );
+    // ExplorerPanelContent starred section uses list/listitem with sibling buttons (no nested role="button")
+    assert.doesNotMatch(panelSrc, /role="button"/);
+    assert.match(panelSrc, /role="list"/);
+    assert.match(panelSrc, /role="listitem"/);
+    assert.match(panelSrc, /computeStarredFocusAfterRemove/);
+    // ExplorerPanelContent top 5 icon buttons all have type="button" and aria-label
+    for (const label of [
+      '新建文档',
+      '新建文件夹',
+      '刷新目录',
+      '固定在页面左侧',
+      '取消固定，隐藏为悬浮窗',
+    ]) {
+      assert.match(
+        panelSrc,
+        new RegExp(`type="button"[\\s\\S]{0,80}aria-label="${label}"`),
+        `ExplorerPanelContent top button "${label}" must declare type="button" and aria-label`
+      );
+    }
     assert.match(sidebarSrc, /openExplorerContextMenuAtElement/);
     assert.match(sidebarSrc, /triggerElRef/);
     assert.match(sidebarSrc, /SmoothResizeContainer/);
@@ -341,13 +391,20 @@ describe('WAI-ARIA keyboard navigation & motion preservation source contracts', 
     assert.doesNotMatch(treeSrc, /\boutline-none\b(?!.*focus-visible:)/);
   });
 
-  it('EditorTopBar implements WAI-ARIA tablist/tab, native close button, and preserves Reorder & activeNoteTabPill', () => {
+  it('EditorTopBar implements WAI-ARIA tablist/tab without nested interactive buttons, supports Alt+Shift reordering, and preserves Reorder & activeNoteTabPill', () => {
     const topBarSrc = readSrc('src/components/EditorTopBar.tsx');
     assert.match(topBarSrc, /role="tablist"/);
-    assert.match(topBarSrc, /role="tab"/);
+    assert.match(topBarSrc, /<Reorder\.Item[\s\S]*?role="none"/);
+    assert.match(topBarSrc, /<button[\s\S]*?role="tab"/);
     assert.match(topBarSrc, /aria-selected=\{isCurrent\}/);
     assert.match(topBarSrc, /tabIndex=\{isRovingTab \? 0 : -1\}/);
-    assert.match(topBarSrc, /<button[\s\S]*?aria-label=\{`关闭 \$\{tab\.name\}`\}/);
+    assert.match(topBarSrc, /computeReorderedTabPaths/);
+    assert.match(topBarSrc, /e\.altKey && e\.shiftKey/);
+    // Close button must have tabIndex={-1} and sit after </button> as a sibling rather than nested inside role="tab"
+    assert.match(
+      topBarSrc,
+      /<\/button>\s*\{tabs\.length > 1 && \(\s*<button[\s\S]*?tabIndex=\{-1\}[\s\S]*?aria-label=\{`关闭 \$\{tab\.name\}`\}/
+    );
     assert.match(topBarSrc, /group-focus-within:opacity-70 focus-visible:opacity-100/);
     assert.match(topBarSrc, /layoutId="activeNoteTabPill"/);
     assert.match(topBarSrc, /Reorder\.Group/);

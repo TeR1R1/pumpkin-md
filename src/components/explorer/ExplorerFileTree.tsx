@@ -376,6 +376,7 @@ export const ExplorerFileTree = React.memo(function ExplorerFileTree({
                   {!isDir && (
                     <button
                       type="button"
+                      tabIndex={-1}
                       title="复制文件路径指令"
                       aria-label={`复制 ${node.name} 文件路径指令`}
                       onClick={(e) => {
@@ -395,6 +396,7 @@ export const ExplorerFileTree = React.memo(function ExplorerFileTree({
                     <>
                       <button
                         type="button"
+                        tabIndex={-1}
                         title="在此新建文档"
                         aria-label={`在 ${node.name} 新建文档`}
                         onClick={(e) => {
@@ -412,6 +414,7 @@ export const ExplorerFileTree = React.memo(function ExplorerFileTree({
                       </button>
                       <button
                         type="button"
+                        tabIndex={-1}
                         title="在此新建子文件夹"
                         aria-label={`在 ${node.name} 新建子文件夹`}
                         onClick={(e) => {
@@ -433,6 +436,7 @@ export const ExplorerFileTree = React.memo(function ExplorerFileTree({
                     <>
                       <button
                         type="button"
+                        tabIndex={-1}
                         title="重命名"
                         aria-label={`重命名 ${node.name}`}
                         onClick={(e) => {
@@ -445,6 +449,7 @@ export const ExplorerFileTree = React.memo(function ExplorerFileTree({
                       </button>
                       <button
                         type="button"
+                        tabIndex={-1}
                         title="删除"
                         aria-label={`删除 ${node.name}`}
                         onClick={(e) => handleDeleteNode(node, e)}
@@ -458,6 +463,7 @@ export const ExplorerFileTree = React.memo(function ExplorerFileTree({
                 {!isDir && (
                   <motion.button
                     type="button"
+                    tabIndex={-1}
                     data-testid={`explorer-star-toggle-${node.name}`}
                     title={isStarred ? '取消收藏' : '收藏文档'}
                     aria-label={isStarred ? `取消收藏 ${node.name}` : `收藏文档 ${node.name}`}

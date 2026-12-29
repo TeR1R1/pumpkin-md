@@ -33,3 +33,31 @@ export function computeTabFocusAfterClose(
   }
   return tabPaths[closingIndex + 1] ?? tabPaths[closingIndex - 1] ?? null;
 }
+
+/**
+ * 计算纯键盘调整标签顺序（Alt+Shift+ArrowLeft / ArrowRight）后的新路径数组；
+ * 越界或非方向键时返回 null。
+ */
+export function computeReorderedTabPaths(
+  tabPaths: readonly string[],
+  currentIndex: number,
+  key: string
+): string[] | null {
+  if (tabPaths.length <= 1 || currentIndex < 0 || currentIndex >= tabPaths.length) {
+    return null;
+  }
+  let targetIndex = -1;
+  if (key === 'ArrowLeft') {
+    if (currentIndex === 0) return null;
+    targetIndex = currentIndex - 1;
+  } else if (key === 'ArrowRight') {
+    if (currentIndex === tabPaths.length - 1) return null;
+    targetIndex = currentIndex + 1;
+  } else {
+    return null;
+  }
+  const next = [...tabPaths];
+  const [moved] = next.splice(currentIndex, 1);
+  next.splice(targetIndex, 0, moved);
+  return next;
+}

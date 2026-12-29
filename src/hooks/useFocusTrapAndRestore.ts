@@ -15,8 +15,11 @@ export interface TrapFocusableElementLike {
   disabled?: boolean;
   hidden?: boolean | string;
   isConnected?: boolean;
+  tagName?: string;
+  isContentEditable?: boolean;
   getAttribute?: (name: string) => string | null;
   closest?: (selector: string) => unknown;
+  contains?(node: unknown): boolean;
   getClientRects?: () => { length: number };
   focus?: (options?: { preventScroll?: boolean }) => void;
 }
@@ -96,23 +99,43 @@ export function computeNextTrapIndex(
   return shiftKey ? (currentIndex - 1 + total) % total : (currentIndex + 1) % total;
 }
 
+function isEditableInputElement(el: TrapFocusableElementLike): boolean {
+  const tag = el.tagName?.toUpperCase();
+  if (tag === 'INPUT' || tag === 'TEXTAREA') return true;
+  if (el.isContentEditable === true) return true;
+  const ce = el.getAttribute?.('contenteditable');
+  return ce === '' || ce === 'true';
+}
+
 /**
- * 判断是否应放弃旧浮层的异步焦点归位，消除跨浮层跳转时的 rAF 抢焦竞态：
+ * 判断是否应放弃旧浮层的异步焦点归位，消除跨浮层跳转或行内编辑交接时的 rAF 抢焦竞态：
+ * - 若调用方通过 shouldRestoreFocus 显式返回 false，则放弃归位；
  * - 若浮层栈中已有处于打开态的浮层（activeOverlayCount > 0），则放弃归位；
- * - 若当前 document.activeElement 非 document.body 且已落入其他 dialog/menu 容器内，同样放弃归位。
+ * - 若当前 document.activeElement 非 document.body 且已落入其他 dialog/menu 容器内，同样放弃归位；
+ * - 若当前 document.activeElement 非 document.body 且已合法迁移至浮层外部的输入/编辑元素（INPUT / TEXTAREA / contenteditable），则放弃归位。
  */
 export function shouldAbortRestoreFocus(
   activeOverlayCount: number,
   doc?: TrapDocumentLike | null,
-  closingContainer?: TrapFocusableElementLike | null
+  closingContainer?: TrapFocusableElementLike | null,
+  shouldRestoreFocus?: () => boolean
 ): boolean {
+  if (shouldRestoreFocus?.() === false) return true;
   if (activeOverlayCount > 0) return true;
   const activeEl = doc?.activeElement as TrapFocusableElementLike | null | undefined;
   if (!activeEl || (doc?.body && activeEl === doc.body)) return false;
   const activeOverlay = activeEl.closest?.('[role="dialog"], [role="menu"]');
-  if (!activeOverlay) return false;
-  if (closingContainer && activeOverlay === closingContainer) return false;
-  return true;
+  if (activeOverlay && (!closingContainer || activeOverlay !== closingContainer)) {
+    return true;
+  }
+  const isInsideClosing = Boolean(
+    closingContainer &&
+      (closingContainer === activeEl || closingContainer.contains?.(activeEl))
+  );
+  if (!isInsideClosing && isEditableInputElement(activeEl)) {
+    return true;
+  }
+  return false;
 }
 
 /**
@@ -207,6 +230,8 @@ export interface UseFocusTrapAndRestoreOptions {
   overlayId?: string;
   /** 关闭时是否自动归位焦点（默认 true） */
   restoreFocus?: boolean;
+  /** 动态判断是否允许本次关闭执行焦点归位；返回 false 时跳过归位（适用于交接至行内输入框等场景） */
+  shouldRestoreFocus?: () => boolean;
 }
 
 /**
@@ -224,16 +249,20 @@ export function useFocusTrapAndRestore({
   trapTab = true,
   overlayId,
   restoreFocus = true,
+  shouldRestoreFocus,
 }: UseFocusTrapAndRestoreOptions): void {
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const wasOpenRef = useRef<boolean>(false);
   const restoreFocusOptionRef = useRef<boolean>(restoreFocus);
   restoreFocusOptionRef.current = restoreFocus;
+  const shouldRestoreFocusRef = useRef<(() => boolean) | undefined>(shouldRestoreFocus);
+  shouldRestoreFocusRef.current = shouldRestoreFocus;
 
   const restoreFocusNow = () => {
     const prevEl = previousFocusRef.current;
     previousFocusRef.current = null;
     if (!restoreFocusOptionRef.current) return;
+    if (shouldRestoreFocusRef.current?.() === false) return;
 
     const preferredTarget = restoreFocusRef?.current ?? prevEl;
     const fallbackEl = fallbackFocusRef?.current ?? null;
@@ -245,7 +274,14 @@ export function useFocusTrapAndRestore({
           ? overlayStackManager.size
           : 0;
       const doc = typeof document !== 'undefined' ? document : null;
-      if (shouldAbortRestoreFocus(activeOverlayCount, doc, closingContainer)) {
+      if (
+        shouldAbortRestoreFocus(
+          activeOverlayCount,
+          doc,
+          closingContainer,
+          shouldRestoreFocusRef.current
+        )
+      ) {
         return;
       }
       const target = resolveRestoreFocusTarget(preferredTarget, fallbackEl, doc);

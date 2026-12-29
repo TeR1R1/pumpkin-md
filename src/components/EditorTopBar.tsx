@@ -29,7 +29,11 @@ import {
 import { Z_CLASS, Z_INDEX } from '../constants/zIndex';
 import { SURFACE_SHADOW_VARS } from '../theme';
 import { useMotionConfig } from '../contexts/MotionConfigContext';
-import { computeNextTabIndex, computeTabFocusAfterClose } from '../utils/tabKeyboardNav';
+import {
+  computeNextTabIndex,
+  computeReorderedTabPaths,
+  computeTabFocusAfterClose,
+} from '../utils/tabKeyboardNav';
 export const EditorTopBar = React.memo(function EditorTopBar({
   slice,
 }: {
@@ -225,18 +229,9 @@ export const EditorTopBar = React.memo(function EditorTopBar({
               return (
                 <Reorder.Item
                   key={tab.path}
-                  ref={(el: HTMLDivElement | null) => {
-                    if (el) {
-                      tabRefs.current.set(tab.path, el);
-                    } else {
-                      tabRefs.current.delete(tab.path);
-                    }
-                  }}
                   value={tab.path}
                   as="div"
-                  role="tab"
-                  aria-selected={isCurrent}
-                  tabIndex={isRovingTab ? 0 : -1}
+                  role="none"
                   layout="position"
                   transition={uiSpring}
                   whileDrag={{
@@ -252,35 +247,9 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                       isDraggingTabRef.current = false;
                     }, 60);
                   }}
-                  onFocus={() => setRovingTabPath(tab.path)}
-                  onKeyDown={(e: React.KeyboardEvent<HTMLDivElement>) => {
-                    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-                    if (e.ctrlKey || e.metaKey || e.altKey) return;
-                    const nextIdx = computeNextTabIndex(tabIdx, tabs.length, e.key);
-                    if (nextIdx !== -1) {
-                      e.preventDefault();
-                      focusTabByPath(tabs[nextIdx]?.path ?? null);
-                      return;
-                    }
-                    if (e.target !== e.currentTarget) return;
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      if (!settingsMaximized && tab.path === activeTabPath) return;
-                      switchToTabByPath(tab.path);
-                      return;
-                    }
-                    if (e.key === 'Delete' && tabs.length > 1) {
-                      e.preventDefault();
-                      handleCloseTabWithFocus(tab.path, tabIdx);
-                    }
-                  }}
-                  onClick={() => {
-                    if (isDraggingTabRef.current) return;
-                    if (!settingsMaximized && tab.path === activeTabPath) return;
-                    switchToTabByPath(tab.path);
-                  }}
-                  title="点击切换文档，按住左右拖动可自由排序"
-                  className={`group relative inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full text-xs font-medium leading-none cursor-grab active:cursor-grabbing transition-colors duration-100 shrink-0 whitespace-nowrap select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent-primary)]/70 ${
+                  className={`group relative inline-flex items-center h-8 rounded-full text-xs font-medium leading-none cursor-grab active:cursor-grabbing transition-colors duration-100 shrink-0 whitespace-nowrap select-none ${
+                    tabs.length > 1 ? 'pr-2' : ''
+                  } ${
                     isCurrent
                       ? darkMode
                         ? 'text-[#E3E3E3]'
@@ -294,21 +263,82 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                     <motion.div
                       layoutId="activeNoteTabPill"
                       transition={uiSpring}
-                      className={`absolute inset-0 rounded-full ${
+                      className={`pointer-events-none absolute inset-0 rounded-full ${
                         darkMode ? 'bg-[#1E1F20]' : 'bg-white shadow-2xs'
                       }`}
                     />
                   )}
-                  <span className="relative z-10">{tab.name}</span>
-                  <span
-                    title={isDirty ? '有未保存修改（移开焦点或按 Ctrl+S 保存）' : undefined}
-                    className={`relative z-10 w-1.5 h-1.5 shrink-0 rounded-full transition-opacity duration-100 ${
-                      isDirty ? 'bg-[var(--accent-warning)] opacity-100' : 'opacity-0'
+                  <button
+                    ref={(el: HTMLButtonElement | null) => {
+                      if (el) {
+                        tabRefs.current.set(tab.path, el);
+                      } else {
+                        tabRefs.current.delete(tab.path);
+                      }
+                    }}
+                    type="button"
+                    role="tab"
+                    aria-selected={isCurrent}
+                    tabIndex={isRovingTab ? 0 : -1}
+                    onFocus={() => setRovingTabPath(tab.path)}
+                    onKeyDown={(e: React.KeyboardEvent<HTMLButtonElement>) => {
+                      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                      if (e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey) {
+                        const reordered = computeReorderedTabPaths(tabPaths, tabIdx, e.key);
+                        if (reordered) {
+                          e.preventDefault();
+                          onReorderTabPaths(reordered);
+                          setRovingTabPath(tab.path);
+                          window.requestAnimationFrame(() => {
+                            const el = tabRefs.current.get(tab.path);
+                            if (el) {
+                              el.focus({ preventScroll: true });
+                              el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+                            }
+                          });
+                        }
+                        return;
+                      }
+                      if (e.ctrlKey || e.metaKey || e.altKey) return;
+                      const nextIdx = computeNextTabIndex(tabIdx, tabs.length, e.key);
+                      if (nextIdx !== -1) {
+                        e.preventDefault();
+                        focusTabByPath(tabs[nextIdx]?.path ?? null);
+                        return;
+                      }
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        if (!settingsMaximized && tab.path === activeTabPath) return;
+                        switchToTabByPath(tab.path);
+                        return;
+                      }
+                      if (e.key === 'Delete' && tabs.length > 1) {
+                        e.preventDefault();
+                        handleCloseTabWithFocus(tab.path, tabIdx);
+                      }
+                    }}
+                    onClick={() => {
+                      if (isDraggingTabRef.current) return;
+                      if (!settingsMaximized && tab.path === activeTabPath) return;
+                      switchToTabByPath(tab.path);
+                    }}
+                    title="点击切换文档，按住左右拖动或按 Alt+Shift+←/→ 排序"
+                    className={`relative z-10 inline-flex items-center gap-1.5 h-full rounded-full cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent-primary)]/70 ${
+                      tabs.length > 1 ? 'pl-3.5 pr-1.5' : 'px-3.5'
                     }`}
-                  />
+                  >
+                    <span>{tab.name}</span>
+                    <span
+                      title={isDirty ? '有未保存修改（移开焦点或按 Ctrl+S 保存）' : undefined}
+                      className={`w-1.5 h-1.5 shrink-0 rounded-full transition-opacity duration-100 ${
+                        isDirty ? 'bg-[var(--accent-warning)] opacity-100' : 'opacity-0'
+                      }`}
+                    />
+                  </button>
                   {tabs.length > 1 && (
                     <button
                       type="button"
+                      tabIndex={-1}
                       aria-label={`关闭 ${tab.name}`}
                       onPointerDown={(e) => e.stopPropagation()}
                       onClick={(e) => {
