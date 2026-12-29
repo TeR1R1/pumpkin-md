@@ -18,6 +18,10 @@
     -moz-osx-font-smoothing: grayscale;
   }
 
+  ::selection {
+    background-color: color-mix(in srgb, var(--accent-primary, #A8C7FA) 25%, transparent);
+  }
+
   .font-editorial-sans {
     font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Plus Jakarta Sans', 'Noto Sans SC', sans-serif;
   }
