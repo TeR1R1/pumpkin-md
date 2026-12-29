@@ -440,6 +440,22 @@ export function createMirrorReconciler(
   ): void => {
     if (config.isProd) return;
     const vPath = normalizeVirtualPath(virtualPath);
+    const knownBinaryExt = isKnownBinaryExtension(vPath);
+    if (
+      knownBinaryExt ||
+      stringContainsNullByte(newContent) ||
+      Buffer.byteLength(newContent, 'utf-8') > config.maxMirrorFileBytes
+    ) {
+      fileStatCache.delete(vPath);
+      if (mirrorState.files[vPath]) {
+        delete mirrorState.files[vPath];
+        saveMirrorStateToTmp();
+      }
+      if (stat && !knownBinaryExt) {
+        skippedBinaryStatCache.set(vPath, { mtimeMs: stat.mtimeMs, size: stat.size });
+      }
+      return;
+    }
     const existing = mirrorState.files[vPath];
     const newHash = sha256(newContent);
     const staleSet = new Set<string>(existing?.staleHashes ?? [EMPTY_CONTENT_HASH]);
@@ -720,6 +736,11 @@ export function createMirrorReconciler(
                         stat: { mtimeMs: currentStat.mtimeMs, size: currentStat.size },
                       });
                       if (!probe.eligible) {
+                        if (mirrorState.files[vPath]) {
+                          delete mirrorState.files[vPath];
+                          fileStatCache.delete(vPath);
+                          stateChanged = true;
+                        }
                         skippedBinaryStatCache.set(vPath, {
                           mtimeMs: currentStat.mtimeMs,
                           size: currentStat.size,
@@ -851,12 +872,17 @@ export function createMirrorReconciler(
                 return;
               }
               const latestRec = mirrorState.files[vPath];
+              if (!latestRec || latestRec.updatedByUserAt <= 0) {
+                return;
+              }
               if (
-                !latestRec ||
-                latestRec.updatedByUserAt <= 0 ||
                 isKnownBinaryExtension(vPath) ||
-                stringContainsNullByte(latestRec.currentContent)
+                stringContainsNullByte(latestRec.currentContent) ||
+                Buffer.byteLength(latestRec.currentContent, 'utf-8') > config.maxMirrorFileBytes
               ) {
+                delete mirrorState.files[vPath];
+                fileStatCache.delete(vPath);
+                stateChanged = true;
                 return;
               }
               const absPath = await fsUtils.resolveSafePath(vPath);

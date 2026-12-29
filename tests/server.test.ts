@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import os from 'node:os';
@@ -1619,6 +1620,238 @@ describe('Server file & asset hardening regressions', () => {
       // 确认原始资产未被静默覆盖
       const afterBytes = await fs.readFile(path.join(assetsDir, 'busy.png'));
       assert.deepEqual(afterBytes, originalBytes);
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+
+  it('blocks symlinked asset upload targeting .svg (overwrite & avoidCollision) with 403 while allowing valid image symlinks', async () => {
+    const ctx = await createIsolatedTestServer({ isProd: true });
+    try {
+      const assetsDir = path.join(ctx.workspaceRoot, "TeRiRi's Home", 'assets');
+      await fs.mkdir(assetsDir, { recursive: true });
+
+      const originalSvg = '<svg xmlns="http://www.w3.org/2000/svg"><text>SAFE</text></svg>';
+      const targetSvgAbs = path.join(assetsDir, 'target.svg');
+      await fs.writeFile(targetSvgAbs, originalSvg, 'utf-8');
+      await fs.symlink(targetSvgAbs, path.join(assetsDir, 'fake.png'));
+
+      const pngBytes = Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+        'base64'
+      );
+
+      // 覆盖上传 fake.png -> target.svg 必须返回 403 且 target.svg 不被改动
+      const overwriteRes = await fetch(`${ctx.baseUrl}/api/fs/asset`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          path: "/TeRiRi's Home/assets/fake.png",
+          dataBase64: pngBytes.toString('base64'),
+          mimeType: 'image/png',
+        }),
+      });
+      assert.equal(overwriteRes.status, 403);
+      assert.equal(await fs.readFile(targetSvgAbs, 'utf-8'), originalSvg);
+
+      // avoidCollision: true 上传 fake.png -> target.svg 同样必须返回 403 且不创建 target-1.svg
+      const collisionRes = await fetch(`${ctx.baseUrl}/api/fs/asset`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          path: "/TeRiRi's Home/assets/fake.png",
+          dataBase64: pngBytes.toString('base64'),
+          mimeType: 'image/png',
+          avoidCollision: true,
+        }),
+      });
+      assert.equal(collisionRes.status, 403);
+      assert.equal(await fs.readFile(targetSvgAbs, 'utf-8'), originalSvg);
+      const entriesAfterBlocked = await fs.readdir(assetsDir);
+      assert.equal(entriesAfterBlocked.includes('target-1.svg'), false);
+
+      // 符号链接指向合法允许上传的图片后缀（alias.png -> real.webp）仍可正常通过白名单复检
+      const realWebpAbs = path.join(assetsDir, 'real.webp');
+      await fs.writeFile(realWebpAbs, Buffer.from('OLD_WEBP_BYTES'));
+      await fs.symlink(realWebpAbs, path.join(assetsDir, 'alias.png'));
+
+      const allowedSymlinkRes = await fetch(`${ctx.baseUrl}/api/fs/asset`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          path: "/TeRiRi's Home/assets/alias.png",
+          dataBase64: pngBytes.toString('base64'),
+          mimeType: 'image/png',
+        }),
+      });
+      assert.equal(allowedSymlinkRes.status, 200);
+      assert.deepEqual(await fs.readFile(realWebpAbs), pngBytes);
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+
+  it('serializes avoidCollision uploads with concurrent direct writes and renames without silent overwrite or deadlock', async () => {
+    const ctx = await createIsolatedTestServer({ isProd: true });
+    try {
+      const assetsDir = path.join(ctx.workspaceRoot, "TeRiRi's Home", 'assets');
+      await fs.mkdir(assetsDir, { recursive: true });
+
+      const seedBytes = Buffer.from('SEED_PNG_BYTES');
+      await fs.writeFile(path.join(assetsDir, 'target.png'), seedBytes);
+
+      const directBytes = Buffer.from('DIRECT_WRITE_TARGET_1');
+      const collisionPayloads = Array.from({ length: 6 }, (_, idx) =>
+        Buffer.from(`COLLISION_UPLOAD_${idx}`)
+      );
+
+      // 准备一个用于并发重命名的源文件，验证与 avoidCollision 单路径锁并发时无死锁
+      const renameSrcBytes = Buffer.from('RENAME_SOURCE_BYTES');
+      await fs.writeFile(path.join(assetsDir, 'move-src.png'), renameSrcBytes);
+
+      const [directRes, renameRes, ...collisionResults] = await Promise.all([
+        fetch(`${ctx.baseUrl}/api/fs/asset`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            path: "/TeRiRi's Home/assets/target-1.png",
+            dataBase64: directBytes.toString('base64'),
+            mimeType: 'image/png',
+          }),
+        }),
+        fetch(`${ctx.baseUrl}/api/fs/rename`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            oldPath: "/TeRiRi's Home/assets/move-src.png",
+            newPath: "/TeRiRi's Home/assets/target-2.png",
+          }),
+        }),
+        ...collisionPayloads.map((buf) =>
+          fetch(`${ctx.baseUrl}/api/fs/asset`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              path: "/TeRiRi's Home/assets/target.png",
+              dataBase64: buf.toString('base64'),
+              mimeType: 'image/png',
+              avoidCollision: true,
+            }),
+          })
+        ),
+      ]);
+
+      assert.equal(directRes.status, 200);
+      assert.ok(renameRes.status === 200 || renameRes.status === 409);
+
+      const collisionPaths = new Set<string>();
+      for (let i = 0; i < collisionResults.length; i += 1) {
+        const res = collisionResults[i];
+        assert.equal(res.status, 200, `avoidCollision 并发上传 #${i} 应成功`);
+        const body = (await res.json()) as { path: string };
+        assert.equal(collisionPaths.has(body.path), false, `避让路径不得重复: ${body.path}`);
+        collisionPaths.add(body.path);
+      }
+
+      // 原始 seed 文件未被覆写
+      assert.deepEqual(await fs.readFile(path.join(assetsDir, 'target.png')), seedBytes);
+
+      // 所有最终写入磁盘的内容均完整保留，无静默覆写丢失
+      const diskFiles = (await fs.readdir(assetsDir)).filter((name) => name.startsWith('target'));
+      const diskContents = new Set<string>(
+        await Promise.all(diskFiles.map((name) => fs.readFile(path.join(assetsDir, name), 'utf-8')))
+      );
+      assert.ok(diskContents.has(seedBytes.toString('utf-8')));
+      assert.ok(diskContents.has(directBytes.toString('utf-8')));
+      if (renameRes.status === 200) {
+        assert.ok(diskContents.has(renameSrcBytes.toString('utf-8')));
+      }
+      // 每个避让上传均应独占一个路径（仅当直写 target-1.png 晚于某个避让写入时，该直写明确覆盖 target-1.png 属于预期语义；其余避让文件均完整保留）
+      assert.equal(collisionPaths.size, collisionPayloads.length);
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+
+  it('rejects binary writes and appends with 415 without corrupting original bytes while preserving .svg text editing', async () => {
+    const ctx = await createIsolatedTestServer({ isProd: false });
+    try {
+      const homeDir = path.join(ctx.workspaceRoot, "TeRiRi's Home");
+      const pngBytes = Buffer.from([
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+      ]);
+      const pngAbs = path.join(homeDir, 'pic.png');
+      await fs.writeFile(pngAbs, pngBytes);
+      const pngHashBefore = createHash('sha256').update(pngBytes).digest('hex');
+
+      // 含空字节的未知后缀二进制文件
+      const rawBinBytes = Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0x00, 0x02, 0x01, 0xff, 0xfe]);
+      const rawBinAbs = path.join(homeDir, 'opaque.custombin');
+      await fs.writeFile(rawBinAbs, rawBinBytes);
+      const rawBinHashBefore = createHash('sha256').update(rawBinBytes).digest('hex');
+
+      // 工作区内符号链接伪装为 .md 指向 .png
+      await fs.symlink(pngAbs, path.join(homeDir, 'link-to-png.md'));
+
+      // 1. POST /api/fs/file 与 /api/file 拦截 .png 及指向 .png 的符号链接
+      for (const endpoint of ['/api/fs/file', '/api/file']) {
+        for (const targetVPath of ["/TeRiRi's Home/pic.png", "/TeRiRi's Home/link-to-png.md"]) {
+          const writeRes = await fetch(`${ctx.baseUrl}${endpoint}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ path: targetVPath, content: 'corrupt-text' }),
+          });
+          assert.equal(writeRes.status, 415, `${endpoint} 写入 ${targetVPath} 应返回 415`);
+        }
+      }
+
+      // 2. POST /api/append 拦截 .png、指向 .png 的符号链接以及含空字节的未知后缀文件
+      for (const targetVPath of [
+        "/TeRiRi's Home/pic.png",
+        "/TeRiRi's Home/link-to-png.md",
+        "/TeRiRi's Home/opaque.custombin",
+      ]) {
+        const appendRes = await fetch(`${ctx.baseUrl}/api/append`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: targetVPath, snippet: 'should-not-append' }),
+        });
+        assert.equal(appendRes.status, 415, `/api/append 写入 ${targetVPath} 应返回 415`);
+      }
+
+      // 确认原始二进制字节哈希完全不变
+      const pngHashAfter = createHash('sha256').update(await fs.readFile(pngAbs)).digest('hex');
+      const rawBinHashAfter = createHash('sha256')
+        .update(await fs.readFile(rawBinAbs))
+        .digest('hex');
+      assert.equal(pngHashAfter, pngHashBefore);
+      assert.equal(rawBinHashAfter, rawBinHashBefore);
+
+      // 3. 合法 .svg 文本写入、读取与追加保持正常
+      const svgVPath = "/TeRiRi's Home/diagram.svg";
+      const svgInitial = '<svg xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10"/></svg>';
+      const svgWriteRes = await fetch(`${ctx.baseUrl}/api/fs/file`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: svgVPath, content: svgInitial }),
+      });
+      assert.equal(svgWriteRes.status, 200);
+
+      const svgReadRes = await fetch(
+        `${ctx.baseUrl}/api/fs/file?path=${encodeURIComponent(svgVPath)}`
+      );
+      assert.equal(svgReadRes.status, 200);
+      const svgReadBody = (await svgReadRes.json()) as { content: string };
+      assert.equal(svgReadBody.content, svgInitial);
+
+      const svgAppendRes = await fetch(`${ctx.baseUrl}/api/append`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: svgVPath, snippet: '<!-- appended -->' }),
+      });
+      assert.equal(svgAppendRes.status, 200);
+      const svgAfterAppend = await fs.readFile(path.join(homeDir, 'diagram.svg'), 'utf-8');
+      assert.ok(svgAfterAppend.includes('<!-- appended -->'));
     } finally {
       await ctx.cleanup();
     }
