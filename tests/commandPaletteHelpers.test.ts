@@ -314,7 +314,7 @@ describe('CommandPalette pure helpers', () => {
     );
     assert.match(
       paletteSrc,
-      /flex-1 min-w-0 h-6 leading-6 bg-transparent text-sm outline-none focus-visible:outline-none/
+      /flex-1 min-w-0 h-6 leading-6 bg-transparent text-sm focus-ring-inner/
     );
     assert.match(
       paletteSrc,

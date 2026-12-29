@@ -547,12 +547,20 @@ export const CommandPalette = React.memo(function CommandPalette({
                           : darkMode ? 'text-[#C4C7C5] hover:text-[#E3E3E3]' : 'text-[#444746] hover:text-[#1F1F1F]'
                       }`}
                     >
-                      {isActive && (
-                        <motion.div
-                          layoutId="commandPaletteModePill" transition={uiSpring}
-                          className={`absolute inset-0 rounded-full ${darkMode ? 'bg-[#A8C7FA]' : 'bg-[#D3E3FD]'}`}
-                        />
-                      )}
+                      {isActive &&
+                        (reducedMotion ? (
+                          <div
+                            data-segmented-pill="static"
+                            className={`absolute inset-0 rounded-full ${darkMode ? 'bg-[#A8C7FA]' : 'bg-[#D3E3FD]'}`}
+                          />
+                        ) : (
+                          <motion.div
+                            data-segmented-pill="animated"
+                            layoutId="commandPaletteModePill"
+                            transition={uiSpring}
+                            className={`absolute inset-0 rounded-full ${darkMode ? 'bg-[#A8C7FA]' : 'bg-[#D3E3FD]'}`}
+                          />
+                        ))}
                       <span className="relative z-10 inline-flex items-center gap-1.5">
                         {tab.icon}
                         <span>{tab.label}</span>
@@ -597,9 +605,27 @@ export const CommandPalette = React.memo(function CommandPalette({
                                 setTodoFilter(fTab.id);
                                 inputRef.current?.focus();
                               }}
-                              className={searchToggleClass(active)}
+                              className={`relative h-6 px-2.5 rounded-full text-[11px] font-medium inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                                active
+                                  ? darkMode ? 'text-[#062E6F]' : 'text-white'
+                                  : darkMode ? 'text-[#C4C7C5] hover:bg-white/10' : 'text-[#444746] hover:bg-black/[0.06]'
+                              }`}
                             >
-                              <span>{fTab.label}</span>
+                              {active &&
+                                (reducedMotion ? (
+                                  <div
+                                    data-segmented-pill="static"
+                                    className={`absolute inset-0 rounded-full ${darkMode ? 'bg-[#A8C7FA]' : 'bg-[#0B57D0]'}`}
+                                  />
+                                ) : (
+                                  <motion.div
+                                    data-segmented-pill="animated"
+                                    layoutId="commandPaletteTodoFilterPill"
+                                    transition={uiSpring}
+                                    className={`absolute inset-0 rounded-full ${darkMode ? 'bg-[#A8C7FA]' : 'bg-[#0B57D0]'}`}
+                                  />
+                                ))}
+                              <span className="relative z-10">{fTab.label}</span>
                             </button>
                           );
                         })}
@@ -627,8 +653,8 @@ export const CommandPalette = React.memo(function CommandPalette({
                   mergedSearchResult.error
                     ? 'border-[var(--accent-danger)] ring-2 ring-[var(--accent-danger-ring)]'
                     : darkMode
-                    ? 'border-white/[0.05] focus-within:border-[#A8C7FA]/65 focus-within:ring-2 focus-within:ring-[var(--accent-primary-ring)]'
-                    : 'border-black/[0.06] focus-within:border-[#0B57D0]/55 focus-within:ring-2 focus-within:ring-[var(--accent-primary-ring)]'
+                    ? 'border-white/[0.05] focus-ring-within'
+                    : 'border-black/[0.06] focus-ring-within'
                 }`}
               >
                 <span className="w-4 h-4 shrink-0 inline-flex items-center justify-center">
@@ -636,9 +662,9 @@ export const CommandPalette = React.memo(function CommandPalette({
                     {commandPaletteMode === 'commands' ? (
                       <Terminal className={`w-4 h-4 shrink-0 ${accentTextClass}`} />
                     ) : commandPaletteMode === 'search' ? (
-                      searchLoading ? <Loader2 className={`w-4 h-4 shrink-0 animate-spin ${accentTextClass}`} /> : <TextSearch className={`w-4 h-4 shrink-0 ${accentTextClass}`} />
+                      searchLoading ? <Loader2 className={`w-4 h-4 shrink-0 ${reducedMotion ? '' : 'animate-spin'} ${accentTextClass}`} /> : <TextSearch className={`w-4 h-4 shrink-0 ${accentTextClass}`} />
                     ) : commandPaletteMode === 'todos' ? (
-                      todoLoading ? <Loader2 className={`w-4 h-4 shrink-0 animate-spin ${accentTextClass}`} /> : <ListTodo className={`w-4 h-4 shrink-0 ${accentTextClass}`} />
+                      todoLoading ? <Loader2 className={`w-4 h-4 shrink-0 ${reducedMotion ? '' : 'animate-spin'} ${accentTextClass}`} /> : <ListTodo className={`w-4 h-4 shrink-0 ${accentTextClass}`} />
                     ) : (
                       <Search className="w-4 h-4 shrink-0 text-[var(--text-muted)]" />
                     )}
@@ -659,7 +685,7 @@ export const CommandPalette = React.memo(function CommandPalette({
                   onCompositionStart={() => { composingRef.current = true; }}
                   onCompositionEnd={() => { composingRef.current = false; }}
                   placeholder={placeholderText} spellCheck={false} autoComplete="off"
-                  className={`flex-1 min-w-0 h-6 leading-6 bg-transparent text-sm outline-none focus-visible:outline-none placeholder:text-[var(--text-muted)] ${
+                  className={`flex-1 min-w-0 h-6 leading-6 bg-transparent text-sm focus-ring-inner placeholder:text-[var(--text-muted)] ${
                     darkMode ? 'text-[#E3E3E3]' : 'text-[#1F1F1F]'
                   }`}
                 />

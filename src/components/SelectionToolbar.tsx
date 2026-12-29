@@ -15,7 +15,7 @@ import { useMotionConfig } from '../contexts/MotionConfigContext';
 import { shallowEqualProps } from '../utils/memoHelpers';
 import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
-import { SmoothResizeContainer } from './MotionPrimitives';
+import { SmoothResizeContainer, TactileButton } from './MotionPrimitives';
 import { useOverlayLayer } from '../hooks/useOverlayLayer';
 import {
   getNavigableToolbarControls,
@@ -205,10 +205,10 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
 
   const pillGroupClass = 'bg-transparent';
 
-  const toolBtnClass = `h-6 px-2 rounded-lg text-[11px] font-medium flex items-center justify-center gap-1 transition-[color,background-color,transform] duration-100 cursor-pointer ${
+  const toolBtnClass = `h-6 px-2 rounded-lg text-[11px] font-medium flex items-center justify-center gap-1 transition-colors duration-100 cursor-pointer ${
     darkMode
-      ? 'text-[#C4C7C5] hover:bg-white/[0.09] hover:text-[#E3E3E3] active:scale-95'
-      : 'text-[#444746] hover:bg-[var(--surface-hover)] hover:text-[#1F1F1F] active:scale-95'
+      ? 'text-[#C4C7C5] hover:bg-white/[0.09] hover:text-[#E3E3E3]'
+      : 'text-[#444746] hover:bg-[var(--surface-hover)] hover:text-[#1F1F1F]'
   }`;
 
   // Compute Top-Right Bounding Box Alignment + Viewport Edge Clamping
@@ -308,31 +308,31 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
           <div className="flex items-center gap-1.5">
             {/* Capsule Group 1: Inline Text Styling */}
             <div className={`flex items-center gap-0.5 p-0.5 rounded-lg ${pillGroupClass}`}>
-              <button
+              <TactileButton
                 type="button"
                 onClick={() => wrapEditorSelection('**')}
                 title="加粗 / 取消加粗 (**文本**)"
                 className={`${toolBtnClass} font-bold`}
               >
                 B
-              </button>
-              <button
+              </TactileButton>
+              <TactileButton
                 type="button"
                 onClick={() => wrapEditorSelection('*')}
                 title="斜体 (*文本*)"
                 className={`${toolBtnClass} italic font-editorial-serif`}
               >
                 I
-              </button>
-              <button
+              </TactileButton>
+              <TactileButton
                 type="button"
                 onClick={() => wrapEditorSelection('~~')}
                 title="删除线 (~~文本~~)"
                 className={`${toolBtnClass} line-through`}
               >
                 S
-              </button>
-              <button
+              </TactileButton>
+              <TactileButton
                 type="button"
                 onClick={() => wrapEditorSelection('==')}
                 title="重点高亮 (==文本==)"
@@ -340,8 +340,8 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
               >
                 <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent-warning)]" />
                 <span>高亮</span>
-              </button>
-              <button
+              </TactileButton>
+              <TactileButton
                 type="button"
                 onClick={() => wrapEditorSelection('`')}
                 title="行内代码 (`代码`)"
@@ -349,12 +349,12 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
               >
                 <Code2 className="w-3 h-3 text-[var(--accent-code)]" />
                 <span>代码</span>
-              </button>
+              </TactileButton>
             </div>
 
             {/* Capsule Group 2: Block Structure & Clean */}
             <div className={`flex items-center gap-0.5 p-0.5 rounded-lg ${pillGroupClass}`}>
-              <button
+              <TactileButton
                 type="button"
                 onClick={cycleLineHeading}
                 title="切换标题层级 (## / ### / # / 正文)"
@@ -362,8 +362,8 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
               >
                 <Heading2 className="w-3 h-3 text-[var(--accent-primary)]" />
                 <span>标题</span>
-              </button>
-              <button
+              </TactileButton>
+              <TactileButton
                 type="button"
                 onClick={toggleLineTaskList}
                 title="切换待办清单 (- [ ] / - [x])"
@@ -371,8 +371,8 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
               >
                 <CheckSquare className="w-3 h-3 text-[var(--accent-success)]" />
                 <span>待办</span>
-              </button>
-              <button
+              </TactileButton>
+              <TactileButton
                 type="button"
                 onClick={toggleLineQuote}
                 title="切换引用段落 (> )"
@@ -380,8 +380,8 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
               >
                 <Quote className="w-3 h-3 text-[var(--accent-info)]" />
                 <span>引用</span>
-              </button>
-              <button
+              </TactileButton>
+              <TactileButton
                 type="button"
                 onClick={clearSelectionFormatting}
                 title="清除选中文本的 Markdown 符号"
@@ -389,7 +389,7 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
               >
                 <Eraser className="w-3 h-3 opacity-75" />
                 <span>净化</span>
-              </button>
+              </TactileButton>
             </div>
           </div>
 
@@ -406,7 +406,7 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
 
             {/* Right Action Capsules */}
             <div className="flex items-center gap-1">
-              <button
+              <TactileButton
                 type="button"
                 onClick={() => {
                   const textToCopy = expCleanCopy
@@ -422,7 +422,7 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
                   onEscapeToEditor?.();
                 }}
                 title="复制选中内容"
-                className={`h-6 px-2.5 rounded-lg text-[11px] font-medium flex items-center gap-1 transition-[color,background-color,transform] duration-100 cursor-pointer active:scale-95 ${
+                className={`h-6 px-2.5 rounded-lg text-[11px] font-medium flex items-center gap-1 transition-colors duration-100 cursor-pointer ${
                   darkMode
                     ? 'bg-white/[0.06] hover:bg-white/[0.12] text-[#C4C7C5] hover:text-[#E3E3E3]'
                     : 'bg-black/[0.05] hover:bg-black/[0.09] text-[#444746] hover:text-[#1F1F1F]'
@@ -430,9 +430,9 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
               >
                 <Copy className="w-3 h-3" />
                 <span>{expCleanCopy ? '净复制' : '复制'}</span>
-              </button>
+              </TactileButton>
 
-              <button
+              <TactileButton
                 type="button"
                 onClick={() => {
                   const prompt = `针对工作区文件 "${currentDoc.path}" 的第 ${selectionRange.startLine}–${selectionRange.endLine} 行：\n\`\`\`\n${selectionRange.text}\n\`\`\`\n请直接在该文件中修改这段内容：`;
@@ -446,7 +446,7 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
                   onEscapeToEditor?.();
                 }}
                 title="生成针对该行号范围的精准修改指令"
-                className={`h-6 px-2.5 rounded-lg text-[11px] font-medium flex items-center gap-1 transition-[color,background-color,transform] duration-100 cursor-pointer active:scale-95 ${
+                className={`h-6 px-2.5 rounded-lg text-[11px] font-medium flex items-center gap-1 transition-colors duration-100 cursor-pointer ${
                   darkMode
                     ? 'bg-[#FDD663]/14 hover:bg-[#FDD663]/24 text-[#FDD663]'
                     : 'bg-amber-100 hover:bg-amber-200 text-amber-800'
@@ -454,7 +454,7 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
               >
                 <CornerDownRight className="w-3 h-3" />
                 <span>行号引用</span>
-              </button>
+              </TactileButton>
             </div>
           </div>
           </SmoothResizeContainer>

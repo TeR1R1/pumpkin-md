@@ -522,7 +522,7 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                 icon={
                   <SmoothSwap swapKey={cloudSync.status} className="inline-flex items-center">
                     {cloudSync.status === 'syncing' ? (
-                      <RefreshCw className="w-[15px] h-[15px] animate-spin shrink-0" />
+                      <RefreshCw className={`w-[15px] h-[15px] shrink-0 ${reducedMotion ? '' : 'animate-spin'}`} />
                     ) : cloudSync.status === 'conflict' ? (
                       <AlertTriangle className="w-[15px] h-[15px] shrink-0" />
                     ) : cloudSync.status === 'error' ? (

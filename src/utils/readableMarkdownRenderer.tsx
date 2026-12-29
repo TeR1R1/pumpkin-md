@@ -1609,7 +1609,7 @@ const MemoizedRichLineBlock = React.memo(
                     borderColor: isDone ? palette.dialogue : palette.listMarker,
                     backgroundColor: isDone ? palette.dialogue : 'transparent',
                   }}
-                  className="w-4 h-4 rounded-[5px] border flex items-center justify-center shrink-0 cursor-pointer transition-transform duration-100 active:scale-90"
+                  className="w-4 h-4 rounded-[5px] border flex items-center justify-center shrink-0 cursor-pointer md-readable-task-checkbox"
                 >
                   {isDone && (
                     <Check className="w-3 h-3 stroke-[3] text-[var(--md-task-check-on-done)]" />

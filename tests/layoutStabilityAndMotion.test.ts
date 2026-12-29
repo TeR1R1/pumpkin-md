@@ -495,7 +495,7 @@ test('Minimal Preset Gating & Global Anim Scale: CSS rules, overlays, optical as
   assert.match(pinMenuSrc, /exit=\{reducedMotion \? \{ opacity: 0 \} : \{ opacity: 0, scale: 0\.94, y: -4 \}\}/);
 
   const typographySrc = readSource('src/components/settings/domains/typography.tsx');
-  assert.match(typographySrc, /whileTap=\{reducedMotion \? undefined : \{ scale: 0\.9 \}\}/);
+  assert.match(typographySrc, /<TactileButton[\s\S]*?reducedMotion=\{reducedMotion\}/);
   assert.doesNotMatch(typographySrc, /whileTap=\{\{\s*scale:\s*0\.9\s*\}\}/);
 
   const registrySrc = readSource('src/components/settings/useSettingsRegistry.tsx');

@@ -1,7 +1,7 @@
 import React from 'react';
 import { AnimatePresence, motion, type Transition } from 'motion/react';
 import { CalendarDays, Check, CheckCircle2, FileText, Loader2, Star } from 'lucide-react';
-import { INSTANT_TRANSITION } from '../../contexts/MotionConfigContext';
+import { INSTANT_TRANSITION, useMotionConfig } from '../../contexts/MotionConfigContext';
 import type {
   TodoFilterStatus,
   WorkspaceTodoAggregationResult,
@@ -87,6 +87,7 @@ export function TodosResultList({
   uiSpring,
   reducedMotion,
 }: TodosResultListProps) {
+  const { pressDetent } = useMotionConfig();
   const { groups, groupStartIndices, counts } = aggregation;
   const collapseTransition = reducedMotion ? INSTANT_TRANSITION : uiSpring;
 
@@ -246,7 +247,7 @@ export function TodosResultList({
                                   e.stopPropagation();
                                   onToggleTodo(item);
                                 }}
-                                whileTap={reducedMotion ? undefined : { scale: 0.86 }}
+                                whileTap={reducedMotion ? undefined : { scale: pressDetent.scale }}
                                 animate={
                                   reducedMotion
                                     ? { scale: 1 }
@@ -254,7 +255,7 @@ export function TodosResultList({
                                     ? { scale: [0.85, 1.1, 1] }
                                     : { scale: 1 }
                                 }
-                                transition={reducedMotion ? { duration: 0 } : uiSpring}
+                                transition={reducedMotion ? INSTANT_TRANSITION : pressDetent.transition}
                                 className={`w-[18px] h-[18px] shrink-0 rounded-[6px] border flex items-center justify-center transition-colors cursor-pointer ${
                                   effectiveChecked
                                     ? darkMode
@@ -319,7 +320,7 @@ export function TodosResultList({
   if (todoLoading) {
     return (
       <div className="py-12 text-center text-xs flex items-center justify-center gap-2 text-[var(--text-muted)]">
-        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+        <Loader2 className={`w-3.5 h-3.5 ${reducedMotion ? '' : 'animate-spin'}`} />
         <span>正在聚合工作区待办清单…</span>
       </div>
     );

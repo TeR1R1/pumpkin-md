@@ -20,6 +20,7 @@ import { useMotionConfig } from '../contexts/MotionConfigContext';
 import { shallowEqualProps } from '../utils/memoHelpers';
 import { FLOATING_RADIUS_CLASSES, UI_RADIUS_CLASSES, getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
+import { TactileButton } from './MotionPrimitives';
 import {
   computeTableToolbarPosition,
   resolveTableToolbarMotionScene,
@@ -351,24 +352,24 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
   const groupLabelClass = 'text-[11px] font-medium text-[var(--text-muted)] shrink-0 select-none';
 
   const getCapsuleClass = (active = false, danger = false, usesLayoutPill = false) =>
-    `relative h-7 px-2.5 ${UI_RADIUS_CLASSES.control} text-[11px] font-medium flex items-center justify-center gap-1 shrink-0 whitespace-nowrap transition-[color,background-color,transform] duration-100 cursor-pointer select-none ${
+    `relative h-7 px-2.5 ${UI_RADIUS_CLASSES.control} text-[11px] font-medium flex items-center justify-center gap-1 shrink-0 whitespace-nowrap transition-colors duration-100 cursor-pointer select-none ${
       active
         ? usesLayoutPill
           ? 'text-[var(--accent-on-primary)]'
           : 'bg-[var(--accent-primary)] text-[var(--accent-on-primary)]'
         : danger
         ? darkMode
-          ? 'text-[#F28B82] hover:bg-[#F28B82]/14 active:scale-95'
-          : 'text-[#B3261E] hover:bg-[#B3261E]/10 active:scale-95'
+          ? 'text-[#F28B82] hover:bg-[#F28B82]/14'
+          : 'text-[#B3261E] hover:bg-[#B3261E]/10'
         : darkMode
-        ? 'text-[#C4C7C5] hover:bg-white/[0.08] hover:text-[#E3E3E3] active:scale-95'
-        : 'text-[#444746] hover:bg-[var(--surface-hover)] hover:text-[#1F1F1F] active:scale-95'
+        ? 'text-[#C4C7C5] hover:bg-white/[0.08] hover:text-[#E3E3E3]'
+        : 'text-[#444746] hover:bg-[var(--surface-hover)] hover:text-[#1F1F1F]'
     }`;
 
-  const iconOnlyCapsuleClass = `relative h-7 w-7 ${UI_RADIUS_CLASSES.control} text-[11px] font-medium flex items-center justify-center shrink-0 transition-[color,background-color,transform] duration-100 cursor-pointer select-none disabled:opacity-35 disabled:pointer-events-none ${
+  const iconOnlyCapsuleClass = `relative h-7 w-7 ${UI_RADIUS_CLASSES.control} text-[11px] font-medium flex items-center justify-center shrink-0 transition-colors duration-100 cursor-pointer select-none disabled:opacity-35 disabled:pointer-events-none ${
     darkMode
-      ? 'text-[#C4C7C5] hover:bg-white/[0.08] hover:text-[#E3E3E3] active:scale-95'
-      : 'text-[#444746] hover:bg-[var(--surface-hover)] hover:text-[#1F1F1F] active:scale-95'
+      ? 'text-[#C4C7C5] hover:bg-white/[0.08] hover:text-[#E3E3E3]'
+      : 'text-[#444746] hover:bg-[var(--surface-hover)] hover:text-[#1F1F1F]'
   }`;
 
   const currentColAlign: TableColumnAlign =
@@ -490,7 +491,7 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
                 {ALIGN_OPTIONS.map(({ id, label, title, Icon }) => {
                   const isActive = currentColAlign === id;
                   return (
-                    <button
+                    <TactileButton
                       key={id}
                       type="button"
                       aria-pressed={isActive}
@@ -507,7 +508,7 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
                       )}
                       <Icon className="w-3 h-3 relative z-10" />
                       <span className="relative z-10">{label}</span>
-                    </button>
+                    </TactileButton>
                   );
                 })}
               </div>
@@ -520,7 +521,7 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
                 {STYLE_OPTIONS.map((st) => {
                   const isActive = tableVisualStyle === st.id;
                   return (
-                    <button
+                    <TactileButton
                       key={st.id}
                       type="button"
                       aria-pressed={isActive}
@@ -536,22 +537,22 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
                         />
                       )}
                       <span className="relative z-10">{st.label}</span>
-                    </button>
+                    </TactileButton>
                   );
                 })}
               </div>
             </div>
 
             {/* Format Table */}
-            <button
+            <TactileButton
               type="button"
               onClick={onFormatTable}
               title="一键规范化当前表格竖线与空格"
-              className={`ml-auto h-7 px-2.5 ${UI_RADIUS_CLASSES.control} text-[11px] font-medium flex items-center justify-center gap-1 shrink-0 whitespace-nowrap transition-[color,background-color,transform] duration-100 cursor-pointer select-none bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft-hover)] active:scale-95`}
+              className={`ml-auto h-7 px-2.5 ${UI_RADIUS_CLASSES.control} text-[11px] font-medium flex items-center justify-center gap-1 shrink-0 whitespace-nowrap transition-colors duration-100 cursor-pointer select-none bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft-hover)]`}
             >
               <Wand2 className="w-3 h-3 shrink-0" />
               <span>规范化</span>
-            </button>
+            </TactileButton>
           </div>
 
           {/* Row 2: Row & Column Structure · Reorder */}
@@ -562,7 +563,7 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
             {/* Group 3: Row & Column Insert / Delete / Duplicate */}
             <div className="flex items-center gap-1 shrink-0">
               <span className={`${groupLabelClass} mr-0.5`}>行列</span>
-              <button
+              <TactileButton
                 type="button"
                 onClick={onInsertRow}
                 title="在下方新增一行"
@@ -570,8 +571,8 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
               >
                 <Plus className="w-3 h-3 text-[var(--accent-success)]" />
                 <span>行</span>
-              </button>
-              <button
+              </TactileButton>
+              <TactileButton
                 type="button"
                 onClick={onDeleteRow}
                 title="删除当前行"
@@ -579,8 +580,8 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
               >
                 <Minus className="w-3 h-3" />
                 <span>行</span>
-              </button>
-              <button
+              </TactileButton>
+              <TactileButton
                 type="button"
                 onClick={onInsertCol}
                 title="在当前列右侧新增一列"
@@ -588,8 +589,8 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
               >
                 <Plus className="w-3 h-3 text-[var(--accent-success)]" />
                 <span>列</span>
-              </button>
-              <button
+              </TactileButton>
+              <TactileButton
                 type="button"
                 onClick={onDeleteCol}
                 disabled={tableInfo.colCount <= 1}
@@ -598,8 +599,8 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
               >
                 <Minus className="w-3 h-3" />
                 <span>列</span>
-              </button>
-              <button
+              </TactileButton>
+              <TactileButton
                 type="button"
                 onClick={onDuplicateRow}
                 title="复制当前行到下方"
@@ -608,13 +609,13 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
               >
                 <CopyPlus className="w-3 h-3 text-[var(--accent-primary)]" />
                 <span>复制行</span>
-              </button>
+              </TactileButton>
             </div>
 
             {/* Group 4: Row & Column Reorder */}
             <div className="flex items-center gap-0.5 shrink-0 ml-auto">
               <span className={`${groupLabelClass} mr-1`}>移动</span>
-              <button
+              <TactileButton
                 type="button"
                 onClick={onMoveRowUp}
                 disabled={!canMoveRowUp}
@@ -623,8 +624,8 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
                 className={iconOnlyCapsuleClass}
               >
                 <ArrowUp className="w-3.5 h-3.5" />
-              </button>
-              <button
+              </TactileButton>
+              <TactileButton
                 type="button"
                 onClick={onMoveRowDown}
                 disabled={!canMoveRowDown}
@@ -633,8 +634,8 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
                 className={iconOnlyCapsuleClass}
               >
                 <ArrowDown className="w-3.5 h-3.5" />
-              </button>
-              <button
+              </TactileButton>
+              <TactileButton
                 type="button"
                 onClick={onMoveColLeft}
                 disabled={!canMoveColLeft}
@@ -643,8 +644,8 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
                 className={iconOnlyCapsuleClass}
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
-              </button>
-              <button
+              </TactileButton>
+              <TactileButton
                 type="button"
                 onClick={onMoveColRight}
                 disabled={!canMoveColRight}
@@ -653,7 +654,7 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
                 className={iconOnlyCapsuleClass}
               >
                 <ArrowRight className="w-3.5 h-3.5" />
-              </button>
+              </TactileButton>
             </div>
           </div>
         </motion.div>

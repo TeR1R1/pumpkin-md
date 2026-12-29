@@ -41,6 +41,46 @@ export const VIAL_FLUID_SPRING_PHYSICS = {
   damping: 4.6,
 } as const;
 
+export type TactileButtonProps = React.ComponentProps<typeof motion.button> & {
+  /** 可选覆盖外部传入的减弱动效标记，未传时自动读取 MotionConfigContext */
+  reducedMotion?: boolean;
+  'data-testid'?: string;
+};
+
+/**
+ * 轻量可复用触觉按压按钮原语：
+ * - 自动消费 `useMotionConfig().pressDetent` 与 `reducedMotion`；
+ * - 常规态提供统一的按压阻尼缩放，减弱动效或禁用态自动退化为无缩放瞬时响应；
+ * - 完整透传原生 button 属性、ref、roving tabIndex 与 ARIA 语义。
+ */
+export function TactileButton({
+  type = 'button',
+  disabled = false,
+  reducedMotion: reducedMotionOverride,
+  whileTap,
+  transition,
+  ...rest
+}: TactileButtonProps) {
+  const { pressDetent, reducedMotion: ctxReducedMotion } = useMotionConfig();
+  const isReduced = reducedMotionOverride ?? ctxReducedMotion;
+
+  return (
+    <motion.button
+      type={type}
+      disabled={disabled}
+      whileTap={
+        isReduced || disabled
+          ? undefined
+          : whileTap ?? { scale: pressDetent.scale }
+      }
+      transition={
+        isReduced ? INSTANT_TRANSITION : transition ?? pressDetent.transition
+      }
+      {...rest}
+    />
+  );
+}
+
 interface SmoothCollapseProps {
   open: boolean;
   children: React.ReactNode;

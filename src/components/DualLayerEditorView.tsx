@@ -2543,7 +2543,7 @@ export const DocumentLoadingOverlay = React.memo(function DocumentLoadingOverlay
     darkMode,
     uiPopoverTransition
   } = slice;
-  const { uiScrimTransition } = useMotionConfig();
+  const { uiScrimTransition, reducedMotion } = useMotionConfig();
 
   return (
         <AnimatePresence>
@@ -2565,7 +2565,9 @@ export const DocumentLoadingOverlay = React.memo(function DocumentLoadingOverlay
               >
                 <div className="relative flex items-center justify-center w-9 h-9">
                   <span
-                    className={`absolute inset-0 rounded-full border-2 border-t-transparent animate-spin ${
+                    className={`absolute inset-0 rounded-full border-2 ${
+                      reducedMotion ? '' : 'border-t-transparent animate-spin '
+                    }${
                       darkMode ? 'border-[#A8C7FA]' : 'border-[#0B57D0]'
                     }`}
                   />
