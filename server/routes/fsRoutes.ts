@@ -6,6 +6,8 @@ import { PathSecurityError, type FileNode, type FileStatInfo, type FsUtils } fro
 import type { MirrorReconciler } from '../mirrorReconciler';
 import type { SseHub } from '../sseHub';
 import { isKnownBinaryExtension, readEligibleMirrorTextFile } from '../binaryGuard';
+import { buildWeakEtag, ifNoneMatchMatches } from '../httpCacheUtils';
+import { getOrCreateSearchCache } from '../searchExecutor';
 import { registerAssetRoutes } from './assetRoutes';
 import { registerSearchRoutes } from './searchRoutes';
 
@@ -130,6 +132,7 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
   const { homeDirName: HOME_DIR_NAME, homeDirPath: HOME_DIR_PATH, isProd: IS_PROD } = config;
   const { resolveSafePath, toCanonicalVirtualPath, writeFileWithStat } = fsUtils;
   const { enqueuePathTask, enqueuePathsTask, withInternalWriteGuard } = mirror;
+  const searchCache = getOrCreateSearchCache(fsUtils, config);
 
   const ROOT_SCAN_EXCLUDED = new Set([HOME_DIR_NAME]);
   app.get(['/api/fs/tree', '/api/files'], async (_req, res) => {
@@ -174,7 +177,7 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
     }
   });
 
-  registerAssetRoutes(app, deps);
+  registerAssetRoutes(app, deps, { searchCache });
 
   app.get(['/api/fs/file', '/api/file'], async (req, res) => {
     try {
@@ -190,6 +193,7 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
         return;
       }
       const vPath = toCanonicalVirtualPath(absPath);
+      const ifNoneMatchHeader = req.headers['if-none-match'];
       const readResult = await enqueuePathTask(vPath, async () => {
         const stat = await fs.stat(absPath);
         if (!stat.isFile()) {
@@ -199,36 +203,60 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
           return { status: 413 as const, error: 'Text file exceeds maximum size limit (10MB)' };
         }
         const mirrorContent = mirror.getMirrorFileContent(vPath);
-        if (
-          mirrorContent !== undefined &&
-          Buffer.byteLength(mirrorContent, 'utf-8') > MAX_TEXT_FILE_BYTES
-        ) {
-          return { status: 413 as const, error: 'Text file exceeds maximum size limit (10MB)' };
+        let effectiveSize = stat.size;
+        if (mirrorContent !== undefined) {
+          effectiveSize = Buffer.byteLength(mirrorContent, 'utf-8');
+          if (effectiveSize > MAX_TEXT_FILE_BYTES) {
+            return { status: 413 as const, error: 'Text file exceeds maximum size limit (10MB)' };
+          }
+        }
+        const etag = buildWeakEtag(effectiveSize, stat.mtimeMs);
+        const lastModified = stat.mtime.toUTCString();
+        if (ifNoneMatchMatches(ifNoneMatchHeader, etag)) {
+          return {
+            status: 304 as const,
+            etag,
+            lastModified,
+          };
         }
         const finalContent =
           mirrorContent !== undefined ? mirrorContent : await fs.readFile(absPath, 'utf-8');
+        const payloadSize =
+          mirrorContent !== undefined ? effectiveSize : Buffer.byteLength(finalContent, 'utf-8');
         return {
           status: 200 as const,
+          etag,
+          lastModified,
           payload: {
             ...buildFileMetaPayload(vPath, {
               mtimeMs: stat.mtimeMs,
-              size: Buffer.byteLength(finalContent, 'utf-8'),
+              size: payloadSize,
             }),
             content: finalContent,
           },
         };
       });
+      if (readResult.status === 304) {
+        res.setHeader('ETag', readResult.etag);
+        res.setHeader('Last-Modified', readResult.lastModified);
+        res.setHeader('Cache-Control', 'private, no-cache');
+        res.status(304).end();
+        return;
+      }
       if (readResult.status !== 200) {
         res.status(readResult.status).json({ error: readResult.error });
         return;
       }
+      res.setHeader('ETag', readResult.etag);
+      res.setHeader('Last-Modified', readResult.lastModified);
+      res.setHeader('Cache-Control', 'private, no-cache');
       res.status(200).json(readResult.payload);
     } catch (err: unknown) {
       handleRouteError(res, err, 500, 'Failed to read file');
     }
   });
 
-  registerSearchRoutes(app, deps);
+  registerSearchRoutes(app, deps, { searchCache });
 
   app.post(['/api/fs/file', '/api/file'], async (req, res) => {
     try {
@@ -253,6 +281,9 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
           })
         );
       });
+
+      searchCache.invalidateDirectoryScan();
+      searchCache.deleteText(vPath);
 
       const originClientId = extractOriginClientId(req);
       sseHub.broadcastHotReload(vPath, safeContent, stat.mtimeMs, originClientId);
@@ -351,6 +382,9 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
         return;
       }
 
+      searchCache.invalidateDirectoryScan();
+      searchCache.deleteText(vPath);
+
       const originClientId = extractOriginClientId(req);
       sseHub.broadcastHotReload(vPath, appendResult.updated, appendResult.stat.mtimeMs, originClientId);
       res.json(buildFileMetaPayload(vPath, appendResult.stat));
@@ -373,6 +407,7 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
           await fs.mkdir(absPath, { recursive: true });
         });
       });
+      searchCache.invalidateDirectoryScan();
       sseHub.broadcastTreeChanged('folder-created', { path: vPath });
       res.json({ path: vPath });
     } catch (err: unknown) {
@@ -451,6 +486,9 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
         return;
       }
       if (renameResult.changed) {
+        searchCache.invalidateDirectoryScan();
+        searchCache.deleteTextPrefix(oldV);
+        searchCache.deleteTextPrefix(newV);
         sseHub.broadcastTreeChanged('item-renamed', { oldPath: oldV, newPath: newV });
       }
       res.json({ oldPath: oldV, newPath: newV });
@@ -479,6 +517,8 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
         },
         { drainPrefixPaths: [vPath] }
       );
+      searchCache.invalidateDirectoryScan();
+      searchCache.deleteTextPrefix(vPath);
       sseHub.broadcastTreeChanged('item-deleted', { path: vPath });
       res.json({ deleted: vPath });
     } catch (err: unknown) {

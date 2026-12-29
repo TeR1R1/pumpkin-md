@@ -1,8 +1,18 @@
 import fs from 'fs/promises';
 import path from 'path';
 import vm from 'node:vm';
-import type { ServerConfig } from './config';
-import { PathSecurityError, type FileNode, type FsUtils } from './fsUtils';
+import {
+  SEARCH_CACHE_MAX_BYTES,
+  SEARCH_CACHE_MAX_ENTRIES,
+  SEARCH_DIR_CACHE_TTL_MS,
+  type ServerConfig,
+} from './config';
+import {
+  normalizeVirtualPath,
+  PathSecurityError,
+  type FileNode,
+  type FsUtils,
+} from './fsUtils';
 import type { MirrorReconciler } from './mirrorReconciler';
 import { validateSearchRegex, type SearchRegexErrorCode } from './searchRegexSafety';
 
@@ -10,6 +20,200 @@ export const MAX_SEARCH_FILE_BYTES = 2 * 1024 * 1024; // 2MB
 export const MAX_REGEX_FILE_MS = 100;
 export const MAX_SEARCH_DURATION_MS = 2000;
 export const SEARCH_READ_CONCURRENCY = 12;
+
+export interface SearchCacheOptions {
+  maxBytes?: number;
+  maxEntries?: number;
+  dirScanTtlMs?: number;
+}
+
+export interface SearchTextCacheEntry {
+  mtimeMs: number;
+  size: number;
+  content: string;
+  byteLength: number;
+}
+
+export interface SearchCacheStats {
+  entryCount: number;
+  totalBytes: number;
+  maxBytes: number;
+  maxEntries: number;
+  hasDirectoryCache: boolean;
+}
+
+export interface SearchCache {
+  getText(vPath: string, mtimeMs: number, size: number): string | undefined;
+  setText(vPath: string, entry: SearchTextCacheEntry): void;
+  deleteText(vPath: string): void;
+  deleteTextPrefix(vPathPrefix: string): void;
+  getDirectoryScan(nowMs?: number): FileNode[] | null;
+  setDirectoryScan(nodes: FileNode[], ttlMs?: number, nowMs?: number): void;
+  invalidateDirectoryScan(): void;
+  clear(): void;
+  getStats(): SearchCacheStats;
+}
+
+function normalizeCacheInt(value: number | undefined, fallback: number, min: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.max(min, Math.floor(value));
+}
+
+export function createSearchCache(options: SearchCacheOptions = {}): SearchCache {
+  const maxBytes = normalizeCacheInt(options.maxBytes, SEARCH_CACHE_MAX_BYTES, 0);
+  const maxEntries = normalizeCacheInt(options.maxEntries, SEARCH_CACHE_MAX_ENTRIES, 0);
+  const defaultDirScanTtlMs = normalizeCacheInt(
+    options.dirScanTtlMs,
+    SEARCH_DIR_CACHE_TTL_MS,
+    0
+  );
+
+  const textEntries = new Map<string, SearchTextCacheEntry>();
+  let totalBytes = 0;
+
+  let cachedDirNodes: FileNode[] | null = null;
+  let cachedDirExpiresAt = 0;
+
+  const deleteText = (vPath: string): void => {
+    const key = normalizeVirtualPath(vPath);
+    const existing = textEntries.get(key);
+    if (existing) {
+      textEntries.delete(key);
+      totalBytes = Math.max(0, totalBytes - existing.byteLength);
+    }
+  };
+
+  const deleteTextPrefix = (vPathPrefix: string): void => {
+    const normalized = normalizeVirtualPath(vPathPrefix);
+    const prefix = normalized === '/' ? '/' : `${normalized}/`;
+    for (const [key, entry] of Array.from(textEntries.entries())) {
+      if (key === normalized || key.startsWith(prefix)) {
+        textEntries.delete(key);
+        totalBytes = Math.max(0, totalBytes - entry.byteLength);
+      }
+    }
+  };
+
+  const getText = (vPath: string, mtimeMs: number, size: number): string | undefined => {
+    const key = normalizeVirtualPath(vPath);
+    const entry = textEntries.get(key);
+    if (!entry) return undefined;
+    if (entry.mtimeMs !== mtimeMs || entry.size !== size) {
+      textEntries.delete(key);
+      totalBytes = Math.max(0, totalBytes - entry.byteLength);
+      return undefined;
+    }
+    // 命中后移至 Map 尾部以维护 LRU 顺序
+    textEntries.delete(key);
+    textEntries.set(key, entry);
+    return entry.content;
+  };
+
+  const setText = (vPath: string, entry: SearchTextCacheEntry): void => {
+    const key = normalizeVirtualPath(vPath);
+    const existing = textEntries.get(key);
+    if (existing) {
+      textEntries.delete(key);
+      totalBytes = Math.max(0, totalBytes - existing.byteLength);
+    }
+
+    if (
+      maxBytes <= 0 ||
+      maxEntries <= 0 ||
+      entry.byteLength < 0 ||
+      entry.byteLength > maxBytes ||
+      entry.byteLength > MAX_SEARCH_FILE_BYTES
+    ) {
+      return;
+    }
+
+    while (
+      textEntries.size > 0 &&
+      (textEntries.size >= maxEntries || totalBytes + entry.byteLength > maxBytes)
+    ) {
+      const oldestKey = textEntries.keys().next().value;
+      if (oldestKey === undefined) break;
+      const oldestEntry = textEntries.get(oldestKey);
+      textEntries.delete(oldestKey);
+      if (oldestEntry) {
+        totalBytes = Math.max(0, totalBytes - oldestEntry.byteLength);
+      }
+    }
+
+    textEntries.set(key, entry);
+    totalBytes += entry.byteLength;
+  };
+
+  const getDirectoryScan = (nowMs = Date.now()): FileNode[] | null => {
+    if (!cachedDirNodes) return null;
+    if (nowMs >= cachedDirExpiresAt) {
+      cachedDirNodes = null;
+      cachedDirExpiresAt = 0;
+      return null;
+    }
+    return cachedDirNodes;
+  };
+
+  const setDirectoryScan = (
+    nodes: FileNode[],
+    ttlMs = defaultDirScanTtlMs,
+    nowMs = Date.now()
+  ): void => {
+    if (ttlMs <= 0) {
+      cachedDirNodes = null;
+      cachedDirExpiresAt = 0;
+      return;
+    }
+    cachedDirNodes = nodes;
+    cachedDirExpiresAt = nowMs + ttlMs;
+  };
+
+  const invalidateDirectoryScan = (): void => {
+    cachedDirNodes = null;
+    cachedDirExpiresAt = 0;
+  };
+
+  const clear = (): void => {
+    textEntries.clear();
+    totalBytes = 0;
+    invalidateDirectoryScan();
+  };
+
+  const getStats = (): SearchCacheStats => ({
+    entryCount: textEntries.size,
+    totalBytes,
+    maxBytes,
+    maxEntries,
+    hasDirectoryCache: cachedDirNodes !== null,
+  });
+
+  return {
+    getText,
+    setText,
+    deleteText,
+    deleteTextPrefix,
+    getDirectoryScan,
+    setDirectoryScan,
+    invalidateDirectoryScan,
+    clear,
+    getStats,
+  };
+}
+
+const defaultSearchCaches = new WeakMap<FsUtils, SearchCache>();
+
+export function getOrCreateSearchCache(fsUtils: FsUtils, config: ServerConfig): SearchCache {
+  let cache = defaultSearchCaches.get(fsUtils);
+  if (!cache) {
+    cache = createSearchCache({
+      maxBytes: config.searchCacheMaxBytes,
+      maxEntries: config.searchCacheMaxEntries,
+      dirScanTtlMs: config.searchDirCacheTtlMs,
+    });
+    defaultSearchCaches.set(fsUtils, cache);
+  }
+  return cache;
+}
 
 export const BINARY_EXTENSIONS = new Set([
   '.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.bmp', '.ico', '.svg',
@@ -100,6 +304,7 @@ export interface SearchExecutorDeps {
   config: ServerConfig;
   fsUtils: FsUtils;
   mirror: MirrorReconciler;
+  searchCache?: SearchCache;
 }
 
 export interface WorkspaceSearchOptions {
@@ -111,6 +316,7 @@ export interface WorkspaceSearchOptions {
   isAborted?: () => boolean;
   maxDurationMs?: number;
   maxRegexFileMs?: number;
+  dirScanCacheTtlMs?: number;
   now?: () => number;
 }
 
@@ -176,9 +382,9 @@ export async function executeWorkspaceSearch(
   options: WorkspaceSearchOptions
 ): Promise<WorkspaceSearchResult> {
   const { config, fsUtils, mirror } = deps;
+  const searchCache = deps.searchCache ?? getOrCreateSearchCache(fsUtils, config);
   const {
     activeWorkspaceRoot: ACTIVE_WORKSPACE_ROOT,
-    confinementRoot: CONFINEMENT_ROOT,
     homeDirName: HOME_DIR_NAME,
     homeDirPath: HOME_DIR_PATH,
     isProd: IS_PROD,
@@ -201,6 +407,7 @@ export async function executeWorkspaceSearch(
     : 20;
   const maxDurationMs = options.maxDurationMs ?? MAX_SEARCH_DURATION_MS;
   const maxRegexFileMs = options.maxRegexFileMs ?? MAX_REGEX_FILE_MS;
+  const dirScanCacheTtlMs = options.dirScanCacheTtlMs ?? config.searchDirCacheTtlMs;
   const now = options.now ?? Date.now;
   const isAborted = options.isAborted ?? (() => false);
   const searchStartedAt = now();
@@ -263,8 +470,22 @@ export async function executeWorkspaceSearch(
   await reconcileHomeDirectoryWithMirror();
   if (isAborted()) return createEmptyResult(rawQuery, true);
 
-  const homeChildren = await scanDirectory(HOME_DIR_PATH, `/${HOME_DIR_NAME}`, false);
-  if (isAborted()) return createEmptyResult(rawQuery, true);
+  let homeChildren: FileNode[];
+  let dirScanFromCache = false;
+  if (IS_PROD && dirScanCacheTtlMs > 0) {
+    const cachedHome = searchCache.getDirectoryScan(now());
+    if (cachedHome) {
+      homeChildren = cachedHome;
+      dirScanFromCache = true;
+    } else {
+      homeChildren = await scanDirectory(HOME_DIR_PATH, `/${HOME_DIR_NAME}`, false);
+      if (isAborted()) return createEmptyResult(rawQuery, true);
+      searchCache.setDirectoryScan(homeChildren, dirScanCacheTtlMs, now());
+    }
+  } else {
+    homeChildren = await scanDirectory(HOME_DIR_PATH, `/${HOME_DIR_NAME}`, false);
+    if (isAborted()) return createEmptyResult(rawQuery, true);
+  }
 
   const rootNodes: FileNode[] = [
     {
@@ -309,8 +530,6 @@ export async function executeWorkspaceSearch(
   let totalMatches = 0;
   let truncated = false;
 
-  const realConfinementRoot =
-    candidateFiles.length > 0 ? await fs.realpath(CONFINEMENT_ROOT) : '';
   if (isAborted()) return createEmptyResult(rawQuery, true);
 
   const appendHitAsMatch = (
@@ -364,7 +583,7 @@ export async function executeWorkspaceSearch(
     let absPath: string;
     let vPath: string;
     try {
-      absPath = await resolveSafePath(fileNode.path, { realConfinementRoot });
+      absPath = await resolveSafePath(fileNode.path);
       vPath = toCanonicalVirtualPath(absPath);
     } catch (err) {
       const code = (err as NodeJS.ErrnoException | null)?.code;
@@ -385,19 +604,65 @@ export async function executeWorkspaceSearch(
       return { fileNode, vPath, content: mirrorContent };
     }
 
+    let expectedMtimeMs = fileNode.mtimeMs;
+    let expectedSize = fileNode.size;
+    if (dirScanFromCache) {
+      try {
+        const currentStat = await fs.stat(absPath);
+        if (!currentStat.isFile() || currentStat.size > MAX_SEARCH_FILE_BYTES) {
+          searchCache.deleteText(vPath);
+          return null;
+        }
+        expectedMtimeMs = currentStat.mtimeMs;
+        expectedSize = currentStat.size;
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException | null)?.code;
+        if (code === 'ENOENT' || code === 'EISDIR') {
+          searchCache.deleteText(vPath);
+        } else {
+          console.warn('[searchExecutor] 全文搜索校验文件元信息失败，已跳过:', {
+            path: vPath,
+            code,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+        return null;
+      }
+    }
+
+    const cachedContent = searchCache.getText(vPath, expectedMtimeMs, expectedSize);
+    if (cachedContent !== undefined) {
+      return { fileNode, vPath, content: cachedContent };
+    }
+
     try {
       const buf = await fs.readFile(absPath);
-      if (buf.length > MAX_SEARCH_FILE_BYTES) return null;
+      if (buf.length > MAX_SEARCH_FILE_BYTES) {
+        searchCache.deleteText(vPath);
+        return null;
+      }
       const probeLen = Math.min(buf.length, 8192);
       for (let i = 0; i < probeLen; i++) {
         if (buf[i] === 0) {
+          searchCache.deleteText(vPath);
           return null;
         }
       }
-      return { fileNode, vPath, content: buf.toString('utf-8') };
+      const content = buf.toString('utf-8');
+      if (buf.length === expectedSize) {
+        searchCache.setText(vPath, {
+          mtimeMs: expectedMtimeMs,
+          size: expectedSize,
+          content,
+          byteLength: buf.length,
+        });
+      }
+      return { fileNode, vPath, content };
     } catch (err) {
       const code = (err as NodeJS.ErrnoException | null)?.code;
-      if (code !== 'ENOENT' && code !== 'EISDIR') {
+      if (code === 'ENOENT' || code === 'EISDIR') {
+        searchCache.deleteText(vPath);
+      } else {
         console.warn('[searchExecutor] 全文搜索读取文件失败，已跳过:', {
           path: vPath,
           code,

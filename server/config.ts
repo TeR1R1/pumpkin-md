@@ -18,6 +18,10 @@ export interface ServerConfigOptions {
   mirrorSaveDebounceMs?: number;
   maxStaleHashes?: number;
   maxMirrorFileBytes?: number;
+  searchCacheMaxBytes?: number;
+  searchCacheMaxEntries?: number;
+  searchDirCacheTtlMs?: number;
+  searchMaxConcurrent?: number;
   enableVite?: boolean;
   enableWatchers?: boolean;
 }
@@ -41,6 +45,10 @@ export interface ServerConfig {
   mirrorSaveDebounceMs: number;
   maxStaleHashes: number;
   maxMirrorFileBytes: number;
+  searchCacheMaxBytes: number;
+  searchCacheMaxEntries: number;
+  searchDirCacheTtlMs: number;
+  searchMaxConcurrent: number;
   enableVite: boolean;
   enableWatchers: boolean;
   confinementRoot: string;
@@ -75,6 +83,13 @@ export const MIRROR_SAVE_DEBOUNCE_MS = 150;
 export const MAX_STALE_HASHES = 32;
 // 防覆盖镜像单文件体积上限（默认 2 MiB），超过上限的文件跳过镜像跟踪
 export const MAX_MIRROR_FILE_BYTES = 2 * 1024 * 1024;
+// 全文搜索文本 LRU 缓存总字节数上限（默认 24 MiB）与条目数上限（默认 512）
+export const SEARCH_CACHE_MAX_BYTES = 24 * 1024 * 1024;
+export const SEARCH_CACHE_MAX_ENTRIES = 512;
+// 生产环境全文搜索目录扫描短时 TTL 缓存（默认 2000ms）
+export const SEARCH_DIR_CACHE_TTL_MS = 2000;
+// 跨请求全文搜索最大并发数（默认 4）
+export const SEARCH_MAX_CONCURRENT = 4;
 
 export function createServerConfig(options: ServerConfigOptions = {}): ServerConfig {
   const isProd = options.isProd ?? process.env.NODE_ENV === 'production';
@@ -115,6 +130,10 @@ export function createServerConfig(options: ServerConfigOptions = {}): ServerCon
     mirrorSaveDebounceMs: options.mirrorSaveDebounceMs ?? MIRROR_SAVE_DEBOUNCE_MS,
     maxStaleHashes: options.maxStaleHashes ?? MAX_STALE_HASHES,
     maxMirrorFileBytes: options.maxMirrorFileBytes ?? MAX_MIRROR_FILE_BYTES,
+    searchCacheMaxBytes: options.searchCacheMaxBytes ?? SEARCH_CACHE_MAX_BYTES,
+    searchCacheMaxEntries: options.searchCacheMaxEntries ?? SEARCH_CACHE_MAX_ENTRIES,
+    searchDirCacheTtlMs: options.searchDirCacheTtlMs ?? SEARCH_DIR_CACHE_TTL_MS,
+    searchMaxConcurrent: options.searchMaxConcurrent ?? SEARCH_MAX_CONCURRENT,
     enableVite: options.enableVite ?? true,
     enableWatchers: options.enableWatchers ?? true,
     confinementRoot: isProd ? homeDirPath : activeWorkspaceRoot,

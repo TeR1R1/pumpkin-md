@@ -2,6 +2,8 @@ import type express from 'express';
 import fs from 'fs/promises';
 import fsSync from 'fs';
 import path from 'path';
+import { buildWeakEtag, ifNoneMatchMatches } from '../httpCacheUtils';
+import type { SearchCache } from '../searchExecutor';
 import { handleRouteError, type FsRoutesDeps } from './fsRoutes';
 
 export const ALLOWED_ASSET_IMAGE_EXTS = new Set([
@@ -187,39 +189,20 @@ export function getAssetMimeType(ext: string): string | null {
   return ASSET_MIME_TYPES[ext.toLowerCase()] ?? null;
 }
 
-export function buildWeakAssetEtag(size: number, mtimeMs: number): string {
-  const sizeHex = Math.max(0, Math.trunc(size)).toString(16);
-  const mtimeHex = Math.max(0, Math.trunc(mtimeMs)).toString(16);
-  return `W/"${sizeHex}-${mtimeHex}"`;
+export const buildWeakAssetEtag = buildWeakEtag;
+export { ifNoneMatchMatches };
+
+export interface AssetRoutesOptions {
+  searchCache?: SearchCache;
 }
 
-function normalizeWeakEtagToken(token: string): string {
-  const trimmed = token.trim();
-  return trimmed.startsWith('W/') || trimmed.startsWith('w/')
-    ? trimmed.slice(2).trim()
-    : trimmed;
-}
-
-export function ifNoneMatchMatches(
-  header: string | string[] | undefined,
-  currentEtag: string
-): boolean {
-  if (!header) return false;
-  const raw = Array.isArray(header) ? header.join(',') : header;
-  const currentOpaque = normalizeWeakEtagToken(currentEtag);
-  for (const part of raw.split(',')) {
-    const token = part.trim();
-    if (!token) continue;
-    if (token === '*') return true;
-    if (normalizeWeakEtagToken(token) === currentOpaque) {
-      return true;
-    }
-  }
-  return false;
-}
-
-export function registerAssetRoutes(app: express.Express, deps: FsRoutesDeps): void {
+export function registerAssetRoutes(
+  app: express.Express,
+  deps: FsRoutesDeps,
+  options: AssetRoutesOptions = {}
+): void {
   const { fsUtils, mirror, sseHub } = deps;
+  const searchCache = options.searchCache;
   const {
     assertNotProtectedPaths,
     resolveSafePath,
@@ -436,6 +419,8 @@ export function registerAssetRoutes(app: express.Express, deps: FsRoutesDeps): v
         res.status(writeResult.status).json({ error: writeResult.error });
         return;
       }
+
+      searchCache?.invalidateDirectoryScan();
 
       sseHub.broadcastTreeChanged('asset-uploaded', {
         path: writeResult.payload.path,
