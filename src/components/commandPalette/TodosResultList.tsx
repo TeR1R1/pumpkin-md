@@ -7,6 +7,7 @@ import type {
   WorkspaceTodoAggregationResult,
   WorkspaceTodoItem,
 } from '../../utils/todoHelpers';
+import { NESTED_TAG_SPLIT_RE } from '../../utils/tagHelpers';
 import { getPaletteOptionId } from './keyboardController';
 
 export interface TodosResultListProps {
@@ -44,7 +45,7 @@ function renderTaskTextWithTags(
   }
 
   const tagSet = new Set(tags.map((t) => t.toLowerCase()));
-  const parts = text.split(/(#[\u4e00-\u9fa5A-Za-z0-9_-]{1,32})/g);
+  const parts = text.split(NESTED_TAG_SPLIT_RE);
 
   return parts.map((part, idx) => {
     if (part.startsWith('#') && tagSet.has(part.toLowerCase())) {

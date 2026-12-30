@@ -151,6 +151,9 @@ export function useCoreFeaturePrefs() {
     );
   const [serendipityCompassShowcaseOpen, setSerendipityCompassShowcaseOpen] =
     useState<boolean>(false);
+  const [expTagAutocomplete, setExpTagAutocomplete] = useState<boolean>(() =>
+    parseBooleanPref(safeGetItem('teriri_exp_tag_autocomplete'), true)
+  );
 
   return {
     versionHistoryAutoSnapshot,
@@ -221,6 +224,8 @@ export function useCoreFeaturePrefs() {
     setSerendipityCompassStaleDays,
     serendipityCompassShowcaseOpen,
     setSerendipityCompassShowcaseOpen,
+    expTagAutocomplete,
+    setExpTagAutocomplete,
   };
 }
 
@@ -261,6 +266,7 @@ export function buildCoreFeaturePrefEntries(
     | 'expSerendipityCompass'
     | 'serendipityCompassDefaultFilter'
     | 'serendipityCompassStaleDays'
+    | 'expTagAutocomplete'
   >
 ): PrefEntry[] {
   return [
@@ -339,5 +345,6 @@ export function buildCoreFeaturePrefEntries(
       'teriri_serendipity_compass_stale_days',
       String(normalizeSerendipityCompassStaleDays(prefs.serendipityCompassStaleDays)),
     ],
+    ['teriri_exp_tag_autocomplete', String(prefs.expTagAutocomplete)],
   ];
 }

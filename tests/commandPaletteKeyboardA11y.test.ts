@@ -35,15 +35,17 @@ describe('CommandPalette keyboard controller pure logic', () => {
     assert.equal(isImeComposingEvent({ nativeEvent: { keyCode: 229 } }, false), true);
   });
 
-  it('cycles all 4 modes (files, commands, search, todos) bidirectionally and resolves Alt+1/2/3/4', () => {
-    assert.deepEqual(PALETTE_MODE_ORDER, ['files', 'commands', 'search', 'todos']);
+  it('cycles all 5 modes (files, commands, search, todos, tags) bidirectionally and resolves Alt+1/2/3/4/5', () => {
+    assert.deepEqual(PALETTE_MODE_ORDER, ['files', 'commands', 'search', 'todos', 'tags']);
 
     assert.equal(cyclePaletteMode('files', 1), 'commands');
     assert.equal(cyclePaletteMode('commands', 1), 'search');
     assert.equal(cyclePaletteMode('search', 1), 'todos');
-    assert.equal(cyclePaletteMode('todos', 1), 'files');
+    assert.equal(cyclePaletteMode('todos', 1), 'tags');
+    assert.equal(cyclePaletteMode('tags', 1), 'files');
 
-    assert.equal(cyclePaletteMode('files', -1), 'todos');
+    assert.equal(cyclePaletteMode('files', -1), 'tags');
+    assert.equal(cyclePaletteMode('tags', -1), 'todos');
     assert.equal(cyclePaletteMode('todos', -1), 'search');
     assert.equal(cyclePaletteMode('search', -1), 'commands');
     assert.equal(cyclePaletteMode('commands', -1), 'files');
@@ -52,13 +54,15 @@ describe('CommandPalette keyboard controller pure logic', () => {
     assert.equal(resolveAltDigitMode('2'), 'commands');
     assert.equal(resolveAltDigitMode('3'), 'search');
     assert.equal(resolveAltDigitMode('4'), 'todos');
-    assert.equal(resolveAltDigitMode('5'), null);
+    assert.equal(resolveAltDigitMode('5'), 'tags');
+    assert.equal(resolveAltDigitMode('6'), null);
 
-    // macOS Option+digit produces symbols in e.key while preserving Digit1..Digit4 in e.code
+    // macOS Option+digit produces symbols in e.key while preserving Digit1..Digit5 in e.code
     assert.equal(resolveAltDigitMode('¡', 'Digit1'), 'files');
     assert.equal(resolveAltDigitMode('™', 'Digit2'), 'commands');
     assert.equal(resolveAltDigitMode('£', 'Digit3'), 'search');
     assert.equal(resolveAltDigitMode('¢', 'Digit4'), 'todos');
+    assert.equal(resolveAltDigitMode('∞', 'Digit5'), 'tags');
     assert.equal(resolveAltDigitMode('a', 'KeyA'), null);
   });
 

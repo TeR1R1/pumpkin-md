@@ -1,5 +1,6 @@
 import { findYamlFrontmatterEndLine } from './frontmatterAndFootnoteHelpers';
 import { fuzzyScoreText } from './searchHelpers';
+import { extractInlineTagsFromLine } from './tagHelpers';
 
 export type TodoFilterStatus = 'pending' | 'all' | 'completed';
 
@@ -92,10 +93,6 @@ const TASK_LINE_RE = /^([ \t]*)([-*+])([ \t]+)\[([ xX])\](?:([ \t]+)(.*)|([ \t]*
 // Matches opening fenced code block (``` or ~~~, 3+ characters)
 const FENCE_OPEN_RE = /^[ \t]*(`{3,}|~{3,})(.*)$/;
 
-// Inline #tag pattern aligned with richBlockHelpers.ts
-const INLINE_TAG_RE = /(?:^|[\s(（\[【])(#[\u4e00-\u9fa5A-Za-z0-9_-]{1,32})/g;
-const HEX_COLOR_TAG_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
-
 function stripLineEnding(line: string, isFirstLine: boolean): string {
   let out = line.endsWith('\r') ? line.slice(0, -1) : line;
   if (isFirstLine && out.charCodeAt(0) === 0xfeff) {
@@ -104,28 +101,9 @@ function stripLineEnding(line: string, isFirstLine: boolean): string {
   return out;
 }
 
-function stripInlineCodeSpans(text: string): string {
-  if (!text.includes('`')) return text;
-  return text.replace(/`[^`]*`/g, ' ');
-}
-
 function extractTaskInlineTags(text: string): string[] {
   if (!text || !text.includes('#')) return [];
-  const cleaned = stripInlineCodeSpans(text);
-  const tags: string[] = [];
-  const seen = new Set<string>();
-  INLINE_TAG_RE.lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = INLINE_TAG_RE.exec(cleaned)) !== null) {
-    const tag = match[1];
-    if (!tag) continue;
-    if (HEX_COLOR_TAG_RE.test(tag)) continue;
-    const lower = tag.toLowerCase();
-    if (seen.has(lower)) continue;
-    seen.add(lower);
-    tags.push(tag);
-  }
-  return tags;
+  return extractInlineTagsFromLine(text);
 }
 
 function computeIndentLevel(indentStr: string): number {

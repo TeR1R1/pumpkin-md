@@ -28,6 +28,7 @@ export interface OverlayExclusionState {
   hasContextMenu: boolean;
   hasSlashMenu: boolean;
   hasWikilinkMenu: boolean;
+  hasTagSuggestMenu?: boolean;
 }
 
 /**
@@ -54,6 +55,7 @@ export function applyOverlayMutualExclusion(
       hasContextMenu: false,
       hasSlashMenu: false,
       hasWikilinkMenu: false,
+      hasTagSuggestMenu: false,
     };
   }
 
@@ -68,6 +70,7 @@ export function applyOverlayMutualExclusion(
       shortcutsOpen: false,
       commandPaletteOpen: false,
       hasContextMenu: false,
+      hasTagSuggestMenu: false,
     };
   }
 
@@ -80,6 +83,7 @@ export function applyOverlayMutualExclusion(
     base.commandPaletteOpen = target === 'commandPalette';
     base.activeTagFilter = null;
     base.hasContextMenu = false;
+    base.hasTagSuggestMenu = false;
     return base;
   }
 
@@ -153,6 +157,15 @@ export function useUiOverlayState() {
     selectedIndex: number;
     isEmbed?: boolean;
   } | null>(null);
+  const [tagSuggestMenuState, setTagSuggestMenuState] = useState<{
+    open: boolean;
+    x: number;
+    y: number;
+    anchorTop?: number;
+    triggerIndex: number;
+    query: string;
+    selectedIndex: number;
+  } | null>(null);
   const [missingWikilinkPrompt, setMissingWikilinkPrompt] = useState<{
     target: string;
   } | null>(null);
@@ -194,6 +207,7 @@ export function useUiOverlayState() {
       setActiveTagFilterRaw(null);
     }
     setContextMenu(null);
+    setTagSuggestMenuState(null);
   }, []);
 
   const setExplorerPopoverOpen = useCallback<React.Dispatch<React.SetStateAction<boolean>>>(
@@ -256,6 +270,7 @@ export function useUiOverlayState() {
         setFindOpen(false);
         setSlashMenuState(null);
         setWikilinkMenuState(null);
+        setTagSuggestMenuState(null);
       }
     },
     [closeOtherTopBarOverlays]
@@ -340,6 +355,8 @@ export function useUiOverlayState() {
     setSlashMenuState,
     wikilinkMenuState,
     setWikilinkMenuState,
+    tagSuggestMenuState,
+    setTagSuggestMenuState,
     missingWikilinkPrompt,
     setMissingWikilinkPrompt,
     hoveringCheckbox,

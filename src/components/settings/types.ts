@@ -98,6 +98,7 @@ export interface SmartEditingPrefs {
   typographyFormatRules: Record<string, boolean>;
   autoFormatOnSave: boolean;
   expSlashCommand: boolean;
+  expTagAutocomplete: boolean;
   expInlineMath: boolean;
   expUrlQuickOpen: boolean;
   expSelectionBar: boolean;

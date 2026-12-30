@@ -29,6 +29,13 @@ import {
   type UnlinkedMentionTerm,
   type WikilinkOccurrence,
 } from '../utils/wikilinkHelpers';
+import {
+  buildWorkspaceTagIndex,
+  extractTagsFromContent,
+  type DocumentTagOccurrence,
+  type WorkspaceTagDocInput,
+  type WorkspaceTagIndex,
+} from '../utils/tagHelpers';
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
 import type { WorkspaceSyncState } from './useWorkspaceSync';
 import { cursorMetricsStore } from '../stores/cursorMetricsStore';
@@ -376,9 +383,12 @@ export function useDocumentMetricsAndBacklinks({
     editorScrollRef,
   ]);
 
-  // 轻量级增量反链索引（合并已打开标签页、缓存文档与低优先级后台懒读文档）
+  // 轻量级增量反链与嵌套标签索引（合并已打开标签页、缓存文档与低优先级后台懒读文档）
   const docWikilinkCacheRef = useRef<
     Map<string, { content: string; links: WikilinkOccurrence[] }>
+  >(new Map());
+  const docTagCacheRef = useRef<
+    Map<string, { content: string; occurrences: DocumentTagOccurrence[] }>
   >(new Map());
   const corpusWorkspaceIdRef = useRef<string>('');
   const idbHydratedWorkspaceRef = useRef<string | null>(null);
@@ -411,6 +421,8 @@ export function useDocumentMetricsAndBacklinks({
         corpusContentRef.current.set(update.path, update.content);
         const links = extractWikilinksFromContent(update.content);
         docWikilinkCacheRef.current.set(update.path, { content: update.content, links });
+        const occurrences = extractTagsFromContent(update.content);
+        docTagCacheRef.current.set(update.path, { content: update.content, occurrences });
         setWorkspaceCachedDocs(new Map(corpusContentRef.current));
       }
     });
@@ -435,6 +447,7 @@ export function useDocumentMetricsAndBacklinks({
         corpusContentRef.current = new Map();
         corpusMtimeRef.current = new Map();
         docWikilinkCacheRef.current.clear();
+        docTagCacheRef.current.clear();
         unlinkedMentionCacheRef.current.clear();
         setWorkspaceCachedDocs(new Map());
       }
@@ -488,6 +501,7 @@ export function useDocumentMetricsAndBacklinks({
           corpusContentRef.current.delete(removed);
           corpusMtimeRef.current.delete(removed);
           docWikilinkCacheRef.current.delete(removed);
+          docTagCacheRef.current.delete(removed);
         }
         setWorkspaceCachedDocs(new Map(corpusContentRef.current));
       }
@@ -634,6 +648,70 @@ export function useDocumentMetricsAndBacklinks({
     return computeBacklinksForDoc(targetPath, otherIndexedWikilinkDocs);
   }, [currentDoc?.path, otherIndexedWikilinkDocs]);
 
+  // 全库增量嵌套标签索引：将非当前文档与当前文档拆开记忆化，确保日常击键不触发全库重扫
+  const otherIndexedTagDocs = useMemo<WorkspaceTagDocInput[]>(() => {
+    const targetPath = currentDoc?.path;
+    const allowedSet = new Set(regularFilesList);
+    const mergedDocs = new Map<string, string>();
+
+    workspaceCachedDocs.forEach((content, docPath) => {
+      if (docPath !== targetPath && allowedSet.has(docPath)) {
+        mergedDocs.set(docPath, content);
+      }
+    });
+    otherOpenDocsMap.forEach((content, docPath) => {
+      if (docPath !== targetPath) {
+        mergedDocs.set(docPath, content);
+      }
+    });
+
+    const cache = docTagCacheRef.current;
+    const indexedDocs: WorkspaceTagDocInput[] = [];
+
+    mergedDocs.forEach((content, docPath) => {
+      if (docPath === targetPath) return;
+      const cached = cache.get(docPath);
+      if (cached && cached.content === content) {
+        indexedDocs.push({ path: docPath, occurrences: cached.occurrences });
+      } else {
+        const occurrences = extractTagsFromContent(content);
+        cache.set(docPath, { content, occurrences });
+        indexedDocs.push({ path: docPath, occurrences });
+      }
+    });
+
+    return indexedDocs;
+  }, [currentDoc?.path, otherOpenDocsMap, workspaceCachedDocs, regularFilesList]);
+
+  const currentDocTagOccurrences = useMemo<DocumentTagOccurrence[]>(() => {
+    const targetPath = currentDoc?.path;
+    if (!targetPath) return [];
+    const content = effectiveAnalysisContent;
+    const cache = docTagCacheRef.current;
+    const cached = cache.get(targetPath);
+    if (cached && cached.content === content) {
+      return cached.occurrences;
+    }
+    const occurrences = extractTagsFromContent(content);
+    cache.set(targetPath, { content, occurrences });
+    return occurrences;
+  }, [currentDoc?.path, effectiveAnalysisContent]);
+
+  const workspaceTagIndex = useMemo<WorkspaceTagIndex>(() => {
+    const targetPath = currentDoc?.path;
+    if (!targetPath) {
+      return buildWorkspaceTagIndex(otherIndexedTagDocs);
+    }
+    return buildWorkspaceTagIndex([
+      ...otherIndexedTagDocs,
+      {
+        path: targetPath,
+        name: currentDoc?.name,
+        occurrences: currentDocTagOccurrences,
+      },
+    ]);
+  }, [otherIndexedTagDocs, currentDoc?.path, currentDoc?.name, currentDocTagOccurrences]);
+
   // 仅当当前文档路径或标题/Frontmatter 别名词表实际变化时更新引用，正文日常击键不触发全库重扫
   const prevMentionTermsRef = useRef<{
     sig: string;
@@ -754,6 +832,7 @@ export function useDocumentMetricsAndBacklinks({
     backlinks,
     unlinkedMentions,
     indexedWikilinkDocs,
+    workspaceTagIndex,
     activeHeadingLine,
   };
 }

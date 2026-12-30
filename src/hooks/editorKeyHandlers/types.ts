@@ -60,7 +60,11 @@ export interface CaretRectSnapshot {
   height: number;
 }
 
-export interface EditorKeyHandlerContext<TSlashItem = unknown, TWikilinkItem = unknown> {
+export interface EditorKeyHandlerContext<
+  TSlashItem = unknown,
+  TWikilinkItem = unknown,
+  TTagItem = unknown,
+> {
   e: EditorKeyEventLike;
   ta: EditorTextareaLike;
   docPath: string;
@@ -77,6 +81,7 @@ export interface EditorKeyHandlerContext<TSlashItem = unknown, TWikilinkItem = u
   expPushAnim: boolean;
   expTableAlign: boolean;
   expSlashCommand?: boolean;
+  expTagAutocomplete?: boolean;
   expInlineMath: boolean;
   exactLineHeightPx: number;
 
@@ -85,6 +90,8 @@ export interface EditorKeyHandlerContext<TSlashItem = unknown, TWikilinkItem = u
   filteredSlashItems: TSlashItem[];
   wikilinkMenuState?: SlashMenuStateSnapshot | null;
   filteredWikilinkItems?: TWikilinkItem[];
+  tagSuggestMenuState?: SlashMenuStateSnapshot | null;
+  filteredTagSuggestItems?: TTagItem[];
   docLineIndex: DocLineIndexSnapshot;
   visualCaretRect: CaretRectSnapshot | null;
 
@@ -117,6 +124,7 @@ export interface EditorKeyHandlerContext<TSlashItem = unknown, TWikilinkItem = u
   handleRedo: () => void;
   executeSlashCommand: (item: TSlashItem) => void;
   executeWikilinkCandidate?: (item: TWikilinkItem) => void;
+  executeTagSuggestCandidate?: (item: TTagItem) => void;
   executeInlineCommand?: (rawUrl: string) => void;
   toggleCurrentHeadingFold?: () => void;
   toggleCurrentTaskLine?: () => void;
@@ -124,6 +132,7 @@ export interface EditorKeyHandlerContext<TSlashItem = unknown, TWikilinkItem = u
   showToast: (msg: string) => void;
   setSlashMenuState: React.Dispatch<React.SetStateAction<SlashMenuStateSnapshot | null>>;
   setWikilinkMenuState?: React.Dispatch<React.SetStateAction<SlashMenuStateSnapshot | null>>;
+  setTagSuggestMenuState?: React.Dispatch<React.SetStateAction<SlashMenuStateSnapshot | null>>;
   setExplorerPopoverOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setFindOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setReplaceOpen: React.Dispatch<React.SetStateAction<boolean>>;
@@ -142,6 +151,10 @@ export interface EditorKeyHandlerContext<TSlashItem = unknown, TWikilinkItem = u
   ) => { rawOffset: number; lineIdx: number } | null;
 }
 
-export type EditorKeySubHandler<TSlashItem = unknown, TWikilinkItem = unknown> = (
-  ctx: EditorKeyHandlerContext<TSlashItem, TWikilinkItem>
+export type EditorKeySubHandler<
+  TSlashItem = unknown,
+  TWikilinkItem = unknown,
+  TTagItem = unknown,
+> = (
+  ctx: EditorKeyHandlerContext<TSlashItem, TWikilinkItem, TTagItem>
 ) => boolean;

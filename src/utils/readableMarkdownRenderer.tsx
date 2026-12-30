@@ -30,6 +30,7 @@ import {
   OctagonAlert,
   Sparkles,
 } from 'lucide-react';
+import { isValidNestedTag } from './tagHelpers';
 import {
   SemanticPalette,
   ColorPresetId,
@@ -745,9 +746,7 @@ export function renderRichInlineTokens(
       case 'tag': {
         const leadingWs = full.match(/^\s*/)?.[0] || '';
         const tokenBody = full.slice(leadingWs.length);
-        const isInteractiveHashTag =
-          tokenBody.startsWith('#') &&
-          !/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(tokenBody);
+        const isInteractiveHashTag = tokenBody.startsWith('#') && isValidNestedTag(tokenBody);
         if (isInteractiveHashTag && inlineCtx?.onTagClick) {
           parts.push(
             <React.Fragment key={k}>

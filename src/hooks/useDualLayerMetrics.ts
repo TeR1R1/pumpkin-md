@@ -16,6 +16,7 @@ import {
 } from '../utils/typewriterMotionHelpers';
 import { caretVisualStore } from '../stores/caretVisualStore';
 import { cursorMetricsStore } from '../stores/cursorMetricsStore';
+import { detectInlineTagTrigger, isLineInsideCodeFence } from '../utils/tagHelpers';
 import { useDualLayerHitTesting } from './useDualLayerHitTesting';
 
 export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
@@ -25,6 +26,7 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
     fontSize,
     expTypewriterScroll,
     expSlashCommand,
+    expTagAutocomplete,
     caretStyle,
     expCaretTrail,
     expCaretBeacon,
@@ -34,6 +36,7 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
     setSelectionPopupPos,
     setSlashMenuState,
     setWikilinkMenuState,
+    setTagSuggestMenuState,
     setViewportLineRange,
     textareaRef,
     highlightPreRef,
@@ -486,8 +489,8 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
         }
       }
 
-      // Check for "[[" / "![[" Wikilink autocomplete & "/" Slash Command triggers on the current line when typing
-      if (isTypingEvent && start === end) {
+      // Check for "[[" / "![[" Wikilink autocomplete, "#" Tag autocomplete & "/" Slash Command triggers on the current line when typing
+      if (isTypingEvent && start === end && !isComposingRef.current) {
         const wikilinkMatch = currentLineBeforeCursor.match(/(!?)\[\[([^\[\]|\n]*)$/);
         if (wikilinkMatch) {
           const isEmbed = wikilinkMatch[1] === '!';
@@ -504,6 +507,7 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
             ? Math.min(window.innerHeight - 260, rect.bottom + 6)
             : window.innerHeight / 2;
           setSlashMenuState(null);
+          setTagSuggestMenuState?.(null);
           setWikilinkMenuState((prev) => ({
             open: true,
             x: xPos,
@@ -518,51 +522,86 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
           }));
         } else {
           setWikilinkMenuState(null);
-          if (expSlashCommand) {
-            const slashMatch = currentLineBeforeCursor.match(
-              /(?:^|\s)\/([a-zA-Z0-9\u4e00-\u9fa5_-]*)$/
-            );
-            if (slashMatch) {
-              const query = slashMatch[1] || '';
-              const slashIdx = start - query.length - 1;
-              const rect = getLineScreenAnchor(sLine);
-              const xPos = rect
-                ? Math.min(
-                    window.innerWidth - 336,
-                    Math.max(16, rect.left + Math.min(360, (sCol - 1) * (fontSize * 0.58)))
-                  )
-                : window.innerWidth / 2;
-              const yPos = rect ? rect.bottom + 6 : window.innerHeight / 2;
-              const anchorTop = rect ? rect.top : undefined;
-              setSlashMenuState((prev) => {
-                const sameQuery = Boolean(prev?.open && prev.query === query);
-                const nextGroup =
-                  query.length > 0 && !sameQuery
-                    ? 'all'
-                    : prev?.open
-                    ? prev.activeGroup ?? 'all'
-                    : 'all';
-                return {
-                  open: true,
-                  x: xPos,
-                  y: yPos,
-                  anchorTop,
-                  triggerIndex: slashIdx,
-                  query,
-                  activeGroup: nextGroup,
-                  selectedIndex: sameQuery ? prev!.selectedIndex : 0,
-                };
-              });
+          const idxObjForTag = docLineIndexRef.current;
+          const docLinesForTag =
+            val === idxObjForTag.content ? idxObjForTag.lines : val.split('\n');
+          const tagTrigger = expTagAutocomplete
+            ? detectInlineTagTrigger(
+                currentLineBeforeCursor,
+                start,
+                isLineInsideCodeFence(docLinesForTag, Math.max(0, sLine - 1))
+              )
+            : null;
+          if (tagTrigger) {
+            const rect = getLineScreenAnchor(sLine);
+            const xPos = rect
+              ? Math.min(
+                  window.innerWidth - 280,
+                  Math.max(24, rect.left + Math.min(360, (sCol - 1) * (fontSize * 0.58)))
+                )
+              : window.innerWidth / 2;
+            const yPos = rect ? rect.bottom + 6 : window.innerHeight / 2;
+            const anchorTop = rect ? rect.top : undefined;
+            setSlashMenuState(null);
+            setTagSuggestMenuState?.((prev) => ({
+              open: true,
+              x: xPos,
+              y: yPos,
+              anchorTop,
+              triggerIndex: tagTrigger.triggerIndex,
+              query: tagTrigger.query,
+              selectedIndex:
+                prev?.open && prev.query === tagTrigger.query ? prev.selectedIndex : 0,
+            }));
+          } else {
+            setTagSuggestMenuState?.(null);
+            if (expSlashCommand) {
+              const slashMatch = currentLineBeforeCursor.match(
+                /(?:^|\s)\/([a-zA-Z0-9\u4e00-\u9fa5_-]*)$/
+              );
+              if (slashMatch) {
+                const query = slashMatch[1] || '';
+                const slashIdx = start - query.length - 1;
+                const rect = getLineScreenAnchor(sLine);
+                const xPos = rect
+                  ? Math.min(
+                      window.innerWidth - 336,
+                      Math.max(16, rect.left + Math.min(360, (sCol - 1) * (fontSize * 0.58)))
+                    )
+                  : window.innerWidth / 2;
+                const yPos = rect ? rect.bottom + 6 : window.innerHeight / 2;
+                const anchorTop = rect ? rect.top : undefined;
+                setSlashMenuState((prev) => {
+                  const sameQuery = Boolean(prev?.open && prev.query === query);
+                  const nextGroup =
+                    query.length > 0 && !sameQuery
+                      ? 'all'
+                      : prev?.open
+                      ? prev.activeGroup ?? 'all'
+                      : 'all';
+                  return {
+                    open: true,
+                    x: xPos,
+                    y: yPos,
+                    anchorTop,
+                    triggerIndex: slashIdx,
+                    query,
+                    activeGroup: nextGroup,
+                    selectedIndex: sameQuery ? prev!.selectedIndex : 0,
+                  };
+                });
+              } else {
+                setSlashMenuState(null);
+              }
             } else {
               setSlashMenuState(null);
             }
-          } else {
-            setSlashMenuState(null);
           }
         }
       } else if (!isTypingEvent && start !== end) {
         setSlashMenuState(null);
         setWikilinkMenuState(null);
+        setTagSuggestMenuState?.(null);
       }
 
       // Unified Scroll Engine: Typewriter Centering Scroll Mode & Caret-Into-View (both typing AND arrow navigation!)

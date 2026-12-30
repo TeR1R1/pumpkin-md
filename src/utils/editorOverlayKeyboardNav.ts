@@ -446,3 +446,7 @@ export function getSlashOptionId(itemId: string): string {
 export function getWikilinkOptionId(index: number): string {
   return `wikilink-suggest-option-${index}`;
 }
+
+export function getTagOptionId(index: number): string {
+  return `tag-suggest-option-${index}`;
+}

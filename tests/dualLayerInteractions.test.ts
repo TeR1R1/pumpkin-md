@@ -80,6 +80,8 @@ const EXPECTED_FACADE_KEYS: readonly (keyof DualLayerInteractionsState)[] = [
   'executeSlashCommand',
   'filteredWikilinkItems',
   'executeWikilinkCandidate',
+  'filteredTagSuggestItems',
+  'executeTagSuggestCandidate',
   'handleOpenWikilink',
   'handleCreateMissingWikilinkDoc',
   'currentLineHelperAction',
@@ -344,7 +346,7 @@ describe('双层交互钩子拆分架构与 24 项门面导出契约守卫', () 
     );
     assert.deepEqual(missing, [], `门面缺失字段: ${missing.join(', ')}`);
     assert.deepEqual(extra, [], `门面存在多余泄漏字段: ${extra.join(', ')}`);
-    assert.equal(actualKeys.length, 24);
+    assert.equal(actualKeys.length, 26);
     assert.equal(typeof state.handleEditorMouseDown, 'function');
     assert.equal(typeof state.handleEditorPaste, 'function');
     assert.equal(typeof state.handleEditorChange, 'function');

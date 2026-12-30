@@ -13,6 +13,11 @@ import {
   resolveWikilinkPath,
   type WikilinkCandidate,
 } from '../../utils/wikilinkHelpers';
+import {
+  rankTagAutocompleteCandidates,
+  type TagAutocompleteCandidate,
+  type WorkspaceTagIndex,
+} from '../../utils/tagHelpers';
 import { useWikilinkHeadingCandidates } from '../useWikilinkHeadingCandidates';
 import type { EditorStateAndPrefs } from '../useEditorStateAndPrefs';
 import type { WorkspaceSyncState } from '../useWorkspaceSync';
@@ -57,7 +62,9 @@ export type DualLayerCompletionAndKeysDeps = Pick<
   | 'editorScrollRef'
   | 'highlightPreRef'
 > &
-  Partial<Pick<EditorStateAndPrefs, 'setPendingLocationJump' | 'tabsRef' | 'expSlashCommand'>> &
+  Partial<
+    Pick<EditorStateAndPrefs, 'setPendingLocationJump' | 'tabsRef' | 'expSlashCommand' | 'expTagAutocomplete' | 'tagSuggestMenuState' | 'setTagSuggestMenuState'>
+  > &
   Pick<WorkspaceSyncState, 'openFile' | 'fetchTree' | 'showToast' | 'saveFileToDisk'> &
   Pick<
     DualLayerMetricsState,
@@ -80,6 +87,7 @@ export type DualLayerCompletionAndKeysDeps = Pick<
     toggleCurrentHeadingFold?: () => void;
     toggleCurrentTaskLine?: () => void;
     copyCurrentCodeBlock?: () => void;
+    workspaceTagIndexRef?: React.MutableRefObject<WorkspaceTagIndex | null>;
   };
 
 /** 管理双链跳转与缺失文档创建、斜杠与双链补全、行内数学/URL 快捷助手及键盘事件分发 */
@@ -96,15 +104,18 @@ export function useDualLayerCompletionAndKeys({
   expPushAnim,
   expTableAlign,
   expSlashCommand = true,
+  expTagAutocomplete = true,
   expInlineMath,
   expUrlQuickOpen,
   exactLineHeightPx,
   slashMenuState,
   wikilinkMenuState,
+  tagSuggestMenuState,
   setMissingWikilinkPrompt,
   setPendingLocationJump,
   setSlashMenuState,
   setWikilinkMenuState,
+  setTagSuggestMenuState,
   setExplorerPopoverOpen,
   setFindOpen,
   setReplaceOpen,
@@ -141,6 +152,7 @@ export function useDualLayerCompletionAndKeys({
   toggleCurrentHeadingFold,
   toggleCurrentTaskLine,
   copyCurrentCodeBlock,
+  workspaceTagIndexRef,
 }: DualLayerCompletionAndKeysDeps) {
   const missingWikilinkTimerRef = useRef<number | null>(null);
 
@@ -333,6 +345,31 @@ export function useDualLayerCompletionAndKeys({
     [currentDoc, wikilinkMenuState, applyEditorEdit, setWikilinkMenuState]
   );
 
+  const filteredTagSuggestItems = useMemo<TagAutocompleteCandidate[]>(() => {
+    if (!expTagAutocomplete || !tagSuggestMenuState?.open) return [];
+    const index = workspaceTagIndexRef?.current;
+    if (!index) return [];
+    return rankTagAutocompleteCandidates(index, tagSuggestMenuState.query, 12);
+  }, [expTagAutocomplete, tagSuggestMenuState?.open, tagSuggestMenuState?.query, workspaceTagIndexRef]);
+
+  const executeTagSuggestCandidate = useCallback(
+    (candidate: TagAutocompleteCandidate) => {
+      if (!currentDoc || !textareaRef.current || !tagSuggestMenuState) return;
+      const ta = textareaRef.current;
+      const val = currentDoc.content;
+      const replaceStart = tagSuggestMenuState.triggerIndex;
+      const replaceEnd = ta.selectionStart;
+      const nextChar = val[replaceEnd];
+      const needsTrailingSpace = Boolean(nextChar && !/[\s,，。.;；:：!！?？)）\]】]/.test(nextChar));
+      const inserted = needsTrailingSpace ? `${candidate.tag} ` : candidate.tag;
+      const nextVal = val.slice(0, replaceStart) + inserted + val.slice(replaceEnd);
+      const nextCursor = replaceStart + inserted.length;
+      setTagSuggestMenuState?.(null);
+      applyEditorEdit(nextVal, nextCursor, nextCursor, true);
+    },
+    [currentDoc, tagSuggestMenuState, applyEditorEdit, setTagSuggestMenuState, textareaRef]
+  );
+
   // 检测当前行是否包含可求值的行内数学表达式或可快速打开的 URL
   const currentLineHelperAction = useMemo(() => {
     if (!currentDoc) return null;
@@ -396,12 +433,15 @@ export function useDualLayerCompletionAndKeys({
       expPushAnim,
       expTableAlign,
       expSlashCommand,
+      expTagAutocomplete,
       expInlineMath,
       exactLineHeightPx,
       slashMenuState,
       filteredSlashItems,
       wikilinkMenuState,
       filteredWikilinkItems,
+      tagSuggestMenuState,
+      filteredTagSuggestItems,
       docLineIndex,
       visualCaretRect: caretVisualStore.getSnapshot().visualCaretRect,
       desiredCaretXRef,
@@ -418,6 +458,7 @@ export function useDualLayerCompletionAndKeys({
       handleRedo,
       executeSlashCommand,
       executeWikilinkCandidate,
+      executeTagSuggestCandidate,
       executeInlineCommand: handleExecuteInlineCommand,
       toggleCurrentHeadingFold,
       toggleCurrentTaskLine,
@@ -425,6 +466,7 @@ export function useDualLayerCompletionAndKeys({
       showToast,
       setSlashMenuState,
       setWikilinkMenuState,
+      setTagSuggestMenuState,
       setExplorerPopoverOpen,
       setFindOpen,
       setReplaceOpen,
@@ -441,6 +483,8 @@ export function useDualLayerCompletionAndKeys({
     executeSlashCommand,
     filteredWikilinkItems,
     executeWikilinkCandidate,
+    filteredTagSuggestItems,
+    executeTagSuggestCandidate,
     handleOpenWikilink,
     handleCreateMissingWikilinkDoc,
     currentLineHelperAction,

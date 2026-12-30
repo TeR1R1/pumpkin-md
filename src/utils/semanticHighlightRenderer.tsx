@@ -25,6 +25,7 @@ import {
   parseTableAlignmentCell,
   parseRawMarkdownTableRow,
 } from './markdownGrammar';
+import { isValidNestedTag } from './tagHelpers';
 import {
   TableLineMeta,
   EditorLineRenderCallbacks,
@@ -1088,9 +1089,7 @@ export function renderInlineTokens(
       case 'tag': {
         const leadingWs = full.match(/^\s*/)?.[0] || '';
         const tokenBody = full.slice(leadingWs.length);
-        const isHashTag =
-          tokenBody.startsWith('#') &&
-          !/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(tokenBody);
+        const isHashTag = tokenBody.startsWith('#') && isValidNestedTag(tokenBody);
         if (isHashTag) {
           const wsAnchor =
             tokenAnchor >= 0 && tokenAnchor < leadingWs.length ? tokenAnchor : -1;
@@ -1103,7 +1102,12 @@ export function renderInlineTokens(
               {leadingWs
                 ? highlightWordInPlainSegment(leadingWs, undefined, `${k}-ws`, wsAnchor)
                 : null}
-              <span data-rich-tag={tokenBody} style={pStyles.tagDotted}>
+              <span
+                data-rich-tag={tokenBody}
+                title={`筛选标签「${tokenBody}」(编辑行按 Ctrl/Cmd+Click)`}
+                className="pointer-events-auto cursor-pointer"
+                style={pStyles.tagDotted}
+              >
                 {highlightWordInPlainSegment(tokenBody, highlightWord, `${k}-tb`, bodyAnchor)}
               </span>
             </React.Fragment>

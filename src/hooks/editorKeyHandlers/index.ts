@@ -1,6 +1,7 @@
 import {
   handleSelectAllKey,
   handleWikilinkMenuKey,
+  handleTagSuggestMenuKey,
   handleSlashMenuKey,
   handleEditorShortcutKey,
 } from './slashAndShortcutHandlers';
@@ -32,6 +33,7 @@ export type {
 export {
   handleSelectAllKey,
   handleWikilinkMenuKey,
+  handleTagSuggestMenuKey,
   handleSlashMenuKey,
   handleEditorShortcutKey,
   handleTabKey,
@@ -88,17 +90,23 @@ export function handleInlineCommandKey<TSlashItem, TWikilinkItem = unknown>(
   return true;
 }
 
-export function dispatchEditorKeyDown<TSlashItem, TWikilinkItem = unknown>(
-  ctx: EditorKeyHandlerContext<TSlashItem, TWikilinkItem>
+export function dispatchEditorKeyDown<
+  TSlashItem,
+  TWikilinkItem = unknown,
+  TTagItem = unknown,
+>(
+  ctx: EditorKeyHandlerContext<TSlashItem, TWikilinkItem, TTagItem>
 ): boolean {
-  if (handleSelectAllKey(ctx)) return true;
-  if (handleWikilinkMenuKey(ctx)) return true;
-  if (handleSlashMenuKey(ctx)) return true;
-  if (handleInlineCommandKey(ctx)) return true;
-  if (handleEditorShortcutKey(ctx)) return true;
-  if (handleTabKey(ctx)) return true;
-  if (handleEnterKey(ctx)) return true;
-  if (handleAutoPairKey(ctx)) return true;
+  const baseCtx = ctx as unknown as EditorKeyHandlerContext<TSlashItem, TWikilinkItem, unknown>;
+  if (handleSelectAllKey(baseCtx)) return true;
+  if (handleWikilinkMenuKey(baseCtx)) return true;
+  if (handleTagSuggestMenuKey(ctx)) return true;
+  if (handleSlashMenuKey(baseCtx)) return true;
+  if (handleInlineCommandKey(baseCtx)) return true;
+  if (handleEditorShortcutKey(baseCtx)) return true;
+  if (handleTabKey(baseCtx)) return true;
+  if (handleEnterKey(baseCtx)) return true;
+  if (handleAutoPairKey(baseCtx)) return true;
 
   // Reset vertical goal column memory on any horizontal cursor movement or edit key
   const { e, desiredCaretXRef } = ctx;
@@ -114,11 +122,11 @@ export function dispatchEditorKeyDown<TSlashItem, TWikilinkItem = unknown>(
     desiredCaretXRef.current = null;
   }
 
-  if (handleVirtualDeleteKey(ctx)) return true;
-  if (handleHorizontalNavKey(ctx)) return true;
-  if (handleHomeEndNavKey(ctx)) return true;
-  if (handlePageNavKey(ctx)) return true;
-  if (handleVerticalVisualNavKey(ctx)) return true;
+  if (handleVirtualDeleteKey(baseCtx)) return true;
+  if (handleHorizontalNavKey(baseCtx)) return true;
+  if (handleHomeEndNavKey(baseCtx)) return true;
+  if (handlePageNavKey(baseCtx)) return true;
+  if (handleVerticalVisualNavKey(baseCtx)) return true;
 
   return false;
 }
