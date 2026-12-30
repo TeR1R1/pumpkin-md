@@ -37,6 +37,7 @@ import {
 } from '../../utils/writingHeatmapHelpers';
 import { getHeatmapMatrixThemeTokens } from './heatmapMatrixThemeTokens';
 import { WritingHeatmapMatrixSvg } from './WritingHeatmapMatrixSvg';
+import { resolveHeatmapEscapeAction } from '../../utils/writingHeatmapKeyboardHelpers';
 import '../../styles/optical-instruments.css';
 
 const LEGEND_LEVELS: readonly HeatmapIntensityLevel[] = [0, 1, 2, 3, 4];
@@ -99,6 +100,7 @@ export const WritingHeatmapMatrixDialog = React.memo(
     );
 
     const [selectedDateKey, setSelectedDateKey] = useState<string>(todayKey);
+    const [focusedDateKey, setFocusedDateKey] = useState<string>(todayKey);
     const [hoveredDateKey, setHoveredDateKey] = useState<string | null>(null);
     const [pendingCreateDateKey, setPendingCreateDateKey] = useState<string | null>(null);
     const [confirmClearOpen, setConfirmClearOpen] = useState<boolean>(false);
@@ -108,27 +110,101 @@ export const WritingHeatmapMatrixDialog = React.memo(
     );
 
     const dialogRef = useRef<HTMLDivElement | null>(null);
+    const cellElementsRef = useRef<Map<string, SVGGElement>>(new Map());
+    const activeCellRef = useRef<SVGGElement | null>(null);
+    const createDailyNoteBtnRef = useRef<HTMLButtonElement | null>(null);
+    const clearTriggerBtnRef = useRef<HTMLButtonElement | null>(null);
+    const clearCancelBtnRef = useRef<HTMLButtonElement | null>(null);
+    const pendingClearFocusTargetRef = useRef<'cancel' | 'trigger' | null>(null);
+
+    const focusCellByDateKey = useCallback((dateKey: string) => {
+      setFocusedDateKey(dateKey);
+      setSelectedDateKey(dateKey);
+      setHoveredDateKey(null);
+      requestAnimationFrame(() => {
+        const el = cellElementsRef.current.get(dateKey);
+        if (el && el.isConnected) {
+          el.focus({ preventScroll: true });
+        }
+      });
+    }, []);
+
+    const handleRegisterCellElement = useCallback(
+      (dateKey: string, el: SVGGElement | null) => {
+        if (el) {
+          cellElementsRef.current.set(dateKey, el);
+          if (dateKey === focusedDateKey) {
+            activeCellRef.current = el;
+          }
+        } else {
+          cellElementsRef.current.delete(dateKey);
+          if (dateKey === focusedDateKey && activeCellRef.current) {
+            activeCellRef.current = null;
+          }
+        }
+      },
+      [focusedDateKey]
+    );
+
+    // 同步当前可聚焦晶格引用供初始首焦使用
+    useEffect(() => {
+      activeCellRef.current = cellElementsRef.current.get(focusedDateKey) ?? null;
+    }, [focusedDateKey, open]);
 
     // 打开时刷盘待写入缓冲并重置选中焦点至今日
     useEffect(() => {
       if (!open) return;
       writingHeatmapStore.flush();
       setSelectedDateKey(todayKey);
+      setFocusedDateKey(todayKey);
       setHoveredDateKey(null);
       setPendingCreateDateKey(null);
       setConfirmClearOpen(false);
+      pendingClearFocusTargetRef.current = null;
     }, [open, todayKey]);
+
+    // 展开新建日记确认条时自动迁移焦点至「一键创建并打开」按钮
+    useEffect(() => {
+      if (!open || !pendingCreateDateKey) return undefined;
+      const rafId = requestAnimationFrame(() => {
+        const btn = createDailyNoteBtnRef.current;
+        if (btn && btn.isConnected) {
+          btn.focus({ preventScroll: true });
+        }
+      });
+      return () => cancelAnimationFrame(rafId);
+    }, [open, pendingCreateDateKey]);
+
+    // 分层 Esc：优先收起清空二次确认，其次收起新建日记确认条，两者均关闭时再关闭弹窗
+    const handleOverlayEscape = useCallback(() => {
+      const action = resolveHeatmapEscapeAction({
+        confirmClearOpen,
+        pendingCreateDateKey,
+      });
+      if (action.type === 'close-confirm-clear') {
+        pendingClearFocusTargetRef.current = 'trigger';
+        setConfirmClearOpen(false);
+        return;
+      }
+      if (action.type === 'close-pending-create') {
+        setPendingCreateDateKey(null);
+        focusCellByDateKey(action.dateKey);
+        return;
+      }
+      onClose();
+    }, [confirmClearOpen, pendingCreateDateKey, focusCellByDateKey, onClose]);
 
     useOverlayLayer({
       id: 'writing-heatmap-matrix-dialog',
       open,
       mode: 'modal',
-      onClose,
+      onClose: handleOverlayEscape,
     });
 
     useFocusTrapAndRestore({
       open,
       containerRef: dialogRef,
+      initialFocusRef: activeCellRef as unknown as React.RefObject<HTMLElement | null>,
       overlayId: 'writing-heatmap-matrix-dialog',
     });
 
@@ -149,8 +225,15 @@ export const WritingHeatmapMatrixDialog = React.memo(
       setHoveredDateKey(cell ? cell.dateKey : null);
     }, []);
 
+    const handleFocusCell = useCallback((cell: HeatmapMatrixCell) => {
+      setFocusedDateKey(cell.dateKey);
+      setSelectedDateKey(cell.dateKey);
+      setHoveredDateKey(null);
+    }, []);
+
     const handleSelectCell = useCallback(
       (cell: HeatmapMatrixCell) => {
+        setFocusedDateKey(cell.dateKey);
         setSelectedDateKey(cell.dateKey);
         const exists = checkDailyNoteExists(cell.dateKey);
         if (exists) {
@@ -165,6 +248,14 @@ export const WritingHeatmapMatrixDialog = React.memo(
       },
       [checkDailyNoteExists, onClose, onOpenDailyNoteForDate]
     );
+
+    const handleCancelPendingCreate = useCallback(() => {
+      const targetDateKey = pendingCreateDateKey;
+      setPendingCreateDateKey(null);
+      if (targetDateKey) {
+        focusCellByDateKey(targetDateKey);
+      }
+    }, [pendingCreateDateKey, focusCellByDateKey]);
 
     const handleConfirmCreateDailyNote = useCallback(() => {
       if (!pendingCreateDateKey) return;
@@ -196,6 +287,7 @@ export const WritingHeatmapMatrixDialog = React.memo(
 
     const handleClearTrajectory = useCallback(() => {
       writingHeatmapStore.clearAll();
+      pendingClearFocusTargetRef.current = 'trigger';
       setConfirmClearOpen(false);
       setPendingCreateDateKey(null);
       showToast('已清空本地写作轨迹记录');
@@ -352,9 +444,12 @@ export const WritingHeatmapMatrixDialog = React.memo(
                 </div>
               </div>
 
-              {/* 悬停单日明细平滑读数条（SmoothSwap 零抖动切换） */}
+              {/* 悬停单日明细平滑读数条（SmoothSwap 零抖动切换 + aria-live 实时播报） */}
               <div className="px-5 pb-2.5">
                 <div
+                  aria-live="polite"
+                  aria-atomic="true"
+                  data-testid="heatmap-detail-readout"
                   className={`px-3.5 py-2 ${UI_RADIUS_CLASSES.card} flex items-center justify-between gap-3 min-h-[38px] ${
                     darkMode ? 'bg-white/[0.03]' : 'bg-black/[0.025]'
                   }`}
@@ -405,11 +500,14 @@ export const WritingHeatmapMatrixDialog = React.memo(
                   grid={grid}
                   tokens={tokens}
                   activeDateKey={activeDateKey}
+                  focusedDateKey={focusedDateKey}
                   hoveredDateKey={hoveredDateKey}
                   reducedMotion={reducedMotion}
                   pointerNorm={pointerNorm}
                   onHoverCell={handleHoverCell}
+                  onFocusCell={handleFocusCell}
                   onSelectCell={handleSelectCell}
+                  onRegisterCellElement={handleRegisterCellElement}
                   onStagePointerEnter={handleStagePointerEnter}
                   onStagePointerMove={handleStagePointerMove}
                   onStagePointerLeave={handleStagePointerLeave}
@@ -441,6 +539,7 @@ export const WritingHeatmapMatrixDialog = React.memo(
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
                       <motion.button
+                        ref={createDailyNoteBtnRef}
                         type="button"
                         data-testid="heatmap-create-daily-note-btn"
                         whileTap={reducedMotion ? undefined : { scale: pressDetent.scale }}
@@ -452,7 +551,8 @@ export const WritingHeatmapMatrixDialog = React.memo(
                       </motion.button>
                       <TactileButton
                         type="button"
-                        onClick={() => setPendingCreateDateKey(null)}
+                        data-testid="heatmap-create-daily-note-cancel-btn"
+                        onClick={handleCancelPendingCreate}
                         className="px-2.5 py-1 rounded-full text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
                       >
                         取消
@@ -503,9 +603,23 @@ export const WritingHeatmapMatrixDialog = React.memo(
                   >
                     {!confirmClearOpen ? (
                       <TactileButton
+                        ref={(el: HTMLButtonElement | null) => {
+                          clearTriggerBtnRef.current = el;
+                          if (el && pendingClearFocusTargetRef.current === 'trigger') {
+                            pendingClearFocusTargetRef.current = null;
+                            requestAnimationFrame(() => {
+                              if (el.isConnected) {
+                                el.focus({ preventScroll: true });
+                              }
+                            });
+                          }
+                        }}
                         type="button"
                         data-testid="heatmap-clear-trigger-btn"
-                        onClick={() => setConfirmClearOpen(true)}
+                        onClick={() => {
+                          pendingClearFocusTargetRef.current = 'cancel';
+                          setConfirmClearOpen(true);
+                        }}
                         className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
                           darkMode ? 'bg-white/[0.04]' : 'bg-black/[0.04]'
                         } text-[var(--text-muted)] hover:bg-[var(--accent-danger-soft)] hover:text-[var(--accent-danger)]`}
@@ -524,8 +638,23 @@ export const WritingHeatmapMatrixDialog = React.memo(
                           确认清空
                         </TactileButton>
                         <TactileButton
+                          ref={(el: HTMLButtonElement | null) => {
+                            clearCancelBtnRef.current = el;
+                            if (el && pendingClearFocusTargetRef.current === 'cancel') {
+                              pendingClearFocusTargetRef.current = null;
+                              requestAnimationFrame(() => {
+                                if (el.isConnected) {
+                                  el.focus({ preventScroll: true });
+                                }
+                              });
+                            }
+                          }}
                           type="button"
-                          onClick={() => setConfirmClearOpen(false)}
+                          data-testid="heatmap-clear-cancel-btn"
+                          onClick={() => {
+                            pendingClearFocusTargetRef.current = 'trigger';
+                            setConfirmClearOpen(false);
+                          }}
                           className="px-2 py-1 rounded-full text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
                         >
                           取消

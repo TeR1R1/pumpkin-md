@@ -1,4 +1,4 @@
-import React, { useId } from 'react';
+import React, { useId, useMemo, useRef } from 'react';
 import { useMotionConfig } from '../../contexts/MotionConfigContext';
 import type { HeatmapMatrixThemeTokens } from './heatmapMatrixThemeTokens';
 import type {
@@ -6,16 +6,20 @@ import type {
   HeatmapMatrixCell,
   HeatmapMatrixGrid,
 } from '../../utils/writingHeatmapHelpers';
+import { resolveHeatmapGridKeyNav } from '../../utils/writingHeatmapKeyboardHelpers';
 
 export interface WritingHeatmapMatrixSvgProps {
   grid: HeatmapMatrixGrid;
   tokens: HeatmapMatrixThemeTokens;
   activeDateKey: string;
+  focusedDateKey?: string;
   hoveredDateKey: string | null;
   reducedMotion: boolean;
   pointerNorm: { x: number; y: number };
   onHoverCell: (cell: HeatmapMatrixCell | null) => void;
+  onFocusCell?: (cell: HeatmapMatrixCell) => void;
   onSelectCell: (cell: HeatmapMatrixCell) => void;
+  onRegisterCellElement?: (dateKey: string, el: SVGGElement | null) => void;
   onStagePointerEnter: (e: React.PointerEvent<HTMLDivElement>) => void;
   onStagePointerMove: (e: React.PointerEvent<HTMLDivElement>) => void;
   onStagePointerLeave: () => void;
@@ -42,16 +46,20 @@ export const WritingHeatmapMatrixSvg = React.memo(function WritingHeatmapMatrixS
   grid,
   tokens,
   activeDateKey,
+  focusedDateKey,
   hoveredDateKey,
   reducedMotion,
   pointerNorm,
   onHoverCell,
+  onFocusCell,
   onSelectCell,
+  onRegisterCellElement,
   onStagePointerEnter,
   onStagePointerMove,
   onStagePointerLeave,
 }: WritingHeatmapMatrixSvgProps) {
   const uid = useId().replace(/:/g, '');
+  const cellRefs = useRef<Map<string, SVGGElement>>(new Map());
   const { animDurationScale } = useMotionConfig();
   const sheenOffsetX = reducedMotion ? 0 : pointerNorm.x * 16;
   const sheenOffsetY = reducedMotion ? 0 : pointerNorm.y * 8;
@@ -70,6 +78,38 @@ export const WritingHeatmapMatrixSvg = React.memo(function WritingHeatmapMatrixS
     const sample = grid.cells[row];
     return sample ? WEEKDAY_SHORT[sample.dayOfWeek] ?? '' : '';
   });
+
+  // 按 7 行（row = 0..6）× 12 列（col = 0..11）组织 WAI-ARIA 标准网格层级，保持晶格坐标与视觉参数不变
+  const { rows, cellByCoord, rovingDateKey } = useMemo(() => {
+    const grouped: HeatmapMatrixCell[][] = Array.from({ length: 7 }, () => []);
+    const coordMap = new Map<string, HeatmapMatrixCell>();
+    const dateSet = new Set<string>();
+
+    for (const cell of grid.cells) {
+      dateSet.add(cell.dateKey);
+      coordMap.set(`${cell.row}:${cell.col}`, cell);
+      if (cell.row >= 0 && cell.row < 7) {
+        grouped[cell.row].push(cell);
+      }
+    }
+    for (const rowCells of grouped) {
+      rowCells.sort((a, b) => a.col - b.col);
+    }
+
+    const fallbackDateKey = grid.cells[grid.cells.length - 1]?.dateKey ?? '';
+    const resolvedRoving =
+      focusedDateKey && dateSet.has(focusedDateKey)
+        ? focusedDateKey
+        : dateSet.has(activeDateKey)
+        ? activeDateKey
+        : fallbackDateKey;
+
+    return {
+      rows: grouped,
+      cellByCoord: coordMap,
+      rovingDateKey: resolvedRoving,
+    };
+  }, [grid.cells, focusedDateKey, activeDateKey]);
 
   return (
     <div
@@ -265,115 +305,163 @@ export const WritingHeatmapMatrixSvg = React.memo(function WritingHeatmapMatrixS
           })}
         </g>
 
-        {/* 84 枚微型光学棱晶阵（12 周 × 7 日） */}
+        {/* 84 枚微型光学棱晶阵（7 行 × 12 列标准 WAI-ARIA 网格层级与 Roving tabindex） */}
         <g role="rowgroup">
-          {grid.cells.map((cell) => {
-            const x = GRID_ORIGIN_X + cell.col * (CELL_W + COL_GAP);
-            const y = GRID_ORIGIN_Y + cell.row * (CELL_H + ROW_GAP);
-            const levelToken = tokens.levels[cell.level];
-            const isHovered = hoveredDateKey === cell.dateKey;
-            const isSelected = activeDateKey === cell.dateKey;
-            const delayMs = cell.col * 16 + cell.row * 7;
+          {rows.map((rowCells, rowIdx) => (
+            <g
+              key={`heatmap-row-${rowIdx}`}
+              role="row"
+              aria-rowindex={rowIdx + 1}
+            >
+              {rowCells.map((cell) => {
+                const x = GRID_ORIGIN_X + cell.col * (CELL_W + COL_GAP);
+                const y = GRID_ORIGIN_Y + cell.row * (CELL_H + ROW_GAP);
+                const levelToken = tokens.levels[cell.level];
+                const isHovered = hoveredDateKey === cell.dateKey;
+                const isSelected = activeDateKey === cell.dateKey;
+                const isFocusable = rovingDateKey === cell.dateKey;
+                const delayMs = cell.col * 16 + cell.row * 7;
 
-            return (
-              <g
-                key={cell.dateKey}
-                role="gridcell"
-                tabIndex={0}
-                data-testid={`heatmap-cell-${cell.dateKey}`}
-                data-level={cell.level}
-                data-today={cell.isToday ? 'true' : 'false'}
-                aria-label={`${cell.dateKey} ${cell.weekdayLabel}，净增 ${cell.netWords} 词，专注 ${cell.focusMinutes} 分钟`}
-                className={
-                  reducedMotion
-                    ? 'cursor-pointer focus-ring-svg'
-                    : 'heatmap-prism-reveal cursor-pointer focus-ring-svg'
-                }
-                style={
-                  reducedMotion
-                    ? undefined
-                    : ({ '--heatmap-cell-delay': `${delayMs}ms` } as React.CSSProperties)
-                }
-                onMouseEnter={() => onHoverCell(cell)}
-                onFocus={() => onHoverCell(cell)}
-                onClick={() => onSelectCell(cell)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    onSelectCell(cell);
-                  }
-                }}
-              >
-                {/* 峰值/高活跃晶格的柔和底部内晕 */}
-                {cell.level >= 2 && (
-                  <rect
-                    x={x - 0.5}
-                    y={y - 0.5}
-                    width={CELL_W + 1}
-                    height={CELL_H + 1}
-                    rx={6}
-                    fill={levelToken.glow}
-                    filter={`url(#${uid}-soft-glow)`}
-                    opacity={isHovered ? 0.95 : 0.58}
-                    style={glowTransitionStyle}
-                    pointerEvents="none"
-                  />
-                )}
+                return (
+                  <g
+                    key={cell.dateKey}
+                    ref={(el) => {
+                      if (el) {
+                        cellRefs.current.set(cell.dateKey, el);
+                      } else {
+                        cellRefs.current.delete(cell.dateKey);
+                      }
+                      onRegisterCellElement?.(cell.dateKey, el);
+                    }}
+                    role="gridcell"
+                    aria-colindex={cell.col + 1}
+                    aria-selected={isSelected}
+                    aria-current={cell.isToday ? 'date' : undefined}
+                    tabIndex={isFocusable ? 0 : -1}
+                    data-testid={`heatmap-cell-${cell.dateKey}`}
+                    data-level={cell.level}
+                    data-today={cell.isToday ? 'true' : 'false'}
+                    aria-label={`${cell.dateKey} ${cell.weekdayLabel}，净增 ${cell.netWords} 词，专注 ${cell.focusMinutes} 分钟`}
+                    className={
+                      reducedMotion
+                        ? 'cursor-pointer focus-ring-svg'
+                        : 'heatmap-prism-reveal cursor-pointer focus-ring-svg'
+                    }
+                    style={
+                      reducedMotion
+                        ? undefined
+                        : ({ '--heatmap-cell-delay': `${delayMs}ms` } as React.CSSProperties)
+                    }
+                    onMouseEnter={() => onHoverCell(cell)}
+                    onFocus={() => {
+                      if (onFocusCell) {
+                        onFocusCell(cell);
+                      } else {
+                        onHoverCell(cell);
+                      }
+                    }}
+                    onClick={() => onSelectCell(cell)}
+                    onKeyDown={(e) => {
+                      const action = resolveHeatmapGridKeyNav({
+                        key: e.key,
+                        ctrlKey: e.ctrlKey,
+                        metaKey: e.metaKey,
+                        altKey: e.altKey,
+                        isComposing: e.nativeEvent.isComposing,
+                        keyCode: e.keyCode,
+                        currentRow: cell.row,
+                        currentCol: cell.col,
+                        rows: 7,
+                        cols: grid.weeks,
+                      });
+                      if (action.type === 'none') return;
+                      e.preventDefault();
+                      if (action.type === 'activate') {
+                        onSelectCell(cell);
+                        return;
+                      }
+                      const nextCell = cellByCoord.get(`${action.row}:${action.col}`);
+                      if (!nextCell) return;
+                      if (onFocusCell) {
+                        onFocusCell(nextCell);
+                      } else {
+                        onHoverCell(nextCell);
+                      }
+                      cellRefs.current.get(nextCell.dateKey)?.focus({ preventScroll: true });
+                    }}
+                  >
+                    {/* 峰值/高活跃晶格的柔和底部内晕 */}
+                    {cell.level >= 2 && (
+                      <rect
+                        x={x - 0.5}
+                        y={y - 0.5}
+                        width={CELL_W + 1}
+                        height={CELL_H + 1}
+                        rx={6}
+                        fill={levelToken.glow}
+                        filter={`url(#${uid}-soft-glow)`}
+                        opacity={isHovered ? 0.95 : 0.58}
+                        style={glowTransitionStyle}
+                        pointerEvents="none"
+                      />
+                    )}
 
-                {/* 棱晶主体 */}
-                <rect
-                  x={x}
-                  y={y}
-                  width={CELL_W}
-                  height={CELL_H}
-                  rx={5.5}
-                  fill={`url(#${uid}-lvl-${cell.level})`}
-                  stroke={isHovered || isSelected ? tokens.hoverStroke : levelToken.border}
-                  strokeWidth={isHovered || isSelected ? 1.35 : 0.85}
-                  style={prismStrokeTransitionStyle}
-                />
+                    {/* 棱晶主体 */}
+                    <rect
+                      x={x}
+                      y={y}
+                      width={CELL_W}
+                      height={CELL_H}
+                      rx={5.5}
+                      fill={`url(#${uid}-lvl-${cell.level})`}
+                      stroke={isHovered || isSelected ? tokens.hoverStroke : levelToken.border}
+                      strokeWidth={isHovered || isSelected ? 1.35 : 0.85}
+                      style={prismStrokeTransitionStyle}
+                    />
 
-                {/* 棱晶左上光学切面高光条 */}
-                <path
-                  d={`M ${x + 4.5} ${y + 2.2} L ${x + CELL_W - 4.5} ${y + 2.2} L ${x + CELL_W - 6.5} ${y + 5.2} L ${x + 6.5} ${y + 5.2} Z`}
-                  fill={levelToken.facetHighlight}
-                  opacity={cell.level === 0 ? 0.35 : 0.72}
-                  pointerEvents="none"
-                />
+                    {/* 棱晶左上光学切面高光条 */}
+                    <path
+                      d={`M ${x + 4.5} ${y + 2.2} L ${x + CELL_W - 4.5} ${y + 2.2} L ${x + CELL_W - 6.5} ${y + 5.2} L ${x + 6.5} ${y + 5.2} Z`}
+                      fill={levelToken.facetHighlight}
+                      opacity={cell.level === 0 ? 0.35 : 0.72}
+                      pointerEvents="none"
+                    />
 
-                {/* 悬停/选中态克制光学聚焦内晕边框（平滑透明度阻尼过渡） */}
-                <rect
-                  x={x + 1.5}
-                  y={y + 1.5}
-                  width={CELL_W - 3}
-                  height={CELL_H - 3}
-                  rx={4}
-                  fill="none"
-                  stroke={tokens.hoverGlow}
-                  strokeWidth={1.6}
-                  opacity={isHovered || isSelected ? 1 : 0}
-                  style={glowTransitionStyle}
-                  pointerEvents="none"
-                />
+                    {/* 悬停/选中态克制光学聚焦内晕边框（平滑透明度阻尼过渡） */}
+                    <rect
+                      x={x + 1.5}
+                      y={y + 1.5}
+                      width={CELL_W - 3}
+                      height={CELL_H - 3}
+                      rx={4}
+                      fill="none"
+                      stroke={tokens.hoverGlow}
+                      strokeWidth={1.6}
+                      opacity={isHovered || isSelected ? 1 : 0}
+                      style={glowTransitionStyle}
+                      pointerEvents="none"
+                    />
 
-                {/* 当日焦点微光环 */}
-                {cell.isToday && (
-                  <rect
-                    x={x - 2.4}
-                    y={y - 2.4}
-                    width={CELL_W + 4.8}
-                    height={CELL_H + 4.8}
-                    rx={7.4}
-                    fill="none"
-                    stroke={tokens.todayRing}
-                    strokeWidth={1.5}
-                    className={reducedMotion ? undefined : 'heatmap-today-halo'}
-                    pointerEvents="none"
-                  />
-                )}
-              </g>
-            );
-          })}
+                    {/* 当日焦点微光环 */}
+                    {cell.isToday && (
+                      <rect
+                        x={x - 2.4}
+                        y={y - 2.4}
+                        width={CELL_W + 4.8}
+                        height={CELL_H + 4.8}
+                        rx={7.4}
+                        fill="none"
+                        stroke={tokens.todayRing}
+                        strokeWidth={1.5}
+                        className={reducedMotion ? undefined : 'heatmap-today-halo'}
+                        pointerEvents="none"
+                      />
+                    )}
+                  </g>
+                );
+              })}
+            </g>
+          ))}
         </g>
 
         {/* 腔体顶部内嵌边缘反光线 */}
