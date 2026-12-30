@@ -35,8 +35,13 @@ import { SETTING_ENTRY_DOMAIN_MAP } from '../src/components/settings/settingsDom
 import {
   MERMAID_VIEWER_MAX_ZOOM,
   MERMAID_VIEWER_MIN_ZOOM,
+  MERMAID_VIEWER_OVERLAY_ID,
+  MERMAID_VIEWER_PAN_SHIFT_STEP,
+  MERMAID_VIEWER_PAN_STEP,
   clampMermaidZoom,
   computePointerAnchoredZoom,
+  isEditableKeyboardTarget,
+  resolveMermaidViewerKeyAction,
 } from '../src/components/optical/MermaidOpticalViewerDialog';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -564,5 +569,203 @@ describe('Mermaid 动效原语接入与光学看图器光标锚点缩放回归�
     );
     assert.match(pointerMoveMatch[1], /requestAnimationFrame/);
     assert.match(pointerMoveMatch[1], /transformRef/);
+  });
+});
+
+describe('Mermaid 光学看图器键盘路由守卫、方向键平移与三组件 ARIA 无障碍闭环', () => {
+  it('resolveMermaidViewerKeyAction 严格执行栈顶、IME、修饰键与可编辑目标守卫', () => {
+    assert.equal(MERMAID_VIEWER_OVERLAY_ID, 'mermaid-optical-viewer-dialog');
+    assert.equal(MERMAID_VIEWER_PAN_STEP, 48);
+    assert.equal(MERMAID_VIEWER_PAN_SHIFT_STEP, 144);
+
+    // 1. 非浮层栈顶（如命令面板打开在上方）时完全放行
+    for (const key of ['+', '=', '-', '0', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) {
+      assert.equal(
+        resolveMermaidViewerKeyAction({ key }, false),
+        null,
+        `非栈顶时按键 ${key} 必须放行`
+      );
+    }
+
+    // 2. IME 组合输入态（isComposing 或 keyCode === 229）必须放行
+    assert.equal(resolveMermaidViewerKeyAction({ key: '0', isComposing: true }, true), null);
+    assert.equal(resolveMermaidViewerKeyAction({ key: '-', keyCode: 229 }, true), null);
+    assert.equal(resolveMermaidViewerKeyAction({ key: 'ArrowRight', isComposing: true }, true), null);
+
+    // 3. Ctrl / Meta / Alt 修饰键组合（如浏览器 Ctrl+0 / Ctrl++ / Ctrl+-）必须放行
+    assert.equal(resolveMermaidViewerKeyAction({ key: '0', ctrlKey: true }, true), null);
+    assert.equal(resolveMermaidViewerKeyAction({ key: '+', ctrlKey: true }, true), null);
+    assert.equal(resolveMermaidViewerKeyAction({ key: '-', metaKey: true }, true), null);
+    assert.equal(resolveMermaidViewerKeyAction({ key: '=', altKey: true }, true), null);
+    assert.equal(resolveMermaidViewerKeyAction({ key: 'ArrowLeft', metaKey: true }, true), null);
+
+    // 4. 可编辑目标（INPUT / TEXTAREA / SELECT / contentEditable）必须放行
+    assert.equal(isEditableKeyboardTarget({ tagName: 'INPUT' }), true);
+    assert.equal(isEditableKeyboardTarget({ tagName: 'input' }), true);
+    assert.equal(isEditableKeyboardTarget({ tagName: 'TEXTAREA' }), true);
+    assert.equal(isEditableKeyboardTarget({ tagName: 'SELECT' }), true);
+    assert.equal(isEditableKeyboardTarget({ tagName: 'DIV', isContentEditable: true }), true);
+    assert.equal(isEditableKeyboardTarget({ tagName: 'BUTTON', isContentEditable: false }), false);
+    assert.equal(isEditableKeyboardTarget(null), false);
+
+    assert.equal(
+      resolveMermaidViewerKeyAction({ key: '0', target: { tagName: 'INPUT' } }, true),
+      null
+    );
+    assert.equal(
+      resolveMermaidViewerKeyAction({ key: '-', target: { tagName: 'TEXTAREA' } }, true),
+      null
+    );
+    assert.equal(
+      resolveMermaidViewerKeyAction({ key: '+', target: { tagName: 'SELECT' } }, true),
+      null
+    );
+    assert.equal(
+      resolveMermaidViewerKeyAction(
+        { key: 'ArrowDown', target: { tagName: 'DIV', isContentEditable: true } },
+        true
+      ),
+      null
+    );
+  });
+
+  it('resolveMermaidViewerKeyAction 在栈顶非输入态下正确解析缩放、复位与方向键/Shift 加速平移', () => {
+    const buttonTarget = { tagName: 'BUTTON', isContentEditable: false };
+
+    // 缩放与复位（包含 Shift++ 常见键盘输入）
+    assert.deepEqual(
+      resolveMermaidViewerKeyAction({ key: '+', shiftKey: true, target: buttonTarget }, true),
+      { type: 'zoom-in' }
+    );
+    assert.deepEqual(resolveMermaidViewerKeyAction({ key: '=' }, true), { type: 'zoom-in' });
+    assert.deepEqual(resolveMermaidViewerKeyAction({ key: '-' }, true), { type: 'zoom-out' });
+    assert.deepEqual(resolveMermaidViewerKeyAction({ key: '0' }, true), { type: 'reset' });
+
+    // 四向方向键默认步长 48px
+    assert.deepEqual(resolveMermaidViewerKeyAction({ key: 'ArrowUp' }, true), {
+      type: 'pan',
+      dx: 0,
+      dy: 48,
+    });
+    assert.deepEqual(resolveMermaidViewerKeyAction({ key: 'ArrowDown' }, true), {
+      type: 'pan',
+      dx: 0,
+      dy: -48,
+    });
+    assert.deepEqual(resolveMermaidViewerKeyAction({ key: 'ArrowLeft' }, true), {
+      type: 'pan',
+      dx: 48,
+      dy: 0,
+    });
+    assert.deepEqual(resolveMermaidViewerKeyAction({ key: 'ArrowRight' }, true), {
+      type: 'pan',
+      dx: -48,
+      dy: 0,
+    });
+
+    // 按住 Shift 加速至 144px
+    assert.deepEqual(resolveMermaidViewerKeyAction({ key: 'ArrowUp', shiftKey: true }, true), {
+      type: 'pan',
+      dx: 0,
+      dy: 144,
+    });
+    assert.deepEqual(resolveMermaidViewerKeyAction({ key: 'ArrowDown', shiftKey: true }, true), {
+      type: 'pan',
+      dx: 0,
+      dy: -144,
+    });
+    assert.deepEqual(resolveMermaidViewerKeyAction({ key: 'ArrowLeft', shiftKey: true }, true), {
+      type: 'pan',
+      dx: 144,
+      dy: 0,
+    });
+    assert.deepEqual(resolveMermaidViewerKeyAction({ key: 'ArrowRight', shiftKey: true }, true), {
+      type: 'pan',
+      dx: -144,
+      dy: 0,
+    });
+
+    // 未映射按键返回 null
+    assert.equal(resolveMermaidViewerKeyAction({ key: 'a' }, true), null);
+    assert.equal(resolveMermaidViewerKeyAction({ key: 'Escape' }, true), null);
+  });
+
+  it('MermaidOpticalViewerDialog 具备栈顶守卫、容器 tabIndex={-1}、缩放播报与按钮 ARIA 语义', () => {
+    const viewerSrc = readSrc('src/components/optical/MermaidOpticalViewerDialog.tsx');
+
+    assert.match(viewerSrc, /overlayStackManager\.isTopMost\(MERMAID_VIEWER_OVERLAY_ID\)/);
+    assert.match(viewerSrc, /resolveMermaidViewerKeyAction\(/);
+    assert.match(viewerSrc, /const\s+handlePanBy\s*=\s*useCallback\(/);
+    assert.match(viewerSrc, /方向键平移/);
+
+    // dialog 容器具备 tabIndex={-1} 以支持焦点陷阱回退
+    assert.match(
+      viewerSrc,
+      /ref=\{dialogRef\}[\s\S]{0,200}tabIndex=\{-1\}[\s\S]{0,120}data-testid="mermaid-optical-viewer-dialog"/
+    );
+
+    // 缩放百分比读数具备 aria-live="polite" 与 aria-atomic="true"
+    assert.match(
+      viewerSrc,
+      /data-testid="mermaid-viewer-zoom-readout"[\s\S]{0,120}aria-live="polite"[\s\S]{0,80}aria-atomic="true"/
+    );
+
+    // 复位、复制源码（动态）、导出 SVG 按钮具备 aria-label
+    assert.match(
+      viewerSrc,
+      /data-testid="mermaid-viewer-reset"[\s\S]{0,220}aria-label="复位视口"/
+    );
+    assert.match(
+      viewerSrc,
+      /data-testid="mermaid-viewer-copy-source"[\s\S]{0,240}aria-label=\{copied \? '已复制 Mermaid 源码' : '复制 Mermaid 源码'\}/
+    );
+    assert.match(
+      viewerSrc,
+      /data-testid="mermaid-viewer-download-svg"[\s\S]{0,260}aria-label="导出独立 SVG 文件"/
+    );
+  });
+
+  it('MermaidEditFoldOverlay 采用无嵌套同级兄弟控件结构并支持焦点提示与焦点光环', () => {
+    const overlaySrc = readSrc('src/components/MermaidEditFoldOverlay.tsx');
+
+    // 外层卡片不再存在 role="button" 或 onKeyDown 嵌套交互
+    assert.doesNotMatch(overlaySrc, /role="button"/, '折叠卡片外层不得声明 role="button" 造成嵌套交互');
+    assert.doesNotMatch(overlaySrc, /\bonKeyDown=/, '折叠卡片外层不得手动拦截 onKeyDown');
+
+    // 同级兄弟交互控件：编辑源码按钮与放大查看按钮并列挂载，不互相嵌套
+    assert.match(overlaySrc, /data-testid="mermaid-edit-fold-edit-btn"/);
+    assert.match(overlaySrc, /data-testid="mermaid-edit-fold-open-viewer-btn"/);
+    const editBtnEndIdx = overlaySrc.indexOf('</TactileButton>');
+    const openViewerBtnIdx = overlaySrc.indexOf('data-testid="mermaid-edit-fold-open-viewer-btn"');
+    assert.ok(
+      editBtnEndIdx !== -1 && openViewerBtnIdx > editBtnEndIdx,
+      '放大查看按钮必须作为编辑源码按钮的同级兄弟节点，严禁嵌套在内部'
+    );
+
+    // 焦点态工具提示与全站一致焦点环
+    assert.match(overlaySrc, /group-focus-within:opacity-100/);
+    assert.match(overlaySrc, /focus-ring-within/);
+    assert.match(overlaySrc, /focus-ring-inset/);
+  });
+
+  it('MermaidDiagramBlock 补全源码切换 aria-pressed、复制与放大 aria-label 及错误条 role="alert"', () => {
+    const blockSrc = readSrc('src/components/MermaidDiagramBlock.tsx');
+
+    assert.match(
+      blockSrc,
+      /data-testid="mermaid-toggle-source-btn"[\s\S]{0,400}aria-pressed=\{viewMode === 'source'\}/
+    );
+    assert.match(
+      blockSrc,
+      /data-testid="mermaid-copy-source-btn"[\s\S]{0,240}aria-label=\{copied \? '已复制 Mermaid 源码' : '复制 Mermaid 源码'\}/
+    );
+    assert.match(
+      blockSrc,
+      /data-testid="mermaid-open-viewer-btn"[\s\S]{0,240}aria-label="在光学看图浮层中放大查看"/
+    );
+    assert.match(
+      blockSrc,
+      /data-testid="mermaid-error-banner"[\s\S]{0,80}role="alert"/
+    );
   });
 });

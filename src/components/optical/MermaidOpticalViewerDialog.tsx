@@ -23,7 +23,7 @@ import {
   getSurfaceClass,
 } from '../../theme';
 import { Z_CLASS } from '../../constants/zIndex';
-import { useOverlayLayer } from '../../hooks/useOverlayLayer';
+import { overlayStackManager, useOverlayLayer } from '../../hooks/useOverlayLayer';
 import { useFocusTrapAndRestore } from '../../hooks/useFocusTrapAndRestore';
 import { copyTextToClipboard } from '../../utils/clipboardHelpers';
 import {
@@ -31,11 +31,91 @@ import {
   type MermaidViewerState,
 } from '../../utils/mermaidLoader';
 
+export const MERMAID_VIEWER_OVERLAY_ID = 'mermaid-optical-viewer-dialog';
 export const MERMAID_VIEWER_MIN_ZOOM = 0.25;
 export const MERMAID_VIEWER_MAX_ZOOM = 4;
 export const MERMAID_VIEWER_ZOOM_STEP = 0.25;
+export const MERMAID_VIEWER_PAN_STEP = 48;
+export const MERMAID_VIEWER_PAN_SHIFT_STEP = 144;
 const MERMAID_WHEEL_SENSITIVITY = 0.0016;
 const MERMAID_WHEEL_DELTA_CLAMP = 240;
+
+export interface MermaidViewerKeyboardTargetLike {
+  tagName?: string;
+  isContentEditable?: boolean;
+}
+
+export interface MermaidViewerKeyboardEventLike {
+  key: string;
+  keyCode?: number;
+  isComposing?: boolean;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+  altKey?: boolean;
+  shiftKey?: boolean;
+  target?: EventTarget | MermaidViewerKeyboardTargetLike | null;
+}
+
+export type MermaidViewerKeyAction =
+  | { type: 'zoom-in' }
+  | { type: 'zoom-out' }
+  | { type: 'reset' }
+  | { type: 'pan'; dx: number; dy: number };
+
+/**
+ * 判断事件目标是否为可编辑输入元素（INPUT / TEXTAREA / SELECT / contentEditable）。
+ */
+export function isEditableKeyboardTarget(
+  target: EventTarget | MermaidViewerKeyboardTargetLike | null | undefined
+): boolean {
+  if (!target || typeof target !== 'object') return false;
+  const candidate = target as MermaidViewerKeyboardTargetLike;
+  const tag = typeof candidate.tagName === 'string' ? candidate.tagName.toUpperCase() : '';
+  return (
+    tag === 'INPUT' ||
+    tag === 'TEXTAREA' ||
+    tag === 'SELECT' ||
+    Boolean(candidate.isContentEditable)
+  );
+}
+
+/**
+ * 纯函数：解析 Mermaid 光学看图器的键盘路由动作。
+ * 仅当看图器位于浮层栈顶、非 IME 组合态、无 Ctrl/Meta/Alt 修饰键且焦点不在可编辑控件内时才响应。
+ */
+export function resolveMermaidViewerKeyAction(
+  event: MermaidViewerKeyboardEventLike,
+  isTopMost: boolean
+): MermaidViewerKeyAction | null {
+  if (!isTopMost) return null;
+  if (event.isComposing || event.keyCode === 229) return null;
+  if (event.ctrlKey || event.metaKey || event.altKey) return null;
+  if (isEditableKeyboardTarget(event.target)) return null;
+
+  if (event.key === '+' || event.key === '=') {
+    return { type: 'zoom-in' };
+  }
+  if (event.key === '-') {
+    return { type: 'zoom-out' };
+  }
+  if (event.key === '0') {
+    return { type: 'reset' };
+  }
+
+  const panStep = event.shiftKey ? MERMAID_VIEWER_PAN_SHIFT_STEP : MERMAID_VIEWER_PAN_STEP;
+  switch (event.key) {
+    case 'ArrowUp':
+      return { type: 'pan', dx: 0, dy: panStep };
+    case 'ArrowDown':
+      return { type: 'pan', dx: 0, dy: -panStep };
+    case 'ArrowLeft':
+      return { type: 'pan', dx: panStep, dy: 0 };
+    case 'ArrowRight':
+      return { type: 'pan', dx: -panStep, dy: 0 };
+    default:
+      return null;
+  }
+}
 
 export function clampMermaidZoom(scale: number): number {
   return Math.min(
@@ -194,7 +274,7 @@ export const MermaidOpticalViewerDialog = React.memo(
     );
 
     useOverlayLayer({
-      id: 'mermaid-optical-viewer-dialog',
+      id: MERMAID_VIEWER_OVERLAY_ID,
       open,
       onClose,
     });
@@ -202,7 +282,7 @@ export const MermaidOpticalViewerDialog = React.memo(
     useFocusTrapAndRestore({
       open,
       containerRef: dialogRef,
-      overlayId: 'mermaid-optical-viewer-dialog',
+      overlayId: MERMAID_VIEWER_OVERLAY_ID,
     });
 
     // 每次打开或切换深浅色板时重置视口并按需重新渲染以匹配最新色板
@@ -270,24 +350,42 @@ export const MermaidOpticalViewerDialog = React.memo(
       commitViewportTransform(1, 0, 0);
     }, [commitViewportTransform]);
 
-    // 键盘快捷键：+ / - 缩放，0 复位
+    const handlePanBy = useCallback(
+      (dx: number, dy: number) => {
+        const { zoom: curZoom, x, y } = transformRef.current;
+        commitViewportTransform(curZoom, roundOffsetPx(x + dx), roundOffsetPx(y + dy));
+      },
+      [commitViewportTransform]
+    );
+
+    // 浮层栈顶键盘路由：+ / - 缩放，0 复位，方向键与 Shift+方向键平滑平移
     useEffect(() => {
       if (!open) return;
       const onKeyDown = (e: KeyboardEvent) => {
-        if (e.key === '+' || e.key === '=') {
-          e.preventDefault();
-          handleZoomIn();
-        } else if (e.key === '-') {
-          e.preventDefault();
-          handleZoomOut();
-        } else if (e.key === '0') {
-          e.preventDefault();
-          handleResetView();
+        const action = resolveMermaidViewerKeyAction(
+          e,
+          overlayStackManager.isTopMost(MERMAID_VIEWER_OVERLAY_ID)
+        );
+        if (!action) return;
+        e.preventDefault();
+        switch (action.type) {
+          case 'zoom-in':
+            handleZoomIn();
+            break;
+          case 'zoom-out':
+            handleZoomOut();
+            break;
+          case 'reset':
+            handleResetView();
+            break;
+          case 'pan':
+            handlePanBy(action.dx, action.dy);
+            break;
         }
       };
       window.addEventListener('keydown', onKeyDown);
       return () => window.removeEventListener('keydown', onKeyDown);
-    }, [open, handleZoomIn, handleZoomOut, handleResetView]);
+    }, [open, handleZoomIn, handleZoomOut, handleResetView, handlePanBy]);
 
     // 使用非 passive 原生 wheel 监听以光标为锚点平滑缩放并阻止背景滚动
     useEffect(() => {
@@ -412,6 +510,7 @@ export const MermaidOpticalViewerDialog = React.memo(
               role="dialog"
               aria-modal="true"
               aria-label="Mermaid 光学看图器"
+              tabIndex={-1}
               data-testid="mermaid-optical-viewer-dialog"
               initial={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: 10 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -430,7 +529,7 @@ export const MermaidOpticalViewerDialog = React.memo(
                     {viewer.title || 'Mermaid 光学看图器'}
                   </span>
                   <span className="text-[11px] text-[var(--text-muted)] hidden sm:inline">
-                    滚轮缩放 · 拖拽平移 · Esc 关闭
+                    滚轮 / +/- 缩放 · 拖拽 / 方向键平移 · 0 复位 · Esc 关闭
                   </span>
                 </div>
 
@@ -448,6 +547,8 @@ export const MermaidOpticalViewerDialog = React.memo(
                   </TactileButton>
                   <span
                     data-testid="mermaid-viewer-zoom-readout"
+                    aria-live="polite"
+                    aria-atomic="true"
                     className="min-w-[46px] text-center text-[12px] font-editorial-mono tabular-nums text-[var(--text-secondary)] select-none"
                   >
                     {Math.round(zoom * 100)}%
@@ -469,6 +570,7 @@ export const MermaidOpticalViewerDialog = React.memo(
                     onClick={handleResetView}
                     className={controlBtnClass}
                     title="复位视口 (0)"
+                    aria-label="复位视口"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
                     <span className="hidden sm:inline">复位</span>
@@ -485,6 +587,7 @@ export const MermaidOpticalViewerDialog = React.memo(
                     onClick={handleCopySource}
                     className={controlBtnClass}
                     title="复制 Mermaid 源码"
+                    aria-label={copied ? '已复制 Mermaid 源码' : '复制 Mermaid 源码'}
                   >
                     <SmoothSwap
                       swapKey={copied ? 'copied' : 'idle'}
@@ -511,6 +614,7 @@ export const MermaidOpticalViewerDialog = React.memo(
                     disabled={!svgContent}
                     className={`${controlBtnClass} disabled:opacity-35 disabled:cursor-not-allowed`}
                     title="导出独立 SVG 文件"
+                    aria-label="导出独立 SVG 文件"
                   >
                     <Download className="w-3.5 h-3.5" />
                     <span className="hidden sm:inline">导出 SVG</span>

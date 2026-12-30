@@ -282,6 +282,7 @@ export const MermaidDiagramBlock = React.memo(function MermaidDiagramBlock({
               }}
               className={actionBtnClass}
               title={viewMode === 'diagram' ? '查看源码' : '查看图表'}
+              aria-pressed={viewMode === 'source'}
             >
               <SmoothSwap
                 swapKey={viewMode}
@@ -306,6 +307,7 @@ export const MermaidDiagramBlock = React.memo(function MermaidDiagramBlock({
             onClick={handleCopySource}
             className={actionBtnClass}
             title="复制 Mermaid 源码"
+            aria-label={copied ? '已复制 Mermaid 源码' : '复制 Mermaid 源码'}
           >
             <SmoothSwap
               swapKey={copied ? 'copied' : 'idle'}
@@ -348,6 +350,7 @@ export const MermaidDiagramBlock = React.memo(function MermaidDiagramBlock({
               onClick={handleOpenViewer}
               className={actionBtnClass}
               title="在光学看图浮层中放大查看"
+              aria-label="在光学看图浮层中放大查看"
             >
               <Maximize2 className="w-3.5 h-3.5" />
               {!compact && <span>放大</span>}
@@ -400,6 +403,7 @@ export const MermaidDiagramBlock = React.memo(function MermaidDiagramBlock({
             <div className="p-3.5 space-y-2.5">
               <div
                 data-testid="mermaid-error-banner"
+                role="alert"
                 className={`flex items-start gap-2 px-3 py-2 ${EDITOR_RADIUS_CLASSES.control} text-[12px] ${
                   darkMode
                     ? 'bg-[#F28B82]/10 text-[#F28B82] border border-[#F28B82]/20'

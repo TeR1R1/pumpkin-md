@@ -100,63 +100,64 @@ const FoldedMermaidCard = React.memo(function FoldedMermaidCard({
       exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.985 }}
       transition={reducedMotion ? INSTANT_TRANSITION : uiPopoverTransition}
       style={surfaceStyle}
-      onClick={(e) => {
-        e.stopPropagation();
-        onJumpToLine(block.startLine + 2);
-      }}
-      role="button"
-      tabIndex={0}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          onJumpToLine(block.startLine + 2);
-        }
-      }}
-      aria-label="点击切换回 Mermaid 源码编辑"
-      className={`group absolute z-10 pointer-events-auto flex flex-col overflow-hidden ${INLINE_BLOCK_RADIUS_CLASS} border ${
+      className={`group absolute z-10 pointer-events-auto flex flex-col overflow-hidden ${INLINE_BLOCK_RADIUS_CLASS} border focus-ring-within ${
         darkMode
           ? 'border-white/[0.08] hover:border-white/[0.16]'
           : 'border-black/[0.08] hover:border-black/[0.16]'
-      } cursor-pointer transition-colors`}
+      } transition-colors`}
     >
-      <div className="flex items-center justify-between gap-2 px-3 py-1 text-[11px] text-[var(--text-muted)] select-none shrink-0">
-        <span className="inline-flex items-center gap-1.5">
-          <Workflow className="w-3 h-3 shrink-0" style={{ color: palette.heading }} />
-          <span className="font-medium text-[var(--text-secondary)]">Mermaid 图表预览</span>
-        </span>
-        <span className="inline-flex items-center gap-1">
-          <span className="inline-flex items-center gap-1 opacity-75 group-hover:opacity-100 transition-opacity">
+      <TactileButton
+        type="button"
+        data-testid="mermaid-edit-fold-edit-btn"
+        onClick={(e) => {
+          e.stopPropagation();
+          onJumpToLine(block.startLine + 2);
+        }}
+        aria-label="点击切换回 Mermaid 源码编辑"
+        className={`w-full h-full flex flex-col text-left cursor-pointer ${INLINE_BLOCK_RADIUS_CLASS} focus-ring-inset`}
+      >
+        <div
+          className={`w-full flex items-center justify-between gap-2 px-3 py-1 text-[11px] text-[var(--text-muted)] select-none shrink-0 ${
+            onOpenViewer ? 'pr-9' : ''
+          }`}
+        >
+          <span className="inline-flex items-center gap-1.5">
+            <Workflow className="w-3 h-3 shrink-0" style={{ color: palette.heading }} />
+            <span className="font-medium text-[var(--text-secondary)]">Mermaid 图表预览</span>
+          </span>
+          <span className="inline-flex items-center gap-1 opacity-75 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
             <Pencil className="w-3 h-3" />
             <span>点击编辑源码</span>
           </span>
-          {onOpenViewer && (
-            <TactileButton
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onOpenViewer({
-                  source: block.source,
-                  svg,
-                  title: 'Mermaid 矢量图表',
-                });
-              }}
-              className={`${EDITOR_RADIUS_CLASSES.control} p-1 transition-colors cursor-pointer ${
-                darkMode
-                  ? 'hover:bg-white/[0.08] text-[var(--text-secondary)]'
-                  : 'hover:bg-black/[0.06] text-[var(--text-secondary)]'
-              }`}
-              title="放大查看"
-              aria-label="在光学看图浮层中放大查看"
-            >
-              <Maximize2 className="w-3 h-3" />
-            </TactileButton>
-          )}
-        </span>
-      </div>
-      <div
-        className="flex-1 min-h-0 flex items-center justify-center px-3 pb-2 overflow-hidden [&_svg]:max-w-full [&_svg]:max-h-full [&_svg]:w-auto [&_svg]:h-full"
-        dangerouslySetInnerHTML={{ __html: svg }}
-      />
+        </div>
+        <div
+          className="flex-1 min-h-0 w-full flex items-center justify-center px-3 pb-2 overflow-hidden [&_svg]:max-w-full [&_svg]:max-h-full [&_svg]:w-auto [&_svg]:h-full"
+          dangerouslySetInnerHTML={{ __html: svg }}
+        />
+      </TactileButton>
+      {onOpenViewer && (
+        <TactileButton
+          type="button"
+          data-testid="mermaid-edit-fold-open-viewer-btn"
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpenViewer({
+              source: block.source,
+              svg,
+              title: 'Mermaid 矢量图表',
+            });
+          }}
+          className={`absolute top-1 right-2.5 z-20 ${EDITOR_RADIUS_CLASSES.control} p-1 transition-colors cursor-pointer focus-ring-inset ${
+            darkMode
+              ? 'hover:bg-white/[0.08] text-[var(--text-secondary)]'
+              : 'hover:bg-black/[0.06] text-[var(--text-secondary)]'
+          }`}
+          title="放大查看"
+          aria-label="在光学看图浮层中放大查看"
+        >
+          <Maximize2 className="w-3 h-3" />
+        </TactileButton>
+      )}
     </motion.div>
   );
 });
