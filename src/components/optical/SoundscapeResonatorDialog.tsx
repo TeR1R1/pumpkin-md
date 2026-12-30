@@ -20,6 +20,7 @@ import { SmoothCollapse, SmoothSwap, StableLabelSlot, TactileButton } from '../M
 import { useDampedPointerParallax } from '../../hooks/useDampedPointerParallax';
 import { useOverlayLayer } from '../../hooks/useOverlayLayer';
 import { useFocusTrapAndRestore } from '../../hooks/useFocusTrapAndRestore';
+import { computeNextSegmentedIndex } from '../../utils/settingsKeyboardNav';
 import { useSoundscapeSummary } from '../../stores/soundscapeStore';
 import {
   pauseSoundscape,
@@ -33,10 +34,12 @@ import type { SoundscapeSpectrumEnvelope } from '../../utils/ambientSoundscapeEn
 import {
   SOUNDSCAPE_CHANNEL_META,
   SOUNDSCAPE_PRESETS,
+  formatSoundscapeVolumeAriaValueText,
   getSoundscapeThemeTokens,
   matchSoundscapePresetId,
   normalizeSoundscapeMix,
   normalizeSoundscapeVolume,
+  resolveSoundscapeDialogKeyAction,
   type SoundscapeChannelId,
   type SoundscapeMix,
   type SoundscapePresetId,
@@ -278,6 +281,8 @@ export const SoundscapeResonatorDialog = React.memo(function SoundscapeResonator
   }, [normalizedMix]);
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const playToggleRef = useRef<HTMLButtonElement | null>(null);
+  const presetButtonRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   // 接入全站统一 LIFO 浮层栈与焦点陷阱（按 Esc 仅收起光学浮层，不中断后台平稳播放的环境声景）
   useOverlayLayer({
@@ -290,6 +295,7 @@ export const SoundscapeResonatorDialog = React.memo(function SoundscapeResonator
   useFocusTrapAndRestore({
     open,
     containerRef: dialogRef,
+    initialFocusRef: playToggleRef,
     overlayId: 'soundscape-resonator-dialog',
   });
 
@@ -365,6 +371,51 @@ export const SoundscapeResonatorDialog = React.memo(function SoundscapeResonator
     [onChangeMasterVolume, isMuted]
   );
 
+  const handleDialogKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLDivElement>) => {
+      const target = e.target as HTMLElement | null;
+      const tagName = target?.tagName?.toUpperCase() ?? '';
+      const inputType =
+        tagName === 'INPUT' ? ((target as HTMLInputElement).type || '').toLowerCase() : '';
+      const isTextInputFocused =
+        tagName === 'TEXTAREA' ||
+        tagName === 'SELECT' ||
+        Boolean(target?.isContentEditable) ||
+        (tagName === 'INPUT' &&
+          !['range', 'checkbox', 'radio', 'button', 'submit', 'reset'].includes(inputType));
+      const isButtonOrLinkFocused = Boolean(
+        target?.closest?.('button, a[href], [role="button"], [role="radio"]')
+      );
+
+      const action = resolveSoundscapeDialogKeyAction({
+        key: e.key,
+        code: e.code,
+        ctrlKey: e.ctrlKey,
+        metaKey: e.metaKey,
+        altKey: e.altKey,
+        isComposing: e.nativeEvent.isComposing,
+        keyCode: e.keyCode,
+        isTextInputFocused,
+        isButtonOrLinkFocused,
+      });
+
+      if (action.type === 'none') return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      if (action.type === 'toggle-play') {
+        handleTogglePlay();
+      } else if (action.type === 'toggle-mute') {
+        handleToggleMute();
+      } else if (action.type === 'select-preset') {
+        handleSelectPreset(action.presetId);
+      }
+    },
+    [handleTogglePlay, handleToggleMute, handleSelectPreset]
+  );
+
+  const activePresetIndex = SOUNDSCAPE_PRESETS.findIndex((p) => p.id === activePresetId);
+  const rovingPresetIndex = activePresetIndex >= 0 ? activePresetIndex : 0;
   const statusLabel = isPlaying ? (isMuted ? '已静音' : '播放中') : summary.status === 'paused' ? '已暂停' : '待机';
   const primaryActionLabel = isPlaying ? '暂停声景' : '开始共鸣';
 
@@ -378,6 +429,7 @@ export const SoundscapeResonatorDialog = React.memo(function SoundscapeResonator
           aria-modal="true"
           aria-label="光学声景共鸣器"
           tabIndex={-1}
+          onKeyDown={handleDialogKeyDown}
           initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 12, scale: 0.95 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.96 }}
@@ -429,10 +481,11 @@ export const SoundscapeResonatorDialog = React.memo(function SoundscapeResonator
               <motion.button
                 type="button"
                 data-testid="soundscape-mute-toggle"
+                aria-pressed={isMuted}
                 whileTap={reducedMotion ? undefined : { scale: pressDetent.scale }}
                 transition={pressDetent.transition}
                 onClick={handleToggleMute}
-                title={isMuted ? '取消静音' : '静音环境声景'}
+                title={isMuted ? '取消静音 (M)' : '静音环境声景 (M)'}
                 aria-label={isMuted ? '取消静音' : '静音环境声景'}
                 className="p-1.5 rounded-full text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
               >
@@ -496,8 +549,10 @@ export const SoundscapeResonatorDialog = React.memo(function SoundscapeResonator
           {/* 播放主控制与总音量条 */}
           <div className="flex items-center gap-2.5 mb-2.5">
             <motion.button
+              ref={playToggleRef}
               type="button"
               data-testid="soundscape-play-toggle"
+              aria-pressed={isPlaying}
               whileTap={reducedMotion ? undefined : { scale: pressDetent.scale, y: 1 }}
               transition={pressDetent.transition}
               onClick={handleTogglePlay}
@@ -525,9 +580,10 @@ export const SoundscapeResonatorDialog = React.memo(function SoundscapeResonator
                 type="range"
                 data-testid="soundscape-master-volume"
                 aria-label="声景总音量"
+                aria-valuetext={formatSoundscapeVolumeAriaValueText(normalizedMasterVolume, isMuted)}
                 min={0}
                 max={1}
-                step={0.01}
+                step={0.05}
                 value={isMuted ? 0 : normalizedMasterVolume}
                 onChange={(e) => handleMasterVolumeChange(Number(e.target.value))}
                 className="flex-1 min-w-0 h-1.5 accent-[var(--accent-primary)] cursor-pointer"
@@ -539,18 +595,44 @@ export const SoundscapeResonatorDialog = React.memo(function SoundscapeResonator
           </div>
 
           {/* 3 套一键组合预设胶囊 */}
-          <div className="grid grid-cols-3 gap-1.5 mb-3">
-            {SOUNDSCAPE_PRESETS.map((preset) => {
+          <div
+            role="radiogroup"
+            aria-label="声景组合预设"
+            className="grid grid-cols-3 gap-1.5 mb-3"
+          >
+            {SOUNDSCAPE_PRESETS.map((preset, idx) => {
               const isActive = activePresetId === preset.id;
               return (
                 <motion.button
                   key={preset.id}
+                  ref={(el) => {
+                    presetButtonRefs.current[idx] = el;
+                  }}
                   type="button"
+                  role="radio"
+                  aria-checked={isActive}
+                  tabIndex={idx === rovingPresetIndex ? 0 : -1}
                   data-testid={`soundscape-preset-${preset.id}`}
                   whileTap={reducedMotion ? undefined : { scale: pressDetent.scale }}
                   transition={pressDetent.transition}
                   onClick={() => handleSelectPreset(preset.id)}
-                  title={preset.subtitle}
+                  onKeyDown={(e) => {
+                    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                    const nextIdx = computeNextSegmentedIndex(
+                      idx,
+                      SOUNDSCAPE_PRESETS.length,
+                      3,
+                      e.key
+                    );
+                    if (nextIdx < 0) return;
+                    e.preventDefault();
+                    const nextPreset = SOUNDSCAPE_PRESETS[nextIdx];
+                    if (nextPreset) {
+                      handleSelectPreset(nextPreset.id);
+                      presetButtonRefs.current[nextIdx]?.focus();
+                    }
+                  }}
+                  title={`${preset.subtitle} (${idx + 1})`}
                   className={`relative py-1.5 px-2 rounded-full text-[11px] font-medium transition-colors cursor-pointer truncate ${
                     isActive
                       ? 'text-[var(--accent-on-primary)]'
@@ -596,6 +678,7 @@ export const SoundscapeResonatorDialog = React.memo(function SoundscapeResonator
                 >
                   <TactileButton
                     type="button"
+                    aria-pressed={isChannelActive}
                     onClick={() => handleToggleChannelQuick(channel.id)}
                     title={
                       isChannelActive
@@ -622,9 +705,10 @@ export const SoundscapeResonatorDialog = React.memo(function SoundscapeResonator
                     type="range"
                     data-testid={`soundscape-slider-${channel.id}`}
                     aria-label={`${channel.label}音量`}
+                    aria-valuetext={formatSoundscapeVolumeAriaValueText(displayLevel)}
                     min={0}
                     max={1}
-                    step={0.01}
+                    step={0.05}
                     value={displayLevel}
                     onChange={(e) =>
                       handleChannelChange(channel.id, Number(e.target.value), 'instant')

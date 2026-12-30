@@ -91,6 +91,7 @@ export interface GlobalShortcutsContext {
   openCursorPreviewCardRef?: { current: (() => boolean) | null };
   toggleOutlineFocus?: () => boolean;
   toggleSplitPaneFocus?: () => boolean;
+  triggerActiveToastAction?: () => boolean;
   overlayStack?: Pick<
     OverlayStackManager,
     'hasBlockingModal' | 'getBlockingModalIds' | 'wasEscapeBlocked'
@@ -300,6 +301,20 @@ export function dispatchGlobalKeyDown(
   ) {
     if (!ctx.activeTabPath || ctx.settingsMaximized) return false;
     if (ctx.toggleOutlineFocus?.()) {
+      e.preventDefault();
+      return true;
+    }
+    return false;
+  }
+
+  if (
+    e.altKey &&
+    e.shiftKey &&
+    !e.ctrlKey &&
+    !e.metaKey &&
+    (e.key.toLowerCase() === 'z' || e.code === 'KeyZ')
+  ) {
+    if (ctx.triggerActiveToastAction?.()) {
       e.preventDefault();
       return true;
     }
@@ -617,6 +632,7 @@ export interface UseGlobalShortcutsParams {
   openCursorPreviewCardRef?: { current: (() => boolean) | null };
   toggleOutlineFocus?: () => boolean;
   toggleSplitPaneFocus?: () => boolean;
+  triggerActiveToastAction?: () => boolean;
 }
 
 export function useGlobalShortcuts({
@@ -633,6 +649,7 @@ export function useGlobalShortcuts({
   openCursorPreviewCardRef,
   toggleOutlineFocus,
   toggleSplitPaneFocus,
+  triggerActiveToastAction,
 }: UseGlobalShortcutsParams) {
   const {
     activeTabPath,
@@ -797,6 +814,7 @@ export function useGlobalShortcuts({
     openCursorPreviewCardRef,
     toggleOutlineFocus,
     toggleSplitPaneFocus,
+    triggerActiveToastAction,
   });
 
   latestRef.current = {
@@ -869,6 +887,7 @@ export function useGlobalShortcuts({
     openCursorPreviewCardRef,
     toggleOutlineFocus,
     toggleSplitPaneFocus,
+    triggerActiveToastAction,
   };
 
   const isImeComposing = useCallback(

@@ -2126,7 +2126,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
       const fnEl = activeEl.closest?.('[data-footnote-ref-id]') as HTMLElement | null;
       if (fnEl && showFootnotePreview) {
         const fnId = (fnEl.getAttribute('data-footnote-ref-id') || '').trim();
-        if (fnId && docBlockMeta.footnotesIndex.definitions.has(fnId)) {
+        if (fnId) {
           dismissWikilinkPreview();
           openFootnotePreviewAtRect(fnId, fnEl.getBoundingClientRect(), 'keyboard');
           return true;
@@ -2170,7 +2170,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
       return true;
     }
 
-    if (!showFootnotePreview || !docBlockMeta.footnotesIndex.definitions.has(target.id)) {
+    if (!showFootnotePreview) {
       return false;
     }
     dismissWikilinkPreview();
@@ -2181,7 +2181,6 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     readableMdMode,
     expWikilinkPreview,
     showFootnotePreview,
-    docBlockMeta.footnotesIndex,
     textareaRef,
     docLineIndex,
     highlightPreRef,

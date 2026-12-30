@@ -394,3 +394,86 @@ export function getSoundscapeThemeTokens(
     : SOUNDSCAPE_THEME_TOKENS.light;
   return modeMap[colorPreset] ?? modeMap.aistudio;
 }
+
+export type SoundscapeDialogKeyAction =
+  | { type: 'none' }
+  | { type: 'toggle-play' }
+  | { type: 'toggle-mute' }
+  | { type: 'select-preset'; presetId: SoundscapePresetId };
+
+export interface SoundscapeDialogKeyDispatchInput {
+  key: string;
+  code?: string;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+  altKey?: boolean;
+  isComposing?: boolean;
+  keyCode?: number;
+  isTextInputFocused: boolean;
+  isButtonOrLinkFocused: boolean;
+}
+
+/**
+ * 格式化声景音量滑块的屏幕阅读器播报文本（aria-valuetext）。
+ */
+export function formatSoundscapeVolumeAriaValueText(
+  volume: number,
+  muted = false
+): string {
+  const clamped = Math.max(0, Math.min(1, Number.isFinite(volume) ? volume : 0));
+  const pct = Math.round(clamped * 100);
+  if (muted || pct <= 0) {
+    return '已静音';
+  }
+  return `${pct}%`;
+}
+
+/**
+ * 光学声景共鸣器弹窗纯逻辑快捷热键分派器：
+ * - 严格忽略 IME 组合态、修饰键与文本输入态；
+ * - 永不劫持方向键（确保音量滑块与预设单选组原生方向键可用）；
+ * - 非按钮/链接聚焦态按 `Space` 切换播停（焦点位于滑块或弹窗容器时生效）；
+ * - 按 `M` 切换静音；按 `1`-`3` 一键切换对应组合预设。
+ */
+export function resolveSoundscapeDialogKeyAction(
+  input: SoundscapeDialogKeyDispatchInput
+): SoundscapeDialogKeyAction {
+  if (input.isComposing || input.keyCode === 229) {
+    return { type: 'none' };
+  }
+  if (input.ctrlKey || input.metaKey || input.altKey) {
+    return { type: 'none' };
+  }
+  if (input.isTextInputFocused) {
+    return { type: 'none' };
+  }
+
+  if (input.key === ' ' || input.code === 'Space') {
+    if (input.isButtonOrLinkFocused) {
+      return { type: 'none' };
+    }
+    return { type: 'toggle-play' };
+  }
+
+  const lower = input.key.toLowerCase();
+  if (lower === 'm' || input.code === 'KeyM') {
+    return { type: 'toggle-mute' };
+  }
+
+  const digitIndex =
+    input.key === '1' || input.code === 'Digit1'
+      ? 0
+      : input.key === '2' || input.code === 'Digit2'
+      ? 1
+      : input.key === '3' || input.code === 'Digit3'
+      ? 2
+      : -1;
+  if (digitIndex >= 0) {
+    const preset = SOUNDSCAPE_PRESETS[digitIndex];
+    if (preset) {
+      return { type: 'select-preset', presetId: preset.id };
+    }
+  }
+
+  return { type: 'none' };
+}
