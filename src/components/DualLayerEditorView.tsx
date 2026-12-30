@@ -1111,7 +1111,13 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
         prevH.height > 0 &&
         !didCollapseChange
       ) {
-        netDocHeightDelta = curPreHeight - prevH.height;
+        const clampedViewportH =
+          scrollEl?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 900);
+        const isViewportClamped =
+          curPreHeight <= clampedViewportH + 1 &&
+          prevH.height <= clampedViewportH + 1 &&
+          curPreHeight === prevH.height;
+        netDocHeightDelta = isViewportClamped ? null : curPreHeight - prevH.height;
       }
       prevPreHeightRef.current = { path: docPath, layoutKey, height: curPreHeight };
     }
@@ -1723,6 +1729,41 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
         );
       }
 
+      // 若同帧存在撤销/重做脉冲高亮层，以本帧真实滚动补偿后的 startY 与正文行同频位移
+      const spotlightEl = preEl.parentElement?.querySelector<HTMLElement>(
+        '[data-undo-spotlight="true"]'
+      );
+      if (spotlightEl && typeof spotlightEl.animate === 'function') {
+        const spotlightLineIdx = Math.max(0, curFocusStartIdx);
+        let spotlightStartY = 0;
+        if (
+          plan.below &&
+          spotlightLineIdx >= plan.below.startIdx &&
+          spotlightLineIdx <= plan.below.endIdx
+        ) {
+          spotlightStartY = plan.below.startY;
+        } else if (
+          plan.above &&
+          spotlightLineIdx >= plan.above.startIdx &&
+          spotlightLineIdx <= plan.above.endIdx
+        ) {
+          spotlightStartY = plan.above.startY;
+        }
+        if (spotlightStartY !== 0) {
+          spotlightEl.getAnimations?.().forEach((a) => {
+            if (typeof CSSAnimation !== 'undefined' && a instanceof CSSAnimation) return;
+            a.cancel();
+          });
+          spotlightEl.animate(
+            [
+              { transform: `translateY(${spotlightStartY}px)` },
+              { transform: 'translateY(0px)' },
+            ],
+            { duration: dur, easing: verticalEasing }
+          );
+        }
+      }
+
       // If Backspace at start of line merged trailing text onto the previous line, glide the merged text in via compositor translateX
       if (action.inlineMergedPx && pushAnimDelete && action.lineIdx > 0) {
         const mergedLineDiv = getLineDomElement(preEl, action.lineIdx - 1);
@@ -1748,14 +1789,15 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
       const resolveMeasuredLineHeight = (idx: number): number => {
         const cachedH = measuredLineHeightMap.get(idx);
         if (cachedH && cachedH > 0) return cachedH;
+        const layoutH = docLayoutHeights.lineHeights[idx];
+        if (layoutH && layoutH > 0) return layoutH;
         const div = getLineDomElement(preEl, idx);
         if (div && div.offsetHeight > 0) return div.offsetHeight;
         return exactLineHeightPx;
       };
 
       let blockHeightPx = 0;
-      const maxMeasuredBlockEnd = Math.min(blockEnd, blockStart + 7);
-      for (let l = blockStart; l <= maxMeasuredBlockEnd; l++) {
+      for (let l = blockStart; l <= blockEnd; l++) {
         blockHeightPx += resolveMeasuredLineHeight(l);
       }
       const neighborHeightPx =
@@ -1770,6 +1812,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
         expTypewriterScroll,
         blockHeightPx,
         neighborHeightPx,
+        viewportHeight: viewportH,
       });
       const swapEasing = swapPlan.useMonotonicEasing
         ? 'cubic-bezier(0.22, 1, 0.36, 1)'

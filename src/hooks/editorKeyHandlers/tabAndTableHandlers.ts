@@ -70,17 +70,6 @@ export function handleTabKey<TSlashItem, TWikilinkItem = unknown>(
     }
   }
 
-  const startLineIdx = docLineIndex.getLineAndColFromOffset(start).lineIdx;
-  const endLineIdx = docLineIndex.getLineAndColFromOffset(end).lineIdx;
-  if (expPushAnim) {
-    lastPushActionRef.current = {
-      type: 'tab-lines',
-      lineIdx: startLineIdx,
-      endLineIdx,
-      deltaCols: e.shiftKey ? -tabSize : tabSize,
-      timestamp: performance.now(),
-    };
-  }
   const tabResult = applySmartTabIndentation(
     val,
     start,
@@ -88,6 +77,40 @@ export function handleTabKey<TSlashItem, TWikilinkItem = unknown>(
     tabSize,
     e.shiftKey
   );
+  if (tabResult.content === val) {
+    return true;
+  }
+
+  const startLineIdx = docLineIndex.getLineAndColFromOffset(start).lineIdx;
+  const endLineIdx = docLineIndex.getLineAndColFromOffset(end).lineIdx;
+  if (expPushAnim) {
+    const firstLineStart = val.lastIndexOf('\n', start - 1) + 1;
+    const oldFirstLineEnd = val.indexOf('\n', firstLineStart);
+    const newFirstLineEnd = tabResult.content.indexOf('\n', firstLineStart);
+    let deltaCols =
+      (newFirstLineEnd === -1 ? tabResult.content.length : newFirstLineEnd) -
+      (oldFirstLineEnd === -1 ? val.length : oldFirstLineEnd);
+    if (deltaCols === 0 && endLineIdx > startLineIdx) {
+      const oldLines = val.split('\n');
+      const newLines = tabResult.content.split('\n');
+      for (let i = startLineIdx + 1; i <= endLineIdx; i++) {
+        const diff = (newLines[i]?.length ?? 0) - (oldLines[i]?.length ?? 0);
+        if (diff !== 0) {
+          deltaCols = diff;
+          break;
+        }
+      }
+    }
+    if (deltaCols !== 0) {
+      lastPushActionRef.current = {
+        type: 'tab-lines',
+        lineIdx: startLineIdx,
+        endLineIdx,
+        deltaCols,
+        timestamp: performance.now(),
+      };
+    }
+  }
   applyEditorEdit(
     tabResult.content,
     tabResult.selectionStart,

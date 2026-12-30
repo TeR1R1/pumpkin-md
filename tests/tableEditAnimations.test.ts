@@ -2,6 +2,9 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { TableRowBackdrop, type TableLineMeta } from '../src/utils/editorLineBlocks';
 import {
   TABLE_MOTION_EASING,
   buildTableAlignActionSnapshot,
@@ -666,5 +669,37 @@ describe('table edit animation CSS & zero-offset invariants', () => {
 
     const cssSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/index.css'), 'utf8');
     assert.match(cssSrc, /var\(--md-table-style-ms,\s*calc\(220ms \* var\(--md-anim-scale,\s*1\)\)\)/);
+  });
+
+  it('TableRowBackdrop 在 minimal 样式非表头行仍渲染 [data-line-backdrop="table"] 与 .md-table-row-backdrop，不返回 null', () => {
+    const tableMeta: TableLineMeta = {
+      isHeader: false,
+      isSeparator: false,
+      isLastRow: false,
+      rowIndexInTable: 1,
+      isWrappedRow: false,
+      colTargetEm: [8, 8],
+      colAlignments: ['left', 'left'],
+      tableVisualStyle: 'minimal',
+      metaKey: '0|0|0|1|0|8.00,8.00|left,left|minimal',
+    };
+
+    const element = TableRowBackdrop({
+      tableMeta,
+      darkMode: true,
+      borderColor: 'var(--md-code-block-border)',
+    });
+    assert.notEqual(element, null, 'minimal 非表头行不得返回 null，否则会卸载 220ms 过渡节点');
+
+    const html = renderToStaticMarkup(
+      React.createElement(TableRowBackdrop, {
+        tableMeta,
+        darkMode: true,
+        borderColor: 'var(--md-code-block-border)',
+      })
+    );
+    assert.match(html, /data-line-backdrop="table"/);
+    assert.match(html, /md-table-row-backdrop/);
+    assert.match(html, /background-color:transparent/);
   });
 });

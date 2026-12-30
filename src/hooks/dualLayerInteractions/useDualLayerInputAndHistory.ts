@@ -9,6 +9,7 @@ import {
   convertChinesePunctuationToEnglish,
 } from '../../utils/textHelpers';
 import { computeEditPushAction } from '../../utils/editPushDiffHelpers';
+import { computeVerticalPushViewportPlan } from '../../utils/typewriterMotionHelpers';
 import type { EditorStateAndPrefs } from '../useEditorStateAndPrefs';
 import type { DualLayerMetricsState } from '../useDualLayerMetrics';
 import type { EditorCommandsState } from '../useEditorCommands';
@@ -25,7 +26,7 @@ const NATIVE_TA_SEL_END =
 /** 受控输入、IME 组合会话与历史栈回放子钩子所需的最小依赖切片 */
 export type DualLayerInputAndHistoryDeps = Pick<
   EditorStateAndPrefs,
-  | 'currentDoc' | 'autoPair' | 'autoPairRules' | 'expPushAnim'
+  | 'currentDoc' | 'autoPair' | 'autoPairRules' | 'expPushAnim' | 'expTypewriterScroll'
   | 'expCnToEnPunctuation' | 'cnPunctuationRules' | 'readableMdMode'
   | 'reducedMotion' | 'fontSize' | 'exactLineHeightPx' | 'getLineDomElement'
   | 'lastPushActionRef'
@@ -43,7 +44,7 @@ export type DualLayerInputAndHistoryDeps = Pick<
 
 /** 管理受控虚拟 textarea 输入、IME 组合会话锚定及自定义历史栈回放与撤销聚焦脉冲 */
 export function useDualLayerInputAndHistory({
-  currentDoc, autoPair, autoPairRules, expPushAnim,
+  currentDoc, autoPair, autoPairRules, expPushAnim, expTypewriterScroll,
   expCnToEnPunctuation, cnPunctuationRules, readableMdMode,
   reducedMotion, fontSize, exactLineHeightPx, getLineDomElement, lastPushActionRef,
   setTabs, setSaveState, setSelectionPopupPos,
@@ -83,7 +84,10 @@ export function useDualLayerInputAndHistory({
         virtualTaRef.current.direction = 'none';
         lastMetricsTicketRef.current = `${nextFull.length}:${nextCursor}:${nextCursor}:none`;
         pendingTypingCaretSyncRef.current = true;
-        applyEditorEdit(nextFull, nextCursor, nextCursor, true);
+        applyEditorEdit(nextFull, nextCursor, nextCursor, true, {
+          skipHistory: true,
+          skipPushAnim: true,
+        });
         return;
       }
 
@@ -206,7 +210,14 @@ export function useDualLayerInputAndHistory({
       virtualTaRef.current.direction = 'none';
       lastMetricsTicketRef.current = `${nextFull.length}:${nextCursor}:${nextCursor}:none`;
       pendingTypingCaretSyncRef.current = true;
-      applyEditorEdit(nextFull, nextCursor, nextCursor, true);
+      const isCancelledToBase = !finalChunk && nextFull === sess.baseContent;
+      applyEditorEdit(
+        nextFull,
+        nextCursor,
+        nextCursor,
+        true,
+        isCancelledToBase ? { skipHistory: true, skipPushAnim: true } : undefined
+      );
     },
     [
       currentDoc,
@@ -289,13 +300,14 @@ export function useDualLayerInputAndHistory({
       }, 380);
 
       // 撤销/重做恢复历史快照前计算位移 Diff 并写入推挤元数据，与既有 undoSpotlight 扫光层自然叠加
+      let pushAction: ReturnType<typeof computeEditPushAction> = null;
       if (
         expPushAnim &&
         !reducedMotion &&
         !readableMdMode &&
         currentDoc.content !== content
       ) {
-        const pushAction = computeEditPushAction({
+        pushAction = computeEditPushAction({
           oldContent: currentDoc.content,
           newContent: content,
           selStart,
@@ -317,13 +329,14 @@ export function useDualLayerInputAndHistory({
       );
       setSaveState('unsaved');
 
-      // 立即同步虚拟 textarea 与光标选区状态，避免界面闪现旧光标
+      // 立即同步虚拟 textarea 与光标选区状态；滚动权按模式单通道独占，消除打字机与原生平滑滚动竞争
+      const useTypewriterScroll = Boolean(expTypewriterScroll && !readableMdMode);
       virtualTaRef.current.value = content;
       virtualTaRef.current.start = selStart;
       virtualTaRef.current.end = selEnd;
       virtualTaRef.current.direction = 'none';
       lastMetricsTicketRef.current = '';
-      pendingTypingCaretSyncRef.current = true;
+      pendingTypingCaretSyncRef.current = useTypewriterScroll;
 
       setSelectionPopupPos(null);
       setCursorLine(endLine);
@@ -353,7 +366,54 @@ export function useDualLayerInputAndHistory({
         undoSpotlightTimerRef.current = null;
       }
 
-      // 恢复原生选区、平滑滚动目标行入镜并触发局部高亮脉冲
+      const measureRangeBounds = () => {
+        const preEl = highlightPreRef.current;
+        const startEl = preEl ? getLineDomElement(preEl, startLineIdx) : null;
+        const endEl = preEl && targetLineIdx !== startLineIdx ? getLineDomElement(preEl, targetLineIdx) : startEl;
+        const top = startEl
+          ? startEl.offsetTop
+          : (docLayoutHeightsRef.current.lineTopOffsets[startLineIdx] ?? startLineIdx * exactLineHeightPx) + 24;
+        const bottom = endEl
+          ? endEl.offsetTop + endEl.offsetHeight
+          : top + Math.max(1, endLine - startLine + 1) * exactLineHeightPx;
+        return { top, bottom };
+      };
+
+      // 提交帧同步触发 undoSpotlight，并按垂直推移动效计划计算初始补偿位移 startY
+      if (reducedMotion || readableMdMode) {
+        setUndoSpotlight(null);
+      } else {
+        const { top, bottom } = measureRangeBounds();
+        let startY = 0;
+        if (pushAction?.type === 'vertical-lines') {
+          const vpH = editorScrollRef.current?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 900);
+          const plan = computeVerticalPushViewportPlan({
+            expTypewriterScroll: useTypewriterScroll,
+            linesAdded: pushAction.linesAdded || 1,
+            actionLineIdx: pushAction.lineIdx,
+            exactLineHeightPx,
+            pushAnimScale: 1.0,
+            actualScrollDelta: 0,
+            measuredDomShiftPx: null,
+            minVisibleIdx: Math.max(0, startLineIdx - 55),
+            maxVisibleIdx: Math.max(targetLineIdx, pushAction.lineIdx + 60),
+            viewportHeight: vpH,
+          });
+          if (plan.below && startLineIdx >= plan.below.startIdx && startLineIdx <= plan.below.endIdx) {
+            startY = plan.below.startY;
+          } else if (plan.above && startLineIdx >= plan.above.startIdx && startLineIdx <= plan.above.endIdx) {
+            startY = plan.above.startY;
+          }
+        }
+        const spotId = Date.now() + Math.random();
+        setUndoSpotlight({ id: spotId, top, height: Math.max(exactLineHeightPx, bottom - top), startY });
+        undoSpotlightTimerRef.current = window.setTimeout(() => {
+          setUndoSpotlight((prev) => (prev && prev.id === spotId ? null : prev));
+          undoSpotlightTimerRef.current = null;
+        }, 780);
+      }
+
+      // 恢复原生选区；非打字机模式下执行单次目标行入镜滚动，打字机模式跳过原生滚动避免竞争
       undoRestoreRafRef.current = requestAnimationFrame(() => {
         undoRestoreRafRef.current = null;
 
@@ -364,70 +424,33 @@ export function useDualLayerInputAndHistory({
           updateCursorAndSelectionMetrics(ta, false, false);
         }
 
-        const preEl = highlightPreRef.current;
-        const startLineEl = preEl ? getLineDomElement(preEl, startLineIdx) : null;
-        const endLineEl =
-          preEl && targetLineIdx !== startLineIdx
-            ? getLineDomElement(preEl, targetLineIdx)
-            : startLineEl;
+        if (useTypewriterScroll) return;
 
-        const fallbackTop =
-          (docLayoutHeightsRef.current.lineTopOffsets[startLineIdx] ??
-            startLineIdx * exactLineHeightPx) + 24;
-        const measuredTop = startLineEl ? startLineEl.offsetTop : fallbackTop;
-        const measuredBottom = endLineEl
-          ? endLineEl.offsetTop + endLineEl.offsetHeight
-          : measuredTop + Math.max(1, endLine - startLine + 1) * exactLineHeightPx;
-        const measuredHeight = Math.max(exactLineHeightPx, measuredBottom - measuredTop);
-
-        const scrollEl = readableMdMode
-          ? readableScrollRef.current
-          : editorScrollRef.current;
+        const { top: measuredTop, bottom: measuredBottom } = measureRangeBounds();
+        const scrollEl = readableMdMode ? readableScrollRef.current : editorScrollRef.current;
         if (scrollEl) {
           const viewportH = scrollEl.clientHeight || window.innerHeight;
-          const visibleTop = scrollEl.scrollTop + viewportH * 0.16;
-          const visibleBottom = scrollEl.scrollTop + viewportH * 0.84;
-          const needsScroll =
-            measuredTop < visibleTop || measuredBottom > visibleBottom;
-
-          if (needsScroll) {
+          if (measuredTop < scrollEl.scrollTop + viewportH * 0.16 || measuredBottom > scrollEl.scrollTop + viewportH * 0.84) {
             const targetScrollTop = Math.max(0, measuredTop - viewportH * 0.42);
             if (reducedMotion) {
               scrollEl.scrollTop = targetScrollTop;
-            } else {
-              const dist = Math.abs(scrollEl.scrollTop - targetScrollTop);
-              if (dist > 1400) {
-                const approachOffset = targetScrollTop > scrollEl.scrollTop ? -110 : 110;
-                scrollEl.scrollTop = Math.max(0, targetScrollTop + approachOffset);
-                requestAnimationFrame(() => {
-                  scrollEl.scrollTo({ top: targetScrollTop, behavior: 'smooth' });
-                });
-              } else {
+            } else if (Math.abs(scrollEl.scrollTop - targetScrollTop) > 1400) {
+              const approachOffset = targetScrollTop > scrollEl.scrollTop ? -110 : 110;
+              scrollEl.scrollTop = Math.max(0, targetScrollTop + approachOffset);
+              requestAnimationFrame(() => {
                 scrollEl.scrollTo({ top: targetScrollTop, behavior: 'smooth' });
-              }
+              });
+            } else {
+              scrollEl.scrollTo({ top: targetScrollTop, behavior: 'smooth' });
             }
           }
-        }
-
-        if (reducedMotion || readableMdMode) {
-          setUndoSpotlight(null);
-        } else {
-          const spotId = Date.now() + Math.random();
-          setUndoSpotlight({
-            id: spotId,
-            top: measuredTop,
-            height: measuredHeight,
-          });
-          undoSpotlightTimerRef.current = window.setTimeout(() => {
-            setUndoSpotlight((prev) => (prev && prev.id === spotId ? null : prev));
-            undoSpotlightTimerRef.current = null;
-          }, 780);
         }
       });
     },
     [
       currentDoc,
       expPushAnim,
+      expTypewriterScroll,
       fontSize,
       readableMdMode,
       reducedMotion,

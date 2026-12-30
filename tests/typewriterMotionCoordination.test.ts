@@ -199,8 +199,44 @@ describe('打字机模式与垂直行推移（vertical-lines）视口 FLIP 协�
     assert.equal(plan.useMonotonicEasing, true);
   });
 
-  it('折行段落中间按回车拆分（净文档高度变化 0px，actualScrollDelta === +32）：上下方行均按 +32px 同步平滑上移', () => {
-    const plan = computeVerticalPushViewportPlan({
+  it('打字机短文档 measuredDomShiftPx === 0 且 linesAdded !== 0 时回退至 fallbackDomShift，返回非零 below.startY', () => {
+    // 短文档按回车：容器受 min-h-full 钳制导致 measuredDomShiftPx === 0、actualScrollDelta === 0
+    const enterPlan = computeVerticalPushViewportPlan({
+      expTypewriterScroll: true,
+      linesAdded: 1,
+      actionLineIdx: 3,
+      exactLineHeightPx: 32,
+      pushAnimScale: 1.0,
+      actualScrollDelta: 0,
+      measuredDomShiftPx: 0,
+      minVisibleIdx: 0,
+      maxVisibleIdx: 20,
+      viewportHeight: 800,
+    });
+
+    assert.equal(enterPlan.above, null);
+    assert.deepEqual(enterPlan.below, { startIdx: 3, endIdx: 20, startY: -32 });
+    assert.equal(enterPlan.useMonotonicEasing, true);
+
+    // 短文档删行：measuredDomShiftPx === 0 时回退至 -32，下方行返回 +32 向上收拢
+    const deletePlan = computeVerticalPushViewportPlan({
+      expTypewriterScroll: true,
+      linesAdded: -1,
+      actionLineIdx: 3,
+      exactLineHeightPx: 32,
+      pushAnimScale: 1.0,
+      actualScrollDelta: 0,
+      measuredDomShiftPx: 0,
+      minVisibleIdx: 0,
+      maxVisibleIdx: 20,
+      viewportHeight: 800,
+    });
+
+    assert.equal(deletePlan.above, null);
+    assert.deepEqual(deletePlan.below, { startIdx: 3, endIdx: 20, startY: 32 });
+
+    // 同步滚屏场景下 measuredDomShiftPx === 0 同样回退至 fallbackDomShift (+32)，上方行上滑、下方行静止
+    const scrolledPlan = computeVerticalPushViewportPlan({
       expTypewriterScroll: true,
       linesAdded: 1,
       actionLineIdx: 25,
@@ -213,8 +249,8 @@ describe('打字机模式与垂直行推移（vertical-lines）视口 FLIP 协�
       viewportHeight: 800,
     });
 
-    assert.deepEqual(plan.above, { startIdx: 0, endIdx: 24, startY: 32 });
-    assert.deepEqual(plan.below, { startIdx: 25, endIdx: 60, startY: 32 });
+    assert.deepEqual(scrolledPlan.above, { startIdx: 0, endIdx: 24, startY: 32 });
+    assert.equal(scrolledPlan.below, null);
   });
 
   it('关闭打字机模式且未触发边缘滚动时，100% 保持原有常规推移行为（含 pushAnimScale 与弹性选项）', () => {
@@ -311,6 +347,48 @@ describe('折行 FLIP（wrap morph）与交换行（swap-lines）视口协调', 
     });
     assert.equal(codeVsHeading.blockStartY, 56);
     assert.equal(codeVsHeading.neighborStartY, -26);
+  });
+
+  it('超过 8 行（如 12 行）选区 Alt+Up/Down 移行不截断块高，并以视口高度作为安全位移上限', () => {
+    // 12 行选区（12 * 32 = 384px），未传入 blockHeightPx 时按真实 movedCount 估算且不被 8 行（256px）截断
+    const twelveLinesFallback = computeSwapLinesViewportPlan({
+      direction: 'down',
+      movedCount: 12,
+      exactLineHeightPx: 32,
+      pushAnimScale: 1.0,
+      actualScrollDelta: 0,
+      expTypewriterScroll: false,
+      viewportHeight: 900,
+    });
+    assert.equal(twelveLinesFallback.neighborStartY, 384);
+    assert.equal(twelveLinesFallback.blockStartY, -32);
+
+    // 传入 12 行实测累加总高 420px（含折行或标题）时精确采用 420px
+    const twelveLinesMeasured = computeSwapLinesViewportPlan({
+      direction: 'up',
+      movedCount: 12,
+      exactLineHeightPx: 32,
+      pushAnimScale: 1.0,
+      actualScrollDelta: 0,
+      expTypewriterScroll: false,
+      blockHeightPx: 420,
+      neighborHeightPx: 32,
+      viewportHeight: 900,
+    });
+    assert.equal(twelveLinesMeasured.neighborStartY, -420);
+    assert.equal(twelveLinesMeasured.blockStartY, 32);
+
+    // 超大 40 行选区受视口高度 800px 安全上限钳制
+    const hugeSelection = computeSwapLinesViewportPlan({
+      direction: 'down',
+      movedCount: 40,
+      exactLineHeightPx: 32,
+      pushAnimScale: 1.0,
+      actualScrollDelta: 0,
+      expTypewriterScroll: false,
+      viewportHeight: 800,
+    });
+    assert.equal(hugeSelection.neighborStartY, 800);
   });
 
   it('caretVisualStore 正确维护 suppressSmoothTransition 瞬态标记', () => {

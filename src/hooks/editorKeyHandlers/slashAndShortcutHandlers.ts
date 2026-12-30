@@ -382,6 +382,15 @@ export function handleEditorShortcutKey<TSlashItem, TWikilinkItem = unknown>(
       lines.splice(endLineIdx + 1, 0, ...selectedLines);
       const nextVal = lines.join('\n');
       const delta = selectedLines.join('\n').length + 1;
+      if (expPushAnim) {
+        lastPushActionRef.current = {
+          type: 'vertical-lines',
+          subKind: 'typing',
+          lineIdx: endLineIdx + 1,
+          linesAdded: count,
+          timestamp: performance.now(),
+        };
+      }
       if (e.key === 'ArrowDown') {
         applyEditorEdit(nextVal, start + delta, end + delta);
       } else {

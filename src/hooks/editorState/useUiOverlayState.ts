@@ -268,6 +268,9 @@ export function useUiOverlayState() {
     id: number;
     top: number;
     height: number;
+    startY?: number;
+    durationMs?: number;
+    easing?: string;
   } | null>(null);
 
   // Find / Replace inputs

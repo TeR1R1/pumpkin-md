@@ -161,6 +161,7 @@ function createMockFacadeDeps(content = '# 标题\n正文内容'): DualLayerInte
     expSmartPaste: true,
     expCleanCopy: false,
     expPushAnim: true,
+    expTypewriterScroll: false,
     expInlineMath: true,
     expUrlQuickOpen: true,
     expTableAlign: true,
@@ -835,13 +836,255 @@ describe('受控输入、IME 组合与历史栈回放子钩子（useDualLayerInp
       assert.equal(restoredCursorCol, 9);
       assert.equal(restoredSelection.text, 'line-150');
       assert.equal(lastMetricsTicketRef.current, '');
-      assert.equal(pendingTypingCaretSyncRef.current, true);
+      assert.equal(pendingTypingCaretSyncRef.current, false);
       assert.deepEqual(restoredViewport, { start: 94, end: 234 });
 
       // 处于历史末尾时调用 handleRedo 应静默忽略
       const prevContent = tabsState[0].content;
       historyApi.handleRedo();
       assert.equal(tabsState[0].content, prevContent);
+
+      // 4. 撤销/重做单滚动权与 undoSpotlight 首帧 startY 同步验证
+      const scrollToCalls: Array<{ top: number; behavior?: string }> = [];
+      const mockScrollEl = {
+        scrollTop: 0,
+        clientHeight: 600,
+        scrollTo: (opts: { top: number; behavior?: string }) => {
+          scrollToCalls.push(opts);
+        },
+      } as unknown as HTMLDivElement;
+      let capturedSpotlight: { id: number; top: number; height: number; startY?: number } | null = null;
+      const undoDoc = makeTab(
+        "/TeRiRi's Home/undo-sync.md",
+        'L0\nL1\nL2\nL3',
+        [
+          { content: 'L0\nL3', selectionStart: 3, selectionEnd: 3 },
+          { content: 'L0\nL1\nL2\nL3', selectionStart: 11, selectionEnd: 11 },
+        ],
+        1
+      );
+      const undoDocLayout = buildDocLayoutHeights({
+        lines: Array.from({ length: 120 }, (_, i) => `L${i}`),
+        isFenceLineFlags: Array.from({ length: 120 }, () => false),
+        inCodeFlags: Array.from({ length: 120 }, () => false),
+        hiddenLineSet: new Set<number>(),
+        exactLineHeightPx: 28,
+        exactCodeLineHeightPx: 24,
+        fontSize: 16,
+        wordWrap: true,
+        zenWidth: true,
+        viewportWidth: 1280,
+      });
+
+      // 4a. 打字机模式开启：仅置位 pendingTypingCaretSyncRef，跳过 rAF 内原生 scrollTo
+      rafs.length = 0;
+      scrollToCalls.length = 0;
+      pendingTypingCaretSyncRef.current = false;
+      capturedSpotlight = null;
+      const twHistoryApi = renderHook(() =>
+        useDualLayerInputAndHistory({
+          currentDoc: undoDoc,
+          autoPair: true,
+          autoPairRules: { ...DEFAULT_AUTO_PAIR_RULES },
+          expPushAnim: true,
+          expTypewriterScroll: true,
+          expCnToEnPunctuation: false,
+          cnPunctuationRules: { ...DEFAULT_CN_PUNCT_RULES },
+          readableMdMode: false,
+          reducedMotion: false,
+          fontSize: 16,
+          exactLineHeightPx: 28,
+          lastPushActionRef: { current: null },
+          getLineDomElement: () => null,
+          setTabs: () => {},
+          setSaveState: () => {},
+          setSelectionPopupPos: () => {},
+          setCursorLine: () => {},
+          setCursorCol: () => {},
+          setSelectionRange: () => {},
+          setViewportLineRange: () => {},
+          setUndoSpotlight: (val: typeof capturedSpotlight) => {
+            if (typeof val !== 'function') capturedSpotlight = val;
+          },
+          setIsComposing: () => {},
+          textareaRef: base.editorState.textareaRef,
+          highlightPreRef: base.editorState.highlightPreRef,
+          editorScrollRef: { current: mockScrollEl },
+          readableScrollRef: base.editorState.readableScrollRef,
+          docLayoutHeightsRef: { current: undoDocLayout },
+          virtualTaRef,
+          lastMetricsTicketRef,
+          pendingTypingCaretSyncRef,
+          isComposingRef,
+          preCompositionValueRef,
+          compositionSessionRef,
+          imeAnchorRectRef,
+          localStorageDebounceTimerRef: { current: null },
+          activeWorkspaceIdRef: { current: 'server' },
+          tabsRef: { current: [undoDoc] },
+          updateCursorAndSelectionMetrics: () => {},
+          applyEditorEdit: () => {},
+        })
+      );
+      twHistoryApi.handleUndo();
+      assert.equal(pendingTypingCaretSyncRef.current, true, '打字机模式回放应交由打字机同步滚动通道');
+      const spotlightSnapshot = capturedSpotlight as { id: number; top: number; height: number; startY?: number } | null;
+      assert.ok(spotlightSnapshot !== null, 'undoSpotlight 应在提交帧同步触发而非延后至 rAF');
+      assert.notEqual(spotlightSnapshot?.startY ?? 0, 0, '垂直行撤销时 undoSpotlight 应携带非零 startY');
+      while (rafs.length > 0) rafs.shift()?.();
+      assert.equal(scrollToCalls.length, 0, '打字机模式下 rAF 不得发起原生 scrollTo 造成双滚动竞争');
+
+      // 4b. 非打字机模式：不置位 pendingTypingCaretSyncRef，仅在 rAF 内执行一次原生平滑滚动
+      const farUndoDoc = makeTab(
+        "/TeRiRi's Home/far-undo.md",
+        'top',
+        [
+          { content: longLines, selectionStart: targetOffset, selectionEnd: targetOffset },
+          { content: 'top', selectionStart: 3, selectionEnd: 3 },
+        ],
+        1
+      );
+      const farLayout = buildDocLayoutHeights({
+        lines: longLines.split('\n'),
+        isFenceLineFlags: longLines.split('\n').map(() => false),
+        inCodeFlags: longLines.split('\n').map(() => false),
+        hiddenLineSet: new Set<number>(),
+        exactLineHeightPx: 28,
+        exactCodeLineHeightPx: 24,
+        fontSize: 16,
+        wordWrap: true,
+        zenWidth: true,
+        viewportWidth: 1280,
+      });
+      rafs.length = 0;
+      scrollToCalls.length = 0;
+      pendingTypingCaretSyncRef.current = false;
+      const normalHistoryApi = renderHook(() =>
+        useDualLayerInputAndHistory({
+          currentDoc: farUndoDoc,
+          autoPair: true,
+          autoPairRules: { ...DEFAULT_AUTO_PAIR_RULES },
+          expPushAnim: true,
+          expTypewriterScroll: false,
+          expCnToEnPunctuation: false,
+          cnPunctuationRules: { ...DEFAULT_CN_PUNCT_RULES },
+          readableMdMode: false,
+          reducedMotion: false,
+          fontSize: 16,
+          exactLineHeightPx: 28,
+          lastPushActionRef: { current: null },
+          getLineDomElement: () => null,
+          setTabs: () => {},
+          setSaveState: () => {},
+          setSelectionPopupPos: () => {},
+          setCursorLine: () => {},
+          setCursorCol: () => {},
+          setSelectionRange: () => {},
+          setViewportLineRange: () => {},
+          setUndoSpotlight: () => {},
+          setIsComposing: () => {},
+          textareaRef: base.editorState.textareaRef,
+          highlightPreRef: base.editorState.highlightPreRef,
+          editorScrollRef: { current: mockScrollEl },
+          readableScrollRef: base.editorState.readableScrollRef,
+          docLayoutHeightsRef: { current: farLayout },
+          virtualTaRef,
+          lastMetricsTicketRef,
+          pendingTypingCaretSyncRef,
+          isComposingRef,
+          preCompositionValueRef,
+          compositionSessionRef,
+          imeAnchorRectRef,
+          localStorageDebounceTimerRef: { current: null },
+          activeWorkspaceIdRef: { current: 'server' },
+          tabsRef: { current: [farUndoDoc] },
+          updateCursorAndSelectionMetrics: () => {},
+          applyEditorEdit: () => {},
+        })
+      );
+      normalHistoryApi.handleUndo();
+      assert.equal(pendingTypingCaretSyncRef.current, false, '非打字机模式回放不得激活打字机同步标记');
+      while (rafs.length > 0) rafs.shift()?.();
+      assert.equal(scrollToCalls.length, 1, '非打字机模式应仅执行一次原生目标行入镜平滑滚动');
+
+      // 5. IME 临时组合与按 Esc 取消回退均传入 skipHistory + skipPushAnim，不污染历史栈且不触发删除推移
+      const imeEdits: Array<{
+        val: string;
+        options?: { skipHistory?: boolean; skipPushAnim?: boolean };
+      }> = [];
+      const imeDoc = makeTab("/TeRiRi's Home/ime.md", 'hello');
+      virtualTaRef.current = { value: 'hello', start: 5, end: 5, direction: 'none' };
+      const imeApi = renderHook(() =>
+        useDualLayerInputAndHistory({
+          currentDoc: imeDoc,
+          autoPair: true,
+          autoPairRules: { ...DEFAULT_AUTO_PAIR_RULES },
+          expPushAnim: true,
+          expTypewriterScroll: false,
+          expCnToEnPunctuation: false,
+          cnPunctuationRules: { ...DEFAULT_CN_PUNCT_RULES },
+          readableMdMode: false,
+          reducedMotion: false,
+          fontSize: 16,
+          exactLineHeightPx: 28,
+          lastPushActionRef: { current: null },
+          getLineDomElement: () => null,
+          setTabs: () => {},
+          setSaveState: () => {},
+          setSelectionPopupPos: () => {},
+          setCursorLine: () => {},
+          setCursorCol: () => {},
+          setSelectionRange: () => {},
+          setViewportLineRange: () => {},
+          setUndoSpotlight: () => {},
+          setIsComposing: () => {},
+          textareaRef: base.editorState.textareaRef,
+          highlightPreRef: base.editorState.highlightPreRef,
+          editorScrollRef: base.editorState.editorScrollRef,
+          readableScrollRef: base.editorState.readableScrollRef,
+          docLayoutHeightsRef: base.editorState.docLayoutHeightsRef,
+          virtualTaRef,
+          lastMetricsTicketRef,
+          pendingTypingCaretSyncRef,
+          isComposingRef,
+          preCompositionValueRef,
+          compositionSessionRef,
+          imeAnchorRectRef,
+          localStorageDebounceTimerRef: { current: null },
+          activeWorkspaceIdRef: { current: 'server' },
+          tabsRef: { current: [imeDoc] },
+          updateCursorAndSelectionMetrics: () => {},
+          applyEditorEdit: (
+            val: string,
+            _start?: number,
+            _end?: number,
+            _imm?: boolean,
+            options?: { skipHistory?: boolean; skipPushAnim?: boolean }
+          ) => {
+            imeEdits.push({ val, options });
+          },
+        })
+      );
+      const cancelTa = new FakeHTMLTextAreaElement();
+      imeApi.handleEditorCompositionStart({
+        currentTarget: cancelTa,
+      } as unknown as React.CompositionEvent<HTMLTextAreaElement>);
+      cancelTa.value = 'pinyin';
+      nativeSelEnds.set(cancelTa, 6);
+      imeApi.handleEditorChange({
+        target: cancelTa,
+      } as unknown as React.ChangeEvent<HTMLTextAreaElement>);
+      assert.equal(imeEdits[0].val, 'hellopinyin');
+      assert.deepEqual(imeEdits[0].options, { skipHistory: true, skipPushAnim: true });
+
+      // 模拟按 Esc 取消组合：finalChunk 为空，回退至 baseContent
+      cancelTa.value = '';
+      imeApi.handleEditorCompositionEnd({
+        currentTarget: cancelTa,
+      } as unknown as React.CompositionEvent<HTMLTextAreaElement>);
+      assert.equal(imeEdits[1].val, 'hello');
+      assert.deepEqual(imeEdits[1].options, { skipHistory: true, skipPushAnim: true });
+      assert.equal(imeDoc.history.length, 1, 'IME 取消组合后历史栈长度必须保持不变');
     } finally {
       (globalThis as Record<string, unknown>).HTMLTextAreaElement = prevHtmlTa;
       (globalThis as Record<string, unknown>).window = prevWindow;

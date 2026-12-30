@@ -52,7 +52,14 @@ export interface DualLayerCanvasProps {
   selectionStart: number;
   selectionEnd: number;
   visualSelectionRects: VisualSelectionRect[];
-  undoSpotlight?: { id: number; top: number; height: number } | null;
+  undoSpotlight?: {
+    id: number;
+    top: number;
+    height: number;
+    startY?: number;
+    durationMs?: number;
+    easing?: string;
+  } | null;
   darkMode: boolean;
   expCaretBeacon: boolean;
   expCaretTrail: boolean;
@@ -150,6 +157,38 @@ export const DualLayerCanvas = React.memo(function DualLayerCanvas({
   ariaHasPopup,
   overlaySlot,
 }: DualLayerCanvasProps) {
+  const undoSpotlightRef = React.useRef<HTMLDivElement | null>(null);
+  const useIsomorphicLayoutEffect =
+    typeof window !== 'undefined' ? React.useLayoutEffect : React.useEffect;
+
+  useIsomorphicLayoutEffect(() => {
+    const el = undoSpotlightRef.current;
+    const startY = undoSpotlight?.startY ?? 0;
+    if (
+      !el ||
+      !undoSpotlight ||
+      disableInlineMorph ||
+      Math.abs(startY) < 1 ||
+      typeof el.animate !== 'function'
+    ) {
+      return;
+    }
+    el.getAnimations?.().forEach((a) => {
+      if (a instanceof CSSAnimation) return;
+      a.cancel();
+    });
+    const anim = el.animate(
+      [{ transform: `translateY(${Math.round(startY)}px)` }, { transform: 'translateY(0px)' }],
+      {
+        duration: undoSpotlight.durationMs ?? 145,
+        easing: undoSpotlight.easing ?? 'cubic-bezier(0.22, 1, 0.36, 1)',
+      }
+    );
+    return () => {
+      anim.cancel();
+    };
+  }, [undoSpotlight?.id, undoSpotlight?.startY, undoSpotlight?.durationMs, undoSpotlight?.easing, disableInlineMorph]);
+
   const scrollContainerClassName = `flex-1 h-full w-full overflow-y-scroll overscroll-contain relative ${
     isScrolling ? 'is-scrolling' : ''
   }`;
@@ -227,6 +266,7 @@ export const DualLayerCanvas = React.memo(function DualLayerCanvas({
 
         {undoSpotlight && (
           <div
+            ref={undoSpotlightRef}
             key={undoSpotlight.id}
             aria-hidden="true"
             data-undo-spotlight="true"

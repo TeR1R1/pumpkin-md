@@ -32,6 +32,10 @@ export interface ApplyEditorEditOptions {
   bypassHistoryCoalesce?: boolean;
   /** 保持当前焦点不抢回主编辑器 textarea（例如查找替换栏内执行单次替换） */
   preserveFocus?: boolean;
+  /** 跳过历史快照入栈与未保存缓存写盘（用于 IME 组合期间临时预览与取消回退） */
+  skipHistory?: boolean;
+  /** 跳过文本推挤动效计算（用于 IME 临时组合与取消回退） */
+  skipPushAnim?: boolean;
 }
 
 /**
@@ -179,74 +183,85 @@ export function useEditorCommands({ editorState, metrics }: EditorCommandsDeps) 
       const selStart = newSelectionStart ?? ta?.selectionStart ?? 0;
       const selEnd = newSelectionEnd ?? newSelectionStart ?? ta?.selectionEnd ?? 0;
 
+      const skipHistory = Boolean(options?.skipHistory);
+      const skipPushAnim = Boolean(options?.skipPushAnim);
+
       // Debounce synchronous localStorage serialization so multi-MB strings never block keystrokes!
-      if (localStorageDebounceTimerRef.current) {
-        window.clearTimeout(localStorageDebounceTimerRef.current);
-      }
-      const originWsId = activeWorkspaceIdRef.current;
-      const originWsEpoch = workspaceEpochRef.current;
-      localStorageDebounceTimerRef.current = window.setTimeout(() => {
-        const latestDoc = tabsRef.current.find((t) => t.path === targetPath);
-        if (
-          !shouldFlushDebouncedDocCache({
-            originWorkspaceId: originWsId,
-            originWorkspaceEpoch: originWsEpoch,
-            currentWorkspaceId: activeWorkspaceIdRef.current,
-            currentWorkspaceEpoch: workspaceEpochRef.current,
-            latestDocContent: latestDoc?.content,
-            expectedContent: newContent,
-          })
-        ) {
-          return;
+      if (!skipHistory) {
+        if (localStorageDebounceTimerRef.current) {
+          window.clearTimeout(localStorageDebounceTimerRef.current);
         }
-        const isStillDirty = latestDoc ? latestDoc.content !== latestDoc.savedContent : true;
-        writeDocCache(targetPath, newContent, { dirty: isStillDirty }, originWsId);
-      }, 380);
+        const originWsId = activeWorkspaceIdRef.current;
+        const originWsEpoch = workspaceEpochRef.current;
+        localStorageDebounceTimerRef.current = window.setTimeout(() => {
+          const latestDoc = tabsRef.current.find((t) => t.path === targetPath);
+          if (
+            !shouldFlushDebouncedDocCache({
+              originWorkspaceId: originWsId,
+              originWorkspaceEpoch: originWsEpoch,
+              currentWorkspaceId: activeWorkspaceIdRef.current,
+              currentWorkspaceEpoch: workspaceEpochRef.current,
+              latestDocContent: latestDoc?.content,
+              expectedContent: newContent,
+            })
+          ) {
+            return;
+          }
+          const isStillDirty = latestDoc ? latestDoc.content !== latestDoc.savedContent : true;
+          writeDocCache(targetPath, newContent, { dirty: isStillDirty }, originWsId);
+        }, 380);
+      }
 
       const now = performance.now();
-      const shouldCoalesce = shouldCoalesceHistorySnapshot(
-        now,
-        lastHistoryPushTimeRef.current,
-        options
-      );
-      // 独立历史边界操作同时将上次推送时间戳归零，避免其后 320ms 内的击键反向吞并本步快照
-      lastHistoryPushTimeRef.current = options?.bypassHistoryCoalesce ? 0 : now;
+      if (skipHistory) {
+        setTabs((prev) =>
+          prev.map((t) => (t.path === targetPath ? { ...t, content: newContent } : t))
+        );
+      } else {
+        const shouldCoalesce = shouldCoalesceHistorySnapshot(
+          now,
+          lastHistoryPushTimeRef.current,
+          options
+        );
+        // 独立历史边界操作同时将上次推送时间戳归零，避免其后 320ms 内的击键反向吞并本步快照
+        lastHistoryPushTimeRef.current = options?.bypassHistoryCoalesce ? 0 : now;
 
-      setTabs((prev) =>
-        prev.map((t) => {
-          if (t.path !== targetPath) return t;
-          const canReplaceTop =
-            shouldCoalesce &&
-            t.historyIndex === t.history.length - 1 &&
-            t.history.length > 1;
-          const snapshot = {
-            content: newContent,
-            selectionStart: selStart,
-            selectionEnd: selEnd,
-          };
-          const nextHistoryState = canReplaceTop
-            ? appendTabHistorySnapshot(
-                t.history,
-                t.historyIndex - 1,
-                snapshot,
-                DEFAULT_MAX_TAB_HISTORY
-              )
-            : appendTabHistorySnapshot(
-                t.history,
-                t.historyIndex,
-                snapshot,
-                DEFAULT_MAX_TAB_HISTORY
-              );
-          return {
-            ...t,
-            content: newContent,
-            history: nextHistoryState.history,
-            historyIndex: nextHistoryState.historyIndex,
-          };
-        })
-      );
+        setTabs((prev) =>
+          prev.map((t) => {
+            if (t.path !== targetPath) return t;
+            const canReplaceTop =
+              shouldCoalesce &&
+              t.historyIndex === t.history.length - 1 &&
+              t.history.length > 1;
+            const snapshot = {
+              content: newContent,
+              selectionStart: selStart,
+              selectionEnd: selEnd,
+            };
+            const nextHistoryState = canReplaceTop
+              ? appendTabHistorySnapshot(
+                  t.history,
+                  t.historyIndex - 1,
+                  snapshot,
+                  DEFAULT_MAX_TAB_HISTORY
+                )
+              : appendTabHistorySnapshot(
+                  t.history,
+                  t.historyIndex,
+                  snapshot,
+                  DEFAULT_MAX_TAB_HISTORY
+                );
+            return {
+              ...t,
+              content: newContent,
+              history: nextHistoryState.history,
+              historyIndex: nextHistoryState.historyIndex,
+            };
+          })
+        );
 
-      setSaveState('unsaved');
+        setSaveState('unsaved');
+      }
 
       if (immediateCursorRestore && newSelectionStart !== undefined) {
         // Synchronously update virtual textarea proxy AND React cursor/moving state in Frame 1
@@ -259,7 +274,11 @@ export function useEditorCommands({ editorState, metrics }: EditorCommandsDeps) 
         pendingTypingCaretSyncRef.current = true;
 
         const activeLineIndex = docLineIndexRef.current;
+        if (skipPushAnim) {
+          lastPushActionRef.current = null;
+        }
         const shouldComputePushAction =
+          !skipPushAnim &&
           expPushAnim &&
           oldContent !== newContent &&
           (!lastPushActionRef.current || now - lastPushActionRef.current.timestamp > 80);

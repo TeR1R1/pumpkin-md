@@ -49,6 +49,7 @@ export function useDualLayerInteractions({
     autoPair: editorState.autoPair,
     autoPairRules: editorState.autoPairRules,
     expPushAnim: editorState.expPushAnim,
+    expTypewriterScroll: editorState.expTypewriterScroll,
     expCnToEnPunctuation: editorState.expCnToEnPunctuation,
     cnPunctuationRules: editorState.cnPunctuationRules,
     readableMdMode: editorState.readableMdMode,
