@@ -1944,6 +1944,8 @@ export function useAppSlices(domains: AppDomainBundle) {
       quoteBlockStyle: editorState.quoteBlockStyle,
       splitMode: editorState.slideProjectorSplitMode,
       onChangeSplitMode: editorState.setSlideProjectorSplitMode,
+      showMermaidDiagrams: editorState.showMermaidDiagrams,
+      onMermaidClick: editorState.setMermaidViewer,
       showToast: actions.showToast,
     }),
     [
@@ -1966,6 +1968,8 @@ export function useAppSlices(domains: AppDomainBundle) {
       editorState.quoteBlockStyle,
       editorState.slideProjectorSplitMode,
       editorState.setSlideProjectorSplitMode,
+      editorState.showMermaidDiagrams,
+      editorState.setMermaidViewer,
       actions.showToast,
     ]
   );

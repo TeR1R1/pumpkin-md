@@ -46,6 +46,7 @@ export interface PrintDocumentViewProps {
   codeBlockIndent: number;
   quoteBlockStyle: QuoteBlockStyleId;
   frontmatterDisplayMode?: FrontmatterDisplayMode;
+  showMermaidDiagrams?: boolean;
   onPrintComplete: () => void;
 }
 
@@ -126,11 +127,15 @@ export const PrintDocumentView = React.memo(function PrintDocumentView({
   codeBlockIndent,
   quoteBlockStyle,
   frontmatterDisplayMode = 'collapsed',
+  showMermaidDiagrams = true,
   onPrintComplete,
 }: PrintDocumentViewProps) {
   const lines = useMemo(() => job.content.split('\n'), [job.content]);
   const mathItems = useMemo(() => collectMathForPrint(lines), [lines]);
-  const mermaidItems = useMemo(() => collectMermaidForPrint(lines), [lines]);
+  const mermaidItems = useMemo(
+    () => (showMermaidDiagrams ? collectMermaidForPrint(lines) : []),
+    [lines, showMermaidDiagrams]
+  );
   const [mathReady, setMathReady] = useState(mathItems.length === 0);
   const [mermaidReady, setMermaidReady] = useState(mermaidItems.length === 0);
   const [stylesReady, setStylesReady] = useState(typeof document === 'undefined');
@@ -180,7 +185,7 @@ export const PrintDocumentView = React.memo(function PrintDocumentView({
   // Preload Mermaid diagrams in light theme before opening the browser print dialog
   useEffect(() => {
     let cancelled = false;
-    if (mermaidItems.length === 0) {
+    if (!showMermaidDiagrams || mermaidItems.length === 0) {
       setMermaidReady(true);
       return;
     }
@@ -201,7 +206,7 @@ export const PrintDocumentView = React.memo(function PrintDocumentView({
     return () => {
       cancelled = true;
     };
-  }, [mermaidItems, colorPreset]);
+  }, [showMermaidDiagrams, mermaidItems, colorPreset]);
 
   // Trigger window.print() once print styles and full content (KaTeX + Mermaid) have painted, then unmount on afterprint
   useEffect(() => {
@@ -266,7 +271,7 @@ export const PrintDocumentView = React.memo(function PrintDocumentView({
           codeBlockIndent,
           frontmatterDisplayMode,
           staticInlineCommands: true,
-          showMermaidDiagrams: true,
+          showMermaidDiagrams,
           isPrintMode: true,
         }
       ),
@@ -281,6 +286,7 @@ export const PrintDocumentView = React.memo(function PrintDocumentView({
       codeBlockIndent,
       quoteBlockStyle,
       frontmatterDisplayMode,
+      showMermaidDiagrams,
       lines,
       mathReady,
       mermaidReady,

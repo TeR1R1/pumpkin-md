@@ -62,6 +62,7 @@ export const OpticalSlideProjectorDialog = React.memo(
     docPath,
     cursorLine,
     darkMode,
+    colorPreset,
     activePalette,
     fontStyle,
     fontSize,
@@ -73,6 +74,8 @@ export const OpticalSlideProjectorDialog = React.memo(
     quoteBlockStyle,
     splitMode,
     onChangeSplitMode,
+    showMermaidDiagrams = true,
+    onMermaidClick,
     showToast,
   }: OpticalSlideProjectorProps) {
     const {
@@ -390,9 +393,12 @@ export const OpticalSlideProjectorDialog = React.memo(
         0,
         {
           docPath,
+          colorPreset,
           frontmatterDisplayMode: 'hidden',
           codeBlockLineHeight,
           codeBlockIndent,
+          showMermaidDiagrams,
+          onMermaidClick,
         }
       );
     }, [
@@ -400,12 +406,15 @@ export const OpticalSlideProjectorDialog = React.memo(
       currentSlide,
       activePalette,
       darkMode,
+      colorPreset,
       tableVisualStyle,
       codeBlockStyle,
       quoteBlockStyle,
       docPath,
       codeBlockLineHeight,
       codeBlockIndent,
+      showMermaidDiagrams,
+      onMermaidClick,
     ]);
 
     const pageMotion = useMemo(
