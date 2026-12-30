@@ -485,7 +485,7 @@ describe('useLiveSemanticHighlight 子钩子与门面契约验证', () => {
     assert.ok(state.fontClass.length > 0);
   });
 
-  it('门面 useHubAndDocumentAnalysis 返回完整 31 项对外契约字段', () => {
+  it('门面 useHubAndDocumentAnalysis 返回完整 32 项对外契约字段', () => {
     const content = '# 标题\n正文段落';
     const doc = makeTab('/notes/facade.md', content);
     const docLineIndex = buildDocLineIndex(content);
@@ -594,6 +594,7 @@ describe('useLiveSemanticHighlight 子钩子与门面契约验证', () => {
       'deferredHeavyMetrics',
       'docMetrics',
       'backlinks',
+      'unlinkedMentions',
       'indexedWikilinkDocs',
       'activeHeadingLine',
       'hasEditorSelection',
