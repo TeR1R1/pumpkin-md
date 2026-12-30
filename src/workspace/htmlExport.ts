@@ -44,6 +44,7 @@ export interface StandaloneHtmlExportOptions {
   fontStyle: FontStyleId;
   fontSize: number;
   lineHeight: number;
+  zenWidth?: boolean;
   codeBlockLineHeight?: number;
   tableVisualStyle: TableVisualStyleId;
   codeBlockStyle: CodeBlockStyleId;

@@ -1,36 +1,16 @@
-import type {
-  CodeBlockStyleId,
-  FrontmatterDisplayMode,
-  QuoteBlockStyleId,
-  SemanticPalette,
-  TableColumnAlign,
-  TableVisualStyleId,
-} from '../../types/editor';
+import type { CodeBlockStyleId, FrontmatterDisplayMode, QuoteBlockStyleId, SemanticPalette, TableColumnAlign, TableVisualStyleId } from '../../types/editor';
 import {
-  BOLD_LABEL_PREFIX_REGEX,
-  BLOCKQUOTE_LINE_REGEX,
-  CODE_FENCE_LINE_REGEX,
-  HEADING_LINE_REGEX,
-  HR_LINE_REGEX,
-  INNER_NESTED_BOLD_REGEX,
-  INNER_PURE_CODE_REGEX,
-  ORDERED_LIST_LINE_REGEX,
-  PLAIN_LABEL_PREFIX_REGEX,
-  READABLE_BULLET_LIST_LINE_REGEX,
-  TASK_LIST_LINE_REGEX,
-  getStatusBadgeStyle,
-  isMarkdownTableLine,
-  isMarkdownTableSeparatorCells,
-  parseMarkdownTableRow,
-  parseTableAlignmentCell,
-  tokenizeInlineMarkdown,
+  BOLD_LABEL_PREFIX_REGEX, BLOCKQUOTE_LINE_REGEX, CODE_FENCE_LINE_REGEX, HEADING_LINE_REGEX, HR_LINE_REGEX,
+  INNER_NESTED_BOLD_REGEX, INNER_PURE_CODE_REGEX, ORDERED_LIST_LINE_REGEX, PLAIN_LABEL_PREFIX_REGEX,
+  READABLE_BULLET_LIST_LINE_REGEX, TASK_LIST_LINE_REGEX, getStatusBadgeStyle, isMarkdownTableLine,
+  isMarkdownTableSeparatorCells, parseMarkdownTableRow, parseTableAlignmentCell, tokenizeInlineMarkdown,
 } from '../../utils/markdownGrammar';
 import { getCodeTokenColor, normalizeCodeLanguage, tokenizeCodeLine } from '../../utils/codeSyntaxTokenizer';
 import { CALLOUT_THEMES, parseCalloutHeaderText, parseHtmlVideoTag, type CalloutType } from '../../utils/richBlockHelpers';
 import type { KatexRenderResult } from '../../utils/katexLoader';
 import type { MermaidRenderResult } from '../../utils/mermaidLoader';
 import { isInlineProtocolUrl, parseInlineProtocolUrl, resolveInlineCommandVisualState } from '../../utils/inlineSettingLinks';
-import { parseYamlFrontmatterBlock, type YamlFrontmatterBlock } from '../../utils/frontmatterAndFootnoteHelpers';
+import { parseFootnotesIndex, parseYamlFrontmatterBlock, type FootnoteDefinition, type FootnotesIndex, type YamlFrontmatterBlock } from '../../utils/frontmatterAndFootnoteHelpers';
 import { escapeHtml, renderImageHtml, renderMathHtml, renderMermaidSvgOrFallbackHtml, renderVideoHtml, sanitizeExportUrl } from './sanitizeAndMath';
 
 export interface MarkdownToHtmlOptions {
@@ -61,6 +41,8 @@ interface InlineRenderContext {
   palette: SemanticPalette;
   darkMode: boolean;
   mathMap: Map<string, KatexRenderResult>;
+  footnotesIndex: FootnotesIndex;
+  footnoteRefCounts: Map<string, number>;
 }
 
 function renderInlineHtml(
@@ -102,62 +84,61 @@ function renderInlineHtml(
 
     const raw = token.raw;
     switch (token.type) {
-      case 'pendingStatus': {
-        const badge = getStatusBadgeStyle('pending', ctx.darkMode);
-        parts.push(
-          `<span class="md-status-badge" style="color:${badge.color};background-color:${badge.backgroundColor};">${escapeHtml(raw)}</span>`
-        );
-        break;
-      }
+      case 'pendingStatus':
       case 'doneStatus': {
-        const badge = getStatusBadgeStyle('done', ctx.darkMode);
-        parts.push(
-          `<span class="md-status-badge" style="color:${badge.color};background-color:${badge.backgroundColor};">${escapeHtml(raw)}</span>`
-        );
+        const badge = getStatusBadgeStyle(token.type === 'pendingStatus' ? 'pending' : 'done', ctx.darkMode);
+        parts.push(`<span class="md-status-badge" style="color:${badge.color};background-color:${badge.backgroundColor};">${escapeHtml(raw)}</span>`);
         break;
       }
-      case 'code': {
+      case 'code':
         parts.push(`<code class="md-inline-code">${escapeHtml(raw.slice(1, -1))}</code>`);
         break;
-      }
-      case 'image': {
+      case 'image':
         parts.push(renderImageHtml(token.imageAlt || '', token.imageUrl || ''));
         break;
-      }
-      case 'displayMath': {
+      case 'displayMath':
         parts.push(renderMathHtml(token.mathExpr || '', true, ctx.mathMap));
         break;
-      }
-      case 'inlineMath': {
+      case 'inlineMath':
         parts.push(renderMathHtml(token.mathExpr || '', false, ctx.mathMap));
         break;
-      }
       case 'bold': {
         const inner = raw.slice(2, -2);
-        if (INNER_PURE_CODE_REGEX.test(inner)) {
-          parts.push(`<code class="md-inline-code md-inline-code-bold">${escapeHtml(inner.slice(1, -1))}</code>`);
-        } else {
-          parts.push(`<strong class="md-bold">${renderInlineHtml(inner, ctx, true)}</strong>`);
-        }
+        parts.push(
+          INNER_PURE_CODE_REGEX.test(inner)
+            ? `<code class="md-inline-code md-inline-code-bold">${escapeHtml(inner.slice(1, -1))}</code>`
+            : `<strong class="md-bold">${renderInlineHtml(inner, ctx, true)}</strong>`
+        );
         break;
       }
-      case 'highlight': {
-        const inner = raw.slice(2, -2);
-        parts.push(`<mark class="md-highlight">${renderInlineHtml(inner, ctx, true)}</mark>`);
+      case 'highlight':
+        parts.push(`<mark class="md-highlight">${renderInlineHtml(raw.slice(2, -2), ctx, true)}</mark>`);
         break;
-      }
-      case 'strikethrough': {
-        const inner = raw.slice(2, -2);
-        parts.push(`<del class="md-strike">${renderInlineHtml(inner, ctx, true)}</del>`);
+      case 'strikethrough':
+        parts.push(`<del class="md-strike">${renderInlineHtml(raw.slice(2, -2), ctx, true)}</del>`);
         break;
-      }
       case 'italic': {
         const inner = raw.slice(1, -1);
-        if (INNER_NESTED_BOLD_REGEX.test(inner)) {
-          parts.push(`<strong class="md-bold"><em>${escapeHtml(inner.slice(2, -2))}</em></strong>`);
-        } else {
-          parts.push(`<em class="md-italic">${escapeHtml(inner)}</em>`);
-        }
+        parts.push(
+          INNER_NESTED_BOLD_REGEX.test(inner)
+            ? `<strong class="md-bold"><em>${escapeHtml(inner.slice(2, -2))}</em></strong>`
+            : `<em class="md-italic">${escapeHtml(inner)}</em>`
+        );
+        break;
+      }
+      case 'footnoteRef': {
+        const fnId = token.footnoteId || raw.slice(2, -1);
+        const safeId = escapeHtml(fnId);
+        const displayNum = ctx.footnotesIndex.refOrderMap.get(fnId);
+        const label = escapeHtml(displayNum !== undefined ? String(displayNum) : fnId);
+        const count = (ctx.footnoteRefCounts.get(fnId) ?? 0) + 1;
+        ctx.footnoteRefCounts.set(fnId, count);
+        const refAnchorId = count === 1 ? `fnref-${safeId}` : `fnref-${safeId}-${count}`;
+        parts.push(
+          ctx.footnotesIndex.definitions.has(fnId)
+            ? `<sup class="md-footnote-ref" id="${refAnchorId}"><a class="md-footnote-ref-link" href="#fn-${safeId}" aria-label="脚注 ${label}">${label}</a></sup>`
+            : `<sup class="md-footnote-ref md-footnote-ref-missing" id="${refAnchorId}"><span class="md-footnote-ref-link" title="未定义脚注 [^${safeId}]">${label}</span></sup>`
+        );
         break;
       }
       case 'wikilink': {
@@ -206,43 +187,33 @@ function renderInlineHtml(
         }
         break;
       }
-      case 'dialogue': {
+      case 'dialogue':
         parts.push(`<span class="md-dialogue">${escapeHtml(raw)}</span>`);
         break;
-      }
-      case 'bracket': {
+      case 'bracket':
         parts.push(`<span class="md-bracket">${escapeHtml(raw)}</span>`);
         break;
-      }
-      case 'aside': {
+      case 'aside':
         parts.push(`<span class="md-aside">${escapeHtml(raw)}</span>`);
         break;
-      }
       case 'url': {
         const safeHref = sanitizeExportUrl(raw);
-        if (safeHref) {
-          parts.push(
-            `<a class="md-link" href="${escapeHtml(safeHref)}" target="_blank" rel="noopener noreferrer">${escapeHtml(raw)}</a>`
-          );
-        } else {
-          parts.push(escapeHtml(raw));
-        }
+        parts.push(
+          safeHref
+            ? `<a class="md-link" href="${escapeHtml(safeHref)}" target="_blank" rel="noopener noreferrer">${escapeHtml(raw)}</a>`
+            : escapeHtml(raw)
+        );
         break;
       }
-      case 'tag': {
-        const leadingSpace = raw.startsWith(' ') ? ' ' : '';
-        const tagText = raw.trim();
-        parts.push(`${leadingSpace}<span class="md-tag">${escapeHtml(tagText)}</span>`);
+      case 'tag':
+        parts.push(`${raw.startsWith(' ') ? ' ' : ''}<span class="md-tag">${escapeHtml(raw.trim())}</span>`);
         break;
-      }
-      case 'number': {
+      case 'number':
         parts.push(`<span class="md-number">${escapeHtml(raw)}</span>`);
         break;
-      }
-      default: {
+      default:
         parts.push(escapeHtml(raw));
         break;
-      }
     }
 
     lastIndex = token.endIndex;
@@ -255,30 +226,21 @@ function renderInlineHtml(
   return parts.join('');
 }
 
-function renderCodeBlockHtml(
-  codeLines: string[],
-  rawLang: string,
-  palette: SemanticPalette,
-  codeBlockStyle: CodeBlockStyleId
-): string {
+function renderCodeBlockHtml(codeLines: string[], rawLang: string, palette: SemanticPalette, codeBlockStyle: CodeBlockStyleId): string {
   const normalizedLang = normalizeCodeLanguage(rawLang);
   const displayLang = escapeHtml(rawLang || 'diagram / code');
-  const terminalDots =
-    codeBlockStyle === 'terminal'
-      ? '<span class="md-code-dot md-code-dot-red"></span><span class="md-code-dot md-code-dot-yellow"></span><span class="md-code-dot md-code-dot-green"></span>'
-      : '';
-
+  const terminalDots = codeBlockStyle === 'terminal'
+    ? '<span class="md-code-dot md-code-dot-red"></span><span class="md-code-dot md-code-dot-yellow"></span><span class="md-code-dot md-code-dot-green"></span>'
+    : '';
   const renderedLines = codeLines
     .map((line) => {
       if (!line) return '<div class="md-code-line">&nbsp;</div>';
-      const tokens = tokenizeCodeLine(line, normalizedLang);
-      const lineHtml = tokens
+      const lineHtml = tokenizeCodeLine(line, normalizedLang)
         .map((tok) => {
           const escaped = escapeHtml(tok.text);
           if (tok.type === 'plain') return escaped;
           const color = getCodeTokenColor(tok.type, palette);
-          const extraClass = tok.type === 'comment' ? ' md-code-comment' : '';
-          return `<span class="md-code-tok-${tok.type}${extraClass}" style="color:${color};">${escaped}</span>`;
+          return `<span class="md-code-tok-${tok.type}${tok.type === 'comment' ? ' md-code-comment' : ''}" style="color:${color};">${escaped}</span>`;
         })
         .join('');
       return `<div class="md-code-line">${lineHtml}</div>`;
@@ -294,27 +256,19 @@ function renderCodeBlockHtml(
 </div>`;
 }
 
-function renderFrontmatterHtml(
-  frontmatter: YamlFrontmatterBlock,
-  mode: 'collapsed' | 'expanded'
-): string {
+function renderFrontmatterHtml(frontmatter: YamlFrontmatterBlock, mode: 'collapsed' | 'expanded'): string {
   const openAttr = mode === 'expanded' ? ' open' : '';
   const rowsHtml = frontmatter.entries
     .map((entry) => {
       const safeKey = escapeHtml(entry.key);
       let valHtml: string;
       if (entry.kind === 'list') {
-        valHtml =
-          entry.values.length > 0
-            ? `<span class="md-frontmatter-chips">${entry.values
-                .map((v) => `<span class="md-frontmatter-chip">${escapeHtml(v)}</span>`)
-                .join('')}</span>`
-            : '<span class="md-frontmatter-empty">—</span>';
+        valHtml = entry.values.length > 0
+          ? `<span class="md-frontmatter-chips">${entry.values.map((v) => `<span class="md-frontmatter-chip">${escapeHtml(v)}</span>`).join('')}</span>`
+          : '<span class="md-frontmatter-empty">—</span>';
       } else {
         const scalar = entry.values[0] ?? entry.rawValue;
-        valHtml = scalar
-          ? `<span class="md-frontmatter-value">${escapeHtml(scalar)}</span>`
-          : '<span class="md-frontmatter-empty">—</span>';
+        valHtml = scalar ? `<span class="md-frontmatter-value">${escapeHtml(scalar)}</span>` : '<span class="md-frontmatter-empty">—</span>';
       }
       return `<div class="md-frontmatter-row"><span class="md-frontmatter-key">${safeKey}</span>${valHtml}</div>`;
     })
@@ -329,6 +283,35 @@ function renderFrontmatterHtml(
 </details>`;
 }
 
+function renderFootnotesSectionHtml(
+  footnotesIndex: FootnotesIndex,
+  inlineCtx: InlineRenderContext
+): string {
+  const defined = footnotesIndex.orderedIds
+    .map((id) => footnotesIndex.definitions.get(id))
+    .filter((d): d is FootnoteDefinition => Boolean(d));
+  if (defined.length === 0) return '';
+
+  const itemsHtml = defined
+    .map((def) => {
+      const safeId = escapeHtml(def.id);
+      const hasRefs = (footnotesIndex.refOccurrences.get(def.id)?.length ?? 0) > 0;
+      const bodyHtml = def.content ? renderInlineHtml(def.content, inlineCtx, true) : '';
+      const backrefHtml = hasRefs
+        ? `<a class="md-footnote-backref" href="#fnref-${safeId}" aria-label="返回脚注 ${def.displayNumber} 引用处" title="返回正文">↩</a>`
+        : '';
+      return `<li class="md-footnote-item" id="fn-${safeId}"><span class="md-footnote-num">${def.displayNumber}</span><div class="md-footnote-content">${bodyHtml}${backrefHtml}</div></li>`;
+    })
+    .join('\n    ');
+
+  return `<section class="md-footnotes" aria-label="脚注列表">
+  <div class="md-footnotes-title"><span>脚注</span><span class="md-footnotes-count">${defined.length}</span></div>
+  <ol class="md-footnotes-list">
+    ${itemsHtml}
+  </ol>
+</section>`;
+}
+
 export function renderMarkdownBodyHtml(
   content: string,
   options: MarkdownToHtmlOptions,
@@ -338,14 +321,22 @@ export function renderMarkdownBodyHtml(
 ): string {
   const lines = content.split('\n');
   const blocks: string[] = [];
+
+  let i = 0;
+  const frontmatter = parseYamlFrontmatterBlock(lines);
+  const footnotesIndex = parseFootnotesIndex(
+    lines,
+    undefined,
+    undefined,
+    frontmatter ? frontmatter.endLineIdx : -1
+  );
   const inlineCtx: InlineRenderContext = {
     palette,
     darkMode: options.darkMode,
     mathMap,
+    footnotesIndex,
+    footnoteRefCounts: new Map<string, number>(),
   };
-
-  let i = 0;
-  const frontmatter = parseYamlFrontmatterBlock(lines);
   const frontmatterDisplayMode: FrontmatterDisplayMode =
     options.frontmatterDisplayMode ?? 'collapsed';
   if (frontmatter) {
@@ -356,6 +347,10 @@ export function renderMarkdownBodyHtml(
   }
 
   while (i < lines.length) {
+    if (footnotesIndex.defLineSet.has(i)) {
+      i++;
+      continue;
+    }
     const line = lines[i];
     const trimmed = line.trim();
 
@@ -572,6 +567,11 @@ export function renderMarkdownBodyHtml(
     // 10. Standard paragraph
     blocks.push(`<p class="md-paragraph">${renderInlineHtml(line, inlineCtx, false)}</p>`);
     i++;
+  }
+
+  if (footnotesIndex.definitions.size > 0) {
+    const footnotesHtml = renderFootnotesSectionHtml(footnotesIndex, inlineCtx);
+    if (footnotesHtml) blocks.push(footnotesHtml);
   }
 
   return blocks.join('\n');

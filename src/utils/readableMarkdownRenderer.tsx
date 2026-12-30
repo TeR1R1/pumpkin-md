@@ -1339,7 +1339,7 @@ const MemoizedRichQuoteOrCalloutBlock = React.memo(
           {quoteTexts.length > 1 && (
             <div
               style={{ color: palette.text }}
-              className="space-y-1.5 text-[0.96em] leading-[1.78] opacity-95"
+              className="space-y-1.5 text-[0.96em] opacity-95"
             >
               {quoteTexts.slice(1).map((text, qIdx) => (
                 <div
@@ -1378,8 +1378,8 @@ const MemoizedRichQuoteOrCalloutBlock = React.memo(
             : 'rounded-r-lg'
         } ${quoteBlockStyle === 'editorial' ? 'italic' : ''} ${
           readableTypography
-            ? 'py-3 pr-5 my-5 space-y-2 leading-[1.82]'
-            : 'py-2 pr-3.5 my-3 space-y-1.5 leading-[1.7]'
+            ? 'py-3 pr-5 my-5 space-y-2'
+            : 'py-2 pr-3.5 my-3 space-y-1.5'
         } opacity-95`}
       >
         {quoteTexts.map((text, qIdx) => (
@@ -1702,14 +1702,12 @@ const MemoizedRichLineBlock = React.memo(
               style={{ paddingLeft: `${indentLevel * 24}px` }}
               className={`flex items-start ${
                 readableTypography
-                  ? 'gap-3.5 my-2.5 leading-[1.82]'
-                  : 'gap-3 my-1.5 leading-[1.7]'
+                  ? 'gap-3.5 my-2.5'
+                  : 'gap-3 my-1.5'
               }`}
             >
               <span
-                className={`inline-flex items-center justify-center shrink-0 ${
-                  readableTypography ? 'h-[1.82em]' : 'h-[1.7em]'
-                }`}
+                className="inline-flex items-center justify-center shrink-0 h-[1lh]"
               >
                 <button
                   type="button"
@@ -1758,16 +1756,14 @@ const MemoizedRichLineBlock = React.memo(
             style={{ paddingLeft: `${indentLevel * 24}px` }}
             className={`flex items-start ${
               readableTypography
-                ? 'gap-3.5 my-2.5 leading-[1.82]'
-                : 'gap-3 my-1.5 leading-[1.7]'
+                ? 'gap-3.5 my-2.5'
+                : 'gap-3 my-1.5'
             }`}
           >
             <span
               aria-hidden="true"
               data-readable-bullet-level={visualLevel}
-              className={`inline-flex items-center justify-center w-[1.1em] shrink-0 select-none ${
-                readableTypography ? 'h-[1.82em]' : 'h-[1.7em]'
-              }`}
+              className="inline-flex items-center justify-center w-[1.1em] shrink-0 select-none h-[1lh]"
             >
               <span
                 style={
@@ -1807,8 +1803,8 @@ const MemoizedRichLineBlock = React.memo(
             style={{ paddingLeft: `${indentLevel * 24}px` }}
             className={`flex items-start ${
               readableTypography
-                ? 'gap-3.5 my-2.5 leading-[1.82]'
-                : 'gap-3 my-1.5 leading-[1.7]'
+                ? 'gap-3.5 my-2.5'
+                : 'gap-3 my-1.5'
             }`}
           >
             <span
@@ -1852,7 +1848,7 @@ const MemoizedRichLineBlock = React.memo(
         onDoubleClick={() => onDoubleClickLine?.(startLineNum)}
         style={{ color: palette.text }}
         className={`${
-          readableTypography ? 'my-3 leading-[1.88]' : 'my-1.5 leading-[1.72]'
+          readableTypography ? 'my-3' : 'my-1.5'
         } break-words`}
       >
         {renderRichInlineTokens(line, palette, key, false, inlineCtx)}
