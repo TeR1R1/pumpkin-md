@@ -1,4 +1,4 @@
-import React, { useRef, useCallback } from 'react';
+import React, { useRef, useCallback, useEffect } from 'react';
 import { writeDocCache } from '../../utils/docCache';
 import {
   applyTextInsertToBackgroundTab,
@@ -62,6 +62,25 @@ export function useDualLayerClipboard({
   applyEditorEdit,
 }: DualLayerClipboardDeps) {
   const plainTextPasteTimestampRef = useRef<number>(0);
+
+  // 开启智能粘贴后于浏览器空闲阶段静默预热富文本转换模块，缩短首次粘贴等待窗口
+  useEffect(() => {
+    if (!expSmartPaste || getCachedHtmlToMarkdown() || typeof window === 'undefined') return;
+    let cancelled = false;
+    const prewarm = () => {
+      if (!cancelled && !getCachedHtmlToMarkdown()) void loadHtmlToMarkdown().catch(() => {});
+    };
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout?: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof win.requestIdleCallback === 'function') {
+      const id = win.requestIdleCallback(prewarm, { timeout: 1500 });
+      return () => { cancelled = true; win.cancelIdleCallback?.(id); };
+    }
+    const timerId = window.setTimeout(prewarm, 600);
+    return () => { cancelled = true; window.clearTimeout(timerId); };
+  }, [expSmartPaste]);
 
   /** 供键盘分发层在 Ctrl/Cmd+Shift+V 时标记纯文本粘贴意图 */
   const markPlainTextPasteIntent = useCallback(() => {
@@ -226,14 +245,46 @@ export function useDualLayerClipboard({
       plainTextPasteTimestampRef.current = 0;
       const bypassSmartTransform = isPlainTextPaste || isCursorInCodeContext(val, start);
 
-      const applyPlainOrSmartPaste = () => {
+      type PasteTarget = { content: string; insertStart: number; insertEnd: number };
+
+      const resolveAsyncPasteTarget = (): PasteTarget | null => {
+        if (activeTabPathRef.current !== targetDocPath) {
+          showToast('已切换文档，智能粘贴已取消');
+          return null;
+        }
+        const latestTab = tabsRef.current.find((t) => t.path === targetDocPath);
+        const latestTa = textareaRef.current;
+        const latestContent =
+          typeof latestTab?.content === 'string'
+            ? latestTab.content
+            : typeof latestTa?.value === 'string'
+            ? latestTa.value
+            : val;
+        const useLatestSel = latestContent !== val;
+        const rawStart = useLatestSel
+          ? (typeof latestTa?.selectionStart === 'number' && Number.isFinite(latestTa.selectionStart)
+              ? latestTa.selectionStart
+              : latestContent.length)
+          : start;
+        const rawEnd = useLatestSel
+          ? (typeof latestTa?.selectionEnd === 'number' && Number.isFinite(latestTa.selectionEnd)
+              ? latestTa.selectionEnd
+              : rawStart)
+          : end;
+        const safeStart = Math.max(0, Math.min(rawStart, latestContent.length));
+        const safeEnd = Math.max(safeStart, Math.min(rawEnd, latestContent.length));
+        return { content: latestContent, insertStart: safeStart, insertEnd: safeEnd };
+      };
+
+      const applyPlainOrSmartPaste = (target: PasteTarget) => {
         if (!pasted) return;
+        const { content: baseVal, insertStart, insertEnd } = target;
         if (expSmartPaste && !bypassSmartTransform && /^https?:\/\/\S+$/i.test(trimmed)) {
-          if (start !== end) {
-            const selected = val.slice(start, end);
+          if (insertStart !== insertEnd) {
+            const selected = baseVal.slice(insertStart, insertEnd);
             const mdLink = `[${selected}](${trimmed})`;
-            const nextVal = val.slice(0, start) + mdLink + val.slice(end);
-            applyEditorEdit(nextVal, start + 1, start + 1 + selected.length, true);
+            const nextVal = baseVal.slice(0, insertStart) + mdLink + baseVal.slice(insertEnd);
+            applyEditorEdit(nextVal, insertStart + 1, insertStart + 1 + selected.length, true);
           } else {
             let host = '链接';
             try {
@@ -242,8 +293,8 @@ export function useDualLayerClipboard({
               // 解析失败时回退默认文案
             }
             const mdLink = `[${host}](${trimmed})`;
-            const nextVal = val.slice(0, start) + mdLink + val.slice(end);
-            const pos = start + mdLink.length;
+            const nextVal = baseVal.slice(0, insertStart) + mdLink + baseVal.slice(insertEnd);
+            const pos = insertStart + mdLink.length;
             applyEditorEdit(nextVal, pos, pos, true);
           }
           showToast('已转换为 Markdown 链接');
@@ -254,12 +305,12 @@ export function useDualLayerClipboard({
           expSmartPaste && !bypassSmartTransform && /\n{3,}/.test(pasted)
             ? pasted.replace(/\r\n/g, '\n').replace(/\n{3,}/g, '\n\n')
             : pasted.replace(/\r\n/g, '\n');
-        const nextVal = val.slice(0, start) + normalized + val.slice(end);
-        const pos = start + normalized.length;
+        const nextVal = baseVal.slice(0, insertStart) + normalized + baseVal.slice(insertEnd);
+        const pos = insertStart + normalized.length;
         applyEditorEdit(nextVal, pos, pos, true);
       };
 
-      const applyFallbackPaste = () => {
+      const applyFallbackPaste = (target: PasteTarget) => {
         const looksDelimitedTable =
           !bypassSmartTransform &&
           /\r?\n/.test(pasted) &&
@@ -270,8 +321,9 @@ export function useDualLayerClipboard({
           if (cachedTableHelpers) {
             const mdTable = cachedTableHelpers.parseDelimitedToMarkdownTable(pasted);
             if (mdTable) {
-              const nextVal = val.slice(0, start) + mdTable + val.slice(end);
-              const pos = start + mdTable.length;
+              const { content: baseVal, insertStart, insertEnd } = target;
+              const nextVal = baseVal.slice(0, insertStart) + mdTable + baseVal.slice(insertEnd);
+              const pos = insertStart + mdTable.length;
               applyEditorEdit(nextVal, pos, pos, true);
               showToast('已智能转换为 Markdown 表格（Ctrl+Z 可撤销）');
               return;
@@ -279,31 +331,33 @@ export function useDualLayerClipboard({
           } else {
             void loadTableAdvancedHelpers()
               .then(({ parseDelimitedToMarkdownTable }) => {
-                if (textareaRef.current?.value !== val) return;
+                const asyncTarget = resolveAsyncPasteTarget();
+                if (!asyncTarget) return;
                 const mdTable = parseDelimitedToMarkdownTable(pasted);
                 if (mdTable) {
-                  const nextVal = val.slice(0, start) + mdTable + val.slice(end);
-                  const pos = start + mdTable.length;
-                  applyEditorEdit(nextVal, pos, pos, true);
+                  const { content: baseVal, insertStart, insertEnd } = asyncTarget;
+                  const nextVal = baseVal.slice(0, insertStart) + mdTable + baseVal.slice(insertEnd);
+                  applyEditorEdit(nextVal, insertStart + mdTable.length, insertStart + mdTable.length, true);
                   showToast('已智能转换为 Markdown 表格（Ctrl+Z 可撤销）');
                   return;
                 }
-                applyPlainOrSmartPaste();
+                applyPlainOrSmartPaste(asyncTarget);
               })
               .catch(() => {
-                if (textareaRef.current?.value !== val) return;
-                applyPlainOrSmartPaste();
+                const asyncTarget = resolveAsyncPasteTarget();
+                if (asyncTarget) applyPlainOrSmartPaste(asyncTarget);
               });
             return;
           }
         }
 
-        applyPlainOrSmartPaste();
+        applyPlainOrSmartPaste(target);
       };
 
-      const applyConvertedHtml = (markdown: string) => {
-        const nextVal = val.slice(0, start) + markdown + val.slice(end);
-        const pos = start + markdown.length;
+      const applyConvertedHtml = (markdown: string, target: PasteTarget) => {
+        const { content: baseVal, insertStart, insertEnd } = target;
+        const nextVal = baseVal.slice(0, insertStart) + markdown + baseVal.slice(insertEnd);
+        const pos = insertStart + markdown.length;
         applyEditorEdit(nextVal, pos, pos, true);
 
         const normalizedPlain = pasted.replace(/\r\n/g, '\n');
@@ -316,26 +370,32 @@ export function useDualLayerClipboard({
           action: {
             label: '改用纯文本',
             onClick: () => {
-              if (activeTabPathRef.current !== targetDocPath) return;
+              if (activeTabPathRef.current !== targetDocPath) {
+                showToast('已切换文档，无法还原为纯文本');
+                return;
+              }
               const latestTab = tabsRef.current.find((t) => t.path === targetDocPath);
               const latestContent = latestTab ? latestTab.content : textareaRef.current?.value;
               if (
                 typeof latestContent !== 'string' ||
-                latestContent.slice(start, start + markdown.length) !== markdown
+                latestContent.slice(insertStart, insertStart + markdown.length) !== markdown
               ) {
+                showToast('文档已修改，无法直接还原为纯文本（可使用 Ctrl+Z 撤销）');
                 return;
               }
               const revertedVal =
-                latestContent.slice(0, start) +
+                latestContent.slice(0, insertStart) +
                 normalizedPlain +
-                latestContent.slice(start + markdown.length);
-              const revertedPos = start + normalizedPlain.length;
+                latestContent.slice(insertStart + markdown.length);
+              const revertedPos = insertStart + normalizedPlain.length;
               applyEditorEdit(revertedVal, revertedPos, revertedPos, true);
               showToast('已还原为纯文本');
             },
           },
         });
       };
+
+      const syncTarget: PasteTarget = { content: val, insertStart: start, insertEnd: end };
 
       if (expSmartPaste && !bypassSmartTransform && pastedHtml.trim().length > 0) {
         const cachedHtmlConverter = getCachedHtmlToMarkdown();
@@ -344,29 +404,30 @@ export function useDualLayerClipboard({
             plainText: pasted,
           });
           if (result.triggered) {
-            applyConvertedHtml(result.markdown);
+            applyConvertedHtml(result.markdown, syncTarget);
             return;
           }
         } else {
           void loadHtmlToMarkdown()
             .then(({ convertHtmlToMarkdown }) => {
-              if (textareaRef.current?.value !== val) return;
+              const asyncTarget = resolveAsyncPasteTarget();
+              if (!asyncTarget) return;
               const result = convertHtmlToMarkdown(pastedHtml, { plainText: pasted });
               if (result.triggered) {
-                applyConvertedHtml(result.markdown);
+                applyConvertedHtml(result.markdown, asyncTarget);
                 return;
               }
-              applyFallbackPaste();
+              applyFallbackPaste(asyncTarget);
             })
             .catch(() => {
-              if (textareaRef.current?.value !== val) return;
-              applyFallbackPaste();
+              const asyncTarget = resolveAsyncPasteTarget();
+              if (asyncTarget) applyFallbackPaste(asyncTarget);
             });
           return;
         }
       }
 
-      applyFallbackPaste();
+      applyFallbackPaste(syncTarget);
     },
     [
       expSmartPaste,
