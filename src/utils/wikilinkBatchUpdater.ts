@@ -6,10 +6,13 @@ import {
   type ParsedDocCache,
 } from './docCache';
 import {
+  applyUnlinkedMentionLinksToContent,
   buildWikilinkRenameMappings,
+  computeShortestUniqueWikilinkTarget,
   getDocFileName,
   isWikilinkScannableDoc,
   rewriteWikilinksInContent,
+  type UnlinkedMentionItem,
   type WikilinkRenameMapping,
 } from './wikilinkHelpers';
 import type { OpenFileTab } from '../types/editor';
@@ -71,6 +74,32 @@ export interface ExecuteWorkspaceWikilinkRewriteParams {
 export interface ExecuteWorkspaceWikilinkRewriteResult {
   aborted: boolean;
   mappings: WikilinkRenameMapping[];
+  updatedDocs: WikilinkUpdatedDocRecord[];
+  totalReplacements: number;
+  failedPaths: string[];
+  skippedConflictPaths: string[];
+  undoRecord: WikilinkBatchUndoRecord | null;
+}
+
+export interface ExecuteUnlinkedMentionLinkParams {
+  provider: Pick<WorkspaceProvider, 'readFile' | 'writeFile'>;
+  workspaceId: string;
+  workspaceEpoch: number;
+  workspaceRootPath: string;
+  targetDocPath: string;
+  workspacePaths: readonly string[];
+  mentions: readonly UnlinkedMentionItem[];
+  openTabs?: readonly OpenFileTab[];
+  getLatestOpenTabs?: () => readonly OpenFileTab[];
+  isStillValid?: () => boolean;
+  onRecordCloudChange?: (path: string, op: 'upsert') => void | Promise<void>;
+  onEmitDocCorpusUpdate?: (event: DocCorpusUpdateEvent) => void;
+  concurrency?: number;
+}
+
+export interface ExecuteUnlinkedMentionLinkResult {
+  aborted: boolean;
+  targetWikilink: string;
   updatedDocs: WikilinkUpdatedDocRecord[];
   totalReplacements: number;
   failedPaths: string[];
@@ -516,6 +545,354 @@ export async function executeWorkspaceWikilinkRewrite(
 }
 
 /**
+ * 将单条或多条未链接提及批量转为最短无歧义 `[[双链]]`：
+ * - 按 `sourcePath` 分组并复用 `computeShortestUniqueWikilinkTarget` 与倒序偏移原文校验；
+ * - 写入前执行工作区 epoch 校验与打开标签页 Compare-And-Swap 基线校验；
+ * - 同步更新 `docCache`、云同步变更队列与反链语料索引，并产出标准 `WikilinkBatchUndoRecord` 供一键撤销。
+ */
+export async function executeWorkspaceUnlinkedMentionLinks(
+  params: ExecuteUnlinkedMentionLinkParams
+): Promise<ExecuteUnlinkedMentionLinkResult> {
+  const {
+    provider,
+    workspaceId,
+    workspaceEpoch,
+    workspaceRootPath,
+    targetDocPath,
+    workspacePaths,
+    mentions,
+    openTabs,
+    getLatestOpenTabs,
+    isStillValid,
+    onRecordCloudChange,
+    onEmitDocCorpusUpdate,
+    concurrency = 8,
+  } = params;
+
+  const readOpenTabs = (): readonly OpenFileTab[] =>
+    getLatestOpenTabs ? getLatestOpenTabs() : (openTabs ?? []);
+
+  const targetWikilink = targetDocPath
+    ? computeShortestUniqueWikilinkTarget(targetDocPath, workspacePaths, {
+        workspaceRootPath,
+      })
+    : '';
+
+  if (!targetDocPath || !targetWikilink || mentions.length === 0) {
+    return {
+      aborted: false,
+      targetWikilink,
+      updatedDocs: [],
+      totalReplacements: 0,
+      failedPaths: [],
+      skippedConflictPaths: [],
+      undoRecord: null,
+    };
+  }
+
+  if (isStillValid && !isStillValid()) {
+    return {
+      aborted: true,
+      targetWikilink,
+      updatedDocs: [],
+      totalReplacements: 0,
+      failedPaths: [],
+      skippedConflictPaths: [],
+      undoRecord: null,
+    };
+  }
+
+  const mentionsByPath = new Map<string, UnlinkedMentionItem[]>();
+  for (const mention of mentions) {
+    if (
+      !mention.sourcePath ||
+      mention.sourcePath === targetDocPath ||
+      !isWikilinkScannableDoc(mention.sourcePath)
+    ) {
+      continue;
+    }
+    const list = mentionsByPath.get(mention.sourcePath);
+    if (list) {
+      list.push(mention);
+    } else {
+      mentionsByPath.set(mention.sourcePath, [mention]);
+    }
+  }
+
+  const targetSourcePaths = Array.from(mentionsByPath.keys());
+  if (targetSourcePaths.length === 0) {
+    return {
+      aborted: false,
+      targetWikilink,
+      updatedDocs: [],
+      totalReplacements: 0,
+      failedPaths: [],
+      skippedConflictPaths: [],
+      undoRecord: null,
+    };
+  }
+
+  const cachedByPath = new Map<string, ParsedDocCache>();
+  try {
+    const cachedList = await listCachedDocsAsync(workspaceId);
+    for (const item of cachedList) {
+      cachedByPath.set(item.path, {
+        content: item.content,
+        dirty: item.dirty,
+        updatedAt: item.updatedAt,
+        isLegacy: false,
+      });
+    }
+  } catch (err) {
+    console.warn('[wikilinkBatchUpdater] 枚举本地文档缓存失败，已回退为直接读取工作区存储:', {
+      workspaceId,
+      error: err,
+    });
+  }
+
+  if (isStillValid && !isStillValid()) {
+    return {
+      aborted: true,
+      targetWikilink,
+      updatedDocs: [],
+      totalReplacements: 0,
+      failedPaths: [],
+      skippedConflictPaths: [],
+      undoRecord: null,
+    };
+  }
+
+  interface PlannedMentionUpdate {
+    path: string;
+    beforeContent: string;
+    afterContent: string;
+    replacementCount: number;
+    wasOpenTab: boolean;
+  }
+
+  const plannedUpdates: PlannedMentionUpdate[] = [];
+  const failedPaths: string[] = [];
+  const skippedConflictPaths: string[] = [];
+  const batchSize = Math.max(1, concurrency);
+
+  for (let i = 0; i < targetSourcePaths.length; i += batchSize) {
+    if (isStillValid && !isStillValid()) {
+      return {
+        aborted: true,
+        targetWikilink,
+        updatedDocs: [],
+        totalReplacements: 0,
+        failedPaths: [],
+        skippedConflictPaths: [],
+        undoRecord: null,
+      };
+    }
+
+    const openTabByPath = buildOpenTabMap(readOpenTabs());
+    const chunk = targetSourcePaths.slice(i, i + batchSize);
+    const results = await Promise.all(
+      chunk.map(async (docPath) => {
+        const docMentions = mentionsByPath.get(docPath) ?? [];
+        const openTab = openTabByPath.get(docPath);
+        let content: string;
+        if (openTab) {
+          content = openTab.content;
+        } else {
+          try {
+            const readRes = await provider.readFile(docPath);
+            const rawContent = typeof readRes.content === 'string' ? readRes.content : '';
+            const mtimeMs = typeof readRes.mtimeMs === 'number' ? readRes.mtimeMs : 0;
+            const cached = cachedByPath.get(docPath) ?? null;
+            const resolved = resolveServerFirstContent(rawContent, mtimeMs, cached);
+            content = resolved.content;
+          } catch {
+            return { kind: 'read-failed' as const, path: docPath };
+          }
+        }
+
+        const patchResult = applyUnlinkedMentionLinksToContent(
+          content,
+          docMentions,
+          targetWikilink
+        );
+
+        if (!patchResult.changed || patchResult.replacementCount === 0) {
+          if (patchResult.skippedMismatchCount > 0) {
+            return { kind: 'conflict' as const, path: docPath };
+          }
+          return { kind: 'unchanged' as const, path: docPath };
+        }
+
+        return {
+          kind: 'planned' as const,
+          update: {
+            path: docPath,
+            beforeContent: content,
+            afterContent: patchResult.content,
+            replacementCount: patchResult.replacementCount,
+            wasOpenTab: Boolean(openTab),
+          },
+        };
+      })
+    );
+
+    for (const res of results) {
+      if (res.kind === 'read-failed') {
+        failedPaths.push(res.path);
+      } else if (res.kind === 'conflict') {
+        skippedConflictPaths.push(res.path);
+      } else if (res.kind === 'planned') {
+        plannedUpdates.push(res.update);
+      }
+    }
+  }
+
+  if (isStillValid && !isStillValid()) {
+    return {
+      aborted: true,
+      targetWikilink,
+      updatedDocs: [],
+      totalReplacements: 0,
+      failedPaths: [],
+      skippedConflictPaths: [],
+      undoRecord: null,
+    };
+  }
+
+  const updatedDocs: WikilinkUpdatedDocRecord[] = [];
+  let totalReplacements = 0;
+  let aborted = false;
+
+  for (let i = 0; i < plannedUpdates.length; i += batchSize) {
+    if (isStillValid && !isStillValid()) {
+      aborted = true;
+      break;
+    }
+
+    const openTabByPath = buildOpenTabMap(readOpenTabs());
+    const chunk = plannedUpdates.slice(i, i + batchSize);
+    const writeResults = await Promise.all(
+      chunk.map(async (plan) => {
+        if (isStillValid && !isStillValid()) {
+          return { kind: 'aborted' as const, plan };
+        }
+
+        const latestTab = openTabByPath.get(plan.path);
+        if (latestTab && latestTab.content !== plan.beforeContent) {
+          return { kind: 'conflict' as const, plan };
+        }
+
+        try {
+          const writeRes = await provider.writeFile(plan.path, plan.afterContent);
+          const mtimeMs =
+            writeRes && typeof writeRes.mtimeMs === 'number' ? writeRes.mtimeMs : Date.now();
+          return { kind: 'written' as const, plan, mtimeMs };
+        } catch {
+          return { kind: 'failed' as const, plan };
+        }
+      })
+    );
+
+    if (isStillValid && !isStillValid()) {
+      aborted = true;
+      break;
+    }
+
+    for (const res of writeResults) {
+      if (isStillValid && !isStillValid()) {
+        aborted = true;
+        break;
+      }
+      if (res.kind === 'aborted') {
+        aborted = true;
+        break;
+      }
+      if (res.kind === 'conflict') {
+        skippedConflictPaths.push(res.plan.path);
+        continue;
+      }
+      if (res.kind === 'failed') {
+        failedPaths.push(res.plan.path);
+        continue;
+      }
+
+      const { plan, mtimeMs } = res;
+      writeDocCache(
+        plan.path,
+        plan.afterContent,
+        {
+          dirty: false,
+          updatedAt: mtimeMs,
+          maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
+        },
+        workspaceId
+      );
+      if (onRecordCloudChange) {
+        void onRecordCloudChange(plan.path, 'upsert');
+      }
+      if (onEmitDocCorpusUpdate) {
+        onEmitDocCorpusUpdate({
+          workspaceId,
+          path: plan.path,
+          content: plan.afterContent,
+          mtimeMs,
+        });
+      }
+      updatedDocs.push({
+        path: plan.path,
+        beforeContent: plan.beforeContent,
+        afterContent: plan.afterContent,
+        replacementCount: plan.replacementCount,
+        mtimeMs,
+        wasOpenTab: plan.wasOpenTab,
+      });
+      totalReplacements += plan.replacementCount;
+    }
+
+    if (aborted) {
+      break;
+    }
+  }
+
+  if (aborted) {
+    return {
+      aborted: true,
+      targetWikilink,
+      updatedDocs,
+      totalReplacements,
+      failedPaths,
+      skippedConflictPaths,
+      undoRecord: null,
+    };
+  }
+
+  const undoRecord: WikilinkBatchUndoRecord | null =
+    updatedDocs.length > 0
+      ? {
+          id: `wl-mention-undo-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          workspaceId,
+          workspaceEpoch,
+          entries: updatedDocs.map((d) => ({
+            path: d.path,
+            beforeContent: d.beforeContent,
+            afterContent: d.afterContent,
+          })),
+          totalReplacements,
+        }
+      : null;
+
+  return {
+    aborted: false,
+    targetWikilink,
+    updatedDocs,
+    totalReplacements,
+    failedPaths,
+    skippedConflictPaths,
+    undoRecord,
+  };
+}
+
+/**
  * 一键撤销最近一次批量双链更新：将全部未发生二次编辑的受影响文档恢复至变更前内容，
  * 并同步写回文件存储、docCache、云同步队列与反链语料索引。
  */
@@ -738,4 +1115,51 @@ export function formatWikilinkUndoToastMessage(params: {
     return `撤销双链更新失败：${formatFileNamesSummary(failedPaths)}`;
   }
   return '没有可撤销的双链更新';
+}
+
+/**
+ * 格式化未链接提及单条/批量转双链结果的轻量 Toast 文案。
+ */
+export function formatUnlinkedMentionLinkToastMessage(params: {
+  updatedDocCount: number;
+  totalReplacements: number;
+  failedPaths: readonly string[];
+  skippedConflictPaths?: readonly string[];
+}): string {
+  const {
+    updatedDocCount,
+    totalReplacements,
+    failedPaths,
+    skippedConflictPaths = [],
+  } = params;
+  const failedCount = failedPaths.length;
+  const skippedCount = skippedConflictPaths.length;
+
+  if (updatedDocCount > 0) {
+    const base = `已将 ${updatedDocCount} 篇文档中的 ${totalReplacements} 处提及转为双链`;
+    if (failedCount === 0 && skippedCount === 0) {
+      return base;
+    }
+    const details: string[] = [];
+    if (skippedCount > 0) {
+      details.push(
+        `${skippedCount} 篇因并发编辑已跳过：${formatFileNamesSummary(skippedConflictPaths)}`
+      );
+    }
+    if (failedCount > 0) {
+      details.push(`${failedCount} 篇写入失败：${formatFileNamesSummary(failedPaths)}`);
+    }
+    return `${base}（${details.join('；')}）`;
+  }
+
+  if (skippedCount > 0 && failedCount > 0) {
+    return `未转换提及：${skippedCount} 篇因并发编辑已跳过（${formatFileNamesSummary(skippedConflictPaths)}），${failedCount} 篇写入失败（${formatFileNamesSummary(failedPaths)}）`;
+  }
+  if (skippedCount > 0) {
+    return `已跳过转换：${skippedCount} 篇文档内容已变更（${formatFileNamesSummary(skippedConflictPaths)}）`;
+  }
+  if (failedCount > 0) {
+    return `转为双链失败：${formatFileNamesSummary(failedPaths)}`;
+  }
+  return '未发现可转换的未链接提及';
 }

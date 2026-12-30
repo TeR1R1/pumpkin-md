@@ -13,6 +13,7 @@ import {
   removeStarredPathsOnDelete,
 } from '../utils/starredPathsHelpers';
 import type { WikilinkBatchUndoRecord } from '../utils/wikilinkBatchUpdater';
+import type { UnlinkedMentionItem } from '../utils/wikilinkHelpers';
 import { requestImmediateOutlineAnalysis } from './useDocumentMetricsAndBacklinks';
 
 let wikilinkBatchUpdaterPromise: Promise<typeof import('../utils/wikilinkBatchUpdater')> | null = null;
@@ -656,6 +657,222 @@ export function useFileTreeOperations({
     }
   };
 
+  const handleLinkUnlinkedMentions = async (
+    targetDocPath: string,
+    mentions: readonly UnlinkedMentionItem[]
+  ) => {
+    if (!targetDocPath || mentions.length === 0) return;
+
+    const wsId = activeWorkspaceIdRef.current;
+    const epoch = workspaceEpochRef.current;
+    const isStillValid = () =>
+      activeWorkspaceIdRef.current === wsId && workspaceEpochRef.current === epoch;
+
+    const provider = workspaceProviderRef.current;
+
+    let wikilinkBatchUpdater: typeof import('../utils/wikilinkBatchUpdater');
+    try {
+      wikilinkBatchUpdater = await loadWikilinkBatchUpdater();
+    } catch (err) {
+      console.warn('[useFileTreeOperations] 加载双链批量更新模块失败:', err);
+      if (isStillValid()) {
+        showToast('转为双链失败：无法加载双链更新模块');
+      }
+      return;
+    }
+
+    if (!isStillValid()) {
+      return;
+    }
+
+    const workspacePaths = mergeUniquePaths(
+      Array.from(collectTreeFilePaths(tree)),
+      tabsRef.current.map((t) => t.path)
+    );
+
+    const linkResult = await wikilinkBatchUpdater.executeWorkspaceUnlinkedMentionLinks({
+      provider,
+      workspaceId: wsId,
+      workspaceEpoch: epoch,
+      workspaceRootPath: activeWorkspaceRootPath,
+      targetDocPath,
+      workspacePaths,
+      mentions,
+      getLatestOpenTabs: () => tabsRef.current,
+      isStillValid,
+      onRecordCloudChange: (docPath, op) => cloudSync.recordLocalChange(docPath, op),
+      onEmitDocCorpusUpdate: emitDocCorpusUpdate,
+    });
+
+    if (linkResult.aborted || !isStillValid()) {
+      return;
+    }
+
+    let skippedConflictPaths = [...linkResult.skippedConflictPaths];
+
+    if (linkResult.updatedDocs.length > 0) {
+      const updatesByPath = new Map<
+        string,
+        { expectedBeforeContent: string; content: string; mtimeMs: number }
+      >();
+      for (const doc of linkResult.updatedDocs) {
+        updatesByPath.set(doc.path, {
+          expectedBeforeContent: doc.beforeContent,
+          content: doc.afterContent,
+          mtimeMs: doc.mtimeMs,
+        });
+      }
+
+      const tabPreview = wikilinkBatchUpdater.applyBatchContentUpdatesToTabs(
+        tabsRef.current,
+        updatesByPath
+      );
+      skippedConflictPaths = mergeUniquePaths(
+        skippedConflictPaths,
+        tabPreview.skippedConflictPaths
+      );
+
+      if (!isStillValid()) {
+        return;
+      }
+
+      setTabs((prev) => {
+        if (!isStillValid()) {
+          return prev;
+        }
+        return wikilinkBatchUpdater.applyBatchContentUpdatesToTabs(prev, updatesByPath).tabs;
+      });
+
+      const currentActivePath = activeTabPathRef.current;
+      const activeUpdate = currentActivePath ? updatesByPath.get(currentActivePath) : undefined;
+      if (
+        isStillValid() &&
+        activeUpdate &&
+        currentActivePath &&
+        tabPreview.updatedPaths.includes(currentActivePath)
+      ) {
+        requestImmediateOutlineAnalysis(currentActivePath, activeUpdate.content);
+      }
+
+      if (!isStillValid()) {
+        return;
+      }
+      await fetchTree(false);
+    }
+
+    if (!isStillValid()) {
+      return;
+    }
+
+    const toastMsg = wikilinkBatchUpdater.formatUnlinkedMentionLinkToastMessage({
+      updatedDocCount: linkResult.updatedDocs.length,
+      totalReplacements: linkResult.totalReplacements,
+      failedPaths: linkResult.failedPaths,
+      skippedConflictPaths,
+    });
+
+    const undoRecord: WikilinkBatchUndoRecord | null = linkResult.undoRecord;
+    if (undoRecord) {
+      let undoInFlight = false;
+      showToast(toastMsg, {
+        durationMs: 6500,
+        action: {
+          label: '撤销',
+          onClick: async () => {
+            if (undoInFlight) return;
+            undoInFlight = true;
+            const isUndoStillValid = () =>
+              activeWorkspaceIdRef.current === undoRecord.workspaceId &&
+              workspaceEpochRef.current === undoRecord.workspaceEpoch;
+            if (!isUndoStillValid()) {
+              showToast('工作区已切换，无法撤销上次双链更新');
+              return;
+            }
+            const undoRes = await wikilinkBatchUpdater.undoWorkspaceWikilinkRewrite({
+              provider: workspaceProviderRef.current,
+              record: undoRecord,
+              getLatestOpenTabs: () => tabsRef.current,
+              isStillValid: isUndoStillValid,
+              onRecordCloudChange: (docPath, op) => cloudSync.recordLocalChange(docPath, op),
+              onEmitDocCorpusUpdate: emitDocCorpusUpdate,
+            });
+            if (undoRes.aborted || !isUndoStillValid()) {
+              return;
+            }
+
+            let undoSkippedConflictPaths = [...undoRes.skippedConflictPaths];
+
+            if (undoRes.restoredDocs.length > 0) {
+              const restoredByPath = new Map<
+                string,
+                { expectedBeforeContent: string; content: string; mtimeMs: number }
+              >();
+              for (const doc of undoRes.restoredDocs) {
+                restoredByPath.set(doc.path, {
+                  expectedBeforeContent: doc.expectedBeforeContent,
+                  content: doc.content,
+                  mtimeMs: doc.mtimeMs,
+                });
+              }
+
+              const undoTabPreview = wikilinkBatchUpdater.applyBatchContentUpdatesToTabs(
+                tabsRef.current,
+                restoredByPath
+              );
+              undoSkippedConflictPaths = mergeUniquePaths(
+                undoSkippedConflictPaths,
+                undoTabPreview.skippedConflictPaths
+              );
+
+              if (!isUndoStillValid()) {
+                return;
+              }
+
+              setTabs((prev) => {
+                if (!isUndoStillValid()) {
+                  return prev;
+                }
+                return wikilinkBatchUpdater.applyBatchContentUpdatesToTabs(prev, restoredByPath)
+                  .tabs;
+              });
+
+              const curActive = activeTabPathRef.current;
+              const activeRestored = curActive ? restoredByPath.get(curActive) : undefined;
+              if (
+                isUndoStillValid() &&
+                activeRestored &&
+                curActive &&
+                undoTabPreview.updatedPaths.includes(curActive)
+              ) {
+                requestImmediateOutlineAnalysis(curActive, activeRestored.content);
+              }
+
+              if (!isUndoStillValid()) {
+                return;
+              }
+              await fetchTree(false);
+            }
+
+            if (!isUndoStillValid()) {
+              return;
+            }
+
+            showToast(
+              wikilinkBatchUpdater.formatWikilinkUndoToastMessage({
+                restoredDocCount: undoRes.restoredDocs.length,
+                totalReplacements: undoRecord.totalReplacements,
+                failedPaths: undoRes.failedPaths,
+                skippedConflictPaths: undoSkippedConflictPaths,
+              })
+            );
+          },
+        },
+      });
+    } else {
+      showToast(toastMsg);
+    }
+  };
+
   return {
     handleConfirmCreate,
     handleConfirmRename,
@@ -663,6 +880,7 @@ export function useFileTreeOperations({
     handleMoveNode,
     handleDuplicateFile,
     handleImportExternalFiles,
+    handleLinkUnlinkedMentions,
   };
 }
 

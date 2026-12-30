@@ -2,6 +2,7 @@ import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Check,
+  ChevronRight,
   FlaskConical,
   GripVertical,
   Link2,
@@ -113,6 +114,9 @@ export const OutlineRailView = React.memo(function OutlineRailView({
     currentCollapsedHeadingSet,
     toggleHeadingCollapse,
     backlinks,
+    unlinkedMentions,
+    linkUnlinkedMention,
+    linkAllUnlinkedMentions,
     activeHeadingLine,
     handleLineJump,
     moveHeadingSection,
@@ -151,7 +155,7 @@ export const OutlineRailView = React.memo(function OutlineRailView({
     !hasActiveModal &&
     !outlineSplitLayout.hiddenForNarrowSplit &&
     showOutlineRail &&
-    (headings.length > 0 || backlinks.length > 0) &&
+    (headings.length > 0 || backlinks.length > 0 || unlinkedMentions.length > 0) &&
     hasCurrentDoc;
 
   React.useEffect(() => {
@@ -173,6 +177,37 @@ export const OutlineRailView = React.memo(function OutlineRailView({
   const activeDragCleanupRef = React.useRef<(() => void) | null>(null);
   const [focusedTickIdx, setFocusedTickIdx] = React.useState<number | null>(null);
   const [focusedHeadingLineIdx, setFocusedHeadingLineIdx] = React.useState<number | null>(null);
+  const [unlinkedMentionsExpanded, setUnlinkedMentionsExpanded] = React.useState(false);
+  const [linkingMentions, setLinkingMentions] = React.useState(false);
+
+  React.useEffect(() => {
+    if (unlinkedMentions.length === 0) {
+      setUnlinkedMentionsExpanded(false);
+    }
+  }, [unlinkedMentions.length]);
+
+  const handleLinkSingleMention = React.useCallback(
+    async (item: (typeof unlinkedMentions)[number]) => {
+      if (linkingMentions) return;
+      setLinkingMentions(true);
+      try {
+        await linkUnlinkedMention(item);
+      } finally {
+        setLinkingMentions(false);
+      }
+    },
+    [linkingMentions, linkUnlinkedMention]
+  );
+
+  const handleLinkAllMentions = React.useCallback(async () => {
+    if (linkingMentions || unlinkedMentions.length === 0) return;
+    setLinkingMentions(true);
+    try {
+      await linkAllUnlinkedMentions();
+    } finally {
+      setLinkingMentions(false);
+    }
+  }, [linkingMentions, unlinkedMentions.length, linkAllUnlinkedMentions]);
 
   React.useEffect(() => {
     const activeEl = typeof document !== 'undefined' ? (document.activeElement as Node | null) : null;
@@ -638,7 +673,11 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                     return (
                       <button
                         type="button"
-                        aria-label={`展开反向引用大纲 (${backlinks.length})`}
+                        aria-label={
+                          backlinks.length > 0
+                            ? `展开反向引用大纲 (${backlinks.length})`
+                            : `展开未链接提及大纲 (${unlinkedMentions.length})`
+                        }
                         onClick={() => setOutlineFocused(true)}
                         className="relative h-[2px] w-5 flex items-center justify-end cursor-pointer rounded-full focus-ring-surface"
                       >
@@ -735,7 +774,9 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                       <span className="text-[11px] font-medium tabular-nums text-[var(--text-muted)]">
                         {headings.length > 0
                           ? `章节大纲 (${headings.length})`
-                          : `反向引用 (${backlinks.length})`}
+                          : backlinks.length > 0
+                          ? `反向引用 (${backlinks.length})`
+                          : `未链接提及 (${unlinkedMentions.length})`}
                       </span>
                       <button
                         type="button"
@@ -1027,6 +1068,108 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                             </button>
                           ))}
                         </div>
+                      </div>
+                    </SmoothCollapse>
+
+                    {/* 潜在未链接提及区块：默认折叠，按需平滑展开并支持单条/批量一键转双链 */}
+                    <SmoothCollapse open={unlinkedMentions.length > 0}>
+                      <div
+                        data-testid="outline-unlinked-mentions-section"
+                        className={headings.length > 0 || backlinks.length > 0 ? 'mt-3 pt-2' : ''}
+                      >
+                        <div className="flex items-center justify-between gap-2 px-2 pb-1.5">
+                          <button
+                            type="button"
+                            data-testid="outline-unlinked-mentions-toggle"
+                            aria-expanded={unlinkedMentionsExpanded}
+                            onClick={() => setUnlinkedMentionsExpanded((v) => !v)}
+                            className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors duration-150 cursor-pointer rounded-md py-0.5 focus-ring-surface min-w-0"
+                          >
+                            <motion.span
+                              animate={{ rotate: unlinkedMentionsExpanded ? 90 : 0 }}
+                              transition={reducedMotion ? INSTANT_TRANSITION : uiSpring}
+                              className="inline-flex shrink-0"
+                            >
+                              <ChevronRight className="w-3 h-3" />
+                            </motion.span>
+                            <span className="truncate">
+                              未链接提及 (
+                              <span className="font-editorial-mono tabular-nums">
+                                {unlinkedMentions.length}
+                              </span>
+                              )
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            data-testid="outline-link-all-mentions-btn"
+                            disabled={linkingMentions}
+                            onClick={() => void handleLinkAllMentions()}
+                            title={`将全部 ${unlinkedMentions.length} 处未链接提及转为双链`}
+                            className="px-1.5 py-0.5 rounded-md text-[11px] font-medium text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft)] transition-colors duration-150 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 shrink-0 focus-ring-surface"
+                          >
+                            全部链接
+                          </button>
+                        </div>
+
+                        <SmoothCollapse open={unlinkedMentionsExpanded}>
+                          <div
+                            data-testid="outline-unlinked-mentions-list"
+                            className="max-h-44 overflow-y-auto space-y-1 pr-0.5"
+                          >
+                            {unlinkedMentions.map((item, idx) => (
+                              <div
+                                key={`${item.sourcePath}:${item.line}:${item.offset}:${idx}`}
+                                data-testid="outline-unlinked-mention-item"
+                                data-mention-source={item.sourcePath}
+                                className="group flex items-start gap-1.5 px-2 py-1.5 rounded-xl transition-colors duration-100 hover:bg-[var(--surface-hover)]"
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    openFileAtLocation(
+                                      item.sourcePath,
+                                      item.line,
+                                      item.offset,
+                                      item.length
+                                    )
+                                  }
+                                  title={
+                                    item.isAliasMatch
+                                      ? `打开「${item.sourceTitle}」第 ${item.line} 行（别名「${item.matchedText}」）`
+                                      : `打开「${item.sourceTitle}」第 ${item.line} 行`
+                                  }
+                                  className="flex-1 min-w-0 text-left cursor-pointer rounded-md focus-ring-surface"
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-xs font-medium text-[var(--text-primary)] group-hover:text-[var(--accent-primary)] truncate">
+                                      {item.sourceTitle}
+                                    </span>
+                                    <span className="text-[11px] font-editorial-mono tabular-nums text-[var(--text-muted)] shrink-0">
+                                      L{item.line}
+                                    </span>
+                                  </div>
+                                  <div className="text-[11px] text-[var(--text-muted)] truncate mt-0.5">
+                                    {item.snippet}
+                                  </div>
+                                </button>
+                                <button
+                                  type="button"
+                                  data-testid="outline-link-mention-btn"
+                                  disabled={linkingMentions}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    void handleLinkSingleMention(item);
+                                  }}
+                                  title={`将「${item.matchedText}」转为双链`}
+                                  className="px-1.5 py-0.5 mt-0.5 rounded-md text-[11px] font-medium shrink-0 text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft)] transition-[opacity,background-color,color] duration-150 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 focus-ring-surface"
+                                >
+                                  链接
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        </SmoothCollapse>
                       </div>
                     </SmoothCollapse>
                     </SmoothResizeContainer>

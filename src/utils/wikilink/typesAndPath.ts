@@ -26,6 +26,24 @@ export interface BacklinkItem {
   alias?: string;
 }
 
+export interface UnlinkedMentionTerm {
+  term: string;
+  termLower: string;
+  isAlias: boolean;
+}
+
+export interface UnlinkedMentionItem {
+  sourcePath: string;
+  sourceName: string;
+  sourceTitle: string;
+  line: number;
+  offset: number;
+  length: number;
+  matchedText: string;
+  isAliasMatch: boolean;
+  snippet: string;
+}
+
 export interface WikilinkCandidate {
   path: string;
   name: string;
@@ -165,7 +183,7 @@ export function fuzzySubsequenceScore(queryLower: string, textLower: string): nu
   return qi === queryLower.length ? score : 0;
 }
 
-function buildSnippet(lineText: string, maxLength = 76): string {
+export function buildSnippet(lineText: string, maxLength = 76): string {
   const collapsed = lineText.trim().replace(/\s+/g, ' ');
   if (collapsed.length <= maxLength) return collapsed;
   return `${collapsed.slice(0, maxLength - 1)}…`;

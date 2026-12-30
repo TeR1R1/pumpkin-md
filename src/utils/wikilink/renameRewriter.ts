@@ -344,3 +344,98 @@ export function rewriteWikilinksInContent(
     changed: appliedCount > 0 && nextContent !== content,
   };
 }
+
+export interface UnlinkedMentionPatchTarget {
+  offset: number;
+  length: number;
+  matchedText: string;
+  isAliasMatch: boolean;
+}
+
+export interface ApplyUnlinkedMentionLinksResult {
+  content: string;
+  replacementCount: number;
+  skippedMismatchCount: number;
+  changed: boolean;
+}
+
+/**
+ * 为未链接提及生成目标双链文本：
+ * - 若命中原文与最短无歧义目标完全一致且非别名命中，生成 `[[目标]]`；
+ * - 若为别名命中、大小写不同或目标含子目录消歧路径，生成 `[[目标|原文]]` 以完整保留原文措辞。
+ */
+export function formatUnlinkedMentionWikilink(
+  shortestTarget: string,
+  matchedText: string,
+  isAliasMatch: boolean
+): string {
+  const cleanTarget = shortestTarget.trim();
+  if (!cleanTarget) return matchedText;
+  if (!isAliasMatch && cleanTarget === matchedText) {
+    return `[[${cleanTarget}]]`;
+  }
+  return `[[${cleanTarget}|${matchedText}]]`;
+}
+
+/**
+ * 按倒序偏移量将指定未链接提及安全替换为 `[[...]]` 双链：
+ * - 替换前严格校验 `content.slice(offset, offset + length) === matchedText`，防止并发编辑导致错位破坏；
+ * - 自动跳过重叠区间或越界偏移，并统计未命中校验的跳过数量。
+ */
+export function applyUnlinkedMentionLinksToContent(
+  content: string,
+  mentions: readonly UnlinkedMentionPatchTarget[],
+  shortestTarget: string
+): ApplyUnlinkedMentionLinksResult {
+  const cleanTarget = shortestTarget.trim();
+  if (!content || !cleanTarget || mentions.length === 0) {
+    return {
+      content,
+      replacementCount: 0,
+      skippedMismatchCount: 0,
+      changed: false,
+    };
+  }
+
+  const sorted = [...mentions].sort((a, b) => b.offset - a.offset);
+  let nextContent = content;
+  let lastAppliedStart = Number.POSITIVE_INFINITY;
+  let replacementCount = 0;
+  let skippedMismatchCount = 0;
+
+  for (const mention of sorted) {
+    const start = mention.offset;
+    const end = mention.offset + mention.length;
+    if (
+      start < 0 ||
+      mention.length <= 0 ||
+      end > nextContent.length ||
+      end > lastAppliedStart
+    ) {
+      skippedMismatchCount++;
+      continue;
+    }
+
+    const actualSlice = nextContent.slice(start, end);
+    if (actualSlice !== mention.matchedText) {
+      skippedMismatchCount++;
+      continue;
+    }
+
+    const replacement = formatUnlinkedMentionWikilink(
+      cleanTarget,
+      mention.matchedText,
+      mention.isAliasMatch
+    );
+    nextContent = nextContent.slice(0, start) + replacement + nextContent.slice(end);
+    lastAppliedStart = start;
+    replacementCount++;
+  }
+
+  return {
+    content: nextContent,
+    replacementCount,
+    skippedMismatchCount,
+    changed: replacementCount > 0 && nextContent !== content,
+  };
+}

@@ -1,12 +1,25 @@
 import {
+  findYamlFrontmatterEndLine,
+  parseYamlFrontmatterBlock,
+} from '../frontmatterAndFootnoteHelpers';
+import {
+  tokenizeInlineMarkdown,
+  type InlineMarkdownTokenType,
+} from '../markdownGrammar';
+import {
+  buildSnippet,
   extractWikilinksFromContent,
+  FENCE_OPEN_OR_CLOSE_RE,
   fuzzySubsequenceScore,
   getDocDisplayTitle,
   getDocFileName,
   getDocParentDir,
+  isWikilinkScannableDoc,
   normalizeWikilinkTarget,
   parseWikilinkTarget,
   type BacklinkItem,
+  type UnlinkedMentionItem,
+  type UnlinkedMentionTerm,
   type WikilinkCandidate,
   type WikilinkOccurrence,
 } from './typesAndPath';
@@ -87,6 +100,438 @@ export function computeBacklinksForDoc(
   });
 
   return backlinks;
+}
+
+export const DEFAULT_MAX_UNLINKED_MENTIONS_PER_DOC = 20;
+export const DEFAULT_MAX_UNLINKED_MENTIONS_TOTAL = 200;
+
+const LEADING_FRONTMATTER_START_RE = /^(?:\uFEFF)?---(?:\r?\n)/;
+const DISPLAY_MATH_FENCE_RE = /^\s*\$\$\s*$/;
+const REF_LINK_DEF_RE = /^\s*\[[^\]\n]+\]:\s+\S+/;
+
+const SKIPPED_INLINE_TOKEN_TYPES = new Set<InlineMarkdownTokenType>([
+  'code',
+  'image',
+  'displayMath',
+  'inlineMath',
+  'footnoteRef',
+  'wikilink',
+  'link',
+  'url',
+  'tag',
+  'pendingStatus',
+  'doneStatus',
+]);
+
+function isAsciiWordCharCode(code: number): boolean {
+  return (
+    (code >= 48 && code <= 57) ||
+    (code >= 65 && code <= 90) ||
+    (code >= 97 && code <= 122) ||
+    code === 95
+  );
+}
+
+/**
+ * 从文档前置 YAML Frontmatter 中提取 `aliases` / `alias` 字段列表（兼容行内数组、多行列表及单值标量）。
+ */
+export function extractDocAliasesFromContent(content: string): string[] {
+  if (!content || !LEADING_FRONTMATTER_START_RE.test(content)) {
+    return [];
+  }
+  const lines = content.split('\n');
+  const block = parseYamlFrontmatterBlock(lines);
+  if (!block || block.entries.length === 0) {
+    return [];
+  }
+
+  const aliases: string[] = [];
+  const seenLower = new Set<string>();
+
+  for (const entry of block.entries) {
+    const keyLower = entry.key.trim().toLowerCase();
+    if (keyLower !== 'aliases' && keyLower !== 'alias') {
+      continue;
+    }
+    for (const rawVal of entry.values) {
+      const trimmed = rawVal.trim();
+      if (!trimmed) continue;
+      const lower = trimmed.toLowerCase();
+      if (seenLower.has(lower)) continue;
+      seenLower.add(lower);
+      aliases.push(trimmed);
+    }
+  }
+
+  return aliases;
+}
+
+/**
+ * 合并文档显示标题（`getDocDisplayTitle`）与 Frontmatter 别名，去重、过滤空白及长度 `< 2` 的过短词项，
+ * 并按词长降序排序（防止短别名抢占完整标题）。
+ */
+export function buildUnlinkedMentionTerms(
+  targetDocPath: string,
+  targetDocContent?: string
+): UnlinkedMentionTerm[] {
+  if (!targetDocPath) return [];
+
+  const title = getDocDisplayTitle(targetDocPath).trim();
+  const aliases = targetDocContent ? extractDocAliasesFromContent(targetDocContent) : [];
+
+  const terms: UnlinkedMentionTerm[] = [];
+  const seenLower = new Set<string>();
+
+  const pushTerm = (raw: string, isAlias: boolean) => {
+    const trimmed = raw.trim();
+    if (trimmed.length < 2) return;
+    const lower = trimmed.toLowerCase();
+    if (seenLower.has(lower)) return;
+    seenLower.add(lower);
+    terms.push({ term: trimmed, termLower: lower, isAlias });
+  };
+
+  pushTerm(title, false);
+  for (const alias of aliases) {
+    pushTerm(alias, true);
+  }
+
+  terms.sort((a, b) => {
+    if (b.term.length !== a.term.length) {
+      return b.term.length - a.term.length;
+    }
+    if (a.isAlias !== b.isAlias) {
+      return a.isAlias ? 1 : -1;
+    }
+    return a.termLower.localeCompare(b.termLower, 'zh-CN');
+  });
+
+  return terms;
+}
+
+function collectProtectedInlineRanges(
+  segment: string,
+  baseOffset: number,
+  out: Array<[number, number]>
+): void {
+  if (!segment) return;
+  const tokens = tokenizeInlineMarkdown(segment);
+  if (tokens.length === 0) return;
+
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i];
+    if (SKIPPED_INLINE_TOKEN_TYPES.has(tok.type)) {
+      out.push([baseOffset + tok.index, baseOffset + tok.endIndex]);
+      continue;
+    }
+
+    // 标准相对路径 Markdown 链接 `[text](path.md)`：tokenizeInlineMarkdown 仅将 http/setting/action 识别为 link，
+    // 其余 `[...](...)` 会拆为紧邻的 bracket + aside，此处一并保护跳过
+    if (
+      tok.type === 'bracket' &&
+      tok.raw.startsWith('[') &&
+      i + 1 < tokens.length
+    ) {
+      const nextTok = tokens[i + 1];
+      if (
+        nextTok.type === 'aside' &&
+        nextTok.raw.startsWith('(') &&
+        nextTok.index === tok.endIndex
+      ) {
+        out.push([baseOffset + tok.index, baseOffset + nextTok.endIndex]);
+        i++;
+        continue;
+      }
+    }
+
+    if (
+      tok.type === 'bold' ||
+      tok.type === 'highlight' ||
+      tok.type === 'strikethrough'
+    ) {
+      out.push([baseOffset + tok.index, baseOffset + tok.index + 2]);
+      out.push([baseOffset + tok.endIndex - 2, baseOffset + tok.endIndex]);
+      collectProtectedInlineRanges(tok.raw.slice(2, -2), baseOffset + tok.index + 2, out);
+    } else if (tok.type === 'italic') {
+      out.push([baseOffset + tok.index, baseOffset + tok.index + 1]);
+      out.push([baseOffset + tok.endIndex - 1, baseOffset + tok.endIndex]);
+      collectProtectedInlineRanges(tok.raw.slice(1, -1), baseOffset + tok.index + 1, out);
+    } else if (
+      tok.type === 'dialogue' ||
+      tok.type === 'bracket' ||
+      tok.type === 'aside'
+    ) {
+      collectProtectedInlineRanges(tok.raw.slice(1, -1), baseOffset + tok.index + 1, out);
+    }
+  }
+}
+
+const INLINE_HASH_TAG_RE = /(?:^|[^\w/])(#[\u4e00-\u9fa5A-Za-z0-9_-]+)/g;
+
+function buildScannableLineSpans(line: string): Array<[number, number]> {
+  if (!line) return [];
+  const protectedRanges: Array<[number, number]> = [];
+  collectProtectedInlineRanges(line, 0, protectedRanges);
+  if (line.includes('#')) {
+    INLINE_HASH_TAG_RE.lastIndex = 0;
+    let tagMatch: RegExpExecArray | null;
+    while ((tagMatch = INLINE_HASH_TAG_RE.exec(line)) !== null) {
+      const hashStart = tagMatch.index + tagMatch[0].length - tagMatch[1].length;
+      protectedRanges.push([hashStart, hashStart + tagMatch[1].length]);
+    }
+  }
+  if (protectedRanges.length === 0) {
+    return [[0, line.length]];
+  }
+
+  protectedRanges.sort((a, b) => a[0] - b[0]);
+  const merged: Array<[number, number]> = [];
+  for (const range of protectedRanges) {
+    if (range[1] <= range[0]) continue;
+    const prev = merged[merged.length - 1];
+    if (prev && range[0] <= prev[1]) {
+      if (range[1] > prev[1]) prev[1] = range[1];
+    } else {
+      merged.push([range[0], range[1]]);
+    }
+  }
+
+  const spans: Array<[number, number]> = [];
+  let cursor = 0;
+  for (const [pStart, pEnd] of merged) {
+    if (pStart > cursor) {
+      spans.push([cursor, pStart]);
+    }
+    if (pEnd > cursor) {
+      cursor = pEnd;
+    }
+  }
+  if (cursor < line.length) {
+    spans.push([cursor, line.length]);
+  }
+  return spans;
+}
+
+/**
+ * 在单篇文档正文中扫描词法安全的未链接提及：
+ * - 跳过前置 YAML Frontmatter、围栏代码块、多行数学块、引用链接定义及行内代码/双链/链接/图片/公式/URL/标签；
+ * - ASCII 词项启用词边界校验且英文忽略大小写，中文及混合词项支持自然边界匹配；
+ * - 按词长降序优先匹配并避免重叠，受 `maxPerDoc` 上限保护。
+ */
+export function findUnlinkedMentionsInContent(
+  sourcePath: string,
+  content: string,
+  terms: readonly UnlinkedMentionTerm[],
+  maxPerDoc = DEFAULT_MAX_UNLINKED_MENTIONS_PER_DOC
+): UnlinkedMentionItem[] {
+  if (!sourcePath || !content || terms.length === 0 || maxPerDoc <= 0) {
+    return [];
+  }
+
+  const contentLower = content.toLowerCase();
+  let anyTermPresent = false;
+  for (const t of terms) {
+    if (contentLower.includes(t.termLower)) {
+      anyTermPresent = true;
+      break;
+    }
+  }
+  if (!anyTermPresent) {
+    return [];
+  }
+
+  const preparedTerms = terms.map((t) => ({
+    ...t,
+    startsWithAsciiWord: isAsciiWordCharCode(t.term.charCodeAt(0)),
+    endsWithAsciiWord: isAsciiWordCharCode(t.term.charCodeAt(t.term.length - 1)),
+  }));
+
+  const lines = content.split('\n');
+  const fmEndLine = findYamlFrontmatterEndLine(lines);
+  const startLineIdx = fmEndLine >= 0 ? fmEndLine + 1 : 0;
+
+  let lineStartOffset = 0;
+  for (let i = 0; i < startLineIdx; i++) {
+    lineStartOffset += lines[i].length + 1;
+  }
+
+  const sourceName = getDocFileName(sourcePath);
+  const sourceTitle = getDocDisplayTitle(sourcePath);
+  const results: UnlinkedMentionItem[] = [];
+
+  let inFencedCode = false;
+  let inDisplayMath = false;
+
+  for (let i = startLineIdx; i < lines.length; i++) {
+    const line = lines[i];
+    if (FENCE_OPEN_OR_CLOSE_RE.test(line)) {
+      inFencedCode = !inFencedCode;
+      lineStartOffset += line.length + 1;
+      continue;
+    }
+    if (!inFencedCode && DISPLAY_MATH_FENCE_RE.test(line)) {
+      inDisplayMath = !inDisplayMath;
+      lineStartOffset += line.length + 1;
+      continue;
+    }
+
+    if (!inFencedCode && !inDisplayMath && line.trim().length > 0 && !REF_LINK_DEF_RE.test(line)) {
+      const lineLower = line.toLowerCase();
+      let lineHasCandidate = false;
+      for (const t of preparedTerms) {
+        if (lineLower.includes(t.termLower)) {
+          lineHasCandidate = true;
+          break;
+        }
+      }
+
+      if (lineHasCandidate) {
+        const spans = buildScannableLineSpans(line);
+        const lineMatches: Array<{
+          start: number;
+          end: number;
+          matchedText: string;
+          isAliasMatch: boolean;
+        }> = [];
+
+        for (const [spanStart, spanEnd] of spans) {
+          const spanLower = lineLower.slice(spanStart, spanEnd);
+          const claimed: Array<[number, number]> = [];
+
+          for (const t of preparedTerms) {
+            const needle = t.termLower;
+            const needleLen = needle.length;
+            let searchFrom = 0;
+
+            while (searchFrom <= spanLower.length - needleLen) {
+              const foundRel = spanLower.indexOf(needle, searchFrom);
+              if (foundRel < 0) break;
+
+              const absStart = spanStart + foundRel;
+              const absEnd = absStart + needleLen;
+              searchFrom = foundRel + 1;
+
+              // ASCII 词边界校验
+              if (
+                t.startsWithAsciiWord &&
+                absStart > 0 &&
+                isAsciiWordCharCode(line.charCodeAt(absStart - 1))
+              ) {
+                continue;
+              }
+              if (
+                t.endsWithAsciiWord &&
+                absEnd < line.length &&
+                isAsciiWordCharCode(line.charCodeAt(absEnd))
+              ) {
+                continue;
+              }
+
+              // 避免与已命中的更长词项重叠
+              let overlaps = false;
+              for (const [cStart, cEnd] of claimed) {
+                if (absStart < cEnd && absEnd > cStart) {
+                  overlaps = true;
+                  break;
+                }
+              }
+              if (overlaps) continue;
+
+              claimed.push([absStart, absEnd]);
+              lineMatches.push({
+                start: absStart,
+                end: absEnd,
+                matchedText: line.slice(absStart, absEnd),
+                isAliasMatch: t.isAlias,
+              });
+              searchFrom = foundRel + needleLen;
+            }
+          }
+        }
+
+        if (lineMatches.length > 0) {
+          lineMatches.sort((a, b) => a.start - b.start);
+          const snippet = buildSnippet(line);
+          for (const m of lineMatches) {
+            results.push({
+              sourcePath,
+              sourceName,
+              sourceTitle,
+              line: i + 1,
+              offset: lineStartOffset + m.start,
+              length: m.end - m.start,
+              matchedText: m.matchedText,
+              isAliasMatch: m.isAliasMatch,
+              snippet,
+            });
+            if (results.length >= maxPerDoc) {
+              return results;
+            }
+          }
+        }
+      }
+    }
+
+    lineStartOffset += line.length + 1;
+  }
+
+  return results;
+}
+
+export interface ComputeUnlinkedMentionsOptions {
+  maxPerDoc?: number;
+  maxTotal?: number;
+  precomputedTerms?: readonly UnlinkedMentionTerm[];
+}
+
+/**
+ * 扫描工作区已水合文档集合，发现除当前文档外对当前文档标题及 Frontmatter 别名的潜在未链接提及。
+ */
+export function computeUnlinkedMentionsForDoc(
+  targetDocPath: string,
+  targetDocContent: string,
+  docs: ReadonlyArray<{ path: string; content?: string }>,
+  options?: ComputeUnlinkedMentionsOptions
+): UnlinkedMentionItem[] {
+  if (!targetDocPath) return [];
+
+  const terms =
+    options?.precomputedTerms ??
+    buildUnlinkedMentionTerms(targetDocPath, targetDocContent);
+  if (terms.length === 0) return [];
+
+  const maxPerDoc = options?.maxPerDoc ?? DEFAULT_MAX_UNLINKED_MENTIONS_PER_DOC;
+  const maxTotal = options?.maxTotal ?? DEFAULT_MAX_UNLINKED_MENTIONS_TOTAL;
+  if (maxPerDoc <= 0 || maxTotal <= 0) return [];
+
+  const mentions: UnlinkedMentionItem[] = [];
+
+  for (const doc of docs) {
+    if (!doc.path || doc.path === targetDocPath || !doc.content) continue;
+    if (!isWikilinkScannableDoc(doc.path)) continue;
+
+    const docMentions = findUnlinkedMentionsInContent(
+      doc.path,
+      doc.content,
+      terms,
+      maxPerDoc
+    );
+    for (const item of docMentions) {
+      mentions.push(item);
+    }
+  }
+
+  mentions.sort((a, b) => {
+    const titleCmp = a.sourceTitle.localeCompare(b.sourceTitle, 'zh-CN');
+    if (titleCmp !== 0) return titleCmp;
+    if (a.line !== b.line) return a.line - b.line;
+    return a.offset - b.offset;
+  });
+
+  if (mentions.length > maxTotal) {
+    return mentions.slice(0, maxTotal);
+  }
+  return mentions;
 }
 
 /**

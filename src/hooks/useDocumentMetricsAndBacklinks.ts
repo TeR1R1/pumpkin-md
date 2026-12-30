@@ -17,9 +17,16 @@ import {
   stabilizeOtherOpenDocsMap,
 } from '../utils/workspacePerfHelpers';
 import {
+  buildUnlinkedMentionTerms,
   computeBacklinksForDoc,
+  DEFAULT_MAX_UNLINKED_MENTIONS_PER_DOC,
+  DEFAULT_MAX_UNLINKED_MENTIONS_TOTAL,
   extractWikilinksFromContent,
+  findUnlinkedMentionsInContent,
+  isWikilinkScannableDoc,
   type BacklinkItem,
+  type UnlinkedMentionItem,
+  type UnlinkedMentionTerm,
   type WikilinkOccurrence,
 } from '../utils/wikilinkHelpers';
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
@@ -380,6 +387,9 @@ export function useDocumentMetricsAndBacklinks({
   const [workspaceCachedDocs, setWorkspaceCachedDocs] = useState<Map<string, string>>(
     () => new Map()
   );
+  const unlinkedMentionCacheRef = useRef<
+    Map<string, { termsSig: string; content: string; items: UnlinkedMentionItem[] }>
+  >(new Map());
 
   useEffect(() => {
     sharedWorkspaceCorpusSnapshots.set(activeWorkspace.id, workspaceCachedDocs);
@@ -425,6 +435,7 @@ export function useDocumentMetricsAndBacklinks({
         corpusContentRef.current = new Map();
         corpusMtimeRef.current = new Map();
         docWikilinkCacheRef.current.clear();
+        unlinkedMentionCacheRef.current.clear();
         setWorkspaceCachedDocs(new Map());
       }
 
@@ -623,6 +634,106 @@ export function useDocumentMetricsAndBacklinks({
     return computeBacklinksForDoc(targetPath, otherIndexedWikilinkDocs);
   }, [currentDoc?.path, otherIndexedWikilinkDocs]);
 
+  // 仅当当前文档路径或标题/Frontmatter 别名词表实际变化时更新引用，正文日常击键不触发全库重扫
+  const prevMentionTermsRef = useRef<{
+    sig: string;
+    terms: UnlinkedMentionTerm[];
+  }>({ sig: '', terms: [] });
+
+  const currentMentionTermsState = useMemo(() => {
+    const targetPath = currentDoc?.path;
+    if (!targetPath) {
+      if (prevMentionTermsRef.current.sig === '') {
+        return prevMentionTermsRef.current;
+      }
+      const empty = { sig: '', terms: [] as UnlinkedMentionTerm[] };
+      prevMentionTermsRef.current = empty;
+      return empty;
+    }
+    const nextTerms = buildUnlinkedMentionTerms(targetPath, effectiveAnalysisContent);
+    const nextSig = `${targetPath}\0${nextTerms
+      .map((t) => `${t.isAlias ? '1' : '0'}:${t.termLower}`)
+      .join('\u0001')}`;
+    if (prevMentionTermsRef.current.sig === nextSig) {
+      return prevMentionTermsRef.current;
+    }
+    const nextState = { sig: nextSig, terms: nextTerms };
+    prevMentionTermsRef.current = nextState;
+    return nextState;
+  }, [currentDoc?.path, effectiveAnalysisContent]);
+
+  const unlinkedMentions = useMemo<UnlinkedMentionItem[]>(() => {
+    const targetPath = currentDoc?.path;
+    const { sig: termsSig, terms } = currentMentionTermsState;
+    if (!targetPath || terms.length === 0) return [];
+
+    const allowedSet = new Set(regularFilesList);
+    const mergedDocs = new Map<string, string>();
+
+    workspaceCachedDocs.forEach((content, docPath) => {
+      if (docPath !== targetPath && allowedSet.has(docPath)) {
+        mergedDocs.set(docPath, content);
+      }
+    });
+    otherOpenDocsMap.forEach((content, docPath) => {
+      if (docPath !== targetPath) {
+        mergedDocs.set(docPath, content);
+      }
+    });
+
+    const cache = unlinkedMentionCacheRef.current;
+    const results: UnlinkedMentionItem[] = [];
+
+    mergedDocs.forEach((content, docPath) => {
+      if (!content || docPath === targetPath || !isWikilinkScannableDoc(docPath)) {
+        return;
+      }
+      const cached = cache.get(docPath);
+      let docItems: UnlinkedMentionItem[];
+      if (cached && cached.termsSig === termsSig && cached.content === content) {
+        docItems = cached.items;
+      } else {
+        docItems = findUnlinkedMentionsInContent(
+          docPath,
+          content,
+          terms,
+          DEFAULT_MAX_UNLINKED_MENTIONS_PER_DOC
+        );
+        cache.set(docPath, { termsSig, content, items: docItems });
+      }
+      for (const item of docItems) {
+        results.push(item);
+      }
+    });
+
+    // 清理已移出工作区的陈旧缓存键
+    if (cache.size > mergedDocs.size + 32) {
+      for (const cachedPath of cache.keys()) {
+        if (!mergedDocs.has(cachedPath)) {
+          cache.delete(cachedPath);
+        }
+      }
+    }
+
+    results.sort((a, b) => {
+      const titleCmp = a.sourceTitle.localeCompare(b.sourceTitle, 'zh-CN');
+      if (titleCmp !== 0) return titleCmp;
+      if (a.line !== b.line) return a.line - b.line;
+      return a.offset - b.offset;
+    });
+
+    if (results.length > DEFAULT_MAX_UNLINKED_MENTIONS_TOTAL) {
+      return results.slice(0, DEFAULT_MAX_UNLINKED_MENTIONS_TOTAL);
+    }
+    return results;
+  }, [
+    currentDoc?.path,
+    currentMentionTermsState,
+    otherOpenDocsMap,
+    workspaceCachedDocs,
+    regularFilesList,
+  ]);
+
   const activeHeadingLine = useMemo(() => {
     if (!docMetrics.headings.length) return -1;
     let active = docMetrics.headings[0].line;
@@ -641,6 +752,7 @@ export function useDocumentMetricsAndBacklinks({
     deferredHeavyMetrics,
     docMetrics,
     backlinks,
+    unlinkedMentions,
     indexedWikilinkDocs,
     activeHeadingLine,
   };

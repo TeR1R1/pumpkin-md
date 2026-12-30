@@ -769,6 +769,7 @@ export function useHubAndDocumentAnalysis({
     deferredHeavyMetrics: metricsAndBacklinks.deferredHeavyMetrics,
     docMetrics: metricsAndBacklinks.docMetrics,
     backlinks: metricsAndBacklinks.backlinks,
+    unlinkedMentions: metricsAndBacklinks.unlinkedMentions,
     indexedWikilinkDocs: metricsAndBacklinks.indexedWikilinkDocs,
     activeHeadingLine: metricsAndBacklinks.activeHeadingLine,
     hasEditorSelection: liveHighlight.hasEditorSelection,

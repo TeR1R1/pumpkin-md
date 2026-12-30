@@ -18,6 +18,7 @@ import type { SettingsSharedProps } from '../components/SettingsPopover';
 import { resolveDailyNoteTarget } from '../utils/dailyNoteHelpers';
 import { parseLocalDateKey } from '../utils/writingHeatmapCore';
 import { collectTreeFilePaths } from '../utils/starredPathsHelpers';
+import type { UnlinkedMentionItem } from '../utils/wikilinkHelpers';
 import {
   getSlashOptionId,
   getWikilinkOptionId,
@@ -267,6 +268,17 @@ export function useAppSlices(domains: AppDomainBundle) {
       handleLineJumpInner: (
         ...args: Parameters<HubAndDocumentAnalysisState['handleLineJumpInner']>
       ) => latestRef.current.hubAnalysis.handleLineJumpInner(...args),
+      linkUnlinkedMention: async (mention: UnlinkedMentionItem) => {
+        const targetPath = latestRef.current.editorState.currentDoc?.path;
+        if (!targetPath) return;
+        await latestRef.current.fileTreeOps.handleLinkUnlinkedMentions(targetPath, [mention]);
+      },
+      linkAllUnlinkedMentions: async () => {
+        const targetPath = latestRef.current.editorState.currentDoc?.path;
+        const mentions = latestRef.current.hubAnalysis.unlinkedMentions;
+        if (!targetPath || mentions.length === 0) return;
+        await latestRef.current.fileTreeOps.handleLinkUnlinkedMentions(targetPath, mentions);
+      },
       handleToggleDocTaskLine: (
         ...args: Parameters<HubAndDocumentAnalysisState['handleToggleDocTaskLine']>
       ) => latestRef.current.hubAnalysis.handleToggleDocTaskLine(...args),
@@ -1261,6 +1273,9 @@ export function useAppSlices(domains: AppDomainBundle) {
       toggleHeadingCollapse: actions.toggleHeadingCollapse,
       focusEditor: actions.focusEditor,
       backlinks: hubAnalysis.backlinks,
+      unlinkedMentions: hubAnalysis.unlinkedMentions,
+      linkUnlinkedMention: actions.linkUnlinkedMention,
+      linkAllUnlinkedMentions: actions.linkAllUnlinkedMentions,
       activeHeadingLine: hubAnalysis.activeHeadingLine,
       handleLineJump: actions.handleLineJump,
       moveHeadingSection: actions.moveHeadingSection,
@@ -1287,6 +1302,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       hubAnalysis.docMetrics.headingSections,
       editorState.currentCollapsedHeadingSet,
       hubAnalysis.backlinks,
+      hubAnalysis.unlinkedMentions,
       hubAnalysis.activeHeadingLine,
       hubAnalysis.outlineExpanded,
       actions,
