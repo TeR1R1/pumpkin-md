@@ -48,7 +48,7 @@ import { WritingHeatmapMatrix } from './components/WritingHeatmapMatrix';
 import { OpticalSlideProjector } from './components/OpticalSlideProjector';
 import { ExcerptCardStudio } from './components/ExcerptCardStudio';
 import { Z_CLASS } from './constants/zIndex';
-import { SmoothCollapse } from './components/MotionPrimitives';
+import { SmoothCollapse, SuspenseViewStage } from './components/MotionPrimitives';
 import {
   focusActiveEditorContextToolbar,
   focusOutlinePopoverTarget,
@@ -860,6 +860,11 @@ export default function App() {
   const tagPopoverMounted = useHasActivated(Boolean(isDocumentEditorView && activeTagFilter));
 
   const settingsPopoverMounted = useHasActivated(settingsSharedProps.controlCenterOpen);
+  useEffect(() => {
+    if (settingsSharedProps.controlCenterOpen) {
+      void import('./components/settings/MaximizedSettingsView');
+    }
+  }, [settingsSharedProps.controlCenterOpen]);
   const findReplaceActive = Boolean(isDocumentEditorView && findOpen && currentDoc);
   const findReplaceMounted = useHasActivated(findReplaceActive);
   const tableToolbarVisible = Boolean(
@@ -1065,15 +1070,17 @@ export default function App() {
 
 
         {/* Smooth Page / Tab / Maximized Settings Transition Wrapper */}
-        <AnimatePresence mode="wait" initial={false}>
+        <SuspenseViewStage
+          mode="wait"
+          initial={false}
+          fallbackClassName="flex-1 h-full w-full bg-[var(--surface-base)]"
+        >
           {settingsMaximized ? (
-            <Suspense key="view-maximized-settings" fallback={null}>
-              <MaximizedSettingsView {...settingsSharedProps} />
-            </Suspense>
+            <MaximizedSettingsView key="view-maximized-settings" {...settingsSharedProps} />
           ) : (
             <DualLayerEditorView key={currentDoc ? `doc-tab-${currentDoc.path}` : 'empty-workspace'} slice={editorViewSlice} />
           )}
-        </AnimatePresence>
+        </SuspenseViewStage>
 
         {/* Experimental Option: Side-by-Side Split Reference View (Lazy-Loaded & Memoized) */}
         {splitSidebarLifecycle.mounted && (

@@ -25,7 +25,7 @@ import { shallowEqualProps } from '../../utils/memoHelpers';
 import { FLOATING_RADIUS_CLASSES, UI_RADIUS_CLASSES, getSurfaceClass, SURFACE_SHADOW_VARS } from '../../theme';
 import { Z_CLASS, Z_INDEX } from '../../constants/zIndex';
 import { useMotionConfig } from '../../contexts/MotionConfigContext';
-import { SmoothResizeContainer, SmoothSwap } from '../MotionPrimitives';
+import { SmoothResizeContainer, SmoothSwap, TactileButton } from '../MotionPrimitives';
 import { useOverlayLayer } from '../../hooks/useOverlayLayer';
 import { useFocusTrapAndRestore } from '../../hooks/useFocusTrapAndRestore';
 import { reorderListByOffset } from '../../utils/settingsKeyboardNav';
@@ -577,9 +577,10 @@ function SettingsPopoverBody(props: SettingsPopoverBodyProps) {
               {/* Footer Utility Action Strip */}
               <div className="pt-2.5 mt-1 space-y-2 shrink-0">
                 <div className="flex items-center justify-between gap-1.5">
-                  <motion.button
-                    whileTap={footerTapScale}
+                  <TactileButton
                     type="button"
+                    whileTap={footerTapScale}
+                    transition={pressDetent.transition}
                     onClick={() => {
                       setFindOpen(true);
                       setControlCenterOpen(false);
@@ -592,10 +593,11 @@ function SettingsPopoverBody(props: SettingsPopoverBodyProps) {
                   >
                     <Search className="w-3.5 h-3.5" />
                     <span>查找替换</span>
-                  </motion.button>
-                  <motion.button
-                    whileTap={footerTapScale}
+                  </TactileButton>
+                  <TactileButton
                     type="button"
+                    whileTap={footerTapScale}
+                    transition={pressDetent.transition}
                     onClick={() => {
                       setShortcutsOpen(true);
                       setControlCenterOpen(false);
@@ -608,11 +610,12 @@ function SettingsPopoverBody(props: SettingsPopoverBodyProps) {
                   >
                     <Keyboard className="w-3.5 h-3.5" />
                     <span>快捷键</span>
-                  </motion.button>
+                  </TactileButton>
                   {currentDoc && (
-                    <motion.button
-                      whileTap={footerTapScale}
+                    <TactileButton
                       type="button"
+                      whileTap={footerTapScale}
+                      transition={pressDetent.transition}
                       onClick={() => {
                         const doc = getCurrentDoc?.() ?? currentDoc;
                         if (!doc) return;
@@ -634,12 +637,13 @@ function SettingsPopoverBody(props: SettingsPopoverBodyProps) {
                       title="导出当前文档"
                     >
                       <Download className="w-3.5 h-3.5" />
-                    </motion.button>
+                    </TactileButton>
                   )}
                   {exportWorkspaceZip && (
-                    <motion.button
-                      whileTap={footerTapScale}
+                    <TactileButton
                       type="button"
+                      whileTap={footerTapScale}
+                      transition={pressDetent.transition}
                       onClick={() => {
                         setControlCenterOpen(false);
                         void exportWorkspaceZip();
@@ -654,7 +658,7 @@ function SettingsPopoverBody(props: SettingsPopoverBodyProps) {
                     >
                       <FolderArchive className="w-3.5 h-3.5" />
                       <span>ZIP</span>
-                    </motion.button>
+                    </TactileButton>
                   )}
                 </div>
               </div>

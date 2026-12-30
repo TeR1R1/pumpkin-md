@@ -143,7 +143,7 @@ textarea[data-editor-proxy="true"]:focus-visible {
 ::-webkit-scrollbar-thumb {
   background: transparent;
   border-radius: 9999px;
-  transition: background-color 120ms ease;
+  transition: background-color calc(120ms * var(--md-anim-scale, 1)) ease;
 }
 
 .is-scrolling::-webkit-scrollbar-thumb {
@@ -233,6 +233,10 @@ textarea[data-editor-proxy="true"]:focus-visible {
   transition:
     left var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1)),
     background-color calc(150ms * var(--md-anim-scale, 1)) ease;
+}
+
+.reading-progress-fill {
+  transition: transform calc(75ms * var(--md-anim-scale, 1)) ease-out;
 }
 
 :root {
@@ -639,7 +643,13 @@ textarea[data-editor-proxy="true"]:focus-visible {
 [data-md-instant-morph="true"] .editor-caret-halo.is-fading-out,
 [data-md-instant-morph="true"] .editor-selection-rect,
 [data-md-instant-morph="true"] .editor-selection-rect.is-fading-out,
+[data-md-instant-morph="true"] .editor-sync-layer,
+[data-md-instant-morph="true"] .editor-zen-wrapper,
+[data-md-instant-morph="true"] .editor-code-line-sync,
+[data-md-instant-morph="true"] .editor-code-indent-sync,
 [data-md-instant-morph="true"] .editor-code-card-sync,
+[data-md-instant-morph="true"] .reading-progress-fill,
+[data-md-instant-morph="true"] ::-webkit-scrollbar-thumb,
 [data-md-instant-morph="true"] .md-focus-line,
 [data-md-instant-morph="true"] .md-focus-sentence-active,
 [data-md-instant-morph="true"] .md-focus-sentence-dim,
@@ -682,6 +692,7 @@ textarea[data-editor-proxy="true"]:focus-visible {
 
 [data-md-instant-morph="true"] .md-inline-cmd-inactive:active,
 [data-md-instant-morph="true"] .md-inline-cmd-inactive:active::after,
+[data-md-instant-morph="true"] .md-inline-cmd-inactive[data-inline-cmd-type="action"]:hover::after,
 [data-md-instant-morph="true"] .md-readable-task-checkbox:active {
   transform: none !important;
 }
@@ -723,7 +734,13 @@ textarea[data-editor-proxy="true"]:focus-visible {
   .editor-caret-halo.is-fading-out,
   .editor-selection-rect,
   .editor-selection-rect.is-fading-out,
+  .editor-sync-layer,
+  .editor-zen-wrapper,
+  .editor-code-line-sync,
+  .editor-code-indent-sync,
   .editor-code-card-sync,
+  .reading-progress-fill,
+  ::-webkit-scrollbar-thumb,
   .md-focus-line,
   .md-focus-sentence-active,
   .md-focus-sentence-dim,
@@ -748,6 +765,7 @@ textarea[data-editor-proxy="true"]:focus-visible {
     transition: none !important;
     animation: none !important;
   }
+  .md-inline-cmd-inactive[data-inline-cmd-type="action"]:hover::after,
   .md-readable-task-checkbox:active {
     transform: none !important;
   }
@@ -989,6 +1007,7 @@ textarea[data-editor-proxy="true"]:focus-visible {
 
 .editor-custom-caret {
   animation: editorCaretBlink 1.16s ease-in-out infinite;
+  animation-duration: calc(1.16s * var(--md-anim-scale, 1));
   pointer-events: none;
   user-select: none;
   will-change: transform, opacity;
@@ -996,6 +1015,7 @@ textarea[data-editor-proxy="true"]:focus-visible {
 
 .editor-custom-caret.is-composing {
   animation: editorCaretComposingPulse 1.6s ease-in-out infinite;
+  animation-duration: calc(1.6s * var(--md-anim-scale, 1));
 }
 
 .editor-custom-caret.is-moving {
@@ -1423,7 +1443,8 @@ textarea[data-editor-proxy="true"]:focus-visible {
     animation: none !important;
   }
   .md-inline-cmd-inactive:active,
-  .md-inline-cmd-inactive:active::after {
+  .md-inline-cmd-inactive:active::after,
+  .md-inline-cmd-inactive[data-inline-cmd-type="action"]:hover::after {
     transform: none !important;
   }
 }

@@ -403,7 +403,7 @@ describe('WAI-ARIA keyboard navigation & motion preservation source contracts', 
     // Close button must have tabIndex={-1} and sit after </button> as a sibling rather than nested inside role="tab"
     assert.match(
       topBarSrc,
-      /<\/button>\s*\{tabs\.length > 1 && \(\s*<button[\s\S]*?tabIndex=\{-1\}[\s\S]*?aria-label=\{`关闭 \$\{tab\.name\}`\}/
+      /<\/button>\s*<SmoothHorizontalCollapse[\s\S]*?open=\{tabs\.length > 1\}[\s\S]*?<button[\s\S]*?tabIndex=\{-1\}[\s\S]*?aria-label=\{`关闭 \$\{tab\.name\}`\}/
     );
     assert.match(topBarSrc, /group-focus-within:opacity-70 focus-visible:opacity-100/);
     assert.match(topBarSrc, /layoutId="activeNoteTabPill"/);

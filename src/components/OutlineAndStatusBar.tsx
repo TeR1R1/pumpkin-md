@@ -903,10 +903,10 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                                   >
                                     {isDraggable && (
                                       <GripVertical
-                                        className={`w-3 h-3 transition-opacity duration-150 ${
+                                        className={`w-3 h-3 transition-colors duration-150 ${
                                           isDraggingThis
-                                            ? 'opacity-100'
-                                            : 'opacity-30 group-hover/outline-item:opacity-85 group-focus-visible/outline-item:opacity-85'
+                                            ? 'text-[var(--accent-primary)]'
+                                            : 'text-[var(--text-muted)] group-hover/outline-item:text-[var(--text-secondary)] group-focus-visible/outline-item:text-[var(--text-secondary)]'
                                         }`}
                                       />
                                     )}
@@ -1567,24 +1567,30 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
                     </div>
 
                     <div className="mt-3.5 pt-1 flex items-center justify-between gap-2">
-                      {isDirty ? (
-                        <button
-                          type="button"
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => {
-                            saveCurrentDocNow();
-                            setPopoverPinned(false);
-                          }}
-                          className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent-warning)] hover:underline cursor-pointer"
-                        >
-                          <Save className="w-3 h-3 shrink-0" />
-                          <span>立即保存</span>
-                        </button>
-                      ) : (
-                        <span className="text-[11px] text-[var(--text-muted)]">
-                          Ctrl + S 保存
-                        </span>
-                      )}
+                      <SmoothSwap
+                        swapKey={isDirty ? 'dirty' : 'clean'}
+                        as="span"
+                        className="inline-flex items-center"
+                      >
+                        {isDirty ? (
+                          <button
+                            type="button"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => {
+                              saveCurrentDocNow();
+                              setPopoverPinned(false);
+                            }}
+                            className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent-warning)] hover:underline cursor-pointer"
+                          >
+                            <Save className="w-3 h-3 shrink-0" />
+                            <span>立即保存</span>
+                          </button>
+                        ) : (
+                          <span className="text-[11px] text-[var(--text-muted)]">
+                            Ctrl + S 保存
+                          </span>
+                        )}
+                      </SmoothSwap>
                       <button
                         type="button"
                         data-testid="status-bar-open-settings"
@@ -1675,7 +1681,7 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
               ref={readingProgressFillRef}
               data-testid="reading-progress-fill"
               style={{ transform: 'scaleX(0)' }}
-              className={`h-full w-full origin-left transition-transform duration-75 ease-out ${
+              className={`h-full w-full origin-left reading-progress-fill ${
                 darkMode ? 'bg-[#A8C7FA]/75' : 'bg-[#0B57D0]/70'
               }`}
             />

@@ -17,7 +17,7 @@ import {
 import { renderRichLiveMarkdown } from '../utils/readableMarkdownRenderer';
 import { Z_CLASS } from '../constants/zIndex';
 import { INSTANT_TRANSITION, useMotionConfig } from '../contexts/MotionConfigContext';
-import { SmoothSwap } from './MotionPrimitives';
+import { SharedLayoutPill, SmoothSwap } from './MotionPrimitives';
 import type { SplitRefSlice } from '../hooks/useAppSlices';
 import { useWikilinkEmbedContext } from '../hooks/useWikilinkEmbedContext';
 import { hasInlineProtocolPrefix } from '../hooks/useInlineSettingLinks';
@@ -654,10 +654,10 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
                   }`}
                 >
                   {isLivePreview && (
-                    <motion.div
+                    <SharedLayoutPill
                       layoutId="splitViewModePill"
                       transition={uiSpring}
-                      className={`absolute inset-0 rounded-full ${
+                      className={`rounded-full ${
                         darkMode ? 'bg-[#A8C7FA]' : 'bg-[#0B57D0]'
                       }`}
                     />
@@ -680,10 +680,10 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
                   }`}
                 >
                   {!isLivePreview && (
-                    <motion.div
+                    <SharedLayoutPill
                       layoutId="splitViewModePill"
                       transition={uiSpring}
-                      className={`absolute inset-0 rounded-full ${
+                      className={`rounded-full ${
                         darkMode ? 'bg-[#A8C7FA]' : 'bg-[#0B57D0]'
                       }`}
                     />

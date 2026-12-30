@@ -15,7 +15,7 @@ import {
 import { FileNode } from '../../types/editor';
 import { useMotionConfig } from '../../contexts/MotionConfigContext';
 import type { ExplorerSlice } from '../../hooks/useAppSlices';
-import { SmoothCollapse } from '../MotionPrimitives';
+import { SharedLayoutPill, SmoothCollapse } from '../MotionPrimitives';
 import { UI_RADIUS_CLASSES } from '../../theme';
 import { computeTreeKeyAction, type VisibleTreeEntry } from './treeKeyboardNav';
 
@@ -291,10 +291,10 @@ export const ExplorerFileTree = React.memo(function ExplorerFileTree({
               } ${draggedPath === node.path ? 'opacity-45' : ''}`}
             >
               {isActive && !isDropTarget && (
-                <motion.div
+                <SharedLayoutPill
                   layoutId="activeExplorerItem"
                   transition={uiSpring}
-                  className={`absolute inset-0 rounded-xl pointer-events-none ${
+                  className={`rounded-xl ${
                     darkMode ? 'bg-[#A8C7FA]/14' : 'bg-[#D3E3FD]/80'
                   }`}
                 />

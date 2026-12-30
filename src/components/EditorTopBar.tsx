@@ -1,5 +1,5 @@
 import React from 'react';
-import { motion, AnimatePresence, Reorder } from 'motion/react';
+import { motion, Reorder } from 'motion/react';
 import {
   Folder,
   Search,
@@ -20,15 +20,19 @@ import type { TopBarSlice } from '../hooks/useAppSlices';
 import { WorkspaceKindIcon } from './WorkspaceKindIcon';
 import { loadExplorerSidebar } from '../utils/explorerSidebarLoader';
 import {
+  MotionPopSlot,
+  SharedLayoutPill,
   SmoothExpandablePill,
+  SmoothHorizontalCollapse,
   SmoothPresence,
   SmoothSwap,
   StableLabelSlot,
+  getPopSlotMotionProps,
   useRetainedValue,
 } from './MotionPrimitives';
 import { Z_CLASS, Z_INDEX } from '../constants/zIndex';
-import { SURFACE_SHADOW_VARS } from '../theme';
-import { useMotionConfig } from '../contexts/MotionConfigContext';
+import { SMOOTH_EASE, SURFACE_SHADOW_VARS } from '../theme';
+import { INSTANT_TRANSITION, useMotionConfig } from '../contexts/MotionConfigContext';
 import {
   computeNextTabIndex,
   computeReorderedTabPaths,
@@ -81,8 +85,43 @@ export const EditorTopBar = React.memo(function EditorTopBar({
     pendingPermissionWorkspace,
   } = slice;
 
-  const { pressDetent, reducedMotion } = useMotionConfig();
+  const { pressDetent, reducedMotion, animDurationScale } = useMotionConfig();
   const tapDetent = reducedMotion ? undefined : { scale: pressDetent.scale };
+  const savePillMotion = getPopSlotMotionProps({
+    reducedMotion,
+    scale: 0.9,
+    x: 6,
+    transition: uiSpring,
+  });
+  const selectionPillMotion = getPopSlotMotionProps({
+    reducedMotion,
+    scale: 0.9,
+    x: 10,
+    transition: uiSpring,
+  });
+  const cloudSyncPillMotion = getPopSlotMotionProps({
+    reducedMotion,
+    scale: 0.9,
+    x: 6,
+    transition: uiSpring,
+  });
+  const iconToggleMotion = getPopSlotMotionProps({
+    reducedMotion,
+    scale: 0.85,
+    transition: uiSpring,
+  });
+  const readableIconRotateTransition = React.useMemo(
+    () => ({
+      type: 'tween' as const,
+      duration: Number((0.32 * animDurationScale).toFixed(3)),
+      ease: SMOOTH_EASE,
+      times: [0, 0.35, 0.72, 1],
+    }),
+    [animDurationScale]
+  );
+  const prewarmReadableMarkdownView = React.useCallback(() => {
+    void import('./ReadableMarkdownView');
+  }, []);
 
   const tabPaths = React.useMemo(() => tabs.map((t) => t.path), [tabs]);
   const tabRefs = React.useRef<Map<string, HTMLElement>>(new Map());
@@ -247,9 +286,7 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                       isDraggingTabRef.current = false;
                     }, 60);
                   }}
-                  className={`group relative inline-flex items-center h-8 rounded-full text-xs font-medium leading-none cursor-grab active:cursor-grabbing transition-colors duration-100 shrink-0 whitespace-nowrap select-none ${
-                    tabs.length > 1 ? 'pr-2' : ''
-                  } ${
+                  className={`group relative inline-flex items-center h-8 pr-1.5 rounded-full text-xs font-medium leading-none cursor-grab active:cursor-grabbing transition-colors duration-100 shrink-0 whitespace-nowrap select-none ${
                     isCurrent
                       ? darkMode
                         ? 'text-[#E3E3E3]'
@@ -260,10 +297,10 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                   }`}
                 >
                   {isCurrent && (
-                    <motion.div
+                    <SharedLayoutPill
                       layoutId="activeNoteTabPill"
                       transition={uiSpring}
-                      className={`pointer-events-none absolute inset-0 rounded-full ${
+                      className={`rounded-full ${
                         darkMode ? 'bg-[#1E1F20]' : 'bg-white shadow-2xs'
                       }`}
                     />
@@ -323,9 +360,7 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                       switchToTabByPath(tab.path);
                     }}
                     title="点击切换文档，按住左右拖动或按 Alt+Shift+←/→ 排序"
-                    className={`relative z-10 inline-flex items-center gap-1.5 h-full rounded-full cursor-grab active:cursor-grabbing focus-ring-inset ${
-                      tabs.length > 1 ? 'pl-3.5 pr-1.5' : 'px-3.5'
-                    }`}
+                    className="relative z-10 inline-flex items-center gap-1.5 h-full pl-3.5 pr-2 rounded-full cursor-grab active:cursor-grabbing focus-ring-inset"
                   >
                     <span>{tab.name}</span>
                     <span
@@ -335,7 +370,11 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                       }`}
                     />
                   </button>
-                  {tabs.length > 1 && (
+                  <SmoothHorizontalCollapse
+                    as="span"
+                    open={tabs.length > 1}
+                    contentClassName="pr-0.5 inline-flex items-center"
+                  >
                     <button
                       type="button"
                       tabIndex={-1}
@@ -349,7 +388,7 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                     >
                       <X className="w-3 h-3" />
                     </button>
-                  )}
+                  </SmoothHorizontalCollapse>
                 </Reorder.Item>
               );
             })}
@@ -389,16 +428,17 @@ export const EditorTopBar = React.memo(function EditorTopBar({
           </motion.button>
 
           {/* Explicit Save Pill when Current Document has Unsaved Changes */}
-          <AnimatePresence mode="popLayout">
+          <MotionPopSlot>
             {hasCurrentDoc && currentDocIsDirty && (
               <motion.button
-                layout="position"
-                initial={{ opacity: 0, scale: 0.9, x: 6 }}
-                animate={{ opacity: 1, scale: 1, x: 0 }}
-                exit={{ opacity: 0, scale: 0.9, x: 6 }}
+                key="topbar-save-pill"
+                layout={reducedMotion ? undefined : 'position'}
+                initial={savePillMotion.initial}
+                animate={savePillMotion.animate}
+                exit={savePillMotion.exit}
                 whileHover={reducedMotion ? undefined : { scale: 1.03 }}
                 whileTap={tapDetent}
-                transition={uiSpring}
+                transition={savePillMotion.transition}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => saveCurrentDocNow()}
                 title="主动保存当前文档 (Ctrl + S)"
@@ -412,19 +452,20 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                 <span>保存</span>
               </motion.button>
             )}
-          </AnimatePresence>
+          </MotionPopSlot>
 
           {/* Floating Selection Action Pill */}
-          <AnimatePresence mode="popLayout">
+          <MotionPopSlot>
             {selectionRange.text && hasCurrentDoc && (
               <motion.button
-                layout="position"
-                initial={{ opacity: 0, scale: 0.9, x: 10 }}
-                animate={{ opacity: 1, scale: 1, x: 0 }}
-                exit={{ opacity: 0, scale: 0.9, x: 10 }}
+                key="topbar-selection-pill"
+                layout={reducedMotion ? undefined : 'position'}
+                initial={selectionPillMotion.initial}
+                animate={selectionPillMotion.animate}
+                exit={selectionPillMotion.exit}
                 whileHover={reducedMotion ? undefined : { scale: 1.02 }}
                 whileTap={tapDetent}
-                transition={uiSpring}
+                transition={selectionPillMotion.transition}
                 onClick={() => {
                   const latestDoc = getCurrentDoc();
                   if (!latestDoc) return;
@@ -442,10 +483,10 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                 </span>
               </motion.button>
             )}
-          </AnimatePresence>
+          </MotionPopSlot>
 
           {/* 云同步快捷入口与实时状态（空闲态为 32×32 正圆图标，激活态平滑展开短标签） */}
-          <AnimatePresence mode="popLayout">
+          <MotionPopSlot>
             {showCloudSyncControl && (
               <SmoothExpandablePill
                 key="topbar-cloud-sync-pill"
@@ -453,12 +494,12 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                 expanded={isCloudSyncActionable}
                 data-testid="topbar-cloud-sync-toggle"
                 layout="position"
-                initial={{ opacity: 0, scale: 0.9, x: 6 }}
-                animate={{ opacity: 1, scale: 1, x: 0 }}
-                exit={{ opacity: 0, scale: 0.9, x: 6 }}
+                initial={cloudSyncPillMotion.initial}
+                animate={cloudSyncPillMotion.animate}
+                exit={cloudSyncPillMotion.exit}
                 whileHover={reducedMotion ? undefined : { scale: isCloudSyncActionable ? 1.02 : 1.08 }}
                 whileTap={tapDetent}
-                transition={uiSpring}
+                transition={cloudSyncPillMotion.transition}
                 onClick={() => {
                   if (!cloudSync.isConfigured) {
                     openCloudSyncSettings();
@@ -541,20 +582,20 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                 />
               </SmoothExpandablePill>
             )}
-          </AnimatePresence>
+          </MotionPopSlot>
 
           {/* Split Screen Quick Toggle (default visible, configurable in Settings, shortcut Ctrl+\) */}
-          <AnimatePresence mode="popLayout">
+          <MotionPopSlot>
             {showSplitControl && (
               <motion.button
                 key="topbar-split-toggle"
-                layout="position"
-                initial={{ opacity: 0, scale: 0.85 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.85 }}
+                layout={reducedMotion ? undefined : 'position'}
+                initial={iconToggleMotion.initial}
+                animate={iconToggleMotion.animate}
+                exit={iconToggleMotion.exit}
                 whileHover={reducedMotion ? undefined : { scale: 1.08 }}
                 whileTap={tapDetent}
-                transition={uiSpring}
+                transition={iconToggleMotion.transition}
                 onClick={() => {
                   setExpSplitView((prev) => {
                     const next = !prev;
@@ -585,20 +626,20 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                 <Columns2 className="w-[16px] h-[16px]" />
               </motion.button>
             )}
-          </AnimatePresence>
+          </MotionPopSlot>
 
           {/* Immersive Focus Mode Quick Toggle (default visible, configurable in Settings, shortcut Ctrl+Alt+F) */}
-          <AnimatePresence mode="popLayout">
+          <MotionPopSlot>
             {showFocusControl && (
               <motion.button
                 key="topbar-focus-toggle"
-                layout="position"
-                initial={{ opacity: 0, scale: 0.85 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.85 }}
+                layout={reducedMotion ? undefined : 'position'}
+                initial={iconToggleMotion.initial}
+                animate={iconToggleMotion.animate}
+                exit={iconToggleMotion.exit}
                 whileHover={reducedMotion ? undefined : { scale: 1.08 }}
                 whileTap={tapDetent}
-                transition={uiSpring}
+                transition={iconToggleMotion.transition}
                 onClick={() => toggleFocusMode()}
                 data-testid="topbar-focus-toggle"
                 aria-label={focusMode ? '退出沉浸专注模式' : '进入沉浸专注模式'}
@@ -618,7 +659,7 @@ export const EditorTopBar = React.memo(function EditorTopBar({
                 <Focus className="w-[16px] h-[16px]" />
               </motion.button>
             )}
-          </AnimatePresence>
+          </MotionPopSlot>
 
           {/* Borderless Animated SVG "M" Button — Toggles Enhanced Readable Markdown Typography */}
           <motion.button
@@ -626,6 +667,8 @@ export const EditorTopBar = React.memo(function EditorTopBar({
             whileHover={reducedMotion ? undefined : { scale: 1.12, y: -0.5 }}
             whileTap={tapDetent}
             transition={uiSpring}
+            onMouseEnter={prewarmReadableMarkdownView}
+            onFocus={prewarmReadableMarkdownView}
             onClick={() => {
               setReadableMdMode((v) => {
                 const next = !v;
@@ -656,11 +699,20 @@ export const EditorTopBar = React.memo(function EditorTopBar({
               viewBox="0 0 24 24"
               className="w-[19px] h-[19px] overflow-visible"
               animate={
-                readableMdMode
+                reducedMotion
+                  ? { scale: 1, rotate: 0 }
+                  : readableMdMode
                   ? { scale: 1.05, rotate: [0, -4, 3, 0] }
                   : { scale: 1, rotate: 0 }
               }
-              transition={uiSpring}
+              transition={
+                reducedMotion
+                  ? INSTANT_TRANSITION
+                  : {
+                      scale: uiSpring,
+                      rotate: readableIconRotateTransition,
+                    }
+              }
             >
               {/* Sculpted Calligraphic "M" Path */}
               <motion.path

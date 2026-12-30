@@ -117,7 +117,14 @@ export const CloudSyncConflictModal = React.memo(function CloudSyncConflictModal
   return (
     <AnimatePresence>
       {open && activeConflict && (
-        <div className={`fixed inset-0 ${Z_CLASS.modal} flex items-center justify-center p-4`}>
+        <motion.div
+          key="cloud-sync-conflict-modal"
+          initial={{ opacity: 1 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 1 }}
+          transition={reducedMotion ? INSTANT_TRANSITION : uiPopoverTransition}
+          className={`fixed inset-0 ${Z_CLASS.modal} flex items-center justify-center p-4`}
+        >
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -412,7 +419,7 @@ export const CloudSyncConflictModal = React.memo(function CloudSyncConflictModal
               </button>
             </div>
           </motion.div>
-        </div>
+        </motion.div>
       )}
     </AnimatePresence>
   );
