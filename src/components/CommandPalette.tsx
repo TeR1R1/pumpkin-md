@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
-  Search, FileText, Terminal, TextSearch, ListTodo, X, CaseSensitive, Regex, CornerDownLeft, AlertCircle, Loader2,
+  Search, FileText, Terminal, TextSearch, ListTodo, Hash, X, CaseSensitive, Regex, CornerDownLeft, AlertCircle, Loader2,
 } from 'lucide-react';
 import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
@@ -25,10 +25,12 @@ import {
 } from './commandPalette/searchMerge';
 import { usePaletteFullTextSearch } from './commandPalette/usePaletteFullTextSearch';
 import { usePaletteWorkspaceTodos } from './commandPalette/usePaletteWorkspaceTodos';
+import { usePaletteWorkspaceTags } from './commandPalette/usePaletteWorkspaceTags';
 import { FilesResultList } from './commandPalette/FilesResultList';
 import { CommandsResultList } from './commandPalette/CommandsResultList';
 import { SearchResultList } from './commandPalette/SearchResultList';
 import { TodosResultList } from './commandPalette/TodosResultList';
+import { TagsResultList } from './commandPalette/TagsResultList';
 import {
   PALETTE_LISTBOX_ID,
   PALETTE_MODE_ORDER,
@@ -49,6 +51,7 @@ const MODE_TABS: { id: CommandPaletteMode; label: string; prefix: string; icon: 
   { id: 'commands', label: '指令', prefix: '>', icon: <Terminal className="w-3.5 h-3.5" /> },
   { id: 'search', label: '全库搜索', prefix: '?', icon: <TextSearch className="w-3.5 h-3.5" /> },
   { id: 'todos', label: '待办', prefix: '!', icon: <ListTodo className="w-3.5 h-3.5" /> },
+  { id: 'tags', label: '标签', prefix: '#', icon: <Hash className="w-3.5 h-3.5" /> },
 ];
 
 const TODO_FILTER_TABS: { id: TodoFilterStatus; label: string }[] = [
@@ -216,6 +219,24 @@ export const CommandPalette = React.memo(function CommandPalette({
     reducedMotion,
   });
 
+  const {
+    tagsLoading,
+    workspaceTagIndex,
+    flatTagRows,
+    toggleTagExpanded,
+  } = usePaletteWorkspaceTags({
+    commandPaletteOpen,
+    commandPaletteMode,
+    allFiles,
+    tabs,
+    activeTabPath,
+    activeWorkspace,
+    workspaceProviderRef,
+    emitDocCorpusUpdate,
+    subscribeDocCorpusUpdates,
+    query,
+  });
+
   const activeItemCount =
     commandPaletteMode === 'files'
       ? filteredFiles.length
@@ -223,6 +244,8 @@ export const CommandPalette = React.memo(function CommandPalette({
       ? filteredCommands.length
       : commandPaletteMode === 'todos'
       ? todoAggregation.flatItems.length
+      : commandPaletteMode === 'tags'
+      ? flatTagRows.length
       : flatSearchRows.length;
 
   const clampedSelectedIndex =
@@ -249,13 +272,22 @@ export const CommandPalette = React.memo(function CommandPalette({
       if (!item) return;
       closePalette(false);
       openFileAtLocation(item.path, item.line, item.offset, item.length, { pulseHighlight: true });
+    } else if (commandPaletteMode === 'tags') {
+      const row = flatTagRows[index];
+      if (!row) return;
+      if (row.kind === 'tag') {
+        toggleTagExpanded(row.tag);
+        return;
+      }
+      closePalette(false);
+      openFileAtLocation(row.occurrence.path, row.occurrence.line, 0, 0, { pulseHighlight: true });
     } else {
       const row = flatSearchRows[index];
       if (!row) return;
       closePalette(false);
       openFileAtLocation(row.group.path, row.match.line, row.match.offset, row.match.length);
     }
-  }, [commandPaletteMode, filteredFiles, filteredCommands, todoAggregation.flatItems, flatSearchRows, closePalette, openFile, openFileAtLocation]);
+  }, [commandPaletteMode, filteredFiles, filteredCommands, todoAggregation.flatItems, flatTagRows, toggleTagExpanded, flatSearchRows, closePalette, openFile, openFileAtLocation]);
 
   const handleSelectTodoTag = useCallback((tag: string) => {
     setQuery((prev) => {
@@ -288,6 +320,12 @@ export const CommandPalette = React.memo(function CommandPalette({
       if (val.startsWith('!')) {
         preserveTabFocusOnModeChangeRef.current = false;
         setCommandPaletteMode('todos');
+        setQuery(val.slice(1).trimStart());
+        return;
+      }
+      if (val.startsWith('#')) {
+        preserveTabFocusOnModeChangeRef.current = false;
+        setCommandPaletteMode('tags');
         setQuery(val.slice(1).trimStart());
         return;
       }
@@ -457,15 +495,19 @@ export const CommandPalette = React.memo(function CommandPalette({
       ? '指令结果列表'
       : commandPaletteMode === 'todos'
       ? '待办结果列表'
+      : commandPaletteMode === 'tags'
+      ? '全库标签结果列表'
       : '全库搜索结果列表';
 
   const placeholderText =
     commandPaletteMode === 'files'
-      ? '输入文件名或路径快速跳转…（> 指令，? 搜索，! 待办）'
+      ? '输入文件名或路径快速跳转…（> 指令，? 搜索，! 待办，# 标签）'
       : commandPaletteMode === 'commands'
       ? '搜索编辑器指令与设置项…（例如：主题、大纲、分屏、待办）'
       : commandPaletteMode === 'todos'
       ? '筛选全库待办或输入 #标签 过滤…（空格勾选，回车跳转）'
+      : commandPaletteMode === 'tags'
+      ? '浏览全库嵌套标签或输入关键词筛选…（回车展开或跳转文档行）'
       : searchUseRegex
       ? '输入正则表达式进行全库全文检索…'
       : '输入关键词进行全库全文检索…';
@@ -668,13 +710,15 @@ export const CommandPalette = React.memo(function CommandPalette({
                 }`}
               >
                 <span className="w-4 h-4 shrink-0 inline-flex items-center justify-center">
-                  <SmoothSwap swapKey={`${commandPaletteMode}-${(commandPaletteMode === 'search' && searchLoading) || (commandPaletteMode === 'todos' && todoLoading) ? 'loading' : 'idle'}`} className="inline-flex items-center justify-center w-4 h-4 shrink-0">
+                  <SmoothSwap swapKey={`${commandPaletteMode}-${(commandPaletteMode === 'search' && searchLoading) || (commandPaletteMode === 'todos' && todoLoading) || (commandPaletteMode === 'tags' && tagsLoading) ? 'loading' : 'idle'}`} className="inline-flex items-center justify-center w-4 h-4 shrink-0">
                     {commandPaletteMode === 'commands' ? (
                       <Terminal className={`w-4 h-4 shrink-0 ${accentTextClass}`} />
                     ) : commandPaletteMode === 'search' ? (
                       searchLoading ? <Loader2 className={`w-4 h-4 shrink-0 ${reducedMotion ? '' : 'animate-spin'} ${accentTextClass}`} /> : <TextSearch className={`w-4 h-4 shrink-0 ${accentTextClass}`} />
                     ) : commandPaletteMode === 'todos' ? (
                       todoLoading ? <Loader2 className={`w-4 h-4 shrink-0 ${reducedMotion ? '' : 'animate-spin'} ${accentTextClass}`} /> : <ListTodo className={`w-4 h-4 shrink-0 ${accentTextClass}`} />
+                    ) : commandPaletteMode === 'tags' ? (
+                      tagsLoading ? <Loader2 className={`w-4 h-4 shrink-0 ${reducedMotion ? '' : 'animate-spin'} ${accentTextClass}`} /> : <Hash className={`w-4 h-4 shrink-0 ${accentTextClass}`} />
                     ) : (
                       <Search className="w-4 h-4 shrink-0 text-[var(--text-muted)]" />
                     )}
@@ -811,6 +855,19 @@ export const CommandPalette = React.memo(function CommandPalette({
                   })()}
                 </div>
               </SmoothCollapse>
+              <SmoothCollapse open={commandPaletteMode === 'tags' && !tagsLoading}>
+                <div
+                  className="pt-2 pb-1 flex items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]"
+                  data-testid="command-palette-tags-summary"
+                >
+                  <span className="font-editorial-mono tabular-nums">
+                    {workspaceTagIndex.flatTags.length} 个标签 · {workspaceTagIndex.totalOccurrences} 处引用
+                  </span>
+                  <span className="truncate opacity-80">
+                    回车展开标签或跳转文档
+                  </span>
+                </div>
+              </SmoothCollapse>
             </div>
 
             {/* Results List */}
@@ -870,6 +927,19 @@ export const CommandPalette = React.memo(function CommandPalette({
                     />
                   </SmoothSwap>
                 )}
+                {commandPaletteMode === 'tags' && (
+                  <TagsResultList
+                    query={query}
+                    tagsLoading={tagsLoading}
+                    rows={flatTagRows}
+                    selectedIndex={clampedSelectedIndex}
+                    onHoverIndex={setSelectedIndex}
+                    onSelectIndex={executeActiveItem}
+                    darkMode={darkMode}
+                    uiSpring={uiSpring}
+                    reducedMotion={reducedMotion}
+                  />
+                )}
               </SmoothSwap>
             </SmoothResizeContainer>
 
@@ -899,7 +969,7 @@ export const CommandPalette = React.memo(function CommandPalette({
                 <span className="inline-flex items-center gap-1"><kbd className="font-editorial-mono">Esc</kbd> 关闭</span>
               </div>
               <div className="flex items-center gap-1.5 font-editorial-mono text-[11px] shrink-0">
-                <span>&gt; 指令</span><span>·</span><span>? 全库搜索</span><span>·</span><span>! 待办</span>
+                <span>&gt; 指令</span><span>·</span><span>? 搜索</span><span>·</span><span>! 待办</span><span>·</span><span># 标签</span>
               </div>
             </div>
           </motion.div>

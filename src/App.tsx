@@ -65,6 +65,7 @@ const EMPTY_SELECTION_RANGE = Object.freeze({
 });
 const EMPTY_SLASH_ITEMS: never[] = [];
 const EMPTY_WIKILINK_ITEMS: never[] = [];
+const EMPTY_TAG_SUGGEST_ITEMS: never[] = [];
 const EMPTY_SYNC_CONFLICTS: never[] = [];
 
 const ShortcutsModal = lazy(() =>
@@ -100,6 +101,11 @@ const SlashCommandMenu = lazy(() =>
 const WikilinkSuggestMenu = lazy(() =>
   import('./components/SlashAndLineHelperPopovers').then((m) => ({
     default: m.WikilinkSuggestMenu,
+  }))
+);
+const TagSuggestMenu = lazy(() =>
+  import('./components/SlashAndLineHelperPopovers').then((m) => ({
+    default: m.TagSuggestMenu,
   }))
 );
 const MissingWikilinkPromptPill = lazy(() =>
@@ -270,6 +276,7 @@ export default function App() {
     editorCommands,
   });
 
+  const workspaceTagIndexRef = useRef<import('./utils/tagHelpers').WorkspaceTagIndex | null>(null);
   const interactions = useDualLayerInteractions({
     editorState,
     workspaceSync,
@@ -277,6 +284,7 @@ export default function App() {
     editorCommands,
     createMilestoneSnapshot: versionHistory.createMilestoneSnapshot,
     handleExecuteInlineCommand,
+    workspaceTagIndexRef,
   });
   const hubAnalysis = useHubAndDocumentAnalysis({
     editorState,
@@ -287,6 +295,7 @@ export default function App() {
     inlineSettingSnapshot,
     tableToolbarFocused: editorState.activeContextToolbar === 'table',
   });
+  workspaceTagIndexRef.current = hubAnalysis.workspaceTagIndex;
   jumpToMatchRef.current = hubAnalysis.jumpToMatch;
   const documentExport = useDocumentExport({
     editorState,
@@ -344,6 +353,7 @@ export default function App() {
     expTableToolbar,
     expCleanCopy,
     expSlashCommand,
+    expTagAutocomplete,
     settingsMaximized,
     findOpen,
     setFindOpen,
@@ -360,6 +370,7 @@ export default function App() {
     setContextMenu,
     slashMenuState,
     wikilinkMenuState,
+    tagSuggestMenuState,
     missingWikilinkPrompt,
     setMissingWikilinkPrompt,
     tableToolbarAnchor,
@@ -399,9 +410,20 @@ export default function App() {
   } = editorState;
 
   const { cloudSync } = workspaceSync;
-  const { filteredSlashItems, filteredWikilinkItems, currentLineHelperAction } = interactions;
-  const { findMatches, regexError, activeMatchOrdinal, activeTableInfo, docMetrics } =
-    hubAnalysis;
+  const {
+    filteredSlashItems,
+    filteredWikilinkItems,
+    filteredTagSuggestItems,
+    currentLineHelperAction,
+  } = interactions;
+  const {
+    findMatches,
+    regexError,
+    activeMatchOrdinal,
+    activeTableInfo,
+    docMetrics,
+    workspaceTagIndex,
+  } = hubAnalysis;
 
   const latestCurrentDocRef = useRef(currentDoc);
   latestCurrentDocRef.current = currentDoc;
@@ -906,6 +928,14 @@ export default function App() {
       currentDoc
   );
   const wikilinkMenuMounted = useHasActivated(wikilinkMenuActive);
+  const tagSuggestMenuActive = Boolean(
+    isDocumentEditorView &&
+      expTagAutocomplete &&
+      tagSuggestMenuState?.open &&
+      filteredTagSuggestItems.length > 0 &&
+      currentDoc
+  );
+  const tagSuggestMenuMounted = useHasActivated(tagSuggestMenuActive);
   const missingWikilinkMounted = useHasActivated(Boolean(missingWikilinkPrompt));
   const lineHelperActive = Boolean(
     isDocumentEditorView &&
@@ -1224,6 +1254,23 @@ export default function App() {
           </Suspense>
         )}
 
+        {/* INLINE "#" NESTED TAG AUTOCOMPLETE POPOVER */}
+        {tagSuggestMenuMounted && (
+          <Suspense fallback={null}>
+            <TagSuggestMenu
+              expTagAutocomplete={expTagAutocomplete}
+              tagSuggestMenuState={tagSuggestMenuActive ? tagSuggestMenuState : null}
+              filteredTagSuggestItems={
+                tagSuggestMenuActive ? filteredTagSuggestItems : EMPTY_TAG_SUGGEST_ITEMS
+              }
+              currentDoc={tagSuggestMenuActive ? currentDoc : null}
+              darkMode={darkMode}
+              uiPopoverTransition={uiPopoverTransition}
+              executeTagSuggestCandidate={actions.executeTagSuggestCandidate}
+            />
+          </Suspense>
+        )}
+
         {/* MISSING WIKILINK TARGET ONE-CLICK CREATE PILL */}
         {missingWikilinkMounted && (
           <Suspense fallback={null}>
@@ -1322,10 +1369,13 @@ export default function App() {
           <TagAggregationPopover
             activeTag={isDocumentEditorView ? activeTagFilter : null}
             tagList={docMetrics.tagList}
+            workspaceTagIndex={workspaceTagIndex}
+            currentDocPath={currentDoc?.path}
             darkMode={darkMode}
             uiPopoverTransition={uiPopoverTransition}
             onSelectTag={handleSelectTagFilter}
             onJumpToLine={actions.handleLineJump}
+            onOpenFileAtLocation={workspaceSync.openFileAtLocation}
             onClose={handleCloseTagFilter}
           />
         </Suspense>

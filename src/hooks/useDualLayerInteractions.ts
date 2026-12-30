@@ -1,3 +1,5 @@
+import type React from 'react';
+import type { WorkspaceTagIndex } from '../utils/tagHelpers';
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
 import type { WorkspaceSyncState } from './useWorkspaceSync';
 import type { DualLayerMetricsState } from './useDualLayerMetrics';
@@ -16,6 +18,7 @@ export interface DualLayerInteractionsDeps {
   editorCommands: EditorCommandsState;
   createMilestoneSnapshot?: () => void | Promise<boolean>;
   handleExecuteInlineCommand?: (rawUrl: string) => void;
+  workspaceTagIndexRef?: React.MutableRefObject<WorkspaceTagIndex | null>;
 }
 
 /** 双层编辑器交互薄门面：按最小依赖切片依次组合五个职责独立的交互子钩子 */
@@ -26,6 +29,7 @@ export function useDualLayerInteractions({
   editorCommands,
   createMilestoneSnapshot,
   handleExecuteInlineCommand,
+  workspaceTagIndexRef,
 }: DualLayerInteractionsDeps) {
   const clipboard = useDualLayerClipboard({
     expSmartPaste: editorState.expSmartPaste,
@@ -127,33 +131,29 @@ export function useDualLayerInteractions({
     expPushAnim: editorState.expPushAnim,
     expTableAlign: editorState.expTableAlign,
     expSlashCommand: editorState.expSlashCommand,
+    expTagAutocomplete: editorState.expTagAutocomplete,
     expInlineMath: editorState.expInlineMath,
     expUrlQuickOpen: editorState.expUrlQuickOpen,
     exactLineHeightPx: editorState.exactLineHeightPx,
     slashMenuState: editorState.slashMenuState,
     wikilinkMenuState: editorState.wikilinkMenuState,
+    tagSuggestMenuState: editorState.tagSuggestMenuState,
     setMissingWikilinkPrompt: editorState.setMissingWikilinkPrompt,
     setPendingLocationJump: editorState.setPendingLocationJump,
     setSlashMenuState: editorState.setSlashMenuState,
     setWikilinkMenuState: editorState.setWikilinkMenuState,
+    setTagSuggestMenuState: editorState.setTagSuggestMenuState,
     setExplorerPopoverOpen: editorState.setExplorerPopoverOpen,
-    setFindOpen: editorState.setFindOpen,
-    setReplaceOpen: editorState.setReplaceOpen,
-    setFindQuery: editorState.setFindQuery,
-    setFontSize: editorState.setFontSize,
+    setFindOpen: editorState.setFindOpen, setReplaceOpen: editorState.setReplaceOpen,
+    setFindQuery: editorState.setFindQuery, setFontSize: editorState.setFontSize,
     tabsRef: editorState.tabsRef,
     workspaceProviderRef: editorState.workspaceProviderRef,
     activeWorkspaceIdRef: editorState.activeWorkspaceIdRef,
-    textareaRef: editorState.textareaRef,
-    isComposingRef: editorState.isComposingRef,
-    desiredCaretXRef: editorState.desiredCaretXRef,
-    lastPushActionRef: editorState.lastPushActionRef,
-    editorScrollRef: editorState.editorScrollRef,
-    highlightPreRef: editorState.highlightPreRef,
-    openFile: workspaceSync.openFile,
-    fetchTree: workspaceSync.fetchTree,
-    showToast: workspaceSync.showToast,
-    saveFileToDisk: workspaceSync.saveFileToDisk,
+    textareaRef: editorState.textareaRef, isComposingRef: editorState.isComposingRef,
+    desiredCaretXRef: editorState.desiredCaretXRef, lastPushActionRef: editorState.lastPushActionRef,
+    editorScrollRef: editorState.editorScrollRef, highlightPreRef: editorState.highlightPreRef,
+    openFile: workspaceSync.openFile, fetchTree: workspaceSync.fetchTree,
+    showToast: workspaceSync.showToast, saveFileToDisk: workspaceSync.saveFileToDisk,
     updateCursorAndSelectionMetrics: metrics.updateCursorAndSelectionMetrics,
     measureSingleLineCaretRect: metrics.measureSingleLineCaretRect,
     getRawOffsetFromVisualPoint: metrics.getRawOffsetFromVisualPoint,
@@ -172,6 +172,7 @@ export function useDualLayerInteractions({
       editorState.setCommandPaletteOpen(true);
     },
     handleExecuteInlineCommand,
+    workspaceTagIndexRef,
     ...inlineActions,
   });
 
@@ -224,8 +225,7 @@ export function useDualLayerInteractions({
     handleEditorChange: inputAndHistory.handleEditorChange,
     handleEditorCompositionStart: inputAndHistory.handleEditorCompositionStart,
     handleEditorCompositionEnd: inputAndHistory.handleEditorCompositionEnd,
-    handleUndo: inputAndHistory.handleUndo,
-    handleRedo: inputAndHistory.handleRedo,
+    handleUndo: inputAndHistory.handleUndo, handleRedo: inputAndHistory.handleRedo,
     syncViewportLineRange: viewportScroll.syncViewportLineRange,
     handleEditorContainerScroll: viewportScroll.handleEditorContainerScroll,
     handleReadableContainerScroll: viewportScroll.handleReadableContainerScroll,
@@ -234,11 +234,12 @@ export function useDualLayerInteractions({
     executeSlashCommand: completionAndKeys.executeSlashCommand,
     filteredWikilinkItems: completionAndKeys.filteredWikilinkItems,
     executeWikilinkCandidate: completionAndKeys.executeWikilinkCandidate,
+    filteredTagSuggestItems: completionAndKeys.filteredTagSuggestItems,
+    executeTagSuggestCandidate: completionAndKeys.executeTagSuggestCandidate,
     handleOpenWikilink: completionAndKeys.handleOpenWikilink,
     handleCreateMissingWikilinkDoc: completionAndKeys.handleCreateMissingWikilinkDoc,
     currentLineHelperAction: completionAndKeys.currentLineHelperAction,
     handleEditorKeyDown: completionAndKeys.handleEditorKeyDown,
   };
 }
-
 export type DualLayerInteractionsState = ReturnType<typeof useDualLayerInteractions>;

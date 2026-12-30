@@ -5,6 +5,7 @@ export const PALETTE_MODE_ORDER: readonly CommandPaletteMode[] = [
   'commands',
   'search',
   'todos',
+  'tags',
 ] as const;
 
 export const PALETTE_LISTBOX_ID = 'command-palette-listbox';

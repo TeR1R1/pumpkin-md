@@ -97,6 +97,82 @@ export function handleWikilinkMenuKey<TSlashItem, TWikilinkItem>(
 }
 
 /**
+ * Handles keyboard navigation & selection when the inline `#` tag autocomplete menu is open.
+ */
+export function handleTagSuggestMenuKey<TSlashItem, TWikilinkItem = unknown, TTagItem = unknown>(
+  ctx: EditorKeyHandlerContext<TSlashItem, TWikilinkItem, TTagItem>
+): boolean {
+  const {
+    e,
+    expTagAutocomplete = true,
+    tagSuggestMenuState,
+    filteredTagSuggestItems,
+    setTagSuggestMenuState,
+    executeTagSuggestCandidate,
+  } = ctx;
+
+  if (!expTagAutocomplete || !tagSuggestMenuState?.open || !setTagSuggestMenuState) {
+    return false;
+  }
+
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    e.stopPropagation?.();
+    e.nativeEvent?.stopPropagation?.();
+    e.nativeEvent?.stopImmediatePropagation?.();
+    setTagSuggestMenuState(null);
+    return true;
+  }
+
+  if (
+    !filteredTagSuggestItems ||
+    filteredTagSuggestItems.length === 0 ||
+    !executeTagSuggestCandidate
+  ) {
+    return false;
+  }
+
+  if (e.key === 'ArrowDown') {
+    e.preventDefault();
+    setTagSuggestMenuState((prev) =>
+      prev
+        ? {
+            ...prev,
+            selectedIndex: (prev.selectedIndex + 1) % filteredTagSuggestItems.length,
+          }
+        : null
+    );
+    return true;
+  }
+
+  if (e.key === 'ArrowUp') {
+    e.preventDefault();
+    setTagSuggestMenuState((prev) =>
+      prev
+        ? {
+            ...prev,
+            selectedIndex:
+              (prev.selectedIndex - 1 + filteredTagSuggestItems.length) %
+              filteredTagSuggestItems.length,
+          }
+        : null
+    );
+    return true;
+  }
+
+  if (e.key === 'Enter' || e.key === 'Tab') {
+    e.preventDefault();
+    const chosen =
+      filteredTagSuggestItems[tagSuggestMenuState.selectedIndex] ||
+      filteredTagSuggestItems[0];
+    if (chosen) executeTagSuggestCandidate(chosen);
+    return true;
+  }
+
+  return false;
+}
+
+/**
  * Handles keyboard navigation & selection when the `/` slash command menu is open.
  */
 export function handleSlashMenuKey<TSlashItem, TWikilinkItem = unknown>(

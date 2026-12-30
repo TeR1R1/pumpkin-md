@@ -53,7 +53,7 @@ function createShortcutsHarness(overrides: Partial<GlobalShortcutsContext> = {})
   let expSplitView = false;
   let controlCenterOpen = false;
   let commandPaletteOpen = false;
-  let commandPaletteMode: 'files' | 'commands' | 'search' | 'todos' = 'files';
+  let commandPaletteMode: 'files' | 'commands' | 'search' | 'todos' | 'tags' = 'files';
 
   const ctx: GlobalShortcutsContext = {
     isComposingRef: { current: false },

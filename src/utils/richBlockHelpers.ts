@@ -3,6 +3,11 @@ import {
   isLatinAlnumCharCode,
   isLatinWordConnector,
 } from './textSegmentationHelpers';
+import {
+  extractFrontmatterTagOccurrences,
+  extractInlineTagsFromLine,
+  type DocumentTagSource,
+} from './tagHelpers';
 
 export type CalloutType = 'NOTE' | 'TIP' | 'WARNING' | 'IMPORTANT' | 'CAUTION';
 
@@ -143,6 +148,7 @@ export {
 export interface TagOccurrence {
   line: number;
   snippet: string;
+  source?: DocumentTagSource;
 }
 
 export interface TagGroupInfo {
@@ -160,9 +166,6 @@ export interface EnhancedDocStats {
   tagMap: Map<string, TagGroupInfo>;
   tagList: TagGroupInfo[];
 }
-
-const DOC_TAG_RE = /(?:^|[\s(（\[【])(#[\u4e00-\u9fa5A-Za-z0-9_-]{1,32})/g;
-const HEX_COLOR_TAG_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 
 function isWhitespaceCharCode(code: number): boolean {
   if (code <= 0x20) {
@@ -195,6 +198,22 @@ export function analyzeWordCountAndTags(lines: string[]): EnhancedDocStats {
   let enWords = 0;
   let inCodeFence = false;
   const tagMap = new Map<string, TagGroupInfo>();
+  const { endLineIdx: frontmatterEndLineIdx, occurrences: fmTagOccurrences } =
+    extractFrontmatterTagOccurrences(lines);
+
+  for (const occ of fmTagOccurrences) {
+    let group = tagMap.get(occ.tag);
+    if (!group) {
+      group = { tag: occ.tag, count: 0, occurrences: [] };
+      tagMap.set(occ.tag, group);
+    }
+    group.count += 1;
+    group.occurrences.push({
+      line: occ.line,
+      snippet: occ.snippet,
+      source: 'frontmatter',
+    });
+  }
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
@@ -262,35 +281,22 @@ export function analyzeWordCountAndTags(lines: string[]): EnhancedDocStats {
       }
     }
 
-    if (!inCodeFence && hasHash) {
-      // Skip markdown headings starting with "# "
-      DOC_TAG_RE.lastIndex = 0;
-      let tm: RegExpExecArray | null;
-      let seenOnLine: Set<string> | null = null;
-      let trimmedSnippet: string | null = null;
-      while ((tm = DOC_TAG_RE.exec(line)) !== null) {
-        const tag = tm[1];
-        if (!tag) continue;
-        if (seenOnLine && seenOnLine.has(tag)) continue;
-        // Skip hex colors like #131314 or #FFFFFF
-        if (HEX_COLOR_TAG_RE.test(tag)) {
-          continue;
+    if (!inCodeFence && hasHash && i > frontmatterEndLineIdx) {
+      const inlineTags = extractInlineTagsFromLine(line);
+      if (inlineTags.length > 0) {
+        const trimmedSnippet = line.trim().slice(0, 110);
+        for (const tag of inlineTags) {
+          let group = tagMap.get(tag);
+          if (!group) {
+            group = { tag, count: 0, occurrences: [] };
+            tagMap.set(tag, group);
+          }
+          group.count += 1;
+          group.occurrences.push({
+            line: i + 1,
+            snippet: trimmedSnippet,
+          });
         }
-        if (!seenOnLine) seenOnLine = new Set<string>();
-        seenOnLine.add(tag);
-        if (trimmedSnippet === null) {
-          trimmedSnippet = line.trim().slice(0, 110);
-        }
-        let group = tagMap.get(tag);
-        if (!group) {
-          group = { tag, count: 0, occurrences: [] };
-          tagMap.set(tag, group);
-        }
-        group.count += 1;
-        group.occurrences.push({
-          line: i + 1,
-          snippet: trimmedSnippet,
-        });
       }
     }
   }

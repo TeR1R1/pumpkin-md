@@ -125,7 +125,7 @@ export interface SemanticPalette {
   doneTask: string;
 }
 
-export type CommandPaletteMode = 'files' | 'commands' | 'search' | 'todos';
+export type CommandPaletteMode = 'files' | 'commands' | 'search' | 'todos' | 'tags';
 
 export interface FullTextSearchMatch {
   line: number;

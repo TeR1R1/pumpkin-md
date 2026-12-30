@@ -21,6 +21,7 @@ const SMART_INPUT_ITEM_IDS = [
   'item:cn-to-en-punct',
   'item:auto-format-on-save',
   'item:slash-command',
+  'item:tag-autocomplete',
   'item:inline-math',
   'item:url-quick-open',
 ];
@@ -61,6 +62,7 @@ export function buildSmartEditingItems({
     typographyFormatRules,
     autoFormatOnSave,
     expSlashCommand,
+    expTagAutocomplete,
     expInlineMath,
     expUrlQuickOpen,
     expSelectionBar,
@@ -329,6 +331,17 @@ export function buildSmartEditingItems({
       keywords: '斜杠 菜单 插入 slash command /',
       checked: expSlashCommand,
       onToggle: () => updatePref('smartEditing', 'expSlashCommand', (v) => !v),
+    },
+    {
+      id: 'item:tag-autocomplete',
+      cardId: 'card:smart-input',
+      cardTitle: '标点与指令',
+      category: 'smart-editing',
+      label: '行内 # 标签自动补全',
+      desc: '输入 # 弹出全库嵌套标签候选，支持输入 / 逐级筛选',
+      keywords: '标签 自动补全 嵌套 tag autocomplete # 井号',
+      checked: expTagAutocomplete,
+      onToggle: () => updatePref('smartEditing', 'expTagAutocomplete', (v) => !v),
     },
     {
       id: 'item:inline-math',

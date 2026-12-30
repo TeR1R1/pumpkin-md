@@ -21,6 +21,7 @@ import { collectTreeFilePaths } from '../utils/starredPathsHelpers';
 import type { UnlinkedMentionItem } from '../utils/wikilinkHelpers';
 import {
   getSlashOptionId,
+  getTagOptionId,
   getWikilinkOptionId,
 } from '../utils/editorOverlayKeyboardNav';
 
@@ -411,6 +412,9 @@ export function useAppSlices(domains: AppDomainBundle) {
       executeWikilinkCandidate: (
         ...args: Parameters<DualLayerInteractionsState['executeWikilinkCandidate']>
       ) => latestRef.current.interactions.executeWikilinkCandidate(...args),
+      executeTagSuggestCandidate: (
+        ...args: Parameters<DualLayerInteractionsState['executeTagSuggestCandidate']>
+      ) => latestRef.current.interactions.executeTagSuggestCandidate(...args),
       handleOpenWikilink: (
         ...args: Parameters<DualLayerInteractionsState['handleOpenWikilink']>
       ) => latestRef.current.interactions.handleOpenWikilink(...args),
@@ -660,11 +664,20 @@ export function useAppSlices(domains: AppDomainBundle) {
       editorState.wikilinkMenuState?.open &&
       interactions.filteredWikilinkItems.length > 0
   );
+  const tagSuggestListboxActive = Boolean(
+    !slashListboxActive &&
+      !wikilinkListboxActive &&
+      editorState.expTagAutocomplete &&
+      editorState.tagSuggestMenuState?.open &&
+      interactions.filteredTagSuggestItems.length > 0
+  );
   const activeCompletionListboxId = slashListboxActive
     ? 'slash-command-listbox'
     : wikilinkListboxActive
       ? 'wikilink-suggest-listbox'
-      : undefined;
+      : tagSuggestListboxActive
+        ? 'tag-suggest-listbox'
+        : undefined;
   const activeCompletionDescendantId = slashListboxActive
     ? (() => {
         const idx = Math.max(
@@ -687,7 +700,17 @@ export function useAppSlices(domains: AppDomainBundle) {
             )
           )
         )
-      : undefined;
+      : tagSuggestListboxActive
+        ? getTagOptionId(
+            Math.max(
+              0,
+              Math.min(
+                editorState.tagSuggestMenuState?.selectedIndex ?? 0,
+                interactions.filteredTagSuggestItems.length - 1
+              )
+            )
+          )
+        : undefined;
 
   // 1. DualLayerEditorView slice (active document & dual-layer viewport)
   const editorViewSlice = useMemo(

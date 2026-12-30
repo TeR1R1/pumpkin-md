@@ -596,6 +596,7 @@ describe('useLiveSemanticHighlight 子钩子与门面契约验证', () => {
       'backlinks',
       'unlinkedMentions',
       'indexedWikilinkDocs',
+      'workspaceTagIndex',
       'activeHeadingLine',
       'hasEditorSelection',
       'selectionLineSpan',

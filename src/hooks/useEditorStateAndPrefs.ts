@@ -570,11 +570,11 @@ export function useEditorStateAndPrefs() {
   );
   const smartEditingPrefs = useMemo(
     () => ({
-      expCnToEnPunctuation, cnPunctuationRules, typographyFormatRules: coreFeaturePrefs.typographyFormatRules, autoFormatOnSave: coreFeaturePrefs.autoFormatOnSave, expSlashCommand, expInlineMath, expUrlQuickOpen,
+      expCnToEnPunctuation, cnPunctuationRules, typographyFormatRules: coreFeaturePrefs.typographyFormatRules, autoFormatOnSave: coreFeaturePrefs.autoFormatOnSave, expSlashCommand, expTagAutocomplete: coreFeaturePrefs.expTagAutocomplete, expInlineMath, expUrlQuickOpen,
       expSelectionBar, expTableAlign, expTableToolbar, expWordHighlight, expSmartPaste, expCleanCopy,
     }),
     [
-      expCnToEnPunctuation, cnPunctuationRules, coreFeaturePrefs.typographyFormatRules, coreFeaturePrefs.autoFormatOnSave, expSlashCommand, expInlineMath, expUrlQuickOpen,
+      expCnToEnPunctuation, cnPunctuationRules, coreFeaturePrefs.typographyFormatRules, coreFeaturePrefs.autoFormatOnSave, expSlashCommand, coreFeaturePrefs.expTagAutocomplete, expInlineMath, expUrlQuickOpen,
       expSelectionBar, expTableAlign, expTableToolbar, expWordHighlight, expSmartPaste, expCleanCopy,
     ]
   );
@@ -652,7 +652,7 @@ export function useEditorStateAndPrefs() {
         cursorMotion: { expSmoothCaret: setExpSmoothCaret, caretStyle: setCaretStyle, expCaretTrail: setExpCaretTrail, expCaretBeacon: setExpCaretBeacon },
         smartEditing: {
           expCnToEnPunctuation: setExpCnToEnPunctuation, cnPunctuationRules: setCnPunctuationRules, typographyFormatRules: coreFeaturePrefs.setTypographyFormatRules, autoFormatOnSave: coreFeaturePrefs.setAutoFormatOnSave,
-          expSlashCommand: setExpSlashCommand, expInlineMath: setExpInlineMath, expUrlQuickOpen: setExpUrlQuickOpen,
+          expSlashCommand: setExpSlashCommand, expTagAutocomplete: coreFeaturePrefs.setExpTagAutocomplete, expInlineMath: setExpInlineMath, expUrlQuickOpen: setExpUrlQuickOpen,
           expSelectionBar: setExpSelectionBar, expTableAlign: setExpTableAlign, expTableToolbar: setExpTableToolbar,
           expWordHighlight: setExpWordHighlight, expSmartPaste: setExpSmartPaste, expCleanCopy: setExpCleanCopy,
         },
