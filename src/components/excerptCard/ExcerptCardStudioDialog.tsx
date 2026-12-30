@@ -30,6 +30,7 @@ import { Z_CLASS } from '../../constants/zIndex';
 import { INSTANT_TRANSITION, useMotionConfig } from '../../contexts/MotionConfigContext';
 import { useOverlayLayer } from '../../hooks/useOverlayLayer';
 import { useFocusTrapAndRestore } from '../../hooks/useFocusTrapAndRestore';
+import { computeNextSegmentedIndex } from '../../utils/settingsKeyboardNav';
 import {
   SmoothCollapse,
   SmoothSwap,
@@ -337,6 +338,8 @@ export const ExcerptCardStudioDialog = React.memo(function ExcerptCardStudioDial
   } = useMotionConfig();
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const initialFocusRef = useRef<HTMLButtonElement | null>(null);
+  const paletteButtonRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const copyFeedbackTimerRef = useRef<number | null>(null);
 
   // 每次打开工坊时继承当前文档主题与持久化偏好
@@ -460,6 +463,7 @@ export const ExcerptCardStudioDialog = React.memo(function ExcerptCardStudioDial
   useFocusTrapAndRestore({
     open,
     containerRef: dialogRef,
+    initialFocusRef,
     overlayId: 'excerpt-card-studio-dialog',
   });
 
@@ -537,6 +541,9 @@ export const ExcerptCardStudioDialog = React.memo(function ExcerptCardStudioDial
       };
     });
   }, [cardDarkMode]);
+
+  const activePaletteIndex = paletteListForMode.findIndex((item) => item.id === cardPreset);
+  const rovingPaletteIndex = activePaletteIndex >= 0 ? activePaletteIndex : 0;
 
   const cardTransition = reducedMotion ? INSTANT_TRANSITION : uiResizeTransition;
   const paletteColorTransitionDuration = reducedMotion
@@ -725,6 +732,9 @@ export const ExcerptCardStudioDialog = React.memo(function ExcerptCardStudioDial
 
                 <div
                   data-testid="excerpt-card-preview-stage"
+                  tabIndex={0}
+                  role="region"
+                  aria-label="书摘实时预览舞台"
                   className="flex-1 min-h-[280px] rounded-2xl bg-[var(--surface-input-subtle)] overflow-y-auto overflow-x-auto flex items-start justify-center p-5 sm:p-7"
                 >
                   <motion.div
@@ -863,16 +873,40 @@ export const ExcerptCardStudioDialog = React.memo(function ExcerptCardStudioDial
                       aria-label="语义色盘选择"
                       className="grid grid-cols-2 gap-2"
                     >
-                      {paletteListForMode.map((item) => {
+                      {paletteListForMode.map((item, idx) => {
                         const active = cardPreset === item.id;
+                        const isRovingTarget = idx === rovingPaletteIndex;
                         return (
                           <TactileButton
                             key={item.id}
+                            ref={(el) => {
+                              paletteButtonRefs.current[idx] = el;
+                              if (isRovingTarget) {
+                                initialFocusRef.current = el;
+                              }
+                            }}
                             type="button"
                             role="radio"
                             aria-checked={active}
+                            tabIndex={isRovingTarget ? 0 : -1}
                             data-testid={`excerpt-palette-${cardDarkMode ? 'dark' : 'light'}-${item.id}`}
                             onClick={() => setCardPreset(item.id)}
+                            onKeyDown={(e) => {
+                              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                              const nextIdx = computeNextSegmentedIndex(
+                                idx,
+                                paletteListForMode.length,
+                                2,
+                                e.key
+                              );
+                              if (nextIdx < 0) return;
+                              e.preventDefault();
+                              const nextItem = paletteListForMode[nextIdx];
+                              if (nextItem) {
+                                setCardPreset(nextItem.id);
+                                paletteButtonRefs.current[nextIdx]?.focus();
+                              }
+                            }}
                             className={`flex flex-col items-start gap-1.5 px-3 py-2.5 rounded-xl text-left transition-colors cursor-pointer border ${
                               active
                                 ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/10'

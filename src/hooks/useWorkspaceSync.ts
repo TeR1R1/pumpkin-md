@@ -60,6 +60,99 @@ export interface FlushDirtyResult {
 
 export { resolveSseExternalWatchSupport, shouldTriggerVisibilitySync };
 
+export interface ToastTimerHandle {
+  start: (durationMs: number) => void;
+  pause: () => void;
+  resume: () => void;
+  clear: () => void;
+  getRemainingMs: () => number;
+  isPaused: () => boolean;
+}
+
+export interface ToastTimerControllerOptions {
+  onExpire: () => void;
+  now?: () => number;
+  setTimer?: (fn: () => void, ms: number) => number;
+  clearTimer?: (id: number) => void;
+}
+
+/**
+ * 可暂停/恢复的轻提示倒计时控制器：
+ * - 在悬停或聚焦期间精确扣除已耗时并保存剩余毫秒数；
+ * - 离开后按剩余时长无缝续计，剩余时长归零时立即触发过期清理。
+ */
+export function createToastTimerController({
+  onExpire,
+  now = () => Date.now(),
+  setTimer = (fn, ms) => window.setTimeout(fn, ms),
+  clearTimer = (id) => window.clearTimeout(id),
+}: ToastTimerControllerOptions): ToastTimerHandle {
+  let timerId: number | null = null;
+  let remainingMs = 0;
+  let startedAt = 0;
+  let paused = false;
+
+  const clearPendingTimer = () => {
+    if (timerId !== null) {
+      clearTimer(timerId);
+      timerId = null;
+    }
+  };
+
+  const schedule = (delayMs: number) => {
+    clearPendingTimer();
+    const safeDelay = Math.max(0, Math.round(delayMs));
+    remainingMs = safeDelay;
+    if (safeDelay <= 0) {
+      paused = false;
+      startedAt = 0;
+      onExpire();
+      return;
+    }
+    paused = false;
+    startedAt = now();
+    timerId = setTimer(() => {
+      timerId = null;
+      remainingMs = 0;
+      startedAt = 0;
+      paused = false;
+      onExpire();
+    }, safeDelay);
+  };
+
+  return {
+    start(durationMs: number) {
+      schedule(durationMs);
+    },
+    pause() {
+      if (timerId === null) return;
+      const elapsed = Math.max(0, now() - startedAt);
+      remainingMs = Math.max(0, remainingMs - elapsed);
+      clearPendingTimer();
+      paused = true;
+    },
+    resume() {
+      if (!paused || timerId !== null) return;
+      schedule(remainingMs);
+    },
+    clear() {
+      clearPendingTimer();
+      remainingMs = 0;
+      startedAt = 0;
+      paused = false;
+    },
+    getRemainingMs() {
+      if (timerId !== null) {
+        return Math.max(0, remainingMs - Math.max(0, now() - startedAt));
+      }
+      return remainingMs;
+    },
+    isPaused() {
+      return paused;
+    },
+  };
+}
+
 let todoHelpersPromise: Promise<typeof import('../utils/todoHelpers')> | null = null;
 
 function loadTodoHelpers() {
@@ -192,35 +285,53 @@ export function useWorkspaceSync(
     saveDocScrollPosition,
   ]);
 
-  const toastTimerRef = useRef<number | null>(null);
+  const activeToastActionRef = useRef<ShowToastOptions['action'] | null>(null);
+  const toastTimerControllerRef = useRef<ToastTimerHandle | null>(null);
+  if (!toastTimerControllerRef.current) {
+    toastTimerControllerRef.current = createToastTimerController({
+      onExpire: () => {
+        activeToastActionRef.current = null;
+        setToastMessage(null);
+        setToastAction(null);
+      },
+    });
+  }
 
   useEffect(() => {
     return () => {
-      if (toastTimerRef.current !== null) {
-        window.clearTimeout(toastTimerRef.current);
-        toastTimerRef.current = null;
-      }
+      toastTimerControllerRef.current?.clear();
+      activeToastActionRef.current = null;
     };
   }, []);
 
   const showToast = useCallback((msg: string, options?: ShowToastOptions) => {
+    const nextAction = options?.action ?? null;
+    activeToastActionRef.current = nextAction;
     setToastMessage(msg);
-    setToastAction(options?.action ?? null);
-    if (toastTimerRef.current !== null) {
-      window.clearTimeout(toastTimerRef.current);
-    }
+    setToastAction(nextAction);
     const durationMs =
       typeof options?.durationMs === 'number' && options.durationMs > 0
         ? options.durationMs
-        : options?.action
+        : nextAction
         ? 6500
         : 2400;
-    toastTimerRef.current = window.setTimeout(() => {
-      toastTimerRef.current = null;
-      setToastMessage(null);
-      setToastAction(null);
-    }, durationMs);
+    toastTimerControllerRef.current?.start(durationMs);
   }, [setToastMessage, setToastAction]);
+
+  const pauseToastTimer = useCallback(() => {
+    toastTimerControllerRef.current?.pause();
+  }, []);
+
+  const resumeToastTimer = useCallback(() => {
+    toastTimerControllerRef.current?.resume();
+  }, []);
+
+  const triggerActiveToastAction = useCallback((): boolean => {
+    const action = activeToastActionRef.current;
+    if (!action) return false;
+    void action.onClick();
+    return true;
+  }, []);
 
   const showThrottledErrorToast = useCallback(
     (throttleKey: string, msg: string, cooldownMs = 6000) => {
@@ -1489,6 +1600,7 @@ export function useWorkspaceSync(
     openCursorPreviewCardRef: options?.openCursorPreviewCardRef,
     toggleOutlineFocus: options?.toggleOutlineFocus,
     toggleSplitPaneFocus: options?.toggleSplitPaneFocus,
+    triggerActiveToastAction,
   });
 
   const cloudSync = useCloudSync({
@@ -1527,6 +1639,9 @@ export function useWorkspaceSync(
 
   return {
     showToast,
+    pauseToastTimer,
+    resumeToastTimer,
+    triggerActiveToastAction,
     toggleFocusMode,
     runWithDocLoadingTransition,
     openFile,

@@ -63,7 +63,11 @@ import {
   type SlashCommandItem,
 } from '../utils/slashCommands';
 import type { WikilinkCandidate } from '../utils/wikilinkHelpers';
-import { useOverlayLayer } from '../hooks/useOverlayLayer';
+import {
+  isOverlayImeComposingEvent,
+  overlayStackManager,
+  useOverlayLayer,
+} from '../hooks/useOverlayLayer';
 import {
   getNavigableToolbarControls,
   getSlashOptionId,
@@ -735,10 +739,37 @@ export const MissingWikilinkPromptPill = React.memo(function MissingWikilinkProm
 }: MissingWikilinkPromptPillProps) {
   const { reducedMotion } = useMotionConfig();
 
+  useOverlayLayer({
+    id: 'missing-wikilink-prompt',
+    open: Boolean(prompt),
+    mode: 'popover',
+    onClose: onDismiss,
+  });
+
+  React.useEffect(() => {
+    if (!prompt || typeof window === 'undefined') return undefined;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (isOverlayImeComposingEvent(e)) return;
+      if (overlayStackManager.hasBlockingModal()) return;
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      e.stopPropagation();
+      onCreateAndOpen(prompt.target);
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown, true);
+    };
+  }, [prompt, onCreateAndOpen]);
+
   return (
     <AnimatePresence>
       {prompt && (
         <motion.div
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
           data-testid="missing-wikilink-prompt"
           initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 10, scale: 0.95 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -752,6 +783,8 @@ export const MissingWikilinkPromptPill = React.memo(function MissingWikilinkProm
           <button
             type="button"
             data-testid="create-missing-wikilink-btn"
+            aria-keyshortcuts="Alt+Enter"
+            title="一键新建并打开 (Alt+Enter)"
             onClick={() => onCreateAndOpen(prompt.target)}
             className={`inline-flex items-center gap-1 px-2.5 py-1 ${EDITOR_RADIUS_CLASSES.control} text-[11px] font-medium cursor-pointer transition-colors bg-[var(--accent-primary)] text-[var(--accent-on-primary)] hover:opacity-90`}
           >

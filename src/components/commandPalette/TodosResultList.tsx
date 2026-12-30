@@ -49,13 +49,19 @@ function renderTaskTextWithTags(
   return parts.map((part, idx) => {
     if (part.startsWith('#') && tagSet.has(part.toLowerCase())) {
       return (
-        <span
+        <button
           key={`${part}-${idx}`}
+          type="button"
           data-todo-inline-tag={part}
           title={`按 ${part} 筛选`}
           onClick={(e) => {
             e.stopPropagation();
             onSelectTag(part);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.stopPropagation();
+            }
           }}
           className={`inline-flex items-center px-1.5 py-0.2 mx-0.5 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
             darkMode
@@ -64,7 +70,7 @@ function renderTaskTextWithTags(
           }`}
         >
           {part}
-        </span>
+        </button>
       );
     }
     return <React.Fragment key={idx}>{part}</React.Fragment>;

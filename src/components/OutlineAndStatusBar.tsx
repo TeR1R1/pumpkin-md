@@ -1887,11 +1887,21 @@ export const FloatingToast = React.memo(function FloatingToast({
 }: {
   slice: ToastSlice;
 }) {
-  const { toastMessage, toastAction, uiSpring, expSplitView, splitViewWidthPct } = slice;
+  const {
+    toastMessage,
+    toastAction,
+    pauseToastTimer,
+    resumeToastTimer,
+    uiSpring,
+    expSplitView,
+    splitViewWidthPct,
+  } = slice;
   const { reducedMotion } = useMotionConfig();
   const popoverAvoidance = useStatusBarPopoverState();
   const isSplitResizing = useSplitSidebarResizing();
   const toastRef = React.useRef<HTMLDivElement | null>(null);
+  const isHoveredRef = React.useRef(false);
+  const isFocusedRef = React.useRef(false);
   const [viewportHeight, setViewportHeight] = React.useState<number>(() =>
     typeof window !== 'undefined' ? window.innerHeight : 800
   );
@@ -1900,6 +1910,43 @@ export const FloatingToast = React.memo(function FloatingToast({
   );
   const [toastHeight, setToastHeight] = React.useState<number>(36);
   const [toastWidth, setToastWidth] = React.useState<number>(DEFAULT_TOAST_WIDTH_PX);
+
+  React.useEffect(() => {
+    if (!toastMessage) {
+      isHoveredRef.current = false;
+      isFocusedRef.current = false;
+    }
+  }, [toastMessage]);
+
+  const handleMouseEnter = React.useCallback(() => {
+    isHoveredRef.current = true;
+    pauseToastTimer?.();
+  }, [pauseToastTimer]);
+
+  const handleMouseLeave = React.useCallback(() => {
+    isHoveredRef.current = false;
+    if (!isFocusedRef.current) {
+      resumeToastTimer?.();
+    }
+  }, [resumeToastTimer]);
+
+  const handleFocus = React.useCallback(() => {
+    isFocusedRef.current = true;
+    pauseToastTimer?.();
+  }, [pauseToastTimer]);
+
+  const handleBlur = React.useCallback(
+    (e: React.FocusEvent<HTMLDivElement>) => {
+      if (e.currentTarget.contains(e.relatedTarget as Node | null)) {
+        return;
+      }
+      isFocusedRef.current = false;
+      if (!isHoveredRef.current) {
+        resumeToastTimer?.();
+      }
+    },
+    [resumeToastTimer]
+  );
 
   // 仅在统计浮层展开或分屏开启时监听窗口尺寸变化，实时更新安全避让定位
   React.useEffect(() => {
@@ -1955,6 +2002,13 @@ export const FloatingToast = React.memo(function FloatingToast({
       {toastMessage && (
         <motion.div
           ref={toastRef}
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          onMouseEnter={handleMouseEnter}
+          onMouseLeave={handleMouseLeave}
+          onFocus={handleFocus}
+          onBlur={handleBlur}
           initial={
             reducedMotion
               ? { opacity: 0, y: avoidanceOffsetY }
@@ -2010,13 +2064,18 @@ export const FloatingToast = React.memo(function FloatingToast({
               <TactileButton
                 type="button"
                 data-testid="floating-toast-action"
+                aria-keyshortcuts="Alt+Shift+Z"
+                title={`${retainedToastAction.label} (Alt+Shift+Z)`}
                 disabled={!toastAction}
                 onClick={() => {
                   void toastAction?.onClick();
                 }}
-                className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] hover:bg-[var(--accent-primary)] hover:text-[var(--accent-on-primary)] transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+                className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] hover:bg-[var(--accent-primary)] hover:text-[var(--accent-on-primary)] transition-colors cursor-pointer shrink-0 whitespace-nowrap inline-flex items-center gap-1"
               >
-                {retainedToastAction.label}
+                <span>{retainedToastAction.label}</span>
+                <span className="text-[11px] font-editorial-mono opacity-70" aria-hidden="true">
+                  Alt+Shift+Z
+                </span>
               </TactileButton>
             )}
           </SmoothHorizontalCollapse>

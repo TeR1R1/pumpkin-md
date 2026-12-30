@@ -1404,6 +1404,9 @@ export function useAppSlices(domains: AppDomainBundle) {
     () => ({
       toastMessage: editorState.toastMessage,
       toastAction: editorState.toastAction,
+      pauseToastTimer: workspaceSync.pauseToastTimer,
+      resumeToastTimer: workspaceSync.resumeToastTimer,
+      triggerActiveToastAction: workspaceSync.triggerActiveToastAction,
       uiSpring: editorState.uiSpring,
       expSplitView: editorState.expSplitView,
       splitViewWidthPct: editorState.splitViewWidthPct,
@@ -1411,6 +1414,9 @@ export function useAppSlices(domains: AppDomainBundle) {
     [
       editorState.toastMessage,
       editorState.toastAction,
+      workspaceSync.pauseToastTimer,
+      workspaceSync.resumeToastTimer,
+      workspaceSync.triggerActiveToastAction,
       editorState.uiSpring,
       editorState.expSplitView,
       editorState.splitViewWidthPct,
