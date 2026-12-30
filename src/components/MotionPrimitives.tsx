@@ -1,5 +1,5 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion, type Transition } from 'motion/react';
+import React, { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion, type TargetAndTransition, type Transition } from 'motion/react';
 import { INSTANT_TRANSITION, useMotionConfig } from '../contexts/MotionConfigContext';
 import { INSTRUMENT_SPRING_BASE } from '../theme/motion';
 
@@ -733,5 +733,170 @@ export function SmoothResizeContainer({
         {children}
       </div>
     </motion.div>
+  );
+}
+
+export interface SharedLayoutPillProps {
+  /** 共享布局高亮胶囊唯一标识；reducedMotion 为 true 时自动禁用 */
+  layoutId: string;
+  className?: string;
+  as?: 'div' | 'span';
+  transition?: Transition;
+  /** 可选覆盖外部传入的减弱动效标记，未传时自动读取 MotionConfigContext */
+  reducedMotion?: boolean;
+  'data-testid'?: string;
+}
+
+/**
+ * 统一共享布局高亮胶囊原语：
+ * - 常规态绑定传入 `layoutId` 与 `uiSpring`（或自定义 `transition`），实现丝滑跨项滑块跟随；
+ * - 减弱动效态（`minimal` 预设或 `prefers-reduced-motion: reduce`）自动将 `layoutId` 置为 `undefined`
+ *   并使用 `INSTANT_TRANSITION`，杜绝跨元素飞跃动画漏网。
+ */
+export function SharedLayoutPill({
+  layoutId,
+  className = '',
+  as = 'div',
+  transition,
+  reducedMotion: reducedMotionOverride,
+  'data-testid': dataTestId,
+}: SharedLayoutPillProps) {
+  const { uiSpring, reducedMotion: ctxReducedMotion } = useMotionConfig();
+  const isReduced = reducedMotionOverride ?? ctxReducedMotion;
+  const MotionTag = as === 'span' ? motion.span : motion.div;
+
+  return (
+    <MotionTag
+      data-testid={dataTestId}
+      layoutId={isReduced ? undefined : layoutId}
+      transition={isReduced ? INSTANT_TRANSITION : transition ?? uiSpring}
+      className={`pointer-events-none absolute inset-0 ${className}`}
+    />
+  );
+}
+
+export interface PopSlotMotionOptions {
+  reducedMotion: boolean;
+  scale?: number;
+  x?: number;
+  y?: number;
+  transition?: Transition;
+}
+
+export interface PopSlotMotionProps {
+  initial: TargetAndTransition;
+  animate: TargetAndTransition;
+  exit: TargetAndTransition;
+  transition?: Transition;
+}
+
+/**
+ * 为 `MotionPopSlot` 内部子元素生成统一的进退场变体：
+ * - 常规态保留细腻的 `scale` 与 `x`/`y` 微位移；
+ * - 减弱动效态自动退化为纯透明度 `{ opacity: 0 } <-> { opacity: 1 }` 并使用 `INSTANT_TRANSITION`。
+ */
+export function getPopSlotMotionProps({
+  reducedMotion,
+  scale,
+  x,
+  y,
+  transition,
+}: PopSlotMotionOptions): PopSlotMotionProps {
+  if (reducedMotion) {
+    return {
+      initial: { opacity: 0 },
+      animate: { opacity: 1 },
+      exit: { opacity: 0 },
+      transition: INSTANT_TRANSITION,
+    };
+  }
+
+  const hidden: TargetAndTransition = { opacity: 0 };
+  const visible: TargetAndTransition = { opacity: 1 };
+  if (scale !== undefined) {
+    hidden.scale = scale;
+    visible.scale = 1;
+  }
+  if (x !== undefined) {
+    hidden.x = x;
+    visible.x = 0;
+  }
+  if (y !== undefined) {
+    hidden.y = y;
+    visible.y = 0;
+  }
+
+  return {
+    initial: hidden,
+    animate: visible,
+    exit: hidden,
+    transition,
+  };
+}
+
+export interface MotionPopSlotProps {
+  children: React.ReactNode;
+  /** 默认 `false`，避免顶栏等区域首次挂载时误播入场动画 */
+  initial?: boolean;
+  onExitComplete?: () => void;
+}
+
+/**
+ * 统一封装 `<AnimatePresence mode="popLayout" initial={false}>`，
+ * 配合 `getPopSlotMotionProps` 保证顶栏等条件控件首帧无误播且减弱动效态纯透明度退化。
+ */
+export function MotionPopSlot({
+  children,
+  initial = false,
+  onExitComplete,
+}: MotionPopSlotProps) {
+  return (
+    <AnimatePresence
+      mode="popLayout"
+      initial={initial}
+      onExitComplete={onExitComplete}
+    >
+      {children}
+    </AnimatePresence>
+  );
+}
+
+export interface SuspenseViewStageProps {
+  children: React.ReactNode;
+  mode?: 'wait' | 'sync' | 'popLayout';
+  initial?: boolean;
+  /** 自定义挂起占位层；未传时默认渲染与主画布同色的无闪烁占位 div */
+  fallback?: React.ReactNode;
+  fallbackClassName?: string;
+  onExitComplete?: () => void;
+}
+
+/**
+ * 协调懒加载 `<Suspense>` 与 `<AnimatePresence>` 的主视图舞台原语：
+ * - 将 `<Suspense>` 置于 `<AnimatePresence>` 外层并配同色画布占位（`bg-[var(--surface-base)]`），
+ *   彻底消除直接把 `<Suspense>` 放在 `<AnimatePresence>` 下导致的首帧闪白、空容器空跑入场动画与退场截断。
+ */
+export function SuspenseViewStage({
+  children,
+  mode = 'wait',
+  initial = false,
+  fallback,
+  fallbackClassName = 'flex-1 h-full w-full bg-[var(--surface-base)]',
+  onExitComplete,
+}: SuspenseViewStageProps) {
+  const resolvedFallback = fallback ?? (
+    <div aria-hidden="true" className={fallbackClassName} />
+  );
+
+  return (
+    <Suspense fallback={resolvedFallback}>
+      <AnimatePresence
+        mode={mode}
+        initial={initial}
+        onExitComplete={onExitComplete}
+      >
+        {children}
+      </AnimatePresence>
+    </Suspense>
   );
 }

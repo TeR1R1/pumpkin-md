@@ -300,6 +300,13 @@
   transform: none !important;
 }
 
+[data-md-instant-morph="true"] .md-inline-cmd-cycle:hover .md-inline-cycle-icon,
+[data-md-instant-morph="true"] .md-inline-cmd-cycle:focus-visible .md-inline-cycle-icon,
+[data-md-instant-morph="true"] .md-inline-cmd-action:hover .md-inline-action-icon,
+[data-md-instant-morph="true"] .md-inline-cmd-action:focus-visible .md-inline-action-icon {
+  transform: none !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .md-inline-cmd-pill,
   .md-inline-switch-track,
@@ -315,6 +322,12 @@
     animation: none !important;
   }
   .md-inline-cmd-pill:active {
+    transform: none !important;
+  }
+  .md-inline-cmd-cycle:hover .md-inline-cycle-icon,
+  .md-inline-cmd-cycle:focus-visible .md-inline-cycle-icon,
+  .md-inline-cmd-action:hover .md-inline-action-icon,
+  .md-inline-cmd-action:focus-visible .md-inline-action-icon {
     transform: none !important;
   }
 }

@@ -23,7 +23,8 @@ import {
 } from '../utils/headingFoldHelpers';
 import { FLOATING_RADIUS_CLASSES, getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
-import { useMotionConfig } from '../contexts/MotionConfigContext';
+import { INSTANT_TRANSITION, useMotionConfig } from '../contexts/MotionConfigContext';
+import { SuspenseViewStage } from './MotionPrimitives';
 import { useHasActivated } from '../hooks/useHasActivated';
 import { useWikilinkHoverPreview } from '../hooks/useWikilinkHoverPreview';
 import { useFootnotePreviewAndJump } from '../hooks/useFootnotePreviewAndJump';
@@ -2443,7 +2444,11 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
               onMouseOut={handleCombinedDelegatedMouseOut}
               className="flex-1 flex min-h-0 w-full justify-center overflow-hidden"
             >
-              <AnimatePresence mode="wait" initial={false}>
+              <SuspenseViewStage
+                mode="wait"
+                initial={false}
+                fallbackClassName="flex-1 w-full h-full bg-[var(--surface-base)]"
+              >
                 {readableMdMode ? (
                   /* READABLE MARKDOWN MODE ("M" Button Active):
                      Enlarged headings, true monospace ASCII diagram blocks, tables, and full-width rightmost scrollbar! */
@@ -2452,10 +2457,10 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
                     ref={readableScrollRef}
                     data-doc-path={mountedDocPathRef.current || currentDoc.path}
                     onScroll={handleReadableContainerScroll}
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -6 }}
-                    transition={uiPopoverTransition}
+                    initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 6 }}
+                    animate={reducedMotion ? { opacity: 1 } : { opacity: 1, y: 0 }}
+                    exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
+                    transition={reducedMotion ? INSTANT_TRANSITION : uiPopoverTransition}
                     style={{
                       fontSize: `${fontSize}px`,
                       lineHeight: lineHeight,
@@ -2465,42 +2470,40 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
                     }`}
                   >
                     <div className={zenWidth ? 'max-w-4xl mx-auto w-full' : 'w-full'}>
-                      <Suspense fallback={null}>
-                        <ReadableMarkdownView
-                          content={currentDoc.content}
-                          docPath={currentDoc.path}
-                          activePalette={activePalette}
-                          darkMode={darkMode}
-                          colorPreset={colorPreset}
-                          showMermaidDiagrams={showMermaidDiagrams}
-                          onToggleTaskLine={handleToggleDocTaskLine}
-                          onLineClick={handleReadableLineClick}
-                          tableVisualStyle={tableVisualStyle}
-                          codeBlockStyle={codeBlockStyle}
-                          codeBlockLineHeight={codeBlockLineHeight}
-                          codeBlockIndent={codeBlockIndent}
-                          quoteBlockStyle={quoteBlockStyle}
-                          lines={docLineIndex.lines}
-                          vStart={readableVStart}
-                          vEnd={readableVEnd}
-                          topSpacerPx={readableTopSpacerPx}
-                          bottomSpacerPx={readableBottomSpacerPx}
-                          collapsedHeadingLines={currentCollapsedHeadingSet}
-                          docBlockMeta={docBlockMeta}
-                          headingCollapseHintMode={headingCollapseHintMode}
-                          frontmatterDisplayMode={frontmatterDisplayMode}
-                          embedContext={wikilinkEmbedContext}
-                          inlineSettingSnapshot={inlineSettingSnapshot}
-                          onExecuteInlineCommand={handleExecuteInlineCommand}
-                          onToggleHeadingCollapse={toggleHeadingCollapse}
-                          onTagClick={setActiveTagFilter}
-                          onImageClick={setLightboxImage}
-                          onMermaidClick={setMermaidViewer}
-                          onWikilinkClick={handleOpenWikilink}
-                          onFootnoteRefClick={handleFootnoteRefClick}
-                          onFootnoteBackClick={handleFootnoteBackClick}
-                        />
-                      </Suspense>
+                      <ReadableMarkdownView
+                        content={currentDoc.content}
+                        docPath={currentDoc.path}
+                        activePalette={activePalette}
+                        darkMode={darkMode}
+                        colorPreset={colorPreset}
+                        showMermaidDiagrams={showMermaidDiagrams}
+                        onToggleTaskLine={handleToggleDocTaskLine}
+                        onLineClick={handleReadableLineClick}
+                        tableVisualStyle={tableVisualStyle}
+                        codeBlockStyle={codeBlockStyle}
+                        codeBlockLineHeight={codeBlockLineHeight}
+                        codeBlockIndent={codeBlockIndent}
+                        quoteBlockStyle={quoteBlockStyle}
+                        lines={docLineIndex.lines}
+                        vStart={readableVStart}
+                        vEnd={readableVEnd}
+                        topSpacerPx={readableTopSpacerPx}
+                        bottomSpacerPx={readableBottomSpacerPx}
+                        collapsedHeadingLines={currentCollapsedHeadingSet}
+                        docBlockMeta={docBlockMeta}
+                        headingCollapseHintMode={headingCollapseHintMode}
+                        frontmatterDisplayMode={frontmatterDisplayMode}
+                        embedContext={wikilinkEmbedContext}
+                        inlineSettingSnapshot={inlineSettingSnapshot}
+                        onExecuteInlineCommand={handleExecuteInlineCommand}
+                        onToggleHeadingCollapse={toggleHeadingCollapse}
+                        onTagClick={setActiveTagFilter}
+                        onImageClick={setLightboxImage}
+                        onMermaidClick={setMermaidViewer}
+                        onWikilinkClick={handleOpenWikilink}
+                        onFootnoteRefClick={handleFootnoteRefClick}
+                        onFootnoteBackClick={handleFootnoteBackClick}
+                      />
                     </div>
                   </motion.div>
                 ) : (
@@ -2585,7 +2588,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
                     }
                   />
                 )}
-              </AnimatePresence>
+              </SuspenseViewStage>
               {!readableMdMode &&
                 (showRichPreviewDock || showWikilinkEmbeds) &&
                 richPreviewDockMounted && (
@@ -2642,10 +2645,10 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
           ) : (
             <motion.div
               key="empty-workspace"
-              initial={{ opacity: 0, scale: 0.98 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.98 }}
-              transition={uiPopoverTransition}
+              initial={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.98 }}
+              animate={reducedMotion ? { opacity: 1 } : { opacity: 1, scale: 1 }}
+              exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.98 }}
+              transition={reducedMotion ? INSTANT_TRANSITION : uiPopoverTransition}
               className="flex-1 flex flex-col items-center justify-center p-8 text-center"
             >
               <p className="text-sm text-[var(--text-muted)] mb-4">未打开文档</p>
