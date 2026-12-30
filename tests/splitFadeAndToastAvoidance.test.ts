@@ -204,6 +204,14 @@ describe('分屏底部画布安全渐变与右下角浮层动态避让', () => {
     assert.match(toastSrc, /animate=\{\{\s*opacity:\s*1,\s*y:\s*avoidanceOffsetY,\s*scale:\s*1\s*\}\}/);
     assert.match(toastSrc, /transition=\{reducedMotion \? INSTANT_TRANSITION : uiSpring\}/);
     assert.match(toastSrc, /data-toast-avoidance-offset=\{String\(avoidanceShiftPx\)\}/);
+    assert.match(
+      toastSrc,
+      /right calc\(260ms \* var\(--md-anim-scale, 1\)\) cubic-bezier\(0\.22, 1, 0\.36, 1\), max-width calc\(260ms \* var\(--md-anim-scale, 1\)\) cubic-bezier\(0\.22, 1, 0\.36, 1\)/
+    );
+    assert.match(
+      toastSrc,
+      /<TactileButton[\s\S]{0,120}data-testid="floating-toast-action"/
+    );
   });
 
   it('splitResizeStore 支持订阅通知、同值去重与重置，并与 SplitReferenceSidebar 同步', () => {

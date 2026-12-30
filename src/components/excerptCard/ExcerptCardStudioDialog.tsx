@@ -25,7 +25,13 @@ import { Z_CLASS } from '../../constants/zIndex';
 import { INSTANT_TRANSITION, useMotionConfig } from '../../contexts/MotionConfigContext';
 import { useOverlayLayer } from '../../hooks/useOverlayLayer';
 import { useFocusTrapAndRestore } from '../../hooks/useFocusTrapAndRestore';
-import { TactileButton } from '../MotionPrimitives';
+import {
+  SmoothCollapse,
+  SmoothSwap,
+  StableLabelSlot,
+  TactileButton,
+  useRetainedValue,
+} from '../MotionPrimitives';
 import { SegmentedControl, type SegmentedOption } from '../settings/SegmentedControl';
 import {
   countExcerptChars,
@@ -267,7 +273,7 @@ export const ExcerptCardStudioDialog = React.memo(function ExcerptCardStudioDial
   const {
     uiPopoverTransition,
     uiScrimTransition,
-    uiSpring,
+    uiResizeTransition,
     reducedMotion,
   } = useMotionConfig();
 
@@ -387,7 +393,10 @@ export const ExcerptCardStudioDialog = React.memo(function ExcerptCardStudioDial
     });
   }, [cardDarkMode]);
 
-  const cardTransition = reducedMotion ? INSTANT_TRANSITION : uiSpring;
+  const cardTransition = reducedMotion ? INSTANT_TRANSITION : uiResizeTransition;
+  const paletteColorTransitionDuration = reducedMotion
+    ? '0ms'
+    : 'calc(200ms * var(--md-anim-scale, 1))';
 
   const buildRenderOptions = useCallback(
     () => ({
@@ -481,6 +490,9 @@ export const ExcerptCardStudioDialog = React.memo(function ExcerptCardStudioDial
   }, [showWordCount, charCount, showDate, dateLabel]);
 
   const hasFooter = metaLeftParts.length > 0 || metaRightParts.length > 0;
+  const retainedMetaLeftParts = useRetainedValue(metaLeftParts, hasFooter);
+  const retainedMetaRightParts = useRetainedValue(metaRightParts, hasFooter);
+  const copyIconKey = busyAction === 'copy' ? 'loading' : justCopied ? 'copied' : 'idle';
 
   const dialogSurfaceClass = darkMode
     ? 'bg-[#1E1F20] text-[#E3E3E3] border border-white/[0.08] surface-shadow-panel'
@@ -571,47 +583,53 @@ export const ExcerptCardStudioDialog = React.memo(function ExcerptCardStudioDial
                 >
                   <motion.div
                     data-testid="excerpt-card-preview-frame"
-                    layout={!reducedMotion}
+                    initial={false}
+                    animate={{
+                      width: aspectGeometry.logicalWidth,
+                      minHeight: aspectGeometry.fixedLogicalHeight ?? 0,
+                      height: aspectGeometry.fixedLogicalHeight ?? 'auto',
+                      padding: paddingMetrics.framePadding,
+                    }}
                     transition={cardTransition}
                     style={{
-                      width: `${aspectGeometry.logicalWidth}px`,
-                      minHeight: aspectGeometry.fixedLogicalHeight
-                        ? `${aspectGeometry.fixedLogicalHeight}px`
-                        : undefined,
-                      height: aspectGeometry.fixedLogicalHeight
-                        ? `${aspectGeometry.fixedLogicalHeight}px`
-                        : 'auto',
-                      padding: `${paddingMetrics.framePadding}px`,
                       backgroundColor: surfacePalette.outerBg,
                       backgroundImage: cardDarkMode
                         ? 'radial-gradient(circle at 82% 12%, rgba(255,255,255,0.045), transparent 68%)'
                         : 'radial-gradient(circle at 82% 12%, rgba(11,87,208,0.05), transparent 68%)',
+                      transitionDuration: paletteColorTransitionDuration,
                     }}
-                    className="shrink-0 rounded-2xl transition-colors duration-200 flex flex-col"
+                    className="shrink-0 rounded-2xl transition-colors flex flex-col"
                   >
                     <motion.article
                       data-testid="excerpt-card-preview-surface"
-                      layout={!reducedMotion}
+                      initial={false}
+                      animate={{
+                        paddingLeft: paddingMetrics.cardPaddingX,
+                        paddingRight: paddingMetrics.cardPaddingX,
+                        paddingTop: paddingMetrics.cardPaddingY,
+                        paddingBottom: paddingMetrics.cardPaddingY,
+                      }}
                       transition={cardTransition}
                       style={{
                         backgroundColor: surfacePalette.cardBg,
                         borderColor: surfacePalette.cardBorder,
                         fontFamily: cardFontFamily,
-                        paddingLeft: `${paddingMetrics.cardPaddingX}px`,
-                        paddingRight: `${paddingMetrics.cardPaddingX}px`,
-                        paddingTop: `${paddingMetrics.cardPaddingY}px`,
-                        paddingBottom: `${paddingMetrics.cardPaddingY}px`,
                         boxShadow: cardDarkMode
                           ? '0 14px 32px rgba(0, 0, 0, 0.34)'
                           : '0 10px 24px rgba(15, 23, 42, 0.08)',
+                        transitionDuration: paletteColorTransitionDuration,
                       }}
-                      className="flex-1 flex flex-col rounded-[20px] border overflow-hidden transition-colors duration-200"
+                      className="flex-1 flex flex-col rounded-[20px] border overflow-hidden transition-colors"
                     >
                       {/* Top Accent Bar */}
                       <div className="mb-4 shrink-0">
                         <span
-                          className="block w-6 h-[3px] rounded-full transition-colors duration-200"
-                          style={{ backgroundColor: activePalette.heading, opacity: 0.85 }}
+                          className="block w-6 h-[3px] rounded-full transition-colors"
+                          style={{
+                            backgroundColor: activePalette.heading,
+                            opacity: 0.85,
+                            transitionDuration: paletteColorTransitionDuration,
+                          }}
                         />
                       </div>
 
@@ -643,7 +661,7 @@ export const ExcerptCardStudioDialog = React.memo(function ExcerptCardStudioDial
                       </div>
 
                       {/* Footer Metadata */}
-                      {hasFooter && (
+                      <SmoothCollapse open={hasFooter} transition={cardTransition} className="shrink-0">
                         <footer
                           data-testid="excerpt-card-preview-footer"
                           className="mt-5 pt-3 flex items-center justify-between gap-3 shrink-0"
@@ -653,16 +671,16 @@ export const ExcerptCardStudioDialog = React.memo(function ExcerptCardStudioDial
                             className="text-[12px] font-medium truncate min-w-0"
                             style={{ color: surfacePalette.mutedText }}
                           >
-                            {metaLeftParts.join(' · ')}
+                            {retainedMetaLeftParts.join(' · ')}
                           </div>
                           <div
                             className="text-[11px] font-editorial-mono tabular-nums shrink-0"
                             style={{ color: surfacePalette.mutedText }}
                           >
-                            {metaRightParts.join(' · ')}
+                            {retainedMetaRightParts.join(' · ')}
                           </div>
                         </footer>
-                      )}
+                      </SmoothCollapse>
                     </motion.article>
                   </motion.div>
                 </div>
@@ -841,14 +859,23 @@ export const ExcerptCardStudioDialog = React.memo(function ExcerptCardStudioDial
                     onClick={() => void handleCopyImage()}
                     className={`flex-1 h-10 px-4 rounded-full text-[12px] font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60 ${UI_TOKEN_CLASSES.controlButton}`}
                   >
-                    {busyAction === 'copy' ? (
-                      <Loader2 className={`w-3.5 h-3.5 ${reducedMotion ? '' : 'animate-spin'}`} />
-                    ) : justCopied ? (
-                      <Check className="w-3.5 h-3.5 text-[var(--accent-success)]" />
-                    ) : (
-                      <Copy className="w-3.5 h-3.5" />
-                    )}
-                    <span>{justCopied ? '已复制图片' : '复制图片'}</span>
+                    <SmoothSwap
+                      swapKey={copyIconKey}
+                      className="inline-flex items-center justify-center shrink-0"
+                    >
+                      {busyAction === 'copy' ? (
+                        <Loader2 className={`w-3.5 h-3.5 ${reducedMotion ? '' : 'animate-spin'}`} />
+                      ) : justCopied ? (
+                        <Check className="w-3.5 h-3.5 text-[var(--accent-success)]" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
+                    </SmoothSwap>
+                    <StableLabelSlot
+                      activeKey={justCopied ? 'copied' : 'idle'}
+                      label={justCopied ? '已复制图片' : '复制图片'}
+                      reserveLabels={['复制图片', '已复制图片']}
+                    />
                   </TactileButton>
 
                   <TactileButton

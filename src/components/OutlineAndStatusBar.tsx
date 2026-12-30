@@ -50,6 +50,7 @@ import {
   SmoothResizeContainer,
   SmoothSwap,
   StableLabelSlot,
+  TactileButton,
   useRetainedValue,
 } from './MotionPrimitives';
 import {
@@ -1823,7 +1824,7 @@ export const FloatingToast = React.memo(function FloatingToast({
             transition:
               isSplitResizing || reducedMotion
                 ? 'none'
-                : 'right 260ms cubic-bezier(0.22, 1, 0.36, 1), max-width 260ms cubic-bezier(0.22, 1, 0.36, 1)',
+                : 'right calc(260ms * var(--md-anim-scale, 1)) cubic-bezier(0.22, 1, 0.36, 1), max-width calc(260ms * var(--md-anim-scale, 1)) cubic-bezier(0.22, 1, 0.36, 1)',
           }}
           data-testid="floating-toast"
           data-toast-avoidance-offset={String(avoidanceShiftPx)}
@@ -1857,7 +1858,7 @@ export const FloatingToast = React.memo(function FloatingToast({
             contentClassName="pl-0.5 inline-flex items-center"
           >
             {retainedToastAction && (
-              <button
+              <TactileButton
                 type="button"
                 data-testid="floating-toast-action"
                 disabled={!toastAction}
@@ -1867,7 +1868,7 @@ export const FloatingToast = React.memo(function FloatingToast({
                 className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] hover:bg-[var(--accent-primary)] hover:text-[var(--accent-on-primary)] transition-colors cursor-pointer shrink-0 whitespace-nowrap"
               >
                 {retainedToastAction.label}
-              </button>
+              </TactileButton>
             )}
           </SmoothHorizontalCollapse>
         </motion.div>

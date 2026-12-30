@@ -521,9 +521,153 @@ describe('剪贴板子钩子（useDualLayerClipboard）核心行为', () => {
       assert.equal(edits[1].push, true);
       assert.equal(toastCalls[1].msg, '已还原为纯文本');
 
-      // 再次点击（此时粘贴区间已被还原/改写）应安全忽略，不破坏文档
+      // 再次点击（此时粘贴区间已被还原/改写）应弹出明确说明提示且不破坏文档，同时清除旧操作按钮
       toastCalls[0].action?.onClick();
       assert.equal(edits.length, 2);
+      assert.match(toastCalls[2].msg, /文档已修改.*Ctrl\+Z/);
+      assert.equal(toastCalls[2].action, undefined);
+    } finally {
+      registerHtmlToMarkdown(null);
+    }
+  });
+
+  it('冷启动异步加载富文本转换器期间继续打字不丢弃粘贴，切页时给出取消提示，改用纯文本失效有反馈', async () => {
+    try {
+      // 清空缓存以触发冷启动 loadHtmlToMarkdown() 异步路径
+      registerHtmlToMarkdown(null);
+
+      // 1. 仍在当前文档且用户继续打字：应基于最新文档内容与最新光标位置安全插入
+      const doc = makeTab("/TeRiRi's Home/note.md", '开头');
+      const tabsRef = { current: [doc] };
+      const ta = makeFakeTextarea('开头', 2, 2);
+      const activeTabPathRef = { current: doc.path };
+      const harness = createClipboardHarness({
+        currentDoc: doc,
+        tabsRef,
+        activeTabPathRef,
+        textareaRef: { current: ta as unknown as HTMLTextAreaElement },
+        applyEditorEdit: (val, start, end, push) => {
+          harness.edits.push({ val, start, end, push });
+          doc.content = val;
+          ta.value = val;
+          if (typeof start === 'number' && typeof end === 'number') {
+            ta.selectionStart = start;
+            ta.selectionEnd = end;
+          }
+        },
+      });
+
+      harness.api.handleEditorPaste({
+        preventDefault: () => {},
+        currentTarget: ta,
+        clipboardData: {
+          items: [],
+          files: [],
+          getData: (type: string) =>
+            type === 'text/html'
+              ? '<p><strong>重点内容</strong></p>'
+              : type === 'text/plain'
+              ? '重点内容'
+              : '',
+        },
+      } as unknown as React.ClipboardEvent<HTMLTextAreaElement>);
+
+      // 在异步加载完成前模拟用户继续键入字符
+      doc.content = '开头继续输入';
+      ta.value = '开头继续输入';
+      ta.selectionStart = 6;
+      ta.selectionEnd = 6;
+
+      // 等待 loadHtmlToMarkdown 异步解析完成（Node 无 DOMParser 时平滑回退到纯文本粘贴，同样应续接最新光标而不丢弃）
+      await new Promise((resolve) => setTimeout(resolve, 40));
+
+      assert.equal(harness.edits.length, 1);
+      assert.equal(harness.edits[0].val, '开头继续输入重点内容');
+      assert.equal(harness.edits[0].start, '开头继续输入重点内容'.length);
+
+      // 切换标签页后点击「改用纯文本」应提示切页无法还原并收起按钮
+      registerHtmlToMarkdown({
+        MAX_HTML_INPUT_CHARS: 250_000,
+        MAX_DOM_DEPTH: 48,
+        MAX_DOM_NODES: 6_000,
+        sanitizeLinkUrl: (u) => u ?? null,
+        sanitizeImageUrl: (u) => u ?? null,
+        convertHtmlToMarkdown: () => ({ triggered: true, markdown: '**重点内容**' }),
+      });
+      const revertDoc = makeTab("/TeRiRi's Home/revert.md", '前缀 ');
+      const revertTa = makeFakeTextarea('前缀 ', 3, 3);
+      const revertActivePath = { current: revertDoc.path };
+      const revertHarness = createClipboardHarness({
+        currentDoc: revertDoc,
+        tabsRef: { current: [revertDoc] },
+        activeTabPathRef: revertActivePath,
+        textareaRef: { current: revertTa as unknown as HTMLTextAreaElement },
+        applyEditorEdit: (val, start, end, push) => {
+          revertHarness.edits.push({ val, start, end, push });
+          revertDoc.content = val;
+          revertTa.value = val;
+        },
+      });
+      revertHarness.api.handleEditorPaste({
+        preventDefault: () => {},
+        currentTarget: revertTa,
+        clipboardData: {
+          items: [],
+          files: [],
+          getData: (type: string) =>
+            type === 'text/html'
+              ? '<p><strong>重点内容</strong></p>'
+              : type === 'text/plain'
+              ? '重点内容'
+              : '',
+        },
+      } as unknown as React.ClipboardEvent<HTMLTextAreaElement>);
+      assert.equal(revertHarness.toastCalls[0].action?.label, '改用纯文本');
+
+      revertActivePath.current = "/TeRiRi's Home/other.md";
+      revertHarness.toastCalls[0].action?.onClick();
+      assert.equal(revertHarness.edits.length, 1);
+      assert.match(revertHarness.toastCalls[1].msg, /已切换文档.*纯文本/);
+      assert.equal(revertHarness.toastCalls[1].action, undefined);
+
+      // 2. 冷启动加载期间切换标签页：不跨文档误写，并弹出取消提示
+      registerHtmlToMarkdown(null);
+      const doc2 = makeTab("/TeRiRi's Home/doc2.md", '原文');
+      const ta2 = makeFakeTextarea('原文', 2, 2);
+      const activePath2 = { current: doc2.path };
+      const harness2 = createClipboardHarness({
+        currentDoc: doc2,
+        tabsRef: { current: [doc2] },
+        activeTabPathRef: activePath2,
+        textareaRef: { current: ta2 as unknown as HTMLTextAreaElement },
+      });
+
+      harness2.api.handleEditorPaste({
+        preventDefault: () => {},
+        currentTarget: ta2,
+        clipboardData: {
+          items: [],
+          files: [],
+          getData: (type: string) =>
+            type === 'text/html'
+              ? '<p><em>异步段落</em></p>'
+              : type === 'text/plain'
+              ? '异步段落'
+              : '',
+        },
+      } as unknown as React.ClipboardEvent<HTMLTextAreaElement>);
+
+      activePath2.current = "/TeRiRi's Home/another.md";
+      await new Promise((resolve) => setTimeout(resolve, 40));
+
+      assert.equal(harness2.edits.length, 0);
+      assert.match(harness2.toastCalls[0].msg, /已切换文档.*智能粘贴已取消/);
+      assert.equal(harness2.toastCalls[0].action, undefined);
+
+      // 3. 确认源码具备空闲预热逻辑
+      const clipboardSrc = readSrc('src/hooks/dualLayerInteractions/useDualLayerClipboard.ts');
+      assert.match(clipboardSrc, /requestIdleCallback/);
+      assert.match(clipboardSrc, /loadHtmlToMarkdown\(\)/);
     } finally {
       registerHtmlToMarkdown(null);
     }

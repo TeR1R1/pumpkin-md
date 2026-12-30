@@ -294,4 +294,57 @@ describe('书摘卡片工坊架构、懒加载拆包与无障碍护栏', () => {
       assert.ok(indexSize < 400_000, `主入口 ${indexJs} 体积 (${(indexSize / 1000).toFixed(2)} kB) 必须小于 400 kB`);
     }
   });
+
+  it('预览卡片采用真实盒模型 uiResizeTransition 补间，页脚/复制按钮平滑过渡且调色盘切色响应全局倍率', () => {
+    const dialogSrc = readSrc('src/components/excerptCard/ExcerptCardStudioDialog.tsx');
+
+    // 1. 使用 uiResizeTransition 替代高刚度 uiSpring，并移除双层 layout 缩放避免正文变形
+    assert.match(dialogSrc, /\buiResizeTransition\b/);
+    assert.match(
+      dialogSrc,
+      /const cardTransition = reducedMotion \? INSTANT_TRANSITION : uiResizeTransition;/
+    );
+    assert.doesNotMatch(
+      dialogSrc,
+      /data-testid="excerpt-card-preview-(?:frame|surface)"[\s\S]{0,120}\blayout=/,
+      '预览外框与内卡不得使用会拉伸内部文字的 layout 缩放动画'
+    );
+    assert.match(
+      dialogSrc,
+      /data-testid="excerpt-card-preview-frame"[\s\S]{0,260}animate=\{\{[\s\S]*?width:\s*aspectGeometry\.logicalWidth[\s\S]*?minHeight:\s*aspectGeometry\.fixedLogicalHeight \?\? 0[\s\S]*?height:\s*aspectGeometry\.fixedLogicalHeight \?\? 'auto'[\s\S]*?padding:\s*paddingMetrics\.framePadding/
+    );
+    assert.match(
+      dialogSrc,
+      /data-testid="excerpt-card-preview-surface"[\s\S]{0,260}animate=\{\{[\s\S]*?paddingLeft:\s*paddingMetrics\.cardPaddingX[\s\S]*?paddingRight:\s*paddingMetrics\.cardPaddingX[\s\S]*?paddingTop:\s*paddingMetrics\.cardPaddingY[\s\S]*?paddingBottom:\s*paddingMetrics\.cardPaddingY/
+    );
+
+    // 2. 页脚使用 SmoothCollapse + useRetainedValue 防止退场闪空
+    assert.match(dialogSrc, /useRetainedValue\(metaLeftParts,\s*hasFooter\)/);
+    assert.match(dialogSrc, /useRetainedValue\(metaRightParts,\s*hasFooter\)/);
+    assert.match(
+      dialogSrc,
+      /<SmoothCollapse\s+open=\{hasFooter\}[\s\S]{0,120}<footer[\s\S]{0,80}data-testid="excerpt-card-preview-footer"/
+    );
+
+    // 3. 复制按钮使用 SmoothSwap + StableLabelSlot 零抖动三态切换
+    assert.match(
+      dialogSrc,
+      /data-testid="excerpt-copy-image-btn"[\s\S]{0,420}<SmoothSwap[\s\S]{0,600}<StableLabelSlot[\s\S]{0,220}reserveLabels=\{\['复制图片',\s*'已复制图片'\]\}/
+    );
+
+    // 4. 三处调色盘切色移除硬编码 duration-200，改为 --md-anim-scale 与 reducedMotion 门控
+    assert.doesNotMatch(dialogSrc, /\bduration-200\b/);
+    assert.match(
+      dialogSrc,
+      /const paletteColorTransitionDuration = reducedMotion\s*\?\s*'0ms'\s*:\s*'calc\(200ms \* var\(--md-anim-scale, 1\)\)';/
+    );
+    const transitionDurationBindings = dialogSrc.match(
+      /transitionDuration:\s*paletteColorTransitionDuration/g
+    );
+    assert.equal(
+      transitionDurationBindings?.length,
+      3,
+      '外框、内卡与顶部色条三处调色盘切色均须绑定 paletteColorTransitionDuration'
+    );
+  });
 });
