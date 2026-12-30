@@ -204,6 +204,7 @@ export const OpticalSlideProjectorDialog = React.memo(
     useOverlayLayer({
       id: OVERLAY_ID,
       open,
+      mode: 'modal',
       onClose: handleOverlayEscape,
     });
 

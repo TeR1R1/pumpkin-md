@@ -162,6 +162,7 @@ export const ProseCadenceSpectrometerDialog = React.memo(
     useOverlayLayer({
       id: 'prose-cadence-spectrometer-dialog',
       open,
+      mode: 'modal',
       onClose,
     });
 

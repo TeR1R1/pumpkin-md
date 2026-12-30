@@ -152,6 +152,7 @@ export const VersionHistoryDialog = React.memo(function VersionHistoryDialog({
   useOverlayLayer({
     id: 'version-history-dialog',
     open: isDialogOpen,
+    mode: 'modal',
     onClose,
   });
 

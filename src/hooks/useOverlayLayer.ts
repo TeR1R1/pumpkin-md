@@ -10,12 +10,18 @@ export interface OverlayEscapeEventLike {
   stopImmediatePropagation?: () => void;
 }
 
+export type OverlayLayerMode = 'modal' | 'popover' | 'background';
+
 export interface OverlayLayerEntry {
   id: string;
   /** 优先级：默认 0；数值越高越靠前，同优先级严格按实际打开先后 LIFO 出栈 */
   priority: number;
   /** 注册时的递增序号，确保同优先级严格 LIFO */
   order: number;
+  /** 浮层语义模式：modal 阻断全局快捷键，popover/background 不阻断 */
+  mode: OverlayLayerMode;
+  /** 是否阻断背景全局快捷键（默认 mode === 'modal' 时为 true） */
+  blocksGlobalShortcuts: boolean;
   onClose: () => void;
   /** 返回 false 时阻止当前层关闭且不穿透至下层（例如侧栏内联重命名/新建输入框激活时） */
   canClose?: () => boolean;
@@ -26,9 +32,19 @@ export interface OverlayLayerEntry {
 export interface OverlayLayerRegistration {
   id: string;
   priority?: number;
+  mode?: OverlayLayerMode;
+  blocksGlobalShortcuts?: boolean;
   onClose: () => void;
   canClose?: () => boolean;
   isComposing?: () => boolean;
+}
+
+export interface OverlayLayerSnapshotItem {
+  id: string;
+  priority: number;
+  order: number;
+  mode: OverlayLayerMode;
+  blocksGlobalShortcuts: boolean;
 }
 
 export interface OverlayStackEventTarget {
@@ -62,6 +78,7 @@ export function isOverlayImeComposingEvent(
  */
 export function createOverlayStackManager(target?: OverlayStackEventTarget | null) {
   const layers: OverlayLayerEntry[] = [];
+  const blockedEscapeEvents = new WeakSet<object>();
   let seq = 0;
   let listenerAttached = false;
 
@@ -94,8 +111,9 @@ export function createOverlayStackManager(target?: OverlayStackEventTarget | nul
     if (!top) return false;
     if (top.isComposing?.()) return false;
 
-    // 栈顶层暂时不可关闭（如内联输入编辑中）：不关闭该层，也不穿透至更底层
+    // 栈顶层暂时不可关闭（如内联输入编辑中）：放行至目标输入控件处理，同时标记该事件防止穿透至 window 冒泡兜底误关查找栏或专注模式
     if (top.canClose && !top.canClose()) {
+      blockedEscapeEvents.add(e);
       return false;
     }
 
@@ -127,10 +145,16 @@ export function createOverlayStackManager(target?: OverlayStackEventTarget | nul
     if (existingIdx !== -1) {
       layers.splice(existingIdx, 1);
     }
+    const priority = reg.priority ?? 0;
+    const mode: OverlayLayerMode =
+      reg.mode ?? (reg.blocksGlobalShortcuts ? 'modal' : priority < 0 ? 'background' : 'popover');
+    const blocksGlobalShortcuts = reg.blocksGlobalShortcuts ?? mode === 'modal';
     const entry: OverlayLayerEntry = {
       id: reg.id,
-      priority: reg.priority ?? 0,
+      priority,
       order: ++seq,
+      mode,
+      blocksGlobalShortcuts,
       onClose: reg.onClose,
       canClose: reg.canClose,
       isComposing: reg.isComposing,
@@ -167,10 +191,33 @@ export function createOverlayStackManager(target?: OverlayStackEventTarget | nul
     return layers.some((item) => item.id === id);
   };
 
-  const getStackSnapshot = (): ReadonlyArray<{ id: string; priority: number; order: number }> => {
+  const hasBlockingModal = (): boolean => {
+    return layers.some((item) => item.blocksGlobalShortcuts);
+  };
+
+  const getBlockingModalIds = (): ReadonlyArray<string> => {
+    return layers.filter((item) => item.blocksGlobalShortcuts).map((item) => item.id);
+  };
+
+  const isTopLayerCloseBlocked = (): boolean => {
+    const top = getTopLayer();
+    return Boolean(top?.canClose && !top.canClose());
+  };
+
+  const wasEscapeBlocked = (e: object): boolean => {
+    return blockedEscapeEvents.has(e);
+  };
+
+  const getStackSnapshot = (): ReadonlyArray<OverlayLayerSnapshotItem> => {
     return [...layers]
       .sort((a, b) => (a.priority !== b.priority ? a.priority - b.priority : a.order - b.order))
-      .map(({ id, priority, order }) => ({ id, priority, order }));
+      .map(({ id, priority, order, mode, blocksGlobalShortcuts }) => ({
+        id,
+        priority,
+        order,
+        mode,
+        blocksGlobalShortcuts,
+      }));
   };
 
   const clear = () => {
@@ -185,6 +232,10 @@ export function createOverlayStackManager(target?: OverlayStackEventTarget | nul
     getTopLayer,
     isTopMost,
     hasLayer,
+    hasBlockingModal,
+    getBlockingModalIds,
+    isTopLayerCloseBlocked,
+    wasEscapeBlocked,
     getStackSnapshot,
     clear,
     get size() {
@@ -195,6 +246,8 @@ export function createOverlayStackManager(target?: OverlayStackEventTarget | nul
     },
   };
 }
+
+export type OverlayStackManager = ReturnType<typeof createOverlayStackManager>;
 
 export const overlayStackManager = createOverlayStackManager();
 
@@ -210,6 +263,10 @@ export interface UseOverlayLayerOptions {
   onClose: () => void;
   /** 可选优先级（默认 0；如沉浸专注模式可设为 -10 以始终位于所有浮层之下） */
   priority?: number;
+  /** 可选浮层语义模式（modal 阻断背景全局快捷键；popover/background 不阻断） */
+  mode?: OverlayLayerMode;
+  /** 可选显式指定是否阻断背景全局快捷键（默认 mode === 'modal' 时为 true） */
+  blocksGlobalShortcuts?: boolean;
   /** 可选可关闭守卫（返回 false 时阻止关闭并阻止穿透至下层） */
   canClose?: () => boolean;
   /** 可选 IME 组合态守卫 */
@@ -226,6 +283,8 @@ export function useOverlayLayer({
   open,
   onClose,
   priority = 0,
+  mode,
+  blocksGlobalShortcuts,
   canClose,
   isComposing,
 }: UseOverlayLayerOptions): void {
@@ -242,9 +301,11 @@ export function useOverlayLayer({
     return overlayStackManager.register({
       id,
       priority,
+      mode,
+      blocksGlobalShortcuts,
       onClose: () => onCloseRef.current(),
       canClose: () => (canCloseRef.current ? canCloseRef.current() : true),
       isComposing: () => (isComposingRef.current ? isComposingRef.current() : false),
     });
-  }, [id, open, priority]);
+  }, [id, open, priority, mode, blocksGlobalShortcuts]);
 }

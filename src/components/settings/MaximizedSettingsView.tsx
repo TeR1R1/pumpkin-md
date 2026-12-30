@@ -333,6 +333,7 @@ export const MaximizedSettingsView = React.memo(function MaximizedSettingsView(
   useOverlayLayer({
     id: 'maximized-settings-reset-modal',
     open: resetAllModalOpen,
+    mode: 'modal',
     onClose: () => setResetAllModalOpen(false),
   });
 

@@ -488,6 +488,7 @@ export const CommandPalette = React.memo(function CommandPalette({
   useOverlayLayer({
     id: 'command-palette',
     open: commandPaletteOpen,
+    mode: 'modal',
     onClose: () => closePalette(true),
     isComposing: () => composingRef.current,
   });

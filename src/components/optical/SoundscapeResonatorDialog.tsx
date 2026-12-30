@@ -283,6 +283,7 @@ export const SoundscapeResonatorDialog = React.memo(function SoundscapeResonator
   useOverlayLayer({
     id: 'soundscape-resonator-dialog',
     open,
+    mode: 'modal',
     onClose,
   });
 

@@ -255,7 +255,11 @@ function PinnedQuickSingleItem({
  * Mounted conditionally inside AnimatePresence only when `controlCenterOpen` is true
  * so `useSettingsRegistry` never runs while the popover is closed.
  */
-function SettingsPopoverBody(props: SettingsSharedProps) {
+interface SettingsPopoverBodyProps extends SettingsSharedProps {
+  popoverPanelRef: React.RefObject<HTMLDivElement | null>;
+}
+
+function SettingsPopoverBody(props: SettingsPopoverBodyProps) {
   const {
     prefs,
     setControlCenterOpen,
@@ -419,13 +423,7 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
 
   const { uiScrimTransition, reducedMotion, pressDetent } = useMotionConfig();
   const footerTapScale = reducedMotion ? undefined : { scale: pressDetent.scale };
-  const popoverPanelRef = useRef<HTMLDivElement | null>(null);
-
-  useFocusTrapAndRestore({
-    open: props.controlCenterOpen,
-    containerRef: popoverPanelRef,
-    overlayId: 'settings-popover',
-  });
+  const { popoverPanelRef } = props;
 
   return (
     <>
@@ -686,16 +684,29 @@ function SettingsPopoverBody(props: SettingsSharedProps) {
  */
 export const SettingsPopover = React.memo(
   function SettingsPopover(props: SettingsSharedProps) {
+    const popoverPanelRef = useRef<HTMLDivElement | null>(null);
+
     useOverlayLayer({
       id: 'settings-popover',
       open: props.controlCenterOpen,
+      mode: 'popover',
       onClose: () => props.setControlCenterOpen(false),
+    });
+
+    useFocusTrapAndRestore({
+      open: props.controlCenterOpen,
+      containerRef: popoverPanelRef,
+      overlayId: 'settings-popover',
     });
 
     return (
       <AnimatePresence>
         {props.controlCenterOpen && (
-          <SettingsPopoverBody key="settings-popover-body" {...props} />
+          <SettingsPopoverBody
+            key="settings-popover-body"
+            {...props}
+            popoverPanelRef={popoverPanelRef}
+          />
         )}
       </AnimatePresence>
     );

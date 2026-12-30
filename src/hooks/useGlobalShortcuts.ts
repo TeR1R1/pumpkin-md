@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useRef } from 'react';
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
 import type { FlushDirtyResult } from './useWorkspaceSync';
-import { useOverlayLayer } from './useOverlayLayer';
+import {
+  overlayStackManager,
+  useOverlayLayer,
+  type OverlayStackManager,
+} from './useOverlayLayer';
 
 export interface GlobalKeyDownEventLike {
   key: string;
@@ -87,6 +91,60 @@ export interface GlobalShortcutsContext {
   openCursorPreviewCardRef?: { current: (() => boolean) | null };
   toggleOutlineFocus?: () => boolean;
   toggleSplitPaneFocus?: () => boolean;
+  overlayStack?: Pick<
+    OverlayStackManager,
+    'hasBlockingModal' | 'getBlockingModalIds' | 'wasEscapeBlocked'
+  >;
+}
+
+function matchesLetterKey(
+  key: string,
+  code: string | undefined,
+  letter: string,
+  expectedCode: string
+): boolean {
+  return key === letter || code === expectedCode;
+}
+
+function collectActiveBlockingModalIds(
+  ctx: GlobalShortcutsContext,
+  overlayStack: Pick<OverlayStackManager, 'getBlockingModalIds'>
+): Set<string> {
+  const ids = new Set<string>(overlayStack.getBlockingModalIds());
+  if (ctx.lightboxImage) ids.add('lightbox-image');
+  if (ctx.shortcutsOpen) ids.add('shortcuts-modal');
+  if (ctx.settingsMaximized) ids.add('maximized-settings');
+  if (ctx.commandPaletteOpen) ids.add('command-palette');
+  if (ctx.astrolabeShowcaseOpen) ids.add('wikilink-astrolabe-dialog');
+  if (ctx.cadenceShowcaseOpen) ids.add('prose-cadence-spectrometer-dialog');
+  if (ctx.soundscapeShowcaseOpen) ids.add('soundscape-resonator-dialog');
+  if (ctx.writingHeatmapShowcaseOpen) ids.add('writing-heatmap-matrix-dialog');
+  if (ctx.slideProjectorShowcaseOpen) ids.add('optical-slide-projector-dialog');
+  return ids;
+}
+
+function isWhitelistedForBlockingModals(
+  e: GlobalKeyDownEventLike,
+  activeBlockingModals: ReadonlySet<string>
+): boolean {
+  if (activeBlockingModals.size !== 1) return false;
+  const isMod = e.ctrlKey || e.metaKey;
+  if (!isMod) return false;
+  const key = e.key.toLowerCase();
+
+  if (activeBlockingModals.has('maximized-settings')) {
+    return e.key === ',' && !e.shiftKey && !e.altKey;
+  }
+
+  if (activeBlockingModals.has('command-palette')) {
+    if (key === 'k' && !e.shiftKey && !e.altKey) return true;
+    if (key === 'p' && !e.altKey) return true;
+    if (key === 'f' && e.shiftKey && !e.altKey) return true;
+    if (matchesLetterKey(key, e.code, 't', 'KeyT') && e.altKey && !e.shiftKey) return true;
+    if (matchesLetterKey(key, e.code, 'd', 'KeyD') && e.altKey && !e.shiftKey) return true;
+  }
+
+  return false;
 }
 
 function getActiveEditorSelectionText(ctx: GlobalShortcutsContext): string {
@@ -106,8 +164,12 @@ export function dispatchGlobalKeyDown(
   ctx: GlobalShortcutsContext
 ): boolean {
   if (e.isComposing || e.keyCode === 229 || ctx.isComposingRef.current) return false;
+  const overlayStack = ctx.overlayStack ?? overlayStackManager;
 
   if (e.key === 'Escape') {
+    if (overlayStack.wasEscapeBlocked(e)) {
+      return false;
+    }
     if (ctx.lightboxImage) {
       e.preventDefault();
       ctx.setLightboxImage(null);
@@ -173,6 +235,15 @@ export function dispatchGlobalKeyDown(
       ctx.toggleFocusMode(false);
       return true;
     }
+    return false;
+  }
+
+  const activeBlockingModals = collectActiveBlockingModalIds(ctx, overlayStack);
+  if (
+    activeBlockingModals.size > 0 &&
+    !isWhitelistedForBlockingModals(e, activeBlockingModals)
+  ) {
+    return false;
   }
 
   if (e.key === 'F3' && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -303,13 +374,18 @@ export function dispatchGlobalKeyDown(
     return true;
   }
 
-  if (key === 'f' && e.altKey && !e.shiftKey) {
+  if (matchesLetterKey(key, e.code, 'f', 'KeyF') && e.altKey && !e.shiftKey) {
     e.preventDefault();
     ctx.toggleFocusMode();
     return true;
   }
 
-  if (key === 'd' && e.altKey && !e.shiftKey && ctx.openDailyNote) {
+  if (
+    matchesLetterKey(key, e.code, 'd', 'KeyD') &&
+    e.altKey &&
+    !e.shiftKey &&
+    ctx.openDailyNote
+  ) {
     e.preventDefault();
     ctx.setCommandPaletteOpen(false);
     ctx.setControlCenterOpen(false);
@@ -318,7 +394,7 @@ export function dispatchGlobalKeyDown(
     return true;
   }
 
-  if (key === 't' && e.altKey && !e.shiftKey) {
+  if (matchesLetterKey(key, e.code, 't', 'KeyT') && e.altKey && !e.shiftKey) {
     e.preventDefault();
     ctx.setControlCenterOpen(false);
     ctx.setExplorerPopoverOpen(false);
@@ -331,7 +407,12 @@ export function dispatchGlobalKeyDown(
     return true;
   }
 
-  if (key === 'g' && e.altKey && !e.shiftKey && ctx.setAstrolabeShowcaseOpen) {
+  if (
+    matchesLetterKey(key, e.code, 'g', 'KeyG') &&
+    e.altKey &&
+    !e.shiftKey &&
+    ctx.setAstrolabeShowcaseOpen
+  ) {
     e.preventDefault();
     if (!ctx.expWikilinkAstrolabe && ctx.setExpWikilinkAstrolabe) {
       ctx.setExpWikilinkAstrolabe(true);
@@ -349,7 +430,12 @@ export function dispatchGlobalKeyDown(
     return true;
   }
 
-  if (key === 'r' && e.altKey && !e.shiftKey && ctx.setCadenceShowcaseOpen) {
+  if (
+    matchesLetterKey(key, e.code, 'r', 'KeyR') &&
+    e.altKey &&
+    !e.shiftKey &&
+    ctx.setCadenceShowcaseOpen
+  ) {
     e.preventDefault();
     if (!ctx.expProseCadenceSpectrometer && ctx.setExpProseCadenceSpectrometer) {
       ctx.setExpProseCadenceSpectrometer(true);
@@ -367,7 +453,12 @@ export function dispatchGlobalKeyDown(
     return true;
   }
 
-  if (key === 'a' && e.altKey && !e.shiftKey && ctx.setSoundscapeShowcaseOpen) {
+  if (
+    (key === 'a' || e.code === 'KeyA') &&
+    e.altKey &&
+    !e.shiftKey &&
+    ctx.setSoundscapeShowcaseOpen
+  ) {
     e.preventDefault();
     if (!ctx.expSoundscapeResonator && ctx.setExpSoundscapeResonator) {
       ctx.setExpSoundscapeResonator(true);
@@ -385,7 +476,12 @@ export function dispatchGlobalKeyDown(
     return true;
   }
 
-  if (key === 'h' && e.altKey && !e.shiftKey && ctx.setWritingHeatmapShowcaseOpen) {
+  if (
+    matchesLetterKey(key, e.code, 'h', 'KeyH') &&
+    e.altKey &&
+    !e.shiftKey &&
+    ctx.setWritingHeatmapShowcaseOpen
+  ) {
     e.preventDefault();
     if (!ctx.expWritingHeatmapMatrix && ctx.setExpWritingHeatmapMatrix) {
       ctx.setExpWritingHeatmapMatrix(true);
@@ -403,7 +499,10 @@ export function dispatchGlobalKeyDown(
     return true;
   }
 
-  if (key === 'p' && e.altKey && !e.shiftKey && ctx.setSlideProjectorShowcaseOpen) {
+  if (
+    (key === 'p' && e.altKey && !e.shiftKey && ctx.setSlideProjectorShowcaseOpen) ||
+    (e.code === 'KeyP' && e.altKey && !e.shiftKey && ctx.setSlideProjectorShowcaseOpen)
+  ) {
     e.preventDefault();
     if (!ctx.expOpticalSlideProjector && ctx.setExpOpticalSlideProjector) {
       ctx.setExpOpticalSlideProjector(true);
@@ -778,13 +877,7 @@ export function useGlobalShortcuts({
   );
 
   // 将全局托管的浮层与沉浸专注模式接入统一 LIFO 浮层栈（focusMode 设为低优先级，确保始终位于浮层之下）
-  useOverlayLayer({
-    id: 'lightbox-image',
-    open: Boolean(lightboxImage),
-    onClose: () => latestRef.current.setLightboxImage(null),
-    isComposing: isImeComposing,
-  });
-
+  // 注：lightbox-image 仅由 RichMediaBlocks.tsx 中的 ImageLightboxModal 单源注册，避免重复压栈覆盖
   useOverlayLayer({
     id: 'active-tag-filter',
     open: Boolean(activeTagFilter),
@@ -817,6 +910,7 @@ export function useGlobalShortcuts({
   useOverlayLayer({
     id: 'maximized-settings',
     open: Boolean(settingsMaximized),
+    mode: 'modal',
     onClose: () => latestRef.current.setSettingsMaximized(false),
     isComposing: isImeComposing,
   });
@@ -825,6 +919,7 @@ export function useGlobalShortcuts({
     id: 'focus-mode',
     open: Boolean(focusMode),
     priority: -10,
+    mode: 'background',
     onClose: () => latestRef.current.toggleFocusMode(false),
     isComposing: isImeComposing,
   });

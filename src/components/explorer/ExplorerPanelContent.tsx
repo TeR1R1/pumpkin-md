@@ -21,6 +21,7 @@ import { WorkspaceSwitcher, WorkspaceStatusBanner } from '../WorkspaceSwitcher';
 import { SmoothCollapse, SmoothSwap, StableLabelSlot } from '../MotionPrimitives';
 import { ExplorerFileTree } from './ExplorerFileTree';
 import { ExplorerContextMenu, type ExplorerContextMenuState } from './ExplorerContextMenu';
+import { useOverlayLayer } from '../../hooks/useOverlayLayer';
 import {
   computeStarredFocusAfterRemove,
   flattenVisibleTree,
@@ -57,7 +58,10 @@ export const ExplorerPanelContent = React.memo(function ExplorerPanelContent({
     setExplorerPopoverOpen,
     explorerPinned,
     setExplorerPinned,
+    creatingItem,
     setCreatingItem,
+    renamingItem,
+    setRenamingItem,
     uiSpring,
     uiPopoverTransition,
     showToast,
@@ -162,6 +166,41 @@ export const ExplorerPanelContent = React.memo(function ExplorerPanelContent({
       targetEl.scrollIntoView({ block: 'nearest' });
     }
   }, []);
+
+  const latestInlineEditRef = useRef({
+    creatingItem,
+    renamingItem,
+    setCreatingItem,
+    setRenamingItem,
+    focusTreeNodeByPath,
+  });
+  latestInlineEditRef.current = {
+    creatingItem,
+    renamingItem,
+    setCreatingItem,
+    setRenamingItem,
+    focusTreeNodeByPath,
+  };
+
+  // 文件树内联重命名/新建保护层：悬浮与固定侧栏模式下均以高优先级拦截 Esc，仅取消当前内联输入并归还节点焦点，绝不波及查找栏或沉浸专注模式
+  useOverlayLayer({
+    id: `explorer-inline-edit-${variant}`,
+    open: Boolean(creatingItem || renamingItem),
+    priority: 50,
+    mode: 'popover',
+    onClose: () => {
+      const current = latestInlineEditRef.current;
+      if (current.renamingItem) {
+        const targetPath = current.renamingItem.oldPath;
+        current.setRenamingItem(null);
+        window.requestAnimationFrame(() => current.focusTreeNodeByPath(targetPath));
+      } else if (current.creatingItem) {
+        const targetPath = current.creatingItem.parentPath;
+        current.setCreatingItem(null);
+        window.requestAnimationFrame(() => current.focusTreeNodeByPath(targetPath));
+      }
+    },
+  });
 
   const handleUnstarWithFocus = useCallback(
     (nodePath: string, migrateFocus: boolean) => {

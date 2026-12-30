@@ -157,6 +157,7 @@ export const FocusPrismDialog = React.memo(function FocusPrismDialog({
   useOverlayLayer({
     id: 'focus-prism-dialog',
     open,
+    mode: 'modal',
     onClose,
   });
 

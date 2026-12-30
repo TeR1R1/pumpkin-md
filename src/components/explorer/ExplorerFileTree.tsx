@@ -359,6 +359,9 @@ export const ExplorerFileTree = React.memo(function ExplorerFileTree({
                         });
                       } else if (e.key === 'Escape') {
                         e.preventDefault();
+                        e.stopPropagation();
+                        e.nativeEvent.stopPropagation?.();
+                        e.nativeEvent.stopImmediatePropagation?.();
                         setRenamingItem(null);
                         window.requestAnimationFrame(() => focusTreeNodeByPath(node.path));
                       }
@@ -546,6 +549,9 @@ export const ExplorerFileTree = React.memo(function ExplorerFileTree({
                         });
                       } else if (e.key === 'Escape') {
                         e.preventDefault();
+                        e.stopPropagation();
+                        e.nativeEvent.stopPropagation?.();
+                        e.nativeEvent.stopImmediatePropagation?.();
                         setCreatingItem(null);
                         window.requestAnimationFrame(() => focusTreeNodeByPath(node.path));
                       }

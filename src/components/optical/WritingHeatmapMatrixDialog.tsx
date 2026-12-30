@@ -122,6 +122,7 @@ export const WritingHeatmapMatrixDialog = React.memo(
     useOverlayLayer({
       id: 'writing-heatmap-matrix-dialog',
       open,
+      mode: 'modal',
       onClose,
     });
 
