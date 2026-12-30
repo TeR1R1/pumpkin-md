@@ -80,6 +80,10 @@ export interface GlobalShortcutsContext {
   setExpOpticalSlideProjector?: EditorStateAndPrefs['setExpOpticalSlideProjector'];
   slideProjectorShowcaseOpen?: EditorStateAndPrefs['slideProjectorShowcaseOpen'];
   setSlideProjectorShowcaseOpen?: EditorStateAndPrefs['setSlideProjectorShowcaseOpen'];
+  expSerendipityCompass?: EditorStateAndPrefs['expSerendipityCompass'];
+  setExpSerendipityCompass?: EditorStateAndPrefs['setExpSerendipityCompass'];
+  serendipityCompassShowcaseOpen?: EditorStateAndPrefs['serendipityCompassShowcaseOpen'];
+  setSerendipityCompassShowcaseOpen?: EditorStateAndPrefs['setSerendipityCompassShowcaseOpen'];
   setWordGoalShowcaseOpen?: EditorStateAndPrefs['setWordGoalShowcaseOpen'];
   setFocusPrismShowcaseOpen?: EditorStateAndPrefs['setFocusPrismShowcaseOpen'];
   toggleFocusMode: (force?: boolean) => void;
@@ -441,6 +445,7 @@ export function dispatchGlobalKeyDown(
     ctx.setSoundscapeShowcaseOpen?.(false);
     ctx.setWritingHeatmapShowcaseOpen?.(false);
     ctx.setSlideProjectorShowcaseOpen?.(false);
+    ctx.setSerendipityCompassShowcaseOpen?.(false);
     ctx.setAstrolabeShowcaseOpen((v) => !v);
     return true;
   }
@@ -464,6 +469,7 @@ export function dispatchGlobalKeyDown(
     ctx.setSoundscapeShowcaseOpen?.(false);
     ctx.setWritingHeatmapShowcaseOpen?.(false);
     ctx.setSlideProjectorShowcaseOpen?.(false);
+    ctx.setSerendipityCompassShowcaseOpen?.(false);
     ctx.setCadenceShowcaseOpen((v) => !v);
     return true;
   }
@@ -487,6 +493,7 @@ export function dispatchGlobalKeyDown(
     ctx.setCadenceShowcaseOpen?.(false);
     ctx.setWritingHeatmapShowcaseOpen?.(false);
     ctx.setSlideProjectorShowcaseOpen?.(false);
+    ctx.setSerendipityCompassShowcaseOpen?.(false);
     ctx.setSoundscapeShowcaseOpen((v) => !v);
     return true;
   }
@@ -510,6 +517,7 @@ export function dispatchGlobalKeyDown(
     ctx.setCadenceShowcaseOpen?.(false);
     ctx.setSoundscapeShowcaseOpen?.(false);
     ctx.setSlideProjectorShowcaseOpen?.(false);
+    ctx.setSerendipityCompassShowcaseOpen?.(false);
     ctx.setWritingHeatmapShowcaseOpen((v) => !v);
     return true;
   }
@@ -531,7 +539,32 @@ export function dispatchGlobalKeyDown(
     ctx.setCadenceShowcaseOpen?.(false);
     ctx.setSoundscapeShowcaseOpen?.(false);
     ctx.setWritingHeatmapShowcaseOpen?.(false);
+    ctx.setSerendipityCompassShowcaseOpen?.(false);
     ctx.setSlideProjectorShowcaseOpen((v) => !v);
+    return true;
+  }
+
+  if (
+    matchesLetterKey(key, e.code, 's', 'KeyS') &&
+    e.altKey &&
+    !e.shiftKey &&
+    ctx.setSerendipityCompassShowcaseOpen
+  ) {
+    e.preventDefault();
+    if (!ctx.expSerendipityCompass && ctx.setExpSerendipityCompass) {
+      ctx.setExpSerendipityCompass(true);
+    }
+    ctx.setCommandPaletteOpen(false);
+    ctx.setControlCenterOpen(false);
+    ctx.setExplorerPopoverOpen(false);
+    ctx.setWordGoalShowcaseOpen?.(false);
+    ctx.setFocusPrismShowcaseOpen?.(false);
+    ctx.setAstrolabeShowcaseOpen?.(false);
+    ctx.setCadenceShowcaseOpen?.(false);
+    ctx.setSoundscapeShowcaseOpen?.(false);
+    ctx.setWritingHeatmapShowcaseOpen?.(false);
+    ctx.setSlideProjectorShowcaseOpen?.(false);
+    ctx.setSerendipityCompassShowcaseOpen((v) => !v);
     return true;
   }
 
@@ -708,6 +741,10 @@ export function useGlobalShortcuts({
     setExpOpticalSlideProjector,
     slideProjectorShowcaseOpen,
     setSlideProjectorShowcaseOpen,
+    expSerendipityCompass,
+    setExpSerendipityCompass,
+    serendipityCompassShowcaseOpen,
+    setSerendipityCompassShowcaseOpen,
     setWordGoalShowcaseOpen,
     setFocusPrismShowcaseOpen,
     expSlashCommand,
@@ -804,6 +841,10 @@ export function useGlobalShortcuts({
     setExpOpticalSlideProjector,
     slideProjectorShowcaseOpen,
     setSlideProjectorShowcaseOpen,
+    expSerendipityCompass,
+    setExpSerendipityCompass,
+    serendipityCompassShowcaseOpen,
+    setSerendipityCompassShowcaseOpen,
     setWordGoalShowcaseOpen,
     setFocusPrismShowcaseOpen,
     toggleFocusMode,
@@ -877,6 +918,10 @@ export function useGlobalShortcuts({
     setExpOpticalSlideProjector,
     slideProjectorShowcaseOpen,
     setSlideProjectorShowcaseOpen,
+    expSerendipityCompass,
+    setExpSerendipityCompass,
+    serendipityCompassShowcaseOpen,
+    setSerendipityCompassShowcaseOpen,
     setWordGoalShowcaseOpen,
     setFocusPrismShowcaseOpen,
     toggleFocusMode,

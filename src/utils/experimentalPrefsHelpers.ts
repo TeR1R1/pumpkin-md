@@ -331,3 +331,39 @@ export function normalizeExcerptCardSignature(raw: unknown): string {
   }
   return raw.replace(/[\r\n]+/g, ' ').slice(0, MAX_EXCERPT_CARD_SIGNATURE_LENGTH);
 }
+
+/**
+ * 光学漫游罗盘偏好默认值与轻量归一化辅助（保持零渲染器依赖，避免拖大首屏主包）。
+ */
+export type SerendipityCompassFilterModePref = 'all' | 'orphan' | 'stale' | 'tag';
+export type SerendipityCompassStaleDaysPref = 14 | 30 | 90;
+
+export const DEFAULT_SERENDIPITY_COMPASS_FILTER_MODE: SerendipityCompassFilterModePref = 'all';
+export const DEFAULT_SERENDIPITY_COMPASS_STALE_DAYS: SerendipityCompassStaleDaysPref = 30;
+export const SERENDIPITY_COMPASS_STALE_DAYS_OPTIONS: readonly SerendipityCompassStaleDaysPref[] = [
+  14, 30, 90,
+] as const;
+
+export function normalizeSerendipityCompassFilterMode(
+  raw: unknown
+): SerendipityCompassFilterModePref {
+  if (raw === 'all' || raw === 'orphan' || raw === 'stale' || raw === 'tag') {
+    return raw;
+  }
+  return DEFAULT_SERENDIPITY_COMPASS_FILTER_MODE;
+}
+
+export function normalizeSerendipityCompassStaleDays(
+  raw: unknown
+): SerendipityCompassStaleDaysPref {
+  const n =
+    typeof raw === 'number'
+      ? raw
+      : typeof raw === 'string' && raw.trim() !== ''
+      ? Number(raw)
+      : NaN;
+  if (n === 14 || n === 30 || n === 90) {
+    return n;
+  }
+  return DEFAULT_SERENDIPITY_COMPASS_STALE_DAYS;
+}

@@ -12,6 +12,8 @@ import {
   normalizeExcerptCardExportScale,
   normalizeExcerptCardPaddingPreset,
   normalizeExcerptCardSignature,
+  normalizeSerendipityCompassFilterMode,
+  normalizeSerendipityCompassStaleDays,
   normalizeSlideProjectorControlBarMode,
   normalizeSlideProjectorFontScale,
   normalizeSlideProjectorSplitMode,
@@ -20,6 +22,8 @@ import type {
   ExcerptCardAspectRatio,
   ExcerptCardExportScale,
   ExcerptCardPaddingPreset,
+  SerendipityCompassFilterMode,
+  SerendipityCompassStaleDays,
   SlideProjectorControlBarMode,
   SlideProjectorFontScale,
   SlideProjectorSplitMode,
@@ -130,6 +134,23 @@ export function useCoreFeaturePrefs() {
   const [autoFormatOnSave, setAutoFormatOnSave] = useState<boolean>(() =>
     parseBooleanPref(safeGetItem('teriri_auto_format_on_save'), false)
   );
+  const [expSerendipityCompass, setExpSerendipityCompass] = useState<boolean>(() =>
+    safeGetItem('teriri_exp_serendipity_compass') === 'true'
+  );
+  const [serendipityCompassDefaultFilter, setSerendipityCompassDefaultFilter] =
+    useState<SerendipityCompassFilterMode>(() =>
+      normalizeSerendipityCompassFilterMode(
+        safeGetItem('teriri_serendipity_compass_default_filter')
+      )
+    );
+  const [serendipityCompassStaleDays, setSerendipityCompassStaleDays] =
+    useState<SerendipityCompassStaleDays>(() =>
+      normalizeSerendipityCompassStaleDays(
+        safeGetItem('teriri_serendipity_compass_stale_days')
+      )
+    );
+  const [serendipityCompassShowcaseOpen, setSerendipityCompassShowcaseOpen] =
+    useState<boolean>(false);
 
   return {
     versionHistoryAutoSnapshot,
@@ -192,6 +213,14 @@ export function useCoreFeaturePrefs() {
     setTypographyFormatRules,
     autoFormatOnSave,
     setAutoFormatOnSave,
+    expSerendipityCompass,
+    setExpSerendipityCompass,
+    serendipityCompassDefaultFilter,
+    setSerendipityCompassDefaultFilter,
+    serendipityCompassStaleDays,
+    setSerendipityCompassStaleDays,
+    serendipityCompassShowcaseOpen,
+    setSerendipityCompassShowcaseOpen,
   };
 }
 
@@ -229,6 +258,9 @@ export function buildCoreFeaturePrefEntries(
     | 'excerptCardExportScale'
     | 'typographyFormatRules'
     | 'autoFormatOnSave'
+    | 'expSerendipityCompass'
+    | 'serendipityCompassDefaultFilter'
+    | 'serendipityCompassStaleDays'
   >
 ): PrefEntry[] {
   return [
@@ -298,5 +330,14 @@ export function buildCoreFeaturePrefEntries(
     ],
     ['teriri_typography_format_rules', JSON.stringify(prefs.typographyFormatRules)],
     ['teriri_auto_format_on_save', String(prefs.autoFormatOnSave)],
+    ['teriri_exp_serendipity_compass', String(prefs.expSerendipityCompass)],
+    [
+      'teriri_serendipity_compass_default_filter',
+      normalizeSerendipityCompassFilterMode(prefs.serendipityCompassDefaultFilter),
+    ],
+    [
+      'teriri_serendipity_compass_stale_days',
+      String(normalizeSerendipityCompassStaleDays(prefs.serendipityCompassStaleDays)),
+    ],
   ];
 }

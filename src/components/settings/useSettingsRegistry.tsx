@@ -45,6 +45,7 @@ export function useSettingsRegistry(
     togglePinQuickSetting,
     showToast,
     onOpenWritingHeatmap,
+    onOpenSerendipityCompass,
   } = props;
 
   const {
@@ -189,6 +190,7 @@ export function useSettingsRegistry(
           statusBarMode: workspace.statusBarMode,
           onJumpToSettingItem,
           onOpenWritingHeatmap,
+          onOpenSerendipityCompass,
         })
       );
     }
@@ -217,6 +219,7 @@ export function useSettingsRegistry(
     setAutoPairDrawerOpen,
     onJumpToSettingItem,
     onOpenWritingHeatmap,
+    onOpenSerendipityCompass,
   ]);
 
   const handleTogglePinItem = useCallback(

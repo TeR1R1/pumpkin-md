@@ -33,6 +33,8 @@ import type {
   MdCollapseStyleId,
   PageTransitionStyleId,
   QuoteBlockStyleId,
+  SerendipityCompassFilterMode,
+  SerendipityCompassStaleDays,
   SlideProjectorControlBarMode,
   SlideProjectorFontScale,
   SlideProjectorSplitMode,
@@ -55,6 +57,8 @@ import {
   normalizeExcerptCardPaddingPreset,
   normalizeExcerptCardSignature,
   normalizeFocusPrismMinutes,
+  normalizeSerendipityCompassFilterMode,
+  normalizeSerendipityCompassStaleDays,
   normalizeSlideProjectorControlBarMode,
   normalizeSlideProjectorFontScale,
   normalizeSlideProjectorSplitMode,
@@ -188,6 +192,13 @@ export interface ManagedPrefSetters {
   setExcerptCardShowWordCount: React.Dispatch<React.SetStateAction<boolean>>;
   setExcerptCardSignature: React.Dispatch<React.SetStateAction<string>>;
   setExcerptCardExportScale: React.Dispatch<React.SetStateAction<ExcerptCardExportScale>>;
+  setExpSerendipityCompass: React.Dispatch<React.SetStateAction<boolean>>;
+  setSerendipityCompassDefaultFilter: React.Dispatch<
+    React.SetStateAction<SerendipityCompassFilterMode>
+  >;
+  setSerendipityCompassStaleDays: React.Dispatch<
+    React.SetStateAction<SerendipityCompassStaleDays>
+  >;
   setExpPushAnim: React.Dispatch<React.SetStateAction<boolean>>;
   setPushAnimTyping: React.Dispatch<React.SetStateAction<boolean>>;
   setPushAnimDelete: React.Dispatch<React.SetStateAction<boolean>>;
@@ -550,6 +561,21 @@ export function buildManagedPrefSyncHandlers(
     teriri_writing_heatmap_bg_collect: makeBoolHandler(setters.setWritingHeatmapBgCollect, true),
     teriri_writing_heatmap_sync_word_goal: makeBoolHandler(setters.setWritingHeatmapSyncWordGoal, false),
     teriri_exp_optical_slide_projector: makeBoolHandler(setters.setExpOpticalSlideProjector, false),
+    teriri_exp_serendipity_compass: makeBoolHandler(setters.setExpSerendipityCompass, false),
+    teriri_serendipity_compass_default_filter: {
+      apply: (raw) => {
+        const next = normalizeSerendipityCompassFilterMode(raw);
+        setters.setSerendipityCompassDefaultFilter(next);
+        return next;
+      },
+    },
+    teriri_serendipity_compass_stale_days: {
+      apply: (raw) => {
+        const next = normalizeSerendipityCompassStaleDays(raw);
+        setters.setSerendipityCompassStaleDays(next);
+        return String(next);
+      },
+    },
     teriri_slide_projector_split_mode: {
       apply: (raw) => {
         const next = normalizeSlideProjectorSplitMode(raw);

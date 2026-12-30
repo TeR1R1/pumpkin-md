@@ -5,6 +5,8 @@ import type {
   ExcerptCardExportScale,
   ExcerptCardPaddingPreset,
   FocusGranularity,
+  SerendipityCompassFilterMode,
+  SerendipityCompassStaleDays,
   SlideProjectorControlBarMode,
   SlideProjectorFontScale,
   SlideProjectorSplitMode,
@@ -25,6 +27,8 @@ import {
   normalizeExcerptCardExportScale,
   normalizeExcerptCardPaddingPreset,
   normalizeExcerptCardSignature,
+  normalizeSerendipityCompassFilterMode,
+  normalizeSerendipityCompassStaleDays,
   normalizeSlideProjectorControlBarMode,
   normalizeSlideProjectorFontScale,
   normalizeSoundscapeVolume,
@@ -120,11 +124,26 @@ const EXCERPT_CARD_SCALE_OPTIONS: readonly SegmentedOption<ExcerptCardExportScal
   { value: 3, label: '3x 超清' },
 ];
 
+const SERENDIPITY_DEFAULT_FILTER_OPTIONS: readonly SegmentedOption<SerendipityCompassFilterMode>[] =
+  [
+    { value: 'all', label: '全部' },
+    { value: 'orphan', label: '孤立' },
+    { value: 'stale', label: '久未改' },
+    { value: 'tag', label: '按标签' },
+  ];
+
+const SERENDIPITY_STALE_DAYS_OPTIONS: readonly SegmentedOption<SerendipityCompassStaleDays>[] = [
+  { value: 14, label: '14 天' },
+  { value: 30, label: '30 天' },
+  { value: 90, label: '90 天' },
+];
+
 const EXPERIMENTAL_ITEM_IDS = [
   'item:push-anim',
   'item:split-view',
   'item:wikilink-preview',
   'item:wikilink-astrolabe',
+  'item:serendipity-compass',
   'item:prose-cadence',
   'item:long-sentence-hint',
   'item:soundscape-resonator',
@@ -148,6 +167,7 @@ export interface ExperimentalDomainParams {
     itemId: string
   ) => void;
   onOpenWritingHeatmap?: () => void;
+  onOpenSerendipityCompass?: () => void;
 }
 
 export function buildExperimentalItems({
@@ -159,6 +179,7 @@ export function buildExperimentalItems({
   statusBarMode,
   onJumpToSettingItem,
   onOpenWritingHeatmap,
+  onOpenSerendipityCompass,
 }: ExperimentalDomainParams): SettingItemDescriptor[] {
   const {
     expPushAnim,
@@ -201,7 +222,17 @@ export function buildExperimentalItems({
     excerptCardShowWordCount,
     excerptCardSignature,
     excerptCardExportScale,
+    expSerendipityCompass,
+    serendipityCompassDefaultFilter,
+    serendipityCompassStaleDays,
   } = experimental;
+
+  const normalizedSerendipityFilter = normalizeSerendipityCompassFilterMode(
+    serendipityCompassDefaultFilter
+  );
+  const normalizedSerendipityStaleDays = normalizeSerendipityCompassStaleDays(
+    serendipityCompassStaleDays
+  );
 
   const normalizedSlideFontScale = normalizeSlideProjectorFontScale(slideProjectorFontScale);
   const normalizedSlideControlBarMode = normalizeSlideProjectorControlBarMode(
@@ -381,6 +412,103 @@ export function buildExperimentalItems({
             <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
               支持 1-hop 互链/出链/入链/未创建与可选 2-hop 外环探索；按 Ctrl+K 搜索「星盘」或按 Ctrl+Alt+G 唤出，单击邻居节点可弹簧重定中心。
             </p>
+          </div>
+        </SmoothCollapse>
+      ),
+    },
+    {
+      id: 'item:serendipity-compass',
+      cardId: 'card:experimental-lab',
+      cardTitle: '实验选项',
+      category: 'experimental',
+      label: '光学漫游罗盘',
+      desc: '平时无感隐身，不常驻顶栏与底栏；开启后按 Ctrl+K 搜索「罗盘」或按 Ctrl+Alt+S 随时唤出旧笔记偶遇与孤立文档唤醒罗盘',
+      keywords:
+        '漫游 罗盘 旧笔记 偶遇 孤立 久未修改 随机 重温 标签 光学 拟物 serendipity compass random note orphan stale',
+      checked: expSerendipityCompass,
+      onToggle: () => updatePref('experimental', 'expSerendipityCompass', (v) => !v),
+      renderExtra: (scopePrefix: string) => (
+        <SmoothCollapse open={expSerendipityCompass} transition={uiSpring}>
+          <div
+            data-testid="settings-serendipity-compass-panel"
+            className={`p-2 rounded-xl space-y-2 mt-1.5 ${
+              darkMode ? 'bg-[#131314]/75' : 'bg-black/[0.04]'
+            }`}
+          >
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="text-[var(--text-muted)]">默认筛选维度</span>
+                <span className="text-[var(--text-secondary)] font-medium">
+                  {SERENDIPITY_DEFAULT_FILTER_OPTIONS.find(
+                    (o) => o.value === normalizedSerendipityFilter
+                  )?.label ?? '全部'}
+                </span>
+              </div>
+              <SegmentedControl
+                options={SERENDIPITY_DEFAULT_FILTER_OPTIONS}
+                value={normalizedSerendipityFilter}
+                onChange={(val) =>
+                  updatePref('experimental', 'serendipityCompassDefaultFilter', val)
+                }
+                layoutId={`${scopePrefix}-serendipityFilterPill`}
+                transition={uiSpring}
+                darkMode={darkMode}
+                columns={4}
+                containerClassName={`grid grid-cols-4 p-0.5 rounded-full w-full ${
+                  darkMode ? 'bg-black/40' : 'bg-black/[0.05]'
+                }`}
+                buttonClassName="py-1 rounded-full text-[11px] font-medium text-center"
+                activeTextClassName="text-[var(--accent-on-purple)]"
+                pillClassName="rounded-full bg-[var(--accent-purple)]"
+              />
+            </div>
+
+            <div className="pt-1.5 border-t border-[var(--border-subtle)] space-y-1.5">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="text-[var(--text-muted)]">久未修改天数阈值</span>
+                <span className="font-editorial-mono tabular-nums text-[var(--text-secondary)]">
+                  {normalizedSerendipityStaleDays} 天
+                </span>
+              </div>
+              <SegmentedControl
+                options={SERENDIPITY_STALE_DAYS_OPTIONS}
+                value={normalizedSerendipityStaleDays}
+                onChange={(val) =>
+                  updatePref('experimental', 'serendipityCompassStaleDays', val)
+                }
+                layoutId={`${scopePrefix}-serendipityStaleDaysPill`}
+                transition={uiSpring}
+                darkMode={darkMode}
+                columns={3}
+                containerClassName={`grid grid-cols-3 p-0.5 rounded-full w-full ${
+                  darkMode ? 'bg-black/40' : 'bg-black/[0.05]'
+                }`}
+                buttonClassName="py-1 rounded-full text-[11px] font-editorial-mono tabular-nums text-center"
+                activeTextClassName="text-[var(--accent-on-purple)]"
+                pillClassName="rounded-full bg-[var(--accent-purple)]"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-[var(--border-subtle)]">
+              <p className="text-[11px] text-[var(--text-muted)] leading-relaxed flex-1 min-w-[160px]">
+                支持全部文档、孤立文档、久未修改与按标签四维随机抽选并去重；按 Ctrl+K 搜索「罗盘」或按 Ctrl+Alt+S 随时唤出，按 Space 重新拨针、Shift+Enter 分屏打开。
+              </p>
+              {onOpenSerendipityCompass && (
+                <button
+                  type="button"
+                  data-testid="experimental-open-serendipity-compass"
+                  onClick={onOpenSerendipityCompass}
+                  className={`inline-flex items-center gap-0.5 px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer shrink-0 ${
+                    darkMode
+                      ? 'bg-[#A8C7FA]/18 text-[#A8C7FA] hover:bg-[#A8C7FA]/28'
+                      : 'bg-[#D3E3FD] text-[#0B57D0] hover:bg-[#0B57D0]/20'
+                  }`}
+                >
+                  <span>立即唤出罗盘</span>
+                  <ArrowUpRight className="w-3 h-3" />
+                </button>
+              )}
+            </div>
           </div>
         </SmoothCollapse>
       ),

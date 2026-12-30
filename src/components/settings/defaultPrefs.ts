@@ -9,6 +9,8 @@ import {
   DEFAULT_EXCERPT_CARD_EXPORT_SCALE,
   DEFAULT_EXCERPT_CARD_PADDING_PRESET,
   DEFAULT_FOCUS_PRISM_MINUTES,
+  DEFAULT_SERENDIPITY_COMPASS_FILTER_MODE,
+  DEFAULT_SERENDIPITY_COMPASS_STALE_DAYS,
   DEFAULT_SLIDE_PROJECTOR_CONTROL_BAR_MODE,
   DEFAULT_SLIDE_PROJECTOR_FONT_SCALE,
   DEFAULT_SLIDE_PROJECTOR_SPLIT_MODE,
@@ -154,6 +156,9 @@ export const DEFAULT_EDITOR_PREFS: EditorSettingsPrefs = {
     excerptCardShowWordCount: true,
     excerptCardSignature: '',
     excerptCardExportScale: DEFAULT_EXCERPT_CARD_EXPORT_SCALE,
+    expSerendipityCompass: false,
+    serendipityCompassDefaultFilter: DEFAULT_SERENDIPITY_COMPASS_FILTER_MODE,
+    serendipityCompassStaleDays: DEFAULT_SERENDIPITY_COMPASS_STALE_DAYS,
   },
 };
 
@@ -347,6 +352,9 @@ export const CARD_PREF_MAPPING: Record<
     { group: 'experimental', key: 'excerptCardShowWordCount' },
     { group: 'experimental', key: 'excerptCardSignature' },
     { group: 'experimental', key: 'excerptCardExportScale' },
+    { group: 'experimental', key: 'expSerendipityCompass' },
+    { group: 'experimental', key: 'serendipityCompassDefaultFilter' },
+    { group: 'experimental', key: 'serendipityCompassStaleDays' },
   ],
 };
 
