@@ -61,6 +61,7 @@ interface HarnessOptions {
   altKey?: boolean;
   tabSize?: number;
   autoPair?: boolean;
+  expPushAnim?: boolean;
   expTableAlign?: boolean;
   expSlashCommand?: boolean;
   expInlineMath?: boolean;
@@ -123,7 +124,7 @@ function createKeyHarness(opts: HarnessOptions) {
     isMod: Boolean(opts.ctrlKey || opts.metaKey),
     autoPair: opts.autoPair ?? true,
     autoPairRules: { ...DEFAULT_AUTO_PAIR_RULES },
-    expPushAnim: false,
+    expPushAnim: opts.expPushAnim ?? false,
     expTableAlign: opts.expTableAlign ?? true,
     expSlashCommand: opts.expSlashCommand ?? true,
     expInlineMath: opts.expInlineMath ?? true,
@@ -202,6 +203,7 @@ function createKeyHarness(opts: HarnessOptions) {
     calls,
     ta,
     desiredCaretXRef,
+    lastPushActionRef,
     getSlashState: () => slashState,
     getFontSize: () => fontSize,
     getExplorerOpen: () => explorerOpen,
@@ -887,5 +889,69 @@ describe('Editor inline action shortcuts (Mod+Alt+[, Mod+Alt+L, Mod+Alt+C) & IME
     assert.equal(navPrevented, true);
     assert.equal(navTa.selectionStart, 11);
     assert.equal(navTa.selectionEnd, 11);
+  });
+
+  it('Alt+Shift+ArrowUp/Down 显式写入 vertical-lines 推移起点 endLineIdx + 1，防止静止原行被误推移', () => {
+    const val = '第0行\n第1行\n第2行';
+    const line1Start = val.indexOf('第1行');
+    const upRes = createKeyHarness({
+      val,
+      start: line1Start,
+      end: line1Start,
+      key: 'ArrowUp',
+      altKey: true,
+      shiftKey: true,
+      expPushAnim: true,
+    });
+    assert.equal(upRes.handled, true);
+    assert.equal(upRes.editResult?.content, '第0行\n第1行\n第1行\n第2行');
+    assert.equal(upRes.lastPushActionRef.current?.type, 'vertical-lines');
+    assert.equal(upRes.lastPushActionRef.current?.lineIdx, 2);
+    assert.equal(upRes.lastPushActionRef.current?.linesAdded, 1);
+
+    // 多行选区（第0~1行）向上复制：lineIdx 为 endLineIdx + 1 = 2，linesAdded = 2
+    const multiUpRes = createKeyHarness({
+      val,
+      start: 0,
+      end: val.indexOf('第1行') + 2,
+      key: 'ArrowUp',
+      altKey: true,
+      shiftKey: true,
+      expPushAnim: true,
+    });
+    assert.equal(multiUpRes.lastPushActionRef.current?.type, 'vertical-lines');
+    assert.equal(multiUpRes.lastPushActionRef.current?.lineIdx, 2);
+    assert.equal(multiUpRes.lastPushActionRef.current?.linesAdded, 2);
+  });
+
+  it('Shift+Tab 在无缩进时不触发推移动效且不提交无效编辑，部分缩进时按真实列差写入 deltaCols', () => {
+    // 无缩进行按 Shift+Tab：零弹跳、不写历史
+    const noIndentRes = createKeyHarness({
+      val: '无缩进正文',
+      start: 2,
+      end: 2,
+      key: 'Tab',
+      shiftKey: true,
+      tabSize: 2,
+      expPushAnim: true,
+    });
+    assert.equal(noIndentRes.handled, true);
+    assert.equal(noIndentRes.editResult, null);
+    assert.equal(noIndentRes.lastPushActionRef.current, null);
+
+    // 仅 1 个空格缩进（tabSize=2）按 Shift+Tab：真实移除 1 列，deltaCols 为 -1 而非固定 -2
+    const partialIndentRes = createKeyHarness({
+      val: ' 单空格缩进',
+      start: 3,
+      end: 3,
+      key: 'Tab',
+      shiftKey: true,
+      tabSize: 2,
+      expPushAnim: true,
+    });
+    assert.equal(partialIndentRes.handled, true);
+    assert.equal(partialIndentRes.editResult?.content, '单空格缩进');
+    assert.equal(partialIndentRes.lastPushActionRef.current?.type, 'tab-lines');
+    assert.equal(partialIndentRes.lastPushActionRef.current?.deltaCols, -1);
   });
 });

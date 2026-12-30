@@ -1073,10 +1073,6 @@ export function TableRowBackdrop({
   darkMode: boolean;
   borderColor: string;
 }) {
-  if (tableMeta.tableVisualStyle === 'minimal' && !tableMeta.isHeader) {
-    return null;
-  }
-
   return (
     <div
       aria-hidden="true"

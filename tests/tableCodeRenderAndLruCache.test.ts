@@ -132,8 +132,8 @@ describe('需求一：对齐表格静态样式下沉至 CSS 类', () => {
   });
 });
 
-describe('需求二：跳过无视觉贡献的透明 TableRowBackdrop 并下沉定位样式', () => {
-  it('minimal 风格非表头行直接返回 null，表头行与 bordered/striped 样式正常渲染且不含内联定位', () => {
+describe('需求二：保留 minimal 非表头行 TableRowBackdrop 220ms 过渡并下沉定位样式', () => {
+  it('minimal 风格非表头行与分隔行保持渲染透明 backdrop 以保留 220ms 过渡，且不含内联定位', () => {
     const css = readSource('src/index.css');
     const backdropRule = css.match(/\.md-table-row-backdrop\s*\{[^}]+\}/)?.[0] ?? '';
     assert.match(backdropRule, /left:\s*-10px;/);
@@ -142,19 +142,28 @@ describe('需求二：跳过无视觉贡献的透明 TableRowBackdrop 并下沉�
     assert.match(backdropRule, /bottom:\s*0;/);
     assert.match(backdropRule, /background-color[\s\S]*border-color[\s\S]*border-radius/);
 
-    const minimalBody = TableRowBackdrop({
-      tableMeta: makeTableMeta({ tableVisualStyle: 'minimal', isHeader: false }),
-      darkMode: true,
-      borderColor: 'var(--md-code-block-border)',
-    });
-    assert.equal(minimalBody, null, 'minimal 非表头行必须返回 null');
+    const minimalBodyHtml = renderToStaticMarkup(
+      React.createElement(TableRowBackdrop, {
+        tableMeta: makeTableMeta({ tableVisualStyle: 'minimal', isHeader: false }),
+        darkMode: true,
+        borderColor: 'var(--md-code-block-border)',
+      })
+    );
+    assert.match(minimalBodyHtml, /data-line-backdrop="table"/);
+    assert.match(minimalBodyHtml, /md-table-row-backdrop/);
+    assert.match(minimalBodyHtml, /background-color:transparent/);
+    assert.equal(minimalBodyHtml.includes('left:-10px'), false);
+    assert.equal(minimalBodyHtml.includes('top:0px'), false);
 
-    const minimalSep = TableRowBackdrop({
-      tableMeta: makeTableMeta({ tableVisualStyle: 'minimal', isHeader: false, isSeparator: true }),
-      darkMode: true,
-      borderColor: 'var(--md-code-block-border)',
-    });
-    assert.equal(minimalSep, null, 'minimal 分隔行必须返回 null');
+    const minimalSepHtml = renderToStaticMarkup(
+      React.createElement(TableRowBackdrop, {
+        tableMeta: makeTableMeta({ tableVisualStyle: 'minimal', isHeader: false, isSeparator: true }),
+        darkMode: true,
+        borderColor: 'var(--md-code-block-border)',
+      })
+    );
+    assert.match(minimalSepHtml, /data-line-backdrop="table"/);
+    assert.match(minimalSepHtml, /md-table-row-backdrop/);
 
     const minimalHeaderHtml = renderToStaticMarkup(
       React.createElement(TableRowBackdrop, {

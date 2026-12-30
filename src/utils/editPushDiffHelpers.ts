@@ -216,7 +216,10 @@ export function computeEditPushAction({
 
   if (deltaLines > 0) {
     const diffInsertLineIdx = diffStartLineIdx + (insertedSlice.startsWith('\n') ? 1 : 0);
-    const lineIdx = isCollapsed ? Math.max(0, sLine - 1) : Math.max(0, diffInsertLineIdx);
+    const lineIdx =
+      deltaLines > 1 || !isCollapsed
+        ? Math.max(0, diffInsertLineIdx)
+        : Math.max(0, sLine - 1);
     return {
       type: 'vertical-lines',
       subKind: 'typing',

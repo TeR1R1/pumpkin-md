@@ -1421,6 +1421,32 @@ describe('全量语法与注释节点推挤锚点、共享位移 Diff 与软折�
     assert.equal(redoInline?.subKind, 'typing');
     assert.equal(redoInline?.colIdx, 4);
 
+    // 6b. 折叠光标多行粘贴（deltaLines > 1）必须以真实插入起始行 diffInsertLineIdx 为锚点，而非落点末行 sLine - 1
+    const collapsedMultiPaste = computeEditPushAction({
+      oldContent: '第一行\n尾行',
+      newContent: '第一行\n粘贴A\n粘贴B\n粘贴C\n尾行',
+      selStart: '第一行\n粘贴A\n粘贴B\n粘贴C'.length,
+      selEnd: '第一行\n粘贴A\n粘贴B\n粘贴C'.length,
+      fontSize: 16,
+      timestamp: ts,
+    });
+    assert.equal(collapsedMultiPaste?.type, 'vertical-lines');
+    assert.equal(collapsedMultiPaste?.linesAdded, 3);
+    assert.equal(collapsedMultiPaste?.lineIdx, 1, '折叠态多行粘贴应从真实插入起始行 1 统一下推');
+
+    // 单行回车（deltaLines === 1 且折叠光标）保持原有光标行语义
+    const singleEnter = computeEditPushAction({
+      oldContent: '第一行\n尾行',
+      newContent: '第一行\n\n尾行',
+      selStart: '第一行\n'.length,
+      selEnd: '第一行\n'.length,
+      fontSize: 16,
+      timestamp: ts,
+    });
+    assert.equal(singleEnter?.type, 'vertical-lines');
+    assert.equal(singleEnter?.linesAdded, 1);
+    assert.equal(singleEnter?.lineIdx, 1);
+
     // 7. 源码守卫：确认历史恢复已接入共享 Diff 且保留 undoSpotlight，同时保留 PR #135 表格行交换推挤
     const historyHookSrc = fs.readFileSync(
       path.resolve('src/hooks/dualLayerInteractions/useDualLayerInputAndHistory.ts'),

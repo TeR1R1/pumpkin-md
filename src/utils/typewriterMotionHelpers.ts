@@ -142,7 +142,9 @@ export function computeVerticalPushViewportPlan({
     typeof measuredDomShiftPx === 'number' &&
     Number.isFinite(measuredDomShiftPx) &&
     Math.abs(measuredDomShiftPx) <= Math.abs(fallbackDomShift) + 2 &&
-    (Math.abs(measuredDomShiftPx) < 2 || Math.sign(measuredDomShiftPx) === sign);
+    (linesAdded !== 0
+      ? Math.abs(measuredDomShiftPx) >= 2 && Math.sign(measuredDomShiftPx) === sign
+      : Math.abs(measuredDomShiftPx) < 2 || Math.sign(measuredDomShiftPx) === sign);
   const physicalDomShift = hasValidMeasuredDomShift
     ? Math.max(-maxDomMagnitude, Math.min(maxDomMagnitude, measuredDomShiftPx))
     : Math.max(-maxDomMagnitude, Math.min(maxDomMagnitude, fallbackDomShift));
@@ -196,6 +198,8 @@ export interface SwapLinesViewportPlanInput {
   blockHeightPx?: number;
   /** 被越过邻居行的实测渲染高度（px），未提供时回退至单行标准行高估算 */
   neighborHeightPx?: number;
+  /** 视口高度（px），用作超长选区移行位移的安全上限 */
+  viewportHeight?: number;
 }
 
 export interface SwapLinesViewportPlan {
@@ -219,23 +223,30 @@ export function computeSwapLinesViewportPlan({
   expTypewriterScroll,
   blockHeightPx,
   neighborHeightPx,
+  viewportHeight = 900,
 }: SwapLinesViewportPlanInput): SwapLinesViewportPlan {
   const hasScrollSync = Math.abs(actualScrollDelta) >= 1;
   const scaleMult = hasScrollSync ? 1.0 : pushAnimScale || 1.0;
+  const maxSafeShiftPx = Math.max(
+    exactLineHeightPx,
+    typeof viewportHeight === 'number' && Number.isFinite(viewportHeight) && viewportHeight > 0
+      ? viewportHeight
+      : 900
+  );
   const resolvedNeighborHeightPx =
     typeof neighborHeightPx === 'number' &&
     Number.isFinite(neighborHeightPx) &&
     neighborHeightPx > 0
-      ? neighborHeightPx
+      ? Math.min(maxSafeShiftPx, neighborHeightPx)
       : exactLineHeightPx;
   const resolvedBlockHeightPx =
     typeof blockHeightPx === 'number' &&
     Number.isFinite(blockHeightPx) &&
     blockHeightPx > 0
-      ? blockHeightPx
-      : exactLineHeightPx * Math.min(8, Math.max(1, movedCount));
-  const blockStepY = Math.max(10, Math.round(resolvedNeighborHeightPx * scaleMult));
-  const neighborStepY = Math.max(10, Math.round(resolvedBlockHeightPx * scaleMult));
+      ? Math.min(maxSafeShiftPx, blockHeightPx)
+      : Math.min(maxSafeShiftPx, exactLineHeightPx * Math.max(1, movedCount));
+  const blockStepY = Math.min(maxSafeShiftPx, Math.max(10, Math.round(resolvedNeighborHeightPx * scaleMult)));
+  const neighborStepY = Math.min(maxSafeShiftPx, Math.max(10, Math.round(resolvedBlockHeightPx * scaleMult)));
 
   // 被移动块在文档中的实际位移（up 为负、down 为正）
   const blockDomShift = direction === 'up' ? -blockStepY : blockStepY;
