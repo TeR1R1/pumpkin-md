@@ -489,7 +489,7 @@ export function useEditorStateAndPrefs() {
     coreFeaturePrefs.showWikilinkEmbeds, coreFeaturePrefs.wikilinkEmbedDefaultCollapsed, coreFeaturePrefs.showMermaidDiagrams, coreFeaturePrefs.mermaidEditFoldPreview, coreFeaturePrefs.longSentenceThreshold,
     coreFeaturePrefs.writingHeatmapBgCollect, coreFeaturePrefs.writingHeatmapSyncWordGoal,
     coreFeaturePrefs.dailyNoteCustomTemplate, coreFeaturePrefs.dailyNoteAutoOpenOnStart,
-    coreFeaturePrefs.expOpticalSlideProjector, coreFeaturePrefs.slideProjectorSplitMode,
+    coreFeaturePrefs.expOpticalSlideProjector, coreFeaturePrefs.slideProjectorSplitMode, coreFeaturePrefs.typographyFormatRules, coreFeaturePrefs.autoFormatOnSave,
   ]);
 
   // 跨标签页 storage 事件实时同步：复用统一校验器更新状态并同步回填 lastPersistedPrefsRef 防止回写循环
@@ -525,7 +525,7 @@ export function useEditorStateAndPrefs() {
       setShowWikilinkEmbeds: coreFeaturePrefs.setShowWikilinkEmbeds, setWikilinkEmbedDefaultCollapsed: coreFeaturePrefs.setWikilinkEmbedDefaultCollapsed,
       setLongSentenceThreshold: coreFeaturePrefs.setLongSentenceThreshold, setWritingHeatmapBgCollect: coreFeaturePrefs.setWritingHeatmapBgCollect, setWritingHeatmapSyncWordGoal: coreFeaturePrefs.setWritingHeatmapSyncWordGoal,
       setDailyNoteCustomTemplate: coreFeaturePrefs.setDailyNoteCustomTemplate, setDailyNoteAutoOpenOnStart: coreFeaturePrefs.setDailyNoteAutoOpenOnStart,
-      setExpOpticalSlideProjector: coreFeaturePrefs.setExpOpticalSlideProjector, setSlideProjectorSplitMode: coreFeaturePrefs.setSlideProjectorSplitMode,
+      setExpOpticalSlideProjector: coreFeaturePrefs.setExpOpticalSlideProjector, setSlideProjectorSplitMode: coreFeaturePrefs.setSlideProjectorSplitMode, setTypographyFormatRules: coreFeaturePrefs.setTypographyFormatRules, setAutoFormatOnSave: coreFeaturePrefs.setAutoFormatOnSave,
     });
 
     const handleStorage = (event: StorageEvent) => {
@@ -568,11 +568,11 @@ export function useEditorStateAndPrefs() {
   );
   const smartEditingPrefs = useMemo(
     () => ({
-      expCnToEnPunctuation, cnPunctuationRules, expSlashCommand, expInlineMath, expUrlQuickOpen,
+      expCnToEnPunctuation, cnPunctuationRules, typographyFormatRules: coreFeaturePrefs.typographyFormatRules, autoFormatOnSave: coreFeaturePrefs.autoFormatOnSave, expSlashCommand, expInlineMath, expUrlQuickOpen,
       expSelectionBar, expTableAlign, expTableToolbar, expWordHighlight, expSmartPaste, expCleanCopy,
     }),
     [
-      expCnToEnPunctuation, cnPunctuationRules, expSlashCommand, expInlineMath, expUrlQuickOpen,
+      expCnToEnPunctuation, cnPunctuationRules, coreFeaturePrefs.typographyFormatRules, coreFeaturePrefs.autoFormatOnSave, expSlashCommand, expInlineMath, expUrlQuickOpen,
       expSelectionBar, expTableAlign, expTableToolbar, expWordHighlight, expSmartPaste, expCleanCopy,
     ]
   );
@@ -647,7 +647,7 @@ export function useEditorStateAndPrefs() {
         animation: { animPreset: setAnimPreset, animStiffness: setAnimStiffness, animDamping: setAnimDamping, animDurationScale: setAnimDurationScale, pageTransitionStyle: setPageTransitionStyle },
         cursorMotion: { expSmoothCaret: setExpSmoothCaret, caretStyle: setCaretStyle, expCaretTrail: setExpCaretTrail, expCaretBeacon: setExpCaretBeacon },
         smartEditing: {
-          expCnToEnPunctuation: setExpCnToEnPunctuation, cnPunctuationRules: setCnPunctuationRules,
+          expCnToEnPunctuation: setExpCnToEnPunctuation, cnPunctuationRules: setCnPunctuationRules, typographyFormatRules: coreFeaturePrefs.setTypographyFormatRules, autoFormatOnSave: coreFeaturePrefs.setAutoFormatOnSave,
           expSlashCommand: setExpSlashCommand, expInlineMath: setExpInlineMath, expUrlQuickOpen: setExpUrlQuickOpen,
           expSelectionBar: setExpSelectionBar, expTableAlign: setExpTableAlign, expTableToolbar: setExpTableToolbar,
           expWordHighlight: setExpWordHighlight, expSmartPaste: setExpSmartPaste, expCleanCopy: setExpCleanCopy,

@@ -1,5 +1,10 @@
 import { useCallback } from 'react';
-import { stripMarkdownSyntax } from '../utils/textHelpers';
+import {
+  stripMarkdownSyntax,
+  formatMarkdownTypographyWithSelection,
+  formatMarkdownSelectionTypography,
+  type TypographySelectionFormatResult,
+} from '../utils/textHelpers';
 import { writeDocCache } from '../utils/docCache';
 import {
   DEFAULT_MAX_TAB_HISTORY,
@@ -158,6 +163,7 @@ export function useEditorCommands({ editorState, metrics }: EditorCommandsDeps) 
     pendingTypingCaretSyncRef,
     activeWorkspaceIdRef,
     workspaceEpochRef,
+    typographyFormatRules,
   } = editorState;
 
   const { updateCursorAndSelectionMetrics } = metrics;
@@ -589,6 +595,135 @@ export function useEditorCommands({ editorState, metrics }: EditorCommandsDeps) 
     ]
   );
 
+  /**
+   * 一键整理当前文档全文排版（盘古之白、标题空格、连续空行收敛、行尾空白清理）。
+   * - 有变更时通过 `applyEditorEdit(..., { bypassHistoryCoalesce: true })` 提交独立单步撤销快照并精确映射光标/选区；
+   * - 无变更时零写入、不标脏文档、不污染历史栈。
+   */
+  const formatDocumentTypography = useCallback(
+    (options?: {
+      preserveFocus?: boolean;
+      rules?: Record<string, boolean>;
+    }): TypographySelectionFormatResult | null => {
+      const targetPath = activeTabPath;
+      if (!targetPath) return null;
+      const latestDoc = tabsRef.current.find((t) => t.path === targetPath) ?? currentDoc;
+      if (!latestDoc) return null;
+
+      const ta = textareaRef.current;
+      const selStart = ta ? ta.selectionStart : virtualTaRef.current.start;
+      const selEnd = ta ? ta.selectionEnd : virtualTaRef.current.end;
+
+      const result = formatMarkdownTypographyWithSelection(
+        latestDoc.content,
+        selStart,
+        selEnd,
+        {
+          rules: options?.rules ?? typographyFormatRules,
+          preserveHardLineBreak: true,
+          isFullDocument: true,
+        }
+      );
+
+      if (!result.changed || result.changeCount === 0) {
+        return result;
+      }
+
+      applyEditorEdit(
+        result.content,
+        result.selectionStart,
+        result.selectionEnd,
+        true,
+        {
+          bypassHistoryCoalesce: true,
+          preserveFocus: options?.preserveFocus,
+        }
+      );
+
+      return result;
+    },
+    [
+      activeTabPath,
+      currentDoc,
+      tabsRef,
+      textareaRef,
+      virtualTaRef,
+      typographyFormatRules,
+      applyEditorEdit,
+    ]
+  );
+
+  /**
+   * 仅整理当前选中区域的排版，保留所有 Markdown 语法结构；
+   * 有变更时以独立单步撤销快照提交并自动对齐整理后的新选区范围；无变更时零写入、不标脏文档。
+   */
+  const formatSelectionTypography = useCallback(
+    (options?: {
+      preserveFocus?: boolean;
+      rules?: Record<string, boolean>;
+    }): TypographySelectionFormatResult | null => {
+      const targetPath = activeTabPath;
+      if (!targetPath) return null;
+      const latestDoc = tabsRef.current.find((t) => t.path === targetPath) ?? currentDoc;
+      if (!latestDoc) return null;
+
+      const ta = textareaRef.current;
+      const selStart = ta ? ta.selectionStart : virtualTaRef.current.start;
+      const selEnd = ta ? ta.selectionEnd : virtualTaRef.current.end;
+      if (selStart === selEnd) {
+        return {
+          content: latestDoc.content,
+          changed: false,
+          changeCount: 0,
+          counts: {
+            panguSpacing: 0,
+            headingSpace: 0,
+            collapseBlankLines: 0,
+            trimTrailingWhitespace: 0,
+          },
+          selectionStart: selStart,
+          selectionEnd: selEnd,
+        };
+      }
+
+      const result = formatMarkdownSelectionTypography(
+        latestDoc.content,
+        selStart,
+        selEnd,
+        {
+          rules: options?.rules ?? typographyFormatRules,
+          preserveHardLineBreak: true,
+        }
+      );
+
+      if (!result.changed || result.changeCount === 0) {
+        return result;
+      }
+
+      applyEditorEdit(
+        result.content,
+        result.selectionStart,
+        result.selectionEnd,
+        true,
+        {
+          bypassHistoryCoalesce: true,
+          preserveFocus: options?.preserveFocus,
+        }
+      );
+
+      return result;
+    },
+    [
+      activeTabPath,
+      currentDoc,
+      tabsRef,
+      textareaRef,
+      virtualTaRef,
+      typographyFormatRules,
+      applyEditorEdit,
+    ]
+  );
+
   return {
     applyEditorEdit,
     wrapEditorSelection,
@@ -599,6 +734,8 @@ export function useEditorCommands({ editorState, metrics }: EditorCommandsDeps) 
     duplicateCurrentLine,
     deleteCurrentLine,
     moveHeadingSection,
+    formatDocumentTypography,
+    formatSelectionTypography,
   };
 }
 

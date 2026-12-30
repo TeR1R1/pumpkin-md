@@ -40,6 +40,7 @@ export const SETTING_ENTRY_DOMAIN_MAP: Readonly<Record<string, SettingsDomainId>
 
   // 5. smart-editing（智能编辑）
   'item:cn-to-en-punct': 'smart-editing',
+  'item:auto-format-on-save': 'smart-editing',
   'item:slash-command': 'smart-editing',
   'item:inline-math': 'smart-editing',
   'item:url-quick-open': 'smart-editing',

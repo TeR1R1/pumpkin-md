@@ -9,6 +9,7 @@ import {
   Heading2,
   Image as ImageIcon,
   Quote,
+  Sparkles,
 } from 'lucide-react';
 import { ContextMenuState, OpenFileTab } from '../types/editor';
 import { stripMarkdownSyntax } from '../utils/textHelpers';
@@ -52,6 +53,7 @@ interface SelectionToolbarProps {
   toggleLineTaskList: () => void;
   toggleLineQuote: () => void;
   clearSelectionFormatting: () => void;
+  formatSelectionTypography?: () => void;
   expCleanCopy: boolean;
   copyToClipboard: (text: string, id: string, msg?: string) => Promise<void>;
   onOpenExcerptCardStudio?: (payload: {
@@ -80,6 +82,7 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
   toggleLineTaskList,
   toggleLineQuote,
   clearSelectionFormatting,
+  formatSelectionTypography,
   expCleanCopy,
   copyToClipboard,
   onOpenExcerptCardStudio,
@@ -98,7 +101,7 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
 
   const toolbarRef = useRef<HTMLDivElement | null>(null);
   const [toolbarSize, setToolbarSize] = useState<{ width: number; height: number }>({
-    width: 392,
+    width: 444,
     height: 68,
   });
 
@@ -398,6 +401,18 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
                 <Eraser className="w-3 h-3 opacity-75" />
                 <span>净化</span>
               </TactileButton>
+              {formatSelectionTypography && (
+                <TactileButton
+                  type="button"
+                  data-testid="selection-toolbar-format-typography"
+                  onClick={formatSelectionTypography}
+                  title="整理选中段落的中英文盘古之白与排版（保留 Markdown 语法）"
+                  className={toolBtnClass}
+                >
+                  <Sparkles className="w-3 h-3 text-[var(--accent-primary)]" />
+                  <span>排版</span>
+                </TactileButton>
+              )}
             </div>
           </div>
 

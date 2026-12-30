@@ -72,6 +72,7 @@ export function useSettingsRegistry(
   const [loadedDomains, setLoadedDomains] = useState<LoadedSettingsDomains>(() =>
     getLoadedSettingsDomainsSnapshot(normalizedDomains)
   );
+  const [typographyDrawerOpen, setTypographyDrawerOpen] = useState<boolean>(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -157,6 +158,8 @@ export function useSettingsRegistry(
           updatePref,
           punctDrawerOpen,
           setPunctDrawerOpen,
+          typographyDrawerOpen,
+          setTypographyDrawerOpen,
         })
       );
     }
@@ -208,6 +211,8 @@ export function useSettingsRegistry(
     updatePref,
     punctDrawerOpen,
     setPunctDrawerOpen,
+    typographyDrawerOpen,
+    setTypographyDrawerOpen,
     autoPairDrawerOpen,
     setAutoPairDrawerOpen,
     onJumpToSettingItem,

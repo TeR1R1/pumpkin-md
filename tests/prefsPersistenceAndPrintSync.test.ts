@@ -254,6 +254,8 @@ function createRecordingSetters() {
     setExpTableToolbar: makeSetter('expTableToolbar'),
     setExpCnToEnPunctuation: makeSetter('expCnToEnPunctuation'),
     setCnPunctuationRules: makeSetter('cnPunctuationRules'),
+    setTypographyFormatRules: makeSetter('typographyFormatRules'),
+    setAutoFormatOnSave: makeSetter('autoFormatOnSave'),
     setExpSmoothCaret: makeSetter('expSmoothCaret'),
     setCaretStyle: makeSetter('caretStyle'),
     setExpCaretTrail: makeSetter('expCaretTrail'),

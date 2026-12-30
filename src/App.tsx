@@ -171,6 +171,9 @@ export default function App() {
     ((direction: 'next' | 'prev', options?: { preserveFocus?: boolean }) => void) | null
   >(null);
   const openCursorPreviewCardRef = useRef<(() => boolean) | null>(null);
+  const beforeManualSaveRef = useRef<
+    ((filePath: string, contentToSave: string) => string | null | undefined) | null
+  >(null);
   const shortcutFocusStateRef = useRef({
     outlinePinned: editorState.outlinePinned,
     expSplitView: editorState.expSplitView,
@@ -234,10 +237,20 @@ export default function App() {
     openCursorPreviewCardRef,
     toggleOutlineFocus,
     toggleSplitPaneFocus,
+    beforeManualSaveRef,
   });
   const fileTreeOps = useFileTreeOperations({ editorState, workspaceSync });
   const metrics = useDualLayerMetrics(editorState);
   const editorCommands = useEditorCommands({ editorState, metrics });
+  beforeManualSaveRef.current = (filePath: string, contentToSave: string) => {
+    if (!editorState.autoFormatOnSave) return null;
+    if (filePath !== editorState.activeTabPathRef.current) return null;
+    const res = editorCommands.formatDocumentTypography({ preserveFocus: true });
+    if (res && res.changed && res.changeCount > 0) {
+      return res.content;
+    }
+    return contentToSave;
+  };
   const versionHistory = useVersionHistory({
     editorState,
     workspaceSync,
@@ -592,6 +605,16 @@ export default function App() {
       actions.showToast('已删除当前表格列');
     }
   }, [textareaRef, lastPushActionRef, actions, editorState.highlightPreRef, editorState.getLineDomElement]);
+
+  const handleFormatSelectionTypography = useCallback(() => {
+    const res = actions.formatSelectionTypography();
+    if (!res) return;
+    if (res.changeCount > 0) {
+      actions.showToast(`已整理选区 ${res.changeCount} 处排版（按 Ctrl+Z 撤销）`);
+    } else {
+      actions.showToast('当前选区排版整齐，无需调整');
+    }
+  }, [actions]);
 
   const handleFormatTable = useCallback(() => {
     const doc = latestCurrentDocRef.current;
@@ -1115,6 +1138,7 @@ export default function App() {
               toggleLineTaskList={actions.toggleLineTaskList}
               toggleLineQuote={actions.toggleLineQuote}
               clearSelectionFormatting={actions.clearSelectionFormatting}
+              formatSelectionTypography={handleFormatSelectionTypography}
               expCleanCopy={expCleanCopy}
               copyToClipboard={actions.copyToClipboard}
               onOpenExcerptCardStudio={actions.openExcerptCardStudio}

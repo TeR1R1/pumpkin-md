@@ -1,9 +1,11 @@
 import { useState } from 'react';
-import { safeGetItem } from '../../utils/safeStorage';
+import { safeGetItem, safeGetJSON } from '../../utils/safeStorage';
 import {
   parseBooleanPref,
+  parseBooleanRuleMapPref,
   parseBoundedNumericPref,
 } from '../../utils/prefValidation';
+import { DEFAULT_TYPOGRAPHY_FORMAT_RULES } from '../../utils/textHelpers';
 import { normalizeDailyNoteCustomTemplatePref } from '../../utils/dailyNoteHelpers';
 import { normalizeSlideProjectorSplitMode } from '../../utils/experimentalPrefsHelpers';
 import type { SlideProjectorSplitMode } from '../../types/editor';
@@ -63,6 +65,15 @@ export function useCoreFeaturePrefs() {
     () => normalizeSlideProjectorSplitMode(safeGetItem('teriri_slide_projector_split_mode'))
   );
   const [slideProjectorShowcaseOpen, setSlideProjectorShowcaseOpen] = useState<boolean>(false);
+  const [typographyFormatRules, setTypographyFormatRules] = useState<Record<string, boolean>>(() =>
+    parseBooleanRuleMapPref(
+      safeGetJSON<unknown>('teriri_typography_format_rules', null),
+      DEFAULT_TYPOGRAPHY_FORMAT_RULES
+    )
+  );
+  const [autoFormatOnSave, setAutoFormatOnSave] = useState<boolean>(() =>
+    parseBooleanPref(safeGetItem('teriri_auto_format_on_save'), false)
+  );
 
   return {
     versionHistoryAutoSnapshot,
@@ -95,6 +106,10 @@ export function useCoreFeaturePrefs() {
     setSlideProjectorSplitMode,
     slideProjectorShowcaseOpen,
     setSlideProjectorShowcaseOpen,
+    typographyFormatRules,
+    setTypographyFormatRules,
+    autoFormatOnSave,
+    setAutoFormatOnSave,
   };
 }
 
@@ -117,6 +132,8 @@ export function buildCoreFeaturePrefEntries(
     | 'dailyNoteAutoOpenOnStart'
     | 'expOpticalSlideProjector'
     | 'slideProjectorSplitMode'
+    | 'typographyFormatRules'
+    | 'autoFormatOnSave'
   >
 ): PrefEntry[] {
   return [
@@ -153,5 +170,7 @@ export function buildCoreFeaturePrefEntries(
       'teriri_slide_projector_split_mode',
       normalizeSlideProjectorSplitMode(prefs.slideProjectorSplitMode),
     ],
+    ['teriri_typography_format_rules', JSON.stringify(prefs.typographyFormatRules)],
+    ['teriri_auto_format_on_save', String(prefs.autoFormatOnSave)],
   ];
 }

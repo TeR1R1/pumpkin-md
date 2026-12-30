@@ -291,6 +291,12 @@ export function useAppSlices(domains: AppDomainBundle) {
       clearSelectionFormatting: (
         ...args: Parameters<EditorCommandsState['clearSelectionFormatting']>
       ) => latestRef.current.editorCommands.clearSelectionFormatting(...args),
+      formatDocumentTypography: (
+        ...args: Parameters<EditorCommandsState['formatDocumentTypography']>
+      ) => latestRef.current.editorCommands.formatDocumentTypography(...args),
+      formatSelectionTypography: (
+        ...args: Parameters<EditorCommandsState['formatSelectionTypography']>
+      ) => latestRef.current.editorCommands.formatSelectionTypography(...args),
       duplicateCurrentLine: (
         ...args: Parameters<EditorCommandsState['duplicateCurrentLine']>
       ) => latestRef.current.editorCommands.duplicateCurrentLine(...args),
@@ -1588,6 +1594,8 @@ export function useAppSlices(domains: AppDomainBundle) {
       openExcerptCardStudio: actions.openExcerptCardStudio,
       openVersionHistory: actions.openVersionHistory,
       createMilestoneSnapshot: actions.createMilestoneSnapshot,
+      formatDocumentTypography: actions.formatDocumentTypography,
+      formatSelectionTypography: actions.formatSelectionTypography,
       showToast: actions.showToast,
       textareaRef: editorState.textareaRef,
       uiSpring: editorState.uiSpring,
