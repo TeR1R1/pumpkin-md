@@ -100,6 +100,8 @@ export type SlideProjectorControlBarMode = 'always' | 'auto-hide';
 export type ExcerptCardAspectRatio = 'auto' | '3:4' | '16:9';
 export type ExcerptCardPaddingPreset = 'compact' | 'comfortable' | 'spacious';
 export type ExcerptCardExportScale = 1 | 2 | 3;
+export type SerendipityCompassFilterMode = 'all' | 'orphan' | 'stale' | 'tag';
+export type SerendipityCompassStaleDays = 14 | 30 | 90;
 
 export interface SemanticPalette {
   name: string;

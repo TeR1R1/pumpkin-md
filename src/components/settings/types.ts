@@ -32,6 +32,8 @@ import {
   ExcerptCardAspectRatio,
   ExcerptCardPaddingPreset,
   ExcerptCardExportScale,
+  SerendipityCompassFilterMode,
+  SerendipityCompassStaleDays,
   SemanticPalette,
   OpenFileTab,
   PageTransitionVariants,
@@ -191,6 +193,9 @@ export interface ExperimentalPrefs {
   excerptCardShowWordCount: boolean;
   excerptCardSignature: string;
   excerptCardExportScale: ExcerptCardExportScale;
+  expSerendipityCompass: boolean;
+  serendipityCompassDefaultFilter: SerendipityCompassFilterMode;
+  serendipityCompassStaleDays: SerendipityCompassStaleDays;
 }
 
 export interface EditorSettingsPrefs {
@@ -246,6 +251,7 @@ export interface SettingsSharedProps {
   activeWorkspaceName?: string;
   exportWorkspaceZip?: (targetPath?: string) => Promise<void>;
   onOpenWritingHeatmap?: () => void;
+  onOpenSerendipityCompass?: () => void;
 }
 
 export interface PinContextMenuState {

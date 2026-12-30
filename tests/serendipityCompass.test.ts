@@ -1,0 +1,405 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { ColorPresetId, FileNode } from '../src/types/editor.ts';
+import {
+  MS_PER_DAY,
+  buildSerendipityCorpus,
+  computeCompassNeedleTargetAngle,
+  extractWorkspaceTagSummary,
+  filterSerendipityCandidates,
+  getSerendipityEmptyStateMessage,
+  pickNextSerendipityCandidate,
+  stepCompassNeedlePhysics,
+  stripMarkdownForExcerpt,
+} from '../src/utils/serendipityCompassHelpers.ts';
+import { getSerendipityCompassThemeTokens } from '../src/components/optical/serendipityCompassThemeTokens.ts';
+import {
+  areSerendipityCompassPropsEqual,
+  type SerendipityCompassProps,
+} from '../src/components/SerendipityCompass.tsx';
+import {
+  CARD_PREF_MAPPING,
+  DEFAULT_EDITOR_PREFS,
+} from '../src/components/settings/defaultPrefs.ts';
+import {
+  dispatchGlobalKeyDown,
+  type GlobalShortcutsContext,
+  type GlobalKeyDownEventLike,
+} from '../src/hooks/useGlobalShortcuts.ts';
+import { extractWikilinksFromContent } from '../src/utils/wikilinkHelpers.ts';
+
+const ROOT = path.resolve(import.meta.dirname, '..');
+
+function readSrc(relPath: string): string {
+  return fs.readFileSync(path.join(ROOT, relPath), 'utf8');
+}
+
+describe('光学漫游罗盘四维全库筛选与孤立文档引擎 (serendipityCompassHelpers)', () => {
+  const NOW = Date.UTC(2026, 5, 15, 12, 0, 0);
+
+  const tree: FileNode[] = [
+    {
+      name: 'notes',
+      path: 'notes',
+      type: 'directory',
+      size: 0,
+      mtimeMs: NOW,
+      children: [
+        { name: 'current.md', path: 'notes/current.md', type: 'file', size: 120, mtimeMs: NOW - 1 * MS_PER_DAY },
+        { name: 'hub.md', path: 'notes/hub.md', type: 'file', size: 140, mtimeMs: NOW - 5 * MS_PER_DAY },
+        { name: 'target.md', path: 'notes/target.md', type: 'file', size: 180, mtimeMs: NOW - 45 * MS_PER_DAY },
+        { name: 'orphan-old.md', path: 'notes/orphan-old.md', type: 'file', size: 160, mtimeMs: NOW - 95 * MS_PER_DAY },
+        { name: 'orphan-self.md', path: 'notes/orphan-self.md', type: 'file', size: 130, mtimeMs: NOW - 18 * MS_PER_DAY },
+      ],
+    },
+  ];
+
+  const contents = new Map<string, string>([
+    ['notes/current.md', '# 当前编辑\n正在写作 #写作'],
+    ['notes/hub.md', '# 索引页\n指向 [[target]] 笔记 #索引 #知识管理'],
+    ['notes/target.md', '---\ntitle: 目标\n---\n# 目标笔记\n这是一段 **加粗** 正文，包含 #知识管理 标签。\n第二行内容。'],
+    ['notes/orphan-old.md', '```ts\nconst x = 1;\n```\n> 这是一篇久未修改的孤立笔记 #随笔\n它没有任何出链或入链。'],
+    ['notes/orphan-self.md', '仅包含自链 [[orphan-self]] 的笔记，没有外部关联 #随笔'],
+  ]);
+
+  const regularFilesList = Array.from(contents.keys());
+  const indexedWikilinkDocs = regularFilesList.map((p) => ({
+    path: p,
+    links: extractWikilinksFromContent(contents.get(p) ?? ''),
+  }));
+
+  const corpus = buildSerendipityCorpus({
+    workspaceId: 'ws-test',
+    rootPath: 'notes',
+    tree,
+    regularFilesList,
+    indexedWikilinkDocs,
+    corpusSnapshot: contents,
+    nowMs: NOW,
+  });
+
+  it('准确识别全库出链与入链均为 0 的孤立文档（含自链忽略）', () => {
+    const byPath = new Map(corpus.map((d) => [d.path, d]));
+    assert.equal(byPath.get('notes/hub.md')?.outgoingLinkCount, 1);
+    assert.equal(byPath.get('notes/hub.md')?.incomingLinkCount, 0);
+    assert.equal(byPath.get('notes/hub.md')?.isOrphan, false);
+
+    assert.equal(byPath.get('notes/target.md')?.outgoingLinkCount, 0);
+    assert.equal(byPath.get('notes/target.md')?.incomingLinkCount, 1);
+    assert.equal(byPath.get('notes/target.md')?.isOrphan, false);
+
+    assert.equal(byPath.get('notes/orphan-old.md')?.isOrphan, true);
+    assert.equal(byPath.get('notes/orphan-self.md')?.outgoingLinkCount, 0);
+    assert.equal(byPath.get('notes/orphan-self.md')?.isOrphan, true);
+  });
+
+  it('四维筛选均排除当前正编辑文档并准确按维度过滤', () => {
+    const all = filterSerendipityCandidates(corpus, {
+      mode: 'all',
+      currentDocPath: 'notes/current.md',
+      staleDaysThreshold: 30,
+      selectedTag: null,
+    });
+    assert.equal(all.length, 4);
+    assert.ok(all.every((d) => d.path !== 'notes/current.md'));
+
+    const orphans = filterSerendipityCandidates(corpus, {
+      mode: 'orphan',
+      currentDocPath: 'notes/current.md',
+      staleDaysThreshold: 30,
+      selectedTag: null,
+    });
+    assert.deepEqual(
+      orphans.map((d) => d.path).sort(),
+      ['notes/orphan-old.md', 'notes/orphan-self.md']
+    );
+
+    const stale30 = filterSerendipityCandidates(corpus, {
+      mode: 'stale',
+      currentDocPath: 'notes/current.md',
+      staleDaysThreshold: 30,
+      selectedTag: null,
+    });
+    assert.deepEqual(
+      stale30.map((d) => d.path),
+      ['notes/orphan-old.md', 'notes/target.md']
+    );
+
+    const stale90 = filterSerendipityCandidates(corpus, {
+      mode: 'stale',
+      currentDocPath: 'notes/current.md',
+      staleDaysThreshold: 90,
+      selectedTag: null,
+    });
+    assert.deepEqual(
+      stale90.map((d) => d.path),
+      ['notes/orphan-old.md']
+    );
+
+    const tagSummary = extractWorkspaceTagSummary(corpus, 'notes/current.md');
+    assert.ok(tagSummary.some((t) => t.tag === '随笔' && t.count === 2));
+    assert.ok(tagSummary.some((t) => t.tag === '知识管理' && t.count === 2));
+
+    const byTag = filterSerendipityCandidates(corpus, {
+      mode: 'tag',
+      currentDocPath: 'notes/current.md',
+      staleDaysThreshold: 30,
+      selectedTag: '随笔',
+    });
+    assert.deepEqual(
+      byTag.map((d) => d.path).sort(),
+      ['notes/orphan-old.md', 'notes/orphan-self.md']
+    );
+  });
+
+  it('去除 Frontmatter、代码块与 Markdown 标记提取 2~3 行纯净摘要', () => {
+    const excerpt = stripMarkdownForExcerpt(
+      '---\ntags: [a]\n---\n```js\nconsole.log(1)\n```\n## 标题一\n> 引用 **加粗** 与 [[双链|别名]] 和 [链接](https://example.com)\n第三行正文\n第四行应截断',
+      3,
+      200
+    );
+    assert.ok(!excerpt.includes('tags:'));
+    assert.ok(!excerpt.includes('console.log'));
+    assert.ok(!excerpt.includes('**'));
+    assert.ok(!excerpt.includes('[['));
+    assert.ok(excerpt.includes('标题一'));
+    assert.ok(excerpt.includes('别名'));
+    assert.equal(excerpt.split('\n').length, 3);
+  });
+
+  it('空状态提示文案根据筛选维度返回友好中文与切回全部文档标志', () => {
+    const orphanEmpty = getSerendipityEmptyStateMessage('orphan', 30, null, 5);
+    assert.match(orphanEmpty.title, /暂无孤立文档/);
+    assert.equal(orphanEmpty.showSwitchToAll, true);
+
+    const singleDoc = getSerendipityEmptyStateMessage('all', 30, null, 1);
+    assert.equal(singleDoc.showSwitchToAll, false);
+  });
+});
+
+describe('近期抽选去重队列与磁针欠阻尼物理引擎', () => {
+  const candidates = ['a.md', 'b.md', 'c.md'].map((p, idx) => ({
+    path: p,
+    relativePath: p,
+    title: p,
+    mtimeMs: 1000,
+    daysSinceModified: 10 + idx,
+    wordCount: 100,
+    tags: [],
+    excerpt: '',
+    outgoingLinkCount: 0,
+    incomingLinkCount: 0,
+    isOrphan: true,
+    azimuthDeg: idx * 120,
+  }));
+
+  it('候选池耗尽前不重复抽取，耗尽重置时也不连续重复上一篇文档', () => {
+    let queue: string[] = [];
+    const firstRound: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      const res = pickNextSerendipityCandidate(candidates, queue, () => 0);
+      assert.ok(res.picked);
+      assert.equal(res.poolReset, false);
+      firstRound.push(res.picked.path);
+      queue = res.nextRecentQueue;
+    }
+    assert.equal(new Set(firstRound).size, 3);
+
+    const lastOfRound1 = firstRound[firstRound.length - 1];
+    const round2First = pickNextSerendipityCandidate(candidates, queue, () => 0);
+    assert.equal(round2First.poolReset, true);
+    assert.ok(round2First.picked);
+    assert.notEqual(round2First.picked.path, lastOfRound1);
+  });
+
+  it('磁针欠阻尼物理模型产生自然过冲并最终精确收敛停表', () => {
+    const target = computeCompassNeedleTargetAngle(0, 120, true);
+    assert.ok(target >= 210, `Expected forward spin >= 210°, got ${target}`);
+
+    let state = { angleDeg: 0, velocityDegPerSec: 0 };
+    let maxAngle = 0;
+    let settled = false;
+    for (let frame = 0; frame < 360; frame++) {
+      const step = stepCompassNeedlePhysics(state, target, 1 / 60, 1);
+      state = { angleDeg: step.angleDeg, velocityDegPerSec: step.velocityDegPerSec };
+      if (state.angleDeg > maxAngle) maxAngle = state.angleDeg;
+      if (step.settled) {
+        settled = true;
+        break;
+      }
+    }
+    assert.equal(settled, true);
+    assert.equal(state.angleDeg, target);
+    assert.ok(maxAngle > target, `Expected slight underdamped overshoot > ${target}, got ${maxAngle}`);
+  });
+});
+
+describe('8 套深浅主题令牌、闭合态短路比较器与快捷键互斥契约', () => {
+  it('深浅 2 模式 × 4 配色共 8 套光学漫游罗盘令牌全部完整', () => {
+    const presets: readonly ColorPresetId[] = ['aistudio', 'aurora', 'editorial', 'mono'];
+    for (const darkMode of [true, false]) {
+      for (const preset of presets) {
+        const t = getSerendipityCompassThemeTokens(darkMode, preset);
+        assert.ok(t.bezelStart && t.dialTop && t.needleNorthStart && t.starActiveFill);
+      }
+    }
+  });
+
+  it('实验开关默认关闭并纳入 experimental 卡片重置映射', () => {
+    assert.equal(DEFAULT_EDITOR_PREFS.experimental.expSerendipityCompass, false);
+    assert.equal(DEFAULT_EDITOR_PREFS.experimental.serendipityCompassDefaultFilter, 'all');
+    assert.equal(DEFAULT_EDITOR_PREFS.experimental.serendipityCompassStaleDays, 30);
+
+    const labKeys = CARD_PREF_MAPPING['card:experimental-lab'].map((e) => e.key);
+    assert.ok(labKeys.includes('expSerendipityCompass'));
+    assert.ok(labKeys.includes('serendipityCompassDefaultFilter'));
+    assert.ok(labKeys.includes('serendipityCompassStaleDays'));
+  });
+
+  it('areSerendipityCompassPropsEqual 在闭合态直接短路跳过重渲染', () => {
+    const base: SerendipityCompassProps = {
+      open: false,
+      onClose: () => {},
+      workspaceId: 'ws-1',
+      rootPath: 'notes',
+      tree: [],
+      regularFilesList: [],
+      indexedWikilinkDocs: [],
+      openTabs: [],
+      currentDocPath: 'notes/a.md',
+      defaultFilterMode: 'all',
+      defaultStaleDays: 30,
+      darkMode: true,
+      colorPreset: 'aistudio',
+      onOpenDoc: () => {},
+      onOpenInSplitView: () => {},
+    };
+    assert.equal(
+      areSerendipityCompassPropsEqual(base, { ...base, currentDocPath: 'notes/b.md', darkMode: false }),
+      true
+    );
+    assert.equal(areSerendipityCompassPropsEqual(base, { ...base, open: true }), false);
+    assert.equal(
+      areSerendipityCompassPropsEqual(
+        { ...base, open: true },
+        { ...base, open: true, darkMode: false }
+      ),
+      false
+    );
+  });
+
+  it('Ctrl+Alt+S 自动启用开关、切换罗盘显隐并互斥收起其余 7 款光学器物', () => {
+    let expEnabled = false;
+    let compassOpen = false;
+    let astrolabeOpen = true;
+    let heatmapOpen = true;
+    let slideOpen = true;
+    let prevented = false;
+
+    const ctx = {
+      isComposingRef: { current: false },
+      lightboxImage: null,
+      setLightboxImage: () => {},
+      shortcutsOpen: false,
+      setShortcutsOpen: () => {},
+      activeTagFilter: null,
+      setActiveTagFilter: () => {},
+      explorerPopoverOpen: false,
+      setExplorerPopoverOpen: () => {},
+      explorerPinned: false,
+      setExplorerPinned: () => {},
+      creatingItem: null,
+      renamingItem: null,
+      controlCenterOpen: false,
+      setControlCenterOpen: () => {},
+      focusMode: false,
+      findOpen: false,
+      setFindOpen: () => {},
+      setReplaceOpen: () => {},
+      commandPaletteOpen: false,
+      setCommandPaletteOpen: () => {},
+      commandPaletteMode: 'files',
+      setCommandPaletteMode: () => {},
+      activeTabPath: 'notes/a.md',
+      tabsRef: { current: [] },
+      readableMdMode: false,
+      setReadableMdMode: () => {},
+      setExpSplitView: () => {},
+      settingsMaximized: false,
+      setSettingsMaximized: () => {},
+      expSerendipityCompass: expEnabled,
+      setExpSerendipityCompass: (v: boolean | ((p: boolean) => boolean)) => {
+        expEnabled = typeof v === 'function' ? v(expEnabled) : v;
+      },
+      serendipityCompassShowcaseOpen: compassOpen,
+      setSerendipityCompassShowcaseOpen: (v: boolean | ((p: boolean) => boolean)) => {
+        compassOpen = typeof v === 'function' ? v(compassOpen) : v;
+      },
+      setWordGoalShowcaseOpen: () => {},
+      setFocusPrismShowcaseOpen: () => {},
+      setAstrolabeShowcaseOpen: (v: boolean | ((p: boolean) => boolean)) => {
+        astrolabeOpen = typeof v === 'function' ? v(astrolabeOpen) : v;
+      },
+      setCadenceShowcaseOpen: () => {},
+      setSoundscapeShowcaseOpen: () => {},
+      setWritingHeatmapShowcaseOpen: (v: boolean | ((p: boolean) => boolean)) => {
+        heatmapOpen = typeof v === 'function' ? v(heatmapOpen) : v;
+      },
+      setSlideProjectorShowcaseOpen: (v: boolean | ((p: boolean) => boolean)) => {
+        slideOpen = typeof v === 'function' ? v(slideOpen) : v;
+      },
+      toggleFocusMode: () => {},
+      saveFileToDisk: async () => true,
+      showToast: () => {},
+    } as unknown as GlobalShortcutsContext;
+
+    const event: GlobalKeyDownEventLike = {
+      key: 's',
+      code: 'KeyS',
+      ctrlKey: true,
+      altKey: true,
+      shiftKey: false,
+      metaKey: false,
+      preventDefault: () => {
+        prevented = true;
+      },
+    };
+
+    const handled = dispatchGlobalKeyDown(event, ctx);
+    assert.equal(handled, true);
+    assert.equal(prevented, true);
+    assert.equal(expEnabled, true);
+    assert.equal(compassOpen, true);
+    assert.equal(astrolabeOpen, false);
+    assert.equal(heatmapOpen, false);
+    assert.equal(slideOpen, false);
+  });
+
+  it('严格遵守非常驻原则、React.lazy 拆包、无障碍契约与 >=11px 字号门禁', () => {
+    const wrapperSrc = readSrc('src/components/SerendipityCompass.tsx');
+    const dialogSrc = readSrc('src/components/optical/SerendipityCompassDialog.tsx');
+    const svgSrc = readSrc('src/components/optical/SerendipityCompassSvg.tsx');
+    const topBarSrc = readSrc('src/components/EditorTopBar.tsx');
+    const statusBarSrc = readSrc('src/components/OutlineAndStatusBar.tsx');
+
+    assert.match(wrapperSrc, /lazy\(/);
+    assert.match(wrapperSrc, /Suspense/);
+    assert.match(dialogSrc, /useOverlayLayer/);
+    assert.match(dialogSrc, /useFocusTrapAndRestore/);
+    assert.match(dialogSrc, /useDampedPointerParallax/);
+    assert.match(dialogSrc, /useMotionConfig/);
+    assert.match(dialogSrc, /aria-live="polite"/);
+    assert.match(dialogSrc, /reducedMotion/);
+
+    // 非常驻原则：顶栏与底栏不包含罗盘入口
+    assert.doesNotMatch(topBarSrc, /SerendipityCompass|serendipityCompass/);
+    assert.doesNotMatch(statusBarSrc, /SerendipityCompass|serendipityCompass/);
+
+    // 字号下限 11px 门禁：禁止使用 text-[10px] 或更小字号
+    for (const src of [dialogSrc, svgSrc]) {
+      assert.doesNotMatch(src, /text-\[(?:[0-9]|10)px\]/);
+    }
+  });
+});

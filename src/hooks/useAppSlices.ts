@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { OpenFileTab } from '../types/editor';
+import type { FileNode, OpenFileTab } from '../types/editor';
 import type { ExcerptCardSourceKind } from '../components/ExcerptCardStudio';
 import type { WikilinkAstrolabeDocEntry } from '../components/WikilinkAstrolabe';
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
@@ -26,6 +26,9 @@ import {
 
 const EMPTY_ASTROLABE_DOCS: readonly WikilinkAstrolabeDocEntry[] = Object.freeze([]);
 const EMPTY_COMMAND_PALETTE_TABS: OpenFileTab[] = [];
+const EMPTY_TREE: readonly FileNode[] = Object.freeze([]);
+const EMPTY_FILE_LIST: readonly string[] = Object.freeze([]);
+const EMPTY_TABS: readonly OpenFileTab[] = Object.freeze([]);
 const CADENCE_SLICE_DEBOUNCE_MS = 200;
 
 export interface TopBarTabMeta {
@@ -1245,6 +1248,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       (editorState.expSoundscapeResonator && editorState.soundscapeShowcaseOpen) ||
       (editorState.expWritingHeatmapMatrix && editorState.writingHeatmapShowcaseOpen) ||
       (editorState.expOpticalSlideProjector && editorState.slideProjectorShowcaseOpen) ||
+      (editorState.expSerendipityCompass && editorState.serendipityCompassShowcaseOpen) ||
       excerptCardSession.open ||
       domains.versionHistory.versionHistoryTargetPath ||
       editorState.shortcutsOpen ||
@@ -1441,6 +1445,8 @@ export function useAppSlices(domains: AppDomainBundle) {
     editorState.setAstrolabeShowcaseOpen(false);
     editorState.setCadenceShowcaseOpen(false);
     editorState.setSoundscapeShowcaseOpen(false);
+    editorState.setSlideProjectorShowcaseOpen(false);
+    editorState.setSerendipityCompassShowcaseOpen(false);
     editorState.setExpWritingHeatmapMatrix(true);
     editorState.setWritingHeatmapShowcaseOpen(true);
   }, [
@@ -1451,8 +1457,36 @@ export function useAppSlices(domains: AppDomainBundle) {
     editorState.setAstrolabeShowcaseOpen,
     editorState.setCadenceShowcaseOpen,
     editorState.setSoundscapeShowcaseOpen,
+    editorState.setSlideProjectorShowcaseOpen,
+    editorState.setSerendipityCompassShowcaseOpen,
     editorState.setExpWritingHeatmapMatrix,
     editorState.setWritingHeatmapShowcaseOpen,
+  ]);
+
+  const handleOpenSerendipityCompassFromSettings = useCallback(() => {
+    editorState.setControlCenterOpen(false);
+    editorState.setSettingsMaximized(false);
+    editorState.setWordGoalShowcaseOpen(false);
+    editorState.setFocusPrismShowcaseOpen(false);
+    editorState.setAstrolabeShowcaseOpen(false);
+    editorState.setCadenceShowcaseOpen(false);
+    editorState.setSoundscapeShowcaseOpen(false);
+    editorState.setWritingHeatmapShowcaseOpen(false);
+    editorState.setSlideProjectorShowcaseOpen(false);
+    editorState.setExpSerendipityCompass(true);
+    editorState.setSerendipityCompassShowcaseOpen(true);
+  }, [
+    editorState.setControlCenterOpen,
+    editorState.setSettingsMaximized,
+    editorState.setWordGoalShowcaseOpen,
+    editorState.setFocusPrismShowcaseOpen,
+    editorState.setAstrolabeShowcaseOpen,
+    editorState.setCadenceShowcaseOpen,
+    editorState.setSoundscapeShowcaseOpen,
+    editorState.setWritingHeatmapShowcaseOpen,
+    editorState.setSlideProjectorShowcaseOpen,
+    editorState.setExpSerendipityCompass,
+    editorState.setSerendipityCompassShowcaseOpen,
   ]);
 
   // 10. SettingsSharedProps (memoized for SettingsPopover & MaximizedSettingsView)
@@ -1494,6 +1528,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       activeWorkspaceName: editorState.activeWorkspace.name,
       exportWorkspaceZip: actions.exportWorkspaceZip,
       onOpenWritingHeatmap: handleOpenWritingHeatmapFromSettings,
+      onOpenSerendipityCompass: handleOpenSerendipityCompassFromSettings,
     }),
     [
       editorState.settingsPrefs,
@@ -1523,6 +1558,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       workspaceSync.initialSettingsJumpNonce,
       editorState.activeWorkspace.name,
       handleOpenWritingHeatmapFromSettings,
+      handleOpenSerendipityCompassFromSettings,
       actions,
     ]
   );
@@ -1600,6 +1636,10 @@ export function useAppSlices(domains: AppDomainBundle) {
       setExpOpticalSlideProjector: editorState.setExpOpticalSlideProjector,
       slideProjectorShowcaseOpen: editorState.slideProjectorShowcaseOpen,
       setSlideProjectorShowcaseOpen: editorState.setSlideProjectorShowcaseOpen,
+      expSerendipityCompass: editorState.expSerendipityCompass,
+      setExpSerendipityCompass: editorState.setExpSerendipityCompass,
+      serendipityCompassShowcaseOpen: editorState.serendipityCompassShowcaseOpen,
+      setSerendipityCompassShowcaseOpen: editorState.setSerendipityCompassShowcaseOpen,
       focusMode: editorState.focusMode,
       toggleFocusMode: actions.toggleFocusMode,
       cloudSync: workspaceSync.cloudSync,
@@ -1685,6 +1725,10 @@ export function useAppSlices(domains: AppDomainBundle) {
       editorState.setExpOpticalSlideProjector,
       editorState.slideProjectorShowcaseOpen,
       editorState.setSlideProjectorShowcaseOpen,
+      editorState.expSerendipityCompass,
+      editorState.setExpSerendipityCompass,
+      editorState.serendipityCompassShowcaseOpen,
+      editorState.setSerendipityCompassShowcaseOpen,
       editorState.focusMode,
       workspaceSync.cloudSync,
       editorState.setControlCenterOpen,
@@ -2067,6 +2111,57 @@ export function useAppSlices(domains: AppDomainBundle) {
     ]
   );
 
+  // 18. 光学漫游罗盘切片（按需懒加载，闭合态短路不读取全库语料或文件树）
+  const serendipityCompassOpen =
+    editorState.expSerendipityCompass && editorState.serendipityCompassShowcaseOpen;
+
+  const handleSerendipityCompassClose = useCallback(() => {
+    editorState.setSerendipityCompassShowcaseOpen(false);
+  }, [editorState.setSerendipityCompassShowcaseOpen]);
+
+  const serendipityCompassIndexedDocs = serendipityCompassOpen
+    ? hubAnalysis.indexedWikilinkDocs
+    : EMPTY_ASTROLABE_DOCS;
+
+  const serendipityCompassSlice = useMemo(
+    () => ({
+      open: serendipityCompassOpen,
+      onClose: handleSerendipityCompassClose,
+      workspaceId: editorState.activeWorkspace.id,
+      rootPath: editorState.tree[0]?.path || editorState.activeWorkspace.rootPath,
+      tree: serendipityCompassOpen ? editorState.tree : EMPTY_TREE,
+      regularFilesList: serendipityCompassOpen
+        ? editorState.regularFilesList
+        : EMPTY_FILE_LIST,
+      indexedWikilinkDocs: serendipityCompassIndexedDocs,
+      openTabs: serendipityCompassOpen ? editorState.tabs : EMPTY_TABS,
+      currentDocPath: editorState.currentDoc?.path ?? null,
+      defaultFilterMode: editorState.serendipityCompassDefaultFilter,
+      defaultStaleDays: editorState.serendipityCompassStaleDays,
+      darkMode: editorState.darkMode,
+      colorPreset: editorState.colorPreset,
+      onOpenDoc: handleAstrolabeOpenDoc,
+      onOpenInSplitView: handleAstrolabeOpenInSplitView,
+    }),
+    [
+      serendipityCompassOpen,
+      handleSerendipityCompassClose,
+      editorState.activeWorkspace.id,
+      editorState.activeWorkspace.rootPath,
+      editorState.tree,
+      editorState.regularFilesList,
+      serendipityCompassIndexedDocs,
+      editorState.tabs,
+      editorState.currentDoc?.path,
+      editorState.serendipityCompassDefaultFilter,
+      editorState.serendipityCompassStaleDays,
+      editorState.darkMode,
+      editorState.colorPreset,
+      handleAstrolabeOpenDoc,
+      handleAstrolabeOpenInSplitView,
+    ]
+  );
+
   return {
     actions,
     editorViewSlice,
@@ -2085,6 +2180,7 @@ export function useAppSlices(domains: AppDomainBundle) {
     writingHeatmapSlice,
     slideProjectorSlice,
     excerptCardSlice,
+    serendipityCompassSlice,
   };
 }
 

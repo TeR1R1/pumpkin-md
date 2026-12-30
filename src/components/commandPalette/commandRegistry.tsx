@@ -113,6 +113,8 @@ export type BuildCommandItemsParams = Pick<
   | 'writingHeatmapShowcaseOpen'
   | 'expOpticalSlideProjector'
   | 'slideProjectorShowcaseOpen'
+  | 'expSerendipityCompass'
+  | 'serendipityCompassShowcaseOpen'
   | 'focusMode'
   | 'cloudSync'
   | 'toggleFocusMode'
@@ -142,6 +144,8 @@ export type BuildCommandItemsParams = Pick<
   | 'setWritingHeatmapShowcaseOpen'
   | 'setExpOpticalSlideProjector'
   | 'setSlideProjectorShowcaseOpen'
+  | 'setExpSerendipityCompass'
+  | 'setSerendipityCompassShowcaseOpen'
   | 'setExpandedDirs'
   | 'setCreatingItem'
   | 'setFindOpen'
@@ -190,6 +194,8 @@ export function buildCommandItems({
   writingHeatmapShowcaseOpen,
   expOpticalSlideProjector,
   slideProjectorShowcaseOpen,
+  expSerendipityCompass,
+  serendipityCompassShowcaseOpen,
   focusMode,
   cloudSync,
   closePalette,
@@ -220,6 +226,8 @@ export function buildCommandItems({
   setWritingHeatmapShowcaseOpen,
   setExpOpticalSlideProjector,
   setSlideProjectorShowcaseOpen,
+  setExpSerendipityCompass,
+  setSerendipityCompassShowcaseOpen,
   setExpandedDirs,
   setCreatingItem,
   setFindOpen,
@@ -460,6 +468,7 @@ export function buildCommandItems({
         setSoundscapeShowcaseOpen(false);
         setWritingHeatmapShowcaseOpen(false);
         setSlideProjectorShowcaseOpen(false);
+        setSerendipityCompassShowcaseOpen(false);
         setWordGoalShowcaseOpen((v) => !v);
         closePalette(false);
       },
@@ -486,6 +495,7 @@ export function buildCommandItems({
         setSoundscapeShowcaseOpen(false);
         setWritingHeatmapShowcaseOpen(false);
         setSlideProjectorShowcaseOpen(false);
+        setSerendipityCompassShowcaseOpen(false);
         setFocusPrismShowcaseOpen((v) => !v);
         closePalette(false);
       },
@@ -512,6 +522,7 @@ export function buildCommandItems({
         setSoundscapeShowcaseOpen(false);
         setWritingHeatmapShowcaseOpen(false);
         setSlideProjectorShowcaseOpen(false);
+        setSerendipityCompassShowcaseOpen(false);
         setAstrolabeShowcaseOpen((v) => !v);
         closePalette(false);
       },
@@ -538,6 +549,7 @@ export function buildCommandItems({
         setSoundscapeShowcaseOpen(false);
         setWritingHeatmapShowcaseOpen(false);
         setSlideProjectorShowcaseOpen(false);
+        setSerendipityCompassShowcaseOpen(false);
         setCadenceShowcaseOpen((v) => !v);
         closePalette(false);
       },
@@ -565,6 +577,7 @@ export function buildCommandItems({
         setCadenceShowcaseOpen(false);
         setWritingHeatmapShowcaseOpen(false);
         setSlideProjectorShowcaseOpen(false);
+        setSerendipityCompassShowcaseOpen(false);
         setSoundscapeShowcaseOpen((v) => !v);
         closePalette(false);
       },
@@ -591,6 +604,7 @@ export function buildCommandItems({
         setCadenceShowcaseOpen(false);
         setSoundscapeShowcaseOpen(false);
         setSlideProjectorShowcaseOpen(false);
+        setSerendipityCompassShowcaseOpen(false);
         setWritingHeatmapShowcaseOpen((v) => !v);
         closePalette(false);
       },
@@ -618,7 +632,37 @@ export function buildCommandItems({
         setCadenceShowcaseOpen(false);
         setSoundscapeShowcaseOpen(false);
         setWritingHeatmapShowcaseOpen(false);
+        setSerendipityCompassShowcaseOpen(false);
         setSlideProjectorShowcaseOpen((v) => !v);
+        closePalette(false);
+      },
+    },
+    {
+      id: 'summon-serendipity-compass',
+      title: '光学漫游罗盘（旧笔记偶遇）',
+      subtitle:
+        '按需唤出精密拟物光学漫游罗盘，按全部文档、孤立文档、久未修改或标签随机偶遇沉睡笔记',
+      keywords:
+        '漫游 罗盘 旧笔记 偶遇 孤立 久未修改 随机 重温 标签 光学 拟物 serendipity compass random note orphan stale',
+      shortcut: 'Ctrl+Alt+S',
+      badge: serendipityCompassShowcaseOpen
+        ? '已展开'
+        : expSerendipityCompass
+        ? '按需唤出'
+        : '启用并唤出',
+      icon: <Compass className="w-4 h-4" />,
+      run: () => {
+        if (!expSerendipityCompass) {
+          setExpSerendipityCompass(true);
+        }
+        setWordGoalShowcaseOpen(false);
+        setFocusPrismShowcaseOpen(false);
+        setAstrolabeShowcaseOpen(false);
+        setCadenceShowcaseOpen(false);
+        setSoundscapeShowcaseOpen(false);
+        setWritingHeatmapShowcaseOpen(false);
+        setSlideProjectorShowcaseOpen(false);
+        setSerendipityCompassShowcaseOpen((v) => !v);
         closePalette(false);
       },
     },

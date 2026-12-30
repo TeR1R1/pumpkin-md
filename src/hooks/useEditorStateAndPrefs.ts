@@ -312,7 +312,10 @@ export function useEditorStateAndPrefs() {
     if (!coreFeaturePrefs.expOpticalSlideProjector || wordGoalShowcaseOpen || focusPrismShowcaseOpen) {
       coreFeaturePrefs.setSlideProjectorShowcaseOpen(false);
     }
-  }, [coreFeaturePrefs.expOpticalSlideProjector, wordGoalShowcaseOpen, focusPrismShowcaseOpen]);
+    if (!coreFeaturePrefs.expSerendipityCompass || wordGoalShowcaseOpen || focusPrismShowcaseOpen) {
+      coreFeaturePrefs.setSerendipityCompassShowcaseOpen(false);
+    }
+  }, [coreFeaturePrefs.expOpticalSlideProjector, coreFeaturePrefs.expSerendipityCompass, wordGoalShowcaseOpen, focusPrismShowcaseOpen]);
   const themeState = useThemeAndPaletteState({ colorPreset, fontStyle });
   const quickSettingPinsAndDrafts = useQuickSettingPinsAndDrafts();
   const uiOverlayState = useUiOverlayState();
@@ -492,7 +495,7 @@ export function useEditorStateAndPrefs() {
     coreFeaturePrefs.dailyNoteCustomTemplate, coreFeaturePrefs.dailyNoteAutoOpenOnStart,
     coreFeaturePrefs.expOpticalSlideProjector, coreFeaturePrefs.slideProjectorSplitMode, coreFeaturePrefs.slideProjectorRememberLaser, coreFeaturePrefs.slideProjectorLaserEnabled, coreFeaturePrefs.slideProjectorFontScale, coreFeaturePrefs.slideProjectorControlBarMode,
     coreFeaturePrefs.expExcerptCardStudio, coreFeaturePrefs.excerptCardSelectionBarEntry, coreFeaturePrefs.excerptCardAspectRatio, coreFeaturePrefs.excerptCardPaddingPreset, coreFeaturePrefs.excerptCardShowTitle, coreFeaturePrefs.excerptCardShowDate, coreFeaturePrefs.excerptCardShowWordCount, coreFeaturePrefs.excerptCardSignature, coreFeaturePrefs.excerptCardExportScale,
-    coreFeaturePrefs.typographyFormatRules, coreFeaturePrefs.autoFormatOnSave,
+    coreFeaturePrefs.typographyFormatRules, coreFeaturePrefs.autoFormatOnSave, coreFeaturePrefs.expSerendipityCompass, coreFeaturePrefs.serendipityCompassDefaultFilter, coreFeaturePrefs.serendipityCompassStaleDays,
   ]);
 
   // 跨标签页 storage 事件实时同步：复用统一校验器更新状态并同步回填 lastPersistedPrefsRef 防止回写循环
@@ -607,7 +610,7 @@ export function useEditorStateAndPrefs() {
       expWikilinkPreview, expWikilinkAstrolabe, expProseCadenceSpectrometer, expLongSentenceHint, longSentenceThreshold: coreFeaturePrefs.longSentenceThreshold,
       expSoundscapeResonator, soundscapeMasterVolume, soundscapeMix, expWritingHeatmapMatrix, writingHeatmapBgCollect: coreFeaturePrefs.writingHeatmapBgCollect, writingHeatmapSyncWordGoal: coreFeaturePrefs.writingHeatmapSyncWordGoal,
       expOpticalSlideProjector: coreFeaturePrefs.expOpticalSlideProjector, slideProjectorSplitMode: coreFeaturePrefs.slideProjectorSplitMode, slideProjectorRememberLaser: coreFeaturePrefs.slideProjectorRememberLaser, slideProjectorFontScale: coreFeaturePrefs.slideProjectorFontScale, slideProjectorControlBarMode: coreFeaturePrefs.slideProjectorControlBarMode,
-      expExcerptCardStudio: coreFeaturePrefs.expExcerptCardStudio, excerptCardSelectionBarEntry: coreFeaturePrefs.excerptCardSelectionBarEntry, excerptCardAspectRatio: coreFeaturePrefs.excerptCardAspectRatio, excerptCardPaddingPreset: coreFeaturePrefs.excerptCardPaddingPreset, excerptCardShowTitle: coreFeaturePrefs.excerptCardShowTitle, excerptCardShowDate: coreFeaturePrefs.excerptCardShowDate, excerptCardShowWordCount: coreFeaturePrefs.excerptCardShowWordCount, excerptCardSignature: coreFeaturePrefs.excerptCardSignature, excerptCardExportScale: coreFeaturePrefs.excerptCardExportScale,
+      expExcerptCardStudio: coreFeaturePrefs.expExcerptCardStudio, excerptCardSelectionBarEntry: coreFeaturePrefs.excerptCardSelectionBarEntry, excerptCardAspectRatio: coreFeaturePrefs.excerptCardAspectRatio, excerptCardPaddingPreset: coreFeaturePrefs.excerptCardPaddingPreset, excerptCardShowTitle: coreFeaturePrefs.excerptCardShowTitle, excerptCardShowDate: coreFeaturePrefs.excerptCardShowDate, excerptCardShowWordCount: coreFeaturePrefs.excerptCardShowWordCount, excerptCardSignature: coreFeaturePrefs.excerptCardSignature, excerptCardExportScale: coreFeaturePrefs.excerptCardExportScale, expSerendipityCompass: coreFeaturePrefs.expSerendipityCompass, serendipityCompassDefaultFilter: coreFeaturePrefs.serendipityCompassDefaultFilter, serendipityCompassStaleDays: coreFeaturePrefs.serendipityCompassStaleDays,
     }),
     [
       expPushAnim, pushAnimTyping, pushAnimDelete, pushAnimVertical, pushAnimIndent,
@@ -616,7 +619,7 @@ export function useEditorStateAndPrefs() {
       expWikilinkPreview, expWikilinkAstrolabe, expProseCadenceSpectrometer, expLongSentenceHint, coreFeaturePrefs.longSentenceThreshold,
       expSoundscapeResonator, soundscapeMasterVolume, soundscapeMix, expWritingHeatmapMatrix, coreFeaturePrefs.writingHeatmapBgCollect, coreFeaturePrefs.writingHeatmapSyncWordGoal,
       coreFeaturePrefs.expOpticalSlideProjector, coreFeaturePrefs.slideProjectorSplitMode, coreFeaturePrefs.slideProjectorRememberLaser, coreFeaturePrefs.slideProjectorFontScale, coreFeaturePrefs.slideProjectorControlBarMode,
-      coreFeaturePrefs.expExcerptCardStudio, coreFeaturePrefs.excerptCardSelectionBarEntry, coreFeaturePrefs.excerptCardAspectRatio, coreFeaturePrefs.excerptCardPaddingPreset, coreFeaturePrefs.excerptCardShowTitle, coreFeaturePrefs.excerptCardShowDate, coreFeaturePrefs.excerptCardShowWordCount, coreFeaturePrefs.excerptCardSignature, coreFeaturePrefs.excerptCardExportScale,
+      coreFeaturePrefs.expExcerptCardStudio, coreFeaturePrefs.excerptCardSelectionBarEntry, coreFeaturePrefs.excerptCardAspectRatio, coreFeaturePrefs.excerptCardPaddingPreset, coreFeaturePrefs.excerptCardShowTitle, coreFeaturePrefs.excerptCardShowDate, coreFeaturePrefs.excerptCardShowWordCount, coreFeaturePrefs.excerptCardSignature, coreFeaturePrefs.excerptCardExportScale, coreFeaturePrefs.expSerendipityCompass, coreFeaturePrefs.serendipityCompassDefaultFilter, coreFeaturePrefs.serendipityCompassStaleDays,
     ]
   );
   const settingsPrefs: EditorSettingsPrefs = useMemo(
@@ -686,7 +689,7 @@ export function useEditorStateAndPrefs() {
           soundscapeMix: setSoundscapeMix,
           expWritingHeatmapMatrix: setExpWritingHeatmapMatrix, writingHeatmapBgCollect: coreFeaturePrefs.setWritingHeatmapBgCollect, writingHeatmapSyncWordGoal: coreFeaturePrefs.setWritingHeatmapSyncWordGoal,
           expOpticalSlideProjector: coreFeaturePrefs.setExpOpticalSlideProjector, slideProjectorSplitMode: coreFeaturePrefs.setSlideProjectorSplitMode, slideProjectorRememberLaser: coreFeaturePrefs.setSlideProjectorRememberLaser, slideProjectorFontScale: coreFeaturePrefs.setSlideProjectorFontScale, slideProjectorControlBarMode: coreFeaturePrefs.setSlideProjectorControlBarMode,
-          expExcerptCardStudio: coreFeaturePrefs.setExpExcerptCardStudio, excerptCardSelectionBarEntry: coreFeaturePrefs.setExcerptCardSelectionBarEntry, excerptCardAspectRatio: coreFeaturePrefs.setExcerptCardAspectRatio, excerptCardPaddingPreset: coreFeaturePrefs.setExcerptCardPaddingPreset, excerptCardShowTitle: coreFeaturePrefs.setExcerptCardShowTitle, excerptCardShowDate: coreFeaturePrefs.setExcerptCardShowDate, excerptCardShowWordCount: coreFeaturePrefs.setExcerptCardShowWordCount, excerptCardSignature: coreFeaturePrefs.setExcerptCardSignature, excerptCardExportScale: coreFeaturePrefs.setExcerptCardExportScale,
+          expExcerptCardStudio: coreFeaturePrefs.setExpExcerptCardStudio, excerptCardSelectionBarEntry: coreFeaturePrefs.setExcerptCardSelectionBarEntry, excerptCardAspectRatio: coreFeaturePrefs.setExcerptCardAspectRatio, excerptCardPaddingPreset: coreFeaturePrefs.setExcerptCardPaddingPreset, excerptCardShowTitle: coreFeaturePrefs.setExcerptCardShowTitle, excerptCardShowDate: coreFeaturePrefs.setExcerptCardShowDate, excerptCardShowWordCount: coreFeaturePrefs.setExcerptCardShowWordCount, excerptCardSignature: coreFeaturePrefs.setExcerptCardSignature, excerptCardExportScale: coreFeaturePrefs.setExcerptCardExportScale, expSerendipityCompass: coreFeaturePrefs.setExpSerendipityCompass, serendipityCompassDefaultFilter: coreFeaturePrefs.setSerendipityCompassDefaultFilter, serendipityCompassStaleDays: coreFeaturePrefs.setSerendipityCompassStaleDays,
         },
       };
       const setter = setters[group][key] as React.Dispatch<React.SetStateAction<EditorSettingsPrefs[G][K]>>;

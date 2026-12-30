@@ -47,6 +47,7 @@ import { SoundscapeResonator } from './components/SoundscapeResonator';
 import { WritingHeatmapMatrix } from './components/WritingHeatmapMatrix';
 import { OpticalSlideProjector } from './components/OpticalSlideProjector';
 import { ExcerptCardStudio } from './components/ExcerptCardStudio';
+import { SerendipityCompass } from './components/SerendipityCompass';
 import { Z_CLASS } from './constants/zIndex';
 import { SmoothCollapse, SuspenseViewStage } from './components/MotionPrimitives';
 import {
@@ -309,6 +310,7 @@ export default function App() {
     writingHeatmapSlice,
     slideProjectorSlice,
     excerptCardSlice,
+    serendipityCompassSlice,
   } = useAppSlices({
     editorState,
     workspaceSync,
@@ -1299,6 +1301,9 @@ export default function App() {
 
       {/* 按需非常驻书摘长图卡片工坊（React.lazy 独立拆包，闭合态短路零开销） */}
       <ExcerptCardStudio {...excerptCardSlice} />
+
+      {/* 按需非常驻光学漫游罗盘（React.lazy 独立拆包，闭合态短路零开销） */}
+      <SerendipityCompass {...serendipityCompassSlice} />
 
       {/* Animated Shortcuts Modal */}
       {shortcutsModalMounted && (
