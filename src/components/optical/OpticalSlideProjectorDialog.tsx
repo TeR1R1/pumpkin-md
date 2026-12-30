@@ -15,7 +15,10 @@ import {
   X,
 } from 'lucide-react';
 import type { OpticalSlideProjectorProps } from '../OpticalSlideProjector';
-import { useMotionConfig } from '../../contexts/MotionConfigContext';
+import {
+  INSTANT_TRANSITION,
+  useMotionConfig,
+} from '../../contexts/MotionConfigContext';
 import { Z_CLASS } from '../../constants/zIndex';
 import { overlayStackManager, useOverlayLayer } from '../../hooks/useOverlayLayer';
 import { useFocusTrapAndRestore } from '../../hooks/useFocusTrapAndRestore';
@@ -24,20 +27,14 @@ import {
   findSlideIndexForLine,
   parseSlidesForProjector,
 } from '../../utils/slideProjectorParser';
+import { OpticalSlideLaserOverlay } from './OpticalSlideLaserOverlay';
+import { buildSlideProjectorPageMotion } from './opticalPhysicsHelpers';
 
 if (typeof document !== 'undefined') {
   void import('../../styles/optical-instruments.css');
 }
 
 const OVERLAY_ID = 'optical-slide-projector-dialog';
-const MAX_LASER_TRAIL_POINTS = 7;
-const LASER_TRAIL_TTL_MS = 220;
-
-interface LaserTrailPoint {
-  x: number;
-  y: number;
-  ts: number;
-}
 
 function isInstantMorphActive(): boolean {
   if (typeof document === 'undefined') return false;
@@ -71,9 +68,12 @@ export const OpticalSlideProjectorDialog = React.memo(
     showToast,
   }: OpticalSlideProjectorProps) {
     const {
+      animPreset,
       animDurationScale,
       uiPopoverTransition,
       uiScrimTransition,
+      uiFastSwapTransition,
+      instrumentSpring,
       reducedMotion,
     } = useMotionConfig();
 
@@ -95,10 +95,7 @@ export const OpticalSlideProjectorDialog = React.memo(
     const [overviewOpen, setOverviewOpen] = useState<boolean>(false);
     const [overviewFocusIndex, setOverviewFocusIndex] = useState<number>(0);
     const [laserEnabled, setLaserEnabled] = useState<boolean>(false);
-    const [laserPos, setLaserPos] = useState<{ x: number; y: number } | null>(null);
-    const [laserTrail, setLaserTrail] = useState<LaserTrailPoint[]>([]);
 
-    const trailRafRef = useRef<number | null>(null);
     const instantMorph = isInstantMorphActive();
     const disableMotionEffects = reducedMotion || instantMorph;
 
@@ -113,13 +110,9 @@ export const OpticalSlideProjectorDialog = React.memo(
         setDirection(0);
         setOverviewOpen(false);
         setLaserEnabled(false);
-        setLaserPos(null);
-        setLaserTrail([]);
       } else if (!open && wasOpen) {
         setOverviewOpen(false);
         setLaserEnabled(false);
-        setLaserPos(null);
-        setLaserTrail([]);
       }
     }, [open, slides, cursorLine]);
 
@@ -140,43 +133,6 @@ export const OpticalSlideProjectorDialog = React.memo(
         stageScrollRef.current.scrollTop = 0;
       }
     }, [open, overviewOpen, activeSlideIndex]);
-
-    // 关闭激光、开启总览或关闭弹窗时立即清空激光状态与余晖动画帧
-    useEffect(() => {
-      if (!open || !laserEnabled || overviewOpen) {
-        setLaserPos(null);
-        setLaserTrail([]);
-        if (trailRafRef.current !== null && typeof cancelAnimationFrame === 'function') {
-          cancelAnimationFrame(trailRafRef.current);
-          trailRafRef.current = null;
-        }
-      }
-    }, [open, laserEnabled, overviewOpen]);
-
-    // 激光余晖短尾自然衰减（减弱动效/极简瞬态下不运行）
-    useEffect(() => {
-      if (!open || !laserEnabled || overviewOpen || disableMotionEffects) {
-        return undefined;
-      }
-      if (laserTrail.length === 0) {
-        return undefined;
-      }
-      const tick = () => {
-        const now = performance.now();
-        setLaserTrail((prev) => {
-          const next = prev.filter((pt) => now - pt.ts < LASER_TRAIL_TTL_MS);
-          return next.length === prev.length ? prev : next;
-        });
-        trailRafRef.current = requestAnimationFrame(tick);
-      };
-      trailRafRef.current = requestAnimationFrame(tick);
-      return () => {
-        if (trailRafRef.current !== null) {
-          cancelAnimationFrame(trailRafRef.current);
-          trailRafRef.current = null;
-        }
-      };
-    }, [open, laserEnabled, overviewOpen, disableMotionEffects, laserTrail.length]);
 
     const goToSlide = useCallback(
       (targetIdx: number) => {
@@ -368,31 +324,6 @@ export const OpticalSlideProjectorDialog = React.memo(
       handleToggleLaser,
     ]);
 
-    const handleStagePointerMove = useCallback(
-      (e: React.PointerEvent<HTMLDivElement>) => {
-        if (!laserEnabled || overviewOpen) return;
-        const x = e.clientX;
-        const y = e.clientY;
-        setLaserPos({ x, y });
-        if (!disableMotionEffects) {
-          const now = performance.now();
-          setLaserTrail((prev) => {
-            const next = [...prev, { x, y, ts: now }];
-            return next.length > MAX_LASER_TRAIL_POINTS
-              ? next.slice(next.length - MAX_LASER_TRAIL_POINTS)
-              : next;
-          });
-        }
-      },
-      [laserEnabled, overviewOpen, disableMotionEffects]
-    );
-
-    const handleStagePointerLeave = useCallback(() => {
-      if (!laserEnabled) return;
-      setLaserPos(null);
-      setLaserTrail([]);
-    }, [laserEnabled]);
-
     const currentSlide = slides[Math.min(activeSlideIndex, totalSlides - 1)] ?? slides[0];
     const fontFamilyClass =
       fontStyle === 'serif'
@@ -439,25 +370,28 @@ export const OpticalSlideProjectorDialog = React.memo(
       codeBlockIndent,
     ]);
 
-    const slideShiftX = disableMotionEffects ? 0 : direction >= 0 ? 22 : -22;
-    const slideTransition = disableMotionEffects
-      ? { duration: 0.01 }
-      : {
-          duration: Math.max(0.12, 0.24 * animDurationScale),
-          ease: [0.22, 1, 0.36, 1] as const,
-        };
+    const pageMotion = useMemo(
+      () =>
+        buildSlideProjectorPageMotion({
+          animPreset,
+          animDurationScale,
+          uiFastSwapTransition,
+          instrumentSpring,
+          disableMotionEffects,
+        }),
+      [
+        animPreset,
+        animDurationScale,
+        uiFastSwapTransition,
+        instrumentSpring,
+        disableMotionEffects,
+      ]
+    );
 
     const progressRatio =
       totalSlides <= 1 ? 1 : activeSlideIndex / Math.max(1, totalSlides - 1);
 
     const tickCount = Math.min(totalSlides, 24);
-    const laserHaloColor = darkMode
-      ? 'rgba(168, 199, 250, 0.42)'
-      : 'rgba(11, 87, 208, 0.32)';
-    const laserCoreColor = darkMode ? '#FDD663' : '#0B57D0';
-    const laserTrailColor = darkMode
-      ? 'rgba(168, 199, 250, 0.28)'
-      : 'rgba(11, 87, 208, 0.22)';
 
     const cleanDocTitle = docTitle.replace(/\.[^.]+$/, '') || '未命名文档';
     const strategyLabel =
@@ -483,9 +417,7 @@ export const OpticalSlideProjectorDialog = React.memo(
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={disableMotionEffects ? { duration: 0.01 } : uiScrimTransition}
-            onPointerMove={handleStagePointerMove}
-            onPointerLeave={handleStagePointerLeave}
+            transition={disableMotionEffects ? INSTANT_TRANSITION : uiScrimTransition}
             className={`fixed inset-0 ${Z_CLASS.modal} flex flex-col outline-none select-none overflow-hidden ${
               darkMode
                 ? 'bg-[#131314] text-[#E3E3E3]'
@@ -547,10 +479,10 @@ export const OpticalSlideProjectorDialog = React.memo(
                     key="slide-overview-grid"
                     data-testid="slide-projector-overview"
                     aria-label="幻灯片总览网格"
-                    initial={{ opacity: 0, scale: disableMotionEffects ? 1 : 0.985 }}
+                    initial={{ opacity: 0, scale: disableMotionEffects ? 1 : 0.99 }}
                     animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0, scale: disableMotionEffects ? 1 : 0.985 }}
-                    transition={disableMotionEffects ? { duration: 0.01 } : uiPopoverTransition}
+                    exit={{ opacity: 0, scale: disableMotionEffects ? 1 : 0.99 }}
+                    transition={disableMotionEffects ? INSTANT_TRANSITION : uiPopoverTransition}
                     className="h-full overflow-y-auto px-6 sm:px-12 md:px-16 pt-4 pb-28"
                   >
                     <div className="max-w-[1040px] mx-auto">
@@ -583,7 +515,7 @@ export const OpticalSlideProjectorDialog = React.memo(
                                 setOverviewOpen(false);
                               }}
                               onMouseEnter={() => setOverviewFocusIndex(slide.index)}
-                              className={`group text-left rounded-2xl p-5 border transition-all cursor-pointer flex flex-col justify-between min-h-[148px] ${
+                              className={`group text-left rounded-2xl p-5 border transition-[background-color,border-color,box-shadow] duration-150 cursor-pointer flex flex-col justify-between min-h-[148px] ${
                                 darkMode
                                   ? 'bg-[#1E1F20] hover:bg-[#252628]'
                                   : 'bg-[#FFFFFF] hover:bg-[#F4F7FC]'
@@ -634,22 +566,28 @@ export const OpticalSlideProjectorDialog = React.memo(
                     </div>
                   </motion.section>
                 ) : (
-                  <div
+                  <motion.div
                     key="slide-stage-wrapper"
                     ref={stageScrollRef}
                     data-testid="slide-projector-stage"
+                    initial={{ opacity: 0, scale: disableMotionEffects ? 1 : 0.99 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: disableMotionEffects ? 1 : 0.99 }}
+                    transition={disableMotionEffects ? INSTANT_TRANSITION : uiPopoverTransition}
                     className="h-full overflow-y-auto px-8 sm:px-14 md:px-20 pt-6 pb-32 flex flex-col"
                   >
                     <div className="w-full max-w-[820px] mx-auto my-auto py-4 select-text">
-                      <AnimatePresence mode="wait" initial={false}>
+                      <AnimatePresence mode="wait" initial={false} custom={direction}>
                         <motion.article
                           key={`slide-page-${currentSlide.index}-${splitMode}`}
+                          custom={direction}
+                          variants={pageMotion.variants}
+                          initial="enter"
+                          animate="center"
+                          exit="exit"
+                          transition={pageMotion.transition}
                           data-testid="slide-projector-active-slide"
                           data-slide-index={currentSlide.index}
-                          initial={{ opacity: 0, x: slideShiftX }}
-                          animate={{ opacity: 1, x: 0 }}
-                          exit={{ opacity: 0, x: -slideShiftX }}
-                          transition={slideTransition}
                           style={{
                             fontSize: `${presentationFontSize}px`,
                             lineHeight,
@@ -671,7 +609,7 @@ export const OpticalSlideProjectorDialog = React.memo(
                         </motion.article>
                       </AnimatePresence>
                     </div>
-                  </div>
+                  </motion.div>
                 )}
               </AnimatePresence>
             </div>
@@ -738,7 +676,7 @@ export const OpticalSlideProjectorDialog = React.memo(
                 aria-label="光学刻度进度标尺"
                 className="hidden sm:flex items-center gap-1 px-2 py-1 relative"
               >
-                <div className="relative flex items-center gap-1.5 h-5">
+                <div className="relative flex items-center gap-0.5 h-5">
                   {Array.from({ length: tickCount }, (_, tickIdx) => {
                     const targetSlideIdx =
                       tickCount <= 1
@@ -753,6 +691,15 @@ export const OpticalSlideProjectorDialog = React.memo(
                       tickIdx === 0 ||
                       tickIdx === tickCount - 1 ||
                       tickIdx % 5 === 0;
+                    const tickTransform = isActiveTick
+                      ? 'scaleX(2.2) scaleY(1)'
+                      : isPassed
+                      ? isMajorTick
+                        ? 'scaleX(1) scaleY(0.75)'
+                        : 'scaleX(0.85) scaleY(0.5)'
+                      : isMajorTick
+                      ? 'scaleX(1) scaleY(0.62)'
+                      : 'scaleX(0.85) scaleY(0.38)';
                     return (
                       <button
                         key={`ruler-tick-${tickIdx}`}
@@ -763,29 +710,30 @@ export const OpticalSlideProjectorDialog = React.memo(
                         }}
                         aria-label={`跳转到第 ${targetSlideIdx + 1} 页`}
                         title={`第 ${targetSlideIdx + 1} 页：${slides[targetSlideIdx]?.title ?? ''}`}
-                        className="h-5 px-0.5 inline-flex items-center justify-center cursor-pointer group"
+                        className="w-2.5 h-5 shrink-0 inline-flex items-center justify-center cursor-pointer group"
                       >
                         <span
-                          className={`block rounded-full transition-all ${
+                          style={{ transform: tickTransform }}
+                          className={`block w-[2px] h-4 origin-center rounded-full transition-[transform,background-color,opacity] duration-150 will-change-transform ${
                             isActiveTick
                               ? darkMode
-                                ? 'w-1.5 h-4 bg-[#A8C7FA]'
-                                : 'w-1.5 h-4 bg-[#0B57D0]'
+                                ? 'bg-[#A8C7FA]'
+                                : 'bg-[#0B57D0]'
                               : isPassed
                               ? darkMode
                                 ? isMajorTick
-                                  ? 'w-[2px] h-3 bg-[#A8C7FA]/70 group-hover:bg-[#A8C7FA]'
-                                  : 'w-[1.5px] h-2 bg-[#A8C7FA]/55 group-hover:bg-[#A8C7FA]'
+                                  ? 'bg-[#A8C7FA]/70 group-hover:bg-[#A8C7FA]'
+                                  : 'bg-[#A8C7FA]/55 group-hover:bg-[#A8C7FA]'
                                 : isMajorTick
-                                ? 'w-[2px] h-3 bg-[#0B57D0]/65 group-hover:bg-[#0B57D0]'
-                                : 'w-[1.5px] h-2 bg-[#0B57D0]/45 group-hover:bg-[#0B57D0]'
+                                ? 'bg-[#0B57D0]/65 group-hover:bg-[#0B57D0]'
+                                : 'bg-[#0B57D0]/45 group-hover:bg-[#0B57D0]'
                               : darkMode
                               ? isMajorTick
-                                ? 'w-[2px] h-2.5 bg-white/25 group-hover:bg-white/55'
-                                : 'w-[1.5px] h-1.5 bg-white/18 group-hover:bg-white/45'
+                                ? 'bg-white/25 group-hover:bg-white/55'
+                                : 'bg-white/18 group-hover:bg-white/45'
                               : isMajorTick
-                              ? 'w-[2px] h-2.5 bg-black/25 group-hover:bg-black/50'
-                              : 'w-[1.5px] h-1.5 bg-black/15 group-hover:bg-black/40'
+                              ? 'bg-black/25 group-hover:bg-black/50'
+                              : 'bg-black/15 group-hover:bg-black/40'
                           }`}
                         />
                       </button>
@@ -885,66 +833,14 @@ export const OpticalSlideProjectorDialog = React.memo(
               </button>
             </nav>
 
-            {/* 柔和余晖光学激光指示层 */}
-            {laserEnabled && !overviewOpen && laserPos && (
-              <div
-                aria-hidden="true"
-                data-testid="slide-projector-laser-layer"
-                className="pointer-events-none fixed inset-0 overflow-hidden"
-              >
-                {/* 余晖尾迹（减弱动效/极简瞬态下不渲染） */}
-                {!disableMotionEffects &&
-                  laserTrail.map((pt, idx) => {
-                    const ratio = (idx + 1) / (laserTrail.length + 1);
-                    const size = 6 + ratio * 10;
-                    return (
-                      <span
-                        key={`laser-trail-${idx}-${pt.ts}`}
-                        className="slide-projector-laser-trail fixed rounded-full"
-                        style={{
-                          left: `${pt.x}px`,
-                          top: `${pt.y}px`,
-                          width: `${size}px`,
-                          height: `${size}px`,
-                          transform: 'translate(-50%, -50%)',
-                          backgroundColor: laserTrailColor,
-                          opacity: ratio * 0.65,
-                        }}
-                      />
-                    );
-                  })}
-
-                {/* 柔和外圈光晕 */}
-                <span
-                  className="slide-projector-laser-halo fixed rounded-full"
-                  style={{
-                    left: `${laserPos.x}px`,
-                    top: `${laserPos.y}px`,
-                    width: '28px',
-                    height: '28px',
-                    transform: 'translate(-50%, -50%)',
-                    background: `radial-gradient(circle, ${laserHaloColor} 0%, transparent 72%)`,
-                  }}
-                />
-
-                {/* 精密高对比激光核心点 */}
-                <span
-                  data-testid="slide-projector-laser-dot"
-                  className="fixed rounded-full"
-                  style={{
-                    left: `${laserPos.x}px`,
-                    top: `${laserPos.y}px`,
-                    width: '9px',
-                    height: '9px',
-                    transform: 'translate(-50%, -50%)',
-                    backgroundColor: laserCoreColor,
-                    boxShadow: darkMode
-                      ? '0 0 12px rgba(168, 199, 250, 0.85), 0 0 4px rgba(253, 214, 99, 0.9)'
-                      : '0 0 10px rgba(11, 87, 208, 0.55)',
-                  }}
-                />
-              </div>
-            )}
+            {/* 独立命令式合成层激光覆盖组件（主弹窗零重渲染） */}
+            <OpticalSlideLaserOverlay
+              containerRef={dialogRef}
+              active={open && laserEnabled && !overviewOpen}
+              darkMode={darkMode}
+              animDurationScale={animDurationScale}
+              disableMotionEffects={disableMotionEffects}
+            />
           </motion.div>
         )}
       </AnimatePresence>

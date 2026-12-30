@@ -13,7 +13,21 @@ import {
   type OpticalSlideProjectorProps,
 } from '../src/components/OpticalSlideProjector';
 import { OpticalSlideProjectorDialog } from '../src/components/optical/OpticalSlideProjectorDialog';
-import { MotionConfigProvider } from '../src/contexts/MotionConfigContext';
+import { OpticalSlideLaserOverlay } from '../src/components/optical/OpticalSlideLaserOverlay';
+import {
+  LASER_TRAIL_TTL_MS,
+  MAX_LASER_TRAIL_POINTS,
+  buildSlideProjectorPageMotion,
+  computeLaserEffectiveTtlMs,
+  computeLaserExitFadeOpacity,
+  computeLaserTrailSampleVisual,
+  pruneLaserTrailPoints,
+} from '../src/components/optical/opticalPhysicsHelpers';
+import {
+  INSTANT_TRANSITION,
+  MotionConfigProvider,
+} from '../src/contexts/MotionConfigContext';
+import { SMOOTH_EASE, buildMotionTokens } from '../src/theme/motion';
 import {
   DEFAULT_SLIDE_PROJECTOR_SPLIT_MODE,
   normalizeSlideProjectorSplitMode,
@@ -314,5 +328,191 @@ describe('OpticalSlideProjectorDialog — 同源画布 SSR 渲染与无障碍契
     assert.match(lightHtml, /bg-\[#F8FAFD\]/);
     assert.match(lightHtml, /第二页：数学与代码/);
     assert.match(lightHtml, /60fps/);
+  });
+
+  it('OpticalSlideLaserOverlay 激活态 SSR 预渲染固定余晖槽位、呼吸光晕与核心指示点', () => {
+    const containerRef = { current: null };
+    const overlayHtml = renderToStaticMarkup(
+      React.createElement(OpticalSlideLaserOverlay, {
+        containerRef,
+        active: true,
+        darkMode: true,
+        animDurationScale: 1,
+        disableMotionEffects: false,
+      })
+    );
+
+    assert.match(overlayHtml, /data-testid="slide-projector-laser-layer"/);
+    assert.match(overlayHtml, /data-testid="slide-projector-laser-dot"/);
+    assert.match(overlayHtml, /slide-projector-laser-halo/);
+    const trailMatches = overlayHtml.match(/slide-projector-laser-trail/g) ?? [];
+    assert.equal(trailMatches.length, MAX_LASER_TRAIL_POINTS);
+
+    const inactiveHtml = renderToStaticMarkup(
+      React.createElement(OpticalSlideLaserOverlay, {
+        containerRef,
+        active: false,
+        darkMode: true,
+        animDurationScale: 1,
+        disableMotionEffects: false,
+      })
+    );
+    assert.equal(inactiveHtml, '');
+  });
+});
+
+function listSourceFiles(dir: string): string[] {
+  const results: string[] = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const fullPath = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      results.push(...listSourceFiles(fullPath));
+    } else if (entry.isFile() && /\.(ts|tsx)$/.test(entry.name)) {
+      results.push(fullPath);
+    }
+  }
+  return results;
+}
+
+describe('OpticalSlideProjector — 激光物理连续衰减、双轨翻页令牌与静态架构守卫', () => {
+  it('激光余晖有效 TTL 忠实响应 animDurationScale，透明度与缩放随时间差单调衰减且离场柔和淡出', () => {
+    assert.equal(computeLaserEffectiveTtlMs(0.5), LASER_TRAIL_TTL_MS * 0.5);
+    assert.equal(computeLaserEffectiveTtlMs(1), LASER_TRAIL_TTL_MS);
+    assert.equal(computeLaserEffectiveTtlMs(2), LASER_TRAIL_TTL_MS * 2);
+
+    const ttl = computeLaserEffectiveTtlMs(1);
+    const sample = { id: 1, x: 120, y: 240, ts: 1000 };
+    const t0 = computeLaserTrailSampleVisual(sample, 1000, ttl);
+    const tHalf = computeLaserTrailSampleVisual(sample, 1000 + ttl * 0.5, ttl);
+    const tEnd = computeLaserTrailSampleVisual(sample, 1000 + ttl, ttl);
+
+    assert.equal(t0.alive, true);
+    assert.ok(t0.opacity > tHalf.opacity && tHalf.opacity > tEnd.opacity);
+    assert.ok(t0.scale > tHalf.scale && tHalf.scale > 0);
+    assert.equal(tEnd.opacity, 0);
+    assert.equal(tEnd.alive, false);
+
+    // 清理过期采样点并按最大点数截断，保留最新唯一 ID 点
+    const rawPoints = Array.from({ length: 10 }, (_, i) => ({
+      id: i + 1,
+      x: i * 10,
+      y: i * 5,
+      ts: 1000 + i * 30,
+    }));
+    const pruned = pruneLaserTrailPoints(rawPoints, 1260, ttl, MAX_LASER_TRAIL_POINTS);
+    assert.ok(pruned.length <= MAX_LASER_TRAIL_POINTS);
+    assert.ok(pruned.every((pt) => 1260 - pt.ts < ttl));
+
+    // 光标离开舞台后按 effectiveTtlMs * 0.6 平滑淡出至 0
+    assert.equal(computeLaserExitFadeOpacity(null, 1500, ttl), 1);
+    const leaveStart = 2000;
+    const fadeStart = computeLaserExitFadeOpacity(leaveStart, leaveStart, ttl);
+    const fadeMid = computeLaserExitFadeOpacity(leaveStart, leaveStart + ttl * 0.3, ttl);
+    const fadeDone = computeLaserExitFadeOpacity(leaveStart, leaveStart + ttl * 0.6, ttl);
+    assert.equal(fadeStart, 1);
+    assert.ok(fadeMid > 0 && fadeMid < 1);
+    assert.equal(fadeDone, 0);
+  });
+
+  it('buildSlideProjectorPageMotion 正确响应方向、三大动效预设、低倍速不截断与减弱动效降级', () => {
+    const springTokens = buildMotionTokens({ animPreset: 'spring', animDurationScale: 1 });
+    const springMotion = buildSlideProjectorPageMotion({
+      animPreset: 'spring',
+      animDurationScale: 1,
+      uiFastSwapTransition: springTokens.uiFastSwapTransition,
+      instrumentSpring: springTokens.instrumentSpring,
+      disableMotionEffects: false,
+    });
+
+    // 正向与反向翻页的 enter/exit x 位移符号严格相反
+    const fwdEnter = springMotion.variants.enter(1);
+    const fwdExit = springMotion.variants.exit(1);
+    const bwdEnter = springMotion.variants.enter(-1);
+    const bwdExit = springMotion.variants.exit(-1);
+    assert.ok(fwdEnter.x > 0 && fwdExit.x < 0);
+    assert.ok(bwdEnter.x < 0 && bwdExit.x > 0);
+    assert.equal(fwdEnter.x, -bwdEnter.x);
+    assert.equal(fwdExit.x, -bwdExit.x);
+    assert.equal(springMotion.transition.type, 'spring');
+
+    // smooth 在 0.25x 低倍速下时长严格低于 0.12s，不被硬编码下限截断
+    const smoothFastMotion = buildSlideProjectorPageMotion({
+      animPreset: 'smooth',
+      animDurationScale: 0.25,
+      disableMotionEffects: false,
+    });
+    assert.equal(smoothFastMotion.transition.type, 'tween');
+    assert.deepEqual(smoothFastMotion.transition.ease, SMOOTH_EASE);
+    assert.ok(
+      typeof smoothFastMotion.transition.duration === 'number' &&
+        smoothFastMotion.transition.duration < 0.12
+    );
+
+    // snappy 复用 uiFastSwapTransition
+    const snappyTokens = buildMotionTokens({ animPreset: 'snappy', animDurationScale: 1 });
+    const snappyMotion = buildSlideProjectorPageMotion({
+      animPreset: 'snappy',
+      animDurationScale: 1,
+      uiFastSwapTransition: snappyTokens.uiFastSwapTransition,
+      instrumentSpring: snappyTokens.instrumentSpring,
+      disableMotionEffects: false,
+    });
+    assert.deepEqual(snappyMotion.transition, snappyTokens.uiFastSwapTransition);
+
+    // reducedMotion / instantMorph 或 minimal 预设退化为零位移与 INSTANT_TRANSITION
+    const reducedMotionRes = buildSlideProjectorPageMotion({
+      animPreset: 'spring',
+      animDurationScale: 1,
+      disableMotionEffects: true,
+    });
+    assert.equal(reducedMotionRes.variants.enter(1).x, 0);
+    assert.equal(reducedMotionRes.variants.exit(-1).x, 0);
+    assert.deepEqual(reducedMotionRes.transition, INSTANT_TRANSITION);
+
+    const minimalMotionRes = buildSlideProjectorPageMotion({
+      animPreset: 'minimal',
+      animDurationScale: 1,
+      disableMotionEffects: false,
+    });
+    assert.equal(minimalMotionRes.variants.enter(1).x, 0);
+    assert.deepEqual(minimalMotionRes.transition, INSTANT_TRANSITION);
+  });
+
+  it('静态架构与令牌合规守卫：全仓零 transition-all、舞台对称过渡、独立命令式激光与 CSS 降级完整', () => {
+    // 1. 扫描 src/ 下所有 .ts/.tsx 文件，确认不存在 transition-all
+    const srcRoot = path.resolve(process.cwd(), 'src');
+    const filesWithTransitionAll = listSourceFiles(srcRoot).filter((filePath) =>
+      fs.readFileSync(filePath, 'utf-8').includes('transition-all')
+    );
+    assert.deepEqual(filesWithTransitionAll, []);
+
+    // 2. 校验 OpticalSlideProjectorDialog.tsx 架构与动效契约
+    const dialogSrc = readSrc('src/components/optical/OpticalSlideProjectorDialog.tsx');
+    assert.match(dialogSrc, /custom=\{direction\}/);
+    assert.match(dialogSrc, /<motion\.div[\s\S]*?key="slide-stage-wrapper"/);
+    assert.match(dialogSrc, /<OpticalSlideLaserOverlay/);
+    assert.doesNotMatch(dialogSrc, /laser-trail-\$\{idx\}/);
+    assert.doesNotMatch(dialogSrc, /Math\.max\(0\.12/);
+    assert.doesNotMatch(dialogSrc, /w-1\.5/);
+    assert.doesNotMatch(dialogSrc, /setLaserPos|setLaserTrail/);
+
+    // 3. 校验 OpticalSlideLaserOverlay.tsx 命令式 rAF、ref 与单调 ID 契约
+    const overlaySrc = readSrc('src/components/optical/OpticalSlideLaserOverlay.tsx');
+    assert.match(overlaySrc, /requestAnimationFrame/);
+    assert.match(overlaySrc, /\.style\.transform\s*=/);
+    assert.match(overlaySrc, /\.style\.opacity\s*=/);
+    assert.match(overlaySrc, /nextPointIdRef/);
+    assert.doesNotMatch(overlaySrc, /laser-trail-\$\{idx\}/);
+
+    // 4. 校验 optical-instruments.css 两个降级块均包含 transition: none !important;
+    const cssSrc = readSrc('src/styles/optical-instruments.css');
+    assert.match(
+      cssSrc,
+      /\[data-md-instant-morph="true"\]\s+\.slide-projector-laser-trail\s*\{[\s\S]*?transition:\s*none\s*!important;/
+    );
+    assert.match(
+      cssSrc,
+      /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.slide-projector-laser-trail\s*\{[\s\S]*?transition:\s*none\s*!important;/
+    );
   });
 });
