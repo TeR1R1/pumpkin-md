@@ -5,6 +5,8 @@ import type {
   FontStyleId,
   QuoteBlockStyleId,
   SemanticPalette,
+  SlideProjectorControlBarMode,
+  SlideProjectorFontScale,
   SlideProjectorSplitMode,
   TableVisualStyleId,
 } from '../types/editor';
@@ -30,6 +32,11 @@ export interface OpticalSlideProjectorProps {
   quoteBlockStyle: QuoteBlockStyleId;
   splitMode: SlideProjectorSplitMode;
   onChangeSplitMode: (mode: SlideProjectorSplitMode) => void;
+  rememberLaser?: boolean;
+  persistedLaserEnabled?: boolean;
+  onChangePersistedLaserEnabled?: (enabled: boolean) => void;
+  fontScale?: SlideProjectorFontScale;
+  controlBarMode?: SlideProjectorControlBarMode;
   showMermaidDiagrams?: boolean;
   onMermaidClick?: (state: MermaidViewerState) => void;
   showToast?: (msg: string) => void;
@@ -73,6 +80,11 @@ export function areOpticalSlideProjectorPropsEqual(
     prev.quoteBlockStyle === next.quoteBlockStyle &&
     prev.splitMode === next.splitMode &&
     prev.onChangeSplitMode === next.onChangeSplitMode &&
+    prev.rememberLaser === next.rememberLaser &&
+    prev.persistedLaserEnabled === next.persistedLaserEnabled &&
+    prev.onChangePersistedLaserEnabled === next.onChangePersistedLaserEnabled &&
+    prev.fontScale === next.fontScale &&
+    prev.controlBarMode === next.controlBarMode &&
     prev.showMermaidDiagrams === next.showMermaidDiagrams &&
     prev.onMermaidClick === next.onMermaidClick &&
     prev.showToast === next.showToast

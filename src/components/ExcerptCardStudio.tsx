@@ -1,5 +1,11 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
-import type { ColorPresetId, FontStyleId } from '../types/editor';
+import type {
+  ColorPresetId,
+  ExcerptCardAspectRatio,
+  ExcerptCardExportScale,
+  ExcerptCardPaddingPreset,
+  FontStyleId,
+} from '../types/editor';
 
 export type ExcerptCardSourceKind = 'selection' | 'document';
 
@@ -13,6 +19,20 @@ export interface ExcerptCardStudioProps {
   darkMode: boolean;
   colorPreset: ColorPresetId;
   fontStyle: FontStyleId;
+  aspectRatio?: ExcerptCardAspectRatio;
+  onChangeAspectRatio?: (ratio: ExcerptCardAspectRatio) => void;
+  paddingPreset?: ExcerptCardPaddingPreset;
+  onChangePaddingPreset?: (preset: ExcerptCardPaddingPreset) => void;
+  showTitle?: boolean;
+  onChangeShowTitle?: (show: boolean) => void;
+  showDate?: boolean;
+  onChangeShowDate?: (show: boolean) => void;
+  showWordCount?: boolean;
+  onChangeShowWordCount?: (show: boolean) => void;
+  signature?: string;
+  onChangeSignature?: (sig: string) => void;
+  exportScale?: ExcerptCardExportScale;
+  onChangeExportScale?: (scale: ExcerptCardExportScale) => void;
   showToast: (msg: string) => void;
 }
 
@@ -44,6 +64,20 @@ export function areExcerptCardStudioPropsEqual(
     prev.darkMode === next.darkMode &&
     prev.colorPreset === next.colorPreset &&
     prev.fontStyle === next.fontStyle &&
+    prev.aspectRatio === next.aspectRatio &&
+    prev.onChangeAspectRatio === next.onChangeAspectRatio &&
+    prev.paddingPreset === next.paddingPreset &&
+    prev.onChangePaddingPreset === next.onChangePaddingPreset &&
+    prev.showTitle === next.showTitle &&
+    prev.onChangeShowTitle === next.onChangeShowTitle &&
+    prev.showDate === next.showDate &&
+    prev.onChangeShowDate === next.onChangeShowDate &&
+    prev.showWordCount === next.showWordCount &&
+    prev.onChangeShowWordCount === next.onChangeShowWordCount &&
+    prev.signature === next.signature &&
+    prev.onChangeSignature === next.onChangeSignature &&
+    prev.exportScale === next.exportScale &&
+    prev.onChangeExportScale === next.onChangeExportScale &&
     prev.showToast === next.showToast
   );
 }

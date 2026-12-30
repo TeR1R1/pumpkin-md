@@ -27,6 +27,11 @@ import {
   HeadingCollapseHintMode,
   FrontmatterDisplayMode,
   SlideProjectorSplitMode,
+  SlideProjectorFontScale,
+  SlideProjectorControlBarMode,
+  ExcerptCardAspectRatio,
+  ExcerptCardPaddingPreset,
+  ExcerptCardExportScale,
   SemanticPalette,
   OpenFileTab,
   PageTransitionVariants,
@@ -174,6 +179,18 @@ export interface ExperimentalPrefs {
   writingHeatmapSyncWordGoal: boolean;
   expOpticalSlideProjector: boolean;
   slideProjectorSplitMode: SlideProjectorSplitMode;
+  slideProjectorRememberLaser: boolean;
+  slideProjectorFontScale: SlideProjectorFontScale;
+  slideProjectorControlBarMode: SlideProjectorControlBarMode;
+  expExcerptCardStudio: boolean;
+  excerptCardSelectionBarEntry: boolean;
+  excerptCardAspectRatio: ExcerptCardAspectRatio;
+  excerptCardPaddingPreset: ExcerptCardPaddingPreset;
+  excerptCardShowTitle: boolean;
+  excerptCardShowDate: boolean;
+  excerptCardShowWordCount: boolean;
+  excerptCardSignature: string;
+  excerptCardExportScale: ExcerptCardExportScale;
 }
 
 export interface EditorSettingsPrefs {

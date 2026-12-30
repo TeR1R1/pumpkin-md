@@ -31,6 +31,7 @@ export interface InlineSettingLinksHookDeps {
   editorState: EditorStateAndPrefs;
   workspaceSync: WorkspaceSyncState;
   versionHistory: VersionHistoryState;
+  openExcerptCardStudioRef?: { current: (() => void) | null };
 }
 
 /**
@@ -41,6 +42,7 @@ export function useInlineSettingLinks({
   editorState,
   workspaceSync,
   versionHistory,
+  openExcerptCardStudioRef,
 }: InlineSettingLinksHookDeps) {
   const inlineSettingSnapshot = useMemo<InlineSettingSnapshot>(
     () => ({
@@ -76,6 +78,10 @@ export function useInlineSettingLinks({
       expLongSentenceHint: editorState.expLongSentenceHint,
       expPushAnim: editorState.expPushAnim,
       expSmoothCaret: editorState.expSmoothCaret,
+      expOpticalSlideProjector: editorState.expOpticalSlideProjector,
+      expExcerptCardStudio: editorState.expExcerptCardStudio,
+      showMermaidDiagrams: editorState.showMermaidDiagrams,
+      showWikilinkEmbeds: editorState.showWikilinkEmbeds,
     }),
     [
       editorState.darkMode,
@@ -110,6 +116,10 @@ export function useInlineSettingLinks({
       editorState.expLongSentenceHint,
       editorState.expPushAnim,
       editorState.expSmoothCaret,
+      editorState.expOpticalSlideProjector,
+      editorState.expExcerptCardStudio,
+      editorState.showMermaidDiagrams,
+      editorState.showWikilinkEmbeds,
     ]
   );
 
@@ -118,12 +128,14 @@ export function useInlineSettingLinks({
     workspaceSync,
     versionHistory,
     inlineSettingSnapshot,
+    openExcerptCardStudioRef,
   });
   runtimeRef.current = {
     editorState,
     workspaceSync,
     versionHistory,
     inlineSettingSnapshot,
+    openExcerptCardStudioRef,
   };
 
   const handleExecuteInlineCommand = useCallback((rawUrl: string) => {
@@ -133,6 +145,7 @@ export function useInlineSettingLinks({
         workspaceSync: ws,
         versionHistory: vh,
         inlineSettingSnapshot: snap,
+        openExcerptCardStudioRef: excerptRef,
       } = runtimeRef.current;
       executeInlineProtocolCommand(rawUrl, snap, {
         handleThemeModeChange: es.handleThemeModeChange,
@@ -165,6 +178,10 @@ export function useInlineSettingLinks({
         setExpLongSentenceHint: es.setExpLongSentenceHint,
         setExpPushAnim: es.setExpPushAnim,
         setExpSmoothCaret: es.setExpSmoothCaret,
+        setExpOpticalSlideProjector: es.setExpOpticalSlideProjector,
+        setExpExcerptCardStudio: es.setExpExcerptCardStudio,
+        setShowMermaidDiagrams: es.setShowMermaidDiagrams,
+        setShowWikilinkEmbeds: es.setShowWikilinkEmbeds,
         openCommandPalette: (mode) => {
           es.setCommandPaletteMode(mode);
           es.setCommandPaletteOpen(true);
@@ -207,6 +224,14 @@ export function useInlineSettingLinks({
         openPomodoroShowcase: () => {
           es.setExpFocusPrism(true);
           es.setFocusPrismShowcaseOpen(true);
+        },
+        openSlideProjectorShowcase: () => {
+          es.setExpOpticalSlideProjector(true);
+          es.setSlideProjectorShowcaseOpen(true);
+        },
+        openExcerptCardStudio: () => {
+          es.setExpExcerptCardStudio(true);
+          excerptRef?.current?.();
         },
         showToast: ws.showToast,
       });

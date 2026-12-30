@@ -16,6 +16,7 @@ import {
   estimateExcerptCardDimensions,
   getAspectBaseGeometry,
   getExcerptCardSurfacePalette,
+  getExcerptTypographyMetrics,
   getPaddingMetrics,
   tokenizeMixedScriptText,
   wrapInlineRuns,
@@ -345,6 +346,62 @@ describe('书摘卡片工坊架构、懒加载拆包与无障碍护栏', () => {
       transitionDurationBindings?.length,
       3,
       '外框、内卡与顶部色条三处调色盘切色均须绑定 paletteColorTransitionDuration'
+    );
+  });
+
+  it('共享排版度量 getExcerptTypographyMetrics 统一预览与导出，并支持 1x/2x/3x 倍率与偏好持久化', () => {
+    const autoMetrics = getExcerptTypographyMetrics('auto');
+    const portraitMetrics = getExcerptTypographyMetrics('3:4');
+    const wideMetrics = getExcerptTypographyMetrics('16:9');
+
+    assert.equal(autoMetrics.baseFontSize, 16);
+    assert.equal(portraitMetrics.baseFontSize, 16);
+    assert.equal(wideMetrics.baseFontSize, 15);
+    assert.equal(autoMetrics.headingSizes[1], Math.round(16 * 1.32));
+    assert.equal(wideMetrics.headingSizes[1], Math.round(15 * 1.32));
+    assert.ok(autoMetrics.paragraphLineHeight > wideMetrics.paragraphLineHeight);
+
+    // 文件名倍率后缀：默认 2x，显式 1x/2x/3x 精准映射
+    assert.match(sanitizeCardFilename('写作笔记.md'), /-2x\.png$/);
+    assert.match(sanitizeCardFilename('写作笔记.md', 1), /-1x\.png$/);
+    assert.match(sanitizeCardFilename('写作笔记.md', 2), /-2x\.png$/);
+    assert.match(sanitizeCardFilename('写作笔记.md', 3), /-3x\.png$/);
+
+    // ExcerptCardStudioDialog 消费共享排版度量并暴露 1x/2x/3x 控件
+    const dialogSrc = readSrc('src/components/excerptCard/ExcerptCardStudioDialog.tsx');
+    assert.match(dialogSrc, /getExcerptTypographyMetrics\(aspectRatio\)/);
+    assert.match(dialogSrc, /value=\{exportScale\}/);
+    assert.match(dialogSrc, /sanitizeCardFilename\(cleanDocTitle,\s*exportScale\)/);
+
+    // 闭合态短路比较器在开启态对持久化倍率/比例变更敏感，闭合态保持短路
+    const baseProps: ExcerptCardStudioProps = {
+      open: true,
+      onClose: () => {},
+      excerptText: '测试摘录',
+      sourceKind: 'selection',
+      docTitle: '测试.md',
+      darkMode: true,
+      colorPreset: 'aistudio',
+      fontStyle: 'sans',
+      aspectRatio: 'auto',
+      paddingPreset: 'comfortable',
+      exportScale: 2,
+      showTitle: true,
+      showDate: true,
+      showWordCount: true,
+      signature: '',
+      showToast: () => {},
+    };
+    assert.equal(areExcerptCardStudioPropsEqual(baseProps, { ...baseProps }), true);
+    assert.equal(areExcerptCardStudioPropsEqual(baseProps, { ...baseProps, exportScale: 3 }), false);
+    assert.equal(areExcerptCardStudioPropsEqual(baseProps, { ...baseProps, aspectRatio: '16:9' }), false);
+    assert.equal(areExcerptCardStudioPropsEqual(baseProps, { ...baseProps, signature: '署名' }), false);
+    assert.equal(
+      areExcerptCardStudioPropsEqual(
+        { ...baseProps, open: false, exportScale: 1 },
+        { ...baseProps, open: false, exportScale: 3 }
+      ),
+      true
     );
   });
 });

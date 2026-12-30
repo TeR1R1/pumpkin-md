@@ -22,6 +22,9 @@ import type {
   CaretStyleId,
   CodeBlockStyleId,
   ColorPresetId,
+  ExcerptCardAspectRatio,
+  ExcerptCardExportScale,
+  ExcerptCardPaddingPreset,
   FocusGranularity,
   FontStyleId,
   FrontmatterDisplayMode,
@@ -30,6 +33,8 @@ import type {
   MdCollapseStyleId,
   PageTransitionStyleId,
   QuoteBlockStyleId,
+  SlideProjectorControlBarMode,
+  SlideProjectorFontScale,
   SlideProjectorSplitMode,
   SplitViewMode,
   StatusBarMode,
@@ -45,7 +50,13 @@ import {
   DEFAULT_FOCUS_PRISM_MINUTES,
   DEFAULT_SOUNDSCAPE_MASTER_VOLUME,
   FOCUS_PRISM_CHIME_MUTED_STORAGE_KEY,
+  normalizeExcerptCardAspectRatio,
+  normalizeExcerptCardExportScale,
+  normalizeExcerptCardPaddingPreset,
+  normalizeExcerptCardSignature,
   normalizeFocusPrismMinutes,
+  normalizeSlideProjectorControlBarMode,
+  normalizeSlideProjectorFontScale,
   normalizeSlideProjectorSplitMode,
   normalizeSoundscapeMix,
   normalizeSoundscapeVolume,
@@ -164,6 +175,19 @@ export interface ManagedPrefSetters {
   setWritingHeatmapSyncWordGoal: React.Dispatch<React.SetStateAction<boolean>>;
   setExpOpticalSlideProjector: React.Dispatch<React.SetStateAction<boolean>>;
   setSlideProjectorSplitMode: React.Dispatch<React.SetStateAction<SlideProjectorSplitMode>>;
+  setSlideProjectorRememberLaser: React.Dispatch<React.SetStateAction<boolean>>;
+  setSlideProjectorLaserEnabled: React.Dispatch<React.SetStateAction<boolean>>;
+  setSlideProjectorFontScale: React.Dispatch<React.SetStateAction<SlideProjectorFontScale>>;
+  setSlideProjectorControlBarMode: React.Dispatch<React.SetStateAction<SlideProjectorControlBarMode>>;
+  setExpExcerptCardStudio: React.Dispatch<React.SetStateAction<boolean>>;
+  setExcerptCardSelectionBarEntry: React.Dispatch<React.SetStateAction<boolean>>;
+  setExcerptCardAspectRatio: React.Dispatch<React.SetStateAction<ExcerptCardAspectRatio>>;
+  setExcerptCardPaddingPreset: React.Dispatch<React.SetStateAction<ExcerptCardPaddingPreset>>;
+  setExcerptCardShowTitle: React.Dispatch<React.SetStateAction<boolean>>;
+  setExcerptCardShowDate: React.Dispatch<React.SetStateAction<boolean>>;
+  setExcerptCardShowWordCount: React.Dispatch<React.SetStateAction<boolean>>;
+  setExcerptCardSignature: React.Dispatch<React.SetStateAction<string>>;
+  setExcerptCardExportScale: React.Dispatch<React.SetStateAction<ExcerptCardExportScale>>;
   setExpPushAnim: React.Dispatch<React.SetStateAction<boolean>>;
   setPushAnimTyping: React.Dispatch<React.SetStateAction<boolean>>;
   setPushAnimDelete: React.Dispatch<React.SetStateAction<boolean>>;
@@ -531,6 +555,64 @@ export function buildManagedPrefSyncHandlers(
         const next = normalizeSlideProjectorSplitMode(raw);
         setters.setSlideProjectorSplitMode(next);
         return next;
+      },
+    },
+    teriri_slide_projector_remember_laser: makeBoolHandler(
+      setters.setSlideProjectorRememberLaser,
+      false
+    ),
+    teriri_slide_projector_laser_enabled: makeBoolHandler(
+      setters.setSlideProjectorLaserEnabled,
+      false
+    ),
+    teriri_slide_projector_font_scale: {
+      apply: (raw) => {
+        const next = normalizeSlideProjectorFontScale(raw);
+        setters.setSlideProjectorFontScale(next);
+        return String(next);
+      },
+    },
+    teriri_slide_projector_control_bar_mode: {
+      apply: (raw) => {
+        const next = normalizeSlideProjectorControlBarMode(raw);
+        setters.setSlideProjectorControlBarMode(next);
+        return next;
+      },
+    },
+    teriri_exp_excerpt_card_studio: makeBoolHandler(setters.setExpExcerptCardStudio, true),
+    teriri_excerpt_card_selection_bar_entry: makeBoolHandler(
+      setters.setExcerptCardSelectionBarEntry,
+      true
+    ),
+    teriri_excerpt_card_aspect_ratio: {
+      apply: (raw) => {
+        const next = normalizeExcerptCardAspectRatio(raw);
+        setters.setExcerptCardAspectRatio(next);
+        return next;
+      },
+    },
+    teriri_excerpt_card_padding_preset: {
+      apply: (raw) => {
+        const next = normalizeExcerptCardPaddingPreset(raw);
+        setters.setExcerptCardPaddingPreset(next);
+        return next;
+      },
+    },
+    teriri_excerpt_card_show_title: makeBoolHandler(setters.setExcerptCardShowTitle, true),
+    teriri_excerpt_card_show_date: makeBoolHandler(setters.setExcerptCardShowDate, true),
+    teriri_excerpt_card_show_word_count: makeBoolHandler(setters.setExcerptCardShowWordCount, true),
+    teriri_excerpt_card_signature: {
+      apply: (raw) => {
+        const next = normalizeExcerptCardSignature(raw);
+        setters.setExcerptCardSignature(next);
+        return next;
+      },
+    },
+    teriri_excerpt_card_export_scale: {
+      apply: (raw) => {
+        const next = normalizeExcerptCardExportScale(raw);
+        setters.setExcerptCardExportScale(next);
+        return String(next);
       },
     },
     teriri_exp_push_anim: makeBoolHandler(setters.setExpPushAnim, true),

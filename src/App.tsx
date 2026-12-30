@@ -171,6 +171,7 @@ export default function App() {
     ((direction: 'next' | 'prev', options?: { preserveFocus?: boolean }) => void) | null
   >(null);
   const openCursorPreviewCardRef = useRef<(() => boolean) | null>(null);
+  const openExcerptCardStudioRef = useRef<(() => void) | null>(null);
   const beforeManualSaveRef = useRef<
     ((filePath: string, contentToSave: string) => string | null | undefined) | null
   >(null);
@@ -259,6 +260,7 @@ export default function App() {
     editorState,
     workspaceSync,
     versionHistory,
+    openExcerptCardStudioRef,
   });
 
   const commandPaletteEditorInlineActions = useEditorInlineActions({
@@ -321,6 +323,7 @@ export default function App() {
     inlineSettingSnapshot,
     handleExecuteInlineCommand,
   });
+  openExcerptCardStudioRef.current = actions.openExcerptCardStudio;
 
   const {
     editorFocused,
@@ -1140,6 +1143,9 @@ export default function App() {
               clearSelectionFormatting={actions.clearSelectionFormatting}
               formatSelectionTypography={handleFormatSelectionTypography}
               expCleanCopy={expCleanCopy}
+              showExcerptCardButton={
+                editorState.expExcerptCardStudio && editorState.excerptCardSelectionBarEntry
+              }
               copyToClipboard={actions.copyToClipboard}
               onOpenExcerptCardStudio={actions.openExcerptCardStudio}
               toolbarFocused={selectionToolbarFocused}

@@ -11,7 +11,12 @@ import {
   X,
 } from 'lucide-react';
 import type { ExcerptCardStudioProps } from '../ExcerptCardStudio';
-import type { ColorPresetId, FontStyleId, SemanticPalette } from '../../types/editor';
+import type {
+  ColorPresetId,
+  ExcerptCardExportScale,
+  FontStyleId,
+  SemanticPalette,
+} from '../../types/editor';
 import {
   COLOR_PRESET_META,
   DARK_PALETTES,
@@ -48,11 +53,17 @@ import {
   getAspectBaseGeometry,
   getCardFontFamily,
   getExcerptCardSurfacePalette,
+  getExcerptTypographyMetrics,
   getPaddingMetrics,
   renderExcerptCardToPngBlob,
   type ExcerptCardAspectRatio,
   type ExcerptCardPaddingPreset,
+  type ExcerptTypographyMetrics,
 } from '../../utils/excerptCardRenderer';
+import {
+  MAX_EXCERPT_CARD_SIGNATURE_LENGTH,
+  normalizeExcerptCardSignature,
+} from '../../utils/experimentalPrefsHelpers';
 import { getErrorMessage } from '../../utils/errorHelpers';
 
 const ASPECT_OPTIONS: readonly SegmentedOption<ExcerptCardAspectRatio>[] = [
@@ -65,6 +76,12 @@ const PADDING_OPTIONS: readonly SegmentedOption<ExcerptCardPaddingPreset>[] = [
   { value: 'compact', label: '紧凑' },
   { value: 'comfortable', label: '舒适' },
   { value: 'spacious', label: '留白' },
+];
+
+const SCALE_OPTIONS: readonly SegmentedOption<ExcerptCardExportScale>[] = [
+  { value: 1, label: '1x 轻巧' },
+  { value: 2, label: '2x 高清' },
+  { value: 3, label: '3x 超清' },
 ];
 
 const FONT_OPTIONS: readonly SegmentedOption<FontStyleId>[] = FONT_STYLE_PRESETS.map(
@@ -165,6 +182,8 @@ function renderPreviewInlineRuns(
 function renderPreviewBlock(
   block: ExcerptBlock,
   idx: number,
+  isLast: boolean,
+  metrics: ExcerptTypographyMetrics,
   palette: SemanticPalette,
   quoteBg: string,
   codeBlockBg: string,
@@ -172,17 +191,18 @@ function renderPreviewBlock(
 ): React.ReactNode {
   switch (block.kind) {
     case 'heading': {
-      const sizeClass =
-        block.level === 1
-          ? 'text-[21px] leading-[1.4]'
-          : block.level === 2
-          ? 'text-[18px] leading-[1.42]'
-          : 'text-[16px] leading-[1.45]';
+      const fontSize = metrics.headingSizes[block.level];
+      const lineHeight = metrics.headingLineHeights[block.level];
       return (
         <div
           key={idx}
-          className={`font-bold tracking-tight whitespace-pre-wrap break-words ${sizeClass}`}
-          style={{ color: palette.heading }}
+          className="font-bold tracking-tight whitespace-pre-wrap break-words"
+          style={{
+            color: palette.heading,
+            fontSize: `${fontSize}px`,
+            lineHeight: `${lineHeight}px`,
+            marginBottom: isLast ? 0 : `${metrics.headingSpacingAfter}px`,
+          }}
         >
           {renderPreviewInlineRuns(block.runs, palette)}
         </div>
@@ -192,10 +212,15 @@ function renderPreviewBlock(
       return (
         <blockquote
           key={idx}
-          className="rounded-[10px] px-3.5 py-2.5 text-[14px] leading-[1.65] whitespace-pre-wrap break-words relative"
+          className="rounded-[10px] px-3.5 whitespace-pre-wrap break-words relative"
           style={{
             backgroundColor: quoteBg,
             color: palette.quote,
+            fontSize: `${metrics.quoteFontSize}px`,
+            lineHeight: `${metrics.quoteLineHeight}px`,
+            paddingTop: `${metrics.quotePaddingY}px`,
+            paddingBottom: `${metrics.quotePaddingY}px`,
+            marginBottom: isLast ? 0 : `${metrics.quoteSpacingAfter}px`,
           }}
         >
           <span
@@ -210,8 +235,13 @@ function renderPreviewBlock(
       return (
         <div
           key={idx}
-          className="flex items-start gap-2.5 text-[15px] leading-[1.68]"
-          style={{ color: block.checked ? palette.doneTask : palette.text }}
+          className="flex items-start gap-2.5"
+          style={{
+            color: block.checked ? palette.doneTask : palette.text,
+            fontSize: `${metrics.listFontSize}px`,
+            lineHeight: `${metrics.listLineHeight}px`,
+            marginBottom: isLast ? 0 : `${metrics.listSpacingAfter}px`,
+          }}
         >
           <span
             className="shrink-0 font-semibold select-none min-w-[16px]"
@@ -228,10 +258,15 @@ function renderPreviewBlock(
       return (
         <pre
           key={idx}
-          className="rounded-[10px] px-3.5 py-2.5 font-editorial-mono text-[13px] leading-[1.55] whitespace-pre-wrap break-words overflow-hidden"
+          className="rounded-[10px] px-3.5 font-editorial-mono whitespace-pre-wrap break-words overflow-hidden"
           style={{
             backgroundColor: codeBlockBg,
             color: palette.code,
+            fontSize: `${metrics.codeFontSize}px`,
+            lineHeight: `${metrics.codeLineHeight}px`,
+            paddingTop: `${metrics.codePaddingY}px`,
+            paddingBottom: `${metrics.codePaddingY}px`,
+            marginBottom: isLast ? 0 : `${metrics.codeSpacingAfter}px`,
           }}
         >
           {block.lines.join('\n')}
@@ -241,17 +276,27 @@ function renderPreviewBlock(
       return (
         <div
           key={idx}
-          className="h-px w-full my-1"
-          style={{ backgroundColor: dividerColor }}
-        />
+          className="flex items-center w-full"
+          style={{
+            height: `${metrics.dividerHeight}px`,
+            marginBottom: isLast ? 0 : `${metrics.dividerSpacingAfter}px`,
+          }}
+        >
+          <div className="h-px w-full" style={{ backgroundColor: dividerColor }} />
+        </div>
       );
     case 'paragraph':
     default:
       return (
         <p
           key={idx}
-          className="text-[15px] leading-[1.72] whitespace-pre-wrap break-words"
-          style={{ color: palette.text }}
+          className="whitespace-pre-wrap break-words"
+          style={{
+            color: palette.text,
+            fontSize: `${metrics.paragraphFontSize}px`,
+            lineHeight: `${metrics.paragraphLineHeight}px`,
+            marginBottom: isLast ? 0 : `${metrics.paragraphSpacingAfter}px`,
+          }}
         >
           {renderPreviewInlineRuns(block.runs, palette)}
         </p>
@@ -268,6 +313,20 @@ export const ExcerptCardStudioDialog = React.memo(function ExcerptCardStudioDial
   darkMode,
   colorPreset,
   fontStyle,
+  aspectRatio: aspectRatioProp = 'auto',
+  onChangeAspectRatio,
+  paddingPreset: paddingPresetProp = 'comfortable',
+  onChangePaddingPreset,
+  showTitle: showTitleProp = true,
+  onChangeShowTitle,
+  showDate: showDateProp = true,
+  onChangeShowDate,
+  showWordCount: showWordCountProp = true,
+  onChangeShowWordCount,
+  signature: signatureProp = '',
+  onChangeSignature,
+  exportScale: exportScaleProp = 2,
+  onChangeExportScale,
   showToast,
 }: ExcerptCardStudioProps) {
   const {
@@ -280,16 +339,17 @@ export const ExcerptCardStudioDialog = React.memo(function ExcerptCardStudioDial
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const copyFeedbackTimerRef = useRef<number | null>(null);
 
-  // 每次打开工坊时继承当前文档主题与排版预设
+  // 每次打开工坊时继承当前文档主题与持久化偏好
   const [cardDarkMode, setCardDarkMode] = useState<boolean>(darkMode);
   const [cardPreset, setCardPreset] = useState<ColorPresetId>(colorPreset);
   const [cardFontStyle, setCardFontStyle] = useState<FontStyleId>(fontStyle);
-  const [aspectRatio, setAspectRatio] = useState<ExcerptCardAspectRatio>('auto');
-  const [paddingPreset, setPaddingPreset] = useState<ExcerptCardPaddingPreset>('comfortable');
-  const [showTitle, setShowTitle] = useState<boolean>(true);
-  const [showDate, setShowDate] = useState<boolean>(true);
-  const [showWordCount, setShowWordCount] = useState<boolean>(true);
-  const [signature, setSignature] = useState<string>('');
+  const [aspectRatio, setAspectRatioState] = useState<ExcerptCardAspectRatio>(aspectRatioProp);
+  const [paddingPreset, setPaddingPresetState] = useState<ExcerptCardPaddingPreset>(paddingPresetProp);
+  const [showTitle, setShowTitleState] = useState<boolean>(showTitleProp);
+  const [showDate, setShowDateState] = useState<boolean>(showDateProp);
+  const [showWordCount, setShowWordCountState] = useState<boolean>(showWordCountProp);
+  const [signature, setSignatureState] = useState<string>(signatureProp);
+  const [exportScale, setExportScaleState] = useState<ExcerptCardExportScale>(exportScaleProp);
   const [busyAction, setBusyAction] = useState<'download' | 'copy' | null>(null);
   const [justCopied, setJustCopied] = useState<boolean>(false);
 
@@ -301,6 +361,85 @@ export const ExcerptCardStudioDialog = React.memo(function ExcerptCardStudioDial
     setBusyAction(null);
     setJustCopied(false);
   }, [open, darkMode, colorPreset, fontStyle]);
+
+  useEffect(() => {
+    setAspectRatioState(aspectRatioProp);
+  }, [aspectRatioProp]);
+  useEffect(() => {
+    setPaddingPresetState(paddingPresetProp);
+  }, [paddingPresetProp]);
+  useEffect(() => {
+    setShowTitleState(showTitleProp);
+  }, [showTitleProp]);
+  useEffect(() => {
+    setShowDateState(showDateProp);
+  }, [showDateProp]);
+  useEffect(() => {
+    setShowWordCountState(showWordCountProp);
+  }, [showWordCountProp]);
+  useEffect(() => {
+    setSignatureState(signatureProp);
+  }, [signatureProp]);
+  useEffect(() => {
+    setExportScaleState(exportScaleProp);
+  }, [exportScaleProp]);
+
+  const setAspectRatio = useCallback(
+    (next: ExcerptCardAspectRatio) => {
+      setAspectRatioState(next);
+      onChangeAspectRatio?.(next);
+    },
+    [onChangeAspectRatio]
+  );
+
+  const setPaddingPreset = useCallback(
+    (next: ExcerptCardPaddingPreset) => {
+      setPaddingPresetState(next);
+      onChangePaddingPreset?.(next);
+    },
+    [onChangePaddingPreset]
+  );
+
+  const toggleShowTitle = useCallback(() => {
+    setShowTitleState((prev) => {
+      const next = !prev;
+      onChangeShowTitle?.(next);
+      return next;
+    });
+  }, [onChangeShowTitle]);
+
+  const toggleShowDate = useCallback(() => {
+    setShowDateState((prev) => {
+      const next = !prev;
+      onChangeShowDate?.(next);
+      return next;
+    });
+  }, [onChangeShowDate]);
+
+  const toggleShowWordCount = useCallback(() => {
+    setShowWordCountState((prev) => {
+      const next = !prev;
+      onChangeShowWordCount?.(next);
+      return next;
+    });
+  }, [onChangeShowWordCount]);
+
+  const setSignature = useCallback(
+    (raw: string) => {
+      const next = normalizeExcerptCardSignature(raw);
+      setSignatureState(next);
+      onChangeSignature?.(next);
+    },
+    [onChangeSignature]
+  );
+
+  const setExportScale = useCallback(
+    (next: ExcerptCardExportScale) => {
+      setExportScaleState(next);
+      onChangeExportScale?.(next);
+    },
+    [onChangeExportScale]
+  );
 
   useEffect(() => {
     return () => {
@@ -366,9 +505,9 @@ export const ExcerptCardStudioDialog = React.memo(function ExcerptCardStudioDial
         showDate,
         showWordCount,
         signature,
-        scale: 2,
+        scale: exportScale,
       }),
-    [excerptText, aspectRatio, paddingPreset, showTitle, showDate, showWordCount, signature]
+    [excerptText, aspectRatio, paddingPreset, showTitle, showDate, showWordCount, signature, exportScale]
   );
 
   const aspectGeometry = useMemo(
@@ -379,6 +518,11 @@ export const ExcerptCardStudioDialog = React.memo(function ExcerptCardStudioDial
   const paddingMetrics = useMemo(
     () => getPaddingMetrics(paddingPreset),
     [paddingPreset]
+  );
+
+  const typographyMetrics = useMemo(
+    () => getExcerptTypographyMetrics(aspectRatio),
+    [aspectRatio]
   );
 
   const paletteListForMode = useMemo(() => {
@@ -413,7 +557,7 @@ export const ExcerptCardStudioDialog = React.memo(function ExcerptCardStudioDial
       showWordCount,
       signature,
       dateLabel,
-      scale: 2,
+      scale: exportScale,
     }),
     [
       excerptText,
@@ -428,6 +572,7 @@ export const ExcerptCardStudioDialog = React.memo(function ExcerptCardStudioDial
       showWordCount,
       signature,
       dateLabel,
+      exportScale,
     ]
   );
 
@@ -436,19 +581,19 @@ export const ExcerptCardStudioDialog = React.memo(function ExcerptCardStudioDial
     setBusyAction('download');
     try {
       const rendered = await renderExcerptCardToPngBlob(buildRenderOptions());
-      const filename = sanitizeCardFilename(cleanDocTitle);
+      const filename = sanitizeCardFilename(cleanDocTitle, exportScale);
       downloadPngBlob(rendered.blob, filename);
       showToast(
         rendered.truncated
-          ? `已导出 2x 高清书摘卡片 ${filename}（超长内容已按画幅柔和裁切）`
-          : `已导出 2x 高清书摘卡片 ${filename}`
+          ? `已导出 ${exportScale}x 书摘卡片 ${filename}（超长内容已按画幅柔和裁切）`
+          : `已导出 ${exportScale}x 书摘卡片 ${filename}`
       );
     } catch (err) {
       showToast(`导出书摘 PNG 失败：${getErrorMessage(err, '未知错误')}`);
     } finally {
       setBusyAction(null);
     }
-  }, [busyAction, buildRenderOptions, cleanDocTitle, showToast]);
+  }, [busyAction, buildRenderOptions, cleanDocTitle, exportScale, showToast]);
 
   const handleCopyImage = useCallback(async () => {
     if (busyAction) return;
@@ -465,7 +610,7 @@ export const ExcerptCardStudioDialog = React.memo(function ExcerptCardStudioDial
           setJustCopied(false);
           copyFeedbackTimerRef.current = null;
         }, 1800);
-        showToast(`已复制 2x 高清书摘图片（${rendered.width} × ${rendered.height}）到剪贴板`);
+        showToast(`已复制 ${exportScale}x 书摘图片（${rendered.width} × ${rendered.height}）到剪贴板`);
       } else {
         showToast(copyRes.reason || '当前浏览器暂不支持复制图片，请点击「下载 PNG」保存');
       }
@@ -474,7 +619,7 @@ export const ExcerptCardStudioDialog = React.memo(function ExcerptCardStudioDial
     } finally {
       setBusyAction(null);
     }
-  }, [busyAction, buildRenderOptions, showToast]);
+  }, [busyAction, buildRenderOptions, exportScale, showToast]);
 
   const metaLeftParts = useMemo(() => {
     const parts: string[] = [];
@@ -543,7 +688,7 @@ export const ExcerptCardStudioDialog = React.memo(function ExcerptCardStudioDial
                     书摘长图卡片工坊
                   </h2>
                   <p className="text-[11px] text-[var(--text-muted)] mt-0.5 truncate">
-                    {sourceKind === 'selection' ? '已载入选区金句' : '已载入当前文档摘录'} · 复用 8 套深浅语义色盘与 2x 原生高清导出
+                    {sourceKind === 'selection' ? '已载入选区金句' : '已载入当前文档摘录'} · 复用 8 套深浅语义色盘与 {exportScale}x 原生高清导出
                   </p>
                 </div>
               </div>
@@ -571,7 +716,7 @@ export const ExcerptCardStudioDialog = React.memo(function ExcerptCardStudioDial
                     className="flex items-center gap-2 text-[11px] font-editorial-mono tabular-nums text-[var(--text-muted)]"
                   >
                     <span>
-                      {dimensions.exportWidth} × {dimensions.exportHeight} px · 2x
+                      {dimensions.exportWidth} × {dimensions.exportHeight} px · {exportScale}x
                     </span>
                     <span>·</span>
                     <span>{charCount} 字</span>
@@ -636,7 +781,7 @@ export const ExcerptCardStudioDialog = React.memo(function ExcerptCardStudioDial
 
                       {/* Excerpt Markdown Content */}
                       <div
-                        className={`flex-1 min-h-0 flex flex-col gap-3 overflow-hidden ${
+                        className={`flex-1 min-h-0 flex flex-col overflow-hidden ${
                           aspectGeometry.fixedLogicalHeight ? 'justify-center' : ''
                         }`}
                       >
@@ -645,6 +790,8 @@ export const ExcerptCardStudioDialog = React.memo(function ExcerptCardStudioDial
                             renderPreviewBlock(
                               block,
                               idx,
+                              idx === parsedBlocks.length - 1,
+                              typographyMetrics,
                               activePalette,
                               surfacePalette.quoteBg,
                               surfacePalette.codeBlockBg,
@@ -653,8 +800,11 @@ export const ExcerptCardStudioDialog = React.memo(function ExcerptCardStudioDial
                           )
                         ) : (
                           <p
-                            className="text-[15px] leading-[1.72]"
-                            style={{ color: surfacePalette.mutedText }}
+                            style={{
+                              color: surfacePalette.mutedText,
+                              fontSize: `${typographyMetrics.paragraphFontSize}px`,
+                              lineHeight: `${typographyMetrics.paragraphLineHeight}px`,
+                            }}
                           >
                             暂无摘录内容
                           </p>
@@ -800,7 +950,24 @@ export const ExcerptCardStudioDialog = React.memo(function ExcerptCardStudioDial
                     />
                   </section>
 
-                  {/* 5. Footer Meta & Signature */}
+                  {/* 5. Export Scale */}
+                  <section className="space-y-2">
+                    <span className="text-[12px] font-semibold block">导出清晰度</span>
+                    <SegmentedControl
+                      options={SCALE_OPTIONS}
+                      value={exportScale}
+                      onChange={setExportScale}
+                      layoutId="excerpt-card-scale-pill"
+                      darkMode={darkMode}
+                      columns={3}
+                      ariaLabel="导出清晰度"
+                      containerClassName={`grid grid-cols-3 p-0.5 rounded-full w-full ${
+                        darkMode ? 'bg-[#131314]/80' : 'bg-black/[0.05]'
+                      }`}
+                    />
+                  </section>
+
+                  {/* 6. Footer Meta & Signature */}
                   <section className="space-y-2.5">
                     <span className="text-[12px] font-semibold block">落款元信息</span>
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -808,7 +975,7 @@ export const ExcerptCardStudioDialog = React.memo(function ExcerptCardStudioDial
                         type="button"
                         aria-pressed={showTitle}
                         data-testid="excerpt-toggle-title"
-                        onClick={() => setShowTitle((v) => !v)}
+                        onClick={toggleShowTitle}
                         className={`h-7 px-3 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${togglePillClass(
                           showTitle
                         )}`}
@@ -819,7 +986,7 @@ export const ExcerptCardStudioDialog = React.memo(function ExcerptCardStudioDial
                         type="button"
                         aria-pressed={showDate}
                         data-testid="excerpt-toggle-date"
-                        onClick={() => setShowDate((v) => !v)}
+                        onClick={toggleShowDate}
                         className={`h-7 px-3 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${togglePillClass(
                           showDate
                         )}`}
@@ -830,7 +997,7 @@ export const ExcerptCardStudioDialog = React.memo(function ExcerptCardStudioDial
                         type="button"
                         aria-pressed={showWordCount}
                         data-testid="excerpt-toggle-wordcount"
-                        onClick={() => setShowWordCount((v) => !v)}
+                        onClick={toggleShowWordCount}
                         className={`h-7 px-3 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${togglePillClass(
                           showWordCount
                         )}`}
@@ -843,7 +1010,7 @@ export const ExcerptCardStudioDialog = React.memo(function ExcerptCardStudioDial
                       data-testid="excerpt-signature-input"
                       value={signature}
                       onChange={(e) => setSignature(e.target.value)}
-                      maxLength={40}
+                      maxLength={MAX_EXCERPT_CARD_SIGNATURE_LENGTH}
                       placeholder="自定义署名 / 来源标签（可选）"
                       aria-label="自定义署名或来源标签"
                       className={`w-full h-9 px-3 rounded-xl text-[12px] outline-none transition-colors ${UI_TOKEN_CLASSES.formInput}`}

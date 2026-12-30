@@ -12,6 +12,7 @@ import {
   ENUM_VALUE_LABELS,
   SETTING_ENUM_ALLOWLIST,
   SETTING_LABELS,
+  getPaletteDisplayName,
   parseInlineProtocolUrl,
   readSettingValueFromSnapshot,
   type InlineSettingSnapshot,
@@ -51,6 +52,10 @@ export interface InlineCommandHandlers {
   setExpLongSentenceHint: (val: boolean) => void;
   setExpPushAnim: (val: boolean) => void;
   setExpSmoothCaret: (val: boolean) => void;
+  setExpOpticalSlideProjector?: (val: boolean) => void;
+  setExpExcerptCardStudio?: (val: boolean) => void;
+  setShowMermaidDiagrams?: (val: boolean) => void;
+  setShowWikilinkEmbeds?: (val: boolean) => void;
   openCommandPalette: (mode: CommandPaletteMode) => void;
   openSettingsPopover: () => void;
   openSettingsCenter: () => void;
@@ -63,6 +68,8 @@ export interface InlineCommandHandlers {
   openHeatmapShowcase: () => void;
   openWordGoalShowcase: () => void;
   openPomodoroShowcase: () => void;
+  openSlideProjectorShowcase?: () => void;
+  openExcerptCardStudio?: () => void;
   showToast: (msg: string) => void;
 }
 
@@ -166,6 +173,18 @@ export function executeInlineProtocolCommand(
         }
         handlers.openPomodoroShowcase();
         return notify('已唤起心流计时棱镜');
+      case 'openSlideProjector':
+        if (!snapshot.expOpticalSlideProjector) {
+          handlers.setExpOpticalSlideProjector?.(true);
+        }
+        handlers.openSlideProjectorShowcase?.();
+        return notify('已唤起光学幻灯片放映器');
+      case 'openExcerptCardStudio':
+        if (snapshot.expExcerptCardStudio === false) {
+          handlers.setExpExcerptCardStudio?.(true);
+        }
+        handlers.openExcerptCardStudio?.();
+        return notify('已唤起书摘长图卡片工坊');
       case 'toggleReadMode': {
         const next = !snapshot.readableMdMode;
         handlers.setReadableMdMode(next);
@@ -202,7 +221,7 @@ export function executeInlineProtocolCommand(
       const allowed = SETTING_ENUM_ALLOWLIST.palette as readonly ColorPresetId[];
       const next = (cmd.value as ColorPresetId | undefined) ?? cycleEnumValue(snapshot.colorPreset, allowed);
       handlers.setColorPreset(next);
-      return notify(`已切换调色盘：${ENUM_VALUE_LABELS.palette[next]}`);
+      return notify(`已切换调色盘：${getPaletteDisplayName(next, snapshot.darkMode)}`);
     }
     case 'fontStyle': {
       const allowed = SETTING_ENUM_ALLOWLIST.fontStyle as readonly FontStyleId[];
@@ -356,6 +375,26 @@ export function executeInlineProtocolCommand(
     case 'expSmoothCaret': {
       const next = resolveNextBoolean(Boolean(currentVal), cmd.value);
       handlers.setExpSmoothCaret(next);
+      return notify(`${next ? '已开启' : '已关闭'}${label}`);
+    }
+    case 'expOpticalSlideProjector': {
+      const next = resolveNextBoolean(Boolean(currentVal), cmd.value);
+      handlers.setExpOpticalSlideProjector?.(next);
+      return notify(`${next ? '已开启' : '已关闭'}${label}`);
+    }
+    case 'expExcerptCardStudio': {
+      const next = resolveNextBoolean(Boolean(currentVal), cmd.value);
+      handlers.setExpExcerptCardStudio?.(next);
+      return notify(`${next ? '已开启' : '已关闭'}${label}`);
+    }
+    case 'showMermaidDiagrams': {
+      const next = resolveNextBoolean(Boolean(currentVal), cmd.value);
+      handlers.setShowMermaidDiagrams?.(next);
+      return notify(`${next ? '已开启' : '已关闭'}${label}`);
+    }
+    case 'showWikilinkEmbeds': {
+      const next = resolveNextBoolean(Boolean(currentVal), cmd.value);
+      handlers.setShowWikilinkEmbeds?.(next);
       return notify(`${next ? '已开启' : '已关闭'}${label}`);
     }
   }

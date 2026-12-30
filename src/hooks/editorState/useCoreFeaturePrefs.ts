@@ -7,12 +7,27 @@ import {
 } from '../../utils/prefValidation';
 import { DEFAULT_TYPOGRAPHY_FORMAT_RULES } from '../../utils/textHelpers';
 import { normalizeDailyNoteCustomTemplatePref } from '../../utils/dailyNoteHelpers';
-import { normalizeSlideProjectorSplitMode } from '../../utils/experimentalPrefsHelpers';
-import type { SlideProjectorSplitMode } from '../../types/editor';
+import {
+  normalizeExcerptCardAspectRatio,
+  normalizeExcerptCardExportScale,
+  normalizeExcerptCardPaddingPreset,
+  normalizeExcerptCardSignature,
+  normalizeSlideProjectorControlBarMode,
+  normalizeSlideProjectorFontScale,
+  normalizeSlideProjectorSplitMode,
+} from '../../utils/experimentalPrefsHelpers';
+import type {
+  ExcerptCardAspectRatio,
+  ExcerptCardExportScale,
+  ExcerptCardPaddingPreset,
+  SlideProjectorControlBarMode,
+  SlideProjectorFontScale,
+  SlideProjectorSplitMode,
+} from '../../types/editor';
 import type { PrefEntry } from '../prefsPersistence';
 
 /**
- * 近期核心功能（本地版本快照、跨文档嵌入卡片、超长句阈值、热力晶阵、今日笔记扩展、光学幻灯片放映器）
+ * 近期核心功能（本地版本快照、跨文档嵌入卡片、超长句阈值、热力晶阵、今日笔记扩展、光学幻灯片放映器、书摘卡片工作室）
  * 的持久化偏好状态子钩子。独立承载以保持主状态门面精简可维护（< 800 行）。
  */
 export function useCoreFeaturePrefs() {
@@ -64,7 +79,48 @@ export function useCoreFeaturePrefs() {
   const [slideProjectorSplitMode, setSlideProjectorSplitMode] = useState<SlideProjectorSplitMode>(
     () => normalizeSlideProjectorSplitMode(safeGetItem('teriri_slide_projector_split_mode'))
   );
+  const [slideProjectorRememberLaser, setSlideProjectorRememberLaser] = useState<boolean>(() =>
+    parseBooleanPref(safeGetItem('teriri_slide_projector_remember_laser'), false)
+  );
+  const [slideProjectorLaserEnabled, setSlideProjectorLaserEnabled] = useState<boolean>(() =>
+    parseBooleanPref(safeGetItem('teriri_slide_projector_laser_enabled'), false)
+  );
+  const [slideProjectorFontScale, setSlideProjectorFontScale] = useState<SlideProjectorFontScale>(
+    () => normalizeSlideProjectorFontScale(safeGetItem('teriri_slide_projector_font_scale'))
+  );
+  const [slideProjectorControlBarMode, setSlideProjectorControlBarMode] =
+    useState<SlideProjectorControlBarMode>(() =>
+      normalizeSlideProjectorControlBarMode(safeGetItem('teriri_slide_projector_control_bar_mode'))
+    );
   const [slideProjectorShowcaseOpen, setSlideProjectorShowcaseOpen] = useState<boolean>(false);
+  const [expExcerptCardStudio, setExpExcerptCardStudio] = useState<boolean>(() =>
+    parseBooleanPref(safeGetItem('teriri_exp_excerpt_card_studio'), true)
+  );
+  const [excerptCardSelectionBarEntry, setExcerptCardSelectionBarEntry] = useState<boolean>(() =>
+    parseBooleanPref(safeGetItem('teriri_excerpt_card_selection_bar_entry'), true)
+  );
+  const [excerptCardAspectRatio, setExcerptCardAspectRatio] = useState<ExcerptCardAspectRatio>(() =>
+    normalizeExcerptCardAspectRatio(safeGetItem('teriri_excerpt_card_aspect_ratio'))
+  );
+  const [excerptCardPaddingPreset, setExcerptCardPaddingPreset] =
+    useState<ExcerptCardPaddingPreset>(() =>
+      normalizeExcerptCardPaddingPreset(safeGetItem('teriri_excerpt_card_padding_preset'))
+    );
+  const [excerptCardShowTitle, setExcerptCardShowTitle] = useState<boolean>(() =>
+    parseBooleanPref(safeGetItem('teriri_excerpt_card_show_title'), true)
+  );
+  const [excerptCardShowDate, setExcerptCardShowDate] = useState<boolean>(() =>
+    parseBooleanPref(safeGetItem('teriri_excerpt_card_show_date'), true)
+  );
+  const [excerptCardShowWordCount, setExcerptCardShowWordCount] = useState<boolean>(() =>
+    parseBooleanPref(safeGetItem('teriri_excerpt_card_show_word_count'), true)
+  );
+  const [excerptCardSignature, setExcerptCardSignature] = useState<string>(() =>
+    normalizeExcerptCardSignature(safeGetItem('teriri_excerpt_card_signature'))
+  );
+  const [excerptCardExportScale, setExcerptCardExportScale] = useState<ExcerptCardExportScale>(() =>
+    normalizeExcerptCardExportScale(safeGetItem('teriri_excerpt_card_export_scale'))
+  );
   const [typographyFormatRules, setTypographyFormatRules] = useState<Record<string, boolean>>(() =>
     parseBooleanRuleMapPref(
       safeGetJSON<unknown>('teriri_typography_format_rules', null),
@@ -104,8 +160,34 @@ export function useCoreFeaturePrefs() {
     setExpOpticalSlideProjector,
     slideProjectorSplitMode,
     setSlideProjectorSplitMode,
+    slideProjectorRememberLaser,
+    setSlideProjectorRememberLaser,
+    slideProjectorLaserEnabled,
+    setSlideProjectorLaserEnabled,
+    slideProjectorFontScale,
+    setSlideProjectorFontScale,
+    slideProjectorControlBarMode,
+    setSlideProjectorControlBarMode,
     slideProjectorShowcaseOpen,
     setSlideProjectorShowcaseOpen,
+    expExcerptCardStudio,
+    setExpExcerptCardStudio,
+    excerptCardSelectionBarEntry,
+    setExcerptCardSelectionBarEntry,
+    excerptCardAspectRatio,
+    setExcerptCardAspectRatio,
+    excerptCardPaddingPreset,
+    setExcerptCardPaddingPreset,
+    excerptCardShowTitle,
+    setExcerptCardShowTitle,
+    excerptCardShowDate,
+    setExcerptCardShowDate,
+    excerptCardShowWordCount,
+    setExcerptCardShowWordCount,
+    excerptCardSignature,
+    setExcerptCardSignature,
+    excerptCardExportScale,
+    setExcerptCardExportScale,
     typographyFormatRules,
     setTypographyFormatRules,
     autoFormatOnSave,
@@ -132,6 +214,19 @@ export function buildCoreFeaturePrefEntries(
     | 'dailyNoteAutoOpenOnStart'
     | 'expOpticalSlideProjector'
     | 'slideProjectorSplitMode'
+    | 'slideProjectorRememberLaser'
+    | 'slideProjectorLaserEnabled'
+    | 'slideProjectorFontScale'
+    | 'slideProjectorControlBarMode'
+    | 'expExcerptCardStudio'
+    | 'excerptCardSelectionBarEntry'
+    | 'excerptCardAspectRatio'
+    | 'excerptCardPaddingPreset'
+    | 'excerptCardShowTitle'
+    | 'excerptCardShowDate'
+    | 'excerptCardShowWordCount'
+    | 'excerptCardSignature'
+    | 'excerptCardExportScale'
     | 'typographyFormatRules'
     | 'autoFormatOnSave'
   >
@@ -169,6 +264,37 @@ export function buildCoreFeaturePrefEntries(
     [
       'teriri_slide_projector_split_mode',
       normalizeSlideProjectorSplitMode(prefs.slideProjectorSplitMode),
+    ],
+    ['teriri_slide_projector_remember_laser', String(prefs.slideProjectorRememberLaser)],
+    ['teriri_slide_projector_laser_enabled', String(prefs.slideProjectorLaserEnabled)],
+    [
+      'teriri_slide_projector_font_scale',
+      String(normalizeSlideProjectorFontScale(prefs.slideProjectorFontScale)),
+    ],
+    [
+      'teriri_slide_projector_control_bar_mode',
+      normalizeSlideProjectorControlBarMode(prefs.slideProjectorControlBarMode),
+    ],
+    ['teriri_exp_excerpt_card_studio', String(prefs.expExcerptCardStudio)],
+    ['teriri_excerpt_card_selection_bar_entry', String(prefs.excerptCardSelectionBarEntry)],
+    [
+      'teriri_excerpt_card_aspect_ratio',
+      normalizeExcerptCardAspectRatio(prefs.excerptCardAspectRatio),
+    ],
+    [
+      'teriri_excerpt_card_padding_preset',
+      normalizeExcerptCardPaddingPreset(prefs.excerptCardPaddingPreset),
+    ],
+    ['teriri_excerpt_card_show_title', String(prefs.excerptCardShowTitle)],
+    ['teriri_excerpt_card_show_date', String(prefs.excerptCardShowDate)],
+    ['teriri_excerpt_card_show_word_count', String(prefs.excerptCardShowWordCount)],
+    [
+      'teriri_excerpt_card_signature',
+      normalizeExcerptCardSignature(prefs.excerptCardSignature),
+    ],
+    [
+      'teriri_excerpt_card_export_scale',
+      String(normalizeExcerptCardExportScale(prefs.excerptCardExportScale)),
     ],
     ['teriri_typography_format_rules', JSON.stringify(prefs.typographyFormatRules)],
     ['teriri_auto_format_on_save', String(prefs.autoFormatOnSave)],

@@ -7,6 +7,7 @@ import type {
   TableVisualStyleId,
   ThemeMode,
 } from '../types/editor';
+import { DARK_PALETTES, LIGHT_PALETTES } from '../theme/palettes';
 import { tokenizeInlineMarkdown } from './markdownGrammar';
 
 /**
@@ -48,7 +49,11 @@ export type InlineSettingKey =
   | 'expWikilinkPreview'
   | 'expLongSentenceHint'
   | 'expPushAnim'
-  | 'expSmoothCaret';
+  | 'expSmoothCaret'
+  | 'expOpticalSlideProjector'
+  | 'expExcerptCardStudio'
+  | 'showMermaidDiagrams'
+  | 'showWikilinkEmbeds';
 
 export type InlineActionName =
   | 'openCommandPalette'
@@ -66,6 +71,8 @@ export type InlineActionName =
   | 'openHeatmap'
   | 'openWordGoal'
   | 'openPomodoro'
+  | 'openSlideProjector'
+  | 'openExcerptCardStudio'
   | 'toggleReadMode'
   | 'toggleFocusMode'
   | 'toggleSplitView';
@@ -116,6 +123,10 @@ export interface InlineSettingSnapshot {
   expLongSentenceHint: boolean;
   expPushAnim: boolean;
   expSmoothCaret: boolean;
+  expOpticalSlideProjector?: boolean;
+  expExcerptCardStudio?: boolean;
+  showMermaidDiagrams?: boolean;
+  showWikilinkEmbeds?: boolean;
 }
 
 export type InlineCommandControlType = 'toggle' | 'cycle' | 'action';
@@ -200,6 +211,14 @@ const SETTING_KEY_ALIASES: Readonly<Record<string, InlineSettingKey>> = {
   expLongSentenceHint: 'expLongSentenceHint',
   expPushAnim: 'expPushAnim',
   expSmoothCaret: 'expSmoothCaret',
+  expOpticalSlideProjector: 'expOpticalSlideProjector',
+  slideProjector: 'expOpticalSlideProjector',
+  expExcerptCardStudio: 'expExcerptCardStudio',
+  excerptCardStudio: 'expExcerptCardStudio',
+  showMermaidDiagrams: 'showMermaidDiagrams',
+  mermaidDiagrams: 'showMermaidDiagrams',
+  showWikilinkEmbeds: 'showWikilinkEmbeds',
+  wikilinkEmbeds: 'showWikilinkEmbeds',
 };
 
 const ACTION_NAME_ALIASES: Readonly<Record<string, InlineActionName>> = {
@@ -219,6 +238,8 @@ const ACTION_NAME_ALIASES: Readonly<Record<string, InlineActionName>> = {
   openWordGoal: 'openWordGoal',
   openPomodoro: 'openPomodoro',
   openFocusPrism: 'openPomodoro',
+  openSlideProjector: 'openSlideProjector',
+  openExcerptCardStudio: 'openExcerptCardStudio',
   toggleReadMode: 'toggleReadMode',
   toggleFocusMode: 'toggleFocusMode',
   toggleSplitView: 'toggleSplitView',
@@ -255,6 +276,10 @@ export const SETTING_LABELS: Readonly<Record<InlineSettingKey, string>> = {
   expLongSentenceHint: '超长句波浪提示',
   expPushAnim: '打字推拉动效',
   expSmoothCaret: '丝滑光标动效',
+  expOpticalSlideProjector: '光学幻灯片放映器',
+  expExcerptCardStudio: '书摘长图卡片工坊',
+  showMermaidDiagrams: 'Mermaid 图表渲染',
+  showWikilinkEmbeds: '双链嵌入式引用',
 };
 
 export const ACTION_LABELS: Readonly<Record<InlineActionName, string>> = {
@@ -273,6 +298,8 @@ export const ACTION_LABELS: Readonly<Record<InlineActionName, string>> = {
   openHeatmap: '唤起光学写作热力晶阵',
   openWordGoal: '唤起写作目标试管',
   openPomodoro: '唤起心流计时棱镜',
+  openSlideProjector: '唤起光学幻灯片放映器',
+  openExcerptCardStudio: '唤起书摘长图卡片工坊',
   toggleReadMode: '切换编辑 / 阅读模式',
   toggleFocusMode: '切换沉浸专注模式',
   toggleSplitView: '切换实时分屏预览',
@@ -303,10 +330,37 @@ export interface InlineCycleSlotSpec {
 const READ_MODE_ACTION_LABELS: readonly string[] = ['阅读态', '编辑态'];
 
 /**
- * 按设置键返回全部候选中文展示标签（覆盖 ENUM_VALUE_LABELS 与主题模式标签）。
+ * 按当前深浅模式解析调色盘的真实中文名称（深浅 8 套色板动态映射）。
+ */
+export function getPaletteDisplayName(preset: string, darkMode: boolean): string {
+  const paletteMap = darkMode ? DARK_PALETTES : LIGHT_PALETTES;
+  const entry = paletteMap[preset as ColorPresetId];
+  return entry?.name ?? ENUM_VALUE_LABELS.palette[preset] ?? preset;
+}
+
+/**
+ * 按设置键返回全部候选中文展示标签（覆盖 ENUM_VALUE_LABELS 与深浅双态调色盘标签）。
  * 非枚举设置键返回空数组。
  */
 export function getInlineSettingCandidateLabels(key: InlineSettingKey): readonly string[] {
+  if (key === 'palette') {
+    const seen = new Set<string>();
+    const labels: string[] = [];
+    const presets = SETTING_ENUM_ALLOWLIST.palette as readonly ColorPresetId[];
+    for (const preset of presets) {
+      const darkName = DARK_PALETTES[preset]?.name;
+      if (darkName && !seen.has(darkName)) {
+        seen.add(darkName);
+        labels.push(darkName);
+      }
+      const lightName = LIGHT_PALETTES[preset]?.name;
+      if (lightName && !seen.has(lightName)) {
+        seen.add(lightName);
+        labels.push(lightName);
+      }
+    }
+    return labels;
+  }
   const enumLabels = ENUM_VALUE_LABELS[key];
   if (!enumLabels) return [];
   const seen = new Set<string>();
@@ -525,6 +579,14 @@ export function readSettingValueFromSnapshot(
       return snapshot.expPushAnim;
     case 'expSmoothCaret':
       return snapshot.expSmoothCaret;
+    case 'expOpticalSlideProjector':
+      return Boolean(snapshot.expOpticalSlideProjector);
+    case 'expExcerptCardStudio':
+      return snapshot.expExcerptCardStudio ?? true;
+    case 'showMermaidDiagrams':
+      return snapshot.showMermaidDiagrams ?? true;
+    case 'showWikilinkEmbeds':
+      return snapshot.showWikilinkEmbeds ?? true;
   }
 }
 
@@ -682,9 +744,13 @@ export function resolveInlineCommandVisualState(
   // 枚举类设置项
   const enumLabels = ENUM_VALUE_LABELS[cmd.key];
   if (enumLabels && typeof currentVal === 'string') {
-    const currentLabel = enumLabels[currentVal] ?? currentVal;
+    const resolveEnumLabel = (val: string) =>
+      cmd.key === 'palette'
+        ? getPaletteDisplayName(val, snapshot.darkMode)
+        : (enumLabels[val] ?? val);
+    const currentLabel = resolveEnumLabel(currentVal);
     if (cmd.value) {
-      const targetLabel = enumLabels[cmd.value] ?? cmd.value;
+      const targetLabel = resolveEnumLabel(cmd.value);
       const active = currentVal === cmd.value;
       return {
         kind: 'setting',

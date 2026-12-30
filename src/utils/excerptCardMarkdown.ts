@@ -321,9 +321,9 @@ export function extractDocumentExcerpt(
 }
 
 /**
- * 清洗文档标题生成规范安全的 2x PNG 导出文件名。
+ * 清洗文档标题生成规范安全的 PNG 导出文件名（默认 2x，兼容 1x/2x/3x）。
  */
-export function sanitizeCardFilename(docTitle: string): string {
+export function sanitizeCardFilename(docTitle: string, scale: 1 | 2 | 3 = 2): string {
   const withoutExt = docTitle
     .trim()
     .replace(/\.(?:md|markdown|txt)$/i, '');
@@ -334,7 +334,8 @@ export function sanitizeCardFilename(docTitle: string): string {
     .slice(0, 64);
 
   const base = cleaned || '书摘卡片';
-  return `${base}-书摘卡片-2x.png`;
+  const safeScale = scale === 1 || scale === 3 ? scale : 2;
+  return `${base}-书摘卡片-${safeScale}x.png`;
 }
 
 /**

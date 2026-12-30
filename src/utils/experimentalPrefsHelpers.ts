@@ -242,14 +242,92 @@ export function summarizeActiveSoundscapeChannels(
 }
 
 /**
- * 光学幻灯片放映器切页策略默认值与归一化辅助。
+ * 光学幻灯片放映器切页策略、字号缩放与底部控制条策略默认值与归一化辅助。
  */
 export type SlideProjectorSplitModePref = 'hr' | 'hr-or-h2';
+export type SlideProjectorFontScalePref = 1 | 1.18 | 1.35 | 1.5;
+export type SlideProjectorControlBarModePref = 'always' | 'auto-hide';
 
 export const DEFAULT_SLIDE_PROJECTOR_SPLIT_MODE: SlideProjectorSplitModePref = 'hr';
+export const DEFAULT_SLIDE_PROJECTOR_FONT_SCALE: SlideProjectorFontScalePref = 1.18;
+export const SLIDE_PROJECTOR_FONT_SCALE_OPTIONS: readonly SlideProjectorFontScalePref[] = [
+  1,
+  1.18,
+  1.35,
+  1.5,
+] as const;
+export const DEFAULT_SLIDE_PROJECTOR_CONTROL_BAR_MODE: SlideProjectorControlBarModePref = 'always';
 
 export function normalizeSlideProjectorSplitMode(
   raw: unknown
 ): SlideProjectorSplitModePref {
   return raw === 'hr-or-h2' ? 'hr-or-h2' : DEFAULT_SLIDE_PROJECTOR_SPLIT_MODE;
+}
+
+export function normalizeSlideProjectorFontScale(
+  raw: unknown
+): SlideProjectorFontScalePref {
+  const n = typeof raw === 'number' ? raw : typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : NaN;
+  if (!Number.isFinite(n)) {
+    return DEFAULT_SLIDE_PROJECTOR_FONT_SCALE;
+  }
+  for (const candidate of SLIDE_PROJECTOR_FONT_SCALE_OPTIONS) {
+    if (Math.abs(n - candidate) < 0.01) {
+      return candidate;
+    }
+  }
+  return DEFAULT_SLIDE_PROJECTOR_FONT_SCALE;
+}
+
+export function normalizeSlideProjectorControlBarMode(
+  raw: unknown
+): SlideProjectorControlBarModePref {
+  return raw === 'auto-hide' ? 'auto-hide' : DEFAULT_SLIDE_PROJECTOR_CONTROL_BAR_MODE;
+}
+
+/**
+ * 书摘卡片工作室偏好默认值与轻量归一化辅助（保持零渲染器依赖，避免拖大首屏主包）。
+ */
+export type ExcerptCardAspectRatioPref = 'auto' | '3:4' | '16:9';
+export type ExcerptCardPaddingPresetPref = 'compact' | 'comfortable' | 'spacious';
+export type ExcerptCardExportScalePref = 1 | 2 | 3;
+
+export const DEFAULT_EXCERPT_CARD_ASPECT_RATIO: ExcerptCardAspectRatioPref = 'auto';
+export const DEFAULT_EXCERPT_CARD_PADDING_PRESET: ExcerptCardPaddingPresetPref = 'comfortable';
+export const DEFAULT_EXCERPT_CARD_EXPORT_SCALE: ExcerptCardExportScalePref = 2;
+export const MAX_EXCERPT_CARD_SIGNATURE_LENGTH = 60;
+
+export function normalizeExcerptCardAspectRatio(
+  raw: unknown
+): ExcerptCardAspectRatioPref {
+  if (raw === '3:4' || raw === '16:9' || raw === 'auto') {
+    return raw;
+  }
+  return DEFAULT_EXCERPT_CARD_ASPECT_RATIO;
+}
+
+export function normalizeExcerptCardPaddingPreset(
+  raw: unknown
+): ExcerptCardPaddingPresetPref {
+  if (raw === 'compact' || raw === 'comfortable' || raw === 'spacious') {
+    return raw;
+  }
+  return DEFAULT_EXCERPT_CARD_PADDING_PRESET;
+}
+
+export function normalizeExcerptCardExportScale(
+  raw: unknown
+): ExcerptCardExportScalePref {
+  const n = typeof raw === 'number' ? raw : typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : NaN;
+  if (n === 1 || n === 2 || n === 3) {
+    return n;
+  }
+  return DEFAULT_EXCERPT_CARD_EXPORT_SCALE;
+}
+
+export function normalizeExcerptCardSignature(raw: unknown): string {
+  if (typeof raw !== 'string') {
+    return '';
+  }
+  return raw.replace(/[\r\n]+/g, ' ').slice(0, MAX_EXCERPT_CARD_SIGNATURE_LENGTH);
 }

@@ -2,7 +2,14 @@ import {
   FONT_STYLE_PRESETS,
   getActivePalette,
 } from '../theme';
-import type { ColorPresetId, FontStyleId, SemanticPalette } from '../types/editor';
+import type {
+  ColorPresetId,
+  ExcerptCardAspectRatio,
+  ExcerptCardExportScale,
+  ExcerptCardPaddingPreset,
+  FontStyleId,
+  SemanticPalette,
+} from '../types/editor';
 import {
   countExcerptChars,
   formatCardDate,
@@ -11,8 +18,76 @@ import {
   type ExcerptInlineRun,
 } from './excerptCardMarkdown';
 
-export type ExcerptCardAspectRatio = 'auto' | '3:4' | '16:9';
-export type ExcerptCardPaddingPreset = 'compact' | 'comfortable' | 'spacious';
+export type {
+  ExcerptCardAspectRatio,
+  ExcerptCardExportScale,
+  ExcerptCardPaddingPreset,
+};
+
+export interface ExcerptTypographyMetrics {
+  baseFontSize: number;
+  headingSizes: { 1: number; 2: number; 3: number };
+  headingLineHeights: { 1: number; 2: number; 3: number };
+  headingSpacingAfter: number;
+  paragraphFontSize: number;
+  paragraphLineHeight: number;
+  paragraphSpacingAfter: number;
+  quoteFontSize: number;
+  quoteLineHeight: number;
+  quotePaddingY: number;
+  quoteSpacingAfter: number;
+  listFontSize: number;
+  listLineHeight: number;
+  listSpacingAfter: number;
+  codeFontSize: number;
+  codeLineHeight: number;
+  codePaddingY: number;
+  codeSpacingAfter: number;
+  dividerHeight: number;
+  dividerSpacingAfter: number;
+}
+
+/**
+ * 共享书摘卡片排版度量：供实时 DOM 预览与原生 Canvas 2D 离屏导出共同消费，
+ * 确保自适应、3:4 与 16:9 画幅下的字号、行高与块间距保持单一事实来源。
+ */
+export function getExcerptTypographyMetrics(
+  aspectRatio: ExcerptCardAspectRatio
+): ExcerptTypographyMetrics {
+  const baseFontSize = aspectRatio === '16:9' ? 15 : 16;
+  const h1 = Math.round(baseFontSize * 1.32);
+  const h2 = Math.round(baseFontSize * 1.18);
+  const h3 = Math.round(baseFontSize * 1.08);
+  const quoteFontSize = Math.max(13, baseFontSize - 1);
+  const codeFontSize = Math.max(12, baseFontSize - 2);
+
+  return {
+    baseFontSize,
+    headingSizes: { 1: h1, 2: h2, 3: h3 },
+    headingLineHeights: {
+      1: Math.round(h1 * 1.42),
+      2: Math.round(h2 * 1.42),
+      3: Math.round(h3 * 1.42),
+    },
+    headingSpacingAfter: 12,
+    paragraphFontSize: baseFontSize,
+    paragraphLineHeight: Math.round(baseFontSize * 1.72),
+    paragraphSpacingAfter: 12,
+    quoteFontSize,
+    quoteLineHeight: Math.round(quoteFontSize * 1.65),
+    quotePaddingY: 9,
+    quoteSpacingAfter: 14,
+    listFontSize: baseFontSize,
+    listLineHeight: Math.round(baseFontSize * 1.65),
+    listSpacingAfter: 8,
+    codeFontSize,
+    codeLineHeight: Math.round(codeFontSize * 1.55),
+    codePaddingY: 10,
+    codeSpacingAfter: 14,
+    dividerHeight: 14,
+    dividerSpacingAfter: 12,
+  };
+}
 
 export interface ExcerptCardRenderOptions {
   markdown: string;
@@ -311,7 +386,7 @@ function buildFontString(
 function layoutBlocks(
   blocks: readonly ExcerptBlock[],
   contentWidth: number,
-  baseFontSize: number,
+  metrics: ExcerptTypographyMetrics,
   bodyFamily: string,
   monoFamily: string,
   measureText: (text: string, font: string) => number
@@ -324,13 +399,13 @@ function layoutBlocks(
     const isLast = idx === blocks.length - 1;
 
     if (block.kind === 'divider') {
-      const blockHeight = 14;
-      const spacingAfter = isLast ? 0 : 12;
+      const blockHeight = metrics.dividerHeight;
+      const spacingAfter = isLast ? 0 : metrics.dividerSpacingAfter;
       items.push({
         block,
         lines: [],
-        fontSize: baseFontSize,
-        lineHeight: 14,
+        fontSize: metrics.baseFontSize,
+        lineHeight: metrics.dividerHeight,
         blockHeight,
         spacingAfter,
       });
@@ -339,9 +414,8 @@ function layoutBlocks(
     }
 
     if (block.kind === 'heading') {
-      const scale = block.level === 1 ? 1.32 : block.level === 2 ? 1.18 : 1.08;
-      const fontSize = Math.round(baseFontSize * scale);
-      const lineHeight = Math.round(fontSize * 1.42);
+      const fontSize = metrics.headingSizes[block.level];
+      const lineHeight = metrics.headingLineHeights[block.level];
       const lines = wrapInlineRuns(
         block.runs,
         contentWidth,
@@ -352,15 +426,15 @@ function layoutBlocks(
         measureText
       );
       const blockHeight = lines.length * lineHeight;
-      const spacingAfter = isLast ? 0 : 12;
+      const spacingAfter = isLast ? 0 : metrics.headingSpacingAfter;
       items.push({ block, lines, fontSize, lineHeight, blockHeight, spacingAfter });
       totalHeight += blockHeight + spacingAfter;
       continue;
     }
 
     if (block.kind === 'quote') {
-      const fontSize = Math.max(13, baseFontSize - 1);
-      const lineHeight = Math.round(fontSize * 1.65);
+      const fontSize = metrics.quoteFontSize;
+      const lineHeight = metrics.quoteLineHeight;
       const innerWidth = Math.max(60, contentWidth - 28);
       const lines = wrapInlineRuns(
         block.runs,
@@ -376,16 +450,16 @@ function layoutBlocks(
               ),
         measureText
       );
-      const blockHeight = lines.length * lineHeight + 18;
-      const spacingAfter = isLast ? 0 : 14;
+      const blockHeight = lines.length * lineHeight + metrics.quotePaddingY * 2;
+      const spacingAfter = isLast ? 0 : metrics.quoteSpacingAfter;
       items.push({ block, lines, fontSize, lineHeight, blockHeight, spacingAfter });
       totalHeight += blockHeight + spacingAfter;
       continue;
     }
 
     if (block.kind === 'list') {
-      const fontSize = baseFontSize;
-      const lineHeight = Math.round(fontSize * 1.65);
+      const fontSize = metrics.listFontSize;
+      const lineHeight = metrics.listLineHeight;
       const innerWidth = Math.max(60, contentWidth - 24);
       const lines = wrapInlineRuns(
         block.runs,
@@ -402,15 +476,15 @@ function layoutBlocks(
         measureText
       );
       const blockHeight = lines.length * lineHeight;
-      const spacingAfter = isLast ? 0 : 8;
+      const spacingAfter = isLast ? 0 : metrics.listSpacingAfter;
       items.push({ block, lines, fontSize, lineHeight, blockHeight, spacingAfter });
       totalHeight += blockHeight + spacingAfter;
       continue;
     }
 
     if (block.kind === 'codeblock') {
-      const fontSize = Math.max(12, baseFontSize - 2);
-      const lineHeight = Math.round(fontSize * 1.55);
+      const fontSize = metrics.codeFontSize;
+      const lineHeight = metrics.codeLineHeight;
       const innerWidth = Math.max(60, contentWidth - 24);
       const codeFont = buildFontString(fontSize, monoFamily, 400);
       const lines: WrappedLine[] = [];
@@ -423,16 +497,16 @@ function layoutBlocks(
         );
         lines.push(...wrapped);
       }
-      const blockHeight = lines.length * lineHeight + 20;
-      const spacingAfter = isLast ? 0 : 14;
+      const blockHeight = lines.length * lineHeight + metrics.codePaddingY * 2;
+      const spacingAfter = isLast ? 0 : metrics.codeSpacingAfter;
       items.push({ block, lines, fontSize, lineHeight, blockHeight, spacingAfter });
       totalHeight += blockHeight + spacingAfter;
       continue;
     }
 
     // paragraph
-    const fontSize = baseFontSize;
-    const lineHeight = Math.round(fontSize * 1.72);
+    const fontSize = metrics.paragraphFontSize;
+    const lineHeight = metrics.paragraphLineHeight;
     const lines = wrapInlineRuns(
       block.runs,
       contentWidth,
@@ -448,7 +522,7 @@ function layoutBlocks(
       measureText
     );
     const blockHeight = lines.length * lineHeight;
-    const spacingAfter = isLast ? 0 : 12;
+    const spacingAfter = isLast ? 0 : metrics.paragraphSpacingAfter;
     items.push({ block, lines, fontSize, lineHeight, blockHeight, spacingAfter });
     totalHeight += blockHeight + spacingAfter;
   }
@@ -543,7 +617,7 @@ export async function renderExcerptCardToPngBlob(
   const contentWidth = cardWidth - cardPaddingX * 2;
 
   const blocks = parseExcerptMarkdown(options.markdown);
-  const baseFontSize = options.aspectRatio === '16:9' ? 15 : 16;
+  const typographyMetrics = getExcerptTypographyMetrics(options.aspectRatio);
 
   // 创建临时测量上下文
   const measureCanvas = document.createElement('canvas');
@@ -561,7 +635,7 @@ export async function renderExcerptCardToPngBlob(
       ? blocks
       : [{ kind: 'paragraph', runs: [{ kind: 'text', text: '暂无摘录内容' }] }],
     contentWidth,
-    baseFontSize,
+    typographyMetrics,
     bodyFamily,
     monoFamily,
     measureText

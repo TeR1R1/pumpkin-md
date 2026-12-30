@@ -491,6 +491,9 @@ export function useAppSlices(domains: AppDomainBundle) {
         source?: ExcerptCardSourceKind;
       }) => {
         const { editorState: curEditor, workspaceSync: curSync } = latestRef.current;
+        if (!curEditor.expExcerptCardStudio) {
+          curEditor.setExpExcerptCardStudio(true);
+        }
         const activeDoc = curEditor.currentDoc;
         const explicitText = payload?.text?.trim();
         if (explicitText) {
@@ -1944,6 +1947,11 @@ export function useAppSlices(domains: AppDomainBundle) {
       quoteBlockStyle: editorState.quoteBlockStyle,
       splitMode: editorState.slideProjectorSplitMode,
       onChangeSplitMode: editorState.setSlideProjectorSplitMode,
+      rememberLaser: editorState.slideProjectorRememberLaser,
+      persistedLaserEnabled: editorState.slideProjectorLaserEnabled,
+      onChangePersistedLaserEnabled: editorState.setSlideProjectorLaserEnabled,
+      fontScale: editorState.slideProjectorFontScale,
+      controlBarMode: editorState.slideProjectorControlBarMode,
       showMermaidDiagrams: editorState.showMermaidDiagrams,
       onMermaidClick: editorState.setMermaidViewer,
       showToast: actions.showToast,
@@ -1968,6 +1976,11 @@ export function useAppSlices(domains: AppDomainBundle) {
       editorState.quoteBlockStyle,
       editorState.slideProjectorSplitMode,
       editorState.setSlideProjectorSplitMode,
+      editorState.slideProjectorRememberLaser,
+      editorState.slideProjectorLaserEnabled,
+      editorState.setSlideProjectorLaserEnabled,
+      editorState.slideProjectorFontScale,
+      editorState.slideProjectorControlBarMode,
       editorState.showMermaidDiagrams,
       editorState.setMermaidViewer,
       actions.showToast,
@@ -1978,25 +1991,56 @@ export function useAppSlices(domains: AppDomainBundle) {
     setExcerptCardSession((prev) => (prev.open ? { ...prev, open: false } : prev));
   }, []);
 
+  const excerptCardOpen = editorState.expExcerptCardStudio && excerptCardSession.open;
+
   const excerptCardSlice = useMemo(
     () => ({
-      open: excerptCardSession.open,
+      open: excerptCardOpen,
       onClose: handleExcerptCardClose,
-      excerptText: excerptCardSession.open ? excerptCardSession.excerptText : '',
+      excerptText: excerptCardOpen ? excerptCardSession.excerptText : '',
       sourceKind: excerptCardSession.sourceKind,
-      docTitle: excerptCardSession.open ? excerptCardSession.docTitle : '',
-      docPath: excerptCardSession.open ? excerptCardSession.docPath : undefined,
+      docTitle: excerptCardOpen ? excerptCardSession.docTitle : '',
+      docPath: excerptCardOpen ? excerptCardSession.docPath : undefined,
       darkMode: editorState.darkMode,
       colorPreset: editorState.colorPreset,
       fontStyle: editorState.fontStyle,
+      aspectRatio: editorState.excerptCardAspectRatio,
+      onChangeAspectRatio: editorState.setExcerptCardAspectRatio,
+      paddingPreset: editorState.excerptCardPaddingPreset,
+      onChangePaddingPreset: editorState.setExcerptCardPaddingPreset,
+      exportScale: editorState.excerptCardExportScale,
+      onChangeExportScale: editorState.setExcerptCardExportScale,
+      showTitle: editorState.excerptCardShowTitle,
+      onChangeShowTitle: editorState.setExcerptCardShowTitle,
+      showDate: editorState.excerptCardShowDate,
+      onChangeShowDate: editorState.setExcerptCardShowDate,
+      showWordCount: editorState.excerptCardShowWordCount,
+      onChangeShowWordCount: editorState.setExcerptCardShowWordCount,
+      signature: editorState.excerptCardSignature,
+      onChangeSignature: editorState.setExcerptCardSignature,
       showToast: actions.showToast,
     }),
     [
+      excerptCardOpen,
       excerptCardSession,
       handleExcerptCardClose,
       editorState.darkMode,
       editorState.colorPreset,
       editorState.fontStyle,
+      editorState.excerptCardAspectRatio,
+      editorState.setExcerptCardAspectRatio,
+      editorState.excerptCardPaddingPreset,
+      editorState.setExcerptCardPaddingPreset,
+      editorState.excerptCardExportScale,
+      editorState.setExcerptCardExportScale,
+      editorState.excerptCardShowTitle,
+      editorState.setExcerptCardShowTitle,
+      editorState.excerptCardShowDate,
+      editorState.setExcerptCardShowDate,
+      editorState.excerptCardShowWordCount,
+      editorState.setExcerptCardShowWordCount,
+      editorState.excerptCardSignature,
+      editorState.setExcerptCardSignature,
       actions.showToast,
     ]
   );

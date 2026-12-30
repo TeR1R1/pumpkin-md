@@ -13,6 +13,7 @@ import {
   getInlineCommandCandidateLabels,
   getInlineCycleSlotSpec,
   getInlineSettingCandidateLabels,
+  getPaletteDisplayName,
   isInlineProtocolUrl,
   measureInlineLabelSlotWidthEm,
   measureInlineLabelWidthEm,
@@ -621,7 +622,17 @@ describe('内联设置与功能超链接协议 (setting: / action:)', () => {
 
       for (const enumKey of Object.keys(ENUM_VALUE_LABELS) as InlineSettingKey[]) {
         const labels = getInlineSettingCandidateLabels(enumKey);
-        assert.deepEqual(labels, Object.values(ENUM_VALUE_LABELS[enumKey]));
+        if (enumKey === 'palette') {
+          assert.equal(labels.length, 8);
+          for (const darkLabel of Object.values(ENUM_VALUE_LABELS.palette)) {
+            assert.ok(labels.includes(darkLabel), `palette candidate labels should include ${darkLabel}`);
+          }
+          for (const lightLabel of ['晴空微蓝', '晨雾极光', '暖纸手稿', '墨韵素白']) {
+            assert.ok(labels.includes(lightLabel), `palette candidate labels should include ${lightLabel}`);
+          }
+        } else {
+          assert.deepEqual(labels, Object.values(ENUM_VALUE_LABELS[enumKey]));
+        }
       }
     });
 
@@ -678,6 +689,109 @@ describe('内联设置与功能超链接协议 (setting: / action:)', () => {
       assert.match(activeRule[0], /margin:\s*0\s*;/);
       assert.match(activeRule[0], /border:\s*0\s*;/);
       assert.doesNotMatch(css, /\.md-inline-cmd(?:\[[^\]]+\])?::(?:before|after)\b/);
+    });
+  });
+
+  describe('新增白名单协议、浅色模式 4 套调色盘动态中文标签与欢迎文档双端字节级同步', () => {
+    it('支持 4 项新增 setting 键与 2 项新增 action 的解析、状态解析与执行', () => {
+      const newSettingUrls = [
+        'setting:expOpticalSlideProjector',
+        'setting:expExcerptCardStudio',
+        'setting:showMermaidDiagrams',
+        'setting:showWikilinkEmbeds',
+      ];
+      for (const url of newSettingUrls) {
+        const parsed = parseInlineProtocolUrl(url);
+        assert.ok(parsed && parsed.kind === 'setting', `Expected valid setting URL: ${url}`);
+      }
+
+      const openSlide = parseInlineProtocolUrl('action:openSlideProjector');
+      const openCard = parseInlineProtocolUrl('action:openExcerptCardStudio');
+      assert.deepEqual(openSlide, {
+        kind: 'action',
+        rawUrl: 'action:openSlideProjector',
+        action: 'openSlideProjector',
+      });
+      assert.deepEqual(openCard, {
+        kind: 'action',
+        rawUrl: 'action:openExcerptCardStudio',
+        action: 'openExcerptCardStudio',
+      });
+
+      const snapshot = createSnapshot({
+        expOpticalSlideProjector: false,
+        expExcerptCardStudio: true,
+        showMermaidDiagrams: true,
+        showWikilinkEmbeds: true,
+      });
+      const { handlers } = createRecordedHandlers();
+      let slideEnabled = false;
+      let slideOpened = false;
+      let cardOpened = false;
+      let mermaidVal = true;
+      let embedVal = true;
+      handlers.setExpOpticalSlideProjector = (v: boolean) => { slideEnabled = v; };
+      handlers.openSlideProjectorShowcase = () => { slideOpened = true; };
+      handlers.openExcerptCardStudio = () => { cardOpened = true; };
+      handlers.setShowMermaidDiagrams = (v: boolean) => { mermaidVal = v; };
+      handlers.setShowWikilinkEmbeds = (v: boolean) => { embedVal = v; };
+
+      const r1 = executeInlineProtocolCommand('action:openSlideProjector', snapshot, handlers);
+      assert.equal(r1.executed, true);
+      assert.equal(slideEnabled, true);
+      assert.equal(slideOpened, true);
+
+      const r2 = executeInlineProtocolCommand('action:openExcerptCardStudio', snapshot, handlers);
+      assert.equal(r2.executed, true);
+      assert.equal(cardOpened, true);
+
+      const r3 = executeInlineProtocolCommand('setting:showMermaidDiagrams=false', snapshot, handlers);
+      assert.equal(r3.executed, true);
+      assert.equal(mermaidVal, false);
+
+      const r4 = executeInlineProtocolCommand('setting:showWikilinkEmbeds=false', snapshot, handlers);
+      assert.equal(r4.executed, true);
+      assert.equal(embedVal, false);
+    });
+
+    it('浅色模式下内嵌调色盘控件与 Toast 准确显示 4 套浅色中文名称', () => {
+      assert.equal(getPaletteDisplayName('aistudio', false), '晴空微蓝');
+      assert.equal(getPaletteDisplayName('aurora', false), '晨雾极光');
+      assert.equal(getPaletteDisplayName('editorial', false), '暖纸手稿');
+      assert.equal(getPaletteDisplayName('mono', false), '墨韵素白');
+
+      const lightSnap = createSnapshot({ darkMode: false, colorPreset: 'aistudio' });
+      const cycleCmd = parseInlineProtocolUrl('setting:palette')!;
+      const visual = resolveInlineCommandVisualState(cycleCmd, lightSnap);
+      assert.equal(visual.stateText, '晴空微蓝');
+      assert.match(visual.tooltip, /晴空微蓝/);
+
+      const optCmd = parseInlineProtocolUrl('setting:palette=editorial')!;
+      const optVisual = resolveInlineCommandVisualState(optCmd, lightSnap);
+      assert.equal(optVisual.stateText, '暖纸手稿');
+
+      const { handlers, calls } = createRecordedHandlers();
+      const execRes = executeInlineProtocolCommand('setting:palette=aurora', lightSnap, handlers);
+      assert.equal(execRes.executed, true);
+      const toastCall = calls.find((c) => c.name === 'showToast');
+      assert.equal(toastCall?.args[0], '已切换调色盘：晨雾极光');
+    });
+
+    it('欢迎文档与 server/config.ts DEFAULT_WELCOME_CONTENT 保持字节级一致并涵盖全部新增入口', () => {
+      const welcomePath = path.resolve(process.cwd(), "TeRiRi's Home/欢迎使用.txt");
+      const welcomeContent = fs.readFileSync(welcomePath, 'utf-8');
+      assert.equal(
+        welcomeContent,
+        DEFAULT_WELCOME_CONTENT,
+        "TeRiRi's Home/欢迎使用.txt 必须与 server/config.ts 中的 DEFAULT_WELCOME_CONTENT 保持字节级一致"
+      );
+      assert.doesNotMatch(welcomeContent, /五座按需光学微仪器/);
+      assert.match(welcomeContent, /action:openSlideProjector/);
+      assert.match(welcomeContent, /action:openExcerptCardStudio/);
+      assert.match(welcomeContent, /setting:expOpticalSlideProjector/);
+      assert.match(welcomeContent, /setting:expExcerptCardStudio/);
+      assert.match(welcomeContent, /setting:showMermaidDiagrams/);
+      assert.match(welcomeContent, /setting:showWikilinkEmbeds/);
     });
   });
 });
