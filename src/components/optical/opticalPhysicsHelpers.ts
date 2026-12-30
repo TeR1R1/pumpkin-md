@@ -1,3 +1,10 @@
+import type { Transition } from 'motion/react';
+import type { AnimPresetId } from '../../types/editor';
+import {
+  INSTANT_TRANSITION,
+  SMOOTH_EASE,
+  WRITING_EASE,
+} from '../../theme/motion';
 import type { SoundscapeSpectrumEnvelope } from '../../utils/ambientSoundscapeEngine';
 import type { SoundscapeMix } from '../../utils/soundscapeResonatorHelpers';
 
@@ -193,4 +200,199 @@ export function stepDampedSoundscapeMix(input: {
     nextMix.fire === input.target.fire;
 
   return { mix: nextMix, settled };
+}
+
+export const MAX_LASER_TRAIL_POINTS = 7;
+export const LASER_TRAIL_TTL_MS = 220;
+export const LASER_TRAIL_BASE_SIZE_PX = 16;
+export const LASER_TRAIL_MAX_OPACITY = 0.65;
+export const LASER_EXIT_FADE_RATIO = 0.6;
+export const SLIDE_PROJECTOR_SHIFT_PX = 22;
+
+export interface LaserTrailSample {
+  id: number;
+  x: number;
+  y: number;
+  ts: number;
+}
+
+export interface LaserTrailVisual {
+  opacity: number;
+  scale: number;
+  progress: number;
+  alive: boolean;
+}
+
+/**
+ * 计算接入全局动效倍速 `animDurationScale` 后的激光余晖有效存活时长（毫秒）。
+ */
+export function computeLaserEffectiveTtlMs(
+  animDurationScale = 1,
+  baseTtlMs = LASER_TRAIL_TTL_MS
+): number {
+  const safeBase =
+    typeof baseTtlMs === 'number' && Number.isFinite(baseTtlMs) && baseTtlMs > 0
+      ? baseTtlMs
+      : LASER_TRAIL_TTL_MS;
+  const safeScale = clampSoundscapeDurationScale(animDurationScale);
+  return Number((safeBase * safeScale).toFixed(2));
+}
+
+/**
+ * 清理已超过有效存活时间的激光尾迹采样点，并限制最大点数。
+ */
+export function pruneLaserTrailPoints(
+  points: readonly LaserTrailSample[],
+  nowMs: number,
+  effectiveTtlMs: number,
+  maxPoints = MAX_LASER_TRAIL_POINTS
+): LaserTrailSample[] {
+  if (!Array.isArray(points) || points.length === 0 || effectiveTtlMs <= 0) {
+    return [];
+  }
+  const alive = points.filter((pt) => {
+    const elapsed = Math.max(0, nowMs - pt.ts);
+    return elapsed < effectiveTtlMs;
+  });
+  if (alive.length <= maxPoints) {
+    return alive;
+  }
+  return alive.slice(alive.length - maxPoints);
+}
+
+/**
+ * 基于时间差 `(nowMs - pt.ts) / effectiveTtlMs` 计算单个激光尾迹点的连续视觉衰减参数。
+ */
+export function computeLaserTrailSampleVisual(
+  pt: LaserTrailSample,
+  nowMs: number,
+  effectiveTtlMs: number
+): LaserTrailVisual {
+  if (effectiveTtlMs <= 0) {
+    return { opacity: 0, scale: 0, progress: 1, alive: false };
+  }
+  const elapsed = Math.max(0, nowMs - pt.ts);
+  const progress = Math.min(1, elapsed / effectiveTtlMs);
+  const remaining = Math.max(0, 1 - progress);
+  return {
+    opacity: remaining * LASER_TRAIL_MAX_OPACITY,
+    scale: 0.375 + 0.625 * remaining,
+    progress,
+    alive: progress < 1,
+  };
+}
+
+/**
+ * 计算激光光标离开舞台后的柔和淡出透明度（按 `effectiveTtlMs * 0.6` 线性归零）。
+ */
+export function computeLaserExitFadeOpacity(
+  leaveStartTs: number | null,
+  nowMs: number,
+  effectiveTtlMs: number
+): number {
+  if (leaveStartTs === null) return 1;
+  const fadeDurationMs = effectiveTtlMs * LASER_EXIT_FADE_RATIO;
+  if (fadeDurationMs <= 0) return 0;
+  const elapsed = Math.max(0, nowMs - leaveStartTs);
+  const progress = Math.min(1, elapsed / fadeDurationMs);
+  return Math.max(0, 1 - progress);
+}
+
+export interface SlideProjectorPageMotionInput {
+  animPreset: AnimPresetId;
+  animDurationScale: number;
+  uiFastSwapTransition?: Transition;
+  instrumentSpring?: Transition;
+  disableMotionEffects: boolean;
+}
+
+export interface SlideProjectorPageMotionResult {
+  variants: {
+    enter: (direction: number) => { opacity: number; x: number };
+    center: { opacity: number; x: number };
+    exit: (direction: number) => { opacity: number; x: number };
+  };
+  transition: Transition;
+}
+
+/**
+ * 光学幻灯片放映器翻页动效纯函数：
+ * - 全面响应全局 `animPreset`、`animDurationScale`、`reducedMotion`/`instantMorph`；
+ * - 移除了 `Math.max(0.12, ...)` 硬编码时长下限，低倍速下忠实按比例缩放；
+ * - 输出函数式 `variants` 配合 `AnimatePresence custom={direction}` 杜绝快速反向翻页退场穿帮。
+ */
+export function buildSlideProjectorPageMotion(
+  input: SlideProjectorPageMotionInput
+): SlideProjectorPageMotionResult {
+  if (input.disableMotionEffects || input.animPreset === 'minimal') {
+    return {
+      variants: {
+        enter: () => ({ opacity: 0, x: 0 }),
+        center: { opacity: 1, x: 0 },
+        exit: () => ({ opacity: 0, x: 0 }),
+      },
+      transition: INSTANT_TRANSITION,
+    };
+  }
+
+  const safeScale = clampSoundscapeDurationScale(input.animDurationScale);
+  const shift = SLIDE_PROJECTOR_SHIFT_PX;
+
+  const variants = {
+    enter: (direction: number) => ({
+      opacity: 0,
+      x: direction >= 0 ? shift : -shift,
+    }),
+    center: {
+      opacity: 1,
+      x: 0,
+    },
+    exit: (direction: number) => ({
+      opacity: 0,
+      x: direction >= 0 ? -shift : shift,
+    }),
+  };
+
+  let transition: Transition;
+  if (input.animPreset === 'smooth') {
+    transition = {
+      type: 'tween',
+      ease: SMOOTH_EASE,
+      duration: Number((0.22 * safeScale).toFixed(3)),
+    };
+  } else if (input.animPreset === 'snappy') {
+    transition = input.uiFastSwapTransition ?? {
+      type: 'tween',
+      ease: WRITING_EASE,
+      duration: Number((0.11 * safeScale).toFixed(3)),
+    };
+  } else {
+    const baseSpring =
+      input.instrumentSpring &&
+      typeof input.instrumentSpring === 'object' &&
+      'type' in input.instrumentSpring &&
+      input.instrumentSpring.type === 'spring'
+        ? input.instrumentSpring
+        : undefined;
+    transition = {
+      type: 'spring',
+      stiffness:
+        typeof baseSpring?.stiffness === 'number'
+          ? Math.round(baseSpring.stiffness * 1.45)
+          : 246,
+      damping:
+        typeof baseSpring?.damping === 'number'
+          ? Math.round(baseSpring.damping * 1.15)
+          : 28,
+      mass:
+        typeof baseSpring?.mass === 'number'
+          ? Math.max(0.1, Number((baseSpring.mass * 0.72).toFixed(2)))
+          : Math.max(0.1, Number((0.62 * safeScale).toFixed(2))),
+    };
+  }
+
+  return {
+    variants,
+    transition,
+  };
 }

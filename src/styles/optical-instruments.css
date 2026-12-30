@@ -236,6 +236,7 @@
 [data-md-instant-morph="true"] .prism-complete-sweep,
 [data-md-instant-morph="true"] .slide-projector-laser-trail {
   animation: none !important;
+  transition: none !important;
   opacity: 0 !important;
 }
 
@@ -258,6 +259,7 @@
   .prism-complete-sweep,
   .slide-projector-laser-trail {
     animation: none !important;
+    transition: none !important;
     opacity: 0 !important;
   }
 
