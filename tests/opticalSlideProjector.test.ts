@@ -241,6 +241,31 @@ describe('OpticalSlideProjector — 闭合零开销短路、偏好校验与无�
     assert.equal(areOpticalSlideProjectorPropsEqual(closedA, openA), false);
     assert.equal(areOpticalSlideProjectorPropsEqual(openA, openB), false);
     assert.equal(areOpticalSlideProjectorPropsEqual(openA, { ...openA }), true);
+
+    // 新增 showMermaidDiagrams 与 onMermaidClick：闭合态仍零开销短路，开启态精准响应变更
+    const onMermaidA = () => {};
+    const onMermaidB = () => {};
+    assert.equal(
+      areOpticalSlideProjectorPropsEqual(
+        createBaseProps({ open: false, showMermaidDiagrams: true, onMermaidClick: onMermaidA }),
+        createBaseProps({ open: false, showMermaidDiagrams: false, onMermaidClick: onMermaidB })
+      ),
+      true
+    );
+    assert.equal(
+      areOpticalSlideProjectorPropsEqual(
+        createBaseProps({ open: true, showMermaidDiagrams: true, onMermaidClick: onMermaidA }),
+        createBaseProps({ open: true, showMermaidDiagrams: false, onMermaidClick: onMermaidA })
+      ),
+      false
+    );
+    assert.equal(
+      areOpticalSlideProjectorPropsEqual(
+        createBaseProps({ open: true, showMermaidDiagrams: true, onMermaidClick: onMermaidA }),
+        createBaseProps({ open: true, showMermaidDiagrams: true, onMermaidClick: onMermaidB })
+      ),
+      false
+    );
   });
 
   it('normalizeSlideProjectorSplitMode 仅接受合法策略并安全回退默认值', () => {
@@ -766,5 +791,65 @@ describe('OpticalSlideProjector — 纯函数键盘路由、原生控件防劫�
     assert.match(dialogSrc, /resolveOverviewGridColumns\(/);
     assert.match(dialogSrc, /aria-current=\{isCurrent \? 'page' : undefined\}/);
     assert.match(dialogSrc, /scaleX\(2\.2\) scaleY\(1\)/);
+  });
+
+  it('光学幻灯片放映器尊重 showMermaidDiagrams、透传 colorPreset 与 onMermaidClick', () => {
+    const mermaidSource = 'graph TD\n  S1[幻灯片] --> S2[光学看图器]';
+    const slideDoc = `# Mermaid 演示页\n\n\`\`\`mermaid\n${mermaidSource}\n\`\`\`\n`;
+
+    // 默认（向后兼容）与显式开启时均渲染 Mermaid 图表块并沿用当前色板强调色
+    const enabledHtml = renderToStaticMarkup(
+      React.createElement(
+        MotionConfigProvider,
+        null,
+        React.createElement(
+          OpticalSlideProjectorDialog,
+          createBaseProps({
+            docContent: slideDoc,
+            cursorLine: 1,
+            darkMode: true,
+            colorPreset: 'aurora',
+            activePalette: DARK_PALETTES.aurora,
+            showMermaidDiagrams: true,
+            onMermaidClick: () => {},
+          })
+        )
+      )
+    );
+    assert.match(enabledHtml, /data-mermaid-block="true"/);
+    assert.match(enabledHtml, /data-testid="mermaid-diagram-block"/);
+
+    // 关闭开关时回退为普通高亮代码块，不渲染 Mermaid 图表块
+    const disabledHtml = renderToStaticMarkup(
+      React.createElement(
+        MotionConfigProvider,
+        null,
+        React.createElement(
+          OpticalSlideProjectorDialog,
+          createBaseProps({
+            docContent: slideDoc,
+            cursorLine: 1,
+            darkMode: true,
+            colorPreset: 'aurora',
+            activePalette: DARK_PALETTES.aurora,
+            showMermaidDiagrams: false,
+          })
+        )
+      )
+    );
+    assert.doesNotMatch(disabledHtml, /data-mermaid-block="true"/);
+    assert.match(disabledHtml, /data-testid="rich-code-block-pre"/);
+
+    // 校验 useAppSlices 与 OpticalSlideProjectorDialog 全链路透传
+    const slicesSrc = readSrc('src/hooks/useAppSlices.ts');
+    assert.match(
+      slicesSrc,
+      /slideProjectorSlice = useMemo\([\s\S]*?showMermaidDiagrams:\s*editorState\.showMermaidDiagrams[\s\S]*?onMermaidClick:\s*editorState\.setMermaidViewer/
+    );
+    const dialogSrc = readSrc('src/components/optical/OpticalSlideProjectorDialog.tsx');
+    assert.match(
+      dialogSrc,
+      /renderRichLiveMarkdown\([\s\S]*?colorPreset,[\s\S]*?showMermaidDiagrams,[\s\S]*?onMermaidClick,/
+    );
   });
 });

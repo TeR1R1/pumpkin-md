@@ -121,6 +121,7 @@ const INTERFACE_DISPLAY_ITEM_IDS = [
   'item:footnote-preview',
   'item:rich-preview-dock',
   'item:wikilink-embeds',
+  'item:mermaid-diagrams',
   'item:frontmatter-display',
 ];
 

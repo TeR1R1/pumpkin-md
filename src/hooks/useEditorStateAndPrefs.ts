@@ -316,6 +316,7 @@ export function useEditorStateAndPrefs() {
   const themeState = useThemeAndPaletteState({ colorPreset, fontStyle });
   const quickSettingPinsAndDrafts = useQuickSettingPinsAndDrafts();
   const uiOverlayState = useUiOverlayState();
+  useEffect(() => { if (!coreFeaturePrefs.showMermaidDiagrams) uiOverlayState.setMermaidViewer(null); }, [coreFeaturePrefs.showMermaidDiagrams, uiOverlayState.setMermaidViewer]);
   const docDerivedMetrics = useDocumentDerivedMetrics({
     tabs, activeTabPath, tree, collapsedHeadingsByDoc,
     expTableAlign, zenWidth, fontSize, lineHeight, codeBlockLineHeight,
@@ -522,7 +523,7 @@ export function useEditorStateAndPrefs() {
       setCnPunctuationRules, setExpSmoothCaret, setCaretStyle, setExpCaretTrail,
       setExpCaretBeacon, setPinnedQuickSettingIds,
       setVersionHistoryAutoSnapshot: coreFeaturePrefs.setVersionHistoryAutoSnapshot, setVersionHistoryIntervalMinutes: coreFeaturePrefs.setVersionHistoryIntervalMinutes, setVersionHistoryMaxSnapshots: coreFeaturePrefs.setVersionHistoryMaxSnapshots,
-      setShowWikilinkEmbeds: coreFeaturePrefs.setShowWikilinkEmbeds, setWikilinkEmbedDefaultCollapsed: coreFeaturePrefs.setWikilinkEmbedDefaultCollapsed,
+      setShowWikilinkEmbeds: coreFeaturePrefs.setShowWikilinkEmbeds, setWikilinkEmbedDefaultCollapsed: coreFeaturePrefs.setWikilinkEmbedDefaultCollapsed, setShowMermaidDiagrams: coreFeaturePrefs.setShowMermaidDiagrams, setMermaidEditFoldPreview: coreFeaturePrefs.setMermaidEditFoldPreview,
       setLongSentenceThreshold: coreFeaturePrefs.setLongSentenceThreshold, setWritingHeatmapBgCollect: coreFeaturePrefs.setWritingHeatmapBgCollect, setWritingHeatmapSyncWordGoal: coreFeaturePrefs.setWritingHeatmapSyncWordGoal,
       setDailyNoteCustomTemplate: coreFeaturePrefs.setDailyNoteCustomTemplate, setDailyNoteAutoOpenOnStart: coreFeaturePrefs.setDailyNoteAutoOpenOnStart,
       setExpOpticalSlideProjector: coreFeaturePrefs.setExpOpticalSlideProjector, setSlideProjectorSplitMode: coreFeaturePrefs.setSlideProjectorSplitMode, setTypographyFormatRules: coreFeaturePrefs.setTypographyFormatRules, setAutoFormatOnSave: coreFeaturePrefs.setAutoFormatOnSave,

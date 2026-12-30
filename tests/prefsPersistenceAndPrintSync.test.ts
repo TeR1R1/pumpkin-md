@@ -70,6 +70,8 @@ function createRecordingSetters() {
     showRichPreviewDock: true,
     showWikilinkEmbeds: true,
     wikilinkEmbedDefaultCollapsed: false,
+    showMermaidDiagrams: true,
+    mermaidEditFoldPreview: true,
     frontmatterDisplayMode: 'collapsed',
     dailyNoteFolder: 'Daily',
     dailyNoteDateFormat: 'YYYY-MM-DD',
@@ -180,6 +182,8 @@ function createRecordingSetters() {
     setShowRichPreviewDock: makeSetter('showRichPreviewDock'),
     setShowWikilinkEmbeds: makeSetter('showWikilinkEmbeds'),
     setWikilinkEmbedDefaultCollapsed: makeSetter('wikilinkEmbedDefaultCollapsed'),
+    setShowMermaidDiagrams: makeSetter('showMermaidDiagrams'),
+    setMermaidEditFoldPreview: makeSetter('mermaidEditFoldPreview'),
     setFrontmatterDisplayMode: makeSetter('frontmatterDisplayMode'),
     setDailyNoteFolder: makeSetter('dailyNoteFolder'),
     setDailyNoteDateFormat: makeSetter('dailyNoteDateFormat'),
@@ -502,6 +506,72 @@ describe('跨标签页 storage 事件实时同步与防回写循环', () => {
     });
     assert.equal(writesAfterClear, 0);
   });
+
+  it('跨标签页同步 teriri_ui_mermaid_diagrams 与 teriri_ui_mermaid_edit_fold 且防回写循环', () => {
+    const { state, setters } = createRecordingSetters();
+    const handlers = buildManagedPrefSyncHandlers(setters);
+    const storage = createMemoryStorage();
+    const cache = new Map<string, string>([
+      ['teriri_ui_mermaid_diagrams', 'true'],
+      ['teriri_ui_mermaid_edit_fold', 'true'],
+    ]);
+
+    assert.equal(
+      applyStorageEventToPrefs({
+        event: { key: 'teriri_ui_mermaid_diagrams', newValue: 'false' },
+        cache,
+        handlers,
+      }),
+      1
+    );
+    assert.equal(state.showMermaidDiagrams, false);
+    assert.equal(cache.get('teriri_ui_mermaid_diagrams'), 'false');
+
+    assert.equal(
+      applyStorageEventToPrefs({
+        event: { key: 'teriri_ui_mermaid_edit_fold', newValue: 'false' },
+        cache,
+        handlers,
+      }),
+      1
+    );
+    assert.equal(state.mermaidEditFoldPreview, false);
+    assert.equal(cache.get('teriri_ui_mermaid_edit_fold'), 'false');
+
+    // 回填 cache 后，syncPersistedPrefs 必须零回写
+    const writeBackCount = syncPersistedPrefs({
+      entries: [
+        ['teriri_ui_mermaid_diagrams', String(state.showMermaidDiagrams)],
+        ['teriri_ui_mermaid_edit_fold', String(state.mermaidEditFoldPreview)],
+      ],
+      cache,
+      hasInitialized: true,
+      storage,
+    });
+    assert.equal(writeBackCount, 0);
+    assert.equal(storage.writes.length, 0);
+
+    // 非法外部存储值安全回退为默认 true
+    applyStorageEventToPrefs({
+      event: { key: 'teriri_ui_mermaid_diagrams', newValue: 'corrupted' },
+      cache,
+      handlers,
+    });
+    applyStorageEventToPrefs({
+      event: { key: 'teriri_ui_mermaid_edit_fold', newValue: null },
+      cache,
+      handlers,
+    });
+    assert.equal(state.showMermaidDiagrams, true);
+    assert.equal(state.mermaidEditFoldPreview, true);
+
+    const prefsSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/hooks/useEditorStateAndPrefs.ts'),
+      'utf-8'
+    );
+    assert.match(prefsSrc, /setShowMermaidDiagrams:\s*coreFeaturePrefs\.setShowMermaidDiagrams/);
+    assert.match(prefsSrc, /setMermaidEditFoldPreview:\s*coreFeaturePrefs\.setMermaidEditFoldPreview/);
+  });
 });
 
 describe('PrintDocumentView 代码块排版偏好透传', () => {
@@ -618,6 +688,56 @@ describe('PrintDocumentView 代码块排版偏好透传', () => {
     assert.match(
       appSrc,
       /<PrintDocumentView[\s\S]*?frontmatterDisplayMode=\{editorState\.frontmatterDisplayMode\}/
+    );
+  });
+
+  it('PrintDocumentView 尊重 showMermaidDiagrams 开关（默认开启，关闭时跳过预加载并回退代码块）', () => {
+    const mermaidDoc = '# 图表打印测试\n\n```mermaid\ngraph TD\n  A[输入] --> B[输出]\n```\n';
+    const baseProps = {
+      job: {
+        title: 'Mermaid 打印测试',
+        content: mermaidDoc,
+      },
+      colorPreset: 'aistudio' as const,
+      fontStyle: 'sans' as const,
+      fontSize: 18,
+      lineHeight: 1.8,
+      codeBlockLineHeight: 1.6,
+      tableVisualStyle: 'minimal' as const,
+      codeBlockStyle: 'card' as const,
+      codeBlockIndent: 1,
+      quoteBlockStyle: 'accent-bar' as const,
+      onPrintComplete: () => {},
+    };
+
+    // 默认（向后兼容）为开启状态，渲染 Mermaid 图表块
+    const defaultHtml = renderToStaticMarkup(
+      React.createElement(PrintDocumentView, baseProps)
+    );
+    assert.match(defaultHtml, /data-mermaid-block="true"/);
+
+    // 显式关闭时回退为普通高亮代码块，不渲染 Mermaid 块
+    const disabledHtml = renderToStaticMarkup(
+      React.createElement(PrintDocumentView, {
+        ...baseProps,
+        showMermaidDiagrams: false,
+      })
+    );
+    assert.doesNotMatch(disabledHtml, /data-mermaid-block="true"/);
+    assert.match(disabledHtml, /data-testid="rich-code-block-pre"/);
+
+    const printSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/PrintDocumentView.tsx'),
+      'utf-8'
+    );
+    assert.match(printSrc, /showMermaidDiagrams\s*\?\s*collectMermaidForPrint\(lines\)\s*:\s*\[\]/);
+    assert.match(printSrc, /if\s*\(!showMermaidDiagrams\s*\|\|\s*mermaidItems\.length === 0\)/);
+    assert.doesNotMatch(printSrc, /showMermaidDiagrams:\s*true/);
+
+    const appSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf-8');
+    assert.match(
+      appSrc,
+      /<PrintDocumentView[\s\S]*?showMermaidDiagrams=\{editorState\.showMermaidDiagrams\}/
     );
   });
 });

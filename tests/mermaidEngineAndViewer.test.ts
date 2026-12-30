@@ -768,4 +768,24 @@ describe('Mermaid 光学看图器键盘路由守卫、方向键平移与三组�
       /data-testid="mermaid-error-banner"[\s\S]{0,80}role="alert"/
     );
   });
+
+  it('关闭 showMermaidDiagrams 时自动退场已打开的 mermaidViewer，且设置卡片注册 item:mermaid-diagrams', () => {
+    const prefsSrc = readSrc('src/hooks/useEditorStateAndPrefs.ts');
+    assert.match(
+      prefsSrc,
+      /if\s*\(!coreFeaturePrefs\.showMermaidDiagrams\)\s*uiOverlayState\.setMermaidViewer\(null\)/
+    );
+
+    const workspaceSrc = readSrc('src/components/settings/domains/workspace.tsx');
+    assert.match(
+      workspaceSrc,
+      /const INTERFACE_DISPLAY_ITEM_IDS\s*=\s*\[[\s\S]*?'item:mermaid-diagrams'[\s\S]*?\];/
+    );
+
+    // 确认看图器保留模态栈注册与光学动效令牌
+    const viewerSrc = readSrc('src/components/optical/MermaidOpticalViewerDialog.tsx');
+    assert.match(viewerSrc, /mode:\s*'modal'/);
+    assert.match(viewerSrc, /instrumentSpring/);
+    assert.match(viewerSrc, /uiScrimTransition/);
+  });
 });

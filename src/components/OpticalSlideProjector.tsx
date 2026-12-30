@@ -8,6 +8,7 @@ import type {
   SlideProjectorSplitMode,
   TableVisualStyleId,
 } from '../types/editor';
+import type { MermaidViewerState } from '../utils/mermaidLoader';
 
 export interface OpticalSlideProjectorProps {
   open: boolean;
@@ -29,6 +30,8 @@ export interface OpticalSlideProjectorProps {
   quoteBlockStyle: QuoteBlockStyleId;
   splitMode: SlideProjectorSplitMode;
   onChangeSplitMode: (mode: SlideProjectorSplitMode) => void;
+  showMermaidDiagrams?: boolean;
+  onMermaidClick?: (state: MermaidViewerState) => void;
   showToast?: (msg: string) => void;
 }
 
@@ -70,6 +73,8 @@ export function areOpticalSlideProjectorPropsEqual(
     prev.quoteBlockStyle === next.quoteBlockStyle &&
     prev.splitMode === next.splitMode &&
     prev.onChangeSplitMode === next.onChangeSplitMode &&
+    prev.showMermaidDiagrams === next.showMermaidDiagrams &&
+    prev.onMermaidClick === next.onMermaidClick &&
     prev.showToast === next.showToast
   );
 }

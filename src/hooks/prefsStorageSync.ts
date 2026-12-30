@@ -115,6 +115,8 @@ export interface ManagedPrefSetters {
   setVersionHistoryMaxSnapshots: React.Dispatch<React.SetStateAction<number>>;
   setShowWikilinkEmbeds: React.Dispatch<React.SetStateAction<boolean>>;
   setWikilinkEmbedDefaultCollapsed: React.Dispatch<React.SetStateAction<boolean>>;
+  setShowMermaidDiagrams: React.Dispatch<React.SetStateAction<boolean>>;
+  setMermaidEditFoldPreview: React.Dispatch<React.SetStateAction<boolean>>;
   setLiveMarkdown: React.Dispatch<React.SetStateAction<boolean>>;
   setReadableMdMode: React.Dispatch<React.SetStateAction<boolean>>;
   setExplorerPinned: React.Dispatch<React.SetStateAction<boolean>>;
@@ -330,6 +332,8 @@ export function buildManagedPrefSyncHandlers(
     },
     teriri_ui_wikilink_embeds: makeBoolHandler(setters.setShowWikilinkEmbeds, true),
     teriri_ui_wikilink_embed_collapsed: makeBoolHandler(setters.setWikilinkEmbedDefaultCollapsed, false),
+    teriri_ui_mermaid_diagrams: makeBoolHandler(setters.setShowMermaidDiagrams, true),
+    teriri_ui_mermaid_edit_fold: makeBoolHandler(setters.setMermaidEditFoldPreview, true),
     teriri_live_md: makeBoolHandler(setters.setLiveMarkdown, true),
     teriri_readable_md: makeBoolHandler(setters.setReadableMdMode, false),
     teriri_explorer_pinned: makeBoolHandler(setters.setExplorerPinned, false),

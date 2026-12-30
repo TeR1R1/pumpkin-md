@@ -1385,6 +1385,7 @@ export default function App() {
             codeBlockIndent={editorState.codeBlockIndent}
             quoteBlockStyle={quoteBlockStyle}
             frontmatterDisplayMode={editorState.frontmatterDisplayMode}
+            showMermaidDiagrams={editorState.showMermaidDiagrams}
             onPrintComplete={documentExport.clearPrintJob}
           />
         </Suspense>

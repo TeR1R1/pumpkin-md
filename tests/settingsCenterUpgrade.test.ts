@@ -607,6 +607,8 @@ describe('Settings Center: 搜索分层、漏词补齐、快捷浮层与文案�
       { query: '打字机', cardId: 'card:core-workspace', expectedItemIds: ['item:typewriter-scroll'] },
       { query: '行号', cardId: 'card:core-workspace', expectedItemIds: ['item:line-numbers'] },
       { query: '脚注', cardId: 'card:interface-display', expectedItemIds: ['item:footnote-preview'] },
+      { query: 'mermaid', cardId: 'card:interface-display', expectedItemIds: ['item:mermaid-diagrams'] },
+      { query: '流程图', cardId: 'card:interface-display', expectedItemIds: ['item:mermaid-diagrams'] },
       { query: '前置属性', cardId: 'card:interface-display', expectedItemIds: ['item:frontmatter-display'] },
       { query: '斜杠', cardId: 'card:smart-input', expectedItemIds: ['item:slash-command'] },
       { query: '净文本', cardId: 'card:selection-table', expectedItemIds: ['item:clean-copy'] },
