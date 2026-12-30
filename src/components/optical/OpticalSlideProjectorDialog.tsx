@@ -29,6 +29,14 @@ import {
 } from '../../utils/slideProjectorParser';
 import { OpticalSlideLaserOverlay } from './OpticalSlideLaserOverlay';
 import { buildSlideProjectorPageMotion } from './opticalPhysicsHelpers';
+import {
+  isNativeInteractiveControl,
+  isRulerTickTarget,
+  resolveActiveRulerTickIndex,
+  resolveOverviewGridColumns,
+  resolveRulerKeyTargetTick,
+  resolveSlideProjectorKeyAction,
+} from '../../utils/slideProjectorKeyboardHelpers';
 
 if (typeof document !== 'undefined') {
   void import('../../styles/optical-instruments.css');
@@ -79,6 +87,11 @@ export const OpticalSlideProjectorDialog = React.memo(
 
     const dialogRef = useRef<HTMLDivElement | null>(null);
     const stageScrollRef = useRef<HTMLDivElement | null>(null);
+    const overviewGridRef = useRef<HTMLDivElement | null>(null);
+    const overviewCardRefs = useRef<Array<HTMLButtonElement | null>>([]);
+    const rulerTickRefs = useRef<Array<HTMLButtonElement | null>>([]);
+    const pendingOverviewFocusIndexRef = useRef<number | null>(null);
+    const pendingStageFocusRef = useRef<boolean>(false);
     const prevOpenRef = useRef<boolean>(false);
 
     const deck = useMemo(
@@ -95,6 +108,19 @@ export const OpticalSlideProjectorDialog = React.memo(
     const [overviewOpen, setOverviewOpen] = useState<boolean>(false);
     const [overviewFocusIndex, setOverviewFocusIndex] = useState<number>(0);
     const [laserEnabled, setLaserEnabled] = useState<boolean>(false);
+    const [statusAnnouncement, setStatusAnnouncement] = useState<string>('');
+
+    const setStageScrollNode = useCallback((el: HTMLDivElement | null) => {
+      stageScrollRef.current = el;
+      if (el && pendingStageFocusRef.current) {
+        pendingStageFocusRef.current = false;
+        requestAnimationFrame(() => {
+          if (el.isConnected) {
+            el.focus({ preventScroll: true });
+          }
+        });
+      }
+    }, []);
 
     const instantMorph = isInstantMorphActive();
     const disableMotionEffects = reducedMotion || instantMorph;
@@ -110,9 +136,15 @@ export const OpticalSlideProjectorDialog = React.memo(
         setDirection(0);
         setOverviewOpen(false);
         setLaserEnabled(false);
+        setStatusAnnouncement('');
+        pendingOverviewFocusIndexRef.current = null;
+        pendingStageFocusRef.current = false;
       } else if (!open && wasOpen) {
         setOverviewOpen(false);
         setLaserEnabled(false);
+        setStatusAnnouncement('');
+        pendingOverviewFocusIndexRef.current = null;
+        pendingStageFocusRef.current = false;
       }
     }, [open, slides, cursorLine]);
 
@@ -162,11 +194,22 @@ export const OpticalSlideProjectorDialog = React.memo(
       });
     }, [totalSlides]);
 
+    const closeOverviewToStage = useCallback(() => {
+      pendingOverviewFocusIndexRef.current = null;
+      pendingStageFocusRef.current = true;
+      setOverviewOpen(false);
+    }, []);
+
     const handleToggleOverview = useCallback(() => {
       setOverviewOpen((prev) => {
         const next = !prev;
         if (next) {
+          pendingStageFocusRef.current = false;
+          pendingOverviewFocusIndexRef.current = activeSlideIndex;
           setOverviewFocusIndex(activeSlideIndex);
+        } else {
+          pendingOverviewFocusIndexRef.current = null;
+          pendingStageFocusRef.current = true;
         }
         return next;
       });
@@ -176,6 +219,8 @@ export const OpticalSlideProjectorDialog = React.memo(
       setLaserEnabled((prev) => {
         const next = !prev;
         if (next && overviewOpen) {
+          pendingOverviewFocusIndexRef.current = null;
+          pendingStageFocusRef.current = true;
           setOverviewOpen(false);
         }
         return next;
@@ -185,21 +230,22 @@ export const OpticalSlideProjectorDialog = React.memo(
     const handleToggleSplitMode = useCallback(() => {
       const next = splitMode === 'hr' ? 'hr-or-h2' : 'hr';
       onChangeSplitMode(next);
-      showToast?.(
+      const message =
         next === 'hr-or-h2'
           ? '切页模式已切换为：优先 ---，缺失时按 ## 二级标题'
-          : '切页模式已切换为：仅按 --- 分隔线'
-      );
+          : '切页模式已切换为：仅按 --- 分隔线';
+      setStatusAnnouncement(message);
+      showToast?.(message);
     }, [splitMode, onChangeSplitMode, showToast]);
 
     // Esc 逐级退出：优先退出缩略图总览网格，再退出放映器并还原编辑器焦点
     const handleOverlayEscape = useCallback(() => {
       if (overviewOpen) {
-        setOverviewOpen(false);
+        closeOverviewToStage();
         return;
       }
       onClose();
-    }, [overviewOpen, onClose]);
+    }, [overviewOpen, closeOverviewToStage, onClose]);
 
     useOverlayLayer({
       id: OVERLAY_ID,
@@ -210,101 +256,91 @@ export const OpticalSlideProjectorDialog = React.memo(
     useFocusTrapAndRestore({
       open,
       containerRef: dialogRef,
+      initialFocusRef: stageScrollRef,
       overlayId: OVERLAY_ID,
     });
 
-    // 浮层栈顶键盘路由：仅位于栈顶且非输入态时响应快捷键
+    // 浮层栈顶键盘路由：仅位于栈顶且非输入态时响应快捷键，严格保护原生按钮激活语义
     useEffect(() => {
       if (!open) return undefined;
 
       const handleKeyDown = (e: KeyboardEvent) => {
         if (!overlayStackManager.isTopMost(OVERLAY_ID)) return;
-        if (e.isComposing || e.keyCode === 229 || e.ctrlKey || e.metaKey || e.altKey) {
-          return;
-        }
         const targetEl = e.target as HTMLElement | null;
         const tag = targetEl?.tagName?.toUpperCase() ?? '';
-        if (
+        const isTextInputFocused =
           tag === 'INPUT' ||
           tag === 'TEXTAREA' ||
           tag === 'SELECT' ||
-          targetEl?.isContentEditable
-        ) {
-          return;
-        }
+          Boolean(targetEl?.isContentEditable);
 
-        const lowerKey = e.key.toLowerCase();
+        const gridTemplateColumns =
+          overviewOpen && overviewGridRef.current && typeof window !== 'undefined'
+            ? window.getComputedStyle(overviewGridRef.current).gridTemplateColumns
+            : null;
+        const overviewColumns = resolveOverviewGridColumns(
+          gridTemplateColumns,
+          typeof window !== 'undefined' ? window.innerWidth : undefined
+        );
 
-        if (lowerKey === 'g') {
-          e.preventDefault();
-          handleToggleOverview();
-          return;
-        }
+        const action = resolveSlideProjectorKeyAction({
+          key: e.key,
+          ctrlKey: e.ctrlKey,
+          metaKey: e.metaKey,
+          altKey: e.altKey,
+          isComposing: e.isComposing,
+          keyCode: e.keyCode,
+          isTextInputFocused,
+          isNativeControlFocused: isNativeInteractiveControl(targetEl),
+          isRulerTickFocused: isRulerTickTarget(targetEl),
+          overviewOpen,
+          overviewFocusIndex,
+          overviewColumns,
+          totalSlides,
+        });
 
-        if (lowerKey === 'l') {
-          e.preventDefault();
-          handleToggleLaser();
-          return;
-        }
-
-        if (overviewOpen) {
-          if (e.key === 'ArrowRight') {
+        switch (action.type) {
+          case 'none':
+            return;
+          case 'toggle-overview':
             e.preventDefault();
-            setOverviewFocusIndex((prev) => Math.min(totalSlides - 1, prev + 1));
+            handleToggleOverview();
+            return;
+          case 'toggle-laser':
+            e.preventDefault();
+            handleToggleLaser();
+            return;
+          case 'overview-move': {
+            e.preventDefault();
+            setOverviewFocusIndex(action.nextIndex);
+            const targetCard = overviewCardRefs.current[action.nextIndex];
+            if (targetCard) {
+              targetCard.focus({ preventScroll: false });
+              targetCard.scrollIntoView?.({ block: 'nearest' });
+            }
             return;
           }
-          if (e.key === 'ArrowLeft') {
+          case 'overview-select':
             e.preventDefault();
-            setOverviewFocusIndex((prev) => Math.max(0, prev - 1));
+            goToSlide(action.index);
+            closeOverviewToStage();
             return;
-          }
-          if (e.key === 'ArrowDown') {
+          case 'next-slide':
             e.preventDefault();
-            setOverviewFocusIndex((prev) => Math.min(totalSlides - 1, prev + 3));
+            handleNextSlide();
             return;
-          }
-          if (e.key === 'ArrowUp') {
+          case 'prev-slide':
             e.preventDefault();
-            setOverviewFocusIndex((prev) => Math.max(0, prev - 3));
+            handlePrevSlide();
             return;
-          }
-          if (e.key === 'Home') {
+          case 'first-slide':
             e.preventDefault();
-            setOverviewFocusIndex(0);
+            goToSlide(0);
             return;
-          }
-          if (e.key === 'End') {
+          case 'last-slide':
             e.preventDefault();
-            setOverviewFocusIndex(totalSlides - 1);
+            goToSlide(totalSlides - 1);
             return;
-          }
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            goToSlide(overviewFocusIndex);
-            setOverviewOpen(false);
-          }
-          return;
-        }
-
-        if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') {
-          // 若当前焦点在胶囊按钮上且按下 Space，仍按演示习惯执行翻页（按钮点击由 Enter/鼠标触发）
-          e.preventDefault();
-          handleNextSlide();
-          return;
-        }
-        if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
-          e.preventDefault();
-          handlePrevSlide();
-          return;
-        }
-        if (e.key === 'Home') {
-          e.preventDefault();
-          goToSlide(0);
-          return;
-        }
-        if (e.key === 'End') {
-          e.preventDefault();
-          goToSlide(totalSlides - 1);
         }
       };
 
@@ -318,6 +354,7 @@ export const OpticalSlideProjectorDialog = React.memo(
       overviewFocusIndex,
       totalSlides,
       goToSlide,
+      closeOverviewToStage,
       handleNextSlide,
       handlePrevSlide,
       handleToggleOverview,
@@ -392,6 +429,11 @@ export const OpticalSlideProjectorDialog = React.memo(
       totalSlides <= 1 ? 1 : activeSlideIndex / Math.max(1, totalSlides - 1);
 
     const tickCount = Math.min(totalSlides, 24);
+    const activeTickIdx = resolveActiveRulerTickIndex(
+      activeSlideIndex,
+      totalSlides,
+      tickCount
+    );
 
     const cleanDocTitle = docTitle.replace(/\.[^.]+$/, '') || '未命名文档';
     const strategyLabel =
@@ -400,6 +442,10 @@ export const OpticalSlideProjectorDialog = React.memo(
         : deck.effectiveStrategy === 'hr'
         ? '--- 分隔切页'
         : '单页文稿';
+    const splitModeAriaLabel =
+      splitMode === 'hr-or-h2'
+        ? '切换分页策略，当前为优先按 --- 或 ## 切页'
+        : '切换分页策略，当前为仅按 --- 切页';
 
     return (
       <AnimatePresence>
@@ -424,7 +470,7 @@ export const OpticalSlideProjectorDialog = React.memo(
                 : 'bg-[#F8FAFD] text-[#1F1F1F]'
             } ${laserEnabled && !overviewOpen ? 'cursor-none' : ''}`}
           >
-            {/* 无障碍页码播报 */}
+            {/* 无障碍页码与状态播报 */}
             <div
               className="sr-only"
               aria-live="polite"
@@ -432,6 +478,14 @@ export const OpticalSlideProjectorDialog = React.memo(
               data-testid="slide-projector-live-region"
             >
               {`第 ${activeSlideIndex + 1} 页，共 ${totalSlides} 页：${currentSlide?.title ?? ''}`}
+            </div>
+            <div
+              className="sr-only"
+              aria-live="polite"
+              aria-atomic="true"
+              data-testid="slide-projector-status-live-region"
+            >
+              {statusAnnouncement}
             </div>
 
             {/* 极简呼吸感顶角元信息（融入同源画布，无硬分割线） */}
@@ -500,20 +554,42 @@ export const OpticalSlideProjectorDialog = React.memo(
                         </span>
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                      <div
+                        ref={overviewGridRef}
+                        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"
+                      >
                         {slides.map((slide) => {
                           const isCurrent = slide.index === activeSlideIndex;
                           const isFocused = slide.index === overviewFocusIndex;
                           return (
                             <button
                               key={`overview-${slide.index}`}
+                              ref={(el) => {
+                                overviewCardRefs.current[slide.index] = el;
+                                if (
+                                  el &&
+                                  pendingOverviewFocusIndexRef.current === slide.index
+                                ) {
+                                  pendingOverviewFocusIndexRef.current = null;
+                                  requestAnimationFrame(() => {
+                                    if (el.isConnected) {
+                                      el.focus({ preventScroll: false });
+                                      el.scrollIntoView?.({ block: 'nearest' });
+                                    }
+                                  });
+                                }
+                              }}
                               type="button"
+                              tabIndex={isFocused ? 0 : -1}
+                              data-overview-card="true"
                               data-testid={`slide-overview-card-${slide.index}`}
                               data-active={isCurrent ? 'true' : 'false'}
+                              aria-current={isCurrent ? 'page' : undefined}
                               onClick={() => {
                                 goToSlide(slide.index);
-                                setOverviewOpen(false);
+                                closeOverviewToStage();
                               }}
+                              onFocus={() => setOverviewFocusIndex(slide.index)}
                               onMouseEnter={() => setOverviewFocusIndex(slide.index)}
                               className={`group text-left rounded-2xl p-5 border transition-[background-color,border-color,box-shadow] duration-150 cursor-pointer flex flex-col justify-between min-h-[148px] ${
                                 darkMode
@@ -568,13 +644,14 @@ export const OpticalSlideProjectorDialog = React.memo(
                 ) : (
                   <motion.div
                     key="slide-stage-wrapper"
-                    ref={stageScrollRef}
+                    ref={setStageScrollNode}
+                    tabIndex={-1}
                     data-testid="slide-projector-stage"
                     initial={{ opacity: 0, scale: disableMotionEffects ? 1 : 0.99 }}
                     animate={{ opacity: 1, scale: 1 }}
                     exit={{ opacity: 0, scale: disableMotionEffects ? 1 : 0.99 }}
                     transition={disableMotionEffects ? INSTANT_TRANSITION : uiPopoverTransition}
-                    className="h-full overflow-y-auto px-8 sm:px-14 md:px-20 pt-6 pb-32 flex flex-col"
+                    className="h-full overflow-y-auto px-8 sm:px-14 md:px-20 pt-6 pb-32 flex flex-col outline-none"
                   >
                     <div className="w-full max-w-[820px] mx-auto my-auto py-4 select-text">
                       <AnimatePresence mode="wait" initial={false} custom={direction}>
@@ -682,7 +759,7 @@ export const OpticalSlideProjectorDialog = React.memo(
                       tickCount <= 1
                         ? 0
                         : Math.round((tickIdx / (tickCount - 1)) * (totalSlides - 1));
-                    const isActiveTick = targetSlideIdx === activeSlideIndex;
+                    const isActiveTick = tickIdx === activeTickIdx;
                     const isPassed =
                       tickCount <= 1
                         ? true
@@ -703,10 +780,45 @@ export const OpticalSlideProjectorDialog = React.memo(
                     return (
                       <button
                         key={`ruler-tick-${tickIdx}`}
+                        ref={(el) => {
+                          rulerTickRefs.current[tickIdx] = el;
+                        }}
                         type="button"
+                        data-ruler-tick="true"
+                        tabIndex={isActiveTick ? 0 : -1}
+                        aria-current={isActiveTick ? 'step' : undefined}
                         onClick={() => {
                           goToSlide(targetSlideIdx);
+                          if (overviewOpen) closeOverviewToStage();
+                        }}
+                        onKeyDown={(e) => {
+                          if (
+                            e.ctrlKey ||
+                            e.metaKey ||
+                            e.altKey ||
+                            e.nativeEvent.isComposing ||
+                            e.keyCode === 229
+                          ) {
+                            return;
+                          }
+                          const nextTickIdx = resolveRulerKeyTargetTick(
+                            e.key,
+                            tickIdx,
+                            tickCount
+                          );
+                          if (nextTickIdx === null) return;
+                          e.preventDefault();
+                          const nextSlideIdx =
+                            tickCount <= 1
+                              ? 0
+                              : Math.round(
+                                  (nextTickIdx / (tickCount - 1)) * (totalSlides - 1)
+                                );
+                          goToSlide(nextSlideIdx);
                           if (overviewOpen) setOverviewOpen(false);
+                          rulerTickRefs.current[nextTickIdx]?.focus({
+                            preventScroll: true,
+                          });
                         }}
                         aria-label={`跳转到第 ${targetSlideIdx + 1} 页`}
                         title={`第 ${targetSlideIdx + 1} 页：${slides[targetSlideIdx]?.title ?? ''}`}
@@ -754,7 +866,8 @@ export const OpticalSlideProjectorDialog = React.memo(
                 type="button"
                 data-testid="slide-projector-split-mode"
                 onClick={handleToggleSplitMode}
-                aria-label="切换分页策略"
+                aria-pressed={splitMode === 'hr-or-h2'}
+                aria-label={splitModeAriaLabel}
                 title={
                   splitMode === 'hr-or-h2'
                     ? '当前：优先 ---，缺失时按 ## 切页（点击切换）'
