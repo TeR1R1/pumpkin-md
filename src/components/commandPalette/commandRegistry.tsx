@@ -151,9 +151,12 @@ export type BuildCommandItemsParams = Pick<
   | 'openExcerptCardStudio'
   | 'openVersionHistory'
   | 'createMilestoneSnapshot'
+  | 'formatDocumentTypography'
+  | 'formatSelectionTypography'
   | 'toggleStarredFile'
   | 'openDailyNote'
   | 'showToast'
+  | 'textareaRef'
 > & {
   closePalette: (restoreFocus?: boolean) => void;
   openTodosMode?: () => void;
@@ -226,9 +229,12 @@ export function buildCommandItems({
   openExcerptCardStudio,
   openVersionHistory,
   createMilestoneSnapshot,
+  formatDocumentTypography,
+  formatSelectionTypography,
   toggleStarredFile,
   openDailyNote,
   showToast,
+  textareaRef,
   openTodosMode,
   toggleCurrentHeadingFold,
   toggleCurrentTaskLine,
@@ -752,6 +758,62 @@ export function buildCommandItems({
         copyCurrentCodeBlock?.();
       },
     },
+    {
+      id: 'format-document-typography',
+      title: '一键整理当前文档排版',
+      subtitle: '自动补齐中英文与数字盘古之白、规整标题空格、收敛多余空行并清理行尾空白（跳过代码、公式、链接与 Frontmatter）',
+      keywords: '排版 整理 盘古 盘古之白 格式化 中英文 空格 标题 空行 行尾 规整 typography pangu format',
+      badge: (() => {
+        const ta = textareaRef?.current;
+        return ta && ta.selectionEnd > ta.selectionStart ? '整篇文档' : undefined;
+      })(),
+      icon: <Sparkles className="w-4 h-4" />,
+      run: () => {
+        closePalette(true);
+        if (!activeTabPath) {
+          showToast('当前没有打开中的文档');
+          return;
+        }
+        const res = formatDocumentTypography?.();
+        if (!res) {
+          showToast('当前没有打开中的文档');
+          return;
+        }
+        if (res.changeCount > 0) {
+          showToast(`已整理 ${res.changeCount} 处排版（按 Ctrl+Z 撤销）`);
+        } else {
+          showToast('当前文档排版整齐，无需调整');
+        }
+      },
+    },
+    ...(() => {
+      const ta = textareaRef?.current;
+      const hasSelection = Boolean(activeTabPath && ta && ta.selectionEnd > ta.selectionStart);
+      if (!hasSelection) return [];
+      return [
+        {
+          id: 'format-selection-typography',
+          title: '整理当前选区排版',
+          subtitle: '仅对当前选中段落执行盘古之白与结构规整，保留所有 Markdown 语法',
+          keywords: '选区 排版 整理 盘古 盘古之白 格式化 局部 typography pangu selection format',
+          badge: '当前选区',
+          icon: <Sparkles className="w-4 h-4" />,
+          run: () => {
+            closePalette(true);
+            const res = formatSelectionTypography?.();
+            if (!res) {
+              showToast('当前没有打开中的文档');
+              return;
+            }
+            if (res.changeCount > 0) {
+              showToast(`已整理选区 ${res.changeCount} 处排版（按 Ctrl+Z 撤销）`);
+            } else {
+              showToast('当前选区排版整齐，无需调整');
+            }
+          },
+        },
+      ];
+    })(),
     {
       id: 'open-find-replace',
       title: '在当前文档中查找与替换',

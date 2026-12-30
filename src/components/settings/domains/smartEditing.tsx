@@ -4,6 +4,8 @@ import { Cpu, Compass } from 'lucide-react';
 import {
   CN_PUNCTUATION_ITEMS,
   DEFAULT_CN_PUNCT_RULES,
+  TYPOGRAPHY_RULE_ITEMS,
+  DEFAULT_TYPOGRAPHY_FORMAT_RULES,
 } from '../../../utils/textHelpers';
 import { SmoothCollapse } from '../../MotionPrimitives';
 import { renderSearchableItemList } from '../SettingToggleRow';
@@ -17,6 +19,7 @@ import {
 
 const SMART_INPUT_ITEM_IDS = [
   'item:cn-to-en-punct',
+  'item:auto-format-on-save',
   'item:slash-command',
   'item:inline-math',
   'item:url-quick-open',
@@ -38,6 +41,8 @@ export interface SmartEditingDomainParams {
   updatePref: UpdatePrefFn;
   punctDrawerOpen: boolean;
   setPunctDrawerOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  typographyDrawerOpen?: boolean;
+  setTypographyDrawerOpen?: React.Dispatch<React.SetStateAction<boolean>>;
 }
 
 export function buildSmartEditingItems({
@@ -47,10 +52,14 @@ export function buildSmartEditingItems({
   updatePref,
   punctDrawerOpen,
   setPunctDrawerOpen,
+  typographyDrawerOpen = false,
+  setTypographyDrawerOpen,
 }: SmartEditingDomainParams): SettingItemDescriptor[] {
   const {
     expCnToEnPunctuation,
     cnPunctuationRules,
+    typographyFormatRules,
+    autoFormatOnSave,
     expSlashCommand,
     expInlineMath,
     expUrlQuickOpen,
@@ -64,6 +73,9 @@ export function buildSmartEditingItems({
 
   const enabledPunctCount = CN_PUNCTUATION_ITEMS.filter(
     (item) => cnPunctuationRules[item.id] !== false
+  ).length;
+  const enabledTypographyCount = TYPOGRAPHY_RULE_ITEMS.filter(
+    (item) => typographyFormatRules[item.id] !== false
   ).length;
 
   return [
@@ -185,6 +197,119 @@ export function buildSmartEditingItems({
                       >
                         {item.enLabel}
                       </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </SmoothCollapse>
+        </div>
+      ),
+    },
+    {
+      id: 'item:auto-format-on-save',
+      cardId: 'card:smart-input',
+      cardTitle: '标点与指令',
+      category: 'smart-editing',
+      label: '保存时自动整理排版',
+      desc: '手动保存（Ctrl+S）前静默执行中英文盘古之白与结构规整，默认关闭',
+      keywords: '保存 自动 整理 排版 盘古之白 空格 标题 空行 行尾 格式化 typography pangu format save',
+      checked: autoFormatOnSave,
+      onToggle: () => updatePref('smartEditing', 'autoFormatOnSave', (v) => !v),
+      renderExtra: () => (
+        <div className="pt-1">
+          <div className="flex items-center justify-between">
+            <button
+              type="button"
+              data-testid="typography-rules-drawer-toggle"
+              onClick={() => setTypographyDrawerOpen?.((v) => !v)}
+              className={`px-2 py-0.5 rounded-lg font-editorial-mono text-[11px] tabular-nums transition-colors cursor-pointer ${
+                typographyDrawerOpen
+                  ? 'bg-[color-mix(in_srgb,var(--accent-primary)_18%,transparent)] text-[var(--accent-primary)]'
+                  : darkMode
+                  ? 'bg-white/[0.06] text-[var(--text-muted)] hover:text-[#E3E3E3]'
+                  : 'bg-black/[0.05] text-[#5F6368] hover:text-[#1F1F1F]'
+              }`}
+            >
+              排版整理规则 {enabledTypographyCount}/{TYPOGRAPHY_RULE_ITEMS.length}
+            </button>
+          </div>
+          <SmoothCollapse open={typographyDrawerOpen} transition={uiSpring}>
+            <div
+              data-testid="typography-rules-drawer"
+              className={`p-2 rounded-xl space-y-1.5 mt-1.5 ${
+                darkMode ? 'bg-[#131314]/75' : 'bg-black/[0.04]'
+              }`}
+            >
+              <div className="flex items-center justify-between px-0.5">
+                <span className="text-[11px] text-[var(--text-muted)]">
+                  命令面板、选区排版与保存整理共用以下子规则
+                </span>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updatePref('smartEditing', 'typographyFormatRules', {
+                        ...DEFAULT_TYPOGRAPHY_FORMAT_RULES,
+                      })
+                    }
+                    className="px-1.5 py-0.5 rounded-lg text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-primary)] hover:bg-[var(--surface-hover)] cursor-pointer"
+                  >
+                    全选
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const none: Record<string, boolean> = {};
+                      for (const item of TYPOGRAPHY_RULE_ITEMS) {
+                        none[item.id] = false;
+                      }
+                      updatePref('smartEditing', 'typographyFormatRules', none);
+                    }}
+                    className="px-1.5 py-0.5 rounded-lg text-[11px] text-[var(--text-muted)] hover:text-[var(--accent-danger)] hover:bg-[var(--surface-hover)] cursor-pointer"
+                  >
+                    清空
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-1.5">
+                {TYPOGRAPHY_RULE_ITEMS.map((item) => {
+                  const enabled = typographyFormatRules[item.id] !== false;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      title={item.desc}
+                      data-testid={`typography-rule-${item.id}`}
+                      aria-pressed={enabled}
+                      onClick={() =>
+                        updatePref('smartEditing', 'typographyFormatRules', (prev) => ({
+                          ...prev,
+                          [item.id]: !(prev[item.id] !== false),
+                        }))
+                      }
+                      className={`px-2 py-1.5 rounded-lg text-left transition-colors cursor-pointer select-none ${
+                        enabled
+                          ? 'bg-[color-mix(in_srgb,var(--accent-primary)_16%,transparent)] text-[var(--text-primary)] ring-1 ring-[color-mix(in_srgb,var(--accent-primary)_42%,transparent)]'
+                          : darkMode
+                          ? 'bg-white/[0.03] text-[var(--text-muted)] hover:text-[#C4C7C5]'
+                          : 'bg-black/[0.03] text-[var(--text-muted)] hover:text-[#1F1F1F]'
+                      }`}
+                    >
+                      <div className="text-[11px] font-medium leading-tight flex items-center justify-between gap-1">
+                        <span>{item.label}</span>
+                        <span
+                          className={`text-[11px] font-editorial-mono ${
+                            enabled ? 'text-[var(--accent-primary)]' : 'opacity-60'
+                          }`}
+                        >
+                          {enabled ? '开' : '关'}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-[var(--text-muted)] mt-0.5 leading-snug line-clamp-1">
+                        {item.desc}
+                      </div>
                     </button>
                   );
                 })}

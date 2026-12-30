@@ -36,7 +36,11 @@ import type {
   TableVisualStyleId,
   ThemeMode,
 } from '../types/editor';
-import { DEFAULT_AUTO_PAIR_RULES, DEFAULT_CN_PUNCT_RULES } from '../utils/textHelpers';
+import {
+  DEFAULT_AUTO_PAIR_RULES,
+  DEFAULT_CN_PUNCT_RULES,
+  DEFAULT_TYPOGRAPHY_FORMAT_RULES,
+} from '../utils/textHelpers';
 import {
   DEFAULT_FOCUS_PRISM_MINUTES,
   DEFAULT_SOUNDSCAPE_MASTER_VOLUME,
@@ -175,6 +179,8 @@ export interface ManagedPrefSetters {
   setExpTableToolbar: React.Dispatch<React.SetStateAction<boolean>>;
   setExpCnToEnPunctuation: React.Dispatch<React.SetStateAction<boolean>>;
   setCnPunctuationRules: React.Dispatch<React.SetStateAction<Record<string, boolean>>>;
+  setTypographyFormatRules: React.Dispatch<React.SetStateAction<Record<string, boolean>>>;
+  setAutoFormatOnSave: React.Dispatch<React.SetStateAction<boolean>>;
   setExpSmoothCaret: React.Dispatch<React.SetStateAction<boolean>>;
   setCaretStyle: React.Dispatch<React.SetStateAction<CaretStyleId>>;
   setExpCaretTrail: React.Dispatch<React.SetStateAction<boolean>>;
@@ -558,6 +564,14 @@ export function buildManagedPrefSyncHandlers(
         return JSON.stringify(next);
       },
     },
+    teriri_typography_format_rules: {
+      apply: (raw) => {
+        const next = parseBooleanRuleMapPref(parseJsonOrNull(raw), DEFAULT_TYPOGRAPHY_FORMAT_RULES);
+        setters.setTypographyFormatRules(next);
+        return JSON.stringify(next);
+      },
+    },
+    teriri_auto_format_on_save: makeBoolHandler(setters.setAutoFormatOnSave, false),
     teriri_exp_smooth_caret: makeBoolHandler(setters.setExpSmoothCaret, true),
     teriri_caret_style: {
       apply: (raw) => {

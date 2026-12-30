@@ -81,6 +81,10 @@ export interface WorkspaceSyncOptions {
   openCursorPreviewCardRef?: { current: (() => boolean) | null };
   toggleOutlineFocus?: () => boolean;
   toggleSplitPaneFocus?: () => boolean;
+  /** 显式手动保存当前激活文档前触发的可选钩子（用于“保存时自动整理排版”静默整理并返回最新内容） */
+  beforeManualSaveRef?: {
+    current: ((filePath: string, contentToSave: string) => string | null | undefined) | null;
+  };
 }
 
 export function useWorkspaceSync(
@@ -309,7 +313,13 @@ export function useWorkspaceSync(
       const nextSeq = (saveSeqByPathRef.current.get(seqKey) ?? 0) + 1;
       saveSeqByPathRef.current.set(seqKey, nextSeq);
 
-      const finalContent = contentToSave;
+      let finalContent = contentToSave;
+      if (showConfirm && filePath === state.activeTabPathRef.current && options?.beforeManualSaveRef?.current) {
+        const prepared = options.beforeManualSaveRef.current(filePath, contentToSave);
+        if (typeof prepared === 'string') {
+          finalContent = prepared;
+        }
+      }
       setSaveState('saving');
       writeDocCache(filePath, finalContent, { dirty: true }, wsId);
 

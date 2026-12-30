@@ -88,6 +88,8 @@ export interface CursorMotionPrefs {
 export interface SmartEditingPrefs {
   expCnToEnPunctuation: boolean;
   cnPunctuationRules: Record<string, boolean>;
+  typographyFormatRules: Record<string, boolean>;
+  autoFormatOnSave: boolean;
   expSlashCommand: boolean;
   expInlineMath: boolean;
   expUrlQuickOpen: boolean;

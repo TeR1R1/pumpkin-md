@@ -2,6 +2,7 @@ import { PREF_NUMERIC_BOUNDS } from '../../utils/prefValidation';
 import {
   DEFAULT_AUTO_PAIR_RULES,
   DEFAULT_CN_PUNCT_RULES,
+  DEFAULT_TYPOGRAPHY_FORMAT_RULES,
 } from '../../utils/textHelpers';
 import {
   DEFAULT_FOCUS_PRISM_MINUTES,
@@ -52,6 +53,8 @@ export const DEFAULT_EDITOR_PREFS: EditorSettingsPrefs = {
   smartEditing: {
     expCnToEnPunctuation: false,
     cnPunctuationRules: { ...DEFAULT_CN_PUNCT_RULES },
+    typographyFormatRules: { ...DEFAULT_TYPOGRAPHY_FORMAT_RULES },
+    autoFormatOnSave: false,
     expSlashCommand: true,
     expInlineMath: true,
     expUrlQuickOpen: true,
@@ -150,6 +153,7 @@ export function createDefaultEditorPrefs(): EditorSettingsPrefs {
     smartEditing: {
       ...DEFAULT_EDITOR_PREFS.smartEditing,
       cnPunctuationRules: { ...DEFAULT_EDITOR_PREFS.smartEditing.cnPunctuationRules },
+      typographyFormatRules: { ...DEFAULT_EDITOR_PREFS.smartEditing.typographyFormatRules },
     },
     workspace: {
       ...DEFAULT_EDITOR_PREFS.workspace,
@@ -224,6 +228,8 @@ export const CARD_PREF_MAPPING: Record<
   'card:smart-input': [
     { group: 'smartEditing', key: 'expCnToEnPunctuation' },
     { group: 'smartEditing', key: 'cnPunctuationRules' },
+    { group: 'smartEditing', key: 'typographyFormatRules' },
+    { group: 'smartEditing', key: 'autoFormatOnSave' },
     { group: 'smartEditing', key: 'expSlashCommand' },
     { group: 'smartEditing', key: 'expInlineMath' },
     { group: 'smartEditing', key: 'expUrlQuickOpen' },
