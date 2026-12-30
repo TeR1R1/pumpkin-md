@@ -2073,7 +2073,7 @@ export const FloatingToast = React.memo(function FloatingToast({
                 className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] hover:bg-[var(--accent-primary)] hover:text-[var(--accent-on-primary)] transition-colors cursor-pointer shrink-0 whitespace-nowrap inline-flex items-center gap-1"
               >
                 <span>{retainedToastAction.label}</span>
-                <span className="text-[10px] font-editorial-mono opacity-70" aria-hidden="true">
+                <span className="text-[11px] font-editorial-mono opacity-70" aria-hidden="true">
                   Alt+Shift+Z
                 </span>
               </TactileButton>
