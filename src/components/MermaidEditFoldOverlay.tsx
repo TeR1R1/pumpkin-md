@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, motion, type Transition } from 'motion/react';
 import { Maximize2, Pencil, Workflow } from 'lucide-react';
 import type { ColorPresetId, SemanticPalette } from '../types/editor';
-import { useMotionConfig } from '../contexts/MotionConfigContext';
+import { INSTANT_TRANSITION, useMotionConfig } from '../contexts/MotionConfigContext';
+import { TactileButton } from './MotionPrimitives';
 import { EDITOR_RADIUS_CLASSES, INLINE_BLOCK_RADIUS_CLASS } from '../theme';
 import {
   extractMermaidFenceBlocks,
@@ -39,6 +40,7 @@ const FoldedMermaidCard = React.memo(function FoldedMermaidCard({
   darkMode,
   colorPreset,
   palette,
+  uiPopoverTransition,
   reducedMotion,
   onJumpToLine,
   onOpenViewer,
@@ -47,6 +49,7 @@ const FoldedMermaidCard = React.memo(function FoldedMermaidCard({
   darkMode: boolean;
   colorPreset: ColorPresetId;
   palette: SemanticPalette;
+  uiPopoverTransition: Transition;
   reducedMotion: boolean;
   onJumpToLine: (lineNumber: number) => void;
   onOpenViewer?: (state: MermaidViewerState) => void;
@@ -95,7 +98,7 @@ const FoldedMermaidCard = React.memo(function FoldedMermaidCard({
       initial={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.985 }}
       animate={{ opacity: 1, scale: 1 }}
       exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.985 }}
-      transition={reducedMotion ? { duration: 0.08 } : { duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+      transition={reducedMotion ? INSTANT_TRANSITION : uiPopoverTransition}
       style={surfaceStyle}
       onClick={(e) => {
         e.stopPropagation();
@@ -127,7 +130,7 @@ const FoldedMermaidCard = React.memo(function FoldedMermaidCard({
             <span>点击编辑源码</span>
           </span>
           {onOpenViewer && (
-            <button
+            <TactileButton
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
@@ -146,7 +149,7 @@ const FoldedMermaidCard = React.memo(function FoldedMermaidCard({
               aria-label="在光学看图浮层中放大查看"
             >
               <Maximize2 className="w-3 h-3" />
-            </button>
+            </TactileButton>
           )}
         </span>
       </div>
@@ -174,7 +177,7 @@ export const MermaidEditFoldOverlay = React.memo(function MermaidEditFoldOverlay
   onJumpToLine,
   onOpenViewer,
 }: MermaidEditFoldOverlayProps) {
-  const { reducedMotion } = useMotionConfig();
+  const { uiPopoverTransition, reducedMotion } = useMotionConfig();
   const [boxes, setBoxes] = useState<MeasuredFenceBox[]>([]);
 
   const inactiveBlocks = useMemo(() => {
@@ -240,8 +243,6 @@ export const MermaidEditFoldOverlay = React.memo(function MermaidEditFoldOverlay
     };
   }, [measureBoxes, highlightPreRef]);
 
-  if (boxes.length === 0) return null;
-
   return (
     <div
       data-testid="mermaid-edit-fold-overlay"
@@ -255,6 +256,7 @@ export const MermaidEditFoldOverlay = React.memo(function MermaidEditFoldOverlay
             darkMode={darkMode}
             colorPreset={colorPreset}
             palette={palette}
+            uiPopoverTransition={uiPopoverTransition}
             reducedMotion={reducedMotion}
             onJumpToLine={onJumpToLine}
             onOpenViewer={onOpenViewer}

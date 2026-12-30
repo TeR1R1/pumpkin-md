@@ -13,6 +13,11 @@ import {
 import type { ColorPresetId } from '../../types/editor';
 import { useMotionConfig } from '../../contexts/MotionConfigContext';
 import {
+  SmoothSwap,
+  StableLabelSlot,
+  TactileButton,
+} from '../MotionPrimitives';
+import {
   FLOATING_RADIUS_CLASSES,
   UI_RADIUS_CLASSES,
   getSurfaceClass,
@@ -29,12 +34,96 @@ import {
 export const MERMAID_VIEWER_MIN_ZOOM = 0.25;
 export const MERMAID_VIEWER_MAX_ZOOM = 4;
 export const MERMAID_VIEWER_ZOOM_STEP = 0.25;
+const MERMAID_WHEEL_SENSITIVITY = 0.0016;
+const MERMAID_WHEEL_DELTA_CLAMP = 240;
 
 export function clampMermaidZoom(scale: number): number {
   return Math.min(
     MERMAID_VIEWER_MAX_ZOOM,
     Math.max(MERMAID_VIEWER_MIN_ZOOM, Math.round(scale * 100) / 100)
   );
+}
+
+export interface PointerAnchoredZoomInput {
+  currentZoom: number;
+  currentOffset: { x: number; y: number };
+  /** 滚轮纵向增量（负值放大、正值缩小）；若同时提供 targetZoom 则优先使用 targetZoom */
+  deltaY?: number;
+  /** 可选直接指定目标缩放比例 */
+  targetZoom?: number;
+  /** 指针相对视口的 X 坐标 */
+  pointerX: number;
+  /** 指针相对视口的 Y 坐标 */
+  pointerY: number;
+  /** 舞台中心相对视口的 X 坐标 */
+  stageCenterX: number;
+  /** 舞台中心相对视口的 Y 坐标 */
+  stageCenterY: number;
+  /** 可选滚轮灵敏度系数，默认 0.0016 */
+  wheelSensitivity?: number;
+}
+
+export interface PointerAnchoredZoomResult {
+  zoom: number;
+  offset: { x: number; y: number };
+}
+
+function roundOffsetPx(value: number): number {
+  if (!Number.isFinite(value) || Math.abs(value) < 1e-6) return 0;
+  return Math.round(value * 100) / 100;
+}
+
+/**
+ * 纯函数：以鼠标指针为锚点计算按比例缩放后的新缩放比与补偿位移。
+ * 在 `translate3d(offsetX, offsetY, 0) scale(zoom)`（transformOrigin: center center）下，
+ * 缩放前后指针下方对应的画布世界坐标 `(rel - offset) / zoom` 严格保持不变。
+ */
+export function computePointerAnchoredZoom({
+  currentZoom,
+  currentOffset,
+  deltaY = 0,
+  targetZoom,
+  pointerX,
+  pointerY,
+  stageCenterX,
+  stageCenterY,
+  wheelSensitivity = MERMAID_WHEEL_SENSITIVITY,
+}: PointerAnchoredZoomInput): PointerAnchoredZoomResult {
+  const safeCurrentZoom = clampMermaidZoom(currentZoom);
+  let rawNextZoom: number;
+  if (typeof targetZoom === 'number' && Number.isFinite(targetZoom)) {
+    rawNextZoom = targetZoom;
+  } else {
+    const clampedDeltaY = Math.max(
+      -MERMAID_WHEEL_DELTA_CLAMP,
+      Math.min(MERMAID_WHEEL_DELTA_CLAMP, Number.isFinite(deltaY) ? deltaY : 0)
+    );
+    const factor = Math.exp(-clampedDeltaY * wheelSensitivity);
+    rawNextZoom = safeCurrentZoom * factor;
+  }
+
+  const nextZoom = clampMermaidZoom(rawNextZoom);
+  if (nextZoom === safeCurrentZoom) {
+    return {
+      zoom: safeCurrentZoom,
+      offset: {
+        x: roundOffsetPx(currentOffset.x),
+        y: roundOffsetPx(currentOffset.y),
+      },
+    };
+  }
+
+  const relX = pointerX - stageCenterX;
+  const relY = pointerY - stageCenterY;
+  const ratio = nextZoom / safeCurrentZoom;
+
+  return {
+    zoom: nextZoom,
+    offset: {
+      x: roundOffsetPx(relX - (relX - currentOffset.x) * ratio),
+      y: roundOffsetPx(relY - (relY - currentOffset.y) * ratio),
+    },
+  };
 }
 
 export interface MermaidOpticalViewerDialogProps {
@@ -55,6 +144,14 @@ export const MermaidOpticalViewerDialog = React.memo(
     const { instrumentSpring, uiScrimTransition, reducedMotion } = useMotionConfig();
 
     const dialogRef = useRef<HTMLDivElement | null>(null);
+    const stageRef = useRef<HTMLDivElement | null>(null);
+    const canvasRef = useRef<HTMLDivElement | null>(null);
+    const transformRef = useRef<{ zoom: number; x: number; y: number }>({
+      zoom: 1,
+      x: 0,
+      y: 0,
+    });
+    const dragRafRef = useRef<number | null>(null);
     const [zoom, setZoom] = useState<number>(1);
     const [offset, setOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
     const [isDragging, setIsDragging] = useState<boolean>(false);
@@ -67,6 +164,34 @@ export const MermaidOpticalViewerDialog = React.memo(
     const [svgContent, setSvgContent] = useState<string | null>(viewer?.svg ?? null);
     const [copied, setCopied] = useState<boolean>(false);
     const copyTimerRef = useRef<number | null>(null);
+
+    const applyCanvasTransform = useCallback(
+      (nextZoom: number, nextX: number, nextY: number) => {
+        const canvasEl = canvasRef.current;
+        if (canvasEl) {
+          canvasEl.style.transform = `translate3d(${nextX}px, ${nextY}px, 0) scale(${nextZoom})`;
+        }
+      },
+      []
+    );
+
+    const cancelPendingDragFrame = useCallback(() => {
+      if (dragRafRef.current !== null) {
+        window.cancelAnimationFrame(dragRafRef.current);
+        dragRafRef.current = null;
+      }
+    }, []);
+
+    const commitViewportTransform = useCallback(
+      (nextZoom: number, nextX: number, nextY: number) => {
+        cancelPendingDragFrame();
+        transformRef.current = { zoom: nextZoom, x: nextX, y: nextY };
+        applyCanvasTransform(nextZoom, nextX, nextY);
+        setZoom(nextZoom);
+        setOffset({ x: nextX, y: nextY });
+      },
+      [applyCanvasTransform, cancelPendingDragFrame]
+    );
 
     useOverlayLayer({
       id: 'mermaid-optical-viewer-dialog',
@@ -82,9 +207,15 @@ export const MermaidOpticalViewerDialog = React.memo(
 
     // 每次打开或切换深浅色板时重置视口并按需重新渲染以匹配最新色板
     useEffect(() => {
-      if (!viewer) return;
-      setZoom(1);
-      setOffset({ x: 0, y: 0 });
+      if (!viewer) {
+        cancelPendingDragFrame();
+        dragStartRef.current = null;
+        setIsDragging(false);
+        return;
+      }
+      dragStartRef.current = null;
+      setIsDragging(false);
+      commitViewportTransform(1, 0, 0);
       setSvgContent(viewer.svg ?? null);
 
       let cancelled = false;
@@ -96,28 +227,48 @@ export const MermaidOpticalViewerDialog = React.memo(
       return () => {
         cancelled = true;
       };
-    }, [viewer, darkMode, colorPreset]);
+    }, [viewer, darkMode, colorPreset, cancelPendingDragFrame, commitViewportTransform]);
 
     useEffect(() => {
       return () => {
+        cancelPendingDragFrame();
         if (copyTimerRef.current !== null) {
           window.clearTimeout(copyTimerRef.current);
         }
       };
-    }, []);
+    }, [cancelPendingDragFrame]);
 
     const handleZoomIn = useCallback(() => {
-      setZoom((z) => clampMermaidZoom(z + MERMAID_VIEWER_ZOOM_STEP));
-    }, []);
+      const { zoom: curZoom, x, y } = transformRef.current;
+      const next = computePointerAnchoredZoom({
+        currentZoom: curZoom,
+        currentOffset: { x, y },
+        targetZoom: clampMermaidZoom(curZoom + MERMAID_VIEWER_ZOOM_STEP),
+        pointerX: 0,
+        pointerY: 0,
+        stageCenterX: 0,
+        stageCenterY: 0,
+      });
+      commitViewportTransform(next.zoom, next.offset.x, next.offset.y);
+    }, [commitViewportTransform]);
 
     const handleZoomOut = useCallback(() => {
-      setZoom((z) => clampMermaidZoom(z - MERMAID_VIEWER_ZOOM_STEP));
-    }, []);
+      const { zoom: curZoom, x, y } = transformRef.current;
+      const next = computePointerAnchoredZoom({
+        currentZoom: curZoom,
+        currentOffset: { x, y },
+        targetZoom: clampMermaidZoom(curZoom - MERMAID_VIEWER_ZOOM_STEP),
+        pointerX: 0,
+        pointerY: 0,
+        stageCenterX: 0,
+        stageCenterY: 0,
+      });
+      commitViewportTransform(next.zoom, next.offset.x, next.offset.y);
+    }, [commitViewportTransform]);
 
     const handleResetView = useCallback(() => {
-      setZoom(1);
-      setOffset({ x: 0, y: 0 });
-    }, []);
+      commitViewportTransform(1, 0, 0);
+    }, [commitViewportTransform]);
 
     // 键盘快捷键：+ / - 缩放，0 复位
     useEffect(() => {
@@ -138,43 +289,78 @@ export const MermaidOpticalViewerDialog = React.memo(
       return () => window.removeEventListener('keydown', onKeyDown);
     }, [open, handleZoomIn, handleZoomOut, handleResetView]);
 
-    const handleWheel = useCallback((e: React.WheelEvent<HTMLDivElement>) => {
-      e.preventDefault();
-      const delta = e.deltaY < 0 ? 0.12 : -0.12;
-      setZoom((z) => clampMermaidZoom(z + delta));
-    }, []);
-
-    const handlePointerDown = useCallback(
-      (e: React.PointerEvent<HTMLDivElement>) => {
-        if (e.button !== 0) return;
-        e.currentTarget.setPointerCapture?.(e.pointerId);
-        dragStartRef.current = {
+    // 使用非 passive 原生 wheel 监听以光标为锚点平滑缩放并阻止背景滚动
+    useEffect(() => {
+      if (!open) return;
+      const stageEl = stageRef.current;
+      if (!stageEl) return;
+      const onWheel = (e: WheelEvent) => {
+        e.preventDefault();
+        const rect = stageEl.getBoundingClientRect();
+        const stageCenterX = rect.left + rect.width / 2;
+        const stageCenterY = rect.top + rect.height / 2;
+        const { zoom: curZoom, x, y } = transformRef.current;
+        const next = computePointerAnchoredZoom({
+          currentZoom: curZoom,
+          currentOffset: { x, y },
+          deltaY: e.deltaY,
           pointerX: e.clientX,
           pointerY: e.clientY,
-          originX: offset.x,
-          originY: offset.y,
-        };
-        setIsDragging(true);
+          stageCenterX,
+          stageCenterY,
+        });
+        commitViewportTransform(next.zoom, next.offset.x, next.offset.y);
+      };
+      stageEl.addEventListener('wheel', onWheel, { passive: false });
+      return () => {
+        stageEl.removeEventListener('wheel', onWheel);
+      };
+    }, [open, viewer, commitViewportTransform]);
+
+    const handlePointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+      if (e.button !== 0) return;
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+      const { x, y } = transformRef.current;
+      dragStartRef.current = {
+        pointerX: e.clientX,
+        pointerY: e.clientY,
+        originX: x,
+        originY: y,
+      };
+      setIsDragging(true);
+    }, []);
+
+    const handlePointerMove = useCallback(
+      (e: React.PointerEvent<HTMLDivElement>) => {
+        const start = dragStartRef.current;
+        if (!start) return;
+        transformRef.current.x = start.originX + (e.clientX - start.pointerX);
+        transformRef.current.y = start.originY + (e.clientY - start.pointerY);
+        if (dragRafRef.current === null) {
+          dragRafRef.current = window.requestAnimationFrame(() => {
+            dragRafRef.current = null;
+            const { zoom: curZoom, x, y } = transformRef.current;
+            applyCanvasTransform(curZoom, x, y);
+          });
+        }
       },
-      [offset.x, offset.y]
+      [applyCanvasTransform]
     );
 
-    const handlePointerMove = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
-      const start = dragStartRef.current;
-      if (!start) return;
-      setOffset({
-        x: start.originX + (e.clientX - start.pointerX),
-        y: start.originY + (e.clientY - start.pointerY),
-      });
-    }, []);
-
-    const handlePointerUp = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
-      if (dragStartRef.current) {
-        dragStartRef.current = null;
-        setIsDragging(false);
-        e.currentTarget.releasePointerCapture?.(e.pointerId);
-      }
-    }, []);
+    const handlePointerUp = useCallback(
+      (e: React.PointerEvent<HTMLDivElement>) => {
+        if (dragStartRef.current) {
+          dragStartRef.current = null;
+          cancelPendingDragFrame();
+          const { zoom: curZoom, x, y } = transformRef.current;
+          applyCanvasTransform(curZoom, x, y);
+          setOffset({ x, y });
+          setIsDragging(false);
+          e.currentTarget.releasePointerCapture?.(e.pointerId);
+        }
+      },
+      [applyCanvasTransform, cancelPendingDragFrame]
+    );
 
     const handleCopySource = useCallback(() => {
       if (!viewer?.source) return;
@@ -249,7 +435,7 @@ export const MermaidOpticalViewerDialog = React.memo(
                 </div>
 
                 <div className="flex items-center gap-1 shrink-0">
-                  <button
+                  <TactileButton
                     type="button"
                     data-testid="mermaid-viewer-zoom-out"
                     onClick={handleZoomOut}
@@ -259,14 +445,14 @@ export const MermaidOpticalViewerDialog = React.memo(
                     aria-label="缩小"
                   >
                     <Minus className="w-3.5 h-3.5" />
-                  </button>
+                  </TactileButton>
                   <span
                     data-testid="mermaid-viewer-zoom-readout"
                     className="min-w-[46px] text-center text-[12px] font-editorial-mono tabular-nums text-[var(--text-secondary)] select-none"
                   >
                     {Math.round(zoom * 100)}%
                   </span>
-                  <button
+                  <TactileButton
                     type="button"
                     data-testid="mermaid-viewer-zoom-in"
                     onClick={handleZoomIn}
@@ -276,8 +462,8 @@ export const MermaidOpticalViewerDialog = React.memo(
                     aria-label="放大"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                  </button>
-                  <button
+                  </TactileButton>
+                  <TactileButton
                     type="button"
                     data-testid="mermaid-viewer-reset"
                     onClick={handleResetView}
@@ -286,33 +472,39 @@ export const MermaidOpticalViewerDialog = React.memo(
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
                     <span className="hidden sm:inline">复位</span>
-                  </button>
+                  </TactileButton>
 
                   <div
                     className={`w-px h-4 mx-1 ${darkMode ? 'bg-white/[0.10]' : 'bg-black/[0.10]'}`}
                     aria-hidden="true"
                   />
 
-                  <button
+                  <TactileButton
                     type="button"
                     data-testid="mermaid-viewer-copy-source"
                     onClick={handleCopySource}
                     className={controlBtnClass}
                     title="复制 Mermaid 源码"
                   >
-                    {copied ? (
-                      <>
+                    <SmoothSwap
+                      swapKey={copied ? 'copied' : 'idle'}
+                      className="inline-flex items-center justify-center"
+                    >
+                      {copied ? (
                         <Check className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                        <span className="hidden sm:inline">已复制</span>
-                      </>
-                    ) : (
-                      <>
+                      ) : (
                         <Copy className="w-3.5 h-3.5" />
-                        <span className="hidden sm:inline">复制源码</span>
-                      </>
-                    )}
-                  </button>
-                  <button
+                      )}
+                    </SmoothSwap>
+                    <span className="hidden sm:inline">
+                      <StableLabelSlot
+                        activeKey={copied ? 'copied' : 'idle'}
+                        label={copied ? '已复制' : '复制源码'}
+                        reserveLabels={['复制源码', '已复制']}
+                      />
+                    </span>
+                  </TactileButton>
+                  <TactileButton
                     type="button"
                     data-testid="mermaid-viewer-download-svg"
                     onClick={handleDownloadSvg}
@@ -322,8 +514,8 @@ export const MermaidOpticalViewerDialog = React.memo(
                   >
                     <Download className="w-3.5 h-3.5" />
                     <span className="hidden sm:inline">导出 SVG</span>
-                  </button>
-                  <button
+                  </TactileButton>
+                  <TactileButton
                     type="button"
                     data-testid="mermaid-viewer-close"
                     onClick={onClose}
@@ -332,14 +524,14 @@ export const MermaidOpticalViewerDialog = React.memo(
                     aria-label="关闭光学看图器"
                   >
                     <X className="w-4 h-4" />
-                  </button>
+                  </TactileButton>
                 </div>
               </div>
 
               {/* 光学舞台区 */}
               <div
+                ref={stageRef}
                 data-testid="mermaid-viewer-stage"
-                onWheel={handleWheel}
                 onPointerDown={handlePointerDown}
                 onPointerMove={handlePointerMove}
                 onPointerUp={handlePointerUp}
@@ -353,11 +545,15 @@ export const MermaidOpticalViewerDialog = React.memo(
               >
                 {svgContent ? (
                   <div
+                    ref={canvasRef}
                     data-testid="mermaid-viewer-canvas"
                     style={{
                       transform: `translate3d(${offset.x}px, ${offset.y}px, 0) scale(${zoom})`,
                       transformOrigin: 'center center',
-                      transition: isDragging || reducedMotion ? 'none' : 'transform 120ms ease-out',
+                      transition:
+                        isDragging || reducedMotion
+                          ? 'none'
+                          : 'transform calc(140ms * var(--md-anim-scale, 1)) cubic-bezier(0.22, 1, 0.36, 1)',
                     }}
                     className="w-[min(920px,84vw)] max-h-[76vh] flex items-center justify-center p-8 [&_svg]:w-full [&_svg]:max-h-[70vh] [&_svg]:h-auto"
                     dangerouslySetInnerHTML={{ __html: svgContent }}

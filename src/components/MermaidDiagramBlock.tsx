@@ -11,6 +11,14 @@ import {
 } from 'lucide-react';
 import type { ColorPresetId, SemanticPalette } from '../types/editor';
 import { useMotionConfig } from '../contexts/MotionConfigContext';
+import {
+  SmoothHorizontalCollapse,
+  SmoothPresence,
+  SmoothResizeContainer,
+  SmoothSwap,
+  StableLabelSlot,
+  TactileButton,
+} from './MotionPrimitives';
 import { EDITOR_RADIUS_CLASSES, INLINE_BLOCK_RADIUS_CLASS } from '../theme';
 import { copyTextToClipboard } from '../utils/clipboardHelpers';
 import {
@@ -218,6 +226,15 @@ export const MermaidDiagramBlock = React.memo(function MermaidDiagramBlock({
     );
   }
 
+  const bodyStateKey: 'source' | 'diagram' | 'loading' | 'error' =
+    viewMode === 'source'
+      ? 'source'
+      : frame.svg
+      ? 'diagram'
+      : loading
+      ? 'loading'
+      : 'error';
+
   return (
     <figure
       data-mermaid-block="true"
@@ -238,7 +255,7 @@ export const MermaidDiagramBlock = React.memo(function MermaidDiagramBlock({
         <div className="flex items-center gap-1.5 min-w-0 text-[11px] text-[var(--text-muted)] select-none">
           <Workflow className="w-3.5 h-3.5 shrink-0" style={{ color: palette.heading }} />
           <span className="font-medium text-[var(--text-secondary)]">Mermaid</span>
-          {frame.isStale && (
+          <SmoothPresence show={frame.isStale} className="inline-flex items-center">
             <span
               data-testid="mermaid-stale-badge"
               className={`inline-flex items-center gap-1 px-1.5 py-0.5 ${EDITOR_RADIUS_CLASSES.badge} text-[11px] ${
@@ -251,12 +268,12 @@ export const MermaidDiagramBlock = React.memo(function MermaidDiagramBlock({
               <AlertTriangle className="w-3 h-3 shrink-0" />
               <span>语法编辑中</span>
             </span>
-          )}
+          </SmoothPresence>
         </div>
 
         <div className="flex items-center gap-0.5 shrink-0">
           {!compact && (
-            <button
+            <TactileButton
               type="button"
               data-testid="mermaid-toggle-source-btn"
               onClick={(e) => {
@@ -266,40 +283,54 @@ export const MermaidDiagramBlock = React.memo(function MermaidDiagramBlock({
               className={actionBtnClass}
               title={viewMode === 'diagram' ? '查看源码' : '查看图表'}
             >
-              {viewMode === 'diagram' ? (
-                <>
+              <SmoothSwap
+                swapKey={viewMode}
+                className="inline-flex items-center justify-center"
+              >
+                {viewMode === 'diagram' ? (
                   <Code2 className="w-3.5 h-3.5" />
-                  <span>源码</span>
-                </>
-              ) : (
-                <>
+                ) : (
                   <Eye className="w-3.5 h-3.5" />
-                  <span>图表</span>
-                </>
-              )}
-            </button>
+                )}
+              </SmoothSwap>
+              <StableLabelSlot
+                activeKey={viewMode}
+                label={viewMode === 'diagram' ? '源码' : '图表'}
+                reserveLabels={['源码', '图表']}
+              />
+            </TactileButton>
           )}
-          <button
+          <TactileButton
             type="button"
             data-testid="mermaid-copy-source-btn"
             onClick={handleCopySource}
             className={actionBtnClass}
             title="复制 Mermaid 源码"
           >
-            {copied ? (
-              <>
+            <SmoothSwap
+              swapKey={copied ? 'copied' : 'idle'}
+              className="inline-flex items-center justify-center"
+            >
+              {copied ? (
                 <Check className="w-3.5 h-3.5" style={{ color: palette.dialogue }} />
-                <span>已复制</span>
-              </>
-            ) : (
-              <>
+              ) : (
                 <Copy className="w-3.5 h-3.5" />
-                {!compact && <span>复制</span>}
-              </>
+              )}
+            </SmoothSwap>
+            {!compact ? (
+              <StableLabelSlot
+                activeKey={copied ? 'copied' : 'idle'}
+                label={copied ? '已复制' : '复制'}
+                reserveLabels={['复制', '已复制']}
+              />
+            ) : (
+              <SmoothHorizontalCollapse as="span" open={copied}>
+                <span>已复制</span>
+              </SmoothHorizontalCollapse>
             )}
-          </button>
-          {frame.svg && !compact && (
-            <button
+          </TactileButton>
+          <SmoothHorizontalCollapse as="span" open={Boolean(frame.svg) && !compact}>
+            <TactileButton
               type="button"
               data-testid="mermaid-download-svg-btn"
               onClick={handleDownloadSvg}
@@ -308,10 +339,10 @@ export const MermaidDiagramBlock = React.memo(function MermaidDiagramBlock({
             >
               <Download className="w-3.5 h-3.5" />
               <span>SVG</span>
-            </button>
-          )}
-          {onOpenViewer && frame.svg && (
-            <button
+            </TactileButton>
+          </SmoothHorizontalCollapse>
+          <SmoothHorizontalCollapse as="span" open={Boolean(onOpenViewer && frame.svg)}>
+            <TactileButton
               type="button"
               data-testid="mermaid-open-viewer-btn"
               onClick={handleOpenViewer}
@@ -320,70 +351,78 @@ export const MermaidDiagramBlock = React.memo(function MermaidDiagramBlock({
             >
               <Maximize2 className="w-3.5 h-3.5" />
               {!compact && <span>放大</span>}
-            </button>
-          )}
+            </TactileButton>
+          </SmoothHorizontalCollapse>
         </div>
       </div>
 
       {/* 主体展示区 */}
-      {viewMode === 'source' ? (
-        <pre className="font-editorial-mono text-[12px] p-3.5 overflow-x-auto m-0">
-          <code>{highlightedSourceLines}</code>
-        </pre>
-      ) : frame.svg ? (
-        <div
-          role={onOpenViewer ? 'button' : undefined}
-          tabIndex={onOpenViewer ? 0 : undefined}
-          onClick={onOpenViewer ? () => handleOpenViewer() : undefined}
-          onKeyDown={
-            onOpenViewer
-              ? (e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    handleOpenViewer();
-                  }
-                }
-              : undefined
-          }
-          aria-label={onOpenViewer ? '点击在光学看图浮层中放大查看 Mermaid 图表' : undefined}
-          className={`mermaid-svg-host flex items-center justify-center overflow-x-auto ${
-            compact ? 'p-3 max-h-[28vh]' : 'p-5'
-          } ${onOpenViewer ? 'cursor-zoom-in' : ''} [&_svg]:max-w-full [&_svg]:h-auto`}
-          dangerouslySetInnerHTML={{ __html: frame.svg }}
-        />
-      ) : loading ? (
-        <div className="flex items-center justify-center gap-2 py-8 px-4 text-[12px] text-[var(--text-muted)] select-none">
-          <Workflow
-            className={reducedMotion ? 'w-4 h-4' : 'w-4 h-4 animate-pulse'}
-            style={{ color: palette.heading }}
-          />
-          <span>正在渲染 Mermaid 图表...</span>
-        </div>
-      ) : (
-        <div className="p-3.5 space-y-2.5">
-          <div
-            data-testid="mermaid-error-banner"
-            className={`flex items-start gap-2 px-3 py-2 ${EDITOR_RADIUS_CLASSES.control} text-[12px] ${
-              darkMode
-                ? 'bg-[#F28B82]/10 text-[#F28B82] border border-[#F28B82]/20'
-                : 'bg-[#B91C1C]/8 text-[#B91C1C] border border-[#B91C1C]/15'
-            }`}
-          >
-            <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-            <div className="min-w-0 break-words">
-              <div className="font-medium">Mermaid 图表语法解析失败</div>
-              {frame.error && (
-                <div className="text-[11px] opacity-85 mt-0.5 font-editorial-mono">
-                  {frame.error}
-                </div>
-              )}
+      <SmoothResizeContainer
+        axis="height"
+        maxHeightRatio={compact ? 0.28 : undefined}
+        scrollable={compact}
+      >
+        <SmoothSwap swapKey={bodyStateKey} as="div" scale={0.99} y={4}>
+          {bodyStateKey === 'source' ? (
+            <pre className="font-editorial-mono text-[12px] p-3.5 overflow-x-auto m-0">
+              <code>{highlightedSourceLines}</code>
+            </pre>
+          ) : bodyStateKey === 'diagram' && frame.svg ? (
+            <div
+              role={onOpenViewer ? 'button' : undefined}
+              tabIndex={onOpenViewer ? 0 : undefined}
+              onClick={onOpenViewer ? () => handleOpenViewer() : undefined}
+              onKeyDown={
+                onOpenViewer
+                  ? (e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        handleOpenViewer();
+                      }
+                    }
+                  : undefined
+              }
+              aria-label={onOpenViewer ? '点击在光学看图浮层中放大查看 Mermaid 图表' : undefined}
+              className={`mermaid-svg-host flex items-center justify-center overflow-x-auto ${
+                compact ? 'p-3' : 'p-5'
+              } ${onOpenViewer ? 'cursor-zoom-in' : ''} [&_svg]:max-w-full [&_svg]:h-auto`}
+              dangerouslySetInnerHTML={{ __html: frame.svg }}
+            />
+          ) : bodyStateKey === 'loading' ? (
+            <div className="flex items-center justify-center gap-2 py-8 px-4 text-[12px] text-[var(--text-muted)] select-none">
+              <Workflow
+                className={reducedMotion ? 'w-4 h-4' : 'w-4 h-4 animate-pulse'}
+                style={{ color: palette.heading }}
+              />
+              <span>正在渲染 Mermaid 图表...</span>
             </div>
-          </div>
-          <pre className="font-editorial-mono text-[12px] overflow-x-auto m-0">
-            <code>{highlightedSourceLines}</code>
-          </pre>
-        </div>
-      )}
+          ) : (
+            <div className="p-3.5 space-y-2.5">
+              <div
+                data-testid="mermaid-error-banner"
+                className={`flex items-start gap-2 px-3 py-2 ${EDITOR_RADIUS_CLASSES.control} text-[12px] ${
+                  darkMode
+                    ? 'bg-[#F28B82]/10 text-[#F28B82] border border-[#F28B82]/20'
+                    : 'bg-[#B91C1C]/8 text-[#B91C1C] border border-[#B91C1C]/15'
+                }`}
+              >
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                <div className="min-w-0 break-words">
+                  <div className="font-medium">Mermaid 图表语法解析失败</div>
+                  {frame.error && (
+                    <div className="text-[11px] opacity-85 mt-0.5 font-editorial-mono">
+                      {frame.error}
+                    </div>
+                  )}
+                </div>
+              </div>
+              <pre className="font-editorial-mono text-[12px] overflow-x-auto m-0">
+                <code>{highlightedSourceLines}</code>
+              </pre>
+            </div>
+          )}
+        </SmoothSwap>
+      </SmoothResizeContainer>
     </figure>
   );
 });
