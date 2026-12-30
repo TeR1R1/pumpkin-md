@@ -2,6 +2,8 @@ import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import {
   buildHeatmapExportSummary,
   buildHeatmapMatrixGrid,
@@ -30,6 +32,12 @@ import {
 } from '../src/stores/writingHeatmapStore';
 import { exportWritingHeatmapSummaryJson } from '../src/utils/writingHeatmapExport';
 import { getHeatmapMatrixThemeTokens } from '../src/components/optical/heatmapMatrixThemeTokens';
+import { WritingHeatmapMatrixSvg } from '../src/components/optical/WritingHeatmapMatrixSvg';
+import { MotionConfigProvider } from '../src/contexts/MotionConfigContext';
+import {
+  resolveHeatmapEscapeAction,
+  resolveHeatmapGridKeyNav,
+} from '../src/utils/writingHeatmapKeyboardHelpers';
 import {
   areWritingHeatmapMatrixPropsEqual,
   type WritingHeatmapMatrixProps,
@@ -409,5 +417,172 @@ describe('实验开关、按需拆包、快捷键与非常驻底线', () => {
 
     // 保留 PR #188 新增的连续天数徽章背景绑定
     assert.match(dialogSrc, /backgroundColor:\s*tokens\.streakBg/);
+  });
+});
+
+describe('热力晶阵 WAI-ARIA 网格层级、二维方向键导航与分层 Esc 闭环', () => {
+  it('resolveHeatmapGridKeyNav 准确支持二维方向键、Home/End、Ctrl+Home/End、PageUp/PageDown 与 Enter/Space', () => {
+    // 常规二维移动
+    assert.deepEqual(
+      resolveHeatmapGridKeyNav({ key: 'ArrowUp', currentRow: 3, currentCol: 5 }),
+      { type: 'move', row: 2, col: 5 }
+    );
+    assert.deepEqual(
+      resolveHeatmapGridKeyNav({ key: 'ArrowDown', currentRow: 3, currentCol: 5 }),
+      { type: 'move', row: 4, col: 5 }
+    );
+    assert.deepEqual(
+      resolveHeatmapGridKeyNav({ key: 'ArrowLeft', currentRow: 3, currentCol: 5 }),
+      { type: 'move', row: 3, col: 4 }
+    );
+    assert.deepEqual(
+      resolveHeatmapGridKeyNav({ key: 'ArrowRight', currentRow: 3, currentCol: 5 }),
+      { type: 'move', row: 3, col: 6 }
+    );
+
+    // 边界钳制
+    assert.deepEqual(
+      resolveHeatmapGridKeyNav({ key: 'ArrowUp', currentRow: 0, currentCol: 0 }),
+      { type: 'move', row: 0, col: 0 }
+    );
+    assert.deepEqual(
+      resolveHeatmapGridKeyNav({ key: 'ArrowDown', currentRow: 6, currentCol: 11 }),
+      { type: 'move', row: 6, col: 11 }
+    );
+    assert.deepEqual(
+      resolveHeatmapGridKeyNav({ key: 'ArrowLeft', currentRow: 2, currentCol: 0 }),
+      { type: 'move', row: 2, col: 0 }
+    );
+    assert.deepEqual(
+      resolveHeatmapGridKeyNav({ key: 'ArrowRight', currentRow: 2, currentCol: 11 }),
+      { type: 'move', row: 2, col: 11 }
+    );
+
+    // Home / End 行首行尾；Ctrl+Home / Ctrl+End / PageUp / PageDown 首尾日期
+    assert.deepEqual(
+      resolveHeatmapGridKeyNav({ key: 'Home', currentRow: 4, currentCol: 7 }),
+      { type: 'move', row: 4, col: 0 }
+    );
+    assert.deepEqual(
+      resolveHeatmapGridKeyNav({ key: 'End', currentRow: 4, currentCol: 2 }),
+      { type: 'move', row: 4, col: 11 }
+    );
+    assert.deepEqual(
+      resolveHeatmapGridKeyNav({ key: 'Home', ctrlKey: true, currentRow: 4, currentCol: 7 }),
+      { type: 'move', row: 0, col: 0 }
+    );
+    assert.deepEqual(
+      resolveHeatmapGridKeyNav({ key: 'End', ctrlKey: true, currentRow: 1, currentCol: 2 }),
+      { type: 'move', row: 6, col: 11 }
+    );
+    assert.deepEqual(
+      resolveHeatmapGridKeyNav({ key: 'PageUp', currentRow: 5, currentCol: 9 }),
+      { type: 'move', row: 0, col: 0 }
+    );
+    assert.deepEqual(
+      resolveHeatmapGridKeyNav({ key: 'PageDown', currentRow: 0, currentCol: 0 }),
+      { type: 'move', row: 6, col: 11 }
+    );
+
+    // Enter / Space 激活，IME / Alt / 其他修饰键忽略
+    assert.deepEqual(
+      resolveHeatmapGridKeyNav({ key: 'Enter', currentRow: 2, currentCol: 3 }),
+      { type: 'activate' }
+    );
+    assert.deepEqual(
+      resolveHeatmapGridKeyNav({ key: ' ', currentRow: 2, currentCol: 3 }),
+      { type: 'activate' }
+    );
+    assert.deepEqual(
+      resolveHeatmapGridKeyNav({ key: 'ArrowRight', isComposing: true, currentRow: 2, currentCol: 3 }),
+      { type: 'none' }
+    );
+    assert.deepEqual(
+      resolveHeatmapGridKeyNav({ key: 'h', ctrlKey: true, altKey: true, currentRow: 2, currentCol: 3 }),
+      { type: 'none' }
+    );
+  });
+
+  it('resolveHeatmapEscapeAction 按清空二次确认 > 新建日记确认条 > 关闭弹窗严格分层', () => {
+    assert.deepEqual(
+      resolveHeatmapEscapeAction({
+        confirmClearOpen: true,
+        pendingCreateDateKey: '2026-12-20',
+      }),
+      { type: 'close-confirm-clear' }
+    );
+    assert.deepEqual(
+      resolveHeatmapEscapeAction({
+        confirmClearOpen: false,
+        pendingCreateDateKey: '2026-12-20',
+      }),
+      { type: 'close-pending-create', dateKey: '2026-12-20' }
+    );
+    assert.deepEqual(
+      resolveHeatmapEscapeAction({
+        confirmClearOpen: false,
+        pendingCreateDateKey: null,
+      }),
+      { type: 'close-dialog' }
+    );
+  });
+
+  it('WritingHeatmapMatrixSvg SSR 满足 role="grid" > role="rowgroup" > 7 个 role="row" > 84 个 role="gridcell" 与单 tabIndex=0', () => {
+    const today = '2026-12-27';
+    const grid = buildHeatmapMatrixGrid({}, today);
+    const tokens = getHeatmapMatrixThemeTokens(true, 'aistudio');
+
+    const html = renderToStaticMarkup(
+      React.createElement(
+        MotionConfigProvider,
+        null,
+        React.createElement(WritingHeatmapMatrixSvg, {
+          grid,
+          tokens,
+          activeDateKey: today,
+          focusedDateKey: today,
+          hoveredDateKey: null,
+          reducedMotion: false,
+          pointerNorm: { x: 0, y: 0 },
+          onHoverCell: () => {},
+          onSelectCell: () => {},
+          onStagePointerEnter: () => {},
+          onStagePointerMove: () => {},
+          onStagePointerLeave: () => {},
+        })
+      )
+    );
+
+    assert.match(html, /role="grid"/);
+    assert.match(html, /role="rowgroup"/);
+    const rows = html.match(/role="row"/g) ?? [];
+    const cells = html.match(/<g[^>]*role="gridcell"[^>]*>/g) ?? [];
+    assert.equal(rows.length, 7);
+    assert.equal(cells.length, 84);
+
+    // 验证全表任意时刻仅有 1 个晶格为 tabIndex=0，其余 83 个为 tabIndex=-1
+    const tabZeroCells = cells.filter((tag) => /tabindex="0"/i.test(tag));
+    const tabMinusOneCells = cells.filter((tag) => /tabindex="-1"/i.test(tag));
+    assert.equal(tabZeroCells.length, 1);
+    assert.equal(tabMinusOneCells.length, 83);
+    assert.match(tabZeroCells[0], new RegExp(`data-testid="heatmap-cell-${today}"`));
+    assert.match(tabZeroCells[0], /aria-selected="true"/);
+    assert.match(tabZeroCells[0], /aria-current="date"/);
+
+    // 保留所有视觉与动效类
+    assert.match(html, /heatmap-prism-reveal/);
+    assert.match(html, /heatmap-today-halo/);
+    assert.match(html, /focus-ring-svg/);
+  });
+
+  it('WritingHeatmapMatrixDialog 源码契约：首焦落于活动晶格、分层 Esc、确认条焦点迁移与 aria-live 读数播报', () => {
+    const dialogSrc = readSrc('src/components/optical/WritingHeatmapMatrixDialog.tsx');
+    assert.match(dialogSrc, /initialFocusRef:/);
+    assert.match(dialogSrc, /resolveHeatmapEscapeAction\(/);
+    assert.match(dialogSrc, /onClose:\s*handleOverlayEscape/);
+    assert.match(dialogSrc, /aria-live="polite"/);
+    assert.match(dialogSrc, /createDailyNoteBtnRef/);
+    assert.match(dialogSrc, /clearTriggerBtnRef/);
+    assert.match(dialogSrc, /clearCancelBtnRef/);
   });
 });

@@ -9,6 +9,12 @@ import {
   parseSlidesForProjector,
 } from '../src/utils/slideProjectorParser';
 import {
+  resolveActiveRulerTickIndex,
+  resolveOverviewGridColumns,
+  resolveRulerKeyTargetTick,
+  resolveSlideProjectorKeyAction,
+} from '../src/utils/slideProjectorKeyboardHelpers';
+import {
   areOpticalSlideProjectorPropsEqual,
   type OpticalSlideProjectorProps,
 } from '../src/components/OpticalSlideProjector';
@@ -514,5 +520,251 @@ describe('OpticalSlideProjector — 激光物理连续衰减、双轨翻页令�
       cssSrc,
       /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.slide-projector-laser-trail\s*\{[\s\S]*?transition:\s*none\s*!important;/
     );
+  });
+});
+
+describe('OpticalSlideProjector — 纯函数键盘路由、原生控件防劫持、动态列数与刻度尺 Roving tabindex', () => {
+  const baseInput = {
+    isTextInputFocused: false,
+    isNativeControlFocused: false,
+    isRulerTickFocused: false,
+    overviewOpen: false,
+    overviewFocusIndex: 0,
+    overviewColumns: 3,
+    totalSlides: 9,
+  };
+
+  it('放映态与总览态严格放行已聚焦原生按钮的 Space/Enter 激活语义，以及 Tab/输入态/修饰键/IME', () => {
+    // 放映态焦点位于原生按钮时放行 Space
+    assert.deepEqual(
+      resolveSlideProjectorKeyAction({
+        ...baseInput,
+        key: ' ',
+        isNativeControlFocused: true,
+        overviewOpen: false,
+      }),
+      { type: 'none' }
+    );
+    // 总览态焦点位于原生按钮（退出、策略、总览、激光笔等）时放行 Enter 与 Space
+    assert.deepEqual(
+      resolveSlideProjectorKeyAction({
+        ...baseInput,
+        key: 'Enter',
+        isNativeControlFocused: true,
+        overviewOpen: true,
+      }),
+      { type: 'none' }
+    );
+    assert.deepEqual(
+      resolveSlideProjectorKeyAction({
+        ...baseInput,
+        key: ' ',
+        isNativeControlFocused: true,
+        overviewOpen: true,
+      }),
+      { type: 'none' }
+    );
+    // 放行 Tab / 输入态 / 修饰键 / IME
+    assert.deepEqual(resolveSlideProjectorKeyAction({ ...baseInput, key: 'Tab' }), {
+      type: 'none',
+    });
+    assert.deepEqual(
+      resolveSlideProjectorKeyAction({ ...baseInput, key: 'g', isTextInputFocused: true }),
+      { type: 'none' }
+    );
+    assert.deepEqual(
+      resolveSlideProjectorKeyAction({ ...baseInput, key: 'l', ctrlKey: true }),
+      { type: 'none' }
+    );
+    assert.deepEqual(
+      resolveSlideProjectorKeyAction({ ...baseInput, key: 'ArrowRight', isComposing: true }),
+      { type: 'none' }
+    );
+    assert.deepEqual(
+      resolveSlideProjectorKeyAction({ ...baseInput, key: 'ArrowRight', keyCode: 229 }),
+      { type: 'none' }
+    );
+  });
+
+  it('非输入态保留 G/L 与舞台演示快捷键，焦点位于刻度尺时放行方向键与 Home/End', () => {
+    assert.deepEqual(resolveSlideProjectorKeyAction({ ...baseInput, key: 'g' }), {
+      type: 'toggle-overview',
+    });
+    assert.deepEqual(resolveSlideProjectorKeyAction({ ...baseInput, key: 'L' }), {
+      type: 'toggle-laser',
+    });
+    assert.deepEqual(resolveSlideProjectorKeyAction({ ...baseInput, key: ' ' }), {
+      type: 'next-slide',
+    });
+    assert.deepEqual(resolveSlideProjectorKeyAction({ ...baseInput, key: 'ArrowRight' }), {
+      type: 'next-slide',
+    });
+    assert.deepEqual(resolveSlideProjectorKeyAction({ ...baseInput, key: 'PageDown' }), {
+      type: 'next-slide',
+    });
+    assert.deepEqual(resolveSlideProjectorKeyAction({ ...baseInput, key: 'ArrowLeft' }), {
+      type: 'prev-slide',
+    });
+    assert.deepEqual(resolveSlideProjectorKeyAction({ ...baseInput, key: 'PageUp' }), {
+      type: 'prev-slide',
+    });
+    assert.deepEqual(resolveSlideProjectorKeyAction({ ...baseInput, key: 'Home' }), {
+      type: 'first-slide',
+    });
+    assert.deepEqual(resolveSlideProjectorKeyAction({ ...baseInput, key: 'End' }), {
+      type: 'last-slide',
+    });
+
+    // 焦点位于刻度尺时，方向键与 Home/End 交由刻度尺自身 Roving tabindex 处理
+    for (const key of ['ArrowLeft', 'ArrowRight', 'Home', 'End']) {
+      assert.deepEqual(
+        resolveSlideProjectorKeyAction({
+          ...baseInput,
+          key,
+          isNativeControlFocused: true,
+          isRulerTickFocused: true,
+        }),
+        { type: 'none' }
+      );
+    }
+  });
+
+  it('总览网格 ArrowUp/ArrowDown 按实际渲染列数（1/2/3 列）动态计算步长，并支持 Enter/Space 选页', () => {
+    // 1 列模式
+    assert.deepEqual(
+      resolveSlideProjectorKeyAction({
+        ...baseInput,
+        overviewOpen: true,
+        overviewFocusIndex: 2,
+        overviewColumns: 1,
+        key: 'ArrowDown',
+      }),
+      { type: 'overview-move', nextIndex: 3 }
+    );
+    assert.deepEqual(
+      resolveSlideProjectorKeyAction({
+        ...baseInput,
+        overviewOpen: true,
+        overviewFocusIndex: 2,
+        overviewColumns: 1,
+        key: 'ArrowUp',
+      }),
+      { type: 'overview-move', nextIndex: 1 }
+    );
+    // 2 列模式
+    assert.deepEqual(
+      resolveSlideProjectorKeyAction({
+        ...baseInput,
+        overviewOpen: true,
+        overviewFocusIndex: 2,
+        overviewColumns: 2,
+        key: 'ArrowDown',
+      }),
+      { type: 'overview-move', nextIndex: 4 }
+    );
+    assert.deepEqual(
+      resolveSlideProjectorKeyAction({
+        ...baseInput,
+        overviewOpen: true,
+        overviewFocusIndex: 4,
+        overviewColumns: 2,
+        key: 'ArrowUp',
+      }),
+      { type: 'overview-move', nextIndex: 2 }
+    );
+    // 3 列模式与边界钳制
+    assert.deepEqual(
+      resolveSlideProjectorKeyAction({
+        ...baseInput,
+        overviewOpen: true,
+        overviewFocusIndex: 2,
+        overviewColumns: 3,
+        key: 'ArrowDown',
+      }),
+      { type: 'overview-move', nextIndex: 5 }
+    );
+    assert.deepEqual(
+      resolveSlideProjectorKeyAction({
+        ...baseInput,
+        overviewOpen: true,
+        overviewFocusIndex: 5,
+        overviewColumns: 3,
+        key: 'Enter',
+      }),
+      { type: 'overview-select', index: 5 }
+    );
+    assert.deepEqual(
+      resolveSlideProjectorKeyAction({
+        ...baseInput,
+        overviewOpen: true,
+        overviewFocusIndex: 5,
+        overviewColumns: 3,
+        key: 'Home',
+      }),
+      { type: 'overview-move', nextIndex: 0 }
+    );
+    assert.deepEqual(
+      resolveSlideProjectorKeyAction({
+        ...baseInput,
+        overviewOpen: true,
+        overviewFocusIndex: 5,
+        overviewColumns: 3,
+        key: 'End',
+      }),
+      { type: 'overview-move', nextIndex: 8 }
+    );
+
+    // 列数解析兼容展开轨道、repeat()、minmax() 与断点兜底
+    assert.equal(resolveOverviewGridColumns('320px 320px 320px', 1280), 3);
+    assert.equal(resolveOverviewGridColumns('minmax(0px, 1fr) minmax(0px, 1fr)', 768), 2);
+    assert.equal(resolveOverviewGridColumns('repeat(1, minmax(0, 1fr))', 480), 1);
+    assert.equal(resolveOverviewGridColumns('none', 480), 1);
+    assert.equal(resolveOverviewGridColumns('none', 768), 2);
+    assert.equal(resolveOverviewGridColumns('none', 1280), 3);
+  });
+
+  it('底部光学刻度尺在任意页数下均有且仅有 1 个激活刻度（Roving tabindex + aria-current="step"）', () => {
+    assert.equal(resolveActiveRulerTickIndex(0, 10, 10), 0);
+    assert.equal(resolveActiveRulerTickIndex(9, 10, 10), 9);
+    // 超过 24 页时仍映射到有效唯一刻度
+    assert.equal(resolveActiveRulerTickIndex(15, 31, 24), 12);
+    assert.equal(resolveActiveRulerTickIndex(30, 31, 24), 23);
+
+    assert.equal(resolveRulerKeyTargetTick('ArrowRight', 2, 10), 3);
+    assert.equal(resolveRulerKeyTargetTick('ArrowLeft', 0, 10), 0);
+    assert.equal(resolveRulerKeyTargetTick('Home', 5, 10), 0);
+    assert.equal(resolveRulerKeyTargetTick('End', 2, 10), 9);
+    assert.equal(resolveRulerKeyTargetTick('Enter', 2, 10), null);
+
+    // SSR 验证：多页文稿中刻度尺仅 1 个 tabIndex=0 且带 aria-current="step"，分页策略带动态 aria-label
+    const multiSlideDoc = Array.from({ length: 6 }, (_, i) => `# 第 ${i + 1} 页\n内容 ${i + 1}`).join(
+      '\n\n---\n\n'
+    );
+    const html = renderToStaticMarkup(
+      React.createElement(
+        MotionConfigProvider,
+        null,
+        React.createElement(
+          OpticalSlideProjectorDialog,
+          createBaseProps({ docContent: multiSlideDoc, cursorLine: 1 })
+        )
+      )
+    );
+    const tickButtons = html.match(/<button[^>]*data-ruler-tick="true"[^>]*>/g) ?? [];
+    assert.equal(tickButtons.length, 6);
+    const tabZeroTicks = tickButtons.filter((tag) => /tabindex="0"/i.test(tag));
+    const currentStepTicks = tickButtons.filter((tag) => /aria-current="step"/i.test(tag));
+    assert.equal(tabZeroTicks.length, 1);
+    assert.equal(currentStepTicks.length, 1);
+    assert.match(html, /aria-label="切换分页策略，当前为仅按 --- 切页"/);
+    assert.match(html, /tabindex="-1"[^>]*data-testid="slide-projector-stage"/i);
+
+    // 源码契约：首焦绑定舞台容器且保留固定槽宽与合成层缩放动效
+    const dialogSrc = readSrc('src/components/optical/OpticalSlideProjectorDialog.tsx');
+    assert.match(dialogSrc, /initialFocusRef:\s*stageScrollRef/);
+    assert.match(dialogSrc, /resolveSlideProjectorKeyAction\(/);
+    assert.match(dialogSrc, /resolveOverviewGridColumns\(/);
+    assert.match(dialogSrc, /aria-current=\{isCurrent \? 'page' : undefined\}/);
+    assert.match(dialogSrc, /scaleX\(2\.2\) scaleY\(1\)/);
   });
 });
