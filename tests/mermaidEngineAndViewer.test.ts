@@ -32,7 +32,12 @@ import {
   DEFAULT_EDITOR_PREFS,
 } from '../src/components/settings/defaultPrefs';
 import { SETTING_ENTRY_DOMAIN_MAP } from '../src/components/settings/settingsDomainIndex';
-import { clampMermaidZoom } from '../src/components/optical/MermaidOpticalViewerDialog';
+import {
+  MERMAID_VIEWER_MAX_ZOOM,
+  MERMAID_VIEWER_MIN_ZOOM,
+  clampMermaidZoom,
+  computePointerAnchoredZoom,
+} from '../src/components/optical/MermaidOpticalViewerDialog';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 
@@ -381,5 +386,183 @@ describe('独立 HTML 导出内联 Mermaid SVG、设置配置与拆包红线', (
         );
       }
     }
+  });
+});
+
+describe('Mermaid 动效原语接入与光学看图器光标锚点缩放回归守卫', () => {
+  it('computePointerAnchoredZoom 在任意光标偏移下保持世界坐标不动并正确钳位边界', () => {
+    const stageCenterX = 500;
+    const stageCenterY = 400;
+    const pointerX = 740;
+    const pointerY = 260;
+    const relX = pointerX - stageCenterX;
+    const relY = pointerY - stageCenterY;
+
+    // 1. 滚轮放大（deltaY < 0）：缩放前后指针下方世界坐标严格保持不变
+    const initialZoom = 1.2;
+    const initialOffset = { x: 35, y: -24 };
+    const worldBeforeX = (relX - initialOffset.x) / initialZoom;
+    const worldBeforeY = (relY - initialOffset.y) / initialZoom;
+
+    const zoomedIn = computePointerAnchoredZoom({
+      currentZoom: initialZoom,
+      currentOffset: initialOffset,
+      deltaY: -120,
+      pointerX,
+      pointerY,
+      stageCenterX,
+      stageCenterY,
+    });
+    assert.ok(zoomedIn.zoom > initialZoom, '向上滚轮应放大缩放比');
+    assert.ok(zoomedIn.zoom <= MERMAID_VIEWER_MAX_ZOOM);
+
+    const worldAfterInX = (relX - zoomedIn.offset.x) / zoomedIn.zoom;
+    const worldAfterInY = (relY - zoomedIn.offset.y) / zoomedIn.zoom;
+    assert.ok(
+      Math.abs(worldAfterInX - worldBeforeX) < 0.02,
+      `X 轴世界坐标发生漂移: before=${worldBeforeX}, after=${worldAfterInX}`
+    );
+    assert.ok(
+      Math.abs(worldAfterInY - worldBeforeY) < 0.02,
+      `Y 轴世界坐标发生漂移: before=${worldBeforeY}, after=${worldAfterInY}`
+    );
+
+    // 2. 滚轮缩小（deltaY > 0）：按比例缩放且继续锚定指针
+    const zoomedOut = computePointerAnchoredZoom({
+      currentZoom: zoomedIn.zoom,
+      currentOffset: zoomedIn.offset,
+      deltaY: 120,
+      pointerX,
+      pointerY,
+      stageCenterX,
+      stageCenterY,
+    });
+    assert.ok(zoomedOut.zoom < zoomedIn.zoom, '向下滚轮应缩小缩放比');
+    const worldAfterOutX = (relX - zoomedOut.offset.x) / zoomedOut.zoom;
+    const worldAfterOutY = (relY - zoomedOut.offset.y) / zoomedOut.zoom;
+    assert.ok(Math.abs(worldAfterOutX - worldBeforeX) < 0.02);
+    assert.ok(Math.abs(worldAfterOutY - worldBeforeY) < 0.02);
+
+    // 3. 比例缩放验证：高倍率下同一次滚轮增幅大于低倍率，而非固定 ±0.12
+    const lowZoomStep = computePointerAnchoredZoom({
+      currentZoom: 0.5,
+      currentOffset: { x: 0, y: 0 },
+      deltaY: -100,
+      pointerX: stageCenterX,
+      pointerY: stageCenterY,
+      stageCenterX,
+      stageCenterY,
+    });
+    const highZoomStep = computePointerAnchoredZoom({
+      currentZoom: 2.0,
+      currentOffset: { x: 0, y: 0 },
+      deltaY: -100,
+      pointerX: stageCenterX,
+      pointerY: stageCenterY,
+      stageCenterX,
+      stageCenterY,
+    });
+    assert.ok(
+      highZoomStep.zoom - 2.0 > lowZoomStep.zoom - 0.5,
+      '滚轮缩放应采用比例缩放而非固定线性阶跃'
+    );
+
+    // 4. 边界钳位无位移漂移：已达最大/最小倍率时继续同向缩放不改变位移
+    const clampedMax = computePointerAnchoredZoom({
+      currentZoom: MERMAID_VIEWER_MAX_ZOOM,
+      currentOffset: { x: -120, y: 80 },
+      deltaY: -120,
+      pointerX,
+      pointerY,
+      stageCenterX,
+      stageCenterY,
+    });
+    assert.equal(clampedMax.zoom, MERMAID_VIEWER_MAX_ZOOM);
+    assert.deepEqual(clampedMax.offset, { x: -120, y: 80 });
+
+    const clampedMin = computePointerAnchoredZoom({
+      currentZoom: MERMAID_VIEWER_MIN_ZOOM,
+      currentOffset: { x: 42, y: -18 },
+      deltaY: 120,
+      pointerX,
+      pointerY,
+      stageCenterX,
+      stageCenterY,
+    });
+    assert.equal(clampedMin.zoom, MERMAID_VIEWER_MIN_ZOOM);
+    assert.deepEqual(clampedMin.offset, { x: 42, y: -18 });
+
+    // 5. 指定 targetZoom 且超出区间时严格钳位在 [0.25, 4]
+    const explicitTarget = computePointerAnchoredZoom({
+      currentZoom: 1,
+      currentOffset: { x: 0, y: 0 },
+      targetZoom: 10,
+      pointerX: stageCenterX + 100,
+      pointerY: stageCenterY - 50,
+      stageCenterX,
+      stageCenterY,
+    });
+    assert.equal(explicitTarget.zoom, MERMAID_VIEWER_MAX_ZOOM);
+    assert.deepEqual(explicitTarget.offset, { x: -300, y: 150 });
+  });
+
+  it('MermaidEditFoldOverlay 保留 AnimatePresence 挂载、接入全局动效令牌并使用 TactileButton', () => {
+    const overlaySrc = readSrc('src/components/MermaidEditFoldOverlay.tsx');
+    assert.doesNotMatch(
+      overlaySrc,
+      /if\s*\(\s*boxes\.length\s*===\s*0\s*\)\s*return\s+null\s*;/,
+      '不得在 AnimatePresence 外提前 return null 截断单图表退场动画'
+    );
+    assert.doesNotMatch(
+      overlaySrc,
+      /duration\s*:\s*0\.18\b/,
+      '不得硬编码 0.18s 过渡时长'
+    );
+    assert.doesNotMatch(
+      overlaySrc,
+      /duration\s*:\s*0\.08\b/,
+      '不得硬编码 0.08s 减弱动效时长'
+    );
+    assert.match(overlaySrc, /uiPopoverTransition/);
+    assert.match(overlaySrc, /INSTANT_TRANSITION/);
+    assert.match(overlaySrc, /TactileButton/);
+    assert.doesNotMatch(overlaySrc, /<button\b/, '卡片操作按钮应统一替换为 TactileButton');
+  });
+
+  it('MermaidDiagramBlock 接入 SmoothResizeContainer、SmoothSwap、SmoothPresence 与 TactileButton', () => {
+    const blockSrc = readSrc('src/components/MermaidDiagramBlock.tsx');
+    assert.match(blockSrc, /SmoothResizeContainer/);
+    assert.match(blockSrc, /SmoothSwap/);
+    assert.match(blockSrc, /SmoothPresence/);
+    assert.match(blockSrc, /SmoothHorizontalCollapse/);
+    assert.match(blockSrc, /StableLabelSlot/);
+    assert.match(blockSrc, /TactileButton/);
+    assert.doesNotMatch(blockSrc, /<button\b/, '顶栏操作按钮应全部替换为 TactileButton');
+    assert.match(blockSrc, /if\s*\(\s*isPrintMode\s*\)/, '应保留打印模式纯净直出分支');
+  });
+
+  it('MermaidOpticalViewerDialog 接入 --md-anim-scale、TactileButton、SmoothSwap 且拖拽零重渲染', () => {
+    const viewerSrc = readSrc('src/components/optical/MermaidOpticalViewerDialog.tsx');
+    assert.match(viewerSrc, /var\(--md-anim-scale,\s*1\)/);
+    assert.match(viewerSrc, /TactileButton/);
+    assert.match(viewerSrc, /SmoothSwap/);
+    assert.match(viewerSrc, /StableLabelSlot/);
+    assert.match(viewerSrc, /transformRef/);
+    assert.match(viewerSrc, /canvasRef/);
+    assert.match(viewerSrc, /requestAnimationFrame/);
+    assert.doesNotMatch(viewerSrc, /<button\b/, '顶栏 6 个按钮应全部替换为 TactileButton');
+
+    // 提取 handlePointerMove 回调体，确认拖拽期间不再调用 setOffset 触发整树重渲染
+    const pointerMoveMatch = viewerSrc.match(
+      /const\s+handlePointerMove\s*=\s*useCallback\(([\s\S]*?)\n\s*\);/
+    );
+    assert.ok(pointerMoveMatch, '应存在 handlePointerMove 回调');
+    assert.doesNotMatch(
+      pointerMoveMatch[1],
+      /\bsetOffset\s*\(/,
+      'handlePointerMove 不得直接调用 setOffset 引发拖拽每帧整树重渲染'
+    );
+    assert.match(pointerMoveMatch[1], /requestAnimationFrame/);
+    assert.match(pointerMoveMatch[1], /transformRef/);
   });
 });
