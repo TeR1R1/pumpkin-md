@@ -15,6 +15,10 @@ export interface OpticalSlideLaserOverlayProps {
   darkMode: boolean;
   animDurationScale: number;
   disableMotionEffects: boolean;
+  laserCoreColor?: string;
+  laserHaloColor?: string;
+  laserTrailColor?: string;
+  laserDotShadow?: string;
 }
 
 const TRAIL_SLOT_INDICES = Array.from(
@@ -37,6 +41,10 @@ export const OpticalSlideLaserOverlay = React.memo(function OpticalSlideLaserOve
   darkMode,
   animDurationScale,
   disableMotionEffects,
+  laserCoreColor: laserCoreColorProp,
+  laserHaloColor: laserHaloColorProp,
+  laserTrailColor: laserTrailColorProp,
+  laserDotShadow: laserDotShadowProp,
 }: OpticalSlideLaserOverlayProps) {
   const dotRef = useRef<HTMLSpanElement | null>(null);
   const haloWrapperRef = useRef<HTMLSpanElement | null>(null);
@@ -269,13 +277,18 @@ export const OpticalSlideLaserOverlay = React.memo(function OpticalSlideLaserOve
     return null;
   }
 
-  const laserHaloColor = darkMode
-    ? 'rgba(168, 199, 250, 0.42)'
-    : 'rgba(11, 87, 208, 0.32)';
-  const laserCoreColor = darkMode ? '#FDD663' : '#0B57D0';
-  const laserTrailColor = darkMode
-    ? 'rgba(168, 199, 250, 0.28)'
-    : 'rgba(11, 87, 208, 0.22)';
+  const laserHaloColor =
+    laserHaloColorProp ??
+    (darkMode ? 'rgba(227, 227, 227, 0.38)' : 'rgba(31, 31, 31, 0.28)');
+  const laserCoreColor = laserCoreColorProp ?? (darkMode ? '#E3E3E3' : '#1F1F1F');
+  const laserTrailColor =
+    laserTrailColorProp ??
+    (darkMode ? 'rgba(227, 227, 227, 0.24)' : 'rgba(31, 31, 31, 0.18)');
+  const laserDotShadow =
+    laserDotShadowProp ??
+    (darkMode
+      ? '0 0 12px rgba(227, 227, 227, 0.72), 0 0 4px rgba(227, 227, 227, 0.85)'
+      : '0 0 10px rgba(31, 31, 31, 0.45)');
 
   return (
     <div
@@ -333,9 +346,7 @@ export const OpticalSlideLaserOverlay = React.memo(function OpticalSlideLaserOve
           transform: HIDDEN_TRANSFORM,
           opacity: 0,
           backgroundColor: laserCoreColor,
-          boxShadow: darkMode
-            ? '0 0 12px rgba(168, 199, 250, 0.85), 0 0 4px rgba(253, 214, 99, 0.9)'
-            : '0 0 10px rgba(11, 87, 208, 0.55)',
+          boxShadow: laserDotShadow,
         }}
       />
     </div>

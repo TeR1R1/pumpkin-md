@@ -12,7 +12,7 @@
 编辑器内置 4 套深浅自适应色板与 3 套精选字体，点击下方切换器即可实时预览：
 
 - **明暗切换**：[深浅模式](setting:theme=toggle) · [深色夜幕](setting:theme=dark) · [浅色纸面](setting:theme=light) · [跟随系统](setting:theme=system)
-- **四套色板**：[AI Studio 星夜](setting:palette=aistudio) · [极光森林](setting:palette=aurora) · [暖金文学](setting:palette=editorial) · [极简银灰](setting:palette=mono)
+- **四套色板**：[循环切换色板](setting:palette) · [AI Studio 星夜](setting:palette=aistudio) · [极光森林](setting:palette=aurora) · [暖金文学](setting:palette=editorial) · [极简银灰](setting:palette=mono)
 - **排版字体**：[文艺衬线](setting:font=serif) · [现代无衬线](setting:font=sans) · [极客等宽](setting:font=mono)
 
 按需组合你的沉浸写作姿态：
@@ -85,13 +85,15 @@ export function greet(studio: string): string {
 
 ---
 
-## 六、五座按需光学微仪器
+## 六、按需光学微仪器与创作工坊
 
-所有进阶写作仪器均采用按需加载设计，平时保持零负担，点击下方触发链接即可点亮并展开对应面板：
+所有进阶写作仪器与创作工坊均采用按需加载设计，平时保持零负担，点击下方触发链接即可点亮并展开对应面板：
 
 - **听觉与节律**：[声景共鸣器](action:openSoundscape)（白噪音 / 雨声 / 炉火混音） · [专注棱镜](action:openPomodoro)（番茄钟计时器）
 - **进度与分析**：[字数目标瓶](action:openWordGoal)（字数目标追踪） · [韵律光谱仪](action:openCadence)（句长分布与节奏分析）
 - **回顾与图谱**：[写作热力矩阵](action:openHeatmap)（每日创作活跃度） · [知识星盘](action:openAstrolabe)（全库双链关系星图）
+- **演示与分享**：[光学幻灯片放映器](action:openSlideProjector)（全屏演讲 / 激光指示 / 8 色板联动） · [书摘长图卡片工坊](action:openExcerptCardStudio)（1x / 2x / 3x 高清导出）
+- **开关与图表**：[幻灯片开关](setting:expOpticalSlideProjector) · [书摘卡片开关](setting:expExcerptCardStudio) · [Mermaid 图表渲染](setting:showMermaidDiagrams) · [双链嵌入式引用](setting:showWikilinkEmbeds)
 
 ---
 

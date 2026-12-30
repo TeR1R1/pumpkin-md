@@ -95,6 +95,11 @@ export type StatusBarMode = 'full' | 'compact';
 export type HeadingCollapseHintMode = 'always' | 'hover';
 export type FrontmatterDisplayMode = 'collapsed' | 'expanded' | 'hidden';
 export type SlideProjectorSplitMode = 'hr' | 'hr-or-h2';
+export type SlideProjectorFontScale = 1 | 1.18 | 1.35 | 1.5;
+export type SlideProjectorControlBarMode = 'always' | 'auto-hide';
+export type ExcerptCardAspectRatio = 'auto' | '3:4' | '16:9';
+export type ExcerptCardPaddingPreset = 'compact' | 'comfortable' | 'spacious';
+export type ExcerptCardExportScale = 1 | 2 | 3;
 
 export interface SemanticPalette {
   name: string;

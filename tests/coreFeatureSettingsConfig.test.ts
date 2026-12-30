@@ -354,4 +354,94 @@ describe('跨标签页 StorageEvent 同步覆盖全部 10 项新偏好', () => {
     assert.equal(recorded.setDailyNoteCustomTemplate, '# {{date}}\n内容');
     assert.equal(recorded.setDailyNoteAutoOpenOnStart, true);
   });
+
+  it('覆盖光学幻灯片与书摘卡片工坊全部 12 项持久化偏好（含默认值、卡片重置映射、域索引与跨标签同步）', () => {
+    const expDefaults = DEFAULT_EDITOR_PREFS.experimental;
+    assert.equal(expDefaults.slideProjectorRememberLaser, false);
+    assert.equal(expDefaults.slideProjectorFontScale, 1.18);
+    assert.equal(expDefaults.slideProjectorControlBarMode, 'always');
+    assert.equal(expDefaults.expExcerptCardStudio, true);
+    assert.equal(expDefaults.excerptCardSelectionBarEntry, true);
+    assert.equal(expDefaults.excerptCardAspectRatio, 'auto');
+    assert.equal(expDefaults.excerptCardPaddingPreset, 'comfortable');
+    assert.equal(expDefaults.excerptCardShowTitle, true);
+    assert.equal(expDefaults.excerptCardShowDate, true);
+    assert.equal(expDefaults.excerptCardShowWordCount, true);
+    assert.equal(expDefaults.excerptCardSignature, '');
+    assert.equal(expDefaults.excerptCardExportScale, 2);
+
+    const cardMapping = CARD_PREF_MAPPING['card:experimental-lab'] ?? [];
+    const expectedKeys = [
+      'slideProjectorRememberLaser',
+      'slideProjectorFontScale',
+      'slideProjectorControlBarMode',
+      'expExcerptCardStudio',
+      'excerptCardSelectionBarEntry',
+      'excerptCardAspectRatio',
+      'excerptCardPaddingPreset',
+      'excerptCardShowTitle',
+      'excerptCardShowDate',
+      'excerptCardShowWordCount',
+      'excerptCardSignature',
+      'excerptCardExportScale',
+    ];
+    for (const key of expectedKeys) {
+      assert.ok(
+        cardMapping.some((m) => m.group === 'experimental' && m.key === key),
+        `CARD_PREF_MAPPING['card:experimental-lab'] 应包含 experimental.${key}`
+      );
+    }
+
+    assert.equal(SETTING_ENTRY_DOMAIN_MAP['item:excerpt-card-studio'], 'experimental');
+
+    const recorded: Record<string, unknown> = {};
+    const setters = new Proxy(
+      {},
+      {
+        get(_target, prop: string) {
+          return (val: unknown) => {
+            recorded[prop] = val;
+          };
+        },
+      }
+    ) as unknown as ManagedPrefSetters;
+    const handlers = buildManagedPrefSyncHandlers(setters);
+    const cache = new Map<string, string>();
+    const syncKey = (key: string, newValue: string | null) =>
+      applyStorageEventToPrefs({ event: { key, newValue }, cache, handlers });
+
+    syncKey('teriri_slide_projector_remember_laser', 'true');
+    syncKey('teriri_slide_projector_laser_enabled', 'true');
+    syncKey('teriri_slide_projector_font_scale', '1.35');
+    syncKey('teriri_slide_projector_control_bar_mode', 'auto-hide');
+    syncKey('teriri_exp_excerpt_card_studio', 'false');
+    syncKey('teriri_excerpt_card_selection_bar_entry', 'false');
+    syncKey('teriri_excerpt_card_aspect_ratio', '16:9');
+    syncKey('teriri_excerpt_card_padding_preset', 'spacious');
+    syncKey('teriri_excerpt_card_show_title', 'false');
+    syncKey('teriri_excerpt_card_show_date', 'false');
+    syncKey('teriri_excerpt_card_show_word_count', 'false');
+    syncKey('teriri_excerpt_card_signature', '我的书摘签名');
+    syncKey('teriri_excerpt_card_export_scale', '3');
+
+    assert.equal(recorded.setSlideProjectorRememberLaser, true);
+    assert.equal(recorded.setSlideProjectorLaserEnabled, true);
+    assert.equal(recorded.setSlideProjectorFontScale, 1.35);
+    assert.equal(recorded.setSlideProjectorControlBarMode, 'auto-hide');
+    assert.equal(recorded.setExpExcerptCardStudio, false);
+    assert.equal(recorded.setExcerptCardSelectionBarEntry, false);
+    assert.equal(recorded.setExcerptCardAspectRatio, '16:9');
+    assert.equal(recorded.setExcerptCardPaddingPreset, 'spacious');
+    assert.equal(recorded.setExcerptCardShowTitle, false);
+    assert.equal(recorded.setExcerptCardShowDate, false);
+    assert.equal(recorded.setExcerptCardShowWordCount, false);
+    assert.equal(recorded.setExcerptCardSignature, '我的书摘签名');
+    assert.equal(recorded.setExcerptCardExportScale, 3);
+
+    // 非法存储值安全回退默认值
+    syncKey('teriri_slide_projector_font_scale', '9.99');
+    syncKey('teriri_excerpt_card_export_scale', '99');
+    assert.equal(recorded.setSlideProjectorFontScale, 1.18);
+    assert.equal(recorded.setExcerptCardExportScale, 2);
+  });
 });

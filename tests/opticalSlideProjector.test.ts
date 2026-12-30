@@ -27,6 +27,7 @@ import {
   computeLaserEffectiveTtlMs,
   computeLaserExitFadeOpacity,
   computeLaserTrailSampleVisual,
+  deriveSlideProjectorPaletteTokens,
   pruneLaserTrailPoints,
 } from '../src/components/optical/opticalPhysicsHelpers';
 import {
@@ -850,6 +851,72 @@ describe('OpticalSlideProjector — 纯函数键盘路由、原生控件防劫�
     assert.match(
       dialogSrc,
       /renderRichLiveMarkdown\([\s\S]*?colorPreset,[\s\S]*?showMermaidDiagrams,[\s\S]*?onMermaidClick,/
+    );
+  });
+
+  it('8 套深浅调色盘联动令牌完整、源码零硬编码蓝黄色值，并支持激光记忆、字号缩放与自动隐藏控制栏', () => {
+    const presets = ['aistudio', 'aurora', 'editorial', 'mono'] as const;
+    const darkAccents = new Set<string>();
+    const lightAccents = new Set<string>();
+
+    for (const preset of presets) {
+      const darkTokens = deriveSlideProjectorPaletteTokens(DARK_PALETTES[preset], true);
+      const lightTokens = deriveSlideProjectorPaletteTokens(LIGHT_PALETTES[preset], false);
+      assert.equal(darkTokens.accent, DARK_PALETTES[preset].heading);
+      assert.equal(lightTokens.accent, LIGHT_PALETTES[preset].heading);
+      assert.ok(darkTokens.laserCoreColor.startsWith('#'));
+      assert.ok(lightTokens.laserCoreColor.startsWith('#'));
+      assert.ok(darkTokens.softBg.includes('rgba('));
+      assert.ok(lightTokens.softBg.includes('rgba('));
+      darkAccents.add(darkTokens.accent);
+      lightAccents.add(lightTokens.accent);
+    }
+    assert.equal(darkAccents.size, 4, '4 套深色调色盘应各自输出独立主强调色');
+    assert.equal(lightAccents.size, 4, '4 套浅色调色盘应各自输出独立主强调色');
+
+    // OpticalSlideProjectorDialog 源码不得残留历史硬编码 AI Studio 蓝/黄十六进制色值
+    const dialogSrc = readSrc('src/components/optical/OpticalSlideProjectorDialog.tsx');
+    assert.doesNotMatch(
+      dialogSrc,
+      /#A8C7FA|#0B57D0|#FDD663|#D3E3FD|#062E6F/i,
+      'OpticalSlideProjectorDialog 不得硬编码旧 AI Studio 蓝/黄色值，必须从 activePalette 派生'
+    );
+    assert.match(dialogSrc, /deriveSlideProjectorPaletteTokens\(activePalette,\s*darkMode\)/);
+    assert.match(dialogSrc, /normalizedControlBarMode === 'auto-hide'/);
+
+    // SSR 渲染验证 fontScale 与非默认 aurora 色板联动生效
+    const auroraScaledHtml = renderToStaticMarkup(
+      React.createElement(
+        MotionConfigProvider,
+        null,
+        React.createElement(
+          OpticalSlideProjectorDialog,
+          createBaseProps({
+            darkMode: true,
+            colorPreset: 'aurora',
+            activePalette: DARK_PALETTES.aurora,
+            fontScale: 1.5,
+            rememberLaser: true,
+            persistedLaserEnabled: true,
+            controlBarMode: 'auto-hide',
+          })
+        )
+      )
+    );
+    assert.match(auroraScaledHtml, /data-testid="slide-projector-laser-layer"/);
+    assert.match(auroraScaledHtml, /font-size:/);
+
+    // areOpticalSlideProjectorPropsEqual 对新持久化 props 敏感，闭合态保持短路
+    const p1 = createBaseProps({ fontScale: 1.18, controlBarMode: 'always', rememberLaser: false });
+    assert.equal(areOpticalSlideProjectorPropsEqual(p1, { ...p1, fontScale: 1.35 }), false);
+    assert.equal(areOpticalSlideProjectorPropsEqual(p1, { ...p1, controlBarMode: 'auto-hide' }), false);
+    assert.equal(areOpticalSlideProjectorPropsEqual(p1, { ...p1, rememberLaser: true }), false);
+    assert.equal(
+      areOpticalSlideProjectorPropsEqual(
+        { ...p1, open: false, fontScale: 1 },
+        { ...p1, open: false, fontScale: 1.5 }
+      ),
+      true
     );
   });
 });

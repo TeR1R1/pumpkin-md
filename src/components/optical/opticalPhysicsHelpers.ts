@@ -1,5 +1,5 @@
 import type { Transition } from 'motion/react';
-import type { AnimPresetId } from '../../types/editor';
+import type { AnimPresetId, SemanticPalette } from '../../types/editor';
 import {
   INSTANT_TRANSITION,
   SMOOTH_EASE,
@@ -394,5 +394,96 @@ export function buildSlideProjectorPageMotion(
   return {
     variants,
     transition,
+  };
+}
+
+export interface SlideProjectorPaletteTokens {
+  accent: string;
+  onAccent: string;
+  softBg: string;
+  softFg: string;
+  activeBg: string;
+  activeFg: string;
+  activeBorder: string;
+  activeRingShadow: string;
+  tickActiveBg: string;
+  tickPassedMajorBg: string;
+  tickPassedMinorBg: string;
+  laserCoreColor: string;
+  laserHaloColor: string;
+  laserTrailColor: string;
+  laserDotShadow: string;
+}
+
+function parseHexRgb(hex: string): { r: number; g: number; b: number } | null {
+  const cleaned = hex.trim().replace(/^#/, '');
+  if (cleaned.length === 3) {
+    const r = parseInt(cleaned[0] + cleaned[0], 16);
+    const g = parseInt(cleaned[1] + cleaned[1], 16);
+    const b = parseInt(cleaned[2] + cleaned[2], 16);
+    if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return null;
+    return { r, g, b };
+  }
+  if (cleaned.length === 6) {
+    const r = parseInt(cleaned.slice(0, 2), 16);
+    const g = parseInt(cleaned.slice(2, 4), 16);
+    const b = parseInt(cleaned.slice(4, 6), 16);
+    if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return null;
+    return { r, g, b };
+  }
+  return null;
+}
+
+function hexWithAlpha(hex: string, alpha: number, fallbackRgb: string): string {
+  const rgb = parseHexRgb(hex);
+  const clamped = Math.max(0, Math.min(1, alpha));
+  if (!rgb) return `rgba(${fallbackRgb}, ${clamped})`;
+  return `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${clamped})`;
+}
+
+function pickReadableForeground(bgHex: string, darkFallback = '#131314'): string {
+  const rgb = parseHexRgb(bgHex);
+  if (!rgb) return darkFallback;
+  const toLinear = (v: number) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  const lum = 0.2126 * toLinear(rgb.r) + 0.7152 * toLinear(rgb.g) + 0.0722 * toLinear(rgb.b);
+  return lum > 0.42 ? '#131314' : '#FFFFFF';
+}
+
+/**
+ * 基于当前语义色盘（8 套深浅色板）与明暗模式，派生光学幻灯片放映器的徽章、总览选中态、
+ * 光学进度刻度尺、底部控制条激活态及激光笔光晕/余晖色彩，彻底消除硬编码色值。
+ */
+export function deriveSlideProjectorPaletteTokens(
+  activePalette: Pick<SemanticPalette, 'heading' | 'emphasis' | 'quote' | 'text' | 'aside'>,
+  darkMode: boolean
+): SlideProjectorPaletteTokens {
+  const accent = activePalette.heading || (darkMode ? '#E3E3E3' : '#1F1F1F');
+  const fallbackRgb = darkMode ? '227, 227, 227' : '31, 31, 31';
+  const onAccent = pickReadableForeground(accent);
+  const laserCoreColor = darkMode
+    ? activePalette.emphasis || accent
+    : accent;
+
+  return {
+    accent,
+    onAccent,
+    softBg: hexWithAlpha(accent, darkMode ? 0.16 : 0.13, fallbackRgb),
+    softFg: accent,
+    activeBg: darkMode ? accent : hexWithAlpha(accent, 0.14, fallbackRgb),
+    activeFg: darkMode ? onAccent : accent,
+    activeBorder: accent,
+    activeRingShadow: `0 0 0 1px ${hexWithAlpha(accent, darkMode ? 0.5 : 0.35, fallbackRgb)}`,
+    tickActiveBg: accent,
+    tickPassedMajorBg: hexWithAlpha(accent, darkMode ? 0.72 : 0.65, fallbackRgb),
+    tickPassedMinorBg: hexWithAlpha(accent, darkMode ? 0.52 : 0.45, fallbackRgb),
+    laserCoreColor,
+    laserHaloColor: hexWithAlpha(accent, darkMode ? 0.42 : 0.32, fallbackRgb),
+    laserTrailColor: hexWithAlpha(accent, darkMode ? 0.28 : 0.22, fallbackRgb),
+    laserDotShadow: darkMode
+      ? `0 0 12px ${hexWithAlpha(accent, 0.85, fallbackRgb)}, 0 0 4px ${hexWithAlpha(laserCoreColor, 0.9, fallbackRgb)}`
+      : `0 0 10px ${hexWithAlpha(accent, 0.55, fallbackRgb)}`,
   };
 }

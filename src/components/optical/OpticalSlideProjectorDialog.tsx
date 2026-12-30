@@ -28,7 +28,16 @@ import {
   parseSlidesForProjector,
 } from '../../utils/slideProjectorParser';
 import { OpticalSlideLaserOverlay } from './OpticalSlideLaserOverlay';
-import { buildSlideProjectorPageMotion } from './opticalPhysicsHelpers';
+import {
+  buildSlideProjectorPageMotion,
+  deriveSlideProjectorPaletteTokens,
+} from './opticalPhysicsHelpers';
+import {
+  DEFAULT_SLIDE_PROJECTOR_CONTROL_BAR_MODE,
+  DEFAULT_SLIDE_PROJECTOR_FONT_SCALE,
+  normalizeSlideProjectorControlBarMode,
+  normalizeSlideProjectorFontScale,
+} from '../../utils/experimentalPrefsHelpers';
 import {
   isNativeInteractiveControl,
   isRulerTickTarget,
@@ -74,6 +83,11 @@ export const OpticalSlideProjectorDialog = React.memo(
     quoteBlockStyle,
     splitMode,
     onChangeSplitMode,
+    rememberLaser = false,
+    persistedLaserEnabled = false,
+    onChangePersistedLaserEnabled,
+    fontScale = DEFAULT_SLIDE_PROJECTOR_FONT_SCALE,
+    controlBarMode = DEFAULT_SLIDE_PROJECTOR_CONTROL_BAR_MODE,
     showMermaidDiagrams = true,
     onMermaidClick,
     showToast,
@@ -110,8 +124,21 @@ export const OpticalSlideProjectorDialog = React.memo(
     const [direction, setDirection] = useState<number>(0);
     const [overviewOpen, setOverviewOpen] = useState<boolean>(false);
     const [overviewFocusIndex, setOverviewFocusIndex] = useState<number>(0);
-    const [laserEnabled, setLaserEnabled] = useState<boolean>(false);
+    const [laserEnabled, setLaserEnabled] = useState<boolean>(() =>
+      open && rememberLaser ? Boolean(persistedLaserEnabled) : false
+    );
     const [statusAnnouncement, setStatusAnnouncement] = useState<string>('');
+    const [controlBarHidden, setControlBarHidden] = useState<boolean>(false);
+    const controlBarIdleTimerRef = useRef<number | null>(null);
+    const controlBarInteractingRef = useRef<boolean>(false);
+
+    const normalizedFontScale = normalizeSlideProjectorFontScale(fontScale);
+    const normalizedControlBarMode = normalizeSlideProjectorControlBarMode(controlBarMode);
+
+    const paletteTokens = useMemo(
+      () => deriveSlideProjectorPaletteTokens(activePalette, darkMode),
+      [activePalette, darkMode]
+    );
 
     const setStageScrollNode = useCallback((el: HTMLDivElement | null) => {
       stageScrollRef.current = el;
@@ -128,7 +155,7 @@ export const OpticalSlideProjectorDialog = React.memo(
     const instantMorph = isInstantMorphActive();
     const disableMotionEffects = reducedMotion || instantMorph;
 
-    // 每次重新打开放映器时，根据当前编辑器光标所在行定位初始页并复位交互态
+    // 每次重新打开放映器时，根据当前编辑器光标所在行定位初始页并按设置还原/复位激光笔态
     useEffect(() => {
       const wasOpen = prevOpenRef.current;
       prevOpenRef.current = open;
@@ -138,18 +165,65 @@ export const OpticalSlideProjectorDialog = React.memo(
         setOverviewFocusIndex(initialIdx);
         setDirection(0);
         setOverviewOpen(false);
-        setLaserEnabled(false);
+        setLaserEnabled(rememberLaser ? Boolean(persistedLaserEnabled) : false);
+        setControlBarHidden(false);
         setStatusAnnouncement('');
         pendingOverviewFocusIndexRef.current = null;
         pendingStageFocusRef.current = false;
       } else if (!open && wasOpen) {
         setOverviewOpen(false);
         setLaserEnabled(false);
+        setControlBarHidden(false);
         setStatusAnnouncement('');
         pendingOverviewFocusIndexRef.current = null;
         pendingStageFocusRef.current = false;
       }
-    }, [open, slides, cursorLine]);
+    }, [open, slides, cursorLine, rememberLaser, persistedLaserEnabled]);
+
+    // 底部控制条静止自动隐藏策略（采用位移滑出，绝不做静止降不透明度）
+    const scheduleControlBarAutoHide = useCallback(() => {
+      if (controlBarIdleTimerRef.current !== null) {
+        window.clearTimeout(controlBarIdleTimerRef.current);
+        controlBarIdleTimerRef.current = null;
+      }
+      if (
+        !open ||
+        overviewOpen ||
+        normalizedControlBarMode !== 'auto-hide' ||
+        controlBarInteractingRef.current
+      ) {
+        return;
+      }
+      controlBarIdleTimerRef.current = window.setTimeout(() => {
+        if (!controlBarInteractingRef.current) {
+          setControlBarHidden(true);
+        }
+        controlBarIdleTimerRef.current = null;
+      }, 2400);
+    }, [open, overviewOpen, normalizedControlBarMode]);
+
+    const revealControlBar = useCallback(() => {
+      setControlBarHidden(false);
+      scheduleControlBarAutoHide();
+    }, [scheduleControlBarAutoHide]);
+
+    useEffect(() => {
+      if (!open || overviewOpen || normalizedControlBarMode !== 'auto-hide') {
+        if (controlBarIdleTimerRef.current !== null) {
+          window.clearTimeout(controlBarIdleTimerRef.current);
+          controlBarIdleTimerRef.current = null;
+        }
+        setControlBarHidden(false);
+        return undefined;
+      }
+      scheduleControlBarAutoHide();
+      return () => {
+        if (controlBarIdleTimerRef.current !== null) {
+          window.clearTimeout(controlBarIdleTimerRef.current);
+          controlBarIdleTimerRef.current = null;
+        }
+      };
+    }, [open, overviewOpen, normalizedControlBarMode, scheduleControlBarAutoHide]);
 
     // 切页模式或文档内容变化导致总页数收缩时，安全钳制当前页码
     useEffect(() => {
@@ -221,6 +295,9 @@ export const OpticalSlideProjectorDialog = React.memo(
     const handleToggleLaser = useCallback(() => {
       setLaserEnabled((prev) => {
         const next = !prev;
+        if (rememberLaser) {
+          onChangePersistedLaserEnabled?.(next);
+        }
         if (next && overviewOpen) {
           pendingOverviewFocusIndexRef.current = null;
           pendingStageFocusRef.current = true;
@@ -228,7 +305,7 @@ export const OpticalSlideProjectorDialog = React.memo(
         }
         return next;
       });
-    }, [overviewOpen]);
+    }, [overviewOpen, rememberLaser, onChangePersistedLaserEnabled]);
 
     const handleToggleSplitMode = useCallback(() => {
       const next = splitMode === 'hr' ? 'hr-or-h2' : 'hr';
@@ -372,7 +449,10 @@ export const OpticalSlideProjectorDialog = React.memo(
         : fontStyle === 'mono'
         ? 'font-editorial-mono'
         : 'font-editorial-sans';
-    const presentationFontSize = Math.min(28, Math.max(18, Math.round(fontSize * 1.18)));
+    const presentationFontSize = Math.min(
+      34,
+      Math.max(16, Math.round(fontSize * normalizedFontScale))
+    );
 
     const renderedSlideContent = useMemo(() => {
       if (!open || !currentSlide || !currentSlide.content) return null;
@@ -470,6 +550,10 @@ export const OpticalSlideProjectorDialog = React.memo(
             data-theme={darkMode ? 'dark' : 'light'}
             data-overview-open={overviewOpen ? 'true' : 'false'}
             data-laser-active={laserEnabled ? 'true' : 'false'}
+            data-control-bar-mode={normalizedControlBarMode}
+            onPointerMove={
+              normalizedControlBarMode === 'auto-hide' ? revealControlBar : undefined
+            }
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -502,11 +586,12 @@ export const OpticalSlideProjectorDialog = React.memo(
             <header className="shrink-0 flex items-center justify-between px-6 sm:px-10 pt-5 pb-2">
               <div className="flex items-center gap-2.5 min-w-0">
                 <span
-                  className={`inline-flex items-center justify-center w-7 h-7 rounded-full shrink-0 ${
-                    darkMode
-                      ? 'bg-[#A8C7FA]/14 text-[#A8C7FA]'
-                      : 'bg-[#D3E3FD] text-[#0B57D0]'
-                  }`}
+                  data-testid="slide-projector-header-badge"
+                  className="inline-flex items-center justify-center w-7 h-7 rounded-full shrink-0"
+                  style={{
+                    backgroundColor: paletteTokens.softBg,
+                    color: paletteTokens.softFg,
+                  }}
                 >
                   <Presentation className="w-3.5 h-3.5" />
                 </span>
@@ -607,9 +692,7 @@ export const OpticalSlideProjectorDialog = React.memo(
                                   : 'bg-[#FFFFFF] hover:bg-[#F4F7FC]'
                               } ${
                                 isCurrent
-                                  ? darkMode
-                                    ? 'border-[#A8C7FA] ring-1 ring-[#A8C7FA]/50'
-                                    : 'border-[#0B57D0] ring-1 ring-[#0B57D0]/35'
+                                  ? ''
                                   : isFocused
                                   ? darkMode
                                     ? 'border-white/25'
@@ -618,17 +701,31 @@ export const OpticalSlideProjectorDialog = React.memo(
                                   ? 'border-white/[0.08]'
                                   : 'border-black/[0.08]'
                               }`}
+                              style={
+                                isCurrent
+                                  ? {
+                                      borderColor: paletteTokens.activeBorder,
+                                      boxShadow: paletteTokens.activeRingShadow,
+                                    }
+                                  : undefined
+                              }
                             >
                               <div className="space-y-2">
                                 <div className="flex items-center justify-between gap-2">
                                   <span
                                     className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-editorial-mono tabular-nums font-medium ${
                                       isCurrent
-                                        ? darkMode
-                                          ? 'bg-[#A8C7FA] text-[#062E6F]'
-                                          : 'bg-[#D3E3FD] text-[#0B57D0]'
+                                        ? ''
                                         : 'bg-[var(--surface-control)] text-[var(--text-muted)]'
                                     }`}
+                                    style={
+                                      isCurrent
+                                        ? {
+                                            backgroundColor: paletteTokens.activeBg,
+                                            color: paletteTokens.activeFg,
+                                          }
+                                        : undefined
+                                    }
                                   >
                                     {formatSlideOrdinal(slide.index)}
                                   </span>
@@ -702,15 +799,47 @@ export const OpticalSlideProjectorDialog = React.memo(
             </div>
 
             {/* 底部悬浮哑光胶囊控制栏（含光学刻度进度标尺、tabular-nums 计数与快捷控制） */}
-            <nav
-              aria-label="放映器控制栏"
-              data-testid="slide-projector-controls"
-              className={`fixed bottom-5 left-1/2 -translate-x-1/2 max-w-[calc(100vw-2rem)] rounded-full border px-3 py-1.5 flex items-center gap-2 ${
-                darkMode
-                  ? 'bg-[#1E1F20]/95 border-white/[0.08] text-[#E3E3E3] shadow-[0_12px_36px_rgba(0,0,0,0.45)]'
-                  : 'bg-[#FFFFFF]/95 border-black/[0.08] text-[#1F1F1F] shadow-[0_12px_32px_rgba(15,23,42,0.12)]'
-              }`}
-            >
+            <div className="fixed bottom-5 left-1/2 -translate-x-1/2 max-w-[calc(100vw-2rem)] pointer-events-none">
+              <motion.nav
+                aria-label="放映器控制栏"
+                data-testid="slide-projector-controls"
+                data-control-bar-hidden={controlBarHidden ? 'true' : 'false'}
+                initial={false}
+                animate={{
+                  y: controlBarHidden ? 88 : 0,
+                  opacity: controlBarHidden ? 0 : 1,
+                }}
+                transition={disableMotionEffects ? INSTANT_TRANSITION : uiPopoverTransition}
+                onMouseEnter={() => {
+                  controlBarInteractingRef.current = true;
+                  setControlBarHidden(false);
+                  if (controlBarIdleTimerRef.current !== null) {
+                    window.clearTimeout(controlBarIdleTimerRef.current);
+                    controlBarIdleTimerRef.current = null;
+                  }
+                }}
+                onMouseLeave={() => {
+                  controlBarInteractingRef.current = false;
+                  scheduleControlBarAutoHide();
+                }}
+                onFocusCapture={() => {
+                  controlBarInteractingRef.current = true;
+                  setControlBarHidden(false);
+                }}
+                onBlurCapture={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                    controlBarInteractingRef.current = false;
+                    scheduleControlBarAutoHide();
+                  }
+                }}
+                className={`rounded-full border px-3 py-1.5 flex items-center gap-2 ${
+                  controlBarHidden ? 'pointer-events-none' : 'pointer-events-auto'
+                } ${
+                  darkMode
+                    ? 'bg-[#1E1F20]/95 border-white/[0.08] text-[#E3E3E3] shadow-[0_12px_36px_rgba(0,0,0,0.45)]'
+                    : 'bg-[#FFFFFF]/95 border-black/[0.08] text-[#1F1F1F] shadow-[0_12px_32px_rgba(15,23,42,0.12)]'
+                }`}
+              >
               {/* 上一页 */}
               <button
                 type="button"
@@ -835,20 +964,19 @@ export const OpticalSlideProjectorDialog = React.memo(
                         className="w-2.5 h-5 shrink-0 inline-flex items-center justify-center cursor-pointer group"
                       >
                         <span
-                          style={{ transform: tickTransform }}
-                          className={`block w-[2px] h-4 origin-center rounded-full transition-[transform,background-color,opacity] duration-150 will-change-transform ${
-                            isActiveTick
-                              ? darkMode
-                                ? 'bg-[#A8C7FA]'
-                                : 'bg-[#0B57D0]'
+                          style={{
+                            transform: tickTransform,
+                            backgroundColor: isActiveTick
+                              ? paletteTokens.tickActiveBg
                               : isPassed
-                              ? darkMode
-                                ? isMajorTick
-                                  ? 'bg-[#A8C7FA]/70 group-hover:bg-[#A8C7FA]'
-                                  : 'bg-[#A8C7FA]/55 group-hover:bg-[#A8C7FA]'
-                                : isMajorTick
-                                ? 'bg-[#0B57D0]/65 group-hover:bg-[#0B57D0]'
-                                : 'bg-[#0B57D0]/45 group-hover:bg-[#0B57D0]'
+                              ? isMajorTick
+                                ? paletteTokens.tickPassedMajorBg
+                                : paletteTokens.tickPassedMinorBg
+                              : undefined,
+                          }}
+                          className={`block w-[2px] h-4 origin-center rounded-full transition-[transform,background-color,opacity] duration-150 will-change-transform ${
+                            isActiveTick || isPassed
+                              ? ''
                               : darkMode
                               ? isMajorTick
                                 ? 'bg-white/25 group-hover:bg-white/55'
@@ -885,13 +1013,19 @@ export const OpticalSlideProjectorDialog = React.memo(
                 }
                 className={`inline-flex items-center gap-1 px-2.5 h-8 rounded-full text-[11px] font-editorial-mono transition-colors cursor-pointer ${
                   splitMode === 'hr-or-h2'
-                    ? darkMode
-                      ? 'bg-[#A8C7FA]/16 text-[#A8C7FA]'
-                      : 'bg-[#D3E3FD] text-[#0B57D0]'
+                    ? ''
                     : darkMode
                     ? 'text-[var(--text-muted)] hover:bg-white/[0.08] hover:text-[#E3E3E3]'
                     : 'text-[var(--text-muted)] hover:bg-black/[0.06] hover:text-[#1F1F1F]'
                 }`}
+                style={
+                  splitMode === 'hr-or-h2'
+                    ? {
+                        backgroundColor: paletteTokens.softBg,
+                        color: paletteTokens.softFg,
+                      }
+                    : undefined
+                }
               >
                 <SplitSquareVertical className="w-3.5 h-3.5" />
                 <span>{splitMode === 'hr-or-h2' ? '--- / ##' : '---'}</span>
@@ -907,13 +1041,19 @@ export const OpticalSlideProjectorDialog = React.memo(
                 title="总览网格 (G)"
                 className={`inline-flex items-center gap-1 px-2.5 h-8 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
                   overviewOpen
-                    ? darkMode
-                      ? 'bg-[#A8C7FA] text-[#062E6F]'
-                      : 'bg-[#D3E3FD] text-[#0B57D0]'
+                    ? ''
                     : darkMode
                     ? 'text-[var(--text-muted)] hover:bg-white/[0.08] hover:text-[#E3E3E3]'
                     : 'text-[var(--text-muted)] hover:bg-black/[0.06] hover:text-[#1F1F1F]'
                 }`}
+                style={
+                  overviewOpen
+                    ? {
+                        backgroundColor: paletteTokens.activeBg,
+                        color: paletteTokens.activeFg,
+                      }
+                    : undefined
+                }
               >
                 <LayoutGrid className="w-3.5 h-3.5" />
                 <span className="hidden md:inline">总览</span>
@@ -930,31 +1070,34 @@ export const OpticalSlideProjectorDialog = React.memo(
                 title="柔和激光指示点 (L)"
                 className={`inline-flex items-center gap-1.5 px-2.5 h-8 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
                   laserEnabled
-                    ? darkMode
-                      ? 'bg-[#A8C7FA] text-[#062E6F]'
-                      : 'bg-[#D3E3FD] text-[#0B57D0]'
+                    ? ''
                     : darkMode
                     ? 'text-[var(--text-muted)] hover:bg-white/[0.08] hover:text-[#E3E3E3]'
                     : 'text-[var(--text-muted)] hover:bg-black/[0.06] hover:text-[#1F1F1F]'
                 }`}
+                style={
+                  laserEnabled
+                    ? {
+                        backgroundColor: paletteTokens.activeBg,
+                        color: paletteTokens.activeFg,
+                      }
+                    : undefined
+                }
               >
                 <span
                   aria-hidden="true"
                   className="w-2 h-2 rounded-full shrink-0"
                   style={{
                     backgroundColor: laserEnabled
-                      ? darkMode
-                        ? '#062E6F'
-                        : '#0B57D0'
-                      : darkMode
-                      ? '#FDD663'
-                      : '#0B57D0',
+                      ? paletteTokens.activeFg
+                      : paletteTokens.laserCoreColor,
                   }}
                 />
                 <span className="hidden md:inline">激光</span>
                 <span className="font-editorial-mono text-[11px] opacity-80">L</span>
               </button>
-            </nav>
+              </motion.nav>
+            </div>
 
             {/* 独立命令式合成层激光覆盖组件（主弹窗零重渲染） */}
             <OpticalSlideLaserOverlay
@@ -963,6 +1106,10 @@ export const OpticalSlideProjectorDialog = React.memo(
               darkMode={darkMode}
               animDurationScale={animDurationScale}
               disableMotionEffects={disableMotionEffects}
+              laserCoreColor={paletteTokens.laserCoreColor}
+              laserHaloColor={paletteTokens.laserHaloColor}
+              laserTrailColor={paletteTokens.laserTrailColor}
+              laserDotShadow={paletteTokens.laserDotShadow}
             />
           </motion.div>
         )}

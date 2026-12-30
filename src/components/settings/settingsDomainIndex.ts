@@ -92,6 +92,7 @@ export const SETTING_ENTRY_DOMAIN_MAP: Readonly<Record<string, SettingsDomainId>
   'item:soundscape-resonator': 'experimental',
   'item:writing-heatmap-matrix': 'experimental',
   'item:optical-slide-projector': 'experimental',
+  'item:excerpt-card-studio': 'experimental',
   'item:word-goal-vial': 'experimental',
   'item:focus-prism': 'experimental',
   'item:sentence-focus': 'experimental',

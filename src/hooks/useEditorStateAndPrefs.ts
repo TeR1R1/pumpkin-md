@@ -490,7 +490,9 @@ export function useEditorStateAndPrefs() {
     coreFeaturePrefs.showWikilinkEmbeds, coreFeaturePrefs.wikilinkEmbedDefaultCollapsed, coreFeaturePrefs.showMermaidDiagrams, coreFeaturePrefs.mermaidEditFoldPreview, coreFeaturePrefs.longSentenceThreshold,
     coreFeaturePrefs.writingHeatmapBgCollect, coreFeaturePrefs.writingHeatmapSyncWordGoal,
     coreFeaturePrefs.dailyNoteCustomTemplate, coreFeaturePrefs.dailyNoteAutoOpenOnStart,
-    coreFeaturePrefs.expOpticalSlideProjector, coreFeaturePrefs.slideProjectorSplitMode, coreFeaturePrefs.typographyFormatRules, coreFeaturePrefs.autoFormatOnSave,
+    coreFeaturePrefs.expOpticalSlideProjector, coreFeaturePrefs.slideProjectorSplitMode, coreFeaturePrefs.slideProjectorRememberLaser, coreFeaturePrefs.slideProjectorLaserEnabled, coreFeaturePrefs.slideProjectorFontScale, coreFeaturePrefs.slideProjectorControlBarMode,
+    coreFeaturePrefs.expExcerptCardStudio, coreFeaturePrefs.excerptCardSelectionBarEntry, coreFeaturePrefs.excerptCardAspectRatio, coreFeaturePrefs.excerptCardPaddingPreset, coreFeaturePrefs.excerptCardShowTitle, coreFeaturePrefs.excerptCardShowDate, coreFeaturePrefs.excerptCardShowWordCount, coreFeaturePrefs.excerptCardSignature, coreFeaturePrefs.excerptCardExportScale,
+    coreFeaturePrefs.typographyFormatRules, coreFeaturePrefs.autoFormatOnSave,
   ]);
 
   // 跨标签页 storage 事件实时同步：复用统一校验器更新状态并同步回填 lastPersistedPrefsRef 防止回写循环
@@ -521,12 +523,8 @@ export function useEditorStateAndPrefs() {
       setExpCleanCopy, setExpSlashCommand, setExpInlineMath, setExpWordHighlight,
       setExpUrlQuickOpen, setExpTableAlign, setExpTableToolbar, setExpCnToEnPunctuation,
       setCnPunctuationRules, setExpSmoothCaret, setCaretStyle, setExpCaretTrail,
-      setExpCaretBeacon, setPinnedQuickSettingIds,
-      setVersionHistoryAutoSnapshot: coreFeaturePrefs.setVersionHistoryAutoSnapshot, setVersionHistoryIntervalMinutes: coreFeaturePrefs.setVersionHistoryIntervalMinutes, setVersionHistoryMaxSnapshots: coreFeaturePrefs.setVersionHistoryMaxSnapshots,
-      setShowWikilinkEmbeds: coreFeaturePrefs.setShowWikilinkEmbeds, setWikilinkEmbedDefaultCollapsed: coreFeaturePrefs.setWikilinkEmbedDefaultCollapsed, setShowMermaidDiagrams: coreFeaturePrefs.setShowMermaidDiagrams, setMermaidEditFoldPreview: coreFeaturePrefs.setMermaidEditFoldPreview,
-      setLongSentenceThreshold: coreFeaturePrefs.setLongSentenceThreshold, setWritingHeatmapBgCollect: coreFeaturePrefs.setWritingHeatmapBgCollect, setWritingHeatmapSyncWordGoal: coreFeaturePrefs.setWritingHeatmapSyncWordGoal,
-      setDailyNoteCustomTemplate: coreFeaturePrefs.setDailyNoteCustomTemplate, setDailyNoteAutoOpenOnStart: coreFeaturePrefs.setDailyNoteAutoOpenOnStart,
-      setExpOpticalSlideProjector: coreFeaturePrefs.setExpOpticalSlideProjector, setSlideProjectorSplitMode: coreFeaturePrefs.setSlideProjectorSplitMode, setTypographyFormatRules: coreFeaturePrefs.setTypographyFormatRules, setAutoFormatOnSave: coreFeaturePrefs.setAutoFormatOnSave,
+      setExpCaretBeacon, setPinnedQuickSettingIds, ...coreFeaturePrefs,
+      setShowMermaidDiagrams: coreFeaturePrefs.setShowMermaidDiagrams, setMermaidEditFoldPreview: coreFeaturePrefs.setMermaidEditFoldPreview,
     });
 
     const handleStorage = (event: StorageEvent) => {
@@ -608,7 +606,8 @@ export function useEditorStateAndPrefs() {
       expFocusPrism, focusPrismMinutes, focusPrismChimeMuted, expSentenceFocus, sentenceFocusGranularity,
       expWikilinkPreview, expWikilinkAstrolabe, expProseCadenceSpectrometer, expLongSentenceHint, longSentenceThreshold: coreFeaturePrefs.longSentenceThreshold,
       expSoundscapeResonator, soundscapeMasterVolume, soundscapeMix, expWritingHeatmapMatrix, writingHeatmapBgCollect: coreFeaturePrefs.writingHeatmapBgCollect, writingHeatmapSyncWordGoal: coreFeaturePrefs.writingHeatmapSyncWordGoal,
-      expOpticalSlideProjector: coreFeaturePrefs.expOpticalSlideProjector, slideProjectorSplitMode: coreFeaturePrefs.slideProjectorSplitMode,
+      expOpticalSlideProjector: coreFeaturePrefs.expOpticalSlideProjector, slideProjectorSplitMode: coreFeaturePrefs.slideProjectorSplitMode, slideProjectorRememberLaser: coreFeaturePrefs.slideProjectorRememberLaser, slideProjectorFontScale: coreFeaturePrefs.slideProjectorFontScale, slideProjectorControlBarMode: coreFeaturePrefs.slideProjectorControlBarMode,
+      expExcerptCardStudio: coreFeaturePrefs.expExcerptCardStudio, excerptCardSelectionBarEntry: coreFeaturePrefs.excerptCardSelectionBarEntry, excerptCardAspectRatio: coreFeaturePrefs.excerptCardAspectRatio, excerptCardPaddingPreset: coreFeaturePrefs.excerptCardPaddingPreset, excerptCardShowTitle: coreFeaturePrefs.excerptCardShowTitle, excerptCardShowDate: coreFeaturePrefs.excerptCardShowDate, excerptCardShowWordCount: coreFeaturePrefs.excerptCardShowWordCount, excerptCardSignature: coreFeaturePrefs.excerptCardSignature, excerptCardExportScale: coreFeaturePrefs.excerptCardExportScale,
     }),
     [
       expPushAnim, pushAnimTyping, pushAnimDelete, pushAnimVertical, pushAnimIndent,
@@ -616,7 +615,8 @@ export function useEditorStateAndPrefs() {
       expFocusPrism, focusPrismMinutes, focusPrismChimeMuted, expSentenceFocus, sentenceFocusGranularity,
       expWikilinkPreview, expWikilinkAstrolabe, expProseCadenceSpectrometer, expLongSentenceHint, coreFeaturePrefs.longSentenceThreshold,
       expSoundscapeResonator, soundscapeMasterVolume, soundscapeMix, expWritingHeatmapMatrix, coreFeaturePrefs.writingHeatmapBgCollect, coreFeaturePrefs.writingHeatmapSyncWordGoal,
-      coreFeaturePrefs.expOpticalSlideProjector, coreFeaturePrefs.slideProjectorSplitMode,
+      coreFeaturePrefs.expOpticalSlideProjector, coreFeaturePrefs.slideProjectorSplitMode, coreFeaturePrefs.slideProjectorRememberLaser, coreFeaturePrefs.slideProjectorFontScale, coreFeaturePrefs.slideProjectorControlBarMode,
+      coreFeaturePrefs.expExcerptCardStudio, coreFeaturePrefs.excerptCardSelectionBarEntry, coreFeaturePrefs.excerptCardAspectRatio, coreFeaturePrefs.excerptCardPaddingPreset, coreFeaturePrefs.excerptCardShowTitle, coreFeaturePrefs.excerptCardShowDate, coreFeaturePrefs.excerptCardShowWordCount, coreFeaturePrefs.excerptCardSignature, coreFeaturePrefs.excerptCardExportScale,
     ]
   );
   const settingsPrefs: EditorSettingsPrefs = useMemo(
@@ -685,7 +685,8 @@ export function useEditorStateAndPrefs() {
           soundscapeMasterVolume: setSoundscapeMasterVolume,
           soundscapeMix: setSoundscapeMix,
           expWritingHeatmapMatrix: setExpWritingHeatmapMatrix, writingHeatmapBgCollect: coreFeaturePrefs.setWritingHeatmapBgCollect, writingHeatmapSyncWordGoal: coreFeaturePrefs.setWritingHeatmapSyncWordGoal,
-          expOpticalSlideProjector: coreFeaturePrefs.setExpOpticalSlideProjector, slideProjectorSplitMode: coreFeaturePrefs.setSlideProjectorSplitMode,
+          expOpticalSlideProjector: coreFeaturePrefs.setExpOpticalSlideProjector, slideProjectorSplitMode: coreFeaturePrefs.setSlideProjectorSplitMode, slideProjectorRememberLaser: coreFeaturePrefs.setSlideProjectorRememberLaser, slideProjectorFontScale: coreFeaturePrefs.setSlideProjectorFontScale, slideProjectorControlBarMode: coreFeaturePrefs.setSlideProjectorControlBarMode,
+          expExcerptCardStudio: coreFeaturePrefs.setExpExcerptCardStudio, excerptCardSelectionBarEntry: coreFeaturePrefs.setExcerptCardSelectionBarEntry, excerptCardAspectRatio: coreFeaturePrefs.setExcerptCardAspectRatio, excerptCardPaddingPreset: coreFeaturePrefs.setExcerptCardPaddingPreset, excerptCardShowTitle: coreFeaturePrefs.setExcerptCardShowTitle, excerptCardShowDate: coreFeaturePrefs.setExcerptCardShowDate, excerptCardShowWordCount: coreFeaturePrefs.setExcerptCardShowWordCount, excerptCardSignature: coreFeaturePrefs.setExcerptCardSignature, excerptCardExportScale: coreFeaturePrefs.setExcerptCardExportScale,
         },
       };
       const setter = setters[group][key] as React.Dispatch<React.SetStateAction<EditorSettingsPrefs[G][K]>>;
@@ -712,10 +713,12 @@ export function useEditorStateAndPrefs() {
   const resetCardPrefs = useCallback((cardId: string) => {
     if (!isResettableCardId(cardId)) return;
     applyPrefResetRefs(CARD_PREF_MAPPING[cardId]);
+    if (cardId === 'card:experimental-lab') coreFeaturePrefs.setSlideProjectorLaserEnabled(false);
   }, [applyPrefResetRefs]);
 
   const resetAllPrefs = useCallback(() => {
     applyPrefResetRefs(RESETTABLE_CARD_IDS.flatMap((cardId) => CARD_PREF_MAPPING[cardId]));
+    coreFeaturePrefs.setSlideProjectorLaserEnabled(false);
   }, [applyPrefResetRefs]);
 
   return {
@@ -779,18 +782,11 @@ export function useEditorStateAndPrefs() {
     expCnToEnPunctuation, setExpCnToEnPunctuation, cnPunctuationRules, setCnPunctuationRules,
     expSmoothCaret, setExpSmoothCaret, caretStyle, setCaretStyle,
     expCaretTrail, setExpCaretTrail, expCaretBeacon, setExpCaretBeacon,
-    recentFilePaths, setRecentFilePaths, cursorLine, setCursorLine, cursorCol, setCursorCol,
-    selectionRange, setSelectionRange, visualSelectionRects, setVisualSelectionRects,
-    saveTimerRef, docLoadingTimerRef, mouseMoveRafRef, lastMouseMoveEventRef,
-    sseConnectedRef, lastTreeSigRef, localStorageDebounceTimerRef, lastHistoryPushTimeRef,
-    lastMetricsTicketRef, desiredCaretXRef, caretMoveTimerRef, caretFarJumpTimerRef,
-    lastCaretPosRef, trailIdCounterRef, isDraggingTabRef, isMouseSelectingRef,
-    lastMouseDownPosRef, mouseDragStateRef, tabsRef,
-    activeWorkspace, setActiveWorkspace, recentWorkspaces, setRecentWorkspaces,
-    pendingPermissionWorkspace, setPendingPermissionWorkspace,
-    isWorkspaceSwitching, setIsWorkspaceSwitching, workspaceProviderRef,
-    activeWorkspaceIdRef, workspaceEpochRef, activeTabPathRef,
-    hydratedWorkspaceIdRef,
+    recentFilePaths, setRecentFilePaths, cursorLine, setCursorLine, cursorCol, setCursorCol, selectionRange, setSelectionRange, visualSelectionRects, setVisualSelectionRects,
+    saveTimerRef, docLoadingTimerRef, mouseMoveRafRef, lastMouseMoveEventRef, sseConnectedRef, lastTreeSigRef, localStorageDebounceTimerRef, lastHistoryPushTimeRef,
+    lastMetricsTicketRef, desiredCaretXRef, caretMoveTimerRef, caretFarJumpTimerRef, lastCaretPosRef, trailIdCounterRef, isDraggingTabRef, isMouseSelectingRef,
+    lastMouseDownPosRef, mouseDragStateRef, tabsRef, activeWorkspace, setActiveWorkspace, recentWorkspaces, setRecentWorkspaces,
+    pendingPermissionWorkspace, setPendingPermissionWorkspace, isWorkspaceSwitching, setIsWorkspaceSwitching, workspaceProviderRef, activeWorkspaceIdRef, workspaceEpochRef, activeTabPathRef, hydratedWorkspaceIdRef,
   };
 }
 
