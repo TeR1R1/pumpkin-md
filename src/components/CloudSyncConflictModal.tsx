@@ -104,6 +104,7 @@ export const CloudSyncConflictModal = React.memo(function CloudSyncConflictModal
   useOverlayLayer({
     id: 'cloud-sync-conflict-modal',
     open: isModalOpen,
+    mode: 'modal',
     onClose,
   });
 

@@ -276,6 +276,7 @@ export const MermaidOpticalViewerDialog = React.memo(
     useOverlayLayer({
       id: MERMAID_VIEWER_OVERLAY_ID,
       open,
+      mode: 'modal',
       onClose,
     });
 

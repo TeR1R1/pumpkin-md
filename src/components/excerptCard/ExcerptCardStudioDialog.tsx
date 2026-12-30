@@ -314,6 +314,7 @@ export const ExcerptCardStudioDialog = React.memo(function ExcerptCardStudioDial
   useOverlayLayer({
     id: 'excerpt-card-studio-dialog',
     open,
+    mode: 'modal',
     onClose,
   });
 

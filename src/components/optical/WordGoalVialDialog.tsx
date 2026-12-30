@@ -383,6 +383,7 @@ export const WordGoalVialDialog = React.memo(function WordGoalVialDialog({
   useOverlayLayer({
     id: 'word-goal-vial-dialog',
     open,
+    mode: 'modal',
     onClose,
   });
 

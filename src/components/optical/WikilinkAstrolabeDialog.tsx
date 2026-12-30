@@ -110,6 +110,7 @@ export const WikilinkAstrolabeDialog = React.memo(function WikilinkAstrolabeDial
   useOverlayLayer({
     id: 'wikilink-astrolabe-dialog',
     open,
+    mode: 'modal',
     onClose,
   });
 

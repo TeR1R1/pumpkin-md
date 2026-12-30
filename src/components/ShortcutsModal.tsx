@@ -79,6 +79,7 @@ export const ShortcutsModal = React.memo(function ShortcutsModal({
   useOverlayLayer({
     id: 'shortcuts-modal',
     open: shortcutsOpen,
+    mode: 'modal',
     onClose: () => setShortcutsOpen(false),
   });
 

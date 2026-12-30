@@ -485,6 +485,7 @@ export const ImageLightboxModal = React.memo(function ImageLightboxModal({
   useOverlayLayer({
     id: 'lightbox-image',
     open: isOpen,
+    mode: 'modal',
     onClose,
   });
 
