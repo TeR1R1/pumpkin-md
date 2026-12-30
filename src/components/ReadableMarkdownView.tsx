@@ -27,6 +27,8 @@ export interface ReadableMarkdownViewProps {
   onLineClick: (lineIdx: number) => void;
   tableVisualStyle: TableVisualStyleId;
   codeBlockStyle: CodeBlockStyleId;
+  codeBlockLineHeight?: number;
+  codeBlockIndent?: number;
   quoteBlockStyle: QuoteBlockStyleId;
   lines: string[];
   vStart: number;
@@ -60,6 +62,8 @@ export const ReadableMarkdownView = React.memo(function ReadableMarkdownView({
   onLineClick,
   tableVisualStyle,
   codeBlockStyle,
+  codeBlockLineHeight,
+  codeBlockIndent,
   quoteBlockStyle,
   lines,
   vStart,
@@ -109,6 +113,8 @@ export const ReadableMarkdownView = React.memo(function ReadableMarkdownView({
         {
           docPath,
           colorPreset,
+          codeBlockLineHeight,
+          codeBlockIndent,
           collapsedHeadingLines,
           headingSections: docBlockMeta.headingSections,
           headingCollapseHintMode,
@@ -139,6 +145,8 @@ export const ReadableMarkdownView = React.memo(function ReadableMarkdownView({
       onLineClick,
       tableVisualStyle,
       codeBlockStyle,
+      codeBlockLineHeight,
+      codeBlockIndent,
       quoteBlockStyle,
       lines,
       vStart,

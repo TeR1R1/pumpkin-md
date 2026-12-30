@@ -6,6 +6,7 @@ export interface StandaloneStylesheetOptions {
   fontStyle: FontStyleId;
   fontSize: number;
   lineHeight: number;
+  zenWidth?: boolean;
   codeBlockLineHeight?: number;
   codeBlockIndent?: number;
 }
@@ -78,6 +79,7 @@ export function buildStandaloneStylesheet(
       : 0;
   const codeBlockIndentEm =
     codeBlockIndent > 0 ? Math.round(codeBlockIndent * 0.9 * 100) / 100 : 0;
+  const useZenWidth = options.zenWidth !== false;
 
   return `
     :root {
@@ -106,8 +108,8 @@ export function buildStandaloneStylesheet(
     }
 
     .export-page {
-      max-width: 820px;
-      margin: 0 auto;
+      max-width: ${useZenWidth ? '820px' : 'none'};
+      margin: ${useZenWidth ? '0 auto' : '0'};
       padding: 48px 32px 72px;
     }
 
@@ -141,7 +143,7 @@ export function buildStandaloneStylesheet(
     .md-h3 { font-size: 1.14em; margin: 1rem 0 0.4rem; }
     .md-h4, .md-h5, .md-h6 { font-size: 1.04em; margin: 0.9rem 0 0.35rem; }
 
-    .md-paragraph { margin: 0.5rem 0; line-height: 1.85; color: var(--md-text); }
+    .md-paragraph { margin: 0.5rem 0; color: var(--md-text); }
     .md-label-prefix { color: var(--md-label); font-weight: 600; }
     .md-bold { color: var(--md-emphasis); font-weight: 600; }
     .md-italic { font-style: italic; opacity: 0.92; }
@@ -419,6 +421,99 @@ export function buildStandaloneStylesheet(
       font-size: 0.82em;
       opacity: 0.78;
     }
+    .md-footnote-ref {
+      font-size: 0.74em;
+      line-height: 1;
+      vertical-align: super;
+      margin-left: 0.14em;
+    }
+    .md-footnote-ref-link {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 1.35em;
+      padding: 0.06em 0.36em;
+      border-radius: 4px;
+      font-family: var(--doc-mono-family);
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+      text-decoration: none;
+      color: var(--md-url);
+      background-color: var(--md-emphasis-bg);
+    }
+    .md-footnote-ref-missing .md-footnote-ref-link {
+      color: var(--md-aside);
+      background-color: var(--surface-code-minimal);
+    }
+    .md-footnotes {
+      margin-top: 2.25rem;
+      padding-top: 1.1rem;
+      border-top: 1px solid var(--border-subtle);
+    }
+    .md-footnotes-title {
+      display: flex;
+      align-items: center;
+      gap: 0.45rem;
+      margin-bottom: 0.75rem;
+      font-size: 0.82em;
+      font-weight: 600;
+      color: var(--md-aside);
+    }
+    .md-footnotes-count {
+      padding: 0.05em 0.42em;
+      border-radius: 4px;
+      font-family: var(--doc-mono-family);
+      font-size: 0.9em;
+      font-variant-numeric: tabular-nums;
+      background-color: var(--surface-code-minimal);
+    }
+    .md-footnotes-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 0.55rem;
+    }
+    .md-footnote-item {
+      display: flex;
+      align-items: baseline;
+      gap: 0.65rem;
+      font-size: 0.92em;
+      color: var(--md-text);
+    }
+    .md-footnote-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 1.55em;
+      padding: 0.06em 0.36em;
+      border-radius: 4px;
+      font-family: var(--doc-mono-family);
+      font-size: 0.84em;
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
+      color: var(--md-url);
+      background-color: var(--md-emphasis-bg);
+    }
+    .md-footnote-content {
+      flex: 1;
+      min-width: 0;
+      word-break: break-word;
+    }
+    .md-footnote-backref {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-left: 0.45rem;
+      padding: 0.04em 0.36em;
+      border-radius: 4px;
+      font-size: 0.84em;
+      text-decoration: none;
+      color: var(--md-aside);
+      background-color: var(--surface-code-minimal);
+    }
     ${katexCss}
 
     @media print {
@@ -451,8 +546,8 @@ export function buildStandaloneStylesheet(
         --callout-border: var(--callout-print-border);
       }
 
-      .md-heading { break-after: avoid; page-break-after: avoid; }
-      .md-code-block, .md-table-wrap, .md-callout, .md-quote, .md-math-block, .md-mermaid-block, .md-image-figure, .md-image-placeholder, .md-frontmatter {
+      .md-heading, .md-footnotes-title { break-after: avoid; page-break-after: avoid; }
+      .md-code-block, .md-table-wrap, .md-callout, .md-quote, .md-math-block, .md-mermaid-block, .md-image-figure, .md-image-placeholder, .md-frontmatter, .md-footnote-item {
         break-inside: avoid;
         page-break-inside: avoid;
       }

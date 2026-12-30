@@ -625,6 +625,8 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     darkMode,
     tableVisualStyle,
     codeBlockStyle,
+    codeBlockLineHeight,
+    codeBlockIndent,
     quoteBlockStyle,
     expTypewriterScroll,
     expSmoothCaret,
@@ -2475,6 +2477,8 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
                           onLineClick={handleReadableLineClick}
                           tableVisualStyle={tableVisualStyle}
                           codeBlockStyle={codeBlockStyle}
+                          codeBlockLineHeight={codeBlockLineHeight}
+                          codeBlockIndent={codeBlockIndent}
                           quoteBlockStyle={quoteBlockStyle}
                           lines={docLineIndex.lines}
                           vStart={readableVStart}

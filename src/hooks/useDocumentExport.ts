@@ -85,6 +85,7 @@ export function useDocumentExport({
           fontStyle: es.fontStyle,
           fontSize: es.fontSize,
           lineHeight: es.lineHeight,
+          zenWidth: es.zenWidth,
           codeBlockLineHeight: es.codeBlockLineHeight,
           tableVisualStyle: es.tableVisualStyle,
           codeBlockStyle: es.codeBlockStyle,
