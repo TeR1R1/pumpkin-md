@@ -192,6 +192,24 @@ test('VersionHistoryDialog eliminates nested interactive buttons and implements 
   assert.match(src, /role="tab"/);
   assert.match(src, /layoutId="versionHistoryViewModePill"/);
   assert.match(src, /tabIndex=\{0\}[\s\S]*?role="region"/);
+  // 删除当前聚焦快照后通过 requestAnimationFrame 迁移焦点至相邻项或关闭按钮/弹窗容器
+  assert.match(src, /resolvePostRemovalFocusIndex\(removedIdx,\s*remaining\.length\)/);
+  assert.match(src, /window\.requestAnimationFrame\(\(\) => \{[\s\S]{0,600}closeBtnRef\.current\?\.isConnected/);
+  assert.match(src, /ref=\{closeBtnRef\}[\s\S]{0,160}data-testid="version-history-close"/);
+});
+
+test('ShortcutsModal close button exposes Chinese aria-label and ExcerptCardStudioDialog signature input drops redundant outline-none', () => {
+  const shortcutsSrc = readSource('src/components/ShortcutsModal.tsx');
+  assert.match(
+    shortcutsSrc,
+    /<button[\s\S]{0,180}aria-label="关闭快捷键速查"[\s\S]{0,180}onClick=\{\(\) => setShortcutsOpen\(false\)\}/
+  );
+
+  const excerptSrc = readSource('src/components/excerptCard/ExcerptCardStudioDialog.tsx');
+  const sigInputMatch = excerptSrc.match(/<input[\s\S]{0,420}data-testid="excerpt-signature-input"[\s\S]{0,420}\/>/);
+  assert.ok(sigInputMatch, '应存在 excerpt-signature-input 输入框');
+  assert.doesNotMatch(sigInputMatch[0], /\boutline-none\b/);
+  assert.match(sigInputMatch[0], /UI_TOKEN_CLASSES\.formInput/);
 });
 
 test('CloudSyncConflictModal implements conflict tablist keyboard nav and focusable scroll regions', () => {

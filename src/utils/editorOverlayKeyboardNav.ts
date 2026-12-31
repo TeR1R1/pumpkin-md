@@ -450,3 +450,17 @@ export function getWikilinkOptionId(index: number): string {
 export function getTagOptionId(index: number): string {
   return `tag-suggest-option-${index}`;
 }
+
+/**
+ * 计算动态列表移除某一项后的相邻焦点目标索引：
+ * - 若剩余列表为空则返回 -1（交由调用方回落至折叠开关、关闭按钮或编辑器）；
+ * - 否则优先落在原索引对应的下一条，若删除的是末项则前移至新的末项。
+ */
+export function resolvePostRemovalFocusIndex(
+  removedIndex: number,
+  remainingCount: number
+): number {
+  if (remainingCount <= 0) return -1;
+  if (removedIndex < 0) return 0;
+  return Math.min(removedIndex, remainingCount - 1);
+}

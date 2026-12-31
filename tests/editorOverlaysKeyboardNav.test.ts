@@ -17,6 +17,7 @@ import {
   isToolbarControlEnabled,
   resolveNearestEnabledToolbarControl,
   resolveOutlineRovingIndex,
+  resolvePostRemovalFocusIndex,
   syncToolbarRovingTabIndex,
   type OutlineHeadingEntryLike,
   type ToolbarControlElementLike,
@@ -715,5 +716,72 @@ describe('Source contracts: ARIA semantics, overlay stack, and animation preserv
     assert.match(toolbarSrc, /resolveNearestEnabledToolbarControl\(/);
     assert.match(toolbarSrc, /if\s*\(!isShown\s*&&\s*toolbarFocused\)[\s\S]{0,420}onEscapeToEditor\?\.\(\)/);
     assert.match(toolbarSrc, /blurredTarget\?\.disabled/);
+  });
+
+  it('resolvePostRemovalFocusIndex computes adjacent successor or fallback -1 across boundaries', () => {
+    // 移除首项或中间项时优先落到原索引对应的下一项
+    assert.equal(resolvePostRemovalFocusIndex(0, 2), 0);
+    assert.equal(resolvePostRemovalFocusIndex(1, 2), 1);
+    // 移除末项时前移至新的末项
+    assert.equal(resolvePostRemovalFocusIndex(2, 2), 1);
+    assert.equal(resolvePostRemovalFocusIndex(5, 2), 1);
+    // 移除最后一条导致列表为空时返回 -1 交由调用方安全回落
+    assert.equal(resolvePostRemovalFocusIndex(0, 0), -1);
+    assert.equal(resolvePostRemovalFocusIndex(-1, 0), -1);
+    // 异常负索引在非空列表下安全兜底至首项
+    assert.equal(resolvePostRemovalFocusIndex(-1, 3), 0);
+  });
+
+  it('OutlineAndStatusBar keeps unpinned outline open via aria-disabled, wires aria-controls, and migrates focus after mention linking', () => {
+    const outlineSrc = readSrc('src/components/OutlineAndStatusBar.tsx');
+
+    // 折叠开关与列表容器通过稳定 id + aria-controls 建立语义关联
+    assert.match(outlineSrc, /OUTLINE_UNLINKED_MENTIONS_LIST_ID\s*=\s*'outline-unlinked-mentions-list'/);
+    assert.match(
+      outlineSrc,
+      /data-testid="outline-unlinked-mentions-toggle"[\s\S]{0,160}aria-controls=\{OUTLINE_UNLINKED_MENTIONS_LIST_ID\}/
+    );
+    assert.match(
+      outlineSrc,
+      /id=\{OUTLINE_UNLINKED_MENTIONS_LIST_ID\}[\s\S]{0,120}data-testid="outline-unlinked-mentions-list"/
+    );
+
+    // 全部链接与单条链接按钮改用 aria-disabled 保活焦点，不再绑定原生 disabled={linkingMentions}
+    assert.doesNotMatch(outlineSrc, /(?<!aria-)disabled=\{linkingMentions\}/);
+    assert.match(
+      outlineSrc,
+      /data-testid="outline-link-all-mentions-btn"[\s\S]{0,120}aria-disabled=\{linkingMentions\}/
+    );
+    assert.match(
+      outlineSrc,
+      /data-testid="outline-link-all-mentions-btn"[\s\S]{0,420}aria-disabled:cursor-not-allowed aria-disabled:opacity-50/
+    );
+    assert.match(
+      outlineSrc,
+      /<button[\s\S]{0,120}data-testid="outline-link-mention-btn"[\s\S]{0,120}aria-disabled=\{linkingMentions\}/
+    );
+    assert.match(
+      outlineSrc,
+      /<button[\s\S]{0,120}data-testid="outline-link-mention-btn"[\s\S]{0,800}aria-disabled:cursor-not-allowed aria-disabled:opacity-50/
+    );
+
+    // 异步转双链防重入守卫、onBlur 保活与 rAF 焦点迁移
+    assert.match(outlineSrc, /if\s*\(!nextTarget\s*&&\s*linkingMentionsRef\.current\)/);
+    assert.match(outlineSrc, /schedulePostMentionLinkFocus\('single',\s*itemIdx\)/);
+    assert.match(outlineSrc, /schedulePostMentionLinkFocus\('all',\s*0\)/);
+    assert.match(outlineSrc, /window\.requestAnimationFrame\(\(\) => \{[\s\S]{0,900}resolvePostRemovalFocusIndex\(/);
+    assert.match(outlineSrc, /focusOutlinePopoverTarget\(railContainerRef\.current\)/);
+    assert.match(outlineSrc, /<SmoothCollapse open=\{unlinkedMentions\.length > 0\}>/);
+    assert.match(outlineSrc, /<SmoothCollapse open=\{unlinkedMentionsExpanded\}>/);
+  });
+
+  it('FootnotePreviewCard and WikilinkPreviewCard remove bare outline-none and wire focus-ring-surface on tabIndex={-1} containers', () => {
+    const fnCard = readSrc('src/components/FootnotePreviewCard.tsx');
+    assert.match(fnCard, /data-testid="footnote-preview-card"[\s\S]{0,1200}focus-ring-surface/);
+    assert.doesNotMatch(fnCard, /\boutline-none\b/);
+
+    const wikiCard = readSrc('src/components/WikilinkPreviewCard.tsx');
+    assert.match(wikiCard, /data-testid="wikilink-preview-card"[\s\S]{0,1200}focus-ring-surface/);
+    assert.doesNotMatch(wikiCard, /\boutline-none\b/);
   });
 });
