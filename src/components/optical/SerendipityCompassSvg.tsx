@@ -1,5 +1,8 @@
-import React, { useId, useMemo } from 'react';
-import type { SerendipityDocRecord } from '../../utils/serendipityCompassHelpers';
+import React, { useId, useMemo, useRef } from 'react';
+import {
+  resolveCompassStarKeyNav,
+  type SerendipityDocRecord,
+} from '../../utils/serendipityCompassHelpers';
 import type { SerendipityCompassThemeTokens } from './serendipityCompassThemeTokens';
 
 export interface SerendipityCompassSvgProps {
@@ -59,6 +62,7 @@ export const SerendipityCompassSvg = React.memo(function SerendipityCompassSvg({
   onStagePointerLeave,
 }: SerendipityCompassSvgProps) {
   const uid = useId().replace(/:/g, '');
+  const starRefs = useRef<Map<string, SVGGElement>>(new Map());
   const sheenOffsetX = reducedMotion ? 0 : Number((pointerNorm.x * 16).toFixed(2));
   const sheenOffsetY = reducedMotion ? 0 : Number((pointerNorm.y * 12).toFixed(2));
 
@@ -83,24 +87,39 @@ export const SerendipityCompassSvg = React.memo(function SerendipityCompassSvg({
     return list;
   }, []);
 
-  // Limit rendered candidate star dots to at most 48 for crisp visual density (always including activeDoc)
+  // 限制渲染至多 48 颗候选星点（始终包含当前 activeDoc），并按方位角升序排列以匹配顺时针键盘导航
   const starDocs = useMemo(() => {
-    if (candidates.length <= 48) return candidates;
-    const step = candidates.length / 48;
-    const sampled: SerendipityDocRecord[] = [];
-    const seen = new Set<string>();
-    for (let i = 0; i < 48; i++) {
-      const doc = candidates[Math.floor(i * step)];
-      if (doc && !seen.has(doc.path)) {
-        seen.add(doc.path);
-        sampled.push(doc);
+    let list: SerendipityDocRecord[];
+    if (candidates.length <= 48) {
+      list = [...candidates];
+    } else {
+      const step = candidates.length / 48;
+      const sampled: SerendipityDocRecord[] = [];
+      const seen = new Set<string>();
+      for (let i = 0; i < 48; i++) {
+        const doc = candidates[Math.floor(i * step)];
+        if (doc && !seen.has(doc.path)) {
+          seen.add(doc.path);
+          sampled.push(doc);
+        }
       }
+      if (activeDoc && !seen.has(activeDoc.path)) {
+        sampled.push(activeDoc);
+      }
+      list = sampled;
     }
-    if (activeDoc && !seen.has(activeDoc.path)) {
-      sampled.push(activeDoc);
-    }
-    return sampled;
+    return list.sort((a, b) => a.azimuthDeg - b.azimuthDeg);
   }, [candidates, activeDoc]);
+
+  const rovingStarPath = useMemo(() => {
+    if (starDocs.length === 0) return null;
+    if (activeDoc && starDocs.some((d) => d.path === activeDoc.path)) {
+      return activeDoc.path;
+    }
+    return starDocs[0].path;
+  }, [starDocs, activeDoc]);
+
+  const canSpin = candidates.length > 0;
 
   const normalizedDisplayDeg = activeDoc
     ? activeDoc.azimuthDeg.toFixed(1)
@@ -117,7 +136,7 @@ export const SerendipityCompassSvg = React.memo(function SerendipityCompassSvg({
       <svg
         viewBox={`0 0 ${SIZE} ${SIZE}`}
         className="w-[248px] h-[248px] sm:w-[272px] sm:h-[272px] drop-shadow-sm overflow-visible"
-        role="img"
+        role="group"
         aria-label={
           activeDoc
             ? `光学漫游罗盘，当前磁针指向 ${normalizedDisplayDeg} 度：${activeDoc.title}`
@@ -310,22 +329,59 @@ export const SerendipityCompassSvg = React.memo(function SerendipityCompassSvg({
             );
           })}
 
-          {/* 候选星点：支持点击直接切换至该笔记 */}
-          {starDocs.map((doc) => {
+          {/* 候选星点：支持点击与 WAI-ARIA Roving 方向键 / Home / End 顺逆时针切换 */}
+          {starDocs.map((doc, idx) => {
             const isActive = activeDoc?.path === doc.path;
+            const isRovingTarget = doc.path === rovingStarPath;
             const pos = polarToCartesian(CX, CY, STAR_RING_R, doc.azimuthDeg);
             return (
               <g
                 key={doc.path}
+                ref={(el) => {
+                  if (el) {
+                    starRefs.current.set(doc.path, el);
+                  } else {
+                    starRefs.current.delete(doc.path);
+                  }
+                }}
                 role="button"
-                tabIndex={-1}
-                aria-label={`指向笔记：${doc.title}`}
+                tabIndex={isRovingTarget ? 0 : -1}
+                aria-pressed={isActive}
+                data-compass-interactive="true"
+                data-testid={`compass-star-${idx}`}
+                aria-label={`指向笔记：${doc.title}（方位 ${doc.azimuthDeg.toFixed(1)}°）`}
                 onClick={(e) => {
                   e.stopPropagation();
                   onSelectCandidateStar(doc);
                 }}
-                className="cursor-pointer"
+                onKeyDown={(e) => {
+                  const action = resolveCompassStarKeyNav({
+                    key: e.key,
+                    code: e.code,
+                    ctrlKey: e.ctrlKey,
+                    metaKey: e.metaKey,
+                    altKey: e.altKey,
+                    isComposing: e.nativeEvent.isComposing,
+                    keyCode: e.keyCode,
+                    currentIndex: idx,
+                    total: starDocs.length,
+                  });
+                  if (action.type === 'none') return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (action.type === 'activate') {
+                    onSelectCandidateStar(doc);
+                    return;
+                  }
+                  const nextDoc = starDocs[action.nextIndex];
+                  if (!nextDoc) return;
+                  onSelectCandidateStar(nextDoc);
+                  starRefs.current.get(nextDoc.path)?.focus({ preventScroll: true });
+                }}
+                className="cursor-pointer focus-ring-svg"
               >
+                {/* 透明交互热区，确保键盘焦点环清晰舒展且不遮挡星点高光 */}
+                <circle cx={pos.x} cy={pos.y} r="8.5" fill="transparent" />
                 {isActive && (
                   <circle
                     cx={pos.x}
@@ -389,16 +445,30 @@ export const SerendipityCompassSvg = React.memo(function SerendipityCompassSvg({
             />
           </g>
 
-          {/* 中心宝石枢轴（点击可快捷重新拨针） */}
+          {/* 中心宝石枢轴（点击或按 Enter / Space 可快捷重新拨针） */}
           <g
             role="button"
-            tabIndex={-1}
-            aria-label="点击中心枢轴重新拨针"
+            tabIndex={canSpin ? 0 : -1}
+            aria-disabled={!canSpin || undefined}
+            data-compass-interactive="true"
+            data-testid="compass-center-pivot"
+            aria-label={canSpin ? '点击中心枢轴重新拨针' : '当前无候选笔记，无法重新拨针'}
             onClick={(e) => {
               e.stopPropagation();
+              if (!canSpin) return;
               onSpinCompass();
             }}
-            className="cursor-pointer"
+            onKeyDown={(e) => {
+              if (!canSpin) return;
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+              if (e.ctrlKey || e.metaKey || e.altKey) return;
+              if (e.key === 'Enter' || e.key === ' ' || e.code === 'Space') {
+                e.preventDefault();
+                e.stopPropagation();
+                onSpinCompass();
+              }
+            }}
+            className={canSpin ? 'cursor-pointer focus-ring-svg' : 'cursor-not-allowed'}
           >
             <circle
               cx={CX}

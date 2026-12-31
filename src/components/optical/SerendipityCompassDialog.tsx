@@ -38,7 +38,9 @@ import {
   filterSerendipityCandidates,
   formatDaysSinceModified,
   getSerendipityEmptyStateMessage,
+  isCompassInteractiveControl,
   pickNextSerendipityCandidate,
+  resolveCompassFilterTabKeyNav,
   stepCompassNeedlePhysics,
   type CompassNeedlePhysicsState,
   type SerendipityDocRecord,
@@ -86,6 +88,8 @@ export const SerendipityCompassDialog = React.memo(function SerendipityCompassDi
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const spinButtonRef = useRef<HTMLButtonElement | null>(null);
+  const skipRestoreOnOpenDocRef = useRef<boolean>(false);
+  const filterTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   useOverlayLayer({
     id: DIALOG_OVERLAY_ID,
@@ -99,6 +103,7 @@ export const SerendipityCompassDialog = React.memo(function SerendipityCompassDi
     containerRef: dialogRef,
     initialFocusRef: spinButtonRef,
     overlayId: DIALOG_OVERLAY_ID,
+    shouldRestoreFocus: () => !skipRestoreOnOpenDocRef.current,
   });
 
   const tokens = useMemo(
@@ -209,6 +214,7 @@ export const SerendipityCompassDialog = React.memo(function SerendipityCompassDi
   const prevOpenRef = useRef<boolean>(false);
   useEffect(() => {
     if (open && !prevOpenRef.current) {
+      skipRestoreOnOpenDocRef.current = false;
       setFilterMode(defaultFilterMode);
       setStaleDays(defaultStaleDays);
       if (defaultFilterMode === 'tag' && workspaceTags.length > 0) {
@@ -355,14 +361,55 @@ export const SerendipityCompassDialog = React.memo(function SerendipityCompassDi
 
   const handleOpenInMain = useCallback(() => {
     if (!activeDoc) return;
+    // 打开目标文档时跳过焦点陷阱向原触发按钮的归位，避免焦点被强行拉回顶栏
+    skipRestoreOnOpenDocRef.current = true;
     onClose();
     onOpenDoc(activeDoc.path);
+    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      window.requestAnimationFrame(() => {
+        if (typeof document === 'undefined') return;
+        const activeEl = document.activeElement;
+        const stillInDialog = Boolean(
+          activeEl && dialogRef.current && dialogRef.current.contains(activeEl)
+        );
+        if (!activeEl || activeEl === document.body || stillInDialog) {
+          const editorTa = document.querySelector<HTMLTextAreaElement>(
+            'textarea[data-editor-proxy="true"]'
+          );
+          editorTa?.focus({ preventScroll: true });
+        }
+      });
+    }
   }, [activeDoc, onClose, onOpenDoc]);
 
   const handleOpenInSplit = useCallback(() => {
     if (!activeDoc) return;
+    // 分屏打开目标文档时跳过焦点陷阱归位，确保焦点平稳交接至分屏或主编辑区
+    skipRestoreOnOpenDocRef.current = true;
     onClose();
     onOpenInSplitView(activeDoc.path);
+    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      window.requestAnimationFrame(() => {
+        if (typeof document === 'undefined') return;
+        const activeEl = document.activeElement;
+        const stillInDialog = Boolean(
+          activeEl && dialogRef.current && dialogRef.current.contains(activeEl)
+        );
+        if (!activeEl || activeEl === document.body || stillInDialog) {
+          const splitPane = document.querySelector<HTMLElement>(
+            '[data-testid="split-sidebar"] [tabindex="0"], [data-testid="split-sidebar"]'
+          );
+          if (splitPane && typeof splitPane.focus === 'function') {
+            splitPane.focus({ preventScroll: true });
+            return;
+          }
+          const editorTa = document.querySelector<HTMLTextAreaElement>(
+            'textarea[data-editor-proxy="true"]'
+          );
+          editorTa?.focus({ preventScroll: true });
+        }
+      });
+    }
   }, [activeDoc, onClose, onOpenInSplitView]);
 
   const handleSwitchBackToAll = useCallback(() => {
@@ -374,6 +421,7 @@ export const SerendipityCompassDialog = React.memo(function SerendipityCompassDi
     if (!open) return undefined;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (!overlayStackManager.isTopMost(DIALOG_OVERLAY_ID)) return;
+      if (e.defaultPrevented) return;
       if (e.isComposing || e.keyCode === 229) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
 
@@ -389,9 +437,7 @@ export const SerendipityCompassDialog = React.memo(function SerendipityCompassDi
       );
       if (isTextInput) return;
 
-      const isFilterOrAuxButton = Boolean(
-        targetEl?.closest?.('[data-compass-interactive="true"]')
-      );
+      const isInteractiveControl = isCompassInteractiveControl(targetEl);
 
       if (e.key === 'r' || e.key === 'R' || e.code === 'KeyR') {
         e.preventDefault();
@@ -400,7 +446,7 @@ export const SerendipityCompassDialog = React.memo(function SerendipityCompassDi
       }
 
       if (e.code === 'Space' || e.key === ' ') {
-        if (!isFilterOrAuxButton) {
+        if (!isInteractiveControl) {
           e.preventDefault();
           performSpin(true);
         }
@@ -415,7 +461,7 @@ export const SerendipityCompassDialog = React.memo(function SerendipityCompassDi
           }
           return;
         }
-        if (!isFilterOrAuxButton && activeDoc) {
+        if (!isInteractiveControl && activeDoc) {
           e.preventDefault();
           handleOpenInMain();
         }
@@ -547,19 +593,42 @@ export const SerendipityCompassDialog = React.memo(function SerendipityCompassDi
                   darkMode ? 'bg-white/[0.04]' : 'bg-black/[0.04]'
                 }`}
               >
-                {SERENDIPITY_FILTER_OPTIONS.map((opt) => {
+                {SERENDIPITY_FILTER_OPTIONS.map((opt, idx) => {
                   const active = filterMode === opt.id;
                   const countBadge =
                     opt.id === 'orphan' && orphanCount > 0 ? ` (${orphanCount})` : '';
                   return (
                     <button
                       key={opt.id}
+                      ref={(el) => {
+                        filterTabRefs.current[idx] = el;
+                      }}
                       type="button"
                       role="tab"
+                      tabIndex={active ? 0 : -1}
                       aria-selected={active}
                       data-compass-interactive="true"
                       data-testid={`compass-filter-${opt.id}`}
                       onClick={() => setFilterMode(opt.id)}
+                      onKeyDown={(e) => {
+                        const action = resolveCompassFilterTabKeyNav({
+                          key: e.key,
+                          code: e.code,
+                          ctrlKey: e.ctrlKey,
+                          metaKey: e.metaKey,
+                          altKey: e.altKey,
+                          isComposing: e.nativeEvent.isComposing,
+                          keyCode: e.keyCode,
+                          currentIndex: idx,
+                          total: SERENDIPITY_FILTER_OPTIONS.length,
+                        });
+                        if (action.type !== 'select') return;
+                        e.preventDefault();
+                        const nextOpt = SERENDIPITY_FILTER_OPTIONS[action.nextIndex];
+                        if (!nextOpt) return;
+                        setFilterMode(nextOpt.id);
+                        filterTabRefs.current[action.nextIndex]?.focus({ preventScroll: true });
+                      }}
                       className={`px-2 py-1.5 ${UI_RADIUS_CLASSES.control} text-xs font-medium transition-colors cursor-pointer truncate ${
                         active
                           ? darkMode
@@ -591,6 +660,7 @@ export const SerendipityCompassDialog = React.memo(function SerendipityCompassDi
                         <button
                           key={days}
                           type="button"
+                          aria-pressed={active}
                           data-compass-interactive="true"
                           onClick={() => setStaleDays(days)}
                           className={`px-2.5 py-0.5 rounded-full text-[11px] font-editorial-mono tabular-nums transition-colors cursor-pointer ${
@@ -627,6 +697,7 @@ export const SerendipityCompassDialog = React.memo(function SerendipityCompassDi
                       <button
                         key={item.tag}
                         type="button"
+                        aria-pressed={active}
                         data-compass-interactive="true"
                         onClick={() => setSelectedTag(item.tag)}
                         className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] shrink-0 transition-colors cursor-pointer ${
@@ -658,7 +729,13 @@ export const SerendipityCompassDialog = React.memo(function SerendipityCompassDi
             </div>
 
             {/* 核心展示区：上方充裕的光学罗盘表盘 + 下方克制摘要预览卡 */}
-            <div className="px-5 pb-4 overflow-y-auto space-y-4">
+            <div
+              tabIndex={0}
+              role="region"
+              aria-label="光学漫游罗盘表盘与候选笔记摘要"
+              data-testid="serendipity-compass-scroll-region"
+              className="px-5 pb-4 overflow-y-auto space-y-4 focus-ring-inset"
+            >
               <div className="flex flex-col items-center justify-center pt-1 pb-2">
                 <SerendipityCompassSvg
                   tokens={tokens}
@@ -813,6 +890,7 @@ export const SerendipityCompassDialog = React.memo(function SerendipityCompassDi
                 <TactileButton
                   ref={spinButtonRef}
                   type="button"
+                  data-compass-interactive="true"
                   data-testid="compass-spin-btn"
                   disabled={candidates.length === 0}
                   onClick={() => performSpin(true)}

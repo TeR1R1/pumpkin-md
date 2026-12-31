@@ -61,6 +61,7 @@ const SHORTCUT_GROUPS: { title: string; items: [string, string][] }[] = [
       ['Ctrl / Cmd + Alt + A', '唤出 / 收起光学声景共鸣器（收起后后台持续播放）'],
       ['Ctrl / Cmd + Alt + H', '唤出 / 收起光学写作热力晶阵（近 12 周写作轨迹）'],
       ['Ctrl / Cmd + Alt + P', '唤出 / 收起光学幻灯片放映器（全屏演示模式）'],
+      ['Ctrl / Cmd + Alt + S', '唤出 / 收起光学漫游罗盘（偶遇全库旧笔记与孤立文档）'],
       ['Ctrl / Cmd + = / -', '无级放大 / 缩小正文与代码字号'],
       ['Ctrl / Cmd + 0', '恢复默认正文阅读字号'],
     ],

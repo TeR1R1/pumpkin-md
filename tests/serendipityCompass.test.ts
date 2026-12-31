@@ -10,7 +10,10 @@ import {
   extractWorkspaceTagSummary,
   filterSerendipityCandidates,
   getSerendipityEmptyStateMessage,
+  isCompassInteractiveControl,
   pickNextSerendipityCandidate,
+  resolveCompassFilterTabKeyNav,
+  resolveCompassStarKeyNav,
   stepCompassNeedlePhysics,
   stripMarkdownForExcerpt,
 } from '../src/utils/serendipityCompassHelpers.ts';
@@ -401,5 +404,162 @@ describe('8 套深浅主题令牌、闭合态短路比较器与快捷键互斥�
     for (const src of [dialogSrc, svgSrc]) {
       assert.doesNotMatch(src, /text-\[(?:[0-9]|10)px\]/);
     }
+  });
+});
+
+describe('光学漫游罗盘纯键盘交互闭环与无障碍语义契约', () => {
+  it('isCompassInteractiveControl 统一识别原生交互控件与显式交互节点，防止回车双触发', () => {
+    assert.equal(isCompassInteractiveControl(null), false);
+    assert.equal(isCompassInteractiveControl({ tagName: 'DIV' }), false);
+    assert.equal(isCompassInteractiveControl({ tagName: 'BUTTON' }), true);
+    assert.equal(
+      isCompassInteractiveControl({
+        tagName: 'A',
+        getAttribute: (name) => (name === 'href' ? '#section' : null),
+      }),
+      true
+    );
+    assert.equal(
+      isCompassInteractiveControl({
+        tagName: 'A',
+        getAttribute: () => null,
+      }),
+      false
+    );
+    assert.equal(
+      isCompassInteractiveControl({
+        tagName: 'G',
+        getAttribute: (name) => (name === 'role' ? 'button' : null),
+      }),
+      true
+    );
+    assert.equal(
+      isCompassInteractiveControl({
+        tagName: 'BUTTON',
+        getAttribute: (name) => (name === 'role' ? 'tab' : null),
+      }),
+      true
+    );
+    assert.equal(
+      isCompassInteractiveControl({
+        tagName: 'SPAN',
+        closest: (selector) => (selector.includes('button') ? {} : null),
+      }),
+      true
+    );
+    assert.equal(
+      isCompassInteractiveControl({
+        tagName: 'DIV',
+        getAttribute: (name) => (name === 'data-compass-interactive' ? 'true' : null),
+      }),
+      true
+    );
+  });
+
+  it('resolveCompassStarKeyNav 支持顺逆时针方向键、Home/End、Enter/Space，并忽略 IME 与修饰键', () => {
+    assert.deepEqual(resolveCompassStarKeyNav({ key: 'ArrowRight', currentIndex: 0, total: 4 }), {
+      type: 'focus',
+      nextIndex: 1,
+    });
+    assert.deepEqual(resolveCompassStarKeyNav({ key: 'ArrowDown', currentIndex: 3, total: 4 }), {
+      type: 'focus',
+      nextIndex: 0,
+    });
+    assert.deepEqual(resolveCompassStarKeyNav({ key: 'ArrowLeft', currentIndex: 0, total: 4 }), {
+      type: 'focus',
+      nextIndex: 3,
+    });
+    assert.deepEqual(resolveCompassStarKeyNav({ key: 'ArrowUp', currentIndex: 2, total: 4 }), {
+      type: 'focus',
+      nextIndex: 1,
+    });
+    assert.deepEqual(resolveCompassStarKeyNav({ key: 'Home', currentIndex: 2, total: 4 }), {
+      type: 'focus',
+      nextIndex: 0,
+    });
+    assert.deepEqual(resolveCompassStarKeyNav({ key: 'End', currentIndex: 1, total: 4 }), {
+      type: 'focus',
+      nextIndex: 3,
+    });
+    assert.deepEqual(resolveCompassStarKeyNav({ key: 'Enter', currentIndex: 1, total: 4 }), {
+      type: 'activate',
+    });
+    assert.deepEqual(resolveCompassStarKeyNav({ key: ' ', currentIndex: 1, total: 4 }), {
+      type: 'activate',
+    });
+    assert.deepEqual(
+      resolveCompassStarKeyNav({ key: 'ArrowRight', isComposing: true, currentIndex: 0, total: 4 }),
+      { type: 'none' }
+    );
+    assert.deepEqual(
+      resolveCompassStarKeyNav({ key: 'ArrowRight', keyCode: 229, currentIndex: 0, total: 4 }),
+      { type: 'none' }
+    );
+    assert.deepEqual(
+      resolveCompassStarKeyNav({ key: 'ArrowRight', ctrlKey: true, currentIndex: 0, total: 4 }),
+      { type: 'none' }
+    );
+    assert.deepEqual(resolveCompassStarKeyNav({ key: 'ArrowRight', currentIndex: 0, total: 0 }), {
+      type: 'none',
+    });
+  });
+
+  it('resolveCompassFilterTabKeyNav 支持四维 tablist 左右方向键与 Home/End 切换', () => {
+    assert.deepEqual(
+      resolveCompassFilterTabKeyNav({ key: 'ArrowRight', currentIndex: 3, total: 4 }),
+      { type: 'select', nextIndex: 0 }
+    );
+    assert.deepEqual(
+      resolveCompassFilterTabKeyNav({ key: 'ArrowLeft', currentIndex: 0, total: 4 }),
+      { type: 'select', nextIndex: 3 }
+    );
+    assert.deepEqual(resolveCompassFilterTabKeyNav({ key: 'Home', currentIndex: 2, total: 4 }), {
+      type: 'select',
+      nextIndex: 0,
+    });
+    assert.deepEqual(resolveCompassFilterTabKeyNav({ key: 'End', currentIndex: 0, total: 4 }), {
+      type: 'select',
+      nextIndex: 3,
+    });
+    assert.deepEqual(
+      resolveCompassFilterTabKeyNav({ key: 'ArrowRight', isComposing: true, currentIndex: 0, total: 4 }),
+      { type: 'none' }
+    );
+    assert.deepEqual(
+      resolveCompassFilterTabKeyNav({ key: 'ArrowDown', currentIndex: 0, total: 4 }),
+      { type: 'none' }
+    );
+  });
+
+  it('SerendipityCompassDialog / SerendipityCompassSvg / ShortcutsModal 无障碍与焦点契约完整', () => {
+    const dialogSrc = readSrc('src/components/optical/SerendipityCompassDialog.tsx');
+    const svgSrc = readSrc('src/components/optical/SerendipityCompassSvg.tsx');
+    const shortcutsSrc = readSrc('src/components/ShortcutsModal.tsx');
+
+    // 重新拨针按钮带交互隔离标记，并统一走 isCompassInteractiveControl
+    assert.match(dialogSrc, /data-compass-interactive="true"\s+data-testid="compass-spin-btn"/);
+    assert.match(dialogSrc, /isCompassInteractiveControl\(targetEl\)/);
+
+    // 打开目标文档时协调 shouldRestoreFocus 避免把焦点抢回顶栏
+    assert.match(dialogSrc, /shouldRestoreFocus:\s*\(\)\s*=>\s*!skipRestoreOnOpenDocRef\.current/);
+    assert.match(dialogSrc, /skipRestoreOnOpenDocRef\.current = true/);
+
+    // 四维 tablist Roving tabIndex + 方向键、次级筛选 aria-pressed、滚动区 tabIndex={0}
+    assert.match(dialogSrc, /role="tab"\s+tabIndex=\{active \? 0 : -1\}/);
+    assert.match(dialogSrc, /resolveCompassFilterTabKeyNav\(/);
+    assert.match(dialogSrc, /aria-pressed=\{active\}/);
+    assert.match(dialogSrc, /data-testid="serendipity-compass-scroll-region"/);
+    assert.match(dialogSrc, /tabIndex=\{0\}[\s\S]{0,240}overflow-y-auto/);
+
+    // 星盘候选星点与中心枢轴 Roving tabIndex、键盘导航与 .focus-ring-svg
+    assert.match(svgSrc, /tabIndex=\{isRovingTarget \? 0 : -1\}/);
+    assert.match(svgSrc, /resolveCompassStarKeyNav\(/);
+    assert.match(svgSrc, /data-testid="compass-center-pivot"/);
+    assert.match(svgSrc, /tabIndex=\{canSpin \? 0 : -1\}/);
+    assert.match(svgSrc, /focus-ring-svg/);
+    assert.doesNotMatch(svgSrc, /\boutline-none\b/);
+
+    // 快捷键速查面板「视图与排版」收录 Ctrl / Cmd + Alt + S
+    assert.match(shortcutsSrc, /Ctrl \/ Cmd \+ Alt \+ S[\s\S]{0,80}光学漫游罗盘/);
   });
 });
