@@ -31,8 +31,30 @@ import {
 } from '../src/components/settings/defaultPrefs';
 import { SETTING_ENTRY_DOMAIN_MAP } from '../src/components/settings/settingsDomainIndex';
 import { MotionConfigProvider } from '../src/contexts/MotionConfigContext';
-import { TagAggregationPopover } from '../src/components/TagAggregationPopover';
+import {
+  TagAggregationPopover,
+  computeNextTagOccurrenceIndex,
+  resolveTagScopeTabKey,
+  shouldNavigateParentTagOnKey,
+} from '../src/components/TagAggregationPopover';
 import { TagSuggestMenu } from '../src/components/SlashAndLineHelperPopovers';
+import { TagsResultList } from '../src/components/commandPalette/TagsResultList';
+import {
+  isTagRowExpanded,
+  toggleTagExpandState,
+  type TagExpandState,
+} from '../src/components/commandPalette/usePaletteWorkspaceTags';
+import {
+  buildCommandItems,
+  filterCommands,
+  type BuildCommandItemsParams,
+} from '../src/components/commandPalette/commandRegistry';
+import { findPreviewTargetAtCursor } from '../src/utils/editorOverlayKeyboardNav';
+import { createOverlayStackManager } from '../src/hooks/useOverlayLayer';
+import {
+  dispatchGlobalKeyDown,
+  type GlobalShortcutsContext,
+} from '../src/hooks/useGlobalShortcuts';
 import type { OpenFileTab } from '../src/types/editor';
 
 function readSrc(relPath: string): string {
@@ -436,6 +458,420 @@ describe('补全键盘导航、浮层互斥、持久化设置与视觉设计规�
     );
     assert.match(suggestHtml, /data-testid="tag-suggest-menu"/);
     assert.match(suggestHtml, /role="listbox"/);
+    assert.match(suggestHtml, /role="option"[^>]*tabIndex="-1"|role="option"[^>]*tabindex="-1"/i);
     assert.match(suggestHtml, /#项目\/前端\/动效/);
+  });
+});
+
+describe('全库标签纯键盘闭环：浮层栈、命令面板焦点与聚合浮层导航', () => {
+  it('handleTagSuggestMenuKey 支持 Home/End 首尾跳转并严格尊重 IME 合成态', () => {
+    const candidates = [
+      { tag: '#项目/前端' },
+      { tag: '#项目/后端' },
+      { tag: '#项目/测试' },
+    ];
+    let selectedIndex = 1;
+    let closed = false;
+
+    const makeCtx = (
+      key: string,
+      opts: { isComposing?: boolean; keyCode?: number } = {}
+    ) => {
+      let prevented = false;
+      const ctx = {
+        e: {
+          key,
+          keyCode: opts.keyCode ?? 0,
+          ctrlKey: false,
+          metaKey: false,
+          shiftKey: false,
+          altKey: false,
+          nativeEvent: { isComposing: opts.isComposing ?? false },
+          preventDefault: () => {
+            prevented = true;
+          },
+        },
+        tagSuggestMenuState: {
+          open: true,
+          triggerIndex: 0,
+          query: '项目',
+          x: 0,
+          y: 0,
+          selectedIndex,
+        },
+        filteredTagSuggestItems: candidates,
+        setTagSuggestMenuState: (updater: unknown) => {
+          if (typeof updater === 'function') {
+            const next = (
+              updater as (p: { selectedIndex: number } | null) => { selectedIndex: number } | null
+            )({ selectedIndex });
+            if (next) selectedIndex = next.selectedIndex;
+          } else if (updater === null) {
+            closed = true;
+          }
+        },
+        executeTagSuggestCandidate: () => {},
+      } as unknown as EditorKeyHandlerContext<unknown, unknown, { tag: string }>;
+      return { ctx, isPrevented: () => prevented };
+    };
+
+    const endKey = makeCtx('End');
+    assert.equal(handleTagSuggestMenuKey(endKey.ctx), true);
+    assert.equal(endKey.isPrevented(), true);
+    assert.equal(selectedIndex, 2);
+
+    const homeKey = makeCtx('Home');
+    assert.equal(handleTagSuggestMenuKey(homeKey.ctx), true);
+    assert.equal(homeKey.isPrevented(), true);
+    assert.equal(selectedIndex, 0);
+
+    // IME 合成态下不拦截 Escape 与方向键
+    const imeEsc = makeCtx('Escape', { isComposing: true });
+    assert.equal(handleTagSuggestMenuKey(imeEsc.ctx), false);
+    assert.equal(closed, false);
+
+    const ime229 = makeCtx('End', { keyCode: 229 });
+    assert.equal(handleTagSuggestMenuKey(ime229.ctx), false);
+    assert.equal(selectedIndex, 0);
+  });
+
+  it('useGlobalShortcuts 将 tag-suggest-menu 纳入 LIFO 浮层栈并为 active-tag-filter 启用模态门控', () => {
+    const shortcutsSrc = readSrc('src/hooks/useGlobalShortcuts.ts');
+    assert.match(shortcutsSrc, /id:\s*'tag-suggest-menu'/);
+    assert.match(
+      shortcutsSrc,
+      /id:\s*'active-tag-filter'[\s\S]{0,160}mode:\s*'modal'/
+    );
+
+    // 验证 LIFO 浮层栈中专注模式 + 标签补全同时打开时，Escape 仅关闭 tag-suggest-menu 不穿透退出 focus-mode
+    const stack = createOverlayStackManager(null);
+    let focusClosed = false;
+    let tagMenuClosed = false;
+    stack.register({
+      id: 'focus-mode',
+      priority: -10,
+      mode: 'background',
+      onClose: () => {
+        focusClosed = true;
+      },
+    });
+    stack.register({
+      id: 'tag-suggest-menu',
+      priority: 0,
+      mode: 'popover',
+      onClose: () => {
+        tagMenuClosed = true;
+      },
+    });
+
+    const escEvent = {
+      key: 'Escape',
+      isComposing: false,
+      keyCode: 27,
+      preventDefault: () => {},
+      stopPropagation: () => {},
+      stopImmediatePropagation: () => {},
+    };
+    assert.equal(stack.dispatchKeyDown(escEvent), true);
+    assert.equal(tagMenuClosed, true);
+    assert.equal(focusClosed, false);
+
+    // 验证 activeTagFilter 打开时阻断底层 Ctrl+K 等全局快捷键，但仍允许 Escape 关闭
+    let paletteOpened = false;
+    let closedTagFilter = false;
+    const ctx = {
+      isComposingRef: { current: false },
+      lightboxImage: null,
+      setLightboxImage: () => {},
+      shortcutsOpen: false,
+      setShortcutsOpen: () => {},
+      activeTagFilter: '#项目/前端',
+      setActiveTagFilter: (v: string | null) => {
+        if (v === null) closedTagFilter = true;
+      },
+      explorerPopoverOpen: false,
+      setExplorerPopoverOpen: () => {},
+      creatingItem: null,
+      renamingItem: null,
+      controlCenterOpen: false,
+      setControlCenterOpen: () => {},
+      focusMode: false,
+      findOpen: false,
+      commandPaletteOpen: false,
+      setCommandPaletteOpen: () => {
+        paletteOpened = true;
+      },
+      commandPaletteMode: 'files',
+      setCommandPaletteMode: () => {},
+      activeTabPath: '/notes/a.md',
+      tabsRef: { current: [] },
+      readableMdMode: false,
+      setReadableMdMode: () => {},
+      setExpSplitView: () => {},
+      settingsMaximized: false,
+      setSettingsMaximized: () => {},
+      toggleFocusMode: () => {},
+      saveFileToDisk: async () => true,
+      showToast: () => {},
+      overlayStack: stack,
+    } as unknown as GlobalShortcutsContext;
+
+    const ctrlK = {
+      key: 'k',
+      ctrlKey: true,
+      metaKey: false,
+      shiftKey: false,
+      altKey: false,
+      preventDefault: () => {},
+    };
+    assert.equal(dispatchGlobalKeyDown(ctrlK, ctx), false);
+    assert.equal(paletteOpened, false);
+
+    const escModal = {
+      key: 'Escape',
+      ctrlKey: false,
+      metaKey: false,
+      shiftKey: false,
+      altKey: false,
+      preventDefault: () => {},
+    };
+    assert.equal(dispatchGlobalKeyDown(escModal, ctx), true);
+    assert.equal(closedTagFilter, true);
+  });
+
+  it('命令面板 TagsResultList 两类 option 均设 tabIndex=-1，且单结果标签支持自由折叠与再展开', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(TagsResultList, {
+        query: '动效',
+        tagsLoading: false,
+        rows: [
+          {
+            kind: 'tag',
+            key: 'tag:#项目/前端/动效',
+            tag: '#项目/前端/动效',
+            segment: '动效',
+            depth: 0,
+            directCount: 1,
+            totalCount: 1,
+            docCount: 1,
+            hasChildren: false,
+            expanded: true,
+          },
+          {
+            kind: 'occurrence',
+            key: 'occ:0',
+            parentTag: '#项目/前端/动效',
+            depth: 1,
+            occurrence: {
+              path: '/notes/a.md',
+              docName: 'a.md',
+              tag: '#项目/前端/动效',
+              line: 3,
+              snippet: '丝滑动效规范',
+              source: 'inline',
+            },
+          },
+        ],
+        selectedIndex: 0,
+        onHoverIndex: () => {},
+        onSelectIndex: () => {},
+        darkMode: true,
+        uiSpring: { duration: 0.16 },
+        reducedMotion: false,
+      })
+    );
+    const optionMatches = html.match(/role="option"[^>]*tabindex="-1"/gi) ?? [];
+    assert.equal(optionMatches.length, 2, '标签父行与命中条目两类 option 均必须设置 tabIndex=-1');
+
+    // 单结果自动展开状态下支持显式折叠 -> 再展开 -> 再折叠，且查询词变化清空 collapsed 后恢复默认展开
+    let state: TagExpandState = { expanded: new Set(), collapsed: new Set() };
+    assert.equal(isTagRowExpanded('#项目/动效', true, state.expanded, state.collapsed), true);
+
+    state = toggleTagExpandState(state, '#项目/动效', true);
+    assert.equal(isTagRowExpanded('#项目/动效', true, state.expanded, state.collapsed), false);
+
+    state = toggleTagExpandState(state, '#项目/动效', true);
+    assert.equal(isTagRowExpanded('#项目/动效', true, state.expanded, state.collapsed), true);
+
+    state = toggleTagExpandState(state, '#项目/动效', true);
+    assert.equal(isTagRowExpanded('#项目/动效', true, state.expanded, state.collapsed), false);
+
+    // 模拟查询词变更重置 collapsed 集合
+    state = { expanded: state.expanded, collapsed: new Set() };
+    assert.equal(isTagRowExpanded('#项目/动效', true, state.expanded, state.collapsed), true);
+  });
+
+  it('commandRegistry 注册「打开全库标签」命令并支持中英文检索与模式切换', () => {
+    let openedTagsMode = false;
+    const items = buildCommandItems({
+      darkMode: true,
+      activeTabPath: '/notes/a.md',
+      starredFilePaths: [],
+      liveMarkdown: true,
+      readableMdMode: false,
+      zenWidth: true,
+      explorerPinned: false,
+      showOutlineRail: true,
+      expSplitView: false,
+      expWordGoalVial: false,
+      wordGoalShowcaseOpen: false,
+      expFocusPrism: false,
+      focusPrismShowcaseOpen: false,
+      expWikilinkAstrolabe: false,
+      astrolabeShowcaseOpen: false,
+      expProseCadenceSpectrometer: false,
+      cadenceShowcaseOpen: false,
+      expLongSentenceHint: false,
+      expSoundscapeResonator: false,
+      soundscapeShowcaseOpen: false,
+      expWritingHeatmapMatrix: false,
+      writingHeatmapShowcaseOpen: false,
+      expOpticalSlideProjector: false,
+      slideProjectorShowcaseOpen: false,
+      expSerendipityCompass: false,
+      serendipityCompassShowcaseOpen: false,
+      focusMode: false,
+      cloudSync: {
+        isConfigured: false,
+        status: 'idle',
+        conflicts: [],
+        pendingCount: 0,
+        setConflictModalOpen: () => {},
+        syncNow: async () => {},
+      },
+      closePalette: () => {},
+      openTagsMode: () => {
+        openedTagsMode = true;
+      },
+      toggleFocusMode: () => {},
+      openCloudSyncSettings: () => {},
+      setSettingsMaximized: () => {},
+      setControlCenterOpen: () => {},
+      setDarkMode: () => {},
+      setLiveMarkdown: () => {},
+      setReadableMdMode: () => {},
+      setZenWidth: () => {},
+      setExplorerPinned: () => {},
+      setExplorerPopoverOpen: () => {},
+      setShowOutlineRail: () => {},
+      setExpSplitView: () => {},
+      setExpWordGoalVial: () => {},
+      setWordGoalShowcaseOpen: () => {},
+      setExpFocusPrism: () => {},
+      setFocusPrismShowcaseOpen: () => {},
+      setExpWikilinkAstrolabe: () => {},
+      setAstrolabeShowcaseOpen: () => {},
+      setExpProseCadenceSpectrometer: () => {},
+      setCadenceShowcaseOpen: () => {},
+      setExpLongSentenceHint: () => {},
+      setExpSoundscapeResonator: () => {},
+      setSoundscapeShowcaseOpen: () => {},
+      setExpWritingHeatmapMatrix: () => {},
+      setWritingHeatmapShowcaseOpen: () => {},
+      setExpOpticalSlideProjector: () => {},
+      setSlideProjectorShowcaseOpen: () => {},
+      setExpSerendipityCompass: () => {},
+      setSerendipityCompassShowcaseOpen: () => {},
+      setExpandedDirs: () => {},
+      setCreatingItem: () => {},
+      setFindOpen: () => {},
+      setShortcutsOpen: () => {},
+      exportDocumentAsHtml: () => {},
+      printDocument: () => {},
+      openExcerptCardStudio: () => {},
+      openVersionHistory: () => {},
+      createMilestoneSnapshot: () => {},
+      formatDocumentTypography: () => {},
+      formatSelectionTypography: () => {},
+      toggleStarredFile: () => {},
+      openDailyNote: async () => {},
+      showToast: () => {},
+      textareaRef: { current: null },
+    } as unknown as BuildCommandItemsParams);
+
+    const matchedZh = filterCommands(items, '全库标签');
+    assert.ok(matchedZh.some((item) => item.id === 'open-workspace-tags'));
+    const tagCmd = matchedZh.find((item) => item.id === 'open-workspace-tags');
+    assert.equal(tagCmd?.title, '打开全库标签');
+    tagCmd?.run();
+    assert.equal(openedTagsMode, true);
+  });
+
+  it('TagAggregationPopover 纯键盘导航工具覆盖范围切换、列表循环与父级返回，并保持 roving tabIndex', () => {
+    assert.equal(resolveTagScopeTabKey('ArrowRight', 'workspace'), 'current');
+    assert.equal(resolveTagScopeTabKey('ArrowRight', 'current'), 'workspace');
+    assert.equal(resolveTagScopeTabKey('ArrowLeft', 'workspace'), 'current');
+    assert.equal(resolveTagScopeTabKey('Home', 'current'), 'workspace');
+    assert.equal(resolveTagScopeTabKey('End', 'workspace'), 'current');
+    assert.equal(resolveTagScopeTabKey('Enter', 'workspace'), null);
+
+    assert.equal(computeNextTagOccurrenceIndex(0, 3, 'ArrowDown'), 1);
+    assert.equal(computeNextTagOccurrenceIndex(2, 3, 'ArrowDown'), 0);
+    assert.equal(computeNextTagOccurrenceIndex(0, 3, 'ArrowUp'), 2);
+    assert.equal(computeNextTagOccurrenceIndex(1, 3, 'Home'), 0);
+    assert.equal(computeNextTagOccurrenceIndex(0, 3, 'End'), 2);
+    assert.equal(computeNextTagOccurrenceIndex(0, 0, 'ArrowDown'), -1);
+
+    const crumbs = ['#项目', '#项目/前端', '#项目/前端/动效'];
+    assert.equal(
+      shouldNavigateParentTagOnKey(
+        { key: 'Backspace', altKey: false, ctrlKey: false, metaKey: false, shiftKey: false },
+        crumbs
+      ),
+      '#项目/前端'
+    );
+    assert.equal(
+      shouldNavigateParentTagOnKey(
+        {
+          key: 'Backspace',
+          altKey: false,
+          ctrlKey: false,
+          metaKey: false,
+          shiftKey: false,
+          target: { tagName: 'INPUT' },
+        },
+        crumbs
+      ),
+      null
+    );
+    assert.equal(
+      shouldNavigateParentTagOnKey(
+        { key: 'ArrowLeft', altKey: true, ctrlKey: false, metaKey: false, shiftKey: false },
+        crumbs
+      ),
+      '#项目/前端'
+    );
+    assert.equal(
+      shouldNavigateParentTagOnKey(
+        { key: 'Backspace', altKey: false, ctrlKey: false, metaKey: false, shiftKey: false },
+        ['#项目']
+      ),
+      null
+    );
+
+    const popoverSrc = readSrc('src/components/TagAggregationPopover.tsx');
+    assert.match(popoverSrc, /tabIndex=\{active \? 0 : -1\}/);
+    assert.match(popoverSrc, /onKeyDown=\{handlePopoverKeyDown\}/);
+    assert.match(popoverSrc, /SmoothSwap/);
+    assert.match(popoverSrc, /SmoothResizeContainer/);
+    assert.match(popoverSrc, /layoutId="tagAggregationScopePill"/);
+  });
+
+  it('findPreviewTargetAtCursor 准确识别光标处行内 #tag 并排除代码跨度与十六进制色值', () => {
+    const line = '记录 #项目/前端/动效 以及 `#代码/忽略` 和 #131314';
+    const tagStart = line.indexOf('#项目/前端/动效');
+    const hitMid = findPreviewTargetAtCursor(line, tagStart + 4);
+    assert.deepEqual(hitMid, {
+      kind: 'tag',
+      tag: '#项目/前端/动效',
+      startCol: tagStart,
+      endCol: tagStart + '#项目/前端/动效'.length,
+    });
+
+    const codeTagStart = line.indexOf('#代码/忽略');
+    assert.equal(findPreviewTargetAtCursor(line, codeTagStart + 2), null);
+
+    const hexStart = line.indexOf('#131314');
+    assert.equal(findPreviewTargetAtCursor(line, hexStart + 2), null);
   });
 });

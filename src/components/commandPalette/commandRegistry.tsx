@@ -29,6 +29,7 @@ import {
   Grid2x2,
   Star,
   ListTodo,
+  Hash,
   ChevronsUpDown,
   CheckSquare,
   Copy,
@@ -164,6 +165,7 @@ export type BuildCommandItemsParams = Pick<
 > & {
   closePalette: (restoreFocus?: boolean) => void;
   openTodosMode?: () => void;
+  openTagsMode?: () => void;
   toggleCurrentHeadingFold?: () => void;
   toggleCurrentTaskLine?: () => void;
   copyCurrentCodeBlock?: () => void;
@@ -244,6 +246,7 @@ export function buildCommandItems({
   showToast,
   textareaRef,
   openTodosMode,
+  openTagsMode,
   toggleCurrentHeadingFold,
   toggleCurrentTaskLine,
   copyCurrentCodeBlock,
@@ -261,6 +264,16 @@ export function buildCommandItems({
       icon: <ListTodo className="w-4 h-4" />,
       run: () => {
         openTodosMode?.();
+      },
+    },
+    {
+      id: 'open-workspace-tags',
+      title: '打开全库标签',
+      subtitle: '跨文档按层级浏览全部嵌套与 Frontmatter 标签，支持展开命中与精准跳行',
+      keywords: '标签 全库标签 嵌套标签 分类 索引 tags tag hash #',
+      icon: <Hash className="w-4 h-4" />,
+      run: () => {
+        openTagsMode?.();
       },
     },
     {

@@ -49,7 +49,7 @@ const SHORTCUT_GROUPS: { title: string; items: [string, string][] }[] = [
       ['Ctrl / Cmd + Alt + L', '切换当前行任务复选框勾选状态'],
       ['Ctrl / Cmd + Alt + C', '复制当前光标所在围栏代码块'],
       ['Alt + F10', '聚焦当前激活的编辑器上下文工具条（表格 / 选区 / 行辅助）'],
-      ['Alt + I', '呼出光标处双链或脚注预览卡片'],
+      ['Alt + I', '呼出光标处双链、脚注预览卡片或标签聚合浮层'],
     ],
   },
   {

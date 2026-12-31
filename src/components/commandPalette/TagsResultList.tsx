@@ -41,6 +41,7 @@ export function TagsResultList({
                 id={optionId}
                 type="button"
                 role="option"
+                tabIndex={-1}
                 aria-selected={isSelected}
                 aria-expanded={row.expanded}
                 data-palette-idx={idx}
@@ -132,6 +133,7 @@ export function TagsResultList({
               id={optionId}
               type="button"
               role="option"
+              tabIndex={-1}
               aria-selected={isSelected}
               data-palette-idx={idx}
               data-palette-tag-occ-path={occ.path}

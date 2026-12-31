@@ -57,6 +57,57 @@ export interface UsePaletteWorkspaceTagsOptions {
   query: string;
 }
 
+export interface TagExpandState {
+  expanded: Set<string>;
+  collapsed: Set<string>;
+}
+
+/**
+ * 计算标签行是否展开：
+ * - 单结果自动展开模式下，优先尊重用户显式折叠集合；
+ * - 常规模式下读取用户显式展开集合。
+ */
+export function isTagRowExpanded(
+  tagLower: string,
+  autoExpandSingle: boolean,
+  expandedTagSet: ReadonlySet<string>,
+  collapsedTagSet: ReadonlySet<string>
+): boolean {
+  if (autoExpandSingle) {
+    return !collapsedTagSet.has(tagLower);
+  }
+  return expandedTagSet.has(tagLower);
+}
+
+/**
+ * 切换标签展开/折叠状态的纯函数：在单结果自动展开模式下同样支持自由折叠与再展开。
+ */
+export function toggleTagExpandState(
+  state: TagExpandState,
+  tag: string,
+  autoExpandSingle: boolean
+): TagExpandState {
+  const key = tag.toLowerCase();
+  const currentlyExpanded = isTagRowExpanded(
+    key,
+    autoExpandSingle,
+    state.expanded,
+    state.collapsed
+  );
+  const expanded = new Set(state.expanded);
+  const collapsed = new Set(state.collapsed);
+  if (currentlyExpanded) {
+    expanded.delete(key);
+    if (autoExpandSingle) {
+      collapsed.add(key);
+    }
+  } else {
+    collapsed.delete(key);
+    expanded.add(key);
+  }
+  return { expanded, collapsed };
+}
+
 /**
  * 命令面板「标签」页签全库增量标签索引与层级浏览钩子：
  * 复用 `getWorkspaceCorpusSnapshot`，仅对未缓存文档按需小批次增量水合，并按路径缓存解析结果。
@@ -74,29 +125,41 @@ export function usePaletteWorkspaceTags({
   query,
 }: UsePaletteWorkspaceTagsOptions) {
   const [tagsLoading, setTagsLoading] = useState(false);
-  const [expandedTagSet, setExpandedTagSet] = useState<Set<string>>(() => new Set());
+  const [tagExpandState, setTagExpandState] = useState<TagExpandState>(() => ({
+    expanded: new Set(),
+    collapsed: new Set(),
+  }));
+  const autoExpandedSingleTagRef = useRef<string | null>(null);
   const localFetchedRef = useRef<Map<string, string>>(new Map());
   const parsedTagCacheRef = useRef<
     Map<string, { content: string; occurrences: DocumentTagOccurrence[] }>
   >(new Map());
   const localWorkspaceIdRef = useRef<string>(activeWorkspace.id);
   const [corpusVersion, setCorpusVersion] = useState(0);
+  const normalizedQuery = query.replace(/^#/, '').trim().toLowerCase();
 
   useEffect(() => {
     if (localWorkspaceIdRef.current !== activeWorkspace.id) {
       localWorkspaceIdRef.current = activeWorkspace.id;
       localFetchedRef.current = new Map();
       parsedTagCacheRef.current.clear();
-      setExpandedTagSet(new Set());
+      setTagExpandState({ expanded: new Set(), collapsed: new Set() });
       setCorpusVersion((v) => v + 1);
     }
   }, [activeWorkspace.id]);
 
   useEffect(() => {
     if (!commandPaletteOpen) {
-      setExpandedTagSet(new Set());
+      setTagExpandState({ expanded: new Set(), collapsed: new Set() });
     }
   }, [commandPaletteOpen]);
+
+  // 查询词变化时重置单结果显式折叠状态，确保新的唯一命中默认展开
+  useEffect(() => {
+    setTagExpandState((prev) =>
+      prev.collapsed.size === 0 ? prev : { expanded: prev.expanded, collapsed: new Set() }
+    );
+  }, [normalizedQuery]);
 
   const isTagsActive = commandPaletteOpen && commandPaletteMode === 'tags';
 
@@ -259,20 +322,15 @@ export function usePaletteWorkspaceTags({
 
   const toggleTagExpanded = useCallback((tag: string) => {
     const key = tag.toLowerCase();
-    setExpandedTagSet((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) {
-        next.delete(key);
-      } else {
-        next.add(key);
-      }
-      return next;
-    });
+    const isAutoSingle = autoExpandedSingleTagRef.current === key;
+    setTagExpandState((prev) => toggleTagExpandState(prev, tag, isAutoSingle));
   }, []);
 
   const flatTagRows = useMemo<PaletteTagRow[]>(() => {
-    if (!isTagsActive) return [];
-    const normalizedQuery = query.replace(/^#/, '').trim().toLowerCase();
+    if (!isTagsActive) {
+      autoExpandedSingleTagRef.current = null;
+      return [];
+    }
     const rows: PaletteTagRow[] = [];
 
     const appendOccurrences = (tag: string, depth: number) => {
@@ -295,9 +353,15 @@ export function usePaletteWorkspaceTags({
     };
 
     if (!normalizedQuery) {
+      autoExpandedSingleTagRef.current = null;
       const walk = (nodes: readonly WorkspaceTagTreeNode[]) => {
         for (const node of nodes) {
-          const expanded = expandedTagSet.has(node.tagLower);
+          const expanded = isTagRowExpanded(
+            node.tagLower,
+            false,
+            tagExpandState.expanded,
+            tagExpandState.collapsed
+          );
           rows.push({
             kind: 'tag',
             key: `tag:${node.tagLower}`,
@@ -322,14 +386,20 @@ export function usePaletteWorkspaceTags({
       return rows;
     }
 
-    // 有过滤词时按匹配度列出匹配的标签，若仅唯一命中或用户手动展开则自动展示其下文档条目
+    // 有过滤词时按匹配度列出匹配的标签，若仅唯一命中则默认展开并允许用户显式折叠
     const matchedEntries = workspaceTagIndex.flatTags.filter((entry) =>
       entry.tagLower.slice(1).includes(normalizedQuery)
     );
     const autoExpandSingle = matchedEntries.length === 1;
+    autoExpandedSingleTagRef.current = autoExpandSingle ? matchedEntries[0].tagLower : null;
 
     for (const entry of matchedEntries) {
-      const expanded = autoExpandSingle || expandedTagSet.has(entry.tagLower);
+      const expanded = isTagRowExpanded(
+        entry.tagLower,
+        autoExpandSingle,
+        tagExpandState.expanded,
+        tagExpandState.collapsed
+      );
       rows.push({
         kind: 'tag',
         key: `tag:${entry.tagLower}`,
@@ -348,7 +418,7 @@ export function usePaletteWorkspaceTags({
     }
 
     return rows;
-  }, [isTagsActive, query, workspaceTagIndex, expandedTagSet, activeTabPath]);
+  }, [isTagsActive, normalizedQuery, workspaceTagIndex, tagExpandState, activeTabPath]);
 
   return {
     tagsLoading,

@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, type Transition } from 'motion/react';
 import { ChevronRight, FileText, Hash, Layers, X } from 'lucide-react';
 import type { TagGroupInfo } from '../utils/richBlockHelpers';
@@ -6,15 +6,141 @@ import {
   buildWorkspaceTagIndex,
   queryWorkspaceTagMatches,
   type DocumentTagOccurrence,
+  type DocumentTagSource,
   type WorkspaceTagIndex,
 } from '../utils/tagHelpers';
 import { EDITOR_RADIUS_CLASSES, getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
 import { useMotionConfig } from '../contexts/MotionConfigContext';
 import { SmoothResizeContainer, SmoothSwap } from './MotionPrimitives';
-import { useFocusTrapAndRestore } from '../hooks/useFocusTrapAndRestore';
+import {
+  getTrapFocusableElements,
+  useFocusTrapAndRestore,
+} from '../hooks/useFocusTrapAndRestore';
 
 export type TagAggregationScope = 'workspace' | 'current';
+
+export const TAG_AGGREGATION_SCOPE_ORDER: readonly TagAggregationScope[] = [
+  'workspace',
+  'current',
+] as const;
+
+/**
+ * 计算范围 tablist 在 ArrowLeft / ArrowRight / Home / End 下的目标作用域。
+ */
+export function resolveTagScopeTabKey(
+  key: string,
+  currentScope: TagAggregationScope
+): TagAggregationScope | null {
+  const idx = TAG_AGGREGATION_SCOPE_ORDER.indexOf(currentScope);
+  const safeIdx = idx === -1 ? 0 : idx;
+  const len = TAG_AGGREGATION_SCOPE_ORDER.length;
+  if (key === 'ArrowRight') {
+    return TAG_AGGREGATION_SCOPE_ORDER[(safeIdx + 1) % len];
+  }
+  if (key === 'ArrowLeft') {
+    return TAG_AGGREGATION_SCOPE_ORDER[(safeIdx - 1 + len) % len];
+  }
+  if (key === 'Home') {
+    return TAG_AGGREGATION_SCOPE_ORDER[0];
+  }
+  if (key === 'End') {
+    return TAG_AGGREGATION_SCOPE_ORDER[len - 1];
+  }
+  return null;
+}
+
+/**
+ * 计算命中列表在 ArrowDown / ArrowUp / Home / End 下的下一个高亮索引。
+ */
+export function computeNextTagOccurrenceIndex(
+  currentIndex: number,
+  total: number,
+  key: string
+): number {
+  if (total <= 0) return -1;
+  const safeCurrent = currentIndex < 0 || currentIndex >= total ? 0 : currentIndex;
+  if (key === 'ArrowDown') {
+    return (safeCurrent + 1) % total;
+  }
+  if (key === 'ArrowUp') {
+    return (safeCurrent - 1 + total) % total;
+  }
+  if (key === 'Home') {
+    return 0;
+  }
+  if (key === 'End') {
+    return total - 1;
+  }
+  return -1;
+}
+
+function isEditableKeyboardTarget(target: unknown): boolean {
+  if (!target || typeof target !== 'object') return false;
+  const el = target as {
+    tagName?: string;
+    isContentEditable?: boolean;
+    getAttribute?: (name: string) => string | null;
+  };
+  const tag = el.tagName?.toUpperCase();
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  if (el.isContentEditable === true) return true;
+  const ce = el.getAttribute?.('contenteditable');
+  return ce === '' || ce === 'true';
+}
+
+/**
+ * 判断当前按键是否应触发多级标签面包屑返回上一级父标签：
+ * 支持非输入态下的 Backspace，或任意聚焦位置下的 Alt+ArrowLeft。
+ */
+export function shouldNavigateParentTagOnKey(
+  e: {
+    key: string;
+    altKey: boolean;
+    ctrlKey: boolean;
+    metaKey: boolean;
+    shiftKey: boolean;
+    target?: unknown;
+  },
+  breadcrumbs: readonly string[]
+): string | null {
+  if (breadcrumbs.length <= 1) return null;
+  const parentTag = breadcrumbs[breadcrumbs.length - 2];
+  if (!parentTag) return null;
+
+  if (
+    e.key === 'Backspace' &&
+    !e.ctrlKey &&
+    !e.metaKey &&
+    !e.altKey &&
+    !e.shiftKey &&
+    !isEditableKeyboardTarget(e.target)
+  ) {
+    return parentTag;
+  }
+
+  if (
+    e.key === 'ArrowLeft' &&
+    e.altKey &&
+    !e.ctrlKey &&
+    !e.metaKey &&
+    !e.shiftKey
+  ) {
+    return parentTag;
+  }
+
+  return null;
+}
+
+interface FlatTagOccurrenceItem {
+  key: string;
+  path: string;
+  isCurrentDoc: boolean;
+  line: number;
+  source: DocumentTagSource;
+  tag: string;
+  snippet: string;
+}
 
 export interface TagAggregationPopoverProps {
   activeTag: string | null;
@@ -49,7 +175,10 @@ export const TagAggregationPopover = React.memo(function TagAggregationPopover({
 }: TagAggregationPopoverProps) {
   const { uiSpring, reducedMotion } = useMotionConfig();
   const popoverRef = useRef<HTMLDivElement | null>(null);
+  const scopeTabRefs = useRef<Partial<Record<TagAggregationScope, HTMLButtonElement | null>>>({});
+  const skipRestoreOnJumpRef = useRef(false);
   const [scope, setScope] = useState<TagAggregationScope>('workspace');
+  const [activeIndex, setActiveIndex] = useState(0);
 
   // 若未传入 workspaceTagIndex（如单文档降级调用），基于当前 tagList 构造等效轻量索引以完整支持父级聚合与面包屑
   const effectiveIndex = useMemo<WorkspaceTagIndex>(() => {
@@ -107,19 +236,223 @@ export const TagAggregationPopover = React.memo(function TagAggregationPopover({
     }));
   }, [effectiveScope, workspaceTagIndex, tagList]);
 
+  const flatOccurrences = useMemo<FlatTagOccurrenceItem[]>(() => {
+    if (!queryResult) return [];
+    const items: FlatTagOccurrenceItem[] = [];
+    for (const group of queryResult.groups) {
+      for (let idx = 0; idx < group.items.length; idx++) {
+        const occ = group.items[idx];
+        items.push({
+          key: `${group.path}-${occ.source}-${occ.line}-${idx}`,
+          path: group.path,
+          isCurrentDoc: group.isCurrentDoc,
+          line: occ.line,
+          source: occ.source,
+          tag: occ.tag,
+          snippet: occ.snippet,
+        });
+      }
+    }
+    return items;
+  }, [queryResult]);
+
+  const clampedActiveIndex =
+    flatOccurrences.length > 0
+      ? Math.max(0, Math.min(activeIndex, flatOccurrences.length - 1))
+      : -1;
+
+  // 每次打开浮层时重置跳行回焦标记
+  useEffect(() => {
+    if (activeTag) {
+      skipRestoreOnJumpRef.current = false;
+    }
+  }, [activeTag]);
+
+  // 切换标签或范围时重置列表高亮索引
+  useEffect(() => {
+    setActiveIndex(0);
+  }, [activeTag, effectiveScope]);
+
+  // 键盘高亮索引变化时自动滚动跟随
+  useEffect(() => {
+    if (!activeTag || clampedActiveIndex < 0 || !popoverRef.current) return;
+    const activeBtn = popoverRef.current.querySelector<HTMLElement>(
+      `[data-tag-occ-idx="${clampedActiveIndex}"]`
+    );
+    activeBtn?.scrollIntoView?.({ block: 'nearest' });
+  }, [activeTag, clampedActiveIndex, effectiveScope]);
+
+  // 切换标签、面包屑、子标签或范围导致原按钮卸载时，确保焦点平稳维持在浮层内部有效元素上
+  const ensureFocusInsidePopover = useCallback(() => {
+    if (typeof document === 'undefined') return;
+    const container = popoverRef.current;
+    if (!container) return;
+    const activeEl = document.activeElement as HTMLElement | null;
+    if (activeEl && activeEl !== document.body && container.contains(activeEl)) {
+      return;
+    }
+    const focusables = getTrapFocusableElements(container);
+    if (focusables.length > 0) {
+      focusables[0].focus({ preventScroll: true });
+    } else {
+      container.focus({ preventScroll: true });
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!activeTag) return undefined;
+    ensureFocusInsidePopover();
+    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      const rafId = window.requestAnimationFrame(() => {
+        ensureFocusInsidePopover();
+      });
+      return () => window.cancelAnimationFrame(rafId);
+    }
+    return undefined;
+  }, [activeTag, effectiveScope, queryResult?.normalizedTag, ensureFocusInsidePopover]);
+
   useFocusTrapAndRestore({
     open: Boolean(activeTag),
     containerRef: popoverRef,
     overlayId: 'active-tag-filter',
+    shouldRestoreFocus: () => !skipRestoreOnJumpRef.current,
   });
 
-  const handleItemClick = (path: string, line: number, isCurrentDoc: boolean) => {
-    if (isCurrentDoc || !onOpenFileAtLocation) {
-      onJumpToLine(line);
-      return;
-    }
-    onOpenFileAtLocation(path, line, 0, 0, { pulseHighlight: true });
-  };
+  const handleItemClick = useCallback(
+    (path: string, line: number, isCurrentDoc: boolean) => {
+      skipRestoreOnJumpRef.current = true;
+      onClose();
+      if (isCurrentDoc || !onOpenFileAtLocation) {
+        onJumpToLine(line);
+      } else {
+        onOpenFileAtLocation(path, line, 0, 0, { pulseHighlight: true });
+      }
+      if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+        window.requestAnimationFrame(() => {
+          if (typeof document === 'undefined') return;
+          if (!document.activeElement || document.activeElement === document.body) {
+            const editorTa = document.querySelector<HTMLTextAreaElement>(
+              'textarea[data-editor-proxy="true"]'
+            );
+            editorTa?.focus({ preventScroll: true });
+          }
+        });
+      }
+    },
+    [onClose, onJumpToLine, onOpenFileAtLocation]
+  );
+
+  const handleSelectTagWithFocusKeep = useCallback(
+    (nextTag: string) => {
+      onSelectTag(nextTag);
+      if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+        window.requestAnimationFrame(() => {
+          ensureFocusInsidePopover();
+        });
+      }
+    },
+    [onSelectTag, ensureFocusInsidePopover]
+  );
+
+  const handlePopoverKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLDivElement>) => {
+      if (e.nativeEvent?.isComposing || e.key === 'Process' || e.keyCode === 229) {
+        return;
+      }
+
+      const targetEl = e.target as HTMLElement | null;
+      const isOnScopeTab = Boolean(
+        targetEl?.closest?.('[data-testid="tag-aggregation-scope-toggle"]')
+      );
+
+      // 1. 「全库/当前」范围 tablist 支持 roving tabIndex 与 ArrowLeft/ArrowRight/Home/End
+      if (isOnScopeTab && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+        const nextScope = resolveTagScopeTabKey(e.key, effectiveScope);
+        if (nextScope) {
+          e.preventDefault();
+          e.stopPropagation();
+          setScope(nextScope);
+          scopeTabRefs.current[nextScope]?.focus({ preventScroll: true });
+          return;
+        }
+      }
+
+      // 2. 多级标签面包屑支持 Backspace（非输入态）或 Alt+ArrowLeft 返回上一级父标签
+      if (queryResult) {
+        const parentTag = shouldNavigateParentTagOnKey(e, queryResult.breadcrumbs);
+        if (parentTag) {
+          e.preventDefault();
+          e.stopPropagation();
+          handleSelectTagWithFocusKeep(parentTag);
+          return;
+        }
+      }
+
+      // 3. 命中结果列表 ArrowDown / ArrowUp / Home / End 键盘高亮、滚动跟随与聚焦同步
+      if (
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !e.shiftKey &&
+        (e.key === 'ArrowDown' ||
+          e.key === 'ArrowUp' ||
+          (!isOnScopeTab && (e.key === 'Home' || e.key === 'End')))
+      ) {
+        if (flatOccurrences.length > 0) {
+          const isOnOccurrence = Boolean(targetEl?.closest?.('[data-tag-occ-idx]'));
+          const baseIndex =
+            !isOnOccurrence && e.key === 'ArrowDown'
+              ? -1
+              : !isOnOccurrence && e.key === 'ArrowUp'
+              ? 0
+              : clampedActiveIndex;
+          const nextIdx =
+            !isOnOccurrence && e.key === 'ArrowDown'
+              ? 0
+              : computeNextTagOccurrenceIndex(baseIndex, flatOccurrences.length, e.key);
+          if (nextIdx >= 0) {
+            e.preventDefault();
+            e.stopPropagation();
+            setActiveIndex(nextIdx);
+            const btn = popoverRef.current?.querySelector<HTMLElement>(
+              `[data-tag-occ-idx="${nextIdx}"]`
+            );
+            btn?.focus({ preventScroll: true });
+            btn?.scrollIntoView?.({ block: 'nearest' });
+            return;
+          }
+        }
+      }
+
+      // 4. 焦点位于浮层容器本身时按 Enter 直接跳转当前高亮命中项
+      if (
+        e.key === 'Enter' &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !e.shiftKey &&
+        targetEl === popoverRef.current &&
+        clampedActiveIndex >= 0
+      ) {
+        const chosen = flatOccurrences[clampedActiveIndex];
+        if (chosen) {
+          e.preventDefault();
+          e.stopPropagation();
+          handleItemClick(chosen.path, chosen.line, chosen.isCurrentDoc);
+        }
+      }
+    },
+    [
+      effectiveScope,
+      queryResult,
+      handleSelectTagWithFocusKeep,
+      flatOccurrences,
+      clampedActiveIndex,
+      handleItemClick,
+    ]
+  );
+
+  let runningOccurrenceIdx = 0;
 
   return (
     <AnimatePresence>
@@ -133,6 +466,7 @@ export const TagAggregationPopover = React.memo(function TagAggregationPopover({
           tabIndex={-1}
           data-testid="tag-aggregation-popover"
           data-tag-scope={effectiveScope}
+          onKeyDown={handlePopoverKeyDown}
           initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 10, scale: 0.96 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.96 }}
@@ -191,8 +525,12 @@ export const TagAggregationPopover = React.memo(function TagAggregationPopover({
                     return (
                       <button
                         key={tab.id}
+                        ref={(el) => {
+                          scopeTabRefs.current[tab.id] = el;
+                        }}
                         type="button"
                         role="tab"
+                        tabIndex={active ? 0 : -1}
                         aria-selected={active}
                         data-tag-scope-tab={tab.id}
                         onClick={() => setScope(tab.id)}
@@ -271,7 +609,7 @@ export const TagAggregationPopover = React.memo(function TagAggregationPopover({
                     ) : (
                       <button
                         type="button"
-                        onClick={() => onSelectTag(crumb)}
+                        onClick={() => handleSelectTagWithFocusKeep(crumb)}
                         className={`px-1.5 py-0.5 ${EDITOR_RADIUS_CLASSES.badge} transition-colors cursor-pointer ${
                           darkMode
                             ? 'hover:bg-white/[0.08] hover:text-[#A8C7FA]'
@@ -302,7 +640,7 @@ export const TagAggregationPopover = React.memo(function TagAggregationPopover({
                   key={child.tag}
                   type="button"
                   data-tag-child-pill={child.tag}
-                  onClick={() => onSelectTag(child.tag)}
+                  onClick={() => handleSelectTagWithFocusKeep(child.tag)}
                   className={`inline-flex items-center gap-1 px-2 py-0.5 ${EDITOR_RADIUS_CLASSES.badge} text-[11px] transition-colors cursor-pointer ${
                     darkMode
                       ? 'bg-[#A8C7FA]/12 text-[#A8C7FA] hover:bg-[#A8C7FA]/22'
@@ -326,7 +664,7 @@ export const TagAggregationPopover = React.memo(function TagAggregationPopover({
                     <button
                       key={item.tag}
                       type="button"
-                      onClick={() => onSelectTag(item.tag)}
+                      onClick={() => handleSelectTagWithFocusKeep(item.tag)}
                       className={`relative inline-flex items-center gap-1 px-2 py-0.5 ${EDITOR_RADIUS_CLASSES.badge} text-[11px] transition-colors cursor-pointer ${
                         isSelected
                           ? darkMode
@@ -409,19 +747,30 @@ export const TagAggregationPopover = React.memo(function TagAggregationPopover({
 
                     <div className="space-y-0.5">
                       {group.items.map((occ, idx) => {
+                        const flatIdx = runningOccurrenceIdx++;
+                        const isActiveOcc = flatIdx === clampedActiveIndex;
                         const isSubTagHit =
                           occ.tag.toLowerCase() !== queryResult.normalizedTag.toLowerCase();
                         return (
                           <button
                             key={`${group.path}-${occ.source}-${occ.line}-${idx}`}
                             type="button"
+                            data-tag-occ-idx={flatIdx}
+                            data-tag-occ-active={isActiveOcc ? 'true' : 'false'}
                             data-tag-occurrence-path={group.path}
                             data-tag-occurrence-source={occ.source}
+                            aria-current={isActiveOcc ? 'true' : undefined}
+                            onMouseEnter={() => setActiveIndex(flatIdx)}
+                            onFocus={() => setActiveIndex(flatIdx)}
                             onClick={() =>
                               handleItemClick(group.path, occ.line, group.isCurrentDoc)
                             }
                             className={`w-full text-left px-2.5 py-2 ${EDITOR_RADIUS_CLASSES.control} text-xs transition-colors cursor-pointer flex items-start justify-between gap-2.5 ${
-                              darkMode
+                              isActiveOcc
+                                ? darkMode
+                                  ? 'bg-[#A8C7FA]/14 text-[#E3E3E3]'
+                                  : 'bg-[#D3E3FD]/70 text-[#0B57D0]'
+                                : darkMode
                                 ? 'hover:bg-white/[0.06] text-[#C4C7C5] hover:text-[#E3E3E3]'
                                 : 'hover:bg-black/[0.05] text-[#444746] hover:text-[#1F1F1F]'
                             }`}

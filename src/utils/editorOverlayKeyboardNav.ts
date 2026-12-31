@@ -5,6 +5,8 @@
 
 export type EditorContextToolbarId = 'table' | 'selection' | 'line-helper';
 
+import { NESTED_INLINE_TAG_SOURCE, normalizeTag } from './tagHelpers';
+
 export interface ToolbarControlElementLike {
   disabled?: boolean;
   hidden?: boolean | string;
@@ -372,11 +374,17 @@ export type CursorPreviewTarget =
       id: string;
       startCol: number;
       endCol: number;
+    }
+  | {
+      kind: 'tag';
+      tag: string;
+      startCol: number;
+      endCol: number;
     };
 
 /**
- * 解析编辑区当前行在指定 0-based 列位置 `col0` 处的双链（`[[...]]` / `![[...]]`）或脚注引用（`[^id]`）。
- * 自动排除行内代码跨度 `` `...` `` 与行首脚注定义 `[^id]:`。
+ * 解析编辑区当前行在指定 0-based 列位置 `col0` 处的双链（`[[...]]` / `![[...]]`）、脚注引用（`[^id]`）或嵌套标签（`#tag`）。
+ * 自动排除行内代码跨度 `` `...` ``、行首脚注定义 `[^id]:`、十六进制色值与非法斜杠标签。
  */
 export function findPreviewTargetAtCursor(
   lineText: string,
@@ -384,7 +392,7 @@ export function findPreviewTargetAtCursor(
 ): CursorPreviewTarget | null {
   if (!lineText || col0 < 0 || col0 > lineText.length) return null;
 
-  // 收集行内代码跨度，避免误触发代码中的双链/脚注语法
+  // 收集行内代码跨度，避免误触发代码中的双链/脚注/标签语法
   const codeSpans: Array<[number, number]> = [];
   const codeRegex = /`+[^`]*`+/g;
   let codeMatch: RegExpExecArray | null;
@@ -429,6 +437,27 @@ export function findPreviewTargetAtCursor(
         return {
           kind: 'footnote',
           id,
+          startCol,
+          endCol,
+        };
+      }
+    }
+  }
+
+  // 3. 检测行内嵌套标签 #tag（排除行内代码、十六进制色值与非法斜杠）
+  const tagRegex = new RegExp(NESTED_INLINE_TAG_SOURCE, 'g');
+  let tagMatch: RegExpExecArray | null;
+  while ((tagMatch = tagRegex.exec(lineText)) !== null) {
+    const rawTag = tagMatch[1];
+    if (!rawTag) continue;
+    const startCol = tagMatch.index + tagMatch[0].lastIndexOf(rawTag);
+    const endCol = startCol + rawTag.length;
+    if (col0 >= startCol && col0 <= endCol && !isInsideCode(startCol, endCol)) {
+      const normalized = normalizeTag(rawTag);
+      if (normalized) {
+        return {
+          kind: 'tag',
+          tag: normalized,
           startCol,
           endCol,
         };

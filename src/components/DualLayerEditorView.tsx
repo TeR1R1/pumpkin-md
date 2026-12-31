@@ -45,6 +45,7 @@ import {
 import { resolveLineMeasureTargets } from '../utils/caretDomMeasure';
 import { caretVisualStore } from '../stores/caretVisualStore';
 import { findPreviewTargetAtCursor } from '../utils/editorOverlayKeyboardNav';
+import { isLineInsideCodeFence } from '../utils/tagHelpers';
 import type {
   EditorViewSlice,
   DocLoadingSlice,
@@ -2132,10 +2133,21 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
           return true;
         }
       }
+
+      const tagEl = activeEl.closest?.('[data-rich-tag]') as HTMLElement | null;
+      if (tagEl) {
+        const rawTag = (tagEl.getAttribute('data-rich-tag') || '').trim();
+        if (rawTag) {
+          dismissWikilinkPreview();
+          dismissFootnotePreview();
+          setActiveTagFilter(rawTag);
+          return true;
+        }
+      }
       return false;
     }
 
-    // 2. 编辑模式下解析光标所在行的 [[...]] / ![[...]] 或 [^fn]
+    // 2. 编辑模式下解析光标所在行的 [[...]] / ![[...]]、[^fn] 或 #tag
     const ta = textareaRef.current;
     if (!ta) return false;
     const cursorPos = ta.selectionStart ?? 0;
@@ -2143,6 +2155,16 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     const lineText = docLineIndex.lines[lineIdx] ?? '';
     const target = findPreviewTargetAtCursor(lineText, colIdx);
     if (!target) return false;
+
+    if (target.kind === 'tag') {
+      if (isLineInsideCodeFence(docLineIndex.lines, lineIdx)) {
+        return false;
+      }
+      dismissWikilinkPreview();
+      dismissFootnotePreview();
+      setActiveTagFilter(target.tag);
+      return true;
+    }
 
     // 计算光标在视口中的锚点矩形
     const computeCaretViewportRect = (): DOMRect => {
@@ -2190,6 +2212,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     dismissWikilinkPreview,
     openWikilinkPreviewAtRect,
     openFootnotePreviewAtRect,
+    setActiveTagFilter,
   ]);
 
   useEffect(() => {

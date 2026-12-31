@@ -118,6 +118,7 @@ function collectActiveBlockingModalIds(
   const ids = new Set<string>(overlayStack.getBlockingModalIds());
   if (ctx.lightboxImage) ids.add('lightbox-image');
   if (ctx.shortcutsOpen) ids.add('shortcuts-modal');
+  if (ctx.activeTagFilter) ids.add('active-tag-filter');
   if (ctx.settingsMaximized) ids.add('maximized-settings');
   if (ctx.commandPaletteOpen) ids.add('command-palette');
   if (ctx.astrolabeShowcaseOpen) ids.add('wikilink-astrolabe-dialog');
@@ -752,6 +753,9 @@ export function useGlobalShortcuts({
     setSlashMenuState,
     wikilinkMenuState,
     setWikilinkMenuState,
+    expTagAutocomplete,
+    tagSuggestMenuState,
+    setTagSuggestMenuState,
   } = state;
 
   const toggleFocusMode = useCallback(
@@ -945,6 +949,7 @@ export function useGlobalShortcuts({
   useOverlayLayer({
     id: 'active-tag-filter',
     open: Boolean(activeTagFilter),
+    mode: 'modal',
     onClose: () => latestRef.current.setActiveTagFilter(null),
     isComposing: isImeComposing,
   });
@@ -968,6 +973,13 @@ export function useGlobalShortcuts({
     id: 'wikilink-menu',
     open: Boolean(wikilinkMenuState?.open),
     onClose: () => setWikilinkMenuState(null),
+    isComposing: isImeComposing,
+  });
+
+  useOverlayLayer({
+    id: 'tag-suggest-menu',
+    open: Boolean(expTagAutocomplete && tagSuggestMenuState?.open),
+    onClose: () => setTagSuggestMenuState(null),
     isComposing: isImeComposing,
   });
 
