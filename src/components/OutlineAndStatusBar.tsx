@@ -69,7 +69,9 @@ import { useOverlayLayer } from '../hooks/useOverlayLayer';
 import {
   computeNextOutlineTickIndex,
   computeOutlineHeadingKeyAction,
+  focusOutlinePopoverTarget,
   resolveOutlineRovingIndex,
+  resolvePostRemovalFocusIndex,
 } from '../utils/editorOverlayKeyboardNav';
 
 export {
@@ -81,6 +83,7 @@ export {
 
 
 const OUTLINE_DRAG_THRESHOLD_PX = 4;
+const OUTLINE_UNLINKED_MENTIONS_LIST_ID = 'outline-unlinked-mentions-list';
 
 interface OutlineDragState {
   sourceLineIdx: number;
@@ -173,12 +176,21 @@ export const OutlineRailView = React.memo(function OutlineRailView({
   const railContainerRef = React.useRef<HTMLDivElement | null>(null);
   const ticksContainerRef = React.useRef<HTMLDivElement | null>(null);
   const headingsListRef = React.useRef<HTMLDivElement | null>(null);
+  const unlinkedMentionsSectionRef = React.useRef<HTMLDivElement | null>(null);
+  const unlinkedMentionsToggleRef = React.useRef<HTMLButtonElement | null>(null);
+  const unlinkedMentionsListRef = React.useRef<HTMLDivElement | null>(null);
   const suppressClickRef = React.useRef(false);
   const activeDragCleanupRef = React.useRef<(() => void) | null>(null);
+  const mentionFocusRafRef = React.useRef<number | null>(null);
   const [focusedTickIdx, setFocusedTickIdx] = React.useState<number | null>(null);
   const [focusedHeadingLineIdx, setFocusedHeadingLineIdx] = React.useState<number | null>(null);
   const [unlinkedMentionsExpanded, setUnlinkedMentionsExpanded] = React.useState(false);
   const [linkingMentions, setLinkingMentions] = React.useState(false);
+  const linkingMentionsRef = React.useRef(false);
+  const unlinkedMentionsRef = React.useRef(unlinkedMentions);
+  unlinkedMentionsRef.current = unlinkedMentions;
+  const canShowOutlineRailRef = React.useRef(canShowOutlineRail);
+  canShowOutlineRailRef.current = canShowOutlineRail;
 
   React.useEffect(() => {
     if (unlinkedMentions.length === 0) {
@@ -186,28 +198,96 @@ export const OutlineRailView = React.memo(function OutlineRailView({
     }
   }, [unlinkedMentions.length]);
 
+  const schedulePostMentionLinkFocus = React.useCallback(
+    (mode: 'single' | 'all', removedIdx: number) => {
+      if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
+        linkingMentionsRef.current = false;
+        return;
+      }
+      if (mentionFocusRafRef.current !== null) {
+        window.cancelAnimationFrame(mentionFocusRafRef.current);
+      }
+      // 下一帧待 React 提交移除后的未链接提及列表，再执行相邻焦点迁移或安全回退
+      mentionFocusRafRef.current = window.requestAnimationFrame(() => {
+        mentionFocusRafRef.current = null;
+        linkingMentionsRef.current = false;
+
+        if (!canShowOutlineRailRef.current) {
+          focusEditorRef.current?.();
+          return;
+        }
+
+        if (unlinkedMentionsRef.current.length > 0) {
+          if (mode === 'single' && unlinkedMentionsListRef.current) {
+            const linkButtons = Array.from(
+              unlinkedMentionsListRef.current.querySelectorAll<HTMLButtonElement>(
+                '[data-testid="outline-link-mention-btn"]'
+              )
+            ).filter((btn) => btn.isConnected);
+            const targetIdx = resolvePostRemovalFocusIndex(removedIdx, linkButtons.length);
+            if (targetIdx >= 0 && linkButtons[targetIdx]) {
+              linkButtons[targetIdx].focus({ preventScroll: true });
+              return;
+            }
+          }
+          if (unlinkedMentionsToggleRef.current?.isConnected) {
+            unlinkedMentionsToggleRef.current.focus({ preventScroll: true });
+            return;
+          }
+        }
+
+        if (!focusOutlinePopoverTarget(railContainerRef.current)) {
+          focusEditorRef.current?.();
+        }
+      });
+    },
+    []
+  );
+
   const handleLinkSingleMention = React.useCallback(
-    async (item: (typeof unlinkedMentions)[number]) => {
-      if (linkingMentions) return;
+    async (item: (typeof unlinkedMentions)[number], itemIdx: number) => {
+      if (linkingMentionsRef.current || linkingMentions) return;
+      const activeEl =
+        typeof document !== 'undefined' ? (document.activeElement as Node | null) : null;
+      const wasFocusedInMentions = Boolean(
+        activeEl && unlinkedMentionsSectionRef.current?.contains(activeEl)
+      );
+      linkingMentionsRef.current = true;
       setLinkingMentions(true);
       try {
         await linkUnlinkedMention(item);
       } finally {
         setLinkingMentions(false);
+        if (wasFocusedInMentions) {
+          schedulePostMentionLinkFocus('single', itemIdx);
+        } else {
+          linkingMentionsRef.current = false;
+        }
       }
     },
-    [linkingMentions, linkUnlinkedMention]
+    [linkingMentions, linkUnlinkedMention, schedulePostMentionLinkFocus]
   );
 
   const handleLinkAllMentions = React.useCallback(async () => {
-    if (linkingMentions || unlinkedMentions.length === 0) return;
+    if (linkingMentionsRef.current || linkingMentions || unlinkedMentions.length === 0) return;
+    const activeEl =
+      typeof document !== 'undefined' ? (document.activeElement as Node | null) : null;
+    const wasFocusedInMentions = Boolean(
+      activeEl && unlinkedMentionsSectionRef.current?.contains(activeEl)
+    );
+    linkingMentionsRef.current = true;
     setLinkingMentions(true);
     try {
       await linkAllUnlinkedMentions();
     } finally {
       setLinkingMentions(false);
+      if (wasFocusedInMentions) {
+        schedulePostMentionLinkFocus('all', 0);
+      } else {
+        linkingMentionsRef.current = false;
+      }
     }
-  }, [linkingMentions, unlinkedMentions.length, linkAllUnlinkedMentions]);
+  }, [linkingMentions, unlinkedMentions.length, linkAllUnlinkedMentions, schedulePostMentionLinkFocus]);
 
   React.useEffect(() => {
     const activeEl = typeof document !== 'undefined' ? (document.activeElement as Node | null) : null;
@@ -246,6 +326,10 @@ export const OutlineRailView = React.memo(function OutlineRailView({
     return () => {
       activeDragCleanupRef.current?.();
       activeDragCleanupRef.current = null;
+      if (mentionFocusRafRef.current !== null && typeof window !== 'undefined') {
+        window.cancelAnimationFrame(mentionFocusRafRef.current);
+        mentionFocusRafRef.current = null;
+      }
     };
   }, []);
 
@@ -642,6 +726,9 @@ export const OutlineRailView = React.memo(function OutlineRailView({
               onBlur={(e) => {
                 const nextTarget = e.relatedTarget as Node | null;
                 if (nextTarget && e.currentTarget.contains(nextTarget)) {
+                  return;
+                }
+                if (!nextTarget && linkingMentionsRef.current) {
                   return;
                 }
                 if (!isDraggingSectionRef.current) {
@@ -1074,14 +1161,17 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                     {/* 潜在未链接提及区块：默认折叠，按需平滑展开并支持单条/批量一键转双链 */}
                     <SmoothCollapse open={unlinkedMentions.length > 0}>
                       <div
+                        ref={unlinkedMentionsSectionRef}
                         data-testid="outline-unlinked-mentions-section"
                         className={headings.length > 0 || backlinks.length > 0 ? 'mt-3 pt-2' : ''}
                       >
                         <div className="flex items-center justify-between gap-2 px-2 pb-1.5">
                           <button
+                            ref={unlinkedMentionsToggleRef}
                             type="button"
                             data-testid="outline-unlinked-mentions-toggle"
                             aria-expanded={unlinkedMentionsExpanded}
+                            aria-controls={OUTLINE_UNLINKED_MENTIONS_LIST_ID}
                             onClick={() => setUnlinkedMentionsExpanded((v) => !v)}
                             className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors duration-150 cursor-pointer rounded-md py-0.5 focus-ring-surface min-w-0"
                           >
@@ -1103,10 +1193,10 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                           <button
                             type="button"
                             data-testid="outline-link-all-mentions-btn"
-                            disabled={linkingMentions}
+                            aria-disabled={linkingMentions}
                             onClick={() => void handleLinkAllMentions()}
                             title={`将全部 ${unlinkedMentions.length} 处未链接提及转为双链`}
-                            className="px-1.5 py-0.5 rounded-md text-[11px] font-medium text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft)] transition-colors duration-150 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 shrink-0 focus-ring-surface"
+                            className="px-1.5 py-0.5 rounded-md text-[11px] font-medium text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft)] transition-colors duration-150 cursor-pointer aria-disabled:cursor-not-allowed aria-disabled:opacity-50 shrink-0 focus-ring-surface"
                           >
                             全部链接
                           </button>
@@ -1114,6 +1204,8 @@ export const OutlineRailView = React.memo(function OutlineRailView({
 
                         <SmoothCollapse open={unlinkedMentionsExpanded}>
                           <div
+                            id={OUTLINE_UNLINKED_MENTIONS_LIST_ID}
+                            ref={unlinkedMentionsListRef}
                             data-testid="outline-unlinked-mentions-list"
                             className="max-h-44 overflow-y-auto space-y-1 pr-0.5"
                           >
@@ -1156,13 +1248,13 @@ export const OutlineRailView = React.memo(function OutlineRailView({
                                 <button
                                   type="button"
                                   data-testid="outline-link-mention-btn"
-                                  disabled={linkingMentions}
+                                  aria-disabled={linkingMentions}
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    void handleLinkSingleMention(item);
+                                    void handleLinkSingleMention(item, idx);
                                   }}
                                   title={`将「${item.matchedText}」转为双链`}
-                                  className="px-1.5 py-0.5 mt-0.5 rounded-md text-[11px] font-medium shrink-0 text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft)] transition-[opacity,background-color,color] duration-150 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 focus-ring-surface"
+                                  className="px-1.5 py-0.5 mt-0.5 rounded-md text-[11px] font-medium shrink-0 text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft)] transition-[opacity,background-color,color] duration-150 cursor-pointer aria-disabled:cursor-not-allowed aria-disabled:opacity-50 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 focus-ring-surface"
                                 >
                                   链接
                                 </button>

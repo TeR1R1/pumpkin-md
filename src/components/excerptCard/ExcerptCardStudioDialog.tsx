@@ -1047,7 +1047,7 @@ export const ExcerptCardStudioDialog = React.memo(function ExcerptCardStudioDial
                       maxLength={MAX_EXCERPT_CARD_SIGNATURE_LENGTH}
                       placeholder="自定义署名 / 来源标签（可选）"
                       aria-label="自定义署名或来源标签"
-                      className={`w-full h-9 px-3 rounded-xl text-[12px] outline-none transition-colors ${UI_TOKEN_CLASSES.formInput}`}
+                      className={`w-full h-9 px-3 rounded-xl text-[12px] transition-colors ${UI_TOKEN_CLASSES.formInput}`}
                     />
                   </section>
                 </div>

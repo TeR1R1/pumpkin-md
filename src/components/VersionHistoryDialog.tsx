@@ -36,6 +36,7 @@ import { useOverlayLayer } from '../hooks/useOverlayLayer';
 import { useFocusTrapAndRestore } from '../hooks/useFocusTrapAndRestore';
 import { computeNextVerticalIndex } from '../utils/settingsKeyboardNav';
 import { computeNextTabIndex } from '../utils/tabKeyboardNav';
+import { resolvePostRemovalFocusIndex } from '../utils/editorOverlayKeyboardNav';
 
 export interface VersionHistoryDialogProps {
   open: boolean;
@@ -112,8 +113,11 @@ export const VersionHistoryDialog = React.memo(function VersionHistoryDialog({
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
   const copyResetTimerRef = useRef<number | null>(null);
+  const deleteFocusRafRef = useRef<number | null>(null);
   const snapshotOptionRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const snapshotOptionByIdRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const viewModeTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const docName = useMemo(() => {
@@ -167,6 +171,10 @@ export const VersionHistoryDialog = React.memo(function VersionHistoryDialog({
       if (copyResetTimerRef.current !== null) {
         window.clearTimeout(copyResetTimerRef.current);
       }
+      if (deleteFocusRafRef.current !== null) {
+        window.cancelAnimationFrame(deleteFocusRafRef.current);
+        deleteFocusRafRef.current = null;
+      }
     };
   }, []);
 
@@ -204,15 +212,51 @@ export const VersionHistoryDialog = React.memo(function VersionHistoryDialog({
 
   const handleDeleteSnapshot = async (snapshot: DocSnapshotRecord, e: React.MouseEvent) => {
     e.stopPropagation();
+    const triggerEl = e.currentTarget as HTMLElement | null;
+    const activeEl =
+      typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
+    const deletedOptionEl = snapshotOptionByIdRef.current.get(snapshot.id) ?? null;
+    const wasFocusedInDeletedItem = Boolean(
+      activeEl &&
+        (activeEl === triggerEl ||
+          Boolean(deletedOptionEl?.parentElement?.contains(activeEl)))
+    );
+
     const ok = await deleteDocSnapshot(snapshot.id);
     if (ok) {
-      setSnapshots((prev) => {
-        const next = prev.filter((item) => item.id !== snapshot.id);
-        if (selectedId === snapshot.id) {
-          setSelectedId(next[0]?.id ?? null);
+      const removedIdx = snapshots.findIndex((item) => item.id === snapshot.id);
+      const remaining = snapshots.filter((item) => item.id !== snapshot.id);
+      const targetIndex = resolvePostRemovalFocusIndex(removedIdx, remaining.length);
+      const targetSnapshotId = targetIndex >= 0 ? remaining[targetIndex]?.id ?? null : null;
+      setSnapshots((prev) => prev.filter((item) => item.id !== snapshot.id));
+      if (selectedId === snapshot.id) {
+        setSelectedId(targetSnapshotId ?? remaining[0]?.id ?? null);
+      }
+      if (
+        wasFocusedInDeletedItem &&
+        typeof window !== 'undefined' &&
+        typeof window.requestAnimationFrame === 'function'
+      ) {
+        if (deleteFocusRafRef.current !== null) {
+          window.cancelAnimationFrame(deleteFocusRafRef.current);
         }
-        return next;
-      });
+        // 删除聚焦快照后在下一帧将焦点迁移至相邻快照项，列表已空时安全回落至关闭按钮或弹窗容器
+        deleteFocusRafRef.current = window.requestAnimationFrame(() => {
+          deleteFocusRafRef.current = null;
+          const nextOptionEl =
+            (targetSnapshotId ? snapshotOptionByIdRef.current.get(targetSnapshotId) : null) ??
+            (targetIndex >= 0 ? snapshotOptionRefs.current[targetIndex] : null);
+          if (nextOptionEl?.isConnected) {
+            nextOptionEl.focus({ preventScroll: true });
+            return;
+          }
+          if (closeBtnRef.current?.isConnected) {
+            closeBtnRef.current.focus({ preventScroll: true });
+            return;
+          }
+          dialogRef.current?.focus({ preventScroll: true });
+        });
+      }
       showToast('已删除该条本地快照');
     } else {
       showToast('删除快照失败');
@@ -345,6 +389,7 @@ export const VersionHistoryDialog = React.memo(function VersionHistoryDialog({
                   />
                 </TactileButton>
                 <TactileButton
+                  ref={closeBtnRef}
                   type="button"
                   onClick={onClose}
                   aria-label="关闭版本历史浮窗"
@@ -433,6 +478,11 @@ export const VersionHistoryDialog = React.memo(function VersionHistoryDialog({
                                 <div
                                   ref={(el) => {
                                     snapshotOptionRefs.current[idx] = el;
+                                    if (el) {
+                                      snapshotOptionByIdRef.current.set(snap.id, el);
+                                    } else {
+                                      snapshotOptionByIdRef.current.delete(snap.id);
+                                    }
                                   }}
                                   role="option"
                                   aria-selected={isSelected}

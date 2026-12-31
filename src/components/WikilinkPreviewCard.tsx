@@ -181,7 +181,7 @@ export const WikilinkPreviewCard = React.memo(function WikilinkPreviewCard({
             top: 0,
             contain: 'layout paint',
           }}
-          className={`fixed ${Z_CLASS.contextMenu} w-[348px] max-w-[calc(100vw-24px)] ${EDITOR_RADIUS_CLASSES.overlay} p-3.5 select-text outline-none ${getSurfaceClass(
+          className={`fixed ${Z_CLASS.contextMenu} w-[348px] max-w-[calc(100vw-24px)] ${EDITOR_RADIUS_CLASSES.overlay} p-3.5 select-text focus-ring-surface ${getSurfaceClass(
             'popover',
             darkMode
           )}`}

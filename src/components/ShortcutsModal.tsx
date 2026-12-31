@@ -122,6 +122,7 @@ export const ShortcutsModal = React.memo(function ShortcutsModal({
               </div>
               <button
                 type="button"
+                aria-label="关闭快捷键速查"
                 onClick={() => setShortcutsOpen(false)}
                 className="p-1.5 rounded-full hover:bg-[var(--surface-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
               >
