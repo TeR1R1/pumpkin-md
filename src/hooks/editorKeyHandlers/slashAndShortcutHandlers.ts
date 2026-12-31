@@ -115,6 +115,11 @@ export function handleTagSuggestMenuKey<TSlashItem, TWikilinkItem = unknown, TTa
     return false;
   }
 
+  // 尊重中文/东亚输入法合成态，选词期间不拦截 Escape、方向键或确认键
+  if (e.nativeEvent?.isComposing || e.key === 'Process' || e.keyCode === 229) {
+    return false;
+  }
+
   if (e.key === 'Escape') {
     e.preventDefault();
     e.stopPropagation?.();
@@ -154,6 +159,32 @@ export function handleTagSuggestMenuKey<TSlashItem, TWikilinkItem = unknown, TTa
             selectedIndex:
               (prev.selectedIndex - 1 + filteredTagSuggestItems.length) %
               filteredTagSuggestItems.length,
+          }
+        : null
+    );
+    return true;
+  }
+
+  if (e.key === 'Home' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+    e.preventDefault();
+    setTagSuggestMenuState((prev) =>
+      prev
+        ? {
+            ...prev,
+            selectedIndex: 0,
+          }
+        : null
+    );
+    return true;
+  }
+
+  if (e.key === 'End' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+    e.preventDefault();
+    setTagSuggestMenuState((prev) =>
+      prev
+        ? {
+            ...prev,
+            selectedIndex: filteredTagSuggestItems.length - 1,
           }
         : null
     );

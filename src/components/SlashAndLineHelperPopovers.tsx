@@ -855,6 +855,7 @@ export const TagSuggestMenu = React.memo(function TagSuggestMenu({
                     ref={isSelected ? selectedRowRef : null}
                     type="button"
                     role="option"
+                    tabIndex={-1}
                     aria-selected={isSelected}
                     data-tag-candidate={candidate.tag}
                     onMouseDown={(e) => e.preventDefault()}

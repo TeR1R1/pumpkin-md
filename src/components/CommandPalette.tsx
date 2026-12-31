@@ -179,12 +179,17 @@ export const CommandPalette = React.memo(function CommandPalette({
     setCommandPaletteMode('todos');
   }, [setCommandPaletteMode]);
 
+  const openTagsMode = useCallback(() => {
+    setQuery('');
+    setCommandPaletteMode('tags');
+  }, [setCommandPaletteMode]);
+
   const allCommands = useMemo(
     () =>
       commandPaletteOpen
-        ? buildCommandItems({ ...slice, ...editorInlineActions, closePalette, openTodosMode })
+        ? buildCommandItems({ ...slice, ...editorInlineActions, closePalette, openTodosMode, openTagsMode })
         : [],
-    [commandPaletteOpen, slice, editorInlineActions, closePalette, openTodosMode]
+    [commandPaletteOpen, slice, editorInlineActions, closePalette, openTodosMode, openTagsMode]
   );
 
   const filteredCommands = useMemo(
