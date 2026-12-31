@@ -126,6 +126,7 @@ function collectActiveBlockingModalIds(
   if (ctx.soundscapeShowcaseOpen) ids.add('soundscape-resonator-dialog');
   if (ctx.writingHeatmapShowcaseOpen) ids.add('writing-heatmap-matrix-dialog');
   if (ctx.slideProjectorShowcaseOpen) ids.add('optical-slide-projector-dialog');
+  if (ctx.serendipityCompassShowcaseOpen) ids.add('serendipity-compass-dialog');
   return ids;
 }
 
@@ -219,9 +220,19 @@ export function dispatchGlobalKeyDown(
       ctx.setSoundscapeShowcaseOpen(false);
       return true;
     }
+    if (ctx.writingHeatmapShowcaseOpen && ctx.setWritingHeatmapShowcaseOpen) {
+      e.preventDefault();
+      ctx.setWritingHeatmapShowcaseOpen(false);
+      return true;
+    }
     if (ctx.slideProjectorShowcaseOpen && ctx.setSlideProjectorShowcaseOpen) {
       e.preventDefault();
       ctx.setSlideProjectorShowcaseOpen(false);
+      return true;
+    }
+    if (ctx.serendipityCompassShowcaseOpen && ctx.setSerendipityCompassShowcaseOpen) {
+      e.preventDefault();
+      ctx.setSerendipityCompassShowcaseOpen(false);
       return true;
     }
     if (ctx.findOpen && ctx.setFindOpen) {

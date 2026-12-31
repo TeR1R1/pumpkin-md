@@ -659,11 +659,42 @@ describe('Single-source lightbox registration, SettingsPopover focus sync, and m
       'src/components/optical/ProseCadenceSpectrometerDialog.tsx',
       'src/components/optical/FocusPrismDialog.tsx',
       'src/components/optical/WordGoalVialDialog.tsx',
+      'src/components/optical/SerendipityCompassDialog.tsx',
     ];
 
     for (const file of modalFiles) {
       const src = readSrc(file);
       assert.match(src, /mode:\s*'modal'/, `${file} must declare mode: 'modal' in useOverlayLayer`);
     }
+  });
+
+  it('blocks global shortcuts when serendipityCompassShowcaseOpen is active and closes compass/heatmap via Escape fallback', () => {
+    const compassBlocked = createHarness({
+      serendipityCompassShowcaseOpen: true,
+      setSerendipityCompassShowcaseOpen: (v) => {
+        const next = typeof v === 'function' ? v(true) : v;
+        compassBlocked.calls.push(`setSerendipityCompassShowcaseOpen:${String(next)}`);
+      },
+    });
+
+    // 光学漫游罗盘处于打开态时，必须阻断全局快捷键（如 Ctrl+K、Ctrl+F、Ctrl+B）
+    const ctrlK = makeKeyEvent({ key: 'k', ctrlKey: true });
+    assert.equal(dispatchGlobalKeyDown(ctrlK, compassBlocked.ctx), false);
+    assert.equal(ctrlK.prevented, false);
+
+    // Escape 兜底分支可关闭光学漫游罗盘
+    const escCompass = makeEscapeEvent();
+    assert.equal(dispatchGlobalKeyDown(escCompass.event, compassBlocked.ctx), true);
+    assert.equal(escCompass.state.prevented, true);
+    assert.ok(compassBlocked.calls.includes('setSerendipityCompassShowcaseOpen:false'));
+
+    // Escape 兜底分支可关闭光学写作热力晶阵
+    const heatmapHarness = createHarness({
+      writingHeatmapShowcaseOpen: true,
+    });
+    const escHeatmap = makeEscapeEvent();
+    assert.equal(dispatchGlobalKeyDown(escHeatmap.event, heatmapHarness.ctx), true);
+    assert.equal(escHeatmap.state.prevented, true);
+    assert.ok(heatmapHarness.calls.includes('setWritingHeatmapShowcaseOpen:false'));
   });
 });

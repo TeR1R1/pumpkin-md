@@ -598,3 +598,120 @@ export function getSerendipityEmptyStateMessage(
     showSwitchToAll: false,
   };
 }
+
+export interface CompassInteractiveElementLike {
+  tagName?: string;
+  getAttribute?: (name: string) => string | null;
+  closest?: (selector: string) => unknown;
+}
+
+const COMPASS_INTERACTIVE_CONTROL_SELECTOR =
+  'button, a[href], [role="button"], [role="tab"], [data-compass-interactive="true"]';
+
+/**
+ * 统一识别光学漫游罗盘内的原生可交互控件与显式交互元素，
+ * 防止焦点位于按钮、标签或星盘交互节点上按 Enter / Space 时冒泡触发全局打开或重复拨针。
+ */
+export function isCompassInteractiveControl(
+  el: CompassInteractiveElementLike | null | undefined
+): boolean {
+  if (!el) return false;
+  if (el.closest?.(COMPASS_INTERACTIVE_CONTROL_SELECTOR)) {
+    return true;
+  }
+  const tagName = el.tagName?.toUpperCase() ?? '';
+  if (tagName === 'BUTTON') return true;
+  if (tagName === 'A' && el.getAttribute?.('href') !== null && el.getAttribute?.('href') !== undefined) {
+    return true;
+  }
+  const role = el.getAttribute?.('role')?.toLowerCase();
+  if (role === 'button' || role === 'tab') return true;
+  if (el.getAttribute?.('data-compass-interactive') === 'true') return true;
+  return false;
+}
+
+export interface CompassKeyNavInput {
+  key: string;
+  code?: string;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+  altKey?: boolean;
+  isComposing?: boolean;
+  keyCode?: number;
+  currentIndex: number;
+  total: number;
+}
+
+export type CompassStarKeyNavAction =
+  | { type: 'none' }
+  | { type: 'focus'; nextIndex: number }
+  | { type: 'activate' };
+
+/**
+ * 光学星盘候选星点 WAI-ARIA Roving 键盘导航分派纯函数：
+ * - ArrowRight / ArrowDown：顺时针切换下一颗星点（循环）
+ * - ArrowLeft / ArrowUp：逆时针切换上一颗星点（循环）
+ * - Home / End：跳转首颗 / 尾颗星点
+ * - Enter / Space：激活当前星点
+ * - 严格忽略 IME 合成态与组合修饰键
+ */
+export function resolveCompassStarKeyNav(
+  input: CompassKeyNavInput
+): CompassStarKeyNavAction {
+  if (input.isComposing || input.keyCode === 229) return { type: 'none' };
+  if (input.ctrlKey || input.metaKey || input.altKey) return { type: 'none' };
+  if (input.total <= 0) return { type: 'none' };
+
+  const safeIdx =
+    input.currentIndex >= 0 && input.currentIndex < input.total ? input.currentIndex : 0;
+
+  if (input.key === 'ArrowRight' || input.key === 'ArrowDown') {
+    return { type: 'focus', nextIndex: (safeIdx + 1) % input.total };
+  }
+  if (input.key === 'ArrowLeft' || input.key === 'ArrowUp') {
+    return { type: 'focus', nextIndex: (safeIdx - 1 + input.total) % input.total };
+  }
+  if (input.key === 'Home') {
+    return { type: 'focus', nextIndex: 0 };
+  }
+  if (input.key === 'End') {
+    return { type: 'focus', nextIndex: input.total - 1 };
+  }
+  if (input.key === 'Enter' || input.key === ' ' || input.code === 'Space') {
+    return { type: 'activate' };
+  }
+  return { type: 'none' };
+}
+
+export type CompassFilterTabKeyNavAction =
+  | { type: 'none' }
+  | { type: 'select'; nextIndex: number };
+
+/**
+ * 四维筛选 tablist 的 WAI-ARIA Roving 键盘导航分派纯函数：
+ * 支持 ArrowLeft / ArrowRight / Home / End 切换并忽略 IME 与修饰键。
+ */
+export function resolveCompassFilterTabKeyNav(
+  input: CompassKeyNavInput
+): CompassFilterTabKeyNavAction {
+  if (input.isComposing || input.keyCode === 229) return { type: 'none' };
+  if (input.ctrlKey || input.metaKey || input.altKey) return { type: 'none' };
+  if (input.total <= 0) return { type: 'none' };
+
+  const safeIdx =
+    input.currentIndex >= 0 && input.currentIndex < input.total ? input.currentIndex : 0;
+
+  if (input.key === 'ArrowRight') {
+    return { type: 'select', nextIndex: (safeIdx + 1) % input.total };
+  }
+  if (input.key === 'ArrowLeft') {
+    return { type: 'select', nextIndex: (safeIdx - 1 + input.total) % input.total };
+  }
+  if (input.key === 'Home') {
+    return { type: 'select', nextIndex: 0 };
+  }
+  if (input.key === 'End') {
+    return { type: 'select', nextIndex: input.total - 1 };
+  }
+  return { type: 'none' };
+}

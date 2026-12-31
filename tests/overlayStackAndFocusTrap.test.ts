@@ -13,6 +13,7 @@ import {
   filterTrapFocusableElements,
   handleFocusTrapTabKey,
   hasBlockingActiveOverlay,
+  resolveInitialTrapFocusTarget,
   resolveRestoreFocusTarget,
   shouldAbortRestoreFocus,
   type TrapFocusableElementLike,
@@ -603,6 +604,43 @@ describe('useFocusTrapAndRestore: focus trap cycle and disconnected restore fall
       hasBlockingActiveOverlay({ id: 'maximized-settings', priority: 0, order: 1 }, 'pin-context-menu', 2),
       false
     );
+  });
+
+  it('skips disabled or hidden initialFocusRef targets and falls back to first focusable or container while preserving tabindex="-1" stages', () => {
+    const disabledBtn = makeFocusable('disabled-spin-btn', { disabled: true, tabIndex: 0 });
+    const ariaDisabledBtn = makeFocusable('aria-disabled-btn', {
+      tabIndex: 0,
+      getAttribute: (name) => (name === 'aria-disabled' ? 'true' : null),
+    });
+    const hiddenBtn = makeFocusable('hidden-btn', { hidden: true, tabIndex: 0 });
+    const zeroRectBtn = makeFocusable('zero-rect-btn', {
+      tabIndex: 0,
+      getClientRects: () => ({ length: 0 }),
+    });
+    const closeBtn = makeFocusable('close-btn', { tabIndex: 0 });
+    const container = makeFocusable('dialog-container', {
+      tabIndex: -1,
+      getAttribute: (name) => (name === 'tabindex' ? '-1' : null),
+    });
+    const slideStage = makeFocusable('slide-stage', {
+      tabIndex: -1,
+      getAttribute: (name) => (name === 'tabindex' ? '-1' : null),
+    });
+
+    // 禁用的初始焦点按钮自动回退至容器内首个可聚焦元素
+    assert.equal(resolveInitialTrapFocusTarget(disabledBtn, [closeBtn], container), closeBtn);
+    assert.equal(resolveInitialTrapFocusTarget(ariaDisabledBtn, [closeBtn], container), closeBtn);
+    assert.equal(resolveInitialTrapFocusTarget(hiddenBtn, [closeBtn], container), closeBtn);
+    assert.equal(resolveInitialTrapFocusTarget(zeroRectBtn, [closeBtn], container), closeBtn);
+
+    // 容器内无可聚焦元素时回退至容器本身
+    assert.equal(resolveInitialTrapFocusTarget(disabledBtn, [], container), container);
+
+    // 可用的初始焦点元素直接命中
+    assert.equal(resolveInitialTrapFocusTarget(closeBtn, [disabledBtn, closeBtn], container), closeBtn);
+
+    // 显式声明 tabindex="-1" 的程序化聚焦舞台（如幻灯片放映器）完整保留
+    assert.equal(resolveInitialTrapFocusTarget(slideStage, [closeBtn], container), slideStage);
   });
 });
 

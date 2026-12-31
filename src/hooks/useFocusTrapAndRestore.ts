@@ -84,6 +84,49 @@ export function getTrapFocusableElements(container: HTMLElement | null): HTMLEle
   return filterTrapFocusableElements(candidates, styleFn);
 }
 
+function isInitialFocusTargetFocusable<T extends TrapFocusableElementLike>(
+  el: T | null | undefined,
+  getComputedStyleFn?: ((el: T) => { display?: string; visibility?: string }) | null
+): el is T {
+  if (!el || el.isConnected === false || typeof el.focus !== 'function') return false;
+  if (isElementHiddenOrDisabled(el)) return false;
+  if (typeof el.tabIndex === 'number' && el.tabIndex < 0) {
+    // 仅放行显式声明了 tabindex="-1" 的程序化聚焦容器（如幻灯片舞台），拒绝不可聚焦的普通元素
+    if (el.getAttribute?.('tabindex') !== '-1') return false;
+  }
+  if (getComputedStyleFn) {
+    const style = getComputedStyleFn(el);
+    if (style.display === 'none' || style.visibility === 'hidden') return false;
+  }
+  if (typeof el.getClientRects === 'function' && el.getClientRects().length === 0) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * 解析浮层打开时的初始聚焦目标：
+ * - 优先使用调用方指定的 preferredInitial，但严格校验其未处于 disabled / hidden / 不可见状态；
+ * - 若 preferredInitial 不可聚焦（例如空候选态被禁用的主按钮），自动回退至容器内首个可聚焦元素或容器自身，杜绝静默丢焦。
+ */
+export function resolveInitialTrapFocusTarget<T extends TrapFocusableElementLike>(
+  preferredInitial: T | null | undefined,
+  containerFocusables: readonly T[],
+  fallbackContainer?: T | null,
+  getComputedStyleFn?: ((el: T) => { display?: string; visibility?: string }) | null
+): T | null {
+  if (isInitialFocusTargetFocusable(preferredInitial, getComputedStyleFn)) {
+    return preferredInitial;
+  }
+  if (containerFocusables.length > 0) {
+    return containerFocusables[0];
+  }
+  if (fallbackContainer && typeof fallbackContainer.focus === 'function') {
+    return fallbackContainer;
+  }
+  return null;
+}
+
 /**
  * 计算环形焦点陷阱中下一个待聚焦元素的索引。
  */
@@ -340,19 +383,19 @@ export function useFocusTrapAndRestore({
       }
 
       const cancelRaf = scheduleRaf(() => {
-        const preferredInitial = initialFocusRef?.current;
-        if (preferredInitial && preferredInitial.isConnected) {
-          preferredInitial.focus({ preventScroll: true });
-          return;
-        }
         const container = containerRef.current;
-        if (!container) return;
+        const styleFn =
+          typeof window !== 'undefined' && typeof window.getComputedStyle === 'function'
+            ? (el: HTMLElement) => window.getComputedStyle(el)
+            : null;
         const focusables = getTrapFocusableElements(container);
-        if (focusables.length > 0) {
-          focusables[0].focus({ preventScroll: true });
-        } else if (typeof container.focus === 'function') {
-          container.focus({ preventScroll: true });
-        }
+        const initialTarget = resolveInitialTrapFocusTarget(
+          initialFocusRef?.current,
+          focusables,
+          container,
+          styleFn
+        );
+        initialTarget?.focus({ preventScroll: true });
       });
 
       return () => {
