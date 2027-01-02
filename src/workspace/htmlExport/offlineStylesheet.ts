@@ -209,6 +209,15 @@ export function buildStandaloneStylesheet(
     .md-code-pre { margin: 0; padding-left: var(--doc-code-indent, 0em); white-space: pre; overflow-x: auto; font-family: var(--doc-mono-family); color: var(--md-text); }
     .md-code-line { min-height: 1.4em; }
     .md-code-comment { font-style: italic; }
+    .md-ct-keyword, .md-code-tok-keyword { color: var(--md-bracket); }
+    .md-ct-comment, .md-code-tok-comment { color: var(--md-comment); }
+    .md-ct-string, .md-code-tok-string { color: var(--md-dialogue); }
+    .md-ct-number, .md-code-tok-number { color: var(--md-number); }
+    .md-ct-type, .md-code-tok-type { color: var(--md-heading); }
+    .md-ct-decorator, .md-code-tok-decorator { color: var(--md-emphasis); }
+    .md-ct-operator, .md-code-tok-operator { color: var(--md-list-marker); }
+    .md-ct-property, .md-code-tok-property { color: var(--md-label); }
+    .md-ct-punctuation, .md-code-tok-punctuation { color: var(--md-aside); }
 
     .md-frontmatter {
       margin: 0 0 1.25rem;

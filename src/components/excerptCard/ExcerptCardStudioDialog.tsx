@@ -26,6 +26,7 @@ import {
   getActivePalette,
   getSurfaceClass,
 } from '../../theme';
+import { getPaletteCssVarStyle } from '../../theme/paletteCssVars';
 import { Z_CLASS } from '../../constants/zIndex';
 import { INSTANT_TRANSITION, useMotionConfig } from '../../contexts/MotionConfigContext';
 import { useOverlayLayer } from '../../hooks/useOverlayLayer';
@@ -767,6 +768,7 @@ export const ExcerptCardStudioDialog = React.memo(function ExcerptCardStudioDial
                       }}
                       transition={cardTransition}
                       style={{
+                        ...getPaletteCssVarStyle(activePalette),
                         backgroundColor: surfacePalette.cardBg,
                         borderColor: surfacePalette.cardBorder,
                         fontFamily: cardFontFamily,

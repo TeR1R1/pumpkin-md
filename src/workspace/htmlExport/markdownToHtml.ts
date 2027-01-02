@@ -235,15 +235,26 @@ function renderCodeBlockHtml(codeLines: string[], rawLang: string, palette: Sema
   const renderedLines = codeLines
     .map((line) => {
       if (!line) return '<div class="md-code-line">&nbsp;</div>';
-      const lineHtml = tokenizeCodeLine(line, normalizedLang)
-        .map((tok) => {
-          const escaped = escapeHtml(tok.text);
-          if (tok.type === 'plain') return escaped;
-          const color = getCodeTokenColor(tok.type, palette);
-          return `<span class="md-code-tok-${tok.type}${tok.type === 'comment' ? ' md-code-comment' : ''}" style="color:${color};">${escaped}</span>`;
-        })
-        .join('');
-      return `<div class="md-code-line">${lineHtml}</div>`;
+      const tokens = tokenizeCodeLine(line, normalizedLang);
+      const chunks: string[] = [];
+      for (let i = 0; i < tokens.length; ) {
+        const tokType = tokens[i].type;
+        const isPlain = tokType === 'plain' || getCodeTokenColor(tokType, palette) === palette.text;
+        let text = tokens[i++].text;
+        while (i < tokens.length) {
+          const nt = tokens[i].type;
+          const nPlain = nt === 'plain' || getCodeTokenColor(nt, palette) === palette.text;
+          if (isPlain ? nPlain : !nPlain && nt === tokType) text += tokens[i++].text;
+          else break;
+        }
+        const escaped = escapeHtml(text);
+        chunks.push(
+          isPlain
+            ? escaped
+            : `<span class="md-ct-${tokType} md-code-tok-${tokType}${tokType === 'comment' ? ' md-code-comment' : ''}">${escaped}</span>`
+        );
+      }
+      return `<div class="md-code-line">${chunks.join('')}</div>`;
     })
     .join('');
 

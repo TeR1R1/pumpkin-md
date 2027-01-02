@@ -8,6 +8,7 @@ import type {
   TableVisualStyleId,
 } from '../types/editor';
 import { LIGHT_PALETTES } from '../theme/palettes';
+import { getPaletteCssVarStyle } from '../theme/paletteCssVars';
 import { getFontClass } from '../theme/fonts';
 import { renderRichLiveMarkdown } from '../utils/readableMarkdownRenderer';
 import { CODE_FENCE_LINE_REGEX, tokenizeInlineMarkdown } from '../utils/markdownGrammar';
@@ -300,6 +301,7 @@ export const PrintDocumentView = React.memo(function PrintDocumentView({
       data-print-palette={colorPreset}
       aria-label={job.title}
       style={{
+        ...getPaletteCssVarStyle(printPalette),
         fontSize: `${fontSize}px`,
         lineHeight,
         color: printPalette.text,

@@ -23,6 +23,7 @@ import { Z_CLASS } from '../../constants/zIndex';
 import { overlayStackManager, useOverlayLayer } from '../../hooks/useOverlayLayer';
 import { useFocusTrapAndRestore } from '../../hooks/useFocusTrapAndRestore';
 import { renderRichLiveMarkdown } from '../../utils/readableMarkdownRenderer';
+import { getPaletteCssVarStyle } from '../../theme/paletteCssVars';
 import {
   findSlideIndexForLine,
   parseSlidesForProjector,
@@ -773,6 +774,7 @@ export const OpticalSlideProjectorDialog = React.memo(
                           data-testid="slide-projector-active-slide"
                           data-slide-index={currentSlide.index}
                           style={{
+                            ...getPaletteCssVarStyle(activePalette),
                             fontSize: `${presentationFontSize}px`,
                             lineHeight,
                           }}
