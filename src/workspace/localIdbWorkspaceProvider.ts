@@ -331,8 +331,10 @@ export class LocalIdbWorkspaceProvider implements WorkspaceProvider {
 
     const targetExists =
       Boolean(this.record.files[newNorm]) ||
+      Boolean(this.record.assets?.[newNorm]) ||
       this.record.folders.includes(newNorm) ||
-      Object.keys(this.record.files).some((k) => k.startsWith(`${newNorm}/`));
+      Object.keys(this.record.files).some((k) => k.startsWith(`${newNorm}/`)) ||
+      Object.keys(this.record.assets || {}).some((k) => k.startsWith(`${newNorm}/`));
 
     if (targetExists) {
       const leaf = newNorm.split('/').pop() || newNorm;
@@ -340,24 +342,16 @@ export class LocalIdbWorkspaceProvider implements WorkspaceProvider {
     }
 
     const now = Date.now();
-    const metaFolders = Array.from(
-      new Set(
-        this.record.folders.map((f) => {
-          if (f === oldNorm) return newNorm;
-          if (f.startsWith(`${oldNorm}/`)) return `${newNorm}${f.slice(oldNorm.length)}`;
-          return f;
-        })
-      )
-    );
 
-    // 先等待 IndexedDB 重命名事务完成，再基于最新内存态做增量键迁移与 Object URL 缓存迁移，
+    // 先等待 IndexedDB 重命名事务完成（事务内读取最新持久化元数据并合并目录），
+    // 再基于最新内存态做增量键迁移与 Object URL 缓存迁移，
     // 避免覆盖事务等待期间由并发 writeFile / writeBinaryAsset / createFolder 写入的新条目
     await this.runStorageOp('renameItem', () =>
       renameVirtualWorkspaceEntries(
         this.record.id,
         oldNorm,
         newNorm,
-        this.buildMeta(now, metaFolders),
+        undefined,
         now
       )
     );
@@ -425,13 +419,11 @@ export class LocalIdbWorkspaceProvider implements WorkspaceProvider {
   async deleteItem(targetPath: string): Promise<void> {
     const norm = normalizeVirtualPath(targetPath);
     const now = Date.now();
-    const nextFolders = this.record.folders.filter(
-      (f) => f !== norm && !f.startsWith(`${norm}/`)
-    );
 
-    // 先等待 IndexedDB 删除事务成功，再清理内存态与回收 Object URL
+    // 先等待 IndexedDB 删除事务成功（事务内读取最新持久化元数据并过滤删除前缀），
+    // 再基于最新内存态清理条目、过滤目录与回收 Object URL
     await this.runStorageOp('deleteItem', () =>
-      deleteVirtualWorkspacePrefix(this.record.id, norm, this.buildMeta(now, nextFolders))
+      deleteVirtualWorkspacePrefix(this.record.id, norm, undefined, now)
     );
 
     for (const k of Object.keys(this.record.files)) {
@@ -452,8 +444,12 @@ export class LocalIdbWorkspaceProvider implements WorkspaceProvider {
         this.assetUrlCache.delete(k);
       }
     }
-    this.record.folders = nextFolders;
-    this.record.lastOpenedAt = now;
+    this.record.folders = Array.from(
+      new Set(
+        this.record.folders.filter((f) => f !== norm && !f.startsWith(`${norm}/`))
+      )
+    );
+    this.record.lastOpenedAt = Math.max(this.record.lastOpenedAt, now);
   }
 
   async writeBinaryAsset(
