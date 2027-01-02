@@ -161,6 +161,27 @@ export interface TagAggregationPopoverProps {
   onClose: () => void;
 }
 
+export function areTagAggregationPopoverPropsEqual(
+  prev: TagAggregationPopoverProps,
+  next: TagAggregationPopoverProps
+): boolean {
+  if (prev.activeTag === null && next.activeTag === null) {
+    return true;
+  }
+  return (
+    prev.activeTag === next.activeTag &&
+    prev.tagList === next.tagList &&
+    prev.workspaceTagIndex === next.workspaceTagIndex &&
+    prev.currentDocPath === next.currentDocPath &&
+    prev.darkMode === next.darkMode &&
+    prev.uiPopoverTransition === next.uiPopoverTransition &&
+    prev.onSelectTag === next.onSelectTag &&
+    prev.onJumpToLine === next.onJumpToLine &&
+    prev.onOpenFileAtLocation === next.onOpenFileAtLocation &&
+    prev.onClose === next.onClose
+  );
+}
+
 export const TagAggregationPopover = React.memo(function TagAggregationPopover({
   activeTag,
   tagList,
@@ -821,20 +842,4 @@ export const TagAggregationPopover = React.memo(function TagAggregationPopover({
       )}
     </AnimatePresence>
   );
-}, (prev, next) => {
-  if (prev.activeTag === null && next.activeTag === null) {
-    return true;
-  }
-  return (
-    prev.activeTag === next.activeTag &&
-    prev.tagList === next.tagList &&
-    prev.workspaceTagIndex === next.workspaceTagIndex &&
-    prev.currentDocPath === next.currentDocPath &&
-    prev.darkMode === next.darkMode &&
-    prev.uiPopoverTransition === next.uiPopoverTransition &&
-    prev.onSelectTag === next.onSelectTag &&
-    prev.onJumpToLine === next.onJumpToLine &&
-    prev.onOpenFileAtLocation === next.onOpenFileAtLocation &&
-    prev.onClose === next.onClose
-  );
-});
+}, areTagAggregationPopoverPropsEqual);

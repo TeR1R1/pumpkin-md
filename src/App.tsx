@@ -66,6 +66,7 @@ const EMPTY_SELECTION_RANGE = Object.freeze({
 const EMPTY_SLASH_ITEMS: never[] = [];
 const EMPTY_WIKILINK_ITEMS: never[] = [];
 const EMPTY_TAG_SUGGEST_ITEMS: never[] = [];
+const EMPTY_TAG_LIST: never[] = [];
 const EMPTY_SYNC_CONFLICTS: never[] = [];
 
 const ShortcutsModal = lazy(() =>
@@ -893,7 +894,8 @@ export default function App() {
 
   const isDocumentEditorView = !settingsMaximized;
   const splitSidebarLifecycle = useActivationLifecycle(Boolean(splitRefSlice.expSplitView));
-  const tagPopoverMounted = useHasActivated(Boolean(isDocumentEditorView && activeTagFilter));
+  const effectiveActiveTag = isDocumentEditorView ? activeTagFilter : null;
+  const tagPopoverMounted = useHasActivated(Boolean(effectiveActiveTag));
 
   const settingsPopoverMounted = useHasActivated(settingsSharedProps.controlCenterOpen);
   useEffect(() => {
@@ -1376,9 +1378,9 @@ export default function App() {
       {tagPopoverMounted && (
         <Suspense fallback={null}>
           <TagAggregationPopover
-            activeTag={isDocumentEditorView ? activeTagFilter : null}
-            tagList={docMetrics.tagList}
-            workspaceTagIndex={workspaceTagIndex}
+            activeTag={effectiveActiveTag}
+            tagList={effectiveActiveTag ? docMetrics.tagList : EMPTY_TAG_LIST}
+            workspaceTagIndex={effectiveActiveTag ? workspaceTagIndex : undefined}
             currentDocPath={currentDoc?.path}
             darkMode={darkMode}
             uiPopoverTransition={uiPopoverTransition}

@@ -35,6 +35,8 @@ export function useWikilinkEmbedContext({
   const embedContentCacheRef = useRef<
     Map<string, { workspaceId: string; content: string; cachedAt: number }>
   >(new Map());
+  const currentDocContentRef = useRef(currentDocContent);
+  currentDocContentRef.current = currentDocContent;
 
   return useMemo<WikilinkEmbedContext | undefined>(() => {
     if (!enabled) return undefined;
@@ -44,8 +46,9 @@ export function useWikilinkEmbedContext({
       visitedPaths: currentDocPath ? [buildEmbedCycleKey(currentDocPath)] : [],
       defaultCollapsed,
       getSyncDocContent: (docPath: string) => {
-        if (currentDocPath && docPath === currentDocPath && typeof currentDocContent === 'string') {
-          return currentDocContent;
+        const latestDocContent = currentDocContentRef.current;
+        if (currentDocPath && docPath === currentDocPath && typeof latestDocContent === 'string') {
+          return latestDocContent;
         }
         const openTab = tabsRef.current.find((t) => t.path === docPath);
         if (openTab) return openTab.content;
@@ -89,7 +92,6 @@ export function useWikilinkEmbedContext({
     enabled,
     defaultCollapsed,
     currentDocPath,
-    currentDocContent,
     regularFilesList,
     tabsRef,
     activeWorkspaceIdRef,
