@@ -4,11 +4,13 @@ import {
   deleteFsDirectoryHandle,
   deleteVirtualAsset,
   deleteVirtualFile,
+  deleteVirtualWorkspacePrefix,
   deleteVirtualWorkspaceRecord,
   getFsDirectoryHandle,
   getVirtualWorkspaceRecord,
   putVirtualAsset,
   putVirtualFile,
+  renameVirtualWorkspaceEntries,
   saveFsDirectoryHandle,
   saveVirtualWorkspaceRecord,
   type StoredVirtualWorkspaceRecord,
@@ -210,11 +212,18 @@ class FakeIDBTransaction {
   private pendingOps = 0;
   private completed = false;
   private autoCompleteScheduled = false;
+  private readonly holdStartGate: Promise<void> | null;
   private readonly holdCompleteGate: Promise<void> | null;
 
   constructor(db: FakeIDBDatabase, mode: IDBTransactionMode) {
     this.db = db;
     this.mode = mode;
+    if (mode === 'readwrite' && db.factory.delayNextWriteTxStartGate) {
+      this.holdStartGate = db.factory.delayNextWriteTxStartGate;
+      db.factory.delayNextWriteTxStartGate = null;
+    } else {
+      this.holdStartGate = null;
+    }
     if (mode === 'readwrite' && db.factory.delayNextWriteTxGate) {
       this.holdCompleteGate = db.factory.delayNextWriteTxGate;
       db.factory.delayNextWriteTxGate = null;
@@ -226,7 +235,7 @@ class FakeIDBTransaction {
 
   trackRequest(fn: () => void): void {
     this.pendingOps += 1;
-    queueMicrotask(() => {
+    const run = () => {
       try {
         fn();
       } catch (err) {
@@ -236,7 +245,12 @@ class FakeIDBTransaction {
         this.pendingOps -= 1;
         this.scheduleCheckComplete();
       }
-    });
+    };
+    if (this.holdStartGate) {
+      void this.holdStartGate.then(run);
+    } else {
+      queueMicrotask(run);
+    }
   }
 
   private scheduleCheckComplete(): void {
@@ -536,6 +550,7 @@ class FakeIndexedDB {
   closeCount = 0;
   blockNextOpenOnce = false;
   abortNextWriteTxError: Error | null = null;
+  delayNextWriteTxStartGate: Promise<void> | null = null;
   delayNextWriteTxGate: Promise<void> | null = null;
 
   seedDatabase(name: string, version: number): FakeDbState {
@@ -1480,5 +1495,263 @@ describe('IndexedDB v2 virtual workspace storage, connection reuse, dispose() & 
     assert.equal(noteNames[11], 'note-12.md');
 
     fsProvider.dispose();
+  });
+
+  it('keeps memory and IndexedDB folders consistent when deleteItem runs concurrently with createFolder and writeFile', async () => {
+    const baseTime = Date.now() - 2000;
+    const initialRecord: StoredVirtualWorkspaceRecord = {
+      id: 'local-idb:concurrent-delete-ws',
+      name: 'concurrent-delete-ws',
+      rootPath: '/del-ws',
+      files: {
+        '/del-ws/trash/old.md': { content: 'Old', mtimeMs: baseTime, size: 3 },
+        '/del-ws/trash-2/keep.md': { content: 'Keep', mtimeMs: baseTime, size: 4 },
+      },
+      assets: {},
+      folders: ['/del-ws', '/del-ws/trash', '/del-ws/trash-2'],
+      lastOpenedAt: baseTime,
+    };
+
+    await saveVirtualWorkspaceRecord(initialRecord);
+    const provider = new LocalIdbWorkspaceProvider(initialRecord);
+
+    // 场景 1：deleteItem 事务延迟开始（模拟 IDB 事务排队），期间并发执行 createFolder / writeFile
+    let releaseDeleteStart!: () => void;
+    fakeIdb.delayNextWriteTxStartGate = new Promise<void>((resolve) => {
+      releaseDeleteStart = resolve;
+    });
+
+    const deletePromise = provider.deleteItem('/del-ws/trash');
+    await Promise.resolve();
+
+    // 并发创建无关目录、带新父目录的文件，以及恰位于被删前缀下的子目录
+    await provider.createFolder('/del-ws/concurrent-dir');
+    await provider.writeFile('/del-ws/concurrent-file-dir/note.md', '# New Note');
+    await provider.createFolder('/del-ws/trash/nested-during-delete');
+
+    const persistedBeforeRelease = await getVirtualWorkspaceRecord(initialRecord.id);
+    assert.ok(persistedBeforeRelease);
+    const concurrentTimestamp = persistedBeforeRelease.lastOpenedAt;
+
+    releaseDeleteStart();
+    await deletePromise;
+
+    // 内存态校验：保留并发新建的无关目录，清理被删前缀及其子目录
+    const tree = await provider.listTree();
+    const topDirs = (tree.tree[0].children || [])
+      .filter((node) => node.type === 'directory')
+      .map((node) => node.path);
+    assert.equal(topDirs.includes('/del-ws/trash'), false);
+    assert.equal(topDirs.includes('/del-ws/trash-2'), true);
+    assert.equal(topDirs.includes('/del-ws/concurrent-dir'), true);
+    assert.equal(topDirs.includes('/del-ws/concurrent-file-dir'), true);
+    assert.equal((await provider.readFile('/del-ws/concurrent-file-dir/note.md')).content, '# New Note');
+
+    // IndexedDB 持久化态校验：并发目录完整保留，被删前缀及子目录已清除，且 lastOpenedAt 单调递增
+    const persisted = await getVirtualWorkspaceRecord(initialRecord.id);
+    assert.ok(persisted);
+    assert.equal(persisted.folders.includes('/del-ws/trash'), false);
+    assert.equal(persisted.folders.includes('/del-ws/trash/nested-during-delete'), false);
+    assert.equal(persisted.folders.includes('/del-ws/trash-2'), true);
+    assert.equal(persisted.folders.includes('/del-ws/concurrent-dir'), true);
+    assert.equal(persisted.folders.includes('/del-ws/concurrent-file-dir'), true);
+    assert.equal(new Set(persisted.folders).size, persisted.folders.length);
+    assert.ok(
+      persisted.lastOpenedAt >= concurrentTimestamp,
+      `持久化 lastOpenedAt (${persisted.lastOpenedAt}) 不得回退于并发时间戳 (${concurrentTimestamp})`
+    );
+
+    // 场景 2：deleteItem 事务挂起在 oncomplete，期间并发 createFolder 也不得被事务后的内存写回抹除
+    await provider.createFolder('/del-ws/second-trash');
+    let releaseDeleteComplete!: () => void;
+    fakeIdb.delayNextWriteTxGate = new Promise<void>((resolve) => {
+      releaseDeleteComplete = resolve;
+    });
+
+    const deleteSecondPromise = provider.deleteItem('/del-ws/second-trash');
+    await Promise.resolve();
+    await provider.createFolder('/del-ws/created-while-deleting');
+
+    releaseDeleteComplete();
+    await deleteSecondPromise;
+
+    const treeAfterSecond = await provider.listTree();
+    const topDirsAfterSecond = (treeAfterSecond.tree[0].children || [])
+      .filter((node) => node.type === 'directory')
+      .map((node) => node.path);
+    assert.equal(topDirsAfterSecond.includes('/del-ws/second-trash'), false);
+    assert.equal(topDirsAfterSecond.includes('/del-ws/created-while-deleting'), true);
+
+    provider.dispose();
+  });
+
+  it('persists concurrent createFolder and writeFile folders in IndexedDB when renameItem merges metadata in-transaction', async () => {
+    const baseTime = Date.now() - 2000;
+    const initialRecord: StoredVirtualWorkspaceRecord = {
+      id: 'local-idb:concurrent-rename-idb-ws',
+      name: 'concurrent-rename-idb-ws',
+      rootPath: '/ren-ws',
+      files: {
+        '/ren-ws/docs/a.md': { content: '# A', mtimeMs: baseTime, size: 3 },
+      },
+      assets: {},
+      folders: ['/ren-ws', '/ren-ws/docs'],
+      lastOpenedAt: baseTime,
+    };
+
+    await saveVirtualWorkspaceRecord(initialRecord);
+    const provider = new LocalIdbWorkspaceProvider(initialRecord);
+
+    // 挂起 renameItem 事务开始，让并发 createFolder / writeFile 先落盘
+    let releaseRenameStart!: () => void;
+    fakeIdb.delayNextWriteTxStartGate = new Promise<void>((resolve) => {
+      releaseRenameStart = resolve;
+    });
+
+    const renamePromise = provider.renameItem('/ren-ws/docs', '/ren-ws/docs-v2');
+    await Promise.resolve();
+
+    await provider.createFolder('/ren-ws/concurrent-dir');
+    await provider.writeFile('/ren-ws/concurrent-write/b.md', '# B');
+
+    const persistedBeforeRelease = await getVirtualWorkspaceRecord(initialRecord.id);
+    assert.ok(persistedBeforeRelease);
+    const concurrentTimestamp = persistedBeforeRelease.lastOpenedAt;
+
+    releaseRenameStart();
+    await renamePromise;
+
+    // 内存态与 IndexedDB 持久化态均需保留并发目录并完成重命名迁移
+    const tree = await provider.listTree();
+    const topDirs = (tree.tree[0].children || [])
+      .filter((node) => node.type === 'directory')
+      .map((node) => node.path);
+    assert.equal(topDirs.includes('/ren-ws/docs'), false);
+    assert.equal(topDirs.includes('/ren-ws/docs-v2'), true);
+    assert.equal(topDirs.includes('/ren-ws/concurrent-dir'), true);
+    assert.equal(topDirs.includes('/ren-ws/concurrent-write'), true);
+
+    const persisted = await getVirtualWorkspaceRecord(initialRecord.id);
+    assert.ok(persisted);
+    assert.equal(persisted.folders.includes('/ren-ws/docs'), false);
+    assert.equal(persisted.folders.includes('/ren-ws/docs-v2'), true);
+    assert.equal(persisted.folders.includes('/ren-ws/concurrent-dir'), true);
+    assert.equal(persisted.folders.includes('/ren-ws/concurrent-write'), true);
+    assert.equal(new Set(persisted.folders).size, persisted.folders.length);
+    assert.equal(persisted.files['/ren-ws/docs-v2/a.md']?.content, '# A');
+    assert.equal(persisted.files['/ren-ws/concurrent-write/b.md']?.content, '# B');
+    assert.ok(persisted.lastOpenedAt >= concurrentTimestamp);
+
+    provider.dispose();
+  });
+
+  it('throws CONFLICT (409) when renameItem targets an existing binary asset path or asset directory prefix and handles undefined assets safely', async () => {
+    const now = Date.now();
+    const pngBytes = new Uint8Array([137, 80, 78, 71, 1, 2, 3]);
+    const recordWithAssets: StoredVirtualWorkspaceRecord = {
+      id: 'local-idb:asset-conflict-ws',
+      name: 'asset-conflict-ws',
+      rootPath: '/asset-ws',
+      files: {
+        '/asset-ws/note.md': { content: '# Note', mtimeMs: now, size: 6 },
+        '/asset-ws/drafts/doc.md': { content: '# Draft', mtimeMs: now, size: 7 },
+      },
+      assets: {
+        '/asset-ws/cover.png': {
+          blob: new Blob([pngBytes], { type: 'image/png' }),
+          mimeType: 'image/png',
+          mtimeMs: now,
+          size: pngBytes.byteLength,
+        },
+        '/asset-ws/media/nested/banner.png': {
+          blob: new Blob([pngBytes], { type: 'image/png' }),
+          mimeType: 'image/png',
+          mtimeMs: now,
+          size: pngBytes.byteLength,
+        },
+      },
+      // 故意不包含 /asset-ws/media，验证资产前缀匹配独立拦截冲突
+      folders: ['/asset-ws', '/asset-ws/drafts'],
+      lastOpenedAt: now,
+    };
+
+    await saveVirtualWorkspaceRecord(recordWithAssets);
+    const provider = new LocalIdbWorkspaceProvider(recordWithAssets);
+
+    // 1. 精确命中已有资产路径 -> 抛出 CONFLICT (409)
+    await assert.rejects(
+      () => provider.renameItem('/asset-ws/note.md', '/asset-ws/cover.png'),
+      (err: unknown) =>
+        err instanceof WorkspaceProviderError && err.code === 'CONFLICT' && err.status === 409
+    );
+
+    // 2. 命中已有资产的目录前缀 -> 抛出 CONFLICT (409)
+    await assert.rejects(
+      () => provider.renameItem('/asset-ws/drafts', '/asset-ws/media'),
+      (err: unknown) =>
+        err instanceof WorkspaceProviderError && err.code === 'CONFLICT' && err.status === 409
+    );
+    await assert.rejects(
+      () => provider.renameItem('/asset-ws/note.md', '/asset-ws/media/nested'),
+      (err: unknown) =>
+        err instanceof WorkspaceProviderError && err.code === 'CONFLICT' && err.status === 409
+    );
+
+    // 确认冲突拦截后原文件与资产均未被破坏
+    assert.equal((await provider.readFile('/asset-ws/note.md')).content, '# Note');
+    assert.ok(await provider.resolveAssetUrl('/asset-ws/cover.png'));
+    assert.ok(await provider.resolveAssetUrl('/asset-ws/media/nested/banner.png'));
+
+    // 3. 当 record.assets 为 undefined 时，正常重命名不抛出空指针错误
+    const noAssetRecord: StoredVirtualWorkspaceRecord = {
+      id: 'local-idb:no-assets-ws',
+      name: 'no-assets-ws',
+      rootPath: '/no-assets',
+      files: {
+        '/no-assets/a.md': { content: 'A', mtimeMs: now, size: 1 },
+      },
+      assets: undefined,
+      folders: ['/no-assets'],
+      lastOpenedAt: now,
+    };
+    await saveVirtualWorkspaceRecord(noAssetRecord);
+    const noAssetProvider = new LocalIdbWorkspaceProvider(noAssetRecord);
+    // 模拟极端情况下内部 record.assets 为 undefined
+    (noAssetProvider as unknown as { record: StoredVirtualWorkspaceRecord }).record.assets = undefined;
+    await noAssetProvider.renameItem('/no-assets/a.md', '/no-assets/b.md');
+    assert.equal((await noAssetProvider.readFile('/no-assets/b.md')).content, 'A');
+
+    provider.dispose();
+    noAssetProvider.dispose();
+  });
+
+  it('deduplicates folders and preserves monotonic lastOpenedAt in workspaceStorage no-meta merge branches', async () => {
+    const futureTs = Date.now() + 60_000;
+    const record: StoredVirtualWorkspaceRecord = {
+      id: 'local-idb:dedup-monotonic-ws',
+      name: 'dedup-monotonic-ws',
+      rootPath: '/dm-ws',
+      files: {
+        '/dm-ws/src/a.md': { content: 'A', mtimeMs: 100, size: 1 },
+      },
+      assets: {},
+      folders: ['/dm-ws', '/dm-ws/src', '/dm-ws/src', '/dm-ws/dst', '/dm-ws/extra', '/dm-ws/extra'],
+      lastOpenedAt: futureTs,
+    };
+    await saveVirtualWorkspaceRecord(record);
+
+    // 1. renameVirtualWorkspaceEntries 无 meta 分支：去重且不回退 lastOpenedAt
+    await renameVirtualWorkspaceEntries(record.id, '/dm-ws/src', '/dm-ws/dst', undefined, 1000);
+    const afterRename = await getVirtualWorkspaceRecord(record.id);
+    assert.ok(afterRename);
+    assert.deepEqual(afterRename.folders, ['/dm-ws', '/dm-ws/dst', '/dm-ws/extra']);
+    assert.equal(afterRename.lastOpenedAt, futureTs);
+
+    // 2. deleteVirtualWorkspacePrefix 无 meta 分支：去重且不回退 lastOpenedAt
+    await deleteVirtualWorkspacePrefix(record.id, '/dm-ws/dst', undefined, 2000);
+    const afterDelete = await getVirtualWorkspaceRecord(record.id);
+    assert.ok(afterDelete);
+    assert.deepEqual(afterDelete.folders, ['/dm-ws', '/dm-ws/extra']);
+    assert.equal(afterDelete.lastOpenedAt, futureTs);
   });
 });

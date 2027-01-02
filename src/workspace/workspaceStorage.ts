@@ -408,18 +408,22 @@ export async function renameVirtualWorkspaceEntries(
         metaReq.onsuccess = () => {
           const existing = metaReq.result as StoredVirtualWorkspaceMeta | undefined;
           if (!existing) return;
-          const nextFolders = (Array.isArray(existing.folders) ? existing.folders : []).map((f) => {
-            if (f === oldPath) return newPath;
-            if (f.startsWith(`${oldPath}/`)) return `${newPath}${f.slice(oldPath.length)}`;
-            return f;
-          });
+          const nextFolders = Array.from(
+            new Set(
+              (Array.isArray(existing.folders) ? existing.folders : []).map((f) => {
+                if (f === oldPath) return newPath;
+                if (f.startsWith(`${oldPath}/`)) return `${newPath}${f.slice(oldPath.length)}`;
+                return f;
+              })
+            )
+          );
           wsStore.put(
             toMetaRecord({
               id: existing.id,
               name: existing.name,
               rootPath: existing.rootPath,
               folders: nextFolders,
-              lastOpenedAt: now,
+              lastOpenedAt: Math.max(existing.lastOpenedAt, now),
             })
           );
         };
@@ -471,7 +475,8 @@ export async function renameVirtualWorkspaceEntries(
 export async function deleteVirtualWorkspacePrefix(
   workspaceId: string,
   targetPath: string,
-  meta?: StoredVirtualWorkspaceMetaInput
+  meta?: StoredVirtualWorkspaceMetaInput,
+  now = Date.now()
 ): Promise<void> {
   const db = await openWorkspaceDb();
   return new Promise((resolve, reject) => {
@@ -496,8 +501,12 @@ export async function deleteVirtualWorkspacePrefix(
       metaReq.onsuccess = () => {
         const existing = metaReq.result as StoredVirtualWorkspaceMeta | undefined;
         if (!existing) return;
-        const nextFolders = (Array.isArray(existing.folders) ? existing.folders : []).filter(
-          (f) => f !== targetPath && !f.startsWith(`${targetPath}/`)
+        const nextFolders = Array.from(
+          new Set(
+            (Array.isArray(existing.folders) ? existing.folders : []).filter(
+              (f) => f !== targetPath && !f.startsWith(`${targetPath}/`)
+            )
+          )
         );
         wsStore.put(
           toMetaRecord({
@@ -505,7 +514,7 @@ export async function deleteVirtualWorkspacePrefix(
             name: existing.name,
             rootPath: existing.rootPath,
             folders: nextFolders,
-            lastOpenedAt: Date.now(),
+            lastOpenedAt: Math.max(existing.lastOpenedAt, now),
           })
         );
       };
