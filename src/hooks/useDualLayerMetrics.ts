@@ -114,6 +114,27 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
 
   const typewriterScrollTargetRef = useRef<number | null>(null);
   const suppressSmoothCaretRafRef = useRef<number | null>(null);
+  const proxyStyleDeferDepthRef = useRef<number>(0);
+  const pendingProxyStyleRef = useRef<{ left: string; top: string } | null>(null);
+
+  const beginDeferredProxyStyleWrite = useCallback(() => {
+    proxyStyleDeferDepthRef.current += 1;
+  }, []);
+
+  const flushDeferredProxyStyleWrite = useCallback(() => {
+    if (proxyStyleDeferDepthRef.current > 0) {
+      proxyStyleDeferDepthRef.current -= 1;
+    }
+    if (proxyStyleDeferDepthRef.current > 0) return;
+    const pending = pendingProxyStyleRef.current;
+    if (!pending) return;
+    pendingProxyStyleRef.current = null;
+    const taEl = textareaRef.current;
+    if (!taEl) return;
+    const s = taEl.style;
+    if (s.left !== pending.left) s.left = pending.left;
+    if (s.top !== pending.top) s.top = pending.top;
+  }, []);
 
   const suppressSmoothCaretForCurrentFrame = useCallback(() => {
     caretVisualStore.setSuppressSmoothTransition(true);
@@ -410,7 +431,8 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
       ta: EditorTextareaLike,
       isTypingEvent = false,
       shouldEnsureCaretVisible = false,
-      forceSyncTypewriterScroll = false
+      forceSyncTypewriterScroll = false,
+      deferProxyStyleWrite = false
     ) => {
       const val = ta.value;
       const start = ta.selectionStart || 0;
@@ -764,11 +786,22 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
         }
       }
 
-      // 统一写阶段：所有同步几何读取完成后再落盘代理 <textarea> 坐标，且仅在目标像素值变化时写入
-      if (pendingProxyLeft && textareaRef.current) {
-        const s = textareaRef.current.style;
-        if (s.left !== pendingProxyLeft) s.left = pendingProxyLeft;
-        if (s.top !== pendingProxyTop) s.top = pendingProxyTop;
+      // 统一写阶段：所有同步几何读取完成后再落盘代理 <textarea> 坐标，且仅在目标像素值变化时写入；
+      // 若处于延迟提交作用域内，则仅暂存最新坐标，待外层 useLayoutEffect 全部几何读取完成后由 flushDeferredProxyStyleWrite 统一落盘
+      if (pendingProxyLeft) {
+        if (deferProxyStyleWrite || proxyStyleDeferDepthRef.current > 0) {
+          pendingProxyStyleRef.current = {
+            left: pendingProxyLeft,
+            top: pendingProxyTop,
+          };
+        } else {
+          pendingProxyStyleRef.current = null;
+          if (textareaRef.current) {
+            const s = textareaRef.current.style;
+            if (s.left !== pendingProxyLeft) s.left = pendingProxyLeft;
+            if (s.top !== pendingProxyTop) s.top = pendingProxyTop;
+          }
+        }
       }
     },
     [
@@ -816,6 +849,8 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
     }
     setEditorFocused(false);
     pendingTypingCaretSyncRef.current = false;
+    proxyStyleDeferDepthRef.current = 0;
+    pendingProxyStyleRef.current = null;
 
     setCursorLine(1);
     setCursorCol(1);
@@ -882,6 +917,8 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
     measureSingleLineCaretRect,
     triggerCaretVisualActivity,
     updateCursorAndSelectionMetrics,
+    beginDeferredProxyStyleWrite,
+    flushDeferredProxyStyleWrite,
     findLineIdxAtClientY,
     findHoverTargetsAtClientPoint,
     getRawOffsetFromVisualPoint,

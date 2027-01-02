@@ -124,3 +124,80 @@ export function shouldPreserveSelectionOverlay(
 ): boolean {
   return editorFocused || hasContextMenu;
 }
+
+const INLINE_SYNTAX_TRANSITION_SELECTOR =
+  '.md-syntax-token, .md-heading-hash, .md-task-svg-wrap';
+
+interface TransitionTargetLike {
+  classList?: { contains?: (cls: string) => boolean };
+  closest?: (selector: string) => unknown;
+}
+
+/**
+ * 识别 transitionstart / transitionend 事件源是否属于行内 Markdown 语法微过渡节点
+ * （.md-syntax-token、.md-heading-hash、.md-task-svg-wrap）。
+ */
+export function isInlineSyntaxTransitionTarget(target: EventTarget | null): boolean {
+  if (!target || typeof target !== 'object') return false;
+  const el = target as TransitionTargetLike;
+  const contains = el.classList?.contains;
+  if (typeof contains === 'function') {
+    if (
+      contains.call(el.classList, 'md-syntax-token') ||
+      contains.call(el.classList, 'md-heading-hash') ||
+      contains.call(el.classList, 'md-task-svg-wrap')
+    ) {
+      return true;
+    }
+  }
+  if (typeof el.closest === 'function') {
+    return Boolean(el.closest(INLINE_SYNTAX_TRANSITION_SELECTOR));
+  }
+  return false;
+}
+
+export const LAYOUT_TRANSITION_PROPS = new Set([
+  'font-size',
+  'line-height',
+  'width',
+  'min-width',
+  'max-width',
+  'padding-left',
+  'padding-right',
+  'margin-right',
+  'height',
+]);
+
+export interface LayoutTransitionFilterInput {
+  target: EventTarget | null;
+  hasSelection: boolean;
+  hasActiveTable: boolean;
+  hasTableAnchor: boolean;
+}
+
+/**
+ * 判定 <pre> 上捕获的冒泡过渡事件是否应直接忽略：
+ * - 单光标模式（无跨字符选区）且无活动表格/表格锚点重测需求时，忽略行内语法微过渡冒泡，
+ *   避免驱动 180-340ms 多帧 rAF 轮询或冗余单帧重测；
+ * - 多行选区、活动表格或非语法节点过渡仍正常放行。
+ */
+export function shouldIgnoreLayoutTransitionEvent(
+  input: LayoutTransitionFilterInput
+): boolean {
+  if (input.hasSelection || input.hasActiveTable || input.hasTableAnchor) {
+    return false;
+  }
+  return isInlineSyntaxTransitionTarget(input.target);
+}
+
+/**
+ * 综合属性白名单与事件源过滤判定本次 transitionstart/transitionend 是否需要调度几何追踪。
+ */
+export function shouldTrackLayoutTransitionEvent(
+  input: LayoutTransitionFilterInput & { propertyName: string }
+): boolean {
+  if (!LAYOUT_TRANSITION_PROPS.has(input.propertyName)) {
+    return false;
+  }
+  return !shouldIgnoreLayoutTransitionEvent(input);
+}
