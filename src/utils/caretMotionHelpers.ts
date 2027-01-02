@@ -124,3 +124,86 @@ export function shouldPreserveSelectionOverlay(
 ): boolean {
   return editorFocused || hasContextMenu;
 }
+
+/** Layout-affecting CSS transition properties observed on the editor `<pre>` host. */
+export const PRE_LAYOUT_TRANSITION_PROPS = new Set([
+  'font-size',
+  'line-height',
+  'width',
+  'min-width',
+  'max-width',
+  'padding-left',
+  'padding-right',
+  'margin-right',
+  'height',
+]);
+
+/** CSS classes of inline syntax micro-transition nodes that are strut-immune in single-caret mode. */
+export const INLINE_SYNTAX_TRANSITION_CLASSES = [
+  'md-syntax-token',
+  'md-heading-hash',
+  'md-task-svg-wrap',
+] as const;
+
+const INLINE_SYNTAX_TRANSITION_SELECTOR =
+  '.md-syntax-token, .md-heading-hash, .md-task-svg-wrap';
+
+/**
+ * 判断过渡事件目标节点是否属于行内语法微过渡节点（或其内部子节点）。
+ */
+export function isInlineSyntaxMicroTransitionTarget(
+  target: EventTarget | null
+): boolean {
+  if (!target || typeof target !== 'object') return false;
+  const el = target as {
+    classList?: { contains?: (cls: string) => boolean };
+    closest?: (selector: string) => unknown;
+  };
+  if (el.classList && typeof el.classList.contains === 'function') {
+    for (let i = 0; i < INLINE_SYNTAX_TRANSITION_CLASSES.length; i++) {
+      if (el.classList.contains(INLINE_SYNTAX_TRANSITION_CLASSES[i])) {
+        return true;
+      }
+    }
+  }
+  if (typeof el.closest === 'function') {
+    return Boolean(el.closest(INLINE_SYNTAX_TRANSITION_SELECTOR));
+  }
+  return false;
+}
+
+export interface PreLayoutTransitionFilterInput {
+  propertyName: string;
+  target: EventTarget | null;
+  hasSelection: boolean;
+  hasActiveTable: boolean;
+  hasTableAnchor: boolean;
+}
+
+/**
+ * 判断 `<pre>` 上捕获到的 `transitionstart` / `transitionend` 冒泡事件是否需要触发几何重测：
+ * - 非布局属性直接忽略；
+ * - 若事件源自 `.md-syntax-token` / `.md-heading-hash` / `.md-task-svg-wrap`，且当前处于单光标无选区
+ *   且无激活表格工具栏锚点时，因单光标测量已通过 strut 免疫且容器高度由 ResizeObserver 覆盖，直接过滤；
+ * - 多行/跨字符选区、活动表格工具栏或非语法节点的布局过渡则保留原有追踪与重测。
+ */
+export function shouldTrackPreLayoutTransition({
+  propertyName,
+  target,
+  hasSelection,
+  hasActiveTable,
+  hasTableAnchor,
+}: PreLayoutTransitionFilterInput): boolean {
+  if (!PRE_LAYOUT_TRANSITION_PROPS.has(propertyName)) {
+    return false;
+  }
+  if (
+    !hasSelection &&
+    !hasActiveTable &&
+    !hasTableAnchor &&
+    isInlineSyntaxMicroTransitionTarget(target)
+  ) {
+    return false;
+  }
+  return true;
+}

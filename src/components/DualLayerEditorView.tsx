@@ -677,6 +677,8 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     docLayoutHeights,
     activePalette,
     saveFileToDisk,
+    beginDeferredProxyStyleWrite,
+    flushDeferredProxyStyleWrite,
     updateCursorAndSelectionMetrics,
     handleEditorMouseDown,
     handleEditorMouseMove,
@@ -1083,6 +1085,8 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     const scrollTopBeforeSync = scrollEl ? scrollEl.scrollTop : 0;
     // 在代理 <textarea> 样式写入前先读取 <pre> 净高度，消除提交阶段的读写交错同步回流
     const curPreHeightBeforeSync = preEl ? preEl.offsetHeight : 0;
+    beginDeferredProxyStyleWrite?.();
+    try {
     if (pendingTypingCaretSyncRef.current && textareaRef.current) {
       pendingTypingCaretSyncRef.current = false;
       updateCursorAndSelectionMetrics(textareaRef.current, true, true);
@@ -1979,6 +1983,9 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     }
 
     return scheduleNoMorphCleanup();
+    } finally {
+      flushDeferredProxyStyleWrite?.();
+    }
   }, [
     currentDoc?.content,
     currentDoc?.path,
@@ -2016,6 +2023,8 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     pendingTypingCaretSyncRef,
     getLineDomElement,
     syncViewportLineRange,
+    beginDeferredProxyStyleWrite,
+    flushDeferredProxyStyleWrite,
     updateCursorAndSelectionMetrics,
     cancelActiveTableMotionAnims,
   ]);
@@ -2487,7 +2496,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
                       fontSize: `${fontSize}px`,
                       lineHeight: lineHeight,
                     }}
-                    className={`flex-1 w-full h-full overflow-y-scroll px-8 pt-6 pb-28 select-text ${fontClass} ${
+                    className={`flex-1 w-full h-full overflow-y-scroll overscroll-contain px-8 pt-6 pb-28 select-text ${fontClass} ${
                       isScrolling ? 'is-scrolling' : ''
                     }`}
                   >

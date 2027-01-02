@@ -114,6 +114,27 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
 
   const typewriterScrollTargetRef = useRef<number | null>(null);
   const suppressSmoothCaretRafRef = useRef<number | null>(null);
+  const deferredProxyStyleDepthRef = useRef<number>(0);
+  const pendingDeferredProxyStyleRef = useRef<{ left: string; top: string } | null>(null);
+
+  const beginDeferredProxyStyleWrite = useCallback(() => {
+    deferredProxyStyleDepthRef.current += 1;
+  }, []);
+
+  const flushDeferredProxyStyleWrite = useCallback(() => {
+    if (deferredProxyStyleDepthRef.current > 0) {
+      deferredProxyStyleDepthRef.current -= 1;
+    }
+    if (deferredProxyStyleDepthRef.current === 0) {
+      const pending = pendingDeferredProxyStyleRef.current;
+      pendingDeferredProxyStyleRef.current = null;
+      if (pending && textareaRef.current && !isComposingRef.current) {
+        const s = textareaRef.current.style;
+        if (s.left !== pending.left) s.left = pending.left;
+        if (s.top !== pending.top) s.top = pending.top;
+      }
+    }
+  }, [textareaRef, isComposingRef]);
 
   const suppressSmoothCaretForCurrentFrame = useCallback(() => {
     caretVisualStore.setSuppressSmoothTransition(true);
@@ -410,7 +431,8 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
       ta: EditorTextareaLike,
       isTypingEvent = false,
       shouldEnsureCaretVisible = false,
-      forceSyncTypewriterScroll = false
+      forceSyncTypewriterScroll = false,
+      deferProxyStyleWrite = false
     ) => {
       const val = ta.value;
       const start = ta.selectionStart || 0;
@@ -764,11 +786,19 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
         }
       }
 
-      // 统一写阶段：所有同步几何读取完成后再落盘代理 <textarea> 坐标，且仅在目标像素值变化时写入
+      // 统一写阶段：所有同步几何读取完成后再落盘代理 <textarea> 坐标，且仅在目标像素值变化时写入；
+      // 当处于核心排版 useLayoutEffect 批处理窗口（或显式延迟模式）时暂存坐标，待外部读取全部完成后统一 flush
       if (pendingProxyLeft && textareaRef.current) {
-        const s = textareaRef.current.style;
-        if (s.left !== pendingProxyLeft) s.left = pendingProxyLeft;
-        if (s.top !== pendingProxyTop) s.top = pendingProxyTop;
+        if (deferProxyStyleWrite || deferredProxyStyleDepthRef.current > 0) {
+          pendingDeferredProxyStyleRef.current = {
+            left: pendingProxyLeft,
+            top: pendingProxyTop,
+          };
+        } else {
+          const s = textareaRef.current.style;
+          if (s.left !== pendingProxyLeft) s.left = pendingProxyLeft;
+          if (s.top !== pendingProxyTop) s.top = pendingProxyTop;
+        }
       }
     },
     [
@@ -837,6 +867,8 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
     desiredCaretXRef.current = null;
     lastCaretPosRef.current = null;
     lastMetricsTicketRef.current = '';
+    deferredProxyStyleDepthRef.current = 0;
+    pendingDeferredProxyStyleRef.current = null;
 
     const targetPath = activeTabPath;
     const savedScroll = targetPath ? editorState.docScrollPositionsRef.current[targetPath] : undefined;
@@ -881,6 +913,8 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
     getSelectionBoundingBox,
     measureSingleLineCaretRect,
     triggerCaretVisualActivity,
+    beginDeferredProxyStyleWrite,
+    flushDeferredProxyStyleWrite,
     updateCursorAndSelectionMetrics,
     findLineIdxAtClientY,
     findHoverTargetsAtClientPoint,

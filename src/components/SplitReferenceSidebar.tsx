@@ -762,7 +762,7 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
               fontSize: `${sidebarFontSize}px`,
               lineHeight: lineHeight,
             }}
-            className={`flex-1 overflow-y-auto px-6 pt-3 pb-28 select-text whitespace-pre-wrap break-words focus-ring-inset ${fontClass}`}
+            className={`flex-1 overflow-y-auto overscroll-contain px-6 pt-3 pb-28 select-text whitespace-pre-wrap break-words focus-ring-inset ${fontClass}`}
           >
             {!hasRefDoc ? (
               <div className="text-xs text-[var(--text-muted)]">

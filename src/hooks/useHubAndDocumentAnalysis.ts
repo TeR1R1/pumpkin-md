@@ -1,6 +1,9 @@
 import { useEffect, useRef } from 'react';
 
-import { shouldPreserveSelectionOverlay } from '../utils/caretMotionHelpers';
+import {
+  shouldPreserveSelectionOverlay,
+  shouldTrackPreLayoutTransition,
+} from '../utils/caretMotionHelpers';
 import {
   isTableAnchorWithinThreshold,
   measureTableToolbarAnchor,
@@ -148,6 +151,8 @@ export function useHubAndDocumentAnalysis({
   const tableToolbarAnchorRef = useRef(tableToolbarAnchor);
   tableToolbarAnchorRef.current = tableToolbarAnchor;
   const hasActiveTableRef = useRef<boolean>(false);
+  const hasSelectionRef = useRef<boolean>(false);
+  hasSelectionRef.current = selectionRange.start !== selectionRange.end;
 
   // 持久布局观察器（ResizeObserver/transition/fonts/scroll/resize）与轻量光标选区同步副作用共享的调度引用
   type GeometrySnapshot = {
@@ -430,18 +435,6 @@ export function useHubAndDocumentAnalysis({
       return caretSame && tableSame;
     };
 
-    const LAYOUT_TRANSITION_PROPS = new Set([
-      'font-size',
-      'line-height',
-      'width',
-      'min-width',
-      'max-width',
-      'padding-left',
-      'padding-right',
-      'margin-right',
-      'height',
-    ]);
-
     let disposed = false;
     let singleRafId = 0;
     let trackRafId = 0;
@@ -599,14 +592,24 @@ export function useHubAndDocumentAnalysis({
       });
     };
 
+    function shouldRespondToTransition(e: TransitionEvent): boolean {
+      return shouldTrackPreLayoutTransition({
+        propertyName: e.propertyName,
+        target: e.target,
+        hasSelection: hasSelectionRef.current,
+        hasActiveTable: hasActiveTableRef.current,
+        hasTableAnchor: tableToolbarAnchorRef.current !== null,
+      });
+    }
+
     function handleTransitionStart(e: TransitionEvent) {
-      if (LAYOUT_TRANSITION_PROPS.has(e.propertyName)) {
+      if (shouldRespondToTransition(e)) {
         startBoundedTracking();
       }
     }
 
     function handleTransitionEnd(e: TransitionEvent) {
-      if (LAYOUT_TRANSITION_PROPS.has(e.propertyName)) {
+      if (shouldRespondToTransition(e)) {
         scheduleSingleMeasure();
       }
     }

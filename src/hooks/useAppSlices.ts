@@ -232,6 +232,10 @@ export function useAppSlices(domains: AppDomainBundle) {
       flushDirtyDocs: (
         ...args: Parameters<WorkspaceSyncState['flushDirtyDocs']>
       ) => latestRef.current.workspaceSync.flushDirtyDocs(...args),
+      beginDeferredProxyStyleWrite: () =>
+        latestRef.current.metrics.beginDeferredProxyStyleWrite(),
+      flushDeferredProxyStyleWrite: () =>
+        latestRef.current.metrics.flushDeferredProxyStyleWrite(),
       updateCursorAndSelectionMetrics: (
         ...args: Parameters<DualLayerMetricsState['updateCursorAndSelectionMetrics']>
       ) => latestRef.current.metrics.updateCursorAndSelectionMetrics(...args),
@@ -790,6 +794,8 @@ export function useAppSlices(domains: AppDomainBundle) {
       docLayoutHeights: editorState.docLayoutHeights,
       activePalette: editorState.activePalette,
       saveFileToDisk: actions.saveFileToDisk,
+      beginDeferredProxyStyleWrite: actions.beginDeferredProxyStyleWrite,
+      flushDeferredProxyStyleWrite: actions.flushDeferredProxyStyleWrite,
       updateCursorAndSelectionMetrics: actions.updateCursorAndSelectionMetrics,
       handleEditorMouseDown: actions.handleEditorMouseDown,
       handleEditorMouseMove: actions.handleEditorMouseMove,

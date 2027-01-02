@@ -12,6 +12,16 @@
     overscroll-behavior: none !important;
   }
 
+  /* 所有内部可滚动容器默认阻断滚动链向外部宿主穿透，替代全局非被动 wheel 监听 */
+  .overflow-y-auto,
+  .overflow-y-scroll,
+  .overflow-x-auto,
+  .overflow-x-scroll,
+  .overflow-auto,
+  .overflow-scroll {
+    overscroll-behavior: contain;
+  }
+
   body {
     font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Plus Jakarta Sans', 'Noto Sans SC', sans-serif;
     -webkit-font-smoothing: antialiased;
