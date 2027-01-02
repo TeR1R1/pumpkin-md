@@ -68,10 +68,26 @@ function encodePathSegments(segments: string[]): string {
 
 const WEBDAV_STAT_VERSION_PREFIX = 'stat:';
 const LEGACY_STAT_VERSION_REGEX = /^\d+:\d+$/;
+const WEAK_ETAG_PREFIX_REGEX = /^W\//i;
 
 function cleanEtag(raw: string | undefined): string {
   if (!raw) return '';
-  return raw.trim().replace(/^W\//i, '').replace(/^"|"$/g, '');
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (WEAK_ETAG_PREFIX_REGEX.test(trimmed)) {
+    const opaqueTag = trimmed
+      .replace(WEAK_ETAG_PREFIX_REGEX, '')
+      .trim()
+      .replace(/^"|"$/g, '');
+    return opaqueTag ? `W/"${opaqueTag}"` : '';
+  }
+  return trimmed.replace(/^"|"$/g, '');
+}
+
+/** 判断版本标识是否为弱 ETag（兼容 W/ 与 w/ 大小写及前后空白） */
+export function isWeakWebDavEtag(version: string | undefined): boolean {
+  if (!version) return false;
+  return WEAK_ETAG_PREFIX_REGEX.test(version.trim());
 }
 
 /** 生成无 ETag 时的显式回退版本指纹，避免与含冒号的合法 ETag 混淆 */
@@ -87,6 +103,21 @@ export function isWebDavFallbackVersion(version: string | undefined): boolean {
     cleaned.startsWith(WEBDAV_STAT_VERSION_PREFIX) ||
     LEGACY_STAT_VERSION_REGEX.test(cleaned)
   );
+}
+
+/** 为条件写/删构造 RFC 9110 If-Match 头；弱 ETag 与回退指纹返回 undefined 以省略该头 */
+export function buildWebDavIfMatchHeader(
+  expectedVersion: string | undefined
+): string | undefined {
+  if (!expectedVersion) return undefined;
+  if (isWeakWebDavEtag(expectedVersion) || isWebDavFallbackVersion(expectedVersion)) {
+    return undefined;
+  }
+  const normalized = cleanEtag(expectedVersion);
+  if (!normalized || isWeakWebDavEtag(normalized)) {
+    return undefined;
+  }
+  return `"${normalized}"`;
 }
 
 async function defaultWebDavProxyTransport(
@@ -583,8 +614,9 @@ export class WebDavStorageProvider implements RemoteStorageProvider {
     const headers = this.getAuthHeaders({
       'Content-Type': 'text/plain; charset=utf-8',
     });
-    if (options?.expectedVersion && !isWebDavFallbackVersion(options.expectedVersion)) {
-      headers['If-Match'] = `"${cleanEtag(options.expectedVersion)}"`;
+    const ifMatch = buildWebDavIfMatchHeader(options?.expectedVersion);
+    if (ifMatch) {
+      headers['If-Match'] = ifMatch;
     }
 
     const res = await this.transport({
@@ -675,8 +707,9 @@ export class WebDavStorageProvider implements RemoteStorageProvider {
   ): Promise<void> {
     const fileUrl = this.buildUrl(relPath, false);
     const headers = this.getAuthHeaders();
-    if (options?.expectedVersion && !isWebDavFallbackVersion(options.expectedVersion)) {
-      headers['If-Match'] = `"${cleanEtag(options.expectedVersion)}"`;
+    const ifMatch = buildWebDavIfMatchHeader(options?.expectedVersion);
+    if (ifMatch) {
+      headers['If-Match'] = ifMatch;
     }
     const res = await this.transport({
       url: fileUrl,

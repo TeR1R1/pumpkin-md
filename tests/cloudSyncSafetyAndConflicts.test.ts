@@ -353,11 +353,17 @@ describe('WebDAV 删除乐观锁、含冒号 ETag 与中文 UTF-8 字节回退�
     const putReq = captured.find((r) => r.method === 'PUT');
     assert.equal(putReq?.headers?.['If-Match'], '"etag:v1:abc"');
 
-    // deleteFile 携带含冒号 ETag
+    // deleteFile 携带含冒号强 ETag
+    captured.length = 0;
+    await provider.deleteFile('doc.md', { expectedVersion: '"etag:v2:def"' });
+    assert.equal(captured[0]?.method, 'DELETE');
+    assert.equal(captured[0]?.headers?.['If-Match'], '"etag:v2:def"');
+
+    // deleteFile 传入弱 ETag 时不得附加 If-Match
     captured.length = 0;
     await provider.deleteFile('doc.md', { expectedVersion: 'W/"etag:v2:def"' });
     assert.equal(captured[0]?.method, 'DELETE');
-    assert.equal(captured[0]?.headers?.['If-Match'], '"etag:v2:def"');
+    assert.equal(captured[0]?.headers?.['If-Match'], undefined);
 
     // deleteFile 传入新/旧回退版本时不得附加 If-Match
     for (const fallbackVer of ['stat:1704067200000:12', '1704067200000:12']) {
