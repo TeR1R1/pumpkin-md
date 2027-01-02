@@ -39,6 +39,12 @@ export interface ZipExtractionReport {
   truncatedByLimit: boolean;
 }
 
+export interface ImportedExternalTextDoc {
+  path: string;
+  content: string;
+  mtimeMs: number;
+}
+
 export interface ExternalImportSummary {
   importedTextCount: number;
   importedImageCount: number;
@@ -46,6 +52,8 @@ export interface ExternalImportSummary {
   blockedUnsafeCount: number;
   failedCount: number;
   firstImportedTextPath: string | null;
+  importedTextPaths: string[];
+  importedTextDocs: ImportedExternalTextDoc[];
 }
 
 /**
@@ -264,6 +272,22 @@ export async function importExternalFilesToWorkspace(
     blockedUnsafeCount: 0,
     failedCount: 0,
     firstImportedTextPath: null,
+    importedTextPaths: [],
+    importedTextDocs: [],
+  };
+  const importedTextDocsByPath = new Map<string, ImportedExternalTextDoc>();
+  const recordImportedTextDoc = (destPath: string, content: string, mtimeMs?: number) => {
+    if (!importedTextDocsByPath.has(destPath)) {
+      summary.importedTextPaths.push(destPath);
+    }
+    importedTextDocsByPath.set(destPath, {
+      path: destPath,
+      content,
+      mtimeMs: typeof mtimeMs === 'number' ? mtimeMs : Date.now(),
+    });
+    if (!summary.firstImportedTextPath) {
+      summary.firstImportedTextPath = destPath;
+    }
   };
 
   for (const file of fileList) {
@@ -289,11 +313,9 @@ export async function importExternalFilesToWorkspace(
           const destPath = normalizeVirtualPath(`${normalizedTargetDir}/${entry.relativePath}`);
           try {
             if (entry.kind === 'text') {
-              await provider.writeFile(destPath, entry.content);
+              const writeRes = await provider.writeFile(destPath, entry.content);
               summary.importedTextCount += 1;
-              if (!summary.firstImportedTextPath) {
-                summary.firstImportedTextPath = destPath;
-              }
+              recordImportedTextDoc(destPath, entry.content, writeRes?.mtimeMs);
             } else if (typeof provider.writeBinaryAsset === 'function') {
               await provider.writeBinaryAsset(destPath, entry.bytes, {
                 mimeType: entry.mimeType,
@@ -344,11 +366,9 @@ export async function importExternalFilesToWorkspace(
     if (isSupportedTextFileName(safePath, file.size)) {
       try {
         const content = normalizeDocumentContent(await file.text());
-        await provider.writeFile(destPath, content);
+        const writeRes = await provider.writeFile(destPath, content);
         summary.importedTextCount += 1;
-        if (!summary.firstImportedTextPath) {
-          summary.firstImportedTextPath = destPath;
-        }
+        recordImportedTextDoc(destPath, content, writeRes?.mtimeMs);
       } catch {
         summary.failedCount += 1;
       }
@@ -358,5 +378,6 @@ export async function importExternalFilesToWorkspace(
     summary.skippedCount += 1;
   }
 
+  summary.importedTextDocs = Array.from(importedTextDocsByPath.values());
   return summary;
 }

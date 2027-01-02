@@ -14,6 +14,8 @@ import {
   evaluatePathWriteCommitAction,
   isOpenFileRequestValid,
   isWorkspaceEpochValid,
+  resolveActiveTabPathAfterDelete,
+  resolveActiveTabPathAfterRename,
   resolveImagePasteWriteRoute,
   resolveInitialTabSavedContent,
   shouldCommitPathWriteResult,
@@ -431,6 +433,56 @@ describe('debounced docCache flush guard (applyEditorEdit 380ms timer)', () => {
         expectedContent: 'hello updated',
       }),
       false
+    );
+
+    // Deleted or closed tab (latestDocContent === undefined) -> fail-closed blocked
+    assert.equal(
+      shouldFlushDebouncedDocCache({
+        originWorkspaceId: 'server:default',
+        originWorkspaceEpoch: 1,
+        currentWorkspaceId: 'server:default',
+        currentWorkspaceEpoch: 1,
+        latestDocContent: undefined,
+        expectedContent: 'hello updated',
+      }),
+      false
+    );
+  });
+
+  it('computes activeTabPath updates on rename/move/delete from latest active path without drifting focus', () => {
+    // Rename: active tab is renamed file -> follows new path
+    assert.equal(
+      resolveActiveTabPathAfterRename('/ws/a.md', '/ws/a.md', '/ws/b.md'),
+      '/ws/b.md'
+    );
+    // Rename folder: active tab is inside folder -> migrates prefix
+    assert.equal(
+      resolveActiveTabPathAfterRename('/ws/dir/note.md', '/ws/dir', '/ws/renamed'),
+      '/ws/renamed/note.md'
+    );
+    // Rename: user switched to another tab while rename was in flight -> focus stays untouched
+    assert.equal(
+      resolveActiveTabPathAfterRename('/ws/other.md', '/ws/a.md', '/ws/b.md'),
+      '/ws/other.md'
+    );
+
+    // Delete: active tab is deleted file -> falls back to last remaining tab
+    assert.equal(
+      resolveActiveTabPathAfterDelete('/ws/a.md', '/ws/a.md', [{ path: '/ws/c.md' }]),
+      '/ws/c.md'
+    );
+    // Delete folder: active tab inside deleted folder -> falls back to remaining tab
+    assert.equal(
+      resolveActiveTabPathAfterDelete('/ws/dir/sub.md', '/ws/dir', [{ path: '/ws/other.md' }]),
+      '/ws/other.md'
+    );
+    // Delete: user switched to another tab while delete was in flight -> focus stays untouched
+    assert.equal(
+      resolveActiveTabPathAfterDelete('/ws/other.md', '/ws/a.md', [
+        { path: '/ws/other.md' },
+        { path: '/ws/z.md' },
+      ]),
+      '/ws/other.md'
     );
   });
 });

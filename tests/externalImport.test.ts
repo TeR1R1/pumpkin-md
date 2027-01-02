@@ -144,6 +144,18 @@ describe('External import & ZIP path security', () => {
     assert.equal(summary.importedImageCount, 1);
     assert.equal(summary.blockedUnsafeCount, 1);
     assert.equal(summary.failedCount, 0);
+    assert.equal(summary.firstImportedTextPath, '/Mock/inbox/note.md');
+    assert.deepEqual(summary.importedTextPaths, [
+      '/Mock/inbox/note.md',
+      '/Mock/inbox/nested/from-zip.txt',
+    ]);
+    assert.deepEqual(
+      summary.importedTextDocs.map((d) => ({ path: d.path, content: d.content })),
+      [
+        { path: '/Mock/inbox/note.md', content: '# Dropped Note' },
+        { path: '/Mock/inbox/nested/from-zip.txt', content: 'inside zip' },
+      ]
+    );
     assert.equal(writtenText.get('/Mock/inbox/note.md'), '# Dropped Note');
     assert.equal(writtenText.get('/Mock/inbox/nested/from-zip.txt'), 'inside zip');
     assert.equal(writtenAssets.get('/Mock/inbox/diagram.png')?.size, SAMPLE_PNG_BYTES.byteLength);
