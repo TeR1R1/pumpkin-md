@@ -188,7 +188,7 @@ describe('设置中心展示、跨页持久化与内嵌协议一致性回归测�
 
   describe('3. 今日笔记输入失焦与回车归一化', () => {
     it('workspace.tsx 在今日笔记目录与日期格式输入框的 onBlur 与 Enter 提交时执行归一化', () => {
-      const src = readSrc('src/components/settings/domains/workspace.tsx');
+      const src = readSrc('src/components/settings/domains/workspace/coreWorkspaceItems.tsx');
       assert.match(src, /commitDailyNoteFolder[\s\S]*?normalizeDailyNoteFolderPref/);
       assert.match(src, /commitDailyNoteDateFormat[\s\S]*?normalizeDailyNoteDateFormatPref/);
       assert.match(src, /setting-daily-note-folder-input[\s\S]*?onBlur=[\s\S]*?commitDailyNoteFolder/);

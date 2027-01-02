@@ -511,10 +511,20 @@ describe('semantic palettes WCAG 2.1 AA contrast', () => {
       'src/utils/semanticHighlightRenderer.tsx',
       'src/utils/readableMarkdownRenderer.tsx',
       'src/components/settings/MaximizedSettingsView.tsx',
+      'src/components/settings/maximized/MaximizedSettingsSidebar.tsx',
+      'src/components/settings/maximized/MaximizedSettingsCard.tsx',
+      'src/components/settings/maximized/ResetAllPrefsModal.tsx',
       'src/components/settings/SettingsPopover.tsx',
       'src/components/settings/domains/experimental.tsx',
+      'src/components/settings/domains/experimental/motionAndNavigation.tsx',
+      'src/components/settings/domains/experimental/proseAndAudio.tsx',
+      'src/components/settings/domains/experimental/presentationAndExcerpt.tsx',
+      'src/components/settings/domains/experimental/focusAndGoal.tsx',
       'src/components/settings/domains/smartEditing.tsx',
       'src/components/settings/domains/workspace.tsx',
+      'src/components/settings/domains/workspace/coreWorkspaceItems.tsx',
+      'src/components/settings/domains/workspace/interfaceDisplayItems.tsx',
+      'src/components/settings/domains/workspace/keySoundItem.tsx',
     ];
 
     for (const relPath of targetFiles) {
@@ -562,8 +572,15 @@ describe('semantic palettes WCAG 2.1 AA contrast', () => {
 
     for (const domainPath of [
       'src/components/settings/domains/experimental.tsx',
+      'src/components/settings/domains/experimental/motionAndNavigation.tsx',
+      'src/components/settings/domains/experimental/proseAndAudio.tsx',
+      'src/components/settings/domains/experimental/presentationAndExcerpt.tsx',
+      'src/components/settings/domains/experimental/focusAndGoal.tsx',
       'src/components/settings/domains/smartEditing.tsx',
       'src/components/settings/domains/workspace.tsx',
+      'src/components/settings/domains/workspace/coreWorkspaceItems.tsx',
+      'src/components/settings/domains/workspace/interfaceDisplayItems.tsx',
+      'src/components/settings/domains/workspace/keySoundItem.tsx',
     ]) {
       const domainSrc = fs.readFileSync(path.resolve(process.cwd(), domainPath), 'utf-8');
       assert.doesNotMatch(domainSrc, /text-\[var\(--text-muted\)\]\/(?:70|75)\b/);
@@ -760,10 +777,16 @@ describe('semantic palettes WCAG 2.1 AA contrast', () => {
       'ExplorerPanelContent.tsx must not apply opacity-75 to starred section count'
     );
 
-    const maxSettingsSrc = fs.readFileSync(
-      path.resolve(process.cwd(), 'src/components/settings/MaximizedSettingsView.tsx'),
-      'utf-8'
-    );
+    const maxSettingsSrc = [
+      fs.readFileSync(
+        path.resolve(process.cwd(), 'src/components/settings/MaximizedSettingsView.tsx'),
+        'utf-8'
+      ),
+      fs.readFileSync(
+        path.resolve(process.cwd(), 'src/components/settings/maximized/MaximizedSettingsCard.tsx'),
+        'utf-8'
+      ),
+    ].join('\n');
     assert.doesNotMatch(
       maxSettingsSrc,
       /text-\[var\(--text-muted\)\]\/75\b/,

@@ -352,7 +352,7 @@ describe('Static audit closure: zero hardcoded scrims, zero split transition-all
       'src/components/RichMediaBlocks.tsx',
       'src/components/ShortcutsModal.tsx',
       'src/components/settings/SettingsPopover.tsx',
-      'src/components/settings/MaximizedSettingsView.tsx',
+      'src/components/settings/maximized/ResetAllPrefsModal.tsx',
       'src/components/ContextMenuPopover.tsx',
       'src/components/optical/WikilinkAstrolabeDialog.tsx',
     ];

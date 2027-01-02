@@ -86,7 +86,10 @@ test('Zero Layout Shift: counters, timers, badges, and multi-line inputs reserve
   const wikilink = readSource('src/components/WikilinkPreviewCard.tsx');
   assert.match(wikilink, /min-h-\[84px\]/);
 
-  const experimental = readSource('src/components/settings/domains/experimental.tsx');
+  const experimental = [
+    readSource('src/components/settings/domains/experimental.tsx'),
+    readSource('src/components/settings/domains/experimental/focusAndGoal.tsx'),
+  ].join('\n');
   assert.match(experimental, /min-h-\[32px\]/);
 });
 
@@ -299,7 +302,13 @@ test('Settings Domains SmoothCollapse: all 8 conditional sub-panels use SmoothCo
   assert.match(cursorMotion, /import\s+type\s+\{\s*Transition\s*\}\s+from\s+'motion\/react';/);
   assert.match(cursorMotion, /<SmoothCollapse\s+open=\{expSmoothCaret\}\s+transition=\{uiSpring\}>/);
 
-  const experimental = readSource('src/components/settings/domains/experimental.tsx');
+  const experimental = [
+    readSource('src/components/settings/domains/experimental.tsx'),
+    readSource('src/components/settings/domains/experimental/motionAndNavigation.tsx'),
+    readSource('src/components/settings/domains/experimental/proseAndAudio.tsx'),
+    readSource('src/components/settings/domains/experimental/presentationAndExcerpt.tsx'),
+    readSource('src/components/settings/domains/experimental/focusAndGoal.tsx'),
+  ].join('\n');
   assert.match(experimental, /import\s+type\s+\{\s*Transition\s*\}\s+from\s+'motion\/react';/);
   assert.match(experimental, /<SmoothCollapse\s+open=\{expPushAnim\}\s+transition=\{uiSpring\}>/);
   assert.match(experimental, /<SmoothCollapse\s+open=\{expWordGoalVial\}\s+transition=\{uiSpring\}>/);
@@ -311,15 +320,30 @@ test('Settings Domains SmoothCollapse: all 8 conditional sub-panels use SmoothCo
   assert.match(smartEditing, /import\s+type\s+\{\s*Transition\s*\}\s+from\s+'motion\/react';/);
   assert.match(smartEditing, /<SmoothCollapse\s+open=\{punctDrawerOpen\}\s+transition=\{uiSpring\}>/);
 
-  const workspace = readSource('src/components/settings/domains/workspace.tsx');
+  const workspace = [
+    readSource('src/components/settings/domains/workspace.tsx'),
+    readSource('src/components/settings/domains/workspace/coreWorkspaceItems.tsx'),
+    readSource('src/components/settings/domains/workspace/interfaceDisplayItems.tsx'),
+    readSource('src/components/settings/domains/workspace/keySoundItem.tsx'),
+  ].join('\n');
   assert.match(workspace, /import\s+type\s+\{\s*Transition\s*\}\s+from\s+'motion\/react';/);
   assert.match(workspace, /<SmoothCollapse\s+open=\{autoPairDrawerOpen\}\s+transition=\{uiSpring\}>/);
   assert.match(workspace, /<SmoothCollapse\s+open=\{expKeySound\}\s+transition=\{uiSpring\}>/);
 
   const domainsDir = path.join(ROOT, 'src/components/settings/domains');
-  const domainFiles = fs
-    .readdirSync(domainsDir)
-    .filter((file) => file.endsWith('.tsx'));
+  const collectDomainTsxFiles = (dir: string, prefix = ''): string[] => {
+    const out: string[] = [];
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) {
+        out.push(...collectDomainTsxFiles(path.join(dir, entry.name), rel));
+      } else if (entry.isFile() && entry.name.endsWith('.tsx')) {
+        out.push(rel);
+      }
+    }
+    return out;
+  };
+  const domainFiles = collectDomainTsxFiles(domainsDir);
 
   assert.ok(domainFiles.length >= 4, 'Expected settings domain files to exist');
 
@@ -780,7 +804,10 @@ test('平滑展开胶囊原语 SmoothExpandablePill、退场值保留 useRetaine
   assert.doesNotMatch(prismBtnSrc, /rounded-full|bg-\[|border\b/);
 
   // 6. 最大化设置页单卡重置按钮与顶栏修改计数徽章平滑过渡
-  const maxSettingsSrc = readSource('src/components/settings/MaximizedSettingsView.tsx');
+  const maxSettingsSrc = [
+    readSource('src/components/settings/MaximizedSettingsView.tsx'),
+    readSource('src/components/settings/maximized/MaximizedSettingsCard.tsx'),
+  ].join('\n');
   assert.match(
     maxSettingsSrc,
     /<SmoothExpandablePill[\s\S]*?size="sm"[\s\S]*?expanded=\{cardModified\}[\s\S]*?data-testid=\{`card-reset-\$\{card\.id\}`\}/

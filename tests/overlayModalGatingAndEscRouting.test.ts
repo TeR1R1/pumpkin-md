@@ -649,7 +649,7 @@ describe('Single-source lightbox registration, SettingsPopover focus sync, and m
       'src/components/VersionHistoryDialog.tsx',
       'src/components/CloudSyncConflictModal.tsx',
       'src/components/CommandPalette.tsx',
-      'src/components/settings/MaximizedSettingsView.tsx',
+      'src/components/settings/maximized/ResetAllPrefsModal.tsx',
       'src/components/excerptCard/ExcerptCardStudioDialog.tsx',
       'src/components/optical/OpticalSlideProjectorDialog.tsx',
       'src/components/optical/MermaidOpticalViewerDialog.tsx',

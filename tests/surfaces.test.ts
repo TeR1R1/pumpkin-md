@@ -220,7 +220,12 @@ describe('同源画布融合浮动表面令牌（canvas-blended editorial surfac
     assert.doesNotMatch(richMediaSrc, /SURFACE_VAR_CLASSES\.panel/);
     assert.match(richMediaSrc, /INLINE_SURFACE_CLASSES\.notice/);
 
-    const maxSettingsSrc = readSrc('src/components/settings/MaximizedSettingsView.tsx');
+    const maxSettingsSrc = [
+      readSrc('src/components/settings/MaximizedSettingsView.tsx'),
+      readSrc('src/components/settings/maximized/MaximizedSettingsSidebar.tsx'),
+      readSrc('src/components/settings/maximized/MaximizedSettingsCard.tsx'),
+      readSrc('src/components/settings/maximized/ResetAllPrefsModal.tsx'),
+    ].join('\n');
     assert.doesNotMatch(maxSettingsSrc, /bg-\[#17181A\]/);
     assert.doesNotMatch(maxSettingsSrc, /bg-\[#141516\]\/60/);
     assert.doesNotMatch(maxSettingsSrc, /bg-\[#F3F6FB\]\/75/);
@@ -371,7 +376,10 @@ describe('同源画布融合浮动表面令牌（canvas-blended editorial surfac
     assert.match(UI_TOKEN_CLASSES.formInput, /focus:border-\[var\(--accent-primary\)\]/);
 
     // 2. 校验 MaximizedSettingsView 与 ExplorerSidebar 遮罩统一消费 scrim 令牌，不含硬编码压暗
-    const maxSettingsSrc = readSrc('src/components/settings/MaximizedSettingsView.tsx');
+    const maxSettingsSrc = [
+      readSrc('src/components/settings/MaximizedSettingsView.tsx'),
+      readSrc('src/components/settings/maximized/ResetAllPrefsModal.tsx'),
+    ].join('\n');
     assert.match(maxSettingsSrc, /getSurfaceClass\('scrim',\s*darkMode\)/);
     assert.doesNotMatch(maxSettingsSrc, /bg-black\/55/);
     assert.doesNotMatch(maxSettingsSrc, /bg-black\/30/);

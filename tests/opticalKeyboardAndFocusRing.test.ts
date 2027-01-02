@@ -292,6 +292,9 @@ describe('同源轻雾化 8 套配色焦点光环与全站裸 outline-none 清�
       'src/components/optical/ProseCadenceSpectrometerSvg.tsx',
       'src/components/optical/WritingHeatmapMatrixSvg.tsx',
       'src/components/settings/domains/workspace.tsx',
+      'src/components/settings/domains/workspace/coreWorkspaceItems.tsx',
+      'src/components/settings/domains/workspace/interfaceDisplayItems.tsx',
+      'src/components/settings/domains/workspace/keySoundItem.tsx',
       'src/theme/surfaces.ts',
     ];
     for (const file of cleanFiles) {
@@ -310,7 +313,12 @@ describe('同源轻雾化 8 套配色焦点光环与全站裸 outline-none 清�
     assert.match(treeSrc, /ring-\[var\(--focus-ring-color\)\] focus-ring-surface/);
     assert.doesNotMatch(treeSrc, /focus:outline-none/);
 
-    const workspaceSrc = readSrc('src/components/settings/domains/workspace.tsx');
+    const workspaceSrc = [
+      readSrc('src/components/settings/domains/workspace.tsx'),
+      readSrc('src/components/settings/domains/workspace/coreWorkspaceItems.tsx'),
+      readSrc('src/components/settings/domains/workspace/interfaceDisplayItems.tsx'),
+      readSrc('src/components/settings/domains/workspace/keySoundItem.tsx'),
+    ].join('\n');
     assert.doesNotMatch(workspaceSrc, /focus:ring-\[#A8C7FA\]|focus:ring-\[#0B57D0\]/);
     assert.match(workspaceSrc, /setting-daily-note-folder-input[\s\S]{0,500}focus-ring-surface/);
     assert.match(workspaceSrc, /setting-daily-note-format-input[\s\S]{0,500}focus-ring-surface/);
