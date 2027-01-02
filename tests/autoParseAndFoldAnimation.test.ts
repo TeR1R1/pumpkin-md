@@ -7,7 +7,6 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { DARK_PALETTES } from '../src/constants/themes';
 import { normalizeDocumentContent } from '../src/utils/markdownGrammar';
 import { renderEditorLineVisual, type EditorLineRenderCallbacks } from '../src/utils/editorLineBlocks';
-import { computeCalloutMap } from '../src/utils/richBlockHelpers';
 import {
   computeDocumentBlockMeta,
   computeDocumentBlockMetaIncremental,
@@ -103,7 +102,7 @@ describe('新打开文档自动解析：CRLF / BOM 归一化与跨文档增量�
     assert.match(html, /md-synthetic-bold/);
   });
 
-  it('renderEditorLineVisual 与 computeCalloutMap 对直接传入的 CRLF 行文本具备防御性兼容', () => {
+  it('renderEditorLineVisual 与 computeDocumentBlockMeta 对直接传入的 CRLF 行文本具备防御性兼容', () => {
     const palette = Object.values(DARK_PALETTES)[0];
     const headingHtml = renderToStaticMarkup(
       React.createElement(
@@ -147,7 +146,7 @@ describe('新打开文档自动解析：CRLF / BOM 归一化与跨文档增量�
     );
     assert.match(listHtml, /md-bullet-token/);
 
-    const calloutMap = computeCalloutMap(['> [!TIP] 技巧\r', '> 正文\r']);
+    const { calloutMap } = computeDocumentBlockMeta(['> [!TIP] 技巧\r', '> 正文\r'], true);
     assert.equal(calloutMap.get(0)?.type, 'TIP');
     assert.equal(calloutMap.get(1)?.isHeader, false);
   });

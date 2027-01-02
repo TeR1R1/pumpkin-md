@@ -4,8 +4,6 @@ import type {
   TableEditPushType,
 } from '../types/editor';
 
-export type TableMotionMode = 'full' | 'reduced';
-
 export interface TableAlignFlipInput {
   prevAlign: TableColumnAlign;
   nextAlign: TableColumnAlign;
@@ -70,10 +68,6 @@ export function isTableEditPushAction(
   action: PushActionSnapshot | null | undefined
 ): action is PushActionSnapshot & { type: TableEditPushType } {
   return Boolean(action && TABLE_PUSH_TYPES.has(action.type));
-}
-
-export function resolveTableMotionMode(reducedMotion: boolean): TableMotionMode {
-  return reducedMotion ? 'reduced' : 'full';
 }
 
 export function computeTableMotionDuration(

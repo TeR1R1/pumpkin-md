@@ -503,35 +503,3 @@ export function aggregateParsedWorkspaceTodos({
     availableTags,
   };
 }
-
-export interface BuildWorkspaceTodoGroupsParams {
-  docs: readonly WorkspaceTodoDocInput[];
-  starredPathSet: ReadonlySet<string>;
-  todayDailyNotePath: string | null;
-  filter: TodoFilterStatus;
-  query: string;
-  parseCache?: Map<string, CachedDocTodos>;
-}
-
-/**
- * Aggregates tasks across workspace documents, filters by query (`#tag` + fuzzy keywords)
- * and status (`pending` / `all` / `completed`), and sorts document groups by:
- * Today's Daily Note > Starred Documents > Recently Modified.
- */
-export function buildWorkspaceTodoGroups({
-  docs,
-  starredPathSet,
-  todayDailyNotePath,
-  filter,
-  query,
-  parseCache,
-}: BuildWorkspaceTodoGroupsParams): WorkspaceTodoAggregationResult {
-  const parsedDocs = parseWorkspaceDocsTodos(docs, parseCache ?? new Map());
-  return aggregateParsedWorkspaceTodos({
-    parsedDocs,
-    starredPathSet,
-    todayDailyNotePath,
-    filter,
-    query,
-  });
-}

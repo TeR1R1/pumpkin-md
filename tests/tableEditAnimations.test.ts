@@ -15,7 +15,6 @@ import {
   computeTableMotionDuration,
   isTableEditPushAction,
   playTableLandingPulse,
-  resolveTableMotionMode,
   runTableEditMotion,
 } from '../src/utils/tableMotionHelpers';
 import { shouldApplyAsyncTableMotion } from '../src/utils/tableMotionLoader';
@@ -248,9 +247,7 @@ describe('tableMotionHelpers pure calculations', () => {
     assert.equal(swapSnap.targetColIdx, 2);
   });
 
-  it('handles reducedMotion mode resolution and duration scaling', () => {
-    assert.equal(resolveTableMotionMode(false), 'full');
-    assert.equal(resolveTableMotionMode(true), 'reduced');
+  it('handles reducedMotion duration scaling and push action filtering', () => {
     assert.equal(computeTableMotionDuration(210, 1, false), 210);
     assert.equal(computeTableMotionDuration(210, 0.5, false), 110);
     assert.equal(computeTableMotionDuration(210, 2, false), 320);

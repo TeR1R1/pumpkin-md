@@ -90,7 +90,8 @@ const CALLOUT_HEADER_RE = /^\s*\[!(NOTE|TIP|WARNING|IMPORTANT|CAUTION)\](?:\s+(.
 export function parseCalloutHeaderText(
   quoteBodyText: string
 ): { type: CalloutType; title: string } | null {
-  const m = quoteBodyText.match(CALLOUT_HEADER_RE);
+  const cleanBody = quoteBodyText.endsWith('\r') ? quoteBodyText.slice(0, -1) : quoteBodyText;
+  const m = cleanBody.match(CALLOUT_HEADER_RE);
   if (!m) return null;
   const type = m[1].toUpperCase() as CalloutType;
   const customTitle = (m[2] || '').trim();
@@ -98,49 +99,6 @@ export function parseCalloutHeaderText(
     type,
     title: customTitle || CALLOUT_THEMES[type].label,
   };
-}
-
-export function computeCalloutMap(
-  lines: string[],
-  isFenceLineFlags?: boolean[],
-  inCodeFlags?: boolean[]
-): Map<number, CalloutLineMeta> {
-  const map = new Map<number, CalloutLineMeta>();
-  let activeCallout: { type: CalloutType; title: string } | null = null;
-
-  for (let i = 0; i < lines.length; i++) {
-    if (isFenceLineFlags?.[i] || inCodeFlags?.[i]) {
-      activeCallout = null;
-      continue;
-    }
-    const rawLine = lines[i];
-    const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
-    const qm = line.match(/^\s*>\s?(.*)$/);
-    if (!qm) {
-      activeCallout = null;
-      continue;
-    }
-    const body = qm[1];
-    if (!activeCallout) {
-      const parsed = parseCalloutHeaderText(body);
-      if (parsed) {
-        activeCallout = parsed;
-        map.set(i, {
-          type: parsed.type,
-          isHeader: true,
-          title: parsed.title,
-        });
-      }
-    } else {
-      map.set(i, {
-        type: activeCallout.type,
-        isHeader: false,
-        title: activeCallout.title,
-      });
-    }
-  }
-
-  return map;
 }
 
 export {

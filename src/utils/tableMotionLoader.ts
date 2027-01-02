@@ -49,10 +49,6 @@ export function getCachedTableMotionHelpers(): TableMotionModule | null {
   return cachedTableMotion;
 }
 
-export function registerTableMotionHelpers(mod: TableMotionModule): void {
-  cachedTableMotion = mod;
-}
-
 export interface AsyncTableMotionGuardInput {
   expectedGeneration: number;
   currentGeneration: number;

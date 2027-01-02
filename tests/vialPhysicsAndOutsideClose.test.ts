@@ -12,7 +12,6 @@ import {
   createVialRigidBody,
   getWorldHullVertices,
   isVialRigidBodyAtRest,
-  localToWorldPoint,
   shouldDismissVialPopoverOnOutsidePointerDown,
   stepVialLiquidSlosh,
   stepVialRigidBody,
@@ -75,14 +74,19 @@ describe('写作目标试管浮层：点击页面外部自动关闭判定', () =
 });
 
 describe('写作目标物理试管：2D 刚体物理、真实受力点力矩与边界碰撞', () => {
-  it('worldToLocalPoint 与 localToWorldPoint 在任意旋转角度下精确互逆', () => {
+  it('worldToLocalPoint 在任意旋转角度下精确完成平移与逆旋转变换', () => {
     const body = createVialRigidBody(420, 310, { angle: 1.15 });
     const worldPt = { x: 472, y: 245 };
     const localPt = worldToLocalPoint(body, worldPt.x, worldPt.y);
-    const roundTrip = localToWorldPoint(body, localPt.x, localPt.y);
 
-    assert.ok(Math.abs(roundTrip.x - worldPt.x) < 1e-6);
-    assert.ok(Math.abs(roundTrip.y - worldPt.y) < 1e-6);
+    const dx = worldPt.x - body.x;
+    const dy = worldPt.y - body.y;
+    const expectedX = dx * Math.cos(-body.angle) - dy * Math.sin(-body.angle);
+    const expectedY = dx * Math.sin(-body.angle) + dy * Math.cos(-body.angle);
+
+    assert.ok(Math.abs(localPt.x - expectedX) < 1e-6);
+    assert.ok(Math.abs(localPt.y - expectedY) < 1e-6);
+    assert.ok(Math.abs(Math.hypot(localPt.x, localPt.y) - Math.hypot(dx, dy)) < 1e-6);
   });
 
   it('重力下落、视口底边弹性碰撞、摩擦减速并在边界内自然静止', () => {

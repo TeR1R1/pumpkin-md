@@ -18,10 +18,8 @@ import {
   getImageExtensionForMime,
   getMimeTypeForAssetExtension,
   getMimeTypeForImageExtension,
-  getMimeTypeForVideoExtension,
   isSupportedImageFileName,
   isSupportedVideoFileName,
-  isUnsupportedVideoFileName,
   type FsaDirectoryHandle,
   type FsaFileHandle,
 } from '../src/workspace/types.ts';
@@ -99,9 +97,7 @@ describe('Media MIME & extension allowlists', () => {
 
     assert.equal(isSupportedVideoFileName('demo.mp4', MAX_IDB_VIDEO_FILE_BYTES, 1024), true);
     assert.equal(isSupportedVideoFileName('demo.mp4', MAX_IDB_VIDEO_FILE_BYTES, MAX_IDB_VIDEO_FILE_BYTES + 1), false);
-    assert.equal(isUnsupportedVideoFileName('movie.mkv'), true);
-    assert.equal(isUnsupportedVideoFileName('legacy.avi'), true);
-    assert.equal(getMimeTypeForVideoExtension('clip.webm'), 'video/webm');
+    assert.equal(getMimeTypeForAssetExtension('clip.webm'), 'video/webm');
     assert.equal(getMimeTypeForAssetExtension('clip.mov'), 'video/quicktime');
     assert.equal(getMimeTypeForAssetExtension('anim.gif'), 'image/gif');
   });

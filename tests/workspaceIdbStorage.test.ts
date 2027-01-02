@@ -2,8 +2,6 @@ import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   deleteFsDirectoryHandle,
-  deleteVirtualAsset,
-  deleteVirtualFile,
   deleteVirtualWorkspacePrefix,
   deleteVirtualWorkspaceRecord,
   getFsDirectoryHandle,
@@ -760,14 +758,14 @@ describe('IndexedDB v2 virtual workspace storage, connection reuse, dispose() & 
     assert.equal(fetched?.name, 'LocalDir');
 
     await putVirtualFile('local-idb:ws1', '/ws1/a.md', { content: 'A', mtimeMs: 1, size: 1 });
-    await deleteVirtualFile('local-idb:ws1', '/ws1/a.md');
+    await deleteVirtualWorkspacePrefix('local-idb:ws1', '/ws1/a.md');
     await putVirtualAsset('local-idb:ws1', '/ws1/a.png', {
       blob: new Blob([new Uint8Array([1, 2])], { type: 'image/png' }),
       mimeType: 'image/png',
       mtimeMs: 1,
       size: 2,
     });
-    await deleteVirtualAsset('local-idb:ws1', '/ws1/a.png');
+    await deleteVirtualWorkspacePrefix('local-idb:ws1', '/ws1/a.png');
     await deleteFsDirectoryHandle('local-fs:dir1');
 
     // Only one open() call and zero close() calls across all 7 operations

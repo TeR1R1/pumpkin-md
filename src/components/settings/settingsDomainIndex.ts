@@ -102,13 +102,6 @@ export const SETTING_ENTRY_DOMAIN_MAP: Readonly<Record<string, SettingsDomainId>
 };
 
 /**
- * 查询单个设置条目（卡片或单项）所属的设置域。
- */
-export function getSettingEntryDomain(entryId: string): SettingsDomainId | undefined {
-  return SETTING_ENTRY_DOMAIN_MAP[entryId];
-}
-
-/**
  * 根据固定条目 ID 列表解析实际需要加载的设置域集合（按规范顺序去重，忽略未知 ID）。
  */
 export function resolveDomainsForEntryIds(
