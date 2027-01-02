@@ -329,7 +329,24 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [isShown, tableInfo?.activeColIdx, tableInfo?.colCount]);
+  }, [isShown]);
+
+  // 无 ResizeObserver 环境下的降级补测：仅在列数变化可能影响工具栏宽度时重测尺寸
+  useLayoutEffect(() => {
+    if (!isShown || typeof ResizeObserver !== 'undefined' || !toolbarRef.current) return;
+    const el = toolbarRef.current;
+    const rect = el.getBoundingClientRect();
+    const measuredW = el.offsetWidth || rect.width;
+    const measuredH = el.offsetHeight || rect.height;
+    if (measuredW > 0 && measuredH > 0) {
+      setToolbarSize((prev) =>
+        Math.abs(prev.width - measuredW) > 1 || Math.abs(prev.height - measuredH) > 1
+          ? { width: measuredW, height: measuredH }
+          : prev
+      );
+    }
+    setHasMeasuredSize(true);
+  }, [isShown, tableInfo?.colCount]);
 
   useEffect(() => {
     if (!isShown || typeof window === 'undefined') return;

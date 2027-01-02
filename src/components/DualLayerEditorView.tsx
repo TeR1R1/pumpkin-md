@@ -2639,7 +2639,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
                     darkMode={darkMode}
                     colorPreset={colorPreset}
                     uiPopoverTransition={uiPopoverTransition}
-                    onOpenLightbox={(img) => setLightboxImage(img)}
+                    onOpenLightbox={setLightboxImage}
                     onOpenMermaidViewer={setMermaidViewer}
                     embedContext={wikilinkEmbedContext}
                     palette={activePalette}

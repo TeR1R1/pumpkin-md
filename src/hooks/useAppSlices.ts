@@ -2054,14 +2054,25 @@ export function useAppSlices(domains: AppDomainBundle) {
     editorState.setSlideProjectorShowcaseOpen(false);
   }, [editorState.setSlideProjectorShowcaseOpen]);
 
+  const slideProjectorDocTitle = slideProjectorOpen
+    ? editorState.currentDoc?.name ?? '未命名文档'
+    : '';
+  const slideProjectorDocContent = slideProjectorOpen
+    ? editorState.currentDoc?.content ?? ''
+    : '';
+  const slideProjectorDocPath = slideProjectorOpen
+    ? editorState.currentDoc?.path
+    : undefined;
+  const slideProjectorCursorLine = slideProjectorOpen ? editorState.cursorLine : 1;
+
   const slideProjectorSlice = useMemo(
     () => ({
       open: slideProjectorOpen,
       onClose: handleSlideProjectorClose,
-      docTitle: slideProjectorOpen ? editorState.currentDoc?.name ?? '未命名文档' : '',
-      docContent: slideProjectorOpen ? editorState.currentDoc?.content ?? '' : '',
-      docPath: slideProjectorOpen ? editorState.currentDoc?.path : undefined,
-      cursorLine: slideProjectorOpen ? editorState.cursorLine : 1,
+      docTitle: slideProjectorDocTitle,
+      docContent: slideProjectorDocContent,
+      docPath: slideProjectorDocPath,
+      cursorLine: slideProjectorCursorLine,
       darkMode: editorState.darkMode,
       colorPreset: editorState.colorPreset,
       activePalette: editorState.activePalette,
@@ -2087,10 +2098,10 @@ export function useAppSlices(domains: AppDomainBundle) {
     [
       slideProjectorOpen,
       handleSlideProjectorClose,
-      editorState.currentDoc?.name,
-      editorState.currentDoc?.content,
-      editorState.currentDoc?.path,
-      editorState.cursorLine,
+      slideProjectorDocTitle,
+      slideProjectorDocContent,
+      slideProjectorDocPath,
+      slideProjectorCursorLine,
       editorState.darkMode,
       editorState.colorPreset,
       editorState.activePalette,
@@ -2181,23 +2192,32 @@ export function useAppSlices(domains: AppDomainBundle) {
     editorState.setSerendipityCompassShowcaseOpen(false);
   }, [editorState.setSerendipityCompassShowcaseOpen]);
 
+  const serendipityCompassRootPath = serendipityCompassOpen
+    ? editorState.tree[0]?.path || editorState.activeWorkspace.rootPath
+    : editorState.activeWorkspace.rootPath;
+  const serendipityCompassTree = serendipityCompassOpen ? editorState.tree : EMPTY_TREE;
+  const serendipityCompassRegularFilesList = serendipityCompassOpen
+    ? editorState.regularFilesList
+    : EMPTY_FILE_LIST;
   const serendipityCompassIndexedDocs = serendipityCompassOpen
     ? hubAnalysis.indexedWikilinkDocs
     : EMPTY_ASTROLABE_DOCS;
+  const serendipityCompassOpenTabs = serendipityCompassOpen ? editorState.tabs : EMPTY_TABS;
+  const serendipityCompassCurrentDocPath = serendipityCompassOpen
+    ? editorState.currentDoc?.path ?? null
+    : null;
 
   const serendipityCompassSlice = useMemo(
     () => ({
       open: serendipityCompassOpen,
       onClose: handleSerendipityCompassClose,
       workspaceId: editorState.activeWorkspace.id,
-      rootPath: editorState.tree[0]?.path || editorState.activeWorkspace.rootPath,
-      tree: serendipityCompassOpen ? editorState.tree : EMPTY_TREE,
-      regularFilesList: serendipityCompassOpen
-        ? editorState.regularFilesList
-        : EMPTY_FILE_LIST,
+      rootPath: serendipityCompassRootPath,
+      tree: serendipityCompassTree,
+      regularFilesList: serendipityCompassRegularFilesList,
       indexedWikilinkDocs: serendipityCompassIndexedDocs,
-      openTabs: serendipityCompassOpen ? editorState.tabs : EMPTY_TABS,
-      currentDocPath: editorState.currentDoc?.path ?? null,
+      openTabs: serendipityCompassOpenTabs,
+      currentDocPath: serendipityCompassCurrentDocPath,
       defaultFilterMode: editorState.serendipityCompassDefaultFilter,
       defaultStaleDays: editorState.serendipityCompassStaleDays,
       darkMode: editorState.darkMode,
@@ -2209,12 +2229,12 @@ export function useAppSlices(domains: AppDomainBundle) {
       serendipityCompassOpen,
       handleSerendipityCompassClose,
       editorState.activeWorkspace.id,
-      editorState.activeWorkspace.rootPath,
-      editorState.tree,
-      editorState.regularFilesList,
+      serendipityCompassRootPath,
+      serendipityCompassTree,
+      serendipityCompassRegularFilesList,
       serendipityCompassIndexedDocs,
-      editorState.tabs,
-      editorState.currentDoc?.path,
+      serendipityCompassOpenTabs,
+      serendipityCompassCurrentDocPath,
       editorState.serendipityCompassDefaultFilter,
       editorState.serendipityCompassStaleDays,
       editorState.darkMode,
