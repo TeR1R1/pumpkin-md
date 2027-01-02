@@ -4,6 +4,7 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import type express from 'express';
@@ -759,6 +760,12 @@ class MockSseResponse extends EventEmitter {
   writeIncrementBytes = 0;
   endCalled = false;
   destroyCalled = false;
+  statusCode: number | null = null;
+
+  status(code: number): this {
+    this.statusCode = code;
+    return this;
+  }
 
   setHeader(name: string, value: string): void {
     this.headers[name.toLowerCase()] = value;
@@ -789,8 +796,9 @@ class MockSseResponse extends EventEmitter {
   }
 }
 
-function createMockSseReq(clientId?: string): express.Request {
+function createMockSseReq(clientId?: string, method = 'GET'): express.Request {
   return {
+    method,
     query: clientId ? { clientId } : {},
   } as unknown as express.Request;
 }
@@ -921,6 +929,225 @@ describe('SSE 连接限额、背压淘汰、大文档元数据广播与重连补
       clientB?.close();
       clientC?.close();
       await server.cleanup();
+    }
+  });
+
+  it('HEAD 请求 /api/fs/watch 与 /api/hot-reload 快速返回 SSE 响应头并结束响应，不淘汰真实客户端且不挂死保活连接', async () => {
+    const server = await createIsolatedServer({
+      isProd: true,
+      enableVite: false,
+      enableWatchers: false,
+      sseMaxClients: 2,
+    });
+    const parsedBase = new URL(server.baseUrl);
+    const port = Number(parsedBase.port);
+    let realSse: SseClientHandle | null = null;
+    let tcpSocket: net.Socket | null = null;
+
+    // 在单条保活 TCP 连接上解析 HTTP/1.1 响应（HEAD 仅读响应头，GET 按 Content-Length 或 chunked 读完整响应体）
+    const createKeepAliveTcpClient = (socket: net.Socket) => {
+      let buffer = Buffer.alloc(0);
+      const waiters: Array<() => void> = [];
+
+      const notify = () => {
+        for (const wake of waiters.splice(0)) {
+          wake();
+        }
+      };
+
+      socket.on('data', (chunk: Buffer) => {
+        buffer = Buffer.concat([buffer, chunk]);
+        notify();
+      });
+
+      const waitForData = (timeoutMs: number, label: string): Promise<void> =>
+        new Promise((resolve, reject) => {
+          const timer = setTimeout(() => {
+            reject(new Error(`${label} timed out after ${timeoutMs}ms (received ${buffer.length} bytes)`));
+          }, timeoutMs);
+          const onError = (err: Error) => {
+            clearTimeout(timer);
+            reject(err);
+          };
+          const onClose = () => {
+            clearTimeout(timer);
+            reject(new Error(`${label} failed: TCP socket closed unexpectedly`));
+          };
+          socket.once('error', onError);
+          socket.once('close', onClose);
+          waiters.push(() => {
+            clearTimeout(timer);
+            socket.off('error', onError);
+            socket.off('close', onClose);
+            resolve();
+          });
+        });
+
+      const readHeaders = async (timeoutMs: number, label: string) => {
+        while (true) {
+          const sepIdx = buffer.indexOf('\r\n\r\n');
+          if (sepIdx !== -1) {
+            const rawHeader = buffer.subarray(0, sepIdx).toString('utf8');
+            buffer = buffer.subarray(sepIdx + 4);
+            const [statusLine, ...headerLines] = rawHeader.split('\r\n');
+            const statusMatch = /^HTTP\/1\.1\s+(\d{3})\b/.exec(statusLine);
+            assert.ok(statusMatch, `无效的 HTTP 状态行: ${statusLine}`);
+            const headers: Record<string, string> = {};
+            for (const line of headerLines) {
+              const colonIdx = line.indexOf(':');
+              if (colonIdx > 0) {
+                headers[line.slice(0, colonIdx).trim().toLowerCase()] = line
+                  .slice(colonIdx + 1)
+                  .trim();
+              }
+            }
+            return { statusCode: Number(statusMatch[1]), headers };
+          }
+          await waitForData(timeoutMs, label);
+        }
+      };
+
+      const readChunkedBody = async (timeoutMs: number, label: string): Promise<string> => {
+        const parts: Buffer[] = [];
+        while (true) {
+          let lineEnd = buffer.indexOf('\r\n');
+          while (lineEnd === -1) {
+            await waitForData(timeoutMs, label);
+            lineEnd = buffer.indexOf('\r\n');
+          }
+          const sizeHex = buffer.subarray(0, lineEnd).toString('ascii').split(';')[0].trim();
+          const chunkSize = Number.parseInt(sizeHex, 16);
+          buffer = buffer.subarray(lineEnd + 2);
+          if (chunkSize === 0) {
+            // 消耗结尾 CRLF
+            while (buffer.length < 2) {
+              await waitForData(timeoutMs, label);
+            }
+            buffer = buffer.subarray(2);
+            return Buffer.concat(parts).toString('utf8');
+          }
+          while (buffer.length < chunkSize + 2) {
+            await waitForData(timeoutMs, label);
+          }
+          parts.push(buffer.subarray(0, chunkSize));
+          buffer = buffer.subarray(chunkSize + 2);
+        }
+      };
+
+      const sendRequest = async (
+        method: 'HEAD' | 'GET',
+        reqPath: string,
+        timeoutMs = 1000
+      ): Promise<{ statusCode: number; headers: Record<string, string>; body: string }> => {
+        const label = `${method} ${reqPath}`;
+        socket.write(
+          `${method} ${reqPath} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nConnection: keep-alive\r\n\r\n`
+        );
+        const { statusCode, headers } = await readHeaders(timeoutMs, label);
+        if (method === 'HEAD') {
+          return { statusCode, headers, body: '' };
+        }
+        if ((headers['transfer-encoding'] ?? '').toLowerCase().includes('chunked')) {
+          const body = await readChunkedBody(timeoutMs, label);
+          return { statusCode, headers, body };
+        }
+        const contentLength = Number.parseInt(headers['content-length'] ?? '0', 10);
+        while (buffer.length < contentLength) {
+          await waitForData(timeoutMs, label);
+        }
+        const body = buffer.subarray(0, contentLength).toString('utf8');
+        buffer = buffer.subarray(contentLength);
+        return { statusCode, headers, body };
+      };
+
+      return {
+        sendRequest,
+        getBufferedBytes: () => buffer.length,
+      };
+    };
+
+    try {
+      realSse = await connectSse(`${server.baseUrl}/api/hot-reload?clientId=real-user-1`);
+      assert.equal((await realSse.nextEvent(500)).type, 'connected');
+      assert.equal(server.instance.sseHub.getClientCount(), 1);
+
+      let realClosed = false;
+      void realSse.closed.then(() => {
+        realClosed = true;
+      });
+
+      tcpSocket = await new Promise<net.Socket>((resolve, reject) => {
+        const sock = net.createConnection({ host: '127.0.0.1', port }, () => resolve(sock));
+        sock.once('error', reject);
+      });
+      const client = createKeepAliveTcpClient(tcpSocket);
+
+      // 在同一保活 TCP 连接上连续发起超过 sseMaxClients 上限的 HEAD 请求（含携带已有 clientId 的场景）
+      const headPaths = [
+        '/api/fs/watch',
+        '/api/hot-reload',
+        '/api/fs/watch?clientId=real-user-1',
+        '/api/hot-reload?clientId=real-user-1',
+      ];
+
+      for (const reqPath of headPaths) {
+        const res = await client.sendRequest('HEAD', reqPath);
+        assert.equal(res.statusCode, 200);
+        assert.match(res.headers['content-type'] ?? '', /text\/event-stream/);
+        assert.equal(res.headers['cache-control'], 'no-cache, no-transform');
+        assert.equal(res.headers['x-accel-buffering'], 'no');
+        assert.equal(client.getBufferedBytes(), 0);
+        assert.equal(server.instance.sseHub.getClientCount(), 1);
+      }
+
+      // 在同一保活 TCP 连接上紧接着发起 GET /api/fs/tree，必须立即收到完整响应而非挂死
+      const treeRes = await client.sendRequest('GET', '/api/fs/tree');
+      assert.equal(treeRes.statusCode, 200);
+      const parsedTree = JSON.parse(treeRes.body) as { tree?: unknown };
+      assert.ok(Array.isArray(parsedTree.tree) && parsedTree.tree.length > 0);
+
+      // 真实 GET SSE 连接未被淘汰、活跃计数未增长，且仍能正常接收广播
+      assert.equal(realClosed, false);
+      assert.equal(server.instance.sseHub.getClientCount(), 1);
+      server.instance.sseHub.broadcastHotReload(
+        "/TeRiRi's Home/after-head.md",
+        '# Still Alive After HEAD',
+        Date.now()
+      );
+      const evt = await realSse.nextEvent(500);
+      assert.equal(evt.content, '# Still Alive After HEAD');
+      assert.equal(realClosed, false);
+    } finally {
+      tcpSocket?.destroy();
+      realSse?.close();
+      await server.cleanup();
+    }
+  });
+
+  it('HEAD 请求在客户端已提前断开时直接返回，不调用 end 且不污染连接池', () => {
+    const hub = createSseHub({ heartbeatIntervalMs: 30, sseMaxClients: 2 });
+    try {
+      const endedRes = new MockSseResponse();
+      endedRes.writableEnded = true;
+      hub.registerClient(
+        createMockSseReq('already-ended', 'HEAD'),
+        endedRes as unknown as express.Response
+      );
+      assert.equal(endedRes.endCalled, false);
+      assert.equal(endedRes.statusCode, null);
+      assert.equal(hub.getClientCount(), 0);
+
+      const destroyedRes = new MockSseResponse();
+      destroyedRes.destroyed = true;
+      hub.registerClient(
+        createMockSseReq('already-destroyed', 'HEAD'),
+        destroyedRes as unknown as express.Response
+      );
+      assert.equal(destroyedRes.endCalled, false);
+      assert.equal(destroyedRes.statusCode, null);
+      assert.equal(hub.getClientCount(), 0);
+    } finally {
+      hub.close();
     }
   });
 
