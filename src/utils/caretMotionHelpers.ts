@@ -125,8 +125,38 @@ export function shouldPreserveSelectionOverlay(
   return editorFocused || hasContextMenu;
 }
 
-/** Layout-affecting CSS transition properties observed on the editor `<pre>` host. */
-export const PRE_LAYOUT_TRANSITION_PROPS = new Set([
+const INLINE_SYNTAX_TRANSITION_SELECTOR =
+  '.md-syntax-token, .md-heading-hash, .md-task-svg-wrap';
+
+interface TransitionTargetLike {
+  classList?: { contains?: (cls: string) => boolean };
+  closest?: (selector: string) => unknown;
+}
+
+/**
+ * 识别 transitionstart / transitionend 事件源是否属于行内 Markdown 语法微过渡节点
+ * （.md-syntax-token、.md-heading-hash、.md-task-svg-wrap）。
+ */
+export function isInlineSyntaxTransitionTarget(target: EventTarget | null): boolean {
+  if (!target || typeof target !== 'object') return false;
+  const el = target as TransitionTargetLike;
+  const contains = el.classList?.contains;
+  if (typeof contains === 'function') {
+    if (
+      contains.call(el.classList, 'md-syntax-token') ||
+      contains.call(el.classList, 'md-heading-hash') ||
+      contains.call(el.classList, 'md-task-svg-wrap')
+    ) {
+      return true;
+    }
+  }
+  if (typeof el.closest === 'function') {
+    return Boolean(el.closest(INLINE_SYNTAX_TRANSITION_SELECTOR));
+  }
+  return false;
+}
+
+export const LAYOUT_TRANSITION_PROPS = new Set([
   'font-size',
   'line-height',
   'width',
@@ -138,42 +168,7 @@ export const PRE_LAYOUT_TRANSITION_PROPS = new Set([
   'height',
 ]);
 
-/** CSS classes of inline syntax micro-transition nodes that are strut-immune in single-caret mode. */
-export const INLINE_SYNTAX_TRANSITION_CLASSES = [
-  'md-syntax-token',
-  'md-heading-hash',
-  'md-task-svg-wrap',
-] as const;
-
-const INLINE_SYNTAX_TRANSITION_SELECTOR =
-  '.md-syntax-token, .md-heading-hash, .md-task-svg-wrap';
-
-/**
- * 判断过渡事件目标节点是否属于行内语法微过渡节点（或其内部子节点）。
- */
-export function isInlineSyntaxMicroTransitionTarget(
-  target: EventTarget | null
-): boolean {
-  if (!target || typeof target !== 'object') return false;
-  const el = target as {
-    classList?: { contains?: (cls: string) => boolean };
-    closest?: (selector: string) => unknown;
-  };
-  if (el.classList && typeof el.classList.contains === 'function') {
-    for (let i = 0; i < INLINE_SYNTAX_TRANSITION_CLASSES.length; i++) {
-      if (el.classList.contains(INLINE_SYNTAX_TRANSITION_CLASSES[i])) {
-        return true;
-      }
-    }
-  }
-  if (typeof el.closest === 'function') {
-    return Boolean(el.closest(INLINE_SYNTAX_TRANSITION_SELECTOR));
-  }
-  return false;
-}
-
-export interface PreLayoutTransitionFilterInput {
-  propertyName: string;
+export interface LayoutTransitionFilterInput {
   target: EventTarget | null;
   hasSelection: boolean;
   hasActiveTable: boolean;
@@ -181,29 +176,28 @@ export interface PreLayoutTransitionFilterInput {
 }
 
 /**
- * 判断 `<pre>` 上捕获到的 `transitionstart` / `transitionend` 冒泡事件是否需要触发几何重测：
- * - 非布局属性直接忽略；
- * - 若事件源自 `.md-syntax-token` / `.md-heading-hash` / `.md-task-svg-wrap`，且当前处于单光标无选区
- *   且无激活表格工具栏锚点时，因单光标测量已通过 strut 免疫且容器高度由 ResizeObserver 覆盖，直接过滤；
- * - 多行/跨字符选区、活动表格工具栏或非语法节点的布局过渡则保留原有追踪与重测。
+ * 判定 <pre> 上捕获的冒泡过渡事件是否应直接忽略：
+ * - 单光标模式（无跨字符选区）且无活动表格/表格锚点重测需求时，忽略行内语法微过渡冒泡，
+ *   避免驱动 180-340ms 多帧 rAF 轮询或冗余单帧重测；
+ * - 多行选区、活动表格或非语法节点过渡仍正常放行。
  */
-export function shouldTrackPreLayoutTransition({
-  propertyName,
-  target,
-  hasSelection,
-  hasActiveTable,
-  hasTableAnchor,
-}: PreLayoutTransitionFilterInput): boolean {
-  if (!PRE_LAYOUT_TRANSITION_PROPS.has(propertyName)) {
+export function shouldIgnoreLayoutTransitionEvent(
+  input: LayoutTransitionFilterInput
+): boolean {
+  if (input.hasSelection || input.hasActiveTable || input.hasTableAnchor) {
     return false;
   }
-  if (
-    !hasSelection &&
-    !hasActiveTable &&
-    !hasTableAnchor &&
-    isInlineSyntaxMicroTransitionTarget(target)
-  ) {
+  return isInlineSyntaxTransitionTarget(input.target);
+}
+
+/**
+ * 综合属性白名单与事件源过滤判定本次 transitionstart/transitionend 是否需要调度几何追踪。
+ */
+export function shouldTrackLayoutTransitionEvent(
+  input: LayoutTransitionFilterInput & { propertyName: string }
+): boolean {
+  if (!LAYOUT_TRANSITION_PROPS.has(input.propertyName)) {
     return false;
   }
-  return true;
+  return !shouldIgnoreLayoutTransitionEvent(input);
 }

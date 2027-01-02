@@ -15,11 +15,42 @@ import { getUtf8ByteLength } from '../src/services/cloudSync/utf8Helpers';
 import { buildSnippet } from '../src/utils/searchSnippet';
 import { extractLineSentenceRanges } from '../src/utils/focusRangeHelpers';
 import { splitProseSentences } from '../src/utils/longSentenceHelpers';
+import {
+  normalizeVirtualPath as sharedNormalizeVirtualPath,
+  sortFileNodes as sharedSortFileNodes,
+  type SortableFileNode,
+} from '../src/utils/workspacePathUtils';
+import {
+  DEFAULT_SERVER_WORKSPACE_ID as workspaceDefaultServerId,
+  normalizeVirtualPath as clientNormalizeVirtualPath,
+  sortFileNodes as clientSortFileNodes,
+} from '../src/workspace/types';
+import { DEFAULT_SERVER_WORKSPACE_ID as docCacheDefaultServerId } from '../src/utils/docCache';
+import {
+  normalizeVirtualPath as serverNormalizeVirtualPath,
+  sortFileNodes as serverSortFileNodes,
+} from '../server/fsUtils';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 
 function readSource(relPath: string): string {
   return fs.readFileSync(path.join(ROOT, relPath), 'utf8');
+}
+
+function collectSourceFiles(relDir: string): string[] {
+  const results: string[] = [];
+  const walk = (absDir: string) => {
+    for (const entry of fs.readdirSync(absDir, { withFileTypes: true })) {
+      const fullPath = path.join(absDir, entry.name);
+      if (entry.isDirectory()) {
+        walk(fullPath);
+      } else if (/\.(ts|tsx|js|jsx|mjs|cjs)$/.test(entry.name)) {
+        results.push(path.relative(ROOT, fullPath).split(path.sep).join('/'));
+      }
+    }
+  };
+  walk(path.join(ROOT, relDir));
+  return results;
 }
 
 describe('跨模块共享纯工具单一真相来源与边界回归测试', () => {
@@ -223,6 +254,156 @@ describe('跨模块共享纯工具单一真相来源与边界回归测试', () =
       const serverSearchSrc = readSource('server/searchExecutor.ts');
       assert.doesNotMatch(serverSearchSrc, /\bfunction\s+buildSnippet\b/);
       assert.match(serverSearchSrc, /from\s+['"]\.\.\/src\/utils\/searchSnippet['"]/);
+
+      const workspacePathSrc = readSource('src/utils/workspacePathUtils.ts');
+      assert.doesNotMatch(
+        workspacePathSrc,
+        /from\s+['"](?:node:)?path['"]|require\(\s*['"](?:node:)?path['"]\s*\)/
+      );
+
+      const workspaceTypesSrc = readSource('src/workspace/types.ts');
+      assert.doesNotMatch(workspaceTypesSrc, /\bfunction\s+normalizeVirtualPath\b/);
+      assert.doesNotMatch(workspaceTypesSrc, /\bfunction\s+sortFileNodes\b/);
+      assert.match(workspaceTypesSrc, /from\s+['"]\.\.\/utils\/workspacePathUtils['"]/);
+
+      const serverFsUtilsSrc = readSource('server/fsUtils.ts');
+      assert.doesNotMatch(serverFsUtilsSrc, /\bfunction\s+normalizeVirtualPath\b/);
+      assert.doesNotMatch(serverFsUtilsSrc, /\bfunction\s+sortFileNodes\b/);
+      assert.match(serverFsUtilsSrc, /from\s+['"]\.\.\/src\/utils\/workspacePathUtils['"]/);
+    });
+
+    it('DEFAULT_SERVER_WORKSPACE_ID 仅在 src/workspace/types.ts 存在字面量定义且导出一致', () => {
+      assert.equal(workspaceDefaultServerId, 'server:default');
+      assert.equal(docCacheDefaultServerId, workspaceDefaultServerId);
+
+      const srcFiles = collectSourceFiles('src');
+      const literalDefFiles: string[] = [];
+      for (const relPath of srcFiles) {
+        const content = readSource(relPath);
+        if (/\bDEFAULT_SERVER_WORKSPACE_ID\s*=\s*['"]server:default['"]/.test(content)) {
+          literalDefFiles.push(relPath);
+        }
+      }
+      assert.deepEqual(literalDefFiles, ['src/workspace/types.ts']);
+
+      const docCacheSrc = readSource('src/utils/docCache.ts');
+      assert.match(docCacheSrc, /from\s+['"]\.\.\/workspace\/types['"]/);
+      const idbDocStoreSrc = readSource('src/utils/idbDocStore.ts');
+      assert.match(idbDocStoreSrc, /from\s+['"]\.\.\/workspace\/types['"]/);
+    });
+
+    it('src/ 下除 src/utils/clipboardHelpers.ts 外不再出现裸 navigator.clipboard.writeText 调用', () => {
+      const srcFiles = collectSourceFiles('src');
+      const rawClipboardCallFiles: string[] = [];
+      for (const relPath of srcFiles) {
+        const content = readSource(relPath);
+        if (/\bnavigator\.clipboard\.writeText\b/.test(content)) {
+          rawClipboardCallFiles.push(relPath);
+        }
+      }
+      assert.deepEqual(rawClipboardCallFiles, ['src/utils/clipboardHelpers.ts']);
+
+      const contextMenuSrc = readSource('src/components/ContextMenuPopover.tsx');
+      assert.match(contextMenuSrc, /from\s+['"]\.\.\/utils\/clipboardHelpers['"]/);
+      assert.match(contextMenuSrc, /\bcopyTextToClipboard\(/);
+
+      const findHookSrc = readSource('src/hooks/useFindReplaceAndNavigation.ts');
+      assert.match(findHookSrc, /from\s+['"]\.\.\/utils\/clipboardHelpers['"]/);
+      assert.match(findHookSrc, /\bcopyTextToClipboard\(/);
+      assert.doesNotMatch(findHookSrc, /\[useHubAndDocumentAnalysis\]/);
+    });
+  });
+
+  describe('workspacePathUtils: 跨端虚拟路径归一化与文件树排序一致性', () => {
+    it('前后端导出的 normalizeVirtualPath 与 sortFileNodes 为同一共享实现', () => {
+      assert.strictEqual(clientNormalizeVirtualPath, sharedNormalizeVirtualPath);
+      assert.strictEqual(serverNormalizeVirtualPath, sharedNormalizeVirtualPath);
+      assert.strictEqual(clientSortFileNodes, sharedSortFileNodes);
+      assert.strictEqual(serverSortFileNodes, sharedSortFileNodes);
+    });
+
+    it('normalizeVirtualPath 正确折叠相对路径、反斜杠、重复斜杠、根越界与空串，且与 path.posix.normalize 等价', () => {
+      const cases: Array<[string, string]> = [
+        ['', '/'],
+        ['/', '/'],
+        ['///', '/'],
+        ['.', '/'],
+        ['./', '/'],
+        ['..', '/'],
+        ['../../..', '/'],
+        ['/a/b/../../..', '/'],
+        ['../../a/b', '/a/b'],
+        ['/a/./b/../c/', '/a/c'],
+        ['a//b///c//', '/a/b/c'],
+        ['a\\b\\..\\c\\', '/a/c'],
+        ['\\foo\\.\\bar\\baz.md', '/foo/bar/baz.md'],
+        ['/notes/..hidden/file.md', '/notes/..hidden/file.md'],
+        ['notes/dir/sub/../../readme.md', '/notes/readme.md'],
+      ];
+
+      for (const [input, expected] of cases) {
+        assert.equal(
+          sharedNormalizeVirtualPath(input),
+          expected,
+          `normalizeVirtualPath(${JSON.stringify(input)})`
+        );
+
+        const posixNorm = path.posix.normalize(`/${input.replace(/\\/g, '/')}`);
+        const posixExpected =
+          posixNorm.length > 1 && posixNorm.endsWith('/') ? posixNorm.slice(0, -1) : posixNorm;
+        assert.equal(
+          sharedNormalizeVirtualPath(input),
+          posixExpected,
+          `应与 path.posix.normalize 等价: ${JSON.stringify(input)}`
+        );
+      }
+    });
+
+    it('sortFileNodes 保持目录优先，且大小写混合与数字自然排序在前后端完全一致', () => {
+      const fixture = (): SortableFileNode[] => [
+        { name: 'note10.md', type: 'file' },
+        { name: 'Beta.md', type: 'file' },
+        { name: 'alpha.md', type: 'file' },
+        { name: 'note2.md', type: 'file' },
+        { name: 'Gamma.md', type: 'file' },
+        { name: 'zeta', type: 'directory' },
+        { name: 'AlphaDir', type: 'directory' },
+        { name: 'dir10', type: 'directory' },
+        { name: 'dir2', type: 'directory' },
+      ];
+
+      const clientSorted = clientSortFileNodes(fixture());
+      const serverSorted = serverSortFileNodes(fixture());
+
+      assert.deepEqual(clientSorted, serverSorted);
+      assert.deepEqual(
+        clientSorted.map((n) => `${n.type}:${n.name}`),
+        [
+          'directory:AlphaDir',
+          'directory:dir2',
+          'directory:dir10',
+          'directory:zeta',
+          'file:alpha.md',
+          'file:Beta.md',
+          'file:Gamma.md',
+          'file:note2.md',
+          'file:note10.md',
+        ]
+      );
+
+      // sensitivity: 'base' 忽略大小写差异，同名不同大小写应保持稳定顺序（与默认大小写敏感区分）
+      const casePairs: SortableFileNode[] = [
+        { name: 'Readme.md', type: 'file' },
+        { name: 'readme.md', type: 'file' },
+      ];
+      assert.deepEqual(
+        serverSortFileNodes([...casePairs]).map((n) => n.name),
+        ['Readme.md', 'readme.md']
+      );
+      assert.deepEqual(
+        clientSortFileNodes([...casePairs]).map((n) => n.name),
+        ['Readme.md', 'readme.md']
+      );
     });
   });
 });

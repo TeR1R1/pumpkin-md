@@ -10,6 +10,10 @@ import {
   sanitizeExportUrl,
   type StandaloneHtmlExportOptions,
 } from '../src/workspace/htmlExport';
+import {
+  extractMathExpressionsFromLines,
+  getMathCacheKey,
+} from '../src/utils/mathExtractHelpers';
 import { DARK_PALETTES, LIGHT_PALETTES } from '../src/theme/palettes';
 import { FONT_STYLE_PRESETS } from '../src/theme/fonts';
 import { CALLOUT_THEMES, type CalloutType } from '../src/utils/richBlockHelpers';
@@ -243,6 +247,115 @@ describe('Standalone HTML export engine & security', () => {
     assert.ok(mathRes.html.includes('.katex'), 'Expected inlined KaTeX CSS rules');
   });
 
+  it('skips YAML Frontmatter, supports tilde/nested/unclosed code fences, and keeps print/export math extraction identical', async () => {
+    // 1. YAML Frontmatter 含行内与块级 $ 表达式时不得被采集
+    const frontmatterMathMd = [
+      '---',
+      'title: 定价 $x + y$ 与公式说明',
+      'formula: $$a^2 + b^2 = c^2$$',
+      'tags:',
+      '  - $alpha$',
+      '---',
+      '# 正文',
+      '这里没有数学公式，仅有普通货币 $100。',
+    ].join('\n');
+
+    assert.deepEqual(extractMathExpressions(frontmatterMathMd), []);
+    assert.deepEqual(extractMathExpressionsFromLines(frontmatterMathMd.split('\n')), []);
+    const fmHtmlRes = await buildStandaloneHtml(makeBaseOptions({ content: frontmatterMathMd }));
+    assert.equal(fmHtmlRes.hasMath, false);
+
+    // 2. ~~~ 与 4+ 字符反引号/波浪号嵌套围栏内的 $ 与 $$ 必须忽略，闭合后正文公式正常采集
+    const fencesMd = [
+      '---',
+      'note: $ignored_in_fm$',
+      '---',
+      '~~~bash',
+      'echo $HOME + $USER$',
+      '$$',
+      'x_{tilde} = 1',
+      '$$',
+      '~~~',
+      '',
+      '正文行内公式：$a + b$',
+      '',
+      '````markdown',
+      '内部短反引号与波浪号不得提前闭合外层 4 字符围栏：',
+      '```',
+      '$not_closed_by_3_backticks$',
+      '~~~',
+      '$$not_closed_by_3_tildes$$',
+      '````ts',
+      '$not_closed_by_info_string$',
+      '````',
+      '',
+      '~~~~text',
+      '~~~',
+      '$not_closed_by_3_tildes_in_4_tildes$',
+      '```',
+      '$$x_{nested}$$',
+      '~~~~',
+      '',
+      '$$c^2 = a^2 + b^2$$',
+      '',
+      '重复行内公式去重：$a + b$，以及同名块级公式：',
+      '$$',
+      'a + b',
+      '$$',
+    ].join('\n');
+
+    const expectedFencesMath = [
+      { expr: 'a + b', displayMode: false },
+      { expr: 'c^2 = a^2 + b^2', displayMode: true },
+      { expr: 'a + b', displayMode: true },
+    ];
+    assert.deepEqual(extractMathExpressions(fencesMd), expectedFencesMath);
+    assert.deepEqual(extractMathExpressionsFromLines(fencesMd.split('\n')), expectedFencesMath);
+    assert.equal(getMathCacheKey(' a + b ', false), 'I:a + b');
+    assert.equal(getMathCacheKey(' a + b ', true), 'D:a + b');
+
+    // 3. 未闭合反引号与波浪号围栏均延伸至文末，不误采后续公式
+    const unclosedBacktickMd = [
+      '前置公式：$p = 1$',
+      '```python',
+      'val = "$ignored_after_unclosed_backtick$"',
+      '$$ignored_block$$',
+    ].join('\n');
+    assert.deepEqual(extractMathExpressions(unclosedBacktickMd), [
+      { expr: 'p = 1', displayMode: false },
+    ]);
+    assert.deepEqual(extractMathExpressionsFromLines(unclosedBacktickMd.split('\n')), [
+      { expr: 'p = 1', displayMode: false },
+    ]);
+
+    const unclosedTildeMd = [
+      '前置公式：$q = 2$',
+      '~~~yaml',
+      'expr: $ignored_after_unclosed_tilde$',
+      '$$',
+      'ignored_multiline',
+      '$$',
+    ].join('\n');
+    assert.deepEqual(extractMathExpressions(unclosedTildeMd), [
+      { expr: 'q = 2', displayMode: false },
+    ]);
+    assert.deepEqual(extractMathExpressionsFromLines(unclosedTildeMd.split('\n')), [
+      { expr: 'q = 2', displayMode: false },
+    ]);
+
+    // 4. 未闭合的多行 $$ 块保持原有行为：不作为块级公式入队，继续扫描后续行
+    const unclosedDisplayMathMd = [
+      '$$',
+      '后续行内的有效公式：$r = 3$',
+    ].join('\n');
+    assert.deepEqual(extractMathExpressions(unclosedDisplayMathMd), [
+      { expr: 'r = 3', displayMode: false },
+    ]);
+    assert.deepEqual(extractMathExpressionsFromLines(unclosedDisplayMathMd.split('\n')), [
+      { expr: 'r = 3', displayMode: false },
+    ]);
+  });
+
   it('formats export filenames as 文档名-YYYY-MM-DD.html with illegal characters sanitized', () => {
     const fixedDate = new Date(2026, 11, 27);
     assert.equal(buildHtmlExportFilename('方案设计.md', fixedDate), '方案设计-2026-12-27.html');
@@ -404,5 +517,44 @@ describe('Publication-grade @media print, lazy loading, and UI restraint invaria
     const wsSrc = readSrc('src/hooks/useWorkspaceSync.ts');
     assert.doesNotMatch(appSrc, /import\s+[\s\S]*?from\s+['"][^'"]*htmlExport(?:\/[^'"]*)?['"]/);
     assert.doesNotMatch(wsSrc, /import\s+[\s\S]*?from\s+['"][^'"]*htmlExport(?:\/[^'"]*)?['"]/);
+
+    // Ensure PrintDocumentView and htmlExport/sanitizeAndMath share src/utils/mathExtractHelpers.ts
+    // without breaking lazy-loading boundaries or introducing explicit any
+    const mathHelperSrc = readSrc('src/utils/mathExtractHelpers.ts');
+    const printViewSrc = readSrc('src/components/PrintDocumentView.tsx');
+    assert.ok(
+      mathHelperSrc.split('\n').length < 600,
+      'Expected src/utils/mathExtractHelpers.ts to be < 600 lines'
+    );
+    assert.doesNotMatch(
+      mathHelperSrc,
+      /:\s*any\b|\bas\s+any\b|<any>/,
+      'Expected src/utils/mathExtractHelpers.ts to contain zero explicit any'
+    );
+    assert.doesNotMatch(
+      mathHelperSrc,
+      /from\s+['"][^'"]*(?:htmlExport|PrintDocumentView)/,
+      'mathExtractHelpers must stay a pure utility without depending on htmlExport or PrintDocumentView'
+    );
+    assert.match(
+      sanitizeSrc,
+      /from\s+['"]\.\.\/\.\.\/utils\/mathExtractHelpers['"]/,
+      'sanitizeAndMath.ts must import shared math extraction helpers'
+    );
+    assert.match(
+      printViewSrc,
+      /from\s+['"]\.\.\/utils\/mathExtractHelpers['"]/,
+      'PrintDocumentView.tsx must import shared math extraction helpers'
+    );
+    assert.doesNotMatch(
+      printViewSrc,
+      /function\s+collectMathForPrint\b/,
+      'PrintDocumentView.tsx must not duplicate collectMathForPrint'
+    );
+    assert.doesNotMatch(
+      printViewSrc,
+      /from\s+['"][^'"]*htmlExport(?:\/[^'"]*)?['"]/,
+      'PrintDocumentView.tsx must not depend on htmlExport modules'
+    );
   });
 });

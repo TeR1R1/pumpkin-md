@@ -12,7 +12,7 @@
     overscroll-behavior: none !important;
   }
 
-  /* 所有内部可滚动容器默认阻断滚动链向外部宿主穿透，替代全局非被动 wheel 监听 */
+  /* 统一由浏览器合成线程接管内部可滚动容器的边界防穿透，替代全局非被动 wheel 监听器 */
   .overflow-y-auto,
   .overflow-y-scroll,
   .overflow-x-auto,

@@ -11,6 +11,7 @@ import {
   stagePendingHeadingFoldCurtain,
 } from '../utils/headingFoldHelpers';
 import { getErrorMessage } from '../utils/errorHelpers';
+import { copyTextToClipboard } from '../utils/clipboardHelpers';
 import { findHeadingLineInContent } from '../utils/wikilinkHelpers';
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
 import type { WorkspaceSyncState } from './useWorkspaceSync';
@@ -327,15 +328,15 @@ export function useFindReplaceAndNavigation({
     id: string,
     msg = '已复制到剪贴板'
   ) => {
-    try {
-      await navigator.clipboard.writeText(text);
+    const copied = await copyTextToClipboard(text);
+    if (copied) {
       setCopiedId(id);
       showToast(msg);
       window.setTimeout(() => {
         setCopiedId((prev) => (prev === id ? null : prev));
       }, 1800);
-    } catch (err) {
-      console.warn('[useHubAndDocumentAnalysis] 复制到剪贴板失败:', err);
+    } else {
+      console.warn('[useFindReplaceAndNavigation] 复制到剪贴板失败');
       showToast('复制失败');
     }
   };
@@ -689,7 +690,7 @@ export function useFindReplaceAndNavigation({
       applyEditorEdit(nextContent, 0, 0);
       showToast(`已全部替换 ${count} 处`);
     } catch (err) {
-      console.warn('[useHubAndDocumentAnalysis] 正则全文替换失败:', err);
+      console.warn('[useFindReplaceAndNavigation] 正则全文替换失败:', err);
       showToast('正则替换失败');
     }
   };

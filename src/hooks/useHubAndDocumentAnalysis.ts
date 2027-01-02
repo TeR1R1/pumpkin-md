@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 
 import {
   shouldPreserveSelectionOverlay,
-  shouldTrackPreLayoutTransition,
+  shouldTrackLayoutTransitionEvent,
 } from '../utils/caretMotionHelpers';
 import {
   isTableAnchorWithinThreshold,
@@ -254,8 +254,11 @@ export function useHubAndDocumentAnalysis({
         if (!isComposingRef.current) {
           imeAnchorRectRef.current = measuredCaret;
           if (textareaRef.current) {
-            textareaRef.current.style.left = `${Math.max(0, measuredCaret.left)}px`;
-            textareaRef.current.style.top = `${Math.max(0, measuredCaret.top)}px`;
+            const s = textareaRef.current.style;
+            const nextLeft = `${Math.max(0, measuredCaret.left)}px`;
+            const nextTop = `${Math.max(0, measuredCaret.top)}px`;
+            if (s.left !== nextLeft) s.left = nextLeft;
+            if (s.top !== nextTop) s.top = nextTop;
           }
         }
         caretVisualStore.setVisualCaretRect(measuredCaret);
@@ -592,26 +595,21 @@ export function useHubAndDocumentAnalysis({
       });
     };
 
-    function shouldRespondToTransition(e: TransitionEvent): boolean {
-      return shouldTrackPreLayoutTransition({
+    const shouldTrackTransition = (e: TransitionEvent): boolean =>
+      shouldTrackLayoutTransitionEvent({
         propertyName: e.propertyName,
         target: e.target,
         hasSelection: hasSelectionRef.current,
         hasActiveTable: hasActiveTableRef.current,
         hasTableAnchor: tableToolbarAnchorRef.current !== null,
       });
-    }
 
     function handleTransitionStart(e: TransitionEvent) {
-      if (shouldRespondToTransition(e)) {
-        startBoundedTracking();
-      }
+      if (shouldTrackTransition(e)) startBoundedTracking();
     }
 
     function handleTransitionEnd(e: TransitionEvent) {
-      if (shouldRespondToTransition(e)) {
-        scheduleSingleMeasure();
-      }
+      if (shouldTrackTransition(e)) scheduleSingleMeasure();
     }
 
     scheduleSingleMeasureRef.current = scheduleSingleMeasure;

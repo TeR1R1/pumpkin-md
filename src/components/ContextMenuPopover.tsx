@@ -2,6 +2,7 @@ import React, { useRef } from 'react';
 import { motion, AnimatePresence, type Transition } from 'motion/react';
 import { ContextMenuState, OpenFileTab } from '../types/editor';
 import { stripMarkdownSyntax } from '../utils/textHelpers';
+import { copyTextToClipboard } from '../utils/clipboardHelpers';
 import { shallowEqualProps } from '../utils/memoHelpers';
 import { EDITOR_RADIUS_CLASSES, getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
@@ -161,9 +162,13 @@ export const ContextMenuPopover = React.memo(function ContextMenuPopover({
                   const endIdx = ta.selectionEnd;
                   if (s !== endIdx) {
                     const cutText = currentDoc.content.slice(s, endIdx);
-                    await navigator.clipboard.writeText(cutText).catch((err) => {
-                      console.warn('[ContextMenuPopover] 剪切写入剪贴板失败:', err);
-                    });
+                    const copied = await copyTextToClipboard(cutText);
+                    if (!copied) {
+                      console.warn('[ContextMenuPopover] 剪切写入剪贴板失败');
+                      showToast('剪切失败');
+                      setContextMenu(null);
+                      return;
+                    }
                     const nextVal =
                       currentDoc.content.slice(0, s) + currentDoc.content.slice(endIdx);
                     applyEditorEdit(nextVal, s, s, true);
@@ -189,10 +194,13 @@ export const ContextMenuPopover = React.memo(function ContextMenuPopover({
                   const textToCopy = contextMenu.hasSelection
                     ? contextMenu.selectedText
                     : currentDoc.content.split('\n')[cursorLine - 1] || '';
-                  await navigator.clipboard.writeText(textToCopy).catch((err) => {
-                    console.warn('[ContextMenuPopover] 复制写入剪贴板失败:', err);
-                  });
-                  showToast(contextMenu.hasSelection ? '已复制选中文本' : '已复制当前整行');
+                  const copied = await copyTextToClipboard(textToCopy);
+                  if (copied) {
+                    showToast(contextMenu.hasSelection ? '已复制选中文本' : '已复制当前整行');
+                  } else {
+                    console.warn('[ContextMenuPopover] 复制写入剪贴板失败');
+                    showToast('复制失败');
+                  }
                   setContextMenu(null);
                 }}
                 className={`w-full px-2.5 py-1.5 ${EDITOR_RADIUS_CLASSES.control} flex items-center justify-between hover:bg-[var(--surface-hover)] transition-colors cursor-pointer`}
@@ -208,10 +216,13 @@ export const ContextMenuPopover = React.memo(function ContextMenuPopover({
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={async () => {
                     const clean = stripMarkdownSyntax(contextMenu.selectedText);
-                    await navigator.clipboard.writeText(clean).catch((err) => {
-                      console.warn('[ContextMenuPopover] 纯文本复制写入剪贴板失败:', err);
-                    });
-                    showToast('已复制去语法纯文本');
+                    const copied = await copyTextToClipboard(clean);
+                    if (copied) {
+                      showToast('已复制去语法纯文本');
+                    } else {
+                      console.warn('[ContextMenuPopover] 纯文本复制写入剪贴板失败');
+                      showToast('复制失败');
+                    }
                     setContextMenu(null);
                   }}
                   className={`w-full px-2.5 py-1.5 ${EDITOR_RADIUS_CLASSES.control} flex items-center justify-between hover:bg-[var(--surface-hover)] transition-colors cursor-pointer`}

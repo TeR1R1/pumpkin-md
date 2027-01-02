@@ -232,13 +232,13 @@ export function useAppSlices(domains: AppDomainBundle) {
       flushDirtyDocs: (
         ...args: Parameters<WorkspaceSyncState['flushDirtyDocs']>
       ) => latestRef.current.workspaceSync.flushDirtyDocs(...args),
+      updateCursorAndSelectionMetrics: (
+        ...args: Parameters<DualLayerMetricsState['updateCursorAndSelectionMetrics']>
+      ) => latestRef.current.metrics.updateCursorAndSelectionMetrics(...args),
       beginDeferredProxyStyleWrite: () =>
         latestRef.current.metrics.beginDeferredProxyStyleWrite(),
       flushDeferredProxyStyleWrite: () =>
         latestRef.current.metrics.flushDeferredProxyStyleWrite(),
-      updateCursorAndSelectionMetrics: (
-        ...args: Parameters<DualLayerMetricsState['updateCursorAndSelectionMetrics']>
-      ) => latestRef.current.metrics.updateCursorAndSelectionMetrics(...args),
       handleEditorMouseDown: (
         ...args: Parameters<DualLayerInteractionsState['handleEditorMouseDown']>
       ) => latestRef.current.interactions.handleEditorMouseDown(...args),
@@ -794,9 +794,9 @@ export function useAppSlices(domains: AppDomainBundle) {
       docLayoutHeights: editorState.docLayoutHeights,
       activePalette: editorState.activePalette,
       saveFileToDisk: actions.saveFileToDisk,
+      updateCursorAndSelectionMetrics: actions.updateCursorAndSelectionMetrics,
       beginDeferredProxyStyleWrite: actions.beginDeferredProxyStyleWrite,
       flushDeferredProxyStyleWrite: actions.flushDeferredProxyStyleWrite,
-      updateCursorAndSelectionMetrics: actions.updateCursorAndSelectionMetrics,
       handleEditorMouseDown: actions.handleEditorMouseDown,
       handleEditorMouseMove: actions.handleEditorMouseMove,
       handleEditorMouseUp: actions.handleEditorMouseUp,

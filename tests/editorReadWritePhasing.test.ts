@@ -6,8 +6,8 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { resolveLineMeasureTargets } from '../src/utils/caretDomMeasure';
 import {
-  isInlineSyntaxMicroTransitionTarget,
-  shouldTrackPreLayoutTransition,
+  isInlineSyntaxTransitionTarget,
+  shouldTrackLayoutTransitionEvent,
 } from '../src/utils/caretMotionHelpers';
 import {
   animateInlinePushTail,
@@ -1150,12 +1150,12 @@ describe('行内语法微过渡冒泡过滤与 CSS 防滚动穿透守卫', () =>
     const taskSvgChild = makeEl([], true);
     const preHost = makeEl(['editor-sync-layer']);
 
-    assert.equal(isInlineSyntaxMicroTransitionTarget(syntaxToken), true);
-    assert.equal(isInlineSyntaxMicroTransitionTarget(headingHash), true);
-    assert.equal(isInlineSyntaxMicroTransitionTarget(taskSvgWrap), true);
-    assert.equal(isInlineSyntaxMicroTransitionTarget(taskSvgChild), true);
-    assert.equal(isInlineSyntaxMicroTransitionTarget(preHost), false);
-    assert.equal(isInlineSyntaxMicroTransitionTarget(null), false);
+    assert.equal(isInlineSyntaxTransitionTarget(syntaxToken), true);
+    assert.equal(isInlineSyntaxTransitionTarget(headingHash), true);
+    assert.equal(isInlineSyntaxTransitionTarget(taskSvgWrap), true);
+    assert.equal(isInlineSyntaxTransitionTarget(taskSvgChild), true);
+    assert.equal(isInlineSyntaxTransitionTarget(preHost), false);
+    assert.equal(isInlineSyntaxTransitionTarget(null), false);
 
     // 单光标、无选区、无活动表格 -> 语法微过渡全部被过滤
     for (const [target, prop] of [
@@ -1167,7 +1167,7 @@ describe('行内语法微过渡冒泡过滤与 CSS 防滚动穿透守卫', () =>
       [taskSvgChild, 'width'],
     ] as const) {
       assert.equal(
-        shouldTrackPreLayoutTransition({
+        shouldTrackLayoutTransitionEvent({
           propertyName: prop,
           target,
           hasSelection: false,
@@ -1180,7 +1180,7 @@ describe('行内语法微过渡冒泡过滤与 CSS 防滚动穿透守卫', () =>
 
     // 存在选区或活动表格/表格锚点 -> 放行语法微过渡以保持选区与表格工具栏同步
     assert.equal(
-      shouldTrackPreLayoutTransition({
+      shouldTrackLayoutTransitionEvent({
         propertyName: 'font-size',
         target: syntaxToken,
         hasSelection: true,
@@ -1190,7 +1190,7 @@ describe('行内语法微过渡冒泡过滤与 CSS 防滚动穿透守卫', () =>
       true
     );
     assert.equal(
-      shouldTrackPreLayoutTransition({
+      shouldTrackLayoutTransitionEvent({
         propertyName: 'font-size',
         target: syntaxToken,
         hasSelection: false,
@@ -1200,7 +1200,7 @@ describe('行内语法微过渡冒泡过滤与 CSS 防滚动穿透守卫', () =>
       true
     );
     assert.equal(
-      shouldTrackPreLayoutTransition({
+      shouldTrackLayoutTransitionEvent({
         propertyName: 'width',
         target: taskSvgWrap,
         hasSelection: false,
@@ -1212,7 +1212,7 @@ describe('行内语法微过渡冒泡过滤与 CSS 防滚动穿透守卫', () =>
 
     // 非语法节点布局过渡 -> 始终放行；非布局属性（opacity/color）-> 始终忽略
     assert.equal(
-      shouldTrackPreLayoutTransition({
+      shouldTrackLayoutTransitionEvent({
         propertyName: 'font-size',
         target: preHost,
         hasSelection: false,
@@ -1222,7 +1222,7 @@ describe('行内语法微过渡冒泡过滤与 CSS 防滚动穿透守卫', () =>
       true
     );
     assert.equal(
-      shouldTrackPreLayoutTransition({
+      shouldTrackLayoutTransitionEvent({
         propertyName: 'opacity',
         target: preHost,
         hasSelection: true,
@@ -1236,7 +1236,7 @@ describe('行内语法微过渡冒泡过滤与 CSS 防滚动穿透守卫', () =>
       path.resolve('src/hooks/useHubAndDocumentAnalysis.ts'),
       'utf8'
     );
-    assert.match(hubSrc, /shouldTrackPreLayoutTransition/);
+    assert.match(hubSrc, /shouldTrackLayoutTransitionEvent/);
     assert.match(hubSrc, /new ResizeObserver/);
   });
 

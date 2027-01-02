@@ -130,6 +130,9 @@ export function useScrollAndReadingProgress({
     }, 600);
   }, []);
 
+  // 滚动防穿透已由原生 CSS overscroll-behavior: contain（及根节点 overscroll-behavior: none）在合成线程接管，
+  // 不再在 window 上注册非被动 wheel 监听器，避免阻塞异步滚动。
+
   return {
     isScrolling,
     setIsScrolling,
