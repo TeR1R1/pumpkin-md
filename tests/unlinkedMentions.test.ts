@@ -180,6 +180,135 @@ describe('词法安全的未链接提及扫描引擎', () => {
     assert.equal(limited[1].matchedText, '设计规范');
     assert.equal(limited[1].isAliasMatch, true);
   });
+
+  it('严格跳过 4 反引号嵌套 3 反引号、~~~markdown 嵌套 3 反引号及 CRLF 嵌套围栏代码块内的提及', () => {
+    const terms = buildUnlinkedMentionTerms("/TeRiRi's Home/DesignDoc.md", '# DesignDoc');
+
+    // 1. 4 反引号嵌套 3 反引号 + 含信息字符串的伪闭合行
+    const nestedBackticksDoc = [
+      '外层前正文提及 DesignDoc。',
+      '````markdown',
+      '```ts',
+      '// 代码块内注释提及 DesignDoc 不应命中',
+      '```',
+      '````not-a-close',
+      '仍处于 4 反引号围栏内的 DesignDoc 不应命中',
+      '````   ',
+      '外层后正文提及 DesignDoc。',
+    ].join('\n');
+
+    const backtickMentions = findUnlinkedMentionsInContent(
+      "/TeRiRi's Home/示例1.md",
+      nestedBackticksDoc,
+      terms
+    );
+    assert.deepEqual(
+      backtickMentions.map((m) => ({
+        line: m.line,
+        matchedText: m.matchedText,
+        slice: nestedBackticksDoc.slice(m.offset, m.offset + m.length),
+      })),
+      [
+        { line: 1, matchedText: 'DesignDoc', slice: 'DesignDoc' },
+        { line: 9, matchedText: 'DesignDoc', slice: 'DesignDoc' },
+      ]
+    );
+
+    const patchedBackticks = applyUnlinkedMentionLinksToContent(
+      nestedBackticksDoc,
+      backtickMentions,
+      'DesignDoc'
+    );
+    assert.equal(patchedBackticks.changed, true);
+    assert.equal(patchedBackticks.replacementCount, 2);
+    assert.equal(
+      patchedBackticks.content,
+      [
+        '外层前正文提及 [[DesignDoc]]。',
+        '````markdown',
+        '```ts',
+        '// 代码块内注释提及 DesignDoc 不应命中',
+        '```',
+        '````not-a-close',
+        '仍处于 4 反引号围栏内的 DesignDoc 不应命中',
+        '````   ',
+        '外层后正文提及 [[DesignDoc]]。',
+      ].join('\n')
+    );
+
+    // 2. ~~~markdown 嵌套 3 反引号 + 单行带反引号信息字符串不误开围栏
+    const nestedTildeDoc = [
+      '```inline DesignDoc``` 之后的 DesignDoc 应被正常识别。',
+      '~~~markdown',
+      '```ts',
+      'const doc = "DesignDoc";',
+      '```',
+      '内层闭合后仍在外层波浪线围栏中的 DesignDoc 不应命中',
+      '~~~',
+      '波浪线围栏结束后的 DesignDoc 应命中。',
+    ].join('\n');
+
+    const tildeMentions = findUnlinkedMentionsInContent(
+      "/TeRiRi's Home/示例2.md",
+      nestedTildeDoc,
+      terms
+    );
+    assert.deepEqual(
+      tildeMentions.map((m) => ({
+        line: m.line,
+        matchedText: m.matchedText,
+        slice: nestedTildeDoc.slice(m.offset, m.offset + m.length),
+      })),
+      [
+        { line: 1, matchedText: 'DesignDoc', slice: 'DesignDoc' },
+        { line: 8, matchedText: 'DesignDoc', slice: 'DesignDoc' },
+      ]
+    );
+
+    // 3. CRLF 换行符下的嵌套围栏与精确偏移切片
+    const crlfDoc = [
+      'CRLF 开头提及 DesignDoc',
+      '````markdown',
+      '```js',
+      '// CRLF 嵌套代码块内的 DesignDoc 不应命中',
+      '```',
+      '````  ',
+      'CRLF 结尾提及 DesignDoc',
+    ].join('\r\n');
+
+    const crlfMentions = findUnlinkedMentionsInContent(
+      "/TeRiRi's Home/示例3.md",
+      crlfDoc,
+      terms
+    );
+    assert.deepEqual(
+      crlfMentions.map((m) => ({
+        line: m.line,
+        matchedText: m.matchedText,
+        slice: crlfDoc.slice(m.offset, m.offset + m.length),
+      })),
+      [
+        { line: 1, matchedText: 'DesignDoc', slice: 'DesignDoc' },
+        { line: 7, matchedText: 'DesignDoc', slice: 'DesignDoc' },
+      ]
+    );
+
+    const patchedCrlf = applyUnlinkedMentionLinksToContent(crlfDoc, crlfMentions, 'DesignDoc');
+    assert.equal(patchedCrlf.changed, true);
+    assert.equal(patchedCrlf.replacementCount, 2);
+    assert.equal(
+      patchedCrlf.content,
+      [
+        'CRLF 开头提及 [[DesignDoc]]',
+        '````markdown',
+        '```js',
+        '// CRLF 嵌套代码块内的 DesignDoc 不应命中',
+        '```',
+        '````  ',
+        'CRLF 结尾提及 [[DesignDoc]]',
+      ].join('\r\n')
+    );
+  });
 });
 
 describe('单条/批量转双链与撤销闭环', () => {
