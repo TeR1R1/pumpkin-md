@@ -9,10 +9,11 @@ import { collectTreeFileMtimes } from './workspacePerfHelpers';
 import { analyzeWordCountAndTags } from './richBlockHelpers';
 import { findYamlFrontmatterEndLine } from './frontmatterAndFootnoteHelpers';
 import {
-  doesWikilinkMatchDoc,
+  buildWikilinkTargetIndex,
   extractWikilinksFromContent,
   getDocDisplayTitle,
   isWikilinkScannableDoc,
+  matchWikilinkTargets,
   type WikilinkOccurrence,
 } from './wikilinkHelpers';
 
@@ -60,6 +61,8 @@ export const SERENDIPITY_FILTER_OPTIONS: readonly SerendipityFilterOptionMeta[] 
 
 export const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
+const ZH_CN_COLLATOR = new Intl.Collator('zh-CN');
+
 /**
  * 基于文档路径生成稳定的 0~360° 方位角（FNV-1a 32-bit），
  * 确保每篇笔记在光学罗盘刻度环上拥有固定可识别的星点方位。
@@ -103,16 +106,15 @@ export function formatDaysSinceModified(days: number | null): string {
 }
 
 /**
- * 去除 YAML Frontmatter、围栏代码块与常见 Markdown 语法标记，
- * 提取前 2~3 行纯净正文摘要用于罗盘底部卡片预检。
+ * 基于已切分的行数组去除 YAML Frontmatter、围栏代码块与常见 Markdown 语法标记，
+ * 提取前 2~3 行纯净正文摘要，避免与字数/标签分析重复执行 `split(/\r?\n/)`。
  */
-export function stripMarkdownForExcerpt(
-  content: string,
+function stripMarkdownLinesForExcerpt(
+  rawLines: readonly string[],
   maxLines = 3,
   maxChars = 156
 ): string {
-  if (!content || !content.trim()) return '';
-  const rawLines = content.split(/\r?\n/);
+  if (rawLines.length === 0) return '';
   const fmEnd = findYamlFrontmatterEndLine(rawLines);
   const startIdx = fmEnd >= 0 ? fmEnd + 1 : 0;
 
@@ -159,21 +161,33 @@ export function stripMarkdownForExcerpt(
       text = text.slice(1, -1).replace(/\s*\|\s*/g, ' · ');
     }
     // Strip images ![alt](url) -> alt or empty
-    text = text.replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1');
+    if (text.includes('![')) {
+      text = text.replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1');
+    }
     // Strip markdown links [label](url) -> label
-    text = text.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
+    if (text.includes('](')) {
+      text = text.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
+    }
     // Strip wikilink embeds & wikilinks ![[target|alias]] or [[target|alias]] -> alias or target
-    text = text.replace(/!?\[\[([^\]|#]+)(?:#[^\]|]+)?(?:\|([^\]]+))?\]\]/g, (_m, target, alias) =>
-      (alias || target || '').trim()
-    );
+    if (text.includes('[[')) {
+      text = text.replace(/!?\[\[([^\]|#]+)(?:#[^\]|]+)?(?:\|([^\]]+))?\]\]/g, (_m, target, alias) =>
+        (alias || target || '').trim()
+      );
+    }
     // Strip inline math & inline code ticks
-    text = text.replace(/\$([^$\n]+)\$/g, '$1');
-    text = text.replace(/`([^`]+)`/g, '$1');
+    if (text.includes('$')) {
+      text = text.replace(/\$([^$\n]+)\$/g, '$1');
+    }
+    if (text.includes('`')) {
+      text = text.replace(/`([^`]+)`/g, '$1');
+    }
     // Strip bold/italic/strikethrough/highlight markers
     text = text.replace(/(\*\*|__|~~|==)(.*?)\1/g, '$2');
     text = text.replace(/(?<!\w)([*_])([^*_\n]+)\1(?!\w)/g, '$2');
     // Strip HTML tags
-    text = text.replace(/<\/?[a-zA-Z][^>]*>/g, '');
+    if (text.includes('<')) {
+      text = text.replace(/<\/?[a-zA-Z][^>]*>/g, '');
+    }
     text = text.replace(/\s+/g, ' ').trim();
 
     if (!text) continue;
@@ -193,6 +207,49 @@ export function stripMarkdownForExcerpt(
   }
 
   return cleanedLines.join('\n');
+}
+
+/**
+ * 去除 YAML Frontmatter、围栏代码块与常见 Markdown 语法标记，
+ * 提取前 2~3 行纯净正文摘要用于罗盘底部卡片预检。
+ */
+export function stripMarkdownForExcerpt(
+  content: string,
+  maxLines = 3,
+  maxChars = 156
+): string {
+  if (!content || !content.trim()) return '';
+  return stripMarkdownLinesForExcerpt(content.split(/\r?\n/), maxLines, maxChars);
+}
+
+interface SerendipityDocMetricsCacheEntry {
+  readonly content: string;
+  readonly wordCount: number;
+  readonly tags: readonly string[];
+  readonly excerpt: string;
+}
+
+const serendipityDocMetricsCacheByWorkspace = new Map<
+  string,
+  Map<string, SerendipityDocMetricsCacheEntry>
+>();
+
+/**
+ * 清理指定工作区或全部工作区的罗盘文档轻量指标缓存（用于切换工作区或单元测试隔离）。
+ */
+export function clearSerendipityMetricsCache(workspaceId?: string): void {
+  if (workspaceId === undefined) {
+    serendipityDocMetricsCacheByWorkspace.clear();
+  } else {
+    serendipityDocMetricsCacheByWorkspace.delete(workspaceId);
+  }
+}
+
+/**
+ * 返回指定工作区当前缓存的文档轻量指标条目数量（用于诊断与测试校验）。
+ */
+export function getSerendipityMetricsCacheSize(workspaceId: string): number {
+  return serendipityDocMetricsCacheByWorkspace.get(workspaceId)?.size ?? 0;
 }
 
 export interface BuildSerendipityCorpusInput {
@@ -261,8 +318,11 @@ export function buildSerendipityCorpus(
     });
   }
 
-  const allPaths = Array.from(pathSet).sort((a, b) => a.localeCompare(b, 'zh-CN'));
-  if (allPaths.length === 0) return [];
+  const allPaths = Array.from(pathSet).sort(ZH_CN_COLLATOR.compare);
+  if (allPaths.length === 0) {
+    serendipityDocMetricsCacheByWorkspace.delete(workspaceId);
+    return [];
+  }
 
   // Map pre-extracted wikilinks by path (fallback to extracting from content if not in indexedWikilinkDocs)
   const linksByPath = new Map<string, readonly WikilinkOccurrence[]>();
@@ -278,7 +338,7 @@ export function buildSerendipityCorpus(
     }
   }
 
-  // Compute outgoing (non-self) and incoming link counts across the entire workspace
+  // Compute outgoing (non-self) and incoming link counts via O(N) normalized reverse index
   const outgoingCountByPath = new Map<string, number>();
   const incomingCountByPath = new Map<string, number>();
   for (const filePath of allPaths) {
@@ -286,40 +346,67 @@ export function buildSerendipityCorpus(
     incomingCountByPath.set(filePath, 0);
   }
 
+  const targetIndex = buildWikilinkTargetIndex(allPaths);
+
   for (const sourcePath of allPaths) {
     const links = linksByPath.get(sourcePath) ?? [];
     if (links.length === 0) continue;
 
     let nonSelfOutgoing = 0;
     for (const occ of links) {
-      if (!occ.target || doesWikilinkMatchDoc(occ.target, sourcePath)) {
+      if (!occ.target) {
+        continue;
+      }
+      const matchedPaths = matchWikilinkTargets(occ.target, targetIndex);
+      if (matchedPaths.includes(sourcePath)) {
         continue;
       }
       nonSelfOutgoing++;
-      for (const targetPath of allPaths) {
-        if (targetPath === sourcePath) continue;
-        if (doesWikilinkMatchDoc(occ.target, targetPath)) {
-          incomingCountByPath.set(targetPath, (incomingCountByPath.get(targetPath) ?? 0) + 1);
-        }
+      for (const targetPath of matchedPaths) {
+        incomingCountByPath.set(targetPath, (incomingCountByPath.get(targetPath) ?? 0) + 1);
       }
     }
     outgoingCountByPath.set(sourcePath, nonSelfOutgoing);
   }
 
+  let workspaceCache = serendipityDocMetricsCacheByWorkspace.get(workspaceId);
+  if (!workspaceCache) {
+    workspaceCache = new Map<string, SerendipityDocMetricsCacheEntry>();
+    serendipityDocMetricsCacheByWorkspace.set(workspaceId, workspaceCache);
+  }
+
   const records: SerendipityDocRecord[] = [];
   for (const filePath of allPaths) {
     const content = contentByPath.get(filePath) ?? '';
-    const lines = content ? content.split(/\r?\n/) : [];
-    const stats = lines.length > 0 ? analyzeWordCountAndTags(lines) : null;
+    let metrics = workspaceCache.get(filePath);
+    if (!metrics || metrics.content !== content) {
+      if (content) {
+        const lines = content.split(/\r?\n/);
+        const stats = analyzeWordCountAndTags(lines);
+        const tags = stats.tagList.map((item) => item.tag.replace(/^#/, '')).filter(Boolean);
+        metrics = {
+          content,
+          wordCount: stats.wordCount,
+          tags,
+          excerpt: stripMarkdownLinesForExcerpt(lines, 3, 156),
+        };
+      } else {
+        metrics = {
+          content: '',
+          wordCount: 0,
+          tags: [],
+          excerpt: '',
+        };
+      }
+      workspaceCache.set(filePath, metrics);
+    }
+
     const mtimeMs = treeMtimes.get(filePath) ?? 0;
     const daysSinceModified =
       mtimeMs > 0 ? Math.max(0, Math.floor((nowMs - mtimeMs) / MS_PER_DAY)) : null;
 
     const outgoingLinkCount = outgoingCountByPath.get(filePath) ?? 0;
     const incomingLinkCount = incomingCountByPath.get(filePath) ?? 0;
-    const tags = stats
-      ? stats.tagList.map((item) => item.tag.replace(/^#/, '')).filter(Boolean)
-      : [];
 
     records.push({
       path: filePath,
@@ -327,14 +414,21 @@ export function buildSerendipityCorpus(
       title: getDocDisplayTitle(filePath),
       mtimeMs,
       daysSinceModified,
-      wordCount: stats ? stats.wordCount : 0,
-      tags,
-      excerpt: stripMarkdownForExcerpt(content, 3, 156),
+      wordCount: metrics.wordCount,
+      tags: metrics.tags,
+      excerpt: metrics.excerpt,
       outgoingLinkCount,
       incomingLinkCount,
       isOrphan: outgoingLinkCount === 0 && incomingLinkCount === 0,
       azimuthDeg: computeDeterministicAzimuthDeg(filePath),
     });
+  }
+
+  // 清理已从工作区删除或移除的陈旧文档路径，防止缓存内存滞留
+  for (const cachedPath of workspaceCache.keys()) {
+    if (!pathSet.has(cachedPath)) {
+      workspaceCache.delete(cachedPath);
+    }
   }
 
   return records;

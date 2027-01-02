@@ -17,6 +17,7 @@ import {
   isWikilinkScannableDoc,
   normalizeWikilinkTarget,
   parseWikilinkTarget,
+  stripNoteExtension,
   type BacklinkItem,
   type CodeFenceState,
   type UnlinkedMentionItem,
@@ -43,6 +44,133 @@ export function doesWikilinkMatchDoc(target: string, docPath: string): boolean {
   const normFileName = getDocFileName(docPath).trim().toLowerCase();
   const rawLower = parseWikilinkTarget(target).target.trim().toLowerCase();
   return normTarget === normStem || rawLower === normFileName;
+}
+
+export interface WikilinkTargetIndex {
+  /** 归一化完整路径及含 `/` 的斜杠后缀 -> 匹配文档路径列表 */
+  readonly byPathOrSuffix: ReadonlyMap<string, readonly string[]>;
+  /** 归一化无扩展名标题 -> 匹配文档路径列表 */
+  readonly byStem: ReadonlyMap<string, readonly string[]>;
+  /** 归一化文件名（含扩展名）-> 匹配文档路径列表 */
+  readonly byFileName: ReadonlyMap<string, readonly string[]>;
+}
+
+const EMPTY_WIKILINK_MATCHES: readonly string[] = [];
+
+function appendIndexBucket(
+  map: Map<string, string[]>,
+  key: string,
+  docPath: string
+): void {
+  if (!key) return;
+  const bucket = map.get(key);
+  if (bucket) {
+    bucket.push(docPath);
+  } else {
+    map.set(key, [docPath]);
+  }
+}
+
+/**
+ * 为全库文档路径预建 O(N) 规范化双链反向索引（三张哈希表：路径及斜杠后缀、无扩展名标题、文件名），
+ * 供 `matchWikilinkTargets` 在 O(1) 均摊时间内返回与 `doesWikilinkMatchDoc` 完全等价的目标路径集合。
+ */
+export function buildWikilinkTargetIndex(
+  docPaths: readonly string[]
+): WikilinkTargetIndex {
+  const byPathOrSuffix = new Map<string, string[]>();
+  const byStem = new Map<string, string[]>();
+  const byFileName = new Map<string, string[]>();
+  const seenPaths = new Set<string>();
+
+  for (const docPath of docPaths) {
+    if (!docPath || seenPaths.has(docPath)) continue;
+    seenPaths.add(docPath);
+
+    const normPath = normalizeWikilinkTarget(docPath);
+    if (normPath) {
+      appendIndexBucket(byPathOrSuffix, normPath, docPath);
+      let slashIdx = normPath.indexOf('/');
+      while (slashIdx >= 0) {
+        const suffix = normPath.slice(slashIdx + 1);
+        if (suffix.includes('/')) {
+          appendIndexBucket(byPathOrSuffix, suffix, docPath);
+        }
+        slashIdx = normPath.indexOf('/', slashIdx + 1);
+      }
+    }
+
+    const normStem = getDocDisplayTitle(docPath).trim().toLowerCase();
+    if (normStem) {
+      appendIndexBucket(byStem, normStem, docPath);
+    }
+
+    const normFileName = getDocFileName(docPath).trim().toLowerCase();
+    if (normFileName) {
+      appendIndexBucket(byFileName, normFileName, docPath);
+    }
+  }
+
+  return {
+    byPathOrSuffix,
+    byStem,
+    byFileName,
+  };
+}
+
+/**
+ * 使用预建的 `WikilinkTargetIndex` 查询与给定双链目标字符串匹配的去重文档路径列表，
+ * 语义与逐一调用 `doesWikilinkMatchDoc(target, docPath)` 100% 等价。
+ */
+export function matchWikilinkTargets(
+  target: string,
+  index: WikilinkTargetIndex
+): readonly string[] {
+  const parsedTarget = parseWikilinkTarget(target).target.trim();
+  if (!parsedTarget) return EMPTY_WIKILINK_MATCHES;
+
+  let normalized = parsedTarget;
+  if (normalized.includes('\\')) {
+    normalized = normalized.replace(/\\/g, '/');
+  }
+  if (normalized.charCodeAt(0) === 47 /* / */) {
+    normalized = normalized.replace(/^\/+/, '');
+  }
+  if (normalized.length > 0 && normalized.charCodeAt(normalized.length - 1) === 47 /* / */) {
+    normalized = normalized.replace(/\/+$/, '');
+  }
+  const normTarget = (
+    normalized.includes('.') ? stripNoteExtension(normalized) : normalized
+  ).toLowerCase();
+  if (!normTarget) return EMPTY_WIKILINK_MATCHES;
+
+  if (normTarget.includes('/')) {
+    return index.byPathOrSuffix.get(normTarget) ?? EMPTY_WIKILINK_MATCHES;
+  }
+
+  const rawLower = parsedTarget.toLowerCase();
+  const pathMatches = index.byPathOrSuffix.get(normTarget);
+  const stemMatches = index.byStem.get(normTarget);
+  const fileNameMatches = index.byFileName.get(rawLower);
+
+  const nonEmptyCount =
+    (pathMatches ? 1 : 0) + (stemMatches ? 1 : 0) + (fileNameMatches ? 1 : 0);
+  if (nonEmptyCount === 0) return EMPTY_WIKILINK_MATCHES;
+  if (nonEmptyCount === 1) {
+    return pathMatches ?? stemMatches ?? fileNameMatches ?? EMPTY_WIKILINK_MATCHES;
+  }
+
+  const merged = new Set<string>();
+  if (pathMatches) {
+    for (const p of pathMatches) merged.add(p);
+  }
+  if (stemMatches) {
+    for (const p of stemMatches) merged.add(p);
+  }
+  if (fileNameMatches) {
+    for (const p of fileNameMatches) merged.add(p);
+  }
+  return Array.from(merged);
 }
 
 /**

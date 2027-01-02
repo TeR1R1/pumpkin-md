@@ -6,10 +6,12 @@ import type { ColorPresetId, FileNode } from '../src/types/editor.ts';
 import {
   MS_PER_DAY,
   buildSerendipityCorpus,
+  clearSerendipityMetricsCache,
   computeCompassNeedleTargetAngle,
   extractWorkspaceTagSummary,
   filterSerendipityCandidates,
   getSerendipityEmptyStateMessage,
+  getSerendipityMetricsCacheSize,
   isCompassInteractiveControl,
   pickNextSerendipityCandidate,
   resolveCompassFilterTabKeyNav,
@@ -31,7 +33,12 @@ import {
   type GlobalShortcutsContext,
   type GlobalKeyDownEventLike,
 } from '../src/hooks/useGlobalShortcuts.ts';
-import { extractWikilinksFromContent } from '../src/utils/wikilinkHelpers.ts';
+import {
+  buildWikilinkTargetIndex,
+  doesWikilinkMatchDoc,
+  extractWikilinksFromContent,
+  matchWikilinkTargets,
+} from '../src/utils/wikilinkHelpers.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 
@@ -561,5 +568,295 @@ describe('光学漫游罗盘纯键盘交互闭环与无障碍语义契约', () =
 
     // 快捷键速查面板「视图与排版」收录 Ctrl / Cmd + Alt + S
     assert.match(shortcutsSrc, /Ctrl \/ Cmd \+ Alt \+ S[\s\S]{0,80}光学漫游罗盘/);
+  });
+});
+
+describe('O(N) 规范化双链反向索引、增量指标缓存与磁针 DOM ref 直写契约', () => {
+  it('buildWikilinkTargetIndex + matchWikilinkTargets 与 doesWikilinkMatchDoc 在全边界场景 100% 等价', () => {
+    const docPaths = [
+      'root.md',
+      'README.txt',
+      'MixedCase.MD',
+      'notes/guide.md',
+      'notes/sub/guide.md',
+      'projects/alpha/guide.md',
+      'projects/beta/sub/guide.md',
+      'dup/a/shared.md',
+      'dup/b/shared.md',
+      'dup/b/shared.txt',
+      'notes/c#sharp.md',
+      'notes/ spaced .md',
+      'archive/2025/计划.markdown',
+    ];
+
+    const index = buildWikilinkTargetIndex([...docPaths, 'root.md']);
+
+    const targets = [
+      '',
+      '   ',
+      '#only-heading',
+      'root',
+      'root.md',
+      'ROOT.MD',
+      '/root',
+      '/root.md/',
+      'readme',
+      'README.txt',
+      'readme.TXT',
+      'readme.md',
+      'mixedcase',
+      'MixedCase.md',
+      'guide',
+      'GUIDE',
+      'guide.md',
+      'guide#intro',
+      'sub/guide',
+      'sub/guide.md',
+      'SUB/GUIDE.MD#section-1',
+      'notes/sub/guide',
+      'projects/beta/sub/guide.md',
+      'sub\\guide',
+      '/sub/guide/',
+      'alpha/guide',
+      'shared',
+      'shared.md',
+      'shared.txt',
+      'a/shared',
+      'b/shared.txt',
+      'dup/b/shared',
+      'c',
+      'c#sharp',
+      'c#sharp.md',
+      'notes/c',
+      'spaced',
+      ' spaced .md',
+      '计划',
+      '2025/计划',
+      '2025/计划.markdown',
+      'nonexistent',
+      'missing/path/doc',
+    ];
+
+    for (const target of targets) {
+      const expected = docPaths
+        .filter((docPath) => doesWikilinkMatchDoc(target, docPath))
+        .sort();
+      const actual = [...matchWikilinkTargets(target, index)].sort();
+      assert.deepEqual(
+        actual,
+        expected,
+        `Target "${target}" mismatch: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`
+      );
+    }
+  });
+
+  it('buildSerendipityCorpus 入链与出链计数与原始 doesWikilinkMatchDoc 三重循环完全一致（含多桶去重、同名跨目录自链排除、断链计入出链）', () => {
+    const wsId = 'ws-equiv-test';
+    clearSerendipityMetricsCache(wsId);
+
+    const docs: Array<{ path: string; content: string }> = [
+      {
+        path: 'root.md',
+        content: '# 根文档\n引用 [[root]]（自链）、[[sub/guide]]、[[shared]]、[[missing-doc]] 与重复 [[sub/guide.md]] #核心',
+      },
+      {
+        path: 'notes/sub/guide.md',
+        content: '# 指南\n指向 [[root.md]] 与 [[ROOT]]（同目标不同写法）#指南',
+      },
+      {
+        path: 'dup/a/shared.md',
+        content: '# 共享 A\n指向 [[shared]]（命中自身应视为自链排除）与 [[b/shared]]（显式指向 B）',
+      },
+      {
+        path: 'dup/b/shared.md',
+        content: '# 共享 B\n无出链',
+      },
+      {
+        path: 'orphan.md',
+        content: '# 孤立\n仅自链 [[orphan.md]]',
+      },
+    ];
+
+    const contents = new Map(docs.map((d) => [d.path, d.content]));
+    const allPaths = docs.map((d) => d.path).sort((a, b) => a.localeCompare(b, 'zh-CN'));
+    const indexedWikilinkDocs = allPaths.map((p) => ({
+      path: p,
+      links: extractWikilinksFromContent(contents.get(p) ?? ''),
+    }));
+
+    // 基准：原始三重循环逐一调用 doesWikilinkMatchDoc
+    const expectedOutgoing = new Map<string, number>();
+    const expectedIncoming = new Map<string, number>();
+    for (const p of allPaths) {
+      expectedOutgoing.set(p, 0);
+      expectedIncoming.set(p, 0);
+    }
+    const linksMap = new Map(indexedWikilinkDocs.map((e) => [e.path, e.links]));
+    for (const sourcePath of allPaths) {
+      let nonSelfOutgoing = 0;
+      for (const occ of linksMap.get(sourcePath) ?? []) {
+        if (!occ.target || doesWikilinkMatchDoc(occ.target, sourcePath)) continue;
+        nonSelfOutgoing++;
+        for (const targetPath of allPaths) {
+          if (targetPath === sourcePath) continue;
+          if (doesWikilinkMatchDoc(occ.target, targetPath)) {
+            expectedIncoming.set(targetPath, (expectedIncoming.get(targetPath) ?? 0) + 1);
+          }
+        }
+      }
+      expectedOutgoing.set(sourcePath, nonSelfOutgoing);
+    }
+
+    const corpus = buildSerendipityCorpus({
+      workspaceId: wsId,
+      tree: [],
+      regularFilesList: allPaths,
+      indexedWikilinkDocs,
+      corpusSnapshot: contents,
+      nowMs: Date.UTC(2026, 6, 1),
+    });
+
+    assert.equal(corpus.length, allPaths.length);
+    for (const rec of corpus) {
+      assert.equal(
+        rec.outgoingLinkCount,
+        expectedOutgoing.get(rec.path),
+        `outgoingLinkCount mismatch for ${rec.path}`
+      );
+      assert.equal(
+        rec.incomingLinkCount,
+        expectedIncoming.get(rec.path),
+        `incomingLinkCount mismatch for ${rec.path}`
+      );
+      assert.equal(
+        rec.isOrphan,
+        rec.outgoingLinkCount === 0 && rec.incomingLinkCount === 0,
+        `isOrphan mismatch for ${rec.path}`
+      );
+    }
+
+    // 显式断言关键边界：
+    const byPath = new Map(corpus.map((r) => [r.path, r]));
+    // root.md 链接了 sub/guide、shared、missing-doc、sub/guide.md（4条非自链，含断链）
+    assert.equal(byPath.get('root.md')?.outgoingLinkCount, 4);
+    // notes/sub/guide.md 链接了 root.md 与 ROOT，每条命中 root.md 的 path/stem/fileName 多桶但各只计 1 次 => 入链 2
+    assert.equal(byPath.get('root.md')?.incomingLinkCount, 2);
+    // dup/a/shared.md 的 [[shared]] 被自链排除，仅 [[b/shared]] 计为 1 条出链
+    assert.equal(byPath.get('dup/a/shared.md')?.outgoingLinkCount, 1);
+    // dup/b/shared.md 收到 root.md 的 [[shared]] 和 dup/a/shared.md 的 [[b/shared]] => 入链 2
+    assert.equal(byPath.get('dup/b/shared.md')?.incomingLinkCount, 2);
+    assert.equal(byPath.get('orphan.md')?.isOrphan, true);
+
+    clearSerendipityMetricsCache(wsId);
+  });
+
+  it('增量文档轻量指标缓存支持命中复用、正文修改即刻失效、删除路径自动清理与工作区隔离', () => {
+    const wsA = 'ws-cache-a';
+    const wsB = 'ws-cache-b';
+    clearSerendipityMetricsCache(wsA);
+    clearSerendipityMetricsCache(wsB);
+
+    const snapshot1 = new Map<string, string>([
+      ['notes/a.md', '# 笔记 A\n正文内容 #标签甲'],
+      ['notes/b.md', '# 笔记 B\n初始正文 #标签乙'],
+      ['notes/c.md', '# 笔记 C\n待删除文档 #标签丙'],
+    ]);
+
+    const first = buildSerendipityCorpus({
+      workspaceId: wsA,
+      tree: [],
+      regularFilesList: Array.from(snapshot1.keys()),
+      indexedWikilinkDocs: [],
+      corpusSnapshot: snapshot1,
+    });
+    assert.equal(getSerendipityMetricsCacheSize(wsA), 3);
+
+    const firstByPath = new Map(first.map((r) => [r.path, r]));
+    const firstATagsRef = firstByPath.get('notes/a.md')?.tags;
+    const firstBTagsRef = firstByPath.get('notes/b.md')?.tags;
+    assert.deepEqual(firstATagsRef, ['标签甲']);
+    assert.deepEqual(firstBTagsRef, ['标签乙']);
+
+    // 二次构建：notes/a.md 未改（命中缓存复用引用），notes/b.md 修改正文（失效重算），notes/c.md 删除（缓存清理）
+    const snapshot2 = new Map<string, string>([
+      ['notes/a.md', '# 笔记 A\n正文内容 #标签甲'],
+      ['notes/b.md', '# 笔记 B\n更新后的更长正文内容 #新标签'],
+    ]);
+
+    const second = buildSerendipityCorpus({
+      workspaceId: wsA,
+      tree: [],
+      regularFilesList: Array.from(snapshot2.keys()),
+      indexedWikilinkDocs: [],
+      corpusSnapshot: snapshot2,
+    });
+    assert.equal(getSerendipityMetricsCacheSize(wsA), 2);
+
+    const secondByPath = new Map(second.map((r) => [r.path, r]));
+    // 未改文档直接复用缓存的 tags 引用
+    assert.strictEqual(secondByPath.get('notes/a.md')?.tags, firstATagsRef);
+    // 已改文档立即更新 wordCount、tags 与 excerpt
+    assert.notStrictEqual(secondByPath.get('notes/b.md')?.tags, firstBTagsRef);
+    assert.deepEqual(secondByPath.get('notes/b.md')?.tags, ['新标签']);
+    assert.match(secondByPath.get('notes/b.md')?.excerpt ?? '', /更新后的更长正文内容/);
+    assert.ok(
+      (secondByPath.get('notes/b.md')?.wordCount ?? 0) >
+        (firstByPath.get('notes/b.md')?.wordCount ?? 0)
+    );
+
+    // 工作区隔离：wsB 独立分桶，不受 wsA 清理影响
+    buildSerendipityCorpus({
+      workspaceId: wsB,
+      tree: [],
+      regularFilesList: ['notes/a.md'],
+      indexedWikilinkDocs: [],
+      corpusSnapshot: new Map([['notes/a.md', '# 另一工作区 #独立']]),
+    });
+    assert.equal(getSerendipityMetricsCacheSize(wsB), 1);
+
+    clearSerendipityMetricsCache(wsA);
+    assert.equal(getSerendipityMetricsCacheSize(wsA), 0);
+    assert.equal(getSerendipityMetricsCacheSize(wsB), 1);
+
+    // 空工作区构建后自动清理陈旧缓存桶
+    buildSerendipityCorpus({
+      workspaceId: wsB,
+      tree: [],
+      regularFilesList: [],
+      indexedWikilinkDocs: [],
+      corpusSnapshot: new Map(),
+    });
+    assert.equal(getSerendipityMetricsCacheSize(wsB), 0);
+  });
+
+  it('磁针弹簧动画通过 SVG DOM ref 直写 transform 与 data-angle，不再在 rAF 中触发 React setState', () => {
+    const dialogSrc = readSrc('src/components/optical/SerendipityCompassDialog.tsx');
+    const svgSrc = readSrc('src/components/optical/SerendipityCompassSvg.tsx');
+    const helpersSrc = readSrc('src/utils/serendipityCompassHelpers.ts');
+
+    // 不再存在高频 setNeedleAngleDeg 状态更新
+    assert.doesNotMatch(dialogSrc, /setNeedleAngleDeg/);
+    assert.doesNotMatch(dialogSrc, /useState<number>\(0\)/);
+
+    // 保留 needleGroupRef 直写 data-angle 与 transform，以及 stepCompassNeedlePhysics 物理步进
+    assert.match(dialogSrc, /const needleGroupRef = useRef<SVGGElement \| null>\(null\)/);
+    assert.match(dialogSrc, /el\.setAttribute\('data-angle',\s*formatted\)/);
+    assert.match(dialogSrc, /el\.setAttribute\('transform',\s*`rotate\(\$\{formatted\} 160 160\)`\)/);
+    assert.match(dialogSrc, /stepCompassNeedlePhysics\(/);
+    assert.match(dialogSrc, /needleGroupRef=\{needleGroupRef\}/);
+    assert.match(dialogSrc, /needlePhysicsRef=\{needlePhysicsRef\}/);
+
+    // 校验 rAF tick 回调内部不包含任何 setXxx(...) React 状态写入
+    const tickMatch = dialogSrc.match(/const tick = \(now: number\) => \{([\s\S]*?)\n      \};/);
+    assert.ok(tickMatch, 'Expected rAF tick function in SerendipityCompassDialog.tsx');
+    assert.doesNotMatch(tickMatch[1], /\bset[A-Z]\w*\(/);
+
+    // SerendipityCompassSvg 透传 ref={needleGroupRef}，并完整保留 reducedMotion 过渡与物理常数
+    assert.match(svgSrc, /ref=\{needleGroupRef\}/);
+    assert.match(svgSrc, /data-testid="serendipity-compass-needle"/);
+    assert.match(svgSrc, /needlePhysicsRef\.current\.angleDeg\.toFixed\(2\)/);
+    assert.match(svgSrc, /transition:\s*'transform 160ms ease-out'/);
+    assert.match(helpersSrc, /NEEDLE_SPRING_STIFFNESS\s*=\s*76/);
+    assert.match(helpersSrc, /NEEDLE_SPRING_DAMPING\s*=\s*10\.6/);
   });
 });
