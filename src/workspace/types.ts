@@ -404,17 +404,8 @@ export function isFileSystemAccessSupported(): boolean {
   );
 }
 
-export function sortFileNodes(nodes: FileNode[]): FileNode[] {
-  return nodes.sort((a, b) => {
-    if (a.type !== b.type) {
-      return a.type === 'directory' ? -1 : 1;
-    }
-    return a.name.localeCompare(b.name, 'zh-CN', { numeric: true, sensitivity: 'base' });
-  });
-}
-
-export function normalizeVirtualPath(inputPath: string): string {
-  const cleaned = inputPath.replace(/\\/g, '/').replace(/\/+/g, '/').replace(/\/$/, '');
-  if (!cleaned) return '/';
-  return cleaned.startsWith('/') ? cleaned : `/${cleaned}`;
-}
+export {
+  normalizeVirtualPath,
+  sortFileNodes,
+  type SortableFileNode,
+} from '../utils/workspacePathUtils';
