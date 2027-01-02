@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence, type Transition } from 'motion/react';
 import {
   AlignLeft,
@@ -28,13 +28,7 @@ import {
   type TableToolbarPlacement,
   type TableToolbarSize,
 } from '../utils/tableToolbarPosition';
-import { useOverlayLayer } from '../hooks/useOverlayLayer';
-import {
-  getNavigableToolbarControls,
-  handleToolbarKeyDown,
-  resolveNearestEnabledToolbarControl,
-  syncToolbarRovingTabIndex,
-} from '../utils/editorOverlayKeyboardNav';
+import { useEditorContextToolbarFocus } from '../hooks/useEditorContextToolbarFocus';
 
 interface TableFloatingToolbarProps {
   visible: boolean;
@@ -115,8 +109,6 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
     : uiPopoverTransitionProp ?? ctxPopoverTransition;
 
   const toolbarRef = useRef<HTMLDivElement | null>(null);
-  const lastFocusedControlRef = useRef<HTMLElement | null>(null);
-  const lastFocusedControlIndexRef = useRef<number>(-1);
   const [toolbarSize, setToolbarSize] = useState<TableToolbarSize>(DEFAULT_TOOLBAR_SIZE);
   const [hasMeasuredSize, setHasMeasuredSize] = useState<boolean>(false);
   const prevCommittedPosRef = useRef<{
@@ -151,154 +143,20 @@ export const TableFloatingToolbar = React.memo(function TableFloatingToolbar({
     tableInfo && tableInfo.activeColIdx < tableInfo.colCount - 1
   );
 
-  useEffect(() => {
-    if (!isShown && toolbarFocused) {
-      onToolbarFocusChange?.(false);
-      const activeEl =
-        typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
-      const shouldRestoreEditor =
-        !activeEl ||
-        activeEl === document.body ||
-        activeEl === document.documentElement ||
-        Boolean(toolbarRef.current?.contains(activeEl));
-      if (shouldRestoreEditor) {
-        onEscapeToEditor?.();
-      }
-    }
-  }, [isShown, toolbarFocused, onToolbarFocusChange, onEscapeToEditor]);
+  const toolbarControlsSyncKey = `${canMoveRowUp}-${canMoveRowDown}-${canMoveColLeft}-${canMoveColRight}-${tableInfo?.activeColIdx ?? -1}-${tableInfo?.colCount ?? 0}-${tableInfo?.focusLineIdx ?? -1}`;
 
-  useEffect(() => {
-    if (!isShown || !toolbarRef.current) return;
-    const container = toolbarRef.current;
-    const allControls = Array.from(
-      container.querySelectorAll<HTMLElement>('button, a[href], [role="button"]')
-    );
-    const controls = getNavigableToolbarControls(container);
-    const activeEl =
-      typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
-    const isActiveValid = Boolean(
-      activeEl && container.contains(activeEl) && controls.includes(activeEl)
-    );
-
-    if (isActiveValid && activeEl) {
-      lastFocusedControlRef.current = activeEl;
-      lastFocusedControlIndexRef.current = allControls.indexOf(activeEl);
-      syncToolbarRovingTabIndex(controls, activeEl);
-      return;
-    }
-
-    if (toolbarFocused && controls.length > 0) {
-      const prevControl = lastFocusedControlRef.current;
-      const fallback = resolveNearestEnabledToolbarControl(
-        allControls,
-        controls,
-        prevControl && allControls.includes(prevControl)
-          ? prevControl
-          : lastFocusedControlIndexRef.current
-      );
-      if (fallback) {
-        lastFocusedControlRef.current = fallback;
-        lastFocusedControlIndexRef.current = allControls.indexOf(fallback);
-        syncToolbarRovingTabIndex(controls, fallback);
-        fallback.focus({ preventScroll: true });
-        return;
-      }
-    }
-
-    syncToolbarRovingTabIndex(controls, controls[0]);
-  }, [
-    isShown,
-    toolbarFocused,
-    canMoveRowUp,
-    canMoveRowDown,
-    canMoveColLeft,
-    canMoveColRight,
-    tableInfo?.activeColIdx,
-    tableInfo?.colCount,
-    tableInfo?.focusLineIdx,
-  ]);
-
-  useOverlayLayer({
-    id: 'table-toolbar-focus',
-    open: Boolean(isShown && toolbarFocused),
-    onClose: () => {
-      onToolbarFocusChange?.(false);
-      onEscapeToEditor?.();
-    },
-  });
-
-  const handleContainerFocus = useCallback(
-    (e: React.FocusEvent<HTMLDivElement>) => {
-      onToolbarFocusChange?.(true);
-      const container = toolbarRef.current;
-      if (!container) return;
-      const allControls = Array.from(
-        container.querySelectorAll<HTMLElement>('button, a[href], [role="button"]')
-      );
-      const controls = getNavigableToolbarControls(container);
-      const target = e.target as HTMLElement | null;
-      if (target && controls.includes(target)) {
-        lastFocusedControlRef.current = target;
-        lastFocusedControlIndexRef.current = allControls.indexOf(target);
-        syncToolbarRovingTabIndex(controls, target);
-      }
-    },
-    [onToolbarFocusChange]
-  );
-
-  const handleContainerBlur = useCallback(
-    (e: React.FocusEvent<HTMLDivElement>) => {
-      const nextTarget = e.relatedTarget as Node | null;
-      if (nextTarget && e.currentTarget.contains(nextTarget)) {
-        return;
-      }
-      const blurredTarget = e.target instanceof HTMLButtonElement ? e.target : null;
-      if (!nextTarget && blurredTarget?.disabled && toolbarRef.current) {
-        const container = toolbarRef.current;
-        const allControls = Array.from(
-          container.querySelectorAll<HTMLElement>('button, a[href], [role="button"]')
-        );
-        const controls = getNavigableToolbarControls(container);
-        const fallback = resolveNearestEnabledToolbarControl(
-          allControls,
-          controls,
-          blurredTarget
-        );
-        if (fallback) {
-          lastFocusedControlRef.current = fallback;
-          lastFocusedControlIndexRef.current = allControls.indexOf(fallback);
-          syncToolbarRovingTabIndex(controls, fallback);
-          fallback.focus({ preventScroll: true });
-          return;
-        }
-      }
-      onToolbarFocusChange?.(false);
-    },
-    [onToolbarFocusChange]
-  );
-
-  const handleContainerKeyDown = useCallback((e: React.KeyboardEvent<HTMLDivElement>) => {
-    const container = toolbarRef.current;
-    if (!container) return;
-    const controls = getNavigableToolbarControls(container);
-    const activeEl =
-      typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
-    handleToolbarKeyDown(
-      {
-        key: e.key,
-        keyCode: e.keyCode,
-        isComposing: e.nativeEvent?.isComposing,
-        ctrlKey: e.ctrlKey,
-        metaKey: e.metaKey,
-        altKey: e.altKey,
-        shiftKey: e.shiftKey,
-        preventDefault: () => e.preventDefault(),
-        stopPropagation: () => e.stopPropagation(),
-      },
-      controls,
-      activeEl
-    );
-  }, []);
+  const { handleContainerFocus, handleContainerBlur, handleContainerKeyDown } =
+    useEditorContextToolbarFocus({
+      overlayId: 'table-toolbar-focus',
+      containerRef: toolbarRef,
+      isVisible: isShown,
+      toolbarFocused,
+      onToolbarFocusChange,
+      onEscapeToEditor,
+      syncKey: toolbarControlsSyncKey,
+      enableDisabledBlurFallback: true,
+      restoreEditorOnHide: true,
+    });
 
   useLayoutEffect(() => {
     if (!isShown || !toolbarRef.current) {

@@ -566,6 +566,13 @@ describe('Source contracts: ARIA semantics, overlay stack, and animation preserv
     assert.match(indexCss, /button:focus-visible/, 'src/index.css must define global button:focus-visible ring');
     assert.match(indexCss, /a:focus-visible/, 'src/index.css must define global a:focus-visible ring');
 
+    const toolbarFocusHookSrc = readSrc('src/hooks/useEditorContextToolbarFocus.ts');
+    assert.match(
+      toolbarFocusHookSrc,
+      /useOverlayLayer\(/,
+      'useEditorContextToolbarFocus.ts must register with useOverlayLayer'
+    );
+
     for (const file of [
       'src/components/SelectionToolbar.tsx',
       'src/components/TableFloatingToolbar.tsx',
@@ -574,7 +581,11 @@ describe('Source contracts: ARIA semantics, overlay stack, and animation preserv
       const src = readSrc(file);
       assert.match(src, /role="toolbar"/, `${file} must declare role="toolbar"`);
       assert.match(src, /data-editor-context-toolbar=/, `${file} must tag context toolbar`);
-      assert.match(src, /useOverlayLayer\(/, `${file} must register with useOverlayLayer`);
+      assert.match(
+        src,
+        /useEditorContextToolbarFocus\(/,
+        `${file} must delegate overlay registration and keyboard focus to useEditorContextToolbarFocus`
+      );
       assert.match(src, /AnimatePresence/, `${file} must preserve AnimatePresence`);
       assert.match(src, /motion\.div/, `${file} must preserve motion.div`);
       assert.doesNotMatch(
@@ -676,12 +687,18 @@ describe('Source contracts: ARIA semantics, overlay stack, and animation preserv
     assert.match(fnHook, /id:\s*'footnote-preview-card'/);
     assert.doesNotMatch(fnHook, /window\.addEventListener\('keydown'/);
 
+    const previewShellSrc = readSrc('src/components/FloatingPreviewCardShell.tsx');
+    assert.match(previewShellSrc, /useFocusTrapAndRestore\(/);
+    assert.match(previewShellSrc, /onFocusCapture/);
+
     const wikiCard = readSrc('src/components/WikilinkPreviewCard.tsx');
-    assert.match(wikiCard, /useFocusTrapAndRestore\(/);
+    assert.match(wikiCard, /<FloatingPreviewCardShell\b/);
+    assert.match(wikiCard, /overlayId="wikilink-preview-card"/);
     assert.match(wikiCard, /onFocusCapture/);
 
     const fnCard = readSrc('src/components/FootnotePreviewCard.tsx');
-    assert.match(fnCard, /useFocusTrapAndRestore\(/);
+    assert.match(fnCard, /<FloatingPreviewCardShell\b/);
+    assert.match(fnCard, /overlayId="footnote-preview-card"/);
     assert.match(fnCard, /onFocusCapture/);
 
     const shortcuts = readSrc('src/components/ShortcutsModal.tsx');
@@ -718,10 +735,18 @@ describe('Source contracts: ARIA semantics, overlay stack, and animation preserv
       );
     }
 
+    const toolbarFocusHookSrc = readSrc('src/hooks/useEditorContextToolbarFocus.ts');
+    assert.match(toolbarFocusHookSrc, /resolveNearestEnabledToolbarControl\(/);
+    assert.match(
+      toolbarFocusHookSrc,
+      /if\s*\(!isVisible\s*&&\s*toolbarFocused\)[\s\S]{0,420}onEscapeToEditor\?\.\(\)/
+    );
+    assert.match(toolbarFocusHookSrc, /blurredTarget\?\.disabled/);
+
     const toolbarSrc = readSrc('src/components/TableFloatingToolbar.tsx');
-    assert.match(toolbarSrc, /resolveNearestEnabledToolbarControl\(/);
-    assert.match(toolbarSrc, /if\s*\(!isShown\s*&&\s*toolbarFocused\)[\s\S]{0,420}onEscapeToEditor\?\.\(\)/);
-    assert.match(toolbarSrc, /blurredTarget\?\.disabled/);
+    assert.match(toolbarSrc, /useEditorContextToolbarFocus\(/);
+    assert.match(toolbarSrc, /enableDisabledBlurFallback:\s*true/);
+    assert.match(toolbarSrc, /restoreEditorOnHide:\s*true/);
   });
 
   it('resolvePostRemovalFocusIndex computes adjacent successor or fallback -1 across boundaries', () => {
@@ -782,13 +807,17 @@ describe('Source contracts: ARIA semantics, overlay stack, and animation preserv
     assert.match(mentionsSrc, /<SmoothCollapse open=\{unlinkedMentionsExpanded\}>/);
   });
 
-  it('FootnotePreviewCard and WikilinkPreviewCard remove bare outline-none and wire focus-ring-surface on tabIndex={-1} containers', () => {
+  it('FloatingPreviewCardShell, FootnotePreviewCard, and WikilinkPreviewCard remove bare outline-none and wire focus-ring-surface on tabIndex={-1} containers', () => {
+    const shellSrc = readSrc('src/components/FloatingPreviewCardShell.tsx');
+    assert.match(shellSrc, /tabIndex=\{-1\}[\s\S]{0,1200}focus-ring-surface/);
+    assert.doesNotMatch(shellSrc, /\boutline-none\b/);
+
     const fnCard = readSrc('src/components/FootnotePreviewCard.tsx');
-    assert.match(fnCard, /data-testid="footnote-preview-card"[\s\S]{0,1200}focus-ring-surface/);
+    assert.match(fnCard, /testId="footnote-preview-card"/);
     assert.doesNotMatch(fnCard, /\boutline-none\b/);
 
     const wikiCard = readSrc('src/components/WikilinkPreviewCard.tsx');
-    assert.match(wikiCard, /data-testid="wikilink-preview-card"[\s\S]{0,1200}focus-ring-surface/);
+    assert.match(wikiCard, /testId="wikilink-preview-card"/);
     assert.doesNotMatch(wikiCard, /\boutline-none\b/);
   });
 });

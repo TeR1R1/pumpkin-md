@@ -1,4 +1,4 @@
-import React, { useRef, useState, useLayoutEffect, useEffect, useCallback } from 'react';
+import React, { useRef, useState, useLayoutEffect, useCallback } from 'react';
 import { motion, AnimatePresence, type Transition } from 'motion/react';
 import {
   CheckSquare,
@@ -18,12 +18,7 @@ import { shallowEqualProps } from '../utils/memoHelpers';
 import { EDITOR_RADIUS_CLASSES, getSurfaceClass } from '../theme';
 import { Z_CLASS } from '../constants/zIndex';
 import { SmoothResizeContainer, TactileButton } from './MotionPrimitives';
-import { useOverlayLayer } from '../hooks/useOverlayLayer';
-import {
-  getNavigableToolbarControls,
-  handleToolbarKeyDown,
-  syncToolbarRovingTabIndex,
-} from '../utils/editorOverlayKeyboardNav';
+import { useEditorContextToolbarFocus } from '../hooks/useEditorContextToolbarFocus';
 
 export interface SelectionBoxRect {
   left: number;
@@ -115,53 +110,8 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
     !contextMenu &&
     currentDoc !== null;
 
-  useEffect(() => {
-    if (!isVisible && toolbarFocused) {
-      onToolbarFocusChange?.(false);
-    }
-  }, [isVisible, toolbarFocused, onToolbarFocusChange]);
-
-  useEffect(() => {
-    if (!isVisible || !toolbarRef.current) return;
-    const controls = getNavigableToolbarControls(toolbarRef.current);
-    const activeEl =
-      typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
-    syncToolbarRovingTabIndex(
-      controls,
-      activeEl && toolbarRef.current.contains(activeEl) ? activeEl : controls[0]
-    );
-  }, [isVisible]);
-
-  useOverlayLayer({
-    id: 'selection-toolbar-focus',
-    open: Boolean(isVisible && toolbarFocused),
-    onClose: () => {
-      onToolbarFocusChange?.(false);
-      onEscapeToEditor?.();
-    },
-  });
-
-  const handleContainerFocus = useCallback(
-    (e: React.FocusEvent<HTMLDivElement>) => {
-      onToolbarFocusChange?.(true);
-      const container = toolbarRef.current;
-      if (!container) return;
-      const controls = getNavigableToolbarControls(container);
-      const target = e.target as HTMLElement | null;
-      if (target && controls.includes(target)) {
-        syncToolbarRovingTabIndex(controls, target);
-      }
-    },
-    [onToolbarFocusChange]
-  );
-
-  const handleContainerBlur = useCallback(
-    (e: React.FocusEvent<HTMLDivElement>) => {
-      const nextTarget = e.relatedTarget as HTMLElement | null;
-      if (nextTarget && e.currentTarget.contains(nextTarget)) {
-        return;
-      }
-      onToolbarFocusChange?.(false);
+  const handleExternalBlur = useCallback(
+    (nextTarget: HTMLElement | null) => {
       const returningToEditor = Boolean(
         nextTarget && nextTarget.matches?.('textarea[data-editor-proxy="true"]')
       );
@@ -169,31 +119,19 @@ export const SelectionToolbar = React.memo(function SelectionToolbar({
         setSelectionPopupPos(null);
       }
     },
-    [onToolbarFocusChange, setSelectionPopupPos]
+    [setSelectionPopupPos]
   );
 
-  const handleContainerKeyDown = useCallback((e: React.KeyboardEvent<HTMLDivElement>) => {
-    const container = toolbarRef.current;
-    if (!container) return;
-    const controls = getNavigableToolbarControls(container);
-    const activeEl =
-      typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
-    handleToolbarKeyDown(
-      {
-        key: e.key,
-        keyCode: e.keyCode,
-        isComposing: e.nativeEvent?.isComposing,
-        ctrlKey: e.ctrlKey,
-        metaKey: e.metaKey,
-        altKey: e.altKey,
-        shiftKey: e.shiftKey,
-        preventDefault: () => e.preventDefault(),
-        stopPropagation: () => e.stopPropagation(),
-      },
-      controls,
-      activeEl
-    );
-  }, []);
+  const { handleContainerFocus, handleContainerBlur, handleContainerKeyDown } =
+    useEditorContextToolbarFocus({
+      overlayId: 'selection-toolbar-focus',
+      containerRef: toolbarRef,
+      isVisible,
+      toolbarFocused,
+      onToolbarFocusChange,
+      onEscapeToEditor,
+      onExternalBlur: handleExternalBlur,
+    });
 
   useLayoutEffect(() => {
     if (!isVisible || !toolbarRef.current) return;
