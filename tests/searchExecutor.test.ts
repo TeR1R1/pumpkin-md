@@ -511,4 +511,110 @@ describe('Pure searchExecutor unit tests (without Express)', () => {
       await ws.cleanup();
     }
   });
+
+  it('静态拦截连续重叠可选量词链与重叠分支可选分组，不进入 VM 执行，且放行常见合法可选量词正则', async (t) => {
+    const ws = await createSearchWorkspace();
+    try {
+      const sampleContent = [
+        'British colour and American color',
+        'Links: http://alpha and https://example/',
+        'Versions: v1.2 and 2.0',
+        'Dates: 2026-12-26 and 20261226',
+        'Tokens: foo and foo-bar',
+        `${'a'.repeat(34)}!`,
+      ].join('\n');
+      await fs.writeFile(path.join(ws.homeDir, 'optional-cases.md'), sampleContent, 'utf-8');
+
+      // 监听 VM 执行，确保所有恶意可选量词正则均在静态校验阶段即被拒绝，不进入 VM
+      const originalRunInContext = vm.Script.prototype.runInContext;
+      let vmInvokeCount = 0;
+      t.mock.method(
+        vm.Script.prototype,
+        'runInContext',
+        function (
+          this: vm.Script,
+          contextifiedObject: vm.Context,
+          options?: vm.RunningScriptOptions
+        ) {
+          vmInvokeCount += 1;
+          return originalRunInContext.call(this, contextifiedObject, options);
+        }
+      );
+
+      const unsafeOptionalPatterns = [
+        `${'a?'.repeat(30)}${'a'.repeat(30)}`,
+        `${'a?'.repeat(12)}!`,
+        `${'.?'.repeat(12)}!`,
+        `${'a{0,1}'.repeat(10)}${'a'.repeat(10)}`,
+        `${'a??'.repeat(10)}${'a'.repeat(10)}`,
+        `${'a{0,1}?'.repeat(10)}${'a'.repeat(10)}`,
+        `${'((a?)?)'.repeat(6)}${'a'.repeat(6)}`,
+        `${'(a?a?a?)'.repeat(4)}${'a'.repeat(12)}`,
+        `${'(a|aa)?'.repeat(24)}!`,
+        `${'(a|aa){0,1}'.repeat(6)}!`,
+        `${'(?:a|aa)??'.repeat(6)}!`,
+        `${'((a|aa)?)'.repeat(6)}!`,
+        `${'a?a'.repeat(10)}!`,
+        `${'a?b?'.repeat(10)}${'a'.repeat(10)}`,
+      ];
+
+      for (const unsafePattern of unsafeOptionalPatterns) {
+        const staticRes = validateSearchRegex(unsafePattern);
+        assert.equal(staticRes.safe, false, `预期静态拦截高风险可选量词正则：${unsafePattern}`);
+        if (!staticRes.safe) {
+          assert.equal(staticRes.code, 'UNSAFE_REGEX');
+        }
+
+        await assert.rejects(
+          () => executeWorkspaceSearch(ws.deps, { query: unsafePattern, useRegex: true }),
+          (err: unknown) =>
+            err instanceof SearchExecutionError &&
+            err.code === 'UNSAFE_REGEX' &&
+            err.statusCode === 400
+        );
+      }
+      assert.equal(vmInvokeCount, 0, '恶意可选量词正则应在进入 VM 前即被静态校验拦截');
+
+      // 合法可选量词正则应全部放行并正常完成端到端搜索
+      const safeOptionalPatterns = [
+        'colou?r',
+        'https?://',
+        'https?://[a-z]+/?',
+        'v?\\d+\\.\\d+',
+        '\\d{4}-?\\d{2}-?\\d{2}',
+        'foo(-bar)?',
+        'a?b?c?d?e?f?g?h?i?j?',
+        '(foo|bar)?',
+        '(a|aa)?',
+      ];
+
+      for (const safePattern of safeOptionalPatterns) {
+        assert.deepEqual(
+          validateSearchRegex(safePattern),
+          { safe: true },
+          `预期放行合法可选量词正则：${safePattern}`
+        );
+      }
+
+      const countInOptionalCases = (res: Awaited<ReturnType<typeof executeWorkspaceSearch>>) =>
+        res.groups.find((g) => g.name === 'optional-cases.md')?.matches.length ?? 0;
+
+      const colorRes = await executeWorkspaceSearch(ws.deps, { query: 'colou?r', useRegex: true });
+      assert.equal(countInOptionalCases(colorRes), 2);
+
+      const urlRes = await executeWorkspaceSearch(ws.deps, { query: 'https?://[a-z]+/?', useRegex: true });
+      assert.equal(countInOptionalCases(urlRes), 2);
+
+      const versionRes = await executeWorkspaceSearch(ws.deps, { query: 'v?\\d+\\.\\d+', useRegex: true });
+      assert.equal(countInOptionalCases(versionRes), 2);
+
+      const dateRes = await executeWorkspaceSearch(ws.deps, { query: '\\d{4}-?\\d{2}-?\\d{2}', useRegex: true });
+      assert.equal(countInOptionalCases(dateRes), 2);
+
+      const fooBarRes = await executeWorkspaceSearch(ws.deps, { query: 'foo(-bar)?', useRegex: true });
+      assert.equal(countInOptionalCases(fooBarRes), 2);
+    } finally {
+      await ws.cleanup();
+    }
+  });
 });
