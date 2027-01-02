@@ -460,6 +460,43 @@ describe('debounced docCache flush guard (applyEditorEdit 380ms timer)', () => {
     );
   });
 
+  it('computes activeTabPath updates on rename/move/delete from latest active path without drifting focus', () => {
+    // Rename: active tab is renamed file -> follows new path
+    assert.equal(
+      resolveActiveTabPathAfterRename('/ws/a.md', '/ws/a.md', '/ws/b.md'),
+      '/ws/b.md'
+    );
+    // Rename folder: active tab is inside folder -> migrates prefix
+    assert.equal(
+      resolveActiveTabPathAfterRename('/ws/dir/note.md', '/ws/dir', '/ws/renamed'),
+      '/ws/renamed/note.md'
+    );
+    // Rename: user switched to another tab while rename was in flight -> focus stays untouched
+    assert.equal(
+      resolveActiveTabPathAfterRename('/ws/other.md', '/ws/a.md', '/ws/b.md'),
+      '/ws/other.md'
+    );
+
+    // Delete: active tab is deleted file -> falls back to last remaining tab
+    assert.equal(
+      resolveActiveTabPathAfterDelete('/ws/a.md', '/ws/a.md', [{ path: '/ws/c.md' }]),
+      '/ws/c.md'
+    );
+    // Delete folder: active tab inside deleted folder -> falls back to remaining tab
+    assert.equal(
+      resolveActiveTabPathAfterDelete('/ws/dir/sub.md', '/ws/dir', [{ path: '/ws/other.md' }]),
+      '/ws/other.md'
+    );
+    // Delete: user switched to another tab while delete was in flight -> focus stays untouched
+    assert.equal(
+      resolveActiveTabPathAfterDelete('/ws/other.md', '/ws/a.md', [
+        { path: '/ws/other.md' },
+        { path: '/ws/z.md' },
+      ]),
+      '/ws/other.md'
+    );
+  });
+
   it('prevents deleted document draft from resurrecting after 380ms debounce and overwriting recreated same-path file', () => {
     const wsId = 'server:default';
     const wsEpoch = 1;

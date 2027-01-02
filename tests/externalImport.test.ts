@@ -144,6 +144,7 @@ describe('External import & ZIP path security', () => {
     assert.equal(summary.importedImageCount, 1);
     assert.equal(summary.blockedUnsafeCount, 1);
     assert.equal(summary.failedCount, 0);
+    assert.equal(summary.firstImportedTextPath, '/Mock/inbox/note.md');
     assert.deepEqual(summary.importedTextPaths, [
       '/Mock/inbox/note.md',
       '/Mock/inbox/nested/from-zip.txt',

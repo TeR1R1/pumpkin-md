@@ -219,8 +219,8 @@ export function applyTextInsertToBackgroundTab(
 
 /**
  * Guards the 380ms debounced `writeDocCache` callback in `applyEditorEdit` and
- * `restoreHistoryEntry` so edits from a previous workspace, closed/deleted tabs,
- * or superseded document content never pollute the cache.
+ * `restoreHistoryEntry` so edits from a previous workspace, closed/deleted tabs
+ * (`latestDocContent === undefined`), or superseded document content never pollute the cache.
  */
 export function shouldFlushDebouncedDocCache(
   input: DebouncedDocCacheFlushInput

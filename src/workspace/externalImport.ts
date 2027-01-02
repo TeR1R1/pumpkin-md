@@ -275,6 +275,20 @@ export async function importExternalFilesToWorkspace(
     importedTextPaths: [],
     importedTextDocs: [],
   };
+  const importedTextDocsByPath = new Map<string, ImportedTextDocRecord>();
+  const recordImportedTextDoc = (destPath: string, content: string, mtimeMs?: number) => {
+    if (!importedTextDocsByPath.has(destPath)) {
+      summary.importedTextPaths.push(destPath);
+    }
+    importedTextDocsByPath.set(destPath, {
+      path: destPath,
+      content,
+      mtimeMs: typeof mtimeMs === 'number' ? mtimeMs : Date.now(),
+    });
+    if (!summary.firstImportedTextPath) {
+      summary.firstImportedTextPath = destPath;
+    }
+  };
 
   for (const file of fileList) {
     const rawName = file.name || '';
@@ -301,17 +315,7 @@ export async function importExternalFilesToWorkspace(
             if (entry.kind === 'text') {
               const writeRes = await provider.writeFile(destPath, entry.content);
               summary.importedTextCount += 1;
-              if (!summary.importedTextPaths.includes(destPath)) {
-                summary.importedTextPaths.push(destPath);
-              }
-              summary.importedTextDocs.push({
-                path: destPath,
-                content: entry.content,
-                mtimeMs: writeRes.mtimeMs ?? Date.now(),
-              });
-              if (!summary.firstImportedTextPath) {
-                summary.firstImportedTextPath = destPath;
-              }
+              recordImportedTextDoc(destPath, entry.content, writeRes?.mtimeMs);
             } else if (typeof provider.writeBinaryAsset === 'function') {
               await provider.writeBinaryAsset(destPath, entry.bytes, {
                 mimeType: entry.mimeType,
@@ -364,17 +368,7 @@ export async function importExternalFilesToWorkspace(
         const content = normalizeDocumentContent(await file.text());
         const writeRes = await provider.writeFile(destPath, content);
         summary.importedTextCount += 1;
-        if (!summary.importedTextPaths.includes(destPath)) {
-          summary.importedTextPaths.push(destPath);
-        }
-        summary.importedTextDocs.push({
-          path: destPath,
-          content,
-          mtimeMs: writeRes.mtimeMs ?? Date.now(),
-        });
-        if (!summary.firstImportedTextPath) {
-          summary.firstImportedTextPath = destPath;
-        }
+        recordImportedTextDoc(destPath, content, writeRes?.mtimeMs);
       } catch {
         summary.failedCount += 1;
       }
@@ -384,5 +378,6 @@ export async function importExternalFilesToWorkspace(
     summary.skippedCount += 1;
   }
 
+  summary.importedTextDocs = Array.from(importedTextDocsByPath.values());
   return summary;
 }
