@@ -12,10 +12,15 @@ import { normalizeDocumentContent } from '../utils/markdownGrammar';
 import {
   appendTabHistorySnapshot,
   applyDraftWriteBackSuccessToTabs,
+  buildWorkspacePathKey,
+  enqueuePathWrite,
   evaluateCleanTabHotSyncAction,
+  evaluatePathWriteCommitAction,
   isOpenFileRequestValid,
   isWorkspaceEpochValid,
   resolveInitialTabSavedContent,
+  shouldCommitPathWriteResult,
+  shouldExecuteQueuedPathWrite,
   shouldShowOpenFileError,
   shouldShowOpenFileLoadingOverlay,
   type OpenFileGuardSnapshot,
@@ -225,7 +230,12 @@ export function useWorkspaceSync(
   } = state;
 
   const saveSeqByPathRef = useRef<Map<string, number>>(new Map());
+  const writeQueueByPathRef = useRef<Map<string, Promise<unknown>>>(new Map());
   const openFileSeqRef = useRef<number>(0);
+  const getWorkspaceEpoch = useCallback(
+    () => workspaceEpochRef.current,
+    [workspaceEpochRef]
+  );
   const getOpenFileGuardSnapshot = useCallback(
     (): OpenFileGuardSnapshot => ({
       latestSwitchSeq: openFileSeqRef.current,
@@ -416,11 +426,131 @@ export function useWorkspaceSync(
     }
   }, []);
 
+  const scheduleDraftWriteBack = useCallback(
+    ({
+      provider,
+      wsId,
+      wsEpoch,
+      filePath,
+      contentToUse,
+      fallbackMtimeMs,
+      errorLogPrefix,
+      onWriteBackSucceeded,
+    }: {
+      provider: WorkspaceProvider;
+      wsId: string;
+      wsEpoch: number;
+      filePath: string;
+      contentToUse: string;
+      fallbackMtimeMs: number;
+      errorLogPrefix: string;
+      onWriteBackSucceeded?: (syncedMtimeMs: number) => void;
+    }) => {
+      const seqKey = buildWorkspacePathKey(wsId, filePath);
+      const taskSeq = (saveSeqByPathRef.current.get(seqKey) ?? 0) + 1;
+      saveSeqByPathRef.current.set(seqKey, taskSeq);
+      const fileName = filePath.split('/').pop() || filePath;
+
+      void enqueuePathWrite(writeQueueByPathRef.current, seqKey, async () => {
+        if (
+          !shouldExecuteQueuedPathWrite({
+            originWorkspaceId: wsId,
+            originWorkspaceEpoch: wsEpoch,
+            currentWorkspaceId: activeWorkspaceIdRef.current,
+            currentWorkspaceEpoch: workspaceEpochRef.current,
+            taskSeq,
+            latestSeq: saveSeqByPathRef.current.get(seqKey),
+          })
+        ) {
+          return null;
+        }
+        return provider.writeFile(filePath, contentToUse);
+      })
+        .then((postData) => {
+          if (!postData) {
+            return;
+          }
+          const latestTab = tabsRef.current.find((t) => t.path === filePath);
+          const commitAction = evaluatePathWriteCommitAction({
+            originWorkspaceId: wsId,
+            originWorkspaceEpoch: wsEpoch,
+            currentWorkspaceId: activeWorkspaceIdRef.current,
+            currentWorkspaceEpoch: workspaceEpochRef.current,
+            taskSeq,
+            latestSeq: saveSeqByPathRef.current.get(seqKey),
+            writtenContent: contentToUse,
+            latestTabContent: latestTab?.content,
+          });
+          if (commitAction === 'ignore_stale') {
+            return;
+          }
+          const syncedMtimeMs = postData.mtimeMs ?? fallbackMtimeMs;
+          onWriteBackSucceeded?.(syncedMtimeMs);
+          setTabs((prev) =>
+            applyDraftWriteBackSuccessToTabs(prev, {
+              originWorkspaceId: wsId,
+              originWorkspaceEpoch: wsEpoch,
+              currentWorkspaceId: activeWorkspaceIdRef.current,
+              currentWorkspaceEpoch: workspaceEpochRef.current,
+              filePath,
+              writtenContent: contentToUse,
+              syncedMtimeMs,
+              taskSeq,
+              latestSeq: saveSeqByPathRef.current.get(seqKey),
+            }).tabs
+          );
+          if (commitAction === 'commit_clean') {
+            writeDocCache(
+              filePath,
+              contentToUse,
+              {
+                dirty: false,
+                updatedAt: postData.mtimeMs ?? Date.now(),
+                maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
+              },
+              wsId
+            );
+          }
+        })
+        .catch((err) => {
+          console.warn(errorLogPrefix, {
+            path: filePath,
+            workspaceId: wsId,
+            error: err,
+          });
+          if (
+            !shouldCommitPathWriteResult({
+              originWorkspaceId: wsId,
+              originWorkspaceEpoch: wsEpoch,
+              currentWorkspaceId: activeWorkspaceIdRef.current,
+              currentWorkspaceEpoch: workspaceEpochRef.current,
+              taskSeq,
+              latestSeq: saveSeqByPathRef.current.get(seqKey),
+            })
+          ) {
+            return;
+          }
+          showThrottledErrorToast(
+            `writeback:${filePath}`,
+            `后台回写 ${fileName} 失败，请稍后手动保存`
+          );
+        });
+    },
+    [
+      activeWorkspaceIdRef,
+      workspaceEpochRef,
+      tabsRef,
+      setTabs,
+      showThrottledErrorToast,
+    ]
+  );
+
   const saveFileToDisk = useCallback(
     async (filePath: string, contentToSave: string, showConfirm = false): Promise<boolean> => {
       const provider = workspaceProviderRef.current;
       const wsId = provider.descriptor.id;
-      const seqKey = `${wsId}::${filePath}`;
+      const wsEpoch = workspaceEpochRef.current;
+      const seqKey = buildWorkspacePathKey(wsId, filePath);
       const nextSeq = (saveSeqByPathRef.current.get(seqKey) ?? 0) + 1;
       saveSeqByPathRef.current.set(seqKey, nextSeq);
 
@@ -435,13 +565,40 @@ export function useWorkspaceSync(
       writeDocCache(filePath, finalContent, { dirty: true }, wsId);
 
       try {
-        const data = await provider.writeFile(filePath, finalContent);
+        const data = await enqueuePathWrite(writeQueueByPathRef.current, seqKey, async () => {
+          if (
+            !shouldExecuteQueuedPathWrite({
+              originWorkspaceId: wsId,
+              originWorkspaceEpoch: wsEpoch,
+              currentWorkspaceId: activeWorkspaceIdRef.current,
+              currentWorkspaceEpoch: workspaceEpochRef.current,
+              taskSeq: nextSeq,
+              latestSeq: saveSeqByPathRef.current.get(seqKey),
+            })
+          ) {
+            return null;
+          }
+          return provider.writeFile(filePath, finalContent);
+        });
 
-        // Ignore stale responses superseded by a newer save request or workspace switch
-        if (
-          saveSeqByPathRef.current.get(seqKey) !== nextSeq ||
-          activeWorkspaceIdRef.current !== wsId
-        ) {
+        if (!data) {
+          return true;
+        }
+
+        const latestDoc = tabsRef.current.find((t) => t.path === filePath);
+        const commitAction = evaluatePathWriteCommitAction({
+          originWorkspaceId: wsId,
+          originWorkspaceEpoch: wsEpoch,
+          currentWorkspaceId: activeWorkspaceIdRef.current,
+          currentWorkspaceEpoch: workspaceEpochRef.current,
+          taskSeq: nextSeq,
+          latestSeq: saveSeqByPathRef.current.get(seqKey),
+          writtenContent: finalContent,
+          latestTabContent: latestDoc?.content,
+        });
+
+        // Ignore stale responses superseded by a newer save request or workspace epoch change
+        if (commitAction === 'ignore_stale') {
           return true;
         }
 
@@ -457,10 +614,7 @@ export function useWorkspaceSync(
           )
         );
 
-        const latestDoc = tabsRef.current.find((t) => t.path === filePath);
-        const hasNewerEdits = latestDoc ? latestDoc.content !== finalContent : false;
-
-        if (hasNewerEdits && latestDoc) {
+        if (commitAction === 'commit_with_newer_edits' && latestDoc) {
           writeDocCache(filePath, latestDoc.content, { dirty: true }, wsId);
           setSaveState('unsaved');
         } else {
@@ -495,8 +649,14 @@ export function useWorkspaceSync(
           error: err,
         });
         if (
-          saveSeqByPathRef.current.get(seqKey) === nextSeq &&
-          activeWorkspaceIdRef.current === wsId
+          shouldCommitPathWriteResult({
+            originWorkspaceId: wsId,
+            originWorkspaceEpoch: wsEpoch,
+            currentWorkspaceId: activeWorkspaceIdRef.current,
+            currentWorkspaceEpoch: workspaceEpochRef.current,
+            taskSeq: nextSeq,
+            latestSeq: saveSeqByPathRef.current.get(seqKey),
+          })
         ) {
           setSaveState('unsaved');
           showToast(`保存失败：${filePath.split('/').pop() || filePath}`);
@@ -507,6 +667,7 @@ export function useWorkspaceSync(
     [
       workspaceProviderRef,
       activeWorkspaceIdRef,
+      workspaceEpochRef,
       tabsRef,
       setTabs,
       setSaveState,
@@ -664,67 +825,18 @@ export function useWorkspaceSync(
         let writeBackSucceededMtime: number | null = null;
 
         if (shouldWriteBackToServer) {
-          provider
-            .writeFile(data.path, contentToUse)
-            .then((postData) => {
-              if (
-                !isWorkspaceEpochValid(
-                  wsId,
-                  wsEpoch,
-                  activeWorkspaceIdRef.current,
-                  workspaceEpochRef.current
-                )
-              ) {
-                return;
-              }
-              const syncedMtimeMs = postData.mtimeMs ?? data.mtimeMs;
+          scheduleDraftWriteBack({
+            provider,
+            wsId,
+            wsEpoch,
+            filePath: data.path,
+            contentToUse,
+            fallbackMtimeMs: data.mtimeMs,
+            errorLogPrefix: '[useWorkspaceSync] 打开文件后后台回写失败:',
+            onWriteBackSucceeded: (syncedMtimeMs) => {
               writeBackSucceededMtime = syncedMtimeMs;
-              setTabs((prev) =>
-                applyDraftWriteBackSuccessToTabs(prev, {
-                  originWorkspaceId: wsId,
-                  originWorkspaceEpoch: wsEpoch,
-                  currentWorkspaceId: activeWorkspaceIdRef.current,
-                  currentWorkspaceEpoch: workspaceEpochRef.current,
-                  filePath: data.path,
-                  writtenContent: contentToUse,
-                  syncedMtimeMs,
-                }).tabs
-              );
-              const latestTab = tabsRef.current.find((t) => t.path === data.path);
-              if (!latestTab || latestTab.content === contentToUse) {
-                writeDocCache(
-                  data.path,
-                  contentToUse,
-                  {
-                    dirty: false,
-                    updatedAt: postData.mtimeMs ?? Date.now(),
-                    maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
-                  },
-                  wsId
-                );
-              }
-            })
-            .catch((err) => {
-              console.warn('[useWorkspaceSync] 打开文件后后台回写失败:', {
-                path: data.path,
-                workspaceId: wsId,
-                error: err,
-              });
-              if (
-                !isWorkspaceEpochValid(
-                  wsId,
-                  wsEpoch,
-                  activeWorkspaceIdRef.current,
-                  workspaceEpochRef.current
-                )
-              ) {
-                return;
-              }
-              showThrottledErrorToast(
-                `writeback:${data.path}`,
-                `后台回写 ${fileName} 失败，请稍后手动保存`
-              );
-            });
+            },
+          });
         } else {
           writeDocCache(
             data.path,
@@ -814,12 +926,11 @@ export function useWorkspaceSync(
     },
     [
       workspaceProviderRef,
-      activeWorkspaceIdRef,
       workspaceEpochRef,
       getOpenFileGuardSnapshot,
       tabsRef,
       showToast,
-      showThrottledErrorToast,
+      scheduleDraftWriteBack,
       runWithDocLoadingTransition,
       flushDirtyDocs,
       setSettingsMaximized,
@@ -1009,6 +1120,14 @@ export function useWorkspaceSync(
       expectedRawLine: string
     ): Promise<boolean> => {
       const wsId = activeWorkspaceIdRef.current;
+      const wsEpoch = workspaceEpochRef.current;
+      const isCurrentEpoch = () =>
+        isWorkspaceEpochValid(
+          wsId,
+          wsEpoch,
+          activeWorkspaceIdRef.current,
+          workspaceEpochRef.current
+        );
       let toggleTaskLineInContent: (typeof import('../utils/todoHelpers'))['toggleTaskLineInContent'];
       try {
         ({ toggleTaskLineInContent } = await loadTodoHelpers());
@@ -1018,13 +1137,13 @@ export function useWorkspaceSync(
           workspaceId: wsId,
           error: err,
         });
-        if (activeWorkspaceIdRef.current === wsId) {
+        if (isCurrentEpoch()) {
           showToast(`更新待办失败：${filePath.split('/').pop() || filePath}`);
         }
         return false;
       }
 
-      if (activeWorkspaceIdRef.current !== wsId) return false;
+      if (!isCurrentEpoch()) return false;
       const openTab = tabsRef.current.find((t) => t.path === filePath);
 
       if (openTab) {
@@ -1060,7 +1179,7 @@ export function useWorkspaceSync(
       const provider = workspaceProviderRef.current;
       try {
         const fileData = await provider.readFile(filePath);
-        if (activeWorkspaceIdRef.current !== wsId) return false;
+        if (!isCurrentEpoch()) return false;
         const freshRaw = typeof fileData.content === 'string' ? fileData.content : '';
         const toggled = toggleTaskLineInContent(freshRaw, lineIdx, expectedRawLine);
         if (!toggled.ok) {
@@ -1087,7 +1206,7 @@ export function useWorkspaceSync(
         }
 
         const writeRes = await provider.writeFile(filePath, toggled.content);
-        if (activeWorkspaceIdRef.current !== wsId) return false;
+        if (!isCurrentEpoch()) return false;
         const savedMtimeMs = writeRes.mtimeMs ?? Date.now();
         const normalizedSaved = normalizeDocumentContent(toggled.content);
         writeDocCache(
@@ -1114,7 +1233,7 @@ export function useWorkspaceSync(
           workspaceId: wsId,
           error: err,
         });
-        if (activeWorkspaceIdRef.current === wsId) {
+        if (isCurrentEpoch()) {
           showToast(`更新待办失败：${filePath.split('/').pop() || filePath}`);
         }
         return false;
@@ -1122,6 +1241,7 @@ export function useWorkspaceSync(
     },
     [
       activeWorkspaceIdRef,
+      workspaceEpochRef,
       tabsRef,
       setTabs,
       saveFileToDisk,
@@ -1136,9 +1256,16 @@ export function useWorkspaceSync(
       const provider = workspaceProviderRef.current;
       const wsId = provider.descriptor.id;
       const wsEpoch = workspaceEpochRef.current;
+      const isCurrentEpoch = () =>
+        isWorkspaceEpochValid(
+          wsId,
+          wsEpoch,
+          activeWorkspaceIdRef.current,
+          workspaceEpochRef.current
+        );
       try {
         let data = await provider.listTree();
-        if (activeWorkspaceIdRef.current !== wsId) return;
+        if (!isCurrentEpoch()) return;
         let mtimesMap = data.mtimes || {};
 
         // Automatic IndexedDB/localStorage -> Server recovery ONLY on initial server session boot
@@ -1150,7 +1277,9 @@ export function useWorkspaceSync(
 
           try {
             const cachedDocs = await listCachedDocsAsync(wsId);
+            if (!isCurrentEpoch()) return;
             for (const cachedEntry of cachedDocs) {
+              if (!isCurrentEpoch()) return;
               const cachedPath = cachedEntry.path;
               if (!cachedPath.startsWith(homePrefix)) continue;
               if (deletedSet.has(cachedPath)) continue;
@@ -1169,6 +1298,7 @@ export function useWorkspaceSync(
               if (!diskMeta || isIssuesFirstRecovery) {
                 try {
                   const postData = await provider.writeFile(cachedPath, cachedContent);
+                  if (!isCurrentEpoch()) return;
                   recoveredAnyFile = true;
                   writeDocCache(
                     cachedPath,
@@ -1201,7 +1331,7 @@ export function useWorkspaceSync(
 
           if (recoveredAnyFile) {
             data = await provider.listTree();
-            if (activeWorkspaceIdRef.current !== wsId) return;
+            if (!isCurrentEpoch()) return;
             mtimesMap = data.mtimes || {};
           }
         }
@@ -1218,6 +1348,7 @@ export function useWorkspaceSync(
 
         if (syncOpenCleanTabs) {
           await syncOpenCleanTabsWithMtimes(provider, mtimesMap);
+          if (!isCurrentEpoch()) return;
         }
 
         const scheduleStartupDailyNoteAutoOpen = (): boolean => {
@@ -1225,7 +1356,7 @@ export function useWorkspaceSync(
             !restoreSavedSession ||
             autoOpenDailyNoteTriggeredRef.current ||
             !dailyNoteAutoOpenOnStartRef.current ||
-            activeWorkspaceIdRef.current !== wsId
+            !isCurrentEpoch()
           ) {
             return false;
           }
@@ -1236,7 +1367,7 @@ export function useWorkspaceSync(
           }
           autoOpenDailyNoteTimerRef.current = window.setTimeout(() => {
             autoOpenDailyNoteTimerRef.current = null;
-            if (activeWorkspaceIdRef.current !== wsId) return;
+            if (!isCurrentEpoch()) return;
             void openDailyNoteRef.current?.();
           }, 0);
           return true;
@@ -1274,77 +1405,31 @@ export function useWorkspaceSync(
               validSavedPaths.map(async (p): Promise<OpenFileTab | null> => {
                 try {
                   const fData = await provider.readFile(p);
-                  if (activeWorkspaceIdRef.current !== wsId) {
+                  if (!isCurrentEpoch()) {
                     return null;
                   }
                   const serverContent = typeof fData.content === 'string' ? fData.content : '';
                   const cached = await readDocCacheAsync(fData.path, wsId);
+                  if (!isCurrentEpoch()) {
+                    return null;
+                  }
                   const { content: contentToUse, shouldWriteBackToServer } =
                     resolveServerFirstContent(serverContent, fData.mtimeMs, cached);
                   let writeBackSucceededMtime: number | null = null;
 
                   if (shouldWriteBackToServer) {
-                    provider
-                      .writeFile(fData.path, contentToUse)
-                      .then((postData) => {
-                        if (
-                          !isWorkspaceEpochValid(
-                            wsId,
-                            wsEpoch,
-                            activeWorkspaceIdRef.current,
-                            workspaceEpochRef.current
-                          )
-                        ) {
-                          return;
-                        }
-                        const syncedMtimeMs = postData.mtimeMs ?? fData.mtimeMs;
+                    scheduleDraftWriteBack({
+                      provider,
+                      wsId,
+                      wsEpoch,
+                      filePath: fData.path,
+                      contentToUse,
+                      fallbackMtimeMs: fData.mtimeMs,
+                      errorLogPrefix: '[useWorkspaceSync] 恢复标签页时后台回写失败:',
+                      onWriteBackSucceeded: (syncedMtimeMs) => {
                         writeBackSucceededMtime = syncedMtimeMs;
-                        setTabs((prev) =>
-                          applyDraftWriteBackSuccessToTabs(prev, {
-                            originWorkspaceId: wsId,
-                            originWorkspaceEpoch: wsEpoch,
-                            currentWorkspaceId: activeWorkspaceIdRef.current,
-                            currentWorkspaceEpoch: workspaceEpochRef.current,
-                            filePath: fData.path,
-                            writtenContent: contentToUse,
-                            syncedMtimeMs,
-                          }).tabs
-                        );
-                        const latestTab = tabsRef.current.find((t) => t.path === fData.path);
-                        if (!latestTab || latestTab.content === contentToUse) {
-                          writeDocCache(
-                            fData.path,
-                            contentToUse,
-                            {
-                              dirty: false,
-                              updatedAt: postData.mtimeMs ?? Date.now(),
-                              maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
-                            },
-                            wsId
-                          );
-                        }
-                      })
-                      .catch((err) => {
-                        console.warn('[useWorkspaceSync] 恢复标签页时后台回写失败:', {
-                          path: fData.path,
-                          workspaceId: wsId,
-                          error: err,
-                        });
-                        if (
-                          !isWorkspaceEpochValid(
-                            wsId,
-                            wsEpoch,
-                            activeWorkspaceIdRef.current,
-                            workspaceEpochRef.current
-                          )
-                        ) {
-                          return;
-                        }
-                        showThrottledErrorToast(
-                          `writeback:${fData.path}`,
-                          `后台回写 ${fData.path.split('/').pop() || fData.path} 失败，请稍后手动保存`
-                        );
-                      });
+                      },
+                    });
                   } else {
                     writeDocCache(
                       fData.path,
@@ -1382,8 +1467,7 @@ export function useWorkspaceSync(
                 }
               })
             );
-            if (activeWorkspaceIdRef.current !== wsId) {
-              setDocLoadingInfo(null);
+            if (!isCurrentEpoch()) {
               return;
             }
             const loadedTabs = tabResults.filter((tab): tab is OpenFileTab => tab !== null);
@@ -1396,7 +1480,9 @@ export function useWorkspaceSync(
               }
               hydratedWorkspaceIdRef.current = wsId;
               window.setTimeout(() => {
-                setDocLoadingInfo(null);
+                if (isCurrentEpoch()) {
+                  setDocLoadingInfo(null);
+                }
               }, 160);
               scheduleStartupDailyNoteAutoOpen();
               return;
@@ -1424,6 +1510,9 @@ export function useWorkspaceSync(
           restoreSavedSession,
           error: err,
         });
+        if (!isCurrentEpoch()) {
+          return;
+        }
         setDocLoadingInfo(null);
         if (restoreSavedSession) {
           hydratedWorkspaceIdRef.current = wsId;
@@ -1433,9 +1522,9 @@ export function useWorkspaceSync(
     [
       workspaceProviderRef,
       activeWorkspaceIdRef,
+      workspaceEpochRef,
       hydratedWorkspaceIdRef,
       lastTreeSigRef,
-      tabsRef,
       setTree,
       setStarredFilePaths,
       setDocLoadingInfo,
@@ -1444,7 +1533,7 @@ export function useWorkspaceSync(
       openFile,
       findFirstFileInTree,
       syncOpenCleanTabsWithMtimes,
-      showThrottledErrorToast,
+      scheduleDraftWriteBack,
     ]
   );
 
@@ -1471,6 +1560,7 @@ export function useWorkspaceSync(
     syncOpenCleanTabsWithMtimes,
     showToast,
     emitDocCorpusUpdate,
+    getWorkspaceEpoch,
   });
 
   const starredFilePathsRef = useRef<string[]>(starredFilePaths);

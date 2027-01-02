@@ -1,4 +1,4 @@
-import { useEffect, useRef, type MutableRefObject } from 'react';
+import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 import type { FileNode, OpenFileTab } from '../types/editor';
 import { DEFAULT_CLEAN_CACHE_MAX_LENGTH, writeDocCache } from '../utils/docCache';
 import { normalizeDocumentContent } from '../utils/markdownGrammar';
@@ -7,7 +7,10 @@ import {
   shouldRefreshTreeOnFileUpdated,
   type DocCorpusUpdateEvent,
 } from '../utils/workspacePerfHelpers';
-import { appendTabHistorySnapshot } from '../utils/workspaceSyncRaces';
+import {
+  appendTabHistorySnapshot,
+  isWorkspaceEpochValid,
+} from '../utils/workspaceSyncRaces';
 import type { WorkspaceChangeEvent, WorkspaceProvider } from '../workspace';
 import type { EditorStateAndPrefs } from './useEditorStateAndPrefs';
 
@@ -267,7 +270,9 @@ export function shouldTriggerVisibilitySync(
 
 export interface WorkspaceLiveSyncControllerDeps {
   workspaceId: string;
+  workspaceEpoch?: number;
   getActiveWorkspaceId: () => string;
+  getWorkspaceEpoch?: () => number;
   getTabs: () => OpenFileTab[];
   treeRef: { current: FileNode[] };
   provider: Pick<WorkspaceProvider, 'readFile'>;
@@ -338,6 +343,16 @@ export function createWorkspaceLiveSyncEventHandler(
       console.warn(message, details);
     });
 
+  const getWorkspaceEpoch = deps.getWorkspaceEpoch ?? (() => 0);
+  const originWorkspaceEpoch = deps.workspaceEpoch ?? getWorkspaceEpoch();
+  const isCurrentWorkspaceEpochValid = (): boolean =>
+    isWorkspaceEpochValid(
+      workspaceId,
+      originWorkspaceEpoch,
+      getActiveWorkspaceId(),
+      getWorkspaceEpoch()
+    );
+
   let disposed = false;
   let hasDisconnected = false;
   let lastPullWarnAt = 0;
@@ -396,7 +411,7 @@ export function createWorkspaceLiveSyncEventHandler(
     const task = (async () => {
       try {
         const fileData = await provider.readFile(filePath);
-        if (disposed || getActiveWorkspaceId() !== workspaceId) return;
+        if (disposed || !isCurrentWorkspaceEpochValid()) return;
         if (pullSeqByPath.get(filePath) !== seq) return;
 
         const latestTab = getTabs().find((t) => t.path === filePath);
@@ -439,7 +454,7 @@ export function createWorkspaceLiveSyncEventHandler(
         const queuedMtime = pendingPulls.get(filePath);
         if (queuedMtime !== undefined) {
           pendingPulls.delete(filePath);
-          if (!disposed && getActiveWorkspaceId() === workspaceId) {
+          if (!disposed && isCurrentWorkspaceEpochValid()) {
             const latestTab = getTabs().find((t) => t.path === filePath);
             if (latestTab && latestTab.content === latestTab.savedContent) {
               pullOmittedContentUpdate(filePath, queuedMtime);
@@ -455,7 +470,7 @@ export function createWorkspaceLiveSyncEventHandler(
   };
 
   const handleEvent = (event: WorkspaceChangeEvent): void => {
-    if (disposed || getActiveWorkspaceId() !== workspaceId) return;
+    if (disposed || !isCurrentWorkspaceEpochValid()) return;
 
     if (event.type === 'connected') {
       onSseConnectedChange(true);
@@ -554,6 +569,7 @@ export interface UseWorkspaceLiveSyncParams {
   ) => Promise<void>;
   showToast: (msg: string) => void;
   emitDocCorpusUpdate: (event: DocCorpusUpdateEvent) => void;
+  getWorkspaceEpoch?: () => number;
 }
 
 export function useWorkspaceLiveSync({
@@ -563,6 +579,7 @@ export function useWorkspaceLiveSync({
   syncOpenCleanTabsWithMtimes,
   showToast,
   emitDocCorpusUpdate,
+  getWorkspaceEpoch,
 }: UseWorkspaceLiveSyncParams) {
   const {
     setTree,
@@ -574,7 +591,18 @@ export function useWorkspaceLiveSync({
     activeWorkspace,
     workspaceProviderRef,
     activeWorkspaceIdRef,
+    workspaceEpochRef,
   } = state;
+
+  const getWorkspaceEpochRef = useRef<(() => number) | undefined>(getWorkspaceEpoch);
+  getWorkspaceEpochRef.current = getWorkspaceEpoch;
+  const readWorkspaceEpoch = useCallback(
+    () =>
+      getWorkspaceEpochRef.current
+        ? getWorkspaceEpochRef.current()
+        : workspaceEpochRef.current,
+    [workspaceEpochRef]
+  );
 
   const isLocalSyncingRef = useRef<boolean>(false);
   const sseSupportsExternalWatchRef = useRef<boolean>(true);
@@ -590,6 +618,7 @@ export function useWorkspaceLiveSync({
       return;
     }
     const wsId = activeWorkspace.id;
+    const originWorkspaceEpoch = readWorkspaceEpoch();
     let sseTreeRefreshTimer: number | null = null;
     const scheduleTreeRefresh = () => {
       if (sseTreeRefreshTimer !== null) {
@@ -597,13 +626,25 @@ export function useWorkspaceLiveSync({
       }
       sseTreeRefreshTimer = window.setTimeout(() => {
         sseTreeRefreshTimer = null;
+        if (
+          !isWorkspaceEpochValid(
+            wsId,
+            originWorkspaceEpoch,
+            activeWorkspaceIdRef.current,
+            readWorkspaceEpoch()
+          )
+        ) {
+          return;
+        }
         void fetchTree(false);
       }, 1000);
     };
 
     const controller = createWorkspaceLiveSyncEventHandler({
       workspaceId: wsId,
+      workspaceEpoch: originWorkspaceEpoch,
       getActiveWorkspaceId: () => activeWorkspaceIdRef.current,
+      getWorkspaceEpoch: readWorkspaceEpoch,
       getTabs: () => tabsRef.current,
       treeRef,
       provider,
@@ -648,6 +689,7 @@ export function useWorkspaceLiveSync({
     activeWorkspace.supportsLiveReload,
     workspaceProviderRef,
     activeWorkspaceIdRef,
+    readWorkspaceEpoch,
     sseConnectedRef,
     tabsRef,
     treeRef,
@@ -662,16 +704,24 @@ export function useWorkspaceLiveSync({
   useEffect(() => {
     if (activeWorkspace.kind !== 'server') return;
     const wsId = activeWorkspace.id;
+    const originWorkspaceEpoch = readWorkspaceEpoch();
+    const isEpochValid = () =>
+      isWorkspaceEpochValid(
+        wsId,
+        originWorkspaceEpoch,
+        activeWorkspaceIdRef.current,
+        readWorkspaceEpoch()
+      );
 
     const scheduler = createFallbackPollScheduler({
-      isWorkspaceActive: () => activeWorkspaceIdRef.current === wsId,
+      isWorkspaceActive: isEpochValid,
       isSseConnected: () => sseConnectedRef.current,
       isExternalWatchSupported: () => sseSupportsExternalWatchRef.current,
       isDocumentHidden: () => document.hidden,
       executePoll: async () => {
         const provider = workspaceProviderRef.current;
         const data = await provider.listTree();
-        if (activeWorkspaceIdRef.current !== wsId) return;
+        if (!isEpochValid()) return;
         const nextTree = data.tree || [];
         const mtimes = data.mtimes || {};
         const treeSig = computeTreeSignature(nextTree, mtimes);
@@ -720,6 +770,7 @@ export function useWorkspaceLiveSync({
     activeWorkspace.kind,
     workspaceProviderRef,
     activeWorkspaceIdRef,
+    readWorkspaceEpoch,
     sseConnectedRef,
     lastTreeSigRef,
     setTree,

@@ -29,7 +29,10 @@ import {
   createWorkspaceLiveSyncEventHandler,
   shouldScheduleFallbackPoll,
 } from '../src/hooks/useWorkspaceLiveSync.ts';
-import { DEFAULT_MAX_TAB_HISTORY } from '../src/utils/workspaceSyncRaces.ts';
+import {
+  DEFAULT_MAX_TAB_HISTORY,
+  isWorkspaceEpochValid,
+} from '../src/utils/workspaceSyncRaces.ts';
 
 interface SseMessage {
   type?: string;
@@ -1640,5 +1643,183 @@ describe('降级轮询指数退避与按需调度状态机', () => {
     hDispose.resolvePoll();
     await p3;
     assert.equal(hDispose.timers.size, 0);
+  });
+
+  it('工作区 A(epoch 1) -> B(epoch 2) -> A(epoch 3) 往返切换后拦截实时同步与降级轮询的旧代际回调', async () => {
+    const filePath = "/TeRiRi's Home/live-epoch.md";
+    let activeWorkspaceId = 'server:default';
+    let workspaceEpoch = 1;
+    let tabs: OpenFileTab[] = [
+      {
+        path: filePath,
+        name: 'live-epoch.md',
+        content: 'v1',
+        savedContent: 'v1',
+        mtimeMs: 1000,
+        history: [{ content: 'v1', selectionStart: 0, selectionEnd: 0 }],
+        historyIndex: 0,
+      },
+    ];
+    let saveState: 'saved' | 'saving' | 'unsaved' | 'synced' = 'saved';
+    let treeRefreshCount = 0;
+    const toasts: string[] = [];
+    const cacheWrites: string[] = [];
+    const corpusUpdates: string[] = [];
+    const readFileCalls: string[] = [];
+
+    let resolveInFlightPull!: (res: {
+      path: string;
+      content: string;
+      mtimeMs: number;
+      size: number;
+    }) => void;
+
+    const controller = createWorkspaceLiveSyncEventHandler({
+      workspaceId: 'server:default',
+      workspaceEpoch: 1,
+      getActiveWorkspaceId: () => activeWorkspaceId,
+      getWorkspaceEpoch: () => workspaceEpoch,
+      getTabs: () => tabs,
+      treeRef: {
+        current: [{ name: 'live-epoch.md', path: filePath, type: 'file', mtimeMs: 1000, size: 2 }],
+      },
+      provider: {
+        readFile: (p: string) => {
+          readFileCalls.push(p);
+          return new Promise((resolve) => {
+            resolveInFlightPull = resolve;
+          });
+        },
+      },
+      onSseConnectedChange: () => {},
+      onExternalWatchSupportChange: () => {},
+      scheduleTreeRefresh: () => {
+        treeRefreshCount += 1;
+      },
+      triggerReconnectSync: () => {},
+      writeCache: (_p, content) => {
+        cacheWrites.push(content);
+      },
+      emitDocCorpusUpdate: (evt) => {
+        corpusUpdates.push(evt.content);
+      },
+      setTabs: (updater) => {
+        tabs = updater(tabs);
+      },
+      setSaveState: (next) => {
+        saveState = next;
+      },
+      showToast: (msg) => {
+        toasts.push(msg);
+      },
+    });
+
+    // 1. 第 1 代触发大文档按需拉取，并叠加一次待补拉事件
+    controller.handleEvent({
+      type: 'file-updated',
+      path: filePath,
+      contentOmitted: true,
+      size: 120_000,
+      mtimeMs: 2000,
+    });
+    controller.handleEvent({
+      type: 'file-updated',
+      path: filePath,
+      contentOmitted: true,
+      size: 120_000,
+      mtimeMs: 2100,
+    });
+    assert.equal(readFileCalls.length, 1);
+
+    // 2. 往返切换工作区：A(epoch 1) -> B(epoch 2) -> A(epoch 3)
+    activeWorkspaceId = 'local-fs:other';
+    workspaceEpoch = 2;
+    activeWorkspaceId = 'server:default';
+    workspaceEpoch = 3;
+    tabs = [
+      {
+        path: filePath,
+        name: 'live-epoch.md',
+        content: 'epoch-3-clean',
+        savedContent: 'epoch-3-clean',
+        mtimeMs: 3000,
+        history: [{ content: 'epoch-3-clean', selectionStart: 0, selectionEnd: 0 }],
+        historyIndex: 0,
+      },
+    ];
+
+    // 3. 第 1 代在途拉取返回：不得覆写第 3 代内容，也不得在 finally 触发补拉
+    resolveInFlightPull({
+      path: filePath,
+      content: 'stale-epoch-1-content',
+      mtimeMs: 2000,
+      size: 21,
+    });
+    await controller.waitForPendingPulls();
+    assert.equal(readFileCalls.length, 1);
+    assert.equal(tabs[0].content, 'epoch-3-clean');
+    assert.equal(tabs[0].mtimeMs, 3000);
+    assert.equal(saveState, 'saved');
+    assert.equal(cacheWrites.length, 0);
+    assert.equal(corpusUpdates.length, 0);
+    assert.equal(toasts.length, 0);
+
+    // 4. 第 1 代控制器即使尚未 dispose，收到新事件也因代际不匹配直接拦截
+    controller.handleEvent({
+      type: 'file-updated',
+      path: filePath,
+      content: 'stale-inline-event',
+      mtimeMs: 2200,
+    });
+    controller.handleEvent({ type: 'tree-changed' });
+    assert.equal(tabs[0].content, 'epoch-3-clean');
+    assert.equal(treeRefreshCount, 0);
+    controller.dispose();
+
+    // 5. 降级轮询在 A(1) -> B(2) -> A(3) 往返切换后拦截旧代际 executePoll 回调且不续约定时器
+    let pollWsId = 'server:default';
+    let pollEpoch = 1;
+    const originPollEpoch = 1;
+    let appliedPollTreeCount = 0;
+    const pollTimers = new Map<number, () => void>();
+    let nextTimerId = 1;
+    let resolvePollListTree!: () => void;
+
+    const isPollEpochValid = () =>
+      isWorkspaceEpochValid('server:default', originPollEpoch, pollWsId, pollEpoch);
+
+    const pollScheduler = createFallbackPollScheduler<number>({
+      isWorkspaceActive: isPollEpochValid,
+      isSseConnected: () => false,
+      isExternalWatchSupported: () => true,
+      isDocumentHidden: () => false,
+      executePoll: async () => {
+        await new Promise<void>((resolve) => {
+          resolvePollListTree = resolve;
+        });
+        if (!isPollEpochValid()) return;
+        appliedPollTreeCount += 1;
+      },
+      setTimeoutFn: (cb) => {
+        const id = nextTimerId++;
+        pollTimers.set(id, cb);
+        return id;
+      },
+      clearTimeoutFn: (id) => {
+        pollTimers.delete(id);
+      },
+    });
+
+    const inFlightPoll = pollScheduler.runOnce();
+    pollWsId = 'local-idb:ws-b';
+    pollEpoch = 2;
+    pollWsId = 'server:default';
+    pollEpoch = 3;
+
+    resolvePollListTree();
+    await inFlightPoll;
+    assert.equal(appliedPollTreeCount, 0);
+    assert.equal(pollTimers.size, 0);
+    pollScheduler.dispose();
   });
 });

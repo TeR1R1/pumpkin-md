@@ -1,16 +1,23 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import type { OpenFileTab } from '../src/types/editor.ts';
 import {
   DEFAULT_MAX_TAB_HISTORY,
   appendTabHistorySnapshot,
   applyDraftWriteBackSuccessToTabs,
   applyTextInsertToBackgroundTab,
+  buildWorkspacePathKey,
+  enqueuePathWrite,
   evaluateCleanTabHotSyncAction,
+  evaluatePathWriteCommitAction,
   isOpenFileRequestValid,
   isWorkspaceEpochValid,
   resolveImagePasteWriteRoute,
   resolveInitialTabSavedContent,
+  shouldCommitPathWriteResult,
+  shouldExecuteQueuedPathWrite,
   shouldFlushDebouncedDocCache,
   shouldShowOpenFileError,
   shouldShowOpenFileLoadingOverlay,
@@ -816,3 +823,357 @@ describe('clean tab hot-sync post-read race guards', () => {
     assert.deepEqual(cleanRes.toasts, ['⚡ 已同步外部更改：hot-sync.md']);
   });
 });
+
+describe('按路径串行写入队列与草稿回写/保存竞态守卫', () => {
+  it('慢速草稿回写与紧随其后的新保存并发触发时严格串行落盘，磁盘与标签页最终均为最新版本', async () => {
+    const wsId = 'server:default';
+    const wsEpoch = 1;
+    const filePath = "/TeRiRi's Home/race-draft.md";
+    const pathKey = buildWorkspacePathKey(wsId, filePath);
+
+    const queueByPath = new Map<string, Promise<unknown>>();
+    const saveSeqByPath = new Map<string, number>();
+
+    let diskContent = 'v0-server';
+    const writeLog: string[] = [];
+    const cacheWrites: Array<{ content: string; dirty: boolean }> = [];
+    let saveState: 'saved' | 'saving' | 'unsaved' = 'unsaved';
+    let tabs: OpenFileTab[] = [makeTab(filePath, 'v1-draft', 'v0-server')];
+
+    let releaseFirstWrite!: () => void;
+    let firstWriteStarted!: () => void;
+    const firstWriteStartedPromise = new Promise<void>((r) => {
+      firstWriteStarted = r;
+    });
+
+    const mockWriteFile = async (content: string, slow = false): Promise<{ mtimeMs: number }> => {
+      writeLog.push(`start:${content}`);
+      if (slow) {
+        firstWriteStarted();
+        await new Promise<void>((r) => {
+          releaseFirstWrite = r;
+        });
+      }
+      diskContent = content;
+      writeLog.push(`done:${content}`);
+      return { mtimeMs: content === 'v2-user-edit' ? 2002 : 2001 };
+    };
+
+    // 1. 打开文档命中本地脏草稿，发起慢速后台草稿回写 (seq = 1)
+    const draftSeq = (saveSeqByPath.get(pathKey) ?? 0) + 1;
+    saveSeqByPath.set(pathKey, draftSeq);
+    const draftWritePromise = enqueuePathWrite(queueByPath, pathKey, async () => {
+      if (
+        !shouldExecuteQueuedPathWrite({
+          originWorkspaceId: wsId,
+          originWorkspaceEpoch: wsEpoch,
+          currentWorkspaceId: wsId,
+          currentWorkspaceEpoch: wsEpoch,
+          taskSeq: draftSeq,
+          latestSeq: saveSeqByPath.get(pathKey),
+        })
+      ) {
+        return null;
+      }
+      return mockWriteFile('v1-draft', true);
+    }).then((res) => {
+      if (!res) return;
+      const action = evaluatePathWriteCommitAction({
+        originWorkspaceId: wsId,
+        originWorkspaceEpoch: wsEpoch,
+        currentWorkspaceId: wsId,
+        currentWorkspaceEpoch: wsEpoch,
+        taskSeq: draftSeq,
+        latestSeq: saveSeqByPath.get(pathKey),
+        writtenContent: 'v1-draft',
+        latestTabContent: tabs[0]?.content,
+      });
+      if (action === 'ignore_stale') return;
+      tabs = applyDraftWriteBackSuccessToTabs(tabs, {
+        originWorkspaceId: wsId,
+        originWorkspaceEpoch: wsEpoch,
+        currentWorkspaceId: wsId,
+        currentWorkspaceEpoch: wsEpoch,
+        filePath,
+        writtenContent: 'v1-draft',
+        syncedMtimeMs: res.mtimeMs,
+        taskSeq: draftSeq,
+        latestSeq: saveSeqByPath.get(pathKey),
+      }).tabs;
+      if (action === 'commit_clean') {
+        cacheWrites.push({ content: 'v1-draft', dirty: false });
+      }
+    });
+
+    await firstWriteStartedPromise;
+
+    // 2. 草稿回写尚在途时，用户立即编辑为 v2-user-edit 并触发 saveFileToDisk (seq = 2)
+    tabs = [{ ...tabs[0], content: 'v2-user-edit' }];
+    const saveSeq = (saveSeqByPath.get(pathKey) ?? 0) + 1;
+    saveSeqByPath.set(pathKey, saveSeq);
+    saveState = 'saving';
+
+    const savePromise = enqueuePathWrite(queueByPath, pathKey, async () => {
+      if (
+        !shouldExecuteQueuedPathWrite({
+          originWorkspaceId: wsId,
+          originWorkspaceEpoch: wsEpoch,
+          currentWorkspaceId: wsId,
+          currentWorkspaceEpoch: wsEpoch,
+          taskSeq: saveSeq,
+          latestSeq: saveSeqByPath.get(pathKey),
+        })
+      ) {
+        return null;
+      }
+      return mockWriteFile('v2-user-edit', false);
+    }).then((res) => {
+      if (!res) return;
+      const action = evaluatePathWriteCommitAction({
+        originWorkspaceId: wsId,
+        originWorkspaceEpoch: wsEpoch,
+        currentWorkspaceId: wsId,
+        currentWorkspaceEpoch: wsEpoch,
+        taskSeq: saveSeq,
+        latestSeq: saveSeqByPath.get(pathKey),
+        writtenContent: 'v2-user-edit',
+        latestTabContent: tabs[0]?.content,
+      });
+      if (action === 'ignore_stale') return;
+      tabs = tabs.map((t) =>
+        t.path === filePath ? { ...t, savedContent: 'v2-user-edit', mtimeMs: res.mtimeMs } : t
+      );
+      if (action === 'commit_clean') {
+        cacheWrites.push({ content: 'v2-user-edit', dirty: false });
+        saveState = 'saved';
+      }
+    });
+
+    // 在 v1-draft 完成前，v2-user-edit 必须等待排队，不得乱序抢跑
+    await Promise.resolve();
+    assert.deepEqual(writeLog, ['start:v1-draft']);
+
+    // 放行慢速草稿回写后，队列严格按 v1-draft -> v2-user-edit 串行落盘
+    releaseFirstWrite();
+    await Promise.all([draftWritePromise, savePromise]);
+
+    assert.deepEqual(writeLog, [
+      'start:v1-draft',
+      'done:v1-draft',
+      'start:v2-user-edit',
+      'done:v2-user-edit',
+    ]);
+    assert.equal(diskContent, 'v2-user-edit');
+    assert.equal(tabs[0].content, 'v2-user-edit');
+    assert.equal(tabs[0].savedContent, 'v2-user-edit');
+    assert.equal(tabs[0].mtimeMs, 2002);
+    assert.equal(saveState, 'saved');
+    assert.deepEqual(cacheWrites, [{ content: 'v2-user-edit', dirty: false }]);
+    // 队列结束后尾部引用被清理
+    assert.equal(queueByPath.size, 0);
+  });
+
+  it('排队中的旧草稿回写在真正 writeFile 前被新保存序号取代时直接短路跳过，且单次异常不阻塞后续保存或其他路径并发', async () => {
+    const wsId = 'server:default';
+    const wsEpoch = 1;
+    const pathA = "/TeRiRi's Home/doc-a.md";
+    const pathB = "/TeRiRi's Home/doc-b.md";
+    const keyA = buildWorkspacePathKey(wsId, pathA);
+    const keyB = buildWorkspacePathKey(wsId, pathB);
+
+    const queueByPath = new Map<string, Promise<unknown>>();
+    const saveSeqByPath = new Map<string, number>();
+    const executedWrites: string[] = [];
+
+    let rejectBlocker!: (err: Error) => void;
+    const blockerTask = enqueuePathWrite(queueByPath, keyA, () => {
+      executedWrites.push('A:blocker-fail');
+      return new Promise<void>((_resolve, reject) => {
+        rejectBlocker = reject;
+      });
+    });
+
+    // 排入草稿回写 (seq = 1) 与更新后的保存 (seq = 2)
+    saveSeqByPath.set(keyA, 1);
+    const queuedDraftTask = enqueuePathWrite(queueByPath, keyA, async () => {
+      if (
+        !shouldExecuteQueuedPathWrite({
+          originWorkspaceId: wsId,
+          originWorkspaceEpoch: wsEpoch,
+          currentWorkspaceId: wsId,
+          currentWorkspaceEpoch: wsEpoch,
+          taskSeq: 1,
+          latestSeq: saveSeqByPath.get(keyA),
+        })
+      ) {
+        return null;
+      }
+      executedWrites.push('A:stale-draft-should-not-run');
+      return 'v1-draft';
+    });
+
+    saveSeqByPath.set(keyA, 2);
+    const newerSaveTask = enqueuePathWrite(queueByPath, keyA, async () => {
+      if (
+        !shouldExecuteQueuedPathWrite({
+          originWorkspaceId: wsId,
+          originWorkspaceEpoch: wsEpoch,
+          currentWorkspaceId: wsId,
+          currentWorkspaceEpoch: wsEpoch,
+          taskSeq: 2,
+          latestSeq: saveSeqByPath.get(keyA),
+        })
+      ) {
+        return null;
+      }
+      executedWrites.push('A:v2-latest');
+      return 'v2-latest';
+    });
+
+    // 路径 B 并发写入不得被阻塞在路径 A 之后
+    const concurrentBTask = enqueuePathWrite(queueByPath, keyB, async () => {
+      executedWrites.push('B:concurrent');
+      return 'b-ok';
+    });
+    assert.equal(await concurrentBTask, 'b-ok');
+    assert.deepEqual(executedWrites, ['A:blocker-fail', 'B:concurrent']);
+
+    // 让路径 A 首个任务抛错：队列必须恢复，跳过已过期的 seq=1，继续执行 seq=2
+    rejectBlocker(new Error('disk busy'));
+    await assert.rejects(blockerTask, /disk busy/);
+    assert.equal(await queuedDraftTask, null);
+    assert.equal(await newerSaveTask, 'v2-latest');
+    assert.deepEqual(executedWrites, ['A:blocker-fail', 'B:concurrent', 'A:v2-latest']);
+
+    // 等待微任务 finally 清理完成后，路径队列 Map 应为空
+    await Promise.resolve();
+    assert.equal(queueByPath.size, 0);
+  });
+
+  it('工作区 A(epoch 1) -> B(epoch 2) -> A(epoch 3) 往返切换后拦截全部第 1 代保存与回写回调，保护第 3 代干净标签页', async () => {
+    const wsId = 'server:default';
+    const filePath = "/TeRiRi's Home/roundtrip.md";
+    let currentWorkspaceId = wsId;
+    let currentWorkspaceEpoch = 1;
+
+    // 第 1 代发起保存与草稿回写
+    const originEpoch = currentWorkspaceEpoch;
+    const taskSeq = 1;
+    let latestSeq = 1;
+
+    // 快速往返切换：A(1) -> B(2) -> A(3)
+    currentWorkspaceId = 'local-idb:ws-b';
+    currentWorkspaceEpoch = 2;
+    currentWorkspaceId = wsId;
+    currentWorkspaceEpoch = 3;
+
+    // 第 3 代干净标签页状态
+    let epoch3Tabs: OpenFileTab[] = [
+      {
+        ...makeTab(filePath, '# Epoch 3 Clean', '# Epoch 3 Clean'),
+        mtimeMs: 3000,
+      },
+    ];
+    let epoch3SaveState: 'saved' | 'unsaved' = 'saved';
+
+    // 1. 第 1 代排队中写入任务在 writeFile 前直接被代际守卫短路
+    assert.equal(
+      shouldExecuteQueuedPathWrite({
+        originWorkspaceId: wsId,
+        originWorkspaceEpoch: originEpoch,
+        currentWorkspaceId,
+        currentWorkspaceEpoch,
+        taskSeq,
+        latestSeq,
+      }),
+      false
+    );
+
+    // 2. 第 1 代保存成功回调返回：必须被 evaluatePathWriteCommitAction 判为 ignore_stale
+    assert.equal(
+      evaluatePathWriteCommitAction({
+        originWorkspaceId: wsId,
+        originWorkspaceEpoch: originEpoch,
+        currentWorkspaceId,
+        currentWorkspaceEpoch,
+        taskSeq,
+        latestSeq,
+        writtenContent: '# Epoch 1 Old Save',
+        latestTabContent: epoch3Tabs[0].content,
+      }),
+      'ignore_stale'
+    );
+
+    // 3. 第 1 代保存失败回调返回：不得将第 3 代干净标签页误标为 unsaved
+    if (
+      shouldCommitPathWriteResult({
+        originWorkspaceId: wsId,
+        originWorkspaceEpoch: originEpoch,
+        currentWorkspaceId,
+        currentWorkspaceEpoch,
+        taskSeq,
+        latestSeq,
+      })
+    ) {
+      epoch3SaveState = 'unsaved';
+    }
+    assert.equal(epoch3SaveState, 'saved');
+
+    // 4. 第 1 代草稿回写成功回调：即使序号仍为 1，因代际不匹配也被 applyDraftWriteBackSuccessToTabs 拦截
+    const draftRes = applyDraftWriteBackSuccessToTabs(epoch3Tabs, {
+      originWorkspaceId: wsId,
+      originWorkspaceEpoch: originEpoch,
+      currentWorkspaceId,
+      currentWorkspaceEpoch,
+      filePath,
+      writtenContent: '# Epoch 3 Clean',
+      syncedMtimeMs: 1111,
+      taskSeq,
+      latestSeq,
+    });
+    assert.equal(draftRes.updated, false);
+    assert.equal(epoch3Tabs[0].savedContent, '# Epoch 3 Clean');
+    assert.equal(epoch3Tabs[0].mtimeMs, 3000);
+
+    // 5. 同代际但序号已被新保存取代时，applyDraftWriteBackSuccessToTabs 同样拒绝更新
+    latestSeq = 2;
+    const staleSeqRes = applyDraftWriteBackSuccessToTabs(
+      [makeTab(filePath, 'v1-draft', 'v0-server')],
+      {
+        originWorkspaceId: wsId,
+        originWorkspaceEpoch: 3,
+        currentWorkspaceId: wsId,
+        currentWorkspaceEpoch: 3,
+        filePath,
+        writtenContent: 'v1-draft',
+        syncedMtimeMs: 1234,
+        taskSeq: 1,
+        latestSeq,
+      }
+    );
+    assert.equal(staleSeqRes.updated, false);
+  });
+
+  it('源码守卫：useWorkspaceSync 与 useWorkspaceLiveSync 均使用路径写入队列与 isWorkspaceEpochValid，无裸工作区 ID 比对', () => {
+    const syncSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/hooks/useWorkspaceSync.ts'),
+      'utf8'
+    );
+    const liveSyncSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/hooks/useWorkspaceLiveSync.ts'),
+      'utf8'
+    );
+
+    assert.match(syncSrc, /writeQueueByPathRef/);
+    assert.match(syncSrc, /enqueuePathWrite\(/);
+    assert.match(syncSrc, /shouldExecuteQueuedPathWrite\(/);
+    assert.match(syncSrc, /evaluatePathWriteCommitAction\(/);
+    assert.match(syncSrc, /getWorkspaceEpoch/);
+    assert.doesNotMatch(syncSrc, /activeWorkspaceIdRef\.current\s*[!=]==\s*wsId/);
+
+    assert.match(liveSyncSrc, /getWorkspaceEpoch/);
+    assert.match(liveSyncSrc, /isWorkspaceEpochValid\(/);
+    assert.doesNotMatch(liveSyncSrc, /activeWorkspaceIdRef\.current\s*[!=]==\s*wsId/);
+  });
+});
+

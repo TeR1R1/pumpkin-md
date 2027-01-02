@@ -243,6 +243,105 @@ export function shouldFlushDebouncedDocCache(
   return true;
 }
 
+export interface PathWriteGuardInput {
+  originWorkspaceId: string;
+  originWorkspaceEpoch: number;
+  currentWorkspaceId: string;
+  currentWorkspaceEpoch: number;
+  taskSeq: number;
+  latestSeq: number | undefined;
+}
+
+export interface PathWriteCommitDecisionInput extends PathWriteGuardInput {
+  writtenContent: string;
+  latestTabContent: string | undefined;
+}
+
+export type PathWriteCommitAction =
+  | 'ignore_stale'
+  | 'commit_with_newer_edits'
+  | 'commit_clean';
+
+/**
+ * 构造按工作区与文件路径隔离的写入队列/序号键。
+ */
+export function buildWorkspacePathKey(workspaceId: string, filePath: string): string {
+  return `${workspaceId}::${filePath}`;
+}
+
+/**
+ * 将同路径异步写入任务串行排入队列：
+ * - 不同 `pathKey` 之间相互独立，允许并发读写；
+ * - 同路径前序任务抛错不会阻塞后续任务继续执行；
+ * - 任务结束后在 `finally` 中仅当队列尾部仍指向自身时清理引用，防止内存泄漏或路径卡死。
+ */
+export function enqueuePathWrite<T>(
+  queueByPath: Map<string, Promise<unknown>>,
+  pathKey: string,
+  task: () => Promise<T>
+): Promise<T> {
+  const previous = queueByPath.get(pathKey) ?? Promise.resolve();
+  const run = previous.catch(() => undefined).then(() => task());
+  const tail = run.then(
+    () => undefined,
+    () => undefined
+  );
+  queueByPath.set(pathKey, tail);
+  void tail.finally(() => {
+    if (queueByPath.get(pathKey) === tail) {
+      queueByPath.delete(pathKey);
+    }
+  });
+  return run;
+}
+
+/**
+ * 校验排队中的路径写入任务在真正调用 `provider.writeFile` 前是否依然有效：
+ * 必须同时满足工作区 ID 与代际未变更，且当前任务序号未被更新的保存序号取代。
+ */
+export function shouldExecuteQueuedPathWrite(input: PathWriteGuardInput): boolean {
+  if (
+    !isWorkspaceEpochValid(
+      input.originWorkspaceId,
+      input.originWorkspaceEpoch,
+      input.currentWorkspaceId,
+      input.currentWorkspaceEpoch
+    )
+  ) {
+    return false;
+  }
+  return input.latestSeq === input.taskSeq;
+}
+
+/**
+ * 校验路径写入（手动/自动保存或后台草稿回写）异步返回或报错后，
+ * 是否允许提交 `tabs`、`docCache` 与 `saveState` 等状态更新。
+ */
+export function shouldCommitPathWriteResult(input: PathWriteGuardInput): boolean {
+  return shouldExecuteQueuedPathWrite(input);
+}
+
+/**
+ * 统一判定路径写入成功返回后的状态提交动作：
+ * - `ignore_stale`: 工作区代际已变更或保存序号已过期，静默忽略；
+ * - `commit_with_newer_edits`: 写入仍有效，但期间标签页产生了新编辑，需保留脏态与新编辑缓存；
+ * - `commit_clean`: 写入仍有效且标签页内容与已落盘内容一致（或标签页已关闭），可写入干净缓存并标记已保存。
+ */
+export function evaluatePathWriteCommitAction(
+  input: PathWriteCommitDecisionInput
+): PathWriteCommitAction {
+  if (!shouldCommitPathWriteResult(input)) {
+    return 'ignore_stale';
+  }
+  if (
+    input.latestTabContent !== undefined &&
+    input.latestTabContent !== input.writtenContent
+  ) {
+    return 'commit_with_newer_edits';
+  }
+  return 'commit_clean';
+}
+
 export interface DraftWriteBackSuccessInput {
   originWorkspaceId: string;
   originWorkspaceEpoch: number;
@@ -251,6 +350,8 @@ export interface DraftWriteBackSuccessInput {
   filePath: string;
   writtenContent: string;
   syncedMtimeMs?: number;
+  taskSeq?: number;
+  latestSeq?: number;
 }
 
 /**
@@ -272,7 +373,7 @@ export function resolveInitialTabSavedContent(
 
 /**
  * 后台草稿回写成功后按工作区代次与最新正文守卫更新标签页状态：
- * 仅在工作区代次仍有效、且对应标签页期间未发生新编辑（`tab.content === writtenContent`）时，
+ * 仅在工作区代次仍有效、保存序号未被取代（如提供）且对应标签页期间未发生新编辑（`tab.content === writtenContent`）时，
  * 将 `savedContent` 更新为 `writtenContent` 并同步 `mtimeMs`，从而安全清除脏标记。
  */
 export function applyDraftWriteBackSuccessToTabs(
@@ -287,6 +388,10 @@ export function applyDraftWriteBackSuccessToTabs(
       input.currentWorkspaceEpoch
     )
   ) {
+    return { tabs: tabs as OpenFileTab[], updated: false };
+  }
+
+  if (input.taskSeq !== undefined && input.latestSeq !== input.taskSeq) {
     return { tabs: tabs as OpenFileTab[], updated: false };
   }
 
