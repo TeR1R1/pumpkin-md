@@ -39,6 +39,48 @@ function loadCloudSyncExecutor() {
 
 export const CLOUD_SYNC_CONFIG_KEY = 'teriri_cloud_sync_config_v1';
 
+/**
+ * 云同步执行互斥包装：当存在进行中的同步或冲突解决任务时拒绝并发进入，并在 finally 可靠释放锁。
+ */
+export async function runWithSyncMutex<T>(
+  isSyncingRef: { current: boolean },
+  resolvingConflictIdsRef: { current: Set<string> },
+  task: () => Promise<T>
+): Promise<T | null> {
+  if (isSyncingRef.current || resolvingConflictIdsRef.current.size > 0) {
+    return null;
+  }
+  isSyncingRef.current = true;
+  try {
+    return await task();
+  } finally {
+    isSyncingRef.current = false;
+  }
+}
+
+/**
+ * 冲突解决互斥与单冲突防重入包装：
+ * 按 conflictId 去重并与 isSyncingRef 协同互斥，防止连点重入或与 syncNow 并发穿插。
+ */
+export async function runWithConflictResolutionMutex<T>(
+  conflictId: string,
+  isSyncingRef: { current: boolean },
+  resolvingConflictIdsRef: { current: Set<string> },
+  task: () => Promise<T>
+): Promise<T | null> {
+  if (isSyncingRef.current || resolvingConflictIdsRef.current.has(conflictId)) {
+    return null;
+  }
+  isSyncingRef.current = true;
+  resolvingConflictIdsRef.current.add(conflictId);
+  try {
+    return await task();
+  } finally {
+    resolvingConflictIdsRef.current.delete(conflictId);
+    isSyncingRef.current = false;
+  }
+}
+
 const ALLOWED_PROVIDERS: readonly CloudProviderType[] = ['webdav', 'github'];
 const ALLOWED_WEBDAV_PRESETS: readonly WebDavPresetId[] = [
   'jianguoyun',
@@ -224,6 +266,8 @@ export function useCloudSync({
   const [pendingCount, setPendingCount] = useState(0);
 
   const isSyncingRef = useRef(false);
+  const resolvingConflictIdsRef = useRef<Set<string>>(new Set());
+  const conflictsRef = useRef<SyncConflictItem[]>([]);
   const conflictPendingOpsSnapshotRef = useRef<PendingSyncOpRecord[]>([]);
   const configRef = useRef(config);
   configRef.current = config;
@@ -257,6 +301,8 @@ export function useCloudSync({
   useEffect(() => {
     let cancelled = false;
     conflictPendingOpsSnapshotRef.current = [];
+    conflictsRef.current = [];
+    resolvingConflictIdsRef.current.clear();
     setConflicts([]);
     setConflictModalOpen(false);
     setLastError(null);
@@ -396,7 +442,7 @@ export function useCloudSync({
 
   const runSync = useCallback(
     async (mode: 'bidirectional' | 'pull-overwrite', silent = false) => {
-      if (isSyncingRef.current) return null;
+      if (isSyncingRef.current || resolvingConflictIdsRef.current.size > 0) return null;
       if (!configRef.current.enabled) {
         if (!silent) showToast('请先在「工作区 → 云端同步」中开启并配置云端同步');
         return null;
@@ -407,103 +453,104 @@ export function useCloudSync({
         return null;
       }
 
-      isSyncingRef.current = true;
-      setStatus('syncing');
-      setLastError(null);
+      return runWithSyncMutex(isSyncingRef, resolvingConflictIdsRef, async () => {
+        setStatus('syncing');
+        setLastError(null);
 
-      try {
-        const wsIdAtStart = workspaceProviderRef.current.descriptor.id;
-        const [remoteProvider, { executeCloudSyncRun: runExecutor }, pendingOpsSnapshot] =
-          await Promise.all([
+        try {
+          const [remoteProvider, { executeCloudSyncRun: runExecutor }] = await Promise.all([
             createRemoteStorageProviderAsync(configRef.current, secretsRef.current),
             loadCloudSyncExecutor(),
-            loadIdbDocStore().then(({ getAllPendingOps }) => getAllPendingOps(wsIdAtStart)),
           ]);
-        const runResult = await runExecutor({
-          mode,
-          config: configRef.current,
-          remoteProvider,
-          workspaceProviderRef,
-          activeWorkspaceIdRef,
-          tabsRef,
-          setTabs,
-          flushDirtyDocs,
-          showToast,
-        });
+          const runResult = await runExecutor({
+            mode,
+            config: configRef.current,
+            remoteProvider,
+            workspaceProviderRef,
+            activeWorkspaceIdRef,
+            tabsRef,
+            setTabs,
+            flushDirtyDocs,
+            showToast,
+          });
 
-        if (runResult.status === 'flush-failed') {
-          if (activeWorkspaceIdRef.current === runResult.wsId) {
-            setLastError(runResult.errorMessage);
-            setStatus('error');
-            if (!silent) showToast(`⚠️ ${runResult.errorMessage}`);
+          if (runResult.status === 'flush-failed') {
+            if (activeWorkspaceIdRef.current === runResult.wsId) {
+              setLastError(runResult.errorMessage);
+              setStatus('error');
+              if (!silent) showToast(`⚠️ ${runResult.errorMessage}`);
+            }
+            return null;
           }
-          return null;
-        }
 
-        if (runResult.status === 'workspace-switched') {
-          return null;
-        }
+          if (runResult.status === 'workspace-switched') {
+            return null;
+          }
 
-        const { summary, wsId } = runResult;
-        const effectiveSnapshot = wsId === wsIdAtStart ? pendingOpsSnapshot : [];
+          const { summary, wsId, pendingOpsSnapshot } = runResult;
 
-        let remainingPendingCount = 0;
-        if (summary.conflicts.length === 0) {
-          conflictPendingOpsSnapshotRef.current = [];
-          const { prunePendingOpsSnapshot } = await loadIdbDocStore();
-          const remainingOps = await prunePendingOpsSnapshot(effectiveSnapshot, wsId);
-          remainingPendingCount = remainingOps.length;
-        }
+          let remainingPendingCount = 0;
+          if (summary.conflicts.length === 0) {
+            conflictPendingOpsSnapshotRef.current = [];
+            const { prunePendingOpsSnapshot } = await loadIdbDocStore();
+            const remainingOps = await prunePendingOpsSnapshot(pendingOpsSnapshot, wsId);
+            remainingPendingCount = remainingOps.length;
+          }
 
-        if (activeWorkspaceIdRef.current !== wsId) {
-          return summary;
-        }
+          if (activeWorkspaceIdRef.current !== wsId) {
+            return summary;
+          }
 
-        await fetchTree(false);
+          await fetchTree(false);
 
-        if (summary.conflicts.length > 0) {
-          conflictPendingOpsSnapshotRef.current = effectiveSnapshot;
-          setConflicts(summary.conflicts);
-          setConflictModalOpen(true);
-          setStatus('conflict');
-          showToast(`检测到 ${summary.conflicts.length} 个文件存在并发修改冲突，请处理`);
-        } else {
-          setConflicts([]);
-          setPendingCount(remainingPendingCount);
-          setLastSyncedAt(summary.completedAt);
-          setStatus(remainingPendingCount > 0 ? 'offline-pending' : 'synced');
+          if (activeWorkspaceIdRef.current !== wsId) {
+            return summary;
+          }
 
-          const totalChanges =
-            summary.uploaded.length +
-            summary.downloaded.length +
-            summary.deletedLocal.length +
-            summary.deletedRemote.length;
-          if (!silent) {
-            if (totalChanges === 0) {
-              showToast('云端已是最新状态');
-            } else {
-              const parts: string[] = [];
-              if (summary.uploaded.length > 0) parts.push(`上传 ${summary.uploaded.length}`);
-              if (summary.downloaded.length > 0) parts.push(`拉取 ${summary.downloaded.length}`);
-              if (summary.deletedLocal.length + summary.deletedRemote.length > 0) {
-                parts.push(
-                  `清理 ${summary.deletedLocal.length + summary.deletedRemote.length}`
-                );
+          if (summary.conflicts.length > 0) {
+            conflictPendingOpsSnapshotRef.current = pendingOpsSnapshot;
+            conflictsRef.current = summary.conflicts;
+            setConflicts(summary.conflicts);
+            setConflictModalOpen(true);
+            setStatus('conflict');
+            showToast(`检测到 ${summary.conflicts.length} 个文件存在并发修改冲突，请处理`);
+          } else {
+            conflictsRef.current = [];
+            setConflicts([]);
+            setPendingCount(remainingPendingCount);
+            setLastSyncedAt(summary.completedAt);
+            setStatus(remainingPendingCount > 0 ? 'offline-pending' : 'synced');
+
+            const totalChanges =
+              summary.uploaded.length +
+              summary.downloaded.length +
+              summary.deletedLocal.length +
+              summary.deletedRemote.length;
+            if (!silent) {
+              if (totalChanges === 0) {
+                showToast('云端已是最新状态');
+              } else {
+                const parts: string[] = [];
+                if (summary.uploaded.length > 0) parts.push(`上传 ${summary.uploaded.length}`);
+                if (summary.downloaded.length > 0) parts.push(`拉取 ${summary.downloaded.length}`);
+                if (summary.deletedLocal.length + summary.deletedRemote.length > 0) {
+                  parts.push(
+                    `清理 ${summary.deletedLocal.length + summary.deletedRemote.length}`
+                  );
+                }
+                showToast(`云端同步完成：${parts.join(' · ')}`);
               }
-              showToast(`云端同步完成：${parts.join(' · ')}`);
             }
           }
+          return summary;
+        } catch (err: unknown) {
+          const msg = err instanceof Error ? err.message : '云端同步失败';
+          setLastError(msg);
+          setStatus('error');
+          if (!silent) showToast(`同步失败：${msg}`);
+          return null;
         }
-        return summary;
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : '云端同步失败';
-        setLastError(msg);
-        setStatus('error');
-        if (!silent) showToast(`同步失败：${msg}`);
-        return null;
-      } finally {
-        isSyncingRef.current = false;
-      }
+      });
     },
     [
       activeWorkspaceIdRef,
@@ -528,44 +575,54 @@ export function useCloudSync({
 
   const resolveConflict = useCallback(
     async (conflictId: string, resolution: SyncConflictResolution) => {
-      const target = conflicts.find((c) => c.id === conflictId);
+      if (isSyncingRef.current || resolvingConflictIdsRef.current.has(conflictId)) {
+        return;
+      }
+      const target = conflictsRef.current.find((c) => c.id === conflictId);
       if (!target) return;
 
-      const wsProvider = workspaceProviderRef.current;
-      try {
-        const [remoteProvider, { executeConflictResolution: runConflictResolution }] =
-          await Promise.all([
-            createRemoteStorageProviderAsync(configRef.current, secretsRef.current),
-            loadCloudSyncExecutor(),
-          ]);
-        const remainingConflictCount = conflicts.filter((c) => c.id !== target.id).length;
-        const resolutionResult = await runConflictResolution({
-          conflict: target,
-          resolution,
-          remoteProvider,
-          wsProvider,
-          activeWorkspaceIdRef,
-          tabsRef,
-          setTabs,
-          fetchTree,
-          setConflicts,
-          setConflictModalOpen,
-          setStatus,
-          setLastSyncedAt,
-          setPendingCount,
-          showToast,
-          pendingOpsSnapshot: conflictPendingOpsSnapshotRef.current,
-        });
-        if (resolutionResult?.resolved && remainingConflictCount === 0) {
-          conflictPendingOpsSnapshotRef.current = [];
+      await runWithConflictResolutionMutex(
+        conflictId,
+        isSyncingRef,
+        resolvingConflictIdsRef,
+        async () => {
+          const wsProvider = workspaceProviderRef.current;
+          try {
+            const [remoteProvider, { executeConflictResolution: runConflictResolution }] =
+              await Promise.all([
+                createRemoteStorageProviderAsync(configRef.current, secretsRef.current),
+                loadCloudSyncExecutor(),
+              ]);
+            const resolutionResult = await runConflictResolution({
+              conflict: target,
+              resolution,
+              remoteProvider,
+              wsProvider,
+              activeWorkspaceIdRef,
+              tabsRef,
+              setTabs,
+              fetchTree,
+              conflictsRef,
+              setConflicts,
+              setConflictModalOpen,
+              setStatus,
+              setLastSyncedAt,
+              setPendingCount,
+              showToast,
+              pendingOpsSnapshot: conflictPendingOpsSnapshotRef.current,
+            });
+            if (resolutionResult?.resolved && conflictsRef.current.length === 0) {
+              conflictPendingOpsSnapshotRef.current = [];
+            }
+          } catch (err: unknown) {
+            const msg = err instanceof Error ? err.message : '解决冲突失败';
+            setLastError(msg);
+            showToast(`⚠️ 解决冲突失败：${msg}`);
+          }
         }
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : '解决冲突失败';
-        setLastError(msg);
-        showToast(`⚠️ 解决冲突失败：${msg}`);
-      }
+      );
     },
-    [activeWorkspaceIdRef, conflicts, fetchTree, setTabs, showToast, tabsRef, workspaceProviderRef]
+    [activeWorkspaceIdRef, fetchTree, setTabs, showToast, tabsRef, workspaceProviderRef]
   );
 
   const recordLocalChange = useCallback(
