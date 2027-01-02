@@ -7,6 +7,9 @@ export interface MathFormulaItem {
   displayMode: boolean;
 }
 
+/**
+ * 生成 KaTeX 渲染缓存键（块级公式前缀 `D:`，行内公式前缀 `I:`）。
+ */
 export function getMathCacheKey(expr: string, displayMode: boolean): string {
   return `${displayMode ? 'D' : 'I'}:${expr.trim()}`;
 }
@@ -20,16 +23,17 @@ function isEscapedAt(line: string, index: number): boolean {
 }
 
 /**
- * 扫描 Markdown 行数组中的块级（`$$...$$`）与行内（`$...$`）数学公式：
- * - 自动跳过文档顶部的 YAML Frontmatter 块；
- * - 复用 CommonMark 规范的 `parseCodeFenceLine` 跳过反引号（```` ``` ````）与波浪号（`~~~`）代码围栏（含 4+ 字符嵌套围栏及未闭合围栏）；
- * - 忽略行内代码 span 与转义 `\$`，并按 `D:` / `I:` 缓存键去重。
+ * 按行扫描 Markdown 文档中的块级与行内数学公式：
+ * - 统一跳过前置 YAML Frontmatter；
+ * - 复用 CommonMark 规范的 `parseCodeFenceLine` 识别反引号与波浪号代码围栏（含 4+ 字符嵌套围栏与未闭合围栏）；
+ * - 忽略围栏代码块、行内代码片段与转义 `\$` 中的 `$`；
+ * - 保留多行 `$$` 块、单行 `$$...$$` 块与行内 `$...$` 提取及按缓存键去重行为。
  */
 export function extractMathExpressionsFromLines(
   lines: readonly string[]
 ): MathFormulaItem[] {
-  const seen = new Set<string>();
   const items: MathFormulaItem[] = [];
+  const seen = new Set<string>();
 
   const pushUnique = (expr: string, displayMode: boolean) => {
     const trimmed = expr.trim();
@@ -47,30 +51,32 @@ export function extractMathExpressionsFromLines(
 
   while (i < lines.length) {
     const fence = parseCodeFenceLine(lines[i]);
-    if (openFenceChar) {
+    if (fence) {
+      if (!openFenceChar) {
+        openFenceChar = fence.char;
+        openFenceLen = fence.length;
+        i++;
+        continue;
+      }
       if (
-        fence &&
         fence.isClosingCandidate &&
         fence.char === openFenceChar &&
         fence.length >= openFenceLen
       ) {
         openFenceChar = null;
         openFenceLen = 0;
+        i++;
+        continue;
       }
-      i++;
-      continue;
     }
-
-    if (fence) {
-      openFenceChar = fence.char;
-      openFenceLen = fence.length;
+    if (openFenceChar) {
       i++;
       continue;
     }
 
     const trimmed = lines[i].trim();
 
-    // Multi-line $$ ... $$ block
+    // 多行 $$ ... $$ 块级公式
     if (trimmed === '$$') {
       const mathLines: string[] = [];
       let j = i + 1;
@@ -85,23 +91,29 @@ export function extractMathExpressionsFromLines(
       }
     }
 
-    // Single-line $$...$$ block
+    // 单行 $$...$$ 块级公式
     if (/^\$\$(.+)\$\$$/.test(trimmed)) {
       pushUnique(trimmed.slice(2, -2), true);
       i++;
       continue;
     }
 
-    // Inline math & inline display math tokens
+    // 行内数学公式与行内展示公式（自动忽略行内代码反引号片段与转义 \$）
     if (lines[i].includes('$')) {
       const tokens = tokenizeInlineMarkdown(lines[i]);
       for (const token of tokens) {
         if (token.type === 'displayMath' && token.mathExpr) {
-          if (!isEscapedAt(lines[i], token.index)) {
+          if (
+            !isEscapedAt(lines[i], token.index) &&
+            !isEscapedAt(lines[i], token.endIndex - 2)
+          ) {
             pushUnique(token.mathExpr, true);
           }
         } else if (token.type === 'inlineMath' && token.mathExpr) {
-          if (!isEscapedAt(lines[i], token.index)) {
+          if (
+            !isEscapedAt(lines[i], token.index) &&
+            !isEscapedAt(lines[i], token.endIndex - 1)
+          ) {
             pushUnique(token.mathExpr, false);
           }
         }
@@ -115,7 +127,7 @@ export function extractMathExpressionsFromLines(
 }
 
 /**
- * 扫描 Markdown 全文中的数学公式并返回去重后的公式列表。
+ * 从 Markdown 字符串中提取全部去重后的块级与行内数学公式。
  */
 export function extractMathExpressions(content: string): MathFormulaItem[] {
   return extractMathExpressionsFromLines(content.split('\n'));

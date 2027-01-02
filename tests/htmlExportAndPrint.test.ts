@@ -247,88 +247,113 @@ describe('Standalone HTML export engine & security', () => {
     assert.ok(mathRes.html.includes('.katex'), 'Expected inlined KaTeX CSS rules');
   });
 
-  it('skips YAML Frontmatter, tilde/nested/unclosed code fences, and escaped dollars consistently across print and HTML export', () => {
-    const md = [
+  it('skips YAML Frontmatter, supports tilde/nested/unclosed code fences, ignores escaped dollars, and keeps print/export math extraction identical', async () => {
+    // 1. YAML Frontmatter 含行内与块级 $ 表达式以及转义 \$ 时不得被采集
+    const frontmatterMathMd = [
       '---',
-      'title: "$E = mc^2$ Frontmatter Title"',
-      'formula: "$$a^2 + b^2 = c^2$$"',
+      'title: 定价 $x + y$ 与公式说明',
+      'formula: $$a^2 + b^2 = c^2$$',
+      'tags:',
+      '  - $alpha$',
       '---',
-      '价格为 \\$100 与 \\$200，不含公式；行内代码 `$z = 0$` 也不提取。',
-      '',
-      '~~~tex',
-      '$x_{tilde} = 1$',
+      '# 正文',
+      '这里没有数学公式，仅有普通货币 $100、转义价格 \\$100 与 \\$200，以及行内代码 `$z = 0$`。',
+    ].join('\n');
+
+    assert.deepEqual(extractMathExpressions(frontmatterMathMd), []);
+    assert.deepEqual(extractMathExpressionsFromLines(frontmatterMathMd.split('\n')), []);
+    const fmHtmlRes = await buildStandaloneHtml(makeBaseOptions({ content: frontmatterMathMd }));
+    assert.equal(fmHtmlRes.hasMath, false);
+
+    // 2. ~~~ 与 4+ 字符反引号/波浪号嵌套围栏内的 $ 与 $$ 必须忽略，闭合后正文公式正常采集
+    const fencesMd = [
+      '---',
+      'note: $ignored_in_fm$',
+      '---',
+      '~~~bash',
+      'echo $HOME + $USER$',
       '$$',
-      'y_{tilde} = 2',
+      'x_{tilde} = 1',
       '$$',
       '~~~',
       '',
-      '~~~~markdown',
-      '~~~',
-      '$nested_{tilde} = 3$',
-      '```',
-      '$$nested_{backtick} = 4$$',
-      '~~~~',
+      '正文行内公式：$a + b$',
       '',
       '````markdown',
+      '内部短反引号与波浪号不得提前闭合外层 4 字符围栏：',
       '```',
-      '$nested_{short_fence} = 5$',
+      '$not_closed_by_3_backticks$',
+      '~~~',
+      '$$not_closed_by_3_tildes$$',
+      '````ts',
+      '$not_closed_by_info_string$',
       '````',
       '',
-      '正文行内公式：$a + b = c$ 与重复公式 $a + b = c$',
+      '~~~~text',
+      '~~~',
+      '$not_closed_by_3_tildes_in_4_tildes$',
+      '```',
+      '$$x_{nested}$$',
+      '~~~~',
       '',
-      '$$\\sum_{i=1}^n i = \\frac{n(n+1)}{2}$$',
+      '$$c^2 = a^2 + b^2$$',
       '',
+      '重复行内公式去重：$a + b$，以及同名块级公式：',
       '$$',
-      '\\alpha + \\beta',
-      '= \\gamma',
+      'a + b',
       '$$',
     ].join('\n');
 
-    const expected = [
-      { expr: 'a + b = c', displayMode: false },
-      { expr: '\\sum_{i=1}^n i = \\frac{n(n+1)}{2}', displayMode: true },
-      { expr: '\\alpha + \\beta\n= \\gamma', displayMode: true },
+    const expectedFencesMath = [
+      { expr: 'a + b', displayMode: false },
+      { expr: 'c^2 = a^2 + b^2', displayMode: true },
+      { expr: 'a + b', displayMode: true },
     ];
-
-    const fromContent = extractMathExpressions(md);
-    const fromLines = extractMathExpressionsFromLines(md.split('\n'));
-
-    assert.deepEqual(fromContent, expected);
-    assert.deepEqual(fromLines, expected);
+    assert.deepEqual(extractMathExpressions(fencesMd), expectedFencesMath);
+    assert.deepEqual(extractMathExpressionsFromLines(fencesMd.split('\n')), expectedFencesMath);
     assert.equal(getMathCacheKey(' a + b ', false), 'I:a + b');
     assert.equal(getMathCacheKey(' a + b ', true), 'D:a + b');
 
-    // Unclosed tilde or backtick code fence must ignore all trailing lines until EOF
+    // 3. 未闭合反引号与波浪号围栏均延伸至文末，不误采后续公式
+    const unclosedBacktickMd = [
+      '前置公式：$p = 1$',
+      '````python',
+      '```',
+      'val = "$ignored_after_unclosed_backtick$"',
+      '$$ignored_block$$',
+    ].join('\n');
+    assert.deepEqual(extractMathExpressions(unclosedBacktickMd), [
+      { expr: 'p = 1', displayMode: false },
+    ]);
+    assert.deepEqual(extractMathExpressionsFromLines(unclosedBacktickMd.split('\n')), [
+      { expr: 'p = 1', displayMode: false },
+    ]);
+
     const unclosedTildeMd = [
-      '前置公式：$x = 1$',
-      '~~~python',
-      'price = "$y = 2$"',
+      '前置公式：$q = 2$',
+      '~~~yaml',
+      'expr: $ignored_after_unclosed_tilde$',
       '$$',
-      'z = 3',
+      'ignored_multiline',
       '$$',
     ].join('\n');
     assert.deepEqual(extractMathExpressions(unclosedTildeMd), [
-      { expr: 'x = 1', displayMode: false },
+      { expr: 'q = 2', displayMode: false },
+    ]);
+    assert.deepEqual(extractMathExpressionsFromLines(unclosedTildeMd.split('\n')), [
+      { expr: 'q = 2', displayMode: false },
     ]);
 
-    const unclosedBacktickMd = [
-      '前置公式：$u = 1$',
-      '````ts',
-      '```',
-      '$v = 2$',
-    ].join('\n');
-    assert.deepEqual(extractMathExpressions(unclosedBacktickMd), [
-      { expr: 'u = 1', displayMode: false },
-    ]);
-
-    // Unclosed multi-line $$ block preserves original behavior (does not enqueue display block)
-    const unclosedDisplayMd = [
+    // 4. 未闭合的多行 $$ 块保持原有行为：不作为块级公式入队，继续扫描后续行
+    const unclosedDisplayMathMd = [
       '$$',
-      'k = 1',
-      '普通文本含行内公式 $m = 2$',
+      '后续行内的有效公式：$r = 3$',
     ].join('\n');
-    assert.deepEqual(extractMathExpressions(unclosedDisplayMd), [
-      { expr: 'm = 2', displayMode: false },
+    assert.deepEqual(extractMathExpressions(unclosedDisplayMathMd), [
+      { expr: 'r = 3', displayMode: false },
+    ]);
+    assert.deepEqual(extractMathExpressionsFromLines(unclosedDisplayMathMd.split('\n')), [
+      { expr: 'r = 3', displayMode: false },
     ]);
   });
 
@@ -493,6 +518,45 @@ describe('Publication-grade @media print, lazy loading, and UI restraint invaria
     const wsSrc = readSrc('src/hooks/useWorkspaceSync.ts');
     assert.doesNotMatch(appSrc, /import\s+[\s\S]*?from\s+['"][^'"]*htmlExport(?:\/[^'"]*)?['"]/);
     assert.doesNotMatch(wsSrc, /import\s+[\s\S]*?from\s+['"][^'"]*htmlExport(?:\/[^'"]*)?['"]/);
+
+    // Ensure PrintDocumentView and htmlExport/sanitizeAndMath share src/utils/mathExtractHelpers.ts
+    // without breaking lazy-loading boundaries or introducing explicit any
+    const mathHelperSrc = readSrc('src/utils/mathExtractHelpers.ts');
+    const printViewSrc = readSrc('src/components/PrintDocumentView.tsx');
+    assert.ok(
+      mathHelperSrc.split('\n').length < 600,
+      'Expected src/utils/mathExtractHelpers.ts to be < 600 lines'
+    );
+    assert.doesNotMatch(
+      mathHelperSrc,
+      /:\s*any\b|\bas\s+any\b|<any>/,
+      'Expected src/utils/mathExtractHelpers.ts to contain zero explicit any'
+    );
+    assert.doesNotMatch(
+      mathHelperSrc,
+      /from\s+['"][^'"]*(?:htmlExport|PrintDocumentView)/,
+      'mathExtractHelpers must stay a pure utility without depending on htmlExport or PrintDocumentView'
+    );
+    assert.match(
+      sanitizeSrc,
+      /from\s+['"]\.\.\/\.\.\/utils\/mathExtractHelpers['"]/,
+      'sanitizeAndMath.ts must import shared math extraction helpers'
+    );
+    assert.match(
+      printViewSrc,
+      /from\s+['"]\.\.\/utils\/mathExtractHelpers['"]/,
+      'PrintDocumentView.tsx must import shared math extraction helpers'
+    );
+    assert.doesNotMatch(
+      printViewSrc,
+      /function\s+collectMathForPrint\b/,
+      'PrintDocumentView.tsx must not duplicate collectMathForPrint'
+    );
+    assert.doesNotMatch(
+      printViewSrc,
+      /from\s+['"][^'"]*htmlExport(?:\/[^'"]*)?['"]/,
+      'PrintDocumentView.tsx must not depend on htmlExport modules'
+    );
   });
 
   it('shares lightweight mathExtractHelpers across PrintDocumentView and htmlExport without breaking lazy boundaries or PR #245 print palette vars', () => {

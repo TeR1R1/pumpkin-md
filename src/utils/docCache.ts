@@ -1,3 +1,4 @@
+import { DEFAULT_SERVER_WORKSPACE_ID } from '../workspace/types';
 import { loadIdbDocStore } from './idbDocStoreLoader';
 import {
   safeGetItem,
@@ -7,7 +8,7 @@ import {
 } from './safeStorage';
 
 export const DOC_CACHE_PREFIX = 'teriri_doc_cache:';
-export const DEFAULT_SERVER_WORKSPACE_ID = 'server:default';
+export { DEFAULT_SERVER_WORKSPACE_ID };
 export const DEFAULT_CLEAN_CACHE_MAX_LENGTH = Number.POSITIVE_INFINITY;
 
 interface SerializedDocCacheRecord {
