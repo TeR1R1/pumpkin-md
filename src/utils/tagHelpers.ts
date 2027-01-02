@@ -5,7 +5,6 @@ import { parseYamlFrontmatterBlock } from './frontmatterAndFootnoteHelpers';
  * 零第三方依赖，可被编辑器高亮、可读预览、HTML 导出、待办过滤、全库增量索引与命令面板共同复用。
  */
 
-export const MAX_TAG_SEGMENT_LENGTH = 32;
 export const MAX_TAG_BODY_LENGTH = 96;
 export const MAX_TAG_DEPTH = 6;
 

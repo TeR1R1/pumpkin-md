@@ -128,20 +128,6 @@ export function worldToLocalPoint(
   };
 }
 
-/** 将试管刚体局部坐标（相对质心）转换为世界坐标 */
-export function localToWorldPoint(
-  body: Pick<VialRigidBodyState, 'x' | 'y' | 'angle'>,
-  localX: number,
-  localY: number
-): Vec2 {
-  const cos = Math.cos(body.angle);
-  const sin = Math.sin(body.angle);
-  return {
-    x: body.x + localX * cos - localY * sin,
-    y: body.y + localX * sin + localY * cos,
-  };
-}
-
 /** 计算试管凸包全部顶点当前的世界坐标 */
 export function getWorldHullVertices(
   body: Pick<VialRigidBodyState, 'x' | 'y' | 'angle'>,

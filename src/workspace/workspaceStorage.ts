@@ -302,17 +302,6 @@ export async function putVirtualFile(
   });
 }
 
-export async function deleteVirtualFile(workspaceId: string, path: string): Promise<void> {
-  const db = await openWorkspaceDb();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE_VIRTUAL_FILES, 'readwrite');
-    tx.objectStore(STORE_VIRTUAL_FILES).delete([workspaceId, path]);
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error || new Error('Failed to delete virtual file'));
-    tx.onabort = () => reject(tx.error || new Error('Transaction aborted while deleting file'));
-  });
-}
-
 export async function putVirtualAsset(
   workspaceId: string,
   path: string,
@@ -340,17 +329,6 @@ export async function putVirtualAsset(
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error || new Error('Failed to put virtual asset'));
     tx.onabort = () => reject(tx.error || new Error('Transaction aborted while putting asset'));
-  });
-}
-
-export async function deleteVirtualAsset(workspaceId: string, path: string): Promise<void> {
-  const db = await openWorkspaceDb();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE_VIRTUAL_ASSETS, 'readwrite');
-    tx.objectStore(STORE_VIRTUAL_ASSETS).delete([workspaceId, path]);
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error || new Error('Failed to delete virtual asset'));
-    tx.onabort = () => reject(tx.error || new Error('Transaction aborted while deleting asset'));
   });
 }
 

@@ -120,7 +120,6 @@ export interface AnalyzeProseCadenceOptions {
 }
 
 export const CADENCE_SHORT_MAX = 12;
-export const CADENCE_LONG_MAX = 48;
 
 export const CADENCE_BAND_ORDER: readonly CadenceBandId[] = [
   'short',

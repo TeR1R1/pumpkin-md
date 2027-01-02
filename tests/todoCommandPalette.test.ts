@@ -4,7 +4,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   aggregateParsedWorkspaceTodos,
-  buildWorkspaceTodoGroups,
   parseMarkdownTodos,
   parseWorkspaceDocsTodos,
   toggleTaskLineInContent,
@@ -204,8 +203,9 @@ describe('Cross-document todo aggregation, sorting, and filtering', () => {
     const starredPathSet = new Set(["/TeRiRi's Home/starred.md"]);
     const todayPath = "/TeRiRi's Home/Daily/2026-12-27.md";
 
-    const pendingAgg = buildWorkspaceTodoGroups({
-      docs,
+    const parsedDocs = parseWorkspaceDocsTodos(docs, new Map());
+    const pendingAgg = aggregateParsedWorkspaceTodos({
+      parsedDocs,
       starredPathSet,
       todayDailyNotePath: todayPath,
       filter: 'pending',
@@ -225,8 +225,8 @@ describe('Cross-document todo aggregation, sorting, and filtering', () => {
     assert.deepEqual(pendingAgg.groupStartIndices, [0, 2, 3, 4]);
     assert.equal(pendingAgg.flatItems.length, 5);
 
-    const completedAgg = buildWorkspaceTodoGroups({
-      docs,
+    const completedAgg = aggregateParsedWorkspaceTodos({
+      parsedDocs,
       starredPathSet,
       todayDailyNotePath: todayPath,
       filter: 'completed',
@@ -240,8 +240,8 @@ describe('Cross-document todo aggregation, sorting, and filtering', () => {
   });
 
   it('supports combined #tag and fuzzy keyword filtering', () => {
-    const result = buildWorkspaceTodoGroups({
-      docs,
+    const result = aggregateParsedWorkspaceTodos({
+      parsedDocs: parseWorkspaceDocsTodos(docs, new Map()),
       starredPathSet: new Set(),
       todayDailyNotePath: null,
       filter: 'all',

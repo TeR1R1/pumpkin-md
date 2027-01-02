@@ -252,14 +252,6 @@ export const ALLOWED_VIDEO_EXTENSIONS = new Set([
   '.m4v',
 ]);
 
-export const UNSUPPORTED_VIDEO_EXTENSIONS = new Set([
-  '.mkv',
-  '.avi',
-  '.flv',
-  '.wmv',
-  '.rmvb',
-]);
-
 const MIME_TO_IMAGE_EXT: Record<string, string> = {
   'image/png': '.png',
   'image/jpeg': '.jpg',
@@ -318,13 +310,6 @@ export function isSupportedVideoFileName(name: string, maxSizeBytes?: number, si
   return ALLOWED_VIDEO_EXTENSIONS.has(ext);
 }
 
-export function isUnsupportedVideoFileName(name: string): boolean {
-  const dotIdx = name.lastIndexOf('.');
-  if (dotIdx <= 0) return false;
-  const ext = name.slice(dotIdx).toLowerCase();
-  return UNSUPPORTED_VIDEO_EXTENSIONS.has(ext);
-}
-
 export function getImageExtensionForMime(mimeType?: string): string {
   if (!mimeType) return '.png';
   const normalized = mimeType.split(';')[0].trim().toLowerCase();
@@ -335,12 +320,6 @@ export function getMimeTypeForImageExtension(fileNameOrExt: string): string {
   const dotIdx = fileNameOrExt.lastIndexOf('.');
   const ext = (dotIdx >= 0 ? fileNameOrExt.slice(dotIdx) : fileNameOrExt).toLowerCase();
   return IMAGE_EXT_TO_MIME[ext] ?? 'image/png';
-}
-
-export function getMimeTypeForVideoExtension(fileNameOrExt: string): string {
-  const dotIdx = fileNameOrExt.lastIndexOf('.');
-  const ext = (dotIdx >= 0 ? fileNameOrExt.slice(dotIdx) : fileNameOrExt).toLowerCase();
-  return VIDEO_EXT_TO_MIME[ext] ?? 'video/mp4';
 }
 
 export function getMimeTypeForAssetExtension(fileNameOrExt: string): string {

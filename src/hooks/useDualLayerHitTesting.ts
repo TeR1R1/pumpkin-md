@@ -555,5 +555,3 @@ export function useDualLayerHitTesting(deps: DualLayerHitTestingDeps) {
     getRawOffsetFromVisualPoint,
   };
 }
-
-export type DualLayerHitTestingState = ReturnType<typeof useDualLayerHitTesting>;

@@ -9,7 +9,6 @@ import {
   getInlineTokenCacheSize,
 } from '../src/utils/markdownGrammar';
 import {
-  computeCalloutMap,
   computeHeadingSections,
 } from '../src/utils/richBlockHelpers';
 import {
@@ -31,12 +30,12 @@ import { getActivePalette } from '../src/theme';
 
 const LIGHT_PALETTE = getActivePalette(false, 'aistudio');
 
-test('single-pass computeDocumentBlockMeta matches computeCalloutMap & computeHeadingSections', () => {
+test('single-pass computeDocumentBlockMeta matches expected calloutMap & computeHeadingSections', () => {
   const lines = [
     '# Title H1',
     'Intro paragraph',
     '## Section H2',
-    '> [!tip]+ Quick Tip',
+    '> [!tip] Quick Tip',
     '> Line 1 of tip',
     '> Line 2 of tip',
     '',
@@ -63,7 +62,6 @@ test('single-pass computeDocumentBlockMeta matches computeCalloutMap & computeHe
   ];
 
   const meta = computeDocumentBlockMeta(lines, true);
-  const refCallouts = computeCalloutMap(lines, meta.isFenceLineFlags, meta.inCodeFlags);
   const refHeadings = computeHeadingSections(lines, meta.isFenceLineFlags, meta.inCodeFlags);
 
   // Heading sections (ascending key order + identical ranges)
@@ -72,11 +70,12 @@ test('single-pass computeDocumentBlockMeta matches computeCalloutMap & computeHe
     assert.deepEqual(meta.headingSections.get(k), v);
   }
 
-  // Callout map equivalence
-  assert.deepEqual([...meta.calloutMap.keys()], [...refCallouts.keys()]);
-  for (const [k, v] of refCallouts.entries()) {
-    assert.deepEqual(meta.calloutMap.get(k), v);
-  }
+  // Callout map expected entries (callout inside code fence at line 9 is ignored)
+  assert.deepEqual([...meta.calloutMap.entries()], [
+    [3, { type: 'TIP', isHeader: true, title: 'Quick Tip' }],
+    [4, { type: 'TIP', isHeader: false, title: 'Quick Tip' }],
+    [5, { type: 'TIP', isHeader: false, title: 'Quick Tip' }],
+  ]);
 
   // Code fence meta
   assert.equal(meta.codeBlockMetaMap.get(7)?.role, 'start');

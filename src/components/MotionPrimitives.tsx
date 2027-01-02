@@ -4,14 +4,6 @@ import { INSTANT_TRANSITION, useMotionConfig } from '../contexts/MotionConfigCon
 import { INSTRUMENT_SPRING_BASE } from '../theme/motion';
 
 /**
- * Centralized spring transition token for optical prism spectrum progress beams.
- * Preserves smooth physical inertia while degrading cleanly under `reducedMotion`.
- */
-export const OPTICAL_BEAM_SPRING: Transition = INSTRUMENT_SPRING_BASE;
-
-export const OPTICAL_BEAM_REDUCED_TRANSITION: Transition = INSTANT_TRANSITION;
-
-/**
  * 获取光学仪器光束/指针的弹簧过渡参数：
  * - `reducedMotion` 为 true 时立即退化为 `INSTANT_TRANSITION`；
  * - 常规模式下复用 `INSTRUMENT_SPRING_BASE` 并按全局 `animDurationScale` 缩放质量（下限 0.1）。

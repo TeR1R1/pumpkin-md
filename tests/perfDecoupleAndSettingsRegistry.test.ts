@@ -6,7 +6,6 @@ import {
   ALL_SETTINGS_DOMAINS,
   SETTING_ENTRY_DOMAIN_MAP,
   getLoadedSettingsDomainsSnapshot,
-  getSettingEntryDomain,
   loadSettingsDomain,
   resolveDomainsForEntryIds,
 } from '../src/components/settings/settingsDomainIndex';
@@ -177,7 +176,7 @@ describe('设置域静态索引映射与按域动态加载（settingsDomainIndex
       Object.keys(expectedDomainByEntry).sort()
     );
     for (const [entryId, domain] of Object.entries(expectedDomainByEntry)) {
-      assert.equal(getSettingEntryDomain(entryId), domain);
+      assert.equal(SETTING_ENTRY_DOMAIN_MAP[entryId], domain);
     }
   });
 

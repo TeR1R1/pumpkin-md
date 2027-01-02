@@ -7,14 +7,11 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import {
   buildMotionTokens,
   INSTANT_TRANSITION,
-  MAC_SPRING_BASE,
-  MAC_POPOVER_TRANSITION_BASE,
   SURFACE_RESIZE_TRANSITION_BASE,
   INSTRUMENT_SPRING_BASE,
   DEFAULT_PRESS_DETENT_SCALE,
   getActivePalette,
 } from '../src/theme';
-import { MAC_SPRING, MAC_POPOVER_TRANSITION } from '../src/constants/themes';
 import { MotionConfigProvider } from '../src/contexts/MotionConfigContext';
 import {
   SmoothResizeContainer,
@@ -172,7 +169,7 @@ describe('Dual-Track Motion Token System (src/theme/motion.ts)', () => {
     assert.doesNotMatch(resizeSrc, /contain:\s*'[^']*(?:paint|size)/);
   });
 
-  it('clamps extreme or invalid animDurationScale values safely and preserves MAC_SPRING / MAC_POPOVER_TRANSITION compatibility exports', () => {
+  it('clamps extreme or invalid animDurationScale values safely', () => {
     const clampedLow = buildMotionTokens({ animPreset: 'spring', animDurationScale: 0.01 });
     assert.equal(clampedLow.animDurationScale, 0.25);
 
@@ -181,9 +178,6 @@ describe('Dual-Track Motion Token System (src/theme/motion.ts)', () => {
 
     const fallbackNaN = buildMotionTokens({ animPreset: 'spring', animDurationScale: Number.NaN });
     assert.equal(fallbackNaN.animDurationScale, 1);
-
-    assert.strictEqual(MAC_SPRING, MAC_SPRING_BASE);
-    assert.strictEqual(MAC_POPOVER_TRANSITION, MAC_POPOVER_TRANSITION_BASE);
   });
 });
 

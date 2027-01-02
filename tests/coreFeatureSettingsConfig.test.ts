@@ -11,7 +11,6 @@ import {
 } from '../src/components/settings/cardPrefMapping.ts';
 import {
   SETTING_ENTRY_DOMAIN_MAP,
-  getSettingEntryDomain,
 } from '../src/components/settings/settingsDomainIndex.ts';
 import { buildWorkspaceItems } from '../src/components/settings/domains/workspace.tsx';
 import { buildExperimentalItems } from '../src/components/settings/domains/experimental.tsx';
@@ -84,8 +83,6 @@ describe('核心功能可配置化设置项注册与校验契约', () => {
     // 3. SETTING_ENTRY_DOMAIN_MAP 索引完整
     assert.equal(SETTING_ENTRY_DOMAIN_MAP['item:version-history'], 'workspace');
     assert.equal(SETTING_ENTRY_DOMAIN_MAP['item:wikilink-embeds'], 'workspace');
-    assert.equal(getSettingEntryDomain('item:version-history'), 'workspace');
-    assert.equal(getSettingEntryDomain('item:wikilink-embeds'), 'workspace');
   });
 
   it('countModifiedPrefs 能准确统计 10 项新偏好的修改数量', () => {

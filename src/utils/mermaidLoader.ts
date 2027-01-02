@@ -266,10 +266,6 @@ export function clearMermaidRenderCache(): void {
   mermaidRenderCache.clear();
 }
 
-export function getMermaidRenderCacheSize(): number {
-  return mermaidRenderCache.size;
-}
-
 export function allocateMermaidRenderId(): string {
   renderIdSeq += 1;
   return `pumpkin-mmd-${renderIdSeq}`;
