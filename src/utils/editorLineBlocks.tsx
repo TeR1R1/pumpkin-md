@@ -18,6 +18,7 @@ import {
   FOOTNOTE_DEF_LINE_REGEX,
   findFirstNonWsIndex,
   parseRawMarkdownTableRow,
+  type ParsedRawTableRow,
 } from './markdownGrammar';
 import { CALLOUT_THEMES, type CalloutLineMeta } from './richBlockHelpers';
 import {
@@ -99,6 +100,40 @@ export interface TableLineMeta {
   colAlignments: TableColumnAlign[];
   tableVisualStyle: TableVisualStyleId;
   metaKey: string;
+  parsedRow?: ParsedRawTableRow;
+}
+
+const TABLE_CELL_STYLE_CACHE_MAX = 2048;
+const tableCellStyleCache = new Map<string, React.CSSProperties>();
+
+function getFrozenTableCellStyle(
+  widthCss: string,
+  textAlign: TableColumnAlign
+): React.CSSProperties {
+  const key = textAlign === 'left' ? widthCss : `${widthCss}|${textAlign}`;
+  let cached = tableCellStyleCache.get(key);
+  if (!cached) {
+    if (tableCellStyleCache.size >= TABLE_CELL_STYLE_CACHE_MAX) {
+      const oldestKey = tableCellStyleCache.keys().next().value;
+      if (oldestKey !== undefined) tableCellStyleCache.delete(oldestKey);
+    }
+    cached = Object.freeze(
+      textAlign !== 'left'
+        ? {
+            width: widthCss,
+            minWidth: widthCss,
+            maxWidth: widthCss,
+            textAlign,
+          }
+        : {
+            width: widthCss,
+            minWidth: widthCss,
+            maxWidth: widthCss,
+          }
+    );
+    tableCellStyleCache.set(key, cached);
+  }
+  return cached;
 }
 
 export interface EditorLineRenderCallbacks {
@@ -209,27 +244,18 @@ function renderTableLineVisual(
   callbacks: EditorLineRenderCallbacks,
   darkMode = true
 ): React.ReactNode {
-  const { leadingIndent, trailingSpace, rawCells } = parseRawMarkdownTableRow(line);
-  const pipeOpacity =
+  const { leadingIndent, trailingSpace, rawCells } =
+    tableMeta.parsedRow ?? parseRawMarkdownTableRow(line);
+  const pipeClassName =
     tableMeta.tableVisualStyle === 'bordered'
       ? isLineActive
-        ? 0.78
-        : 0.55
+        ? 'md-table-pipe md-table-pipe-bordered-active'
+        : 'md-table-pipe md-table-pipe-bordered-inactive'
       : isLineActive
-      ? 0.68
-      : 0.32;
-
-  const pipeStyle: React.CSSProperties = {
-    color: palette.headingMarker,
-    opacity: pipeOpacity,
-  };
+      ? 'md-table-pipe md-table-pipe-active'
+      : 'md-table-pipe md-table-pipe-inactive';
 
   const cellRole = tableMeta.isSeparator ? 'sep' : tableMeta.isHeader ? 'header' : 'body';
-  const cellColor = tableMeta.isSeparator
-    ? palette.comment
-    : tableMeta.isHeader
-    ? palette.heading
-    : palette.text;
   const cellClassName = tableMeta.isHeader
     ? 'md-table-cell-align md-synthetic-bold'
     : 'md-table-cell-align';
@@ -240,21 +266,7 @@ function renderTableLineVisual(
     const widthCss = `${targetColEm.toFixed(2)}em`;
     const colAlign: TableColumnAlign = tableMeta.colAlignments[cIdx] || 'left';
     const textAlign = tableMeta.isSeparator ? 'center' : colAlign;
-    const cellStyle: React.CSSProperties =
-      textAlign !== 'left'
-        ? {
-            width: widthCss,
-            minWidth: widthCss,
-            maxWidth: widthCss,
-            textAlign,
-            color: cellColor,
-          }
-        : {
-            width: widthCss,
-            minWidth: widthCss,
-            maxWidth: widthCss,
-            color: cellColor,
-          };
+    const cellStyle = getFrozenTableCellStyle(widthCss, textAlign);
 
     return (
       <React.Fragment key={`${keyPrefix}-tc-${cIdx}`}>
@@ -281,7 +293,7 @@ function renderTableLineVisual(
                 )}
           </span>
         </span>
-        <span className="md-table-pipe" style={pipeStyle}>|</span>
+        <span className={pipeClassName}>|</span>
       </React.Fragment>
     );
   });
@@ -289,7 +301,7 @@ function renderTableLineVisual(
   return (
     <span style={TABLE_WRAP_STYLE}>
       <span style={WHITE_SPACE_PRE_STYLE}>{leadingIndent}</span>
-      <span className="md-table-pipe" style={pipeStyle}>|</span>
+      <span className={pipeClassName}>|</span>
       {cellNodes}
       <span style={WHITE_SPACE_PRE_STYLE}>{trailingSpace}</span>
     </span>
@@ -905,6 +917,105 @@ export function renderEditorLineVisual(params: EditorLineVisualParams): React.Re
 // ============================================================================
 // Block Backdrop Sub-Components (Code Fence Card, Table Row, Blockquote Bar)
 // ============================================================================
+const CODE_BACKDROP_STYLE_CACHE_MAX = 256;
+const codeBackdropStyleCacheByPalette = new WeakMap<
+  SemanticPalette,
+  Map<string, React.CSSProperties>
+>();
+
+function getFrozenCodeBackdropStyle(
+  palette: SemanticPalette,
+  codeLineRole: 'start' | 'inner' | 'end',
+  codeBlockStyle: CodeBlockStyleId,
+  codeCardLeft: string,
+  codeBgColor: string,
+  borderColor: string,
+  darkMode: boolean,
+  isLineFocused: boolean
+): React.CSSProperties {
+  let paletteCache = codeBackdropStyleCacheByPalette.get(palette);
+  if (!paletteCache) {
+    paletteCache = new Map<string, React.CSSProperties>();
+    codeBackdropStyleCacheByPalette.set(palette, paletteCache);
+  }
+  const focusedFlag = codeLineRole === 'inner' && isLineFocused ? 1 : 0;
+  const key = `${codeLineRole}|${codeBlockStyle}|${codeCardLeft}|${codeBgColor}|${borderColor}|${
+    darkMode ? 1 : 0
+  }|${focusedFlag}`;
+  let cached = paletteCache.get(key);
+  if (!cached) {
+    if (paletteCache.size >= CODE_BACKDROP_STYLE_CACHE_MAX) {
+      const oldestKey = paletteCache.keys().next().value;
+      if (oldestKey !== undefined) paletteCache.delete(oldestKey);
+    }
+    const isMinimal = codeBlockStyle === 'minimal';
+    const sideBorder = isMinimal ? 'none' : `1px solid ${borderColor}`;
+    if (codeLineRole === 'start') {
+      cached = Object.freeze({
+        left: codeCardLeft,
+        backgroundColor: codeBgColor,
+        borderTop: `1px solid ${borderColor}`,
+        borderLeft: sideBorder,
+        borderRight: sideBorder,
+      });
+    } else if (codeLineRole === 'inner') {
+      cached = Object.freeze({
+        left: codeCardLeft,
+        backgroundColor: isLineFocused
+          ? `color-mix(in srgb, ${palette.heading} ${darkMode ? '8%' : '6.5%'}, transparent)`
+          : codeBgColor,
+        borderLeft: sideBorder,
+        borderRight: sideBorder,
+      });
+    } else {
+      cached = Object.freeze({
+        left: codeCardLeft,
+        backgroundColor: codeBgColor,
+        borderBottom: `1px solid ${borderColor}`,
+        borderLeft: sideBorder,
+        borderRight: sideBorder,
+      });
+    }
+    paletteCache.set(key, cached);
+  }
+  return cached;
+}
+
+const TABLE_BACKDROP_STYLE_CACHE_MAX = 128;
+const tableBackdropStyleCache = new Map<string, React.CSSProperties>();
+
+function getFrozenTableBackdropStyle(
+  tableVisualStyle: TableVisualStyleId,
+  isHeader: boolean,
+  isOddStripe: boolean,
+  borderColor: string
+): React.CSSProperties {
+  const key = `${tableVisualStyle}|${isHeader ? 1 : 0}|${isOddStripe ? 1 : 0}|${borderColor}`;
+  let cached = tableBackdropStyleCache.get(key);
+  if (!cached) {
+    if (tableBackdropStyleCache.size >= TABLE_BACKDROP_STYLE_CACHE_MAX) {
+      const oldestKey = tableBackdropStyleCache.keys().next().value;
+      if (oldestKey !== undefined) tableBackdropStyleCache.delete(oldestKey);
+    }
+    const isBordered = tableVisualStyle === 'bordered';
+    cached = Object.freeze({
+      backgroundColor: isHeader
+        ? tableVisualStyle === 'minimal'
+          ? 'transparent'
+          : 'var(--md-table-header-bg)'
+        : isOddStripe
+        ? 'var(--md-table-stripe-bg)'
+        : 'transparent',
+      borderTop: `1px solid ${isBordered && isHeader ? borderColor : 'transparent'}`,
+      borderBottom: `1px solid ${isBordered || isHeader ? borderColor : 'transparent'}`,
+      borderLeft: `1px solid ${isBordered ? borderColor : 'transparent'}`,
+      borderRight: `1px solid ${isBordered ? borderColor : 'transparent'}`,
+    });
+    tableBackdropStyleCache.set(key, cached);
+  }
+  return cached;
+}
+
 export function CodeBlockLineBackdrop({
   codeLineRole,
   codeBlockStyle,
@@ -934,23 +1045,24 @@ export function CodeBlockLineBackdrop({
   isCopied?: boolean;
   palette: SemanticPalette;
 }) {
+  const backdropStyle = getFrozenCodeBackdropStyle(
+    palette,
+    codeLineRole,
+    codeBlockStyle,
+    codeCardLeft,
+    codeBgColor,
+    borderColor,
+    darkMode,
+    isLineFocused
+  );
+
   if (codeLineRole === 'start') {
     return (
       <div
         aria-hidden="true"
         data-line-backdrop="code"
-        style={{
-          left: codeCardLeft,
-          right: '-14px',
-          top: '2px',
-          bottom: '0px',
-          backgroundColor: codeBgColor,
-          borderTop: `1px solid ${borderColor}`,
-          borderLeft: codeBlockStyle === 'minimal' ? 'none' : `1px solid ${borderColor}`,
-          borderRight: codeBlockStyle === 'minimal' ? 'none' : `1px solid ${borderColor}`,
-          borderBottom: '1px dashed var(--border-divider)',
-        }}
-        className={`pointer-events-none select-none absolute editor-code-card-sync ${
+        style={backdropStyle}
+        className={`md-code-backdrop-start pointer-events-none select-none absolute editor-code-card-sync ${
           codeBlockStyle === 'minimal' ? '' : 'rounded-t-lg'
         } flex items-center justify-between px-3.5 overflow-hidden`}
       >
@@ -963,10 +1075,7 @@ export function CodeBlockLineBackdrop({
             </div>
           )}
           {!isLineActive && (
-            <span
-              style={{ color: palette.aside }}
-              className="font-editorial-mono text-[11px] leading-none tracking-wider uppercase opacity-70"
-            >
+            <span className="md-ct-punctuation font-editorial-mono text-[11px] leading-none tracking-wider uppercase opacity-70">
               {currentFenceLang || 'code'}
             </span>
           )}
@@ -978,21 +1087,20 @@ export function CodeBlockLineBackdrop({
           }`}
         >
           {isLineActive && currentFenceLang && (
-            <span style={{ color: palette.aside }} className="tracking-wider uppercase">
+            <span className="md-ct-punctuation tracking-wider uppercase">
               {currentFenceLang}
             </span>
           )}
-          <span style={{ color: palette.comment }} className="tabular-nums">
+          <span className="md-ct-comment tabular-nums">
             {codeBlockLineCount} 行
           </span>
           <span
             data-code-copy-start={codeBlockStartLine}
             data-code-copied={isCopied ? 'true' : 'false'}
-            style={isCopied ? undefined : { color: palette.heading }}
             className={`inline-flex items-center justify-center gap-1 min-w-[60px] px-2 py-0.5 rounded text-[11px] leading-none border transition-colors ${
               isCopied
                 ? 'bg-[var(--accent-primary-soft)] border-[var(--accent-primary-ring)] text-[var(--accent-primary)]'
-                : 'bg-[var(--surface-control)] border-[var(--border-subtle)]'
+                : 'md-ct-type bg-[var(--surface-control)] border-[var(--border-subtle)]'
             }`}
           >
             {isCopied ? (
@@ -1017,18 +1125,8 @@ export function CodeBlockLineBackdrop({
       <div
         aria-hidden="true"
         data-line-backdrop="code"
-        style={{
-          left: codeCardLeft,
-          right: '-14px',
-          top: '0px',
-          bottom: '0px',
-          backgroundColor: isLineFocused
-            ? `color-mix(in srgb, ${palette.heading} ${darkMode ? '8%' : '6.5%'}, transparent)`
-            : codeBgColor,
-          borderLeft: codeBlockStyle === 'minimal' ? 'none' : `1px solid ${borderColor}`,
-          borderRight: codeBlockStyle === 'minimal' ? 'none' : `1px solid ${borderColor}`,
-        }}
-        className="pointer-events-none select-none absolute editor-code-card-sync"
+        style={backdropStyle}
+        className="md-code-backdrop-inner pointer-events-none select-none absolute editor-code-card-sync"
       />
     );
   }
@@ -1037,24 +1135,13 @@ export function CodeBlockLineBackdrop({
     <div
       aria-hidden="true"
       data-line-backdrop="code"
-      style={{
-        left: codeCardLeft,
-        right: '-14px',
-        top: '0px',
-        bottom: '2px',
-        backgroundColor: codeBgColor,
-        borderTop: '1px dashed var(--border-divider)',
-        borderBottom: `1px solid ${borderColor}`,
-        borderLeft: codeBlockStyle === 'minimal' ? 'none' : `1px solid ${borderColor}`,
-        borderRight: codeBlockStyle === 'minimal' ? 'none' : `1px solid ${borderColor}`,
-      }}
-      className={`pointer-events-none select-none absolute editor-code-card-sync ${
+      style={backdropStyle}
+      className={`md-code-backdrop-end pointer-events-none select-none absolute editor-code-card-sync ${
         codeBlockStyle === 'minimal' ? '' : 'rounded-b-lg'
       } flex items-center justify-end px-3.5 overflow-hidden`}
     >
       <span
-        style={{ color: palette.comment }}
-        className={`font-editorial-mono text-[11px] leading-none tracking-widest uppercase transition-opacity duration-150 ${
+        className={`md-ct-comment font-editorial-mono text-[11px] leading-none tracking-widest uppercase transition-opacity duration-150 ${
           isLineActive ? 'opacity-30' : 'opacity-55'
         }`}
       >
@@ -1073,37 +1160,22 @@ export function TableRowBackdrop({
   darkMode: boolean;
   borderColor: string;
 }) {
+  const isOddStripe =
+    tableMeta.tableVisualStyle === 'striped' &&
+    !tableMeta.isSeparator &&
+    tableMeta.rowIndexInTable % 2 === 1;
+  const backdropStyle = getFrozenTableBackdropStyle(
+    tableMeta.tableVisualStyle,
+    tableMeta.isHeader,
+    isOddStripe,
+    borderColor
+  );
+
   return (
     <div
       aria-hidden="true"
       data-line-backdrop="table"
-      style={{
-        backgroundColor: tableMeta.isHeader
-          ? tableMeta.tableVisualStyle === 'minimal'
-            ? 'transparent'
-            : 'var(--md-table-header-bg)'
-          : tableMeta.tableVisualStyle === 'striped' &&
-            !tableMeta.isSeparator &&
-            tableMeta.rowIndexInTable % 2 === 1
-          ? 'var(--md-table-stripe-bg)'
-          : 'transparent',
-        borderTop: `1px solid ${
-          tableMeta.tableVisualStyle === 'bordered' && tableMeta.isHeader
-            ? borderColor
-            : 'transparent'
-        }`,
-        borderBottom: `1px solid ${
-          tableMeta.tableVisualStyle === 'bordered' || tableMeta.isHeader
-            ? borderColor
-            : 'transparent'
-        }`,
-        borderLeft: `1px solid ${
-          tableMeta.tableVisualStyle === 'bordered' ? borderColor : 'transparent'
-        }`,
-        borderRight: `1px solid ${
-          tableMeta.tableVisualStyle === 'bordered' ? borderColor : 'transparent'
-        }`,
-      }}
+      style={backdropStyle}
       className={`md-table-row-backdrop pointer-events-none select-none absolute ${
         tableMeta.tableVisualStyle === 'bordered' && tableMeta.isHeader ? 'rounded-t-lg' : ''
       } ${

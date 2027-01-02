@@ -298,12 +298,23 @@ textarea[data-editor-proxy="true"]:focus-visible {
   --cadence-long-underline: rgba(242, 139, 130, 0.56);
 
   /* Markdown 语义排版与块级表面令牌（默认对应 aistudio，运行时随 4 套调色盘动态同步） */
+  --md-text: #E3E3E3;
   --md-heading: #A8C7FA;
+  --md-heading-marker: #6E8CB8;
   --md-list-marker: #FDD663;
   --md-quote: #78D9EC;
   --md-dialogue: #81C995;
+  --md-bracket: #D7AEFB;
+  --md-label: #F28B82;
+  --md-emphasis: #FDD663;
+  --md-emphasis-bg: rgba(253, 214, 99, 0.14);
   --md-code: #FFB4AB;
+  --md-code-bg: rgba(255, 180, 171, 0.14);
+  --md-aside: #9AA0A6;
+  --md-comment: #82878B;
+  --md-number: #FDD663;
   --md-url: #78D9EC;
+  --md-done-task: #82878B;
   --md-code-block-bg: color-mix(in srgb, var(--surface-base) 76%, #24262B);
   --md-code-block-terminal-bg: color-mix(in srgb, var(--surface-base) 84%, #090A0C);
   --md-code-block-minimal-bg: rgba(255, 255, 255, 0.02);
@@ -391,12 +402,23 @@ textarea[data-editor-proxy="true"]:focus-visible {
   --cadence-long-underline: rgba(197, 34, 31, 0.44);
 
   /* Markdown 语义排版与块级表面令牌（浅色对称默认，运行时随 4 套调色盘动态同步） */
+  --md-text: #1F1F1F;
   --md-heading: #0B57D0;
+  --md-heading-marker: #5F6368;
   --md-list-marker: #B45309;
   --md-quote: #0F766E;
   --md-dialogue: #15803D;
+  --md-bracket: #7E22CE;
+  --md-label: #B91C1C;
+  --md-emphasis: #9A4306;
+  --md-emphasis-bg: rgba(217, 119, 6, 0.13);
   --md-code: #BE123C;
+  --md-code-bg: rgba(190, 18, 60, 0.09);
+  --md-aside: #5F6368;
+  --md-comment: #6E7275;
+  --md-number: #B45309;
   --md-url: #0369A1;
+  --md-done-task: #6E7275;
   --md-code-block-bg: color-mix(in srgb, var(--surface-base) 74%, #E8EEF5);
   --md-code-block-terminal-bg: color-mix(in srgb, var(--surface-base) 68%, #DFE6F0);
   --md-code-block-minimal-bg: rgba(15, 23, 42, 0.022);
@@ -900,6 +922,15 @@ textarea[data-editor-proxy="true"]:focus-visible {
     min-width var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1)),
     max-width var(--md-morph-ms, 160ms) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1));
 }
+.md-table-cell-align[data-table-cell-role="header"] {
+  color: var(--md-heading);
+}
+.md-table-cell-align[data-table-cell-role="sep"] {
+  color: var(--md-comment);
+}
+.md-table-cell-align[data-table-cell-role="body"] {
+  color: var(--md-text);
+}
 .md-table-cell-align[data-table-cell-role="sep"][data-table-inactive="true"] {
   opacity: 0.42;
 }
@@ -922,7 +953,41 @@ textarea[data-editor-proxy="true"]:focus-visible {
     border-radius var(--md-table-style-ms, calc(220ms * var(--md-anim-scale, 1))) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1));
 }
 .md-table-pipe {
+  color: var(--md-heading-marker);
   transition: opacity var(--md-table-style-ms, calc(220ms * var(--md-anim-scale, 1))) var(--md-morph-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.md-table-pipe-bordered-active { opacity: 0.78; }
+.md-table-pipe-bordered-inactive { opacity: 0.55; }
+.md-table-pipe-active { opacity: 0.68; }
+.md-table-pipe-inactive { opacity: 0.32; }
+
+/* 代码块语法高亮与背景板语义类名（由容器级 --md-* 变量驱动，消除高频单属性内联 style） */
+.md-ct-keyword { color: var(--md-bracket); }
+.md-ct-comment { color: var(--md-comment); }
+.md-ct-string { color: var(--md-dialogue); }
+.md-ct-number { color: var(--md-number); }
+.md-ct-type { color: var(--md-heading); }
+.md-ct-decorator { color: var(--md-emphasis); }
+.md-ct-operator { color: var(--md-list-marker); }
+.md-ct-property { color: var(--md-label); }
+.md-ct-punctuation { color: var(--md-aside); }
+
+.md-code-backdrop-start {
+  right: -14px;
+  top: 2px;
+  bottom: 0px;
+  border-bottom: 1px dashed var(--border-divider);
+}
+.md-code-backdrop-inner {
+  right: -14px;
+  top: 0px;
+  bottom: 0px;
+}
+.md-code-backdrop-end {
+  right: -14px;
+  top: 0px;
+  bottom: 2px;
+  border-top: 1px dashed var(--border-divider);
 }
 
 /* 统一垂直运动层行号：挂载在 [data-line-motion="true"] 伪元素上，随正文与块级背景同频平移且外层容器 0px 静止 */

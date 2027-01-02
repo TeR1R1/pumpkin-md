@@ -346,31 +346,59 @@ export function highlightWordInPlainSegment(
   return out;
 }
 
-const codeTokenStyleCacheByPalette = new WeakMap<
+const CODE_TOKEN_CLASS_MAP: Record<Exclude<CodeTokenType, 'plain'>, string> = {
+  keyword: 'md-ct-keyword',
+  comment: 'md-ct-comment',
+  string: 'md-ct-string',
+  number: 'md-ct-number',
+  type: 'md-ct-type',
+  decorator: 'md-ct-decorator',
+  operator: 'md-ct-operator',
+  property: 'md-ct-property',
+  punctuation: 'md-ct-punctuation',
+};
+
+interface ResolvedCodeTokenVisual {
+  className: string | null;
+  color: string;
+}
+
+const codeTokenVisualCacheByPalette = new WeakMap<
   SemanticPalette,
-  Record<CodeTokenType, React.CSSProperties>
+  Record<CodeTokenType, ResolvedCodeTokenVisual>
 >();
 
-function getCodeTokenStyles(
+function getCodeTokenVisualMap(
   palette: SemanticPalette
-): Record<CodeTokenType, React.CSSProperties> {
-  let styles = codeTokenStyleCacheByPalette.get(palette);
-  if (!styles) {
-    styles = {
-      keyword: { color: getCodeTokenColor('keyword', palette) },
-      comment: { color: getCodeTokenColor('comment', palette) },
-      string: { color: getCodeTokenColor('string', palette) },
-      number: { color: getCodeTokenColor('number', palette) },
-      type: { color: getCodeTokenColor('type', palette) },
-      decorator: { color: getCodeTokenColor('decorator', palette) },
-      operator: { color: getCodeTokenColor('operator', palette) },
-      property: { color: getCodeTokenColor('property', palette) },
-      punctuation: { color: getCodeTokenColor('punctuation', palette) },
-      plain: { color: getCodeTokenColor('plain', palette) },
+): Record<CodeTokenType, ResolvedCodeTokenVisual> {
+  let map = codeTokenVisualCacheByPalette.get(palette);
+  if (!map) {
+    const build = (type: CodeTokenType): ResolvedCodeTokenVisual => {
+      const color = getCodeTokenColor(type, palette);
+      if (type === 'plain' || color === palette.text) {
+        return { className: null, color: palette.text };
+      }
+      return { className: CODE_TOKEN_CLASS_MAP[type], color };
     };
-    codeTokenStyleCacheByPalette.set(palette, styles);
+    map = {
+      keyword: build('keyword'),
+      comment: build('comment'),
+      string: build('string'),
+      number: build('number'),
+      type: build('type'),
+      decorator: build('decorator'),
+      operator: build('operator'),
+      property: build('property'),
+      punctuation: build('punctuation'),
+      plain: build('plain'),
+    };
+    codeTokenVisualCacheByPalette.set(palette, map);
   }
-  return styles;
+  return map;
+}
+
+function codeTokenSupportsHighlight(type: CodeTokenType): boolean {
+  return type === 'plain' || type === 'string' || type === 'comment';
 }
 
 /**
@@ -391,56 +419,74 @@ export function renderCodeBlockLineTokens(
   const normalizedLang = normalizeCodeLanguage(lang);
   if (normalizedLang !== 'plain') {
     const tokens = tokenizeCodeLine(line, normalizedLang);
-    const tokenStyles = getCodeTokenStyles(palette);
+    const tokenVisualMap = getCodeTokenVisualMap(palette);
     const nodes: React.ReactNode[] = [];
+    const trimmedHighlight = highlightWord ? highlightWord.trim() : '';
+    const hasHighlight = trimmedHighlight.length > 0;
+    const lowerHighlight = hasHighlight ? trimmedHighlight.toLowerCase() : '';
     let offset = 0;
     let remAnchor = pushAnchorCol;
     let i = 0;
     while (i < tokens.length) {
       const tok = tokens[i];
-      if (tok.type === 'plain') {
-        const start = offset;
-        let plainText = tok.text;
-        offset += tok.text.length;
-        const firstIdx = i;
-        i++;
-        while (i < tokens.length && tokens[i].type === 'plain') {
-          plainText += tokens[i].text;
-          offset += tokens[i].text.length;
+      const start = offset;
+      let end = start + tok.text.length;
+      const tokVisual = tokenVisualMap[tok.type];
+      const tokSupportsHl = codeTokenSupportsHighlight(tok.type);
+      const tokHasAnchor = remAnchor >= start && remAnchor <= end;
+      const tokHasHl =
+        hasHighlight && tokSupportsHl && tok.text.toLowerCase().includes(lowerHighlight);
+
+      let mergedText = tok.text;
+      const firstIdx = i;
+      i++;
+
+      // 合并连续同色片段（不跨越 pushAnchorCol 或 highlightWord 命中边界）
+      if (!tokHasAnchor && !tokHasHl) {
+        while (i < tokens.length) {
+          const nextTok = tokens[i];
+          const nextVisual = tokenVisualMap[nextTok.type];
+          const sameColorGroup =
+            tokVisual.className === null
+              ? nextVisual.className === null
+              : nextVisual.className !== null &&
+                (nextVisual.className === tokVisual.className ||
+                  nextVisual.color === tokVisual.color);
+          if (!sameColorGroup) break;
+
+          const nextEnd = end + nextTok.text.length;
+          if (remAnchor >= end && remAnchor <= nextEnd) break;
+
+          if (hasHighlight) {
+            const nextSupportsHl = codeTokenSupportsHighlight(nextTok.type);
+            if (nextSupportsHl !== tokSupportsHl) break;
+            if (tokSupportsHl && (mergedText + nextTok.text).toLowerCase().includes(lowerHighlight)) {
+              break;
+            }
+          }
+
+          mergedText += nextTok.text;
+          end = nextEnd;
           i++;
         }
-        const end = offset;
-        const segAnchor = remAnchor >= start && remAnchor <= end ? remAnchor - start : -1;
-        if (segAnchor !== -1) remAnchor = -1;
-        nodes.push(
-          highlightWordInPlainSegment(
-            plainText,
-            highlightWord,
-            `${keyPrefix}-lang-${firstIdx}`,
-            segAnchor
-          )
-        );
-        continue;
       }
 
-      const start = offset;
-      const end = start + tok.text.length;
       offset = end;
-      const tokAnchor = remAnchor >= start && remAnchor <= end ? remAnchor - start : -1;
-      if (tokAnchor !== -1) remAnchor = -1;
-      const k = `${keyPrefix}-lang-${i}`;
-      const content = highlightWordInPlainSegment(
-        tok.text,
-        tok.type === 'string' || tok.type === 'comment' ? highlightWord : undefined,
-        k,
-        tokAnchor
-      );
-      nodes.push(
-        <span key={k} style={tokenStyles[tok.type]}>
-          {content}
-        </span>
-      );
-      i++;
+      const segAnchor = remAnchor >= start && remAnchor <= end ? remAnchor - start : -1;
+      if (segAnchor !== -1) remAnchor = -1;
+      const k = `${keyPrefix}-lang-${firstIdx}`;
+      const effectiveHl = tokSupportsHl ? highlightWord : undefined;
+
+      if (tokVisual.className === null) {
+        nodes.push(highlightWordInPlainSegment(mergedText, effectiveHl, k, segAnchor));
+      } else {
+        const content = highlightWordInPlainSegment(mergedText, effectiveHl, k, segAnchor);
+        nodes.push(
+          <span key={k} className={tokVisual.className}>
+            {content}
+          </span>
+        );
+      }
     }
     return nodes;
   }
@@ -2467,7 +2513,11 @@ export function computeDocumentBlockMeta(
       }
     }
 
-    const rowMetaList: { isSep: boolean; rawLineEm: number }[] = new Array(rowCount);
+    const rowMetaList: {
+      isSep: boolean;
+      rawLineEm: number;
+      parsedRow: { leadingIndent: string; trailingSpace: string; rawCells: string[] };
+    }[] = new Array(rowCount);
     const blockLinesCopy: string[] = new Array(rowCount);
     let maxCols = 0;
     let colAlignments: TableColumnAlign[] = [];
@@ -2477,7 +2527,8 @@ export function computeDocumentBlockMeta(
       const offset = r - startIdx;
       const lineStr = lines[r];
       blockLinesCopy[offset] = lineStr;
-      const { leadingIndent, trailingSpace, rawCells } = parseRawMarkdownTableRow(lineStr);
+      const parsedRow = parseRawMarkdownTableRow(lineStr);
+      const { leadingIndent, trailingSpace, rawCells } = parsedRow;
       const cellCount = rawCells.length;
       const trimmedCells: string[] = new Array(cellCount);
       for (let c = 0; c < cellCount; c++) {
@@ -2513,7 +2564,7 @@ export function computeDocumentBlockMeta(
           trailingSpace.length > 0 ? measureVisibleEmWidth(trailingSpace, false) : 0;
         rawLineEm = prefixEm + (cellCount + 1) * PIPE_EM_WIDTH + cellsEm + suffixEm;
       }
-      rowMetaList[offset] = { isSep, rawLineEm };
+      rowMetaList[offset] = { isSep, rawLineEm, parsedRow };
     }
 
     while (colAlignments.length < maxCols) {
@@ -2577,6 +2628,7 @@ export function computeDocumentBlockMeta(
         metaKey: `${isHeader ? 'H' : rObj.isSep ? 'S' : `B${rowIndexInTable}`}:${
           isLastRow ? 'L' : 'M'
         }:${tableVisualStyle}:${widthsSig}:${alignsSig}`,
+        parsedRow: rObj.parsedRow,
       };
       blockRowsMeta[offset] = rowMeta;
       tableMetaMap.set(r, rowMeta);

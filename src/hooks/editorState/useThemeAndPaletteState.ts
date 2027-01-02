@@ -3,7 +3,10 @@ import { safeGetItem } from '../../utils/safeStorage';
 import { parseThemeModePref } from '../../utils/prefValidation';
 import type { ColorPresetId, FontStyleId, SemanticPalette, ThemeMode } from '../../types/editor';
 import { getActivePalette } from '../../theme';
+import { applyPaletteCssVarsToStyle, getPaletteCssVarStyle } from '../../theme/paletteCssVars';
 import { runThemeTransition, type ThemeTransitionOrigin } from '../../utils/themeTransition';
+
+export { getPaletteCssVarStyle };
 
 export interface UseThemeAndPaletteStateOptions {
   colorPreset: ColorPresetId;
@@ -31,13 +34,7 @@ export function applyDocumentPalettePreset(colorPreset: ColorPresetId): void {
  */
 export function applyDocumentPaletteCssVars(palette: SemanticPalette): void {
   if (typeof document === 'undefined') return;
-  const rootStyle = document.documentElement.style;
-  rootStyle.setProperty('--md-heading', palette.heading);
-  rootStyle.setProperty('--md-list-marker', palette.listMarker);
-  rootStyle.setProperty('--md-quote', palette.quote);
-  rootStyle.setProperty('--md-dialogue', palette.dialogue);
-  rootStyle.setProperty('--md-code', palette.code);
-  rootStyle.setProperty('--md-url', palette.url);
+  applyPaletteCssVarsToStyle(document.documentElement.style, palette);
 }
 
 export function useThemeAndPaletteState({

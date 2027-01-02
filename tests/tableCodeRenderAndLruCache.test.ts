@@ -211,26 +211,28 @@ describe('需求三：代码块 token 合并相邻 plain 并复用调色板常�
     );
     assert.equal(fragmentNodes.length, 0, '无 pushAnchor 时 plain token 不应创建 React.Fragment');
 
-    // 相同类型 token 复用同一份 style 对象引用
+    // 代码 token 改由容器级 --md-* CSS 变量 + 语义类名 .md-ct-* 驱动，不再输出逐 token 内联 style
     const spans = rendered.filter(
-      (n): n is React.ReactElement<{ style?: React.CSSProperties; children?: React.ReactNode }> =>
+      (n): n is React.ReactElement<{ className?: string; style?: React.CSSProperties; children?: React.ReactNode }> =>
         React.isValidElement(n) && n.type === 'span'
     );
     const secondRender = renderCodeBlockLineTokens(line, darkPalette, 'k2', undefined, -1, 'ts') as React.ReactNode[];
     const secondSpans = secondRender.filter(
-      (n): n is React.ReactElement<{ style?: React.CSSProperties }> =>
+      (n): n is React.ReactElement<{ className?: string; style?: React.CSSProperties }> =>
         React.isValidElement(n) && n.type === 'span'
     );
     assert.ok(spans.length > 0 && spans.length === secondSpans.length);
-    assert.strictEqual(spans[0].props.style, secondSpans[0].props.style, '同调色板同类型 token 应复用常量 style 对象');
+    assert.equal(spans[0].props.className, 'md-ct-keyword');
+    assert.equal(spans[0].props.style, undefined, '代码 token 应使用语义类名而非内联 style');
 
-    // 不同调色板隔离
+    // 不同调色板同样输出语义类名，具体色值由容器级 --md-* 变量决定
     const lightRender = renderCodeBlockLineTokens(line, lightPalette, 'k3', undefined, -1, 'ts') as React.ReactNode[];
     const lightSpans = lightRender.filter(
-      (n): n is React.ReactElement<{ style?: React.CSSProperties }> =>
+      (n): n is React.ReactElement<{ className?: string; style?: React.CSSProperties }> =>
         React.isValidElement(n) && n.type === 'span'
     );
-    assert.notStrictEqual(spans[0].props.style, lightSpans[0].props.style, '不同调色板应独立缓存 style 对象');
+    assert.equal(lightSpans[0].props.className, 'md-ct-keyword');
+    assert.equal(lightSpans[0].props.style, undefined);
 
     // 保留 CJK 连续标点包裹
     const htmlWithCjk = renderToStaticMarkup(React.createElement(React.Fragment, null, rendered));

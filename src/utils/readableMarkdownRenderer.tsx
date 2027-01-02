@@ -191,6 +191,78 @@ function renderCalloutIcon(type: CalloutType, color: string) {
 
 export { MacSwitch } from '../components/MacSwitch';
 
+interface RichInlinePaletteStyles {
+  boldPill: React.CSSProperties;
+  label: React.CSSProperties;
+  inlineCode: React.CSSProperties;
+  highlight: React.CSSProperties;
+  strikethrough: React.CSSProperties;
+  italic: React.CSSProperties;
+  aside: React.CSSProperties;
+  url: React.CSSProperties;
+  dialogue: React.CSSProperties;
+  bracket: React.CSSProperties;
+  number: React.CSSProperties;
+  text: React.CSSProperties;
+  headingBg: React.CSSProperties;
+  listMarker: React.CSSProperties;
+  listMarkerBg: React.CSSProperties;
+  listMarkerBorder: React.CSSProperties;
+  doneTaskStrike: React.CSSProperties;
+  taskBoxDone: React.CSSProperties;
+  taskBoxPending: React.CSSProperties;
+}
+
+const richInlinePaletteStylesCache = new WeakMap<SemanticPalette, RichInlinePaletteStyles>();
+
+function getRichInlinePaletteStyles(palette: SemanticPalette): RichInlinePaletteStyles {
+  let cached = richInlinePaletteStylesCache.get(palette);
+  if (!cached) {
+    cached = Object.freeze({
+      boldPill: Object.freeze({
+        color: palette.emphasis,
+        backgroundColor: palette.emphasisBg,
+      }),
+      label: Object.freeze({ color: palette.label }),
+      inlineCode: Object.freeze({
+        color: palette.code,
+        backgroundColor: palette.codeBg,
+      }),
+      highlight: Object.freeze({
+        color: palette.emphasis,
+        backgroundColor: palette.emphasisBg,
+        boxShadow: `inset 0 -1.5px 0 0 ${palette.emphasis}`,
+      }),
+      strikethrough: Object.freeze({ color: palette.doneTask }),
+      italic: Object.freeze({ color: palette.quote }),
+      aside: Object.freeze({ color: palette.aside }),
+      url: Object.freeze({ color: palette.url }),
+      dialogue: Object.freeze({ color: palette.dialogue }),
+      bracket: Object.freeze({ color: palette.bracket }),
+      number: Object.freeze({ color: palette.number }),
+      text: Object.freeze({ color: palette.text }),
+      headingBg: Object.freeze({ backgroundColor: palette.heading }),
+      listMarker: Object.freeze({ color: palette.listMarker }),
+      listMarkerBg: Object.freeze({ backgroundColor: palette.listMarker }),
+      listMarkerBorder: Object.freeze({ borderColor: palette.listMarker }),
+      doneTaskStrike: Object.freeze({
+        color: palette.doneTask,
+        textDecoration: 'line-through',
+      }),
+      taskBoxDone: Object.freeze({
+        borderColor: palette.dialogue,
+        backgroundColor: palette.dialogue,
+      }),
+      taskBoxPending: Object.freeze({
+        borderColor: palette.listMarker,
+        backgroundColor: 'transparent',
+      }),
+    });
+    richInlinePaletteStylesCache.set(palette, cached);
+  }
+  return cached;
+}
+
 // ============================================================================
 // Rich Editorial Live Markdown Renderer (For "M" Readable Mode)
 // Strips raw **, ==, `, #, -, > delimiters and renders true hanging-indent
@@ -205,6 +277,7 @@ export function renderRichInlineTokens(
 ): React.ReactNode {
   if (!text) return null;
 
+  const pStyles = getRichInlinePaletteStyles(palette);
   let prefixNode: React.ReactNode = null;
   let remaining = text;
 
@@ -222,24 +295,17 @@ export function renderRichInlineTokens(
             className={
               wrapsPureCode ? 'font-semibold' : 'font-semibold px-1.5 py-0.5 rounded-md'
             }
-            style={
-              wrapsPureCode
-                ? undefined
-                : {
-                    color: palette.emphasis,
-                    backgroundColor: palette.emphasisBg,
-                  }
-            }
+            style={wrapsPureCode ? undefined : pStyles.boldPill}
           >
             {renderRichInlineTokens(innerLabel, palette, `${keyPrefix}-blbl-in`, true, inlineCtx)}
           </span>
-          <span style={{ color: palette.label }}>：</span>
+          <span style={pStyles.label}>：</span>
         </span>
       );
       remaining = boldLabelMatch[3];
     } else if (plainLabelMatch && !text.trimStart().startsWith('http')) {
       prefixNode = (
-        <span key={`${keyPrefix}-lbl`} className="font-medium" style={{ color: palette.label }}>
+        <span key={`${keyPrefix}-lbl`} className="font-medium" style={pStyles.label}>
           {plainLabelMatch[1]}
         </span>
       );
@@ -295,10 +361,7 @@ export function renderRichInlineTokens(
             className={`font-editorial-mono text-[0.9em] px-1.5 py-0.5 mx-0.5 rounded-md ${
               isBoldCode ? 'font-semibold' : ''
             }`}
-            style={{
-              color: palette.code,
-              backgroundColor: palette.codeBg,
-            }}
+            style={pStyles.inlineCode}
           >
             {codeInner}
           </code>
@@ -363,14 +426,7 @@ export function renderRichInlineTokens(
                 ? 'font-semibold'
                 : 'font-semibold px-1.5 py-0.5 mx-0.5 rounded-md'
             }
-            style={
-              wrapsPureCode
-                ? undefined
-                : {
-                    color: palette.emphasis,
-                    backgroundColor: palette.emphasisBg,
-                  }
-            }
+            style={wrapsPureCode ? undefined : pStyles.boldPill}
           >
             {renderRichInlineTokens(boldInner, palette, `${k}-in`, true, inlineCtx)}
           </span>
@@ -384,11 +440,7 @@ export function renderRichInlineTokens(
           <span
             key={k}
             className="font-medium px-1.5 py-0.5 mx-0.5 rounded-md"
-            style={{
-              color: palette.emphasis,
-              backgroundColor: palette.emphasisBg,
-              boxShadow: `inset 0 -1.5px 0 0 ${palette.emphasis}`,
-            }}
+            style={pStyles.highlight}
           >
             {renderRichInlineTokens(hlInner, palette, `${k}-hl`, true, inlineCtx)}
           </span>
@@ -402,7 +454,7 @@ export function renderRichInlineTokens(
           <span
             key={k}
             className="line-through opacity-75"
-            style={{ color: palette.doneTask }}
+            style={pStyles.strikethrough}
           >
             {renderRichInlineTokens(stInner, palette, `${k}-st`, true, inlineCtx)}
           </span>
@@ -413,7 +465,7 @@ export function renderRichInlineTokens(
         // Italic *text*
         const itInner = full.slice(1, -1);
         parts.push(
-          <span key={k} className="italic" style={{ color: palette.quote }}>
+          <span key={k} className="italic" style={pStyles.italic}>
             {renderRichInlineTokens(itInner, palette, `${k}-it`, true, inlineCtx)}
           </span>
         );
@@ -534,7 +586,7 @@ export function renderRichInlineTokens(
               <span
                 key={k}
                 data-inline-cmd-invalid="true"
-                style={{ color: palette.aside }}
+                style={pStyles.aside}
                 className="px-1.5 py-0.5 mx-0.5 rounded text-[0.9em] bg-[var(--surface-control)]"
               >
                 {linkLabel || linkUrl}
@@ -700,7 +752,7 @@ export function renderRichInlineTokens(
             href={linkUrl}
             target="_blank"
             rel="noopener noreferrer"
-            style={{ color: palette.url }}
+            style={pStyles.url}
             className="underline underline-offset-4 hover:opacity-80 transition-opacity"
           >
             {renderRichInlineTokens(linkLabel, palette, `${k}-lnk`, true, inlineCtx)}
@@ -710,21 +762,21 @@ export function renderRichInlineTokens(
       }
       case 'dialogue':
         parts.push(
-          <span key={k} style={{ color: palette.dialogue }}>
+          <span key={k} style={pStyles.dialogue}>
             {full}
           </span>
         );
         break;
       case 'bracket':
         parts.push(
-          <span key={k} style={{ color: palette.bracket }}>
+          <span key={k} style={pStyles.bracket}>
             {full}
           </span>
         );
         break;
       case 'aside':
         parts.push(
-          <span key={k} style={{ color: palette.aside }}>
+          <span key={k} style={pStyles.aside}>
             {full}
           </span>
         );
@@ -736,7 +788,7 @@ export function renderRichInlineTokens(
             href={full}
             target="_blank"
             rel="noopener noreferrer"
-            style={{ color: palette.url }}
+            style={pStyles.url}
             className="underline underline-offset-4 hover:opacity-80"
           >
             {full}
@@ -758,7 +810,7 @@ export function renderRichInlineTokens(
                   e.stopPropagation();
                   inlineCtx.onTagClick?.(tokenBody);
                 }}
-                style={{ color: palette.label }}
+                style={pStyles.label}
                 className="inline-flex items-center px-2 py-0.5 rounded text-[0.78em] leading-snug font-medium align-baseline transition-colors cursor-pointer bg-[var(--surface-control)] hover:bg-[var(--accent-primary-soft)]"
               >
                 {tokenBody}
@@ -767,7 +819,7 @@ export function renderRichInlineTokens(
           );
         } else {
           parts.push(
-            <span key={k} style={{ color: palette.label }}>
+            <span key={k} style={pStyles.label}>
               {full}
             </span>
           );
@@ -776,7 +828,7 @@ export function renderRichInlineTokens(
       }
       case 'number':
         parts.push(
-          <span key={k} style={{ color: palette.number }}>
+          <span key={k} style={pStyles.number}>
             {full}
           </span>
         );
@@ -837,11 +889,20 @@ const MemoizedRichMathBlock = React.memo(
 );
 
 const RICH_BLOCK_CACHE_MAX = 512;
+const RICH_LINE_BLOCK_CACHE_MAX = 1024;
 const richCodeBlockBodyCacheByPalette = new WeakMap<
   SemanticPalette,
   Map<string, React.ReactNode>
 >();
 const richTableBlockCacheByPalette = new WeakMap<
+  SemanticPalette,
+  Map<string, React.ReactNode>
+>();
+const richLineBlockCacheByPalette = new WeakMap<
+  SemanticPalette,
+  Map<string, React.ReactNode>
+>();
+const richQuoteBlockCacheByPalette = new WeakMap<
   SemanticPalette,
   Map<string, React.ReactNode>
 >();
@@ -862,6 +923,8 @@ export function clearRichBlockCaches(palette?: SemanticPalette): void {
   if (palette) {
     richCodeBlockBodyCacheByPalette.delete(palette);
     richTableBlockCacheByPalette.delete(palette);
+    richLineBlockCacheByPalette.delete(palette);
+    richQuoteBlockCacheByPalette.delete(palette);
   }
 }
 
@@ -1297,6 +1360,40 @@ const MemoizedRichQuoteOrCalloutBlock = React.memo(
     onWikilinkClick,
     onFootnoteRefClick,
   }: RichQuoteOrCalloutBlockProps) {
+    const quoteJoined = quoteTexts.join('\n');
+    const hasDynamicFootnote = Boolean(footnotesIndex) && quoteJoined.includes('[^');
+    const hasDynamicInlineSetting =
+      Boolean(inlineSettingSnapshot) &&
+      (quoteJoined.includes('setting:') || quoteJoined.includes('action:'));
+    const hasWikilinkEmbed = quoteJoined.includes('![[');
+    const canUseQuoteCache = !hasDynamicFootnote && !hasDynamicInlineSetting && !hasWikilinkEmbed;
+
+    let paletteCache: Map<string, React.ReactNode> | undefined;
+    let quoteCacheKey = '';
+    if (canUseQuoteCache) {
+      paletteCache = richQuoteBlockCacheByPalette.get(palette);
+      if (!paletteCache) {
+        paletteCache = new Map<string, React.ReactNode>();
+        richQuoteBlockCacheByPalette.set(palette, paletteCache);
+      }
+      quoteCacheKey = `${blockKey}|${quoteLineNums.join(',')}|${darkMode ? 1 : 0}|${quoteBlockStyle}|${
+        readableTypography ? 1 : 0
+      }|${docPath || ''}|${staticInlineCommands ? 1 : 0}|${getRichTableCallbackId(
+        onExecuteInlineCommand
+      )}|${getRichTableCallbackId(onDoubleClickLine)}|${getRichTableCallbackId(
+        onTagClick
+      )}|${getRichTableCallbackId(onImageClick)}|${getRichTableCallbackId(
+        onWikilinkClick
+      )}|${getRichTableCallbackId(onFootnoteRefClick)}\0${quoteJoined}`;
+      const cached = paletteCache.get(quoteCacheKey);
+      if (cached !== undefined) {
+        paletteCache.delete(quoteCacheKey);
+        paletteCache.set(quoteCacheKey, cached);
+        return cached;
+      }
+    }
+
+    const pStyles = getRichInlinePaletteStyles(palette);
     const inlineCtx: RichInlineContext = {
       darkMode,
       docPath,
@@ -1310,12 +1407,13 @@ const MemoizedRichQuoteOrCalloutBlock = React.memo(
       onFootnoteRefClick,
     };
     const calloutHeader = quoteTexts.length > 0 ? parseCalloutHeaderText(quoteTexts[0]) : null;
+    let renderedNode: React.ReactNode;
     if (calloutHeader) {
       const theme = CALLOUT_THEMES[calloutHeader.type];
       const accent = darkMode ? theme.accentDark : theme.accentLight;
       const bg = darkMode ? theme.bgDark : theme.bgLight;
       const border = darkMode ? theme.borderDark : theme.borderLight;
-      return (
+      renderedNode = (
         <div
           data-callout-type={calloutHeader.type}
           style={{
@@ -1337,7 +1435,7 @@ const MemoizedRichQuoteOrCalloutBlock = React.memo(
           </div>
           {quoteTexts.length > 1 && (
             <div
-              style={{ color: palette.text }}
+              style={pStyles.text}
               className="space-y-1.5 text-[0.96em] opacity-95"
             >
               {quoteTexts.slice(1).map((text, qIdx) => (
@@ -1355,45 +1453,54 @@ const MemoizedRichQuoteOrCalloutBlock = React.memo(
           )}
         </div>
       );
+    } else {
+      renderedNode = (
+        <div
+          style={{
+            borderLeftColor: palette.quote,
+            color: palette.quote,
+            backgroundColor:
+              quoteBlockStyle === 'editorial'
+                ? 'transparent'
+                : quoteBlockStyle === 'card'
+                ? `color-mix(in srgb, ${palette.quote} ${darkMode ? '7%' : '5.5%'}, transparent)`
+                : readableTypography
+                ? `color-mix(in srgb, ${palette.quote} ${darkMode ? '5.5%' : '4.5%'}, transparent)`
+                : `color-mix(in srgb, ${palette.quote} ${darkMode ? '4%' : '3.2%'}, transparent)`,
+          }}
+          className={`border-l-[3px] pl-5 ${
+            quoteBlockStyle === 'card'
+              ? `${INLINE_BLOCK_RADIUS_CLASS} border border-[var(--border-subtle)]`
+              : 'rounded-r-lg'
+          } ${quoteBlockStyle === 'editorial' ? 'italic' : ''} ${
+            readableTypography
+              ? 'py-3 pr-5 my-5 space-y-2'
+              : 'py-2 pr-3.5 my-3 space-y-1.5'
+          } opacity-95`}
+        >
+          {quoteTexts.map((text, qIdx) => (
+            <div
+              key={`${blockKey}-ql-${qIdx}`}
+              onDoubleClick={() => onDoubleClickLine?.(quoteLineNums[qIdx])}
+              className="min-h-[1.4em]"
+            >
+              {text
+                ? renderRichInlineTokens(text, palette, `${blockKey}-ql-${qIdx}`, false, inlineCtx)
+                : ' '}
+            </div>
+          ))}
+        </div>
+      );
     }
 
-    return (
-      <div
-        style={{
-          borderLeftColor: palette.quote,
-          color: palette.quote,
-          backgroundColor:
-            quoteBlockStyle === 'editorial'
-              ? 'transparent'
-              : quoteBlockStyle === 'card'
-              ? `color-mix(in srgb, ${palette.quote} ${darkMode ? '7%' : '5.5%'}, transparent)`
-              : readableTypography
-              ? `color-mix(in srgb, ${palette.quote} ${darkMode ? '5.5%' : '4.5%'}, transparent)`
-              : `color-mix(in srgb, ${palette.quote} ${darkMode ? '4%' : '3.2%'}, transparent)`,
-        }}
-        className={`border-l-[3px] pl-5 ${
-          quoteBlockStyle === 'card'
-            ? `${INLINE_BLOCK_RADIUS_CLASS} border border-[var(--border-subtle)]`
-            : 'rounded-r-lg'
-        } ${quoteBlockStyle === 'editorial' ? 'italic' : ''} ${
-          readableTypography
-            ? 'py-3 pr-5 my-5 space-y-2'
-            : 'py-2 pr-3.5 my-3 space-y-1.5'
-        } opacity-95`}
-      >
-        {quoteTexts.map((text, qIdx) => (
-          <div
-            key={`${blockKey}-ql-${qIdx}`}
-            onDoubleClick={() => onDoubleClickLine?.(quoteLineNums[qIdx])}
-            className="min-h-[1.4em]"
-          >
-            {text
-              ? renderRichInlineTokens(text, palette, `${blockKey}-ql-${qIdx}`, false, inlineCtx)
-              : ' '}
-          </div>
-        ))}
-      </div>
-    );
+    if (canUseQuoteCache && paletteCache) {
+      if (paletteCache.size >= RICH_BLOCK_CACHE_MAX) {
+        const oldestKey = paletteCache.keys().next().value;
+        if (oldestKey !== undefined) paletteCache.delete(oldestKey);
+      }
+      paletteCache.set(quoteCacheKey, renderedNode);
+    }
+    return renderedNode;
   },
   (prev, next) =>
     prev.palette === next.palette &&
@@ -1471,6 +1578,52 @@ const MemoizedRichLineBlock = React.memo(
       return <div className={readableTypography ? 'h-4' : 'h-2.5'} />;
     }
 
+    const hasDynamicFootnote = Boolean(footnotesIndex) && line.includes('[^');
+    const hasDynamicInlineSetting =
+      Boolean(inlineSettingSnapshot) &&
+      (line.includes('setting:') || line.includes('action:'));
+    const hasWikilinkEmbed = line.includes('![[');
+    const canUseLineCache = !hasDynamicFootnote && !hasDynamicInlineSetting && !hasWikilinkEmbed;
+
+    let paletteCache: Map<string, React.ReactNode> | undefined;
+    let lineCacheKey = '';
+    if (canUseLineCache) {
+      paletteCache = richLineBlockCacheByPalette.get(palette);
+      if (!paletteCache) {
+        paletteCache = new Map<string, React.ReactNode>();
+        richLineBlockCacheByPalette.set(palette, paletteCache);
+      }
+      lineCacheKey = `${lineIdx}|${darkMode ? 1 : 0}|${readableTypography ? 1 : 0}|${headingHiddenCount}|${
+        isHeadingCollapsed ? 1 : 0
+      }|${headingCollapseHintMode}|${docPath || ''}|${staticInlineCommands ? 1 : 0}|${getRichTableCallbackId(
+        onExecuteInlineCommand
+      )}|${getRichTableCallbackId(onToggleTaskLine)}|${getRichTableCallbackId(
+        onDoubleClickLine
+      )}|${getRichTableCallbackId(onToggleHeadingCollapse)}|${getRichTableCallbackId(
+        onTagClick
+      )}|${getRichTableCallbackId(onImageClick)}|${getRichTableCallbackId(
+        onWikilinkClick
+      )}|${getRichTableCallbackId(onFootnoteRefClick)}\0${line}`;
+      const cached = paletteCache.get(lineCacheKey);
+      if (cached !== undefined) {
+        paletteCache.delete(lineCacheKey);
+        paletteCache.set(lineCacheKey, cached);
+        return cached;
+      }
+    }
+
+    const cacheAndReturn = (node: React.ReactNode): React.ReactNode => {
+      if (canUseLineCache && paletteCache) {
+        if (paletteCache.size >= RICH_LINE_BLOCK_CACHE_MAX) {
+          const oldestKey = paletteCache.keys().next().value;
+          if (oldestKey !== undefined) paletteCache.delete(oldestKey);
+        }
+        paletteCache.set(lineCacheKey, node);
+      }
+      return node;
+    };
+
+    const pStyles = getRichInlinePaletteStyles(palette);
     const firstChar = line.charCodeAt(firstNonWs);
     const inlineCtx: RichInlineContext = {
       darkMode,
@@ -1546,7 +1699,7 @@ const MemoizedRichLineBlock = React.memo(
       if (SINGLE_LINE_BLOCK_MATH_RE.test(trimmed)) {
         const expr = trimmed.slice(2, -2).trim();
         if (expr) {
-          return (
+          return cacheAndReturn(
             <LazyMathRenderer
               expr={expr}
               displayMode
@@ -1563,7 +1716,7 @@ const MemoizedRichLineBlock = React.memo(
       (firstChar === 45 || firstChar === 95 || firstChar === 42) &&
       HR_LINE_REGEX.test(line)
     ) {
-      return (
+      return cacheAndReturn(
         <div
           style={{
             background: `linear-gradient(90deg, color-mix(in srgb, ${palette.heading} ${
@@ -1622,7 +1775,7 @@ const MemoizedRichLineBlock = React.memo(
           ? 'mt-4 first:mt-1 mb-1.5 leading-[1.42]'
           : 'mt-3 first:mt-1 mb-1.5 leading-[1.48]';
 
-        return (
+        return cacheAndReturn(
           <div
             data-rmd-line={startLineNum}
             data-heading-level={level}
@@ -1659,7 +1812,7 @@ const MemoizedRichLineBlock = React.memo(
             )}
             {readableTypography && level === 2 && !canCollapse && (
               <span
-                style={{ backgroundColor: palette.heading }}
+                style={pStyles.headingBg}
                 className="w-1 h-[0.95em] rounded-full shrink-0 opacity-80"
               />
             )}
@@ -1695,7 +1848,7 @@ const MemoizedRichLineBlock = React.memo(
           const indentLevel = Math.floor(taskMatch[1].replace(/\t/g, '  ').length / 2);
           const isDone = taskMatch[3].toLowerCase() === 'x';
           const taskPlainSummary = taskMatch[4].trim().slice(0, 48) || '空白任务';
-          return (
+          return cacheAndReturn(
             <div
               onDoubleClick={() => onDoubleClickLine?.(startLineNum)}
               style={{ paddingLeft: `${indentLevel * 24}px` }}
@@ -1718,10 +1871,7 @@ const MemoizedRichLineBlock = React.memo(
                       : `勾选完成任务：${taskPlainSummary}`
                   }
                   onClick={() => onToggleTaskLine?.(lineIdx)}
-                  style={{
-                    borderColor: isDone ? palette.dialogue : palette.listMarker,
-                    backgroundColor: isDone ? palette.dialogue : 'transparent',
-                  }}
+                  style={isDone ? pStyles.taskBoxDone : pStyles.taskBoxPending}
                   className="w-4 h-4 rounded-[5px] border flex items-center justify-center shrink-0 cursor-pointer md-readable-task-checkbox"
                 >
                   {isDone && (
@@ -1730,10 +1880,7 @@ const MemoizedRichLineBlock = React.memo(
                 </button>
               </span>
               <div
-                style={{
-                  color: isDone ? palette.doneTask : palette.text,
-                  textDecoration: isDone ? 'line-through' : undefined,
-                }}
+                style={isDone ? pStyles.doneTaskStrike : pStyles.text}
                 className="flex-1 min-w-0 break-words"
               >
                 {isDone
@@ -1749,7 +1896,7 @@ const MemoizedRichLineBlock = React.memo(
       if (bulletMatch) {
         const indentLevel = Math.floor(bulletMatch[1].replace(/\t/g, '  ').length / 2);
         const visualLevel = Math.min(2, indentLevel);
-        return (
+        return cacheAndReturn(
           <div
             onDoubleClick={() => onDoubleClickLine?.(startLineNum)}
             style={{ paddingLeft: `${indentLevel * 24}px` }}
@@ -1765,15 +1912,7 @@ const MemoizedRichLineBlock = React.memo(
               className="inline-flex items-center justify-center w-[1.1em] shrink-0 select-none h-[1lh]"
             >
               <span
-                style={
-                  visualLevel === 1
-                    ? {
-                        borderColor: palette.listMarker,
-                      }
-                    : {
-                        backgroundColor: palette.listMarker,
-                      }
-                }
+                style={visualLevel === 1 ? pStyles.listMarkerBorder : pStyles.listMarkerBg}
                 className={
                   visualLevel === 0
                     ? 'w-[0.34em] h-[0.34em] rounded-full'
@@ -1783,7 +1922,7 @@ const MemoizedRichLineBlock = React.memo(
                 }
               />
             </span>
-            <div style={{ color: palette.text }} className="flex-1 min-w-0 break-words">
+            <div style={pStyles.text} className="flex-1 min-w-0 break-words">
               {renderRichInlineTokens(bulletMatch[2], palette, key, false, inlineCtx)}
             </div>
           </div>
@@ -1796,7 +1935,7 @@ const MemoizedRichLineBlock = React.memo(
       const orderedMatch = line.match(ORDERED_LIST_LINE_REGEX);
       if (orderedMatch) {
         const indentLevel = Math.floor(orderedMatch[1].replace(/\t/g, '  ').length / 2);
-        return (
+        return cacheAndReturn(
           <div
             onDoubleClick={() => onDoubleClickLine?.(startLineNum)}
             style={{ paddingLeft: `${indentLevel * 24}px` }}
@@ -1807,12 +1946,12 @@ const MemoizedRichLineBlock = React.memo(
             }`}
           >
             <span
-              style={{ color: palette.listMarker }}
+              style={pStyles.listMarker}
               className="shrink-0 select-none min-w-[1.5em] text-right font-editorial-mono tabular-nums text-[0.9em] font-medium"
             >
               {orderedMatch[2]}
             </span>
-            <div style={{ color: palette.text }} className="flex-1 min-w-0 break-words">
+            <div style={pStyles.text} className="flex-1 min-w-0 break-words">
               {renderRichInlineTokens(orderedMatch[4], palette, key, false, inlineCtx)}
             </div>
           </div>
@@ -1824,7 +1963,7 @@ const MemoizedRichLineBlock = React.memo(
     if (firstChar === 60) {
       const htmlVideo = parseHtmlVideoTag(line);
       if (htmlVideo) {
-        return (
+        return cacheAndReturn(
           <div
             onDoubleClick={() => onDoubleClickLine?.(startLineNum)}
             className={`${readableTypography ? 'my-2' : 'my-1'}`}
@@ -1842,10 +1981,10 @@ const MemoizedRichLineBlock = React.memo(
     }
 
     // Standard Paragraph Line
-    return (
+    return cacheAndReturn(
       <div
         onDoubleClick={() => onDoubleClickLine?.(startLineNum)}
-        style={{ color: palette.text }}
+        style={pStyles.text}
         className={`${
           readableTypography ? 'my-3' : 'my-1.5'
         } break-words`}
