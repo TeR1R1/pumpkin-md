@@ -6,12 +6,7 @@ import { EDITOR_RADIUS_CLASSES, getSurfaceClass } from '../../theme';
 import { Z_CLASS } from '../../constants/zIndex';
 import { useMotionConfig } from '../../contexts/MotionConfigContext';
 import { SmoothResizeContainer } from '../MotionPrimitives';
-import { useOverlayLayer } from '../../hooks/useOverlayLayer';
-import {
-  getNavigableToolbarControls,
-  handleToolbarKeyDown,
-  syncToolbarRovingTabIndex,
-} from '../../utils/editorOverlayKeyboardNav';
+import { useEditorContextToolbarFocus } from '../../hooks/useEditorContextToolbarFocus';
 import type { LineHelperAction } from './types';
 
 interface LineHelperChipProps {
@@ -60,79 +55,16 @@ export const LineHelperChip = React.memo(function LineHelperChip({
       currentDoc
   );
 
-  React.useEffect(() => {
-    if (!isVisible && toolbarFocused) {
-      onToolbarFocusChange?.(false);
-    }
-  }, [isVisible, toolbarFocused, onToolbarFocusChange]);
-
-  React.useEffect(() => {
-    if (!isVisible || !toolbarRef.current) return;
-    const controls = getNavigableToolbarControls(toolbarRef.current);
-    const activeEl =
-      typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
-    syncToolbarRovingTabIndex(
-      controls,
-      activeEl && toolbarRef.current.contains(activeEl) ? activeEl : controls[0]
-    );
-  }, [isVisible, currentLineHelperAction?.type]);
-
-  useOverlayLayer({
-    id: 'line-helper-chip-focus',
-    open: Boolean(isVisible && toolbarFocused),
-    onClose: () => {
-      onToolbarFocusChange?.(false);
-      onEscapeToEditor?.();
-    },
-  });
-
-  const handleContainerFocus = React.useCallback(
-    (e: React.FocusEvent<HTMLDivElement>) => {
-      onToolbarFocusChange?.(true);
-      const container = toolbarRef.current;
-      if (!container) return;
-      const controls = getNavigableToolbarControls(container);
-      const target = e.target as HTMLElement | null;
-      if (target && controls.includes(target)) {
-        syncToolbarRovingTabIndex(controls, target);
-      }
-    },
-    [onToolbarFocusChange]
-  );
-
-  const handleContainerBlur = React.useCallback(
-    (e: React.FocusEvent<HTMLDivElement>) => {
-      const nextTarget = e.relatedTarget as Node | null;
-      if (nextTarget && e.currentTarget.contains(nextTarget)) {
-        return;
-      }
-      onToolbarFocusChange?.(false);
-    },
-    [onToolbarFocusChange]
-  );
-
-  const handleContainerKeyDown = React.useCallback((e: React.KeyboardEvent<HTMLDivElement>) => {
-    const container = toolbarRef.current;
-    if (!container) return;
-    const controls = getNavigableToolbarControls(container);
-    const activeEl =
-      typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
-    handleToolbarKeyDown(
-      {
-        key: e.key,
-        keyCode: e.keyCode,
-        isComposing: e.nativeEvent?.isComposing,
-        ctrlKey: e.ctrlKey,
-        metaKey: e.metaKey,
-        altKey: e.altKey,
-        shiftKey: e.shiftKey,
-        preventDefault: () => e.preventDefault(),
-        stopPropagation: () => e.stopPropagation(),
-      },
-      controls,
-      activeEl
-    );
-  }, []);
+  const { handleContainerFocus, handleContainerBlur, handleContainerKeyDown } =
+    useEditorContextToolbarFocus({
+      overlayId: 'line-helper-chip-focus',
+      containerRef: toolbarRef,
+      isVisible,
+      toolbarFocused,
+      onToolbarFocusChange,
+      onEscapeToEditor,
+      syncKey: currentLineHelperAction?.type ?? '',
+    });
 
   return (
     <AnimatePresence>

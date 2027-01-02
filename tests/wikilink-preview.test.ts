@@ -212,25 +212,41 @@ describe('wikilink preview helpers', () => {
       );
     });
 
-    it('WikilinkPreviewCard 与 FootnotePreviewCard 均采用 offsetWidth/offsetHeight 配合 1px 防抖 ResizeObserver 持续重测', () => {
+    it('FloatingPreviewCardShell 采用 offsetWidth/offsetHeight 配合 1px 防抖 ResizeObserver 持续重测，双预览卡片统一复用该壳层', () => {
+      const shellSrc = fs.readFileSync(
+        path.resolve('src/components/FloatingPreviewCardShell.tsx'),
+        'utf8'
+      );
+      assert.doesNotMatch(
+        shellSrc,
+        /cardRef\.current\.getBoundingClientRect\(\)/,
+        'FloatingPreviewCardShell 不应直接对入场缩放态元素调用 getBoundingClientRect()'
+      );
+      assert.match(shellSrc, /el\.offsetWidth/);
+      assert.match(shellSrc, /el\.offsetHeight/);
+      assert.match(shellSrc, /typeof ResizeObserver === 'undefined'/);
+      assert.match(shellSrc, /new ResizeObserver\(/);
+      assert.match(shellSrc, /observer\.observe\(el\)/);
+      assert.match(shellSrc, /observer\.disconnect\(\)/);
+      assert.match(shellSrc, /Math\.abs\(prev\.width - width\) < 1/);
+      assert.match(shellSrc, /Math\.abs\(prev\.height - height\) < 1/);
+
       for (const relPath of [
         'src/components/WikilinkPreviewCard.tsx',
         'src/components/FootnotePreviewCard.tsx',
       ]) {
         const src = fs.readFileSync(path.resolve(relPath), 'utf8');
+        assert.match(src, /<FloatingPreviewCardShell\b/, `${relPath} 应复用 FloatingPreviewCardShell`);
         assert.doesNotMatch(
           src,
-          /cardRef\.current\.getBoundingClientRect\(\)/,
-          `${relPath} 不应直接对入场缩放态元素调用 getBoundingClientRect()`
+          /new ResizeObserver\(/,
+          `${relPath} 不应内联重复的 ResizeObserver 测宽逻辑`
         );
-        assert.match(src, /el\.offsetWidth/);
-        assert.match(src, /el\.offsetHeight/);
-        assert.match(src, /typeof ResizeObserver === 'undefined'/);
-        assert.match(src, /new ResizeObserver\(/);
-        assert.match(src, /observer\.observe\(el\)/);
-        assert.match(src, /observer\.disconnect\(\)/);
-        assert.match(src, /Math\.abs\(prev\.width - width\) < 1/);
-        assert.match(src, /Math\.abs\(prev\.height - height\) < 1/);
+        assert.doesNotMatch(
+          src,
+          /computePreviewPopoverPosition\(/,
+          `${relPath} 不应内联重复的 computePreviewPopoverPosition 定位样板`
+        );
       }
     });
   });

@@ -269,13 +269,32 @@ describe('UI typography scale & semantic border-radius system', () => {
       'src/components/FindReplaceBar.tsx',
       'src/components/SelectionToolbar.tsx',
       'src/components/TableFloatingToolbar.tsx',
-      'src/components/WikilinkPreviewCard.tsx',
-      'src/components/FootnotePreviewCard.tsx',
       'src/components/TagAggregationPopover.tsx',
     ];
     for (const rel of editorInternalOverlays) {
       const fullSrc = readSrc(rel);
       assert.match(fullSrc, /EDITOR_RADIUS_CLASSES\.overlay/, `${rel} 外框应消费 EDITOR_RADIUS_CLASSES.overlay`);
+      assert.match(fullSrc, /EDITOR_RADIUS_CLASSES\.control/, `${rel} 内部交互控件应消费 EDITOR_RADIUS_CLASSES.control`);
+      assert.doesNotMatch(fullSrc, /\brounded-(?:xl|2xl|3xl)\b/, `${rel} 不应残留大圆角 rounded-xl/2xl/3xl`);
+    }
+
+    const previewShellSrc = readSrc('src/components/FloatingPreviewCardShell.tsx');
+    assert.match(
+      previewShellSrc,
+      /EDITOR_RADIUS_CLASSES\.overlay/,
+      'FloatingPreviewCardShell.tsx 外框应消费 EDITOR_RADIUS_CLASSES.overlay'
+    );
+    assert.doesNotMatch(
+      previewShellSrc,
+      /\brounded-(?:xl|2xl|3xl)\b/,
+      'FloatingPreviewCardShell.tsx 不应残留大圆角 rounded-xl/2xl/3xl'
+    );
+    for (const rel of [
+      'src/components/WikilinkPreviewCard.tsx',
+      'src/components/FootnotePreviewCard.tsx',
+    ]) {
+      const fullSrc = readSrc(rel);
+      assert.match(fullSrc, /<FloatingPreviewCardShell\b/, `${rel} 应通过 FloatingPreviewCardShell 复用外框圆角`);
       assert.match(fullSrc, /EDITOR_RADIUS_CLASSES\.control/, `${rel} 内部交互控件应消费 EDITOR_RADIUS_CLASSES.control`);
       assert.doesNotMatch(fullSrc, /\brounded-(?:xl|2xl|3xl)\b/, `${rel} 不应残留大圆角 rounded-xl/2xl/3xl`);
     }

@@ -1,18 +1,15 @@
-import React, { useLayoutEffect, useRef, useState } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import React, { useRef } from 'react';
 import { Columns2, FilePlus2, FileText, ArrowUpRight, FolderOpen } from 'lucide-react';
 import { useMotionConfig } from '../contexts/MotionConfigContext';
-import { EDITOR_RADIUS_CLASSES, getSurfaceClass } from '../theme';
-import { Z_CLASS } from '../constants/zIndex';
+import { EDITOR_RADIUS_CLASSES } from '../theme';
 import { SmoothPresence, SmoothResizeContainer, SmoothSwap } from './MotionPrimitives';
+import { FloatingPreviewCardShell } from './FloatingPreviewCardShell';
 import { getDocDisplayTitle } from '../utils/wikilinkHelpers';
 import {
-  computePreviewPopoverPosition,
   formatPreviewPathBreadcrumb,
   type PopoverAnchorRect,
   type WikilinkPreviewSummary,
 } from '../utils/wikilinkPreviewHelpers';
-import { useFocusTrapAndRestore } from '../hooks/useFocusTrapAndRestore';
 
 export interface WikilinkPreviewCardState {
   target: string;
@@ -53,75 +50,8 @@ export const WikilinkPreviewCard = React.memo(function WikilinkPreviewCard({
   onOpenInSplit,
   onCreateDoc,
 }: WikilinkPreviewCardProps) {
-  const { uiSpring, uiPopoverTransition, reducedMotion } = useMotionConfig();
-  const cardRef = useRef<HTMLDivElement | null>(null);
+  const { reducedMotion } = useMotionConfig();
   const primaryActionBtnRef = useRef<HTMLButtonElement | null>(null);
-  const [measuredSize, setMeasuredSize] = useState<{ width: number; height: number } | null>(null);
-
-  useFocusTrapAndRestore({
-    open: Boolean(visible && state && state.trigger === 'keyboard'),
-    containerRef: cardRef,
-    initialFocusRef: primaryActionBtnRef,
-    overlayId: 'wikilink-preview-card',
-    trapTab: true,
-    restoreFocus: true,
-  });
-
-  useLayoutEffect(() => {
-    if (!visible || !state || !cardRef.current) {
-      setMeasuredSize(null);
-      return;
-    }
-    const el = cardRef.current;
-    const measure = () => {
-      // 使用不受入场 scale(0.97) 影响的布局尺寸，避免缩放态单次测量引起边缘跳位
-      const width = el.offsetWidth;
-      const height = el.offsetHeight;
-      if (width > 0 && height > 0) {
-        setMeasuredSize((prev) =>
-          prev &&
-          Math.abs(prev.width - width) < 1 &&
-          Math.abs(prev.height - height) < 1
-            ? prev
-            : { width, height }
-        );
-      }
-    };
-
-    measure();
-
-    if (typeof ResizeObserver === 'undefined') {
-      return;
-    }
-    const observer = new ResizeObserver(() => {
-      measure();
-    });
-    observer.observe(el);
-    return () => {
-      observer.disconnect();
-    };
-  }, [visible, state]);
-
-  const viewport =
-    typeof window !== 'undefined'
-      ? { width: window.innerWidth, height: window.innerHeight }
-      : { width: 1280, height: 800 };
-
-  const estimatedSize = {
-    width: Math.min(DEFAULT_CARD_WIDTH, Math.max(240, viewport.width - 24)),
-    height:
-      state && state.resolvedPath === null
-        ? ESTIMATED_MISSING_HEIGHT
-        : ESTIMATED_EXISTING_HEIGHT,
-  };
-
-  const position = state
-    ? computePreviewPopoverPosition(
-        state.anchorRect,
-        viewport,
-        measuredSize ?? estimatedSize
-      )
-    : null;
 
   const isMissing = Boolean(state && state.resolvedPath === null);
   const displayTitle = state
@@ -133,59 +63,37 @@ export const WikilinkPreviewCard = React.memo(function WikilinkPreviewCard({
     ? formatPreviewPathBreadcrumb(state.resolvedPath)
     : null;
 
-  const slideOffset = reducedMotion ? 0 : position?.placement === 'above' ? 4 : -4;
-  const targetX = position ? Math.round(position.left) : 0;
-  const targetY = position ? Math.round(position.top) : 0;
-  const cardTransition = reducedMotion
-    ? uiPopoverTransition
-    : {
-        opacity: uiPopoverTransition,
-        scale: uiPopoverTransition,
-        x: uiSpring,
-        y: uiSpring,
-      };
-
   return (
-    <AnimatePresence>
-      {visible && state && position && (
-        <motion.div
-          ref={cardRef}
-          key="wikilink-preview-card"
-          role="dialog"
-          aria-label="双链文档预览"
-          tabIndex={-1}
-          data-testid="wikilink-preview-card"
-          data-wikilink-preview-placement={position.placement}
-          data-wikilink-preview-missing={isMissing ? 'true' : 'false'}
-          data-wikilink-preview-trigger={state.trigger ?? 'hover'}
-          initial={{
-            opacity: 0,
-            x: targetX,
-            y: targetY + slideOffset,
-            scale: reducedMotion ? 1 : 0.97,
-          }}
-          animate={{ opacity: 1, x: targetX, y: targetY, scale: 1 }}
-          exit={{
-            opacity: 0,
-            x: targetX,
-            y: targetY + slideOffset,
-            scale: reducedMotion ? 1 : 0.97,
-          }}
-          transition={cardTransition}
-          onMouseEnter={onMouseEnter}
-          onMouseLeave={onMouseLeave}
-          onFocusCapture={onFocusCapture}
-          onBlurCapture={onBlurCapture}
-          style={{
-            left: 0,
-            top: 0,
-            contain: 'layout paint',
-          }}
-          className={`fixed ${Z_CLASS.contextMenu} w-[348px] max-w-[calc(100vw-24px)] ${EDITOR_RADIUS_CLASSES.overlay} p-3.5 select-text focus-ring-surface ${getSurfaceClass(
-            'popover',
-            darkMode
-          )}`}
-        >
+    <FloatingPreviewCardShell
+      open={Boolean(visible && state)}
+      anchorRect={state?.anchorRect ?? null}
+      trigger={state?.trigger}
+      overlayId="wikilink-preview-card"
+      initialFocusRef={primaryActionBtnRef}
+      defaultWidth={DEFAULT_CARD_WIDTH}
+      estimatedHeight={isMissing ? ESTIMATED_MISSING_HEIGHT : ESTIMATED_EXISTING_HEIGHT}
+      widthClassName="w-[348px]"
+      darkMode={darkMode}
+      ariaLabel="双链文档预览"
+      testId="wikilink-preview-card"
+      motionKey="wikilink-preview-card"
+      measureKey={
+        state
+          ? `${state.target}-${state.resolvedPath ?? 'missing'}-${state.loading ? 'loading' : 'ready'}`
+          : null
+      }
+      dataAttributes={(position) => ({
+        'data-wikilink-preview-placement': position.placement,
+        'data-wikilink-preview-missing': isMissing ? 'true' : 'false',
+        'data-wikilink-preview-trigger': state?.trigger ?? 'hover',
+      })}
+      onMouseEnter={onMouseEnter}
+      onMouseLeave={onMouseLeave}
+      onFocusCapture={onFocusCapture}
+      onBlurCapture={onBlurCapture}
+    >
+      {state && (
+        <>
           {/* Header: Title + Word Count */}
           <div className="flex items-start justify-between gap-2.5">
             <div className="flex items-center gap-2 min-w-0">
@@ -342,8 +250,8 @@ export const WikilinkPreviewCard = React.memo(function WikilinkPreviewCard({
               ESC
             </span>
           </div>
-        </motion.div>
+        </>
       )}
-    </AnimatePresence>
+    </FloatingPreviewCardShell>
   );
 });
