@@ -5,6 +5,12 @@ import {
   SYSTEM_IGNORED,
   type ServerConfig,
 } from './config';
+import {
+  normalizeVirtualPath,
+  sortFileNodes,
+} from '../src/utils/workspacePathUtils';
+
+export { normalizeVirtualPath, sortFileNodes };
 
 export class PathSecurityError extends Error {
   statusCode: number;
@@ -73,15 +79,6 @@ export function getErrorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-export function normalizeVirtualPath(relOrAbsPath: string): string {
-  const posixInput = relOrAbsPath.replace(/\\/g, '/');
-  const normalized = path.posix.normalize(`/${posixInput}`);
-  if (normalized.length > 1 && normalized.endsWith('/')) {
-    return normalized.slice(0, -1);
-  }
-  return normalized;
-}
-
 export async function writeFileWithStat(
   absPath: string,
   content: string | Buffer,
@@ -118,14 +115,6 @@ export async function writeFileWithStat(
     }
     throw err;
   }
-}
-
-export function sortFileNodes(nodes: FileNode[]): FileNode[] {
-  nodes.sort((a, b) => {
-    if (a.type !== b.type) return a.type === 'directory' ? -1 : 1;
-    return a.name.localeCompare(b.name, 'zh-CN', { numeric: true });
-  });
-  return nodes;
 }
 
 const DEFAULT_SCAN_CONCURRENCY = 12;

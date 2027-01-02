@@ -1,3 +1,5 @@
+import { DEFAULT_SERVER_WORKSPACE_ID } from '../workspace/types';
+
 const IDB_NAME = 'teriri_workspace_db';
 const IDB_VERSION = 2;
 
@@ -187,8 +189,6 @@ async function runStoreRequest<T>(
 // Document Cache (No 120,000-character limit — supports multi-MB documents)
 // Scoped by workspaceId so server / local-fs / local-idb workspaces stay isolated
 // ============================================================================
-
-const DEFAULT_SERVER_WORKSPACE_ID = 'server:default';
 
 function getIdbDocCacheKey(path: string, workspaceId?: string): string {
   if (!workspaceId || workspaceId === DEFAULT_SERVER_WORKSPACE_ID) {
