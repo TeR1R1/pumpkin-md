@@ -6,7 +6,8 @@ import type { FlattenedFileItem } from '../../utils/searchHelpers';
 import type { DocCorpusUpdateEvent } from '../../utils/workspacePerfHelpers';
 import {
   DEFAULT_CLEAN_CACHE_MAX_LENGTH,
-  writeDocCache,
+  readDocCacheAsync,
+  writeDocCacheAsync,
 } from '../../utils/docCache';
 import { getWorkspaceCorpusSnapshot } from '../../hooks/useDocumentMetricsAndBacklinks';
 import { normalizeDocumentContent } from '../../utils/markdownGrammar';
@@ -54,6 +55,176 @@ export interface UsePaletteWorkspaceTodosOptions {
   reducedMotion: boolean;
 }
 
+export interface HydratePaletteMissingTodoDocsOptions {
+  missingPaths: readonly string[];
+  wsId: string;
+  provider: Pick<WorkspaceProvider, 'readFile'>;
+  localFetched: Map<string, string>;
+  isStale: () => boolean;
+  emitDocCorpusUpdate: (event: DocCorpusUpdateEvent) => void;
+  onBatchApplied?: () => void;
+  batchSize?: number;
+  maxCacheLength?: number;
+}
+
+/**
+ * 按批（默认 6 篇）水合缺失路径的待办语料：
+ * 1. 读盘前先检查 `readDocCacheAsync(filePath, wsId)`，若存在 `dirty: true` 本地草稿则直接复用草稿内容参与索引，
+ *    不执行 `dirty: false` 覆写，也不向共享语料广播磁盘旧版覆盖草稿；
+ * 2. 若不存在脏草稿，再读取磁盘并携带 `preserveDirty: true` 写入缓存；
+ * 3. 全程通过 `isStale()` 校验取消/工作区切换/epoch，防止旧水合结果串入当前工作区。
+ */
+export async function hydratePaletteMissingTodoDocs({
+  missingPaths,
+  wsId,
+  provider,
+  localFetched,
+  isStale,
+  emitDocCorpusUpdate,
+  onBatchApplied,
+  batchSize = 6,
+  maxCacheLength = DEFAULT_CLEAN_CACHE_MAX_LENGTH,
+}: HydratePaletteMissingTodoDocsOptions): Promise<void> {
+  for (let i = 0; i < missingPaths.length; i += batchSize) {
+    if (isStale()) return;
+    const batch = missingPaths.slice(i, i + batchSize);
+    const results = await Promise.all(
+      batch.map(async (filePath) => {
+        try {
+          const cached = await readDocCacheAsync(filePath, wsId);
+          if (isStale()) return null;
+          if (cached?.dirty) {
+            return {
+              path: filePath,
+              content: normalizeDocumentContent(cached.content),
+              mtimeMs: cached.updatedAt || Date.now(),
+              fromDirtyDraft: true,
+            };
+          }
+          const res = await provider.readFile(filePath);
+          if (isStale() || typeof res.content !== 'string') return null;
+          return {
+            path: filePath,
+            content: normalizeDocumentContent(res.content),
+            mtimeMs: typeof res.mtimeMs === 'number' ? res.mtimeMs : Date.now(),
+            fromDirtyDraft: false,
+          };
+        } catch {
+          return null;
+        }
+      })
+    );
+    if (isStale()) return;
+
+    let addedAny = false;
+    for (const item of results) {
+      if (!item || isStale()) continue;
+      localFetched.set(item.path, item.content);
+      addedAny = true;
+      if (item.fromDirtyDraft) {
+        continue;
+      }
+      await writeDocCacheAsync(
+        item.path,
+        item.content,
+        {
+          dirty: false,
+          updatedAt: item.mtimeMs,
+          maxLength: maxCacheLength,
+          preserveDirty: true,
+        },
+        wsId
+      ).catch((err) => {
+        console.warn('[usePaletteWorkspaceTodos] 受保护写入文档缓存失败:', {
+          filePath: item.path,
+          workspaceId: wsId,
+          error: err,
+        });
+      });
+      if (isStale()) return;
+      emitDocCorpusUpdate({
+        workspaceId: wsId,
+        path: item.path,
+        content: item.content,
+        mtimeMs: item.mtimeMs,
+      });
+    }
+    if (addedAny && !isStale()) {
+      onBatchApplied?.();
+    }
+  }
+}
+
+export interface CollectPaletteTodoDocsOptions {
+  allFiles: readonly FlattenedFileItem[];
+  tabs: readonly OpenFileTab[];
+  sharedSnapshot: ReadonlyMap<string, string>;
+  localFetched: ReadonlyMap<string, string>;
+}
+
+/**
+ * 合并命令面板待办视图文档语料：打开中的标签页最优先，其次优先读取 `sharedSnapshot`，
+ * 仅在共享快照缺失时回退至 `localFetched`，避免关闭期间的更新被旧本地副本遮蔽。
+ */
+export function collectPaletteTodoDocs({
+  allFiles,
+  tabs,
+  sharedSnapshot,
+  localFetched,
+}: CollectPaletteTodoDocsOptions): WorkspaceTodoDocInput[] {
+  const openTabByPath = new Map<string, OpenFileTab>();
+  for (const tab of tabs) {
+    openTabByPath.set(tab.path, tab);
+  }
+
+  const docs: WorkspaceTodoDocInput[] = [];
+  const seen = new Set<string>();
+
+  for (const file of allFiles) {
+    if (!TEXT_DOC_EXT_RE.test(file.name)) continue;
+    seen.add(file.path);
+    const openTab = openTabByPath.get(file.path);
+    if (openTab) {
+      docs.push({
+        path: openTab.path,
+        name: openTab.name,
+        content: openTab.content,
+        mtimeMs: Math.max(file.mtimeMs, openTab.mtimeMs || 0),
+        isOpen: true,
+        isDirty: openTab.content !== openTab.savedContent,
+      });
+      continue;
+    }
+
+    const cachedContent = sharedSnapshot.get(file.path) ?? localFetched.get(file.path);
+    if (typeof cachedContent === 'string') {
+      docs.push({
+        path: file.path,
+        name: file.name,
+        content: cachedContent,
+        mtimeMs: file.mtimeMs,
+        isOpen: false,
+        isDirty: false,
+      });
+    }
+  }
+
+  // Include any open tab not yet reflected in `allFiles`
+  for (const tab of tabs) {
+    if (seen.has(tab.path) || !TEXT_DOC_EXT_RE.test(tab.name)) continue;
+    docs.push({
+      path: tab.path,
+      name: tab.name,
+      content: tab.content,
+      mtimeMs: tab.mtimeMs || Date.now(),
+      isOpen: true,
+      isDirty: tab.content !== tab.savedContent,
+    });
+  }
+
+  return docs;
+}
+
 export function usePaletteWorkspaceTodos({
   commandPaletteOpen,
   commandPaletteMode,
@@ -81,12 +252,14 @@ export function usePaletteWorkspaceTodos({
   const localFetchedRef = useRef<Map<string, string>>(new Map());
   const parsedTodoCacheRef = useRef<Map<string, CachedDocTodos>>(new Map());
   const localWorkspaceIdRef = useRef<string>(activeWorkspace.id);
+  const workspaceEpochRef = useRef<number>(0);
   const [corpusVersion, setCorpusVersion] = useState(0);
 
   // Clear local fallback map and per-doc todo parse cache on workspace switch
   useEffect(() => {
     if (localWorkspaceIdRef.current !== activeWorkspace.id) {
       localWorkspaceIdRef.current = activeWorkspace.id;
+      workspaceEpochRef.current += 1;
       localFetchedRef.current = new Map();
       parsedTodoCacheRef.current.clear();
       setRecentToggleOverrides({});
@@ -103,6 +276,12 @@ export function usePaletteWorkspaceTodos({
   useEffect(() => {
     if (!isTodosActive) return;
     const wsId = activeWorkspace.id;
+    const sharedSnapshot = getWorkspaceCorpusSnapshot(wsId);
+    for (const path of Array.from(localFetchedRef.current.keys())) {
+      if (sharedSnapshot.has(path)) {
+        localFetchedRef.current.delete(path);
+      }
+    }
     return subscribeDocCorpusUpdates((update) => {
       if (update.workspaceId !== wsId) return;
       localFetchedRef.current.set(update.path, update.content);
@@ -110,9 +289,10 @@ export function usePaletteWorkspaceTodos({
     });
   }, [isTodosActive, activeWorkspace.id, subscribeDocCorpusUpdates]);
 
-  // Clear timers on unmount or palette close
+  // Clear timers and local hydration fallback map on palette close
   useEffect(() => {
     if (!commandPaletteOpen) {
+      localFetchedRef.current.clear();
       exitTimersRef.current.forEach((timerId) => window.clearTimeout(timerId));
       exitTimersRef.current.clear();
       setRecentToggleOverrides({});
@@ -152,58 +332,27 @@ export function usePaletteWorkspaceTodos({
 
     let cancelled = false;
     const wsId = activeWorkspace.id;
+    const hydrateEpoch = workspaceEpochRef.current;
     const provider = workspaceProviderRef.current;
+    const isStale = () =>
+      cancelled ||
+      localWorkspaceIdRef.current !== wsId ||
+      workspaceEpochRef.current !== hydrateEpoch;
     setTodoLoading(true);
 
     const hydrateMissing = async () => {
-      const batchSize = 6;
-      for (let i = 0; i < missingPaths.length; i += batchSize) {
-        if (cancelled) return;
-        const batch = missingPaths.slice(i, i + batchSize);
-        const results = await Promise.all(
-          batch.map(async (filePath) => {
-            try {
-              const res = await provider.readFile(filePath);
-              if (typeof res.content !== 'string') return null;
-              return {
-                path: filePath,
-                content: normalizeDocumentContent(res.content),
-                mtimeMs: typeof res.mtimeMs === 'number' ? res.mtimeMs : Date.now(),
-              };
-            } catch {
-              return null;
-            }
-          })
-        );
-        if (cancelled || localWorkspaceIdRef.current !== wsId) return;
-
-        let addedAny = false;
-        for (const item of results) {
-          if (!item) continue;
-          localFetchedRef.current.set(item.path, item.content);
-          addedAny = true;
-          writeDocCache(
-            item.path,
-            item.content,
-            {
-              dirty: false,
-              updatedAt: item.mtimeMs,
-              maxLength: DEFAULT_CLEAN_CACHE_MAX_LENGTH,
-            },
-            wsId
-          );
-          emitDocCorpusUpdate({
-            workspaceId: wsId,
-            path: item.path,
-            content: item.content,
-            mtimeMs: item.mtimeMs,
-          });
-        }
-        if (addedAny) {
+      await hydratePaletteMissingTodoDocs({
+        missingPaths,
+        wsId,
+        provider,
+        localFetched: localFetchedRef.current,
+        isStale,
+        emitDocCorpusUpdate,
+        onBatchApplied: () => {
           setCorpusVersion((v) => v + 1);
-        }
-      }
-      if (!cancelled) {
+        },
+      });
+      if (!isStale()) {
         setTodoLoading(false);
       }
     };
@@ -235,58 +384,12 @@ export function usePaletteWorkspaceTodos({
     if (!isTodosActive) return [];
 
     const sharedSnapshot = getWorkspaceCorpusSnapshot(activeWorkspace.id);
-    const openTabByPath = new Map<string, OpenFileTab>();
-    for (const tab of tabs) {
-      openTabByPath.set(tab.path, tab);
-    }
-
-    const docs: WorkspaceTodoDocInput[] = [];
-    const seen = new Set<string>();
-
-    for (const file of allFiles) {
-      if (!TEXT_DOC_EXT_RE.test(file.name)) continue;
-      seen.add(file.path);
-      const openTab = openTabByPath.get(file.path);
-      if (openTab) {
-        docs.push({
-          path: openTab.path,
-          name: openTab.name,
-          content: openTab.content,
-          mtimeMs: Math.max(file.mtimeMs, openTab.mtimeMs || 0),
-          isOpen: true,
-          isDirty: openTab.content !== openTab.savedContent,
-        });
-        continue;
-      }
-
-      const cachedContent =
-        localFetchedRef.current.get(file.path) ?? sharedSnapshot.get(file.path);
-      if (typeof cachedContent === 'string') {
-        docs.push({
-          path: file.path,
-          name: file.name,
-          content: cachedContent,
-          mtimeMs: file.mtimeMs,
-          isOpen: false,
-          isDirty: false,
-        });
-      }
-    }
-
-    // Include any open tab not yet reflected in `allFiles`
-    for (const tab of tabs) {
-      if (seen.has(tab.path) || !TEXT_DOC_EXT_RE.test(tab.name)) continue;
-      docs.push({
-        path: tab.path,
-        name: tab.name,
-        content: tab.content,
-        mtimeMs: tab.mtimeMs || Date.now(),
-        isOpen: true,
-        isDirty: tab.content !== tab.savedContent,
-      });
-    }
-
-    return docs;
+    return collectPaletteTodoDocs({
+      allFiles,
+      tabs,
+      sharedSnapshot,
+      localFetched: localFetchedRef.current,
+    });
   }, [isTodosActive, activeWorkspace.id, allFiles, tabs, corpusVersion]);
 
   const parsedDocs = useMemo<ParsedWorkspaceTodoDoc[]>(() => {
