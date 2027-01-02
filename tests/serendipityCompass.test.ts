@@ -392,7 +392,7 @@ describe('8 套深浅主题令牌、闭合态短路比较器与快捷键互斥�
     const dialogSrc = readSrc('src/components/optical/SerendipityCompassDialog.tsx');
     const svgSrc = readSrc('src/components/optical/SerendipityCompassSvg.tsx');
     const topBarSrc = readSrc('src/components/EditorTopBar.tsx');
-    const statusBarSrc = readSrc('src/components/OutlineAndStatusBar.tsx');
+    const statusBarSrc = readSrc('src/components/statusBar/StatusBarMetadata.tsx');
 
     assert.match(wrapperSrc, /lazy\(/);
     assert.match(wrapperSrc, /Suspense/);

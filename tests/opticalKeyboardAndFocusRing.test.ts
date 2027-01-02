@@ -236,7 +236,7 @@ describe('全部光学器件弹窗、富媒体灯箱与大纲刻度无障碍闭�
     assert.match(mediaSrc, /data-safe-video="true"[\s\S]{0,200}focus-ring-surface/);
     assert.doesNotMatch(mediaSrc, /data-safe-video="true"[\s\S]{0,200}\boutline-none\b/);
 
-    const outlineSrc = readSrc('src/components/OutlineAndStatusBar.tsx');
+    const outlineSrc = readSrc('src/components/outline/OutlineRailView.tsx');
     assert.match(outlineSrc, /data-testid="outline-rail-ticks"/);
     assert.match(outlineSrc, /layoutId=\{reducedMotion \? undefined : 'activeOutlineRailTick'\}/);
     assert.match(outlineSrc, /rounded-full focus-ring-surface/);

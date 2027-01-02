@@ -296,13 +296,9 @@ describe('Publication-grade @media print, lazy loading, and UI restraint invaria
     const topBarSrc = readSrc('src/components/EditorTopBar.tsx');
     assert.doesNotMatch(topBarSrc, /exportDocumentAsHtml|printDocument|导出独立 HTML|打印 \/ 导出 PDF/);
 
-    const outlineSrc = readSrc('src/components/OutlineAndStatusBar.tsx');
-    const statusMatch = outlineSrc.match(
-      /export const StatusBarMetadata =[\s\S]*?(?=export const FloatingToast)/
-    );
-    assert.ok(statusMatch, 'Could not locate StatusBarMetadata');
+    const statusBarSrc = readSrc('src/components/statusBar/StatusBarMetadata.tsx');
     assert.doesNotMatch(
-      statusMatch[0],
+      statusBarSrc,
       /exportDocumentAsHtml|printDocument|导出独立 HTML|打印 \/ 导出 PDF/
     );
   });

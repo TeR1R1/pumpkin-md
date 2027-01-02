@@ -47,12 +47,7 @@ describe('UI visibility, zero idle dimming, and configurable workspace invariant
       'EditorTopBar must not use writing-quiet idle opacity dimming'
     );
 
-    const outlineSrc = readSrc('src/components/OutlineAndStatusBar.tsx');
-    const outlineMatch = outlineSrc.match(
-      /export const OutlineRailView =[\s\S]*?(?=export const StatusBarMetadata)/
-    );
-    assert.ok(outlineMatch, 'Could not locate OutlineRailView component');
-    const outlineBody = outlineMatch[0];
+    const outlineBody = readSrc('src/components/outline/OutlineRailView.tsx');
     assert.doesNotMatch(
       outlineBody,
       /\bopacity-(?:15|25|40)\b/,
@@ -100,12 +95,8 @@ describe('UI visibility, zero idle dimming, and configurable workspace invariant
   });
 
   it('displays full practical metadata by default in StatusBarMetadata and supports compact mode + per-item toggles', () => {
-    const statusSrc = readSrc('src/components/OutlineAndStatusBar.tsx');
-    const statusMatch = statusSrc.match(
-      /export const StatusBarMetadata =[\s\S]*?(?=export const FloatingToast)/
-    );
-    assert.ok(statusMatch, 'Could not locate StatusBarMetadata component');
-    const body = statusMatch[0];
+    const body = readSrc('src/components/statusBar/StatusBarMetadata.tsx');
+    const cursorLeavesSrc = readSrc('src/components/statusBar/StatusBarCursorLeaves.tsx');
 
     // Full mode displays all enabled items at rest; compact mode expands on hover/focus
     assert.match(body, /const isCompactMode = statusBarMode === 'compact';/);
@@ -115,7 +106,7 @@ describe('UI visibility, zero idle dimming, and configurable workspace invariant
     assert.match(body, /data-testid="status-save-state"/);
     assert.match(body, /'已同步'/);
     assert.match(body, /data-testid="status-cursor-pos"/);
-    assert.match(body, /行 \{cursorLine\}:\{cursorCol\}/);
+    assert.match(cursorLeavesSrc, /行 \{cursorLine\}:\{cursorCol\}/);
     assert.match(body, /data-testid="status-char-count"/);
     assert.match(body, /\{nonSpaceChars\} 字符/);
     assert.match(body, /data-testid="status-reading-time"/);
@@ -299,12 +290,7 @@ describe('UI visibility, zero idle dimming, and configurable workspace invariant
   });
 
   it('renders StatusBarMetadata borderless and capsule-free with calm secondary text and compact gap-free spacing', () => {
-    const statusSrc = readSrc('src/components/OutlineAndStatusBar.tsx');
-    const statusMatch = statusSrc.match(
-      /export const StatusBarMetadata =[\s\S]*?(?=export const FloatingToast)/
-    );
-    assert.ok(statusMatch, 'Could not locate StatusBarMetadata component');
-    const body = statusMatch[0];
+    const body = readSrc('src/components/statusBar/StatusBarMetadata.tsx');
 
     // Borderless, capsule-free root seamlessly blended into the canvas
     assert.match(body, /bg-transparent text-\[var\(--text-muted\)\]/);
@@ -325,7 +311,7 @@ describe('UI visibility, zero idle dimming, and configurable workspace invariant
   });
 
   it('wires status bar customize button directly to Settings Center item:statusbar-mode', () => {
-    const statusSrc = readSrc('src/components/OutlineAndStatusBar.tsx');
+    const statusSrc = readSrc('src/components/statusBar/StatusBarMetadata.tsx');
     const idx = statusSrc.indexOf('data-testid="status-bar-open-settings"');
     assert.ok(idx !== -1, 'Could not locate status-bar-open-settings button');
     const snippet = statusSrc.slice(idx, idx + 420);

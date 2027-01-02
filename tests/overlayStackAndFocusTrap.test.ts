@@ -843,7 +843,8 @@ describe('Site-wide overlay stack, ARIA semantics, and motion preservation contr
       /id:\s*'slash-menu',\s*\n\s*open:\s*Boolean\(expSlashCommand\s*&&\s*slashMenuState\?\.open\)/
     );
 
-    const outlineSrc = readSrc('src/components/OutlineAndStatusBar.tsx');
+    const outlineSrc = readSrc('src/components/outline/OutlineRailView.tsx');
+    const statusBarSrc = readSrc('src/components/statusBar/StatusBarMetadata.tsx');
     assert.match(
       outlineSrc,
       /id:\s*'outline-rail-focus',\s*\n\s*open:\s*Boolean\(showOutlineRail\s*&&\s*!outlinePinned\s*&&\s*outlineFocused\)/
@@ -854,7 +855,7 @@ describe('Site-wide overlay stack, ARIA semantics, and motion preservation contr
     );
     // 完整保留 PR #189 的无障碍结构与浮层接入
     assert.match(outlineSrc, /flex-row-reverse/);
-    assert.match(outlineSrc, /id:\s*'status-bar-details-popover'/);
+    assert.match(statusBarSrc, /id:\s*'status-bar-details-popover'/);
 
     // 验证浮层出栈后单次 Escape 直接命中下层有效浮层
     const win = makeMockWindowTarget();

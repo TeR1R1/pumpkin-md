@@ -298,7 +298,7 @@ describe('focus prism timer helpers', () => {
 
   it('专注棱镜脱离 isDocumentEditorView 挂载、受控接收静音状态并在卸载时复位 focusPrismStore', () => {
     const outlineSrc = fs.readFileSync(
-      path.resolve('src/components/OutlineAndStatusBar.tsx'),
+      path.resolve('src/components/statusBar/StatusBarMetadata.tsx'),
       'utf8'
     );
     const timerSrc = fs.readFileSync(

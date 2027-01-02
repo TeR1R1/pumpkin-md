@@ -105,7 +105,7 @@ describe('同源画布融合浮动表面令牌（canvas-blended editorial surfac
     const contextMenuSrc = readSrc('src/components/ContextMenuPopover.tsx');
     assert.doesNotMatch(contextMenuSrc, /h-\[1px\]\s+bg-\[var\(--border-subtle\)\]/);
 
-    const statusBarSrc = readSrc('src/components/OutlineAndStatusBar.tsx');
+    const statusBarSrc = readSrc('src/components/statusBar/StatusBarMetadata.tsx');
     const popoverBlock = statusBarSrc.match(
       /data-testid="status-bar-details-popover"[\s\S]*?自定义状态栏/
     )?.[0] ?? '';
@@ -199,20 +199,20 @@ describe('同源画布融合浮动表面令牌（canvas-blended editorial surfac
 
     const settingsPopoverSrc = readSrc('src/components/settings/SettingsPopover.tsx');
     const editorTopBarSrc = readSrc('src/components/EditorTopBar.tsx');
-    const outlineStatusBarSrc = readSrc('src/components/OutlineAndStatusBar.tsx');
+    const outlineRailSrc = readSrc('src/components/outline/OutlineRailView.tsx');
     assert.doesNotMatch(settingsPopoverSrc, /rgba\(0,\s*0,\s*0,\s*0\.35\)/);
     assert.doesNotMatch(editorTopBarSrc, /rgba\(0,\s*0,\s*0,\s*0\.35\)/);
     assert.match(settingsPopoverSrc, /SURFACE_SHADOW_VARS\.drag/);
     assert.match(editorTopBarSrc, /SURFACE_SHADOW_VARS\.drag/);
     assert.doesNotMatch(
-      outlineStatusBarSrc,
+      outlineRailSrc,
       /\bshadow-md\b/,
-      'OutlineAndStatusBar 拖拽态不应残留裸 shadow-md'
+      'OutlineRailView 拖拽态不应残留裸 shadow-md'
     );
     assert.match(
-      outlineStatusBarSrc,
+      outlineRailSrc,
       /shadow-\[var\(--shadow-surface-drag\)\]|SURFACE_SHADOW_VARS\.drag/,
-      'OutlineAndStatusBar 拖拽态应消费 --shadow-surface-drag 语义阴影令牌'
+      'OutlineRailView 拖拽态应消费 --shadow-surface-drag 语义阴影令牌'
     );
 
     const richMediaSrc = readSrc('src/components/RichMediaBlocks.tsx');
@@ -268,9 +268,10 @@ describe('同源画布融合浮动表面令牌（canvas-blended editorial surfac
     assert.doesNotMatch(previewSrc, /bg-\[#0F1012\] border-white\/\[0\.09\] shadow-lg/);
     assert.doesNotMatch(previewSrc, /bg-\[#18191B\] border-white\/\[0\.07\] shadow-inner/);
 
-    const outlineSrc = readSrc('src/components/OutlineAndStatusBar.tsx');
+    const outlineSrc = readSrc('src/components/outline/OutlineRailView.tsx');
+    const backlinksSrc = readSrc('src/components/outline/OutlineBacklinksSection.tsx');
     assert.match(outlineSrc, /tabular-nums[\s\S]*?章节大纲 \(\$\{headings\.length\}\)/);
-    assert.match(outlineSrc, /tabular-nums[\s\S]*?反向引用 \(\{backlinks\.length\}\)/);
+    assert.match(backlinksSrc, /tabular-nums[\s\S]*?反向引用 \(\{backlinks\.length\}\)/);
 
     const paletteSrc = readSrc('src/components/CommandPalette.tsx');
     assert.match(

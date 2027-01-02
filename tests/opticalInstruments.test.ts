@@ -20,12 +20,7 @@ function readSrc(relPath: string): string {
 
 describe('Non-persistent desktop optical instruments (WordGoalVial & FocusPrismTimer)', () => {
   it('removes persistent 76x16 mini bars from StatusBarMetadata and surfaces summon triggers only inside hover-expanded details', () => {
-    const statusSrc = readSrc('src/components/OutlineAndStatusBar.tsx');
-    const statusMatch = statusSrc.match(
-      /export const StatusBarMetadata =[\s\S]*?(?=export const FloatingToast)/
-    );
-    assert.ok(statusMatch, 'Could not locate StatusBarMetadata component');
-    const body = statusMatch[0];
+    const body = readSrc('src/components/statusBar/StatusBarMetadata.tsx');
 
     // No persistent mini bars in the status bar row
     assert.doesNotMatch(body, /key="status-word-goal-vial"/);

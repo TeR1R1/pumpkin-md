@@ -195,7 +195,7 @@ describe('1. 全局 Toast 倒计时暂停/恢复、实时状态播报与动作�
   });
 
   it('FloatingToast 具备 role="status"、aria-live="polite"、hover/focus 暂停恢复且完整保留动效', () => {
-    const src = readSrc('src/components/OutlineAndStatusBar.tsx');
+    const src = readSrc('src/components/FloatingToast.tsx');
     assert.match(src, /role="status"[\s\S]{0,120}aria-live="polite"[\s\S]{0,120}aria-atomic="true"/);
     assert.match(src, /onMouseEnter=\{handleMouseEnter\}/);
     assert.match(src, /onMouseLeave=\{handleMouseLeave\}/);

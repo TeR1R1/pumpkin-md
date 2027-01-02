@@ -57,7 +57,7 @@ test('Zero Layout Shift: EditorTopBar settings button and cloud sync pill expand
 });
 
 test('Zero Layout Shift: counters, timers, badges, and multi-line inputs reserve stable geometry', () => {
-  const statusBar = readSource('src/components/OutlineAndStatusBar.tsx');
+  const statusBar = readSource('src/components/statusBar/StatusBarMetadata.tsx');
   assert.match(statusBar, /<StableLabelSlot[\s\S]*reserveLabels=\{\['保存中', '未保存'\]\}/);
   assert.match(statusBar, /data-testid="status-word-count"[\s\S]*tabular-nums/);
 
@@ -253,7 +253,8 @@ test('SmoothCollapse Vertical Blocks: tree expansion, inline create, and cloud s
 });
 
 test('Status Bar Horizontal Collapse, Reading Progress Bar, and Dynamic Badge Geometry Lock', () => {
-  const statusBar = readSource('src/components/OutlineAndStatusBar.tsx');
+  const statusBar = readSource('src/components/statusBar/StatusBarMetadata.tsx');
+  const cursorLeaves = readSource('src/components/statusBar/StatusBarCursorLeaves.tsx');
 
   // Reading progress bar wrapped in AnimatePresence + motion.div
   assert.match(
@@ -271,7 +272,7 @@ test('Status Bar Horizontal Collapse, Reading Progress Bar, and Dynamic Badge Ge
   assert.match(statusBar, /<SmoothHorizontalCollapse\s+open=\{focusMode\}\s+data-testid="status-focus-exit">/);
 
   // Cursor pos, reading time, and font size labels use compact tabular-nums without artificial min-w gaps
-  assert.match(statusBar, /tabular-nums[\s\S]*?行 \{cursorLine\}:\{cursorCol\}/);
+  assert.match(cursorLeaves, /tabular-nums[\s\S]*?行 \{cursorLine\}:\{cursorCol\}/);
   assert.match(statusBar, /tabular-nums[\s\S]*?约 \{readingTimeMinutes\} 分钟/);
   assert.match(statusBar, /tabular-nums[\s\S]*?\{fontSize\}px/);
 
@@ -623,17 +624,14 @@ test('统一 7 处高频浮层与弹窗平滑尺寸/折叠过渡及字数目标�
   );
 
   // 2. OutlineRailView（68vh）接入 SmoothResizeContainer 且反向引用区使用 SmoothCollapse
-  const outlineStatusSrc = readSource('src/components/OutlineAndStatusBar.tsx');
-  const outlineMatch = outlineStatusSrc.match(
-    /export const OutlineRailView =[\s\S]*?(?=export const StatusBarMetadata =)/
-  );
-  assert.ok(outlineMatch, 'Could not locate OutlineRailView');
+  const outlineRailSrc = readSource('src/components/outline/OutlineRailView.tsx');
+  const backlinksSrc = readSource('src/components/outline/OutlineBacklinksSection.tsx');
   assert.match(
-    outlineMatch[0],
+    outlineRailSrc,
     /<SmoothResizeContainer[\s\S]*?axis="height"[\s\S]*?maxHeightRatio=\{0\.68\}[\s\S]*?scrollable/
   );
   assert.match(
-    outlineMatch[0],
+    backlinksSrc,
     /<SmoothCollapse\s+open=\{backlinks\.length > 0\}>[\s\S]*?data-testid="outline-backlinks-section"/
   );
 
@@ -671,13 +669,12 @@ test('统一 7 处高频浮层与弹窗平滑尺寸/折叠过渡及字数目标�
   );
 
   // 6. FloatingToast 动态文案槽位接入水平 SmoothResizeContainer + SmoothSwap，保留忙碌图标与避让位移
-  const toastMatch = outlineStatusSrc.match(/export const FloatingToast =[\s\S]*$/);
-  assert.ok(toastMatch, 'Could not locate FloatingToast');
+  const toastSrc = readSource('src/components/FloatingToast.tsx');
   assert.match(
-    toastMatch[0],
+    toastSrc,
     /<SmoothResizeContainer[\s\S]*?axis="width"[\s\S]*?<SmoothSwap[\s\S]*?swapKey=\{toastMessage\}/
   );
-  assert.match(toastMatch[0], /<SmoothSwap\s+swapKey=\{isBusyToast \? 'busy' : 'done'\}/);
+  assert.match(toastSrc, /<SmoothSwap\s+swapKey=\{isBusyToast \? 'busy' : 'done'\}/);
 
   // 7. CloudSyncConflictModal（86vh）多文件标签接入 reducedMotion 门控 layoutId 滑块，详情区接入 SmoothResizeContainer + SmoothSwap
   const conflictSrc = readSource('src/components/CloudSyncConflictModal.tsx');
@@ -691,16 +688,13 @@ test('统一 7 处高频浮层与弹窗平滑尺寸/折叠过渡及字数目标�
   );
 
   // 8. WordGoalVial 统一退场生命周期：外层不再因 isDocumentEditorView / hasCurrentDoc 硬卸载
-  const statusBarMatch = outlineStatusSrc.match(
-    /export const StatusBarMetadata =[\s\S]*?(?=export const FloatingToast =)/
-  );
-  assert.ok(statusBarMatch, 'Could not locate StatusBarMetadata');
+  const statusBarSrc = readSource('src/components/statusBar/StatusBarMetadata.tsx');
   assert.doesNotMatch(
-    statusBarMatch[0],
+    statusBarSrc,
     /\{isDocumentEditorView\s*&&\s*hasCurrentDoc\s*&&\s*expWordGoalVial\s*&&\s*\(\s*<WordGoalVial/
   );
   assert.match(
-    statusBarMatch[0],
+    statusBarSrc,
     /\{expWordGoalVial\s*&&\s*\(\s*<WordGoalVial[\s\S]*?open=\{wordGoalShowcaseOpen && isDocumentEditorView && hasCurrentDoc\}/
   );
 });
@@ -776,12 +770,7 @@ test('平滑展开胶囊原语 SmoothExpandablePill、退场值保留 useRetaine
   );
 
   // 5. 底部状态栏专注棱镜使用 SmoothHorizontalCollapse + useRetainedValue + tabular-nums，保持无胶囊样式
-  const statusBarSrc = readSource('src/components/OutlineAndStatusBar.tsx');
-  const prismBtnMatch = statusBarSrc.match(
-    /const StatusBarFocusPrismButton =[\s\S]*?(?=export const StatusBarMetadata =)/
-  );
-  assert.ok(prismBtnMatch, 'Could not locate StatusBarFocusPrismButton');
-  const prismBtnSrc = prismBtnMatch[0];
+  const prismBtnSrc = readSource('src/components/statusBar/StatusBarFocusPrismButton.tsx');
   assert.match(prismBtnSrc, /useRetainedValue\(\s*focusPrismLiveSummary\.formattedTime,\s*prismActiveInBackground\s*\)/);
   assert.match(
     prismBtnSrc,
@@ -940,7 +929,8 @@ test('统一浮层滚动投影契约与全高频面板零瞬移精修：layoutSc
   assert.match(resizeSection, /layoutScroll=\{isScrollable \|\| undefined\}/);
 
   // 2. 悬浮大纲单层滚动、放置指示线 AnimatePresence + layoutId、拖拽右侧槽位与 FloatingToast 撤销按钮
-  const outlineSrc = readSource('src/components/OutlineAndStatusBar.tsx');
+  const outlineSrc = readSource('src/components/outline/OutlineRailView.tsx');
+  const toastSrc = readSource('src/components/FloatingToast.tsx');
   assert.match(
     outlineSrc,
     /<SmoothResizeContainer[\s\S]*?containerRef=\{headingsListRef\}[\s\S]*?axis="height"[\s\S]*?maxHeightRatio=\{0\.68\}[\s\S]*?scrollable/
@@ -957,8 +947,8 @@ test('统一浮层滚动投影契约与全高频面板零瞬移精修：layoutSc
   assert.match(outlineSrc, /key="outline-drop-indicator-before"[\s\S]*?layoutId=\{reducedMotion \? undefined : 'outlineDropIndicator'\}/);
   assert.match(outlineSrc, /key="outline-drop-indicator-after"[\s\S]*?layoutId=\{reducedMotion \? undefined : 'outlineDropIndicator'\}/);
   assert.match(outlineSrc, /<StableLabelSlot[\s\S]*?reserveLabels=\{\[\s*String\(h\.line\),\s*`\$\{sectionLineCount\} 行`,\s*'不可放置',\s*\]\}/);
-  assert.match(outlineSrc, /const retainedToastAction = useRetainedValue\(toastAction, Boolean\(toastAction\)\);/);
-  assert.match(outlineSrc, /<SmoothHorizontalCollapse[\s\S]*?open=\{Boolean\(toastAction\)\}[\s\S]*?data-testid="floating-toast-action"/);
+  assert.match(toastSrc, /const retainedToastAction = useRetainedValue\(toastAction, Boolean\(toastAction\)\);/);
+  assert.match(toastSrc, /<SmoothHorizontalCollapse[\s\S]*?open=\{Boolean\(toastAction\)\}[\s\S]*?data-testid="floating-toast-action"/);
 
   // 3. 版本历史浮窗退场、时间轴 layoutScroll/SmoothSwap/layoutId/popLayout、按钮 StableLabelSlot 与柔和差异区
   const historySrc = readSource('src/components/VersionHistoryDialog.tsx');
