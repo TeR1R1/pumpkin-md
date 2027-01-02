@@ -200,6 +200,7 @@ export function useEditorCommands({ editorState, metrics }: EditorCommandsDeps) 
         const originWsId = activeWorkspaceIdRef.current;
         const originWsEpoch = workspaceEpochRef.current;
         localStorageDebounceTimerRef.current = window.setTimeout(() => {
+          localStorageDebounceTimerRef.current = null;
           const latestDoc = tabsRef.current.find((t) => t.path === targetPath);
           if (
             !shouldFlushDebouncedDocCache({
@@ -209,11 +210,12 @@ export function useEditorCommands({ editorState, metrics }: EditorCommandsDeps) 
               currentWorkspaceEpoch: workspaceEpochRef.current,
               latestDocContent: latestDoc?.content,
               expectedContent: newContent,
-            })
+            }) ||
+            !latestDoc
           ) {
             return;
           }
-          const isStillDirty = latestDoc ? latestDoc.content !== latestDoc.savedContent : true;
+          const isStillDirty = latestDoc.content !== latestDoc.savedContent;
           writeDocCache(targetPath, newContent, { dirty: isStillDirty }, originWsId);
         }, 380);
       }

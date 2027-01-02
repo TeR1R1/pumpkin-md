@@ -218,8 +218,9 @@ export function applyTextInsertToBackgroundTab(
 }
 
 /**
- * Guards the 380ms debounced `writeDocCache` callback in `applyEditorEdit` so edits
- * from a previous workspace or superseded document content never pollute the cache.
+ * Guards the 380ms debounced `writeDocCache` callback in `applyEditorEdit` and
+ * `restoreHistoryEntry` so edits from a previous workspace, closed/deleted tabs,
+ * or superseded document content never pollute the cache.
  */
 export function shouldFlushDebouncedDocCache(
   input: DebouncedDocCacheFlushInput
@@ -235,12 +236,49 @@ export function shouldFlushDebouncedDocCache(
     return false;
   }
   if (
-    input.latestDocContent !== undefined &&
+    input.latestDocContent === undefined ||
     input.latestDocContent !== input.expectedContent
   ) {
     return false;
   }
   return true;
+}
+
+/**
+ * 重命名或移动文件/目录异步完成后，基于最新活跃标签页路径计算新的焦点路径：
+ * 仅当当前活跃标签页正是原路径或位于原目录下时迁移路径，否则保持用户当前焦点不变。
+ */
+export function resolveActiveTabPathAfterRename(
+  currentActiveTabPath: string,
+  oldPath: string,
+  newPath: string
+): string {
+  if (currentActiveTabPath === oldPath) {
+    return newPath;
+  }
+  if (currentActiveTabPath.startsWith(`${oldPath}/`)) {
+    return `${newPath}${currentActiveTabPath.slice(oldPath.length)}`;
+  }
+  return currentActiveTabPath;
+}
+
+/**
+ * 删除文件/目录异步完成后，基于最新活跃标签页路径与剩余标签列表计算新的焦点路径：
+ * 若用户已在异步等待期间切换到其他无关标签页，则保持当前焦点不变；
+ * 仅当当前活跃标签页正是被删路径或位于被删目录下时回退至末尾剩余标签（或空串）。
+ */
+export function resolveActiveTabPathAfterDelete(
+  currentActiveTabPath: string,
+  deletedPath: string,
+  remainingTabs: readonly Pick<OpenFileTab, 'path'>[]
+): string {
+  if (
+    currentActiveTabPath === deletedPath ||
+    currentActiveTabPath.startsWith(`${deletedPath}/`)
+  ) {
+    return remainingTabs[remainingTabs.length - 1]?.path || '';
+  }
+  return currentActiveTabPath;
 }
 
 export interface PathWriteGuardInput {

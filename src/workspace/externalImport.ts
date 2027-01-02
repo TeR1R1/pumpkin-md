@@ -39,6 +39,12 @@ export interface ZipExtractionReport {
   truncatedByLimit: boolean;
 }
 
+export interface ImportedTextDocRecord {
+  path: string;
+  content: string;
+  mtimeMs: number;
+}
+
 export interface ExternalImportSummary {
   importedTextCount: number;
   importedImageCount: number;
@@ -46,6 +52,8 @@ export interface ExternalImportSummary {
   blockedUnsafeCount: number;
   failedCount: number;
   firstImportedTextPath: string | null;
+  importedTextPaths: string[];
+  importedTextDocs: ImportedTextDocRecord[];
 }
 
 /**
@@ -264,6 +272,8 @@ export async function importExternalFilesToWorkspace(
     blockedUnsafeCount: 0,
     failedCount: 0,
     firstImportedTextPath: null,
+    importedTextPaths: [],
+    importedTextDocs: [],
   };
 
   for (const file of fileList) {
@@ -289,8 +299,16 @@ export async function importExternalFilesToWorkspace(
           const destPath = normalizeVirtualPath(`${normalizedTargetDir}/${entry.relativePath}`);
           try {
             if (entry.kind === 'text') {
-              await provider.writeFile(destPath, entry.content);
+              const writeRes = await provider.writeFile(destPath, entry.content);
               summary.importedTextCount += 1;
+              if (!summary.importedTextPaths.includes(destPath)) {
+                summary.importedTextPaths.push(destPath);
+              }
+              summary.importedTextDocs.push({
+                path: destPath,
+                content: entry.content,
+                mtimeMs: writeRes.mtimeMs ?? Date.now(),
+              });
               if (!summary.firstImportedTextPath) {
                 summary.firstImportedTextPath = destPath;
               }
@@ -344,8 +362,16 @@ export async function importExternalFilesToWorkspace(
     if (isSupportedTextFileName(safePath, file.size)) {
       try {
         const content = normalizeDocumentContent(await file.text());
-        await provider.writeFile(destPath, content);
+        const writeRes = await provider.writeFile(destPath, content);
         summary.importedTextCount += 1;
+        if (!summary.importedTextPaths.includes(destPath)) {
+          summary.importedTextPaths.push(destPath);
+        }
+        summary.importedTextDocs.push({
+          path: destPath,
+          content,
+          mtimeMs: writeRes.mtimeMs ?? Date.now(),
+        });
         if (!summary.firstImportedTextPath) {
           summary.firstImportedTextPath = destPath;
         }

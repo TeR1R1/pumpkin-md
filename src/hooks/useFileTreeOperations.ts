@@ -1,6 +1,12 @@
 import type React from 'react';
 import type { FileNode, OpenFileTab } from '../types/editor';
-import { migrateDocCachePath, removeDocCacheTree } from '../utils/docCache';
+import { migrateDocCachePath, removeDocCache, removeDocCacheTree } from '../utils/docCache';
+import {
+  appendTabHistorySnapshot,
+  isWorkspaceEpochValid,
+  resolveActiveTabPathAfterDelete,
+  resolveActiveTabPathAfterRename,
+} from '../utils/workspaceSyncRaces';
 import { loadIdbDocStore } from '../utils/idbDocStoreLoader';
 import {
   WorkspaceProviderError,
@@ -95,7 +101,6 @@ export function useFileTreeOperations({
     setStarredFilePaths,
     setTabs,
     tabsRef,
-    activeTabPath,
     activeTabPathRef,
     setActiveTabPath,
     creatingItem,
@@ -405,9 +410,16 @@ export function useFileTreeOperations({
       return;
     }
     const preMoveWorkspacePaths = Array.from(collectTreeFilePaths(tree));
+    const isCurrentEpoch = () =>
+      isWorkspaceEpochValid(
+        wsId,
+        epoch,
+        activeWorkspaceIdRef.current,
+        workspaceEpochRef.current
+      );
     try {
       await provider.renameItem(oldPath, newPath);
-      if (localStorageDebounceTimerRef.current) {
+      if (isCurrentEpoch() && localStorageDebounceTimerRef.current) {
         window.clearTimeout(localStorageDebounceTimerRef.current);
         localStorageDebounceTimerRef.current = null;
       }
@@ -428,14 +440,16 @@ export function useFileTreeOperations({
       const nextDel = parsedDel.filter((p) => p !== newPath && !p.startsWith(`${newPath}/`));
       if (!nextDel.includes(oldPath)) nextDel.push(oldPath);
       writeWorkspaceJson(wsId, 'deleted_paths', nextDel);
-      setTabs((prev) => migrateTabPathsSnapshot(prev, oldPath, newPath, newName));
-      if (activeTabPath === oldPath) {
-        setActiveTabPath(newPath);
-      } else if (activeTabPath.startsWith(`${oldPath}/`)) {
-        setActiveTabPath(`${newPath}${activeTabPath.slice(oldPath.length)}`);
+      if (!isCurrentEpoch()) {
+        return;
       }
+      setTabs((prev) => migrateTabPathsSnapshot(prev, oldPath, newPath, newName));
+      setActiveTabPath((prev) => resolveActiveTabPathAfterRename(prev, oldPath, newPath));
       setStarredFilePaths((prev) => migrateStarredPathsOnRename(prev, oldPath, newPath));
       await fetchTree(false);
+      if (!isCurrentEpoch()) {
+        return;
+      }
       void cloudSync.recordLocalChange(oldPath, 'rename', newPath);
       await runWikilinkAutoUpdateAndNotify({
         wsId,
@@ -446,6 +460,9 @@ export function useFileTreeOperations({
         baseSuccessMessage: `已重命名为 ${newName}`,
       });
     } catch (err: unknown) {
+      if (!isCurrentEpoch()) {
+        return;
+      }
       if (err instanceof WorkspaceProviderError && err.code === 'CONFLICT') {
         showToast(`重命名失败：目标「${newName}」已存在`);
       } else {
@@ -461,11 +478,23 @@ export function useFileTreeOperations({
     e?.stopPropagation();
     const provider = workspaceProviderRef.current;
     const wsId = activeWorkspaceIdRef.current;
+    const epoch = workspaceEpochRef.current;
     if (node.path === activeWorkspaceRootPath) {
       return;
     }
+    const isCurrentEpoch = () =>
+      isWorkspaceEpochValid(
+        wsId,
+        epoch,
+        activeWorkspaceIdRef.current,
+        workspaceEpochRef.current
+      );
     try {
       await provider.deleteItem(node.path);
+      if (isCurrentEpoch() && localStorageDebounceTimerRef.current) {
+        window.clearTimeout(localStorageDebounceTimerRef.current);
+        localStorageDebounceTimerRef.current = null;
+      }
       removeDocCacheTree(node.path, wsId);
       void loadIdbDocStore()
         .then(({ removeDocSnapshotsPrefix }) =>
@@ -483,17 +512,25 @@ export function useFileTreeOperations({
         parsed.push(node.path);
         writeWorkspaceJson(wsId, 'deleted_paths', parsed);
       }
-      setTabs((prev) => {
-        const remaining = prev.filter(
+      if (!isCurrentEpoch()) {
+        return;
+      }
+      const remainingTabs = tabsRef.current.filter(
+        (t) => t.path !== node.path && !t.path.startsWith(`${node.path}/`)
+      );
+      setTabs((prev) =>
+        prev.filter(
           (t) => t.path !== node.path && !t.path.startsWith(`${node.path}/`)
-        );
-        if (activeTabPath === node.path || activeTabPath.startsWith(`${node.path}/`)) {
-          setActiveTabPath(remaining[remaining.length - 1]?.path || '');
-        }
-        return remaining;
-      });
+        )
+      );
+      setActiveTabPath((prev) =>
+        resolveActiveTabPathAfterDelete(prev, node.path, remainingTabs)
+      );
       setStarredFilePaths((prev) => removeStarredPathsOnDelete(prev, node.path));
       await fetchTree(false);
+      if (!isCurrentEpoch()) {
+        return;
+      }
       void cloudSync.recordLocalChange(node.path, 'delete');
       showToast(`已删除 ${node.name}`);
     } catch (err) {
@@ -501,7 +538,9 @@ export function useFileTreeOperations({
         path: node.path,
         error: err,
       });
-      showToast('删除失败');
+      if (isCurrentEpoch()) {
+        showToast('删除失败');
+      }
     }
   };
 
@@ -530,11 +569,18 @@ export function useFileTreeOperations({
     if (newPath === sourcePath) return;
 
     const preMoveWorkspacePaths = Array.from(collectTreeFilePaths(tree));
+    const isCurrentEpoch = () =>
+      isWorkspaceEpochValid(
+        wsId,
+        epoch,
+        activeWorkspaceIdRef.current,
+        workspaceEpochRef.current
+      );
 
     try {
       await provider.renameItem(sourcePath, newPath);
 
-      if (localStorageDebounceTimerRef.current) {
+      if (isCurrentEpoch() && localStorageDebounceTimerRef.current) {
         window.clearTimeout(localStorageDebounceTimerRef.current);
         localStorageDebounceTimerRef.current = null;
       }
@@ -557,15 +603,17 @@ export function useFileTreeOperations({
       if (!nextDel.includes(sourcePath)) nextDel.push(sourcePath);
       writeWorkspaceJson(wsId, 'deleted_paths', nextDel);
 
-      setTabs((prev) => migrateTabPathsSnapshot(prev, sourcePath, newPath));
-      if (activeTabPath === sourcePath) {
-        setActiveTabPath(newPath);
-      } else if (activeTabPath.startsWith(`${sourcePath}/`)) {
-        setActiveTabPath(`${newPath}${activeTabPath.slice(sourcePath.length)}`);
+      if (!isCurrentEpoch()) {
+        return;
       }
+      setTabs((prev) => migrateTabPathsSnapshot(prev, sourcePath, newPath));
+      setActiveTabPath((prev) => resolveActiveTabPathAfterRename(prev, sourcePath, newPath));
       setStarredFilePaths((prev) => migrateStarredPathsOnRename(prev, sourcePath, newPath));
       setExpandedDirs((prev) => ({ ...prev, [targetDirPath]: true }));
       await fetchTree(false);
+      if (!isCurrentEpoch()) {
+        return;
+      }
       void cloudSync.recordLocalChange(sourcePath, 'rename', newPath);
       const targetFolderName = targetDirPath.split('/').pop() || targetDirPath;
       await runWikilinkAutoUpdateAndNotify({
@@ -577,6 +625,9 @@ export function useFileTreeOperations({
         baseSuccessMessage: `已移动至「${targetFolderName}」`,
       });
     } catch (err: unknown) {
+      if (!isCurrentEpoch()) {
+        return;
+      }
       if (err instanceof WorkspaceProviderError && err.code === 'CONFLICT') {
         showToast(`移动失败：目标文件夹中已存在「${baseName}」`);
       } else {
@@ -619,15 +670,119 @@ export function useFileTreeOperations({
     targetDirPath: string
   ) => {
     const provider = workspaceProviderRef.current;
+    const wsId = activeWorkspaceIdRef.current;
+    const epoch = workspaceEpochRef.current;
     const effectiveTarget = targetDirPath || activeWorkspaceRootPath;
+    const isCurrentEpoch = () =>
+      isWorkspaceEpochValid(
+        wsId,
+        epoch,
+        activeWorkspaceIdRef.current,
+        workspaceEpochRef.current
+      );
     try {
       const { importExternalFilesToWorkspace } = await loadExternalImport();
       const summary = await importExternalFilesToWorkspace(provider, files, effectiveTarget);
       const totalImported = summary.importedTextCount + summary.importedImageCount;
 
+      const importedByPath = new Map(
+        summary.importedTextDocs.map((doc) => [doc.path, doc])
+      );
+
+      if (summary.importedTextPaths.length > 0) {
+        const deletedPaths = readWorkspaceJson<string[]>(wsId, 'deleted_paths', []);
+        const importedPathSet = new Set(summary.importedTextPaths);
+        const filteredDeleted = deletedPaths.filter((p) => !importedPathSet.has(p));
+        if (filteredDeleted.length !== deletedPaths.length) {
+          writeWorkspaceJson(wsId, 'deleted_paths', filteredDeleted);
+        }
+
+        const openDirtyPaths = new Set<string>();
+        if (isCurrentEpoch()) {
+          for (const tab of tabsRef.current) {
+            if (tab.content !== tab.savedContent && importedPathSet.has(tab.path)) {
+              openDirtyPaths.add(tab.path);
+            }
+          }
+        }
+        for (const importedPath of summary.importedTextPaths) {
+          if (!openDirtyPaths.has(importedPath)) {
+            removeDocCache(importedPath, wsId);
+          }
+        }
+      }
+
+      if (!isCurrentEpoch()) {
+        return;
+      }
+
       if (totalImported > 0) {
+        for (const doc of importedByPath.values()) {
+          emitDocCorpusUpdate({
+            workspaceId: wsId,
+            path: doc.path,
+            content: doc.content,
+            mtimeMs: doc.mtimeMs,
+          });
+        }
+
+        if (summary.importedTextPaths.length > 0) {
+          const pathsToRecord = [...summary.importedTextPaths];
+          void Promise.resolve().then(async () => {
+            for (const importedPath of pathsToRecord) {
+              if (!isCurrentEpoch()) return;
+              await cloudSync.recordLocalChange(importedPath, 'upsert');
+            }
+          });
+        }
+
         setExpandedDirs((prev) => ({ ...prev, [effectiveTarget]: true }));
-        await fetchTree(false);
+        await fetchTree(false, true);
+        if (!isCurrentEpoch()) {
+          return;
+        }
+
+        const dirtyConflictPaths: string[] = [];
+        if (importedByPath.size > 0) {
+          let needsCleanTabReconcile = false;
+          for (const tab of tabsRef.current) {
+            const importedDoc = importedByPath.get(tab.path);
+            if (!importedDoc) continue;
+            if (tab.content !== tab.savedContent) {
+              dirtyConflictPaths.push(tab.path);
+            } else if (tab.content !== importedDoc.content) {
+              needsCleanTabReconcile = true;
+            }
+          }
+          if (needsCleanTabReconcile) {
+            setTabs((prev) =>
+              prev.map((t) => {
+                const importedDoc = importedByPath.get(t.path);
+                if (
+                  !importedDoc ||
+                  t.content !== t.savedContent ||
+                  t.content === importedDoc.content
+                ) {
+                  return t;
+                }
+                const nextHistoryState = appendTabHistorySnapshot(t.history, t.historyIndex, {
+                  content: importedDoc.content,
+                  selectionStart: 0,
+                  selectionEnd: 0,
+                });
+                return {
+                  ...t,
+                  content: importedDoc.content,
+                  savedContent: importedDoc.content,
+                  mtimeMs: importedDoc.mtimeMs,
+                  history: nextHistoryState.history,
+                  historyIndex: nextHistoryState.historyIndex,
+                };
+              })
+            );
+          }
+        }
+
         const parts: string[] = [];
         if (summary.importedTextCount > 0) {
           parts.push(`${summary.importedTextCount} 个文档`);
@@ -636,6 +791,9 @@ export function useFileTreeOperations({
           parts.push(`${summary.importedImageCount} 张图片`);
         }
         const extras: string[] = [];
+        if (dirtyConflictPaths.length > 0) {
+          extras.push(`已保留 ${dirtyConflictPaths.length} 个未保存标签页草稿`);
+        }
         if (summary.blockedUnsafeCount > 0) {
           extras.push(`已拦截 ${summary.blockedUnsafeCount} 个不安全路径`);
         }
@@ -652,6 +810,9 @@ export function useFileTreeOperations({
         showToast('未发现可导入的 .md / .txt / 图片或 .zip 文件');
       }
     } catch (err: unknown) {
+      if (!isCurrentEpoch()) {
+        return;
+      }
       const errMsg = err instanceof WorkspaceProviderError ? err.message : null;
       showToast(errMsg ? `导入失败：${errMsg}` : '导入失败');
     }
