@@ -84,7 +84,7 @@ export default defineConfig(() => {
               },
               {
                 name: 'editor-state',
-                test: /src[\\/]hooks[\\/]editorState[\\/]|src[\\/]hooks[\\/]prefsStorageSync\.ts$/,
+                test: /src[\\/]hooks[\\/]editorState[\\/]|src[\\/]hooks[\\/](prefsStorageSync|useDocumentMetricsAndBacklinks)\.ts$/,
                 priority: 6,
               },
               {

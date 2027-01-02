@@ -22,6 +22,11 @@ export const NESTED_INLINE_TAG_SOURCE =
   '(?:^|[\\s(（\\[【])(#[\\u4e00-\\u9fa5A-Za-z0-9_-]{1,32}(?:\\/[\\u4e00-\\u9fa5A-Za-z0-9_-]{1,32})*)(?![\\/\\u4e00-\\u9fa5A-Za-z0-9_-])';
 
 /**
+ * 模块级预编译行内嵌套标签正则（供 extractInlineTagsFromLine 复用，每次调用前重置 lastIndex = 0）。
+ */
+const NESTED_INLINE_TAG_RE = new RegExp(NESTED_INLINE_TAG_SOURCE, 'g');
+
+/**
  * 用于将一段文本按嵌套标签拆分的正则（供待办行内标签胶囊渲染等复用）。
  */
 export const NESTED_TAG_SPLIT_RE =
@@ -210,12 +215,12 @@ export function extractInlineTagsFromLine(line: string): string[] {
   const cleaned = stripInlineCodeSpans(line);
   if (!cleaned.includes('#')) return [];
 
-  const re = new RegExp(NESTED_INLINE_TAG_SOURCE, 'g');
+  NESTED_INLINE_TAG_RE.lastIndex = 0;
   const tags: string[] = [];
   const seen = new Set<string>();
   let match: RegExpExecArray | null;
 
-  while ((match = re.exec(cleaned)) !== null) {
+  while ((match = NESTED_INLINE_TAG_RE.exec(cleaned)) !== null) {
     const rawTag = match[1];
     if (!rawTag) continue;
     const normalized = normalizeTag(rawTag);
@@ -244,7 +249,26 @@ function splitFrontmatterTagValues(values: readonly string[]): string[] {
   return out;
 }
 
-function isClosingFence(line: string, fenceChar: '`' | '~', minLen: number): boolean {
+export interface CodeFenceMarker {
+  char: '`' | '~';
+  length: number;
+}
+
+export function matchCodeFenceOpen(line: string): CodeFenceMarker | null {
+  const fenceMatch = FENCE_OPEN_RE.exec(line);
+  if (!fenceMatch) return null;
+  const marker = fenceMatch[1];
+  return {
+    char: marker[0] as '`' | '~',
+    length: marker.length,
+  };
+}
+
+export function isClosingCodeFence(
+  line: string,
+  fenceChar: '`' | '~',
+  minLen: number
+): boolean {
   let idx = 0;
   const len = line.length;
   while (idx < len && (line.charCodeAt(idx) === 32 || line.charCodeAt(idx) === 9)) {
@@ -336,19 +360,15 @@ export function extractDocumentTagOccurrences(
   for (let i = startLine; i < lines.length; i++) {
     const line = lines[i];
     if (activeFence) {
-      if (isClosingFence(line, activeFence.char, activeFence.length)) {
+      if (isClosingCodeFence(line, activeFence.char, activeFence.length)) {
         activeFence = null;
       }
       continue;
     }
 
-    const fenceMatch = FENCE_OPEN_RE.exec(line);
-    if (fenceMatch) {
-      const marker = fenceMatch[1];
-      activeFence = {
-        char: marker[0] as '`' | '~',
-        length: marker.length,
-      };
+    const fence = matchCodeFenceOpen(line);
+    if (fence) {
+      activeFence = fence;
       continue;
     }
 
@@ -662,18 +682,14 @@ export function isLineInsideCodeFence(lines: readonly string[], targetLineIdx: n
   for (let i = 0; i <= bound; i++) {
     const line = lines[i];
     if (activeFence) {
-      if (isClosingFence(line, activeFence.char, activeFence.length)) {
+      if (isClosingCodeFence(line, activeFence.char, activeFence.length)) {
         activeFence = null;
       }
       continue;
     }
-    const fenceMatch = FENCE_OPEN_RE.exec(line);
-    if (fenceMatch) {
-      const marker = fenceMatch[1];
-      activeFence = {
-        char: marker[0] as '`' | '~',
-        length: marker.length,
-      };
+    const fence = matchCodeFenceOpen(line);
+    if (fence) {
+      activeFence = fence;
     }
   }
   return activeFence !== null;

@@ -7,6 +7,10 @@ export interface DocCorpusUpdateEvent {
   mtimeMs: number;
 }
 
+export type DocCorpusBatchUpdateListener = (
+  events: readonly DocCorpusUpdateEvent[]
+) => void;
+
 /**
  * Computes a deterministic signature of both directory structure (including empty folders)
  * and file metadata (mtimeMs / size) so `fetchTree` and `runFallbackPoll` can skip

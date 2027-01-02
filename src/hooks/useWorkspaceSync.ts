@@ -28,6 +28,7 @@ import {
 } from '../utils/workspaceSyncRaces';
 import {
   computeTreeSignature,
+  type DocCorpusBatchUpdateListener,
   type DocCorpusUpdateEvent,
 } from '../utils/workspacePerfHelpers';
 import {
@@ -407,11 +408,21 @@ export function useWorkspaceSync(
   }, []);
 
   const docCorpusListenersRef = useRef<Set<(event: DocCorpusUpdateEvent) => void>>(new Set());
+  const docCorpusBatchListenersRef = useRef<Set<DocCorpusBatchUpdateListener>>(new Set());
   const subscribeDocCorpusUpdates = useCallback(
     (listener: (event: DocCorpusUpdateEvent) => void) => {
       docCorpusListenersRef.current.add(listener);
       return () => {
         docCorpusListenersRef.current.delete(listener);
+      };
+    },
+    []
+  );
+  const subscribeDocCorpusUpdatesBatch = useCallback(
+    (listener: DocCorpusBatchUpdateListener) => {
+      docCorpusBatchListenersRef.current.add(listener);
+      return () => {
+        docCorpusBatchListenersRef.current.delete(listener);
       };
     },
     []
@@ -424,7 +435,41 @@ export function useWorkspaceSync(
         console.warn('[useWorkspaceSync] 通知文档语料增量更新失败:', err);
       }
     }
+    if (docCorpusBatchListenersRef.current.size > 0) {
+      const singleBatch = [event];
+      for (const batchListener of docCorpusBatchListenersRef.current) {
+        try {
+          batchListener(singleBatch);
+        } catch (err) {
+          console.warn('[useWorkspaceSync] 通知文档语料批量更新失败:', err);
+        }
+      }
+    }
   }, []);
+  const emitDocCorpusUpdatesBatch = useCallback(
+    (events: readonly DocCorpusUpdateEvent[]) => {
+      if (events.length === 0) return;
+      for (const batchListener of docCorpusBatchListenersRef.current) {
+        try {
+          batchListener(events);
+        } catch (err) {
+          console.warn('[useWorkspaceSync] 通知文档语料批量更新失败:', err);
+        }
+      }
+      if (docCorpusListenersRef.current.size > 0) {
+        for (const event of events) {
+          for (const listener of docCorpusListenersRef.current) {
+            try {
+              listener(event);
+            } catch (err) {
+              console.warn('[useWorkspaceSync] 通知文档语料增量更新失败:', err);
+            }
+          }
+        }
+      }
+    },
+    []
+  );
 
   const scheduleDraftWriteBack = useCallback(
     ({
@@ -1759,7 +1804,9 @@ export function useWorkspaceSync(
     removeRecentWorkspace,
     exportWorkspaceZip,
     subscribeDocCorpusUpdates,
+    subscribeDocCorpusUpdatesBatch,
     emitDocCorpusUpdate,
+    emitDocCorpusUpdatesBatch,
   };
 }
 

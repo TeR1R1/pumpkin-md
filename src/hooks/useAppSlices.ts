@@ -19,6 +19,7 @@ import { resolveDailyNoteTarget } from '../utils/dailyNoteHelpers';
 import { parseLocalDateKey } from '../utils/writingHeatmapCore';
 import { collectTreeFilePaths } from '../utils/starredPathsHelpers';
 import type { UnlinkedMentionItem } from '../utils/wikilinkHelpers';
+import type { WorkspaceTagIndex } from '../utils/tagHelpers';
 import {
   getSlashOptionId,
   getTagOptionId,
@@ -27,6 +28,13 @@ import {
 
 const EMPTY_ASTROLABE_DOCS: readonly WikilinkAstrolabeDocEntry[] = Object.freeze([]);
 const EMPTY_COMMAND_PALETTE_TABS: OpenFileTab[] = [];
+const EMPTY_WORKSPACE_TAG_INDEX: WorkspaceTagIndex = Object.freeze({
+  tagMap: new Map(),
+  flatTags: [],
+  tree: [],
+  totalOccurrences: 0,
+  totalDocs: 0,
+});
 const EMPTY_TREE: readonly FileNode[] = Object.freeze([]);
 const EMPTY_FILE_LIST: readonly string[] = Object.freeze([]);
 const EMPTY_TABS: readonly OpenFileTab[] = Object.freeze([]);
@@ -450,6 +458,9 @@ export function useAppSlices(domains: AppDomainBundle) {
       emitDocCorpusUpdate: (
         ...args: Parameters<WorkspaceSyncState['emitDocCorpusUpdate']>
       ) => latestRef.current.workspaceSync.emitDocCorpusUpdate(...args),
+      emitDocCorpusUpdatesBatch: (
+        ...args: Parameters<WorkspaceSyncState['emitDocCorpusUpdatesBatch']>
+      ) => latestRef.current.workspaceSync.emitDocCorpusUpdatesBatch(...args),
       subscribeDocCorpusUpdates: (
         ...args: Parameters<WorkspaceSyncState['subscribeDocCorpusUpdates']>
       ) => latestRef.current.workspaceSync.subscribeDocCorpusUpdates(...args),
@@ -1587,7 +1598,7 @@ export function useAppSlices(domains: AppDomainBundle) {
   );
 
   // 11. CommandPalette slice (replaces monolithic ctx pass-through so CommandPalette's React.memo works!)
-  // 命令面板关闭态门控 tabs 与 activeTabPath，阻断击键期间 commandPaletteSlice 引用频繁失效
+  // 命令面板关闭态门控 tabs、activeTabPath 与 workspaceTagIndex，阻断击键期间 commandPaletteSlice 引用频繁失效
   const commandPaletteOpen = editorState.commandPaletteOpen;
   const commandPaletteTabs = commandPaletteOpen
     ? editorState.tabs
@@ -1595,6 +1606,9 @@ export function useAppSlices(domains: AppDomainBundle) {
   const commandPaletteActiveTabPath = commandPaletteOpen
     ? editorState.activeTabPath
     : '';
+  const commandPaletteWorkspaceTagIndex = commandPaletteOpen
+    ? hubAnalysis.workspaceTagIndex
+    : EMPTY_WORKSPACE_TAG_INDEX;
 
   const commandPaletteSlice = useMemo(
     () => ({
@@ -1605,6 +1619,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       tree: editorState.tree,
       tabs: commandPaletteTabs,
       activeTabPath: commandPaletteActiveTabPath,
+      workspaceTagIndex: commandPaletteWorkspaceTagIndex,
       recentFilePaths: editorState.recentFilePaths,
       starredFilePaths: editorState.starredFilePaths,
       activeWorkspace: editorState.activeWorkspace,
@@ -1612,6 +1627,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       dailyNoteDateFormat: editorState.dailyNoteDateFormat,
       workspaceProviderRef: editorState.workspaceProviderRef,
       emitDocCorpusUpdate: actions.emitDocCorpusUpdate,
+      emitDocCorpusUpdatesBatch: actions.emitDocCorpusUpdatesBatch,
       subscribeDocCorpusUpdates: actions.subscribeDocCorpusUpdates,
       toggleWorkspaceTodoItem: actions.toggleWorkspaceTodoItem,
       darkMode: editorState.darkMode,
@@ -1697,6 +1713,7 @@ export function useAppSlices(domains: AppDomainBundle) {
       editorState.tree,
       commandPaletteTabs,
       commandPaletteActiveTabPath,
+      commandPaletteWorkspaceTagIndex,
       editorState.recentFilePaths,
       editorState.starredFilePaths,
       editorState.activeWorkspace,
