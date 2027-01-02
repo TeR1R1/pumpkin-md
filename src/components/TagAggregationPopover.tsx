@@ -17,6 +17,7 @@ import {
   getTrapFocusableElements,
   useFocusTrapAndRestore,
 } from '../hooks/useFocusTrapAndRestore';
+import { isEditableKeyboardTarget } from '../utils/domFocusHelpers';
 
 export type TagAggregationScope = 'workspace' | 'current';
 
@@ -73,20 +74,6 @@ export function computeNextTagOccurrenceIndex(
     return total - 1;
   }
   return -1;
-}
-
-function isEditableKeyboardTarget(target: unknown): boolean {
-  if (!target || typeof target !== 'object') return false;
-  const el = target as {
-    tagName?: string;
-    isContentEditable?: boolean;
-    getAttribute?: (name: string) => string | null;
-  };
-  const tag = el.tagName?.toUpperCase();
-  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
-  if (el.isContentEditable === true) return true;
-  const ce = el.getAttribute?.('contenteditable');
-  return ce === '' || ce === 'true';
 }
 
 /**

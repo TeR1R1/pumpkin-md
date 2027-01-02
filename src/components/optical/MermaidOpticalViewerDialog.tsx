@@ -26,6 +26,7 @@ import { Z_CLASS } from '../../constants/zIndex';
 import { overlayStackManager, useOverlayLayer } from '../../hooks/useOverlayLayer';
 import { useFocusTrapAndRestore } from '../../hooks/useFocusTrapAndRestore';
 import { copyTextToClipboard } from '../../utils/clipboardHelpers';
+import { isEditableKeyboardTarget } from '../../utils/domFocusHelpers';
 import {
   renderMermaidDiagram,
   type MermaidViewerState,
@@ -62,22 +63,7 @@ export type MermaidViewerKeyAction =
   | { type: 'reset' }
   | { type: 'pan'; dx: number; dy: number };
 
-/**
- * 判断事件目标是否为可编辑输入元素（INPUT / TEXTAREA / SELECT / contentEditable）。
- */
-export function isEditableKeyboardTarget(
-  target: EventTarget | MermaidViewerKeyboardTargetLike | null | undefined
-): boolean {
-  if (!target || typeof target !== 'object') return false;
-  const candidate = target as MermaidViewerKeyboardTargetLike;
-  const tag = typeof candidate.tagName === 'string' ? candidate.tagName.toUpperCase() : '';
-  return (
-    tag === 'INPUT' ||
-    tag === 'TEXTAREA' ||
-    tag === 'SELECT' ||
-    Boolean(candidate.isContentEditable)
-  );
-}
+export { isEditableKeyboardTarget };
 
 /**
  * 纯函数：解析 Mermaid 光学看图器的键盘路由动作。

@@ -607,6 +607,28 @@ describe('Mermaid 光学看图器键盘路由守卫、方向键平移与三组�
     assert.equal(isEditableKeyboardTarget({ tagName: 'TEXTAREA' }), true);
     assert.equal(isEditableKeyboardTarget({ tagName: 'SELECT' }), true);
     assert.equal(isEditableKeyboardTarget({ tagName: 'DIV', isContentEditable: true }), true);
+    assert.equal(
+      isEditableKeyboardTarget({
+        tagName: 'DIV',
+        isContentEditable: false,
+        getAttribute: (name: string) => (name === 'contenteditable' ? '' : null),
+      }),
+      true
+    );
+    assert.equal(
+      isEditableKeyboardTarget({
+        tagName: 'DIV',
+        getAttribute: (name: string) => (name === 'contenteditable' ? 'true' : null),
+      }),
+      true
+    );
+    assert.equal(
+      isEditableKeyboardTarget({
+        tagName: 'DIV',
+        getAttribute: (name: string) => (name === 'contenteditable' ? 'false' : null),
+      }),
+      false
+    );
     assert.equal(isEditableKeyboardTarget({ tagName: 'BUTTON', isContentEditable: false }), false);
     assert.equal(isEditableKeyboardTarget(null), false);
 

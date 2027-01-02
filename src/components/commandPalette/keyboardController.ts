@@ -1,4 +1,11 @@
 import type { CommandPaletteMode } from '../../types/editor';
+import {
+  computeNextFocusTrapIndex,
+  getFocusableElements,
+  resolveFocusRestoreTarget,
+  type DomDocumentFallbackLike,
+  type DomFocusableElementLike,
+} from '../../utils/domFocusHelpers';
 
 export const PALETTE_MODE_ORDER: readonly CommandPaletteMode[] = [
   'files',
@@ -124,67 +131,14 @@ export function shouldSwitchModeOnHorizontalArrow(
   return selectionEnd === inputValue.length;
 }
 
-/**
- * 计算 Tab / Shift+Tab 焦点陷阱内的下一个焦点索引（环形闭环）。
- */
-export function computeNextFocusTrapIndex(
-  currentIndex: number,
-  total: number,
-  shiftKey: boolean
-): number {
-  if (total <= 0) return -1;
-  if (currentIndex < 0 || currentIndex >= total) {
-    return shiftKey ? total - 1 : 0;
-  }
-  return shiftKey ? (currentIndex - 1 + total) % total : (currentIndex + 1) % total;
-}
+export type FocusableElementLike = DomFocusableElementLike;
+export type DocumentFallbackLike = DomDocumentFallbackLike;
 
-const FOCUSABLE_SELECTOR = [
-  'button:not([disabled])',
-  'input:not([disabled])',
-  'textarea:not([disabled])',
-  'select:not([disabled])',
-  'a[href]',
-  '[tabindex]:not([tabindex="-1"])',
-].join(', ');
-
-export interface FocusableElementLike {
-  tabIndex?: number;
-  disabled?: boolean;
-  hidden?: boolean | string;
-  isConnected?: boolean;
-  tagName?: string;
-  getAttribute?: (name: string) => string | null;
-  closest?: (selector: string) => unknown;
-  getClientRects?: () => { length: number };
-  focus?: (options?: { preventScroll?: boolean }) => void;
-}
-
-function isHiddenOrDisabled(el: FocusableElementLike): boolean {
-  if (el.disabled || Boolean(el.hidden)) return true;
-  if (el.getAttribute?.('aria-hidden') === 'true') return true;
-  if (el.getAttribute?.('aria-disabled') === 'true') return true;
-  if (el.closest?.('[hidden], [aria-hidden="true"], [inert]')) return true;
-  return false;
-}
-
-/**
- * 扫描对话框内当前可见且可通过 Tab 访问的控件（严格跳过 tabIndex < 0、disabled 与隐藏元素）。
- */
-export function getFocusableElements(container: HTMLElement | null): HTMLElement[] {
-  if (!container) return [];
-  const candidates = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
-  return candidates.filter((el) => {
-    if (el.tabIndex < 0) return false;
-    if (isHiddenOrDisabled(el)) return false;
-    if (typeof window !== 'undefined') {
-      const style = window.getComputedStyle(el);
-      if (style.display === 'none' || style.visibility === 'hidden') return false;
-      if (el.getClientRects().length === 0) return false;
-    }
-    return true;
-  });
-}
+export {
+  computeNextFocusTrapIndex,
+  getFocusableElements,
+  resolveFocusRestoreTarget,
+};
 
 /**
  * 判断当前事件目标是否为面板内交互按钮（确保 Enter/Space 优先触发按钮自身行为）。
@@ -193,49 +147,4 @@ export function isInteractiveButtonTarget(target: EventTarget | null): boolean {
   if (!target || typeof (target as HTMLElement).closest !== 'function') return false;
   const el = target as HTMLElement;
   return Boolean(el.closest('button, [role="button"], [role="tab"]'));
-}
-
-export interface DocumentFallbackLike {
-  body?: unknown;
-  querySelector?: (selector: string) => FocusableElementLike | null;
-}
-
-/**
- * 解析面板关闭后的焦点归位目标：
- * 1. 若打开前聚焦元素仍挂载于文档且可聚焦（非 disabled/hidden/body），优先归位至该元素；
- * 2. 否则兜底归位至主编辑器 textarea（优先 textareaRef，其次 DOM 查询 proxy textarea）。
- */
-export function resolveFocusRestoreTarget<T extends FocusableElementLike>(
-  previousEl: T | null | undefined,
-  fallbackTextarea: T | null | undefined,
-  doc?: DocumentFallbackLike | null
-): T | null {
-  const canFocus = (el: FocusableElementLike | null | undefined): el is T => {
-    if (!el) return false;
-    if (doc?.body && el === doc.body) return false;
-    if (el.isConnected === false) return false;
-    if (typeof el.focus !== 'function') return false;
-    if (isHiddenOrDisabled(el)) return false;
-    return true;
-  };
-
-  if (canFocus(previousEl)) {
-    return previousEl;
-  }
-
-  if (canFocus(fallbackTextarea)) {
-    return fallbackTextarea;
-  }
-
-  const queriedProxy = doc?.querySelector?.('textarea[data-editor-proxy="true"]') as T | null | undefined;
-  if (canFocus(queriedProxy)) {
-    return queriedProxy;
-  }
-
-  const queriedTextarea = doc?.querySelector?.('textarea') as T | null | undefined;
-  if (canFocus(queriedTextarea)) {
-    return queriedTextarea;
-  }
-
-  return null;
 }

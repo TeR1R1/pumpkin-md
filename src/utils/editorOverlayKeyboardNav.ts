@@ -6,6 +6,11 @@
 export type EditorContextToolbarId = 'table' | 'selection' | 'line-helper';
 
 import { NESTED_INLINE_TAG_SOURCE, normalizeTag } from './tagHelpers';
+import {
+  getNavigableElementsBySelector,
+  isElementVisibleAndEnabled,
+  type ComputedVisibilityStyle,
+} from './domFocusHelpers';
 
 export interface ToolbarControlElementLike {
   disabled?: boolean;
@@ -38,33 +43,16 @@ const TOOLBAR_CONTROL_SELECTOR = 'button, a[href], [role="button"]';
  */
 export function isToolbarControlEnabled(
   el: ToolbarControlElementLike,
-  getComputedStyleFn?: ((el: ToolbarControlElementLike) => { display?: string; visibility?: string }) | null
+  getComputedStyleFn?: ((el: ToolbarControlElementLike) => ComputedVisibilityStyle) | null
 ): boolean {
-  if (el.disabled || Boolean(el.hidden)) return false;
-  if (el.getAttribute?.('aria-disabled') === 'true') return false;
-  if (el.getAttribute?.('aria-hidden') === 'true') return false;
-  if (el.closest?.('[hidden], [aria-hidden="true"], [inert]')) return false;
-  if (getComputedStyleFn) {
-    const style = getComputedStyleFn(el);
-    if (style.display === 'none' || style.visibility === 'hidden') return false;
-  }
-  if (typeof el.getClientRects === 'function' && el.getClientRects().length === 0) {
-    return false;
-  }
-  return true;
+  return isElementVisibleAndEnabled(el, getComputedStyleFn);
 }
 
 /**
  * 扫描 `role="toolbar"` 容器内当前可用且可见的交互控件。
  */
 export function getNavigableToolbarControls(container: HTMLElement | null): HTMLElement[] {
-  if (!container) return [];
-  const candidates = Array.from(container.querySelectorAll<HTMLElement>(TOOLBAR_CONTROL_SELECTOR));
-  const styleFn =
-    typeof window !== 'undefined' && typeof window.getComputedStyle === 'function'
-      ? (el: ToolbarControlElementLike) => window.getComputedStyle(el as HTMLElement)
-      : null;
-  return candidates.filter((el) => isToolbarControlEnabled(el, styleFn));
+  return getNavigableElementsBySelector(container, TOOLBAR_CONTROL_SELECTOR);
 }
 
 /**
