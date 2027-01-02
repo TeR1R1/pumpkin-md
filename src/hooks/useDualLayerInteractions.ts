@@ -85,6 +85,7 @@ export function useDualLayerInteractions({
     imeAnchorRectRef: editorState.imeAnchorRectRef,
     localStorageDebounceTimerRef: editorState.localStorageDebounceTimerRef,
     activeWorkspaceIdRef: editorState.activeWorkspaceIdRef,
+    workspaceEpochRef: editorState.workspaceEpochRef,
     tabsRef: editorState.tabsRef,
     updateCursorAndSelectionMetrics: metrics.updateCursorAndSelectionMetrics,
     applyEditorEdit: editorCommands.applyEditorEdit,

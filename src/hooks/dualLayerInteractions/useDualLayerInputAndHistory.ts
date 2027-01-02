@@ -4,6 +4,7 @@ import { PAIR_MAP } from '../../constants/themes';
 import { caretVisualStore } from '../../stores/caretVisualStore';
 import { cursorMetricsStore } from '../../stores/cursorMetricsStore';
 import { writeDocCache } from '../../utils/docCache';
+import { shouldFlushDebouncedDocCache } from '../../utils/workspaceSyncRaces';
 import {
   isAutoPairCharEnabled,
   convertChinesePunctuationToEnglish,
@@ -37,7 +38,7 @@ export type DualLayerInputAndHistoryDeps = Pick<
   | 'docLayoutHeightsRef' | 'virtualTaRef' | 'lastMetricsTicketRef'
   | 'pendingTypingCaretSyncRef' | 'isComposingRef' | 'preCompositionValueRef'
   | 'compositionSessionRef' | 'imeAnchorRectRef' | 'localStorageDebounceTimerRef'
-  | 'activeWorkspaceIdRef' | 'tabsRef'
+  | 'activeWorkspaceIdRef' | 'workspaceEpochRef' | 'tabsRef'
 > &
   Pick<DualLayerMetricsState, 'updateCursorAndSelectionMetrics'> &
   Pick<EditorCommandsState, 'applyEditorEdit'>;
@@ -54,7 +55,7 @@ export function useDualLayerInputAndHistory({
   docLayoutHeightsRef, virtualTaRef, lastMetricsTicketRef,
   pendingTypingCaretSyncRef, isComposingRef, preCompositionValueRef,
   compositionSessionRef, imeAnchorRectRef, localStorageDebounceTimerRef,
-  activeWorkspaceIdRef, tabsRef,
+  activeWorkspaceIdRef, workspaceEpochRef, tabsRef,
   updateCursorAndSelectionMetrics, applyEditorEdit,
 }: DualLayerInputAndHistoryDeps) {
   const handleEditorChange = useCallback(
@@ -281,22 +282,22 @@ export function useDualLayerInputAndHistory({
       const startLineIdx = Math.max(0, startLine - 1);
 
       const targetPath = currentDoc.path;
-      const targetWsId = activeWorkspaceIdRef.current;
-      const fallbackDirty = content !== currentDoc.savedContent;
+      const originWsId = activeWorkspaceIdRef.current;
+      const originWsEpoch = workspaceEpochRef?.current ?? 0;
       if (localStorageDebounceTimerRef.current) {
         window.clearTimeout(localStorageDebounceTimerRef.current);
       }
       localStorageDebounceTimerRef.current = window.setTimeout(() => {
         localStorageDebounceTimerRef.current = null;
-        if (activeWorkspaceIdRef.current !== targetWsId) return;
         const latestDoc = tabsRef.current.find((t) => t.path === targetPath);
-        if (latestDoc && latestDoc.content !== content) {
-          return;
-        }
-        const isStillDirty = latestDoc
-          ? latestDoc.content !== latestDoc.savedContent
-          : fallbackDirty;
-        writeDocCache(targetPath, content, { dirty: isStillDirty }, targetWsId);
+        const canFlush = shouldFlushDebouncedDocCache({
+          originWorkspaceId: originWsId, originWorkspaceEpoch: originWsEpoch,
+          currentWorkspaceId: activeWorkspaceIdRef.current,
+          currentWorkspaceEpoch: workspaceEpochRef?.current ?? 0,
+          latestDocContent: latestDoc?.content, expectedContent: content,
+        });
+        if (!canFlush || !latestDoc) return;
+        writeDocCache(targetPath, content, { dirty: latestDoc.content !== latestDoc.savedContent }, originWsId);
       }, 380);
 
       // 撤销/重做恢复历史快照前计算位移 Diff 并写入推挤元数据，与既有 undoSpotlight 扫光层自然叠加
@@ -448,27 +449,11 @@ export function useDualLayerInputAndHistory({
       });
     },
     [
-      currentDoc,
-      expPushAnim,
-      expTypewriterScroll,
-      fontSize,
-      readableMdMode,
-      reducedMotion,
-      exactLineHeightPx,
-      getLineDomElement,
-      lastPushActionRef,
-      setTabs,
-      setSaveState,
-      setSelectionPopupPos,
-      setCursorLine,
-      setCursorCol,
-      setSelectionRange,
-      setViewportLineRange,
-      setUndoSpotlight,
-      updateCursorAndSelectionMetrics,
-      localStorageDebounceTimerRef,
-      activeWorkspaceIdRef,
-      tabsRef,
+      currentDoc, expPushAnim, expTypewriterScroll, fontSize, readableMdMode, reducedMotion,
+      exactLineHeightPx, getLineDomElement, lastPushActionRef, setTabs, setSaveState,
+      setSelectionPopupPos, setCursorLine, setCursorCol, setSelectionRange,
+      setViewportLineRange, setUndoSpotlight, updateCursorAndSelectionMetrics,
+      localStorageDebounceTimerRef, activeWorkspaceIdRef, workspaceEpochRef, tabsRef,
     ]
   );
 
