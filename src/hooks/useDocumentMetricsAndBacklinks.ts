@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo } from 'react';
+import { useState, useEffect, useRef, useMemo, useDeferredValue } from 'react';
 
 import type { OutlineItem } from '../types/editor';
 import {
@@ -25,7 +25,9 @@ import {
   extractWikilinksFromContent,
   findUnlinkedMentionsInContent,
   isWikilinkScannableDoc,
+  prepareUnlinkedMentionDocSnapshot,
   type BacklinkItem,
+  type UnlinkedMentionDocSnapshot,
   type UnlinkedMentionItem,
   type UnlinkedMentionTerm,
   type WikilinkOccurrence,
@@ -43,6 +45,164 @@ import { cursorMetricsStore } from '../stores/cursorMetricsStore';
 import { observeDocWordCountInHeatmap } from '../stores/writingHeatmapStore';
 
 export const READING_PROGRESS_THROTTLE_MS = 160;
+export const DEFAULT_UNLINKED_MENTION_LRU_MAX_TARGETS = 16;
+export const HYDRATION_IO_BATCH_SIZE = 6;
+export const HYDRATION_COMMIT_BATCH_SIZE = 24;
+export const HYDRATION_COMMIT_THROTTLE_MS = 180;
+
+const EMPTY_TAG_OCCURRENCES: DocumentTagOccurrence[] = [];
+const EMPTY_UNLINKED_MENTIONS: UnlinkedMentionItem[] = [];
+
+/**
+ * 浅比较当前文档标签出现数组的长度与每项 `tag`、`line`、`snippet`、`source`。
+ * 当标签结构未发生变化时复用旧数组引用，阻断普通正文打字停顿触发全库 `workspaceTagIndex` 重建。
+ */
+export function stabilizeTagOccurrencesReference(
+  prev: DocumentTagOccurrence[],
+  next: DocumentTagOccurrence[]
+): DocumentTagOccurrence[] {
+  if (prev.length !== next.length) return next;
+  for (let i = 0; i < next.length; i++) {
+    const a = prev[i];
+    const b = next[i];
+    if (
+      a.tag !== b.tag ||
+      a.line !== b.line ||
+      a.snippet !== b.snippet ||
+      a.source !== b.source
+    ) {
+      return next;
+    }
+  }
+  return prev;
+}
+
+/**
+ * 右侧大纲栏未链接提及计算可见性门控：
+ * 当大纲栏关闭、处于专注模式、位于非文档编辑视图或无当前文档时短路跳过扫描。
+ */
+export function shouldComputeUnlinkedMentions(params: {
+  showOutlineRail?: boolean;
+  focusMode?: boolean;
+  isDocumentEditorView?: boolean;
+  hasTargetDoc?: boolean;
+}): boolean {
+  const {
+    showOutlineRail = true,
+    focusMode = false,
+    isDocumentEditorView = true,
+    hasTargetDoc = true,
+  } = params;
+  return Boolean(hasTargetDoc && showOutlineRail && !focusMode && isDocumentEditorView);
+}
+
+/**
+ * 判定后台惰性水合是否需要提交合并后的全库语料快照：
+ * 达到合批篇数阈值（默认 24 篇）、超过节流窗口（默认 180ms）或为最后一个批次时触发提交。
+ */
+export function shouldFlushHydrationCommit(
+  pendingCount: number,
+  elapsedMs: number,
+  isFinalChunk: boolean,
+  batchThreshold = HYDRATION_COMMIT_BATCH_SIZE,
+  throttleMs = HYDRATION_COMMIT_THROTTLE_MS
+): boolean {
+  if (pendingCount <= 0) return false;
+  return isFinalChunk || pendingCount >= batchThreshold || elapsedMs >= throttleMs;
+}
+
+interface UnlinkedMentionSourceEntry {
+  content: string;
+  items: UnlinkedMentionItem[];
+}
+
+/**
+ * 两级有界 LRU 未链接提及缓存：
+ * - 第一级按目标文档 `termsSig` 维护最近访问的 `maxTargets`（默认 16）个目标文档槽位；
+ * - 第二级按源文档 `docPath` 绑定 `{ content, items }`；
+ * 确保 A → B → A 往返切页 100% 命中缓存，且在超容淘汰、文档删除与工作区切换时彻底释放内存。
+ */
+export class UnlinkedMentionLruCache {
+  private readonly maxTargets: number;
+  private readonly byTarget = new Map<string, Map<string, UnlinkedMentionSourceEntry>>();
+
+  constructor(maxTargets = DEFAULT_UNLINKED_MENTION_LRU_MAX_TARGETS) {
+    this.maxTargets = Math.max(1, maxTargets);
+  }
+
+  get targetCount(): number {
+    return this.byTarget.size;
+  }
+
+  hasTarget(termsSig: string): boolean {
+    return this.byTarget.has(termsSig);
+  }
+
+  /**
+   * 获取或创建指定目标文档的二级源文档缓存，并将该目标刷新至 MRU 位置。
+   */
+  touchTarget(termsSig: string): Map<string, UnlinkedMentionSourceEntry> {
+    let targetMap = this.byTarget.get(termsSig);
+    if (targetMap) {
+      this.byTarget.delete(termsSig);
+      this.byTarget.set(termsSig, targetMap);
+      return targetMap;
+    }
+    if (this.byTarget.size >= this.maxTargets) {
+      const oldestKey = this.byTarget.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.byTarget.delete(oldestKey);
+      }
+    }
+    targetMap = new Map();
+    this.byTarget.set(termsSig, targetMap);
+    return targetMap;
+  }
+
+  get(
+    termsSig: string,
+    docPath: string,
+    content: string
+  ): UnlinkedMentionItem[] | undefined {
+    const targetMap = this.byTarget.get(termsSig);
+    if (!targetMap) return undefined;
+    const entry = targetMap.get(docPath);
+    if (!entry || entry.content !== content) return undefined;
+    return entry.items;
+  }
+
+  set(
+    termsSig: string,
+    docPath: string,
+    content: string,
+    items: UnlinkedMentionItem[]
+  ): void {
+    const targetMap = this.touchTarget(termsSig);
+    targetMap.set(docPath, { content, items });
+  }
+
+  deleteSourceDoc(docPath: string): void {
+    for (const targetMap of this.byTarget.values()) {
+      targetMap.delete(docPath);
+    }
+  }
+
+  pruneSourceDocs(allowedPaths: ReadonlySet<string>): void {
+    for (const targetMap of this.byTarget.values()) {
+      if (targetMap.size > allowedPaths.size + 32) {
+        for (const cachedPath of targetMap.keys()) {
+          if (!allowedPaths.has(cachedPath)) {
+            targetMap.delete(cachedPath);
+          }
+        }
+      }
+    }
+  }
+
+  clear(): void {
+    this.byTarget.clear();
+  }
+}
 
 /**
  * 计算阅读进度条刷新延迟（毫秒）：
@@ -144,8 +304,12 @@ export interface DocumentMetricsAndBacklinksDeps {
   > & {
     expWritingHeatmapMatrix?: boolean;
     writingHeatmapBgCollect?: boolean;
+    showOutlineRail?: boolean;
+    focusMode?: boolean;
+    settingsMaximized?: boolean;
   };
-  workspaceSync: Pick<WorkspaceSyncState, 'subscribeDocCorpusUpdates'>;
+  workspaceSync: Pick<WorkspaceSyncState, 'subscribeDocCorpusUpdates'> &
+    Partial<Pick<WorkspaceSyncState, 'subscribeDocCorpusUpdatesBatch'>>;
 }
 
 /**
@@ -172,9 +336,12 @@ export function useDocumentMetricsAndBacklinks({
     workspaceProviderRef,
     expWritingHeatmapMatrix = false,
     writingHeatmapBgCollect = true,
+    showOutlineRail = true,
+    focusMode = false,
+    settingsMaximized = false,
   } = editorState;
 
-  const { subscribeDocCorpusUpdates } = workspaceSync;
+  const { subscribeDocCorpusUpdates, subscribeDocCorpusUpdatesBatch } = workspaceSync;
 
   // 对重型全文分析（大纲、非空白字符、字数统计、标签）进行分级防抖：
   // - 文本长度 <= 12,000 字符使用 120ms 轻度防抖，> 12,000 字符使用 320ms 防抖
@@ -241,6 +408,7 @@ export function useDocumentMetricsAndBacklinks({
   const prevHeadingSectionsRef = useRef<ReadonlyMap<number, HeadingSectionRange>>(
     new Map()
   );
+  const prevTagOccurrencesRef = useRef<DocumentTagOccurrence[]>([]);
 
   const deferredHeavyMetrics = useMemo(() => {
     const content = effectiveAnalysisContent;
@@ -289,6 +457,12 @@ export function useDocumentMetricsAndBacklinks({
     );
     prevHeadingSectionsRef.current = stableHeadingSections;
 
+    const stableTagOccurrences = stabilizeTagOccurrencesReference(
+      prevTagOccurrencesRef.current,
+      enhanced.tagOccurrences
+    );
+    prevTagOccurrencesRef.current = stableTagOccurrences;
+
     return {
       nonSpaceChars: enhanced.nonSpaceChars,
       headings: stableHeadings,
@@ -299,6 +473,7 @@ export function useDocumentMetricsAndBacklinks({
       readingTimeMinutes: enhanced.readingTimeMinutes,
       tagMap: enhanced.tagMap,
       tagList: enhanced.tagList,
+      tagOccurrences: stableTagOccurrences,
     };
   }, [effectiveAnalysisContent]);
 
@@ -398,36 +573,61 @@ export function useDocumentMetricsAndBacklinks({
   const [workspaceCachedDocs, setWorkspaceCachedDocs] = useState<Map<string, string>>(
     () => new Map()
   );
-  const unlinkedMentionCacheRef = useRef<
-    Map<string, { termsSig: string; content: string; items: UnlinkedMentionItem[] }>
-  >(new Map());
+  const unlinkedMentionCacheRef = useRef<UnlinkedMentionLruCache>(
+    new UnlinkedMentionLruCache(DEFAULT_UNLINKED_MENTION_LRU_MAX_TARGETS)
+  );
+  const docMentionSnapshotCacheRef = useRef<Map<string, UnlinkedMentionDocSnapshot>>(
+    new Map()
+  );
 
   useEffect(() => {
     sharedWorkspaceCorpusSnapshots.set(activeWorkspace.id, workspaceCachedDocs);
   }, [activeWorkspace.id, workspaceCachedDocs]);
 
-  // 直接消费来自 SSE file-updated 或本地保存的单文档增量更新，避免全库重扫
+  // 直接消费来自 SSE file-updated、本地保存或命令面板水合的批量/单文档增量更新，单批次仅克隆提交一次
   useEffect(() => {
     const wsId = activeWorkspace.id;
-    return subscribeDocCorpusUpdates((update) => {
-      if (update.workspaceId !== wsId || corpusWorkspaceIdRef.current !== wsId) {
+    const applyUpdates = (
+      updates: readonly {
+        workspaceId: string;
+        path: string;
+        content: string;
+        mtimeMs: number;
+      }[]
+    ) => {
+      if (corpusWorkspaceIdRef.current !== wsId) {
         return;
       }
-      const prevContent = corpusContentRef.current.get(update.path);
-      const prevMtime = corpusMtimeRef.current.get(update.path) ?? 0;
-      if (update.mtimeMs >= prevMtime) {
-        corpusMtimeRef.current.set(update.path, update.mtimeMs);
+      let anyChanged = false;
+      for (const update of updates) {
+        if (update.workspaceId !== wsId) {
+          continue;
+        }
+        const prevContent = corpusContentRef.current.get(update.path);
+        const prevMtime = corpusMtimeRef.current.get(update.path) ?? 0;
+        if (update.mtimeMs >= prevMtime) {
+          corpusMtimeRef.current.set(update.path, update.mtimeMs);
+        }
+        if (prevContent !== update.content) {
+          corpusContentRef.current.set(update.path, update.content);
+          const links = extractWikilinksFromContent(update.content);
+          docWikilinkCacheRef.current.set(update.path, { content: update.content, links });
+          const occurrences = extractTagsFromContent(update.content);
+          docTagCacheRef.current.set(update.path, { content: update.content, occurrences });
+          docMentionSnapshotCacheRef.current.delete(update.path);
+          anyChanged = true;
+        }
       }
-      if (prevContent !== update.content) {
-        corpusContentRef.current.set(update.path, update.content);
-        const links = extractWikilinksFromContent(update.content);
-        docWikilinkCacheRef.current.set(update.path, { content: update.content, links });
-        const occurrences = extractTagsFromContent(update.content);
-        docTagCacheRef.current.set(update.path, { content: update.content, occurrences });
+      if (anyChanged) {
         setWorkspaceCachedDocs(new Map(corpusContentRef.current));
       }
-    });
-  }, [activeWorkspace.id, subscribeDocCorpusUpdates]);
+    };
+
+    if (subscribeDocCorpusUpdatesBatch) {
+      return subscribeDocCorpusUpdatesBatch(applyUpdates);
+    }
+    return subscribeDocCorpusUpdates((update) => applyUpdates([update]));
+  }, [activeWorkspace.id, subscribeDocCorpusUpdates, subscribeDocCorpusUpdatesBatch]);
 
   const treeFileMtimes = useMemo(
     () => collectTreeFileMtimes(tree),
@@ -450,6 +650,7 @@ export function useDocumentMetricsAndBacklinks({
         docWikilinkCacheRef.current.clear();
         docTagCacheRef.current.clear();
         unlinkedMentionCacheRef.current.clear();
+        docMentionSnapshotCacheRef.current.clear();
         setWorkspaceCachedDocs(new Map());
       }
 
@@ -503,17 +704,20 @@ export function useDocumentMetricsAndBacklinks({
           corpusMtimeRef.current.delete(removed);
           docWikilinkCacheRef.current.delete(removed);
           docTagCacheRef.current.delete(removed);
+          unlinkedMentionCacheRef.current.deleteSourceDoc(removed);
+          docMentionSnapshotCacheRef.current.delete(removed);
         }
         setWorkspaceCachedDocs(new Map(corpusContentRef.current));
       }
 
       if (pathsToFetch.length === 0) return;
 
-      // 仅按小批次在后台懒读新增或 mtime 更新的文件，避免阻塞输入
-      const batchSize = 5;
-      for (let i = 0; i < pathsToFetch.length; i += batchSize) {
+      // 后台按温和 I/O 并发读取新增或 mtime 更新的文件，并按 24 篇 / 180ms 节流合批提交状态，避免高频全库克隆风暴
+      let pendingCommitCount = 0;
+      let lastCommitTs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      for (let i = 0; i < pathsToFetch.length; i += HYDRATION_IO_BATCH_SIZE) {
         if (cancelled || corpusWorkspaceIdRef.current !== wsId) return;
-        const chunk = pathsToFetch.slice(i, i + batchSize);
+        const chunk = pathsToFetch.slice(i, i + HYDRATION_IO_BATCH_SIZE);
         const fetched = await Promise.all(
           chunk.map(async (filePath) => {
             try {
@@ -531,7 +735,6 @@ export function useDocumentMetricsAndBacklinks({
           })
         );
         if (cancelled || corpusWorkspaceIdRef.current !== wsId) return;
-        let changed = false;
         for (const item of fetched) {
           if (!item || !allowedSet.has(item.path)) continue;
           const prevContent = corpusContentRef.current.get(item.path);
@@ -541,7 +744,8 @@ export function useDocumentMetricsAndBacklinks({
           }
           if (prevContent !== item.content) {
             corpusContentRef.current.set(item.path, item.content);
-            changed = true;
+            docMentionSnapshotCacheRef.current.delete(item.path);
+            pendingCommitCount += 1;
           }
           // 异步回写至 IDB，避免后续加载重复产生 N+1 网络请求
           writeDocCache(
@@ -555,10 +759,14 @@ export function useDocumentMetricsAndBacklinks({
             wsId
           );
         }
-        if (changed) {
+        const isFinalChunk = i + HYDRATION_IO_BATCH_SIZE >= pathsToFetch.length;
+        const nowTs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        if (shouldFlushHydrationCommit(pendingCommitCount, nowTs - lastCommitTs, isFinalChunk)) {
           setWorkspaceCachedDocs(new Map(corpusContentRef.current));
+          pendingCommitCount = 0;
+          lastCommitTs = nowTs;
         }
-        if (i + batchSize < pathsToFetch.length) {
+        if (!isFinalChunk) {
           await new Promise<void>((resolve) => window.setTimeout(resolve, 35));
         }
       }
@@ -684,19 +892,17 @@ export function useDocumentMetricsAndBacklinks({
     return indexedDocs;
   }, [currentDoc?.path, otherOpenDocsMap, workspaceCachedDocs, regularFilesList]);
 
+  // 直接消费 deferredHeavyMetrics 单遍扫描产出的稳定标签出现数组，消除重复 extractTagsFromContent 调用
   const currentDocTagOccurrences = useMemo<DocumentTagOccurrence[]>(() => {
     const targetPath = currentDoc?.path;
-    if (!targetPath) return [];
-    const content = effectiveAnalysisContent;
-    const cache = docTagCacheRef.current;
-    const cached = cache.get(targetPath);
-    if (cached && cached.content === content) {
-      return cached.occurrences;
-    }
-    const occurrences = extractTagsFromContent(content);
-    cache.set(targetPath, { content, occurrences });
-    return occurrences;
-  }, [currentDoc?.path, effectiveAnalysisContent]);
+    if (!targetPath) return EMPTY_TAG_OCCURRENCES;
+    const stableOccurrences = deferredHeavyMetrics.tagOccurrences;
+    docTagCacheRef.current.set(targetPath, {
+      content: effectiveAnalysisContent,
+      occurrences: stableOccurrences,
+    });
+    return stableOccurrences;
+  }, [currentDoc?.path, effectiveAnalysisContent, deferredHeavyMetrics.tagOccurrences]);
 
   const workspaceTagIndex = useMemo<WorkspaceTagIndex>(() => {
     const targetPath = currentDoc?.path;
@@ -741,57 +947,111 @@ export function useDocumentMetricsAndBacklinks({
     return nextState;
   }, [currentDoc?.path, effectiveAnalysisContent]);
 
-  const unlinkedMentions = useMemo<UnlinkedMentionItem[]>(() => {
-    const targetPath = currentDoc?.path;
-    const { sig: termsSig, terms } = currentMentionTermsState;
-    if (!targetPath || terms.length === 0) return [];
+  const unlinkedMentionsEnabled = shouldComputeUnlinkedMentions({
+    showOutlineRail,
+    focusMode,
+    isDocumentEditorView: !settingsMaximized,
+    hasTargetDoc: Boolean(currentDoc?.path),
+  });
 
-    const allowedSet = new Set(regularFilesList);
+  const mentionScanInput = useMemo(
+    () =>
+      unlinkedMentionsEnabled
+        ? {
+            targetPath: currentDoc?.path || '',
+            termsState: currentMentionTermsState,
+            otherOpenDocsMap,
+            workspaceCachedDocs,
+            regularFilesList,
+          }
+        : null,
+    [
+      unlinkedMentionsEnabled,
+      currentDoc?.path,
+      currentMentionTermsState,
+      otherOpenDocsMap,
+      workspaceCachedDocs,
+      regularFilesList,
+    ]
+  );
+
+  // 通过 useDeferredValue 将大纲栏可见时的未链接提及扫描移出切页首帧渲染关键路径
+  const deferredMentionScanInput = useDeferredValue(mentionScanInput);
+
+  const unlinkedMentions = useMemo<UnlinkedMentionItem[]>(() => {
+    if (!unlinkedMentionsEnabled || !deferredMentionScanInput) {
+      return EMPTY_UNLINKED_MENTIONS;
+    }
+    const {
+      targetPath,
+      termsState,
+      otherOpenDocsMap: scanOtherOpenDocs,
+      workspaceCachedDocs: scanCachedDocs,
+      regularFilesList: scanRegularFiles,
+    } = deferredMentionScanInput;
+    const { sig: termsSig, terms } = termsState;
+    if (!targetPath || terms.length === 0) return EMPTY_UNLINKED_MENTIONS;
+
+    const allowedSet = new Set(scanRegularFiles);
     const mergedDocs = new Map<string, string>();
 
-    workspaceCachedDocs.forEach((content, docPath) => {
+    scanCachedDocs.forEach((content, docPath) => {
       if (docPath !== targetPath && allowedSet.has(docPath)) {
         mergedDocs.set(docPath, content);
       }
     });
-    otherOpenDocsMap.forEach((content, docPath) => {
+    scanOtherOpenDocs.forEach((content, docPath) => {
       if (docPath !== targetPath) {
         mergedDocs.set(docPath, content);
       }
     });
 
-    const cache = unlinkedMentionCacheRef.current;
+    const lruCache = unlinkedMentionCacheRef.current;
+    const targetBucket = lruCache.touchTarget(termsSig);
+    const snapshotCache = docMentionSnapshotCacheRef.current;
     const results: UnlinkedMentionItem[] = [];
 
     mergedDocs.forEach((content, docPath) => {
       if (!content || docPath === targetPath || !isWikilinkScannableDoc(docPath)) {
         return;
       }
-      const cached = cache.get(docPath);
+      const cached = targetBucket.get(docPath);
       let docItems: UnlinkedMentionItem[];
-      if (cached && cached.termsSig === termsSig && cached.content === content) {
+      if (cached && cached.content === content) {
         docItems = cached.items;
       } else {
+        let snapshot = snapshotCache.get(docPath);
+        if (!snapshot || snapshot.content !== content) {
+          snapshot = prepareUnlinkedMentionDocSnapshot(content);
+          snapshotCache.set(docPath, snapshot);
+        }
         docItems = findUnlinkedMentionsInContent(
           docPath,
           content,
           terms,
-          DEFAULT_MAX_UNLINKED_MENTIONS_PER_DOC
+          DEFAULT_MAX_UNLINKED_MENTIONS_PER_DOC,
+          snapshot
         );
-        cache.set(docPath, { termsSig, content, items: docItems });
+        targetBucket.set(docPath, { content, items: docItems });
       }
       for (const item of docItems) {
         results.push(item);
       }
     });
 
-    // 清理已移出工作区的陈旧缓存键
-    if (cache.size > mergedDocs.size + 32) {
-      for (const cachedPath of cache.keys()) {
-        if (!mergedDocs.has(cachedPath)) {
-          cache.delete(cachedPath);
+    // 清理已移出工作区的陈旧缓存键，确保两级 LRU 与预处理快照缓存均有界
+    const activeDocPathSet = new Set(mergedDocs.keys());
+    lruCache.pruneSourceDocs(activeDocPathSet);
+    if (snapshotCache.size > activeDocPathSet.size + 64) {
+      for (const cachedPath of snapshotCache.keys()) {
+        if (!activeDocPathSet.has(cachedPath)) {
+          snapshotCache.delete(cachedPath);
         }
       }
+    }
+
+    if (results.length === 0) {
+      return EMPTY_UNLINKED_MENTIONS;
     }
 
     results.sort((a, b) => {
@@ -805,13 +1065,7 @@ export function useDocumentMetricsAndBacklinks({
       return results.slice(0, DEFAULT_MAX_UNLINKED_MENTIONS_TOTAL);
     }
     return results;
-  }, [
-    currentDoc?.path,
-    currentMentionTermsState,
-    otherOpenDocsMap,
-    workspaceCachedDocs,
-    regularFilesList,
-  ]);
+  }, [unlinkedMentionsEnabled, deferredMentionScanInput]);
 
   const activeHeadingLine = useMemo(() => {
     if (!docMetrics.headings.length) return -1;

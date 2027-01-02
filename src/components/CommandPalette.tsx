@@ -75,9 +75,9 @@ export const CommandPalette = React.memo(function CommandPalette({
 }) {
   const {
     commandPaletteOpen, setCommandPaletteOpen, commandPaletteMode, setCommandPaletteMode,
-    tree, tabs, activeTabPath, recentFilePaths, starredFilePaths,
+    tree, tabs, activeTabPath, workspaceTagIndex: mainWorkspaceTagIndex, recentFilePaths, starredFilePaths,
     activeWorkspace, dailyNoteFolder, dailyNoteDateFormat,
-    workspaceProviderRef, emitDocCorpusUpdate, subscribeDocCorpusUpdates, toggleWorkspaceTodoItem,
+    workspaceProviderRef, emitDocCorpusUpdate, emitDocCorpusUpdatesBatch, subscribeDocCorpusUpdates, toggleWorkspaceTodoItem,
     darkMode, openFile, openFileAtLocation, textareaRef, uiSpring, uiPopoverTransition,
   } = slice;
 
@@ -237,8 +237,9 @@ export const CommandPalette = React.memo(function CommandPalette({
     activeTabPath,
     activeWorkspace,
     workspaceProviderRef,
+    workspaceTagIndex: mainWorkspaceTagIndex,
     emitDocCorpusUpdate,
-    subscribeDocCorpusUpdates,
+    emitDocCorpusUpdatesBatch,
     query,
   });
 

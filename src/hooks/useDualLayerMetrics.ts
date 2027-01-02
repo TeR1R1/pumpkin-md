@@ -16,8 +16,51 @@ import {
 } from '../utils/typewriterMotionHelpers';
 import { caretVisualStore } from '../stores/caretVisualStore';
 import { cursorMetricsStore } from '../stores/cursorMetricsStore';
-import { detectInlineTagTrigger, isLineInsideCodeFence } from '../utils/tagHelpers';
+import {
+  detectInlineTagTrigger,
+  isLineInsideCodeFence,
+  type InlineTagTriggerMatch,
+} from '../utils/tagHelpers';
 import { useDualLayerHitTesting } from './useDualLayerHitTesting';
+
+export interface ResolveInlineTagTriggerParams {
+  expTagAutocomplete: boolean;
+  currentLineBeforeCursor: string;
+  cursorOffset: number;
+  cursorLine1Based: number;
+  content: string;
+  cachedLineIndex: { content: string; lines: readonly string[] };
+  checkCodeFence?: (lines: readonly string[], lineIdx: number) => boolean;
+  splitLines?: (content: string) => readonly string[];
+}
+
+/**
+ * 击键热路径行内 `#` 标签自动补全触发解析：
+ * 先判定 `expTagAutocomplete` 为真且当前行光标前包含 `#`，否则直接短路跳过 `val.split('\n')` 与代码围栏线性扫描。
+ */
+export function resolveInlineTagTriggerForKeystroke({
+  expTagAutocomplete,
+  currentLineBeforeCursor,
+  cursorOffset,
+  cursorLine1Based,
+  content,
+  cachedLineIndex,
+  checkCodeFence = isLineInsideCodeFence,
+  splitLines = (text: string) => text.split('\n'),
+}: ResolveInlineTagTriggerParams): InlineTagTriggerMatch | null {
+  if (!expTagAutocomplete || !currentLineBeforeCursor.includes('#')) {
+    return null;
+  }
+  const docLinesForTag =
+    content === cachedLineIndex.content
+      ? cachedLineIndex.lines
+      : splitLines(content);
+  return detectInlineTagTrigger(
+    currentLineBeforeCursor,
+    cursorOffset,
+    checkCodeFence(docLinesForTag, Math.max(0, cursorLine1Based - 1))
+  );
+}
 
 export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
   const {
@@ -522,16 +565,14 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
           }));
         } else {
           setWikilinkMenuState(null);
-          const idxObjForTag = docLineIndexRef.current;
-          const docLinesForTag =
-            val === idxObjForTag.content ? idxObjForTag.lines : val.split('\n');
-          const tagTrigger = expTagAutocomplete
-            ? detectInlineTagTrigger(
-                currentLineBeforeCursor,
-                start,
-                isLineInsideCodeFence(docLinesForTag, Math.max(0, sLine - 1))
-              )
-            : null;
+          const tagTrigger = resolveInlineTagTriggerForKeystroke({
+            expTagAutocomplete,
+            currentLineBeforeCursor,
+            cursorOffset: start,
+            cursorLine1Based: sLine,
+            content: val,
+            cachedLineIndex: docLineIndexRef.current,
+          });
           if (tagTrigger) {
             const rect = getLineScreenAnchor(sLine);
             const xPos = rect

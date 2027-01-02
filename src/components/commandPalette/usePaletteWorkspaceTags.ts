@@ -12,7 +12,6 @@ import {
 import { getWorkspaceCorpusSnapshot } from '../../hooks/useDocumentMetricsAndBacklinks';
 import { normalizeDocumentContent } from '../../utils/markdownGrammar';
 import {
-  buildWorkspaceTagIndex,
   extractTagsFromContent,
   queryWorkspaceTagMatches,
   type DocumentTagOccurrence,
@@ -23,6 +22,14 @@ import {
 } from '../../utils/tagHelpers';
 
 const TEXT_DOC_EXT_RE = /\.(md|markdown|txt)$/i;
+
+const EMPTY_PALETTE_TAG_INDEX: WorkspaceTagIndex = Object.freeze({
+  tagMap: new Map(),
+  flatTags: [],
+  tree: [],
+  totalOccurrences: 0,
+  totalDocs: 0,
+});
 
 export type PaletteTagRow =
   | {
@@ -53,8 +60,9 @@ export interface UsePaletteWorkspaceTagsOptions {
   activeTabPath: string | null;
   activeWorkspace: WorkspaceDescriptor;
   workspaceProviderRef: React.MutableRefObject<WorkspaceProvider>;
-  emitDocCorpusUpdate: (event: DocCorpusUpdateEvent) => void;
-  subscribeDocCorpusUpdates: (listener: (event: DocCorpusUpdateEvent) => void) => () => void;
+  workspaceTagIndex: WorkspaceTagIndex;
+  emitDocCorpusUpdate?: (event: DocCorpusUpdateEvent) => void;
+  emitDocCorpusUpdatesBatch?: (events: readonly DocCorpusUpdateEvent[]) => void;
   query: string;
 }
 
@@ -115,18 +123,20 @@ export interface HydratePaletteMissingTagDocsOptions {
   provider: Pick<WorkspaceProvider, 'readFile'>;
   localFetched: Map<string, string>;
   isStale: () => boolean;
-  emitDocCorpusUpdate: (event: DocCorpusUpdateEvent) => void;
+  emitDocCorpusUpdate?: (event: DocCorpusUpdateEvent) => void;
+  emitDocCorpusUpdatesBatch?: (events: readonly DocCorpusUpdateEvent[]) => void;
   onBatchApplied?: () => void;
   batchSize?: number;
   maxCacheLength?: number;
 }
 
 /**
- * 按批（默认 6 篇）水合缺失路径的标签语料：
+ * 按批（默认 12 篇）水合缺失路径的标签语料：
  * 1. 读盘前先检查 `readDocCacheAsync(filePath, wsId)`，若存在 `dirty: true` 本地草稿则直接复用草稿内容参与索引，
  *    不执行 `dirty: false` 覆写，也不向共享语料广播磁盘旧版覆盖草稿；
  * 2. 若不存在脏草稿，再读取磁盘并携带 `preserveDirty: true` 写入缓存；
- * 3. 全程通过 `isStale()` 校验取消/工作区切换/epoch，防止旧水合结果串入当前工作区。
+ * 3. 每批非脏草稿文档合并为单次批量语料广播（`emitDocCorpusUpdatesBatch`），避免逐篇触发全库克隆与重建；
+ * 4. 全程通过 `isStale()` 校验取消/工作区切换/epoch，防止旧水合结果串入当前工作区。
  */
 export async function hydratePaletteMissingTagDocs({
   missingPaths,
@@ -135,8 +145,9 @@ export async function hydratePaletteMissingTagDocs({
   localFetched,
   isStale,
   emitDocCorpusUpdate,
+  emitDocCorpusUpdatesBatch,
   onBatchApplied,
-  batchSize = 6,
+  batchSize = 12,
   maxCacheLength = DEFAULT_CLEAN_CACHE_MAX_LENGTH,
 }: HydratePaletteMissingTagDocsOptions): Promise<void> {
   for (let i = 0; i < missingPaths.length; i += batchSize) {
@@ -171,6 +182,7 @@ export async function hydratePaletteMissingTagDocs({
     if (isStale()) return;
 
     let addedAny = false;
+    const batchCorpusEvents: DocCorpusUpdateEvent[] = [];
     for (const item of results) {
       if (!item || isStale()) continue;
       localFetched.set(item.path, item.content);
@@ -196,12 +208,21 @@ export async function hydratePaletteMissingTagDocs({
         });
       });
       if (isStale()) return;
-      emitDocCorpusUpdate({
+      batchCorpusEvents.push({
         workspaceId: wsId,
         path: item.path,
         content: item.content,
         mtimeMs: item.mtimeMs,
       });
+    }
+    if (batchCorpusEvents.length > 0 && !isStale()) {
+      if (emitDocCorpusUpdatesBatch) {
+        emitDocCorpusUpdatesBatch(batchCorpusEvents);
+      } else if (emitDocCorpusUpdate) {
+        for (const event of batchCorpusEvents) {
+          emitDocCorpusUpdate(event);
+        }
+      }
     }
     if (addedAny && !isStale()) {
       onBatchApplied?.();
@@ -268,8 +289,9 @@ export function collectPaletteTagDocs({
 }
 
 /**
- * 命令面板「标签」页签全库增量标签索引与层级浏览钩子：
- * 复用 `getWorkspaceCorpusSnapshot`，仅对未缓存文档按需小批次增量水合，并按路径缓存解析结果。
+ * 命令面板「标签」页签全库标签层级浏览钩子：
+ * 直接复用主链路 `useDocumentMetricsAndBacklinks` 产出的单一 `workspaceTagIndex`，
+ * 仅在面板打开时对尚未水合的缺失文件触发按批水合与单批次合并广播，并负责层级展开/折叠与关键词过滤。
  */
 export function usePaletteWorkspaceTags({
   commandPaletteOpen,
@@ -279,8 +301,9 @@ export function usePaletteWorkspaceTags({
   activeTabPath,
   activeWorkspace,
   workspaceProviderRef,
+  workspaceTagIndex: mainWorkspaceTagIndex,
   emitDocCorpusUpdate,
-  subscribeDocCorpusUpdates,
+  emitDocCorpusUpdatesBatch,
   query,
 }: UsePaletteWorkspaceTagsOptions) {
   const [tagsLoading, setTagsLoading] = useState(false);
@@ -290,12 +313,8 @@ export function usePaletteWorkspaceTags({
   }));
   const autoExpandedSingleTagRef = useRef<string | null>(null);
   const localFetchedRef = useRef<Map<string, string>>(new Map());
-  const parsedTagCacheRef = useRef<
-    Map<string, { content: string; occurrences: DocumentTagOccurrence[] }>
-  >(new Map());
   const localWorkspaceIdRef = useRef<string>(activeWorkspace.id);
   const workspaceEpochRef = useRef<number>(0);
-  const [corpusVersion, setCorpusVersion] = useState(0);
   const normalizedQuery = query.replace(/^#/, '').trim().toLowerCase();
 
   useEffect(() => {
@@ -303,9 +322,7 @@ export function usePaletteWorkspaceTags({
       localWorkspaceIdRef.current = activeWorkspace.id;
       workspaceEpochRef.current += 1;
       localFetchedRef.current = new Map();
-      parsedTagCacheRef.current.clear();
       setTagExpandState({ expanded: new Set(), collapsed: new Set() });
-      setCorpusVersion((v) => v + 1);
     }
   }, [activeWorkspace.id]);
 
@@ -324,22 +341,6 @@ export function usePaletteWorkspaceTags({
   }, [normalizedQuery]);
 
   const isTagsActive = commandPaletteOpen && commandPaletteMode === 'tags';
-
-  useEffect(() => {
-    if (!isTagsActive) return;
-    const wsId = activeWorkspace.id;
-    const sharedSnapshot = getWorkspaceCorpusSnapshot(wsId);
-    for (const path of Array.from(localFetchedRef.current.keys())) {
-      if (sharedSnapshot.has(path)) {
-        localFetchedRef.current.delete(path);
-      }
-    }
-    return subscribeDocCorpusUpdates((update) => {
-      if (update.workspaceId !== wsId) return;
-      localFetchedRef.current.set(update.path, update.content);
-      setCorpusVersion((v) => v + 1);
-    });
-  }, [isTagsActive, activeWorkspace.id, subscribeDocCorpusUpdates]);
 
   useEffect(() => {
     if (!isTagsActive) {
@@ -382,9 +383,7 @@ export function usePaletteWorkspaceTags({
         localFetched: localFetchedRef.current,
         isStale,
         emitDocCorpusUpdate,
-        onBatchApplied: () => {
-          setCorpusVersion((v) => v + 1);
-        },
+        emitDocCorpusUpdatesBatch,
       });
       if (!isStale()) {
         setTagsLoading(false);
@@ -402,30 +401,10 @@ export function usePaletteWorkspaceTags({
     activeWorkspace.id,
     workspaceProviderRef,
     emitDocCorpusUpdate,
+    emitDocCorpusUpdatesBatch,
   ]);
 
-  const workspaceTagIndex = useMemo<WorkspaceTagIndex>(() => {
-    if (!isTagsActive) {
-      return {
-        tagMap: new Map(),
-        flatTags: [],
-        tree: [],
-        totalOccurrences: 0,
-        totalDocs: 0,
-      };
-    }
-
-    const sharedSnapshot = getWorkspaceCorpusSnapshot(activeWorkspace.id);
-    const docs = collectPaletteTagDocs({
-      allFiles,
-      tabs,
-      sharedSnapshot,
-      localFetched: localFetchedRef.current,
-      parsedTagCache: parsedTagCacheRef.current,
-    });
-
-    return buildWorkspaceTagIndex(docs);
-  }, [isTagsActive, allFiles, tabs, activeWorkspace.id, corpusVersion]);
+  const workspaceTagIndex = isTagsActive ? mainWorkspaceTagIndex : EMPTY_PALETTE_TAG_INDEX;
 
   const toggleTagExpanded = useCallback((tag: string) => {
     const key = tag.toLowerCase();

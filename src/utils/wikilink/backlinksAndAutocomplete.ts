@@ -397,8 +397,55 @@ function collectProtectedInlineRanges(
 
 const INLINE_HASH_TAG_RE = /(?:^|[^\w/])(#[\u4e00-\u9fa5A-Za-z0-9_-]+)/g;
 
+/**
+ * 覆盖所有可能触发受保护行内语法区间的字符或协议前缀：
+ * 反引号、`[`、`!`、`$`、`#`、`@`、`<`、`*`、`=`、`~`、`http://`、`https://`。
+ * 若候选行不包含其中任何一项，则必无受保护区间，可直接全行扫描跳过行内词法分词。
+ */
+const UNLINKED_MENTION_INLINE_SYNTAX_RE = /[`[!$#@<*=~]|https?:\/\//i;
+
+export function hasPotentialProtectedInlineSyntax(line: string): boolean {
+  return UNLINKED_MENTION_INLINE_SYNTAX_RE.test(line);
+}
+
+export interface UnlinkedMentionDocSnapshot {
+  readonly content: string;
+  readonly contentLower: string;
+  readonly lines: readonly string[];
+  readonly fmEndLine: number;
+  readonly lineStartOffsets: readonly number[];
+}
+
+/**
+ * 预计算单篇文档的未链接提及扫描快照（整篇小写文本、行数组、Frontmatter 结束行与每行字符起始偏移），
+ * 供语料缓存按 `content` 引用生命周期跨目标文档复用。
+ */
+export function prepareUnlinkedMentionDocSnapshot(
+  content: string
+): UnlinkedMentionDocSnapshot {
+  const contentLower = content.toLowerCase();
+  const lines = content.split('\n');
+  const fmEndLine = findYamlFrontmatterEndLine(lines);
+  const lineStartOffsets = new Array<number>(lines.length);
+  let offset = 0;
+  for (let i = 0; i < lines.length; i++) {
+    lineStartOffsets[i] = offset;
+    offset += lines[i].length + 1;
+  }
+  return {
+    content,
+    contentLower,
+    lines,
+    fmEndLine,
+    lineStartOffsets,
+  };
+}
+
 function buildScannableLineSpans(line: string): Array<[number, number]> {
   if (!line) return [];
+  if (!UNLINKED_MENTION_INLINE_SYNTAX_RE.test(line)) {
+    return [[0, line.length]];
+  }
   const protectedRanges: Array<[number, number]> = [];
   collectProtectedInlineRanges(line, 0, protectedRanges);
   if (line.includes('#')) {
@@ -445,19 +492,23 @@ function buildScannableLineSpans(line: string): Array<[number, number]> {
  * 在单篇文档正文中扫描词法安全的未链接提及：
  * - 跳过前置 YAML Frontmatter、围栏代码块、多行数学块、引用链接定义及行内代码/双链/链接/图片/公式/URL/标签；
  * - ASCII 词项启用词边界校验且英文忽略大小写，中文及混合词项支持自然边界匹配；
- * - 按词长降序优先匹配并避免重叠，受 `maxPerDoc` 上限保护。
+ * - 按词长降序优先匹配并避免重叠，受 `maxPerDoc` 上限保护；
+ * - 支持传入 `preprocessed` 文档预处理快照复用整篇小写化、切行、Frontmatter 边界与行偏移。
  */
 export function findUnlinkedMentionsInContent(
   sourcePath: string,
   content: string,
   terms: readonly UnlinkedMentionTerm[],
-  maxPerDoc = DEFAULT_MAX_UNLINKED_MENTIONS_PER_DOC
+  maxPerDoc = DEFAULT_MAX_UNLINKED_MENTIONS_PER_DOC,
+  preprocessed?: UnlinkedMentionDocSnapshot
 ): UnlinkedMentionItem[] {
   if (!sourcePath || !content || terms.length === 0 || maxPerDoc <= 0) {
     return [];
   }
 
-  const contentLower = content.toLowerCase();
+  const snapshot =
+    preprocessed && preprocessed.content === content ? preprocessed : null;
+  const contentLower = snapshot ? snapshot.contentLower : content.toLowerCase();
   let anyTermPresent = false;
   for (const t of terms) {
     if (contentLower.includes(t.termLower)) {
@@ -475,13 +526,21 @@ export function findUnlinkedMentionsInContent(
     endsWithAsciiWord: isAsciiWordCharCode(t.term.charCodeAt(t.term.length - 1)),
   }));
 
-  const lines = content.split('\n');
-  const fmEndLine = findYamlFrontmatterEndLine(lines);
+  const lines = snapshot ? snapshot.lines : content.split('\n');
+  const fmEndLine = snapshot ? snapshot.fmEndLine : findYamlFrontmatterEndLine(lines);
   const startLineIdx = fmEndLine >= 0 ? fmEndLine + 1 : 0;
+  const canSliceContentLower = contentLower.length === content.length;
 
   let lineStartOffset = 0;
-  for (let i = 0; i < startLineIdx; i++) {
-    lineStartOffset += lines[i].length + 1;
+  if (snapshot) {
+    lineStartOffset =
+      startLineIdx < snapshot.lineStartOffsets.length
+        ? snapshot.lineStartOffsets[startLineIdx]
+        : content.length;
+  } else {
+    for (let i = 0; i < startLineIdx; i++) {
+      lineStartOffset += lines[i].length + 1;
+    }
   }
 
   const sourceName = getDocFileName(sourcePath);
@@ -493,20 +552,23 @@ export function findUnlinkedMentionsInContent(
 
   for (let i = startLineIdx; i < lines.length; i++) {
     const line = lines[i];
+    const currentLineOffset = snapshot ? snapshot.lineStartOffsets[i] : lineStartOffset;
     const fenceStep = advanceCodeFenceState(activeFence, line);
     activeFence = fenceStep.nextState;
     if (fenceStep.isFenceLine) {
-      lineStartOffset += line.length + 1;
+      if (!snapshot) lineStartOffset += line.length + 1;
       continue;
     }
     if (activeFence === null && DISPLAY_MATH_FENCE_RE.test(line)) {
       inDisplayMath = !inDisplayMath;
-      lineStartOffset += line.length + 1;
+      if (!snapshot) lineStartOffset += line.length + 1;
       continue;
     }
 
     if (activeFence === null && !inDisplayMath && line.trim().length > 0 && !REF_LINK_DEF_RE.test(line)) {
-      const lineLower = line.toLowerCase();
+      const lineLower = canSliceContentLower
+        ? contentLower.slice(currentLineOffset, currentLineOffset + line.length)
+        : line.toLowerCase();
       let lineHasCandidate = false;
       for (const t of preparedTerms) {
         if (lineLower.includes(t.termLower)) {
@@ -516,7 +578,9 @@ export function findUnlinkedMentionsInContent(
       }
 
       if (lineHasCandidate) {
-        const spans = buildScannableLineSpans(line);
+        const spans = UNLINKED_MENTION_INLINE_SYNTAX_RE.test(line)
+          ? buildScannableLineSpans(line)
+          : ([[0, line.length]] as Array<[number, number]>);
         const lineMatches: Array<{
           start: number;
           end: number;
@@ -525,7 +589,10 @@ export function findUnlinkedMentionsInContent(
         }> = [];
 
         for (const [spanStart, spanEnd] of spans) {
-          const spanLower = lineLower.slice(spanStart, spanEnd);
+          const spanLower =
+            spanStart === 0 && spanEnd === line.length
+              ? lineLower
+              : lineLower.slice(spanStart, spanEnd);
           const claimed: Array<[number, number]> = [];
 
           for (const t of preparedTerms) {
@@ -588,7 +655,7 @@ export function findUnlinkedMentionsInContent(
               sourceName,
               sourceTitle,
               line: i + 1,
-              offset: lineStartOffset + m.start,
+              offset: currentLineOffset + m.start,
               length: m.end - m.start,
               matchedText: m.matchedText,
               isAliasMatch: m.isAliasMatch,
@@ -602,7 +669,7 @@ export function findUnlinkedMentionsInContent(
       }
     }
 
-    lineStartOffset += line.length + 1;
+    if (!snapshot) lineStartOffset += line.length + 1;
   }
 
   return results;

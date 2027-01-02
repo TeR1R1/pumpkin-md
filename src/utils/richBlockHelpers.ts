@@ -6,6 +6,10 @@ import {
 import {
   extractFrontmatterTagOccurrences,
   extractInlineTagsFromLine,
+  isClosingCodeFence,
+  matchCodeFenceOpen,
+  type CodeFenceMarker,
+  type DocumentTagOccurrence,
   type DocumentTagSource,
 } from './tagHelpers';
 
@@ -165,6 +169,7 @@ export interface EnhancedDocStats {
   readingTimeMinutes: number;
   tagMap: Map<string, TagGroupInfo>;
   tagList: TagGroupInfo[];
+  tagOccurrences: DocumentTagOccurrence[];
 }
 
 function isWhitespaceCharCode(code: number): boolean {
@@ -196,10 +201,11 @@ export function analyzeWordCountAndTags(lines: string[]): EnhancedDocStats {
   let nonSpaceChars = 0;
   let cjkChars = 0;
   let enWords = 0;
-  let inCodeFence = false;
+  let activeFence: CodeFenceMarker | null = null;
   const tagMap = new Map<string, TagGroupInfo>();
   const { endLineIdx: frontmatterEndLineIdx, occurrences: fmTagOccurrences } =
     extractFrontmatterTagOccurrences(lines);
+  const tagOccurrences: DocumentTagOccurrence[] = [...fmTagOccurrences];
 
   for (const occ of fmTagOccurrences) {
     let group = tagMap.get(occ.tag);
@@ -225,20 +231,33 @@ export function analyzeWordCountAndTags(lines: string[]): EnhancedDocStats {
       firstNonWs++;
     }
 
-    const isFenceLine =
-      firstNonWs + 2 < len &&
-      line.charCodeAt(firstNonWs) === 96 /* ` */ &&
-      line.charCodeAt(firstNonWs + 1) === 96 &&
-      line.charCodeAt(firstNonWs + 2) === 96;
+    if (i > frontmatterEndLineIdx) {
+      const firstCode = firstNonWs < len ? line.charCodeAt(firstNonWs) : 0;
+      const mayBeFence =
+        firstNonWs + 2 < len && (firstCode === 96 /* ` */ || firstCode === 126 /* ~ */);
 
-    if (isFenceLine) {
-      for (let j = firstNonWs; j < len; j++) {
-        if (!isWhitespaceCharCode(line.charCodeAt(j))) {
-          nonSpaceChars++;
+      if (activeFence) {
+        if (mayBeFence && isClosingCodeFence(line, activeFence.char, activeFence.length)) {
+          for (let j = firstNonWs; j < len; j++) {
+            if (!isWhitespaceCharCode(line.charCodeAt(j))) {
+              nonSpaceChars++;
+            }
+          }
+          activeFence = null;
+          continue;
+        }
+      } else if (mayBeFence) {
+        const openedFence = matchCodeFenceOpen(line);
+        if (openedFence) {
+          for (let j = firstNonWs; j < len; j++) {
+            if (!isWhitespaceCharCode(line.charCodeAt(j))) {
+              nonSpaceChars++;
+            }
+          }
+          activeFence = openedFence;
+          continue;
         }
       }
-      inCodeFence = !inCodeFence;
-      continue;
     }
 
     let inLatinWord = false;
@@ -281,11 +300,17 @@ export function analyzeWordCountAndTags(lines: string[]): EnhancedDocStats {
       }
     }
 
-    if (!inCodeFence && hasHash && i > frontmatterEndLineIdx) {
+    if (activeFence === null && hasHash && i > frontmatterEndLineIdx) {
       const inlineTags = extractInlineTagsFromLine(line);
       if (inlineTags.length > 0) {
         const trimmedSnippet = line.trim().slice(0, 110);
         for (const tag of inlineTags) {
+          tagOccurrences.push({
+            tag,
+            line: i + 1,
+            snippet: trimmedSnippet,
+            source: 'inline',
+          });
           let group = tagMap.get(tag);
           if (!group) {
             group = { tag, count: 0, occurrences: [] };
@@ -317,6 +342,7 @@ export function analyzeWordCountAndTags(lines: string[]): EnhancedDocStats {
     readingTimeMinutes,
     tagMap,
     tagList,
+    tagOccurrences,
   };
 }
 
