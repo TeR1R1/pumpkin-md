@@ -15,9 +15,10 @@
   /* 统一由浏览器合成线程接管内部可滚动容器的边界防穿透，替代全局非被动 wheel 监听器 */
   .overflow-y-auto,
   .overflow-y-scroll,
+  .overflow-x-auto,
+  .overflow-x-scroll,
   .overflow-auto,
-  .overflow-scroll,
-  .overflow-x-auto {
+  .overflow-scroll {
     overscroll-behavior: contain;
   }
 
