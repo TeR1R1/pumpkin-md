@@ -213,6 +213,15 @@ export function createSseHub(
   const registerClient = (req: express.Request, res: express.Response): void => {
     if (res.writableEnded || res.destroyed) return;
 
+    // Express 的 app.get 默认同时匹配 HEAD，快速返回 SSE 响应头并结束响应，避免泄露连接槽位或挂死保活连接
+    if (req.method === 'HEAD') {
+      res.setHeader('Content-Type', 'text/event-stream');
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
+      res.setHeader('X-Accel-Buffering', 'no');
+      res.status(200).end();
+      return;
+    }
+
     const clientId = normalizeClientId(req.query?.clientId);
     // 相同 clientId 重连时先释放并关闭旧连接，避免无效句柄累积
     if (clientId) {
