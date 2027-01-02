@@ -11,6 +11,7 @@ export {
   isResettableCardId,
   isCardModified,
   countModifiedPrefs,
+  type PrefKeyRef,
   type ResettableSettingCardId,
 } from './cardPrefMapping';
 export {

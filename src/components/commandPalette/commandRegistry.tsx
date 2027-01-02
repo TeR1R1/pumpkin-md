@@ -825,21 +825,38 @@ export function buildCommandItems({
         return ta && ta.selectionEnd > ta.selectionStart ? '整篇文档' : undefined;
       })(),
       icon: <Sparkles className="w-4 h-4" />,
-      run: async () => {
+      run: () => {
         closePalette(true);
         if (!activeTabPath) {
           showToast('当前没有打开中的文档');
           return;
         }
-        const res = await formatDocumentTypography?.();
-        if (!res) {
-          showToast('当前没有打开中的文档');
-          return;
-        }
-        if (res.changeCount > 0) {
-          showToast(`已整理 ${res.changeCount} 处排版（按 Ctrl+Z 撤销）`);
+        const handleDocFormatResult = (
+          res: Awaited<ReturnType<NonNullable<typeof formatDocumentTypography>>> | undefined
+        ) => {
+          if (!res) {
+            showToast('当前没有打开中的文档');
+            return;
+          }
+          if (res.changeCount > 0) {
+            showToast(`已整理 ${res.changeCount} 处排版（按 Ctrl+Z 撤销）`);
+          } else {
+            showToast('当前文档排版整齐，无需调整');
+          }
+        };
+        const maybeResult = formatDocumentTypography?.();
+        if (maybeResult && typeof (maybeResult as PromiseLike<unknown>).then === 'function') {
+          void Promise.resolve(maybeResult)
+            .then(handleDocFormatResult)
+            .catch(() => {
+              showToast('排版引擎加载失败，请重试');
+            });
         } else {
-          showToast('当前文档排版整齐，无需调整');
+          handleDocFormatResult(
+            maybeResult as unknown as
+              | Awaited<ReturnType<NonNullable<typeof formatDocumentTypography>>>
+              | undefined
+          );
         }
       },
     },
@@ -855,17 +872,34 @@ export function buildCommandItems({
           keywords: '选区 排版 整理 盘古 盘古之白 格式化 局部 typography pangu selection format',
           badge: '当前选区',
           icon: <Sparkles className="w-4 h-4" />,
-          run: async () => {
+          run: () => {
             closePalette(true);
-            const res = await formatSelectionTypography?.();
-            if (!res) {
-              showToast('当前没有打开中的文档');
-              return;
-            }
-            if (res.changeCount > 0) {
-              showToast(`已整理选区 ${res.changeCount} 处排版（按 Ctrl+Z 撤销）`);
+            const handleSelFormatResult = (
+              res: Awaited<ReturnType<NonNullable<typeof formatSelectionTypography>>> | undefined
+            ) => {
+              if (!res) {
+                showToast('当前没有打开中的文档');
+                return;
+              }
+              if (res.changeCount > 0) {
+                showToast(`已整理选区 ${res.changeCount} 处排版（按 Ctrl+Z 撤销）`);
+              } else {
+                showToast('当前选区排版整齐，无需调整');
+              }
+            };
+            const maybeResult = formatSelectionTypography?.();
+            if (maybeResult && typeof (maybeResult as PromiseLike<unknown>).then === 'function') {
+              void Promise.resolve(maybeResult)
+                .then(handleSelFormatResult)
+                .catch(() => {
+                  showToast('排版引擎加载失败，请重试');
+                });
             } else {
-              showToast('当前选区排版整齐，无需调整');
+              handleSelFormatResult(
+                maybeResult as unknown as
+                  | Awaited<ReturnType<NonNullable<typeof formatSelectionTypography>>>
+                  | undefined
+              );
             }
           },
         },

@@ -30,13 +30,18 @@ export interface ResolveInlineTagTriggerParams {
   cursorLine1Based: number;
   content: string;
   cachedLineIndex: { content: string; lines: readonly string[] };
+  cachedBlockMeta?: {
+    inCodeFlags: readonly boolean[];
+    isFenceLineFlags: readonly boolean[];
+  } | null;
   checkCodeFence?: (lines: readonly string[], lineIdx: number) => boolean;
   splitLines?: (content: string) => readonly string[];
 }
 
 /**
  * 击键热路径行内 `#` 标签自动补全触发解析：
- * 先判定 `expTagAutocomplete` 为真且当前行光标前包含 `#`，否则直接短路跳过 `val.split('\n')` 与代码围栏线性扫描。
+ * 先判定 `expTagAutocomplete` 为真且当前行光标前包含 `#`，否则直接短路跳过 `val.split('\n')` 与代码围栏线性扫描；
+ * 当内容与 `cachedLineIndex.content` 同步且已提供 `cachedBlockMeta` 时，直接 O(1) 读取 `inCodeFlags` / `isFenceLineFlags`。
  */
 export function resolveInlineTagTriggerForKeystroke({
   expTagAutocomplete,
@@ -45,21 +50,30 @@ export function resolveInlineTagTriggerForKeystroke({
   cursorLine1Based,
   content,
   cachedLineIndex,
+  cachedBlockMeta,
   checkCodeFence = isLineInsideCodeFence,
   splitLines = (text: string) => text.split('\n'),
 }: ResolveInlineTagTriggerParams): InlineTagTriggerMatch | null {
   if (!expTagAutocomplete || !currentLineBeforeCursor.includes('#')) {
     return null;
   }
-  const docLinesForTag =
-    content === cachedLineIndex.content
-      ? cachedLineIndex.lines
-      : splitLines(content);
-  return detectInlineTagTrigger(
-    currentLineBeforeCursor,
-    cursorOffset,
-    checkCodeFence(docLinesForTag, Math.max(0, cursorLine1Based - 1))
-  );
+  const lineIdx = Math.max(0, cursorLine1Based - 1);
+  const isSynced = content === cachedLineIndex.content;
+  let inCodeFence: boolean;
+  if (
+    isSynced &&
+    cachedBlockMeta &&
+    lineIdx < cachedBlockMeta.inCodeFlags.length &&
+    lineIdx < cachedBlockMeta.isFenceLineFlags.length
+  ) {
+    inCodeFence = Boolean(
+      cachedBlockMeta.inCodeFlags[lineIdx] || cachedBlockMeta.isFenceLineFlags[lineIdx]
+    );
+  } else {
+    const docLinesForTag = isSynced ? cachedLineIndex.lines : splitLines(content);
+    inCodeFence = checkCodeFence(docLinesForTag, lineIdx);
+  }
+  return detectInlineTagTrigger(currentLineBeforeCursor, cursorOffset, inCodeFence);
 }
 
 export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
@@ -114,6 +128,27 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
 
   const typewriterScrollTargetRef = useRef<number | null>(null);
   const suppressSmoothCaretRafRef = useRef<number | null>(null);
+  const deferredProxyStyleDepthRef = useRef<number>(0);
+  const pendingDeferredProxyStyleRef = useRef<{ left: string; top: string } | null>(null);
+
+  const beginDeferredProxyStyleWrite = useCallback(() => {
+    deferredProxyStyleDepthRef.current += 1;
+  }, []);
+
+  const flushDeferredProxyStyleWrite = useCallback(() => {
+    if (deferredProxyStyleDepthRef.current > 0) {
+      deferredProxyStyleDepthRef.current -= 1;
+    }
+    if (deferredProxyStyleDepthRef.current > 0) return;
+    const pending = pendingDeferredProxyStyleRef.current;
+    if (!pending) return;
+    pendingDeferredProxyStyleRef.current = null;
+    const taEl = textareaRef.current;
+    if (!taEl || isComposingRef.current) return;
+    const s = taEl.style;
+    if (s.left !== pending.left) s.left = pending.left;
+    if (s.top !== pending.top) s.top = pending.top;
+  }, [textareaRef, isComposingRef]);
 
   const suppressSmoothCaretForCurrentFrame = useCallback(() => {
     caretVisualStore.setSuppressSmoothTransition(true);
@@ -410,7 +445,8 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
       ta: EditorTextareaLike,
       isTypingEvent = false,
       shouldEnsureCaretVisible = false,
-      forceSyncTypewriterScroll = false
+      forceSyncTypewriterScroll = false,
+      deferProxyStyleWrite = false
     ) => {
       const val = ta.value;
       const start = ta.selectionStart || 0;
@@ -572,6 +608,7 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
             cursorLine1Based: sLine,
             content: val,
             cachedLineIndex: docLineIndexRef.current,
+            cachedBlockMeta: docBlockMetaRef.current,
           });
           if (tagTrigger) {
             const rect = getLineScreenAnchor(sLine);
@@ -764,11 +801,22 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
         }
       }
 
-      // 统一写阶段：所有同步几何读取完成后再落盘代理 <textarea> 坐标，且仅在目标像素值变化时写入
-      if (pendingProxyLeft && textareaRef.current) {
-        const s = textareaRef.current.style;
-        if (s.left !== pendingProxyLeft) s.left = pendingProxyLeft;
-        if (s.top !== pendingProxyTop) s.top = pendingProxyTop;
+      // 统一写阶段：所有同步几何读取完成后再落盘代理 <textarea> 坐标，且仅在目标像素值变化时写入；
+      // 若处于延迟提交作用域内，则仅暂存最新坐标，待外层 useLayoutEffect 全部几何读取完成后由 flushDeferredProxyStyleWrite 统一落盘
+      if (pendingProxyLeft) {
+        if (deferProxyStyleWrite || deferredProxyStyleDepthRef.current > 0) {
+          pendingDeferredProxyStyleRef.current = {
+            left: pendingProxyLeft,
+            top: pendingProxyTop,
+          };
+        } else {
+          pendingDeferredProxyStyleRef.current = null;
+          if (textareaRef.current) {
+            const s = textareaRef.current.style;
+            if (s.left !== pendingProxyLeft) s.left = pendingProxyLeft;
+            if (s.top !== pendingProxyTop) s.top = pendingProxyTop;
+          }
+        }
       }
     },
     [
@@ -816,6 +864,8 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
     }
     setEditorFocused(false);
     pendingTypingCaretSyncRef.current = false;
+    deferredProxyStyleDepthRef.current = 0;
+    pendingDeferredProxyStyleRef.current = null;
 
     setCursorLine(1);
     setCursorCol(1);
@@ -837,6 +887,8 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
     desiredCaretXRef.current = null;
     lastCaretPosRef.current = null;
     lastMetricsTicketRef.current = '';
+    deferredProxyStyleDepthRef.current = 0;
+    pendingDeferredProxyStyleRef.current = null;
 
     const targetPath = activeTabPath;
     const savedScroll = targetPath ? editorState.docScrollPositionsRef.current[targetPath] : undefined;
@@ -882,6 +934,8 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
     measureSingleLineCaretRect,
     triggerCaretVisualActivity,
     updateCursorAndSelectionMetrics,
+    beginDeferredProxyStyleWrite,
+    flushDeferredProxyStyleWrite,
     findLineIdxAtClientY,
     findHoverTargetsAtClientPoint,
     getRawOffsetFromVisualPoint,

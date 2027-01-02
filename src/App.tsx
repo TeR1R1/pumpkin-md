@@ -258,10 +258,10 @@ export default function App() {
     if (!editorState.autoFormatOnSave) return null;
     if (filePath !== editorState.activeTabPathRef.current) return null;
     const res = await editorCommands.formatDocumentTypography({ preserveFocus: true });
-    if (res) {
+    if (res && res.changed && res.changeCount > 0) {
       return res.content;
     }
-    return contentToSave;
+    return res ? res.content : contentToSave;
   };
   const versionHistory = useVersionHistory({
     editorState,
@@ -637,14 +637,19 @@ export default function App() {
     }
   }, [textareaRef, lastPushActionRef, actions, editorState.highlightPreRef, editorState.getLineDomElement]);
 
-  const handleFormatSelectionTypography = useCallback(async () => {
-    const res = await actions.formatSelectionTypography();
-    if (!res) return;
-    if (res.changeCount > 0) {
-      actions.showToast(`已整理选区 ${res.changeCount} 处排版（按 Ctrl+Z 撤销）`);
-    } else {
-      actions.showToast('当前选区排版整齐，无需调整');
-    }
+  const handleFormatSelectionTypography = useCallback(() => {
+    void Promise.resolve(actions.formatSelectionTypography())
+      .then((res) => {
+        if (!res) return;
+        if (res.changeCount > 0) {
+          actions.showToast(`已整理选区 ${res.changeCount} 处排版（按 Ctrl+Z 撤销）`);
+        } else {
+          actions.showToast('当前选区排版整齐，无需调整');
+        }
+      })
+      .catch(() => {
+        actions.showToast('排版引擎加载失败，请重试');
+      });
   }, [actions]);
 
   const handleFormatTable = useCallback(() => {

@@ -70,11 +70,11 @@ export default defineConfig(() => {
               {
                 name: 'shared-core',
                 test: /src[\\/](theme|constants|contexts)[\\/]|src[\\/]utils[\\/](textHelpers|markdownGrammar|prefValidation|safeStorage|wikilinkHelpers|headingFoldHelpers|frontmatterAndFootnoteHelpers|tabKeyboardNav|editorOverlayKeyboardNav|experimentalPrefsHelpers|dailyNoteHelpers|ambientSoundscapeLoader)\.ts$|src[\\/]components[\\/]MotionPrimitives\.tsx$/,
-                priority: 12,
+                priority: 15,
               },
               {
                 name: 'editor-renderer',
-                test: /src[\\/]utils[\\/](semanticHighlightRenderer|editorLineBlocks)\.tsx$|src[\\/]utils[\\/](codeSyntaxTokenizer|inlineSettingLinks|longSentenceHelpers)\.ts$/,
+                test: /src[\\/]utils[\\/](semanticHighlightRenderer|editorLineBlocks|sentenceDimmer)\.tsx$|src[\\/]utils[\\/](codeSyntaxTokenizer|inlineSettingLinks|longSentenceHelpers)\.ts$/,
                 priority: 8,
                 includeDependenciesRecursively: false,
               },
@@ -86,7 +86,7 @@ export default defineConfig(() => {
               },
               {
                 name: 'editor-state',
-                test: /src[\\/]hooks[\\/]editorState[\\/]|src[\\/]hooks[\\/](prefsPersistence|prefsStorageSync|useDocumentMetricsAndBacklinks|useEditorStateAndPrefs|useEditorCommands|useDualLayerMetrics)\.ts$/,
+                test: /src[\\/]hooks[\\/]editorState[\\/]|src[\\/]hooks[\\/](useEditorStateAndPrefs|prefsPersistence|prefsStorageSync|useDocumentMetricsAndBacklinks)\.ts$/,
                 priority: 6,
                 includeDependenciesRecursively: false,
               },

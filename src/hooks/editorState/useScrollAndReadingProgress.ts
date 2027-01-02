@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useRef, useCallback } from 'react';
 import {
   DEFAULT_SERVER_WORKSPACE_ID,
   readWorkspaceJson,
@@ -130,79 +130,8 @@ export function useScrollAndReadingProgress({
     }, 600);
   }, []);
 
-  // Prevent mouse wheel / trackpad overscroll from ever chaining out and scrolling the outer project/iframe!
-  useEffect(() => {
-    const handleGlobalWheel = (e: WheelEvent) => {
-      if (e.ctrlKey || e.metaKey) return;
-      const targetNode = e.target as Node | null;
-
-      // Fast path for main editor / readable scroll containers: zero getComputedStyle() or child DOM queries!
-      const fastScrollEl =
-        editorScrollRef.current && targetNode && editorScrollRef.current.contains(targetNode)
-          ? editorScrollRef.current
-          : readableScrollRef.current &&
-              targetNode &&
-              readableScrollRef.current.contains(targetNode)
-            ? readableScrollRef.current
-            : null;
-
-      if (fastScrollEl) {
-        if (Math.abs(e.deltaY) >= Math.abs(e.deltaX)) {
-          const atTop = fastScrollEl.scrollTop <= 0 && e.deltaY < 0;
-          const atBottom =
-            fastScrollEl.scrollTop + fastScrollEl.clientHeight >=
-              fastScrollEl.scrollHeight - 1 && e.deltaY > 0;
-          if (atTop || atBottom) {
-            e.preventDefault();
-          }
-          return;
-        }
-      }
-
-      let el = e.target as HTMLElement | null;
-      while (el && el !== document.body && el !== document.documentElement) {
-        if (el.tagName === 'PRE' || el.tagName === 'TEXTAREA') {
-          el = el.parentElement;
-          continue;
-        }
-        const style = window.getComputedStyle(el);
-        const overflowY = style.overflowY;
-        const overflowX = style.overflowX;
-        const canScrollY =
-          (overflowY === 'auto' || overflowY === 'scroll') &&
-          el.scrollHeight > el.clientHeight;
-        const canScrollX =
-          (overflowX === 'auto' || overflowX === 'scroll') &&
-          el.scrollWidth > el.clientWidth;
-
-        if (canScrollY && Math.abs(e.deltaY) >= Math.abs(e.deltaX)) {
-          const atTop = el.scrollTop <= 0 && e.deltaY < 0;
-          const atBottom =
-            el.scrollTop + el.clientHeight >= el.scrollHeight - 1 && e.deltaY > 0;
-          if (atTop || atBottom) {
-            e.preventDefault();
-          }
-          return;
-        }
-        if (canScrollX && Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
-          const atLeft = el.scrollLeft <= 0 && e.deltaX < 0;
-          const atRight =
-            el.scrollLeft + el.clientWidth >= el.scrollWidth - 1 && e.deltaX > 0;
-          if (atLeft || atRight) {
-            e.preventDefault();
-          }
-          return;
-        }
-        el = el.parentElement;
-      }
-      // Target has no scrollable ancestor -> prevent scrolling the outer iframe/project
-      e.preventDefault();
-    };
-    window.addEventListener('wheel', handleGlobalWheel, { passive: false });
-    return () => {
-      window.removeEventListener('wheel', handleGlobalWheel);
-    };
-  }, []);
+  // 滚动防穿透已由原生 CSS overscroll-behavior: contain（及根节点 overscroll-behavior: none）在合成线程接管，
+  // 不再在 window 上注册非被动 wheel 监听器，避免阻塞异步滚动。
 
   return {
     isScrolling,

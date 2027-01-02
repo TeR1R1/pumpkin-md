@@ -17,6 +17,7 @@ import {
   INNER_PURE_CODE_REGEX,
   INNER_NESTED_BOLD_REGEX,
   BLOCKQUOTE_LINE_REGEX,
+  FOOTNOTE_DEF_LINE_REGEX,
   TASK_LIST_LINE_REGEX,
   UNORDERED_LIST_LINE_REGEX,
   EDITOR_ORDERED_OR_DOT_LIST_REGEX,
@@ -48,6 +49,7 @@ import {
   parseCalloutHeaderText,
   type CalloutLineMeta,
   type CalloutType,
+  type MermaidFenceBlock,
 } from './richBlockHelpers';
 import {
   computeHiddenLineSet,
@@ -2006,6 +2008,455 @@ export interface DocumentBlockMeta {
   tableMetaMap: Map<number, TableLineMeta>;
   calloutMap: Map<number, CalloutLineMeta>;
   headingSections: Map<number, HeadingSectionRange>;
+  mermaidBlocks: MermaidFenceBlock[];
+  hasInlineProtocol: boolean;
+}
+
+const INLINE_PROTOCOL_LINE_RE = /(?:setting|action):/i;
+
+function lineHasInlineProtocol(line: string): boolean {
+  return line.includes(':') && INLINE_PROTOCOL_LINE_RE.test(line);
+}
+
+function isMermaidFenceLang(lang: string): boolean {
+  if (!lang) return false;
+  const lower = lang.toLowerCase();
+  return lower === 'mermaid' || lower === 'mmd';
+}
+
+function getTaskListCheckState(line: string): string | null {
+  const firstNonWs = findFirstNonWsIndex(line);
+  if (firstNonWs >= line.length) return null;
+  const c = line.charCodeAt(firstNonWs);
+  if ((c !== 45 && c !== 42 && c !== 43) || !line.includes('[')) return null;
+  const m = TASK_LIST_LINE_REGEX.exec(line);
+  return m ? m[3].toLowerCase() : null;
+}
+
+function isTaskListLine(line: string): boolean {
+  return getTaskListCheckState(line) !== null;
+}
+
+function getHeadingSectionLevel(line: string): number {
+  const firstNonWs = findFirstNonWsIndex(line);
+  if (firstNonWs >= line.length || line.charCodeAt(firstNonWs) !== 35) return 0;
+  const cleanLine = line.endsWith('\r') ? line.slice(0, -1) : line;
+  const hm = HEADING_SECTION_LINE_RE.exec(cleanLine);
+  return hm ? hm[1].length : 0;
+}
+
+function isTableLineFast(line: string): boolean {
+  const firstNonWs = findFirstNonWsIndex(line);
+  return (
+    firstNonWs < line.length &&
+    line.charCodeAt(firstNonWs) === 124 &&
+    isMarkdownTableLineFast(line, firstNonWs)
+  );
+}
+
+function extractFootnoteRefIdsFromLine(line: string): string[] {
+  if (!line.includes('[^')) return [];
+  const tokens = tokenizeInlineMarkdown(line);
+  const ids: string[] = [];
+  for (let t = 0; t < tokens.length; t++) {
+    const tok = tokens[t];
+    if (tok.type === 'footnoteRef' && tok.footnoteId) {
+      ids.push(tok.footnoteId);
+    }
+  }
+  return ids;
+}
+
+function areStringArraysEqual(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function updateHasInlineProtocolIncremental(
+  prevHas: boolean,
+  prevLines: readonly string[],
+  nextLines: readonly string[],
+  prefixLen: number,
+  oldDirtyEnd: number,
+  newDirtyEnd: number
+): boolean {
+  if (!prevHas) {
+    for (let i = prefixLen; i < newDirtyEnd; i++) {
+      if (lineHasInlineProtocol(nextLines[i])) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  let removedAny = false;
+  for (let i = prefixLen; i < oldDirtyEnd; i++) {
+    if (lineHasInlineProtocol(prevLines[i])) {
+      removedAny = true;
+      break;
+    }
+  }
+  if (!removedAny) {
+    return true;
+  }
+
+  for (let i = prefixLen; i < newDirtyEnd; i++) {
+    if (lineHasInlineProtocol(nextLines[i])) {
+      return true;
+    }
+  }
+
+  for (let i = 0; i < prefixLen; i++) {
+    if (lineHasInlineProtocol(nextLines[i])) {
+      return true;
+    }
+  }
+  for (let i = newDirtyEnd; i < nextLines.length; i++) {
+    if (lineHasInlineProtocol(nextLines[i])) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function shiftMermaidBlocksByDelta(
+  prevBlocks: MermaidFenceBlock[],
+  oldDirtyEnd: number,
+  delta: number
+): MermaidFenceBlock[] {
+  if (prevBlocks.length === 0) return prevBlocks;
+  let hasAfter = false;
+  for (let i = 0; i < prevBlocks.length; i++) {
+    if (prevBlocks[i].startLine >= oldDirtyEnd) {
+      hasAfter = true;
+      break;
+    }
+  }
+  if (!hasAfter) return prevBlocks;
+  return prevBlocks.map((b) =>
+    b.startLine >= oldDirtyEnd
+      ? { ...b, startLine: b.startLine + delta, endLine: b.endLine + delta }
+      : b
+  );
+}
+
+function updateMermaidBlockInList(
+  prevBlocks: MermaidFenceBlock[],
+  lines: readonly string[],
+  blockStart: number,
+  blockEnd: number,
+  lang: string,
+  closed: boolean
+): MermaidFenceBlock[] {
+  const source = lines
+    .slice(blockStart + 1, closed ? blockEnd : lines.length)
+    .join('\n')
+    .trim();
+  const normalizedLang = lang.toLowerCase();
+  const existingIdx = prevBlocks.findIndex((b) => b.startLine === blockStart);
+
+  if (!source) {
+    if (existingIdx === -1) return prevBlocks;
+    return prevBlocks.filter((_, idx) => idx !== existingIdx);
+  }
+
+  if (existingIdx !== -1) {
+    const existing = prevBlocks[existingIdx];
+    if (
+      existing.endLine === blockEnd &&
+      existing.lang === normalizedLang &&
+      existing.source === source &&
+      existing.closed === closed
+    ) {
+      return prevBlocks;
+    }
+    const next = prevBlocks.slice();
+    next[existingIdx] = {
+      startLine: blockStart,
+      endLine: blockEnd,
+      lang: normalizedLang,
+      source,
+      closed,
+    };
+    return next;
+  }
+
+  const next = prevBlocks.slice();
+  const entry: MermaidFenceBlock = {
+    startLine: blockStart,
+    endLine: blockEnd,
+    lang: normalizedLang,
+    source,
+    closed,
+  };
+  let insertAt = next.length;
+  for (let i = 0; i < next.length; i++) {
+    if (next[i].startLine > blockStart) {
+      insertAt = i;
+      break;
+    }
+  }
+  next.splice(insertAt, 0, entry);
+  return next;
+}
+
+function computeSafeLineEmBudget(zenWidth: boolean, fontSize: number): number {
+  return zenWidth
+    ? Math.max(30, Math.round((760 / Math.max(12, fontSize)) * 100) / 100)
+    : Math.max(44, Math.round((1040 / Math.max(12, fontSize)) * 100) / 100);
+}
+
+function computeTableBlockMeta(
+  lines: string[],
+  startIdx: number,
+  endIdx: number,
+  safeLineEmBudget: number,
+  tableVisualStyle: TableVisualStyleId,
+  targetMap: Map<number, TableLineMeta>
+): void {
+  const rowCount = endIdx - startIdx + 1;
+  const fingerprint = hashTableBlockFingerprint(
+    lines,
+    startIdx,
+    endIdx,
+    safeLineEmBudget,
+    tableVisualStyle
+  );
+
+  const cachedEntry = tableBlockMetaCache.get(fingerprint);
+  if (
+    cachedEntry &&
+    cachedEntry.budget === safeLineEmBudget &&
+    cachedEntry.style === tableVisualStyle &&
+    cachedEntry.lines.length === rowCount
+  ) {
+    let exactMatch = true;
+    for (let offset = 0; offset < rowCount; offset++) {
+      if (cachedEntry.lines[offset] !== lines[startIdx + offset]) {
+        exactMatch = false;
+        break;
+      }
+    }
+    if (exactMatch) {
+      const cachedRows = cachedEntry.rows;
+      for (let offset = 0; offset < rowCount; offset++) {
+        targetMap.set(startIdx + offset, cachedRows[offset]);
+      }
+      return;
+    }
+  }
+
+  const rowMetaList: {
+    isSep: boolean;
+    rawLineEm: number;
+    parsedRow: { leadingIndent: string; trailingSpace: string; rawCells: string[] };
+  }[] = new Array(rowCount);
+  const blockLinesCopy: string[] = new Array(rowCount);
+  let maxCols = 0;
+  let colAlignments: TableColumnAlign[] = [];
+  const colTargetEm: number[] = [];
+
+  for (let r = startIdx; r <= endIdx; r++) {
+    const offset = r - startIdx;
+    const lineStr = lines[r];
+    blockLinesCopy[offset] = lineStr;
+    const parsedRow = parseRawMarkdownTableRow(lineStr);
+    const { leadingIndent, trailingSpace, rawCells } = parsedRow;
+    const cellCount = rawCells.length;
+    const trimmedCells: string[] = new Array(cellCount);
+    for (let c = 0; c < cellCount; c++) {
+      trimmedCells[c] = rawCells[c].trim();
+    }
+    const isSep = isMarkdownTableSeparatorCells(trimmedCells);
+    if (isSep && colAlignments.length === 0) {
+      colAlignments = trimmedCells.map(parseTableAlignmentCell);
+    }
+    if (cellCount > maxCols) {
+      maxCols = cellCount;
+      while (colTargetEm.length < maxCols) {
+        colTargetEm.push(3.6);
+      }
+    }
+
+    let rawLineEm: number;
+    if (isSep || cellCount === 0) {
+      rawLineEm = measureVisibleEmWidth(lineStr, false);
+    } else {
+      let cellsEm = 0;
+      for (let cIdx = 0; cIdx < cellCount; cIdx++) {
+        const cellEm = measureVisibleEmWidth(rawCells[cIdx], false);
+        cellsEm += cellEm;
+        const target = Math.round((cellEm * 1.04 + 1.15) * 100) / 100;
+        if (target > colTargetEm[cIdx]) {
+          colTargetEm[cIdx] = target;
+        }
+      }
+      const prefixEm =
+        leadingIndent.length > 0 ? measureVisibleEmWidth(leadingIndent, false) : 0;
+      const suffixEm =
+        trailingSpace.length > 0 ? measureVisibleEmWidth(trailingSpace, false) : 0;
+      rawLineEm = prefixEm + (cellCount + 1) * PIPE_EM_WIDTH + cellsEm + suffixEm;
+    }
+    rowMetaList[offset] = { isSep, rawLineEm, parsedRow };
+  }
+
+  while (colAlignments.length < maxCols) {
+    colAlignments.push('left');
+  }
+
+  const pipesEm = (maxCols + 1) * 0.55;
+  const availableColsBudget = Math.max(maxCols * 4.5, safeLineEmBudget - pipesEm);
+  let totalColsEm = 0;
+  for (let c = 0; c < maxCols; c++) {
+    totalColsEm += colTargetEm[c];
+  }
+
+  if (totalColsEm > availableColsBudget && maxCols > 0) {
+    const minLockThreshold = Math.min(10.5, availableColsBudget / maxCols);
+    let lockedSum = 0;
+    let flexSum = 0;
+    for (let c = 0; c < maxCols; c++) {
+      if (colTargetEm[c] <= minLockThreshold) {
+        lockedSum += colTargetEm[c];
+      } else {
+        flexSum += colTargetEm[c];
+      }
+    }
+    const remainingForFlex = Math.max(4.5, availableColsBudget - lockedSum);
+    if (flexSum > 0) {
+      for (let c = 0; c < maxCols; c++) {
+        if (colTargetEm[c] > minLockThreshold) {
+          const scaled = Math.max(
+            minLockThreshold,
+            (colTargetEm[c] / flexSum) * remainingForFlex
+          );
+          colTargetEm[c] = Math.round(scaled * 100) / 100;
+        }
+      }
+    }
+  }
+
+  const widthsSig = colTargetEm.map((w) => w.toFixed(2)).join(',');
+  const alignsSig = colAlignments.join(',');
+  let bodyRowCounter = 0;
+  const blockRowsMeta: TableLineMeta[] = new Array(rowCount);
+
+  for (let r = startIdx; r <= endIdx; r++) {
+    const offset = r - startIdx;
+    const rObj = rowMetaList[offset];
+    const isHeader = offset === 0 && endIdx > startIdx;
+    const isLastRow = r === endIdx;
+    const isWrappedRow = rObj.rawLineEm > safeLineEmBudget + 0.8;
+    const rowIndexInTable = !isHeader && !rObj.isSep ? bodyRowCounter++ : 0;
+
+    const rowMeta: TableLineMeta = {
+      isHeader,
+      isSeparator: rObj.isSep,
+      isLastRow,
+      rowIndexInTable,
+      isWrappedRow,
+      colTargetEm,
+      colAlignments,
+      tableVisualStyle,
+      metaKey: `${isHeader ? 'H' : rObj.isSep ? 'S' : `B${rowIndexInTable}`}:${
+        isLastRow ? 'L' : 'M'
+      }:${tableVisualStyle}:${widthsSig}:${alignsSig}`,
+      parsedRow: rObj.parsedRow,
+    };
+    blockRowsMeta[offset] = rowMeta;
+    targetMap.set(r, rowMeta);
+  }
+
+  if (tableBlockMetaCache.size >= TABLE_BLOCK_META_CACHE_MAX) {
+    const oldestKey = tableBlockMetaCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      tableBlockMetaCache.delete(oldestKey);
+    }
+  }
+  tableBlockMetaCache.set(fingerprint, {
+    budget: safeLineEmBudget,
+    style: tableVisualStyle,
+    lines: blockLinesCopy,
+    rows: blockRowsMeta,
+  });
+}
+
+function shiftTableMetaMapByDelta(
+  prevMap: Map<number, TableLineMeta>,
+  oldDirtyEnd: number,
+  delta: number
+): Map<number, TableLineMeta> {
+  if (prevMap.size === 0) return prevMap;
+  let hasAfter = false;
+  for (const key of prevMap.keys()) {
+    if (key >= oldDirtyEnd) {
+      hasAfter = true;
+      break;
+    }
+  }
+  if (!hasAfter) return prevMap;
+  const nextMap = new Map<number, TableLineMeta>();
+  for (const [lineIdx, entry] of prevMap) {
+    nextMap.set(lineIdx >= oldDirtyEnd ? lineIdx + delta : lineIdx, entry);
+  }
+  return nextMap;
+}
+
+function shiftCalloutMapByDelta(
+  prevMap: Map<number, CalloutLineMeta>,
+  oldDirtyEnd: number,
+  delta: number
+): Map<number, CalloutLineMeta> {
+  if (prevMap.size === 0) return prevMap;
+  let hasAfter = false;
+  for (const key of prevMap.keys()) {
+    if (key >= oldDirtyEnd) {
+      hasAfter = true;
+      break;
+    }
+  }
+  if (!hasAfter) return prevMap;
+  const nextMap = new Map<number, CalloutLineMeta>();
+  for (const [lineIdx, entry] of prevMap) {
+    nextMap.set(lineIdx >= oldDirtyEnd ? lineIdx + delta : lineIdx, entry);
+  }
+  return nextMap;
+}
+
+function shiftHeadingSectionsByDelta(
+  prevSections: Map<number, HeadingSectionRange>,
+  prefixLen: number,
+  delta: number
+): Map<number, HeadingSectionRange> {
+  if (prevSections.size === 0) return prevSections;
+  const nextSections = new Map<number, HeadingSectionRange>();
+  for (const [lineIdx, h] of prevSections) {
+    if (lineIdx < prefixLen) {
+      if (h.endLineIdx >= prefixLen - 1) {
+        const newEnd = h.endLineIdx + delta;
+        nextSections.set(lineIdx, {
+          lineIdx,
+          level: h.level,
+          endLineIdx: newEnd,
+          hiddenCount: Math.max(0, newEnd - lineIdx),
+        });
+      } else {
+        nextSections.set(lineIdx, h);
+      }
+    } else {
+      const newLineIdx = lineIdx + delta;
+      nextSections.set(newLineIdx, {
+        lineIdx: newLineIdx,
+        level: h.level,
+        endLineIdx: h.endLineIdx + delta,
+        hiddenCount: h.hiddenCount,
+      });
+    }
+  }
+  return nextSections;
 }
 
 function isSingleWsCharCode(c: number): boolean {
@@ -2204,32 +2655,218 @@ export function computeDocumentBlockMetaIncremental(
         return prevMeta;
       }
       let canReuse = true;
+      const dirtyTableRanges = new Map<number, number>();
+      const dirtyMermaidBlocks = new Map<
+        number,
+        { startLine: number; endLine: number; lang: string; closed: boolean }
+      >();
+
       for (let i = prefixLen; i < oldDirtyEnd; i++) {
         const oldLine = prevLines[i];
         const newLine = lines[i];
-        if (oldLine !== newLine) {
-          if (
-            i === 0 ||
-            (prevMeta.frontmatter !== null && i <= prevMeta.frontmatter.endLineIdx) ||
-            isDelimiterDividerLine(oldLine) ||
-            isDelimiterDividerLine(newLine) ||
-            prevMeta.footnoteDefLineMap.has(i) ||
-            oldLine.includes('[^') ||
-            newLine.includes('[^') ||
-            prevMeta.isFenceLineFlags[i] ||
-            prevMeta.tableMetaMap.has(i) ||
-            prevMeta.calloutMap.has(i) ||
-            prevMeta.headingSections.has(i) ||
-            isBlockStructuralLine(oldLine) ||
-            isBlockStructuralLine(newLine)
-          ) {
+        if (oldLine === newLine) continue;
+
+        // 1. Frontmatter、首行、分隔线、围栏开闭行：直接安全回退
+        if (
+          i === 0 ||
+          (prevMeta.frontmatter !== null && i <= prevMeta.frontmatter.endLineIdx) ||
+          isDelimiterDividerLine(oldLine) ||
+          isDelimiterDividerLine(newLine) ||
+          prevMeta.isFenceLineFlags[i]
+        ) {
+          canReuse = false;
+          break;
+        }
+
+        // 2. 任务列表匹配状态或勾选状态变化（computeDocumentBlockMeta 对所有非 Frontmatter 行均检测任务列表）
+        if (getTaskListCheckState(oldLine) !== getTaskListCheckState(newLine)) {
+          canReuse = false;
+          break;
+        }
+
+        // 3. 已处于围栏代码块内部：仅当新行可能闭合当前围栏时回退，否则仅按需局部更新 Mermaid 源码
+        if (prevMeta.inCodeFlags[i]) {
+          const codeEntry = prevMeta.codeBlockMetaMap.get(i);
+          if (!codeEntry) {
+            canReuse = false;
+            break;
+          }
+          const newFirstNonWs = findFirstNonWsIndex(newLine);
+          const newFirstChar = newFirstNonWs < newLine.length ? newLine.charCodeAt(newFirstNonWs) : -1;
+          if (newFirstChar === 96 || newFirstChar === 126) {
+            const fenceInfo = parseCodeFenceLine(newLine);
+            if (fenceInfo && fenceInfo.isClosingCandidate) {
+              canReuse = false;
+              break;
+            }
+          }
+          if (isMermaidFenceLang(codeEntry.lang)) {
+            const expectedEnd = codeEntry.startLine + codeEntry.lineCount + 1;
+            const isClosed =
+              expectedEnd < prevLen &&
+              prevMeta.isFenceLineFlags[expectedEnd] &&
+              prevMeta.codeBlockMetaMap.get(expectedEnd)?.role === 'end';
+            dirtyMermaidBlocks.set(codeEntry.startLine, {
+              startLine: codeEntry.startLine,
+              endLine: isClosed ? expectedEnd : nextLen - 1,
+              lang: codeEntry.lang,
+              closed: isClosed,
+            });
+          }
+          continue;
+        }
+
+        // 4. 非代码块正文：不得新建或破坏围栏标记
+        const oldFirstNonWs = findFirstNonWsIndex(oldLine);
+        const oldFirstChar = oldFirstNonWs < oldLine.length ? oldLine.charCodeAt(oldFirstNonWs) : -1;
+        const newFirstNonWs = findFirstNonWsIndex(newLine);
+        const newFirstChar = newFirstNonWs < newLine.length ? newLine.charCodeAt(newFirstNonWs) : -1;
+        if (
+          ((oldFirstChar === 96 || oldFirstChar === 126) && parseCodeFenceLine(oldLine) !== null) ||
+          ((newFirstChar === 96 || newFirstChar === 126) && parseCodeFenceLine(newLine) !== null)
+        ) {
+          canReuse = false;
+          break;
+        }
+
+        // 5. 脚注守卫：位于/紧邻脚注定义、新建/破坏脚注定义、或行内脚注引用 ID 序列变化时回退
+        if (
+          prevMeta.footnoteDefLineMap.has(i) ||
+          prevMeta.footnotesIndex.defLineSet.has(i) ||
+          (i > 0 && prevMeta.footnotesIndex.defLineSet.has(i - 1)) ||
+          (i > 1 &&
+            prevLines[i - 1].trim() === '' &&
+            prevMeta.footnotesIndex.defLineSet.has(i - 2))
+        ) {
+          canReuse = false;
+          break;
+        }
+        if (oldLine.includes('[^') || newLine.includes('[^')) {
+          if (FOOTNOTE_DEF_LINE_REGEX.test(oldLine) || FOOTNOTE_DEF_LINE_REGEX.test(newLine)) {
+            canReuse = false;
+            break;
+          }
+          const oldRefIds = extractFootnoteRefIdsFromLine(oldLine);
+          const newRefIds = extractFootnoteRefIdsFromLine(newLine);
+          if (!areStringArraysEqual(oldRefIds, newRefIds)) {
             canReuse = false;
             break;
           }
         }
+
+        // 6. 标题守卫：仅在标题层级/身份变化时回退，同级标题正文改字直接复用
+        if (
+          prevMeta.headingSections.has(i) ||
+          oldFirstChar === 35 ||
+          newFirstChar === 35
+        ) {
+          if (getHeadingSectionLevel(oldLine) !== getHeadingSectionLevel(newLine)) {
+            canReuse = false;
+            break;
+          }
+        }
+
+        // 7. Callout 守卫：头行或 `>` 前缀边界变化时回退，Callout 正文行改字直接复用
+        const prevCallout = prevMeta.calloutMap.get(i);
+        const newIsQuote = newFirstChar === 62;
+        if (prevCallout) {
+          if (prevCallout.isHeader || !newIsQuote) {
+            canReuse = false;
+            break;
+          }
+        } else if (newIsQuote) {
+          if (i > 0 && prevMeta.calloutMap.has(i - 1)) {
+            canReuse = false;
+            break;
+          }
+          const bodyStart =
+            newFirstNonWs + 1 < newLine.length &&
+            isSingleWsCharCode(newLine.charCodeAt(newFirstNonWs + 1))
+              ? newFirstNonWs + 2
+              : newFirstNonWs + 1;
+          const body = newLine.slice(bodyStart);
+          if (body.includes('[!') && parseCalloutHeaderText(body) !== null) {
+            canReuse = false;
+            break;
+          }
+        }
+
+        // 8. 表格守卫（仅 expTableAlign 开启时生效）：未破坏表格行结构时仅对该表格块局部重算
+        if (expTableAlign) {
+          const wasTable = prevMeta.tableMetaMap.has(i);
+          const isNowTable = isTableLineFast(newLine);
+          if (wasTable !== isNowTable) {
+            canReuse = false;
+            break;
+          }
+          if (wasTable && isNowTable) {
+            let tableStart = i;
+            while (tableStart > 0 && prevMeta.tableMetaMap.has(tableStart - 1)) {
+              tableStart--;
+            }
+            let tableEnd = i;
+            while (tableEnd + 1 < prevLen && prevMeta.tableMetaMap.has(tableEnd + 1)) {
+              tableEnd++;
+            }
+            dirtyTableRanges.set(tableStart, tableEnd);
+          }
+        }
       }
+
       if (canReuse) {
-        return prevMeta;
+        const nextHasInlineProtocol = updateHasInlineProtocolIncremental(
+          prevMeta.hasInlineProtocol,
+          prevLines,
+          lines,
+          prefixLen,
+          oldDirtyEnd,
+          newDirtyEnd
+        );
+
+        let nextTableMetaMap = prevMeta.tableMetaMap;
+        if (dirtyTableRanges.size > 0) {
+          nextTableMetaMap = new Map(prevMeta.tableMetaMap);
+          const safeLineEmBudget = computeSafeLineEmBudget(zenWidth, fontSize);
+          for (const [tableStart, tableEnd] of dirtyTableRanges) {
+            computeTableBlockMeta(
+              lines,
+              tableStart,
+              tableEnd,
+              safeLineEmBudget,
+              tableVisualStyle,
+              nextTableMetaMap
+            );
+          }
+        }
+
+        let nextMermaidBlocks = prevMeta.mermaidBlocks;
+        if (dirtyMermaidBlocks.size > 0) {
+          for (const info of dirtyMermaidBlocks.values()) {
+            nextMermaidBlocks = updateMermaidBlockInList(
+              nextMermaidBlocks,
+              lines,
+              info.startLine,
+              info.endLine,
+              info.lang,
+              info.closed
+            );
+          }
+        }
+
+        if (
+          nextTableMetaMap === prevMeta.tableMetaMap &&
+          nextMermaidBlocks === prevMeta.mermaidBlocks &&
+          nextHasInlineProtocol === prevMeta.hasInlineProtocol
+        ) {
+          return prevMeta;
+        }
+
+        return {
+          ...prevMeta,
+          tableMetaMap: nextTableMetaMap,
+          mermaidBlocks: nextMermaidBlocks,
+          hasInlineProtocol: nextHasInlineProtocol,
+        };
       }
     } else if (nextLen > 0) {
       // 非结构性增删行严格安全守卫
@@ -2344,76 +2981,35 @@ export function computeDocumentBlockMetaIncremental(
           }
         }
 
-        // 3. 平移 tableMetaMap
-        let nextTableMetaMap = prevMeta.tableMetaMap;
-        if (prevMeta.tableMetaMap.size > 0) {
-          let hasAfter = false;
-          for (const key of prevMeta.tableMetaMap.keys()) {
-            if (key >= oldDirtyEnd) {
-              hasAfter = true;
-              break;
-            }
-          }
-          if (hasAfter) {
-            nextTableMetaMap = new Map();
-            for (const [lineIdx, entry] of prevMeta.tableMetaMap) {
-              nextTableMetaMap.set(lineIdx >= oldDirtyEnd ? lineIdx + delta : lineIdx, entry);
-            }
-          }
-        }
-
-        // 4. 平移 calloutMap
-        let nextCalloutMap = prevMeta.calloutMap;
-        if (prevMeta.calloutMap.size > 0) {
-          let hasAfter = false;
-          for (const key of prevMeta.calloutMap.keys()) {
-            if (key >= oldDirtyEnd) {
-              hasAfter = true;
-              break;
-            }
-          }
-          if (hasAfter) {
-            nextCalloutMap = new Map();
-            for (const [lineIdx, entry] of prevMeta.calloutMap) {
-              nextCalloutMap.set(lineIdx >= oldDirtyEnd ? lineIdx + delta : lineIdx, entry);
-            }
-          }
-        }
-
-        // 5. 平移 headingSections 并同步更新覆盖变更点的外层标题节 endLineIdx 与 hiddenCount
-        let nextHeadingSections = prevMeta.headingSections;
-        if (prevMeta.headingSections.size > 0) {
-          nextHeadingSections = new Map<number, HeadingSectionRange>();
-          for (const [lineIdx, h] of prevMeta.headingSections) {
-            if (lineIdx < prefixLen) {
-              if (h.endLineIdx >= prefixLen - 1) {
-                const newEnd = h.endLineIdx + delta;
-                nextHeadingSections.set(lineIdx, {
-                  lineIdx,
-                  level: h.level,
-                  endLineIdx: newEnd,
-                  hiddenCount: Math.max(0, newEnd - lineIdx),
-                });
-              } else {
-                nextHeadingSections.set(lineIdx, h);
-              }
-            } else {
-              const newLineIdx = lineIdx + delta;
-              nextHeadingSections.set(newLineIdx, {
-                lineIdx: newLineIdx,
-                level: h.level,
-                endLineIdx: h.endLineIdx + delta,
-                hiddenCount: h.hiddenCount,
-              });
-            }
-          }
-        }
-
-        // 6. 平移 footnotesIndex 并同步 footnoteDefLineMap
+        // 3. 平移 tableMetaMap、calloutMap、headingSections、footnotesIndex、mermaidBlocks
+        const nextTableMetaMap = shiftTableMetaMapByDelta(
+          prevMeta.tableMetaMap,
+          oldDirtyEnd,
+          delta
+        );
+        const nextCalloutMap = shiftCalloutMapByDelta(prevMeta.calloutMap, oldDirtyEnd, delta);
+        const nextHeadingSections = shiftHeadingSectionsByDelta(
+          prevMeta.headingSections,
+          prefixLen,
+          delta
+        );
         const nextFootnotesIndex = shiftFootnotesIndexByDelta(
           prevMeta.footnotesIndex,
           oldDirtyEnd,
           delta
+        );
+        const nextMermaidBlocks = shiftMermaidBlocksByDelta(
+          prevMeta.mermaidBlocks,
+          oldDirtyEnd,
+          delta
+        );
+        const nextHasInlineProtocol = updateHasInlineProtocolIncremental(
+          prevMeta.hasInlineProtocol,
+          prevLines,
+          lines,
+          prefixLen,
+          oldDirtyEnd,
+          newDirtyEnd
         );
 
         return {
@@ -2427,7 +3023,196 @@ export function computeDocumentBlockMetaIncremental(
           tableMetaMap: nextTableMetaMap,
           calloutMap: nextCalloutMap,
           headingSections: nextHeadingSections,
+          mermaidBlocks: nextMermaidBlocks,
+          hasInlineProtocol: nextHasInlineProtocol,
         };
+      }
+
+      // 已闭合代码块内部增删行增量路径（含 Mermaid 代码围栏局部更新）
+      if (
+        prefixLen > 0 &&
+        oldDirtyEnd < prevLen &&
+        (prevMeta.frontmatter === null || prefixLen > prevMeta.frontmatter.endLineIdx + 1)
+      ) {
+        const beforeIdx = prefixLen - 1;
+        const afterIdx = oldDirtyEnd;
+        const beforeEntry = prevMeta.codeBlockMetaMap.get(beforeIdx);
+        const afterEntry = prevMeta.codeBlockMetaMap.get(afterIdx);
+
+        if (beforeEntry && afterEntry && beforeEntry.startLine === afterEntry.startLine) {
+          const blockStart = beforeEntry.startLine;
+          const oldBlockEnd = blockStart + beforeEntry.lineCount + 1;
+          const isClosedBlock =
+            oldBlockEnd < prevLen &&
+            prefixLen > blockStart &&
+            oldDirtyEnd <= oldBlockEnd &&
+            prevMeta.isFenceLineFlags[oldBlockEnd] &&
+            prevMeta.codeBlockMetaMap.get(oldBlockEnd)?.role === 'end';
+
+          const openFenceInfo = isClosedBlock ? parseCodeFenceLine(prevLines[blockStart]) : null;
+          if (isClosedBlock && openFenceInfo) {
+            let canShiftInCode = true;
+
+            // 检查被删除的旧行：不能删除可能改变 hasAnyTaskLine 的任务列表行
+            for (let i = prefixLen; i < oldDirtyEnd; i++) {
+              if (!prevMeta.inCodeFlags[i] || isTaskListLine(prevLines[i])) {
+                canShiftInCode = false;
+                break;
+              }
+            }
+
+            // 检查新插入的行：不能闭合当前围栏、不能新增任务列表行或意外闭合未闭合的前置 `---`
+            const hasUnclosedLeadingFrontmatter =
+              prevMeta.frontmatter === null && prevLines[0]?.trim() === '---';
+            if (canShiftInCode) {
+              for (let i = prefixLen; i < newDirtyEnd; i++) {
+                const newLine = lines[i];
+                if (hasUnclosedLeadingFrontmatter && isDelimiterDividerLine(newLine)) {
+                  canShiftInCode = false;
+                  break;
+                }
+                if (!prevMeta.hasAnyTaskLine && isTaskListLine(newLine)) {
+                  canShiftInCode = false;
+                  break;
+                }
+                const newFirstNonWs = findFirstNonWsIndex(newLine);
+                const newFirstChar =
+                  newFirstNonWs < newLine.length ? newLine.charCodeAt(newFirstNonWs) : -1;
+                if (newFirstChar === 96 || newFirstChar === 126) {
+                  const fenceInfo = parseCodeFenceLine(newLine);
+                  if (
+                    fenceInfo &&
+                    fenceInfo.isClosingCandidate &&
+                    fenceInfo.char === openFenceInfo.char &&
+                    fenceInfo.length >= openFenceInfo.length
+                  ) {
+                    canShiftInCode = false;
+                    break;
+                  }
+                }
+              }
+            }
+
+            if (canShiftInCode) {
+              const nextFenceFlags = new Array<boolean>(nextLen).fill(false);
+              const nextInCodeFlags = new Array<boolean>(nextLen).fill(false);
+              for (let i = 0; i < prefixLen; i++) {
+                nextFenceFlags[i] = prevMeta.isFenceLineFlags[i];
+                nextInCodeFlags[i] = prevMeta.inCodeFlags[i];
+              }
+              for (let i = prefixLen; i < newDirtyEnd; i++) {
+                nextInCodeFlags[i] = true;
+              }
+              for (let i = oldDirtyEnd; i < prevLen; i++) {
+                nextFenceFlags[i + delta] = prevMeta.isFenceLineFlags[i];
+                nextInCodeFlags[i + delta] = prevMeta.inCodeFlags[i];
+              }
+
+              const nextInnerCount = Math.max(0, beforeEntry.lineCount + delta);
+              const newBlockEnd = oldBlockEnd + delta;
+              const nextCodeBlockMetaMap = new Map<
+                number,
+                { role: 'start' | 'inner' | 'end'; lang: string; lineCount: number; startLine: number }
+              >();
+              let currentBlockInserted = false;
+              const insertCurrentBlock = () => {
+                if (currentBlockInserted) return;
+                currentBlockInserted = true;
+                nextCodeBlockMetaMap.set(blockStart, {
+                  role: 'start',
+                  lang: beforeEntry.lang,
+                  lineCount: nextInnerCount,
+                  startLine: blockStart,
+                });
+                for (let k = blockStart + 1; k < newBlockEnd; k++) {
+                  nextCodeBlockMetaMap.set(k, {
+                    role: 'inner',
+                    lang: beforeEntry.lang,
+                    lineCount: nextInnerCount,
+                    startLine: blockStart,
+                  });
+                }
+                nextCodeBlockMetaMap.set(newBlockEnd, {
+                  role: 'end',
+                  lang: beforeEntry.lang,
+                  lineCount: nextInnerCount,
+                  startLine: blockStart,
+                });
+              };
+              for (const [lineIdx, entry] of prevMeta.codeBlockMetaMap) {
+                if (lineIdx < blockStart) {
+                  nextCodeBlockMetaMap.set(lineIdx, entry);
+                } else if (lineIdx > oldBlockEnd) {
+                  insertCurrentBlock();
+                  nextCodeBlockMetaMap.set(lineIdx + delta, {
+                    ...entry,
+                    startLine: entry.startLine + delta,
+                  });
+                }
+              }
+              insertCurrentBlock();
+
+              const nextTableMetaMap = shiftTableMetaMapByDelta(
+                prevMeta.tableMetaMap,
+                oldDirtyEnd,
+                delta
+              );
+              const nextCalloutMap = shiftCalloutMapByDelta(
+                prevMeta.calloutMap,
+                oldDirtyEnd,
+                delta
+              );
+              const nextHeadingSections = shiftHeadingSectionsByDelta(
+                prevMeta.headingSections,
+                prefixLen,
+                delta
+              );
+              const nextFootnotesIndex = shiftFootnotesIndexByDelta(
+                prevMeta.footnotesIndex,
+                oldDirtyEnd,
+                delta
+              );
+              let nextMermaidBlocks = shiftMermaidBlocksByDelta(
+                prevMeta.mermaidBlocks,
+                oldDirtyEnd,
+                delta
+              );
+              if (isMermaidFenceLang(beforeEntry.lang)) {
+                nextMermaidBlocks = updateMermaidBlockInList(
+                  nextMermaidBlocks,
+                  lines,
+                  blockStart,
+                  newBlockEnd,
+                  beforeEntry.lang,
+                  true
+                );
+              }
+              const nextHasInlineProtocol = updateHasInlineProtocolIncremental(
+                prevMeta.hasInlineProtocol,
+                prevLines,
+                lines,
+                prefixLen,
+                oldDirtyEnd,
+                newDirtyEnd
+              );
+
+              return {
+                isFenceLineFlags: nextFenceFlags,
+                inCodeFlags: nextInCodeFlags,
+                hasAnyTaskLine: prevMeta.hasAnyTaskLine,
+                frontmatter: prevMeta.frontmatter,
+                footnotesIndex: nextFootnotesIndex,
+                footnoteDefLineMap: nextFootnotesIndex.defStartLineMap,
+                codeBlockMetaMap: nextCodeBlockMetaMap,
+                tableMetaMap: nextTableMetaMap,
+                calloutMap: nextCalloutMap,
+                headingSections: nextHeadingSections,
+                mermaidBlocks: nextMermaidBlocks,
+                hasInlineProtocol: nextHasInlineProtocol,
+              };
+            }
+          }
+        }
       }
     }
   }
@@ -2472,180 +3257,23 @@ export function computeDocumentBlockMeta(
   const tableMetaMap = new Map<number, TableLineMeta>();
   const calloutMap = new Map<number, CalloutLineMeta>();
   const headingSections = new Map<number, HeadingSectionRange>();
+  const mermaidBlocks: MermaidFenceBlock[] = [];
+  let hasInlineProtocol = false;
   const frontmatter = parseYamlFrontmatterBlock(lines);
   const frontmatterEndLine = frontmatter ? frontmatter.endLineIdx : -1;
 
   // Safe single-line width budget in `em` so aligned table columns wrap cleanly inside their column box
-  const safeLineEmBudget = zenWidth
-    ? Math.max(30, Math.round((760 / Math.max(12, fontSize)) * 100) / 100)
-    : Math.max(44, Math.round((1040 / Math.max(12, fontSize)) * 100) / 100);
+  const safeLineEmBudget = computeSafeLineEmBudget(zenWidth, fontSize);
 
   const flushTableBlock = (startIdx: number, endIdx: number) => {
-    const rowCount = endIdx - startIdx + 1;
-    const fingerprint = hashTableBlockFingerprint(
+    computeTableBlockMeta(
       lines,
       startIdx,
       endIdx,
       safeLineEmBudget,
-      tableVisualStyle
+      tableVisualStyle,
+      tableMetaMap
     );
-
-    const cachedEntry = tableBlockMetaCache.get(fingerprint);
-    if (
-      cachedEntry &&
-      cachedEntry.budget === safeLineEmBudget &&
-      cachedEntry.style === tableVisualStyle &&
-      cachedEntry.lines.length === rowCount
-    ) {
-      let exactMatch = true;
-      for (let offset = 0; offset < rowCount; offset++) {
-        if (cachedEntry.lines[offset] !== lines[startIdx + offset]) {
-          exactMatch = false;
-          break;
-        }
-      }
-      if (exactMatch) {
-        const cachedRows = cachedEntry.rows;
-        for (let offset = 0; offset < rowCount; offset++) {
-          tableMetaMap.set(startIdx + offset, cachedRows[offset]);
-        }
-        return;
-      }
-    }
-
-    const rowMetaList: {
-      isSep: boolean;
-      rawLineEm: number;
-      parsedRow: { leadingIndent: string; trailingSpace: string; rawCells: string[] };
-    }[] = new Array(rowCount);
-    const blockLinesCopy: string[] = new Array(rowCount);
-    let maxCols = 0;
-    let colAlignments: TableColumnAlign[] = [];
-    const colTargetEm: number[] = [];
-
-    for (let r = startIdx; r <= endIdx; r++) {
-      const offset = r - startIdx;
-      const lineStr = lines[r];
-      blockLinesCopy[offset] = lineStr;
-      const parsedRow = parseRawMarkdownTableRow(lineStr);
-      const { leadingIndent, trailingSpace, rawCells } = parsedRow;
-      const cellCount = rawCells.length;
-      const trimmedCells: string[] = new Array(cellCount);
-      for (let c = 0; c < cellCount; c++) {
-        trimmedCells[c] = rawCells[c].trim();
-      }
-      const isSep = isMarkdownTableSeparatorCells(trimmedCells);
-      if (isSep && colAlignments.length === 0) {
-        colAlignments = trimmedCells.map(parseTableAlignmentCell);
-      }
-      if (cellCount > maxCols) {
-        maxCols = cellCount;
-        while (colTargetEm.length < maxCols) {
-          colTargetEm.push(3.6);
-        }
-      }
-
-      let rawLineEm: number;
-      if (isSep || cellCount === 0) {
-        rawLineEm = measureVisibleEmWidth(lineStr, false);
-      } else {
-        let cellsEm = 0;
-        for (let cIdx = 0; cIdx < cellCount; cIdx++) {
-          const cellEm = measureVisibleEmWidth(rawCells[cIdx], false);
-          cellsEm += cellEm;
-          const target = Math.round((cellEm * 1.04 + 1.15) * 100) / 100;
-          if (target > colTargetEm[cIdx]) {
-            colTargetEm[cIdx] = target;
-          }
-        }
-        const prefixEm =
-          leadingIndent.length > 0 ? measureVisibleEmWidth(leadingIndent, false) : 0;
-        const suffixEm =
-          trailingSpace.length > 0 ? measureVisibleEmWidth(trailingSpace, false) : 0;
-        rawLineEm = prefixEm + (cellCount + 1) * PIPE_EM_WIDTH + cellsEm + suffixEm;
-      }
-      rowMetaList[offset] = { isSep, rawLineEm, parsedRow };
-    }
-
-    while (colAlignments.length < maxCols) {
-      colAlignments.push('left');
-    }
-
-    const pipesEm = (maxCols + 1) * 0.55;
-    const availableColsBudget = Math.max(maxCols * 4.5, safeLineEmBudget - pipesEm);
-    let totalColsEm = 0;
-    for (let c = 0; c < maxCols; c++) {
-      totalColsEm += colTargetEm[c];
-    }
-
-    if (totalColsEm > availableColsBudget && maxCols > 0) {
-      const minLockThreshold = Math.min(10.5, availableColsBudget / maxCols);
-      let lockedSum = 0;
-      let flexSum = 0;
-      for (let c = 0; c < maxCols; c++) {
-        if (colTargetEm[c] <= minLockThreshold) {
-          lockedSum += colTargetEm[c];
-        } else {
-          flexSum += colTargetEm[c];
-        }
-      }
-      const remainingForFlex = Math.max(4.5, availableColsBudget - lockedSum);
-      if (flexSum > 0) {
-        for (let c = 0; c < maxCols; c++) {
-          if (colTargetEm[c] > minLockThreshold) {
-            const scaled = Math.max(
-              minLockThreshold,
-              (colTargetEm[c] / flexSum) * remainingForFlex
-            );
-            colTargetEm[c] = Math.round(scaled * 100) / 100;
-          }
-        }
-      }
-    }
-
-    const widthsSig = colTargetEm.map((w) => w.toFixed(2)).join(',');
-    const alignsSig = colAlignments.join(',');
-    let bodyRowCounter = 0;
-    const blockRowsMeta: TableLineMeta[] = new Array(rowCount);
-
-    for (let r = startIdx; r <= endIdx; r++) {
-      const offset = r - startIdx;
-      const rObj = rowMetaList[offset];
-      const isHeader = offset === 0 && endIdx > startIdx;
-      const isLastRow = r === endIdx;
-      const isWrappedRow = rObj.rawLineEm > safeLineEmBudget + 0.8;
-      const rowIndexInTable = !isHeader && !rObj.isSep ? bodyRowCounter++ : 0;
-
-      const rowMeta: TableLineMeta = {
-        isHeader,
-        isSeparator: rObj.isSep,
-        isLastRow,
-        rowIndexInTable,
-        isWrappedRow,
-        colTargetEm,
-        colAlignments,
-        tableVisualStyle,
-        metaKey: `${isHeader ? 'H' : rObj.isSep ? 'S' : `B${rowIndexInTable}`}:${
-          isLastRow ? 'L' : 'M'
-        }:${tableVisualStyle}:${widthsSig}:${alignsSig}`,
-        parsedRow: rObj.parsedRow,
-      };
-      blockRowsMeta[offset] = rowMeta;
-      tableMetaMap.set(r, rowMeta);
-    }
-
-    if (tableBlockMetaCache.size >= TABLE_BLOCK_META_CACHE_MAX) {
-      const oldestKey = tableBlockMetaCache.keys().next().value;
-      if (oldestKey !== undefined) {
-        tableBlockMetaCache.delete(oldestKey);
-      }
-    }
-    tableBlockMetaCache.set(fingerprint, {
-      budget: safeLineEmBudget,
-      style: tableVisualStyle,
-      lines: blockLinesCopy,
-      rows: blockRowsMeta,
-    });
   };
 
   let scanCode = false;
@@ -2659,12 +3287,15 @@ export function computeDocumentBlockMeta(
   const footnoteCandidateLines: number[] = [];
   const lastLineIdx = Math.max(0, lineCount - 1);
 
-  // Single-pass scan for code fences, task lines, tables, callouts, and heading sections
+  // Single-pass scan for code fences, mermaid blocks, inline protocols, task lines, tables, callouts, and heading sections
   for (let i = 0; i < lineCount; i++) {
+    const lineStr = lines[i];
+    if (!hasInlineProtocol && lineHasInlineProtocol(lineStr)) {
+      hasInlineProtocol = true;
+    }
     if (i <= frontmatterEndLine) {
       continue;
     }
-    const lineStr = lines[i];
     const firstNonWs = findFirstNonWsIndex(lineStr);
     const firstChar = firstNonWs < lineStr.length ? lineStr.charCodeAt(firstNonWs) : -1;
 
@@ -2727,6 +3358,18 @@ export function computeDocumentBlockMeta(
             lineCount: innerCount,
             startLine: currentBlockStart,
           });
+          if (isMermaidFenceLang(currentBlockLang)) {
+            const source = lines.slice(currentBlockStart + 1, i).join('\n').trim();
+            if (source) {
+              mermaidBlocks.push({
+                startLine: currentBlockStart,
+                endLine: i,
+                lang: currentBlockLang.toLowerCase(),
+                source,
+                closed: true,
+              });
+            }
+          }
           scanCode = false;
           openFenceChar = null;
           openFenceLen = 0;
@@ -2838,6 +3481,18 @@ export function computeDocumentBlockMeta(
         startLine: currentBlockStart,
       });
     }
+    if (isMermaidFenceLang(currentBlockLang)) {
+      const source = lines.slice(currentBlockStart + 1).join('\n').trim();
+      if (source) {
+        mermaidBlocks.push({
+          startLine: currentBlockStart,
+          endLine: lineCount - 1,
+          lang: currentBlockLang.toLowerCase(),
+          source,
+          closed: false,
+        });
+      }
+    }
   }
 
   const footnotesIndex = parseFootnotesIndex(
@@ -2859,6 +3514,8 @@ export function computeDocumentBlockMeta(
     tableMetaMap,
     calloutMap,
     headingSections,
+    mermaidBlocks,
+    hasInlineProtocol,
   };
 }
 

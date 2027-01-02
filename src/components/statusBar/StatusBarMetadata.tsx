@@ -9,11 +9,7 @@ import { useMotionConfig } from '../../contexts/MotionConfigContext';
 import { Z_CLASS } from '../../constants/zIndex';
 import { WordGoalVial } from '../WordGoalVial';
 import { focusPrismStore } from '../../stores/focusPrismStore';
-import {
-  computeStatusBarOccupiedHeightPx,
-  resetStatusBarPopoverStore,
-  setStatusBarPopoverState,
-} from '../../stores/statusBarPopoverStore';
+import { resetStatusBarPopoverStore } from '../../stores/statusBarPopoverStore';
 import {
   SmoothHorizontalCollapse,
   StableLabelSlot,
@@ -87,17 +83,10 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
   const [detailsExpanded, setDetailsExpanded] = React.useState(false);
   const [popoverHovered, setPopoverHovered] = React.useState(false);
   const [popoverPinned, setPopoverPinned] = React.useState(false);
-  const [popoverEverOpened, setPopoverEverOpened] = React.useState(false);
-  const [popoverNode, setPopoverNode] = React.useState<HTMLDivElement | null>(null);
   const rootRef = React.useRef<HTMLDivElement | null>(null);
   const popoverRef = React.useRef<HTMLDivElement | null>(null);
   const lastTriggerRef = React.useRef<HTMLButtonElement | null>(null);
   const hoverTimerRef = React.useRef<number | null>(null);
-
-  const setPopoverRef = React.useCallback((node: HTMLDivElement | null) => {
-    popoverRef.current = node;
-    setPopoverNode(node);
-  }, []);
 
   const clearHoverTimer = React.useCallback(() => {
     if (hoverTimerRef.current !== null) {
@@ -124,12 +113,6 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
   }, [popoverPinned]);
 
   const popoverOpen = popoverHovered || popoverPinned;
-
-  React.useEffect(() => {
-    if (popoverOpen) {
-      setPopoverEverOpened(true);
-    }
-  }, [popoverOpen]);
 
   const handleRootMouseEnter = React.useCallback(() => {
     clearHoverTimer();
@@ -224,17 +207,6 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
     [clearHoverTimer]
   );
 
-  const handlePopoverSaveNow = React.useCallback(() => {
-    saveCurrentDocNow();
-    setPopoverPinned(false);
-  }, [saveCurrentDocNow]);
-
-  const handlePopoverOpenSettings = React.useCallback(() => {
-    setPopoverPinned(false);
-    setPopoverHovered(false);
-    openSettingsAt('workspace', 'item:statusbar-mode');
-  }, [openSettingsAt]);
-
   const isStatusBarVisible = isDocumentEditorView && hasCurrentDoc && hasAnyStatusContent;
 
   useOverlayLayer({
@@ -261,52 +233,21 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
     },
   });
 
-  // 统计浮层展开时同步测量其布局高度至外部协调 store，收起或状态栏隐藏时立即清零
+  const handleUnpinPopover = React.useCallback(() => {
+    setPopoverPinned(false);
+  }, []);
+
+  const handleClosePopover = React.useCallback(() => {
+    setPopoverPinned(false);
+    setPopoverHovered(false);
+  }, []);
+
+  // 收起浮层或状态栏隐藏时立即清零外部协调 store 的占用高度
   React.useLayoutEffect(() => {
     if (!isStatusBarVisible || !popoverOpen) {
       resetStatusBarPopoverStore();
-      return;
     }
-
-    const syncOccupiedHeight = () => {
-      const popoverEl = popoverRef.current;
-      if (!popoverEl) {
-        return;
-      }
-      const statusBarHeight = rootRef.current?.offsetHeight ?? 0;
-      const popoverHeight = popoverEl.offsetHeight;
-      const occupiedHeightPx = computeStatusBarOccupiedHeightPx(
-        statusBarHeight,
-        popoverHeight
-      );
-      setStatusBarPopoverState({
-        open: true,
-        occupiedHeightPx,
-      });
-    };
-
-    syncOccupiedHeight();
-
-    const popoverEl = popoverNode ?? popoverRef.current;
-    if (!popoverEl || typeof ResizeObserver === 'undefined') {
-      return () => {
-        resetStatusBarPopoverStore();
-      };
-    }
-
-    const observer = new ResizeObserver(() => {
-      syncOccupiedHeight();
-    });
-    observer.observe(popoverEl);
-    if (rootRef.current) {
-      observer.observe(rootRef.current);
-    }
-
-    return () => {
-      observer.disconnect();
-      resetStatusBarPopoverStore();
-    };
-  }, [isStatusBarVisible, popoverOpen, popoverNode]);
+  }, [isStatusBarVisible, popoverOpen]);
 
   return (
     <>
@@ -475,25 +416,30 @@ export const StatusBarMetadata = React.memo(function StatusBarMetadata({
             </SmoothHorizontalCollapse>
 
             {/* Floating Full-Stats Matte Popover (placed after triggers in DOM for forward Tab navigation; visually anchored above status bar via absolute positioning) */}
-            {popoverEverOpened && (
-              <React.Suspense fallback={null}>
-                <StatusBarDetailsPopover
-                  open={popoverOpen}
-                  popoverRef={setPopoverRef}
-                  darkMode={darkMode}
-                  isDirty={isDirty}
-                  saveLabelText={saveLabelText}
-                  wordCount={wordCount}
-                  readingTimeMinutes={readingTimeMinutes}
-                  nonSpaceChars={nonSpaceChars}
-                  cjkChars={cjkChars}
-                  enWords={enWords}
-                  fontSize={fontSize}
-                  onSaveNow={handlePopoverSaveNow}
-                  onOpenSettings={handlePopoverOpenSettings}
-                />
-              </React.Suspense>
-            )}
+            <React.Suspense fallback={null}>
+              <AnimatePresence>
+                {popoverOpen && (
+                  <StatusBarDetailsPopover
+                    key="status-bar-details-popover"
+                    popoverRef={popoverRef}
+                    rootRef={rootRef}
+                    darkMode={darkMode}
+                    isDirty={isDirty}
+                    saveLabelText={saveLabelText}
+                    wordCount={wordCount}
+                    readingTimeMinutes={readingTimeMinutes}
+                    nonSpaceChars={nonSpaceChars}
+                    cjkChars={cjkChars}
+                    enWords={enWords}
+                    fontSize={fontSize}
+                    saveCurrentDocNow={saveCurrentDocNow}
+                    openSettingsAt={openSettingsAt}
+                    onClosePopover={handleClosePopover}
+                    onUnpinPopover={handleUnpinPopover}
+                  />
+                )}
+              </AnimatePresence>
+            </React.Suspense>
 
             {/* Focus Mode Escape Hatch: borderless accent text when Focus Mode is active */}
             <SmoothHorizontalCollapse open={focusMode} data-testid="status-focus-exit">

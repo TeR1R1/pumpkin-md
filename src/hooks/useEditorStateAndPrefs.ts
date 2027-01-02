@@ -708,22 +708,20 @@ export function useEditorStateAndPrefs() {
     [handleThemeModeChange, updatePref]
   );
 
-  const resetCardPrefs = useCallback(async (cardId: string) => {
-    const { CARD_PREF_MAPPING, isResettableCardId } = await import(
-      '../components/settings/cardPrefMapping'
-    );
-    if (!isResettableCardId(cardId)) return;
-    applyPrefResetRefs(CARD_PREF_MAPPING[cardId]);
-    if (cardId === 'card:experimental-lab') coreFeaturePrefs.setSlideProjectorLaserEnabled(false);
-  }, [applyPrefResetRefs]);
+  const resetCardPrefs = useCallback((cardId: string) => {
+    void import('../components/settings/cardPrefMapping').then(({ CARD_PREF_MAPPING, isResettableCardId }) => {
+      if (!isResettableCardId(cardId)) return;
+      applyPrefResetRefs(CARD_PREF_MAPPING[cardId]);
+      if (cardId === 'card:experimental-lab') coreFeaturePrefs.setSlideProjectorLaserEnabled(false);
+    }).catch(() => {});
+  }, [applyPrefResetRefs, coreFeaturePrefs.setSlideProjectorLaserEnabled]);
 
-  const resetAllPrefs = useCallback(async () => {
-    const { CARD_PREF_MAPPING, RESETTABLE_CARD_IDS } = await import(
-      '../components/settings/cardPrefMapping'
-    );
-    applyPrefResetRefs(RESETTABLE_CARD_IDS.flatMap((cardId) => CARD_PREF_MAPPING[cardId]));
-    coreFeaturePrefs.setSlideProjectorLaserEnabled(false);
-  }, [applyPrefResetRefs]);
+  const resetAllPrefs = useCallback(() => {
+    void import('../components/settings/cardPrefMapping').then(({ CARD_PREF_MAPPING, RESETTABLE_CARD_IDS }) => {
+      applyPrefResetRefs(RESETTABLE_CARD_IDS.flatMap((cardId) => CARD_PREF_MAPPING[cardId]));
+      coreFeaturePrefs.setSlideProjectorLaserEnabled(false);
+    }).catch(() => {});
+  }, [applyPrefResetRefs, coreFeaturePrefs.setSlideProjectorLaserEnabled]);
 
   return {
     ...coreFeaturePrefs,

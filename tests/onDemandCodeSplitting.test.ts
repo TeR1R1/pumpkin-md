@@ -509,148 +509,167 @@ test('five editor popovers split into independent lazy modules without pulling S
   }
 });
 
-test('initial bundle splitting governance: no vendor-lucide catch-all, shared-core priority restored, static leaks decoupled, and collapsible sub-overlays lazy-loaded', () => {
+test('initial code splitting governs shared-core priority, removes broad vendor-lucide, decouples static re-export leaks, and lazy-loads status/outline sub-overlays', () => {
   const viteConfig = readSource('vite.config.ts');
-
-  // 1. 移除全量 vendor-lucide 匹配，避免将 118 个非首屏图标打入首屏预加载
   assert.doesNotMatch(
     viteConfig,
     /name:\s*'vendor-lucide'/,
-    'vite.config.ts 不应再配置全量归集的 vendor-lucide 分组'
+    'vite.config.ts 不应再将全部 lucide-react 图标强制归入首屏 vendor-lucide 分组'
   );
 
-  // 2. shared-core 优先级必须高于 editor-renderer / editor-canvas / editor-state，且三组编辑器分包禁用递归吞并
-  const extractPriority = (groupName: string): number => {
-    const m = viteConfig.match(new RegExp(`name:\\s*'${groupName}'[\\s\\S]*?priority:\\s*(\\d+)`));
-    assert.ok(m, `vite.config.ts 缺少 ${groupName} 分组的 priority 配置`);
+  const priorityOf = (groupName: string): number => {
+    const m = viteConfig.match(
+      new RegExp(`name:\\s*'${groupName}'[\\s\\S]*?priority:\\s*(\\d+)`)
+    );
+    assert.ok(m, `vite.config.ts 必须包含 ${groupName} 分组与 priority 配置`);
     return Number(m[1]);
   };
-  const sharedPriority = extractPriority('shared-core');
+  const sharedCorePriority = priorityOf('shared-core');
   for (const editorGroup of ['editor-renderer', 'editor-canvas', 'editor-state']) {
-    const p = extractPriority(editorGroup);
+    const groupPriority = priorityOf(editorGroup);
     assert.ok(
-      sharedPriority > p,
-      `shared-core priority (${sharedPriority}) 必须高于 ${editorGroup} (${p})`
+      sharedCorePriority > groupPriority,
+      `shared-core 优先级 (${sharedCorePriority}) 必须高于 ${editorGroup} (${groupPriority})`
     );
     assert.match(
       viteConfig,
-      new RegExp(`name:\\s*'${editorGroup}'[\\s\\S]*?includeDependenciesRecursively:\\s*false`),
+      new RegExp(
+        `name:\\s*'${editorGroup}'[\\s\\S]{0,400}includeDependenciesRecursively:\\s*false`
+      ),
       `${editorGroup} 必须显式配置 includeDependenciesRecursively: false`
     );
   }
 
-  // 3. 三处非关键模块静态泄漏解耦不变量
+  // 1. 盘古之白排版引擎常量与实现解耦
   const textHelpersSrc = readSource('src/utils/textHelpers.ts');
-  assert.doesNotMatch(
-    textHelpersSrc,
-    /from\s+['"]\.\/cjkTypographyFormatter['"]/,
-    'textHelpers.ts 不应再静态重导出 cjkTypographyFormatter'
-  );
-  assert.match(
-    textHelpersSrc,
-    /from\s+['"]\.\/cjkTypographyConstants['"]/,
-    'textHelpers.ts 应仅重导出轻量 cjkTypographyConstants'
-  );
+  assert.doesNotMatch(textHelpersSrc, /from\s+['"]\.\/cjkTypographyFormatter['"]/);
+  assert.match(textHelpersSrc, /from\s+['"]\.\/cjkTypographyConstants['"]/);
+  const editorCommandsSrc = readSource('src/hooks/useEditorCommands.ts');
+  assert.match(editorCommandsSrc, /import\(['"]\.\.\/utils\/cjkTypographyFormatter['"]\)/);
 
-  const commandsSrc = readSource('src/hooks/useEditorCommands.ts');
-  assert.match(
-    commandsSrc,
-    /import\(\s*['"]\.\.\/utils\/cjkTypographyFormatter['"]\s*\)/,
-    'useEditorCommands.ts 应按需动态导入 cjkTypographyFormatter'
-  );
-
+  // 2. Wikilink renameRewriter 不再通过 wikilinkHelpers 桶文件静态重导出
   const wikilinkHelpersSrc = readSource('src/utils/wikilinkHelpers.ts');
-  assert.doesNotMatch(
-    wikilinkHelpersSrc,
-    /renameRewriter/,
-    'wikilinkHelpers.ts 不应再静态重导出 renameRewriter'
-  );
+  assert.doesNotMatch(wikilinkHelpersSrc, /renameRewriter/);
+  const wikilinkBatchSrc = readSource('src/utils/wikilinkBatchUpdater.ts');
+  assert.match(wikilinkBatchSrc, /from\s+['"]\.\/wikilink\/renameRewriter['"]/);
 
+  // 3. CARD_PREF_MAPPING 拆离 defaultPrefs 并按需动态导入
   const defaultPrefsSrc = readSource('src/components/settings/defaultPrefs.ts');
+  assert.doesNotMatch(defaultPrefsSrc, /\bCARD_PREF_MAPPING\b/);
+  const stateAndPrefsSrc = readSource('src/hooks/useEditorStateAndPrefs.ts');
   assert.doesNotMatch(
-    defaultPrefsSrc,
-    /\bCARD_PREF_MAPPING\b/,
-    'defaultPrefs.ts 不应再内联 CARD_PREF_MAPPING'
+    stateAndPrefsSrc,
+    /^import\s+(?!type\b).*CARD_PREF_MAPPING/m
   );
+  assert.match(stateAndPrefsSrc, /import\(['"]\.\.\/components\/settings\/cardPrefMapping['"]\)/);
 
-  const statePrefsSrc = readSource('src/hooks/useEditorStateAndPrefs.ts');
-  assert.match(
-    statePrefsSrc,
-    /import\(\s*['"]\.\.\/components\/settings\/cardPrefMapping['"]\s*\)/,
-    'useEditorStateAndPrefs.ts 应按需动态导入 cardPrefMapping'
-  );
-
-  // 4. 状态栏统计详情浮层与大纲未链接提及列表按需懒加载
+  // 4. 状态栏统计详情浮层与大纲未链接提及按需懒加载
   const statusBarSrc = readSource('src/components/statusBar/StatusBarMetadata.tsx');
-  assert.match(
+  assert.doesNotMatch(
     statusBarSrc,
-    /lazy\(\(\)\s*=>\s*import\(\s*['"]\.\/StatusBarDetailsPopover['"]\s*\)/,
-    'StatusBarMetadata.tsx 必须使用 React.lazy 按需加载 StatusBarDetailsPopover'
+    /^import\s+(?!type\b).*from\s+['"]\.\/StatusBarDetailsPopover['"]/m
   );
-  const mentionsSrc = readSource('src/components/outline/OutlineUnlinkedMentions.tsx');
-  assert.match(
-    mentionsSrc,
-    /lazy\(\(\)\s*=>\s*import\(\s*['"]\.\/OutlineUnlinkedMentionsList['"]\s*\)/,
-    'OutlineUnlinkedMentions.tsx 必须使用 React.lazy 按需加载 OutlineUnlinkedMentionsList'
-  );
+  assert.match(statusBarSrc, /lazy\(\(\)\s*=>\s*import\(['"]\.\/StatusBarDetailsPopover['"]\)/);
 
-  // 5. 若本地已执行生产构建，核验构建产物分包与反向依赖收敛
-  const distIndexHtml = path.join(ROOT, 'dist', 'index.html');
+  const outlineBarrelSrc = readSource('src/components/outline/index.ts');
+  assert.doesNotMatch(outlineBarrelSrc, /OutlineUnlinkedMentions/);
+  const outlineRailSrc = readSource('src/components/outline/OutlineRailView.tsx');
+  assert.doesNotMatch(
+    outlineRailSrc,
+    /^import\s+(?!type\b).*from\s+['"]\.\/OutlineUnlinkedMentions['"]/m
+  );
+  assert.match(outlineRailSrc, /lazy\(\(\)\s*=>\s*import\(['"]\.\/OutlineUnlinkedMentions['"]\)/);
+
+  // 若本地已执行生产构建，核验构建产物分包与首屏无泄漏
+  const distIndexHtmlPath = path.join(ROOT, 'dist', 'index.html');
   const distAssetsDir = path.join(ROOT, 'dist', 'assets');
-  if (fs.existsSync(distIndexHtml) && fs.existsSync(distAssetsDir)) {
-    const indexHtml = fs.readFileSync(distIndexHtml, 'utf8');
-    const initialJsSet = new Set(
-      [...indexHtml.matchAll(/(?:src|href)="(\/assets\/[^"]+\.js)"/g)].map((m) =>
-        path.basename(m[1])
-      )
-    );
-    const assetFiles = fs.readdirSync(distAssetsDir).filter((f) => f.endsWith('.js'));
+  if (fs.existsSync(distIndexHtmlPath) && fs.existsSync(distAssetsDir)) {
+    const assetFiles = fs.readdirSync(distAssetsDir);
+    const jsAssets = assetFiles.filter((f) => f.endsWith('.js'));
 
-    // 不存在 vendor-lucide 分块
-    assert.equal(
-      assetFiles.some((f) => f.startsWith('vendor-lucide-')),
-      false,
-      'dist/assets/ 不应产出 vendor-lucide-*.js'
-    );
+    for (const asyncChunkPrefix of [
+      'StatusBarDetailsPopover',
+      'OutlineUnlinkedMentions',
+      'cjkTypographyFormatter',
+      'cardPrefMapping',
+    ]) {
+      assert.ok(
+        jsAssets.some((f) => new RegExp(`^${asyncChunkPrefix}-.*\\.js$`).test(f)),
+        `构建产物 dist/assets/ 应包含独立异步分块 ${asyncChunkPrefix}-*.js`
+      );
+    }
 
-    // shared-core 不再空心
-    const sharedCoreFile = assetFiles.find((f) => f.startsWith('shared-core-'));
-    assert.ok(sharedCoreFile, 'dist/assets/ 必须包含 shared-core-*.js');
+    const sharedCoreFile = jsAssets.find((f) => /^shared-core-.*\.js$/.test(f));
+    assert.ok(sharedCoreFile, '构建产物应包含 shared-core-*.js');
     const sharedCoreSize = fs.statSync(path.join(distAssetsDir, sharedCoreFile)).size;
     assert.ok(
-      sharedCoreSize >= 50 * 1024,
-      `shared-core 体积 (${(sharedCoreSize / 1024).toFixed(2)} KiB) 应脱离空心状态 (>= 50 KiB)`
+      sharedCoreSize >= 50_000,
+      `shared-core (${(sharedCoreSize / 1000).toFixed(2)} kB) 应恢复承接共享核心模块，不应空心萎缩`
     );
 
-    // 异步 chunk 对 editor-canvas 的反向静态依赖显著收敛
-    const editorCanvasFile = assetFiles.find((f) => f.startsWith('editor-canvas-'));
-    assert.ok(editorCanvasFile, 'dist/assets/ 必须包含 editor-canvas-*.js');
-    const asyncImportersOfCanvas = assetFiles.filter(
-      (f) =>
-        f !== editorCanvasFile &&
-        !initialJsSet.has(f) &&
-        fs.readFileSync(path.join(distAssetsDir, f), 'utf8').includes(editorCanvasFile)
+    const indexHtml = fs.readFileSync(distIndexHtmlPath, 'utf8');
+    const initialPreloadJs = new Set(
+      [...indexHtml.matchAll(/(?:src|href)="\/assets\/([^"]+\.js)"/g)].map((m) => m[1])
     );
+
+    const canvasFile = jsAssets.find((f) => /^editor-canvas-.*\.js$/.test(f));
+    assert.ok(canvasFile, '构建产物应包含 editor-canvas-*.js');
+    let canvasReverseImporters = 0;
+    for (const f of jsAssets) {
+      if (initialPreloadJs.has(f)) continue;
+      const content = fs.readFileSync(path.join(distAssetsDir, f), 'utf8');
+      if (content.includes(canvasFile)) {
+        canvasReverseImporters += 1;
+      }
+    }
     assert.ok(
-      asyncImportersOfCanvas.length <= 10,
-      `异步 chunk 对 editor-canvas 的静态反向依赖应显著收敛（当前 ${asyncImportersOfCanvas.length} 个）`
+      canvasReverseImporters <= 10,
+      `异步 chunk 对 ${canvasFile} 的反向静态依赖数 (${canvasReverseImporters}) 应显著收敛（<= 10）`
     );
 
-    // 四个新拆分模块均生成独立异步 chunk 且不在首屏预加载清单中
+    // 校验 4 个新拆出的异步分块均不在首屏预加载清单中
     for (const asyncChunkPrefix of [
-      'cjkTypographyFormatter-',
-      'cardPrefMapping-',
-      'StatusBarDetailsPopover-',
-      'OutlineUnlinkedMentionsList-',
+      'StatusBarDetailsPopover',
+      'OutlineUnlinkedMentions',
+      'cjkTypographyFormatter',
+      'cardPrefMapping',
     ]) {
-      const chunkFile = assetFiles.find((f) => f.startsWith(asyncChunkPrefix));
-      assert.ok(chunkFile, `dist/assets/ 应包含独立异步分块 ${asyncChunkPrefix}*.js`);
+      const chunkFile = jsAssets.find((f) => new RegExp(`^${asyncChunkPrefix}-.*\\.js$`).test(f));
+      assert.ok(chunkFile);
       assert.equal(
-        initialJsSet.has(chunkFile),
+        initialPreloadJs.has(chunkFile),
         false,
-        `${chunkFile} 不应出现在 dist/index.html 首屏预加载清单中`
+        `异步分块 ${chunkFile} 不应出现在 dist/index.html 首屏预加载清单中`
+      );
+    }
+
+    const cjkChunk = jsAssets.find((f) => /^cjkTypographyFormatter-.*\.js$/.test(f));
+    assert.ok(cjkChunk);
+    assert.ok(
+      fs.statSync(path.join(distAssetsDir, cjkChunk)).size >= 5_000,
+      `异步分块 ${cjkChunk} 应独立承载盘古之白排版引擎实现`
+    );
+
+    const cardPrefChunk = jsAssets.find((f) => /^cardPrefMapping-.*\.js$/.test(f));
+    assert.ok(cardPrefChunk);
+    assert.ok(
+      fs.statSync(path.join(distAssetsDir, cardPrefChunk)).size >= 2_500,
+      `异步分块 ${cardPrefChunk} 应独立承载 CARD_PREF_MAPPING 重置映射表`
+    );
+
+    // 校验首屏预加载分包不含已解耦的 renameRewriter 改写逻辑与 CARD_PREF_MAPPING 重置映射表
+    for (const f of initialPreloadJs) {
+      const content = fs.readFileSync(path.join(distAssetsDir, f), 'utf8');
+      assert.equal(
+        content.includes('rewriteWikilinksInContent'),
+        false,
+        `首屏分包 ${f} 不应包含 renameRewriter 改写逻辑`
+      );
+      assert.equal(
+        content.includes('group:"typography",key:"fontStyle"'),
+        false,
+        `首屏分包 ${f} 不应包含 CARD_PREF_MAPPING 重置映射表`
       );
     }
   }
 });
-

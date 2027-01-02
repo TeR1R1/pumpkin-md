@@ -247,8 +247,8 @@ describe('Standalone HTML export engine & security', () => {
     assert.ok(mathRes.html.includes('.katex'), 'Expected inlined KaTeX CSS rules');
   });
 
-  it('skips YAML Frontmatter, supports tilde/nested/unclosed code fences, and keeps print/export math extraction identical', async () => {
-    // 1. YAML Frontmatter 含行内与块级 $ 表达式时不得被采集
+  it('skips YAML Frontmatter, supports tilde/nested/unclosed code fences, ignores escaped dollars, and keeps print/export math extraction identical', async () => {
+    // 1. YAML Frontmatter 含行内与块级 $ 表达式以及转义 \$ 时不得被采集
     const frontmatterMathMd = [
       '---',
       'title: 定价 $x + y$ 与公式说明',
@@ -257,7 +257,7 @@ describe('Standalone HTML export engine & security', () => {
       '  - $alpha$',
       '---',
       '# 正文',
-      '这里没有数学公式，仅有普通货币 $100。',
+      '这里没有数学公式，仅有普通货币 $100、转义价格 \\$100 与 \\$200，以及行内代码 `$z = 0$`。',
     ].join('\n');
 
     assert.deepEqual(extractMathExpressions(frontmatterMathMd), []);
@@ -317,7 +317,8 @@ describe('Standalone HTML export engine & security', () => {
     // 3. 未闭合反引号与波浪号围栏均延伸至文末，不误采后续公式
     const unclosedBacktickMd = [
       '前置公式：$p = 1$',
-      '```python',
+      '````python',
+      '```',
       'val = "$ignored_after_unclosed_backtick$"',
       '$$ignored_block$$',
     ].join('\n');
@@ -556,5 +557,27 @@ describe('Publication-grade @media print, lazy loading, and UI restraint invaria
       /from\s+['"][^'"]*htmlExport(?:\/[^'"]*)?['"]/,
       'PrintDocumentView.tsx must not depend on htmlExport modules'
     );
+  });
+
+  it('shares lightweight mathExtractHelpers across PrintDocumentView and htmlExport without breaking lazy boundaries or PR #245 print palette vars', () => {
+    const mathHelperSrc = readSrc('src/utils/mathExtractHelpers.ts');
+    const printViewSrc = readSrc('src/components/PrintDocumentView.tsx');
+    const sanitizeSrc = readSrc('src/workspace/htmlExport/sanitizeAndMath.ts');
+
+    // mathExtractHelpers must remain lightweight, pure, and free of explicit any / KaTeX / DOM / htmlExport deps
+    assert.doesNotMatch(mathHelperSrc, /:\s*any\b|\bas\s+any\b|<any>/);
+    assert.doesNotMatch(mathHelperSrc, /katex|mermaid|htmlExport|document\.|window\./);
+
+    // Both PrintDocumentView and sanitizeAndMath reuse mathExtractHelpers
+    assert.match(printViewSrc, /from\s+['"]\.\.\/utils\/mathExtractHelpers['"]/);
+    assert.match(printViewSrc, /extractMathExpressionsFromLines\(lines\)/);
+    assert.doesNotMatch(printViewSrc, /function\s+collectMathForPrint/);
+    assert.doesNotMatch(printViewSrc, /from\s+['"][^'"]*htmlExport/);
+
+    assert.match(sanitizeSrc, /from\s+['"]\.\.\/\.\.\/utils\/mathExtractHelpers['"]/);
+    assert.doesNotMatch(sanitizeSrc, /function\s+extractMathExpressions\s*\(/);
+
+    // Preserve PR #245 container palette CSS variable injection in PrintDocumentView
+    assert.match(printViewSrc, /getPaletteCssVarStyle\(printPalette\)/);
   });
 });

@@ -41,6 +41,10 @@ import {
 } from '../src/utils/experimentalPrefsHelpers';
 import { SETTING_ENTRY_DOMAIN_MAP } from '../src/components/settings/settingsDomainIndex';
 import { DARK_PALETTES, LIGHT_PALETTES } from '../src/theme/palettes';
+import {
+  handleOpticalInstrumentShortcut,
+  type OpticalInstrumentsHandlerContext,
+} from '../src/hooks/globalShortcuts';
 
 function readSrc(relPath: string): string {
   return fs.readFileSync(path.resolve(process.cwd(), relPath), 'utf-8');
@@ -291,9 +295,44 @@ describe('OpticalSlideProjector — 闭合零开销短路、偏好校验与无�
     assert.match(registrySrc, /光学幻灯片放映器/);
     assert.match(registrySrc, /setExpOpticalSlideProjector\(true\)/);
 
-    const shortcutsSrc = readSrc('src/hooks/useGlobalShortcuts.ts');
-    assert.match(shortcutsSrc, /key === 'p' && e\.altKey && !e\.shiftKey && ctx\.setSlideProjectorShowcaseOpen/);
-    assert.match(shortcutsSrc, /setSlideProjectorShowcaseOpen/);
+    const opticalShortcutsSrc = readSrc('src/hooks/globalShortcuts/opticalInstrumentsHandler.ts');
+    assert.match(opticalShortcutsSrc, /letter:\s*'p'/);
+    assert.match(opticalShortcutsSrc, /code:\s*'KeyP'/);
+    assert.match(opticalShortcutsSrc, /setSlideProjectorShowcaseOpen/);
+
+    let projectorEnabled = false;
+    let projectorOpen = false;
+    let prevented = false;
+    const opticalCtx: OpticalInstrumentsHandlerContext = {
+      setCommandPaletteOpen: () => {},
+      setControlCenterOpen: () => {},
+      setExplorerPopoverOpen: () => {},
+      expOpticalSlideProjector: projectorEnabled,
+      setExpOpticalSlideProjector: (v) => {
+        projectorEnabled = typeof v === 'function' ? v(projectorEnabled) : v;
+      },
+      setSlideProjectorShowcaseOpen: (v) => {
+        projectorOpen = typeof v === 'function' ? v(projectorOpen) : v;
+      },
+    };
+    const handled = handleOpticalInstrumentShortcut(
+      {
+        key: 'π',
+        code: 'KeyP',
+        ctrlKey: false,
+        metaKey: true,
+        altKey: true,
+        shiftKey: false,
+        preventDefault: () => {
+          prevented = true;
+        },
+      },
+      opticalCtx
+    );
+    assert.equal(handled, true);
+    assert.equal(prevented, true);
+    assert.equal(projectorEnabled, true);
+    assert.equal(projectorOpen, true);
 
     const shortcutsModalSrc = readSrc('src/components/ShortcutsModal.tsx');
     assert.match(shortcutsModalSrc, /光学幻灯片放映器/);

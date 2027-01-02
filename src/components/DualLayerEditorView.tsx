@@ -678,6 +678,8 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     activePalette,
     saveFileToDisk,
     updateCursorAndSelectionMetrics,
+    beginDeferredProxyStyleWrite,
+    flushDeferredProxyStyleWrite,
     handleEditorMouseDown,
     handleEditorMouseMove,
     handleEditorMouseUp,
@@ -741,7 +743,8 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     if (!showRichPreviewDock && !showWikilinkEmbeds) return [];
     const rawItems = extractLineRichPreviewItems(
       docLineIndex.lines,
-      Math.max(0, cursorLine - 1)
+      Math.max(0, cursorLine - 1),
+      docBlockMeta.mermaidBlocks
     );
     return rawItems.filter((item) =>
       item.kind === 'wikilink-embed'
@@ -758,6 +761,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     showWikilinkEmbeds,
     showMermaidDiagrams,
     docLineIndex.lines,
+    docBlockMeta.mermaidBlocks,
     cursorLine,
   ]);
 
@@ -767,9 +771,14 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
         currentDoc &&
           showMermaidDiagrams &&
           mermaidEditFoldPreview &&
-          /^`{3,}\s*(?:mermaid|mmd)(?:\s|$)/im.test(currentDoc.content)
+          docBlockMeta.mermaidBlocks.length > 0
       ),
-    [currentDoc, showMermaidDiagrams, mermaidEditFoldPreview]
+    [
+      currentDoc,
+      showMermaidDiagrams,
+      mermaidEditFoldPreview,
+      docBlockMeta.mermaidBlocks.length,
+    ]
   );
 
   // 嵌入式双链渲染上下文：受 showWikilinkEmbeds 独立开关与默认折叠偏好控制
@@ -1083,6 +1092,9 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     const scrollTopBeforeSync = scrollEl ? scrollEl.scrollTop : 0;
     // 在代理 <textarea> 样式写入前先读取 <pre> 净高度，消除提交阶段的读写交错同步回流
     const curPreHeightBeforeSync = preEl ? preEl.offsetHeight : 0;
+    // 严格读写分相：将本次提交内所有 updateCursorAndSelectionMetrics 产生的代理 <textarea> 样式写入暂存至末尾统一落盘
+    beginDeferredProxyStyleWrite?.();
+    try {
     if (pendingTypingCaretSyncRef.current && textareaRef.current) {
       pendingTypingCaretSyncRef.current = false;
       updateCursorAndSelectionMetrics(textareaRef.current, true, true);
@@ -1979,6 +1991,9 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     }
 
     return scheduleNoMorphCleanup();
+    } finally {
+      flushDeferredProxyStyleWrite?.();
+    }
   }, [
     currentDoc?.content,
     currentDoc?.path,
@@ -2017,6 +2032,8 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     getLineDomElement,
     syncViewportLineRange,
     updateCursorAndSelectionMetrics,
+    beginDeferredProxyStyleWrite,
+    flushDeferredProxyStyleWrite,
     cancelActiveTableMotionAnims,
   ]);
 
@@ -2487,7 +2504,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
                       fontSize: `${fontSize}px`,
                       lineHeight: lineHeight,
                     }}
-                    className={`flex-1 w-full h-full overflow-y-scroll px-8 pt-6 pb-28 select-text ${fontClass} ${
+                    className={`flex-1 w-full h-full overflow-y-scroll overscroll-contain px-8 pt-6 pb-28 select-text ${fontClass} ${
                       isScrolling ? 'is-scrolling' : ''
                     }`}
                   >
@@ -2596,6 +2613,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
                         <Suspense fallback={null}>
                           <MermaidEditFoldOverlay
                             lines={docLineIndex.lines}
+                            mermaidBlocks={docBlockMeta.mermaidBlocks}
                             cursorLine={cursorLine}
                             editorFocused={editorFocused}
                             highlightPreRef={highlightPreRef}

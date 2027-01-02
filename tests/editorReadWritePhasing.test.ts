@@ -6,6 +6,10 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { resolveLineMeasureTargets } from '../src/utils/caretDomMeasure';
 import {
+  isInlineSyntaxTransitionTarget,
+  shouldTrackLayoutTransitionEvent,
+} from '../src/utils/caretMotionHelpers';
+import {
   animateInlinePushTail,
   measureCandidateLineHeights,
 } from '../src/components/DualLayerEditorView';
@@ -894,5 +898,374 @@ describe('updateCursorAndSelectionMetrics 代理 textarea 延迟写入与读写�
       globalThis.requestAnimationFrame = origRaf;
       globalThis.cancelAnimationFrame = origCancelRaf;
     }
+  });
+
+  it('beginDeferredProxyStyleWrite / flushDeferredProxyStyleWrite 将多次坐标写入延后至外部几何读取全部完成后一次性落盘', () => {
+    const events: string[] = [];
+    const origWindow = (globalThis as Record<string, unknown>).window;
+    const origDocument = (globalThis as Record<string, unknown>).document;
+    const origRaf = globalThis.requestAnimationFrame;
+    const origCancelRaf = globalThis.cancelAnimationFrame;
+
+    let currentCaretLeft = 160;
+    let currentCaretTop = 88;
+    const textNode = {
+      nodeType: 3,
+      nodeValue: 'hello',
+      textContent: 'hello',
+    };
+
+    (globalThis as Record<string, unknown>).window = {
+      innerWidth: 1280,
+      innerHeight: 800,
+      setTimeout: () => 1,
+      clearTimeout: () => {},
+    };
+    (globalThis as Record<string, unknown>).document = {
+      createTreeWalker: () => {
+        let done = false;
+        return {
+          nextNode: () => {
+            if (done) return null;
+            done = true;
+            return textNode;
+          },
+        };
+      },
+      createRange: () => ({
+        setStart: () => {},
+        setEnd: () => {},
+        getClientRects: () => {
+          events.push(`read:caret(${currentCaretLeft},${currentCaretTop})`);
+          return [
+            {
+              left: currentCaretLeft,
+              right: currentCaretLeft + 8,
+              top: currentCaretTop,
+              width: 8,
+              height: 24,
+              bottom: currentCaretTop + 24,
+            },
+          ];
+        },
+        getBoundingClientRect: () => ({
+          left: currentCaretLeft,
+          right: currentCaretLeft + 8,
+          top: currentCaretTop,
+          width: 8,
+          height: 24,
+          bottom: currentCaretTop + 24,
+        }),
+      }),
+    };
+    globalThis.requestAnimationFrame = (() => 1) as unknown as typeof requestAnimationFrame;
+    globalThis.cancelAnimationFrame = () => {};
+
+    try {
+      const content = 'hello';
+      const docLineIndex = buildDocLineIndex(content);
+      const docLayoutHeights = buildDocLayoutHeights({
+        lines: docLineIndex.lines,
+        isFenceLineFlags: [false],
+        inCodeFlags: [false],
+        hiddenLineSet: new Set<number>(),
+        exactLineHeightPx: 28,
+        exactCodeLineHeightPx: 24,
+        fontSize: 16,
+        wordWrap: true,
+        zenWidth: true,
+        viewportWidth: 1280,
+      });
+
+      const styleStore = { left: '', top: '' };
+      let leftWrites = 0;
+      let topWrites = 0;
+      const proxyTa = {
+        value: content,
+        selectionStart: content.length,
+        selectionEnd: content.length,
+        selectionDirection: 'none' as const,
+        style: {
+          get left() {
+            return styleStore.left;
+          },
+          set left(v: string) {
+            leftWrites += 1;
+            events.push(`write:left=${v}`);
+            styleStore.left = v;
+          },
+          get top() {
+            return styleStore.top;
+          },
+          set top(v: string) {
+            topWrites += 1;
+            events.push(`write:top=${v}`);
+            styleStore.top = v;
+          },
+        },
+      } as unknown as HTMLTextAreaElement;
+
+      const strutSpan = {
+        nodeType: 1,
+        getAttribute: (name: string) => (name === 'data-line-strut' ? 'true' : null),
+        childNodes: [textNode],
+        children: [],
+        getBoundingClientRect: () => ({ left: 100, top: 88, width: 40, height: 24, bottom: 112 }),
+      };
+      const lineEl = {
+        nodeType: 1,
+        children: [strutSpan],
+        getAttribute: (name: string) => (name === 'data-line-table' ? 'false' : null),
+        getBoundingClientRect: () => ({ left: 100, top: 88, width: 400, height: 28, bottom: 116 }),
+        offsetTop: 52,
+        offsetHeight: 28,
+      } as unknown as HTMLElement;
+      const preEl = {
+        nodeType: 1,
+        getBoundingClientRect: () => ({ left: 68, top: 36, width: 800, height: 400, bottom: 436 }),
+      } as unknown as HTMLPreElement;
+      const scrollEl = {
+        clientHeight: 600,
+        scrollHeight: 1200,
+        scrollTop: 0,
+      } as unknown as HTMLDivElement;
+
+      const isComposingRef = { current: false };
+      const mockEditorState = {
+        activeTabPath: '/doc.md',
+        editorFocused: true,
+        fontSize: 16,
+        expTypewriterScroll: false,
+        expSlashCommand: false,
+        caretStyle: 'line',
+        expCaretTrail: false,
+        expCaretBeacon: false,
+        setCursorLine: () => {},
+        setCursorCol: () => {},
+        setSelectionRange: () => {},
+        setSelectionPopupPos: () => {},
+        setSlashMenuState: () => {},
+        setWikilinkMenuState: () => {},
+        setViewportLineRange: () => {},
+        textareaRef: { current: proxyTa },
+        highlightPreRef: { current: preEl },
+        editorScrollRef: { current: scrollEl },
+        lastMetricsTicketRef: { current: '' },
+        isComposingRef,
+        compositionSessionRef: { current: null },
+        imeAnchorRectRef: { current: null },
+        virtualTaRef: { current: { value: content, start: content.length, end: content.length, direction: 'none' } },
+        desiredCaretXRef: { current: null },
+        caretMoveTimerRef: { current: null },
+        caretFarJumpTimerRef: { current: null },
+        lastCaretPosRef: { current: null },
+        trailIdCounterRef: { current: 0 },
+        isMouseSelectingRef: { current: false },
+        mouseDragStateRef: { current: { active: false, hasDragged: false, isShiftSelection: false, anchorOffset: 0 } },
+        exactLineHeightPx: 28,
+        exactCodeLineHeightPx: 24,
+        animDurationScale: 1,
+        reducedMotion: false,
+        expPushAnim: false,
+        pushAnimVertical: false,
+        lastPushActionRef: { current: null },
+        typewriterScrollRafRef: { current: null },
+        setEditorFocused: () => {},
+        docLineIndexRef: { current: docLineIndex },
+        docBlockMetaRef: {
+          current: {
+            headingSections: new Map(),
+            hasAnyTaskLine: false,
+            codeBlockMetaMap: new Map(),
+            isFenceLineFlags: [false],
+            inCodeFlags: [false],
+          },
+        },
+        docLayoutHeightsRef: { current: docLayoutHeights },
+        docScrollPositionsRef: { current: {} },
+        readableMdMode: false,
+        getLineDomElement: () => lineEl,
+        pendingTypingCaretSyncRef: { current: false },
+      } as unknown as EditorStateAndPrefs;
+
+      const metrics = renderMetricsHook(mockEditorState);
+
+      // 模拟 DualLayerEditorView 核心 useLayoutEffect：先开启延迟批次，穿插二次测量与推拉几何读取，最后统一 flush
+      metrics.beginDeferredProxyStyleWrite();
+      metrics.updateCursorAndSelectionMetrics(proxyTa, true, true);
+      assert.equal(leftWrites, 0, '延迟批次内首次测量后不得提前写 style.left');
+      assert.equal(topWrites, 0, '延迟批次内首次测量后不得提前写 style.top');
+
+      events.push('read:measureCandidateLineHeights');
+      currentCaretLeft = 204;
+      currentCaretTop = 116;
+      metrics.updateCursorAndSelectionMetrics(proxyTa, false, true, false);
+      assert.equal(leftWrites, 0, '延迟批次内折行二次测量后仍不得提前写 style.left');
+      assert.equal(topWrites, 0, '延迟批次内折行二次测量后仍不得提前写 style.top');
+
+      events.push('read:animateInlinePushTail');
+      metrics.flushDeferredProxyStyleWrite();
+
+      assert.equal(leftWrites, 1, 'flush 时仅一次性写入最终 style.left');
+      assert.equal(topWrites, 1, 'flush 时仅一次性写入最终 style.top');
+      assert.equal(styleStore.left, '144px');
+      assert.equal(styleStore.top, '80px');
+      const firstWriteIdx = events.findIndex((ev) => ev.startsWith('write:'));
+      const pushReadIdx = events.indexOf('read:animateInlinePushTail');
+      assert.ok(
+        pushReadIdx < firstWriteIdx,
+        `代理样式写入必须严格晚于 animateInlinePushTail 读取，实际时序：${events.join(' -> ')}`
+      );
+
+      // 静态守卫：DualLayerEditorView 核心 useLayoutEffect 必须通过 beginDeferredProxyStyleWrite / finally flush 包裹
+      const editorViewSrc = fs.readFileSync(
+        path.resolve('src/components/DualLayerEditorView.tsx'),
+        'utf8'
+      );
+      const beginIdx = editorViewSrc.indexOf('beginDeferredProxyStyleWrite?.();');
+      const caretSyncIdx = editorViewSrc.indexOf('updateCursorAndSelectionMetrics(textareaRef.current, true, true);');
+      const flushIdx = editorViewSrc.indexOf('flushDeferredProxyStyleWrite?.();');
+      assert.ok(beginIdx > -1 && caretSyncIdx > -1 && flushIdx > -1);
+      assert.ok(beginIdx < caretSyncIdx && caretSyncIdx < flushIdx);
+    } finally {
+      (globalThis as Record<string, unknown>).window = origWindow;
+      (globalThis as Record<string, unknown>).document = origDocument;
+      globalThis.requestAnimationFrame = origRaf;
+      globalThis.cancelAnimationFrame = origCancelRaf;
+    }
+  });
+});
+
+describe('行内语法微过渡冒泡过滤与 CSS 防滚动穿透守卫', () => {
+  it('单光标无选区且无活动表格时过滤 .md-syntax-token / .md-heading-hash / .md-task-svg-wrap 冒泡，多行选区/表格/非语法节点正常追踪', () => {
+    const makeEl = (classes: string[], closestMatch = false) =>
+      ({
+        classList: { contains: (cls: string) => classes.includes(cls) },
+        closest: () => (closestMatch ? {} : null),
+      }) as unknown as EventTarget;
+
+    const syntaxToken = makeEl(['md-syntax-token', 'md-syntax-active']);
+    const headingHash = makeEl(['md-heading-hash', 'md-heading-hash-inactive']);
+    const taskSvgWrap = makeEl(['md-task-svg-wrap', 'md-task-svg-expanded']);
+    const taskSvgChild = makeEl([], true);
+    const preHost = makeEl(['editor-sync-layer']);
+
+    assert.equal(isInlineSyntaxTransitionTarget(syntaxToken), true);
+    assert.equal(isInlineSyntaxTransitionTarget(headingHash), true);
+    assert.equal(isInlineSyntaxTransitionTarget(taskSvgWrap), true);
+    assert.equal(isInlineSyntaxTransitionTarget(taskSvgChild), true);
+    assert.equal(isInlineSyntaxTransitionTarget(preHost), false);
+    assert.equal(isInlineSyntaxTransitionTarget(null), false);
+
+    // 单光标、无选区、无活动表格 -> 语法微过渡全部被过滤
+    for (const [target, prop] of [
+      [syntaxToken, 'font-size'],
+      [headingHash, 'font-size'],
+      [taskSvgWrap, 'width'],
+      [taskSvgWrap, 'height'],
+      [taskSvgWrap, 'margin-right'],
+      [taskSvgChild, 'width'],
+    ] as const) {
+      assert.equal(
+        shouldTrackLayoutTransitionEvent({
+          propertyName: prop,
+          target,
+          hasSelection: false,
+          hasActiveTable: false,
+          hasTableAnchor: false,
+        }),
+        false
+      );
+    }
+
+    // 存在选区或活动表格/表格锚点 -> 放行语法微过渡以保持选区与表格工具栏同步
+    assert.equal(
+      shouldTrackLayoutTransitionEvent({
+        propertyName: 'font-size',
+        target: syntaxToken,
+        hasSelection: true,
+        hasActiveTable: false,
+        hasTableAnchor: false,
+      }),
+      true
+    );
+    assert.equal(
+      shouldTrackLayoutTransitionEvent({
+        propertyName: 'font-size',
+        target: syntaxToken,
+        hasSelection: false,
+        hasActiveTable: true,
+        hasTableAnchor: false,
+      }),
+      true
+    );
+    assert.equal(
+      shouldTrackLayoutTransitionEvent({
+        propertyName: 'width',
+        target: taskSvgWrap,
+        hasSelection: false,
+        hasActiveTable: false,
+        hasTableAnchor: true,
+      }),
+      true
+    );
+
+    // 非语法节点布局过渡 -> 始终放行；非布局属性（opacity/color）-> 始终忽略
+    assert.equal(
+      shouldTrackLayoutTransitionEvent({
+        propertyName: 'font-size',
+        target: preHost,
+        hasSelection: false,
+        hasActiveTable: false,
+        hasTableAnchor: false,
+      }),
+      true
+    );
+    assert.equal(
+      shouldTrackLayoutTransitionEvent({
+        propertyName: 'opacity',
+        target: preHost,
+        hasSelection: true,
+        hasActiveTable: true,
+        hasTableAnchor: true,
+      }),
+      false
+    );
+
+    const hubSrc = fs.readFileSync(
+      path.resolve('src/hooks/useHubAndDocumentAnalysis.ts'),
+      'utf8'
+    );
+    assert.match(hubSrc, /shouldTrackLayoutTransitionEvent/);
+    assert.match(hubSrc, /new ResizeObserver/);
+  });
+
+  it('移除全局非被动 wheel 监听器并以 CSS overscroll-behavior: contain 覆盖全部内部滚动容器（同时完整保留 160ms 语法过渡）', () => {
+    const scrollHookSrc = fs.readFileSync(
+      path.resolve('src/hooks/editorState/useScrollAndReadingProgress.ts'),
+      'utf8'
+    );
+    assert.doesNotMatch(scrollHookSrc, /addEventListener\(['"]wheel['"]/);
+    assert.doesNotMatch(scrollHookSrc, /passive:\s*false/);
+    assert.doesNotMatch(scrollHookSrc, /getComputedStyle/);
+
+    const editorViewSrc = fs.readFileSync(
+      path.resolve('src/components/DualLayerEditorView.tsx'),
+      'utf8'
+    );
+    assert.match(editorViewSrc, /ref=\{readableScrollRef\}[\s\S]{0,900}overscroll-contain/);
+
+    const splitSrc = fs.readFileSync(
+      path.resolve('src/components/SplitReferenceSidebar.tsx'),
+      'utf8'
+    );
+    assert.match(splitSrc, /ref=\{bindSplitScrollRef\}[\s\S]{0,600}overscroll-contain/);
+
+    const cssSrc = fs.readFileSync(path.resolve('src/index.css'), 'utf8');
+    assert.match(cssSrc, /overscroll-behavior:\s*contain/);
+    // 零动效降级守卫：保留 .md-syntax-token / .md-heading-hash / .md-task-svg-wrap 的 160ms 过渡
+    assert.match(cssSrc, /\.md-syntax-token[\s\S]{0,300}var\(--md-morph-ms,\s*160ms\)/);
+    assert.match(cssSrc, /\.md-heading-hash[\s\S]{0,300}var\(--md-morph-ms,\s*160ms\)/);
+    assert.match(cssSrc, /\.md-task-svg-wrap[\s\S]{0,400}var\(--md-morph-ms,\s*160ms\)/);
   });
 });

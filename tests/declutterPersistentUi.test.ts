@@ -313,17 +313,17 @@ describe('UI visibility, zero idle dimming, and configurable workspace invariant
   });
 
   it('wires status bar customize button directly to Settings Center item:statusbar-mode', () => {
-    const statusSrc = readSrc('src/components/statusBar/StatusBarMetadata.tsx');
-    const popoverSrc = readSrc('src/components/statusBar/StatusBarDetailsPopover.tsx');
-    const idx = popoverSrc.indexOf('data-testid="status-bar-open-settings"');
+    const statusPopoverSrc = readSrc('src/components/statusBar/StatusBarDetailsPopover.tsx');
+    const idx = statusPopoverSrc.indexOf('data-testid="status-bar-open-settings"');
     assert.ok(idx !== -1, 'Could not locate status-bar-open-settings button');
+    const snippet = statusPopoverSrc.slice(idx, idx + 420);
     assert.match(
-      statusSrc,
+      snippet,
       /openSettingsAt\('workspace',\s*'item:statusbar-mode'\)/,
       '自定义状态栏按钮应直达设置中心 workspace/item:statusbar-mode'
     );
     assert.doesNotMatch(
-      popoverSrc.slice(idx, idx + 420),
+      snippet,
       /setControlCenterOpen\(true\)/,
       '自定义状态栏按钮不应再停留在顶栏快捷浮层'
     );

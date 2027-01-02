@@ -557,6 +557,7 @@ export interface MermaidFenceBlock {
   endLine: number;
   lang: string;
   source: string;
+  closed?: boolean;
 }
 
 const MERMAID_FENCE_OPEN_RE = /^`{3,}\s*(mermaid|mmd)(?:\s|$)/i;
@@ -673,15 +674,40 @@ export interface LineRichPreviewItem {
   fenceEndLine?: number;
 }
 
+function findEnclosingMermaidFromBlocks(
+  blocks: readonly MermaidFenceBlock[],
+  lineIdx: number
+): MermaidFenceBlock | null {
+  if (blocks.length === 0) return null;
+  let lo = 0;
+  let hi = blocks.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    const block = blocks[mid];
+    if (lineIdx < block.startLine) {
+      hi = mid - 1;
+    } else if (lineIdx > block.endLine) {
+      lo = mid + 1;
+    } else {
+      return block;
+    }
+  }
+  return null;
+}
+
 export function extractLineRichPreviewItems(
   lines: string[],
-  lineIdx: number
+  lineIdx: number,
+  precomputedMermaidBlocks?: readonly MermaidFenceBlock[]
 ): LineRichPreviewItem[] {
   const line = lines[lineIdx];
   if (line === undefined) return [];
 
-  // 0. Check enclosing ```mermaid / ```mmd fenced block
-  const enclosingMermaid = findEnclosingMermaidFence(lines, lineIdx);
+  // 0. Check enclosing ```mermaid / ```mmd fenced block (O(log M) when precomputed blocks are provided)
+  const enclosingMermaid =
+    precomputedMermaidBlocks !== undefined
+      ? findEnclosingMermaidFromBlocks(precomputedMermaidBlocks, lineIdx)
+      : findEnclosingMermaidFence(lines, lineIdx);
   if (enclosingMermaid) {
     return [
       {

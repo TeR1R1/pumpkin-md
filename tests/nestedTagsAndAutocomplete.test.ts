@@ -28,7 +28,9 @@ import { applyOverlayMutualExclusion } from '../src/hooks/editorState/useUiOverl
 import {
   DEFAULT_EDITOR_PREFS,
 } from '../src/components/settings/defaultPrefs';
-import { CARD_PREF_MAPPING } from '../src/components/settings/cardPrefMapping';
+import {
+  CARD_PREF_MAPPING,
+} from '../src/components/settings/cardPrefMapping';
 import { SETTING_ENTRY_DOMAIN_MAP } from '../src/components/settings/settingsDomainIndex';
 import { MotionConfigProvider } from '../src/contexts/MotionConfigContext';
 import {
