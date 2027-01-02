@@ -405,4 +405,54 @@ describe('Workspace binary ZIP export roundtrip', () => {
       (err: unknown) => err instanceof WorkspaceProviderError && err.code === 'NOT_FOUND'
     );
   });
+
+  it('rejects missing explicit targetPath instead of falling back to full workspace export', async () => {
+    const now = Date.now();
+    const provider = new LocalIdbWorkspaceProvider({
+      id: 'local-idb:export-guard',
+      name: 'workspace',
+      rootPath: '/workspace',
+      files: {
+        '/workspace/docs/public.md': { content: '# Public', mtimeMs: now, size: 8 },
+        '/workspace/secrets/private-keys.md': { content: 'TOP_SECRET', mtimeMs: now, size: 10 },
+      },
+      assets: {},
+      folders: ['/workspace', '/workspace/docs', '/workspace/secrets'],
+      lastOpenedAt: now,
+    });
+
+    // 显式指定不存在的目标路径时必须直接抛出包含路径信息的错误，绝不回退打包全库
+    await assert.rejects(
+      () => buildWorkspaceZipBlob(provider, '/workspace/deleted-folder'),
+      (err: unknown) =>
+        err instanceof Error &&
+        err.message.includes('/workspace/deleted-folder') &&
+        err.message.includes('未找到目标路径')
+    );
+
+    // 传入 Windows 反斜杠或尾部斜杠的合法路径时，应经归一化后正常命中并仅导出该子目录
+    const normalizedSubExport = await buildWorkspaceZipBlob(provider, '\\workspace\\docs\\');
+    const normalizedSubUnzipped = unzipSync(
+      new Uint8Array(await normalizedSubExport.blob.arrayBuffer())
+    );
+    assert.deepEqual(Object.keys(normalizedSubUnzipped), ['public.md']);
+    assert.equal('secrets/private-keys.md' in normalizedSubUnzipped, false);
+
+    // 未传 targetPath 或传入空字符串时，仍保持导出整个工作区的既有行为
+    const fullExport = await buildWorkspaceZipBlob(provider);
+    const fullUnzipped = unzipSync(new Uint8Array(await fullExport.blob.arrayBuffer()));
+    assert.deepEqual(Object.keys(fullUnzipped).sort(), [
+      'docs/public.md',
+      'secrets/private-keys.md',
+    ]);
+
+    const emptyTargetExport = await buildWorkspaceZipBlob(provider, '   ');
+    const emptyTargetUnzipped = unzipSync(
+      new Uint8Array(await emptyTargetExport.blob.arrayBuffer())
+    );
+    assert.deepEqual(Object.keys(emptyTargetUnzipped).sort(), [
+      'docs/public.md',
+      'secrets/private-keys.md',
+    ]);
+  });
 });

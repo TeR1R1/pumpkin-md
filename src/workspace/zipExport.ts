@@ -10,10 +10,11 @@ interface PackFileEntry {
 }
 
 function findNodeByPath(nodes: FileNode[], targetPath: string): FileNode | null {
+  const normalizedTarget = normalizeVirtualPath(targetPath);
   for (const node of nodes) {
-    if (node.path === targetPath) return node;
+    if (normalizeVirtualPath(node.path) === normalizedTarget) return node;
     if (node.children) {
-      const found = findNodeByPath(node.children, targetPath);
+      const found = findNodeByPath(node.children, normalizedTarget);
       if (found) return found;
     }
   }
@@ -68,10 +69,16 @@ export async function buildWorkspaceZipBlob(
   targetPath?: string
 ): Promise<{ blob: Blob; filename: string; fileCount: number }> {
   const { tree } = await provider.listTree();
+  const trimmedTargetPath = typeof targetPath === 'string' ? targetPath.trim() : '';
+  const hasExplicitTargetPath = trimmedTargetPath.length > 0;
   const rootPath = normalizeVirtualPath(
-    targetPath || tree[0]?.path || provider.descriptor.rootPath
+    hasExplicitTargetPath ? trimmedTargetPath : tree[0]?.path || provider.descriptor.rootPath
   );
-  const targetNode = findNodeByPath(tree, rootPath) || tree[0];
+  const matchedNode = findNodeByPath(tree, rootPath);
+  if (hasExplicitTargetPath && !matchedNode) {
+    throw new Error(`导出失败：未找到目标路径 "${rootPath}"`);
+  }
+  const targetNode = matchedNode || tree[0];
 
   const entries: Record<string, Uint8Array> = {};
   const filesToPack: PackFileEntry[] = [];

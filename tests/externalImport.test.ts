@@ -234,4 +234,43 @@ describe('External import & ZIP path security', () => {
     assert.equal(manyReport.skippedCount, 5);
     assert.equal(manyReport.truncatedByLimit, true);
   });
+
+  it('skips Windows backslash and mixed-slash directory entries in ZIP without creating 0-byte files', async () => {
+    const archive = zipSync({
+      'docs\\': new Uint8Array(0),
+      'nested\\sub\\': new Uint8Array(0),
+      'a/b\\': new Uint8Array(0),
+      'posix-dir/': new Uint8Array(0),
+      'docs\\hello.md': strToU8('# Hello Windows ZIP'),
+      'nested\\sub\\note.txt': strToU8('nested note'),
+    });
+
+    const report = extractSafeZipEntries(archive);
+    assert.deepEqual(
+      report.entries.map((e) => `${e.kind}:${e.relativePath}`).sort(),
+      ['text:docs/hello.md', 'text:nested/sub/note.txt']
+    );
+    assert.equal(
+      report.entries.some((e) => e.relativePath === 'docs' || e.relativePath === 'nested/sub'),
+      false,
+      '不应将 Windows 目录条目误建为 0 字节文本文件'
+    );
+    assert.deepEqual(report.blockedUnsafePaths, []);
+    assert.equal(report.skippedCount, 0);
+    assert.equal(report.truncatedByLimit, false);
+
+    // 验证通过 importExternalFilesToWorkspace 写入时，不会先写名为 docs 的文件而阻塞 docs/hello.md
+    const { provider, writtenText } = createMockProvider();
+    const zipFile = new File([archive.buffer as ArrayBuffer], 'windows-export.zip', {
+      type: 'application/zip',
+    });
+    const summary = await importExternalFilesToWorkspace(provider, [zipFile], '/Mock/inbox');
+
+    assert.equal(summary.importedTextCount, 2);
+    assert.equal(summary.blockedUnsafeCount, 0);
+    assert.equal(summary.failedCount, 0);
+    assert.equal(writtenText.has('/Mock/inbox/docs'), false);
+    assert.equal(writtenText.get('/Mock/inbox/docs/hello.md'), '# Hello Windows ZIP');
+    assert.equal(writtenText.get('/Mock/inbox/nested/sub/note.txt'), 'nested note');
+  });
 });
