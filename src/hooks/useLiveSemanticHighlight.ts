@@ -217,11 +217,9 @@ export function useLiveSemanticHighlight({
     docBlockMeta,
   ]);
 
-  // 轻量协议前缀检测：不含 `setting:` / `action:` 的普通文档传递 undefined，阻断无关全局设置击穿高亮缓存
-  const docHasInlineProtocol = useMemo(
-    () => hasInlineProtocolPrefix(currentDoc?.content),
-    [currentDoc?.content]
-  );
+  // 轻量协议前缀检测：优先 O(1) 复用 docBlockMeta.hasInlineProtocol，无协议前缀文档传递 undefined 阻断全局设置击穿高亮缓存
+  const docHasInlineProtocol =
+    docBlockMeta?.hasInlineProtocol ?? hasInlineProtocolPrefix(currentDoc?.content);
   const effectiveInlineSettingSnapshot = docHasInlineProtocol
     ? inlineSettingSnapshot
     : undefined;

@@ -30,13 +30,19 @@ export interface ResolveInlineTagTriggerParams {
   cursorLine1Based: number;
   content: string;
   cachedLineIndex: { content: string; lines: readonly string[] };
+  docBlockMeta?: {
+    readonly inCodeFlags: readonly boolean[];
+    readonly isFenceLineFlags: readonly boolean[];
+  } | null;
   checkCodeFence?: (lines: readonly string[], lineIdx: number) => boolean;
   splitLines?: (content: string) => readonly string[];
 }
 
 /**
  * 击键热路径行内 `#` 标签自动补全触发解析：
- * 先判定 `expTagAutocomplete` 为真且当前行光标前包含 `#`，否则直接短路跳过 `val.split('\n')` 与代码围栏线性扫描。
+ * 1. 先判定 `expTagAutocomplete` 为真且当前行光标前包含 `#`，否则直接短路跳过；
+ * 2. 当实时文本与 `cachedLineIndex.content` 同步且存在 `docBlockMeta` 时，O(1) 读取 `inCodeFlags` / `isFenceLineFlags`；
+ * 3. 仅当内容尚未同步或未传入 `docBlockMeta` 时回退调用 `checkCodeFence`。
  */
 export function resolveInlineTagTriggerForKeystroke({
   expTagAutocomplete,
@@ -45,21 +51,30 @@ export function resolveInlineTagTriggerForKeystroke({
   cursorLine1Based,
   content,
   cachedLineIndex,
+  docBlockMeta,
   checkCodeFence = isLineInsideCodeFence,
   splitLines = (text: string) => text.split('\n'),
 }: ResolveInlineTagTriggerParams): InlineTagTriggerMatch | null {
   if (!expTagAutocomplete || !currentLineBeforeCursor.includes('#')) {
     return null;
   }
-  const docLinesForTag =
-    content === cachedLineIndex.content
-      ? cachedLineIndex.lines
-      : splitLines(content);
-  return detectInlineTagTrigger(
-    currentLineBeforeCursor,
-    cursorOffset,
-    checkCodeFence(docLinesForTag, Math.max(0, cursorLine1Based - 1))
-  );
+  const lineIdx = Math.max(0, cursorLine1Based - 1);
+  const isSynced = content === cachedLineIndex.content;
+  let inCodeFence: boolean;
+  if (
+    isSynced &&
+    docBlockMeta &&
+    lineIdx < docBlockMeta.inCodeFlags.length &&
+    lineIdx < docBlockMeta.isFenceLineFlags.length
+  ) {
+    inCodeFence = Boolean(
+      docBlockMeta.inCodeFlags[lineIdx] || docBlockMeta.isFenceLineFlags[lineIdx]
+    );
+  } else {
+    const docLinesForTag = isSynced ? cachedLineIndex.lines : splitLines(content);
+    inCodeFence = checkCodeFence(docLinesForTag, lineIdx);
+  }
+  return detectInlineTagTrigger(currentLineBeforeCursor, cursorOffset, inCodeFence);
 }
 
 export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
@@ -594,6 +609,7 @@ export function useDualLayerMetrics(editorState: EditorStateAndPrefs) {
             cursorLine1Based: sLine,
             content: val,
             cachedLineIndex: docLineIndexRef.current,
+            docBlockMeta: docBlockMetaRef.current,
           });
           if (tagTrigger) {
             const rect = getLineScreenAnchor(sLine);

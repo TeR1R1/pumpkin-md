@@ -557,6 +557,15 @@ export interface MermaidFenceBlock {
   endLine: number;
   lang: string;
   source: string;
+  closed?: boolean;
+}
+
+export interface MermaidBlockMetaLookup {
+  readonly codeBlockMetaMap: ReadonlyMap<
+    number,
+    { readonly lang: string; readonly startLine: number }
+  >;
+  readonly mermaidBlocks: readonly MermaidFenceBlock[];
 }
 
 const MERMAID_FENCE_OPEN_RE = /^`{3,}\s*(mermaid|mmd)(?:\s|$)/i;
@@ -658,6 +667,34 @@ function findEnclosingMermaidFence(
   return null;
 }
 
+function findEnclosingMermaidFenceFromMeta(
+  lineIdx: number,
+  blockMeta: MermaidBlockMetaLookup
+): MermaidFenceBlock | null {
+  const blocks = blockMeta.mermaidBlocks;
+  if (blocks.length === 0) return null;
+  const codeMeta = blockMeta.codeBlockMetaMap.get(lineIdx);
+  if (!codeMeta) return null;
+  const langLower = codeMeta.lang.toLowerCase();
+  if (langLower !== 'mermaid' && langLower !== 'mmd') return null;
+
+  let lo = 0;
+  let hi = blocks.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const block = blocks[mid];
+    if (block.startLine === codeMeta.startLine) {
+      return block.source ? block : null;
+    }
+    if (block.startLine < codeMeta.startLine) {
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return null;
+}
+
 export interface LineRichPreviewItem {
   kind: 'math' | 'image' | 'video' | 'wikilink-embed' | 'mermaid';
   displayMode?: boolean;
@@ -675,13 +712,16 @@ export interface LineRichPreviewItem {
 
 export function extractLineRichPreviewItems(
   lines: string[],
-  lineIdx: number
+  lineIdx: number,
+  precomputedBlockMeta?: MermaidBlockMetaLookup | null
 ): LineRichPreviewItem[] {
   const line = lines[lineIdx];
   if (line === undefined) return [];
 
-  // 0. Check enclosing ```mermaid / ```mmd fenced block
-  const enclosingMermaid = findEnclosingMermaidFence(lines, lineIdx);
+  // 0. Check enclosing ```mermaid / ```mmd fenced block (优先 O(1)/O(log M) 复用 docBlockMeta)
+  const enclosingMermaid = precomputedBlockMeta
+    ? findEnclosingMermaidFenceFromMeta(lineIdx, precomputedBlockMeta)
+    : findEnclosingMermaidFence(lines, lineIdx);
   if (enclosingMermaid) {
     return [
       {

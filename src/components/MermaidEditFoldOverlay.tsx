@@ -25,6 +25,7 @@ interface MeasuredFenceBox {
 
 export interface MermaidEditFoldOverlayProps {
   lines: string[];
+  mermaidBlocks?: readonly MermaidFenceBlock[];
   cursorLine: number;
   editorFocused: boolean;
   highlightPreRef: React.RefObject<HTMLPreElement | null>;
@@ -33,6 +34,25 @@ export interface MermaidEditFoldOverlayProps {
   palette: SemanticPalette;
   onJumpToLine: (lineNumber: number) => void;
   onOpenViewer?: (state: MermaidViewerState) => void;
+}
+
+/**
+ * 筛选当前光标未激活的已闭合 Mermaid 围栏（优先复用 docBlockMeta.mermaidBlocks，零全文重扫）。
+ */
+export function selectInactiveMermaidBlocks(
+  lines: string[],
+  cursorLine: number,
+  editorFocused: boolean,
+  precomputedBlocks?: readonly MermaidFenceBlock[]
+): MermaidFenceBlock[] {
+  const allBlocks = precomputedBlocks
+    ? precomputedBlocks.filter((b) => b.closed !== false && Boolean(b.source))
+    : extractMermaidFenceBlocks(lines);
+  if (allBlocks.length === 0) return [];
+  const activeIdx = cursorLine - 1;
+  return allBlocks.filter(
+    (b) => !editorFocused || activeIdx < b.startLine || activeIdx > b.endLine
+  );
 }
 
 const FoldedMermaidCard = React.memo(function FoldedMermaidCard({
@@ -169,6 +189,7 @@ const FoldedMermaidCard = React.memo(function FoldedMermaidCard({
  */
 export const MermaidEditFoldOverlay = React.memo(function MermaidEditFoldOverlay({
   lines,
+  mermaidBlocks,
   cursorLine,
   editorFocused,
   highlightPreRef,
@@ -181,14 +202,17 @@ export const MermaidEditFoldOverlay = React.memo(function MermaidEditFoldOverlay
   const { uiPopoverTransition, reducedMotion } = useMotionConfig();
   const [boxes, setBoxes] = useState<MeasuredFenceBox[]>([]);
 
-  const inactiveBlocks = useMemo(() => {
-    const allBlocks = extractMermaidFenceBlocks(lines);
-    if (allBlocks.length === 0) return [];
-    const activeIdx = cursorLine - 1;
-    return allBlocks.filter(
-      (b) => !editorFocused || activeIdx < b.startLine || activeIdx > b.endLine
-    );
-  }, [lines, cursorLine, editorFocused]);
+  const fallbackLines = mermaidBlocks ? null : lines;
+  const inactiveBlocks = useMemo(
+    () =>
+      selectInactiveMermaidBlocks(
+        fallbackLines ?? [],
+        cursorLine,
+        editorFocused,
+        mermaidBlocks
+      ),
+    [fallbackLines, mermaidBlocks, cursorLine, editorFocused]
+  );
 
   const measureBoxes = useCallback(() => {
     const preEl = highlightPreRef.current;
