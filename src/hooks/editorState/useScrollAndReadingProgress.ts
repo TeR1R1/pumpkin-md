@@ -11,7 +11,7 @@ export interface DocScrollPositionEntry {
 }
 
 export interface UseScrollAndReadingProgressOptions {
-  activeWorkspaceIdRef: React.MutableRefObject<string>;
+  activeWorkspaceIdRef: React.RefObject<string>;
 }
 
 export function computeReadingProgressRatio(

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
+import { useCallback, useEffect, useRef, type RefObject } from 'react';
 import { getErrorName } from '../utils/errorHelpers';
 import { normalizeStarredPaths } from '../utils/starredPathsHelpers';
 import {
@@ -54,7 +54,7 @@ import type { FlushDirtyResult } from './useWorkspaceSync';
 
 export interface UseWorkspaceProvidersParams {
   state: EditorStateAndPrefs;
-  openFileSeqRef: MutableRefObject<number>;
+  openFileSeqRef: RefObject<number>;
   flushDirtyDocs: (showConfirm?: boolean) => Promise<FlushDirtyResult>;
   fetchTree: (restoreSavedSession?: boolean, syncOpenCleanTabs?: boolean) => Promise<void>;
   showToast: (msg: string) => void;

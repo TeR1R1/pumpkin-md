@@ -46,8 +46,8 @@ const DEFAULT_NATIVE_DESCRIPTORS: NativeTextareaDescriptors = {
  */
 export function bindVirtualProxyTextarea(
   ta: ProxyTextAreaElement,
-  virtualTaRef: React.MutableRefObject<VirtualTextareaState>,
-  isComposingRef: React.MutableRefObject<boolean>,
+  virtualTaRef: React.RefObject<VirtualTextareaState>,
+  isComposingRef: React.RefObject<boolean>,
   descriptors: NativeTextareaDescriptors = DEFAULT_NATIVE_DESCRIPTORS
 ): void {
   if (ta.__teririProxyBound) return;

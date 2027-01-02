@@ -17,9 +17,9 @@ export interface OutlineDragState {
 }
 
 interface UseOutlineSectionDragOptions {
-  headingSectionsRef: React.MutableRefObject<OutlineSlice['headingSections']>;
-  moveHeadingSectionRef: React.MutableRefObject<OutlineSlice['moveHeadingSection']>;
-  outlinePinnedRef: React.MutableRefObject<boolean>;
+  headingSectionsRef: React.RefObject<OutlineSlice['headingSections']>;
+  moveHeadingSectionRef: React.RefObject<OutlineSlice['moveHeadingSection']>;
+  outlinePinnedRef: React.RefObject<boolean>;
   setOutlineHovered: OutlineSlice['setOutlineHovered'];
   headingsListRef: React.RefObject<HTMLDivElement | null>;
   railContainerRef: React.RefObject<HTMLDivElement | null>;

@@ -87,7 +87,7 @@ export type DualLayerCompletionAndKeysDeps = Pick<
     toggleCurrentHeadingFold?: () => void;
     toggleCurrentTaskLine?: () => void;
     copyCurrentCodeBlock?: () => void;
-    workspaceTagIndexRef?: React.MutableRefObject<WorkspaceTagIndex | null>;
+    workspaceTagIndexRef?: React.RefObject<WorkspaceTagIndex | null>;
   };
 
 /** 管理双链跳转与缺失文档创建、斜杠与双链补全、行内数学/URL 快捷助手及键盘事件分发 */

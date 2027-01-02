@@ -30,19 +30,17 @@ export function useResponsiveColumnCount(): number {
       setColumnCount(mq2xl.matches ? 3 : mqLg.matches ? 2 : 1);
     };
     update();
-    if (typeof mq2xl.addEventListener === 'function') {
-      mq2xl.addEventListener('change', update);
-      mqLg.addEventListener('change', update);
-      return () => {
-        mq2xl.removeEventListener('change', update);
-        mqLg.removeEventListener('change', update);
-      };
+    if (
+      typeof mq2xl.addEventListener !== 'function' ||
+      typeof mqLg.addEventListener !== 'function'
+    ) {
+      return;
     }
-    mq2xl.addListener(update);
-    mqLg.addListener(update);
+    mq2xl.addEventListener('change', update);
+    mqLg.addEventListener('change', update);
     return () => {
-      mq2xl.removeListener(update);
-      mqLg.removeListener(update);
+      mq2xl.removeEventListener('change', update);
+      mqLg.removeEventListener('change', update);
     };
   }, []);
 

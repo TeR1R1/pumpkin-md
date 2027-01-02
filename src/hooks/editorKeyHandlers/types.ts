@@ -96,13 +96,13 @@ export interface EditorKeyHandlerContext<
   visualCaretRect: CaretRectSnapshot | null;
 
   // Refs
-  desiredCaretXRef: React.MutableRefObject<number | null>;
-  lastPushActionRef: React.MutableRefObject<PushActionSnapshot | null>;
-  editorScrollRef: React.MutableRefObject<{
+  desiredCaretXRef: React.RefObject<number | null>;
+  lastPushActionRef: React.RefObject<PushActionSnapshot | null>;
+  editorScrollRef: React.RefObject<{
     clientHeight: number;
     scrollTop: number;
   } | null>;
-  highlightPreRef: React.MutableRefObject<HTMLPreElement | null>;
+  highlightPreRef: React.RefObject<HTMLPreElement | null>;
 
   // Actions & callbacks
   applyEditorEdit: (

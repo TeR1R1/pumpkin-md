@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
+import { useCallback, useEffect, useRef, type RefObject } from 'react';
 import type { FileNode, OpenFileTab } from '../types/editor';
 import { DEFAULT_CLEAN_CACHE_MAX_LENGTH, writeDocCache } from '../utils/docCache';
 import { normalizeDocumentContent } from '../utils/markdownGrammar';
@@ -561,7 +561,7 @@ export function createWorkspaceLiveSyncEventHandler(
 
 export interface UseWorkspaceLiveSyncParams {
   state: EditorStateAndPrefs;
-  treeRef: MutableRefObject<FileNode[]>;
+  treeRef: RefObject<FileNode[]>;
   fetchTree: (restoreSavedSession?: boolean, syncOpenCleanTabs?: boolean) => Promise<void>;
   syncOpenCleanTabsWithMtimes: (
     provider: WorkspaceProvider,
