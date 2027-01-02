@@ -1,6 +1,7 @@
 import React, { useId, useMemo, useRef } from 'react';
 import {
   resolveCompassStarKeyNav,
+  type CompassNeedlePhysicsState,
   type SerendipityDocRecord,
 } from '../../utils/serendipityCompassHelpers';
 import type { SerendipityCompassThemeTokens } from './serendipityCompassThemeTokens';
@@ -9,7 +10,8 @@ export interface SerendipityCompassSvgProps {
   tokens: SerendipityCompassThemeTokens;
   candidates: readonly SerendipityDocRecord[];
   activeDoc: SerendipityDocRecord | null;
-  needleAngleDeg: number;
+  needleGroupRef: React.RefObject<SVGGElement | null>;
+  needlePhysicsRef: React.RefObject<CompassNeedlePhysicsState>;
   isIdleNorth: boolean;
   reducedMotion: boolean;
   pointerNorm: { x: number; y: number };
@@ -51,7 +53,8 @@ export const SerendipityCompassSvg = React.memo(function SerendipityCompassSvg({
   tokens,
   candidates,
   activeDoc,
-  needleAngleDeg,
+  needleGroupRef,
+  needlePhysicsRef,
   isIdleNorth,
   reducedMotion,
   pointerNorm,
@@ -124,6 +127,8 @@ export const SerendipityCompassSvg = React.memo(function SerendipityCompassSvg({
   const normalizedDisplayDeg = activeDoc
     ? activeDoc.azimuthDeg.toFixed(1)
     : '0.0';
+
+  const currentNeedleAngleStr = needlePhysicsRef.current.angleDeg.toFixed(2);
 
   return (
     <div
@@ -405,9 +410,10 @@ export const SerendipityCompassSvg = React.memo(function SerendipityCompassSvg({
 
           {/* 双色光学物理阻尼磁针 */}
           <g
+            ref={needleGroupRef}
             data-testid="serendipity-compass-needle"
-            data-angle={needleAngleDeg.toFixed(2)}
-            transform={`rotate(${needleAngleDeg.toFixed(2)} ${CX} ${CY})`}
+            data-angle={currentNeedleAngleStr}
+            transform={`rotate(${currentNeedleAngleStr} ${CX} ${CY})`}
             style={
               reducedMotion
                 ? { transition: 'transform 160ms ease-out' }

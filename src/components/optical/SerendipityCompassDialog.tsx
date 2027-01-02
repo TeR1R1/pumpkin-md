@@ -141,14 +141,22 @@ export const SerendipityCompassDialog = React.memo(function SerendipityCompassDi
   const [activeDocPath, setActiveDocPath] = useState<string | null>(null);
   const [liveAnnouncement, setLiveAnnouncement] = useState<string>('');
 
-  // 磁针物理角度状态（欠阻尼弹簧收敛）
+  // 磁针物理角度状态（欠阻尼弹簧收敛，通过 SVG DOM ref 直写 transform 避免逐帧 React 重渲染）
+  const needleGroupRef = useRef<SVGGElement | null>(null);
   const needleTargetRef = useRef<number>(0);
   const needlePhysicsRef = useRef<CompassNeedlePhysicsState>({
     angleDeg: 0,
     velocityDegPerSec: 0,
   });
   const needleRafRef = useRef<number | null>(null);
-  const [needleAngleDeg, setNeedleAngleDeg] = useState<number>(0);
+
+  const applyNeedleAngleToDom = useCallback((angleDeg: number) => {
+    const el = needleGroupRef.current;
+    if (!el) return;
+    const formatted = angleDeg.toFixed(2);
+    el.setAttribute('data-angle', formatted);
+    el.setAttribute('transform', `rotate(${formatted} 160 160)`);
+  }, []);
 
   const animateNeedleTo = useCallback(
     (targetAzimuthDeg: number, forceExtraSpin: boolean) => {
@@ -166,7 +174,7 @@ export const SerendipityCompassDialog = React.memo(function SerendipityCompassDi
 
       if (reducedMotion) {
         needlePhysicsRef.current = { angleDeg: nextTarget, velocityDegPerSec: 0 };
-        setNeedleAngleDeg(nextTarget);
+        applyNeedleAngleToDom(nextTarget);
         return;
       }
 
@@ -184,7 +192,7 @@ export const SerendipityCompassDialog = React.memo(function SerendipityCompassDi
           angleDeg: step.angleDeg,
           velocityDegPerSec: step.velocityDegPerSec,
         };
-        setNeedleAngleDeg(step.angleDeg);
+        applyNeedleAngleToDom(step.angleDeg);
         if (!step.settled) {
           needleRafRef.current = requestAnimationFrame(tick);
         } else {
@@ -193,7 +201,7 @@ export const SerendipityCompassDialog = React.memo(function SerendipityCompassDi
       };
       needleRafRef.current = requestAnimationFrame(tick);
     },
-    [reducedMotion, animDurationScale]
+    [reducedMotion, animDurationScale, applyNeedleAngleToDom]
   );
 
   // 卸载或关闭时立即停止 rAF
@@ -741,7 +749,8 @@ export const SerendipityCompassDialog = React.memo(function SerendipityCompassDi
                   tokens={tokens}
                   candidates={candidates}
                   activeDoc={activeDoc}
-                  needleAngleDeg={needleAngleDeg}
+                  needleGroupRef={needleGroupRef}
+                  needlePhysicsRef={needlePhysicsRef}
                   isIdleNorth={!activeDoc}
                   reducedMotion={reducedMotion}
                   pointerNorm={pointerNorm}
