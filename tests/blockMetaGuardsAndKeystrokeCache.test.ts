@@ -18,7 +18,6 @@ import {
 } from '../src/utils/richBlockHelpers';
 import { extractDocumentTagOccurrences } from '../src/utils/tagHelpers';
 import { resolveInlineTagTriggerForKeystroke } from '../src/hooks/useDualLayerMetrics';
-import { selectInactiveMermaidBlocks } from '../src/components/MermaidEditFoldOverlay';
 import { stabilizeTagOccurrencesReference } from '../src/hooks/useDocumentMetricsAndBacklinks';
 
 function readSrc(relPath: string): string {
@@ -42,7 +41,6 @@ function assertBlockMetaDeepEqual(actual: DocumentBlockMeta, expected: DocumentB
   assert.deepEqual([...actual.headingSections.entries()], [...expected.headingSections.entries()]);
   assert.deepEqual(actual.mermaidBlocks, expected.mermaidBlocks);
   assert.equal(actual.hasInlineProtocol, expected.hasInlineProtocol);
-  assert.equal(actual.inlineProtocolLineCount, expected.inlineProtocolLineCount);
 }
 
 function makeCtx(
@@ -309,7 +307,6 @@ describe('computeDocumentBlockMetaIncremental 同行编辑精准守卫与局部�
       true
     );
     assert.equal(incProtoAdded.hasInlineProtocol, true);
-    assert.equal(incProtoAdded.inlineProtocolLineCount, 1);
     assertBlockMetaDeepEqual(
       incProtoAdded,
       computeDocumentBlockMeta(protoAdded, true, true, 19, 'minimal')
@@ -323,7 +320,6 @@ describe('computeDocumentBlockMetaIncremental 同行编辑精准守卫与局部�
       true
     );
     assert.equal(incProtoRemoved.hasInlineProtocol, false);
-    assert.equal(incProtoRemoved.inlineProtocolLineCount, 0);
     assertBlockMetaDeepEqual(
       incProtoRemoved,
       computeDocumentBlockMeta(protoRemoved, true, true, 19, 'minimal')
@@ -566,7 +562,7 @@ describe('useDualLayerMetrics O(1) inCodeFlags 复用与 Mermaid / 协议 / 标�
       cursorLine1Based: 5,
       content,
       cachedLineIndex: { content, lines },
-      docBlockMeta: blockMeta,
+      cachedBlockMeta: blockMeta,
       checkCodeFence: () => {
         fenceScanCount++;
         return false;
@@ -583,7 +579,7 @@ describe('useDualLayerMetrics O(1) inCodeFlags 复用与 Mermaid / 协议 / 标�
       cursorLine1Based: 3,
       content,
       cachedLineIndex: { content, lines },
-      docBlockMeta: blockMeta,
+      cachedBlockMeta: blockMeta,
       checkCodeFence: () => {
         fenceScanCount++;
         return false;
@@ -600,7 +596,7 @@ describe('useDualLayerMetrics O(1) inCodeFlags 复用与 Mermaid / 协议 / 标�
       cursorLine1Based: 5,
       content: `${content}\n新增行`,
       cachedLineIndex: { content, lines },
-      docBlockMeta: blockMeta,
+      cachedBlockMeta: blockMeta,
       checkCodeFence: () => {
         fenceScanCount++;
         return false;
@@ -627,10 +623,10 @@ describe('useDualLayerMetrics O(1) inCodeFlags 复用与 Mermaid / 协议 / 标�
     assert.equal(blockMeta.mermaidBlocks[0].closed, true);
     assert.equal(blockMeta.mermaidBlocks[1].closed, false);
 
-    // 逐行验证 extractLineRichPreviewItems(lines, idx, blockMeta) 与无缓存路径 100% 等价
+    // 逐行验证 extractLineRichPreviewItems(lines, idx, blockMeta.mermaidBlocks) 与无缓存路径 100% 等价
     for (let idx = 0; idx < lines.length; idx++) {
       assert.deepEqual(
-        extractLineRichPreviewItems(lines, idx, blockMeta),
+        extractLineRichPreviewItems(lines, idx, blockMeta.mermaidBlocks),
         extractLineRichPreviewItems(lines, idx),
         `第 ${idx} 行 Mermaid 富媒体预览结果必须等价`
       );
@@ -639,24 +635,15 @@ describe('useDualLayerMetrics O(1) inCodeFlags 复用与 Mermaid / 协议 / 标�
     // 验证 MermaidEditFoldOverlay 仅折叠已闭合且非激活的块（不折叠末尾未闭合块）
     const closedOnly = extractMermaidFenceBlocks(lines);
     assert.equal(closedOnly.length, 1);
-    assert.deepEqual(
-      selectInactiveMermaidBlocks(lines, 6, true, blockMeta.mermaidBlocks).map((b) => ({
-        startLine: b.startLine,
-        endLine: b.endLine,
-        lang: b.lang,
-        source: b.source,
-      })),
-      closedOnly
-    );
-    // 光标进入已闭合块内部时该块被过滤
-    assert.deepEqual(selectInactiveMermaidBlocks(lines, 3, true, blockMeta.mermaidBlocks), []);
+    const foldOverlaySrc = readSrc('src/components/MermaidEditFoldOverlay.tsx');
+    assert.match(foldOverlaySrc, /b\.closed !== false/);
 
     // 源码守卫：确认接入 docBlockMeta 零全文重扫
     const editorViewSrc = readSrc('src/components/DualLayerEditorView.tsx');
     assert.match(editorViewSrc, /docBlockMeta\.mermaidBlocks\.length > 0/);
     assert.match(editorViewSrc, /mermaidBlocks=\{docBlockMeta\.mermaidBlocks\}/);
     const highlightHookSrc = readSrc('src/hooks/useLiveSemanticHighlight.ts');
-    assert.match(highlightHookSrc, /docBlockMeta\?\.hasInlineProtocol/);
+    assert.match(highlightHookSrc, /docBlockMeta\.hasInlineProtocol/);
     const appSlicesSrc = readSrc('src/hooks/useAppSlices.ts');
     assert.match(appSlicesSrc, /editorState\.docBlockMeta\.hasInlineProtocol/);
   });

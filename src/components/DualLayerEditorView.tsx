@@ -744,7 +744,7 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     const rawItems = extractLineRichPreviewItems(
       docLineIndex.lines,
       Math.max(0, cursorLine - 1),
-      docBlockMeta
+      docBlockMeta.mermaidBlocks
     );
     return rawItems.filter((item) =>
       item.kind === 'wikilink-embed'
@@ -761,8 +761,8 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
     showWikilinkEmbeds,
     showMermaidDiagrams,
     docLineIndex.lines,
+    docBlockMeta.mermaidBlocks,
     cursorLine,
-    docBlockMeta,
   ]);
 
   const docHasMermaidFence = useMemo(
@@ -773,7 +773,12 @@ export const DualLayerEditorView = React.memo(function DualLayerEditorView({
           mermaidEditFoldPreview &&
           docBlockMeta.mermaidBlocks.length > 0
       ),
-    [currentDoc, showMermaidDiagrams, mermaidEditFoldPreview, docBlockMeta.mermaidBlocks]
+    [
+      currentDoc,
+      showMermaidDiagrams,
+      mermaidEditFoldPreview,
+      docBlockMeta.mermaidBlocks.length,
+    ]
   );
 
   // 嵌入式双链渲染上下文：受 showWikilinkEmbeds 独立开关与默认折叠偏好控制

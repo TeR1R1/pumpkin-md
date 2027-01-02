@@ -217,9 +217,14 @@ export function useLiveSemanticHighlight({
     docBlockMeta,
   ]);
 
-  // 轻量协议前缀检测：优先 O(1) 复用 docBlockMeta.hasInlineProtocol，无协议前缀文档传递 undefined 阻断全局设置击穿高亮缓存
-  const docHasInlineProtocol =
-    docBlockMeta?.hasInlineProtocol ?? hasInlineProtocolPrefix(currentDoc?.content);
+  // 轻量协议前缀检测：优先复用 docBlockMeta 单遍扫描产出的 hasInlineProtocol，不含协议前缀时阻断无关全局设置击穿高亮缓存
+  const docHasInlineProtocol = useMemo(
+    () =>
+      docBlockMeta
+        ? docBlockMeta.hasInlineProtocol
+        : hasInlineProtocolPrefix(currentDoc?.content),
+    [docBlockMeta, currentDoc?.content]
+  );
   const effectiveInlineSettingSnapshot = docHasInlineProtocol
     ? inlineSettingSnapshot
     : undefined;

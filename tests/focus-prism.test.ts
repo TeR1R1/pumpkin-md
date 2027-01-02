@@ -20,12 +20,14 @@ import {
 } from '../src/utils/focusPrismHelpers';
 import { focusPrismStore } from '../src/stores/focusPrismStore';
 import {
-  CARD_PREF_MAPPING,
   DEFAULT_EDITOR_PREFS,
-  countModifiedPrefs,
   createDefaultEditorPrefs,
-  isCardModified,
 } from '../src/components/settings/defaultPrefs';
+import {
+  CARD_PREF_MAPPING,
+  countModifiedPrefs,
+  isCardModified,
+} from '../src/components/settings/cardPrefMapping';
 import type { ColorPresetId } from '../src/types/editor';
 
 describe('focus prism timer helpers', () => {

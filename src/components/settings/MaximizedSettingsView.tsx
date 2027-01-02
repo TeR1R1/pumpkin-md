@@ -25,7 +25,7 @@ import {
   countModifiedPrefs,
   isCardModified,
   isResettableCardId,
-} from './defaultPrefs';
+} from './cardPrefMapping';
 import {
   CardSearchMatch,
   SettingsSectionCategoryId,

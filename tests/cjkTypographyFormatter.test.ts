@@ -5,10 +5,12 @@ import path from 'node:path';
 import {
   TYPOGRAPHY_RULE_ITEMS,
   DEFAULT_TYPOGRAPHY_FORMAT_RULES,
+} from '../src/utils/textHelpers';
+import {
   formatMarkdownTypography,
   formatMarkdownTypographyWithSelection,
   formatMarkdownSelectionTypography,
-} from '../src/utils/textHelpers';
+} from '../src/utils/cjkTypographyFormatter';
 import {
   buildCommandItems,
   filterCommands,
@@ -16,9 +18,9 @@ import {
 } from '../src/components/commandPalette/commandRegistry';
 import {
   DEFAULT_EDITOR_PREFS,
-  CARD_PREF_MAPPING,
   createDefaultEditorPrefs,
 } from '../src/components/settings/defaultPrefs';
+import { CARD_PREF_MAPPING } from '../src/components/settings/cardPrefMapping';
 import { SETTING_ENTRY_DOMAIN_MAP } from '../src/components/settings/settingsDomainIndex';
 import { buildSmartEditingItems } from '../src/components/settings/domains/smartEditing';
 

@@ -8,10 +8,12 @@ import { INSTANT_TRANSITION, MotionConfigProvider } from '../src/contexts/Motion
 import { SegmentedControl } from '../src/components/settings/SegmentedControl';
 import { buildExperimentalItems } from '../src/components/settings/domains/experimental';
 import {
-  CARD_PREF_MAPPING,
   createDefaultEditorPrefs,
-  isCardModified,
 } from '../src/components/settings/defaultPrefs';
+import {
+  CARD_PREF_MAPPING,
+  isCardModified,
+} from '../src/components/settings/cardPrefMapping';
 import {
   CLOUD_SYNC_CONFIG_KEY,
   parseCloudSyncConfigJson,

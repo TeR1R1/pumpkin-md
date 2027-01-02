@@ -17,10 +17,10 @@ import {
   INNER_PURE_CODE_REGEX,
   INNER_NESTED_BOLD_REGEX,
   BLOCKQUOTE_LINE_REGEX,
+  FOOTNOTE_DEF_LINE_REGEX,
   TASK_LIST_LINE_REGEX,
   UNORDERED_LIST_LINE_REGEX,
   EDITOR_ORDERED_OR_DOT_LIST_REGEX,
-  FOOTNOTE_DEF_LINE_REGEX,
   tokenizeInlineMarkdown,
   isMarkdownTableSeparatorCells,
   parseTableAlignmentCell,
@@ -2010,69 +2010,197 @@ export interface DocumentBlockMeta {
   headingSections: Map<number, HeadingSectionRange>;
   mermaidBlocks: MermaidFenceBlock[];
   hasInlineProtocol: boolean;
-  inlineProtocolLineCount: number;
 }
 
 const INLINE_PROTOCOL_LINE_RE = /(?:setting|action):/i;
-const FOOTNOTE_CONTINUATION_INDENT_RE = /^(?: {2,}|\t)/;
-const EMPTY_FOOTNOTE_IDS: readonly string[] = Object.freeze([]);
 
 function lineHasInlineProtocol(line: string): boolean {
   return line.includes(':') && INLINE_PROTOCOL_LINE_RE.test(line);
 }
 
-function isMermaidLang(lang: string): boolean {
+function isMermaidFenceLang(lang: string): boolean {
+  if (!lang) return false;
   const lower = lang.toLowerCase();
   return lower === 'mermaid' || lower === 'mmd';
 }
 
-function isPotentialFencePrefix(line: string, firstNonWs: number): boolean {
-  if (firstNonWs + 2 >= line.length) return false;
+function getTaskListCheckState(line: string): string | null {
+  const firstNonWs = findFirstNonWsIndex(line);
+  if (firstNonWs >= line.length) return null;
   const c = line.charCodeAt(firstNonWs);
+  if ((c !== 45 && c !== 42 && c !== 43) || !line.includes('[')) return null;
+  const m = TASK_LIST_LINE_REGEX.exec(line);
+  return m ? m[3].toLowerCase() : null;
+}
+
+function isTaskListLine(line: string): boolean {
+  return getTaskListCheckState(line) !== null;
+}
+
+function getHeadingSectionLevel(line: string): number {
+  const firstNonWs = findFirstNonWsIndex(line);
+  if (firstNonWs >= line.length || line.charCodeAt(firstNonWs) !== 35) return 0;
+  const cleanLine = line.endsWith('\r') ? line.slice(0, -1) : line;
+  const hm = HEADING_SECTION_LINE_RE.exec(cleanLine);
+  return hm ? hm[1].length : 0;
+}
+
+function isTableLineFast(line: string): boolean {
+  const firstNonWs = findFirstNonWsIndex(line);
   return (
-    (c === 96 || c === 126) &&
-    line.charCodeAt(firstNonWs + 1) === c &&
-    line.charCodeAt(firstNonWs + 2) === c
+    firstNonWs < line.length &&
+    line.charCodeAt(firstNonWs) === 124 &&
+    isMarkdownTableLineFast(line, firstNonWs)
   );
 }
 
-function matchTaskListLine(line: string, firstNonWs: number): RegExpExecArray | null {
-  if (firstNonWs >= line.length) return null;
-  const c = line.charCodeAt(firstNonWs);
-  if ((c === 45 || c === 42 || c === 43) && line.includes('[')) {
-    return TASK_LIST_LINE_REGEX.exec(line);
-  }
-  return null;
-}
-
-function getHeadingLevelFast(line: string, firstNonWs: number): number {
-  if (firstNonWs >= line.length || line.charCodeAt(firstNonWs) !== 35) return 0;
-  const clean = line.endsWith('\r') ? line.slice(0, -1) : line;
-  const m = HEADING_SECTION_LINE_RE.exec(clean);
-  return m ? m[1].length : 0;
-}
-
-function extractLineFootnoteRefIds(line: string): readonly string[] {
-  if (!line.includes('[^')) return EMPTY_FOOTNOTE_IDS;
+function extractFootnoteRefIdsFromLine(line: string): string[] {
+  if (!line.includes('[^')) return [];
   const tokens = tokenizeInlineMarkdown(line);
-  let ids: string[] | null = null;
+  const ids: string[] = [];
   for (let t = 0; t < tokens.length; t++) {
     const tok = tokens[t];
     if (tok.type === 'footnoteRef' && tok.footnoteId) {
-      if (!ids) ids = [];
       ids.push(tok.footnoteId);
     }
   }
-  return ids ?? EMPTY_FOOTNOTE_IDS;
+  return ids;
 }
 
-function areStringListsEqual(a: readonly string[], b: readonly string[]): boolean {
-  if (a === b) return true;
+function areStringArraysEqual(a: readonly string[], b: readonly string[]): boolean {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) {
     if (a[i] !== b[i]) return false;
   }
   return true;
+}
+
+function updateHasInlineProtocolIncremental(
+  prevHas: boolean,
+  prevLines: readonly string[],
+  nextLines: readonly string[],
+  prefixLen: number,
+  oldDirtyEnd: number,
+  newDirtyEnd: number
+): boolean {
+  if (!prevHas) {
+    for (let i = prefixLen; i < newDirtyEnd; i++) {
+      if (lineHasInlineProtocol(nextLines[i])) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  let removedAny = false;
+  for (let i = prefixLen; i < oldDirtyEnd; i++) {
+    if (lineHasInlineProtocol(prevLines[i])) {
+      removedAny = true;
+      break;
+    }
+  }
+  if (!removedAny) {
+    return true;
+  }
+
+  for (let i = prefixLen; i < newDirtyEnd; i++) {
+    if (lineHasInlineProtocol(nextLines[i])) {
+      return true;
+    }
+  }
+
+  for (let i = 0; i < prefixLen; i++) {
+    if (lineHasInlineProtocol(nextLines[i])) {
+      return true;
+    }
+  }
+  for (let i = newDirtyEnd; i < nextLines.length; i++) {
+    if (lineHasInlineProtocol(nextLines[i])) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function shiftMermaidBlocksByDelta(
+  prevBlocks: MermaidFenceBlock[],
+  oldDirtyEnd: number,
+  delta: number
+): MermaidFenceBlock[] {
+  if (prevBlocks.length === 0) return prevBlocks;
+  let hasAfter = false;
+  for (let i = 0; i < prevBlocks.length; i++) {
+    if (prevBlocks[i].startLine >= oldDirtyEnd) {
+      hasAfter = true;
+      break;
+    }
+  }
+  if (!hasAfter) return prevBlocks;
+  return prevBlocks.map((b) =>
+    b.startLine >= oldDirtyEnd
+      ? { ...b, startLine: b.startLine + delta, endLine: b.endLine + delta }
+      : b
+  );
+}
+
+function updateMermaidBlockInList(
+  prevBlocks: MermaidFenceBlock[],
+  lines: readonly string[],
+  blockStart: number,
+  blockEnd: number,
+  lang: string,
+  closed: boolean
+): MermaidFenceBlock[] {
+  const source = lines
+    .slice(blockStart + 1, closed ? blockEnd : lines.length)
+    .join('\n')
+    .trim();
+  const normalizedLang = lang.toLowerCase();
+  const existingIdx = prevBlocks.findIndex((b) => b.startLine === blockStart);
+
+  if (!source) {
+    if (existingIdx === -1) return prevBlocks;
+    return prevBlocks.filter((_, idx) => idx !== existingIdx);
+  }
+
+  if (existingIdx !== -1) {
+    const existing = prevBlocks[existingIdx];
+    if (
+      existing.endLine === blockEnd &&
+      existing.lang === normalizedLang &&
+      existing.source === source &&
+      existing.closed === closed
+    ) {
+      return prevBlocks;
+    }
+    const next = prevBlocks.slice();
+    next[existingIdx] = {
+      startLine: blockStart,
+      endLine: blockEnd,
+      lang: normalizedLang,
+      source,
+      closed,
+    };
+    return next;
+  }
+
+  const next = prevBlocks.slice();
+  const entry: MermaidFenceBlock = {
+    startLine: blockStart,
+    endLine: blockEnd,
+    lang: normalizedLang,
+    source,
+    closed,
+  };
+  let insertAt = next.length;
+  for (let i = 0; i < next.length; i++) {
+    if (next[i].startLine > blockStart) {
+      insertAt = i;
+      break;
+    }
+  }
+  next.splice(insertAt, 0, entry);
+  return next;
 }
 
 function computeSafeLineEmBudget(zenWidth: boolean, fontSize: number): number {
@@ -2081,8 +2209,8 @@ function computeSafeLineEmBudget(zenWidth: boolean, fontSize: number): number {
     : Math.max(44, Math.round((1040 / Math.max(12, fontSize)) * 100) / 100);
 }
 
-function computeAndWriteTableBlock(
-  lines: readonly string[],
+function computeTableBlockMeta(
+  lines: string[],
   startIdx: number,
   endIdx: number,
   safeLineEmBudget: number,
@@ -2091,7 +2219,7 @@ function computeAndWriteTableBlock(
 ): void {
   const rowCount = endIdx - startIdx + 1;
   const fingerprint = hashTableBlockFingerprint(
-    lines as string[],
+    lines,
     startIdx,
     endIdx,
     safeLineEmBudget,
@@ -2256,57 +2384,79 @@ function computeAndWriteTableBlock(
   });
 }
 
-function upsertSortedMermaidBlock(
-  blocks: MermaidFenceBlock[],
-  startLine: number,
-  replacement: MermaidFenceBlock | null
-): MermaidFenceBlock[] {
-  const next: MermaidFenceBlock[] = [];
-  let inserted = false;
-  for (let i = 0; i < blocks.length; i++) {
-    const b = blocks[i];
-    if (b.startLine === startLine) {
-      if (replacement) {
-        next.push(replacement);
-      }
-      inserted = true;
-    } else {
-      if (!inserted && replacement && b.startLine > startLine) {
-        next.push(replacement);
-        inserted = true;
-      }
-      next.push(b);
-    }
-  }
-  if (!inserted && replacement) {
-    next.push(replacement);
-  }
-  return next;
-}
-
-function shiftMermaidBlocksByDelta(
-  prevBlocks: MermaidFenceBlock[],
+function shiftTableMetaMapByDelta(
+  prevMap: Map<number, TableLineMeta>,
   oldDirtyEnd: number,
   delta: number
-): MermaidFenceBlock[] {
-  if (prevBlocks.length === 0) return prevBlocks;
+): Map<number, TableLineMeta> {
+  if (prevMap.size === 0) return prevMap;
   let hasAfter = false;
-  for (let i = 0; i < prevBlocks.length; i++) {
-    if (prevBlocks[i].startLine >= oldDirtyEnd) {
+  for (const key of prevMap.keys()) {
+    if (key >= oldDirtyEnd) {
       hasAfter = true;
       break;
     }
   }
-  if (!hasAfter) return prevBlocks;
-  return prevBlocks.map((b) =>
-    b.startLine >= oldDirtyEnd
-      ? {
-          ...b,
-          startLine: b.startLine + delta,
-          endLine: b.endLine + delta,
-        }
-      : b
-  );
+  if (!hasAfter) return prevMap;
+  const nextMap = new Map<number, TableLineMeta>();
+  for (const [lineIdx, entry] of prevMap) {
+    nextMap.set(lineIdx >= oldDirtyEnd ? lineIdx + delta : lineIdx, entry);
+  }
+  return nextMap;
+}
+
+function shiftCalloutMapByDelta(
+  prevMap: Map<number, CalloutLineMeta>,
+  oldDirtyEnd: number,
+  delta: number
+): Map<number, CalloutLineMeta> {
+  if (prevMap.size === 0) return prevMap;
+  let hasAfter = false;
+  for (const key of prevMap.keys()) {
+    if (key >= oldDirtyEnd) {
+      hasAfter = true;
+      break;
+    }
+  }
+  if (!hasAfter) return prevMap;
+  const nextMap = new Map<number, CalloutLineMeta>();
+  for (const [lineIdx, entry] of prevMap) {
+    nextMap.set(lineIdx >= oldDirtyEnd ? lineIdx + delta : lineIdx, entry);
+  }
+  return nextMap;
+}
+
+function shiftHeadingSectionsByDelta(
+  prevSections: Map<number, HeadingSectionRange>,
+  prefixLen: number,
+  delta: number
+): Map<number, HeadingSectionRange> {
+  if (prevSections.size === 0) return prevSections;
+  const nextSections = new Map<number, HeadingSectionRange>();
+  for (const [lineIdx, h] of prevSections) {
+    if (lineIdx < prefixLen) {
+      if (h.endLineIdx >= prefixLen - 1) {
+        const newEnd = h.endLineIdx + delta;
+        nextSections.set(lineIdx, {
+          lineIdx,
+          level: h.level,
+          endLineIdx: newEnd,
+          hiddenCount: Math.max(0, newEnd - lineIdx),
+        });
+      } else {
+        nextSections.set(lineIdx, h);
+      }
+    } else {
+      const newLineIdx = lineIdx + delta;
+      nextSections.set(newLineIdx, {
+        lineIdx: newLineIdx,
+        level: h.level,
+        endLineIdx: h.endLineIdx + delta,
+        hiddenCount: h.hiddenCount,
+      });
+    }
+  }
+  return nextSections;
 }
 
 function isSingleWsCharCode(c: number): boolean {
@@ -2505,22 +2655,18 @@ export function computeDocumentBlockMetaIncremental(
         return prevMeta;
       }
       let canReuse = true;
-      let protoDelta = 0;
-      let dirtyTableLines: number[] | null = null;
-      let dirtyMermaidStarts: Set<number> | null = null;
+      const dirtyTableRanges = new Map<number, number>();
+      const dirtyMermaidBlocks = new Map<
+        number,
+        { startLine: number; endLine: number; lang: string; closed: boolean }
+      >();
 
       for (let i = prefixLen; i < oldDirtyEnd; i++) {
         const oldLine = prevLines[i];
         const newLine = lines[i];
         if (oldLine === newLine) continue;
 
-        const oldProto = lineHasInlineProtocol(oldLine);
-        const newProto = lineHasInlineProtocol(newLine);
-        if (oldProto !== newProto) {
-          protoDelta += newProto ? 1 : -1;
-        }
-
-        // Frontmatter / 文档首行 / 分隔线 / 围栏开闭行无条件回退
+        // 1. Frontmatter、首行、分隔线、围栏开闭行：直接安全回退
         if (
           i === 0 ||
           (prevMeta.frontmatter !== null && i <= prevMeta.frontmatter.endLineIdx) ||
@@ -2532,108 +2678,103 @@ export function computeDocumentBlockMetaIncremental(
           break;
         }
 
-        const oldFirstNonWs = findFirstNonWsIndex(oldLine);
-        const newFirstNonWs = findFirstNonWsIndex(newLine);
-
-        // 任务列表检测（与全量扫描一致，覆盖代码块内外全部行）
-        const oldTaskMatch = matchTaskListLine(oldLine, oldFirstNonWs);
-        const newTaskMatch = matchTaskListLine(newLine, newFirstNonWs);
-        if (Boolean(oldTaskMatch) !== Boolean(newTaskMatch)) {
-          if (oldTaskMatch !== null || !prevMeta.hasAnyTaskLine) {
-            canReuse = false;
-            break;
-          }
-        } else if (oldTaskMatch && newTaskMatch && oldTaskMatch[3] !== newTaskMatch[3]) {
+        // 2. 任务列表匹配状态或勾选状态变化（computeDocumentBlockMeta 对所有非 Frontmatter 行均检测任务列表）
+        if (getTaskListCheckState(oldLine) !== getTaskListCheckState(newLine)) {
           canReuse = false;
           break;
         }
 
-        // 代码块内部行编辑：只要不输入可闭合当前围栏的标记，则不影响外部块结构
+        // 3. 已处于围栏代码块内部：仅当新行可能闭合当前围栏时回退，否则仅按需局部更新 Mermaid 源码
         if (prevMeta.inCodeFlags[i]) {
-          if (isPotentialFencePrefix(newLine, newFirstNonWs)) {
-            const fenceCandidate = parseCodeFenceLine(newLine);
-            if (fenceCandidate?.isClosingCandidate) {
+          const codeEntry = prevMeta.codeBlockMetaMap.get(i);
+          if (!codeEntry) {
+            canReuse = false;
+            break;
+          }
+          const newFirstNonWs = findFirstNonWsIndex(newLine);
+          const newFirstChar = newFirstNonWs < newLine.length ? newLine.charCodeAt(newFirstNonWs) : -1;
+          if (newFirstChar === 96 || newFirstChar === 126) {
+            const fenceInfo = parseCodeFenceLine(newLine);
+            if (fenceInfo && fenceInfo.isClosingCandidate) {
               canReuse = false;
               break;
             }
           }
-          const codeMeta = prevMeta.codeBlockMetaMap.get(i);
-          if (codeMeta && isMermaidLang(codeMeta.lang)) {
-            if (!dirtyMermaidStarts) dirtyMermaidStarts = new Set<number>();
-            dirtyMermaidStarts.add(codeMeta.startLine);
+          if (isMermaidFenceLang(codeEntry.lang)) {
+            const expectedEnd = codeEntry.startLine + codeEntry.lineCount + 1;
+            const isClosed =
+              expectedEnd < prevLen &&
+              prevMeta.isFenceLineFlags[expectedEnd] &&
+              prevMeta.codeBlockMetaMap.get(expectedEnd)?.role === 'end';
+            dirtyMermaidBlocks.set(codeEntry.startLine, {
+              startLine: codeEntry.startLine,
+              endLine: isClosed ? expectedEnd : nextLen - 1,
+              lang: codeEntry.lang,
+              closed: isClosed,
+            });
           }
           continue;
         }
 
-        // 代码围栏开启检测
+        // 4. 非代码块正文：不得新建或破坏围栏标记
+        const oldFirstNonWs = findFirstNonWsIndex(oldLine);
+        const oldFirstChar = oldFirstNonWs < oldLine.length ? oldLine.charCodeAt(oldFirstNonWs) : -1;
+        const newFirstNonWs = findFirstNonWsIndex(newLine);
+        const newFirstChar = newFirstNonWs < newLine.length ? newLine.charCodeAt(newFirstNonWs) : -1;
         if (
-          (isPotentialFencePrefix(oldLine, oldFirstNonWs) && parseCodeFenceLine(oldLine) !== null) ||
-          (isPotentialFencePrefix(newLine, newFirstNonWs) && parseCodeFenceLine(newLine) !== null)
+          ((oldFirstChar === 96 || oldFirstChar === 126) && parseCodeFenceLine(oldLine) !== null) ||
+          ((newFirstChar === 96 || newFirstChar === 126) && parseCodeFenceLine(newLine) !== null)
         ) {
           canReuse = false;
           break;
         }
 
-        // 脚注定义区间与续行边界检测
+        // 5. 脚注守卫：位于/紧邻脚注定义、新建/破坏脚注定义、或行内脚注引用 ID 序列变化时回退
         if (
           prevMeta.footnoteDefLineMap.has(i) ||
-          prevMeta.footnotesIndex.defLineSet.has(i)
-        ) {
-          canReuse = false;
-          break;
-        }
-        if (
+          prevMeta.footnotesIndex.defLineSet.has(i) ||
           (i > 0 && prevMeta.footnotesIndex.defLineSet.has(i - 1)) ||
           (i > 1 &&
             prevLines[i - 1].trim() === '' &&
             prevMeta.footnotesIndex.defLineSet.has(i - 2))
         ) {
-          if (
-            oldLine.trim() === '' ||
-            newLine.trim() === '' ||
-            FOOTNOTE_CONTINUATION_INDENT_RE.test(newLine)
-          ) {
-            canReuse = false;
-            break;
-          }
-        }
-
-        // 含 `[^` 段落：仅在新建/破坏脚注定义或行内脚注引用 ID 序列变化时回退
-        const oldHasFn = oldLine.includes('[^');
-        const newHasFn = newLine.includes('[^');
-        if (oldHasFn || newHasFn) {
-          if (
-            (oldHasFn && FOOTNOTE_DEF_LINE_REGEX.test(oldLine)) ||
-            (newHasFn && FOOTNOTE_DEF_LINE_REGEX.test(newLine))
-          ) {
-            canReuse = false;
-            break;
-          }
-          const oldFnIds = oldHasFn ? extractLineFootnoteRefIds(oldLine) : EMPTY_FOOTNOTE_IDS;
-          const newFnIds = newHasFn ? extractLineFootnoteRefIds(newLine) : EMPTY_FOOTNOTE_IDS;
-          if (!areStringListsEqual(oldFnIds, newFnIds)) {
-            canReuse = false;
-            break;
-          }
-        }
-
-        // 标题行：仅在 Markdown 标题层级或标题身份变化时回退
-        const oldHeadingLevel = getHeadingLevelFast(oldLine, oldFirstNonWs);
-        const newHeadingLevel = getHeadingLevelFast(newLine, newFirstNonWs);
-        if (oldHeadingLevel !== newHeadingLevel) {
           canReuse = false;
           break;
         }
-
-        // Callout 与引用行：仅在头部声明、前缀边界或紧邻前序 Callout 续接变化时回退
-        const oldCallout = prevMeta.calloutMap.get(i);
-        const newStartsWithGt = newFirstNonWs < newLine.length && newLine.charCodeAt(newFirstNonWs) === 62;
-        if (oldCallout) {
-          if (oldCallout.isHeader || !newStartsWithGt) {
+        if (oldLine.includes('[^') || newLine.includes('[^')) {
+          if (FOOTNOTE_DEF_LINE_REGEX.test(oldLine) || FOOTNOTE_DEF_LINE_REGEX.test(newLine)) {
             canReuse = false;
             break;
           }
-        } else if (newStartsWithGt) {
+          const oldRefIds = extractFootnoteRefIdsFromLine(oldLine);
+          const newRefIds = extractFootnoteRefIdsFromLine(newLine);
+          if (!areStringArraysEqual(oldRefIds, newRefIds)) {
+            canReuse = false;
+            break;
+          }
+        }
+
+        // 6. 标题守卫：仅在标题层级/身份变化时回退，同级标题正文改字直接复用
+        if (
+          prevMeta.headingSections.has(i) ||
+          oldFirstChar === 35 ||
+          newFirstChar === 35
+        ) {
+          if (getHeadingSectionLevel(oldLine) !== getHeadingSectionLevel(newLine)) {
+            canReuse = false;
+            break;
+          }
+        }
+
+        // 7. Callout 守卫：头行或 `>` 前缀边界变化时回退，Callout 正文行改字直接复用
+        const prevCallout = prevMeta.calloutMap.get(i);
+        const newIsQuote = newFirstChar === 62;
+        if (prevCallout) {
+          if (prevCallout.isHeader || !newIsQuote) {
+            canReuse = false;
+            break;
+          }
+        } else if (newIsQuote) {
           if (i > 0 && prevMeta.calloutMap.has(i - 1)) {
             canReuse = false;
             break;
@@ -2650,51 +2791,47 @@ export function computeDocumentBlockMetaIncremental(
           }
         }
 
-        // 表格行：结构未破坏且边界未变时记录待局部重算行，破坏/新建表格时回退
+        // 8. 表格守卫（仅 expTableAlign 开启时生效）：未破坏表格行结构时仅对该表格块局部重算
         if (expTableAlign) {
-          const oldIsTable = prevMeta.tableMetaMap.has(i);
-          const newIsTable =
-            newFirstNonWs < newLine.length &&
-            newLine.charCodeAt(newFirstNonWs) === 124 &&
-            isMarkdownTableLineFast(newLine, newFirstNonWs);
-          if (oldIsTable !== newIsTable) {
+          const wasTable = prevMeta.tableMetaMap.has(i);
+          const isNowTable = isTableLineFast(newLine);
+          if (wasTable !== isNowTable) {
             canReuse = false;
             break;
           }
-          if (oldIsTable) {
-            if (!dirtyTableLines) dirtyTableLines = [];
-            dirtyTableLines.push(i);
+          if (wasTable && isNowTable) {
+            let tableStart = i;
+            while (tableStart > 0 && prevMeta.tableMetaMap.has(tableStart - 1)) {
+              tableStart--;
+            }
+            let tableEnd = i;
+            while (tableEnd + 1 < prevLen && prevMeta.tableMetaMap.has(tableEnd + 1)) {
+              tableEnd++;
+            }
+            dirtyTableRanges.set(tableStart, tableEnd);
           }
         }
       }
 
       if (canReuse) {
-        const nextProtoCount = Math.max(0, prevMeta.inlineProtocolLineCount + protoDelta);
-        const protoChanged = nextProtoCount !== prevMeta.inlineProtocolLineCount;
-        if (!dirtyTableLines && !dirtyMermaidStarts && !protoChanged) {
-          return prevMeta;
-        }
+        const nextHasInlineProtocol = updateHasInlineProtocolIncremental(
+          prevMeta.hasInlineProtocol,
+          prevLines,
+          lines,
+          prefixLen,
+          oldDirtyEnd,
+          newDirtyEnd
+        );
 
         let nextTableMetaMap = prevMeta.tableMetaMap;
-        if (dirtyTableLines && dirtyTableLines.length > 0) {
-          const safeLineEmBudget = computeSafeLineEmBudget(zenWidth, fontSize);
+        if (dirtyTableRanges.size > 0) {
           nextTableMetaMap = new Map(prevMeta.tableMetaMap);
-          const processedStarts = new Set<number>();
-          for (let d = 0; d < dirtyTableLines.length; d++) {
-            let blockStart = dirtyTableLines[d];
-            while (blockStart > 0 && prevMeta.tableMetaMap.has(blockStart - 1)) {
-              blockStart--;
-            }
-            if (processedStarts.has(blockStart)) continue;
-            processedStarts.add(blockStart);
-            let blockEnd = dirtyTableLines[d];
-            while (blockEnd + 1 < nextLen && prevMeta.tableMetaMap.has(blockEnd + 1)) {
-              blockEnd++;
-            }
-            computeAndWriteTableBlock(
+          const safeLineEmBudget = computeSafeLineEmBudget(zenWidth, fontSize);
+          for (const [tableStart, tableEnd] of dirtyTableRanges) {
+            computeTableBlockMeta(
               lines,
-              blockStart,
-              blockEnd,
+              tableStart,
+              tableEnd,
               safeLineEmBudget,
               tableVisualStyle,
               nextTableMetaMap
@@ -2703,41 +2840,32 @@ export function computeDocumentBlockMetaIncremental(
         }
 
         let nextMermaidBlocks = prevMeta.mermaidBlocks;
-        if (dirtyMermaidStarts && dirtyMermaidStarts.size > 0) {
-          nextMermaidBlocks = [...prevMeta.mermaidBlocks];
-          for (const blockStart of dirtyMermaidStarts) {
-            const startMeta = prevMeta.codeBlockMetaMap.get(blockStart);
-            if (!startMeta) continue;
-            const expectedEnd = blockStart + startMeta.lineCount + 1;
-            const isClosed = prevMeta.codeBlockMetaMap.get(expectedEnd)?.role === 'end';
-            const endLine = isClosed ? expectedEnd : nextLen - 1;
-            const source = lines
-              .slice(blockStart + 1, isClosed ? expectedEnd : nextLen)
-              .join('\n')
-              .trim();
-            const replacement: MermaidFenceBlock | null = source
-              ? {
-                  startLine: blockStart,
-                  endLine,
-                  lang: startMeta.lang.toLowerCase(),
-                  source,
-                  closed: isClosed,
-                }
-              : null;
-            nextMermaidBlocks = upsertSortedMermaidBlock(
+        if (dirtyMermaidBlocks.size > 0) {
+          for (const info of dirtyMermaidBlocks.values()) {
+            nextMermaidBlocks = updateMermaidBlockInList(
               nextMermaidBlocks,
-              blockStart,
-              replacement
+              lines,
+              info.startLine,
+              info.endLine,
+              info.lang,
+              info.closed
             );
           }
+        }
+
+        if (
+          nextTableMetaMap === prevMeta.tableMetaMap &&
+          nextMermaidBlocks === prevMeta.mermaidBlocks &&
+          nextHasInlineProtocol === prevMeta.hasInlineProtocol
+        ) {
+          return prevMeta;
         }
 
         return {
           ...prevMeta,
           tableMetaMap: nextTableMetaMap,
           mermaidBlocks: nextMermaidBlocks,
-          inlineProtocolLineCount: nextProtoCount,
-          hasInlineProtocol: nextProtoCount > 0,
+          hasInlineProtocol: nextHasInlineProtocol,
         };
       }
     } else if (nextLen > 0) {
@@ -2815,159 +2943,22 @@ export function computeDocumentBlockMetaIncremental(
         }
       }
 
-      // 辅助路径：若常规正文平移守卫未通过，检查是否完全发生在单个已闭合代码围栏内部
-      let insideCodeBlockInfo: {
-        blockStart: number;
-        oldBlockEnd: number;
-        lang: string;
-        oldLineCount: number;
-      } | null = null;
-
-      if (
-        !canShift &&
-        prefixLen > 0 &&
-        oldDirtyEnd < prevLen &&
-        (prevMeta.frontmatter === null || prefixLen > prevMeta.frontmatter.endLineIdx + 1)
-      ) {
-        const beforeMeta = prevMeta.codeBlockMetaMap.get(prefixLen - 1);
-        const afterMeta = prevMeta.codeBlockMetaMap.get(oldDirtyEnd);
-        if (beforeMeta && afterMeta && beforeMeta.startLine === afterMeta.startLine) {
-          const blockStart = beforeMeta.startLine;
-          const oldBlockEnd = blockStart + beforeMeta.lineCount + 1;
-          const endMeta = prevMeta.codeBlockMetaMap.get(oldBlockEnd);
-          const openFence = parseCodeFenceLine(prevLines[blockStart]);
-          if (
-            endMeta &&
-            endMeta.role === 'end' &&
-            oldBlockEnd >= oldDirtyEnd &&
-            openFence
-          ) {
-            let safeInsideCode = true;
-            // 被删行必须均为当前代码块内部行且不含任务行/分隔线
-            for (let i = prefixLen; i < oldDirtyEnd; i++) {
-              const oldLine = prevLines[i];
-              if (
-                prevMeta.isFenceLineFlags[i] ||
-                !prevMeta.inCodeFlags[i] ||
-                isDelimiterDividerLine(oldLine) ||
-                matchTaskListLine(oldLine, findFirstNonWsIndex(oldLine)) !== null
-              ) {
-                safeInsideCode = false;
-                break;
-              }
-            }
-            // 新增行不得包含可能闭合当前围栏的标记、分隔线或改变 hasAnyTaskLine 的任务行
-            if (safeInsideCode) {
-              for (let i = prefixLen; i < newDirtyEnd; i++) {
-                const newLine = lines[i];
-                if (isDelimiterDividerLine(newLine)) {
-                  safeInsideCode = false;
-                  break;
-                }
-                const firstNonWs = findFirstNonWsIndex(newLine);
-                if (
-                  !prevMeta.hasAnyTaskLine &&
-                  matchTaskListLine(newLine, firstNonWs) !== null
-                ) {
-                  safeInsideCode = false;
-                  break;
-                }
-                if (isPotentialFencePrefix(newLine, firstNonWs)) {
-                  const candidate = parseCodeFenceLine(newLine);
-                  if (
-                    candidate &&
-                    candidate.isClosingCandidate &&
-                    candidate.char === openFence.char &&
-                    candidate.length >= openFence.length
-                  ) {
-                    safeInsideCode = false;
-                    break;
-                  }
-                }
-              }
-            }
-            if (safeInsideCode && beforeMeta.lineCount + delta >= 0) {
-              insideCodeBlockInfo = {
-                blockStart,
-                oldBlockEnd,
-                lang: beforeMeta.lang,
-                oldLineCount: beforeMeta.lineCount,
-              };
-            }
-          }
-        }
-      }
-
-      if (canShift || insideCodeBlockInfo) {
-        let protoDelta = 0;
-        for (let i = prefixLen; i < oldDirtyEnd; i++) {
-          if (lineHasInlineProtocol(prevLines[i])) protoDelta--;
-        }
-        for (let i = prefixLen; i < newDirtyEnd; i++) {
-          if (lineHasInlineProtocol(lines[i])) protoDelta++;
-        }
-        const nextProtoCount = Math.max(0, prevMeta.inlineProtocolLineCount + protoDelta);
-
-        // 1. 区间拼接 isFenceLineFlags 与 inCodeFlags
+      if (canShift) {
+        // 1. 区间拼接 isFenceLineFlags 与 inCodeFlags（插入区间均为 false）
         const nextFenceFlags = new Array<boolean>(nextLen).fill(false);
         const nextInCodeFlags = new Array<boolean>(nextLen).fill(false);
         for (let i = 0; i < prefixLen; i++) {
           nextFenceFlags[i] = prevMeta.isFenceLineFlags[i];
           nextInCodeFlags[i] = prevMeta.inCodeFlags[i];
         }
-        if (insideCodeBlockInfo) {
-          for (let i = prefixLen; i < newDirtyEnd; i++) {
-            nextInCodeFlags[i] = true;
-          }
-        }
         for (let i = oldDirtyEnd; i < prevLen; i++) {
           nextFenceFlags[i + delta] = prevMeta.isFenceLineFlags[i];
           nextInCodeFlags[i + delta] = prevMeta.inCodeFlags[i];
         }
 
-        // 2. 更新/平移 codeBlockMetaMap（同步更新 startLine 与当前代码块 lineCount）
+        // 2. 平移 codeBlockMetaMap（同步更新 startLine）
         let nextCodeBlockMetaMap = prevMeta.codeBlockMetaMap;
-        if (insideCodeBlockInfo) {
-          const { blockStart, oldBlockEnd, lang, oldLineCount } = insideCodeBlockInfo;
-          const newLineCount = oldLineCount + delta;
-          const newBlockEnd = oldBlockEnd + delta;
-          nextCodeBlockMetaMap = new Map();
-          let emittedUpdatedBlock = false;
-          for (const [lineIdx, entry] of prevMeta.codeBlockMetaMap) {
-            if (lineIdx < blockStart) {
-              nextCodeBlockMetaMap.set(lineIdx, entry);
-            } else if (lineIdx <= oldBlockEnd) {
-              if (!emittedUpdatedBlock) {
-                emittedUpdatedBlock = true;
-                nextCodeBlockMetaMap.set(blockStart, {
-                  role: 'start',
-                  lang,
-                  lineCount: newLineCount,
-                  startLine: blockStart,
-                });
-                for (let k = blockStart + 1; k < newBlockEnd; k++) {
-                  nextCodeBlockMetaMap.set(k, {
-                    role: 'inner',
-                    lang,
-                    lineCount: newLineCount,
-                    startLine: blockStart,
-                  });
-                }
-                nextCodeBlockMetaMap.set(newBlockEnd, {
-                  role: 'end',
-                  lang,
-                  lineCount: newLineCount,
-                  startLine: blockStart,
-                });
-              }
-            } else {
-              nextCodeBlockMetaMap.set(lineIdx + delta, {
-                ...entry,
-                startLine: entry.startLine + delta,
-              });
-            }
-          }
-        } else if (prevMeta.codeBlockMetaMap.size > 0) {
+        if (prevMeta.codeBlockMetaMap.size > 0) {
           let hasAfter = false;
           for (const key of prevMeta.codeBlockMetaMap.keys()) {
             if (key >= oldDirtyEnd) {
@@ -2990,103 +2981,36 @@ export function computeDocumentBlockMetaIncremental(
           }
         }
 
-        // 3. 平移 tableMetaMap
-        let nextTableMetaMap = prevMeta.tableMetaMap;
-        if (prevMeta.tableMetaMap.size > 0) {
-          let hasAfter = false;
-          for (const key of prevMeta.tableMetaMap.keys()) {
-            if (key >= oldDirtyEnd) {
-              hasAfter = true;
-              break;
-            }
-          }
-          if (hasAfter) {
-            nextTableMetaMap = new Map();
-            for (const [lineIdx, entry] of prevMeta.tableMetaMap) {
-              nextTableMetaMap.set(lineIdx >= oldDirtyEnd ? lineIdx + delta : lineIdx, entry);
-            }
-          }
-        }
-
-        // 4. 平移 calloutMap
-        let nextCalloutMap = prevMeta.calloutMap;
-        if (prevMeta.calloutMap.size > 0) {
-          let hasAfter = false;
-          for (const key of prevMeta.calloutMap.keys()) {
-            if (key >= oldDirtyEnd) {
-              hasAfter = true;
-              break;
-            }
-          }
-          if (hasAfter) {
-            nextCalloutMap = new Map();
-            for (const [lineIdx, entry] of prevMeta.calloutMap) {
-              nextCalloutMap.set(lineIdx >= oldDirtyEnd ? lineIdx + delta : lineIdx, entry);
-            }
-          }
-        }
-
-        // 5. 平移 headingSections 并同步更新覆盖变更点的外层标题节 endLineIdx 与 hiddenCount
-        let nextHeadingSections = prevMeta.headingSections;
-        if (prevMeta.headingSections.size > 0) {
-          nextHeadingSections = new Map<number, HeadingSectionRange>();
-          for (const [lineIdx, h] of prevMeta.headingSections) {
-            if (lineIdx < prefixLen) {
-              if (h.endLineIdx >= prefixLen - 1) {
-                const newEnd = h.endLineIdx + delta;
-                nextHeadingSections.set(lineIdx, {
-                  lineIdx,
-                  level: h.level,
-                  endLineIdx: newEnd,
-                  hiddenCount: Math.max(0, newEnd - lineIdx),
-                });
-              } else {
-                nextHeadingSections.set(lineIdx, h);
-              }
-            } else {
-              const newLineIdx = lineIdx + delta;
-              nextHeadingSections.set(newLineIdx, {
-                lineIdx: newLineIdx,
-                level: h.level,
-                endLineIdx: h.endLineIdx + delta,
-                hiddenCount: h.hiddenCount,
-              });
-            }
-          }
-        }
-
-        // 6. 平移 footnotesIndex 并同步 footnoteDefLineMap
+        // 3. 平移 tableMetaMap、calloutMap、headingSections、footnotesIndex、mermaidBlocks
+        const nextTableMetaMap = shiftTableMetaMapByDelta(
+          prevMeta.tableMetaMap,
+          oldDirtyEnd,
+          delta
+        );
+        const nextCalloutMap = shiftCalloutMapByDelta(prevMeta.calloutMap, oldDirtyEnd, delta);
+        const nextHeadingSections = shiftHeadingSectionsByDelta(
+          prevMeta.headingSections,
+          prefixLen,
+          delta
+        );
         const nextFootnotesIndex = shiftFootnotesIndexByDelta(
           prevMeta.footnotesIndex,
           oldDirtyEnd,
           delta
         );
-
-        // 7. 平移 mermaidBlocks，并在当前块为 Mermaid 围栏时局部更新其 endLine 与 source
-        let nextMermaidBlocks = shiftMermaidBlocksByDelta(
+        const nextMermaidBlocks = shiftMermaidBlocksByDelta(
           prevMeta.mermaidBlocks,
           oldDirtyEnd,
           delta
         );
-        if (insideCodeBlockInfo && isMermaidLang(insideCodeBlockInfo.lang)) {
-          const { blockStart, oldBlockEnd, lang } = insideCodeBlockInfo;
-          const newBlockEnd = oldBlockEnd + delta;
-          const source = lines.slice(blockStart + 1, newBlockEnd).join('\n').trim();
-          const replacement: MermaidFenceBlock | null = source
-            ? {
-                startLine: blockStart,
-                endLine: newBlockEnd,
-                lang: lang.toLowerCase(),
-                source,
-                closed: true,
-              }
-            : null;
-          nextMermaidBlocks = upsertSortedMermaidBlock(
-            nextMermaidBlocks,
-            blockStart,
-            replacement
-          );
-        }
+        const nextHasInlineProtocol = updateHasInlineProtocolIncremental(
+          prevMeta.hasInlineProtocol,
+          prevLines,
+          lines,
+          prefixLen,
+          oldDirtyEnd,
+          newDirtyEnd
+        );
 
         return {
           isFenceLineFlags: nextFenceFlags,
@@ -3100,9 +3024,195 @@ export function computeDocumentBlockMetaIncremental(
           calloutMap: nextCalloutMap,
           headingSections: nextHeadingSections,
           mermaidBlocks: nextMermaidBlocks,
-          hasInlineProtocol: nextProtoCount > 0,
-          inlineProtocolLineCount: nextProtoCount,
+          hasInlineProtocol: nextHasInlineProtocol,
         };
+      }
+
+      // 已闭合代码块内部增删行增量路径（含 Mermaid 代码围栏局部更新）
+      if (
+        prefixLen > 0 &&
+        oldDirtyEnd < prevLen &&
+        (prevMeta.frontmatter === null || prefixLen > prevMeta.frontmatter.endLineIdx + 1)
+      ) {
+        const beforeIdx = prefixLen - 1;
+        const afterIdx = oldDirtyEnd;
+        const beforeEntry = prevMeta.codeBlockMetaMap.get(beforeIdx);
+        const afterEntry = prevMeta.codeBlockMetaMap.get(afterIdx);
+
+        if (beforeEntry && afterEntry && beforeEntry.startLine === afterEntry.startLine) {
+          const blockStart = beforeEntry.startLine;
+          const oldBlockEnd = blockStart + beforeEntry.lineCount + 1;
+          const isClosedBlock =
+            oldBlockEnd < prevLen &&
+            prefixLen > blockStart &&
+            oldDirtyEnd <= oldBlockEnd &&
+            prevMeta.isFenceLineFlags[oldBlockEnd] &&
+            prevMeta.codeBlockMetaMap.get(oldBlockEnd)?.role === 'end';
+
+          const openFenceInfo = isClosedBlock ? parseCodeFenceLine(prevLines[blockStart]) : null;
+          if (isClosedBlock && openFenceInfo) {
+            let canShiftInCode = true;
+
+            // 检查被删除的旧行：不能删除可能改变 hasAnyTaskLine 的任务列表行
+            for (let i = prefixLen; i < oldDirtyEnd; i++) {
+              if (!prevMeta.inCodeFlags[i] || isTaskListLine(prevLines[i])) {
+                canShiftInCode = false;
+                break;
+              }
+            }
+
+            // 检查新插入的行：不能闭合当前围栏、不能新增任务列表行或意外闭合未闭合的前置 `---`
+            const hasUnclosedLeadingFrontmatter =
+              prevMeta.frontmatter === null && prevLines[0]?.trim() === '---';
+            if (canShiftInCode) {
+              for (let i = prefixLen; i < newDirtyEnd; i++) {
+                const newLine = lines[i];
+                if (hasUnclosedLeadingFrontmatter && isDelimiterDividerLine(newLine)) {
+                  canShiftInCode = false;
+                  break;
+                }
+                if (!prevMeta.hasAnyTaskLine && isTaskListLine(newLine)) {
+                  canShiftInCode = false;
+                  break;
+                }
+                const newFirstNonWs = findFirstNonWsIndex(newLine);
+                const newFirstChar =
+                  newFirstNonWs < newLine.length ? newLine.charCodeAt(newFirstNonWs) : -1;
+                if (newFirstChar === 96 || newFirstChar === 126) {
+                  const fenceInfo = parseCodeFenceLine(newLine);
+                  if (
+                    fenceInfo &&
+                    fenceInfo.isClosingCandidate &&
+                    fenceInfo.char === openFenceInfo.char &&
+                    fenceInfo.length >= openFenceInfo.length
+                  ) {
+                    canShiftInCode = false;
+                    break;
+                  }
+                }
+              }
+            }
+
+            if (canShiftInCode) {
+              const nextFenceFlags = new Array<boolean>(nextLen).fill(false);
+              const nextInCodeFlags = new Array<boolean>(nextLen).fill(false);
+              for (let i = 0; i < prefixLen; i++) {
+                nextFenceFlags[i] = prevMeta.isFenceLineFlags[i];
+                nextInCodeFlags[i] = prevMeta.inCodeFlags[i];
+              }
+              for (let i = prefixLen; i < newDirtyEnd; i++) {
+                nextInCodeFlags[i] = true;
+              }
+              for (let i = oldDirtyEnd; i < prevLen; i++) {
+                nextFenceFlags[i + delta] = prevMeta.isFenceLineFlags[i];
+                nextInCodeFlags[i + delta] = prevMeta.inCodeFlags[i];
+              }
+
+              const nextInnerCount = Math.max(0, beforeEntry.lineCount + delta);
+              const newBlockEnd = oldBlockEnd + delta;
+              const nextCodeBlockMetaMap = new Map<
+                number,
+                { role: 'start' | 'inner' | 'end'; lang: string; lineCount: number; startLine: number }
+              >();
+              let currentBlockInserted = false;
+              const insertCurrentBlock = () => {
+                if (currentBlockInserted) return;
+                currentBlockInserted = true;
+                nextCodeBlockMetaMap.set(blockStart, {
+                  role: 'start',
+                  lang: beforeEntry.lang,
+                  lineCount: nextInnerCount,
+                  startLine: blockStart,
+                });
+                for (let k = blockStart + 1; k < newBlockEnd; k++) {
+                  nextCodeBlockMetaMap.set(k, {
+                    role: 'inner',
+                    lang: beforeEntry.lang,
+                    lineCount: nextInnerCount,
+                    startLine: blockStart,
+                  });
+                }
+                nextCodeBlockMetaMap.set(newBlockEnd, {
+                  role: 'end',
+                  lang: beforeEntry.lang,
+                  lineCount: nextInnerCount,
+                  startLine: blockStart,
+                });
+              };
+              for (const [lineIdx, entry] of prevMeta.codeBlockMetaMap) {
+                if (lineIdx < blockStart) {
+                  nextCodeBlockMetaMap.set(lineIdx, entry);
+                } else if (lineIdx > oldBlockEnd) {
+                  insertCurrentBlock();
+                  nextCodeBlockMetaMap.set(lineIdx + delta, {
+                    ...entry,
+                    startLine: entry.startLine + delta,
+                  });
+                }
+              }
+              insertCurrentBlock();
+
+              const nextTableMetaMap = shiftTableMetaMapByDelta(
+                prevMeta.tableMetaMap,
+                oldDirtyEnd,
+                delta
+              );
+              const nextCalloutMap = shiftCalloutMapByDelta(
+                prevMeta.calloutMap,
+                oldDirtyEnd,
+                delta
+              );
+              const nextHeadingSections = shiftHeadingSectionsByDelta(
+                prevMeta.headingSections,
+                prefixLen,
+                delta
+              );
+              const nextFootnotesIndex = shiftFootnotesIndexByDelta(
+                prevMeta.footnotesIndex,
+                oldDirtyEnd,
+                delta
+              );
+              let nextMermaidBlocks = shiftMermaidBlocksByDelta(
+                prevMeta.mermaidBlocks,
+                oldDirtyEnd,
+                delta
+              );
+              if (isMermaidFenceLang(beforeEntry.lang)) {
+                nextMermaidBlocks = updateMermaidBlockInList(
+                  nextMermaidBlocks,
+                  lines,
+                  blockStart,
+                  newBlockEnd,
+                  beforeEntry.lang,
+                  true
+                );
+              }
+              const nextHasInlineProtocol = updateHasInlineProtocolIncremental(
+                prevMeta.hasInlineProtocol,
+                prevLines,
+                lines,
+                prefixLen,
+                oldDirtyEnd,
+                newDirtyEnd
+              );
+
+              return {
+                isFenceLineFlags: nextFenceFlags,
+                inCodeFlags: nextInCodeFlags,
+                hasAnyTaskLine: prevMeta.hasAnyTaskLine,
+                frontmatter: prevMeta.frontmatter,
+                footnotesIndex: nextFootnotesIndex,
+                footnoteDefLineMap: nextFootnotesIndex.defStartLineMap,
+                codeBlockMetaMap: nextCodeBlockMetaMap,
+                tableMetaMap: nextTableMetaMap,
+                calloutMap: nextCalloutMap,
+                headingSections: nextHeadingSections,
+                mermaidBlocks: nextMermaidBlocks,
+                hasInlineProtocol: nextHasInlineProtocol,
+              };
+            }
+          }
+        }
       }
     }
   }
@@ -3148,7 +3258,7 @@ export function computeDocumentBlockMeta(
   const calloutMap = new Map<number, CalloutLineMeta>();
   const headingSections = new Map<number, HeadingSectionRange>();
   const mermaidBlocks: MermaidFenceBlock[] = [];
-  let inlineProtocolLineCount = 0;
+  let hasInlineProtocol = false;
   const frontmatter = parseYamlFrontmatterBlock(lines);
   const frontmatterEndLine = frontmatter ? frontmatter.endLineIdx : -1;
 
@@ -3156,7 +3266,7 @@ export function computeDocumentBlockMeta(
   const safeLineEmBudget = computeSafeLineEmBudget(zenWidth, fontSize);
 
   const flushTableBlock = (startIdx: number, endIdx: number) => {
-    computeAndWriteTableBlock(
+    computeTableBlockMeta(
       lines,
       startIdx,
       endIdx,
@@ -3177,11 +3287,11 @@ export function computeDocumentBlockMeta(
   const footnoteCandidateLines: number[] = [];
   const lastLineIdx = Math.max(0, lineCount - 1);
 
-  // Single-pass scan for code fences, task lines, tables, callouts, heading sections, mermaid blocks, and inline protocol prefix
+  // Single-pass scan for code fences, mermaid blocks, inline protocols, task lines, tables, callouts, and heading sections
   for (let i = 0; i < lineCount; i++) {
     const lineStr = lines[i];
-    if (lineHasInlineProtocol(lineStr)) {
-      inlineProtocolLineCount++;
+    if (!hasInlineProtocol && lineHasInlineProtocol(lineStr)) {
+      hasInlineProtocol = true;
     }
     if (i <= frontmatterEndLine) {
       continue;
@@ -3248,7 +3358,7 @@ export function computeDocumentBlockMeta(
             lineCount: innerCount,
             startLine: currentBlockStart,
           });
-          if (isMermaidLang(currentBlockLang)) {
+          if (isMermaidFenceLang(currentBlockLang)) {
             const source = lines.slice(currentBlockStart + 1, i).join('\n').trim();
             if (source) {
               mermaidBlocks.push({
@@ -3371,7 +3481,7 @@ export function computeDocumentBlockMeta(
         startLine: currentBlockStart,
       });
     }
-    if (isMermaidLang(currentBlockLang)) {
+    if (isMermaidFenceLang(currentBlockLang)) {
       const source = lines.slice(currentBlockStart + 1).join('\n').trim();
       if (source) {
         mermaidBlocks.push({
@@ -3405,8 +3515,7 @@ export function computeDocumentBlockMeta(
     calloutMap,
     headingSections,
     mermaidBlocks,
-    hasInlineProtocol: inlineProtocolLineCount > 0,
-    inlineProtocolLineCount,
+    hasInlineProtocol,
   };
 }
 

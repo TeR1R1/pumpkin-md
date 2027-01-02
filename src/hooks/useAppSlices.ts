@@ -1151,23 +1151,25 @@ export function useAppSlices(domains: AppDomainBundle) {
   const splitRefDocContent = editorState.expSplitView ? splitRefDoc?.content : undefined;
   const splitRefDocPath = editorState.expSplitView ? splitRefDoc?.path : undefined;
   const splitRefProtocolCacheRef = useRef<{ content: string; hasProtocol: boolean } | null>(null);
-  const splitRefIsActiveDoc =
-    editorState.expSplitView &&
-    Boolean(splitRefDoc) &&
-    splitRefDoc === editorState.currentDoc;
   const splitRefHasInlineProtocol = useMemo(() => {
     if (!splitRefDocContent) return false;
-    if (splitRefIsActiveDoc) {
+    if (isSplitLivePreview || splitRefDoc === editorState.currentDoc) {
       return editorState.docBlockMeta.hasInlineProtocol;
     }
     const cached = splitRefProtocolCacheRef.current;
     if (cached && cached.content === splitRefDocContent) {
       return cached.hasProtocol;
     }
-    const next = hasInlineProtocolPrefix(splitRefDocContent);
-    splitRefProtocolCacheRef.current = { content: splitRefDocContent, hasProtocol: next };
-    return next;
-  }, [splitRefDocContent, splitRefIsActiveDoc, editorState.docBlockMeta.hasInlineProtocol]);
+    const hasProtocol = hasInlineProtocolPrefix(splitRefDocContent);
+    splitRefProtocolCacheRef.current = { content: splitRefDocContent, hasProtocol };
+    return hasProtocol;
+  }, [
+    splitRefDocContent,
+    isSplitLivePreview,
+    splitRefDoc,
+    editorState.currentDoc,
+    editorState.docBlockMeta.hasInlineProtocol,
+  ]);
   const splitEffectiveInlineSettingSnapshot = splitRefHasInlineProtocol
     ? domains.inlineSettingSnapshot
     : undefined;

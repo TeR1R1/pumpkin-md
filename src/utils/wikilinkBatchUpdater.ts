@@ -6,15 +6,17 @@ import {
   type ParsedDocCache,
 } from './docCache';
 import {
+  getDocFileName,
+  isWikilinkScannableDoc,
+  type UnlinkedMentionItem,
+} from './wikilinkHelpers';
+import {
   applyUnlinkedMentionLinksToContent,
   buildWikilinkRenameMappings,
   computeShortestUniqueWikilinkTarget,
-  getDocFileName,
-  isWikilinkScannableDoc,
   rewriteWikilinksInContent,
-  type UnlinkedMentionItem,
   type WikilinkRenameMapping,
-} from './wikilinkHelpers';
+} from './wikilink/renameRewriter';
 import type { OpenFileTab } from '../types/editor';
 import type { DocCorpusUpdateEvent } from './workspacePerfHelpers';
 import { appendTabHistorySnapshot } from './workspaceSyncRaces';

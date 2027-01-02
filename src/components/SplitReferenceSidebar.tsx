@@ -404,10 +404,10 @@ export const SplitReferenceSidebar = React.memo(function SplitReferenceSidebar({
 
   const refDocHasInlineProtocol = useMemo(
     () =>
-      isLivePreview && docBlockMeta
-        ? docBlockMeta.hasInlineProtocol
+      effectiveRefBlockMeta
+        ? effectiveRefBlockMeta.hasInlineProtocol
         : hasInlineProtocolPrefix(effectiveRefDocContent),
-    [isLivePreview, docBlockMeta, effectiveRefDocContent]
+    [effectiveRefBlockMeta, effectiveRefDocContent]
   );
   const effectiveInlineSettingSnapshot = refDocHasInlineProtocol
     ? inlineSettingSnapshot
