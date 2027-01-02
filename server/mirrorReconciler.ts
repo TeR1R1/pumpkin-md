@@ -163,9 +163,87 @@ export function createMirrorReconciler(
   let reconcilePollInterval: ReturnType<typeof setInterval> | null = null;
   let isClosed = false;
 
+  interface DirectoryBarrierEntry {
+    refCount: number;
+    promise: Promise<void>;
+    resolve: () => void;
+  }
+
   // Per-canonical-path async write queue to serialize mutations on the same path
   // while preserving full concurrency across unrelated files.
   const pathWriteQueues = new Map<string, Promise<void>>();
+  // Active exclusive barriers keyed by normalized directory path; blocks new
+  // tasks targeting the directory itself or any descendant path until released.
+  const activeDirectoryBarriers = new Map<string, DirectoryBarrierEntry>();
+
+  const getSelfAndAncestorPaths = (normalizedPath: string): string[] => {
+    const result: string[] = [normalizedPath];
+    if (normalizedPath === '/') {
+      return result;
+    }
+    let current = normalizedPath;
+    while (true) {
+      const lastSlash = current.lastIndexOf('/');
+      if (lastSlash <= 0) {
+        result.push('/');
+        break;
+      }
+      current = current.slice(0, lastSlash);
+      result.push(current);
+    }
+    return result;
+  };
+
+  const acquireDirectoryBarrier = (dirKey: string): (() => void) => {
+    const normalizedDir = normalizeVirtualPath(dirKey);
+    let entry = activeDirectoryBarriers.get(normalizedDir);
+    if (!entry) {
+      let resolveBarrier!: () => void;
+      const promise = new Promise<void>((resolve) => {
+        resolveBarrier = resolve;
+      });
+      entry = {
+        refCount: 0,
+        promise,
+        resolve: resolveBarrier,
+      };
+      activeDirectoryBarriers.set(normalizedDir, entry);
+    }
+    entry.refCount += 1;
+
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      const current = activeDirectoryBarriers.get(normalizedDir);
+      if (!current || current !== entry) return;
+      current.refCount -= 1;
+      if (current.refCount <= 0) {
+        activeDirectoryBarriers.delete(normalizedDir);
+        current.resolve();
+      }
+    };
+  };
+
+  const getBlockingBarriers = (
+    normalizedPath: string,
+    ignoredBarrierPaths?: ReadonlySet<string>
+  ): Promise<void>[] => {
+    if (activeDirectoryBarriers.size === 0) {
+      return [];
+    }
+    const blocking: Promise<void>[] = [];
+    for (const candidate of getSelfAndAncestorPaths(normalizedPath)) {
+      if (ignoredBarrierPaths?.has(candidate)) {
+        continue;
+      }
+      const entry = activeDirectoryBarriers.get(candidate);
+      if (entry && entry.refCount > 0) {
+        blocking.push(entry.promise);
+      }
+    }
+    return blocking;
+  };
 
   const getMirrorFileContent = (virtualPath: string): string | undefined => {
     if (config.isProd) return undefined;
@@ -194,36 +272,63 @@ export function createMirrorReconciler(
     }
   };
 
-  const enqueuePathTask = <T>(canonicalPath: string, task: () => Promise<T>): Promise<T> => {
+  const enqueuePathTaskInternal = <T>(
+    canonicalPath: string,
+    task: () => Promise<T>,
+    ignoredBarrierPaths?: ReadonlySet<string>
+  ): Promise<T> => {
     const key = normalizeVirtualPath(canonicalPath);
-    const previous = pathWriteQueues.get(key) ?? Promise.resolve();
 
-    let resolveResult!: (value: T | PromiseLike<T>) => void;
-    let rejectResult!: (reason?: unknown) => void;
-    const resultPromise = new Promise<T>((resolve, reject) => {
-      resolveResult = resolve;
-      rejectResult = reject;
-    });
+    const scheduleOnQueue = (): Promise<T> => {
+      const previous = pathWriteQueues.get(key) ?? Promise.resolve();
 
-    const currentTail: Promise<void> = previous
-      // 预期延续：前序任务异常已通过其自身的 rejectResult 透传给调用方，队列链需继续推进后续任务
-      .catch(() => undefined)
-      .then(async () => {
-        try {
-          const result = await task();
-          resolveResult(result);
-        } catch (err) {
-          rejectResult(err);
-        }
-      })
-      .finally(() => {
-        if (pathWriteQueues.get(key) === currentTail) {
-          pathWriteQueues.delete(key);
-        }
+      let resolveResult!: (value: T | PromiseLike<T>) => void;
+      let rejectResult!: (reason?: unknown) => void;
+      const resultPromise = new Promise<T>((resolve, reject) => {
+        resolveResult = resolve;
+        rejectResult = reject;
       });
 
-    pathWriteQueues.set(key, currentTail);
-    return resultPromise;
+      const currentTail: Promise<void> = previous
+        // 预期延续：前序任务异常已通过其自身的 rejectResult 透传给调用方，队列链需继续推进后续任务
+        .catch(() => undefined)
+        .then(async () => {
+          try {
+            const result = await task();
+            resolveResult(result);
+          } catch (err) {
+            rejectResult(err);
+          }
+        })
+        .finally(() => {
+          if (pathWriteQueues.get(key) === currentTail) {
+            pathWriteQueues.delete(key);
+          }
+        });
+
+      pathWriteQueues.set(key, currentTail);
+      return resultPromise;
+    };
+
+    const initialBarriers = getBlockingBarriers(key, ignoredBarrierPaths);
+    if (initialBarriers.length === 0) {
+      return scheduleOnQueue();
+    }
+
+    // 必须在挂入 pathWriteQueues 之前循环等待所有自身与祖先独占屏障释放，
+    // 防止正在执行 drainSubtreeQueues 的父目录操作与新到达的子路径任务互等死锁。
+    return (async () => {
+      let blocking = initialBarriers;
+      while (blocking.length > 0) {
+        await Promise.all(blocking);
+        blocking = getBlockingBarriers(key, ignoredBarrierPaths);
+      }
+      return scheduleOnQueue();
+    })();
+  };
+
+  const enqueuePathTask = <T>(canonicalPath: string, task: () => Promise<T>): Promise<T> => {
+    return enqueuePathTaskInternal(canonicalPath, task);
   };
 
   const drainSubtreeQueues = async (dirCanonicalPath: string): Promise<void> => {
@@ -249,29 +354,52 @@ export function createMirrorReconciler(
     task: () => Promise<T>,
     options?: { drainPrefixPaths?: string[] }
   ): Promise<T> => {
-    const sortedKeys = Array.from(
-      new Set(canonicalPaths.map((p) => normalizeVirtualPath(p)))
-    ).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-
     const drainSet = new Set(
       (options?.drainPrefixPaths ?? []).map((p) => normalizeVirtualPath(p))
     );
 
+    const sortedKeys = Array.from(
+      new Set([
+        ...canonicalPaths.map((p) => normalizeVirtualPath(p)),
+        ...drainSet,
+      ])
+    ).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+
     if (sortedKeys.length === 0) {
       return task();
     }
+
+    // 记录当前多路径独占操作已持有的屏障，避免同一调用同时涵盖祖先与后代路径时自锁
+    const ownedBarriers = new Set<string>();
 
     const runAt = (index: number): Promise<T> => {
       if (index >= sortedKeys.length) {
         return task();
       }
       const currentKey = sortedKeys[index];
-      return enqueuePathTask(currentKey, async () => {
-        if (drainSet.has(currentKey)) {
-          await drainSubtreeQueues(currentKey);
-        }
-        return runAt(index + 1);
-      });
+      const shouldDrain = drainSet.has(currentKey);
+      return enqueuePathTaskInternal(
+        currentKey,
+        async () => {
+          let releaseBarrier: (() => void) | null = null;
+          if (shouldDrain) {
+            releaseBarrier = acquireDirectoryBarrier(currentKey);
+            ownedBarriers.add(currentKey);
+          }
+          try {
+            if (shouldDrain) {
+              await drainSubtreeQueues(currentKey);
+            }
+            return await runAt(index + 1);
+          } finally {
+            if (releaseBarrier) {
+              ownedBarriers.delete(currentKey);
+              releaseBarrier();
+            }
+          }
+        },
+        ownedBarriers
+      );
     };
 
     return runAt(0);

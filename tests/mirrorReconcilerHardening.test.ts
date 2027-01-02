@@ -763,3 +763,455 @@ describe('对账路径串行化、原子恢复与批量恢复单文件异常隔�
     }
   });
 });
+
+function createDeferred(): { promise: Promise<void>; resolve: () => void } {
+  let resolve!: () => void;
+  const promise = new Promise<void>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
+async function listAllEntriesRecursive(dir: string): Promise<string[]> {
+  const results: string[] = [];
+  let entries: fsSync.Dirent[];
+  try {
+    entries = await fs.readdir(dir, { withFileTypes: true });
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException | null)?.code === 'ENOENT') {
+      return results;
+    }
+    throw err;
+  }
+  for (const entry of entries) {
+    const full = path.join(dir, entry.name);
+    results.push(full);
+    if (entry.isDirectory()) {
+      results.push(...(await listAllEntriesRecursive(full)));
+    }
+  }
+  return results;
+}
+
+describe('路径队列祖先目录独占屏障与并发防竞态', () => {
+  it('独占屏障先排空已入队子任务并阻塞窗口期多层嵌套子路径，同时不阻塞无关兄弟目录', async () => {
+    const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'pumpkin-barrier-unit-'));
+    const workspaceRoot = path.join(tempRoot, 'workspace');
+    const mirrorStatePath = path.join(tempRoot, 'mirror-state.json');
+    await fs.mkdir(path.join(workspaceRoot, "TeRiRi's Home"), { recursive: true });
+
+    const config = createServerConfig({
+      workspaceRoot,
+      mirrorStatePath,
+      isProd: false,
+      enableVite: false,
+      enableWatchers: false,
+    });
+    const fsUtils = createFsUtils(config);
+    const sseHub = createSseHub({ heartbeatIntervalMs: 60000 });
+    const mirror = createMirrorReconciler(config, fsUtils, sseHub);
+
+    try {
+      const events: string[] = [];
+      const inFlightGate = createDeferred();
+      const parentGate = createDeferred();
+      const parentEntered = createDeferred();
+
+      // 1. 先入队一个正在执行的子路径任务
+      const inFlightChild = mirror.enqueuePathTask("/TeRiRi's Home/parent/existing.md", async () => {
+        events.push('inFlight:start');
+        await inFlightGate.promise;
+        events.push('inFlight:end');
+      });
+
+      // 2. 启动父目录独占操作（注册屏障 -> 排空已入队子任务 -> 执行独占回调）
+      const parentExclusive = mirror.enqueuePathsTask(
+        ["/TeRiRi's Home/parent"],
+        async () => {
+          events.push('parent:start');
+          parentEntered.resolve();
+          await parentGate.promise;
+          events.push('parent:end');
+        },
+        { drainPrefixPaths: ["/TeRiRi's Home/parent"] }
+      );
+
+      // 等待微任务让父目录任务进入队列并注册屏障
+      await new Promise((resolve) => setTimeout(resolve, 10));
+
+      // 3. 在父目录排空窗口内新到达的直接子路径与多层嵌套子路径均应被阻塞，而无关兄弟目录应立即完成
+      const directChild = mirror.enqueuePathTask("/TeRiRi's Home/parent/late.md", async () => {
+        events.push('directChild:run');
+      });
+      const deepChild = mirror.enqueuePathTask(
+        "/TeRiRi's Home/parent/level1/level2/deep.md",
+        async () => {
+          events.push('deepChild:run');
+        }
+      );
+      const siblingTask = mirror.enqueuePathTask("/TeRiRi's Home/other/sibling.md", async () => {
+        events.push('sibling:run');
+      });
+
+      await siblingTask;
+      assert.ok(events.includes('sibling:run'), '无关兄弟目录写入不应被父目录屏障阻塞');
+      assert.equal(events.includes('parent:start'), false, '已入队子任务完成前父目录独占回调不得开始');
+      assert.equal(events.includes('directChild:run'), false, '新到达直接子路径应被屏障阻塞');
+      assert.equal(events.includes('deepChild:run'), false, '新到达多层嵌套子路径应被屏障阻塞');
+
+      // 放行已入队子任务 -> 父目录开始执行独占回调，但新子路径仍保持阻塞
+      inFlightGate.resolve();
+      await inFlightChild;
+      await parentEntered.promise;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      assert.equal(events.includes('directChild:run'), false, '父目录独占执行期间直接子路径仍应阻塞');
+      assert.equal(events.includes('deepChild:run'), false, '父目录独占执行期间深层子路径仍应阻塞');
+
+      // 放行父目录独占操作 -> 屏障释放，两个子路径任务恢复执行
+      parentGate.resolve();
+      await Promise.all([parentExclusive, directChild, deepChild]);
+
+      assert.ok(events.indexOf('inFlight:end') < events.indexOf('parent:start'));
+      assert.ok(events.indexOf('parent:end') < events.indexOf('directChild:run'));
+      assert.ok(events.indexOf('parent:end') < events.indexOf('deepChild:run'));
+    } finally {
+      await mirror.close();
+      sseHub.close();
+      await fs.rm(tempRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('父目录独占任务抛出异常时在 finally 中可靠释放屏障，后续子路径任务正常恢复', async () => {
+    const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'pumpkin-barrier-err-'));
+    const workspaceRoot = path.join(tempRoot, 'workspace');
+    const mirrorStatePath = path.join(tempRoot, 'mirror-state.json');
+    await fs.mkdir(path.join(workspaceRoot, "TeRiRi's Home"), { recursive: true });
+
+    const config = createServerConfig({
+      workspaceRoot,
+      mirrorStatePath,
+      isProd: false,
+      enableVite: false,
+      enableWatchers: false,
+    });
+    const fsUtils = createFsUtils(config);
+    const sseHub = createSseHub({ heartbeatIntervalMs: 60000 });
+    const mirror = createMirrorReconciler(config, fsUtils, sseHub);
+
+    try {
+      const failGate = createDeferred();
+      const entered = createDeferred();
+
+      const failingParent = mirror.enqueuePathsTask(
+        ["/TeRiRi's Home/boom-dir"],
+        async () => {
+          entered.resolve();
+          await failGate.promise;
+          throw new Error('simulated directory op failure');
+        },
+        { drainPrefixPaths: ["/TeRiRi's Home/boom-dir"] }
+      );
+
+      await entered.promise;
+      let waitingChildRan = false;
+      const waitingChild = mirror.enqueuePathTask("/TeRiRi's Home/boom-dir/sub/note.md", async () => {
+        waitingChildRan = true;
+        return 'recovered';
+      });
+
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      assert.equal(waitingChildRan, false, '异常抛出前子路径仍应受屏障阻塞');
+
+      failGate.resolve();
+      await assert.rejects(() => failingParent, /simulated directory op failure/);
+
+      assert.equal(await waitingChild, 'recovered');
+      assert.equal(waitingChildRan, true);
+
+      // 异常释放后，新入队的同子树任务也应立即正常执行
+      const followUp = await mirror.enqueuePathTask(
+        "/TeRiRi's Home/boom-dir/after-error.md",
+        async () => 'ok-after-error'
+      );
+      assert.equal(followUp, 'ok-after-error');
+    } finally {
+      await mirror.close();
+      sseHub.close();
+      await fs.rm(tempRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('同目录并发独占操作串行衔接，且祖先/后代组合路径与交叉目录重命名无死锁', async () => {
+    const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'pumpkin-barrier-deadlock-'));
+    const workspaceRoot = path.join(tempRoot, 'workspace');
+    const mirrorStatePath = path.join(tempRoot, 'mirror-state.json');
+    await fs.mkdir(path.join(workspaceRoot, "TeRiRi's Home"), { recursive: true });
+
+    const config = createServerConfig({
+      workspaceRoot,
+      mirrorStatePath,
+      isProd: false,
+      enableVite: false,
+      enableWatchers: false,
+    });
+    const fsUtils = createFsUtils(config);
+    const sseHub = createSseHub({ heartbeatIntervalMs: 60000 });
+    const mirror = createMirrorReconciler(config, fsUtils, sseHub);
+
+    try {
+      // 1. 同一目录两个并发独占操作必须严格互斥，不重叠执行
+      let activeExclusive = 0;
+      let maxConcurrentExclusive = 0;
+      const runExclusive = (label: string) =>
+        mirror.enqueuePathsTask(
+          ["/TeRiRi's Home/shared"],
+          async () => {
+            activeExclusive += 1;
+            maxConcurrentExclusive = Math.max(maxConcurrentExclusive, activeExclusive);
+            await new Promise((resolve) => setTimeout(resolve, 15));
+            activeExclusive -= 1;
+            return label;
+          },
+          { drainPrefixPaths: ["/TeRiRi's Home/shared"] }
+        );
+
+      const [r1, r2, childAfter] = await Promise.all([
+        runExclusive('op1'),
+        runExclusive('op2'),
+        mirror.enqueuePathTask("/TeRiRi's Home/shared/deep/item.md", async () => {
+          assert.equal(activeExclusive, 0, '子路径执行时不应存在活跃的父目录独占操作');
+          return 'child-ok';
+        }),
+      ]);
+      assert.equal(r1, 'op1');
+      assert.equal(r2, 'op2');
+      assert.equal(childAfter, 'child-ok');
+      assert.equal(maxConcurrentExclusive, 1, '同目录并发独占操作不得并发重叠');
+
+      // 2. 同一 enqueuePathsTask 同时包含祖先与后代路径（如把子目录移动到父目录名）不得自锁
+      const ancestorDescendantResult = await mirror.enqueuePathsTask(
+        ["/TeRiRi's Home/nested/sub", "/TeRiRi's Home/nested"],
+        async () => 'no-self-deadlock',
+        { drainPrefixPaths: ["/TeRiRi's Home/nested/sub", "/TeRiRi's Home/nested"] }
+      );
+      assert.equal(ancestorDescendantResult, 'no-self-deadlock');
+
+      // 3. 交叉目录多路径独占操作（/dirA <-> /dirB/sub 与 /dirB <-> /dirA/sub）按字典序加锁不得死锁
+      const [cross1, cross2] = await Promise.all([
+        mirror.enqueuePathsTask(
+          ["/TeRiRi's Home/dirA", "/TeRiRi's Home/dirB/sub"],
+          async () => {
+            await new Promise((resolve) => setTimeout(resolve, 10));
+            return 'cross1';
+          },
+          { drainPrefixPaths: ["/TeRiRi's Home/dirA", "/TeRiRi's Home/dirB/sub"] }
+        ),
+        mirror.enqueuePathsTask(
+          ["/TeRiRi's Home/dirB", "/TeRiRi's Home/dirA/sub"],
+          async () => {
+            await new Promise((resolve) => setTimeout(resolve, 10));
+            return 'cross2';
+          },
+          { drainPrefixPaths: ["/TeRiRi's Home/dirB", "/TeRiRi's Home/dirA/sub"] }
+        ),
+      ]);
+      assert.equal(cross1, 'cross1');
+      assert.equal(cross2, 'cross2');
+    } finally {
+      await mirror.close();
+      sseHub.close();
+      await fs.rm(tempRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('20 轮并发执行 DELETE /api/fs/item 与子路径 file/append/mkdir/asset 写入，零 500/404 且无残留临时文件', async () => {
+    const ctx = await createIsolatedTestServer();
+    // 合法 1x1 透明 PNG
+    const tinyPngDataUrl =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+    try {
+      for (let round = 0; round < 20; round += 1) {
+        const dirVPath = `/TeRiRi's Home/race-del-${round}`;
+        const seedRes = await fetch(`${ctx.baseUrl}/api/fs/file`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            path: `${dirVPath}/seed.md`,
+            content: `round ${round} seed`,
+          }),
+        });
+        assert.equal(seedRes.status, 200);
+
+        const [delRes, writeRes, appendRes, mkdirRes, assetRes] = await Promise.all([
+          fetch(`${ctx.baseUrl}/api/fs/item?path=${encodeURIComponent(dirVPath)}`, {
+            method: 'DELETE',
+          }),
+          fetch(`${ctx.baseUrl}/api/fs/file`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              path: `${dirVPath}/sub/autosave.md`,
+              content: `round ${round} autosave`,
+            }),
+          }),
+          fetch(`${ctx.baseUrl}/api/append`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              path: `${dirVPath}/seed.md`,
+              snippet: `round ${round} appended`,
+            }),
+          }),
+          fetch(`${ctx.baseUrl}/api/fs/mkdir`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              path: `${dirVPath}/nested-folder/deep`,
+            }),
+          }),
+          fetch(`${ctx.baseUrl}/api/fs/asset`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              path: `${dirVPath}/assets/pic.png`,
+              dataBase64: tinyPngDataUrl,
+              mimeType: 'image/png',
+            }),
+          }),
+        ]);
+
+        assert.equal(
+          delRes.status,
+          200,
+          `第 ${round} 轮 DELETE /api/fs/item 不应出现 ENOTEMPTY 500，实际状态 ${delRes.status}`
+        );
+        assert.equal(
+          writeRes.status,
+          200,
+          `第 ${round} 轮 POST /api/fs/file 不应出现 404/500，实际状态 ${writeRes.status}`
+        );
+        assert.equal(
+          appendRes.status,
+          200,
+          `第 ${round} 轮 POST /api/append 不应出现 404/500，实际状态 ${appendRes.status}`
+        );
+        assert.equal(
+          mkdirRes.status,
+          200,
+          `第 ${round} 轮 POST /api/fs/mkdir 不应出现 500，实际状态 ${mkdirRes.status}`
+        );
+        assert.equal(
+          assetRes.status,
+          200,
+          `第 ${round} 轮 POST /api/fs/asset 不应出现 404/500，实际状态 ${assetRes.status}`
+        );
+      }
+
+      const allEntries = await listAllEntriesRecursive(ctx.homeDir);
+      assert.equal(
+        allEntries.some((p) => path.basename(p).startsWith('.pumpkin.') && p.endsWith('.tmp')),
+        false,
+        '并发删除与写入完成后磁盘上不应残留临时文件'
+      );
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+
+  it('并发执行 POST /api/fs/rename 与源/目标子路径写入及资源上传，无死锁、零 500 且磁盘与镜像一致', async () => {
+    const ctx = await createIsolatedTestServer();
+    const tinyPngDataUrl =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+    try {
+      for (let round = 0; round < 15; round += 1) {
+        const oldDirV = `/TeRiRi's Home/rename-src-${round}`;
+        const newDirV = `/TeRiRi's Home/rename-dst-${round}`;
+
+        const initRes = await fetch(`${ctx.baseUrl}/api/fs/file`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            path: `${oldDirV}/note.md`,
+            content: `initial-${round}`,
+          }),
+        });
+        assert.equal(initRes.status, 200);
+
+        const [renameRes, srcWriteRes, dstWriteRes, assetRes] = await Promise.all([
+          fetch(`${ctx.baseUrl}/api/fs/rename`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ oldPath: oldDirV, newPath: newDirV }),
+          }),
+          fetch(`${ctx.baseUrl}/api/fs/file`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              path: `${oldDirV}/note.md`,
+              content: `src-updated-${round}`,
+            }),
+          }),
+          fetch(`${ctx.baseUrl}/api/fs/file`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              path: `${newDirV}/extra.md`,
+              content: `dst-extra-${round}`,
+            }),
+          }),
+          fetch(`${ctx.baseUrl}/api/fs/asset`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              path: `${oldDirV}/assets/img.png`,
+              dataBase64: tinyPngDataUrl,
+              mimeType: 'image/png',
+              avoidCollision: true,
+            }),
+          }),
+        ]);
+
+        // 若 dstWriteRes 先于 rename 执行创建了 newDirV，rename 会安全返回 409 而非 500
+        assert.ok(
+          renameRes.status === 200 || renameRes.status === 409,
+          `第 ${round} 轮 rename 应返回 200 或 409，实际 ${renameRes.status}`
+        );
+        assert.equal(srcWriteRes.status, 200, `第 ${round} 轮源路径写入不应失败`);
+        assert.equal(dstWriteRes.status, 200, `第 ${round} 轮目标路径写入不应失败`);
+        assert.equal(assetRes.status, 200, `第 ${round} 轮资源上传不应失败`);
+
+        // 验证磁盘上的 .md 文件与镜像记录完全一致
+        for (const candidateV of [
+          `${oldDirV}/note.md`,
+          `${newDirV}/note.md`,
+          `${newDirV}/extra.md`,
+        ]) {
+          const abs = path.join(ctx.workspaceRoot, candidateV.slice(1));
+          try {
+            const diskText = await fs.readFile(abs, 'utf-8');
+            assert.equal(
+              ctx.instance.mirror.getMirrorFileContent(candidateV),
+              diskText,
+              `第 ${round} 轮 ${candidateV} 的镜像内容应与磁盘一致`
+            );
+          } catch (err) {
+            if ((err as NodeJS.ErrnoException | null)?.code !== 'ENOENT') {
+              throw err;
+            }
+          }
+        }
+      }
+
+      const allEntries = await listAllEntriesRecursive(ctx.homeDir);
+      assert.equal(
+        allEntries.some((p) => path.basename(p).startsWith('.pumpkin.') && p.endsWith('.tmp')),
+        false,
+        '并发重命名与写入完成后磁盘上不应残留临时文件'
+      );
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+});
