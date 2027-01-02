@@ -39,7 +39,7 @@ export interface ZipExtractionReport {
   truncatedByLimit: boolean;
 }
 
-export interface ImportedExternalTextDoc {
+export interface ImportedTextDocRecord {
   path: string;
   content: string;
   mtimeMs: number;
@@ -53,7 +53,7 @@ export interface ExternalImportSummary {
   failedCount: number;
   firstImportedTextPath: string | null;
   importedTextPaths: string[];
-  importedTextDocs: ImportedExternalTextDoc[];
+  importedTextDocs: ImportedTextDocRecord[];
 }
 
 /**
@@ -275,7 +275,7 @@ export async function importExternalFilesToWorkspace(
     importedTextPaths: [],
     importedTextDocs: [],
   };
-  const importedTextDocsByPath = new Map<string, ImportedExternalTextDoc>();
+  const importedTextDocsByPath = new Map<string, ImportedTextDocRecord>();
   const recordImportedTextDoc = (destPath: string, content: string, mtimeMs?: number) => {
     if (!importedTextDocsByPath.has(destPath)) {
       summary.importedTextPaths.push(destPath);

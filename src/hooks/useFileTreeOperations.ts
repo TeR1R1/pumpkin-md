@@ -2,6 +2,7 @@ import type React from 'react';
 import type { FileNode, OpenFileTab } from '../types/editor';
 import { migrateDocCachePath, removeDocCache, removeDocCacheTree } from '../utils/docCache';
 import {
+  appendTabHistorySnapshot,
   isWorkspaceEpochValid,
   resolveActiveTabPathAfterDelete,
   resolveActiveTabPathAfterRename,
@@ -478,6 +479,9 @@ export function useFileTreeOperations({
     const provider = workspaceProviderRef.current;
     const wsId = activeWorkspaceIdRef.current;
     const epoch = workspaceEpochRef.current;
+    if (node.path === activeWorkspaceRootPath) {
+      return;
+    }
     const isCurrentEpoch = () =>
       isWorkspaceEpochValid(
         wsId,
@@ -485,9 +489,6 @@ export function useFileTreeOperations({
         activeWorkspaceIdRef.current,
         workspaceEpochRef.current
       );
-    if (node.path === activeWorkspaceRootPath) {
-      return;
-    }
     try {
       await provider.deleteItem(node.path);
       if (isCurrentEpoch() && localStorageDebounceTimerRef.current) {
@@ -514,14 +515,16 @@ export function useFileTreeOperations({
       if (!isCurrentEpoch()) {
         return;
       }
-      const remainingSnapshot = tabsRef.current.filter(
+      const remainingTabs = tabsRef.current.filter(
         (t) => t.path !== node.path && !t.path.startsWith(`${node.path}/`)
       );
       setTabs((prev) =>
-        prev.filter((t) => t.path !== node.path && !t.path.startsWith(`${node.path}/`))
+        prev.filter(
+          (t) => t.path !== node.path && !t.path.startsWith(`${node.path}/`)
+        )
       );
       setActiveTabPath((prev) =>
-        resolveActiveTabPathAfterDelete(prev, node.path, remainingSnapshot)
+        resolveActiveTabPathAfterDelete(prev, node.path, remainingTabs)
       );
       setStarredFilePaths((prev) => removeStarredPathsOnDelete(prev, node.path));
       await fetchTree(false);
@@ -545,13 +548,6 @@ export function useFileTreeOperations({
     const provider = workspaceProviderRef.current;
     const wsId = activeWorkspaceIdRef.current;
     const epoch = workspaceEpochRef.current;
-    const isCurrentEpoch = () =>
-      isWorkspaceEpochValid(
-        wsId,
-        epoch,
-        activeWorkspaceIdRef.current,
-        workspaceEpochRef.current
-      );
     if (
       !sourcePath ||
       !targetDirPath ||
@@ -573,6 +569,13 @@ export function useFileTreeOperations({
     if (newPath === sourcePath) return;
 
     const preMoveWorkspacePaths = Array.from(collectTreeFilePaths(tree));
+    const isCurrentEpoch = () =>
+      isWorkspaceEpochValid(
+        wsId,
+        epoch,
+        activeWorkspaceIdRef.current,
+        workspaceEpochRef.current
+      );
 
     try {
       await provider.renameItem(sourcePath, newPath);
@@ -669,6 +672,7 @@ export function useFileTreeOperations({
     const provider = workspaceProviderRef.current;
     const wsId = activeWorkspaceIdRef.current;
     const epoch = workspaceEpochRef.current;
+    const effectiveTarget = targetDirPath || activeWorkspaceRootPath;
     const isCurrentEpoch = () =>
       isWorkspaceEpochValid(
         wsId,
@@ -676,32 +680,35 @@ export function useFileTreeOperations({
         activeWorkspaceIdRef.current,
         workspaceEpochRef.current
       );
-    const effectiveTarget = targetDirPath || activeWorkspaceRootPath;
     try {
       const { importExternalFilesToWorkspace } = await loadExternalImport();
       const summary = await importExternalFilesToWorkspace(provider, files, effectiveTarget);
       const totalImported = summary.importedTextCount + summary.importedImageCount;
-      const importedTextPaths = summary.importedTextPaths ?? [];
 
-      const dirtyOpenPaths = isCurrentEpoch()
-        ? new Set(
-            tabsRef.current
-              .filter((t) => t.content !== t.savedContent)
-              .map((t) => t.path)
-          )
-        : new Set<string>();
+      const importedByPath = new Map(
+        summary.importedTextDocs.map((doc) => [doc.path, doc])
+      );
 
-      if (importedTextPaths.length > 0) {
-        for (const importedPath of importedTextPaths) {
-          if (!dirtyOpenPaths.has(importedPath)) {
-            removeDocCache(importedPath, wsId);
+      if (summary.importedTextPaths.length > 0) {
+        const deletedPaths = readWorkspaceJson<string[]>(wsId, 'deleted_paths', []);
+        const importedPathSet = new Set(summary.importedTextPaths);
+        const filteredDeleted = deletedPaths.filter((p) => !importedPathSet.has(p));
+        if (filteredDeleted.length !== deletedPaths.length) {
+          writeWorkspaceJson(wsId, 'deleted_paths', filteredDeleted);
+        }
+
+        const openDirtyPaths = new Set<string>();
+        if (isCurrentEpoch()) {
+          for (const tab of tabsRef.current) {
+            if (tab.content !== tab.savedContent && importedPathSet.has(tab.path)) {
+              openDirtyPaths.add(tab.path);
+            }
           }
         }
-        const deleted = readWorkspaceJson<string[]>(wsId, 'deleted_paths', []);
-        const importedSet = new Set(importedTextPaths);
-        const nextDeleted = deleted.filter((p) => !importedSet.has(p));
-        if (nextDeleted.length !== deleted.length) {
-          writeWorkspaceJson(wsId, 'deleted_paths', nextDeleted);
+        for (const importedPath of summary.importedTextPaths) {
+          if (!openDirtyPaths.has(importedPath)) {
+            removeDocCache(importedPath, wsId);
+          }
         }
       }
 
@@ -710,25 +717,72 @@ export function useFileTreeOperations({
       }
 
       if (totalImported > 0) {
-        const dirtyConflictPaths = importedTextPaths.filter((p) => dirtyOpenPaths.has(p));
-        for (const doc of summary.importedTextDocs ?? []) {
-          if (!dirtyOpenPaths.has(doc.path)) {
-            emitDocCorpusUpdate({
-              workspaceId: wsId,
-              path: doc.path,
-              content: doc.content,
-              mtimeMs: doc.mtimeMs,
-            });
-          }
+        for (const doc of importedByPath.values()) {
+          emitDocCorpusUpdate({
+            workspaceId: wsId,
+            path: doc.path,
+            content: doc.content,
+            mtimeMs: doc.mtimeMs,
+          });
         }
-        for (const importedPath of importedTextPaths) {
-          void cloudSync.recordLocalChange(importedPath, 'upsert');
+
+        if (summary.importedTextPaths.length > 0) {
+          const pathsToRecord = [...summary.importedTextPaths];
+          void Promise.resolve().then(async () => {
+            for (const importedPath of pathsToRecord) {
+              if (!isCurrentEpoch()) return;
+              await cloudSync.recordLocalChange(importedPath, 'upsert');
+            }
+          });
         }
+
         setExpandedDirs((prev) => ({ ...prev, [effectiveTarget]: true }));
         await fetchTree(false, true);
         if (!isCurrentEpoch()) {
           return;
         }
+
+        const dirtyConflictPaths: string[] = [];
+        if (importedByPath.size > 0) {
+          let needsCleanTabReconcile = false;
+          for (const tab of tabsRef.current) {
+            const importedDoc = importedByPath.get(tab.path);
+            if (!importedDoc) continue;
+            if (tab.content !== tab.savedContent) {
+              dirtyConflictPaths.push(tab.path);
+            } else if (tab.content !== importedDoc.content) {
+              needsCleanTabReconcile = true;
+            }
+          }
+          if (needsCleanTabReconcile) {
+            setTabs((prev) =>
+              prev.map((t) => {
+                const importedDoc = importedByPath.get(t.path);
+                if (
+                  !importedDoc ||
+                  t.content !== t.savedContent ||
+                  t.content === importedDoc.content
+                ) {
+                  return t;
+                }
+                const nextHistoryState = appendTabHistorySnapshot(t.history, t.historyIndex, {
+                  content: importedDoc.content,
+                  selectionStart: 0,
+                  selectionEnd: 0,
+                });
+                return {
+                  ...t,
+                  content: importedDoc.content,
+                  savedContent: importedDoc.content,
+                  mtimeMs: importedDoc.mtimeMs,
+                  history: nextHistoryState.history,
+                  historyIndex: nextHistoryState.historyIndex,
+                };
+              })
+            );
+          }
+        }
+
         const parts: string[] = [];
         if (summary.importedTextCount > 0) {
           parts.push(`${summary.importedTextCount} 个文档`);
@@ -738,7 +792,7 @@ export function useFileTreeOperations({
         }
         const extras: string[] = [];
         if (dirtyConflictPaths.length > 0) {
-          extras.push(`已保留 ${dirtyConflictPaths.length} 个未保存标签草稿`);
+          extras.push(`已保留 ${dirtyConflictPaths.length} 个未保存标签页草稿`);
         }
         if (summary.blockedUnsafeCount > 0) {
           extras.push(`已拦截 ${summary.blockedUnsafeCount} 个不安全路径`);

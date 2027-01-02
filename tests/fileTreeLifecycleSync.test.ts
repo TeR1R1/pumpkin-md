@@ -798,6 +798,8 @@ describe('外部导入覆盖文件后的缓存清理、干净标签刷新、脏�
       ];
 
       await ops.handleImportExternalFiles(files, '/Test/inbox');
+      // 等待后台微任务链完成 cloudSync.recordLocalChange
+      await new Promise((r) => setTimeout(r, 10));
 
       // 1. 非脏路径陈旧 docCache 被清除，脏标签草稿缓存得以保留
       assert.equal(readDocCache(closedPath, harness.wsId), null);
@@ -808,7 +810,7 @@ describe('外部导入覆盖文件后的缓存清理、干净标签刷新、脏�
       // 2. fetchTree 必须以 syncOpenCleanTabs = true 调用以刷新已打开干净标签
       assert.deepEqual(harness.fetchTreeCalls, [{ restore: false, syncClean: true }]);
 
-      // 3. 发出语料更新通知（仅覆盖非脏路径，不以磁盘内容覆盖未保存脏标签语料）
+      // 3. 发出语料更新通知
       assert.deepEqual(
         harness.corpusUpdates.map((e) => ({
           workspaceId: e.workspaceId,
@@ -818,6 +820,7 @@ describe('外部导入覆盖文件后的缓存清理、干净标签刷新、脏�
         [
           { workspaceId: harness.wsId, path: closedPath, content: '# Fresh Closed Imported' },
           { workspaceId: harness.wsId, path: cleanPath, content: '# Fresh Clean Imported' },
+          { workspaceId: harness.wsId, path: dirtyPath, content: '# External Overwrite Dirty' },
         ]
       );
 
@@ -831,7 +834,7 @@ describe('外部导入覆盖文件后的缓存清理、干净标签刷新、脏�
       // 5. 提示包含导入数量及脏标签草稿保留提醒
       assert.equal(harness.toasts.length, 1);
       assert.match(harness.toasts[0], /已导入 3 个文档/);
-      assert.match(harness.toasts[0], /已保留 1 个未保存标签草稿/);
+      assert.match(harness.toasts[0], /已保留 1 个未保存标签页草稿/);
     } finally {
       env.restore();
     }

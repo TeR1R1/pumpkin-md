@@ -1,8 +1,9 @@
 import {
-  FENCE_OPEN_OR_CLOSE_RE,
+  advanceCodeFenceState,
   fuzzySubsequenceScore,
   normalizeWikilinkTarget,
   resolveWikilinkPath,
+  type CodeFenceState,
   type DocHeadingItem,
   type WikilinkCandidate,
   type WikilinkEmbedResolveResult,
@@ -59,15 +60,13 @@ export function extractDocHeadings(content: string): DocHeadingItem[] {
   const lines = content.replace(/\r\n?/g, '\n').split('\n');
   const fmEndIdx = findLeadingFrontmatterEndLineIdx(lines);
   const headings: DocHeadingItem[] = [];
-  let inFencedCode = false;
+  let activeFence: CodeFenceState | null = null;
 
   for (let i = fmEndIdx + 1; i < lines.length; i++) {
     const line = lines[i];
-    if (FENCE_OPEN_OR_CLOSE_RE.test(line)) {
-      inFencedCode = !inFencedCode;
-      continue;
-    }
-    if (inFencedCode) continue;
+    const fenceStep = advanceCodeFenceState(activeFence, line);
+    activeFence = fenceStep.nextState;
+    if (fenceStep.isFenceLine || activeFence !== null) continue;
 
     const m = line.match(ATX_HEADING_RE);
     if (!m) continue;
@@ -137,16 +136,17 @@ export function extractWikilinkSectionContent(
   }
 
   const sectionLines: string[] = [];
-  let inFencedCode = false;
+  let activeFence: CodeFenceState | null = null;
 
   for (let i = headingItem.lineIdx + 1; i < lines.length; i++) {
     const line = lines[i];
-    if (FENCE_OPEN_OR_CLOSE_RE.test(line)) {
-      inFencedCode = !inFencedCode;
+    const fenceStep = advanceCodeFenceState(activeFence, line);
+    activeFence = fenceStep.nextState;
+    if (fenceStep.isFenceLine) {
       sectionLines.push(line);
       continue;
     }
-    if (!inFencedCode) {
+    if (activeFence === null) {
       const m = line.match(ATX_HEADING_RE);
       if (m && m[1].length <= headingItem.level) {
         break;

@@ -282,25 +282,22 @@ export function useDualLayerInputAndHistory({
       const startLineIdx = Math.max(0, startLine - 1);
 
       const targetPath = currentDoc.path;
-      const targetWsId = activeWorkspaceIdRef.current;
-      const targetWsEpoch = workspaceEpochRef.current;
+      const originWsId = activeWorkspaceIdRef.current;
+      const originWsEpoch = workspaceEpochRef?.current ?? 0;
       if (localStorageDebounceTimerRef.current) {
         window.clearTimeout(localStorageDebounceTimerRef.current);
       }
       localStorageDebounceTimerRef.current = window.setTimeout(() => {
         localStorageDebounceTimerRef.current = null;
         const latestDoc = tabsRef.current.find((t) => t.path === targetPath);
-        if (
-          !shouldFlushDebouncedDocCache({
-            originWorkspaceId: targetWsId, originWorkspaceEpoch: targetWsEpoch,
-            currentWorkspaceId: activeWorkspaceIdRef.current, currentWorkspaceEpoch: workspaceEpochRef.current,
-            latestDocContent: latestDoc?.content, expectedContent: content,
-          }) ||
-          !latestDoc
-        ) {
-          return;
-        }
-        writeDocCache(targetPath, content, { dirty: latestDoc.content !== latestDoc.savedContent }, targetWsId);
+        const canFlush = shouldFlushDebouncedDocCache({
+          originWorkspaceId: originWsId, originWorkspaceEpoch: originWsEpoch,
+          currentWorkspaceId: activeWorkspaceIdRef.current,
+          currentWorkspaceEpoch: workspaceEpochRef?.current ?? 0,
+          latestDocContent: latestDoc?.content, expectedContent: content,
+        });
+        if (!canFlush || !latestDoc) return;
+        writeDocCache(targetPath, content, { dirty: latestDoc.content !== latestDoc.savedContent }, originWsId);
       }, 380);
 
       // 撤销/重做恢复历史快照前计算位移 Diff 并写入推挤元数据，与既有 undoSpotlight 扫光层自然叠加
@@ -452,24 +449,10 @@ export function useDualLayerInputAndHistory({
       });
     },
     [
-      currentDoc,
-      expPushAnim,
-      expTypewriterScroll,
-      fontSize,
-      readableMdMode,
-      reducedMotion,
-      exactLineHeightPx,
-      getLineDomElement,
-      lastPushActionRef,
-      setTabs,
-      setSaveState,
-      setSelectionPopupPos,
-      setCursorLine,
-      setCursorCol,
-      setSelectionRange,
-      setViewportLineRange,
-      setUndoSpotlight,
-      updateCursorAndSelectionMetrics,
+      currentDoc, expPushAnim, expTypewriterScroll, fontSize, readableMdMode, reducedMotion,
+      exactLineHeightPx, getLineDomElement, lastPushActionRef, setTabs, setSaveState,
+      setSelectionPopupPos, setCursorLine, setCursorCol, setSelectionRange,
+      setViewportLineRange, setUndoSpotlight, updateCursorAndSelectionMetrics,
       localStorageDebounceTimerRef, activeWorkspaceIdRef, workspaceEpochRef, tabsRef,
     ]
   );

@@ -26,6 +26,17 @@ import {
   type OpenFileGuardSnapshot,
   type OpenFileGuardToken,
 } from '../src/utils/workspaceSyncRaces.ts';
+import {
+  readDocCache,
+  removeDocCacheTree,
+  resolveServerFirstContent,
+  writeDocCache,
+} from '../src/utils/docCache.ts';
+import { useFileTreeOperations } from '../src/hooks/useFileTreeOperations.ts';
+import type { EditorStateAndPrefs } from '../src/hooks/useEditorStateAndPrefs.ts';
+import type { WorkspaceSyncState } from '../src/hooks/useWorkspaceSync.ts';
+import type { WorkspaceProvider } from '../src/workspace/types.ts';
+import type { DocCorpusUpdateEvent } from '../src/utils/workspacePerfHelpers.ts';
 
 function makeTab(path: string, content: string, savedContent = content): OpenFileTab {
   return {
@@ -435,7 +446,7 @@ describe('debounced docCache flush guard (applyEditorEdit 380ms timer)', () => {
       false
     );
 
-    // Deleted or closed tab (latestDocContent === undefined) -> fail-closed blocked
+    // Tab deleted or closed (latestDocContent === undefined) -> fail-closed blocked
     assert.equal(
       shouldFlushDebouncedDocCache({
         originWorkspaceId: 'server:default',
@@ -484,6 +495,84 @@ describe('debounced docCache flush guard (applyEditorEdit 380ms timer)', () => {
       ]),
       '/ws/other.md'
     );
+  });
+
+  it('prevents deleted document draft from resurrecting after 380ms debounce and overwriting recreated same-path file', () => {
+    const wsId = 'server:default';
+    const wsEpoch = 1;
+    const filePath = "/TeRiRi's Home/draft.md";
+    const storageMap = new Map<string, string>();
+    const prevLocalStorage = (globalThis as Record<string, unknown>).localStorage;
+
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: {
+        get length() {
+          return storageMap.size;
+        },
+        key(index: number) {
+          return Array.from(storageMap.keys())[index] ?? null;
+        },
+        getItem(k: string) {
+          return storageMap.has(k) ? storageMap.get(k)! : null;
+        },
+        setItem(k: string, v: string) {
+          storageMap.set(k, String(v));
+        },
+        removeItem(k: string) {
+          storageMap.delete(k);
+        },
+        clear() {
+          storageMap.clear();
+        },
+      },
+    });
+
+    try {
+      // 1. 用户编辑文档，排队 380ms 缓存防抖回调
+      const staleDraft = '# Stale Unsaved Draft';
+      let openTabs: OpenFileTab[] = [makeTab(filePath, staleDraft, '# Original')];
+      const runDebouncedFlush = () => {
+        const latestDoc = openTabs.find((t) => t.path === filePath);
+        if (
+          !shouldFlushDebouncedDocCache({
+            originWorkspaceId: wsId,
+            originWorkspaceEpoch: wsEpoch,
+            currentWorkspaceId: wsId,
+            currentWorkspaceEpoch: wsEpoch,
+            latestDocContent: latestDoc?.content,
+            expectedContent: staleDraft,
+          }) ||
+          !latestDoc
+        ) {
+          return;
+        }
+        writeDocCache(
+          filePath,
+          staleDraft,
+          { dirty: latestDoc.content !== latestDoc.savedContent },
+          wsId
+        );
+      };
+
+      // 2. 在 380ms 窗口内删除文档：清理缓存并关闭标签页
+      removeDocCacheTree(filePath, wsId);
+      openTabs = [];
+
+      // 3. 即使存在残留 380ms 回调触发，也必须被 fail-closed 守卫彻底拦截
+      runDebouncedFlush();
+      assert.equal(readDocCache(filePath, wsId), null);
+
+      // 4. 重建同名空文档并打开：不得复活旧草稿或触发回写服务端
+      const resolution = resolveServerFirstContent('', Date.now(), readDocCache(filePath, wsId));
+      assert.equal(resolution.shouldWriteBackToServer, false);
+      assert.equal(resolution.content, '');
+    } finally {
+      Object.defineProperty(globalThis, 'localStorage', {
+        configurable: true,
+        value: prevLocalStorage,
+      });
+    }
   });
 });
 
@@ -1226,6 +1315,486 @@ describe('按路径串行写入队列与草稿回写/保存竞态守卫', () => 
     assert.match(liveSyncSrc, /getWorkspaceEpoch/);
     assert.match(liveSyncSrc, /isWorkspaceEpochValid\(/);
     assert.doesNotMatch(liveSyncSrc, /activeWorkspaceIdRef\.current\s*[!=]==\s*wsId/);
+  });
+});
+
+describe('文件树删除防抖取消、异步焦点不漂移与外部导入后置同步回归', () => {
+  function installMockBrowserEnv() {
+    const storageMap = new Map<string, string>();
+    const clearedTimers: number[] = [];
+    const prevLocalStorage = (globalThis as Record<string, unknown>).localStorage;
+    const prevWindow = (globalThis as Record<string, unknown>).window;
+
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: {
+        get length() {
+          return storageMap.size;
+        },
+        key(index: number) {
+          return Array.from(storageMap.keys())[index] ?? null;
+        },
+        getItem(k: string) {
+          return storageMap.has(k) ? storageMap.get(k)! : null;
+        },
+        setItem(k: string, v: string) {
+          storageMap.set(k, String(v));
+        },
+        removeItem(k: string) {
+          storageMap.delete(k);
+        },
+        clear() {
+          storageMap.clear();
+        },
+      },
+    });
+
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: {
+        clearTimeout(id: number) {
+          clearedTimers.push(id);
+        },
+        setTimeout: globalThis.setTimeout.bind(globalThis),
+      },
+    });
+
+    return {
+      clearedTimers,
+      restore() {
+        Object.defineProperty(globalThis, 'localStorage', {
+          configurable: true,
+          value: prevLocalStorage,
+        });
+        Object.defineProperty(globalThis, 'window', {
+          configurable: true,
+          value: prevWindow,
+        });
+      },
+    };
+  }
+
+  function createFileTreeHarness(options: {
+    initialTabs: OpenFileTab[];
+    initialActiveTabPath: string;
+    providerOverrides?: Partial<WorkspaceProvider>;
+    onFetchTree?: (restoreSavedSession?: boolean, syncOpenCleanTabs?: boolean) => Promise<void>;
+  }) {
+    let tabs = [...options.initialTabs];
+    let activeTabPath = options.initialActiveTabPath;
+    const tabsRef = { current: tabs };
+    const activeTabPathRef = { current: activeTabPath };
+    const activeWorkspaceIdRef = { current: 'mock:ws' };
+    const workspaceEpochRef = { current: 1 };
+    const localStorageDebounceTimerRef: { current: number | null } = { current: null };
+    let renamingItem: { oldPath: string; name: string } | null = null;
+    const toasts: string[] = [];
+    const corpusEvents: DocCorpusUpdateEvent[] = [];
+    const cloudChanges: Array<{ path: string; op: string; newPath?: string }> = [];
+    const fetchTreeCalls: Array<{ restore?: boolean; syncOpenCleanTabs?: boolean }> = [];
+
+    const writtenFiles = new Map<string, string>();
+    let mtimeCursor = 1700000001000;
+
+    const provider: WorkspaceProvider = {
+      descriptor: {
+        id: 'mock:ws',
+        kind: 'local-idb',
+        name: 'Mock',
+        rootPath: '/Mock',
+        supportsLiveReload: false,
+        lastOpenedAt: 0,
+      },
+      async listTree() {
+        return { tree: [], mtimes: {} };
+      },
+      async readFile(filePath) {
+        const content = writtenFiles.get(filePath) ?? '';
+        return { path: filePath, content, mtimeMs: mtimeCursor, size: content.length };
+      },
+      async writeFile(filePath, content) {
+        writtenFiles.set(filePath, content);
+        mtimeCursor += 10;
+        return { path: filePath, mtimeMs: mtimeCursor, size: content.length };
+      },
+      async createFolder() {},
+      async renameItem() {},
+      async deleteItem() {},
+      subscribeChanges() {
+        return () => {};
+      },
+      async exportArchive() {
+        return { blob: new Blob([]), filename: 'mock.zip' };
+      },
+      ...options.providerOverrides,
+    };
+
+    const setTabs = (updater: OpenFileTab[] | ((prev: OpenFileTab[]) => OpenFileTab[])) => {
+      tabs = typeof updater === 'function' ? updater(tabs) : updater;
+      tabsRef.current = tabs;
+    };
+    const setActiveTabPath = (updater: string | ((prev: string) => string)) => {
+      activeTabPath = typeof updater === 'function' ? updater(activeTabPath) : updater;
+      activeTabPathRef.current = activeTabPath;
+    };
+
+    const createOps = () =>
+      useFileTreeOperations({
+        editorState: {
+          tree: [{ name: 'Mock', path: '/Mock', type: 'directory', children: [] }],
+          setExpandedDirs: () => {},
+          setStarredFilePaths: () => {},
+          setTabs,
+          tabsRef,
+          activeTabPath,
+          activeTabPathRef,
+          setActiveTabPath,
+          creatingItem: null,
+          setCreatingItem: () => {},
+          renamingItem,
+          setRenamingItem: (next: { oldPath: string; name: string } | null) => {
+            renamingItem = next;
+          },
+          localStorageDebounceTimerRef,
+          activeWorkspace: provider.descriptor,
+          workspaceProviderRef: { current: provider },
+          activeWorkspaceIdRef,
+          workspaceEpochRef,
+          autoUpdateWikilinks: false,
+        } as unknown as EditorStateAndPrefs,
+        workspaceSync: {
+          showToast: (msg: string) => {
+            toasts.push(msg);
+          },
+          openFile: async () => {},
+          fetchTree: async (restore?: boolean, syncOpenCleanTabs?: boolean) => {
+            fetchTreeCalls.push({ restore, syncOpenCleanTabs });
+            if (options.onFetchTree) {
+              await options.onFetchTree(restore, syncOpenCleanTabs);
+            }
+          },
+          cloudSync: {
+            recordLocalChange: async (docPath: string, op: string, newPath?: string) => {
+              cloudChanges.push({ path: docPath, op, newPath });
+            },
+          },
+          emitDocCorpusUpdate: (event: DocCorpusUpdateEvent) => {
+            corpusEvents.push(event);
+          },
+        } as unknown as WorkspaceSyncState,
+      });
+
+    return {
+      createOps,
+      getTabs: () => tabs,
+      getActiveTabPath: () => activeTabPath,
+      setActiveTabPath,
+      setRenamingItem: (next: { oldPath: string; name: string } | null) => {
+        renamingItem = next;
+      },
+      localStorageDebounceTimerRef,
+      activeWorkspaceIdRef,
+      workspaceEpochRef,
+      toasts,
+      corpusEvents,
+      cloudChanges,
+      fetchTreeCalls,
+      writtenFiles,
+    };
+  }
+
+  it('resolveActiveTabPathAfterRename 与 resolveActiveTabPathAfterDelete 保持异步期间新切换的焦点不漂移', () => {
+    // 1. 重命名/移动期间用户切至其他文档 B -> 焦点保持在 B
+    assert.equal(
+      resolveActiveTabPathAfterRename('/Mock/doc-b.md', '/Mock/doc-a.md', '/Mock/doc-a-new.md'),
+      '/Mock/doc-b.md'
+    );
+    // 仍在原文档或原目录下 -> 精准迁移焦点
+    assert.equal(
+      resolveActiveTabPathAfterRename('/Mock/doc-a.md', '/Mock/doc-a.md', '/Mock/doc-a-new.md'),
+      '/Mock/doc-a-new.md'
+    );
+    assert.equal(
+      resolveActiveTabPathAfterRename('/Mock/dir/sub.md', '/Mock/dir', '/Mock/dir-renamed'),
+      '/Mock/dir-renamed/sub.md'
+    );
+
+    // 2. 删除期间用户切至其他文档 B -> 焦点保持在 B
+    const remaining = [makeTab('/Mock/doc-b.md', 'B'), makeTab('/Mock/doc-c.md', 'C')];
+    assert.equal(
+      resolveActiveTabPathAfterDelete('/Mock/doc-b.md', '/Mock/doc-a.md', remaining),
+      '/Mock/doc-b.md'
+    );
+    // 仍在被删文档或被删目录下 -> 回退至末尾剩余标签
+    assert.equal(
+      resolveActiveTabPathAfterDelete('/Mock/doc-a.md', '/Mock/doc-a.md', remaining),
+      '/Mock/doc-c.md'
+    );
+    assert.equal(
+      resolveActiveTabPathAfterDelete('/Mock/dir/note.md', '/Mock/dir', remaining),
+      '/Mock/doc-c.md'
+    );
+  });
+
+  it('handleDeleteNode 删除前主动取消并置空防抖定时器、不拉回新切换焦点，且工作区切换时中止状态写入', async () => {
+    const env = installMockBrowserEnv();
+    try {
+      let resolveDelete!: () => void;
+      const harness = createFileTreeHarness({
+        initialTabs: [
+          makeTab('/Mock/draft.md', '# Dirty Draft', '# Clean'),
+          makeTab('/Mock/other.md', '# Other', '# Other'),
+        ],
+        initialActiveTabPath: '/Mock/draft.md',
+        providerOverrides: {
+          deleteItem: () =>
+            new Promise<void>((r) => {
+              resolveDelete = r;
+            }),
+        },
+      });
+
+      writeDocCache('/Mock/draft.md', '# Dirty Draft', { dirty: true }, 'mock:ws');
+      harness.localStorageDebounceTimerRef.current = 4242;
+
+      const ops = harness.createOps();
+      const deleteTask = ops.handleDeleteNode({
+        name: 'draft.md',
+        path: '/Mock/draft.md',
+        type: 'file',
+        mtimeMs: 1700000000000,
+        size: 13,
+      });
+
+      // 删除异步等待期间，用户主动切去阅读 other.md
+      harness.setActiveTabPath('/Mock/other.md');
+
+      resolveDelete();
+      await deleteTask;
+
+      assert.deepEqual(env.clearedTimers, [4242]);
+      assert.equal(harness.localStorageDebounceTimerRef.current, null);
+      assert.equal(readDocCache('/Mock/draft.md', 'mock:ws'), null);
+      assert.deepEqual(
+        harness.getTabs().map((t) => t.path),
+        ['/Mock/other.md']
+      );
+      assert.equal(harness.getActiveTabPath(), '/Mock/other.md');
+      assert.deepEqual(harness.cloudChanges, [{ path: '/Mock/draft.md', op: 'delete', newPath: undefined }]);
+
+      // 场景 2：删除 await 期间工作区代次递增 -> 中止 setTabs / setActiveTabPath / fetchTree / cloudSync
+      let resolveDeleteEpoch!: () => void;
+      const epochHarness = createFileTreeHarness({
+        initialTabs: [makeTab('/Mock/a.md', 'A'), makeTab('/Mock/b.md', 'B')],
+        initialActiveTabPath: '/Mock/a.md',
+        providerOverrides: {
+          deleteItem: () =>
+            new Promise<void>((r) => {
+              resolveDeleteEpoch = r;
+            }),
+        },
+      });
+      const epochOps = epochHarness.createOps();
+      const epochTask = epochOps.handleDeleteNode({
+        name: 'a.md',
+        path: '/Mock/a.md',
+        type: 'file',
+        mtimeMs: 1700000000000,
+        size: 1,
+      });
+
+      // 切换工作区（代次递增）
+      epochHarness.workspaceEpochRef.current = 2;
+      resolveDeleteEpoch();
+      await epochTask;
+
+      assert.deepEqual(
+        epochHarness.getTabs().map((t) => t.path),
+        ['/Mock/a.md', '/Mock/b.md']
+      );
+      assert.equal(epochHarness.getActiveTabPath(), '/Mock/a.md');
+      assert.equal(epochHarness.fetchTreeCalls.length, 0);
+      assert.equal(epochHarness.cloudChanges.length, 0);
+    } finally {
+      env.restore();
+    }
+  });
+
+  it('handleConfirmRename 与 handleMoveNode 在异步等待期间切走标签时不拉回旧路径，工作区切换时中止写入', async () => {
+    const env = installMockBrowserEnv();
+    try {
+      // 1. 慢速重命名期间切至 doc-b.md，完成后焦点应留在 doc-b.md
+      let resolveRename!: () => void;
+      const renameHarness = createFileTreeHarness({
+        initialTabs: [
+          makeTab('/Mock/doc-a.md', 'A'),
+          makeTab('/Mock/doc-b.md', 'B'),
+        ],
+        initialActiveTabPath: '/Mock/doc-a.md',
+        providerOverrides: {
+          renameItem: () =>
+            new Promise<void>((r) => {
+              resolveRename = r;
+            }),
+        },
+      });
+      renameHarness.setRenamingItem({ oldPath: '/Mock/doc-a.md', name: 'doc-a-renamed.md' });
+      const renameOps = renameHarness.createOps();
+      const renameTask = renameOps.handleConfirmRename();
+
+      renameHarness.setActiveTabPath('/Mock/doc-b.md');
+      resolveRename();
+      await renameTask;
+
+      assert.deepEqual(
+        renameHarness.getTabs().map((t) => t.path),
+        ['/Mock/doc-a-renamed.md', '/Mock/doc-b.md']
+      );
+      assert.equal(renameHarness.getActiveTabPath(), '/Mock/doc-b.md');
+
+      // 2. 慢速移动期间切至 doc-b.md，完成后焦点应留在 doc-b.md
+      let resolveMove!: () => void;
+      const moveHarness = createFileTreeHarness({
+        initialTabs: [
+          makeTab('/Mock/doc-a.md', 'A'),
+          makeTab('/Mock/doc-b.md', 'B'),
+        ],
+        initialActiveTabPath: '/Mock/doc-a.md',
+        providerOverrides: {
+          renameItem: () =>
+            new Promise<void>((r) => {
+              resolveMove = r;
+            }),
+        },
+      });
+      const moveOps = moveHarness.createOps();
+      const moveTask = moveOps.handleMoveNode('/Mock/doc-a.md', '/Mock/archive');
+
+      moveHarness.setActiveTabPath('/Mock/doc-b.md');
+      resolveMove();
+      await moveTask;
+
+      assert.deepEqual(
+        moveHarness.getTabs().map((t) => t.path),
+        ['/Mock/archive/doc-a.md', '/Mock/doc-b.md']
+      );
+      assert.equal(moveHarness.getActiveTabPath(), '/Mock/doc-b.md');
+
+      // 3. 重命名期间工作区切换（epoch 递增） -> 中止 setTabs 与 setActiveTabPath
+      let resolveStaleRename!: () => void;
+      const staleHarness = createFileTreeHarness({
+        initialTabs: [makeTab('/Mock/doc-a.md', 'A')],
+        initialActiveTabPath: '/Mock/doc-a.md',
+        providerOverrides: {
+          renameItem: () =>
+            new Promise<void>((r) => {
+              resolveStaleRename = r;
+            }),
+        },
+      });
+      staleHarness.setRenamingItem({ oldPath: '/Mock/doc-a.md', name: 'doc-x.md' });
+      const staleOps = staleHarness.createOps();
+      const staleTask = staleOps.handleConfirmRename();
+
+      staleHarness.workspaceEpochRef.current = 2;
+      resolveStaleRename();
+      await staleTask;
+
+      assert.deepEqual(
+        staleHarness.getTabs().map((t) => t.path),
+        ['/Mock/doc-a.md']
+      );
+      assert.equal(staleHarness.getActiveTabPath(), '/Mock/doc-a.md');
+      assert.equal(staleHarness.fetchTreeCalls.length, 0);
+    } finally {
+      env.restore();
+    }
+  });
+
+  it('handleImportExternalFiles 清理过期 docCache、刷新已打开干净标签、保留脏标签草稿并提示、发出语料通知并记录云同步 upsert', async () => {
+    const env = installMockBrowserEnv();
+    try {
+      const cleanPath = '/Mock/inbox/clean.md';
+      const dirtyPath = '/Mock/inbox/dirty.md';
+      const closedPath = '/Mock/inbox/closed.md';
+
+      const harness = createFileTreeHarness({
+        initialTabs: [
+          makeTab(cleanPath, '# Old Clean', '# Old Clean'),
+          makeTab(dirtyPath, '# User Unsaved Draft', '# Old Dirty Base'),
+        ],
+        initialActiveTabPath: cleanPath,
+      });
+
+      // 预置陈旧缓存：closed.md 与 clean.md 应被清理，dirty.md 的未保存草稿缓存应被保留
+      writeDocCache(closedPath, '# Stale Closed Cache', { dirty: false }, 'mock:ws');
+      writeDocCache(cleanPath, '# Stale Clean Cache', { dirty: false }, 'mock:ws');
+      writeDocCache(dirtyPath, '# User Unsaved Draft', { dirty: true }, 'mock:ws');
+
+      const ops = harness.createOps();
+      const files = [
+        new File(['# Imported Clean V2'], 'clean.md', { type: 'text/markdown' }),
+        new File(['# Imported Dirty V2'], 'dirty.md', { type: 'text/markdown' }),
+        new File(['# Imported Closed V2'], 'closed.md', { type: 'text/markdown' }),
+      ];
+
+      await ops.handleImportExternalFiles(files, '/Mock/inbox');
+      // 等待后台微任务链完成 cloudSync.recordLocalChange
+      await new Promise((r) => setTimeout(r, 10));
+
+      // 1. 陈旧缓存已清理，脏标签草稿缓存受保护
+      assert.equal(readDocCache(closedPath, 'mock:ws'), null);
+      assert.equal(readDocCache(cleanPath, 'mock:ws'), null);
+      assert.equal(readDocCache(dirtyPath, 'mock:ws')?.content, '# User Unsaved Draft');
+      assert.equal(readDocCache(dirtyPath, 'mock:ws')?.dirty, true);
+
+      // 2. 调用 fetchTree(false, true) 刷新目录树并触发热同步
+      assert.deepEqual(harness.fetchTreeCalls, [{ restore: false, syncOpenCleanTabs: true }]);
+
+      // 3. 已打开干净标签页同步为导入正文，已打开脏标签页保留草稿并给出提示
+      const cleanTab = harness.getTabs().find((t) => t.path === cleanPath);
+      const dirtyTab = harness.getTabs().find((t) => t.path === dirtyPath);
+      assert.equal(cleanTab?.content, '# Imported Clean V2');
+      assert.equal(cleanTab?.savedContent, '# Imported Clean V2');
+      assert.equal(dirtyTab?.content, '# User Unsaved Draft');
+      assert.equal(dirtyTab?.savedContent, '# Old Dirty Base');
+      assert.ok(
+        harness.toasts.some((msg) => msg.includes('保留 1 个未保存标签页草稿')),
+        `预期提示保留未保存草稿，实际 toasts=${JSON.stringify(harness.toasts)}`
+      );
+
+      // 4. 发出语料更新通知
+      assert.deepEqual(
+        harness.corpusEvents.map((e) => e.path).sort(),
+        [cleanPath, closedPath, dirtyPath]
+      );
+
+      // 5. 记录云同步 upsert 变更
+      assert.deepEqual(
+        harness.cloudChanges.map((c) => `${c.op}:${c.path}`).sort(),
+        [`upsert:${cleanPath}`, `upsert:${closedPath}`, `upsert:${dirtyPath}`]
+      );
+    } finally {
+      env.restore();
+    }
+  });
+
+  it('源码契约：两条 380ms 防抖编辑路径统一调用 shouldFlushDebouncedDocCache 且无缺失回退 dirty: true', () => {
+    const editorCmdsSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/hooks/useEditorCommands.ts'),
+      'utf8'
+    );
+    const inputHistorySrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/hooks/dualLayerInteractions/useDualLayerInputAndHistory.ts'),
+      'utf8'
+    );
+
+    assert.match(editorCmdsSrc, /shouldFlushDebouncedDocCache\(/);
+    assert.doesNotMatch(editorCmdsSrc, /latestDoc\s*\?\s*latestDoc\.content\s*!==\s*latestDoc\.savedContent\s*:\s*true/);
+
+    assert.match(inputHistorySrc, /shouldFlushDebouncedDocCache\(/);
+    assert.match(inputHistorySrc, /workspaceEpochRef/);
+    assert.doesNotMatch(inputHistorySrc, /fallbackDirty/);
   });
 });
 

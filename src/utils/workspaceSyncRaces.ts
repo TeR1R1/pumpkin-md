@@ -245,41 +245,40 @@ export function shouldFlushDebouncedDocCache(
 }
 
 /**
- * 基于最新活跃标签路径计算重命名/移动完成后的目标活跃路径：
- * 仅当用户当前仍停留在被重命名/移动的文档或其子路径下时才迁移焦点，
- * 避免异步等待期间用户切换至其他标签后被拉回旧路径。
+ * 重命名或移动文件/目录异步完成后，基于最新活跃标签页路径计算新的焦点路径：
+ * 仅当当前活跃标签页正是原路径或位于原目录下时迁移路径，否则保持用户当前焦点不变。
  */
 export function resolveActiveTabPathAfterRename(
-  currentActivePath: string,
+  currentActiveTabPath: string,
   oldPath: string,
   newPath: string
 ): string {
-  if (currentActivePath === oldPath) {
+  if (currentActiveTabPath === oldPath) {
     return newPath;
   }
-  if (currentActivePath.startsWith(`${oldPath}/`)) {
-    return `${newPath}${currentActivePath.slice(oldPath.length)}`;
+  if (currentActiveTabPath.startsWith(`${oldPath}/`)) {
+    return `${newPath}${currentActiveTabPath.slice(oldPath.length)}`;
   }
-  return currentActivePath;
+  return currentActiveTabPath;
 }
 
 /**
- * 基于最新活跃标签路径计算删除文件/目录完成后的目标活跃路径：
- * 仅当用户当前仍停留在被删除文档或其子路径下时才切至剩余末尾标签，
- * 异步删除期间已切走的用户焦点保持不变。
+ * 删除文件/目录异步完成后，基于最新活跃标签页路径与剩余标签列表计算新的焦点路径：
+ * 若用户已在异步等待期间切换到其他无关标签页，则保持当前焦点不变；
+ * 仅当当前活跃标签页正是被删路径或位于被删目录下时回退至末尾剩余标签（或空串）。
  */
 export function resolveActiveTabPathAfterDelete(
-  currentActivePath: string,
+  currentActiveTabPath: string,
   deletedPath: string,
   remainingTabs: readonly Pick<OpenFileTab, 'path'>[]
 ): string {
   if (
-    currentActivePath === deletedPath ||
-    currentActivePath.startsWith(`${deletedPath}/`)
+    currentActiveTabPath === deletedPath ||
+    currentActiveTabPath.startsWith(`${deletedPath}/`)
   ) {
     return remainingTabs[remainingTabs.length - 1]?.path || '';
   }
-  return currentActivePath;
+  return currentActiveTabPath;
 }
 
 export interface PathWriteGuardInput {
