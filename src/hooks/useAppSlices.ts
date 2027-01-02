@@ -235,6 +235,10 @@ export function useAppSlices(domains: AppDomainBundle) {
       updateCursorAndSelectionMetrics: (
         ...args: Parameters<DualLayerMetricsState['updateCursorAndSelectionMetrics']>
       ) => latestRef.current.metrics.updateCursorAndSelectionMetrics(...args),
+      beginDeferredProxyStyleWrite: () =>
+        latestRef.current.metrics.beginDeferredProxyStyleWrite(),
+      flushDeferredProxyStyleWrite: () =>
+        latestRef.current.metrics.flushDeferredProxyStyleWrite(),
       handleEditorMouseDown: (
         ...args: Parameters<DualLayerInteractionsState['handleEditorMouseDown']>
       ) => latestRef.current.interactions.handleEditorMouseDown(...args),
@@ -791,6 +795,8 @@ export function useAppSlices(domains: AppDomainBundle) {
       activePalette: editorState.activePalette,
       saveFileToDisk: actions.saveFileToDisk,
       updateCursorAndSelectionMetrics: actions.updateCursorAndSelectionMetrics,
+      beginDeferredProxyStyleWrite: actions.beginDeferredProxyStyleWrite,
+      flushDeferredProxyStyleWrite: actions.flushDeferredProxyStyleWrite,
       handleEditorMouseDown: actions.handleEditorMouseDown,
       handleEditorMouseMove: actions.handleEditorMouseMove,
       handleEditorMouseUp: actions.handleEditorMouseUp,
