@@ -519,6 +519,10 @@ describe('useFocusTrapAndRestore: focus trap cycle and disconnected restore fall
       tagName: 'TEXTAREA',
       closest: () => null,
     });
+    const externalSelect = makeFocusable('external-select', {
+      tagName: 'SELECT',
+      closest: () => null,
+    });
     const externalEditable = makeFocusable('external-ce', {
       tagName: 'DIV',
       isContentEditable: true,
@@ -543,13 +547,17 @@ describe('useFocusTrapAndRestore: focus trap cycle and disconnected restore fall
       false
     );
 
-    // Focus moved to external INPUT / TEXTAREA / contenteditable -> must abort
+    // Focus moved to external INPUT / TEXTAREA / SELECT / contenteditable -> must abort
     assert.equal(
       shouldAbortRestoreFocus(0, { body, activeElement: inlineInput }, closingMenu),
       true
     );
     assert.equal(
       shouldAbortRestoreFocus(0, { body, activeElement: externalTextarea }, closingMenu),
+      true
+    );
+    assert.equal(
+      shouldAbortRestoreFocus(0, { body, activeElement: externalSelect }, closingMenu),
       true
     );
     assert.equal(

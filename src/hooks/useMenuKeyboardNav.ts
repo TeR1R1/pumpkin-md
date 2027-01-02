@@ -1,4 +1,9 @@
 import { useCallback, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
+import {
+  getNavigableElementsBySelector,
+  isElementVisibleAndEnabled,
+  type ComputedVisibilityStyle,
+} from '../utils/domFocusHelpers';
 
 export interface MenuItemElementLike {
   disabled?: boolean;
@@ -31,33 +36,16 @@ export interface MenuKeyboardNavOptions {
  */
 export function isMenuItemEnabled(
   el: MenuItemElementLike,
-  getComputedStyleFn?: ((el: MenuItemElementLike) => { display?: string; visibility?: string }) | null
+  getComputedStyleFn?: ((el: MenuItemElementLike) => ComputedVisibilityStyle) | null
 ): boolean {
-  if (el.disabled || Boolean(el.hidden)) return false;
-  if (el.getAttribute?.('aria-disabled') === 'true') return false;
-  if (el.getAttribute?.('aria-hidden') === 'true') return false;
-  if (el.closest?.('[hidden], [aria-hidden="true"], [inert]')) return false;
-  if (getComputedStyleFn) {
-    const style = getComputedStyleFn(el);
-    if (style.display === 'none' || style.visibility === 'hidden') return false;
-  }
-  if (typeof el.getClientRects === 'function' && el.getClientRects().length === 0) {
-    return false;
-  }
-  return true;
+  return isElementVisibleAndEnabled(el, getComputedStyleFn);
 }
 
 /**
  * 扫描菜单容器内当前可用且可见的 `[role="menuitem"]` 列表。
  */
 export function getNavigableMenuItems(container: HTMLElement | null): HTMLElement[] {
-  if (!container) return [];
-  const candidates = Array.from(container.querySelectorAll<HTMLElement>('[role="menuitem"]'));
-  const styleFn =
-    typeof window !== 'undefined' && typeof window.getComputedStyle === 'function'
-      ? (el: MenuItemElementLike) => window.getComputedStyle(el as HTMLElement)
-      : null;
-  return candidates.filter((el) => isMenuItemEnabled(el, styleFn));
+  return getNavigableElementsBySelector(container, '[role="menuitem"]');
 }
 
 /**

@@ -1,14 +1,14 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import { overlayStackManager } from './useOverlayLayer';
-
-const TRAP_FOCUSABLE_SELECTOR = [
-  'button:not([disabled])',
-  'input:not([disabled])',
-  'textarea:not([disabled])',
-  'select:not([disabled])',
-  'a[href]',
-  '[tabindex]:not([tabindex="-1"])',
-].join(', ');
+import {
+  computeNextFocusTrapIndex,
+  filterFocusableElements,
+  getFocusableElements,
+  isEditableKeyboardTarget,
+  isElementHiddenOrDisabled,
+  resolveFocusRestoreTarget,
+  type ComputedVisibilityStyle,
+} from '../utils/domFocusHelpers';
 
 export interface TrapFocusableElementLike {
   tabIndex?: number;
@@ -42,46 +42,21 @@ export interface TrapKeyDownEventLike {
   preventDefault: () => void;
 }
 
-function isElementHiddenOrDisabled(el: TrapFocusableElementLike): boolean {
-  if (el.disabled || Boolean(el.hidden)) return true;
-  if (el.getAttribute?.('aria-hidden') === 'true') return true;
-  if (el.getAttribute?.('aria-disabled') === 'true') return true;
-  if (el.closest?.('[hidden], [aria-hidden="true"], [inert]')) return true;
-  return false;
-}
-
 /**
  * 过滤可参与 Tab 环形陷阱的可见交互元素（严格跳过隐藏、禁用与 tabIndex < 0 元素）。
  */
 export function filterTrapFocusableElements<T extends TrapFocusableElementLike>(
   candidates: readonly T[],
-  getComputedStyleFn?: ((el: T) => { display?: string; visibility?: string }) | null
+  getComputedStyleFn?: ((el: T) => ComputedVisibilityStyle) | null
 ): T[] {
-  return candidates.filter((el) => {
-    if (typeof el.tabIndex === 'number' && el.tabIndex < 0) return false;
-    if (isElementHiddenOrDisabled(el)) return false;
-    if (getComputedStyleFn) {
-      const style = getComputedStyleFn(el);
-      if (style.display === 'none' || style.visibility === 'hidden') return false;
-    }
-    if (typeof el.getClientRects === 'function' && el.getClientRects().length === 0) {
-      return false;
-    }
-    return true;
-  });
+  return filterFocusableElements(candidates, getComputedStyleFn);
 }
 
 /**
  * 扫描容器内当前可见且可通过 Tab 访问的元素列表。
  */
 export function getTrapFocusableElements(container: HTMLElement | null): HTMLElement[] {
-  if (!container) return [];
-  const candidates = Array.from(container.querySelectorAll<HTMLElement>(TRAP_FOCUSABLE_SELECTOR));
-  const styleFn =
-    typeof window !== 'undefined' && typeof window.getComputedStyle === 'function'
-      ? (el: HTMLElement) => window.getComputedStyle(el)
-      : null;
-  return filterTrapFocusableElements(candidates, styleFn);
+  return getFocusableElements(container);
 }
 
 function isInitialFocusTargetFocusable<T extends TrapFocusableElementLike>(
@@ -135,19 +110,7 @@ export function computeNextTrapIndex(
   total: number,
   shiftKey: boolean
 ): number {
-  if (total <= 0) return -1;
-  if (currentIndex < 0 || currentIndex >= total) {
-    return shiftKey ? total - 1 : 0;
-  }
-  return shiftKey ? (currentIndex - 1 + total) % total : (currentIndex + 1) % total;
-}
-
-function isEditableInputElement(el: TrapFocusableElementLike): boolean {
-  const tag = el.tagName?.toUpperCase();
-  if (tag === 'INPUT' || tag === 'TEXTAREA') return true;
-  if (el.isContentEditable === true) return true;
-  const ce = el.getAttribute?.('contenteditable');
-  return ce === '' || ce === 'true';
+  return computeNextFocusTrapIndex(currentIndex, total, shiftKey);
 }
 
 export interface TopOverlayLayerLike {
@@ -186,7 +149,7 @@ export function hasBlockingActiveOverlay(
  * - 若调用方通过 shouldRestoreFocus 显式返回 false，则放弃归位；
  * - 若浮层栈中已有处于打开态的浮层（activeOverlayCount > 0），则放弃归位；
  * - 若当前 document.activeElement 非 document.body 且已落入其他 dialog/menu 容器内，同样放弃归位；
- * - 若当前 document.activeElement 非 document.body 且已合法迁移至浮层外部的输入/编辑元素（INPUT / TEXTAREA / contenteditable），则放弃归位。
+ * - 若当前 document.activeElement 非 document.body 且已合法迁移至浮层外部的输入/编辑元素（INPUT / TEXTAREA / SELECT / contenteditable），则放弃归位。
  */
 export function shouldAbortRestoreFocus(
   activeOverlayCount: number,
@@ -206,7 +169,7 @@ export function shouldAbortRestoreFocus(
     closingContainer &&
       (closingContainer === activeEl || closingContainer.contains?.(activeEl))
   );
-  if (!isInsideClosing && isEditableInputElement(activeEl)) {
+  if (!isInsideClosing && isEditableKeyboardTarget(activeEl)) {
     return true;
   }
   return false;
@@ -222,36 +185,7 @@ export function resolveRestoreFocusTarget<T extends TrapFocusableElementLike>(
   fallbackEl?: T | null | undefined,
   doc?: TrapDocumentLike | null
 ): T | null {
-  const canFocus = (el: TrapFocusableElementLike | null | undefined): el is T => {
-    if (!el) return false;
-    if (doc?.body && el === doc.body) return false;
-    if (el.isConnected === false) return false;
-    if (typeof el.focus !== 'function') return false;
-    if (isElementHiddenOrDisabled(el)) return false;
-    return true;
-  };
-
-  if (canFocus(previousEl)) {
-    return previousEl;
-  }
-  if (canFocus(fallbackEl)) {
-    return fallbackEl;
-  }
-
-  const proxyTextarea = doc?.querySelector?.('textarea[data-editor-proxy="true"]') as
-    | T
-    | null
-    | undefined;
-  if (canFocus(proxyTextarea)) {
-    return proxyTextarea;
-  }
-
-  const anyTextarea = doc?.querySelector?.('textarea') as T | null | undefined;
-  if (canFocus(anyTextarea)) {
-    return anyTextarea;
-  }
-
-  return null;
+  return resolveFocusRestoreTarget(previousEl, fallbackEl, doc);
 }
 
 /**
