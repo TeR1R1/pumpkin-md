@@ -475,6 +475,7 @@ export type ExecuteCloudSyncRunResult =
       status: 'completed';
       wsId: string;
       summary: SyncRunSummary;
+      pendingOpsSnapshot: PendingSyncOpRecord[];
     };
 
 export async function executeCloudSyncRun({
@@ -515,6 +516,19 @@ export async function executeCloudSyncRun({
     };
   }
 
+  // 在脏文档落盘成功且确认工作区未切换后再采集待传快照，
+  // 确保落盘新产生的 pending_ops 被纳入本次同步裁剪范围，同时同步期间的新编辑仍被保留。
+  const pendingOpsSnapshot = await loadIdbDocStore().then(({ getAllPendingOps }) =>
+    getAllPendingOps(wsId)
+  );
+
+  if (activeWorkspaceIdRef.current !== wsId) {
+    return {
+      status: 'workspace-switched',
+      wsId,
+    };
+  }
+
   const local = createWorkspaceLocalAdapter({
     provider,
     wsId,
@@ -538,6 +552,7 @@ export async function executeCloudSyncRun({
     status: 'completed',
     wsId,
     summary,
+    pendingOpsSnapshot,
   };
 }
 
@@ -550,6 +565,7 @@ export interface ExecuteConflictResolutionParams {
   tabsRef: React.MutableRefObject<OpenFileTab[]>;
   setTabs: React.Dispatch<React.SetStateAction<OpenFileTab[]>>;
   fetchTree: (restoreSavedSession?: boolean) => Promise<void>;
+  conflictsRef?: React.MutableRefObject<SyncConflictItem[]>;
   setConflicts: React.Dispatch<React.SetStateAction<SyncConflictItem[]>>;
   setConflictModalOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setStatus: React.Dispatch<React.SetStateAction<SyncStatus>>;
@@ -569,6 +585,7 @@ export async function executeConflictResolution({
   tabsRef,
   setTabs,
   fetchTree,
+  conflictsRef,
   setConflicts,
   setConflictModalOpen,
   setStatus,
@@ -624,8 +641,15 @@ export async function executeConflictResolution({
 
   await fetchTree(false);
 
+  if (activeWorkspaceIdRef.current !== wsId) {
+    return result;
+  }
+
   if (!result.resolved && result.refreshedConflict) {
     const refreshed = result.refreshedConflict;
+    if (conflictsRef) {
+      conflictsRef.current = conflictsRef.current.map((c) => (c.id === conflict.id ? refreshed : c));
+    }
     setConflicts((prev) => prev.map((c) => (c.id === conflict.id ? refreshed : c)));
     setConflictModalOpen(true);
     setStatus('conflict');
@@ -638,31 +662,36 @@ export async function executeConflictResolution({
     return result;
   }
 
-  let prunePromise: Promise<void> | null = null;
-  setConflicts((prev) => {
-    const next = prev.filter((c) => c.id !== conflict.id);
-    if (next.length === 0) {
-      setConflictModalOpen(false);
-      setLastSyncedAt(Date.now());
-      prunePromise = idbStore
-        .prunePendingOpsSnapshot(effectivePendingSnapshot, wsId)
-        .then((remainingOps) => {
-          if (activeWorkspaceIdRef.current !== wsId) return;
-          setPendingCount(remainingOps.length);
-          setStatus(remainingOps.length > 0 ? 'offline-pending' : 'synced');
-        })
-        .catch((err) => {
-          console.warn('[cloudSyncExecutor] 冲突解决后条件清理待传队列失败:', {
-            wsId,
-            error: err,
-          });
-        });
-    }
-    return next;
-  });
+  // 在 React 状态更新器外部基于最新冲突列表计算剩余冲突数，保持 setConflicts 更新器纯净
+  const nextConflicts = conflictsRef
+    ? conflictsRef.current.filter((c) => c.id !== conflict.id)
+    : [];
+  if (conflictsRef) {
+    conflictsRef.current = nextConflicts;
+  }
+  setConflicts((prev) => prev.filter((c) => c.id !== conflict.id));
 
-  if (prunePromise) {
-    await prunePromise;
+  if (nextConflicts.length === 0) {
+    let remainingOps: PendingSyncOpRecord[] | null = null;
+    try {
+      remainingOps = await idbStore.prunePendingOpsSnapshot(effectivePendingSnapshot, wsId);
+    } catch (err) {
+      console.warn('[cloudSyncExecutor] 冲突解决后条件清理待传队列失败:', {
+        wsId,
+        error: err,
+      });
+    }
+
+    if (activeWorkspaceIdRef.current !== wsId) {
+      return result;
+    }
+
+    setConflictModalOpen(false);
+    setLastSyncedAt(Date.now());
+    if (remainingOps !== null) {
+      setPendingCount(remainingOps.length);
+      setStatus(remainingOps.length > 0 ? 'offline-pending' : 'synced');
+    }
   }
 
   if (resolution === 'keep-local') {
