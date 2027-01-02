@@ -831,15 +831,32 @@ export function buildCommandItems({
           showToast('当前没有打开中的文档');
           return;
         }
-        const res = formatDocumentTypography?.();
-        if (!res) {
-          showToast('当前没有打开中的文档');
-          return;
-        }
-        if (res.changeCount > 0) {
-          showToast(`已整理 ${res.changeCount} 处排版（按 Ctrl+Z 撤销）`);
+        const handleDocFormatResult = (
+          res: Awaited<ReturnType<NonNullable<typeof formatDocumentTypography>>> | undefined
+        ) => {
+          if (!res) {
+            showToast('当前没有打开中的文档');
+            return;
+          }
+          if (res.changeCount > 0) {
+            showToast(`已整理 ${res.changeCount} 处排版（按 Ctrl+Z 撤销）`);
+          } else {
+            showToast('当前文档排版整齐，无需调整');
+          }
+        };
+        const maybeResult = formatDocumentTypography?.();
+        if (maybeResult && typeof (maybeResult as PromiseLike<unknown>).then === 'function') {
+          void Promise.resolve(maybeResult)
+            .then(handleDocFormatResult)
+            .catch(() => {
+              showToast('排版引擎加载失败，请重试');
+            });
         } else {
-          showToast('当前文档排版整齐，无需调整');
+          handleDocFormatResult(
+            maybeResult as unknown as
+              | Awaited<ReturnType<NonNullable<typeof formatDocumentTypography>>>
+              | undefined
+          );
         }
       },
     },
@@ -857,15 +874,32 @@ export function buildCommandItems({
           icon: <Sparkles className="w-4 h-4" />,
           run: () => {
             closePalette(true);
-            const res = formatSelectionTypography?.();
-            if (!res) {
-              showToast('当前没有打开中的文档');
-              return;
-            }
-            if (res.changeCount > 0) {
-              showToast(`已整理选区 ${res.changeCount} 处排版（按 Ctrl+Z 撤销）`);
+            const handleSelFormatResult = (
+              res: Awaited<ReturnType<NonNullable<typeof formatSelectionTypography>>> | undefined
+            ) => {
+              if (!res) {
+                showToast('当前没有打开中的文档');
+                return;
+              }
+              if (res.changeCount > 0) {
+                showToast(`已整理选区 ${res.changeCount} 处排版（按 Ctrl+Z 撤销）`);
+              } else {
+                showToast('当前选区排版整齐，无需调整');
+              }
+            };
+            const maybeResult = formatSelectionTypography?.();
+            if (maybeResult && typeof (maybeResult as PromiseLike<unknown>).then === 'function') {
+              void Promise.resolve(maybeResult)
+                .then(handleSelFormatResult)
+                .catch(() => {
+                  showToast('排版引擎加载失败，请重试');
+                });
             } else {
-              showToast('当前选区排版整齐，无需调整');
+              handleSelFormatResult(
+                maybeResult as unknown as
+                  | Awaited<ReturnType<NonNullable<typeof formatSelectionTypography>>>
+                  | undefined
+              );
             }
           },
         },

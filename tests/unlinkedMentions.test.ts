@@ -4,13 +4,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import {
-  applyUnlinkedMentionLinksToContent,
   buildUnlinkedMentionTerms,
   computeUnlinkedMentionsForDoc,
   extractDocAliasesFromContent,
   findUnlinkedMentionsInContent,
-  formatUnlinkedMentionWikilink,
 } from '../src/utils/wikilinkHelpers';
+import {
+  applyUnlinkedMentionLinksToContent,
+  formatUnlinkedMentionWikilink,
+} from '../src/utils/wikilink/renameRewriter';
 import {
   applyBatchContentUpdatesToTabs,
   executeWorkspaceUnlinkedMentionLinks,

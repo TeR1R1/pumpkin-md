@@ -626,10 +626,12 @@ describe('Source contracts: ARIA semantics, overlay stack, and animation preserv
     const outlinePopoverIdx = outline.indexOf('data-testid="outline-rail-popover"');
     assert.ok(ticksIdx > 0 && outlinePopoverIdx > ticksIdx, 'outline-rail-ticks must precede outline-rail-popover in DOM');
 
-    // Status bar DOM order: status-bar-details-popover must follow word-count and secondary triggers
+    // Status bar DOM order: StatusBarDetailsPopover must follow word-count and secondary triggers
     const wordCountIdx = statusBar.indexOf('data-testid="status-word-count"');
     const secondaryIdx = statusBar.indexOf('data-testid="status-secondary-details"');
-    const statusPopoverIdx = statusBar.indexOf('data-testid="status-bar-details-popover"');
+    const statusPopoverIdx = statusBar.indexOf('<StatusBarDetailsPopover');
+    const statusPopoverSrc = readSrc('src/components/statusBar/StatusBarDetailsPopover.tsx');
+    assert.match(statusPopoverSrc, /data-testid="status-bar-details-popover"/);
     assert.ok(
       wordCountIdx > 0 && secondaryIdx > wordCountIdx && statusPopoverIdx > secondaryIdx,
       'status-bar-details-popover must appear after status-word-count and status-secondary-details in DOM'

@@ -25,10 +25,12 @@ import {
 import { syncPersistedPrefs, type PrefStorageAdapter } from '../src/hooks/prefsPersistence';
 import { DEFAULT_PINNED_QUICK_SETTING_IDS } from '../src/components/settings/types';
 import {
-  countModifiedPrefs,
   createDefaultEditorPrefs,
-  isCardModified,
 } from '../src/components/settings/defaultPrefs';
+import {
+  countModifiedPrefs,
+  isCardModified,
+} from '../src/components/settings/cardPrefMapping';
 import {
   DEFAULT_AUTO_PAIR_RULES,
   DEFAULT_CN_PUNCT_RULES,

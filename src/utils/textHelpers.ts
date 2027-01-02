@@ -18,16 +18,13 @@ export {
 export {
   TYPOGRAPHY_RULE_ITEMS,
   DEFAULT_TYPOGRAPHY_FORMAT_RULES,
-  formatMarkdownTypography,
-  formatMarkdownTypographyWithSelection,
-  formatMarkdownSelectionTypography,
   type TypographyRuleId,
   type TypographyRuleItem,
   type TypographyFormatOptions,
   type TypographyChangeCounts,
   type TypographyFormatResult,
   type TypographySelectionFormatResult,
-} from './cjkTypographyFormatter';
+} from './cjkTypographyConstants';
 
 // Helper: Strip Markdown syntax symbols for clean plain-text copy
 export function stripMarkdownSyntax(rawText: string): string {

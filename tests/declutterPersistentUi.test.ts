@@ -96,6 +96,7 @@ describe('UI visibility, zero idle dimming, and configurable workspace invariant
 
   it('displays full practical metadata by default in StatusBarMetadata and supports compact mode + per-item toggles', () => {
     const body = readSrc('src/components/statusBar/StatusBarMetadata.tsx');
+    const popoverBody = readSrc('src/components/statusBar/StatusBarDetailsPopover.tsx');
     const cursorLeavesSrc = readSrc('src/components/statusBar/StatusBarCursorLeaves.tsx');
 
     // Full mode displays all enabled items at rest; compact mode expands on hover/focus
@@ -115,7 +116,7 @@ describe('UI visibility, zero idle dimming, and configurable workspace invariant
     assert.match(body, /\{fontSize\}px/);
     assert.match(body, /data-testid="status-word-count"/);
     assert.match(body, /\{wordCount\} 词/);
-    assert.match(body, /data-testid="status-bar-details-popover"/);
+    assert.match(popoverBody, /data-testid="status-bar-details-popover"/);
 
     // Reading progress track stays configurable and transparent at rest
     assert.match(body, /statusBarShowReadingProgress/);
@@ -291,6 +292,7 @@ describe('UI visibility, zero idle dimming, and configurable workspace invariant
 
   it('renders StatusBarMetadata borderless and capsule-free with calm secondary text and compact gap-free spacing', () => {
     const body = readSrc('src/components/statusBar/StatusBarMetadata.tsx');
+    const popoverBody = readSrc('src/components/statusBar/StatusBarDetailsPopover.tsx');
 
     // Borderless, capsule-free root seamlessly blended into the canvas
     assert.match(body, /bg-transparent text-\[var\(--text-muted\)\]/);
@@ -299,8 +301,8 @@ describe('UI visibility, zero idle dimming, and configurable workspace invariant
     assert.doesNotMatch(body, /backdrop-blur-md rounded-full px-3 py-1/);
 
     // Hover/click floating full-stats matte popover uses design system popover surface
-    assert.match(body, /data-testid="status-bar-details-popover"/);
-    assert.match(body, /getSurfaceClass\('popover', darkMode\)/);
+    assert.match(popoverBody, /data-testid="status-bar-details-popover"/);
+    assert.match(popoverBody, /getSurfaceClass\('popover', darkMode\)/);
 
     // No large fixed min-w gaps before separator dots, while preserving tabular-nums
     assert.doesNotMatch(body, /min-w-\[56px\]/);
@@ -311,10 +313,10 @@ describe('UI visibility, zero idle dimming, and configurable workspace invariant
   });
 
   it('wires status bar customize button directly to Settings Center item:statusbar-mode', () => {
-    const statusSrc = readSrc('src/components/statusBar/StatusBarMetadata.tsx');
-    const idx = statusSrc.indexOf('data-testid="status-bar-open-settings"');
+    const statusPopoverSrc = readSrc('src/components/statusBar/StatusBarDetailsPopover.tsx');
+    const idx = statusPopoverSrc.indexOf('data-testid="status-bar-open-settings"');
     assert.ok(idx !== -1, 'Could not locate status-bar-open-settings button');
-    const snippet = statusSrc.slice(idx, idx + 420);
+    const snippet = statusPopoverSrc.slice(idx, idx + 420);
     assert.match(
       snippet,
       /openSettingsAt\('workspace',\s*'item:statusbar-mode'\)/,
