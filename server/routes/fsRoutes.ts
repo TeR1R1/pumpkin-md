@@ -497,7 +497,7 @@ export function registerFsRoutes(app: express.Express, deps: FsRoutesDeps): void
           });
           return { status: 200 as const, changed: true as const };
         },
-        { drainPrefixPaths: [oldV] }
+        { drainPrefixPaths: [oldV, newV] }
       );
 
       if (renameResult.status === 409) {
