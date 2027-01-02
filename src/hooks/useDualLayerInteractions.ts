@@ -18,7 +18,7 @@ export interface DualLayerInteractionsDeps {
   editorCommands: EditorCommandsState;
   createMilestoneSnapshot?: () => void | Promise<boolean>;
   handleExecuteInlineCommand?: (rawUrl: string) => void;
-  workspaceTagIndexRef?: React.MutableRefObject<WorkspaceTagIndex | null>;
+  workspaceTagIndexRef?: React.RefObject<WorkspaceTagIndex | null>;
 }
 
 /** 双层编辑器交互薄门面：按最小依赖切片依次组合五个职责独立的交互子钩子 */

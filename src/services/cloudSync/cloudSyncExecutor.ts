@@ -68,8 +68,8 @@ export interface CreateWorkspaceLocalAdapterParams {
   provider: WorkspaceProvider;
   wsId: string;
   allowOverwriteDirtyTabs: boolean;
-  tabsRef: React.MutableRefObject<OpenFileTab[]>;
-  activeWorkspaceIdRef: React.MutableRefObject<string>;
+  tabsRef: React.RefObject<OpenFileTab[]>;
+  activeWorkspaceIdRef: React.RefObject<string>;
   setTabs: React.Dispatch<React.SetStateAction<OpenFileTab[]>>;
   showToast: (msg: string) => void;
   controlledWriteback?: ControlledConflictWritebackOption;
@@ -451,9 +451,9 @@ export interface ExecuteCloudSyncRunParams {
   mode: 'bidirectional' | 'pull-overwrite';
   config: CloudSyncConfig;
   remoteProvider: RemoteStorageProvider;
-  workspaceProviderRef: React.MutableRefObject<WorkspaceProvider>;
-  activeWorkspaceIdRef: React.MutableRefObject<string>;
-  tabsRef: React.MutableRefObject<OpenFileTab[]>;
+  workspaceProviderRef: React.RefObject<WorkspaceProvider>;
+  activeWorkspaceIdRef: React.RefObject<string>;
+  tabsRef: React.RefObject<OpenFileTab[]>;
   setTabs: React.Dispatch<React.SetStateAction<OpenFileTab[]>>;
   flushDirtyDocs: (showConfirm?: boolean) => Promise<FlushDirtyResult>;
   showToast: (msg: string) => void;
@@ -561,11 +561,11 @@ export interface ExecuteConflictResolutionParams {
   resolution: SyncConflictResolution;
   remoteProvider: RemoteStorageProvider;
   wsProvider: WorkspaceProvider;
-  activeWorkspaceIdRef: React.MutableRefObject<string>;
-  tabsRef: React.MutableRefObject<OpenFileTab[]>;
+  activeWorkspaceIdRef: React.RefObject<string>;
+  tabsRef: React.RefObject<OpenFileTab[]>;
   setTabs: React.Dispatch<React.SetStateAction<OpenFileTab[]>>;
   fetchTree: (restoreSavedSession?: boolean) => Promise<void>;
-  conflictsRef?: React.MutableRefObject<SyncConflictItem[]>;
+  conflictsRef?: React.RefObject<SyncConflictItem[]>;
   setConflicts: React.Dispatch<React.SetStateAction<SyncConflictItem[]>>;
   setConflictModalOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setStatus: React.Dispatch<React.SetStateAction<SyncStatus>>;

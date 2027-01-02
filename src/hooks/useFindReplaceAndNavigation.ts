@@ -262,7 +262,7 @@ export interface FindReplaceAndNavigationDeps {
   editorCommands: Pick<EditorCommandsState, 'applyEditorEdit'>;
   interactions: Pick<DualLayerInteractionsState, 'syncViewportLineRange'>;
   /** 标题自动展开后触发单次光标与选区几何重测的外部调度引用 */
-  scheduleSingleMeasureRef: React.MutableRefObject<() => void>;
+  scheduleSingleMeasureRef: React.RefObject<() => void>;
 }
 
 /**

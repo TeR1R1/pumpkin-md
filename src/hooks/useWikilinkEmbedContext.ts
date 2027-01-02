@@ -1,5 +1,5 @@
 import { useMemo, useRef } from 'react';
-import type { MutableRefObject } from 'react';
+import type { RefObject } from 'react';
 import type { OpenFileTab } from '../types/editor';
 import type { WorkspaceProvider } from '../workspace';
 import { readDocCacheAsync } from '../utils/docCache';
@@ -12,9 +12,9 @@ export interface UseWikilinkEmbedContextParams {
   currentDocPath?: string;
   currentDocContent?: string;
   regularFilesList: readonly string[];
-  tabsRef: MutableRefObject<OpenFileTab[]>;
-  activeWorkspaceIdRef: MutableRefObject<string>;
-  workspaceProviderRef: MutableRefObject<WorkspaceProvider>;
+  tabsRef: RefObject<OpenFileTab[]>;
+  activeWorkspaceIdRef: RefObject<string>;
+  workspaceProviderRef: RefObject<WorkspaceProvider>;
 }
 
 /**

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
+import type { Dispatch, RefObject, SetStateAction } from 'react';
 import type { OpenFileTab } from '../types/editor';
 import {
   DEFAULT_CLEAN_CACHE_MAX_LENGTH,
@@ -283,10 +283,10 @@ export async function readDocumentContentForRestore({
 export interface ExecuteRestoreSnapshotParams {
   docPath: string;
   snapshot: Pick<DocSnapshotRecord, 'content'>;
-  tabsRef: MutableRefObject<OpenFileTab[]>;
+  tabsRef: RefObject<OpenFileTab[]>;
   setTabs: Dispatch<SetStateAction<OpenFileTab[]>>;
-  activeWorkspaceIdRef: MutableRefObject<string>;
-  workspaceEpochRef: MutableRefObject<number>;
+  activeWorkspaceIdRef: RefObject<string>;
+  workspaceEpochRef: RefObject<number>;
   provider: {
     readFile: (docPath: string) => Promise<{ content?: string }>;
     writeFile: (docPath: string, content: string) => Promise<{ mtimeMs?: number }>;
@@ -300,7 +300,7 @@ export interface ExecuteRestoreSnapshotParams {
     mtimeMs: number;
   }) => void;
   recordCloudSyncChange: (docPath: string, op: 'upsert') => Promise<void> | void;
-  trackByDocKeyRef: MutableRefObject<Map<string, SnapshotTrackEntry>>;
+  trackByDocKeyRef: RefObject<Map<string, SnapshotTrackEntry>>;
   bumpRevision: () => void;
   showToast: (message: string) => void;
   maxSnapshots?: number;

@@ -232,11 +232,11 @@ function saveStoredConfig(config: CloudSyncConfig): void {
 export interface UseCloudSyncParams {
   fetchTree: (restoreSavedSession?: boolean) => Promise<void>;
   setTabs: React.Dispatch<React.SetStateAction<OpenFileTab[]>>;
-  tabsRef: React.MutableRefObject<OpenFileTab[]>;
+  tabsRef: React.RefObject<OpenFileTab[]>;
   showToast: (msg: string) => void;
   flushDirtyDocs: (showConfirm?: boolean) => Promise<FlushDirtyResult>;
-  workspaceProviderRef: React.MutableRefObject<WorkspaceProvider>;
-  activeWorkspaceIdRef: React.MutableRefObject<string>;
+  workspaceProviderRef: React.RefObject<WorkspaceProvider>;
+  activeWorkspaceIdRef: React.RefObject<string>;
   activeWorkspaceId?: string;
 }
 

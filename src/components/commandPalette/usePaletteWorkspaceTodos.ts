@@ -42,7 +42,7 @@ export interface UsePaletteWorkspaceTodosOptions {
   activeWorkspace: WorkspaceDescriptor;
   dailyNoteFolder: string;
   dailyNoteDateFormat: string;
-  workspaceProviderRef: React.MutableRefObject<WorkspaceProvider>;
+  workspaceProviderRef: React.RefObject<WorkspaceProvider>;
   emitDocCorpusUpdate: (event: DocCorpusUpdateEvent) => void;
   subscribeDocCorpusUpdates: (listener: (event: DocCorpusUpdateEvent) => void) => () => void;
   toggleWorkspaceTodoItem: (

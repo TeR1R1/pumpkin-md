@@ -98,17 +98,13 @@ export function useThemeAndPaletteState({
         rafId = null;
       }
     };
-    if (typeof mql.addEventListener === 'function') {
-      mql.addEventListener('change', handleSystemThemeChange);
-      return () => {
-        cleanup();
-        mql.removeEventListener('change', handleSystemThemeChange);
-      };
+    if (typeof mql.addEventListener !== 'function') {
+      return cleanup;
     }
-    mql.addListener(handleSystemThemeChange);
+    mql.addEventListener('change', handleSystemThemeChange);
     return () => {
       cleanup();
-      mql.removeListener(handleSystemThemeChange);
+      mql.removeEventListener('change', handleSystemThemeChange);
     };
   }, [syncDocumentThemeClass]);
 

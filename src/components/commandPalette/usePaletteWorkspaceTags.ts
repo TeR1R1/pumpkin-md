@@ -59,7 +59,7 @@ export interface UsePaletteWorkspaceTagsOptions {
   tabs: readonly OpenFileTab[];
   activeTabPath: string | null;
   activeWorkspace: WorkspaceDescriptor;
-  workspaceProviderRef: React.MutableRefObject<WorkspaceProvider>;
+  workspaceProviderRef: React.RefObject<WorkspaceProvider>;
   workspaceTagIndex: WorkspaceTagIndex;
   emitDocCorpusUpdate?: (event: DocCorpusUpdateEvent) => void;
   emitDocCorpusUpdatesBatch?: (events: readonly DocCorpusUpdateEvent[]) => void;

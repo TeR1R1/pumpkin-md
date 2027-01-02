@@ -20,10 +20,10 @@ const OutlineUnlinkedMentionsList = React.lazy(() =>
 interface OutlineUnlinkedMentionsProps {
   unlinkedMentions: OutlineSlice['unlinkedMentions'];
   hasPrecedingContent: boolean;
-  canShowOutlineRailRef: React.MutableRefObject<boolean>;
+  canShowOutlineRailRef: React.RefObject<boolean>;
   railContainerRef: React.RefObject<HTMLDivElement | null>;
-  focusEditorRef: React.MutableRefObject<OutlineSlice['focusEditor']>;
-  linkingMentionsRef: React.MutableRefObject<boolean>;
+  focusEditorRef: React.RefObject<OutlineSlice['focusEditor']>;
+  linkingMentionsRef: React.RefObject<boolean>;
   openFileAtLocation: OutlineSlice['openFileAtLocation'];
   linkUnlinkedMention: OutlineSlice['linkUnlinkedMention'];
   linkAllUnlinkedMentions: OutlineSlice['linkAllUnlinkedMentions'];

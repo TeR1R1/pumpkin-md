@@ -55,7 +55,7 @@ export function resolveCaretBlurFadeTransition({
  * 取消正在进行的失焦淡出清理计时器。
  */
 export function cancelCaretBlurFadeCleanup(
-  timerRef: React.MutableRefObject<number | null>
+  timerRef: React.RefObject<number | null>
 ): void {
   if (timerRef.current !== null) {
     globalThis.clearTimeout(timerRef.current);
@@ -67,7 +67,7 @@ export function cancelCaretBlurFadeCleanup(
  * 调度 110ms 失焦淡出结束后的节点卸载回调，若存在旧计时器则先清理。
  */
 export function scheduleCaretBlurFadeCleanup(
-  timerRef: React.MutableRefObject<number | null>,
+  timerRef: React.RefObject<number | null>,
   onFadeComplete: () => void,
   delayMs: number = CARET_BLUR_FADE_MS
 ): void {
@@ -83,7 +83,7 @@ export function scheduleCaretBlurFadeCleanup(
  * after `delayMs` (defaults to CARET_IDLE_DEBOUNCE_MS = 280ms).
  */
 export function scheduleCaretIdleReset(
-  timerRef: React.MutableRefObject<number | null>,
+  timerRef: React.RefObject<number | null>,
   setIsCaretMoving: (moving: boolean) => void,
   delayMs: number = CARET_IDLE_DEBOUNCE_MS
 ): void {

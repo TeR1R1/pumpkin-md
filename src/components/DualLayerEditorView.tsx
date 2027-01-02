@@ -231,7 +231,7 @@ export function animateInlinePushTail(
   easing: string,
   exactLineHeightPx: number,
   wordWrap: boolean,
-  activeCleanupRef: React.MutableRefObject<(() => void) | null>,
+  activeCleanupRef: React.RefObject<(() => void) | null>,
   measuredLineHeightPx?: number
 ): void {
   const flushPreviousCleanup = () => {

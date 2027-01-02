@@ -58,12 +58,11 @@ export function usePrefersReducedMotion(): boolean {
       setPrefersReduced(e.matches);
     };
     setPrefersReduced(mq.matches);
-    if (typeof mq.addEventListener === 'function') {
-      mq.addEventListener('change', handleChange);
-      return () => mq.removeEventListener('change', handleChange);
+    if (typeof mq.addEventListener !== 'function') {
+      return;
     }
-    mq.addListener(handleChange);
-    return () => mq.removeListener(handleChange);
+    mq.addEventListener('change', handleChange);
+    return () => mq.removeEventListener('change', handleChange);
   }, []);
 
   return prefersReduced;
