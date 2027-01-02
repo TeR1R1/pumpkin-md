@@ -94,27 +94,27 @@ const ContextMenuPopover = lazy(() =>
   import('./components/ContextMenuPopover').then((m) => ({ default: m.ContextMenuPopover }))
 );
 const SlashCommandMenu = lazy(() =>
-  import('./components/SlashAndLineHelperPopovers').then((m) => ({
+  import('./components/editorPopovers/SlashCommandMenu').then((m) => ({
     default: m.SlashCommandMenu,
   }))
 );
 const WikilinkSuggestMenu = lazy(() =>
-  import('./components/SlashAndLineHelperPopovers').then((m) => ({
+  import('./components/editorPopovers/WikilinkSuggestMenu').then((m) => ({
     default: m.WikilinkSuggestMenu,
   }))
 );
 const TagSuggestMenu = lazy(() =>
-  import('./components/SlashAndLineHelperPopovers').then((m) => ({
+  import('./components/editorPopovers/TagSuggestMenu').then((m) => ({
     default: m.TagSuggestMenu,
   }))
 );
 const MissingWikilinkPromptPill = lazy(() =>
-  import('./components/SlashAndLineHelperPopovers').then((m) => ({
+  import('./components/editorPopovers/MissingWikilinkPromptPill').then((m) => ({
     default: m.MissingWikilinkPromptPill,
   }))
 );
 const LineHelperChip = lazy(() =>
-  import('./components/SlashAndLineHelperPopovers').then((m) => ({
+  import('./components/editorPopovers/LineHelperChip').then((m) => ({
     default: m.LineHelperChip,
   }))
 );

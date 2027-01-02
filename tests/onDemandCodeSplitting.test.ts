@@ -460,3 +460,51 @@ test('all fire-and-forget loadIdbDocStore() chains include .catch() and migrateD
   assert.ok(result instanceof Promise, 'migrateDocCachePath 运行时必须返回 Promise');
   await assert.doesNotReject(() => result);
 });
+
+test('five editor popovers split into independent lazy modules without pulling SLASH_ICON_MAP into lightweight popovers', () => {
+  const appSrc = readSource('src/App.tsx');
+  assert.doesNotMatch(
+    appSrc,
+    /import\(['"]\.\/components\/SlashAndLineHelperPopovers['"]\)/,
+    'src/App.tsx 不应再通过聚合文件 SlashAndLineHelperPopovers 懒加载编辑器浮层'
+  );
+
+  const popoverNames = [
+    'SlashCommandMenu',
+    'WikilinkSuggestMenu',
+    'TagSuggestMenu',
+    'MissingWikilinkPromptPill',
+    'LineHelperChip',
+  ];
+  for (const name of popoverNames) {
+    assert.match(
+      appSrc,
+      new RegExp(`lazy\\(\\(\\)\\s*=>\\s*import\\(['"]\\.\\/components\\/editorPopovers\\/${name}['"]\\)`),
+      `src/App.tsx 必须直接懒加载 ./components/editorPopovers/${name}`
+    );
+  }
+
+  // 轻量浮层不得引入 lucide-react 冗余图标或 slashCommands
+  const lineHelperSrc = readSource('src/components/editorPopovers/LineHelperChip.tsx');
+  assert.doesNotMatch(lineHelperSrc, /from\s+['"]lucide-react['"]/, 'LineHelperChip.tsx 不应引入任何 lucide-react 图标');
+  for (const lightFile of [
+    'src/components/editorPopovers/WikilinkSuggestMenu.tsx',
+    'src/components/editorPopovers/TagSuggestMenu.tsx',
+    'src/components/editorPopovers/MissingWikilinkPromptPill.tsx',
+    'src/components/editorPopovers/LineHelperChip.tsx',
+  ]) {
+    const src = readSource(lightFile);
+    assert.doesNotMatch(src, /SLASH_ICON_MAP/, `${lightFile} 不应包含 SLASH_ICON_MAP`);
+    assert.doesNotMatch(src, /slashCommands/, `${lightFile} 不应依赖 slashCommands`);
+  }
+
+  // 若本地已执行生产构建，校验 dist/assets/ 中五个浮层已形成独立懒加载分块
+  const distAssetsDir = path.join(ROOT, 'dist', 'assets');
+  if (fs.existsSync(distAssetsDir)) {
+    const assetFiles = fs.readdirSync(distAssetsDir);
+    for (const name of popoverNames) {
+      const chunkFile = assetFiles.find((f) => new RegExp(`^${name}-.*\\.js$`).test(f));
+      assert.ok(chunkFile, `构建产物 dist/assets/ 应包含独立懒加载分块 ${name}-*.js`);
+    }
+  }
+});

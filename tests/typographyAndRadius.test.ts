@@ -256,7 +256,11 @@ describe('UI typography scale & semantic border-radius system', () => {
 
     // 2b. 编辑器内部浮层与菜单统一收口至 EDITOR_RADIUS_CLASSES（外框 8px / 控件 6px），禁止大圆角回退
     const editorInternalOverlays = [
-      'src/components/SlashAndLineHelperPopovers.tsx',
+      'src/components/editorPopovers/SlashCommandMenu.tsx',
+      'src/components/editorPopovers/WikilinkSuggestMenu.tsx',
+      'src/components/editorPopovers/TagSuggestMenu.tsx',
+      'src/components/editorPopovers/MissingWikilinkPromptPill.tsx',
+      'src/components/editorPopovers/LineHelperChip.tsx',
       'src/components/ContextMenuPopover.tsx',
       'src/components/FindReplaceBar.tsx',
       'src/components/SelectionToolbar.tsx',
