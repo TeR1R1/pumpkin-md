@@ -25,6 +25,7 @@ interface MeasuredFenceBox {
 
 export interface MermaidEditFoldOverlayProps {
   lines: string[];
+  mermaidBlocks?: readonly MermaidFenceBlock[];
   cursorLine: number;
   editorFocused: boolean;
   highlightPreRef: React.RefObject<HTMLPreElement | null>;
@@ -169,6 +170,7 @@ const FoldedMermaidCard = React.memo(function FoldedMermaidCard({
  */
 export const MermaidEditFoldOverlay = React.memo(function MermaidEditFoldOverlay({
   lines,
+  mermaidBlocks,
   cursorLine,
   editorFocused,
   highlightPreRef,
@@ -182,13 +184,15 @@ export const MermaidEditFoldOverlay = React.memo(function MermaidEditFoldOverlay
   const [boxes, setBoxes] = useState<MeasuredFenceBox[]>([]);
 
   const inactiveBlocks = useMemo(() => {
-    const allBlocks = extractMermaidFenceBlocks(lines);
+    const allBlocks = mermaidBlocks ?? extractMermaidFenceBlocks(lines);
     if (allBlocks.length === 0) return [];
     const activeIdx = cursorLine - 1;
     return allBlocks.filter(
-      (b) => !editorFocused || activeIdx < b.startLine || activeIdx > b.endLine
+      (b) =>
+        b.closed !== false &&
+        (!editorFocused || activeIdx < b.startLine || activeIdx > b.endLine)
     );
-  }, [lines, cursorLine, editorFocused]);
+  }, [mermaidBlocks, lines, cursorLine, editorFocused]);
 
   const measureBoxes = useCallback(() => {
     const preEl = highlightPreRef.current;

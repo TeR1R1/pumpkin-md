@@ -86,8 +86,11 @@ export const ReadableMarkdownView = React.memo(function ReadableMarkdownView({
   onFootnoteBackClick,
 }: ReadableMarkdownViewProps) {
   const docHasInlineProtocol = useMemo(
-    () => hasInlineProtocolPrefix(content),
-    [content]
+    () =>
+      docBlockMeta
+        ? docBlockMeta.hasInlineProtocol
+        : hasInlineProtocolPrefix(content),
+    [docBlockMeta, content]
   );
   const effectiveInlineSettingSnapshot = docHasInlineProtocol
     ? inlineSettingSnapshot
